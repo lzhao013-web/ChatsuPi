@@ -1,0 +1,136 @@
+import { randomUUID } from 'node:crypto'
+import type { ActiveRun, ChatEvent, ChatMessage, Entity, MessageEntry, RunIntent, Session } from '../contracts/chat'
+import type { ModelSettings } from '../contracts/model'
+import { compileContext } from '../context/compile'
+import type { ModuleRegistry } from '../modules/registry'
+import { executeOnce, type ExecuteInput } from '../pi/execute'
+import { requestFields, toPiMessages } from '../pi/messages'
+import type { ChatStore } from '../storage/chat-store'
+import { resolveOperation } from './operations'
+import { ToolStore } from '../storage/tool-store'
+import { resolveTools, RunTools } from './tools'
+
+export type PrepareModel = (settings: ModelSettings) => Pick<ExecuteInput, 'model' | 'streamFn' | 'options'>
+const failures = {
+  provider: '供应商返回错误，请检查模型、输入形态、容量或接口设置。未自动重试。',
+  execution: '执行失败，请检查网络和接入配置。未自动重试。',
+  'unsupported-response': '未收到有效的最终回答。工具执行情况请检查调用记录。',
+  limit: '已达到运行时间、模型请求或工具调用上限。已发生的工具操作不会回滚。',
+}
+interface Running { state: ActiveRun; controller: AbortController; done: Promise<void>; tools: RunTools }
+
+export function appendMessage(session: Session, text: string, role: 'user' | 'assistant', author: Exclude<ChatMessage['author'], 'initial'>, runId: string | null, status: ChatMessage['status'] = 'complete'): ChatMessage {
+  const message: ChatMessage = { id: randomUUID(), text, author, edited: false, runId, status, createdAt: new Date().toISOString() }
+  const entry: MessageEntry = { id: randomUUID(), source: { kind: 'message', messageId: message.id }, enabled: status === 'complete', mode: { kind: 'message', role } }
+  session.messages.push(message); session.context.entries.push(entry)
+  return message
+}
+
+export class RunService {
+  private readonly active = new Map<string, Running>()
+  constructor(
+    private readonly store: ChatStore,
+    private readonly registry: ModuleRegistry,
+    private readonly prepare: PrepareModel,
+    private readonly emit: (event: ChatEvent) => void,
+    private readonly onFatal: () => void,
+  ) {}
+  list(): ActiveRun[] { return [...this.active.values()].map(({ state }) => ({ ...state })) }
+  isActive(sessionId: string): boolean { return this.active.has(sessionId) }
+  assertMessageEditable(sessionId: string, messageId: string): void {
+    const state = this.active.get(sessionId)?.state
+    if (state?.userMessageId === messageId) throw new Error('本次发送的用户消息在运行结束前不能修改、删除或调序')
+    if (state?.result.kind === 'replace' && state.result.messageId === messageId) throw new Error('替换目标及其上下文引用在运行结束前不能修改、删除或调序')
+  }
+  assertCanInsert(sessionId: string): void {
+    if (this.active.get(sessionId)?.state.result.kind === 'replace') throw new Error('替换运行结束前不能插入消息使目标离开聊天末尾')
+  }
+  start(entity: Entity, session: Session, intent: RunIntent): string {
+    if (this.active.has(session.id)) throw new Error('本会话已有活动运行')
+    const operation = resolveOperation(session, intent, this.store.runs(session.id)[0])
+    const prepared = this.prepare(session.model)
+    const runId = randomUUID()
+    const user = intent.type === 'send' ? appendMessage(session, intent.text, 'user', 'user', runId) : null
+    const toolStore = new ToolStore(this.store.db)
+    const targetId = operation.result.kind === 'replace' ? operation.result.messageId : null
+    const previous = operation.trigger === 'retry' ? operation.retriedRunId : targetId ? session.messages.find((message) => message.id === targetId)?.runId : null
+    const groups = toolStore.groups(session.id)
+    const hasPreviousTools = previous && (toolStore.hasCalls(previous) || groups.some((group) => operation.result.kind === 'replace' && group.beforeMessageId === operation.result.messageId))
+    const allowTools = !hasPreviousTools || (('allowTools' in intent) && intent.allowTools === true)
+    if (allowTools && hasPreviousTools && previous && toolStore.hasCalls(previous, true)) throw new Error('先前工具结果未知，请核实后以新消息明确发起新操作')
+    const resolvedTools = allowTools ? resolveTools(entity, session, this.registry).filter((item) => item.info.enabled && !item.info.issue) : []
+    const compiled = compileContext(entity, session, this.registry, operation.result, groups)
+    const messages = toPiMessages(compiled.messages, prepared.model)
+    this.store.transaction(() => {
+      if (user) this.store.saveSession(session)
+      this.store.beginRun(runId, session.id, operation, {
+        ...operation, entity, session: { ...session, version: session.version + (user ? 1 : 0) },
+        registeredModules: this.registry.list(), compiled, tools: resolvedTools.map((item) => item.info), allowTools,
+      })
+    })
+    const controller = new AbortController()
+    const runTools = new RunTools(toolStore, session.id, runId, resolvedTools, () => this.emit({ type: 'tools', sessionId: session.id, runId }))
+    const state: ActiveRun = { ...operation, runId, sessionId: session.id, userMessageId: user?.id ?? null, text: '' }
+    const done = Promise.resolve().then(async () => {
+      try {
+        let sequence = 0
+        const result = await executeOnce({
+          ...prepared, messages, signal: controller.signal,
+          tools: runTools.tools(), beforeToolCall: runTools.beforeToolCall, onEvent: (event) => runTools.event(event),
+          options: { ...prepared.options, onPayload: (payload) => {
+            this.store.snapshot(runId, ++sequence, requestFields(payload))
+            return undefined
+          } },
+          onText: (text) => { state.text = text; this.emit({ type: 'progress', sessionId: session.id, runId, text }) },
+        })
+        this.store.transaction(() => {
+          // 重新读取当前业务状态，保留流式期间用户对其他消息和设置的编辑。
+          const current = this.store.session(session.id)
+          let answerId: string | null = null
+          if (operation.result.kind === 'replace') {
+            if (result.status === 'succeeded') {
+              const targetId = operation.result.messageId
+              const target = current.messages.find((message) => message.id === targetId)!
+              answerId = targetId
+              target.text = result.text; target.status = 'complete'; target.runId = runId; target.edited = false
+              this.store.saveSession(current)
+            }
+          } else if (result.text || result.status === 'succeeded') {
+            answerId = appendMessage(current, result.text, 'assistant', 'model', runId, result.status === 'succeeded' ? 'complete' : result.status).id
+            this.store.saveSession(current)
+          }
+          for (const group of runTools.groups) {
+            group.beforeMessageId = answerId
+            group.enabled = group.messages.every((message) => message.role !== 'toolResult' || !message.isError)
+            toolStore.saveGroup(session.id, group)
+          }
+          this.store.finishRun(runId, result.status, result.text, result.status === 'failed' ? failures[result.error] : null)
+        })
+        this.active.delete(session.id)
+        this.emit({ type: 'finished', sessionId: session.id, runId })
+      } finally {
+        runTools.settle()
+        this.active.delete(session.id)
+      }
+    })
+    this.active.set(session.id, { state, controller, done, tools: runTools })
+    void done.catch(this.onFatal)
+    return runId
+  }
+  approve(sessionId: string, runId: string, callId: string, allow: boolean, remember: boolean): void {
+    const run = this.active.get(sessionId)
+    if (!run || run.state.runId !== runId || run.controller.signal.aborted) throw new Error('此运行不再接受授权')
+    run.tools.approve(callId, allow, remember)
+  }
+  revoke(sessionId: string): void { this.active.get(sessionId)?.controller.abort() }
+  stop(sessionId: string, runId: string): void {
+    const running = this.active.get(sessionId)
+    if (!running || running.state.runId !== runId) throw new Error('指定运行当前未活动')
+    running.controller.abort()
+  }
+  async shutdown(): Promise<void> {
+    const runs = [...this.active.values()]
+    for (const run of runs) run.controller.abort()
+    await Promise.all(runs.map((run) => run.done))
+  }
+}

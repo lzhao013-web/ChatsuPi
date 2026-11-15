@@ -1,0 +1,27 @@
+import type { RunIntent, RunOperation, RunRecord, Session } from '../contracts/chat'
+
+export function replacementTarget(session: Session): string | null {
+  const message = session.messages.at(-1)
+  if (!message || message.author !== 'model') return null
+  const entry = session.context.entries.find((entry) => entry.source.kind === 'message' && entry.source.messageId === message.id)
+  return entry?.mode.kind === 'message' && entry.mode.role === 'assistant' ? message.id : null
+}
+
+export function canRetry(run: RunRecord | undefined): boolean {
+  return !!run && ['failed', 'cancelled', 'interrupted'].includes(run.status)
+}
+
+export function resolveOperation(session: Session, intent: RunIntent, latest: RunRecord | undefined): RunOperation {
+  let operation: RunOperation
+  if (intent.type === 'retry') {
+    if (!latest || latest.id !== intent.runId || !canRetry(latest)) throw new Error('只能重试当前会话最近一次失败、取消或异常中断的运行')
+    operation = { trigger: 'retry', result: latest.result, retriedRunId: latest.id }
+  } else {
+    operation = { trigger: intent.type, retriedRunId: null,
+      result: intent.type === 'regenerate' ? { kind: 'replace', messageId: intent.messageId } : { kind: 'append' } }
+  }
+  if (operation.result.kind === 'replace' && replacementTarget(session) !== operation.result.messageId) {
+    throw new Error('替换目标必须仍是聊天末尾的普通 assistant 模型回复。请调整消息或选择其他生成操作，未改为追加。')
+  }
+  return operation
+}
