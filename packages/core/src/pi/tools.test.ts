@@ -1,0 +1,49 @@
+import { describe, expect, it, vi } from 'vitest'
+import type { AgentTool, StreamFn } from '@earendil-works/pi-agent-core'
+import { executeOnce, RUN_LIMITS } from './execute'
+import { assistant, inputMessages, responseStream, testModel } from './fixtures'
+
+function call(id: string, name = 'test_tool') {
+  const message = assistant('')
+  message.content = [{ type: 'toolCall', id, name, arguments: { value: 'input' } }]; message.stopReason = 'toolUse'
+  return message
+}
+function tool(execute = vi.fn<AgentTool['execute']>(async () => ({ content: [{ type: 'text', text: 'RESULT' }], details: undefined }))): AgentTool {
+  return { name: 'test_tool', label: '工具', description: 'test', parameters: { type: 'object', properties: { value: { type: 'string' } }, required: ['value'], additionalProperties: false }, execute }
+}
+describe('pi 原生工具循环', () => {
+  it('工具结果原生回填，最终回答不是第一条中间文本', async () => {
+    const input = inputMessages(), frozen = structuredClone(input), execute = vi.fn<AgentTool['execute']>(async () => ({ content: [{ type: 'text', text: 'RESULT' }], details: undefined }))
+    const events: string[] = []
+    const stream = vi.fn<StreamFn>((_model, context) => {
+      if (context.messages.some((message) => message.role === 'toolResult')) {
+        expect(context.messages.filter((message) => message.role === 'user')).toHaveLength(1)
+        expect(JSON.stringify(context.messages)).toContain('RESULT')
+        return responseStream(assistant('最终回答'))
+      }
+      return responseStream(call('id-1'))
+    })
+    const result = await executeOnce({ model: testModel, messages: input, signal: new AbortController().signal, options: {}, streamFn: stream, onText: () => {}, tools: [tool(execute)], onEvent: (event) => { events.push(event.type) } })
+    expect(result).toMatchObject({ status: 'succeeded', text: '最终回答' }); expect(execute).toHaveBeenCalledTimes(1); expect(stream).toHaveBeenCalledTimes(2)
+    expect(input).toEqual(frozen); expect(events).toContain('tool_execution_end')
+  })
+  it('拒绝授权不执行，可由模型解释拒绝结果', async () => {
+    let count = 0
+    const entry = tool(), stream = vi.fn<StreamFn>(() => responseStream(++count === 1 ? call('deny') : assistant('无法执行')))
+    const result = await executeOnce({ model: testModel, messages: inputMessages(), signal: new AbortController().signal, options: {}, streamFn: stream, onText: () => {}, tools: [entry], beforeToolCall: async () => ({ block: true, reason: '用户拒绝' }) })
+    expect(entry.execute).not.toHaveBeenCalled(); expect(result.status).toBe('succeeded')
+  })
+  it('持续调用工具受模型请求上限限制', async () => {
+    let count = 0
+    const entry = tool(), stream = vi.fn<StreamFn>(() => responseStream(call(`id-${++count}`)))
+    const result = await executeOnce({ model: testModel, messages: [], signal: new AbortController().signal, options: {}, streamFn: stream, onText: () => {}, tools: [entry] })
+    expect(result).toMatchObject({ status: 'failed', error: 'limit' })
+    expect(stream).toHaveBeenCalledTimes(RUN_LIMITS.requests)
+  })
+  it('同一批次超出调用上限的工具不执行', async () => {
+    const entry = tool(), message = call('batch')
+    message.content = Array.from({ length: 20 }, (_, i) => ({ type: 'toolCall', id: `id-${i}`, name: 'test_tool', arguments: { value: 'v' } }))
+    const result = await executeOnce({ model: testModel, messages: [], signal: new AbortController().signal, options: {}, streamFn: () => responseStream(message), onText: () => {}, tools: [entry] })
+    expect(result).toMatchObject({ status: 'failed', error: 'limit' }); expect(entry.execute).toHaveBeenCalledTimes(RUN_LIMITS.calls)
+  })
+})

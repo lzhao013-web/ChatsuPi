@@ -1,0 +1,34 @@
+import type Database from 'better-sqlite3'
+import type { ToolCallRecord, ToolGrant, ToolGroup } from '../contracts/tools'
+const decode = <T>(rows: { json: string }[]): T[] => rows.map((row) => JSON.parse(row.json) as T)
+export class ToolStore {
+  constructor(private readonly db: Database.Database) {}
+  calls(sessionId: string): ToolCallRecord[] {
+    return decode(this.db.prepare('SELECT t.json FROM tool_calls t JOIN chat_runs r ON r.id = t.run_id WHERE r.session_id = ? ORDER BY t.rowid').all(sessionId) as { json: string }[])
+  }
+  saveCall(call: ToolCallRecord): void {
+    this.db.prepare('INSERT INTO tool_calls VALUES (?, ?, ?) ON CONFLICT(run_id, call_id) DO UPDATE SET json = excluded.json').run(call.runId, call.callId, JSON.stringify(call))
+  }
+  hasCalls(runId: string, unknownOnly = false): boolean {
+    return !!this.db.prepare(`WITH RECURSIVE history(id) AS (
+      SELECT id FROM chat_runs WHERE id = ? UNION ALL
+      SELECT r.retried_run_id FROM chat_runs r JOIN history h ON r.id = h.id WHERE r.retried_run_id IS NOT NULL
+    ) SELECT 1 FROM tool_calls t JOIN history h ON h.id = t.run_id WHERE (? = 0 OR json_extract(t.json, '$.status') = 'unknown') LIMIT 1`).get(runId, unknownOnly ? 1 : 0)
+  }
+  groups(sessionId: string): ToolGroup[] {
+    return decode(this.db.prepare('SELECT json FROM tool_groups WHERE session_id = ? ORDER BY rowid').all(sessionId) as { json: string }[])
+  }
+  saveGroup(sessionId: string, group: ToolGroup): void {
+    this.db.prepare('INSERT INTO tool_groups VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET json = excluded.json').run(group.id, sessionId, JSON.stringify(group))
+  }
+  grants(sessionId: string): ToolGrant[] {
+    return this.db.prepare('SELECT key, scope, instance_id AS instanceId FROM tool_grants WHERE session_id = ?').all(sessionId) as ToolGrant[]
+  }
+  grant(sessionId: string, grant: ToolGrant): void {
+    this.db.prepare('INSERT OR IGNORE INTO tool_grants VALUES (?, ?, ?, ?)').run(sessionId, grant.key, grant.scope, grant.instanceId)
+  }
+  revoke(sessionId: string, instanceId?: string): void {
+    if (instanceId) this.db.prepare('DELETE FROM tool_grants WHERE session_id = ? AND instance_id = ?').run(sessionId, instanceId)
+    else this.db.prepare('DELETE FROM tool_grants WHERE session_id = ?').run(sessionId)
+  }
+}

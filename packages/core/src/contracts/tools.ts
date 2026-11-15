@@ -1,0 +1,16 @@
+import type { Message } from '@earendil-works/pi-ai'
+
+export type SearchProvider = 'tavily' | 'exa'
+export interface ToolInfo {
+  enabled: boolean; issue: string | null; key: string; instanceId: string; moduleId: string; moduleVersion: string; configVersion: number
+  toolId: string; name: string; label: string; description: string; parameters: object
+}
+export interface ToolCallRecord {
+  runId: string; callId: string; tool: ToolInfo | null; name: string; args: unknown; scope: string
+  status: 'awaiting' | 'executing' | 'succeeded' | 'failed' | 'denied' | 'cancelled' | 'unknown'
+  result: string; createdAt: string
+}
+export interface ToolGrant { key: string; scope: string; instanceId: string }
+export interface ToolGroup {
+  id: string; runId: string; messages: Message[]; enabled: boolean; beforeMessageId: string | null
+}

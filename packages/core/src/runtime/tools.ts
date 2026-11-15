@@ -1,0 +1,93 @@
+import { randomUUID } from 'node:crypto'
+import type { AgentEvent, AgentLoopConfig, AgentTool } from '@earendil-works/pi-agent-core'
+import type { Entity, Session } from '../contracts/chat'
+import type { ToolCallRecord, ToolGroup } from '../contracts/tools'
+import { ToolError, type ModuleRegistry, type ResolvedTool } from '../modules/registry'
+import { ToolStore } from '../storage/tool-store'
+import { RUN_LIMITS } from '../pi/execute'
+
+export function resolveTools(entity: Entity, session: Session, registry: ModuleRegistry): ResolvedTool[] {
+  const tools = entity.instances.filter((instance) => session.context.includedInstances.includes(instance.instanceId) &&
+    (session.context.instanceStates[instance.instanceId] ?? instance.enabled)).flatMap((instance) => registry.tools(instance))
+  const names = tools.map((item) => item.tool.name)
+  if (new Set(names).size !== names.length || names.some((name) => !/^[a-zA-Z0-9_-]{1,64}$/.test(name))) throw new Error('工具名称冲突或不符合接口约束')
+  return tools.map((tool) => ({ ...tool, info: { ...tool.info, enabled: !session.context.disabledTools.includes(tool.info.key) } }))
+}
+interface Approval { call: ToolCallRecord; resolve: (allow: boolean) => void }
+export class RunTools {
+  readonly groups: ToolGroup[] = []
+  private readonly calls = new Map<string, ToolCallRecord>()
+  private readonly approvals = new Map<string, Approval>()
+  constructor(private readonly store: ToolStore, private readonly sessionId: string, private readonly runId: string,
+    private readonly resolved: ResolvedTool[], private readonly notify: () => void) {}
+  private save(call: ToolCallRecord): void { this.store.saveCall(call); this.notify() }
+  approve(callId: string, allow: boolean, remember: boolean): void {
+    const pending = this.approvals.get(callId)
+    if (!pending) throw new Error('此调用已经结束或未在等待授权')
+    if (allow && remember && pending.call.tool) this.store.grant(this.sessionId, { key: pending.call.tool.key, scope: pending.call.scope, instanceId: pending.call.tool.instanceId })
+    this.approvals.delete(callId); pending.resolve(allow)
+  }
+  beforeToolCall: NonNullable<AgentLoopConfig['beforeToolCall']> = async ({ toolCall, args }, signal) => {
+    const item = this.resolved.find((item) => item.tool.name === toolCall.name)!
+    const call = this.calls.get(toolCall.id)!
+    try { call.scope = await item.scope(args) } catch { call.status = 'denied'; call.result = '参数或资源范围不合法，请检查工具配置与路径'; this.save(call); return { block: true, reason: call.result } }
+    signal?.throwIfAborted()
+    call.args = args
+    const granted = this.store.grants(this.sessionId).some((grant) => grant.key === item.info.key && grant.scope === call.scope)
+    if (!granted) {
+      const allowed = await new Promise<boolean>((resolve) => {
+        const abort = () => { this.approvals.delete(toolCall.id); resolve(false) }
+        this.approvals.set(toolCall.id, { call, resolve: (value) => { signal?.removeEventListener('abort', abort); resolve(value) } })
+        signal?.addEventListener('abort', abort, { once: true })
+        this.save(call)
+        if (signal?.aborted) abort()
+      })
+      if (!allowed) {
+        call.status = signal?.aborted ? 'cancelled' : 'denied'; call.result = '用户未批准执行'; this.save(call)
+        return { block: true, reason: call.result }
+      }
+    }
+    signal?.throwIfAborted()
+    return undefined
+  }
+  tools(): AgentTool[] {
+    return this.resolved.map(({ tool }) => ({ ...tool, execute: async (id, args, signal, update) => {
+      signal?.throwIfAborted()
+      const call = this.calls.get(id)!
+      call.status = 'executing'; this.save(call)
+      const timeout = AbortSignal.timeout(RUN_LIMITS.toolMilliseconds)
+      const combined = signal ? AbortSignal.any([signal, timeout]) : timeout
+      try { return await tool.execute(id, args, combined, update) }
+      catch (error) {
+        if (combined.aborted) call.status = 'unknown'
+        return { content: [{ type: 'text', text: combined.aborted ? '工具取消或超时，不能据此认定外部操作未发生' : error instanceof ToolError ? error.message : '工具执行失败，请检查文件、网络、API Key 或服务额度' }], details: undefined, isError: true }
+      }
+    } }))
+  }
+  async event(event: AgentEvent): Promise<void> {
+    if (event.type === 'tool_execution_start') {
+      if (this.calls.has(event.toolCallId)) throw new Error('同一次运行重复使用工具调用 ID')
+      const call: ToolCallRecord = { runId: this.runId, callId: event.toolCallId, name: event.toolName,
+        tool: this.resolved.find((item) => item.tool.name === event.toolName)?.info ?? null,
+        args: event.args, scope: '', status: 'awaiting', result: '', createdAt: new Date().toISOString() }
+      this.calls.set(call.callId, call); this.save(call)
+    } else if (event.type === 'tool_execution_end') {
+      const call = this.calls.get(event.toolCallId)!
+      if (!['denied', 'cancelled', 'unknown'].includes(call.status)) call.status = event.isError ? 'failed' : 'succeeded'
+      call.result = JSON.stringify(event.result); this.save(call)
+    } else if (event.type === 'turn_end' && event.message.role === 'assistant' && event.toolResults.length) {
+      const calls = event.message.content.filter((block) => block.type === 'toolCall')
+      if (calls.length !== event.toolResults.length || calls.some((call) => !event.toolResults.some((result) => result.toolCallId === call.id))) return
+      const group: ToolGroup = { id: randomUUID(), runId: this.runId, beforeMessageId: null,
+        messages: structuredClone([event.message, ...event.toolResults]), enabled: false }
+      this.groups.push(group); this.store.saveGroup(this.sessionId, group)
+    }
+  }
+  settle(): void {
+    for (const approval of this.approvals.values()) approval.resolve(false)
+    this.approvals.clear()
+    for (const call of this.calls.values()) if (call.status === 'executing' || call.status === 'awaiting') {
+      call.status = call.status === 'executing' ? 'unknown' : 'cancelled'; this.save(call)
+    }
+  }
+}

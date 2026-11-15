@@ -1,0 +1,86 @@
+import { lookup } from 'node:dns/promises'
+import type { LookupAddress } from 'node:dns'
+import { Agent, fetch } from 'undici'
+import ipaddr from 'ipaddr.js'
+import { ToolError } from '@chatsupi/core/modules'
+
+export class WebError extends ToolError {}
+export function publicAddress(address: string): boolean {
+  if (!ipaddr.isValid(address)) return false
+  const parsed = ipaddr.process(address)
+  return parsed.range() === 'unicast'
+}
+export function publicUrl(value: string): URL {
+  if (value.length > 8192) throw new WebError('网址超过 8192 字符')
+  const url = new URL(value)
+  const host = url.hostname.replace(/^\[|\]$/g, '')
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password ||
+    host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') ||
+    (ipaddr.isValid(host) && !publicAddress(host))) throw new WebError('只允许无凭据的公共 HTTP(S) 地址')
+  return url
+}
+export interface HttpInput { url: string; signal: AbortSignal; body?: string; headers?: Record<string, string>; redirects?: boolean }
+export interface HttpOutput { status: number; text: string; url: string; contentType: string }
+export type HttpRequest = (input: HttpInput) => Promise<HttpOutput>
+
+/** 解析并固定连接地址，逐次验证重定向，避免检查与连接之间重新解析 DNS。 */
+export const publicRequest: HttpRequest = async (input) => {
+  let url = publicUrl(input.url)
+  try {
+    for (let hop = 0; hop <= 3; hop++) {
+      input.signal.throwIfAborted()
+      const host = url.hostname.replace(/^\[|\]$/g, '')
+      const records = await new Promise<LookupAddress[]>((resolve, reject) => {
+        const abort = () => reject(new WebError('DNS 查询已取消或超时'))
+        input.signal.addEventListener('abort', abort, { once: true })
+        void lookup(host, { all: true, verbatim: true }).then(resolve, reject).finally(() => input.signal.removeEventListener('abort', abort))
+        if (input.signal.aborted) abort()
+      })
+      input.signal.throwIfAborted()
+      if (!records.length || records.some((item) => !publicAddress(item.address))) throw new WebError('拒绝访问非公共网络地址')
+      const dispatcher = new Agent({ connect: { lookup: (_host, options, callback) => {
+        if (options.all) callback(null, records)
+        else callback(null, records[0].address, records[0].family)
+      } } })
+      try {
+        const response = await fetch(url, { dispatcher, signal: input.signal, redirect: 'manual', method: input.body === undefined ? 'GET' : 'POST',
+          headers: { 'User-Agent': 'ChatsuPi/0.6', ...input.headers }, ...(input.body === undefined ? {} : { body: input.body }) })
+        if (response.status >= 300 && response.status < 400) {
+          await response.body?.cancel()
+          if (!input.redirects || hop === 3 || !response.headers.get('location')) throw new WebError('接口跳转被拒绝或网页跳转次数超限')
+          const next = publicUrl(new URL(response.headers.get('location')!, url).href)
+          if (next.origin !== url.origin) throw new WebError(`跨站跳转需要另行授权，请明确请求目标网站 ${next.origin}`)
+          url = next
+          continue
+        }
+        const reader = response.body?.getReader()
+        const parts: Uint8Array[] = []; let size = 0
+        if (reader) {
+          try {
+            while (true) {
+              const { value, done } = await reader.read()
+              if (done) break
+              size += value.length
+              if (size > 2 * 1024 * 1024) throw new WebError('响应超过 2 MiB，已停止读取')
+              parts.push(value)
+            }
+          } finally { await reader.cancel(); reader.releaseLock() }
+        }
+        return { status: response.status, text: new TextDecoder().decode(Buffer.concat(parts)), url: url.href, contentType: response.headers.get('content-type') ?? '' }
+      } finally { await dispatcher.close() }
+    }
+    throw new WebError('网页跳转次数超限')
+  } catch (error) {
+    if (input.signal.aborted) throw new WebError('网络请求已取消或超时')
+    if (error instanceof WebError) throw error
+    throw new WebError('网络请求失败，请检查网络与网址')
+  }
+}
+
+export function requireSuccess(status: number): void {
+  if (status >= 200 && status < 300) return
+  if (status === 401 || status === 403) throw new WebError('搜索凭据无效或权限不足')
+  if (status === 402) throw new WebError('搜索服务额度不足')
+  if (status === 429) throw new WebError('服务限流，请稍后手动重试')
+  throw new WebError(`服务返回 HTTP ${status}，未自动重试或切换后端`)
+}
