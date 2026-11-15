@@ -284,9 +284,12 @@ export class ChatService {
         const session = this.session(command.sessionId, command.version)
         this.runs.assertMessageEditable(session.id, command.messageId)
         this.messageEntry(session, command.messageId)
-        session.messages = session.messages.filter((message) => message.id !== command.messageId)
-        session.context.entries = session.context.entries.filter((entry) => entry.source.kind !== 'message' || entry.source.messageId !== command.messageId)
-        this.store.saveSession(session); break
+        this.store.transaction(() => {
+          this.tools.excludeForMessage(session.id, command.messageId)
+          session.messages = session.messages.filter((message) => message.id !== command.messageId)
+          session.context.entries = session.context.entries.filter((entry) => entry.source.kind !== 'message' || entry.source.messageId !== command.messageId)
+          this.store.saveSession(session)
+        }); break
       }
       case 'message.move': {
         const session = this.session(command.sessionId, command.version)
@@ -318,6 +321,11 @@ export class ChatService {
         if (!group) throw new Error('工具历史不属于此会话')
         if (command.enabled && command.beforeMessageId !== null && !session.context.entries.some((entry) => entry.source.kind === 'message' && entry.source.messageId === command.beforeMessageId && entry.mode.kind === 'message')) throw new Error('位置需要是本会话普通消息之前')
         this.store.transaction(() => { this.tools.saveGroup(session.id, { ...group, enabled: command.enabled, beforeMessageId: command.beforeMessageId }); this.store.saveSession(session) }); break
+      }
+      case 'tool.group.delete': {
+        const session = this.session(command.sessionId, command.version)
+        this.assertIdle(session.id)
+        this.store.transaction(() => { this.tools.deleteGroup(session.id, command.groupId); this.store.saveSession(session) }); break
       }
       case 'search.key': this.dependencies.searchCredentials.save(command.provider, command.key); break
     }

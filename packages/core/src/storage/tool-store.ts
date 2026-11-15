@@ -30,6 +30,16 @@ export class ToolStore {
   saveGroup(sessionId: string, group: ToolGroup): void {
     this.db.prepare('INSERT INTO tool_groups VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET json = excluded.json').run(group.id, sessionId, JSON.stringify(group))
   }
+  excludeForMessage(sessionId: string, messageId: string): void {
+    this.db.prepare(`UPDATE tool_groups SET json = json_set(json, '$.enabled', json('false'))
+      WHERE session_id = ? AND (json_extract(json, '$.beforeMessageId') = ? OR json_extract(json, '$.runId') IN (
+        SELECT id FROM chat_runs WHERE session_id = ? AND reply_id = ?
+      ))`).run(sessionId, messageId, sessionId, messageId)
+  }
+  deleteGroup(sessionId: string, groupId: string): void {
+    const result = this.db.prepare('DELETE FROM tool_groups WHERE session_id = ? AND id = ?').run(sessionId, groupId)
+    if (result.changes !== 1) throw new Error('工具历史不属于此会话或已删除')
+  }
   grants(sessionId: string): ToolGrant[] {
     return this.db.prepare('SELECT key, scope, instance_id AS instanceId FROM tool_grants WHERE session_id = ?').all(sessionId) as ToolGrant[]
   }
