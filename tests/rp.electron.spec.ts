@@ -1,0 +1,292 @@
+import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { createServer, type ServerResponse } from 'node:http'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { randomUUID } from 'node:crypto'
+import type { ChatCommand, ChatState, Entity, ModuleEntry, RunIntent } from '@chatsupi/core/chat-contracts'
+import { captureWindow } from './fixtures/capture-window'
+
+let profile: string, app: ElectronApplication, page: Page, endpoint: string
+let server: ReturnType<typeof createServer>, held: Set<ServerResponse>
+let requests: { messages: { role: string; content: string }[] }[], mode: 'success' | 'failure' | 'hold'
+const packet = (content: string, finish_reason: string | null) => `data: ${JSON.stringify({ id: 'rp', object: 'chat.completion.chunk', model: 'test-model', choices: [{ index: 0, delta: { role: 'assistant', content }, finish_reason }] })}\n\n`
+async function launch() {
+  const env: Record<string, string> = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined))
+  delete env.ELECTRON_RUN_AS_NODE; env.CHATSUPI_USER_DATA = profile
+  const executablePath = process.env.CHATSUPI_PACKAGED_EXE
+  app = await electron.launch({ ...(executablePath ? { executablePath } : {}), args: executablePath ? [] : [resolve('apps/desktop')], cwd: executablePath ? profile : process.cwd(), env })
+  page = await app.firstWindow()
+  await expect(page.getByRole('heading', { name: 'ChatsuPi', exact: true })).toBeVisible()
+}
+const load = (id: string | null = null): Promise<ChatState> => page.evaluate((id) => window.chatsupiChat.load(id), id)
+const command = (input: ChatCommand) => page.evaluate((input) => window.chatsupiChat.command(input), input)
+const session = async (id: string) => (await load(id)).session!
+type WithoutSession<T> = T extends unknown ? Omit<T, 'sessionId' | 'version'> : never
+type Edit = WithoutSession<Extract<ChatCommand, { sessionId: string; version: number }>>
+const edit = async (id: string, change: Edit) => command({ ...change, sessionId: id, version: (await session(id)).version })
+const entity = async (id: string) => (await load()).entities.find((item) => item.id === id)!
+const saveEntity = (entity: Entity, removed: string[] = [], sessions: string[] = []) => command({ type: 'entity.save', ...entity, confirmedRemovedIds: removed, confirmedSessionIds: sessions })
+async function createSession(entityId: string, title = 'RP 会话') {
+  const result = await command({ type: 'session.create', entityId, title })
+  if (result.kind !== 'session') throw new Error('没有会话')
+  return result.id
+}
+async function setupRP() {
+  const created = await command({ type: 'entity.create', presetId: 'rp', name: '林' })
+  if (created.kind !== 'entity') throw new Error('没有实体')
+  return { entity: await entity(created.id), id: await createSession(created.id) }
+}
+async function run(id: string, intent: RunIntent) {
+  const result = await edit(id, intent)
+  if (result.kind !== 'run') throw new Error('没有运行')
+  await expect.poll(async () => (await load(id)).runs.find((run) => run.id === result.id)?.status).toMatch(/^(succeeded|failed|cancelled)$/)
+  return load(id)
+}
+
+test.beforeEach(async () => {
+  profile = await mkdtemp(join(tmpdir(), 'chatsupi-rp-')); requests = []; mode = 'success'; held = new Set()
+  server = createServer(async (request, response) => {
+    const parts: Buffer[] = []; for await (const part of request) parts.push(Buffer.from(part))
+    requests.push(JSON.parse(Buffer.concat(parts).toString()))
+    if (mode === 'failure') { response.writeHead(503, { 'content-type': 'application/json' }); response.end('{"error":{"message":"test failure"}}'); return }
+    response.writeHead(200, { 'content-type': 'text/event-stream' }); response.write(packet(`模型回复_${requests.length}`, null))
+    if (mode === 'hold') { held.add(response); response.on('close', () => held.delete(response)) }
+    else response.end(packet('', 'stop') + 'data: [DONE]\n\n')
+  })
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
+  const address = server.address(); if (!address || typeof address === 'string') throw new Error('没有端口')
+  endpoint = `http://127.0.0.1:${address.port}/v1`
+  await launch()
+  await command({ type: 'model.save', sessionId: null, version: null, settings: { provider: { kind: 'openai-compatible', baseUrl: endpoint, modelId: 'test-model', authMode: 'none' }, maxTokens: 128, temperature: null } })
+})
+test.afterEach(async () => {
+  for (const response of held) response.destroy()
+  await app.close(); server.closeAllConnections()
+  await new Promise<void>((done, reject) => server.close((error) => error ? reject(error) : done()))
+  await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+})
+
+test('RP 开场白不请求模型，只初始化一次，可编辑、排除、删除且不补回', async () => {
+  const { entity, id } = await setupRP()
+  const initial = await session(id), opening = initial.messages[0]
+  expect(initial.messages).toHaveLength(1); expect(requests).toHaveLength(0)
+  expect((await load(id)).runs).toHaveLength(0)
+  expect(opening).toMatchObject({ author: 'initial', runId: null, text: '林抬起头：“阿遥，你来了。”' })
+  await expect(edit(id, { type: 'regenerate', messageId: opening.id })).rejects.toThrow('末尾')
+  await app.close(); await launch()
+  expect((await session(id)).messages).toEqual(initial.messages)
+  await edit(id, { type: 'message.save', messageId: opening.id, text: '手动修改 {{char}}，不应二次展开', role: 'assistant', enabled: false })
+  await run(id, { type: 'generate' })
+  expect(JSON.stringify(requests[0])).not.toContain('手动修改')
+  await edit(id, { type: 'message.save', messageId: opening.id, text: '手动修改 {{char}}，不应二次展开', role: 'assistant', enabled: true })
+  await run(id, { type: 'generate' })
+  expect(JSON.stringify(requests[1])).toContain('手动修改 {{char}}')
+  await edit(id, { type: 'message.delete', messageId: opening.id })
+  await app.close(); await launch()
+  expect((await session(id)).messages.some((message) => message.author === 'initial')).toBe(false)
+  await run(id, { type: 'generate' })
+  expect(JSON.stringify(requests[2])).not.toContain('抬起头')
+  expect((await session(id)).entityId).toBe(entity.id)
+})
+
+test('名称与人设按会话覆盖，实体改名及修改默认值不重写旧开场白或快照', async () => {
+  const { entity: original, id: a } = await setupRP(); const b = await createSession(original.id, '会话 B')
+  const openingA = (await session(a)).messages[0], openingB = (await session(b)).messages[0]
+  const persona = original.instances[1]
+  await edit(a, { type: 'variable.save', instanceId: persona.instanceId, name: 'user', value: '小舟' })
+  await edit(a, { type: 'variable.save', instanceId: original.instances[0].instanceId, name: 'char', value: '岚' })
+  const entry = (await session(a)).context.entries[1] as ModuleEntry
+  await edit(a, { type: 'entry.save', entryId: entry.id, enabled: true, override: '{{user}} 是 {{char}} 的搭档。', mode: { kind: 'system' } })
+  const first = await run(a, { type: 'send', text: '我是谁？' })
+  expect(requests[0].messages[0].content).toContain('小舟 是 岚 的搭档')
+  const changed = await entity(original.id)
+  changed.name = '仅修改实体显示名'; changed.instances[0].config.name = '新角色默认'; changed.instances[1].config.name = '新人设默认'
+  await saveEntity(changed)
+  await run(a, { type: 'generate' }); await run(b, { type: 'generate' })
+  expect(requests[1].messages[0].content).toContain('小舟 是 岚 的搭档')
+  expect(requests[2].messages[0].content).toContain('角色名称：新角色默认')
+  expect(requests[2].messages[0].content).toContain('用户称呼：新人设默认')
+  expect(requests[2].messages[0].content).not.toContain('小舟')
+  expect((await session(a)).messages[0]).toEqual(openingA); expect((await session(b)).messages[0]).toEqual(openingB)
+  expect((await load(a)).runs.find((run) => run.id === first.runs[0].id)).toEqual(first.runs[0])
+  await edit(a, { type: 'entry.reset', entryId: entry.id, field: 'content' })
+  expect((await session(a)).context.variableOverrides[persona.instanceId]).toEqual({ user: '小舟' })
+  await edit(a, { type: 'entry.save', entryId: entry.id, enabled: true, override: '保留人设覆盖 {{user}}', mode: { kind: 'system' }, template: false })
+  await edit(a, { type: 'variable.save', instanceId: persona.instanceId, name: 'user', value: null })
+  const restoredEntry = (await session(a)).context.entries.find((item) => item.id === entry.id) as ModuleEntry
+  expect(restoredEntry).toMatchObject({ override: '保留人设覆盖 {{user}}', template: false })
+  const c = await createSession(original.id, '新会话')
+  expect((await session(c)).messages[0].text).toBe('新角色默认抬起头：“新人设默认，你来了。”')
+  await app.close(); await launch()
+  expect((await session(a)).messages[0]).toEqual(openingA)
+  expect((await session(a)).context.variableOverrides[original.instances[0].instanceId]).toEqual({ char: '岚' })
+})
+
+test('缺失变量、空名称和未知模板阻止请求，关闭模板或停用条目可修复', async () => {
+  const { entity, id } = await setupRP(); const before = await session(id)
+  await edit(id, { type: 'variable.save', instanceId: entity.instances[1].instanceId, name: 'user', value: '' })
+  await expect(run(id, { type: 'send', text: '不能落库' })).rejects.toThrow('有效名称为空')
+  expect((await session(id)).messages).toEqual(before.messages); expect(requests).toHaveLength(0)
+  await edit(id, { type: 'variable.save', instanceId: entity.instances[1].instanceId, name: 'user', value: '阿遥' })
+  await edit(id, { type: 'custom.create', name: '非法模板', text: '{{execute_script}}', enabled: true, template: true, mode: { kind: 'system' } })
+  const bad = (await session(id)).context.entries.at(-1)!
+  await expect(run(id, { type: 'generate' })).rejects.toThrow('未知模板变量')
+  const preview = (await load(id)).preview!
+  expect(!preview.ok && preview.items.find((item) => item.entryId === bad.id)?.templateText).toBe('{{execute_script}}')
+  await edit(id, { type: 'entry.state', entryId: bad.id, enabled: false })
+  await run(id, { type: 'generate' })
+  expect(JSON.stringify(requests[0])).not.toContain('execute_script')
+  await edit(id, { type: 'module.state', instanceId: entity.instances[1].instanceId, state: 'disabled' })
+  await expect(run(id, { type: 'generate' })).rejects.toThrow('缺少变量 {{user}}')
+  const instruction = (await session(id)).context.entries[2] as ModuleEntry
+  await edit(id, { type: 'entry.save', entryId: instruction.id, enabled: true, override: null, mode: instruction.mode, template: false })
+  await run(id, { type: 'generate' })
+  expect(requests[1].messages[0].content).toContain('与 {{user}}')
+  expect(requests).toHaveLength(2)
+})
+
+test('无效开场白不创建半个会话，留空或停用时可创建且没有空消息', async () => {
+  const { entity: original } = await setupRP()
+  let changed = await entity(original.id)
+  changed.instances[0].config.opening = '{{unknown}}'; await saveEntity(changed)
+  const count = (await load()).sessions.length
+  await expect(createSession(original.id)).rejects.toThrow('未知模板变量')
+  expect((await load()).sessions).toHaveLength(count)
+  changed = await entity(original.id); changed.instances[0].config.opening = ''; await saveEntity(changed)
+  const empty = await createSession(original.id)
+  expect((await session(empty)).messages).toHaveLength(0)
+  changed = await entity(original.id); changed.instances[0].config.opening = '{{user}}'; changed.instances[1].enabled = false; await saveEntity(changed)
+  await expect(createSession(original.id)).rejects.toThrow('缺少变量 {{user}}')
+  changed = await entity(original.id); changed.instances[0].enabled = false; await saveEntity(changed)
+  const disabled = await createSession(original.id)
+  expect((await session(disabled)).messages).toHaveLength(0); expect(requests).toHaveLength(0)
+})
+
+test('移除角色只清理对应覆盖，保留开场白来源，重新装配不继承旧覆盖或补写开场白', async () => {
+  const { entity: original, id } = await setupRP(); const opening = (await session(id)).messages[0]
+  await edit(id, { type: 'variable.save', instanceId: original.instances[0].instanceId, name: 'char', value: '旧覆盖' })
+  await edit(id, { type: 'variable.save', instanceId: original.instances[1].instanceId, name: 'user', value: '保留用户名' })
+  let changed = await entity(original.id); changed.instances = changed.instances.filter((item) => item.instanceId !== original.instances[0].instanceId)
+  await saveEntity(changed, [original.instances[0].instanceId], [id])
+  let current = await session(id)
+  expect(current.messages).toEqual([opening])
+  expect(current.context.variableOverrides[original.instances[0].instanceId]).toBeUndefined()
+  expect(current.context.variableOverrides[original.instances[1].instanceId]).toEqual({ user: '保留用户名' })
+  changed = await entity(original.id)
+  const replacement = { ...original.instances[0], instanceId: randomUUID(), config: { ...original.instances[0].config, name: '新实例' } }
+  changed.instances.push(replacement); await saveEntity(changed)
+  await edit(id, { type: 'module.include', instanceId: replacement.instanceId })
+  current = await session(id)
+  expect(current.messages).toEqual([opening])
+  expect(current.context.variableOverrides[replacement.instanceId]).toBeUndefined()
+  await run(id, { type: 'generate' })
+  expect(requests[0].messages[0].content).toContain('角色名称：新实例')
+  expect(requests[0].messages[0].content).not.toContain('旧覆盖')
+  await app.close(); await launch()
+  expect((await session(id)).messages[0]).toEqual(opening)
+})
+
+test('助手可独立装配用户人设，非法变量归属和重复角色被 IPC 核心拒绝', async () => {
+  const created = await command({ type: 'entity.create', presetId: 'assistant', name: '技术助手' })
+  if (created.kind !== 'entity') throw new Error('没有实体')
+  const original = await entity(created.id)
+  const persona = { instanceId: randomUUID(), moduleId: 'user-persona', name: '用户人设', configVersion: 1, enabled: true, config: { name: '开发者', description: '在做代码审查。', relationship: '' } }
+  original.instances.push(persona); await saveEntity(original)
+  const id = await createSession(original.id)
+  expect((await session(id)).messages).toHaveLength(0)
+  await run(id, { type: 'send', text: '我是做什么的？' })
+  expect(requests[0].messages[0].content).toContain('用户称呼：开发者')
+  expect(requests[0].messages[0].content).not.toContain('角色名称')
+  await expect(edit(id, { type: 'variable.save', instanceId: persona.instanceId, name: 'char', value: '不能冒充' })).rejects.toThrow('不提供此名称变量')
+  const { entity: rp } = await setupRP()
+  rp.instances.push({ ...rp.instances[0], instanceId: randomUUID(), enabled: false })
+  await expect(saveEntity(rp)).rejects.toThrow('不允许重复')
+})
+
+test('RP 的重试与替换使用最新名称，运行期间绑定改动不改写冻结输入', async () => {
+  const { entity, id } = await setupRP()
+  mode = 'failure'; const failed = await run(id, { type: 'send', text: '问候我' })
+  await edit(id, { type: 'variable.save', instanceId: entity.instances[1].instanceId, name: 'user', value: '小舟' })
+  mode = 'success'; const retried = await run(id, { type: 'retry', runId: failed.runs[0].id })
+  expect(requests[1].messages[0].content).toContain('小舟')
+  expect(retried.session!.messages.filter((message) => message.author === 'user')).toHaveLength(1)
+  const target = retried.session!.messages.at(-1)!
+  mode = 'hold'; const started = await edit(id, { type: 'regenerate', messageId: target.id })
+  if (started.kind !== 'run') throw new Error('没有运行')
+  await expect.poll(() => requests.length).toBe(3)
+  await edit(id, { type: 'variable.save', instanceId: entity.instances[1].instanceId, name: 'user', value: '新名称' })
+  expect(requests[2].messages[0].content).toContain('小舟')
+  expect(requests[2].messages.some((message) => message.content === target.text)).toBe(false)
+  await command({ type: 'stop', sessionId: id, runId: started.id })
+  await expect.poll(async () => (await load(id)).runs[0].status).toBe('cancelled')
+  expect((await session(id)).messages.at(-1)).toEqual(target)
+  mode = 'success'; const replaced = await run(id, { type: 'retry', runId: started.id })
+  expect(replaced.session!.messages.at(-1)!.id).toBe(target.id)
+  expect(requests[3].messages[0].content).toContain('新名称')
+  expect((await load(id)).runs.find((run) => run.id === failed.runs[0].id)).toEqual(failed.runs[0])
+})
+
+test('RP 界面创建、实体表单、名称覆盖、模板预览与独立恢复', async () => {
+  await page.getByRole('button', { name: '创建 1v1 RP', exact: true }).click()
+  await page.getByLabel('实体名称').fill('林')
+  await page.getByRole('button', { name: '创建角色', exact: true }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByTestId('chat-message')).toHaveCount(1)
+  await expect(page.getByTestId('chat-message')).toContainText('配置的开场白 · 未调用模型')
+  await expect(page.getByRole('button', { name: '重新生成', exact: true })).toHaveCount(0)
+  expect(requests).toHaveLength(0)
+  await page.getByRole('button', { name: '配置模块', exact: true }).click()
+  await expect(page.getByTestId('module-instance')).toHaveCount(4)
+  await expect(page.getByRole('button', { name: '添加角色设定', exact: true })).toBeDisabled()
+  await expect(page.getByRole('button', { name: '添加用户人设', exact: true })).toBeDisabled()
+  await page.getByRole('textbox', { name: '角色名称', exact: true }).fill('岚')
+  await page.getByRole('textbox', { name: '用户称呼', exact: true }).fill('小舟')
+  const roleForm = page.getByTestId('module-instance').first()
+  await expect(roleForm.getByTestId('template-preview').last()).toContainText('岚抬起头：“小舟，你来了。”')
+  await page.getByRole('button', { name: '保存实体', exact: true }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByTestId('chat-message')).toContainText('林抬起头：“阿遥，你来了。”')
+  await page.getByRole('button', { name: '上下文', exact: true }).click()
+  await page.getByRole('button', { name: '覆盖 {{user}} 名称', exact: true }).click()
+  await page.getByLabel('使用会话名称覆盖').check(); await page.getByLabel('会话名称', { exact: true }).fill('阿星')
+  await expect(page.getByRole('button', { name: '生成回复', exact: true })).toBeDisabled()
+  await page.getByRole('button', { name: '保存名称绑定' }).click(); await expect(page.getByRole('dialog')).toHaveCount(0)
+  const instructions = page.getByTestId('context-entry').filter({ hasText: '表达规则 · 指令正文' })
+  await instructions.getByRole('button', { name: '编辑贡献', exact: true }).click()
+  await page.getByLabel('覆盖正文（允许保存为空字符串）').check()
+  await page.getByRole('textbox', { name: '贡献正文', exact: true }).fill('{{char}} 对 {{user}} 简短回答。')
+  await expect(page.getByTestId('template-preview')).toContainText('岚 对 阿星 简短回答。')
+  await page.getByRole('button', { name: '保存贡献' }).click(); await expect(page.getByRole('dialog')).toHaveCount(0)
+  await page.getByRole('button', { name: '生成回复', exact: true }).click()
+  await expect(page.getByTestId('chat-message')).toHaveCount(2)
+  expect(requests[0].messages[0].content).toContain('岚 对 阿星 简短回答。')
+  await page.getByRole('button', { name: '恢复 {{user}} 名称默认', exact: true }).click()
+  await expect(instructions).toContainText('岚 对 小舟 简短回答。')
+  await instructions.getByRole('button', { name: '编辑贡献', exact: true }).click()
+  await expect(page.getByRole('textbox', { name: '贡献正文', exact: true })).toHaveValue('{{char}} 对 {{user}} 简短回答。')
+  await page.getByLabel('启用名称模板').uncheck(); await page.getByRole('button', { name: '保存贡献' }).click()
+  await expect(instructions).toContainText('普通文本 · 不展开变量')
+  await instructions.getByRole('button', { name: '恢复模板模式默认' }).click()
+  await expect(instructions).toContainText('岚 对 小舟 简短回答。')
+  await captureWindow(app, test.info().outputPath('rp-workspace.png'))
+})
+
+test('自定义模板界面提示缺失变量，用户关闭模板后保留原文并恢复请求', async () => {
+  const { id } = await setupRP()
+  await page.reload(); await page.getByRole('navigation').getByRole('button', { name: /林/ }).first().click()
+  await page.getByRole('button', { name: '上下文', exact: true }).click()
+  await page.getByRole('button', { name: '添加会话资料' }).click()
+  await page.getByLabel('条目名称').fill('模板资料'); await page.getByLabel('自定义正文').fill('{{unknown}}')
+  await page.getByLabel('启用名称模板').check()
+  await expect(page.getByTestId('template-error')).toContainText('未知模板变量')
+  await page.getByRole('button', { name: '保存自定义条目' }).click(); await expect(page.getByRole('dialog')).toHaveCount(0)
+  const entry = page.getByTestId('context-entry').filter({ hasText: '模板资料' })
+  await expect(entry).toContainText('未知模板变量')
+  await entry.getByRole('button', { name: '编辑自定义条目' }).click()
+  await expect(page.getByRole('textbox', { name: '自定义正文' })).toHaveValue('{{unknown}}')
+  await page.getByLabel('启用名称模板').uncheck(); await page.getByRole('button', { name: '保存自定义条目' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await run(id, { type: 'generate' })
+  expect(JSON.stringify(requests[0])).toContain('{{unknown}}')
+})
