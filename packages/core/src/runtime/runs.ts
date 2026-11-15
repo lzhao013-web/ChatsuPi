@@ -20,8 +20,8 @@ const failures = {
 }
 interface Running { state: ActiveRun; controller: AbortController; done: Promise<void>; tools: RunTools }
 
-export function appendMessage(session: Session, text: string, role: 'user' | 'assistant', author: Exclude<ChatMessage['author'], 'initial'>, runId: string | null, status: ChatMessage['status'] = 'complete'): ChatMessage {
-  const message: ChatMessage = { id: randomUUID(), text, author, edited: false, runId, status, createdAt: new Date().toISOString() }
+export function appendMessage(session: Session, text: string, role: 'user' | 'assistant', author: Exclude<ChatMessage['author'], 'initial'>, runId: string | null, status: ChatMessage['status'] = 'complete', id: string = randomUUID()): ChatMessage {
+  const message: ChatMessage = { id, text, author, edited: false, runId, status, createdAt: new Date().toISOString() }
   const entry: MessageEntry = { id: randomUUID(), source: { kind: 'message', messageId: message.id }, enabled: status === 'complete', mode: { kind: 'message', role } }
   session.messages.push(message); session.context.entries.push(entry)
   return message
@@ -48,7 +48,8 @@ export class RunService {
   }
   start(entity: Entity, session: Session, intent: RunIntent): string {
     if (this.active.has(session.id)) throw new Error('本会话已有活动运行')
-    const operation = resolveOperation(session, intent, this.store.runs(session.id)[0])
+    const latest = this.store.runs(session.id)[0]
+    const operation = resolveOperation(session, intent, latest)
     const global = this.store.configs.global()
     const resolved = resolveSessionSettings(global, session.settings)
     const registry = this.registry.forSession(resolved.scope)
@@ -57,24 +58,26 @@ export class RunService {
     const user = intent.type === 'send' ? appendMessage(session, intent.text, 'user', 'user', runId) : null
     const toolStore = new ToolStore(this.store.db)
     const targetId = operation.result.kind === 'replace' ? operation.result.messageId : null
+    const replyId = targetId ?? (intent.type === 'retry' && latest.replyId && latest.outputMessageId === null ? latest.replyId : randomUUID())
+    const afterMessageId = session.messages.at(-1)?.id ?? null
     const previous = operation.trigger === 'retry' ? operation.retriedRunId : targetId ? session.messages.find((message) => message.id === targetId)?.runId : null
     const groups = toolStore.groups(session.id)
-    const hasPreviousTools = previous && (toolStore.hasCalls(previous) || groups.some((group) => operation.result.kind === 'replace' && group.beforeMessageId === operation.result.messageId))
+    const hasPreviousTools = (previous && toolStore.hasCalls(previous)) || toolStore.hasReplyCalls(replyId)
     const allowTools = !hasPreviousTools || (('allowTools' in intent) && intent.allowTools === true)
-    if (allowTools && hasPreviousTools && previous && toolStore.hasCalls(previous, true)) throw new Error('先前工具结果未知，请核实后以新消息明确发起新操作')
+    if (allowTools && hasPreviousTools && ((previous && toolStore.hasCalls(previous, true)) || toolStore.hasReplyCalls(replyId, true))) throw new Error('先前工具结果未知，请核实后以新消息明确发起新操作')
     const resolvedTools = allowTools ? resolveTools(entity, session, registry).filter((item) => item.info.enabled && !item.info.issue) : []
     const compiled = compileContext(entity, session, registry, operation.result, groups)
     const messages = toPiMessages(compiled.messages, prepared.model)
     this.store.transaction(() => {
       if (user) this.store.saveSession(session)
       this.store.beginRun(runId, session.id, operation, {
-        ...operation, entity, session: { ...session, version: session.version + (user ? 1 : 0) },
+        ...operation, replyId, afterMessageId, entity, session: { ...session, version: session.version + (user ? 1 : 0) },
         registeredModules: this.registry.list(), resolvedGlobal: { revision: global.revision, model: resolved.model, userPersona: resolved.scope.userPersona }, compiled, tools: resolvedTools.map((item) => item.info), allowTools,
-      })
+      }, replyId, afterMessageId)
     })
     const controller = new AbortController()
     const runTools = new RunTools(toolStore, session.id, runId, resolvedTools, () => this.emit({ type: 'tools', sessionId: session.id, runId }))
-    const state: ActiveRun = { ...operation, runId, sessionId: session.id, userMessageId: user?.id ?? null, text: '' }
+    const state: ActiveRun = { ...operation, runId, replyId, sessionId: session.id, userMessageId: user?.id ?? null, text: '' }
     const done = Promise.resolve().then(async () => {
       try {
         let sequence = 0
@@ -87,6 +90,7 @@ export class RunService {
           } },
           onText: (text) => { state.text = text; this.emit({ type: 'progress', sessionId: session.id, runId, text }) },
         })
+        runTools.settle()
         this.store.transaction(() => {
           // 重新读取当前业务状态，保留流式期间用户对其他消息和设置的编辑。
           const current = this.store.session(session.id)
@@ -100,7 +104,7 @@ export class RunService {
               this.store.saveSession(current)
             }
           } else if (result.text || result.status === 'succeeded') {
-            answerId = appendMessage(current, result.text, 'assistant', 'model', runId, result.status === 'succeeded' ? 'complete' : result.status).id
+            answerId = appendMessage(current, result.text, 'assistant', 'model', runId, result.status === 'succeeded' ? 'complete' : result.status, replyId).id
             this.store.saveSession(current)
           }
           for (const group of runTools.groups) {
@@ -108,7 +112,7 @@ export class RunService {
             group.enabled = group.messages.every((message) => message.role !== 'toolResult' || !message.isError)
             toolStore.saveGroup(session.id, group)
           }
-          this.store.finishRun(runId, result.status, result.text, result.status === 'failed' ? failures[result.error] : null)
+          this.store.finishRun(runId, result.status, result.text, result.status === 'failed' ? failures[result.error] : null, answerId)
         })
         this.active.delete(session.id)
         this.emit({ type: 'finished', sessionId: session.id, runId })

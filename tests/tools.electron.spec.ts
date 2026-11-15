@@ -8,6 +8,7 @@ import { createRequire } from 'node:module'
 import { spawnSync } from 'node:child_process'
 import type { ChatCommand, ChatState, Entity } from '@chatsupi/core/chat-contracts'
 import { configureModel } from './fixtures/global-config'
+import { captureWindow } from './fixtures/capture-window'
 
 let profile: string, directory: string, app: ElectronApplication, page: Page, endpoint: string
 let server: ReturnType<typeof createServer>, failure = false
@@ -73,6 +74,160 @@ test.afterEach(async () => {
   await app.close(); server.closeAllConnections(); await new Promise<void>((done) => server.close(() => done()))
   await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
 })
+test('工具只属于助手回复，授权与完成使用同一卡片，完成后折叠且重启可恢复', async () => {
+  const { id } = await setup(); toolText = '我先读取文件，再根据结果回答。'
+  await page.reload(); await page.getByRole('button', { name: '工具验收会话', exact: true }).click()
+  await page.getByLabel('输入消息').fill('读取 note.txt'); await page.getByRole('button', { name: '发送', exact: true }).click()
+  const call = await waiting(id), active = (await load(id)).active[0]
+  const owner = page.locator(`[data-reply-id="${active.replyId}"]`)
+  await expect(owner.getByTestId('tool-call')).toHaveCount(1)
+  await expect(page.getByTestId('chat-message').first().getByTestId('tool-call')).toHaveCount(0)
+  await expect(owner).toContainText(toolText)
+  await expect(owner.getByRole('button', { name: '允许这次调用', exact: true })).toBeVisible()
+  await captureWindow(app, test.info().outputPath('tool-approval-owned.png'))
+  await owner.getByRole('button', { name: '允许这次调用', exact: true }).click()
+  const state = await finish(id, call.runId)
+  expect(state.session!.messages.at(-1)!.id).toBe(active.replyId)
+  expect(state.runs[0]).toMatchObject({ replyId: active.replyId, outputMessageId: active.replyId })
+  expect(state.toolCalls[0].step).toBe(1)
+  await expect(owner).toHaveAttribute('data-testid', 'chat-message')
+  await expect(page.getByTestId('tool-call')).toHaveCount(1)
+  await expect(owner.getByTestId('reply-activity')).not.toHaveAttribute('open', '')
+  await captureWindow(app, test.info().outputPath('tool-result-collapsed.png'))
+  await owner.getByText('执行过程 · 1 次调用', { exact: true }).click()
+  await expect(owner.getByTestId('tool-call')).toBeVisible()
+  await captureWindow(app, test.info().outputPath('tool-result-owned.png'))
+  await app.close(); await launch(); await page.getByRole('button', { name: '工具验收会话', exact: true }).click()
+  await expect(page.locator(`[data-reply-id="${active.replyId}"]`).getByTestId('tool-call')).toHaveCount(1)
+  expect((await load(id)).runSteps).toEqual(state.runSteps)
+})
+
+test('同一回复的多轮与批量工具按生成步骤排列，中间说明不丢失', async () => {
+  const { id } = await setup(); responsePlan = ['tool', 'tool', 'answer']; batchSize = 2; toolText = '按步骤读取并核对文件。'
+  const state = await runWithApproval(id, true)
+  expect(state.runs[0].status).toBe('succeeded'); expect(state.toolCalls.map((call) => call.step)).toEqual([1, 1, 2, 2])
+  expect(state.runSteps.map((step) => step.sequence)).toEqual([1, 2, 3]); expect(state.toolGroups).toHaveLength(2)
+  await page.reload(); await page.getByRole('button', { name: '工具验收会话', exact: true }).click()
+  const owner = page.locator(`[data-reply-id="${state.runs[0].replyId}"]`)
+  await owner.getByText('执行过程 · 4 次调用', { exact: true }).click()
+  await expect(owner.getByTestId('execution-step')).toHaveCount(2)
+  for (const step of await owner.getByTestId('execution-step').all()) { await expect(step).toContainText(toolText); await expect(step.getByTestId('tool-call')).toHaveCount(2) }
+  await expect(page.getByTestId('chat-message').first().getByTestId('tool-call')).toHaveCount(0)
+})
+
+test('重新生成失败和重试保留同一回复身份，旧调用按历史尝试展示', async () => {
+  const { id } = await setup(), initial = await runWithApproval(id), message = initial.session!.messages.at(-1)!
+  responsePlan = ['tool', 'failure']
+  const result = await edit(id, { type: 'regenerate', messageId: message.id, allowTools: true }); if (result.kind !== 'run') throw new Error('没有运行')
+  const call = await waiting(id)
+  await command({ type: 'tool.approve', sessionId: id, runId: result.id, callId: call.callId, allow: true, remember: false })
+  const failed = await finish(id, result.id)
+  expect(failed.session!.messages.at(-1)).toEqual(message)
+  expect(failed.executions.every((run) => run.replyId === message.id)).toBe(true)
+  await page.reload(); await page.getByRole('button', { name: '工具验收会话', exact: true }).click()
+  const owner = page.locator(`[data-reply-id="${message.id}"]`)
+  await expect(page.getByTestId('chat-message')).toHaveCount(2)
+  await expect(owner).toContainText('本次尝试：失败')
+  await owner.getByText('执行过程 · 2 次调用 · 2 次尝试', { exact: true }).click()
+  await expect(owner.getByTestId('tool-call')).toHaveCount(2)
+  await owner.getByText('历史尝试 1 · 发送 · 成功 · 当前正文来源', { exact: true }).click()
+  await expect(owner.locator(`[data-testid="tool-call"][data-run-id="${initial.runs[0].id}"]`)).toBeVisible()
+  responsePlan = ['answer']
+  const retry = await edit(id, { type: 'retry', runId: result.id }); if (retry.kind !== 'run') throw new Error('没有运行')
+  const final = await finish(id, retry.id)
+  expect(final.session!.messages.at(-1)!.id).toBe(message.id)
+  expect(final.executions.every((run) => run.replyId === message.id)).toBe(true)
+  expect(final.toolCalls).toEqual(failed.toolCalls)
+  await expect(owner.getByText('执行过程 · 2 次调用 · 3 次尝试', { exact: true })).toBeVisible()
+})
+
+test('无正文的直接生成取消保留执行卡片，重试复用身份且不插入虚构上下文', async () => {
+  const { id } = await setup()
+  await page.reload(); await page.getByRole('button', { name: '工具验收会话', exact: true }).click()
+  const started = await edit(id, { type: 'generate' }); if (started.kind !== 'run') throw new Error('没有运行')
+  const call = await waiting(id), replyId = (await load(id)).active[0].replyId
+  await command({ type: 'stop', sessionId: id, runId: call.runId })
+  const cancelled = await finish(id, call.runId)
+  expect(cancelled.session!.messages).toHaveLength(0)
+  const owner = page.locator(`[data-reply-id="${replyId}"]`)
+  await expect(owner).toContainText('未产生回答正文')
+  await expect(owner.getByTestId('tool-call')).toHaveCount(1)
+  expect(cancelled.preview?.ok && cancelled.preview.value.messages.some((message) => message.role === 'assistant')).toBe(false)
+  responsePlan = ['answer']
+  const retry = await edit(id, { type: 'retry', runId: call.runId }); if (retry.kind !== 'run') throw new Error('没有运行')
+  const final = await finish(id, retry.id)
+  expect(final.session!.messages).toHaveLength(1); expect(final.session!.messages[0].id).toBe(replyId)
+  await expect(owner).toHaveAttribute('data-testid', 'chat-message')
+  await expect(page.getByTestId('execution-message')).toHaveCount(0)
+  await expect(owner.getByText('执行过程 · 1 次调用 · 2 次尝试', { exact: true })).toBeVisible()
+})
+
+test('上下文位置与消息调序不改变工具归属，删除回复仅在记录页保留执行', async () => {
+  const { id } = await setup(), state = await runWithApproval(id), reply = state.session!.messages.at(-1)!
+  await edit(id, { type: 'message.insert', role: 'user', text: '新位置消息' })
+  const anchor = (await load(id)).session!.messages.at(-1)!
+  await edit(id, { type: 'tool.group', groupId: state.toolGroups[0].id, enabled: true, beforeMessageId: anchor.id })
+  await edit(id, { type: 'message.move', messageId: reply.id, direction: 'up' })
+  await page.reload(); await page.getByRole('button', { name: '工具验收会话', exact: true }).click()
+  await expect(page.getByTestId('chat-message').first()).toHaveAttribute('data-reply-id', reply.id)
+  await expect(page.getByTestId('chat-message').first().getByTestId('tool-call')).toHaveCount(1)
+  await expect(page.locator(`[data-message-id="${anchor.id}"]`).getByTestId('tool-call')).toHaveCount(0)
+  await edit(id, { type: 'message.delete', messageId: reply.id }); await page.reload(); await page.getByRole('button', { name: '工具验收会话', exact: true }).click()
+  await expect(page.getByTestId('tool-call')).toHaveCount(0); await expect(page.getByTestId('execution-message')).toHaveCount(0)
+  await page.getByRole('button', { name: '工具 · 3', exact: true }).click()
+  await page.getByText('全部执行记录 · 1 次调用', { exact: true }).click()
+  await expect(page.getByRole('dialog').locator('strong').filter({ hasText: '所属助手回复已删除 · 记录保留' })).toBeVisible()
+  await expect(page.getByRole('dialog').getByTestId('tool-call')).toHaveCount(1)
+})
+
+test('早期工具归属不受最近 20 次历史请求窗口影响', async () => {
+  const { id } = await setup(), first = await runWithApproval(id)
+  for (let i = 0; i < 21; i++) { const next = await edit(id, { type: 'generate' }); if (next.kind !== 'run') throw new Error('没有运行'); await finish(id, next.id) }
+  const state = await load(id)
+  expect(state.runs).toHaveLength(20); expect(state.executions).toHaveLength(22)
+  await page.reload(); await page.getByRole('button', { name: '工具验收会话', exact: true }).click()
+  await expect(page.locator(`[data-reply-id="${first.runs[0].replyId}"]`).getByTestId('tool-call')).toHaveCount(1)
+})
+
+test('重新生成的重执行保护不依赖上下文位置，旧尝试结果未知时仍阻止重做', async () => {
+  const { id } = await setup(), first = await runWithApproval(id), replyId = first.session!.messages.at(-1)!.id
+  const regenerate = async () => {
+    const run = await edit(id, { type: 'regenerate', messageId: replyId }); if (run.kind !== 'run') throw new Error('没有运行')
+    return finish(id, run.id)
+  }
+  await regenerate()
+  await edit(id, { type: 'tool.group', groupId: first.toolGroups[0].id, enabled: true, beforeMessageId: first.session!.messages[0].id })
+  const next = await regenerate()
+  expect(requests.at(-1)?.tools ?? []).toHaveLength(0); expect(next.toolCalls).toHaveLength(1)
+  await app.close()
+  const changed = spawnSync(createRequire(import.meta.url)('electron'), [resolve('tests/fixtures/mutate-tool-profile.mjs'), profile, 'unknown', first.runs[0].id], { encoding: 'utf8', timeout: 30_000, windowsHide: true, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } })
+  expect(changed.status, changed.stderr).toBe(0)
+  await launch()
+  await expect(edit(id, { type: 'regenerate', messageId: replyId, allowTools: true })).rejects.toThrow('先前工具结果未知')
+  expect(requests).toHaveLength(4)
+})
+
+test('v8 迁移从冻结输入恢复被重新生成覆盖的旧工具归属，不改写原请求', async () => {
+  const { id } = await setup(), first = await runWithApproval(id), replyId = first.session!.messages.at(-1)!.id
+  const replacement = await edit(id, { type: 'regenerate', messageId: replyId }); if (replacement.kind !== 'run') throw new Error('没有运行')
+  const before = await finish(id, replacement.id)
+  await edit(id, { type: 'tool.group', groupId: before.toolGroups[0].id, enabled: true, beforeMessageId: before.session!.messages[0].id })
+  await app.close()
+  const result = spawnSync(createRequire(import.meta.url)('electron'), [resolve('tests/fixtures/executions-database.mjs'), profile, 'v8'], { encoding: 'utf8', timeout: 30_000, windowsHide: true, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } })
+  expect(result.status, result.stderr).toBe(0)
+  await launch()
+  const migrated = await load(id)
+  expect(migrated.executions.every((run) => run.replyId === replyId)).toBe(true)
+  expect(migrated.toolCalls[0].step).toBe(1)
+  for (const run of migrated.runs) {
+    const original = before.runs.find((item) => item.id === run.id)!
+    expect(run.inputJson).toBe(original.inputJson); expect(run.requests).toEqual(original.requests)
+  }
+  await page.getByRole('button', { name: '工具验收会话', exact: true }).click()
+  await expect(page.locator(`[data-reply-id="${replyId}"]`).getByTestId('tool-call')).toHaveCount(1)
+  await expect(page.getByTestId('chat-message').first().getByTestId('tool-call')).toHaveCount(0)
+})
+
 test('正式入口隔离验证台，默认聊天不展开侧栏', async () => {
   expect(await page.evaluate(() => window.chatsupi.available)).toBe(false)
   await expect(page.getByRole('button', { name: '技术验证台', exact: true })).toHaveCount(0)

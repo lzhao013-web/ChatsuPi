@@ -12,7 +12,7 @@ function fixture() {
     context: { includedInstances: [], disabledTools: [], instanceStates: {}, variableOverrides: {}, entries: [{ id: randomUUID(), source: { kind: 'message', messageId }, enabled: false, mode: { kind: 'message', role: 'assistant' } }] },
   }
   const run: RunRecord = { id: runId, sessionId: session.id, trigger: 'regenerate', result: { kind: 'replace', messageId }, retriedRunId: null,
-    status: 'failed', text: '未完成输出', error: '失败', inputJson: '{}', createdAt: '2026-11-15', requests: [] }
+    status: 'failed', text: '未完成输出', error: '失败', inputJson: '{}', createdAt: '2026-11-15', requests: [], replyId: messageId, outputMessageId: null, afterMessageId: null }
   return { session, run, messageId }
 }
 

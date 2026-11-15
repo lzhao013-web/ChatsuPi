@@ -16,6 +16,7 @@ export function resolveTools(entity: Entity, session: Session, registry: ModuleR
 interface Approval { call: ToolCallRecord; resolve: (allow: boolean) => void }
 export class RunTools {
   readonly groups: ToolGroup[] = []
+  private sequence = 0
   private readonly calls = new Map<string, ToolCallRecord>()
   private readonly approvals = new Map<string, Approval>()
   constructor(private readonly store: ToolStore, private readonly sessionId: string, private readonly runId: string,
@@ -65,9 +66,14 @@ export class RunTools {
     } }))
   }
   async event(event: AgentEvent): Promise<void> {
-    if (event.type === 'tool_execution_start') {
+    if (event.type === 'message_end' && event.message.role === 'assistant') {
+      this.store.saveStep({ runId: this.runId, sequence: ++this.sequence,
+        text: event.message.content.filter((block) => block.type === 'text').map((block) => block.text).join(''),
+        toolCallIds: event.message.content.filter((block) => block.type === 'toolCall').map((block) => block.id) })
+      this.notify()
+    } else if (event.type === 'tool_execution_start') {
       if (this.calls.has(event.toolCallId)) throw new Error('同一次运行重复使用工具调用 ID')
-      const call: ToolCallRecord = { runId: this.runId, callId: event.toolCallId, name: event.toolName,
+      const call: ToolCallRecord = { runId: this.runId, step: this.sequence, callId: event.toolCallId, name: event.toolName,
         tool: this.resolved.find((item) => item.tool.name === event.toolName)?.info ?? null,
         args: event.args, scope: '', status: 'awaiting', result: '', createdAt: new Date().toISOString() }
       this.calls.set(call.callId, call); this.save(call)

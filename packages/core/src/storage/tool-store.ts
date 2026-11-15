@@ -1,5 +1,5 @@
 import type Database from 'better-sqlite3'
-import type { ToolCallRecord, ToolGrant, ToolGroup } from '../contracts/tools'
+import type { ToolCallRecord, ToolGrant, ToolGroup, RunStep } from '../contracts/tools'
 const decode = <T>(rows: { json: string }[]): T[] => rows.map((row) => JSON.parse(row.json) as T)
 export class ToolStore {
   constructor(private readonly db: Database.Database) {}
@@ -9,11 +9,20 @@ export class ToolStore {
   saveCall(call: ToolCallRecord): void {
     this.db.prepare('INSERT INTO tool_calls VALUES (?, ?, ?) ON CONFLICT(run_id, call_id) DO UPDATE SET json = excluded.json').run(call.runId, call.callId, JSON.stringify(call))
   }
+  steps(sessionId: string): RunStep[] {
+    return decode(this.db.prepare('SELECT s.json FROM run_steps s JOIN chat_runs r ON r.id=s.run_id WHERE r.session_id=? ORDER BY r.rowid, s.sequence').all(sessionId) as { json: string }[])
+  }
+  saveStep(step: RunStep): void {
+    this.db.prepare('INSERT INTO run_steps VALUES (?, ?, ?)').run(step.runId, step.sequence, JSON.stringify(step))
+  }
   hasCalls(runId: string, unknownOnly = false): boolean {
     return !!this.db.prepare(`WITH RECURSIVE history(id) AS (
       SELECT id FROM chat_runs WHERE id = ? UNION ALL
       SELECT r.retried_run_id FROM chat_runs r JOIN history h ON r.id = h.id WHERE r.retried_run_id IS NOT NULL
     ) SELECT 1 FROM tool_calls t JOIN history h ON h.id = t.run_id WHERE (? = 0 OR json_extract(t.json, '$.status') = 'unknown') LIMIT 1`).get(runId, unknownOnly ? 1 : 0)
+  }
+  hasReplyCalls(replyId: string, unknownOnly = false): boolean {
+    return !!this.db.prepare("SELECT 1 FROM tool_calls t JOIN chat_runs r ON r.id=t.run_id WHERE r.reply_id=? AND (?=0 OR json_extract(t.json, '$.status')='unknown') LIMIT 1").get(replyId, unknownOnly ? 1 : 0)
   }
   groups(sessionId: string): ToolGroup[] {
     return decode(this.db.prepare('SELECT json FROM tool_groups WHERE session_id = ? ORDER BY rowid').all(sessionId) as { json: string }[])

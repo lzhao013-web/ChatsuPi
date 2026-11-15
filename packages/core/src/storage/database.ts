@@ -1,6 +1,7 @@
 import Database from 'better-sqlite3'
 import { migrateTemplates } from './migrate-templates'
 import { migrateTools } from './migrate-tools'
+import { migrateExecutions } from './migrate-executions'
 
 const migrations = [
   `CREATE TABLE probe_config (id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT NOT NULL);
@@ -35,6 +36,7 @@ const migrations = [
   migrateTools,
   `CREATE TABLE config_publications (id INTEGER PRIMARY KEY, path TEXT NOT NULL, content TEXT, previous_hash TEXT);`,
   `CREATE TABLE configuration_initializations (name TEXT PRIMARY KEY);`,
+  migrateExecutions,
 ]
 
 export function openDatabase(filename: string): Database.Database {

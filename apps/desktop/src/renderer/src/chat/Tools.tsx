@@ -1,28 +1,9 @@
 import { useState } from 'react'
-import type { ChatCommand, ChatState, SearchProvider, ToolCallRecord } from '@chatsupi/core/chat-contracts'
+import type { ChatCommand, ChatState, SearchProvider } from '@chatsupi/core/chat-contracts'
 import { Button } from '../components/ui/button'
 import { Dialog } from '../components/ui/dialog'
+import { AttemptTrace, executionOwner } from './ExecutionTrace'
 
-const statuses = { awaiting: '等待授权', executing: '执行中', succeeded: '成功', failed: '失败', denied: '已拒绝', cancelled: '已取消', unknown: '结果未知，需核实' }
-function ToolCard({ call, state, send, busy }: { call: ToolCallRecord; state: ChatState; send: (command: ChatCommand) => void; busy: boolean }) {
-  const [remember, setRemember] = useState(false)
-  const active = state.active.some((run) => run.runId === call.runId)
-  return <article className="editor-card my-2" data-testid="tool-call">
-    <strong>{call.tool?.label ?? call.name} · {statuses[call.status]}</strong>
-    <details className="my-2 text-sm"><summary>查看参数与结果</summary><pre>{JSON.stringify(call.args, null, 2)}</pre><pre>{call.result || '尚无结果'}</pre></details>
-    {call.status === 'awaiting' && active && call.scope && <div>
-      <p className="warning-box break-words">{call.scope}</p><p className="hint">只批准此工具请求。停止不能撤销已发生的读取、传输或费用。</p>
-      <label className="check-label my-2"><input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} />记住本会话相同工具、配置与范围的授权</label>
-      <div className="flex gap-2"><Button disabled={busy} onClick={() => send({ type: 'tool.approve', sessionId: state.session!.id, runId: call.runId, callId: call.callId, allow: true, remember })}>允许这次调用</Button>
-        <Button className="secondary-button" disabled={busy} onClick={() => send({ type: 'tool.approve', sessionId: state.session!.id, runId: call.runId, callId: call.callId, allow: false, remember: false })}>拒绝调用</Button></div>
-    </div>}
-  </article>
-}
-export function ToolActivity({ state, send, busy }: { state: ChatState; send: (command: ChatCommand) => void; busy: boolean }) {
-  const active = state.active.find((run) => run.sessionId === state.session?.id)
-  const calls = state.toolCalls.filter((call) => call.runId === active?.runId)
-  return calls.length ? <section aria-label="当前工具执行">{calls.map((call) => <ToolCard key={`${call.runId}:${call.callId}`} {...{ call, state, send, busy }} />)}</section> : null
-}
 export function ToolsEditor({ state, send, busy, close }: { state: ChatState; send: (command: ChatCommand) => void; busy: boolean; close: () => void }) {
   const session = state.session!
   const entity = state.entities.find((item) => item.id === session.entityId)!
@@ -42,13 +23,16 @@ export function ToolsEditor({ state, send, busy, close }: { state: ChatState; se
     <details className="my-4"><summary>工具历史的上下文参与与位置</summary><p className="hint">仅完整调用组可参与。原始记录只读，停用或移除模块不删除历史。</p>
       {state.toolGroups.map((group) => <div className="editor-card my-2" key={group.id}>
         <label className="check-label"><input type="checkbox" checked={group.enabled} disabled={busy || active} onChange={(event) => send({ type: 'tool.group', sessionId: session.id, version: session.version, groupId: group.id, enabled: event.target.checked, beforeMessageId: group.beforeMessageId })} />参与上下文 · {group.id.slice(0, 8)}</label>
-        <label>放置位置<select value={group.beforeMessageId ?? ''} disabled={busy || active} onChange={(event) => send({ type: 'tool.group', sessionId: session.id, version: session.version, groupId: group.id, enabled: group.enabled, beforeMessageId: event.target.value || null })}>
+        <p className="hint">{executionOwner(state.executions.find((run) => run.id === group.runId)!, state)}</p>
+        <label>上下文插入位置（不改变调用归属）<select value={group.beforeMessageId ?? ''} disabled={busy || active} onChange={(event) => send({ type: 'tool.group', sessionId: session.id, version: session.version, groupId: group.id, enabled: group.enabled, beforeMessageId: event.target.value || null })}>
           <option value="">对话结尾</option>{group.beforeMessageId && !session.messages.some((message) => message.id === group.beforeMessageId) && <option value={group.beforeMessageId}>原消息已删除，请修正</option>}
           {session.messages.filter((message) => session.context.entries.some((entry) => entry.source.kind === 'message' && entry.source.messageId === message.id && entry.mode.kind === 'message')).map((message, i) => <option key={message.id} value={message.id}>消息 {i + 1} 之前：{message.text.slice(0, 30)}</option>)}
         </select></label><details><summary>原生调用与结果</summary><pre>{JSON.stringify(group.messages, null, 2)}</pre></details>
       </div>)}
     </details>
-    <details className="mt-4"><summary>全部执行记录 · {state.toolCalls.length} 次调用</summary>{state.toolCalls.map((call) => <ToolCard key={`${call.runId}:${call.callId}`} {...{ call, state, send, busy }} />)}</details>
+    <details className="mt-4"><summary>全部执行记录 · {state.toolCalls.length} 次调用</summary>{state.executions.filter((run) => state.toolCalls.some((call) => call.runId === run.id)).map((run) => <section className="editor-card my-3" key={run.id}>
+      <strong>{executionOwner(run, state)}</strong><AttemptTrace {...{ run, state, send, busy }} adopted={session.messages.some((message) => message.author === 'model' && message.runId === run.id)} />
+    </section>)}</details>
   </Dialog>
 }
 export function SearchSettings({ state, save, close }: { state: ChatState; save: (command: ChatCommand) => Promise<void>; close: () => void }) {

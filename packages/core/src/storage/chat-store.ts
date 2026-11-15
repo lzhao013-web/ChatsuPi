@@ -1,5 +1,5 @@
 import type Database from 'better-sqlite3'
-import type { Entity, RunOperation, RunRecord, Session, SessionSummary } from '../contracts/chat'
+import type { Entity, RunOperation, RunRecord, RunSummary, Session, SessionSummary } from '../contracts/chat'
 import type { ConfigFiles } from './config-files'
 
 interface SessionRow { id: string; entity_id: string; title: string; version: number; settings_json: string; context_json: string; messages_json: string }
@@ -45,19 +45,24 @@ export class ChatStore {
     if (result.changes !== 1) throw new Error('会话已被修改，请重新加载后编辑')
   }
   deleteSession(id: string): void { this.db.prepare('DELETE FROM sessions WHERE id = ?').run(id) }
-  beginRun(id: string, sessionId: string, operation: RunOperation, input: unknown): void {
-    this.db.prepare("INSERT INTO chat_runs (id, session_id, status, trigger, result_json, retried_run_id, input_json, created_at) VALUES (?, ?, 'running', ?, ?, ?, ?, ?)")
-      .run(id, sessionId, operation.trigger, JSON.stringify(operation.result), operation.retriedRunId, JSON.stringify(input, null, 2), new Date().toISOString())
+  beginRun(id: string, sessionId: string, operation: RunOperation, input: unknown, replyId: string, afterMessageId: string | null): void {
+    this.db.prepare("INSERT INTO chat_runs (id, session_id, status, trigger, result_json, retried_run_id, input_json, created_at, reply_id, after_message_id) VALUES (?, ?, 'running', ?, ?, ?, ?, ?, ?, ?)")
+      .run(id, sessionId, operation.trigger, JSON.stringify(operation.result), operation.retriedRunId, JSON.stringify(input, null, 2), new Date().toISOString(), replyId, afterMessageId)
   }
   snapshot(runId: string, sequence: number, payloadJson: string): void {
     this.db.prepare('INSERT INTO request_snapshots VALUES (?, ?, ?)').run(runId, sequence, payloadJson)
   }
-  finishRun(id: string, status: 'succeeded' | 'failed' | 'cancelled', text: string, error: string | null): void {
-    const result = this.db.prepare("UPDATE chat_runs SET status = ?, text = ?, error = ? WHERE id = ? AND status = 'running'").run(status, text, error, id)
+  finishRun(id: string, status: 'succeeded' | 'failed' | 'cancelled', text: string, error: string | null, outputMessageId: string | null): void {
+    const result = this.db.prepare("UPDATE chat_runs SET status = ?, text = ?, error = ?, output_message_id = ? WHERE id = ? AND status = 'running'").run(status, text, error, outputMessageId, id)
     if (result.changes !== 1) throw new Error('运行终态重复提交或运行不存在')
   }
+  executions(sessionId: string): RunSummary[] {
+    const rows = this.db.prepare('SELECT id, session_id AS sessionId, status, trigger, result_json AS resultJson, retried_run_id AS retriedRunId, text, error, created_at AS createdAt, reply_id AS replyId, output_message_id AS outputMessageId, after_message_id AS afterMessageId FROM chat_runs WHERE session_id = ? ORDER BY rowid')
+      .all(sessionId) as (Omit<RunSummary, 'result'> & { resultJson: string })[]
+    return rows.map(({ resultJson, ...row }) => ({ ...row, result: JSON.parse(resultJson) as RunSummary['result'] }))
+  }
   runs(sessionId: string): RunRecord[] {
-    const rows = this.db.prepare('SELECT id, session_id AS sessionId, status, trigger, result_json AS resultJson, retried_run_id AS retriedRunId, text, error, input_json AS inputJson, created_at AS createdAt FROM chat_runs WHERE session_id = ? ORDER BY rowid DESC LIMIT 20')
+    const rows = this.db.prepare('SELECT id, session_id AS sessionId, status, trigger, result_json AS resultJson, retried_run_id AS retriedRunId, text, error, input_json AS inputJson, created_at AS createdAt, reply_id AS replyId, output_message_id AS outputMessageId, after_message_id AS afterMessageId FROM chat_runs WHERE session_id = ? ORDER BY rowid DESC LIMIT 20')
       .all(sessionId) as (Omit<RunRecord, 'requests' | 'result'> & { resultJson: string })[]
     return rows.map(({ resultJson, ...row }) => ({ ...row, result: JSON.parse(resultJson) as RunRecord['result'], requests: this.db.prepare('SELECT sequence, payload_json AS payloadJson FROM request_snapshots WHERE run_id = ? ORDER BY sequence').all(row.id) as RunRecord['requests'] }))
   }

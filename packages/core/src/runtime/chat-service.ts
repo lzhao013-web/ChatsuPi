@@ -75,6 +75,7 @@ export class ChatService {
       tools: session ? resolveTools(this.store.entity(session.entityId), session, registry).map((item) => item.info) : [],
       toolCalls: session ? this.tools.calls(session.id) : [], toolGroups: session ? this.tools.groups(session.id) : [], toolGrants: session ? this.tools.grants(session.id) : [],
       searchCredentials: { tavily: this.dependencies.searchCredentials.has('tavily'), exa: this.dependencies.searchCredentials.has('exa') },
+      executions: session ? this.store.executions(session.id) : [], runSteps: session ? this.tools.steps(session.id) : [],
       runs, active: this.runs.list(), preview: session ? previewFor(session, { type: 'generate' }) : null, generation,
     }
   }

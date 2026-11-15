@@ -6,10 +6,11 @@ export interface ToolInfo {
   toolId: string; name: string; label: string; description: string; parameters: object
 }
 export interface ToolCallRecord {
-  runId: string; callId: string; tool: ToolInfo | null; name: string; args: unknown; scope: string
+  runId: string; step: number | null; callId: string; tool: ToolInfo | null; name: string; args: unknown; scope: string
   status: 'awaiting' | 'executing' | 'succeeded' | 'failed' | 'denied' | 'cancelled' | 'unknown'
   result: string; createdAt: string
 }
+export interface RunStep { runId: string; sequence: number; text: string; toolCallIds: string[] }
 export interface ToolGrant { key: string; scope: string; instanceId: string }
 export interface ToolGroup {
   id: string; runId: string; messages: Message[]; enabled: boolean; beforeMessageId: string | null

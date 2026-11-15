@@ -3,8 +3,8 @@ import { presetContentSchema, presetIdSchema, type GlobalPreset, type ModuleDesc
 import type { ModelSettings } from './model'
 import { globalConfigurationSchema, sessionSettingsSchema, type GlobalConfiguration, type SessionSettings } from './configuration'
 import type { Message } from '@earendil-works/pi-ai'
-import type { ToolCallRecord, ToolGrant, ToolGroup, ToolInfo, SearchProvider } from './tools'
-export type { ToolCallRecord, ToolGrant, ToolGroup, ToolInfo, SearchProvider } from './tools'
+import type { ToolCallRecord, ToolGrant, ToolGroup, ToolInfo, RunStep, SearchProvider } from './tools'
+export type { ToolCallRecord, ToolGrant, ToolGroup, ToolInfo, RunStep, SearchProvider } from './tools'
 
 const id = z.uuid()
 const name = z.string().trim().min(1).max(120)
@@ -78,12 +78,20 @@ export type RunIntent = { type: 'send'; text: string } | { type: 'generate' } | 
 export type ResultTarget = { kind: 'append' } | { kind: 'replace'; messageId: string }
 export interface RunOperation { trigger: RunIntent['type']; result: ResultTarget; retriedRunId: string | null }
 export type ContextPreview = { ok: true; value: CompiledContext } | ({ ok: false; error: string } & ResolvedContext)
-export interface RunRecord extends RunOperation {
+export interface RunSummary extends RunOperation {
   id: string; sessionId: string; status: 'running' | 'succeeded' | 'failed' | 'cancelled' | 'interrupted'
-  text: string; error: string | null; inputJson: string; createdAt: string
-  requests: { sequence: number; payloadJson: string }[]
+  text: string; error: string | null; createdAt: string
+  /** 预留或既有的助手回复身份。仅无法恢复归属的旧运行允许为 null。 */
+  replyId: string | null
+  /** 本次实际写入的消息。删除消息或重新生成不改写此历史事实。 */
+  outputMessageId: string | null
+  /** 无正文卡片的初始显示位置，不用于判断归属或编译模型上下文。 */
+  afterMessageId: string | null
 }
-export interface ActiveRun extends RunOperation { sessionId: string; runId: string; userMessageId: string | null; text: string }
+export interface RunRecord extends RunSummary {
+  inputJson: string; requests: { sequence: number; payloadJson: string }[]
+}
+export interface ActiveRun extends RunOperation { sessionId: string; runId: string; replyId: string; userMessageId: string | null; text: string }
 export interface ChatState {
   entities: Entity[]; sessions: SessionSummary[]; session: Session | null; runs: RunRecord[]
   global: GlobalConfiguration; sessionModel: ModelSettings | null; hasCredential: boolean
@@ -91,6 +99,7 @@ export interface ChatState {
   models: { id: string; name: string }[]; modules: ModuleDescriptor[]
   presets: GlobalPreset[]; presetIssues: Record<string, string[]>; active: ActiveRun[]
   tools: ToolInfo[]; toolCalls: ToolCallRecord[]; toolGroups: ToolGroup[]; toolGrants: ToolGrant[]
+  executions: RunSummary[]; runSteps: RunStep[]
   searchCredentials: Record<SearchProvider, boolean>
   preview: ContextPreview | null
   generation: {
