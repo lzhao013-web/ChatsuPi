@@ -1,0 +1,140 @@
+import { z } from 'zod'
+import { modelSettingsSchema, type ModelSettings } from './model'
+import type { Message } from '@earendil-works/pi-ai'
+import type { ToolCallRecord, ToolGrant, ToolGroup, ToolInfo, SearchProvider } from './tools'
+export type { ToolCallRecord, ToolGrant, ToolGroup, ToolInfo, SearchProvider } from './tools'
+
+const id = z.uuid()
+const name = z.string().trim().min(1).max(120)
+const text = z.string().max(64_000)
+const version = z.number().int().positive()
+export const instanceSchema = z.object({
+  instanceId: id, moduleId: z.string().min(1).max(80), name,
+  configVersion: version, config: z.record(z.string(), z.unknown()), enabled: z.boolean(),
+}).strict()
+export type ModuleInstance = z.infer<typeof instanceSchema>
+export interface Entity { id: string; name: string; revision: number; instances: ModuleInstance[] }
+
+export const historyPositionSchema = z.union([
+  z.enum(['start', 'end']),
+  z.object({ kind: z.literal('anchor'), messageId: id, side: z.enum(['before', 'after']) }).strict(),
+  z.object({ kind: z.literal('depth'), depth: z.number().int().nonnegative() }).strict(),
+])
+export type HistoryPosition = z.infer<typeof historyPositionSchema>
+export const moduleModeSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('system') }).strict(),
+  z.object({ kind: z.literal('history'), position: historyPositionSchema, role: z.enum(['user', 'assistant']) }).strict(),
+])
+export type ModuleMode = z.infer<typeof moduleModeSchema>
+export const variableNameSchema = z.enum(['char', 'user'])
+export type VariableName = z.infer<typeof variableNameSchema>
+export interface VariableBinding {
+  name: VariableName; instanceId: string; moduleId: string; label: string
+  defaultValue: string; value: string; overridden: boolean; active: boolean
+}
+export interface InitialSource {
+  instanceId: string; moduleId: string; moduleVersion: string; configVersion: number; config: Record<string, unknown>
+  initialMessageId: string; template: string; templateEnabled: boolean; bindings: VariableBinding[]; renderedText: string
+}
+export interface ModuleEntry {
+  id: string; source: { kind: 'module'; instanceId: string; contributionId: string }
+  enabled: boolean; override: string | null; mode: ModuleMode; template: boolean
+}
+export interface MessageEntry {
+  id: string; source: { kind: 'message'; messageId: string }; enabled: boolean
+  mode: { kind: 'system' } | { kind: 'message'; role: 'user' | 'assistant' }
+}
+export interface CustomEntry {
+  id: string; source: { kind: 'custom' }; name: string; text: string; enabled: boolean; mode: ModuleMode; template: boolean
+}
+export type ContextEntry = ModuleEntry | MessageEntry | CustomEntry
+export interface SessionContext {
+  entries: ContextEntry[]; instanceStates: Record<string, boolean>
+  includedInstances: string[]; disabledTools: string[]
+  variableOverrides: Record<string, Partial<Record<VariableName, string>>>
+}
+export type ChatMessage = {
+  id: string; text: string; edited: boolean; status: 'complete' | 'failed' | 'cancelled'; runId: string | null; createdAt: string
+} & ({ author: 'user' | 'manual' | 'model' } | { author: 'initial'; runId: null; status: 'complete'; initialization: InitialSource })
+export interface Session {
+  id: string; entityId: string; title: string; version: number; model: ModelSettings
+  context: SessionContext; messages: ChatMessage[]
+}
+export interface SessionSummary { id: string; entityId: string; title: string; version: number }
+export interface InputMessage { role: 'system' | 'user' | 'assistant' | 'toolResult'; content: string; native?: Message }
+export interface ContextItem {
+  entryId: string; label: string; source: ContextEntry['source']; text: string; defaultText: string | null
+  defaultMode: ModuleMode | null; issue: string | null
+  template: boolean; defaultTemplate: boolean | null; templateText: string; expandedText: string | null
+  position: { boundary: number; ordinaryCount: number; effectiveBefore: number; effectiveCount: number } | null
+  mode: ContextEntry['mode']; excluded: 'instance-disabled' | 'entry-disabled' | 'empty' | 'replacement-target' | null
+}
+export interface LogicalMapping { entryId: string; messageIndex: number; start: number; end: number }
+export interface ResolvedContext { items: ContextItem[]; order: string[]; bindings: VariableBinding[]; variableErrors: string[] }
+export interface CompiledContext extends ResolvedContext { messages: InputMessage[]; mapping: LogicalMapping[] }
+export type RunIntent = { type: 'send'; text: string } | { type: 'generate' } | { type: 'retry'; runId: string; allowTools?: boolean } | { type: 'regenerate'; messageId: string; allowTools?: boolean }
+export type ResultTarget = { kind: 'append' } | { kind: 'replace'; messageId: string }
+export interface RunOperation { trigger: RunIntent['type']; result: ResultTarget; retriedRunId: string | null }
+export type ContextPreview = { ok: true; value: CompiledContext } | ({ ok: false; error: string } & ResolvedContext)
+export interface RunRecord extends RunOperation {
+  id: string; sessionId: string; status: 'running' | 'succeeded' | 'failed' | 'cancelled' | 'interrupted'
+  text: string; error: string | null; inputJson: string; createdAt: string
+  requests: { sequence: number; payloadJson: string }[]
+}
+export interface ActiveRun extends RunOperation { sessionId: string; runId: string; userMessageId: string | null; text: string }
+export interface ChatState {
+  entities: Entity[]; sessions: SessionSummary[]; session: Session | null; runs: RunRecord[]
+  defaults: ModelSettings; hasCredential: boolean; defaultHasCredential: boolean
+  models: { id: string; name: string }[]; modules: { moduleId: string; name: string; repeatable: boolean; configVersion: number; toolModule: boolean }[]
+  presets: { id: string; name: string }[]; active: ActiveRun[]
+  tools: ToolInfo[]; toolCalls: ToolCallRecord[]; toolGroups: ToolGroup[]; toolGrants: ToolGrant[]
+  searchCredentials: Record<SearchProvider, boolean>
+  preview: ContextPreview | null
+  generation: {
+    regenerate: { messageId: string; preview: ContextPreview } | null
+    retry: { runId: string; result: ResultTarget; preview: ContextPreview } | null
+  }
+}
+
+const sessionTarget = { sessionId: id, version }
+export const chatCommandSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('entity.create'), name, presetId: z.string().min(1).max(80) }).strict(),
+  z.object({ type: z.literal('entity.save'), id, revision: version, name, instances: z.array(instanceSchema).max(64), confirmedRemovedIds: z.array(id).max(64), confirmedSessionIds: z.array(id) }).strict(),
+  z.object({ type: z.literal('entity.delete'), id, revision: version, confirmedSessionIds: z.array(id) }).strict(),
+  z.object({ type: z.literal('session.create'), entityId: id, title: name }).strict(),
+  z.object({ type: z.literal('session.delete'), ...sessionTarget }).strict(),
+  z.object({ type: z.literal('model.save'), sessionId: id.nullable(), version: version.nullable(), settings: modelSettingsSchema, apiKey: z.string().trim().min(1).max(4096).optional() }).strict(),
+  z.object({ type: z.literal('module.include'), ...sessionTarget, instanceId: id, mode: moduleModeSchema.optional() }).strict(),
+  z.object({ type: z.literal('module.state'), ...sessionTarget, instanceId: id, state: z.enum(['default', 'enabled', 'disabled']) }).strict(),
+  z.object({ type: z.literal('entry.save'), ...sessionTarget, entryId: id, enabled: z.boolean(), override: text.nullable(), mode: moduleModeSchema, template: z.boolean().optional() }).strict(),
+  z.object({ type: z.literal('variable.save'), ...sessionTarget, instanceId: id, name: variableNameSchema, value: z.string().max(120).nullable() }).strict(),
+  z.object({ type: z.literal('entry.move'), ...sessionTarget, entryId: id, direction: z.enum(['up', 'down']) }).strict(),
+  z.object({ type: z.literal('entry.state'), ...sessionTarget, entryId: id, enabled: z.boolean() }).strict(),
+  z.object({ type: z.literal('entry.reset'), ...sessionTarget, entryId: id, field: z.enum(['content', 'placement', 'participation', 'template']) }).strict(),
+  z.object({ type: z.literal('custom.create'), ...sessionTarget, name, text, enabled: z.boolean(), mode: moduleModeSchema, template: z.boolean().optional() }).strict(),
+  z.object({ type: z.literal('custom.save'), ...sessionTarget, entryId: id, name, text, enabled: z.boolean(), mode: moduleModeSchema, template: z.boolean().optional() }).strict(),
+  z.object({ type: z.literal('custom.delete'), ...sessionTarget, entryId: id }).strict(),
+  z.object({ type: z.literal('message.save'), ...sessionTarget, messageId: id, text, role: z.enum(['user', 'assistant', 'system']), enabled: z.boolean() }).strict(),
+  z.object({ type: z.literal('message.insert'), ...sessionTarget, text, role: z.enum(['user', 'assistant']) }).strict(),
+  z.object({ type: z.literal('message.delete'), ...sessionTarget, messageId: id }).strict(),
+  z.object({ type: z.literal('message.move'), ...sessionTarget, messageId: id, direction: z.enum(['up', 'down']) }).strict(),
+  z.object({ type: z.literal('send'), ...sessionTarget, text: text.refine((value) => value.trim().length > 0, '发送内容不能为空') }).strict(),
+  z.object({ type: z.literal('generate'), ...sessionTarget }).strict(),
+  z.object({ type: z.literal('retry'), ...sessionTarget, runId: id, allowTools: z.boolean().optional() }).strict(),
+  z.object({ type: z.literal('regenerate'), ...sessionTarget, messageId: id, allowTools: z.boolean().optional() }).strict(),
+  z.object({ type: z.literal('stop'), sessionId: id, runId: id }).strict(),
+  z.object({ type: z.literal('tool.approve'), sessionId: id, runId: id, callId: z.string().min(1).max(256), allow: z.boolean(), remember: z.boolean() }).strict(),
+  z.object({ type: z.literal('tool.state'), ...sessionTarget, key: z.string().length(64), enabled: z.boolean() }).strict(),
+  z.object({ type: z.literal('tool.revoke'), sessionId: id }).strict(),
+  z.object({ type: z.literal('tool.group'), ...sessionTarget, groupId: id, enabled: z.boolean(), beforeMessageId: id.nullable() }).strict(),
+  z.object({ type: z.literal('search.key'), provider: z.enum(['tavily', 'exa']), key: z.string().trim().max(4096) }).strict(),
+])
+export type ChatCommand = z.infer<typeof chatCommandSchema>
+export type ChatResult = { kind: 'entity' | 'session' | 'run'; id: string } | { kind: 'done' }
+export type ChatEvent = { type: 'progress'; sessionId: string; runId: string; text: string } | { type: 'finished' | 'tools'; sessionId: string; runId: string }
+export interface ChatApi {
+  load: (sessionId: string | null) => Promise<ChatState>
+  command: (command: ChatCommand) => Promise<ChatResult>
+  subscribe: (callback: (event: ChatEvent) => void) => () => void
+}
+export const chatLoadSchema = id.nullable()

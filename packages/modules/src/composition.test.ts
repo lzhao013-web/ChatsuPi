@@ -1,0 +1,107 @@
+import { describe, expect, it } from 'vitest'
+import { randomUUID } from 'node:crypto'
+import { ModuleRegistry } from '@chatsupi/core/modules'
+import { compileContext, entriesFor } from '@chatsupi/core/context'
+import type { Entity, ModuleEntry, ModuleInstance, Session } from '@chatsupi/core/chat-contracts'
+import { instructions, textReference } from './index'
+
+function setup() {
+  const registry = new ModuleRegistry(); registry.register(instructions); registry.register(textReference)
+  const instance = (moduleId: string, name: string, text: string): ModuleInstance => ({ instanceId: randomUUID(), moduleId, name, config: { text }, configVersion: 1, enabled: true })
+  const entity: Entity = { id: randomUUID(), name: '技术助手', revision: 1, instances: [instance('instructions', '回答规则', '准确回答'), instance('text-reference', '项目约定', '资料 A'), instance('text-reference', '术语说明', '资料 B')] }
+  const session: Session = { id: randomUUID(), entityId: entity.id, title: '会话', version: 1,
+    model: { provider: { kind: 'anthropic', modelId: 'test' }, maxTokens: 256, temperature: null },
+    context: { includedInstances: entity.instances.map((item) => item.instanceId), disabledTools: [], entries: entity.instances.flatMap((item) => entriesFor(item, registry)), instanceStates: {}, variableOverrides: {} }, messages: [] }
+  return { registry, entity, session, compile: () => compileContext(entity, session, registry) }
+}
+
+describe('真实内置模块组合', () => {
+  it('一份指令与两份同类资料分别进入系统区和对话区', () => {
+    const { compile } = setup(); const result = compile()
+    expect(result.messages.map((message) => message.role)).toEqual(['system', 'user', 'user'])
+    expect(result.messages[0].content).toBe('准确回答')
+    expect(result.messages[1].content).toContain('资料 A'); expect(result.messages[2].content).toContain('资料 B')
+    expect(new Set(result.items.map((item) => item.source.kind === 'module' && item.source.instanceId)).size).toBe(3)
+    expect(result.mapping).toHaveLength(3)
+  })
+  it('覆盖、空字符串和恢复默认只作用于指定贡献', () => {
+    const { session, compile } = setup()
+    const entry = session.context.entries[1] as ModuleEntry
+    entry.override = '会话覆盖'; expect(compile().messages[1].content).toContain('会话覆盖')
+    entry.override = ''; expect(JSON.stringify(compile().messages)).not.toContain('资料 A')
+    expect(JSON.stringify(compile().messages)).toContain('资料 B')
+    entry.override = null; expect(compile().messages[1].content).toContain('资料 A')
+  })
+  it('实例启停和贡献参与开关独立，恢复正文不重新启用', () => {
+    const { entity, session, compile } = setup()
+    session.context.instanceStates[entity.instances[1].instanceId] = false
+    const entry = session.context.entries[1] as ModuleEntry
+    entry.override = null
+    expect(compile().items[1].excluded).toBe('instance-disabled')
+    session.context.instanceStates[entity.instances[1].instanceId] = true; entry.enabled = false
+    expect(compile().items[1].excluded).toBe('entry-disabled')
+    expect(JSON.stringify(compile().messages)).toContain('资料 B')
+  })
+  it('会话覆盖优先，修改默认值不覆盖已有显式覆盖', () => {
+    const { registry, entity, session, compile } = setup()
+    const other = structuredClone(session)
+    ;(session.context.entries[1] as ModuleEntry).override = 'A 的覆盖'
+    entity.instances[1].config = { text: '新版默认' }
+    expect(compile().messages[1].content).toContain('A 的覆盖')
+    expect(compileContext(entity, other, registry).messages[1].content).toContain('新版默认')
+  })
+  it('重命名及实体调序不改变会话顺序或覆盖身份', () => {
+    const { entity, session, compile } = setup()
+    ;(session.context.entries[1] as ModuleEntry).override = '指定实例的覆盖'
+    entity.instances[1].name = '新名称'; entity.instances.reverse()
+    expect(compile().messages[1].content).toContain('指定实例的覆盖')
+    expect(compile().messages[2].content).toContain('资料 B')
+  })
+  it('新增实例不会自动进入已有会话', () => {
+    const { entity, compile } = setup()
+    entity.instances.push({ ...entity.instances[1], instanceId: randomUUID(), name: '后来增加', config: { text: '未纳入文本' } })
+    expect(JSON.stringify(compile().messages)).not.toContain('未纳入文本')
+  })
+  it('关闭全部模块时没有隐藏助手指令', () => {
+    const { entity, compile } = setup(); entity.instances.forEach((item) => { item.enabled = false })
+    expect(compile().messages).toEqual([])
+  })
+  it('多个系统来源按会话顺序汇总一次，映射保留准确文本范围', () => {
+    const { session, compile } = setup(); (session.context.entries[2] as ModuleEntry).mode = { kind: 'system' }
+    const result = compile(); expect(result.messages[0].content).toBe('准确回答\n\n资料 B')
+    const map = result.mapping.find((map) => map.entryId === session.context.entries[2].id)!
+    expect(result.messages[map.messageIndex].content.slice(map.start, map.end)).toBe('资料 B')
+  })
+  it('普通消息只采用保存正文与参与开关，不重复或恢复旧内容', () => {
+    const { session, compile } = setup()
+    const messageId = randomUUID()
+    session.messages.push({ id: messageId, text: '已经编辑', author: 'model', edited: true, status: 'complete', runId: null, createdAt: '2026-11-15' })
+    session.context.entries.push({ id: randomUUID(), source: { kind: 'message', messageId }, enabled: true, mode: { kind: 'message', role: 'assistant' } })
+    expect(compile().messages.at(-1)).toEqual({ role: 'assistant', content: '已经编辑' })
+    session.context.entries.at(-1)!.enabled = false
+    expect(JSON.stringify(compile().messages)).not.toContain('已经编辑')
+  })
+  it('替换编译临时排除改写后的目标，普通预览和独立开关不变', () => {
+    const { session, entity, registry, compile } = setup()
+    const messageId = randomUUID()
+    session.messages.push({ id: messageId, text: '不应发出的目标正文', author: 'model', edited: true, status: 'complete', runId: randomUUID(), createdAt: '2026-11-15' })
+    session.context.entries.push({ id: randomUUID(), source: { kind: 'message', messageId }, enabled: true, mode: { kind: 'message', role: 'assistant' } })
+    const before = structuredClone(session)
+    const replaced = compileContext(entity, session, registry, { kind: 'replace', messageId })
+    expect(replaced.items.at(-1)?.excluded).toBe('replacement-target')
+    expect(JSON.stringify(replaced.messages)).not.toContain('不应发出的目标正文')
+    expect(replaced.mapping).toHaveLength(3)
+    expect(JSON.stringify(replaced.messages)).toContain('资料 B')
+    expect(compile().messages.at(-1)?.content).toBe('不应发出的目标正文')
+    expect(session).toEqual(before)
+  })
+  it('实例身份重复、配置错误、来源缺失明确失败而不清理覆盖', () => {
+    const { registry, entity, session, compile } = setup()
+    expect(() => registry.validate([entity.instances[0], entity.instances[0]])).toThrow('ID 重复')
+    expect(() => registry.validate([{ ...entity.instances[0], config: { text: 12 } }])).toThrow()
+    const before = structuredClone(session)
+    entity.instances.splice(1, 1)
+    expect(compile).toThrow('实例不存在')
+    expect(session).toEqual(before)
+  })
+})
