@@ -1,0 +1,27 @@
+node_modules/
+**/out/
+release/
+test-results/
+playwright-report/
+coverage/
+*.log
+.env
+.env.*
+!.env.example
+*.sqlite
+*.sqlite-*
+
+# Local product documents and verification reports are not published.
+/doc/
+/docs/
+/README.md
+
+# Local credentials, user data, and packaging credentials.
+*.db
+*.db-*
+*.pem
+*.key
+*.p12
+*.pfx
+*.tsbuildinfo
+/user-data/

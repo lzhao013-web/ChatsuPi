@@ -1,0 +1,37 @@
+{
+  "name": "@chatsupi/desktop",
+  "version": "0.6.0",
+  "description": "ChatsuPi 本地对话客户端 · 基础助手与 1v1 RP",
+  "author": "ChatsuPi",
+  "license": "AGPL-3.0-only",
+  "private": true,
+  "type": "module",
+  "main": "out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "package": "electron-builder --win nsis --x64"
+  },
+  "dependencies": {
+    "@chatsupi/core": "workspace:*",
+    "@chatsupi/modules": "workspace:*",
+    "@earendil-works/pi-ai": "1.5.2",
+    "better-sqlite3": "13.2.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@radix-ui/react-slot": "1.5.0",
+    "@tailwindcss/vite": "4.3.5",
+    "@vitejs/plugin-react": "5.2.0",
+    "clsx": "2.1.1",
+    "electron": "45.3.2",
+    "electron-builder": "26.18.0",
+    "electron-vite": "6.0.0",
+    "lucide-react": "1.73.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "tailwind-merge": "3.7.0",
+    "tailwindcss": "4.3.5",
+    "vite": "7.3.8"
+  }
+}

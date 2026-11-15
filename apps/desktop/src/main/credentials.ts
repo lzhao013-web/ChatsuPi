@@ -1,0 +1,53 @@
+import { createHash } from 'node:crypto'
+import { safeStorage } from 'electron'
+import type Database from 'better-sqlite3'
+import { isKeyless, type ProviderSettings } from '@chatsupi/core/model'
+import type { ExecuteInput } from '@chatsupi/core/pi'
+
+function credentialId(provider: ProviderSettings): string {
+  const endpoint = provider.kind === 'anthropic' ? 'https://api.anthropic.com' : new URL(provider.baseUrl).href.replace(/\/$/, '')
+  return createHash('sha256').update(`${provider.kind}:${endpoint}`).digest('hex')
+}
+function requireEncryption(): void {
+  if (!safeStorage.isEncryptionAvailable()) throw new Error('系统凭据保护不可用，不允许明文保存或读取 Key')
+}
+
+export class Credentials {
+  constructor(private readonly db: Database.Database) {}
+  private read(provider: ProviderSettings): Buffer | null {
+    const row = this.db.prepare('SELECT encrypted FROM credentials WHERE id = ?').get(credentialId(provider)) as { encrypted: Buffer } | undefined
+    return row ? row.encrypted : null
+  }
+  has(provider: ProviderSettings): boolean { return this.read(provider) !== null }
+  save(provider: ProviderSettings, key: string): void {
+    if (isKeyless(provider)) throw new Error('无鉴权接口不能同时保存 API Key')
+    requireEncryption()
+    this.db.prepare('INSERT INTO credentials VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET encrypted = excluded.encrypted')
+      .run(credentialId(provider), safeStorage.encryptString(key))
+  }
+  hasSearch(provider: 'tavily' | 'exa'): boolean {
+    return !!this.db.prepare('SELECT id FROM credentials WHERE id = ?').get(`search:${provider}`)
+  }
+  saveSearch(provider: 'tavily' | 'exa', key: string): void {
+    if (!key) { this.db.prepare('DELETE FROM credentials WHERE id = ?').run(`search:${provider}`); return }
+    requireEncryption()
+    this.db.prepare('INSERT INTO credentials VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET encrypted = excluded.encrypted').run(`search:${provider}`, safeStorage.encryptString(key))
+  }
+  searchKey(provider: 'tavily' | 'exa'): string {
+    requireEncryption()
+    const row = this.db.prepare('SELECT encrypted FROM credentials WHERE id = ?').get(`search:${provider}`) as { encrypted: Buffer } | undefined
+    if (!row) throw new Error('搜索服务未配置 Key')
+    try { return safeStorage.decryptString(row.encrypted) } catch { throw new Error('搜索 Key 无法解密，请重新保存') }
+  }
+  requestOptions(provider: ProviderSettings): Pick<ExecuteInput['options'], 'apiKey' | 'headers'> {
+    if (isKeyless(provider)) {
+      // SDK 构造器要求非空 key，但真正的 HTTP 请求显式移除 Authorization。
+      return { apiKey: 'unused', headers: { Authorization: null } }
+    }
+    const encrypted = this.read(provider)
+    if (!encrypted) throw new Error('当前接口尚未保存凭据')
+    requireEncryption()
+    try { return { apiKey: safeStorage.decryptString(encrypted) } }
+    catch { throw new Error('无法解密已保存凭据，请重新输入 API Key 并保存。未改用明文或自动发起请求。') }
+  }
+}

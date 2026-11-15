@@ -1,0 +1,25 @@
+{
+  "name": "@chatsupi/core",
+  "version": "0.1.0",
+  "license": "AGPL-3.0-only",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./pi": "./src/pi/index.ts",
+    "./contracts": "./src/contracts/probe.ts",
+    "./channels": "./src/contracts/channels.ts",
+    "./model": "./src/contracts/model.ts",
+    "./chat-contracts": "./src/contracts/chat.ts",
+    "./modules": "./src/modules/registry.ts",
+    "./context": "./src/context/compile.ts",
+    "./templates": "./src/context/templates.ts",
+    "./storage": "./src/storage/database.ts",
+    "./chat": "./src/runtime/chat-service.ts"
+  },
+  "dependencies": {
+    "@earendil-works/pi-agent-core": "1.5.2",
+    "@earendil-works/pi-ai": "1.5.2",
+    "zod": "4.6.7",
+    "better-sqlite3": "13.2.0"
+  }
+}

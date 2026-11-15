@@ -1,0 +1,71 @@
+import Database from 'better-sqlite3'
+import { migrateTemplates } from './migrate-templates'
+import { migrateTools } from './migrate-tools'
+
+const migrations = [
+  `CREATE TABLE probe_config (id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT NOT NULL);
+   CREATE TABLE credentials (id TEXT PRIMARY KEY, encrypted BLOB NOT NULL);
+   CREATE TABLE probe_runs (
+     id TEXT PRIMARY KEY,
+     status TEXT NOT NULL CHECK (status IN ('running', 'succeeded', 'failed', 'cancelled', 'interrupted')),
+     text TEXT NOT NULL DEFAULT '', error TEXT, inputJson TEXT NOT NULL, payloadJson TEXT, createdAt TEXT NOT NULL
+   );`,
+  `CREATE TABLE entities (id TEXT PRIMARY KEY, name TEXT NOT NULL, revision INTEGER NOT NULL, instances_json TEXT NOT NULL);
+   CREATE TABLE sessions (
+     id TEXT PRIMARY KEY, entity_id TEXT NOT NULL REFERENCES entities(id) ON DELETE CASCADE,
+     title TEXT NOT NULL, version INTEGER NOT NULL, model_json TEXT NOT NULL, context_json TEXT NOT NULL, messages_json TEXT NOT NULL
+   );
+   CREATE INDEX sessions_entity ON sessions(entity_id);
+   CREATE TABLE app_settings (id INTEGER PRIMARY KEY CHECK (id = 1), model_json TEXT NOT NULL);
+   CREATE TABLE chat_runs (
+     id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+     status TEXT NOT NULL CHECK (status IN ('running', 'succeeded', 'failed', 'cancelled', 'interrupted')),
+     trigger TEXT NOT NULL, text TEXT NOT NULL DEFAULT '', error TEXT, input_json TEXT NOT NULL, created_at TEXT NOT NULL
+   );
+   CREATE INDEX chat_runs_session ON chat_runs(session_id);
+   CREATE TABLE request_snapshots (
+     run_id TEXT NOT NULL REFERENCES chat_runs(id) ON DELETE CASCADE,
+     sequence INTEGER NOT NULL, payload_json TEXT NOT NULL, PRIMARY KEY (run_id, sequence)
+   );`,
+  `ALTER TABLE chat_runs ADD COLUMN result_json TEXT NOT NULL DEFAULT '{"kind":"append"}';
+   ALTER TABLE chat_runs ADD COLUMN retried_run_id TEXT;`,
+  // v4 扩展 context_json 为自定义条目、锚点和深度，旧数据无须重写。版本门禁阻止旧程序误读新格式。
+  '',
+  migrateTemplates,
+  migrateTools,
+]
+
+export function openDatabase(filename: string): Database.Database {
+  const db = new Database(filename)
+  const version = db.pragma('user_version', { simple: true }) as number
+  if (version > migrations.length) { db.close(); throw new Error('数据库版本高于此应用，已停止写入') }
+  db.pragma('journal_mode = WAL')
+  db.pragma('foreign_keys = ON')
+  try {
+    for (let index = version; index < migrations.length; index++) {
+      db.transaction(() => {
+        const migration = migrations[index]
+        if (typeof migration === 'string') db.exec(migration)
+        else migration(db)
+        db.pragma(`user_version = ${index + 1}`)
+      })()
+    }
+    db.transaction(() => {
+      const calls = db.prepare('SELECT run_id, call_id, json FROM tool_calls').all() as { run_id: string; call_id: string; json: string }[]
+      for (const row of calls) {
+        const call = JSON.parse(row.json)
+        if (call.status === 'awaiting' || call.status === 'executing') {
+          call.status = call.status === 'executing' ? 'unknown' : 'cancelled'
+          call.result = '上次运行异常中断，未自动重放工具。执行中断的结果需要核实。'
+          db.prepare('UPDATE tool_calls SET json = ? WHERE run_id = ? AND call_id = ?').run(JSON.stringify(call), row.run_id, row.call_id)
+        }
+      }
+      db.prepare("UPDATE probe_runs SET status = 'interrupted', error = '上次运行异常中断，未自动重试' WHERE status = 'running'").run()
+      db.prepare("UPDATE chat_runs SET status = 'interrupted', error = '上次运行异常中断，未自动重试' WHERE status = 'running'").run()
+    })()
+    return db
+  } catch (error) {
+    db.close()
+    throw error
+  }
+}
