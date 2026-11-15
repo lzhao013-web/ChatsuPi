@@ -1,0 +1,54 @@
+import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { captureWindow } from './fixtures/capture-window'
+
+let app: ElectronApplication, page: Page, profile: string
+
+test.beforeEach(async () => {
+  profile = await mkdtemp(join(tmpdir(), 'chatsupi-icon-'))
+  const env: Record<string, string> = { ...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined)), CHATSUPI_USER_DATA: profile, CHATSUPI_TEST_BACKGROUND: '1' }
+  delete env.ELECTRON_RUN_AS_NODE; delete env.CHATSUPI_ENABLE_PROBE
+  const executablePath = process.env.CHATSUPI_PACKAGED_EXE
+  app = await electron.launch({ ...(executablePath ? { executablePath } : {}), args: executablePath ? [] : [resolve('apps/desktop')], cwd: executablePath ? profile : process.cwd(), env })
+  page = await app.firstWindow()
+  await expect(page.getByRole('heading', { name: 'ChatsuPi', exact: true })).toBeVisible()
+})
+test.afterEach(async () => { await app.close(); await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }) })
+
+test('界面和页面使用新图标，窗口图标资源可解码且欢迎页图案一致', async () => {
+  const image = page.getByRole('img', { name: 'ChatsuPi 图标', exact: true })
+  await expect(image).toBeVisible()
+  expect(await image.evaluate((element: HTMLImageElement) => ({ loaded: element.complete, width: element.naturalWidth, height: element.naturalHeight }))).toEqual({ loaded: true, width: 256, height: 256 })
+  await expect(page.locator('.welcome-icon')).toHaveAttribute('src', './app-icon.png')
+  await expect(page).toHaveTitle('ChatsuPi')
+  expect(await page.locator('link[rel="icon"]').getAttribute('href')).toBe('./app-icon.png')
+  const native = await app.evaluate(({ app, BrowserWindow, nativeImage }) => {
+    const image = nativeImage.createFromPath(`${app.getAppPath()}/${app.isPackaged ? 'out/renderer' : 'src/renderer/public'}/app-icon.png`)
+    const window = BrowserWindow.getAllWindows()[0]
+    return { empty: image.isEmpty(), size: image.getSize(), visible: window.isVisible(), focused: window.isFocused() }
+  })
+  expect(native.empty).toBe(false); expect(native.size).toEqual({ width: 256, height: 256 })
+  expect(native.visible).toBe(false); expect(native.focused).toBe(false)
+  await captureWindow(app, test.info().outputPath('app-icon-welcome.png'))
+  await page.setViewportSize({ width: 480, height: 760 })
+  await expect(image).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+})
+
+test('发布图标包含透明 PNG 和 Windows 多尺寸 ICO', async () => {
+  const png = await readFile(resolve('apps/desktop/build/icon.png'))
+  expect(png.subarray(0, 8)).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
+  expect([png.readUInt32BE(16), png.readUInt32BE(20), png[25]]).toEqual([1024, 1024, 6])
+  const ico = await readFile(resolve('apps/desktop/build/icon.ico'))
+  expect([ico.readUInt16LE(0), ico.readUInt16LE(2)]).toEqual([0, 1])
+  const sizes: number[] = []
+  for (let index = 0; index < ico.readUInt16LE(4); index++) {
+    const entry = 6 + index * 16, size = ico[entry] || 256
+    expect(ico[entry + 1] || 256).toBe(size)
+    expect(ico.readUInt32LE(entry + 8) + ico.readUInt32LE(entry + 12)).toBeLessThanOrEqual(ico.length)
+    sizes.push(size)
+  }
+  expect(sizes).toEqual([16, 24, 32, 48, 64, 128, 256])
+})

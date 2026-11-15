@@ -82,7 +82,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
   return <div className="workspace">
     <header className="workspace-header">
       <button className="icon-button mobile-navigation" aria-label="打开导航" onClick={() => setNavigationOpen(!navigationOpen)}><Menu size={20} /></button>
-      <div className="flex items-center gap-3"><span className="logo-mark"><Sparkles size={23} /></span><div><h1 className="font-semibold">ChatsuPi</h1><p className="hint">本地优先 · 模块组合</p></div></div>
+      <div className="flex items-center gap-3"><img className="logo-mark" src="./app-icon.png" alt="ChatsuPi 图标" width={40} height={40} /><div><h1 className="font-semibold">ChatsuPi</h1><p className="hint">本地优先 · 模块组合</p></div></div>
       <div className="ml-auto flex flex-wrap items-center gap-2">
         <button className="header-button" onClick={() => setEditor({ kind: 'global' })}><Settings2 size={16} /><span>全局设置</span></button>
         <button className="header-button" onClick={() => setEditor({ kind: 'search' })}>全局搜索服务</button>
@@ -177,7 +177,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
               ? <Button disabled={busy} onClick={() => send({ type: 'stop', sessionId: session.id, runId: active.runId })}><Square size={15} />停止生成</Button>
               : <Button disabled={busy || !!editor || !canConnect || !drafts[session.id]?.trim()} onClick={() => void submit()}><Send size={15} />发送</Button>}</div></div>
           </footer>
-        </> : <div className="welcome"><div className="welcome-icon"><Sparkles size={36} /></div><h2>你的对话，由你决定</h2><p>把指令、角色、人设和资料组合成自己的对话实体。<br />直接编辑消息与上下文，保留每一次真实请求。</p><Button onClick={() => setEditor({ kind: 'create' })}><Plus size={16} />创建第一个实体</Button></div>}
+        </> : <div className="welcome"><img className="welcome-icon" src="./app-icon.png" alt="" width={88} height={88} /><h2>你的对话，由你决定</h2><p>把指令、角色、人设和资料组合成自己的对话实体。<br />直接编辑消息与上下文，保留每一次真实请求。</p><Button onClick={() => setEditor({ kind: 'create' })}><Plus size={16} />创建第一个实体</Button></div>}
       </main>
       {session && contextOpen && <ContextPanel state={state} send={send} edit={editContext} close={() => setContextOpen(false)} disabled={busy}
         create={(mode) => setEditor({ kind: 'custom', session, entry: null, initialMode: mode })}

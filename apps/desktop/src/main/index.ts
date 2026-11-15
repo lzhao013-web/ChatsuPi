@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeImage } from 'electron'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
 import { storagePaths } from '@chatsupi/core/paths'
@@ -19,6 +19,7 @@ import { assistantPreset } from '../presets/assistant'
 import { rpPreset } from '../presets/rp'
 
 app.setName('ChatsuPi')
+if (process.platform === 'win32') app.setAppUserModelId('dev.chatsupi.desktop')
 const paths = storagePaths(homedir(), process.platform, process.env, app.getPath('userData'))
 for (const path of [join(paths.state, 'electron'), join(paths.cache, 'electron')]) mkdirSync(path, { recursive: true, mode: 0o700 })
 const electronState = join(paths.state, 'electron')
@@ -45,6 +46,7 @@ async function bootstrap(): Promise<void> {
     width: 1280, height: 840, minWidth: 480, minHeight: 600,
     title: 'ChatsuPi · 对话工作区', backgroundColor: '#f5f1fc', show: !backgroundTest,
     skipTaskbar: backgroundTest,
+    icon: nativeImage.createFromPath(join(app.getAppPath(), app.isPackaged ? 'out/renderer/app-icon.png' : 'src/renderer/public/app-icon.png')),
     webPreferences: {
       preload: join(directory, '../preload/index.cjs'),
       additionalArguments: probeEnabled ? ['--chatsupi-probe'] : [],

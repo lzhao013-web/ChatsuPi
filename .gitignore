@@ -25,3 +25,6 @@ coverage/
 *.pfx
 *.tsbuildinfo
 /user-data/
+
+# Original icon upload stays local; optimized application icons are tracked.
+/icon-source.png
