@@ -1,13 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import { safeStorage } from 'electron'
-import { executeOnce, requestFields } from '@chatsupi/core/pi'
+import { executeOnce, formatRunLimit, requestFields } from '@chatsupi/core/pi'
 import type { ProbeEvent, ProbeState, SaveProbe } from '@chatsupi/core/contracts'
 import { catalog, compileProbe, initialConfig, resolveProvider } from './provider'
 import { ProbeStore } from './store'
 import type { Credentials } from './credentials'
 
 const errors = {
-  limit: '运行达到时限或调用上限，已停止。',
   provider: '供应商返回错误。请检查模型、地址、凭据或该历史形态的支持情况。原始错误未保存，以免泄露鉴权信息。',
   execution: '执行失败。请检查网络与接入配置。原始错误未保存，以免泄露鉴权信息。',
   'unsupported-response': '收到本版不支持的响应（例如工具调用），未执行工具或发起第二次请求。',
@@ -68,7 +67,7 @@ export class ProbeService {
           },
           onText: (text) => this.emit({ type: 'text', runId, text }),
         })
-        this.store.finish(runId, result.status, result.text, result.status === 'failed' ? errors[result.error] : null)
+        this.store.finish(runId, result.status, result.text, result.status === 'failed' ? result.error === 'limit' ? formatRunLimit(result.limit) : errors[result.error] : null)
         this.emit({ type: 'finished', runId, record: this.store.record(runId) })
       } finally {
         this.active = null

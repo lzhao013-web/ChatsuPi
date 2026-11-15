@@ -10,6 +10,22 @@ function fixture() {
   return { global, settings: { modelProfileId: modelId, userPersonaId: personaId, workspaceDirectory: null } }
 }
 describe('全局资源与会话引用契约', () => {
+  it('旧全局配置缺省预算即不限制，支持独立设置和清空预算', () => {
+    const { global } = fixture()
+    expect(globalConfigurationSchema.parse(global)).not.toHaveProperty('runBudget')
+    for (const runBudget of [{}, { requests: 1 }, { calls: 16 }, { milliseconds: 180_000 }, { requestMilliseconds: 120_000 }, { toolMilliseconds: 90_000 }, { requests: 8, calls: 16, milliseconds: 2_147_483_647, requestMilliseconds: 2_147_483_647, toolMilliseconds: 2_147_483_647 }]) {
+      expect(globalConfigurationSchema.parse({ ...global, runBudget }).runBudget).toEqual(runBudget)
+    }
+  })
+  it('预算拒绝零、负数、小数、非数值、未知字段和溢出的定时器', () => {
+    const { global } = fixture()
+    for (const key of ['requests', 'calls', 'milliseconds', 'requestMilliseconds', 'toolMilliseconds']) for (const value of [0, -1, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1, '8', null]) {
+      expect(globalConfigurationSchema.safeParse({ ...global, runBudget: { [key]: value } }).success).toBe(false)
+    }
+    for (const runBudget of [null, { milliseconds: 2_147_483_648 }, { requestMilliseconds: 2_147_483_648 }, { toolMilliseconds: 2_147_483_648 }, { unknownTimeout: 1000 }]) {
+      expect(globalConfigurationSchema.safeParse({ ...global, runBudget }).success).toBe(false)
+    }
+  })
   it('会话只选择资源，运行时解析出模型参数和人设，不改写引用', () => {
     const { global, settings } = fixture()
     globalConfigurationSchema.parse(global)

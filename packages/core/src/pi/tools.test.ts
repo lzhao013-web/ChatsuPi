@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { AgentTool, StreamFn } from '@earendil-works/pi-agent-core'
-import { executeOnce, RUN_LIMITS } from './execute'
+import { executeOnce } from './execute'
 import { assistant, inputMessages, responseStream, testModel } from './fixtures'
 
 function call(id: string, name = 'test_tool') {
@@ -33,17 +33,20 @@ describe('pi 原生工具循环', () => {
     const result = await executeOnce({ model: testModel, messages: inputMessages(), signal: new AbortController().signal, options: {}, streamFn: stream, onText: () => {}, tools: [entry], beforeToolCall: async () => ({ block: true, reason: '用户拒绝' }) })
     expect(entry.execute).not.toHaveBeenCalled(); expect(result.status).toBe('succeeded')
   })
-  it('持续调用工具受模型请求上限限制', async () => {
+  it('显式请求预算阻止超额请求，计数不包含被阻止的请求', async () => {
     let count = 0
     const entry = tool(), stream = vi.fn<StreamFn>(() => responseStream(call(`id-${++count}`)))
-    const result = await executeOnce({ model: testModel, messages: [], signal: new AbortController().signal, options: {}, streamFn: stream, onText: () => {}, tools: [entry] })
-    expect(result).toMatchObject({ status: 'failed', error: 'limit' })
-    expect(stream).toHaveBeenCalledTimes(RUN_LIMITS.requests)
+    const result = await executeOnce({ model: testModel, messages: [], signal: new AbortController().signal, options: {}, streamFn: stream, onText: () => {}, tools: [entry], budget: { requests: 3 } })
+    expect(result).toMatchObject({ status: 'failed', error: 'limit', limit: { kind: 'requests', used: 3, maximum: 3 } })
+    expect(stream).toHaveBeenCalledTimes(3)
   })
   it('同一批次超出调用上限的工具不执行', async () => {
     const entry = tool(), message = call('batch')
     message.content = Array.from({ length: 20 }, (_, i) => ({ type: 'toolCall', id: `id-${i}`, name: 'test_tool', arguments: { value: 'v' } }))
-    const result = await executeOnce({ model: testModel, messages: [], signal: new AbortController().signal, options: {}, streamFn: () => responseStream(message), onText: () => {}, tools: [entry] })
-    expect(result).toMatchObject({ status: 'failed', error: 'limit' }); expect(entry.execute).toHaveBeenCalledTimes(RUN_LIMITS.calls)
+    const onEvent = vi.fn()
+    const result = await executeOnce({ model: testModel, messages: [], signal: new AbortController().signal, options: {}, streamFn: () => responseStream(message), onText: () => {}, tools: [entry], onEvent, budget: { calls: 2 } })
+    expect(result).toMatchObject({ status: 'failed', error: 'limit', limit: { kind: 'calls', used: 2, maximum: 2 } })
+    expect(entry.execute).toHaveBeenCalledTimes(2)
+    expect(onEvent.mock.calls.filter(([event]) => event.type === 'tool_execution_start')).toHaveLength(2)
   })
 })

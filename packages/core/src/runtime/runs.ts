@@ -3,7 +3,7 @@ import type { ActiveRun, ChatEvent, ChatMessage, Entity, MessageEntry, RunIntent
 import type { ModelSettings } from '../contracts/model'
 import { compileContext } from '../context/compile'
 import type { ModuleRegistry } from '../modules/registry'
-import { executeOnce, type ExecuteInput } from '../pi/execute'
+import { executeOnce, formatRunLimit, type ExecuteInput } from '../pi/execute'
 import { requestFields, toPiMessages } from '../pi/messages'
 import type { ChatStore } from '../storage/chat-store'
 import { resolveOperation } from './operations'
@@ -16,7 +16,6 @@ const failures = {
   provider: '供应商返回错误，请检查模型、输入形态、容量或接口设置。未自动重试。',
   execution: '执行失败，请检查网络和接入配置。未自动重试。',
   'unsupported-response': '未收到有效的最终回答。工具执行情况请检查调用记录。',
-  limit: '已达到运行时间、模型请求或工具调用上限。已发生的工具操作不会回滚。',
 }
 interface Running { state: ActiveRun; controller: AbortController; done: Promise<void>; tools: RunTools }
 
@@ -72,17 +71,17 @@ export class RunService {
       if (user) this.store.saveSession(session)
       this.store.beginRun(runId, session.id, operation, {
         ...operation, replyId, afterMessageId, entity, session: { ...session, version: session.version + (user ? 1 : 0) },
-        registeredModules: this.registry.list(), resolvedGlobal: { revision: global.revision, model: resolved.model, userPersona: resolved.scope.userPersona }, compiled, tools: resolvedTools.map((item) => item.info), allowTools,
+        registeredModules: this.registry.list(), resolvedGlobal: { revision: global.revision, model: resolved.model, userPersona: resolved.scope.userPersona, runBudget: global.runBudget }, compiled, tools: resolvedTools.map((item) => item.info), allowTools,
       }, replyId, afterMessageId)
     })
     const controller = new AbortController()
-    const runTools = new RunTools(toolStore, session.id, runId, resolvedTools, () => this.emit({ type: 'tools', sessionId: session.id, runId }))
+    const runTools = new RunTools(toolStore, session.id, runId, resolvedTools, () => this.emit({ type: 'tools', sessionId: session.id, runId }), global.runBudget?.toolMilliseconds)
     const state: ActiveRun = { ...operation, runId, replyId, sessionId: session.id, userMessageId: user?.id ?? null, text: '' }
     const done = Promise.resolve().then(async () => {
       try {
         let sequence = 0
         const result = await executeOnce({
-          ...prepared, messages, signal: controller.signal,
+          ...prepared, messages, signal: controller.signal, budget: global.runBudget,
           tools: runTools.tools(), beforeToolCall: runTools.beforeToolCall, onEvent: (event) => runTools.event(event),
           options: { ...prepared.options, onPayload: (payload) => {
             this.store.snapshot(runId, ++sequence, requestFields(payload))
@@ -112,7 +111,7 @@ export class RunService {
             group.enabled = group.messages.every((message) => message.role !== 'toolResult' || !message.isError)
             toolStore.saveGroup(session.id, group)
           }
-          this.store.finishRun(runId, result.status, result.text, result.status === 'failed' ? failures[result.error] : null, answerId)
+          this.store.finishRun(runId, result.status, result.text, result.status === 'failed' ? result.error === 'limit' ? formatRunLimit(result.limit) : failures[result.error] : null, answerId)
         })
         this.active.delete(session.id)
         this.emit({ type: 'finished', sessionId: session.id, runId })

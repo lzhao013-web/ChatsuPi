@@ -5,7 +5,10 @@
   "private": true,
   "type": "module",
   "packageManager": "bun@1.4.2",
-  "engines": { "node": ">=24.19.0 <25", "bun": "1.4.2" },
+  "engines": {
+    "node": ">=24.19.0 <25",
+    "bun": "1.4.2"
+  },
   "workspaces": ["apps/*", "packages/*"],
   "scripts": {
     "dev": "bun run --cwd apps/desktop dev",
@@ -41,5 +44,9 @@
     "typescript": "5.9.3",
     "typescript-eslint": "8.72.2",
     "vitest": "4.1.12"
+  },
+  "patchedDependencies": {
+    "openai@7.19.0": "patches/openai@7.19.0.patch",
+    "@anthropic-ai/sdk@0.129.0": "patches/@anthropic-ai%2Fsdk@0.129.0.patch"
   }
 }

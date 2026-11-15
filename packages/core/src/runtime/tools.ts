@@ -4,7 +4,6 @@ import type { Entity, Session } from '../contracts/chat'
 import type { ToolCallRecord, ToolGroup } from '../contracts/tools'
 import { ToolError, type ModuleRegistry, type ResolvedTool } from '../modules/registry'
 import { ToolStore } from '../storage/tool-store'
-import { RUN_LIMITS } from '../pi/execute'
 
 export function resolveTools(entity: Entity, session: Session, registry: ModuleRegistry): ResolvedTool[] {
   const tools = entity.instances.filter((instance) => session.context.includedInstances.includes(instance.instanceId) &&
@@ -20,7 +19,7 @@ export class RunTools {
   private readonly calls = new Map<string, ToolCallRecord>()
   private readonly approvals = new Map<string, Approval>()
   constructor(private readonly store: ToolStore, private readonly sessionId: string, private readonly runId: string,
-    private readonly resolved: ResolvedTool[], private readonly notify: () => void) {}
+    private readonly resolved: ResolvedTool[], private readonly notify: () => void, private readonly timeoutMilliseconds?: number) {}
   private save(call: ToolCallRecord): void { this.store.saveCall(call); this.notify() }
   approve(callId: string, allow: boolean, remember: boolean): void {
     const pending = this.approvals.get(callId)
@@ -56,13 +55,20 @@ export class RunTools {
       signal?.throwIfAborted()
       const call = this.calls.get(id)!
       call.status = 'executing'; this.save(call)
-      const timeout = AbortSignal.timeout(RUN_LIMITS.toolMilliseconds)
-      const combined = signal ? AbortSignal.any([signal, timeout]) : timeout
-      try { return await tool.execute(id, args, combined, update) }
-      catch (error) {
-        if (combined.aborted) call.status = 'unknown'
-        return { content: [{ type: 'text', text: combined.aborted ? '工具取消或超时，不能据此认定外部操作未发生' : error instanceof ToolError ? error.message : '工具执行失败，请检查文件、网络、API Key 或服务额度' }], details: undefined, isError: true }
-      }
+      const timeoutController = this.timeoutMilliseconds === undefined ? undefined : new AbortController()
+      const timer = timeoutController ? setTimeout(() => timeoutController.abort(), this.timeoutMilliseconds) : undefined
+      const combined = timeoutController ? signal ? AbortSignal.any([signal, timeoutController.signal]) : timeoutController.signal : signal
+      try {
+        const result = await tool.execute(id, args, combined, update)
+        combined?.throwIfAborted()
+        return result
+      } catch (error) {
+        if (combined?.aborted) call.status = 'unknown'
+        const interrupted = timeoutController?.signal.aborted && !signal?.aborted
+          ? `工具执行达到 ${this.timeoutMilliseconds! / 1000} 秒超时上限，结果未知，不能据此认定外部操作未发生`
+          : '工具已取消，结果未知，不能据此认定外部操作未发生'
+        return { content: [{ type: 'text', text: combined?.aborted ? interrupted : error instanceof ToolError ? error.message : '工具执行失败，请检查文件、网络、API Key 或服务额度' }], details: undefined, isError: true }
+      } finally { clearTimeout(timer) }
     } }))
   }
   async event(event: AgentEvent): Promise<void> {

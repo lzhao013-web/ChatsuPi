@@ -42,6 +42,26 @@ describe('真实协议序列化', () => {
     expect(bodies[0].thread).toBeUndefined()
   })
 
+  it.each(['anthropic', 'openai-compatible'] as const)('%s 请求序列化包含预算和原指令，不新增用户消息', async (provider) => {
+    const model = provider === 'anthropic' ? anthropicProvider().getModels()[0] : testModel
+    const bodies: Record<string, unknown>[] = []
+    const fetchFn = vi.fn<typeof fetch>(async (_url, init) => {
+      bodies.push(JSON.parse(init!.body as string))
+      return new Response(JSON.stringify({ type: 'error', error: { type: 'overloaded_error', message: 'test' } }), { status: 503, headers: { 'content-type': 'application/json' } })
+    })
+    await executeOnce({ model, messages: inputMessages(), signal: new AbortController().signal, budget: { requests: 2, calls: 4, milliseconds: 180_000 },
+      options: { apiKey: 'test-not-real', fetch: fetchFn, maxTokens: 64 }, onText: () => {},
+      streamFn: (m, ctx, opts) => provider === 'anthropic' ? anthropicStream(m as Model<'anthropic-messages'>, ctx, opts) : compatibleStream(m as Model<'openai-completions'>, ctx, opts) })
+    expect(fetchFn).toHaveBeenCalledTimes(1)
+    const body = JSON.stringify(bodies[0])
+    expect(body.match(/\[本次运行预算\]/g)).toHaveLength(1)
+    expect(body).toContain('已覆盖的指令'); expect(body).toContain('模型请求已用 1/2 次（含本次请求）')
+    expect(body).toContain('工具调用已用 0/4 次'); expect(body).toContain('/180 秒')
+    const messages = bodies[0].messages as { role: string; content: unknown }[]
+    expect(messages.filter((message) => message.role === 'user')).toHaveLength(1)
+    expect(JSON.stringify(messages.filter((message) => message.role === 'user'))).not.toContain('[本次运行预算]')
+  })
+
   it('完整编译后的锚点与深度注入在 Anthropic 序列化后仍保持顺序', async () => {
     const model = anthropicProvider().getModels()[0]
     const entity: Entity = { id: randomUUID(), name: '自定义上下文', revision: 1, instances: [] }

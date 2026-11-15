@@ -262,6 +262,47 @@ for (const preset of ['assistant', 'rp']) test(`${preset} 复用文件工具、�
   expect(recovered.toolCalls).toEqual(updated.toolCalls); expect(recovered.toolGroups).toEqual(updated.toolGroups)
   expect(recovered.toolGrants).toHaveLength(1)
 })
+test('预算随请求更新但不进入工具历史，清空预算后历史不带回旧提示', async () => {
+  const { id } = await setup(), config = (await load()).global
+  await command({ type: 'global.save', config: { ...config, runBudget: { requests: 2, calls: 1 } } })
+  const state = await runWithApproval(id)
+  expect(state.runs[0].status).toBe('succeeded'); expect(state.runs[0].requests).toHaveLength(2)
+  for (const [index, request] of requests.entries()) {
+    const payload = JSON.stringify(request)
+    expect(payload.match(/\[本次运行预算\]/g)).toHaveLength(1)
+    expect(payload).toContain(`模型请求已用 ${index + 1}/2 次（含本次请求）`)
+    expect(payload).toContain(`工具调用已用 ${index}/1 次`)
+    expect(state.runs[0].requests[index].payloadJson).toContain(`模型请求已用 ${index + 1}/2 次`)
+  }
+  expect(JSON.stringify(state.toolGroups)).not.toContain('[本次运行预算]')
+  const next = (await load()).global; delete next.runBudget
+  await command({ type: 'global.save', config: next })
+  const generated = await edit(id, { type: 'generate' }); if (generated.kind !== 'run') throw new Error('无运行')
+  expect((await finish(id, generated.id)).runs[0].status).toBe('succeeded')
+  expect(JSON.stringify(requests.at(-1))).not.toContain('[本次运行预算]')
+})
+
+test('请求超限显示准确用量，运行期间修改预算只影响新运行，已有工具结果保留', async () => {
+  const { id } = await setup(), config = (await load()).global
+  await command({ type: 'global.save', config: { ...config, runBudget: { requests: 1 } } })
+  await page.reload(); await page.getByRole('button', { name: '工具验收会话', exact: true }).click()
+  const run = await edit(id, { type: 'send', text: '读取 note.txt' }); if (run.kind !== 'run') throw new Error('无运行')
+  const call = await waiting(id)
+  await command({ type: 'global.save', config: { ...(await load()).global, runBudget: { requests: 4 } } })
+  await command({ type: 'tool.approve', sessionId: id, runId: run.id, callId: call.callId, allow: true, remember: false })
+  const state = await finish(id, run.id)
+  expect(state.runs[0].status).toBe('failed')
+  expect(state.runs[0].error).toBe('模型请求已达 1/1 次，已停止。已发生的工具操作不会回滚。')
+  expect(state.runs[0].requests).toHaveLength(1); expect(requests).toHaveLength(1)
+  expect(JSON.parse(state.runs[0].inputJson).resolvedGlobal.runBudget).toEqual({ requests: 1 })
+  expect(state.toolCalls[0].status).toBe('succeeded'); expect(state.toolCalls[0].result).toContain('TOKEN_E2E_42')
+  await expect(page.getByText('本次尝试：失败。模型请求已达 1/1 次，已停止。已发生的工具操作不会回滚。', { exact: true })).toBeVisible()
+  const retry = await edit(id, { type: 'retry', runId: run.id }); if (retry.kind !== 'run') throw new Error('无运行')
+  const next = await finish(id, retry.id)
+  expect(next.runs[0].status).toBe('succeeded'); expect(next.toolCalls).toHaveLength(1)
+  expect(next.runs[0].requests[0].payloadJson).toContain('模型请求已用 1/4 次（含本次请求）')
+})
+
 test('聊天授权卡片可操作，拒绝不会执行文件工具', async () => {
   const { id } = await setup()
   await page.reload(); await page.getByRole('button', { name: '工具验收会话', exact: true }).click()

@@ -17,9 +17,19 @@ export const globalModelProfileSchema = z.object({ id, name, connectionId: id, m
 export type GlobalModelProfile = z.infer<typeof globalModelProfileSchema>
 export const globalUserPersonaSchema = z.object({ id, name: z.string().max(120), description: z.string().max(16_000) }).strict()
 export type GlobalUserPersona = z.infer<typeof globalUserPersonaSchema>
+// setTimeout 超过此值会溢出为约 1 毫秒，不能接受为有效时限。
+const durationSchema = z.number().int().positive().max(2_147_483_647).optional()
+export const runBudgetSchema = z.object({
+  requests: z.number().int().positive().optional(),
+  calls: z.number().int().positive().optional(),
+  milliseconds: durationSchema,
+  requestMilliseconds: durationSchema,
+  toolMilliseconds: durationSchema,
+}).strict()
+export type RunBudget = z.infer<typeof runBudgetSchema>
 export const globalConfigurationSchema = z.object({
   schemaVersion: z.literal(1), revision: z.number().int().positive(),
-  defaultModelProfileId: id, defaultUserPersonaId: id.nullable(),
+  defaultModelProfileId: id, defaultUserPersonaId: id.nullable(), runBudget: runBudgetSchema.optional(),
   connections: z.array(globalConnectionSchema).min(1).max(256), models: z.array(globalModelProfileSchema).min(1).max(512), personas: z.array(globalUserPersonaSchema).max(256),
 }).strict().superRefine((value, ctx) => {
   for (const items of [value.connections, value.models, value.personas]) if (new Set(items.map((item) => item.id)).size !== items.length) ctx.addIssue({ code: 'custom', message: '全局资源 ID 重复' })

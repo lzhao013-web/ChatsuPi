@@ -1,0 +1,101 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { AgentTool } from '@earendil-works/pi-agent-core'
+import type { ToolCallRecord, RunStep } from '../contracts/tools'
+import type { ResolvedTool } from '../modules/registry'
+import type { ToolStore } from '../storage/tool-store'
+import { RunTools } from './tools'
+import { assistant } from '../pi/fixtures'
+
+function fixture(execute: AgentTool['execute'], timeout?: number) {
+  const saved = new Map<string, ToolCallRecord>(), steps: RunStep[] = []
+  // 存储为 I/O 边界，执行、计时和状态转换使用真实 RunTools。
+  const store = { saveCall: (call: ToolCallRecord) => saved.set(call.callId, structuredClone(call)), saveStep: (step: RunStep) => steps.push(structuredClone(step)) } as unknown as ToolStore
+  const resolved: ResolvedTool = { toolId: 'test', scope: async () => 'scope',
+    tool: { name: 'test', label: 'test', description: 'test', parameters: { type: 'object', properties: {} }, execute },
+    info: { enabled: true, issue: null, key: 'key', instanceId: 'instance', moduleId: 'module', moduleVersion: '1', configVersion: 1, toolId: 'test', name: 'test', label: 'test', description: 'test', parameters: {} } }
+  const tools = new RunTools(store, 'session', 'run', [resolved], () => {}, timeout)
+  const executeCall = async (id: string, signal: AbortSignal) => {
+    const message = assistant('准备调用工具')
+    message.content.push({ type: 'toolCall', id, name: 'test', arguments: {} })
+    await tools.event({ type: 'message_end', message })
+    await tools.event({ type: 'tool_execution_start', toolCallId: id, toolName: 'test', args: {} })
+    const result = await tools.tools()[0].execute(id, {}, signal)
+    await tools.event({ type: 'tool_execution_end', toolCallId: id, toolName: 'test', result, isError: result.isError === true })
+    return result
+  }
+  return { tools, saved, steps, executeCall }
+}
+const success = { content: [{ type: 'text' as const, text: '完成' }], details: undefined }
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
+
+describe('工具步骤与可选执行超时', () => {
+  it('调用前保存生成步骤，多个步骤各自归属且不改变工具结果', async () => {
+    const { saved, steps, executeCall } = fixture(async () => success)
+    await executeCall('one', new AbortController().signal)
+    await executeCall('two', new AbortController().signal)
+    expect(steps).toEqual([
+      { runId: 'run', sequence: 1, text: '准备调用工具', toolCallIds: ['one'] },
+      { runId: 'run', sequence: 2, text: '准备调用工具', toolCallIds: ['two'] },
+    ])
+    expect(saved.get('one')?.step).toBe(1); expect(saved.get('two')?.step).toBe(2)
+    expect(saved.get('one')?.result).toBe(JSON.stringify(success))
+  })
+  it('默认超过 20 秒仍成功，不创建超时定时器', async () => {
+    vi.useFakeTimers()
+    const { saved, executeCall } = fixture(async (_id, _args, signal) => {
+      expect(vi.getTimerCount()).toBe(0)
+      await new Promise<void>((resolve) => setTimeout(resolve, 90_000))
+      expect(signal!.aborted).toBe(false)
+      return success
+    })
+    const pending = executeCall('one', new AbortController().signal)
+    await vi.runAllTimersAsync()
+    expect(await pending).toEqual(success); expect(saved.get('one')?.status).toBe('succeeded'); expect(vi.getTimerCount()).toBe(0)
+  })
+  it('配置超时后中止工具，结果标为未知并回填准确上限', async () => {
+    vi.useFakeTimers()
+    const { saved, executeCall } = fixture(async (_id, _args, signal) => {
+      await new Promise<void>((_resolve, reject) => signal!.addEventListener('abort', () => reject(signal!.reason), { once: true }))
+      return success
+    }, 1000)
+    const pending = executeCall('one', new AbortController().signal)
+    await vi.runAllTimersAsync()
+    const result = await pending
+    expect(result.isError).toBe(true); expect(JSON.stringify(result)).toContain('工具执行达到 1 秒超时上限')
+    expect(saved.get('one')?.status).toBe('unknown'); expect(vi.getTimerCount()).toBe(0)
+  })
+  it('工具忽略取消信号而迟到返回成功时，不能冒充确定成功', async () => {
+    vi.useFakeTimers()
+    const { saved, executeCall } = fixture(async () => {
+      await new Promise<void>((resolve) => setTimeout(resolve, 2000))
+      return success
+    }, 1000)
+    const pending = executeCall('one', new AbortController().signal)
+    await vi.runAllTimersAsync()
+    expect((await pending).isError).toBe(true); expect(saved.get('one')?.status).toBe('unknown')
+  })
+  it('每次执行独立计时，结束即清理定时器', async () => {
+    vi.useFakeTimers()
+    const { executeCall } = fixture(async () => {
+      await new Promise<void>((resolve) => setTimeout(resolve, 600))
+      return success
+    }, 1000)
+    for (const id of ['one', 'two']) {
+      const pending = executeCall(id, new AbortController().signal)
+      await vi.runAllTimersAsync()
+      expect(await pending).toEqual(success); expect(vi.getTimerCount()).toBe(0)
+    }
+  })
+  it('关闭超时后手动停止仍有效，不误报为工具超时', async () => {
+    vi.useFakeTimers()
+    const controller = new AbortController()
+    const { saved, executeCall } = fixture(async (_id, _args, signal) => {
+      await new Promise<void>((_resolve, reject) => signal!.addEventListener('abort', () => reject(signal!.reason), { once: true }))
+      return success
+    })
+    const pending = executeCall('one', controller.signal)
+    setTimeout(() => controller.abort(), 1000)
+    await vi.runAllTimersAsync()
+    expect(JSON.stringify(await pending)).toContain('工具已取消'); expect(saved.get('one')?.status).toBe('unknown')
+  })
+})

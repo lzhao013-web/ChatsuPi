@@ -151,6 +151,61 @@ for (const version of [5, 6]) test(`v${version} 数据分层迁移保留选择�
   expect(await readFile(join(profile, 'chatsupi.sqlite'))).toEqual(source)
   expect((await inspect()).pending).toBe(0)
 })
+test('运行预算界面默认留空，保存和重启后生效，清空后不再注入提示', async () => {
+  const { id } = await create('assistant')
+  expect((await load()).global.runBudget).toBeUndefined()
+  await page.reload(); await page.getByRole('button', { name: '分层会话', exact: true }).click()
+  const openBudget = async () => {
+    await page.getByRole('button', { name: '全局设置', exact: true }).click()
+    await page.getByRole('button', { name: '运行预算', exact: true }).click()
+  }
+  const labels = ['模型请求上限（次）', '工具调用上限（次）', '运行时间上限（秒）', '单次模型请求超时（秒）', '单工具执行超时（秒）']
+  await openBudget()
+  for (const label of labels) await expect(page.getByLabel(label, { exact: true })).toHaveValue('')
+  for (const [index, value] of ['3', '4', '180', '120', '90'].entries()) await page.getByLabel(labels[index], { exact: true }).fill(value)
+  await page.getByRole('button', { name: '保存全局设置', exact: true }).click(); await expect(page.getByRole('dialog')).toHaveCount(0)
+  const budget = { requests: 3, calls: 4, milliseconds: 180_000, requestMilliseconds: 120_000, toolMilliseconds: 90_000 }
+  expect((await load()).global.runBudget).toEqual(budget)
+  await app.close(); await launch(); expect((await load()).global.runBudget).toEqual(budget)
+  const run = await generate(id)
+  expect(JSON.parse(run.inputJson).resolvedGlobal.runBudget).toEqual(budget)
+  expect(run.requests[0].payloadJson).toContain('模型请求已用 1/3 次（含本次请求）')
+  expect(JSON.stringify(requests[0])).toContain('工具调用已用 0/4 次')
+  expect(JSON.stringify(requests[0])).toContain('单次模型请求超时：120 秒')
+  expect(JSON.stringify(requests[0])).toContain('单工具执行超时：90 秒')
+  expect(JSON.stringify((await load(id)).session)).not.toContain('[本次运行预算]')
+  await openBudget()
+  for (const [index, value] of ['3', '4', '180', '120', '90'].entries()) await expect(page.getByLabel(labels[index], { exact: true })).toHaveValue(value)
+  await page.getByLabel(labels[2], { exact: true }).fill('1.001')
+  await page.getByRole('button', { name: '保存全局设置', exact: true }).click(); await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect((await load()).global.runBudget?.milliseconds).toBe(1001)
+  await openBudget(); await expect(page.getByLabel(labels[2], { exact: true })).toHaveValue('1.001')
+  for (const label of labels) await page.getByLabel(label, { exact: true }).fill('')
+  await page.getByRole('button', { name: '保存全局设置', exact: true }).click(); await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect((await load()).global.runBudget).toBeUndefined()
+  await generate(id); expect(JSON.stringify(requests[1])).not.toContain('[本次运行预算]')
+  expect((await load(id)).runs.find((item) => item.id === run.id)).toEqual(run)
+})
+
+test('单次请求超时按全局配置执行并显示具体原因，清空后重试成功', async () => {
+  const { id } = await create('assistant'), config = (await load()).global
+  await command({ type: 'global.save', config: { ...config, runBudget: { requestMilliseconds: 1000 } } })
+  await page.reload(); await page.getByRole('button', { name: '分层会话', exact: true }).click()
+  responseDelay = 5000
+  const session = (await load(id)).session!
+  const run = await command({ type: 'generate', sessionId: id, version: session.version }); if (run.kind !== 'run') throw new Error('没有运行')
+  await expect.poll(async () => (await load(id)).runs[0]?.status).toBe('failed')
+  const failed = (await load(id)).runs[0]
+  expect(failed.error).toMatch(/^单次模型请求时间已达 [\d.]+\/1 秒/)
+  expect(failed.requests).toHaveLength(1); expect(requests).toHaveLength(1)
+  await expect(page.getByText(/本次尝试：失败。单次模型请求时间已达/)).toBeVisible()
+  const next = (await load()).global; delete next.runBudget
+  await command({ type: 'global.save', config: next }); responseDelay = 0
+  const retry = await command({ type: 'retry', sessionId: id, version: (await load(id)).session!.version, runId: run.id }); if (retry.kind !== 'run') throw new Error('没有运行')
+  await expect.poll(async () => (await load(id)).runs[0]?.status).toBe('succeeded')
+  expect((await load(id)).runs[0].requests[0].payloadJson).not.toContain('[本次运行预算]')
+})
+
 test('界面全局添加人设与模型，会话只能选择资源，不显示 Key 或生成参数编辑', async () => {
   const { id } = await create('assistant'); await page.reload(); await page.getByRole('button', { name: '分层会话', exact: true }).click()
   await page.getByRole('button', { name: '全局设置', exact: true }).click(); await page.getByRole('button', { name: '用户人设', exact: true }).click()

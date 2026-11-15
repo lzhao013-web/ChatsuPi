@@ -1,0 +1,66 @@
+diff --git a/client.js b/client.js
+index 90ac0ebb620965a0dd0017d4c8b1e90791fd318f..a29c1304f186e3b483ae3820bfae6568d6e67d0a 100644
+--- a/client.js
++++ b/client.js
+@@ -665,7 +665,7 @@ var BaseAnthropic = /* @__PURE__ */ (() => {
+             // once), and each inner-fetch invocation gets its own `ms` timer.
+             const baseFetch = this.fetch;
+             const timedFetch = async (innerUrl, innerInit) => {
+-                const timeout = setTimeout(abort, ms);
++                const timeout = ms === 0 ? undefined : setTimeout(abort, ms);
+                 try {
+                     return await baseFetch.call(undefined, innerUrl, innerInit);
+                 }
+@@ -833,7 +833,7 @@ var BaseAnthropic = /* @__PURE__ */ (() => {
+                     Accept: 'application/json',
+                     'User-Agent': this.getUserAgent(),
+                     'X-Stainless-Retry-Count': String(retryCount),
+-                    'X-Stainless-Timeout': String(Math.trunc(timeout / 1000)),
++                    ...(timeout ? { 'X-Stainless-Timeout': String(Math.trunc(timeout / 1000)) } : {}),
+                     ...(0, detect_platform_1.getPlatformHeaders)(),
+                     ...(this._options.dangerouslyAllowBrowser ?
+                         { 'anthropic-dangerous-direct-browser-access': 'true' }
+diff --git a/client.mjs b/client.mjs
+index 255824256549d1efe950ad991f741d787bfe77d2..0a818f6eae8b1883d3315dd7542390dee71f3fe0 100644
+--- a/client.mjs
++++ b/client.mjs
+@@ -665,7 +665,7 @@ export var BaseAnthropic = /* @__PURE__ */ (() => {
+             // once), and each inner-fetch invocation gets its own `ms` timer.
+             const baseFetch = this.fetch;
+             const timedFetch = async (innerUrl, innerInit) => {
+-                const timeout = setTimeout(abort, ms);
++                const timeout = ms === 0 ? undefined : setTimeout(abort, ms);
+                 try {
+                     return await baseFetch.call(undefined, innerUrl, innerInit);
+                 }
+@@ -833,7 +833,7 @@ export var BaseAnthropic = /* @__PURE__ */ (() => {
+                     Accept: 'application/json',
+                     'User-Agent': this.getUserAgent(),
+                     'X-Stainless-Retry-Count': String(retryCount),
+-                    'X-Stainless-Timeout': String(Math.trunc(timeout / 1000)),
++                    ...(timeout ? { 'X-Stainless-Timeout': String(Math.trunc(timeout / 1000)) } : {}),
+                     ...getPlatformHeaders(),
+                     ...(this._options.dangerouslyAllowBrowser ?
+                         { 'anthropic-dangerous-direct-browser-access': 'true' }
+diff --git a/src/client.ts b/src/client.ts
+index 1ca74b96b1fa5a7789975b6042b1786211d86607..e64f8c7b502d454a937445f86feb33df218a22c4 100644
+--- a/src/client.ts
++++ b/src/client.ts
+@@ -1371,7 +1371,7 @@ export class BaseAnthropic {
+     // once), and each inner-fetch invocation gets its own `ms` timer.
+     const baseFetch = this.fetch;
+     const timedFetch: Fetch = async (innerUrl, innerInit) => {
+-      const timeout = setTimeout(abort, ms);
++      const timeout = ms === 0 ? undefined : setTimeout(abort, ms);
+       try {
+         return await baseFetch.call(undefined, innerUrl, innerInit);
+       } finally {
+@@ -1591,7 +1591,7 @@ export class BaseAnthropic {
+         Accept: 'application/json',
+         'User-Agent': this.getUserAgent(),
+         'X-Stainless-Retry-Count': String(retryCount),
+-        'X-Stainless-Timeout': String(Math.trunc(timeout / 1000)),
++        ...(timeout ? { 'X-Stainless-Timeout': String(Math.trunc(timeout / 1000)) } : {}),
+         ...getPlatformHeaders(),
+         ...(this._options.dangerouslyAllowBrowser ?
+           { 'anthropic-dangerous-direct-browser-access': 'true' }

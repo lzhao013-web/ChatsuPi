@@ -1,0 +1,39 @@
+diff --git a/client.js b/client.js
+index b9d6a55eec326d033bf2fa4bcc5db20cb4434d4b..b643cedfbb4ffd9108fa89075e07f1a703b0a94c 100644
+--- a/client.js
++++ b/client.js
+@@ -993,7 +993,7 @@ class OpenAI {
+         const abort = this._makeAbort(controller);
+         const composed = !!signal && composedCallerSignals.get(controller) === signal;
+         const cleanup = signal && !composed ? (0, abort_1.addRequestAbortListener)(signal, abort, controller.signal) : undefined;
+-        const timeout = setTimeout(abort, ms);
++        const timeout = ms === 0 ? undefined : setTimeout(abort, ms);
+         const isReadableBody = (globalThis.ReadableStream && options.body instanceof globalThis.ReadableStream) ||
+             (typeof options.body === 'object' && options.body !== null && Symbol.asyncIterator in options.body);
+         const fetchOptions = {
+diff --git a/client.mjs b/client.mjs
+index 17dbc63ee96b5e55539e0051b8022fa9b4799c6f..15e20bd91a01a8cf8c29aa9e42d747c42e02c682 100644
+--- a/client.mjs
++++ b/client.mjs
+@@ -990,7 +990,7 @@ export class OpenAI {
+         const abort = this._makeAbort(controller);
+         const composed = !!signal && composedCallerSignals.get(controller) === signal;
+         const cleanup = signal && !composed ? addRequestAbortListener(signal, abort, controller.signal) : undefined;
+-        const timeout = setTimeout(abort, ms);
++        const timeout = ms === 0 ? undefined : setTimeout(abort, ms);
+         const isReadableBody = (globalThis.ReadableStream && options.body instanceof globalThis.ReadableStream) ||
+             (typeof options.body === 'object' && options.body !== null && Symbol.asyncIterator in options.body);
+         const fetchOptions = {
+diff --git a/src/client.ts b/src/client.ts
+index 74a815f3984b776b8ddc1118581f70cab2afeade..0eb4107999a44db91f6ba5cfe35a6231b88f6861 100644
+--- a/src/client.ts
++++ b/src/client.ts
+@@ -1619,7 +1619,7 @@ export class OpenAI {
+     const cleanup =
+       signal && !composed ? addRequestAbortListener(signal, abort, controller.signal) : undefined;
+ 
+-    const timeout = setTimeout(abort, ms);
++    const timeout = ms === 0 ? undefined : setTimeout(abort, ms);
+ 
+     const isReadableBody =
+       ((globalThis as any).ReadableStream && options.body instanceof (globalThis as any).ReadableStream) ||
