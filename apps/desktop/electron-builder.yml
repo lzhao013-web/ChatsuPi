@@ -11,15 +11,25 @@ asarUnpack:
   - '**/*.node'
 npmRebuild: false
 win:
+  artifactName: '${productName}-${version}-${arch}-setup.${ext}'
   target:
     - target: nsis
       arch:
         - x64
   signAndEditExecutable: false
+mac:
+  target:
+    - dmg
+    - zip
+  category: public.app-category.productivity
+linux:
+  target:
+    - AppImage
+  category: Utility
 nsis:
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: false
   runAfterFinish: false
-artifactName: '${productName}-${version}-${arch}-setup.${ext}'
+artifactName: '${productName}-${version}-${os}-${arch}.${ext}'

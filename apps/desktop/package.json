@@ -1,7 +1,7 @@
 {
   "name": "@chatsupi/desktop",
-  "version": "0.6.0",
-  "description": "ChatsuPi 本地对话客户端 · 基础助手与 1v1 RP",
+  "version": "0.8.0",
+  "description": "ChatsuPi 本地对话客户端 · 用户预设与模块组合",
   "author": "ChatsuPi",
   "license": "AGPL-3.0-only",
   "private": true,
@@ -10,7 +10,8 @@
   "scripts": {
     "dev": "electron-vite dev",
     "build": "electron-vite build",
-    "package": "electron-builder --win nsis --x64"
+    "package": "electron-builder",
+    "package:win": "electron-builder --win nsis --x64"
   },
   "dependencies": {
     "@chatsupi/core": "workspace:*",
