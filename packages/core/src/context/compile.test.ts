@@ -1,0 +1,182 @@
+import { randomUUID } from 'node:crypto'
+import { describe, expect, it } from 'vitest'
+import { z } from 'zod'
+import { chatCommandSchema, type CustomEntry, type Entity, type HistoryPosition, type ModuleEntry, type Session } from '../contracts/chat'
+import { ModuleRegistry } from '../modules/registry'
+import { compileContext, entriesFor, previewContext } from './compile'
+import { updateContext } from './edit'
+
+function setup() {
+  const registry = new ModuleRegistry()
+  registry.register({ moduleId: 'reference', name: '测试资料', version: '1', configVersion: 1, repeatable: true,
+    configSchema: z.object({ text: z.string() }), contributeContext: ({ text }) => [{ contributionId: 'body', name: '正文', text, template: false, mode: { kind: 'history', position: 'start', role: 'user' } }] })
+  const entity: Entity = { id: randomUUID(), revision: 1, name: '测试实体', instances: [] }
+  const session: Session = { id: randomUUID(), entityId: entity.id, version: 1, title: '测试会话', messages: [],
+    model: { provider: { kind: 'anthropic', modelId: 'test' }, maxTokens: 128, temperature: null }, context: { includedInstances: [], disabledTools: [], entries: [], instanceStates: {}, variableOverrides: {} } }
+  const addMessage = (text: string, role: 'user' | 'assistant' = 'user', enabled = true) => {
+    const id = randomUUID()
+    session.messages.push({ id, text, author: role === 'assistant' ? 'model' : 'user', edited: false, runId: null, status: 'complete', createdAt: '2026-11-15' })
+    session.context.entries.push({ id: randomUUID(), source: { kind: 'message', messageId: id }, enabled, mode: { kind: 'message', role } })
+    return id
+  }
+  const addCustom = (text: string, position: HistoryPosition = 'start') => {
+    const entry: CustomEntry = { id: randomUUID(), source: { kind: 'custom' }, template: false, name: text, text, enabled: true, mode: { kind: 'history', position, role: 'user' } }
+    session.context.entries.push(entry); return entry
+  }
+  const addModule = (text: string) => {
+    const instance = { instanceId: randomUUID(), moduleId: 'reference', name: text, configVersion: 1, config: { text }, enabled: true }
+    entity.instances.push(instance)
+    session.context.includedInstances.push(instance.instanceId)
+    const entry = entriesFor(instance, registry)[0]; session.context.entries.push(entry)
+    return entry
+  }
+  const compile = () => compileContext(entity, session, registry)
+  const target = { sessionId: session.id, version: session.version }
+  return { entity, session, registry, addMessage, addCustom, addModule, compile, target }
+}
+const texts = (compiled: ReturnType<typeof compileContext>) => compiled.messages.map((message) => message.content.startsWith('[历史内注入：') ? message.content.split('\n')[1] : message.content)
+
+describe('历史位置与有效消息计数', () => {
+  it.each([
+    [0, ['A', 'B', 'C', '注释']], [1, ['A', 'B', '注释', 'C']], [2, ['A', '注释', 'B', 'C']],
+    [3, ['注释', 'A', 'B', 'C']], [99, ['注释', 'A', 'B', 'C']],
+  ])('深度 %i 使用普通消息条数，不按轮次计算', (depth, expected) => {
+    const { addMessage, addCustom, compile } = setup()
+    addMessage('A'); addMessage('B', 'assistant'); addMessage('C')
+    addCustom('注释', { kind: 'depth', depth: depth as number })
+    expect(texts(compile())).toEqual(expected)
+  })
+  it('系统区、注入项、空正文和被排除普通消息均不计入深度', () => {
+    const { session, addMessage, addCustom, compile } = setup()
+    const system = addMessage('SYSTEM')
+    session.context.entries.find((entry) => entry.source.kind === 'message' && entry.source.messageId === system)!.mode = { kind: 'system' }
+    addMessage('A'); addMessage('EXCLUDED', 'assistant', false); addMessage(''); addMessage('B')
+    addCustom('其他注入', 'end'); const entry = addCustom('深度注释', { kind: 'depth', depth: 1 })
+    const compiled = compile()
+    expect(texts(compiled)).toEqual(['SYSTEM', 'A', '深度注释', 'B', '其他注入'])
+    expect(compiled.items.find((item) => item.entryId === entry.id)?.position).toEqual({ boundary: 3, ordinaryCount: 4, effectiveBefore: 1, effectiveCount: 2 })
+  })
+  it('没有有效普通历史时深度解析为真实开头，不创建虚构消息', () => {
+    const { addMessage, addCustom, compile } = setup()
+    addMessage('排除项', 'user', false); addCustom('注释', { kind: 'depth', depth: 0 })
+    expect(texts(compile())).toEqual(['注释'])
+    expect(compile().items.at(-1)?.position).toEqual({ boundary: 0, ordinaryCount: 1, effectiveBefore: 0, effectiveCount: 0 })
+  })
+  it('深度 0 放在最后有效消息之后，仍区分尾部排除锚点的两侧', () => {
+    const { addMessage, addCustom, compile } = setup()
+    addMessage('A'); const tail = addMessage('被排除尾部', 'assistant', false)
+    addCustom('锚点之后', { kind: 'anchor', messageId: tail, side: 'after' })
+    addCustom('深度零', { kind: 'depth', depth: 0 })
+    expect(texts(compile())).toEqual(['A', '深度零', '锚点之后'])
+  })
+  it('固定锚点使用稳定身份，排除正文和调序不丢定位', () => {
+    const { session, addMessage, addCustom, compile } = setup()
+    addMessage('A'); const anchor = addMessage('B', 'assistant', false); addMessage('C')
+    addCustom('BEFORE', { kind: 'anchor', messageId: anchor, side: 'before' })
+    addCustom('AFTER', { kind: 'anchor', messageId: anchor, side: 'after' })
+    expect(texts(compile())).toEqual(['A', 'BEFORE', 'AFTER', 'C'])
+    session.messages.reverse()
+    expect(texts(compile())).toEqual(['C', 'BEFORE', 'AFTER', 'A'])
+  })
+  it.each(['delete', 'system'] as const)('锚点变为 %s 时保留条目供修复，停用后才允许其他输入', (action) => {
+    const { session, entity, registry, addMessage, addCustom, compile } = setup()
+    const anchor = addMessage('A'); addMessage('B')
+    const annotation = addCustom('保留的内容', { kind: 'anchor', messageId: anchor, side: 'after' })
+    if (action === 'delete') {
+      session.messages = session.messages.filter((message) => message.id !== anchor)
+      session.context.entries = session.context.entries.filter((entry) => entry.source.kind !== 'message' || entry.source.messageId !== anchor)
+    } else session.context.entries.find((entry) => entry.source.kind === 'message' && entry.source.messageId === anchor)!.mode = { kind: 'system' }
+    const before = structuredClone(session)
+    expect(compile).toThrow('位置失效')
+    const preview = previewContext(entity, session, registry)
+    expect(preview.ok).toBe(false)
+    expect(!preview.ok && preview.items.find((item) => item.entryId === annotation.id)?.text).toBe('保留的内容')
+    expect(session).toEqual(before)
+    annotation.enabled = false
+    expect(texts(compile())).not.toContain('保留的内容')
+    annotation.enabled = true; annotation.mode = { kind: 'history', position: 'end', role: 'assistant' }
+    expect(compile().messages.at(-1)?.role).toBe('assistant')
+  })
+  it('替换目标只排除正文和深度计数，固定锚点仍存在', () => {
+    const { entity, session, registry, addMessage, addCustom, compile } = setup()
+    addMessage('用户'); const target = addMessage('旧回复', 'assistant')
+    addCustom('深度一', { kind: 'depth', depth: 1 })
+    addCustom('固定之后', { kind: 'anchor', messageId: target, side: 'after' })
+    expect(texts(compile())).toEqual(['用户', '深度一', '旧回复', '固定之后'])
+    expect(texts(compileContext(entity, session, registry, { kind: 'replace', messageId: target }))).toEqual(['深度一', '用户', '固定之后'])
+    expect(session.messages[1].text).toBe('旧回复')
+  })
+  it('新增发送消息后重新解析深度，不复用上次位置', () => {
+    const { addMessage, addCustom, compile } = setup()
+    addMessage('A'); addCustom('深度一', { kind: 'depth', depth: 1 })
+    expect(texts(compile())).toEqual(['深度一', 'A'])
+    addMessage('新输入')
+    expect(texts(compile())).toEqual(['A', '深度一', '新输入'])
+  })
+})
+
+describe('跨来源顺序、独立恢复和命令边界', () => {
+  it('同一实际位置的不同规则按保存顺序排列，不按来源或规则分组', () => {
+    const { session, entity, registry, target, addMessage, addCustom, addModule, compile } = setup()
+    const anchor = addMessage('A')
+    const module = addModule('模块'); addCustom('自定义', { kind: 'anchor', messageId: anchor, side: 'before' })
+    const deep = addCustom('深度', { kind: 'depth', depth: 99 })
+    expect(texts(compile())).toEqual(['模块', '自定义', '深度', 'A'])
+    updateContext(session, entity, registry, { type: 'entry.move', ...target, entryId: deep.id, direction: 'up' }, () => {})
+    expect(texts(compile())).toEqual(['模块', '深度', '自定义', 'A'])
+    expect(module.mode).toEqual({ kind: 'history', position: 'start', role: 'user' })
+  })
+  it('系统区可混排模块、自定义指令和消息引用，映射准确且不重复', () => {
+    const { session, entity, registry, target, addMessage, addCustom, addModule, compile } = setup()
+    const module = addModule('模块规则'); module.mode = { kind: 'system' }
+    const custom = addCustom('会话规则'); custom.mode = { kind: 'system' }
+    const message = addMessage('消息规则')
+    session.context.entries.find((entry) => entry.source.kind === 'message' && entry.source.messageId === message)!.mode = { kind: 'system' }
+    updateContext(session, entity, registry, { type: 'entry.move', ...target, entryId: custom.id, direction: 'up' }, () => {})
+    const compiled = compile()
+    expect(compiled.messages).toEqual([{ role: 'system', content: '会话规则\n\n模块规则\n\n消息规则' }])
+    for (const mapping of compiled.mapping) expect(compiled.messages[mapping.messageIndex].content.slice(mapping.start, mapping.end)).toBe(compiled.items.find((item) => item.entryId === mapping.entryId)!.text)
+  })
+  it('正文、注入位置、条目参与和实例参与分别恢复，同类实例不受影响', () => {
+    const { session, entity, registry, target, addModule, compile } = setup()
+    const a = addModule('A'), b = addModule('B')
+    a.override = ''; a.enabled = false; a.mode = { kind: 'system' }; session.context.instanceStates[a.source.instanceId] = false
+    b.override = 'B 的覆盖'
+    updateContext(session, entity, registry, { type: 'entry.reset', ...target, entryId: a.id, field: 'content' }, () => {})
+    expect(a).toMatchObject({ override: null, enabled: false, mode: { kind: 'system' } })
+    updateContext(session, entity, registry, { type: 'entry.reset', ...target, entryId: a.id, field: 'placement' }, () => {})
+    expect(a).toMatchObject({ override: null, enabled: false, mode: { kind: 'history', position: 'start', role: 'user' } })
+    updateContext(session, entity, registry, { type: 'entry.reset', ...target, entryId: a.id, field: 'participation' }, () => {})
+    expect(a.enabled).toBe(true); expect(session.context.instanceStates[a.source.instanceId]).toBe(false)
+    expect(b.override).toBe('B 的覆盖'); expect(texts(compile())).toEqual(['B 的覆盖'])
+  })
+  it('关闭全部模块后自定义内容独立工作，来源缺失不清理覆盖', () => {
+    const { session, entity, registry, addModule, addCustom, compile } = setup()
+    const module = addModule('A'); module.override = '保留覆盖'
+    entity.instances[0].enabled = false
+    addCustom('独立会话内容')
+    expect(texts(compile())).toEqual(['独立会话内容'])
+    entity.instances = []
+    const preview = previewContext(entity, session, registry)
+    expect(preview.ok).toBe(false)
+    expect(!preview.ok && preview.items[0].text).toBe('保留覆盖')
+    module.enabled = false
+    expect(texts(compile())).toEqual(['独立会话内容'])
+  })
+  it('参与开关命令仍锁定活动消息引用，自定义删除不能删除模块', () => {
+    const { session, entity, registry, target, addMessage, addModule } = setup()
+    addMessage('锁定消息'); const module = addModule('模块')
+    expect(() => updateContext(session, entity, registry, { type: 'entry.state', ...target, entryId: session.context.entries[0].id, enabled: false }, () => { throw new Error('锁定') })).toThrow('锁定')
+    expect(() => updateContext(session, entity, registry, { type: 'custom.delete', ...target, entryId: module.id }, () => {})).toThrow('只能删除自定义')
+    expect((session.context.entries[1] as ModuleEntry).source).toEqual(module.source)
+  })
+  it('IPC 拒绝负数、小数深度、空锚点以及混合 system 与历史位置', () => {
+    const { target } = setup()
+    const base = { type: 'custom.create', ...target, name: '资料', text: '正文', enabled: true }
+    for (const position of [{ kind: 'depth', depth: -1 }, { kind: 'depth', depth: 0.5 }, { kind: 'anchor', messageId: '', side: 'before' }]) {
+      expect(chatCommandSchema.safeParse({ ...base, mode: { kind: 'history', position, role: 'user' } }).success).toBe(false)
+    }
+    expect(chatCommandSchema.safeParse({ ...base, mode: { kind: 'system', position: { kind: 'depth', depth: 3 } } }).success).toBe(false)
+    expect(chatCommandSchema.safeParse({ ...base, mode: { kind: 'history', position: { kind: 'depth', depth: 0 }, role: 'assistant' } }).success).toBe(true)
+  })
+})
