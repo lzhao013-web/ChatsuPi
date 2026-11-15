@@ -9,10 +9,11 @@ import { updateContext } from './edit'
 function setup() {
   const registry = new ModuleRegistry()
   registry.register({ moduleId: 'reference', name: '测试资料', version: '1', configVersion: 1, repeatable: true,
+    defaultConfig: { text: '' }, editor: { description: '测试', category: 'content', fields: [], hints: [], variables: [] },
     configSchema: z.object({ text: z.string() }), contributeContext: ({ text }) => [{ contributionId: 'body', name: '正文', text, template: false, mode: { kind: 'history', position: 'start', role: 'user' } }] })
   const entity: Entity = { id: randomUUID(), revision: 1, name: '测试实体', instances: [] }
   const session: Session = { id: randomUUID(), entityId: entity.id, version: 1, title: '测试会话', messages: [],
-    model: { provider: { kind: 'anthropic', modelId: 'test' }, maxTokens: 128, temperature: null }, context: { includedInstances: [], disabledTools: [], entries: [], instanceStates: {}, variableOverrides: {} } }
+    settings: { modelProfileId: randomUUID(), userPersonaId: null, workspaceDirectory: null }, context: { includedInstances: [], disabledTools: [], entries: [], instanceStates: {}, variableOverrides: {} } }
   const addMessage = (text: string, role: 'user' | 'assistant' = 'user', enabled = true) => {
     const id = randomUUID()
     session.messages.push({ id, text, author: role === 'assistant' ? 'model' : 'user', edited: false, runId: null, status: 'complete', createdAt: '2026-11-15' })

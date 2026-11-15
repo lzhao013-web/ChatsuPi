@@ -106,7 +106,7 @@ test('保存加密凭据、真实 SDK 请求、单次提交及重启读取', asy
   expect(first.encryptionAvailable).toBe(true)
   await captureWindow(app, test.info().outputPath('technical-probe.png'))
   await app.close()
-  expect((await readFile(join(dataDir, 'chatsupi.sqlite'))).includes(Buffer.from(fakeKey))).toBe(false)
+  expect((await readFile(join(dataDir, 'data', 'credentials', 'vault.sqlite'))).includes(Buffer.from(fakeKey))).toBe(false)
   await launch()
   await expect(page.getByTestId('credential-status')).toContainText('已加密保存')
   await expect(page.getByTestId('run-record')).toHaveCount(1)

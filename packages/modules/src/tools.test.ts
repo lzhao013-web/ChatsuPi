@@ -20,8 +20,8 @@ async function fixture() {
 describe('文件工具的真实文件边界', () => {
   it('pi 读取与列表可用，独立搜索返回真实文件行号', async () => {
     const { root, access } = await fixture()
-    const tools = fileTools.contributeTools!({ directory: root, read: true, list: true, search: true })
-    expect(fileTools.contributeContext({ directory: root, read: true, list: true, search: true })).toEqual([])
+    const tools = fileTools.contributeTools!({ read: true, list: true, search: true }, { workspaceDirectory: root, userPersona: null })
+    expect(fileTools.contributeContext({ read: true, list: true, search: true }, { workspaceDirectory: root, userPersona: null })).toEqual([])
     const read = await tools[0].tool.execute('read', { path: 'note.txt' }, signal())
     expect(JSON.stringify(read.content)).toContain('TOKEN_ABC')
     const list = await tools[1].tool.execute('list', { path: '.' }, signal())
@@ -57,7 +57,7 @@ describe('文件工具的真实文件边界', () => {
 })
 describe('Web 协议与安全边界', () => {
   it('缺少搜索凭据时明确标记不可用，不影响网页读取', () => {
-    const tools = webTools(() => '', () => false).contributeTools!({ provider: 'exa', search: true, fetch: true })
+    const tools = webTools(() => '', () => false).contributeTools!({ provider: 'exa', search: true, fetch: true }, { workspaceDirectory: null, userPersona: null })
     expect(tools[0].issue).toContain('exa API Key'); expect(tools[1].issue).toBeUndefined()
   })
   it.each(['127.0.0.1', '10.0.0.1', '192.168.0.1', '169.254.169.254', '100.64.0.1', '::1', '::ffff:127.0.0.1', 'fc00::1', '0.0.0.0'])('拒绝非公共地址 %s', (ip) => expect(publicAddress(ip)).toBe(false))

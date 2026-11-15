@@ -3,7 +3,7 @@ import { join } from 'node:path'
 const Database = createRequire(import.meta.url)('better-sqlite3')
 const [profile, mode, runId] = process.argv.slice(2)
 if (!profile || !['unknown', 'v5'].includes(mode)) throw new Error('需要测试目录和明确的故障注入方式')
-const db = new Database(join(profile, 'chatsupi.sqlite'))
+const db = new Database(join(profile, 'data', 'conversations.sqlite'))
 try {
   db.transaction(() => {
     if (mode === 'unknown') {

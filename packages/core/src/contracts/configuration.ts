@@ -1,0 +1,50 @@
+import { z } from 'zod'
+import { modelSettingsSchema, providerSchema, type ModelSettings, type ProviderSettings } from './model'
+
+const id = z.uuid()
+const name = z.string().trim().min(1).max(120)
+export const globalConnectionSchema = z.object({
+  id, name, kind: z.enum(['anthropic', 'openai-compatible']), baseUrl: z.string().optional(),
+  authMode: z.enum(['api-key', 'none']).optional(), allowInsecureHttp: z.boolean().optional(),
+}).strict().superRefine((value, ctx) => {
+  const parsed = providerSchema.safeParse(connectionProvider(value, 'validation-model'))
+  if (!parsed.success) ctx.addIssue({ code: 'custom', message: '模型连接地址或鉴权配置不合法' })
+  if (value.kind === 'anthropic' && (value.baseUrl !== undefined || value.authMode !== undefined || value.allowInsecureHttp !== undefined)) ctx.addIssue({ code: 'custom', message: 'Anthropic 连接不接受自定义接口字段' })
+})
+export type GlobalConnection = z.infer<typeof globalConnectionSchema>
+export const globalModelProfileSchema = z.object({ id, name, connectionId: id, modelId: z.string().trim().min(1).max(200),
+  maxTokens: modelSettingsSchema.shape.maxTokens, temperature: modelSettingsSchema.shape.temperature }).strict()
+export type GlobalModelProfile = z.infer<typeof globalModelProfileSchema>
+export const globalUserPersonaSchema = z.object({ id, name: z.string().max(120), description: z.string().max(16_000) }).strict()
+export type GlobalUserPersona = z.infer<typeof globalUserPersonaSchema>
+export const globalConfigurationSchema = z.object({
+  schemaVersion: z.literal(1), revision: z.number().int().positive(),
+  defaultModelProfileId: id, defaultUserPersonaId: id.nullable(),
+  connections: z.array(globalConnectionSchema).min(1).max(256), models: z.array(globalModelProfileSchema).min(1).max(512), personas: z.array(globalUserPersonaSchema).max(256),
+}).strict().superRefine((value, ctx) => {
+  for (const items of [value.connections, value.models, value.personas]) if (new Set(items.map((item) => item.id)).size !== items.length) ctx.addIssue({ code: 'custom', message: '全局资源 ID 重复' })
+  if (!value.models.some((model) => model.id === value.defaultModelProfileId)) ctx.addIssue({ code: 'custom', message: '默认模型配置不存在' })
+  if (value.defaultUserPersonaId !== null && !value.personas.some((persona) => persona.id === value.defaultUserPersonaId)) ctx.addIssue({ code: 'custom', message: '默认用户人设不存在' })
+  for (const model of value.models) if (!value.connections.some((connection) => connection.id === model.connectionId)) ctx.addIssue({ code: 'custom', message: `模型 ${model.name} 引用的连接不存在` })
+})
+export type GlobalConfiguration = z.infer<typeof globalConfigurationSchema>
+export const sessionSettingsSchema = z.object({ modelProfileId: id, userPersonaId: id.nullable(), workspaceDirectory: z.string().trim().max(4096).nullable().transform((value) => value || null) }).strict()
+export type SessionSettings = z.infer<typeof sessionSettingsSchema>
+export interface ModuleSessionScope { userPersona: GlobalUserPersona | null; workspaceDirectory: string | null }
+export const emptyModuleScope: ModuleSessionScope = { userPersona: null, workspaceDirectory: null }
+export function connectionProvider(connection: Pick<GlobalConnection, 'kind' | 'baseUrl' | 'authMode' | 'allowInsecureHttp'>, modelId: string): ProviderSettings {
+  return connection.kind === 'anthropic' ? { kind: 'anthropic', modelId } : {
+    kind: 'openai-compatible', baseUrl: connection.baseUrl ?? '', modelId,
+    ...(connection.authMode === undefined ? {} : { authMode: connection.authMode }),
+    ...(connection.allowInsecureHttp === undefined ? {} : { allowInsecureHttp: connection.allowInsecureHttp }),
+  }
+}
+export function resolveSessionSettings(global: GlobalConfiguration, settings: SessionSettings): { model: ModelSettings; connection: GlobalConnection; scope: ModuleSessionScope } {
+  const model = global.models.find((item) => item.id === settings.modelProfileId)
+  if (!model) throw new Error('会话引用的全局模型已不存在，请重新选择')
+  const connection = global.connections.find((item) => item.id === model.connectionId)!
+  const persona = settings.userPersonaId === null ? null : global.personas.find((item) => item.id === settings.userPersonaId)
+  if (persona === undefined) throw new Error('会话引用的全局用户人设已不存在，请重新选择')
+  return { model: { provider: connectionProvider(connection, model.modelId), maxTokens: model.maxTokens, temperature: model.temperature }, connection,
+    scope: { userPersona: persona, workspaceDirectory: settings.workspaceDirectory } }
+}

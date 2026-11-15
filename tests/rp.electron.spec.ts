@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { ChatCommand, ChatState, Entity, ModuleEntry, RunIntent } from '@chatsupi/core/chat-contracts'
 import { captureWindow } from './fixtures/capture-window'
+import { configureModel, changeDefaultPersona } from './fixtures/global-config'
 
 let profile: string, app: ElectronApplication, page: Page, endpoint: string
 let server: ReturnType<typeof createServer>, held: Set<ServerResponse>
@@ -58,7 +59,7 @@ test.beforeEach(async () => {
   const address = server.address(); if (!address || typeof address === 'string') throw new Error('没有端口')
   endpoint = `http://127.0.0.1:${address.port}/v1`
   await launch()
-  await command({ type: 'model.save', sessionId: null, version: null, settings: { provider: { kind: 'openai-compatible', baseUrl: endpoint, modelId: 'test-model', authMode: 'none' }, maxTokens: 128, temperature: null } })
+  await configureModel(page, { provider: { kind: 'openai-compatible', baseUrl: endpoint, modelId: 'test-model', authMode: 'none' }, maxTokens: 128, temperature: null })
 })
 test.afterEach(async () => {
   for (const response of held) response.destroy()
@@ -101,7 +102,8 @@ test('名称与人设按会话覆盖，实体改名及修改默认值不重写�
   const first = await run(a, { type: 'send', text: '我是谁？' })
   expect(requests[0].messages[0].content).toContain('小舟 是 岚 的搭档')
   const changed = await entity(original.id)
-  changed.name = '仅修改实体显示名'; changed.instances[0].config.name = '新角色默认'; changed.instances[1].config.name = '新人设默认'
+  changed.name = '仅修改实体显示名'; changed.instances[0].config.name = '新角色默认'
+  await changeDefaultPersona(page, '新人设默认')
   await saveEntity(changed)
   await run(a, { type: 'generate' }); await run(b, { type: 'generate' })
   expect(requests[1].messages[0].content).toContain('小舟 是 岚 的搭档')
@@ -191,7 +193,8 @@ test('助手可独立装配用户人设，非法变量归属和重复角色被 I
   const created = await command({ type: 'entity.create', presetId: 'assistant', name: '技术助手' })
   if (created.kind !== 'entity') throw new Error('没有实体')
   const original = await entity(created.id)
-  const persona = { instanceId: randomUUID(), moduleId: 'user-persona', name: '用户人设', configVersion: 1, enabled: true, config: { name: '开发者', description: '在做代码审查。', relationship: '' } }
+  await changeDefaultPersona(page, '开发者', '在做代码审查。')
+  const persona = { instanceId: randomUUID(), moduleId: 'user-persona', name: '用户人设', configVersion: 2, enabled: true, config: { relationship: '' } }
   original.instances.push(persona); await saveEntity(original)
   const id = await createSession(original.id)
   expect((await session(id)).messages).toHaveLength(0)
@@ -228,20 +231,29 @@ test('RP 的重试与替换使用最新名称，运行期间绑定改动不改�
 })
 
 test('RP 界面创建、实体表单、名称覆盖、模板预览与独立恢复', async () => {
-  await page.getByRole('button', { name: '创建 1v1 RP', exact: true }).click()
+  await page.reload()
+  await page.getByRole('button', { name: '新建实体', exact: true }).click()
+  await page.getByLabel('创建预设').selectOption('rp')
+  await expect(page.getByLabel('首个会话使用模型')).toHaveValue((await load()).global.defaultModelProfileId)
   await page.getByLabel('实体名称').fill('林')
-  await page.getByRole('button', { name: '创建角色', exact: true }).click()
+  await page.getByRole('button', { name: '创建实体与会话', exact: true }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(page.getByTestId('chat-message')).toHaveCount(1)
   await expect(page.getByTestId('chat-message')).toContainText('配置的开场白 · 未调用模型')
   await expect(page.getByRole('button', { name: '重新生成', exact: true })).toHaveCount(0)
   expect(requests).toHaveLength(0)
+  await page.getByRole('button', { name: '全局设置', exact: true }).click()
+  await page.getByRole('button', { name: '用户人设', exact: true }).click()
+  await page.getByRole('textbox', { name: '用户称呼', exact: true }).fill('小舟')
+  await page.getByRole('button', { name: '保存全局设置', exact: true }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
   await page.getByRole('button', { name: '配置模块', exact: true }).click()
   await expect(page.getByTestId('module-instance')).toHaveCount(4)
   await expect(page.getByRole('button', { name: '添加角色设定', exact: true })).toBeDisabled()
   await expect(page.getByRole('button', { name: '添加用户人设', exact: true })).toBeDisabled()
+  await page.getByTestId('module-instance').first().getByRole('button', { name: /^配置/ }).click()
   await page.getByRole('textbox', { name: '角色名称', exact: true }).fill('岚')
-  await page.getByRole('textbox', { name: '用户称呼', exact: true }).fill('小舟')
+  await expect(page.getByRole('textbox', { name: '用户称呼', exact: true })).toHaveCount(0)
   const roleForm = page.getByTestId('module-instance').first()
   await expect(roleForm.getByTestId('template-preview').last()).toContainText('岚抬起头：“小舟，你来了。”')
   await page.getByRole('button', { name: '保存实体', exact: true }).click()

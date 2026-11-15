@@ -7,14 +7,15 @@ import { compileContext, entriesFor, previewContext } from '@chatsupi/core/conte
 import { renderTemplate } from '@chatsupi/core/templates'
 import { initializeMessages } from '../../core/src/runtime/initialize'
 import { updateContext } from '../../core/src/context/edit'
+import { instantiatePreset } from '@chatsupi/core/presets'
 import { rpPreset } from '../../../apps/desktop/src/presets/rp'
 import { character, instructions, textReference, userPersona } from './index'
 
 function setup() {
-  const registry = new ModuleRegistry()
+  const registry = new ModuleRegistry({ userPersona: { id: randomUUID(), name: '阿遥', description: '同行的伙伴。' }, workspaceDirectory: null })
   registry.register(character); registry.register(userPersona); registry.register(instructions); registry.register(textReference)
-  const entity: Entity = { id: randomUUID(), name: '实体显示名称', revision: 1, instances: rpPreset.createInstances('林') }
-  const session: Session = { id: randomUUID(), entityId: entity.id, title: '会话', version: 1, model: { provider: { kind: 'anthropic', modelId: 'test' }, maxTokens: 128, temperature: null }, messages: [],
+  const entity: Entity = { id: randomUUID(), name: '实体显示名称', revision: 1, instances: instantiatePreset(rpPreset) }
+  const session: Session = { id: randomUUID(), entityId: entity.id, title: '会话', version: 1, settings: { modelProfileId: randomUUID(), userPersonaId: null, workspaceDirectory: null }, messages: [],
     context: { includedInstances: entity.instances.map((item) => item.instanceId), disabledTools: [], entries: entity.instances.flatMap((instance) => entriesFor(instance, registry)), instanceStates: {}, variableOverrides: {} } }
   const compile = () => compileContext(entity, session, registry)
   const initialize = () => initializeMessages(entity, session, registry)
@@ -45,7 +46,7 @@ describe('实际 RP 模块与初始化', () => {
     expect(() => registry.validate(entity.instances)).not.toThrow()
     for (const instance of entity.instances.slice(0, 2)) expect(() => registry.validate([...entity.instances, { ...instance, instanceId: randomUUID() }])).toThrow('不允许重复')
     expect(() => registry.validate([...entity.instances, { ...entity.instances[3], instanceId: randomUUID() }])).not.toThrow()
-    const second = rpPreset.createInstances('岚')
+    const second = instantiatePreset(rpPreset)
     expect(second.some((instance) => entity.instances.some((original) => original.instanceId === instance.instanceId))).toBe(false)
     second[0].config.description = '改动'
     expect(entity.instances[0].config.description).not.toBe('改动')
@@ -154,7 +155,7 @@ describe('实际 RP 模块与初始化', () => {
   })
   it('核心不猜测同名变量优先级，预览保留可编辑条目', () => {
     const { registry, entity, session } = setup()
-    registry.register({ moduleId: 'duplicate', name: '重复提供者', version: '1', configVersion: 1, repeatable: true, configSchema: z.object({}),
+    registry.register({ moduleId: 'duplicate', name: '重复提供者', version: '1', configVersion: 1, repeatable: true, configSchema: z.object({}), defaultConfig: {}, editor: { description: '测试', category: 'content', fields: [], hints: [], variables: [] },
       contributeContext: () => [{ contributionId: 'body', name: '正文', text: '普通说明', mode: { kind: 'system' }, template: false }], contributeVariables: () => [{ name: 'char', value: '第二名称' }] })
     const instance = { instanceId: randomUUID(), moduleId: 'duplicate', name: '重复实例', configVersion: 1, config: {}, enabled: true }
     entity.instances.push(instance); session.context.includedInstances.push(instance.instanceId); session.context.entries.push(...entriesFor(instance, registry))
@@ -168,7 +169,7 @@ describe('实际 RP 模块与初始化', () => {
   it('普通预览与请求不再调用初始消息声明', () => {
     const { registry, entity, session } = setup()
     const initialize = vi.fn(() => [{ initialMessageId: 'initial', role: 'assistant' as const, text: '一次性内容', template: false }])
-    registry.register({ moduleId: 'initial-test', name: '初始化测试', version: '1', configVersion: 1, repeatable: false, configSchema: z.object({}),
+    registry.register({ moduleId: 'initial-test', name: '初始化测试', version: '1', configVersion: 1, repeatable: false, configSchema: z.object({}), defaultConfig: {}, editor: { description: '测试', category: 'content', fields: [], hints: [], variables: [] },
       contributeContext: () => [{ contributionId: 'body', name: '正文', text: '说明', mode: { kind: 'system' }, template: false }], contributeInitialMessages: initialize })
     const instance = { instanceId: randomUUID(), moduleId: 'initial-test', name: '初始化来源', configVersion: 1, config: {}, enabled: true }
     entity.instances.push(instance); session.context.includedInstances.push(instance.instanceId); session.context.entries.push(...entriesFor(instance, registry)); registry.validate(entity.instances)

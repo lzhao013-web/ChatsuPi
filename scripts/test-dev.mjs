@@ -12,7 +12,7 @@ await new Promise((done) => portProbe.listen(0, '127.0.0.1', done))
 const port = portProbe.address().port
 await new Promise((done) => portProbe.close(done))
 const child = spawn(process.execPath, [resolve('node_modules/electron-vite/dist/cli.js'), 'dev', '--remoteDebuggingPort', String(port)], {
-  cwd: resolve('apps/desktop'), env: { ...process.env, CHATSUPI_USER_DATA: profile, CHATSUPI_ENABLE_PROBE: '0', CHATSUPI_TEST_BACKGROUND: process.env.CHATSUPI_TEST_BACKGROUND ?? '1' }, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
+  cwd: resolve('apps/desktop'), env: { ...process.env, CHATSUPI_USER_DATA: profile, CHATSUPI_ENABLE_PROBE: '0', CHATSUPI_TEST_BACKGROUND: process.env.CHATSUPI_TEST_BACKGROUND ?? '1' }, windowsHide: true, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'],
 })
 let browser
 try {
@@ -33,14 +33,15 @@ try {
   page.on('pageerror', (error) => console.error(error.message))
   await page.getByRole('heading', { name: 'ChatsuPi', exact: true }).waitFor({ timeout: 15_000 })
   const state = await page.evaluate(() => globalThis.chatsupiChat.load(null))
-  if (!state.defaults || !state.modules.some((module) => module.moduleId === 'file-tools')) throw new Error('正式聊天服务或工具注册不可用')
+  if (!state.global || !state.modules.some((module) => module.moduleId === 'file-tools')) throw new Error('正式聊天服务或工具注册不可用')
   if (await page.evaluate(() => globalThis.chatsupi.available)) throw new Error('正常开发启动不应默认开放验证台')
   console.log('开发窗口和受限 IPC 验证通过')
 } finally {
   if (browser) await browser.close()
   if (child.exitCode === null) {
     const exited = new Promise((done) => child.once('exit', done))
-    spawnSync('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true })
+    if (process.platform === 'win32') spawnSync('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true })
+    else process.kill(-child.pid, 'SIGTERM')
     await exited
   }
   await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })

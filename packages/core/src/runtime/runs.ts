@@ -9,8 +9,9 @@ import type { ChatStore } from '../storage/chat-store'
 import { resolveOperation } from './operations'
 import { ToolStore } from '../storage/tool-store'
 import { resolveTools, RunTools } from './tools'
+import { resolveSessionSettings } from '../contracts/configuration'
 
-export type PrepareModel = (settings: ModelSettings) => Pick<ExecuteInput, 'model' | 'streamFn' | 'options'>
+export type PrepareModel = (settings: ModelSettings, connectionId: string) => Pick<ExecuteInput, 'model' | 'streamFn' | 'options'>
 const failures = {
   provider: '供应商返回错误，请检查模型、输入形态、容量或接口设置。未自动重试。',
   execution: '执行失败，请检查网络和接入配置。未自动重试。',
@@ -48,7 +49,10 @@ export class RunService {
   start(entity: Entity, session: Session, intent: RunIntent): string {
     if (this.active.has(session.id)) throw new Error('本会话已有活动运行')
     const operation = resolveOperation(session, intent, this.store.runs(session.id)[0])
-    const prepared = this.prepare(session.model)
+    const global = this.store.configs.global()
+    const resolved = resolveSessionSettings(global, session.settings)
+    const registry = this.registry.forSession(resolved.scope)
+    const prepared = this.prepare(resolved.model, resolved.connection.id)
     const runId = randomUUID()
     const user = intent.type === 'send' ? appendMessage(session, intent.text, 'user', 'user', runId) : null
     const toolStore = new ToolStore(this.store.db)
@@ -58,14 +62,14 @@ export class RunService {
     const hasPreviousTools = previous && (toolStore.hasCalls(previous) || groups.some((group) => operation.result.kind === 'replace' && group.beforeMessageId === operation.result.messageId))
     const allowTools = !hasPreviousTools || (('allowTools' in intent) && intent.allowTools === true)
     if (allowTools && hasPreviousTools && previous && toolStore.hasCalls(previous, true)) throw new Error('先前工具结果未知，请核实后以新消息明确发起新操作')
-    const resolvedTools = allowTools ? resolveTools(entity, session, this.registry).filter((item) => item.info.enabled && !item.info.issue) : []
-    const compiled = compileContext(entity, session, this.registry, operation.result, groups)
+    const resolvedTools = allowTools ? resolveTools(entity, session, registry).filter((item) => item.info.enabled && !item.info.issue) : []
+    const compiled = compileContext(entity, session, registry, operation.result, groups)
     const messages = toPiMessages(compiled.messages, prepared.model)
     this.store.transaction(() => {
       if (user) this.store.saveSession(session)
       this.store.beginRun(runId, session.id, operation, {
         ...operation, entity, session: { ...session, version: session.version + (user ? 1 : 0) },
-        registeredModules: this.registry.list(), compiled, tools: resolvedTools.map((item) => item.info), allowTools,
+        registeredModules: this.registry.list(), resolvedGlobal: { revision: global.revision, model: resolved.model, userPersona: resolved.scope.userPersona }, compiled, tools: resolvedTools.map((item) => item.info), allowTools,
       })
     })
     const controller = new AbortController()

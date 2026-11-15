@@ -1,0 +1,172 @@
+import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { createServer } from 'node:http'
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { createRequire } from 'node:module'
+import { spawnSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
+import { configureModel } from './fixtures/global-config'
+
+let profile: string, app: ElectronApplication, page: Page, endpoint: string, responseDelay: number
+let server: ReturnType<typeof createServer>, requests: { messages: { role: string; content: string }[]; max_tokens: number; temperature?: number }[]
+const load = (id: string | null = null): Promise<ChatState> => page.evaluate((id) => window.chatsupiChat.load(id), id)
+const command = (input: ChatCommand) => page.evaluate((input) => window.chatsupiChat.command(input), input)
+async function launch() {
+  const env: Record<string, string> = { ...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined)), CHATSUPI_USER_DATA: profile, CHATSUPI_TEST_BACKGROUND: '1' }
+  delete env.ELECTRON_RUN_AS_NODE; delete env.CHATSUPI_ENABLE_PROBE
+  const executablePath = process.env.CHATSUPI_PACKAGED_EXE
+  app = await electron.launch({ ...(executablePath ? { executablePath } : {}), args: executablePath ? [] : [resolve('apps/desktop')], cwd: executablePath ? profile : process.cwd(), env })
+  page = await app.firstWindow(); await expect(page.getByRole('heading', { name: 'ChatsuPi', exact: true })).toBeVisible()
+}
+async function create(presetId = 'rp') {
+  const entity = await command({ type: 'entity.create', name: '分层实体', presetId }); if (entity.kind !== 'entity') throw new Error('没有实体')
+  const session = await command({ type: 'session.create', entityId: entity.id, title: '分层会话' }); if (session.kind !== 'session') throw new Error('没有会话')
+  return { entityId: entity.id, id: session.id }
+}
+async function generate(id: string) {
+  const session = (await load(id)).session!
+  const run = await command({ type: 'generate', sessionId: id, version: session.version }); if (run.kind !== 'run') throw new Error('没有运行')
+  await expect.poll(async () => (await load(id)).runs.find((item) => item.id === run.id)?.status).toBe('succeeded')
+  return (await load(id)).runs[0]
+}
+function database(action: string, config?: unknown) {
+  const result = spawnSync(createRequire(import.meta.url)('electron'), [resolve('tests/fixtures/configuration-database.mjs'), profile, action], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, input: config === undefined ? undefined : JSON.stringify(config), windowsHide: true, encoding: 'utf8', timeout: 30_000 })
+  expect(result.status, result.stderr).toBe(0)
+  return result.stdout
+}
+async function inspect(): Promise<{ tables: string[]; rows: { settings_json: string }[]; pending: number }> { return JSON.parse(database('inspect')) }
+test.beforeEach(async () => {
+  profile = await mkdtemp(join(tmpdir(), 'chatsupi-scope-')); requests = []; responseDelay = 0
+  server = createServer(async (request, response) => {
+    const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(Buffer.from(chunk))
+    requests.push(JSON.parse(Buffer.concat(chunks).toString()))
+    if (responseDelay) await new Promise<void>((done) => {
+      const timer = setTimeout(done, responseDelay)
+      response.once('close', () => { clearTimeout(timer); done() })
+    })
+    if (response.destroyed) return
+    response.writeHead(200, { 'content-type': 'text/event-stream' })
+    response.end(`data: ${JSON.stringify({ id: 'scope', object: 'chat.completion.chunk', model: 'test-model', choices: [{ index: 0, delta: { role: 'assistant', content: '分层回复' }, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`)
+  })
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done)); const address = server.address(); if (!address || typeof address === 'string') throw new Error('没有端口')
+  endpoint = `http://127.0.0.1:${address.port}/v1`
+  const version = test.info().title.match(/^v([56]) /)?.[1]
+  if (version) {
+    const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE
+    const seeded = spawnSync(createRequire(import.meta.url)('electron'), [resolve('tests/fixtures/create-v2.mjs'), profile, endpoint, `--v${version}`], { env, windowsHide: true, encoding: 'utf8', timeout: 30_000 })
+    expect(seeded.status, seeded.stderr).toBe(0)
+  }
+  await launch()
+  if (!version) await configureModel(page, { provider: { kind: 'openai-compatible', baseUrl: endpoint, modelId: 'test-model', authMode: 'none' }, maxTokens: 256, temperature: null })
+})
+test.afterEach(async () => { await app.close(); server.closeAllConnections(); await new Promise<void>((done) => server.close(() => done())); await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }) })
+
+test('配置文件、会话数据、凭据和 Electron 状态分目录，数据库没有重复全局配置', async () => {
+  const { id, entityId } = await create()
+  const state = await load(id), raw = await inspect()
+  expect(raw.tables).toContain('entity_refs'); expect(raw.tables).not.toContain('entities'); expect(raw.tables).not.toContain('app_settings'); expect(raw.tables).not.toContain('credentials'); expect(raw.tables).not.toContain('probe_config')
+  expect(JSON.parse(raw.rows[0].settings_json)).toEqual(state.session!.settings); expect(raw.pending).toBe(0)
+  const global = JSON.parse(await readFile(join(profile, 'config', 'global', 'config.json'), 'utf8'))
+  const entity = JSON.parse(await readFile(join(profile, 'config', 'entities', `${entityId}.json`), 'utf8'))
+  expect(global).toEqual(state.global); expect(entity.instances.find((item: { moduleId: string }) => item.moduleId === 'user-persona').config).toEqual({ relationship: '与 {{char}} 一起旅行。' })
+  expect(await readdir(join(profile, 'data', 'credentials'))).toContain('vault.sqlite')
+  expect(await app.evaluate(({ app }) => app.getPath('sessionData'))).toBe(join(profile, 'state', 'electron'))
+})
+test('同一实体的会话选择不同模型与人设，修改全局资源不重写旧开场白和快照', async () => {
+  const { id: a, entityId } = await create()
+  const config = (await load()).global, personaId = randomUUID(), modelId = randomUUID()
+  config.personas.push({ id: personaId, name: '另一用户', description: '独立身份' })
+  config.models.push({ ...config.models.find((item) => item.id === config.defaultModelProfileId)!, id: modelId, name: '另一生成配置', maxTokens: 128, temperature: 0.4 })
+  await command({ type: 'global.save', config })
+  const made = await command({ type: 'session.create', entityId, title: '会话 B' }); if (made.kind !== 'session') throw new Error('没有会话')
+  let b = (await load(made.id)).session!
+  await command({ type: 'session.settings', sessionId: b.id, version: b.version, settings: { ...b.settings, modelProfileId: modelId, userPersonaId: personaId } })
+  const oldOpening = b.messages[0], oldRun = await generate(a)
+  await generate(b.id)
+  expect(requests[0].max_tokens).toBe(256); expect(requests[1].max_tokens).toBe(128); expect(requests[1].temperature).toBe(0.4)
+  expect(requests[1].messages[0].content).toContain('另一用户'); expect(requests[0].messages[0].content).toContain('阿遥')
+  const updated = (await load()).global; updated.personas.find((item) => item.id === personaId)!.name = '更新的全局称呼'; await command({ type: 'global.save', config: updated })
+  await generate(b.id); expect(requests[2].messages[0].content).toContain('更新的全局称呼')
+  b = (await load(b.id)).session!; expect(b.messages[0]).toEqual(oldOpening); expect((await load(a)).runs[0]).toEqual(oldRun)
+  await app.close(); await launch(); expect((await load(b.id)).session!.settings.userPersonaId).toBe(personaId)
+})
+test('失效引用、删除已引用资源、并发版本和会话自定义模型被拒绝', async () => {
+  const { id } = await create(), state = await load(id), session = state.session!
+  const config = structuredClone(state.global); config.personas = config.personas.filter((item) => item.id !== session.settings.userPersonaId); config.defaultUserPersonaId = null
+  await expect(command({ type: 'global.save', config })).rejects.toThrow('人设')
+  await expect(command({ type: 'session.settings', sessionId: id, version: session.version, settings: { ...session.settings, modelProfileId: randomUUID() } })).rejects.toThrow('模型')
+  await command({ type: 'global.save', config: state.global })
+  await expect(command({ type: 'global.save', config: state.global })).rejects.toThrow('已更新')
+  const rejected = await page.evaluate(async (id) => { try { await window.chatsupiChat.command({ type: 'model.save', sessionId: id, version: 1, settings: {} } as unknown as ChatCommand); return false } catch { return true } }, id)
+  expect(rejected).toBe(true); expect((await load(id)).session!.settings).toEqual(session.settings)
+})
+test('文件目录只属当前会话，目录变更不影响 Web 工具身份，相对目录拒绝', async () => {
+  const { id, entityId } = await create('assistant'), state = await load(id), entity = state.entities.find((item) => item.id === entityId)!
+  entity.instances.push({ instanceId: randomUUID(), moduleId: 'file-tools', name: '文件', configVersion: 2, enabled: true, config: { read: true, list: true, search: true } }, { instanceId: randomUUID(), moduleId: 'web-tools', name: 'Web', configVersion: 1, enabled: true, config: { provider: 'tavily', search: false, fetch: true } })
+  await command({ type: 'entity.save', ...entity, confirmedRemovedIds: [], confirmedSessionIds: [] })
+  for (const instance of entity.instances.slice(-2)) { const session = (await load(id)).session!; await command({ type: 'module.include', sessionId: id, version: session.version, instanceId: instance.instanceId }) }
+  let current = await load(id); expect(current.tools.find((tool) => tool.name === 'read_file')!.issue).toContain('会话设置')
+  const webKey = current.tools.find((tool) => tool.name === 'web_fetch')!.key
+  await expect(command({ type: 'session.settings', sessionId: id, version: current.session!.version, settings: { ...current.session!.settings, workspaceDirectory: 'relative' } })).rejects.toThrow('绝对目录')
+  await command({ type: 'session.settings', sessionId: id, version: current.session!.version, settings: { ...current.session!.settings, workspaceDirectory: profile } })
+  current = await load(id); expect(current.tools.find((tool) => tool.name === 'read_file')!.issue).toBeNull(); expect(current.tools.find((tool) => tool.name === 'web_fetch')!.key).toBe(webKey)
+  const second = await command({ type: 'session.create', entityId, title: '无目录会话' }); if (second.kind !== 'session') throw new Error('没有会话')
+  expect((await load(second.id)).session!.settings.workspaceDirectory).toBeNull()
+  expect((await load(second.id)).tools.find((tool) => tool.name === 'read_file')!.issue).toContain('会话设置')
+})
+test('配置发布中断在重启时恢复，冲突不会覆盖外部修改', async () => {
+  const state = await load(), original = state.global, updated = structuredClone(original); updated.revision++; updated.personas[0].name = '恢复发布名称'
+  database('publish', updated)
+  await app.close(); await launch()
+  expect((await load()).global).toEqual(updated); expect((await inspect()).pending).toBe(0)
+  database('conflict', original)
+  await expect(load()).rejects.toThrow('外部修改冲突')
+  expect(JSON.parse(await readFile(join(profile, 'config', 'global', 'config.json'), 'utf8'))).toEqual(updated)
+})
+test('凭据不进入 JSON 或会话，删除缓存后仍可读取加密凭据', async () => {
+  const config = (await load()).global, connectionId = randomUUID()
+  config.connections.push({ id: connectionId, name: '凭据隔离连接', kind: 'openai-compatible', baseUrl: endpoint, authMode: 'api-key' })
+  await command({ type: 'global.save', config }); await command({ type: 'connection.key', connectionId, key: 'synthetic-global-private-key' })
+  const model = { ...config.models.find((item) => item.id === config.defaultModelProfileId)!, id: randomUUID(), connectionId, name: '凭据测试模型' }
+  const next = (await load()).global; next.models.push(model); next.defaultModelProfileId = model.id; await command({ type: 'global.save', config: next })
+  const { id } = await create('assistant'); await generate(id)
+  expect(await readFile(join(profile, 'config', 'global', 'config.json'), 'utf8')).not.toContain('synthetic-global-private-key')
+  expect(JSON.stringify(await load(id))).not.toContain('synthetic-global-private-key')
+  await app.close(); await rm(join(profile, 'cache'), { recursive: true, force: true }); await launch()
+  expect((await load(id)).hasCredential).toBe(true); await generate(id)
+})
+for (const version of [5, 6]) test(`v${version} 数据分层迁移保留选择、覆盖、旧快照和原数据库`, async () => {
+  const id = '22222222-2222-4222-8222-222222222222', before = await load(id), session = before.session!, source = await readFile(join(profile, 'chatsupi.sqlite'))
+  expect(before.sessionModel).toMatchObject({ maxTokens: 128, temperature: 0.4 })
+  expect(before.global.models.find((model) => model.id === before.global.defaultModelProfileId)!.maxTokens).toBe(256)
+  expect(before.global.personas.find((persona) => persona.id === session.settings.userPersonaId)).toMatchObject({ name: '旧全局用户', description: '迁移前的人设背景' })
+  expect(JSON.stringify(before.preview)).toContain('保留会话覆盖'); expect(before.runs[0].inputJson).toBe('{"v2":"frozen-input"}')
+  expect(before.toolGrants).toHaveLength(0)
+  if (version === 6) { expect(session.settings.workspaceDirectory).toBe(join(profile, 'legacy-workspace')); expect(before.tools.find((tool) => tool.name === 'read_file')!.enabled).toBe(false) }
+  else expect(session.settings.workspaceDirectory).toBeNull()
+  await generate(id); await app.close(); await launch()
+  expect((await load(id)).session!.settings).toEqual(session.settings)
+  expect(await readFile(join(profile, 'chatsupi.sqlite'))).toEqual(source)
+  expect((await inspect()).pending).toBe(0)
+})
+test('界面全局添加人设与模型，会话只能选择资源，不显示 Key 或生成参数编辑', async () => {
+  const { id } = await create('assistant'); await page.reload(); await page.getByRole('button', { name: '分层会话', exact: true }).click()
+  await page.getByRole('button', { name: '全局设置', exact: true }).click(); await page.getByRole('button', { name: '用户人设', exact: true }).click()
+  await page.getByRole('button', { name: '添加用户人设', exact: true }).click(); await page.getByLabel('用户称呼', { exact: true }).last().fill('界面用户')
+  await page.getByLabel('用户身份与背景', { exact: true }).last().fill('界面背景')
+  await page.getByRole('button', { name: '模型配置', exact: true }).click(); await page.getByRole('button', { name: '添加模型配置', exact: true }).click()
+  await page.getByLabel('模型配置名称', { exact: true }).last().fill('界面模型')
+  const connectionId = (await load()).global.connections.find((item) => item.name === '测试连接')!.id
+  await page.getByRole('combobox', { name: '使用连接', exact: true }).last().selectOption(connectionId)
+  await page.getByLabel('供应商模型 ID', { exact: true }).last().fill('test-model')
+  await page.getByRole('button', { name: '保存全局设置', exact: true }).click(); await expect(page.getByRole('dialog')).toHaveCount(0)
+  const state = await load(id)
+  await page.getByRole('button', { name: / · 会话设置/ }).click()
+  await page.getByRole('combobox', { name: '使用模型', exact: true }).selectOption(state.global.models.find((item) => item.name === '界面模型')!.id)
+  await page.getByRole('combobox', { name: '使用用户人设', exact: true }).selectOption(state.global.personas.find((item) => item.name === '界面用户')!.id)
+  await expect(page.getByLabel('API Key', { exact: true })).toHaveCount(0); await expect(page.getByLabel('最大输出 Token', { exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: '保存会话设置', exact: true }).click(); await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect((await load(id)).session!.settings.userPersonaId).toBe(state.global.personas.find((item) => item.name === '界面用户')!.id)
+})

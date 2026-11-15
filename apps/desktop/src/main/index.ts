@@ -1,25 +1,32 @@
 import { app, BrowserWindow, dialog, ipcMain } from 'electron'
-import { isAbsolute, join } from 'node:path'
-import { mkdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { homedir } from 'node:os'
+import { storagePaths } from '@chatsupi/core/paths'
+import { openStorage } from './storage'
+import { copyFileSync, existsSync, mkdirSync } from 'node:fs'
+import { dirname } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { channels, runIdSchema, saveProbeSchema } from '@chatsupi/core/contracts'
 import { ProbeStore } from './store'
 import { ProbeService } from './probe-service'
-import { Credentials } from './credentials'
 import { catalog, initialConfig, resolveProvider } from './provider'
 import { ChatService } from '@chatsupi/core/chat'
 import { ModuleRegistry } from '@chatsupi/core/modules'
 import { chatCommandSchema, chatLoadSchema } from '@chatsupi/core/chat-contracts'
 import { chatChannels } from '@chatsupi/core/channels'
-import { character, instructions, textReference, userPersona, fileTools, webTools } from '@chatsupi/modules'
+import { registerBuiltinModules } from '@chatsupi/modules'
 import { assistantPreset } from '../presets/assistant'
 import { rpPreset } from '../presets/rp'
 
 app.setName('ChatsuPi')
-if (process.env.CHATSUPI_USER_DATA) {
-  if (!isAbsolute(process.env.CHATSUPI_USER_DATA)) throw new Error('CHATSUPI_USER_DATA 必须是绝对路径')
-  app.setPath('userData', process.env.CHATSUPI_USER_DATA)
-}
+const paths = storagePaths(homedir(), process.platform, process.env, app.getPath('userData'))
+for (const path of [join(paths.state, 'electron'), join(paths.cache, 'electron')]) mkdirSync(path, { recursive: true, mode: 0o700 })
+const electronState = join(paths.state, 'electron')
+const legacyLocalState = join(dirname(paths.legacy), 'Local State')
+if (!existsSync(join(electronState, 'Local State')) && existsSync(legacyLocalState)) copyFileSync(legacyLocalState, join(electronState, 'Local State'))
+app.setPath('userData', electronState)
+app.setPath('sessionData', electronState)
+app.commandLine.appendSwitch('disk-cache-dir', join(paths.cache, 'electron'))
 const directory = fileURLToPath(new URL('.', import.meta.url))
 let quitting = false
 const backgroundTest = process.env.CHATSUPI_TEST_BACKGROUND === '1'
@@ -32,8 +39,8 @@ function reportFatal(title: string, message: string): void {
 async function bootstrap(): Promise<void> {
   if (!app.requestSingleInstanceLock()) { app.quit(); return }
   await app.whenReady()
-  mkdirSync(app.getPath('userData'), { recursive: true })
-  const store = new ProbeStore(join(app.getPath('userData'), 'chatsupi.sqlite'))
+  const store = await openStorage(paths, { provider: initialConfig.provider, maxTokens: 1024, temperature: null })
+  const probeStore = probeEnabled ? new ProbeStore(join(paths.state, 'development-probe.sqlite')) : null
   const window = new BrowserWindow({
     width: 1280, height: 840, minWidth: 480, minHeight: 600,
     title: 'ChatsuPi · 对话工作区', backgroundColor: '#f5f1fc', show: !backgroundTest,
@@ -46,28 +53,27 @@ async function bootstrap(): Promise<void> {
     },
   })
   window.setMenuBarVisibility(false)
-  const credentials = new Credentials(store.db)
+  const credentials = store.credentials
   const registry = new ModuleRegistry()
-  registry.register(instructions); registry.register(textReference); registry.register(character); registry.register(userPersona)
-  registry.register(fileTools); registry.register(webTools((provider) => credentials.searchKey(provider), (provider) => credentials.hasSearch(provider)))
+  registerBuiltinModules(registry, { readKey: (provider) => credentials.searchKey(provider), hasKey: (provider) => credentials.hasSearch(provider) })
   const onFatal = (): void => {
     reportFatal('ChatsuPi 存储错误', '运行结果未能可靠提交，应用将退出。下次启动会标记未完成运行，不自动重试。')
     app.exit(1)
   }
   const chat = new ChatService(store.db, {
-    registry, presets: [assistantPreset, rpPreset], defaults: { provider: initialConfig.provider, maxTokens: 1024, temperature: null }, catalog,
+    registry, presets: [assistantPreset, rpPreset], configs: store.configs, catalog,
     searchCredentials: { has: (provider) => credentials.hasSearch(provider), save: (provider, key) => credentials.saveSearch(provider, key) },
     credentials, validateModel: (settings) => { resolveProvider(settings) },
-    prepare: (settings) => ({ ...resolveProvider(settings), options: {
-      ...credentials.requestOptions(settings.provider), maxTokens: settings.maxTokens,
+    prepare: (settings, connectionId) => ({ ...resolveProvider(settings), options: {
+      ...credentials.requestOptions(settings.provider, connectionId), maxTokens: settings.maxTokens,
       ...(settings.temperature === null ? {} : { temperature: settings.temperature }),
     } }),
     emit: (event) => { if (!window.webContents.isDestroyed()) window.webContents.send(chatChannels.event, event) },
     onFatal,
   })
-  const service = new ProbeService(store, (event) => {
+  const service = probeStore ? new ProbeService(probeStore, (event) => {
     if (!window.webContents.isDestroyed()) window.webContents.send(channels.event, event)
-  }, onFatal, credentials)
+  }, onFatal, credentials) : null
   const rendererUrl = new URL(!app.isPackaged && process.env.ELECTRON_RENDERER_URL
     ? process.env.ELECTRON_RENDERER_URL
     : pathToFileURL(join(directory, '../renderer/index.html')).href).href
@@ -88,7 +94,7 @@ async function bootstrap(): Promise<void> {
     if (!parsed.success) throw new Error('命令参数不合法，请检查输入字段')
     return chat.command(parsed.data)
   })
-  if (probeEnabled) {
+  if (service) {
   ipcMain.handle(channels.load, (event) => { assertSender(event); return service.load() })
   ipcMain.handle(channels.save, (event, input: unknown) => {
     assertSender(event)
@@ -116,7 +122,7 @@ async function bootstrap(): Promise<void> {
     if (quitting) return
     event.preventDefault()
     quitting = true
-    void Promise.all([service.shutdown(), chat.shutdown()]).then(() => { store.close(); app.quit() }).catch(() => {
+    void Promise.all([service?.shutdown(), chat.shutdown()]).then(() => { probeStore?.close(); store.close(); app.quit() }).catch(() => {
       reportFatal('ChatsuPi 退出错误', '未能正常提交运行终态，下次启动将检查未完成运行。')
       app.exit(1)
     })
@@ -125,7 +131,7 @@ async function bootstrap(): Promise<void> {
   await window.loadURL(rendererUrl)
 }
 
-void bootstrap().catch(() => {
-  reportFatal('ChatsuPi 启动失败', '数据库、迁移或窗口初始化失败。未自动删除数据，请检查运行环境。')
+void bootstrap().catch((error: unknown) => {
+  reportFatal('ChatsuPi 启动失败', `数据库、配置、迁移或窗口初始化失败。旧数据未删除。${error instanceof Error ? error.message : '请检查运行环境。'}`)
   app.exit(1)
 })

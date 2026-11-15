@@ -9,6 +9,7 @@ import { spawnSync } from 'node:child_process'
 import type { ChatCommand, ChatState, Entity, ModuleEntry, Session, RunIntent, CustomEntry, ModuleMode } from '@chatsupi/core/chat-contracts'
 import type { ModelSettings } from '@chatsupi/core/model'
 import { captureWindow } from './fixtures/capture-window'
+import { configureModel, changeDefaultPersona } from './fixtures/global-config'
 
 let profile: string, app: ElectronApplication, page: Page
 let server: ReturnType<typeof createServer>, endpoint: string
@@ -31,7 +32,7 @@ const command = (input: ChatCommand) => page.evaluate((input) => window.chatsupi
 const connection = (): ModelSettings => ({ provider: { kind: 'openai-compatible', baseUrl: endpoint, modelId: 'test-model', authMode: 'none' }, maxTokens: 256, temperature: null })
 async function session(id: string): Promise<Session> { return (await load(id)).session! }
 async function setupAssistant(): Promise<{ entity: Entity; session: Session }> {
-  await command({ type: 'model.save', sessionId: null, version: null, settings: connection() })
+  await configureModel(page, connection())
   const result = await command({ type: 'entity.create', presetId: 'assistant', name: '技术助手' })
   if (result.kind !== 'entity') throw new Error('没有实体')
   let entity = (await load()).entities.find((item) => item.id === result.id)!
@@ -114,22 +115,27 @@ test('自动化默认隐藏窗口且不抢焦点', async () => {
 })
 
 test('完整界面：创建助手、多资料、模型设置、发送和编辑消息', async () => {
-  await page.getByRole('button', { name: '创建第一个助手' }).click()
-  await page.getByLabel('助手名称').fill('界面验收助手')
-  await page.getByRole('button', { name: '创建助手', exact: true }).click()
+  await page.getByRole('button', { name: '创建第一个实体' }).click()
+  await page.getByLabel('创建预设').selectOption('assistant')
+  await page.getByLabel('实体名称').fill('界面验收助手')
+  await page.getByRole('button', { name: '创建实体与会话', exact: true }).click()
   await page.getByRole('button', { name: '配置模块', exact: true }).click()
   const instances = page.getByTestId('module-instance')
+  await instances.nth(0).getByRole('button', { name: /^配置/ }).click()
+  await instances.nth(1).getByRole('button', { name: /^配置/ }).click()
   await instances.nth(0).getByRole('textbox', { name: '指令正文' }).fill('RULE_UI')
   await instances.nth(1).getByRole('textbox', { name: '资料正文' }).fill('REFERENCE_UI_A')
   await page.getByRole('button', { name: '添加文本资料' }).click()
   await instances.nth(2).getByRole('textbox', { name: '实例名称' }).fill('第二份资料')
   await instances.nth(2).getByRole('textbox', { name: '资料正文' }).fill('REFERENCE_UI_B')
-  await page.getByRole('button', { name: '保存实体' }).click()
-  await page.getByRole('button', { name: / · 模型设置/ }).click()
-  await page.getByLabel('接入路径').selectOption('openai-compatible')
-  await page.getByLabel('接口地址').fill(endpoint); await page.getByLabel('模型 ID').fill('test-model')
-  await page.getByLabel('此接口不需要 API Key').check()
-  await page.getByRole('button', { name: '保存模型设置' }).click()
+  await page.getByRole('button', { name: '保存实体', exact: true }).click()
+  const selectedSession = (await load()).sessions[0].id
+  await configureModel(page, connection(), selectedSession)
+  await page.reload()
+  await page.getByRole('button', { name: '对话 1', exact: true }).click()
+  await page.getByRole('button', { name: / · 会话设置/ }).click()
+  await expect(page.getByLabel('使用模型')).toHaveValue((await session(selectedSession)).settings.modelProfileId)
+  await page.getByRole('button', { name: '保存会话设置' }).click()
   await page.getByRole('button', { name: '上下文', exact: true }).click()
   await page.getByRole('button', { name: '未纳入 · 纳入当前会话' }).click()
   await page.getByRole('button', { name: '确认纳入', exact: true }).click()
@@ -368,7 +374,7 @@ test('重试发送读取最新消息、资料和模型参数，不重复用户�
   const entry = current.context.entries[1] as ModuleEntry
   await command({ type: 'entry.save', sessionId: a.id, version: current.version, entryId: entry.id, override: 'RETRY_REFERENCE', enabled: true, mode: entry.mode })
   current = await session(a.id)
-  await command({ type: 'model.save', sessionId: a.id, version: current.version, settings: { ...current.model, maxTokens: 128, temperature: 0.2 } })
+  await configureModel(page, { ...(await load(a.id)).sessionModel!, maxTokens: 128, temperature: 0.2 }, a.id)
   mode = 'success'
   const retried = await waitRun(a.id, await startRun(a.id, { type: 'retry', runId: original.id }))
   expect(retried.runs[0]).toMatchObject({ trigger: 'retry', retriedRunId: original.id, result: { kind: 'append' }, status: 'succeeded' })
@@ -827,7 +833,8 @@ test('v4 数据库升级保留字面占位符，显式启用模板后才展开�
   expect(JSON.stringify(requests[0].body)).toContain('V4_CUSTOM_{{char}}')
   expect(JSON.stringify(requests[0].body)).toContain('V4_MESSAGE_{{user}}')
   const entity = (await load()).entities[0]
-  const persona = { instanceId: randomUUID(), moduleId: 'user-persona', name: '新用户人设', configVersion: 1, enabled: true, config: { name: '迁移用户', description: '', relationship: '' } }
+  await changeDefaultPersona(page, '迁移用户', '')
+  const persona = { instanceId: randomUUID(), moduleId: 'user-persona', name: '新用户人设', configVersion: 2, enabled: true, config: { relationship: '' } }
   entity.instances.push(persona)
   await command({ type: 'entity.save', ...entity, confirmedRemovedIds: [], confirmedSessionIds: [] })
   let current = await session(id)

@@ -1,10 +1,15 @@
-import type Database from 'better-sqlite3'
-import { openDatabase } from '@chatsupi/core/storage'
+import Database from 'better-sqlite3'
 import { probeConfigSchema, type ProbeConfig, type ProbeRecord } from '@chatsupi/core/contracts'
 
 export class ProbeStore {
   readonly db: Database.Database
-  constructor(filename: string) { this.db = openDatabase(filename) }
+  constructor(filename: string) {
+    this.db = new Database(filename)
+    this.db.pragma('journal_mode = WAL')
+    this.db.exec(`CREATE TABLE IF NOT EXISTS probe_config (id INTEGER PRIMARY KEY CHECK(id=1), json TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS probe_runs (id TEXT PRIMARY KEY, status TEXT NOT NULL, text TEXT NOT NULL DEFAULT '', error TEXT, inputJson TEXT NOT NULL, payloadJson TEXT, createdAt TEXT NOT NULL);`)
+    this.db.prepare("UPDATE probe_runs SET status='interrupted', error='上次运行异常中断，未自动重试' WHERE status='running'").run()
+  }
   config(): ProbeConfig | null {
     const row = this.db.prepare('SELECT json FROM probe_config WHERE id = 1').get() as { json: string } | undefined
     return row ? probeConfigSchema.parse(JSON.parse(row.json)) : null

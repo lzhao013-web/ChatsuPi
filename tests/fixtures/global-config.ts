@@ -1,0 +1,27 @@
+import type { Page } from '@playwright/test'
+import type { ModelSettings } from '@chatsupi/core/model'
+import { randomUUID } from 'node:crypto'
+
+/** 测试通过正式全局资源命令建立连接和模型，不保留旧版 model.save 兼容入口。 */
+export async function configureModel(page: Page, settings: ModelSettings, sessionId: string | null = null) {
+  const { modelId, ...provider } = settings.provider
+  const connectionId = randomUUID(), id = randomUUID()
+  await page.evaluate(async ({ provider, modelId, connectionId, id, settings, sessionId }) => {
+    const state = await window.chatsupiChat.load(sessionId), config = state.global
+    config.connections.push({ id: connectionId, name: '测试连接', ...provider })
+    config.models.push({ id, name: '测试模型', connectionId, modelId, maxTokens: settings.maxTokens, temperature: settings.temperature })
+    if (!sessionId) config.defaultModelProfileId = id
+    await window.chatsupiChat.command({ type: 'global.save', config })
+    if (state.session) await window.chatsupiChat.command({ type: 'session.settings', sessionId: state.session.id, version: state.session.version, settings: { ...state.session.settings, modelProfileId: id } })
+  }, { provider, modelId, connectionId, id, settings, sessionId })
+  return id
+}
+export async function changeDefaultPersona(page: Page, name: string, description?: string) {
+  await page.evaluate(async ({ name, description }) => {
+    const { global: config } = await window.chatsupiChat.load(null)
+    const persona = config.personas.find((item) => item.id === config.defaultUserPersonaId)!
+    persona.name = name
+    if (description !== undefined) persona.description = description
+    await window.chatsupiChat.command({ type: 'global.save', config })
+  }, { name, description })
+}

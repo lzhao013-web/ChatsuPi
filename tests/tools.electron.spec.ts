@@ -1,15 +1,17 @@
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { createServer } from 'node:http'
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { spawnSync } from 'node:child_process'
 import type { ChatCommand, ChatState, Entity } from '@chatsupi/core/chat-contracts'
+import { configureModel } from './fixtures/global-config'
 
 let profile: string, directory: string, app: ElectronApplication, page: Page, endpoint: string
 let server: ReturnType<typeof createServer>, failure = false
+let responsePlan: ('tool' | 'answer' | 'failure')[], batchSize: number, toolText: string
 let requests: { tools?: unknown[]; messages: { role: string; content: unknown }[] }[]
 const packet = (delta: object, finish: string | null) => `data: ${JSON.stringify({ id: 'tools', object: 'chat.completion.chunk', created: 1, model: 'test-model', choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`
 async function launch() {
@@ -25,12 +27,14 @@ async function edit(id: string, input: Record<string, unknown>) {
   return page.evaluate((input) => window.chatsupiChat.command(input as ChatCommand), { ...input, sessionId: id, version })
 }
 async function setup(presetId = 'assistant') {
-  await command({ type: 'model.save', sessionId: null, version: null, settings: { provider: { kind: 'openai-compatible', baseUrl: endpoint, modelId: 'test-model', authMode: 'none' }, maxTokens: 256, temperature: null } })
+  await configureModel(page, { provider: { kind: 'openai-compatible', baseUrl: endpoint, modelId: 'test-model', authMode: 'none' }, maxTokens: 256, temperature: null })
   const created = await command({ type: 'entity.create', presetId, name: '工具验收实体' }); if (created.kind !== 'entity') throw new Error('实体创建失败')
   const entity = (await load()).entities.find((item) => item.id === created.id)!
-  entity.instances.push({ instanceId: randomUUID(), moduleId: 'file-tools', name: '测试文件工具', configVersion: 1, enabled: true, config: { directory, read: true, list: true, search: true } })
+  entity.instances.push({ instanceId: randomUUID(), moduleId: 'file-tools', name: '测试文件工具', configVersion: 2, enabled: true, config: { read: true, list: true, search: true } })
   await command({ type: 'entity.save', ...entity, confirmedRemovedIds: [], confirmedSessionIds: [] })
   const session = await command({ type: 'session.create', entityId: entity.id, title: '工具验收会话' }); if (session.kind !== 'session') throw new Error('会话创建失败')
+  const current = (await load(session.id)).session!
+  await command({ type: 'session.settings', sessionId: current.id, version: current.version, settings: { ...current.settings, workspaceDirectory: directory } })
   return { id: session.id, entity }
 }
 async function waiting(id: string) {
@@ -50,14 +54,15 @@ async function runWithApproval(id: string, remember = false) {
 test.beforeEach(async () => {
   profile = await mkdtemp(join(tmpdir(), 'chatsupi-tool-e2e-')); directory = join(profile, 'authorized'); await mkdir(directory)
   await writeFile(join(directory, 'note.txt'), '合成工具资料 TOKEN_E2E_42')
-  requests = []; failure = false
+  requests = []; failure = false; responsePlan = []; batchSize = 1; toolText = ''
   server = createServer(async (request, response) => {
     const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(Buffer.from(chunk))
     const body = JSON.parse(Buffer.concat(chunks).toString()); requests.push(body)
     const hasResult = body.messages.some((message: { role: string }) => message.role === 'tool')
-    if (failure && hasResult) { response.writeHead(503, { 'content-type': 'application/json' }); response.end('{"error":{"message":"synthetic error"}}'); return }
+    const planned = responsePlan.shift()
+    if (planned === 'failure' || (failure && hasResult)) { response.writeHead(503, { 'content-type': 'application/json' }); response.end('{"error":{"message":"synthetic error"}}'); return }
     response.writeHead(200, { 'content-type': 'text/event-stream' })
-    if (!hasResult && body.tools?.length) response.end(packet({ role: 'assistant', tool_calls: [{ index: 0, id: `call-${requests.length}`, type: 'function', function: { name: 'read_file', arguments: JSON.stringify({ path: 'note.txt' }) } }] }, 'tool_calls') + 'data: [DONE]\n\n')
+    if (planned === 'tool' || (planned === undefined && !hasResult && body.tools?.length)) response.end(packet({ role: 'assistant', ...(toolText ? { content: toolText } : {}), tool_calls: Array.from({ length: batchSize }, (_, index) => ({ index, id: `call-${requests.length}-${index}`, type: 'function', function: { name: 'read_file', arguments: JSON.stringify({ path: 'note.txt' }) } })) }, 'tool_calls') + 'data: [DONE]\n\n')
     else response.end(packet({ role: 'assistant', content: '已根据工具结果回答 TOKEN_E2E_42' }, 'stop') + 'data: [DONE]\n\n')
   })
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
@@ -74,7 +79,9 @@ test('正式入口隔离验证台，默认聊天不展开侧栏', async () => {
   await page.evaluate(() => { location.hash = '#probe' }); await page.reload()
   await expect(page.getByRole('heading', { name: '技术验证台' })).toHaveCount(0)
   const rejected = await page.evaluate(async () => { try { await window.chatsupi.load(); return false } catch { return true } }); expect(rejected).toBe(true)
-  await page.getByRole('button', { name: '创建第一个助手' }).click(); await page.getByRole('button', { name: '创建助手', exact: true }).click()
+  await page.getByRole('button', { name: '创建第一个实体' }).click()
+  await page.getByLabel('创建预设').selectOption('assistant')
+  await page.getByRole('button', { name: '创建实体与会话', exact: true }).click()
   await expect(page.getByRole('complementary', { name: '会话上下文' })).toHaveCount(0)
   const windows = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((window) => ({ visible: window.isVisible(), focused: window.isFocused() })))
   expect(windows.every((window) => !window.visible && !window.focused)).toBe(true)
@@ -158,15 +165,21 @@ test('纯工具实例独立纳入、逐项停用、移除后保留记录但撤�
   expect((await load(id)).tools).toHaveLength(3); expect((await load(id)).toolGrants).toHaveLength(0)
 })
 test('界面装配两个工具模块、独立纳入、逐项开关及批准调用', async () => {
-  await command({ type: 'model.save', sessionId: null, version: null, settings: { provider: { kind: 'openai-compatible', baseUrl: endpoint, modelId: 'test-model', authMode: 'none' }, maxTokens: 256, temperature: null } })
+  await configureModel(page, { provider: { kind: 'openai-compatible', baseUrl: endpoint, modelId: 'test-model', authMode: 'none' }, maxTokens: 256, temperature: null })
   await page.reload()
-  await page.getByRole('button', { name: '创建第一个助手' }).click(); await page.getByRole('button', { name: '创建助手', exact: true }).click()
+  await page.getByRole('button', { name: '创建第一个实体' }).click()
+  await page.getByLabel('创建预设').selectOption('assistant')
+  await page.getByRole('button', { name: '创建实体与会话', exact: true }).click()
   await page.getByRole('button', { name: '配置模块', exact: true }).click()
   await page.getByRole('button', { name: '添加文件工具', exact: true }).click()
-  await page.getByLabel('授权工作目录', { exact: true }).fill(directory)
   await page.getByRole('button', { name: '添加Web 工具', exact: true }).click()
   await page.getByRole('combobox', { name: '搜索后端', exact: true }).selectOption('exa')
   await page.getByRole('button', { name: '保存实体', exact: true }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await page.getByRole('button', { name: / · 会话设置/ }).click()
+  await page.getByLabel('本会话工作目录', { exact: true }).fill(directory)
+  await page.getByRole('button', { name: '保存会话设置', exact: true }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
   await page.getByRole('button', { name: '工具 · 0', exact: true }).click()
   await page.getByRole('button', { name: '纳入当前会话', exact: true }).first().click()
   await expect(page.getByRole('button', { name: '纳入当前会话', exact: true })).toHaveCount(1)
@@ -195,12 +208,12 @@ test('搜索服务双凭据加密保存与清除，不回传明文', async () =>
   expect(state.searchCredentials).toEqual({ tavily: true, exa: true })
   expect(JSON.stringify(state)).not.toContain('private-key')
   await page.reload()
-  await page.getByRole('button', { name: '搜索服务', exact: true }).click()
+  await page.getByRole('button', { name: '全局搜索服务', exact: true }).click()
   await expect(page.getByText('已加密保存，不回传明文', { exact: true })).toBeVisible()
   await command({ type: 'search.key', provider: 'tavily', key: '' })
   expect((await load()).searchCredentials).toEqual({ tavily: false, exa: true })
 })
-test('v5 迁移保留旧数据，执行中断记录标为未知且不自动重放', async () => {
+test('执行中断记录标为未知且不自动重放', async () => {
   const { id } = await setup(); const state = await runWithApproval(id)
   const mutate = (mode: string, runId = '') => {
     const executable = createRequire(import.meta.url)('electron') as string
@@ -210,10 +223,39 @@ test('v5 迁移保留旧数据，执行中断记录标为未知且不自动重�
   await app.close(); mutate('unknown', state.runs[0].id); await launch()
   expect((await load(id)).toolCalls[0].status).toBe('unknown'); expect(requests).toHaveLength(2)
   expect((await load(id)).runs[0].status).toBe('interrupted')
-  await app.close(); mutate('v5'); await launch()
-  const migrated = await load(id)
-  expect(migrated.session!.messages).toEqual(state.session!.messages)
-  expect(migrated.tools).toHaveLength(0)
-  expect(migrated.session!.context.includedInstances).toHaveLength(2)
-  expect(migrated.toolGrants).toHaveLength(0); expect(requests).toHaveLength(2)
+  expect((await load(id)).session!.messages).toEqual(state.session!.messages)
+  expect((await load(id)).tools).toHaveLength(3)
+  expect(requests).toHaveLength(2)
+})
+
+test('改变会话目录撤销文件授权，其他会话不继承目录或授权', async () => {
+  const { id, entity } = await setup()
+  const original = await runWithApproval(id, true)
+  expect(original.toolGrants).toHaveLength(1)
+  const nextDirectory = join(profile, 'second-workspace'); await mkdir(nextDirectory)
+  const current = (await load(id)).session!
+  await command({ type: 'session.settings', sessionId: id, version: current.version, settings: { ...current.settings, workspaceDirectory: nextDirectory } })
+  const changed = await load(id)
+  expect(changed.toolGrants).toHaveLength(0); expect(changed.toolCalls).toEqual(original.toolCalls)
+  expect(changed.tools[0].key).not.toBe(original.tools[0].key)
+  const created = await command({ type: 'session.create', entityId: entity.id, title: '独立目录' })
+  if (created.kind !== 'session') throw new Error('缺少会话')
+  const other = await load(created.id)
+  expect(other.session!.settings.workspaceDirectory).toBeNull(); expect(other.toolGrants).toHaveLength(0)
+  expect(other.tools.every((tool) => tool.issue !== null)).toBe(true)
+})
+
+for (const action of ['stop', 'revoke', 'deny'] as const) test(`配置文件损坏不阻止活动运行的 ${action}`, async () => {
+  const { id } = await setup()
+  const started = await edit(id, { type: 'send', text: '读取 note.txt' }); if (started.kind !== 'run') throw new Error('没有运行')
+  const call = await waiting(id), file = join(profile, 'config', 'global', 'config.json'), original = await readFile(file, 'utf8')
+  await writeFile(file, 'invalid JSON')
+  try {
+    if (action === 'stop') await command({ type: 'stop', sessionId: id, runId: started.id })
+    else if (action === 'revoke') await command({ type: 'tool.revoke', sessionId: id })
+    else await command({ type: 'tool.approve', sessionId: id, runId: started.id, callId: call.callId, allow: false, remember: false })
+  } finally { await writeFile(file, original) }
+  const state = await finish(id, started.id)
+  expect(state.toolCalls[0].status).toBe(action === 'deny' ? 'denied' : 'cancelled')
+  expect(state.toolCalls[0].result).not.toContain('合成工具资料')
 })

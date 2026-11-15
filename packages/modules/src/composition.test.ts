@@ -10,7 +10,7 @@ function setup() {
   const instance = (moduleId: string, name: string, text: string): ModuleInstance => ({ instanceId: randomUUID(), moduleId, name, config: { text }, configVersion: 1, enabled: true })
   const entity: Entity = { id: randomUUID(), name: '技术助手', revision: 1, instances: [instance('instructions', '回答规则', '准确回答'), instance('text-reference', '项目约定', '资料 A'), instance('text-reference', '术语说明', '资料 B')] }
   const session: Session = { id: randomUUID(), entityId: entity.id, title: '会话', version: 1,
-    model: { provider: { kind: 'anthropic', modelId: 'test' }, maxTokens: 256, temperature: null },
+    settings: { modelProfileId: randomUUID(), userPersonaId: null, workspaceDirectory: null },
     context: { includedInstances: entity.instances.map((item) => item.instanceId), disabledTools: [], entries: entity.instances.flatMap((item) => entriesFor(item, registry)), instanceStates: {}, variableOverrides: {} }, messages: [] }
   return { registry, entity, session, compile: () => compileContext(entity, session, registry) }
 }

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import assert from 'node:assert/strict'
+import { configureGlobalModel } from './live-global-model.mjs'
 
 const [baseUrl, modelId, ...flags] = process.argv.slice(2)
 if (!baseUrl || !modelId) throw new Error('用法：node scripts/test-live-rp.mjs <baseUrl> <modelId> [--allow-http] [--no-auth]')
@@ -18,9 +19,9 @@ try {
   await page.getByRole('heading', { name: 'ChatsuPi', exact: true }).waitFor()
   const command = (command) => page.evaluate((command) => globalThis.chatsupiChat.command(command), command)
   const load = (id = null) => page.evaluate((id) => globalThis.chatsupiChat.load(id), id)
-  await command({ type: 'model.save', sessionId: null, version: null, settings: {
+  await configureGlobalModel(command, load, {
     provider: { kind: 'openai-compatible', baseUrl, modelId, authMode: noAuth ? 'none' : 'api-key', allowInsecureHttp: flags.includes('--allow-http') }, maxTokens: 256, temperature: null,
-  }, ...(!noAuth ? { apiKey: key } : {}) })
+  }, noAuth ? undefined : key)
   const entityId = (await command({ type: 'entity.create', presetId: 'rp', name: '林' })).id
   const entity = (await load()).entities.find((item) => item.id === entityId)
   entity.instances[2].config.text = '以 {{char}} 的身份与 {{user}} 对话。每次只用一句简短中文，包含对方称呼和资料中的集合地点，不调用工具。'

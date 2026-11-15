@@ -7,7 +7,7 @@ function fixture() {
   const messageId = randomUUID(), runId = randomUUID()
   const session: Session = {
     id: randomUUID(), entityId: randomUUID(), version: 1, title: '操作测试',
-    model: { provider: { kind: 'anthropic', modelId: 'test' }, maxTokens: 256, temperature: null },
+    settings: { modelProfileId: randomUUID(), userPersonaId: null, workspaceDirectory: null },
     messages: [{ id: messageId, text: '旧回复', author: 'model', status: 'complete', runId, edited: true, createdAt: '2026-11-15' }],
     context: { includedInstances: [], disabledTools: [], instanceStates: {}, variableOverrides: {}, entries: [{ id: randomUUID(), source: { kind: 'message', messageId }, enabled: false, mode: { kind: 'message', role: 'assistant' } }] },
   }

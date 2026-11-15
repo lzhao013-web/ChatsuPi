@@ -6,18 +6,21 @@ import { Dialog } from '../components/ui/dialog'
 import { App as ProbeApp } from '../App'
 import { useChat } from './useChat'
 import { EntityEditor } from './EntityEditor'
-import { ModelEditor } from './ModelEditor'
+import { CreateEditor } from './CreateEditor'
+import { PresetManager } from './PresetManager'
+import { GlobalSettings } from './GlobalSettings'
+import { SessionSettings } from './SessionSettings'
 import { EntryEditor, MessageEditor } from './ContentEditors'
 import { ContextPanel } from './ContextPanel'
 import { CustomEditor, IncludeEditor } from './CustomEditors'
 import { VariableEditor } from './VariableEditor'
 import { SearchSettings, ToolActivity, ToolsEditor } from './Tools'
-
-type Editor = { kind: 'create'; presetId: string } | { kind: 'entity'; entity: Entity } | { kind: 'model'; session: Session | null } |
-  { kind: 'message'; session: Session; messageId: string | null } | { kind: 'entry'; session: Session; entry: ModuleEntry; item: ContextItem } | { kind: 'snapshots' } | { kind: 'tools' } | { kind: 'search' } |
-  { kind: 'custom'; session: Session; entry: CustomEntry | null; initialMode: ModuleMode } | { kind: 'include'; session: Session; instance: ModuleInstance } | { kind: 'variable'; session: Session; binding: VariableBinding }
 const triggerNames = { send: '发送', generate: '生成回复', retry: '重试', regenerate: '重新生成' }
 const statusNames = { running: '运行中', succeeded: '成功', failed: '失败', cancelled: '已取消', interrupted: '异常中断' }
+
+type Editor = { kind: 'create' } | { kind: 'presets' } | { kind: 'entity'; entity: Entity } | { kind: 'global' } | { kind: 'session-settings' } |
+  { kind: 'message'; session: Session; messageId: string | null } | { kind: 'entry'; session: Session; entry: ModuleEntry; item: ContextItem } | { kind: 'snapshots' } | { kind: 'tools' } | { kind: 'search' } |
+  { kind: 'custom'; session: Session; entry: CustomEntry | null; initialMode: ModuleMode } | { kind: 'include'; session: Session; instance: ModuleInstance } | { kind: 'variable'; session: Session; binding: VariableBinding }
 
 export function Workspace() {
   const [probe, setProbe] = useState(window.chatsupi.available && location.hash === '#probe')
@@ -62,14 +65,14 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
     else setEditor({ kind: 'custom', session, entry: entry as CustomEntry, initialMode: (entry as CustomEntry).mode })
   }
   const bindings = state.preview?.ok ? state.preview.value.bindings : state.preview?.bindings ?? []
-  const canConnect = session && (state.hasCredential || (session.model.provider.kind === 'openai-compatible' && session.model.provider.authMode === 'none'))
+  const canConnect = session && (state.hasCredential || (state.sessionModel?.provider.kind === 'openai-compatible' && state.sessionModel.provider.authMode === 'none'))
   return <div className="workspace">
     <header className="workspace-header">
       <button className="icon-button mobile-navigation" aria-label="打开导航" onClick={() => setNavigationOpen(!navigationOpen)}><Menu size={20} /></button>
       <div className="flex items-center gap-3"><span className="logo-mark"><Sparkles size={23} /></span><div><h1 className="font-semibold">ChatsuPi</h1><p className="hint">本地优先 · 模块组合</p></div></div>
       <div className="ml-auto flex flex-wrap items-center gap-2">
-        <button className="header-button" onClick={() => setEditor({ kind: 'model', session: null })}><Settings2 size={16} /><span>新会话模型</span></button>
-        <button className="header-button" onClick={() => setEditor({ kind: 'search' })}>搜索服务</button>
+        <button className="header-button" onClick={() => setEditor({ kind: 'global' })}><Settings2 size={16} /><span>全局设置</span></button>
+        <button className="header-button" onClick={() => setEditor({ kind: 'search' })}>全局搜索服务</button>
         {window.chatsupi.available && <button className="header-button" onClick={openProbe}><FlaskConical size={16} /><span>技术验证台</span></button>}
         {session && <button className="header-button" onClick={() => setEditor({ kind: 'tools' })}>工具 · {state.tools.filter((tool) => tool.enabled && !tool.issue).length}</button>}
         {session && <button className="header-button" aria-label="上下文" onClick={() => setContextOpen(!contextOpen)}><Layers3 size={16} /><span>上下文</span></button>}
@@ -77,8 +80,8 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
     </header>
     <div className="workspace-body">
       <nav className={`navigation-panel ${navigationOpen ? 'is-open' : ''}`} aria-label="实体和会话">
-        <Button className="w-full" onClick={() => setEditor({ kind: 'create', presetId: 'assistant' })}><Plus size={16} />创建基础助手</Button>
-        <Button className="secondary-button mt-2 w-full" onClick={() => setEditor({ kind: 'create', presetId: 'rp' })}><Plus size={16} />创建 1v1 RP</Button>
+        <Button className="w-full" onClick={() => setEditor({ kind: 'create' })}><Plus size={16} />新建实体</Button>
+        <Button className="secondary-button mt-2 w-full" onClick={() => setEditor({ kind: 'presets' })}>管理预设</Button>
         <p className="hint mb-2 mt-6">你的对话实体</p>
         {state.entities.map((item) => <section key={item.id} className="mb-4">
           <button className={`entity-button ${entity?.id === item.id ? 'selected' : ''}`} onClick={() => {
@@ -105,7 +108,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
         {error && <p role="alert" className="error-box mx-4 mt-3">{error}</p>}
         {session ? <>
           <header className="chat-header"><div className="min-w-0"><h2 className="truncate font-semibold">{entity?.name} <span className="font-normal text-slate-500">/ {session.title}</span></h2>
-            <button className="text-button text-left" onClick={() => setEditor({ kind: 'model', session })}>{session.model.provider.modelId} · 模型设置</button></div>
+            <button className="text-button text-left" onClick={() => setEditor({ kind: 'session-settings' })}>{state.global.models.find((model) => model.id === session.settings.modelProfileId)?.name} · 会话设置</button></div>
             <div className="ml-auto flex gap-2"><button className="text-button" disabled={busy || active?.result.kind === 'replace'} onClick={() => setEditor({ kind: 'message', session, messageId: null })}>插入消息</button><button className="text-button" onClick={() => setEditor({ kind: 'snapshots' })}>历史请求</button></div>
           </header>
           <div ref={scroll} className="message-list" onScroll={() => { const el = scroll.current!; follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 72 }}>
@@ -137,7 +140,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
             {state.tools.filter((tool) => tool.enabled && tool.issue).map((tool) => <p className="hint mb-2" key={tool.key}>{tool.label}未配置，不会声明给模型：{tool.issue}</p>)}
             {!!state.toolCalls.length && <label className="check-label mb-2"><input type="checkbox" checked={allowTools} disabled={!!active} onChange={(event) => setAllowTools(event.target.checked)} />下次重试或重新生成允许重新调用工具（可能再次读取、传输或收费）</label>}
             {!!state.toolCalls.length && <p className="hint mb-2">默认仅生成回答，不重做已有工具操作。结果未知时请先核实。</p>}
-            {!canConnect && <p className="hint mb-2">先在本会话的模型设置中配置 Key，或明确选择无需鉴权的自定义接口。</p>}
+            {!canConnect && <p className="hint mb-2">先在全局设置中配置模型连接凭据，或为连接明确选择无需鉴权。本会话只选择全局模型。</p>}
             <textarea aria-label="输入消息" rows={3} placeholder="输入消息，Enter 发送，Shift+Enter 换行" value={drafts[session.id] ?? ''}
               onChange={(event) => setDrafts({ ...drafts, [session.id]: event.target.value })}
               onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }}
@@ -152,22 +155,18 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
               ? <Button disabled={busy} onClick={() => send({ type: 'stop', sessionId: session.id, runId: active.runId })}><Square size={15} />停止生成</Button>
               : <Button disabled={busy || !!editor || !canConnect || !drafts[session.id]?.trim()} onClick={() => void submit()}><Send size={15} />发送</Button>}</div></div>
           </footer>
-        </> : <div className="welcome"><div className="welcome-icon"><Sparkles size={36} /></div><h2>你的对话，由你决定</h2><p>把指令、角色、人设和资料组合成自己的对话实体。<br />直接编辑消息与上下文，保留每一次真实请求。</p><Button onClick={() => setEditor({ kind: 'create', presetId: 'assistant' })}><Plus size={16} />创建第一个助手</Button></div>}
+        </> : <div className="welcome"><div className="welcome-icon"><Sparkles size={36} /></div><h2>你的对话，由你决定</h2><p>把指令、角色、人设和资料组合成自己的对话实体。<br />直接编辑消息与上下文，保留每一次真实请求。</p><Button onClick={() => setEditor({ kind: 'create' })}><Plus size={16} />创建第一个实体</Button></div>}
       </main>
       {session && contextOpen && <ContextPanel state={state} send={send} edit={editContext} close={() => setContextOpen(false)} disabled={busy}
         create={(mode) => setEditor({ kind: 'custom', session, entry: null, initialMode: mode })}
         include={(instance) => state.modules.find((module) => module.moduleId === instance.moduleId)?.toolModule ? send({ type: 'module.include', sessionId: session.id, version: session.version, instanceId: instance.instanceId }) : setEditor({ kind: 'include', session, instance })}
         editVariable={(binding) => setEditor({ kind: 'variable', session, binding })} />}
     </div>
-    {editor?.kind === 'create' && <CreateEditor initialPreset={editor.presetId} presets={state.presets} close={() => setEditor(null)} create={async (name, presetId) => {
-      const result = await execute({ type: 'entity.create', presetId, name })
-      if (result.kind !== 'entity') throw new Error('创建实体未返回实体身份')
-      setEntityId(result.id)
-      await execute({ type: 'session.create', entityId: result.id, title: '对话 1' })
-    }} />}
+    {editor?.kind === 'create' && <CreateEditor state={state} close={() => setEditor(null)} create={perform} />}
+    {editor?.kind === 'presets' && <PresetManager state={state} save={perform} close={() => setEditor(null)} />}
     {editor?.kind === 'entity' && <EntityEditor entity={editor.entity} state={state} save={perform} close={() => setEditor(null)} />}
-    {editor?.kind === 'model' && <ModelEditor initial={editor.session?.model ?? state.defaults} models={state.models} hasCredential={editor.session ? state.hasCredential : state.defaultHasCredential} scope={editor.session ? `仅会话“${editor.session.title}”` : '之后新建的会话，不修改已有会话'} close={() => setEditor(null)}
-      save={async (settings, apiKey) => { await perform({ type: 'model.save', sessionId: editor.session?.id ?? null, version: editor.session?.version ?? null, settings, ...(apiKey ? { apiKey } : {}) }) }} />}
+    {editor?.kind === 'global' && <GlobalSettings state={state} save={perform} close={() => setEditor(null)} />}
+    {editor?.kind === 'session-settings' && session && <SessionSettings state={state} save={perform} close={() => setEditor(null)} />}
     {editor?.kind === 'message' && <MessageEditor session={editor.session} messageId={editor.messageId} save={perform} close={() => setEditor(null)} />}
     {editor?.kind === 'entry' && <EntryEditor session={editor.session} entry={editor.entry} item={editor.item} bindings={bindings} save={perform} close={() => setEditor(null)} />}
     {editor?.kind === 'custom' && <CustomEditor session={editor.session} entry={editor.entry} initialMode={editor.initialMode} bindings={bindings} save={perform} close={() => setEditor(null)} />}
@@ -186,18 +185,4 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
       </article>)}
     </Dialog>}
   </div>
-}
-
-function CreateEditor({ initialPreset, presets, create, close }: { initialPreset: string; presets: { id: string; name: string }[]; create: (name: string, presetId: string) => Promise<void>; close: () => void }) {
-  const [presetId, setPresetId] = useState(initialPreset)
-  const [name, setName] = useState(initialPreset === 'assistant' ? '我的助手' : '林'), [error, setError] = useState(''), [busy, setBusy] = useState(false)
-  const preset = presets.find((item) => item.id === presetId)!
-  return <Dialog title={`创建${preset.name}`} onClose={close}><p className="hint mb-4">预设只决定初始模块组合，创建后可以自由调整。RP 预设装配角色、人设、指令和资料，并初始化一次可编辑开场白，不调用模型。</p>
-    {error && <p role="alert" className="error-box">{error}</p>}
-    <label>创建预设<select disabled={busy} value={presetId} onChange={(event) => setPresetId(event.target.value)}>{presets.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-    <label className="mt-3">{presetId === 'assistant' ? '助手名称' : '实体名称'}<input value={name} disabled={busy} onChange={(event) => setName(event.target.value)} /></label>
-    <div className="mt-5 flex justify-end"><Button disabled={busy || !name.trim()} onClick={() => {
-      setBusy(true); void create(name, presetId).then(close).catch((cause: unknown) => setError(cause instanceof Error ? cause.message : '创建失败')).finally(() => setBusy(false))
-    }}>{presetId === 'assistant' ? '创建助手' : '创建角色'}</Button></div>
-  </Dialog>
 }

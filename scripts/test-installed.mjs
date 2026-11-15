@@ -4,6 +4,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
+if (process.platform !== 'win32') throw new Error('此脚本仅验收 Windows NSIS 安装包。其他平台需执行对应安装验收。')
 const check = spawnSync('powershell.exe', ['-NoProfile', '-Command',
   String.raw`$ErrorActionPreference='Stop'; Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object DisplayName -eq 'ChatsuPi' | Select-Object -ExpandProperty DisplayName`], { encoding: 'utf8', windowsHide: true })
 if (check.status !== 0) throw new Error('无法检查既有安装，停止安装测试')

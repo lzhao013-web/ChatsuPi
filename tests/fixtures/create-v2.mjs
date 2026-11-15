@@ -1,6 +1,7 @@
 import { app } from 'electron'
 import Database from 'better-sqlite3'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 
 const [profile, baseUrl, format] = process.argv.slice(2)
@@ -50,7 +51,7 @@ void app.whenReady().then(() => {
   db.prepare('INSERT INTO app_settings VALUES (1, ?)').run(JSON.stringify(model))
   db.prepare('INSERT INTO chat_runs VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(runId, sessionId, 'failed', 'send', '', '旧版失败', '{"v2":"frozen-input"}', '2026-11-15T00:00:00.000Z')
   db.prepare('INSERT INTO request_snapshots VALUES (?, ?, ?)').run(runId, 1, '{"v2":"actual-request"}')
-  if (format === '--v3' || format === '--v4') {
+  if (['--v3', '--v4', '--v5', '--v6'].includes(format)) {
     // 0.3.0 的实际结构只比 v2 多两个运行字段，原始 JSON 保持不变。
     db.exec(`ALTER TABLE chat_runs ADD COLUMN result_json TEXT NOT NULL DEFAULT '{"kind":"append"}';
       ALTER TABLE chat_runs ADD COLUMN retried_run_id TEXT;
@@ -64,6 +65,29 @@ void app.whenReady().then(() => {
     db.prepare('UPDATE entities SET instances_json = ? WHERE id = ?').run(JSON.stringify(instances), entityId)
     db.prepare('UPDATE sessions SET context_json = ?, messages_json = ? WHERE id = ?').run(JSON.stringify(context), JSON.stringify(messages), sessionId)
     db.pragma('user_version = 4')
+  }
+  if (format === '--v5' || format === '--v6') {
+    const personaId = '99999999-9999-4999-8999-999999999999'
+    instances.push({ instanceId: personaId, moduleId: 'user-persona', name: '旧用户人设', configVersion: 1, enabled: true, config: { name: '旧全局用户', description: '迁移前的人设背景', relationship: '旧实体关系' } })
+    context.entries[0].template = true
+    context.entries.push({ id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', source: { kind: 'module', instanceId: personaId, contributionId: 'body' }, enabled: true, override: null, mode: { kind: 'system' }, template: true })
+    context.variableOverrides = { [personaId]: { user: '保留会话覆盖' } }
+    db.pragma('user_version = 5')
+    if (format === '--v6') {
+      const fileId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+      const directory = join(profile, 'legacy-workspace'); mkdirSync(directory); writeFileSync(join(directory, 'note.txt'), '合成迁移文本')
+      const config = { directory, read: true, list: true, search: true }
+      instances.push({ instanceId: fileId, moduleId: 'file-tools', name: '旧文件工具', configVersion: 1, enabled: true, config })
+      context.includedInstances = instances.map((item) => item.instanceId)
+      context.disabledTools = [createHash('sha256').update(JSON.stringify([fileId, 'file-tools', '1.0.0', 1, config, 'read'])).digest('hex')]
+      db.exec(`CREATE TABLE tool_calls (run_id TEXT NOT NULL REFERENCES chat_runs(id) ON DELETE CASCADE, call_id TEXT NOT NULL, json TEXT NOT NULL, PRIMARY KEY(run_id,call_id));
+        CREATE TABLE tool_groups (id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE, json TEXT NOT NULL);
+        CREATE TABLE tool_grants (session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE, key TEXT NOT NULL, scope TEXT NOT NULL, instance_id TEXT NOT NULL, PRIMARY KEY(session_id,key,scope));`)
+      db.prepare('INSERT INTO tool_grants VALUES (?, ?, ?, ?)').run(sessionId, context.disabledTools[0], '旧目录授权', fileId)
+      db.pragma('user_version = 6')
+    }
+    db.prepare('UPDATE entities SET instances_json=? WHERE id=?').run(JSON.stringify(instances), entityId)
+    db.prepare('UPDATE sessions SET model_json=?, context_json=? WHERE id=?').run(JSON.stringify({ ...model, maxTokens: 128, temperature: 0.4 }), JSON.stringify(context), sessionId)
   }
   db.close(); app.quit()
 }).catch((error) => { console.error(error); app.exit(1) })

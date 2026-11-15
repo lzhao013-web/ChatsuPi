@@ -1,10 +1,14 @@
 import { randomUUID } from 'node:crypto'
+import { isAbsolute, parse, resolve } from 'node:path'
 import type Database from 'better-sqlite3'
 import type { ChatCommand, ChatEvent, ChatResult, ChatState, ContextPreview, Entity, MessageEntry, RunIntent, Session } from '../contracts/chat'
 import type { ModelSettings, ProviderSettings } from '../contracts/model'
 import { entriesFor, previewContext } from '../context/compile'
 import { updateContext } from '../context/edit'
-import type { AppPreset, ModuleRegistry } from '../modules/registry'
+import type { ModuleRegistry } from '../modules/registry'
+import type { GlobalPreset } from '../contracts/presets'
+import { instantiatePreset } from '../modules/presets'
+import { PresetStore } from '../storage/preset-store'
 import { ChatStore } from '../storage/chat-store'
 import { appendMessage, RunService, type PrepareModel } from './runs'
 import { canRetry, replacementTarget, resolveOperation } from './operations'
@@ -12,12 +16,14 @@ import { initializeMessages } from './initialize'
 import { ToolStore } from '../storage/tool-store'
 import { resolveTools } from './tools'
 import type { SearchProvider } from '../contracts/tools'
+import { resolveSessionSettings, connectionProvider, type SessionSettings, type GlobalConfiguration } from '../contracts/configuration'
+import type { ConfigFiles } from '../storage/config-files'
 
 interface Dependencies {
-  registry: ModuleRegistry; presets: AppPreset[]; defaults: ModelSettings
+  registry: ModuleRegistry; presets: GlobalPreset[]; configs: ConfigFiles
   catalog: { id: string; name: string }[]; prepare: PrepareModel
   validateModel: (settings: ModelSettings) => void
-  credentials: { has: (provider: ProviderSettings) => boolean; save: (provider: ProviderSettings, key: string) => void }
+  credentials: { has: (provider: ProviderSettings, connectionId: string) => boolean; save: (provider: ProviderSettings, key: string, connectionId: string) => void }
   searchCredentials: { has: (provider: SearchProvider) => boolean; save: (provider: SearchProvider, key: string) => void }
   emit: (event: ChatEvent) => void; onFatal: () => void
 }
@@ -32,18 +38,25 @@ export class ChatService {
   private readonly store: ChatStore
   private readonly runs: RunService
   private readonly tools: ToolStore
+  private readonly presets: PresetStore
   constructor(db: Database.Database, private readonly dependencies: Dependencies) {
-    this.store = new ChatStore(db)
+    this.store = new ChatStore(db, dependencies.configs)
+    this.presets = new PresetStore(this.store, dependencies.registry, db, dependencies.presets)
     this.tools = new ToolStore(db)
     this.runs = new RunService(this.store, dependencies.registry, dependencies.prepare, dependencies.emit, dependencies.onFatal)
   }
   load(sessionId: string | null): ChatState {
+    this.dependencies.configs.flush()
+    const global = this.dependencies.configs.global()
+    const presets = this.dependencies.configs.presets().presets
     const session = sessionId ? this.store.session(sessionId) : null
+    const resolved = session ? resolveSessionSettings(global, session.settings) : null
+    const registry = resolved ? this.dependencies.registry.forSession(resolved.scope) : this.dependencies.registry
     const runs = session ? this.store.runs(session.id) : []
     const previewFor = (current: Session, intent: RunIntent): ContextPreview => {
       try {
         const operation = resolveOperation(current, intent, runs[0])
-        return previewContext(this.store.entity(current.entityId), current, this.dependencies.registry, operation.result, this.tools.groups(current.id))
+        return previewContext(this.store.entity(current.entityId), current, registry, operation.result, this.tools.groups(current.id))
       } catch (error) { return { ok: false, error: error instanceof Error ? error.message : '上下文编译失败', items: [], order: [], bindings: [], variableErrors: [] } }
     }
     const target = session ? replacementTarget(session) : null
@@ -52,14 +65,14 @@ export class ChatService {
       regenerate: session && target ? { messageId: target, preview: previewFor(session, { type: 'regenerate', messageId: target }) } : null,
       retry: session && canRetry(latest) ? { runId: latest.id, result: latest.result, preview: previewFor(session, { type: 'retry', runId: latest.id }) } : null,
     }
-    const defaults = this.store.defaults() ?? this.dependencies.defaults
     return {
       entities: this.store.entities(), sessions: this.store.sessions(), session,
-      defaults, models: this.dependencies.catalog, modules: this.dependencies.registry.list(),
-      presets: this.dependencies.presets.map(({ id, name }) => ({ id, name })),
-      hasCredential: session ? this.dependencies.credentials.has(session.model.provider) : false,
-      defaultHasCredential: this.dependencies.credentials.has(defaults.provider),
-      tools: session ? resolveTools(this.store.entity(session.entityId), session, this.dependencies.registry).map((item) => item.info) : [],
+      global, sessionModel: resolved?.model ?? null, models: this.dependencies.catalog, modules: this.dependencies.registry.list(),
+      presets,
+      presetIssues: Object.fromEntries(presets.map((preset) => [preset.id, this.dependencies.registry.issues(instantiatePreset(preset))])),
+      hasCredential: resolved ? this.dependencies.credentials.has(resolved.model.provider, resolved.connection.id) : false,
+      connectionCredentials: Object.fromEntries(global.connections.map((connection) => [connection.id, this.dependencies.credentials.has(connectionProvider(connection, 'credential'), connection.id)])),
+      tools: session ? resolveTools(this.store.entity(session.entityId), session, registry).map((item) => item.info) : [],
       toolCalls: session ? this.tools.calls(session.id) : [], toolGroups: session ? this.tools.groups(session.id) : [], toolGrants: session ? this.tools.grants(session.id) : [],
       searchCredentials: { tavily: this.dependencies.searchCredentials.has('tavily'), exa: this.dependencies.searchCredentials.has('exa') },
       runs, active: this.runs.list(), preview: session ? previewFor(session, { type: 'generate' }) : null, generation,
@@ -106,12 +119,43 @@ export class ChatService {
       }
     })
   }
+  private newSession(entity: Entity, title: string, settings: SessionSettings, global: GlobalConfiguration): Session {
+    const registry = this.dependencies.registry.forSession(resolveSessionSettings(global, settings).scope)
+    const session: Session = { id: randomUUID(), entityId: entity.id, title, version: 1, settings,
+      context: { includedInstances: entity.instances.map((instance) => instance.instanceId), disabledTools: [], entries: entity.instances.flatMap((instance) => entriesFor(instance, registry)), instanceStates: {}, variableOverrides: {} }, messages: [] }
+    initializeMessages(entity, session, registry)
+    return session
+  }
   command(command: ChatCommand): ChatResult {
+    // 取消、拒绝和撤权不依赖配置文件可读或待发布写入成功。
+    if (command.type === 'stop') { this.runs.stop(command.sessionId, command.runId); return { kind: 'done' } }
+    if (command.type === 'tool.approve') {
+      this.store.session(command.sessionId)
+      this.runs.approve(command.sessionId, command.runId, command.callId, command.allow, command.remember)
+      return { kind: 'done' }
+    }
+    if (command.type === 'tool.revoke') {
+      this.store.session(command.sessionId); this.tools.revoke(command.sessionId); this.runs.revoke(command.sessionId)
+      return { kind: 'done' }
+    }
+    this.dependencies.configs.flush()
+    const global = this.dependencies.configs.global()
+    const forSession = (session: Session) => this.dependencies.registry.forSession(resolveSessionSettings(global, session.settings).scope)
     switch (command.type) {
+      case 'preset.save': case 'preset.copy': case 'preset.delete': case 'preset.from-entity': {
+        const id = this.presets.command(command)
+        return id === null ? { kind: 'done' } : { kind: 'preset', id }
+      }
+      case 'entity.start': {
+        const preset = command.preset ? this.presets.get(command.preset.id, command.preset.revision) : null
+        const entity: Entity = { id: randomUUID(), name: command.name, revision: 1, instances: preset ? instantiatePreset(preset) : [] }
+        this.dependencies.registry.validate(entity.instances)
+        const session = this.newSession(entity, '对话 1', { modelProfileId: command.modelProfileId, userPersonaId: command.userPersonaId, workspaceDirectory: null }, global)
+        this.store.transaction(() => { this.store.insertEntity(entity); this.store.insertSession(session) })
+        return { kind: 'session', id: session.id }
+      }
       case 'entity.create': {
-        const preset = this.dependencies.presets.find((preset) => preset.id === command.presetId)
-        if (!preset) throw new Error('创建预设不存在')
-        const entity: Entity = { id: randomUUID(), name: command.name, revision: 1, instances: preset.createInstances(command.name) }
+        const entity: Entity = { id: randomUUID(), name: command.name, revision: 1, instances: command.presetId === null ? [] : instantiatePreset(this.presets.get(command.presetId)) }
         this.dependencies.registry.validate(entity.instances)
         this.store.insertEntity(entity)
         return { kind: 'entity', id: entity.id }
@@ -128,30 +172,48 @@ export class ChatService {
       }
       case 'session.create': {
         const entity = this.store.entity(command.entityId)
-        const session: Session = {
-          id: randomUUID(), entityId: entity.id, title: command.title, version: 1,
-          model: this.store.defaults() ?? structuredClone(this.dependencies.defaults),
-          context: { includedInstances: entity.instances.map((instance) => instance.instanceId), disabledTools: [], entries: entity.instances.flatMap((instance) => entriesFor(instance, this.dependencies.registry)), instanceStates: {}, variableOverrides: {} }, messages: [],
-        }
-        this.store.transaction(() => {
-          initializeMessages(entity, session, this.dependencies.registry)
-          this.store.insertSession(session)
-        })
+        const session = this.newSession(entity, command.title, { modelProfileId: global.defaultModelProfileId, userPersonaId: global.defaultUserPersonaId, workspaceDirectory: null }, global)
+        this.store.insertSession(session)
         return { kind: 'session', id: session.id }
       }
       case 'session.delete': {
         this.session(command.sessionId, command.version); this.assertIdle(command.sessionId)
         this.store.deleteSession(command.sessionId); break
       }
-      case 'model.save': {
-        this.dependencies.validateModel(command.settings)
+      case 'global.save': {
+        if (command.config.revision !== global.revision) throw new Error('全局配置已更新，请重新加载')
+        for (const model of command.config.models) this.dependencies.validateModel({ provider: connectionProvider(command.config.connections.find((connection) => connection.id === model.connectionId)!, model.modelId), maxTokens: model.maxTokens, temperature: model.temperature })
+        for (const summary of this.store.sessions()) resolveSessionSettings(command.config, this.store.session(summary.id).settings)
+        for (const connection of command.config.connections) {
+          const old = global.connections.find((item) => item.id === connection.id)
+          if (old && (old.kind !== connection.kind || old.baseUrl !== connection.baseUrl)) throw new Error('已有连接的服务类型和地址不可改写，请新建连接，避免复用其他地址的凭据')
+        }
+        this.store.transaction(() => this.dependencies.configs.saveGlobal({ ...command.config, revision: global.revision + 1 }))
+        break
+      }
+      case 'connection.key': {
+        const connection = global.connections.find((item) => item.id === command.connectionId)
+        if (!connection) throw new Error('全局连接不存在')
+        this.dependencies.credentials.save(connectionProvider(connection, 'credential'), command.key, connection.id)
+        break
+      }
+      case 'session.settings': {
+        const session = this.session(command.sessionId, command.version)
+        this.assertIdle(session.id)
+        resolveSessionSettings(global, command.settings)
+        const directory = command.settings.workspaceDirectory
+        if (directory && directory !== session.settings.workspaceDirectory && (!isAbsolute(directory) || resolve(directory) === parse(resolve(directory)).root)) throw new Error('会话工作目录必须是本机绝对目录，不能授权整个磁盘')
         this.store.transaction(() => {
-          if (command.sessionId !== null) {
-            if (command.version === null) throw new Error('保存会话模型需要版本')
-            const session = this.session(command.sessionId, command.version)
-            session.model = command.settings; this.store.saveSession(session)
-          } else this.store.saveDefaults(command.settings)
-          if (command.apiKey !== undefined) this.dependencies.credentials.save(command.settings.provider, command.apiKey)
+          if (session.settings.workspaceDirectory !== command.settings.workspaceDirectory) {
+            const before = forSession(session), after = forSession({ ...session, settings: command.settings })
+            for (const instance of this.store.entity(session.entityId).instances) {
+              const oldKeys = before.tools(instance).map((tool) => tool.info.key)
+              const newKeys = after.tools(instance).map((tool) => tool.info.key)
+              if (!sameIds(oldKeys, newKeys)) this.tools.revoke(session.id, instance.instanceId)
+            }
+          }
+          session.settings = command.settings
+          this.store.saveSession(session)
         })
         break
       }
@@ -160,7 +222,7 @@ export class ChatService {
         const instance = this.store.entity(session.entityId).instances.find((item) => item.instanceId === command.instanceId)
         if (!instance) throw new Error('实例不属于当前实体')
         if (session.context.includedInstances.includes(instance.instanceId)) throw new Error('此实例已纳入')
-        const entries = entriesFor(instance, this.dependencies.registry)
+        const entries = entriesFor(instance, forSession(session))
         if (command.mode) for (const entry of entries) entry.mode = structuredClone(command.mode)
         session.context.includedInstances.push(instance.instanceId)
         session.context.entries.push(...entries); this.store.saveSession(session); break
@@ -176,7 +238,7 @@ export class ChatService {
         const session = this.session(command.sessionId, command.version)
         const instance = this.store.entity(session.entityId).instances.find((item) => item.instanceId === command.instanceId)
         if (!instance || !session.context.includedInstances.includes(instance.instanceId)) throw new Error('名称绑定只属于当前会话已纳入的实例')
-        if (!this.dependencies.registry.resolve(instance).variables.some((variable) => variable.name === command.name)) throw new Error('该实例不提供此名称变量')
+        if (!forSession(session).resolve(instance).variables.some((variable) => variable.name === command.name)) throw new Error('该实例不提供此名称变量')
         if (command.value === null) {
           const overrides = session.context.variableOverrides[instance.instanceId]
           if (overrides) {
@@ -197,7 +259,7 @@ export class ChatService {
       case 'custom.save':
       case 'custom.delete': {
         const session = this.session(command.sessionId, command.version)
-        updateContext(session, this.store.entity(session.entityId), this.dependencies.registry, command, (id) => this.runs.assertMessageEditable(session.id, id))
+        updateContext(session, this.store.entity(session.entityId), forSession(session), command, (id) => this.runs.assertMessageEditable(session.id, id))
         this.store.saveSession(session); break
       }
       case 'message.insert': {
@@ -241,19 +303,12 @@ export class ChatService {
         const session = this.session(command.sessionId, command.version)
         return { kind: 'run', id: this.runs.start(this.store.entity(session.entityId), session, command) }
       }
-      case 'tool.approve': {
-        this.store.session(command.sessionId)
-        this.runs.approve(command.sessionId, command.runId, command.callId, command.allow, command.remember); break
-      }
       case 'tool.state': {
         const session = this.session(command.sessionId, command.version)
-        if (!resolveTools(this.store.entity(session.entityId), session, this.dependencies.registry).some((item) => item.info.key === command.key)) throw new Error('工具不属于当前有效模块')
+        if (!resolveTools(this.store.entity(session.entityId), session, forSession(session)).some((item) => item.info.key === command.key)) throw new Error('工具不属于当前有效模块')
         session.context.disabledTools = session.context.disabledTools.filter((key) => key !== command.key)
         if (!command.enabled) session.context.disabledTools.push(command.key)
         this.store.saveSession(session); break
-      }
-      case 'tool.revoke': {
-        this.store.session(command.sessionId); this.tools.revoke(command.sessionId); this.runs.revoke(command.sessionId); break
       }
       case 'tool.group': {
         const session = this.session(command.sessionId, command.version)
@@ -264,7 +319,6 @@ export class ChatService {
         this.store.transaction(() => { this.tools.saveGroup(session.id, { ...group, enabled: command.enabled, beforeMessageId: command.beforeMessageId }); this.store.saveSession(session) }); break
       }
       case 'search.key': this.dependencies.searchCredentials.save(command.provider, command.key); break
-      case 'stop': this.runs.stop(command.sessionId, command.runId); break
     }
     return { kind: 'done' }
   }

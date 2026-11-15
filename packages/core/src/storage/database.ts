@@ -33,6 +33,8 @@ const migrations = [
   '',
   migrateTemplates,
   migrateTools,
+  `CREATE TABLE config_publications (id INTEGER PRIMARY KEY, path TEXT NOT NULL, content TEXT, previous_hash TEXT);`,
+  `CREATE TABLE configuration_initializations (name TEXT PRIMARY KEY);`,
 ]
 
 export function openDatabase(filename: string): Database.Database {
@@ -60,7 +62,7 @@ export function openDatabase(filename: string): Database.Database {
           db.prepare('UPDATE tool_calls SET json = ? WHERE run_id = ? AND call_id = ?').run(JSON.stringify(call), row.run_id, row.call_id)
         }
       }
-      db.prepare("UPDATE probe_runs SET status = 'interrupted', error = '上次运行异常中断，未自动重试' WHERE status = 'running'").run()
+      if (db.prepare("SELECT name FROM sqlite_master WHERE name='probe_runs'").get()) db.prepare("UPDATE probe_runs SET status = 'interrupted', error = '上次运行异常中断，未自动重试' WHERE status = 'running'").run()
       db.prepare("UPDATE chat_runs SET status = 'interrupted', error = '上次运行异常中断，未自动重试' WHERE status = 'running'").run()
     })()
     return db

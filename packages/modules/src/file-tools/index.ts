@@ -63,7 +63,7 @@ export class FileAccess {
     return entries.filter((entry) => !entry.isSymbolicLink() && !blocked(entry.name)).map((entry) => entry.name).sort()
   }
 }
-const configSchema = z.object({ directory: z.string().max(4096), read: z.boolean(), list: z.boolean(), search: z.boolean() }).strict()
+const configSchema = z.object({ read: z.boolean(), list: z.boolean(), search: z.boolean() }).strict()
 const readArgs = z.object({ path: z.string().min(1).max(4096), offset: z.number().int().min(1).optional(), limit: z.number().int().min(1).max(2000).optional() }).strict()
 const listArgs = z.object({ path: z.string().max(4096).default('.'), limit: z.number().int().min(1).max(500).optional() }).strict()
 const searchArgs = z.object({ query: z.string().min(1).max(200), path: z.string().max(4096).default('.'), limit: z.number().int().min(1).max(100).default(30) }).strict()
@@ -105,10 +105,14 @@ export async function searchFiles(access: FileAccess, args: z.infer<typeof searc
   return { matches, examined, skipped, truncated, notice: '字面量搜索。忽略受保护名称、链接和不支持的文件，最多检查 1000 个条目、8 层目录。行超过 500 字符时截取前段。' }
 }
 export const fileTools: ModuleDefinition<z.infer<typeof configSchema>> = {
-  moduleId: 'file-tools', name: '文件工具', version: '1.0.0', configVersion: 1, repeatable: false,
-  configSchema, contributeContext: () => [],
-  contributeTools: (config) => {
-    const access = new FileAccess(config.directory)
+  moduleId: 'file-tools', name: '文件工具', version: '2.0.0', configVersion: 2, repeatable: false,
+  configSchema, defaultConfig: { read: true, list: true, search: true },
+  editor: { description: '读取、列出和搜索会话工作目录内的文本。', category: 'tools', variables: [],
+    hints: ['工作目录在会话设置中选择。这里仅配置实体提供的文件工具能力。', '调用前仍需批准，忽略链接及受保护内容，结果将发送给所选模型。'],
+    fields: [{ key: 'read', label: '读取文本', kind: 'boolean' }, { key: 'list', label: '列出目录', kind: 'boolean' }, { key: 'search', label: '字面量搜索', kind: 'boolean' }] },
+  contributeContext: () => [],
+  contributeTools: (config, session) => {
+    const access = new FileAccess(session.workspaceDirectory ?? '')
     const scope = async (args: unknown) => {
       const path = z.object({ path: z.string().optional() }).parse(args).path ?? '.'
       await access.path(path)
@@ -134,6 +138,6 @@ export const fileTools: ModuleDefinition<z.infer<typeof configSchema>> = {
       } } })
     if (config.search) tools.push({ toolId: 'search', scope, tool: { name: 'search_files', label: '搜索目录内文本', description: 'Search literal text in the authorized directory. Returns file names, line numbers and excerpts. Bounded, no regex.', parameters: z.toJSONSchema(searchArgs, { io: 'input' }),
       execute: async (_id, input, signal) => ({ content: [{ type: 'text', text: JSON.stringify(await searchFiles(access, searchArgs.parse(input), signal!)) }], details: undefined }) } })
-    return tools.map((tool) => ({ ...tool, ...(!config.directory ? { issue: '请在文件模块中设置工作目录' } : {}) }))
+    return tools.map((tool) => ({ ...tool, scopeIdentity: session.workspaceDirectory, ...(!session.workspaceDirectory ? { issue: '请在会话设置中选择工作目录' } : {}) }))
   },
 }

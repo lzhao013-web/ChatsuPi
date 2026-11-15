@@ -46,7 +46,7 @@ describe('真实协议序列化', () => {
     const model = anthropicProvider().getModels()[0]
     const entity: Entity = { id: randomUUID(), name: '自定义上下文', revision: 1, instances: [] }
     const session: Session = { id: randomUUID(), entityId: entity.id, title: '协议测试', version: 1,
-      model: { provider: { kind: 'anthropic', modelId: model.id }, maxTokens: 64, temperature: null }, messages: [], context: { includedInstances: [], disabledTools: [], entries: [], instanceStates: {}, variableOverrides: {} } }
+      settings: { modelProfileId: randomUUID(), userPersonaId: null, workspaceDirectory: null }, messages: [], context: { includedInstances: [], disabledTools: [], entries: [], instanceStates: {}, variableOverrides: {} } }
     for (const [index, text] of ['USER_ONE', 'ASSISTANT_ONE', 'USER_TWO', 'ASSISTANT_TWO'].entries()) {
       const id = randomUUID(), role = index % 2 === 0 ? 'user' : 'assistant'
       session.messages.push({ id, text, author: 'manual', edited: false, status: 'complete', runId: null, createdAt: '2026-11-15' })

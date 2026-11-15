@@ -3,6 +3,7 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import assert from 'node:assert/strict'
+import { configureGlobalModel } from './live-global-model.mjs'
 
 const [baseUrl, modelId, ...flags] = process.argv.slice(2)
 if (!baseUrl || !modelId) throw new Error('用法：node scripts/test-live-generation.mjs <baseUrl> <modelId> [--allow-http] [--no-auth]。此用例要求模型拒绝只有系统指令的请求。')
@@ -17,9 +18,9 @@ try {
   await page.getByRole('heading', { name: 'ChatsuPi', exact: true }).waitFor()
   const command = (command) => page.evaluate((command) => globalThis.chatsupiChat.command(command), command)
   const load = (id = null) => page.evaluate((id) => globalThis.chatsupiChat.load(id), id)
-  await command({ type: 'model.save', sessionId: null, version: null, settings: {
+  await configureGlobalModel(command, load, {
     provider: { kind: 'openai-compatible', baseUrl, modelId, authMode: noAuth ? 'none' : 'api-key', allowInsecureHttp: flags.includes('--allow-http') }, maxTokens: 256, temperature: null,
-  }, ...(!noAuth ? { apiKey: key } : {}) })
+  }, noAuth ? undefined : key)
   const entityId = (await command({ type: 'entity.create', presetId: 'assistant', name: '四入口真实验收' })).id
   const entity = (await load()).entities.find((item) => item.id === entityId)
   entity.instances[0].config = { text: '你是验收助手。只用一句简短中文回答最新资料中的项目名，不调用工具。' }

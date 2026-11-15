@@ -1,5 +1,7 @@
 import { z } from 'zod'
-import { modelSettingsSchema, type ModelSettings } from './model'
+import { presetContentSchema, presetIdSchema, type GlobalPreset, type ModuleDescriptor } from './presets'
+import type { ModelSettings } from './model'
+import { globalConfigurationSchema, sessionSettingsSchema, type GlobalConfiguration, type SessionSettings } from './configuration'
 import type { Message } from '@earendil-works/pi-ai'
 import type { ToolCallRecord, ToolGrant, ToolGroup, ToolInfo, SearchProvider } from './tools'
 export type { ToolCallRecord, ToolGrant, ToolGroup, ToolInfo, SearchProvider } from './tools'
@@ -57,7 +59,7 @@ export type ChatMessage = {
   id: string; text: string; edited: boolean; status: 'complete' | 'failed' | 'cancelled'; runId: string | null; createdAt: string
 } & ({ author: 'user' | 'manual' | 'model' } | { author: 'initial'; runId: null; status: 'complete'; initialization: InitialSource })
 export interface Session {
-  id: string; entityId: string; title: string; version: number; model: ModelSettings
+  id: string; entityId: string; title: string; version: number; settings: SessionSettings
   context: SessionContext; messages: ChatMessage[]
 }
 export interface SessionSummary { id: string; entityId: string; title: string; version: number }
@@ -84,9 +86,10 @@ export interface RunRecord extends RunOperation {
 export interface ActiveRun extends RunOperation { sessionId: string; runId: string; userMessageId: string | null; text: string }
 export interface ChatState {
   entities: Entity[]; sessions: SessionSummary[]; session: Session | null; runs: RunRecord[]
-  defaults: ModelSettings; hasCredential: boolean; defaultHasCredential: boolean
-  models: { id: string; name: string }[]; modules: { moduleId: string; name: string; repeatable: boolean; configVersion: number; toolModule: boolean }[]
-  presets: { id: string; name: string }[]; active: ActiveRun[]
+  global: GlobalConfiguration; sessionModel: ModelSettings | null; hasCredential: boolean
+  connectionCredentials: Record<string, boolean>
+  models: { id: string; name: string }[]; modules: ModuleDescriptor[]
+  presets: GlobalPreset[]; presetIssues: Record<string, string[]>; active: ActiveRun[]
   tools: ToolInfo[]; toolCalls: ToolCallRecord[]; toolGroups: ToolGroup[]; toolGrants: ToolGrant[]
   searchCredentials: Record<SearchProvider, boolean>
   preview: ContextPreview | null
@@ -98,12 +101,19 @@ export interface ChatState {
 
 const sessionTarget = { sessionId: id, version }
 export const chatCommandSchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('entity.create'), name, presetId: z.string().min(1).max(80) }).strict(),
+  z.object({ type: z.literal('entity.create'), name, presetId: presetIdSchema.nullable() }).strict(),
+  z.object({ type: z.literal('entity.start'), name, preset: z.object({ id: presetIdSchema, revision: version }).strict().nullable(), modelProfileId: id, userPersonaId: id.nullable() }).strict(),
+  z.object({ type: z.literal('preset.save'), id: presetIdSchema.nullable(), revision: z.number().int().nonnegative(), content: presetContentSchema }).strict(),
+  z.object({ type: z.literal('preset.copy'), id: presetIdSchema, revision: version, name }).strict(),
+  z.object({ type: z.literal('preset.delete'), id: presetIdSchema, revision: version }).strict(),
+  z.object({ type: z.literal('preset.from-entity'), entityId: id, entityRevision: version, name, description: z.string().max(2000) }).strict(),
   z.object({ type: z.literal('entity.save'), id, revision: version, name, instances: z.array(instanceSchema).max(64), confirmedRemovedIds: z.array(id).max(64), confirmedSessionIds: z.array(id) }).strict(),
   z.object({ type: z.literal('entity.delete'), id, revision: version, confirmedSessionIds: z.array(id) }).strict(),
   z.object({ type: z.literal('session.create'), entityId: id, title: name }).strict(),
   z.object({ type: z.literal('session.delete'), ...sessionTarget }).strict(),
-  z.object({ type: z.literal('model.save'), sessionId: id.nullable(), version: version.nullable(), settings: modelSettingsSchema, apiKey: z.string().trim().min(1).max(4096).optional() }).strict(),
+  z.object({ type: z.literal('global.save'), config: globalConfigurationSchema }).strict(),
+  z.object({ type: z.literal('connection.key'), connectionId: id, key: z.string().trim().max(4096) }).strict(),
+  z.object({ type: z.literal('session.settings'), ...sessionTarget, settings: sessionSettingsSchema }).strict(),
   z.object({ type: z.literal('module.include'), ...sessionTarget, instanceId: id, mode: moduleModeSchema.optional() }).strict(),
   z.object({ type: z.literal('module.state'), ...sessionTarget, instanceId: id, state: z.enum(['default', 'enabled', 'disabled']) }).strict(),
   z.object({ type: z.literal('entry.save'), ...sessionTarget, entryId: id, enabled: z.boolean(), override: text.nullable(), mode: moduleModeSchema, template: z.boolean().optional() }).strict(),
@@ -130,7 +140,7 @@ export const chatCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('search.key'), provider: z.enum(['tavily', 'exa']), key: z.string().trim().max(4096) }).strict(),
 ])
 export type ChatCommand = z.infer<typeof chatCommandSchema>
-export type ChatResult = { kind: 'entity' | 'session' | 'run'; id: string } | { kind: 'done' }
+export type ChatResult = { kind: 'entity' | 'session' | 'run' | 'preset'; id: string } | { kind: 'done' }
 export type ChatEvent = { type: 'progress'; sessionId: string; runId: string; text: string } | { type: 'finished' | 'tools'; sessionId: string; runId: string }
 export interface ChatApi {
   load: (sessionId: string | null) => Promise<ChatState>
