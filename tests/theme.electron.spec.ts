@@ -1,0 +1,242 @@
+import { _electron as electron, expect, test, type ElectronApplication, type Locator } from '@playwright/test'
+import { createServer } from 'node:http'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { configureModel } from './fixtures/global-config'
+import { captureWindow } from './fixtures/capture-window'
+
+function contrastRatio(foreground: string, background: string): number {
+  const luminance = (color: string) => {
+    expect(color).toMatch(/^rgb\(\d+, \d+, \d+\)$/)
+    const [r, g, b] = color.match(/\d+/g)!.map((value) => {
+      const channel = Number(value) / 255
+      return channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4
+    })
+    return .2126 * r + .7152 * g + .0722 * b
+  }
+  const a = luminance(foreground), b = luminance(background)
+  return (Math.max(a, b) + .05) / (Math.min(a, b) + .05)
+}
+
+async function readable(text: Locator, surface: Locator, pseudo: string | null = null) {
+  const foreground = await text.evaluate((element, pseudo) => getComputedStyle(element, pseudo).color, pseudo)
+  const background = await surface.evaluate((element) => getComputedStyle(element).backgroundColor)
+  expect(contrastRatio(foreground, background), `${foreground} on ${background}`).toBeGreaterThanOrEqual(4.5)
+}
+
+async function glassSurface(surface: Locator) {
+  await expect(surface).toHaveCSS('backdrop-filter', 'blur(18px) saturate(1.08)')
+  await expect(surface).toHaveCSS('opacity', '1')
+  const alpha = await surface.evaluate((element) => Number(getComputedStyle(element).backgroundColor.match(/[\d.]+/g)![3]))
+  expect(alpha).toBeGreaterThanOrEqual(.45)
+  expect(alpha).toBeLessThanOrEqual(.65)
+}
+
+async function readableGlass(text: Locator, surface: Locator) {
+  const foreground = await text.evaluate((element) => getComputedStyle(element).color)
+  const [r, g, b, alpha] = await surface.evaluate((element) => getComputedStyle(element).backgroundColor.match(/[\d.]+/g)!.map(Number))
+  // 使用较深暖色和条纹背景端点，检查辅助文字的对比度。
+  for (const backdrop of [[205, 165, 119], [255, 248, 236], [216, 163, 101], [200, 178, 154]]) {
+    const blended = [r, g, b].map((value, index) => Math.round(value * alpha + backdrop[index] * (1 - alpha)))
+    const background = `rgb(${blended.join(', ')})`
+    expect(contrastRatio(foreground, background), `${foreground} on ${background}`).toBeGreaterThanOrEqual(4.5)
+  }
+}
+
+test('暖橙主题与局部毛玻璃在三种窗口下可读，减少透明效果时使用实色面板', async () => {
+  const profile = await mkdtemp(join(tmpdir(), 'chatsupi-theme-'))
+  const reply = '# 阅读与创作\n\n聊天与上下文使用同一套配色。\n\n> 保持清楚、耐看的阅读区。\n\n用 `context` 管理资料。'
+  const server = createServer(async (request, response) => {
+    for await (const chunk of request) void chunk
+    response.writeHead(200, { 'content-type': 'text/event-stream' })
+    response.end(`data: ${JSON.stringify({ id: 'theme', object: 'chat.completion.chunk', model: 'test-model', choices: [{ index: 0, delta: { role: 'assistant', content: reply }, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`)
+  })
+  let app: ElectronApplication | undefined
+  try {
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
+    const address = server.address()
+    if (!address || typeof address === 'string') throw new Error('测试地址不可用')
+    const env: Record<string, string> = { ...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined)), CHATSUPI_USER_DATA: profile, CHATSUPI_TEST_BACKGROUND: '1', CHATSUPI_ENABLE_PROBE: '1' }
+    delete env.ELECTRON_RUN_AS_NODE
+    const executablePath = process.env.CHATSUPI_PACKAGED_EXE
+    app = await electron.launch({ ...(executablePath ? { executablePath } : {}), args: executablePath ? [] : [resolve('apps/desktop')], cwd: executablePath ? profile : process.cwd(), env })
+    const page = await app.firstWindow()
+    await expect(page.getByRole('heading', { name: 'ChatsuPi', exact: true })).toBeVisible()
+    await expect(page.locator('html')).toHaveCSS('background-color', 'rgb(250, 247, 242)')
+    expect((await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBackgroundColor())).toLowerCase()).toBe('#faf7f2')
+    await readable(page.getByRole('button', { name: '创建第一个实体' }), page.getByRole('button', { name: '创建第一个实体' }))
+    await captureWindow(app, test.info().outputPath('warm-welcome.png'))
+
+    await configureModel(page, { provider: { kind: 'openai-compatible', baseUrl: `http://127.0.0.1:${address.port}/v1`, modelId: 'test-model', authMode: 'none' }, maxTokens: 256, temperature: null })
+    await page.reload()
+    await page.getByRole('button', { name: '创建第一个实体' }).click()
+    await page.getByLabel('创建预设').selectOption('assistant')
+    await page.getByLabel('实体名称').fill('暖橙助手')
+    await page.getByRole('button', { name: '创建实体与会话', exact: true }).click()
+    await page.getByLabel('输入消息').fill('请帮我整理[配色说明](https://example.com/palette)。')
+    await page.getByRole('button', { name: '发送', exact: true }).click()
+    await expect(page.getByTestId('chat-message')).toHaveCount(2)
+    await expect(page.getByRole('button', { name: '生成回复', exact: true })).toBeEnabled()
+    const user = page.locator('.from-user'), assistant = page.locator('.from-assistant')
+    await expect(user).toHaveCSS('background-color', 'rgb(251, 236, 216)')
+    await expect(assistant).toHaveCSS('background-color', 'rgb(255, 253, 249)')
+    for (const message of [user, assistant]) {
+      await readable(message.locator('.markdown-body'), message)
+      await readable(message.getByRole('button', { name: '编辑', exact: true }), message)
+      await readable(message.locator('.message-meta'), message)
+    }
+    await readable(user.getByRole('link', { name: '配色说明' }), user)
+    const primary = page.getByRole('button', { name: '生成回复', exact: true })
+    await readable(primary, primary)
+    const secondary = page.getByRole('button', { name: '管理预设', exact: true })
+    await readable(secondary, secondary)
+    const composer = page.getByLabel('输入消息')
+    const selectedRows: [Locator, Locator][] = [
+      [page.getByRole('button', { name: '暖橙助手', exact: true }), page.getByRole('button', { name: '删除实体暖橙助手', exact: true })],
+      [page.getByRole('button', { name: '对话 1', exact: true }), page.getByRole('button', { name: '删除会话对话 1', exact: true })],
+    ]
+    for (const [label, remove] of selectedRows) {
+      const row = label.locator('..')
+      await composer.focus()
+      await page.getByRole('heading', { name: 'ChatsuPi', exact: true }).hover()
+      await expect(remove).toHaveCSS('opacity', '0')
+      await expect(remove).toHaveCSS('pointer-events', 'none')
+      await expect(row).toHaveCSS('background-color', 'rgb(247, 223, 189)')
+      await expect(label).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+      await label.hover()
+      await expect(row).toHaveCSS('background-color', 'rgb(247, 223, 189)')
+      await expect(remove).toHaveCSS('opacity', '1')
+      await expect(remove).toHaveCSS('pointer-events', 'auto')
+      await expect(remove).toHaveCSS('color', 'rgb(143, 125, 107)')
+      await expect(remove).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+      await readable(label, row)
+      const iconColor = await remove.evaluate((element) => getComputedStyle(element).color)
+      const selectionColor = await row.evaluate((element) => getComputedStyle(element).backgroundColor)
+      expect(contrastRatio(iconColor, selectionColor)).toBeGreaterThanOrEqual(3)
+      await remove.hover()
+      await expect(remove).toHaveCSS('color', 'rgb(160, 53, 46)')
+      await expect(remove).toHaveCSS('background-color', 'rgb(255, 241, 237)')
+      await page.getByRole('heading', { name: 'ChatsuPi', exact: true }).hover()
+      await expect(remove).toHaveCSS('opacity', '0')
+      await expect(remove).toHaveCSS('pointer-events', 'none')
+      await label.focus()
+      await page.keyboard.press('Tab')
+      await expect(remove).toBeFocused()
+      await expect(remove).toHaveCSS('opacity', '1')
+      await expect(remove).toHaveCSS('color', 'rgb(160, 53, 46)')
+      await expect(remove).toHaveCSS('outline-color', 'rgb(160, 53, 46)')
+      await expect(remove).toHaveCSS('outline-style', 'solid')
+      await composer.focus()
+      await expect(remove).toHaveCSS('opacity', '0')
+      await expect(remove).toHaveCSS('pointer-events', 'none')
+    }
+    await readable(composer, composer, '::placeholder')
+    const inputColors = await composer.evaluate((element) => {
+      const style = getComputedStyle(element)
+      return { border: style.borderTopColor, background: style.backgroundColor }
+    })
+    expect(contrastRatio(inputColors.border, inputColors.background)).toBeGreaterThanOrEqual(3)
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1280, 800))
+    await expect.poll(() => page.evaluate(() => innerWidth)).toBeGreaterThanOrEqual(1200)
+    const header = page.locator('.workspace-header'), navigation = page.getByRole('navigation')
+    const context = page.getByRole('complementary', { name: '会话上下文' })
+    await glassSurface(header)
+    await glassSurface(navigation)
+    const decoration = await page.locator('.workspace').evaluate((element) => {
+      const style = getComputedStyle(element, '::before')
+      return { pointerEvents: style.pointerEvents, position: style.position, animation: style.animationName }
+    })
+    expect(decoration).toEqual({ pointerEvents: 'none', position: 'absolute', animation: 'none' })
+    await expect(assistant).toHaveCSS('backdrop-filter', 'none')
+    await expect(composer).toHaveCSS('backdrop-filter', 'none')
+    await captureWindow(app, test.info().outputPath('glass-chat-1280.png'))
+    await page.getByRole('button', { name: '上下文', exact: true }).click()
+    await expect(context).toBeVisible()
+    await glassSurface(context)
+    await captureWindow(app, test.info().outputPath('warm-workspace.png'))
+    const solid = await page.addStyleTag({ content: '.workspace-header, .navigation-panel, .context-panel { background: var(--surface) !important; backdrop-filter: none !important; }' })
+    await captureWindow(app, test.info().outputPath('glass-solid-comparison.png'))
+    await solid.evaluate((element) => { element.parentNode!.removeChild(element) })
+
+    const pattern = await page.addStyleTag({ content: '.workspace::before { background: repeating-linear-gradient(120deg, #cda577 0 18px, #fff8ec 18px 36px); }' })
+    await readableGlass(header.getByRole('button', { name: '全局设置', exact: true }), header)
+    await readableGlass(navigation.getByText('你的对话实体', { exact: true }), navigation)
+    await readableGlass(context.locator('.hint').first(), context)
+    await captureWindow(app, test.info().outputPath('glass-pattern-1280.png'))
+    const cdp = await page.context().newCDPSession(page)
+    await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }] })
+    expect(await page.evaluate(() => matchMedia('(prefers-reduced-transparency: reduce)').matches)).toBe(true)
+    for (const surface of [header, navigation, context, page.locator('.chat-header'), page.locator('.composer')]) {
+      await expect(surface).toHaveCSS('backdrop-filter', 'none')
+      await expect(surface).toHaveCSS('background-color', 'rgb(255, 253, 249)')
+    }
+    await captureWindow(app, test.info().outputPath('glass-reduced-transparency.png'))
+    await cdp.send('Emulation.setEmulatedMedia', { features: [] })
+    await cdp.detach()
+    await pattern.evaluate((element) => { element.parentNode!.removeChild(element) })
+    await glassSurface(context)
+    await page.getByRole('button', { name: '关闭上下文' }).click()
+
+    await user.getByRole('button', { name: '编辑', exact: true }).click()
+    const editor = page.getByRole('dialog', { name: '编辑消息', exact: true })
+    await page.getByLabel('请求用途').selectOption('system')
+    const warning = editor.locator('.warning-box')
+    await expect(warning).toBeVisible()
+    await readable(warning, warning)
+    const input = editor.getByLabel('消息正文')
+    await input.focus()
+    await expect(input).toHaveCSS('outline-color', 'rgb(169, 80, 11)')
+    await expect(input).toHaveCSS('outline-style', 'solid')
+    await readable(input, input)
+    await readable(editor.locator('.hint'), editor)
+    await captureWindow(app, test.info().outputPath('warm-editor.png'))
+    await page.getByLabel('请求用途').selectOption('user')
+    await editor.getByRole('button', { name: '取消', exact: true }).click()
+
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(800, 720))
+    await expect.poll(() => page.evaluate(() => innerWidth)).toBe(800)
+    await page.getByRole('button', { name: '上下文', exact: true }).click()
+    await expect(context).toHaveCSS('position', 'absolute')
+    await expect(context).toHaveCSS('backdrop-filter', 'none')
+    await expect(context).toHaveCSS('background-color', 'rgb(255, 250, 243)')
+    await glassSurface(navigation)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await captureWindow(app, test.info().outputPath('glass-context-800.png'))
+    await page.getByRole('button', { name: '关闭上下文' }).click()
+
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(480, 640))
+    await expect.poll(() => page.evaluate(() => window.innerWidth)).toBeLessThanOrEqual(480)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+    await page.getByRole('button', { name: '打开导航', exact: true }).click()
+    await expect(navigation).toHaveCSS('backdrop-filter', 'none')
+    await expect(navigation).toHaveCSS('background-color', 'rgb(255, 250, 243)')
+    await captureWindow(app, test.info().outputPath('warm-navigation-480.png'))
+    await page.getByRole('navigation').getByRole('button', { name: '对话 1', exact: true }).hover()
+    await expect(page.getByRole('button', { name: '删除会话对话 1', exact: true })).toHaveCSS('opacity', '1')
+    await captureWindow(app, test.info().outputPath('navigation-hover-480.png'))
+    await page.getByRole('navigation').getByRole('button', { name: '对话 1', exact: true }).click()
+    await page.getByRole('button', { name: '上下文', exact: true }).click()
+    await expect(context).toHaveCSS('backdrop-filter', 'none')
+    await expect(context).toHaveCSS('background-color', 'rgb(255, 250, 243)')
+    await captureWindow(app, test.info().outputPath('warm-context-480.png'))
+    await page.getByRole('button', { name: '关闭上下文' }).click()
+
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1280, 840))
+    await expect.poll(() => page.evaluate(() => window.innerWidth)).toBeGreaterThanOrEqual(1200)
+    await page.getByRole('button', { name: '技术验证台', exact: true }).click()
+    await expect(page.getByRole('heading', { name: '技术验证台', exact: true })).toBeVisible()
+    const notice = page.getByText('每次点击仅请求一次响应', { exact: false })
+    await expect(notice).toHaveCSS('background-color', 'rgb(249, 234, 215)')
+    await readable(notice, notice)
+    const save = page.getByRole('button', { name: '保存设置', exact: true })
+    await readable(save, save)
+    await expect(page.getByRole('checkbox', { name: '启用系统指令', exact: true })).toHaveCSS('accent-color', 'rgb(169, 80, 11)')
+    await captureWindow(app, test.info().outputPath('warm-probe.png'))
+  } finally {
+    await app?.close()
+    server.closeAllConnections()
+    await new Promise<void>((done, reject) => server.close((error) => error ? reject(error) : done()))
+    await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
+})

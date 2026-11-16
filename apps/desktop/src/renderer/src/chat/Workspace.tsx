@@ -5,6 +5,7 @@ import { Button } from '../components/ui/button'
 import { App as ProbeApp } from '../App'
 import { useChat } from './useChat'
 import { EntityEditor } from './EntityEditor'
+import { DeleteDialog, type DeleteTarget } from './DeleteDialog'
 import { CreateEditor } from './CreateEditor'
 import { PresetManager } from './PresetManager'
 import { GlobalSettings } from './GlobalSettings'
@@ -24,7 +25,7 @@ import { conversationRows, runStatusNames as statusNames } from './transcript'
 
 type Editor = { kind: 'create' } | { kind: 'presets' } | { kind: 'entity'; entity: Entity } | { kind: 'global' } | { kind: 'session-settings' } |
   { kind: 'message'; session: Session; messageId: string | null } | { kind: 'entry'; session: Session; entry: ModuleEntry; item: ContextItem } | { kind: 'snapshots' } | { kind: 'tools' } |
-  { kind: 'custom'; session: Session; entry: CustomEntry | null; initialMode: ModuleMode } | { kind: 'include'; session: Session; instance: ModuleInstance } | { kind: 'variable'; session: Session; binding: VariableBinding }
+  { kind: 'custom'; session: Session; entry: CustomEntry | null; initialMode: ModuleMode } | { kind: 'include'; session: Session; instance: ModuleInstance } | { kind: 'variable'; session: Session; binding: VariableBinding } | { kind: 'delete'; target: DeleteTarget }
 
 export function Workspace() {
   const [probe, setProbe] = useState(window.chatsupi.available && location.hash === '#probe')
@@ -33,7 +34,7 @@ export function Workspace() {
 }
 
 function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
-  const { state, error, setError, busy, progress, select, execute, send } = useChat()
+  const { state, error, setError, busy, progress, select, execute, send, refresh } = useChat()
   const [editor, setEditor] = useState<Editor | null>(null)
   const [entityId, setEntityId] = useState<string | null>(null)
   const [drafts, setDrafts] = useState<Record<string, string>>({})
@@ -51,6 +52,10 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
   const live = session && active && progress[session.id]?.runId === active.runId ? progress[session.id] : active
   useEffect(() => { if (follow.current && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight }, [session?.messages.length, live?.text, live?.thinking, live?.phase, session?.id, state?.toolCalls, state?.runSteps, state?.executions])
   const perform = async (command: ChatCommand): Promise<void> => { await execute(command) }
+  const remove = async (command: ChatCommand): Promise<void> => {
+    try { await execute(command) }
+    catch (cause) { await refresh(); throw cause }
+  }
   const choose = (id: string | null) => { follow.current = true; setNavigationOpen(false); void select(id).catch((cause: unknown) => setError(cause instanceof Error ? cause.message : '读取失败')) }
   const submit = async () => {
     if (!session) return
@@ -109,11 +114,15 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
             <button className="entity-button" aria-label={item.name} onClick={() => {
               setEntityId(item.id); choose(state.sessions.find((session) => session.entityId === item.id)?.id ?? null)
             }}><EntityAvatar entity={item} /><span className="truncate">{item.name}</span></button>
+            <button className="icon-button navigation-delete" aria-label={`删除实体${item.name}`} disabled={busy || state.active.some((run) => state.sessions.some((session) => session.id === run.sessionId && session.entityId === item.id))} onClick={() => {
+              const related = state.sessions.filter((session) => session.entityId === item.id)
+              setEditor({ kind: 'delete', target: { kind: 'entity', entity: item, sessions: related } })
+            }}><Trash2 size={13} /></button>
           </div>
           <div className="ml-3 mt-1 border-l border-border pl-3">{state.sessions.filter((session) => session.entityId === item.id).map((summary) => <div className={`session-row ${session?.id === summary.id ? 'selected' : ''}`} key={summary.id}>
             <button className="session-link" onClick={() => { setEntityId(item.id); choose(summary.id) }}><MessageSquare size={13} /><span className="truncate">{summary.title}</span>{state.active.some((run) => run.sessionId === summary.id) && <span className="activity-dot" />}</button>
-            <button className="icon-button" aria-label={`删除会话${summary.title}`} disabled={busy || state.active.some((run) => run.sessionId === summary.id)} onClick={() => {
-              if (confirm(`删除会话“${summary.title}”及其消息、运行与请求快照？`)) send({ type: 'session.delete', sessionId: summary.id, version: summary.version })
+            <button className="icon-button navigation-delete" aria-label={`删除会话${summary.title}`} disabled={busy || state.active.some((run) => run.sessionId === summary.id)} onClick={() => {
+              setEditor({ kind: 'delete', target: { kind: 'session', session: summary } })
             }}><Trash2 size={13} /></button>
           </div>)}</div>
         </section>)}
@@ -121,10 +130,6 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
         {entity && <div className="mt-auto flex flex-col gap-2 pt-4">
           <Button className="secondary-button" disabled={busy} onClick={() => send({ type: 'session.create', entityId: entity.id, title: `对话 ${state.sessions.filter((session) => session.entityId === entity.id).length + 1}` })}><Plus size={15} />新建会话</Button>
           <Button className="secondary-button" onClick={() => setEditor({ kind: 'entity', entity })}>配置模块</Button>
-          <button className="text-button danger-button" disabled={busy || state.active.some((run) => state.sessions.some((session) => session.id === run.sessionId && session.entityId === entity.id))} onClick={() => {
-            const related = state.sessions.filter((session) => session.entityId === entity.id)
-            if (confirm(`删除“${entity.name}”及其 ${related.length} 个会话（${related.map((session) => session.title).join('、') || '无'}）、消息和快照？`)) send({ type: 'entity.delete', id: entity.id, revision: entity.revision, confirmedSessionIds: related.map((session) => session.id) })
-          }}>删除实体及关联会话</button>
         </div>}
       </nav>
       <main className="chat-panel">
@@ -209,6 +214,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
         include={(instance) => state.modules.find((module) => module.moduleId === instance.moduleId)?.toolModule ? send({ type: 'module.include', sessionId: session.id, version: session.version, instanceId: instance.instanceId }) : setEditor({ kind: 'include', session, instance })}
         editVariable={(binding) => setEditor({ kind: 'variable', session, binding })} />}
     </div>
+    {editor?.kind === 'delete' && <DeleteDialog target={editor.target} remove={remove} close={() => setEditor(null)} />}
     {editor?.kind === 'create' && <CreateEditor state={state} close={() => setEditor(null)} create={perform} />}
     {editor?.kind === 'presets' && <PresetManager state={state} save={perform} close={() => setEditor(null)} />}
     {editor?.kind === 'entity' && <EntityEditor entity={editor.entity} state={state} save={perform} close={() => setEditor(null)} />}

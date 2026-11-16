@@ -41,5 +41,5 @@ export function useChat() {
     } finally { setBusy(false) }
   }
   const send = (command: ChatCommand): void => { void execute(command).catch((error: unknown) => setError(error instanceof Error ? error.message : '操作失败')) }
-  return { state, error, setError, busy, progress, select, execute, send }
+  return { state, error, setError, busy, progress, select, execute, send, refresh }
 }
