@@ -27,7 +27,7 @@ describe('文件工具的真实文件边界', () => {
     const list = await tools[1].tool.execute('list', { path: '.' }, signal())
     expect(JSON.stringify(list.content)).toContain('note.txt'); expect(JSON.stringify(list.content)).not.toContain('.env')
     const found = await searchFiles(access, { path: '.', query: 'TOKEN', limit: 10 }, signal())
-    expect(found.matches).toEqual([{ path: 'note.txt', line: 2, text: '工具测试 TOKEN_ABC' }])
+    expect(found.matches).toEqual([{ path: 'note.txt', line: 2, column: 6, text: '工具测试 TOKEN_ABC', textStartColumn: 1, textTruncated: false }])
   })
   it('拒绝父目录、绝对越界、敏感名称和 NTFS 附加流', async () => {
     const { folder, access } = await fixture()
@@ -45,12 +45,12 @@ describe('文件工具的真实文件边界', () => {
     expect(await access.list('.')).not.toContain('linked')
     await expect(access.read('linked/secret.txt')).rejects.toThrow('链接')
   })
-  it('拒绝二进制与过大文件，取消搜索不继续访问', async () => {
+  it('拒绝二进制，允许大文本且取消搜索不继续访问', async () => {
     const { root, access } = await fixture()
     await writeFile(join(root, 'binary.bin'), Buffer.from([0, 1, 2]))
     await writeFile(join(root, 'large.txt'), Buffer.alloc(2 * 1024 * 1024 + 1, 65))
     await expect(access.read('binary.bin')).rejects.toThrow('二进制')
-    await expect(access.read('large.txt')).rejects.toThrow('2 MiB')
+    expect((await access.read('large.txt')).length).toBe(2 * 1024 * 1024 + 1)
     const controller = new AbortController(); controller.abort()
     await expect(searchFiles(access, { path: '.', query: 'TOKEN', limit: 1 }, controller.signal)).rejects.toThrow()
   })
