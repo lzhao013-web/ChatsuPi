@@ -1,0 +1,234 @@
+{
+  "date": "2026-11-14T18:35:18.492Z",
+  "baseUrl": "http://100.103.163.126:8080/v1",
+  "modelId": "gufo-orca",
+  "noAuth": true,
+  "assertions": [
+    "一份指令与两份资料共同发送",
+    "独立覆盖只修改资料 A",
+    "关闭指令不补回",
+    "人工编辑的助手正文进入下一次请求",
+    "排除的历史不发送",
+    "新用户输入只有一份",
+    "旧请求不随编辑改变",
+    "重启保留覆盖与快照"
+  ],
+  "runs": [
+    {
+      "status": "succeeded",
+      "text": "项目名：青禾；代号：杉木。",
+      "actualRequest": {
+        "model": "gufo-orca",
+        "messages": [
+          {
+            "role": "system",
+            "content": "你是验收助手，只用简短中文回答，不调用工具。"
+          },
+          {
+            "role": "user",
+            "content": "[历史内注入：项目约定 · 资料正文]\n资料 A：项目名是青禾。\n[/历史内注入]"
+          },
+          {
+            "role": "user",
+            "content": "[历史内注入：代号资料 · 资料正文]\n资料 B：代号是杉木。\n[/历史内注入]"
+          },
+          {
+            "role": "user",
+            "content": "资料中的项目名和代号各是什么？"
+          }
+        ],
+        "max_tokens": 512,
+        "stream": true
+      },
+      "logicalSources": [
+        {
+          "entryId": "4e06d5e6-7ac7-4176-9ff5-75a3dd844ad1",
+          "source": {
+            "kind": "module",
+            "instanceId": "01612380-ef29-473a-bc50-ac16c137cd19",
+            "contributionId": "body"
+          },
+          "label": "回答规则 · 指令正文",
+          "text": "你是验收助手，只用简短中文回答，不调用工具。",
+          "defaultText": "你是验收助手，只用简短中文回答，不调用工具。",
+          "mode": {
+            "kind": "system"
+          },
+          "excluded": null
+        },
+        {
+          "entryId": "9de2d083-0e76-4f2e-b881-be33f4c81835",
+          "source": {
+            "kind": "module",
+            "instanceId": "7aa57cf2-ebdd-40fb-becf-84819c8a8b5b",
+            "contributionId": "body"
+          },
+          "label": "项目约定 · 资料正文",
+          "text": "资料 A：项目名是青禾。",
+          "defaultText": "资料 A：项目名是青禾。",
+          "mode": {
+            "kind": "history",
+            "position": "start",
+            "role": "user"
+          },
+          "excluded": null
+        },
+        {
+          "entryId": "721bd119-22c6-4c12-ba49-8ae4374aae49",
+          "source": {
+            "kind": "module",
+            "instanceId": "89df8c45-0023-41bf-a0dc-d3e414583825",
+            "contributionId": "body"
+          },
+          "label": "代号资料 · 资料正文",
+          "text": "资料 B：代号是杉木。",
+          "defaultText": "资料 B：代号是杉木。",
+          "mode": {
+            "kind": "history",
+            "position": "start",
+            "role": "user"
+          },
+          "excluded": null
+        },
+        {
+          "entryId": "7360c811-421d-49a4-aa32-6d86bbd44538",
+          "source": {
+            "kind": "message",
+            "messageId": "884697dc-6bc9-4afa-bb02-6161fc25c3b7"
+          },
+          "label": "会话消息",
+          "text": "资料中的项目名和代号各是什么？",
+          "defaultText": "资料中的项目名和代号各是什么？",
+          "mode": {
+            "kind": "message",
+            "role": "user"
+          },
+          "excluded": null
+        }
+      ]
+    },
+    {
+      "status": "succeeded",
+      "text": "项目名是**夏川**，代号是**杉木**。",
+      "actualRequest": {
+        "model": "gufo-orca",
+        "messages": [
+          {
+            "role": "user",
+            "content": "[历史内注入：项目约定 · 资料正文]\n资料 A：项目名是夏川。\n[/历史内注入]"
+          },
+          {
+            "role": "user",
+            "content": "[历史内注入：代号资料 · 资料正文]\n资料 B：代号是杉木。\n[/历史内注入]"
+          },
+          {
+            "role": "assistant",
+            "content": "已人工改写：后续按最新资料回答。"
+          },
+          {
+            "role": "user",
+            "content": "根据最新资料，项目名和代号各是什么？"
+          }
+        ],
+        "max_tokens": 512,
+        "stream": true
+      },
+      "logicalSources": [
+        {
+          "entryId": "4e06d5e6-7ac7-4176-9ff5-75a3dd844ad1",
+          "source": {
+            "kind": "module",
+            "instanceId": "01612380-ef29-473a-bc50-ac16c137cd19",
+            "contributionId": "body"
+          },
+          "label": "回答规则 · 指令正文",
+          "text": "你是验收助手，只用简短中文回答，不调用工具。",
+          "defaultText": "你是验收助手，只用简短中文回答，不调用工具。",
+          "mode": {
+            "kind": "system"
+          },
+          "excluded": "instance-disabled"
+        },
+        {
+          "entryId": "9de2d083-0e76-4f2e-b881-be33f4c81835",
+          "source": {
+            "kind": "module",
+            "instanceId": "7aa57cf2-ebdd-40fb-becf-84819c8a8b5b",
+            "contributionId": "body"
+          },
+          "label": "项目约定 · 资料正文",
+          "text": "资料 A：项目名是夏川。",
+          "defaultText": "资料 A：项目名是青禾。",
+          "mode": {
+            "kind": "history",
+            "position": "start",
+            "role": "user"
+          },
+          "excluded": null
+        },
+        {
+          "entryId": "721bd119-22c6-4c12-ba49-8ae4374aae49",
+          "source": {
+            "kind": "module",
+            "instanceId": "89df8c45-0023-41bf-a0dc-d3e414583825",
+            "contributionId": "body"
+          },
+          "label": "代号资料 · 资料正文",
+          "text": "资料 B：代号是杉木。",
+          "defaultText": "资料 B：代号是杉木。",
+          "mode": {
+            "kind": "history",
+            "position": "start",
+            "role": "user"
+          },
+          "excluded": null
+        },
+        {
+          "entryId": "7360c811-421d-49a4-aa32-6d86bbd44538",
+          "source": {
+            "kind": "message",
+            "messageId": "884697dc-6bc9-4afa-bb02-6161fc25c3b7"
+          },
+          "label": "会话消息",
+          "text": "资料中的项目名和代号各是什么？",
+          "defaultText": "资料中的项目名和代号各是什么？",
+          "mode": {
+            "kind": "message",
+            "role": "user"
+          },
+          "excluded": "entry-disabled"
+        },
+        {
+          "entryId": "2501c612-5f7e-4494-8fc7-5d59b368afb0",
+          "source": {
+            "kind": "message",
+            "messageId": "f336b847-f09f-4006-9cdc-f0a6ba21ab70"
+          },
+          "label": "模型回复",
+          "text": "已人工改写：后续按最新资料回答。",
+          "defaultText": "已人工改写：后续按最新资料回答。",
+          "mode": {
+            "kind": "message",
+            "role": "assistant"
+          },
+          "excluded": null
+        },
+        {
+          "entryId": "1a493194-64a8-4469-b44b-ce0d820ee45e",
+          "source": {
+            "kind": "message",
+            "messageId": "113a2399-4373-4a5d-9c29-5a7db00e7e8f"
+          },
+          "label": "会话消息",
+          "text": "根据最新资料，项目名和代号各是什么？",
+          "defaultText": "根据最新资料，项目名和代号各是什么？",
+          "mode": {
+            "kind": "message",
+            "role": "user"
+          },
+          "excluded": null
+        }
+      ]
+    }
+  ]
+}

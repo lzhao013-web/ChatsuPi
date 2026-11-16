@@ -11,8 +11,7 @@ coverage/
 *.sqlite
 *.sqlite-*
 
-# Local product documents and verification reports are not published.
-/doc/
+# Other local documentation stays unpublished.
 /docs/
 /README.md
 
