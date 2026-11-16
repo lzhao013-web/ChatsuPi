@@ -1,33 +1,12 @@
-import { anthropicProvider } from '@earendil-works/pi-ai/providers/anthropic'
-import { streamSimple as streamAnthropic } from '@earendil-works/pi-ai/api/anthropic-messages'
-import { streamSimple as streamCompatible } from '@earendil-works/pi-ai/api/openai-completions'
+import { modelCatalog, resolveChatModel } from '@chatsupi/core/pi'
 import type { Api, Message, Model, Usage } from '@earendil-works/pi-ai'
 import type { ProbeConfig } from '@chatsupi/core/contracts'
 import type { ExecuteInput } from '@chatsupi/core/pi'
 
-const anthropic = anthropicProvider()
-export const catalog = anthropic.getModels().map(({ id, name }) => ({ id, name }))
+export const catalog = modelCatalog
 
-export function resolveProvider(config: Pick<ProbeConfig, 'provider' | 'maxTokens'>): Pick<ExecuteInput, 'model' | 'streamFn'> {
-  if (config.provider.kind === 'anthropic') {
-    const model = anthropic.getModels().find(({ id }) => id === config.provider.modelId)
-    if (!model) throw new Error('所选模型不在已锁定版本的 Anthropic 目录中')
-    return { model, streamFn: (m, context, options) => streamAnthropic(m as Model<'anthropic-messages'>, context, options) }
-  }
-  const model: Model<'openai-completions'> = {
-    id: config.provider.modelId,
-    name: config.provider.modelId,
-    api: 'openai-completions',
-    provider: 'chatsupi-custom',
-    baseUrl: config.provider.baseUrl.replace(/\/$/, ''),
-    reasoning: false,
-    input: ['text'],
-    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-    contextWindow: 32_768,
-    maxTokens: config.maxTokens,
-    compat: { supportsDeveloperRole: false, maxTokensField: 'max_tokens' },
-  }
-  return { model, streamFn: (m, context, options) => streamCompatible(m as Model<'openai-completions'>, context, options) }
+export function resolveProvider(config: Pick<ProbeConfig, 'provider' | 'maxTokens' | 'capabilities'> & { temperature?: number | null }): Pick<ExecuteInput, 'model' | 'streamFn'> {
+  return resolveChatModel({ ...config, temperature: config.temperature ?? null })
 }
 
 /** 仅用于阶段 0 技术验证，不替代后续按模块和会话编译的上下文服务。 */

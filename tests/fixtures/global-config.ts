@@ -9,7 +9,7 @@ export async function configureModel(page: Page, settings: ModelSettings, sessio
   await page.evaluate(async ({ provider, modelId, connectionId, id, settings, sessionId }) => {
     const state = await window.chatsupiChat.load(sessionId), config = state.global
     config.connections.push({ id: connectionId, name: '测试连接', ...provider })
-    config.models.push({ id, name: '测试模型', connectionId, modelId, maxTokens: settings.maxTokens, temperature: settings.temperature })
+    config.models.push({ id, name: '测试模型', connectionId, modelId, maxTokens: settings.maxTokens, temperature: settings.temperature, ...(settings.capabilities ? { capabilities: settings.capabilities } : {}) })
     if (!sessionId) config.defaultModelProfileId = id
     await window.chatsupiChat.command({ type: 'global.save', config })
     if (state.session) await window.chatsupiChat.command({ type: 'session.settings', sessionId: state.session.id, version: state.session.version, settings: { ...state.session.settings, modelProfileId: id } })

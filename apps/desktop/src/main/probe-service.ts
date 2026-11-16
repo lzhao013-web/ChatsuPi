@@ -52,7 +52,7 @@ export class ProbeService {
     const messages = compileProbe(config, model)
     const runId = randomUUID()
     const controller = new AbortController()
-    this.store.begin(runId, JSON.stringify({ provider: config.provider, maxTokens: config.maxTokens, messages }, null, 2))
+    this.store.begin(runId, JSON.stringify({ provider: config.provider, maxTokens: config.maxTokens, capabilities: config.capabilities, messages }, null, 2))
     // 延迟到下一个微任务，先建立活动运行身份。事件只更新 UI，最终结果仅在 await 后提交。
     const done = Promise.resolve().then(async () => {
       try {

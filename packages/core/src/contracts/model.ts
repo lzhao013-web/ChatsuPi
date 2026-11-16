@@ -24,11 +24,23 @@ export const providerSchema = z.discriminatedUnion('kind', [
   }
 })
 
+export const modelCapabilitiesSchema = z.object({
+  contextWindow: z.number().int().positive().optional(),
+  maxOutputTokens: z.number().int().positive().optional(),
+  temperatureMin: z.number().optional(),
+  temperatureMax: z.number().optional(),
+}).strict().superRefine((value, context) => {
+  if (value.temperatureMin !== undefined && value.temperatureMax !== undefined && value.temperatureMin > value.temperatureMax) {
+    context.addIssue({ code: 'custom', path: ['temperatureMax'], message: 'Temperature 上限不能小于下限' })
+  }
+})
+export type ModelCapabilities = z.infer<typeof modelCapabilitiesSchema>
 export const modelSettingsSchema = z.object({
   provider: providerSchema,
-  maxTokens: z.number().int().min(1).max(4096),
-  temperature: z.number().min(0).max(1).nullable(),
+  maxTokens: z.number().int().positive(),
+  temperature: z.number().nullable(),
+  capabilities: modelCapabilitiesSchema.optional(),
 }).strict()
-export type ProviderSettings = z.infer<typeof providerSchema>
 export type ModelSettings = z.infer<typeof modelSettingsSchema>
+export type ProviderSettings = z.infer<typeof providerSchema>
 export const isKeyless = (provider: ProviderSettings): boolean => provider.kind === 'openai-compatible' && provider.authMode === 'none'

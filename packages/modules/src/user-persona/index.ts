@@ -1,13 +1,13 @@
 import { z } from 'zod'
 import type { ModuleDefinition } from '@chatsupi/core/modules'
 
-const configSchema = z.object({ relationship: z.string().max(16_000) }).strict()
+const configSchema = z.object({ relationship: z.string() }).strict()
 export const userPersona: ModuleDefinition<z.infer<typeof configSchema>> = {
   moduleId: 'user-persona', name: '用户人设', version: '2.0.0', configVersion: 2, repeatable: false, configSchema,
   defaultConfig: { relationship: '' }, editor: { description: '使用会话选择的全局用户人设。', category: 'content',
     hints: ['用户人设在全局设置中维护，由会话选择。此处只配置实体关系说明。'],
     variables: [{ name: 'user', source: { kind: 'persona-name' } }],
-    fields: [{ key: 'relationship', label: '此实体的关系说明', kind: 'textarea', maxLength: 16_000, template: true }] },
+    fields: [{ key: 'relationship', label: '此实体的关系说明', kind: 'textarea', template: true }] },
   contributeContext: (config, scope) => [{ contributionId: 'body', name: '用户身份说明', template: true, mode: { kind: 'system' },
     text: scope.userPersona ? ['用户称呼：{{user}}', scope.userPersona.description && `身份与背景：${scope.userPersona.description}`, config.relationship && `关系说明：${config.relationship}`].filter(Boolean).join('\n') : '' }],
   contributeVariables: (_config, scope) => scope.userPersona ? [{ name: 'user', value: scope.userPersona.name }] : [],

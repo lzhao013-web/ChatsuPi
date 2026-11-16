@@ -13,9 +13,9 @@ export const globalConnectionSchema = z.object({
 })
 export type GlobalConnection = z.infer<typeof globalConnectionSchema>
 export const globalModelProfileSchema = z.object({ id, name, connectionId: id, modelId: z.string().trim().min(1).max(200),
-  maxTokens: modelSettingsSchema.shape.maxTokens, temperature: modelSettingsSchema.shape.temperature }).strict()
+  maxTokens: modelSettingsSchema.shape.maxTokens, temperature: modelSettingsSchema.shape.temperature, capabilities: modelSettingsSchema.shape.capabilities }).strict()
 export type GlobalModelProfile = z.infer<typeof globalModelProfileSchema>
-export const globalUserPersonaSchema = z.object({ id, name: z.string().max(120), description: z.string().max(16_000) }).strict()
+export const globalUserPersonaSchema = z.object({ id, name: z.string().max(120), description: z.string() }).strict()
 export type GlobalUserPersona = z.infer<typeof globalUserPersonaSchema>
 // setTimeout 超过此值会溢出为约 1 毫秒，不能接受为有效时限。
 const durationSchema = z.number().int().positive().max(2_147_483_647).optional()
@@ -30,7 +30,7 @@ export type RunBudget = z.infer<typeof runBudgetSchema>
 export const globalConfigurationSchema = z.object({
   schemaVersion: z.literal(1), revision: z.number().int().positive(),
   defaultModelProfileId: id, defaultUserPersonaId: id.nullable(), runBudget: runBudgetSchema.optional(),
-  connections: z.array(globalConnectionSchema).min(1).max(256), models: z.array(globalModelProfileSchema).min(1).max(512), personas: z.array(globalUserPersonaSchema).max(256),
+  connections: z.array(globalConnectionSchema).min(1), models: z.array(globalModelProfileSchema).min(1), personas: z.array(globalUserPersonaSchema),
 }).strict().superRefine((value, ctx) => {
   for (const items of [value.connections, value.models, value.personas]) if (new Set(items.map((item) => item.id)).size !== items.length) ctx.addIssue({ code: 'custom', message: '全局资源 ID 重复' })
   if (!value.models.some((model) => model.id === value.defaultModelProfileId)) ctx.addIssue({ code: 'custom', message: '默认模型配置不存在' })
@@ -55,6 +55,6 @@ export function resolveSessionSettings(global: GlobalConfiguration, settings: Se
   const connection = global.connections.find((item) => item.id === model.connectionId)!
   const persona = settings.userPersonaId === null ? null : global.personas.find((item) => item.id === settings.userPersonaId)
   if (persona === undefined) throw new Error('会话引用的全局用户人设已不存在，请重新选择')
-  return { model: { provider: connectionProvider(connection, model.modelId), maxTokens: model.maxTokens, temperature: model.temperature }, connection,
+  return { model: { provider: connectionProvider(connection, model.modelId), maxTokens: model.maxTokens, temperature: model.temperature, ...(model.capabilities ? { capabilities: model.capabilities } : {}) }, connection,
     scope: { userPersona: persona, workspaceDirectory: settings.workspaceDirectory } }
 }

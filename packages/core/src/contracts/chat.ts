@@ -8,7 +8,7 @@ export type { ToolCallRecord, ToolGrant, ToolGroup, ToolInfo, RunStep, SearchPro
 
 const id = z.uuid()
 const name = z.string().trim().min(1).max(120)
-const text = z.string().max(64_000)
+const text = z.string()
 const version = z.number().int().positive()
 export const instanceSchema = z.object({
   instanceId: id, moduleId: z.string().min(1).max(80), name,
@@ -116,7 +116,7 @@ export const chatCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('preset.copy'), id: presetIdSchema, revision: version, name }).strict(),
   z.object({ type: z.literal('preset.delete'), id: presetIdSchema, revision: version }).strict(),
   z.object({ type: z.literal('preset.from-entity'), entityId: id, entityRevision: version, name, description: z.string().max(2000) }).strict(),
-  z.object({ type: z.literal('entity.save'), id, revision: version, name, instances: z.array(instanceSchema).max(64), confirmedRemovedIds: z.array(id).max(64), confirmedSessionIds: z.array(id) }).strict(),
+  z.object({ type: z.literal('entity.save'), id, revision: version, name, instances: z.array(instanceSchema), confirmedRemovedIds: z.array(id), confirmedSessionIds: z.array(id) }).strict(),
   z.object({ type: z.literal('entity.delete'), id, revision: version, confirmedSessionIds: z.array(id) }).strict(),
   z.object({ type: z.literal('session.create'), entityId: id, title: name }).strict(),
   z.object({ type: z.literal('session.delete'), ...sessionTarget }).strict(),

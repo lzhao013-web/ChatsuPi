@@ -3,6 +3,7 @@ import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
 import type { GlobalConfiguration, GlobalConnection, RunBudget } from '@chatsupi/core/configuration'
 import { Button } from '../components/ui/button'
 import { Dialog } from '../components/ui/dialog'
+import { ModelCapabilitiesEditor } from './ModelCapabilitiesEditor'
 
 export function GlobalSettings({ state, save, close }: { state: ChatState; save: (command: ChatCommand) => Promise<void>; close: () => void }) {
   const [config, setConfig] = useState<GlobalConfiguration>(structuredClone(state.global))
@@ -36,8 +37,9 @@ export function GlobalSettings({ state, save, close }: { state: ChatState; save:
           <label>模型配置名称<input value={model.name} onChange={(event) => setConfig({ ...config, models: config.models.map((item) => item.id === model.id ? { ...item, name: event.target.value } : item) })} /></label>
           <label className="mt-2">使用连接<select value={model.connectionId} onChange={(event) => setConfig({ ...config, models: config.models.map((item) => item.id === model.id ? { ...item, connectionId: event.target.value } : item) })}>{config.connections.map((connection) => <option key={connection.id} value={connection.id}>{connection.name}</option>)}</select></label>
           <label className="mt-2">供应商模型 ID<input value={model.modelId} onChange={(event) => setConfig({ ...config, models: config.models.map((item) => item.id === model.id ? { ...item, modelId: event.target.value } : item) })} /></label>
-          <label className="mt-2">最大输出 Token<input type="number" min={1} max={4096} value={model.maxTokens} onChange={(event) => setConfig({ ...config, models: config.models.map((item) => item.id === model.id ? { ...item, maxTokens: Number(event.target.value) } : item) })} /></label>
-          <label className="mt-2">Temperature（留空使用供应商默认）<input type="number" min={0} max={1} step={0.1} value={model.temperature ?? ''} onChange={(event) => setConfig({ ...config, models: config.models.map((item) => item.id === model.id ? { ...item, temperature: event.target.value === '' ? null : Number(event.target.value) } : item) })} /></label>
+          <label className="mt-2">最大输出 Token<input type="number" min={1} step={1} value={model.maxTokens} onChange={(event) => setConfig({ ...config, models: config.models.map((item) => item.id === model.id ? { ...item, maxTokens: Number(event.target.value) } : item) })} /></label>
+          <label className="mt-2">Temperature（留空使用供应商默认）<input type="number" step="any" value={model.temperature ?? ''} onChange={(event) => setConfig({ ...config, models: config.models.map((item) => item.id === model.id ? { ...item, temperature: event.target.value === '' ? null : Number(event.target.value) } : item) })} /></label>
+          <ModelCapabilitiesEditor value={model.capabilities} change={(capabilities) => setConfig({ ...config, models: config.models.map((item) => item.id === model.id ? { ...item, capabilities } : item) })} />
           <Button className="secondary-button mt-2" onClick={() => setConfig({ ...config, models: config.models.filter((item) => item.id !== model.id) })}>删除模型配置</Button>
         </section>)}
         <Button className="secondary-button" disabled={!config.connections.length} onClick={() => setConfig({ ...config, models: [...config.models, { id: crypto.randomUUID(), name: '新模型配置', connectionId: config.connections[0].id, modelId: '', maxTokens: 1024, temperature: null }] })}>添加模型配置</Button>

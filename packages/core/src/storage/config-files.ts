@@ -7,7 +7,7 @@ import { instanceSchema, type Entity } from '../contracts/chat'
 import { globalConfigurationSchema, type GlobalConfiguration } from '../contracts/configuration'
 import { presetLibrarySchema, type PresetLibrary } from '../contracts/presets'
 
-const entitySchema = z.object({ id: z.uuid(), name: z.string().trim().min(1).max(120), revision: z.number().int().positive(), instances: z.array(instanceSchema).max(64) }).strict()
+const entitySchema = z.object({ id: z.uuid(), name: z.string().trim().min(1).max(120), revision: z.number().int().positive(), instances: z.array(instanceSchema) }).strict()
 const fingerprint = (text: string | null) => text === null ? null : createHash('sha256').update(text).digest('hex')
 /** 文件为配置唯一来源。数据库队列只记录未完成的发布，不提供第二个可编辑副本。 */
 export class ConfigFiles {

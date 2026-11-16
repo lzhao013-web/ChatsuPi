@@ -183,7 +183,7 @@ export class ChatService {
       }
       case 'global.save': {
         if (command.config.revision !== global.revision) throw new Error('全局配置已更新，请重新加载')
-        for (const model of command.config.models) this.dependencies.validateModel({ provider: connectionProvider(command.config.connections.find((connection) => connection.id === model.connectionId)!, model.modelId), maxTokens: model.maxTokens, temperature: model.temperature })
+        for (const model of command.config.models) this.dependencies.validateModel({ provider: connectionProvider(command.config.connections.find((connection) => connection.id === model.connectionId)!, model.modelId), maxTokens: model.maxTokens, temperature: model.temperature, capabilities: model.capabilities })
         for (const summary of this.store.sessions()) resolveSessionSettings(command.config, this.store.session(summary.id).settings)
         for (const connection of command.config.connections) {
           const old = global.connections.find((item) => item.id === connection.id)

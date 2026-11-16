@@ -30,7 +30,7 @@ export function CustomEditor({ session, entry, initialMode, bindings, save, clos
     {error && <p role="alert" className="error-box">{error}</p>}
     <fieldset disabled={busy} className="grid gap-4">
       <label>条目名称<input maxLength={120} value={name} onChange={(event) => setName(event.target.value)} /></label>
-      <label>自定义正文<textarea className="min-h-32" maxLength={64000} value={text} onChange={(event) => setText(event.target.value)} /></label>
+      <label>自定义正文<textarea className="min-h-32" value={text} onChange={(event) => setText(event.target.value)} /></label>
       <label className="check-label"><input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />条目参与上下文</label>
       <label className="check-label"><input type="checkbox" checked={template} onChange={(event) => setTemplate(event.target.checked)} />启用名称模板</label>
       <TemplatePreview text={text} enabled={template} participates={enabled} bindings={bindings} />

@@ -1,0 +1,36 @@
+import { describe, expect, it } from 'vitest'
+import { anthropicProvider } from '@earendil-works/pi-ai/providers/anthropic'
+import { modelSettingsSchema, type ModelSettings } from '../contracts/model'
+import { resolveChatModel } from './models'
+
+const settings: ModelSettings = { provider: { kind: 'openai-compatible', baseUrl: 'http://127.0.0.1:8080/v1', modelId: 'custom-large-model', authMode: 'none' }, maxTokens: 65536, temperature: 1.5 }
+
+describe('模型能力而非统一上限', () => {
+  it('旧配置不需要能力字段，兼容接口允许大输出和服务自定温度', () => {
+    expect(modelSettingsSchema.parse(settings)).toEqual(settings)
+    const { model } = resolveChatModel(settings)
+    expect(model.maxTokens).toBe(65536)
+    expect(model.contextWindow).toBe(0)
+    expect(model).not.toHaveProperty('capabilities')
+  })
+  it('输出仍要求正安全整数，温度不接受 NaN 或无穷大', () => {
+    for (const maxTokens of [0, -1, 1.5, Infinity, NaN, Number.MAX_SAFE_INTEGER + 1]) expect(modelSettingsSchema.safeParse({ ...settings, maxTokens }).success).toBe(false)
+    for (const temperature of [NaN, Infinity, -Infinity]) expect(modelSettingsSchema.safeParse({ ...settings, temperature }).success).toBe(false)
+  })
+  it('已知模型使用目录能力，未知 Anthropic ID 不被目录白名单拒绝', () => {
+    const known = anthropicProvider().getModels()[0]
+    const config = { ...settings, provider: { kind: 'anthropic' as const, modelId: known.id }, temperature: null, maxTokens: known.maxTokens }
+    expect(resolveChatModel(config).model.contextWindow).toBe(known.contextWindow)
+    expect(() => resolveChatModel({ ...config, maxTokens: known.maxTokens + 1 })).toThrow('最大输出')
+    const unknown = resolveChatModel({ ...config, provider: { kind: 'anthropic', modelId: 'future-model-not-in-catalog' } }).model
+    expect(unknown.id).toBe('future-model-not-in-catalog'); expect(unknown.contextWindow).toBe(0)
+    expect(() => resolveChatModel({ ...config, temperature: 1.5 })).toThrow('Temperature')
+  })
+  it('显式能力参与校验，不用固定 32k 代替未知上下文', () => {
+    const config = { ...settings, capabilities: { contextWindow: 262144, maxOutputTokens: 131072, temperatureMin: 0, temperatureMax: 2 } }
+    expect(resolveChatModel(config).model).toMatchObject({ contextWindow: 262144, maxTokens: 131072 })
+    expect(() => resolveChatModel({ ...config, maxTokens: 131073 })).toThrow('131072')
+    expect(() => resolveChatModel({ ...config, temperature: 2.1 })).toThrow('Temperature')
+    expect(modelSettingsSchema.safeParse({ ...settings, capabilities: { temperatureMin: 2, temperatureMax: 1 } }).success).toBe(false)
+  })
+})

@@ -10,7 +10,7 @@ import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
 import { configureModel } from './fixtures/global-config'
 import { captureWindow } from './fixtures/capture-window'
 
-let profile: string, app: ElectronApplication, page: Page, endpoint: string, responseDelay: number
+let profile: string, app: ElectronApplication, page: Page, endpoint: string, responseDelay: number, replyText: string
 let server: ReturnType<typeof createServer>, requests: { messages: { role: string; content: string }[]; max_tokens: number; temperature?: number }[]
 const load = (id: string | null = null): Promise<ChatState> => page.evaluate((id) => window.chatsupiChat.load(id), id)
 const command = (input: ChatCommand) => page.evaluate((input) => window.chatsupiChat.command(input), input)
@@ -39,7 +39,7 @@ function database(action: string, config?: unknown) {
 }
 async function inspect(): Promise<{ tables: string[]; rows: { settings_json: string }[]; pending: number }> { return JSON.parse(database('inspect')) }
 test.beforeEach(async () => {
-  profile = await mkdtemp(join(tmpdir(), 'chatsupi-scope-')); requests = []; responseDelay = 0
+  profile = await mkdtemp(join(tmpdir(), 'chatsupi-scope-')); requests = []; responseDelay = 0; replyText = '分层回复'
   server = createServer(async (request, response) => {
     const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(Buffer.from(chunk))
     requests.push(JSON.parse(Buffer.concat(chunks).toString()))
@@ -49,7 +49,7 @@ test.beforeEach(async () => {
     })
     if (response.destroyed) return
     response.writeHead(200, { 'content-type': 'text/event-stream' })
-    response.end(`data: ${JSON.stringify({ id: 'scope', object: 'chat.completion.chunk', model: 'test-model', choices: [{ index: 0, delta: { role: 'assistant', content: '分层回复' }, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`)
+    response.end(`data: ${JSON.stringify({ id: 'scope', object: 'chat.completion.chunk', model: 'test-model', choices: [{ index: 0, delta: { role: 'assistant', content: replyText }, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`)
   })
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done)); const address = server.address(); if (!address || typeof address === 'string') throw new Error('没有端口')
   endpoint = `http://127.0.0.1:${address.port}/v1`
@@ -129,30 +129,81 @@ test('命令校验展示字段与中文原因，不暴露输入值或 Electron �
   expect((await load()).presets).toEqual(before.presets)
 })
 
-test('全局设置显示所有错误字段，修正后可正常保存', async () => {
+test('全局设置显示错误字段和提供者范围，修正后可正常保存', async () => {
   await page.reload()
   const before = (await load()).global, model = before.models[0]
   await page.getByRole('button', { name: '全局设置', exact: true }).click()
   await page.getByLabel('供应商模型 ID', { exact: true }).first().fill('')
-  await page.getByLabel('最大输出 Token', { exact: true }).first().fill('4097')
+  await page.getByLabel('最大输出 Token', { exact: true }).first().fill('0')
   await page.getByLabel('Temperature（留空使用供应商默认）', { exact: true }).first().fill('2')
   await page.getByRole('button', { name: '保存全局设置', exact: true }).click()
   const alert = page.getByRole('dialog').getByRole('alert')
   await expect(alert).toContainText('config.models[0].modelId：')
   await expect(alert).toContainText('config.models[0].maxTokens：')
-  await expect(alert).toContainText('config.models[0].temperature：')
-  await expect(alert).toContainText('4096')
   await expect(alert).not.toContainText('Error invoking remote method')
   expect((await load()).global).toEqual(before)
-  await expect(page.getByLabel('最大输出 Token', { exact: true }).first()).toHaveValue('4097')
+  await expect(page.getByLabel('最大输出 Token', { exact: true }).first()).toHaveValue('0')
   await alert.scrollIntoViewIfNeeded()
   await captureWindow(app, test.info().outputPath('command-validation-error.png'))
   await page.getByLabel('供应商模型 ID', { exact: true }).first().fill(model.modelId)
   await page.getByLabel('最大输出 Token', { exact: true }).first().fill(String(model.maxTokens))
+  await page.getByRole('button', { name: '保存全局设置', exact: true }).click()
+  await expect(alert).toContainText('Temperature 超出支持范围')
   await page.getByLabel('Temperature（留空使用供应商默认）', { exact: true }).first().fill(model.temperature === null ? '' : String(model.temperature))
   await page.getByRole('button', { name: '保存全局设置', exact: true }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   expect((await load()).global).toEqual({ ...before, revision: before.revision + 1 })
+})
+
+test('大输出和兼容温度原样发送，可选能力通过界面配置并持久化', async () => {
+  const { id } = await create('assistant'), config = (await load()).global
+  const index = config.models.findIndex((model) => model.id === config.defaultModelProfileId)
+  config.models[index].maxTokens = 65536; config.models[index].temperature = 1.5
+  await command({ type: 'global.save', config })
+  await generate(id)
+  expect(requests[0].max_tokens).toBe(65536); expect(requests[0].temperature).toBe(1.5)
+  await page.reload()
+  await page.getByRole('button', { name: '全局设置', exact: true }).click()
+  await expect(page.getByLabel('最大输出 Token', { exact: true }).nth(index)).toHaveValue('65536')
+  await page.getByText('模型能力（可选）', { exact: true }).nth(index).click()
+  await page.getByLabel('上下文窗口 Token', { exact: true }).nth(index).fill('262144')
+  await page.getByLabel('模型输出能力上限 Token', { exact: true }).nth(index).fill('65536')
+  await page.getByLabel('Temperature 能力下限', { exact: true }).nth(index).fill('0')
+  await page.getByLabel('Temperature 能力上限', { exact: true }).nth(index).fill('2')
+  await page.getByLabel('最大输出 Token', { exact: true }).nth(index).fill('65537')
+  await page.getByRole('button', { name: '保存全局设置', exact: true }).click()
+  await expect(page.getByRole('alert')).toContainText('最大输出为 65536 Token')
+  await page.getByLabel('最大输出 Token', { exact: true }).nth(index).fill('65536')
+  await page.getByLabel('上下文窗口 Token', { exact: true }).nth(index).scrollIntoViewIfNeeded()
+  await captureWindow(app, test.info().outputPath('model-capabilities.png'))
+  await page.getByRole('button', { name: '保存全局设置', exact: true }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  const capabilities = { contextWindow: 262144, maxOutputTokens: 65536, temperatureMin: 0, temperatureMax: 2 }
+  expect((await load(id)).sessionModel?.capabilities).toEqual(capabilities)
+  await app.close(); await launch()
+  expect((await load(id)).sessionModel?.capabilities).toEqual(capabilities)
+  await generate(id); expect(requests[1].max_tokens).toBe(65536)
+})
+
+test('长模型回复可编辑和排除再纳入，实体可保存超过 64 个模块并重启恢复', async () => {
+  const { id, entityId } = await create('assistant')
+  replyText = '长模型正文'.repeat(16000)
+  await generate(id)
+  let state = await load(id)
+  const message = state.session!.messages.at(-1)!
+  expect(message.text).toBe(replyText)
+  await command({ type: 'message.save', sessionId: id, version: state.session!.version, messageId: message.id, text: replyText + '编辑', role: 'assistant', enabled: false })
+  state = await load(id)
+  expect(state.session!.messages.at(-1)!.text).toBe(replyText + '编辑')
+  await command({ type: 'message.save', sessionId: id, version: state.session!.version, messageId: message.id, text: replyText + '编辑', role: 'assistant', enabled: true })
+  const entity = (await load(id)).entities.find((item) => item.id === entityId)!
+  const added = Array.from({ length: 65 }, () => ({ instanceId: randomUUID(), moduleId: 'text-reference', name: '资料', configVersion: 1, enabled: true, config: { text: '' } }))
+  await command({ type: 'entity.save', ...entity, instances: [...entity.instances, ...added], confirmedRemovedIds: [], confirmedSessionIds: [] })
+  await app.close(); await launch()
+  state = await load(id)
+  expect(state.entities.find((item) => item.id === entityId)!.instances.length).toBeGreaterThan(64)
+  expect(state.session!.messages.at(-1)!.text).toBe(replyText + '编辑')
+  expect(state.preview?.ok && state.preview.value.messages.at(-1)!.content).toBe(replyText + '编辑')
 })
 
 test('文件目录只属当前会话，目录变更不影响 Web 工具身份，相对目录拒绝', async () => {

@@ -3,6 +3,7 @@ import { Check, Database, FlaskConical, Play, Save, ShieldCheck, Square } from '
 import type { ProbeConfig, ProbeRecord, ProbeState } from '@chatsupi/core/contracts'
 import { Button } from './components/ui/button'
 import { isKeyless } from '@chatsupi/core/model'
+import { ModelCapabilitiesEditor } from './chat/ModelCapabilitiesEditor'
 
 const statusLabels = { running: '运行中', succeeded: '成功', failed: '失败', cancelled: '已取消', interrupted: '异常中断' }
 
@@ -98,9 +99,9 @@ export function App() {
             : { kind: 'openai-compatible', baseUrl: 'http://127.0.0.1:8080/v1', modelId: 'local-model' } })}>
             <option value="anthropic">Anthropic · 顶层 system 字段</option><option value="openai-compatible">自定义 OpenAI 兼容接口</option>
           </select></label>
-          {config.provider.kind === 'anthropic' ? <label>模型<select value={config.provider.modelId} onChange={(e) => update({ provider: { ...config.provider, modelId: e.target.value } })}>
+          {config.provider.kind === 'anthropic' ? <label>模型<input list="probe-models" value={config.provider.modelId} onChange={(e) => update({ provider: { ...config.provider, modelId: e.target.value } })} /><datalist id="probe-models">
             {state.models.map((model) => <option key={model.id} value={model.id}>{model.name}</option>)}
-          </select></label> : <>
+          </datalist></label> : <>
             <label>接口地址<input value={config.provider.baseUrl} onChange={(e) => update({ provider: { ...config.provider, kind: 'openai-compatible', baseUrl: e.target.value } })} /></label>
             <label>模型 ID<input value={config.provider.modelId} onChange={(e) => update({ provider: { ...config.provider, modelId: e.target.value } })} /></label>
             <label className="!flex-row items-center"><input type="checkbox" checked={config.provider.allowInsecureHttp === true} onChange={(e) => update({ provider: { ...config.provider, kind: 'openai-compatible', baseUrl: config.provider.kind === 'openai-compatible' ? config.provider.baseUrl : '', allowInsecureHttp: e.target.checked } })} />明确允许远程 HTTP（内容与凭据未加密传输）</label>
@@ -119,7 +120,8 @@ export function App() {
             <label>历史内注入（可空）<textarea value={config.annotation} onChange={(e) => update({ annotation: e.target.value })} /></label>
           </>}
           {config.history === 'assistant' && <label>助手历史文本<textarea value={config.assistant} onChange={(e) => update({ assistant: e.target.value })} /></label>}
-          <label>最大输出 Token<input type="number" min={1} max={4096} value={config.maxTokens} onChange={(e) => update({ maxTokens: Number(e.target.value) })} /></label>
+          <label>最大输出 Token<input type="number" min={1} step={1} value={config.maxTokens} onChange={(e) => update({ maxTokens: Number(e.target.value) })} /></label>
+          <ModelCapabilitiesEditor value={config.capabilities} change={(capabilities) => update({ capabilities })} />
         </fieldset>
         <div className="flex flex-wrap gap-2">
           <Button onClick={() => void save()} disabled={busy || runId !== null}><Save size={16} />保存设置</Button>

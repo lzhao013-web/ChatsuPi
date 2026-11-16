@@ -1,17 +1,18 @@
 import { z } from 'zod'
 
-import { providerSchema } from './model'
+import { modelCapabilitiesSchema, modelSettingsSchema, providerSchema } from './model'
 export { providerSchema } from './model'
 
 export const probeConfigSchema = z.object({
   provider: providerSchema,
   systemEnabled: z.boolean(),
-  system: z.string().max(32_000),
+  system: z.string(),
   history: z.enum(['user', 'assistant', 'empty']),
-  user: z.string().max(32_000),
-  assistant: z.string().max(32_000),
-  annotation: z.string().max(32_000),
-  maxTokens: z.number().int().min(1).max(4096),
+  user: z.string(),
+  assistant: z.string(),
+  annotation: z.string(),
+  maxTokens: modelSettingsSchema.shape.maxTokens,
+  capabilities: modelCapabilitiesSchema.optional(),
 }).strict().superRefine((value, ctx) => {
   if (value.history !== 'empty' && !value.user.trim()) {
     ctx.addIssue({ code: 'custom', path: ['user'], message: '普通历史需要用户文本' })
