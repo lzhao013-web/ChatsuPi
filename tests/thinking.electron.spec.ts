@@ -167,6 +167,55 @@ test('流式思考与输出有状态动画，工具步骤收起只留正文且�
   await captureWindow(app, test.info().outputPath('thinking-narrow.png'))
 })
 
+test('毛玻璃面板下流式更新不打断历史阅读，工具授权与侧栏切换可用', async () => {
+  for (let index = 0; index < 8; index++) {
+    const session = (await load()).session!
+    await command({ type: 'message.insert', sessionId, version: session.version, role: 'assistant', text: `历史记录 ${index + 1}\n\n${'向上阅读历史时，不应被新输出拉回底部。'.repeat(24)}` })
+  }
+  await page.reload(); await selectSession()
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1280, 800))
+  await page.getByRole('button', { name: '上下文', exact: true }).click()
+  const panel = page.getByRole('complementary', { name: '会话上下文' })
+  await expect(panel).toHaveCSS('backdrop-filter', 'blur(18px) saturate(1.08)')
+  await page.getByLabel('输入消息').fill('核对资料，保留我的历史阅读位置。')
+  await page.getByRole('button', { name: '发送', exact: true }).click()
+  await expect(page.getByTestId('generation-status')).toHaveAttribute('data-phase', 'thinking')
+  const list = page.locator('.message-list')
+  expect(await list.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true)
+  await list.evaluate(async (element) => {
+    element.scrollTop = 0
+    await new Promise<void>((done) => requestAnimationFrame(() => done()))
+  })
+  await expect.poll(() => list.evaluate((element) => element.scrollTop)).toBe(0)
+  await release('thinking-1')
+  await expect(page.getByRole('button', { name: '允许这次调用', exact: true })).toBeVisible()
+  expect(await list.evaluate((element) => element.scrollTop)).toBe(0)
+  await captureWindow(app, test.info().outputPath('glass-history-reading.png'))
+
+  await page.getByRole('button', { name: '允许这次调用', exact: true }).scrollIntoViewIfNeeded()
+  await captureWindow(app, test.info().outputPath('glass-tool-approval.png'))
+  await page.getByRole('checkbox', { name: '记住本会话相同工具、配置与范围的授权' }).check()
+  await page.getByRole('button', { name: '允许这次调用', exact: true }).click()
+  await expect(page.getByTestId('streaming-message')).toContainText(thinking(2))
+  await release('thinking-2')
+  await expect(page.getByTestId('streaming-message')).toContainText(thinking(3))
+  await page.getByRole('button', { name: '关闭上下文' }).click()
+  await expect(panel).toHaveCount(0)
+  await page.getByRole('button', { name: '上下文', exact: true }).click()
+  await expect(panel).toBeVisible()
+  await release('thinking-3')
+  await expect(page.getByTestId('generation-status')).toHaveAttribute('data-phase', 'output')
+  await expect(page.getByTestId('streaming-message').locator('.message-text')).toHaveText('最终回答：资料已核对。')
+  await captureWindow(app, test.info().outputPath('glass-streaming-output.png'))
+  await release('output-3')
+  await expect(page.getByTestId('generation-status')).toHaveCount(0)
+  const state = await load()
+  expect(state.runs[0].status).toBe('succeeded')
+  expect(state.session!.messages).toHaveLength(10)
+  expect(state.toolCalls.map((call) => call.status)).toEqual(['succeeded', 'succeeded'])
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
 test('只有思考时停止仍保存已返回的思考，终止动画且不伪造正文', async () => {
   await page.getByRole('button', { name: '生成回复', exact: true }).click()
   await expect(page.getByTestId('generation-status')).toHaveAttribute('data-phase', 'thinking')

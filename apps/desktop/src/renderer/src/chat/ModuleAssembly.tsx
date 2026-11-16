@@ -40,7 +40,7 @@ export function ModuleAssembly<T extends ModuleItem>({ items, modules, change, i
       {(['content', 'tools'] as const).map((category) => <div key={category} className="mt-4"><h3 className="text-sm font-semibold">{category === 'content' ? '内容模块' : '工具模块'}</h3>
         {available.filter((module) => module.category === category).map((module) => {
           const count = items.filter((item) => item.moduleId === module.moduleId).length
-          return <div key={module.moduleId} data-testid="module-catalog-item" className="flex items-center gap-3 border-b border-purple-100 py-3"><div className="min-w-0 flex-1"><strong className="text-sm">{module.name}</strong><p className="hint">{module.description}</p><p className="hint">{module.repeatable ? '可重复装配' : '最多一份'} · 已添加 {count} · v{module.version}</p></div>
+          return <div key={module.moduleId} data-testid="module-catalog-item" className="flex items-center gap-3 border-b border-border py-3"><div className="min-w-0 flex-1"><strong className="text-sm">{module.name}</strong><p className="hint">{module.description}</p><p className="hint">{module.repeatable ? '可重复装配' : '最多一份'} · 已添加 {count} · v{module.version}</p></div>
             <Button className="secondary-button" aria-label={`添加${module.name}`} disabled={!module.repeatable && count > 0} onClick={() => {
               const item = create(module); change([...items, item]); setOpen([...open, identity(item)])
             }}><Plus size={15} />{count && module.repeatable ? '再添加' : '添加'}</Button></div>

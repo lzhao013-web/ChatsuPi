@@ -1,5 +1,4 @@
-import { useState } from 'react'
-import type { ChatCommand, ChatState, SearchProvider } from '@chatsupi/core/chat-contracts'
+import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
 import { Button } from '../components/ui/button'
 import { Dialog } from '../components/ui/dialog'
 import { AttemptTrace, executionOwner } from './ExecutionTrace'
@@ -41,21 +40,5 @@ export function ToolsEditor({ state, send, busy, close }: { state: ChatState; se
     <details className="mt-4"><summary>全部执行记录 · {state.toolCalls.length} 次调用</summary>{state.executions.filter((run) => state.toolCalls.some((call) => call.runId === run.id)).map((run) => <section className="editor-card my-3" key={run.id}>
       <strong>{executionOwner(run, state)}</strong><AttemptTrace {...{ run, state, send, busy }} adopted={session.messages.some((message) => message.author === 'model' && message.runId === run.id)} />
     </section>)}</details>
-  </Dialog>
-}
-export function SearchSettings({ state, save, close }: { state: ChatState; save: (command: ChatCommand) => Promise<void>; close: () => void }) {
-  const [provider, setProvider] = useState<SearchProvider>('tavily'), [key, setKey] = useState(''), [error, setError] = useState(''), [busy, setBusy] = useState(false)
-  const submit = async (value: string) => {
-    setBusy(true); setError('')
-    try { await save({ type: 'search.key', provider, key: value }); setKey('') } catch (error) { setError(error instanceof Error ? error.message : '保存失败') } finally { setBusy(false) }
-  }
-  return <Dialog title="搜索服务凭据" onClose={close}>
-    <p className="hint mb-3">Tavily 和 Exa 官方接口，可能产生费用。此处只管理 Key，具体后端在 Web 模块中选择。不会自动切换服务，不读取其他应用凭据。</p>
-    {error && <p role="alert" className="error-box">{error}</p>}
-    <fieldset disabled={busy}><label>搜索服务<select value={provider} onChange={(event) => { setProvider(event.target.value as SearchProvider); setKey('') }}><option value="tavily">Tavily</option><option value="exa">Exa</option></select></label>
-      <p className="hint my-2">{state.searchCredentials[provider] ? '已加密保存，不回传明文' : '尚未配置'}</p>
-      <label>搜索 API Key<input type="password" autoComplete="off" value={key} onChange={(event) => setKey(event.target.value)} /></label>
-      <div className="mt-4 flex gap-2"><Button disabled={!key.trim()} onClick={() => void submit(key)}>保存搜索 Key</Button><Button className="secondary-button" onClick={() => { if (confirm('删除此搜索服务的 Key？')) void submit('') }}>删除已保存 Key</Button></div>
-    </fieldset>
   </Dialog>
 }

@@ -59,7 +59,7 @@ async function bootstrap(): Promise<void> {
   protocol.handle('chatsupi-image', (request) => images.response(request))
   const window = new BrowserWindow({
     width: 1280, height: 840, minWidth: 480, minHeight: 600,
-    title: 'ChatsuPi · 对话工作区', backgroundColor: '#f5f1fc', show: !backgroundTest,
+    title: 'ChatsuPi · 对话工作区', backgroundColor: '#faf7f2', show: !backgroundTest,
     skipTaskbar: backgroundTest,
     icon: nativeImage.createFromPath(join(app.getAppPath(), app.isPackaged ? 'out/renderer/app-icon.png' : 'src/renderer/public/app-icon.png')),
     webPreferences: {

@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, FlaskConical, Layers3, Menu, MessageSquare, Plus, RotateCcw, Send, Settings2, Sparkles, Square, Trash2 } from 'lucide-react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { ArrowDown, ArrowUp, ChevronRight, Ellipsis, Eye, EyeOff, FlaskConical, History, Layers3, Menu, MessageSquare, MessageSquarePlus, Pencil, Plus, RotateCcw, Send, Settings, Settings2, Sparkles, Square, Trash2, Wrench } from 'lucide-react'
 import type { ChatCommand, ContextItem, CustomEntry, Entity, MessageEntry, ModuleEntry, ModuleInstance, ModuleMode, Session, VariableBinding, RunSummary } from '@chatsupi/core/chat-contracts'
 import { Button } from '../components/ui/button'
 import { App as ProbeApp } from '../App'
@@ -13,16 +13,17 @@ import { EntryEditor, MessageEditor } from './ContentEditors'
 import { ContextPanel } from './ContextPanel'
 import { CustomEditor, IncludeEditor } from './CustomEditors'
 import { VariableEditor } from './VariableEditor'
-import { SearchSettings, ToolsEditor } from './Tools'
+import { ToolsEditor } from './Tools'
 import { ReplyActivity } from './ExecutionTrace'
 import { RequestHistory } from './RequestHistory'
 import { GenerationStatus, ThinkingPanel } from './GenerationStatus'
 import { ContextUsage } from './ContextUsage'
 import { MarkdownContent } from './MarkdownContent'
+import { EntityAvatar, imageUrl } from './Appearance'
 import { conversationRows, runStatusNames as statusNames } from './transcript'
 
 type Editor = { kind: 'create' } | { kind: 'presets' } | { kind: 'entity'; entity: Entity } | { kind: 'global' } | { kind: 'session-settings' } |
-  { kind: 'message'; session: Session; messageId: string | null } | { kind: 'entry'; session: Session; entry: ModuleEntry; item: ContextItem } | { kind: 'snapshots' } | { kind: 'tools' } | { kind: 'search' } |
+  { kind: 'message'; session: Session; messageId: string | null } | { kind: 'entry'; session: Session; entry: ModuleEntry; item: ContextItem } | { kind: 'snapshots' } | { kind: 'tools' } |
   { kind: 'custom'; session: Session; entry: CustomEntry | null; initialMode: ModuleMode } | { kind: 'include'; session: Session; instance: ModuleInstance } | { kind: 'variable'; session: Session; binding: VariableBinding }
 
 export function Workspace() {
@@ -42,6 +43,8 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
   const follow = useRef(true)
   const composing = useRef(false)
   const session = state?.session ?? null
+  const draft = session ? drafts[session.id] ?? '' : ''
+  const hasDraft = !!draft.trim()
   const entity = state?.entities.find((item) => item.id === (session?.entityId ?? entityId)) ?? null
   const active = state?.active.find((item) => item.sessionId === session?.id)
   const lockedMessage = (id: string | undefined) => !!id && (active?.userMessageId === id || (active?.result.kind === 'replace' && active.result.messageId === id))
@@ -51,11 +54,13 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
   const choose = (id: string | null) => { follow.current = true; setNavigationOpen(false); void select(id).catch((cause: unknown) => setError(cause instanceof Error ? cause.message : '读取失败')) }
   const submit = async () => {
     if (!session) return
-    const text = drafts[session.id] ?? ''
     try {
-      await execute({ type: 'send', sessionId: session.id, version: session.version, text })
-      setDrafts((current) => ({ ...current, [session.id]: '' })); follow.current = true
-    } catch (cause) { setError(cause instanceof Error ? cause.message : '发送失败') }
+      await execute(hasDraft
+        ? { type: 'send', sessionId: session.id, version: session.version, text: draft }
+        : { type: 'generate', sessionId: session.id, version: session.version })
+      if (hasDraft) setDrafts((current) => ({ ...current, [session.id]: '' }))
+      follow.current = true
+    } catch (cause) { setError(cause instanceof Error ? cause.message : hasDraft ? '发送失败' : '生成失败') }
   }
   if (!state) return <main className="p-8" role="status">{error || '正在打开本地会话…'}</main>
   const editContext = (item: ContextItem) => {
@@ -84,16 +89,14 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
   }
   const bindings = state.preview?.ok ? state.preview.value.bindings : state.preview?.bindings ?? []
   const canConnect = session && (state.hasCredential || (state.sessionModel?.provider.kind === 'openai-compatible' && state.sessionModel.provider.authMode === 'none'))
-  return <div className="workspace">
+  const background = state.global.appearance?.background
+  return <div className={`workspace ${background ? 'has-background' : ''}`} style={background ? { '--workspace-image': `url("${imageUrl(background)}")` } as CSSProperties : undefined}>
     <header className="workspace-header">
       <button className="icon-button mobile-navigation" aria-label="打开导航" onClick={() => setNavigationOpen(!navigationOpen)}><Menu size={20} /></button>
-      <div className="flex items-center gap-3"><img className="logo-mark" src="./app-icon.png" alt="ChatsuPi 图标" width={40} height={40} /><div><h1 className="font-semibold">ChatsuPi</h1><p className="hint">本地优先 · 模块组合</p></div></div>
+      <div className="flex items-center gap-3"><img className="logo-mark" src="./app-icon.png" alt="ChatsuPi 图标" width={40} height={40} /><h1 className="font-semibold">ChatsuPi</h1></div>
       <div className="ml-auto flex flex-wrap items-center gap-2">
-        <button className="header-button" onClick={() => setEditor({ kind: 'global' })}><Settings2 size={16} /><span>全局设置</span></button>
-        <button className="header-button" onClick={() => setEditor({ kind: 'search' })}>全局搜索服务</button>
-        {window.chatsupi.available && <button className="header-button" onClick={openProbe}><FlaskConical size={16} /><span>技术验证台</span></button>}
-        {session && <button className="header-button" onClick={() => setEditor({ kind: 'tools' })}>工具 · {state.tools.filter((tool) => tool.enabled && !tool.issue).length}</button>}
-        {session && <button className="header-button" aria-label="上下文" onClick={() => setContextOpen(!contextOpen)}><Layers3 size={16} /><span>上下文</span></button>}
+        <button className="header-button" aria-label="全局设置" title="全局设置" onClick={() => setEditor({ kind: 'global' })}><Settings2 size={16} aria-hidden="true" /><span>全局设置</span></button>
+        {window.chatsupi.available && <button className="header-button" aria-label="技术验证台" onClick={openProbe}><FlaskConical size={16} aria-hidden="true" /><span>技术验证台</span></button>}
       </div>
     </header>
     <div className="workspace-body">
@@ -102,11 +105,13 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
         <Button className="secondary-button mt-2 w-full" onClick={() => setEditor({ kind: 'presets' })}>管理预设</Button>
         <p className="hint mb-2 mt-6">你的对话实体</p>
         {state.entities.map((item) => <section key={item.id} className="mb-4">
-          <button className={`entity-button ${entity?.id === item.id ? 'selected' : ''}`} onClick={() => {
-            setEntityId(item.id); choose(state.sessions.find((session) => session.entityId === item.id)?.id ?? null)
-          }}><span className="avatar">{item.name.slice(0, 1)}</span><span className="truncate">{item.name}</span></button>
-          <div className="ml-3 mt-1 border-l border-purple-100 pl-3">{state.sessions.filter((session) => session.entityId === item.id).map((summary) => <div className="session-row" key={summary.id}>
-            <button className={session?.id === summary.id ? 'session-link selected' : 'session-link'} onClick={() => { setEntityId(item.id); choose(summary.id) }}><MessageSquare size={13} /><span className="truncate">{summary.title}</span>{state.active.some((run) => run.sessionId === summary.id) && <span className="activity-dot" />}</button>
+          <div className={`entity-row ${entity?.id === item.id ? 'selected' : ''}`}>
+            <button className="entity-button" aria-label={item.name} onClick={() => {
+              setEntityId(item.id); choose(state.sessions.find((session) => session.entityId === item.id)?.id ?? null)
+            }}><EntityAvatar entity={item} /><span className="truncate">{item.name}</span></button>
+          </div>
+          <div className="ml-3 mt-1 border-l border-border pl-3">{state.sessions.filter((session) => session.entityId === item.id).map((summary) => <div className={`session-row ${session?.id === summary.id ? 'selected' : ''}`} key={summary.id}>
+            <button className="session-link" onClick={() => { setEntityId(item.id); choose(summary.id) }}><MessageSquare size={13} /><span className="truncate">{summary.title}</span>{state.active.some((run) => run.sessionId === summary.id) && <span className="activity-dot" />}</button>
             <button className="icon-button" aria-label={`删除会话${summary.title}`} disabled={busy || state.active.some((run) => run.sessionId === summary.id)} onClick={() => {
               if (confirm(`删除会话“${summary.title}”及其消息、运行与请求快照？`)) send({ type: 'session.delete', sessionId: summary.id, version: summary.version })
             }}><Trash2 size={13} /></button>
@@ -116,7 +121,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
         {entity && <div className="mt-auto flex flex-col gap-2 pt-4">
           <Button className="secondary-button" disabled={busy} onClick={() => send({ type: 'session.create', entityId: entity.id, title: `对话 ${state.sessions.filter((session) => session.entityId === entity.id).length + 1}` })}><Plus size={15} />新建会话</Button>
           <Button className="secondary-button" onClick={() => setEditor({ kind: 'entity', entity })}>配置模块</Button>
-          <button className="text-button text-red-700" disabled={busy || state.active.some((run) => state.sessions.some((session) => session.id === run.sessionId && session.entityId === entity.id))} onClick={() => {
+          <button className="text-button danger-button" disabled={busy || state.active.some((run) => state.sessions.some((session) => session.id === run.sessionId && session.entityId === entity.id))} onClick={() => {
             const related = state.sessions.filter((session) => session.entityId === entity.id)
             if (confirm(`删除“${entity.name}”及其 ${related.length} 个会话（${related.map((session) => session.title).join('、') || '无'}）、消息和快照？`)) send({ type: 'entity.delete', id: entity.id, revision: entity.revision, confirmedSessionIds: related.map((session) => session.id) })
           }}>删除实体及关联会话</button>
@@ -125,16 +130,24 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
       <main className="chat-panel">
         {error && <p role="alert" className="error-box mx-4 mt-3">{error}</p>}
         {session ? <>
-          <header className="chat-header"><div className="min-w-0"><h2 className="truncate font-semibold">{entity?.name} <span className="font-normal text-slate-500">/ {session.title}</span></h2>
-            <button className="text-button text-left" onClick={() => setEditor({ kind: 'session-settings' })}>{state.global.models.find((model) => model.id === session.settings.modelProfileId)?.name} · 会话设置</button></div>
-            <div className="ml-auto flex gap-2"><button className="text-button" disabled={busy || active?.result.kind === 'replace'} onClick={() => setEditor({ kind: 'message', session, messageId: null })}>插入消息</button><button className="text-button" onClick={() => setEditor({ kind: 'snapshots' })}>历史请求</button></div>
+          <header className="chat-header"><div className="chat-identity"><EntityAvatar entity={entity!} className="header-avatar" /><div className="min-w-0">
+            <div className="chat-title-row"><h2 className="truncate font-semibold">{entity?.name} <span className="font-normal text-muted-foreground">/ {session.title}</span></h2>
+              <button type="button" className="icon-button session-settings-button" aria-label="会话设置" title="会话设置" aria-haspopup="dialog" onClick={() => setEditor({ kind: 'session-settings' })}><Settings size={16} aria-hidden="true" /></button>
+            </div>
+            <p className="chat-model hint truncate" title={state.sessionModel!.provider.modelId}>模型：{state.sessionModel!.provider.modelId}</p>
+          </div></div>
+            <div className="chat-header-actions" role="group" aria-label="会话操作">
+              <button type="button" className="chat-tool-button" aria-haspopup="dialog" disabled={busy || active?.result.kind === 'replace'} onClick={() => setEditor({ kind: 'message', session, messageId: null })}><MessageSquarePlus size={15} aria-hidden="true" /><span>插入消息</span></button>
+              <button type="button" className="chat-tool-button" aria-haspopup="dialog" onClick={() => setEditor({ kind: 'snapshots' })}><History size={15} aria-hidden="true" /><span>历史请求</span></button>
+              <button type="button" className="chat-tool-button" aria-haspopup="dialog" onClick={() => setEditor({ kind: 'tools' })}><Wrench size={15} aria-hidden="true" /><span>工具 · {state.tools.filter((tool) => tool.enabled && !tool.issue).length}</span></button>
+              <button type="button" className="chat-tool-button" aria-expanded={contextOpen} onClick={() => setContextOpen(!contextOpen)}><Layers3 size={15} aria-hidden="true" /><span>上下文</span></button>
+            </div>
           </header>
-          <ContextUsage state={state} />
           <div ref={scroll} className="message-list" onScroll={() => { const el = scroll.current!; follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 72 }}>
             {!rows.length && <div className="empty-conversation"><Sparkles size={28} /><h3>开始这一段对话</h3><p>模块提供默认内容，你决定实际发送什么。</p><button className="text-button" onClick={() => setEditor({ kind: 'entity', entity: entity! })}>编辑指令与资料</button></div>}
             {rows.map(({ id, message, attempts, detached }) => {
               if (!message) return <article key={id} className="message-card from-assistant execution-message" data-testid="execution-message" data-reply-id={id}>
-                <div className="message-meta"><strong>{entity?.name}</strong><span>助手回复</span>{detached && <span>原定位消息已删除</span>}</div>
+                <div className="message-meta"><EntityAvatar entity={entity!} className="message-avatar" /><strong>{entity?.name}</strong><span>助手回复</span>{detached && <span>原定位消息已删除</span>}</div>
                 <ReplyActivity {...{ attempts, state, send, busy }} adoptedRunId={null} />
                 {liveContent(id)}
                 {active?.replyId !== id && <p className="hint my-2">未产生回答正文。执行记录已保留，不作为空消息发送给模型。</p>}
@@ -146,21 +159,29 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
               const locked = lockedMessage(message.id)
               const finalStep = message.author === 'model' ? state.runSteps.filter((step) => step.runId === message.runId).at(-1) : undefined
               return <article key={id} data-testid="chat-message" data-message-id={message.id} data-reply-id={message.author === 'model' ? message.id : undefined} className={`message-card ${message.author === 'user' ? 'from-user' : 'from-assistant'} ${!entry.enabled ? 'is-excluded' : ''}`}>
-                <div className="message-meta"><strong>{message.author === 'user' ? '你' : message.author === 'model' || message.author === 'initial' ? entity?.name : '手动消息'}</strong><span>{role === 'system' ? '已移入系统区' : role}</span>{message.author === 'initial' && <span>配置的开场白 · 未调用模型</span>}{message.edited && <span>已编辑</span>}{!entry.enabled && <span>已排除</span>}{message.status !== 'complete' && <span>未完成 · {message.status === 'cancelled' ? '取消' : '失败'}</span>}</div>
+                <div className="message-meta">{(message.author === 'model' || message.author === 'initial') && <EntityAvatar entity={entity!} className="message-avatar" />}<strong>{message.author === 'user' ? '你' : message.author === 'model' || message.author === 'initial' ? entity?.name : '手动消息'}</strong><span>{role === 'system' ? '已移入系统区' : role}</span>{message.edited && <span>已编辑</span>}{!entry.enabled && <span>已排除</span>}{message.status !== 'complete' && <span>未完成 · {message.status === 'cancelled' ? '取消' : '失败'}</span>}</div>
                 <ReplyActivity {...{ attempts, state, send, busy }} adoptedRunId={message.runId} />
                 {liveContent(message.id)}
                 {active?.replyId === message.id && <p className="hint my-2">原回复 · 暂时保留</p>}
                 {finalStep && !finalStep.toolCallIds.length && <ThinkingPanel key={finalStep.runId} thinking={finalStep.thinking ?? ''} />}
                 <MarkdownContent text={message.text || '（空回复）'} />
                 {outcome(attempts)}
-                {message.author === 'initial' && <details className="mt-2 text-xs"><summary>开场白初始化来源 · 只读</summary><pre>{JSON.stringify(message.initialization, null, 2)}</pre></details>}
                 <div className="message-actions">
-                  <button disabled={busy || locked} className="text-button" onClick={() => setEditor({ kind: 'message', session, messageId: message.id })}>编辑</button>
-                  <button disabled={busy || locked} className="text-button" onClick={() => send({ type: 'message.save', sessionId: session.id, version: session.version, messageId: message.id, text: message.text, role, enabled: !entry.enabled })}>{entry.enabled ? '排除上下文' : '参与上下文'}</button>
+                  <button type="button" disabled={busy || locked} className="icon-button" aria-label="编辑" title="编辑消息" onClick={() => setEditor({ kind: 'message', session, messageId: message.id })}><Pencil size={13} aria-hidden="true" /></button>
+                  <button type="button" disabled={busy || locked} className="icon-button" aria-label="参与上下文" aria-pressed={entry.enabled} title={entry.enabled ? '模型可见，点击排除上下文' : '模型不可见，点击参与上下文'} onClick={() => send({ type: 'message.save', sessionId: session.id, version: session.version, messageId: message.id, text: message.text, role, enabled: !entry.enabled })}>{entry.enabled ? <Eye size={13} aria-hidden="true" /> : <EyeOff size={13} aria-hidden="true" />}</button>
                   <button disabled={busy || locked || index === 0 || lockedMessage(session.messages[index - 1]?.id)} className="icon-button" aria-label="上移消息" onClick={() => send({ type: 'message.move', sessionId: session.id, version: session.version, messageId: message.id, direction: 'up' })}><ArrowUp size={13} /></button>
                   <button disabled={busy || locked || index === session.messages.length - 1 || lockedMessage(session.messages[index + 1]?.id)} className="icon-button" aria-label="下移消息" onClick={() => send({ type: 'message.move', sessionId: session.id, version: session.version, messageId: message.id, direction: 'down' })}><ArrowDown size={13} /></button>
-                  {state.generation.regenerate?.messageId === message.id && <button className="text-button" disabled={busy || !!active || !!editor || !canConnect} onClick={() => send({ type: 'regenerate', sessionId: session.id, version: session.version, messageId: message.id })}>重新生成</button>}
+                  {state.generation.regenerate?.messageId === message.id && <button type="button" className="icon-button" aria-label="重新生成" title="重新生成回复" disabled={busy || !!active || !!editor || !canConnect} onClick={() => send({ type: 'regenerate', sessionId: session.id, version: session.version, messageId: message.id })}><RotateCcw size={13} aria-hidden="true" /></button>}
                   <button disabled={busy || locked} className="icon-button" aria-label="删除消息" onClick={() => { if (confirm('删除这条消息？对应工具历史将自动排除上下文，原始执行记录和过去的请求快照仍保留。')) send({ type: 'message.delete', sessionId: session.id, version: session.version, messageId: message.id }) }}><Trash2 size={13} /></button>
+                  {message.author === 'initial' && <>
+                    <button type="button" className="icon-button" aria-label="更多消息选项" title="更多" popoverTarget={`message-more-${message.id}`}><Ellipsis size={13} aria-hidden="true" /></button>
+                    <div id={`message-more-${message.id}`} popover="auto" className="message-more-popover">
+                      <details className="message-initialization">
+                        <summary><ChevronRight size={13} aria-hidden="true" />开场白初始化来源 · 只读</summary>
+                        <pre>{JSON.stringify(message.initialization, null, 2)}</pre>
+                      </details>
+                    </div>
+                  </>}
                 </div>
               </article>
             })}
@@ -169,19 +190,17 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
           <footer className="composer">
             {state.tools.filter((tool) => tool.enabled && tool.issue).map((tool) => <p className="hint mb-2" key={tool.key}>{tool.label}未配置，不会声明给模型：{tool.issue}</p>)}
             {!canConnect && <p className="hint mb-2">先在全局设置中配置模型连接凭据，或为连接明确选择无需鉴权。本会话只选择全局模型。</p>}
-            <textarea aria-label="输入消息" rows={3} placeholder="输入消息，Enter 发送，Shift+Enter 换行" value={drafts[session.id] ?? ''}
+            <textarea aria-label="输入消息" rows={3} placeholder="输入消息，Enter 提交，Shift+Enter 换行" value={draft}
               onChange={(event) => setDrafts({ ...drafts, [session.id]: event.target.value })}
               onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }}
               onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && !composing.current) {
-                event.preventDefault(); if (!busy && !active && !editor && canConnect && drafts[session.id]?.trim()) void submit()
+                event.preventDefault(); if (!busy && !active && !editor && canConnect) void submit()
               } }} />
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-3"><p className="hint">按已保存上下文生成 · 未发送文字仅由“发送”提交</p><div className="flex flex-wrap gap-2">
-              {!active && <>
-                <Button className="secondary-button" disabled={busy || !!editor || !canConnect} onClick={() => send({ type: 'generate', sessionId: session.id, version: session.version })}><Sparkles size={15} />生成回复</Button>
-                {state.generation.retry && <Button className="secondary-button" disabled={busy || !!editor || !canConnect} onClick={() => send({ type: 'retry', sessionId: session.id, version: session.version, runId: state.generation.retry!.runId })}><RotateCcw size={15} />重试</Button>}
-              </>}{active
+            <div className="composer-toolbar"><ContextUsage state={state} /><div className="composer-actions">
+              {!active && state.generation.retry && <Button className="secondary-button" disabled={busy || !!editor || !canConnect} onClick={() => send({ type: 'retry', sessionId: session.id, version: session.version, runId: state.generation.retry!.runId })}><RotateCcw size={15} />重试</Button>}
+              {active
               ? <Button disabled={busy} onClick={() => send({ type: 'stop', sessionId: session.id, runId: active.runId })}><Square size={15} />停止生成</Button>
-              : <Button disabled={busy || !!editor || !canConnect || !drafts[session.id]?.trim()} onClick={() => void submit()}><Send size={15} />发送</Button>}</div></div>
+              : <Button disabled={busy || !!editor || !canConnect} onClick={() => void submit()}>{hasDraft ? <><Send size={15} />发送</> : <><Sparkles size={15} />生成回复</>}</Button>}</div></div>
           </footer>
         </> : <div className="welcome"><img className="welcome-icon" src="./app-icon.png" alt="" width={88} height={88} /><h2>你的对话，由你决定</h2><p>把指令、角色、人设和资料组合成自己的对话实体。<br />直接编辑消息与上下文，保留每一次真实请求。</p><Button onClick={() => setEditor({ kind: 'create' })}><Plus size={16} />创建第一个实体</Button></div>}
       </main>
@@ -201,7 +220,6 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
     {editor?.kind === 'include' && <IncludeEditor session={editor.session} instance={editor.instance} save={perform} close={() => setEditor(null)} />}
     {editor?.kind === 'variable' && <VariableEditor session={editor.session} binding={editor.binding} save={perform} close={() => setEditor(null)} />}
     {editor?.kind === 'tools' && session && <ToolsEditor state={state} send={send} busy={busy} close={() => setEditor(null)} />}
-    {editor?.kind === 'search' && <SearchSettings state={state} save={perform} close={() => setEditor(null)} />}
     {editor?.kind === 'snapshots' && session && <RequestHistory key={session.id} sessionId={session.id} recent={state.runs} close={() => setEditor(null)} />}
   </div>
 }

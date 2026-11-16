@@ -221,6 +221,89 @@ test('现有模型 ID 自动带入 Pi 上下文窗口，手动覆盖与清空生
   await expect(page.getByTestId('context-usage')).toContainText('窗口未知')
 })
 
+test('上下文用量固定在输入框下方，宽窄窗口可向上查看详情且不挤动输入操作', async () => {
+  const config = (await load()).global
+  config.models.find((model) => model.id === config.defaultModelProfileId)!.capabilities = { contextWindow: 262144 }
+  await command({ type: 'global.save', config })
+  const { id } = await create('assistant'), session = (await load(id)).session!
+  await command({ type: 'custom.create', sessionId: id, version: session.version, name: '项目资料', text: '连接协议、模型窗口和上下文估算相互独立，修改时保留现有配置与历史记录。\n'.repeat(5000), enabled: true, mode: { kind: 'system' } })
+  await page.reload(); await page.getByRole('button', { name: '分层会话', exact: true }).click()
+  const input = page.getByLabel('输入消息'), context = page.locator('.composer').getByTestId('context-usage'), summary = context.locator('summary')
+  await expect(context).toContainText('262,144 Token')
+  await expect(page.getByText('按已保存上下文生成 · 未发送文字仅由“发送”提交', { exact: true })).toHaveCount(0)
+  await expect(summary.locator('.context-ruler-tick')).toHaveCount(32)
+  await expect(summary).not.toContainText('262,144 Token')
+  await expect(summary).not.toContainText(/上下文|≈|约/)
+  await expect(summary).toHaveAttribute('title', /上下文：已保存输入约 [\d,]+ \/ 262,144 Token，估算占用/)
+  await expect(context).not.toContainText('已保存输入的估算，含工具定义')
+  await expect(summary).toHaveAccessibleName(/上下文：已保存输入约 [\d,]+ \/ 262,144 Token/)
+  for (const [width, height] of [[1280, 840], [480, 640]]) {
+    await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(size.width, size.height), { width, height })
+    await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(width)
+    const inputBox = (await input.boundingBox())!, summaryBox = (await summary.boundingBox())!
+    expect(summaryBox.y).toBeGreaterThanOrEqual(inputBox.y + inputBox.height)
+    await expect(page.getByRole('button', { name: '生成回复', exact: true })).toBeInViewport()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+    await captureWindow(app, test.info().outputPath(`context-composer-${width}.png`))
+    await summary.click()
+    const details = page.getByRole('region', { name: '上下文用量详情', exact: true })
+    await expect(details).toBeVisible()
+    await expect(details).toContainText('窗口来源：手动配置')
+    const detailsBox = (await details.boundingBox())!, afterInputBox = (await input.boundingBox())!
+    expect(detailsBox.y).toBeGreaterThanOrEqual(0)
+    expect(detailsBox.x).toBeGreaterThanOrEqual(0)
+    expect(detailsBox.x + detailsBox.width).toBeLessThanOrEqual(width)
+    expect(detailsBox.y + detailsBox.height).toBeLessThanOrEqual(summaryBox.y)
+    expect(afterInputBox).toEqual(inputBox)
+    await captureWindow(app, test.info().outputPath(`context-details-${width}.png`))
+    await summary.press('Escape')
+    await expect(details).toBeHidden()
+    await expect(summary).toBeFocused()
+  }
+})
+
+test('上下文刻度反映占用，达到与超出上限可区分，未知窗口不画成零用量', async () => {
+  const { id } = await create('assistant'), session = (await load(id)).session!
+  await command({ type: 'custom.create', sessionId: id, version: session.version, name: '项目资料', text: '核对接口参数，保留历史记录，并运行相关回归验证。\n'.repeat(500), enabled: true, mode: { kind: 'system' } })
+  const tokens = (await load(id)).contextUsage!.estimatedInputTokens!
+  const context = page.getByTestId('context-usage'), summary = context.locator('summary')
+  const cases = [
+    { capacity: tokens * 4, level: 'normal', readout: '25%', status: '输入估算' },
+    { capacity: Math.ceil(tokens / .95), level: 'high', readout: '95%', status: '接近上限' },
+    { capacity: tokens, level: 'full', readout: '100%', status: '已达上限' },
+    { capacity: Math.floor(tokens * .8), level: 'full', readout: '125%', status: '超出上限' },
+    { capacity: null, level: 'unknown', readout: '窗口未知', status: '输入估算' },
+  ]
+  for (const { capacity, level, readout, status } of cases) {
+    const config = (await load()).global, model = config.models.find((model) => model.id === config.defaultModelProfileId)!
+    model.capabilities = capacity === null ? undefined : { contextWindow: capacity }
+    await command({ type: 'global.save', config })
+    await page.reload(); await page.getByRole('button', { name: '分层会话', exact: true }).click()
+    await expect(context).toHaveAttribute('data-level', level)
+    await expect(summary.locator('.context-usage-readout')).toHaveText(readout)
+    await expect(summary.locator('.context-ruler-marker')).toHaveCount(capacity === null ? 0 : 1)
+    if (readout === '25%') {
+      expect(await summary.locator('.context-ruler-tick > i').evaluateAll((bars) => bars.filter((bar) => (bar as HTMLElement).style.transform === 'scaleY(1)').length)).toBe(8)
+      await page.emulateMedia({ reducedMotion: 'reduce' })
+      expect(await summary.locator('.context-ruler-tick > i').first().evaluate((bar) => getComputedStyle(bar).transitionDuration)).toBe('0s')
+    }
+    await captureWindow(app, test.info().outputPath(`context-ruler-${level}-${capacity}.png`))
+    await summary.press('Enter')
+    const details = page.getByRole('region', { name: '上下文用量详情', exact: true })
+    await expect(details).toBeVisible()
+    await expect(details.locator('.context-usage-heading')).toContainText(status)
+    const meter = details.getByRole('meter', { name: '估算上下文占用', exact: true })
+    if (capacity === null) await expect(meter).toHaveCount(0)
+    else {
+      expect(Number(await meter.getAttribute('aria-valuenow'))).toBeCloseTo(Math.min(tokens / capacity * 100, 100))
+      await expect(meter).toHaveAttribute('aria-valuetext', (await summary.getAttribute('aria-label'))!)
+    }
+    await captureWindow(app, test.info().outputPath(`context-ruler-details-${level}-${capacity}.png`))
+    await summary.press('Escape')
+    await expect(details).toBeHidden()
+  }
+})
+
 test('长模型回复可编辑和排除再纳入，实体可保存超过 64 个模块并重启恢复', async () => {
   const { id, entityId } = await create('assistant')
   replyText = '长模型正文'.repeat(16000)
@@ -358,7 +441,7 @@ test('界面全局添加人设与模型，会话只能选择资源，不显示 K
   await page.getByLabel('供应商模型 ID', { exact: true }).last().fill('test-model')
   await page.getByRole('button', { name: '保存全局设置', exact: true }).click(); await expect(page.getByRole('dialog')).toHaveCount(0)
   const state = await load(id)
-  await page.getByRole('button', { name: / · 会话设置/ }).click()
+  await page.getByRole('button', { name: '会话设置', exact: true }).click()
   await page.getByRole('combobox', { name: '使用模型', exact: true }).selectOption(state.global.models.find((item) => item.name === '界面模型')!.id)
   await page.getByRole('combobox', { name: '使用用户人设', exact: true }).selectOption(state.global.personas.find((item) => item.name === '界面用户')!.id)
   await expect(page.getByLabel('API Key', { exact: true })).toHaveCount(0); await expect(page.getByLabel('最大输出 Token', { exact: true })).toHaveCount(0)

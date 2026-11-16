@@ -1,20 +1,28 @@
 import { useState } from 'react'
-import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
+import type { ChatCommand, ChatState, SearchProvider } from '@chatsupi/core/chat-contracts'
 import type { GlobalConfiguration, GlobalConnection, RunBudget } from '@chatsupi/core/configuration'
 import { Button } from '../components/ui/button'
 import { Dialog } from '../components/ui/dialog'
 import { ModelCapabilitiesEditor } from './ModelCapabilitiesEditor'
+import { ImagePicker } from './Appearance'
 
 export function GlobalSettings({ state, save, close }: { state: ChatState; save: (command: ChatCommand) => Promise<void>; close: () => void }) {
   const [config, setConfig] = useState<GlobalConfiguration>(structuredClone(state.global))
-  const [tab, setTab] = useState<'models' | 'connections' | 'personas' | 'budget'>('models')
+  const [tab, setTab] = useState<'models' | 'connections' | 'search' | 'personas' | 'budget' | 'appearance'>('models')
   const [key, setKey] = useState(''), [keyConnection, setKeyConnection] = useState(state.global.connections[0].id)
-  const [busy, setBusy] = useState(false), [error, setError] = useState('')
+  const [searchProvider, setSearchProvider] = useState<SearchProvider>('tavily'), [searchKey, setSearchKey] = useState('')
+  const [busy, setBusy] = useState(false), [error, setError] = useState(''), [importing, setImporting] = useState(false)
   const dirty = JSON.stringify(config) !== JSON.stringify(state.global)
-  const cancel = () => { if ((!dirty && !key) || confirm('全局设置未保存，确认放弃？')) close() }
+  const cancel = () => { if (!busy && !importing && ((!dirty && !key && !searchKey) || confirm('全局设置未保存，确认放弃？'))) close() }
   const submit = async () => {
     setBusy(true); setError('')
     try { await save({ type: 'global.save', config }); close() } catch (cause) { setError(cause instanceof Error ? cause.message : '保存失败') } finally { setBusy(false) }
+  }
+  const saveSearchKey = async (value: string) => {
+    setBusy(true); setError('')
+    try { await save({ type: 'search.key', provider: searchProvider, key: value }); setSearchKey('') }
+    catch (cause) { setError(cause instanceof Error ? cause.message : '保存搜索凭据失败') }
+    finally { setBusy(false) }
   }
   const updateConnection = (id: string, changes: Partial<GlobalConnection>) => setConfig({ ...config, connections: config.connections.map((item) => item.id === id ? { ...item, ...changes } : item) })
   const updateBudget = (field: keyof RunBudget, value: string) => {
@@ -28,9 +36,28 @@ export function GlobalSettings({ state, save, close }: { state: ChatState; save:
   }
   return <Dialog title="全局设置" onClose={cancel}>
     <p className="hint mb-3">作用范围：整个应用。会话只选择模型和人设。修改已使用的资源会影响后续请求，不改写历史消息和请求快照。</p>
-    <div className="mb-4 flex flex-wrap gap-2">{([['models', '模型配置'], ['connections', '模型连接与凭据'], ['personas', '用户人设'], ['budget', '运行预算']] as const).map(([id, label]) => <Button key={id} className={tab === id ? '' : 'secondary-button'} onClick={() => setTab(id)}>{label}</Button>)}</div>
+    <div className="global-settings-tabs">{([['models', '模型配置'], ['connections', '模型连接与凭据'], ['search', '搜索服务'], ['personas', '用户人设'], ['budget', '运行预算'], ['appearance', '外观']] as const).map(([id, label]) => <Button key={id} disabled={busy || importing} className={tab === id ? '' : 'secondary-button'} onClick={() => {
+      if (id === tab) return
+      if (searchKey && !confirm('搜索 Key 尚未保存，确认放弃？')) return
+      setSearchKey(''); setTab(id)
+    }}>{label}</Button>)}</div>
     {error && <p role="alert" className="error-box">{error}</p>}
-    <fieldset disabled={busy} className="grid gap-4">
+    <fieldset disabled={busy || importing} className="grid gap-4">
+      {tab === 'search' && <>
+        <p className="hint">Tavily 和 Exa 官方接口，可能产生费用。凭据供所有会话共用，搜索后端在 Web 模块中选择。不会自动切换服务，也不读取其他应用凭据。</p>
+        <section className="editor-card">
+          <strong>搜索服务凭据 · 独立保存</strong>
+          <label className="mt-3">搜索服务<select value={searchProvider} onChange={(event) => { setSearchProvider(event.target.value as SearchProvider); setSearchKey('') }}><option value="tavily">Tavily</option><option value="exa">Exa</option></select></label>
+          <p className="hint my-2">{state.searchCredentials[searchProvider] ? '已加密保存，不回传明文' : '尚未配置'}</p>
+          <label>搜索 API Key<input type="password" autoComplete="off" value={searchKey} onChange={(event) => setSearchKey(event.target.value)} /></label>
+          <div className="mt-4 flex flex-wrap gap-2"><Button disabled={!searchKey.trim()} onClick={() => void saveSearchKey(searchKey)}>保存搜索 Key</Button><Button className="secondary-button" disabled={!state.searchCredentials[searchProvider]} onClick={() => { if (confirm('删除此搜索服务的 Key？')) void saveSearchKey('') }}>删除已保存 Key</Button></div>
+        </section>
+      </>}
+      {tab === 'appearance' && <>
+        <ImagePicker label="应用背景" value={config.appearance?.background ?? null} change={(background) => setConfig({ ...config, appearance: { background } })} importing={setImporting} />
+        <p className="hint">作用于整个应用，同一张背景用于所有实体和会话。支持 PNG、JPEG、WebP，最大 16 MiB，导入副本最长边不超过 4096 像素。保存后生效，移除后恢复默认主题。</p>
+        <p className="hint">图片会保存在应用数据目录，移动原文件不影响显示。背景经过浅色遮罩，消息和输入框保持实色。图片不会发送给模型。</p>
+      </>}
       {tab === 'models' && <>
         <label>新会话默认模型<select value={config.defaultModelProfileId} onChange={(event) => setConfig({ ...config, defaultModelProfileId: event.target.value })}>{config.models.map((model) => <option key={model.id} value={model.id}>{model.name}</option>)}</select></label>
         {config.models.map((model) => <section className="editor-card" key={model.id}>
@@ -91,8 +118,12 @@ export function GlobalSettings({ state, save, close }: { state: ChatState; save:
         <p className="hint">两项超时也默认关闭，留空即不限制。模型请求超时包含等待响应和流式输出，每次请求重新计时。工具执行超时从实际执行开始，不包含等待授权。手动停止和已配置的总运行预算仍有效。</p>
         <p className="hint">不设置超时可能一直等待，可手动停止。远端服务或网络仍可能自行断开连接。</p>
       </>}
-      <p className="hint">被会话引用的模型或人设不能直接删除，请先调整相关会话。默认选择只用于之后创建的会话。</p>
-      <div className="flex justify-end gap-2"><Button className="secondary-button" onClick={cancel}>取消</Button><Button onClick={() => void submit()}>保存全局设置</Button></div>
+      {tab === 'search'
+        ? <div className="flex justify-end"><Button className="secondary-button" onClick={cancel}>关闭</Button></div>
+        : <>
+          <p className="hint">被会话引用的模型或人设不能直接删除，请先调整相关会话。默认选择只用于之后创建的会话。</p>
+          <div className="flex justify-end gap-2"><Button className="secondary-button" onClick={cancel}>取消</Button><Button onClick={() => void submit()}>保存全局设置</Button></div>
+        </>}
     </fieldset>
   </Dialog>
 }

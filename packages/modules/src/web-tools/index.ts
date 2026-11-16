@@ -40,13 +40,13 @@ export function webTools(readKey: (provider: 'tavily' | 'exa') => string, hasKey
     moduleId: 'web-tools', name: 'Web 工具', version: '1.1.0', configVersion: 1, repeatable: false,
     configSchema: webConfig, defaultConfig: { provider: 'tavily', search: true, fetch: true },
     editor: { description: '通过 Tavily 或 Exa 搜索，并读取公开静态网页。', category: 'tools', variables: [],
-      hints: ['Key 在全局搜索服务中配置。单次搜索只请求当前后端，不自动切换。网页读取不支持登录、脚本或内网。'], fields: [
+      hints: ['Key 在“全局设置 → 搜索服务”中配置。单次搜索只请求当前后端，不自动切换。网页读取不支持登录、脚本或内网。'], fields: [
         { key: 'provider', label: '搜索后端', kind: 'select', options: [{ value: 'tavily', label: 'Tavily' }, { value: 'exa', label: 'Exa' }] },
         { key: 'search', label: '网页搜索', kind: 'boolean' }, { key: 'fetch', label: '网页读取', kind: 'boolean' },
       ] }, contributeContext: () => [],
     contributeTools: (config, session) => {
       const tools: ToolContribution[] = []
-      if (config.search) tools.push({ toolId: 'search', ...(!hasKey(config.provider) ? { issue: `请在“搜索服务”中配置 ${config.provider} API Key` } : {}), scope: async () => `${config.provider} 搜索服务：查询发送至 ${endpoints[config.provider]}，结果发送给当前模型，可能产生费用`,
+      if (config.search) tools.push({ toolId: 'search', ...(!hasKey(config.provider) ? { issue: `请在“全局设置 → 搜索服务”中配置 ${config.provider} API Key` } : {}), scope: async () => `${config.provider} 搜索服务：查询发送至 ${endpoints[config.provider]}，结果发送给当前模型，可能产生费用`,
         tool: { name: 'web_search', label: '网页搜索', description: `Search public web using ${config.provider}. Returns titles, URLs and snippets.`, parameters: z.toJSONSchema(searchArgs, { io: 'input' }),
           execute: async (_id, args, signal) => {
             let key: string

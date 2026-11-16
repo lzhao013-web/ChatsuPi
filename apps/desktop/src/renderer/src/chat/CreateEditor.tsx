@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
 import { Button } from '../components/ui/button'
 import { Dialog } from '../components/ui/dialog'
+import { EntityAvatar } from './Appearance'
 
 export function CreateEditor({ state, create, close }: { state: ChatState; create: (command: Extract<ChatCommand, { type: 'entity.start' }>) => Promise<void>; close: () => void }) {
   const [presetId, setPresetId] = useState(''), [name, setName] = useState('新实体')
@@ -22,7 +23,7 @@ export function CreateEditor({ state, create, close }: { state: ChatState; creat
     {error && <p role="alert" className="error-box">{error}</p>}
     <fieldset disabled={busy} className="grid gap-4">
       <label>创建预设<select value={presetId} onChange={(event) => setPresetId(event.target.value)}><option value="">空白实体</option>{state.presets.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-      {preset && <><p className="hint">{preset.description}</p><ul className="text-sm">{preset.modules.map((item) => <li key={item.templateId}>{item.name} · {item.enabled ? '默认启用' : '默认停用'}</li>)}</ul></>}
+      {preset && <><div className="flex items-center gap-2"><EntityAvatar entity={preset} /><strong>{preset.name}</strong></div><p className="hint">{preset.description}</p><ul className="text-sm">{preset.modules.map((item) => <li key={item.templateId}>{item.name} · {item.enabled ? '默认启用' : '默认停用'}</li>)}</ul></>}
       {issues.map((issue, index) => <p key={index} className="error-box">{issue}</p>)}
       <label>实体名称<input maxLength={120} value={name} onChange={(event) => setName(event.target.value)} /></label>
       <label>首个会话使用模型<select value={modelId} onChange={(event) => setModelId(event.target.value)}>{state.global.models.map((model) => <option value={model.id} key={model.id}>{model.name}</option>)}</select></label>

@@ -6,11 +6,11 @@
 
 | 层级 | 类型与入口 | 内容 | 唯一存储 |
 | --- | --- | --- | --- |
-| 全局 | GlobalConfiguration，global.save | 全局连接、模型配置、多份用户人设、默认选择、全局修订版本 | config/global/config.json |
-| 全局预设 | GlobalPreset、ModuleTemplate，preset.* | 实体创建模板、模块组合与初始配置，不参与运行时继承 | config/global/presets.json |
+| 全局 | GlobalConfiguration，global.save | 全局连接、模型配置、多份用户人设、应用背景、默认选择、全局修订版本 | config/global/config.json |
+| 全局预设 | GlobalPreset、ModuleTemplate，preset.* | 实体创建模板、模块组合与初始外观，不参与运行时继承 | config/global/presets.json |
 | 模块目录 | ModuleDescriptor | 可信模块元数据与表单描述，不是用户配置副本 | 模块定义，启动时注册 |
 | 全局凭据 | connection.key、search.key | 模型连接 Key、Tavily/Exa Key | data/credentials/vault.sqlite，safeStorage 加密 |
-| 实体 | Entity、ModuleInstance，entity.save | 显示名、模块实例、默认开关、实体模块配置 | config/entities/<id>.json |
+| 实体 | Entity、ModuleInstance，entity.save | 显示名、头像等外观引用、模块实例、默认开关、实体模块配置 | config/entities/<id>.json |
 | 会话 | SessionSettings，session.settings | modelProfileId、userPersonaId、workspaceDirectory | conversations.sqlite 的 sessions.settings_json |
 | 会话上下文 | SessionContext | 纳入集合、工具开关、贡献覆盖、名称覆盖、注入与位置等 | sessions.context_json |
 | 会话消息 | ChatMessage | 可编辑消息与初始化来源 | sessions.messages_json |
@@ -18,6 +18,10 @@
 | 运行 | RunRecord、RunStep、ToolCallRecord | 冻结输入、逐次请求、步骤正文与公开思考、接口用量、工具调用与终态 | chat_runs、request_snapshots、run_steps、tool_calls |
 
 作用层级和文件类别不是同一个维度。会话设置是会话数据的一部分，不另拆到全局配置目录。运行快照保存当时解析后的模型与人设，属于只读证据，不是第二份可编辑配置。
+
+### 图片外观
+
+全局 `appearance.background` 保存应用背景图片 ID，实体和预设的 `appearance.avatar` 保存头像引用。旧 `appearance.cover` 字段及素材继续保留，界面不再提供封面编辑和展示。图片外观与角色设定模块无关，不新增会话级图片覆盖。素材保存到 XDG 数据目录的 `assets/images`，不写入模型请求。选择、移除、预设复制和旧调用方省略外观字段时的规则见 [图片外观说明](appearance.md)。
 
 ### 全局模型
 
@@ -40,7 +44,7 @@
 
 目录推导值用于窗口展示。兼容接口的运行时窗口仍以显式覆盖为准，避免 SDK 根据参考窗口缩小原有请求的最大输出。连接地址、鉴权方式、请求模型 ID、接口协议、最大输出参数与 Temperature 保持原配置。Anthropic 继续使用原有目录校验。
 
-聊天头部区分当前已保存输入的估算和最近请求的接口用量。思考、步骤记录与统计范围见 [思考、工具步骤与上下文用量](chat-display.md)。
+输入框下方的状态区区分当前已保存输入的估算和最近请求的接口用量。思考、步骤记录与统计范围见 [思考、工具步骤与上下文用量](chat-display.md)。
 
 ### 全局用户人设
 
@@ -61,7 +65,7 @@
 | 变量 | 未设置或为空时的默认目录 | ChatsuPi 用途 |
 | --- | --- | --- |
 | XDG_CONFIG_HOME | ~/.config | chatsupi/global/config.json、chatsupi/global/presets.json、chatsupi/entities/ |
-| XDG_DATA_HOME | ~/.local/share | chatsupi/conversations.sqlite、chatsupi/credentials/ |
+| XDG_DATA_HOME | ~/.local/share | chatsupi/conversations.sqlite、chatsupi/credentials/、chatsupi/assets/images/ |
 | XDG_STATE_HOME | ~/.local/state | chatsupi/electron/、显式开发验证数据 |
 | XDG_CACHE_HOME | ~/.cache | chatsupi/electron/ 中的磁盘缓存 |
 

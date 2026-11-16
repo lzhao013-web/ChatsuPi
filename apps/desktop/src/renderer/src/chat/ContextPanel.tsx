@@ -49,7 +49,7 @@ export function ContextPanel({ state, send, edit, create, include, editVariable,
             {item.defaultTemplate !== null && module.template !== item.defaultTemplate && <button className="text-button" disabled={disabled} onClick={() => send({ type: 'entry.reset', ...targetCommand, field: 'template' })}>恢复模板模式默认</button>}
             {!module.enabled && <button className="text-button" disabled={disabled} onClick={() => send({ type: 'entry.reset', ...targetCommand, field: 'participation' })}>恢复条目参与默认</button>}
           </>}
-          {entry.source.kind === 'custom' && <button className="text-button text-red-700" disabled={disabled} onClick={() => {
+          {entry.source.kind === 'custom' && <button className="text-button danger-button" disabled={disabled} onClick={() => {
             if (confirm('删除当前会话的这个自定义条目？旧请求快照仍保留。')) send({ type: 'custom.delete', ...targetCommand })
           }}>删除自定义条目</button>}
           {item.mode.kind !== 'message' && <span className="ml-auto flex">
