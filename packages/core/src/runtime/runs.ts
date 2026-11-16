@@ -51,7 +51,7 @@ export class RunService {
     const operation = resolveOperation(session, intent, latest)
     const global = this.store.configs.global()
     const resolved = resolveSessionSettings(global, session.settings)
-    const registry = this.registry.forSession(resolved.scope)
+    const registry = this.registry.forSession({ ...resolved.scope, sessionId: session.id })
     const prepared = this.prepare(resolved.model, resolved.connection.id)
     const runId = randomUUID()
     const user = intent.type === 'send' ? appendMessage(session, intent.text, 'user', 'user', runId) : null

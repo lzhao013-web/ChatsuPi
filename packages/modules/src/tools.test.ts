@@ -91,6 +91,7 @@ describe('Web 协议与安全边界', () => {
     const request: HttpRequest = async () => ({ status: 200, url: 'https://example.com/final', contentType: 'text/html', text: `<html><title>标题</title><script>DO_NOT_EXECUTE</script><main>${'正文'.repeat(15000)}</main></html>` })
     const result = await fetchWeb('https://example.com', signal(), request)
     expect(result.title).toBe('标题'); expect(result.url).toContain('/final'); expect(result.truncated).toBe(true)
-    expect(result.text.length).toBe(24000); expect(result.text).not.toContain('DO_NOT_EXECUTE')
+    expect(result.text.length).toBeLessThanOrEqual(24000); expect(result.totalCharacters).toBe(30000)
+    expect(result.next).not.toBeNull(); expect(result.text).not.toContain('DO_NOT_EXECUTE')
   })
 })

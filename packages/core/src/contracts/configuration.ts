@@ -40,7 +40,7 @@ export const globalConfigurationSchema = z.object({
 export type GlobalConfiguration = z.infer<typeof globalConfigurationSchema>
 export const sessionSettingsSchema = z.object({ modelProfileId: id, userPersonaId: id.nullable(), workspaceDirectory: z.string().trim().max(4096).nullable().transform((value) => value || null) }).strict()
 export type SessionSettings = z.infer<typeof sessionSettingsSchema>
-export interface ModuleSessionScope { userPersona: GlobalUserPersona | null; workspaceDirectory: string | null }
+export interface ModuleSessionScope { userPersona: GlobalUserPersona | null; workspaceDirectory: string | null; sessionId?: string }
 export const emptyModuleScope: ModuleSessionScope = { userPersona: null, workspaceDirectory: null }
 export function connectionProvider(connection: Pick<GlobalConnection, 'kind' | 'baseUrl' | 'authMode' | 'allowInsecureHttp'>, modelId: string): ProviderSettings {
   return connection.kind === 'anthropic' ? { kind: 'anthropic', modelId } : {

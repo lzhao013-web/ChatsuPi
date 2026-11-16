@@ -51,7 +51,7 @@ export class ChatService {
     const presets = this.dependencies.configs.presets().presets
     const session = sessionId ? this.store.session(sessionId) : null
     const resolved = session ? resolveSessionSettings(global, session.settings) : null
-    const registry = resolved ? this.dependencies.registry.forSession(resolved.scope) : this.dependencies.registry
+    const registry = resolved ? this.dependencies.registry.forSession({ ...resolved.scope, sessionId: session?.id }) : this.dependencies.registry
     const runs = session ? this.store.runs(session.id) : []
     const previewFor = (current: Session, intent: RunIntent): ContextPreview => {
       try {
@@ -141,7 +141,7 @@ export class ChatService {
     }
     this.dependencies.configs.flush()
     const global = this.dependencies.configs.global()
-    const forSession = (session: Session) => this.dependencies.registry.forSession(resolveSessionSettings(global, session.settings).scope)
+    const forSession = (session: Session) => this.dependencies.registry.forSession({ ...resolveSessionSettings(global, session.settings).scope, sessionId: session.id })
     switch (command.type) {
       case 'preset.save': case 'preset.copy': case 'preset.delete': case 'preset.from-entity': {
         const id = this.presets.command(command)
