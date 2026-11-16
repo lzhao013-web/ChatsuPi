@@ -10,6 +10,7 @@
     "./channels": "./src/contracts/channels.ts",
     "./model": "./src/contracts/model.ts",
     "./configuration": "./src/contracts/configuration.ts",
+    "./appearance": "./src/contracts/appearance.ts",
     "./preset-contracts": "./src/contracts/presets.ts",
     "./presets": "./src/modules/presets.ts",
     "./config-files": "./src/storage/config-files.ts",

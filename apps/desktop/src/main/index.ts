@@ -1,4 +1,5 @@
-import { app, BrowserWindow, dialog, ipcMain, nativeImage, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, protocol, shell } from 'electron'
+import { ImageAssets } from './image-assets'
 import { zhCN } from 'zod/locales'
 import type { ZodIssue } from 'zod'
 import { join } from 'node:path'
@@ -15,12 +16,13 @@ import { catalog, initialConfig, resolveProvider } from './provider'
 import { ChatService } from '@chatsupi/core/chat'
 import { ModuleRegistry } from '@chatsupi/core/modules'
 import { chatCommandSchema, chatHistorySchema, chatLoadSchema } from '@chatsupi/core/chat-contracts'
-import { chatChannels } from '@chatsupi/core/channels'
+import { chatChannels, imageChannels } from '@chatsupi/core/channels'
 import { registerBuiltinModules } from '@chatsupi/modules'
 import { assistantPreset } from '../presets/assistant'
 import { rpPreset } from '../presets/rp'
 import { externalHttpUrl } from '../shared/external-url'
 
+protocol.registerSchemesAsPrivileged([{ scheme: 'chatsupi-image', privileges: { standard: true, secure: true, supportFetchAPI: true } }])
 app.setName('ChatsuPi')
 if (process.platform === 'win32') app.setAppUserModelId('dev.chatsupi.desktop')
 const paths = storagePaths(homedir(), process.platform, process.env, app.getPath('userData'))
@@ -53,6 +55,8 @@ async function bootstrap(): Promise<void> {
   await app.whenReady()
   const store = await openStorage(paths, { provider: initialConfig.provider, maxTokens: 1024, temperature: null })
   const probeStore = probeEnabled ? new ProbeStore(join(paths.state, 'development-probe.sqlite')) : null
+  const images = new ImageAssets(paths.data)
+  protocol.handle('chatsupi-image', (request) => images.response(request))
   const window = new BrowserWindow({
     width: 1280, height: 840, minWidth: 480, minHeight: 600,
     title: 'ChatsuPi · 对话工作区', backgroundColor: '#f5f1fc', show: !backgroundTest,
@@ -97,6 +101,7 @@ async function bootstrap(): Promise<void> {
       throw new Error('拒绝来自非应用主页面的 IPC 请求')
     }
   }
+  ipcMain.handle(imageChannels.import, (event, bytes: unknown) => { assertSender(event); return images.import(bytes) })
   ipcMain.handle(chatChannels.load, (event, sessionId: unknown) => {
     assertSender(event)
     return chat.load(chatLoadSchema.parse(sessionId))
@@ -110,7 +115,10 @@ async function bootstrap(): Promise<void> {
     assertSender(event)
     const parsed = chatCommandSchema.safeParse(input, { error: zhCN().localeError })
     if (!parsed.success) throw invalidParameters('命令参数不合法', parsed.error.issues, '命令')
-    return chat.command(parsed.data)
+    const command = parsed.data
+    const appearance = command.type === 'global.save' ? command.config.appearance : command.type === 'entity.save' ? command.appearance : command.type === 'preset.save' ? command.content.appearance : undefined
+    if (appearance) for (const id of Object.values(appearance)) if (id !== null) images.assertExists(id)
+    return chat.command(command)
   })
   if (service) {
   ipcMain.handle(channels.load, (event) => { assertSender(event); return service.load() })

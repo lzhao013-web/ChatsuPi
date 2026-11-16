@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { globalAppearanceSchema } from './appearance'
 import { modelSettingsSchema, providerSchema, type ModelSettings, type ProviderSettings } from './model'
 
 const id = z.uuid()
@@ -29,7 +30,7 @@ export const runBudgetSchema = z.object({
 export type RunBudget = z.infer<typeof runBudgetSchema>
 export const globalConfigurationSchema = z.object({
   schemaVersion: z.literal(1), revision: z.number().int().positive(),
-  defaultModelProfileId: id, defaultUserPersonaId: id.nullable(), runBudget: runBudgetSchema.optional(),
+  defaultModelProfileId: id, defaultUserPersonaId: id.nullable(), runBudget: runBudgetSchema.optional(), appearance: globalAppearanceSchema.optional(),
   connections: z.array(globalConnectionSchema).min(1), models: z.array(globalModelProfileSchema).min(1), personas: z.array(globalUserPersonaSchema),
 }).strict().superRefine((value, ctx) => {
   for (const items of [value.connections, value.models, value.personas]) if (new Set(items.map((item) => item.id)).size !== items.length) ctx.addIssue({ code: 'custom', message: '全局资源 ID 重复' })

@@ -117,7 +117,7 @@ export class ChatService {
     if (removed.length && !sameIds(affected.map((session) => session.id), command.confirmedSessionIds)) throw new Error('受影响会话已变化，请重新确认')
     if (removed.length) affected.forEach((session) => this.assertIdle(session.id))
     this.store.transaction(() => {
-      this.store.saveEntity({ id: old.id, name: command.name, revision: old.revision, instances: command.instances })
+      this.store.saveEntity({ ...old, name: command.name, instances: command.instances, ...(command.appearance === undefined ? {} : { appearance: command.appearance }) })
       if (!removed.length) return
       for (const summary of affected) {
         const session = this.store.session(summary.id)
@@ -161,14 +161,15 @@ export class ChatService {
       }
       case 'entity.start': {
         const preset = command.preset ? this.presets.get(command.preset.id, command.preset.revision) : null
-        const entity: Entity = { id: randomUUID(), name: command.name, revision: 1, instances: preset ? instantiatePreset(preset) : [] }
+        const entity: Entity = { id: randomUUID(), name: command.name, revision: 1, instances: preset ? instantiatePreset(preset) : [], ...(preset?.appearance ? { appearance: structuredClone(preset.appearance) } : {}) }
         this.dependencies.registry.validate(entity.instances)
         const session = this.newSession(entity, '对话 1', { modelProfileId: command.modelProfileId, userPersonaId: command.userPersonaId, workspaceDirectory: null }, global)
         this.store.transaction(() => { this.store.insertEntity(entity); this.store.insertSession(session) })
         return { kind: 'session', id: session.id }
       }
       case 'entity.create': {
-        const entity: Entity = { id: randomUUID(), name: command.name, revision: 1, instances: command.presetId === null ? [] : instantiatePreset(this.presets.get(command.presetId)) }
+        const preset = command.presetId === null ? null : this.presets.get(command.presetId)
+        const entity: Entity = { id: randomUUID(), name: command.name, revision: 1, instances: preset ? instantiatePreset(preset) : [], ...(preset?.appearance ? { appearance: structuredClone(preset.appearance) } : {}) }
         this.dependencies.registry.validate(entity.instances)
         this.store.insertEntity(entity)
         return { kind: 'entity', id: entity.id }
@@ -201,7 +202,7 @@ export class ChatService {
           const old = global.connections.find((item) => item.id === connection.id)
           if (old && (old.kind !== connection.kind || old.baseUrl !== connection.baseUrl)) throw new Error('已有连接的服务类型和地址不可改写，请新建连接，避免复用其他地址的凭据')
         }
-        this.store.transaction(() => this.dependencies.configs.saveGlobal({ ...command.config, revision: global.revision + 1 }))
+        this.store.transaction(() => this.dependencies.configs.saveGlobal({ ...command.config, appearance: command.config.appearance ?? global.appearance, revision: global.revision + 1 }))
         break
       }
       case 'connection.key': {

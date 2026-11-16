@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { entityAppearanceSchema } from './appearance'
 
 const name = z.string().trim().min(1).max(120)
 export const presetIdSchema = z.string().min(1).max(80)
@@ -7,7 +8,7 @@ export const moduleTemplateSchema = z.object({
   configVersion: z.number().int().positive(), config: z.record(z.string(), z.unknown()), enabled: z.boolean(),
 }).strict()
 export type ModuleTemplate = z.infer<typeof moduleTemplateSchema>
-export const presetContentSchema = z.object({ name, description: z.string().max(2000), modules: z.array(moduleTemplateSchema) }).strict()
+export const presetContentSchema = z.object({ name, description: z.string().max(2000), modules: z.array(moduleTemplateSchema), appearance: entityAppearanceSchema.optional() }).strict()
 export const globalPresetSchema = presetContentSchema.extend({ id: presetIdSchema, revision: z.number().int().positive() }).strict()
 export type GlobalPreset = z.infer<typeof globalPresetSchema>
 export const presetLibrarySchema = z.object({ schemaVersion: z.literal(1), revision: z.number().int().positive(), presets: z.array(globalPresetSchema) }).strict().superRefine((value, ctx) => {

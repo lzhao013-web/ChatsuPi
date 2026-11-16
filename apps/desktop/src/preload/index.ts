@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import { channels, chatChannels } from '@chatsupi/core/channels'
+import { channels, chatChannels, imageChannels } from '@chatsupi/core/channels'
+import type { ImageAssetApi } from '@chatsupi/core/appearance'
 import type { DesktopApi, ProbeEvent } from '@chatsupi/core/contracts'
 import type { ChatApi, ChatEvent } from '@chatsupi/core/chat-contracts'
 
@@ -37,3 +38,5 @@ const chat: ChatApi = {
   },
 }
 contextBridge.exposeInMainWorld('chatsupiChat', chat)
+const images: ImageAssetApi = { importImage: (bytes) => invoke(imageChannels.import, bytes) }
+contextBridge.exposeInMainWorld('chatsupiImages', images)

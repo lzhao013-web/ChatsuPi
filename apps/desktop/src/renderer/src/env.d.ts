@@ -1,6 +1,7 @@
 import type { DesktopApi } from '@chatsupi/core/contracts'
 import type { ChatApi } from '@chatsupi/core/chat-contracts'
+import type { ImageAssetApi } from '@chatsupi/core/appearance'
 
 declare global {
-  interface Window { chatsupi: DesktopApi; chatsupiChat: ChatApi }
+  interface Window { chatsupi: DesktopApi; chatsupiChat: ChatApi; chatsupiImages: ImageAssetApi }
 }

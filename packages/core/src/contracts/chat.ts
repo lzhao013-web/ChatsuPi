@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { entityAppearanceSchema, type EntityAppearance } from './appearance'
 import { presetContentSchema, presetIdSchema, type GlobalPreset, type ModuleDescriptor } from './presets'
 import type { ContextWindowInfo, ModelSettings } from './model'
 import { globalConfigurationSchema, sessionSettingsSchema, type GlobalConfiguration, type SessionSettings } from './configuration'
@@ -15,7 +16,7 @@ export const instanceSchema = z.object({
   configVersion: version, config: z.record(z.string(), z.unknown()), enabled: z.boolean(),
 }).strict()
 export type ModuleInstance = z.infer<typeof instanceSchema>
-export interface Entity { id: string; name: string; revision: number; instances: ModuleInstance[] }
+export interface Entity { id: string; name: string; revision: number; instances: ModuleInstance[]; appearance?: EntityAppearance }
 
 export const historyPositionSchema = z.union([
   z.enum(['start', 'end']),
@@ -118,7 +119,7 @@ export const chatCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('preset.copy'), id: presetIdSchema, revision: version, name }).strict(),
   z.object({ type: z.literal('preset.delete'), id: presetIdSchema, revision: version }).strict(),
   z.object({ type: z.literal('preset.from-entity'), entityId: id, entityRevision: version, name, description: z.string().max(2000) }).strict(),
-  z.object({ type: z.literal('entity.save'), id, revision: version, name, instances: z.array(instanceSchema), confirmedRemovedIds: z.array(id), confirmedSessionIds: z.array(id) }).strict(),
+  z.object({ type: z.literal('entity.save'), id, revision: version, name, instances: z.array(instanceSchema), confirmedRemovedIds: z.array(id), confirmedSessionIds: z.array(id), appearance: entityAppearanceSchema.optional() }).strict(),
   z.object({ type: z.literal('entity.delete'), id, revision: version, confirmedSessionIds: z.array(id) }).strict(),
   z.object({ type: z.literal('session.create'), entityId: id, title: name }).strict(),
   z.object({ type: z.literal('session.delete'), ...sessionTarget }).strict(),

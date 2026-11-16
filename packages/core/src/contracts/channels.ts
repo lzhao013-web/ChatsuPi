@@ -2,4 +2,6 @@ export const channels = {
   load: 'probe:load', history: 'probe:history', save: 'probe:save', start: 'probe:start', stop: 'probe:stop', event: 'probe:event',
 } as const
 
+export const imageChannels = { import: 'images:import' } as const
+
 export const chatChannels = { load: 'chat:load', history: 'chat:history', command: 'chat:command', event: 'chat:event' } as const
