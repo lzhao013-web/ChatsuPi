@@ -102,6 +102,55 @@ test('工具只属于助手回复，授权与完成使用同一卡片，完成�
   expect((await load(id)).runSteps).toEqual(state.runSteps)
 })
 
+test('助手短文收缩，长文、代码、表格和执行卡片限宽，窄窗口不溢出', async () => {
+  const { id } = await setup()
+  for (const text of [
+    '简短回答。',
+    '较长的普通回答限制阅读宽度，另一侧保留留白。'.repeat(12),
+    `\`\`\`ts\nconst value = "${'0123456789'.repeat(30)}"\n\`\`\``,
+    '| 第一列 | 第二列 | 第三列 | 第四列 | 第五列 | 第六列 |\n| --- | --- | --- | --- | --- | --- |\n| 内容 | 内容 | 内容 | 内容 | 内容 | 内容 |',
+  ]) await edit(id, { type: 'message.insert', role: 'assistant', text })
+  await page.reload(); await page.getByRole('button', { name: '工具验收会话', exact: true }).click()
+  await page.getByLabel('输入消息').fill('读取 note.txt'); await page.getByRole('button', { name: '发送', exact: true }).click()
+  const call = await waiting(id)
+  await expect(page.locator('.from-assistant')).toHaveCount(5)
+  const checkWidths = async () => {
+    const sizes = await page.locator('.message-list').evaluate((list) => {
+      const style = getComputedStyle(list), left = parseFloat(style.paddingLeft)
+      return {
+        available: list.clientWidth - left - parseFloat(style.paddingRight),
+        left: list.getBoundingClientRect().left + list.clientLeft + left,
+        assistants: [...list.querySelectorAll('.from-assistant')].map((card) => ({ width: card.getBoundingClientRect().width, left: card.getBoundingClientRect().left })),
+        user: list.querySelector('.from-user')!.getBoundingClientRect().width,
+        narrow: innerWidth < 760,
+        overflow: list.scrollWidth > list.clientWidth || document.documentElement.scrollWidth > innerWidth,
+      }
+    })
+    const limit = sizes.narrow ? sizes.available - 24 : Math.min(sizes.available * .84, 800)
+    expect(sizes.assistants[0].width).toBeLessThan(limit)
+    for (const [index, card] of sizes.assistants.entries()) {
+      expect(card.width).toBeLessThanOrEqual(limit + 1)
+      if (index > 0) expect(card.width).toBeCloseTo(limit, 0)
+      expect(card.left).toBeCloseTo(sizes.left, 0)
+    }
+    expect(sizes.user).toBeLessThan(sizes.available)
+    expect(sizes.overflow).toBe(false)
+  }
+  for (const width of [1200, 600]) {
+    await app.evaluate(({ BrowserWindow }, width) => BrowserWindow.getAllWindows()[0].setSize(width, 1000), width)
+    await expect.poll(() => page.evaluate(() => innerWidth)).toBeLessThanOrEqual(width)
+    await checkWidths()
+    await page.locator('.message-list').evaluate((list) => { list.scrollTop = 0 })
+    await captureWindow(app, test.info().outputPath(`message-width-${width}.png`))
+  }
+  expect(await page.locator('.from-assistant .markdown-body pre').evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true)
+  expect(await page.locator('.from-assistant .markdown-table').evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true)
+  await page.getByRole('button', { name: '允许这次调用', exact: true }).click()
+  await finish(id, call.runId)
+  await expect(page.getByTestId('execution-message')).toHaveCount(0)
+  await checkWidths()
+})
+
 test('同一回复的多轮与批量工具按生成步骤排列，中间说明不丢失', async () => {
   const { id } = await setup(); responsePlan = ['tool', 'tool', 'answer']; batchSize = 2; toolText = '按步骤读取并核对文件。'
   const state = await runWithApproval(id, true)

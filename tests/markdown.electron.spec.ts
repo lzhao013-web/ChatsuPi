@@ -110,6 +110,84 @@ test('聊天与流式内容渲染 Markdown，编辑和再次发送保持原文�
   expect((await load()).session!.messages.find((message) => message.id === assistant.id)?.text).toBe(edited)
 })
 
+test('消息卡片分居两侧，短消息收缩，长消息限宽，窄窗口保留间距且不溢出', async () => {
+  hold = false
+  await page.getByLabel('输入消息').fill('帮我整理一下今天的安排。')
+  await page.getByRole('button', { name: '发送', exact: true }).click()
+  const state = await finish()
+  const [user, assistant] = state.session!.messages
+  const userCard = page.locator(`[data-message-id="${user.id}"]`)
+  const assistantCard = page.locator(`[data-message-id="${assistant.id}"]`)
+  const replace = async (userText: string, assistantText: string) => {
+    for (const [messageId, text, role] of [[user.id, userText, 'user'], [assistant.id, assistantText, 'assistant']] as const) {
+      await command({ type: 'message.save', sessionId, version: (await load()).session!.version, messageId, text, role, enabled: true })
+    }
+    await page.reload(); await selectSession()
+  }
+  const resize = async (width: number) => {
+    await app.evaluate(({ BrowserWindow }, width) => BrowserWindow.getAllWindows()[0].setSize(width, 900), width)
+    await expect.poll(() => page.evaluate(() => innerWidth)).toBe(width)
+  }
+  const alignment = async () => {
+    const bounds = await page.locator('.message-list').evaluate((element) => {
+      const box = element.getBoundingClientRect(), style = getComputedStyle(element)
+      const left = box.left + parseFloat(style.paddingLeft)
+      const right = box.left + element.clientWidth - parseFloat(style.paddingRight)
+      return { left, right, width: right - left, overflow: element.scrollWidth > element.clientWidth }
+    })
+    const a = (await assistantCard.boundingBox())!, u = (await userCard.boundingBox())!
+    expect(Math.abs(a.x - bounds.left)).toBeLessThanOrEqual(1)
+    expect(Math.abs(u.x + u.width - bounds.right)).toBeLessThanOrEqual(1)
+    expect(bounds.right - a.x - a.width).toBeGreaterThanOrEqual(23)
+    expect(u.x - bounds.left).toBeGreaterThanOrEqual(23)
+    expect(bounds.width).toBeLessThanOrEqual(1121)
+    expect(a.width).toBeLessThanOrEqual(801)
+    expect(u.width).toBeLessThanOrEqual(721)
+    expect(bounds.overflow).toBe(false)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    for (const card of [userCard, assistantCard]) await expect(card.locator('.markdown-body').last()).toHaveCSS('text-align', 'left')
+    return { a, u, bounds }
+  }
+
+  await replace('帮我整理一下今天的安排。', '好的，先把今天要做的事列出来。')
+  for (const width of [1280, 1920, 480]) {
+    await resize(width)
+    const { a, u, bounds } = await alignment()
+    expect(a.width).toBeLessThan(bounds.width * .85)
+    expect(u.width).toBeLessThan(bounds.width * .85)
+    if (width >= 1280) {
+      expect(a.x + a.width).toBeLessThan(u.x)
+      expect(bounds.width).toBeGreaterThan(800)
+    }
+    await captureWindow(app, test.info().outputPath(`message-layout-short-${width}.png`))
+  }
+
+  await resize(1280)
+  await page.getByRole('button', { name: '上下文', exact: true }).click()
+  await expect(page.getByRole('complementary', { name: '会话上下文' })).toBeVisible()
+  await alignment()
+  await page.getByRole('button', { name: '关闭上下文', exact: true }).click()
+
+  const code = `\`\`\`ts\nconst schedule = "${'task-'.repeat(70)}";\n\`\`\``
+  const table = '| 事项 | 时间 | 地点 | 优先级 | 状态 | 备注 |\n| --- | --- | --- | --- | --- | --- |\n| 整理资料 | 上午 | 工作室 | 高 | 待处理 | 保留原始记录 |'
+  await replace(`## 今天的安排\n\n${code}`, `## 整理建议\n\n${'先确认今天必须完成的事项，再为其余安排保留余地。'.repeat(30)}\n\n${code}\n\n${table}`)
+  for (const width of [1280, 480]) {
+    await resize(width)
+    const { a, u } = await alignment()
+    if (width === 1280) {
+      expect(a.width).toBeGreaterThanOrEqual(799)
+      expect(u.width).toBeGreaterThanOrEqual(719)
+    }
+    for (const card of [userCard, assistantCard]) {
+      expect(await card.locator('pre').evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true)
+      await expect(card.getByRole('button', { name: '编辑', exact: true })).toBeEnabled()
+    }
+    if (width === 480) expect(await assistantCard.locator('.markdown-table').evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true)
+    await assistantCard.getByRole('heading', { name: '整理建议', exact: true }).scrollIntoViewIfNeeded()
+    await captureWindow(app, test.info().outputPath(`message-layout-long-${width}.png`))
+  }
+})
+
 test('Markdown 外链交给系统浏览器，HTML 和非 HTTP(S) 内容不能执行或导航应用', async () => {
   hold = false
   await app.evaluate(({ shell }) => {
