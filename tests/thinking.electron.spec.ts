@@ -158,6 +158,7 @@ test('流式思考与输出有状态动画，工具步骤收起只留正文且�
   }
   await captureWindow(app, test.info().outputPath('thinking-restored.png'))
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(600, 850))
+  await page.setViewportSize({ width: 600, height: 850 })
   await expect.poll(() => page.evaluate(() => window.innerWidth)).toBeLessThanOrEqual(600)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
   for (const step of [1, 2]) await page.locator(`[data-testid="execution-step"][data-step="${step}"]`).getByRole('button', { name: new RegExp(`步骤 ${step}`) }).click()

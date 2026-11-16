@@ -85,6 +85,7 @@ test('聊天与流式内容渲染 Markdown，编辑和再次发送保持原文�
   await owner.getByRole('heading', { name: 'Markdown 回答', exact: true }).scrollIntoViewIfNeeded()
   await captureWindow(app, test.info().outputPath('markdown-chat.png'))
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(600, 850))
+  await page.setViewportSize({ width: 600, height: 850 })
   await expect.poll(() => page.evaluate(() => window.innerWidth)).toBeLessThanOrEqual(600)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
   expect(await owner.locator('pre').evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true)
@@ -126,6 +127,7 @@ test('消息卡片分居两侧，短消息收缩，长消息限宽，窄窗口�
   }
   const resize = async (width: number) => {
     await app.evaluate(({ BrowserWindow }, width) => BrowserWindow.getAllWindows()[0].setSize(width, 900), width)
+    await page.setViewportSize({ width, height: 900 })
     await expect.poll(() => page.evaluate(() => innerWidth)).toBe(width)
   }
   const alignment = async () => {

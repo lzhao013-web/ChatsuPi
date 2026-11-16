@@ -14,7 +14,17 @@ async function readable(button: Locator) {
       return .2126 * r + .7152 * g + .0722 * b
     }
     const style = getComputedStyle(element)
-    const a = luminance(style.color), b = luminance(style.backgroundColor)
+    const layers: number[][] = []
+    for (let parent: Element | null = element; parent; parent = parent.parentElement) {
+      const channels = getComputedStyle(parent).backgroundColor.match(/[\d.]+/g)!.map(Number)
+      layers.push(channels)
+      if ((channels[3] ?? 1) === 1) break
+    }
+    const background = layers.reverse().reduce((base, color) => {
+      const alpha = color[3] ?? 1
+      return base.map((value, index) => Math.round(color[index] * alpha + value * (1 - alpha)))
+    }, [250, 247, 242])
+    const a = luminance(style.color), b = luminance(`rgb(${background.join(', ')})`)
     return (Math.max(a, b) + .05) / (Math.min(a, b) + .05)
   })
   expect(contrast).toBeGreaterThanOrEqual(4.5)
@@ -30,9 +40,9 @@ test('会话工具保留图标与文字，窄窗口不溢出，支持键盘插�
     app = await electron.launch({ ...(executablePath ? { executablePath } : {}), args: executablePath ? [] : [resolve('apps/desktop')], cwd: executablePath ? profile : process.cwd(), env })
     const page = await app.firstWindow()
     await expect(page.getByRole('heading', { name: 'ChatsuPi', exact: true })).toBeVisible()
-    const appHeader = page.locator('.workspace-header')
-    expect(await appHeader.getByRole('button', { name: '全局搜索服务', exact: true }).count()).toBe(0)
-    await expect(appHeader.getByRole('button', { name: '全局设置', exact: true })).toBeVisible()
+    const navigation = page.getByRole('navigation', { name: '实体和会话' })
+    expect(await navigation.getByRole('button', { name: '全局搜索服务', exact: true }).count()).toBe(0)
+    await expect(navigation.getByRole('button', { name: '全局设置', exact: true })).toBeVisible()
     await expect(page.locator('.chat-header')).toHaveCount(0)
     const models = await page.evaluate(async () => {
       const { global: config } = await window.chatsupiChat.load(null)
@@ -49,7 +59,15 @@ test('会话工具保留图标与文字，窄窗口不溢出，支持键盘插�
     await page.getByLabel('实体名称').fill('旅行规划与行程整理助手')
     await page.getByRole('button', { name: '创建实体与会话', exact: true }).click()
 
+    await page.getByRole('button', { name: '新建会话', exact: true }).click()
+    await expect(navigation.getByRole('button', { name: '对话 2', exact: true })).toBeVisible()
+    await navigation.getByRole('button', { name: '对话 1', exact: true }).click()
+    await expect(navigation.getByRole('button', { name: '对话 1', exact: true })).toHaveAttribute('aria-current', 'page')
     const header = page.locator('.chat-header')
+    await expect(page.locator('.workspace-header')).toHaveCount(0)
+    await expect(navigation.getByRole('heading', { name: 'ChatsuPi', exact: true })).toBeVisible()
+    await expect(navigation.locator('.navigation-footer').getByRole('button', { name: '全局设置', exact: true })).toBeVisible()
+    await expect(navigation.locator('.session-link svg')).toHaveCount(0)
     const settings = header.getByRole('button', { name: '会话设置', exact: true })
     expect(await settings.count()).toBe(1)
     const modelStatus = header.locator('.chat-model')
@@ -63,14 +81,18 @@ test('会话工具保留图标与文字，窄窗口不溢出，支持键盘插�
     const history = header.getByRole('button', { name: '历史请求', exact: true })
     const tools = header.getByRole('button', { name: '工具 · 0', exact: true })
     const context = header.getByRole('button', { name: '上下文', exact: true })
-    await expect(appHeader.getByRole('button', { name: /工具|上下文/ })).toHaveCount(0)
+    await expect(navigation.getByRole('button', { name: /工具|上下文/ })).toHaveCount(0)
     for (const button of [insert, history, tools]) await expect(button).toHaveAttribute('aria-haspopup', 'dialog')
     await expect(context).toHaveAttribute('aria-expanded', 'false')
     for (const [width, height] of [[1280, 800], [800, 720], [480, 640]]) {
       await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(size.width, size.height), { width, height })
+      await page.setViewportSize({ width, height })
       await expect.poll(() => page.evaluate(() => innerWidth)).toBe(width)
       await expect(settings).toBeVisible()
       await expect(settings.locator('svg')).toBeVisible()
+      const headerBox = (await header.boundingBox())!
+      expect(headerBox.y).toBe(0)
+      expect(headerBox.height).toBeLessThanOrEqual(width >= 1200 ? 56 : 104)
       const settingsBox = (await settings.boundingBox())!
       expect(settingsBox.width).toBeGreaterThanOrEqual(32)
       expect(settingsBox.x + settingsBox.width).toBeLessThanOrEqual(width)
@@ -82,7 +104,8 @@ test('会话工具保留图标与文字，窄窗口不溢出，支持键盘插�
         await expect(button.locator('span')).toBeVisible()
         await readable(button)
         const box = (await button.boundingBox())!
-        expect(box.height).toBeGreaterThanOrEqual(36)
+        expect(box.height).toBeGreaterThanOrEqual(width < 760 ? 32 : 36)
+        expect(await button.locator('svg').evaluate((element) => element.getBoundingClientRect().width)).toBeLessThan(await button.locator('span').evaluate((element) => parseFloat(getComputedStyle(element).fontSize)))
         expect(box.x).toBeGreaterThanOrEqual(0)
         expect(box.x + box.width).toBeLessThanOrEqual(width)
         expect(await button.locator('span').evaluate((element) => element.getClientRects().length)).toBe(1)

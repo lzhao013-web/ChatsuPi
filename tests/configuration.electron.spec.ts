@@ -239,6 +239,7 @@ test('上下文用量固定在输入框下方，宽窄窗口可向上查看详�
   await expect(summary).toHaveAccessibleName(/上下文：已保存输入约 [\d,]+ \/ 262,144 Token/)
   for (const [width, height] of [[1280, 840], [480, 640]]) {
     await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(size.width, size.height), { width, height })
+    await page.setViewportSize({ width, height })
     await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(width)
     const inputBox = (await input.boundingBox())!, summaryBox = (await summary.boundingBox())!
     expect(summaryBox.y).toBeGreaterThanOrEqual(inputBox.y + inputBox.height)

@@ -96,6 +96,10 @@ test('工具只属于助手回复，授权与完成使用同一卡片，完成�
   await captureWindow(app, test.info().outputPath('tool-result-collapsed.png'))
   await owner.getByText('执行过程 · 1 次调用', { exact: true }).click()
   await expect(owner.getByTestId('tool-call')).toBeVisible()
+  for (const detail of [owner.getByTestId('reply-activity'), owner.getByTestId('tool-call')]) {
+    await expect(detail).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    await expect(detail).toHaveCSS('border-width', '0px')
+  }
   await captureWindow(app, test.info().outputPath('tool-result-owned.png'))
   await app.close(); await launch(); await page.getByRole('button', { name: '工具验收会话', exact: true }).click()
   await expect(page.locator(`[data-reply-id="${active.replyId}"]`).getByTestId('tool-call')).toHaveCount(1)
@@ -138,6 +142,7 @@ test('助手短文收缩，长文、代码、表格和执行卡片限宽，窄�
   }
   for (const width of [1200, 600]) {
     await app.evaluate(({ BrowserWindow }, width) => BrowserWindow.getAllWindows()[0].setSize(width, 1000), width)
+    await page.setViewportSize({ width, height: 1000 })
     await expect.poll(() => page.evaluate(() => innerWidth)).toBeLessThanOrEqual(width)
     await checkWidths()
     await page.locator('.message-list').evaluate((list) => { list.scrollTop = 0 })
@@ -611,6 +616,7 @@ test('搜索服务双凭据加密保存与清除，不回传明文', async () =>
   await expect(searchKey).toHaveValue('')
   await captureWindow(app, test.info().outputPath('global-search-settings.png'))
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(480, 640))
+  await page.setViewportSize({ width: 480, height: 640 })
   await expect.poll(() => page.evaluate(() => innerWidth)).toBe(480)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await captureWindow(app, test.info().outputPath('global-search-settings-480.png'))
@@ -618,6 +624,7 @@ test('搜索服务双凭据加密保存与清除，不回传明文', async () =>
   await settings.getByRole('button', { name: '关闭', exact: true }).click()
 
   await page.reload()
+  await page.getByRole('button', { name: '打开导航', exact: true }).click()
   await page.getByRole('button', { name: '全局设置', exact: true }).click()
   await settings.getByRole('button', { name: '搜索服务', exact: true }).click()
   for (const provider of ['exa', 'tavily'] as const) {

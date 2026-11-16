@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
-import { ArrowDown, ArrowUp, ChevronRight, Ellipsis, Eye, EyeOff, FlaskConical, History, Layers3, Menu, MessageSquare, MessageSquarePlus, Pencil, Plus, RotateCcw, Send, Settings, Settings2, Sparkles, Square, Trash2, Wrench } from 'lucide-react'
+import { ArrowDown, ArrowUp, ChevronRight, Ellipsis, Eye, EyeOff, FlaskConical, History, Layers3, Menu, MessageSquarePlus, Pencil, Plus, RotateCcw, Send, Settings, Settings2, Sparkles, Square, Trash2, Wrench, X } from 'lucide-react'
 import type { ChatCommand, ContextItem, CustomEntry, Entity, MessageEntry, ModuleEntry, ModuleInstance, ModuleMode, Session, VariableBinding, RunSummary } from '@chatsupi/core/chat-contracts'
 import { Button } from '../components/ui/button'
 import { App as ProbeApp } from '../App'
@@ -96,20 +96,19 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
   const canConnect = session && (state.hasCredential || (state.sessionModel?.provider.kind === 'openai-compatible' && state.sessionModel.provider.authMode === 'none'))
   const background = state.global.appearance?.background
   return <div className={`workspace ${background ? 'has-background' : ''}`} style={background ? { '--workspace-image': `url("${imageUrl(background)}")` } as CSSProperties : undefined}>
-    <header className="workspace-header">
-      <button className="icon-button mobile-navigation" aria-label="打开导航" onClick={() => setNavigationOpen(!navigationOpen)}><Menu size={20} /></button>
-      <div className="flex items-center gap-3"><img className="logo-mark" src="./app-icon.png" alt="ChatsuPi 图标" width={40} height={40} /><h1 className="font-semibold">ChatsuPi</h1></div>
-      <div className="ml-auto flex flex-wrap items-center gap-2">
-        <button className="header-button" aria-label="全局设置" title="全局设置" onClick={() => setEditor({ kind: 'global' })}><Settings2 size={16} aria-hidden="true" /><span>全局设置</span></button>
-        {window.chatsupi.available && <button className="header-button" aria-label="技术验证台" onClick={openProbe}><FlaskConical size={16} aria-hidden="true" /><span>技术验证台</span></button>}
-      </div>
-    </header>
     <div className="workspace-body">
-      <nav className={`navigation-panel ${navigationOpen ? 'is-open' : ''}`} aria-label="实体和会话">
-        <Button className="w-full" onClick={() => setEditor({ kind: 'create' })}><Plus size={16} />新建实体</Button>
-        <Button className="secondary-button mt-2 w-full" onClick={() => setEditor({ kind: 'presets' })}>管理预设</Button>
-        <p className="hint mb-2 mt-6">你的对话实体</p>
-        {state.entities.map((item) => <section key={item.id} className="mb-4">
+      <nav id="workspace-navigation" className={`navigation-panel ${navigationOpen ? 'is-open' : ''}`} aria-label="实体和会话">
+        <header className="navigation-header">
+          <div className="workspace-brand"><img className="logo-mark" src="./app-icon.png" alt="ChatsuPi 图标" width={28} height={28} /><h1>ChatsuPi</h1></div>
+          <button className="icon-button mobile-navigation" aria-label="关闭导航" onClick={() => setNavigationOpen(false)}><X size={16} aria-hidden="true" /></button>
+        </header>
+        <div className="navigation-content">
+        <div className="navigation-create">
+          <button className="navigation-create-button" onClick={() => setEditor({ kind: 'create' })}><Plus size={13} aria-hidden="true" />新建实体</button>
+          <button className="navigation-action" onClick={() => setEditor({ kind: 'presets' })}>管理预设</button>
+        </div>
+        <p className="hint navigation-label">你的对话实体</p>
+        {state.entities.map((item) => <section key={item.id} className="entity-group">
           <div className={`entity-row ${entity?.id === item.id ? 'selected' : ''}`}>
             <button className="entity-button" aria-label={item.name} onClick={() => {
               setEntityId(item.id); choose(state.sessions.find((session) => session.entityId === item.id)?.id ?? null)
@@ -119,33 +118,44 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
               setEditor({ kind: 'delete', target: { kind: 'entity', entity: item, sessions: related } })
             }}><Trash2 size={13} /></button>
           </div>
-          <div className="ml-3 mt-1 border-l border-border pl-3">{state.sessions.filter((session) => session.entityId === item.id).map((summary) => <div className={`session-row ${session?.id === summary.id ? 'selected' : ''}`} key={summary.id}>
-            <button className="session-link" onClick={() => { setEntityId(item.id); choose(summary.id) }}><MessageSquare size={13} /><span className="truncate">{summary.title}</span>{state.active.some((run) => run.sessionId === summary.id) && <span className="activity-dot" />}</button>
+          <div className="session-list">{state.sessions.filter((session) => session.entityId === item.id).map((summary) => <div className={`session-row ${session?.id === summary.id ? 'selected' : ''}`} key={summary.id}>
+            <button className="session-link" aria-current={session?.id === summary.id ? 'page' : undefined} onClick={() => { setEntityId(item.id); choose(summary.id) }}><span className="truncate">{summary.title}</span>{state.active.some((run) => run.sessionId === summary.id) && <span className="activity-dot" />}</button>
             <button className="icon-button navigation-delete" aria-label={`删除会话${summary.title}`} disabled={busy || state.active.some((run) => run.sessionId === summary.id)} onClick={() => {
               setEditor({ kind: 'delete', target: { kind: 'session', session: summary } })
             }}><Trash2 size={13} /></button>
           </div>)}</div>
         </section>)}
         {!state.entities.length && <p className="hint mt-4">从预设创建后，指令与资料都可以继续增删和独立配置。</p>}
-        {entity && <div className="mt-auto flex flex-col gap-2 pt-4">
-          <Button className="secondary-button" disabled={busy} onClick={() => send({ type: 'session.create', entityId: entity.id, title: `对话 ${state.sessions.filter((session) => session.entityId === entity.id).length + 1}` })}><Plus size={15} />新建会话</Button>
-          <Button className="secondary-button" onClick={() => setEditor({ kind: 'entity', entity })}>配置模块</Button>
+        {entity && <div className="navigation-entity-actions">
+          <button className="navigation-action" disabled={busy} onClick={() => send({ type: 'session.create', entityId: entity.id, title: `对话 ${state.sessions.filter((session) => session.entityId === entity.id).length + 1}` })}><Plus size={12} aria-hidden="true" />新建会话</button>
+          <button className="navigation-action" onClick={() => setEditor({ kind: 'entity', entity })}><Settings size={12} aria-hidden="true" />配置模块</button>
         </div>}
+        </div>
+        <footer className="navigation-footer">
+          <button className="navigation-action" aria-label="全局设置" title="全局设置" onClick={() => setEditor({ kind: 'global' })}><Settings2 size={12} aria-hidden="true" /><span>全局设置</span></button>
+          {window.chatsupi.available && <button className="navigation-action" aria-label="技术验证台" onClick={openProbe}><FlaskConical size={12} aria-hidden="true" /><span>技术验证台</span></button>}
+        </footer>
       </nav>
       <main className="chat-panel">
+        {!session && <header className="welcome-toolbar">
+          <button className="icon-button mobile-navigation" aria-label="打开导航" aria-expanded={navigationOpen} aria-controls="workspace-navigation" onClick={() => setNavigationOpen(!navigationOpen)}><Menu size={16} aria-hidden="true" /></button>
+          <div className="workspace-brand"><img className="logo-mark" src="./app-icon.png" alt="ChatsuPi 图标" width={28} height={28} /><h1>ChatsuPi</h1></div>
+        </header>}
         {error && <p role="alert" className="error-box mx-4 mt-3">{error}</p>}
         {session ? <>
-          <header className="chat-header"><div className="chat-identity"><EntityAvatar entity={entity!} className="header-avatar" /><div className="min-w-0">
+          <header className="chat-header">
+            <button className="icon-button mobile-navigation" aria-label="打开导航" aria-expanded={navigationOpen} aria-controls="workspace-navigation" onClick={() => setNavigationOpen(!navigationOpen)}><Menu size={16} aria-hidden="true" /></button>
+            <div className="chat-identity"><EntityAvatar entity={entity!} className="header-avatar" /><div className="min-w-0">
             <div className="chat-title-row"><h2 className="truncate font-semibold">{entity?.name} <span className="font-normal text-muted-foreground">/ {session.title}</span></h2>
-              <button type="button" className="icon-button session-settings-button" aria-label="会话设置" title="会话设置" aria-haspopup="dialog" onClick={() => setEditor({ kind: 'session-settings' })}><Settings size={16} aria-hidden="true" /></button>
+              <button type="button" className="icon-button session-settings-button" aria-label="会话设置" title="会话设置" aria-haspopup="dialog" onClick={() => setEditor({ kind: 'session-settings' })}><Settings size={14} aria-hidden="true" /></button>
             </div>
             <p className="chat-model hint truncate" title={state.sessionModel!.provider.modelId}>模型：{state.sessionModel!.provider.modelId}</p>
           </div></div>
             <div className="chat-header-actions" role="group" aria-label="会话操作">
-              <button type="button" className="chat-tool-button" aria-haspopup="dialog" disabled={busy || active?.result.kind === 'replace'} onClick={() => setEditor({ kind: 'message', session, messageId: null })}><MessageSquarePlus size={15} aria-hidden="true" /><span>插入消息</span></button>
-              <button type="button" className="chat-tool-button" aria-haspopup="dialog" onClick={() => setEditor({ kind: 'snapshots' })}><History size={15} aria-hidden="true" /><span>历史请求</span></button>
-              <button type="button" className="chat-tool-button" aria-haspopup="dialog" onClick={() => setEditor({ kind: 'tools' })}><Wrench size={15} aria-hidden="true" /><span>工具 · {state.tools.filter((tool) => tool.enabled && !tool.issue).length}</span></button>
-              <button type="button" className="chat-tool-button" aria-expanded={contextOpen} onClick={() => setContextOpen(!contextOpen)}><Layers3 size={15} aria-hidden="true" /><span>上下文</span></button>
+              <button type="button" className="chat-tool-button" aria-haspopup="dialog" disabled={busy || active?.result.kind === 'replace'} onClick={() => setEditor({ kind: 'message', session, messageId: null })}><MessageSquarePlus size={12} aria-hidden="true" /><span>插入消息</span></button>
+              <button type="button" className="chat-tool-button" aria-haspopup="dialog" onClick={() => setEditor({ kind: 'snapshots' })}><History size={12} aria-hidden="true" /><span>历史请求</span></button>
+              <button type="button" className="chat-tool-button" aria-haspopup="dialog" onClick={() => setEditor({ kind: 'tools' })}><Wrench size={12} aria-hidden="true" /><span>工具 · {state.tools.filter((tool) => tool.enabled && !tool.issue).length}</span></button>
+              <button type="button" className="chat-tool-button" aria-expanded={contextOpen} onClick={() => setContextOpen(!contextOpen)}><Layers3 size={12} aria-hidden="true" /><span>上下文</span></button>
             </div>
           </header>
           <div ref={scroll} className="message-list" onScroll={() => { const el = scroll.current!; follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 72 }}>
@@ -195,17 +205,19 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
           <footer className="composer">
             {state.tools.filter((tool) => tool.enabled && tool.issue).map((tool) => <p className="hint mb-2" key={tool.key}>{tool.label}未配置，不会声明给模型：{tool.issue}</p>)}
             {!canConnect && <p className="hint mb-2">先在全局设置中配置模型连接凭据，或为连接明确选择无需鉴权。本会话只选择全局模型。</p>}
-            <textarea aria-label="输入消息" rows={3} placeholder="输入消息，Enter 提交，Shift+Enter 换行" value={draft}
+            <div className="composer-shell">
+            <textarea aria-label="输入消息" rows={2} placeholder="输入消息，Enter 提交，Shift+Enter 换行" value={draft}
               onChange={(event) => setDrafts({ ...drafts, [session.id]: event.target.value })}
               onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }}
               onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && !composing.current) {
                 event.preventDefault(); if (!busy && !active && !editor && canConnect) void submit()
               } }} />
             <div className="composer-toolbar"><ContextUsage state={state} /><div className="composer-actions">
-              {!active && state.generation.retry && <Button className="secondary-button" disabled={busy || !!editor || !canConnect} onClick={() => send({ type: 'retry', sessionId: session.id, version: session.version, runId: state.generation.retry!.runId })}><RotateCcw size={15} />重试</Button>}
+              {!active && state.generation.retry && <Button className="secondary-button" disabled={busy || !!editor || !canConnect} onClick={() => send({ type: 'retry', sessionId: session.id, version: session.version, runId: state.generation.retry!.runId })}><RotateCcw size={12} />重试</Button>}
               {active
-              ? <Button disabled={busy} onClick={() => send({ type: 'stop', sessionId: session.id, runId: active.runId })}><Square size={15} />停止生成</Button>
-              : <Button disabled={busy || !!editor || !canConnect} onClick={() => void submit()}>{hasDraft ? <><Send size={15} />发送</> : <><Sparkles size={15} />生成回复</>}</Button>}</div></div>
+              ? <Button disabled={busy} onClick={() => send({ type: 'stop', sessionId: session.id, runId: active.runId })}><Square size={12} />停止生成</Button>
+              : <Button disabled={busy || !!editor || !canConnect} onClick={() => void submit()}>{hasDraft ? <><Send size={12} />发送</> : <><Sparkles size={12} />生成回复</>}</Button>}</div></div>
+            </div>
           </footer>
         </> : <div className="welcome"><img className="welcome-icon" src="./app-icon.png" alt="" width={88} height={88} /><h2>你的对话，由你决定</h2><p>把指令、角色、人设和资料组合成自己的对话实体。<br />直接编辑消息与上下文，保留每一次真实请求。</p><Button onClick={() => setEditor({ kind: 'create' })}><Plus size={16} />创建第一个实体</Button></div>}
       </main>

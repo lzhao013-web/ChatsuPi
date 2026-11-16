@@ -90,7 +90,7 @@ test('暖橙主题与局部毛玻璃在三种窗口下可读，减少透明效�
     const primary = page.getByRole('button', { name: '生成回复', exact: true })
     await readable(primary, primary)
     const secondary = page.getByRole('button', { name: '管理预设', exact: true })
-    await readable(secondary, secondary)
+    await readableGlass(secondary, page.getByRole('navigation'))
     const composer = page.getByLabel('输入消息')
     const selectedRows: [Locator, Locator][] = [
       [page.getByRole('button', { name: '暖橙助手', exact: true }), page.getByRole('button', { name: '删除实体暖橙助手', exact: true })],
@@ -98,21 +98,24 @@ test('暖橙主题与局部毛玻璃在三种窗口下可读，减少透明效�
     ]
     for (const [label, remove] of selectedRows) {
       const row = label.locator('..')
+      const entityRow = await row.evaluate((element) => element.classList.contains('entity-row'))
+      const rowBackground = entityRow ? 'rgba(0, 0, 0, 0)' : 'rgb(249, 234, 215)'
       await composer.focus()
       await page.getByRole('heading', { name: 'ChatsuPi', exact: true }).hover()
       await expect(remove).toHaveCSS('opacity', '0')
       await expect(remove).toHaveCSS('pointer-events', 'none')
-      await expect(row).toHaveCSS('background-color', 'rgb(247, 223, 189)')
+      await expect(row).toHaveCSS('background-color', rowBackground)
       await expect(label).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
       await label.hover()
-      await expect(row).toHaveCSS('background-color', 'rgb(247, 223, 189)')
+      await expect(row).toHaveCSS('background-color', rowBackground)
       await expect(remove).toHaveCSS('opacity', '1')
       await expect(remove).toHaveCSS('pointer-events', 'auto')
       await expect(remove).toHaveCSS('color', 'rgb(143, 125, 107)')
       await expect(remove).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
-      await readable(label, row)
+      if (entityRow) await readableGlass(label, page.getByRole('navigation'))
+      else await readable(label, row)
       const iconColor = await remove.evaluate((element) => getComputedStyle(element).color)
-      const selectionColor = await row.evaluate((element) => getComputedStyle(element).backgroundColor)
+      const selectionColor = entityRow ? 'rgb(255, 253, 249)' : await row.evaluate((element) => getComputedStyle(element).backgroundColor)
       expect(contrastRatio(iconColor, selectionColor)).toBeGreaterThanOrEqual(3)
       await remove.hover()
       await expect(remove).toHaveCSS('color', 'rgb(160, 53, 46)')
@@ -131,17 +134,20 @@ test('暖橙主题与局部毛玻璃在三种窗口下可读，减少透明效�
       await expect(remove).toHaveCSS('opacity', '0')
       await expect(remove).toHaveCSS('pointer-events', 'none')
     }
-    await readable(composer, composer, '::placeholder')
-    const inputColors = await composer.evaluate((element) => {
+    const shell = page.locator('.composer-shell')
+    await readable(composer, shell, '::placeholder')
+    await expect(composer).toHaveCSS('border-width', '0px')
+    await expect(composer).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    const inputColors = await shell.evaluate((element) => {
       const style = getComputedStyle(element)
       return { border: style.borderTopColor, background: style.backgroundColor }
     })
     expect(contrastRatio(inputColors.border, inputColors.background)).toBeGreaterThanOrEqual(3)
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1280, 800))
+    await page.setViewportSize({ width: 1280, height: 800 })
     await expect.poll(() => page.evaluate(() => innerWidth)).toBeGreaterThanOrEqual(1200)
-    const header = page.locator('.workspace-header'), navigation = page.getByRole('navigation')
+    const navigation = page.getByRole('navigation')
     const context = page.getByRole('complementary', { name: '会话上下文' })
-    await glassSurface(header)
     await glassSurface(navigation)
     const decoration = await page.locator('.workspace').evaluate((element) => {
       const style = getComputedStyle(element, '::before')
@@ -155,19 +161,19 @@ test('暖橙主题与局部毛玻璃在三种窗口下可读，减少透明效�
     await expect(context).toBeVisible()
     await glassSurface(context)
     await captureWindow(app, test.info().outputPath('warm-workspace.png'))
-    const solid = await page.addStyleTag({ content: '.workspace-header, .navigation-panel, .context-panel { background: var(--surface) !important; backdrop-filter: none !important; }' })
+    const solid = await page.addStyleTag({ content: '.navigation-panel, .context-panel { background: var(--surface) !important; backdrop-filter: none !important; }' })
     await captureWindow(app, test.info().outputPath('glass-solid-comparison.png'))
     await solid.evaluate((element) => { element.parentNode!.removeChild(element) })
 
     const pattern = await page.addStyleTag({ content: '.workspace::before { background: repeating-linear-gradient(120deg, #cda577 0 18px, #fff8ec 18px 36px); }' })
-    await readableGlass(header.getByRole('button', { name: '全局设置', exact: true }), header)
+    await readableGlass(navigation.getByRole('button', { name: '全局设置', exact: true }), navigation)
     await readableGlass(navigation.getByText('你的对话实体', { exact: true }), navigation)
     await readableGlass(context.locator('.hint').first(), context)
     await captureWindow(app, test.info().outputPath('glass-pattern-1280.png'))
     const cdp = await page.context().newCDPSession(page)
     await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }] })
     expect(await page.evaluate(() => matchMedia('(prefers-reduced-transparency: reduce)').matches)).toBe(true)
-    for (const surface of [header, navigation, context, page.locator('.chat-header'), page.locator('.composer')]) {
+    for (const surface of [navigation, context, page.locator('.chat-header'), shell]) {
       await expect(surface).toHaveCSS('backdrop-filter', 'none')
       await expect(surface).toHaveCSS('background-color', 'rgb(255, 253, 249)')
     }
@@ -195,6 +201,7 @@ test('暖橙主题与局部毛玻璃在三种窗口下可读，减少透明效�
     await editor.getByRole('button', { name: '取消', exact: true }).click()
 
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(800, 720))
+    await page.setViewportSize({ width: 800, height: 720 })
     await expect.poll(() => page.evaluate(() => innerWidth)).toBe(800)
     await page.getByRole('button', { name: '上下文', exact: true }).click()
     await expect(context).toHaveCSS('position', 'absolute')
@@ -206,6 +213,7 @@ test('暖橙主题与局部毛玻璃在三种窗口下可读，减少透明效�
     await page.getByRole('button', { name: '关闭上下文' }).click()
 
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(480, 640))
+    await page.setViewportSize({ width: 480, height: 640 })
     await expect.poll(() => page.evaluate(() => window.innerWidth)).toBeLessThanOrEqual(480)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
     await page.getByRole('button', { name: '打开导航', exact: true }).click()
@@ -223,6 +231,7 @@ test('暖橙主题与局部毛玻璃在三种窗口下可读，减少透明效�
     await page.getByRole('button', { name: '关闭上下文' }).click()
 
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1280, 840))
+    await page.setViewportSize({ width: 1280, height: 840 })
     await expect.poll(() => page.evaluate(() => window.innerWidth)).toBeGreaterThanOrEqual(1200)
     await page.getByRole('button', { name: '技术验证台', exact: true }).click()
     await expect(page.getByRole('heading', { name: '技术验证台', exact: true })).toBeVisible()
