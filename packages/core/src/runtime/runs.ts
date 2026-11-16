@@ -59,11 +59,8 @@ export class RunService {
     const targetId = operation.result.kind === 'replace' ? operation.result.messageId : null
     const replyId = targetId ?? (intent.type === 'retry' && latest.replyId && latest.outputMessageId === null ? latest.replyId : randomUUID())
     const afterMessageId = session.messages.at(-1)?.id ?? null
-    const previous = operation.trigger === 'retry' ? operation.retriedRunId : targetId ? session.messages.find((message) => message.id === targetId)?.runId : null
     const groups = toolStore.groups(session.id)
-    const hasPreviousTools = (previous && toolStore.hasCalls(previous)) || toolStore.hasReplyCalls(replyId)
-    const allowTools = !hasPreviousTools || (('allowTools' in intent) && intent.allowTools === true)
-    if (allowTools && hasPreviousTools && ((previous && toolStore.hasCalls(previous, true)) || toolStore.hasReplyCalls(replyId, true))) throw new Error('先前工具结果未知，请核实后以新消息明确发起新操作')
+    const allowTools = !('allowTools' in intent) || intent.allowTools !== false
     const resolvedTools = allowTools ? resolveTools(entity, session, registry).filter((item) => item.info.enabled && !item.info.issue) : []
     const compiled = compileContext(entity, session, registry, operation.result, groups)
     const messages = toPiMessages(compiled.messages, prepared.model)

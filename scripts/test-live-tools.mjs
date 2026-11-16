@@ -58,7 +58,7 @@ try {
     if (scenario.name === 'file') {
       assert(success, '真实文件工具往返未通过'); assert(run.text.includes(token), '没有返回读取到的代号')
       const target = state.session.messages.at(-1)
-      const replacement = await command({ type: 'regenerate', sessionId: id, version: state.session.version, messageId: target.id })
+      const replacement = await command({ type: 'regenerate', sessionId: id, version: state.session.version, messageId: target.id, allowTools: false })
       await expect.poll(async () => (await load(id)).runs.find((item) => item.id === replacement.id)?.status, { timeout: 90_000, intervals: [150, 350, 500] }).not.toBe('running')
       const updated = await load(id), replaced = updated.runs.find((item) => item.id === replacement.id)
       assert.equal(replaced.status, 'succeeded'); assert(replaced.text.includes(token)); assert.equal(updated.toolCalls.length, state.toolCalls.length)

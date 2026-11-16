@@ -34,7 +34,6 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
   const [entityId, setEntityId] = useState<string | null>(null)
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [contextOpen, setContextOpen] = useState(false)
-  const [allowTools, setAllowTools] = useState(false)
   const [navigationOpen, setNavigationOpen] = useState(false)
   const scroll = useRef<HTMLDivElement>(null)
   const follow = useRef(true)
@@ -45,9 +44,8 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
   const lockedMessage = (id: string | undefined) => !!id && (active?.userMessageId === id || (active?.result.kind === 'replace' && active.result.messageId === id))
   const live = session && active && progress[session.id]?.runId === active.runId ? progress[session.id].text : active?.text ?? ''
   useEffect(() => { if (follow.current && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight }, [session?.messages.length, live, session?.id, state?.toolCalls, state?.runSteps, state?.executions])
-  const repeat = (command: ChatCommand) => { send(command); setAllowTools(false) }
   const perform = async (command: ChatCommand): Promise<void> => { await execute(command) }
-  const choose = (id: string | null) => { setAllowTools(false); follow.current = true; setNavigationOpen(false); void select(id).catch((cause: unknown) => setError(cause instanceof Error ? cause.message : '读取失败')) }
+  const choose = (id: string | null) => { follow.current = true; setNavigationOpen(false); void select(id).catch((cause: unknown) => setError(cause instanceof Error ? cause.message : '读取失败')) }
   const submit = async () => {
     if (!session) return
     const text = drafts[session.id] ?? ''
@@ -151,7 +149,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
                   <button disabled={busy || locked} className="text-button" onClick={() => send({ type: 'message.save', sessionId: session.id, version: session.version, messageId: message.id, text: message.text, role, enabled: !entry.enabled })}>{entry.enabled ? '排除上下文' : '参与上下文'}</button>
                   <button disabled={busy || locked || index === 0 || lockedMessage(session.messages[index - 1]?.id)} className="icon-button" aria-label="上移消息" onClick={() => send({ type: 'message.move', sessionId: session.id, version: session.version, messageId: message.id, direction: 'up' })}><ArrowUp size={13} /></button>
                   <button disabled={busy || locked || index === session.messages.length - 1 || lockedMessage(session.messages[index + 1]?.id)} className="icon-button" aria-label="下移消息" onClick={() => send({ type: 'message.move', sessionId: session.id, version: session.version, messageId: message.id, direction: 'down' })}><ArrowDown size={13} /></button>
-                  {state.generation.regenerate?.messageId === message.id && <button className="text-button" disabled={busy || !!active || !!editor || !canConnect} onClick={() => repeat({ type: 'regenerate', sessionId: session.id, version: session.version, messageId: message.id, allowTools })}>重新生成</button>}
+                  {state.generation.regenerate?.messageId === message.id && <button className="text-button" disabled={busy || !!active || !!editor || !canConnect} onClick={() => send({ type: 'regenerate', sessionId: session.id, version: session.version, messageId: message.id })}>重新生成</button>}
                   <button disabled={busy || locked} className="icon-button" aria-label="删除消息" onClick={() => { if (confirm('删除这条消息？对应工具历史将自动排除上下文，原始执行记录和过去的请求快照仍保留。')) send({ type: 'message.delete', sessionId: session.id, version: session.version, messageId: message.id }) }}><Trash2 size={13} /></button>
                 </div>
               </article>
@@ -160,8 +158,6 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
           </div>
           <footer className="composer">
             {state.tools.filter((tool) => tool.enabled && tool.issue).map((tool) => <p className="hint mb-2" key={tool.key}>{tool.label}未配置，不会声明给模型：{tool.issue}</p>)}
-            {!!state.toolCalls.length && <label className="check-label mb-2"><input type="checkbox" checked={allowTools} disabled={!!active} onChange={(event) => setAllowTools(event.target.checked)} />下次重试或重新生成允许重新调用工具（可能再次读取、传输或收费）</label>}
-            {!!state.toolCalls.length && <p className="hint mb-2">默认仅生成回答，不重做已有工具操作。结果未知时请先核实。</p>}
             {!canConnect && <p className="hint mb-2">先在全局设置中配置模型连接凭据，或为连接明确选择无需鉴权。本会话只选择全局模型。</p>}
             <textarea aria-label="输入消息" rows={3} placeholder="输入消息，Enter 发送，Shift+Enter 换行" value={drafts[session.id] ?? ''}
               onChange={(event) => setDrafts({ ...drafts, [session.id]: event.target.value })}
@@ -172,7 +168,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
             <div className="mt-2 flex flex-wrap items-center justify-between gap-3"><p className="hint">按已保存上下文生成 · 未发送文字仅由“发送”提交</p><div className="flex flex-wrap gap-2">
               {!active && <>
                 <Button className="secondary-button" disabled={busy || !!editor || !canConnect} onClick={() => send({ type: 'generate', sessionId: session.id, version: session.version })}><Sparkles size={15} />生成回复</Button>
-                {state.generation.retry && <Button className="secondary-button" disabled={busy || !!editor || !canConnect} onClick={() => repeat({ type: 'retry', sessionId: session.id, version: session.version, runId: state.generation.retry!.runId, allowTools })}><RotateCcw size={15} />重试</Button>}
+                {state.generation.retry && <Button className="secondary-button" disabled={busy || !!editor || !canConnect} onClick={() => send({ type: 'retry', sessionId: session.id, version: session.version, runId: state.generation.retry!.runId })}><RotateCcw size={15} />重试</Button>}
               </>}{active
               ? <Button disabled={busy} onClick={() => send({ type: 'stop', sessionId: session.id, runId: active.runId })}><Square size={15} />停止生成</Button>
               : <Button disabled={busy || !!editor || !canConnect || !drafts[session.id]?.trim()} onClick={() => void submit()}><Send size={15} />发送</Button>}</div></div>

@@ -118,7 +118,7 @@ test('同一回复的多轮与批量工具按生成步骤排列，中间说明�
 test('重新生成失败和重试保留同一回复身份，旧调用按历史尝试展示', async () => {
   const { id } = await setup(), initial = await runWithApproval(id), message = initial.session!.messages.at(-1)!
   responsePlan = ['tool', 'failure']
-  const result = await edit(id, { type: 'regenerate', messageId: message.id, allowTools: true }); if (result.kind !== 'run') throw new Error('没有运行')
+  const result = await edit(id, { type: 'regenerate', messageId: message.id }); if (result.kind !== 'run') throw new Error('没有运行')
   const call = await waiting(id)
   await command({ type: 'tool.approve', sessionId: id, runId: result.id, callId: call.callId, allow: true, remember: false })
   const failed = await finish(id, result.id)
@@ -132,13 +132,18 @@ test('重新生成失败和重试保留同一回复身份，旧调用按历史�
   await expect(owner.getByTestId('tool-call')).toHaveCount(2)
   await owner.getByText('历史尝试 1 · 发送 · 成功 · 当前正文来源', { exact: true }).click()
   await expect(owner.locator(`[data-testid="tool-call"][data-run-id="${initial.runs[0].id}"]`)).toBeVisible()
-  responsePlan = ['answer']
-  const retry = await edit(id, { type: 'retry', runId: result.id }); if (retry.kind !== 'run') throw new Error('没有运行')
-  const final = await finish(id, retry.id)
+  await expect(page.getByRole('checkbox', { name: /下次重试或重新生成/ })).toHaveCount(0)
+  responsePlan = ['tool', 'answer']
+  await page.getByRole('button', { name: '重试', exact: true }).click()
+  const retryCall = await waiting(id)
+  await page.getByRole('button', { name: '允许这次调用', exact: true }).click()
+  const final = await finish(id, retryCall.runId)
   expect(final.session!.messages.at(-1)!.id).toBe(message.id)
   expect(final.executions.every((run) => run.replyId === message.id)).toBe(true)
-  expect(final.toolCalls).toEqual(failed.toolCalls)
-  await expect(owner.getByText('执行过程 · 2 次调用 · 3 次尝试', { exact: true })).toBeVisible()
+  expect(final.toolCalls.slice(0, 2)).toEqual(failed.toolCalls)
+  expect(final.toolCalls.at(-1)).toMatchObject({ runId: retryCall.runId, status: 'succeeded' })
+  await expect(owner.getByText('执行过程 · 3 次调用 · 3 次尝试', { exact: true })).toBeVisible()
+  await captureWindow(app, test.info().outputPath('retry-tools-no-toggle.png'))
 })
 
 test('无正文的直接生成取消保留执行卡片，重试复用身份且不插入虚构上下文', async () => {
@@ -224,7 +229,7 @@ test('可单独删除完整工具历史，其他组和执行记录保留，取�
   expect((await load(id)).toolGroups).toEqual([second])
   const regenerated = await edit(id, { type: 'regenerate', messageId: before.session!.messages.at(-1)!.id }); if (regenerated.kind !== 'run') throw new Error('没有运行')
   expect((await finish(id, regenerated.id)).runs[0].status).toBe('succeeded')
-  expect(requests.at(-1)?.tools ?? []).toHaveLength(0)
+  expect(requests.at(-1)?.tools).toHaveLength(3)
   expect(requests.at(-1)?.messages.filter((message) => message.role === 'tool')).toHaveLength(2)
   const firstCall = first.messages.find((message) => message.role === 'toolResult')!
   if (firstCall.role !== 'toolResult') throw new Error('缺少工具结果')
@@ -255,7 +260,7 @@ test('已有失效位置直接显示并允许删除，恢复发送且不改写�
   expect(requests.at(-1)?.messages.some((message) => message.role === 'tool')).toBe(false)
 })
 
-test('删除历史拒绝跨会话、过期版本和运行中修改，删除后仍保留未知结果保护', async () => {
+test('删除历史拒绝跨会话、过期版本和运行中修改，未知执行记录保留且可显式仅生成回答', async () => {
   const { id, entity } = await setup(), before = await runWithApproval(id), group = before.toolGroups[0]
   const other = await command({ type: 'session.create', entityId: entity.id, title: '其他会话' }); if (other.kind !== 'session') throw new Error('缺少会话')
   await expect(edit(other.id, { type: 'tool.group.delete', groupId: group.id })).rejects.toThrow('工具历史不属于此会话')
@@ -274,10 +279,10 @@ test('删除历史拒绝跨会话、过期版本和运行中修改，删除后�
   const deleted = await load(id)
   expect(deleted.toolGroups).toHaveLength(0)
   await expect(edit(id, { type: 'tool.group.delete', groupId: group.id })).rejects.toThrow('工具历史不属于此会话或已删除')
-  await expect(edit(id, { type: 'regenerate', messageId: before.session!.messages.at(-1)!.id, allowTools: true })).rejects.toThrow('先前工具结果未知')
+  expect(deleted.toolCalls.some((call) => call.status === 'unknown')).toBe(true)
   expect((await load(id)).session!.version).toBe(deleted.session!.version)
   const count = requests.length
-  const run = await edit(id, { type: 'regenerate', messageId: before.session!.messages.at(-1)!.id }); if (run.kind !== 'run') throw new Error('没有运行')
+  const run = await edit(id, { type: 'regenerate', messageId: before.session!.messages.at(-1)!.id, allowTools: false }); if (run.kind !== 'run') throw new Error('没有运行')
   expect((await finish(id, run.id)).runs[0].status).toBe('succeeded')
   expect(requests).toHaveLength(count + 1); expect(requests.at(-1)?.tools ?? []).toHaveLength(0)
 })
@@ -305,7 +310,7 @@ test('早期工具归属保留，历史请求可翻到 20 次之外', async () =
   await captureWindow(app, test.info().outputPath('history-pagination.png'))
 })
 
-test('重新生成的重执行保护不依赖上下文位置，旧尝试结果未知时仍阻止重做', async () => {
+test('重新生成正常提供工具，旧尝试未知时也能重新读取并按原授权执行', async () => {
   const { id } = await setup(), first = await runWithApproval(id), replyId = first.session!.messages.at(-1)!.id
   const regenerate = async () => {
     const run = await edit(id, { type: 'regenerate', messageId: replyId }); if (run.kind !== 'run') throw new Error('没有运行')
@@ -314,13 +319,22 @@ test('重新生成的重执行保护不依赖上下文位置，旧尝试结果�
   await regenerate()
   await edit(id, { type: 'tool.group', groupId: first.toolGroups[0].id, enabled: true, beforeMessageId: first.session!.messages[0].id })
   const next = await regenerate()
-  expect(requests.at(-1)?.tools ?? []).toHaveLength(0); expect(next.toolCalls).toHaveLength(1)
+  expect(requests.at(-1)?.tools).toHaveLength(3); expect(next.toolCalls).toHaveLength(1)
   await app.close()
   const changed = spawnSync(createRequire(import.meta.url)('electron'), [resolve('tests/fixtures/mutate-tool-profile.mjs'), profile, 'unknown', first.runs[0].id], { encoding: 'utf8', timeout: 30_000, windowsHide: true, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } })
   expect(changed.status, changed.stderr).toBe(0)
   await launch()
-  await expect(edit(id, { type: 'regenerate', messageId: replyId, allowTools: true })).rejects.toThrow('先前工具结果未知')
-  expect(requests).toHaveLength(4)
+  await page.getByRole('button', { name: '工具验收会话', exact: true }).click()
+  responsePlan = ['tool', 'answer']
+  await page.getByRole('button', { name: '重新生成', exact: true }).click()
+  const call = await waiting(id)
+  await page.getByRole('button', { name: '允许这次调用', exact: true }).click()
+  const final = await finish(id, call.runId)
+  expect(final.runs[0].status).toBe('succeeded')
+  expect(final.toolCalls[0].status).toBe('unknown')
+  expect(final.toolCalls.at(-1)?.status).toBe('succeeded')
+  expect(final.session!.messages.at(-1)!.id).toBe(replyId)
+  expect(requests).toHaveLength(6)
 })
 
 test('v8 迁移从冻结输入恢复被重新生成覆盖的旧工具归属，不改写原请求', async () => {
@@ -370,7 +384,7 @@ for (const preset of ['assistant', 'rp']) test(`${preset} 复用文件工具、�
   const regen = await edit(id, { type: 'regenerate', messageId: target.id }); if (regen.kind !== 'run') throw new Error('运行创建失败')
   const updated = await finish(id, regen.id)
   expect(updated.runs[0].status).toBe('succeeded'); expect(updated.toolCalls).toHaveLength(1)
-  expect(requests.at(-1)?.tools ?? []).toHaveLength(0)
+  expect(requests.at(-1)?.tools).toHaveLength(3)
   expect(requests.at(-1)?.messages.some((message) => message.role === 'tool')).toBe(true)
   expect(updated.session!.messages.at(-1)!.id).toBe(target.id)
   await app.close(); await launch()
@@ -443,7 +457,7 @@ test('取消授权等待释放运行锁，撤销授权不影响其他会话', as
   expect((await load(other.id)).toolGrants).toHaveLength(0)
   await expect(command({ type: 'tool.approve', sessionId: other.id, runId: call.runId, callId: call.callId, allow: true, remember: true })).rejects.toThrow()
 })
-test('最终模型失败不丢工具结果，连续重试不重新执行', async () => {
+test('最终模型失败不丢工具结果，连续重试可复用结果且仍提供工具', async () => {
   const { id } = await setup(); failure = true
   let result = await runWithApproval(id)
   expect(result.runs[0].status).toBe('failed'); expect(result.toolCalls[0].status).toBe('succeeded')
@@ -453,7 +467,7 @@ test('最终模型失败不丢工具结果，连续重试不重新执行', async
     const run = await edit(id, { type: 'retry', runId: result.runs[0].id }); if (run.kind !== 'run') throw new Error('无运行')
     result = await finish(id, run.id)
     expect(result.runs[0].status).toBe('failed'); expect(result.toolCalls).toHaveLength(1)
-    expect(requests.at(-1)?.tools ?? []).toHaveLength(0)
+    expect(requests.at(-1)?.tools).toHaveLength(3)
   }
   failure = false
   const run = await edit(id, { type: 'retry', runId: result.runs[0].id }); if (run.kind !== 'run') throw new Error('无运行')

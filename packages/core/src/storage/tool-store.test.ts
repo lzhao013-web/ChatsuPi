@@ -39,7 +39,6 @@ describe('工具上下文历史的排除和删除', () => {
       expect(store.groups('session')).toEqual([...[original, replacement, anchored, legacy].map((group) => ({ ...group, enabled: false })), unrelated])
       expect(store.groups('other')).toEqual([otherSession])
       expect(store.calls('session')).toEqual(calls)
-      expect(store.hasReplyCalls('reply', true)).toBe(true)
     } finally { db.close() }
   })
 
@@ -52,7 +51,7 @@ describe('工具上下文历史的排除和删除', () => {
     } finally { db.close() }
   })
 
-  it('删除单条完整历史，不删除其他组或原始执行记录，不解除重执行保护', () => {
+  it('删除单条完整历史，不删除其他组或原始执行记录', () => {
     const { db, store, add } = fixture()
     try {
       add('first', 'reply', 'reply')
@@ -63,9 +62,7 @@ describe('工具上下文历史的排除和删除', () => {
       store.deleteGroup('session', 'second')
       expect(store.groups('session')).toEqual([])
       expect(store.calls('session')).toEqual(calls)
-      expect(store.hasCalls('first')).toBe(true)
-      expect(store.hasCalls('first', true)).toBe(true)
-      expect(store.hasReplyCalls('reply', true)).toBe(true)
+      expect(store.calls('session').every((call) => call.status === 'unknown')).toBe(true)
     } finally { db.close() }
   })
 
