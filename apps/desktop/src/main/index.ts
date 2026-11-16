@@ -1,4 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, nativeImage } from 'electron'
+import { zhCN } from 'zod/locales'
+import type { ZodIssue } from 'zod'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
 import { storagePaths } from '@chatsupi/core/paths'
@@ -35,6 +37,14 @@ const probeEnabled = process.env.CHATSUPI_ENABLE_PROBE === '1' && (!app.isPackag
 function reportFatal(title: string, message: string): void {
   if (backgroundTest) console.error(`${title}: ${message}`)
   else dialog.showErrorBox(title, message)
+}
+
+function invalidParameters(label: string, issues: readonly ZodIssue[], root: string): Error {
+  const details = issues.map(({ path, message }) => {
+    const field = path.map((part) => typeof part === 'number' ? `[${part}]` : `.${String(part)}`).join('').replace(/^\./, '') || root
+    return `${field}：${message}`
+  }).join('；')
+  return new Error(`${label}：${details}`)
 }
 
 async function bootstrap(): Promise<void> {
@@ -92,16 +102,16 @@ async function bootstrap(): Promise<void> {
   })
   ipcMain.handle(chatChannels.command, (event, input: unknown) => {
     assertSender(event)
-    const parsed = chatCommandSchema.safeParse(input)
-    if (!parsed.success) throw new Error('命令参数不合法，请检查输入字段')
+    const parsed = chatCommandSchema.safeParse(input, { error: zhCN().localeError })
+    if (!parsed.success) throw invalidParameters('命令参数不合法', parsed.error.issues, '命令')
     return chat.command(parsed.data)
   })
   if (service) {
   ipcMain.handle(channels.load, (event) => { assertSender(event); return service.load() })
   ipcMain.handle(channels.save, (event, input: unknown) => {
     assertSender(event)
-    const parsed = saveProbeSchema.safeParse(input)
-    if (!parsed.success) throw new Error('设置格式不合法，请检查输入字段')
+    const parsed = saveProbeSchema.safeParse(input, { error: zhCN().localeError })
+    if (!parsed.success) throw invalidParameters('设置格式不合法', parsed.error.issues, '设置')
     return service.save(parsed.data)
   })
   ipcMain.handle(channels.start, (event) => { assertSender(event); return service.start() })

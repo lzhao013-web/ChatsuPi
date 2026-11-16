@@ -204,10 +204,12 @@ test('IPC 拒绝非法参数，界面无 Node 权限，新地址不复用旧凭�
   expect(sandbox.node).toBe(false)
   expect(sandbox.exposed).toEqual(['available', 'load', 'save', 'start', 'stop', 'subscribe'])
   const invalid = await page.evaluate(async () => {
-    try { await window.chatsupi.save({ config: { sql: 'DROP TABLE credentials' } as unknown as ProbeConfig }); return false }
-    catch { return true }
+    try { await window.chatsupi.save({ config: { sql: 'DROP TABLE credentials' } as unknown as ProbeConfig }); return '' }
+    catch (error) { return error instanceof Error ? error.message : String(error) }
   })
-  expect(invalid).toBe(true)
+  expect(invalid).toContain('设置格式不合法：config.provider：')
+  expect(invalid).not.toContain('DROP TABLE credentials')
+  expect(invalid).not.toContain('Error invoking remote method')
   await page.getByLabel('接口地址').fill('https://example.invalid/v1')
   await page.getByRole('button', { name: '保存设置' }).click()
   await expect(page.getByTestId('credential-status')).toContainText('尚未保存凭据')

@@ -3,12 +3,20 @@ import { channels, chatChannels } from '@chatsupi/core/channels'
 import type { DesktopApi, ProbeEvent } from '@chatsupi/core/contracts'
 import type { ChatApi, ChatEvent } from '@chatsupi/core/chat-contracts'
 
+async function invoke<T>(channel: string, ...args: unknown[]): Promise<T> {
+  try { return await ipcRenderer.invoke(channel, ...args) }
+  catch (error) {
+    const prefix = `Error invoking remote method '${channel}': `
+    if (error instanceof Error && error.message.startsWith(prefix)) throw new Error(error.message.slice(prefix.length).replace(/^Error: /, ''))
+    throw error
+  }
+}
 const api: DesktopApi = {
   available: process.argv.includes('--chatsupi-probe'),
-  load: () => ipcRenderer.invoke(channels.load),
-  save: (input) => ipcRenderer.invoke(channels.save, input),
-  start: () => ipcRenderer.invoke(channels.start),
-  stop: (runId) => ipcRenderer.invoke(channels.stop, runId),
+  load: () => invoke(channels.load),
+  save: (input) => invoke(channels.save, input),
+  start: () => invoke(channels.start),
+  stop: (runId) => invoke(channels.stop, runId),
   subscribe: (callback) => {
     const listener = (_event: Electron.IpcRendererEvent, message: ProbeEvent): void => callback(message)
     ipcRenderer.on(channels.event, listener)
@@ -18,8 +26,8 @@ const api: DesktopApi = {
 contextBridge.exposeInMainWorld('chatsupi', api)
 
 const chat: ChatApi = {
-  load: (sessionId) => ipcRenderer.invoke(chatChannels.load, sessionId),
-  command: (command) => ipcRenderer.invoke(chatChannels.command, command),
+  load: (sessionId) => invoke(chatChannels.load, sessionId),
+  command: (command) => invoke(chatChannels.command, command),
   subscribe: (callback) => {
     const listener = (_event: Electron.IpcRendererEvent, event: ChatEvent): void => callback(event)
     ipcRenderer.on(chatChannels.event, listener)

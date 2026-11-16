@@ -8,6 +8,7 @@ import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
 import { configureModel } from './fixtures/global-config'
+import { captureWindow } from './fixtures/capture-window'
 
 let profile: string, app: ElectronApplication, page: Page, endpoint: string, responseDelay: number
 let server: ReturnType<typeof createServer>, requests: { messages: { role: string; content: string }[]; max_tokens: number; temperature?: number }[]
@@ -102,6 +103,58 @@ test('失效引用、删除已引用资源、并发版本和会话自定义模�
   const rejected = await page.evaluate(async (id) => { try { await window.chatsupiChat.command({ type: 'model.save', sessionId: id, version: 1, settings: {} } as unknown as ChatCommand); return false } catch { return true } }, id)
   expect(rejected).toBe(true); expect((await load(id)).session!.settings).toEqual(session.settings)
 })
+test('命令校验展示字段与中文原因，不暴露输入值或 Electron 包装', async () => {
+  const before = await load(), secret = 'synthetic-private-key-'.repeat(200)
+  const cases = [
+    { input: { type: 'send', sessionId: 'bad-session', version: 0, text: ' ' }, details: ['sessionId：无效UUID', 'version：', 'text：发送内容不能为空'] },
+    { input: { type: 'connection.key', key: secret }, details: ['connectionId：', 'key：', '4096'] },
+    { input: { type: 'preset.save', id: null, revision: 0, content: { name: '非法', description: '', modules: [], workspaceDirectory: '/private-input-value' } }, details: ['content：', 'workspaceDirectory'] },
+    { input: { type: 'global.save', config: { ...before.global, defaultModelProfileId: randomUUID() } }, details: ['config：默认模型配置不存在'] },
+    { input: { type: 'unknown-command' }, details: ['type：'] },
+    { input: null, details: ['命令：'] },
+  ]
+  for (const { input, details } of cases) {
+    const message = await page.evaluate(async (input) => {
+      try { await window.chatsupiChat.command(input as ChatCommand); return '未拒绝非法命令' }
+      catch (error) { return error instanceof Error ? error.message : String(error) }
+    }, input)
+    expect(message).toMatch(/^命令参数不合法：/)
+    for (const detail of details) expect(message).toContain(detail)
+    expect(message).not.toContain('Error invoking remote method')
+    expect(message).not.toContain('synthetic-private-key')
+    expect(message).not.toContain('/private-input-value')
+    expect(message).not.toContain('bad-session')
+  }
+  expect((await load()).global).toEqual(before.global)
+  expect((await load()).presets).toEqual(before.presets)
+})
+
+test('全局设置显示所有错误字段，修正后可正常保存', async () => {
+  await page.reload()
+  const before = (await load()).global, model = before.models[0]
+  await page.getByRole('button', { name: '全局设置', exact: true }).click()
+  await page.getByLabel('供应商模型 ID', { exact: true }).first().fill('')
+  await page.getByLabel('最大输出 Token', { exact: true }).first().fill('4097')
+  await page.getByLabel('Temperature（留空使用供应商默认）', { exact: true }).first().fill('2')
+  await page.getByRole('button', { name: '保存全局设置', exact: true }).click()
+  const alert = page.getByRole('dialog').getByRole('alert')
+  await expect(alert).toContainText('config.models[0].modelId：')
+  await expect(alert).toContainText('config.models[0].maxTokens：')
+  await expect(alert).toContainText('config.models[0].temperature：')
+  await expect(alert).toContainText('4096')
+  await expect(alert).not.toContainText('Error invoking remote method')
+  expect((await load()).global).toEqual(before)
+  await expect(page.getByLabel('最大输出 Token', { exact: true }).first()).toHaveValue('4097')
+  await alert.scrollIntoViewIfNeeded()
+  await captureWindow(app, test.info().outputPath('command-validation-error.png'))
+  await page.getByLabel('供应商模型 ID', { exact: true }).first().fill(model.modelId)
+  await page.getByLabel('最大输出 Token', { exact: true }).first().fill(String(model.maxTokens))
+  await page.getByLabel('Temperature（留空使用供应商默认）', { exact: true }).first().fill(model.temperature === null ? '' : String(model.temperature))
+  await page.getByRole('button', { name: '保存全局设置', exact: true }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect((await load()).global).toEqual({ ...before, revision: before.revision + 1 })
+})
+
 test('文件目录只属当前会话，目录变更不影响 Web 工具身份，相对目录拒绝', async () => {
   const { id, entityId } = await create('assistant'), state = await load(id), entity = state.entities.find((item) => item.id === entityId)!
   entity.instances.push({ instanceId: randomUUID(), moduleId: 'file-tools', name: '文件', configVersion: 2, enabled: true, config: { read: true, list: true, search: true } }, { instanceId: randomUUID(), moduleId: 'web-tools', name: 'Web', configVersion: 1, enabled: true, config: { provider: 'tavily', search: false, fetch: true } })
