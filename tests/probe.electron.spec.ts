@@ -117,6 +117,38 @@ test('保存加密凭据、真实 SDK 请求、单次提交及重启读取', asy
   expect(requests).toHaveLength(2)
 })
 
+test('验证台历史超过 20 次可继续加载，读取历史不新增模型请求', async () => {
+  await configure()
+  await page.getByLabel('最大输出 Token', { exact: true }).fill('65536')
+  await page.getByText('模型能力（可选）', { exact: true }).click()
+  await page.getByLabel('上下文窗口 Token', { exact: true }).fill('262144')
+  await page.getByLabel('模型输出能力上限 Token', { exact: true }).fill('131072')
+  await page.getByRole('button', { name: '保存设置', exact: true }).click()
+  await page.evaluate(async () => {
+    for (let i = 0; i < 22; i++) {
+      const run = await window.chatsupi.start()
+      while (true) {
+        const record = (await window.chatsupi.load()).records.find((item) => item.id === run.runId)
+        if (record && record.status !== 'running') {
+          if (record.status !== 'succeeded') throw new Error('合成请求未成功')
+          break
+        }
+        await new Promise((resolve) => setTimeout(resolve, 5))
+      }
+    }
+  })
+  expect(requests).toHaveLength(22); expect(requests[0].max_tokens).toBe(65536)
+  await page.reload()
+  await expect(page.getByTestId('run-record')).toHaveCount(20)
+  const first = await page.evaluate(() => window.chatsupi.history(null))
+  expect(JSON.parse(first.records[0].inputJson).capabilities).toEqual({ contextWindow: 262144, maxOutputTokens: 131072 })
+  const older = await page.evaluate((before) => window.chatsupi.history(before), first.next)
+  expect(older.records).toHaveLength(2); expect(older.next).toBeNull()
+  await page.getByRole('button', { name: '加载更早记录', exact: true }).click()
+  await expect(page.getByTestId('run-record')).toHaveCount(22)
+  expect(requests).toHaveLength(22)
+})
+
 test('关闭系统指令、assistant 结尾及空历史不会被补写', async () => {
   await configure()
   await page.getByLabel('启用系统指令').uncheck()
@@ -202,7 +234,7 @@ test('IPC 拒绝非法参数，界面无 Node 权限，新地址不复用旧凭�
     exposed: Object.keys(window.chatsupi).sort(),
   }))
   expect(sandbox.node).toBe(false)
-  expect(sandbox.exposed).toEqual(['available', 'load', 'save', 'start', 'stop', 'subscribe'])
+  expect(sandbox.exposed).toEqual(['available', 'history', 'load', 'save', 'start', 'stop', 'subscribe'])
   const invalid = await page.evaluate(async () => {
     try { await window.chatsupi.save({ config: { sql: 'DROP TABLE credentials' } as unknown as ProbeConfig }); return '' }
     catch (error) { return error instanceof Error ? error.message : String(error) }

@@ -14,6 +14,7 @@ async function invoke<T>(channel: string, ...args: unknown[]): Promise<T> {
 const api: DesktopApi = {
   available: process.argv.includes('--chatsupi-probe'),
   load: () => invoke(channels.load),
+  history: (before) => invoke(channels.history, before),
   save: (input) => invoke(channels.save, input),
   start: () => invoke(channels.start),
   stop: (runId) => invoke(channels.stop, runId),
@@ -28,6 +29,7 @@ contextBridge.exposeInMainWorld('chatsupi', api)
 const chat: ChatApi = {
   load: (sessionId) => invoke(chatChannels.load, sessionId),
   command: (command) => invoke(chatChannels.command, command),
+  history: (query) => invoke(chatChannels.history, query),
   subscribe: (callback) => {
     const listener = (_event: Electron.IpcRendererEvent, event: ChatEvent): void => callback(event)
     ipcRenderer.on(chatChannels.event, listener)

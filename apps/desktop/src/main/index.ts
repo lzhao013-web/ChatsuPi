@@ -14,7 +14,7 @@ import { ProbeService } from './probe-service'
 import { catalog, initialConfig, resolveProvider } from './provider'
 import { ChatService } from '@chatsupi/core/chat'
 import { ModuleRegistry } from '@chatsupi/core/modules'
-import { chatCommandSchema, chatLoadSchema } from '@chatsupi/core/chat-contracts'
+import { chatCommandSchema, chatHistorySchema, chatLoadSchema } from '@chatsupi/core/chat-contracts'
 import { chatChannels } from '@chatsupi/core/channels'
 import { registerBuiltinModules } from '@chatsupi/modules'
 import { assistantPreset } from '../presets/assistant'
@@ -100,6 +100,11 @@ async function bootstrap(): Promise<void> {
     assertSender(event)
     return chat.load(chatLoadSchema.parse(sessionId))
   })
+  ipcMain.handle(chatChannels.history, (event, input: unknown) => {
+    assertSender(event)
+    const query = chatHistorySchema.parse(input)
+    return chat.history(query.sessionId, query.before)
+  })
   ipcMain.handle(chatChannels.command, (event, input: unknown) => {
     assertSender(event)
     const parsed = chatCommandSchema.safeParse(input, { error: zhCN().localeError })
@@ -108,6 +113,7 @@ async function bootstrap(): Promise<void> {
   })
   if (service) {
   ipcMain.handle(channels.load, (event) => { assertSender(event); return service.load() })
+  ipcMain.handle(channels.history, (event, input: unknown) => { assertSender(event); return service.history(runIdSchema.nullable().parse(input)) })
   ipcMain.handle(channels.save, (event, input: unknown) => {
     assertSender(event)
     const parsed = saveProbeSchema.safeParse(input, { error: zhCN().localeError })

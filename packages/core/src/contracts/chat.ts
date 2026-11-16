@@ -149,12 +149,16 @@ export const chatCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('tool.group.delete'), ...sessionTarget, groupId: id }).strict(),
   z.object({ type: z.literal('search.key'), provider: z.enum(['tavily', 'exa']), key: z.string().trim().max(4096) }).strict(),
 ])
+export const chatHistorySchema = z.object({ sessionId: id, before: id.nullable() }).strict()
+export type ChatHistoryQuery = z.infer<typeof chatHistorySchema>
+export interface RunPage { runs: RunRecord[]; next: string | null }
 export type ChatCommand = z.infer<typeof chatCommandSchema>
 export type ChatResult = { kind: 'entity' | 'session' | 'run' | 'preset'; id: string } | { kind: 'done' }
 export type ChatEvent = { type: 'progress'; sessionId: string; runId: string; text: string } | { type: 'finished' | 'tools'; sessionId: string; runId: string }
 export interface ChatApi {
   load: (sessionId: string | null) => Promise<ChatState>
   command: (command: ChatCommand) => Promise<ChatResult>
+  history: (query: ChatHistoryQuery) => Promise<RunPage>
   subscribe: (callback: (event: ChatEvent) => void) => () => void
 }
 export const chatLoadSchema = id.nullable()

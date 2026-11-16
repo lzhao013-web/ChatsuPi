@@ -35,7 +35,7 @@ export function App() {
         setStream('')
         setState((current) => current && {
           ...current,
-          records: [event.record, ...current.records.filter((record) => record.id !== event.runId)].slice(0, 20),
+          records: [event.record, ...current.records.filter((record) => record.id !== event.runId)],
         })
       }
     })
@@ -55,6 +55,16 @@ export function App() {
       const value = await window.chatsupi.save({ config, ...(key.trim() ? { apiKey: key.trim() } : {}) })
       setState(value); setConfig(value.config); setKey(''); setDirty(false); setNotice('已保存，可退出并重新打开验证持久化。')
     } catch (cause) { setError(cause instanceof Error ? cause.message : '保存失败') }
+    finally { setBusy(false) }
+  }
+
+  async function loadMoreHistory() {
+    if (!state?.historyNext) return
+    setBusy(true); setError('')
+    try {
+      const page = await window.chatsupi.history(state.historyNext)
+      setState((current) => current && { ...current, records: [...current.records, ...page.records], historyNext: page.next })
+    } catch (cause) { setError(cause instanceof Error ? cause.message : '历史记录读取失败') }
     finally { setBusy(false) }
   }
 
@@ -132,10 +142,11 @@ export function App() {
       </section>
       <section className="panel flex w-full flex-col gap-4 lg:w-1/2" aria-label="运行结果">
         <h2 className="text-lg font-medium">输出与请求检查</h2>
-        <p className="text-xs leading-5 text-slate-600">记录最近 20 次运行。输入与实际请求字段只读，不包含鉴权请求头。数据库中的文本未加密。</p>
+        <p className="text-xs leading-5 text-slate-600">每页加载 20 次运行，可继续查看更早记录。输入与实际请求字段只读，不包含鉴权请求头。数据库中的文本未加密。</p>
         {runId && <div role="status" className="rounded-xl bg-purple-50 p-4"><p className="mb-2 text-sm text-primary">生成中…</p><p className="whitespace-pre-wrap break-words">{stream}</p></div>}
         {state.records.length === 0 && <p className="py-10 text-center text-sm text-slate-500">尚未发起请求。先保存模型与接入设置。</p>}
         {state.records.map((record) => <Record key={record.id} record={record} />)}
+        {state.historyNext && <Button className="secondary-button" disabled={busy} onClick={() => void loadMoreHistory()}>加载更早记录</Button>}
       </section>
     </div>
   </main>

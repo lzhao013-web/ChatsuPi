@@ -282,13 +282,27 @@ test('删除历史拒绝跨会话、过期版本和运行中修改，删除后�
   expect(requests).toHaveLength(count + 1); expect(requests.at(-1)?.tools ?? []).toHaveLength(0)
 })
 
-test('早期工具归属不受最近 20 次历史请求窗口影响', async () => {
+test('早期工具归属保留，历史请求可翻到 20 次之外', async () => {
   const { id } = await setup(), first = await runWithApproval(id)
   for (let i = 0; i < 21; i++) { const next = await edit(id, { type: 'generate' }); if (next.kind !== 'run') throw new Error('没有运行'); await finish(id, next.id) }
   const state = await load(id)
   expect(state.runs).toHaveLength(20); expect(state.executions).toHaveLength(22)
   await page.reload(); await page.getByRole('button', { name: '工具验收会话', exact: true }).click()
   await expect(page.locator(`[data-reply-id="${first.runs[0].replyId}"]`).getByTestId('tool-call')).toHaveCount(1)
+  const firstPage = await page.evaluate((sessionId) => window.chatsupiChat.history({ sessionId, before: null }), id)
+  const older = await page.evaluate(({ sessionId, before }) => window.chatsupiChat.history({ sessionId, before }), { sessionId: id, before: firstPage.next })
+  expect(firstPage.runs).toHaveLength(20); expect(older.runs).toHaveLength(2); expect(older.next).toBeNull()
+  expect(older.runs.at(-1)!.requests).toEqual(first.runs[0].requests)
+  expect(new Set([...firstPage.runs, ...older.runs].map((run) => run.id)).size).toBe(22)
+  const other = await command({ type: 'session.create', entityId: state.session!.entityId, title: '游标隔离' }); if (other.kind !== 'session') throw new Error('缺少会话')
+  await expect(page.evaluate(({ sessionId, before }) => window.chatsupiChat.history({ sessionId, before }), { sessionId: other.id, before: firstPage.next })).rejects.toThrow('游标不属于此会话')
+  await page.getByRole('button', { name: '历史请求', exact: true }).click()
+  await expect(page.getByTestId('request-run')).toHaveCount(20)
+  await page.getByRole('button', { name: '加载更早记录', exact: true }).click()
+  await expect(page.getByTestId('request-run')).toHaveCount(22)
+  await expect(page.getByRole('button', { name: '加载更早记录', exact: true })).toHaveCount(0)
+  await expect(page.getByText('已显示全部 22 次运行。', { exact: true })).toBeVisible()
+  await captureWindow(app, test.info().outputPath('history-pagination.png'))
 })
 
 test('重新生成的重执行保护不依赖上下文位置，旧尝试结果未知时仍阻止重做', async () => {

@@ -24,15 +24,18 @@ export class ProbeService {
 
   load(): ProbeState {
     const config = this.store.config() ?? initialConfig
+    const history = this.store.history(null)
     return {
       config,
       hasCredential: this.credentials.has(config.provider),
       encryptionAvailable: safeStorage.isEncryptionAvailable(),
       versions: { electron: process.versions.electron, node: process.versions.node, chrome: process.versions.chrome, pi: '1.5.2' },
       models: catalog,
-      records: this.store.records(),
+      records: history.records, historyNext: history.next,
     }
   }
+
+  history(before: string | null) { return this.store.history(before) }
 
   save(input: SaveProbe): ProbeState {
     resolveProvider(input.config)

@@ -79,6 +79,10 @@ export class ChatService {
       runs, active: this.runs.list(), preview: session ? previewFor(session, { type: 'generate' }) : null, generation,
     }
   }
+  history(sessionId: string, before: string | null) {
+    this.store.session(sessionId)
+    return this.store.history(sessionId, before)
+  }
   private session(id: string, version: number): Session {
     const session = this.store.session(id)
     if (session.version !== version) throw new Error('会话已更新，请重新加载后操作')

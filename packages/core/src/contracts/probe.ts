@@ -38,6 +38,7 @@ export interface ProbeRecord {
   payloadJson: string | null
   createdAt: string
 }
+export interface ProbePage { records: ProbeRecord[]; next: string | null }
 export interface ProbeState {
   config: ProbeConfig
   hasCredential: boolean
@@ -45,6 +46,7 @@ export interface ProbeState {
   versions: { electron: string; node: string; chrome: string; pi: string }
   models: { id: string; name: string }[]
   records: ProbeRecord[]
+  historyNext: string | null
 }
 export type ProbeEvent =
   | { type: 'text'; runId: string; text: string }
@@ -53,6 +55,7 @@ export type ProbeEvent =
 export interface DesktopApi {
   available: boolean
   load: () => Promise<ProbeState>
+  history: (before: string | null) => Promise<ProbePage>
   save: (input: SaveProbe) => Promise<ProbeState>
   start: () => Promise<{ runId: string }>
   stop: (runId: string) => Promise<void>

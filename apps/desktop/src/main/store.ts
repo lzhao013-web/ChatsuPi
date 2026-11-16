@@ -1,5 +1,5 @@
 import Database from 'better-sqlite3'
-import { probeConfigSchema, type ProbeConfig, type ProbeRecord } from '@chatsupi/core/contracts'
+import { probeConfigSchema, type ProbeConfig, type ProbeRecord, type ProbePage } from '@chatsupi/core/contracts'
 
 export class ProbeStore {
   readonly db: Database.Database
@@ -32,8 +32,14 @@ export class ProbeStore {
     if (!record) throw new Error('运行不存在')
     return record
   }
-  records(): ProbeRecord[] {
-    return this.db.prepare('SELECT * FROM probe_runs ORDER BY createdAt DESC, rowid DESC LIMIT 20').all() as ProbeRecord[]
+  records(): ProbeRecord[] { return this.history(null).records }
+  history(before: string | null): ProbePage {
+    const cursor = before === null ? null : this.db.prepare('SELECT rowid AS position, createdAt FROM probe_runs WHERE id = ?').get(before) as { position: number; createdAt: string } | undefined
+    if (before !== null && !cursor) throw new Error('历史游标对应的运行已删除或不存在')
+    const position = cursor?.position ?? null, createdAt = cursor?.createdAt ?? null
+    const rows = this.db.prepare('SELECT * FROM probe_runs WHERE (? IS NULL OR createdAt < ? OR (createdAt = ? AND rowid < ?)) ORDER BY createdAt DESC, rowid DESC LIMIT 21').all(position, createdAt, createdAt, position) as ProbeRecord[]
+    const records = rows.slice(0, 20)
+    return { records, next: rows.length > records.length ? records.at(-1)!.id : null }
   }
   close(): void { this.db.close() }
 }

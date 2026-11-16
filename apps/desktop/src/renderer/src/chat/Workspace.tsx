@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, FlaskConical, Layers3, Menu, MessageSquare, Plus, RotateCcw, Send, Settings2, Sparkles, Square, Trash2 } from 'lucide-react'
 import type { ChatCommand, ContextItem, CustomEntry, Entity, MessageEntry, ModuleEntry, ModuleInstance, ModuleMode, Session, VariableBinding, RunSummary } from '@chatsupi/core/chat-contracts'
 import { Button } from '../components/ui/button'
-import { Dialog } from '../components/ui/dialog'
 import { App as ProbeApp } from '../App'
 import { useChat } from './useChat'
 import { EntityEditor } from './EntityEditor'
@@ -16,7 +15,8 @@ import { CustomEditor, IncludeEditor } from './CustomEditors'
 import { VariableEditor } from './VariableEditor'
 import { SearchSettings, ToolsEditor } from './Tools'
 import { ReplyActivity } from './ExecutionTrace'
-import { conversationRows, runStatusNames as statusNames, triggerNames } from './transcript'
+import { RequestHistory } from './RequestHistory'
+import { conversationRows, runStatusNames as statusNames } from './transcript'
 
 type Editor = { kind: 'create' } | { kind: 'presets' } | { kind: 'entity'; entity: Entity } | { kind: 'global' } | { kind: 'session-settings' } |
   { kind: 'message'; session: Session; messageId: string | null } | { kind: 'entry'; session: Session; entry: ModuleEntry; item: ContextItem } | { kind: 'snapshots' } | { kind: 'tools' } | { kind: 'search' } |
@@ -196,15 +196,6 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
     {editor?.kind === 'variable' && <VariableEditor session={editor.session} binding={editor.binding} save={perform} close={() => setEditor(null)} />}
     {editor?.kind === 'tools' && session && <ToolsEditor state={state} send={send} busy={busy} close={() => setEditor(null)} />}
     {editor?.kind === 'search' && <SearchSettings state={state} save={perform} close={() => setEditor(null)} />}
-    {editor?.kind === 'snapshots' && <Dialog title="历史请求 · 只读" onClose={() => setEditor(null)}>
-      <p className="hint mb-4">当前展示最近 20 次运行，更早记录仍保存在数据库。冻结输入保留当时的配置、来源、覆盖和排除原因。逻辑映射不是供应商原样消息数组，实际字段单独列出。</p>
-      {!state.runs.length && <p>尚无运行记录。</p>}
-      {state.runs.map((run) => <article className="editor-card mb-4" key={run.id}><strong>{triggerNames[run.trigger]} · {statusNames[run.status]} · {new Date(run.createdAt).toLocaleString()}</strong><p className="hint">{run.result.kind === 'replace' ? `替换消息：${run.result.messageId}` : '追加回复'}{run.retriedRunId && ` · 重试来源：${run.retriedRunId}`}</p>{run.error && <p className="error-box">{run.error}</p>}
-        <details className="mt-3"><summary>本次输出（失败或取消时可能不完整）</summary><pre>{run.text || '（没有保存的输出）'}</pre></details>
-        <details className="mt-3"><summary>当时的冻结输入与逻辑来源</summary><pre>{run.inputJson}</pre></details>
-        {run.requests.map((request) => <details key={request.sequence} className="mt-3"><summary>实际请求字段 #{request.sequence}</summary><pre>{request.payloadJson}</pre></details>)}
-        {!run.requests.length && <p className="hint">没有捕获请求字段，不代表已发送到模型。</p>}
-      </article>)}
-    </Dialog>}
+    {editor?.kind === 'snapshots' && session && <RequestHistory key={session.id} sessionId={session.id} recent={state.runs} close={() => setEditor(null)} />}
   </div>
 }

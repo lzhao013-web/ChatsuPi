@@ -1,5 +1,5 @@
 import type Database from 'better-sqlite3'
-import type { Entity, RunOperation, RunRecord, RunSummary, Session, SessionSummary } from '../contracts/chat'
+import type { Entity, RunOperation, RunRecord, RunSummary, RunPage, Session, SessionSummary } from '../contracts/chat'
 import type { ConfigFiles } from './config-files'
 
 interface SessionRow { id: string; entity_id: string; title: string; version: number; settings_json: string; context_json: string; messages_json: string }
@@ -61,9 +61,14 @@ export class ChatStore {
       .all(sessionId) as (Omit<RunSummary, 'result'> & { resultJson: string })[]
     return rows.map(({ resultJson, ...row }) => ({ ...row, result: JSON.parse(resultJson) as RunSummary['result'] }))
   }
-  runs(sessionId: string): RunRecord[] {
-    const rows = this.db.prepare('SELECT id, session_id AS sessionId, status, trigger, result_json AS resultJson, retried_run_id AS retriedRunId, text, error, input_json AS inputJson, created_at AS createdAt, reply_id AS replyId, output_message_id AS outputMessageId, after_message_id AS afterMessageId FROM chat_runs WHERE session_id = ? ORDER BY rowid DESC LIMIT 20')
-      .all(sessionId) as (Omit<RunRecord, 'requests' | 'result'> & { resultJson: string })[]
-    return rows.map(({ resultJson, ...row }) => ({ ...row, result: JSON.parse(resultJson) as RunRecord['result'], requests: this.db.prepare('SELECT sequence, payload_json AS payloadJson FROM request_snapshots WHERE run_id = ? ORDER BY sequence').all(row.id) as RunRecord['requests'] }))
+  runs(sessionId: string): RunRecord[] { return this.history(sessionId, null).runs }
+  history(sessionId: string, before: string | null): RunPage {
+    const cursor = before === null ? null : this.db.prepare('SELECT rowid AS position FROM chat_runs WHERE id = ? AND session_id = ?').get(before, sessionId) as { position: number } | undefined
+    if (before !== null && !cursor) throw new Error('历史游标不属于此会话或对应运行已删除')
+    const position = cursor?.position ?? null
+    const rows = this.db.prepare('SELECT id, session_id AS sessionId, status, trigger, result_json AS resultJson, retried_run_id AS retriedRunId, text, error, input_json AS inputJson, created_at AS createdAt, reply_id AS replyId, output_message_id AS outputMessageId, after_message_id AS afterMessageId FROM chat_runs WHERE session_id = ? AND (? IS NULL OR rowid < ?) ORDER BY rowid DESC LIMIT 21')
+      .all(sessionId, position, position) as (Omit<RunRecord, 'requests' | 'result'> & { resultJson: string })[]
+    const page = rows.slice(0, 20)
+    return { runs: page.map(({ resultJson, ...row }) => ({ ...row, result: JSON.parse(resultJson) as RunRecord['result'], requests: this.db.prepare('SELECT sequence, payload_json AS payloadJson FROM request_snapshots WHERE run_id = ? ORDER BY sequence').all(row.id) as RunRecord['requests'] })), next: rows.length > page.length ? page.at(-1)!.id : null }
   }
 }
