@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { ChatCommand, ChatResult, ChatState } from '@chatsupi/core/chat-contracts'
+import type { ChatCommand, ChatResult, ChatState, RunProgress } from '@chatsupi/core/chat-contracts'
 
 export function useChat() {
   const [state, setState] = useState<ChatState | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [progress, setProgress] = useState<Record<string, { runId: string; text: string }>>({})
+  const [progress, setProgress] = useState<Record<string, RunProgress & { runId: string }>>({})
   const selected = useRef<string | null>(null)
   const request = useRef(0)
   const refresh = useCallback(async () => {
@@ -16,7 +16,7 @@ export function useChat() {
   useEffect(() => {
     void refresh().catch((error: unknown) => setError(error instanceof Error ? error.message : '读取失败'))
     const unsubscribe = window.chatsupiChat.subscribe((event) => {
-      if (event.type === 'progress') setProgress((current) => ({ ...current, [event.sessionId]: { runId: event.runId, text: event.text } }))
+      if (event.type === 'progress') setProgress((current) => ({ ...current, [event.sessionId]: { runId: event.runId, text: event.text, thinking: event.thinking, phase: event.phase, sequence: event.sequence } }))
       else {
         if (event.type === 'finished') setProgress((current) => {
           const next = { ...current }

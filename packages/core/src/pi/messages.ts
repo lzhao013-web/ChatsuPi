@@ -1,5 +1,12 @@
-import type { Api, Message, Model } from '@earendil-works/pi-ai'
+import type { Api, AssistantMessage, Message, Model } from '@earendil-works/pi-ai'
 import type { InputMessage } from '../contracts/chat'
+
+export function assistantDisplay(message: AssistantMessage): { text: string; thinking: string } {
+  return {
+    text: message.content.filter((block) => block.type === 'text').map((block) => block.text).join(''),
+    thinking: message.content.filter((block) => block.type === 'thinking').filter((block) => !block.redacted).map((block) => block.thinking).join('\n'),
+  }
+}
 
 export function toPiMessages(messages: InputMessage[], model: Model<Api>): Message[] {
   return messages.map((message): Message => {

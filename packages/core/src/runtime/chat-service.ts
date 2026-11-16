@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto'
+import { estimateMessageTokens, estimateTextTokens } from '@earendil-works/pi-ai/utils/estimate'
+import { resolveContextWindow } from '../pi/model-catalog'
 import { isAbsolute, parse, resolve } from 'node:path'
 import type Database from 'better-sqlite3'
 import type { ChatCommand, ChatEvent, ChatResult, ChatState, ContextPreview, Entity, MessageEntry, RunIntent, Session } from '../contracts/chat'
@@ -59,6 +61,11 @@ export class ChatService {
         return previewContext(this.store.entity(current.entityId), current, registry, operation.result, this.tools.groups(current.id))
       } catch (error) { return { ok: false, error: error instanceof Error ? error.message : '上下文编译失败', items: [], order: [], bindings: [], variableErrors: [] } }
     }
+    const preview = session ? previewFor(session, { type: 'generate' }) : null
+    const tools = session ? resolveTools(this.store.entity(session.entityId), session, registry).map((item) => item.info) : []
+    const declarations = tools.filter((tool) => tool.enabled && !tool.issue).map(({ name, description, parameters }) => ({ name, description, parameters }))
+    const estimatedInputTokens = preview?.ok ? preview.value.messages.reduce((total, message) => total + (message.native ? estimateMessageTokens(message.native) : estimateTextTokens(message.content)), 0)
+      + (declarations.length ? estimateTextTokens(JSON.stringify(declarations)) : 0) : null
     const target = session ? replacementTarget(session) : null
     const latest = runs[0]
     const generation: ChatState['generation'] = {
@@ -72,11 +79,12 @@ export class ChatService {
       presetIssues: Object.fromEntries(presets.map((preset) => [preset.id, this.dependencies.registry.issues(instantiatePreset(preset))])),
       hasCredential: resolved ? this.dependencies.credentials.has(resolved.model.provider, resolved.connection.id) : false,
       connectionCredentials: Object.fromEntries(global.connections.map((connection) => [connection.id, this.dependencies.credentials.has(connectionProvider(connection, 'credential'), connection.id)])),
-      tools: session ? resolveTools(this.store.entity(session.entityId), session, registry).map((item) => item.info) : [],
+      tools,
       toolCalls: session ? this.tools.calls(session.id) : [], toolGroups: session ? this.tools.groups(session.id) : [], toolGrants: session ? this.tools.grants(session.id) : [],
       searchCredentials: { tavily: this.dependencies.searchCredentials.has('tavily'), exa: this.dependencies.searchCredentials.has('exa') },
       executions: session ? this.store.executions(session.id) : [], runSteps: session ? this.tools.steps(session.id) : [],
-      runs, active: this.runs.list(), preview: session ? previewFor(session, { type: 'generate' }) : null, generation,
+      runs, active: this.runs.list(), preview, generation,
+      contextUsage: resolved ? { ...resolveContextWindow(resolved.model), estimatedInputTokens } : null,
     }
   }
   history(sessionId: string, before: string | null) {

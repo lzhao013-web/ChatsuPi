@@ -10,7 +10,11 @@ export interface ToolCallRecord {
   status: 'awaiting' | 'executing' | 'succeeded' | 'failed' | 'denied' | 'cancelled' | 'unknown'
   result: string; createdAt: string
 }
-export interface RunStep { runId: string; sequence: number; text: string; toolCallIds: string[] }
+export interface TokenUsage { input: number; output: number; cacheRead: number; cacheWrite: number; totalTokens: number; reasoning?: number }
+export interface RunStep {
+  runId: string; sequence: number; text: string; toolCallIds: string[]
+  thinking?: string; usage?: TokenUsage
+}
 export interface ToolGrant { key: string; scope: string; instanceId: string }
 export interface ToolGroup {
   id: string; runId: string; messages: Message[]; enabled: boolean; beforeMessageId: string | null

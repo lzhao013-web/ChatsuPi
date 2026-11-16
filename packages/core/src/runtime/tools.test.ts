@@ -34,11 +34,24 @@ describe('工具步骤与可选执行超时', () => {
     await executeCall('one', new AbortController().signal)
     await executeCall('two', new AbortController().signal)
     expect(steps).toEqual([
-      { runId: 'run', sequence: 1, text: '准备调用工具', toolCallIds: ['one'] },
-      { runId: 'run', sequence: 2, text: '准备调用工具', toolCallIds: ['two'] },
+      { runId: 'run', sequence: 1, text: '准备调用工具', thinking: '', toolCallIds: ['one'] },
+      { runId: 'run', sequence: 2, text: '准备调用工具', thinking: '', toolCallIds: ['two'] },
     ])
     expect(saved.get('one')?.step).toBe(1); expect(saved.get('two')?.step).toBe(2)
     expect(saved.get('one')?.result).toBe(JSON.stringify(success))
+  })
+  it('保存每步公开思考与用量，不把签名或隐藏思考当作正文', async () => {
+    const { tools, steps } = fixture(async () => success)
+    const message = assistant('回答正文')
+    message.content.unshift({ type: 'thinking', thinking: '公开的思考', thinkingSignature: 'opaque-signature' },
+      { type: 'thinking', thinking: '不可展示', redacted: true, thinkingSignature: 'encrypted-payload' })
+    message.usage = { ...message.usage, input: 100, output: 20, cacheRead: 30, cacheWrite: 40, totalTokens: 190, reasoning: 8 }
+    await tools.event({ type: 'message_end', message })
+    expect(steps).toEqual([{ runId: 'run', sequence: 1, text: '回答正文', thinking: '公开的思考', toolCallIds: [],
+      usage: { input: 100, output: 20, cacheRead: 30, cacheWrite: 40, totalTokens: 190, reasoning: 8 } }])
+    expect(JSON.stringify(steps)).not.toMatch(/opaque-signature|encrypted-payload|不可展示/)
+    await tools.event({ type: 'message_end', message: assistant('无用量回复') })
+    expect(steps[1].usage).toBeUndefined()
   })
   it('默认超过 20 秒仍成功，不创建超时定时器', async () => {
     vi.useFakeTimers()

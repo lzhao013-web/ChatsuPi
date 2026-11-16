@@ -15,7 +15,7 @@ export function ModelCapabilitiesEditor({ value, change }: { value: ModelCapabil
     change(Object.keys(next).length ? next : undefined)
   }
   return <details className="mt-3 text-sm"><summary>模型能力（可选）</summary>
-    <p className="hint my-2">留空使用内置目录中的能力。未知模型不假定上下文大小，参数交由接口校验。手动填写可更新目录中的上下文和输出上限，Anthropic 的 Temperature 仍遵守 0–1。</p>
+    <p className="hint my-2">上下文窗口留空时，按接口地址和模型 ID 自动匹配 Pi 模型目录。同名模型的容量不一致时保留未知，手动填写优先。自定义中转的目录值仅供参考。兼容接口的输出上限与温度范围由服务校验，填写后按指定能力校验。Anthropic 的 Temperature 仍遵守 0–1。</p>
     <div className="grid gap-3">{fields.map((field) => <label key={field.key}>{field.label}<input type="number" min={field.integer ? 1 : undefined} step={field.integer ? 1 : 'any'} placeholder="未指定" value={value?.[field.key] ?? ''} onChange={(event) => update(field.key, event.target.value)} /></label>)}</div>
   </details>
 }

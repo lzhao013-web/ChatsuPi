@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, nativeImage } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, shell } from 'electron'
 import { zhCN } from 'zod/locales'
 import type { ZodIssue } from 'zod'
 import { join } from 'node:path'
@@ -19,6 +19,7 @@ import { chatChannels } from '@chatsupi/core/channels'
 import { registerBuiltinModules } from '@chatsupi/modules'
 import { assistantPreset } from '../presets/assistant'
 import { rpPreset } from '../presets/rp'
+import { externalHttpUrl } from '../shared/external-url'
 
 app.setName('ChatsuPi')
 if (process.platform === 'win32') app.setAppUserModelId('dev.chatsupi.desktop')
@@ -126,7 +127,14 @@ async function bootstrap(): Promise<void> {
     service.stop(runIdSchema.parse(input))
   })
   }
-  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  window.webContents.setWindowOpenHandler(({ url }) => {
+    const external = externalHttpUrl(url)
+    if (external) void shell.openExternal(external).catch(() => {
+      if (backgroundTest) console.error('无法打开外部链接')
+      else dialog.showErrorBox('无法打开链接', '请复制链接地址后在浏览器中打开。')
+    })
+    return { action: 'deny' }
+  })
   window.webContents.on('will-navigate', (event) => event.preventDefault())
   window.webContents.on('will-attach-webview', (event) => event.preventDefault())
   window.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))

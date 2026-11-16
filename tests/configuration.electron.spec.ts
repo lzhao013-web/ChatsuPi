@@ -11,7 +11,7 @@ import { configureModel } from './fixtures/global-config'
 import { captureWindow } from './fixtures/capture-window'
 
 let profile: string, app: ElectronApplication, page: Page, endpoint: string, responseDelay: number, replyText: string
-let server: ReturnType<typeof createServer>, requests: { messages: { role: string; content: string }[]; max_tokens: number; temperature?: number }[]
+let server: ReturnType<typeof createServer>, requests: { model: string; messages: { role: string; content: string }[]; max_tokens: number; temperature?: number }[]
 const load = (id: string | null = null): Promise<ChatState> => page.evaluate((id) => window.chatsupiChat.load(id), id)
 const command = (input: ChatCommand) => page.evaluate((input) => window.chatsupiChat.command(input), input)
 async function launch() {
@@ -183,6 +183,42 @@ test('大输出和兼容温度原样发送，可选能力通过界面配置并�
   await app.close(); await launch()
   expect((await load(id)).sessionModel?.capabilities).toEqual(capabilities)
   await generate(id); expect(requests[1].max_tokens).toBe(65536)
+})
+
+test('现有模型 ID 自动带入 Pi 上下文窗口，手动覆盖与清空生效且不改写中转请求', async () => {
+  const { id } = await create('assistant')
+  const initial = (await load()).global, index = initial.models.findIndex((model) => model.id === initial.defaultModelProfileId)
+  await page.reload(); await page.getByRole('button', { name: '分层会话', exact: true }).click()
+  await page.getByRole('button', { name: '全局设置', exact: true }).click()
+  await page.getByLabel('供应商模型 ID', { exact: true }).nth(index).fill('gpt-4o')
+  await page.getByLabel('最大输出 Token', { exact: true }).nth(index).fill('200000')
+  await page.getByLabel('Temperature（留空使用供应商默认）', { exact: true }).nth(index).fill('1.5')
+  await page.getByRole('button', { name: '保存全局设置', exact: true }).click()
+  const context = page.getByTestId('context-usage')
+  await expect(context).toContainText('128,000 Token')
+  await context.locator('summary').click()
+  await expect(context).toContainText('Pi 模型目录参考')
+  expect((await load(id)).sessionModel?.capabilities).toBeUndefined()
+  await generate(id)
+  expect(requests[0]).toMatchObject({ model: 'gpt-4o', max_tokens: 200000, temperature: 1.5 })
+  for (const [window, expected, source] of [['262144', '262,144 Token', '手动配置'], ['', '128,000 Token', 'Pi 模型目录参考']] as const) {
+    await page.getByRole('button', { name: '全局设置', exact: true }).click()
+    await page.getByText('模型能力（可选）', { exact: true }).nth(index).click()
+    await page.getByLabel('上下文窗口 Token', { exact: true }).nth(index).fill(window)
+    await page.getByRole('button', { name: '保存全局设置', exact: true }).click()
+    await expect(context).toContainText(expected)
+    await expect(context).toContainText(source)
+  }
+  const saved = (await load(id)).global
+  expect(saved.models[index].capabilities).toBeUndefined()
+  await captureWindow(app, test.info().outputPath('pi-model-automatic-window.png'))
+  await app.close(); await launch(); await page.getByRole('button', { name: '分层会话', exact: true }).click()
+  await expect(page.getByTestId('context-usage')).toContainText('128,000 Token')
+  expect((await load(id)).global).toEqual(saved)
+  await page.getByRole('button', { name: '全局设置', exact: true }).click()
+  await page.getByLabel('供应商模型 ID', { exact: true }).nth(index).fill('private-model-alias')
+  await page.getByRole('button', { name: '保存全局设置', exact: true }).click()
+  await expect(page.getByTestId('context-usage')).toContainText('窗口未知')
 })
 
 test('长模型回复可编辑和排除再纳入，实体可保存超过 64 个模块并重启恢复', async () => {

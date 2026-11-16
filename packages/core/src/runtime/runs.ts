@@ -4,7 +4,7 @@ import type { ModelSettings } from '../contracts/model'
 import { compileContext } from '../context/compile'
 import type { ModuleRegistry } from '../modules/registry'
 import { executeOnce, formatRunLimit, type ExecuteInput } from '../pi/execute'
-import { requestFields, toPiMessages } from '../pi/messages'
+import { assistantDisplay, requestFields, toPiMessages } from '../pi/messages'
 import type { ChatStore } from '../storage/chat-store'
 import { resolveOperation } from './operations'
 import { ToolStore } from '../storage/tool-store'
@@ -73,18 +73,33 @@ export class RunService {
     })
     const controller = new AbortController()
     const runTools = new RunTools(toolStore, session.id, runId, resolvedTools, () => this.emit({ type: 'tools', sessionId: session.id, runId }), global.runBudget?.toolMilliseconds)
-    const state: ActiveRun = { ...operation, runId, replyId, sessionId: session.id, userMessageId: user?.id ?? null, text: '' }
+    const state: ActiveRun = { ...operation, runId, replyId, sessionId: session.id, userMessageId: user?.id ?? null, text: '', thinking: '', phase: 'waiting', sequence: 0 }
     const done = Promise.resolve().then(async () => {
       try {
         let sequence = 0
         const result = await executeOnce({
           ...prepared, messages, signal: controller.signal, budget: global.runBudget,
-          tools: runTools.tools(), beforeToolCall: runTools.beforeToolCall, onEvent: (event) => runTools.event(event),
+          tools: runTools.tools(), beforeToolCall: runTools.beforeToolCall,
+          onEvent: async (event) => {
+            if ((event.type === 'message_start' || event.type === 'message_update' || event.type === 'message_end') && event.message.role === 'assistant') {
+              if (event.type === 'message_start') { state.sequence++; state.phase = 'waiting' }
+              Object.assign(state, assistantDisplay(event.message))
+              if (event.type === 'message_update') {
+                const kind = event.assistantMessageEvent.type
+                if (kind.startsWith('thinking_')) state.phase = 'thinking'
+                else if (kind.startsWith('text_')) state.phase = 'output'
+                else if (kind.startsWith('toolcall_')) state.phase = 'tools'
+              }
+              if (event.type === 'message_end') state.phase = event.message.content.some((block) => block.type === 'toolCall') ? 'tools' : 'waiting'
+              this.emit({ type: 'progress', sessionId: session.id, runId, text: state.text, thinking: state.thinking, phase: state.phase, sequence: state.sequence })
+            }
+            await runTools.event(event)
+          },
           options: { ...prepared.options, onPayload: (payload) => {
             this.store.snapshot(runId, ++sequence, requestFields(payload))
             return undefined
           } },
-          onText: (text) => { state.text = text; this.emit({ type: 'progress', sessionId: session.id, runId, text }) },
+          onText: (text) => { state.text = text },
         })
         runTools.settle()
         this.store.transaction(() => {

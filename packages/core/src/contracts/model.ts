@@ -35,6 +35,9 @@ export const modelCapabilitiesSchema = z.object({
   }
 })
 export type ModelCapabilities = z.infer<typeof modelCapabilitiesSchema>
+export type ContextWindowInfo =
+  | { contextWindow: number; source: 'manual' | 'pi-endpoint' | 'pi-model-id' }
+  | { contextWindow: null; source: 'unknown' | 'ambiguous' }
 export const modelSettingsSchema = z.object({
   provider: providerSchema,
   maxTokens: z.number().int().positive(),

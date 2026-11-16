@@ -1,6 +1,7 @@
 import { runAgentLoop, type StreamFn, type AgentTool, type AgentEventSink, type AgentLoopConfig } from '@earendil-works/pi-agent-core'
-import type { Api, AssistantMessage, Message, Model, SimpleStreamOptions } from '@earendil-works/pi-ai'
+import type { Api, Message, Model, SimpleStreamOptions } from '@earendil-works/pi-ai'
 import type { RunBudget } from '../contracts/configuration'
+import { assistantDisplay } from './messages'
 
 export interface RunLimit { kind: 'requests' | 'calls' | 'milliseconds' | 'requestMilliseconds'; used: number; maximum: number }
 export type ExecutionResult =
@@ -15,7 +16,6 @@ export interface ExecuteInput {
   budget?: RunBudget
   tools?: AgentTool[]; beforeToolCall?: AgentLoopConfig['beforeToolCall']; onEvent?: AgentEventSink
 }
-const textOf = (message: AssistantMessage): string => message.content.filter((block) => block.type === 'text').map((block) => block.text).join('')
 
 export function formatRunLimit(limit: RunLimit): string {
   const detail = limit.kind === 'milliseconds' || limit.kind === 'requestMilliseconds' ? `${limit.kind === 'milliseconds' ? '运行时间' : '单次模型请求时间'}已达 ${limit.used / 1000}/${limit.maximum / 1000} 秒`
@@ -83,7 +83,7 @@ export async function executeOnce(input: ExecuteInput): Promise<ExecutionResult>
       }
       if (event.type === 'message_start' && event.message.role === 'assistant') { text = ''; input.onText(text) }
       if (!signal.aborted && event.type === 'message_update' && event.message.role === 'assistant') {
-        text = textOf(event.message); input.onText(text)
+        text = assistantDisplay(event.message).text; input.onText(text)
       }
       await input.onEvent?.(event)
     }, signal, (model, context, options) => {
@@ -115,7 +115,7 @@ export async function executeOnce(input: ExecuteInput): Promise<ExecutionResult>
     if (limited) return { status: 'failed', text, error: 'limit', limit: limited }
     const response = generated.findLast((message) => message.role === 'assistant')
     if (!response) return { status: 'failed', text, error: 'unsupported-response' }
-    text = textOf(response)
+    text = assistantDisplay(response).text
     if (response.stopReason === 'aborted') return { status: 'cancelled', text }
     if (response.stopReason === 'error') return { status: 'failed', text, error: 'provider' }
     if (response.content.some((block) => block.type === 'toolCall') || (response.stopReason !== 'stop' && response.stopReason !== 'length')) return { status: 'failed', text, error: 'unsupported-response' }

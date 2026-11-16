@@ -16,6 +16,9 @@ import { VariableEditor } from './VariableEditor'
 import { SearchSettings, ToolsEditor } from './Tools'
 import { ReplyActivity } from './ExecutionTrace'
 import { RequestHistory } from './RequestHistory'
+import { GenerationStatus, ThinkingPanel } from './GenerationStatus'
+import { ContextUsage } from './ContextUsage'
+import { MarkdownContent } from './MarkdownContent'
 import { conversationRows, runStatusNames as statusNames } from './transcript'
 
 type Editor = { kind: 'create' } | { kind: 'presets' } | { kind: 'entity'; entity: Entity } | { kind: 'global' } | { kind: 'session-settings' } |
@@ -42,8 +45,8 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
   const entity = state?.entities.find((item) => item.id === (session?.entityId ?? entityId)) ?? null
   const active = state?.active.find((item) => item.sessionId === session?.id)
   const lockedMessage = (id: string | undefined) => !!id && (active?.userMessageId === id || (active?.result.kind === 'replace' && active.result.messageId === id))
-  const live = session && active && progress[session.id]?.runId === active.runId ? progress[session.id].text : active?.text ?? ''
-  useEffect(() => { if (follow.current && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight }, [session?.messages.length, live, session?.id, state?.toolCalls, state?.runSteps, state?.executions])
+  const live = session && active && progress[session.id]?.runId === active.runId ? progress[session.id] : active
+  useEffect(() => { if (follow.current && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight }, [session?.messages.length, live?.text, live?.thinking, live?.phase, session?.id, state?.toolCalls, state?.runSteps, state?.executions])
   const perform = async (command: ChatCommand): Promise<void> => { await execute(command) }
   const choose = (id: string | null) => { follow.current = true; setNavigationOpen(false); void select(id).catch((cause: unknown) => setError(cause instanceof Error ? cause.message : '读取失败')) }
   const submit = async () => {
@@ -64,12 +67,16 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
   }
   const rows = session ? conversationRows(session.messages, state.executions) : []
   const liveContent = (replyId: string) => {
-    if (active?.replyId !== replyId) return null
-    const step = state.runSteps.filter((step) => step.runId === active.runId).at(-1)
+    if (active?.replyId !== replyId || !live) return null
+    const saved = state.runSteps.find((step) => step.runId === active.runId && step.sequence === live.sequence)
     const calls = state.toolCalls.filter((call) => call.runId === active.runId)
-    const inTools = step && step.toolCallIds.length > 0 && step.text === live
-    const waiting = calls.some((call) => call.status === 'awaiting') ? '等待工具授权…' : calls.some((call) => call.status === 'executing') ? '工具执行中…' : '等待模型继续回答…'
-    return <div className="live-output" data-testid="streaming-message"><p className="message-meta">{active.result.kind === 'replace' ? '正在生成替换内容，成功后才替换下方原回复。' : '正在生成…'}</p><div className="message-text">{inTools ? waiting : live || '等待模型响应…'}</div></div>
+    const waiting = calls.some((call) => call.status === 'awaiting') ? '等待工具授权' : calls.some((call) => call.status === 'executing') ? '工具执行中' : '等待模型继续回答'
+    return <div className="live-output" data-testid="streaming-message" aria-busy="true">
+      {active.result.kind === 'replace' && <p className="message-meta">正在生成替换内容，成功后才替换下方原回复。</p>}
+      <GenerationStatus phase={live.phase} label={live.phase === 'tools' ? waiting : undefined} />
+      {!saved && <ThinkingPanel key={`${active.runId}:${live.sequence}`} thinking={live.thinking} active={live.phase === 'thinking'} />}
+      {!saved && live.text && <MarkdownContent text={live.text} className={`message-text ${live.phase === 'output' ? 'streaming-text' : ''}`} />}
+    </div>
   }
   const outcome = (attempts: RunSummary[]) => {
     const latest = attempts.at(-1)
@@ -122,6 +129,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
             <button className="text-button text-left" onClick={() => setEditor({ kind: 'session-settings' })}>{state.global.models.find((model) => model.id === session.settings.modelProfileId)?.name} · 会话设置</button></div>
             <div className="ml-auto flex gap-2"><button className="text-button" disabled={busy || active?.result.kind === 'replace'} onClick={() => setEditor({ kind: 'message', session, messageId: null })}>插入消息</button><button className="text-button" onClick={() => setEditor({ kind: 'snapshots' })}>历史请求</button></div>
           </header>
+          <ContextUsage state={state} />
           <div ref={scroll} className="message-list" onScroll={() => { const el = scroll.current!; follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 72 }}>
             {!rows.length && <div className="empty-conversation"><Sparkles size={28} /><h3>开始这一段对话</h3><p>模块提供默认内容，你决定实际发送什么。</p><button className="text-button" onClick={() => setEditor({ kind: 'entity', entity: entity! })}>编辑指令与资料</button></div>}
             {rows.map(({ id, message, attempts, detached }) => {
@@ -136,12 +144,14 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
               const entry = session.context.entries.find((entry) => entry.source.kind === 'message' && entry.source.messageId === message.id) as MessageEntry
               const role = entry.mode.kind === 'system' ? 'system' : entry.mode.role
               const locked = lockedMessage(message.id)
+              const finalStep = message.author === 'model' ? state.runSteps.filter((step) => step.runId === message.runId).at(-1) : undefined
               return <article key={id} data-testid="chat-message" data-message-id={message.id} data-reply-id={message.author === 'model' ? message.id : undefined} className={`message-card ${message.author === 'user' ? 'from-user' : 'from-assistant'} ${!entry.enabled ? 'is-excluded' : ''}`}>
                 <div className="message-meta"><strong>{message.author === 'user' ? '你' : message.author === 'model' || message.author === 'initial' ? entity?.name : '手动消息'}</strong><span>{role === 'system' ? '已移入系统区' : role}</span>{message.author === 'initial' && <span>配置的开场白 · 未调用模型</span>}{message.edited && <span>已编辑</span>}{!entry.enabled && <span>已排除</span>}{message.status !== 'complete' && <span>未完成 · {message.status === 'cancelled' ? '取消' : '失败'}</span>}</div>
                 <ReplyActivity {...{ attempts, state, send, busy }} adoptedRunId={message.runId} />
                 {liveContent(message.id)}
                 {active?.replyId === message.id && <p className="hint my-2">原回复 · 暂时保留</p>}
-                <div className="message-text">{message.text || '（空回复）'}</div>
+                {finalStep && !finalStep.toolCallIds.length && <ThinkingPanel key={finalStep.runId} thinking={finalStep.thinking ?? ''} />}
+                <MarkdownContent text={message.text || '（空回复）'} />
                 {outcome(attempts)}
                 {message.author === 'initial' && <details className="mt-2 text-xs"><summary>开场白初始化来源 · 只读</summary><pre>{JSON.stringify(message.initialization, null, 2)}</pre></details>}
                 <div className="message-actions">

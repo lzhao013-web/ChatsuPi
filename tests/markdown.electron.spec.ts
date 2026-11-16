@@ -1,0 +1,136 @@
+import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { createServer, type ServerResponse } from 'node:http'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
+import { configureModel } from './fixtures/global-config'
+import { captureWindow } from './fixtures/capture-window'
+
+let app: ElectronApplication, page: Page, profile: string, sessionId: string
+let server: ReturnType<typeof createServer>, hold: boolean, held: ServerResponse | undefined
+let requests: { messages: { role: string; content: string }[] }[]
+const packet = (content: string, finish: string | null = null) => `data: ${JSON.stringify({ id: 'md', object: 'chat.completion.chunk', created: 1, model: 'test-model', choices: [{ index: 0, delta: { role: 'assistant', content }, finish_reason: finish }] })}\n\n`
+const prefix = '# Markdown 回答\n\n这是**流式内容**。\n\n```ts\nconst sample = "<tag>";'
+const suffix = [
+  '', `const longLine = "${'0123456789'.repeat(30)}";`, 'console.log(sample)', '```', '',
+  '## 列表与引用', '', '- 普通项目', '- ~~已移除项目~~', '', '1. 第一步', '2. 第二步', '',
+  '- [x] 已完成', '- [ ] 待处理', '', '> 引用资料', '',
+  '| 项目 | 语法 | 输出 | 缓存 | 状态 | 备注 |', '| --- | --- | --- | --- | --- | --- |', '| 示例 | `code` | Markdown | 本地 | 正常 | 可横向滚动 |', '',
+  '软换行第一行\n软换行第二行', '', '[文档](https://example.com/docs?from=chat)', '',
+  '[危险脚本](javascript:alert%281%29) [本地文件](file:///C:/secret.txt)', '',
+  '![图片说明](https://images.example/picture.png)', '', '<script>window.markdownExecuted = true</script>', '', '<img src=x onerror="window.markdownExecuted=true">',
+].join('\n')
+const markdown = prefix + suffix
+const load = (): Promise<ChatState> => page.evaluate((id) => window.chatsupiChat.load(id), sessionId)
+const command = (input: ChatCommand) => page.evaluate((input) => window.chatsupiChat.command(input), input)
+async function launch() {
+  const env: Record<string, string> = { ...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined)), CHATSUPI_USER_DATA: profile, CHATSUPI_TEST_BACKGROUND: '1' }
+  delete env.ELECTRON_RUN_AS_NODE; delete env.CHATSUPI_ENABLE_PROBE
+  const executablePath = process.env.CHATSUPI_PACKAGED_EXE
+  app = await electron.launch({ ...(executablePath ? { executablePath } : {}), args: executablePath ? [] : [resolve('apps/desktop')], cwd: executablePath ? profile : process.cwd(), env })
+  page = await app.firstWindow()
+  await expect(page.getByRole('heading', { name: 'ChatsuPi', exact: true })).toBeVisible()
+}
+async function selectSession() { await page.getByRole('button', { name: 'Markdown 会话', exact: true }).click() }
+async function finish() { await expect.poll(async () => (await load()).runs[0]?.status).toBe('succeeded'); return load() }
+test.beforeEach(async () => {
+  profile = await mkdtemp(join(tmpdir(), 'chatsupi-markdown-e2e-')); hold = true; held = undefined; requests = []
+  server = createServer(async (request, response) => {
+    const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(Buffer.from(chunk))
+    requests.push(JSON.parse(Buffer.concat(chunks).toString()))
+    response.writeHead(200, { 'content-type': 'text/event-stream' })
+    if (hold && requests.length === 1) { response.write(packet(prefix)); held = response; response.once('close', () => { held = undefined }) }
+    else response.end(packet(markdown, 'stop') + 'data: [DONE]\n\n')
+  })
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
+  const address = server.address(); if (!address || typeof address === 'string') throw new Error('测试地址不可用')
+  await launch()
+  await configureModel(page, { provider: { kind: 'openai-compatible', baseUrl: `http://127.0.0.1:${address.port}/v1`, modelId: 'test-model', authMode: 'none' }, maxTokens: 256, temperature: null })
+  const entity = await command({ type: 'entity.create', name: 'Markdown 助手', presetId: 'assistant' })
+  if (entity.kind !== 'entity') throw new Error('实体未创建')
+  const session = await command({ type: 'session.create', entityId: entity.id, title: 'Markdown 会话' })
+  if (session.kind !== 'session') throw new Error('会话未创建')
+  sessionId = session.id
+  await page.reload(); await selectSession()
+})
+test.afterEach(async () => {
+  held?.destroy(); await app.close()
+  server.closeAllConnections(); await new Promise<void>((done) => server.close(() => done()))
+  await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+})
+
+test('聊天与流式内容渲染 Markdown，编辑和再次发送保持原文，窄窗口代码与表格内部滚动', async () => {
+  const userMarkdown = '# 用户问题\n\n**原始 Markdown**\n保持换行'
+  await page.getByLabel('输入消息').fill(userMarkdown)
+  await page.getByRole('button', { name: '发送', exact: true }).click()
+  const streaming = page.getByTestId('streaming-message')
+  await expect(streaming.getByRole('heading', { name: 'Markdown 回答', exact: true })).toBeVisible()
+  await expect(streaming.locator('strong')).toHaveText('流式内容')
+  await expect(streaming.locator('pre code')).toHaveText('const sample = "<tag>";\n')
+  await expect(page.locator('.from-user').getByRole('heading', { name: '用户问题', exact: true })).toBeVisible()
+  expect(requests[0].messages.findLast((message) => message.role === 'user')?.content).toBe(userMarkdown)
+  await expect.poll(() => !!held).toBe(true)
+  held!.end(packet(suffix, 'stop') + 'data: [DONE]\n\n')
+  const state = await finish(), assistant = state.session!.messages.at(-1)!
+  expect(assistant.text).toBe(markdown)
+  const owner = page.locator(`[data-message-id="${assistant.id}"]`)
+  await expect(owner.getByRole('heading', { name: '列表与引用', exact: true })).toBeVisible()
+  await expect(owner.locator('blockquote')).toHaveText('引用资料')
+  await expect(owner.locator('del')).toHaveText('已移除项目')
+  await expect(owner.getByRole('checkbox')).toHaveCount(2)
+  await expect(owner.getByRole('checkbox').first()).toBeChecked()
+  await expect(owner.getByRole('checkbox').first()).toBeDisabled()
+  await expect(owner.getByRole('table')).toContainText('Markdown')
+  await owner.getByRole('heading', { name: 'Markdown 回答', exact: true }).scrollIntoViewIfNeeded()
+  await captureWindow(app, test.info().outputPath('markdown-chat.png'))
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(600, 850))
+  await expect.poll(() => page.evaluate(() => window.innerWidth)).toBeLessThanOrEqual(600)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+  expect(await owner.locator('pre').evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true)
+  expect(await owner.locator('.markdown-table').evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true)
+  await owner.getByRole('heading', { name: '列表与引用', exact: true }).scrollIntoViewIfNeeded()
+  await captureWindow(app, test.info().outputPath('markdown-narrow.png'))
+  await owner.getByRole('table').scrollIntoViewIfNeeded()
+  await captureWindow(app, test.info().outputPath('markdown-table-narrow.png'))
+  await owner.getByRole('button', { name: '编辑', exact: true }).click()
+  const editor = page.getByRole('dialog', { name: '编辑消息', exact: true }).getByRole('textbox', { name: '消息正文', exact: true })
+  await expect(editor).toHaveValue(markdown)
+  const edited = '# 编辑后的正文\n\n**继续保留原文**\n下一行'
+  await editor.fill(edited)
+  await page.getByRole('button', { name: '保存消息', exact: true }).click()
+  await expect(owner.getByRole('heading', { name: '编辑后的正文', exact: true })).toBeVisible()
+  expect((await load()).session!.messages.find((message) => message.id === assistant.id)?.text).toBe(edited)
+  await page.getByRole('button', { name: '生成回复', exact: true }).click()
+  await expect.poll(() => requests.length).toBe(2)
+  expect(requests[1].messages.findLast((message) => message.role === 'assistant')?.content).toBe(edited)
+  await finish()
+  await app.close(); await launch(); await selectSession()
+  await expect(page.locator(`[data-message-id="${assistant.id}"]`).getByRole('heading', { name: '编辑后的正文', exact: true })).toBeVisible()
+  expect((await load()).session!.messages.find((message) => message.id === assistant.id)?.text).toBe(edited)
+})
+
+test('Markdown 外链交给系统浏览器，HTML 和非 HTTP(S) 内容不能执行或导航应用', async () => {
+  hold = false
+  await app.evaluate(({ shell }) => {
+    const urls: string[] = []
+    ;(globalThis as typeof globalThis & { markdownOpenedUrls: string[] }).markdownOpenedUrls = urls
+    shell.openExternal = async (url: string) => { urls.push(url) }
+  })
+  await page.getByRole('button', { name: '生成回复', exact: true }).click()
+  const state = await finish(), owner = page.locator(`[data-message-id="${state.session!.messages.at(-1)!.id}"]`)
+  await expect(owner.locator('script, img, iframe')).toHaveCount(0)
+  await expect(owner.getByRole('link', { name: '危险脚本', exact: true })).toHaveCount(0)
+  await expect(owner.getByRole('link', { name: '本地文件', exact: true })).toHaveCount(0)
+  expect(await page.evaluate(() => 'markdownExecuted' in window)).toBe(false)
+  await expect(owner.getByRole('link', { name: '图片：图片说明', exact: true })).toHaveAttribute('href', 'https://images.example/picture.png')
+  const originalUrl = page.url()
+  await owner.getByRole('link', { name: '文档', exact: true }).click()
+  await expect.poll(() => app.evaluate(() => (globalThis as typeof globalThis & { markdownOpenedUrls: string[] }).markdownOpenedUrls)).toEqual(['https://example.com/docs?from=chat'])
+  expect(page.url()).toBe(originalUrl)
+  expect(app.windows()).toHaveLength(1)
+  await page.evaluate(() => { window.open('file:///C:/secret.txt', '_blank'); window.open('data:text/html,<script>1</script>', '_blank') })
+  expect(await app.evaluate(() => (globalThis as typeof globalThis & { markdownOpenedUrls: string[] }).markdownOpenedUrls)).toEqual(['https://example.com/docs?from=chat'])
+  expect(page.url()).toBe(originalUrl)
+  expect(app.windows()).toHaveLength(1)
+})

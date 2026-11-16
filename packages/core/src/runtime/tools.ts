@@ -4,6 +4,7 @@ import type { Entity, Session } from '../contracts/chat'
 import type { ToolCallRecord, ToolGroup } from '../contracts/tools'
 import { ToolError, type ModuleRegistry, type ResolvedTool } from '../modules/registry'
 import { ToolStore } from '../storage/tool-store'
+import { assistantDisplay } from '../pi/messages'
 
 export function resolveTools(entity: Entity, session: Session, registry: ModuleRegistry): ResolvedTool[] {
   const tools = entity.instances.filter((instance) => session.context.includedInstances.includes(instance.instanceId) &&
@@ -73,8 +74,10 @@ export class RunTools {
   }
   async event(event: AgentEvent): Promise<void> {
     if (event.type === 'message_end' && event.message.role === 'assistant') {
+      const { input, output, cacheRead, cacheWrite, totalTokens, reasoning } = event.message.usage
       this.store.saveStep({ runId: this.runId, sequence: ++this.sequence,
-        text: event.message.content.filter((block) => block.type === 'text').map((block) => block.text).join(''),
+        ...assistantDisplay(event.message),
+        ...(input + output + cacheRead + cacheWrite > 0 ? { usage: { input, output, cacheRead, cacheWrite, totalTokens, ...(reasoning === undefined ? {} : { reasoning }) } } : {}),
         toolCallIds: event.message.content.filter((block) => block.type === 'toolCall').map((block) => block.id) })
       this.notify()
     } else if (event.type === 'tool_execution_start') {

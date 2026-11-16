@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { presetContentSchema, presetIdSchema, type GlobalPreset, type ModuleDescriptor } from './presets'
-import type { ModelSettings } from './model'
+import type { ContextWindowInfo, ModelSettings } from './model'
 import { globalConfigurationSchema, sessionSettingsSchema, type GlobalConfiguration, type SessionSettings } from './configuration'
 import type { Message } from '@earendil-works/pi-ai'
 import type { ToolCallRecord, ToolGrant, ToolGroup, ToolInfo, RunStep, SearchProvider } from './tools'
@@ -91,7 +91,8 @@ export interface RunSummary extends RunOperation {
 export interface RunRecord extends RunSummary {
   inputJson: string; requests: { sequence: number; payloadJson: string }[]
 }
-export interface ActiveRun extends RunOperation { sessionId: string; runId: string; replyId: string; userMessageId: string | null; text: string }
+export interface RunProgress { text: string; thinking: string; phase: 'waiting' | 'thinking' | 'output' | 'tools'; sequence: number }
+export interface ActiveRun extends RunOperation, RunProgress { sessionId: string; runId: string; replyId: string; userMessageId: string | null }
 export interface ChatState {
   entities: Entity[]; sessions: SessionSummary[]; session: Session | null; runs: RunRecord[]
   global: GlobalConfiguration; sessionModel: ModelSettings | null; hasCredential: boolean
@@ -102,6 +103,7 @@ export interface ChatState {
   executions: RunSummary[]; runSteps: RunStep[]
   searchCredentials: Record<SearchProvider, boolean>
   preview: ContextPreview | null
+  contextUsage: (ContextWindowInfo & { estimatedInputTokens: number | null }) | null
   generation: {
     regenerate: { messageId: string; preview: ContextPreview } | null
     retry: { runId: string; result: ResultTarget; preview: ContextPreview } | null
@@ -154,7 +156,7 @@ export type ChatHistoryQuery = z.infer<typeof chatHistorySchema>
 export interface RunPage { runs: RunRecord[]; next: string | null }
 export type ChatCommand = z.infer<typeof chatCommandSchema>
 export type ChatResult = { kind: 'entity' | 'session' | 'run' | 'preset'; id: string } | { kind: 'done' }
-export type ChatEvent = { type: 'progress'; sessionId: string; runId: string; text: string } | { type: 'finished' | 'tools'; sessionId: string; runId: string }
+export type ChatEvent = ({ type: 'progress'; sessionId: string; runId: string } & RunProgress) | { type: 'finished' | 'tools'; sessionId: string; runId: string }
 export interface ChatApi {
   load: (sessionId: string | null) => Promise<ChatState>
   command: (command: ChatCommand) => Promise<ChatResult>
