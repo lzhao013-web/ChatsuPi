@@ -94,6 +94,7 @@ test('聊天与流式内容渲染 Markdown，编辑和再次发送保持原文�
   await captureWindow(app, test.info().outputPath('markdown-narrow.png'))
   await owner.getByRole('table').scrollIntoViewIfNeeded()
   await captureWindow(app, test.info().outputPath('markdown-table-narrow.png'))
+  await owner.hover()
   await owner.getByRole('button', { name: '编辑', exact: true }).click()
   const editor = page.getByRole('dialog', { name: '编辑消息', exact: true }).getByRole('textbox', { name: '消息正文', exact: true })
   await expect(editor).toHaveValue(markdown)
@@ -111,7 +112,7 @@ test('聊天与流式内容渲染 Markdown，编辑和再次发送保持原文�
   expect((await load()).session!.messages.find((message) => message.id === assistant.id)?.text).toBe(edited)
 })
 
-test('消息卡片分居两侧，短消息收缩，长消息限宽，窄窗口保留间距且不溢出', async () => {
+test('助手阅读列稳定，用户气泡右对齐收缩，宽窄窗口均不溢出', async () => {
   hold = false
   await page.getByLabel('输入消息').fill('帮我整理一下今天的安排。')
   await page.getByRole('button', { name: '发送', exact: true }).click()
@@ -138,9 +139,14 @@ test('消息卡片分居两侧，短消息收缩，长消息限宽，窄窗口�
       return { left, right, width: right - left, overflow: element.scrollWidth > element.clientWidth }
     })
     const a = (await assistantCard.boundingBox())!, u = (await userCard.boundingBox())!
+    const bubble = (await userCard.getByTestId('user-message-bubble').boundingBox())!, footer = (await userCard.locator('> .reply-footer').boundingBox())!
+    expect(bubble.x + bubble.width).toBeCloseTo(bounds.right, 0)
+    expect(footer.y).toBeGreaterThanOrEqual(bubble.y + bubble.height)
+    expect(footer.x + footer.width).toBeCloseTo(bounds.right, 0)
+    await expect(userCard.getByTestId('user-message-bubble').locator('.message-info, .message-action-menu')).toHaveCount(0)
     expect(Math.abs(a.x - bounds.left)).toBeLessThanOrEqual(1)
     expect(Math.abs(u.x + u.width - bounds.right)).toBeLessThanOrEqual(1)
-    expect(bounds.right - a.x - a.width).toBeGreaterThanOrEqual(23)
+    expect(a.width).toBeCloseTo(Math.min(bounds.width, 800), 0)
     expect(u.x - bounds.left).toBeGreaterThanOrEqual(23)
     expect(bounds.width).toBeLessThanOrEqual(1121)
     expect(a.width).toBeLessThanOrEqual(801)
@@ -154,13 +160,9 @@ test('消息卡片分居两侧，短消息收缩，长消息限宽，窄窗口�
   await replace('帮我整理一下今天的安排。', '好的，先把今天要做的事列出来。')
   for (const width of [1280, 1920, 480]) {
     await resize(width)
-    const { a, u, bounds } = await alignment()
-    expect(a.width).toBeLessThan(bounds.width * .85)
+    const { u, bounds } = await alignment()
     expect(u.width).toBeLessThan(bounds.width * .85)
-    if (width >= 1280) {
-      expect(a.x + a.width).toBeLessThan(u.x)
-      expect(bounds.width).toBeGreaterThan(800)
-    }
+    if (width >= 1280) expect(bounds.width).toBeGreaterThan(800)
     await captureWindow(app, test.info().outputPath(`message-layout-short-${width}.png`))
   }
 

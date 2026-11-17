@@ -17,9 +17,10 @@ import { VariableEditor } from './VariableEditor'
 import { ToolsEditor } from './Tools'
 import { ReplyActivity } from './ExecutionTrace'
 import { RequestHistory } from './RequestHistory'
-import { GenerationStatus, ThinkingPanel } from './GenerationStatus'
+import { GenerationStatus } from './GenerationStatus'
 import { ContextUsage } from './ContextUsage'
 import { MarkdownContent } from './MarkdownContent'
+import { MessageFooter } from './MessageFooter'
 import { EntityAvatar, imageUrl } from './Appearance'
 import { conversationRows, runStatusNames as statusNames } from './transcript'
 
@@ -83,14 +84,18 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
     const waiting = calls.some((call) => call.status === 'awaiting') ? '等待工具授权' : calls.some((call) => call.status === 'executing') ? '工具执行中' : '等待模型继续回答'
     return <div className="live-output" data-testid="streaming-message" aria-busy="true">
       {active.result.kind === 'replace' && <p className="message-meta">正在生成替换内容，成功后才替换下方原回复。</p>}
-      <GenerationStatus phase={live.phase} label={live.phase === 'tools' ? waiting : undefined} />
-      {!saved && <ThinkingPanel key={`${active.runId}:${live.sequence}`} thinking={live.thinking} active={live.phase === 'thinking'} />}
+      {live.phase !== 'thinking' && !(live.phase === 'tools' && calls.length) && <GenerationStatus phase={live.phase} label={live.phase === 'tools' ? waiting : undefined} />}
       {!saved && live.text && <MarkdownContent text={live.text} className={`message-text ${live.phase === 'output' ? 'streaming-text' : ''}`} />}
     </div>
   }
   const outcome = (attempts: RunSummary[]) => {
     const latest = attempts.at(-1)
-    return latest && ['failed', 'cancelled', 'interrupted'].includes(latest.status) ? <p className="warning-box my-2">本次尝试：{statusNames[latest.status]}。{latest.error || '未完成输出默认不参与上下文。'}</p> : null
+    const failed = latest && ['failed', 'cancelled', 'interrupted'].includes(latest.status)
+    const unknown = state.toolCalls.some((call) => call.status === 'unknown' && attempts.some((run) => run.id === call.runId))
+    return failed || unknown ? <div className="reply-outcome">
+      {failed && <p className="warning-box my-2">本次尝试：{statusNames[latest.status]}。{latest.error || '未完成输出默认不参与上下文。'}</p>}
+      {unknown && <p className="warning-box my-2">有工具结果未知，外部操作可能已经发生，请先核实。</p>}
+    </div> : null
   }
   const bindings = state.preview?.ok ? state.preview.value.bindings : state.preview?.bindings ?? []
   const canConnect = session && (state.hasCredential || (state.sessionModel?.provider.kind === 'openai-compatible' && state.sessionModel.provider.authMode === 'none'))
@@ -161,9 +166,9 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
           <div ref={scroll} className="message-list" onScroll={() => { const el = scroll.current!; follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 72 }}>
             {!rows.length && <div className="empty-conversation"><Sparkles size={28} /><h3>开始这一段对话</h3><p>模块提供默认内容，你决定实际发送什么。</p><button className="text-button" onClick={() => setEditor({ kind: 'entity', entity: entity! })}>编辑指令与资料</button></div>}
             {rows.map(({ id, message, attempts, detached }) => {
-              if (!message) return <article key={id} className="message-card from-assistant execution-message" data-testid="execution-message" data-reply-id={id}>
-                <div className="message-meta"><EntityAvatar entity={entity!} className="message-avatar" /><strong>{entity?.name}</strong><span>助手回复</span>{detached && <span>原定位消息已删除</span>}</div>
-                <ReplyActivity {...{ attempts, state, send, busy }} adoptedRunId={null} />
+              if (!message) return <article key={id} className="message-card from-assistant execution-message" aria-label="助手执行记录" data-testid="execution-message" data-reply-id={id}>
+                {detached && <div className="message-meta">原定位消息已删除</div>}
+                <ReplyActivity {...{ attempts, state, send, busy }} adoptedRunId={null} live={active?.replyId === id ? live : undefined} />
                 {liveContent(id)}
                 {active?.replyId !== id && <p className="hint my-2">未产生回答正文。执行记录已保留，不作为空消息发送给模型。</p>}
                 {outcome(attempts)}
@@ -171,17 +176,24 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
               const index = session.messages.findIndex((item) => item.id === message.id)
               const entry = session.context.entries.find((entry) => entry.source.kind === 'message' && entry.source.messageId === message.id) as MessageEntry
               const role = entry.mode.kind === 'system' ? 'system' : entry.mode.role
+              const roleLabel = role === 'system' ? '已移入系统区'
+                : message.author === 'manual' || role !== (message.author === 'user' ? 'user' : 'assistant')
+                  ? role === 'user' ? '作为用户消息' : '作为助手消息' : null
+              const showMeta = !!roleLabel || message.edited || !entry.enabled || message.status !== 'complete'
+              const authorLabel = message.author === 'user' ? '你的消息' : message.author === 'manual' ? '手动消息' : `${entity?.name}的回复`
               const locked = lockedMessage(message.id)
-              const finalStep = message.author === 'model' ? state.runSteps.filter((step) => step.runId === message.runId).at(-1) : undefined
-              return <article key={id} data-testid="chat-message" data-message-id={message.id} data-reply-id={message.author === 'model' ? message.id : undefined} className={`message-card ${message.author === 'user' ? 'from-user' : 'from-assistant'} ${!entry.enabled ? 'is-excluded' : ''}`}>
-                <div className="message-meta">{(message.author === 'model' || message.author === 'initial') && <EntityAvatar entity={entity!} className="message-avatar" />}<strong>{message.author === 'user' ? '你' : message.author === 'model' || message.author === 'initial' ? entity?.name : '手动消息'}</strong><span>{role === 'system' ? '已移入系统区' : role}</span>{message.edited && <span>已编辑</span>}{!entry.enabled && <span>已排除</span>}{message.status !== 'complete' && <span>未完成 · {message.status === 'cancelled' ? '取消' : '失败'}</span>}</div>
-                <ReplyActivity {...{ attempts, state, send, busy }} adoptedRunId={message.runId} />
+              const shownAttempts = attempts.filter((run) => run.id === (active?.replyId === id ? active.runId : message.runId))
+              const content = <>
+                {showMeta && <div className="message-meta">{message.author === 'manual' && <strong>手动消息</strong>}{roleLabel && <span>{roleLabel}</span>}{message.edited && <span>已编辑</span>}{!entry.enabled && <span>已排除</span>}{message.status !== 'complete' && <span>未完成 · {message.status === 'cancelled' ? '取消' : '失败'}</span>}</div>}
+                <ReplyActivity {...{ state, send, busy }} attempts={shownAttempts} adoptedRunId={message.runId} live={active?.replyId === id ? live : undefined} />
                 {liveContent(message.id)}
                 {active?.replyId === message.id && <p className="hint my-2">原回复 · 暂时保留</p>}
-                {finalStep && !finalStep.toolCallIds.length && <ThinkingPanel key={finalStep.runId} thinking={finalStep.thinking ?? ''} />}
                 <MarkdownContent text={message.text || '（空回复）'} />
                 {outcome(attempts)}
-                <div className="message-actions">
+              </>
+              return <article key={id} aria-label={authorLabel} data-testid="chat-message" data-message-id={message.id} data-reply-id={message.author === 'model' ? message.id : undefined} className={`message-card ${message.author === 'user' ? 'from-user' : 'from-assistant'} ${!entry.enabled ? 'is-excluded' : ''}`}>
+                {message.author === 'user' ? <div className="user-message-bubble" data-testid="user-message-bubble">{content}</div> : content}
+                <MessageFooter {...{ message, attempts, state, send, busy }}>
                   <button type="button" disabled={busy || locked} className="icon-button" aria-label="编辑" title="编辑消息" onClick={() => setEditor({ kind: 'message', session, messageId: message.id })}><Pencil size={13} aria-hidden="true" /></button>
                   <button type="button" disabled={busy || locked} className="icon-button" aria-label="参与上下文" aria-pressed={entry.enabled} title={entry.enabled ? '模型可见，点击排除上下文' : '模型不可见，点击参与上下文'} onClick={() => send({ type: 'message.save', sessionId: session.id, version: session.version, messageId: message.id, text: message.text, role, enabled: !entry.enabled })}>{entry.enabled ? <Eye size={13} aria-hidden="true" /> : <EyeOff size={13} aria-hidden="true" />}</button>
                   <button disabled={busy || locked || index === 0 || lockedMessage(session.messages[index - 1]?.id)} className="icon-button" aria-label="上移消息" onClick={() => send({ type: 'message.move', sessionId: session.id, version: session.version, messageId: message.id, direction: 'up' })}><ArrowUp size={13} /></button>
@@ -197,7 +209,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
                       </details>
                     </div>
                   </>}
-                </div>
+                </MessageFooter>
               </article>
             })}
             {state.runs[0]?.replyId === null && outcome([state.runs[0]])}

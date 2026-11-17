@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { ChatMessage, RunSummary, ToolCallRecord } from '@chatsupi/core/chat-contracts'
-import { callSummary, conversationRows, toolResultText } from './transcript'
+import type { ChatMessage, RunStep, RunSummary, ToolCallRecord, ToolInfo } from '@chatsupi/core/chat-contracts'
+import { activitySummary, callSummary, conversationRows, replyOutput, replyThoughts, toolActivityTimeline, toolCallSummary, toolResultText } from './transcript'
 
 const message = (id: string, author: 'user' | 'model' = 'model', runId = 'run'): ChatMessage & { author: 'user' | 'model' } => ({ id, author, runId, text: id, edited: false, status: 'complete', createdAt: '2026-11-15' })
 const run = (changes: Partial<RunSummary> = {}): RunSummary => ({ id: 'run', sessionId: 'session', trigger: 'send', result: { kind: 'append' }, retriedRunId: null,
@@ -51,7 +51,129 @@ describe('聊天执行记录归属', () => {
   })
 })
 
+describe('回复输出统计', () => {
+  const step = (changes: Partial<RunStep> = {}): RunStep => ({ runId: 'run', sequence: 1, text: '回答', toolCallIds: [], requestDurationMs: 2000,
+    usage: { input: 100, output: 20, cacheRead: 0, cacheWrite: 0, totalTokens: 120, reasoning: 8 }, ...changes })
+  it('只统计所选版本的最终响应，不累计工具轮次或重复加思考用量', () => {
+    const steps = [step({ toolCallIds: ['call'] }), step({ sequence: 2 }), step({ runId: 'new', usage: { input: 100, output: 60, cacheRead: 0, cacheWrite: 0, totalTokens: 160 } })]
+    expect(replyOutput(message('reply'), steps)).toEqual({ tokens: 20, perSecond: 10 })
+    expect(replyOutput({ ...message('reply'), runId: 'new', edited: true, text: '' }, steps)).toEqual({ tokens: 60, perSecond: 30 })
+  })
+  it('用户消息共用运行 ID 时不显示模型统计', () => {
+    expect(replyOutput(message('user', 'user'), [step()])).toBeNull()
+  })
+  it('缺少用量或最终响应时不从前一轮借用，也不猜正文 Token', () => {
+    expect(replyOutput(message('reply'), [step(), step({ sequence: 2, usage: undefined })])).toBeNull()
+    expect(replyOutput(message('reply'), [step({ toolCallIds: ['call'] })])).toBeNull()
+    expect(replyOutput(message('reply'), [])).toBeNull()
+    expect(replyOutput({ ...message('reply'), runId: null }, [step()])).toBeNull()
+  })
+  it.each([undefined, 0])('旧记录或零耗时 %s 保留 Token，但不显示无效速度', (requestDurationMs) => {
+    expect(replyOutput(message('reply'), [step({ requestDurationMs })])).toEqual({ tokens: 20, perSecond: null })
+  })
+})
+
+describe('工具活动时间线', () => {
+  const tool: ToolInfo = { enabled: true, issue: null, key: 'file-read', instanceId: 'instance', moduleId: 'file-tools', moduleVersion: '3.0.0', configVersion: 2, toolId: 'read', name: 'read_file', label: '读取文本文件', description: '', parameters: {} }
+  const call = (callId: string, step: number | null, runId = 'run'): ToolCallRecord => ({ runId, step, callId, tool, name: tool.name, args: { path: 'note.txt' }, scope: '', status: 'succeeded', result: '', createdAt: '' })
+
+  it('只在相邻思考或说明之间聚合，后续思考不能把之前的同类调用吸走', () => {
+    const steps: RunStep[] = [
+      { runId: 'run', sequence: 2, thinking: '继续核对', text: '', toolCallIds: ['b'] },
+      { runId: 'run', sequence: 1, thinking: '先读取资料', text: '', toolCallIds: ['a1', 'a2'] },
+      { runId: 'run', sequence: 3, text: '', toolCallIds: ['c'] },
+      { runId: 'run', sequence: 4, text: '需要补读另一份资料。', toolCallIds: ['d'] },
+      { runId: 'run', sequence: 5, thinking: '整理最终回答', text: '最终回答', toolCallIds: [] },
+    ]
+    const timeline = toolActivityTimeline('run', steps, [call('a1', 1), call('a2', 1), call('b', 2), call('c', 3), call('d', 4)])
+    expect(timeline.map((segment) => [segment.sequence, segment.thinking, segment.text, segment.calls.map((call) => call.callId)])).toEqual([
+      [1, '先读取资料', '', ['a1', 'a2']], [2, '继续核对', '', ['b', 'c']], [4, '', '需要补读另一份资料。', ['d']], [5, '整理最终回答', '', []],
+    ])
+    expect(timeline.filter((segment) => segment.calls.length).map((segment) => toolCallSummary(segment.calls))).toEqual(['读取文本文件 ×2', '读取文本文件 ×2', '读取文本文件 ×1'])
+  })
+  it('流式最终思考接在工具之后，落盘后不重复，也不把回答正文放进时间线', () => {
+    const steps: RunStep[] = [{ runId: 'run', sequence: 1, thinking: '先核对资料', text: '', toolCallIds: ['read'] }]
+    const live = { sequence: 2, text: '最终回答', thinking: '整理结论', phase: 'thinking' as const }
+    const pending = toolActivityTimeline('run', steps, [call('read', 1)], live)
+    expect(pending.map((segment) => [segment.sequence, segment.thinking, segment.text, segment.calls.length])).toEqual([[1, '先核对资料', '', 1], [2, '整理结论', '', 0]])
+    const saved = [...steps, { runId: 'run', sequence: 2, text: '最终回答', thinking: '整理结论', toolCallIds: [] }]
+    expect(toolActivityTimeline('run', saved, [call('read', 1)], live)).toEqual(pending)
+    expect(toolActivityTimeline('other', saved, [call('read', 1)])).toEqual([])
+    expect(replyThoughts(saved, live)).toHaveLength(2)
+  })
+  it('空白思考不计数，正在等待思考内容时仍保留当前轮次的位置', () => {
+    const steps: RunStep[] = [{ runId: 'run', sequence: 1, text: '回答', thinking: '  \n', toolCallIds: [] }]
+    const live = { sequence: 2, text: '', thinking: '', phase: 'thinking' as const }
+    expect(toolActivityTimeline('run', steps, [], live)).toEqual([{ key: 'step:2', sequence: 2, thinking: '', text: '', calls: [] }])
+    expect(replyThoughts(steps, live)).toHaveLength(0)
+  })
+  it('交错类型只在标题统计，明细完整保留列出、读取、再列出的实际顺序', () => {
+    const list = (callId: string): ToolCallRecord => ({ ...call(callId, 1), name: 'list_directory', args: { path: '.' }, tool: { ...tool, key: 'file-list', toolId: 'list', name: 'list_directory', label: '列出目录' } })
+    const calls = [list('list-1'), list('list-2'), call('read-1', 1), list('list-3'), call('read-2', 1)]
+    const steps: RunStep[] = [{ runId: 'run', sequence: 1, thinking: '先查看再读取资料', text: '', toolCallIds: calls.map((call) => call.callId) }]
+    const timeline = toolActivityTimeline('run', steps, calls)
+    expect(timeline).toHaveLength(1)
+    expect(toolCallSummary(timeline[0].calls)).toBe('列出目录 ×3 · 读取文本文件 ×2')
+    expect(timeline[0].calls.map((call) => call.callId)).toEqual(['list-1', 'list-2', 'read-1', 'list-3', 'read-2'])
+    expect(timeline[0].calls).toEqual(calls)
+  })
+  it('未定位思考的旧调用也留在原时间位置，不能统一挪到末尾', () => {
+    const steps: RunStep[] = [1, 2].map((sequence) => ({ runId: 'run', sequence, thinking: `思考 ${sequence}`, text: '', toolCallIds: sequence === 1 ? ['a', 'b'] : ['c'] }))
+    const calls = [call('old-first', null), call('a', 1), call('old-middle', null), call('b', 1), call('c', 2), call('old-last', null)]
+    const timeline = toolActivityTimeline('run', steps, calls)
+    expect(timeline.flatMap((segment) => segment.calls)).toEqual(calls)
+    expect(timeline.map((segment) => segment.sequence)).toEqual([null, 1, null, 1, 2, null])
+    expect(new Set(timeline.map((segment) => segment.key)).size).toBe(timeline.length)
+  })
+  it('不同尝试的相同步号不混合，无法定位思考的旧调用单独保留', () => {
+    const steps: RunStep[] = ['run', 'retry'].map((runId) => ({ runId, sequence: 1, thinking: `${runId} 的思考`, text: '', toolCallIds: ['same-id'] }))
+    const calls = [call('same-id', 1), call('same-id', 1, 'retry'), { ...call('old', null), tool: null }, call('retry-old', null, 'retry')]
+    const timeline = toolActivityTimeline('run', steps, calls)
+    expect(timeline.map((segment) => [segment.sequence, segment.thinking, segment.calls.map((call) => [call.runId, call.callId])])).toEqual([
+      [1, 'run 的思考', [['run', 'same-id']]], [null, '', [['run', 'old']]],
+    ])
+    expect(toolActivityTimeline('retry', steps, calls).flatMap((segment) => segment.calls.map((call) => call.callId))).toEqual(['same-id', 'retry-old'])
+  })
+  it('请求尚未进入执行时也保留对应思考，但不计成已发生的调用', () => {
+    const steps: RunStep[] = [
+      { runId: 'run', sequence: 1, thinking: '读取资料', text: '', toolCallIds: ['done'] },
+      { runId: 'run', sequence: 2, thinking: '再核对来源', text: '', toolCallIds: ['not-executed'] },
+    ]
+    expect(toolActivityTimeline('run', steps, [call('done', 1)]).map((segment) => [segment.thinking, segment.calls.length])).toEqual([['读取资料', 1], ['再核对来源', 0]])
+    expect(toolActivityTimeline('run', [], [])).toEqual([])
+  })
+})
+
 describe('工具摘要与结果', () => {
+  it('概要与区间标题只统计调用次数，不把重复路径误当唯一文件', () => {
+    const tool: ToolInfo = { enabled: true, issue: null, key: 'key', instanceId: 'instance', moduleId: 'file-tools', moduleVersion: '1', configVersion: 1, toolId: 'read', name: 'read_file', label: '读取文本文件', description: '', parameters: {} }
+    const call: ToolCallRecord = { runId: 'run', step: 1, callId: 'read-1', tool, name: tool.name, args: { path: 'same.txt' }, scope: '', status: 'succeeded', result: '', createdAt: '' }
+    const modules = [{ moduleId: 'file-tools', name: '文件工具' }, { moduleId: 'web-tools', name: 'Web 工具' }]
+    const calls: ToolCallRecord[] = [
+      call, { ...call, callId: 'read-2', status: 'denied', tool: { ...tool, key: 'changed-config', label: '旧版读取名称' } },
+      { ...call, callId: 'search', tool: { ...tool, name: 'search_files', label: '搜索目录内文本', toolId: 'search' }, name: 'search_files' },
+      { ...call, callId: 'web', tool: { ...tool, moduleId: 'web-tools' } },
+      { ...call, callId: 'removed', tool: { ...tool, moduleId: 'removed-module' } },
+      { ...call, callId: 'legacy', tool: null, name: 'legacy_tool' },
+    ]
+    expect(activitySummary(calls, modules)).toBe('文件工具 ×3 · Web 工具 ×1 · removed-module ×1 · 旧调用 ×1')
+    expect(toolCallSummary(calls)).toBe('读取文本文件 ×2 · 搜索目录内文本 ×1 · 读取文本文件 ×1 · 读取文本文件 ×1 · legacy_tool ×1')
+    const workload = ([[44, 'list', '列出目录'], [111, 'read', '读取文本文件'], [33, 'search', '搜索目录内文本']] as const).flatMap(([count, toolId, label]) =>
+      Array.from({ length: count }, (_, index): ToolCallRecord => ({ ...call, callId: `${toolId}-${index}`, tool: { ...tool, toolId, label } })))
+    expect(activitySummary(workload, modules)).toBe('文件工具 ×188')
+    expect(activitySummary(workload.slice(0, 20), modules, 3)).toBe('思考 ×3 · 文件工具 ×20')
+    expect(activitySummary([], modules, 1)).toBe('思考 ×1')
+    expect(toolCallSummary(workload)).toBe('列出目录 ×44 · 读取文本文件 ×111 · 搜索目录内文本 ×33')
+    expect(activitySummary([], modules)).toBe('')
+    expect(toolCallSummary([])).toBe('')
+  })
+  it('思考保留步骤顺序，只追加尚未保存的当前轮次，避免流式与落盘内容重复', () => {
+    const steps: RunStep[] = [1, 2].map((sequence) => ({ runId: 'run', sequence, text: '', toolCallIds: [], thinking: `思考 ${sequence}` }))
+    expect(replyThoughts(steps)).toEqual(['思考 1', '思考 2'])
+    expect(replyThoughts(steps, { sequence: 2, text: '', thinking: '思考 2', phase: 'tools' })).toEqual(['思考 1', '思考 2'])
+    expect(replyThoughts(steps, { sequence: 3, text: '', thinking: '正在整理结论', phase: 'thinking' })).toEqual(['思考 1', '思考 2', '正在整理结论'])
+    expect(replyThoughts([{ runId: 'run', sequence: 1, text: '', toolCallIds: [] }])).toEqual([])
+  })
   it('展示主要参数和文本结果，保留纯文本中断记录', () => {
     const call: ToolCallRecord = { runId: 'run', step: 1, callId: 'call', tool: null, name: 'read', args: { path: 'note.txt' }, scope: '', status: 'succeeded', result: '', createdAt: '' }
     expect(callSummary(call)).toBe('note.txt')

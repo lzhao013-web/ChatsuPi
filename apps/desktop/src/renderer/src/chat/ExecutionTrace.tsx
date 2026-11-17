@@ -1,44 +1,76 @@
-import { useState } from 'react'
-import { ChevronRight, Wrench } from 'lucide-react'
-import type { ChatCommand, ChatState, RunStep, RunSummary, ToolCallRecord } from '@chatsupi/core/chat-contracts'
+import { useId, useState } from 'react'
+import { ChevronRight } from 'lucide-react'
+import type { ChatCommand, ChatState, RunProgress, RunStep, RunSummary, ToolCallRecord } from '@chatsupi/core/chat-contracts'
 import { Button } from '../components/ui/button'
-import { callSummary, runStatusNames, toolResultText, triggerNames } from './transcript'
-import { ThinkingPanel } from './GenerationStatus'
+import { activitySummary, callSummary, replyThoughts, runStatusNames, toolActivityTimeline, toolCallSummary, toolResultText, triggerNames } from './transcript'
+import { GenerationStatus, ThinkingPanel } from './GenerationStatus'
 import { MarkdownContent } from './MarkdownContent'
 
 type Actions = { state: ChatState; send: (command: ChatCommand) => void; busy: boolean }
 const statuses = { awaiting: '等待授权', executing: '执行中', succeeded: '成功', failed: '失败', denied: '已拒绝', cancelled: '已取消', unknown: '结果未知，需核实' }
+function toolIssue(calls: ToolCallRecord[]) {
+  return calls.some((call) => call.status === 'unknown') ? '需核实'
+    : calls.some((call) => call.status === 'failed') ? '工具失败' : calls.some((call) => call.status === 'denied') ? '已拒绝' : null
+}
 function ToolCard({ call, state, send, busy }: Actions & { call: ToolCallRecord }) {
   const [remember, setRemember] = useState(false)
+  const [choice, setChoice] = useState<boolean | null>(null)
   const active = state.active.some((run) => run.runId === call.runId)
+  const needsApproval = active && call.status === 'awaiting' && !!call.scope
+  const expanded = choice ?? needsApproval
   const summary = callSummary(call)
+  const diagnostics = <><h5>调用参数</h5><pre>{JSON.stringify(call.args, null, 2)}</pre><h5>执行结果</h5><pre>{toolResultText(call.result)}</pre>
+    <details><summary>原始记录 · 只读</summary><pre>{JSON.stringify(call, null, 2)}</pre></details></>
   return <article className={`tool-call tool-${call.status}`} data-testid="tool-call" data-call-id={call.callId} data-run-id={call.runId}>
-    <div className="tool-heading"><Wrench size={14} /><strong>{call.tool?.label ?? call.name}</strong><span className="tool-status">{statuses[call.status]}</span></div>
-    {summary && <p className="tool-target">{summary}</p>}
-    {call.status === 'unknown' && <p className="warning-box mt-2">外部操作可能已经发生，请先核实，不要直接重做。</p>}
-    <details className="tool-details"><summary>参数与结果</summary><h5>调用参数</h5><pre>{JSON.stringify(call.args, null, 2)}</pre><h5>执行结果</h5><pre>{toolResultText(call.result)}</pre>
-      <details><summary>原始记录 · 只读</summary><pre>{JSON.stringify(call, null, 2)}</pre></details>
+    <details className="tool-disclosure" open={expanded}>
+      <summary className="tool-heading" onClick={(event) => { event.preventDefault(); setChoice(!expanded) }}><ChevronRight size={12} aria-hidden="true" /><strong>{call.tool?.label ?? call.name}</strong>
+        {summary && <span className="tool-target" title={summary}>{summary}</span>}<span className="tool-status">{statuses[call.status]}</span></summary>
+      {needsApproval ? <>
+        <div className="tool-approval">
+          <p className="warning-box break-words">访问范围：{call.scope}</p><p className="hint mt-2">只批准此工具请求。停止不能撤销已发生的读取、传输或费用。</p>
+          <label className="check-label my-2"><input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} />记住本会话相同工具、配置与范围的授权</label>
+          <div className="flex flex-wrap gap-2"><Button disabled={busy} onClick={() => send({ type: 'tool.approve', sessionId: state.session!.id, runId: call.runId, callId: call.callId, allow: true, remember })}>允许这次调用</Button>
+            <Button className="secondary-button" disabled={busy} onClick={() => send({ type: 'tool.approve', sessionId: state.session!.id, runId: call.runId, callId: call.callId, allow: false, remember: false })}>拒绝调用</Button></div>
+        </div>
+        <details className="tool-details"><summary>参数与结果</summary>{diagnostics}</details>
+      </> : <div className="tool-details">{diagnostics}</div>}
     </details>
-    {call.status === 'awaiting' && active && call.scope && <div className="tool-approval">
-      <p className="warning-box break-words">访问范围：{call.scope}</p><p className="hint mt-2">只批准此工具请求。停止不能撤销已发生的读取、传输或费用。</p>
-      <label className="check-label my-2"><input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} />记住本会话相同工具、配置与范围的授权</label>
-      <div className="flex flex-wrap gap-2"><Button disabled={busy} onClick={() => send({ type: 'tool.approve', sessionId: state.session!.id, runId: call.runId, callId: call.callId, allow: true, remember })}>允许这次调用</Button>
-        <Button className="secondary-button" disabled={busy} onClick={() => send({ type: 'tool.approve', sessionId: state.session!.id, runId: call.runId, callId: call.callId, allow: false, remember: false })}>拒绝调用</Button></div>
-    </div>}
+    {call.status === 'unknown' && <p className="warning-box mt-2">外部操作可能已经发生，请先核实，不要直接重做。</p>}
   </article>
 }
 
-function ExecutionStep({ step, calls, state, send, busy }: Actions & { step: RunStep; calls: ToolCallRecord[] }) {
-  const [choice, setChoice] = useState<boolean | null>(null)
-  const awaiting = calls.some((call) => call.status === 'awaiting')
-  const expanded = choice ?? (awaiting || !step.thinking)
-  return <section className="execution-step" data-testid="execution-step" data-step={step.sequence}>
-    <button className="step-toggle" aria-expanded={expanded} onClick={() => setChoice(!expanded)}>
-      <ChevronRight size={13} className={expanded ? 'is-expanded' : ''} /><span>步骤 {step.sequence} · {step.toolCallIds.length} 次工具调用</span>{awaiting && <span className="tool-status">等待授权</span>}
+function ToolCallBatch({ calls, state, send, busy }: Actions & { calls: ToolCallRecord[] }) {
+  const [choice, setChoice] = useState<{ key: string; expanded: boolean } | null>(null)
+  const id = useId()
+  const approvals = calls.filter((call) => call.status === 'awaiting' && call.scope && state.active.some((run) => run.runId === call.runId))
+  const issue = toolIssue(calls)
+  const disclosureKey = JSON.stringify([approvals.map((call) => call.callId), issue])
+  const expanded = choice?.key === disclosureKey ? choice.expanded : approvals.length > 0 || calls.some((call) => call.status === 'unknown' || call.status === 'failed')
+  const status = approvals.length ? '等待授权' : issue
+  return <section className={`tool-batch ${issue ? 'has-issue' : ''}`} data-testid="tool-batch" data-expanded={expanded}>
+    <button type="button" className="tool-batch-toggle" aria-expanded={expanded} aria-controls={id} onClick={() => setChoice({ key: disclosureKey, expanded: !expanded })}>
+      <ChevronRight size={12} className={expanded ? 'is-expanded' : ''} aria-hidden="true" /><span className="tool-batch-label">{toolCallSummary(calls)}</span>{status && <span className="activity-status">{status}</span>}
     </button>
-    {step.text && <MarkdownContent text={step.text} className="step-text" />}
-    <div hidden={!expanded}>
-      {step.thinking && <div data-testid="step-thinking"><MarkdownContent text={step.thinking} className="step-thinking" /></div>}
+    <div id={id} hidden={!expanded} className="tool-batch-calls">{calls.map((call) => <ToolCard key={call.callId} {...{ call, state, send, busy }} />)}</div>
+  </section>
+}
+
+function ExecutionStep({ step, calls, state, send, busy }: Actions & { step: RunStep; calls: ToolCallRecord[] }) {
+  const [choice, setChoice] = useState<{ key: string; expanded: boolean } | null>(null)
+  const id = useId()
+  const active = state.active.some((run) => run.runId === step.runId)
+  const approvals = active ? calls.filter((call) => call.status === 'awaiting' && call.scope) : []
+  const disclosureKey = approvals.map((call) => call.callId).join(',')
+  const expanded = choice?.key === disclosureKey ? choice.expanded : approvals.length > 0
+  const issue = toolIssue(calls)
+  const status = approvals.length ? '等待授权' : issue
+  return <section className={`execution-step ${issue ? 'has-issue' : ''}`} data-testid="execution-step" data-step={step.sequence}>
+    <button type="button" className="step-toggle" aria-expanded={expanded} aria-controls={id} onClick={() => setChoice({ key: disclosureKey, expanded: !expanded })}>
+      <ChevronRight size={12} className={expanded ? 'is-expanded' : ''} aria-hidden="true" /><span>步骤 {step.sequence} · {step.toolCallIds.length} 次调用</span>{status && <span className="step-status">{status}</span>}
+    </button>
+    <div id={id} hidden={!expanded} className="step-content">
+      {step.thinking && <div className="step-thinking" data-testid="step-thinking"><ThinkingPanel thinking={step.thinking} /></div>}
+      {step.text && <MarkdownContent text={step.text} className="step-text" />}
       {calls.map((call) => <ToolCard key={call.callId} {...{ call, state, send, busy }} />)}
       {step.toolCallIds.some((id) => !calls.some((call) => call.callId === id)) && <p className="hint">此步骤还有未进入执行的工具请求，不能视为已经执行。</p>}
     </div>
@@ -49,33 +81,67 @@ export function AttemptTrace({ run, adopted, state, send, busy }: Actions & { ru
   const calls = state.toolCalls.filter((call) => call.runId === run.id)
   const steps = state.runSteps.filter((step) => step.runId === run.id && step.toolCallIds.length)
   const unlinked = calls.filter((call) => call.step === null)
-  return <div className="attempt-trace" data-testid="run-attempt" data-run-id={run.id}>
-    <p className="hint">{triggerNames[run.trigger]} · {runStatusNames[run.status]} · {adopted ? '当前正文来源' : run.status === 'running' ? '尚未完成' : '未采用到当前正文'} · {new Date(run.createdAt).toLocaleString()}</p>
+  const information = <><p className="hint">{triggerNames[run.trigger]} · {runStatusNames[run.status]} · {adopted ? '当前正文来源' : run.status === 'running' ? '尚未完成' : '未采用到当前正文'} · {new Date(run.createdAt).toLocaleString()}</p>
     {run.retriedRunId && <p className="hint">重试此前未完成的运行，不代表重新执行旧工具。</p>}
-    {run.error && <p className="warning-box my-2">{run.error}</p>}
+    {run.error && <p className="warning-box my-2">{run.error}</p>}</>
+  return <div className="attempt-trace" data-testid="run-attempt" data-run-id={run.id}>
+    {information}
     {steps.map((step) => <ExecutionStep key={step.sequence} {...{ step, state, send, busy }} calls={calls.filter((call) => call.step === step.sequence)} />)}
-    {!adopted && run.status !== 'running' && <ThinkingPanel thinking={state.runSteps.filter((step) => step.runId === run.id && !step.toolCallIds.length).at(-1)?.thinking ?? ''} />}
+    {run.status !== 'running' && <ThinkingPanel thinking={state.runSteps.filter((step) => step.runId === run.id && !step.toolCallIds.length).at(-1)?.thinking ?? ''} />}
     {!!unlinked.length && <section className="execution-step"><p className="step-heading">旧调用 · 生成步骤未记录</p>{unlinked.map((call) => <ToolCard key={call.callId} {...{ call, state, send, busy }} />)}</section>}
     {!calls.length && <p className="hint my-2">本次没有工具执行记录。</p>}
-    {!adopted && run.status !== 'running' && run.text && !steps.some((step) => step.text === run.text) && <details className="tool-details"><summary>这次尝试的输出 · 只读</summary><MarkdownContent text={run.text} /></details>}
+    {run.status !== 'running' && run.text && !steps.some((step) => step.text === run.text) && <details className="tool-details"><summary>这次尝试的输出 · 只读</summary><MarkdownContent text={run.text} /></details>}
   </div>
 }
 
-export function ReplyActivity({ attempts, adoptedRunId, state, send, busy }: Actions & { attempts: RunSummary[]; adoptedRunId: string | null }) {
-  const [expanded, setExpanded] = useState(false)
+export function ReplyActivity({ attempts, adoptedRunId, state, send, busy, live }: Actions & { attempts: RunSummary[]; adoptedRunId: string | null; live?: RunProgress }) {
+  const [choice, setChoice] = useState<{ key: string; expanded: boolean } | null>(null)
+  const id = useId()
   if (!attempts.length) return null
-  const active = attempts.some((run) => run.status === 'running')
-  const calls = state.toolCalls.filter((call) => attempts.some((run) => run.id === call.runId))
-  const unadoptedThinking = attempts.some((run) => run.id !== adoptedRunId && state.runSteps.some((step) => step.runId === run.id && step.thinking))
-  if (!calls.length && attempts.length === 1 && !attempts[0].error && !unadoptedThinking) return null
   const latest = attempts.at(-1)!
-  const status = calls.some((call) => call.status === 'awaiting') && active ? '等待授权'
-    : calls.some((call) => call.status === 'executing') && active ? '执行中' : runStatusNames[latest.status]
-  return <details className="reply-activity" data-testid="reply-activity" open={active || expanded} onToggle={(event) => { if (!active) setExpanded(event.currentTarget.open) }}>
-    <summary><Wrench size={14} /><span>执行过程 · {calls.length} 次调用{attempts.length > 1 && ` · ${attempts.length} 次尝试`}</span><span className="tool-status">{status}</span></summary>
-    {[...attempts].reverse().map((run, index) => index === 0 ? <AttemptTrace key={run.id} {...{ run, state, send, busy }} adopted={run.id === adoptedRunId} /> :
-      <details className="previous-attempt" key={run.id}><summary>历史尝试 {attempts.length - index} · {triggerNames[run.trigger]} · {runStatusNames[run.status]}{run.id === adoptedRunId && ' · 当前正文来源'}</summary><AttemptTrace {...{ run, state, send, busy }} adopted={run.id === adoptedRunId} /></details>)}
-  </details>
+  const calls = attempts.flatMap((run) => state.toolCalls.filter((call) => call.runId === run.id))
+  const thinkingRunId = live ? latest.id : adoptedRunId ?? latest.id
+  const steps = state.runSteps.filter((step) => step.runId === thinkingRunId)
+  const ordinaryLive = live && live.phase !== 'tools' && !steps.some((step) => step.sequence === live.sequence && step.toolCallIds.length) ? live : undefined
+  const thoughts = replyThoughts(steps.filter((step) => !step.toolCallIds.length), ordinaryLive)
+  const thinking = <ThinkingPanel thinking={thoughts.join('\n\n')} active={ordinaryLive?.phase === 'thinking'} />
+  if (!calls.length && attempts.length === 1 && !latest.error && (latest.status === 'running' || latest.status === 'succeeded')) return thinking
+  if (!calls.length && attempts.length === 1 && !latest.error && !thoughts.length && !steps.some((step) => step.toolCallIds.length && step.thinking)) return null
+  const latestCalls = calls.filter((call) => call.runId === latest.id)
+  const active = latest.status === 'running'
+  const approvals = active ? latestCalls.filter((call) => call.status === 'awaiting' && call.scope) : []
+  const needsApproval = approvals.length > 0
+  const disclosureKey = `${latest.id}:${approvals.map((call) => call.callId).join(',')}`
+  const expanded = choice?.key === disclosureKey ? choice.expanded : needsApproval
+  const issue = toolIssue(latestCalls)
+  const status = needsApproval ? '等待授权' : active && latestCalls.some((call) => call.status === 'executing') ? '执行中'
+    : issue ?? (latest.status === 'succeeded' || active ? null : runStatusNames[latest.status])
+  const thoughtCount = attempts.reduce((count, run) => count + replyThoughts(state.runSteps.filter((step) => step.runId === run.id), run.id === latest.id ? live : undefined).length, 0)
+  const summary = activitySummary(calls, state.modules, thoughtCount)
+  const label = calls.length ? summary : `${summary ? `${summary} · ` : ''}生成记录${attempts.length > 1 ? ` · ${attempts.length} 次尝试` : ''}`
+  return <section className={`reply-activity ${issue || latest.status === 'failed' ? 'has-issue' : ''}`} data-testid="reply-activity" data-expanded={expanded}>
+    <div className="activity-header">
+      <button type="button" className="activity-toggle" aria-expanded={expanded} aria-controls={id} onClick={() => setChoice({ key: disclosureKey, expanded: !expanded })}>
+        <ChevronRight size={12} className={expanded ? 'is-expanded' : ''} aria-hidden="true" /><span>{label}</span>{status && <span className="activity-status">{status}</span>}{live?.phase === 'thinking' && <GenerationStatus phase="thinking" label="思考中" />}
+      </button>
+    </div>
+    <div id={id} hidden={!expanded} className="activity-content">
+      {!calls.length ? [...attempts].reverse().map((run, index) => index === 0 ? <AttemptTrace key={run.id} {...{ run, state, send, busy }} adopted={run.id === adoptedRunId} /> :
+        <details className="previous-attempt" key={run.id}><summary>历史尝试 {attempts.length - index} · {triggerNames[run.trigger]} · {runStatusNames[run.status]}{run.id === adoptedRunId && ' · 当前正文来源'}</summary><AttemptTrace {...{ run, state, send, busy }} adopted={run.id === adoptedRunId} /></details>) :
+        <div className="activity-calls" data-testid="activity-calls">{attempts.map((run, index) => {
+          const timeline = toolActivityTimeline(run.id, state.runSteps, calls, run.id === latest.id ? live : undefined)
+          return timeline.length > 0 && <div className="activity-attempt" data-run-id={run.id} key={run.id}>
+            {attempts.length > 1 && <p className="hint activity-attempt-label mb-2">尝试 {index + 1} · {run.id === adoptedRunId ? '正文来源' : runStatusNames[run.status]}</p>}
+            {timeline.map((segment) => <section className="activity-segment" data-testid="activity-segment" data-sequence={segment.sequence} key={segment.key}>
+              {segment.sequence === null && <p className="hint mb-2">旧调用 · 未记录思考位置</p>}
+              <ThinkingPanel thinking={segment.thinking} active={expanded && run.id === latest.id && live?.phase === 'thinking' && segment.sequence === live.sequence} showStatus={false} />
+              {segment.text && <MarkdownContent text={segment.text} className="activity-note" />}
+              {segment.calls.length > 0 && <ToolCallBatch {...{ state, send, busy }} calls={segment.calls} />}
+            </section>)}
+          </div>
+        })}</div>}
+    </div>
+  </section>
 }
 
 export function executionOwner(run: RunSummary, state: ChatState): string {

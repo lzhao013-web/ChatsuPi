@@ -2,7 +2,6 @@ import { ChevronUp } from 'lucide-react'
 import type { ChatState } from '@chatsupi/core/chat-contracts'
 
 const number = (value: number) => value.toLocaleString('en-US')
-const ticks = Array.from({ length: 32 }, (_, index) => index)
 const sourceNames = {
   manual: '手动配置',
   'pi-endpoint': 'Pi 模型目录 · 已匹配接口',
@@ -11,13 +10,9 @@ const sourceNames = {
   ambiguous: '同名模型在不同平台的窗口不同，可在全局设置的模型能力中填写实际值',
 }
 
-function ContextRuler({ percent }: { percent: number | null }) {
-  const fraction = percent === null ? null : Math.min(percent / 100, 1)
-  return <span className="context-ruler" aria-hidden="true" data-measured={fraction !== null}>
-    {ticks.map((index) => <span className="context-ruler-tick" data-major={index % 8 === 0 || index === ticks.length - 1} key={index}>
-      <i style={{ transform: `scaleY(${fraction === null ? 0 : Math.min(Math.max(fraction * ticks.length - index, 0), 1)})` }} />
-    </span>)}
-    {fraction !== null && <span className="context-ruler-marker" style={{ left: `${fraction * 100}%` }} />}
+function ContextMeter({ percent }: { percent: number | null }) {
+  return <span className="context-meter" aria-hidden="true" data-measured={percent !== null}>
+    {percent !== null && <i style={{ transform: `scaleX(${Math.min(percent / 100, 1)})` }} />}
   </span>
 }
 
@@ -41,8 +36,7 @@ export function ContextUsage({ state }: { state: ChatState }) {
     }
   }}>
     <summary aria-label={description} title={description}>
-      <ContextRuler percent={percent} />
-      <span className="context-usage-readout">{readout}</span>
+      <ContextMeter percent={percent} />
       <ChevronUp className="context-usage-chevron" size={12} aria-hidden="true" />
     </summary>
     <div className="context-usage-details" role="region" aria-label="上下文用量详情">
@@ -52,7 +46,7 @@ export function ContextUsage({ state }: { state: ChatState }) {
         <div><span>模型窗口</span><strong>{capacity === null ? '窗口未知' : `${number(capacity)} Token`}</strong></div>
       </div>
       <div className="context-usage-scale" role={percent === null ? undefined : 'meter'} aria-label={percent === null ? undefined : '估算上下文占用'} aria-valuemin={percent === null ? undefined : 0} aria-valuemax={percent === null ? undefined : 100} aria-valuenow={percent === null ? undefined : Math.min(percent, 100)} aria-valuetext={percent === null ? undefined : description}>
-        <ContextRuler percent={percent} />
+        <ContextMeter percent={percent} />
         <div className="context-usage-axis"><span>0</span><span>{percent === null ? '比例未知' : `${readout} 已用`}</span><span>100%</span></div>
       </div>
       <p className="context-usage-source">窗口来源：{sourceNames[context.source]}</p>
