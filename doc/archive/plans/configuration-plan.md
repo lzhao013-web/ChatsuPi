@@ -1,6 +1,8 @@
 # 配置分层改造
 
-状态：已完成 0.7.0 实现与本轮验收，证据见 [配置分层报告](configuration-report.md)。目标平台为 Windows、macOS、Linux，本轮实际桌面验证限 Windows。
+> 历史归档：本文记录 0.7.0 的实施安排与当时状态，不作为当前开发步骤。现行规则见[文档导航](../../../README.md#文档)，历史材料见[归档索引](../README.md)。
+
+状态：已完成 0.7.0 实现与本轮验收，证据见 [配置分层报告](../reports/configuration-report.md)。目标平台为 Windows、macOS、Linux，本轮实际桌面验证限 Windows。
 
 ## 范围
 

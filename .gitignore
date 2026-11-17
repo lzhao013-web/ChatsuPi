@@ -11,9 +11,8 @@ coverage/
 *.sqlite
 *.sqlite-*
 
-# Other local documentation stays unpublished.
+# Legacy local documentation stays unpublished.
 /docs/
-/README.md
 
 # Local credentials, user data, and packaging credentials.
 *.db

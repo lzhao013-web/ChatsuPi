@@ -1,0 +1,44 @@
+# 运行与验证
+
+开发环境与首次启动见根目录 [README](../../README.md#快速开始)。实际脚本以 [package.json](../../package.json) 为准。
+
+## 检查、构建与桌面测试
+
+| 命令 | 用途 |
+| --- | --- |
+| `bun install --frozen-lockfile` | 按锁文件安装依赖，并为 Electron 重建原生模块 |
+| `bun run dev` | 启动可见的桌面开发界面 |
+| `bun run typecheck` / `bun run lint` | 类型和规范检查 |
+| `bun run test` | 单元、协议和三平台路径规则测试 |
+| `bun run test:electron` | 构建与后台桌面测试 |
+| `bun run test:dev` | 开发启动与 IPC 验证 |
+| `bun run build` | 生产构建 |
+| `bun run package` | 按当前平台生成目标产物 |
+| `bun run test:packaged` | 验证打包程序，非 Windows 显式指定 `CHATSUPI_PACKAGED_EXE` |
+| `bun run test:installed` | Windows NSIS 临时安装、后台测试和卸载，其他平台明确拒绝此脚本 |
+
+自动化默认隐藏窗口和离屏截图，不抢焦点。普通 `bun run dev` 仍打开界面。可见调试须先得到使用者同意。安装测试检测到既有 ChatsuPi 安装时停止，避免覆盖用户安装。
+
+测试通过 `CHATSUPI_USER_DATA` 指定独立根目录，下面再分 `config`、`data`、`state` 和 `cache`，避免接触真实数据。数据库与原生模块测试须使用匹配的 Electron 环境，不把开发 Node.js 的 ABI 验证当作 Electron 验证。
+
+## 真实接口验收
+
+真实接口测试必须显式指定获准的地址与模型，例如：
+
+```sh
+bun run test:live-presets <BASE_URL> <MODEL_ID> --allow-http --no-auth
+bun run test:live-rp <BASE_URL> <MODEL_ID> --allow-http --no-auth
+bun run test:live-tools <BASE_URL> <MODEL_ID> --allow-http --no-auth
+```
+
+`--allow-http` 或 `--no-auth` 仅在符合实际接口条件时使用。有鉴权时用 `CHATSUPI_SMOKE_API_KEY` 提供测试 Key，不写入命令行。
+
+搜索验收另需 `CHATSUPI_TAVILY_TEST_KEY`、`CHATSUPI_EXA_TEST_KEY` 和 `--search`。未提供时明确记为未验证，不能用模拟服务替代真实搜索验收。测试只使用合成内容和临时目录，不读取其他应用的凭据。
+
+脚本输出保存在 [doc/verification](../verification/README.md)，同名文件可能被后续验收覆盖。引用证据时核对记录时间、接口、模型和场景。
+
+## 结果的适用范围
+
+单元或可控协议测试、源码构建后的桌面测试、打包程序和安装后的验证是不同层次，不能相互替代。Windows 的路径规则测试与打包目标也不能证明 macOS/Linux 已通过实机验收。
+
+旧阶段报告保存在[历史归档](../archive/README.md)。没有重新执行相应检查，就不能把旧测试数量、安装结果或遗留问题记录当作当前版本的状态。当前缺口见 [README 开发进度](../../README.md#开发进度)，完整验收目标见 [MVP 手册](../mvp-development-guide.md#10-测试与验收)。

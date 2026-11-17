@@ -26,7 +26,7 @@
 
 保存和启动请求都会校验已知输出能力及温度范围。运行时窗口来自显式能力覆盖或原有 Anthropic 目录时，SDK 会为输入预留空间，实际输出申请可能低于设置值。兼容接口的自动目录参考窗口只用于展示，不触发该缩减。“历史请求”中的实际请求字段可以查看最终发送的值。技术验证台使用同一套请求参数解析规则。
 
-输入框下方的用量行区分当前已保存输入的估算、窗口来源与最近已结束请求的接口用量。估算不含未发送草稿，也不是费用或整次工具循环用量。详见 [思考、工具步骤与上下文用量](chat-display.md)和 [配置与存储分层](configuration-design.md#上下文窗口自动识别)。
+输入框下方的用量行区分当前已保存输入的估算、窗口来源与最近已结束请求的接口用量。估算不含未发送草稿，也不是费用或整次工具循环用量。详见 [思考、工具步骤与上下文用量](chat-display.md)和 [配置与存储分层](../configuration-design.md#上下文窗口自动识别)。
 
 ## 长正文和资源数量不再使用原来的业务上限
 
@@ -131,4 +131,4 @@ await window.chatsupi.history(null)
 
 ## 实现参考
 
-文件搜索借鉴 `D:/o-pi/src/harness/file-tools/grep/text-scanner.ts` 与 `shared/search-navigation.ts` 的流式扫描、命中坐标和显式未完成信息。网页读取借鉴 `web-tools/fetch/text-selection.ts`、`snapshot-cache.ts` 的片段定位和快照续读机制。未引入其完整索引、浏览器、登录或媒体处理系统。
+文件搜索参考 o-pi 的 `src/harness/file-tools/grep/text-scanner.ts` 与 `shared/search-navigation.ts` 中的流式扫描、命中坐标和显式未完成信息。网页读取参考 `web-tools/fetch/text-selection.ts`、`snapshot-cache.ts` 的片段定位和快照续读机制。这些是上游参考路径，不是本仓库文件。本项目未引入其完整索引、浏览器、登录或媒体处理系统。
