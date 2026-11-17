@@ -730,7 +730,7 @@ test('最终模型失败不丢工具结果，连续重试可复用结果且仍�
   const run = await edit(id, { type: 'retry', runId: result.runs[0].id }); if (run.kind !== 'run') throw new Error('无运行')
   expect((await finish(id, run.id)).runs[0].status).toBe('succeeded')
 })
-test('纯工具实例独立纳入、逐项停用、移除后保留记录但撤销授权', async () => {
+test('纯工具实例独立纳入、逐项停用、移除后保留记录与入口但撤销授权', async () => {
   const { id } = await setup(); let state = await runWithApproval(id, true)
   for (const tool of state.tools) await edit(id, { type: 'tool.state', key: tool.key, enabled: false })
   state = await load(id); expect(state.tools.every((tool) => !tool.enabled)).toBe(true)
@@ -740,6 +740,20 @@ test('纯工具实例独立纳入、逐项停用、移除后保留记录但撤�
   const removed = entity.instances.find((instance) => instance.moduleId === 'file-tools')!
   await command({ type: 'entity.save', ...entity, instances: entity.instances.filter((instance) => instance !== removed), confirmedRemovedIds: [removed.instanceId], confirmedSessionIds: [id] })
   state = await load(id); expect(state.tools).toHaveLength(0); expect(state.toolGrants).toHaveLength(0); expect(state.toolCalls).toHaveLength(1)
+  await page.reload(); await page.getByRole('button', { name: '工具验收会话', exact: true }).click()
+  const tools = page.getByRole('button', { name: '工具 · 0', exact: true })
+  await expect(tools).toBeVisible()
+  await tools.click()
+  const toolEditor = page.getByRole('dialog', { name: '会话工具与记录', exact: true })
+  await toolEditor.getByText('工具历史的上下文参与与位置', { exact: true }).click()
+  await expect(toolEditor.getByTestId('tool-history')).toHaveCount(1)
+  page.once('dialog', (dialog) => dialog.accept())
+  await toolEditor.getByRole('button', { name: '删除这条工具历史', exact: true }).click()
+  await expect(toolEditor.getByTestId('tool-history')).toHaveCount(0)
+  await toolEditor.getByText('全部执行记录 · 1 次调用', { exact: true }).click()
+  await expect(toolEditor.getByTestId('tool-call')).toHaveCount(1)
+  await toolEditor.getByRole('button', { name: '关闭编辑器', exact: true }).click()
+  await expect(tools).toBeVisible()
   const current: Entity = state.entities.find((entity) => entity.id === state.session!.entityId)!
   const added = { ...removed, instanceId: randomUUID() }
   await command({ type: 'entity.save', ...current, instances: [...current.instances, added], confirmedRemovedIds: [], confirmedSessionIds: [] })

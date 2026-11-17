@@ -100,6 +100,8 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
   }
   const bindings = state.preview?.ok ? state.preview.value.bindings : state.preview?.bindings ?? []
   const canConnect = session && (state.hasCredential || (state.sessionModel?.provider.kind === 'openai-compatible' && state.sessionModel.provider.authMode === 'none'))
+  const showTools = entity?.instances.some((instance) => state.modules.some((module) => module.moduleId === instance.moduleId && module.toolModule))
+    || state.toolGroups.length > 0 || state.toolCalls.length > 0
   const background = state.global.appearance?.background
   return <div className={`workspace ${background ? 'has-background' : ''}`} style={background ? { '--workspace-image': `url("${imageUrl(background)}")` } as CSSProperties : undefined}>
     <div className="workspace-body">
@@ -158,7 +160,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
               <div className="chat-header-actions" role="group" aria-label="会话操作">
                 <button type="button" className="chat-tool-button" aria-haspopup="dialog" disabled={busy || active?.result.kind === 'replace'} onClick={() => setEditor({ kind: 'message', session, messageId: null })}><MessageSquarePlus size={12} aria-hidden="true" /><span>插入消息</span></button>
                 <button type="button" className="chat-tool-button" aria-haspopup="dialog" onClick={() => setEditor({ kind: 'snapshots' })}><History size={12} aria-hidden="true" /><span>历史请求</span></button>
-                <button type="button" className="chat-tool-button" aria-haspopup="dialog" onClick={() => setEditor({ kind: 'tools' })}><Wrench size={12} aria-hidden="true" /><span>工具 · {state.tools.filter((tool) => tool.enabled && !tool.issue).length}</span></button>
+                {showTools && <button type="button" className="chat-tool-button" aria-haspopup="dialog" onClick={() => setEditor({ kind: 'tools' })}><Wrench size={12} aria-hidden="true" /><span>工具 · {state.tools.filter((tool) => tool.enabled && !tool.issue).length}</span></button>}
                 <button type="button" className="chat-tool-button" aria-expanded={contextOpen} onClick={() => setContextOpen(!contextOpen)}><Layers3 size={12} aria-hidden="true" /><span>上下文</span></button>
               </div>
             </div>
