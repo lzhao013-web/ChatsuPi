@@ -27,10 +27,19 @@ test('界面和页面使用新图标，窗口图标资源可解码且欢迎页�
   const native = await app.evaluate(({ app, BrowserWindow, nativeImage }) => {
     const image = nativeImage.createFromPath(`${app.getAppPath()}/${app.isPackaged ? 'out/renderer' : 'src/renderer/public'}/app-icon.png`)
     const window = BrowserWindow.getAllWindows()[0]
-    return { empty: image.isEmpty(), size: image.getSize(), visible: window.isVisible(), focused: window.isFocused() }
+    const bitmap = image.toBitmap()
+    let goldPixels = 0, green = 0
+    for (let offset = 0; offset < bitmap.length; offset += 4) {
+      if (bitmap[offset + 2] > 180 && bitmap[offset] < 150 && bitmap[offset + 3] > 200) {
+        goldPixels++; green += bitmap[offset + 1]
+      }
+    }
+    return { empty: image.isEmpty(), size: image.getSize(), visible: window.isVisible(), focused: window.isFocused(), goldPixels, goldGreen: green / goldPixels }
   })
   expect(native.empty).toBe(false); expect(native.size).toEqual({ width: 256, height: 256 })
   expect(native.visible).toBe(false); expect(native.focused).toBe(false)
+  expect(native.goldPixels).toBeGreaterThan(5000)
+  expect(native.goldGreen).toBeGreaterThan(170)
   await captureWindow(app, test.info().outputPath('app-icon-welcome.png'))
   await page.setViewportSize({ width: 480, height: 760 })
   await expect(image).toBeVisible()
@@ -51,4 +60,14 @@ test('发布图标包含透明 PNG 和 Windows 多尺寸 ICO', async () => {
     sizes.push(size)
   }
   expect(sizes).toEqual([16, 24, 32, 48, 64, 128, 256])
+  const frames = await app.evaluate(({ nativeImage }, encoded) => {
+    const ico = Buffer.from(encoded, 'base64')
+    return Array.from({ length: ico.readUInt16LE(4) }, (_, index) => {
+      const entry = 6 + index * 16
+      const offset = ico.readUInt32LE(entry + 12), length = ico.readUInt32LE(entry + 8)
+      const image = nativeImage.createFromBuffer(ico.subarray(offset, offset + length))
+      return { empty: image.isEmpty(), size: image.getSize() }
+    })
+  }, ico.toString('base64'))
+  expect(frames).toEqual(sizes.map((size) => ({ empty: false, size: { width: size, height: size } })))
 })
