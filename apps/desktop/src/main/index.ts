@@ -55,7 +55,7 @@ function invalidParameters(label: string, issues: readonly ZodIssue[], root: str
 async function bootstrap(): Promise<void> {
   if (!app.requestSingleInstanceLock()) { app.quit(); return }
   await app.whenReady()
-  const store = await openStorage(paths, { provider: initialConfig.provider, maxTokens: 1024, temperature: null })
+  const store = await openStorage(paths, { provider: initialConfig.provider, maxTokens: 8192, temperature: null })
   const probeStore = probeEnabled ? new ProbeStore(join(paths.state, 'development-probe.sqlite')) : null
   const images = new ImageAssets(paths.data)
   protocol.handle('chatsupi-image', (request) => images.response(request))

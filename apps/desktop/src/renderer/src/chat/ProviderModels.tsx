@@ -27,7 +27,7 @@ export function ProviderModels({ state, config, change, keys, changeKey, save, a
   const updateConnection = (changes: Partial<GlobalConnection>) => change({ ...config, connections: config.connections.map((item) => item.id === selected ? { ...item, ...changes } : item) })
   const updateModel = (id: string, changes: Partial<GlobalModelProfile>) => change({ ...config, models: config.models.map((model) => model.id === id ? { ...model, ...changes } : model) })
   const addModels = (items: AvailableModel[]) => {
-    change({ ...config, models: [...config.models, ...items.map((model) => ({ id: crypto.randomUUID(), name: model.name, connectionId: selected, modelId: model.id, maxTokens: 1024, temperature: null }))] })
+    change({ ...config, models: [...config.models, ...items.map((model) => ({ id: crypto.randomUUID(), name: model.name, connectionId: selected, modelId: model.id, maxTokens: 8192, temperature: null }))] })
     setChecked([])
   }
   const fetchModels = async () => {

@@ -9,7 +9,7 @@ import { configureModel } from './fixtures/global-config'
 import { captureWindow } from './fixtures/capture-window'
 
 let app: ElectronApplication, page: Page, profile: string, endpoint: string, sessionId: string, otherSessionId: string
-let primaryId: string, alternateId: string, backupId: string
+let primaryId: string, alternateId: string, backupId: string, initialMaxTokens: number
 let server: ReturnType<typeof createServer>, requests: { path: string; model: string; max_tokens: number; headers: IncomingHttpHeaders }[]
 let lists: { path: string; headers: IncomingHttpHeaders }[], listMode: 'ok' | 'empty' | 'denied' | 'invalid' | 'redirect', hold: boolean, release: (() => void) | undefined
 const load = (id: string | null = sessionId): Promise<ChatState> => page.evaluate((id) => window.chatsupiChat.load(id), id)
@@ -54,6 +54,8 @@ test.beforeEach(async () => {
   const address = server.address(); if (!address || typeof address === 'string') throw new Error('没有端口')
   endpoint = `http://127.0.0.1:${address.port}/v1`
   await launch()
+  const initial = (await load(null)).global
+  initialMaxTokens = initial.models.find((model) => model.id === initial.defaultModelProfileId)!.maxTokens
   primaryId = await configureModel(page, { provider: { kind: 'openai-compatible', baseUrl: endpoint, modelId: 'test-model', authMode: 'none' }, maxTokens: 256, temperature: null })
   const config = (await load(null)).global, primary = config.models.find((model) => model.id === primaryId)!
   primary.name = '日常模型'; config.connections.find((connection) => connection.id === primary.connectionId)!.name = '本地推理'
@@ -70,6 +72,16 @@ test.beforeEach(async () => {
 test.afterEach(async () => {
   release?.(); await app.close(); server.closeAllConnections(); await new Promise<void>((done) => server.close(() => done()))
   await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+})
+
+test('首次初始化默认输出为8192，重启保留已保存模型的独立参数', async () => {
+  expect(initialMaxTokens).toBe(8192)
+  const before = (await load()).global.models
+  expect(before.find((model) => model.id === primaryId)!.maxTokens).toBe(256)
+  expect(before.find((model) => model.id === alternateId)!.maxTokens).toBe(384)
+  expect(before.find((model) => model.id === backupId)!.maxTokens).toBe(512)
+  await app.close(); await launch()
+  expect((await load()).global.models).toEqual(before)
 })
 
 test('模型统一在会话设置中保存，下一次请求使用新模型，不改历史、草稿和其他会话', async () => {
@@ -155,8 +167,12 @@ test('同一连接批量添加、手填和复制模型配置，生成参数可�
   const added = config.models.filter((model) => model.connectionId === primary.connectionId)
   expect(added.map((model) => model.modelId)).toEqual(['test-model', 'test-model-b', 'model-b', 'model-c', 'test-model', 'private/deployment'])
   expect(added.find((model) => model.name === '日常模型 副本')!.maxTokens).toBe(640)
+  expect(added.filter((model) => ['model-b', 'model-c', 'private/deployment'].includes(model.modelId)).map((model) => model.maxTokens)).toEqual([8192, 8192, 8192])
   expect(primary.maxTokens).toBe(256); expect(primary.temperature).toBe(0.7)
   await settings.getByRole('button', { name: '保存全局设置', exact: true }).click(); await expect(settings).toHaveCount(0)
+  await chooseSessionModel(added.find((model) => model.modelId === 'private/deployment')!.id)
+  await page.getByRole('button', { name: '生成回复', exact: true }).click(); await idle()
+  expect(requests[0]).toMatchObject({ model: 'private/deployment', max_tokens: 8192 })
   await openSettings(); await captureWindow(app, test.info().outputPath('provider-models-desktop.png'))
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(480, 640)); await page.setViewportSize({ width: 480, height: 640 })
   expect(await settings.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
