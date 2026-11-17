@@ -31,6 +31,7 @@ const chat: ChatApi = {
   load: (sessionId) => invoke(chatChannels.load, sessionId),
   command: (command) => invoke(chatChannels.command, command),
   history: (query) => invoke(chatChannels.history, query),
+  connectionModels: (connectionId) => invoke(chatChannels.connectionModels, connectionId),
   subscribe: (callback) => {
     const listener = (_event: Electron.IpcRendererEvent, event: ChatEvent): void => callback(event)
     ipcRenderer.on(chatChannels.event, listener)

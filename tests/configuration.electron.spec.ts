@@ -7,6 +7,7 @@ import { createRequire } from 'node:module'
 import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
+import type { GlobalModelProfile } from '@chatsupi/core/configuration'
 import { configureModel } from './fixtures/global-config'
 import { captureWindow } from './fixtures/capture-window'
 
@@ -38,6 +39,11 @@ function database(action: string, config?: unknown) {
   return result.stdout
 }
 async function inspect(): Promise<{ tables: string[]; rows: { settings_json: string }[]; pending: number }> { return JSON.parse(database('inspect')) }
+async function editModel(model: GlobalModelProfile) {
+  const connection = (await load()).global.connections.find((item) => item.id === model.connectionId)!
+  await page.getByRole('complementary', { name: '模型提供方', exact: true }).getByRole('button').filter({ has: page.getByText(connection.name, { exact: true }) }).click()
+  await page.getByRole('region', { name: `模型配置 ${model.name}`, exact: true }).getByText('生成参数与模型能力', { exact: true }).click()
+}
 test.beforeEach(async () => {
   profile = await mkdtemp(join(tmpdir(), 'chatsupi-scope-')); requests = []; responseDelay = 0; replyText = '分层回复'
   server = createServer(async (request, response) => {
@@ -133,6 +139,7 @@ test('全局设置显示错误字段和提供者范围，修正后可正常保�
   await page.reload()
   const before = (await load()).global, model = before.models[0]
   await page.getByRole('button', { name: '全局设置', exact: true }).click()
+  await editModel(model)
   await page.getByLabel('供应商模型 ID', { exact: true }).first().fill('')
   await page.getByLabel('最大输出 Token', { exact: true }).first().fill('0')
   await page.getByLabel('Temperature（留空使用供应商默认）', { exact: true }).first().fill('2')
@@ -164,17 +171,18 @@ test('大输出和兼容温度原样发送，可选能力通过界面配置并�
   expect(requests[0].max_tokens).toBe(65536); expect(requests[0].temperature).toBe(1.5)
   await page.reload()
   await page.getByRole('button', { name: '全局设置', exact: true }).click()
-  await expect(page.getByLabel('最大输出 Token', { exact: true }).nth(index)).toHaveValue('65536')
-  await page.getByText('模型能力（可选）', { exact: true }).nth(index).click()
-  await page.getByLabel('上下文窗口 Token', { exact: true }).nth(index).fill('262144')
-  await page.getByLabel('模型输出能力上限 Token', { exact: true }).nth(index).fill('65536')
-  await page.getByLabel('Temperature 能力下限', { exact: true }).nth(index).fill('0')
-  await page.getByLabel('Temperature 能力上限', { exact: true }).nth(index).fill('2')
-  await page.getByLabel('最大输出 Token', { exact: true }).nth(index).fill('65537')
+  await editModel(config.models[index])
+  await expect(page.getByLabel('最大输出 Token', { exact: true }).first()).toHaveValue('65536')
+  await page.getByText('模型能力（可选）', { exact: true }).first().click()
+  await page.getByLabel('上下文窗口 Token', { exact: true }).first().fill('262144')
+  await page.getByLabel('模型输出能力上限 Token', { exact: true }).first().fill('65536')
+  await page.getByLabel('Temperature 能力下限', { exact: true }).first().fill('0')
+  await page.getByLabel('Temperature 能力上限', { exact: true }).first().fill('2')
+  await page.getByLabel('最大输出 Token', { exact: true }).first().fill('65537')
   await page.getByRole('button', { name: '保存全局设置', exact: true }).click()
   await expect(page.getByRole('alert')).toContainText('最大输出为 65536 Token')
-  await page.getByLabel('最大输出 Token', { exact: true }).nth(index).fill('65536')
-  await page.getByLabel('上下文窗口 Token', { exact: true }).nth(index).scrollIntoViewIfNeeded()
+  await page.getByLabel('最大输出 Token', { exact: true }).first().fill('65536')
+  await page.getByLabel('上下文窗口 Token', { exact: true }).first().scrollIntoViewIfNeeded()
   await captureWindow(app, test.info().outputPath('model-capabilities.png'))
   await page.getByRole('button', { name: '保存全局设置', exact: true }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
@@ -190,9 +198,10 @@ test('现有模型 ID 自动带入 Pi 上下文窗口，手动覆盖与清空生
   const initial = (await load()).global, index = initial.models.findIndex((model) => model.id === initial.defaultModelProfileId)
   await page.reload(); await page.getByRole('button', { name: '分层会话', exact: true }).click()
   await page.getByRole('button', { name: '全局设置', exact: true }).click()
-  await page.getByLabel('供应商模型 ID', { exact: true }).nth(index).fill('gpt-4o')
-  await page.getByLabel('最大输出 Token', { exact: true }).nth(index).fill('200000')
-  await page.getByLabel('Temperature（留空使用供应商默认）', { exact: true }).nth(index).fill('1.5')
+  await editModel(initial.models[index])
+  await page.getByLabel('供应商模型 ID', { exact: true }).first().fill('gpt-4o')
+  await page.getByLabel('最大输出 Token', { exact: true }).first().fill('200000')
+  await page.getByLabel('Temperature（留空使用供应商默认）', { exact: true }).first().fill('1.5')
   await page.getByRole('button', { name: '保存全局设置', exact: true }).click()
   const context = page.getByTestId('context-usage')
   await expect(context).toContainText('128,000 Token')
@@ -203,8 +212,9 @@ test('现有模型 ID 自动带入 Pi 上下文窗口，手动覆盖与清空生
   expect(requests[0]).toMatchObject({ model: 'gpt-4o', max_tokens: 200000, temperature: 1.5 })
   for (const [window, expected, source] of [['262144', '262,144 Token', '手动配置'], ['', '128,000 Token', 'Pi 模型目录参考']] as const) {
     await page.getByRole('button', { name: '全局设置', exact: true }).click()
-    await page.getByText('模型能力（可选）', { exact: true }).nth(index).click()
-    await page.getByLabel('上下文窗口 Token', { exact: true }).nth(index).fill(window)
+    await editModel(initial.models[index])
+    await page.getByText('模型能力（可选）', { exact: true }).first().click()
+    await page.getByLabel('上下文窗口 Token', { exact: true }).first().fill(window)
     await page.getByRole('button', { name: '保存全局设置', exact: true }).click()
     await expect(context).toContainText(expected)
     await expect(context).toContainText(source)
@@ -216,7 +226,8 @@ test('现有模型 ID 自动带入 Pi 上下文窗口，手动覆盖与清空生
   await expect(page.getByTestId('context-usage')).toContainText('128,000 Token')
   expect((await load(id)).global).toEqual(saved)
   await page.getByRole('button', { name: '全局设置', exact: true }).click()
-  await page.getByLabel('供应商模型 ID', { exact: true }).nth(index).fill('private-model-alias')
+  await editModel(saved.models[index])
+  await page.getByLabel('供应商模型 ID', { exact: true }).first().fill('private-model-alias')
   await page.getByRole('button', { name: '保存全局设置', exact: true }).click()
   await expect(page.getByTestId('context-usage')).toContainText('窗口未知')
 })
@@ -231,9 +242,9 @@ test('上下文用量固定在输入框下方，宽窄窗口可向上查看详�
   const input = page.getByLabel('输入消息'), context = page.locator('.composer').getByTestId('context-usage'), summary = context.locator('summary')
   await expect(context).toContainText('262,144 Token')
   await expect(page.getByText('按已保存上下文生成 · 未发送文字仅由“发送”提交', { exact: true })).toHaveCount(0)
-  await expect(summary.locator('.context-ruler-tick')).toHaveCount(32)
-  await expect(summary).not.toContainText('262,144 Token')
-  await expect(summary).not.toContainText(/上下文|≈|约/)
+  await expect(summary.locator('.context-meter')).toHaveCount(1)
+  await expect(summary).toHaveText('')
+  await expect(summary).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
   await expect(summary).toHaveAttribute('title', /上下文：已保存输入约 [\d,]+ \/ 262,144 Token，估算占用/)
   await expect(context).not.toContainText('已保存输入的估算，含工具定义')
   await expect(summary).toHaveAccessibleName(/上下文：已保存输入约 [\d,]+ \/ 262,144 Token/)
@@ -263,12 +274,13 @@ test('上下文用量固定在输入框下方，宽窄窗口可向上查看详�
   }
 })
 
-test('上下文刻度反映占用，达到与超出上限可区分，未知窗口不画成零用量', async () => {
+test('无文字用量线反映占用，达到与超出上限可区分，未知窗口以虚线区分', async () => {
   const { id } = await create('assistant'), session = (await load(id)).session!
   await command({ type: 'custom.create', sessionId: id, version: session.version, name: '项目资料', text: '核对接口参数，保留历史记录，并运行相关回归验证。\n'.repeat(500), enabled: true, mode: { kind: 'system' } })
   const tokens = (await load(id)).contextUsage!.estimatedInputTokens!
   const context = page.getByTestId('context-usage'), summary = context.locator('summary')
   const cases = [
+    { capacity: tokens * 400, level: 'normal', readout: '<1%', status: '输入估算' },
     { capacity: tokens * 4, level: 'normal', readout: '25%', status: '输入估算' },
     { capacity: Math.ceil(tokens / .95), level: 'high', readout: '95%', status: '接近上限' },
     { capacity: tokens, level: 'full', readout: '100%', status: '已达上限' },
@@ -281,14 +293,22 @@ test('上下文刻度反映占用，达到与超出上限可区分，未知窗�
     await command({ type: 'global.save', config })
     await page.reload(); await page.getByRole('button', { name: '分层会话', exact: true }).click()
     await expect(context).toHaveAttribute('data-level', level)
-    await expect(summary.locator('.context-usage-readout')).toHaveText(readout)
-    await expect(summary.locator('.context-ruler-marker')).toHaveCount(capacity === null ? 0 : 1)
-    if (readout === '25%') {
-      expect(await summary.locator('.context-ruler-tick > i').evaluateAll((bars) => bars.filter((bar) => (bar as HTMLElement).style.transform === 'scaleY(1)').length)).toBe(8)
-      await page.emulateMedia({ reducedMotion: 'reduce' })
-      expect(await summary.locator('.context-ruler-tick > i').first().evaluate((bar) => getComputedStyle(bar).transitionDuration)).toBe('0s')
+    await expect(summary).toHaveText('')
+    await expect(summary).toHaveAccessibleName(new RegExp(readout))
+    const line = summary.locator('.context-meter')
+    await expect(line).toHaveAttribute('data-measured', String(capacity !== null))
+    if (capacity === null) {
+      await expect(line.locator('i')).toHaveCount(0)
+      await expect(line).toHaveCSS('background-image', /repeating-linear-gradient/)
+    } else {
+      const fraction = Math.min(tokens / capacity, 1)
+      await expect.poll(() => line.locator('i').evaluate((fill) => new DOMMatrixReadOnly(getComputedStyle(fill).transform).a)).toBeCloseTo(fraction, 5)
     }
-    await captureWindow(app, test.info().outputPath(`context-ruler-${level}-${capacity}.png`))
+    if (readout === '25%') {
+      await page.emulateMedia({ reducedMotion: 'reduce' })
+      await expect(line.locator('i')).toHaveCSS('transition-duration', '0s')
+    }
+    await captureWindow(app, test.info().outputPath(`context-meter-${level}-${capacity}.png`))
     await summary.press('Enter')
     const details = page.getByRole('region', { name: '上下文用量详情', exact: true })
     await expect(details).toBeVisible()
@@ -299,7 +319,7 @@ test('上下文刻度反映占用，达到与超出上限可区分，未知窗�
       expect(Number(await meter.getAttribute('aria-valuenow'))).toBeCloseTo(Math.min(tokens / capacity * 100, 100))
       await expect(meter).toHaveAttribute('aria-valuetext', (await summary.getAttribute('aria-label'))!)
     }
-    await captureWindow(app, test.info().outputPath(`context-ruler-details-${level}-${capacity}.png`))
+    await captureWindow(app, test.info().outputPath(`context-meter-details-${level}-${capacity}.png`))
     await summary.press('Escape')
     await expect(details).toBeHidden()
   }
@@ -435,13 +455,14 @@ test('界面全局添加人设与模型，会话只能选择资源，不显示 K
   await page.getByRole('button', { name: '全局设置', exact: true }).click(); await page.getByRole('button', { name: '用户人设', exact: true }).click()
   await page.getByRole('button', { name: '添加用户人设', exact: true }).click(); await page.getByLabel('用户称呼', { exact: true }).last().fill('界面用户')
   await page.getByLabel('用户身份与背景', { exact: true }).last().fill('界面背景')
-  await page.getByRole('button', { name: '模型配置', exact: true }).click(); await page.getByRole('button', { name: '添加模型配置', exact: true }).click()
+  await page.getByRole('button', { name: '模型配置', exact: true }).click(); await page.getByRole('button', { name: '手动添加模型', exact: true }).click()
   await page.getByLabel('模型配置名称', { exact: true }).last().fill('界面模型')
   const connectionId = (await load()).global.connections.find((item) => item.name === '测试连接')!.id
-  await page.getByRole('combobox', { name: '使用连接', exact: true }).last().selectOption(connectionId)
+  await expect(page.getByRole('complementary', { name: '模型提供方', exact: true }).getByRole('button', { name: /测试连接/ })).toHaveAttribute('aria-pressed', 'true')
   await page.getByLabel('供应商模型 ID', { exact: true }).last().fill('test-model')
   await page.getByRole('button', { name: '保存全局设置', exact: true }).click(); await expect(page.getByRole('dialog')).toHaveCount(0)
   const state = await load(id)
+  expect(state.global.models.find((model) => model.name === '界面模型')!.connectionId).toBe(connectionId)
   await page.getByRole('button', { name: '会话设置', exact: true }).click()
   await page.getByRole('combobox', { name: '使用模型', exact: true }).selectOption(state.global.models.find((item) => item.name === '界面模型')!.id)
   await page.getByRole('combobox', { name: '使用用户人设', exact: true }).selectOption(state.global.personas.find((item) => item.name === '界面用户')!.id)

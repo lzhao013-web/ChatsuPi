@@ -4,4 +4,4 @@ export const channels = {
 
 export const imageChannels = { import: 'images:import' } as const
 
-export const chatChannels = { load: 'chat:load', history: 'chat:history', command: 'chat:command', event: 'chat:event' } as const
+export const chatChannels = { load: 'chat:load', history: 'chat:history', command: 'chat:command', connectionModels: 'chat:connection-models', event: 'chat:event' } as const

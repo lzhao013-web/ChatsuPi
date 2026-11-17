@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { entityAppearanceSchema, type EntityAppearance } from './appearance'
 import { presetContentSchema, presetIdSchema, type GlobalPreset, type ModuleDescriptor } from './presets'
-import type { ContextWindowInfo, ModelSettings } from './model'
+import type { AvailableModel, ContextWindowInfo, ModelSettings } from './model'
 import { globalConfigurationSchema, sessionSettingsSchema, type GlobalConfiguration, type SessionSettings } from './configuration'
 import type { Message } from '@earendil-works/pi-ai'
 import type { ToolCallRecord, ToolGrant, ToolGroup, ToolInfo, RunStep, SearchProvider } from './tools'
@@ -168,6 +168,8 @@ export interface ChatApi {
   load: (sessionId: string | null) => Promise<ChatState>
   command: (command: ChatCommand) => Promise<ChatResult>
   history: (query: ChatHistoryQuery) => Promise<RunPage>
+  connectionModels: (connectionId: string) => Promise<AvailableModel[]>
   subscribe: (callback: (event: ChatEvent) => void) => () => void
 }
 export const chatLoadSchema = id.nullable()
+export const connectionModelsSchema = id

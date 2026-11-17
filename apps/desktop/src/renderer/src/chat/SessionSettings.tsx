@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
 import { Button } from '../components/ui/button'
 import { Dialog } from '../components/ui/dialog'
+import { ModelOptions } from './ModelOptions'
 
 export function SessionSettings({ state, save, close }: { state: ChatState; save: (command: ChatCommand) => Promise<void>; close: () => void }) {
   const session = state.session!
@@ -18,7 +19,7 @@ export function SessionSettings({ state, save, close }: { state: ChatState; save
     {error && <p role="alert" className="error-box">{error}</p>}
     {active && <p className="warning-box">请先结束当前运行再修改会话设置。</p>}
     <fieldset disabled={busy || active} className="grid gap-4">
-      <label>使用模型<select value={settings.modelProfileId} onChange={(event) => setSettings({ ...settings, modelProfileId: event.target.value })}>{state.global.models.map((model) => <option key={model.id} value={model.id}>{model.name}</option>)}</select></label>
+      <label>使用模型<select value={settings.modelProfileId} onChange={(event) => setSettings({ ...settings, modelProfileId: event.target.value })}><ModelOptions config={state.global} /></select></label>
       <label>使用用户人设<select value={settings.userPersonaId ?? ''} onChange={(event) => setSettings({ ...settings, userPersonaId: event.target.value || null })}><option value="">不选择</option>{state.global.personas.map((persona) => <option key={persona.id} value={persona.id}>{persona.name}</option>)}</select></label>
       <p className="hint">实体需装配并启用用户人设模块才会提供对应上下文。不选择人设时，使用 <code>{'{{user}}'}</code> 的模板需要修正或关闭。</p>
       <label>本会话工作目录<input placeholder="填写本机绝对目录，可留空" value={settings.workspaceDirectory ?? ''} onChange={(event) => setSettings({ ...settings, workspaceDirectory: event.target.value || null })} /></label>

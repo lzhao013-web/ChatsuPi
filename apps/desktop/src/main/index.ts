@@ -14,8 +14,10 @@ import { ProbeStore } from './store'
 import { ProbeService } from './probe-service'
 import { catalog, initialConfig, resolveProvider } from './provider'
 import { ChatService } from '@chatsupi/core/chat'
+import { connectionProvider } from '@chatsupi/core/configuration'
+import { listConnectionModels } from '@chatsupi/core/pi'
 import { ModuleRegistry } from '@chatsupi/core/modules'
-import { chatCommandSchema, chatHistorySchema, chatLoadSchema } from '@chatsupi/core/chat-contracts'
+import { chatCommandSchema, chatHistorySchema, chatLoadSchema, connectionModelsSchema } from '@chatsupi/core/chat-contracts'
 import { chatChannels, imageChannels } from '@chatsupi/core/channels'
 import { registerBuiltinModules } from '@chatsupi/modules'
 import { assistantPreset } from '../presets/assistant'
@@ -105,6 +107,13 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle(chatChannels.load, (event, sessionId: unknown) => {
     assertSender(event)
     return chat.load(chatLoadSchema.parse(sessionId))
+  })
+  ipcMain.handle(chatChannels.connectionModels, (event, input: unknown) => {
+    assertSender(event)
+    const id = connectionModelsSchema.parse(input)
+    const connection = store.configs.global().connections.find((item) => item.id === id)
+    if (!connection) throw new Error('全局连接不存在，请先保存连接')
+    return listConnectionModels(connection, credentials.requestOptions(connectionProvider(connection, 'models'), id))
   })
   ipcMain.handle(chatChannels.history, (event, input: unknown) => {
     assertSender(event)

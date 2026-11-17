@@ -44,6 +44,7 @@ export const modelSettingsSchema = z.object({
   temperature: z.number().nullable(),
   capabilities: modelCapabilitiesSchema.optional(),
 }).strict()
+export interface AvailableModel { id: string; name: string }
 export type ModelSettings = z.infer<typeof modelSettingsSchema>
 export type ProviderSettings = z.infer<typeof providerSchema>
 export const isKeyless = (provider: ProviderSettings): boolean => provider.kind === 'openai-compatible' && provider.authMode === 'none'

@@ -3,6 +3,7 @@ import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
 import { Button } from '../components/ui/button'
 import { Dialog } from '../components/ui/dialog'
 import { EntityAvatar } from './Appearance'
+import { ModelOptions } from './ModelOptions'
 
 export function CreateEditor({ state, create, close }: { state: ChatState; create: (command: Extract<ChatCommand, { type: 'entity.start' }>) => Promise<void>; close: () => void }) {
   const [presetId, setPresetId] = useState(''), [name, setName] = useState('新实体')
@@ -26,7 +27,7 @@ export function CreateEditor({ state, create, close }: { state: ChatState; creat
       {preset && <><div className="flex items-center gap-2"><EntityAvatar entity={preset} /><strong>{preset.name}</strong></div><p className="hint">{preset.description}</p><ul className="text-sm">{preset.modules.map((item) => <li key={item.templateId}>{item.name} · {item.enabled ? '默认启用' : '默认停用'}</li>)}</ul></>}
       {issues.map((issue, index) => <p key={index} className="error-box">{issue}</p>)}
       <label>实体名称<input maxLength={120} value={name} onChange={(event) => setName(event.target.value)} /></label>
-      <label>首个会话使用模型<select value={modelId} onChange={(event) => setModelId(event.target.value)}>{state.global.models.map((model) => <option value={model.id} key={model.id}>{model.name}</option>)}</select></label>
+      <label>首个会话使用模型<select value={modelId} onChange={(event) => setModelId(event.target.value)}><ModelOptions config={state.global} /></select></label>
       <label>首个会话用户人设<select value={personaId} onChange={(event) => setPersonaId(event.target.value)}><option value="">不选择人设</option>{state.global.personas.map((persona) => <option value={persona.id} key={persona.id}>{persona.name || '（空名称）'}</option>)}</select></label>
       <p className="hint">工作目录在会话设置中指定。新实体不继承工具授权，创建过程不调用模型或工具。</p>
       <Button disabled={!name.trim() || issues.length > 0} onClick={() => void submit()}>创建实体与会话</Button>

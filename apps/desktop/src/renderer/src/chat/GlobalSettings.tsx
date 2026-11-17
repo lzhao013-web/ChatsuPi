@@ -1,30 +1,40 @@
 import { useState } from 'react'
 import type { ChatCommand, ChatState, SearchProvider } from '@chatsupi/core/chat-contracts'
-import type { GlobalConfiguration, GlobalConnection, RunBudget } from '@chatsupi/core/configuration'
+import type { GlobalConfiguration, RunBudget } from '@chatsupi/core/configuration'
 import { Button } from '../components/ui/button'
 import { Dialog } from '../components/ui/dialog'
-import { ModelCapabilitiesEditor } from './ModelCapabilitiesEditor'
+import { ProviderModels } from './ProviderModels'
 import { ImagePicker } from './Appearance'
 
 export function GlobalSettings({ state, save, close }: { state: ChatState; save: (command: ChatCommand) => Promise<void>; close: () => void }) {
   const [config, setConfig] = useState<GlobalConfiguration>(structuredClone(state.global))
-  const [tab, setTab] = useState<'models' | 'connections' | 'search' | 'personas' | 'budget' | 'appearance'>('models')
-  const [key, setKey] = useState(''), [keyConnection, setKeyConnection] = useState(state.global.connections[0].id)
+  const [tab, setTab] = useState<'models' | 'search' | 'personas' | 'budget' | 'appearance'>('models')
+  const [keys, setKeys] = useState<Record<string, string>>({})
+  const changeKey = (id: string, key: string) => setKeys((current) => ({ ...current, [id]: key }))
   const [searchProvider, setSearchProvider] = useState<SearchProvider>('tavily'), [searchKey, setSearchKey] = useState('')
-  const [busy, setBusy] = useState(false), [error, setError] = useState(''), [importing, setImporting] = useState(false)
-  const dirty = JSON.stringify(config) !== JSON.stringify(state.global)
-  const cancel = () => { if (!busy && !importing && ((!dirty && !key && !searchKey) || confirm('全局设置未保存，确认放弃？'))) close() }
-  const submit = async () => {
-    setBusy(true); setError('')
-    try { await save({ type: 'global.save', config }); close() } catch (cause) { setError(cause instanceof Error ? cause.message : '保存失败') } finally { setBusy(false) }
+  const [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState(''), [importing, setImporting] = useState(false)
+  const dirty = JSON.stringify(config) !== JSON.stringify(state.global) || Object.values(keys).some(Boolean)
+  const cancel = () => { if (!busy && !importing && ((!dirty && !searchKey) || confirm('全局设置未保存，确认放弃？'))) close() }
+  const act = async (action: () => Promise<void>, success = '') => {
+    setBusy(true); setError(''); setNotice('')
+    try { await action(); setNotice(success) } catch (cause) { setError(cause instanceof Error ? cause.message : '操作失败') } finally { setBusy(false) }
   }
+  const submit = (closeAfter = true) => act(async () => {
+    await save({ type: 'global.save', config })
+    setConfig({ ...config, revision: config.revision + 1 })
+    for (const connection of config.connections) if (keys[connection.id]?.trim() && connection.authMode !== 'none') {
+      try { await save({ type: 'connection.key', connectionId: connection.id, key: keys[connection.id].trim() }) }
+      catch (cause) { throw new Error(`全局设置已保存，但“${connection.name}”的凭据未保存：${cause instanceof Error ? cause.message : '保存凭据失败'}`) }
+      changeKey(connection.id, '')
+    }
+    if (closeAfter) close()
+  }, '全局设置已保存')
   const saveSearchKey = async (value: string) => {
     setBusy(true); setError('')
     try { await save({ type: 'search.key', provider: searchProvider, key: value }); setSearchKey('') }
     catch (cause) { setError(cause instanceof Error ? cause.message : '保存搜索凭据失败') }
     finally { setBusy(false) }
   }
-  const updateConnection = (id: string, changes: Partial<GlobalConnection>) => setConfig({ ...config, connections: config.connections.map((item) => item.id === id ? { ...item, ...changes } : item) })
   const updateBudget = (field: keyof RunBudget, value: string) => {
     const runBudget = { ...config.runBudget }
     if (value === '') delete runBudget[field]
@@ -36,12 +46,13 @@ export function GlobalSettings({ state, save, close }: { state: ChatState; save:
   }
   return <Dialog title="全局设置" onClose={cancel}>
     <p className="hint mb-3">作用范围：整个应用。会话只选择模型和人设。修改已使用的资源会影响后续请求，不改写历史消息和请求快照。</p>
-    <div className="global-settings-tabs">{([['models', '模型配置'], ['connections', '模型连接与凭据'], ['search', '搜索服务'], ['personas', '用户人设'], ['budget', '运行预算'], ['appearance', '外观']] as const).map(([id, label]) => <Button key={id} disabled={busy || importing} className={tab === id ? '' : 'secondary-button'} onClick={() => {
+    <div className="global-settings-tabs">{([['models', '模型配置'], ['search', '搜索服务'], ['personas', '用户人设'], ['budget', '运行预算'], ['appearance', '外观']] as const).map(([id, label]) => <Button key={id} disabled={busy || importing} className={tab === id ? '' : 'secondary-button'} onClick={() => {
       if (id === tab) return
       if (searchKey && !confirm('搜索 Key 尚未保存，确认放弃？')) return
       setSearchKey(''); setTab(id)
     }}>{label}</Button>)}</div>
     {error && <p role="alert" className="error-box">{error}</p>}
+    {notice && <p role="status">{notice}</p>}
     <fieldset disabled={busy || importing} className="grid gap-4">
       {tab === 'search' && <>
         <p className="hint">Tavily 和 Exa 官方接口，可能产生费用。凭据供所有会话共用，搜索后端在 Web 模块中选择。不会自动切换服务，也不读取其他应用凭据。</p>
@@ -58,45 +69,7 @@ export function GlobalSettings({ state, save, close }: { state: ChatState; save:
         <p className="hint">作用于整个应用，同一张背景用于所有实体和会话。支持 PNG、JPEG、WebP，最大 16 MiB，导入副本最长边不超过 4096 像素。保存后生效，移除后恢复默认主题。</p>
         <p className="hint">图片会保存在应用数据目录，移动原文件不影响显示。背景经过浅色遮罩，消息和输入框保持实色。图片不会发送给模型。</p>
       </>}
-      {tab === 'models' && <>
-        <label>新会话默认模型<select value={config.defaultModelProfileId} onChange={(event) => setConfig({ ...config, defaultModelProfileId: event.target.value })}>{config.models.map((model) => <option key={model.id} value={model.id}>{model.name}</option>)}</select></label>
-        {config.models.map((model) => <section className="editor-card" key={model.id}>
-          <label>模型配置名称<input value={model.name} onChange={(event) => setConfig({ ...config, models: config.models.map((item) => item.id === model.id ? { ...item, name: event.target.value } : item) })} /></label>
-          <label className="mt-2">使用连接<select value={model.connectionId} onChange={(event) => setConfig({ ...config, models: config.models.map((item) => item.id === model.id ? { ...item, connectionId: event.target.value } : item) })}>{config.connections.map((connection) => <option key={connection.id} value={connection.id}>{connection.name}</option>)}</select></label>
-          <label className="mt-2">供应商模型 ID<input value={model.modelId} onChange={(event) => setConfig({ ...config, models: config.models.map((item) => item.id === model.id ? { ...item, modelId: event.target.value } : item) })} /></label>
-          <label className="mt-2">最大输出 Token<input type="number" min={1} step={1} value={model.maxTokens} onChange={(event) => setConfig({ ...config, models: config.models.map((item) => item.id === model.id ? { ...item, maxTokens: Number(event.target.value) } : item) })} /></label>
-          <label className="mt-2">Temperature（留空使用供应商默认）<input type="number" step="any" value={model.temperature ?? ''} onChange={(event) => setConfig({ ...config, models: config.models.map((item) => item.id === model.id ? { ...item, temperature: event.target.value === '' ? null : Number(event.target.value) } : item) })} /></label>
-          <ModelCapabilitiesEditor value={model.capabilities} change={(capabilities) => setConfig({ ...config, models: config.models.map((item) => item.id === model.id ? { ...item, capabilities } : item) })} />
-          <Button className="secondary-button mt-2" onClick={() => setConfig({ ...config, models: config.models.filter((item) => item.id !== model.id) })}>删除模型配置</Button>
-        </section>)}
-        <Button className="secondary-button" disabled={!config.connections.length} onClick={() => setConfig({ ...config, models: [...config.models, { id: crypto.randomUUID(), name: '新模型配置', connectionId: config.connections[0].id, modelId: '', maxTokens: 1024, temperature: null }] })}>添加模型配置</Button>
-      </>}
-      {tab === 'connections' && <>
-        <p className="hint">连接地址与服务类型在创建后固定。需要更换地址时新建连接，避免将已有 Key 发给其他服务。</p>
-        {config.connections.map((connection) => {
-          const existing = state.global.connections.some((item) => item.id === connection.id)
-          return <section className="editor-card" key={connection.id}>
-            <label>连接名称<input value={connection.name} onChange={(event) => updateConnection(connection.id, { name: event.target.value })} /></label>
-            <label className="mt-2">接入方式<select disabled={existing} value={connection.kind} onChange={(event) => setConfig({ ...config, connections: config.connections.map((item) => item.id !== connection.id ? item : event.target.value === 'anthropic' ? { id: item.id, name: item.name, kind: 'anthropic' } : { id: item.id, name: item.name, kind: 'openai-compatible', baseUrl: 'http://127.0.0.1:8080/v1', authMode: 'api-key', allowInsecureHttp: false }) })}><option value="anthropic">Anthropic</option><option value="openai-compatible">OpenAI 兼容接口</option></select></label>
-            {connection.kind === 'openai-compatible' && <>
-              <label className="mt-2">接口地址<input disabled={existing} value={connection.baseUrl ?? ''} onChange={(event) => updateConnection(connection.id, { baseUrl: event.target.value })} /></label>
-              <label className="check-label mt-2"><input type="checkbox" checked={connection.authMode === 'none'} onChange={(event) => updateConnection(connection.id, { authMode: event.target.checked ? 'none' : 'api-key' })} />此接口不需要 API Key</label>
-              <label className="check-label mt-2"><input type="checkbox" checked={connection.allowInsecureHttp === true} onChange={(event) => updateConnection(connection.id, { allowInsecureHttp: event.target.checked })} />明确允许远程 HTTP（未加密传输）</label>
-            </>}
-            <Button className="secondary-button mt-2" onClick={() => setConfig({ ...config, connections: config.connections.filter((item) => item.id !== connection.id) })}>删除连接</Button>
-          </section>
-        })}
-        <Button className="secondary-button" onClick={() => setConfig({ ...config, connections: [...config.connections, { id: crypto.randomUUID(), name: '新连接', kind: 'openai-compatible', baseUrl: 'http://127.0.0.1:8080/v1', authMode: 'api-key', allowInsecureHttp: false }] })}>添加连接</Button>
-        <section className="editor-card"><strong>全局连接凭据 · 独立保存</strong><p className="hint">新连接请先保存全局设置。Key 不写入配置 JSON，也不回传明文。</p>
-          <label>凭据所属连接<select value={keyConnection} onChange={(event) => { setKeyConnection(event.target.value); setKey('') }}>{state.global.connections.map((connection) => <option key={connection.id} value={connection.id}>{connection.name}</option>)}</select></label>
-          <p className="hint">{state.connectionCredentials[keyConnection] ? '已保存加密凭据' : '尚未保存凭据'}</p>
-          <label>API Key<input type="password" autoComplete="off" value={key} onChange={(event) => setKey(event.target.value)} /></label>
-          <div className="mt-2 flex gap-2">{[false, true].map((remove) => <Button key={String(remove)} className="secondary-button" disabled={!remove && !key.trim()} onClick={() => {
-            if (remove && !confirm('删除此全局连接的 Key？关联会话将无法使用该凭据。')) return
-            setBusy(true); setError(''); void save({ type: 'connection.key', connectionId: keyConnection, key: remove ? '' : key.trim() }).then(() => setKey('')).catch((cause) => setError(cause instanceof Error ? cause.message : '保存失败')).finally(() => setBusy(false))
-          }}>{remove ? '删除凭据' : '保存凭据'}</Button>)}</div>
-        </section>
-      </>}
+      {tab === 'models' && <ProviderModels state={state} config={config} change={setConfig} keys={keys} changeKey={changeKey} save={save} act={act} />}
       {tab === 'personas' && <>
         <label>新会话默认用户人设<select value={config.defaultUserPersonaId ?? ''} onChange={(event) => setConfig({ ...config, defaultUserPersonaId: event.target.value || null })}><option value="">不选择</option>{config.personas.map((persona) => <option key={persona.id} value={persona.id}>{persona.name}</option>)}</select></label>
         {config.personas.map((persona) => <section className="editor-card" key={persona.id}>
@@ -122,7 +95,7 @@ export function GlobalSettings({ state, save, close }: { state: ChatState; save:
         ? <div className="flex justify-end"><Button className="secondary-button" onClick={cancel}>关闭</Button></div>
         : <>
           <p className="hint">被会话引用的模型或人设不能直接删除，请先调整相关会话。默认选择只用于之后创建的会话。</p>
-          <div className="flex justify-end gap-2"><Button className="secondary-button" onClick={cancel}>取消</Button><Button onClick={() => void submit()}>保存全局设置</Button></div>
+          <div className="flex justify-end gap-2"><Button className="secondary-button" onClick={cancel}>取消</Button><Button className="secondary-button" onClick={() => void submit(false)}>保存并继续</Button><Button onClick={() => void submit()}>保存全局设置</Button></div>
         </>}
     </fieldset>
   </Dialog>
