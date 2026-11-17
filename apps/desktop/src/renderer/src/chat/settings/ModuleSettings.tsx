@@ -1,0 +1,23 @@
+import type { ComponentType } from 'react'
+import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
+import type { GlobalConfiguration } from '@chatsupi/core/configuration'
+import type { ModuleGlobalSettings } from '@chatsupi/core/preset-contracts'
+import { NetworkSettings } from './NetworkSettings'
+import { PersonaSettings } from './PersonaSettings'
+
+export interface ModuleSettingsProps {
+  state: ChatState; config: GlobalConfiguration; change: (config: GlobalConfiguration) => void
+  save: (command: ChatCommand) => Promise<void>
+  act: (action: () => Promise<void>, notice?: string) => Promise<void>
+  markDirty: (dirty: boolean) => void
+}
+
+const editors: Record<string, ComponentType<ModuleSettingsProps>> = {
+  'search-credentials': NetworkSettings,
+  'user-personas': PersonaSettings,
+}
+
+export function ModuleSettings({ definition, ...props }: ModuleSettingsProps & { definition: ModuleGlobalSettings }) {
+  const Editor = editors[definition.editor]
+  return Editor ? <Editor {...props} /> : <p className="error-box" role="alert">此模块的全局设置编辑器不可用：{definition.editor}</p>
+}

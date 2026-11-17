@@ -1,5 +1,5 @@
 import type { z } from 'zod'
-import type { ModuleDescriptor, ModuleEditor } from '../contracts/presets'
+import type { ModuleDescriptor, ModuleEditor, ModuleGlobalSettings } from '../contracts/presets'
 import { createHash } from 'node:crypto'
 import type { AgentTool } from '@earendil-works/pi-agent-core'
 import type { ToolInfo } from '../contracts/tools'
@@ -16,7 +16,7 @@ export interface InitialMessage { initialMessageId: string; role: 'assistant'; t
 interface ModuleOutput { contributions: Contribution[]; variables: VariableContribution[] }
 export interface ModuleDefinition<T extends Record<string, unknown>> {
   moduleId: string; name: string; version: string; configVersion: number; repeatable: boolean
-  configSchema: z.ZodType<T>; defaultConfig: T; editor: ModuleEditor
+  configSchema: z.ZodType<T>; defaultConfig: T; editor: ModuleEditor; globalSettings?: ModuleGlobalSettings
   contributeContext: (config: T, scope: ModuleSessionScope) => Contribution[]
   contributeVariables?: (config: T, scope: ModuleSessionScope) => VariableContribution[]
   contributeInitialMessages?: (config: T) => InitialMessage[]
@@ -37,6 +37,7 @@ export class ModuleRegistry {
     const defaultConfig = definition.configSchema.parse(definition.defaultConfig)
     this.definitions.set(definition.moduleId, {
       ...structuredClone(definition.editor), defaultConfig: structuredClone(defaultConfig),
+      ...(definition.globalSettings ? { globalSettings: structuredClone(definition.globalSettings) } : {}),
       toolModule: definition.contributeTools !== undefined,
       moduleId: definition.moduleId, name: definition.name, version: definition.version,
       configVersion: definition.configVersion, repeatable: definition.repeatable,
@@ -50,8 +51,8 @@ export class ModuleRegistry {
   }
 
   list(): ModuleDescriptor[] {
-    return [...this.definitions.values()].map(({ moduleId, name, version, configVersion, repeatable, toolModule, defaultConfig, description, category, fields, hints, variables }) =>
-      structuredClone({ moduleId, name, version, configVersion, repeatable, toolModule, defaultConfig, description, category, fields, hints, variables }))
+    return [...this.definitions.values()].map(({ moduleId, name, version, configVersion, repeatable, toolModule, defaultConfig, description, category, fields, hints, variables, globalSettings }) =>
+      structuredClone({ moduleId, name, version, configVersion, repeatable, toolModule, defaultConfig, description, category, fields, hints, variables, ...(globalSettings ? { globalSettings } : {}) }))
   }
 
   issues(instances: ModuleInstance[]): string[] {

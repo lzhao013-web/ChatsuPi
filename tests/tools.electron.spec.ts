@@ -9,10 +9,11 @@ import { spawnSync } from 'node:child_process'
 import type { ChatCommand, ChatState, Entity } from '@chatsupi/core/chat-contracts'
 import { configureModel } from './fixtures/global-config'
 import { captureWindow } from './fixtures/capture-window'
+import { openEntitySettings } from './fixtures/entity-actions'
 
 let profile: string, directory: string, app: ElectronApplication, page: Page, endpoint: string
 let server: ReturnType<typeof createServer>, failure = false
-let responsePlan: ('tool' | 'answer' | 'failure')[], batchSize: number, toolText: string
+let responsePlan: ('tool' | 'answer' | 'failure')[], batchSize: number, toolText: string, toolNames: string[], answerText: string
 let requests: { tools?: unknown[]; messages: { role: string; content: unknown }[] }[]
 const packet = (delta: object, finish: string | null) => `data: ${JSON.stringify({ id: 'tools', object: 'chat.completion.chunk', created: 1, model: 'test-model', choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`
 async function launch() {
@@ -55,7 +56,7 @@ async function runWithApproval(id: string, remember = false) {
 test.beforeEach(async () => {
   profile = await mkdtemp(join(tmpdir(), 'chatsupi-tool-e2e-')); directory = join(profile, 'authorized'); await mkdir(directory)
   await writeFile(join(directory, 'note.txt'), '合成工具资料 TOKEN_E2E_42')
-  requests = []; failure = false; responsePlan = []; batchSize = 1; toolText = ''
+  requests = []; failure = false; responsePlan = []; batchSize = 1; toolText = ''; toolNames = ['read_file']; answerText = '已根据工具结果回答 TOKEN_E2E_42'
   server = createServer(async (request, response) => {
     const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(Buffer.from(chunk))
     const body = JSON.parse(Buffer.concat(chunks).toString()); requests.push(body)
@@ -63,8 +64,15 @@ test.beforeEach(async () => {
     const planned = responsePlan.shift()
     if (planned === 'failure' || (failure && hasResult)) { response.writeHead(503, { 'content-type': 'application/json' }); response.end('{"error":{"message":"synthetic error"}}'); return }
     response.writeHead(200, { 'content-type': 'text/event-stream' })
-    if (planned === 'tool' || (planned === undefined && !hasResult && body.tools?.length)) response.end(packet({ role: 'assistant', ...(toolText ? { content: toolText } : {}), tool_calls: Array.from({ length: batchSize }, (_, index) => ({ index, id: `call-${requests.length}-${index}`, type: 'function', function: { name: 'read_file', arguments: JSON.stringify({ path: 'note.txt' }) } })) }, 'tool_calls') + 'data: [DONE]\n\n')
-    else response.end(packet({ role: 'assistant', content: '已根据工具结果回答 TOKEN_E2E_42' }, 'stop') + 'data: [DONE]\n\n')
+    if (planned === 'tool' || (planned === undefined && !hasResult && body.tools?.length)) {
+      const toolCalls = Array.from({ length: batchSize }, (_, index) => {
+        const name = toolNames[index % toolNames.length]
+        const args = name === 'search_files' ? { path: '.', query: 'TOKEN_E2E_42' } : { path: name === 'list_directory' ? '.' : 'note.txt' }
+        return { index, id: `call-${requests.length}-${index}`, type: 'function', function: { name, arguments: JSON.stringify(args) } }
+      })
+      response.end(packet({ role: 'assistant', ...(toolText ? { content: toolText } : {}), tool_calls: toolCalls }, 'tool_calls') + 'data: [DONE]\n\n')
+    }
+    else response.end(packet({ role: 'assistant', content: answerText }, 'stop') + 'data: [DONE]\n\n')
   })
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
   const address = server.address(); if (!address || typeof address === 'string') throw new Error('地址不可用')
@@ -84,7 +92,18 @@ test('工具只属于助手回复，授权与完成使用同一卡片，完成�
   await expect(page.getByTestId('chat-message').first().getByTestId('tool-call')).toHaveCount(0)
   await expect(owner).toContainText(toolText)
   await expect(owner.getByRole('button', { name: '允许这次调用', exact: true })).toBeVisible()
+  await expect(owner.getByTestId('generation-status')).toHaveCount(0)
+  await expect(owner.locator('.activity-note')).toBeVisible()
+  await expect(owner.getByTestId('step-thinking')).toHaveCount(0)
+  await expect(owner.locator('.tool-details')).not.toHaveAttribute('open', '')
+  await expect(owner.locator('.tool-details > pre').first()).toBeHidden()
+  await expect(owner.getByText(`访问范围：${call.scope}`, { exact: true })).toBeVisible()
   await captureWindow(app, test.info().outputPath('tool-approval-owned.png'))
+  const activity = owner.getByTestId('reply-activity')
+  await activity.locator('.activity-toggle').click()
+  await expect(owner.getByRole('button', { name: '允许这次调用', exact: true })).toBeHidden()
+  await activity.locator('.activity-toggle').press('Enter')
+  await expect(owner.getByRole('button', { name: '允许这次调用', exact: true })).toBeVisible()
   await owner.getByRole('button', { name: '允许这次调用', exact: true }).click()
   const state = await finish(id, call.runId)
   expect(state.session!.messages.at(-1)!.id).toBe(active.replyId)
@@ -92,21 +111,47 @@ test('工具只属于助手回复，授权与完成使用同一卡片，完成�
   expect(state.toolCalls[0].step).toBe(1)
   await expect(owner).toHaveAttribute('data-testid', 'chat-message')
   await expect(page.getByTestId('tool-call')).toHaveCount(1)
-  await expect(owner.getByTestId('reply-activity')).not.toHaveAttribute('open', '')
+  await expect(owner.getByTestId('reply-activity')).toHaveAttribute('data-expanded', 'false')
+  await expect(owner.locator('.activity-status')).toHaveCount(0)
+  const restingColumn = (await owner.boundingBox())!
+  await expect(owner).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  await expect(owner).toHaveCSS('border-width', '0px')
   await captureWindow(app, test.info().outputPath('tool-result-collapsed.png'))
-  await owner.getByText('执行过程 · 1 次调用', { exact: true }).click()
+  await owner.getByText('文件工具 ×1', { exact: true }).click()
+  await expect(owner.getByTestId('tool-call')).toBeHidden()
+  await owner.locator('.tool-batch-toggle').click()
+  expect((await owner.boundingBox())!.x).toBeCloseTo(restingColumn.x, 0)
+  expect((await owner.boundingBox())!.width).toBeCloseTo(restingColumn.width, 0)
+  await expect(owner.getByTestId('execution-step')).toHaveCount(0)
   await expect(owner.getByTestId('tool-call')).toBeVisible()
   for (const detail of [owner.getByTestId('reply-activity'), owner.getByTestId('tool-call')]) {
     await expect(detail).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
     await expect(detail).toHaveCSS('border-width', '0px')
   }
+  await expect(owner.locator('.tool-disclosure')).not.toHaveAttribute('open', '')
+  await expect(owner.locator('.tool-details')).toBeHidden()
+  await expect(owner.getByTestId('run-attempt')).toHaveCount(0)
   await captureWindow(app, test.info().outputPath('tool-result-owned.png'))
+  await owner.locator('.tool-heading').press('Enter')
+  await expect(owner.locator('.tool-details')).toBeVisible()
+  await expect(owner.locator('.tool-details')).toContainText('TOKEN_E2E_42')
+  await owner.getByText('原始记录 · 只读', { exact: true }).click()
+  expect(JSON.parse((await owner.locator('.tool-details details pre').textContent())!)).toEqual(state.toolCalls[0])
+  await expect(activity.getByRole('button', { name: '完整执行记录', exact: true, includeHidden: true })).toHaveCount(0)
+  await owner.locator('> .reply-footer').hover()
+  await owner.getByRole('button', { name: '消息操作', exact: true }).click()
+  await owner.getByRole('button', { name: '生成记录', exact: true }).click()
+  const records = page.getByRole('dialog', { name: '生成记录', exact: true })
+  await expect(records.getByTestId('run-attempt').locator('> .hint').first()).toContainText('发送 · 成功 · 当前正文来源')
+  await expect(records.getByTestId('execution-step')).toHaveCount(1)
+  await records.getByRole('button', { name: '关闭生成记录', exact: true }).click()
+  await expect(owner.getByTestId('execution-step')).toHaveCount(0)
   await app.close(); await launch(); await page.getByRole('button', { name: '工具验收会话', exact: true }).click()
   await expect(page.locator(`[data-reply-id="${active.replyId}"]`).getByTestId('tool-call')).toHaveCount(1)
   expect((await load(id)).runSteps).toEqual(state.runSteps)
 })
 
-test('助手短文收缩，长文、代码、表格和执行卡片限宽，窄窗口不溢出', async () => {
+test('助手短文、长文、代码与工具共享稳定阅读列，用户气泡收缩且窄窗口不溢出', async () => {
   const { id } = await setup()
   for (const text of [
     '简短回答。',
@@ -124,20 +169,22 @@ test('助手短文收缩，长文、代码、表格和执行卡片限宽，窄�
       return {
         available: list.clientWidth - left - parseFloat(style.paddingRight),
         left: list.getBoundingClientRect().left + list.clientLeft + left,
-        assistants: [...list.querySelectorAll('.from-assistant')].map((card) => ({ width: card.getBoundingClientRect().width, left: card.getBoundingClientRect().left })),
+        assistants: [...list.querySelectorAll('.from-assistant')].map((card) => ({ width: card.getBoundingClientRect().width, left: card.getBoundingClientRect().left, background: getComputedStyle(card).backgroundColor, border: getComputedStyle(card).borderWidth })),
         user: list.querySelector('.from-user')!.getBoundingClientRect().width,
-        narrow: innerWidth < 760,
+        userRight: list.querySelector('.from-user')!.getBoundingClientRect().right,
+        right: list.getBoundingClientRect().left + list.clientLeft + list.clientWidth - parseFloat(style.paddingRight),
         overflow: list.scrollWidth > list.clientWidth || document.documentElement.scrollWidth > innerWidth,
       }
     })
-    const limit = sizes.narrow ? sizes.available - 24 : Math.min(sizes.available * .84, 800)
-    expect(sizes.assistants[0].width).toBeLessThan(limit)
-    for (const [index, card] of sizes.assistants.entries()) {
-      expect(card.width).toBeLessThanOrEqual(limit + 1)
-      if (index > 0) expect(card.width).toBeCloseTo(limit, 0)
+    const limit = Math.min(sizes.available, 800)
+    for (const card of sizes.assistants) {
+      expect(card.width).toBeCloseTo(limit, 0)
       expect(card.left).toBeCloseTo(sizes.left, 0)
+      expect(card.background).toBe('rgba(0, 0, 0, 0)')
+      expect(card.border).toBe('0px')
     }
     expect(sizes.user).toBeLessThan(sizes.available)
+    expect(sizes.userRight).toBeCloseTo(sizes.right, 0)
     expect(sizes.overflow).toBe(false)
   }
   for (const width of [1200, 600]) {
@@ -156,17 +203,162 @@ test('助手短文收缩，长文、代码、表格和执行卡片限宽，窄�
   await checkWidths()
 })
 
-test('同一回复的多轮与批量工具按生成步骤排列，中间说明不丢失', async () => {
+test('同一回复的多轮与批量工具保留时间线，不跨中间说明合并', async () => {
   const { id } = await setup(); responsePlan = ['tool', 'tool', 'answer']; batchSize = 2; toolText = '按步骤读取并核对文件。'
   const state = await runWithApproval(id, true)
   expect(state.runs[0].status).toBe('succeeded'); expect(state.toolCalls.map((call) => call.step)).toEqual([1, 1, 2, 2])
   expect(state.runSteps.map((step) => step.sequence)).toEqual([1, 2, 3]); expect(state.toolGroups).toHaveLength(2)
   await page.reload(); await page.getByRole('button', { name: '工具验收会话', exact: true }).click()
   const owner = page.locator(`[data-reply-id="${state.runs[0].replyId}"]`)
-  await owner.getByText('执行过程 · 4 次调用', { exact: true }).click()
-  await expect(owner.getByTestId('execution-step')).toHaveCount(2)
-  for (const step of await owner.getByTestId('execution-step').all()) { await expect(step).toContainText(toolText); await expect(step.getByTestId('tool-call')).toHaveCount(2) }
+  await owner.getByText('文件工具 ×4', { exact: true }).click()
+  const segments = owner.getByTestId('activity-segment')
+  await expect(segments).toHaveCount(2)
+  await expect(owner.locator('.tool-batch-toggle')).toHaveText(['读取文本文件 ×2', '读取文本文件 ×2'])
+  await expect(owner.getByTestId('execution-step')).toHaveCount(0)
+  await expect(owner.getByTestId('tool-call')).toHaveCount(4)
+  await expect(owner.locator('[data-testid="tool-call"]:visible')).toHaveCount(0)
+  await expect(owner.locator('.activity-note')).toHaveText([toolText, toolText])
+  for (const note of await owner.locator('.activity-note').all()) await expect(note).toBeVisible()
+  await segments.nth(0).locator('.tool-batch-toggle').press('Enter')
+  await expect(segments.nth(0).locator('[data-testid="tool-call"]:visible')).toHaveCount(2)
+  await expect(segments.nth(1).locator('[data-testid="tool-call"]:visible')).toHaveCount(0)
+  await segments.nth(0).locator('.tool-batch-toggle').press('Enter')
+  await captureWindow(app, test.info().outputPath('activity-multiple-calls.png'))
+  await owner.hover(); await owner.getByRole('button', { name: '生成记录', exact: true }).click()
+  const records = page.getByRole('dialog', { name: '生成记录', exact: true })
+  await expect(records.getByTestId('execution-step')).toHaveCount(2)
+  for (const step of await records.getByTestId('execution-step').all()) {
+    const toggle = step.getByRole('button', { name: /步骤/ }), calls = step.getByTestId('tool-call')
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    await expect(calls).toHaveCount(2)
+    for (const call of await calls.all()) await expect(call).toBeHidden()
+    await toggle.press('Enter')
+    await expect(step.locator('.step-text')).toHaveText(toolText)
+    for (const call of await calls.all()) await expect(call).toBeVisible()
+    await toggle.press('Enter')
+    await expect(step.locator('.step-text')).toBeHidden()
+    for (const call of await calls.all()) await expect(call).toBeHidden()
+  }
+  await captureWindow(app, test.info().outputPath('execution-steps-collapsed.png'))
+  await records.getByRole('button', { name: '关闭生成记录', exact: true }).click()
+  await expect(owner.getByTestId('execution-step')).toHaveCount(0)
+  await expect(owner.getByTestId('activity-segment')).toHaveCount(2)
   await expect(page.getByTestId('chat-message').first().getByTestId('tool-call')).toHaveCount(0)
+})
+
+test('工具区间合成一项，展开严格保留交错调用的时间顺序', async () => {
+  const { id } = await setup()
+  toolNames = ['list_directory', 'list_directory', 'read_file', 'list_directory', 'read_file', 'search_files', 'list_directory', 'read_file']
+  batchSize = toolNames.length
+  await page.reload(); await page.getByRole('button', { name: '工具验收会话', exact: true }).click()
+  await page.getByLabel('输入消息').fill('交替列出目录、读取与搜索资料')
+  await page.getByRole('button', { name: '发送', exact: true }).click()
+  const call = await waiting(id)
+  for (const label of ['列出目录', '读取文本文件', '搜索目录内文本']) {
+    const pending = page.getByTestId('tool-call').filter({ has: page.getByRole('button', { name: '允许这次调用', exact: true }) })
+    await expect(pending.locator('.tool-heading strong')).toHaveText(label)
+    await pending.getByRole('checkbox', { name: '记住本会话相同工具、配置与范围的授权' }).check()
+    await pending.getByRole('button', { name: '允许这次调用', exact: true }).click()
+  }
+  const state = await finish(id, call.runId)
+  expect(state.runs[0].status).toBe('succeeded')
+  expect(state.toolCalls.map((call) => call.name)).toEqual(toolNames)
+  const activity = page.getByTestId('reply-activity')
+  await activity.locator('.activity-toggle').click()
+  await expect(activity.getByTestId('tool-batch')).toHaveCount(1)
+  await expect(activity.locator('.tool-batch-toggle')).toHaveText('列出目录 ×4 · 读取文本文件 ×3 · 搜索目录内文本 ×1')
+  await expect(activity.locator('[data-testid="tool-call"]:visible')).toHaveCount(0)
+  await captureWindow(app, test.info().outputPath('mixed-call-summary.png'))
+  await activity.locator('.tool-batch-toggle').press('Enter')
+  await expect(activity.locator('[data-testid="tool-call"]:visible')).toHaveCount(8)
+  expect(await activity.getByTestId('tool-call').evaluateAll((elements) => elements.map((element) => element.getAttribute('data-call-id')))).toEqual(state.toolCalls.map((call) => call.callId))
+  await expect(activity.locator('.tool-heading strong')).toHaveText(['列出目录', '列出目录', '读取文本文件', '列出目录', '读取文本文件', '搜索目录内文本', '列出目录', '读取文本文件'])
+  await captureWindow(app, test.info().outputPath('mixed-calls-original-order.png'))
+  await activity.locator('.tool-batch-toggle').press('Enter')
+  await page.reload(); await page.getByRole('button', { name: '工具验收会话', exact: true }).click()
+  await activity.locator('.activity-toggle').click()
+  await activity.locator('.tool-batch-toggle').press('Enter')
+  expect(await activity.getByTestId('tool-call').evaluateAll((elements) => elements.map((element) => element.getAttribute('data-call-id')))).toEqual(state.toolCalls.map((call) => call.callId))
+})
+
+test('188 次文件调用收拢成一个计数项，展开保留原始调用顺序', async () => {
+  const { id } = await setup()
+  toolNames = [...Array<string>(44).fill('list_directory'), ...Array<string>(111).fill('read_file'), ...Array<string>(33).fill('search_files')]
+  batchSize = toolNames.length
+  await page.reload(); await page.getByRole('button', { name: '工具验收会话', exact: true }).click()
+  await page.getByLabel('输入消息').fill('列目录、读取并搜索资料')
+  await page.getByRole('button', { name: '发送', exact: true }).click()
+  const call = await waiting(id)
+  for (const label of ['列出目录', '读取文本文件', '搜索目录内文本']) {
+    const pending = page.getByTestId('tool-call').filter({ has: page.getByRole('button', { name: '允许这次调用', exact: true }) })
+    await expect(pending.locator('.tool-heading strong')).toHaveText(label)
+    await pending.getByRole('checkbox', { name: '记住本会话相同工具、配置与范围的授权' }).check()
+    await pending.getByRole('button', { name: '允许这次调用', exact: true }).click()
+  }
+  const state = await finish(id, call.runId)
+  expect(state.runs[0].status).toBe('succeeded')
+  expect(state.toolCalls).toHaveLength(188)
+  expect(state.toolCalls.every((call) => call.status === 'succeeded')).toBe(true)
+  const activity = page.getByTestId('reply-activity')
+  await expect(activity).toHaveAttribute('data-expanded', 'false')
+  await expect(activity.locator('.activity-toggle')).toHaveText('文件工具 ×188')
+  await activity.locator('.activity-toggle').click()
+  await expect(activity.getByTestId('activity-segment')).toHaveCount(1)
+  await expect(activity.getByTestId('tool-batch')).toHaveCount(1)
+  await expect(activity.locator('.tool-batch-toggle')).toHaveText('列出目录 ×44 · 读取文本文件 ×111 · 搜索目录内文本 ×33')
+  await expect(activity.locator('[data-testid="tool-call"]:visible')).toHaveCount(0)
+  expect((await activity.boundingBox())!.height).toBeLessThan(220)
+  await captureWindow(app, test.info().outputPath('188-calls-three-types.png'))
+  const toggle = activity.locator('.tool-batch-toggle')
+  await toggle.press('Enter')
+  await expect(activity.locator('[data-testid="tool-call"]:visible')).toHaveCount(188)
+  expect(await activity.getByTestId('tool-call').evaluateAll((elements) => elements.map((element) => element.getAttribute('data-call-id')))).toEqual(state.toolCalls.map((call) => call.callId))
+  await toggle.press('Enter')
+  await expect(activity.locator('[data-testid="tool-call"]:visible')).toHaveCount(0)
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(480, 820))
+  await page.setViewportSize({ width: 480, height: 820 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await captureWindow(app, test.info().outputPath('188-calls-three-types-narrow.png'))
+})
+
+test('切换回复版本同步对应工具记录，不重放工具或改写历史开关', async () => {
+  const { id } = await setup(); answerText = '第一版回答 TOKEN_E2E_42'
+  const initial = await runWithApproval(id, true), message = initial.session!.messages.at(-1)!
+  const firstRun = initial.runs[0].id
+  await page.reload(); await page.getByRole('button', { name: '工具验收会话', exact: true }).click()
+  responsePlan = ['tool', 'answer']; toolNames = ['list_directory', 'read_file']; batchSize = 2; answerText = '第二版回答 TOKEN_E2E_42'
+  const started = await edit(id, { type: 'regenerate', messageId: message.id }); if (started.kind !== 'run') throw new Error('没有运行')
+  const pending = await waiting(id)
+  await page.getByRole('button', { name: '允许这次调用', exact: true }).click()
+  const completed = await finish(id, pending.runId)
+  const owner = page.locator(`[data-message-id="${message.id}"]`)
+  await expect(owner.getByTestId('reply-versions')).toHaveText('2 / 2')
+  await expect(owner.locator('> .markdown-body')).toHaveText(answerText)
+  await expect(owner.getByTestId('tool-call')).toHaveCount(2)
+  await expect(owner.getByText('文件工具 ×2', { exact: true })).toBeVisible()
+  const column = (await owner.boundingBox())!, pager = (await owner.getByTestId('reply-versions').boundingBox())!
+  await owner.getByText('文件工具 ×2', { exact: true }).click()
+  await owner.locator('.tool-batch-toggle').click()
+  await owner.locator('.tool-heading').first().press('Enter')
+  expect((await owner.boundingBox())!.width).toBeCloseTo(column.width, 0)
+  expect((await owner.getByTestId('reply-versions').boundingBox())!.x).toBeCloseTo(pager.x, 0)
+  await owner.getByRole('button', { name: '上一个回复版本', exact: true }).click()
+  await expect(owner.locator('> .markdown-body')).toHaveText('第一版回答 TOKEN_E2E_42')
+  await expect(owner.getByTestId('tool-call')).toHaveCount(1)
+  await expect(owner.getByTestId('tool-call')).toHaveAttribute('data-run-id', firstRun)
+  await expect(owner.getByText('文件工具 ×1', { exact: true })).toBeVisible()
+  expect((await load(id)).toolCalls).toEqual(completed.toolCalls)
+  expect((await load(id)).toolGroups).toEqual(completed.toolGroups)
+  expect(requests).toHaveLength(4)
+  const selected = await load(id)
+  expect(selected.preview?.ok && selected.preview.value.messages.some((message) => message.role === 'assistant' && message.content === '第一版回答 TOKEN_E2E_42')).toBe(true)
+  expect(selected.preview?.ok && selected.preview.value.messages.some((message) => message.role === 'assistant' && message.content === '第二版回答 TOKEN_E2E_42')).toBe(false)
+  await owner.hover(); await owner.getByRole('button', { name: '生成记录', exact: true }).click()
+  const records = page.getByRole('dialog', { name: '生成记录', exact: true })
+  await expect(records.getByTestId('run-attempt')).toHaveCount(2)
+  const previous = records.locator(`[data-testid="run-attempt"][data-run-id="${started.id}"]`)
+  await previous.getByRole('button', { name: /步骤 1/ }).click()
+  await expect(previous.locator('.tool-heading strong')).toHaveText(['列出目录', '读取文本文件'])
 })
 
 test('重新生成失败和重试保留同一回复身份，旧调用按历史尝试展示', async () => {
@@ -182,10 +374,16 @@ test('重新生成失败和重试保留同一回复身份，旧调用按历史�
   const owner = page.locator(`[data-reply-id="${message.id}"]`)
   await expect(page.getByTestId('chat-message')).toHaveCount(2)
   await expect(owner).toContainText('本次尝试：失败')
-  await owner.getByText('执行过程 · 2 次调用 · 2 次尝试', { exact: true }).click()
-  await expect(owner.getByTestId('tool-call')).toHaveCount(2)
-  await owner.getByText('历史尝试 1 · 发送 · 成功 · 当前正文来源', { exact: true }).click()
-  await expect(owner.locator(`[data-testid="tool-call"][data-run-id="${initial.runs[0].id}"]`)).toBeVisible()
+  await expect(owner.getByTestId('reply-versions')).toHaveCount(0)
+  await expect(owner.getByText('文件工具 ×1', { exact: true })).toBeVisible()
+  await expect(owner.getByTestId('tool-call')).toHaveCount(1)
+  await owner.hover(); await owner.getByRole('button', { name: '生成记录', exact: true }).click()
+  const records = page.getByRole('dialog', { name: '生成记录', exact: true })
+  await expect(records.getByTestId('run-attempt')).toHaveCount(2)
+  await expect(records.getByTestId('tool-call')).toHaveCount(2)
+  await records.locator(`[data-testid="run-attempt"][data-run-id="${initial.runs[0].id}"]`).getByRole('button', { name: /步骤 1/ }).click()
+  await expect(records.locator(`[data-testid="tool-call"][data-run-id="${initial.runs[0].id}"]`)).toBeVisible()
+  await records.getByRole('button', { name: '关闭生成记录', exact: true }).click()
   await expect(page.getByRole('checkbox', { name: /下次重试或重新生成/ })).toHaveCount(0)
   responsePlan = ['tool', 'answer']
   await page.getByRole('button', { name: '重试', exact: true }).click()
@@ -196,7 +394,8 @@ test('重新生成失败和重试保留同一回复身份，旧调用按历史�
   expect(final.executions.every((run) => run.replyId === message.id)).toBe(true)
   expect(final.toolCalls.slice(0, 2)).toEqual(failed.toolCalls)
   expect(final.toolCalls.at(-1)).toMatchObject({ runId: retryCall.runId, status: 'succeeded' })
-  await expect(owner.getByText('执行过程 · 3 次调用 · 3 次尝试', { exact: true })).toBeVisible()
+  await expect(owner.getByText('文件工具 ×1', { exact: true })).toBeVisible()
+  await expect(owner.getByTestId('reply-versions')).toHaveText('2 / 2')
   await captureWindow(app, test.info().outputPath('retry-tools-no-toggle.png'))
 })
 
@@ -218,7 +417,9 @@ test('无正文的直接生成取消保留执行卡片，重试复用身份且�
   expect(final.session!.messages).toHaveLength(1); expect(final.session!.messages[0].id).toBe(replyId)
   await expect(owner).toHaveAttribute('data-testid', 'chat-message')
   await expect(page.getByTestId('execution-message')).toHaveCount(0)
-  await expect(owner.getByText('执行过程 · 1 次调用 · 2 次尝试', { exact: true })).toBeVisible()
+  await expect(owner.getByTestId('reply-activity')).toHaveCount(0)
+  await owner.hover(); await owner.getByRole('button', { name: '生成记录', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: '生成记录', exact: true }).getByTestId('tool-call')).toHaveCount(1)
 })
 
 test('上下文位置与消息调序不改变工具归属，删除回复仅在记录页保留执行', async () => {
@@ -245,6 +446,7 @@ test('删除工具历史定位的消息后自动排除历史，保留执行记�
   const { id } = await setup(), before = await runWithApproval(id), reply = before.session!.messages.at(-1)!
   await page.reload(); await page.getByRole('button', { name: '工具验收会话', exact: true }).click()
   page.once('dialog', (dialog) => dialog.accept())
+  await page.locator(`[data-message-id="${reply.id}"]`).hover()
   await page.locator(`[data-message-id="${reply.id}"]`).getByRole('button', { name: '删除消息', exact: true }).click()
   await expect.poll(async () => (await load(id)).toolGroups[0].enabled).toBe(false)
   const deleted = await load(id)
@@ -380,6 +582,7 @@ test('重新生成正常提供工具，旧尝试未知时也能重新读取并�
   await launch()
   await page.getByRole('button', { name: '工具验收会话', exact: true }).click()
   responsePlan = ['tool', 'answer']
+  await page.locator(`[data-message-id="${replyId}"]`).hover()
   await page.getByRole('button', { name: '重新生成', exact: true }).click()
   const call = await waiting(id)
   await page.getByRole('button', { name: '允许这次调用', exact: true }).click()
@@ -550,7 +753,7 @@ test('界面装配两个工具模块、独立纳入、逐项开关及批准调�
   await page.getByRole('button', { name: '创建第一个实体' }).click()
   await page.getByLabel('创建预设').selectOption('assistant')
   await page.getByRole('button', { name: '创建实体与会话', exact: true }).click()
-  await page.getByRole('button', { name: '配置模块', exact: true }).click()
+  await openEntitySettings(page)
   await page.getByRole('button', { name: '添加文件工具', exact: true }).click()
   await page.getByRole('button', { name: '添加Web 工具', exact: true }).click()
   await page.getByRole('combobox', { name: '搜索后端', exact: true }).selectOption('exa')
@@ -588,7 +791,7 @@ test('搜索服务双凭据加密保存与清除，不回传明文', async () =>
   const modelName = settings.getByLabel('模型配置名称', { exact: true }).first()
   const originalName = await modelName.inputValue()
   await modelName.fill('尚未保存的模型名称')
-  await settings.getByRole('button', { name: '搜索服务', exact: true }).click()
+  await settings.getByRole('button', { name: '网络工具', exact: true }).click()
   await expect(settings.getByRole('button', { name: '保存全局设置', exact: true })).toHaveCount(0)
   const searchKey = settings.getByLabel('搜索 API Key', { exact: true })
   await expect(searchKey).toHaveAttribute('type', 'password')
@@ -603,8 +806,17 @@ test('搜索服务双凭据加密保存与清除，不回传明文', async () =>
   const state = await load()
   expect(state.searchCredentials).toEqual({ tavily: true, exa: true })
   expect(JSON.stringify(state)).not.toContain('private-key')
-  expect(state.global.models[0].name).toBe(originalName)
+  expect(state.global.models.find((model) => model.id === state.global.defaultModelProfileId)!.name).toBe(originalName)
 
+  await searchKey.fill('synthetic-unsaved-search-key')
+  const searchProvider = settings.getByRole('combobox', { name: '搜索服务', exact: true })
+  page.once('dialog', (dialog) => dialog.dismiss())
+  await searchProvider.selectOption('tavily')
+  await expect(searchProvider).toHaveValue('exa')
+  await expect(searchKey).toHaveValue('synthetic-unsaved-search-key')
+  page.once('dialog', (dialog) => dialog.accept())
+  await searchProvider.selectOption('tavily')
+  await expect(searchKey).toHaveValue('')
   await searchKey.fill('synthetic-unsaved-search-key')
   page.once('dialog', (dialog) => dialog.dismiss())
   await settings.getByRole('button', { name: '模型配置', exact: true }).click()
@@ -612,7 +824,7 @@ test('搜索服务双凭据加密保存与清除，不回传明文', async () =>
   page.once('dialog', (dialog) => dialog.accept())
   await settings.getByRole('button', { name: '模型配置', exact: true }).click()
   await expect(modelName).toHaveValue('尚未保存的模型名称')
-  await settings.getByRole('button', { name: '搜索服务', exact: true }).click()
+  await settings.getByRole('button', { name: '网络工具', exact: true }).click()
   await expect(searchKey).toHaveValue('')
   await captureWindow(app, test.info().outputPath('global-search-settings.png'))
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(480, 640))
@@ -626,7 +838,7 @@ test('搜索服务双凭据加密保存与清除，不回传明文', async () =>
   await page.reload()
   await page.getByRole('button', { name: '打开导航', exact: true }).click()
   await page.getByRole('button', { name: '全局设置', exact: true }).click()
-  await settings.getByRole('button', { name: '搜索服务', exact: true }).click()
+  await settings.getByRole('button', { name: '网络工具', exact: true }).click()
   for (const provider of ['exa', 'tavily'] as const) {
     await settings.getByRole('combobox', { name: '搜索服务', exact: true }).selectOption(provider)
     await expect(settings.getByText('已加密保存，不回传明文', { exact: true })).toBeVisible()
@@ -650,6 +862,14 @@ test('执行中断记录标为未知且不自动重放', async () => {
   expect((await load(id)).session!.messages).toEqual(state.session!.messages)
   expect((await load(id)).tools).toHaveLength(3)
   expect(requests).toHaveLength(2)
+  await page.getByRole('button', { name: '工具验收会话', exact: true }).click()
+  const activity = page.getByTestId('reply-activity')
+  await expect(activity.locator('.activity-header .activity-status')).toHaveText('需核实')
+  await expect(activity).toHaveClass(/has-issue/)
+  await activity.locator('.activity-toggle').click()
+  await expect(activity.getByTestId('execution-step')).toHaveCount(0)
+  await expect(activity.getByText('外部操作可能已经发生，请先核实，不要直接重做。', { exact: true })).toBeVisible()
+  await captureWindow(app, test.info().outputPath('execution-unknown-warning.png'))
 })
 
 test('改变会话目录撤销文件授权，其他会话不继承目录或授权', async () => {

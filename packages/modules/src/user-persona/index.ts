@@ -4,8 +4,9 @@ import type { ModuleDefinition } from '@chatsupi/core/modules'
 const configSchema = z.object({ relationship: z.string() }).strict()
 export const userPersona: ModuleDefinition<z.infer<typeof configSchema>> = {
   moduleId: 'user-persona', name: '用户人设', version: '2.0.0', configVersion: 2, repeatable: false, configSchema,
+  globalSettings: { editor: 'user-personas', label: '用户人设', description: '管理可供所有会话选择的人设，以及新会话的默认选择。', saveMode: 'global' },
   defaultConfig: { relationship: '' }, editor: { description: '使用会话选择的全局用户人设。', category: 'content',
-    hints: ['用户人设在全局设置中维护，由会话选择。此处只配置实体关系说明。'],
+    hints: ['人设库在“全局设置 → 模块 → 用户人设”中维护，由会话选择。此处只配置实体关系说明。'],
     variables: [{ name: 'user', source: { kind: 'persona-name' } }],
     fields: [{ key: 'relationship', label: '此实体的关系说明', kind: 'textarea', template: true }] },
   contributeContext: (config, scope) => [{ contributionId: 'body', name: '用户身份说明', template: true, mode: { kind: 'system' },

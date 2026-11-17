@@ -25,7 +25,11 @@ export interface ModuleEditor {
   description: string; category: 'content' | 'tools'; fields: ModuleField[]; hints: string[]
   variables: { name: 'char' | 'user'; source: { kind: 'config'; field: string } | { kind: 'persona-name' } }[]
 }
+export interface ModuleGlobalSettings {
+  editor: string; label: string; description: string; saveMode: 'global' | 'independent'
+}
 export interface ModuleDescriptor extends ModuleEditor {
   moduleId: string; name: string; version: string; configVersion: number; repeatable: boolean; toolModule: boolean
   defaultConfig: Record<string, unknown>
+  globalSettings?: ModuleGlobalSettings
 }

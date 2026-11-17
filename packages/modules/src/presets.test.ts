@@ -68,6 +68,18 @@ describe('模块目录契约', () => {
     first[0].defaultConfig.text = '不能修改注册默认值'; first[0].fields[0].label = '不能修改声明'
     expect(modules.list()[0].defaultConfig.text).toBe(''); expect(modules.list()[0].fields[0].label).toBe('指令正文')
   })
+  it('全局设置由模块声明，独立于实体装配，目录返回独立副本', () => {
+    const modules = registry(), descriptors = modules.list()
+    expect(descriptors.filter((item) => item.globalSettings).map((item) => item.moduleId)).toEqual(['user-persona', 'web-tools'])
+    const persona = descriptors.find((item) => item.moduleId === 'user-persona')!
+    const network = descriptors.find((item) => item.moduleId === 'web-tools')!
+    expect(persona.globalSettings).toEqual({ editor: 'user-personas', label: '用户人设', description: '管理可供所有会话选择的人设，以及新会话的默认选择。', saveMode: 'global' })
+    expect(network.globalSettings).toEqual({ editor: 'search-credentials', label: '网络工具', description: '管理 Web 工具共用的搜索服务凭据。', saveMode: 'independent' })
+    persona.globalSettings!.label = '不能修改模块声明'
+    expect(modules.list().find((item) => item.moduleId === 'user-persona')!.globalSettings!.label).toBe('用户人设')
+    expect(persona.defaultConfig).toEqual({ relationship: '' })
+    expect(network.defaultConfig).toEqual({ provider: 'tavily', search: true, fetch: true })
+  })
   it('新模块只需声明和注册即可进入目录，无须新增类型分支', () => {
     const modules = registry()
     modules.register({ moduleId: 'example-extension', name: '新能力', version: '1.0.0', configVersion: 1, repeatable: true,
