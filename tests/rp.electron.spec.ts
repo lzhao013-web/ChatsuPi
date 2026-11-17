@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { ChatCommand, ChatState, Entity, ModuleEntry, RunIntent } from '@chatsupi/core/chat-contracts'
 import { captureWindow } from './fixtures/capture-window'
+import { openEntitySettings } from './fixtures/entity-actions'
 import { configureModel, changeDefaultPersona } from './fixtures/global-config'
 
 let profile: string, app: ElectronApplication, page: Page, endpoint: string
@@ -242,6 +243,8 @@ test('消息可见性图标控制实际上下文，开场白来源只在更多�
   const source = card.locator('summary').filter({ hasText: '开场白初始化来源 · 只读' })
   const record = card.locator('.message-initialization pre')
   await expect(source).toBeHidden()
+  await card.hover()
+  await expect(card.locator('.message-actions')).toHaveCSS('opacity', '1')
   await expect(visibility).toHaveAttribute('aria-pressed', 'true')
   await expect(visibility).toHaveAttribute('title', '模型可见，点击排除上下文')
   await expect(visibility).toHaveText('')
@@ -264,6 +267,7 @@ test('消息可见性图标控制实际上下文，开场白来源只在更多�
   await page.getByRole('heading', { name: 'ChatsuPi', exact: true }).click()
   await expect(source).toBeHidden()
 
+  await card.hover()
   await visibility.click()
   await expect(visibility).toHaveAttribute('aria-pressed', 'false')
   await expect(visibility).toHaveAttribute('title', '模型不可见，点击参与上下文')
@@ -273,6 +277,7 @@ test('消息可见性图标控制实际上下文，开场白来源只在更多�
   await expect(page.getByTestId('chat-message')).toHaveCount(2)
   expect(JSON.stringify(requests[0])).not.toContain(opening.text)
   await expect(page.getByRole('button', { name: '生成回复', exact: true })).toBeEnabled()
+  await card.hover()
   await visibility.click()
   await expect(visibility).toHaveAttribute('aria-pressed', 'true')
   await page.getByRole('button', { name: '生成回复', exact: true }).click()
@@ -283,6 +288,7 @@ test('消息可见性图标控制实际上下文，开场白来源只在更多�
 
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(480, 680))
   await expect.poll(() => page.evaluate(() => innerWidth)).toBeLessThanOrEqual(480)
+  await card.hover()
   await more.click()
   await expect(record).toBeVisible()
   const bounds = await card.locator('[popover]').evaluate((element) => {
@@ -305,7 +311,7 @@ test('RP 界面创建、实体表单、名称覆盖、模板预览与独立恢�
   await page.getByRole('button', { name: '创建实体与会话', exact: true }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(page.getByTestId('chat-message')).toHaveCount(1)
-  await expect(page.getByTestId('chat-message').locator('.message-meta')).not.toContainText('配置的开场白')
+  await expect(page.getByTestId('chat-message').locator('.message-meta, .avatar')).toHaveCount(0)
   await expect(page.getByRole('button', { name: '重新生成', exact: true })).toHaveCount(0)
   expect(requests).toHaveLength(0)
   await page.getByRole('button', { name: '全局设置', exact: true }).click()
@@ -313,7 +319,7 @@ test('RP 界面创建、实体表单、名称覆盖、模板预览与独立恢�
   await page.getByRole('textbox', { name: '用户称呼', exact: true }).fill('小舟')
   await page.getByRole('button', { name: '保存全局设置', exact: true }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  await page.getByRole('button', { name: '配置模块', exact: true }).click()
+  await openEntitySettings(page)
   await expect(page.getByTestId('module-instance')).toHaveCount(4)
   await expect(page.getByRole('button', { name: '添加角色设定', exact: true })).toBeDisabled()
   await expect(page.getByRole('button', { name: '添加用户人设', exact: true })).toBeDisabled()

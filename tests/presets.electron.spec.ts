@@ -8,6 +8,7 @@ import { createRequire } from 'node:module'
 import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
 import type { GlobalPreset, PresetLibrary } from '@chatsupi/core/preset-contracts'
 import { captureWindow } from './fixtures/capture-window'
+import { openEntitySettings } from './fixtures/entity-actions'
 
 let profile: string, app: ElectronApplication, page: Page
 const load = (id: string | null = null): Promise<ChatState> => page.evaluate((id) => window.chatsupiChat.load(id), id)
@@ -117,7 +118,7 @@ test('外部预设中的缺失模块保留并显示错误，删除问题条目�
   expect((await load()).presetIssues[preset.id].join()).toContain('模块不可用')
   await expect(start(preset.id)).rejects.toThrow('模块不可用')
   expect((await readCatalog()).presets[0].modules.at(-1)?.config).toEqual({ note: '必须保留' })
-  await page.reload(); await page.getByRole('button', { name: '管理预设', exact: true }).click()
+  await page.reload(); await page.getByRole('button', { name: '预设库', exact: true }).click()
   const card = page.getByTestId('preset-item').filter({ hasText: '基础助手' })
   await expect(card).toContainText('模块不可用'); await card.getByRole('button', { name: '编辑预设' }).click()
   const item = page.getByTestId('module-instance').last()
@@ -128,7 +129,7 @@ test('外部预设中的缺失模块保留并显示错误，删除问题条目�
   expect((await start(preset.id)).session).not.toBeNull()
 })
 test('完整界面管理自建预设，列表搜索、多资料、排序、停用、配置表单与首次人设选择', async () => {
-  await page.getByRole('button', { name: '管理预设', exact: true }).click()
+  await page.getByRole('button', { name: '预设库', exact: true }).click()
   await page.getByRole('button', { name: '新建空白预设' }).click()
   await page.getByLabel('预设名称', { exact: true }).fill('研究预设')
   await page.getByLabel('预设说明').fill('两份资料和 Web')
@@ -159,7 +160,7 @@ test('完整界面管理自建预设，列表搜索、多资料、排序、停�
   expect(current.entities[0].instances[0].name).toBe('第二份资料')
 })
 test('界面复制预设和实体另存可用，不依赖原生输入弹窗', async () => {
-  await page.getByRole('button', { name: '管理预设', exact: true }).click()
+  await page.getByRole('button', { name: '预设库', exact: true }).click()
   await page.getByTestId('preset-item').first().getByRole('button', { name: '复制预设' }).click()
   await expect(page.getByTestId('preset-item')).toHaveCount(3)
   await page.getByRole('button', { name: '关闭编辑器' }).click()
@@ -167,7 +168,7 @@ test('界面复制预设和实体另存可用，不依赖原生输入弹窗', as
   await page.getByLabel('创建预设').selectOption('assistant')
   await page.getByRole('button', { name: '创建实体与会话' }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  await page.getByRole('button', { name: '配置模块', exact: true }).click()
+  await openEntitySettings(page)
   await page.getByRole('button', { name: '已保存实体另存为预设' }).click()
   await page.getByLabel('另存预设名称').fill('界面另存')
   await page.getByRole('button', { name: '确认另存预设' }).click()
@@ -194,7 +195,7 @@ test('配置发布中断后重启恢复预设，不重复初始化示例', async
 test('窄窗口可以编辑长名称预设和模块，表单不产生横向溢出', async () => {
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(480, 640))
   await page.getByRole('button', { name: '打开导航' }).click()
-  await page.getByRole('button', { name: '管理预设', exact: true }).click()
+  await page.getByRole('button', { name: '预设库', exact: true }).click()
   await page.getByRole('button', { name: '新建空白预设' }).click()
   await page.getByLabel('预设名称', { exact: true }).fill('A'.repeat(120))
   await page.getByRole('button', { name: '添加通用指令' }).click()

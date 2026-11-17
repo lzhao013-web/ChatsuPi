@@ -32,22 +32,32 @@ export function EntityEditor({ entity, state, save, close }: {
   const savePreset = async () => {
     if (!presetName?.trim()) return
     setBusy(true); setError('')
-    try { await save({ type: 'preset.from-entity', entityId: entity.id, entityRevision: entity.revision, name: presetName, description: '' }); setNotice('已另存为全局预设，可在“管理预设”中编辑。'); setPresetName(null) }
+    try { await save({ type: 'preset.from-entity', entityId: entity.id, entityRevision: entity.revision, name: presetName, description: '' }); setNotice('已另存为全局预设，可在“预设库”中编辑。'); setPresetName(null) }
     catch (cause) { setError(cause instanceof Error ? cause.message : '另存失败') }
     finally { setBusy(false) }
   }
-  return <Dialog title="实体与模块配置" onClose={cancel}>
+  return <Dialog title={`${entity.name} · 实体设置`} className="entity-settings-dialog" onClose={cancel}>
     <p className="hint mb-4">修改实体默认配置。已有会话的显式覆盖与排序不变，新增实例须在旧会话中手动纳入。</p>
     {error && <p role="alert" className="error-box">{error}</p>}{notice && <p role="status">{notice}</p>}
-    <fieldset disabled={busy || importing} className="grid gap-4">
-      <EntityAppearanceEditor value={appearance} change={setAppearance} importing={setImporting} />
-      <label>实体名称<input maxLength={120} value={name} onChange={(event) => setName(event.target.value)} /></label>
+    <fieldset disabled={busy || importing} className="entity-editor-content">
+      <section className="entity-settings-section" aria-label="名称与外观">
+        <h3>名称与外观</h3>
+        <label>实体名称<input maxLength={120} value={name} onChange={(event) => setName(event.target.value)} /></label>
+        <EntityAppearanceEditor value={appearance} change={setAppearance} importing={setImporting} />
+      </section>
+      <section className="entity-settings-section" aria-label="模块装配">
       <ModuleAssembly items={instances} change={setInstances} modules={state.modules} identity={(item) => item.instanceId}
         persona={state.global.personas.find((item) => item.id === state.global.defaultUserPersonaId)}
         create={(module) => ({ instanceId: crypto.randomUUID(), moduleId: module.moduleId, name: module.name, configVersion: module.configVersion, enabled: true, config: structuredClone(module.defaultConfig) })} />
-      {presetName !== null && <section className="editor-card"><label>另存预设名称<input maxLength={120} value={presetName} onChange={(event) => setPresetName(event.target.value)} /></label><p className="hint my-3">只复制已保存的实体配置，不包含会话数据或授权。</p><Button disabled={dirty || !presetName.trim()} onClick={() => void savePreset()}>确认另存预设</Button></section>}
-      <div className="flex flex-wrap justify-end gap-2"><Button className="secondary-button" disabled={dirty} onClick={() => setPresetName(entity.name)}>已保存实体另存为预设</Button><Button className="secondary-button" onClick={cancel}>取消</Button><Button onClick={() => void submit()}>保存实体</Button></div>
+      </section>
+      <section aria-label="另存为预设" className="grid gap-3">
+      <h3 className="text-sm font-semibold">另存为预设</h3>
+      <p className="hint">复用已保存的实体配置，不包含会话设置、消息或授权。</p>
+      <div><Button className="secondary-button" disabled={dirty} onClick={() => setPresetName(entity.name)}>已保存实体另存为预设</Button></div>
       {dirty && <p className="hint">另存为预设前请先保存实体。</p>}
+      {presetName !== null && <section className="editor-card"><label>另存预设名称<input maxLength={120} value={presetName} onChange={(event) => setPresetName(event.target.value)} /></label><p className="hint my-3">只复制已保存的实体配置，不包含会话数据或授权。</p><Button disabled={dirty || !presetName.trim()} onClick={() => void savePreset()}>确认另存预设</Button></section>}
+      </section>
+      <div className="entity-editor-actions"><Button className="secondary-button" onClick={cancel}>取消</Button><Button onClick={() => void submit()}>保存实体</Button></div>
     </fieldset>
   </Dialog>
 }

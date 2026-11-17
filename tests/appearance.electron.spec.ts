@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto'
 import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
 import { configureModel } from './fixtures/global-config'
 import { captureWindow } from './fixtures/capture-window'
+import { openEntitySettings } from './fixtures/entity-actions'
 
 let app: ElectronApplication, page: Page, profile: string, sources: string
 let files: { avatar: string; cover: string; background: string }
@@ -54,7 +55,7 @@ test.beforeEach(async () => {
     const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(Buffer.from(chunk))
     requests.push(Buffer.concat(chunks).toString())
     response.writeHead(200, { 'content-type': 'text/event-stream' })
-    response.end(`data: ${JSON.stringify({ id: 'appearance', choices: [{ index: 0, delta: { role: 'assistant', content: '图片只用于界面，回复使用文本。' }, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`)
+    response.end(`data: ${JSON.stringify({ id: 'appearance', choices: [{ index: 0, delta: { role: 'assistant', content: '🐷 图片只用于界面，回复使用文本。' }, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`)
   })
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
   const address = server.address(); if (!address || typeof address === 'string') throw new Error('测试地址不可用')
@@ -98,7 +99,7 @@ test('无角色模块也能设置背景和头像，封面入口移除，图片�
   await expect(page.locator('.workspace')).not.toHaveClass(/has-background/)
   await page.getByRole('button', { name: '保存全局设置', exact: true }).click()
   await expect(page.locator('.workspace')).toHaveClass(/has-background/)
-  await page.getByRole('button', { name: '配置模块', exact: true }).click()
+  await openEntitySettings(page)
   await noCover()
   await pick('实体头像', files.avatar)
   await decoded('img[alt="实体头像预览"]')
@@ -109,7 +110,8 @@ test('无角色模块也能设置背景和头像，封面入口移除，图片�
   await page.getByLabel('输入消息').fill('请仅用文字回复。')
   await page.getByRole('button', { name: '发送', exact: true }).click()
   await expect(page.getByRole('button', { name: '生成回复', exact: true })).toBeEnabled()
-  await decoded('.from-assistant .avatar img')
+  await expect(page.locator('.message-list .avatar, .message-list .message-meta')).toHaveCount(0)
+  await expect(page.getByTestId('chat-message').last().locator('.markdown-body')).toHaveText('🐷 图片只用于界面，回复使用文本。')
   let state = await load(), entity = state.entities[0]
   const session = state.sessions.find((item) => item.entityId === entity.id)!
   expect(entity.instances).toEqual([])
@@ -135,11 +137,12 @@ test('无角色模块也能设置背景和头像，封面入口移除，图片�
 
   await rm(sources, { recursive: true })
   await app.close(); await launch(); await page.getByRole('button', { name: '对话 1', exact: true }).click()
-  await decoded('.entity-button .avatar img'); await decoded('.from-assistant .avatar img')
+  await decoded('.entity-button .avatar img'); await decoded('.chat-header .avatar img')
+  await expect(page.locator('.message-list .avatar, .message-list .message-meta')).toHaveCount(0)
   await expect(page.locator('.workspace')).toHaveClass(/has-background/)
   state = await load()
   expect(state.entities[0].appearance).toEqual(appearance)
-  await page.getByRole('button', { name: '配置模块', exact: true }).click()
+  await openEntitySettings(page)
   await noCover()
   await page.getByRole('button', { name: '移除实体头像', exact: true }).click()
   page.once('dialog', (dialog) => dialog.accept())
@@ -151,7 +154,7 @@ test('无角色模块也能设置背景和头像，封面入口移除，图片�
     await captureWindow(app, test.info().outputPath(`appearance-${width}.png`))
   }
   await page.getByRole('button', { name: '打开导航', exact: true }).click()
-  await page.getByRole('button', { name: '配置模块', exact: true }).click()
+  await openEntitySettings(page)
   await noCover()
   await captureWindow(app, test.info().outputPath('appearance-editor-480.png'))
   await page.getByRole('button', { name: '取消', exact: true }).click()
@@ -163,7 +166,7 @@ test('无角色模块也能设置背景和头像，封面入口移除，图片�
 })
 
 test('预设头像可编辑、复制和另存，旧封面不显示且修改头像后仍保留数据', async () => {
-  await page.getByRole('button', { name: '管理预设', exact: true }).click()
+  await page.getByRole('button', { name: '预设库', exact: true }).click()
   await page.getByRole('button', { name: '新建空白预设', exact: true }).click()
   await page.getByLabel('预设名称', { exact: true }).fill('视觉模板')
   await pick('实体头像', files.avatar); await decoded('img[alt="实体头像预览"]')
@@ -173,7 +176,7 @@ test('预设头像可编辑、复制和另存，旧封面不显示且修改头�
   const cover = await importFile(files.cover)
   await command({ type: 'preset.save', id: saved.id, revision: saved.revision, content: { name: saved.name, description: saved.description, modules: saved.modules, appearance: { ...saved.appearance!, cover } } })
   await page.reload()
-  await page.getByRole('button', { name: '管理预设', exact: true }).click()
+  await page.getByRole('button', { name: '预设库', exact: true }).click()
   const card = page.getByTestId('preset-item').filter({ hasText: '视觉模板' })
   await card.getByRole('button', { name: '编辑预设', exact: true }).click()
   await noCover()
@@ -198,12 +201,12 @@ test('预设头像可编辑、复制和另存，旧封面不显示且修改头�
   if (legacy.kind !== 'entity') throw new Error('实体未创建')
   expect((await load()).entities.find((item) => item.id === legacy.id)!.appearance).toEqual(preset.appearance)
   await page.reload(); await page.getByRole('button', { name: '实例 A', exact: true }).click()
-  await page.getByRole('button', { name: '配置模块', exact: true }).click()
+  await openEntitySettings(page, '实例 A')
   await expect(page.locator('.entity-cover')).toHaveCount(0)
   await expect(page.getByRole('button', { name: '移除实体头像', exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: '取消', exact: true }).click()
   await page.getByRole('button', { name: '实例 B', exact: true }).click()
-  await page.getByRole('button', { name: '配置模块', exact: true }).click()
+  await openEntitySettings(page, '实例 B')
   await noCover()
   await page.getByRole('button', { name: '移除实体头像', exact: true }).click()
   await page.getByRole('button', { name: '保存实体', exact: true }).click()

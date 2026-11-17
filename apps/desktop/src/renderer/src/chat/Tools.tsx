@@ -10,7 +10,7 @@ export function ToolsEditor({ state, send, busy, close }: { state: ChatState; se
   const ordinary = session.messages.filter((message) => session.context.entries.some((entry) => entry.source.kind === 'message' && entry.source.messageId === message.id && entry.mode.kind === 'message'))
   const invalidPosition = (beforeMessageId: string | null) => beforeMessageId !== null && !ordinary.some((message) => message.id === beforeMessageId)
   return <Dialog title="会话工具与记录" onClose={close}>
-    <p className="hint mb-4">模块在“配置模块”中添加。这里的启停只影响本会话后续运行。授权与启用分开，撤销授权会停止当前运行。</p>
+    <p className="hint mb-4">模块在对应实体的“⋯ → 实体设置”中添加。这里的启停只影响本会话后续运行。授权与启用分开，撤销授权会停止当前运行。</p>
     {entity.instances.filter((instance) => state.modules.find((module) => module.moduleId === instance.moduleId)?.toolModule).map((instance) => <section key={instance.instanceId} className="editor-card mb-3">
       <strong>{instance.name}</strong>
       {!session.context.includedInstances.includes(instance.instanceId)

@@ -3,6 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { captureWindow } from './fixtures/capture-window'
+import { openEntitySettings } from './fixtures/entity-actions'
 
 async function readable(button: Locator) {
   const contrast = await button.evaluate((element) => {
@@ -30,7 +31,7 @@ async function readable(button: Locator) {
   expect(contrast).toBeGreaterThanOrEqual(4.5)
 }
 
-test('会话工具保留图标与文字，窄窗口不溢出，支持键盘插入消息和查看历史', async () => {
+test('会话设置为唯一配置入口，窄窗口保留操作且上下文位于工具栏下方', async () => {
   const profile = await mkdtemp(join(tmpdir(), 'chatsupi-header-'))
   let app: ElectronApplication | undefined
   try {
@@ -50,8 +51,12 @@ test('会话工具保留图标与文字，窄窗口不溢出，支持键盘插�
       model.name = '新模型配置'
       const long = { ...model, id: crypto.randomUUID(), name: '长名称模型配置', modelId: 'organisation/assistant-model-with-a-long-deployment-name-and-version-2026-11-16' }
       config.models.push(long)
+      const firstPersona = { id: crypto.randomUUID(), name: '阿遥', description: '一起旅行' }
+      const secondPersona = { id: crypto.randomUUID(), name: '林间旅人', description: '喜欢散步' }
+      config.personas.push(firstPersona, secondPersona)
+      config.defaultUserPersonaId = firstPersona.id
       await window.chatsupiChat.command({ type: 'global.save', config })
-      return { initialProfileId: model.id, initialModelId: model.modelId, longProfileId: long.id, longModelId: long.modelId }
+      return { initialProfileId: model.id, initialModelId: model.modelId, longProfileId: long.id, longModelId: long.modelId, firstPersonaId: firstPersona.id, secondPersonaId: secondPersona.id }
     })
     await page.reload()
     await page.getByRole('button', { name: '创建第一个实体' }).click()
@@ -59,7 +64,12 @@ test('会话工具保留图标与文字，窄窗口不溢出，支持键盘插�
     await page.getByLabel('实体名称').fill('旅行规划与行程整理助手')
     await page.getByRole('button', { name: '创建实体与会话', exact: true }).click()
 
-    await page.getByRole('button', { name: '新建会话', exact: true }).click()
+    const entityGroup = navigation.locator('.entity-group').filter({ has: page.getByRole('button', { name: '旅行规划与行程整理助手', exact: true }) })
+    await expect(entityGroup.getByRole('button', { name: '实体设置', exact: true })).toHaveCount(0)
+    await expect(entityGroup.getByRole('button', { name: /^实体操作：/ })).toHaveCount(1)
+    await expect(navigation.getByRole('button', { name: '预设库', exact: true })).toBeVisible()
+    await expect(navigation.locator('.navigation-entity-actions')).toHaveCount(0)
+    await entityGroup.getByRole('button', { name: '新建会话', exact: true }).click()
     await expect(navigation.getByRole('button', { name: '对话 2', exact: true })).toBeVisible()
     await navigation.getByRole('button', { name: '对话 1', exact: true }).click()
     await expect(navigation.getByRole('button', { name: '对话 1', exact: true })).toHaveAttribute('aria-current', 'page')
@@ -68,12 +78,41 @@ test('会话工具保留图标与文字，窄窗口不溢出，支持键盘插�
     await expect(navigation.getByRole('heading', { name: 'ChatsuPi', exact: true })).toBeVisible()
     await expect(navigation.locator('.navigation-footer').getByRole('button', { name: '全局设置', exact: true })).toBeVisible()
     await expect(navigation.locator('.session-link svg')).toHaveCount(0)
+    const operations = header.getByRole('group', { name: '会话操作', exact: true })
     const settings = header.getByRole('button', { name: '会话设置', exact: true })
+    const toolbar = header.locator('.session-toolbar')
+    await expect(header.getByRole('button', { name: '切换模型', exact: true, includeHidden: true })).toHaveCount(0)
+    await expect(header.getByRole('combobox', { includeHidden: true })).toHaveCount(0)
+    await expect(header.getByRole('button', { name: '编辑本会话工作目录', exact: true, includeHidden: true })).toHaveCount(0)
+    await expect(header).not.toContainText('本会话')
+    await expect(toolbar.getByRole('button')).toHaveText(['会话设置', '插入消息', '历史请求', '工具 · 0', '上下文'])
+    await settings.click()
+    const directoryEditor = page.getByRole('dialog', { name: '会话设置', exact: true })
+    await expect(directoryEditor.getByRole('combobox', { name: '使用模型', exact: true })).toHaveValue(models.initialProfileId)
+    await expect(directoryEditor.getByRole('combobox', { name: '使用用户人设', exact: true })).toHaveValue(models.firstPersonaId)
+    await directoryEditor.getByRole('combobox', { name: '使用用户人设', exact: true }).selectOption(models.secondPersonaId)
+    await directoryEditor.getByLabel('本会话工作目录', { exact: true }).fill(profile)
+    await directoryEditor.getByRole('button', { name: '保存会话设置', exact: true }).click()
+    await expect(directoryEditor).toHaveCount(0)
+    const catalog = await page.evaluate(() => window.chatsupiChat.load(null))
+    const firstSession = catalog.sessions.find((session) => session.title === '对话 1')!
+    const saved = await page.evaluate((id) => window.chatsupiChat.load(id), firstSession.id)
+    expect(saved.session!.settings.userPersonaId).toBe(models.secondPersonaId)
+    expect(saved.session!.settings.workspaceDirectory).toBe(profile)
+    expect(saved.session!.settings.modelProfileId).toBe(models.initialProfileId)
+    expect(saved.global.defaultUserPersonaId).toBe(models.firstPersonaId)
+    await navigation.getByRole('button', { name: '对话 2', exact: true }).click()
+    await settings.click()
+    await expect(directoryEditor.getByRole('combobox', { name: '使用用户人设', exact: true })).toHaveValue(models.firstPersonaId)
+    await expect(directoryEditor.getByLabel('本会话工作目录', { exact: true })).toHaveValue('')
+    await directoryEditor.getByRole('button', { name: '取消', exact: true }).click()
+    await navigation.getByRole('button', { name: '对话 1', exact: true }).click()
+    await settings.click()
+    await expect(directoryEditor.getByRole('combobox', { name: '使用用户人设', exact: true })).toHaveValue(models.secondPersonaId)
+    await expect(directoryEditor.getByLabel('本会话工作目录', { exact: true })).toHaveValue(profile)
+    await directoryEditor.getByRole('button', { name: '取消', exact: true }).click()
     expect(await settings.count()).toBe(1)
-    const modelStatus = header.locator('.chat-model')
-    await expect(modelStatus).toHaveText(`模型：${models.initialModelId}`)
-    await expect(modelStatus).toHaveAttribute('title', models.initialModelId)
-    await expect(header).not.toContainText('新模型配置')
+    await expect(header).not.toContainText(models.initialModelId)
     await expect(header.getByRole('group', { name: '会话操作', exact: true }).getByRole('button')).toHaveCount(4)
     await expect(settings).toHaveAttribute('title', '会话设置')
     await expect(settings).toHaveAttribute('aria-haspopup', 'dialog')
@@ -84,7 +123,7 @@ test('会话工具保留图标与文字，窄窗口不溢出，支持键盘插�
     await expect(navigation.getByRole('button', { name: /工具|上下文/ })).toHaveCount(0)
     for (const button of [insert, history, tools]) await expect(button).toHaveAttribute('aria-haspopup', 'dialog')
     await expect(context).toHaveAttribute('aria-expanded', 'false')
-    for (const [width, height] of [[1280, 800], [800, 720], [480, 640]]) {
+    for (const [width, height] of [[1600, 1000], [1280, 800], [800, 720], [480, 640]]) {
       await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(size.width, size.height), { width, height })
       await page.setViewportSize({ width, height })
       await expect.poll(() => page.evaluate(() => innerWidth)).toBe(width)
@@ -92,12 +131,15 @@ test('会话工具保留图标与文字，窄窗口不溢出，支持键盘插�
       await expect(settings.locator('svg')).toBeVisible()
       const headerBox = (await header.boundingBox())!
       expect(headerBox.y).toBe(0)
-      expect(headerBox.height).toBeLessThanOrEqual(width >= 1200 ? 56 : 104)
+      expect(headerBox.height).toBeLessThanOrEqual(120)
       const settingsBox = (await settings.boundingBox())!
       expect(settingsBox.width).toBeGreaterThanOrEqual(32)
       expect(settingsBox.x + settingsBox.width).toBeLessThanOrEqual(width)
       const headingBox = (await header.getByRole('heading', { level: 2 }).boundingBox())!
-      expect(Math.abs(settingsBox.y + settingsBox.height / 2 - headingBox.y - headingBox.height / 2)).toBeLessThanOrEqual(1)
+      expect(settingsBox.y).toBeGreaterThanOrEqual(headingBox.y + headingBox.height)
+      const operationsBox = (await operations.boundingBox())!
+      expect(Math.abs(settingsBox.y + settingsBox.height / 2 - operationsBox.y - operationsBox.height / 2)).toBeLessThanOrEqual(1)
+      expect(settingsBox.x + settingsBox.width).toBeLessThanOrEqual(operationsBox.x)
       for (const button of [insert, history, tools, context]) {
         await expect(button).toBeVisible()
         await expect(button.locator('svg')).toBeVisible()
@@ -118,16 +160,25 @@ test('会话工具保留图标与文字，窄窗口不溢出，支持键盘插�
       await captureWindow(app, test.info().outputPath(`chat-header-${width}.png`))
       await context.click()
       await expect(context).toHaveAttribute('aria-expanded', 'true')
-      await expect(page.getByRole('complementary', { name: '会话上下文' })).toBeVisible()
+      const contextPanel = page.getByRole('complementary', { name: '会话上下文' })
+      await expect(contextPanel).toBeVisible()
+      expect((await contextPanel.boundingBox())!.y).toBeGreaterThanOrEqual(headerBox.y + headerBox.height)
+      expect((await header.boundingBox())!.width).toBe(headerBox.width)
       await readable(context)
-      if (width === 1280) await captureWindow(app, test.info().outputPath('chat-header-context.png'))
+      if (width === 1280) {
+        await page.keyboard.press('Shift+Tab')
+        await expect(tools).toBeFocused()
+        await expect(tools).toHaveCSS('outline-style', 'none')
+        await captureWindow(app, test.info().outputPath('chat-header-context.png'))
+      }
       await page.getByRole('button', { name: '关闭上下文', exact: true }).click()
       await expect(context).toHaveAttribute('aria-expanded', 'false')
     }
 
     await page.keyboard.press('Tab')
     await settings.focus()
-    await expect(settings).toHaveCSS('outline-style', 'solid')
+    await expect(settings).toBeFocused()
+    await expect(settings).toHaveCSS('outline-style', 'none')
     await settings.press('Enter')
     const sessionSettings = page.getByRole('dialog', { name: '会话设置', exact: true })
     await expect(sessionSettings.getByRole('combobox', { name: '使用模型', exact: true })).toHaveValue(models.initialProfileId)
@@ -136,12 +187,14 @@ test('会话工具保留图标与文字，窄窗口不溢出，支持键盘插�
     await sessionSettings.getByRole('combobox', { name: '使用模型', exact: true }).selectOption(models.longProfileId)
     await sessionSettings.getByRole('button', { name: '保存会话设置', exact: true }).click()
     await expect(sessionSettings).toHaveCount(0)
-    await expect(modelStatus).toHaveText(`模型：${models.longModelId}`)
-    await expect(modelStatus).toHaveAttribute('title', models.longModelId)
-    await expect(modelStatus).toHaveCSS('text-overflow', 'ellipsis')
-    expect(await modelStatus.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true)
+    expect((await page.evaluate((id) => window.chatsupiChat.load(id), firstSession.id)).session!.settings.modelProfileId).toBe(models.longProfileId)
+    await expect(header).not.toContainText(models.longModelId)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-    await captureWindow(app, test.info().outputPath('chat-model-long-480.png'))
+    await settings.click()
+    await expect(sessionSettings.getByRole('combobox', { name: '使用模型', exact: true })).toHaveValue(models.longProfileId)
+    expect(await sessionSettings.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
+    await captureWindow(app, test.info().outputPath('session-settings-long-model-480.png'))
+    await sessionSettings.getByRole('button', { name: '取消', exact: true }).click()
 
     await tools.click()
     const toolEditor = page.getByRole('dialog', { name: '会话工具与记录', exact: true })
@@ -157,8 +210,9 @@ test('会话工具保留图标与文字，窄窗口不溢出，支持键盘插�
     await page.mouse.up()
     await page.keyboard.press('Tab')
     await insert.focus()
-    await expect(insert).toHaveCSS('outline-style', 'solid')
-    await expect(insert).toHaveCSS('outline-width', '2px')
+    await expect(insert).toBeFocused()
+    await expect(insert).toHaveCSS('outline-style', 'none')
+    await expect(insert).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
     await insert.press('Enter')
     const editor = page.getByRole('dialog', { name: '手动插入消息', exact: true })
     await expect(editor).toBeVisible()
@@ -172,6 +226,29 @@ test('会话工具保留图标与文字，窄窗口不溢出，支持键盘插�
     await expect(requests).toContainText('尚无运行记录。')
     await requests.getByRole('button', { name: '关闭编辑器', exact: true }).click()
     await expect(requests).toHaveCount(0)
+
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1600, 1000))
+    await page.setViewportSize({ width: 1600, height: 1000 })
+    const independent = await page.evaluate(() => window.chatsupiChat.command({ type: 'entity.create', name: '独立实体', presetId: null }))
+    if (independent.kind !== 'entity') throw new Error('未创建独立实体')
+    await page.reload()
+    await navigation.getByRole('button', { name: '独立实体', exact: true }).click()
+    await expect(header).toHaveCount(0)
+    await expect(navigation.getByRole('button', { name: '实体设置', exact: true })).toHaveCount(0)
+    await openEntitySettings(page, '独立实体')
+    const entityEditor = page.getByRole('dialog', { name: '独立实体 · 实体设置', exact: true })
+    await expect(entityEditor.getByRole('region', { name: '名称与外观', exact: true })).toBeVisible()
+    await expect(entityEditor.getByRole('region', { name: '模块装配', exact: true })).toBeVisible()
+    await captureWindow(app, test.info().outputPath('entity-settings-scope.png'))
+    await entityEditor.getByLabel('实体名称', { exact: true }).fill('独立实体（已编辑）')
+    await entityEditor.getByRole('button', { name: '保存实体', exact: true }).click()
+    await expect(entityEditor).toHaveCount(0)
+    await navigation.getByRole('button', { name: '新建会话', exact: true }).click()
+    const finalState = await page.evaluate(() => window.chatsupiChat.load(null))
+    expect(finalState.entities.find((entity) => entity.id === independent.id)!.name).toBe('独立实体（已编辑）')
+    expect(finalState.entities.find((entity) => entity.id === saved.session!.entityId)!.name).toBe('旅行规划与行程整理助手')
+    expect(finalState.sessions.filter((session) => session.entityId === independent.id)).toHaveLength(1)
+    await expect(header).toContainText('独立实体（已编辑）')
   } finally {
     await app?.close()
     await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
