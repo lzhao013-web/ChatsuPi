@@ -58,6 +58,8 @@ export interface SessionContext {
 }
 export type ChatMessage = {
   id: string; text: string; edited: boolean; status: 'complete' | 'failed' | 'cancelled'; runId: string | null; createdAt: string
+  /** 切换或重新生成前保留的手动编辑，按运行 ID 索引。 */
+  replyEdits?: Record<string, string>
 } & ({ author: 'user' | 'manual' | 'model' } | { author: 'initial'; runId: null; status: 'complete'; initialization: InitialSource })
 export interface Session {
   id: string; entityId: string; title: string; version: number; settings: SessionSettings
@@ -88,6 +90,9 @@ export interface RunSummary extends RunOperation {
   outputMessageId: string | null
   /** 无正文卡片的初始显示位置，不用于判断归属或编译模型上下文。 */
   afterMessageId: string | null
+}
+export function replyVersions(message: ChatMessage, runs: RunSummary[]): RunSummary[] {
+  return message.author === 'model' ? runs.filter((run) => run.status === 'succeeded' && run.replyId === message.id && run.outputMessageId === message.id && !!run.text.trim()) : []
 }
 export interface RunRecord extends RunSummary {
   inputJson: string; requests: { sequence: number; payloadJson: string }[]
@@ -138,6 +143,7 @@ export const chatCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('custom.delete'), ...sessionTarget, entryId: id }).strict(),
   z.object({ type: z.literal('message.save'), ...sessionTarget, messageId: id, text, role: z.enum(['user', 'assistant', 'system']), enabled: z.boolean() }).strict(),
   z.object({ type: z.literal('message.insert'), ...sessionTarget, text, role: z.enum(['user', 'assistant']) }).strict(),
+  z.object({ type: z.literal('message.version'), ...sessionTarget, messageId: id, runId: id }).strict(),
   z.object({ type: z.literal('message.delete'), ...sessionTarget, messageId: id }).strict(),
   z.object({ type: z.literal('message.move'), ...sessionTarget, messageId: id, direction: z.enum(['up', 'down']) }).strict(),
   z.object({ type: z.literal('send'), ...sessionTarget, text: text.refine((value) => value.trim().length > 0, '发送内容不能为空') }).strict(),

@@ -46,8 +46,8 @@ describe('工具步骤与可选执行超时', () => {
     message.content.unshift({ type: 'thinking', thinking: '公开的思考', thinkingSignature: 'opaque-signature' },
       { type: 'thinking', thinking: '不可展示', redacted: true, thinkingSignature: 'encrypted-payload' })
     message.usage = { ...message.usage, input: 100, output: 20, cacheRead: 30, cacheWrite: 40, totalTokens: 190, reasoning: 8 }
-    await tools.event({ type: 'message_end', message })
-    expect(steps).toEqual([{ runId: 'run', sequence: 1, text: '回答正文', thinking: '公开的思考', toolCallIds: [],
+    await tools.event({ type: 'message_end', message }, 2500)
+    expect(steps).toEqual([{ runId: 'run', sequence: 1, text: '回答正文', thinking: '公开的思考', toolCallIds: [], requestDurationMs: 2500,
       usage: { input: 100, output: 20, cacheRead: 30, cacheWrite: 40, totalTokens: 190, reasoning: 8 } }])
     expect(JSON.stringify(steps)).not.toMatch(/opaque-signature|encrypted-payload|不可展示/)
     await tools.event({ type: 'message_end', message: assistant('无用量回复') })

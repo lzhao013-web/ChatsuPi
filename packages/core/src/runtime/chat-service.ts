@@ -15,6 +15,7 @@ import { ChatStore } from '../storage/chat-store'
 import { appendMessage, RunService, type PrepareModel } from './runs'
 import { canRetry, replacementTarget, resolveOperation } from './operations'
 import { initializeMessages } from './initialize'
+import { selectReplyVersion } from './reply-versions'
 import { ToolStore } from '../storage/tool-store'
 import { resolveTools } from './tools'
 import type { SearchProvider } from '../contracts/tools'
@@ -291,6 +292,13 @@ export class ChatService {
         if (message.text !== command.text) message.edited = true
         message.text = command.text; entry.enabled = command.enabled
         entry.mode = command.role === 'system' ? { kind: 'system' } : { kind: 'message', role: command.role }
+        this.store.saveSession(session); break
+      }
+      case 'message.version': {
+        const session = this.session(command.sessionId, command.version)
+        if (this.runs.isActive(session.id)) throw new Error('生成结束后才能切换回复版本')
+        this.messageEntry(session, command.messageId)
+        selectReplyVersion(session, command.messageId, command.runId, this.store.executions(session.id))
         this.store.saveSession(session); break
       }
       case 'message.delete': {

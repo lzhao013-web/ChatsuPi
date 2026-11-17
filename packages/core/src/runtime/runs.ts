@@ -7,6 +7,7 @@ import { executeOnce, formatRunLimit, type ExecuteInput } from '../pi/execute'
 import { assistantDisplay, requestFields, toPiMessages } from '../pi/messages'
 import type { ChatStore } from '../storage/chat-store'
 import { resolveOperation } from './operations'
+import { rememberReplyEdit } from './reply-versions'
 import { ToolStore } from '../storage/tool-store'
 import { resolveTools, RunTools } from './tools'
 import { resolveSessionSettings } from '../contracts/configuration'
@@ -80,7 +81,7 @@ export class RunService {
         const result = await executeOnce({
           ...prepared, messages, signal: controller.signal, budget: global.runBudget,
           tools: runTools.tools(), beforeToolCall: runTools.beforeToolCall,
-          onEvent: async (event) => {
+          onEvent: async (event, requestDurationMs) => {
             if ((event.type === 'message_start' || event.type === 'message_update' || event.type === 'message_end') && event.message.role === 'assistant') {
               if (event.type === 'message_start') { state.sequence++; state.phase = 'waiting' }
               Object.assign(state, assistantDisplay(event.message))
@@ -93,7 +94,7 @@ export class RunService {
               if (event.type === 'message_end') state.phase = event.message.content.some((block) => block.type === 'toolCall') ? 'tools' : 'waiting'
               this.emit({ type: 'progress', sessionId: session.id, runId, text: state.text, thinking: state.thinking, phase: state.phase, sequence: state.sequence })
             }
-            await runTools.event(event)
+            await runTools.event(event, requestDurationMs)
           },
           options: { ...prepared.options, onPayload: (payload) => {
             this.store.snapshot(runId, ++sequence, requestFields(payload))
@@ -111,6 +112,7 @@ export class RunService {
               const targetId = operation.result.messageId
               const target = current.messages.find((message) => message.id === targetId)!
               answerId = targetId
+              rememberReplyEdit(target)
               target.text = result.text; target.status = 'complete'; target.runId = runId; target.edited = false
               this.store.saveSession(current)
             }

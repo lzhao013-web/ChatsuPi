@@ -69,6 +69,7 @@ describe('可选运行预算', () => {
   it('单次请求超时每轮重置，不计入工具执行或等待授权的时间', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
     let sequence = 0
+    const durations: number[] = []
     const entry = tool(vi.fn(async () => {
       await new Promise<void>((resolve) => setTimeout(resolve, 30_000))
       return { content: [], details: undefined }
@@ -79,13 +80,16 @@ describe('可选运行预算', () => {
       await new Promise<void>((resolve) => setTimeout(resolve, 600))
       return responseStream(++sequence === 1 ? calls('one') : assistant('完成'))
     }
-    const pending = run(stream, { tools: [entry], budget: { requestMilliseconds: 1000 }, beforeToolCall: async () => {
+    const pending = run(stream, { tools: [entry], budget: { requestMilliseconds: 1000 }, onEvent: (event, duration) => {
+      if (event.type === 'message_end' && event.message.role === 'assistant') durations.push(duration!)
+    }, beforeToolCall: async () => {
       await new Promise<void>((resolve) => setTimeout(resolve, 30_000))
       return undefined
     } })
     await vi.runAllTimersAsync()
     expect(await pending).toMatchObject({ status: 'succeeded' })
     expect(sequence).toBe(2); expect(performance.now()).toBe(61_200); expect(vi.getTimerCount()).toBe(0)
+    expect(durations).toEqual([600, 600])
   })
 
   it('只配置工具超时时也告知模型，其他上限不补默认值', async () => {

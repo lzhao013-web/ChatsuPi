@@ -1,4 +1,4 @@
-import { runAgentLoop, type StreamFn, type AgentTool, type AgentEventSink, type AgentLoopConfig } from '@earendil-works/pi-agent-core'
+import { runAgentLoop, type StreamFn, type AgentTool, type AgentEvent, type AgentEventSink, type AgentLoopConfig } from '@earendil-works/pi-agent-core'
 import type { Api, Message, Model, SimpleStreamOptions } from '@earendil-works/pi-ai'
 import type { RunBudget } from '../contracts/configuration'
 import { assistantDisplay } from './messages'
@@ -14,7 +14,8 @@ export interface ExecuteInput {
   options: Pick<SimpleStreamOptions, 'apiKey' | 'temperature' | 'maxTokens' | 'onPayload' | 'fetch' | 'headers'>
   streamFn: StreamFn; onText: (text: string) => void
   budget?: RunBudget
-  tools?: AgentTool[]; beforeToolCall?: AgentLoopConfig['beforeToolCall']; onEvent?: AgentEventSink
+  tools?: AgentTool[]; beforeToolCall?: AgentLoopConfig['beforeToolCall']
+  onEvent?: (event: AgentEvent, requestDurationMs?: number) => ReturnType<AgentEventSink>
 }
 
 export function formatRunLimit(limit: RunLimit): string {
@@ -67,9 +68,11 @@ export async function executeOnce(input: ExecuteInput): Promise<ExecutionResult>
       // 已锁定的 SDK 补丁用 0 关闭内部 HTTP 定时器，整个请求的超时由本执行器管理。
       maxRetries: 0, timeoutMs: 0, disableContinuation: true, cacheRetention: 'none',
     }, async (event) => {
+      let requestDurationMs: number | undefined
       if (event.type === 'message_end' && event.message.role === 'assistant') {
         clearTimeout(requestTimer); requestTimer = undefined
-        const used = Math.floor(performance.now() - requestStartedAt)
+        requestDurationMs = performance.now() - requestStartedAt
+        const used = Math.floor(requestDurationMs)
         if (budget.requestMilliseconds !== undefined && used >= budget.requestMilliseconds) stopForLimit('requestMilliseconds', used, budget.requestMilliseconds)
       }
       if (event.type === 'tool_execution_start') {
@@ -85,7 +88,7 @@ export async function executeOnce(input: ExecuteInput): Promise<ExecutionResult>
       if (!signal.aborted && event.type === 'message_update' && event.message.role === 'assistant') {
         text = assistantDisplay(event.message).text; input.onText(text)
       }
-      await input.onEvent?.(event)
+      await input.onEvent?.(event, requestDurationMs)
     }, signal, (model, context, options) => {
       checkTime()
       signal.throwIfAborted()

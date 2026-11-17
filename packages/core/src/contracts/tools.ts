@@ -14,6 +14,8 @@ export interface TokenUsage { input: number; output: number; cacheRead: number; 
 export interface RunStep {
   runId: string; sequence: number; text: string; toolCallIds: string[]
   thinking?: string; usage?: TokenUsage
+  /** 本次模型请求的实测耗时，包含等待响应与流式输出，不包含工具处理。旧记录没有此字段。 */
+  requestDurationMs?: number
 }
 export interface ToolGrant { key: string; scope: string; instanceId: string }
 export interface ToolGroup {
