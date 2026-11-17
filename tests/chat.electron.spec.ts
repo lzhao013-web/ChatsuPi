@@ -941,6 +941,80 @@ test('重试发送读取最新消息、资料和模型参数，不重复用户�
   expect(requests).toHaveLength(2)
 })
 
+for (const originalText of ['原来的回复正文', '']) test(`重新生成${originalText ? '已有回复' : '空正文回复'}原位等待与输出，不叠加旧内容`, async () => {
+  const { session: a } = await setupAssistant()
+  replyText = originalText
+  const initial = await sendAndWait(a.id, '帮我看看这个项目'), target = initial.session!.messages.at(-1)!
+  await page.reload(); await page.getByRole('button', { name: '会话 A', exact: true }).click()
+  const owner = page.locator(`[data-testid="chat-message"][data-message-id="${target.id}"]`)
+  mode = 'silent'
+  await owner.hover(); await owner.getByRole('button', { name: '重新生成', exact: true }).click()
+  await expect.poll(() => held.size).toBe(1)
+  await expect(owner.getByTestId('generation-status')).toHaveAttribute('data-phase', 'waiting')
+  await expect(owner.locator('> .markdown-body')).toHaveCount(0)
+  await expect(owner.getByTestId('generation-status')).toHaveText('正在重新生成')
+  await expect(owner).not.toContainText('正在生成替换内容')
+  await expect(owner).not.toContainText('原回复 · 暂时保留')
+  await expect(owner).not.toContainText('（空回复）')
+  await expect(page.getByTestId('chat-message')).toHaveCount(2)
+  await expect(page.getByTestId('execution-message')).toHaveCount(0)
+  expect((await session(a.id)).messages.at(-1)).toEqual(target)
+  await captureWindow(app, test.info().outputPath('regenerate-waiting.png'))
+
+  for (const response of held) response.write(packet('重新生成的新正文', null))
+  const stream = owner.getByTestId('streaming-message')
+  await expect(stream.locator('.markdown-body')).toHaveText('重新生成的新正文')
+  await expect(owner.getByTestId('generation-status')).toHaveAttribute('data-phase', 'output')
+  await expect(owner.locator('> .markdown-body')).toHaveCount(0)
+  if (originalText) await expect(owner).not.toContainText(originalText)
+  expect((await session(a.id)).messages.at(-1)).toEqual(target)
+  await captureWindow(app, test.info().outputPath('regenerate-streaming.png'))
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(480, 850))
+  await page.setViewportSize({ width: 480, height: 850 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await captureWindow(app, test.info().outputPath('regenerate-streaming-narrow.png'))
+
+  for (const response of held) response.end(packet('', 'stop') + 'data: [DONE]\n\n')
+  await expect(stream).toHaveCount(0)
+  await expect(owner.locator('> .markdown-body')).toHaveText('重新生成的新正文')
+  await expect(page.getByTestId('chat-message')).toHaveCount(2)
+  expect((await session(a.id)).messages.at(-1)!.id).toBe(target.id)
+  if (originalText) {
+    await expect(owner.getByTestId('reply-versions')).toContainText('2 / 2')
+    await owner.getByRole('button', { name: '上一个回复版本', exact: true }).click()
+    await expect(owner.locator('> .markdown-body')).toHaveText(originalText)
+    await owner.getByRole('button', { name: '下一个回复版本', exact: true }).click()
+    await expect(owner.locator('> .markdown-body')).toHaveText('重新生成的新正文')
+  }
+})
+
+for (const ending of ['cancelled', 'failed'] as const) test(`重新生成流式${ending === 'cancelled' ? '取消' : '失败'}恢复原回复，未采用的输出只留在生成记录`, async () => {
+  const { session: a } = await setupAssistant()
+  replyText = '需要恢复的原回复'
+  const initial = await sendAndWait(a.id, '原问题'), target = initial.session!.messages.at(-1)!
+  await page.reload(); await page.getByRole('button', { name: '会话 A', exact: true }).click()
+  const owner = page.locator(`[data-testid="chat-message"][data-message-id="${target.id}"]`)
+  mode = 'hold'; replyText = '未完成的新回复'
+  await owner.hover(); await owner.getByRole('button', { name: '重新生成', exact: true }).click()
+  await expect(owner.getByTestId('streaming-message').locator('.markdown-body')).toHaveText(replyText)
+  await expect(owner).not.toContainText(target.text)
+  const runId = (await load(a.id)).active[0].runId
+  if (ending === 'cancelled') await page.getByRole('button', { name: '停止生成', exact: true }).click()
+  else for (const response of held) response.end(`data: ${JSON.stringify({ id: 'chat', object: 'chat.completion.chunk', model: 'test-model', choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: 'call-1', type: 'function', function: { name: 'unsupported', arguments: '{}' } }] }, finish_reason: 'tool_calls' }] })}\n\ndata: [DONE]\n\n`)
+  const finished = await waitRun(a.id, runId)
+  expect(finished.runs[0].status).toBe(ending)
+  expect(finished.session!.messages.at(-1)).toEqual(target)
+  await expect(owner.getByTestId('streaming-message')).toHaveCount(0)
+  await expect(owner.locator('> .markdown-body')).toHaveText(target.text)
+  await expect(owner).not.toContainText(replyText)
+  await expect(page.getByTestId('chat-message')).toHaveCount(2)
+  await owner.hover(); await owner.getByRole('button', { name: '生成记录', exact: true }).click()
+  const record = page.getByRole('dialog', { name: '生成记录', exact: true }).locator(`[data-testid="run-attempt"][data-run-id="${runId}"]`)
+  if (ending === 'failed') await record.getByTestId('execution-step').locator('.step-toggle').click()
+  else await record.getByText('这次尝试的输出 · 只读', { exact: true }).click()
+  await expect(record.locator('.markdown-body')).toHaveText(replyText)
+})
+
 test('替换成功保留消息身份、位置和独立开关，锁定目标但允许编辑其他消息', async () => {
   const { session: a } = await setupAssistant()
   let current = (await sendAndWait(a.id, '原问题')).session!

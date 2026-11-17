@@ -561,9 +561,8 @@ button:disabled { cursor: default; opacity: .45; }
 .tool-approval { margin-top: 6px; }
 .previous-attempt { border-top: 1px solid var(--border); }
 .previous-attempt > summary { font-size: 12px; padding: 8px 0; color: var(--muted-foreground); }
-.live-output { margin: 8px 0 12px; }
+.live-output { margin: 0; }
 .live-output:empty { display: none; }
-.execution-message > .live-output { margin: 0; }
 .mobile-navigation { display: none; }
 @media (max-width: 1199px) {
   .context-panel { position: absolute; z-index: 10; top: 0; right: 0; bottom: 0; width: min(350px, 90vw); background: var(--surface-overlay); backdrop-filter: none; box-shadow: -15px 0 50px rgb(var(--shadow-rgb) / .13); }

@@ -83,10 +83,10 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
     const saved = state.runSteps.find((step) => step.runId === active.runId && step.sequence === live.sequence)
     const calls = state.toolCalls.filter((call) => call.runId === active.runId)
     const waiting = calls.some((call) => call.status === 'awaiting') ? '等待工具授权' : calls.some((call) => call.status === 'executing') ? '工具执行中' : '等待模型继续回答'
+    const label = live.phase === 'tools' ? waiting : live.phase === 'waiting' && active.result.kind === 'replace' ? '正在重新生成' : undefined
     return <div className="live-output" data-testid="streaming-message" aria-busy="true">
-      {active.result.kind === 'replace' && <p className="message-meta">正在生成替换内容，成功后才替换下方原回复。</p>}
-      {live.phase !== 'thinking' && !(live.phase === 'tools' && calls.length) && <GenerationStatus phase={live.phase} label={live.phase === 'tools' ? waiting : undefined} />}
-      {!saved && live.text && <MarkdownContent text={live.text} className={`message-text ${live.phase === 'output' ? 'streaming-text' : ''}`} />}
+      {live.phase !== 'thinking' && !(live.phase === 'tools' && calls.length) && <GenerationStatus phase={live.phase} label={label} />}
+      {!saved?.toolCallIds.length && live.text && <MarkdownContent text={live.text} className={`message-text ${live.phase === 'output' ? 'streaming-text' : ''}`} />}
     </div>
   }
   const outcome = (attempts: RunSummary[]) => {
@@ -187,13 +187,12 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
               const showMeta = !!roleLabel || message.edited || !entry.enabled || message.status !== 'complete'
               const authorLabel = message.author === 'user' ? '你的消息' : message.author === 'manual' ? '手动消息' : `${entity?.name}的回复`
               const locked = lockedMessage(message.id)
-              const shownAttempts = attempts.filter((run) => run.id === (active?.replyId === id ? active.runId : message.runId))
+              const generating = active?.replyId === id
+              const shownAttempts = attempts.filter((run) => run.id === (generating ? active.runId : message.runId))
               const content = <>
                 {showMeta && <div className="message-meta">{message.author === 'manual' && <strong>手动消息</strong>}{roleLabel && <span>{roleLabel}</span>}{message.edited && <span>已编辑</span>}{!entry.enabled && <span>已排除</span>}{message.status !== 'complete' && <span>未完成 · {message.status === 'cancelled' ? '取消' : '失败'}</span>}</div>}
-                <ReplyActivity {...{ state, send, busy }} attempts={shownAttempts} adoptedRunId={message.runId} live={active?.replyId === id ? live : undefined} />
-                {liveContent(message.id)}
-                {active?.replyId === message.id && <p className="hint my-2">原回复 · 暂时保留</p>}
-                <MarkdownContent text={message.text || '（空回复）'} />
+                <ReplyActivity {...{ state, send, busy }} attempts={shownAttempts} adoptedRunId={message.runId} live={generating ? live : undefined} />
+                {generating ? liveContent(id) : message.text && <MarkdownContent text={message.text} />}
                 {outcome(attempts)}
               </>
               return <article key={id} aria-label={authorLabel} data-testid="chat-message" data-message-id={message.id} data-reply-id={message.author === 'model' ? message.id : undefined} className={`message-card ${message.author === 'user' ? 'from-user' : 'from-assistant'} ${!entry.enabled ? 'is-excluded' : ''}`}>
