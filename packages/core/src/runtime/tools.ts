@@ -72,13 +72,13 @@ export class RunTools {
       } finally { clearTimeout(timer) }
     } }))
   }
-  async event(event: AgentEvent, requestDurationMs?: number): Promise<void> {
+  async event(event: AgentEvent, requestDurationMs?: number, cacheReadReported = false): Promise<void> {
     if (event.type === 'message_end' && event.message.role === 'assistant') {
       const { input, output, cacheRead, cacheWrite, totalTokens, reasoning } = event.message.usage
       this.store.saveStep({ runId: this.runId, sequence: ++this.sequence,
         ...assistantDisplay(event.message),
         ...(requestDurationMs === undefined ? {} : { requestDurationMs }),
-        ...(input + output + cacheRead + cacheWrite > 0 ? { usage: { input, output, cacheRead, cacheWrite, totalTokens, ...(reasoning === undefined ? {} : { reasoning }) } } : {}),
+        ...(input + output + cacheRead + cacheWrite > 0 ? { usage: { input, output, cacheRead, cacheWrite, totalTokens, ...(cacheReadReported ? { cacheReadReported: true as const } : {}), ...(reasoning === undefined ? {} : { reasoning }) } } : {}),
         toolCallIds: event.message.content.filter((block) => block.type === 'toolCall').map((block) => block.id) })
       this.notify()
     } else if (event.type === 'tool_execution_start') {

@@ -4,6 +4,7 @@ import type { ModelSettings } from '../contracts/model'
 import { compileContext } from '../context/compile'
 import type { ModuleRegistry } from '../modules/registry'
 import { executeOnce, formatRunLimit, type ExecuteInput } from '../pi/execute'
+import { reportedCacheRead } from '../pi/cache-read'
 import { assistantDisplay, requestFields, toPiMessages } from '../pi/messages'
 import type { ChatStore } from '../storage/chat-store'
 import { resolveOperation } from './operations'
@@ -77,7 +78,7 @@ export class RunService {
     const state: ActiveRun = { ...operation, runId, replyId, sessionId: session.id, userMessageId: user?.id ?? null, text: '', thinking: '', phase: 'waiting', sequence: 0 }
     const done = Promise.resolve().then(async () => {
       try {
-        let sequence = 0
+        let sequence = 0, cacheReadReported = false
         const result = await executeOnce({
           ...prepared, messages, signal: controller.signal, budget: global.runBudget,
           tools: runTools.tools(), beforeToolCall: runTools.beforeToolCall,
@@ -94,9 +95,12 @@ export class RunService {
               if (event.type === 'message_end') state.phase = event.message.content.some((block) => block.type === 'toolCall') ? 'tools' : 'waiting'
               this.emit({ type: 'progress', sessionId: session.id, runId, text: state.text, thinking: state.thinking, phase: state.phase, sequence: state.sequence })
             }
-            await runTools.event(event, requestDurationMs)
+            await runTools.event(event, requestDurationMs, cacheReadReported)
           },
-          options: { ...prepared.options, onPayload: (payload) => {
+          options: { ...prepared.options, onProviderStreamEvent: (chunk, model) => {
+            cacheReadReported = reportedCacheRead(model.api, chunk) ?? cacheReadReported
+          }, onPayload: (payload) => {
+            cacheReadReported = false
             this.store.snapshot(runId, ++sequence, requestFields(payload))
             return undefined
           } },

@@ -236,7 +236,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
               onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && !composing.current) {
                 event.preventDefault(); if (!busy && !active && !editor && canConnect) void submit()
               } }} />
-            <div className="composer-toolbar"><ContextUsage state={state} /><div className="composer-actions">
+            <div className="composer-toolbar"><ContextUsage key={`usage-${session.id}`} state={state} hasDraft={hasDraft} /><div className="composer-actions">
               {!active && state.generation.retry && <Button className="secondary-button" disabled={busy || !!editor || !canConnect} onClick={() => send({ type: 'retry', sessionId: session.id, version: session.version, runId: state.generation.retry!.runId })}><RotateCcw size={12} />重试</Button>}
               {active
               ? <Button disabled={busy} onClick={() => send({ type: 'stop', sessionId: session.id, runId: active.runId })}><Square size={12} />停止生成</Button>

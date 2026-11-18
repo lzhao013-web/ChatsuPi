@@ -11,7 +11,7 @@ export type ExecutionResult =
   | { status: 'cancelled'; text: string }
 export interface ExecuteInput {
   messages: readonly Message[]; model: Model<Api>; signal: AbortSignal
-  options: Pick<SimpleStreamOptions, 'apiKey' | 'temperature' | 'maxTokens' | 'onPayload' | 'fetch' | 'headers'>
+  options: Pick<SimpleStreamOptions, 'apiKey' | 'temperature' | 'maxTokens' | 'onPayload' | 'onProviderStreamEvent' | 'fetch' | 'headers'>
   streamFn: StreamFn; onText: (text: string) => void
   budget?: RunBudget
   tools?: AgentTool[]; beforeToolCall?: AgentLoopConfig['beforeToolCall']

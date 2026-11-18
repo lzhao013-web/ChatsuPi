@@ -70,7 +70,7 @@ test.beforeEach(async () => {
       if (response.destroyed) return
       response.write(packet({}, 'stop'))
     }
-    response.end(`data: ${JSON.stringify({ id: 'thinking', choices: [], usage: { prompt_tokens: 101 * step, completion_tokens: 11 * step, total_tokens: 112 * step, completion_tokens_details: { reasoning_tokens: 3 * step } } })}\n\ndata: [DONE]\n\n`)
+    response.end(`data: ${JSON.stringify({ id: 'thinking', choices: [], usage: { prompt_tokens: 101 * step, completion_tokens: 11 * step, total_tokens: 112 * step, prompt_tokens_details: { cached_tokens: step === 1 ? 0 : 30, cache_write_tokens: 4 }, completion_tokens_details: { reasoning_tokens: 3 * step } } })}\n\ndata: [DONE]\n\n`)
   })
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
   const address = server.address(); if (!address || typeof address === 'string') throw new Error('测试地址不可用')
@@ -253,6 +253,12 @@ test('思考次数与工具次数合并，最终思考收入时间线且重启�
   const context = page.getByTestId('context-usage')
   await context.locator('summary').click()
   await expect(context).toContainText('262,144 Token')
+  const stats = context.getByRole('region', { name: '本会话累计' })
+  await expect(stats.locator('dd')).toHaveText(['606', '66', '9.9%'])
+  await expect(context.getByText('最近一轮生成')).toBeHidden()
+  await captureWindow(app, test.info().outputPath('context-session-summary.png'))
+  await context.getByRole('button', { name: '查看详情' }).click()
+  await expect(context.getByText('最近一轮生成')).toBeVisible()
   await expect(context).toContainText('输入 303 · 输出 33 Token')
   await expect(context).toContainText('思考 9（已计入输出）')
   const before = state.contextUsage!.estimatedInputTokens!, message = state.session!.messages[0]
@@ -402,5 +408,7 @@ test('只有思考时停止仍保存已返回的思考，终止动画且不伪�
   const context = page.getByTestId('context-usage')
   await expect(context).toContainText('窗口未知')
   await context.locator('summary').click()
+  await expect(context.locator('dd')).toHaveText(['暂无数据', '暂无数据', '暂无数据'])
+  await context.getByRole('button', { name: '查看详情' }).click()
   await expect(context).toContainText('接口未返回用量')
 })

@@ -206,6 +206,7 @@ test('现有模型 ID 自动带入 Pi 上下文窗口，手动覆盖与清空生
   const context = page.getByTestId('context-usage')
   await expect(context).toContainText('128,000 Token')
   await context.locator('summary').click()
+  await context.getByRole('button', { name: '查看详情' }).click()
   await expect(context).toContainText('Pi 模型目录参考')
   expect((await load(id)).sessionModel?.capabilities).toBeUndefined()
   await generate(id)
@@ -217,6 +218,9 @@ test('现有模型 ID 自动带入 Pi 上下文窗口，手动覆盖与清空生
     await page.getByLabel('上下文窗口 Token', { exact: true }).first().fill(window)
     await page.getByRole('button', { name: '保存全局设置', exact: true }).click()
     await expect(context).toContainText(expected)
+    if (!await context.locator('summary').evaluate((el) => el.parentElement!.hasAttribute('open'))) await context.locator('summary').click()
+    const more = context.getByRole('button', { name: '查看详情' })
+    if (await more.isVisible()) await more.click()
     await expect(context).toContainText(source)
   }
   const saved = (await load(id)).global
@@ -260,7 +264,8 @@ test('上下文用量固定在输入框下方，宽窄窗口可向上查看详�
     await summary.click()
     const details = page.getByRole('region', { name: '上下文用量详情', exact: true })
     await expect(details).toBeVisible()
-    await expect(details).toContainText('窗口来源：手动配置')
+    await expect(details.getByText('本会话累计')).toBeVisible()
+    await expect(details.getByText('窗口来源：手动配置')).toBeHidden()
     const detailsBox = (await details.boundingBox())!, afterInputBox = (await input.boundingBox())!
     expect(detailsBox.y).toBeGreaterThanOrEqual(0)
     expect(detailsBox.x).toBeGreaterThanOrEqual(0)
@@ -268,9 +273,28 @@ test('上下文用量固定在输入框下方，宽窄窗口可向上查看详�
     expect(detailsBox.y + detailsBox.height).toBeLessThanOrEqual(summaryBox.y)
     expect(afterInputBox).toEqual(inputBox)
     await captureWindow(app, test.info().outputPath(`context-details-${width}.png`))
+    await details.getByRole('button', { name: '查看详情' }).press('Enter')
+    await expect(details.getByText('窗口来源：手动配置')).toBeVisible()
     await summary.press('Escape')
     await expect(details).toBeHidden()
     await expect(summary).toBeFocused()
+  }
+})
+
+test('切换会话后只保留一个关闭的上下文用量入口', async () => {
+  const { entityId } = await create('assistant')
+  await command({ type: 'session.create', entityId, title: '第二会话' })
+  await page.reload()
+  const context = page.getByTestId('context-usage')
+  const details = context.getByRole('region', { name: '上下文用量详情', exact: true })
+  for (const title of ['分层会话', '第二会话', '分层会话']) {
+    const link = page.getByRole('button', { name: title, exact: true })
+    await link.click()
+    await expect(link).toHaveAttribute('aria-current', 'page')
+    await expect(context).toHaveCount(1)
+    await expect(details).toBeHidden()
+    await context.locator('summary').click()
+    await expect(details).toBeVisible()
   }
 })
 
@@ -312,7 +336,8 @@ test('无文字用量线反映占用，达到与超出上限可区分，未知�
     await summary.press('Enter')
     const details = page.getByRole('region', { name: '上下文用量详情', exact: true })
     await expect(details).toBeVisible()
-    await expect(details.locator('.context-usage-heading')).toContainText(status)
+    if (level === 'full' || level === 'high') await expect(details.locator('.context-usage-heading')).toContainText(status)
+    else await expect(details.locator('.context-usage-heading')).toHaveText('当前输入 / 模型窗口')
     const meter = details.getByRole('meter', { name: '估算上下文占用', exact: true })
     if (capacity === null) await expect(meter).toHaveCount(0)
     else {
