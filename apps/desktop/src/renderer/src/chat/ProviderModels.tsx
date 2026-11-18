@@ -7,10 +7,10 @@ import { Button } from '../components/ui/button'
 import { ModelCapabilitiesEditor } from './ModelCapabilitiesEditor'
 import { ModelOptions } from './ModelOptions'
 
-export function ProviderModels({ state, config, change, keys, changeKey, save, act }: {
+export function ProviderModels({ state, config, change, keys, changeKey, save, act, showConnection }: {
   state: ChatState; config: GlobalConfiguration; change: (config: GlobalConfiguration) => void
   keys: Record<string, string>; changeKey: (id: string, key: string) => void
-  save: (command: ChatCommand) => Promise<void>; act: (action: () => Promise<void>) => Promise<void>
+  save: (command: ChatCommand) => Promise<void>; act: (action: () => Promise<void>) => Promise<void>; showConnection?: boolean
 }) {
   const [selected, setSelected] = useState(() => config.models.find((model) => model.id === state.session?.settings.modelProfileId)?.connectionId
     ?? config.models.find((model) => model.id === config.defaultModelProfileId)!.connectionId)
@@ -55,7 +55,7 @@ export function ProviderModels({ state, config, change, keys, changeKey, save, a
       </aside>
       {connection && <div className="provider-editor" key={connection.id}>
         <header className="provider-heading"><h3>{connection.name || '新连接'}</h3><p className="hint">{connection.kind === 'anthropic' ? 'Anthropic 官方接口' : connection.baseUrl}</p></header>
-        <details className="provider-connection" open={!saved}>
+        <details className="provider-connection" open={showConnection || !saved}>
           <summary>连接与凭据<span>{connectionDirty ? '未保存' : connection.authMode === 'none' ? '无需鉴权' : state.connectionCredentials[selected] ? 'Key 已保存' : '未配置 Key'}</span></summary>
           <div className="grid gap-3 pt-3">
             <label>连接名称<input value={connection.name} onChange={(event) => updateConnection({ name: event.target.value })} /></label>

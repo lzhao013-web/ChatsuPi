@@ -16,8 +16,8 @@ const applicationPages = [
   { id: 'appearance', label: '外观', description: '设置整个应用共用的背景。', icon: Image },
 ] as const
 
-export function GlobalSettings({ state, save, close, initialPage = 'models' }: {
-  state: ChatState; save: (command: ChatCommand) => Promise<void>; close: () => void; initialPage?: SettingsPage
+export function GlobalSettings({ state, save, close, initialPage = 'models', showModelConnection }: {
+  state: ChatState; save: (command: ChatCommand) => Promise<void>; close: () => void; initialPage?: SettingsPage; showModelConnection?: boolean
 }) {
   const [config, setConfig] = useState<GlobalConfiguration>(structuredClone(state.global))
   const [page, setPage] = useState<SettingsPage>(initialPage)
@@ -68,7 +68,7 @@ export function GlobalSettings({ state, save, close, initialPage = 'models' }: {
         {notice && <p role="status" className="settings-notice settings-feedback">{notice}</p>}
         <div className="settings-content" key={page}>
           {page === 'models' && <>
-            <ProviderModels state={state} config={config} change={setConfig} keys={keys} changeKey={changeKey} save={save} act={act} />
+            <ProviderModels state={state} config={config} change={setConfig} keys={keys} changeKey={changeKey} save={save} act={act} showConnection={showModelConnection} />
             <p className="hint">默认选择只用于新会话。修改已引用的模型会影响后续请求，不改写历史消息和请求快照。被会话引用的模型不能直接删除。</p>
           </>}
           {page === 'budget' && <RunBudgetSettings config={config} change={setConfig} />}

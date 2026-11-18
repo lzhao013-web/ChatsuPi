@@ -20,12 +20,14 @@ import { ReplyActivity } from './ExecutionTrace'
 import { RequestHistory } from './RequestHistory'
 import { GenerationStatus } from './GenerationStatus'
 import { ContextUsage } from './ContextUsage'
+import { ComposerModelPicker } from './ComposerModelPicker'
+import { ComposerNotices } from './ComposerNotices'
 import { MarkdownContent } from './MarkdownContent'
 import { MessageFooter } from './MessageFooter'
 import { EntityAvatar, imageUrl } from './Appearance'
 import { conversationRows, runStatusNames as statusNames } from './transcript'
 
-type Editor = { kind: 'create' } | { kind: 'presets' } | { kind: 'entity'; entity: Entity } | { kind: 'global' } | { kind: 'session-settings' } |
+type Editor = { kind: 'create' } | { kind: 'presets' } | { kind: 'entity'; entity: Entity } | { kind: 'global'; showModelConnection?: boolean } | { kind: 'session-settings' } |
   { kind: 'message'; session: Session; messageId: string | null } | { kind: 'entry'; session: Session; entry: ModuleEntry; item: ContextItem } | { kind: 'snapshots' } | { kind: 'tools' } |
   { kind: 'custom'; session: Session; entry: CustomEntry | null; initialMode: ModuleMode } | { kind: 'include'; session: Session; instance: ModuleInstance } | { kind: 'variable'; session: Session; binding: VariableBinding } | { kind: 'delete'; target: DeleteTarget }
 
@@ -42,9 +44,8 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [contextOpen, setContextOpen] = useState(false)
   const [navigationOpen, setNavigationOpen] = useState(false)
-  const scroll = useRef<HTMLDivElement>(null)
-  const follow = useRef(true)
   const moreId = useId()
+  const modelBlockerId = useId()
   const moreTrigger = useRef<HTMLButtonElement>(null)
   const morePopover = useRef<HTMLDivElement>(null)
   const contextTrigger = useRef<HTMLButtonElement>(null)
@@ -53,6 +54,8 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
     moreTrigger.current!.focus()
     setEditor(next)
   }
+  const scroll = useRef<HTMLDivElement>(null)
+  const follow = useRef(true)
   const composing = useRef(false)
   const session = state?.session ?? null
   const draft = session ? drafts[session.id] ?? '' : ''
@@ -227,8 +230,6 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
             {state.runs[0]?.replyId === null && outcome([state.runs[0]])}
           </div>
           <footer className="composer">
-            {state.tools.filter((tool) => tool.enabled && tool.issue).map((tool) => <p className="hint mb-2" key={tool.key}>{tool.label}未配置，不会声明给模型：{tool.issue}</p>)}
-            {!canConnect && <p className="hint mb-2">先在全局设置中配置模型连接凭据，或为连接明确选择无需鉴权。本会话只选择全局模型。</p>}
             <div className="composer-shell">
             <textarea aria-label="输入消息" rows={2} placeholder="输入消息，Enter 提交，Shift+Enter 换行" value={draft}
               onChange={(event) => setDrafts({ ...drafts, [session.id]: event.target.value })}
@@ -236,11 +237,20 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
               onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && !composing.current) {
                 event.preventDefault(); if (!busy && !active && !editor && canConnect) void submit()
               } }} />
-            <div className="composer-toolbar"><ContextUsage key={`usage-${session.id}`} state={state} hasDraft={hasDraft} /><div className="composer-actions">
-              {!active && state.generation.retry && <Button className="secondary-button" disabled={busy || !!editor || !canConnect} onClick={() => send({ type: 'retry', sessionId: session.id, version: session.version, runId: state.generation.retry!.runId })}><RotateCcw size={12} />重试</Button>}
-              {active
-              ? <Button disabled={busy} onClick={() => send({ type: 'stop', sessionId: session.id, runId: active.runId })}><Square size={12} />停止生成</Button>
-              : <Button disabled={busy || !!editor || !canConnect} onClick={() => void submit()}>{hasDraft ? <><Send size={12} />发送</> : <><Sparkles size={12} />生成回复</>}</Button>}</div></div>
+            <div className="composer-toolbar">
+              <div className="composer-status">
+                <ContextUsage key={`usage-${session.id}`} state={state} hasDraft={hasDraft} />
+                <ComposerNotices key={`notices-${session.id}`} modelBlocked={!canConnect} blockerId={modelBlockerId} tools={state.tools} openModelSettings={() => setEditor({ kind: 'global', showModelConnection: true })} />
+              </div>
+              <div className="composer-actions">
+                {!active && state.generation.retry && <Button className="secondary-button" disabled={busy || !!editor || !canConnect} onClick={() => send({ type: 'retry', sessionId: session.id, version: session.version, runId: state.generation.retry!.runId })}><RotateCcw size={12} />重试</Button>}
+                <ComposerModelPicker key={session.id} config={state.global} modelProfileId={session.settings.modelProfileId} disabled={busy || !!editor || !!active}
+                  onChange={(modelProfileId) => send({ type: 'session.settings', sessionId: session.id, version: session.version, settings: { ...session.settings, modelProfileId } })} />
+                {active
+                  ? <Button disabled={busy} onClick={() => send({ type: 'stop', sessionId: session.id, runId: active.runId })}><Square size={12} />停止生成</Button>
+                  : <Button disabled={busy || !!editor || !canConnect} aria-describedby={!canConnect ? modelBlockerId : undefined} onClick={() => void submit()}>{hasDraft ? <><Send size={12} />发送</> : <><Sparkles size={12} />生成回复</>}</Button>}
+              </div>
+            </div>
             </div>
           </footer>
           </section>
@@ -260,7 +270,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
     {editor?.kind === 'create' && <CreateEditor state={state} close={() => setEditor(null)} create={perform} />}
     {editor?.kind === 'presets' && <PresetManager state={state} save={perform} close={() => setEditor(null)} />}
     {editor?.kind === 'entity' && <EntityEditor entity={editor.entity} state={state} save={perform} close={() => setEditor(null)} />}
-    {editor?.kind === 'global' && <GlobalSettings state={state} save={perform} close={() => setEditor(null)} />}
+    {editor?.kind === 'global' && <GlobalSettings state={state} save={perform} close={() => setEditor(null)} showModelConnection={editor.showModelConnection} />}
     {editor?.kind === 'session-settings' && session && <SessionSettings state={state} save={perform} close={() => setEditor(null)} />}
     {editor?.kind === 'message' && <MessageEditor session={editor.session} messageId={editor.messageId} save={perform} close={() => setEditor(null)} />}
     {editor?.kind === 'entry' && <EntryEditor session={editor.session} entry={editor.entry} item={editor.item} bindings={bindings} save={perform} close={() => setEditor(null)} />}
