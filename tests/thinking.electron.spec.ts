@@ -12,6 +12,7 @@ import { openSession } from './fixtures/session-navigation'
 let app: ElectronApplication, page: Page, profile: string, sessionId: string
 let server: ReturnType<typeof createServer>, requests: number
 let gates: Map<string, () => void>, thinkingTail: string, batchSize: number, toolRounds: number
+let finishReason: string, cacheReadIncluded: boolean
 const packet = (delta: object, finish: string | null = null) => `data: ${JSON.stringify({ id: 'thinking', object: 'chat.completion.chunk', created: 1, model: 'test-model', choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`
 const thinking = (step: number) => `第 ${step} 步的思考：${step < 3 ? '读取资料并核对来源。' : '资料已经核对，整理最终回答。'}${thinkingTail}`
 const toolNote = (step: number) => `第 ${step} 步：先核对项目目录、说明文件和实现代码，区分已完成的功能与后续规划，再整理最终回答。`
@@ -57,6 +58,7 @@ test.beforeEach(async () => {
   profile = await mkdtemp(join(tmpdir(), 'chatsupi-thinking-e2e-'))
   const directory = join(profile, 'workspace'); await mkdir(directory); await writeFile(join(directory, 'note.txt'), '已核对的资料')
   gates = new Map(); requests = 0; thinkingTail = ''; batchSize = 1; toolRounds = 2
+  finishReason = 'stop'; cacheReadIncluded = true
   server = createServer(async (request, response) => {
     for await (const chunk of request) void chunk
     const step = ++requests
@@ -69,9 +71,9 @@ test.beforeEach(async () => {
       response.write(packet({ content: '最终回答：资料已核对。' }))
       await gate(`output-${step}`)
       if (response.destroyed) return
-      response.write(packet({}, 'stop'))
+      response.write(packet({}, finishReason))
     }
-    response.end(`data: ${JSON.stringify({ id: 'thinking', choices: [], usage: { prompt_tokens: 101 * step, completion_tokens: 11 * step, total_tokens: 112 * step, prompt_tokens_details: { cached_tokens: step === 1 ? 0 : 30, cache_write_tokens: 4 }, completion_tokens_details: { reasoning_tokens: 3 * step } } })}\n\ndata: [DONE]\n\n`)
+    response.end(`data: ${JSON.stringify({ id: 'thinking', choices: [], usage: { prompt_tokens: 101 * step, completion_tokens: 11 * step, total_tokens: 112 * step, prompt_tokens_details: { ...(cacheReadIncluded ? { cached_tokens: step === 1 ? 0 : 30 } : {}), cache_write_tokens: 4 }, completion_tokens_details: { reasoning_tokens: 3 * step } } })}\n\ndata: [DONE]\n\n`)
   })
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
   const address = server.address(); if (!address || typeof address === 'string') throw new Error('测试地址不可用')
@@ -375,6 +377,58 @@ test('毛玻璃面板下流式更新不打断历史阅读，工具授权与侧�
   expect(state.session!.messages).toHaveLength(10)
   expect(state.toolCalls.map((call) => call.status)).toEqual(['succeeded', 'succeeded'])
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
+test('会话累计只计算成功生成，取消和失败不污染累计且明细保留', async () => {
+  toolRounds = 0; cacheReadIncluded = false
+  const context = page.getByTestId('context-usage')
+  const stats = context.getByRole('region', { name: '本会话累计' })
+  await context.locator('summary').click()
+  await expect(stats.locator('dd')).toHaveText(['暂无数据', '暂无数据', '暂无数据'])
+  await page.getByLabel('输入消息').fill('第一次成功生成')
+  await page.getByRole('button', { name: '发送', exact: true }).click()
+  await release('thinking-1'); await release('output-1')
+  await expect(page.getByTestId('generation-status')).toHaveCount(0)
+  const first = await load()
+  expect(first.runs[0].status).toBe('succeeded')
+  expect(first.runSteps[0].usage?.cacheReadReported).toBeUndefined()
+  await expect(stats.locator('dd')).toHaveText(['101', '11', '0%'])
+  await expect(stats).toContainText('仅成功生成')
+
+  await page.getByLabel('输入消息').fill('这次取消')
+  await page.getByRole('button', { name: '发送', exact: true }).click()
+  await expect(page.getByTestId('generation-status')).toHaveAttribute('data-phase', 'thinking')
+  await page.getByRole('button', { name: '停止生成', exact: true }).click()
+  await expect(page.getByTestId('generation-status')).toHaveCount(0)
+  const cancelled = await load()
+  expect(cancelled.runs[0].status).toBe('cancelled')
+  expect(cancelled.runSteps.at(-1)?.usage).toBeUndefined()
+  await expect(stats.locator('dd')).toHaveText(['101', '11', '0%'])
+  await release('thinking-2')
+
+  finishReason = 'content_filter'; cacheReadIncluded = true
+  await page.getByLabel('输入消息').fill('这次接口返回失败')
+  await page.getByRole('button', { name: '发送', exact: true }).click()
+  await release('thinking-3'); await release('output-3')
+  await expect(page.getByTestId('generation-status')).toHaveCount(0)
+  const failed = await load()
+  expect(failed.runs[0].status).toBe('failed')
+  expect(failed.runSteps.at(-1)?.usage?.cacheRead).toBe(30)
+  await expect(stats.locator('dd')).toHaveText(['101', '11', '0%'])
+  await context.getByRole('button', { name: '查看详情' }).click()
+  await expect(context).toContainText('输入 303 · 输出 33 Token')
+  await expect(context).toContainText('缓存读取 30')
+
+  finishReason = 'stop'
+  await page.getByLabel('输入消息').fill('再次成功生成')
+  await page.getByRole('button', { name: '发送', exact: true }).click()
+  await release('thinking-4'); await release('output-4')
+  await expect(page.getByTestId('generation-status')).toHaveCount(0)
+  await expect(stats.locator('dd')).toHaveText(['505', '55', '5.9%'])
+  await page.reload(); await selectSession()
+  await context.locator('summary').click()
+  await expect(stats.locator('dd')).toHaveText(['505', '55', '5.9%'])
+  await captureWindow(app, test.info().outputPath('successful-usage-summary.png'))
 })
 
 test('只有思考时停止仍保存已返回的思考，终止动画且不伪造正文', async () => {

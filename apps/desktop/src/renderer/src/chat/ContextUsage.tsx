@@ -37,7 +37,7 @@ function RequestUsage({ steps }: { steps: RunStep[] }) {
 export function ContextUsage({ state, hasDraft }: { state: ChatState; hasDraft: boolean }) {
   const [expanded, setExpanded] = useState(false)
   const detailsId = useId()
-  const totals = useMemo(() => sessionUsage(state.runSteps), [state.runSteps])
+  const totals = useMemo(() => sessionUsage(state.runSteps, state.executions), [state.runSteps, state.executions])
   const context = state.contextUsage
   if (!context) return null
   const input = context.estimatedInputTokens
@@ -72,7 +72,7 @@ export function ContextUsage({ state, hasDraft }: { state: ChatState; hasDraft: 
         <div className="context-usage-axis"><span>0</span><span>{percent === null ? '比例未知' : `${readout} 已用`}</span><span>100%</span></div>
       </div>
       <section className="context-session" aria-label="本会话累计">
-        <div className="context-session-heading"><h4>本会话累计</h4><span>{totals.missing ? `已上报 ${totals.reported}/${state.runSteps.length} 次请求` : 'Token'}</span></div>
+        <div className="context-session-heading"><h4>本会话累计</h4><span>{totals.missing ? `成功请求已上报 ${totals.reported}/${totals.reported + totals.missing} 次` : '仅成功生成'}</span></div>
         <dl>
           <div><dt>总输入</dt><dd>{totals.input === null ? '暂无数据' : number(totals.input)}</dd></div>
           <div><dt>总输出</dt><dd>{totals.output === null ? '暂无数据' : number(totals.output)}</dd></div>
@@ -84,7 +84,7 @@ export function ContextUsage({ state, hasDraft }: { state: ChatState; hasDraft: 
       </button>
       <div id={detailsId} className="context-breakdown" hidden={!expanded}>{expanded && <>
         <p>窗口来源：{sourceNames[context.source]}</p>
-        <p>总输入含缓存读取和写入。缓存命中率按缓存读取量占总输入的比例计算。</p>
+        <p>总输入含缓存读取和写入。缓存命中率按已记录缓存读取量占总输入的比例计算。</p>
         <RequestUsage steps={state.runSteps} />
       </>}</div>
     </div>
