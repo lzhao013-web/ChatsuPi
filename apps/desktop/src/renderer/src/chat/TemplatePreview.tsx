@@ -7,7 +7,11 @@ export function TemplatePreview({ text, enabled, participates, bindings }: { tex
   let expanded: string
   try { expanded = renderTemplate(text, bindings) }
   catch (error) { return <p className="error-box" data-testid="template-error">{error instanceof Error ? error.message : '模板预览失败'}</p> }
-  return <details className="text-sm" open><summary>模板展开预览</summary><pre data-testid="template-preview">{expanded || '（空内容）'}</pre>
+  return <TemplateExpansion expanded={expanded} bindings={bindings} defaultOpen />
+}
+
+export function TemplateExpansion({ expanded, bindings, defaultOpen }: { expanded: string; bindings: VariableBinding[]; defaultOpen?: boolean }) {
+  return <details className="text-sm" open={defaultOpen}><summary>模板展开预览</summary><pre data-testid="template-preview">{expanded || '（空内容）'}</pre>
     <p className="hint">只替换 {'{{char}}'} 和 {'{{user}}'}，不递归。用 {'\\{{char}}'} 或 {'\\{{user}}'} 保留字面占位符。保存不请求模型。</p>
     {bindings.filter((binding) => binding.active).map((binding) => <p className="hint" key={`${binding.instanceId}:${binding.name}`}>{`{{${binding.name}}}`} = {binding.value || '（空名称）'} · {binding.label} · {binding.overridden ? '会话覆盖' : '实例默认'}</p>)}
   </details>

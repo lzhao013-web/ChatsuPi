@@ -18,7 +18,7 @@ export const presetLibrarySchema = z.object({ schemaVersion: z.literal(1), revis
 export type PresetLibrary = z.infer<typeof presetLibrarySchema>
 
 export type ModuleField = { key: string; label: string } & (
-  { kind: 'text' | 'textarea'; maxLength?: number; template: boolean } |
+  { kind: 'text' | 'textarea'; maxLength?: number; template: boolean | 'initial-message' } |
   { kind: 'boolean' } | { kind: 'select'; options: { value: string; label: string }[] }
 )
 export interface ModuleEditor {

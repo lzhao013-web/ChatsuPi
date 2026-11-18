@@ -15,7 +15,7 @@ export const character: ModuleDefinition<z.infer<typeof configSchema>> = {
       { key: 'description', label: '身份与人设', kind: 'textarea', template: true },
       { key: 'personality', label: '性格', kind: 'textarea', template: true },
       { key: 'background', label: '角色背景', kind: 'textarea', template: true },
-      { key: 'opening', label: '开场白（可留空）', kind: 'textarea', template: true },
+      { key: 'opening', label: '开场白（可留空）', kind: 'textarea', template: 'initial-message' },
     ] },
   contributeContext: (config) => [{ contributionId: 'body', name: '角色指令', template: true, mode: { kind: 'system' },
     text: ['角色名称：{{char}}', config.description && `身份与人设：${config.description}`, config.personality && `性格：${config.personality}`, config.background && `角色背景：${config.background}`].filter(Boolean).join('\n') }],

@@ -169,6 +169,7 @@ test('无角色模块也能设置背景和头像，封面入口移除，图片�
 test('预设头像可编辑、复制和另存，旧封面不显示且修改头像后仍保留数据', async () => {
   await page.getByRole('button', { name: '预设库', exact: true }).click()
   await page.getByRole('button', { name: '新建空白预设', exact: true }).click()
+  await page.getByRole('button', { name: '基本信息', exact: true }).click()
   await page.getByLabel('预设名称', { exact: true }).fill('视觉模板')
   await pick('实体头像', files.avatar); await decoded('img[alt="实体头像预览"]')
   await noCover()
@@ -180,6 +181,7 @@ test('预设头像可编辑、复制和另存，旧封面不显示且修改头�
   await page.getByRole('button', { name: '预设库', exact: true }).click()
   const card = page.getByTestId('preset-item').filter({ hasText: '视觉模板' })
   await card.getByRole('button', { name: '编辑预设', exact: true }).click()
+  await page.getByRole('button', { name: '基本信息', exact: true }).click()
   await noCover()
   await pick('实体头像', files.avatar); await decoded('img[alt="实体头像预览"]')
   await captureWindow(app, test.info().outputPath('preset-avatar-editor.png'))

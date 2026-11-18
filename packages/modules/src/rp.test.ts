@@ -4,7 +4,7 @@ import { z } from 'zod'
 import type { CustomEntry, Entity, ModuleEntry, Session, VariableBinding } from '@chatsupi/core/chat-contracts'
 import { ModuleRegistry } from '@chatsupi/core/modules'
 import { compileContext, entriesFor, previewContext } from '@chatsupi/core/context'
-import { renderTemplate } from '@chatsupi/core/templates'
+import { renderTemplate, templateReferences } from '@chatsupi/core/templates'
 import { initializeMessages } from '../../core/src/runtime/initialize'
 import { updateContext } from '../../core/src/context/edit'
 import { instantiatePreset } from '@chatsupi/core/presets'
@@ -27,6 +27,10 @@ describe('白名单名称模板', () => {
   it('仅替换两个变量，替换值不递归，转义无需有效绑定', () => {
     expect(renderTemplate('{{char}} 对 {{user}} 说话', [binding('char', '{{user}}'), binding('user', '阿遥')])).toBe('{{user}} 对 阿遥 说话')
     expect(renderTemplate(String.raw`\{{char}} 与 \{{user}}`, [])).toBe('{{char}} 与 {{user}}')
+  })
+  it('不借助会话绑定即可识别未转义的引用并去重', () => {
+    expect(templateReferences(String.raw`{{char}} 与 \{{user}} 说话：{{char}}`)).toEqual(new Set(['char']))
+    expect(() => templateReferences('{{user}} 说 {{unknown}}')).toThrow('未知模板变量 {{unknown}}')
   })
   it.each(['{{other}}', '{{}}', '{{ char }}', '{{1 + 1}}', String.raw`\{{other}}`])('未知或非白名单表达 %s 明确失败', (source) => {
     expect(() => renderTemplate(source, [])).toThrow('未知模板变量')
