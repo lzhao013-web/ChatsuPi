@@ -1,0 +1,41 @@
+import { useLayoutEffect, useRef, useState } from 'react'
+import { Sparkles } from 'lucide-react'
+import { sessionTitleMaxLength, type ChatCommand, type SessionSummary } from '@chatsupi/core/chat-contracts'
+import { Button } from '../components/ui/button'
+import { Dialog } from '../components/ui/dialog'
+
+export function SessionTitleEditor({ session, save, close }: {
+  session: SessionSummary; save: (command: ChatCommand) => Promise<void>; close: () => void
+}) {
+  const [title, setTitle] = useState(session.title)
+  const [busy, setBusy] = useState<'rename' | 'generate' | null>(null)
+  const [error, setError] = useState('')
+  const input = useRef<HTMLInputElement>(null)
+  useLayoutEffect(() => { input.current!.focus(); input.current!.select() }, [])
+  const cancel = () => { if (!busy) close() }
+  const submit = async (mode: 'rename' | 'generate') => {
+    setBusy(mode); setError('')
+    try {
+      await save(mode === 'rename'
+        ? { type: 'session.rename', sessionId: session.id, title }
+        : { type: 'session.generate-title', sessionId: session.id })
+      close()
+    } catch (cause) { setError(cause instanceof Error ? cause.message : '会话标题未更改。') }
+    finally { setBusy(null) }
+  }
+  return <Dialog title="重命名会话" onClose={cancel}>
+    <form className="grid gap-4" onSubmit={(event) => { event.preventDefault(); if (title.trim() && !busy) void submit('rename') }} aria-busy={!!busy}>
+      <label>会话标题<input ref={input} type="text" required maxLength={sessionTitleMaxLength} value={title} disabled={!!busy} onChange={(event) => setTitle(event.target.value)} /></label>
+      {error && <p role="alert" className="error-box">{error}</p>}
+      <div className="flex flex-wrap justify-between gap-2">
+        <Button type="button" className="secondary-button" title="使用该会话的当前模型生成并保存标题" disabled={!!busy} onClick={() => void submit('generate')}>
+          <Sparkles size={14} aria-hidden="true" />{busy === 'generate' ? '正在生成标题…' : '自动生成'}
+        </Button>
+        <div className="flex gap-2">
+          <Button type="button" className="secondary-button" disabled={!!busy} onClick={cancel}>取消</Button>
+          <Button type="submit" disabled={!!busy || !title.trim()}>{busy === 'rename' ? '正在保存…' : '保存标题'}</Button>
+        </div>
+      </div>
+    </form>
+  </Dialog>
+}

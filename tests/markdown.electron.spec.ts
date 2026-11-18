@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path'
 import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
 import { configureModel } from './fixtures/global-config'
 import { captureWindow } from './fixtures/capture-window'
+import { openSession } from './fixtures/session-navigation'
 
 let app: ElectronApplication, page: Page, profile: string, sessionId: string
 let server: ReturnType<typeof createServer>, hold: boolean, held: ServerResponse | undefined
@@ -32,7 +33,7 @@ async function launch() {
   page = await app.firstWindow()
   await expect(page.getByRole('heading', { name: 'ChatsuPi', exact: true })).toBeVisible()
 }
-async function selectSession() { await page.getByRole('button', { name: 'Markdown 会话', exact: true }).click() }
+async function selectSession() { await openSession(page, 'Markdown 会话') }
 async function finish() { await expect.poll(async () => (await load()).runs[0]?.status).toBe('succeeded'); return load() }
 test.beforeEach(async () => {
   profile = await mkdtemp(join(tmpdir(), 'chatsupi-markdown-e2e-')); hold = true; held = undefined; requests = []

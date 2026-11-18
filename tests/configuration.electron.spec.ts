@@ -10,6 +10,7 @@ import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
 import type { GlobalModelProfile } from '@chatsupi/core/configuration'
 import { configureModel } from './fixtures/global-config'
 import { captureWindow } from './fixtures/capture-window'
+import { openSession } from './fixtures/session-navigation'
 
 let profile: string, app: ElectronApplication, page: Page, endpoint: string, responseDelay: number, replyText: string
 let server: ReturnType<typeof createServer>, requests: { model: string; messages: { role: string; content: string }[]; max_tokens: number; temperature?: number }[]
@@ -196,7 +197,7 @@ test('大输出和兼容温度原样发送，可选能力通过界面配置并�
 test('现有模型 ID 自动带入 Pi 上下文窗口，手动覆盖与清空生效且不改写中转请求', async () => {
   const { id } = await create('assistant')
   const initial = (await load()).global, index = initial.models.findIndex((model) => model.id === initial.defaultModelProfileId)
-  await page.reload(); await page.getByRole('button', { name: '分层会话', exact: true }).click()
+  await page.reload(); await openSession(page, '分层会话')
   await page.getByRole('button', { name: '全局设置', exact: true }).click()
   await editModel(initial.models[index])
   await page.getByLabel('供应商模型 ID', { exact: true }).first().fill('gpt-4o')
@@ -226,7 +227,7 @@ test('现有模型 ID 自动带入 Pi 上下文窗口，手动覆盖与清空生
   const saved = (await load(id)).global
   expect(saved.models[index].capabilities).toBeUndefined()
   await captureWindow(app, test.info().outputPath('pi-model-automatic-window.png'))
-  await app.close(); await launch(); await page.getByRole('button', { name: '分层会话', exact: true }).click()
+  await app.close(); await launch(); await openSession(page, '分层会话')
   await expect(page.getByTestId('context-usage')).toContainText('128,000 Token')
   expect((await load(id)).global).toEqual(saved)
   await page.getByRole('button', { name: '全局设置', exact: true }).click()
@@ -242,7 +243,7 @@ test('上下文用量固定在输入框下方，宽窄窗口可向上查看详�
   await command({ type: 'global.save', config })
   const { id } = await create('assistant'), session = (await load(id)).session!
   await command({ type: 'custom.create', sessionId: id, version: session.version, name: '项目资料', text: '连接协议、模型窗口和上下文估算相互独立，修改时保留现有配置与历史记录。\n'.repeat(5000), enabled: true, mode: { kind: 'system' } })
-  await page.reload(); await page.getByRole('button', { name: '分层会话', exact: true }).click()
+  await page.reload(); await openSession(page, '分层会话')
   const input = page.getByLabel('输入消息'), context = page.locator('.composer').getByTestId('context-usage'), summary = context.locator('summary')
   await expect(context).toContainText('262,144 Token')
   await expect(page.getByText('按已保存上下文生成 · 未发送文字仅由“发送”提交', { exact: true })).toHaveCount(0)
@@ -289,7 +290,7 @@ test('切换会话后只保留一个关闭的上下文用量入口', async () =>
   const details = context.getByRole('region', { name: '上下文用量详情', exact: true })
   for (const title of ['分层会话', '第二会话', '分层会话']) {
     const link = page.getByRole('button', { name: title, exact: true })
-    await link.click()
+    await openSession(page, title)
     await expect(link).toHaveAttribute('aria-current', 'page')
     await expect(context).toHaveCount(1)
     await expect(details).toBeHidden()
@@ -315,7 +316,7 @@ test('无文字用量线反映占用，达到与超出上限可区分，未知�
     const config = (await load()).global, model = config.models.find((model) => model.id === config.defaultModelProfileId)!
     model.capabilities = capacity === null ? undefined : { contextWindow: capacity }
     await command({ type: 'global.save', config })
-    await page.reload(); await page.getByRole('button', { name: '分层会话', exact: true }).click()
+    await page.reload(); await openSession(page, '分层会话')
     await expect(context).toHaveAttribute('data-level', level)
     await expect(summary).toHaveText('')
     await expect(summary).toHaveAccessibleName(new RegExp(readout))
@@ -423,7 +424,7 @@ for (const version of [5, 6]) test(`v${version} 数据分层迁移保留选择�
 test('运行预算界面默认留空，保存和重启后生效，清空后不再注入提示', async () => {
   const { id } = await create('assistant')
   expect((await load()).global.runBudget).toBeUndefined()
-  await page.reload(); await page.getByRole('button', { name: '分层会话', exact: true }).click()
+  await page.reload(); await openSession(page, '分层会话')
   const openBudget = async () => {
     await page.getByRole('button', { name: '全局设置', exact: true }).click()
     await page.getByRole('button', { name: '运行预算', exact: true }).click()
@@ -459,7 +460,7 @@ test('运行预算界面默认留空，保存和重启后生效，清空后不�
 test('单次请求超时按全局配置执行并显示具体原因，清空后重试成功', async () => {
   const { id } = await create('assistant'), config = (await load()).global
   await command({ type: 'global.save', config: { ...config, runBudget: { requestMilliseconds: 1000 } } })
-  await page.reload(); await page.getByRole('button', { name: '分层会话', exact: true }).click()
+  await page.reload(); await openSession(page, '分层会话')
   responseDelay = 5000
   const session = (await load(id)).session!
   const run = await command({ type: 'generate', sessionId: id, version: session.version }); if (run.kind !== 'run') throw new Error('没有运行')
@@ -476,7 +477,7 @@ test('单次请求超时按全局配置执行并显示具体原因，清空后�
 })
 
 test('界面全局添加人设与模型，会话只能选择资源，不显示 Key 或生成参数编辑', async () => {
-  const { id } = await create('assistant'); await page.reload(); await page.getByRole('button', { name: '分层会话', exact: true }).click()
+  const { id } = await create('assistant'); await page.reload(); await openSession(page, '分层会话')
   await page.getByRole('button', { name: '全局设置', exact: true }).click(); await page.getByRole('button', { name: '用户人设', exact: true }).click()
   await page.getByRole('button', { name: '添加用户人设', exact: true }).click(); await page.getByLabel('用户称呼', { exact: true }).last().fill('界面用户')
   await page.getByLabel('用户身份与背景', { exact: true }).last().fill('界面背景')

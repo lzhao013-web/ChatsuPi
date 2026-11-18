@@ -33,14 +33,14 @@ async function glassSurface(surface: Locator) {
   expect(alpha).toBeLessThanOrEqual(.65)
 }
 
-async function readableGlass(text: Locator, surface: Locator) {
+async function readableGlass(text: Locator, surface: Locator, minimum = 4.5) {
   const foreground = await text.evaluate((element) => getComputedStyle(element).color)
   const [r, g, b, alpha] = await surface.evaluate((element) => getComputedStyle(element).backgroundColor.match(/[\d.]+/g)!.map(Number))
   // 使用较深暖色和条纹背景端点，检查辅助文字的对比度。
   for (const backdrop of [[205, 165, 119], [255, 248, 236], [216, 163, 101], [200, 178, 154]]) {
     const blended = [r, g, b].map((value, index) => Math.round(value * alpha + backdrop[index] * (1 - alpha)))
     const background = `rgb(${blended.join(', ')})`
-    expect(contrastRatio(foreground, background), `${foreground} on ${background}`).toBeGreaterThanOrEqual(4.5)
+    expect(contrastRatio(foreground, background), `${foreground} on ${background}`).toBeGreaterThanOrEqual(minimum)
   }
 }
 
@@ -120,34 +120,33 @@ test('奶油金与炭灰主题与局部毛玻璃在三种窗口下可读，减�
     for (const [label, action] of selectedRows) {
       const row = label.locator('..')
       const entityRow = await row.evaluate((element) => element.classList.contains('entity-row'))
-      const rowBackground = entityRow ? 'rgb(242, 242, 239)' : 'rgb(252, 240, 207)'
+      const rowBackground = entityRow ? 'rgba(0, 0, 0, 0)' : 'rgb(252, 240, 207)'
       await composer.focus()
       await page.getByRole('heading', { name: 'ChatsuPi', exact: true }).hover()
-      await expect(action).toHaveCSS('opacity', '0')
-      await expect(action).toHaveCSS('pointer-events', 'none')
+      await expect(action).toHaveCSS('opacity', entityRow ? '1' : '0')
+      await expect(action).toHaveCSS('pointer-events', entityRow ? 'auto' : 'none')
       await expect(row).toHaveCSS('background-color', rowBackground)
       await expect(label).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
       await label.hover()
       await expect(row).toHaveCSS('background-color', rowBackground)
       await expect(action).toHaveCSS('opacity', '1')
       await expect(action).toHaveCSS('pointer-events', 'auto')
-      await expect(action).toHaveCSS('color', 'rgb(123, 128, 136)')
+      await expect(action).toHaveCSS('color', entityRow ? 'rgb(86, 91, 99)' : 'rgb(123, 128, 136)')
       await expect(action).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
       if (entityRow) await readableGlass(label, page.getByRole('navigation'))
       else await readable(label, row)
       const iconColor = await action.evaluate((element) => getComputedStyle(element).color)
-      expect(contrastRatio(iconColor, rowBackground)).toBeGreaterThanOrEqual(3)
+      if (entityRow) await readableGlass(action, page.getByRole('navigation'), 3)
+      else expect(contrastRatio(iconColor, rowBackground)).toBeGreaterThanOrEqual(3)
       await action.hover()
       await expect(action).toHaveCSS('color', entityRow ? 'rgb(81, 86, 94)' : 'rgb(160, 53, 46)')
       await expect(action).toHaveCSS('background-color', entityRow ? 'rgb(252, 240, 207)' : 'rgb(255, 241, 237)')
       await page.getByRole('heading', { name: 'ChatsuPi', exact: true }).hover()
-      await expect(action).toHaveCSS('opacity', '0')
-      await expect(action).toHaveCSS('pointer-events', 'none')
+      await expect(action).toHaveCSS('opacity', entityRow ? '1' : '0')
+      await expect(action).toHaveCSS('pointer-events', entityRow ? 'auto' : 'none')
       await label.focus()
-      if (entityRow) {
-        await page.keyboard.press('Tab')
-        await expect(row.getByRole('button', { name: '新建会话', exact: true })).toBeFocused()
-      }
+      await page.keyboard.press('Tab')
+      await expect(row.getByRole('button', { name: entityRow ? '新建会话' : '重命名会话对话 1', exact: true })).toBeFocused()
       await page.keyboard.press('Tab')
       await expect(action).toBeFocused()
       await expect(action).toHaveCSS('opacity', '1')
@@ -163,8 +162,8 @@ test('奶油金与炭灰主题与局部毛玻璃在三种窗口下可读，减�
         await expect(action).toBeFocused()
       } else await expect(action).toHaveCSS('color', 'rgb(160, 53, 46)')
       await composer.focus()
-      await expect(action).toHaveCSS('opacity', '0')
-      await expect(action).toHaveCSS('pointer-events', 'none')
+      await expect(action).toHaveCSS('opacity', entityRow ? '1' : '0')
+      await expect(action).toHaveCSS('pointer-events', entityRow ? 'auto' : 'none')
     }
     const shell = page.locator('.composer-shell')
     await readable(composer, shell, '::placeholder')

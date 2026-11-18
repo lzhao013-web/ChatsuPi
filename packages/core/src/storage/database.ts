@@ -37,6 +37,7 @@ const migrations = [
   `CREATE TABLE config_publications (id INTEGER PRIMARY KEY, path TEXT NOT NULL, content TEXT, previous_hash TEXT);`,
   `CREATE TABLE configuration_initializations (name TEXT PRIMARY KEY);`,
   migrateExecutions,
+  `ALTER TABLE sessions ADD COLUMN needs_title INTEGER NOT NULL DEFAULT 0;`,
 ]
 
 export function openDatabase(filename: string): Database.Database {

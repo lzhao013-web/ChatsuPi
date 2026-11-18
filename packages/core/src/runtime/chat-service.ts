@@ -16,6 +16,7 @@ import { appendMessage, RunService, type PrepareModel } from './runs'
 import { canRetry, replacementTarget, resolveOperation } from './operations'
 import { initializeMessages } from './initialize'
 import { selectReplyVersion } from './reply-versions'
+import { SessionTitles } from './session-titles'
 import { ToolStore } from '../storage/tool-store'
 import { resolveTools } from './tools'
 import type { SearchProvider } from '../contracts/tools'
@@ -40,13 +41,15 @@ function move<T>(items: T[], index: number, direction: 'up' | 'down'): void {
 export class ChatService {
   private readonly store: ChatStore
   private readonly runs: RunService
+  private readonly titles: SessionTitles
   private readonly tools: ToolStore
   private readonly presets: PresetStore
   constructor(db: Database.Database, private readonly dependencies: Dependencies) {
     this.store = new ChatStore(db, dependencies.configs)
     this.presets = new PresetStore(this.store, dependencies.registry, db, dependencies.presets)
     this.tools = new ToolStore(db)
-    this.runs = new RunService(this.store, dependencies.registry, dependencies.prepare, dependencies.emit, dependencies.onFatal)
+    this.titles = new SessionTitles(this.store, dependencies.prepare, dependencies.emit, dependencies.onFatal)
+    this.runs = new RunService(this.store, dependencies.registry, dependencies.prepare, dependencies.emit, dependencies.onFatal, (id) => this.titles.afterReply(id))
   }
   load(sessionId: string | null): ChatState {
     this.dependencies.configs.flush()
@@ -84,7 +87,7 @@ export class ChatService {
       toolCalls: session ? this.tools.calls(session.id) : [], toolGroups: session ? this.tools.groups(session.id) : [], toolGrants: session ? this.tools.grants(session.id) : [],
       searchCredentials: { tavily: this.dependencies.searchCredentials.has('tavily'), exa: this.dependencies.searchCredentials.has('exa') },
       executions: session ? this.store.executions(session.id) : [], runSteps: session ? this.tools.steps(session.id) : [],
-      runs, active: this.runs.list(), preview, generation,
+      runs, active: this.runs.list(), generatingTitles: this.titles.generating(), preview, generation,
       contextUsage: resolved ? { ...resolveContextWindow(resolved.model), estimatedInputTokens } : null,
     }
   }
@@ -140,7 +143,7 @@ export class ChatService {
     initializeMessages(entity, session, registry)
     return session
   }
-  command(command: ChatCommand): ChatResult {
+  command(command: ChatCommand): ChatResult | Promise<ChatResult> {
     // 取消、拒绝和撤权不依赖配置文件可读或待发布写入成功。
     if (command.type === 'stop') { this.runs.stop(command.sessionId, command.runId); return { kind: 'done' } }
     if (command.type === 'tool.approve') {
@@ -153,6 +156,7 @@ export class ChatService {
       return { kind: 'done' }
     }
     this.dependencies.configs.flush()
+    if (command.type === 'session.generate-title') return this.titles.generate(this.store.session(command.sessionId)).then(() => ({ kind: 'done' }))
     const global = this.dependencies.configs.global()
     const forSession = (session: Session) => this.dependencies.registry.forSession({ ...resolveSessionSettings(global, session.settings).scope, sessionId: session.id })
     switch (command.type) {
@@ -165,7 +169,7 @@ export class ChatService {
         const entity: Entity = { id: randomUUID(), name: command.name, revision: 1, instances: preset ? instantiatePreset(preset) : [], ...(preset?.appearance ? { appearance: structuredClone(preset.appearance) } : {}) }
         this.dependencies.registry.validate(entity.instances)
         const session = this.newSession(entity, '对话 1', { modelProfileId: command.modelProfileId, userPersonaId: command.userPersonaId, workspaceDirectory: null }, global)
-        this.store.transaction(() => { this.store.insertEntity(entity); this.store.insertSession(session) })
+        this.store.transaction(() => { this.store.insertEntity(entity); this.store.insertSession(session, true) })
         return { kind: 'session', id: session.id }
       }
       case 'entity.create': {
@@ -183,17 +187,19 @@ export class ChatService {
         if (!sameIds(sessions.map((session) => session.id), command.confirmedSessionIds)) throw new Error('关联会话已变化，请重新确认删除')
         sessions.forEach((session) => this.assertIdle(session.id))
         this.store.deleteEntity(entity.id)
+        sessions.forEach((session) => this.titles.cancel(session.id))
         break
       }
       case 'session.create': {
         const entity = this.store.entity(command.entityId)
-        const session = this.newSession(entity, command.title, { modelProfileId: global.defaultModelProfileId, userPersonaId: global.defaultUserPersonaId, workspaceDirectory: null }, global)
-        this.store.insertSession(session)
+        const session = this.newSession(entity, command.title ?? this.store.nextSessionTitle(entity.id), { modelProfileId: global.defaultModelProfileId, userPersonaId: global.defaultUserPersonaId, workspaceDirectory: null }, global)
+        this.store.insertSession(session, command.title === undefined)
         return { kind: 'session', id: session.id }
       }
+      case 'session.rename': this.titles.rename(command.sessionId, command.title); break
       case 'session.delete': {
         this.session(command.sessionId, command.version); this.assertIdle(command.sessionId)
-        this.store.deleteSession(command.sessionId); break
+        this.store.deleteSession(command.sessionId); this.titles.cancel(command.sessionId); break
       }
       case 'global.save': {
         if (command.config.revision !== global.revision) throw new Error('全局配置已更新，请重新加载')
@@ -352,5 +358,5 @@ export class ChatService {
     }
     return { kind: 'done' }
   }
-  shutdown(): Promise<void> { return this.runs.shutdown() }
+  shutdown(): Promise<void> { this.titles.shutdown(); return this.runs.shutdown() }
 }

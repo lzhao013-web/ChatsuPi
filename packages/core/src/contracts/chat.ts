@@ -9,6 +9,8 @@ export type { ToolCallRecord, ToolGrant, ToolGroup, ToolInfo, RunStep, SearchPro
 
 const id = z.uuid()
 const name = z.string().trim().min(1).max(120)
+export const sessionTitleMaxLength = 120
+export const sessionTitleSchema = z.string().trim().min(1).max(sessionTitleMaxLength).regex(/^[^\r\n]+$/u)
 const text = z.string()
 const version = z.number().int().positive()
 export const instanceSchema = z.object({
@@ -105,6 +107,7 @@ export interface ChatState {
   connectionCredentials: Record<string, boolean>
   models: { id: string; name: string }[]; modules: ModuleDescriptor[]
   presets: GlobalPreset[]; presetIssues: Record<string, string[]>; active: ActiveRun[]
+  generatingTitles: string[]
   tools: ToolInfo[]; toolCalls: ToolCallRecord[]; toolGroups: ToolGroup[]; toolGrants: ToolGrant[]
   executions: RunSummary[]; runSteps: RunStep[]
   searchCredentials: Record<SearchProvider, boolean>
@@ -126,7 +129,9 @@ export const chatCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('preset.from-entity'), entityId: id, entityRevision: version, name, description: z.string().max(2000) }).strict(),
   z.object({ type: z.literal('entity.save'), id, revision: version, name, instances: z.array(instanceSchema), confirmedRemovedIds: z.array(id), confirmedSessionIds: z.array(id), appearance: entityAppearanceSchema.optional() }).strict(),
   z.object({ type: z.literal('entity.delete'), id, revision: version, confirmedSessionIds: z.array(id) }).strict(),
-  z.object({ type: z.literal('session.create'), entityId: id, title: name }).strict(),
+  z.object({ type: z.literal('session.create'), entityId: id, title: name.optional() }).strict(),
+  z.object({ type: z.literal('session.rename'), sessionId: id, title: sessionTitleSchema }).strict(),
+  z.object({ type: z.literal('session.generate-title'), sessionId: id }).strict(),
   z.object({ type: z.literal('session.delete'), ...sessionTarget }).strict(),
   z.object({ type: z.literal('global.save'), config: globalConfigurationSchema }).strict(),
   z.object({ type: z.literal('connection.key'), connectionId: id, key: z.string().trim().max(4096) }).strict(),
@@ -163,7 +168,7 @@ export type ChatHistoryQuery = z.infer<typeof chatHistorySchema>
 export interface RunPage { runs: RunRecord[]; next: string | null }
 export type ChatCommand = z.infer<typeof chatCommandSchema>
 export type ChatResult = { kind: 'entity' | 'session' | 'run' | 'preset'; id: string } | { kind: 'done' }
-export type ChatEvent = ({ type: 'progress'; sessionId: string; runId: string } & RunProgress) | { type: 'finished' | 'tools'; sessionId: string; runId: string }
+export type ChatEvent = ({ type: 'progress'; sessionId: string; runId: string } & RunProgress) | { type: 'finished' | 'tools'; sessionId: string; runId: string } | { type: 'session.title'; sessionId: string }
 export interface ChatApi {
   load: (sessionId: string | null) => Promise<ChatState>
   command: (command: ChatCommand) => Promise<ChatResult>

@@ -9,6 +9,7 @@ import { spawnSync } from 'node:child_process'
 import type { ChatCommand, ChatState, Entity, ModuleEntry, Session, RunIntent, CustomEntry, ModuleMode } from '@chatsupi/core/chat-contracts'
 import type { ModelSettings } from '@chatsupi/core/model'
 import { captureWindow } from './fixtures/capture-window'
+import { openSession } from './fixtures/session-navigation'
 import { openEntityMenu, openEntitySettings } from './fixtures/entity-actions'
 import { configureModel, changeDefaultPersona } from './fixtures/global-config'
 
@@ -133,7 +134,7 @@ test('完整界面：创建助手、多资料、模型设置、发送和编辑�
   const selectedSession = (await load()).sessions[0].id
   await configureModel(page, connection(), selectedSession)
   await page.reload()
-  await page.getByRole('button', { name: '对话 1', exact: true }).click()
+  await openSession(page, '对话 1')
   await page.getByRole('button', { name: '会话设置', exact: true }).click()
   await expect(page.getByLabel('使用模型')).toHaveValue((await session(selectedSession)).settings.modelProfileId)
   await page.getByRole('button', { name: '保存会话设置' }).click()
@@ -164,7 +165,7 @@ test('完整界面：创建助手、多资料、模型设置、发送和编辑�
 
 test('消息操作与底部信息默认隐藏、悬停淡显且尺寸不变，键盘与触屏可操作', async () => {
   const { session: current } = await setupAssistant()
-  await page.reload(); await page.getByRole('button', { name: '会话 A', exact: true }).click()
+  await page.reload(); await openSession(page, '会话 A')
   await page.getByRole('textbox', { name: '输入消息' }).fill('你好')
   await page.getByRole('button', { name: '发送', exact: true }).click()
   const messages = page.getByTestId('chat-message')
@@ -324,7 +325,7 @@ test('消息操作与底部信息默认隐藏、悬停淡显且尺寸不变，�
 
 test('普通消息省略身份行，手动来源、用途变化和状态提示仍然可辨认', async () => {
   const { session: current } = await setupAssistant()
-  await page.reload(); await page.getByRole('button', { name: '会话 A', exact: true }).click()
+  await page.reload(); await openSession(page, '会话 A')
   await page.getByLabel('输入消息').fill('🐷 正文中的角色表达保留。')
   await page.getByRole('button', { name: '发送', exact: true }).click()
   const messages = page.getByTestId('chat-message')
@@ -365,7 +366,7 @@ test('普通消息省略身份行，手动来源、用途变化和状态提示�
 
 test('流式回复不重复身份，取消保留状态且重试完成后恢复简洁消息', async () => {
   await setupAssistant(); mode = 'hold'
-  await page.reload(); await page.getByRole('button', { name: '会话 A', exact: true }).click()
+  await page.reload(); await openSession(page, '会话 A')
   await page.getByLabel('输入消息').fill('检查生成中的消息')
   await page.getByRole('button', { name: '发送', exact: true }).click()
   const execution = page.getByTestId('execution-message')
@@ -387,7 +388,7 @@ test('流式回复不重复身份，取消保留状态且重试完成后恢复�
 test('酒馆式回复在底部切换真实版本，编辑、上下文和失败记录保持一致', async () => {
   const { entity, session: current } = await setupAssistant()
   replyText = '🐷 把地图摊开，等你挑一条路。'; replyTokens = 24
-  await page.reload(); await page.getByRole('button', { name: '会话 A', exact: true }).click()
+  await page.reload(); await openSession(page, '会话 A')
   await page.getByLabel('输入消息').fill('我们出发吧')
   await page.getByRole('button', { name: '发送', exact: true }).click()
   await expect(page.getByRole('button', { name: '生成回复', exact: true })).toBeEnabled()
@@ -505,7 +506,7 @@ test('酒馆式回复在底部切换真实版本，编辑、上下文和失败�
   mode = 'success'
   const foreign = await sendAndWait(other.id, '其他会话的回复')
   await expect(command({ type: 'message.version', sessionId: current.id, version, messageId, runId: foreign.executions[0].id })).rejects.toThrow('已完成回复版本')
-  await app.close(); await launch(); await page.getByRole('button', { name: '会话 A', exact: true }).click()
+  await app.close(); await launch(); await openSession(page, '会话 A')
   const restored = page.locator(`[data-message-id="${messageId}"]`)
   await expect(restored.getByTestId('reply-versions')).toHaveText('1 / 2')
   await expect(restored.locator('> .markdown-body')).toContainText('标出了你选的小路')
@@ -606,7 +607,7 @@ test('运行冻结、互斥、旧消息编辑保留、部分取消默认排除�
   const entry = current.context.entries[0] as ModuleEntry
   await command({ type: 'entry.save', sessionId: a.id, version: current.version, entryId: entry.id, override: 'NEXT_RUN_ONLY', enabled: true, mode: entry.mode })
   expect(JSON.stringify(requests[1].body)).not.toContain('NEXT_RUN_ONLY')
-  await page.reload(); await page.getByRole('button', { name: '会话 B', exact: true }).click()
+  await page.reload(); await openSession(page, '会话 B')
   await expect(page.getByTestId('chat-message')).toHaveCount(0)
   await command({ type: 'stop', sessionId: a.id, runId: running.id })
   await expect.poll(async () => (await load(a.id)).runs[0].status).toBe('cancelled')
@@ -710,17 +711,18 @@ test('实体菜单与会话选中分层，运行中禁删且确认只删除目�
   const assistantActions = navigation.getByRole('button', { name: '实体操作：技术助手', exact: true })
   const keptRemove = page.getByRole('menuitem', { name: `删除实体${keptName}`, exact: true })
   const remove = page.getByRole('menuitem', { name: '删除实体技术助手', exact: true })
-  const removeA = navigation.getByRole('button', { name: '删除会话会话 A', exact: true })
-  const removeB = navigation.getByRole('button', { name: '删除会话会话 B', exact: true })
+  const removeA = navigation.getByRole('button', { name: '删除会话会话 A', exact: true, includeHidden: true })
+  const removeB = navigation.getByRole('button', { name: '删除会话会话 B', exact: true, includeHidden: true })
   await expect(keptEntity.locator('..')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
   await keptEntity.hover()
   await expect(keptActions).toHaveCSS('opacity', '1')
   await expect(keptEntity.locator('..')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
   await keptEntity.click()
-  await expect(keptEntity.locator('..')).toHaveCSS('background-color', 'rgb(242, 242, 239)')
+  await expect(keptEntity.locator('..')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
   await expect(keptEntity).toHaveCSS('font-weight', '600')
+  await expect(assistant.getByRole('status', { name: '有会话正在生成', exact: true })).toBeVisible()
   await heading.hover()
-  await expect(keptActions).toHaveCSS('opacity', '0')
+  await expect(keptActions).toHaveCSS('opacity', '1')
   await captureWindow(app, test.info().outputPath('delete-selected-without-hover.png'))
   const touch = await page.context().newCDPSession(page)
   await touch.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 })
@@ -732,18 +734,21 @@ test('实体菜单与会话选中分层，运行中禁删且确认只删除目�
   await captureWindow(app, test.info().outputPath('delete-touch-selected.png'))
   await touch.send('Emulation.setTouchEmulationEnabled', { enabled: false })
   await touch.detach()
-  await expect(keptActions).toHaveCSS('opacity', '0')
+  await expect(keptActions).toHaveCSS('opacity', '1')
   await keptEntity.focus(); await page.keyboard.press('Tab')
   await expect(navigation.getByRole('button', { name: '新建会话', exact: true })).toBeFocused()
   await page.keyboard.press('Tab'); await expect(keptActions).toBeFocused()
-  await keptActions.press('Enter'); await page.keyboard.press('ArrowDown')
+  await keptActions.press('Enter')
+  await expect(page.getByRole('menuitem', { name: '实体设置', exact: true })).toBeFocused()
+  await page.keyboard.press('ArrowDown')
   await expect(keptRemove).toBeFocused(); await expect(keptRemove).toBeEnabled()
   await expect(keptRemove).toHaveCSS('color', 'rgb(160, 53, 46)')
   await page.keyboard.press('Escape'); await expect(keptActions).toBeFocused()
-  await page.getByLabel('输入消息').focus(); await expect(keptActions).toHaveCSS('opacity', '0')
+  await page.getByLabel('输入消息').focus(); await expect(keptActions).toHaveCSS('opacity', '1')
   await openEntityMenu(page, '技术助手'); await expect(remove).toBeDisabled()
   await expect(assistant.locator('..')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
   await page.keyboard.press('Escape')
+  await assistant.click()
   await navigation.getByRole('button', { name: '会话 A', exact: true }).hover()
   await expect(removeA).toBeDisabled(); await expect(removeA).toHaveCSS('opacity', '0.45')
   const sessionB = navigation.getByRole('button', { name: '会话 B', exact: true })
@@ -759,6 +764,7 @@ test('实体菜单与会话选中分层，运行中禁删且确认只删除目�
   await openEntityMenu(page, '技术助手'); await expect(remove).toBeDisabled()
   await command({ type: 'stop', sessionId: a.id, runId }); await waitRun(a.id, runId)
   await expect(remove).toBeEnabled(); await page.keyboard.press('Escape')
+  await expect(assistant.getByRole('status', { name: '有会话正在生成', exact: true })).toHaveCount(0)
   await keptEntity.click(); await openEntityMenu(page, '技术助手')
   await expect(remove).toBeEnabled(); await expect(remove.locator('svg')).toHaveCount(1)
   await expect(assistant.locator('..')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
@@ -815,7 +821,7 @@ test('会话删除使用应用内确认，取消保留快照且确认只删除�
   const other = await command({ type: 'session.create', entityId: entity.id, title: '保留会话 B' })
   if (other.kind !== 'session') throw new Error('没有保留会话')
   await page.reload()
-  await page.getByRole('navigation').getByRole('button', { name: '会话 A', exact: true }).click()
+  await openSession(page, '会话 A')
   const remove = page.getByRole('button', { name: '删除会话会话 A', exact: true })
   await remove.click()
   const confirmation = page.getByRole('alertdialog', { name: '删除会话？', exact: true })
@@ -946,7 +952,7 @@ for (const originalText of ['原来的回复正文', '']) test(`重新生成${or
   const { session: a } = await setupAssistant()
   replyText = originalText
   const initial = await sendAndWait(a.id, '帮我看看这个项目'), target = initial.session!.messages.at(-1)!
-  await page.reload(); await page.getByRole('button', { name: '会话 A', exact: true }).click()
+  await page.reload(); await openSession(page, '会话 A')
   const owner = page.locator(`[data-testid="chat-message"][data-message-id="${target.id}"]`)
   mode = 'silent'
   await owner.hover(); await owner.getByRole('button', { name: '重新生成', exact: true }).click()
@@ -993,7 +999,7 @@ for (const ending of ['cancelled', 'failed'] as const) test(`重新生成流式$
   const { session: a } = await setupAssistant()
   replyText = '需要恢复的原回复'
   const initial = await sendAndWait(a.id, '原问题'), target = initial.session!.messages.at(-1)!
-  await page.reload(); await page.getByRole('button', { name: '会话 A', exact: true }).click()
+  await page.reload(); await openSession(page, '会话 A')
   const owner = page.locator(`[data-testid="chat-message"][data-message-id="${target.id}"]`)
   mode = 'hold'; replyText = '未完成的新回复'
   await owner.hover(); await owner.getByRole('button', { name: '重新生成', exact: true }).click()

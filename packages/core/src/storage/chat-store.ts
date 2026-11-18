@@ -35,13 +35,24 @@ export class ChatStore {
     if (!row) throw new Error('会话不存在')
     return decodeSession(row)
   }
-  insertSession(session: Session): void {
-    this.db.prepare('INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?, ?)').run(session.id, session.entityId, session.title, session.version,
-      JSON.stringify(session.settings), JSON.stringify(session.context), JSON.stringify(session.messages))
+  nextSessionTitle(entityId: string): string {
+    const { count } = this.db.prepare('SELECT COUNT(*) AS count FROM sessions WHERE entity_id = ?').get(entityId) as { count: number }
+    return `对话 ${count + 1}`
+  }
+  insertSession(session: Session, needsTitle: boolean): void {
+    this.db.prepare('INSERT INTO sessions (id, entity_id, title, version, settings_json, context_json, messages_json, needs_title) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(session.id, session.entityId, session.title, session.version, JSON.stringify(session.settings), JSON.stringify(session.context), JSON.stringify(session.messages), Number(needsTitle))
+  }
+  claimAutomaticTitle(id: string): boolean {
+    return this.db.prepare('UPDATE sessions SET needs_title = 0 WHERE id = ? AND needs_title = 1').run(id).changes === 1
+  }
+  renameSession(id: string, title: string): void {
+    const result = this.db.prepare('UPDATE sessions SET title = ?, needs_title = 0 WHERE id = ?').run(title, id)
+    if (result.changes !== 1) throw new Error('会话不存在')
   }
   saveSession(session: Session): void {
-    const result = this.db.prepare('UPDATE sessions SET title = ?, version = version + 1, settings_json = ?, context_json = ?, messages_json = ? WHERE id = ? AND version = ?')
-      .run(session.title, JSON.stringify(session.settings), JSON.stringify(session.context), JSON.stringify(session.messages), session.id, session.version)
+    const result = this.db.prepare('UPDATE sessions SET version = version + 1, settings_json = ?, context_json = ?, messages_json = ? WHERE id = ? AND version = ?')
+      .run(JSON.stringify(session.settings), JSON.stringify(session.context), JSON.stringify(session.messages), session.id, session.version)
     if (result.changes !== 1) throw new Error('会话已被修改，请重新加载后编辑')
   }
   deleteSession(id: string): void { this.db.prepare('DELETE FROM sessions WHERE id = ?').run(id) }

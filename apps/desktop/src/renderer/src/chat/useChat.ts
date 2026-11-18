@@ -30,6 +30,7 @@ export function useChat() {
   }, [refresh])
   const select = async (id: string | null): Promise<void> => { selected.current = id; setError(''); await refresh() }
   const execute = async (command: ChatCommand): Promise<ChatResult> => {
+    if (command.type === 'session.generate-title') { setError(''); return window.chatsupiChat.command(command) }
     setBusy(true); setError('')
     try {
       const result = await window.chatsupiChat.command(command)

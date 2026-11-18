@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto'
 import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
 import { configureModel } from './fixtures/global-config'
 import { captureWindow } from './fixtures/capture-window'
+import { openSession } from './fixtures/session-navigation'
 
 let app: ElectronApplication, page: Page, profile: string, endpoint: string, sessionId: string, otherSessionId: string
 let primaryId: string, alternateId: string, backupId: string, initialMaxTokens: number
@@ -67,7 +68,7 @@ test.beforeEach(async () => {
   const a = await command({ type: 'session.create', entityId: entity.id, title: '当前会话' }), b = await command({ type: 'session.create', entityId: entity.id, title: '其他会话' })
   if (a.kind !== 'session' || b.kind !== 'session') throw new Error('没有会话')
   sessionId = a.id; otherSessionId = b.id
-  await page.reload(); await page.getByRole('button', { name: '当前会话', exact: true }).click()
+  await page.reload(); await openSession(page, '当前会话')
 })
 test.afterEach(async () => {
   release?.(); await app.close(); server.closeAllConnections(); await new Promise<void>((done) => server.close(() => done()))
@@ -91,7 +92,7 @@ test('发送旁可直接切换本会话模型，保留草稿且不自动发送',
   const longModelId = 'provider/reasoning-model-with-a-long-deployment-name-2026'
   config.models.find((model) => model.id === alternateId)!.modelId = longModelId
   await command({ type: 'global.save', config })
-  await page.reload(); await page.getByRole('button', { name: '当前会话', exact: true }).click()
+  await page.reload(); await openSession(page, '当前会话')
 
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(480, 640))
   await page.setViewportSize({ width: 480, height: 640 })
@@ -151,7 +152,7 @@ test('发送旁可直接切换本会话模型，保留草稿且不自动发送',
   await expect(selected).toBeEnabled()
   await page.reload()
   await page.getByRole('button', { name: '打开导航', exact: true }).click()
-  await page.getByRole('button', { name: '当前会话', exact: true }).click()
+  await openSession(page, '当前会话')
   await expect(selected).toBeEnabled()
 })
 
@@ -175,7 +176,7 @@ test('输入区提示合并显示，缺少模型凭据时可直接打开当前�
   ] })
   const session = (await load()).session!
   await command({ type: 'module.include', sessionId, version: session.version, instanceId })
-  await page.reload(); await page.getByRole('button', { name: '当前会话', exact: true }).click()
+  await page.reload(); await openSession(page, '当前会话')
   await chooseSessionModel(backupId)
   await expect(blocked).toBeVisible()
   await expect(meter).toHaveCSS('width', '72px')
@@ -277,7 +278,7 @@ test('会话设置可统一保存模型、人设和目录，下一次请求使�
   expect(requests[2]).toMatchObject({ path: '/other/v1/chat/completions', model: 'test-model', max_tokens: 512 })
   expect(requests[2].headers.authorization).toBe('Bearer synthetic-provider-private-key')
   hold = false; release!(); await idle()
-  await app.close(); await launch(); await page.getByRole('button', { name: '当前会话', exact: true }).click()
+  await app.close(); await launch(); await openSession(page, '当前会话')
   expect((await load()).session!.settings.modelProfileId).toBe(backupId)
   await page.getByRole('button', { name: '会话设置', exact: true }).click()
   const reopened = page.getByRole('dialog', { name: '会话设置', exact: true })
@@ -341,7 +342,7 @@ test('同一连接批量添加、手填和复制模型配置，生成参数可�
 test('删除当前会话引用的非默认模型后仍可编辑草稿，保存会明确拒绝失效引用', async () => {
   const before = await load(), session = before.session!
   await command({ type: 'session.settings', sessionId, version: session.version, settings: { ...session.settings, modelProfileId: alternateId } })
-  await page.reload(); await page.getByRole('button', { name: '当前会话', exact: true }).click(); await openSettings()
+  await page.reload(); await openSession(page, '当前会话'); await openSettings()
   const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
   await settings.getByRole('region', { name: '模型配置 深度模型', exact: true }).getByRole('button', { name: '删除模型配置', exact: true }).click()
   await settings.getByRole('button', { name: '运行预算', exact: true }).click()

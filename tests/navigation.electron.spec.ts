@@ -3,6 +3,103 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { resolve, join } from 'node:path'
 import { captureWindow } from './fixtures/capture-window'
+import { openSession } from './fixtures/session-navigation'
+
+test('只展开选中实体的会话，切换保留草稿，空实体可新建并删除最后一段对话', async () => {
+  const profile = await mkdtemp(join(tmpdir(), 'chatsupi-selected-entity-'))
+  let app: ElectronApplication | undefined
+  try {
+    const env: Record<string, string> = { ...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined)), CHATSUPI_USER_DATA: profile, CHATSUPI_TEST_BACKGROUND: '1' }
+    delete env.ELECTRON_RUN_AS_NODE; delete env.CHATSUPI_ENABLE_PROBE
+    const executablePath = process.env.CHATSUPI_PACKAGED_EXE
+    app = await electron.launch({ ...(executablePath ? { executablePath } : {}), args: executablePath ? [] : [resolve('apps/desktop')], cwd: executablePath ? profile : process.cwd(), env })
+    const page = await app.firstWindow()
+    await expect(page.getByRole('heading', { name: 'ChatsuPi', exact: true })).toBeVisible()
+    await page.evaluate(async () => {
+      for (const [name, titles] of [['旅行搭档', ['湖边散步', '山顶看星星']], ['项目助手', ['接口讨论', '资料整理']], ['空实体', []]] as const) {
+        const entity = await window.chatsupiChat.command({ type: 'entity.create', name, presetId: null })
+        if (entity.kind !== 'entity') throw new Error('实体未创建')
+        for (const title of titles) await window.chatsupiChat.command({ type: 'session.create', entityId: entity.id, title })
+      }
+    })
+    await page.reload()
+    const navigation = page.getByRole('navigation', { name: '实体和会话', exact: true })
+    const expanded = navigation.locator('.session-list:not([hidden])')
+    const traveler = navigation.getByRole('button', { name: '旅行搭档', exact: true })
+    const assistant = navigation.getByRole('button', { name: '项目助手', exact: true })
+    await expect(expanded).toHaveCount(0)
+    await traveler.focus(); await traveler.press('Enter')
+    await expect(traveler).toHaveAttribute('aria-expanded', 'true')
+    await expect(assistant).toHaveAttribute('aria-expanded', 'false')
+    await expect(expanded).toHaveCount(1)
+    await expect(expanded.getByRole('button', { name: '湖边散步', exact: true })).toBeVisible()
+    await expect(navigation.getByRole('button', { name: '资料整理', exact: true })).toHaveCount(0)
+    const controlled = await traveler.getAttribute('aria-controls')
+    await expect(page.locator(`[id="${controlled}"]`)).toBeVisible()
+    await navigation.getByRole('button', { name: '山顶看星星', exact: true }).click()
+    await page.getByLabel('输入消息').fill('保留旅行草稿')
+    await assistant.focus(); await assistant.press('Space')
+    await expect(traveler).toHaveAttribute('aria-expanded', 'false')
+    await expect(assistant).toHaveAttribute('aria-expanded', 'true')
+    await expect(expanded).toHaveCount(1)
+    await expect(navigation.getByRole('button', { name: '山顶看星星', exact: true })).toHaveCount(0)
+    await navigation.getByRole('button', { name: '资料整理', exact: true }).click()
+    await page.getByLabel('输入消息').fill('保留项目草稿')
+    await openSession(page, '山顶看星星')
+    await expect(page.getByLabel('输入消息')).toHaveValue('保留旅行草稿')
+    await traveler.press('Enter')
+    await expect(traveler).toHaveAttribute('aria-expanded', 'true')
+    await expect(expanded).toHaveCount(1)
+    const travelerMenu = navigation.getByRole('button', { name: '实体操作：旅行搭档', exact: true })
+    const assistantMenu = navigation.getByRole('button', { name: '实体操作：项目助手', exact: true })
+    const addSession = navigation.getByRole('button', { name: '新建会话', exact: true })
+    const arrow = traveler.locator('.entity-disclosure')
+    const arrowBox = (await arrow.boundingBox())!
+    expect(arrowBox.x + arrowBox.width).toBeLessThan((await traveler.locator('.avatar').boundingBox())!.x)
+    expect(arrowBox.x).toBeCloseTo((await assistant.locator('.entity-disclosure').boundingBox())!.x, 0)
+    expect((await addSession.boundingBox())!.x).toBeLessThan((await travelerMenu.boundingBox())!.x)
+    const assistantMenuBox = (await assistantMenu.boundingBox())!
+    expect(assistantMenuBox.x).toBeCloseTo((await travelerMenu.boundingBox())!.x, 0)
+    await page.getByLabel('输入消息').focus()
+    await page.getByRole('heading', { name: 'ChatsuPi', exact: true }).hover()
+    await expect(travelerMenu).toHaveCSS('opacity', '1')
+    await expect(travelerMenu).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    await expect(assistantMenu).toHaveCSS('opacity', '0')
+    await captureWindow(app, test.info().outputPath('selected-entity-sessions.png'))
+    await assistant.hover()
+    await expect(assistantMenu).toHaveCSS('opacity', '1')
+    expect(await assistantMenu.boundingBox()).toEqual(assistantMenuBox)
+    await page.getByRole('heading', { name: 'ChatsuPi', exact: true }).hover()
+    await assistant.focus(); await page.keyboard.press('Tab')
+    await expect(assistantMenu).toBeFocused()
+    await expect(assistantMenu).toHaveCSS('opacity', '1')
+    await navigation.getByRole('button', { name: '空实体', exact: true }).click()
+    await expect(page.getByLabel('输入消息')).toHaveCount(0)
+    await expect(expanded).toHaveCount(1)
+    await expect(expanded.locator('.session-row')).toHaveCount(0)
+    await navigation.getByRole('button', { name: '新建会话', exact: true }).click()
+    await expect(expanded.getByRole('button', { name: '对话 1', exact: true })).toBeVisible()
+    await expanded.getByRole('button', { name: '删除会话对话 1', exact: true }).focus()
+    await expanded.getByRole('button', { name: '删除会话对话 1', exact: true }).press('Enter')
+    const confirmation = page.getByRole('alertdialog', { name: '删除会话？', exact: true })
+    await confirmation.getByRole('button', { name: '删除会话', exact: true }).click()
+    await expect(expanded.locator('.session-row')).toHaveCount(0)
+    await expect(navigation.getByRole('button', { name: '空实体', exact: true })).toHaveAttribute('aria-expanded', 'true')
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(480, 640))
+    await expect.poll(() => page.evaluate(() => innerWidth)).toBe(480)
+    await openSession(page, '资料整理')
+    await expect(page.getByLabel('输入消息')).toHaveValue('保留项目草稿')
+    await expect(navigation).toBeHidden()
+    await page.getByRole('button', { name: '打开导航', exact: true }).click()
+    await expect(expanded).toHaveCount(1)
+    await expect(expanded.getByRole('button', { name: '资料整理', exact: true })).toHaveAttribute('aria-current', 'page')
+    await captureWindow(app, test.info().outputPath('selected-entity-sessions-480.png'))
+    expect((await page.evaluate(() => window.chatsupiChat.load(null))).sessions).toHaveLength(4)
+  } finally {
+    await app?.close()
+    await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
+})
 
 test('导航只滚动实体会话列表，顶部与底部固定，实体设置收进可键盘操作的菜单', async () => {
   const profile = await mkdtemp(join(tmpdir(), 'chatsupi-navigation-'))

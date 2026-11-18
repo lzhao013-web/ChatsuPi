@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path'
 import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
 import { configureModel } from './fixtures/global-config'
 import { captureWindow } from './fixtures/capture-window'
+import { openSession } from './fixtures/session-navigation'
 
 let app: ElectronApplication, page: Page, profile: string
 const load = (id: string | null = null): Promise<ChatState> => page.evaluate((id) => window.chatsupiChat.load(id), id)
@@ -104,7 +105,7 @@ test('会话内管理全局人设后返回仍保留会话草稿，新增人设�
   if (made.kind !== 'entity') throw new Error('没有实体')
   const created = await command({ type: 'session.create', entityId: made.id, title: '快捷配置会话' })
   if (created.kind !== 'session') throw new Error('没有会话')
-  await page.reload(); await page.getByRole('button', { name: '快捷配置会话', exact: true }).click()
+  await page.reload(); await openSession(page, '快捷配置会话')
   const before = (await load(created.id)).session!
   await page.getByRole('button', { name: '会话设置', exact: true }).click()
   const session = page.getByRole('dialog', { name: '会话设置', exact: true })

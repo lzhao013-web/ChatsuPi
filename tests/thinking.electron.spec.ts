@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto'
 import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
 import { configureModel } from './fixtures/global-config'
 import { captureWindow } from './fixtures/capture-window'
+import { openSession } from './fixtures/session-navigation'
 
 let app: ElectronApplication, page: Page, profile: string, sessionId: string
 let server: ReturnType<typeof createServer>, requests: number
@@ -30,7 +31,7 @@ async function launch() {
   await expect(page.getByRole('heading', { name: 'ChatsuPi', exact: true })).toBeVisible()
 }
 async function selectSession() {
-  await page.getByRole('button', { name: '思考验收会话', exact: true }).click()
+  await openSession(page, '思考验收会话')
 }
 async function expectActivityIndentation(activity: Locator, indent: number) {
   const x = async (element: Locator) => (await element.boundingBox())!.x

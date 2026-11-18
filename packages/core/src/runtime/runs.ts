@@ -36,6 +36,7 @@ export class RunService {
     private readonly prepare: PrepareModel,
     private readonly emit: (event: ChatEvent) => void,
     private readonly onFatal: () => void,
+    private readonly onReplySaved: (sessionId: string) => void,
   ) {}
   list(): ActiveRun[] { return [...this.active.values()].map(({ state }) => ({ ...state })) }
   isActive(sessionId: string): boolean { return this.active.has(sessionId) }
@@ -133,6 +134,7 @@ export class RunService {
         })
         this.active.delete(session.id)
         this.emit({ type: 'finished', sessionId: session.id, runId })
+        if (result.status === 'succeeded' && result.text.trim()) this.onReplySaved(session.id)
       } finally {
         runTools.settle()
         this.active.delete(session.id)

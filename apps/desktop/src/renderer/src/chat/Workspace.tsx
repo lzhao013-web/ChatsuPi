@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type CSSProperties } from 'react'
 import { ArrowDown, ArrowUp, ChevronRight, Ellipsis, Eye, EyeOff, FlaskConical, History, Layers3, Menu, PanelsTopLeft, MessageSquarePlus, Pencil, Plus, RotateCcw, Send, Settings, Settings2, Sparkles, Square, Trash2, X } from 'lucide-react'
-import type { ChatCommand, ContextItem, CustomEntry, Entity, MessageEntry, ModuleEntry, ModuleInstance, ModuleMode, Session, VariableBinding, RunSummary } from '@chatsupi/core/chat-contracts'
+import type { ChatCommand, ContextItem, CustomEntry, Entity, MessageEntry, ModuleEntry, ModuleInstance, ModuleMode, Session, SessionSummary, VariableBinding, RunSummary } from '@chatsupi/core/chat-contracts'
 import { Button } from '../components/ui/button'
 import { App as ProbeApp } from '../App'
 import { useChat } from './useChat'
@@ -11,6 +11,8 @@ import { CreateEditor } from './CreateEditor'
 import { PresetManager } from './PresetManager'
 import { GlobalSettings } from './GlobalSettings'
 import { SessionSettings } from './SessionSettings'
+import { SessionTitleEditor } from './SessionTitleEditor'
+import { SessionTitleLabel, SessionTitleStatus } from './SessionTitleMotion'
 import { EntryEditor, MessageEditor } from './ContentEditors'
 import { ContextPanel } from './ContextPanel'
 import { CustomEditor, IncludeEditor } from './CustomEditors'
@@ -28,7 +30,7 @@ import { EntityAvatar, imageUrl } from './Appearance'
 import { conversationRows, runStatusNames as statusNames } from './transcript'
 
 type Editor = { kind: 'create' } | { kind: 'presets' } | { kind: 'entity'; entity: Entity } | { kind: 'global'; showModelConnection?: boolean } | { kind: 'session-settings' } |
-  { kind: 'message'; session: Session; messageId: string | null } | { kind: 'entry'; session: Session; entry: ModuleEntry; item: ContextItem } | { kind: 'snapshots' } | { kind: 'tools' } |
+  { kind: 'message'; session: Session; messageId: string | null } | { kind: 'entry'; session: Session; entry: ModuleEntry; item: ContextItem } | { kind: 'snapshots' } | { kind: 'tools' } | { kind: 'session-title'; session: SessionSummary } |
   { kind: 'custom'; session: Session; entry: CustomEntry | null; initialMode: ModuleMode } | { kind: 'include'; session: Session; instance: ModuleInstance } | { kind: 'variable'; session: Session; binding: VariableBinding } | { kind: 'delete'; target: DeleteTarget }
 
 export function Workspace() {
@@ -44,6 +46,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [contextOpen, setContextOpen] = useState(false)
   const [navigationOpen, setNavigationOpen] = useState(false)
+  const [requestedTitles, setRequestedTitles] = useState<string[]>([])
   const moreId = useId()
   const modelBlockerId = useId()
   const moreTrigger = useRef<HTMLButtonElement>(null)
@@ -66,6 +69,13 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
   const live = session && active && progress[session.id]?.runId === active.runId ? progress[session.id] : active
   useEffect(() => { if (follow.current && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight }, [session?.messages.length, live?.text, live?.thinking, live?.phase, session?.id, state?.toolCalls, state?.runSteps, state?.executions])
   const perform = async (command: ChatCommand): Promise<void> => { await execute(command) }
+  const generateTitle = async (id: string) => {
+    if (requestedTitles.includes(id)) return
+    setRequestedTitles((current) => [...current, id])
+    try { await execute({ type: 'session.generate-title', sessionId: id }) }
+    catch (cause) { setError(cause instanceof Error ? cause.message : '会话标题未更改。') }
+    finally { setRequestedTitles((current) => current.filter((sessionId) => sessionId !== id)) }
+  }
   const remove = async (command: ChatCommand): Promise<void> => {
     try { await execute(command) }
     catch (cause) { await refresh(); throw cause }
@@ -131,16 +141,23 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
           <div className={`entity-row ${entity?.id === item.id ? 'selected' : ''}`}>
             <button className="entity-button" aria-label={item.name} onClick={() => {
               setEntityId(item.id); choose(state.sessions.find((session) => session.entityId === item.id)?.id ?? null)
-            }} aria-pressed={entity?.id === item.id} title={item.name}><EntityAvatar entity={item} /><span className="truncate">{item.name}</span></button>
-            {entity?.id === item.id && <button className="icon-button entity-create-session" aria-label="新建会话" title={`为「${item.name}」新建会话`} disabled={busy} onClick={() => send({ type: 'session.create', entityId: item.id, title: `对话 ${state.sessions.filter((session) => session.entityId === item.id).length + 1}` })}><Plus size={14} aria-hidden="true" /></button>}
+            }} aria-pressed={entity?.id === item.id} aria-expanded={entity?.id === item.id} aria-controls={`entity-sessions-${item.id}`} title={item.name}><ChevronRight className="entity-disclosure" size={13} aria-hidden="true" /><EntityAvatar entity={item} /><span className="truncate">{item.name}</span>{entity?.id !== item.id && state.active.some((run) => state.sessions.some((session) => session.id === run.sessionId && session.entityId === item.id)) && <span className="activity-dot" role="status" aria-label="有会话正在生成" title="有会话正在生成" />}</button>
+            {entity?.id === item.id && <button className="icon-button" aria-label="新建会话" title={`为「${item.name}」新建会话`} disabled={busy} onClick={() => send({ type: 'session.create', entityId: item.id })}><Plus size={14} aria-hidden="true" /></button>}
             <EntityActions name={item.name} busy={busy} deleteDisabled={busy || state.active.some((run) => state.sessions.some((session) => session.id === run.sessionId && session.entityId === item.id))}
               edit={() => setEditor({ kind: 'entity', entity: item })} remove={() => {
                 const related = state.sessions.filter((session) => session.entityId === item.id)
                 setEditor({ kind: 'delete', target: { kind: 'entity', entity: item, sessions: related } })
               }} />
           </div>
-          <div className="session-list">{state.sessions.filter((session) => session.entityId === item.id).map((summary) => <div className={`session-row ${session?.id === summary.id ? 'selected' : ''}`} key={summary.id}>
-            <button className="session-link" aria-current={session?.id === summary.id ? 'page' : undefined} onClick={() => { setEntityId(item.id); choose(summary.id) }}><span className="truncate">{summary.title}</span>{state.active.some((run) => run.sessionId === summary.id) && <span className="activity-dot" />}</button>
+          <div id={`entity-sessions-${item.id}`} className="session-list" hidden={entity?.id !== item.id}>{state.sessions.filter((session) => session.entityId === item.id).map((summary) => <div className={`session-row ${session?.id === summary.id ? 'selected' : ''}`} key={summary.id}>
+            <button className="session-link" title={summary.title} aria-current={session?.id === summary.id ? 'page' : undefined} onClick={() => { setEntityId(item.id); choose(summary.id) }}><SessionTitleLabel title={summary.title} generating={state.generatingTitles.includes(summary.id)} />{state.active.some((run) => run.sessionId === summary.id) && <span className="activity-dot" />}</button>
+            {state.generatingTitles.includes(summary.id) && <SessionTitleStatus />}
+            <button type="button" className="icon-button navigation-rename" aria-label={`重命名会话${summary.title}`}
+              title="重命名会话 · Ctrl＋点击重新生成标题"
+              onClick={(event) => {
+                if (event.ctrlKey) void generateTitle(summary.id)
+                else setEditor({ kind: 'session-title', session: summary })
+              }}><Pencil size={13} aria-hidden="true" /></button>
             <button className="icon-button navigation-delete" aria-label={`删除会话${summary.title}`} disabled={busy || state.active.some((run) => run.sessionId === summary.id)} onClick={() => {
               setEditor({ kind: 'delete', target: { kind: 'session', session: summary } })
             }}><Trash2 size={13} /></button>
@@ -163,7 +180,8 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
           <header className="chat-header">
             <div className="chat-title-group">
               <button className="icon-button mobile-navigation" aria-label="打开导航" title="打开导航" aria-expanded={navigationOpen} aria-controls="workspace-navigation" onClick={() => setNavigationOpen(!navigationOpen)}><Menu size={16} aria-hidden="true" /></button>
-              <div className="chat-identity"><EntityAvatar entity={entity!} className="header-avatar" /><span className="chat-entity-name truncate" title={entity!.name}>{entity!.name}</span><span className="chat-title-separator" aria-hidden="true">/</span><h2 className="truncate font-semibold" title={session.title}>{session.title}</h2></div>
+              <div className="chat-identity"><EntityAvatar entity={entity!} className="header-avatar" /><span className="chat-entity-name truncate" title={entity!.name}>{entity!.name}</span><span className="chat-title-separator" aria-hidden="true">/</span><h2 className="truncate font-semibold" title={session.title}><SessionTitleLabel title={session.title} generating={state.generatingTitles.includes(session.id)} key={session.id} /></h2></div>
+              {!navigationOpen && state.generatingTitles.includes(session.id) && <SessionTitleStatus />}
             </div>
             <div className="chat-header-actions" role="group" aria-label="会话操作">
               <button type="button" className="icon-button" aria-label="会话设置" title="会话设置" aria-haspopup="dialog" onClick={() => setEditor({ kind: 'session-settings' })}><Settings size={16} aria-hidden="true" /></button>
@@ -267,6 +285,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
       </main>
     </div>
     {editor?.kind === 'delete' && <DeleteDialog target={editor.target} remove={remove} close={() => setEditor(null)} />}
+    {editor?.kind === 'session-title' && <SessionTitleEditor session={editor.session} save={perform} close={() => setEditor(null)} />}
     {editor?.kind === 'create' && <CreateEditor state={state} close={() => setEditor(null)} create={perform} />}
     {editor?.kind === 'presets' && <PresetManager state={state} save={perform} close={() => setEditor(null)} />}
     {editor?.kind === 'entity' && <EntityEditor entity={editor.entity} state={state} save={perform} close={() => setEditor(null)} />}

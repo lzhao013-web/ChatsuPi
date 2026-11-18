@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto'
 import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
 import { configureModel } from './fixtures/global-config'
 import { captureWindow } from './fixtures/capture-window'
+import { openSession } from './fixtures/session-navigation'
 import { openEntitySettings } from './fixtures/entity-actions'
 
 let app: ElectronApplication, page: Page, profile: string, sources: string
@@ -136,7 +137,7 @@ test('无角色模块也能设置背景和头像，封面入口移除，图片�
   expect((await load()).global.appearance?.background).toBe(background)
 
   await rm(sources, { recursive: true })
-  await app.close(); await launch(); await page.getByRole('button', { name: '对话 1', exact: true }).click()
+  await app.close(); await launch(); await openSession(page, '对话 1')
   await decoded('.entity-button .avatar img'); await decoded('.chat-header .avatar img')
   await expect(page.locator('.message-list .avatar, .message-list .message-meta')).toHaveCount(0)
   await expect(page.locator('.workspace')).toHaveClass(/has-background/)
