@@ -337,7 +337,8 @@ test('普通消息省略身份行，手动来源、用途变化和状态提示�
   const ordinary = (await session(current.id)).messages
 
   for (const [role, label] of [['assistant', '作为助手消息'], ['user', '作为用户消息']] as const) {
-    await page.getByRole('button', { name: '插入消息', exact: true }).click()
+    await page.getByRole('button', { name: '更多会话操作', exact: true }).click()
+    await page.getByRole('button', { name: '手动插入消息', exact: true }).click()
     const editor = page.getByRole('dialog', { name: '手动插入消息', exact: true })
     await editor.getByLabel('消息正文').fill(`手动补充 ${role}`)
     await editor.getByLabel('请求用途').selectOption(role)

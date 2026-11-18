@@ -23,6 +23,11 @@ async function launch() {
   page = await app.firstWindow(); await expect(page.getByRole('heading', { name: 'ChatsuPi', exact: true })).toBeVisible()
 }
 const command = (input: ChatCommand) => page.evaluate((input) => window.chatsupiChat.command(input), input)
+const contextTools = () => page.getByRole('complementary', { name: '会话上下文', exact: true }).getByRole('button', { name: '工具与授权', exact: true })
+async function openContextTools() {
+  await page.getByRole('button', { name: '上下文', exact: true }).click()
+  await contextTools().click()
+}
 const load = (id: string | null = null): Promise<ChatState> => page.evaluate((id) => window.chatsupiChat.load(id), id)
 async function edit(id: string, input: Record<string, unknown>) {
   const version = (await load(id)).session!.version
@@ -436,7 +441,7 @@ test('上下文位置与消息调序不改变工具归属，删除回复仅在�
   await expect(page.getByTestId('tool-call')).toHaveCount(0); await expect(page.getByTestId('execution-message')).toHaveCount(0)
   expect((await load(id)).toolGroups[0]).toEqual({ ...state.toolGroups[0], beforeMessageId: anchor.id, enabled: false })
   expect((await load(id)).preview?.ok).toBe(true)
-  await page.getByRole('button', { name: '工具 · 3', exact: true }).click()
+  await openContextTools()
   await page.getByText('全部执行记录 · 1 次调用', { exact: true }).click()
   await expect(page.getByRole('dialog').locator('strong').filter({ hasText: '所属助手回复已删除 · 记录保留' })).toBeVisible()
   await expect(page.getByRole('dialog').getByTestId('tool-call')).toHaveCount(1)
@@ -466,7 +471,7 @@ test('可单独删除完整工具历史，其他组和执行记录保留，取�
   const before = await runWithApproval(id, true), [first, second] = before.toolGroups
   expect(before.toolCalls).toHaveLength(4)
   await page.reload(); await page.getByRole('button', { name: '工具验收会话', exact: true }).click()
-  await page.getByRole('button', { name: '工具 · 3', exact: true }).click()
+  await openContextTools()
   await page.getByText('工具历史的上下文参与与位置', { exact: true }).click()
   const history = page.locator(`[data-group-id="${first.id}"]`)
   page.once('dialog', (dialog) => dialog.dismiss())
@@ -502,7 +507,7 @@ test('已有失效位置直接显示并允许删除，恢复发送且不改写�
   expect(orphaned.preview?.ok).toBe(false)
   expect(orphaned.preview && !orphaned.preview.ok && orphaned.preview.error).toContain('工具历史的位置失效')
   await page.getByRole('button', { name: '工具验收会话', exact: true }).click()
-  await page.getByRole('button', { name: '工具 · 3', exact: true }).click()
+  await openContextTools()
   const history = page.getByTestId('tool-history')
   await expect(history).toBeVisible(); await expect(history).toContainText('此历史阻止发送：原定位消息已删除或移入系统区')
   page.once('dialog', (dialog) => dialog.accept())
@@ -557,6 +562,7 @@ test('早期工具归属保留，历史请求可翻到 20 次之外', async () =
   expect(new Set([...firstPage.runs, ...older.runs].map((run) => run.id)).size).toBe(22)
   const other = await command({ type: 'session.create', entityId: state.session!.entityId, title: '游标隔离' }); if (other.kind !== 'session') throw new Error('缺少会话')
   await expect(page.evaluate(({ sessionId, before }) => window.chatsupiChat.history({ sessionId, before }), { sessionId: other.id, before: firstPage.next })).rejects.toThrow('游标不属于此会话')
+  await page.getByRole('button', { name: '更多会话操作', exact: true }).click()
   await page.getByRole('button', { name: '历史请求', exact: true }).click()
   await expect(page.getByTestId('request-run')).toHaveCount(20)
   await page.getByRole('button', { name: '加载更早记录', exact: true }).click()
@@ -741,9 +747,7 @@ test('纯工具实例独立纳入、逐项停用、移除后保留记录与入�
   await command({ type: 'entity.save', ...entity, instances: entity.instances.filter((instance) => instance !== removed), confirmedRemovedIds: [removed.instanceId], confirmedSessionIds: [id] })
   state = await load(id); expect(state.tools).toHaveLength(0); expect(state.toolGrants).toHaveLength(0); expect(state.toolCalls).toHaveLength(1)
   await page.reload(); await page.getByRole('button', { name: '工具验收会话', exact: true }).click()
-  const tools = page.getByRole('button', { name: '工具 · 0', exact: true })
-  await expect(tools).toBeVisible()
-  await tools.click()
+  await openContextTools()
   const toolEditor = page.getByRole('dialog', { name: '会话工具与记录', exact: true })
   await toolEditor.getByText('工具历史的上下文参与与位置', { exact: true }).click()
   await expect(toolEditor.getByTestId('tool-history')).toHaveCount(1)
@@ -753,7 +757,7 @@ test('纯工具实例独立纳入、逐项停用、移除后保留记录与入�
   await toolEditor.getByText('全部执行记录 · 1 次调用', { exact: true }).click()
   await expect(toolEditor.getByTestId('tool-call')).toHaveCount(1)
   await toolEditor.getByRole('button', { name: '关闭编辑器', exact: true }).click()
-  await expect(tools).toBeVisible()
+  await expect(contextTools()).toBeVisible()
   const current: Entity = state.entities.find((entity) => entity.id === state.session!.entityId)!
   const added = { ...removed, instanceId: randomUUID() }
   await command({ type: 'entity.save', ...current, instances: [...current.instances, added], confirmedRemovedIds: [], confirmedSessionIds: [] })
@@ -777,7 +781,7 @@ test('界面装配两个工具模块、独立纳入、逐项开关及批准调�
   await page.getByLabel('本会话工作目录', { exact: true }).fill(directory)
   await page.getByRole('button', { name: '保存会话设置', exact: true }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  await page.getByRole('button', { name: '工具 · 0', exact: true }).click()
+  await openContextTools()
   await page.getByRole('button', { name: '纳入当前会话', exact: true }).first().click()
   await expect(page.getByRole('button', { name: '纳入当前会话', exact: true })).toHaveCount(1)
   await page.getByRole('button', { name: '纳入当前会话', exact: true }).click()

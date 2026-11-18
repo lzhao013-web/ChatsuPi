@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
-import { ArrowDown, ArrowUp, ChevronRight, Ellipsis, Eye, EyeOff, FlaskConical, History, Layers3, Menu, PanelsTopLeft, MessageSquarePlus, Pencil, Plus, RotateCcw, Send, Settings, Settings2, Sparkles, Square, Trash2, Wrench, X } from 'lucide-react'
+import { useEffect, useId, useRef, useState, type CSSProperties } from 'react'
+import { ArrowDown, ArrowUp, ChevronRight, Ellipsis, Eye, EyeOff, FlaskConical, History, Layers3, Menu, PanelsTopLeft, MessageSquarePlus, Pencil, Plus, RotateCcw, Send, Settings, Settings2, Sparkles, Square, Trash2, X } from 'lucide-react'
 import type { ChatCommand, ContextItem, CustomEntry, Entity, MessageEntry, ModuleEntry, ModuleInstance, ModuleMode, Session, VariableBinding, RunSummary } from '@chatsupi/core/chat-contracts'
 import { Button } from '../components/ui/button'
 import { App as ProbeApp } from '../App'
@@ -44,6 +44,15 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
   const [navigationOpen, setNavigationOpen] = useState(false)
   const scroll = useRef<HTMLDivElement>(null)
   const follow = useRef(true)
+  const moreId = useId()
+  const moreTrigger = useRef<HTMLButtonElement>(null)
+  const morePopover = useRef<HTMLDivElement>(null)
+  const contextTrigger = useRef<HTMLButtonElement>(null)
+  const openFromMore = (next: Editor) => {
+    morePopover.current!.hidePopover()
+    moreTrigger.current!.focus()
+    setEditor(next)
+  }
   const composing = useRef(false)
   const session = state?.session ?? null
   const draft = session ? drafts[session.id] ?? '' : ''
@@ -100,8 +109,6 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
   }
   const bindings = state.preview?.ok ? state.preview.value.bindings : state.preview?.bindings ?? []
   const canConnect = session && (state.hasCredential || (state.sessionModel?.provider.kind === 'openai-compatible' && state.sessionModel.provider.authMode === 'none'))
-  const showTools = entity?.instances.some((instance) => state.modules.some((module) => module.moduleId === instance.moduleId && module.toolModule))
-    || state.toolGroups.length > 0 || state.toolCalls.length > 0
   const background = state.global.appearance?.background
   return <div className={`workspace ${background ? 'has-background' : ''}`} style={background ? { '--workspace-image': `url("${imageUrl(background)}")` } as CSSProperties : undefined}>
     <div className="workspace-body">
@@ -151,17 +158,18 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
         </header>}
         {session ? <>
           <header className="chat-header">
-            <div className="chat-title-row">
-              <button className="icon-button mobile-navigation" aria-label="打开导航" aria-expanded={navigationOpen} aria-controls="workspace-navigation" onClick={() => setNavigationOpen(!navigationOpen)}><Menu size={16} aria-hidden="true" /></button>
-              <div className="chat-identity"><EntityAvatar entity={entity!} className="header-avatar" /><span className="chat-entity-name truncate" title={entity!.name}>{entity!.name}</span><ChevronRight size={14} aria-hidden="true" /><h2 className="truncate font-semibold" title={session.title}>{session.title}</h2></div>
+            <div className="chat-title-group">
+              <button className="icon-button mobile-navigation" aria-label="打开导航" title="打开导航" aria-expanded={navigationOpen} aria-controls="workspace-navigation" onClick={() => setNavigationOpen(!navigationOpen)}><Menu size={16} aria-hidden="true" /></button>
+              <div className="chat-identity"><EntityAvatar entity={entity!} className="header-avatar" /><span className="chat-entity-name truncate" title={entity!.name}>{entity!.name}</span><span className="chat-title-separator" aria-hidden="true">/</span><h2 className="truncate font-semibold" title={session.title}>{session.title}</h2></div>
             </div>
-            <div className="session-toolbar">
-              <button type="button" className="chat-tool-button session-settings-button" aria-label="会话设置" title="会话设置" aria-haspopup="dialog" onClick={() => setEditor({ kind: 'session-settings' })}><Settings size={12} aria-hidden="true" /><span>会话设置</span></button>
-              <div className="chat-header-actions" role="group" aria-label="会话操作">
-                <button type="button" className="chat-tool-button" aria-haspopup="dialog" disabled={busy || active?.result.kind === 'replace'} onClick={() => setEditor({ kind: 'message', session, messageId: null })}><MessageSquarePlus size={12} aria-hidden="true" /><span>插入消息</span></button>
-                <button type="button" className="chat-tool-button" aria-haspopup="dialog" onClick={() => setEditor({ kind: 'snapshots' })}><History size={12} aria-hidden="true" /><span>历史请求</span></button>
-                {showTools && <button type="button" className="chat-tool-button" aria-haspopup="dialog" onClick={() => setEditor({ kind: 'tools' })}><Wrench size={12} aria-hidden="true" /><span>工具 · {state.tools.filter((tool) => tool.enabled && !tool.issue).length}</span></button>}
-                <button type="button" className="chat-tool-button" aria-expanded={contextOpen} onClick={() => setContextOpen(!contextOpen)}><Layers3 size={12} aria-hidden="true" /><span>上下文</span></button>
+            <div className="chat-header-actions" role="group" aria-label="会话操作">
+              <button type="button" className="icon-button" aria-label="会话设置" title="会话设置" aria-haspopup="dialog" onClick={() => setEditor({ kind: 'session-settings' })}><Settings size={16} aria-hidden="true" /></button>
+              <button ref={contextTrigger} type="button" className="icon-button" aria-label="上下文" title="上下文" aria-expanded={contextOpen} onClick={() => setContextOpen(!contextOpen)}><Layers3 size={16} aria-hidden="true" /></button>
+              <button ref={moreTrigger} type="button" className="icon-button session-more-trigger" aria-label="更多会话操作" title="更多会话操作" popoverTarget={moreId}><Ellipsis size={16} aria-hidden="true" /></button>
+              <div ref={morePopover} id={moreId} popover="auto" className="session-more-popover" role="group" aria-label="更多会话操作"
+                onToggle={(event) => { if (event.newState === 'open') event.currentTarget.querySelector<HTMLButtonElement>('button:not(:disabled)')!.focus() }}>
+                <button type="button" aria-haspopup="dialog" disabled={busy || active?.result.kind === 'replace'} onClick={() => openFromMore({ kind: 'message', session, messageId: null })}><MessageSquarePlus size={14} aria-hidden="true" />手动插入消息</button>
+                <button type="button" aria-haspopup="dialog" onClick={() => openFromMore({ kind: 'snapshots' })}><History size={14} aria-hidden="true" />历史请求</button>
               </div>
             </div>
           </header>
@@ -236,7 +244,8 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
             </div>
           </footer>
           </section>
-          {contextOpen && <ContextPanel state={state} send={send} edit={editContext} close={() => setContextOpen(false)} disabled={busy}
+          {contextOpen && <ContextPanel state={state} send={send} edit={editContext} close={() => { setContextOpen(false); contextTrigger.current!.focus() }} disabled={busy}
+            openTools={() => setEditor({ kind: 'tools' })}
             create={(mode) => setEditor({ kind: 'custom', session, entry: null, initialMode: mode })}
             include={(instance) => state.modules.find((module) => module.moduleId === instance.moduleId)?.toolModule ? send({ type: 'module.include', sessionId: session.id, version: session.version, instanceId: instance.instanceId }) : setEditor({ kind: 'include', session, instance })}
             editVariable={(binding) => setEditor({ kind: 'variable', session, binding })} />}

@@ -1,12 +1,12 @@
 import { useState } from 'react'
-import { ArrowDown, ArrowUp, Layers3, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Layers3, Wrench, X } from 'lucide-react'
 import type { ChatCommand, ChatState, ContextItem, ModuleEntry, ModuleInstance, ModuleMode, VariableBinding } from '@chatsupi/core/chat-contracts'
 import { Button } from '../components/ui/button'
 import { positionDescription } from './InjectionEditor'
 
-export function ContextPanel({ state, send, edit, create, include, editVariable, close, disabled }: {
+export function ContextPanel({ state, send, edit, create, include, editVariable, openTools, close, disabled }: {
   state: ChatState; send: (command: ChatCommand) => void; edit: (item: ContextItem) => void
-  create: (mode: ModuleMode) => void; include: (instance: ModuleInstance) => void; editVariable: (binding: VariableBinding) => void; close: () => void; disabled: boolean
+  create: (mode: ModuleMode) => void; include: (instance: ModuleInstance) => void; editVariable: (binding: VariableBinding) => void; openTools: () => void; close: () => void; disabled: boolean
 }) {
   const [operation, setOperation] = useState<'generate' | 'retry' | 'regenerate'>('generate')
   const selectedPreview = operation === 'generate' ? state.preview : state.generation[operation]?.preview
@@ -17,6 +17,8 @@ export function ContextPanel({ state, send, edit, create, include, editVariable,
   const locked = (item: ContextItem | undefined) => item?.source.kind === 'message' &&
     (active?.userMessageId === item.source.messageId || (active?.result.kind === 'replace' && active.result.messageId === item.source.messageId))
   const entity = state.entities.find((entity) => entity.id === session.entityId)!
+  const showTools = entity.instances.some((instance) => state.modules.some((module) => module.moduleId === instance.moduleId && module.toolModule))
+    || state.toolGroups.length > 0 || state.toolCalls.length > 0
   const resolved = state.preview?.ok ? state.preview.value : state.preview
   const items = resolved?.items ?? []
   const system = items.filter((item) => item.mode.kind === 'system')
@@ -67,6 +69,9 @@ export function ContextPanel({ state, send, edit, create, include, editVariable,
   return <aside className="context-panel" aria-label="会话上下文">
     <header className="flex items-center justify-between"><h2 className="flex items-center gap-2 font-semibold"><Layers3 size={17} />会话上下文</h2><button className="icon-button" aria-label="关闭上下文" onClick={close}><X size={17} /></button></header>
     <p className="hint mt-2">只影响「{session.title}」，不修改实体默认配置。</p>
+    {showTools && <button type="button" className="navigation-action context-tools-link" aria-haspopup="dialog" onClick={openTools}>
+      <Wrench size={14} aria-hidden="true" />工具与授权
+    </button>}
     <section className="context-section" aria-label="模块参与">
       <h3>模块参与</h3>
       {entity.instances.length === 0 && <p className="hint">实体尚未装配模块，可在实体设置中添加。</p>}

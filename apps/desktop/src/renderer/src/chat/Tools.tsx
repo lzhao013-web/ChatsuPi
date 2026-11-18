@@ -11,6 +11,7 @@ export function ToolsEditor({ state, send, busy, close }: { state: ChatState; se
   const invalidPosition = (beforeMessageId: string | null) => beforeMessageId !== null && !ordinary.some((message) => message.id === beforeMessageId)
   return <Dialog title="会话工具与记录" onClose={close}>
     <p className="hint mb-4">模块在对应实体的“⋯ → 实体设置”中添加。这里的启停只影响本会话后续运行。授权与启用分开，撤销授权会停止当前运行。</p>
+    <div className="mb-4 flex flex-wrap items-center gap-2"><p className="hint">已保存授权 {state.toolGrants.length} 项</p><Button className="secondary-button" disabled={busy} onClick={() => send({ type: 'tool.revoke', sessionId: session.id })}>撤销会话全部授权并停止</Button></div>
     {entity.instances.filter((instance) => state.modules.find((module) => module.moduleId === instance.moduleId)?.toolModule).map((instance) => <section key={instance.instanceId} className="editor-card mb-3">
       <strong>{instance.name}</strong>
       {!session.context.includedInstances.includes(instance.instanceId)
@@ -20,7 +21,6 @@ export function ToolsEditor({ state, send, busy, close }: { state: ChatState; se
     </section>)}
     <p className="hint">有效工具：{state.tools.filter((tool) => tool.enabled && !tool.issue).map((tool) => tool.label).join('、') || '无'}</p>
     {state.tools.map((tool) => <label className="check-label my-2" key={tool.key}><input type="checkbox" checked={tool.enabled} disabled={busy} onChange={(event) => send({ type: 'tool.state', sessionId: session.id, version: session.version, key: tool.key, enabled: event.target.checked })} />{tool.label}{tool.issue && <span className="hint"> · 未配置：{tool.issue}</span>}</label>)}
-    <p className="hint my-2">已保存授权 {state.toolGrants.length} 项</p><Button className="secondary-button" disabled={busy} onClick={() => send({ type: 'tool.revoke', sessionId: session.id })}>撤销会话全部授权并停止</Button>
     <details className="my-4" open={state.toolGroups.some((group) => group.enabled && invalidPosition(group.beforeMessageId)) || undefined}><summary>工具历史的上下文参与与位置</summary>
       <p className="hint">每条历史包含一轮完整的调用与结果，不能拆开。删除后不再参与未来请求，原始执行记录和过去的请求快照仍保留，不会撤销已发生的操作。</p>
       {!state.toolGroups.length && <p className="hint my-2">暂无工具上下文历史。</p>}
