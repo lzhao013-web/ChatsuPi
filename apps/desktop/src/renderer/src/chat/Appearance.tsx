@@ -31,9 +31,16 @@ export function AssetImage({ id, alt, className = '', fallback = '图片不可�
     : <img className={className} src={imageUrl(id)} alt={alt} onError={() => setFailed(id)} />
 }
 
+function avatarTone(name: string): number {
+  let hash = 0
+  for (let index = 0; index < name.length; index++) hash = ((hash << 5) - hash + name.charCodeAt(index)) | 0
+  return Math.abs(hash) % 5
+}
+
 export function EntityAvatar({ entity, className = '' }: { entity: Pick<Entity, 'name' | 'appearance'>; className?: string }) {
-  return <span className={`avatar ${className}`} aria-hidden="true">{entity.appearance?.avatar
-    ? <AssetImage id={entity.appearance.avatar} alt="实体头像" fallback={entity.name.slice(0, 1)} /> : entity.name.slice(0, 1)}</span>
+  const hasAvatar = !!entity.appearance?.avatar
+  return <span className={`avatar ${className}`} data-tone={hasAvatar ? undefined : avatarTone(entity.name)} aria-hidden="true">{hasAvatar
+    ? <AssetImage id={entity.appearance!.avatar!} alt="实体头像" fallback={entity.name.slice(0, 1)} /> : entity.name.slice(0, 1)}</span>
 }
 
 export function ImagePicker({ label, value, change, importing }: {

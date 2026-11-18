@@ -31,4 +31,9 @@ describe('聊天 Markdown 渲染边界', () => {
     expect(externalHttpUrl('https://example.com/docs?q=markdown#code')).toBe('https://example.com/docs?q=markdown#code')
     expect(externalHttpUrl('HTTP://example.com')).toBe('http://example.com/')
   })
+  it('为正文中的中文引号对白包裹 dialogue-text 样式，且不拆分代码块内容', () => {
+    const html = render('🐽认真想了想：“火星啊……有点远。”随后补充，`“代码内引号不拆分”`。')
+    expect(html).toContain('<span class="dialogue-text">“火星啊……有点远。”</span>')
+    expect(html).toContain('<code>“代码内引号不拆分”</code>')
+  })
 })

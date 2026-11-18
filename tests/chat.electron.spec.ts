@@ -229,7 +229,7 @@ test('消息操作与底部信息默认隐藏、悬停淡显且尺寸不变，�
   await expect(trigger).toHaveCSS('opacity', '1')
   await expect(trigger).toHaveCSS('pointer-events', 'auto')
   await expect(reply.getByTestId('message-info')).toHaveCSS('opacity', '1')
-  await expect(reply.getByTestId('message-info')).toHaveCSS('color', 'rgb(86, 91, 99)')
+  await expect(reply.getByTestId('message-info')).toHaveCSS('color', 'rgb(90, 79, 67)')
   const fullTime = await page.evaluate((timestamp) => new Date(timestamp).toLocaleString(undefined, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }), runTime)
   await expect(time).toHaveText(fullTime)
   await expect(time).toHaveAttribute('title', fullTime)
@@ -840,7 +840,7 @@ test('实体菜单与会话选中分层，运行中禁删且确认只删除目�
   await sessionB.hover(); await expect(removeB).toBeEnabled(); await expect(removeB).toHaveCSS('opacity', '1')
   await expect(sessionB.locator('..')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
   await sessionB.click()
-  await expect(sessionB.locator('..')).toHaveCSS('background-color', 'rgb(252, 240, 207)')
+  await expect(sessionB.locator('..')).toHaveCSS('background-color', 'rgb(251, 242, 218)')
   await expect(sessionB).toHaveAttribute('aria-current', 'page'); await expect(sessionB.locator('svg')).toHaveCount(0)
   await page.getByLabel('输入消息').focus(); await heading.hover()
   for (const action of await navigation.locator('.navigation-delete').all()) {
