@@ -15,7 +15,9 @@
   --color-warning: var(--warning);
 }
 :root {
-  --font-sans: 'LXGW WenKai', 'LXGW WenKai Screen', '霞鹜文楷', '霞鹜文楷 屏幕阅读版', 'Segoe UI', 'Microsoft YaHei', sans-serif; --font-reading: 'LXGW WenKai', 'LXGW WenKai Screen', '霞鹜文楷', '霞鹜文楷 屏幕阅读版', 'STKaiti', 'Kaiti SC', 'KaiTi', 'Songti SC', 'Noto Serif SC', serif; font-family: var(--font-sans);
+  --font-sans: 'MiSans', 'MiSans VF', 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', sans-serif;
+  --font-character: 'LXGW WenKai', 'LXGW WenKai Screen', '霞鹜文楷', '霞鹜文楷 屏幕阅读版', 'STKaiti', 'Kaiti SC', 'KaiTi', serif;
+  font-family: var(--font-sans);
   color-scheme: light;
   --background: #fbf8f1;
   --foreground: #362f28;
@@ -296,8 +298,11 @@ button:disabled { cursor: default; opacity: .45; }
 .entity-actions-popover > .danger-button:hover:not(:disabled) { background: var(--danger-soft); }
 :is(.entity-actions-popover, .session-more-popover) > button:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 .navigation-footer { flex: none; display: flex; flex-direction: column; gap: 2px; border-top: 1px solid var(--border); padding: 8px 12px; }
-.avatar { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; background: var(--avatar-bg, #efe3d4); color: var(--avatar-fg, #6b4c30); box-shadow: inset 0 0 0 1px rgb(var(--shadow-rgb) / .14); font-family: var(--font-reading); font-weight: 600; flex: none; } .avatar[data-tone='0'], .entity-group:nth-of-type(5n + 1) .avatar[data-tone] { --avatar-bg: #efe3d4; --avatar-fg: #6b4c30; } .avatar[data-tone='1'], .entity-group:nth-of-type(5n + 2) .avatar[data-tone] { --avatar-bg: #e2ebe4; --avatar-fg: #3f6148; } .avatar[data-tone='2'], .entity-group:nth-of-type(5n + 3) .avatar[data-tone] { --avatar-bg: #f2e6cf; --avatar-fg: #7a5822; } .avatar[data-tone='3'], .entity-group:nth-of-type(5n + 4) .avatar[data-tone] { --avatar-bg: #eee1df; --avatar-fg: #784843; } .avatar[data-tone='4'], .entity-group:nth-of-type(5n + 5) .avatar[data-tone] { --avatar-bg: #e3e8ec; --avatar-fg: #445766; }
-.avatar { overflow: hidden; }
+.avatar { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; background: var(--avatar-bg, #efe3d4); color: var(--avatar-fg, #6b4c30); box-shadow: inset 0 0 0 1px rgb(var(--shadow-rgb) / .14); font-family: var(--font-character); font-weight: 600; flex: none; overflow: hidden; }
+.avatar[data-tone='1'] { --avatar-bg: #e2ebe4; --avatar-fg: #3f6148; }
+.avatar[data-tone='2'] { --avatar-bg: #f2e6cf; --avatar-fg: #7a5822; }
+.avatar[data-tone='3'] { --avatar-bg: #eee1df; --avatar-fg: #784843; }
+.avatar[data-tone='4'] { --avatar-bg: #e3e8ec; --avatar-fg: #445766; }
 .avatar > img, .avatar > .image-unavailable { width: 100%; height: 100%; object-fit: cover; }
 .header-avatar { width: 24px; height: 24px; border-radius: 7px; font-size: 13px; }
 .entity-appearance { display: flex; flex-direction: column; gap: 14px; }
@@ -320,11 +325,11 @@ button:disabled { cursor: default; opacity: .45; }
   .session-row.selected > :is(.navigation-rename, .navigation-delete) { --action-opacity: 1; pointer-events: auto; }
 }
 .navigation-delete:is(:hover, :focus-visible):not(:disabled) { background: var(--danger-soft); color: var(--danger); outline-color: var(--danger); }
-.session-title-generating { color: var(--warning); }
+.session-title-generating { --title-sweep-gold: #ad5000; color: var(--title-sweep-gold); }
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
   .session-title-generating {
     color: inherit;
-    background: linear-gradient(90deg, currentColor 34%, color-mix(in srgb, var(--warning) 88%, var(--brand-accent)) 42% 58%, currentColor 66%) 100% 0 / 300% 100% no-repeat;
+    background: linear-gradient(90deg, currentColor 33%, var(--title-sweep-gold) 40% 60%, currentColor 67%) 100% 0 / 300% 100% no-repeat;
     background-clip: text;
     -webkit-text-fill-color: transparent;
     animation: session-title-sweep 2.3s linear infinite;
@@ -359,9 +364,11 @@ button:disabled { cursor: default; opacity: .45; }
 .user-message-bubble:has(.markdown-body pre, .markdown-body table) { width: 100%; }
 .from-assistant { align-self: flex-start; width: 100%; max-width: 800px; padding: 0; background: transparent; border: 0; border-radius: 0; }
 .message-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; font-size: 12px; color: var(--muted-foreground); margin-bottom: 8px; }
-.message-text { white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-reading); font-size: 15.5px; line-height: 1.92; letter-spacing: .02em; }
+.message-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15.5px; line-height: 1.92; letter-spacing: .02em; }
 .markdown-body { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
-.markdown-body p { margin: 11px 0; } .from-assistant .dialogue-text { color: var(--dialogue-foreground); font-weight: 500; }
+.markdown-body p { margin: 11px 0; }
+:is(.from-assistant, .live-output, .user-message-bubble) > .message-text .dialogue-text { font-family: var(--font-character); }
+.from-assistant .dialogue-text { color: var(--dialogue-foreground); font-weight: 500; }
 .markdown-body :is(h1, h2, h3, h4, h5, h6) { font-weight: 600; line-height: 1.5; margin: 16px 0 9px; color: var(--foreground); }
 .markdown-body h1 { font-size: 1.55em; }
 .markdown-body h2 { font-size: 1.3em; }
@@ -431,7 +438,7 @@ button:disabled { cursor: default; opacity: .45; }
 .composer { flex: none; padding-block: 12px 22px; }
 .composer-shell { border: 1px solid var(--input-border); border-radius: 18px; background: var(--surface); box-shadow: 0 8px 28px -4px rgb(var(--shadow-rgb) / .08), 0 2px 6px rgb(var(--shadow-rgb) / .04), inset 0 1px 0 rgb(255 255 255 / .9); overflow: visible; }
 .composer-shell:focus-within { border-color: var(--primary); }
-.composer textarea { display: block; resize: none; field-sizing: content; min-height: 36px; max-height: 180px; padding: 9px 15px 3px; border: 0; border-radius: 18px 18px 0 0; background: transparent; font-family: var(--font-reading); font-size: 15px; line-height: 1.65; }
+.composer textarea { display: block; resize: none; field-sizing: content; min-height: 36px; max-height: 180px; padding: 9px 15px 3px; border: 0; border-radius: 18px 18px 0 0; background: transparent; font-size: 15px; line-height: 1.65; }
 .composer textarea:focus-visible { outline: none; }
 .composer-shell:has(textarea:focus-visible) { outline: 2px solid var(--primary); outline-offset: -1px; }
 .composer-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 8px 8px; }

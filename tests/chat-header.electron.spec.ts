@@ -78,6 +78,18 @@ test('宽窄窗口均使用单行图标顶栏，会话设置和操作保持可�
     await expect(navigation.getByRole('heading', { name: 'ChatsuPi', exact: true })).toBeVisible()
     await expect(navigation.locator('.navigation-footer').getByRole('button', { name: '全局设置', exact: true })).toBeVisible()
     await expect(navigation.locator('.session-link svg')).toHaveCount(0)
+    const avatarStyle = await entityGroup.locator('.avatar').evaluate((element) => {
+      const { backgroundColor, color, fontFamily } = getComputedStyle(element)
+      return { backgroundColor, color, fontFamily }
+    })
+    const headerAvatar = header.locator('.header-avatar')
+    await expect(headerAvatar).toHaveCSS('background-color', avatarStyle.backgroundColor)
+    await expect(headerAvatar).toHaveCSS('color', avatarStyle.color)
+    await expect(headerAvatar).toHaveCSS('font-family', avatarStyle.fontFamily)
+    const titleFont = await header.getByRole('heading').evaluate((element) => getComputedStyle(element).fontFamily)
+    expect(avatarStyle.fontFamily).not.toBe(titleFont)
+    await expect(header.getByText('旅行规划与行程整理助手', { exact: true })).toHaveCSS('font-family', titleFont)
+    await expect(entityGroup.getByText('旅行规划与行程整理助手', { exact: true })).toHaveCSS('font-family', titleFont)
     const operations = header.getByRole('group', { name: '会话操作', exact: true })
     const settings = header.getByRole('button', { name: '会话设置', exact: true })
     await expect(header.getByRole('button', { name: '切换模型', exact: true, includeHidden: true })).toHaveCount(0)
