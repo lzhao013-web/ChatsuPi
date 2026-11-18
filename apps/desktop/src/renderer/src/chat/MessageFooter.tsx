@@ -22,20 +22,18 @@ export function MessageFooter({ message, attempts, state, send, busy, children }
   const paged = variants.length > 1 && index >= 0
   const locked = busy || state.active.some((run) => run.sessionId === state.session!.id)
   const select = (run: RunSummary) => send({ type: 'message.version', sessionId: state.session!.id, version: state.session!.version, messageId: message.id, runId: run.id })
-  return <footer className={`reply-footer ${paged ? 'has-versions' : ''}`}>
+  const versions = paged && <div className="reply-versions" role="group" aria-label="回复版本" data-testid="reply-versions">
+    <button type="button" className="icon-button" aria-label="上一个回复版本" disabled={locked || index === 0} onClick={() => select(variants[index - 1])}><ChevronLeft size={14} aria-hidden="true" /></button>
+    <span aria-live="polite">{index + 1} / {variants.length}</span>
+    <button type="button" className="icon-button" aria-label="下一个回复版本" disabled={locked || index === variants.length - 1} onClick={() => select(variants[index + 1])}><ChevronRight size={14} aria-hidden="true" /></button>
+  </div>
+  return <footer className="reply-footer">
     <div className="message-info" data-testid="message-info">
       <time className="message-time" dateTime={timestamp} title={fullTime} aria-label={`消息时间：${fullTime}`}>{fullTime}</time>
       {output && <span data-testid="message-output-tokens" title={`当前版本最终模型响应的接口输出用量，包含接口计入的思考 Token${message.edited ? '，保留生成时用量，不按手动编辑后的正文重算' : ''}`}>输出 {output.tokens.toLocaleString('en-US')} Token</span>}
       {output && output.perSecond !== null && <span data-testid="message-output-speed" title="平均输出速度：最终响应输出 Token ÷ 该次模型请求耗时，包含等待和思考，不含工具执行与授权等待">{rateFormat.format(output.perSecond)} Token/s</span>}
     </div>
-    <div className="reply-footer-actions">
-    {paged && <div className="reply-versions" role="group" aria-label="回复版本" data-testid="reply-versions">
-      <button type="button" className="icon-button" aria-label="上一个回复版本" disabled={locked || index === 0} onClick={() => select(variants[index - 1])}><ChevronLeft size={14} aria-hidden="true" /></button>
-      <span aria-live="polite">{index + 1} / {variants.length}</span>
-      <button type="button" className="icon-button" aria-label="下一个回复版本" disabled={locked || index === variants.length - 1} onClick={() => select(variants[index + 1])}><ChevronRight size={14} aria-hidden="true" /></button>
-    </div>}
-    <MessageActions>{children}{attempts.length > 0 && <button type="button" className="icon-button" aria-label="生成记录" title="生成记录与思考全文" aria-haspopup="dialog" onClick={() => setRecordsOpen(true)}><History size={13} aria-hidden="true" /></button>}</MessageActions>
-    </div>
+    <MessageActions versions={versions}>{children}{attempts.length > 0 && <button type="button" className="icon-button" aria-label="生成记录" title="生成记录与思考全文" aria-haspopup="dialog" onClick={() => setRecordsOpen(true)}><History size={13} aria-hidden="true" /></button>}</MessageActions>
     {recordsOpen && <Dialog title="生成记录" closeLabel="关闭生成记录" onClose={() => setRecordsOpen(false)} className="reply-records-dialog">
       {[...attempts].reverse().map((run) => {
         const edited = run.id === message.runId && message.edited ? message.text : message.replyEdits?.[run.id]

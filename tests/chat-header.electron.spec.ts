@@ -138,6 +138,9 @@ test('宽窄窗口均使用单行图标顶栏，会话设置和操作保持可�
       const headerBox = (await header.boundingBox())!
       expect(headerBox.y).toBe(0)
       expect(headerBox.height).toBeLessThanOrEqual(56)
+      expect(headerBox.x + headerBox.width).toBeCloseTo(width, 0)
+      const titleStart = (await header.locator('.chat-title-group').boundingBox())!.x
+      expect(titleStart - headerBox.x).toBeCloseTo(width >= 1200 ? 32 : width >= 760 ? 20 : 12, 0)
       const heading = header.getByRole('heading', { name: '对话 1', exact: true })
       const headingBox = (await heading.boundingBox())!
       expect(await heading.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)

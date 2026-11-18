@@ -163,7 +163,7 @@ test('助手短文、长文、代码与工具共享稳定阅读列，用户气�
     '简短回答。',
     '较长的普通回答限制阅读宽度，另一侧保留留白。'.repeat(12),
     `\`\`\`ts\nconst value = "${'0123456789'.repeat(30)}"\n\`\`\``,
-    '| 第一列 | 第二列 | 第三列 | 第四列 | 第五列 | 第六列 |\n| --- | --- | --- | --- | --- | --- |\n| 内容 | 内容 | 内容 | 内容 | 内容 | 内容 |',
+    '| 第一列 | 第二列 | 第三列 | 第四列 | 第五列 | 第六列 | 第七列 |\n| --- | --- | --- | --- | --- | --- | --- |\n| 内容 | 内容 | 内容 | 内容 | 内容 | 内容 | 内容 |',
   ]) await edit(id, { type: 'message.insert', role: 'assistant', text })
   await page.reload(); await openSession(page, '工具验收会话')
   await page.getByLabel('输入消息').fill('读取 note.txt'); await page.getByRole('button', { name: '发送', exact: true }).click()
@@ -171,14 +171,14 @@ test('助手短文、长文、代码与工具共享稳定阅读列，用户气�
   await expect(page.locator('.from-assistant')).toHaveCount(5)
   const checkWidths = async () => {
     const sizes = await page.locator('.message-list').evaluate((list) => {
-      const style = getComputedStyle(list), left = parseFloat(style.paddingLeft)
+      const column = list.querySelector('.message-column')!.getBoundingClientRect()
       return {
-        available: list.clientWidth - left - parseFloat(style.paddingRight),
-        left: list.getBoundingClientRect().left + list.clientLeft + left,
+        available: column.width,
+        left: column.left,
         assistants: [...list.querySelectorAll('.from-assistant')].map((card) => ({ width: card.getBoundingClientRect().width, left: card.getBoundingClientRect().left, background: getComputedStyle(card).backgroundColor, border: getComputedStyle(card).borderWidth })),
         user: list.querySelector('.from-user')!.getBoundingClientRect().width,
         userRight: list.querySelector('.from-user')!.getBoundingClientRect().right,
-        right: list.getBoundingClientRect().left + list.clientLeft + list.clientWidth - parseFloat(style.paddingRight),
+        right: column.right,
         overflow: list.scrollWidth > list.clientWidth || document.documentElement.scrollWidth > innerWidth,
       }
     })

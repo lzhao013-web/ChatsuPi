@@ -113,7 +113,7 @@ test('聊天与流式内容渲染 Markdown，编辑和再次发送保持原文�
   expect((await load()).session!.messages.find((message) => message.id === assistant.id)?.text).toBe(edited)
 })
 
-test('助手阅读列稳定，用户气泡右对齐收缩，宽窄窗口均不溢出', async () => {
+test('消息列与输入框在聊天区内居中，宽窄窗口均不溢出', async () => {
   hold = false
   await page.getByLabel('输入消息').fill('帮我整理一下今天的安排。')
   await page.getByRole('button', { name: '发送', exact: true }).click()
@@ -133,11 +133,11 @@ test('助手阅读列稳定，用户气泡右对齐收缩，宽窄窗口均不�
     await expect.poll(() => page.evaluate(() => innerWidth)).toBe(width)
   }
   const alignment = async () => {
-    const bounds = await page.locator('.message-list').evaluate((element) => {
-      const box = element.getBoundingClientRect(), style = getComputedStyle(element)
-      const left = box.left + parseFloat(style.paddingLeft)
-      const right = box.left + element.clientWidth - parseFloat(style.paddingRight)
-      return { left, right, width: right - left, overflow: element.scrollWidth > element.clientWidth }
+    const bounds = await page.locator('.message-column').evaluate((element) => {
+      const box = element.getBoundingClientRect(), list = element.parentElement!
+      const panel = list.parentElement!.getBoundingClientRect()
+      const composer = list.parentElement!.querySelector('.composer-shell')!.getBoundingClientRect()
+      return { left: box.left, right: box.right, width: box.width, panelLeft: panel.left, panelWidth: panel.width, viewportWidth: innerWidth, composerLeft: composer.left, composerWidth: composer.width, overflow: list.scrollWidth > list.clientWidth }
     })
     const a = (await assistantCard.boundingBox())!, u = (await userCard.boundingBox())!
     const bubble = (await userCard.getByTestId('user-message-bubble').boundingBox())!, footer = (await userCard.locator('> .reply-footer').boundingBox())!
@@ -146,10 +146,16 @@ test('助手阅读列稳定，用户气泡右对齐收缩，宽窄窗口均不�
     expect(footer.x + footer.width).toBeCloseTo(bounds.right, 0)
     await expect(userCard.getByTestId('user-message-bubble').locator('.message-info, .message-action-menu')).toHaveCount(0)
     expect(Math.abs(a.x - bounds.left)).toBeLessThanOrEqual(1)
+    const gutter = bounds.viewportWidth >= 1200 ? 32 : bounds.viewportWidth >= 760 ? 20 : 12
+    const width = Math.min(1000, bounds.panelWidth - 2 * gutter)
+    const left = bounds.panelLeft + (bounds.panelWidth - width) / 2
+    expect(bounds.left).toBeCloseTo(left, 0)
+    expect(bounds.width).toBeCloseTo(width, 0)
+    expect(bounds.composerLeft).toBeCloseTo(left, 0)
+    expect(bounds.composerWidth).toBeCloseTo(width, 0)
     expect(Math.abs(u.x + u.width - bounds.right)).toBeLessThanOrEqual(1)
     expect(a.width).toBeCloseTo(Math.min(bounds.width, 800), 0)
     expect(u.x - bounds.left).toBeGreaterThanOrEqual(23)
-    expect(bounds.width).toBeLessThanOrEqual(1121)
     expect(a.width).toBeLessThanOrEqual(801)
     expect(u.width).toBeLessThanOrEqual(721)
     expect(bounds.overflow).toBe(false)
@@ -159,7 +165,7 @@ test('助手阅读列稳定，用户气泡右对齐收缩，宽窄窗口均不�
   }
 
   await replace('帮我整理一下今天的安排。', '好的，先把今天要做的事列出来。')
-  for (const width of [1280, 1920, 480]) {
+  for (const width of [1280, 1920, 800, 480]) {
     await resize(width)
     const { u, bounds } = await alignment()
     expect(u.width).toBeLessThan(bounds.width * .85)
@@ -167,10 +173,15 @@ test('助手阅读列稳定，用户气泡右对齐收缩，宽窄窗口均不�
     await captureWindow(app, test.info().outputPath(`message-layout-short-${width}.png`))
   }
 
-  await resize(1280)
+  await resize(1920)
   await page.getByRole('button', { name: '上下文', exact: true }).click()
-  await expect(page.getByRole('complementary', { name: '会话上下文' })).toBeVisible()
-  await alignment()
+  const context = page.getByRole('complementary', { name: '会话上下文' })
+  await expect(context).toBeVisible()
+  for (const width of [1920, 1280]) {
+    await resize(width)
+    const { bounds } = await alignment()
+    expect(bounds.panelLeft + bounds.panelWidth).toBeCloseTo((await context.boundingBox())!.x, 0)
+  }
   await page.getByRole('button', { name: '关闭上下文', exact: true }).click()
 
   const code = `\`\`\`ts\nconst schedule = "${'task-'.repeat(70)}";\n\`\`\``

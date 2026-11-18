@@ -198,6 +198,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
           <section className="chat-panel" aria-label="当前会话">
           {error && <p role="alert" className="error-box mx-4 mt-3">{error}</p>}
           <div ref={scroll} className="message-list" onScroll={() => { const el = scroll.current!; follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 72 }}>
+          <div className="message-column">
             {!rows.length && <div className="empty-conversation"><Sparkles size={28} /><h3>开始这一段对话</h3><p>模块提供默认内容，你决定实际发送什么。</p><button className="text-button" onClick={() => setEditor({ kind: 'entity', entity: entity! })}>编辑指令与资料</button></div>}
             {rows.map(({ id, message, attempts, detached }) => {
               if (!message) return <article key={id} className="message-card from-assistant execution-message" aria-label="助手执行记录" data-testid="execution-message" data-reply-id={id}>
@@ -247,9 +248,10 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
             })}
             {state.runs[0]?.replyId === null && outcome([state.runs[0]])}
           </div>
+          </div>
           <footer className="composer">
             <div className="composer-shell">
-            <textarea aria-label="输入消息" rows={2} placeholder="输入消息，Enter 提交，Shift+Enter 换行" value={draft}
+            <textarea aria-label="输入消息" aria-description="Enter 提交，Shift+Enter 换行" title="Enter 提交，Shift+Enter 换行" rows={1} placeholder="输入消息…" value={draft}
               onChange={(event) => setDrafts({ ...drafts, [session.id]: event.target.value })}
               onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }}
               onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && !composing.current) {
@@ -266,7 +268,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
                   onChange={(modelProfileId) => send({ type: 'session.settings', sessionId: session.id, version: session.version, settings: { ...session.settings, modelProfileId } })} />
                 {active
                   ? <Button disabled={busy} onClick={() => send({ type: 'stop', sessionId: session.id, runId: active.runId })}><Square size={12} />停止生成</Button>
-                  : <Button disabled={busy || !!editor || !canConnect} aria-describedby={!canConnect ? modelBlockerId : undefined} onClick={() => void submit()}>{hasDraft ? <><Send size={12} />发送</> : <><Sparkles size={12} />生成回复</>}</Button>}
+                  : <Button disabled={busy || !!editor || !canConnect} title="Enter 提交，Shift+Enter 换行" aria-describedby={!canConnect ? modelBlockerId : undefined} onClick={() => void submit()}>{hasDraft ? <><Send size={12} />发送</> : <><Sparkles size={12} />生成回复</>}</Button>}
               </div>
             </div>
             </div>

@@ -17,8 +17,8 @@ let profile: string, app: ElectronApplication, page: Page
 let server: ReturnType<typeof createServer>, endpoint: string
 let mode: 'success' | 'hold' | 'failure' | 'silent' | 'partial-failure'
 let requests: { body: { messages: { role: string; content: string }[] }; authorization: string | undefined }[]
-let held: Set<ServerResponse>, replyText: string, replyTokens: number | undefined
-const packet = (content: string, finish: string | null) => `data: ${JSON.stringify({ id: 'chat', object: 'chat.completion.chunk', created: 1, model: 'test-model', choices: [{ index: 0, delta: { role: 'assistant', content }, finish_reason: finish }], ...(finish && replyTokens !== undefined ? { usage: { prompt_tokens: 10, completion_tokens: replyTokens, total_tokens: 10 + replyTokens } } : {}) })}\n\n`
+let held: Set<ServerResponse>, replyText: string, replyThinking: string, replyTokens: number | undefined
+const packet = (content: string, finish: string | null) => `data: ${JSON.stringify({ id: 'chat', object: 'chat.completion.chunk', created: 1, model: 'test-model', choices: [{ index: 0, delta: { role: 'assistant', content, ...(content && replyThinking ? { reasoning_content: replyThinking } : {}) }, finish_reason: finish }], ...(finish && replyTokens !== undefined ? { usage: { prompt_tokens: 10, completion_tokens: replyTokens, total_tokens: 10 + replyTokens } } : {}) })}\n\n`
 
 async function launch() {
   const env: Record<string, string> = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined))
@@ -70,7 +70,7 @@ async function sendAndWait(id: string, text: string) {
 }
 
 test.beforeEach(async () => {
-  profile = await mkdtemp(join(tmpdir(), 'chatsupi-chat-')); held = new Set(); requests = []; mode = 'success'; replyText = '测试助手的回复'; replyTokens = undefined
+  profile = await mkdtemp(join(tmpdir(), 'chatsupi-chat-')); held = new Set(); requests = []; mode = 'success'; replyText = '测试助手的回复'; replyThinking = ''; replyTokens = undefined
   server = createServer(async (request, response) => {
     const parts: Buffer[] = []; for await (const part of request) parts.push(Buffer.from(part))
     requests.push({ body: JSON.parse(Buffer.concat(parts).toString()), authorization: request.headers.authorization })
@@ -212,6 +212,16 @@ test('消息操作与底部信息默认隐藏、悬停淡显且尺寸不变，�
   await expect(time).toBeHidden()
   await expect(userTime).toHaveText(/\d{4}.*\d{2}:\d{2}:\d{2}/)
   await expect(userTime).toBeVisible()
+  const expectUserActionsClear = async () => {
+    const bubble = (await userBubble.boundingBox())!
+    const actions = (await messages.first().locator('.message-actions').boundingBox())!
+    const time = (await userTime.boundingBox())!
+    const next = (await reply.boundingBox())!
+    expect(actions.y).toBeGreaterThanOrEqual(bubble.y + bubble.height)
+    expect(actions.y + actions.height).toBeLessThanOrEqual(next.y)
+    expect(actions.x >= time.x + time.width || actions.y >= time.y + time.height || time.y >= actions.y + actions.height).toBe(true)
+  }
+  await expectUserActionsClear()
   await captureWindow(app, test.info().outputPath('message-time-user-hover.png'))
   await reply.hover()
   await expect(toolbar).toHaveCSS('opacity', '1')
@@ -229,7 +239,7 @@ test('消息操作与底部信息默认隐藏、悬停淡显且尺寸不变，�
   expect(await messages.first().boundingBox()).toEqual(userBounds)
   expect(await userBubble.boundingBox()).toEqual(bubbleBounds)
   const toolbarBounds = (await toolbar.boundingBox())!
-  expect(toolbarBounds.y).toBeGreaterThanOrEqual(56)
+  expect(toolbarBounds.y).toBeGreaterThanOrEqual(body.y + body.height)
   expect(toolbarBounds.x + toolbarBounds.width).toBeLessThanOrEqual(1280)
   await captureWindow(app, test.info().outputPath('message-actions-hover.png'))
   await trigger.click()
@@ -312,6 +322,7 @@ test('消息操作与底部信息默认隐藏、悬停淡显且尺寸不变，�
   await messages.first().getByRole('button', { name: '消息操作', exact: true }).click()
   await expect(messages.first().locator('.message-actions')).toHaveCSS('opacity', '1')
   await expect(userTime).toBeVisible()
+  await expectUserActionsClear()
   const touchBubble = (await userBubble.boundingBox())!, touchFooter = (await messages.first().locator('> .reply-footer').boundingBox())!
   expect(touchFooter.y).toBeGreaterThanOrEqual(touchBubble.y + touchBubble.height)
   expect(touchFooter.x + touchFooter.width).toBeCloseTo(touchBubble.x + touchBubble.width, 0)
@@ -321,6 +332,75 @@ test('消息操作与底部信息默认隐藏、悬停淡显且尺寸不变，�
   await captureWindow(app, test.info().outputPath('message-time-user-touch.png'))
   await page.getByLabel('输入消息').click()
   await touch.send('Emulation.setTouchEmulationEnabled', { enabled: false }); await touch.detach()
+})
+
+test('紧凑对话保留思考顺序，输入框随草稿增高且会话切换后恢复', async () => {
+  await configureModel(page, connection())
+  const result = await command({ type: 'entity.create', presetId: 'rp', name: 'Liang' })
+  if (result.kind !== 'entity') throw new Error('没有实体')
+  const entity = (await load()).entities.find((item) => item.id === result.id)!
+  entity.instances[0].config.opening = '收起地图，往旁边挪了挪：“坐会儿吧，风挺舒服的。”'
+  await command({ type: 'entity.save', ...entity, confirmedRemovedIds: [], confirmedSessionIds: [] })
+  const created = await command({ type: 'session.create', entityId: entity.id, title: '去山顶看星星' })
+  if (created.kind !== 'session') throw new Error('没有会话')
+  await page.reload(); await openSession(page, '去山顶看星星')
+  const input = page.getByLabel('输入消息')
+  await expect(input).toHaveAttribute('placeholder', '输入消息…')
+  await expect(input).toHaveAttribute('title', 'Enter 提交，Shift+Enter 换行')
+  const emptyHeight = (await input.boundingBox())!.height
+  expect(emptyHeight).toBeLessThanOrEqual(40)
+  replyThinking = '根据当前对话继续回应。'; replyTokens = 86
+  for (const [question, answer] of [
+    ['你想去哪里呢', '望着远处的山路：“想去北边那个湖边小镇。听说日落很漂亮……不过，你去哪儿，我就去哪儿。”'],
+    ['那去火星吧', '愣了一下，认真想了想：“火星啊……有点远，得先攒够船票。”顿了顿，嘴角翘起，“不过在那之前，我们可以先去山顶看星星。要一起吗？”'],
+  ]) {
+    replyText = answer
+    await input.fill(question); await page.getByRole('button', { name: '发送', exact: true }).click()
+    await expect(page.getByRole('button', { name: '生成回复', exact: true })).toBeEnabled()
+  }
+  await expect(page.getByTestId('chat-message')).toHaveCount(5)
+  await expect(page.locator('.message-list .avatar, .message-list .message-meta')).toHaveCount(0)
+  for (const card of await page.locator('.from-assistant:has(.thinking-panel)').all()) {
+    const layout = await card.evaluate((element) => {
+      const thinking = element.querySelector('.thinking-panel')!, body = element.querySelector(':scope > .markdown-body')!
+      const footer = element.previousElementSibling!.querySelector('.reply-footer')!.getBoundingClientRect()
+      return { ordered: !!(thinking.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING), gap: element.getBoundingClientRect().top - footer.bottom }
+    })
+    expect(layout.ordered).toBe(true)
+    expect(layout.gap).toBeGreaterThanOrEqual(0)
+    expect(layout.gap).toBeLessThanOrEqual(24)
+    await expect(card.locator('.thinking-toggle')).toHaveAttribute('aria-expanded', 'false')
+  }
+  await page.getByRole('heading', { name: 'ChatsuPi', exact: true }).hover()
+  await input.blur()
+  await captureWindow(app, test.info().outputPath('compact-rp-workspace.png'))
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(480, 640))
+  await expect.poll(() => page.evaluate(() => innerWidth)).toBe(480)
+  const firstReply = page.locator('.from-assistant:has(.thinking-panel)').first()
+  await firstReply.hover()
+  await expect(firstReply.getByTestId('message-info')).toHaveCSS('opacity', '1')
+  const footer = (await firstReply.locator('> .reply-footer').boundingBox())!
+  const next = (await page.getByTestId('chat-message').nth(3).boundingBox())!
+  expect(footer.y + footer.height).toBeLessThanOrEqual(next.y)
+  await captureWindow(app, test.info().outputPath('compact-rp-workspace-480.png'))
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1280, 840))
+  await expect.poll(() => page.evaluate(() => innerWidth)).toBe(1280)
+  const draft = Array.from({ length: 20 }, (_, index) => `第 ${index + 1} 行草稿`).join('\n')
+  await input.fill(draft)
+  const tallHeight = (await input.boundingBox())!.height
+  expect(tallHeight).toBeGreaterThan(emptyHeight)
+  expect(tallHeight).toBeLessThanOrEqual(180)
+  expect(await input.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true)
+  await page.getByRole('button', { name: '新建会话', exact: true }).click()
+  await expect(input).toHaveValue('')
+  expect((await input.boundingBox())!.height).toBe(emptyHeight)
+  await openSession(page, '去山顶看星星')
+  await expect(input).toHaveValue(draft)
+  expect((await input.boundingBox())!.height).toBe(tallHeight)
+  await input.fill(''); await input.press('Shift+Enter')
+  await expect(input).toHaveValue('\n')
+  await expect(page.getByRole('button', { name: '生成回复', exact: true })).toBeEnabled()
+  expect(requests).toHaveLength(2)
 })
 
 test('普通消息省略身份行，手动来源、用途变化和状态提示仍然可辨认', async () => {
@@ -421,6 +501,11 @@ test('酒馆式回复在底部切换真实版本，编辑、上下文和失败�
   expect((await card.boundingBox())!.width).toBeCloseTo(shortColumn.width, 0)
   expect((await card.getByRole('button', { name: '消息操作', exact: true }).boundingBox())!.x).toBeCloseTo(singleMenu.x, 0)
   const pager = (await card.getByTestId('reply-versions').boundingBox())!
+  expect(pager.x + pager.width).toBeLessThanOrEqual(singleMenu.x)
+  expect(pager.x + pager.width + 4).toBeCloseTo(singleMenu.x, 0)
+  const pagedBody = (await card.locator('> .markdown-body').boundingBox())!
+  expect(pager.y).toBeGreaterThanOrEqual(pagedBody.y + pagedBody.height)
+  expect(pager.y).toBeLessThanOrEqual(pagedBody.y + pagedBody.height + 8)
   expect(await card.evaluate((element) => element.firstElementChild?.classList.contains('markdown-body'))).toBe(true)
   const completed = await load(current.id), [first, second] = completed.executions
   expect(initialTime).toBe(first.createdAt)
