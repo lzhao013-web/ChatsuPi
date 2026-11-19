@@ -37,6 +37,9 @@ export class ToolStore {
   grant(sessionId: string, grant: ToolGrant): void {
     this.db.prepare('INSERT OR IGNORE INTO tool_grants VALUES (?, ?, ?, ?)').run(sessionId, grant.key, grant.scope, grant.instanceId)
   }
+  revokeGrant(sessionId: string, key: string, scope: string): void {
+    this.db.prepare('DELETE FROM tool_grants WHERE session_id = ? AND key = ? AND scope = ?').run(sessionId, key, scope)
+  }
   revoke(sessionId: string, instanceId?: string): void {
     if (instanceId) this.db.prepare('DELETE FROM tool_grants WHERE session_id = ? AND instance_id = ?').run(sessionId, instanceId)
     else this.db.prepare('DELETE FROM tool_grants WHERE session_id = ?').run(sessionId)

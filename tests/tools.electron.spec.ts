@@ -932,3 +932,84 @@ for (const action of ['stop', 'revoke', 'deny'] as const) test(`配置文件损�
   expect(state.toolCalls[0].status).toBe(action === 'deny' ? 'denied' : 'cancelled')
   expect(state.toolCalls[0].result).not.toContain('合成工具资料')
 })
+
+
+test('工具与授权弹窗支持明细展示、单条撤销、待授权直审、设置快捷跳转，历史请求与生成记录清晰可读', async () => {
+  const { id } = await setup()
+  const state0 = await load(id)
+  const entity = state0.entities.find((item) => item.id === state0.session!.entityId)!
+  const webInstance = { instanceId: randomUUID(), moduleId: 'web-tools', name: 'Web 工具', configVersion: 1, config: { provider: 'tavily', search: true, fetch: true }, enabled: true }
+  await command({ type: 'entity.save', ...entity, instances: [...entity.instances, webInstance], confirmedRemovedIds: [], confirmedSessionIds: [] })
+  await edit(id, { type: 'module.include', instanceId: webInstance.instanceId })
+
+  // 先产生两次不同的已记住授权（读取 + 列出目录）
+  responsePlan = ['tool', 'answer']
+  const first = await runWithApproval(id, true)
+  expect(first.toolGrants).toHaveLength(1)
+
+  // 通过界面验证：已保存授权明细、单条撤销、工具未配置快捷跳转、以及生成记录与历史请求检查器
+  await page.reload()
+  await openSession(page, '工具验收会话')
+
+  // 1. 生成记录弹窗：顶部总览、状态徽章、Token/耗时与关闭页脚
+  const replyCard = page.getByTestId('chat-message').last()
+  await replyCard.hover()
+  await replyCard.getByRole('button', { name: '消息操作', exact: true }).click()
+  await replyCard.getByRole('button', { name: '生成记录', exact: true }).click()
+  const recordsDialog = page.getByRole('dialog', { name: '生成记录', exact: true })
+  await expect(recordsDialog).toContainText('共 1 次尝试')
+  await expect(recordsDialog).toContainText('当前采用')
+  await captureWindow(app, test.info().outputPath('generation-records-polished.png'))
+  await recordsDialog.getByRole('button', { name: '关闭', exact: true }).click()
+  await expect(recordsDialog).toHaveCount(0)
+
+  // 2. 历史请求弹窗：状态筛选、去裸 UUID、请求摘要头与复制按钮
+  await page.getByRole('button', { name: '更多会话操作', exact: true }).click()
+  await page.getByRole('button', { name: '历史请求', exact: true }).click()
+  const historyDialog = page.getByRole('dialog', { name: '历史请求 · 只读', exact: true })
+  await expect(historyDialog.getByTestId('request-run')).toHaveCount(1)
+  await historyDialog.getByText('实际请求字段 #1').click()
+  await expect(historyDialog.getByRole('button', { name: '复制 JSON', exact: true }).first()).toBeVisible()
+  await captureWindow(app, test.info().outputPath('request-history-polished.png'))
+  await historyDialog.getByRole('button', { name: '未成功或异常（0）', exact: true }).click()
+  await expect(historyDialog).toContainText('当前筛选条件下没有运行记录。')
+  await historyDialog.getByRole('button', { name: '关闭', exact: true }).click()
+  await expect(historyDialog).toHaveCount(0)
+
+  // 3. 工具与授权弹窗：授权明细展示、单条撤销、以及 Web 工具未配置快捷跳转全局设置
+  await openContextTools()
+  const toolDialog = page.getByRole('dialog', { name: '会话工具与记录', exact: true })
+  const grantRow = toolDialog.getByTestId('tool-grant')
+  await expect(grantRow).toHaveCount(1)
+  await expect(grantRow).toContainText('读取文本文件')
+  await expect(grantRow).toContainText(directory)
+  await captureWindow(app, test.info().outputPath('tools-grants-polished.png'))
+
+  // 单条撤销后授权归零，再发起读取会重新要求授权
+  await grantRow.getByRole('button', { name: /^撤销授权：/ }).click()
+  await expect(toolDialog.getByTestId('tool-grant')).toHaveCount(0)
+  expect((await load(id)).toolGrants).toHaveLength(0)
+
+  // 快捷跳转到网络工具全局设置
+  await toolDialog.getByRole('button', { name: '前往网络工具设置', exact: true }).click()
+  const globalDialog = page.getByRole('dialog', { name: '全局设置', exact: true })
+  await expect(globalDialog).toBeVisible()
+  await expect(globalDialog.getByLabel('搜索 API Key', { exact: true })).toBeVisible()
+  await globalDialog.getByRole('button', { name: '关闭编辑器', exact: true }).click()
+
+  // 撤销单条授权后，下一次读取确实会重新弹出实时审批卡，并且可在「会话工具与记录」顶部待授权区直接审批
+  responsePlan = ['tool', 'answer']
+  const rerun = await edit(id, { type: 'generate' })
+  if (rerun.kind !== 'run') throw new Error('没有运行')
+  await waiting(id)
+  await contextTools().click()
+  const approvalDialog = page.getByRole('dialog', { name: '会话工具与记录', exact: true })
+  const pendingSection = approvalDialog.getByRole('region', { name: '等待授权的工具请求', exact: true })
+  await expect(pendingSection).toBeVisible()
+  await expect(pendingSection).toContainText('需要你授权执行：读取文本文件')
+  await captureWindow(app, test.info().outputPath('tools-pending-approval.png'))
+  await pendingSection.getByRole('button', { name: '允许这次调用', exact: true }).click()
+  await finish(id, rerun.id)
+  await expect(approvalDialog.getByRole('region', { name: '等待授权的工具请求', exact: true })).toHaveCount(0)
+  await approvalDialog.getByRole('button', { name: '关闭', exact: true }).click()
+})

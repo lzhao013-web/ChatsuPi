@@ -9,7 +9,8 @@ function fixture() {
   const db = new DatabaseSync(':memory:')
   db.exec(`CREATE TABLE chat_runs (id TEXT PRIMARY KEY, session_id TEXT, reply_id TEXT, retried_run_id TEXT);
     CREATE TABLE tool_groups (id TEXT PRIMARY KEY, session_id TEXT, json TEXT);
-    CREATE TABLE tool_calls (run_id TEXT, call_id TEXT, json TEXT, PRIMARY KEY(run_id, call_id));`)
+    CREATE TABLE tool_calls (run_id TEXT, call_id TEXT, json TEXT, PRIMARY KEY(run_id, call_id));
+    CREATE TABLE tool_grants (session_id TEXT, key TEXT, scope TEXT, instance_id TEXT, PRIMARY KEY(session_id, key, scope));`)
   const store = new ToolStore(db as unknown as Database.Database)
   const add = (id: string, replyId: string | null, beforeMessageId: string | null, sessionId = 'session') => {
     db.prepare('INSERT INTO chat_runs VALUES (?, ?, ?, NULL)').run(id, sessionId, replyId)
@@ -85,6 +86,29 @@ describe('工具上下文历史的排除和删除', () => {
       expect(store.groups('session')).toEqual([group])
       store.deleteGroup('session', group.id)
       expect(() => store.deleteGroup('session', group.id)).toThrow('工具历史不属于此会话或已删除')
+    } finally { db.close() }
+  })
+
+  it('单条撤销只移除指定会话、工具与范围的授权，不影响同会话其他授权或别的会话', () => {
+    const { db, store } = fixture()
+    try {
+      const keyA = 'a'.repeat(64)
+      const keyB = 'b'.repeat(64)
+      store.grant('session', { key: keyA, scope: 'D:/work', instanceId: 'inst-1' })
+      store.grant('session', { key: keyA, scope: 'D:/other', instanceId: 'inst-1' })
+      store.grant('session', { key: keyB, scope: 'D:/work', instanceId: 'inst-1' })
+      store.grant('other', { key: keyA, scope: 'D:/work', instanceId: 'inst-1' })
+
+      store.revokeGrant('session', keyA, 'D:/work')
+      expect(store.grants('session')).toEqual([
+        { key: keyA, scope: 'D:/other', instanceId: 'inst-1' },
+        { key: keyB, scope: 'D:/work', instanceId: 'inst-1' },
+      ])
+      expect(store.grants('other')).toEqual([{ key: keyA, scope: 'D:/work', instanceId: 'inst-1' }])
+
+      store.revoke('session')
+      expect(store.grants('session')).toEqual([])
+      expect(store.grants('other')).toHaveLength(1)
     } finally { db.close() }
   })
 })

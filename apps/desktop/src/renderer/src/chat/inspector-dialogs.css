@@ -1,0 +1,109 @@
+/* 工具与授权、历史请求、生成记录检查器及实时审批卡片样式 */
+
+/* ── 弹窗尺寸与通用页脚 ── */
+.app-dialog.tools-dialog { width: min(820px, calc(100vw - 32px)); }
+.app-dialog.request-history-dialog { width: min(860px, calc(100vw - 32px)); }
+.inspector-dialog-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; width: 100%; }
+.inspector-stack { display: flex; flex-direction: column; gap: 12px; }
+.inspector-empty { padding: 14px 16px; border: 1px dashed var(--border); border-radius: 11px; color: var(--muted-foreground); font-size: 13px; text-align: center; }
+
+/* ── 顶部标签栏与筛选栏 ── */
+.inspector-tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; margin-bottom: 16px; border: 1px solid var(--border); border-radius: 11px; background: var(--surface-muted); }
+.inspector-tab { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 8px; font-size: 13px; color: var(--muted-foreground); transition: background-color .15s ease, color .15s ease; }
+.inspector-tab:hover { color: var(--foreground); }
+.inspector-tab.is-active { background: var(--surface); color: var(--foreground); font-weight: 600; box-shadow: 0 1px 2px rgb(var(--shadow-rgb) / .08); }
+.inspector-tab:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.inspector-tab-count { display: inline-flex; align-items: center; padding: 0 6px; border-radius: 999px; background: var(--surface-muted); color: var(--muted-foreground); font-size: 11px; font-variant-numeric: tabular-nums; }
+.inspector-tab.is-active .inspector-tab-count { background: var(--primary-soft); color: var(--primary-soft-foreground); }
+
+.inspector-filter-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.inspector-filter-chip { padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--muted-foreground); font-size: 12px; }
+.inspector-filter-chip:hover { border-color: var(--accent-border); color: var(--foreground); }
+.inspector-filter-chip.is-active { border-color: var(--accent-border); background: var(--primary-soft); color: var(--primary-soft-foreground); font-weight: 600; }
+.inspector-filter-chip:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+/* ── 统一状态徽章 ── */
+.inspector-pill { display: inline-flex; align-items: center; padding: 1px 7px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--muted-foreground); font-size: 11px; line-height: 1.5; white-space: nowrap; }
+.inspector-pill.is-accent { border-color: var(--accent-border); background: var(--primary-soft); color: var(--primary-soft-foreground); font-weight: 500; }
+.inspector-pill.is-success { border-color: rgb(63 118 82 / .28); background: rgb(232 244 236); color: var(--success); font-weight: 500; }
+.inspector-pill.is-warning { border-color: var(--warning-border); background: var(--warning-soft); color: var(--warning); font-weight: 500; }
+.inspector-pill.is-danger { border-color: var(--danger-border); background: var(--danger-soft); color: var(--danger); font-weight: 500; }
+.inspector-pill.is-muted { border-color: transparent; background: var(--surface-muted); color: var(--muted-foreground); }
+.inspector-pill.is-mono { font-variant-numeric: tabular-nums; }
+
+/* ── 通用分区与卡片 ── */
+.inspector-section { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.inspector-alert-section { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--warning-border); border-radius: 12px; background: var(--warning-soft); }
+.inspector-section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+.inspector-section-head h3 { margin: 0; font-size: 14px; font-weight: 600; color: var(--foreground); }
+.inspector-card { padding: 13px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.inspector-card.is-adopted { border-color: var(--accent-border); box-shadow: inset 3px 0 0 var(--brand-accent); }
+.inspector-card.is-excluded { border-style: dashed; background: var(--surface-muted); }
+.inspector-card.has-issue { border-color: var(--danger-border); }
+.inspector-card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+
+/* ── 折叠代码块与复制栏 ── */
+.inspector-disclosure { border: 1px solid var(--border); border-radius: 9px; padding: 8px 10px; background: var(--surface-muted); }
+.inspector-disclosure > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 12.5px; font-weight: 500; color: var(--primary); cursor: pointer; list-style: none; }
+.inspector-disclosure > summary::-webkit-details-marker { display: none; }
+.inspector-disclosure > summary::before { content: '▸'; font-size: 11px; color: var(--muted-foreground); transition: transform .15s ease; }
+.inspector-disclosure[open] > summary::before { transform: rotate(90deg); }
+.inspector-disclosure > pre { margin-top: 8px; max-height: 280px; overflow: auto; }
+.inspector-summary-meta { margin-left: auto; font-size: 11px; font-weight: 400; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.inspector-code-toolbar { display: flex; justify-content: flex-end; margin-top: 6px; }
+.inspector-copy-button { min-height: 26px; padding: 3px 8px; font-size: 11.5px; gap: 4px; }
+
+/* ── 工具授权明细列表 ── */
+.tool-grant-list { display: flex; flex-direction: column; gap: 8px; list-style: none; padding: 0; margin: 0; }
+.tool-grant-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 9px 11px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-muted); }
+.tool-grant-info { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 3px; }
+.tool-grant-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; color: var(--foreground); }
+.tool-grant-scope { font-size: 12px; color: var(--muted-foreground); font-family: Consolas, 'Cascadia Code', monospace; overflow-wrap: anywhere; }
+.tool-grant-revoke { flex: none; min-height: 28px; padding: 4px 10px; font-size: 12px; color: var(--danger); }
+.tool-grant-revoke:hover:not(:disabled) { background: var(--danger-soft); color: var(--danger); }
+
+/* ── 工具模块卡片与开关列表 ── */
+.tools-effective-summary { padding: 8px 11px; border-radius: 9px; background: var(--surface-muted); color: var(--foreground); font-size: 12.5px; line-height: 1.5; }
+.tool-module-card { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 11px; background: var(--surface-panel); }
+.tool-module-card.is-unincluded { border-style: dashed; background: var(--surface-muted); }
+.tool-module-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+.tool-module-title { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; font-size: 14px; }
+.tool-module-state { display: inline-flex; flex-direction: row; align-items: center; gap: 8px; font-size: 12px; color: var(--muted-foreground); }
+.tool-module-state > span { white-space: nowrap; }
+.tool-module-state > select { width: auto; min-width: 170px; padding: 5px 8px; font-size: 12.5px; }
+.tool-issue-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 8px 11px; border: 1px solid var(--warning-border); border-radius: 9px; background: var(--warning-soft); color: var(--warning); font-size: 12.5px; }
+.tool-issue-copy { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; }
+.tool-issue-copy > svg { flex: none; }
+.tool-issue-action { flex: none; min-height: 28px; padding: 4px 10px; font-size: 12px; gap: 4px; }
+.tool-toggle-list { display: flex; flex-direction: column; gap: 6px; }
+.tool-toggle-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; align-items: center; padding: 8px 10px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); }
+.tool-toggle-row.is-disabled { background: var(--surface-muted); }
+.tool-toggle-row.has-issue { border-color: var(--warning-border); }
+.tool-toggle-check { min-width: 0; align-items: flex-start; }
+.tool-toggle-check > input[type='checkbox'] { margin-top: 3px; }
+.tool-toggle-copy { min-width: 0; overflow-wrap: anywhere; }
+.tool-toggle-issue { font-size: 12px; color: var(--warning); font-weight: 400; }
+.tool-toggle-desc { grid-column: 1 / -1; margin: 2px 0 0 24px; font-size: 12px; color: var(--muted-foreground); line-height: 1.55; }
+.tool-history-delete { min-height: 30px; padding: 4px 10px; font-size: 12px; gap: 5px; }
+
+/* ── 聊天内与弹窗内的实时工具审批卡 ── */
+.tool-approval-card { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; padding: 12px 13px; border: 1px solid var(--warning-border); border-radius: 10px; background: var(--warning-soft); }
+.tool-approval-head { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--warning); }
+.tool-approval-head > svg { flex: none; }
+.tool-approval-meta { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border: 1px solid rgb(195 165 115 / .34); border-radius: 8px; background: var(--surface); font-size: 12.5px; color: var(--foreground); }
+.tool-approval-target, .tool-approval-scope { margin: 0; font-family: Consolas, 'Cascadia Code', monospace; font-size: 12px; line-height: 1.55; }
+.tool-approval-remember { margin: 2px 0; font-size: 12.5px; }
+.tool-approval-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* ── 生成记录弹窗与单次尝试头 ── */
+.records-overview { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 14px; }
+.reply-record { padding: 13px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.reply-record.is-adopted { border-color: var(--accent-border); box-shadow: inset 3px 0 0 var(--brand-accent); }
+.reply-record-index { font-size: 11px; font-weight: 600; color: var(--muted-foreground); margin-bottom: 6px; }
+.attempt-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-bottom: 4px; }
+.attempt-summary-line { margin-bottom: 6px; }
+
+@media (max-width: 600px) {
+  .tool-module-state { width: 100%; justify-content: space-between; }
+  .tool-module-state > select { flex: 1; min-width: 0; }
+}

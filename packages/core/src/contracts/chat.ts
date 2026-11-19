@@ -159,7 +159,7 @@ export const chatCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('stop'), sessionId: id, runId: id }).strict(),
   z.object({ type: z.literal('tool.approve'), sessionId: id, runId: id, callId: z.string().min(1).max(256), allow: z.boolean(), remember: z.boolean() }).strict(),
   z.object({ type: z.literal('tool.state'), ...sessionTarget, key: z.string().length(64), enabled: z.boolean() }).strict(),
-  z.object({ type: z.literal('tool.revoke'), sessionId: id }).strict(),
+  z.object({ type: z.literal('tool.revoke'), sessionId: id, grant: z.object({ key: z.string().length(64), scope: z.string().min(1).max(4096) }).strict().optional() }).strict(),
   z.object({ type: z.literal('tool.group'), ...sessionTarget, groupId: id, enabled: z.boolean(), beforeMessageId: id.nullable() }).strict(),
   z.object({ type: z.literal('tool.group.delete'), ...sessionTarget, groupId: id }).strict(),
   z.object({ type: z.literal('search.key'), provider: z.enum(['tavily', 'exa']), key: z.string().trim().max(4096) }).strict(),

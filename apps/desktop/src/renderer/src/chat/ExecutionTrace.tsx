@@ -1,18 +1,47 @@
 import { useId, useState } from 'react'
-import { ChevronRight } from 'lucide-react'
+import { ChevronRight, ShieldAlert } from 'lucide-react'
 import type { ChatCommand, ChatState, RunProgress, RunStep, RunSummary, ToolCallRecord } from '@chatsupi/core/chat-contracts'
 import { Button } from '../components/ui/button'
 import { activitySummary, callSummary, replyThoughts, runStatusNames, toolActivityTimeline, toolCallSummary, toolResultText, triggerNames } from './transcript'
 import { GenerationStatus, ThinkingPanel } from './GenerationStatus'
 import { MarkdownContent } from './MarkdownContent'
+import './inspector-dialogs.css'
 
 type Actions = { state: ChatState; send: (command: ChatCommand) => void; busy: boolean }
 const statuses = { awaiting: '等待授权', executing: '执行中', succeeded: '成功', failed: '失败', denied: '已拒绝', cancelled: '已取消', unknown: '结果未知，需核实' }
+export const runStatusTones: Record<RunSummary['status'], string> = {
+  running: 'is-accent',
+  succeeded: 'is-success',
+  failed: 'is-danger',
+  cancelled: 'is-muted',
+  interrupted: 'is-warning',
+}
 function toolIssue(calls: ToolCallRecord[]) {
   return calls.some((call) => call.status === 'unknown') ? '需核实'
     : calls.some((call) => call.status === 'failed') ? '工具失败' : calls.some((call) => call.status === 'denied') ? '已拒绝' : null
 }
-function ToolCard({ call, state, send, busy }: Actions & { call: ToolCallRecord }) {
+function formatAttemptMetrics(steps: RunStep[]): string | null {
+  let output = 0
+  let durationMs = 0
+  let latestInput = 0
+  let hasUsage = false
+  for (const step of steps) {
+    if (step.usage) {
+      hasUsage = true
+      output += step.usage.output
+      if (step.usage.input > 0) latestInput = step.usage.input
+    }
+    if (typeof step.requestDurationMs === 'number' && step.requestDurationMs > 0) durationMs += step.requestDurationMs
+  }
+  const parts: string[] = []
+  if (hasUsage) {
+    parts.push(latestInput > 0 ? `输入 ${latestInput.toLocaleString('en-US')} · 输出 ${output.toLocaleString('en-US')} Token` : `输出 ${output.toLocaleString('en-US')} Token`)
+  }
+  if (durationMs > 0) parts.push(durationMs < 100 ? '<0.1s' : `${(durationMs / 1000).toFixed(1)}s`)
+  return parts.length ? parts.join(' · ') : null
+}
+
+export function ToolCard({ call, state, send, busy }: Actions & { call: ToolCallRecord }) {
   const [remember, setRemember] = useState(false)
   const [choice, setChoice] = useState<boolean | null>(null)
   const active = state.active.some((run) => run.runId === call.runId)
@@ -26,11 +55,19 @@ function ToolCard({ call, state, send, busy }: Actions & { call: ToolCallRecord 
       <summary className="tool-heading" onClick={(event) => { event.preventDefault(); setChoice(!expanded) }}><ChevronRight size={12} aria-hidden="true" /><strong>{call.tool?.label ?? call.name}</strong>
         {summary && <span className="tool-target" title={summary}>{summary}</span>}<span className="tool-status">{statuses[call.status]}</span></summary>
       {needsApproval ? <>
-        <div className="tool-approval">
-          <p className="warning-box break-words">访问范围：{call.scope}</p><p className="hint mt-2">只批准此工具请求。停止不能撤销已发生的读取、传输或费用。</p>
-          <label className="check-label my-2"><input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} />记住本会话相同工具、配置与范围的授权</label>
-          <div className="flex flex-wrap gap-2"><Button disabled={busy} onClick={() => send({ type: 'tool.approve', sessionId: state.session!.id, runId: call.runId, callId: call.callId, allow: true, remember })}>允许这次调用</Button>
-            <Button className="secondary-button" disabled={busy} onClick={() => send({ type: 'tool.approve', sessionId: state.session!.id, runId: call.runId, callId: call.callId, allow: false, remember: false })}>拒绝调用</Button></div>
+        <div className="tool-approval tool-approval-card">
+          <div className="tool-approval-head">
+            <ShieldAlert size={15} aria-hidden="true" />
+            <strong>需要你授权执行：{call.tool?.label ?? call.name}</strong>
+          </div>
+          <div className="tool-approval-meta">
+            {summary && <p className="tool-approval-target break-words">调用目标：{summary}</p>}
+            <p className="tool-approval-scope break-words">访问范围：{call.scope}</p>
+          </div>
+          <p className="hint">只批准此工具请求。停止不能撤销已发生的读取、传输或费用。</p>
+          <label className="check-label tool-approval-remember"><input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} />记住本会话相同工具、配置与范围的授权</label>
+          <div className="tool-approval-actions"><Button type="button" disabled={busy} onClick={() => send({ type: 'tool.approve', sessionId: state.session!.id, runId: call.runId, callId: call.callId, allow: true, remember })}>允许这次调用</Button>
+            <Button type="button" variant="secondary" disabled={busy} onClick={() => send({ type: 'tool.approve', sessionId: state.session!.id, runId: call.runId, callId: call.callId, allow: false, remember: false })}>拒绝调用</Button></div>
         </div>
         <details className="tool-details"><summary>参数与结果</summary>{diagnostics}</details>
       </> : <div className="tool-details">{diagnostics}</div>}
@@ -79,18 +116,28 @@ function ExecutionStep({ step, calls, state, send, busy }: Actions & { step: Run
 
 export function AttemptTrace({ run, adopted, state, send, busy }: Actions & { run: RunSummary; adopted: boolean }) {
   const calls = state.toolCalls.filter((call) => call.runId === run.id)
-  const steps = state.runSteps.filter((step) => step.runId === run.id && step.toolCallIds.length)
+  const allSteps = state.runSteps.filter((step) => step.runId === run.id)
+  const steps = allSteps.filter((step) => step.toolCallIds.length)
   const unlinked = calls.filter((call) => call.step === null)
-  const information = <><p className="hint">{triggerNames[run.trigger]} · {runStatusNames[run.status]} · {adopted ? '当前正文来源' : run.status === 'running' ? '尚未完成' : '未采用到当前正文'} · {new Date(run.createdAt).toLocaleString()}</p>
+  const metrics = formatAttemptMetrics(allSteps)
+  const information = <>
+    <div className="attempt-badges">
+      <span className={`inspector-pill ${runStatusTones[run.status]}`}>{runStatusNames[run.status]}</span>
+      <span className="inspector-pill">{triggerNames[run.trigger]}</span>
+      {adopted && <span className="inspector-pill is-accent">当前采用</span>}
+      {metrics && <span className="inspector-pill is-mono">{metrics}</span>}
+    </div>
+    <p className="hint attempt-summary-line">{triggerNames[run.trigger]} · {runStatusNames[run.status]} · {adopted ? '当前正文来源' : run.status === 'running' ? '尚未完成' : '未采用到当前正文'} · {new Date(run.createdAt).toLocaleString()}</p>
     {run.retriedRunId && <p className="hint">重试此前未完成的运行，不代表重新执行旧工具。</p>}
-    {run.error && <p className="warning-box my-2">{run.error}</p>}</>
-  return <div className="attempt-trace" data-testid="run-attempt" data-run-id={run.id}>
+    {run.error && <p className="warning-box my-2">{run.error}</p>}
+  </>
+  return <div className={`attempt-trace ${adopted ? 'is-adopted' : ''}`} data-testid="run-attempt" data-run-id={run.id}>
     {information}
     {steps.map((step) => <ExecutionStep key={step.sequence} {...{ step, state, send, busy }} calls={calls.filter((call) => call.step === step.sequence)} />)}
-    {run.status !== 'running' && <ThinkingPanel thinking={state.runSteps.filter((step) => step.runId === run.id && !step.toolCallIds.length).at(-1)?.thinking ?? ''} />}
+    {run.status !== 'running' && <ThinkingPanel thinking={allSteps.filter((step) => !step.toolCallIds.length).at(-1)?.thinking ?? ''} />}
     {!!unlinked.length && <section className="execution-step"><p className="step-heading">旧调用 · 生成步骤未记录</p>{unlinked.map((call) => <ToolCard key={call.callId} {...{ call, state, send, busy }} />)}</section>}
     {!calls.length && <p className="hint my-2">本次没有工具执行记录。</p>}
-    {run.status !== 'running' && run.text && !steps.some((step) => step.text === run.text) && <details className="tool-details"><summary>这次尝试的输出 · 只读</summary><MarkdownContent text={run.text} /></details>}
+    {run.status !== 'running' && run.text && !steps.some((step) => step.text === run.text) && <details className="tool-details inspector-disclosure"><summary>这次尝试的输出 · 只读</summary><MarkdownContent text={run.text} /></details>}
   </div>
 }
 

@@ -164,7 +164,7 @@ test('完整界面：创建助手、多资料、模型设置、发送和编辑�
   await captureWindow(app, test.info().outputPath('assistant-workspace.png'))
 })
 
-test('消息操作与底部信息默认隐藏、悬停淡显且尺寸不变，键盘与触屏可操作', async () => {
+test('最新助手回复操作栏柔和常驻并支持复制，历史消息操作与底部信息默认隐藏、悬停淡显且尺寸不变', async () => {
   const { session: current } = await setupAssistant()
   await page.reload(); await openSession(page, '会话 A')
   await page.getByRole('textbox', { name: '输入消息' }).fill('你好')
@@ -173,6 +173,7 @@ test('消息操作与底部信息默认隐藏、悬停淡显且尺寸不变，�
   await expect(messages).toHaveCount(2)
   await expect(page.getByRole('button', { name: '生成回复', exact: true })).toBeEnabled()
   const reply = messages.last(), messageId = await reply.getAttribute('data-message-id')
+  const copy = reply.getByRole('button', { name: '复制', exact: true })
   const edit = reply.getByRole('button', { name: '编辑', exact: true })
   const regenerate = reply.getByRole('button', { name: '重新生成', exact: true })
   const toolbar = reply.locator('.message-actions')
@@ -185,11 +186,13 @@ test('消息操作与底部信息默认隐藏、悬停淡显且尺寸不变，�
   await expect(time).toHaveAttribute('datetime', runTime)
   const heading = page.getByRole('heading', { name: 'ChatsuPi', exact: true })
   await heading.hover()
+  await expect(messages.first().locator('.message-actions')).toHaveCSS('opacity', '0')
+  await expect(messages.first().locator('.message-actions')).toHaveCSS('pointer-events', 'none')
   await expect(toolbar).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
   await expect(toolbar).toHaveCSS('border-top-width', '0px')
   await expect(toolbar).toHaveCSS('box-shadow', 'none')
-  await expect(toolbar).toHaveCSS('opacity', '0')
-  await expect(toolbar).toHaveCSS('pointer-events', 'none')
+  await expect(toolbar).toHaveCSS('opacity', '0.72')
+  await expect(toolbar).toHaveCSS('pointer-events', 'auto')
   await expect(popover).toBeHidden()
   const userBounds = (await messages.first().boundingBox())!, replyBounds = (await reply.boundingBox())!
   const userBubble = messages.first().getByTestId('user-message-bubble'), bubbleBounds = (await userBubble.boundingBox())!
@@ -262,9 +265,11 @@ test('消息操作与底部信息默认隐藏、悬停淡显且尺寸不变，�
   await heading.hover()
   await expect(trigger).toHaveAttribute('aria-expanded', 'false')
   await expect(popover).toBeHidden()
-  await expect(toolbar).toHaveCSS('opacity', '0')
+  await expect(toolbar).toHaveCSS('opacity', '0.72')
   await expect(time).toBeHidden()
-  await edit.focus()
+  await copy.focus()
+  await page.keyboard.press('Tab')
+  await expect(edit).toBeFocused()
   await page.keyboard.press('Tab')
   await expect(reply.getByRole('button', { name: '参与上下文', exact: true })).toBeFocused()
   await expect(toolbar).toHaveCSS('opacity', '1')
@@ -283,11 +288,23 @@ test('消息操作与底部信息默认隐藏、悬停淡显且尺寸不变，�
   await page.keyboard.press('Escape')
   await expect(popover).toBeHidden()
   await expect(trigger).toBeFocused()
-  for (const [button, title] of [[edit, '编辑消息'], [regenerate, '重新生成回复']] as const) {
+  for (const [button, title] of [[copy, '复制消息'], [edit, '编辑消息'], [regenerate, '重新生成回复']] as const) {
     await expect(button).toHaveText('')
     await expect(button.locator('svg')).toBeVisible()
     await expect(button).toHaveAttribute('title', title)
   }
+  await page.evaluate(() => {
+    const copied: string[] = []
+    ;(window as unknown as { __copiedTexts?: string[] }).__copiedTexts = copied
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: async (text: string) => { copied.push(text) } },
+    })
+  })
+  await copy.click()
+  await expect(copy).toHaveAttribute('data-copied', 'true')
+  await expect(copy).toHaveAttribute('title', '已复制正文')
+  expect(await page.evaluate(() => (window as unknown as { __copiedTexts?: string[] }).__copiedTexts)).toEqual([savedReply.text])
   await edit.focus()
   await edit.press('Enter')
   const editor = page.getByRole('dialog', { name: '编辑消息', exact: true })
@@ -304,10 +321,11 @@ test('消息操作与底部信息默认隐藏、悬停淡显且尺寸不变，�
   expect(requests).toHaveLength(2)
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(480, 640))
   await page.getByLabel('输入消息').focus(); await page.locator('.chat-header').hover()
-  await expect(toolbar).toHaveCSS('opacity', '0')
+  await expect(messages.first().locator('.message-actions')).toHaveCSS('opacity', '0')
+  await expect(toolbar).toHaveCSS('opacity', '0.72')
   await captureWindow(app, test.info().outputPath('message-actions-resting-480.png'))
   await reply.hover()
-  for (const button of [edit, regenerate, trigger]) await expect(button).toBeVisible()
+  for (const button of [copy, edit, regenerate, trigger]) await expect(button).toBeVisible()
   await expect(toolbar).toHaveCSS('opacity', '1')
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await captureWindow(app, test.info().outputPath('message-action-icons-480.png'))
@@ -352,6 +370,15 @@ test('消息操作与底部信息默认隐藏、悬停淡显且尺寸不变，�
   await captureWindow(app, test.info().outputPath('message-time-user-touch.png'))
   await page.getByLabel('输入消息').click()
   await touch.send('Emulation.setTouchEmulationEnabled', { enabled: false }); await touch.detach()
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1280, 800))
+  await page.getByRole('textbox', { name: '输入消息' }).fill('继续下一轮')
+  await page.getByRole('button', { name: '发送', exact: true }).click()
+  await expect(messages).toHaveCount(4)
+  await expect(page.getByRole('button', { name: '生成回复', exact: true })).toBeEnabled()
+  await page.locator('.chat-header').hover()
+  await expect(messages.nth(1).locator('.message-actions')).toHaveCSS('opacity', '0')
+  await expect(messages.nth(1).locator('.message-actions')).toHaveCSS('pointer-events', 'none')
+  await expect(messages.last().locator('.message-actions')).toHaveCSS('opacity', '0.72')
 })
 
 test('紧凑对话保留思考顺序，输入框随草稿增高且会话切换后恢复', async () => {
@@ -554,7 +581,7 @@ test('酒馆式回复在底部切换真实版本，编辑、上下文和失败�
   await card.getByRole('button', { name: '上一个回复版本', exact: true }).click()
   await expect(card.locator('> .markdown-body')).toContainText('标出了你选的小路')
   await page.locator('.chat-header').hover()
-  await expect(card.locator('.message-actions')).toHaveCSS('opacity', '0')
+  await expect(card.locator('.message-actions')).toHaveCSS('opacity', '0.72')
   await expect(card.getByTestId('reply-versions')).toBeVisible()
   await expect(card.getByTestId('message-info')).toHaveCSS('opacity', '0')
   await expect(time).toBeHidden()

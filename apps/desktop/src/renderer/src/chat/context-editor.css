@@ -76,7 +76,7 @@
 .context-preview-messages.is-wide .context-preview-message > pre { max-height: 360px; }
 
 /* ── 放大预览弹窗 ── */
-.context-preview-dialog { width: min(780px, calc(100vw - 32px)); }
+.app-dialog.context-preview-dialog { width: min(780px, calc(100vw - 32px)); }
 .context-preview-tabs { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 4px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-muted); margin-bottom: 8px; }
 .context-preview-tab { padding: 6px 12px; border-radius: 7px; font-size: 13px; color: var(--muted-foreground); }
 .context-preview-tab:hover { color: var(--foreground); }
@@ -84,9 +84,9 @@
 .context-preview-tab:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 
 /* ── 上下文子编辑器弹窗 ── */
-.context-editor-dialog { width: min(720px, calc(100vw - 32px)); }
-.message-editor-dialog { width: min(680px, calc(100vw - 32px)); }
-.context-compact-dialog { width: min(540px, calc(100vw - 32px)); }
+.app-dialog.context-editor-dialog { width: min(720px, calc(100vw - 32px)); }
+.app-dialog.message-editor-dialog { width: min(680px, calc(100vw - 32px)); }
+.app-dialog.context-compact-dialog { width: min(540px, calc(100vw - 32px)); }
 .context-editor-banner { display: flex; flex-direction: column; gap: 6px; padding: 11px 13px; margin-bottom: 14px; border: 1px solid var(--border); border-radius: 11px; background: var(--surface-muted); }
 .context-editor-banner-main { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; }
 .context-editor-banner-main > strong { font-size: 14px; font-weight: 600; color: var(--foreground); overflow-wrap: anywhere; }

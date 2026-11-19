@@ -144,7 +144,7 @@ export function ContextPanel({ state, send, edit, create, include, editVariable,
         <button type="button" className="icon-button" aria-label="关闭上下文" onClick={close}><X size={17} aria-hidden="true" /></button>
       </div>
       <p className="hint mt-1 truncate" title={`只影响「${session.title}」，不修改实体默认配置。`}>只影响「{session.title}」，不修改实体默认配置。</p>
-      {showTools && <button type="button" className={`context-tools-bar ${awaitingTools ? 'is-awaiting' : ''}`} aria-haspopup="dialog" onClick={openTools}>
+      {showTools && <button type="button" className={`context-tools-bar ${awaitingTools ? 'is-awaiting' : ''}`} aria-label="工具与授权" aria-description={awaitingTools ? '有工具等待授权' : enabledToolCount > 0 ? `${enabledToolCount} 个可用` : undefined} aria-haspopup="dialog" onClick={openTools}>
         <Wrench size={14} aria-hidden="true" />
         <span>工具与授权</span>
         {awaitingTools ? <span className="context-pill is-warning ml-auto">待授权</span>

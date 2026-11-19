@@ -152,7 +152,9 @@ export class ChatService {
       return { kind: 'done' }
     }
     if (command.type === 'tool.revoke') {
-      this.store.session(command.sessionId); this.tools.revoke(command.sessionId); this.runs.revoke(command.sessionId)
+      this.store.session(command.sessionId)
+      if (command.grant) this.tools.revokeGrant(command.sessionId, command.grant.key, command.grant.scope)
+      else { this.tools.revoke(command.sessionId); this.runs.revoke(command.sessionId) }
       return { kind: 'done' }
     }
     this.dependencies.configs.flush()

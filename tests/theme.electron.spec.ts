@@ -180,11 +180,15 @@ test('奶油金与炭灰主题与局部毛玻璃在三种窗口下可读，减�
     await readable(composer, shell, '::placeholder')
     await expect(composer).toHaveCSS('border-width', '0px')
     await expect(composer).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
-    const inputColors = await shell.evaluate((element) => {
+    await page.getByRole('heading', { name: 'ChatsuPi', exact: true }).click()
+    await expect(shell).toHaveCSS('border-top-color', 'rgb(217, 204, 182)')
+    await composer.focus()
+    await expect(shell).toHaveCSS('border-top-color', 'rgb(89, 76, 63)')
+    const focusedInputColors = await shell.evaluate((element) => {
       const style = getComputedStyle(element)
       return { border: style.borderTopColor, background: style.backgroundColor }
     })
-    expect(contrastRatio(inputColors.border, inputColors.background)).toBeGreaterThanOrEqual(3)
+    expect(contrastRatio(focusedInputColors.border, focusedInputColors.background)).toBeGreaterThanOrEqual(3)
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1280, 800))
     await page.setViewportSize({ width: 1280, height: 800 })
     await expect.poll(() => page.evaluate(() => innerWidth)).toBeGreaterThanOrEqual(1200)

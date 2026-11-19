@@ -1,16 +1,65 @@
-import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
+import { useState } from 'react'
+import { AlertTriangle, ExternalLink, ShieldAlert, ShieldCheck, ShieldOff, Trash2, Wrench } from 'lucide-react'
+import type { ChatCommand, ChatState, ToolGroup } from '@chatsupi/core/chat-contracts'
 import { Button } from '../components/ui/button'
 import { useConfirm } from '../components/ui/confirm-dialog'
 import { Dialog } from '../components/ui/dialog'
-import { AttemptTrace, executionOwner } from './ExecutionTrace'
+import { AttemptTrace, ToolCard, executionOwner } from './ExecutionTrace'
+import type { SettingsPage } from './GlobalSettings'
+import './inspector-dialogs.css'
 
-export function ToolsEditor({ state, send, busy, close }: { state: ChatState; send: (command: ChatCommand) => void; busy: boolean; close: () => void }) {
+type ToolsTab = 'tools' | 'history' | 'executions'
+
+function summarizeToolGroup(group: ToolGroup, state: ChatState): string {
+  const counts = new Map<string, number>()
+  const labelsByName = new Map<string, string>()
+  for (const tool of state.tools) labelsByName.set(tool.name, tool.label)
+  for (const call of state.toolCalls) {
+    if (call.tool?.label) labelsByName.set(call.name, call.tool.label)
+  }
+  for (const message of group.messages) {
+    if (message.role !== 'assistant' || !Array.isArray(message.content)) continue
+    for (const block of message.content) {
+      if (block.type === 'toolCall') {
+        const label = labelsByName.get(block.name) ?? block.name
+        counts.set(label, (counts.get(label) ?? 0) + 1)
+      }
+    }
+  }
+  if (!counts.size) return `工具调用记录 · ${group.id.slice(0, 8)}`
+  return [...counts.entries()].map(([label, count]) => count > 1 ? `${label} ×${count}` : label).join(' · ')
+}
+
+export function ToolsEditor({ state, send, busy, close, openSessionSettings, openGlobalSettings }: {
+  state: ChatState; send: (command: ChatCommand) => void; busy: boolean; close: () => void
+  openSessionSettings: () => void; openGlobalSettings: (page: SettingsPage) => void
+}) {
   const session = state.session!
   const entity = state.entities.find((item) => item.id === session.entityId)!
   const active = state.active.some((run) => run.sessionId === session.id)
   const { ask, confirmDialog } = useConfirm()
   const ordinary = session.messages.filter((message) => session.context.entries.some((entry) => entry.source.kind === 'message' && entry.source.messageId === message.id && entry.mode.kind === 'message'))
   const invalidPosition = (beforeMessageId: string | null) => beforeMessageId !== null && !ordinary.some((message) => message.id === beforeMessageId)
+  const hasBlockingInvalidHistory = state.toolGroups.some((group) => group.enabled && invalidPosition(group.beforeMessageId))
+  const [tab, setTab] = useState<ToolsTab>(() => hasBlockingInvalidHistory ? 'history' : 'tools')
+
+  const pendingApprovals = state.toolCalls.filter((call) => call.status === 'awaiting' && !!call.scope && state.active.some((run) => run.runId === call.runId))
+  const toolInstances = entity.instances.filter((instance) => state.modules.find((module) => module.moduleId === instance.moduleId)?.toolModule)
+  const effectiveTools = state.tools.filter((tool) => tool.enabled && !tool.issue)
+  const executionRuns = [...state.executions.filter((run) => state.toolCalls.some((call) => call.runId === run.id))].reverse()
+  const hasCallIssue = state.toolCalls.some((call) => call.status === 'unknown' || call.status === 'failed')
+
+  const describeGrant = (grant: ChatState['toolGrants'][number]) => {
+    const matchedTool = state.tools.find((tool) => tool.key === grant.key)
+      ?? state.toolCalls.find((call) => call.tool?.key === grant.key)?.tool
+    const instance = entity.instances.find((item) => item.instanceId === grant.instanceId)
+    return {
+      toolLabel: matchedTool?.label ?? '已变更或已停用的工具',
+      instanceName: instance?.name ?? '已移除的模块实例',
+      activeTool: !!matchedTool,
+    }
+  }
+
   const removeGroup = async (groupId: string) => {
     if (!await ask({
       title: '删除工具历史？',
@@ -22,34 +71,191 @@ export function ToolsEditor({ state, send, busy, close }: { state: ChatState; se
     })) return
     send({ type: 'tool.group.delete', sessionId: session.id, version: session.version, groupId })
   }
-  return <><Dialog title="会话工具与记录" onClose={close}>
-    <p className="hint mb-4">模块在对应实体的“⋯ → 实体设置”中添加。这里的启停只影响本会话后续运行。授权与启用分开，撤销授权会停止当前运行。</p>
-    <div className="mb-4 flex flex-wrap items-center gap-2"><p className="hint">已保存授权 {state.toolGrants.length} 项</p><Button type="button" variant="secondary" disabled={busy} onClick={() => send({ type: 'tool.revoke', sessionId: session.id })}>撤销会话全部授权并停止</Button></div>
-    {entity.instances.filter((instance) => state.modules.find((module) => module.moduleId === instance.moduleId)?.toolModule).map((instance) => <section key={instance.instanceId} className="editor-card mb-3">
-      <strong>{instance.name}</strong>
-      {!session.context.includedInstances.includes(instance.instanceId)
-        ? <Button type="button" disabled={busy} onClick={() => send({ type: 'module.include', sessionId: session.id, version: session.version, instanceId: instance.instanceId })}>纳入当前会话</Button>
-        : <label>本会话参与状态<select disabled={busy} value={session.context.instanceStates[instance.instanceId] === undefined ? 'default' : session.context.instanceStates[instance.instanceId] ? 'enabled' : 'disabled'} onChange={(event) => send({ type: 'module.state', sessionId: session.id, version: session.version, instanceId: instance.instanceId, state: event.target.value as 'default' | 'enabled' | 'disabled' })}>
-          <option value="default">跟随实体默认（{instance.enabled ? '启用' : '停用'}）</option><option value="enabled">本会话启用</option><option value="disabled">本会话停用</option></select></label>}
-    </section>)}
-    <p className="hint">有效工具：{state.tools.filter((tool) => tool.enabled && !tool.issue).map((tool) => tool.label).join('、') || '无'}</p>
-    {state.tools.map((tool) => <label className="check-label my-2" key={tool.key}><input type="checkbox" checked={tool.enabled} disabled={busy} onChange={(event) => send({ type: 'tool.state', sessionId: session.id, version: session.version, key: tool.key, enabled: event.target.checked })} />{tool.label}{tool.issue && <span className="hint"> · 未配置：{tool.issue}</span>}</label>)}
-    <details className="my-4" open={state.toolGroups.some((group) => group.enabled && invalidPosition(group.beforeMessageId)) || undefined}><summary>工具历史的上下文参与与位置</summary>
-      <p className="hint">每条历史包含一轮完整的调用与结果，不能拆开。删除后不再参与未来请求，原始执行记录和过去的请求快照仍保留，不会撤销已发生的操作。</p>
-      {!state.toolGroups.length && <p className="hint my-2">暂无工具上下文历史。</p>}
-      {state.toolGroups.map((group) => <div className="editor-card my-2" key={group.id} data-testid="tool-history" data-group-id={group.id}>
-        <label className="check-label"><input type="checkbox" checked={group.enabled} disabled={busy || active || (!group.enabled && invalidPosition(group.beforeMessageId))} onChange={(event) => send({ type: 'tool.group', sessionId: session.id, version: session.version, groupId: group.id, enabled: event.target.checked, beforeMessageId: group.beforeMessageId })} />参与上下文 · {group.id.slice(0, 8)}</label>
-        <p className="hint">{executionOwner(state.executions.find((run) => run.id === group.runId)!, state)}</p>
-        {invalidPosition(group.beforeMessageId) && <p className={group.enabled ? 'error-box my-2' : 'hint my-2'}>{group.enabled ? '此历史阻止发送：' : '此历史已排除：'}原定位消息已删除或移入系统区。可删除此历史，或重新定位后参与上下文。</p>}
-        <label>上下文插入位置（不改变调用归属）<select value={group.beforeMessageId ?? ''} disabled={busy || active} onChange={(event) => send({ type: 'tool.group', sessionId: session.id, version: session.version, groupId: group.id, enabled: group.enabled, beforeMessageId: event.target.value || null })}>
-          <option value="">对话结尾</option>{invalidPosition(group.beforeMessageId) && <option value={group.beforeMessageId!}>原位置失效，请修正</option>}
-          {ordinary.map((message, i) => <option key={message.id} value={message.id}>消息 {i + 1} 之前：{message.text.slice(0, 30)}</option>)}
-        </select></label><details><summary>原生调用与结果</summary><pre>{JSON.stringify(group.messages, null, 2)}</pre></details>
-        <Button type="button" variant="secondary" className="mt-2" disabled={busy || active} onClick={() => void removeGroup(group.id)}>删除这条工具历史</Button>
-      </div>)}
-    </details>
-    <details className="mt-4"><summary>全部执行记录 · {state.toolCalls.length} 次调用</summary>{state.executions.filter((run) => state.toolCalls.some((call) => call.runId === run.id)).map((run) => <section className="editor-card my-3" key={run.id}>
-      <strong>{executionOwner(run, state)}</strong><AttemptTrace {...{ run, state, send, busy }} adopted={session.messages.some((message) => message.author === 'model' && message.runId === run.id)} />
-    </section>)}</details>
+
+  return <><Dialog title="会话工具与记录" className="inspector-dialog tools-dialog" onClose={close}
+    footer={<div className="inspector-dialog-footer">
+      <span className="hint">{effectiveTools.length} 个有效工具 · {state.toolGrants.length} 项已保存授权</span>
+      <Button type="button" variant="secondary" onClick={close}>关闭</Button>
+    </div>}>
+    <div className="inspector-tabs" role="tablist" aria-label="工具与记录视图">
+      <button type="button" role="tab" aria-selected={tab === 'tools'} className={`inspector-tab ${tab === 'tools' ? 'is-active' : ''}`} onClick={() => setTab('tools')}>
+        <span>工具与授权</span>
+        {pendingApprovals.length > 0
+          ? <span className="inspector-pill is-warning">待授权 {pendingApprovals.length}</span>
+          : state.toolGrants.length > 0 && <span className="inspector-tab-count">{state.toolGrants.length}</span>}
+      </button>
+      <button type="button" role="tab" aria-selected={tab === 'history'} className={`inspector-tab ${tab === 'history' ? 'is-active' : ''}`} onClick={() => setTab('history')}>
+        <span>工具历史的上下文参与与位置</span>
+        {hasBlockingInvalidHistory
+          ? <span className="inspector-pill is-danger">位置失效</span>
+          : <span className="inspector-tab-count">{state.toolGroups.length}</span>}
+      </button>
+      <button type="button" role="tab" aria-selected={tab === 'executions'} className={`inspector-tab ${tab === 'executions' ? 'is-active' : ''}`} onClick={() => setTab('executions')}>
+        <span>{`全部执行记录 · ${state.toolCalls.length} 次调用`}</span>
+        {hasCallIssue && <span className="inspector-pill is-danger">需关注</span>}
+      </button>
+    </div>
+
+    {tab === 'tools' && <div className="inspector-stack" role="tabpanel" aria-label="工具与授权">
+      <p className="hint">模块在对应实体的“⋯ → 实体设置”中添加。这里的启停只影响本会话后续运行。授权与启用分开，撤销全部授权会同时停止当前运行。</p>
+
+      {pendingApprovals.length > 0 && <section className="inspector-alert-section" aria-label="等待授权的工具请求">
+        <div className="inspector-section-head">
+          <h3 className="flex items-center gap-1.5"><ShieldAlert size={15} aria-hidden="true" />等待授权的工具请求</h3>
+          <span className="inspector-pill is-warning">{pendingApprovals.length} 项待确认</span>
+        </div>
+        <div className="inspector-stack">
+          {pendingApprovals.map((call) => <ToolCard key={`${call.runId}:${call.callId}`} {...{ call, state, send, busy }} />)}
+        </div>
+      </section>}
+
+      <section className="inspector-section" aria-label="已保存授权">
+        <div className="inspector-section-head">
+          <div className="flex items-center gap-2">
+            <h3 className="flex items-center gap-1.5"><ShieldCheck size={15} aria-hidden="true" />已保存授权</h3>
+            <span className="inspector-pill">{state.toolGrants.length} 项</span>
+          </div>
+          <Button type="button" variant="secondary" disabled={busy} onClick={() => send({ type: 'tool.revoke', sessionId: session.id })}>
+            <ShieldOff size={13} aria-hidden="true" />撤销会话全部授权并停止
+          </Button>
+        </div>
+        {state.toolGrants.length === 0 ? <p className="inspector-empty">当前会话没有记住的免确认授权。工具调用前会逐次向你确认。</p>
+          : <ul className="tool-grant-list">
+            {state.toolGrants.map((grant) => {
+              const info = describeGrant(grant)
+              return <li key={`${grant.key}:${grant.scope}`} className="tool-grant-row" data-testid="tool-grant">
+                <div className="tool-grant-info">
+                  <div className="tool-grant-title">
+                    <strong>{info.toolLabel}</strong>
+                    <span className={`inspector-pill ${info.activeTool ? '' : 'is-muted'}`}>{info.instanceName}</span>
+                  </div>
+                  <p className="tool-grant-scope" title={grant.scope}>授权范围：{grant.scope}</p>
+                </div>
+                <Button type="button" variant="quiet" className="tool-grant-revoke" disabled={busy}
+                  aria-label={`撤销授权：${info.toolLabel}（${grant.scope}）`}
+                  onClick={() => send({ type: 'tool.revoke', sessionId: session.id, grant: { key: grant.key, scope: grant.scope } })}>撤销此项</Button>
+              </li>
+            })}
+          </ul>}
+      </section>
+
+      <section className="inspector-section" aria-label="工具模块与能力">
+        <div className="inspector-section-head">
+          <h3 className="flex items-center gap-1.5"><Wrench size={15} aria-hidden="true" />工具模块与能力</h3>
+        </div>
+        <p className="tools-effective-summary">有效工具：{effectiveTools.map((tool) => tool.label).join('、') || '无'}</p>
+        {toolInstances.length === 0 && <p className="inspector-empty">当前实体尚未装配工具模块，可在「实体设置」中添加。</p>}
+        {toolInstances.map((instance) => {
+          const descriptor = state.modules.find((module) => module.moduleId === instance.moduleId)
+          const included = session.context.includedInstances.includes(instance.instanceId)
+          const instanceTools = state.tools.filter((tool) => tool.instanceId === instance.instanceId)
+          const uniqueIssues = [...new Set(instanceTools.map((tool) => tool.issue).filter((issue): issue is string => !!issue))]
+          const stateValue = session.context.instanceStates[instance.instanceId] === undefined
+            ? 'default'
+            : session.context.instanceStates[instance.instanceId] ? 'enabled' : 'disabled'
+          return <section key={instance.instanceId} className={`tool-module-card ${included ? '' : 'is-unincluded'}`}>
+            <div className="tool-module-header">
+              <div className="tool-module-title">
+                <strong>{instance.name}</strong>
+                <span className="inspector-pill">{descriptor?.name ?? instance.moduleId}</span>
+                {!included && <span className="inspector-pill is-muted">未纳入</span>}
+              </div>
+              {!included
+                ? <Button type="button" disabled={busy} onClick={() => send({ type: 'module.include', sessionId: session.id, version: session.version, instanceId: instance.instanceId })}>纳入当前会话</Button>
+                : <label className="tool-module-state">
+                  <span>本会话参与状态</span>
+                  <select disabled={busy} value={stateValue} onChange={(event) => send({ type: 'module.state', sessionId: session.id, version: session.version, instanceId: instance.instanceId, state: event.target.value as 'default' | 'enabled' | 'disabled' })}>
+                    <option value="default">跟随实体默认（{instance.enabled ? '启用' : '停用'}）</option>
+                    <option value="enabled">本会话启用</option>
+                    <option value="disabled">本会话停用</option>
+                  </select>
+                </label>}
+            </div>
+
+            {included && uniqueIssues.length > 0 && <div className="tool-issue-banner" role="status">
+              <div className="tool-issue-copy">
+                <AlertTriangle size={14} aria-hidden="true" />
+                <span>{uniqueIssues.join('；')}</span>
+              </div>
+              {descriptor?.globalSettings
+                ? <Button type="button" variant="secondary" className="tool-issue-action" onClick={() => openGlobalSettings(`module:${descriptor.moduleId}`)}>
+                  前往{descriptor.globalSettings.label}设置<ExternalLink size={12} aria-hidden="true" />
+                </Button>
+                : uniqueIssues.some((issue) => issue.includes('会话设置')) && <Button type="button" variant="secondary" className="tool-issue-action" onClick={openSessionSettings}>
+                  前往会话设置<ExternalLink size={12} aria-hidden="true" />
+                </Button>}
+            </div>}
+
+            {!included ? <p className="hint">此实例尚未纳入当前会话；纳入后可按需启用工具并单独控制授权。</p>
+              : instanceTools.length === 0 ? <p className="hint">当前实例未提供可调用工具（本会话或实体默认已停用，或模块内所有工具均关闭）。</p>
+                : <div className="tool-toggle-list">
+                  {instanceTools.map((tool) => <div key={tool.key} className={`tool-toggle-row ${tool.issue ? 'has-issue' : !tool.enabled ? 'is-disabled' : ''}`}>
+                    <label className="check-label tool-toggle-check">
+                      <input type="checkbox" checked={tool.enabled} disabled={busy} onChange={(event) => send({ type: 'tool.state', sessionId: session.id, version: session.version, key: tool.key, enabled: event.target.checked })} />
+                      <span className="tool-toggle-copy">
+                        <strong>{tool.label}</strong>
+                        {tool.issue && <span className="tool-toggle-issue"> · 未配置：{tool.issue}</span>}
+                      </span>
+                    </label>
+                    <span className={`inspector-pill ${tool.issue ? 'is-warning' : tool.enabled ? 'is-success' : 'is-muted'}`}>
+                      {tool.issue ? '未就绪' : tool.enabled ? '已启用' : '已停用'}
+                    </span>
+                    {tool.description && <p className="tool-toggle-desc">{tool.description}</p>}
+                  </div>)}
+                </div>}
+          </section>
+        })}
+      </section>
+    </div>}
+
+    {tab === 'history' && <div className="inspector-stack" role="tabpanel" aria-label="工具历史的上下文参与与位置">
+      <p className="hint">每条历史包含一轮完整的调用与结果，不能拆开。删除后不再参与未来请求，原始执行记录和过去的请求快照仍保留，不会撤销工具已发生的操作。</p>
+      {!state.toolGroups.length && <p className="inspector-empty">暂无工具上下文历史。</p>}
+      {state.toolGroups.map((group) => {
+        const invalid = invalidPosition(group.beforeMessageId)
+        const owner = state.executions.find((run) => run.id === group.runId)
+        return <article className={`inspector-card ${invalid && group.enabled ? 'has-issue' : !group.enabled ? 'is-excluded' : ''}`} key={group.id} data-testid="tool-history" data-group-id={group.id}>
+          <div className="inspector-card-head">
+            <label className="check-label">
+              <input type="checkbox" checked={group.enabled} disabled={busy || active || (!group.enabled && invalid)}
+                onChange={(event) => send({ type: 'tool.group', sessionId: session.id, version: session.version, groupId: group.id, enabled: event.target.checked, beforeMessageId: group.beforeMessageId })} />
+              <span className="font-medium">参与上下文 · {summarizeToolGroup(group, state)}</span>
+            </label>
+            <div className="flex items-center gap-2">
+              <span className={`inspector-pill ${invalid && group.enabled ? 'is-danger' : group.enabled ? 'is-success' : 'is-muted'}`}>
+                {invalid && group.enabled ? '位置失效' : group.enabled ? '已参与' : '已排除'}
+              </span>
+              <Button type="button" variant="secondary" className="tool-history-delete" disabled={busy || active} onClick={() => void removeGroup(group.id)}>
+                <Trash2 size={13} aria-hidden="true" />删除这条工具历史
+              </Button>
+            </div>
+          </div>
+          {owner && <p className="hint mt-1">{executionOwner(owner, state)}</p>}
+          {invalid && <p className={group.enabled ? 'error-box mt-2' : 'hint mt-2'}>{group.enabled ? '此历史阻止发送：' : '此历史已排除：'}原定位消息已删除或移入系统区。可删除此历史，或重新定位后参与上下文。</p>}
+          <label className="mt-3">上下文插入位置（不改变调用归属）<select value={group.beforeMessageId ?? ''} disabled={busy || active} onChange={(event) => send({ type: 'tool.group', sessionId: session.id, version: session.version, groupId: group.id, enabled: group.enabled, beforeMessageId: event.target.value || null })}>
+            <option value="">对话结尾</option>{invalid && <option value={group.beforeMessageId!}>原位置失效，请修正</option>}
+            {ordinary.map((message, i) => <option key={message.id} value={message.id}>消息 {i + 1} 之前：{message.text.slice(0, 30)}</option>)}
+          </select></label>
+          <details className="inspector-disclosure mt-3">
+            <summary>原生调用与结果（{group.messages.length} 条协议消息）</summary>
+            <pre>{JSON.stringify(group.messages, null, 2)}</pre>
+          </details>
+        </article>
+      })}
+    </div>}
+
+    {tab === 'executions' && <div className="inspector-stack" role="tabpanel" aria-label="全部执行记录">
+      <p className="hint">按最近到最早展示全部工具执行轨迹。执行记录只读保留，不随编辑消息或删除上下文历史而改写。</p>
+      {executionRuns.length === 0 && <p className="inspector-empty">本会话尚无工具执行记录。</p>}
+      {executionRuns.map((run) => {
+        const adopted = session.messages.some((message) => message.author === 'model' && message.runId === run.id)
+        return <section className={`inspector-card ${adopted ? 'is-adopted' : ''}`} key={run.id}>
+          <div className="inspector-card-head mb-2">
+            <strong>{executionOwner(run, state)}</strong>
+          </div>
+          <AttemptTrace {...{ run, state, send, busy }} adopted={adopted} />
+        </section>
+      })}
+    </div>}
   </Dialog>{confirmDialog}</>
 }

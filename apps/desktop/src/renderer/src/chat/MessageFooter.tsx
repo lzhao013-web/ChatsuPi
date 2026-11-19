@@ -1,11 +1,13 @@
 import { useState, type ReactNode } from 'react'
 import { ChevronLeft, ChevronRight, History } from 'lucide-react'
 import { replyVersions, type ChatCommand, type ChatMessage, type ChatState, type RunSummary } from '@chatsupi/core/chat-contracts'
+import { Button } from '../components/ui/button'
 import { Dialog } from '../components/ui/dialog'
 import { AttemptTrace } from './ExecutionTrace'
 import { MarkdownContent } from './MarkdownContent'
 import { MessageActions } from './MessageActions'
 import { replyOutput } from './transcript'
+import './inspector-dialogs.css'
 
 const dateTimeFormat = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
 const rateFormat = new Intl.NumberFormat('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
@@ -23,6 +25,8 @@ export function MessageFooter({ message, attempts, state, send, busy, primary, m
   const paged = variants.length > 1 && index >= 0
   const locked = busy || state.active.some((run) => run.sessionId === state.session!.id)
   const select = (run: RunSummary) => send({ type: 'message.version', sessionId: state.session!.id, version: state.session!.version, messageId: message.id, runId: run.id })
+  const succeededCount = attempts.filter((run) => run.status === 'succeeded').length
+  const unfinishedCount = attempts.length - succeededCount
   const versions = paged && <div className="reply-versions" role="group" aria-label="回复版本" data-testid="reply-versions">
     <button type="button" className="icon-button" aria-label="上一个回复版本" disabled={locked || index === 0} onClick={() => select(variants[index - 1])}><ChevronLeft size={14} aria-hidden="true" /></button>
     <span aria-live="polite">{index + 1} / {variants.length}</span>
@@ -39,14 +43,28 @@ export function MessageFooter({ message, attempts, state, send, busy, primary, m
         activate,
         attempts.length > 0 && <button type="button" aria-haspopup="dialog" title="生成记录与思考全文" onClick={() => activate(() => setRecordsOpen(true))}><History size={14} aria-hidden="true" />生成记录</button>,
       )} />
-    {recordsOpen && <Dialog title="生成记录" closeLabel="关闭生成记录" closeOnBackdrop onClose={() => setRecordsOpen(false)} className="reply-records-dialog">
-      {[...attempts].reverse().map((run) => {
-        const edited = run.id === message.runId && message.edited ? message.text : message.replyEdits?.[run.id]
-        return <section className="reply-record" key={run.id}>
-          <AttemptTrace {...{ run, state, send, busy }} adopted={run.id === message.runId} />
-          {edited !== undefined && <details className="tool-details"><summary>此版本的手动编辑</summary><MarkdownContent text={edited || '（空回复）'} /></details>}
-        </section>
-      })}
+    {recordsOpen && <Dialog title="生成记录" closeLabel="关闭生成记录" closeOnBackdrop onClose={() => setRecordsOpen(false)} className="reply-records-dialog"
+      footer={<div className="inspector-dialog-footer">
+        <span className="hint">只读保留每次生成、思考与工具调用记录。</span>
+        <Button type="button" variant="secondary" onClick={() => setRecordsOpen(false)}>关闭</Button>
+      </div>}>
+      <div className="records-overview">
+        <span className="inspector-pill">共 {attempts.length} 次尝试</span>
+        {succeededCount > 0 && <span className="inspector-pill is-success">{succeededCount} 次成功</span>}
+        {unfinishedCount > 0 && <span className="inspector-pill is-warning">{unfinishedCount} 次未完成</span>}
+        {variants.length > 1 && <span className="inspector-pill is-accent">支持 {variants.length} 个回复版本切换</span>}
+      </div>
+      <div className="inspector-stack">
+        {[...attempts].reverse().map((run, reverseIndex) => {
+          const edited = run.id === message.runId && message.edited ? message.text : message.replyEdits?.[run.id]
+          const adopted = run.id === message.runId
+          return <section className={`reply-record ${adopted ? 'is-adopted' : ''}`} key={run.id}>
+            <div className="reply-record-index">尝试 #{attempts.length - reverseIndex}</div>
+            <AttemptTrace {...{ run, state, send, busy }} adopted={adopted} />
+            {edited !== undefined && <details className="tool-details inspector-disclosure"><summary>此版本的手动编辑</summary><MarkdownContent text={edited || '（空回复）'} /></details>}
+          </section>
+        })}
+      </div>
     </Dialog>}
   </footer>
 }
