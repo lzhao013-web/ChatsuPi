@@ -1,8 +1,9 @@
 import { _electron as electron, expect, test, type ElectronApplication } from '@playwright/test'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { resolve, join } from 'node:path'
 import { captureWindow } from './fixtures/capture-window'
+import { openEntityMenu } from './fixtures/entity-actions'
 import { openSession } from './fixtures/session-navigation'
 
 test('只展开选中实体的会话，切换保留草稿，空实体可新建并删除最后一段对话', async () => {
@@ -75,15 +76,19 @@ test('只展开选中实体的会话，切换保留草稿，空实体可新建�
     await expect(assistantMenu).toHaveCSS('opacity', '1')
     await navigation.getByRole('button', { name: '空实体', exact: true }).click()
     await expect(page.getByLabel('输入消息')).toHaveCount(0)
+    await expect(page.getByRole('heading', { name: '空实体', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: '开始新会话', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: '创建第一个实体', exact: true })).toHaveCount(0)
     await expect(expanded).toHaveCount(1)
     await expect(expanded.locator('.session-row')).toHaveCount(0)
-    await navigation.getByRole('button', { name: '新建会话', exact: true }).click()
+    await page.getByRole('button', { name: '开始新会话', exact: true }).click()
     await expect(expanded.getByRole('button', { name: '对话 1', exact: true })).toBeVisible()
     await expanded.getByRole('button', { name: '删除会话对话 1', exact: true }).focus()
     await expanded.getByRole('button', { name: '删除会话对话 1', exact: true }).press('Enter')
     const confirmation = page.getByRole('alertdialog', { name: '删除会话？', exact: true })
     await confirmation.getByRole('button', { name: '删除会话', exact: true }).click()
     await expect(expanded.locator('.session-row')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: '开始新会话', exact: true })).toBeVisible()
     await expect(navigation.getByRole('button', { name: '空实体', exact: true })).toHaveAttribute('aria-expanded', 'true')
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(480, 640))
     await expect.poll(() => page.evaluate(() => innerWidth)).toBe(480)
@@ -181,9 +186,11 @@ test('导航只滚动实体会话列表，顶部与底部固定，实体设置�
       await trigger.focus(); await trigger.press('Enter')
       const menu = page.getByRole('menu', { name: '「当前实体」的实体操作', exact: true })
       const edit = menu.getByRole('menuitem', { name: '实体设置', exact: true })
+      const pin = menu.getByRole('menuitem', { name: '置顶实体', exact: true })
       const remove = menu.getByRole('menuitem', { name: '删除实体当前实体', exact: true })
       await expect(edit).toBeFocused()
-      await edit.press('ArrowDown'); await expect(remove).toBeFocused()
+      await edit.press('ArrowDown'); await expect(pin).toBeFocused()
+      await pin.press('ArrowDown'); await expect(remove).toBeFocused()
       await remove.press('Home'); await expect(edit).toBeFocused()
       await edit.press('Escape'); await expect(menu).not.toBeVisible(); await expect(trigger).toBeFocused()
       await trigger.press('ArrowDown'); await expect(edit).toBeFocused(); await edit.press('Enter')
@@ -202,11 +209,135 @@ test('导航只滚动实体会话列表，顶部与底部固定，实体设置�
       await captureWindow(app, test.info().outputPath(`entity-menu-${width}.png`))
       await lastMenu.getByRole('menuitem', { name: '实体设置', exact: true }).click()
       const lastEditor = page.getByRole('dialog', { name: '对话对象 23 · 实体设置', exact: true })
-      await expect(lastEditor.getByLabel('实体名称', { exact: true })).toHaveValue('对话对象 23')
+      await lastEditor.getByRole('button', { name: '基本信息', exact: true }).click()
+      await expect(page.getByLabel('实体名称', { exact: true })).toHaveValue('对话对象 23')
+      await page.getByRole('button', { name: '返回模块', exact: true }).click()
       await lastEditor.getByRole('button', { name: '关闭编辑器', exact: true }).click()
     }
     await page.emulateMedia({ forcedColors: 'active' })
     expect(await list.evaluate((element) => getComputedStyle(element, '::-webkit-scrollbar').width)).toBe('auto')
+  } finally {
+    await app?.close()
+    await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
+})
+
+test('实体置顶排序、分隔线、筛选协作、重启持久化且不改写实体配置文件', async () => {
+  const profile = await mkdtemp(join(tmpdir(), 'chatsupi-entity-pin-'))
+  let app: ElectronApplication | undefined
+  const launch = async () => {
+    const env: Record<string, string> = { ...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined)), CHATSUPI_USER_DATA: profile, CHATSUPI_TEST_BACKGROUND: '1' }
+    delete env.ELECTRON_RUN_AS_NODE; delete env.CHATSUPI_ENABLE_PROBE
+    const executablePath = process.env.CHATSUPI_PACKAGED_EXE
+    app = await electron.launch({ ...(executablePath ? { executablePath } : {}), args: executablePath ? [] : [resolve('apps/desktop')], cwd: executablePath ? profile : process.cwd(), env })
+    const page = await app.firstWindow()
+    await expect(page.getByRole('heading', { name: 'ChatsuPi', exact: true })).toBeVisible()
+    return page
+  }
+  try {
+    let page = await launch()
+    const createdIds = await page.evaluate(async () => {
+      const ids: Record<string, string> = {}
+      for (const name of ['日常笔记', '代码审阅', '旅途随记', '常用翻译', '灵感草稿', '深度研究']) {
+        const entity = await window.chatsupiChat.command({ type: 'entity.create', name, presetId: null })
+        if (entity.kind !== 'entity') throw new Error('实体未创建')
+        ids[name] = entity.id
+        await window.chatsupiChat.command({ type: 'session.create', entityId: entity.id, title: `${name}会话` })
+      }
+      return ids
+    })
+    await page.reload()
+    const navigation = page.getByRole('navigation', { name: '实体和会话', exact: true })
+    const entityNames = () => navigation.locator('.entity-group .entity-button .truncate').allTextContents()
+    await expect.poll(entityNames).toEqual(['日常笔记', '代码审阅', '旅途随记', '常用翻译', '灵感草稿', '深度研究'])
+    await expect(navigation.locator('.entity-pin-divider')).toHaveCount(0)
+
+    const rawBefore = await readFile(join(profile, 'config', 'entities', `${createdIds['常用翻译']}.json`), 'utf8')
+
+    // 置顶「常用翻译」并展开其会话
+    let menu = await openEntityMenu(page, '常用翻译')
+    await menu.getByRole('menuitem', { name: '置顶实体', exact: true }).click()
+    await expect.poll(entityNames).toEqual(['常用翻译', '日常笔记', '代码审阅', '旅途随记', '灵感草稿', '深度研究'])
+    await expect(navigation.locator('.entity-group[data-pinned="true"]')).toHaveCount(1)
+    await expect(navigation.locator('.entity-pin-divider')).toHaveCount(1)
+
+    // 再置顶「深度研究」，应排在「常用翻译」之前
+    menu = await openEntityMenu(page, '深度研究')
+    await menu.getByRole('menuitem', { name: '置顶实体', exact: true }).click()
+    await expect.poll(entityNames).toEqual(['深度研究', '常用翻译', '日常笔记', '代码审阅', '旅途随记', '灵感草稿'])
+    await expect(navigation.locator('.entity-group[data-pinned="true"]')).toHaveCount(2)
+    await expect(navigation.locator('.entity-pin-divider')).toHaveCount(1)
+
+    // 实体配置文件与 revision 未被改写，另存预设也不会带出置顶字段
+    const rawAfter = await readFile(join(profile, 'config', 'entities', `${createdIds['常用翻译']}.json`), 'utf8')
+    expect(rawAfter).toBe(rawBefore)
+    const stateBeforeRestart = await page.evaluate(async (entityId) => {
+      const state = await window.chatsupiChat.load(null)
+      const entity = state.entities.find((item) => item.id === entityId)!
+      const saved = await window.chatsupiChat.command({ type: 'preset.from-entity', entityId: entity.id, entityRevision: entity.revision, name: '翻译预设', description: '' })
+      const updated = await window.chatsupiChat.load(null)
+      return {
+        revision: entity.revision,
+        pinnedEntityIds: state.pinnedEntityIds,
+        preset: saved.kind === 'preset' ? updated.presets.find((item) => item.id === saved.id) : null,
+      }
+    }, createdIds['常用翻译'])
+    expect(stateBeforeRestart.revision).toBe(1)
+    expect(stateBeforeRestart.pinnedEntityIds).toEqual([createdIds['深度研究'], createdIds['常用翻译']])
+    expect(stateBeforeRestart.preset && 'pinned' in stateBeforeRestart.preset).toBe(false)
+
+    // 选中并展开已置顶实体，检查截图与三项实体菜单的键盘导航
+    await navigation.getByRole('button', { name: '常用翻译', exact: true }).click()
+    await expect(navigation.getByRole('button', { name: '常用翻译会话', exact: true })).toBeVisible()
+    await captureWindow(app!, test.info().outputPath('entity-pinned-1280.png'))
+    const pinnedTrigger = navigation.getByRole('button', { name: '实体操作：常用翻译', exact: true })
+    await pinnedTrigger.focus(); await pinnedTrigger.press('Enter')
+    const pinnedMenu = page.getByRole('menu', { name: '「常用翻译」的实体操作', exact: true })
+    const editItem = pinnedMenu.getByRole('menuitem', { name: '实体设置', exact: true })
+    const unpinItem = pinnedMenu.getByRole('menuitem', { name: '取消置顶', exact: true })
+    const deleteItem = pinnedMenu.getByRole('menuitem', { name: '删除实体常用翻译', exact: true })
+    await expect(editItem).toBeFocused()
+    await editItem.press('ArrowDown'); await expect(unpinItem).toBeFocused()
+    await unpinItem.press('ArrowDown'); await expect(deleteItem).toBeFocused()
+    await deleteItem.press('Home'); await expect(editItem).toBeFocused()
+    await editItem.press('Escape'); await expect(pinnedMenu).not.toBeVisible(); await expect(pinnedTrigger).toBeFocused()
+
+    // 搜索筛选与置顶分组联动：仅匹配置顶项时不出现多余分隔线
+    const filter = navigation.getByRole('searchbox', { name: '筛选实体', exact: true })
+    await filter.fill('深度')
+    await expect.poll(entityNames).toEqual(['深度研究'])
+    await expect(navigation.locator('.entity-pin-divider')).toHaveCount(0)
+    await filter.fill('')
+    await expect(navigation.locator('.entity-pin-divider')).toHaveCount(1)
+
+    // 窄窗口抽屉验证
+    await app!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(480, 640))
+    await page.setViewportSize({ width: 480, height: 640 })
+    await page.getByRole('button', { name: '打开导航', exact: true }).click()
+    await expect(navigation.locator('.entity-pin-divider')).toBeVisible()
+    await captureWindow(app!, test.info().outputPath('entity-pinned-480.png'))
+
+    // 重启应用后置顶状态与顺序完整保留
+    await app!.close()
+    app = undefined
+    page = await launch()
+    const reloadedNav = page.getByRole('navigation', { name: '实体和会话', exact: true })
+    const reloadedNames = () => reloadedNav.locator('.entity-group .entity-button .truncate').allTextContents()
+    await expect.poll(reloadedNames).toEqual(['深度研究', '常用翻译', '日常笔记', '代码审阅', '旅途随记', '灵感草稿'])
+    await expect(reloadedNav.locator('.entity-group[data-pinned="true"]')).toHaveCount(2)
+    await expect(reloadedNav.locator('.entity-pin-divider')).toHaveCount(1)
+
+    // 取消置顶两个实体后恢复创建顺序且分隔线消失
+    menu = await openEntityMenu(page, '深度研究')
+    await expect(menu.getByRole('menuitem', { name: '取消置顶', exact: true })).toBeVisible()
+    await menu.getByRole('menuitem', { name: '取消置顶', exact: true }).click()
+    await expect.poll(reloadedNames).toEqual(['常用翻译', '日常笔记', '代码审阅', '旅途随记', '灵感草稿', '深度研究'])
+
+    menu = await openEntityMenu(page, '常用翻译')
+    await menu.getByRole('menuitem', { name: '取消置顶', exact: true }).click()
+    await expect.poll(reloadedNames).toEqual(['日常笔记', '代码审阅', '旅途随记', '常用翻译', '灵感草稿', '深度研究'])
+    await expect(reloadedNav.locator('.entity-group[data-pinned="true"]')).toHaveCount(0)
+    await expect(reloadedNav.locator('.entity-pin-divider')).toHaveCount(0)
   } finally {
     await app?.close()
     await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })

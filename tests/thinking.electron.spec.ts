@@ -34,23 +34,33 @@ async function launch() {
 async function selectSession() {
   await openSession(page, '思考验收会话')
 }
-async function expectActivityIndentation(activity: Locator, indent: number) {
+async function expectActivityIndentation(activity: Locator, outerIndent: number, innerIndent = outerIndent) {
   const x = async (element: Locator) => (await element.boundingBox())!.x
-  const root = await x(activity.locator('.activity-toggle'))
+  const rootToggle = activity.locator('.activity-toggle')
+  const root = await x(rootToggle)
   const thought = activity.getByTestId('thinking-content').first()
   const thoughtToggle = thought.locator('.thinking-toggle')
   const batch = activity.getByTestId('tool-batch').first()
   const batchToggle = batch.locator('.tool-batch-toggle')
-  expect(await x(thoughtToggle) - root).toBeCloseTo(indent, 0)
-  expect(await x(batchToggle) - root).toBeCloseTo(indent, 0)
+  await expect(rootToggle).toHaveCSS('border-top-width', '1px')
+  await expect(rootToggle).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  for (const nested of [thoughtToggle, batchToggle]) {
+    await expect(nested).toHaveCSS('border-top-width', '0px')
+    await expect(nested).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    await expect(nested).toHaveCSS('font-size', '12px')
+  }
+  const centerX = async (element: Locator) => { const box = (await element.boundingBox())!; return box.x + box.width / 2 }
+  expect(await x(thoughtToggle) - root).toBeCloseTo(outerIndent, 0)
+  expect(await x(batchToggle) - root).toBeCloseTo(outerIndent, 0)
+  expect(await centerX(thoughtToggle.locator('svg'))).toBeCloseTo(await centerX(batchToggle.locator('svg')), 0)
   const foreground = await activity.evaluate((element) => getComputedStyle(element).color)
   for (const note of await activity.locator('.activity-note').all()) {
-    expect(await x(note)).toBeCloseTo(root + indent, 0)
+    expect(await x(note)).toBeCloseTo(root + outerIndent, 0)
     await expect(note).toHaveCSS('color', foreground)
     await expect(note).toHaveCSS('font-size', '14px')
   }
-  expect(await x(thought.locator('.thinking-markdown')) - await x(thoughtToggle)).toBeCloseTo(indent, 0)
-  expect(await x(batch.getByTestId('tool-call').first()) - await x(batchToggle)).toBeCloseTo(indent, 0)
+  expect(await x(thought.locator('.thinking-markdown')) - await x(thoughtToggle)).toBeCloseTo(innerIndent, 0)
+  expect(await x(batch.getByTestId('tool-call').first()) - await x(batchToggle)).toBeCloseTo(innerIndent, 0)
   await expect(activity.locator('> .activity-content')).toHaveCSS('border-inline-start-width', '1px')
   expect(await activity.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
 }
@@ -241,7 +251,7 @@ test('思考次数与工具次数合并，最终思考收入时间线且重启�
   await expect(activity.locator('.activity-note')).toHaveCount(2)
   await finalPanel.getByRole('button', { name: '思考内容', exact: true }).click()
   await activity.locator('.activity-toggle').click()
-  await owner.hover(); await owner.getByRole('button', { name: '生成记录', exact: true }).click()
+  await owner.hover(); await owner.getByRole('button', { name: '消息操作', exact: true }).click(); await owner.getByRole('button', { name: '生成记录', exact: true }).click()
   const records = page.getByRole('dialog', { name: '生成记录', exact: true })
   const finalThinking = records.getByTestId('run-attempt').locator('> .thinking-panel')
   await expect(finalThinking.locator('.thinking-text')).toBeHidden()
@@ -282,7 +292,7 @@ test('思考次数与工具次数合并，最终思考收入时间线且重启�
   await expect(segments).toHaveCount(3)
   for (const toggle of await activity.locator('.tool-batch-toggle').all()) await expect(toggle).toHaveAttribute('aria-expanded', 'false')
   const restoredOwner = page.getByTestId('chat-message').last()
-  await restoredOwner.hover(); await restoredOwner.getByRole('button', { name: '生成记录', exact: true }).click()
+  await restoredOwner.hover(); await restoredOwner.getByRole('button', { name: '消息操作', exact: true }).click(); await restoredOwner.getByRole('button', { name: '生成记录', exact: true }).click()
   const restoredRecords = page.getByRole('dialog', { name: '生成记录', exact: true })
   for (const step of [1, 2]) {
     const section = restoredRecords.locator(`[data-testid="execution-step"][data-step="${step}"]`)
@@ -306,7 +316,7 @@ test('思考次数与工具次数合并，最终思考收入时间线且重启�
     await expect(segments.nth(1).locator('.thinking-text')).toBeHidden()
     await expect(page.locator('.thinking-preview')).toHaveCount(0)
     await segments.nth(0).locator('.tool-batch-toggle').click()
-    await expectActivityIndentation(activity, 18)
+    await expectActivityIndentation(activity, 22, 18)
     await segments.nth(0).locator('.tool-batch-toggle').click()
     await activity.scrollIntoViewIfNeeded()
     await captureWindow(app, test.info().outputPath(`tool-thinking-narrow-${width}.png`))
@@ -325,6 +335,7 @@ test('思考次数与工具次数合并，最终思考收入时间线且重启�
   await expect(activity.getByTestId('activity-segment').nth(2).locator('.thinking-text')).toHaveText(thinking(3))
   await expect(page.getByTestId('chat-message').last().locator('> .markdown-body')).toHaveText(target.text)
   await page.getByTestId('chat-message').last().hover()
+  await page.getByTestId('chat-message').last().getByRole('button', { name: '消息操作', exact: true }).click()
   await page.getByTestId('chat-message').last().getByRole('button', { name: '生成记录', exact: true }).click()
   const unadopted = page.getByRole('dialog', { name: '生成记录', exact: true }).locator(`[data-testid="run-attempt"][data-run-id="${replacementId}"]`)
   await unadopted.getByRole('button', { name: '思考内容', exact: true }).click()
