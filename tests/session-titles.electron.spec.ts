@@ -164,6 +164,8 @@ test('首条回复后只命名一次，沿用会话模型且不发送已排除�
   const [{ input }] = titleRequests()
   expect(input.model).toBe('session-model')
   expect(input.tools ?? []).toEqual([])
+  expect(input.messages[0].content).toContain('"旅行搭档"')
+  expect(input.messages[0].content).toContain('不要以该分组名称开头或重复它')
   expect(JSON.parse(input.messages.at(-1)!.content)).toEqual([
     { role: 'user', text: '想找一条湖边散步路线。' }, { role: 'assistant', text: '沿湖散步，再找一家临水的咖啡馆。' },
   ])
@@ -184,10 +186,16 @@ test('侧栏铅笔可手动改名，Ctrl＋点击使用当前模型重新生成'
   const rename = pencil('旧会话标题')
   await page.getByRole('heading', { name: '旧会话标题', exact: true }).click()
   await expect(rename).toHaveCSS('opacity', '0')
+  const sessionRow = sessionLink('旧会话标题').locator('..')
+  const restingWidth = (await sessionLink('旧会话标题').boundingBox())!.width
+  const rowWidth = (await sessionRow.boundingBox())!.width
+  expect(restingWidth).toBeCloseTo(rowWidth, 0)
   await sessionLink('旧会话标题').hover()
   await expect(rename).toHaveCSS('opacity', '1')
+  expect(await sessionLink('旧会话标题').evaluate((element) => Number.parseFloat(getComputedStyle(element).paddingRight))).toBeGreaterThanOrEqual(60)
   await page.getByRole('heading', { name: '旧会话标题', exact: true }).hover()
   await expect(rename).toHaveCSS('opacity', '0')
+  expect(await sessionLink('旧会话标题').evaluate((element) => Number.parseFloat(getComputedStyle(element).paddingRight))).toBeLessThan(20)
   await sessionLink('旧会话标题').focus()
   await page.keyboard.press('Tab')
   await expect(rename).toBeFocused()
