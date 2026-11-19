@@ -1,0 +1,91 @@
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { MessageSquare, Trash2 } from 'lucide-react'
+import { Button, type ButtonVariant } from './button'
+import { Dialog } from './dialog'
+
+export interface ConfirmOptions {
+  title: string
+  description: string
+  impact?: string
+  impactListLabel?: string
+  impactItems?: string[]
+  impactFooter?: string
+  warning?: string
+  confirmLabel?: string
+  cancelLabel?: string
+  tone?: 'danger' | 'primary'
+  destructiveIcon?: boolean
+}
+
+export function ConfirmDialog({
+  options,
+  onConfirm,
+  onCancel,
+}: {
+  options: ConfirmOptions
+  onConfirm: () => void
+  onCancel: () => void
+}) {
+  const descriptionId = useId()
+  const cancelButton = useRef<HTMLButtonElement>(null)
+  useEffect(() => { cancelButton.current?.focus() }, [])
+  const variant: ButtonVariant = options.tone === 'primary' ? 'primary' : 'danger'
+  return createPortal(
+    <Dialog
+      title={options.title}
+      role="alertdialog"
+      className="delete-confirmation"
+      descriptionId={descriptionId}
+      closeLabel="关闭确认弹窗"
+      onClose={onCancel}
+      footer={<div className="app-dialog-actions">
+        <Button type="button" variant="secondary" ref={cancelButton} onClick={onCancel}>{options.cancelLabel ?? '取消'}</Button>
+        <Button type="button" variant={variant} onClick={onConfirm}>
+          {options.destructiveIcon && <Trash2 size={15} aria-hidden="true" />}
+          {options.confirmLabel ?? '确认'}
+        </Button>
+      </div>}
+    >
+      <div id={descriptionId} className="delete-description">
+        <p>{options.description}</p>
+        {(options.impact || (options.impactItems && options.impactItems.length > 0)) && <section className="delete-impact">
+          {options.impact && <p>{options.impact}</p>}
+          {options.impactItems && options.impactItems.length > 0 && <ul className="delete-session-list" aria-label={options.impactListLabel ?? '受影响项目'}>
+            {options.impactItems.map((item, index) => <li key={`${index}:${item}`}><MessageSquare size={14} aria-hidden="true" /><span>{item}</span></li>)}
+          </ul>}
+          {options.impactFooter && <p className="mt-3">{options.impactFooter}</p>}
+        </section>}
+        {options.warning && <p className="delete-warning">{options.warning}</p>}
+      </div>
+    </Dialog>,
+    document.body,
+  )
+}
+
+export function useConfirm() {
+  const [pending, setPending] = useState<{ options: ConfirmOptions; resolve: (confirmed: boolean) => void } | null>(null)
+  const pendingRef = useRef(pending)
+  pendingRef.current = pending
+
+  useEffect(() => () => { pendingRef.current?.resolve(false) }, [])
+
+  const ask = useCallback((options: ConfirmOptions) => new Promise<boolean>((resolve) => {
+    pendingRef.current?.resolve(false)
+    setPending({ options, resolve })
+  }), [])
+
+  const finish = useCallback((confirmed: boolean) => {
+    const current = pendingRef.current
+    if (!current) return
+    pendingRef.current = null
+    setPending(null)
+    current.resolve(confirmed)
+  }, [])
+
+  const confirmDialog = pending
+    ? <ConfirmDialog options={pending.options} onConfirm={() => finish(true)} onCancel={() => finish(false)} />
+    : null
+
+  return { ask, confirmDialog }
+}
