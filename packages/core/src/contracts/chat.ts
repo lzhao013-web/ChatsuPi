@@ -102,7 +102,7 @@ export interface RunRecord extends RunSummary {
 export interface RunProgress { text: string; thinking: string; phase: 'waiting' | 'thinking' | 'output' | 'tools'; sequence: number }
 export interface ActiveRun extends RunOperation, RunProgress { sessionId: string; runId: string; replyId: string; userMessageId: string | null }
 export interface ChatState {
-  entities: Entity[]; sessions: SessionSummary[]; session: Session | null; runs: RunRecord[]
+  entities: Entity[]; pinnedEntityIds: string[]; sessions: SessionSummary[]; session: Session | null; runs: RunRecord[]
   global: GlobalConfiguration; sessionModel: ModelSettings | null; hasCredential: boolean
   connectionCredentials: Record<string, boolean>
   models: { id: string; name: string }[]; modules: ModuleDescriptor[]
@@ -128,6 +128,7 @@ export const chatCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('preset.delete'), id: presetIdSchema, revision: version }).strict(),
   z.object({ type: z.literal('preset.from-entity'), entityId: id, entityRevision: version, name, description: z.string().max(2000) }).strict(),
   z.object({ type: z.literal('entity.save'), id, revision: version, name, instances: z.array(instanceSchema), confirmedRemovedIds: z.array(id), confirmedSessionIds: z.array(id), appearance: entityAppearanceSchema.optional() }).strict(),
+  z.object({ type: z.literal('entity.pin'), id, pinned: z.boolean() }).strict(),
   z.object({ type: z.literal('entity.delete'), id, revision: version, confirmedSessionIds: z.array(id) }).strict(),
   z.object({ type: z.literal('session.create'), entityId: id, title: name.optional() }).strict(),
   z.object({ type: z.literal('session.rename'), sessionId: id, title: sessionTitleSchema }).strict(),

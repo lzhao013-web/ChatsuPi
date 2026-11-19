@@ -17,10 +17,27 @@ export class ChatStore {
     if (outer) this.configs.flush()
     return result
   }
-  entities(): Entity[] { return (this.db.prepare('SELECT id FROM entity_refs ORDER BY rowid').all() as { id: string }[]).map(({ id }) => this.configs.entity(id)) }
+  entities(): Entity[] { return (this.db.prepare('SELECT id FROM entity_refs ORDER BY pinned_at IS NULL, pinned_at DESC, rowid').all() as { id: string }[]).map(({ id }) => this.configs.entity(id)) }
+  pinnedEntityIds(): string[] { return (this.db.prepare('SELECT id FROM entity_refs WHERE pinned_at IS NOT NULL ORDER BY pinned_at DESC, rowid').all() as { id: string }[]).map(({ id }) => id) }
   entity(id: string): Entity { return this.configs.entity(id) }
   insertEntity(entity: Entity): void {
-    this.transaction(() => { this.db.prepare('INSERT INTO entity_refs VALUES (?)').run(entity.id); this.configs.saveEntity(entity) })
+    this.transaction(() => { this.db.prepare('INSERT INTO entity_refs (id) VALUES (?)').run(entity.id); this.configs.saveEntity(entity) })
+  }
+  pinEntity(id: string, pinned: boolean): void {
+    this.transaction(() => {
+      this.entity(id)
+      const row = this.db.prepare('SELECT pinned_at FROM entity_refs WHERE id = ?').get(id) as { pinned_at: number | null } | undefined
+      if (!row) throw new Error('实体不存在')
+      if (pinned) {
+        if (row.pinned_at !== null) return
+        const max = (this.db.prepare('SELECT MAX(pinned_at) AS value FROM entity_refs').get() as { value: number | null }).value
+        const next = Math.max(Date.now(), (max ?? 0) + 1)
+        this.db.prepare('UPDATE entity_refs SET pinned_at = ? WHERE id = ?').run(next, id)
+      } else {
+        if (row.pinned_at === null) return
+        this.db.prepare('UPDATE entity_refs SET pinned_at = NULL WHERE id = ?').run(id)
+      }
+    })
   }
   saveEntity(entity: Entity): void {
     if (this.entity(entity.id).revision !== entity.revision) throw new Error('实体已被修改，请重新加载后编辑')

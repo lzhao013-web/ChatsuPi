@@ -77,7 +77,7 @@ export class ChatService {
       retry: session && canRetry(latest) ? { runId: latest.id, result: latest.result, preview: previewFor(session, { type: 'retry', runId: latest.id }) } : null,
     }
     return {
-      entities: this.store.entities(), sessions: this.store.sessions(), session,
+      entities: this.store.entities(), pinnedEntityIds: this.store.pinnedEntityIds(), sessions: this.store.sessions(), session,
       global, sessionModel: resolved?.model ?? null, models: this.dependencies.catalog, modules: this.dependencies.registry.list(),
       presets,
       presetIssues: Object.fromEntries(presets.map((preset) => [preset.id, this.dependencies.registry.issues(instantiatePreset(preset))])),
@@ -180,6 +180,7 @@ export class ChatService {
         return { kind: 'entity', id: entity.id }
       }
       case 'entity.save': this.saveEntity(command); break
+      case 'entity.pin': this.store.pinEntity(command.id, command.pinned); break
       case 'entity.delete': {
         const entity = this.store.entity(command.id)
         if (entity.revision !== command.revision) throw new Error('实体已更新，请重新确认删除')

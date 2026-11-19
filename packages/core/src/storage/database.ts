@@ -2,6 +2,7 @@ import Database from 'better-sqlite3'
 import { migrateTemplates } from './migrate-templates'
 import { migrateTools } from './migrate-tools'
 import { migrateExecutions } from './migrate-executions'
+import { migrateEntityPinning } from './migrate-entity-pinning'
 
 const migrations = [
   `CREATE TABLE probe_config (id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT NOT NULL);
@@ -38,6 +39,7 @@ const migrations = [
   `CREATE TABLE configuration_initializations (name TEXT PRIMARY KEY);`,
   migrateExecutions,
   `ALTER TABLE sessions ADD COLUMN needs_title INTEGER NOT NULL DEFAULT 0;`,
+  migrateEntityPinning,
 ]
 
 export function openDatabase(filename: string): Database.Database {
