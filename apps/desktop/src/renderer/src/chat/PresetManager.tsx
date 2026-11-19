@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { Copy, LayoutGrid, List, PanelsTopLeft, Pencil, Plus, Search, Trash2 } from 'lucide-react'
+import { useId, useRef, useState, type KeyboardEvent } from 'react'
+import { Copy, Ellipsis, LayoutGrid, List, PanelsTopLeft, Plus, Search, Trash2 } from 'lucide-react'
 import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
 import type { GlobalPreset } from '@chatsupi/core/preset-contracts'
 import { Button } from '../components/ui/button'
@@ -12,6 +12,52 @@ import './module-editor.css'
 const CARD_MODULE_LIMIT = 4
 type PresetFilter = 'all' | 'tools' | 'issues'
 type LibraryView = 'grid' | 'list'
+
+function PresetItemActions({ name, busy, copy, remove }: {
+  name: string; busy: boolean; copy: () => void; remove: () => void
+}) {
+  const id = useId()
+  const menu = useRef<HTMLDivElement>(null), trigger = useRef<HTMLButtonElement>(null)
+  const [open, setOpen] = useState(false)
+  const close = () => { menu.current?.hidePopover(); trigger.current?.focus({ preventScroll: true }) }
+  const activate = (action: () => void) => { close(); action() }
+  const navigate = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); return }
+    const items = [...menu.current!.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')]
+    const index = items.indexOf(document.activeElement as HTMLButtonElement)
+    const target = event.key === 'ArrowDown' ? (index + 1) % items.length
+      : event.key === 'ArrowUp' ? (index - 1 + items.length) % items.length
+        : event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : null
+    if (target !== null && items.length) { event.preventDefault(); items[target].focus() }
+  }
+  return <div className={`preset-item-menu ${open ? 'is-open' : ''}`}
+    onBlur={(event) => {
+      const next = event.relatedTarget
+      if (open && !menu.current?.contains(next) && next !== trigger.current) menu.current?.hidePopover()
+    }}>
+    <button type="button" ref={trigger} className="icon-button preset-item-menu-trigger"
+      aria-label={`预设操作：${name}`} title={`「${name}」的更多操作`}
+      popoverTarget={id} aria-haspopup="menu" aria-expanded={open} disabled={busy}
+      onKeyDown={(event) => { if (event.key === 'ArrowDown') { event.preventDefault(); menu.current?.showPopover() } }}>
+      <Ellipsis size={16} aria-hidden="true" />
+    </button>
+    <div ref={menu} id={id} popover="auto" role="menu" aria-label={`「${name}」的预设操作`}
+      className="preset-actions-popover" onKeyDown={navigate}
+      onToggle={(event) => {
+        const next = event.newState === 'open'
+        setOpen(next)
+        if (next) menu.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true })
+      }}>
+      <button type="button" role="menuitem" disabled={busy} onClick={() => activate(copy)}>
+        <Copy size={14} aria-hidden="true" />复制预设
+      </button>
+      <div className="preset-actions-divider" role="separator" />
+      <button type="button" role="menuitem" className="danger-button" disabled={busy} onClick={() => activate(remove)}>
+        <Trash2 size={14} aria-hidden="true" />删除预设
+      </button>
+    </div>
+  </div>
+}
 
 function matchesPreset(preset: GlobalPreset, query: string, moduleNames: ReadonlyMap<string, string>): boolean {
   const words = query.toLowerCase().trim().split(/\s+/).filter(Boolean)
@@ -59,6 +105,10 @@ export function PresetManager({ state, save, close }: { state: ChatState; save: 
     try { await save(command); if (success) setNotice(success); done?.() }
     catch (cause) { setError(cause instanceof Error ? cause.message : '预设操作失败') }
     finally { setBusy(false) }
+  }
+  const copyPreset = (preset: GlobalPreset) => {
+    const nextName = `${preset.name.slice(0, 115)} 副本`
+    void perform({ type: 'preset.copy', id: preset.id, revision: preset.revision, name: nextName }, undefined, `已复制为“${nextName}”。`)
   }
   const removePreset = async (preset: GlobalPreset) => {
     if (!await ask({
@@ -131,60 +181,47 @@ export function PresetManager({ state, save, close }: { state: ChatState; save: 
               })
               const shownModules = orderedModules.slice(0, CARD_MODULE_LIMIT)
               const restModules = orderedModules.slice(CARD_MODULE_LIMIT)
-              if (view === 'list') return <article data-testid="preset-item" className={`preset-row ${issues.length ? 'has-issue' : ''}`} key={preset.id}>
-                <EntityAvatar entity={preset} />
-                <div className="preset-row-main">
-                  <div className="preset-row-title">
-                    <strong>{preset.name}</strong>
-                    <span className="settings-tag">{preset.modules.length} 个模块</span>
-                    {issues.length > 0 && <span className="preset-module-tag is-issue">配置有问题</span>}
+              const description = preset.description.trim()
+              if (view === 'list') {
+                const moduleSummary = orderedModules.length > 0
+                  ? `${shownModules.map((item) => item.name).join(' · ')}${restModules.length > 0 ? ` +${restModules.length} 个` : ''}`
+                  : '空白模板'
+                return <article data-testid="preset-item" className={`preset-row ${issues.length ? 'has-issue' : ''}`} key={preset.id}>
+                  <EntityAvatar entity={preset} />
+                  <div className="preset-row-main">
+                    <div className="preset-row-title">
+                      <button type="button" className="preset-card-open preset-row-open" aria-label={`编辑预设：${preset.name}`} onClick={() => edit(preset)}>
+                        <strong title={preset.name}>{preset.name}</strong>
+                      </button>
+                      <span className="preset-row-modules">{moduleSummary}</span>
+                      {issues.length > 0 && <span className="preset-module-tag is-issue">配置有问题</span>}
+                    </div>
+                    {description && <p className="preset-row-meta">{description}</p>}
+                    {issues.map((issue, index) => <p className="error-box preset-card-issue" key={index}>{issue}</p>)}
                   </div>
-                  <p className="preset-row-meta">
-                    {preset.description || (preset.modules.length ? preset.modules.map((item) => item.name).join(' · ') : '空白模板 · 不预装模块')}
-                  </p>
-                  {issues.map((issue, index) => <p className="error-box mt-2" key={index}>{issue}</p>)}
-                </div>
-                <div className="preset-row-actions">
-                  <Button type="button" variant="secondary" onClick={() => edit(preset)}><Pencil size={13} aria-hidden="true" />编辑预设</Button>
-                  <Button type="button" variant="quiet" onClick={() => void perform(
-                    { type: 'preset.copy', id: preset.id, revision: preset.revision, name: `${preset.name.slice(0, 115)} 副本` },
-                    undefined,
-                    `已复制为“${preset.name.slice(0, 115)} 副本”。`,
-                  )}><Copy size={13} aria-hidden="true" />复制预设</Button>
-                  <Button type="button" variant="quiet" className="preset-card-delete" onClick={() => void removePreset(preset)}>
-                    <Trash2 size={13} aria-hidden="true" />删除预设
-                  </Button>
-                </div>
-              </article>
+                  <PresetItemActions name={preset.name} busy={busy} copy={() => copyPreset(preset)} remove={() => void removePreset(preset)} />
+                </article>
+              }
               return <article data-testid="preset-item" className={`preset-card ${issues.length ? 'has-issue' : ''}`} key={preset.id}>
                 <header className="preset-card-header">
                   <EntityAvatar entity={preset} />
-                  <div className="preset-card-title">
-                    <strong>{preset.name}</strong>
-                  </div>
-                  <span className="settings-tag">{preset.modules.length} 个模块</span>
+                  <button type="button" className="preset-card-open" aria-label={`编辑预设：${preset.name}`} onClick={() => edit(preset)}>
+                    <strong title={preset.name}>{preset.name}</strong>
+                  </button>
+                  <PresetItemActions name={preset.name} busy={busy} copy={() => copyPreset(preset)} remove={() => void removePreset(preset)} />
                 </header>
-                {preset.description && <p className="preset-card-description" title={preset.description}>{preset.description}</p>}
-                {preset.modules.length > 0 ? <div className="preset-module-tags" aria-label="包含模块">
-                  {shownModules.map((item) => {
-                    const incompatible = moduleVersions.get(item.moduleId) !== item.configVersion
-                    return <span key={item.templateId} className={`preset-module-tag ${incompatible ? 'is-issue' : !item.enabled ? 'is-disabled' : ''}`}>
-                      {item.name}{incompatible ? ' · 不可用' : !item.enabled ? ' · 停用' : ''}
-                    </span>
-                  })}
-                  {restModules.length > 0 && <span className="preset-module-tag" title={restModules.map((item) => item.name).join('、')}>+{restModules.length} 个</span>}
-                </div> : <p className="hint">空白模板 · 不预装模块</p>}
-                {issues.map((issue, index) => <p className="error-box" key={index}>{issue}</p>)}
-                <div className="preset-card-actions">
-                  <Button type="button" variant="secondary" onClick={() => edit(preset)}><Pencil size={13} aria-hidden="true" />编辑预设</Button>
-                  <Button type="button" variant="quiet" onClick={() => void perform(
-                    { type: 'preset.copy', id: preset.id, revision: preset.revision, name: `${preset.name.slice(0, 115)} 副本` },
-                    undefined,
-                    `已复制为“${preset.name.slice(0, 115)} 副本”。`,
-                  )}><Copy size={13} aria-hidden="true" />复制预设</Button>
-                  <Button type="button" variant="quiet" className="preset-card-delete" onClick={() => void removePreset(preset)}>
-                    <Trash2 size={13} aria-hidden="true" />删除预设
-                  </Button>
+                {description && <p className="preset-card-description">{description}</p>}
+                {issues.map((issue, index) => <p className="error-box preset-card-issue" key={index}>{issue}</p>)}
+                <div className="preset-card-footer">
+                  {preset.modules.length > 0 ? <div className="preset-module-tags" aria-label="包含模块">
+                    {shownModules.map((item) => {
+                      const incompatible = moduleVersions.get(item.moduleId) !== item.configVersion
+                      return <span key={item.templateId} className={`preset-module-tag ${incompatible ? 'is-issue' : !item.enabled ? 'is-disabled' : ''}`}>
+                        {item.name}{incompatible ? ' · 不可用' : !item.enabled ? ' · 停用' : ''}
+                      </span>
+                    })}
+                    {restModules.length > 0 && <span className="preset-module-tag is-more">+{restModules.length} 个</span>}
+                  </div> : <span className="preset-card-blank">空白模板</span>}
                 </div>
               </article>
             })}
