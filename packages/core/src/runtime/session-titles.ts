@@ -1,8 +1,30 @@
 import { sessionTitleSchema, type ChatEvent, type Session } from '../contracts/chat'
 import { resolveSessionSettings } from '../contracts/configuration'
+import type { ModelSettings } from '../contracts/model'
 import { executeOnce } from '../pi/execute'
+import { resolveThinkingCapability } from '../pi/models'
 import type { ChatStore } from '../storage/chat-store'
 import type { PrepareModel } from './runs'
+
+export function titleModelSettings(model: ModelSettings): ModelSettings {
+  const capability = resolveThinkingCapability(model)
+  const base: ModelSettings = { ...model }
+  delete base.thinkingLevel
+  if (!capability.supported || (capability.source === 'custom' && model.thinkingLevel === undefined)) {
+    return { ...base, maxTokens: Math.min(model.maxTokens, 256) }
+  }
+  if (capability.levels.includes('off')) {
+    return { ...base, thinkingLevel: 'off', maxTokens: Math.min(model.maxTokens, 256) }
+  }
+  const lowest = capability.levels[0]
+  const cap = capability.protocol === 'anthropic-budget' ? 2048 : 1024
+  return {
+    ...base,
+    ...(lowest ? { thinkingLevel: lowest } : {}),
+    ...(model.provider.kind === 'anthropic' ? { temperature: null } : {}),
+    maxTokens: Math.min(model.maxTokens, cap),
+  }
+}
 
 export function titleInstruction(entityName: string): string {
   const name = entityName.replace(/[\r\n]+/g, ' ').trim()
@@ -76,8 +98,9 @@ export class SessionTitles {
   private prepareTitleModel(session: Session): ReturnType<PrepareModel> {
     try {
       const { model, connection } = resolveSessionSettings(this.store.configs.global(), session.settings)
-      const prepared = this.prepare(model, connection.id)
-      return { ...prepared, options: { ...prepared.options, maxTokens: Math.min(model.maxTokens, 256) } }
+      const adjusted = titleModelSettings(model)
+      const prepared = this.prepare(adjusted, connection.id)
+      return { ...prepared, options: { ...prepared.options, maxTokens: adjusted.maxTokens } }
     } catch { throw new TitleGenerationError('无法使用当前模型生成标题，请检查模型连接和凭据。') }
   }
 

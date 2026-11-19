@@ -131,7 +131,7 @@ export function App() {
           </>}
           {config.history === 'assistant' && <label>助手历史文本<textarea value={config.assistant} onChange={(e) => update({ assistant: e.target.value })} /></label>}
           <label>最大输出 Token<input type="number" min={1} step={1} value={config.maxTokens} onChange={(e) => update({ maxTokens: Number(e.target.value) })} /></label>
-          <ModelCapabilitiesEditor value={config.capabilities} change={(capabilities) => update({ capabilities })} />
+          <ModelCapabilitiesEditor value={config.capabilities} providerKind={config.provider.kind} change={(capabilities) => update({ capabilities })} />
         </fieldset>
         <div className="flex flex-wrap gap-2">
           <Button onClick={() => void save()} disabled={busy || runId !== null}><Save size={16} />保存设置</Button>

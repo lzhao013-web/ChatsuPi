@@ -18,11 +18,14 @@
   "contextWindow": 262144,
   "maxOutputTokens": 131072,
   "temperatureMin": 0,
-  "temperatureMax": 2
+  "temperatureMax": 2,
+  "thinkingControl": "chat-template"
 }
 ```
 
-这些字段保存在全局模型配置的 `capabilities` 中。每个字段均可省略，清空全部字段即可恢复默认行为。手动指定的上下文和输出能力优先于内置目录，Temperature 配置不能绕过 Anthropic 的协议范围。
+这些字段保存在全局模型配置的 `capabilities` 中。每个字段均可省略，清空全部字段即可恢复默认行为。手动指定的上下文、输出能力和思考控制协议优先于内置目录，Temperature 配置不能绕过 Anthropic 的协议范围。
+
+思考强度默认留空（跟随服务端默认，不主动发送思考控制字段）。命中 `pi-ai` 内置平台与精确模型 ID 时（如 Anthropic、DeepSeek、阿里云通义 Token Plan、智谱 Coding CN、小米 Token Plan、Kimi、OpenCode Go、OpenRouter），自动识别对应的思考协议与支持档位（区分分档强度与仅开关控制）；自定义中转或本地 `llama.cpp` 等未收录地址默认按 OpenAI `reasoning_effort` 处理，并可在“思考控制协议”中手动指定 `chat-template`（`llama.cpp` / `vLLM`）、`openai`、`qwen`、`deepseek`、`zai`、`openrouter` 或 `none`。不支持的档位、Anthropic 开启思考时的非空 Temperature 会明确报错，不静默降级或丢弃参数。后台自动生成会话标题会独立关闭思考（对强制思考模型采用最低支持档位），不受聊天思考覆盖影响。“历史请求”中会保留实际发送的思考参数。
 
 保存和启动请求都会校验已知输出能力及温度范围。运行时窗口来自显式能力覆盖或原有 Anthropic 目录时，SDK 会为输入预留空间，实际输出申请可能低于设置值。兼容接口的自动目录参考窗口只用于展示，不触发该缩减。“历史请求”中的实际请求字段可以查看最终发送的值。技术验证台使用同一套请求参数解析规则。
 

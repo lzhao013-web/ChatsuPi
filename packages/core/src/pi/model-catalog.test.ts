@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { resolveContextWindow } from './model-catalog'
+import { resolveContextWindow, resolveThinkingCapability } from './model-catalog'
 import { resolveChatModel } from './models'
 import type { ModelSettings } from '../contracts/model'
 
@@ -34,5 +34,62 @@ describe('使用连接和模型 ID 自动解析 Pi 目录，不增加目录关�
     expect(resolveContextWindow(config)).toEqual({ contextWindow: 400000, source: 'pi-endpoint' })
     expect(resolveContextWindow({ ...config, provider: { ...config.provider, modelId: 'future-model-not-in-catalog' } })).toEqual({ contextWindow: null, source: 'unknown' })
     expect(resolveContextWindow({ ...config, provider: { kind: 'anthropic', modelId: 'claude-sonnet-4-5' } })).toEqual({ contextWindow: 200000, source: 'pi-endpoint' })
+  })
+  it('按连接与模型 ID 自动识别 Anthropic、国内 Token Plan 与 OpenCode Go 的思考协议和档位', () => {
+    expect(resolveThinkingCapability({ provider: { kind: 'anthropic', modelId: 'claude-sonnet-4-6' }, maxTokens: 8192, temperature: null })).toEqual({
+      supported: true, mode: 'levels', levels: ['off', 'low', 'medium', 'high', 'max'], protocol: 'anthropic-adaptive', source: 'pi-endpoint',
+    })
+    expect(resolveThinkingCapability({ provider: { kind: 'anthropic', modelId: 'claude-fable-5' }, maxTokens: 8192, temperature: null })).toEqual({
+      supported: true, mode: 'levels', levels: ['low', 'medium', 'high', 'xhigh', 'max'], protocol: 'anthropic-adaptive', source: 'pi-endpoint',
+    })
+    expect(resolveThinkingCapability({ provider: { kind: 'anthropic', modelId: 'claude-sonnet-4-5' }, maxTokens: 8192, temperature: null })).toEqual({
+      supported: true, mode: 'levels', levels: ['off', 'minimal', 'low', 'medium', 'high'], protocol: 'anthropic-budget', source: 'pi-endpoint',
+    })
+    expect(resolveThinkingCapability(settings('https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1', 'qwen3.8-max'))).toEqual({
+      supported: true, mode: 'levels', levels: ['low', 'medium', 'xhigh'], protocol: 'qwen-effort', source: 'pi-endpoint',
+    })
+    expect(resolveThinkingCapability(settings('https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1', 'qwen3.6-plus'))).toEqual({
+      supported: true, mode: 'toggle', levels: ['off', 'high'], protocol: 'qwen', source: 'pi-endpoint',
+    })
+    expect(resolveThinkingCapability(settings('https://open.bigmodel.cn/api/coding/paas/v4', 'glm-5.3'))).toEqual({
+      supported: true, mode: 'levels', levels: ['low', 'high', 'max'], protocol: 'zai-effort', source: 'pi-endpoint',
+    })
+    expect(resolveThinkingCapability(settings('https://open.bigmodel.cn/api/coding/paas/v4', 'glm-4.6v'))).toEqual({
+      supported: true, mode: 'toggle', levels: ['off', 'high'], protocol: 'zai', source: 'pi-endpoint',
+    })
+    expect(resolveThinkingCapability(settings('https://token-plan-cn.xiaomimimo.com/v1', 'mimo-v2.6-pro'))).toEqual({
+      supported: true, mode: 'toggle', levels: ['off', 'high'], protocol: 'deepseek', source: 'pi-endpoint',
+    })
+    expect(resolveThinkingCapability(settings('https://api.kimi.com/coding/v1', 'k3.1-pro'))).toEqual({
+      supported: true, mode: 'levels', levels: ['low', 'high', 'max'], protocol: 'openai', source: 'pi-endpoint',
+    })
+    expect(resolveThinkingCapability(settings('https://api.deepseek.com/v1', 'deepseek-v4-pro'))).toEqual({
+      supported: true, mode: 'levels', levels: ['off', 'high', 'max'], protocol: 'deepseek-effort', source: 'pi-endpoint',
+    })
+    expect(resolveThinkingCapability(settings('https://opencode.ai/inference/go/openai/v1', 'glm-5.3'))).toEqual({
+      supported: true, mode: 'levels', levels: ['low', 'high', 'max'], protocol: 'openai', source: 'pi-endpoint',
+    })
+    expect(resolveThinkingCapability(settings('https://opencode.ai/inference/go/openai/v1', 'deepseek-v4-pro'))).toEqual({
+      supported: true, mode: 'levels', levels: ['off', 'high', 'max'], protocol: 'deepseek-effort', source: 'pi-endpoint',
+    })
+    expect(resolveThinkingCapability(settings('https://opencode.ai/inference/go/openai/v1', 'hy3'))).toEqual({
+      supported: true, mode: 'levels', levels: ['off', 'low', 'high'], protocol: 'openai', source: 'pi-endpoint',
+    })
+    expect(resolveThinkingCapability(settings('https://opencode.ai/inference/go/openai/v1', 'hy4'))).toEqual({
+      supported: true, mode: 'levels', levels: ['off', 'high'], protocol: 'openai', source: 'pi-endpoint',
+    })
+    expect(resolveThinkingCapability(settings('https://api.ant-ling.com/v1', 'Ling-2.6-1T'))).toEqual({
+      supported: false, mode: 'none', levels: [], protocol: 'none', source: 'pi-endpoint',
+    })
+  })
+  it('本地 llama.cpp 与自定义中转默认使用通用兼容模式，手动协议覆盖优先', () => {
+    const local = settings('http://127.0.0.1:8080/v1', 'Qwen3-32B-Q4_K_M')
+    expect(resolveThinkingCapability(local)).toMatchObject({ supported: true, mode: 'levels', protocol: 'auto-openai', source: 'custom' })
+    expect(resolveThinkingCapability({ ...local, capabilities: { thinkingControl: 'chat-template' } })).toEqual({
+      supported: true, mode: 'toggle', levels: ['off', 'high'], protocol: 'chat-template', source: 'manual',
+    })
+    expect(resolveThinkingCapability({ ...local, capabilities: { thinkingControl: 'none' } })).toEqual({
+      supported: false, mode: 'none', levels: [], protocol: 'none', source: 'manual',
+    })
   })
 })

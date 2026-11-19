@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { entityAppearanceSchema, type EntityAppearance } from './appearance'
 import { presetContentSchema, presetIdSchema, type GlobalPreset, type ModuleDescriptor } from './presets'
-import type { AvailableModel, ContextWindowInfo, ModelSettings } from './model'
+import type { AvailableModel, ContextWindowInfo, ModelSettings, SessionThinkingState, ThinkingCapabilityInfo } from './model'
 import { globalConfigurationSchema, sessionSettingsSchema, type GlobalConfiguration, type SessionSettings } from './configuration'
 import type { Message } from '@earendil-works/pi-ai'
 import type { ToolCallRecord, ToolGrant, ToolGroup, ToolInfo, RunStep, SearchProvider } from './tools'
@@ -105,6 +105,8 @@ export interface ChatState {
   entities: Entity[]; pinnedEntityIds: string[]; sessions: SessionSummary[]; session: Session | null; runs: RunRecord[]
   global: GlobalConfiguration; sessionModel: ModelSettings | null; hasCredential: boolean
   connectionCredentials: Record<string, boolean>
+  modelThinking: Record<string, ThinkingCapabilityInfo>
+  sessionThinking: SessionThinkingState | null
   models: { id: string; name: string }[]; modules: ModuleDescriptor[]
   presets: GlobalPreset[]; presetIssues: Record<string, string[]>; active: ActiveRun[]
   generatingTitles: string[]

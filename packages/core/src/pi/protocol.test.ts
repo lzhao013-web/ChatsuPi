@@ -9,7 +9,9 @@ import { randomUUID } from 'node:crypto'
 import type { Entity, Session } from '../contracts/chat'
 import { ModuleRegistry } from '../modules/registry'
 import { compileContext } from '../context/compile'
-import { toPiMessages } from './messages'
+import { requestFields, toPiMessages } from './messages'
+import { resolveChatModel } from './models'
+import type { ModelSettings } from '../contracts/model'
 
 // 保留真实 pi 和供应商 SDK，仅替换 HTTP 边界。结果不能宣称为远端模型验收。
 describe('真实协议序列化', () => {
@@ -114,5 +116,86 @@ describe('真实协议序列化', () => {
     expect(fetchFn).toHaveBeenCalledTimes(1)
     expect(bodies[0].messages).toEqual([{ role: 'user', content: '已编辑的问题' }])
     expect(bodies[0].tools).toBeUndefined()
+  })
+
+  it('不同思考协议精确序列化且默认模式不发送多余字段，快照完整保留', async () => {
+    async function capture(settings: ModelSettings): Promise<{ body: Record<string, unknown>; snapshot: Record<string, unknown> }> {
+      const { model, streamFn, reasoning } = resolveChatModel(settings)
+      const bodies: Record<string, unknown>[] = []
+      let capturedSnapshot = ''
+      const fetchFn = vi.fn<typeof fetch>(async (_url, init) => {
+        bodies.push(JSON.parse(init!.body as string) as Record<string, unknown>)
+        return new Response(JSON.stringify({ type: 'error', error: { type: 'overloaded_error', message: 'test' } }), { status: 503, headers: { 'content-type': 'application/json' } })
+      })
+      await executeOnce({
+        model, streamFn, messages: inputMessages(), signal: new AbortController().signal, onText: () => {},
+        options: {
+          apiKey: 'test-not-real', fetch: fetchFn, maxTokens: settings.maxTokens,
+          ...(settings.temperature === null ? {} : { temperature: settings.temperature }),
+          ...(reasoning === undefined ? {} : { reasoning }),
+          onPayload: (payload) => { capturedSnapshot = requestFields(payload); return undefined },
+        },
+      })
+      expect(fetchFn).toHaveBeenCalledTimes(1)
+      return { body: bodies[0], snapshot: JSON.parse(capturedSnapshot) as Record<string, unknown> }
+    }
+
+    // 1. 自定义兼容接口默认不发思考字段；xhigh 原样发送不降级；off 发 "none"
+    const localBase: ModelSettings = { provider: { kind: 'openai-compatible', baseUrl: 'http://127.0.0.1:8080/v1', modelId: 'local-qwen', authMode: 'none' }, maxTokens: 512, temperature: null }
+    const defaultLocal = await capture(localBase)
+    expect(defaultLocal.body.reasoning_effort).toBeUndefined()
+    expect(defaultLocal.body.chat_template_kwargs).toBeUndefined()
+    const xhighLocal = await capture({ ...localBase, thinkingLevel: 'xhigh' })
+    expect(xhighLocal.body.reasoning_effort).toBe('xhigh')
+    expect(xhighLocal.snapshot.reasoning_effort).toBe('xhigh')
+    const offLocal = await capture({ ...localBase, thinkingLevel: 'off' })
+    expect(offLocal.body.reasoning_effort).toBe('none')
+    expect(offLocal.snapshot.reasoning_effort).toBe('none')
+
+    // 2. llama.cpp / vLLM Chat Template 开关协议
+    const ctOn = await capture({ ...localBase, capabilities: { thinkingControl: 'chat-template' }, thinkingLevel: 'high' })
+    expect(ctOn.body.chat_template_kwargs).toEqual({ enable_thinking: true, preserve_thinking: true })
+    expect(ctOn.body.reasoning_effort).toBeUndefined()
+    expect(ctOn.snapshot.chat_template_kwargs).toEqual({ enable_thinking: true, preserve_thinking: true })
+    const ctOff = await capture({ ...localBase, capabilities: { thinkingControl: 'chat-template' }, thinkingLevel: 'off' })
+    expect(ctOff.body.chat_template_kwargs).toEqual({ enable_thinking: false, preserve_thinking: true })
+
+    // 3. 通义 Token Plan CN：分档与开关
+    const qwenEffort = await capture({ provider: { kind: 'openai-compatible', baseUrl: 'https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1', modelId: 'qwen3.8-max' }, maxTokens: 1024, temperature: null, thinkingLevel: 'xhigh' })
+    expect(qwenEffort.body.enable_thinking).toBe(true)
+    expect(qwenEffort.body.reasoning_effort).toBe('xhigh')
+    expect(qwenEffort.snapshot.enable_thinking).toBe(true)
+    const qwenToggleOff = await capture({ provider: { kind: 'openai-compatible', baseUrl: 'https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1', modelId: 'qwen3.6-plus' }, maxTokens: 1024, temperature: null, thinkingLevel: 'off' })
+    expect(qwenToggleOff.body.enable_thinking).toBe(false)
+    expect(qwenToggleOff.body.reasoning_effort).toBeUndefined()
+
+    // 4. 智谱 Coding CN & 小米 Token Plan CN
+    const zaiEffort = await capture({ provider: { kind: 'openai-compatible', baseUrl: 'https://open.bigmodel.cn/api/coding/paas/v4', modelId: 'glm-5.3' }, maxTokens: 1024, temperature: null, thinkingLevel: 'high' })
+    expect(zaiEffort.body.thinking).toEqual({ type: 'enabled', clear_thinking: false })
+    expect(zaiEffort.body.reasoning_effort).toBe('high')
+    const mimoOff = await capture({ provider: { kind: 'openai-compatible', baseUrl: 'https://token-plan-cn.xiaomimimo.com/v1', modelId: 'mimo-v2.6-pro' }, maxTokens: 1024, temperature: null, thinkingLevel: 'off' })
+    expect(mimoOff.body.thinking).toEqual({ type: 'disabled' })
+    expect(mimoOff.body.reasoning_effort).toBeUndefined()
+
+    // 5. OpenCode Go：deepseek-v4-pro 与 hy4
+    const opencodeDs = await capture({ provider: { kind: 'openai-compatible', baseUrl: 'https://opencode.ai/inference/go/openai/v1', modelId: 'deepseek-v4-pro' }, maxTokens: 1024, temperature: null, thinkingLevel: 'max' })
+    expect(opencodeDs.body.thinking).toEqual({ type: 'enabled' })
+    expect(opencodeDs.body.reasoning_effort).toBe('max')
+    const opencodeHyOff = await capture({ provider: { kind: 'openai-compatible', baseUrl: 'https://opencode.ai/inference/go/openai/v1', modelId: 'hy4' }, maxTokens: 1024, temperature: null, thinkingLevel: 'off' })
+    expect(opencodeHyOff.body.reasoning_effort).toBe('none')
+
+    // 6. Anthropic：默认省略 thinking，off 发 disabled，自适应与预算制分别正确映射
+    const claudeBase: ModelSettings = { provider: { kind: 'anthropic', modelId: 'claude-sonnet-4-6' }, maxTokens: 2048, temperature: null }
+    const claudeDefault = await capture(claudeBase)
+    expect(claudeDefault.body.thinking).toBeUndefined()
+    expect(claudeDefault.body.output_config).toBeUndefined()
+    const claudeOff = await capture({ ...claudeBase, thinkingLevel: 'off' })
+    expect(claudeOff.body.thinking).toEqual({ type: 'disabled' })
+    const claudeMax = await capture({ ...claudeBase, thinkingLevel: 'max' })
+    expect(claudeMax.body.thinking).toEqual({ type: 'adaptive', display: 'summarized' })
+    expect(claudeMax.body.output_config).toEqual({ effort: 'max' })
+    expect(claudeMax.snapshot.output_config).toEqual({ effort: 'max' })
+    const claudeBudget = await capture({ provider: { kind: 'anthropic', modelId: 'claude-sonnet-4-5' }, maxTokens: 4096, temperature: null, thinkingLevel: 'low' })
+    expect(claudeBudget.body.thinking).toEqual({ type: 'enabled', budget_tokens: 2048, display: 'summarized' })
   })
 })

@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import { ArrowUpRight } from 'lucide-react'
 import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
+import type { SessionThinkingLevel } from '@chatsupi/core/model'
 import { Button } from '../components/ui/button'
 import { useConfirm } from '../components/ui/confirm-dialog'
 import { Dialog } from '../components/ui/dialog'
 import { ModelOptions } from './ModelOptions'
 import { GlobalSettings, type SettingsPage } from './GlobalSettings'
+import { thinkingCapabilitySummary, thinkingDefaultSummary, thinkingLevelLabel } from './thinking'
 
 export function SessionSettings({ state, save, close }: { state: ChatState; save: (command: ChatCommand) => Promise<void>; close: () => void }) {
   const session = state.session!
@@ -14,6 +16,20 @@ export function SessionSettings({ state, save, close }: { state: ChatState; save
   const { ask, confirmDialog } = useConfirm()
   const active = state.active.some((run) => run.sessionId === session.id)
   const dirty = JSON.stringify(settings) !== JSON.stringify(session.settings)
+  const selectedModel = state.global.models.find((item) => item.id === settings.modelProfileId)
+  const capability = state.modelThinking[settings.modelProfileId]
+  const thinkingMode = capability?.mode ?? 'levels'
+  const modelDefault = selectedModel?.thinkingLevel ?? null
+  const showAutoOption = modelDefault !== null || settings.thinkingLevel === 'auto'
+  const availableLevels = capability?.supported ? capability.levels : []
+  const invalidOverride = settings.thinkingLevel !== undefined && settings.thinkingLevel !== 'auto'
+    && (!capability?.supported || !availableLevels.includes(settings.thinkingLevel))
+  const updateThinking = (value: string) => {
+    const next = { ...settings }
+    if (value === '') delete next.thinkingLevel
+    else next.thinkingLevel = value as SessionThinkingLevel
+    setSettings(next)
+  }
   const cancel = async () => {
     if (busy) return
     if (!dirty || await ask({
@@ -42,6 +58,14 @@ export function SessionSettings({ state, save, close }: { state: ChatState; save
       <section className="settings-section" aria-label="会话模型">
         <div className="settings-section-heading"><h3>模型</h3><button type="button" className="text-button settings-manage-link" onClick={() => setManage('models')}>管理模型配置<ArrowUpRight size={13} aria-hidden="true" /></button></div>
         <label>使用模型<select value={settings.modelProfileId} onChange={(event) => setSettings({ ...settings, modelProfileId: event.target.value })}><ModelOptions config={state.global} /></select></label>
+        <label>本会话思考强度<select disabled={!capability?.supported && settings.thinkingLevel === undefined} value={settings.thinkingLevel ?? ''} onChange={(event) => updateThinking(event.target.value)}>
+          <option value="">跟随模型默认（{thinkingDefaultSummary(modelDefault, thinkingMode)}）</option>
+          {showAutoOption && <option value="auto">跟随服务端默认（不发送思考参数）</option>}
+          {invalidOverride && <option value={settings.thinkingLevel}>{thinkingLevelLabel(settings.thinkingLevel as Exclude<SessionThinkingLevel, 'auto'>, thinkingMode)}（当前模型不支持）</option>}
+          {availableLevels.map((level) => <option key={level} value={level}>{thinkingLevelLabel(level, thinkingMode)}</option>)}
+        </select></label>
+        {invalidOverride && <p className="warning-box">当前会话覆盖的思考强度不被所选模型支持，请改为跟随模型默认或选择支持的档位。</p>}
+        <p className="hint">{capability ? `${thinkingCapabilitySummary(capability)}。` : ''}仅影响本会话下一次请求；启用后可在输入框下方快捷切换。</p>
       </section>
       <section className="settings-section" aria-label="会话用户人设">
         <div className="settings-section-heading"><h3>用户人设</h3><button type="button" className="text-button settings-manage-link" onClick={() => setManage('module:user-persona')}>管理用户人设<ArrowUpRight size={13} aria-hidden="true" /></button></div>

@@ -62,4 +62,16 @@ describe('全局资源与会话引用契约', () => {
     expect(globalConfigurationSchema.safeParse({ ...global, connections: [{ ...global.connections[0], apiKey: 'not-real' }] }).success).toBe(false)
     expect(sessionSettingsSchema.parse({ ...settings, workspaceDirectory: '  ' }).workspaceDirectory).toBeNull()
   })
+  it('思考强度支持模型默认与会话覆盖，auto 显式恢复服务端默认且兼容旧配置', () => {
+    const { global, settings } = fixture()
+    expect(resolveSessionSettings(global, settings).model).not.toHaveProperty('thinkingLevel')
+    global.models[0].thinkingLevel = 'high'
+    global.models[0].capabilities = { thinkingControl: 'chat-template' }
+    expect(globalConfigurationSchema.parse(global).models[0].thinkingLevel).toBe('high')
+    expect(resolveSessionSettings(global, settings).model.thinkingLevel).toBe('high')
+    expect(resolveSessionSettings(global, { ...settings, thinkingLevel: 'off' }).model.thinkingLevel).toBe('off')
+    expect(resolveSessionSettings(global, { ...settings, thinkingLevel: 'auto' }).model).not.toHaveProperty('thinkingLevel')
+    expect(sessionSettingsSchema.safeParse({ ...settings, thinkingLevel: 'auto' }).success).toBe(true)
+    expect(sessionSettingsSchema.safeParse({ ...settings, thinkingLevel: 'turbo' }).success).toBe(false)
+  })
 })

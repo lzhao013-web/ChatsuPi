@@ -1,7 +1,30 @@
 import { getBuiltinModels, getBuiltinProviders } from '@earendil-works/pi-ai/providers/all'
-import type { Api, Model } from '@earendil-works/pi-ai'
-import type { ContextWindowInfo, ModelSettings, ProviderSettings } from '../contracts/model'
+import { getSupportedThinkingLevels, type AnthropicMessagesCompat, type Api, type Model, type OpenAICompletionsCompat, type ThinkingLevelMap } from '@earendil-works/pi-ai'
+import {
+  thinkingCapabilityForControl, thinkingLevels,
+  type ContextWindowInfo, type ModelSettings, type ProviderSettings, type ThinkingCapabilityInfo, type ThinkingControl, type ThinkingLevel,
+} from '../contracts/model'
 
+type CompatibleThinkingCompat = Pick<
+  OpenAICompletionsCompat,
+  'thinkingFormat' | 'supportsReasoningEffort' | 'requiresReasoningContentOnAssistantMessages'
+  | 'thinkingTokenBudgetField' | 'supportsThinkingTokenBudget' | 'chatTemplateKwargs' | 'chatTemplateArgs'
+>
+type AnthropicThinkingCompat = Pick<AnthropicMessagesCompat, 'forceAdaptiveThinking' | 'supportsTemperature' | 'supportsMidConvoEffort'>
+
+export interface ResolvedThinking {
+  info: ThinkingCapabilityInfo
+  thinkingLevelMap?: ThinkingLevelMap
+  compatibleCompat?: CompatibleThinkingCompat
+  anthropicCompat?: AnthropicThinkingCompat
+}
+
+const allLevelMap: ThinkingLevelMap = {
+  off: 'none', minimal: 'minimal', low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max',
+}
+const effortOnlyMap: ThinkingLevelMap = {
+  minimal: 'minimal', low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max',
+}
 const models = getBuiltinProviders().flatMap(getBuiltinModels)
 const byId = new Map<string, Model<Api>[]>()
 const providersByAddress = new Map<string, Set<string>>()
@@ -40,4 +63,152 @@ export function resolveContextWindow(settings: ModelSettings): ContextWindowInfo
   if (!windows.size) return { contextWindow: null, source: 'unknown' }
   if (windows.size > 1) return { contextWindow: null, source: 'ambiguous' }
   return { contextWindow: matches[0].contextWindow, source: providers.size ? 'pi-endpoint' : 'pi-model-id' }
+}
+
+function detectCompatibleFormat(model: Model<'openai-completions'>): { thinkingFormat: NonNullable<OpenAICompletionsCompat['thinkingFormat']>; supportsReasoningEffort: boolean } {
+  const { provider, baseUrl } = model
+  const isZai = provider === 'zai' || provider === 'zai-coding-cn' || baseUrl.includes('api.z.ai') || baseUrl.includes('open.bigmodel.cn')
+  const isTogether = provider === 'together' || baseUrl.includes('api.together.ai') || baseUrl.includes('api.together.xyz')
+  const isMoonshot = provider === 'moonshotai' || provider === 'moonshotai-cn' || baseUrl.includes('api.moonshot.')
+  const isOpenRouter = provider === 'openrouter' || baseUrl.includes('openrouter.ai')
+  const isCloudflareAiGateway = provider === 'cloudflare-ai-gateway' || baseUrl.includes('gateway.ai.cloudflare.com')
+  const isNvidia = provider === 'nvidia' || baseUrl.includes('integrate.api.nvidia.com')
+  const isAntLing = provider === 'ant-ling' || baseUrl.includes('api.ant-ling.com')
+  const isDeepSeek = provider === 'deepseek' || baseUrl.toLowerCase().includes('deepseek.com')
+  const isGrok = provider === 'xai' || baseUrl.includes('api.x.ai')
+  const detectedFormat: NonNullable<OpenAICompletionsCompat['thinkingFormat']> = isDeepSeek ? 'deepseek'
+    : isZai ? 'zai' : isTogether ? 'together' : isAntLing ? 'ant-ling' : isOpenRouter ? 'openrouter' : 'openai'
+  const detectedEffort = !isGrok && !isZai && !isMoonshot && !isTogether && !isCloudflareAiGateway && !isNvidia && !isAntLing
+  return {
+    thinkingFormat: model.compat?.thinkingFormat ?? detectedFormat,
+    supportsReasoningEffort: model.compat?.supportsReasoningEffort ?? detectedEffort,
+  }
+}
+
+function resolveManualThinking(control: ThinkingControl): ResolvedThinking {
+  const info = thinkingCapabilityForControl(control)
+  switch (control) {
+    case 'none': return { info }
+    case 'anthropic-adaptive':
+      return { info, thinkingLevelMap: { xhigh: 'xhigh', max: 'max' }, anthropicCompat: { forceAdaptiveThinking: true } }
+    case 'anthropic-budget':
+      return { info, anthropicCompat: { forceAdaptiveThinking: false } }
+    case 'openai':
+      return { info, thinkingLevelMap: allLevelMap, compatibleCompat: { thinkingFormat: 'openai', supportsReasoningEffort: true } }
+    case 'chat-template':
+      return { info, compatibleCompat: { thinkingFormat: 'qwen-chat-template', supportsReasoningEffort: false } }
+    case 'qwen':
+      return { info, compatibleCompat: { thinkingFormat: 'qwen', supportsReasoningEffort: false } }
+    case 'qwen-effort':
+      return { info, thinkingLevelMap: effortOnlyMap, compatibleCompat: { thinkingFormat: 'qwen', supportsReasoningEffort: true } }
+    case 'deepseek':
+      return { info, compatibleCompat: { thinkingFormat: 'deepseek', supportsReasoningEffort: false, requiresReasoningContentOnAssistantMessages: true } }
+    case 'deepseek-effort':
+      return { info, thinkingLevelMap: effortOnlyMap, compatibleCompat: { thinkingFormat: 'deepseek', supportsReasoningEffort: true, requiresReasoningContentOnAssistantMessages: true } }
+    case 'zai':
+      return { info, compatibleCompat: { thinkingFormat: 'zai', supportsReasoningEffort: false } }
+    case 'zai-effort':
+      return { info, thinkingLevelMap: effortOnlyMap, compatibleCompat: { thinkingFormat: 'zai', supportsReasoningEffort: true } }
+    case 'openrouter':
+      return { info, thinkingLevelMap: allLevelMap, compatibleCompat: { thinkingFormat: 'openrouter', supportsReasoningEffort: true } }
+  }
+}
+
+function protocolLabel(format: NonNullable<OpenAICompletionsCompat['thinkingFormat']>, supportsEffort: boolean): ThinkingControl {
+  if (format === 'qwen-chat-template' || format === 'chat-template') return 'chat-template'
+  if (format === 'qwen') return supportsEffort ? 'qwen-effort' : 'qwen'
+  if (format === 'deepseek') return supportsEffort ? 'deepseek-effort' : 'deepseek'
+  if (format === 'zai') return supportsEffort ? 'zai-effort' : 'zai'
+  if (format === 'openrouter') return 'openrouter'
+  return 'openai'
+}
+
+function fromAnthropicCatalog(entry: Model<'anthropic-messages'>): ResolvedThinking {
+  if (!entry.reasoning) return { info: { supported: false, mode: 'none', levels: [], protocol: 'none', source: 'pi-endpoint' } }
+  const adaptive = entry.compat?.forceAdaptiveThinking === true
+  const raw = getSupportedThinkingLevels(entry) as ThinkingLevel[]
+  // Anthropic 自适应思考会把未单独映射的 minimal 折叠成 low，避免界面给出无差异的重复档位。
+  const levels = adaptive && entry.thinkingLevelMap?.minimal === undefined ? raw.filter((level) => level !== 'minimal') : raw
+  return {
+    info: { supported: true, mode: 'levels', levels, protocol: adaptive ? 'anthropic-adaptive' : 'anthropic-budget', source: 'pi-endpoint' },
+    ...(entry.thinkingLevelMap ? { thinkingLevelMap: entry.thinkingLevelMap } : {}),
+    anthropicCompat: {
+      ...(entry.compat?.forceAdaptiveThinking !== undefined ? { forceAdaptiveThinking: entry.compat.forceAdaptiveThinking } : {}),
+      ...(entry.compat?.supportsTemperature !== undefined ? { supportsTemperature: entry.compat.supportsTemperature } : {}),
+      ...(entry.compat?.supportsMidConvoEffort !== undefined ? { supportsMidConvoEffort: entry.compat.supportsMidConvoEffort } : {}),
+    },
+  }
+}
+
+function fromCompatibleCatalog(entry: Model<Api>): ResolvedThinking {
+  if (!entry.reasoning) return { info: { supported: false, mode: 'none', levels: [], protocol: 'none', source: 'pi-endpoint' } }
+  if (entry.api !== 'openai-completions') {
+    const levels = getSupportedThinkingLevels(entry) as ThinkingLevel[]
+    const thinkingLevelMap: ThinkingLevelMap | undefined = entry.thinkingLevelMap || levels.includes('off')
+      ? { ...entry.thinkingLevelMap, ...(levels.includes('off') && entry.thinkingLevelMap?.off === undefined ? { off: 'none' } : {}) }
+      : undefined
+    return {
+      info: { supported: true, mode: 'levels', levels, protocol: 'openai', source: 'pi-endpoint' },
+      ...(thinkingLevelMap ? { thinkingLevelMap } : {}),
+      compatibleCompat: { thinkingFormat: 'openai', supportsReasoningEffort: true },
+    }
+  }
+  const compatModel = entry as Model<'openai-completions'>
+  const { thinkingFormat, supportsReasoningEffort } = detectCompatibleFormat(compatModel)
+  const rawCompat = compatModel.compat
+  const extraCompat: CompatibleThinkingCompat = {
+    thinkingFormat, supportsReasoningEffort,
+    ...(rawCompat?.requiresReasoningContentOnAssistantMessages !== undefined ? { requiresReasoningContentOnAssistantMessages: rawCompat.requiresReasoningContentOnAssistantMessages } : {}),
+    ...(rawCompat?.thinkingTokenBudgetField !== undefined ? { thinkingTokenBudgetField: rawCompat.thinkingTokenBudgetField } : {}),
+    ...(rawCompat?.supportsThinkingTokenBudget !== undefined ? { supportsThinkingTokenBudget: rawCompat.supportsThinkingTokenBudget } : {}),
+    ...(rawCompat?.chatTemplateKwargs ? { chatTemplateKwargs: rawCompat.chatTemplateKwargs } : {}),
+    ...(rawCompat?.chatTemplateArgs ? { chatTemplateArgs: rawCompat.chatTemplateArgs } : {}),
+  }
+  if (thinkingFormat === 'openai' && !supportsReasoningEffort) {
+    return { info: { supported: false, mode: 'none', levels: [], protocol: 'none', source: 'pi-endpoint' }, compatibleCompat: extraCompat }
+  }
+  const rawLevels = getSupportedThinkingLevels(compatModel) as ThinkingLevel[]
+  const toggleOnly = thinkingFormat === 'qwen-chat-template'
+    || ((thinkingFormat === 'qwen' || thinkingFormat === 'deepseek' || thinkingFormat === 'zai' || thinkingFormat === 'together') && !supportsReasoningEffort)
+  const levels: ThinkingLevel[] = toggleOnly
+    ? [...(rawLevels.includes('off') ? ['off' as const] : []), ...(rawLevels.some((level) => level !== 'off') ? ['high' as const] : [])]
+    : rawLevels
+  const needsExplicitOff = thinkingFormat === 'openai' && supportsReasoningEffort && levels.includes('off') && compatModel.thinkingLevelMap?.off === undefined
+  const thinkingLevelMap = compatModel.thinkingLevelMap || needsExplicitOff
+    ? { ...compatModel.thinkingLevelMap, ...(needsExplicitOff ? { off: 'none' } : {}) }
+    : undefined
+  return {
+    info: { supported: levels.length > 0, mode: levels.length > 0 ? (toggleOnly ? 'toggle' : 'levels') : 'none', levels, protocol: protocolLabel(thinkingFormat, supportsReasoningEffort), source: 'pi-endpoint' },
+    ...(thinkingLevelMap ? { thinkingLevelMap } : {}),
+    compatibleCompat: extraCompat,
+  }
+}
+
+export function resolveThinkingCatalog(settings: ModelSettings): ResolvedThinking {
+  if (settings.capabilities?.thinkingControl !== undefined) return resolveManualThinking(settings.capabilities.thinkingControl)
+  const providers = endpointProviders(settings.provider)
+  if (settings.provider.kind === 'anthropic') {
+    const known = (byId.get(settings.provider.modelId) ?? []).find((model): model is Model<'anthropic-messages'> => model.provider === 'anthropic' && model.api === 'anthropic-messages')
+    if (known) return fromAnthropicCatalog(known)
+    return { info: { supported: false, mode: 'none', levels: [], protocol: 'none', source: 'custom' } }
+  }
+  if (providers.size > 0) {
+    const candidates = (byId.get(settings.provider.modelId) ?? []).filter((model) => providers.has(model.provider))
+    const completions = candidates.filter((model) => model.api === 'openai-completions')
+    const matched = completions.length ? completions : candidates.filter((model) => model.api === 'openai-responses')
+    if (matched.length > 0) {
+      const resolved = matched.map(fromCompatibleCatalog)
+      const fingerprints = new Set(resolved.map((item) => JSON.stringify(item)))
+      if (fingerprints.size === 1) return resolved[0]
+    }
+  }
+  return {
+    info: { supported: true, mode: 'levels', levels: [...thinkingLevels], protocol: 'auto-openai', source: 'custom' },
+    thinkingLevelMap: allLevelMap,
+    compatibleCompat: { thinkingFormat: 'openai', supportsReasoningEffort: true },
+  }
+}
+
+export function resolveThinkingCapability(settings: ModelSettings): ThinkingCapabilityInfo {
+  return resolveThinkingCatalog(settings).info
 }

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { estimateMessageTokens, estimateTextTokens } from '@earendil-works/pi-ai/utils/estimate'
 import { resolveContextWindow } from '../pi/model-catalog'
+import { resolveThinkingCapability, thinkingIssue } from '../pi/models'
 import { isAbsolute, parse, resolve } from 'node:path'
 import type Database from 'better-sqlite3'
 import type { ChatCommand, ChatEvent, ChatResult, ChatState, ContextPreview, Entity, MessageEntry, RunIntent, Session } from '../contracts/chat'
@@ -76,6 +77,21 @@ export class ChatService {
       regenerate: session && target ? { messageId: target, preview: previewFor(session, { type: 'regenerate', messageId: target }) } : null,
       retry: session && canRetry(latest) ? { runId: latest.id, result: latest.result, preview: previewFor(session, { type: 'retry', runId: latest.id }) } : null,
     }
+    const modelThinking = Object.fromEntries(global.models.map((item) => {
+      const connection = global.connections.find((entry) => entry.id === item.connectionId)!
+      return [item.id, resolveThinkingCapability({
+        provider: connectionProvider(connection, item.modelId), maxTokens: item.maxTokens, temperature: item.temperature,
+        ...(item.thinkingLevel === undefined ? {} : { thinkingLevel: item.thinkingLevel }),
+        ...(item.capabilities ? { capabilities: item.capabilities } : {}),
+      })]
+    }))
+    const sessionThinking = session && resolved ? {
+      capability: modelThinking[resolved.profile.id] ?? resolveThinkingCapability(resolved.model),
+      modelDefault: resolved.profile.thinkingLevel ?? null,
+      sessionOverride: session.settings.thinkingLevel ?? null,
+      effective: resolved.model.thinkingLevel ?? null,
+      issue: thinkingIssue(resolved.model),
+    } : null
     return {
       entities: this.store.entities(), pinnedEntityIds: this.store.pinnedEntityIds(), sessions: this.store.sessions(), session,
       global, sessionModel: resolved?.model ?? null, models: this.dependencies.catalog, modules: this.dependencies.registry.list(),
@@ -83,6 +99,7 @@ export class ChatService {
       presetIssues: Object.fromEntries(presets.map((preset) => [preset.id, this.dependencies.registry.issues(instantiatePreset(preset))])),
       hasCredential: resolved ? this.dependencies.credentials.has(resolved.model.provider, resolved.connection.id) : false,
       connectionCredentials: Object.fromEntries(global.connections.map((connection) => [connection.id, this.dependencies.credentials.has(connectionProvider(connection, 'credential'), connection.id)])),
+      modelThinking, sessionThinking,
       tools,
       toolCalls: session ? this.tools.calls(session.id) : [], toolGroups: session ? this.tools.groups(session.id) : [], toolGrants: session ? this.tools.grants(session.id) : [],
       searchCredentials: { tavily: this.dependencies.searchCredentials.has('tavily'), exa: this.dependencies.searchCredentials.has('exa') },
@@ -206,7 +223,12 @@ export class ChatService {
       }
       case 'global.save': {
         if (command.config.revision !== global.revision) throw new Error('全局配置已更新，请重新加载')
-        for (const model of command.config.models) this.dependencies.validateModel({ provider: connectionProvider(command.config.connections.find((connection) => connection.id === model.connectionId)!, model.modelId), maxTokens: model.maxTokens, temperature: model.temperature, capabilities: model.capabilities })
+        for (const model of command.config.models) this.dependencies.validateModel({
+          provider: connectionProvider(command.config.connections.find((connection) => connection.id === model.connectionId)!, model.modelId),
+          maxTokens: model.maxTokens, temperature: model.temperature,
+          ...(model.thinkingLevel === undefined ? {} : { thinkingLevel: model.thinkingLevel }),
+          capabilities: model.capabilities,
+        })
         for (const summary of this.store.sessions()) resolveSessionSettings(command.config, this.store.session(summary.id).settings)
         for (const connection of command.config.connections) {
           const old = global.connections.find((item) => item.id === connection.id)
@@ -224,7 +246,13 @@ export class ChatService {
       case 'session.settings': {
         const session = this.session(command.sessionId, command.version)
         this.assertIdle(session.id)
-        resolveSessionSettings(global, command.settings)
+        const resolved = resolveSessionSettings(global, command.settings)
+        const changedThinking = command.settings.thinkingLevel !== session.settings.thinkingLevel
+        const sameModel = command.settings.modelProfileId === session.settings.modelProfileId
+        if ((sameModel || changedThinking) && command.settings.thinkingLevel !== undefined) {
+          const issue = thinkingIssue(resolved.model)
+          if (issue) throw new Error(issue)
+        }
         const directory = command.settings.workspaceDirectory
         if (directory && directory !== session.settings.workspaceDirectory && (!isAbsolute(directory) || resolve(directory) === parse(resolve(directory)).root)) throw new Error('会话工作目录必须是本机绝对目录，不能授权整个磁盘')
         this.store.transaction(() => {

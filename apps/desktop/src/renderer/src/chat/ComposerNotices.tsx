@@ -3,18 +3,21 @@ import { CircleAlert, Info } from 'lucide-react'
 import type { ChatState } from '@chatsupi/core/chat-contracts'
 import { Button } from '../components/ui/button'
 
-export function ComposerNotices({ modelBlocked, blockerId, tools, openModelSettings }: {
-  modelBlocked: boolean; blockerId: string; tools: ChatState['tools']; openModelSettings: () => void
+export function ComposerNotices({ modelBlocked, thinkingIssue, canResetThinking, blockerId, tools, openModelSettings, resetThinking }: {
+  modelBlocked: boolean; thinkingIssue: string | null; canResetThinking: boolean
+  blockerId: string; tools: ChatState['tools']; openModelSettings: () => void; resetThinking: () => void
 }) {
   const popoverId = useId()
   const toolIssues = tools.filter((tool) => tool.enabled && tool.issue)
-  if (!modelBlocked && !toolIssues.length) return null
-  const Icon = modelBlocked ? CircleAlert : Info
+  const blocked = modelBlocked || !!thinkingIssue
+  if (!blocked && !toolIssues.length) return null
+  const Icon = blocked ? CircleAlert : Info
+  const blockerLabel = modelBlocked ? '缺少模型凭据' : '思考设置冲突'
   return <>
-    <button type="button" className="icon-button composer-notice-trigger" data-blocked={modelBlocked || undefined} popoverTarget={popoverId}
-      aria-label={modelBlocked ? undefined : '输入区提示'} title="查看输入区提示">
+    <button type="button" className="icon-button composer-notice-trigger" data-blocked={blocked || undefined} popoverTarget={popoverId}
+      aria-label={blocked ? undefined : '输入区提示'} title="查看输入区提示">
       <Icon size={16} aria-hidden="true" />
-      {modelBlocked && <span id={blockerId}>缺少模型凭据</span>}
+      {blocked && <span id={blockerId}>{blockerLabel}</span>}
     </button>
     <div id={popoverId} popover="auto" role="region" aria-label="输入区提示" className="composer-notice-popover"
       onToggle={(event) => { if (event.newState === 'open') event.currentTarget.querySelector('h3')!.focus() }}>
@@ -25,6 +28,19 @@ export function ComposerNotices({ modelBlocked, blockerId, tools, openModelSetti
           event.currentTarget.closest<HTMLElement>('[popover]')!.hidePopover()
           openModelSettings()
         }}>配置模型连接</Button>
+      </div>}
+      {thinkingIssue && <div className="composer-notice-blocker">
+        <p>{thinkingIssue}</p>
+        <div className="flex flex-wrap gap-2 mt-2">
+          {canResetThinking && <Button type="button" className="secondary-button" onClick={(event) => {
+            event.currentTarget.closest<HTMLElement>('[popover]')!.hidePopover()
+            resetThinking()
+          }}>恢复跟随模型默认</Button>}
+          <Button type="button" className="secondary-button" aria-haspopup="dialog" onClick={(event) => {
+            event.currentTarget.closest<HTMLElement>('[popover]')!.hidePopover()
+            openModelSettings()
+          }}>配置模型</Button>
+        </div>
       </div>}
       {toolIssues.length > 0 && <div className="composer-notice-tools">
         <h4>未配置的工具不会提供给模型</h4>

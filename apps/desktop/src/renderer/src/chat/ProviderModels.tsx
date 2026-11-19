@@ -2,11 +2,12 @@ import { useState } from 'react'
 import { Copy, Plus, Trash2 } from 'lucide-react'
 import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
 import type { GlobalConfiguration, GlobalConnection, GlobalModelProfile } from '@chatsupi/core/configuration'
-import type { AvailableModel } from '@chatsupi/core/model'
+import type { AvailableModel, ThinkingLevel } from '@chatsupi/core/model'
 import { Button } from '../components/ui/button'
 import { useConfirm } from '../components/ui/confirm-dialog'
 import { ModelCapabilitiesEditor } from './ModelCapabilitiesEditor'
 import { ModelOptions } from './ModelOptions'
+import { fallbackThinkingLevels, resolveDraftThinking, thinkingCapabilitySummary, thinkingLevelLabel } from './thinking'
 
 export function ProviderModels({ state, config, change, keys, changeKey, save, act, showConnection }: {
   state: ChatState; config: GlobalConfiguration; change: (config: GlobalConfiguration) => void
@@ -108,7 +109,23 @@ export function ProviderModels({ state, config, change, keys, changeKey, save, a
             <Button disabled={!checked.length} onClick={() => addModels(available.filter((model) => checked.includes(model.id) && !known.has(model.id)))}>添加所选模型{checked.length ? ` (${checked.length})` : ''}</Button>
           </div>
         </section>}
-        <div className="provider-model-list">{models.map((model) => <section className="model-profile" key={model.id} aria-label={`模型配置 ${model.name}`}>
+        <div className="provider-model-list">{models.map((model) => {
+          const savedModel = state.global.models.find((item) => item.id === model.id)
+          const savedConnection = savedModel ? state.global.connections.find((item) => item.id === savedModel.connectionId) : undefined
+          const matchesSavedTarget = !!savedModel && savedModel.modelId === model.modelId && savedModel.connectionId === model.connectionId
+            && savedConnection?.kind === connection.kind && savedConnection?.baseUrl === connection.baseUrl
+          const draftThinking = resolveDraftThinking(state.modelThinking[model.id], model.capabilities?.thinkingControl, connection.kind, matchesSavedTarget)
+          const thinkingMode = draftThinking?.mode ?? 'levels'
+          const availableLevels = draftThinking ? draftThinking.levels : [...fallbackThinkingLevels()]
+          const unsupportedSelected = model.thinkingLevel !== undefined && !availableLevels.includes(model.thinkingLevel)
+          const thinkingDisabled = draftThinking !== null && !draftThinking.supported && model.thinkingLevel === undefined
+          const updateThinking = (value: string) => {
+            const next = { ...model }
+            if (value === '') delete next.thinkingLevel
+            else next.thinkingLevel = value as ThinkingLevel
+            change({ ...config, models: config.models.map((item) => item.id === model.id ? next : item) })
+          }
+          return <section className="model-profile" key={model.id} aria-label={`模型配置 ${model.name}`}>
           <div className="model-profile-fields">
             <label>模型配置名称<input value={model.name} onChange={(event) => updateModel(model.id, { name: event.target.value })} /></label>
             <label>供应商模型 ID<input value={model.modelId} onChange={(event) => updateModel(model.id, { modelId: event.target.value })} /></label>
@@ -118,7 +135,13 @@ export function ProviderModels({ state, config, change, keys, changeKey, save, a
             <div className="grid gap-3 pt-3">
               <label>最大输出 Token<input type="number" min={1} step={1} value={model.maxTokens} onChange={(event) => updateModel(model.id, { maxTokens: Number(event.target.value) })} /></label>
               <label>Temperature（留空使用供应商默认）<input type="number" step="any" value={model.temperature ?? ''} onChange={(event) => updateModel(model.id, { temperature: event.target.value === '' ? null : Number(event.target.value) })} /></label>
-              <ModelCapabilitiesEditor value={model.capabilities} change={(capabilities) => updateModel(model.id, { capabilities })} />
+              <label>默认思考强度（留空跟随服务端默认）<select disabled={thinkingDisabled} value={model.thinkingLevel ?? ''} onChange={(event) => updateThinking(event.target.value)}>
+                <option value="">跟随服务端默认</option>
+                {unsupportedSelected && <option value={model.thinkingLevel}>{thinkingLevelLabel(model.thinkingLevel!, thinkingMode)}（当前协议不支持）</option>}
+                {availableLevels.map((level) => <option key={level} value={level}>{thinkingLevelLabel(level, thinkingMode)}</option>)}
+              </select></label>
+              <p className="hint">{draftThinking ? thinkingCapabilitySummary(draftThinking) : '保存后自动匹配该模型的思考协议；使用 llama.cpp 或特定平台格式时，可在下方「模型能力」中手动指定。'}{connection.kind === 'anthropic' && model.thinkingLevel && model.thinkingLevel !== 'off' && model.temperature !== null ? ' Anthropic 开启思考时须留空 Temperature。' : ''}</p>
+              <ModelCapabilitiesEditor value={model.capabilities} providerKind={connection.kind} change={(capabilities) => updateModel(model.id, { capabilities })} />
               <label>使用连接<select value={model.connectionId} onChange={(event) => updateModel(model.id, { connectionId: event.target.value })}>{config.connections.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
             </div>
           </details>
@@ -127,7 +150,7 @@ export function ProviderModels({ state, config, change, keys, changeKey, save, a
             <button type="button" className="text-button" onClick={() => change({ ...config, models: [...config.models, { ...structuredClone(model), id: crypto.randomUUID(), name: `${model.name.slice(0, 115)} 副本` }] })}><Copy size={12} aria-hidden="true" />复制配置</button>
             <button type="button" className="text-button danger-button" disabled={config.defaultModelProfileId === model.id} onClick={() => change({ ...config, models: config.models.filter((item) => item.id !== model.id) })}><Trash2 size={12} aria-hidden="true" />删除模型配置</button>
           </div>
-        </section>)}</div>
+        </section>})}</div>
         {!models.length && <p className="hint py-4">此连接还没有模型。获取列表批量添加，或手动填写模型 ID。</p>}
       </div>}
     </div>

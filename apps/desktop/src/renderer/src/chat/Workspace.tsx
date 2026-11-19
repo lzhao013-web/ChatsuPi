@@ -24,7 +24,9 @@ import { RequestHistory } from './RequestHistory'
 import { GenerationStatus } from './GenerationStatus'
 import { ContextUsage } from './ContextUsage'
 import { ComposerModelPicker } from './ComposerModelPicker'
+import { ComposerThinkingPicker } from './ComposerThinkingPicker'
 import { ComposerNotices } from './ComposerNotices'
+import { showComposerThinking } from './thinking'
 import { MarkdownContent } from './MarkdownContent'
 import { MessageFooter } from './MessageFooter'
 import { EntityAvatar, imageUrl } from './Appearance'
@@ -215,6 +217,15 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
   }
   const bindings = state.preview?.ok ? state.preview.value.bindings : state.preview?.bindings ?? []
   const canConnect = session && (state.hasCredential || (state.sessionModel?.provider.kind === 'openai-compatible' && state.sessionModel.provider.authMode === 'none'))
+  const thinkingIssue = state.sessionThinking?.issue ?? null
+  const canSend = !!canConnect && !thinkingIssue
+  const updateSessionThinking = (thinkingLevel: Session['settings']['thinkingLevel']) => {
+    if (!session) return
+    const next = { ...session.settings }
+    if (thinkingLevel === undefined) delete next.thinkingLevel
+    else next.thinkingLevel = thinkingLevel
+    send({ type: 'session.settings', sessionId: session.id, version: session.version, settings: next })
+  }
   const background = state.global.appearance?.background
   const entityFilterWords = entityQuery.toLowerCase().trim().split(/\s+/).filter(Boolean)
   const visibleEntities = entityFilterWords.length
@@ -349,7 +360,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
                     <button type="button" disabled={!message.text} className="icon-button" data-copied={copied || undefined} aria-label="复制" title={copied ? '已复制正文' : '复制消息'} onClick={() => void copyMessage(message.id, message.text)}>{copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}</button>
                     <button type="button" disabled={busy || locked} className="icon-button" aria-label="编辑" title="编辑消息" onClick={() => setEditor({ kind: 'message', session, messageId: message.id })}><Pencil size={14} aria-hidden="true" /></button>
                     <button type="button" disabled={busy || locked} className="icon-button" aria-label="参与上下文" aria-pressed={entry.enabled} title={entry.enabled ? '模型可见，点击排除上下文' : '模型不可见，点击参与上下文'} onClick={() => send({ type: 'message.save', sessionId: session.id, version: session.version, messageId: message.id, text: message.text, role, enabled: !entry.enabled })}>{entry.enabled ? <Eye size={14} aria-hidden="true" /> : <EyeOff size={14} aria-hidden="true" />}</button>
-                    {state.generation.regenerate?.messageId === message.id && <button type="button" className="icon-button" aria-label="重新生成" title="重新生成回复" disabled={busy || !!active || !!editor || !canConnect} onClick={() => send({ type: 'regenerate', sessionId: session.id, version: session.version, messageId: message.id })}><RotateCcw size={14} aria-hidden="true" /></button>}
+                    {state.generation.regenerate?.messageId === message.id && <button type="button" className="icon-button" aria-label="重新生成" title="重新生成回复" disabled={busy || !!active || !!editor || !canSend} onClick={() => send({ type: 'regenerate', sessionId: session.id, version: session.version, messageId: message.id })}><RotateCcw size={14} aria-hidden="true" /></button>}
                   </>}
                   menu={(activate, records) => <>
                     <button type="button" disabled={busy || locked || index === 0 || lockedMessage(session.messages[index - 1]?.id)} onClick={() => activate(() => send({ type: 'message.move', sessionId: session.id, version: session.version, messageId: message.id, direction: 'up' }))}><ArrowUp size={14} aria-hidden="true" />上移消息</button>
@@ -383,20 +394,26 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
               onChange={(event) => setDrafts({ ...drafts, [session.id]: event.target.value })}
               onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }}
               onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && !composing.current) {
-                event.preventDefault(); if (!busy && !active && !editor && canConnect) void submit()
+                event.preventDefault(); if (!busy && !active && !editor && canSend) void submit()
               } }} />
             <div className="composer-toolbar">
               <div className="composer-status">
                 <ContextUsage key={`usage-${session.id}`} state={state} hasDraft={hasDraft} />
-                <ComposerNotices key={`notices-${session.id}`} modelBlocked={!canConnect} blockerId={modelBlockerId} tools={state.tools} openModelSettings={() => setEditor({ kind: 'global', showModelConnection: true })} />
+                <ComposerNotices key={`notices-${session.id}`} modelBlocked={!canConnect} thinkingIssue={thinkingIssue}
+                  canResetThinking={state.sessionThinking?.sessionOverride !== null && state.sessionThinking?.sessionOverride !== undefined}
+                  blockerId={modelBlockerId} tools={state.tools}
+                  resetThinking={() => updateSessionThinking(undefined)}
+                  openModelSettings={() => setEditor({ kind: 'global', showModelConnection: true })} />
               </div>
               <div className="composer-actions">
-                {!active && state.generation.retry && <Button className="secondary-button" disabled={busy || !!editor || !canConnect} onClick={() => send({ type: 'retry', sessionId: session.id, version: session.version, runId: state.generation.retry!.runId })}><RotateCcw size={12} />重试</Button>}
+                {!active && state.generation.retry && <Button className="secondary-button" disabled={busy || !!editor || !canSend} onClick={() => send({ type: 'retry', sessionId: session.id, version: session.version, runId: state.generation.retry!.runId })}><RotateCcw size={12} />重试</Button>}
+                {showComposerThinking(state.sessionThinking) && state.sessionThinking && <ComposerThinkingPicker key={`thinking-${session.id}`} thinking={state.sessionThinking} disabled={busy || !!editor || !!active}
+                  onChange={updateSessionThinking} />}
                 <ComposerModelPicker key={session.id} config={state.global} modelProfileId={session.settings.modelProfileId} disabled={busy || !!editor || !!active}
                   onChange={(modelProfileId) => send({ type: 'session.settings', sessionId: session.id, version: session.version, settings: { ...session.settings, modelProfileId } })} />
                 {active
                   ? <Button disabled={busy} onClick={() => send({ type: 'stop', sessionId: session.id, runId: active.runId })}><Square size={12} />停止生成</Button>
-                  : <Button disabled={busy || !!editor || !canConnect} title="Enter 提交，Shift+Enter 换行" aria-describedby={!canConnect ? modelBlockerId : undefined} onClick={() => void submit()}>{hasDraft ? <><Send size={12} />发送</> : <><Sparkles size={12} />生成回复</>}</Button>}
+                  : <Button disabled={busy || !!editor || !canSend} title="Enter 提交，Shift+Enter 换行" aria-describedby={!canSend ? modelBlockerId : undefined} onClick={() => void submit()}>{hasDraft ? <><Send size={12} />发送</> : <><Sparkles size={12} />生成回复</>}</Button>}
               </div>
             </div>
             </div>

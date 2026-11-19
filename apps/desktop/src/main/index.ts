@@ -83,10 +83,17 @@ async function bootstrap(): Promise<void> {
     registry, presets: [assistantPreset, rpPreset], configs: store.configs, catalog,
     searchCredentials: { has: (provider) => credentials.hasSearch(provider), save: (provider, key) => credentials.saveSearch(provider, key) },
     credentials, validateModel: (settings) => { resolveProvider(settings) },
-    prepare: (settings, connectionId) => ({ ...resolveProvider(settings), options: {
-      ...credentials.requestOptions(settings.provider, connectionId), maxTokens: settings.maxTokens,
-      ...(settings.temperature === null ? {} : { temperature: settings.temperature }),
-    } }),
+    prepare: (settings, connectionId) => {
+      const { model, streamFn, reasoning } = resolveProvider(settings)
+      return {
+        model, streamFn,
+        options: {
+          ...credentials.requestOptions(settings.provider, connectionId), maxTokens: settings.maxTokens,
+          ...(settings.temperature === null ? {} : { temperature: settings.temperature }),
+          ...(reasoning === undefined ? {} : { reasoning }),
+        },
+      }
+    },
     emit: (event) => { if (!window.webContents.isDestroyed()) window.webContents.send(chatChannels.event, event) },
     onFatal,
   })

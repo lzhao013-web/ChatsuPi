@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { globalAppearanceSchema } from './appearance'
-import { modelSettingsSchema, providerSchema, type ModelSettings, type ProviderSettings } from './model'
+import { modelSettingsSchema, providerSchema, sessionThinkingLevelSchema, type ModelSettings, type ProviderSettings } from './model'
 
 const id = z.uuid()
 const name = z.string().trim().min(1).max(120)
@@ -14,7 +14,8 @@ export const globalConnectionSchema = z.object({
 })
 export type GlobalConnection = z.infer<typeof globalConnectionSchema>
 export const globalModelProfileSchema = z.object({ id, name, connectionId: id, modelId: z.string().trim().min(1).max(200),
-  maxTokens: modelSettingsSchema.shape.maxTokens, temperature: modelSettingsSchema.shape.temperature, capabilities: modelSettingsSchema.shape.capabilities }).strict()
+  maxTokens: modelSettingsSchema.shape.maxTokens, temperature: modelSettingsSchema.shape.temperature,
+  thinkingLevel: modelSettingsSchema.shape.thinkingLevel, capabilities: modelSettingsSchema.shape.capabilities }).strict()
 export type GlobalModelProfile = z.infer<typeof globalModelProfileSchema>
 export const globalUserPersonaSchema = z.object({ id, name: z.string().max(120), description: z.string() }).strict()
 export type GlobalUserPersona = z.infer<typeof globalUserPersonaSchema>
@@ -39,7 +40,11 @@ export const globalConfigurationSchema = z.object({
   for (const model of value.models) if (!value.connections.some((connection) => connection.id === model.connectionId)) ctx.addIssue({ code: 'custom', message: `模型 ${model.name} 引用的连接不存在` })
 })
 export type GlobalConfiguration = z.infer<typeof globalConfigurationSchema>
-export const sessionSettingsSchema = z.object({ modelProfileId: id, userPersonaId: id.nullable(), workspaceDirectory: z.string().trim().max(4096).nullable().transform((value) => value || null) }).strict()
+export const sessionSettingsSchema = z.object({
+  modelProfileId: id, userPersonaId: id.nullable(),
+  workspaceDirectory: z.string().trim().max(4096).nullable().transform((value) => value || null),
+  thinkingLevel: sessionThinkingLevelSchema.optional(),
+}).strict()
 export type SessionSettings = z.infer<typeof sessionSettingsSchema>
 export interface ModuleSessionScope { userPersona: GlobalUserPersona | null; workspaceDirectory: string | null; sessionId?: string }
 export const emptyModuleScope: ModuleSessionScope = { userPersona: null, workspaceDirectory: null }
@@ -50,12 +55,20 @@ export function connectionProvider(connection: Pick<GlobalConnection, 'kind' | '
     ...(connection.allowInsecureHttp === undefined ? {} : { allowInsecureHttp: connection.allowInsecureHttp }),
   }
 }
-export function resolveSessionSettings(global: GlobalConfiguration, settings: SessionSettings): { model: ModelSettings; connection: GlobalConnection; scope: ModuleSessionScope } {
+export function resolveSessionSettings(global: GlobalConfiguration, settings: SessionSettings): { model: ModelSettings; profile: GlobalModelProfile; connection: GlobalConnection; scope: ModuleSessionScope } {
   const model = global.models.find((item) => item.id === settings.modelProfileId)
   if (!model) throw new Error('会话引用的全局模型已不存在，请重新选择')
   const connection = global.connections.find((item) => item.id === model.connectionId)!
   const persona = settings.userPersonaId === null ? null : global.personas.find((item) => item.id === settings.userPersonaId)
   if (persona === undefined) throw new Error('会话引用的全局用户人设已不存在，请重新选择')
-  return { model: { provider: connectionProvider(connection, model.modelId), maxTokens: model.maxTokens, temperature: model.temperature, ...(model.capabilities ? { capabilities: model.capabilities } : {}) }, connection,
-    scope: { userPersona: persona, workspaceDirectory: settings.workspaceDirectory } }
+  const thinkingLevel = settings.thinkingLevel === undefined ? model.thinkingLevel : settings.thinkingLevel === 'auto' ? undefined : settings.thinkingLevel
+  return {
+    model: {
+      provider: connectionProvider(connection, model.modelId), maxTokens: model.maxTokens, temperature: model.temperature,
+      ...(thinkingLevel === undefined ? {} : { thinkingLevel }),
+      ...(model.capabilities ? { capabilities: model.capabilities } : {}),
+    },
+    profile: model, connection,
+    scope: { userPersona: persona, workspaceDirectory: settings.workspaceDirectory },
+  }
 }

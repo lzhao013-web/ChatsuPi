@@ -3,10 +3,17 @@ import type { Api, Message, Model, Usage } from '@earendil-works/pi-ai'
 import type { ProbeConfig } from '@chatsupi/core/contracts'
 import type { ExecuteInput } from '@chatsupi/core/pi'
 
+import type { ModelSettings, ThinkingLevel } from '@chatsupi/core/model'
+
 export const catalog = modelCatalog
 
-export function resolveProvider(config: Pick<ProbeConfig, 'provider' | 'maxTokens' | 'capabilities'> & { temperature?: number | null }): Pick<ExecuteInput, 'model' | 'streamFn'> {
-  return resolveChatModel({ ...config, temperature: config.temperature ?? null })
+export function resolveProvider(config: Pick<ProbeConfig, 'provider' | 'maxTokens' | 'capabilities'> & { temperature?: number | null; thinkingLevel?: ThinkingLevel }): Pick<ExecuteInput, 'model' | 'streamFn'> & { reasoning?: Exclude<ThinkingLevel, 'off'> } {
+  const settings: ModelSettings = {
+    provider: config.provider, maxTokens: config.maxTokens, temperature: config.temperature ?? null,
+    ...(config.thinkingLevel === undefined ? {} : { thinkingLevel: config.thinkingLevel }),
+    ...(config.capabilities ? { capabilities: config.capabilities } : {}),
+  }
+  return resolveChatModel(settings)
 }
 
 /** 仅用于阶段 0 技术验证，不替代后续按模块和会话编译的上下文服务。 */
