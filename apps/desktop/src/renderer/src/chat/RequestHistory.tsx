@@ -17,7 +17,7 @@ export function RequestHistory({ sessionId, recent, close }: { sessionId: string
   }, [sessionId])
   useEffect(() => { void load(null) }, [load])
   const updates = new Map(recent.map((run) => [run.id, run]))
-  return <Dialog title="历史请求 · 只读" onClose={close}>
+  return <Dialog title="历史请求 · 只读" closeOnBackdrop onClose={close}>
     <p className="hint mb-4">按每页 20 次加载，可继续查看更早记录。冻结输入保留当时的配置、来源、覆盖和排除原因，实际请求字段单独列出。</p>
     {error && <p role="alert" className="error-box mb-3">{error}</p>}
     {!page && !busy && error && <Button onClick={() => void load(null)}>重新读取</Button>}

@@ -47,7 +47,7 @@ function ToolCallBatch({ calls, state, send, busy }: Actions & { calls: ToolCall
   const disclosureKey = JSON.stringify([approvals.map((call) => call.callId), issue])
   const expanded = choice?.key === disclosureKey ? choice.expanded : approvals.length > 0 || calls.some((call) => call.status === 'unknown' || call.status === 'failed')
   const status = approvals.length ? '等待授权' : issue
-  return <section className={`tool-batch ${issue ? 'has-issue' : ''}`} data-testid="tool-batch" data-expanded={expanded}>
+  return <section className={`tool-batch ${issue ? 'has-issue' : approvals.length ? 'is-awaiting' : ''}`} data-testid="tool-batch" data-expanded={expanded}>
     <button type="button" className="tool-batch-toggle" aria-expanded={expanded} aria-controls={id} onClick={() => setChoice({ key: disclosureKey, expanded: !expanded })}>
       <ChevronRight size={12} className={expanded ? 'is-expanded' : ''} aria-hidden="true" /><span className="tool-batch-label">{toolCallSummary(calls)}</span>{status && <span className="activity-status">{status}</span>}
     </button>
@@ -119,7 +119,7 @@ export function ReplyActivity({ attempts, adoptedRunId, state, send, busy, live 
   const thoughtCount = attempts.reduce((count, run) => count + replyThoughts(state.runSteps.filter((step) => step.runId === run.id), run.id === latest.id ? live : undefined).length, 0)
   const summary = activitySummary(calls, state.modules, thoughtCount)
   const label = calls.length ? summary : `${summary ? `${summary} · ` : ''}生成记录${attempts.length > 1 ? ` · ${attempts.length} 次尝试` : ''}`
-  return <section className={`reply-activity ${issue || latest.status === 'failed' ? 'has-issue' : ''}`} data-testid="reply-activity" data-expanded={expanded}>
+  return <section className={`reply-activity ${issue || latest.status === 'failed' ? 'has-issue' : needsApproval ? 'is-awaiting' : ''}`} data-testid="reply-activity" data-expanded={expanded}>
     <div className="activity-header">
       <button type="button" className="activity-toggle" aria-expanded={expanded} aria-controls={id} onClick={() => setChoice({ key: disclosureKey, expanded: !expanded })}>
         <ChevronRight size={12} className={expanded ? 'is-expanded' : ''} aria-hidden="true" /><span>{label}</span>{status && <span className="activity-status">{status}</span>}{live?.phase === 'thinking' && <GenerationStatus phase="thinking" label="思考中" />}

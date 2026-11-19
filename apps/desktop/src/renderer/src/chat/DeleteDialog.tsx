@@ -28,7 +28,14 @@ export function DeleteDialog({ target, remove, close }: {
     } catch (cause) { setError(cause instanceof Error ? cause.message : '删除失败') }
     finally { setBusy(false) }
   }
-  return <Dialog title={`${label}？`} role="alertdialog" className="delete-confirmation" descriptionId={descriptionId} closeLabel="关闭确认弹窗" onClose={cancel}>
+  return <Dialog title={`${label}？`} role="alertdialog" className="delete-confirmation" descriptionId={descriptionId} closeLabel="关闭确认弹窗" onClose={cancel}
+    footer={<>
+      {error && <p role="alert" className="error-box">{error}</p>}
+      <div className="app-dialog-actions" aria-busy={busy}>
+        <Button type="button" variant="secondary" ref={cancelButton} disabled={busy} onClick={cancel}>取消</Button>
+        <Button type="button" variant="danger" disabled={busy} onClick={() => void submit()}><Trash2 size={15} aria-hidden="true" />{busy ? '正在删除…' : label}</Button>
+      </div>
+    </>}>
     <div id={descriptionId} className="delete-description">
       <p>确定删除{isEntity ? '实体' : '会话'} <strong>“{name}”</strong> 吗？</p>
       <section className="delete-impact">
@@ -41,11 +48,6 @@ export function DeleteDialog({ target, remove, close }: {
         </> : <p>会话内的消息、运行记录和请求快照将一并删除，实体和其他会话不受影响。</p>}
       </section>
       <p className="delete-warning">此操作无法撤销。</p>
-    </div>
-    {error && <p role="alert" className="error-box mt-4">{error}</p>}
-    <div className="delete-actions" aria-busy={busy}>
-      <Button type="button" className="secondary-button" ref={cancelButton} disabled={busy} onClick={cancel}>取消</Button>
-      <Button type="button" className="bg-danger" disabled={busy} onClick={() => void submit()}><Trash2 size={15} aria-hidden="true" />{busy ? '正在删除…' : label}</Button>
     </div>
   </Dialog>
 }

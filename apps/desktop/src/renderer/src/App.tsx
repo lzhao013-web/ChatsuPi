@@ -136,7 +136,7 @@ export function App() {
         <div className="flex flex-wrap gap-2">
           <Button onClick={() => void save()} disabled={busy || runId !== null}><Save size={16} />保存设置</Button>
           <Button onClick={() => void start()} disabled={dirty || busy || runId !== null || (!state.hasCredential && !isKeyless(config.provider))}><Play size={16} />发起一次真实请求</Button>
-          {runId && <Button className="bg-foreground" onClick={() => void stop()}><Square size={16} />停止</Button>}
+          {runId && <Button className="bg-foreground text-surface" onClick={() => void stop()}><Square size={16} />停止</Button>}
         </div>
         {dirty && <p className="text-xs text-warning">设置未保存，请先保存。此验证入口不自动提交编辑内容。</p>}
       </section>

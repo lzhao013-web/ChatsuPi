@@ -3,6 +3,7 @@ import { Boxes, Gauge, Image, Package } from 'lucide-react'
 import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
 import type { GlobalConfiguration } from '@chatsupi/core/configuration'
 import { Button } from '../components/ui/button'
+import { useConfirm } from '../components/ui/confirm-dialog'
 import { Dialog } from '../components/ui/dialog'
 import { ProviderModels } from './ProviderModels'
 import { ImagePicker } from './Appearance'
@@ -29,11 +30,25 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
   const current = [...applicationPages, ...modulePages].find((item) => item.id === page)!
   const modulePage = modulePages.find((item) => item.id === page)
   const independent = modulePage?.saveMode === 'independent'
+  const { ask, confirmDialog } = useConfirm()
   const dirty = JSON.stringify(config) !== JSON.stringify(state.global) || Object.values(keys).some(Boolean)
-  const cancel = () => { if (!busy && !importing && ((!dirty && !moduleDirty) || confirm('全局设置未保存，确认放弃？'))) close() }
-  const navigate = (next: SettingsPage) => {
+  const cancel = async () => {
+    if (busy || importing) return
+    if ((!dirty && !moduleDirty) || await ask({
+      title: '放弃未保存的修改？',
+      description: '全局设置尚有未保存的修改，关闭后将不会保留。',
+      cancelLabel: '继续编辑',
+      confirmLabel: '放弃修改',
+    })) close()
+  }
+  const navigate = async (next: SettingsPage) => {
     if (next === page) return
-    if (moduleDirty && !confirm('凭据尚未保存，切换页面将放弃输入，确认？')) return
+    if (moduleDirty && !await ask({
+      title: '放弃未保存的凭据？',
+      description: '当前页面的凭据输入尚未保存，切换页面将清空已输入内容。',
+      cancelLabel: '继续编辑',
+      confirmLabel: '放弃输入',
+    })) return
     setModuleDirty(false); setNotice(''); setPage(next)
   }
   const act = async (action: () => Promise<void>, success = '') => {
@@ -50,16 +65,16 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
     }
     if (closeAfter) close()
   }, '全局设置已保存')
-  return <Dialog title="全局设置" onClose={cancel} className="global-settings-dialog">
+  return <><Dialog title="全局设置" bare onClose={() => void cancel()} className="global-settings-dialog">
     <div className="settings-layout">
       <nav className="settings-navigation" aria-label="设置分类">
         <div className="settings-nav-group" role="group" aria-label="应用设置">
           <h3>应用</h3>
-          {applicationPages.map(({ id, label, icon: Icon }) => <button type="button" key={id} disabled={busy || importing} aria-current={page === id ? 'page' : undefined} onClick={() => navigate(id)}><Icon size={16} aria-hidden="true" />{label}</button>)}
+          {applicationPages.map(({ id, label, icon: Icon }) => <button type="button" key={id} disabled={busy || importing} aria-current={page === id ? 'page' : undefined} onClick={() => void navigate(id)}><Icon size={16} aria-hidden="true" />{label}</button>)}
         </div>
         {!!modulePages.length && <div className="settings-nav-group" role="group" aria-label="模块设置">
           <h3>模块</h3>
-          {modulePages.map(({ id, label }) => <button type="button" key={id} disabled={busy || importing} aria-current={page === id ? 'page' : undefined} onClick={() => navigate(id)}><Package size={16} aria-hidden="true" />{label}</button>)}
+          {modulePages.map(({ id, label }) => <button type="button" key={id} disabled={busy || importing} aria-current={page === id ? 'page' : undefined} onClick={() => void navigate(id)}><Package size={16} aria-hidden="true" />{label}</button>)}
         </div>}
       </nav>
       <fieldset disabled={busy || importing} className="settings-workspace" aria-busy={busy || importing}>
@@ -73,20 +88,20 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
           </>}
           {page === 'budget' && <RunBudgetSettings config={config} change={setConfig} />}
           {page === 'appearance' && <>
-            <ImagePicker label="应用背景" value={config.appearance?.background ?? null} change={(background) => setConfig({ ...config, appearance: { background } })} importing={setImporting} />
+            <ImagePicker label="应用背景" shape="background" value={config.appearance?.background ?? null} change={(background) => setConfig({ ...config, appearance: { background } })} importing={setImporting} />
             <section className="settings-section"><h4>所有实体与会话共用</h4><p className="settings-description">保存后生效，移除后恢复默认主题。背景经过浅色遮罩，消息和输入框保持实色，图片不会发送给模型。</p><p className="hint">支持 PNG、JPEG、WebP，最大 16 MiB，导入副本最长边不超过 4096 像素。图片副本保存在应用数据目录，移动原文件不影响显示。</p></section>
           </>}
           {modulePage && <ModuleSettings definition={modulePage} state={state} config={config} change={setConfig} save={save} act={act} markDirty={setModuleDirty} />}
         </div>
         <footer className="settings-footer">
           <p className="settings-save-state">{busy ? '正在处理…' : importing ? '正在导入图片…' : independent ? moduleDirty ? '凭据尚未保存' : '凭据独立保存' : dirty ? '有未保存的修改' : '修改后保存生效'}{independent && dirty && <span>其他页面仍有未保存的修改</span>}</p>
-          <div className="settings-footer-actions">{independent ? <Button className="secondary-button" onClick={cancel}>关闭</Button> : <>
-            <Button className="secondary-button" onClick={cancel}>取消</Button>
-            <Button className="secondary-button" onClick={() => void submit(false)}>保存并继续</Button>
-            <Button onClick={() => void submit()}>保存全局设置</Button>
+          <div className="settings-footer-actions">{independent ? <Button type="button" variant="secondary" onClick={() => void cancel()}>关闭</Button> : <>
+            <Button type="button" variant="secondary" onClick={() => void cancel()}>取消</Button>
+            <Button type="button" variant="secondary" onClick={() => void submit(false)}>保存并继续</Button>
+            <Button type="button" onClick={() => void submit()}>保存全局设置</Button>
           </>}</div>
         </footer>
       </fieldset>
     </div>
-  </Dialog>
+  </Dialog>{confirmDialog}</>
 }

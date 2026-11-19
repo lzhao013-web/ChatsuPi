@@ -1,5 +1,6 @@
 import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
 import { Button } from '../components/ui/button'
+import { useConfirm } from '../components/ui/confirm-dialog'
 import { Dialog } from '../components/ui/dialog'
 import { AttemptTrace, executionOwner } from './ExecutionTrace'
 
@@ -7,15 +8,27 @@ export function ToolsEditor({ state, send, busy, close }: { state: ChatState; se
   const session = state.session!
   const entity = state.entities.find((item) => item.id === session.entityId)!
   const active = state.active.some((run) => run.sessionId === session.id)
+  const { ask, confirmDialog } = useConfirm()
   const ordinary = session.messages.filter((message) => session.context.entries.some((entry) => entry.source.kind === 'message' && entry.source.messageId === message.id && entry.mode.kind === 'message'))
   const invalidPosition = (beforeMessageId: string | null) => beforeMessageId !== null && !ordinary.some((message) => message.id === beforeMessageId)
-  return <Dialog title="会话工具与记录" onClose={close}>
+  const removeGroup = async (groupId: string) => {
+    if (!await ask({
+      title: '删除工具历史？',
+      description: '确定删除这条工具历史吗？',
+      impact: '它将不再参与未来请求，原始执行记录和过去的请求快照仍保留，不会撤销工具已发生的操作。',
+      warning: '此操作无法撤销。',
+      confirmLabel: '删除工具历史',
+      destructiveIcon: true,
+    })) return
+    send({ type: 'tool.group.delete', sessionId: session.id, version: session.version, groupId })
+  }
+  return <><Dialog title="会话工具与记录" onClose={close}>
     <p className="hint mb-4">模块在对应实体的“⋯ → 实体设置”中添加。这里的启停只影响本会话后续运行。授权与启用分开，撤销授权会停止当前运行。</p>
-    <div className="mb-4 flex flex-wrap items-center gap-2"><p className="hint">已保存授权 {state.toolGrants.length} 项</p><Button className="secondary-button" disabled={busy} onClick={() => send({ type: 'tool.revoke', sessionId: session.id })}>撤销会话全部授权并停止</Button></div>
+    <div className="mb-4 flex flex-wrap items-center gap-2"><p className="hint">已保存授权 {state.toolGrants.length} 项</p><Button type="button" variant="secondary" disabled={busy} onClick={() => send({ type: 'tool.revoke', sessionId: session.id })}>撤销会话全部授权并停止</Button></div>
     {entity.instances.filter((instance) => state.modules.find((module) => module.moduleId === instance.moduleId)?.toolModule).map((instance) => <section key={instance.instanceId} className="editor-card mb-3">
       <strong>{instance.name}</strong>
       {!session.context.includedInstances.includes(instance.instanceId)
-        ? <Button disabled={busy} onClick={() => send({ type: 'module.include', sessionId: session.id, version: session.version, instanceId: instance.instanceId })}>纳入当前会话</Button>
+        ? <Button type="button" disabled={busy} onClick={() => send({ type: 'module.include', sessionId: session.id, version: session.version, instanceId: instance.instanceId })}>纳入当前会话</Button>
         : <label>本会话参与状态<select disabled={busy} value={session.context.instanceStates[instance.instanceId] === undefined ? 'default' : session.context.instanceStates[instance.instanceId] ? 'enabled' : 'disabled'} onChange={(event) => send({ type: 'module.state', sessionId: session.id, version: session.version, instanceId: instance.instanceId, state: event.target.value as 'default' | 'enabled' | 'disabled' })}>
           <option value="default">跟随实体默认（{instance.enabled ? '启用' : '停用'}）</option><option value="enabled">本会话启用</option><option value="disabled">本会话停用</option></select></label>}
     </section>)}
@@ -32,13 +45,11 @@ export function ToolsEditor({ state, send, busy, close }: { state: ChatState; se
           <option value="">对话结尾</option>{invalidPosition(group.beforeMessageId) && <option value={group.beforeMessageId!}>原位置失效，请修正</option>}
           {ordinary.map((message, i) => <option key={message.id} value={message.id}>消息 {i + 1} 之前：{message.text.slice(0, 30)}</option>)}
         </select></label><details><summary>原生调用与结果</summary><pre>{JSON.stringify(group.messages, null, 2)}</pre></details>
-        <Button className="secondary-button mt-2" disabled={busy || active} onClick={() => {
-          if (confirm('删除这条工具历史？它将不再参与未来请求，原始执行记录和过去的请求快照仍保留。此操作不可恢复，也不会撤销工具已发生的操作。')) send({ type: 'tool.group.delete', sessionId: session.id, version: session.version, groupId: group.id })
-        }}>删除这条工具历史</Button>
+        <Button type="button" variant="secondary" className="mt-2" disabled={busy || active} onClick={() => void removeGroup(group.id)}>删除这条工具历史</Button>
       </div>)}
     </details>
     <details className="mt-4"><summary>全部执行记录 · {state.toolCalls.length} 次调用</summary>{state.executions.filter((run) => state.toolCalls.some((call) => call.runId === run.id)).map((run) => <section className="editor-card my-3" key={run.id}>
       <strong>{executionOwner(run, state)}</strong><AttemptTrace {...{ run, state, send, busy }} adopted={session.messages.some((message) => message.author === 'model' && message.runId === run.id)} />
     </section>)}</details>
-  </Dialog>
+  </Dialog>{confirmDialog}</>
 }

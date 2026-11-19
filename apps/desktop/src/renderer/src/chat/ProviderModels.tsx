@@ -4,6 +4,7 @@ import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
 import type { GlobalConfiguration, GlobalConnection, GlobalModelProfile } from '@chatsupi/core/configuration'
 import type { AvailableModel } from '@chatsupi/core/model'
 import { Button } from '../components/ui/button'
+import { useConfirm } from '../components/ui/confirm-dialog'
 import { ModelCapabilitiesEditor } from './ModelCapabilitiesEditor'
 import { ModelOptions } from './ModelOptions'
 
@@ -16,6 +17,7 @@ export function ProviderModels({ state, config, change, keys, changeKey, save, a
     ?? config.models.find((model) => model.id === config.defaultModelProfileId)!.connectionId)
   const [catalog, setCatalog] = useState<{ connectionId: string; models: AvailableModel[] } | null>(null)
   const [query, setQuery] = useState(''), [checked, setChecked] = useState<string[]>([]), [fetching, setFetching] = useState(false)
+  const { ask, confirmDialog } = useConfirm()
   const connection = config.connections.find((item) => item.id === selected)
   const saved = state.global.connections.find((item) => item.id === selected)
   const connectionDirty = !saved || JSON.stringify(saved) !== JSON.stringify(connection)
@@ -70,9 +72,15 @@ export function ProviderModels({ state, config, change, keys, changeKey, save, a
               <label>API Key<input type="password" autoComplete="off" value={keys[selected] ?? ''} onChange={(event) => changeKey(selected, event.target.value)} /></label>
               <div className="flex flex-wrap gap-2">
                 <Button className="secondary-button" disabled={connectionDirty || !keys[selected]?.trim()} onClick={() => void act(async () => { await save({ type: 'connection.key', connectionId: selected, key: keys[selected].trim() }); changeKey(selected, '') })}>保存凭据</Button>
-                <Button className="secondary-button" disabled={!saved || !state.connectionCredentials[selected]} onClick={() => {
-                  if (confirm('删除此连接的 Key？关联会话将无法使用该凭据。')) void act(async () => { await save({ type: 'connection.key', connectionId: selected, key: '' }); changeKey(selected, '') })
-                }}>删除凭据</Button>
+                <Button type="button" variant="secondary" disabled={!saved || !state.connectionCredentials[selected]} onClick={() => void (async () => {
+                  if (await ask({
+                    title: '删除连接凭据？',
+                    description: `确定删除“${connection.name || '当前连接'}”的 API Key 吗？`,
+                    impact: '关联会话将无法继续使用该凭据，直至重新保存。',
+                    confirmLabel: '删除凭据',
+                    destructiveIcon: true,
+                  })) await act(async () => { await save({ type: 'connection.key', connectionId: selected, key: '' }); changeKey(selected, '') })
+                })()}>删除凭据</Button>
               </div>
               <p className="hint">凭据独立加密保存，同一连接下的模型共用。Key 不写入配置 JSON。</p>
             </>}
@@ -123,5 +131,6 @@ export function ProviderModels({ state, config, change, keys, changeKey, save, a
         {!models.length && <p className="hint py-4">此连接还没有模型。获取列表批量添加，或手动填写模型 ID。</p>}
       </div>}
     </div>
+    {confirmDialog}
   </>
 }

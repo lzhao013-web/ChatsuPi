@@ -10,8 +10,9 @@ import { replyOutput } from './transcript'
 const dateTimeFormat = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
 const rateFormat = new Intl.NumberFormat('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 
-export function MessageFooter({ message, attempts, state, send, busy, children }: {
-  message: ChatMessage; attempts: RunSummary[]; state: ChatState; send: (command: ChatCommand) => void; busy: boolean; children: ReactNode
+export function MessageFooter({ message, attempts, state, send, busy, primary, menu }: {
+  message: ChatMessage; attempts: RunSummary[]; state: ChatState; send: (command: ChatCommand) => void; busy: boolean
+  primary: ReactNode; menu: (activate: (action: () => void) => void, records: ReactNode) => ReactNode
 }) {
   const [recordsOpen, setRecordsOpen] = useState(false)
   const timestamp = attempts.find((run) => run.id === message.runId)?.createdAt ?? message.createdAt
@@ -33,8 +34,12 @@ export function MessageFooter({ message, attempts, state, send, busy, children }
       {output && <span data-testid="message-output-tokens" title={`当前版本最终模型响应的接口输出用量，包含接口计入的思考 Token${message.edited ? '，保留生成时用量，不按手动编辑后的正文重算' : ''}`}>输出 {output.tokens.toLocaleString('en-US')} Token</span>}
       {output && output.perSecond !== null && <span data-testid="message-output-speed" title="平均输出速度：最终响应输出 Token ÷ 该次模型请求耗时，包含等待和思考，不含工具执行与授权等待">{rateFormat.format(output.perSecond)} Token/s</span>}
     </div>
-    <MessageActions versions={versions}>{children}{attempts.length > 0 && <button type="button" className="icon-button" aria-label="生成记录" title="生成记录与思考全文" aria-haspopup="dialog" onClick={() => setRecordsOpen(true)}><History size={13} aria-hidden="true" /></button>}</MessageActions>
-    {recordsOpen && <Dialog title="生成记录" closeLabel="关闭生成记录" onClose={() => setRecordsOpen(false)} className="reply-records-dialog">
+    <MessageActions primary={primary} versions={versions}
+      menu={(activate) => menu(
+        activate,
+        attempts.length > 0 && <button type="button" aria-haspopup="dialog" title="生成记录与思考全文" onClick={() => activate(() => setRecordsOpen(true))}><History size={14} aria-hidden="true" />生成记录</button>,
+      )} />
+    {recordsOpen && <Dialog title="生成记录" closeLabel="关闭生成记录" closeOnBackdrop onClose={() => setRecordsOpen(false)} className="reply-records-dialog">
       {[...attempts].reverse().map((run) => {
         const edited = run.id === message.runId && message.edited ? message.text : message.replyEdits?.[run.id]
         return <section className="reply-record" key={run.id}>

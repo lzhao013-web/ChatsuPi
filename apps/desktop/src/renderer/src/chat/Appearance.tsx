@@ -28,7 +28,7 @@ export function AssetImage({ id, alt, className = '', fallback = '图片不可�
   const [failed, setFailed] = useState<string | null>(null)
   return failed === id
     ? <span className={`image-unavailable ${className}`} role="img" aria-label={`${alt}读取失败`} title="图片素材不可用，请重新选择或移除引用。">{fallback}</span>
-    : <img className={className} src={imageUrl(id)} alt={alt} onError={() => setFailed(id)} />
+    : <img className={className} src={imageUrl(id)} alt={alt} loading="lazy" decoding="async" onError={() => setFailed(id)} />
 }
 
 function avatarTone(name: string): number {
@@ -43,11 +43,12 @@ export function EntityAvatar({ entity, className = '' }: { entity: Pick<Entity, 
     ? <AssetImage id={entity.appearance!.avatar!} alt="实体头像" fallback={entity.name.slice(0, 1)} /> : entity.name.slice(0, 1)}</span>
 }
 
-export function ImagePicker({ label, value, change, importing }: {
-  label: string; value: string | null; change: (value: string | null) => void; importing: (busy: boolean) => void
+export function ImagePicker({ label, value, change, importing, shape }: {
+  label: string; value: string | null; change: (value: string | null) => void; importing: (busy: boolean) => void; shape?: 'background' | 'avatar'
 }) {
   const input = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false), [error, setError] = useState('')
+  const isAvatar = shape ? shape === 'avatar' : label.includes('头像')
   const choose = async (file: File | undefined) => {
     if (!file) return
     setBusy(true); importing(true); setError('')
@@ -59,11 +60,11 @@ export function ImagePicker({ label, value, change, importing }: {
   }
   return <section className="image-picker" role="group" aria-label={label}>
     <strong className="text-sm">{label}</strong>
-    {value && <AssetImage id={value} alt={`${label}预览`} className={`image-picker-preview ${label.includes('头像') ? 'is-avatar' : ''}`} />}
+    {value && <AssetImage id={value} alt={`${label}预览`} className={`image-picker-preview ${isAvatar ? 'is-avatar' : ''}`} />}
     <input hidden ref={input} type="file" accept="image/png,image/jpeg,image/webp" aria-label={label} onChange={(event) => void choose(event.target.files?.[0])} />
     <div className="flex flex-wrap items-center gap-2">
-      <Button type="button" className="secondary-button" aria-label={`${value ? '更换' : '选择'}${label}`} disabled={busy} onClick={() => input.current!.click()}>{busy ? <LoaderCircle size={15} /> : <ImagePlus size={15} />}{busy ? '正在导入' : value ? '更换图片' : '选择图片'}</Button>
-      {value && <button type="button" className="icon-button" aria-label={`移除${label}`} disabled={busy} onClick={() => { change(null); setError('') }}><X size={16} /></button>}
+      <Button type="button" variant="secondary" aria-label={`${value ? '更换' : '选择'}${label}`} disabled={busy} onClick={() => input.current!.click()}>{busy ? <LoaderCircle size={15} className="animate-spin" aria-hidden="true" /> : <ImagePlus size={15} aria-hidden="true" />}{busy ? '正在导入' : value ? '更换图片' : '选择图片'}</Button>
+      {value && <button type="button" className="icon-button" aria-label={`移除${label}`} disabled={busy} onClick={() => { change(null); setError('') }}><X size={16} aria-hidden="true" /></button>}
     </div>
     {error && <p role="alert" className="error-box">{error}</p>}
   </section>
@@ -73,7 +74,7 @@ export function EntityAppearanceEditor({ value, change, importing }: {
   value: EntityAppearance; change: (value: EntityAppearance) => void; importing: (busy: boolean) => void
 }) {
   return <section className="entity-appearance" aria-label="实体外观">
-    <ImagePicker label="实体头像" value={value.avatar} change={(avatar) => change({ ...value, avatar })} importing={importing} />
+    <ImagePicker label="实体头像" shape="avatar" value={value.avatar} change={(avatar) => change({ ...value, avatar })} importing={importing} />
     <p className="hint">外观与模块无关。支持 PNG、JPEG、WebP，最大 16 MiB，导入副本最长边不超过 4096 像素。只用于界面，不发送给模型。</p>
   </section>
 }

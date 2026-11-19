@@ -3,7 +3,7 @@ import type { VariableBinding } from '@chatsupi/core/chat-contracts'
 import type { ModuleDescriptor } from '@chatsupi/core/preset-contracts'
 import { TemplateExpansion, TemplatePreview } from './TemplatePreview'
 
-export type PresetFieldPreview = { kind: 'error'; message: string } | {
+export type ModuleFieldPreview = { kind: 'error'; message: string } | {
   kind: 'ready'; requirement: 'initial-message' | 'context' | null; expanded: string | null
 }
 
@@ -17,26 +17,27 @@ export function ModuleItemForm({ item, change, children }: {
   </>
 }
 
-export function ModuleForm({ descriptor, config, change, bindings, enabled, presetPreviews }: {
+export function ModuleForm({ descriptor, config, change, bindings, enabled, fieldPreviews, mode = 'preset' }: {
   descriptor: ModuleDescriptor; config: Record<string, unknown>; change: (config: Record<string, unknown>) => void; bindings: VariableBinding[]; enabled: boolean
-  presetPreviews?: ReadonlyMap<string, PresetFieldPreview>
+  fieldPreviews?: ReadonlyMap<string, ModuleFieldPreview>; mode?: 'preset' | 'entity'
 }) {
   const fieldPrefix = useId()
+  const initialMessageHint = mode === 'entity' ? '新建会话时需要选择带名称的用户人设。' : '创建时需要选择带名称的用户人设。'
   return <>{descriptor.fields.map((field) => {
     const value = config[field.key]
     if (field.kind === 'boolean') return <label key={field.key} className="check-label mt-3"><input type="checkbox" checked={value === true} onChange={(event) => change({ ...config, [field.key]: event.target.checked })} />{field.label}</label>
     if (field.kind === 'select') return <label key={field.key} className="mt-3">{field.label}<select value={String(value)} onChange={(event) => change({ ...config, [field.key]: event.target.value })}>{field.options.map((option) => <option value={option.value} key={option.value}>{option.label}</option>)}</select></label>
-    const preview = presetPreviews?.get(field.key)
+    const preview = fieldPreviews?.get(field.key)
     const noticeId = preview && (preview.kind === 'error' || preview.requirement) ? `${fieldPrefix}-${field.key}` : undefined
     const textInput = { value: String(value), maxLength: field.maxLength, 'aria-invalid': preview?.kind === 'error' || undefined, 'aria-describedby': noticeId,
       onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => change({ ...config, [field.key]: event.target.value }) }
     return <div key={field.key} className="mt-3"><label>{field.label}{field.kind === 'text' ? <input {...textInput} /> : <textarea {...textInput} />}</label>
       {preview?.kind === 'error' && <p id={noticeId} className="error-box" data-testid="template-error">{preview.message}</p>}
       {preview?.kind === 'ready' && <>
-        {preview.requirement && <p id={noticeId} className="warning-box">{preview.requirement === 'initial-message' ? '创建时需要选择带名称的用户人设。' : '展开此内容时需要带名称的用户人设。'}{preview.expanded === null && ' 当前没有可用于预览的全局默认人设。'}</p>}
+        {preview.requirement && <p id={noticeId} className="warning-box">{preview.requirement === 'initial-message' ? initialMessageHint : '展开此内容时需要带名称的用户人设。'}{preview.expanded === null && ' 当前没有可用于预览的全局默认人设。'}</p>}
         {preview.expanded !== null && <TemplateExpansion expanded={preview.expanded} bindings={bindings} />}
       </>}
-      {!presetPreviews && field.template && <TemplatePreview text={String(value)} enabled={true} participates={enabled} bindings={bindings} />}</div>
+      {!fieldPreviews && field.template && <TemplatePreview text={String(value)} enabled={true} participates={enabled} bindings={bindings} />}</div>
   })}{descriptor.hints.map((hint) => <p className="hint mt-3" key={hint}>{hint}</p>)}</>
 }
 

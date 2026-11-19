@@ -1,8 +1,8 @@
 import { useId, useRef, useState, type KeyboardEvent } from 'react'
-import { Ellipsis, Settings2, Trash2 } from 'lucide-react'
+import { Ellipsis, Pin, PinOff, Settings2, Trash2 } from 'lucide-react'
 
-export function EntityActions({ name, busy, deleteDisabled, edit, remove }: {
-  name: string; busy: boolean; deleteDisabled: boolean; edit: () => void; remove: () => void
+export function EntityActions({ name, pinned, busy, deleteDisabled, edit, togglePin, remove }: {
+  name: string; pinned: boolean; busy: boolean; deleteDisabled: boolean; edit: () => void; togglePin: () => void; remove: () => void
 }) {
   const id = useId()
   const menu = useRef<HTMLDivElement>(null), trigger = useRef<HTMLButtonElement>(null)
@@ -30,6 +30,8 @@ export function EntityActions({ name, busy, deleteDisabled, edit, remove }: {
         if (next) menu.current!.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus()
       }}>
       <button type="button" role="menuitem" disabled={busy} onClick={() => activate(edit)}><Settings2 size={14} aria-hidden="true" />实体设置</button>
+      <button type="button" role="menuitem" disabled={busy} onClick={() => activate(togglePin)}>{pinned ? <PinOff size={14} aria-hidden="true" /> : <Pin size={14} aria-hidden="true" />}{pinned ? '取消置顶' : '置顶实体'}</button>
+      <div className="entity-actions-divider" role="separator" />
       <button type="button" role="menuitem" aria-label={`删除实体${name}`} className="danger-button" disabled={deleteDisabled} onClick={() => activate(remove)}><Trash2 size={14} aria-hidden="true" />删除实体</button>
     </div>
   </div>

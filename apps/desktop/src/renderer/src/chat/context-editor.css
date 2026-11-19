@@ -1,0 +1,143 @@
+/* 上下文侧栏与上下文子编辑器样式 */
+
+/* ── 侧栏顶栏与滚动主体 ── */
+.context-panel-header { flex: none; padding: 14px 16px 12px; border-bottom: 1px solid var(--border); }
+.context-panel-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; padding: 14px 16px 24px; }
+.context-tools-bar { display: flex; align-items: center; gap: 7px; width: 100%; min-height: 34px; margin-top: 10px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface-panel); color: var(--foreground); font-size: 13px; text-align: left; }
+.context-tools-bar:hover { border-color: var(--accent-border); background: var(--primary-soft); color: var(--primary); }
+.context-tools-bar.is-awaiting { border-color: var(--warning-border); background: var(--warning-soft); }
+.context-tools-bar:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+/* ── 侧栏分组与计数徽章 ── */
+.context-section { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border); }
+.context-section.is-first { margin-top: 0; padding-top: 0; border-top: 0; }
+.context-section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.context-section-head > h3 { margin: 0; font-size: 13px; font-weight: 600; color: var(--foreground); }
+.context-subsection { margin-top: 14px; }
+.context-subsection-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.context-subsection-head > h4 { margin: 0; font-size: 12px; font-weight: 600; color: var(--muted-foreground); }
+.context-count-pill { display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 999px; background: var(--surface-muted); color: var(--muted-foreground); font-size: 11px; font-weight: 500; font-variant-numeric: tabular-nums; flex: none; }
+.context-empty-hint { padding: 8px 10px; border: 1px dashed var(--border); border-radius: 9px; color: var(--muted-foreground); font-size: 12px; text-align: center; }
+
+/* ── 模块参与列表 ── */
+.context-instance-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 7px 9px; margin-bottom: 6px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface-panel); }
+.context-instance-row.is-unincluded { border-style: dashed; background: transparent; }
+.context-instance-meta { min-width: 0; font-size: 13px; }
+.context-instance-row select { max-width: 136px; padding: 5px 8px; border-color: var(--border); border-radius: 7px; font-size: 12px; background: var(--surface); }
+.context-include-button { padding: 5px 9px; min-height: 30px; font-size: 12px; white-space: nowrap; }
+
+/* ── 添加会话条目动作 ── */
+.context-add-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+.context-add-actions > button { justify-content: center; padding: 6px 8px; min-height: 32px; font-size: 12px; gap: 4px; }
+
+/* ── 上下文条目卡片 ── */
+.context-card { border: 1px solid var(--border); border-radius: 11px; padding: 11px 12px; margin-bottom: 9px; background: var(--surface-panel); transition: border-color .15s ease, opacity .15s ease; }
+.context-card.is-overridden { border-color: var(--accent-border); box-shadow: inset 3px 0 0 var(--brand-accent); }
+.context-card.is-excluded { border-style: dashed; background: var(--surface-muted); }
+.context-card.is-excluded .context-card-title, .context-card.is-excluded .context-excerpt { color: var(--muted-foreground); }
+.context-card.has-issue { border-color: var(--danger-border); }
+.context-card-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+.context-card-title { font-size: 13px; font-weight: 600; color: var(--foreground); overflow-wrap: anywhere; line-height: 1.45; }
+.context-badges { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+.context-pill { display: inline-flex; align-items: center; padding: 1px 7px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--muted-foreground); font-size: 11px; line-height: 1.5; }
+.context-pill.is-accent { border-color: var(--accent-border); background: var(--primary-soft); color: var(--primary-soft-foreground); font-weight: 500; }
+.context-pill.is-muted { border-color: transparent; background: var(--surface-muted); color: var(--muted-foreground); }
+.context-pill.is-template { border-color: var(--border); background: var(--surface-muted); color: var(--primary); }
+.context-pill.is-warning { border-color: var(--warning-border); background: var(--warning-soft); color: var(--warning); font-weight: 500; }
+.context-pill.is-danger { border-color: var(--danger-border); background: var(--danger-soft); color: var(--danger); font-weight: 500; }
+.context-position-line { margin-top: 6px; font-size: 11px; color: var(--muted-foreground); line-height: 1.5; overflow-wrap: anywhere; }
+.context-position-line.is-invalid { color: var(--danger); font-weight: 500; }
+.context-excerpt { margin: 8px 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12.5px; line-height: 1.65; color: var(--foreground); }
+.context-template-source { margin: 6px 0 8px; font-size: 12px; color: var(--muted-foreground); }
+.context-template-source > summary { cursor: pointer; }
+.context-template-source > pre { margin-top: 6px; max-height: 140px; overflow: auto; }
+.context-card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--border); }
+.context-card-actions .text-button { font-size: 12px; }
+.context-card-delete { color: var(--muted-foreground); }
+.context-card-delete:is(:hover, :focus-visible):not(:disabled) { background: var(--danger-soft); color: var(--danger); outline-color: var(--danger); }
+.context-reset-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 8px; padding: 6px 8px; border-radius: 8px; background: var(--primary-soft); }
+.context-reset-label { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 500; color: var(--primary-soft-foreground); margin-right: 2px; }
+.context-reset-chip { padding: 2px 7px; border: 1px solid var(--accent-border); border-radius: 6px; background: var(--surface); color: var(--primary-soft-foreground); font-size: 11px; line-height: 1.45; }
+.context-reset-chip:hover:not(:disabled) { background: var(--primary-soft-hover); color: var(--foreground); }
+.context-reset-chip:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.context-var-code { font-family: Consolas, 'Cascadia Code', monospace; font-size: 12px; padding: 1px 5px; border-radius: 5px; background: var(--code-inline); }
+
+/* ── 普通消息折叠与预览区 ── */
+.context-disclosure, .context-preview-disclosure { margin-top: 12px; }
+.context-disclosure > summary, .context-preview-disclosure > summary { font-size: 12.5px; font-weight: 500; color: var(--primary); padding: 4px 0; cursor: pointer; }
+.context-preview-toolbar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; margin-top: 8px; }
+.context-preview-toolbar > label { flex: 1; min-width: 140px; }
+.context-expand-preview { flex: none; min-height: 34px; padding: 6px 10px; font-size: 12px; gap: 5px; }
+.context-preview-positions { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; padding: 8px 10px; border-radius: 8px; background: var(--surface-muted); }
+.context-preview-messages { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.context-preview-message { border: 1px solid var(--border); border-radius: 10px; padding: 10px 11px; background: var(--surface); }
+.context-preview-message-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.context-preview-message > pre { margin: 0; max-height: 220px; overflow: auto; }
+.context-preview-messages.is-wide .context-preview-message > pre { max-height: 360px; }
+
+/* ── 放大预览弹窗 ── */
+.context-preview-dialog { width: min(780px, calc(100vw - 32px)); }
+.context-preview-tabs { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 4px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-muted); margin-bottom: 8px; }
+.context-preview-tab { padding: 6px 12px; border-radius: 7px; font-size: 13px; color: var(--muted-foreground); }
+.context-preview-tab:hover { color: var(--foreground); }
+.context-preview-tab.is-active { background: var(--surface); color: var(--foreground); font-weight: 600; box-shadow: 0 1px 2px rgb(var(--shadow-rgb) / .08); }
+.context-preview-tab:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+/* ── 上下文子编辑器弹窗 ── */
+.context-editor-dialog { width: min(720px, calc(100vw - 32px)); }
+.message-editor-dialog { width: min(680px, calc(100vw - 32px)); }
+.context-compact-dialog { width: min(540px, calc(100vw - 32px)); }
+.context-editor-banner { display: flex; flex-direction: column; gap: 6px; padding: 11px 13px; margin-bottom: 14px; border: 1px solid var(--border); border-radius: 11px; background: var(--surface-muted); }
+.context-editor-banner-main { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; }
+.context-editor-banner-main > strong { font-size: 14px; font-weight: 600; color: var(--foreground); overflow-wrap: anywhere; }
+.context-editor-banner .context-badges { margin-top: 0; }
+.context-editor-stack { display: flex; flex-direction: column; gap: 14px; }
+.context-subcard { display: flex; flex-direction: column; gap: 12px; padding: 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.context-subcard-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.context-subcard-header > h3 { margin: 0; font-size: 13px; font-weight: 600; color: var(--foreground); }
+.context-toggle-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; }
+.context-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.context-form-grid.is-single { grid-template-columns: minmax(0, 1fr); }
+.context-switch-box { display: flex; flex-direction: column; gap: 4px; padding: 9px 11px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface-muted); }
+.context-field-block { display: flex; flex-direction: column; gap: 6px; }
+.context-field-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; }
+.context-field-header > label { display: inline; font-size: 13px; font-weight: 500; color: var(--foreground); }
+.context-field-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.context-char-count { font-size: 11px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.context-textarea { min-height: 156px; line-height: 1.65; }
+.context-textarea.is-tall { min-height: 224px; }
+.context-inline-note { font-size: 12px; color: var(--muted-foreground); line-height: 1.55; }
+.context-rule-note { display: flex; align-items: flex-start; gap: 8px; padding: 9px 11px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface-muted); color: var(--muted-foreground); font-size: 12px; line-height: 1.6; }
+.context-rule-note > svg { flex: none; margin-top: 2px; color: var(--primary); }
+.context-default-compare { border-top: 1px solid var(--border); padding-top: 8px; font-size: 12px; color: var(--muted-foreground); }
+.context-default-compare > summary { cursor: pointer; font-weight: 500; color: var(--primary); }
+.context-default-compare > pre { margin-top: 8px; max-height: 160px; overflow: auto; }
+.context-default-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 13px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-muted); }
+.context-default-value { font-size: 13px; font-weight: 600; color: var(--foreground); overflow-wrap: anywhere; }
+
+/* ── 纳入模块切换卡片 ── */
+.context-toggle-card { display: flex; flex-direction: row; align-items: flex-start; gap: 10px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 11px; background: var(--surface); cursor: pointer; }
+.context-toggle-card.is-active { border-color: var(--accent-border); background: var(--primary-soft); }
+.context-toggle-card > input[type='checkbox'] { width: 16px; height: 16px; margin-top: 3px; flex: none; }
+.context-toggle-card-copy { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.context-toggle-card-copy > strong { font-size: 13px; font-weight: 600; color: var(--foreground); line-height: 1.45; }
+.context-toggle-card-copy > small { font-size: 12px; color: var(--muted-foreground); line-height: 1.5; }
+
+/* ── 模板变量快捷芯片与展开预览 ── */
+.template-variable-chips { display: inline-flex; flex-wrap: wrap; gap: 5px; }
+.template-variable-chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border: 1px solid var(--accent-border); border-radius: 999px; background: var(--primary-soft); color: var(--primary-soft-foreground); font-size: 11px; line-height: 1.5; }
+.template-variable-chip:hover:not(:disabled) { background: var(--primary-soft-hover); color: var(--foreground); }
+.template-variable-chip > small { max-width: 72px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); }
+.template-variable-chip:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.template-expansion { border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px; background: var(--surface-muted); }
+.template-expansion > summary { font-size: 12.5px; font-weight: 500; color: var(--primary); cursor: pointer; }
+.template-expansion-body { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.template-expansion-body > pre { margin: 0; max-height: 180px; overflow: auto; }
+.template-binding-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.template-binding-pill { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 2px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--muted-foreground); font-size: 11.5px; line-height: 1.5; }
+.template-binding-pill > code { font-family: Consolas, 'Cascadia Code', monospace; font-size: 11px; color: var(--foreground); }
+
+@media (max-width: 600px) {
+  .context-form-grid { grid-template-columns: minmax(0, 1fr); }
+  .context-add-actions { grid-template-columns: minmax(0, 1fr); }
+}
