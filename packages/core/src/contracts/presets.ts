@@ -8,10 +8,16 @@ export const moduleTemplateSchema = z.object({
   configVersion: z.number().int().positive(), config: z.record(z.string(), z.unknown()), enabled: z.boolean(),
 }).strict()
 export type ModuleTemplate = z.infer<typeof moduleTemplateSchema>
-export const presetContentSchema = z.object({ name, description: z.string().max(2000), modules: z.array(moduleTemplateSchema), appearance: entityAppearanceSchema.optional() }).strict()
-export const globalPresetSchema = presetContentSchema.extend({ id: presetIdSchema, revision: z.number().int().positive() }).strict()
+export const presetContentSchema = z.object({ name, description: z.string().max(2000), modules: z.array(moduleTemplateSchema) }).strict()
+const globalPresetSchema = presetContentSchema.extend({ id: presetIdSchema, revision: z.number().int().positive() }).strict()
 export type GlobalPreset = z.infer<typeof globalPresetSchema>
-export const presetLibrarySchema = z.object({ schemaVersion: z.literal(1), revision: z.number().int().positive(), presets: z.array(globalPresetSchema) }).strict().superRefine((value, ctx) => {
+
+// 旧预设文件仍可读取，外观字段不进入应用状态或后续写入。
+const storedPresetSchema = globalPresetSchema.extend({ appearance: entityAppearanceSchema.optional() }).transform((preset): GlobalPreset => {
+  delete preset.appearance
+  return preset
+})
+export const presetLibrarySchema = z.object({ schemaVersion: z.literal(1), revision: z.number().int().positive(), presets: z.array(storedPresetSchema) }).strict().superRefine((value, ctx) => {
   if (new Set(value.presets.map((item) => item.id)).size !== value.presets.length) ctx.addIssue({ code: 'custom', message: '预设 ID 重复' })
   for (const preset of value.presets) if (new Set(preset.modules.map((item) => item.templateId)).size !== preset.modules.length) ctx.addIssue({ code: 'custom', message: `预设 ${preset.name} 的模板条目 ID 重复` })
 })

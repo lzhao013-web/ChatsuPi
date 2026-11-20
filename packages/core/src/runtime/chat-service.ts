@@ -185,7 +185,7 @@ export class ChatService {
       }
       case 'entity.start': {
         const preset = command.preset ? this.presets.get(command.preset.id, command.preset.revision) : null
-        const entity: Entity = { id: randomUUID(), name: command.name, revision: 1, instances: preset ? instantiatePreset(preset) : [], ...(preset?.appearance ? { appearance: structuredClone(preset.appearance) } : {}) }
+        const entity: Entity = { id: randomUUID(), name: command.name, revision: 1, instances: preset ? instantiatePreset(preset) : [] }
         this.dependencies.registry.validate(entity.instances)
         const session = this.newSession(entity, '对话 1', { modelProfileId: command.modelProfileId, userPersonaId: command.userPersonaId, workspaceDirectory: null }, global)
         this.store.transaction(() => { this.store.insertEntity(entity); this.store.insertSession(session, true) })
@@ -193,7 +193,7 @@ export class ChatService {
       }
       case 'entity.create': {
         const preset = command.presetId === null ? null : this.presets.get(command.presetId)
-        const entity: Entity = { id: randomUUID(), name: command.name, revision: 1, instances: preset ? instantiatePreset(preset) : [], ...(preset?.appearance ? { appearance: structuredClone(preset.appearance) } : {}) }
+        const entity: Entity = { id: randomUUID(), name: command.name, revision: 1, instances: preset ? instantiatePreset(preset) : [] }
         this.dependencies.registry.validate(entity.instances)
         this.store.insertEntity(entity)
         return { kind: 'entity', id: entity.id }

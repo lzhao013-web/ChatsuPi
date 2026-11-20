@@ -67,7 +67,7 @@ bun run package         # 打包当前平台桌面应用
 
 ### 功能与开发指南
 
-- [应用背景与实体头像](doc/guides/appearance.md)：外观素材存储位置、本机图片导入、预设默认外观与备份。
+- [应用背景与实体头像](doc/guides/appearance.md)：本机图片导入、素材存储位置与备份。
 - [回复版本、执行时间线与上下文用量](doc/guides/chat-display.md)：末尾回复版本切换、思考过程、工具时间线与 Token 用量展示。
 - [聊天中的 Markdown](doc/guides/markdown.md)：消息排版、原文编辑、链接与图片处理规则。
 - [模型能力与完整内容读取](doc/guides/limits.md)：模型能力覆盖、大文件与网页分段续读、搜索及历史分页。

@@ -28,7 +28,7 @@ export class ConfigFiles {
   }
   hasPresets(): boolean { return this.text('global/presets.json') !== null }
   presets(): PresetLibrary { const text = this.text('global/presets.json'); if (text === null) throw new Error('全局预设库缺失，请恢复配置文件，不会重新生成示例'); return presetLibrarySchema.parse(JSON.parse(text)) }
-  savePresets(value: PresetLibrary): void { presetLibrarySchema.parse(value); this.queue('global/presets.json', value) }
+  savePresets(value: PresetLibrary): void { this.queue('global/presets.json', presetLibrarySchema.parse(value)) }
   saveGlobal(value: GlobalConfiguration): void { globalConfigurationSchema.parse(value); this.queue('global/config.json', value) }
   saveEntity(value: Entity): void { entitySchema.parse(value); this.queue(`entities/${value.id}.json`, value) }
   deleteEntity(id: string): void { this.queue(`entities/${id}.json`, null) }

@@ -33,7 +33,7 @@ export class PresetStore {
       case 'preset.save': {
         const old = command.id === null ? null : this.get(command.id, command.revision)
         if (old === null && command.revision !== 0) throw new Error('新预设修订必须为 0')
-        const preset: GlobalPreset = { ...command.content, appearance: command.content.appearance ?? old?.appearance, id: old?.id ?? randomUUID(), revision: (old?.revision ?? 0) + 1 }
+        const preset: GlobalPreset = { ...command.content, id: old?.id ?? randomUUID(), revision: (old?.revision ?? 0) + 1 }
         this.registry.validate(instantiatePreset(preset))
         if (old) library.presets = library.presets.map((item) => item.id === old.id ? preset : item)
         else library.presets.push(preset)
@@ -53,7 +53,7 @@ export class PresetStore {
       case 'preset.from-entity': {
         const entity = this.store.entity(command.entityId)
         if (entity.revision !== command.entityRevision) throw new Error('实体已更新，请重新加载后另存')
-        const preset: GlobalPreset = { id: randomUUID(), revision: 1, name: command.name, description: command.description, modules: templatesFromInstances(entity.instances), ...(entity.appearance ? { appearance: structuredClone(entity.appearance) } : {}) }
+        const preset: GlobalPreset = { id: randomUUID(), revision: 1, name: command.name, description: command.description, modules: templatesFromInstances(entity.instances) }
         library.presets.push(preset); result = preset.id
         break
       }

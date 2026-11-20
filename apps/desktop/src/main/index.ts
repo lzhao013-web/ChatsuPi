@@ -132,7 +132,7 @@ async function bootstrap(): Promise<void> {
     const parsed = chatCommandSchema.safeParse(input, { error: zhCN().localeError })
     if (!parsed.success) throw invalidParameters('命令参数不合法', parsed.error.issues, '命令')
     const command = parsed.data
-    const appearance = command.type === 'global.save' ? command.config.appearance : command.type === 'entity.save' ? command.appearance : command.type === 'preset.save' ? command.content.appearance : undefined
+    const appearance = command.type === 'global.save' ? command.config.appearance : command.type === 'entity.save' ? command.appearance : undefined
     if (appearance) for (const id of Object.values(appearance)) if (id !== null) images.assertExists(id)
     return chat.command(command)
   })

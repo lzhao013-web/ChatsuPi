@@ -240,9 +240,9 @@ test('导航只滚动实体会话列表，顶部与底部固定，实体设置�
       await captureWindow(app, test.info().outputPath(`entity-menu-${width}.png`))
       await lastMenu.getByRole('menuitem', { name: '实体设置', exact: true }).click()
       const lastEditor = page.getByRole('dialog', { name: '对话对象 23 · 实体设置', exact: true })
-      await lastEditor.getByRole('button', { name: '基本信息', exact: true }).click()
-      await expect(page.getByLabel('实体名称', { exact: true })).toHaveValue('对话对象 23')
-      await page.getByRole('button', { name: '返回模块', exact: true }).click()
+      await lastEditor.getByRole('tab', { name: '基本信息', exact: true }).click()
+      await expect(lastEditor.getByLabel('实体名称', { exact: true })).toHaveValue('对话对象 23')
+      await lastEditor.getByRole('tab', { name: '模块装配', exact: true }).click()
       await lastEditor.getByRole('button', { name: '关闭编辑器', exact: true }).click()
     }
     await page.emulateMedia({ forcedColors: 'active' })

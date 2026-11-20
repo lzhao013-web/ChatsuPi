@@ -6,7 +6,6 @@ import { Button } from '../components/ui/button'
 import { useConfirm } from '../components/ui/confirm-dialog'
 import { Dialog } from '../components/ui/dialog'
 import { PresetEditor, type PresetDraft } from './PresetEditor'
-import { EntityAvatar } from './Appearance'
 import './module-editor.css'
 
 const CARD_MODULE_LIMIT = 4
@@ -187,7 +186,7 @@ export function PresetManager({ state, save, close }: { state: ChatState; save: 
                   ? `${shownModules.map((item) => item.name).join(' · ')}${restModules.length > 0 ? ` +${restModules.length} 个` : ''}`
                   : '空白模板'
                 return <article data-testid="preset-item" className={`preset-row ${issues.length ? 'has-issue' : ''}`} key={preset.id}>
-                  <EntityAvatar entity={preset} />
+                  <PanelsTopLeft size={18} className="preset-template-icon" aria-hidden="true" />
                   <div className="preset-row-main">
                     <div className="preset-row-title">
                       <button type="button" className="preset-card-open preset-row-open" aria-label={`编辑预设：${preset.name}`} onClick={() => edit(preset)}>
@@ -204,7 +203,7 @@ export function PresetManager({ state, save, close }: { state: ChatState; save: 
               }
               return <article data-testid="preset-item" className={`preset-card ${issues.length ? 'has-issue' : ''}`} key={preset.id}>
                 <header className="preset-card-header">
-                  <EntityAvatar entity={preset} />
+                  <PanelsTopLeft size={18} className="preset-template-icon" aria-hidden="true" />
                   <button type="button" className="preset-card-open" aria-label={`编辑预设：${preset.name}`} onClick={() => edit(preset)}>
                     <strong title={preset.name}>{preset.name}</strong>
                   </button>

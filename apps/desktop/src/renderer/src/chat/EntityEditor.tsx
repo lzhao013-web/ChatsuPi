@@ -7,9 +7,10 @@ import { Dialog } from '../components/ui/dialog'
 import { EntityAppearanceEditor } from './Appearance'
 import { ModuleAssembly } from './ModuleAssembly'
 import { ModulePicker } from './ModuleCatalog'
+import { ModuleEditorTabs, type ModuleEditorTab } from './ModuleEditorTabs'
 import './module-editor.css'
 
-type View = 'modules' | 'basic' | 'catalog' | 'save-preset'
+type View = ModuleEditorTab | 'catalog' | 'save-preset'
 
 export function EntityEditor({ entity, state, save, close }: {
   entity: Entity; state: ChatState; save: (command: ChatCommand) => Promise<void>; close: () => void
@@ -23,39 +24,55 @@ export function EntityEditor({ entity, state, save, close }: {
   const [presetName, setPresetName] = useState(entity.name)
   const [presetDescription, setPresetDescription] = useState('')
   const [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false)
-  const returnFocus = useRef<HTMLButtonElement>(null)
+  const returnFocus = useRef<HTMLButtonElement | 'save-preset' | null>(null)
+  const savePresetTrigger = useRef<HTMLButtonElement>(null)
+  const presetReturnTab = useRef<ModuleEditorTab>('modules')
   const nameInput = useRef<HTMLInputElement>(null)
   const presetNameInput = useRef<HTMLInputElement>(null)
-  const scopeId = useId()
+  const focusNameOnOpen = useRef(false)
+  const [validateName, setValidateName] = useState(false)
+  const editorId = useId()
+  const nameErrorId = `${editorId}-name-error`
   const { ask, confirmDialog } = useConfirm()
 
   const appearanceChanged = JSON.stringify(appearance) !== JSON.stringify(entity.appearance ?? { avatar: null, cover: null })
   const dirty = name !== entity.name || JSON.stringify(instances) !== JSON.stringify(entity.instances) || appearanceChanged
   const disabled = busy || importing
-  const displayName = name.trim() || entity.name
+  const nameInvalid = validateName && !name.trim()
+  const editing = view === 'basic' || view === 'modules'
 
   useLayoutEffect(() => {
-    if (view === 'basic') nameInput.current?.focus()
     if (view === 'save-preset') {
       presetNameInput.current?.focus()
       presetNameInput.current?.select()
     }
-    if (view === 'modules') {
-      returnFocus.current?.focus({ preventScroll: true })
+    if (editing) {
+      if (view === 'basic' && focusNameOnOpen.current) {
+        focusNameOnOpen.current = false
+        nameInput.current?.focus()
+      } else {
+        const target = returnFocus.current === 'save-preset' ? savePresetTrigger.current : returnFocus.current
+        target?.focus({ preventScroll: true })
+      }
       returnFocus.current = null
     }
-  }, [view])
+  }, [view, editing])
 
-  const open = (next: Exclude<View, 'modules'>, trigger: HTMLButtonElement) => {
+  const openCatalog = (trigger: HTMLButtonElement) => {
     returnFocus.current = trigger
     setError('')
-    if (next === 'save-preset') {
-      setPresetName(entity.name)
-      setPresetDescription('')
-    }
-    setView(next)
+    setView('catalog')
+  }
+  const openSavePreset = (tab: ModuleEditorTab) => {
+    returnFocus.current = 'save-preset'
+    presetReturnTab.current = tab
+    setError(''); setNotice('')
+    setPresetName(entity.name)
+    setPresetDescription('')
+    setView('save-preset')
   }
   const backToModules = () => { setError(''); setView('modules') }
+  const backFromSavePreset = () => { setError(''); setView(presetReturnTab.current) }
 
   const addModule = (module: ModuleDescriptor) => {
     const instanceId = crypto.randomUUID()
@@ -79,7 +96,12 @@ export function EntityEditor({ entity, state, save, close }: {
   }
 
   const submit = async () => {
-    if (!name.trim()) return
+    if (!name.trim()) {
+      setValidateName(true)
+      if (view === 'basic') nameInput.current?.focus()
+      else { focusNameOnOpen.current = true; setView('basic') }
+      return
+    }
     const removed = entity.instances.filter((item) => !instances.some((next) => next.instanceId === item.instanceId))
     const affected = state.sessions.filter((session) => session.entityId === entity.id)
     if (removed.length && !await ask({
@@ -111,42 +133,46 @@ export function EntityEditor({ entity, state, save, close }: {
     try {
       await save({ type: 'preset.from-entity', entityId: entity.id, entityRevision: entity.revision, name: presetName, description: presetDescription })
       setNotice('已另存为全局预设，可在“预设库”中编辑。')
-      setView('modules')
+      backFromSavePreset()
     } catch (cause) { setError(cause instanceof Error ? cause.message : '另存失败') }
     finally { setBusy(false) }
   }
 
   const title = view === 'catalog' ? '添加模块'
-    : view === 'basic' ? `基本信息：${displayName}`
-      : view === 'save-preset' ? `另存为预设：${entity.name}`
-        : `${entity.name} · 实体设置`
+    : view === 'save-preset' ? `另存为预设：${entity.name}`
+      : `${entity.name} · 实体设置`
 
   return <>
-    <Dialog title={title} bare className="module-editor-dialog" descriptionId={view === 'modules' ? scopeId : undefined}
-      closeLabel={view === 'modules' ? '关闭编辑器' : '返回模块装配'} onClose={() => {
+    <Dialog title={title} bare className="module-editor-dialog" descriptionId={editing ? `${editorId}-scope` : undefined}
+      closeLabel={view === 'catalog' ? '返回模块装配' : view === 'save-preset' ? '关闭另存窗口' : '关闭编辑器'} onClose={() => {
         if (disabled) return
-        if (view === 'modules') void cancel(); else backToModules()
+        if (view === 'catalog') backToModules()
+        else if (view === 'save-preset') backFromSavePreset()
+        else void cancel()
       }}>
       <fieldset disabled={disabled} className="module-editor-form">
-        <div className="module-editor-main" hidden={view !== 'modules'}>
-          <div className="module-editor-scope">
-            <p id={scopeId} className="hint">修改实体默认配置。已有会话的显式覆盖与排序不变，新增实例须在旧会话中手动纳入。</p>
-            <Button type="button" variant="quiet" onClick={(event) => open('basic', event.currentTarget)}>基本信息</Button>
-          </div>
+        {editing && <div className="module-editor-top">
+          <p id={`${editorId}-scope`} className="hint">修改默认值不会改写已有会话的覆盖与排序。新增模块须在已有会话中手动纳入。</p>
+          <ModuleEditorTabs editorId={editorId} label="实体设置内容" tab={view} change={setView} nameErrorId={nameInvalid ? nameErrorId : undefined} />
+        </div>}
+        <div className="module-editor-main" role="tabpanel" id={`${editorId}-modules`} aria-labelledby={`${editorId}-modules-tab`} hidden={view !== 'modules'}>
           <ModuleAssembly items={instances} identity={(item) => item.instanceId} modules={state.modules} selectedId={selectedId} select={setSelectedId}
-            change={setInstances} openCatalog={(trigger) => open('catalog', trigger)}
+            change={setInstances} openCatalog={openCatalog}
             persona={state.global.personas.find((item) => item.id === state.global.defaultUserPersonaId)} mode="entity" />
         </div>
         {view === 'catalog' && <ModulePicker items={instances} modules={state.modules} add={addModule} />}
-        {view === 'basic' && <section className="module-editor-basic" aria-label="名称与外观">
+        <section className="module-editor-basic module-editor-tab-panel" role="tabpanel" id={`${editorId}-basic`} aria-labelledby={`${editorId}-basic-tab`} hidden={view !== 'basic'}>
           <div className="module-editor-identity">
-            <label>实体名称<input ref={nameInput} maxLength={120} value={name} onChange={(event) => setName(event.target.value)} /></label>
-            {!name.trim() && <p className="hint">请填写实体名称后再保存。</p>}
+            <div>
+              <label>实体名称<input ref={nameInput} maxLength={120} value={name} required aria-invalid={nameInvalid || undefined}
+                aria-describedby={nameInvalid ? nameErrorId : undefined} onChange={(event) => setName(event.target.value)} /></label>
+              {nameInvalid && <p id={nameErrorId} className="module-editor-name-error" role="alert">请输入实体名称。</p>}
+            </div>
           </div>
           <EntityAppearanceEditor value={appearance} change={setAppearance} importing={setImporting} />
-        </section>}
+        </section>
         {view === 'save-preset' && <section className="module-editor-basic" aria-label="另存为预设">
-          <p className="hint mb-4">只复制已保存的实体配置（模块组合与头像），不包含会话设置、消息、上下文覆盖或工具授权。</p>
+          <p className="hint mb-4">只复制已保存的模块组合与配置，不包含头像、会话设置、消息、上下文覆盖或工具授权。</p>
           <div className="module-editor-identity">
             <label>另存预设名称<input ref={presetNameInput} maxLength={120} value={presetName} onChange={(event) => setPresetName(event.target.value)} /></label>
             <label>预设说明（可选）<textarea maxLength={2000} placeholder="简要说明此预设的适用场景" value={presetDescription} onChange={(event) => setPresetDescription(event.target.value)} /></label>
@@ -154,24 +180,20 @@ export function EntityEditor({ entity, state, save, close }: {
         </section>}
         <footer className="module-editor-footer">
           {view !== 'catalog' && error && <p role="alert" className="error-box">{error}</p>}
-          {view === 'modules' && notice && <p role="status" className="settings-notice">{notice}</p>}
+          {editing && notice && <p role="status" className="settings-notice">{notice}</p>}
           <div className="module-editor-footer-bar">
             {view === 'catalog' ? <Button type="button" variant="secondary" onClick={backToModules}>取消选择</Button>
               : view === 'save-preset' ? <>
-                <Button type="button" variant="quiet" onClick={backToModules}>返回模块</Button>
+                <Button type="button" variant="quiet" onClick={backFromSavePreset}>返回实体设置</Button>
                 <Button type="button" disabled={dirty || !presetName.trim()} onClick={() => void savePreset()}>{busy ? '正在另存…' : '确认另存预设'}</Button>
               </> : <>
                 <div className="module-editor-footer-group">
-                  {view === 'basic'
-                    ? <Button type="button" variant="quiet" onClick={backToModules}>返回模块</Button>
-                    : <>
-                      <Button type="button" variant="quiet" disabled={dirty} title={dirty ? '另存为预设前请先保存实体' : '复用已保存的实体配置另存为全局预设'} onClick={(event) => open('save-preset', event.currentTarget)}>另存为预设</Button>
-                      {dirty && <span className="hint">保存实体后可另存</span>}
-                    </>}
+                  <Button ref={savePresetTrigger} type="button" variant="quiet" disabled={dirty} title={dirty ? '另存为预设前请先保存实体' : '将已保存的模块配置另存为全局预设'} onClick={() => openSavePreset(view)}>另存为预设</Button>
+                  {dirty && <span className="hint">保存实体后可另存</span>}
                 </div>
                 <div className="module-editor-footer-group">
                   <Button type="button" variant="secondary" onClick={() => void cancel()}>取消</Button>
-                  <Button type="button" disabled={!name.trim()} onClick={() => void submit()}>{busy ? '正在保存…' : '保存实体'}</Button>
+                  <Button type="button" onClick={() => void submit()}>{busy ? '正在保存…' : '保存实体'}</Button>
                 </div>
               </>}
           </div>

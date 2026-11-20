@@ -1,11 +1,10 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowUpRight, Check, Search, Sparkles } from 'lucide-react'
+import { ArrowUpRight, Check, PanelsTopLeft, Search, Sparkles } from 'lucide-react'
 import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
 import type { GlobalPreset, ModuleDescriptor } from '@chatsupi/core/preset-contracts'
 import { templateReferences } from '@chatsupi/core/templates'
 import { Button } from '../components/ui/button'
 import { Dialog } from '../components/ui/dialog'
-import { EntityAvatar } from './Appearance'
 import { GlobalSettings, type SettingsPage } from './GlobalSettings'
 import { ModelOptions } from './ModelOptions'
 import './module-editor.css'
@@ -50,7 +49,9 @@ export function CreateEditor({ state, create, save, close }: {
   const [manage, setManage] = useState<SettingsPage | null>(null)
   const [busy, setBusy] = useState(false), [error, setError] = useState('')
   const formId = useId(), modelFieldId = useId(), personaFieldId = useId()
+  const personaHintId = `${personaFieldId}-required`
   const nameInput = useRef<HTMLInputElement>(null)
+  const personaInput = useRef<HTMLSelectElement>(null)
 
   useLayoutEffect(() => {
     if (!manage) { nameInput.current?.focus(); nameInput.current?.select() }
@@ -67,7 +68,9 @@ export function CreateEditor({ state, create, save, close }: {
   const effectiveModelId = state.global.models.some((item) => item.id === modelId) ? modelId : state.global.defaultModelProfileId
   const effectivePersonaId = personaId && state.global.personas.some((item) => item.id === personaId) ? personaId : ''
   const selectedPersona = state.global.personas.find((item) => item.id === effectivePersonaId)
-  const needsPersona = !!preset && issues.length === 0 && presetRequiresPersona(preset, state.modules) && !selectedPersona?.name.trim()
+  const requiresPersona = !!preset && issues.length === 0 && presetRequiresPersona(preset, state.modules)
+  const needsPersona = requiresPersona && !selectedPersona?.name.trim()
+  const canCreate = !!name.trim() && issues.length === 0 && !needsPersona && !busy
   const moduleNames = new Map(state.modules.map((item) => [item.moduleId, item.name]))
   const moduleVersions = new Map(state.modules.map((item) => [item.moduleId, item.configVersion]))
   const words = presetQuery.toLowerCase().trim().split(/\s+/).filter(Boolean)
@@ -87,8 +90,7 @@ export function CreateEditor({ state, create, save, close }: {
 
   const cancel = () => { if (!busy) close() }
   const submit = async () => {
-    if (missing) { setError('选择的预设已不存在，请重新选择。'); return }
-    if (!name.trim() || issues.length > 0 || busy) return
+    if (!canCreate) return
     setBusy(true); setError('')
     try {
       await create({
@@ -147,7 +149,7 @@ export function CreateEditor({ state, create, save, close }: {
                 const itemIssues = state.presetIssues[item.id] ?? []
                 return <button type="button" role="radio" key={item.id} aria-checked={selected} data-preset-id={item.id}
                   className={`create-preset-option ${itemIssues.length ? 'has-issue' : ''}`} onClick={() => selectPreset(item.id)}>
-                  <EntityAvatar entity={item} />
+                  <PanelsTopLeft size={18} className="preset-template-icon" aria-hidden="true" />
                   <span className="create-preset-option-copy">
                     <strong>{item.name}</strong>
                     <span className={itemIssues.length ? 'is-error' : ''}>
@@ -166,7 +168,7 @@ export function CreateEditor({ state, create, save, close }: {
           <div className="create-entity-detail">
             {preset ? <section className="create-preset-summary" data-testid="create-preset-preview" aria-label="已选预设详情">
               <div className="create-preset-summary-head">
-                <EntityAvatar entity={preset} />
+                <PanelsTopLeft size={18} className="preset-template-icon" aria-hidden="true" />
                 <strong>{preset.name}</strong>
                 <span className="settings-tag">{preset.modules.length} 个初始模块</span>
               </div>
@@ -212,23 +214,31 @@ export function CreateEditor({ state, create, save, close }: {
                     <label htmlFor={personaFieldId}>首个会话用户人设</label>
                     <button type="button" className="text-button settings-manage-link" onClick={() => setManage('module:user-persona')}>管理人设<ArrowUpRight size={13} aria-hidden="true" /></button>
                   </div>
-                  <select id={personaFieldId} value={effectivePersonaId} onChange={(event) => setPersonaId(event.target.value)}>
+                  <select ref={personaInput} id={personaFieldId} aria-required={requiresPersona || undefined} aria-describedby={needsPersona ? personaHintId : undefined}
+                    value={effectivePersonaId} onChange={(event) => setPersonaId(event.target.value)}>
                     <option value="">不选择人设</option>
                     {state.global.personas.map((persona) => <option value={persona.id} key={persona.id}>{persona.name || '未命名人设'}</option>)}
                   </select>
+                  {needsPersona && <p id={personaHintId} className="warning-box">此预设的开场白需要用户称呼。请选择一份填写了称呼的用户人设。</p>}
                 </div>
               </div>
-              {needsPersona && <p className="warning-box">所选预设的初始消息引用了用户人设名称，建议选择一份带名称的用户人设后再创建。</p>}
               <p className="hint">预设只在创建时复制，实体名称不会改写模块中的角色名称；工作目录在会话设置中指定。新实体不继承工具授权，创建过程不调用模型或工具。</p>
             </section>
           </div>
         </div>
         <footer className="module-editor-footer">
           {error && <p role="alert" className="error-box">{error}</p>}
+          {needsPersona && <div className="hint flex flex-wrap items-center gap-x-2">
+            <span>开场白需要用户称呼。</span>
+            <button type="button" className="text-button" onClick={() => {
+              personaInput.current?.scrollIntoView({ block: 'center' })
+              personaInput.current?.focus({ preventScroll: true })
+            }}>去选择用户人设</button>
+          </div>}
           <div className="module-editor-footer-bar">
             <div className="module-editor-footer-group">
               <Button type="button" variant="secondary" disabled={busy} onClick={cancel}>取消</Button>
-              <Button type="submit" form={formId} disabled={busy || !name.trim() || issues.length > 0}>
+              <Button type="submit" form={formId} disabled={!canCreate}>
                 {busy ? '正在创建…' : '创建实体与会话'}
               </Button>
             </div>
