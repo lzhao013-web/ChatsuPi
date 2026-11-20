@@ -18,7 +18,7 @@ import { connectionProvider } from '@chatsupi/core/configuration'
 import { listConnectionModels, modelOutputLimits, resolveAutomaticThinkingCapability } from '@chatsupi/core/pi'
 import { modelOutputLimit, providerSchema, unknownModelOutputTokens } from '@chatsupi/core/model'
 import { ModuleRegistry } from '@chatsupi/core/modules'
-import { chatCommandSchema, chatHistorySchema, chatLoadSchema, connectionModelsSchema, pickDirectorySchema } from '@chatsupi/core/chat-contracts'
+import { chatCommandSchema, chatHistorySchema, chatInputPreviewSchema, chatLoadSchema, connectionModelsSchema, pickDirectorySchema } from '@chatsupi/core/chat-contracts'
 import { chatChannels, imageChannels } from '@chatsupi/core/channels'
 import { registerBuiltinModules } from '@chatsupi/modules'
 import { assistantPreset } from '../presets/assistant'
@@ -144,6 +144,12 @@ async function bootstrap(): Promise<void> {
     assertSender(event)
     const query = chatHistorySchema.parse(input)
     return chat.history(query.sessionId, query.before)
+  })
+  ipcMain.handle(chatChannels.previewInput, (event, input: unknown) => {
+    assertSender(event)
+    const parsed = chatInputPreviewSchema.safeParse(input, { error: zhCN().localeError })
+    if (!parsed.success) throw invalidParameters('预览参数不合法', parsed.error.issues, '预览')
+    return chat.previewInput(parsed.data)
   })
   ipcMain.handle(chatChannels.command, (event, input: unknown) => {
     assertSender(event)

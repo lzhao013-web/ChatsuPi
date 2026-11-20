@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { ArrowDown, ArrowUp, Check, ChevronRight, Copy, Ellipsis, Eye, EyeOff, FlaskConical, History, Layers3, Menu, PanelLeftClose, PanelLeftOpen, PanelsTopLeft, MessageSquarePlus, Pencil, Pin, Plus, RotateCcw, Search, Send, Settings, Settings2, Sparkles, Square, Trash2, X } from 'lucide-react'
-import type { ChatCommand, ContextItem, CustomEntry, Entity, MessageEntry, ModuleEntry, ModuleInstance, ModuleMode, Session, SessionSummary, VariableBinding, RunSummary } from '@chatsupi/core/chat-contracts'
+import type { ChatCommand, ChatInputPreviewQuery, RunIntent, ContextItem, CustomEntry, Entity, MessageEntry, ModuleEntry, ModuleInstance, ModuleMode, Session, SessionSummary, VariableBinding, RunSummary } from '@chatsupi/core/chat-contracts'
 import { withSessionThinkingOverride } from '@chatsupi/core/configuration'
 import type { SessionThinkingLevel } from '@chatsupi/core/model'
 import { Button } from '../components/ui/button'
@@ -25,6 +25,7 @@ import { ReplyActivity } from './ExecutionTrace'
 import { RequestHistory } from './RequestHistory'
 import { GenerationStatus } from './GenerationStatus'
 import { ContextUsage } from './ContextUsage'
+import { ContextPreviewDialog } from './ContextPreviewDialog'
 import { ComposerModelPicker } from './ComposerModelPicker'
 import { ComposerNotices } from './ComposerNotices'
 import { MarkdownContent } from './MarkdownContent'
@@ -32,7 +33,7 @@ import { MessageFooter } from './MessageFooter'
 import { EntityAvatar, imageUrl } from './Appearance'
 import { conversationRows, runStatusNames as statusNames } from './transcript'
 
-type Editor = { kind: 'create' } | { kind: 'presets' } | { kind: 'entity'; entity: Entity } | { kind: 'global'; initialPage?: SettingsPage; showModelConnection?: boolean } | { kind: 'session-settings' } |
+type Editor = { kind: 'input-preview'; intent: RunIntent } | { kind: 'create' } | { kind: 'presets' } | { kind: 'entity'; entity: Entity } | { kind: 'global'; initialPage?: SettingsPage; showModelConnection?: boolean } | { kind: 'session-settings' } |
   { kind: 'message'; session: Session; messageId: string | null } | { kind: 'entry'; session: Session; entry: ModuleEntry; item: ContextItem } | { kind: 'snapshots' } | { kind: 'tools' } | { kind: 'session-title'; session: SessionSummary } |
   { kind: 'custom'; session: Session; entry: CustomEntry | null; initialMode: ModuleMode } | { kind: 'include'; session: Session; instance: ModuleInstance } | { kind: 'variable'; session: Session; binding: VariableBinding } | { kind: 'delete'; target: DeleteTarget }
 
@@ -183,6 +184,11 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
   const session = state?.session ?? null
   const draft = session ? drafts[session.id] ?? '' : ''
   const hasDraft = !!draft.trim()
+  const sessionId = session?.id, sessionVersion = session?.version
+  const previewQuery = useMemo<ChatInputPreviewQuery | null>(() => editor?.kind === 'input-preview' && sessionId && sessionVersion
+    ? { ...editor.intent, sessionId, version: sessionVersion } : null, [editor, sessionId, sessionVersion])
+  const composerIntent = (): RunIntent => hasDraft ? { type: 'send', text: draft } : { type: 'generate' }
+  const openPreview = (intent: RunIntent = composerIntent()) => setEditor({ kind: 'input-preview', intent })
   const entity = state?.entities.find((item) => item.id === (session?.entityId ?? entityId)) ?? null
   const active = state?.active.find((item) => item.sessionId === session?.id)
   const lockedMessage = (id: string | undefined) => !!id && (active?.userMessageId === id || (active?.result.kind === 'replace' && active.result.messageId === id))
@@ -208,9 +214,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
   const submit = async () => {
     if (!session) return
     try {
-      await execute(hasDraft
-        ? { type: 'send', sessionId: session.id, version: session.version, text: draft }
-        : { type: 'generate', sessionId: session.id, version: session.version })
+      await execute({ ...composerIntent(), sessionId: session.id, version: session.version })
       if (hasDraft) setDrafts((current) => ({ ...current, [session.id]: '' }))
       follow.current = true
     } catch (cause) { setError(cause instanceof Error ? cause.message : hasDraft ? '发送失败' : '生成失败') }
@@ -416,6 +420,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
                     <button type="button" disabled={busy || locked || index === 0 || lockedMessage(session.messages[index - 1]?.id)} onClick={() => activate(() => send({ type: 'message.move', sessionId: session.id, version: session.version, messageId: message.id, direction: 'up' }))}><ArrowUp size={14} aria-hidden="true" />上移消息</button>
                     <button type="button" disabled={busy || locked || index === session.messages.length - 1 || lockedMessage(session.messages[index + 1]?.id)} onClick={() => activate(() => send({ type: 'message.move', sessionId: session.id, version: session.version, messageId: message.id, direction: 'down' }))}><ArrowDown size={14} aria-hidden="true" />下移消息</button>
                     {records}
+                    {state.generation.regenerate?.messageId === message.id && <button type="button" aria-haspopup="dialog" onClick={() => activate(() => openPreview({ type: 'regenerate', messageId: message.id }))}><Layers3 size={14} aria-hidden="true" />预览重新生成的上下文</button>}
                     {message.author === 'initial' && <details className="message-initialization">
                       <summary><ChevronRight size={14} aria-hidden="true" />开场白初始化来源 · 只读</summary>
                       <pre>{JSON.stringify(message.initialization, null, 2)}</pre>
@@ -448,7 +453,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
               } }} />
             <div className="composer-toolbar">
               <div className="composer-status">
-                <ContextUsage key={`usage-${session.id}`} state={state} hasDraft={hasDraft} />
+                <ContextUsage key={`usage-${session.id}`} state={state} hasDraft={hasDraft} openPreview={() => openPreview()} />
                 <ComposerNotices key={`notices-${session.id}`} modelBlocked={!canConnect} thinkingIssue={thinkingIssue}
                   canResetThinking={state.sessionThinking?.sessionOverride !== null && state.sessionThinking?.sessionOverride !== undefined}
                   blockerId={modelBlockerId} tools={state.tools}
@@ -456,7 +461,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
                   openModelSettings={() => setEditor({ kind: 'global', showModelConnection: true })} />
               </div>
               <div className="composer-actions">
-                {!active && state.generation.retry && <Button className="secondary-button" disabled={busy || !!editor || !canSend} onClick={() => send({ type: 'retry', sessionId: session.id, version: session.version, runId: state.generation.retry!.runId })}><RotateCcw size={12} />重试</Button>}
+                {!active && state.generation.retry && <><button type="button" className="icon-button composer-preview-entry" aria-label="预览重试的上下文" title="预览重试的上下文" aria-haspopup="dialog" onClick={() => openPreview({ type: 'retry', runId: state.generation.retry!.runId })}><Layers3 size={14} aria-hidden="true" /></button><Button className="secondary-button" disabled={busy || !!editor || !canSend} onClick={() => send({ type: 'retry', sessionId: session.id, version: session.version, runId: state.generation.retry!.runId })}><RotateCcw size={12} />重试</Button></>}
                 <ComposerModelPicker key={session.id} config={state.global} modelProfileId={session.settings.modelProfileId}
                   sessionThinkingLevels={session.settings.thinkingLevels}
                   modelThinking={state.modelThinking} thinking={state.sessionThinking} busy={busy} locked={!!editor || !!active}
@@ -473,7 +478,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
           {contextOpen && <div id="workspace-context" ref={contextDrawer} className="contents"
             role={activeDrawer === 'context' ? 'dialog' : undefined} aria-modal={activeDrawer === 'context' || undefined} aria-label={activeDrawer === 'context' ? '会话上下文' : undefined}>
             <ContextPanel state={state} send={send} edit={editContext} close={() => closeDrawer('context')} disabled={busy}
-              openTools={() => setEditor({ kind: 'tools' })}
+              openPreview={() => openPreview()} openTools={() => setEditor({ kind: 'tools' })}
               create={(mode) => setEditor({ kind: 'custom', session, entry: null, initialMode: mode })}
               include={(instance) => state.modules.find((module) => module.moduleId === instance.moduleId)?.toolModule ? send({ type: 'module.include', sessionId: session.id, version: session.version, instanceId: instance.instanceId }) : setEditor({ kind: 'include', session, instance })}
               editVariable={(binding) => setEditor({ kind: 'variable', session, binding })} />
@@ -520,6 +525,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
     {editor?.kind === 'custom' && <CustomEditor session={editor.session} entry={editor.entry} initialMode={editor.initialMode} bindings={bindings} save={perform} close={() => setEditor(null)} />}
     {editor?.kind === 'include' && <IncludeEditor session={editor.session} instance={editor.instance} save={perform} close={() => setEditor(null)} />}
     {editor?.kind === 'variable' && <VariableEditor session={editor.session} binding={editor.binding} save={perform} close={() => setEditor(null)} />}
+    {previewQuery && <ContextPreviewDialog query={previewQuery} revision={state.global.revision} onClose={() => setEditor(null)} />}
     {editor?.kind === 'tools' && session && <ToolsEditor state={state} send={send} busy={busy} close={() => setEditor(null)} openSessionSettings={() => setEditor({ kind: 'session-settings' })} openGlobalSettings={(initialPage) => setEditor({ kind: 'global', initialPage })} />}
     {editor?.kind === 'snapshots' && session && <RequestHistory key={session.id} sessionId={session.id} recent={state.runs} close={() => setEditor(null)} />}
   </div>

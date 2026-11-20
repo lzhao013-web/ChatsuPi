@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto'
-import { estimateMessageTokens, estimateTextTokens } from '@earendil-works/pi-ai/utils/estimate'
+import { describeInput, estimateInput } from '../context/input-preview'
 import { resolveContextWindow } from '../pi/model-catalog'
 import { resolveThinkingCapability, thinkingIssue } from '../pi/models'
 import { isAbsolute, parse, resolve } from 'node:path'
 import type Database from 'better-sqlite3'
-import type { ChatCommand, ChatEvent, ChatResult, ChatState, ContextPreview, Entity, MessageEntry, RunIntent, Session } from '../contracts/chat'
+import type { ChatCommand, ChatEvent, ChatInputPreview, ChatInputPreviewQuery, ChatResult, ChatState, ContextPreview, Entity, MessageEntry, RunIntent, Session } from '../contracts/chat'
 import type { ModelSettings, ProviderSettings } from '../contracts/model'
 import { entriesFor, previewContext } from '../context/compile'
 import { updateContext } from '../context/edit'
@@ -68,9 +68,7 @@ export class ChatService {
     }
     const preview = session ? previewFor(session, { type: 'generate' }) : null
     const tools = session ? resolveTools(this.store.entity(session.entityId), session, registry).map((item) => item.info) : []
-    const declarations = tools.filter((tool) => tool.enabled && !tool.issue).map(({ name, description, parameters }) => ({ name, description, parameters }))
-    const estimatedInputTokens = preview?.ok ? preview.value.messages.reduce((total, message) => total + (message.native ? estimateMessageTokens(message.native) : estimateTextTokens(message.content)), 0)
-      + (declarations.length ? estimateTextTokens(JSON.stringify(declarations)) : 0) : null
+    const estimatedInputTokens = preview?.ok ? estimateInput(preview.value, tools.filter((tool) => tool.enabled && !tool.issue)) : null
     const target = session ? replacementTarget(session) : null
     const latest = runs[0]
     const generation: ChatState['generation'] = {
@@ -106,6 +104,24 @@ export class ChatService {
       executions: session ? this.store.executions(session.id) : [], runSteps: session ? this.tools.steps(session.id) : [],
       runs, active: this.runs.list(), generatingTitles: this.titles.generating(), preview, generation,
       contextUsage: resolved ? { ...resolveContextWindow(resolved.model), estimatedInputTokens } : null,
+    }
+  }
+  previewInput(query: ChatInputPreviewQuery): ChatInputPreview {
+    const session = this.session(query.sessionId, query.version)
+    const operation = resolveOperation(session, query, this.store.runs(session.id)[0])
+    const resolved = resolveSessionSettings(this.dependencies.configs.global(), session.settings)
+    const registry = this.dependencies.registry.forSession({ ...resolved.scope, sessionId: session.id })
+    const entity = this.store.entity(session.entityId)
+    const groups = this.tools.groups(session.id)
+    // session 是本次读取的独立对象，附上草稿后走与发送一样的编译，不保存。
+    const draftId = query.type === 'send' ? appendMessage(session, query.text, 'user', 'user', null).id : null
+    const compiled = previewContext(entity, session, registry, operation.result, groups)
+    if (!compiled.ok) return { ok: false, error: compiled.error }
+    const tools = 'allowTools' in query && query.allowTools === false ? [] : resolveTools(entity, session, registry).map((tool) => tool.info).filter((tool) => tool.enabled && !tool.issue)
+    return {
+      ok: true, scope: draftId ? 'draft' : operation.result.kind === 'replace' ? 'replacement' : 'saved',
+      window: resolveContextWindow(resolved.model), modelName: resolved.profile.name,
+      ...describeInput(compiled.value, session, entity, registry.list(), tools, groups, draftId),
     }
   }
   history(sessionId: string, before: string | null) {

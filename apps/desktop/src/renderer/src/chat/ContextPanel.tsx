@@ -1,28 +1,15 @@
-import { useState } from 'react'
-import { ArrowDown, ArrowUp, Layers3, Maximize2, Plus, RotateCcw, Trash2, Wrench, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Layers3, Plus, RotateCcw, Trash2, Wrench, X } from 'lucide-react'
 import type { ChatCommand, ChatState, ContextItem, ModuleEntry, ModuleInstance, ModuleMode, VariableBinding } from '@chatsupi/core/chat-contracts'
 import { Button } from '../components/ui/button'
 import { useConfirm } from '../components/ui/confirm-dialog'
-import { Dialog } from '../components/ui/dialog'
-import { positionDescription, positionDetail, positionSummary } from './InjectionEditor'
+import { positionDetail, positionSummary } from './InjectionEditor'
 import './context-editor.css'
 
-const operationLabels = {
-  generate: '生成回复 · 追加',
-  retry: '重试最近运行',
-  regenerate: '重新生成末尾回复',
-} as const
-
-export function ContextPanel({ state, send, edit, create, include, editVariable, openTools, close, disabled }: {
+export function ContextPanel({ state, send, edit, create, include, editVariable, openTools, openPreview, close, disabled }: {
   state: ChatState; send: (command: ChatCommand) => void; edit: (item: ContextItem) => void
-  create: (mode: ModuleMode) => void; include: (instance: ModuleInstance) => void; editVariable: (binding: VariableBinding) => void; openTools: () => void; close: () => void; disabled: boolean
+  create: (mode: ModuleMode) => void; include: (instance: ModuleInstance) => void; editVariable: (binding: VariableBinding) => void; openTools: () => void; openPreview: () => void; close: () => void; disabled: boolean
 }) {
-  const [operation, setOperation] = useState<'generate' | 'retry' | 'regenerate'>('generate')
-  const [previewDialogOpen, setPreviewDialogOpen] = useState(false)
   const { ask, confirmDialog } = useConfirm()
-  const selectedPreview = operation === 'generate' ? state.preview : state.generation[operation]?.preview
-  const target = operation === 'regenerate' ? state.generation.regenerate?.messageId
-    : operation === 'retry' && state.generation.retry?.result.kind === 'replace' ? state.generation.retry.result.messageId : null
   const session = state.session!
   const active = state.active.find((run) => run.sessionId === session.id)
   const locked = (item: ContextItem | undefined) => item?.source.kind === 'message' &&
@@ -39,29 +26,6 @@ export function ContextPanel({ state, send, edit, create, include, editVariable,
   const dialogue = (resolved?.order ?? []).map((id) => items.find((item) => item.entryId === id)!).filter((item) => item.mode.kind !== 'system')
   const historyItems = dialogue.filter((item) => item.source.kind !== 'message')
   const ordinaryItems = dialogue.filter((item) => item.source.kind === 'message')
-
-  const renderPreviewContent = (inDialog: boolean) => <>
-    <p className="hint my-2">不含未发送输入。系统区汇总一次，历史内资料按普通消息表达。供应商实际字段请查看历史请求。</p>
-    {target && <p className="warning-box my-2">替换目标消息将在本次生成时临时排除，不改变原参与开关。</p>}
-    {!selectedPreview && <p className="context-empty-hint">当前没有可用的操作目标。</p>}
-    {selectedPreview && !selectedPreview.ok && <p role="alert" className="error-box">{selectedPreview.error}</p>}
-    {selectedPreview?.ok && <>
-      {selectedPreview.value.items.some((item) => item.mode.kind === 'history') && <div className="context-preview-positions">
-        {selectedPreview.value.items.filter((item) => item.mode.kind === 'history').map((item) => <p className="hint" key={item.entryId}>
-          <strong>{item.label}</strong> · {positionDescription(item, session)}{item.excluded && ' · 本次不发送'}
-        </p>)}
-      </div>}
-      <div className={inDialog ? 'context-preview-messages is-wide' : 'context-preview-messages'} data-testid={inDialog ? undefined : 'operation-preview'}>
-        {selectedPreview.value.messages.map((message, index) => <article className="context-preview-message" key={index}>
-          <header className="context-preview-message-head">
-            <span className="context-pill">{message.role}</span>
-            <span className="hint">#{index + 1} · {message.content.length} 字</span>
-          </header>
-          <pre>{message.content || '（空内容）'}</pre>
-        </article>)}
-      </div>
-    </>}
-  </>
 
   const section = (name: string, members: ContextItem[]) => <section className="context-subsection">
     <div className="context-subsection-head">
@@ -144,6 +108,10 @@ export function ContextPanel({ state, send, edit, create, include, editVariable,
         <button type="button" className="icon-button" aria-label="关闭上下文" onClick={close}><X size={17} aria-hidden="true" /></button>
       </div>
       <p className="hint mt-1 truncate" title={`只影响「${session.title}」，不修改实体默认配置。`}>只影响「{session.title}」，不修改实体默认配置。</p>
+      <button type="button" className="context-tools-bar" aria-haspopup="dialog" onClick={openPreview}>
+        <Layers3 size={14} aria-hidden="true" />上下文预览
+        <span className="context-count-pill ml-auto">{state.contextUsage?.estimatedInputTokens == null ? '估算不可用' : `已保存约 ${state.contextUsage.estimatedInputTokens.toLocaleString('zh-CN')} Token`}</span>
+      </button>
       {showTools && <button type="button" className={`context-tools-bar ${awaitingTools ? 'is-awaiting' : ''}`} aria-label="工具与授权" aria-description={awaitingTools ? '有工具等待授权' : enabledToolCount > 0 ? `${enabledToolCount} 个可用` : undefined} aria-haspopup="dialog" onClick={openTools}>
         <Wrench size={14} aria-hidden="true" />
         <span>工具与授权</span>
@@ -213,35 +181,8 @@ export function ContextPanel({ state, send, edit, create, include, editVariable,
         </article>)}
       </section>}
 
-      <section className="context-section" aria-label="有效输入预览">
-        <details className="context-preview-disclosure">
-          <summary>按操作预览有效输入（逻辑编译）</summary>
-          <div className="context-preview-toolbar">
-            <label>预览操作<select value={operation} onChange={(event) => setOperation(event.target.value as typeof operation)}>
-              <option value="generate">{operationLabels.generate}</option>
-              <option value="retry">{operationLabels.retry}</option>
-              <option value="regenerate">{operationLabels.regenerate}</option>
-            </select></label>
-            <Button type="button" variant="secondary" className="context-expand-preview" onClick={() => setPreviewDialogOpen(true)}>
-              <Maximize2 size={13} aria-hidden="true" />放大查看
-            </Button>
-          </div>
-          {renderPreviewContent(false)}
-        </details>
-        <p className="hint mt-3">系统区与同一解析位置内支持跨来源排序；普通消息顺序在聊天区调整。</p>
-      </section>
+      <p className="hint mt-3">系统区与同一解析位置内支持跨来源排序。普通消息顺序在聊天区调整。</p>
     </div>
   </aside>
-  {previewDialogOpen && <Dialog title="有效输入预览（逻辑编译）" className="context-preview-dialog" onClose={() => setPreviewDialogOpen(false)}
-    footer={<div className="app-dialog-actions">
-      <Button type="button" variant="secondary" onClick={() => setPreviewDialogOpen(false)}>关闭</Button>
-    </div>}>
-    <div className="context-preview-tabs" role="tablist" aria-label="预览操作切换">
-      {(['generate', 'retry', 'regenerate'] as const).map((kind) => <button key={kind} type="button" role="tab" aria-selected={operation === kind}
-        className={`context-preview-tab ${operation === kind ? 'is-active' : ''}`}
-        onClick={() => setOperation(kind)}>{operationLabels[kind]}</button>)}
-    </div>
-    {renderPreviewContent(true)}
-  </Dialog>}
   {confirmDialog}</>
 }

@@ -68,7 +68,7 @@ export interface Session {
   context: SessionContext; messages: ChatMessage[]
 }
 export interface SessionSummary { id: string; entityId: string; title: string; version: number }
-export interface InputMessage { role: 'system' | 'user' | 'assistant' | 'toolResult'; content: string; native?: Message }
+export interface InputMessage { role: 'system' | 'user' | 'assistant' | 'toolResult'; content: string; native?: Message; toolGroupId?: string }
 export interface ContextItem {
   entryId: string; label: string; source: ContextEntry['source']; text: string; defaultText: string | null
   defaultMode: ModuleMode | null; issue: string | null
@@ -122,6 +122,23 @@ export interface ChatState {
 }
 
 const sessionTarget = { sessionId: id, version }
+const runCommands = [
+  z.object({ type: z.literal('send'), ...sessionTarget, text: text.refine((value) => value.trim().length > 0, '发送内容不能为空') }).strict(),
+  z.object({ type: z.literal('generate'), ...sessionTarget }).strict(),
+  z.object({ type: z.literal('retry'), ...sessionTarget, runId: id, allowTools: z.boolean().optional() }).strict(),
+  z.object({ type: z.literal('regenerate'), ...sessionTarget, messageId: id, allowTools: z.boolean().optional() }).strict(),
+] as const
+export const chatInputPreviewSchema = z.discriminatedUnion('type', runCommands)
+export type ChatInputPreviewQuery = z.infer<typeof chatInputPreviewSchema>
+export type InputSourceKind = 'history' | 'reference' | 'system' | 'tools' | 'draft'
+export interface InputSource {
+  id: string; kind: InputSourceKind; title: string; origin: string; position: string; tokens: number; content: string; toolDefinition?: true
+}
+export type ChatInputPreview = { ok: false; error: string } | {
+  ok: true; scope: 'draft' | 'saved' | 'replacement'; window: ContextWindowInfo; modelName: string; total: number
+  sources: InputSource[]; excluded: { id: string; title: string; reason: string }[]
+  messages: Pick<InputMessage, 'role' | 'content'>[]
+}
 export const chatCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('entity.create'), name, presetId: presetIdSchema.nullable() }).strict(),
   z.object({ type: z.literal('entity.start'), name, preset: z.object({ id: presetIdSchema, revision: version }).strict().nullable(), modelProfileId: id, userPersonaId: id.nullable() }).strict(),
@@ -154,10 +171,7 @@ export const chatCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('message.version'), ...sessionTarget, messageId: id, runId: id }).strict(),
   z.object({ type: z.literal('message.delete'), ...sessionTarget, messageId: id }).strict(),
   z.object({ type: z.literal('message.move'), ...sessionTarget, messageId: id, direction: z.enum(['up', 'down']) }).strict(),
-  z.object({ type: z.literal('send'), ...sessionTarget, text: text.refine((value) => value.trim().length > 0, '发送内容不能为空') }).strict(),
-  z.object({ type: z.literal('generate'), ...sessionTarget }).strict(),
-  z.object({ type: z.literal('retry'), ...sessionTarget, runId: id, allowTools: z.boolean().optional() }).strict(),
-  z.object({ type: z.literal('regenerate'), ...sessionTarget, messageId: id, allowTools: z.boolean().optional() }).strict(),
+  ...runCommands,
   z.object({ type: z.literal('stop'), sessionId: id, runId: id }).strict(),
   z.object({ type: z.literal('tool.approve'), sessionId: id, runId: id, callId: z.string().min(1).max(256), allow: z.boolean(), remember: z.boolean() }).strict(),
   z.object({ type: z.literal('tool.state'), ...sessionTarget, key: z.string().length(64), enabled: z.boolean() }).strict(),
@@ -176,6 +190,7 @@ export interface ChatApi {
   load: (sessionId: string | null) => Promise<ChatState>
   command: (command: ChatCommand) => Promise<ChatResult>
   history: (query: ChatHistoryQuery) => Promise<RunPage>
+  previewInput: (query: ChatInputPreviewQuery) => Promise<ChatInputPreview>
   connectionModels: (connectionId: string) => Promise<AvailableModel[]>
   modelOutputLimits: () => Promise<ModelOutputLimits>
   thinkingCapability: (provider: ProviderSettings) => Promise<ThinkingCapabilityInfo>

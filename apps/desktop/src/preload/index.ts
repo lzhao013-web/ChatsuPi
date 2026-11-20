@@ -31,6 +31,7 @@ const chat: ChatApi = {
   load: (sessionId) => invoke(chatChannels.load, sessionId),
   command: (command) => invoke(chatChannels.command, command),
   history: (query) => invoke(chatChannels.history, query),
+  previewInput: (query) => invoke(chatChannels.previewInput, query),
   connectionModels: (connectionId) => invoke(chatChannels.connectionModels, connectionId),
   modelOutputLimits: () => invoke(chatChannels.modelOutputLimits),
   thinkingCapability: (provider) => invoke(chatChannels.thinkingCapability, provider),

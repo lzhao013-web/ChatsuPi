@@ -103,7 +103,7 @@ export function previewContext(entity: Entity, session: Session, registry: Modul
   const result: CompiledContext = { ...resolved, messages: [], mapping: [] }
   const addGroups = (before: string | null) => {
     for (const group of enabledGroups.filter((item) => item.beforeMessageId === before)) for (const message of group.messages) {
-      result.messages.push({ role: message.role, content: JSON.stringify(message.content), native: structuredClone(message) })
+      result.messages.push({ role: message.role, content: JSON.stringify(message.content), native: structuredClone(message), toolGroupId: group.id })
     }
   }
   const effective = resolved.items.filter((item) => item.excluded === null)

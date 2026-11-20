@@ -1,0 +1,530 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>上下文预览 · ChatsuPi</title>
+<style>
+:root {
+  color-scheme: light;
+  font-family: MiSans, 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', sans-serif;
+  --paper: #fbf8f1; --surface: #fffdf9; --muted-surface: #f4efe4; --accent-surface: #fbf2da;
+  --ink: #362f28; --muted: #74685a; --line: #eae1d0; --edge: #ded2bc; --focus: #74511f;
+  --amber: #f0b849; --warning: #805b1e; --danger: #a0352e; --danger-surface: #fff1ed;
+  --shade: rgb(54 47 40 / .28); --shadow: rgb(78 55 24 / .22);
+  --history: #ac7335; --system: #dfab49; --reference: #efc87b; --tools: #9a8876; --draft: #58432f;
+  --rail: #f6f0e4; --hatch: #e8deca; --tick: #b6a797;
+  background: var(--paper); color: var(--ink);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --paper: #211d18; --surface: #2b251e; --muted-surface: #342d24; --accent-surface: #41331f;
+    --ink: #f3e8d7; --muted: #c9b9a7; --line: #453a2f; --edge: #5b4b3b; --focus: #ffc76f;
+    --amber: #f0b849; --warning: #ffd387; --danger: #ffb5a8; --danger-surface: #472b26;
+    --shade: rgb(17 14 10 / .63); --shadow: rgb(0 0 0 / .35);
+    --history: #cb9352; --system: #e5b255; --reference: #f3ce8d; --tools: #af9b86; --draft: #f8e5c9;
+    --rail: #3b3228; --hatch: #4a3e32; --tick: #958371;
+  }
+}
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; font-size: 14px; }
+body:has(dialog[open]) { overflow: hidden; }
+h1, h2, h3, p, figure { margin: 0; }
+button, select, textarea { font: inherit; color: inherit; }
+button, select, summary { cursor: pointer; }
+button { border: 0; background: none; }
+:where(button, select, textarea, summary, [tabindex]):focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+[hidden] { display: none !important; }
+svg.icon { display: block; width: 17px; height: 17px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.defs { position: absolute; width: 0; height: 0; overflow: hidden; }
+.numbers { font-variant-numeric: tabular-nums; }
+
+/* 预览从聊天输入区打开。聊天底图也是可编辑的演示输入。 */
+.workspace { display: grid; grid-template-columns: 224px minmax(0,1fr); min-height: 100dvh; }
+.sidebar { border-right: 1px solid var(--line); padding: 20px 16px; background: var(--muted-surface); }
+.brand, .chat-title { display: flex; align-items: center; gap: 9px; }
+.brand { font-weight: 700; margin-bottom: 42px; }
+.brand-mark, .avatar { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: var(--accent-surface); color: var(--warning); }
+.entity { color: var(--muted); font-size: 13px; padding-left: 6px; }
+.session { margin: 10px 0 0; padding: 9px 12px; border-radius: 8px; background: var(--accent-surface); }
+.chat { display: flex; flex-direction: column; min-width: 0; }
+.chat-title { min-height: 56px; padding: 0 24px; border-bottom: 1px solid var(--line); background: var(--surface); font-size: 15px; }
+.chat-title small { color: var(--muted); margin-left: auto; }
+.chat-body { display: flex; flex-direction: column; flex: 1; gap: 26px; width: min(100%, 924px); padding: 28px 28px 18px; margin: 0 auto; line-height: 1.75; }
+.chat-body p { max-width: 62ch; }
+.chat-body .bubble { align-self: flex-end; background: var(--accent-surface); padding: 9px 14px; border-radius: 14px; }
+.reply-actions { display: flex; justify-content: flex-end; margin-top: 6px; max-width: 62ch; }
+.reply-actions .open-preview { font-size: 12px; }
+.composer { width: min(calc(100% - 44px), 868px); margin: 12px auto 22px; padding: 12px; border: 1px solid var(--edge); border-radius: 14px; background: var(--surface); }
+.composer textarea { display: block; width: 100%; border: 0; border-radius: 6px; min-height: 52px; padding: 5px; resize: vertical; background: var(--surface); line-height: 1.6; }
+.composer-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 9px; }
+.open-preview { display: inline-flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; color: var(--muted); }
+.open-preview:hover { background: var(--muted-surface); color: var(--ink); }
+.mini-meter { width: 50px; height: 6px; background: linear-gradient(to right, var(--history) var(--mini-fill, 0%), var(--hatch) 0); mask: repeating-linear-gradient(to right, black 0 3px, transparent 3px 5px); }
+
+/* 对话框层级和圆角跟随桌面端检查器。 */
+dialog { width: min(876px, calc(100% - 40px)); max-width: none; max-height: calc(100dvh - 40px); padding: 0; overflow: hidden; border: 1px solid var(--edge); border-radius: 20px; background: var(--surface); color: var(--ink); box-shadow: 0 24px 90px var(--shadow); }
+dialog[open] { display: flex; flex-direction: column; }
+dialog::backdrop { background: var(--shade); backdrop-filter: blur(3px); }
+.dialog-head, .body, .dialog-foot { padding-inline: 30px; }
+.dialog-head { display: flex; align-items: flex-start; gap: 13px; padding-top: 23px; padding-bottom: 18px; border-bottom: 1px solid var(--line); }
+.head-icon { display: grid; place-items: center; border-radius: 12px; width: 46px; height: 46px; flex: none; background: var(--accent-surface); color: var(--warning); }
+.head-icon .icon { width: 23px; height: 23px; }
+h1 { font-size: 23px; line-height: 1.22; letter-spacing: -.02em; }
+.subtitle { margin-top: 5px; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.head-tools { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.demo-picker { position: relative; }
+.demo-picker select { appearance: none; max-width: 126px; padding: 6px 24px 6px 9px; font-size: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--muted); }
+.demo-picker .icon { position: absolute; pointer-events: none; right: 7px; top: 50%; transform: translateY(-50%); width: 13px; height: 13px; }
+.close { display: grid; place-items: center; padding: 0; width: 32px; height: 32px; border-radius: 8px; color: var(--muted); }
+.close:hover { color: var(--ink); background: var(--muted-surface); }
+.body { min-height: 0; overflow: auto; overscroll-behavior: contain; padding-top: 15px; padding-bottom: 18px; scrollbar-color: var(--edge) transparent; scrollbar-width: thin; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; margin: -1px; }
+
+.capacity { padding: 17px 20px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--paper); }
+.capacity-head, .metric { display: flex; justify-content: space-between; gap: 5px 16px; flex-wrap: wrap; }
+.capacity-head { align-items: center; margin-bottom: 3px; }
+.metric { align-items: flex-end; }
+.metric-label { font-size: 13px; color: var(--muted); }
+#scope { display: flex; gap: 5px; align-items: center; color: var(--muted); font-size: 12px; }
+#scope .icon { width: 14px; height: 14px; }
+.metric-value { display: flex; align-items: baseline; gap: 7px; margin-top: 3px; }
+.metric-value strong { font-size: clamp(30px, 4vw, 47px); font-weight: 660; line-height: 1; letter-spacing: -.052em; }
+.metric-value span { font-size: 14px; color: var(--muted); }
+.window { text-align: right; line-height: 1.55; }
+.window strong { font-size: 14px; font-weight: 650; }
+.window small { display: block; margin-top: 1px; font-size: 12px; color: var(--muted); }
+figure { margin-top: 16px; }
+.rail { display: flex; height: 21px; overflow: hidden; border: 1px solid var(--edge); border-radius: 5px; background: var(--rail); }
+.segment { flex: none; width: var(--portion); height: 100%; background: var(--swatch); }
+.segment + .segment { box-shadow: inset 1px 0 rgb(255 253 249 / .25); }
+.rail .unused, .legend-hatch { background: repeating-linear-gradient(-48deg, var(--rail) 0 4px, var(--hatch) 4px 5px); }
+.segment.unused { flex: 1; }
+.axis { position: relative; display: flex; justify-content: space-between; padding-top: 9px; margin-top: 4px; color: var(--muted); font-size: 11px; line-height: 1.3; }
+.axis::before { position: absolute; inset: 0 0 auto; height: 4px; content: ''; background: repeating-linear-gradient(to right, var(--tick) 0 1px, transparent 1px 100%); background-size: 6.25% 100%; border-right: 1px solid var(--tick); }
+.axis span:not(:first-child, :last-child) { position: absolute; left: var(--mark); transform: translateX(-50%); }
+.chart-note { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 12px; min-height: 19px; margin-top: 8px; font-size: 12px; color: var(--muted); }
+.chart-note strong { font-weight: 650; color: var(--ink); }
+.chart-note .warning, .metric[data-tone='warning'] strong { color: var(--warning); }
+.chart-note .danger, .metric[data-tone='danger'] strong { color: var(--danger); }
+.unused-key { display: inline-flex; gap: 6px; align-items: center; }
+.legend-hatch { width: 15px; height: 11px; border: 1px solid var(--edge); border-radius: 3px; }
+.notice { margin-top: 10px; color: var(--muted); font-size: 13px; line-height: 1.6; }
+.notice.error { color: var(--danger); background: var(--danger-surface); border-radius: 8px; padding: 9px 12px; }
+.metric-value .state-text { font-size: 24px; letter-spacing: 0; }
+
+.sources { margin-top: 18px; }
+.section-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 10px; margin-bottom: 8px; }
+.section-head h2 { font-size: 15px; font-weight: 700; }
+.section-head small { color: var(--muted); font-size: 12px; }
+.source-grid { display: grid; grid-template-columns: minmax(0, 1.37fr) minmax(0, 1fr); gap: 10px 22px; align-items: stretch; }
+.source-list { display: grid; gap: 1px; align-content: start; }
+.source-button { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto 15px; gap: 9px; align-items: center; width: 100%; min-height: 34px; padding: 4px 9px; border: 1px solid transparent; border-radius: 8px; text-align: left; font-size: 13px; }
+.source-button span:nth-child(3) { font-weight: 600; }
+.source-button .icon { width: 14px; height: 14px; color: var(--muted); }
+.source-button:not([aria-pressed='true']) .icon { opacity: .55; }
+.source-button:hover { background: var(--paper); }
+.source-button[aria-pressed='true'] { background: var(--accent-surface); border-color: var(--line); }
+.swatch { width: 10px; height: 10px; border-radius: 3px; background: var(--swatch); }
+.source-detail { min-width: 0; padding: 13px 15px 7px; border-radius: 12px; background: var(--muted-surface); }
+.detail-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 8px; }
+.detail-head h3 { font-size: 13px; font-weight: 700; }
+.detail-head small { color: var(--muted); font-size: 11px; }
+.source-caption { font-size: 12px; line-height: 1.55; margin-top: 4px; color: var(--muted); }
+.source-entries { display: grid; margin-top: 8px; }
+.source-entry + .source-entry { border-top: 1px solid var(--line); }
+.source-entry > summary { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; align-items: start; gap: 2px 7px; list-style: none; padding: 7px 1px; border-radius: 5px; }
+.source-entry > summary:hover { background: var(--paper); }
+.source-entry > summary > .icon { width: 14px; height: 14px; margin-top: 2px; color: var(--muted); }
+.source-entry[open] > summary > .icon { transform: rotate(90deg); }
+.entry-title { color: var(--ink); font-size: 12.5px; font-weight: 600; line-height: 1.45; overflow-wrap: anywhere; }
+.entry-number { color: var(--ink); font-size: 12px; }
+.entry-origin { grid-column: 2 / -1; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.entry-content { margin: 0 0 9px 21px; padding: 8px 10px; border-left: 2px solid var(--edge); border-radius: 0 7px 7px 0; background: var(--surface); font-size: 12px; line-height: 1.6; }
+.entry-content p + p { margin-top: 6px; }
+.entry-content strong { margin-right: 6px; font-weight: 650; }
+.entry-content .excerpt { overflow-wrap: anywhere; white-space: pre-wrap; }
+.inspect { margin-top: 12px; border-top: 1px solid var(--line); }
+.inspect + .inspect { margin-top: 0; }
+.inspect > summary { display: flex; align-items: center; gap: 7px; min-height: 37px; padding: 4px 1px; list-style: none; border-radius: 6px; color: var(--ink); font-size: 13px; font-weight: 600; }
+summary::-webkit-details-marker { display: none; }
+.inspect > summary:hover { color: var(--warning); }
+.inspect > summary > .icon:last-child { width: 14px; height: 14px; margin-left: auto; }
+.inspect[open] > summary > .icon:last-child { transform: rotate(180deg); }
+.inspect-copy { padding: 2px 0 3px; color: var(--muted); font-size: 12px; line-height: 1.65; }
+.sequence { display: grid; gap: 7px; margin: 8px 0 10px; padding-left: 24px; }
+.sequence li { padding-left: 3px; }
+.sequence strong { font-size: 13px; }
+.sequence p { margin-top: 2px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.inspect-copy h3 { margin: 10px 0 4px; font-size: 13px; color: var(--ink); }
+.exclusion-list { display: grid; gap: 4px; margin: 0 0 8px; padding: 0 0 0 24px; }
+.exclusion-list strong { margin-right: 8px; color: var(--ink); font-size: 12px; }
+.dialog-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px 14px; padding-top: 12px; padding-bottom: 12px; border-top: 1px solid var(--line); background: var(--surface); }
+.foot-note { color: var(--muted); font-size: 12px; line-height: 1.5; }
+.primary { flex: none; padding: 8px 14px; border: 1px solid transparent; border-radius: 9px; background: var(--amber); color: #352617; font-size: 13px; font-weight: 650; white-space: nowrap; }
+.primary:hover { border-color: #9c6d24; }
+.primary:active { transform: translateY(1px); }
+.composer-feedback { margin-top: 7px; color: var(--muted); font-size: 12px; }
+@media (max-width: 640px) {
+  .workspace { grid-template-columns: minmax(0, 1fr); }
+  .sidebar { display: none; }
+  .chat-title, .chat-body { padding-inline: 16px; }
+  .composer { width: calc(100% - 28px); }
+  dialog { width: calc(100% - 16px); max-height: calc(100dvh - 16px); border-radius: 15px; }
+  .dialog-head, .body, .dialog-foot { padding-inline: 15px; }
+  .dialog-head { gap: 8px; padding-top: 15px; padding-bottom: 11px; }
+  .head-icon { width: 36px; height: 36px; border-radius: 9px; }
+  .head-icon .icon { width: 18px; height: 18px; }
+  h1 { font-size: 19px; }
+  .subtitle { font-size: 12px; }
+  .head-tools { gap: 2px; }
+  .demo-picker select { max-width: 94px; }
+  .capacity { padding: 12px 13px; }
+  .source-grid { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .source-button { min-height: 39px; }
+  .source-list > .source-detail { margin-block: 3px 6px; }
+  .foot-note { font-size: 11px; }
+}
+@media (max-width: 360px) {
+  .head-icon { display: none; }
+}
+@media (forced-colors: active) {
+  .rail, .mini-meter, .swatch, .legend-hatch { forced-color-adjust: none; }
+  .source-button[aria-pressed='true'] { outline: 1px solid Highlight; outline-offset: -1px; }
+}
+</style>
+</head>
+<body>
+<!-- 以下图标来自项目已有的 Lucide 图标库。 -->
+<svg class="defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12.83 2.18a2 2 0 0 0-1.66 0l-8 3.64a1 1 0 0 0 0 1.82l8.01 3.65a2 2 0 0 0 1.66 0l8-3.64a1 1 0 0 0 0-1.82z"/><path d="M2 12a1 1 0 0 0 .59.91l8.59 3.91a2 2 0 0 0 1.66 0l8.57-3.9A1 1 0 0 0 22 12"/><path d="M2 17a1 1 0 0 0 .59.91l8.59 3.91a2 2 0 0 0 1.66 0l8.57-3.9A1 1 0 0 0 22 17"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="m18 6-12 12M6 6l12 12"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4m0-4h.01"/></symbol>
+  <symbol id="i-code" viewBox="0 0 24 24"><path d="m18 16 4-4-4-4M6 8l-4 4 4 4m8.5-12-5 16"/></symbol>
+</svg>
+<main class="workspace" aria-label="演示会话">
+  <aside class="sidebar" aria-label="会话位置">
+    <div class="brand"><span class="brand-mark"><svg class="icon" aria-hidden="true"><use href="#i-layers"/></svg></span>ChatsuPi</div>
+    <div class="entity">旅行助手</div>
+    <p class="session">周末去北岸</p>
+  </aside>
+  <section class="chat" aria-label="周末去北岸">
+    <header class="chat-title"><span class="avatar" aria-hidden="true">旅</span><strong>周末去北岸</strong><small>演示会话</small></header>
+    <div class="chat-body">
+      <p class="bubble">周六上午去北岸，有没有一条走起来轻松、不用赶时间的路线？</p>
+      <div>
+        <p>可以从老码头沿湖走到松林，往返大约两小时。要是下雨，老码头旁的展馆和书店都能作为备选。</p>
+        <div class="reply-actions"><button id="reply-preview" type="button" class="open-preview" aria-haspopup="dialog">预览重新生成的上下文</button></div>
+      </div>
+    </div>
+    <div class="composer">
+      <label class="visually-hidden" for="draft">待发送消息</label>
+      <textarea id="draft" rows="2">沿湖走听起来不错。能不能按上午十点从老码头出发来排一下？我们想留出拍照和吃午饭的时间。如果下雨，也请把室内备选列好，尽量不折返。</textarea>
+      <div class="composer-bar">
+        <button id="open-preview" type="button" class="open-preview" aria-haspopup="dialog"><span class="mini-meter" aria-hidden="true"></span>上下文预览</button>
+        <button id="sample-send" type="button" class="primary">发送</button>
+      </div>
+      <p class="composer-feedback" id="composer-feedback" role="status" hidden></p>
+    </div>
+  </section>
+</main>
+<dialog id="preview" aria-labelledby="title" aria-describedby="preview-description">
+  <header class="dialog-head">
+    <span class="head-icon"><svg class="icon" aria-hidden="true"><use href="#i-layers"/></svg></span>
+    <div>
+      <h1 id="title" tabindex="-1" autofocus>上下文预览</h1>
+      <p class="subtitle" id="preview-description">查看这次会发给模型的内容。</p>
+    </div>
+    <div class="head-tools">
+      <label class="demo-picker">
+        <span class="visually-hidden">演示数据场景</span>
+        <select id="scenario" title="切换演示数据场景">
+          <option value="normal">演示数据</option>
+          <option value="near">接近上限</option>
+          <option value="over">超出上限</option>
+          <option value="unknown">窗口未知</option>
+          <option value="error">编译失败</option>
+          <option value="loading">正在计算</option>
+        </select>
+        <svg class="icon" aria-hidden="true"><use href="#i-down"/></svg>
+      </label>
+      <button class="close" type="button" data-close aria-label="关闭上下文预览" title="关闭（Esc）"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+    </div>
+  </header>
+  <div class="body">
+    <section class="capacity" aria-label="上下文窗口占用">
+      <div class="capacity-head">
+        <p class="metric-label">首个请求 · 输入估算</p>
+        <p id="scope"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><span id="scope-text"></span></p>
+      </div>
+      <div class="metric" id="metric" aria-live="polite" aria-atomic="true">
+        <div class="metric-value"><strong class="numbers" id="total"></strong><span id="unit">Token</span></div>
+        <div class="window"><strong class="numbers" id="window-size"></strong><small id="window-model">北岸示例模型</small></div>
+      </div>
+      <figure id="chart" class="numbers" aria-label="按来源分段的上下文窗口刻度">
+        <div class="rail" id="rail" aria-hidden="true"></div>
+        <div class="axis" id="axis" aria-hidden="true"><span>0</span><span style="--mark:25%">8,192</span><span style="--mark:50%">16,384</span><span style="--mark:75%">24,576</span><span>32,768</span></div>
+        <figcaption class="chart-note"><strong id="occupancy"></strong><span class="unused-key" id="unused"><span class="legend-hatch" aria-hidden="true"></span>未被本次输入占用</span></figcaption>
+      </figure>
+      <p id="notice" class="notice" role="status" hidden></p>
+    </section>
+    <section class="sources" id="sources" aria-labelledby="sources-title">
+      <div class="section-head"><h2 id="sources-title">空间用在哪儿</h2><small>点选分类查看来源</small></div>
+      <p class="visually-hidden" id="source-status" role="status"></p>
+      <div class="source-grid">
+        <div id="source-list" class="source-list"></div>
+        <section id="source-detail" class="source-detail" aria-labelledby="source-detail-title"></section>
+      </div>
+    </section>
+    <details class="inspect" id="exclusions">
+      <summary><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><span id="exclusion-title"></span><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></summary>
+      <div class="inspect-copy"><ul class="exclusion-list" id="exclusion-list"></ul></div>
+    </details>
+    <details class="inspect" id="inspect">
+      <summary><svg class="icon" aria-hidden="true"><use href="#i-code"/></svg>查看模型输入<svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></summary>
+      <div class="inspect-copy" id="inspect-copy"></div>
+    </details>
+  </div>
+  <footer class="dialog-foot">
+    <p class="foot-note">本地估算，不是接口用量。不含输出和后续工具调用。</p>
+    <button type="button" class="primary" data-close>返回对话</button>
+  </footer>
+</dialog>
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+const format = new Intl.NumberFormat('zh-CN').format;
+const percent = (part, whole) => (part / whole * 100).toFixed(1) + '%';
+const icon = (name) => `<svg class="icon" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+const preview = $('preview');
+const draft = $('draft');
+const composerPreview = $('open-preview');
+const replyPreview = $('reply-preview');
+const detailCard = $('source-detail');
+const compact = matchMedia('(max-width: 640px)');
+const limit = 32768;
+const oldReply = '可以从老码头沿湖走到松林，往返大约两小时。要是下雨，老码头旁的展馆和书店都能作为备选。';
+const categories = [
+  { id: 'history', name: '对话消息', explanation: '已保存且参与上下文的消息。', entries: [
+    { id: 'first-user', title: '同行安排与出发时间', origin: '你的消息', estimate: 5869, position: '第 1 条普通消息', order: 1, excerpt: '我们从市区坐车过去，上午十点能到老码头。同行的人想多留一点拍照时间。' },
+    { id: 'latest-user', title: '北岸轻松路线', origin: '你的消息', estimate: 3541, position: '第 2 条普通消息', order: 3, excerpt: '周六上午去北岸，有没有一条走起来轻松、不用赶时间的路线？' },
+    { id: 'last-reply', title: '老码头到松林', origin: '助手的末尾回复', estimate: 1916, position: '第 3 条普通消息', order: 6, excerpt: oldReply },
+  ] },
+  { id: 'reference', name: '历史内资料', explanation: '作为普通消息插入对话，不放进系统指令。', entries: [
+    { id: 'route-reference', title: '北岸步道与室内备选', origin: '文本资料 · 会话覆盖', estimate: 2408, position: '「北岸轻松路线」之前，以用户消息角色插入', order: 2, excerpt: '老码头至松林的步道沿湖。雨天优先考虑老码头旁的展馆。' },
+    { id: 'transport-reference', title: '北岸巴士时刻', origin: '文本资料 · 实体默认', estimate: 832, position: '「北岸轻松路线」之后，以用户消息角色插入', order: 4, excerpt: '周末返程可从老码头站乘车。以当天站牌公布的时刻为准。' },
+  ] },
+  { id: 'system', name: '系统指令', explanation: '合并成一段系统指令，放在对话之前。', entries: [
+    { id: 'assistant-instruction', title: '旅行助手', origin: '通用指令 · 实体默认', estimate: 1400, position: '合并后的系统指令，第 1 段', order: -2, excerpt: '根据出行日期、同行人和天气给出便于执行的路线。区分已确认的信息与待核实的情况。' },
+    { id: 'session-instruction', title: '行程建议规则', origin: '通用指令 · 会话覆盖', estimate: 760, position: '合并后的系统指令，第 2 段', order: -1, excerpt: '优先给出步行方案，留出拍照和午饭的时间，并标记未确认的开放时间。' },
+  ] },
+  { id: 'tools', name: '工具定义与历史', explanation: '区分本次可用的工具和以前的调用记录。', entries: [
+    { id: 'search-definition', title: '网页搜索', origin: '网络工具 · 本次工具定义', estimate: 460, position: '随请求单独发送，不是对话消息', excerpt: '名称：网页搜索。用途：搜索公开网页。参数：搜索词。' },
+    { id: 'search-history', title: '北岸步道开放时间', origin: '网页搜索 · 历史调用与结果', estimate: 1512, position: '「北岸巴士时刻」之后，保留调用和结果', order: 5, excerpt: '搜索词：北岸步道开放时间。结果：查到步道开放信息，展馆时间仍需确认。' },
+  ] },
+];
+const excludedMemo = { title: '停车场备忘', reason: '文本资料实例已停用' };
+const estimateTotal = (entries) => entries.reduce((sum, entry) => sum + entry.estimate, 0);
+let selected = 'history';
+let currentSources = [];
+let input;
+let opener;
+
+function estimateSources({ pendingText, excludeLastReply }, scenario) {
+  const extra = scenario === 'near' ? 13100 : scenario === 'over' ? 17420 : 0;
+  const sources = categories.map((group) => {
+    if (group.id !== 'history') return group;
+    const entries = group.entries.filter((entry) => !excludeLastReply || entry.id !== 'last-reply')
+      .map((entry) => entry.id === 'first-user' ? { ...entry, estimate: entry.estimate + extra } : entry);
+    return { ...group, entries };
+  });
+  if (pendingText) {
+    sources.push({ id: 'draft', name: '待发送消息', explanation: '输入框里的这条消息只计入一次。', entries: [
+      { id: 'pending', title: '当前草稿', origin: '聊天输入框 · 尚未保存', estimate: Math.ceil(pendingText.length / 3.5), position: '作为新的用户消息追加到对话末尾', order: 7, excerpt: pendingText },
+    ] });
+  }
+  return sources.map((group) => ({ ...group, estimate: estimateTotal(group.entries) }));
+}
+
+function positionDetail() {
+  if (compact.matches) {
+    $('source-list').querySelector(`[data-source="${selected}"]`).after(detailCard);
+  } else {
+    document.querySelector('.source-grid').append(detailCard);
+  }
+}
+
+function renderDetail() {
+  const group = currentSources.find((source) => source.id === selected);
+  positionDetail();
+  detailCard.innerHTML = `<div class="detail-head"><h3 id="source-detail-title">${group.name}</h3><small class="numbers">${group.entries.length} 项 · 占输入约 ${percent(group.estimate, estimateTotal(currentSources))}</small></div><p class="source-caption">${group.explanation}</p><div class="source-entries"></div>`;
+  detailCard.querySelector('.source-entries').append(...group.entries.map((entry) => {
+    const row = document.createElement('details');
+    row.className = 'source-entry';
+    row.name = 'source-entry';
+    row.dataset.entry = entry.id;
+    row.innerHTML = `<summary>${icon('next')}<span class="entry-title">${entry.title}</span><span class="entry-number numbers">约 ${format(entry.estimate)} <span class="visually-hidden">Token</span></span><span class="entry-origin">${entry.origin}</span></summary>
+      <div class="entry-content"><p><strong>请求位置</strong>${entry.position}</p><p><strong>${entry.id === 'pending' ? '正文' : '正文节选'}</strong><span class="excerpt"></span></p></div>`;
+    row.querySelector('.excerpt').textContent = entry.excerpt;
+    return row;
+  }));
+  for (const button of $('source-list').querySelectorAll('[data-source]')) {
+    button.setAttribute('aria-pressed', button.dataset.source === selected);
+  }
+}
+
+function renderExclusions() {
+  const excluded = [excludedMemo];
+  if (input.excludeLastReply) {
+    excluded.push({ title: '老码头到松林', reason: '这次将替换这条末尾回复，旧正文不参与' });
+    if (draft.value.trim()) excluded.push({ title: '当前草稿', reason: '从末尾回复打开的预览不计入草稿' });
+  }
+  $('exclusion-title').textContent = `未计入的来源（${excluded.length}）`;
+  $('exclusion-list').innerHTML = excluded.map(({ title, reason }) => `<li><strong>${title}</strong>${reason}</li>`).join('');
+}
+
+function renderInput(scenario) {
+  const system = currentSources.find((group) => group.id === 'system').entries;
+  const entries = currentSources.filter((group) => group.id !== 'system').flatMap((group) => group.entries);
+  const ordered = entries.filter((entry) => entry.order !== undefined).sort((a, b) => a.order - b.order);
+  const definitions = entries.filter((entry) => entry.order === undefined);
+  $('inspect-copy').innerHTML = `<p>按模型输入的逻辑顺序展示示例节选。供应商适配后，系统指令可能作为独立字段发送。</p>
+    <ol class="sequence"></ol>
+    <h3>工具定义</h3><div id="input-definitions"></div>
+    <h3>估算口径</h3><p>窗口来源：${scenario === 'unknown' ? '未配置且无法识别。' : '示例模型的手动配置。'}Token 是模型处理文本的计量单位，不等于字数。实际分词和协议封装可能使输入量与估算不同。</p>`;
+  const row = (tag, title, excerpt, sourceId) => {
+    const element = document.createElement(tag);
+    element.innerHTML = '<strong></strong><p></p>';
+    element.querySelector('strong').textContent = title;
+    element.querySelector('p').textContent = excerpt;
+    element.dataset.inputEntry = sourceId;
+    return element;
+  };
+  $('inspect-copy').querySelector('.sequence').append(
+    row('li', '系统指令（合并后）', system.map((entry) => entry.excerpt).join('\n\n'), 'merged-system'),
+    ...ordered.map((entry) => row('li', entry.title, entry.excerpt, entry.id)),
+  );
+  $('input-definitions').append(...definitions.map((entry) => row('div', entry.title, entry.excerpt, entry.id)));
+}
+
+function render() {
+  const scenario = $('scenario').value;
+  const ready = scenario !== 'error' && scenario !== 'loading';
+  const windowKnown = scenario !== 'unknown';
+  const chartVisible = ready && windowKnown;
+  const notice = $('notice');
+  $('scope-text').textContent = input.pendingText ? '含待发送消息' : input.excludeLastReply ? '不含末尾旧回复' : '仅含已保存的上下文';
+  $('window-size').textContent = windowKnown ? format(limit) + ' Token 窗口' : '窗口大小未知';
+  $('total').classList.toggle('state-text', !ready);
+  $('unit').hidden = !ready;
+  $('chart').hidden = !chartVisible;
+  $('sources').hidden = !ready;
+  $('inspect').hidden = !ready;
+  $('exclusions').hidden = !ready;
+  notice.classList.toggle('error', scenario === 'error');
+  notice.hidden = ready && windowKnown;
+  notice.textContent = scenario === 'error' ? '「北岸步道与室内备选」的插入位置已失效。请返回对话，在上下文中重新选择位置或排除该资料。'
+    : scenario === 'loading' ? '正在读取本次请求的输入。' : !windowKnown ? '仍可查看输入估算。模型窗口未知，暂不显示占用比例。' : '';
+  if (!ready) {
+    $('total').textContent = scenario === 'error' ? '估算不可用' : '正在估算';
+    $('metric').dataset.tone = scenario === 'error' ? 'danger' : '';
+    return;
+  }
+  currentSources = estimateSources(input, scenario);
+  if (!currentSources.some((item) => item.id === selected)) selected = 'history';
+  const total = estimateTotal(currentSources);
+  $('total').textContent = '约 ' + format(total);
+  if (chartVisible) {
+    const tone = total >= limit ? 'danger' : total >= .9 * limit ? 'warning' : '';
+    $('metric').dataset.tone = tone;
+    $('occupancy').className = tone;
+    const limitLabel = total > limit ? '，估算超出上限' : total === limit ? '，估算已达上限' : tone === 'warning' ? '，接近上限' : '';
+    $('occupancy').textContent = '占窗口约 ' + percent(total, limit) + limitLabel;
+    $('unused').hidden = total >= limit;
+    $('rail').replaceChildren();
+    // 超限时保持来源构成可读。整条色带已放不下，读数仍按原窗口计算。
+    const scale = Math.max(total, limit);
+    for (const item of currentSources) {
+      const segment = document.createElement('span');
+      segment.className = 'segment';
+      segment.style.setProperty('--portion', item.estimate / scale * 100 + '%');
+      segment.style.setProperty('--swatch', `var(--${item.id})`);
+      $('rail').append(segment);
+    }
+    if (total < limit) {
+      const segment = document.createElement('span');
+      segment.className = 'segment unused';
+      $('rail').append(segment);
+    }
+    // 超限后色带只表示来源构成，不能再与绝对容量刻度对齐。
+    $('axis').hidden = total > limit;
+    if (total > limit) {
+      $('unused').hidden = false;
+      $('unused').innerHTML = '色带按本次输入的来源比例显示';
+    } else {
+      $('unused').innerHTML = '<span class="legend-hatch" aria-hidden="true"></span>未被本次输入占用';
+    }
+  } else {
+    $('metric').dataset.tone = '';
+  }
+  $('source-list').replaceChildren(...currentSources.map((item) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'source-button';
+    button.dataset.source = item.id;
+    button.style.setProperty('--swatch', `var(--${item.id})`);
+    button.setAttribute('aria-controls', 'source-detail');
+    button.innerHTML = `<span class="swatch" aria-hidden="true"></span><span>${item.name}</span><span class="numbers">${format(item.estimate)}</span>${icon('next')}`;
+    return button;
+  }));
+  renderDetail();
+  renderExclusions();
+  renderInput(scenario);
+}
+
+function composerInput() {
+  return { pendingText: draft.value.trim(), excludeLastReply: false };
+}
+function syncDraft() {
+  const nextInput = composerInput();
+  $('sample-send').textContent = nextInput.pendingText ? '发送' : '生成回复';
+  const total = estimateTotal(estimateSources(nextInput, 'normal'));
+  composerPreview.style.setProperty('--mini-fill', percent(total, limit));
+}
+function openPreview(nextInput, trigger) {
+  input = nextInput;
+  opener = trigger;
+  selected = 'history';
+  $('inspect').open = false;
+  $('exclusions').open = false;
+  render();
+  preview.showModal();
+  preview.querySelector('.body').scrollTop = 0;
+}
+$('source-list').addEventListener('click', (event) => {
+  const button = event.target.closest('[data-source]');
+  if (!button) return;
+  selected = button.dataset.source;
+  renderDetail();
+  $('source-status').textContent = '已显示' + detailCard.querySelector('h3').textContent + '的来源明细';
+  if (compact.matches) detailCard.scrollIntoView({ block: 'nearest' });
+});
+compact.addEventListener('change', positionDetail);
+$('scenario').addEventListener('change', render);
+draft.addEventListener('input', () => { syncDraft(); $('composer-feedback').hidden = true; });
+composerPreview.addEventListener('click', () => openPreview(composerInput(), composerPreview));
+replyPreview.addEventListener('click', () => openPreview({ pendingText: '', excludeLastReply: true }, replyPreview));
+$('sample-send').addEventListener('click', () => {
+  $('composer-feedback').hidden = false;
+  $('composer-feedback').textContent = '演示会话不会发起模型请求。';
+});
+for (const button of preview.querySelectorAll('[data-close]')) button.addEventListener('click', () => preview.close());
+preview.addEventListener('close', () => opener.focus());
+syncDraft();
+openPreview(composerInput(), composerPreview);
+</script>
+</body>
+</html>

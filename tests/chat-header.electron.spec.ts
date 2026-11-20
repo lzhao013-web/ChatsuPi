@@ -192,7 +192,7 @@ test('宽窄窗口均使用单行图标顶栏，会话设置和操作保持可�
         await settings.evaluate((button) => button.focus())
         await expect(closeContext).toBeFocused()
         await page.keyboard.press('Shift+Tab')
-        await expect(contextPanel.getByText('按操作预览有效输入（逻辑编译）', { exact: true })).toBeFocused()
+        await expect(contextPanel.locator('button:not(:disabled), select:not(:disabled), summary').filter({ visible: true }).last()).toBeFocused()
         await page.keyboard.press('Tab')
         await expect(closeContext).toBeFocused()
         if (width === 480) {

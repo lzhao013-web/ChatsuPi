@@ -25,11 +25,6 @@ export function positionDetail(item: ContextItem): string {
     : '锚点消息已删除或已移入系统区，当前位置失效'
 }
 
-export function positionDescription(item: ContextItem, session?: Session): string {
-  if (item.mode.kind !== 'history') return ''
-  return `${positionSummary(item, session)} · ${positionDetail(item)}`
-}
-
 export function InjectionEditor({ session, mode, change, defaultMode }: {
   session: Session; mode: ModuleMode; change: (mode: ModuleMode) => void; defaultMode?: ModuleMode | null
 }) {

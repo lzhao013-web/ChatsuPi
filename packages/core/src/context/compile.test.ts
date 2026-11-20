@@ -5,6 +5,9 @@ import { chatCommandSchema, type CustomEntry, type Entity, type HistoryPosition,
 import { ModuleRegistry } from '../modules/registry'
 import { compileContext, entriesFor, previewContext } from './compile'
 import { updateContext } from './edit'
+import { describeInput, estimateInput } from './input-preview'
+import { assistant } from '../pi/fixtures'
+import type { ToolGroup, ToolInfo } from '../contracts/chat'
 
 function setup() {
   const registry = new ModuleRegistry()
@@ -180,4 +183,30 @@ describe('跨来源顺序、独立恢复和命令边界', () => {
     expect(chatCommandSchema.safeParse({ ...base, mode: { kind: 'system', position: { kind: 'depth', depth: 3 } } }).success).toBe(false)
     expect(chatCommandSchema.safeParse({ ...base, mode: { kind: 'history', position: { kind: 'depth', depth: 0 }, role: 'assistant' } }).success).toBe(true)
   })
+})
+
+it('按编译映射分摊合并指令与工具用量，来源不包含界面专用工具结果', () => {
+  const { session, entity, registry, addMessage, addModule, addCustom } = setup()
+  const draftId = addMessage('预览草稿')
+  const module = addModule('默认文本'); module.override = '会话覆盖'; module.mode = { kind: 'system' }
+  addCustom('另一段指令').mode = { kind: 'system' }
+  addCustom('已关闭的资料').enabled = false
+  const tool = (name: string): ToolInfo => ({ name, label: name, description: '工具说明', parameters: { type: 'object' }, enabled: true, issue: null,
+    key: name, instanceId: module.source.instanceId, moduleId: 'fixture', moduleVersion: '1', configVersion: 1, toolId: name })
+  const definition = assistant('先看资料')
+  definition.content.push({ type: 'toolCall', id: 'call', name: 'read', arguments: { file: 'demo.md' } })
+  const group: ToolGroup = { id: 'group', runId: 'run', beforeMessageId: draftId, enabled: true, messages: [definition,
+    { role: 'toolResult', toolCallId: 'call', toolName: 'read', content: [{ type: 'text', text: '模型可见' }], details: { displayOnly: 'UI_ONLY' }, isError: false, timestamp: 1 }] }
+  const tools = [tool('read'), tool('search')]
+  const groups = [group, { ...group, id: 'disabled', enabled: false }]
+  const compiled = compileContext(entity, session, registry, { kind: 'append' }, groups)
+  const preview = describeInput(compiled, session, entity, registry.list(), tools, groups, draftId)
+  expect(preview.sources.reduce((sum, source) => sum + source.tokens, 0)).toBe(estimateInput(compiled, tools))
+  expect(preview.messages[0].content).toBe('会话覆盖\n\n另一段指令')
+  expect(preview.sources.find((source) => source.id === module.id)).toMatchObject({ origin: '测试资料 · 会话覆盖', content: '会话覆盖' })
+  expect(preview.sources.filter((source) => source.kind === 'draft')).toHaveLength(1)
+  expect(preview.sources.filter((source) => source.toolDefinition)).toHaveLength(2)
+  expect(preview.sources.find((source) => source.id === 'group')?.content).toContain('模型可见')
+  expect(JSON.stringify(preview)).not.toContain('UI_ONLY')
+  expect(preview.excluded).toEqual(expect.arrayContaining([expect.objectContaining({ title: '已关闭的资料' }), expect.objectContaining({ id: 'disabled' })]))
 })

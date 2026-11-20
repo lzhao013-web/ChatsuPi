@@ -62,26 +62,10 @@
 .context-reset-chip:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
 .context-var-code { font-family: Consolas, 'Cascadia Code', monospace; font-size: 12px; padding: 1px 5px; border-radius: 5px; background: var(--code-inline); }
 
-/* ── 普通消息折叠与预览区 ── */
-.context-disclosure, .context-preview-disclosure { margin-top: 12px; }
-.context-disclosure > summary, .context-preview-disclosure > summary { font-size: 12.5px; font-weight: 500; color: var(--primary); padding: 4px 0; cursor: pointer; }
-.context-preview-toolbar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; margin-top: 8px; }
-.context-preview-toolbar > label { flex: 1; min-width: 140px; }
-.context-expand-preview { flex: none; min-height: 34px; padding: 6px 10px; font-size: 12px; gap: 5px; }
-.context-preview-positions { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; padding: 8px 10px; border-radius: 8px; background: var(--surface-muted); }
-.context-preview-messages { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
-.context-preview-message { border: 1px solid var(--border); border-radius: 10px; padding: 10px 11px; background: var(--surface); }
-.context-preview-message-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
-.context-preview-message > pre { margin: 0; max-height: 220px; overflow: auto; }
-.context-preview-messages.is-wide .context-preview-message > pre { max-height: 360px; }
+/* ── 普通消息折叠 ── */
+.context-disclosure { margin-top: 12px; }
+.context-disclosure > summary { font-size: 12.5px; font-weight: 500; color: var(--primary); padding: 4px 0; cursor: pointer; }
 
-/* ── 放大预览弹窗 ── */
-.app-dialog.context-preview-dialog { width: min(780px, calc(100vw - 32px)); }
-.context-preview-tabs { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 4px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-muted); margin-bottom: 8px; }
-.context-preview-tab { padding: 6px 12px; border-radius: 7px; font-size: 13px; color: var(--muted-foreground); }
-.context-preview-tab:hover { color: var(--foreground); }
-.context-preview-tab.is-active { background: var(--surface); color: var(--foreground); font-weight: 600; box-shadow: 0 1px 2px rgb(var(--shadow-rgb) / .08); }
-.context-preview-tab:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 
 /* ── 上下文子编辑器弹窗 ── */
 .app-dialog.context-editor-dialog { width: min(720px, calc(100vw - 32px)); }
