@@ -265,7 +265,7 @@ test('奶油金与炭灰主题与局部毛玻璃在三种窗口下可读，减�
     await expect(context).toHaveCSS('position', 'absolute')
     await expect(context).toHaveCSS('backdrop-filter', 'none')
     await expect(context).toHaveCSS('background-color', 'rgb(255, 253, 247)')
-    await glassSurface(navigation)
+    await glassSurface(page.locator('#workspace-navigation'))
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     await captureWindow(app, test.info().outputPath('glass-context-800.png'))
     await page.keyboard.press('Escape')

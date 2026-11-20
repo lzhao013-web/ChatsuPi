@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { ArrowDown, ArrowUp, Check, ChevronRight, Copy, Ellipsis, Eye, EyeOff, FlaskConical, History, Layers3, Menu, PanelLeftClose, PanelLeftOpen, PanelsTopLeft, MessageSquarePlus, Pencil, Pin, Plus, RotateCcw, Search, Send, Settings, Settings2, Sparkles, Square, Trash2, X } from 'lucide-react'
 import type { ChatCommand, ContextItem, CustomEntry, Entity, MessageEntry, ModuleEntry, ModuleInstance, ModuleMode, Session, SessionSummary, VariableBinding, RunSummary } from '@chatsupi/core/chat-contracts'
 import { Button } from '../components/ui/button'
@@ -36,6 +36,26 @@ type Editor = { kind: 'create' } | { kind: 'presets' } | { kind: 'entity'; entit
   { kind: 'message'; session: Session; messageId: string | null } | { kind: 'entry'; session: Session; entry: ModuleEntry; item: ContextItem } | { kind: 'snapshots' } | { kind: 'tools' } | { kind: 'session-title'; session: SessionSummary } |
   { kind: 'custom'; session: Session; entry: CustomEntry | null; initialMode: ModuleMode } | { kind: 'include'; session: Session; instance: ModuleInstance } | { kind: 'variable'; session: Session; binding: VariableBinding } | { kind: 'delete'; target: DeleteTarget }
 
+type Drawer = 'navigation' | 'context'
+
+function useDrawerBreakpoint(query: string) {
+  const [matches, setMatches] = useState(() => matchMedia(query).matches)
+  useLayoutEffect(() => {
+    const media = matchMedia(query)
+    const update = () => setMatches(media.matches)
+    media.addEventListener('change', update)
+    update()
+    return () => media.removeEventListener('change', update)
+  }, [query])
+  return matches
+}
+
+function drawerTabStops(panel: HTMLElement): HTMLElement[] {
+  return [...panel.querySelectorAll<HTMLElement>('button, input, select, summary, [tabindex]')].filter((item) =>
+    item.tabIndex >= 0 && !item.matches(':disabled') && item.checkVisibility({ visibilityProperty: true, contentVisibilityAuto: true }),
+  )
+}
+
 async function writeClipboard(text: string): Promise<boolean> {
   if (navigator.clipboard?.writeText) {
     try { await navigator.clipboard.writeText(text); return true }
@@ -70,6 +90,10 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
   const [contextOpen, setContextOpen] = useState(false)
   const [navigationOpen, setNavigationOpen] = useState(false)
   const [navigationCollapsed, setNavigationCollapsed] = useState(false)
+  const narrowNavigation = useDrawerBreakpoint('(max-width: 759px)')
+  const narrowContext = useDrawerBreakpoint('(max-width: 1199px)')
+  const activeDrawer = narrowNavigation && navigationOpen ? 'navigation' : narrowContext && contextOpen && state?.session ? 'context' : null
+  const blockedByEditor = editor !== null
   const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null)
   const [entityQuery, setEntityQuery] = useState('')
   const [requestedTitles, setRequestedTitles] = useState<string[]>([])
@@ -80,6 +104,9 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
   const morePopover = useRef<HTMLDivElement>(null)
   const contextTrigger = useRef<HTMLButtonElement>(null)
   const mobileNavTrigger = useRef<HTMLButtonElement>(null)
+  const navigationDrawer = useRef<HTMLDivElement>(null)
+  const contextDrawer = useRef<HTMLDivElement>(null)
+  const drawerReturnFocus = useRef<Drawer | null>(null)
   const desktopNavClose = useRef<HTMLButtonElement>(null)
   const desktopNavOpen = useRef<HTMLButtonElement>(null)
   const pendingNavFocus = useRef<'open' | 'close' | null>(null)
@@ -92,10 +119,22 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
     if (target === 'open') desktopNavOpen.current?.focus()
     else desktopNavClose.current?.focus()
   }, [navigationCollapsed])
-  const closeNavigation = (restoreFocus = false) => {
-    setNavigationOpen(false)
-    if (restoreFocus) mobileNavTrigger.current?.focus()
-  }
+  const closeDrawer = useCallback((drawer: Drawer) => {
+    drawerReturnFocus.current = drawer
+    if (drawer === 'navigation') setNavigationOpen(false)
+    else setContextOpen(false)
+  }, [])
+  useLayoutEffect(() => {
+    const pending = drawerReturnFocus.current
+    drawerReturnFocus.current = null
+    if (blockedByEditor || document.querySelector('dialog[open]')) return
+    if (activeDrawer) {
+      const panel = activeDrawer === 'navigation' ? navigationDrawer.current! : contextDrawer.current!
+      if (!panel.contains(document.activeElement)) drawerTabStops(panel)[0]?.focus()
+    } else if (pending) {
+      (pending === 'navigation' ? mobileNavTrigger : contextTrigger).current?.focus()
+    }
+  }, [activeDrawer, blockedByEditor, navigationOpen, contextOpen])
   const collapseNavigation = () => {
     pendingNavFocus.current = 'open'
     setNavigationCollapsed(true)
@@ -112,25 +151,27 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
       copyTimer.current = setTimeout(() => setCopiedMessageId((current) => current === messageId ? null : current), 1600)
     } else setError('复制消息失败，请检查剪贴板权限。')
   }
-  const closeContext = (restoreFocus = false) => {
-    setContextOpen(false)
-    if (restoreFocus) contextTrigger.current?.focus()
-  }
   useEffect(() => {
-    if (!navigationOpen && !contextOpen) return
+    if (!activeDrawer) return
+    const panel = activeDrawer === 'navigation' ? navigationDrawer.current! : contextDrawer.current!
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return
-      if (document.querySelector('dialog[open], :popover-open')) return
-      if (navigationOpen && matchMedia('(max-width: 759px)').matches) {
-        event.preventDefault(); closeNavigation(true); return
+      if (event.defaultPrevented || (event.key !== 'Escape' && event.key !== 'Tab')) return
+      if (document.querySelector('dialog[open]')) return
+      if (event.key === 'Escape') {
+        if (document.querySelector(':popover-open')) return
+        event.preventDefault(); closeDrawer(activeDrawer); return
       }
-      if (contextOpen && matchMedia('(max-width: 1199px)').matches) {
-        event.preventDefault(); closeContext(true)
+      const stops = drawerTabStops(panel)
+      const edge = event.shiftKey ? stops[0] : stops.at(-1)
+      if (document.activeElement === edge || !panel.contains(document.activeElement)) {
+        event.preventDefault()
+        const next = event.shiftKey ? stops.at(-1) : stops[0]
+        next?.focus()
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [navigationOpen, contextOpen])
+  }, [activeDrawer, closeDrawer])
   const openFromMore = (next: Editor) => {
     morePopover.current!.hidePopover()
     moreTrigger.current!.focus()
@@ -159,7 +200,11 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
     try { await execute(command) }
     catch (cause) { await refresh(); throw cause }
   }
-  const choose = (id: string | null) => { follow.current = true; setNavigationOpen(false); void select(id).catch((cause: unknown) => setError(cause instanceof Error ? cause.message : '读取失败')) }
+  const choose = (id: string | null) => {
+    follow.current = true
+    if (navigationOpen) closeDrawer('navigation')
+    void select(id).catch((cause: unknown) => setError(cause instanceof Error ? cause.message : '读取失败'))
+  }
   const submit = async () => {
     if (!session) return
     try {
@@ -234,12 +279,15 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
   const showEntitySearch = state.entities.length >= 6 || entityQuery.length > 0
   return <div className={`workspace ${background ? 'has-background' : ''}`} style={background ? { '--workspace-image': `url("${imageUrl(background)}")` } as CSSProperties : undefined}>
     <div className="workspace-body">
-      {navigationOpen && <div className="drawer-backdrop navigation-backdrop" aria-hidden="true" onClick={() => closeNavigation(true)} />}
+      {activeDrawer === 'navigation' && <div className="drawer-backdrop navigation-backdrop" aria-hidden="true" onClick={() => closeDrawer('navigation')} />}
+      {activeDrawer === 'context' && <div className="drawer-backdrop context-backdrop" aria-hidden="true" onClick={() => closeDrawer('context')} />}
+      <div ref={navigationDrawer} className="contents" inert={activeDrawer === 'context'}
+        role={activeDrawer === 'navigation' ? 'dialog' : undefined} aria-modal={activeDrawer === 'navigation' || undefined} aria-label={activeDrawer === 'navigation' ? '导航' : undefined}>
       <nav id="workspace-navigation" className={`navigation-panel ${navigationOpen ? 'is-open' : ''} ${navigationCollapsed ? 'is-collapsed' : ''}`} aria-label="实体和会话">
         <header className="navigation-header">
           <div className="workspace-brand"><img className="logo-mark" src="./app-icon.png" alt="ChatsuPi 图标" width={28} height={28} /><h1>ChatsuPi</h1></div>
           <button ref={desktopNavClose} type="button" className="icon-button desktop-navigation-toggle" aria-label="收起导航" title="收起导航" aria-expanded={!navigationCollapsed} aria-controls="workspace-navigation" onClick={collapseNavigation}><PanelLeftClose size={16} aria-hidden="true" /></button>
-          <button type="button" className="icon-button mobile-navigation" aria-label="关闭导航" onClick={() => closeNavigation(true)}><X size={16} aria-hidden="true" /></button>
+          <button type="button" className="icon-button mobile-navigation" aria-label="关闭导航" onClick={() => closeDrawer('navigation')}><X size={16} aria-hidden="true" /></button>
         </header>
         <div className="navigation-content">
         <div className="navigation-create">
@@ -295,14 +343,15 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
           {window.chatsupi.available && <button className="navigation-action" aria-label="技术验证台" onClick={openProbe}><FlaskConical size={12} aria-hidden="true" /><span>技术验证台</span></button>}
         </footer>
       </nav>
-      <main className="session-workspace">
+      </div>
+      <main className="session-workspace" inert={activeDrawer === 'navigation'}>
         {!session && <header className={`welcome-toolbar ${navigationCollapsed ? 'is-desktop-visible' : ''}`}>
           <button ref={mobileNavTrigger} type="button" className="icon-button mobile-navigation" aria-label="打开导航" aria-expanded={navigationOpen} aria-controls="workspace-navigation" onClick={() => setNavigationOpen(!navigationOpen)}><Menu size={16} aria-hidden="true" /></button>
           {navigationCollapsed && <button ref={desktopNavOpen} type="button" className="icon-button desktop-navigation-open" aria-label="展开导航" title="展开导航" aria-expanded={false} aria-controls="workspace-navigation" onClick={expandNavigation}><PanelLeftOpen size={16} aria-hidden="true" /></button>}
           <div className="workspace-brand"><img className="logo-mark" src="./app-icon.png" alt="ChatsuPi 图标" width={28} height={28} /><h1>ChatsuPi</h1></div>
         </header>}
         {session ? <>
-          <header className="chat-header">
+          <header className="chat-header" inert={activeDrawer === 'context'}>
             <div className="chat-title-group" data-navigation-collapsed={navigationCollapsed || undefined}>
               <button ref={mobileNavTrigger} type="button" className="icon-button mobile-navigation" aria-label="打开导航" title="打开导航" aria-expanded={navigationOpen} aria-controls="workspace-navigation" onClick={() => setNavigationOpen(!navigationOpen)}><Menu size={16} aria-hidden="true" /></button>
               {navigationCollapsed && <button ref={desktopNavOpen} type="button" className="icon-button desktop-navigation-open" aria-label="展开导航" title="展开导航" aria-expanded={false} aria-controls="workspace-navigation" onClick={expandNavigation}><PanelLeftOpen size={16} aria-hidden="true" /></button>}
@@ -311,7 +360,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
             </div>
             <div className="chat-header-actions" role="group" aria-label="会话操作">
               <button type="button" className="icon-button" aria-label="会话设置" title="会话设置" aria-haspopup="dialog" onClick={() => setEditor({ kind: 'session-settings' })}><Settings size={16} aria-hidden="true" /></button>
-              <button ref={contextTrigger} type="button" className="icon-button" aria-label="上下文" title="上下文" aria-expanded={contextOpen} onClick={() => setContextOpen(!contextOpen)}><Layers3 size={16} aria-hidden="true" /></button>
+              <button ref={contextTrigger} type="button" className="icon-button" aria-label="上下文" title="上下文" aria-expanded={contextOpen} aria-controls={contextOpen ? 'workspace-context' : undefined} onClick={() => setContextOpen(!contextOpen)}><Layers3 size={16} aria-hidden="true" /></button>
               <button ref={moreTrigger} type="button" className="icon-button session-more-trigger" aria-label="更多会话操作" title="更多会话操作" popoverTarget={moreId}><Ellipsis size={16} aria-hidden="true" /></button>
               <div ref={morePopover} id={moreId} popover="auto" className="session-more-popover" role="group" aria-label="更多会话操作"
                 onToggle={(event) => { if (event.newState === 'open') event.currentTarget.querySelector<HTMLButtonElement>('button:not(:disabled)')!.focus() }}>
@@ -321,7 +370,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
             </div>
           </header>
           <div className="session-body">
-          <section className="chat-panel" aria-label="当前会话">
+          <section className="chat-panel" aria-label="当前会话" inert={activeDrawer === 'context'}>
           {error && <p role="alert" className="error-box mx-4 mt-3">{error}</p>}
           <div ref={scroll} className="message-list" onScroll={() => { const el = scroll.current!; follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 72 }}>
           <div className="message-column">
@@ -419,14 +468,14 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
             </div>
           </footer>
           </section>
-          {contextOpen && <>
-            <div className="drawer-backdrop context-backdrop" aria-hidden="true" onClick={() => closeContext(true)} />
-            <ContextPanel state={state} send={send} edit={editContext} close={() => closeContext(true)} disabled={busy}
+          {contextOpen && <div id="workspace-context" ref={contextDrawer} className="contents"
+            role={activeDrawer === 'context' ? 'dialog' : undefined} aria-modal={activeDrawer === 'context' || undefined} aria-label={activeDrawer === 'context' ? '会话上下文' : undefined}>
+            <ContextPanel state={state} send={send} edit={editContext} close={() => closeDrawer('context')} disabled={busy}
               openTools={() => setEditor({ kind: 'tools' })}
               create={(mode) => setEditor({ kind: 'custom', session, entry: null, initialMode: mode })}
               include={(instance) => state.modules.find((module) => module.moduleId === instance.moduleId)?.toolModule ? send({ type: 'module.include', sessionId: session.id, version: session.version, instanceId: instance.instanceId }) : setEditor({ kind: 'include', session, instance })}
               editVariable={(binding) => setEditor({ kind: 'variable', session, binding })} />
-          </>}
+          </div>}
           </div>
         </> : entity ? <div className="chat-panel">
           {error && <p role="alert" className="error-box mx-4 mt-3">{error}</p>}
