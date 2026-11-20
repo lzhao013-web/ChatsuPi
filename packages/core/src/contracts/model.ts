@@ -40,12 +40,43 @@ export const thinkingControls = [
 export type ThinkingControl = (typeof thinkingControls)[number]
 export const thinkingControlSchema = z.enum(thinkingControls)
 
+const templateField = z.string().trim().min(1, '请填写模板字段名').max(80)
+  .regex(/^[A-Za-z_][A-Za-z0-9_]*$/, '模板字段名只能使用英文字母、数字和下划线，且不能以数字开头')
+  .refine((name) => !['__proto__', 'constructor', 'prototype'].includes(name), '此字段名不能用作模板参数')
+const templateValue = z.union([z.boolean(), z.string().max(256), z.number(), z.null()])
+export type TemplateValue = z.infer<typeof templateValue>
+export const chatTemplateThinkingSchema = z.object({
+  field: templateField,
+  on: templateValue.optional(),
+  off: templateValue.optional(),
+  fixed: z.array(z.object({ field: templateField, value: templateValue }).strict()).max(12),
+}).strict().superRefine((value, ctx) => {
+  if (value.on === undefined && value.off === undefined) ctx.addIssue({ code: 'custom', path: ['on'], message: '开启或关闭至少需要发送一个值' })
+  const names = new Set([value.field])
+  value.fixed.forEach(({ field }, index) => {
+    if (names.has(field)) ctx.addIssue({ code: 'custom', path: ['fixed', index, 'field'], message: '模板字段名不能重复' })
+    names.add(field)
+  })
+})
+export type ChatTemplateThinking = z.infer<typeof chatTemplateThinkingSchema>
+export const presetChatTemplateThinking: ChatTemplateThinking = {
+  field: 'enable_thinking', on: true, off: false, fixed: [{ field: 'preserve_thinking', value: true }],
+}
+export function chatTemplateThinkingParams(template: ChatTemplateThinking, enabled: boolean): Record<string, TemplateValue> {
+  const value = enabled ? template.on : template.off
+  return Object.fromEntries([
+    ...(value === undefined ? [] : [[template.field, value] as const]),
+    ...template.fixed.map(({ field, value }) => [field, value] as const),
+  ])
+}
+
 export const modelCapabilitiesSchema = z.object({
   contextWindow: z.number().int().positive().optional(),
   maxOutputTokens: z.number().int().positive().optional(),
   temperatureMin: z.number().optional(),
   temperatureMax: z.number().optional(),
   thinkingControl: thinkingControlSchema.optional(),
+  chatTemplateThinking: chatTemplateThinkingSchema.optional(),
 }).strict().superRefine((value, context) => {
   if (value.temperatureMin !== undefined && value.temperatureMax !== undefined && value.temperatureMin > value.temperatureMax) {
     context.addIssue({ code: 'custom', path: ['temperatureMax'], message: 'Temperature 上限不能小于下限' })
@@ -79,6 +110,23 @@ export const modelSettingsSchema = z.object({
 export interface AvailableModel { id: string; name: string }
 export type ModelSettings = z.infer<typeof modelSettingsSchema>
 export type ProviderSettings = z.infer<typeof providerSchema>
+
+export const unknownModelOutputTokens = 32_768
+export interface ModelOutputLimits {
+  anthropic: Readonly<Partial<Record<string, number>>>
+  compatible: Readonly<Partial<Record<string, Readonly<Partial<Record<string, number>>>>>>
+}
+export function modelOutputEndpoint(baseUrl: string): string | undefined {
+  const url = URL.parse(baseUrl)
+  if (!url || url.username || url.password || url.search || url.hash) return undefined
+  return url.href.replace(/\/+$/, '')
+}
+export function modelOutputLimit(limits: ModelOutputLimits, provider: ProviderSettings): number | undefined {
+  const endpoint = provider.kind === 'openai-compatible' ? modelOutputEndpoint(provider.baseUrl) : undefined
+  const entries = provider.kind === 'anthropic' ? limits.anthropic : endpoint === undefined ? undefined : limits.compatible[endpoint]
+  const id = provider.modelId.trim()
+  return entries && Object.hasOwn(entries, id) ? entries[id] : undefined
+}
 export const isKeyless = (provider: ProviderSettings): boolean => provider.kind === 'openai-compatible' && provider.authMode === 'none'
 export function isThinkingControlForProvider(control: ThinkingControl, kind: ProviderSettings['kind']): boolean {
   return kind === 'anthropic'

@@ -1,43 +1,58 @@
 import { useState } from 'react'
-import { Copy, Plus, Trash2 } from 'lucide-react'
+import { Copy, Plus, Search, Trash2 } from 'lucide-react'
 import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
-import type { GlobalConfiguration, GlobalConnection, GlobalModelProfile } from '@chatsupi/core/configuration'
-import type { AvailableModel, ThinkingLevel } from '@chatsupi/core/model'
+import { connectionProvider, type GlobalConfiguration, type GlobalConnection, type GlobalModelProfile } from '@chatsupi/core/configuration'
+import { thinkingCapabilityForControl, unknownModelOutputTokens, type AvailableModel, type ThinkingLevel } from '@chatsupi/core/model'
 import { Button } from '../components/ui/button'
 import { useConfirm } from '../components/ui/confirm-dialog'
 import { ModelCapabilitiesEditor } from './ModelCapabilitiesEditor'
 import { ModelOptions } from './ModelOptions'
-import { fallbackThinkingLevels, resolveDraftThinking, thinkingCapabilitySummary, thinkingLevelLabel } from './thinking'
+import { outputTokenPresets, type useModelOutputDefaults } from './model-output-defaults'
+import { thinkingLevelLabel } from './thinking'
+import { ModelThinkingSettings } from './ModelThinkingSettings'
 
-export function ProviderModels({ state, config, change, keys, changeKey, save, act, showConnection }: {
-  state: ChatState; config: GlobalConfiguration; change: (config: GlobalConfiguration) => void
+const outputOptions = outputTokenPresets.map((value) => <option key={value} value={value}>{value / 1024}K</option>)
+
+export function ProviderModels({ state, config, outputs, keys, changeKey, save, act, showConnection, initialConnectionId }: {
+  state: ChatState; config: GlobalConfiguration; outputs: ReturnType<typeof useModelOutputDefaults>
   keys: Record<string, string>; changeKey: (id: string, key: string) => void
-  save: (command: ChatCommand) => Promise<void>; act: (action: () => Promise<void>) => Promise<void>; showConnection?: boolean
+  save: (command: ChatCommand) => Promise<void>; act: (action: () => Promise<void>) => Promise<void>; showConnection?: boolean; initialConnectionId?: string
 }) {
-  const [selected, setSelected] = useState(() => config.models.find((model) => model.id === state.session?.settings.modelProfileId)?.connectionId
+  const [selected, setSelected] = useState(() => (initialConnectionId && config.connections.some((item) => item.id === initialConnectionId) ? initialConnectionId : undefined)
+    ?? config.models.find((model) => model.id === state.session?.settings.modelProfileId)?.connectionId
     ?? config.models.find((model) => model.id === config.defaultModelProfileId)!.connectionId)
   const [catalog, setCatalog] = useState<{ connectionId: string; models: AvailableModel[] } | null>(null)
-  const [query, setQuery] = useState(''), [checked, setChecked] = useState<string[]>([]), [fetching, setFetching] = useState(false)
+  const [query, setQuery] = useState(''), [modelFilter, setModelFilter] = useState(''), [checked, setChecked] = useState<string[]>([]), [fetching, setFetching] = useState(false)
+  const [openParameters, setOpenParameters] = useState<Record<string, boolean>>({})
+  const [batchOutput, setBatchOutput] = useState(unknownModelOutputTokens)
   const { ask, confirmDialog } = useConfirm()
+  const { change } = outputs
   const connection = config.connections.find((item) => item.id === selected)
   const saved = state.global.connections.find((item) => item.id === selected)
   const connectionDirty = !saved || JSON.stringify(saved) !== JSON.stringify(connection)
   const models = config.models.filter((model) => model.connectionId === selected)
+  const filterWords = modelFilter.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean)
+  const visibleModels = filterWords.length
+    ? models.filter((model) => filterWords.every((word) => `${model.name} ${model.modelId}`.toLocaleLowerCase().includes(word)))
+    : models
   const known = new Set(models.map((model) => model.modelId))
   const available = catalog?.connectionId === selected ? catalog.models : null
   const filtered = available?.filter((model) => `${model.name} ${model.id}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
-  const choose = (id: string) => { setSelected(id); setCatalog(null); setChecked([]); setQuery('') }
+  const checkedIds = new Set(checked)
+  const selectedModels = available?.filter((model) => checkedIds.has(model.id) && !known.has(model.id)) ?? []
+  const hasUnknownOutput = selectedModels.some((model) => outputs.isUnknown({ connectionId: selected, modelId: model.id }))
+  const choose = (id: string) => { setSelected(id); setCatalog(null); setChecked([]); setQuery(''); setModelFilter(''); setBatchOutput(unknownModelOutputTokens) }
   const updateConnection = (changes: Partial<GlobalConnection>) => change({ ...config, connections: config.connections.map((item) => item.id === selected ? { ...item, ...changes } : item) })
   const updateModel = (id: string, changes: Partial<GlobalModelProfile>) => change({ ...config, models: config.models.map((model) => model.id === id ? { ...model, ...changes } : model) })
-  const addModels = (items: AvailableModel[]) => {
-    change({ ...config, models: [...config.models, ...items.map((model) => ({ id: crypto.randomUUID(), name: model.name, connectionId: selected, modelId: model.id, maxTokens: 8192, temperature: null }))] })
+  const addModels = (items: AvailableModel[], unknownTokens?: number) => act(async () => {
+    await outputs.addModels(items, selected, unknownTokens)
     setChecked([])
-  }
+  })
   const fetchModels = async () => {
     setFetching(true)
     try {
       await act(async () => {
-        const models = await window.chatsupiChat.connectionModels(selected)
+        const [models] = await Promise.all([window.chatsupiChat.connectionModels(selected), outputs.loadLimits()])
         setCatalog({ connectionId: selected, models }); setChecked([]); setQuery('')
       })
     } finally { setFetching(false) }
@@ -47,6 +62,26 @@ export function ProviderModels({ state, config, change, keys, changeKey, save, a
     change({ ...config, connections: [...config.connections, { id, name: '新连接', kind: 'openai-compatible', baseUrl: 'http://127.0.0.1:8080/v1', authMode: 'api-key', allowInsecureHttp: false }] })
     choose(id)
   }
+  const removeConnection = async () => {
+    if (!connection || models.length || config.connections.length === 1) return
+    if (saved && !await ask({
+      title: '删除模型连接？',
+      description: `确定删除连接“${connection.name || '未命名连接'}”吗？`,
+      impact: '保存全局设置后生效；关联凭据不会用于其他连接。',
+      confirmLabel: '删除连接',
+      destructiveIcon: true,
+    })) return
+    change({ ...config, connections: config.connections.filter((item) => item.id !== selected) })
+    changeKey(selected, '')
+    choose(config.connections.find((item) => item.id !== selected)!.id)
+  }
+  const connectionStatus = connectionDirty
+    ? { text: '未保存', tone: 'is-accent' }
+    : connection?.authMode === 'none'
+      ? { text: '无需鉴权', tone: 'is-muted' }
+      : state.connectionCredentials[selected]
+        ? { text: 'Key 已保存', tone: 'is-success' }
+        : { text: '未配置 Key', tone: 'is-warning' }
   return <>
     <label>新会话默认模型<select value={config.defaultModelProfileId} onChange={(event) => change({ ...config, defaultModelProfileId: event.target.value })}><ModelOptions config={config} /></select></label>
     <div className="provider-workbench">
@@ -59,10 +94,15 @@ export function ProviderModels({ state, config, change, keys, changeKey, save, a
       {connection && <div className="provider-editor" key={connection.id}>
         <header className="provider-heading"><h3>{connection.name || '新连接'}</h3><p className="hint">{connection.kind === 'anthropic' ? 'Anthropic 官方接口' : connection.baseUrl}</p></header>
         <details className="provider-connection" open={showConnection || !saved}>
-          <summary>连接与凭据<span>{connectionDirty ? '未保存' : connection.authMode === 'none' ? '无需鉴权' : state.connectionCredentials[selected] ? 'Key 已保存' : '未配置 Key'}</span></summary>
+          <summary className="provider-connection-summary">
+            <span>连接与凭据</span>
+            <span className={`settings-status-pill ${connectionStatus.tone}`}>{connectionStatus.text}</span>
+          </summary>
           <div className="grid gap-3 pt-3">
-            <label>连接名称<input value={connection.name} onChange={(event) => updateConnection({ name: event.target.value })} /></label>
-            <label>接入方式<select disabled={!!saved} value={connection.kind} onChange={(event) => change({ ...config, connections: config.connections.map((item) => item.id !== selected ? item : event.target.value === 'anthropic' ? { id: item.id, name: item.name, kind: 'anthropic' } : { id: item.id, name: item.name, kind: 'openai-compatible', baseUrl: 'http://127.0.0.1:8080/v1', authMode: 'api-key', allowInsecureHttp: false }) })}><option value="anthropic">Anthropic</option><option value="openai-compatible">OpenAI 兼容接口</option></select></label>
+            <div className="settings-field-grid">
+              <label>连接名称<input value={connection.name} onChange={(event) => updateConnection({ name: event.target.value })} /></label>
+              <label>接入方式<select disabled={!!saved} value={connection.kind} onChange={(event) => change({ ...config, connections: config.connections.map((item) => item.id !== selected ? item : event.target.value === 'anthropic' ? { id: item.id, name: item.name, kind: 'anthropic' } : { id: item.id, name: item.name, kind: 'openai-compatible', baseUrl: 'http://127.0.0.1:8080/v1', authMode: 'api-key', allowInsecureHttp: false }) })}><option value="anthropic">Anthropic</option><option value="openai-compatible">OpenAI 兼容接口</option></select></label>
+            </div>
             {connection.kind === 'openai-compatible' && <>
               <label>接口地址<input disabled={!!saved} value={connection.baseUrl ?? ''} onChange={(event) => updateConnection({ baseUrl: event.target.value })} /></label>
               <label className="check-label"><input type="checkbox" checked={connection.authMode === 'none'} onChange={(event) => { updateConnection({ authMode: event.target.checked ? 'none' : 'api-key' }); if (event.target.checked) changeKey(selected, '') }} />此接口不需要 API Key</label>
@@ -85,14 +125,12 @@ export function ProviderModels({ state, config, change, keys, changeKey, save, a
               </div>
               <p className="hint">凭据独立加密保存，同一连接下的模型共用。Key 不写入配置 JSON。</p>
             </>}
-            <button type="button" className="text-button danger-button justify-self-start" disabled={!!models.length || config.connections.length === 1} onClick={() => {
-              change({ ...config, connections: config.connections.filter((item) => item.id !== selected) }); changeKey(selected, ''); choose(config.connections.find((item) => item.id !== selected)!.id)
-            }}>删除连接{models.length ? '（请先移除关联模型）' : ''}</button>
+            <button type="button" className="text-button danger-button justify-self-start" disabled={!!models.length || config.connections.length === 1} onClick={() => void removeConnection()}>删除连接{models.length ? '（请先移除关联模型）' : ''}</button>
           </div>
         </details>
         <div className="provider-model-actions">
           <h4>模型配置 <span>{models.length}</span></h4>
-          <Button className="secondary-button" onClick={() => addModels([{ id: '', name: '新模型配置' }])}><Plus size={13} aria-hidden="true" />手动添加模型</Button>
+          <Button className="secondary-button" onClick={() => void addModels([{ id: '', name: '新模型配置' }])}><Plus size={13} aria-hidden="true" />手动添加模型</Button>
           <Button className="secondary-button" disabled={connectionDirty || !!keys[selected]?.trim() || (connection.authMode !== 'none' && !state.connectionCredentials[selected])} onClick={() => void fetchModels()}>{fetching ? '正在获取…' : '获取模型列表'}</Button>
         </div>
         {connectionDirty && <p className="hint mb-3">可填写 Key 后点击“保存并继续”，再获取模型列表。</p>}
@@ -100,57 +138,80 @@ export function ProviderModels({ state, config, change, keys, changeKey, save, a
         {available && <section className="available-models" aria-label="可用模型">
           <label>筛选可用模型<input type="search" value={query} placeholder="模型名称或 ID" onChange={(event) => setQuery(event.target.value)} /></label>
           <div className="available-model-list">{filtered!.map((model) => <label className="check-label" key={model.id}>
-            <input type="checkbox" disabled={known.has(model.id)} checked={known.has(model.id) || checked.includes(model.id)} onChange={(event) => setChecked(event.target.checked ? [...checked, model.id] : checked.filter((id) => id !== model.id))} />
+            <input type="checkbox" disabled={known.has(model.id)} checked={known.has(model.id) || checkedIds.has(model.id)} onChange={(event) => setChecked(event.target.checked ? [...checked, model.id] : checked.filter((id) => id !== model.id))} />
             <span><strong>{model.name}</strong>{model.name !== model.id && <span>{model.id}</span>}</span>{known.has(model.id) && <small>已添加</small>}
           </label>)}</div>
           {!filtered!.length && <p className="hint py-3">{available.length ? '没有匹配的模型。' : '接口未返回可用模型，可手动添加模型 ID。'}</p>}
-          <div className="flex flex-wrap items-center gap-3 mt-3">
+          <div className="available-model-footer">
             <button type="button" className="text-button" disabled={!filtered!.some((model) => !known.has(model.id))} onClick={() => setChecked([...new Set([...checked, ...filtered!.filter((model) => !known.has(model.id)).map((model) => model.id)])])}>全选筛选结果</button>
-            <Button disabled={!checked.length} onClick={() => addModels(available.filter((model) => checked.includes(model.id) && !known.has(model.id)))}>添加所选模型{checked.length ? ` (${checked.length})` : ''}</Button>
+            <div className="available-model-import">
+              {hasUnknownOutput && <label className="available-model-output">
+                上限未知时
+                <select aria-label="上限未知时的最大输出" value={batchOutput} onChange={(event) => setBatchOutput(Number(event.target.value))}>{outputOptions}</select>
+              </label>}
+              <Button type="button" className="available-model-add" disabled={!selectedModels.length} onClick={() => void addModels(selectedModels, hasUnknownOutput ? batchOutput : undefined)}>添加所选模型{selectedModels.length ? ` (${selectedModels.length})` : ''}</Button>
+            </div>
           </div>
         </section>}
-        <div className="provider-model-list">{models.map((model) => {
+        {(models.length >= 6 || modelFilter.length > 0) && <label className="settings-inline-search">
+          <Search size={13} aria-hidden="true" />
+          <input type="search" aria-label="筛选已配模型" placeholder="按名称或模型 ID 筛选已配模型…" value={modelFilter} onChange={(event) => setModelFilter(event.target.value)} />
+        </label>}
+        <div className="provider-model-list">{visibleModels.map((model) => {
           const savedModel = state.global.models.find((item) => item.id === model.id)
           const savedConnection = savedModel ? state.global.connections.find((item) => item.id === savedModel.connectionId) : undefined
           const matchesSavedTarget = !!savedModel && savedModel.modelId === model.modelId && savedModel.connectionId === model.connectionId
             && savedConnection?.kind === connection.kind && savedConnection?.baseUrl === connection.baseUrl
-          const draftThinking = resolveDraftThinking(state.modelThinking[model.id], model.capabilities?.thinkingControl, connection.kind, matchesSavedTarget)
-          const thinkingMode = draftThinking?.mode ?? 'levels'
-          const availableLevels = draftThinking ? draftThinking.levels : [...fallbackThinkingLevels()]
-          const unsupportedSelected = model.thinkingLevel !== undefined && !availableLevels.includes(model.thinkingLevel)
-          const thinkingDisabled = draftThinking !== null && !draftThinking.supported && model.thinkingLevel === undefined
-          const updateThinking = (value: string) => {
+          const manualControl = model.capabilities?.thinkingControl
+          const thinkingMode = manualControl === undefined
+            ? (matchesSavedTarget && savedModel.capabilities?.thinkingControl === undefined ? state.modelThinking[model.id]?.mode : undefined)
+            : thinkingCapabilityForControl(manualControl).mode
+          const updateThinking = (level: ThinkingLevel | undefined) => {
             const next = { ...model }
-            if (value === '') delete next.thinkingLevel
-            else next.thinkingLevel = value as ThinkingLevel
+            if (level === undefined) delete next.thinkingLevel
+            else next.thinkingLevel = level
             change({ ...config, models: config.models.map((item) => item.id === model.id ? next : item) })
           }
+          const paramSummary = [
+            `${model.maxTokens} Token`,
+            model.temperature === null ? 'Temp 默认' : `Temp ${model.temperature}`,
+            ...(model.thinkingLevel ? [`思考：${thinkingLevelLabel(model.thinkingLevel, thinkingMode)}`] : []),
+          ].join(' · ')
           return <section className="model-profile" key={model.id} aria-label={`模型配置 ${model.name}`}>
           <div className="model-profile-fields">
             <label>模型配置名称<input value={model.name} onChange={(event) => updateModel(model.id, { name: event.target.value })} /></label>
             <label>供应商模型 ID<input value={model.modelId} onChange={(event) => updateModel(model.id, { modelId: event.target.value })} /></label>
           </div>
-          <details className="model-parameters">
-            <summary>生成参数与模型能力</summary>
+          <details className="model-parameters" open={openParameters[model.id] === true} onToggle={(event) => {
+            const open = event.currentTarget.open
+            setOpenParameters((current) => (current[model.id] === true) === open ? current : { ...current, [model.id]: open })
+          }}>
+            <summary className="model-parameters-head">
+              <span>生成参数与模型能力</span>
+              <span className="model-parameters-summary">{paramSummary}</span>
+            </summary>
             <div className="grid gap-3 pt-3">
-              <label>最大输出 Token<input type="number" min={1} step={1} value={model.maxTokens} onChange={(event) => updateModel(model.id, { maxTokens: Number(event.target.value) })} /></label>
-              <label>Temperature（留空使用供应商默认）<input type="number" step="any" value={model.temperature ?? ''} onChange={(event) => updateModel(model.id, { temperature: event.target.value === '' ? null : Number(event.target.value) })} /></label>
-              <label>默认思考强度（留空跟随服务端默认）<select disabled={thinkingDisabled} value={model.thinkingLevel ?? ''} onChange={(event) => updateThinking(event.target.value)}>
-                <option value="">跟随服务端默认</option>
-                {unsupportedSelected && <option value={model.thinkingLevel}>{thinkingLevelLabel(model.thinkingLevel!, thinkingMode)}（当前协议不支持）</option>}
-                {availableLevels.map((level) => <option key={level} value={level}>{thinkingLevelLabel(level, thinkingMode)}</option>)}
-              </select></label>
-              <p className="hint">{draftThinking ? thinkingCapabilitySummary(draftThinking) : '保存后自动匹配该模型的思考协议；使用 llama.cpp 或特定平台格式时，可在下方「模型能力」中手动指定。'}{connection.kind === 'anthropic' && model.thinkingLevel && model.thinkingLevel !== 'off' && model.temperature !== null ? ' Anthropic 开启思考时须留空 Temperature。' : ''}</p>
-              <ModelCapabilitiesEditor value={model.capabilities} providerKind={connection.kind} change={(capabilities) => updateModel(model.id, { capabilities })} />
+              <div className="settings-field-grid">
+                <label>最大输出 Token<input type="number" min={1} step={1} value={model.maxTokens} onChange={(event) => outputs.setMaxTokens(model.id, Number(event.target.value))} /></label>
+                <label>Temperature（留空使用供应商默认）<input type="number" step="any" value={model.temperature ?? ''} onChange={(event) => updateModel(model.id, { temperature: event.target.value === '' ? null : Number(event.target.value) })} /></label>
+              </div>
+              {!savedModel && outputs.isUnknown(model) && <label>最大输出 Token 快选<select value={outputTokenPresets.includes(model.maxTokens) ? model.maxTokens : ''} onChange={(event) => outputs.setMaxTokens(model.id, Number(event.target.value))}>
+                <option value="" disabled>自定义</option>{outputOptions}
+              </select></label>}
+              {openParameters[model.id] && <ModelThinkingSettings provider={connectionProvider(connection, model.modelId)}
+                capabilities={model.capabilities} level={model.thinkingLevel} temperature={model.temperature}
+                changeCapabilities={(capabilities) => updateModel(model.id, { capabilities })} changeLevel={updateThinking} />}
+              <ModelCapabilitiesEditor value={model.capabilities} change={(capabilities) => updateModel(model.id, { capabilities })} />
               <label>使用连接<select value={model.connectionId} onChange={(event) => updateModel(model.id, { connectionId: event.target.value })}>{config.connections.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
             </div>
           </details>
           <div className="model-profile-actions">
-            {config.defaultModelProfileId === model.id && <span className="hint">新会话默认</span>}
+            {config.defaultModelProfileId === model.id && <span className="settings-status-pill is-accent">新会话默认</span>}
             <button type="button" className="text-button" onClick={() => change({ ...config, models: [...config.models, { ...structuredClone(model), id: crypto.randomUUID(), name: `${model.name.slice(0, 115)} 副本` }] })}><Copy size={12} aria-hidden="true" />复制配置</button>
             <button type="button" className="text-button danger-button" disabled={config.defaultModelProfileId === model.id} onClick={() => change({ ...config, models: config.models.filter((item) => item.id !== model.id) })}><Trash2 size={12} aria-hidden="true" />删除模型配置</button>
           </div>
         </section>})}</div>
+        {models.length > 0 && visibleModels.length === 0 && <p className="hint py-3">没有匹配的模型配置。<button type="button" className="text-button ml-1" onClick={() => setModelFilter('')}>清空筛选</button></p>}
         {!models.length && <p className="hint py-4">此连接还没有模型。获取列表批量添加，或手动填写模型 ID。</p>}
       </div>}
     </div>

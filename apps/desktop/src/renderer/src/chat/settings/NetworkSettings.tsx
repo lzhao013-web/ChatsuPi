@@ -5,6 +5,11 @@ import { Button } from '../../components/ui/button'
 import { useConfirm } from '../../components/ui/confirm-dialog'
 import type { ModuleSettingsProps } from './ModuleSettings'
 
+const providers: { id: SearchProvider; label: string; subtitle: string }[] = [
+  { id: 'tavily', label: 'Tavily', subtitle: '通用网页搜索官方接口' },
+  { id: 'exa', label: 'Exa', subtitle: '语义检索官方接口' },
+]
+
 export function NetworkSettings({ state, save, act, markDirty }: ModuleSettingsProps) {
   const [provider, setProvider] = useState<SearchProvider>('tavily')
   const [key, setKey] = useState('')
@@ -39,8 +44,21 @@ export function NetworkSettings({ state, save, act, markDirty }: ModuleSettingsP
     <section className="settings-section" aria-label="搜索服务凭据">
       <div className="settings-section-heading"><KeyRound size={17} aria-hidden="true" /><h4>搜索服务</h4><span className="settings-tag">独立保存</span></div>
       <p className="settings-description">凭据供所有会话共用，不写入普通配置。</p>
+      <div className="search-provider-cards" role="group" aria-label="搜索服务状态概览">
+        {providers.map((item) => {
+          const configured = state.searchCredentials[item.id]
+          const active = provider === item.id
+          return <button key={item.id} type="button" className={`search-provider-card ${active ? 'is-active' : ''}`} aria-pressed={active} onClick={() => void switchProvider(item.id)}>
+            <div className="search-provider-card-head">
+              <strong>{item.label}</strong>
+              <span className={`settings-status-pill ${configured ? 'is-success' : 'is-muted'}`}>{configured ? '已配置' : '未配置'}</span>
+            </div>
+            <span className="hint">{item.subtitle}</span>
+          </button>
+        })}
+      </div>
       <label>搜索服务<select value={provider} onChange={(event) => void switchProvider(event.target.value as SearchProvider)}><option value="tavily">Tavily</option><option value="exa">Exa</option></select></label>
-      <div className="credential-status"><strong>{provider === 'tavily' ? 'Tavily' : 'Exa'}</strong><span>{state.searchCredentials[provider] ? '已加密保存，不回传明文' : '尚未配置'}</span></div>
+      <div className="credential-status"><strong>{provider === 'tavily' ? 'Tavily' : 'Exa'}</strong><span className={`settings-status-pill ${state.searchCredentials[provider] ? 'is-success' : 'is-muted'}`}>{state.searchCredentials[provider] ? '已加密保存，不回传明文' : '尚未配置'}</span></div>
       <label>搜索 API Key<input type="password" autoComplete="off" value={key} placeholder={state.searchCredentials[provider] ? '输入新 Key 以替换已保存凭据' : '输入 API Key'} onChange={(event) => updateKey(event.target.value)} /></label>
       <div className="settings-inline-actions"><Button type="button" disabled={!key.trim()} onClick={() => void saveKey(key)}>保存搜索 Key</Button><button type="button" className="text-button danger-button" disabled={!state.searchCredentials[provider]} onClick={() => void removeKey()}>删除已保存 Key</button></div>
     </section>

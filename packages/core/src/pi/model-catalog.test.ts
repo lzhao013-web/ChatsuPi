@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { resolveContextWindow, resolveThinkingCapability } from './model-catalog'
+import { modelOutputLimits, resolveContextWindow, resolveThinkingCapability } from './model-catalog'
+import { modelOutputLimit } from '../contracts/model'
 import { resolveChatModel } from './models'
 import type { ModelSettings } from '../contracts/model'
 
@@ -8,6 +9,16 @@ const settings = (baseUrl: string, modelId: string): ModelSettings => ({
 })
 
 describe('使用连接和模型 ID 自动解析 Pi 目录，不增加目录关联配置', () => {
+  it('新模型按当前连接的精确地址和模型 ID 识别输出上限，不把同名目录值用于中转', () => {
+    expect(modelOutputLimit(modelOutputLimits, { kind: 'anthropic', modelId: 'claude-fable-5' })).toBe(128000)
+    expect(modelOutputLimit(modelOutputLimits, settings('https://api.openai.com/v1/', 'gpt-4o').provider)).toBe(16384)
+    expect(modelOutputLimit(modelOutputLimits, settings('https://api.openai.com/v1', 'gpt-5').provider)).toBe(128000)
+    expect(modelOutputLimit(modelOutputLimits, settings('https://proxy.example/v1', 'gpt-4o').provider)).toBeUndefined()
+    expect(modelOutputLimit(modelOutputLimits, settings('https://api.openai.com/v1/proxy', 'gpt-4o').provider)).toBeUndefined()
+    expect(modelOutputLimit(modelOutputLimits, settings('https://api.openai.com/v1', 'constructor').provider)).toBeUndefined()
+    expect(modelOutputLimit(modelOutputLimits, settings('https://api.openai.com/v1', 'my-gpt-4o').provider)).toBeUndefined()
+  })
+
   it('按接口确定平台，同一个 GPT-5 ID 使用该平台的窗口', () => {
     expect(resolveContextWindow(settings('https://api.openai.com/v1/', 'gpt-5'))).toEqual({ contextWindow: 400000, source: 'pi-endpoint' })
     expect(resolveContextWindow(settings('https://openrouter.ai/api/v1/', 'anthropic/claude-sonnet-4.5'))).toEqual({ contextWindow: 1000000, source: 'pi-endpoint' })

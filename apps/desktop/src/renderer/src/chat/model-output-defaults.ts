@@ -1,0 +1,50 @@
+import { useState } from 'react'
+import { connectionProvider, type GlobalConfiguration, type GlobalModelProfile } from '@chatsupi/core/configuration'
+import { modelOutputLimit, unknownModelOutputTokens, type AvailableModel, type ModelOutputLimits } from '@chatsupi/core/model'
+
+export const outputTokenPresets = [8_192, 16_384, 32_768, 65_536]
+
+type OutputTarget = Pick<GlobalModelProfile, 'connectionId' | 'modelId' | 'capabilities'>
+
+function outputLimit(limits: ModelOutputLimits, model: OutputTarget, connections: GlobalConfiguration['connections']) {
+  const connection = connections.find((item) => item.id === model.connectionId)!
+  return model.capabilities?.maxOutputTokens ?? modelOutputLimit(limits, connectionProvider(connection, model.modelId))
+}
+
+export function useModelOutputDefaults(config: GlobalConfiguration, setConfig: (config: GlobalConfiguration) => void) {
+  const [catalog, setCatalog] = useState<ModelOutputLimits | null>(null)
+  const [automatic, setAutomatic] = useState(new Set<string>())
+
+  const loadLimits = async () => {
+    if (catalog !== null) return catalog
+    const limits = await window.chatsupiChat.modelOutputLimits()
+    setCatalog(limits)
+    return limits
+  }
+
+  const apply = (next: GlobalConfiguration, ids: Set<string>, limits: ModelOutputLimits) => {
+    setConfig({ ...next, models: next.models.map((model) => ids.has(model.id)
+      ? { ...model, maxTokens: outputLimit(limits, model, next.connections) ?? unknownModelOutputTokens } : model) })
+  }
+  return {
+    change: (next: GlobalConfiguration) => catalog ? apply(next, automatic, catalog) : setConfig(next),
+    loadLimits,
+    addModels: async (items: AvailableModel[], connectionId: string, unknownTokens = unknownModelOutputTokens) => {
+      const limits = await loadLimits()
+      const ids = new Set(automatic)
+      const added = items.map(({ id: modelId, name }): GlobalModelProfile => {
+        const model = { id: crypto.randomUUID(), name, connectionId, modelId, maxTokens: unknownTokens, temperature: null }
+        if (unknownTokens === unknownModelOutputTokens || outputLimit(limits, model, config.connections) !== undefined) ids.add(model.id)
+        return model
+      })
+      setAutomatic(ids)
+      apply({ ...config, models: [...config.models, ...added] }, ids, limits)
+    },
+    setMaxTokens: (id: string, maxTokens: number) => {
+      setAutomatic((ids) => new Set([...ids].filter((item) => item !== id)))
+      setConfig({ ...config, models: config.models.map((model) => model.id === id ? { ...model, maxTokens } : model) })
+    },
+    isUnknown: (model: OutputTarget) => model.modelId.trim() !== '' && catalog !== null && outputLimit(catalog, model, config.connections) === undefined,
+    markSaved: () => setAutomatic(new Set()),
+  }
+}

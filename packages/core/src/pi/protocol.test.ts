@@ -160,6 +160,17 @@ describe('真实协议序列化', () => {
     const ctOff = await capture({ ...localBase, capabilities: { thinkingControl: 'chat-template' }, thinkingLevel: 'off' })
     expect(ctOff.body.chat_template_kwargs).toEqual({ enable_thinking: false, preserve_thinking: true })
 
+    const custom = { ...localBase, capabilities: { thinkingControl: 'chat-template' as const, chatTemplateThinking: {
+      field: 'reasoning_mode', on: 'enabled', fixed: [{ field: 'keep_trace', value: false }],
+    } } }
+    const customOn = await capture({ ...custom, thinkingLevel: 'high' })
+    expect(customOn.body.chat_template_kwargs).toEqual({ reasoning_mode: 'enabled', keep_trace: false })
+    expect(customOn.snapshot.chat_template_kwargs).toEqual(customOn.body.chat_template_kwargs)
+    expect(customOn.body.reasoning_effort).toBeUndefined()
+    expect((await capture({ ...custom, thinkingLevel: 'off' })).body.chat_template_kwargs).toEqual({ keep_trace: false })
+    expect((await capture({ ...custom, thinkingLevel: 'off', capabilities: { ...custom.capabilities, chatTemplateThinking: { field: 'reasoning_mode', on: 1, fixed: [] } } })).body.chat_template_kwargs).toBeUndefined()
+    expect((await capture(custom)).body.chat_template_kwargs).toBeUndefined()
+
     // 3. 通义 Token Plan CN：分档与开关
     const qwenEffort = await capture({ provider: { kind: 'openai-compatible', baseUrl: 'https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1', modelId: 'qwen3.8-max' }, maxTokens: 1024, temperature: null, thinkingLevel: 'xhigh' })
     expect(qwenEffort.body.enable_thinking).toBe(true)

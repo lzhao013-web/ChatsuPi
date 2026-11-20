@@ -1,6 +1,5 @@
 import {
-  anthropicThinkingControls, compatibleThinkingControls, isThinkingControlForProvider,
-  thinkingCapabilityForControl, thinkingLevels,
+  anthropicThinkingControls, compatibleThinkingControls,
   type ProviderSettings, type SessionThinkingLevel, type SessionThinkingState,
   type ThinkingCapabilityInfo, type ThinkingControl, type ThinkingLevel,
 } from '@chatsupi/core/model'
@@ -28,7 +27,7 @@ const compactLevelLabels: Record<ThinkingLevel, string> = {
 export const thinkingControlLabels: Record<ThinkingControl, string> = {
   none: '不支持思考控制',
   openai: 'OpenAI 标准（reasoning_effort，分档）',
-  'chat-template': 'Chat Template 开关（llama.cpp / vLLM）',
+  'chat-template': '聊天模板开关（llama.cpp / vLLM）',
   qwen: '通义 / 百炼开关（enable_thinking）',
   'qwen-effort': '通义 / 百炼分档（enable_thinking + reasoning_effort）',
   deepseek: 'DeepSeek / MiMo 开关（thinking.type）',
@@ -44,7 +43,7 @@ const shortProtocolLabels: Record<ThinkingCapabilityInfo['protocol'], string> = 
   none: '不支持思考控制',
   'auto-openai': 'OpenAI reasoning_effort（默认兼容）',
   openai: 'OpenAI reasoning_effort',
-  'chat-template': 'Chat Template（llama.cpp / vLLM）',
+  'chat-template': '聊天模板开关',
   qwen: '通义 / 百炼开关',
   'qwen-effort': '通义 / 百炼分档',
   deepseek: 'DeepSeek / MiMo 开关',
@@ -57,9 +56,9 @@ const shortProtocolLabels: Record<ThinkingCapabilityInfo['protocol'], string> = 
 }
 
 const sourceLabels: Record<ThinkingCapabilityInfo['source'], string> = {
-  manual: '手动协议',
-  'pi-endpoint': 'Pi 目录自动识别',
-  custom: '自定义兼容默认',
+  manual: '手动指定',
+  'pi-endpoint': 'Pi 目录已匹配',
+  custom: '未匹配到协议',
 }
 
 export function controlsForProvider(kind: ProviderSettings['kind']): readonly ThinkingControl[] {
@@ -83,36 +82,17 @@ export function thinkingDefaultSummary(level: ThinkingLevel | null, mode: Thinki
 
 export function thinkingCapabilitySummary(info: ThinkingCapabilityInfo): string {
   const origin = sourceLabels[info.source]
+  if (info.source === 'custom') return info.supported
+    ? '未匹配到协议。暂按 OpenAI reasoning_effort 处理，未验证接口支持。'
+    : '未匹配到协议，无法确认此模型是否支持思考控制。'
   if (!info.supported) return `${origin} · ${shortProtocolLabels[info.protocol]}`
   const levels = info.levels.map((level) => thinkingLevelLabel(level, info.mode)).join(' / ')
   return `${origin} · ${shortProtocolLabels[info.protocol]}（${levels}）`
 }
 
-export function thinkingCapabilityShortMeta(info: ThinkingCapabilityInfo): string {
-  return `${sourceLabels[info.source]} · ${shortProtocolLabels[info.protocol]}`
-}
-
-export function resolveDraftThinking(
-  saved: ThinkingCapabilityInfo | undefined,
-  control: ThinkingControl | undefined,
-  providerKind: ProviderSettings['kind'],
-  matchesSavedTarget: boolean,
-): ThinkingCapabilityInfo | null {
-  if (control !== undefined) {
-    if (!isThinkingControlForProvider(control, providerKind)) return null
-    return thinkingCapabilityForControl(control)
-  }
-  if (matchesSavedTarget && saved) return saved
-  return null
-}
-
-export function fallbackThinkingLevels(): readonly ThinkingLevel[] {
-  return thinkingLevels
-}
-
 export function showComposerThinking(thinking: SessionThinkingState | null): boolean {
   if (!thinking) return false
-  return (thinking.capability.supported && thinking.capability.source !== 'custom')
+  return thinking.capability.supported
     || thinking.modelDefault !== null
     || thinking.sessionOverride !== null
     || thinking.issue !== null

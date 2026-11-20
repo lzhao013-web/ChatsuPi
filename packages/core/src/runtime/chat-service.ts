@@ -21,7 +21,7 @@ import { SessionTitles } from './session-titles'
 import { ToolStore } from '../storage/tool-store'
 import { resolveTools } from './tools'
 import type { SearchProvider } from '../contracts/tools'
-import { resolveSessionSettings, connectionProvider, type SessionSettings, type GlobalConfiguration } from '../contracts/configuration'
+import { resolveSessionSettings, connectionProvider, sessionThinkingOverride, type SessionSettings, type GlobalConfiguration } from '../contracts/configuration'
 import type { ConfigFiles } from '../storage/config-files'
 
 interface Dependencies {
@@ -88,7 +88,7 @@ export class ChatService {
     const sessionThinking = session && resolved ? {
       capability: modelThinking[resolved.profile.id] ?? resolveThinkingCapability(resolved.model),
       modelDefault: resolved.profile.thinkingLevel ?? null,
-      sessionOverride: session.settings.thinkingLevel ?? null,
+      sessionOverride: sessionThinkingOverride(session.settings) ?? null,
       effective: resolved.model.thinkingLevel ?? null,
       issue: thinkingIssue(resolved.model),
     } : null
@@ -246,25 +246,37 @@ export class ChatService {
       case 'session.settings': {
         const session = this.session(command.sessionId, command.version)
         this.assertIdle(session.id)
-        const resolved = resolveSessionSettings(global, command.settings)
-        const changedThinking = command.settings.thinkingLevel !== session.settings.thinkingLevel
-        const sameModel = command.settings.modelProfileId === session.settings.modelProfileId
-        if ((sameModel || changedThinking) && command.settings.thinkingLevel !== undefined) {
+        const validModelIds = new Set(global.models.map((item) => item.id))
+        const filteredLevels = command.settings.thinkingLevels
+          ? Object.fromEntries(Object.entries(command.settings.thinkingLevels).filter(([modelId]) => validModelIds.has(modelId)))
+          : undefined
+        const nextSettings: SessionSettings = {
+          modelProfileId: command.settings.modelProfileId,
+          userPersonaId: command.settings.userPersonaId,
+          workspaceDirectory: command.settings.workspaceDirectory,
+          ...(filteredLevels && Object.keys(filteredLevels).length > 0 ? { thinkingLevels: filteredLevels } : {}),
+        }
+        const resolved = resolveSessionSettings(global, nextSettings)
+        const prevOverride = sessionThinkingOverride(session.settings, nextSettings.modelProfileId)
+        const nextOverride = sessionThinkingOverride(nextSettings)
+        const changedThinking = nextOverride !== prevOverride
+        const sameModel = nextSettings.modelProfileId === session.settings.modelProfileId
+        if ((sameModel || changedThinking) && nextOverride !== undefined) {
           const issue = thinkingIssue(resolved.model)
           if (issue) throw new Error(issue)
         }
-        const directory = command.settings.workspaceDirectory
+        const directory = nextSettings.workspaceDirectory
         if (directory && directory !== session.settings.workspaceDirectory && (!isAbsolute(directory) || resolve(directory) === parse(resolve(directory)).root)) throw new Error('会话工作目录必须是本机绝对目录，不能授权整个磁盘')
         this.store.transaction(() => {
-          if (session.settings.workspaceDirectory !== command.settings.workspaceDirectory) {
-            const before = forSession(session), after = forSession({ ...session, settings: command.settings })
+          if (session.settings.workspaceDirectory !== nextSettings.workspaceDirectory) {
+            const before = forSession(session), after = forSession({ ...session, settings: nextSettings })
             for (const instance of this.store.entity(session.entityId).instances) {
               const oldKeys = before.tools(instance).map((tool) => tool.info.key)
               const newKeys = after.tools(instance).map((tool) => tool.info.key)
               if (!sameIds(oldKeys, newKeys)) this.tools.revoke(session.id, instance.instanceId)
             }
           }
-          session.settings = command.settings
+          session.settings = nextSettings
           this.store.saveSession(session)
         })
         break

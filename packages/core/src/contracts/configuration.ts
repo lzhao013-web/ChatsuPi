@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { globalAppearanceSchema } from './appearance'
-import { modelSettingsSchema, providerSchema, sessionThinkingLevelSchema, type ModelSettings, type ProviderSettings } from './model'
+import { modelSettingsSchema, providerSchema, sessionThinkingLevelSchema, type ModelSettings, type ProviderSettings, type SessionThinkingLevel } from './model'
 
 const id = z.uuid()
 const name = z.string().trim().min(1).max(120)
@@ -40,12 +40,56 @@ export const globalConfigurationSchema = z.object({
   for (const model of value.models) if (!value.connections.some((connection) => connection.id === model.connectionId)) ctx.addIssue({ code: 'custom', message: `模型 ${model.name} 引用的连接不存在` })
 })
 export type GlobalConfiguration = z.infer<typeof globalConfigurationSchema>
+export interface SessionSettings {
+  modelProfileId: string
+  userPersonaId: string | null
+  workspaceDirectory: string | null
+  thinkingLevels?: Record<string, SessionThinkingLevel>
+}
+export function normalizeSessionSettings(raw: {
+  modelProfileId: string
+  userPersonaId: string | null
+  workspaceDirectory: string | null
+  thinkingLevels?: Record<string, SessionThinkingLevel>
+  thinkingLevel?: SessionThinkingLevel
+}): SessionSettings {
+  const levels: Record<string, SessionThinkingLevel> = { ...raw.thinkingLevels }
+  // 兼容旧版单字段 thinkingLevel，迁移到当时的模型配置 ID 名下
+  if (raw.thinkingLevel !== undefined && levels[raw.modelProfileId] === undefined) levels[raw.modelProfileId] = raw.thinkingLevel
+  return {
+    modelProfileId: raw.modelProfileId,
+    userPersonaId: raw.userPersonaId,
+    workspaceDirectory: raw.workspaceDirectory,
+    ...(Object.keys(levels).length > 0 ? { thinkingLevels: levels } : {}),
+  }
+}
+export function sessionThinkingOverride(
+  settings: Pick<SessionSettings, 'modelProfileId' | 'thinkingLevels'>,
+  modelProfileId = settings.modelProfileId,
+): SessionThinkingLevel | undefined {
+  return settings.thinkingLevels?.[modelProfileId]
+}
+export function withSessionThinkingOverride(
+  settings: SessionSettings,
+  level: SessionThinkingLevel | undefined,
+  modelProfileId = settings.modelProfileId,
+): SessionSettings {
+  const levels: Record<string, SessionThinkingLevel> = { ...settings.thinkingLevels }
+  if (level === undefined) delete levels[modelProfileId]
+  else levels[modelProfileId] = level
+  return {
+    modelProfileId: settings.modelProfileId,
+    userPersonaId: settings.userPersonaId,
+    workspaceDirectory: settings.workspaceDirectory,
+    ...(Object.keys(levels).length > 0 ? { thinkingLevels: levels } : {}),
+  }
+}
 export const sessionSettingsSchema = z.object({
   modelProfileId: id, userPersonaId: id.nullable(),
   workspaceDirectory: z.string().trim().max(4096).nullable().transform((value) => value || null),
+  thinkingLevels: z.record(id, sessionThinkingLevelSchema).optional(),
   thinkingLevel: sessionThinkingLevelSchema.optional(),
-}).strict()
-export type SessionSettings = z.infer<typeof sessionSettingsSchema>
+}).strict().transform(normalizeSessionSettings)
 export interface ModuleSessionScope { userPersona: GlobalUserPersona | null; workspaceDirectory: string | null; sessionId?: string }
 export const emptyModuleScope: ModuleSessionScope = { userPersona: null, workspaceDirectory: null }
 export function connectionProvider(connection: Pick<GlobalConnection, 'kind' | 'baseUrl' | 'authMode' | 'allowInsecureHttp'>, modelId: string): ProviderSettings {
@@ -61,7 +105,8 @@ export function resolveSessionSettings(global: GlobalConfiguration, settings: Se
   const connection = global.connections.find((item) => item.id === model.connectionId)!
   const persona = settings.userPersonaId === null ? null : global.personas.find((item) => item.id === settings.userPersonaId)
   if (persona === undefined) throw new Error('会话引用的全局用户人设已不存在，请重新选择')
-  const thinkingLevel = settings.thinkingLevel === undefined ? model.thinkingLevel : settings.thinkingLevel === 'auto' ? undefined : settings.thinkingLevel
+  const override = sessionThinkingOverride(settings)
+  const thinkingLevel = override === undefined ? model.thinkingLevel : override === 'auto' ? undefined : override
   return {
     model: {
       provider: connectionProvider(connection, model.modelId), maxTokens: model.maxTokens, temperature: model.temperature,

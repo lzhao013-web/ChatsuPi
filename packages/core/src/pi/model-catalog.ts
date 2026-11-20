@@ -1,7 +1,7 @@
 import { getBuiltinModels, getBuiltinProviders } from '@earendil-works/pi-ai/providers/all'
 import { getSupportedThinkingLevels, type AnthropicMessagesCompat, type Api, type Model, type OpenAICompletionsCompat, type ThinkingLevelMap } from '@earendil-works/pi-ai'
 import {
-  thinkingCapabilityForControl, thinkingLevels,
+  modelOutputEndpoint, thinkingCapabilityForControl, thinkingLevels, type ModelOutputLimits,
   type ContextWindowInfo, type ModelSettings, type ProviderSettings, type ThinkingCapabilityInfo, type ThinkingControl, type ThinkingLevel,
 } from '../contracts/model'
 
@@ -26,6 +26,28 @@ const effortOnlyMap: ThinkingLevelMap = {
   minimal: 'minimal', low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max',
 }
 const models = getBuiltinProviders().flatMap(getBuiltinModels)
+// 只采用精确接口上的模型。目录条目若给出不同上限，不任选一个。
+function collectOutputLimits(): ModelOutputLimits {
+  const anthropic = new Map<string, number | null>()
+  const compatible = new Map<string, Map<string, number | null>>()
+  for (const model of models) {
+    let entries: Map<string, number | null>
+    if (model.provider === 'anthropic' && model.api === 'anthropic-messages') entries = anthropic
+    else if (model.api === 'openai-completions' || model.api === 'openai-responses') {
+      const endpoint = modelOutputEndpoint(model.baseUrl)
+      if (endpoint === undefined) continue
+      entries = compatible.get(endpoint) ?? new Map()
+      compatible.set(endpoint, entries)
+    } else continue
+    const previous = entries.get(model.id)
+    const valid = Number.isSafeInteger(model.maxTokens) && model.maxTokens > 0
+    entries.set(model.id, valid && (previous === undefined || previous === model.maxTokens) ? model.maxTokens : null)
+  }
+  const known = (entries: Map<string, number | null>) => Object.fromEntries([...entries].filter((entry): entry is [string, number] => entry[1] !== null))
+  return { anthropic: known(anthropic), compatible: Object.fromEntries([...compatible].map(([endpoint, entries]) => [endpoint, known(entries)])) }
+}
+
+export const modelOutputLimits = collectOutputLimits()
 const byId = new Map<string, Model<Api>[]>()
 const providersByAddress = new Map<string, Set<string>>()
 for (const model of models) {
@@ -96,7 +118,7 @@ function resolveManualThinking(control: ThinkingControl): ResolvedThinking {
     case 'openai':
       return { info, thinkingLevelMap: allLevelMap, compatibleCompat: { thinkingFormat: 'openai', supportsReasoningEffort: true } }
     case 'chat-template':
-      return { info, compatibleCompat: { thinkingFormat: 'qwen-chat-template', supportsReasoningEffort: false } }
+      return { info, compatibleCompat: { thinkingFormat: 'chat-template', supportsReasoningEffort: false, chatTemplateKwargs: {} } }
     case 'qwen':
       return { info, compatibleCompat: { thinkingFormat: 'qwen', supportsReasoningEffort: false } }
     case 'qwen-effort':
@@ -184,7 +206,7 @@ function fromCompatibleCatalog(entry: Model<Api>): ResolvedThinking {
   }
 }
 
-export function resolveThinkingCatalog(settings: ModelSettings): ResolvedThinking {
+export function resolveThinkingCatalog(settings: Pick<ModelSettings, 'provider' | 'capabilities'>): ResolvedThinking {
   if (settings.capabilities?.thinkingControl !== undefined) return resolveManualThinking(settings.capabilities.thinkingControl)
   const providers = endpointProviders(settings.provider)
   if (settings.provider.kind === 'anthropic') {
@@ -207,6 +229,10 @@ export function resolveThinkingCatalog(settings: ModelSettings): ResolvedThinkin
     thinkingLevelMap: allLevelMap,
     compatibleCompat: { thinkingFormat: 'openai', supportsReasoningEffort: true },
   }
+}
+
+export function resolveAutomaticThinkingCapability(provider: ProviderSettings): ThinkingCapabilityInfo {
+  return resolveThinkingCatalog({ provider }).info
 }
 
 export function resolveThinkingCapability(settings: ModelSettings): ThinkingCapabilityInfo {

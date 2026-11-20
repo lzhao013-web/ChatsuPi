@@ -1,36 +1,228 @@
-import { useId } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { Check, ChevronDown } from 'lucide-react'
-import type { GlobalConfiguration } from '@chatsupi/core/configuration'
+import type { GlobalConfiguration, SessionSettings } from '@chatsupi/core/configuration'
+import type { SessionThinkingLevel, SessionThinkingState, ThinkingCapabilityInfo } from '@chatsupi/core/model'
+import {
+  describeThinkingOverride, showComposerThinking,
+  thinkingDefaultSummary, thinkingLevelCompact, thinkingLevelLabel,
+} from './thinking'
 
-export function ComposerModelPicker({ config, modelProfileId, disabled, onChange }: {
-  config: GlobalConfiguration; modelProfileId: string; disabled: boolean; onChange: (id: string) => void
+type ThumbState = { left: number; width: number; visible: boolean; animated: boolean }
+
+export function ComposerModelPicker({ config, modelProfileId, sessionThinkingLevels, modelThinking, thinking, busy, locked, onChange, onChangeThinking }: {
+  config: GlobalConfiguration
+  modelProfileId: string
+  sessionThinkingLevels: SessionSettings['thinkingLevels']
+  modelThinking: Record<string, ThinkingCapabilityInfo>
+  thinking: SessionThinkingState | null
+  busy: boolean
+  locked: boolean
+  onChange: (id: string) => Promise<void>
+  onChangeThinking: (level: SessionThinkingLevel | undefined, modelProfileId: string) => Promise<void>
 }) {
   const id = useId()
-  const current = config.models.find((model) => model.id === modelProfileId)!
+  const disabled = busy || locked
+  const popoverRef = useRef<HTMLDivElement>(null)
+  const segmentRef = useRef<HTMLDivElement>(null)
+  const openRef = useRef(false)
+  const thumbReadyRef = useRef(false)
+  const modelTokenRef = useRef(0)
+  const thinkingTokensRef = useRef<Record<string, number>>({})
+  const [pendingModelId, setPendingModelId] = useState<string | null>(null)
+  const [pendingOverrides, setPendingOverrides] = useState<Record<string, SessionThinkingLevel | null>>({})
+  const [thumb, setThumb] = useState<ThumbState>({ left: 0, width: 0, visible: false, animated: false })
+
+  const displayModelId = pendingModelId ?? modelProfileId
+  const current = config.models.find((model) => model.id === displayModelId)
+    ?? config.models.find((model) => model.id === modelProfileId)!
+  const isOptimisticModel = displayModelId !== modelProfileId
+  const hasPendingOverride = Object.prototype.hasOwnProperty.call(pendingOverrides, displayModelId)
+  const savedOverride = isOptimisticModel
+    ? (sessionThinkingLevels?.[displayModelId] ?? null)
+    : (thinking?.sessionOverride ?? null)
+  const activeOverride = hasPendingOverride ? pendingOverrides[displayModelId] : savedOverride
+  const capability = isOptimisticModel ? (modelThinking[displayModelId] ?? null) : (thinking?.capability ?? null)
+  const modelDefault = isOptimisticModel ? (current.thinkingLevel ?? null) : (thinking?.modelDefault ?? null)
+  const effectiveLevel = activeOverride === 'auto' ? null : activeOverride ?? modelDefault
+  const optimisticConflict = isOptimisticModel && capability !== null && effectiveLevel !== null
+    && (!capability.supported || !capability.levels.includes(effectiveLevel))
+  const issue = isOptimisticModel ? (optimisticConflict ? '' : null) : (thinking?.issue ?? null)
+  const displayThinking: SessionThinkingState | null = capability ? {
+    capability,
+    modelDefault,
+    sessionOverride: activeOverride,
+    effective: effectiveLevel,
+    issue,
+  } : null
+
+  const hasThinking = showComposerThinking(displayThinking) && displayThinking !== null
+  const hasIssue = issue !== null
+  const thinkingSuffix = !hasThinking ? null : hasIssue ? '冲突'
+    : effectiveLevel === null ? null : thinkingLevelCompact(effectiveLevel, displayThinking.capability.mode)
+  const thinkingStatus = !hasThinking ? null : hasIssue ? (issue ? `思考设置冲突：${issue}` : '思考设置冲突')
+    : thinkingSuffix || activeOverride !== null
+      ? `思考强度：${describeThinkingOverride(activeOverride, modelDefault, displayThinking.capability.mode)}`
+      : null
+  const showAutoOption = hasThinking && (modelDefault !== null || activeOverride === 'auto')
+  const levels = hasThinking && displayThinking.capability.supported ? displayThinking.capability.levels : []
+  const prevModelRef = useRef(displayModelId)
+
+  const syncThumb = useCallback((animate: boolean) => {
+    const segment = segmentRef.current
+    if (!segment || !openRef.current) return
+    const active = segment.querySelector<HTMLButtonElement>('[aria-current="true"]')
+    if (!active) {
+      thumbReadyRef.current = false
+      setThumb((prev) => (prev.visible ? { ...prev, visible: false, animated: false } : prev))
+      return
+    }
+    const left = active.offsetLeft
+    const width = active.offsetWidth
+    if (width === 0) return
+    const shouldAnimate = animate && thumbReadyRef.current
+    thumbReadyRef.current = true
+    setThumb((prev) => (prev.left === left && prev.width === width && prev.visible && prev.animated === shouldAnimate
+      ? prev : { left, width, visible: true, animated: shouldAnimate }))
+  }, [])
+
+  useLayoutEffect(() => {
+    const modelChanged = prevModelRef.current !== displayModelId
+    prevModelRef.current = displayModelId
+    if (!openRef.current) return
+    if (modelChanged) {
+      thumbReadyRef.current = false
+      syncThumb(false)
+      return
+    }
+    syncThumb(true)
+  }, [activeOverride, displayModelId, hasThinking, levels.length, showAutoOption, syncThumb])
+
+  useEffect(() => {
+    const segment = segmentRef.current
+    if (!segment || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => {
+      if (openRef.current) syncThumb(false)
+    })
+    observer.observe(segment)
+    return () => observer.disconnect()
+  }, [hasThinking, levels.length, showAutoOption, syncThumb])
+
+  useEffect(() => {
+    if (locked && popoverRef.current?.matches(':popover-open')) popoverRef.current.hidePopover()
+  }, [locked])
+
+  const moveFocus = (container: HTMLElement, target: EventTarget, offset: number) => {
+    const items = [...container.querySelectorAll<HTMLButtonElement>('button')]
+    if (!items.length) return
+    const index = items.findIndex((item) => item === target)
+    if (index < 0) return
+    items[(index + offset + items.length) % items.length].focus()
+  }
+
+  const pickModel = (nextModelId: string) => {
+    if (locked || nextModelId === displayModelId) return
+    const token = ++modelTokenRef.current
+    setPendingModelId(nextModelId)
+    void onChange(nextModelId).finally(() => {
+      if (modelTokenRef.current === token) setPendingModelId(null)
+    })
+  }
+
+  const pickThinking = (next: SessionThinkingLevel | undefined) => {
+    if (locked) return
+    const normalized = next ?? null
+    if (normalized === activeOverride) return
+    const targetModelId = displayModelId
+    const token = (thinkingTokensRef.current[targetModelId] ?? 0) + 1
+    thinkingTokensRef.current[targetModelId] = token
+    setPendingOverrides((prev) => ({ ...prev, [targetModelId]: normalized }))
+    void onChangeThinking(next, targetModelId).finally(() => {
+      if (thinkingTokensRef.current[targetModelId] !== token) return
+      setPendingOverrides((prev) => {
+        if (!Object.prototype.hasOwnProperty.call(prev, targetModelId)) return prev
+        const rest = { ...prev }
+        delete rest[targetModelId]
+        return rest
+      })
+    })
+  }
+
   return <div className="composer-model">
-    <button type="button" className="composer-model-trigger" aria-label={`切换模型：${current.modelId}`} title={`当前模型：${current.modelId}`}
+    <button type="button" className="composer-model-trigger" data-issue={hasIssue ? 'true' : undefined}
+      aria-label={thinkingSuffix ? `切换模型：${current.modelId}，思考强度：${thinkingSuffix}` : `切换模型：${current.modelId}`}
+      title={thinkingStatus ? `当前模型：${current.modelId} · ${thinkingStatus}` : `当前模型：${current.modelId}`}
       aria-disabled={disabled || undefined} popoverTarget={disabled ? undefined : id}>
-      <span className="truncate">{current.modelId}</span><ChevronDown size={12} aria-hidden="true" />
+      <span className="truncate">{current.modelId}</span>
+      {thinkingSuffix && <>
+        <span className="composer-model-sep" aria-hidden="true">·</span>
+        <span className="composer-model-thinking" data-issue={hasIssue ? 'true' : undefined}>{thinkingSuffix}</span>
+      </>}
+      <ChevronDown size={12} aria-hidden="true" />
     </button>
-    {!disabled && <div id={id} popover="auto" className="composer-model-popover" role="group" aria-label="选择会话模型"
-      onKeyDown={(event) => {
-        if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
-        const items = [...event.currentTarget.querySelectorAll('button')]
-        const index = items.findIndex((item) => item === event.target)
-        const offset = event.key === 'ArrowDown' ? 1 : -1
-        event.preventDefault()
-        items[(index + offset + items.length) % items.length].focus()
-      }}
+    {!locked && <div ref={popoverRef} id={id} popover="auto" className="composer-model-popover" role="group" aria-label="选择会话模型"
       onToggle={(event) => {
-        if (event.newState === 'open') event.currentTarget.querySelector<HTMLButtonElement>('[aria-current="true"]')!.focus()
+        if (event.newState === 'open') {
+          openRef.current = true
+          thumbReadyRef.current = false
+          syncThumb(false)
+          const target = event.currentTarget.querySelector<HTMLButtonElement>('.composer-model-list [aria-current="true"]')
+            ?? event.currentTarget.querySelector<HTMLButtonElement>('button')
+          target?.focus()
+        } else {
+          openRef.current = false
+          thumbReadyRef.current = false
+          setThumb((prev) => (prev.animated ? { ...prev, animated: false } : prev))
+        }
       }}>
-      {config.models.map((model) => <button key={model.id} type="button" aria-current={model.id === modelProfileId || undefined} onClick={(event) => {
-        event.currentTarget.parentElement!.hidePopover()
-        if (model.id !== modelProfileId) onChange(model.id)
+      <div className="composer-model-list" onKeyDown={(event) => {
+        if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+        event.preventDefault()
+        moveFocus(event.currentTarget, event.target, event.key === 'ArrowDown' ? 1 : -1)
       }}>
-        <span><strong>{model.modelId}</strong><small>{config.connections.find((connection) => connection.id === model.connectionId)!.name}{model.name !== model.modelId && ` · ${model.name}`}</small></span>
-        {model.id === modelProfileId && <Check size={14} aria-hidden="true" />}
-      </button>)}
+        {config.models.map((model) => <button key={model.id} type="button" aria-current={model.id === displayModelId || undefined}
+          onClick={() => pickModel(model.id)}>
+          <span><strong>{model.modelId}</strong><small>{config.connections.find((connection) => connection.id === model.connectionId)!.name}{model.name !== model.modelId && ` · ${model.name}`}</small></span>
+          {model.id === displayModelId && <Check size={14} aria-hidden="true" />}
+        </button>)}
+      </div>
+      {hasThinking && <div className="composer-thinking-section" role="group" aria-label="选择会话思考强度"
+        onKeyDown={(event) => {
+          if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return
+          event.preventDefault()
+          moveFocus(event.currentTarget, event.target, event.key === 'ArrowRight' ? 1 : -1)
+        }}>
+        <div className="composer-thinking-header">
+          <span>思考强度</span>
+          {showAutoOption && <div className="composer-thinking-defaults">
+            <button type="button" aria-current={activeOverride === null || undefined}
+              title={`跟随模型默认（当前默认：${thinkingDefaultSummary(modelDefault, displayThinking.capability.mode)}）`}
+              onClick={() => pickThinking(undefined)}>
+              {modelDefault ? `模型默认（${thinkingLevelCompact(modelDefault, displayThinking.capability.mode)}）` : '模型默认'}
+            </button>
+            <button type="button" aria-current={activeOverride === 'auto' || undefined}
+              title="跟随服务端默认（不发送思考控制参数）"
+              onClick={() => pickThinking('auto')}>服务端默认</button>
+          </div>}
+        </div>
+        {levels.length > 0 ? <div ref={segmentRef} className="composer-thinking-segment" data-thumb={thumb.visible ? 'true' : undefined}>
+          <span className="composer-thinking-thumb" aria-hidden="true"
+            data-visible={thumb.visible ? 'true' : undefined}
+            data-animated={thumb.animated ? 'true' : undefined}
+            style={{ transform: `translate3d(${thumb.left}px, 0, 0)`, width: `${thumb.width}px` }} />
+          {!showAutoOption && <button type="button" aria-current={activeOverride === null || undefined}
+            title={`跟随模型默认（当前默认：${thinkingDefaultSummary(modelDefault, displayThinking.capability.mode)}）`}
+            onClick={() => pickThinking(undefined)}>默认</button>}
+          {levels.map((level) => <button key={level} type="button"
+            aria-current={activeOverride === level || undefined}
+            onClick={() => pickThinking(level)}>
+            {thinkingLevelLabel(level, displayThinking.capability.mode)}
+          </button>)}
+        </div> : !showAutoOption && <div className="composer-thinking-segment">
+          <button type="button" aria-current={activeOverride === null || undefined}
+            onClick={() => pickThinking(undefined)}>恢复跟随模型默认</button>
+        </div>}
+        {issue && <p className="composer-thinking-meta">{issue}</p>}
+      </div>}
     </div>}
   </div>
 }

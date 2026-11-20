@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
-import { globalConfigurationSchema, resolveSessionSettings, sessionSettingsSchema, type GlobalConfiguration } from './configuration'
+import {
+  globalConfigurationSchema, resolveSessionSettings, sessionSettingsSchema,
+  sessionThinkingOverride, withSessionThinkingOverride, type GlobalConfiguration,
+} from './configuration'
 
 function fixture() {
   const connectionId = randomUUID(), modelId = randomUUID(), personaId = randomUUID()
@@ -62,16 +65,41 @@ describe('全局资源与会话引用契约', () => {
     expect(globalConfigurationSchema.safeParse({ ...global, connections: [{ ...global.connections[0], apiKey: 'not-real' }] }).success).toBe(false)
     expect(sessionSettingsSchema.parse({ ...settings, workspaceDirectory: '  ' }).workspaceDirectory).toBeNull()
   })
-  it('思考强度支持模型默认与会话覆盖，auto 显式恢复服务端默认且兼容旧配置', () => {
+  it('思考强度按模型分别保存会话覆盖，切模型互不串味且兼容迁移旧单字段', () => {
     const { global, settings } = fixture()
+    const secondModelId = randomUUID()
+    global.models.push({ ...global.models[0], id: secondModelId, name: '配置 B', modelId: 'model-b' })
     expect(resolveSessionSettings(global, settings).model).not.toHaveProperty('thinkingLevel')
     global.models[0].thinkingLevel = 'high'
     global.models[0].capabilities = { thinkingControl: 'chat-template' }
     expect(globalConfigurationSchema.parse(global).models[0].thinkingLevel).toBe('high')
     expect(resolveSessionSettings(global, settings).model.thinkingLevel).toBe('high')
-    expect(resolveSessionSettings(global, { ...settings, thinkingLevel: 'off' }).model.thinkingLevel).toBe('off')
-    expect(resolveSessionSettings(global, { ...settings, thinkingLevel: 'auto' }).model).not.toHaveProperty('thinkingLevel')
-    expect(sessionSettingsSchema.safeParse({ ...settings, thinkingLevel: 'auto' }).success).toBe(true)
+
+    const modelAOff = withSessionThinkingOverride(settings, 'off')
+    expect(resolveSessionSettings(global, modelAOff).model.thinkingLevel).toBe('off')
+    const modelAAuto = withSessionThinkingOverride(settings, 'auto')
+    expect(resolveSessionSettings(global, modelAAuto).model).not.toHaveProperty('thinkingLevel')
+
+    // 切到模型 B 时不把模型 A 的覆盖带过去；给模型 B 单独设置后切回模型 A 仍保留原覆盖
+    const switchedToB = { ...modelAOff, modelProfileId: secondModelId }
+    expect(sessionThinkingOverride(switchedToB)).toBeUndefined()
+    expect(resolveSessionSettings(global, switchedToB).model).not.toHaveProperty('thinkingLevel')
+    const modelBMedium = withSessionThinkingOverride(switchedToB, 'medium')
+    expect(resolveSessionSettings(global, modelBMedium).model.thinkingLevel).toBe('medium')
+    const backToA = { ...modelBMedium, modelProfileId: settings.modelProfileId }
+    expect(sessionThinkingOverride(backToA)).toBe('off')
+    expect(resolveSessionSettings(global, backToA).model.thinkingLevel).toBe('off')
+
+    // 清空所有模型覆盖后不残留空 thinkingLevels 对象
+    const clearedA = withSessionThinkingOverride(backToA, undefined)
+    const clearedAll = withSessionThinkingOverride(clearedA, undefined, secondModelId)
+    expect(clearedAll).not.toHaveProperty('thinkingLevels')
+
+    // 兼容旧版单一 thinkingLevel 字段并迁移到当前模型名下
+    const migrated = sessionSettingsSchema.parse({ ...settings, thinkingLevel: 'auto' })
+    expect(migrated).not.toHaveProperty('thinkingLevel')
+    expect(migrated.thinkingLevels).toEqual({ [settings.modelProfileId]: 'auto' })
     expect(sessionSettingsSchema.safeParse({ ...settings, thinkingLevel: 'turbo' }).success).toBe(false)
+    expect(sessionSettingsSchema.safeParse({ ...settings, thinkingLevels: { [settings.modelProfileId]: 'turbo' } }).success).toBe(false)
   })
 })

@@ -1,32 +1,79 @@
-import type { GlobalConfiguration, RunBudget } from '@chatsupi/core/configuration'
+import { useId, useLayoutEffect, useRef } from 'react'
+import { runBudgetSchema, type GlobalConfiguration, type RunBudget } from '@chatsupi/core/configuration'
+import { Button } from '../../components/ui/button'
 
-export function RunBudgetSettings({ config, change }: { config: GlobalConfiguration; change: (config: GlobalConfiguration) => void }) {
+const totalFields = ['requests', 'calls', 'milliseconds'] as const
+const timeoutFields = ['requestMilliseconds', 'toolMilliseconds'] as const
+const labels: Record<keyof RunBudget, string> = {
+  requests: '模型请求上限', calls: '工具调用上限', milliseconds: '运行时间上限',
+  requestMilliseconds: '单次模型请求超时', toolMilliseconds: '单工具执行超时',
+}
+const isCount = (field: keyof RunBudget) => field === 'requests' || field === 'calls'
+const maxSeconds = runBudgetSchema.shape.milliseconds.unwrap().maxValue! / 1000
+
+const invalidBudgetField = (budget: RunBudget | undefined, field: keyof RunBudget) => !runBudgetSchema.shape[field].safeParse(budget?.[field]).success
+export const firstInvalidBudgetField = (budget: RunBudget | undefined) => [...totalFields, ...timeoutFields].find((field) => invalidBudgetField(budget, field))
+
+export function RunBudgetSettings({ config, change, focusRequest }: {
+  config: GlobalConfiguration; change: (config: GlobalConfiguration) => void; focusRequest: { field: keyof RunBudget } | null
+}) {
+  const id = useId()
+  const invalidField = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (!focusRequest) return
+    const field = invalidField.current!
+    field.scrollIntoView({ block: 'center' })
+    field.querySelector('input')!.focus({ preventScroll: true })
+  }, [focusRequest])
   const update = (field: keyof RunBudget, value: string) => {
     const runBudget = { ...config.runBudget }
     if (value === '') delete runBudget[field]
-    else runBudget[field] = field === 'requests' || field === 'calls' ? Number(value) : Math.round(Number(value) * 1000)
+    else runBudget[field] = isCount(field) ? Number(value) : Math.round(Number(value) * 1000)
     const next = { ...config }
     if (Object.keys(runBudget).length) next.runBudget = runBudget
     else delete next.runBudget
     change(next)
   }
+  const clearAll = () => {
+    const next = { ...config }
+    delete next.runBudget
+    change(next)
+  }
+  const activeCount = Object.keys(config.runBudget ?? {}).length
+  const hasInvalidFields = firstInvalidBudgetField(config.runBudget) !== undefined
+  const renderField = (field: keyof RunBudget) => {
+    const count = isCount(field)
+    const value = config.runBudget?.[field]
+    const invalid = invalidBudgetField(config.runBudget, field)
+    const errorId = `${id}-${field}-error`
+    return <div key={field} ref={focusRequest?.field === field ? invalidField : undefined}>
+      <label>{labels[field]}（{count ? '次' : '秒'}）<input type="number" min={count ? 1 : 0.001} max={count ? undefined : maxSeconds} step={count ? 1 : 0.001}
+        placeholder="不限制" value={value === undefined ? '' : count ? value : value / 1000} onChange={(event) => update(field, event.target.value)}
+        aria-invalid={invalid || undefined} aria-describedby={invalid ? errorId : undefined} /></label>
+      {invalid && <p id={errorId} role="alert" className="error-box mt-2">
+        {labels[field]}{count ? '至少为 1，且必须是整数。' : `须在 0.001 到 ${maxSeconds} 秒之间。`}如不限制，请留空。
+      </p>}
+    </div>
+  }
   return <>
+    <div className="budget-summary-bar">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className={`settings-status-pill ${activeCount > 0 ? 'is-accent' : 'is-muted'}`}>
+          {hasInvalidFields ? '有无效的限制' : activeCount > 0 ? `已启用 ${activeCount} 项限制` : '当前不限制'}
+        </span>
+        <span className="hint">{hasInvalidFields ? '修正字段后再保存。' : activeCount > 0 ? '保存后将作用于后续新启动的运行。' : '留空即不限制，运行期间随时可手动停止。'}</span>
+      </div>
+      {activeCount > 0 && <Button type="button" variant="secondary" className="budget-clear-button" onClick={clearAll}>清空全部限制</Button>}
+    </div>
     <section className="settings-section" aria-label="每次运行总预算">
       <h4>每次运行的总预算</h4>
       <p className="settings-description">每次运行独立计数。留空即不限制，长任务可能持续产生费用，可随时停止。</p>
-      <div className="settings-field-grid">
-        <label>模型请求上限（次）<input type="number" min={1} step={1} placeholder="不限制" value={config.runBudget?.requests ?? ''} onChange={(event) => update('requests', event.target.value)} /></label>
-        <label>工具调用上限（次）<input type="number" min={1} step={1} placeholder="不限制" value={config.runBudget?.calls ?? ''} onChange={(event) => update('calls', event.target.value)} /></label>
-        <label>运行时间上限（秒）<input type="number" min={0.001} max={2147483.647} step={0.001} placeholder="不限制" value={config.runBudget?.milliseconds === undefined ? '' : config.runBudget.milliseconds / 1000} onChange={(event) => update('milliseconds', event.target.value)} /></label>
-      </div>
+      <div className="settings-field-grid">{totalFields.map(renderField)}</div>
     </section>
     <section className="settings-section" aria-label="单次操作超时">
       <h4>单次操作超时</h4>
       <p className="settings-description">分别限制一次模型请求和一次工具执行，留空即不限制。</p>
-      <div className="settings-field-grid">
-        <label>单次模型请求超时（秒）<input type="number" min={0.001} max={2147483.647} step={0.001} placeholder="不限制" value={config.runBudget?.requestMilliseconds === undefined ? '' : config.runBudget.requestMilliseconds / 1000} onChange={(event) => update('requestMilliseconds', event.target.value)} /></label>
-        <label>单工具执行超时（秒）<input type="number" min={0.001} max={2147483.647} step={0.001} placeholder="不限制" value={config.runBudget?.toolMilliseconds === undefined ? '' : config.runBudget.toolMilliseconds / 1000} onChange={(event) => update('toolMilliseconds', event.target.value)} /></label>
-      </div>
+      <div className="settings-field-grid">{timeoutFields.map(renderField)}</div>
       <p className="hint">不设置超时可能一直等待，可手动停止。远端服务或网络仍可能自行断开连接。</p>
     </section>
     <details className="settings-details">

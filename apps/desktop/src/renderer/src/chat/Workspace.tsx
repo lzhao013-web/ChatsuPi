@@ -1,6 +1,8 @@
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { ArrowDown, ArrowUp, Check, ChevronRight, Copy, Ellipsis, Eye, EyeOff, FlaskConical, History, Layers3, Menu, PanelLeftClose, PanelLeftOpen, PanelsTopLeft, MessageSquarePlus, Pencil, Pin, Plus, RotateCcw, Search, Send, Settings, Settings2, Sparkles, Square, Trash2, X } from 'lucide-react'
 import type { ChatCommand, ContextItem, CustomEntry, Entity, MessageEntry, ModuleEntry, ModuleInstance, ModuleMode, Session, SessionSummary, VariableBinding, RunSummary } from '@chatsupi/core/chat-contracts'
+import { withSessionThinkingOverride } from '@chatsupi/core/configuration'
+import type { SessionThinkingLevel } from '@chatsupi/core/model'
 import { Button } from '../components/ui/button'
 import { useConfirm } from '../components/ui/confirm-dialog'
 import { App as ProbeApp } from '../App'
@@ -24,9 +26,7 @@ import { RequestHistory } from './RequestHistory'
 import { GenerationStatus } from './GenerationStatus'
 import { ContextUsage } from './ContextUsage'
 import { ComposerModelPicker } from './ComposerModelPicker'
-import { ComposerThinkingPicker } from './ComposerThinkingPicker'
 import { ComposerNotices } from './ComposerNotices'
-import { showComposerThinking } from './thinking'
 import { MarkdownContent } from './MarkdownContent'
 import { MessageFooter } from './MessageFooter'
 import { EntityAvatar, imageUrl } from './Appearance'
@@ -83,7 +83,7 @@ export function Workspace() {
 }
 
 function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
-  const { state, error, setError, busy, progress, select, execute, send, refresh } = useChat()
+  const { state, error, setError, busy, progress, select, execute, send, patchSessionSettings, refresh } = useChat()
   const [editor, setEditor] = useState<Editor | null>(null)
   const [entityId, setEntityId] = useState<string | null>(null)
   const [drafts, setDrafts] = useState<Record<string, string>>({})
@@ -264,12 +264,13 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
   const canConnect = session && (state.hasCredential || (state.sessionModel?.provider.kind === 'openai-compatible' && state.sessionModel.provider.authMode === 'none'))
   const thinkingIssue = state.sessionThinking?.issue ?? null
   const canSend = !!canConnect && !thinkingIssue
-  const updateSessionThinking = (thinkingLevel: Session['settings']['thinkingLevel']) => {
-    if (!session) return
-    const next = { ...session.settings }
-    if (thinkingLevel === undefined) delete next.thinkingLevel
-    else next.thinkingLevel = thinkingLevel
-    send({ type: 'session.settings', sessionId: session.id, version: session.version, settings: next })
+  const updateSessionModel = (modelProfileId: string): Promise<void> => {
+    if (!session) return Promise.resolve()
+    return patchSessionSettings(session.id, (current) => ({ ...current, modelProfileId }))
+  }
+  const updateSessionThinking = (thinkingLevel: SessionThinkingLevel | undefined, modelProfileId?: string): Promise<void> => {
+    if (!session) return Promise.resolve()
+    return patchSessionSettings(session.id, (current) => withSessionThinkingOverride(current, thinkingLevel, modelProfileId ?? current.modelProfileId))
   }
   const background = state.global.appearance?.background
   const entityFilterWords = entityQuery.toLowerCase().trim().split(/\s+/).filter(Boolean)
@@ -456,10 +457,11 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
               </div>
               <div className="composer-actions">
                 {!active && state.generation.retry && <Button className="secondary-button" disabled={busy || !!editor || !canSend} onClick={() => send({ type: 'retry', sessionId: session.id, version: session.version, runId: state.generation.retry!.runId })}><RotateCcw size={12} />重试</Button>}
-                {showComposerThinking(state.sessionThinking) && state.sessionThinking && <ComposerThinkingPicker key={`thinking-${session.id}`} thinking={state.sessionThinking} disabled={busy || !!editor || !!active}
-                  onChange={updateSessionThinking} />}
-                <ComposerModelPicker key={session.id} config={state.global} modelProfileId={session.settings.modelProfileId} disabled={busy || !!editor || !!active}
-                  onChange={(modelProfileId) => send({ type: 'session.settings', sessionId: session.id, version: session.version, settings: { ...session.settings, modelProfileId } })} />
+                <ComposerModelPicker key={session.id} config={state.global} modelProfileId={session.settings.modelProfileId}
+                  sessionThinkingLevels={session.settings.thinkingLevels}
+                  modelThinking={state.modelThinking} thinking={state.sessionThinking} busy={busy} locked={!!editor || !!active}
+                  onChange={updateSessionModel}
+                  onChangeThinking={updateSessionThinking} />
                 {active
                   ? <Button disabled={busy} onClick={() => send({ type: 'stop', sessionId: session.id, runId: active.runId })}><Square size={12} />停止生成</Button>
                   : <Button disabled={busy || !!editor || !canSend} title="Enter 提交，Shift+Enter 换行" aria-describedby={!canSend ? modelBlockerId : undefined} onClick={() => void submit()}>{hasDraft ? <><Send size={12} />发送</> : <><Sparkles size={12} />生成回复</>}</Button>}

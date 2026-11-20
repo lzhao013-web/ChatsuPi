@@ -15,9 +15,10 @@ import { ProbeService } from './probe-service'
 import { catalog, initialConfig, resolveProvider } from './provider'
 import { ChatService } from '@chatsupi/core/chat'
 import { connectionProvider } from '@chatsupi/core/configuration'
-import { listConnectionModels } from '@chatsupi/core/pi'
+import { listConnectionModels, modelOutputLimits, resolveAutomaticThinkingCapability } from '@chatsupi/core/pi'
+import { modelOutputLimit, providerSchema, unknownModelOutputTokens } from '@chatsupi/core/model'
 import { ModuleRegistry } from '@chatsupi/core/modules'
-import { chatCommandSchema, chatHistorySchema, chatLoadSchema, connectionModelsSchema } from '@chatsupi/core/chat-contracts'
+import { chatCommandSchema, chatHistorySchema, chatLoadSchema, connectionModelsSchema, pickDirectorySchema } from '@chatsupi/core/chat-contracts'
 import { chatChannels, imageChannels } from '@chatsupi/core/channels'
 import { registerBuiltinModules } from '@chatsupi/modules'
 import { assistantPreset } from '../presets/assistant'
@@ -55,7 +56,8 @@ function invalidParameters(label: string, issues: readonly ZodIssue[], root: str
 async function bootstrap(): Promise<void> {
   if (!app.requestSingleInstanceLock()) { app.quit(); return }
   await app.whenReady()
-  const store = await openStorage(paths, { provider: initialConfig.provider, maxTokens: 8192, temperature: null })
+  const maxTokens = modelOutputLimit(modelOutputLimits, initialConfig.provider) ?? unknownModelOutputTokens
+  const store = await openStorage(paths, { provider: initialConfig.provider, maxTokens, temperature: null })
   const probeStore = probeEnabled ? new ProbeStore(join(paths.state, 'development-probe.sqlite')) : null
   const images = new ImageAssets(paths.data)
   protocol.handle('chatsupi-image', (request) => images.response(request))
@@ -121,6 +123,22 @@ async function bootstrap(): Promise<void> {
     const connection = store.configs.global().connections.find((item) => item.id === id)
     if (!connection) throw new Error('全局连接不存在，请先保存连接')
     return listConnectionModels(connection, credentials.requestOptions(connectionProvider(connection, 'models'), id))
+  })
+  ipcMain.handle(chatChannels.modelOutputLimits, (event) => { assertSender(event); return modelOutputLimits })
+  ipcMain.handle(chatChannels.thinkingCapability, (event, input: unknown) => {
+    assertSender(event)
+    return resolveAutomaticThinkingCapability(providerSchema.parse(input))
+  })
+  ipcMain.handle(chatChannels.pickDirectory, async (event, input: unknown) => {
+    assertSender(event)
+    const current = pickDirectorySchema.parse(input)
+    const defaultPath = current && existsSync(current) ? current : undefined
+    const result = await dialog.showOpenDialog(window, {
+      title: '选择本会话工作目录',
+      properties: ['openDirectory'],
+      ...(defaultPath ? { defaultPath } : {}),
+    })
+    return result.canceled || !result.filePaths[0] ? null : result.filePaths[0]
   })
   ipcMain.handle(chatChannels.history, (event, input: unknown) => {
     assertSender(event)

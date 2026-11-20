@@ -2,10 +2,10 @@ import { getBuiltinModels } from '@earendil-works/pi-ai/providers/all'
 import { streamSimple as streamAnthropic } from '@earendil-works/pi-ai/api/anthropic-messages'
 import { streamSimple as streamCompatible } from '@earendil-works/pi-ai/api/openai-completions'
 import type { Model } from '@earendil-works/pi-ai'
-import { isThinkingControlForProvider, type ModelSettings, type ThinkingLevel } from '../contracts/model'
+import { chatTemplateThinkingParams, isThinkingControlForProvider, presetChatTemplateThinking, type ModelSettings, type ThinkingLevel } from '../contracts/model'
 import type { ExecuteInput } from './execute'
 import { resolveContextWindow, resolveThinkingCatalog, type ResolvedThinking } from './model-catalog'
-export { resolveContextWindow, resolveThinkingCapability } from './model-catalog'
+export { modelOutputLimits, resolveAutomaticThinkingCapability, resolveContextWindow, resolveThinkingCapability } from './model-catalog'
 
 const anthropic = getBuiltinModels('anthropic')
 export const modelCatalog = anthropic.map(({ id, name }) => ({ id, name }))
@@ -84,5 +84,18 @@ export function resolveChatModel(settings: ModelSettings): Pick<ExecuteInput, 'm
       ...(activeThinking ? resolvedThinking.compatibleCompat : {}),
     },
   }
-  return { model, streamFn: (m, context, options) => streamCompatible(m as Model<'openai-completions'>, context, options), ...(reasoning ? { reasoning } : {}) }
+  const templateParams = activeThinking && capabilities?.thinkingControl === 'chat-template'
+    ? chatTemplateThinkingParams(capabilities.chatTemplateThinking ?? presetChatTemplateThinking, thinkingLevel !== 'off') : undefined
+  return {
+    model,
+    streamFn: (m, context, options) => streamCompatible(m as Model<'openai-completions'>, context, templateParams && Object.keys(templateParams).length ? {
+      ...options,
+      onPayload: async (payload, requestModel) => {
+        const withTemplate = { ...(payload as Record<string, unknown>), chat_template_kwargs: templateParams }
+        const override = await options?.onPayload?.(withTemplate, requestModel)
+        return override === undefined ? withTemplate : override
+      },
+    } : options),
+    ...(reasoning ? { reasoning } : {}),
+  }
 }

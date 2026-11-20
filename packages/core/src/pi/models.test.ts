@@ -33,6 +33,15 @@ describe('模型能力而非统一上限', () => {
     expect(() => resolveChatModel({ ...config, temperature: 2.1 })).toThrow('Temperature')
     expect(modelSettingsSchema.safeParse({ ...settings, capabilities: { temperatureMin: 2, temperatureMax: 1 } }).success).toBe(false)
   })
+  it('模板参数允许省略单侧值，但拒绝重复、非法字段名和无效值', () => {
+    const template = { field: 'reasoning_mode', on: 'enabled', fixed: [{ field: 'keep_trace', value: false }] }
+    const parses = (chatTemplateThinking: unknown) => modelSettingsSchema.safeParse({ ...settings, capabilities: { thinkingControl: 'chat-template', chatTemplateThinking } }).success
+    expect(parses(template)).toBe(true)
+    expect(parses({ ...template, on: undefined, off: undefined })).toBe(false)
+    expect(parses({ ...template, field: '__proto__' })).toBe(false)
+    expect(parses({ ...template, on: Infinity })).toBe(false)
+    expect(parses({ ...template, fixed: [{ field: 'reasoning_mode', value: true }] })).toBe(false)
+  })
   it('思考强度严格按协议与模型能力校验，不静默降级或丢弃 Temperature', () => {
     expect(() => resolveChatModel({ ...settings, capabilities: { thinkingControl: 'anthropic-adaptive' } })).toThrow('不匹配')
     expect(() => resolveChatModel({ provider: { kind: 'anthropic', modelId: 'claude-sonnet-4-6' }, maxTokens: 4096, temperature: null, capabilities: { thinkingControl: 'chat-template' } })).toThrow('不匹配')

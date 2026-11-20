@@ -13,6 +13,7 @@ let app: ElectronApplication, page: Page, profile: string, endpoint: string, ses
 let primaryId: string, alternateId: string, backupId: string, initialMaxTokens: number
 let server: ReturnType<typeof createServer>, requests: { path: string; model: string; max_tokens: number; headers: IncomingHttpHeaders }[]
 let lists: { path: string; headers: IncomingHttpHeaders }[], listMode: 'ok' | 'empty' | 'denied' | 'invalid' | 'redirect', hold: boolean, release: (() => void) | undefined
+let finishReason: 'stop' | 'length'
 const load = (id: string | null = sessionId): Promise<ChatState> => page.evaluate((id) => window.chatsupiChat.load(id), id)
 const command = (input: ChatCommand) => page.evaluate((input) => window.chatsupiChat.command(input), input)
 async function launch() {
@@ -33,7 +34,7 @@ async function chooseSessionModel(modelProfileId: string) {
 }
 
 test.beforeEach(async () => {
-  profile = await mkdtemp(join(tmpdir(), 'chatsupi-models-')); requests = []; lists = []; listMode = 'ok'; hold = false; release = undefined
+  profile = await mkdtemp(join(tmpdir(), 'chatsupi-models-')); requests = []; lists = []; listMode = 'ok'; hold = false; release = undefined; finishReason = 'stop'
   server = createServer(async (request, response) => {
     if (request.method === 'GET') {
       lists.push({ path: request.url!, headers: request.headers })
@@ -41,7 +42,7 @@ test.beforeEach(async () => {
       if (listMode === 'denied') { response.writeHead(401); response.end('synthetic-provider-private-key'); return }
       if (listMode === 'invalid') { response.end('synthetic-provider-private-key'); return }
       response.setHeader('content-type', 'application/json')
-      response.end(JSON.stringify({ data: listMode === 'empty' ? [] : [{ id: 'test-model', name: '现有模型' }, { id: 'model-b', name: '推理模型' }, { id: 'model-c', name: '快速模型' }, { id: 'model-b' }] })); return
+      response.end(JSON.stringify({ data: listMode === 'empty' ? [] : [{ id: 'test-model', name: '现有模型' }, { id: 'model-b', name: '推理模型' }, { id: 'model-c', name: '快速模型' }, { id: 'gpt-4o', name: '中转同名模型' }, { id: 'model-b' }] })); return
     }
     const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(Buffer.from(chunk))
     const input = JSON.parse(Buffer.concat(chunks).toString())
@@ -49,7 +50,7 @@ test.beforeEach(async () => {
     if (hold) await new Promise<void>((done) => { release = done; response.once('close', done) })
     if (response.destroyed) return
     response.writeHead(200, { 'content-type': 'text/event-stream' })
-    response.end(`data: ${JSON.stringify({ id: 'models', object: 'chat.completion.chunk', model: input.model, choices: [{ index: 0, delta: { role: 'assistant', content: `${input.model} 的回复` }, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`)
+    response.end(`data: ${JSON.stringify({ id: 'models', object: 'chat.completion.chunk', model: input.model, choices: [{ index: 0, delta: { role: 'assistant', content: `${input.model} 的回复` }, finish_reason: finishReason }] })}\n\ndata: [DONE]\n\n`)
   })
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
   const address = server.address(); if (!address || typeof address === 'string') throw new Error('没有端口')
@@ -75,8 +76,8 @@ test.afterEach(async () => {
   await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
 })
 
-test('首次初始化默认输出为8192，重启保留已保存模型的独立参数', async () => {
-  expect(initialMaxTokens).toBe(8192)
+test('首次初始化按官方模型输出上限预填，重启保留已保存模型的独立参数', async () => {
+  expect(initialMaxTokens).toBe(128000)
   const before = (await load()).global.models
   expect(before.find((model) => model.id === primaryId)!.maxTokens).toBe(256)
   expect(before.find((model) => model.id === alternateId)!.maxTokens).toBe(384)
@@ -128,9 +129,13 @@ test('发送旁可直接切换本会话模型，保留草稿且不自动发送',
   await expect(selected).toHaveText(longModelId)
   await expect(selected).toHaveAttribute('title', `当前模型：${longModelId}`)
   await expect(selected).toBeEnabled()
-  await expect(selected).toBeFocused()
+  await expect(picker).toBeVisible()
+  await expect(choice).toHaveAttribute('aria-current', 'true')
+  await page.keyboard.press('Escape')
   await expect(picker).toBeHidden()
+  await expect(selected).toBeFocused()
   await expect(input).toHaveValue('保留这份草稿')
+  await expect.poll(async () => (await load()).session!.settings.modelProfileId).toBe(alternateId)
   const after = await load()
   expect(after.session!.settings).toEqual({ ...before.session!.settings, modelProfileId: alternateId })
   expect(after.session!.messages).toEqual(before.session!.messages)
@@ -298,10 +303,35 @@ test('同一连接批量添加、手填和复制模型配置，生成参数可�
   const available = settings.getByRole('region', { name: '可用模型', exact: true })
   await expect(available.getByRole('checkbox', { name: /现有模型/ })).toBeDisabled()
   expect(lists).toHaveLength(1); expect(lists[0].path).toBe('/v1/models'); expect(lists[0].headers.authorization).toBeUndefined()
+  const batch = available.getByRole('combobox', { name: '上限未知时的最大输出', exact: true })
+  await expect(batch).toHaveCount(0)
+  const selectAll = available.getByRole('button', { name: '全选筛选结果', exact: true })
+  const addOne = available.getByRole('button', { name: '添加所选模型 (1)', exact: true })
+  await available.getByRole('checkbox', { name: /推理模型/ }).check()
+  await expect(batch).toHaveValue('32768')
+  await addOne.scrollIntoViewIfNeeded()
+  const [allBox, batchBox, addBox] = await Promise.all([selectAll.boundingBox(), batch.boundingBox(), addOne.boundingBox()])
+  const centerY = (box: NonNullable<typeof allBox>) => box.y + box.height / 2
+  expect(Math.abs(centerY(allBox!) - centerY(addBox!))).toBeLessThanOrEqual(1)
+  expect(Math.abs(centerY(batchBox!) - centerY(addBox!))).toBeLessThanOrEqual(1)
   await captureWindow(app, test.info().outputPath('provider-models-available.png'))
-  await available.getByRole('checkbox', { name: /推理模型/ }).check(); await available.getByRole('checkbox', { name: /快速模型/ }).check()
+  const viewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }))
+  const size = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getSize())
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(480, 640)); await page.setViewportSize({ width: 480, height: 640 })
+  await selectAll.press('Tab')
+  await expect(batch).toBeFocused()
+  await batch.press('Tab')
+  await expect(addOne).toBeFocused()
+  expect(await available.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
+  await captureWindow(app, test.info().outputPath('provider-models-available-480.png'))
+  await addOne.press('Enter')
+  await expect(batch).toHaveCount(0)
+  await app.evaluate(({ BrowserWindow }, [width, height]) => BrowserWindow.getAllWindows()[0].setSize(width, height), size); await page.setViewportSize(viewport)
+  await available.getByRole('checkbox', { name: /快速模型/ }).check()
+  await available.getByRole('checkbox', { name: /中转同名模型/ }).check()
+  await batch.selectOption('65536')
   await available.getByRole('button', { name: '添加所选模型 (2)', exact: true }).click()
-  await expect(settings.getByLabel('供应商模型 ID', { exact: true })).toHaveCount(4)
+  await expect(settings.getByLabel('供应商模型 ID', { exact: true })).toHaveCount(5)
   await expect(available.getByRole('checkbox', { name: /推理模型/ })).toBeDisabled()
   const original = settings.getByRole('region', { name: '模型配置 日常模型', exact: true })
   await expect(original.getByLabel('最大输出 Token', { exact: true })).not.toBeVisible()
@@ -320,14 +350,14 @@ test('同一连接批量添加、手填和复制模型配置，生成参数可�
   await expect(settings.getByRole('button', { name: '保存并继续', exact: true })).toBeEnabled()
   const config = (await load()).global, primary = config.models.find((model) => model.id === primaryId)!
   const added = config.models.filter((model) => model.connectionId === primary.connectionId)
-  expect(added.map((model) => model.modelId)).toEqual(['test-model', 'test-model-b', 'model-b', 'model-c', 'test-model', 'private/deployment'])
+  expect(added.map((model) => model.modelId)).toEqual(['test-model', 'test-model-b', 'model-b', 'gpt-4o', 'model-c', 'test-model', 'private/deployment'])
   expect(added.find((model) => model.name === '日常模型 副本')!.maxTokens).toBe(640)
-  expect(added.filter((model) => ['model-b', 'model-c', 'private/deployment'].includes(model.modelId)).map((model) => model.maxTokens)).toEqual([8192, 8192, 8192])
+  expect(added.filter((model) => ['model-b', 'gpt-4o', 'model-c', 'private/deployment'].includes(model.modelId)).map((model) => model.maxTokens)).toEqual([32768, 65536, 65536, 32768])
   expect(primary.maxTokens).toBe(256); expect(primary.temperature).toBe(0.7)
   await settings.getByRole('button', { name: '保存全局设置', exact: true }).click(); await expect(settings).toHaveCount(0)
   await chooseSessionModel(added.find((model) => model.modelId === 'private/deployment')!.id)
   await page.getByRole('button', { name: '生成回复', exact: true }).click(); await idle()
-  expect(requests[0]).toMatchObject({ model: 'private/deployment', max_tokens: 8192 })
+  expect(requests[0]).toMatchObject({ model: 'private/deployment', max_tokens: 32768 })
   await openSettings(); await captureWindow(app, test.info().outputPath('provider-models-desktop.png'))
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(480, 640)); await page.setViewportSize({ width: 480, height: 640 })
   expect(await settings.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
@@ -337,6 +367,96 @@ test('同一连接批量添加、手填和复制模型配置，生成参数可�
   await settings.getByRole('button', { name: '取消', exact: true }).click()
   await app.close(); await launch()
   expect((await load()).global.models).toEqual(config.models)
+})
+
+test('批量添加仅在选中上限未知的模型时显示快选，混选不覆盖已知上限', async () => {
+  const { global: config } = await load()
+  const connectionId = randomUUID()
+  config.connections.push({ id: connectionId, name: '目录匹配连接', kind: 'openai-compatible', baseUrl: 'https://api.openai.com/v1', authMode: 'none' })
+  await command({ type: 'global.save', config })
+  await app.evaluate(() => {
+    const fetch = globalThis.fetch
+    globalThis.fetch = (input, init) => String(input) === 'https://api.openai.com/v1/models'
+      ? Promise.resolve(Response.json({ data: [{ id: 'gpt-4o' }, { id: 'not-in-catalog' }] }))
+      : fetch(input, init)
+  })
+  await page.reload(); await openSession(page, '当前会话'); await openSettings()
+  const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
+  await settings.getByRole('button', { name: /目录匹配连接/ }).click()
+  await settings.getByRole('button', { name: '获取模型列表', exact: true }).click()
+  const list = settings.getByRole('region', { name: '可用模型', exact: true })
+  const known = list.getByRole('checkbox', { name: 'gpt-4o', exact: true })
+  const unknown = list.getByRole('checkbox', { name: 'not-in-catalog', exact: true })
+  const batch = list.getByRole('combobox', { name: '上限未知时的最大输出', exact: true })
+  await known.check()
+  await expect(batch).toHaveCount(0)
+  await unknown.check()
+  await expect(batch).toHaveValue('32768')
+  await unknown.uncheck()
+  await expect(batch).toHaveCount(0)
+  await unknown.check()
+  await batch.selectOption('65536')
+  await list.getByRole('button', { name: '添加所选模型 (2)', exact: true }).click()
+  await settings.getByRole('button', { name: '保存全局设置', exact: true }).click()
+  await expect(settings).toHaveCount(0)
+  const added = (await load()).global.models.filter((model) => model.connectionId === connectionId)
+  expect(added.map(({ modelId, maxTokens }) => ({ modelId, maxTokens }))).toEqual([
+    { modelId: 'gpt-4o', maxTokens: 16384 }, { modelId: 'not-in-catalog', maxTokens: 65536 },
+  ])
+})
+
+test('手动添加按模型 ID 更新输出预填，手动改过的值不再跟随目录', async () => {
+  await openSettings()
+  const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
+  await settings.getByRole('button', { name: '添加连接', exact: true }).click()
+  await settings.getByRole('combobox', { name: '接入方式', exact: true }).selectOption('anthropic')
+  await settings.getByRole('button', { name: '手动添加模型', exact: true }).click()
+  const profile = settings.getByRole('region', { name: '模型配置 新模型配置', exact: true })
+  await profile.getByText('生成参数与模型能力', { exact: true }).click()
+  const max = profile.getByLabel('最大输出 Token', { exact: true })
+  const id = profile.getByLabel('供应商模型 ID', { exact: true })
+  const presets = profile.getByRole('combobox', { name: '最大输出 Token 快选', exact: true })
+  await expect(max).toHaveValue('32768')
+  await expect(presets).toHaveCount(0)
+  await id.fill('claude-fable-5')
+  await expect(max).toHaveValue('128000')
+  await expect(presets).toHaveCount(0)
+  await settings.getByRole('button', { name: '运行预算', exact: true }).click()
+  await settings.getByRole('button', { name: '模型配置', exact: true }).click()
+  await settings.getByRole('complementary', { name: '模型提供方', exact: true }).getByRole('button', { name: /新连接/ }).click()
+  await profile.getByText('生成参数与模型能力', { exact: true }).click()
+  await id.fill('unlisted')
+  await expect(max).toHaveValue('32768')
+  await profile.getByText('模型能力（可选）', { exact: true }).click()
+  const manualLimit = profile.getByLabel('模型输出能力上限 Token', { exact: true })
+  await manualLimit.fill('12000')
+  await expect(max).toHaveValue('12000')
+  await expect(presets).toHaveCount(0)
+  await manualLimit.clear()
+  await expect(max).toHaveValue('32768')
+  await presets.selectOption('16384')
+  await id.fill('claude-fable-5')
+  await expect(max).toHaveValue('16384')
+  await settings.getByRole('button', { name: '保存全局设置', exact: true }).click()
+  await expect(settings).toHaveCount(0)
+  expect((await load()).global.models.find((model) => model.name === '新模型配置')!.maxTokens).toBe(16384)
+})
+
+test('触及输出上限时保留正文、提示调高上限，不自动重试', async () => {
+  finishReason = 'length'
+  await page.getByRole('button', { name: '生成回复', exact: true }).click()
+  const reply = page.getByTestId('chat-message').filter({ hasText: 'test-model 的回复' })
+  await expect(reply).toContainText('达到本次输出长度上限')
+  await expect(reply).toContainText('最大输出 Token')
+  const state = await load()
+  const partial = state.session!.messages.at(-1)!
+  expect(partial).toMatchObject({ text: 'test-model 的回复', status: 'failed' })
+  expect(state.session!.context.entries).toContainEqual(expect.objectContaining({ source: { kind: 'message', messageId: partial.id }, enabled: false }))
+  expect(requests).toHaveLength(1)
+  await page.reload(); await openSession(page, '当前会话')
+  await expect(reply).toContainText('达到本次输出长度上限')
+  expect((await load()).session!.messages.at(-1)).toEqual(partial)
+  expect(requests).toHaveLength(1)
 })
 
 test('删除当前会话引用的非默认模型后仍可编辑草稿，保存会明确拒绝失效引用', async () => {

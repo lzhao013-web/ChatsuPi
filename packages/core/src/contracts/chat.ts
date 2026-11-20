@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { entityAppearanceSchema, type EntityAppearance } from './appearance'
 import { presetContentSchema, presetIdSchema, type GlobalPreset, type ModuleDescriptor } from './presets'
-import type { AvailableModel, ContextWindowInfo, ModelSettings, SessionThinkingState, ThinkingCapabilityInfo } from './model'
+import type { AvailableModel, ContextWindowInfo, ModelOutputLimits, ModelSettings, ProviderSettings, SessionThinkingState, ThinkingCapabilityInfo } from './model'
 import { globalConfigurationSchema, sessionSettingsSchema, type GlobalConfiguration, type SessionSettings } from './configuration'
 import type { Message } from '@earendil-works/pi-ai'
 import type { ToolCallRecord, ToolGrant, ToolGroup, ToolInfo, RunStep, SearchProvider } from './tools'
@@ -177,7 +177,11 @@ export interface ChatApi {
   command: (command: ChatCommand) => Promise<ChatResult>
   history: (query: ChatHistoryQuery) => Promise<RunPage>
   connectionModels: (connectionId: string) => Promise<AvailableModel[]>
+  modelOutputLimits: () => Promise<ModelOutputLimits>
+  thinkingCapability: (provider: ProviderSettings) => Promise<ThinkingCapabilityInfo>
+  pickDirectory: (currentPath?: string | null) => Promise<string | null>
   subscribe: (callback: (event: ChatEvent) => void) => () => void
 }
 export const chatLoadSchema = id.nullable()
 export const connectionModelsSchema = id
+export const pickDirectorySchema = z.string().trim().max(4096).nullable().optional()

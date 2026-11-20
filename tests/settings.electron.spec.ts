@@ -79,6 +79,41 @@ test('模块人设与应用设置共享普通草稿，切换不丢失，默认�
   expect((await load(second.id)).session!.settings.userPersonaId).toBe(newPersona)
 })
 
+test('从其他全局设置页保存时回到首个无效预算字段，并保留各页的草稿', async () => {
+  const before = (await load()).global
+  await page.getByRole('button', { name: '全局设置', exact: true }).click()
+  const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
+  const navigate = (name: string) => settings.getByRole('button', { name, exact: true }).click()
+  const requests = settings.getByLabel('模型请求上限（次）', { exact: true })
+  const timeout = settings.getByLabel('单工具执行超时（秒）', { exact: true })
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(480, 640))
+  await page.setViewportSize({ width: 480, height: 640 })
+  await navigate('运行预算')
+  await requests.fill('0')
+  await timeout.fill('-1')
+  await navigate('用户人设')
+  await navigate('添加用户人设')
+  await settings.getByLabel('用户称呼', { exact: true }).fill('预算验证员')
+  await navigate('外观')
+  await navigate('保存全局设置')
+  await expect(settings.getByRole('heading', { name: '运行预算', exact: true })).toBeVisible({ timeout: 2000 })
+  await expect(requests).toBeFocused()
+  await expect(requests).toHaveAccessibleDescription('模型请求上限至少为 1，且必须是整数。如不限制，请留空。')
+  await expect(settings.getByRole('alert').filter({ hasText: '模型请求上限' })).toBeInViewport({ ratio: 1 })
+  expect((await load()).global).toEqual(before)
+  await requests.fill('5')
+  await page.keyboard.press('Tab')
+  await navigate('保存并继续')
+  await expect(timeout).toBeFocused()
+  await expect(timeout).toHaveAttribute('aria-invalid', 'true')
+  await timeout.fill('')
+  await navigate('保存全局设置')
+  await expect(settings).toHaveCount(0)
+  const after = (await load()).global
+  expect(after.runBudget).toEqual({ requests: 5 })
+  expect(after.personas.some((persona) => persona.name === '预算验证员')).toBe(true)
+})
+
 test('删除未被引用的默认人设后可保存空人设库，并从空状态重新添加', async () => {
   await page.getByRole('button', { name: '全局设置', exact: true }).click()
   const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
@@ -123,4 +158,98 @@ test('会话内管理全局人设后返回仍保留会话草稿，新增人设�
   await session.getByRole('combobox', { name: '使用用户人设', exact: true }).selectOption(personaId)
   await session.getByRole('button', { name: '保存会话设置', exact: true }).click()
   expect((await load(created.id)).session!.settings).toEqual({ ...before.settings, userPersonaId: personaId, workspaceDirectory: profile })
+})
+
+
+test('会话设置支持原生目录选择、缺凭据直达与人设预览，全局各子页支持参数摘要、双搜索概览、人设快捷默认与预算清空校验', async () => {
+  const made = await command({ type: 'entity.create', name: '设置打磨助手', presetId: 'assistant' })
+  if (made.kind !== 'entity') throw new Error('没有实体')
+  const created = await command({ type: 'session.create', entityId: made.id, title: '打磨验证会话' })
+  if (created.kind !== 'session') throw new Error('没有会话')
+
+  // 添加一个未配置 Key 的额外连接和模型，用于验证会话设置缺凭据提示与直达
+  const initialGlobal = (await load()).global
+  const unconfiguredConnId = '33333333-3333-4333-8333-333333333333'
+  const unconfiguredModelId = '44444444-4444-4444-8444-444444444444'
+  initialGlobal.connections.push({ id: unconfiguredConnId, name: '未配密钥网关', kind: 'openai-compatible', baseUrl: 'http://127.0.0.1:12346/v1', authMode: 'api-key', allowInsecureHttp: false })
+  initialGlobal.models.push({ id: unconfiguredModelId, name: '待配密钥模型', connectionId: unconfiguredConnId, modelId: 'keyed-model', maxTokens: 4096, temperature: 0.6 })
+  await command({ type: 'global.save', config: initialGlobal })
+
+  await page.reload()
+  await openSession(page, '打磨验证会话')
+
+  // 1. 会话设置：原生文件夹选择（stub 主进程 dialog，不弹出可见窗口）、清空、人设预览、缺凭据直达
+  await app.evaluate(({ dialog }, targetDir) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [targetDir] })
+  }, profile)
+
+  await page.getByRole('button', { name: '会话设置', exact: true }).click()
+  const sessionDialog = page.getByRole('dialog', { name: '会话设置', exact: true })
+  await sessionDialog.getByRole('button', { name: '选择文件夹', exact: true }).click()
+  await expect(sessionDialog.getByLabel('本会话工作目录', { exact: true })).toHaveValue(profile)
+  // 仅更新草稿，不自动保存
+  expect((await load(created.id)).session!.settings.workspaceDirectory).toBeNull()
+  await sessionDialog.getByRole('button', { name: '清空工作目录', exact: true }).click()
+  await expect(sessionDialog.getByLabel('本会话工作目录', { exact: true })).toHaveValue('')
+  await sessionDialog.getByRole('button', { name: '选择文件夹', exact: true }).click()
+  await expect(sessionDialog.getByLabel('本会话工作目录', { exact: true })).toHaveValue(profile)
+
+  // 选择缺 Key 模型后出现提醒，并展示人设简介预览
+  await sessionDialog.getByRole('combobox', { name: '使用模型', exact: true }).selectOption(unconfiguredModelId)
+  await expect(sessionDialog).toContainText('尚未配置 API Key')
+  await expect(sessionDialog.locator('.session-persona-preview')).toBeVisible()
+  await sessionDialog.getByLabel('本会话工作目录', { exact: true }).scrollIntoViewIfNeeded()
+  await captureWindow(app, test.info().outputPath('session-settings-directory.png'))
+  await sessionDialog.getByRole('combobox', { name: '使用模型', exact: true }).scrollIntoViewIfNeeded()
+  await captureWindow(app, test.info().outputPath('session-settings-polished.png'))
+
+  // 点击「去配置凭据」直达对应连接的展开凭据区
+  await sessionDialog.getByRole('button', { name: '去配置凭据', exact: true }).click()
+  const globalDialog = page.getByRole('dialog', { name: '全局设置', exact: true })
+  await expect(globalDialog.getByRole('heading', { name: '未配密钥网关', exact: true })).toBeVisible()
+  await expect(globalDialog.getByLabel('API Key', { exact: true })).toBeVisible()
+  await expect(globalDialog.getByRole('region', { name: '模型配置 待配密钥模型', exact: true })).toContainText('4096 Token · Temp 0.6')
+  await captureWindow(app, test.info().outputPath('global-models-polished.png'))
+
+  // 2. 删除已保存空连接弹出确认弹窗
+  await globalDialog.getByRole('region', { name: '模型配置 待配密钥模型', exact: true }).getByRole('button', { name: '删除模型配置', exact: true }).click()
+  await globalDialog.getByRole('button', { name: '删除连接', exact: true }).click()
+  const deleteConnConfirm = page.getByRole('alertdialog', { name: '删除模型连接？', exact: true })
+  await expect(deleteConnConfirm).toBeVisible()
+  await deleteConnConfirm.getByRole('button', { name: '取消', exact: true }).click()
+
+  // 3. 运行预算：概览条、非法值即时校验与一键清空
+  await globalDialog.getByRole('button', { name: '运行预算', exact: true }).click()
+  await expect(globalDialog).toContainText('当前不限制')
+  await globalDialog.getByLabel('模型请求上限（次）', { exact: true }).fill('0')
+  await expect(globalDialog.getByRole('alert')).toContainText('模型请求上限至少为 1，且必须是整数。')
+  await globalDialog.getByLabel('模型请求上限（次）', { exact: true }).fill('8')
+  await expect(globalDialog).toContainText('已启用 1 项限制')
+  await captureWindow(app, test.info().outputPath('global-budget-polished.png'))
+  await globalDialog.getByRole('button', { name: '清空全部限制', exact: true }).click()
+  await expect(globalDialog).toContainText('当前不限制')
+
+  // 4. 用户人设：快捷设为默认与字数提示
+  await globalDialog.getByRole('button', { name: '用户人设', exact: true }).click()
+  await globalDialog.getByRole('button', { name: '添加用户人设', exact: true }).click()
+  await globalDialog.getByLabel('用户称呼', { exact: true }).fill('新默认伙伴')
+  await globalDialog.getByRole('button', { name: '设为新会话默认', exact: true }).click()
+  await expect(globalDialog).toContainText('当前为新会话默认')
+
+  // 5. 网络工具：双服务状态概览卡可点击切换
+  await globalDialog.getByRole('button', { name: '网络工具', exact: true }).click()
+  const overview = globalDialog.getByRole('group', { name: '搜索服务状态概览', exact: true })
+  await expect(overview.getByRole('button', { name: /Tavily/ })).toHaveAttribute('aria-pressed', 'true')
+  await overview.getByRole('button', { name: /Exa/ }).click()
+  await expect(overview.getByRole('button', { name: /Exa/ })).toHaveAttribute('aria-pressed', 'true')
+  await expect(globalDialog.getByRole('combobox', { name: '搜索服务', exact: true })).toHaveValue('exa')
+  await captureWindow(app, test.info().outputPath('global-network-polished.png'))
+
+  // 放弃全局未保存修改并返回会话设置，草稿目录仍在
+  await globalDialog.getByRole('button', { name: '关闭', exact: true }).click()
+  await page.getByRole('alertdialog', { name: '放弃未保存的修改？', exact: true }).getByRole('button', { name: '放弃修改', exact: true }).click()
+  await expect(sessionDialog).toBeVisible()
+  await expect(sessionDialog.getByLabel('本会话工作目录', { exact: true })).toHaveValue(profile)
+  await sessionDialog.getByRole('button', { name: '取消', exact: true }).click()
+  await page.getByRole('alertdialog', { name: '放弃未保存的修改？', exact: true }).getByRole('button', { name: '放弃修改', exact: true }).click()
 })
