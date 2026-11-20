@@ -10,6 +10,7 @@ const errors = {
   provider: '供应商返回错误。请检查模型、地址、凭据或该历史形态的支持情况。原始错误未保存，以免泄露鉴权信息。',
   execution: '执行失败。请检查网络与接入配置。原始错误未保存，以免泄露鉴权信息。',
   'unsupported-response': '收到本版不支持的响应（例如工具调用），未执行工具或发起第二次请求。',
+  'output-limit': '模型达到本次输出长度上限，已保留收到的内容。未自动重试。',
 }
 
 export class ProbeService {

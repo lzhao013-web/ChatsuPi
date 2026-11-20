@@ -5,8 +5,8 @@ import { assistantDisplay } from './messages'
 
 export interface RunLimit { kind: 'requests' | 'calls' | 'milliseconds' | 'requestMilliseconds'; used: number; maximum: number }
 export type ExecutionResult =
-  | { status: 'succeeded'; text: string; stopReason: 'stop' | 'length' }
-  | { status: 'failed'; text: string; error: 'provider' | 'unsupported-response' | 'execution' }
+  | { status: 'succeeded'; text: string; stopReason: 'stop' }
+  | { status: 'failed'; text: string; error: 'provider' | 'unsupported-response' | 'execution' | 'output-limit' }
   | { status: 'failed'; text: string; error: 'limit'; limit: RunLimit }
   | { status: 'cancelled'; text: string }
 export interface ExecuteInput {
@@ -63,7 +63,7 @@ export async function executeOnce(input: ExecuteInput): Promise<ExecutionResult>
   try {
     const generated = await runAgentLoop([], { messages: structuredClone([...input.messages]), tools }, {
       ...input.options, model: input.model, convertToLlm: (messages) => messages.filter((message): message is Message => message.role === 'system' || message.role === 'user' || message.role === 'assistant' || message.role === 'toolResult'),
-      finishTurn: ({ message }) => !tools.length || !message.content.some((block) => block.type === 'toolCall') ? { action: 'end' } : undefined,
+      finishTurn: ({ message }) => message.stopReason === 'length' || !tools.length || !message.content.some((block) => block.type === 'toolCall') ? { action: 'end' } : undefined,
       beforeToolCall: input.beforeToolCall, toolExecution: 'sequential',
       // 已锁定的 SDK 补丁用 0 关闭内部 HTTP 定时器，整个请求的超时由本执行器管理。
       maxRetries: 0, timeoutMs: 0, disableContinuation: true, cacheRetention: 'none',
@@ -121,7 +121,8 @@ export async function executeOnce(input: ExecuteInput): Promise<ExecutionResult>
     text = assistantDisplay(response).text
     if (response.stopReason === 'aborted') return { status: 'cancelled', text }
     if (response.stopReason === 'error') return { status: 'failed', text, error: 'provider' }
-    if (response.content.some((block) => block.type === 'toolCall') || (response.stopReason !== 'stop' && response.stopReason !== 'length')) return { status: 'failed', text, error: 'unsupported-response' }
+    if (response.stopReason === 'length') return { status: 'failed', text, error: 'output-limit' }
+    if (response.content.some((block) => block.type === 'toolCall') || response.stopReason !== 'stop') return { status: 'failed', text, error: 'unsupported-response' }
     return { status: 'succeeded', text, stopReason: response.stopReason }
   } catch {
     if (input.signal.aborted) return { status: 'cancelled', text }

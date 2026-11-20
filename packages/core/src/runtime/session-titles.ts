@@ -84,7 +84,7 @@ export class SessionTitles {
         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]), onText: () => {},
       })
       if (controller.signal.aborted) return
-      const title = result.status === 'succeeded' && result.stopReason === 'stop' && sessionTitleSchema.safeParse(result.text)
+      const title = result.status === 'succeeded' && sessionTitleSchema.safeParse(result.text)
       if (!title || !title.success) throw new TitleGenerationError('未能生成有效的会话标题，原有标题未更改。')
       this.store.renameSession(id, title.data)
     } finally {

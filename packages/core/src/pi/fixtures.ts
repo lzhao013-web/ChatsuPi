@@ -26,7 +26,7 @@ export function responseStream(message = assistant()): AssistantMessageEventStre
   if (message.stopReason === 'error' || message.stopReason === 'aborted') {
     stream.push({ type: 'error', reason: message.stopReason, error: message })
   } else {
-    stream.push({ type: 'done', reason: 'stop', message })
+    stream.push({ type: 'done', reason: message.stopReason === 'length' ? 'length' : 'stop', message })
   }
   return stream
 }

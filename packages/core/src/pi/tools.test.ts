@@ -27,6 +27,16 @@ describe('pi 原生工具循环', () => {
     expect(result).toMatchObject({ status: 'succeeded', text: '最终回答' }); expect(execute).toHaveBeenCalledTimes(1); expect(stream).toHaveBeenCalledTimes(2)
     expect(input).toEqual(frozen); expect(events).toContain('tool_execution_end')
   })
+  it('长度触顶时不执行被截断的工具调用，也不发起下一轮请求', async () => {
+    const entry = tool(), message = call('truncated')
+    message.stopReason = 'length'
+    message.content.unshift({ type: 'text', text: '未完成正文' })
+    const stream = vi.fn<StreamFn>(() => responseStream(message))
+    const result = await executeOnce({ model: testModel, messages: inputMessages(), signal: new AbortController().signal, options: {}, streamFn: stream, onText: () => {}, tools: [entry] })
+    expect(result).toEqual({ status: 'failed', error: 'output-limit', text: '未完成正文' })
+    expect(entry.execute).not.toHaveBeenCalled()
+    expect(stream).toHaveBeenCalledTimes(1)
+  })
   it('拒绝授权不执行，可由模型解释拒绝结果', async () => {
     let count = 0
     const entry = tool(), stream = vi.fn<StreamFn>(() => responseStream(++count === 1 ? call('deny') : assistant('无法执行')))

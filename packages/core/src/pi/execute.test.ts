@@ -62,6 +62,12 @@ describe('真实 pi-agent-core 单次执行契约', () => {
     expect(streamFn).toHaveBeenCalledTimes(1)
   })
 
+  it('长度触顶保留正文并停止，不再请求模型', async () => {
+    const streamFn = vi.fn<StreamFn>(() => responseStream({ ...assistant('未完成正文'), stopReason: 'length' }))
+    expect(await run(streamFn)).toEqual({ status: 'failed', text: '未完成正文', error: 'output-limit' })
+    expect(streamFn).toHaveBeenCalledTimes(1)
+  })
+
   it.each(['error', 'aborted'] as const)('正常返回中的 %s 不视为成功', async (stopReason) => {
     const message = { ...assistant('部分输出'), stopReason, errorMessage: '敏感的 SDK 原始错误' }
     const result = await run(() => responseStream(message))
