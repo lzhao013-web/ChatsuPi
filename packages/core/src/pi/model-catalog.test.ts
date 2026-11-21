@@ -93,6 +93,19 @@ describe('使用连接和模型 ID 自动解析 Pi 目录，不增加目录关�
       supported: false, mode: 'none', levels: [], protocol: 'none', source: 'pi-endpoint',
     })
   })
+  it.each([
+    ['token-plan.cn-beijing.maas.aliyuncs.com', 'token-plan.maas.qianwenaiapi.com'],
+    ['token-plan.ap-southeast-1.maas.aliyuncs.com', 'token-plan.maas.qwencloudapi.com'],
+  ])('Qwen Token Plan 从新旧网关识别模型能力，不改写旧网关的请求地址：%s', (legacy, current) => {
+    for (const host of [legacy, current]) {
+      const url = `https://${host}/compatible-mode/v1`
+      const config = settings(url, 'qwen3.8-max')
+      expect(resolveThinkingCapability(config)).toMatchObject({ protocol: 'qwen-effort', source: 'pi-endpoint', levels: ['low', 'medium', 'xhigh'] })
+      expect(resolveContextWindow(config)).toEqual({ contextWindow: 1000000, source: 'pi-endpoint' })
+      expect(modelOutputLimit(modelOutputLimits, config.provider)).toBe(131072)
+      expect(resolveChatModel(config).model.baseUrl).toBe(url)
+    }
+  })
   it('本地 llama.cpp 与自定义中转默认使用通用兼容模式，手动协议覆盖优先', () => {
     const local = settings('http://127.0.0.1:8080/v1', 'Qwen3-32B-Q4_K_M')
     expect(resolveThinkingCapability(local)).toMatchObject({ supported: true, mode: 'levels', protocol: 'auto-openai', source: 'custom' })

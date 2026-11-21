@@ -26,22 +26,36 @@ const effortOnlyMap: ThinkingLevelMap = {
   minimal: 'minimal', low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max',
 }
 const models = getBuiltinProviders().flatMap(getBuiltinModels)
+// pi 1.6.0 更新了 Qwen Token Plan 目录地址。旧网关仍可用，别名只用于查目录，不改写请求地址。
+const legacyQwenAddresses = new Map([
+  ['https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1', 'https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1'],
+  ['https://token-plan.maas.qwencloudapi.com/compatible-mode/v1', 'https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1'],
+])
+function catalogAddresses(baseUrl: string): string[] {
+  const legacy = legacyQwenAddresses.get(baseUrl)
+  return legacy === undefined ? [baseUrl] : [baseUrl, legacy]
+}
+
 // 只采用精确接口上的模型。目录条目若给出不同上限，不任选一个。
 function collectOutputLimits(): ModelOutputLimits {
   const anthropic = new Map<string, number | null>()
   const compatible = new Map<string, Map<string, number | null>>()
+  const record = (entries: Map<string, number | null>, { id, maxTokens }: Model<Api>) => {
+    const previous = entries.get(id)
+    const valid = Number.isSafeInteger(maxTokens) && maxTokens > 0
+    entries.set(id, valid && (previous === undefined || previous === maxTokens) ? maxTokens : null)
+  }
   for (const model of models) {
-    let entries: Map<string, number | null>
-    if (model.provider === 'anthropic' && model.api === 'anthropic-messages') entries = anthropic
+    if (model.provider === 'anthropic' && model.api === 'anthropic-messages') record(anthropic, model)
     else if (model.api === 'openai-completions' || model.api === 'openai-responses') {
-      const endpoint = modelOutputEndpoint(model.baseUrl)
-      if (endpoint === undefined) continue
-      entries = compatible.get(endpoint) ?? new Map()
-      compatible.set(endpoint, entries)
-    } else continue
-    const previous = entries.get(model.id)
-    const valid = Number.isSafeInteger(model.maxTokens) && model.maxTokens > 0
-    entries.set(model.id, valid && (previous === undefined || previous === model.maxTokens) ? model.maxTokens : null)
+      for (const address of catalogAddresses(model.baseUrl)) {
+        const endpoint = modelOutputEndpoint(address)
+        if (endpoint === undefined) continue
+        const entries = compatible.get(endpoint) ?? new Map()
+        record(entries, model)
+        compatible.set(endpoint, entries)
+      }
+    }
   }
   const known = (entries: Map<string, number | null>) => Object.fromEntries([...entries].filter((entry): entry is [string, number] => entry[1] !== null))
   return { anthropic: known(anthropic), compatible: Object.fromEntries([...compatible].map(([endpoint, entries]) => [endpoint, known(entries)])) }
@@ -53,8 +67,10 @@ const providersByAddress = new Map<string, Set<string>>()
 for (const model of models) {
   const matches = byId.get(model.id) ?? []
   matches.push(model); byId.set(model.id, matches)
-  const providers = providersByAddress.get(model.baseUrl) ?? new Set<string>()
-  providers.add(model.provider); providersByAddress.set(model.baseUrl, providers)
+  for (const address of catalogAddresses(model.baseUrl)) {
+    const providers = providersByAddress.get(address) ?? new Set<string>()
+    providers.add(model.provider); providersByAddress.set(address, providers)
+  }
 }
 const endpoints = [...providersByAddress].filter(([address]) => URL.canParse(address)).map(([address, providers]) => ({ url: new URL(address), providers }))
 const path = (url: URL) => url.pathname.replace(/\/+$/, '')

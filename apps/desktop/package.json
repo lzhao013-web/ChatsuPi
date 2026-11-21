@@ -16,7 +16,7 @@
   "dependencies": {
     "@chatsupi/core": "workspace:*",
     "@chatsupi/modules": "workspace:*",
-    "@earendil-works/pi-ai": "1.5.2",
+    "@earendil-works/pi-ai": "1.6.0",
     "better-sqlite3": "13.2.0",
     "zod": "4.6.7"
   },

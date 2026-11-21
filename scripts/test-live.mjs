@@ -3,6 +3,7 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import assert from 'node:assert/strict'
+import corePackage from '../packages/core/package.json' with { type: 'json' }
 
 const [baseUrl, modelId, ...flags] = process.argv.slice(2)
 if (!baseUrl || !modelId) throw new Error('用法：node scripts/test-live.mjs <baseUrl> <modelId> [--allow-http] [--no-auth]')
@@ -48,7 +49,7 @@ try {
     console.log(JSON.stringify({ case: scenario.name, status: record.status, text: record.text.slice(0, 180), durationMs: Date.now() - started }))
   }
   await mkdir('doc/verification', { recursive: true })
-  await writeFile('doc/verification/live-probe.json', JSON.stringify({ date: new Date().toISOString(), baseUrl, modelId, noAuth, executor: 'pi-agent-core 1.5.2 / runAgentLoop / empty prompts', records }, null, 2))
+  await writeFile('doc/verification/live-probe.json', JSON.stringify({ date: new Date().toISOString(), baseUrl, modelId, noAuth, executor: `pi-agent-core ${corePackage.dependencies['@earendil-works/pi-agent-core']} / runAgentLoop / empty prompts`, records }, null, 2))
 } finally {
   await app.close()
   await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })

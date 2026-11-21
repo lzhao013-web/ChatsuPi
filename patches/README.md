@@ -4,7 +4,7 @@ ChatsuPi 使用 pi-ai 的 OpenAI 兼容和 Anthropic 流式接口。两个底层
 
 本目录的 Bun 补丁锁定以下版本：
 
-- `openai@7.19.0`：`fetchWithTimeout` 在 `ms === 0` 时不创建 HTTP 超时定时器。
+- `openai@7.59.0`：`fetchWithTimeout` 在 `ms === 0` 时不创建 HTTP 超时定时器。
 - `@anthropic-ai/sdk@0.129.0`：同样处理 `ms === 0`，并在该值下省略 `X-Stainless-Timeout` 请求头。
 
 补丁同步修改 TypeScript 源码及 ESM、CommonJS 产物。非零时限、调用方的取消信号、响应解析和重试行为不变。补丁只服务于应用当前使用的流式接口，不定义其他 SDK 接口的无超时语义。

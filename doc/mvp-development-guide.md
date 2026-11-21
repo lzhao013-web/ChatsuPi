@@ -227,7 +227,9 @@ shadcn/ui 的默认外观不是产品最终外观。组件应使用统一主题�
 
 ### 3.3 pi 的版本基线
 
-2026-11-14 查询到的 npm 发布元数据中，以下包均存在 `1.5.2` 版本：
+当前锁定 [`pi-ai 1.6.0`](https://registry.npmjs.org/@earendil-works%2Fpi-ai/1.6.0) 和 [`pi-agent-core 1.6.0`](https://registry.npmjs.org/@earendil-works%2Fpi-agent-core/1.6.0)。两者声明的 Node.js 要求均为 `>=22.19.0`。升级底层模型 SDK 时须复核[请求超时补丁](../patches/README.md)。
+
+以下为阶段 0 的记录。2026-11-14 查询到的 npm 发布元数据中，以下包均存在 `1.5.2` 版本：
 
 - `@earendil-works/pi-ai`
 - `@earendil-works/pi-agent-core`

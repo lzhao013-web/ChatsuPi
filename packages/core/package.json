@@ -24,8 +24,8 @@
     "./chat": "./src/runtime/chat-service.ts"
   },
   "dependencies": {
-    "@earendil-works/pi-agent-core": "1.5.2",
-    "@earendil-works/pi-ai": "1.5.2",
+    "@earendil-works/pi-agent-core": "1.6.0",
+    "@earendil-works/pi-ai": "1.6.0",
     "zod": "4.6.7",
     "better-sqlite3": "13.2.0"
   }

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { safeStorage } from 'electron'
 import { executeOnce, formatRunLimit, requestFields } from '@chatsupi/core/pi'
 import type { ProbeEvent, ProbeState, SaveProbe } from '@chatsupi/core/contracts'
+import { dependencies } from '../../package.json'
 import { catalog, compileProbe, initialConfig, resolveProvider } from './provider'
 import { ProbeStore } from './store'
 import type { Credentials } from './credentials'
@@ -30,7 +31,7 @@ export class ProbeService {
       config,
       hasCredential: this.credentials.has(config.provider),
       encryptionAvailable: safeStorage.isEncryptionAvailable(),
-      versions: { electron: process.versions.electron, node: process.versions.node, chrome: process.versions.chrome, pi: '1.5.2' },
+      versions: { electron: process.versions.electron, node: process.versions.node, chrome: process.versions.chrome, pi: dependencies['@earendil-works/pi-ai'] },
       models: catalog,
       records: history.records, historyNext: history.next,
     }

@@ -46,7 +46,7 @@
     "vitest": "4.1.12"
   },
   "patchedDependencies": {
-    "openai@7.19.0": "patches/openai@7.19.0.patch",
-    "@anthropic-ai/sdk@0.129.0": "patches/@anthropic-ai%2Fsdk@0.129.0.patch"
+    "@anthropic-ai/sdk@0.129.0": "patches/@anthropic-ai%2Fsdk@0.129.0.patch",
+    "openai@7.59.0": "patches/openai@7.59.0.patch"
   }
 }
