@@ -1,5 +1,5 @@
 import type Database from 'better-sqlite3'
-import type { Entity, RunOperation, RunRecord, RunSummary, RunPage, Session, SessionSummary } from '../contracts/chat'
+import type { Entity, RequestSnapshot, RequestSource, RunOperation, RunRecord, RunSummary, RunPage, Session, SessionSummary } from '../contracts/chat'
 import { normalizeSessionSettings } from '../contracts/configuration'
 import type { ConfigFiles } from './config-files'
 
@@ -78,8 +78,8 @@ export class ChatStore {
     this.db.prepare("INSERT INTO chat_runs (id, session_id, status, trigger, result_json, retried_run_id, input_json, created_at, reply_id, after_message_id) VALUES (?, ?, 'running', ?, ?, ?, ?, ?, ?, ?)")
       .run(id, sessionId, operation.trigger, JSON.stringify(operation.result), operation.retriedRunId, JSON.stringify(input, null, 2), new Date().toISOString(), replyId, afterMessageId)
   }
-  snapshot(runId: string, sequence: number, payloadJson: string): void {
-    this.db.prepare('INSERT INTO request_snapshots VALUES (?, ?, ?)').run(runId, sequence, payloadJson)
+  snapshot(runId: string, sequence: number, payloadJson: string, sources: RequestSource[]): void {
+    this.db.prepare('INSERT INTO request_snapshots (run_id, sequence, payload_json, sources_json) VALUES (?, ?, ?, ?)').run(runId, sequence, payloadJson, JSON.stringify(sources))
   }
   finishRun(id: string, status: 'succeeded' | 'failed' | 'cancelled', text: string, error: string | null, outputMessageId: string | null): void {
     const result = this.db.prepare("UPDATE chat_runs SET status = ?, text = ?, error = ?, output_message_id = ? WHERE id = ? AND status = 'running'").run(status, text, error, outputMessageId, id)
@@ -98,6 +98,10 @@ export class ChatStore {
     const rows = this.db.prepare('SELECT id, session_id AS sessionId, status, trigger, result_json AS resultJson, retried_run_id AS retriedRunId, text, error, input_json AS inputJson, created_at AS createdAt, reply_id AS replyId, output_message_id AS outputMessageId, after_message_id AS afterMessageId FROM chat_runs WHERE session_id = ? AND (? IS NULL OR rowid < ?) ORDER BY rowid DESC LIMIT 21')
       .all(sessionId, position, position) as (Omit<RunRecord, 'requests' | 'result'> & { resultJson: string })[]
     const page = rows.slice(0, 20)
-    return { runs: page.map(({ resultJson, ...row }) => ({ ...row, result: JSON.parse(resultJson) as RunRecord['result'], requests: this.db.prepare('SELECT sequence, payload_json AS payloadJson FROM request_snapshots WHERE run_id = ? ORDER BY sequence').all(row.id) as RunRecord['requests'] })), next: rows.length > page.length ? page.at(-1)!.id : null }
+    const snapshots = this.db.prepare('SELECT sequence, payload_json AS payloadJson, sources_json AS sourcesJson FROM request_snapshots WHERE run_id = ? ORDER BY sequence')
+    return { runs: page.map(({ resultJson, ...row }) => {
+      const records = snapshots.all(row.id) as (Pick<RequestSnapshot, 'sequence' | 'payloadJson'> & { sourcesJson: string | null })[]
+      return { ...row, result: JSON.parse(resultJson) as RunRecord['result'], requests: records.map(({ sourcesJson, ...record }) => ({ ...record, sources: sourcesJson === null ? null : JSON.parse(sourcesJson) as RequestSource[] })) }
+    }), next: rows.length > page.length ? page.at(-1)!.id : null }
   }
 }

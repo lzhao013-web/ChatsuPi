@@ -3,10 +3,12 @@ import type { ActiveRun, ChatEvent, ChatMessage, Entity, MessageEntry, RunIntent
 import type { ModelSettings } from '../contracts/model'
 import type { ToolApprovalMemory } from '../contracts/tools'
 import { compileContext } from '../context/compile'
+import { inputSourceIdentity } from '../context/input-preview'
 import type { ModuleRegistry } from '../modules/registry'
 import { executeOnce, formatRunLimit, type ExecuteInput } from '../pi/execute'
 import { reportedCacheRead } from '../pi/cache-read'
 import { assistantDisplay, requestFields, toPiMessages } from '../pi/messages'
+import { requestMapper } from '../pi/request-mapping'
 import type { ChatStore } from '../storage/chat-store'
 import { resolveOperation } from './operations'
 import { rememberReplyEdit } from './reply-versions'
@@ -69,11 +71,14 @@ export class RunService {
     const resolvedTools = allowTools ? resolveTools(entity, session, registry).filter((item) => item.info.enabled && !item.info.issue) : []
     const compiled = compileContext(entity, session, registry, operation.result, groups)
     const messages = toPiMessages(compiled.messages, prepared.model)
+    const modules = this.registry.list()
+    const tools = resolvedTools.map((item) => item.info)
+    const mapRequest = requestMapper(compiled, inputSourceIdentity(session, entity, modules, null), tools, !!global.runBudget && Object.values(global.runBudget).some((value) => value !== undefined))
     this.store.transaction(() => {
       if (user) this.store.saveSession(session)
       this.store.beginRun(runId, session.id, operation, {
         ...operation, replyId, afterMessageId, entity, session: { ...session, version: session.version + (user ? 1 : 0) },
-        registeredModules: this.registry.list(), resolvedGlobal: { revision: global.revision, model: resolved.model, userPersona: resolved.scope.userPersona, runBudget: global.runBudget }, compiled, tools: resolvedTools.map((item) => item.info), allowTools,
+        registeredModules: modules, resolvedGlobal: { revision: global.revision, model: resolved.model, userPersona: resolved.scope.userPersona, runBudget: global.runBudget }, compiled, tools, allowTools,
       }, replyId, afterMessageId)
     })
     const controller = new AbortController()
@@ -102,9 +107,9 @@ export class RunService {
           },
           options: { ...prepared.options, onProviderStreamEvent: (chunk, model) => {
             cacheReadReported = reportedCacheRead(model.api, chunk) ?? cacheReadReported
-          }, onPayload: (payload) => {
+          }, onPayload: (payload, model) => {
             cacheReadReported = false
-            this.store.snapshot(runId, ++sequence, requestFields(payload))
+            this.store.snapshot(runId, ++sequence, requestFields(payload), mapRequest(payload, model, runTools.groups))
             return undefined
           } },
           onText: (text) => { state.text = text },

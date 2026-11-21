@@ -1,7 +1,5 @@
 .app-dialog.input-preview-dialog { width: min(876px, calc(100vw - 32px)); }
 .input-preview-dialog .app-dialog-body { padding-block: 14px 18px; }
-.input-preview-intro { display: flex; align-items: center; gap: 7px; margin-bottom: 14px; color: var(--muted-foreground); font-size: 13px; }
-.input-preview-intro svg { color: var(--dialogue-foreground); }
 .input-preview-capacity { padding: 15px 18px 13px; border: 1px solid var(--border); border-radius: 14px; background: var(--background); }
 .input-preview-line, .input-preview-values, .input-preview-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 5px 12px; }
 .input-preview-line { font-size: 12px; color: var(--muted-foreground); }
@@ -54,8 +52,10 @@
 .input-source small { grid-column: 2 / -1; color: var(--muted-foreground); font-size: 12px; overflow-wrap: anywhere; }
 .input-source-estimate { font-size: 12px; }
 .input-source-content { margin: 1px 0 8px 21px; }
-.input-source-content > p { color: var(--muted-foreground); font-size: 12px; line-height: 1.6; }
-.input-source-content > p strong { color: var(--foreground); margin-right: 6px; }
+.input-source-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+.input-source-meta > p { margin: 0; color: var(--muted-foreground); font-size: 12px; line-height: 1.6; }
+.input-source-meta > p strong { color: var(--foreground); margin-right: 6px; }
+.input-source-edit { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; margin-inline-start: auto; }
 .input-preview-dialog pre:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .input-preview-disclosure { margin-top: 12px; border-top: 1px solid var(--border); }
 .input-preview-disclosure + .input-preview-disclosure { margin-top: 0; }

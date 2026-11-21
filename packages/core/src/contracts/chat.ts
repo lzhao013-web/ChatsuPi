@@ -96,8 +96,14 @@ export interface RunSummary extends RunOperation {
 export function replyVersions(message: ChatMessage, runs: RunSummary[]): RunSummary[] {
   return message.author === 'model' ? runs.filter((run) => run.status === 'succeeded' && run.replyId === message.id && run.outputMessageId === message.id && !!run.text.trim()) : []
 }
+export type RequestLocation = {
+  path: (string | number)[]
+  range?: { start: number; end: number }
+}
+export type RequestSource = Pick<InputSource, 'id' | 'title' | 'origin'> & { kind: Exclude<InputSourceKind, 'draft'>; locations: RequestLocation[] }
+export interface RequestSnapshot { sequence: number; payloadJson: string; sources: RequestSource[] | null }
 export interface RunRecord extends RunSummary {
-  inputJson: string; requests: { sequence: number; payloadJson: string }[]
+  inputJson: string; requests: RequestSnapshot[]
 }
 export interface RunProgress { text: string; thinking: string; phase: 'waiting' | 'thinking' | 'output' | 'tools'; sequence: number }
 export interface ActiveRun extends RunOperation, RunProgress { sessionId: string; runId: string; replyId: string; userMessageId: string | null }

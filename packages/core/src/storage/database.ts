@@ -42,6 +42,7 @@ const migrations = [
   migrateEntityPinning,
   // v12 的工具开关迁移需要已发布的实体配置，在 migrateConfiguration 中执行。
   '',
+  `ALTER TABLE request_snapshots ADD COLUMN sources_json TEXT;`,
 ]
 
 export function openDatabase(filename: string): Database.Database {

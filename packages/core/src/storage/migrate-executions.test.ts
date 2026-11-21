@@ -11,7 +11,7 @@ function fixture() {
     CREATE TABLE chat_runs (id TEXT PRIMARY KEY, session_id TEXT, status TEXT, trigger TEXT, result_json TEXT, retried_run_id TEXT, text TEXT, error TEXT, input_json TEXT, created_at TEXT);
     CREATE TABLE tool_groups (json TEXT);
     CREATE TABLE tool_calls (run_id TEXT, call_id TEXT, json TEXT);
-    CREATE TABLE request_snapshots (run_id TEXT, sequence INTEGER, payload_json TEXT);`)
+    CREATE TABLE request_snapshots (run_id TEXT, sequence INTEGER, payload_json TEXT, sources_json TEXT);`)
   return db
 }
 describe('v9 执行归属迁移', () => {

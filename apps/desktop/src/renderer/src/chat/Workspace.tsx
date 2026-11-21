@@ -525,7 +525,11 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
     {editor?.kind === 'custom' && <CustomEditor session={editor.session} entry={editor.entry} initialMode={editor.initialMode} bindings={bindings} save={perform} close={() => setEditor(null)} />}
     {editor?.kind === 'include' && <IncludeEditor session={editor.session} instance={editor.instance} save={perform} close={() => setEditor(null)} />}
     {editor?.kind === 'variable' && <VariableEditor session={editor.session} binding={editor.binding} save={perform} close={() => setEditor(null)} />}
-    {previewQuery && <ContextPreviewDialog query={previewQuery} revision={state.global.revision} onClose={() => setEditor(null)} />}
+    {previewQuery && <ContextPreviewDialog query={previewQuery} revision={state.global.revision} onClose={() => setEditor(null)} editSource={(id) => {
+      const preview = state.preview
+      const item = (preview?.ok ? preview.value.items : preview?.items)?.find((item) => item.entryId === id)
+      if (item) editContext(item)
+    }} />}
     {editor?.kind === 'tools' && session && <ToolsEditor state={state} send={send} busy={busy} close={() => setEditor(null)} openSessionSettings={() => setEditor({ kind: 'session-settings' })} openGlobalSettings={(initialPage) => setEditor({ kind: 'global', initialPage })} />}
     {editor?.kind === 'snapshots' && session && <RequestHistory key={session.id} sessionId={session.id} recent={state.runs} close={() => setEditor(null)} />}
   </div>

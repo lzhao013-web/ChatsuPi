@@ -19,22 +19,12 @@ const excludedReasons = {
   'instance-disabled': '模块未启用', 'entry-disabled': '已排除上下文', empty: '正文为空', 'replacement-target': '将替换此回复，旧正文不参与',
 } as const
 
-export function describeInput(compiled: CompiledContext, session: Session, entity: Entity, modules: ModuleDescriptor[], tools: ToolInfo[], groups: ToolGroup[], draftId: string | null): Pick<Extract<ChatInputPreview, { ok: true }>, 'total' | 'sources' | 'excluded' | 'messages'> {
-  const count = costs(compiled, tools)
-  const sources: InputSource[] = []
-  const excluded: Extract<ChatInputPreview, { ok: true }>['excluded'] = []
+export function inputSourceIdentity(session: Session, entity: Entity, modules: ModuleDescriptor[], draftId: string | null) {
   const entries = new Map(session.context.entries.map((entry) => [entry.id, entry]))
   const messages = new Map(session.messages.map((message, index) => [message.id, { message, index }]))
   const instances = new Map(entity.instances.map((instance) => [instance.instanceId, instance]))
   const moduleNames = new Map(modules.map((module) => [module.moduleId, module.name]))
-  const items = new Map(compiled.items.map((item) => [item.entryId, item]))
-  const ranges = new Map<number, typeof compiled.mapping>()
-  for (const mapping of compiled.mapping) {
-    const mapped = ranges.get(mapping.messageIndex)
-    if (mapped) mapped.push(mapping)
-    else ranges.set(mapping.messageIndex, [mapping])
-  }
-  const identity = (item: ContextItem): Pick<InputSource, 'title' | 'origin'> => {
+  return (item: ContextItem): Pick<InputSource, 'title' | 'origin'> => {
     if (item.source.kind === 'custom') return { title: item.label, origin: '手动添加 · 当前会话' }
     if (item.source.kind === 'module') {
       const instance = instances.get(item.source.instanceId)
@@ -46,6 +36,21 @@ export function describeInput(compiled: CompiledContext, session: Session, entit
     const found = messages.get(item.source.messageId)!
     const label = { user: '你的消息', manual: '手动消息', model: '助手回复', initial: '模块开场白' }[found.message.author]
     return { title: `第 ${found.index + 1} 条 · ${label}`, origin: '当前会话' }
+  }
+}
+
+export function describeInput(compiled: CompiledContext, session: Session, entity: Entity, modules: ModuleDescriptor[], tools: ToolInfo[], groups: ToolGroup[], draftId: string | null): Pick<Extract<ChatInputPreview, { ok: true }>, 'total' | 'sources' | 'excluded' | 'messages'> {
+  const count = costs(compiled, tools)
+  const sources: InputSource[] = []
+  const excluded: Extract<ChatInputPreview, { ok: true }>['excluded'] = []
+  const identity = inputSourceIdentity(session, entity, modules, draftId)
+  const instances = new Map(entity.instances.map((instance) => [instance.instanceId, instance]))
+  const items = new Map(compiled.items.map((item) => [item.entryId, item]))
+  const ranges = new Map<number, typeof compiled.mapping>()
+  for (const mapping of compiled.mapping) {
+    const mapped = ranges.get(mapping.messageIndex)
+    if (mapped) mapped.push(mapping)
+    else ranges.set(mapping.messageIndex, [mapping])
   }
   const grouped = new Map<string, InputSource>()
   const groupNames = new Map(groups.map((group, index) => [group.id, `第 ${index + 1} 组工具记录`]))

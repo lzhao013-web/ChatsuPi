@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useId, useState, type CSSProperties } from 'react'
-import { ChevronDown, ChevronRight, Code, Info, Layers3 } from 'lucide-react'
+import { ChevronDown, ChevronRight, Code, Info, Pencil } from 'lucide-react'
 import type { ChatInputPreview, ChatInputPreviewQuery, InputSource, InputSourceKind } from '@chatsupi/core/chat-contracts'
 import { Button } from '../components/ui/button'
 import { Dialog } from '../components/ui/dialog'
@@ -15,7 +15,7 @@ const scopes = { draft: '含待发送消息', saved: '仅含已保存的上下�
 
 type Ready = Extract<ChatInputPreview, { ok: true }>
 
-function Details({ data }: { data: Ready }) {
+function Details({ data, editSource }: { data: Ready; editSource: (id: string) => void }) {
   const [selected, setSelected] = useState<InputSourceKind | null>(null)
   const [openEntry, setOpenEntry] = useState<string | null>(null)
   const [inspectionOpen, setInspectionOpen] = useState(false)
@@ -39,7 +39,15 @@ function Details({ data }: { data: Ready }) {
     else setOpenEntry((entry) => entry === source.id ? null : entry)
   }}>
     <summary><ChevronRight size={14} aria-hidden="true" /><strong>{source.title}</strong><span className="input-source-estimate">约 {number.format(source.tokens)}<span className="sr-only"> Token</span></span><small>{source.origin}</small></summary>
-    {openEntry === source.id && <div className="input-source-content"><p><strong>请求位置</strong>{source.position}</p><pre tabIndex={0}>{source.content}</pre></div>}
+    {openEntry === source.id && <div className="input-source-content">
+      <div className="input-source-meta">
+        <p><strong>请求位置</strong>{source.position}</p>
+        {source.kind !== 'tools' && source.kind !== 'draft' && <button type="button" className="text-button input-source-edit" aria-haspopup="dialog" onClick={() => editSource(source.id)}>
+          <Pencil size={12} aria-hidden="true" />编辑
+        </button>}
+      </div>
+      <pre tabIndex={0}>{source.content}</pre>
+    </div>}
   </details>
   return <>
     <section className="input-preview-capacity" aria-label="上下文窗口占用" data-level={tone}>
@@ -84,7 +92,7 @@ function Details({ data }: { data: Ready }) {
     <details className="input-preview-disclosure" onToggle={(event) => setInspectionOpen(event.currentTarget.open)}>
       <summary><Code size={16} aria-hidden="true" />查看模型输入<ChevronDown size={14} aria-hidden="true" /></summary>
       {inspectionOpen && <>
-        <p className="hint">以下为逻辑编译结果。供应商适配可能将系统指令单列或转换工具字段，实际请求见「历史请求」。</p>
+        <p className="hint">逻辑输入 · 实际字段见「历史请求」。</p>
         <ol className="input-preview-messages" data-testid="compiled-input">
           {data.messages.map((message, index) => <li key={index}><strong>{roleLabels[message.role]}</strong><pre tabIndex={0}>{message.content}</pre></li>)}
         </ol>
@@ -95,7 +103,7 @@ function Details({ data }: { data: Ready }) {
   </>
 }
 
-export function ContextPreviewDialog({ query, revision, onClose }: { query: ChatInputPreviewQuery; revision: number; onClose: () => void }) {
+export function ContextPreviewDialog({ query, revision, onClose, editSource }: { query: ChatInputPreviewQuery; revision: number; onClose: () => void; editSource: (id: string) => void }) {
   const [result, setResult] = useState<{ query: ChatInputPreviewQuery; revision: number; data: ChatInputPreview } | null>(null)
   useEffect(() => {
     let current = true
@@ -107,7 +115,6 @@ export function ContextPreviewDialog({ query, revision, onClose }: { query: Chat
   return <Dialog title="上下文预览" className="input-preview-dialog" closeLabel="关闭上下文预览" onClose={onClose} footer={<div className="input-preview-footer">
     <p className="hint">本地估算，不是接口用量。不含输出和后续工具调用。</p><Button type="button" onClick={onClose}>返回对话</Button>
   </div>}>
-    <div className="input-preview-intro"><Layers3 size={16} aria-hidden="true" /><span>查看这次会发给模型的内容。</span></div>
-    {!data ? <p className="hint" role="status">正在估算本次请求的输入…</p> : data.ok ? <Details data={data} /> : <p className="error-box" role="alert"><strong>估算不可用。</strong>{data.error}</p>}
+    {!data ? <p className="hint" role="status">正在估算本次请求的输入…</p> : data.ok ? <Details data={data} editSource={editSource} /> : <p className="error-box" role="alert"><strong>估算不可用。</strong>{data.error}</p>}
   </Dialog>
 }

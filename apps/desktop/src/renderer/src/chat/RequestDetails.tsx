@@ -1,0 +1,79 @@
+import { useId, useLayoutEffect, useRef, useState } from 'react'
+import { Check, Copy } from 'lucide-react'
+import type { RequestLocation, RequestSnapshot, RequestSource } from '@chatsupi/core/chat-contracts'
+import { Button } from '../components/ui/button'
+
+const labels: Record<RequestSource['kind'], string> = { system: '系统指令', history: '对话消息', reference: '历史内资料', tools: '工具' }
+const categories = ['system', 'reference', 'history', 'tools'] as const
+
+function parsePayload(json: string): Record<string, unknown> | null {
+  try { return JSON.parse(json) as Record<string, unknown> } catch { return null }
+}
+
+function pathLabel(path: RequestLocation['path']) {
+  return path.map((part, index) => typeof part === 'number' ? `[${part}]` : index ? `.${part}` : part).join('')
+}
+
+function Field({ payload, location }: { payload: Record<string, unknown>; location: RequestLocation }) {
+  const value = location.path.reduce<unknown>((current, part) => (current as Record<string | number, unknown>)[part], payload)
+  const { range } = location
+  const path = pathLabel(location.path)
+  const [key, index] = location.path
+  const role = range && key === 'messages' && typeof index === 'number' && Array.isArray(payload.messages)
+    ? (payload.messages[index] as { role: string }).role : null
+  const field = useRef<HTMLPreElement>(null)
+  useLayoutEffect(() => {
+    if (!range) return
+    const pre = field.current!
+    const target = pre.querySelector('mark')!
+    const top = pre.scrollTop + target.getBoundingClientRect().top - pre.getBoundingClientRect().top
+    pre.scrollTop = Math.max(0, top - 12)
+  }, [range])
+  return <div className="request-field">
+    <code>{path}</code>{role && <span className="request-field-role">{role}</span>}
+    <pre ref={field} tabIndex={0} aria-label={path}>{range && typeof value === 'string'
+      ? <>{value.slice(0, range.start)}<mark>{value.slice(range.start, range.end)}</mark>{value.slice(range.end)}</>
+      : JSON.stringify(value, null, 2)}</pre>
+  </div>
+}
+
+export function RequestDetails({ request, copied, copy }: { request: RequestSnapshot; copied: boolean; copy: (text: string) => void }) {
+  const [expanded, setExpanded] = useState(false)
+  const [sourceId, setSourceId] = useState('')
+  const outputId = useId()
+  const payload = parsePayload(request.payloadJson)
+  const sources = request.sources
+  const initial = sources?.find((item) => item.locations.length > 0) ?? sources?.[0]
+  const source = sources?.find((item) => item.id === sourceId) ?? initial
+  const meta = [typeof payload?.model === 'string' ? payload.model : null,
+    Array.isArray(payload?.messages) ? `${payload.messages.length} 条消息` : null,
+    Array.isArray(payload?.tools) && payload.tools.length > 0 ? `${payload.tools.length} 个工具` : null].filter(Boolean).join(' · ')
+  return <details className="inspector-disclosure request-details mt-2" onToggle={(event) => setExpanded(event.currentTarget.open)}>
+    <summary><span>实际请求字段 #{request.sequence}</span>{meta && <span className="inspector-summary-meta">{meta}</span>}</summary>
+    {expanded && <>
+      {sources && source && payload ? <div className="request-source">
+        <label>请求来源
+          <select value={source.id} onChange={(event) => setSourceId(event.target.value)} aria-controls={outputId}>
+            {categories.map((kind) => {
+              const group = sources.filter((item) => item.kind === kind)
+              return group.length > 0 && <optgroup label={labels[kind]} key={kind}>{group.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}</optgroup>
+            })}
+          </select>
+        </label>
+        <div id={outputId} className="request-source-fields">
+          <p className="hint">{source.origin}</p>
+          {source.locations.length > 0 ? source.locations.map((location) => <Field key={pathLabel(location.path)} payload={payload} location={location} />) : <p className="hint">未定位到请求字段</p>}
+        </div>
+      </div> : sources === null ? <p className="hint mt-2">旧请求没有来源映射。</p> : null}
+      <details className="inspector-disclosure mt-2">
+        <summary>原始请求 JSON</summary>
+        <div className="inspector-code-toolbar">
+          <Button type="button" variant="quiet" className="inspector-copy-button" onClick={() => copy(request.payloadJson)}>
+            {copied ? <><Check size={12} aria-hidden="true" />已复制</> : <><Copy size={12} aria-hidden="true" />复制 JSON</>}
+          </Button>
+        </div>
+        <pre tabIndex={0}>{request.payloadJson}</pre>
+      </details>
+    </>}
+  </details>
+}

@@ -1,0 +1,142 @@
+import { sanitizeSurrogates } from '@earendil-works/pi-ai/utils/sanitize-unicode'
+import type { Model, Api } from '@earendil-works/pi-ai'
+import type { CompiledContext, ContextItem, RequestLocation, RequestSource, ToolGroup, ToolInfo } from '../contracts/chat'
+
+type WireObject = Record<string, unknown>
+const object = (value: unknown): WireObject | undefined => value !== null && typeof value === 'object' ? value as WireObject : undefined
+const objects = (value: unknown): WireObject[] => Array.isArray(value) && value.every((item) => object(item) !== undefined) ? value as WireObject[] : []
+
+type SourceIdentity = (item: ContextItem) => Pick<RequestSource, 'title' | 'origin'>
+type ToolTurn = { id: string; calls: { id: string; name: string }[]; results: string[] }
+
+export function requestMapper(compiled: CompiledContext, identity: SourceIdentity, tools: ToolInfo[], budgetNotice: boolean) {
+  const editable = new Map<number, { source: RequestSource; start: number; end: number }[]>()
+  const items = new Map(compiled.items.map((item) => [item.entryId, item]))
+  for (const { entryId, messageIndex, start, end } of compiled.mapping) {
+    const item = items.get(entryId)!
+    const kind = item.mode.kind === 'history' ? 'reference' : item.mode.kind === 'message' ? 'history' : 'system'
+    const entry = { source: { id: entryId, kind, ...identity(item), locations: [] } satisfies RequestSource, start, end }
+    const existing = editable.get(messageIndex)
+    if (existing) existing.push(entry)
+    else editable.set(messageIndex, [entry])
+  }
+  const historicalTurns = new Map<string, ToolTurn>()
+  for (const message of compiled.messages) {
+    if (message.toolGroupId === undefined) continue
+    const native = message.native!
+    if (native.role === 'assistant') historicalTurns.set(message.toolGroupId, {
+      id: message.toolGroupId, calls: native.content.filter((block) => block.type === 'toolCall'), results: [],
+    })
+    else if (native.role === 'toolResult') historicalTurns.get(message.toolGroupId)?.results.push(native.toolCallId)
+  }
+  return (payload: unknown, model: Model<Api>, currentGroups: ToolGroup[]): RequestSource[] => {
+    const body = object(payload)!
+    const wireMessages = objects(body.messages)
+    const anthropic = model.api === 'anthropic-messages'
+    const messageLocations = new Map<number, RequestLocation>()
+    const toolLocations = new Map<string, RequestLocation[]>()
+    const firstSystem = wireMessages[0]?.role === 'system' || wireMessages[0]?.role === 'developer'
+    const systemBlock = anthropic ? objects(body.system)[0] : undefined
+    const systemText = anthropic ? systemBlock?.text : firstSystem ? wireMessages[0].content : undefined
+    const systemPath = anthropic ? ['system', 0, 'text'] : ['messages', 0, 'content']
+    let cursor = !anthropic && firstSystem ? 1 : 0
+    const next = () => {
+      // Anthropic 的历史思考档位标记独立于对话消息。
+      while (wireMessages[cursor]?.role === 'system' && wireMessages[cursor].output_config !== undefined
+          && Array.isArray(wireMessages[cursor].content) && (wireMessages[cursor].content as unknown[]).length === 0) cursor++
+      return wireMessages[cursor]
+    }
+    const trackTurn = (turn: ToolTurn): boolean => {
+      const message = next()
+      if (message?.role !== 'assistant') return false
+      const calls = anthropic ? objects(message.content).filter((block) => block.type === 'tool_use') : objects(message.tool_calls)
+      if (calls.length !== turn.calls.length) return false
+      const ids = new Map<string, string>()
+      for (const [index, expected] of turn.calls.entries()) {
+        const actual = calls[index]
+        const name = anthropic ? actual.name : object(actual.function)?.name
+        const id = actual.id
+        if (name !== expected.name || typeof id !== 'string'
+          || (id !== expected.id && (!anthropic || id !== expected.id.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64)))) return false
+        ids.set(expected.id, id)
+      }
+      const locations: RequestLocation[] = [{ path: ['messages', cursor++] }]
+      if (anthropic) {
+        const result = next()
+        if (result?.role !== 'user' || !Array.isArray(result.content)) return false
+        const blocks = objects(result.content)
+        if (blocks.length !== turn.results.length) return false
+        for (const [index, id] of turn.results.entries()) {
+          if (blocks[index].type !== 'tool_result' || blocks[index].tool_use_id !== ids.get(id)) return false
+          locations.push({ path: ['messages', cursor, 'content', index] })
+        }
+        cursor++
+      } else {
+        for (const id of turn.results) {
+          const result = next()
+          if (result?.role !== 'tool' || result.tool_call_id !== ids.get(id)) return false
+          locations.push({ path: ['messages', cursor++] })
+        }
+      }
+      toolLocations.set(turn.id, locations)
+      return true
+    }
+    const first = compiled.messages[0]
+    if (first?.role === 'system') {
+      const text = sanitizeSurrogates(first.content)
+      if (systemText === text || (budgetNotice && typeof systemText === 'string' && systemText.startsWith(`${text}\n\n[本次运行预算]\n`))) {
+        messageLocations.set(0, { path: systemPath })
+      }
+    }
+    // 只校验协议顺序中的下一段，不按正文搜索。顺序或配对不符时停止定位对话区。
+    conversation: {
+      for (const [index, logical] of compiled.messages.entries()) {
+        if (logical.role === 'system') continue
+        if (logical.toolGroupId !== undefined) {
+          if (logical.role === 'assistant' && !trackTurn(historicalTurns.get(logical.toolGroupId)!)) break conversation
+          continue
+        }
+        // Anthropic 忽略空白用户正文，两种协议都忽略空白助手正文。
+        if (!logical.content.trim() && (anthropic || logical.role === 'assistant')) continue
+        const actual = next()
+        if (actual?.role !== logical.role || actual.tool_calls !== undefined) break conversation
+        const value = actual.content
+        const text = sanitizeSurrogates(logical.content)
+        if (typeof value === 'string' && value === text) messageLocations.set(index, { path: ['messages', cursor, 'content'] })
+        else if (Array.isArray(value) && value.length === 1 && object(value[0])?.type === 'text' && object(value[0])?.text === text) {
+          messageLocations.set(index, { path: ['messages', cursor, 'content', 0, 'text'] })
+        } else break conversation
+        cursor++
+      }
+      for (const group of currentGroups) {
+        const [head, ...results] = group.messages
+        if (head?.role !== 'assistant' || !trackTurn({ id: group.id,
+          calls: head.content.filter((block) => block.type === 'toolCall'),
+          results: results.flatMap((message) => message.role === 'toolResult' ? [message.toolCallId] : []),
+        })) break
+      }
+    }
+    const sources: RequestSource[] = []
+    for (const [index, entries] of editable) {
+      const location = messageLocations.get(index)
+      const text = compiled.messages[index].content
+      let logicalEnd = 0, actualEnd = 0
+      for (const { source, start, end } of entries) {
+        const actualStart = actualEnd + sanitizeSurrogates(text.slice(logicalEnd, start)).length
+        actualEnd = actualStart + sanitizeSurrogates(text.slice(start, end)).length
+        logicalEnd = end
+        const range = { start: actualStart, end: actualEnd }
+        sources.push({ ...source, locations: location && range.start < range.end ? [{ ...location, range }] : [] })
+      }
+    }
+    for (const [index, group] of [...historicalTurns.values(), ...currentGroups].entries()) sources.push({
+      id: group.id, kind: 'tools', title: `第 ${index + 1} 组工具记录`, origin: index < historicalTurns.size ? '历史调用与结果' : '本次运行', locations: toolLocations.get(group.id) ?? [],
+    })
+    const declarations = objects(body.tools)
+    for (const tool of tools) {
+      const index = declarations.findIndex((declaration) => (anthropic ? declaration.name : object(declaration.function)?.name) === tool.name)
+      sources.push({ id: tool.key, kind: 'tools', title: tool.label, origin: '工具定义', locations: index < 0 ? [] : [{ path: ['tools', index] }] })
+    }
+    return sources
+  }
+}

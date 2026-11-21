@@ -4,23 +4,11 @@ import type { RunPage, RunRecord } from '@chatsupi/core/chat-contracts'
 import { Dialog } from '../components/ui/dialog'
 import { Button } from '../components/ui/button'
 import { runStatusTones } from './ExecutionTrace'
+import { RequestDetails } from './RequestDetails'
 import { runStatusNames, triggerNames } from './transcript'
 import './inspector-dialogs.css'
 
 const dateTimeFormat = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
-
-function summarizePayload(payloadJson: string): { meta: string | null; formatted: string } {
-  try {
-    const parsed = JSON.parse(payloadJson) as Record<string, unknown>
-    const parts: string[] = []
-    if (typeof parsed.model === 'string' && parsed.model) parts.push(parsed.model)
-    if (Array.isArray(parsed.messages)) parts.push(`${parsed.messages.length} 条消息`)
-    if (Array.isArray(parsed.tools) && parsed.tools.length > 0) parts.push(`${parsed.tools.length} 个工具`)
-    return { meta: parts.length ? parts.join(' · ') : null, formatted: JSON.stringify(parsed, null, 2) }
-  } catch {
-    return { meta: null, formatted: payloadJson }
-  }
-}
 
 export function RequestHistory({ sessionId, recent, close }: { sessionId: string; recent: RunRecord[]; close: () => void }) {
   const [page, setPage] = useState<RunPage | null>(null)
@@ -65,7 +53,6 @@ export function RequestHistory({ sessionId, recent, close }: { sessionId: string
       </div>
       <Button type="button" variant="secondary" onClick={close}>关闭</Button>
     </div>}>
-    <p className="hint mb-3">按每页 20 次加载，可继续查看更早记录。冻结输入保留当时的配置、来源、覆盖和排除原因，实际请求字段单独列出。</p>
     {error && <p role="alert" className="error-box mb-3">{error}</p>}
     {!page && !busy && error && <Button type="button" onClick={() => void load(null)}>重新读取</Button>}
 
@@ -113,20 +100,8 @@ export function RequestHistory({ sessionId, recent, close }: { sessionId: string
           </details>
 
           {run.requests.map((request) => {
-            const payload = summarizePayload(request.payloadJson)
-            const reqKey = `${run.id}:req:${request.sequence}`
-            return <details key={request.sequence} className="inspector-disclosure mt-2">
-              <summary>
-                <span>实际请求字段 #{request.sequence}</span>
-                {payload.meta && <span className="inspector-summary-meta">{payload.meta}</span>}
-              </summary>
-              <div className="inspector-code-toolbar">
-                <Button type="button" variant="quiet" className="inspector-copy-button" onClick={() => copyText(reqKey, payload.formatted)}>
-                  {copiedKey === reqKey ? <><Check size={12} aria-hidden="true" />已复制</> : <><Copy size={12} aria-hidden="true" />复制 JSON</>}
-                </Button>
-              </div>
-              <pre>{payload.formatted}</pre>
-            </details>
+            const key = `${run.id}:req:${request.sequence}`
+            return <RequestDetails key={key} request={request} copied={copiedKey === key} copy={(text) => copyText(key, text)} />
           })}
           {!run.requests.length && <p className="hint mt-2">没有捕获请求字段，不代表已发送到模型。</p>}
         </article>

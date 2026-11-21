@@ -53,6 +53,15 @@
 .inspector-code-toolbar { display: flex; justify-content: flex-end; margin-top: 6px; }
 .inspector-copy-button { min-height: 26px; padding: 3px 8px; font-size: 11.5px; gap: 4px; }
 
+.request-source { display: grid; grid-template-columns: minmax(140px, .65fr) minmax(0, 1.35fr); align-items: start; gap: 10px; margin-top: 10px; }
+.request-source select { display: block; width: 100%; min-width: 0; margin-top: 5px; }
+.request-source-fields { display: grid; min-width: 0; gap: 7px; }
+.request-field > code { font-size: 12px; overflow-wrap: anywhere; color: var(--primary); }
+.request-field-role { margin-left: 8px; color: var(--muted-foreground); font-size: 12px; }
+.request-field > pre { max-height: 220px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 4px; }
+.request-field mark { background: var(--primary-soft); color: var(--primary-soft-foreground); border-radius: 3px; }
+@media (max-width: 600px) { .request-source { grid-template-columns: minmax(0, 1fr); } }
+
 /* ── 工具授权明细列表 ── */
 .tool-grant-list { display: flex; flex-direction: column; gap: 8px; list-style: none; padding: 0; margin: 0; }
 .tool-grant-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 9px 11px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-muted); }

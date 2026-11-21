@@ -693,7 +693,8 @@ test('v8 迁移从冻结输入恢复被重新生成覆盖的旧工具归属，�
   expect(migrated.toolCalls[0].step).toBe(1)
   for (const run of migrated.runs) {
     const original = before.runs.find((item) => item.id === run.id)!
-    expect(run.inputJson).toBe(original.inputJson); expect(run.requests).toEqual(original.requests)
+    expect(run.inputJson).toBe(original.inputJson)
+    expect(run.requests).toEqual(original.requests.map((request) => ({ ...request, sources: null })))
   }
   await openSession(page, '工具验收会话')
   const owner = page.locator(`[data-reply-id="${replyId}"]`), requestCount = requests.length
@@ -1127,7 +1128,15 @@ test('工具与授权弹窗支持明细展示、单条撤销、待授权直审�
   const historyDialog = page.getByRole('dialog', { name: '历史请求 · 只读', exact: true })
   await expect(historyDialog.getByTestId('request-run')).toHaveCount(1)
   await historyDialog.getByText('实际请求字段 #1').click()
-  await expect(historyDialog.getByRole('button', { name: '复制 JSON', exact: true }).first()).toBeVisible()
+  const firstRequest = historyDialog.locator('details.request-details').filter({ has: page.getByText('实际请求字段 #1', { exact: true }) })
+  await firstRequest.getByLabel('请求来源').selectOption({ label: '读取文本文件' })
+  await expect(firstRequest.getByLabel('tools[0]', { exact: true })).toContainText('read_file')
+  await firstRequest.getByText('原始请求 JSON', { exact: true }).click()
+  await expect(firstRequest.getByRole('button', { name: '复制 JSON', exact: true })).toBeVisible()
+  await historyDialog.getByText('实际请求字段 #2', { exact: true }).click()
+  const secondRequest = historyDialog.locator('details.request-details').filter({ has: page.getByText('实际请求字段 #2', { exact: true }) })
+  await secondRequest.getByLabel('请求来源').selectOption({ label: '第 1 组工具记录' })
+  await expect(secondRequest.getByLabel('messages[3]', { exact: true })).toContainText('TOKEN_E2E_42')
   await captureWindow(app, test.info().outputPath('request-history-polished.png'))
   await historyDialog.getByRole('button', { name: '未成功或异常（0）', exact: true }).click()
   await expect(historyDialog).toContainText('当前筛选条件下没有运行记录。')
