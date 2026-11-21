@@ -198,7 +198,7 @@ it('按编译映射分摊合并指令与工具用量，来源不包含界面专�
   const group: ToolGroup = { id: 'group', runId: 'run', beforeMessageId: draftId, enabled: true, messages: [definition,
     { role: 'toolResult', toolCallId: 'call', toolName: 'read', content: [{ type: 'text', text: '模型可见' }], details: { displayOnly: 'UI_ONLY' }, isError: false, timestamp: 1 }] }
   const tools = [tool('read'), tool('search')]
-  const groups = [group, { ...group, id: 'disabled', enabled: false }]
+  const groups = [{ ...group, replyId: null }, { ...group, id: 'disabled', enabled: false, replyId: null }]
   const compiled = compileContext(entity, session, registry, { kind: 'append' }, groups)
   const preview = describeInput(compiled, session, entity, registry.list(), tools, groups, draftId)
   expect(preview.sources.reduce((sum, source) => sum + source.tokens, 0)).toBe(estimateInput(compiled, tools))

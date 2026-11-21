@@ -78,7 +78,7 @@ export interface ContextItem {
 }
 export interface LogicalMapping { entryId: string; messageIndex: number; start: number; end: number }
 export interface ResolvedContext { items: ContextItem[]; order: string[]; bindings: VariableBinding[]; variableErrors: string[] }
-export interface CompiledContext extends ResolvedContext { messages: InputMessage[]; mapping: LogicalMapping[] }
+export interface CompiledContext extends ResolvedContext { messages: InputMessage[]; mapping: LogicalMapping[]; replacedToolGroupIds: string[] }
 export type RunIntent = { type: 'send'; text: string } | { type: 'generate' } | { type: 'retry'; runId: string; allowTools?: boolean } | { type: 'regenerate'; messageId: string; allowTools?: boolean }
 export type ResultTarget = { kind: 'append' } | { kind: 'replace'; messageId: string }
 export interface RunOperation { trigger: RunIntent['type']; result: ResultTarget; retriedRunId: string | null }

@@ -1,5 +1,5 @@
 import type Database from 'better-sqlite3'
-import type { ToolCallRecord, ToolGrant, ToolGroup, RunStep } from '../contracts/tools'
+import type { ContextToolGroup, ToolCallRecord, ToolGrant, ToolGroup, RunStep } from '../contracts/tools'
 const decode = <T>(rows: { json: string }[]): T[] => rows.map((row) => JSON.parse(row.json) as T)
 export class ToolStore {
   constructor(private readonly db: Database.Database) {}
@@ -17,6 +17,12 @@ export class ToolStore {
   }
   groups(sessionId: string): ToolGroup[] {
     return decode(this.db.prepare('SELECT json FROM tool_groups WHERE session_id = ? ORDER BY rowid').all(sessionId) as { json: string }[])
+  }
+  contextGroups(sessionId: string): ContextToolGroup[] {
+    const rows = this.db.prepare(`SELECT t.json, r.reply_id AS replyId FROM tool_groups t
+      LEFT JOIN chat_runs r ON r.id = json_extract(t.json, '$.runId') AND r.session_id = t.session_id
+      WHERE t.session_id = ? ORDER BY t.rowid`).all(sessionId) as { json: string; replyId: string | null }[]
+    return rows.map(({ json, replyId }) => ({ ...JSON.parse(json) as ToolGroup, replyId }))
   }
   saveGroup(sessionId: string, group: ToolGroup): void {
     this.db.prepare('INSERT INTO tool_groups VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET json = excluded.json').run(group.id, sessionId, JSON.stringify(group))

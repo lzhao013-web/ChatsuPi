@@ -27,3 +27,4 @@ export interface ToolGrant { key: string; scope: string; instanceId: string }
 export interface ToolGroup {
   id: string; runId: string; messages: Message[]; enabled: boolean; beforeMessageId: string | null
 }
+export type ContextToolGroup = ToolGroup & { replyId: string | null }

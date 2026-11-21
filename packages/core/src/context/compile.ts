@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { CompiledContext, ContextItem, ContextPreview, CustomEntry, Entity, ModuleEntry, ModuleInstance, ResolvedContext, ResultTarget, Session } from '../contracts/chat'
 import type { ModuleRegistry, VariableContribution } from '../modules/registry'
 import { buildBindings, renderTemplate } from './templates'
-import type { ToolGroup } from '../contracts/tools'
+import type { ContextToolGroup } from '../contracts/tools'
 
 export function entriesFor(instance: ModuleInstance, registry: ModuleRegistry): ModuleEntry[] {
   return registry.resolve(instance).contributions.map((contribution) => ({
@@ -94,13 +94,19 @@ export function resolveContext(entity: Entity, session: Session, registry: Modul
   return { items, order, ...variables }
 }
 
-export function previewContext(entity: Entity, session: Session, registry: ModuleRegistry, target: ResultTarget = { kind: 'append' }, groups: ToolGroup[] = []): ContextPreview {
+export function previewContext(entity: Entity, session: Session, registry: ModuleRegistry, target: ResultTarget = { kind: 'append' }, groups: ContextToolGroup[] = []): ContextPreview {
   const resolved = resolveContext(entity, session, registry, target)
   const invalid = resolved.items.filter((item) => item.issue && !['instance-disabled', 'entry-disabled', 'replacement-target'].includes(item.excluded ?? ''))
   if (invalid.length || resolved.variableErrors.length) return { ok: false, ...resolved, error: [...resolved.variableErrors, ...invalid.map((item) => `${item.label}：${item.issue}`)].join('\n') }
-  const enabledGroups = groups.filter((group) => group.enabled)
+  const replacedToolGroupIds: string[] = []
+  const enabledGroups = groups.filter((group) => {
+    if (!group.enabled) return false
+    if (target.kind !== 'replace' || group.replyId !== target.messageId) return true
+    replacedToolGroupIds.push(group.id)
+    return false
+  })
   if (enabledGroups.some((group) => group.beforeMessageId !== null && !resolved.items.some((item) => item.source.kind === 'message' && item.source.messageId === group.beforeMessageId && item.mode.kind === 'message'))) return { ok: false, ...resolved, error: '工具历史的位置失效，请在工具记录中重新定位或排除' }
-  const result: CompiledContext = { ...resolved, messages: [], mapping: [] }
+  const result: CompiledContext = { ...resolved, messages: [], mapping: [], replacedToolGroupIds }
   const addGroups = (before: string | null) => {
     for (const group of enabledGroups.filter((item) => item.beforeMessageId === before)) for (const message of group.messages) {
       result.messages.push({ role: message.role, content: JSON.stringify(message.content), native: structuredClone(message), toolGroupId: group.id })
@@ -130,7 +136,7 @@ export function previewContext(entity: Entity, session: Session, registry: Modul
   return { ok: true, value: result }
 }
 
-export function compileContext(entity: Entity, session: Session, registry: ModuleRegistry, target: ResultTarget = { kind: 'append' }, groups: ToolGroup[] = []): CompiledContext {
+export function compileContext(entity: Entity, session: Session, registry: ModuleRegistry, target: ResultTarget = { kind: 'append' }, groups: ContextToolGroup[] = []): CompiledContext {
   const preview = previewContext(entity, session, registry, target, groups)
   if (!preview.ok) throw new Error(preview.error)
   return preview.value

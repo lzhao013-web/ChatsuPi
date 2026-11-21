@@ -18,6 +18,7 @@ let responsePlan: ('tool' | 'answer' | 'failure')[], batchSize: number, toolText
 let requests: { tools?: unknown[]; messages: { role: string; content: unknown }[] }[]
 const fileArgs = (name: string): object => name === 'search_files' ? { path: '.', query: 'TOKEN_E2E_42' } : { path: name === 'list_directory' ? '.' : 'note.txt' }
 let toolArgs: (name: string) => object
+let toolThinking: string
 const packet = (delta: object, finish: string | null) => `data: ${JSON.stringify({ id: 'tools', object: 'chat.completion.chunk', created: 1, model: 'test-model', choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`
 async function launch() {
   const env: Record<string, string> = { ...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined)), CHATSUPI_USER_DATA: profile, CHATSUPI_TEST_BACKGROUND: '1' }; delete env.ELECTRON_RUN_AS_NODE; delete env.CHATSUPI_ENABLE_PROBE
@@ -64,7 +65,7 @@ async function runWithApproval(id: string, remember = false) {
 test.beforeEach(async () => {
   profile = await mkdtemp(join(tmpdir(), 'chatsupi-tool-e2e-')); directory = join(profile, 'authorized'); await mkdir(directory)
   await writeFile(join(directory, 'note.txt'), '合成工具资料 TOKEN_E2E_42')
-  requests = []; failure = false; responsePlan = []; batchSize = 1; toolText = ''; toolNames = ['read_file']; toolArgs = fileArgs; answerText = '已根据工具结果回答 TOKEN_E2E_42'
+  requests = []; failure = false; responsePlan = []; batchSize = 1; toolText = ''; toolThinking = ''; toolNames = ['read_file']; toolArgs = fileArgs; answerText = '已根据工具结果回答 TOKEN_E2E_42'
   server = createServer(async (request, response) => {
     const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(Buffer.from(chunk))
     const body = JSON.parse(Buffer.concat(chunks).toString()); requests.push(body)
@@ -78,6 +79,7 @@ test.beforeEach(async () => {
         const args = toolArgs(name)
         return { index, id: `call-${requests.length}-${index}`, type: 'function', function: { name, arguments: JSON.stringify(args) } }
       })
+      if (toolThinking) response.write(packet({ role: 'assistant', reasoning_content: toolThinking }, null))
       response.end(packet({ role: 'assistant', ...(toolText ? { content: toolText } : {}), tool_calls: toolCalls }, 'tool_calls') + 'data: [DONE]\n\n')
     }
     else response.end(packet({ role: 'assistant', content: answerText }, 'stop') + 'data: [DONE]\n\n')
@@ -369,6 +371,78 @@ test('切换回复版本同步对应工具记录，不重放工具或改写历�
   await expect(previous.locator('.tool-heading strong')).toHaveText(['列出目录', '读取文本文件'])
 })
 
+test('重新生成和它的重试排除目标回复各次尝试，保留更早的对话和工具结果', async () => {
+  const { id } = await setup()
+  answerText = '保留的更早回复'; toolText = '保留的更早工具说明'
+  const earlier = await runWithApproval(id, true)
+  answerText = '目标旧正文'; toolText = '目标旧工具说明'; toolThinking = '目标旧工具思考'
+  responsePlan = ['tool', 'answer']
+  const original = await edit(id, { type: 'send', text: '本轮原问题' })
+  if (original.kind !== 'run') throw new Error('没有运行')
+  const before = await finish(id, original.id)
+  const reply = before.session!.messages.at(-1)!
+  const obsolete = before.toolGroups.find((group) => group.runId === original.id)!
+  expect(JSON.stringify(obsolete.messages)).toContain('目标旧工具思考')
+  // 调整的是注入位置，不是归属。更早的工具组即使锚定在替换目标之前也应保留。
+  await edit(id, { type: 'tool.group', groupId: earlier.toolGroups[0].id, enabled: true, beforeMessageId: reply.id })
+  await edit(id, { type: 'tool.group', groupId: obsolete.id, enabled: true, beforeMessageId: null })
+
+  const expectCleanInput = (input: unknown) => {
+    const json = JSON.stringify(input)
+    expect(json).toContain('本轮原问题')
+    expect(json).toContain('保留的更早回复')
+    expect(json).toContain(earlier.toolCalls[0].callId)
+    expect(json).not.toMatch(/目标旧正文|目标旧工具说明|目标旧工具思考/)
+    expect(json).not.toContain(before.toolCalls.find((call) => call.runId === original.id)!.callId)
+  }
+  const preview = async (intent: { type: 'regenerate'; messageId: string } | { type: 'retry'; runId: string }) => {
+    const session = (await load(id)).session!
+    return page.evaluate((query) => window.chatsupiChat.previewInput(query), { ...intent, sessionId: id, version: session.version })
+  }
+  const regenerate = { type: 'regenerate', messageId: reply.id } as const
+  const predicted = await preview(regenerate)
+  expect(predicted.ok).toBe(true)
+  if (!predicted.ok) throw new Error(predicted.error)
+  expectCleanInput(predicted.messages)
+  expect(predicted.excluded).toContainEqual(expect.objectContaining({ id: obsolete.id, reason: '将替换此回复，旧工具调用及结果不参与' }))
+
+  toolText = '失败尝试的工具说明'; toolThinking = '失败尝试的工具思考'
+  responsePlan = ['tool', 'failure']
+  const start = requests.length
+  const replacement = await edit(id, regenerate)
+  if (replacement.kind !== 'run') throw new Error('没有运行')
+  const failed = await finish(id, replacement.id)
+  expectCleanInput(requests[start].messages)
+  expect(failed.session!.messages.at(-1)).toEqual(reply)
+  const failedGroup = failed.toolGroups.find((group) => group.runId === replacement.id)!
+  expect(failedGroup).toMatchObject({ enabled: true, beforeMessageId: null })
+  expect(failed.toolCalls.find((call) => call.runId === replacement.id)?.status).toBe('succeeded')
+
+  const retry = { type: 'retry', runId: replacement.id } as const
+  const retryPreview = await preview(retry)
+  expect(retryPreview.ok).toBe(true)
+  if (!retryPreview.ok) throw new Error(retryPreview.error)
+  expectCleanInput(retryPreview.messages)
+  expect(retryPreview.excluded).toContainEqual(expect.objectContaining({ id: failedGroup.id }))
+  expect(JSON.stringify(retryPreview.messages)).not.toMatch(/失败尝试的工具说明|失败尝试的工具思考/)
+  responsePlan = ['answer']; answerText = '新版本直接回答'
+  const retryStart = requests.length
+  const retried = await edit(id, retry)
+  if (retried.kind !== 'run') throw new Error('没有运行')
+  const final = await finish(id, retried.id)
+  expectCleanInput(requests[retryStart].messages)
+  expect(JSON.stringify(requests[retryStart].messages)).not.toMatch(/失败尝试的工具说明|失败尝试的工具思考/)
+  expect(final.session!.messages.at(-1)).toMatchObject({ id: reply.id, text: answerText })
+  expect(final.toolGrants).toEqual(before.toolGrants)
+  expect(final.toolGroups).toEqual(failed.toolGroups)
+  expect(final.toolCalls).toEqual(failed.toolCalls)
+  expect(final.runs.find((run) => run.id === original.id)?.requests).toEqual(before.runs[0].requests)
+  await page.reload(); await openSession(page, '工具验收会话')
+  const owner = page.locator(`[data-message-id="${reply.id}"]`)
+  await expect(owner).toContainText(answerText)
+  await expect(owner.getByTestId('tool-call')).toHaveCount(0)
+})
+
 test('重新生成失败和重试保留同一回复身份，旧调用按历史尝试展示', async () => {
   const { id } = await setup(), initial = await runWithApproval(id), message = initial.session!.messages.at(-1)!
   responsePlan = ['tool', 'failure']
@@ -492,8 +566,8 @@ test('可单独删除完整工具历史，其他组和执行记录保留，取�
   await captureWindow(app, test.info().outputPath('tool-history-delete.png'))
   await app.close(); await launch()
   expect((await load(id)).toolGroups).toEqual([second])
-  const regenerated = await edit(id, { type: 'regenerate', messageId: before.session!.messages.at(-1)!.id }); if (regenerated.kind !== 'run') throw new Error('没有运行')
-  expect((await finish(id, regenerated.id)).runs[0].status).toBe('succeeded')
+  const generated = await edit(id, { type: 'generate' }); if (generated.kind !== 'run') throw new Error('没有运行')
+  expect((await finish(id, generated.id)).runs[0].status).toBe('succeeded')
   expect(requests.at(-1)?.tools).toHaveLength(3)
   expect(requests.at(-1)?.messages.filter((message) => message.role === 'tool')).toHaveLength(2)
   const firstCall = first.messages.find((message) => message.role === 'toolResult')!
@@ -577,8 +651,9 @@ test('早期工具归属保留，历史请求可翻到 20 次之外', async () =
 })
 
 test('重新生成正常提供工具，旧尝试未知时也能重新读取并按原授权执行', async () => {
-  const { id } = await setup(), first = await runWithApproval(id), replyId = first.session!.messages.at(-1)!.id
+  const { id } = await setup(), first = await runWithApproval(id, true), replyId = first.session!.messages.at(-1)!.id
   const regenerate = async () => {
+    responsePlan = ['answer']
     const run = await edit(id, { type: 'regenerate', messageId: replyId }); if (run.kind !== 'run') throw new Error('没有运行')
     return finish(id, run.id)
   }
@@ -594,9 +669,8 @@ test('重新生成正常提供工具，旧尝试未知时也能重新读取并�
   responsePlan = ['tool', 'answer']
   await page.locator(`[data-message-id="${replyId}"]`).hover()
   await page.getByRole('button', { name: '重新生成', exact: true }).click()
-  const call = await waiting(id)
-  await page.getByRole('button', { name: '允许这次调用', exact: true }).click()
-  const final = await finish(id, call.runId)
+  await expect.poll(async () => (await load(id)).runs[0].id).not.toBe(next.runs[0].id)
+  const final = await finish(id, (await load(id)).runs[0].id)
   expect(final.runs[0].status).toBe('succeeded')
   expect(final.toolCalls[0].status).toBe('unknown')
   expect(final.toolCalls.at(-1)?.status).toBe('succeeded')
@@ -606,6 +680,7 @@ test('重新生成正常提供工具，旧尝试未知时也能重新读取并�
 
 test('v8 迁移从冻结输入恢复被重新生成覆盖的旧工具归属，不改写原请求', async () => {
   const { id } = await setup(), first = await runWithApproval(id), replyId = first.session!.messages.at(-1)!.id
+  responsePlan = ['answer']
   const replacement = await edit(id, { type: 'regenerate', messageId: replyId }); if (replacement.kind !== 'run') throw new Error('没有运行')
   const before = await finish(id, replacement.id)
   await edit(id, { type: 'tool.group', groupId: before.toolGroups[0].id, enabled: true, beforeMessageId: before.session!.messages[0].id })
@@ -657,9 +732,12 @@ for (const preset of ['assistant', 'rp']) test(`${preset} 复用文件工具、�
   const target = state.session!.messages.at(-1)!
   const regen = await edit(id, { type: 'regenerate', messageId: target.id }); if (regen.kind !== 'run') throw new Error('运行创建失败')
   const updated = await finish(id, regen.id)
-  expect(updated.runs[0].status).toBe('succeeded'); expect(updated.toolCalls).toHaveLength(1)
-  expect(requests.at(-1)?.tools).toHaveLength(3)
-  expect(requests.at(-1)?.messages.some((message) => message.role === 'tool')).toBe(true)
+  expect(updated.runs[0].status).toBe('succeeded'); expect(updated.toolCalls).toHaveLength(2)
+  expect(updated.toolCalls.at(-1)).toMatchObject({ status: 'succeeded', runId: regen.id })
+  expect(requests[2].tools).toHaveLength(3)
+  expect(requests[2].messages.some((message) => message.role === 'tool')).toBe(false)
+  expect(requests[3].messages.some((message) => message.role === 'tool')).toBe(true)
+  expect(JSON.stringify(requests[3].messages)).not.toContain(state.toolCalls[0].callId)
   expect(updated.session!.messages.at(-1)!.id).toBe(target.id)
   await app.close(); await launch()
   const recovered = await load(id)

@@ -64,7 +64,7 @@ export class RunService {
     const targetId = operation.result.kind === 'replace' ? operation.result.messageId : null
     const replyId = targetId ?? (intent.type === 'retry' && latest.replyId && latest.outputMessageId === null ? latest.replyId : randomUUID())
     const afterMessageId = session.messages.at(-1)?.id ?? null
-    const groups = toolStore.groups(session.id)
+    const groups = toolStore.contextGroups(session.id)
     const allowTools = !('allowTools' in intent) || intent.allowTools !== false
     const resolvedTools = allowTools ? resolveTools(entity, session, registry).filter((item) => item.info.enabled && !item.info.issue) : []
     const compiled = compileContext(entity, session, registry, operation.result, groups)

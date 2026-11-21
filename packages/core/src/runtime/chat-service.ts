@@ -60,10 +60,11 @@ export class ChatService {
     const resolved = session ? resolveSessionSettings(global, session.settings) : null
     const registry = resolved ? this.dependencies.registry.forSession({ ...resolved.scope, sessionId: session?.id }) : this.dependencies.registry
     const runs = session ? this.store.runs(session.id) : []
+    const contextGroups = session ? this.tools.contextGroups(session.id) : []
     const previewFor = (current: Session, intent: RunIntent): ContextPreview => {
       try {
         const operation = resolveOperation(current, intent, runs[0])
-        return previewContext(this.store.entity(current.entityId), current, registry, operation.result, this.tools.groups(current.id))
+        return previewContext(this.store.entity(current.entityId), current, registry, operation.result, contextGroups)
       } catch (error) { return { ok: false, error: error instanceof Error ? error.message : '上下文编译失败', items: [], order: [], bindings: [], variableErrors: [] } }
     }
     const preview = session ? previewFor(session, { type: 'generate' }) : null
@@ -112,7 +113,7 @@ export class ChatService {
     const resolved = resolveSessionSettings(this.dependencies.configs.global(), session.settings)
     const registry = this.dependencies.registry.forSession({ ...resolved.scope, sessionId: session.id })
     const entity = this.store.entity(session.entityId)
-    const groups = this.tools.groups(session.id)
+    const groups = this.tools.contextGroups(session.id)
     // session 是本次读取的独立对象，附上草稿后走与发送一样的编译，不保存。
     const draftId = query.type === 'send' ? appendMessage(session, query.text, 'user', 'user', null).id : null
     const compiled = previewContext(entity, session, registry, operation.result, groups)

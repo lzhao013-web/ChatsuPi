@@ -90,6 +90,10 @@ export function describeInput(compiled: CompiledContext, session: Session, entit
     allocated = upTo
   })
   for (const item of compiled.items) if (item.excluded) excluded.push({ id: item.entryId, title: identity(item).title, reason: excludedReasons[item.excluded] })
-  for (const group of groups) if (!group.enabled) excluded.push({ id: group.id, title: groupNames.get(group.id)!, reason: '已排除工具历史' })
+  const replacedGroups = new Set(compiled.replacedToolGroupIds)
+  for (const group of groups) {
+    const reason = !group.enabled ? '已排除工具历史' : replacedGroups.has(group.id) ? '将替换此回复，旧工具调用及结果不参与' : null
+    if (reason) excluded.push({ id: group.id, title: groupNames.get(group.id)!, reason })
+  }
   return { total: count.total, sources, excluded, messages: compiled.messages.map(({ role, content }) => ({ role, content })) }
 }
