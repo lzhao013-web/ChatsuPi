@@ -1,0 +1,1401 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ChatsuPi · 实例一：文学阅读排版改前 vs 改后对照</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; }
+  body {
+    font-family: 'MiSans', 'MiSans VF', 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', sans-serif;
+    background: #231f1b;
+    color: #f4eee4;
+    -webkit-font-smoothing: antialiased;
+  }
+  button, input, select { font: inherit; color: inherit; }
+  button { cursor: pointer; background: none; border: 0; padding: 0; }
+  button:focus-visible, summary:focus-visible, select:focus-visible, input:focus-visible {
+    outline: 2px solid #f0b849;
+    outline-offset: 2px;
+  }
+  svg.icon {
+    width: 15px; height: 15px; stroke: currentColor; stroke-width: 1.75;
+    fill: none; stroke-linecap: round; stroke-linejoin: round; flex: none;
+  }
+
+  /* 顶部对照评测栏 */
+  .app-shell {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    min-height: 0;
+  }
+  .review-bar {
+    flex: none;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px 16px;
+    min-height: 52px;
+    padding: 8px 18px;
+    background: #29241f;
+    border-bottom: 1px solid #3f372f;
+    color: #f5efe6;
+    font-size: 13px;
+    z-index: 30;
+  }
+  .review-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 600;
+    letter-spacing: .01em;
+    white-space: nowrap;
+  }
+  .review-badge {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: rgba(240, 184, 73, .18);
+    color: #f3c66a;
+    border: 1px solid rgba(240, 184, 73, .34);
+  }
+  .seg-group {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px;
+    border-radius: 9px;
+    background: #1d1915;
+    border: 1px solid #3f372f;
+    gap: 2px;
+  }
+  .seg-group button {
+    padding: 4px 11px;
+    border-radius: 6px;
+    font-size: 12px;
+    color: #bfb5a8;
+    transition: background .15s ease, color .15s ease;
+    white-space: nowrap;
+  }
+  .seg-group button:hover { color: #f6f0e7; }
+  .seg-group button[aria-pressed='true'] {
+    background: #f4e6c8;
+    color: #2f261d;
+    font-weight: 600;
+  }
+  .review-actions {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .review-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 11px;
+    border-radius: 8px;
+    font-size: 12px;
+    border: 1px solid #4a4036;
+    background: #332c25;
+    color: #efe7dc;
+    transition: background .15s ease, border-color .15s ease;
+    white-space: nowrap;
+  }
+  .review-btn:hover { background: #3e362e; border-color: #6b5d4e; }
+  .review-btn.is-accent {
+    background: linear-gradient(180deg, #f3c462, #e5aa3b);
+    color: #2f2518;
+    border-color: #d6982a;
+    font-weight: 600;
+  }
+  .review-btn.is-accent:hover { filter: brightness(1.04); }
+  .review-btn[aria-expanded='true'] {
+    background: #483d31;
+    border-color: #c89d54;
+    color: #fbe8be;
+  }
+
+  /* 改后排版参数调节条 */
+  .controls-drawer {
+    flex: none;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px 20px;
+    padding: 10px 18px;
+    background: #221d19;
+    border-bottom: 1px solid #3c342c;
+    font-size: 12px;
+    color: #cfc5b8;
+  }
+  .controls-drawer[hidden] { display: none; }
+  .ctrl-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    white-space: nowrap;
+  }
+  .ctrl-item label { color: #a79c8e; }
+  .ctrl-item select {
+    background: #2f2923;
+    border: 1px solid #4d4338;
+    border-radius: 6px;
+    padding: 3px 8px;
+    color: #f4ede2;
+    font-size: 12px;
+  }
+  .ctrl-item input[type='range'] {
+    width: 86px;
+    accent-color: #f0b849;
+  }
+  .ctrl-val {
+    min-width: 36px;
+    font-variant-numeric: tabular-nums;
+    color: #f3c66a;
+    font-weight: 500;
+  }
+
+  /* 主对比舞台 */
+  .stage {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    background: #1c1814;
+    gap: 1px;
+  }
+  .stage[data-mode='before'] { grid-template-columns: 1fr; }
+  .stage[data-mode='before'] .pane-after { display: none; }
+  .stage[data-mode='after'] { grid-template-columns: 1fr; }
+  .stage[data-mode='after'] .pane-before { display: none; }
+
+  @media (max-width: 1060px) {
+    .stage[data-mode='split'] {
+      grid-template-columns: 1fr;
+      grid-template-rows: 1fr 1fr;
+    }
+  }
+
+  .pane {
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .pane-banner {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 7px 16px;
+    font-size: 12px;
+    border-bottom: 1px solid #eae1d0;
+  }
+  .pane-before .pane-banner {
+    background: #f4eee2;
+    color: #6b5f52;
+  }
+  .pane-after .pane-banner {
+    background: #f8efd9;
+    color: #5a4321;
+  }
+  .pane-banner strong { font-size: 12.5px; font-weight: 600; }
+  .pane-tags {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .pane-tag {
+    font-size: 11px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: rgba(89, 76, 63, .08);
+    color: #65594c;
+  }
+  .pane-after .pane-tag {
+    background: rgba(180, 125, 34, .14);
+    color: #6f4715;
+  }
+
+  /* ChatsuPi 真实风格域（完全局部作用域，不污染 :root） */
+  .cp-scope {
+    --font-sans: 'MiSans', 'MiSans VF', 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', sans-serif;
+    --font-character: 'LXGW WenKai', 'LXGW WenKai Screen', '霞鹜文楷', '霞鹜文楷 屏幕阅读版', 'STKaiti', 'Kaiti SC', 'KaiTi', serif;
+    --cp-bg: #fbf8f1;
+    --cp-fg: #362f28;
+    --cp-muted: #74685a;
+    --cp-primary: #594c3f;
+    --cp-primary-soft: #fbf2da;
+    --cp-primary-soft-fg: #4a3b28;
+    --cp-brand: #f0b849;
+    --cp-gold-deep: #c98e2b;
+    --cp-dialogue: #7a4b15;
+    --cp-action: #6f6255;
+    --cp-border: #eae1d0;
+    --cp-composer-border: #d9ccb6;
+    --cp-accent-border: #e2c684;
+    --cp-surface: #fffdf9;
+    --cp-surface-muted: #f4efe4;
+    --cp-surface-panel: rgb(255 253 249 / .86);
+    --cp-surface-nav: rgb(253 249 240 / .56);
+    --cp-surface-chat: rgb(255 253 249 / .48);
+    --cp-user-msg: #faefd4;
+    --cp-shadow-rgb: 92 72 42;
+    --cp-read-width: 620px;
+    --cp-font-size: 16px;
+    --cp-line-height: 1.92;
+
+    position: relative;
+    isolation: isolate;
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    font-family: var(--font-sans);
+    color: var(--cp-fg);
+    background: var(--cp-bg);
+    overflow: hidden;
+  }
+  .cp-scope::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background:
+      radial-gradient(ellipse 65% 80% at 88% 8%, rgb(245 226 184 / .42), transparent 65%),
+      radial-gradient(ellipse 72% 100% at -8% 22%, #f5e2b8, transparent 68%),
+      radial-gradient(ellipse 60% 95% at 110% 95%, #ede4d2, transparent 70%),
+      linear-gradient(135deg, #fbf8f1, #f8f1e0);
+  }
+
+  /* 模拟导航侧栏（仅单屏模式展示，并排模式自动收起留足阅读宽） */
+  .cp-nav {
+    width: 224px;
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    border-right: 1px solid var(--cp-border);
+    background: var(--cp-surface-nav);
+    backdrop-filter: blur(18px) saturate(1.08);
+    box-shadow: inset -1px 0 rgb(255 253 249 / .82);
+  }
+  .stage[data-mode='split'] .cp-nav { display: none; }
+  @media (max-width: 820px) { .cp-nav { display: none; } }
+
+  .cp-nav-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 52px;
+    padding: 0 14px 0 16px;
+  }
+  .cp-brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 14.5px;
+    font-weight: 600;
+    letter-spacing: -.02em;
+  }
+  .cp-brand img { width: 24px; height: 24px; border-radius: 6px; }
+  .cp-nav-body { padding: 6px 10px; display: flex; flex-direction: column; gap: 4px; flex: 1; }
+  .cp-new-btn {
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+    height: 33px; border: 1px solid var(--cp-border); border-radius: 9px;
+    background: var(--cp-surface); font-size: 13px;
+    box-shadow: 0 1px 3px rgb(var(--cp-shadow-rgb) / .05);
+  }
+  .cp-nav-item {
+    display: flex; align-items: center; gap: 7px; padding: 6px 8px; border-radius: 7px;
+    font-size: 13px; color: var(--cp-muted);
+  }
+  .cp-nav-section { margin: 14px 8px 4px; font-size: 11.5px; color: var(--cp-muted); }
+  .cp-entity-row {
+    display: flex; align-items: center; gap: 7px; padding: 6px; border-radius: 7px;
+    font-size: 13.5px; font-weight: 600; color: var(--cp-fg);
+  }
+  .cp-avatar {
+    display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 7px;
+    background: #e2ebe4; color: #3f6148;
+    box-shadow: inset 0 0 0 1px rgb(var(--cp-shadow-rgb) / .14);
+    font-family: var(--font-character); font-size: 13px; font-weight: 600; flex: none;
+  }
+  .cp-session-list {
+    margin: 2px 0 0 11px; padding-left: 9px; border-left: 1px solid var(--cp-border);
+    display: flex; flex-direction: column; gap: 2px;
+  }
+  .cp-session-item {
+    padding: 6px 9px; border-radius: 7px; font-size: 13px; color: var(--cp-muted);
+  }
+  .cp-session-item.selected {
+    background: var(--cp-primary-soft); color: var(--cp-fg); font-weight: 500;
+    box-shadow: inset 3px 0 0 var(--cp-gold-deep);
+  }
+  .cp-nav-foot {
+    padding: 8px 12px; border-top: 1px solid var(--cp-border);
+    font-size: 12.5px; color: var(--cp-muted); display: flex; align-items: center; gap: 7px;
+  }
+
+  /* 聊天主工作区 */
+  .cp-main {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--cp-surface-chat);
+    container-type: inline-size;
+  }
+  .cp-header {
+    flex: none;
+    height: 52px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 0 24px;
+    border-bottom: 1px solid var(--cp-border);
+    background: var(--cp-surface-panel);
+  }
+  .cp-identity {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .cp-entity-name { font-size: 13px; color: var(--cp-muted); }
+  .cp-sep { font-size: 13px; color: var(--cp-muted); opacity: .6; }
+  .cp-session-title { font-size: 15px; font-weight: 600; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cp-header-tools { display: flex; align-items: center; gap: 10px; color: var(--cp-muted); }
+  .cp-icon-btn {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 28px; height: 28px; border-radius: 7px; color: var(--cp-muted);
+  }
+  .cp-icon-btn:hover { background: var(--cp-primary-soft); color: var(--cp-primary); }
+
+  /* 消息滚动区 */
+  .cp-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-gutter: stable both-edges;
+    padding: 24px 0 22px;
+  }
+  .cp-scroll::-webkit-scrollbar { width: 9px; }
+  .cp-scroll::-webkit-scrollbar-track { background: transparent; }
+  .cp-scroll::-webkit-scrollbar-thumb {
+    border: 2px solid transparent; border-radius: 999px;
+    background: #a59886; background-clip: padding-box;
+  }
+
+  /* 改后滚动区极淡边缘渐隐 */
+  .pane-after .cp-scroll {
+    mask-image: linear-gradient(to bottom, transparent 0, black 16px, black calc(100% - 18px), transparent 100%);
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0, black 16px, black calc(100% - 18px), transparent 100%);
+  }
+
+  /* ===== 改前：当前 ChatsuPi 真实排版 ===== */
+  .pane-before .cp-col,
+  .pane-before .cp-composer-shell {
+    width: min(100%, 1000px, calc(100cqi - 44px));
+    margin-inline: auto;
+  }
+  .pane-before .cp-col {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .pane-before .msg-user {
+    align-self: flex-end;
+    max-width: min(76%, 720px);
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+  }
+  .pane-before .user-bubble {
+    padding: 9px 15px;
+    border: 1px solid var(--cp-accent-border);
+    border-radius: 16px 4px 16px 16px;
+    background: var(--cp-user-msg);
+    background-image: linear-gradient(135deg, rgb(255 252 244 / .72), transparent);
+    box-shadow: 0 3px 12px rgb(var(--cp-shadow-rgb) / .05), inset 0 1px 0 rgb(255 255 255 / .75);
+    font-size: 15.5px;
+    line-height: 1.92;
+    letter-spacing: .02em;
+  }
+  .pane-before .msg-assistant {
+    align-self: flex-start;
+    width: 100%;
+    max-width: 800px;
+  }
+  .pane-before .prose {
+    font-size: 15.5px;
+    line-height: 1.92;
+    letter-spacing: .02em;
+    color: var(--cp-fg);
+  }
+  .pane-before .prose p { margin: 11px 0; }
+  .pane-before .prose > :first-child { margin-top: 0; }
+  .pane-before .prose > :last-child { margin-bottom: 0; }
+  .pane-before .dialogue-text {
+    font-family: var(--font-character);
+    color: var(--cp-dialogue);
+    font-weight: 500;
+  }
+  /* 改前现状：em 未做任何定制，保留浏览器默认斜体 + 原色 */
+  .pane-before .prose em {
+    font-style: italic;
+    color: inherit;
+  }
+  .pane-before .prose blockquote {
+    border-left: 3px solid var(--cp-accent-border);
+    color: var(--cp-muted);
+    padding-left: 13px;
+    margin: 12px 0;
+  }
+  .pane-before .prose hr {
+    border: 0;
+    border-top: 1px solid var(--cp-border);
+    margin: 16px 0;
+  }
+  /* 改前现状：每条有思考的历史回复顶部都有一个圆角胶囊 */
+  .pane-before .thinking-top {
+    margin: 0 0 10px;
+  }
+  .pane-before .thinking-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 26px;
+    padding: 2px 10px 2px 6px;
+    border: 1px solid rgb(195 165 115 / .24);
+    border-radius: 13px;
+    background: rgb(238 226 202 / .36);
+    color: var(--cp-primary);
+    font-size: 12px;
+    list-style: none;
+  }
+  .pane-before .thinking-pill::-webkit-details-marker { display: none; }
+  .pane-before details[open] > .thinking-pill svg { transform: rotate(90deg); }
+  .thinking-body {
+    margin: 6px 0 4px 10px;
+    padding: 4px 0 4px 11px;
+    border-left: 1px solid var(--cp-border);
+    font-size: 12.5px;
+    line-height: 1.75;
+    color: var(--cp-muted);
+  }
+  .callout-bug {
+    display: inline-block;
+    margin-left: 4px;
+    padding: 0 5px;
+    border-radius: 4px;
+    font-size: 10.5px;
+    font-family: var(--font-sans);
+    background: #fff1ed;
+    color: #a0352e;
+    border: 1px solid #eac6bd;
+    vertical-align: 1px;
+    font-style: normal;
+    font-weight: 500;
+  }
+  .callout-fix {
+    display: inline-block;
+    margin-left: 5px;
+    padding: 0 5px;
+    border-radius: 4px;
+    font-size: 10.5px;
+    font-family: var(--font-sans);
+    background: #eef6f0;
+    color: #2f6647;
+    border: 1px solid #c4decb;
+    vertical-align: 1px;
+    font-style: normal;
+    font-weight: 500;
+  }
+
+  /* ===== 改后：文学阅读排版 ===== */
+  .pane-after .cp-col,
+  .pane-after .cp-composer-shell {
+    width: min(100%, var(--cp-read-width), calc(100cqi - 44px));
+    margin-inline: auto;
+    transition: width .2s ease;
+  }
+  .pane-after .cp-col {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+
+  /* 日期轻分隔线 */
+  .scene-date {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    margin: 2px 0 4px;
+    font-size: 11.5px;
+    letter-spacing: .08em;
+    color: #8c7e6d;
+    font-variant-numeric: tabular-nums;
+  }
+  .scene-date::before, .scene-date::after {
+    content: '';
+    height: 1px;
+    width: 48px;
+    background: linear-gradient(90deg, transparent, #ddd1bc, transparent);
+  }
+
+  /* 改后：用户气泡融入故事列，降低抢眼度，拉近视线距离 */
+  .pane-after .msg-user {
+    align-self: flex-end;
+    max-width: min(82%, 520px);
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+  }
+  .pane-after .user-bubble {
+    padding: 7px 14px;
+    border: 1px solid rgb(222 201 155 / .55);
+    border-radius: 14px 4px 14px 14px;
+    background: linear-gradient(135deg, rgb(252 245 227 / .95), rgb(246 235 208 / .82));
+    box-shadow: 0 2px 8px rgb(var(--cp-shadow-rgb) / .04), inset 0 1px 0 rgb(255 255 255 / .78);
+    font-size: calc(var(--cp-font-size) - 0.5px);
+    line-height: 1.78;
+    color: #3a3127;
+  }
+
+  .pane-after .msg-assistant {
+    align-self: flex-start;
+    width: 100%;
+  }
+  .pane-after .prose {
+    font-size: var(--cp-font-size);
+    line-height: var(--cp-line-height);
+    letter-spacing: .012em;
+    color: var(--cp-fg);
+    font-kerning: normal;
+    line-break: strict;
+    text-wrap: pretty;
+  }
+  .pane-after .prose p { margin: 13px 0; }
+  .pane-after .prose > :first-child { margin-top: 0; }
+  .pane-after .prose > :last-child { margin-bottom: 0; }
+
+  /* 改后对白：霞鹜文楷 + 暖棕琥珀，嵌套 emphasis 不再断裂！ */
+  .pane-after .dialogue-text {
+    font-family: var(--font-character);
+    color: var(--cp-dialogue);
+    font-weight: 500;
+  }
+  .pane-after .dialogue-text em {
+    font-family: var(--font-character);
+    font-style: normal;
+    color: #653b0d;
+    font-weight: 600;
+    text-decoration: underline;
+    text-decoration-color: rgba(180, 118, 34, .34);
+    text-decoration-thickness: 1.5px;
+    text-underline-offset: 4px;
+  }
+
+  /* 改后动作/心理描写（三种可选风格） */
+  .pane-after[data-em-style='soft-roman'] .prose em:not(.dialogue-text em) {
+    font-style: normal;
+    color: var(--cp-action);
+    font-size: .965em;
+  }
+  .pane-after[data-em-style='soft-kai'] .prose em:not(.dialogue-text em) {
+    font-family: var(--font-character);
+    font-style: normal;
+    color: #6b5e4f;
+    font-size: .98em;
+  }
+  .pane-after[data-em-style='italic'] .prose em:not(.dialogue-text em) {
+    font-style: italic;
+    color: var(--cp-action);
+  }
+
+  /* 改后书卷便笺 blockquote */
+  .pane-after .prose blockquote {
+    position: relative;
+    margin: 16px 0;
+    padding: 11px 16px 11px 18px;
+    border-left: 2.5px solid #d7b269;
+    border-radius: 3px 12px 12px 3px;
+    background: linear-gradient(135deg, rgb(247 239 221 / .74), rgb(253 249 240 / .52));
+    box-shadow: inset 0 0 0 1px rgb(226 198 132 / .28);
+    color: #5b4d3d;
+    font-size: .94em;
+    line-height: 1.82;
+  }
+  .pane-after .prose blockquote strong { color: #3d3122; font-weight: 600; }
+  .pane-after .prose blockquote p { margin: 4px 0; }
+
+  /* 改后书卷转场分隔线 */
+  .pane-after .prose hr {
+    border: 0;
+    height: 18px;
+    margin: 18px 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    overflow: visible;
+  }
+  .pane-after .prose hr::before {
+    content: '';
+    position: absolute;
+    left: 12%;
+    right: 12%;
+    top: 50%;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, #d9c9ac 35%, transparent 47%, transparent 53%, #d9c9ac 65%, transparent);
+  }
+  .pane-after .prose hr::after {
+    content: '✦';
+    font-size: 10px;
+    color: #c29b58;
+    line-height: 1;
+    position: relative;
+  }
+
+  /* 改后：已完成思考去噪 */
+  .pane-after .thinking-top-wrap { display: none; }
+  .pane-after[data-think-style='pill'] .thinking-top-wrap { display: block; margin-bottom: 10px; }
+  .pane-after[data-think-style='pill'] .thinking-quiet { display: none; }
+
+  .thinking-quiet {
+    font-size: 11.5px;
+    color: #8c7e6d;
+  }
+  .thinking-quiet > summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 4px;
+    border-radius: 5px;
+    list-style: none;
+    transition: color .15s ease, background .15s ease, opacity .15s ease;
+  }
+  .thinking-quiet > summary::-webkit-details-marker { display: none; }
+  .thinking-quiet > summary:hover { color: var(--cp-fg); background: var(--cp-primary-soft); }
+  .thinking-quiet[open] > summary svg { transform: rotate(90deg); }
+  .pane-after[data-think-style='hover'] .msg-assistant:not(.is-latest) .thinking-quiet:not([open]) {
+    opacity: 0;
+  }
+  .pane-after[data-think-style='hover'] .msg-assistant:hover .thinking-quiet:not([open]),
+  .pane-after[data-think-style='hover'] .msg-assistant:focus-within .thinking-quiet:not([open]) {
+    opacity: 1;
+  }
+
+  /* 消息底栏 */
+  .msg-footer {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    margin-top: 6px;
+    min-height: 24px;
+    font-size: 11.5px;
+    color: #7c6f60;
+  }
+  .msg-stats {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    opacity: 0;
+    transition: opacity .15s ease;
+    font-variant-numeric: tabular-nums;
+  }
+  .msg-assistant:hover .msg-stats,
+  .msg-assistant.is-latest .msg-stats { opacity: .82; }
+  .msg-actions {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    opacity: 0;
+    transition: opacity .15s ease;
+  }
+  .msg-assistant.is-latest .msg-actions { opacity: .72; }
+  .msg-assistant:hover .msg-actions { opacity: 1; }
+  .msg-versions {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    margin-right: 4px;
+    font-variant-numeric: tabular-nums;
+    color: #6b5e4f;
+  }
+  .msg-act-btn {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 24px; height: 24px; border-radius: 6px; color: #6b5e4f;
+  }
+  .msg-act-btn:hover { background: var(--cp-primary-soft); color: var(--cp-fg); }
+
+  /* 流式光标 */
+  .streaming-caret::after {
+    content: '';
+    display: inline-block;
+    width: 2px;
+    height: 1em;
+    margin-left: 3px;
+    vertical-align: -.14em;
+    background: var(--cp-brand);
+    animation: blink 1s steps(2, start) infinite;
+  }
+  @keyframes blink { to { visibility: hidden; } }
+
+  /* 流式状态标注条 */
+  .stream-hint {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 8px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 11.5px;
+  }
+  .stream-hint[hidden] { display: none; }
+  .pane-before .stream-hint {
+    background: #fff1ed;
+    color: #9b352d;
+    border: 1px solid #ecc6bc;
+  }
+  .pane-after .stream-hint {
+    background: #eef6f0;
+    color: #2f6647;
+    border: 1px solid #c4decb;
+  }
+
+  /* 底部输入框 */
+  .cp-composer {
+    flex: none;
+    padding: 8px 0 18px;
+  }
+  .cp-composer-shell {
+    border: 1px solid var(--cp-composer-border);
+    border-radius: 17px;
+    background: var(--cp-surface);
+    box-shadow: 0 8px 26px -4px rgb(var(--cp-shadow-rgb) / .08), inset 0 1px 0 rgb(255 255 255 / .9);
+    padding: 10px 10px 8px 14px;
+  }
+  .cp-placeholder {
+    font-size: 14.5px;
+    color: #827464;
+    padding-bottom: 10px;
+  }
+  .cp-composer-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 12px;
+    color: var(--cp-muted);
+  }
+  .cp-meter {
+    width: 64px; height: 4px; border-radius: 999px; background: var(--cp-border); overflow: hidden;
+  }
+  .cp-meter > i { display: block; width: 18%; height: 100%; background: var(--cp-muted); border-radius: inherit; }
+  .cp-model-chip {
+    margin-left: auto;
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 4px 8px; border-radius: 7px; color: var(--cp-muted);
+  }
+  .cp-send-btn {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 6px 12px; border-radius: 8px;
+    background: var(--cp-brand);
+    background-image: linear-gradient(180deg, rgb(255 255 255 / .24) 0%, rgb(175 110 15 / .08) 100%);
+    box-shadow: 0 2px 8px rgb(195 135 30 / .22), inset 0 1px 0 rgb(255 255 255 / .45);
+    color: #2f261d; font-weight: 600; font-size: 12.5px;
+  }
+
+  /* 视觉辅助标尺线（可选开关） */
+  .measure-pill {
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+    color: #8f7b5c;
+    border-top: 1px dashed #d7c39d;
+    padding-top: 4px;
+    margin-bottom: 6px;
+  }
+  .show-guides .measure-pill { display: flex; }
+</style>
+</head>
+<body>
+<div class="app-shell">
+  <!-- 顶部评测控制条 -->
+  <header class="review-bar">
+    <div class="review-title">
+      <span class="review-badge">实例一</span>
+      <span>文学阅读排版 · 改前 vs 改后</span>
+    </div>
+    <div class="seg-group" role="group" aria-label="视图模式">
+      <button type="button" data-mode-btn="split" aria-pressed="true">并排对照</button>
+      <button type="button" data-mode-btn="before" aria-pressed="false">仅看改前</button>
+      <button type="button" data-mode-btn="after" aria-pressed="false">仅看改后</button>
+    </div>
+    <div class="review-actions">
+      <button type="button" id="streamBtn" class="review-btn is-accent">
+        <svg class="icon" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+        <span>演示流式对白防闪烁</span>
+      </button>
+      <button type="button" id="guideBtn" class="review-btn" aria-pressed="false">
+        <svg class="icon" viewBox="0 0 24 24"><path d="M3 12h18M3 6h18M3 18h18"/></svg>
+        <span>显示列宽与问题标注</span>
+      </button>
+      <button type="button" id="tuneBtn" class="review-btn" aria-expanded="false" aria-controls="tuneDrawer">
+        <svg class="icon" viewBox="0 0 24 24"><path d="M12 3v18M4 9h16M4 15h16"/></svg>
+        <span>排版参数微调</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- 改后排版参数调节条 -->
+  <div id="tuneDrawer" class="controls-drawer" hidden>
+    <div class="ctrl-item">
+      <label for="colWidthSel">阅读列宽</label>
+      <select id="colWidthSel">
+        <option value="580px">580px · 书页精装</option>
+        <option value="620px" selected>620px · 故事阅读列（推荐）</option>
+        <option value="720px">720px · 均衡宽列</option>
+        <option value="1000px">1000px · 当前宽松</option>
+      </select>
+    </div>
+    <div class="ctrl-item">
+      <label for="fontSizeRange">正文字号</label>
+      <input id="fontSizeRange" type="range" min="14.5" max="18" step="0.5" value="16">
+      <span id="fontSizeVal" class="ctrl-val">16px</span>
+    </div>
+    <div class="ctrl-item">
+      <label for="lineHeightRange">行高</label>
+      <input id="lineHeightRange" type="range" min="1.72" max="2.12" step="0.04" value="1.92">
+      <span id="lineHeightVal" class="ctrl-val">1.92</span>
+    </div>
+    <div class="ctrl-item">
+      <label for="emStyleSel">动作/心声 (*斜体*)</label>
+      <select id="emStyleSel">
+        <option value="soft-roman" selected>柔灰正体（去机械伪斜）</option>
+        <option value="soft-kai">柔灰轻楷</option>
+        <option value="italic">柔灰斜体</option>
+      </select>
+    </div>
+    <div class="ctrl-item">
+      <label for="thinkStyleSel">历史思考展示</label>
+      <select id="thinkStyleSel">
+        <option value="footer" selected>收敛至底栏（推荐）</option>
+        <option value="hover">悬停显现</option>
+        <option value="pill">保留顶置胶囊</option>
+      </select>
+    </div>
+  </div>
+
+  <!-- 对比主舞台 -->
+  <main id="stage" class="stage" data-mode="split">
+    <!-- ========== 左侧：改前（当前 ChatsuPi 现状） ========== -->
+    <section class="pane pane-before" aria-label="改前效果">
+      <div class="pane-banner">
+        <strong>A · 改前（当前排版实现）</strong>
+        <div class="pane-tags">
+          <span class="pane-tag">1000px 宽松列</span>
+          <span class="pane-tag">顶置思考胶囊</span>
+          <span class="pane-tag">引号含格式失配</span>
+        </div>
+      </div>
+      <div class="cp-scope">
+        <aside class="cp-nav" aria-label="导航栏示意">
+          <div class="cp-nav-head">
+            <div class="cp-brand"><span class="cp-avatar" style="background:#f5e5be;color:#6f4a16">茶</span>ChatsuPi</div>
+          </div>
+          <div class="cp-nav-body">
+            <div class="cp-new-btn">＋ 新建实体</div>
+            <div class="cp-nav-item">预设库</div>
+            <div class="cp-nav-section">你的对话实体</div>
+            <div class="cp-entity-row"><span class="cp-avatar">林</span>林</div>
+            <div class="cp-session-list">
+              <div class="cp-session-item selected">去山顶看星星</div>
+              <div class="cp-session-item">北岸渡口</div>
+            </div>
+          </div>
+          <div class="cp-nav-foot">全局设置</div>
+        </aside>
+
+        <div class="cp-main">
+          <header class="cp-header">
+            <div class="cp-identity">
+              <span class="cp-avatar">林</span>
+              <span class="cp-entity-name">林</span>
+              <span class="cp-sep">/</span>
+              <h2 class="cp-session-title">去山顶看星星</h2>
+            </div>
+            <div class="cp-header-tools" aria-hidden="true">
+              <span class="cp-icon-btn"><svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span>
+              <span class="cp-icon-btn"><svg class="icon" viewBox="0 0 24 24"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg></span>
+              <span class="cp-icon-btn"><svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg></span>
+            </div>
+          </header>
+
+          <div class="cp-scroll" id="scrollBefore">
+            <div class="cp-col">
+              <div class="measure-pill"><span>← 容器上限 1000px（助手列 800px，用户气泡贴右端）</span><span>视线跨度偏大 →</span></div>
+
+              <!-- 开场白 -->
+              <article class="msg-assistant">
+                <div class="prose">
+                  <p>晚风顺着山脊漫上来，吹动摊在石桌上的旧地形图。林伸手压住翘起的一角，<em>指节因为微凉的夜气有些发白，目光却仍停在山谷里零星亮起的灯火上</em><span class="callout-bug guide-only" hidden>机械伪斜体</span>。</p>
+                  <p><span class="dialogue-text">“坐会儿吧，风挺舒服的。”</span>他把折叠毯往旁边挪了挪，<span class="dialogue-text">“湖边小镇的雾快散了。”</span></p>
+                </div>
+              </article>
+
+              <!-- 用户短消息 -->
+              <article class="msg-user">
+                <div class="user-bubble">你想去哪里呢</div>
+              </article>
+
+              <!-- 回合 2：包含引号内斜体、便笺、分隔线、历史思考胶囊 -->
+              <article class="msg-assistant">
+                <details class="thinking-top">
+                  <summary class="thinking-pill">
+                    <svg class="icon" style="width:12px;height:12px" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
+                    <span>思考内容</span>
+                    <span class="callout-bug guide-only" hidden>顶置胶囊打断故事流</span>
+                  </summary>
+                  <div class="thinking-body">用户问想去哪里。林的性格寡言细心，应该先给出一个温和的目标（北边湖边小镇），再用留白的语气把选择权交回给对方，同时自然带出旧车票和闭山便笺的细节。</div>
+                </details>
+                <div class="prose">
+                  <p><em>他没有立刻回答，只是顺着你的视线望向远方蜿蜒的山路，过了几秒才从外套内袋摸出一张折得方正的旧车票。</em></p>
+                  <p><span class="dialogue-text">“想去北边那个湖边小镇。听说那里的日落很漂亮……”</span>他顿了顿，声音压低了一分，“不过，你……<em>真的</em>想跟我一起往北走吗？路不算好走。”<span class="callout-bug guide-only" hidden>内嵌 *斜体* 导致对白正则失配</span></p>
+                  <blockquote>
+                    <p>泛黄的便笺夹在地图折页里，边缘被摩挲得微微起毛：<br><strong>「北岸栈道 11 月下旬闭山，末班渡轮 18:40 离岸。」</strong></p>
+                  </blockquote>
+                  <hr>
+                  <p><em>天色彻底沉了下来，第一颗星正好落进山坳上方。</em></p>
+                  <p><span class="dialogue-text">“要是改主意了也来得及。”</span>他抬头看你，唇角带着极淡的笑意，<span class="dialogue-text">“你去哪儿，我就去哪儿。”</span></p>
+                </div>
+              </article>
+
+              <!-- 用户消息 2 -->
+              <article class="msg-user">
+                <div class="user-bubble">那去火星吧，把地图收起来</div>
+              </article>
+
+              <!-- 回合 3（流式演示区） -->
+              <article class="msg-assistant is-latest">
+                <details class="thinking-top">
+                  <summary class="thinking-pill">
+                    <svg class="icon" style="width:12px;height:12px" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
+                    <span>思考内容</span>
+                  </summary>
+                  <div class="thinking-body">对方开玩笑说要去火星。林先微微一愣，顺着幽默接一句关于船票的话，再温柔拉回到眼前看星星的提议。</div>
+                </details>
+                <div id="streamHintBefore" class="stream-hint" hidden>观察未闭合引号：吐字时为黑体，闭合瞬间闪变暖棕文楷并跳行</div>
+                <div class="prose" id="streamBefore"></div>
+                <footer class="msg-footer">
+                  <div class="msg-stats">
+                    <span>2026/11/17 20:08:23</span>
+                    <span>输出 128 Token</span>
+                    <span>38.4 Token/s</span>
+                  </div>
+                  <div class="msg-actions">
+                    <span class="msg-versions">‹ 2 / 3 ›</span>
+                    <span class="msg-act-btn" title="复制"><svg class="icon" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg></span>
+                    <span class="msg-act-btn" title="编辑"><svg class="icon" viewBox="0 0 24 24"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg></span>
+                    <span class="msg-act-btn" title="重新生成"><svg class="icon" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg></span>
+                    <span class="msg-act-btn" title="更多"><svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg></span>
+                  </div>
+                </footer>
+              </article>
+            </div>
+          </div>
+
+          <footer class="cp-composer">
+            <div class="cp-composer-shell">
+              <div class="cp-placeholder">输入消息…</div>
+              <div class="cp-composer-bar">
+                <span class="cp-meter"><i></i></span>
+                <span class="cp-model-chip">claude-sonnet-4.5 ▾</span>
+                <span class="cp-send-btn">✦ 生成回复</span>
+              </div>
+            </div>
+          </footer>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========== 右侧：改后（文学阅读排版） ========== -->
+    <section class="pane pane-after" id="paneAfter" data-em-style="soft-roman" data-think-style="footer" aria-label="改后效果">
+      <div class="pane-banner">
+        <strong>B · 改后（文学阅读排版）</strong>
+        <div class="pane-tags">
+          <span class="pane-tag">620px 故事列</span>
+          <span class="pane-tag">三层叙事/对白/动作</span>
+          <span class="pane-tag">流式引号防闪烁</span>
+          <span class="pane-tag">历史思考去噪</span>
+        </div>
+      </div>
+      <div class="cp-scope" id="afterScope">
+        <aside class="cp-nav" aria-label="导航栏示意">
+          <div class="cp-nav-head">
+            <div class="cp-brand"><span class="cp-avatar" style="background:#f5e5be;color:#6f4a16">茶</span>ChatsuPi</div>
+          </div>
+          <div class="cp-nav-body">
+            <div class="cp-new-btn">＋ 新建实体</div>
+            <div class="cp-nav-item">预设库</div>
+            <div class="cp-nav-section">你的对话实体</div>
+            <div class="cp-entity-row"><span class="cp-avatar">林</span>林</div>
+            <div class="cp-session-list">
+              <div class="cp-session-item selected">去山顶看星星</div>
+              <div class="cp-session-item">北岸渡口</div>
+            </div>
+          </div>
+          <div class="cp-nav-foot">全局设置</div>
+        </aside>
+
+        <div class="cp-main">
+          <header class="cp-header">
+            <div class="cp-identity">
+              <span class="cp-avatar">林</span>
+              <span class="cp-entity-name">林</span>
+              <span class="cp-sep">/</span>
+              <h2 class="cp-session-title">去山顶看星星</h2>
+            </div>
+            <div class="cp-header-tools" aria-hidden="true">
+              <span class="cp-icon-btn"><svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span>
+              <span class="cp-icon-btn"><svg class="icon" viewBox="0 0 24 24"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg></span>
+              <span class="cp-icon-btn"><svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg></span>
+            </div>
+          </header>
+
+          <div class="cp-scroll" id="scrollAfter">
+            <div class="cp-col">
+              <div class="measure-pill"><span>← 故事阅读列（当前 <b id="guideWidthReadout">620px</b>，每行约 36–38 汉字）</span><span>用户与角色自然聚拢 →</span></div>
+
+              <!-- 日期轻分隔线 -->
+              <div class="scene-date">11 月 17 日 · 傍晚</div>
+
+              <!-- 开场白 -->
+              <article class="msg-assistant">
+                <div class="prose">
+                  <p>晚风顺着山脊漫上来，吹动摊在石桌上的旧地形图。林伸手压住翘起的一角，<em>指节因为微凉的夜气有些发白，目光却仍停在山谷里零星亮起的灯火上</em><span class="callout-fix guide-only" hidden>动作退半阶暖灰</span>。</p>
+                  <p><span class="dialogue-text">“坐会儿吧，风挺舒服的。”</span>他把折叠毯往旁边挪了挪，<span class="dialogue-text">“湖边小镇的雾快散了。”</span></p>
+                </div>
+              </article>
+
+              <!-- 用户短消息 -->
+              <article class="msg-user">
+                <div class="user-bubble">你想去哪里呢</div>
+              </article>
+
+              <!-- 回合 2 -->
+              <article class="msg-assistant">
+                <div class="thinking-top-wrap">
+                  <details>
+                    <summary class="thinking-pill" style="display:inline-flex;align-items:center;gap:5px;min-height:26px;padding:2px 10px 2px 6px;border:1px solid rgb(195 165 115 / .24);border-radius:13px;background:rgb(238 226 202 / .36);color:var(--cp-primary);font-size:12px;list-style:none;">
+                      <svg class="icon" style="width:12px;height:12px" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
+                      <span>思考内容</span>
+                    </summary>
+                    <div class="thinking-body">用户问想去哪里。林的性格寡言细心，应该先给出一个温和的目标（北边湖边小镇），再用留白的语气把选择权交回给对方，同时自然带出旧车票和闭山便笺的细节。</div>
+                  </details>
+                </div>
+                <div class="prose">
+                  <p><em>他没有立刻回答，只是顺着你的视线望向远方蜿蜒的山路，过了几秒才从外套内袋摸出一张折得方正的旧车票。</em></p>
+                  <p><span class="dialogue-text">“想去北边那个湖边小镇。听说那里的日落很漂亮……”</span>他顿了顿，声音压低了一分，<span class="dialogue-text">“不过，你……<em>真的</em>想跟我一起往北走吗？路不算好走。”</span><span class="callout-fix guide-only" hidden>跨内嵌格式保持完整文楷对白</span></p>
+                  <blockquote>
+                    <p>泛黄的便笺夹在地图折页里，边缘被摩挲得微微起毛：<br><strong>「北岸栈道 11 月下旬闭山，末班渡轮 18:40 离岸。」</strong></p>
+                  </blockquote>
+                  <hr>
+                  <p><em>天色彻底沉了下来，第一颗星正好落进山坳上方。</em></p>
+                  <p><span class="dialogue-text">“要是改主意了也来得及。”</span>他抬头看你，唇角带着极淡的笑意，<span class="dialogue-text">“你去哪儿，我就去哪儿。”</span></p>
+                </div>
+                <footer class="msg-footer">
+                  <details class="thinking-quiet">
+                    <summary>
+                      <svg class="icon" style="width:11px;height:11px" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
+                      <span>思考记录</span>
+                    </summary>
+                    <div class="thinking-body">用户问想去哪里。林的性格寡言细心，应该先给出一个温和的目标（北边湖边小镇），再用留白的语气把选择权交回给对方，同时自然带出旧车票和闭山便笺的细节。</div>
+                  </details>
+                  <div class="msg-stats">
+                    <span>2026/11/17 20:06:11</span>
+                  </div>
+                </footer>
+              </article>
+
+              <!-- 用户消息 2 -->
+              <article class="msg-user">
+                <div class="user-bubble">那去火星吧，把地图收起来</div>
+              </article>
+
+              <!-- 回合 3（流式演示区） -->
+              <article class="msg-assistant is-latest">
+                <div class="thinking-top-wrap">
+                  <details>
+                    <summary class="thinking-pill" style="display:inline-flex;align-items:center;gap:5px;min-height:26px;padding:2px 10px 2px 6px;border:1px solid rgb(195 165 115 / .24);border-radius:13px;background:rgb(238 226 202 / .36);color:var(--cp-primary);font-size:12px;list-style:none;">
+                      <svg class="icon" style="width:12px;height:12px" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
+                      <span>思考内容</span>
+                    </summary>
+                    <div class="thinking-body">对方开玩笑说要去火星。林先微微一愣，顺着幽默接一句关于船票的话，再温柔拉回到眼前看星星的提议。</div>
+                  </details>
+                </div>
+                <div id="streamHintAfter" class="stream-hint" hidden>流式识别未闭合左引号：从第一个字即呈现暖棕霞鹜文楷，零跳动</div>
+                <div class="prose" id="streamAfter"></div>
+                <footer class="msg-footer">
+                  <details class="thinking-quiet">
+                    <summary>
+                      <svg class="icon" style="width:11px;height:11px" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
+                      <span>思考记录</span>
+                    </summary>
+                    <div class="thinking-body">对方开玩笑说要去火星。林先微微一愣，顺着幽默接一句关于船票的话，再温柔拉回到眼前看星星的提议。</div>
+                  </details>
+                  <div class="msg-stats">
+                    <span>2026/11/17 20:08:23</span>
+                    <span>输出 128 Token</span>
+                    <span>38.4 Token/s</span>
+                  </div>
+                  <div class="msg-actions">
+                    <span class="msg-versions">‹ 2 / 3 ›</span>
+                    <span class="msg-act-btn" title="复制"><svg class="icon" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg></span>
+                    <span class="msg-act-btn" title="编辑"><svg class="icon" viewBox="0 0 24 24"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg></span>
+                    <span class="msg-act-btn" title="重新生成"><svg class="icon" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg></span>
+                    <span class="msg-act-btn" title="更多"><svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg></span>
+                  </div>
+                </footer>
+              </article>
+            </div>
+          </div>
+
+          <footer class="cp-composer">
+            <div class="cp-composer-shell">
+              <div class="cp-placeholder">输入消息…</div>
+              <div class="cp-composer-bar">
+                <span class="cp-meter"><i></i></span>
+                <span class="cp-model-chip">claude-sonnet-4.5 ▾</span>
+                <span class="cp-send-btn">✦ 生成回复</span>
+              </div>
+            </div>
+          </footer>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+  // 回合 3 示例文本（含动作斜体、嵌套格式对白、长句对话，用于静态展示与流式对比）
+  const sampleRaw = `*林愣了一下，把折叠到一半的地图按在膝头，眼里掠过一点难得的笑意。*\n\n“火星啊……有点远，得先攒够两张*头等舱*的船票才行。”他顿了顿，朝山顶抬了抬下巴，“不过在那之前，我们可以先去山顶看星星。要一起吗？”`;
+
+  function escapeHtml(str) {
+    return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  // 改前渲染：忠实还原当前 MarkdownContent.tsx 逻辑
+  // 1) 先切 Markdown 段落与 *em*，于是引号内夹了 *em* 时跨文本节点无法匹配
+  // 2) 仅匹配已闭合的 “...” 对白，流式未闭合时退回黑体黑色，闭合瞬间跳变
+  function renderBeforeMarkdown(raw, streaming) {
+    const paragraphs = raw.split(/\n\n+/);
+    return paragraphs.map((p, idx) => {
+      const isLast = idx === paragraphs.length - 1;
+      // 模拟 react-markdown 先解析 *...* 成 <em>，再在纯文本子节点跑闭合引号正则
+      const parts = p.split(/(\*[^*\n]+\*)/g);
+      const html = parts.map((seg) => {
+        if (/^\*[^*\n]+\*$/.test(seg)) {
+          return `<em>${escapeHtml(seg.slice(1, -1))}</em>`;
+        }
+        return escapeHtml(seg).replace(/([“「『][^”」』\n]+[”」』])/g, '<span class="dialogue-text">$1</span>');
+      }).join('');
+      return `<p>${html}${streaming && isLast ? '<span class="streaming-caret"></span>' : ''}</p>`;
+    }).join('');
+  }
+
+  // 改后渲染：
+  // 1) 按字符状态机先识别对白区间（支持内部嵌套 *em* 不断裂）
+  // 2) 流式态下识别未闭合的左引号，从第一字起即稳定套用 dialogue-text，零闪烁
+  function renderAfterMarkdown(raw, streaming) {
+    const paragraphs = raw.split(/\n\n+/);
+    const openMap = { '“': '”', '「': '」', '『': '』' };
+    return paragraphs.map((p, idx) => {
+      const isLast = idx === paragraphs.length - 1;
+      let out = '';
+      let i = 0;
+      let inEm = false;
+      let quoteEnd = null;
+
+      function closeEmIfOpen() {
+        if (inEm) { out += '</em>'; inEm = false; }
+      }
+
+      while (i < p.length) {
+        const ch = p[i];
+        if (!quoteEnd && openMap[ch]) {
+          // 确认后面是否存在闭合引号，或者当前处于流式输出且是最后一段
+          const closing = openMap[ch];
+          const hasClose = p.indexOf(closing, i + 1) !== -1;
+          if (hasClose || (streaming && isLast)) {
+            closeEmIfOpen();
+            quoteEnd = closing;
+            out += `<span class="dialogue-text">${ch}`;
+            i++;
+            continue;
+          }
+        }
+        if (quoteEnd && ch === quoteEnd) {
+          closeEmIfOpen();
+          out += `${ch}</span>`;
+          quoteEnd = null;
+          i++;
+          continue;
+        }
+        if (ch === '*') {
+          // 检查是否有对应的闭合 *（或者流式未闭合时在引号外提前柔和样式）
+          const nextStar = p.indexOf('*', i + 1);
+          if (!inEm && (nextStar !== -1 || (streaming && isLast))) {
+            out += '<em>';
+            inEm = true;
+            i++;
+            continue;
+          } else if (inEm) {
+            out += '</em>';
+            inEm = false;
+            i++;
+            continue;
+          }
+        }
+        out += escapeHtml(ch);
+        i++;
+      }
+      closeEmIfOpen();
+      if (quoteEnd) out += '</span>';
+      return `<p>${out}${streaming && isLast ? '<span class="streaming-caret"></span>' : ''}</p>`;
+    }).join('');
+  }
+
+  const streamBeforeEl = document.getElementById('streamBefore');
+  const streamAfterEl = document.getElementById('streamAfter');
+  const streamHintBefore = document.getElementById('streamHintBefore');
+  const streamHintAfter = document.getElementById('streamHintAfter');
+  const scrollBefore = document.getElementById('scrollBefore');
+  const scrollAfter = document.getElementById('scrollAfter');
+
+  function renderFinal() {
+    streamBeforeEl.innerHTML = renderBeforeMarkdown(sampleRaw, false);
+    streamAfterEl.innerHTML = renderAfterMarkdown(sampleRaw, false);
+    streamHintBefore.hidden = true;
+    streamHintAfter.hidden = true;
+  }
+  renderFinal();
+
+  // 流式对比动画
+  let streamTimer = null;
+  const streamBtn = document.getElementById('streamBtn');
+  streamBtn.addEventListener('click', () => {
+    if (streamTimer) {
+      clearInterval(streamTimer);
+      streamTimer = null;
+      renderFinal();
+      streamBtn.querySelector('span').textContent = '演示流式对白防闪烁';
+      return;
+    }
+    let pos = 0;
+    streamHintBefore.hidden = false;
+    streamHintAfter.hidden = false;
+    streamBtn.querySelector('span').textContent = '停止流式演示';
+    streamBeforeEl.innerHTML = '';
+    streamAfterEl.innerHTML = '';
+    scrollBefore.scrollTop = scrollBefore.scrollHeight;
+    scrollAfter.scrollTop = scrollAfter.scrollHeight;
+    streamTimer = setInterval(() => {
+      pos += 1;
+      const slice = sampleRaw.slice(0, pos);
+      const done = pos >= sampleRaw.length;
+      streamBeforeEl.innerHTML = renderBeforeMarkdown(slice, !done);
+      streamAfterEl.innerHTML = renderAfterMarkdown(slice, !done);
+      scrollBefore.scrollTop = scrollBefore.scrollHeight;
+      scrollAfter.scrollTop = scrollAfter.scrollHeight;
+      if (done) {
+        clearInterval(streamTimer);
+        streamTimer = null;
+        streamBtn.querySelector('span').textContent = '重播流式对白对比';
+      }
+    }, 48);
+  });
+
+  // 视图切换
+  const stage = document.getElementById('stage');
+  document.querySelectorAll('[data-mode-btn]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const mode = btn.dataset.modeBtn;
+      stage.dataset.mode = mode;
+      document.querySelectorAll('[data-mode-btn]').forEach((b) => {
+        b.setAttribute('aria-pressed', String(b === btn));
+      });
+    });
+  });
+
+  // 标注开关
+  const guideBtn = document.getElementById('guideBtn');
+  guideBtn.addEventListener('click', () => {
+    const active = guideBtn.getAttribute('aria-pressed') === 'true';
+    const next = !active;
+    guideBtn.setAttribute('aria-pressed', String(next));
+    stage.classList.toggle('show-guides', next);
+    document.querySelectorAll('.guide-only').forEach((el) => { el.hidden = !next; });
+  });
+
+  // 排版参数面板
+  const tuneBtn = document.getElementById('tuneBtn');
+  const tuneDrawer = document.getElementById('tuneDrawer');
+  const afterScope = document.getElementById('afterScope');
+  const paneAfter = document.getElementById('paneAfter');
+  const guideWidthReadout = document.getElementById('guideWidthReadout');
+
+  tuneBtn.addEventListener('click', () => {
+    const open = tuneDrawer.hidden;
+    tuneDrawer.hidden = !open;
+    tuneBtn.setAttribute('aria-expanded', String(open));
+  });
+
+  document.getElementById('colWidthSel').addEventListener('change', (e) => {
+    afterScope.style.setProperty('--cp-read-width', e.target.value);
+    guideWidthReadout.textContent = e.target.value;
+  });
+  document.getElementById('fontSizeRange').addEventListener('input', (e) => {
+    afterScope.style.setProperty('--cp-font-size', `${e.target.value}px`);
+    document.getElementById('fontSizeVal').textContent = `${e.target.value}px`;
+  });
+  document.getElementById('lineHeightRange').addEventListener('input', (e) => {
+    afterScope.style.setProperty('--cp-line-height', e.target.value);
+    document.getElementById('lineHeightVal').textContent = Number(e.target.value).toFixed(2);
+  });
+  document.getElementById('emStyleSel').addEventListener('change', (e) => {
+    paneAfter.dataset.emStyle = e.target.value;
+  });
+  document.getElementById('thinkStyleSel').addEventListener('change', (e) => {
+    paneAfter.dataset.thinkStyle = e.target.value;
+  });
+
+  // 支持 URL hash 方便截图（例如 #before / #after / #split / #guides）
+  function applyHash() {
+    const h = location.hash.replace('#', '');
+    if (['split', 'before', 'after'].includes(h)) {
+      stage.dataset.mode = h;
+      document.querySelectorAll('[data-mode-btn]').forEach((b) => {
+        b.setAttribute('aria-pressed', String(b.dataset.modeBtn === h));
+      });
+    } else if (h === 'guides') {
+      guideBtn.click();
+    }
+  }
+  applyHash();
+</script>
+</body>
+</html>
