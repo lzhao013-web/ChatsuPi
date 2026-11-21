@@ -1,77 +1,126 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { afterEach, expect, it } from 'vitest'
+import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { FileAccess, fileTools, listDirectory, readFileRange, searchFiles } from './index'
+import { fileTools } from './index'
+import type { listDirectory, readFileRange } from './read'
+import type { searchFiles } from './search'
 import { OUTPUT_BYTES } from '../text-window'
 
 const folders: string[] = []
 afterEach(async () => { for (const path of folders.splice(0)) await rm(path, { recursive: true, force: true }) })
-async function fixture() { const root = await mkdtemp(join(tmpdir(), 'chatsupi-pages-')); folders.push(root); return { root, access: new FileAccess(root) } }
 
-describe('完整范围、有限输出', () => {
-  it('超过 2 MiB 的长行按列续读，不破坏 Unicode 且可以读取文件尾部', async () => {
-    const { root, access } = await fixture(), text = '正文🧭'.repeat(400000) + 'TAIL'
-    await writeFile(join(root, 'large.txt'), text)
-    const first = await readFileRange(access, { path: 'large.txt' })
-    expect(first.next).not.toBeNull(); expect(Buffer.from(first.text, 'utf8').toString('utf8')).toBe(first.text)
-    expect(Buffer.byteLength(first.text)).toBeLessThanOrEqual(OUTPUT_BYTES)
-    const second = await readFileRange(access, { path: 'large.txt', ...first.next! })
-    expect(first.text + second.text).toBe(text.slice(0, first.text.length + second.text.length))
-    expect(second.start.column).toBe(first.next!.column)
-    const tail = await readFileRange(access, { path: 'large.txt', column: text.length - 3 })
-    expect(tail.text).toBe('TAIL'); expect(tail.next).toBeNull()
-  })
-  it('按行读取给出真实续读位置，非法 UTF-8、二进制和取消仍失败', async () => {
-    const { root, access } = await fixture()
-    await writeFile(join(root, 'lines.txt'), '第一行\n第二行\n第三行')
-    const first = await readFileRange(access, { path: 'lines.txt', limit: 1 })
-    expect(first.text).toBe('第一行\n'); expect(first.next).toEqual({ offset: 2, column: 1 })
-    expect((await readFileRange(access, { path: 'lines.txt', ...first.next! })).text).toBe('第二行\n第三行')
-    await writeFile(join(root, 'invalid.txt'), Buffer.from([0xc3, 0x28]))
-    await writeFile(join(root, 'binary.bin'), Buffer.from([0, 1]))
-    await expect(readFileRange(access, { path: 'invalid.txt' })).rejects.toThrow('UTF-8')
-    await expect(readFileRange(access, { path: 'binary.bin' })).rejects.toThrow('二进制')
-    const controller = new AbortController(); controller.abort()
-    await expect(readFileRange(access, { path: 'lines.txt' }, controller.signal)).rejects.toThrow()
-  })
-  it('目录超过 500 项可全部翻页，搜索超过 1000 个条目及 8 层目录仍能找到结果', async () => {
-    const { root, access } = await fixture()
-    for (let start = 0; start < 1050; start += 50) await Promise.all(Array.from({ length: 50 }, (_, i) => writeFile(join(root, `${String(start + i).padStart(4, '0')}.txt`), '普通文本')))
-    const nested = join(root, 'z-deep', ...Array.from({ length: 12 }, (_, i) => `level-${i}`))
-    await mkdir(nested, { recursive: true }); await writeFile(join(nested, 'target.ts'), 'const DEEP_TOKEN = true')
-    const names: string[] = []
-    let offset: number | null = 0
-    while (offset !== null) {
-      const page = await listDirectory(access, { path: '.', offset })
-      names.push(...page.entries.map((entry) => entry.name)); offset = page.nextOffset
-    }
-    expect(names).toHaveLength(1051); expect(new Set(names).size).toBe(1051)
-    const found = await searchFiles(access, { path: '.', query: 'DEEP_TOKEN', limit: 30 })
-    expect(found.examined).toBeGreaterThan(1000); expect(found.matches).toHaveLength(1)
-    expect(found.matches[0].path).toContain('level-11/target.ts'); expect(found.nextOffset).toBeNull()
-  }, 30000)
-  it('搜索长行命中保留列坐标，文件范围、glob 和续页都可用', async () => {
-    const { root, access } = await fixture(), prefix = 'a'.repeat(65534) + '🧭', query = 'TOKEN[1]'
-    await mkdir(join(root, 'src'))
-    await writeFile(join(root, 'src', 'long.ts'), prefix + query + 'z'.repeat(1000) + '\n' + query + '\n' + query)
-    await writeFile(join(root, 'src', 'other.json'), query)
-    const first = await searchFiles(access, { path: 'src', glob: '*.ts', query, limit: 1 })
-    expect(first.matches[0]).toMatchObject({ path: 'src/long.ts', line: 1, column: prefix.length + 1, textTruncated: true })
-    expect(first.matches[0].text).toContain(query); expect(first.nextOffset).toBe(1)
-    const second = await searchFiles(access, { path: 'src', glob: '*.ts', query, limit: 5, offset: first.nextOffset! })
-    expect(second.matches.map((match) => match.line)).toEqual([2, 3]); expect(second.nextOffset).toBeNull()
-    const direct = await searchFiles(access, { path: 'src/long.ts', query, limit: 5 })
-    expect(direct.matches).toHaveLength(3)
-    const source = await readFileRange(access, { path: first.matches[0].path, offset: 1, column: first.matches[0].column })
-    expect(source.text.startsWith(query)).toBe(true)
-  })
-  it('正式工具 schema 接受大于旧单次数量的请求，分页数据可直接用于下一次调用', async () => {
-    const { root } = await fixture()
-    await writeFile(join(root, 'a.txt'), 'TOKEN\nTOKEN')
-    const tools = fileTools.contributeTools!({ read: true, list: true, search: true }, { workspaceDirectory: root, userPersona: null })
-    await expect(tools[0].tool.execute('read', { path: 'a.txt', limit: 3000 }, new AbortController().signal)).resolves.toBeTruthy()
-    await expect(tools[1].tool.execute('list', { path: '.', limit: 1000 }, new AbortController().signal)).resolves.toBeTruthy()
-    await expect(tools[2].tool.execute('search', { path: '.', query: 'TOKEN', limit: 200 }, new AbortController().signal)).resolves.toBeTruthy()
-  })
+async function fixture() {
+  const folder = await mkdtemp(join(tmpdir(), 'chatsupi-files-'))
+  folders.push(folder)
+  const root = join(folder, 'workspace')
+  await mkdir(root)
+  const tools = fileTools.contributeTools!({ read: true, list: true, search: true }, { workspaceDirectory: root, userPersona: null })
+  async function execute<T>(toolId: string, args: object, signal = new AbortController().signal): Promise<T> {
+    const result = await tools.find((entry) => entry.toolId === toolId)!.tool.execute(toolId, args, signal)
+    const part = result.content[0]
+    if (part.type !== 'text') throw new Error('缺少文件工具结果')
+    return JSON.parse(part.text) as T
+  }
+  return { folder, root,
+    read: (args: object) => execute<Awaited<ReturnType<typeof readFileRange>>>('read', args),
+    list: (args: object) => execute<Awaited<ReturnType<typeof listDirectory>>>('list', args),
+    search: (args: object, signal?: AbortSignal) => execute<Awaited<ReturnType<typeof searchFiles>>>('search', args, signal),
+  }
+}
+
+it('按返回的行号续读，并拒绝无效 UTF-8 和二进制文件', async () => {
+  const { root, read } = await fixture()
+  await writeFile(join(root, 'notes.txt'), '第一行\n第二行\n第三行')
+  const first = await read({ path: 'notes.txt', limit: 1 })
+  expect(first.text).toBe('第一行\n')
+  expect(first.next).toEqual({ offset: 2, column: 1 })
+  expect(await read({ path: 'notes.txt', ...first.next! })).toMatchObject({ text: '第二行\n第三行', next: null })
+  await writeFile(join(root, 'invalid.txt'), Buffer.from([0xc3, 0x28]))
+  await writeFile(join(root, 'binary.bin'), Buffer.from([0, 1]))
+  await expect(read({ path: 'invalid.txt' })).rejects.toThrow('UTF-8')
+  await expect(read({ path: 'binary.bin' })).rejects.toThrow('二进制')
+})
+
+it('可从超过 2 MiB 的单行日志按列续读，也可直接读取行尾', async () => {
+  const { root, read } = await fixture()
+  const text = '正文🧭'.repeat(220_000) + 'TAIL'
+  await writeFile(join(root, 'large.txt'), text)
+  const first = await read({ path: 'large.txt' })
+  expect(first.next).not.toBeNull()
+  expect(Buffer.byteLength(first.text)).toBeLessThanOrEqual(OUTPUT_BYTES)
+  const second = await read({ path: 'large.txt', ...first.next! })
+  const combined = first.text + second.text
+  expect(combined).toBe(text.slice(0, combined.length))
+  for (const { text: page } of [first, second]) expect(Buffer.from(page).toString('utf8')).toBe(page)
+  expect(await read({ path: 'large.txt', column: text.length - 3 })).toMatchObject({ text: 'TAIL', next: null })
+})
+
+it('目录按返回的位置续页，越界路径、受保护内容和目录链接不可读取', async () => {
+  const { folder, root, list, read } = await fixture()
+  await writeFile(join(root, 'a.txt'), '普通文件')
+  await writeFile(join(root, 'b.txt'), '另一文件')
+  await writeFile(join(root, '.env'), '受保护内容')
+  const target = join(folder, 'outside')
+  await mkdir(target)
+  await writeFile(join(target, 'outside.txt'), '目录外的文件')
+  await symlink(target, join(root, 'linked'), process.platform === 'win32' ? 'junction' : 'dir')
+  const first = await list({ limit: 1 })
+  expect(first.entries).toEqual([{ name: 'a.txt', kind: 'file' }])
+  expect(first.nextOffset).toBe(1)
+  const second = await list({ limit: 1, offset: first.nextOffset })
+  expect(second.entries).toEqual([{ name: 'b.txt', kind: 'file' }])
+  expect(second.nextOffset).toBeNull()
+  for (const path of ['../outside/outside.txt', join(target, 'outside.txt'), '.env', 'a.txt:stream']) {
+    await expect(read({ path })).rejects.toThrow('授权范围')
+  }
+  await expect(read({ path: 'linked/outside.txt' })).rejects.toThrow('链接')
+})
+
+it('选择受保护目录作为工作目录时也不能读取内容', async () => {
+  const { root } = await fixture()
+  const workspaceDirectory = join(root, '.ssh')
+  await mkdir(workspaceDirectory)
+  await writeFile(join(workspaceDirectory, 'config'), '受保护内容')
+  const [read] = fileTools.contributeTools!({ read: true, list: false, search: false }, { workspaceDirectory, userPersona: null })
+  await expect(read.tool.execute('read', { path: 'config' }, new AbortController().signal)).rejects.toThrow('受保护路径')
+})
+
+it('能在超过 1000 个条目的仓库中用 glob 搜到深层源码，并直接列出靠后的目录项', async () => {
+  const { root, list, search } = await fixture()
+  for (let start = 0; start < 1000; start += 50) {
+    await Promise.all(Array.from({ length: 50 }, (_, index) => writeFile(join(root, `${start + index}.txt`), '')))
+  }
+  const levels = Array.from({ length: 9 }, (_, index) => `level-${index}`)
+  const nested = join(root, 'src', ...levels)
+  await mkdir(nested, { recursive: true })
+  await writeFile(join(nested, 'target.ts'), 'const DEEP_TOKEN = true')
+
+  const last = await list({ offset: 1000 })
+  expect(last).toMatchObject({ entries: [{ name: 'src', kind: 'directory' }], total: 1001, nextOffset: null })
+  const found = await search({ query: 'DEEP_TOKEN', glob: '*.ts' })
+  expect(found.examined).toBeGreaterThan(1000)
+  expect(found.matches.map(({ path }) => path)).toEqual([['src', ...levels, 'target.ts'].join('/')])
+  expect(found.nextOffset).toBeNull()
+}, 30_000)
+
+it('字面量搜索可续页，长行命中的列号能直接交给读取工具', async () => {
+  const { root, read, search } = await fixture()
+  const prefix = 'a'.repeat(65_534) + '🧭', query = 'TOKEN[1]'
+  await mkdir(join(root, 'src'))
+  await writeFile(join(root, 'src', 'long.ts'), prefix + query + 'z'.repeat(1000) + '\n' + query + '\n' + query)
+  await writeFile(join(root, 'src', 'other.json'), query)
+  const args = { path: 'src', glob: '*.ts', query, limit: 1 }
+  const first = await search(args)
+  const [hit] = first.matches
+  expect(hit).toMatchObject({ path: 'src/long.ts', line: 1, column: prefix.length + 1, textTruncated: true })
+  expect(first.nextOffset).toBe(1)
+  const second = await search({ ...args, limit: 5, offset: first.nextOffset })
+  expect(second.matches.map((match) => match.line)).toEqual([2, 3])
+  expect(second.nextOffset).toBeNull()
+  expect((await read({ path: hit.path, offset: hit.line, column: hit.column })).text.startsWith(query)).toBe(true)
+
+  const controller = new AbortController()
+  controller.abort()
+  await expect(search(args, controller.signal)).rejects.toThrow()
 })

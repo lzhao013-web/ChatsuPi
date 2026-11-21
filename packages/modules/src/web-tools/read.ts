@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { load } from 'cheerio'
 import { endBoundary, OUTPUT_BYTES, startBoundary, textEnd } from '../text-window'
-import { publicRequest, publicUrl, requireSuccess, WebError, type HttpRequest } from './http'
+import { publicRequest, publicUrl, requireSuccess, WebError } from './http'
 import { WebSnapshots, type WebPage } from './snapshots'
 
 export const fetchArgs = z.object({
@@ -11,10 +11,9 @@ export const fetchArgs = z.object({
   limit: z.number().int().positive().optional().describe('Requested character count; default 24000. Output also has a 50 KiB page budget.'),
   find: z.string().min(1).optional().describe('Case-insensitive literal text. Returns matching excerpts with source offsets.'),
 }).strict()
-const defaultSnapshots = new WebSnapshots()
 
-async function readPage(url: string, signal: AbortSignal, request: HttpRequest): Promise<WebPage> {
-  const response = await request({ url, signal, redirects: true })
+async function readPage(url: string, signal: AbortSignal): Promise<WebPage> {
+  const response = await publicRequest({ url, signal, redirects: true })
   requireSuccess(response.status)
   let title = '', text: string
   if (/text\/html|application\/xhtml\+xml/i.test(response.contentType)) {
@@ -51,12 +50,11 @@ function findPassages(text: string, query: string, offset: number, limit: number
   return { passages, nextOffset }
 }
 
-export async function fetchWeb(input: string | z.infer<typeof fetchArgs>, signal: AbortSignal, request: HttpRequest = publicRequest, snapshots = defaultSnapshots, scope = '') {
+export async function fetchWeb(args: z.infer<typeof fetchArgs>, signal: AbortSignal, snapshots: WebSnapshots, scope: string) {
   signal.throwIfAborted()
-  const args = typeof input === 'string' ? { url: input } : input
   const requested = publicUrl(args.url).href, offset = args.offset ?? 0, limit = args.limit ?? 24000
   if (offset > 0 && !args.snapshot) throw new WebError('续读需要上次返回的 snapshot 和 offset，请直接复制 next 参数')
-  const page = args.snapshot ? snapshots.get(args.snapshot, scope, requested) : await readPage(requested, signal, request)
+  const page = args.snapshot ? snapshots.get(args.snapshot, scope, requested) : await readPage(requested, signal)
   signal.throwIfAborted()
   const snapshot = args.snapshot ?? snapshots.set(scope, requested, page)
   if (offset > page.text.length) throw new WebError('读取位置超出网页快照范围')

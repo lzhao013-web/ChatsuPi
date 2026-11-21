@@ -4,15 +4,11 @@ import { streamSimple as streamCompatible } from '@earendil-works/pi-ai/api/open
 import type { Model } from '@earendil-works/pi-ai'
 import { chatTemplateThinkingParams, isThinkingControlForProvider, presetChatTemplateThinking, type ModelSettings, type ThinkingLevel } from '../contracts/model'
 import type { ExecuteInput } from './execute'
-import { resolveContextWindow, resolveThinkingCatalog, type ResolvedThinking } from './model-catalog'
+import { resolveThinkingCatalog, type ResolvedThinking } from './model-catalog'
 export { modelOutputLimits, resolveAutomaticThinkingCapability, resolveContextWindow, resolveThinkingCapability } from './model-catalog'
 
 const anthropic = getBuiltinModels('anthropic')
 export const modelCatalog = anthropic.map(({ id, name }) => ({ id, name }))
-
-export function modelContextWindow(settings: ModelSettings): number | null {
-  return resolveContextWindow(settings).contextWindow
-}
 
 function checkThinking(settings: ModelSettings, resolved: ResolvedThinking, maximum: number | undefined): string | null {
   const { provider, capabilities, maxTokens, temperature, thinkingLevel } = settings

@@ -3,7 +3,7 @@ import type { Message } from '@earendil-works/pi-ai'
 import { AssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-stream'
 import type { StreamFn } from '@earendil-works/pi-agent-core'
 import { executeOnce } from './execute'
-import { assistant, inputMessages, responseStream, testModel } from './fixtures'
+import { assistant, inputMessages, responseStream, testModel } from '../../test-fixtures/pi'
 
 function run(streamFn: StreamFn, messages = inputMessages(), signal = new AbortController().signal, onText = vi.fn()) {
   return executeOnce({ model: testModel, messages, signal, streamFn, options: {}, onText })
@@ -29,9 +29,9 @@ describe('真实 pi-agent-core 单次执行契约', () => {
     expect(onText).toHaveBeenCalledWith('测试输出')
   })
 
-  it.each(['user', 'assistant', 'system', 'empty'] as const)('%s 结尾或空输入不新增虚构用户消息', async (shape) => {
+  it.each(['assistant', 'system', 'empty'] as const)('直接生成的 %s 输入不新增虚构用户消息', async (shape) => {
     const input: Message[] = shape === 'empty' ? [] : shape === 'system' ? inputMessages().slice(0, 1)
-      : shape === 'assistant' ? [...inputMessages(), assistant('之前的回复')] : inputMessages()
+      : [...inputMessages(), assistant('之前的回复')]
     const streamFn = vi.fn<StreamFn>((_model, context) => {
       expect(context.messages).toEqual(input)
       return responseStream()

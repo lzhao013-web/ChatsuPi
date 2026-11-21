@@ -5,7 +5,7 @@ import ipaddr from 'ipaddr.js'
 import { ToolError } from '@chatsupi/core/modules'
 
 export class WebError extends ToolError {}
-export function publicAddress(address: string): boolean {
+function publicAddress(address: string): boolean {
   if (!ipaddr.isValid(address)) return false
   const parsed = ipaddr.process(address)
   return parsed.range() === 'unicast'

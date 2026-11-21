@@ -5,7 +5,7 @@ import { streamSimple as anthropicStream } from '@earendil-works/pi-ai/api/anthr
 import { streamSimple as compatibleStream } from '@earendil-works/pi-ai/api/openai-completions'
 import { anthropicProvider } from '@earendil-works/pi-ai/providers/anthropic'
 import { executeOnce } from './execute'
-import { inputMessages, testModel } from './fixtures'
+import { inputMessages, testModel } from '../../test-fixtures/pi'
 
 function wait(milliseconds: number, signal: AbortSignal) {
   signal.throwIfAborted()
@@ -26,7 +26,7 @@ function body(provider: 'anthropic' | 'openai-compatible') {
     { type: 'message_stop' },
   ].map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join('')
 }
-afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
 
 // 保留真实 pi-ai 与 SDK，仅替换 HTTP 边界及时间，不访问模型服务。
 for (const provider of ['anthropic', 'openai-compatible'] as const) describe(`${provider} 可选单次请求超时`, () => {
@@ -47,8 +47,9 @@ for (const provider of ['anthropic', 'openai-compatible'] as const) describe(`${
   it('默认请求等待可超过 60 秒及 SDK 原来的 10 分钟', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance', 'Date'] })
     const fetchFn = slowFetch(700_000, 80_000)
+    vi.stubGlobal('fetch', fetchFn)
     const pending = executeOnce({ model, streamFn, messages: inputMessages(), signal: new AbortController().signal,
-      options: { apiKey: 'test-not-real', fetch: fetchFn }, onText: () => {} })
+      options: { apiKey: 'test-not-real' }, onText: () => {} })
     await vi.runAllTimersAsync()
     expect(await pending).toMatchObject({ status: 'succeeded', text: '慢请求完成' })
     expect(fetchFn).toHaveBeenCalledTimes(1); expect(performance.now()).toBe(780_000); expect(vi.getTimerCount()).toBe(0)
@@ -56,8 +57,9 @@ for (const provider of ['anthropic', 'openai-compatible'] as const) describe(`${
   it.each([[5000, 0], [0, 5000]])('显式请求超时覆盖等待响应 %i 毫秒和流式读取 %i 毫秒', async (headersDelay, bodyDelay) => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance', 'Date'] })
     const fetchFn = slowFetch(headersDelay, bodyDelay)
+    vi.stubGlobal('fetch', fetchFn)
     const pending = executeOnce({ model, streamFn, messages: inputMessages(), signal: new AbortController().signal, budget: { requestMilliseconds: 1000 },
-      options: { apiKey: 'test-not-real', fetch: fetchFn }, onText: () => {} })
+      options: { apiKey: 'test-not-real' }, onText: () => {} })
     await vi.runAllTimersAsync()
     expect(await pending).toMatchObject({ status: 'failed', error: 'limit', limit: { kind: 'requestMilliseconds', used: 1000, maximum: 1000 } })
     expect(fetchFn).toHaveBeenCalledTimes(1); expect(vi.getTimerCount()).toBe(0)
@@ -65,8 +67,9 @@ for (const provider of ['anthropic', 'openai-compatible'] as const) describe(`${
   it('未配置请求超时时仍能手动停止', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance', 'Date'] })
     const controller = new AbortController(), fetchFn = slowFetch(700_000, 0)
+    vi.stubGlobal('fetch', fetchFn)
     const pending = executeOnce({ model, streamFn, messages: inputMessages(), signal: controller.signal,
-      options: { apiKey: 'test-not-real', fetch: fetchFn }, onText: () => {} })
+      options: { apiKey: 'test-not-real' }, onText: () => {} })
     setTimeout(() => controller.abort(), 75_000)
     await vi.runAllTimersAsync()
     expect(await pending).toMatchObject({ status: 'cancelled' })
@@ -74,8 +77,9 @@ for (const provider of ['anthropic', 'openai-compatible'] as const) describe(`${
   })
   it('默认请求无超时也不绕过已配置的总运行时限', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance', 'Date'] })
+    vi.stubGlobal('fetch', slowFetch(5000, 0))
     const pending = executeOnce({ model, streamFn, messages: inputMessages(), signal: new AbortController().signal, budget: { milliseconds: 1000 },
-      options: { apiKey: 'test-not-real', fetch: slowFetch(5000, 0) }, onText: () => {} })
+      options: { apiKey: 'test-not-real' }, onText: () => {} })
     await vi.runAllTimersAsync()
     expect(await pending).toMatchObject({ status: 'failed', error: 'limit', limit: { kind: 'milliseconds', maximum: 1000 } })
     expect(vi.getTimerCount()).toBe(0)

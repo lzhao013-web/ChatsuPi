@@ -1,18 +1,16 @@
 import { z } from 'zod'
 import { fetchArgs, fetchWeb } from './read'
 import { WebSnapshots } from './snapshots'
-export { fetchWeb } from './read'
 import type { ModuleDefinition, ToolContribution } from '@chatsupi/core/modules'
-import { publicRequest, publicUrl, requireSuccess, WebError, type HttpRequest } from './http'
+import { publicRequest, publicUrl, requireSuccess, WebError } from './http'
 
 export const webConfig = z.object({ provider: z.enum(['tavily', 'exa']), search: z.boolean(), fetch: z.boolean() }).strict()
 const searchArgs = z.object({ query: z.string().trim().min(1).max(2000), limit: z.number().int().min(1).max(10).default(5) }).strict()
 const resultsSchema = z.object({ results: z.array(z.object({ url: z.string(), title: z.string().optional(), content: z.string().optional(), text: z.string().optional(), highlights: z.array(z.string()).optional() })) })
 const endpoints = { tavily: 'https://api.tavily.com/search', exa: 'https://api.exa.ai/search' }
 
-export async function searchWeb(provider: 'tavily' | 'exa', key: string, args: z.infer<typeof searchArgs>, signal: AbortSignal, request: HttpRequest = publicRequest) {
-  if (!key) throw new WebError(`请先配置 ${provider} API Key`)
-  const response = await request({ url: endpoints[provider], signal,
+async function searchWeb(provider: 'tavily' | 'exa', key: string, args: z.infer<typeof searchArgs>, signal: AbortSignal) {
+  const response = await publicRequest({ url: endpoints[provider], signal,
     headers: { 'Content-Type': 'application/json', ...(provider === 'tavily' ? { Authorization: `Bearer ${key}` } : { 'x-api-key': key }) },
     body: JSON.stringify(provider === 'tavily'
       ? { query: args.query, max_results: args.limit, search_depth: 'basic', include_answer: false, include_raw_content: false, include_images: false }
@@ -56,7 +54,7 @@ export function webTools(readKey: (provider: 'tavily' | 'exa') => string, hasKey
           } } })
       if (config.fetch) tools.push({ toolId: 'fetch', scope: async (args) => `读取公开网站 ${publicUrl(fetchArgs.parse(args).url).origin}，正文发送给当前模型`,
         tool: { name: 'web_fetch', label: '读取网页', description: 'Read static public HTML or plain text. Copy next to continue the same snapshot, or use find for excerpts. No login, scripts, attachments or private network.', parameters: z.toJSONSchema(fetchArgs, { io: 'input' }),
-          execute: async (_id, args, signal) => output(await fetchWeb(fetchArgs.parse(args), signal!, publicRequest, snapshots, session.sessionId ?? '')) } })
+          execute: async (_id, args, signal) => output(await fetchWeb(fetchArgs.parse(args), signal!, snapshots, session.sessionId ?? '')) } })
       return tools
     },
   }

@@ -6,7 +6,7 @@ import { ModuleRegistry } from '../modules/registry'
 import { compileContext, entriesFor, previewContext } from './compile'
 import { updateContext } from './edit'
 import { describeInput, estimateInput } from './input-preview'
-import { assistant } from '../pi/fixtures'
+import { assistant } from '../../test-fixtures/pi'
 import type { ToolGroup, ToolInfo } from '../contracts/chat'
 
 function setup() {

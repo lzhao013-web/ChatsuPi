@@ -252,6 +252,7 @@ test('分档覆盖按模型记忆、标题隔离思考、协议变更冲突提�
   const titleReq = payloads.find((body) => JSON.stringify(body.messages).includes('生成简短标题'))!
   expect(chatReq.reasoning_effort).toBe('xhigh')
   expect(titleReq.reasoning_effort).toBe('none')
+  expect(titleReq.max_completion_tokens ?? titleReq.max_tokens).toBe(256)
 
   // 切换到不支持思考的模型：思考覆盖按模型分别保存，不串到 plain-model 引起冲突；切回 local-qwen 仍保留 xhigh
   await xhighTrigger.click()

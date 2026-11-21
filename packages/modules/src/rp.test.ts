@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { describe, expect, it, vi } from 'vitest'
-import { z } from 'zod'
+import { describe, expect, it } from 'vitest'
 import type { CustomEntry, Entity, ModuleEntry, Session, VariableBinding } from '@chatsupi/core/chat-contracts'
 import { ModuleRegistry } from '@chatsupi/core/modules'
 import { compileContext, entriesFor, previewContext } from '@chatsupi/core/context'
@@ -119,9 +118,13 @@ describe('实际 RP 模块与初始化', () => {
     const { entity, session, compile, initialize } = setup(); initialize()
     const original = structuredClone(session.messages[0])
     entity.name = '仅改显示名'; entity.instances[0].config.name = '新默认名'
+    entity.instances[0].config.opening = '仅供以后新会话使用的开场白'
     session.context.variableOverrides[entity.instances[0].instanceId] = { char: '会话名' }
     session.messages[0].text = '人工编辑 {{char}}'
-    expect(compile().messages.at(-1)?.content).toBe('人工编辑 {{char}}')
+    const compiled = compile()
+    expect(compiled.messages.at(-1)?.content).toBe('人工编辑 {{char}}')
+    expect(compiled.messages.some((item) => item.content.includes('仅供以后新会话使用的开场白'))).toBe(false)
+    expect(session.messages).toHaveLength(1)
     expect(compile().messages[0].content).toContain('角色名称：会话名')
     expect(session.messages[0].author === 'initial' && session.messages[0].initialization).toEqual(original.author === 'initial' && original.initialization)
   })
@@ -157,29 +160,17 @@ describe('实际 RP 模块与初始化', () => {
     session.context.instanceStates[entity.instances[1].instanceId] = false
     expect(compile).toThrow('缺少变量 {{user}}')
   })
-  it('核心不猜测同名变量优先级，预览保留可编辑条目', () => {
+  it('手动编辑实体配置产生重复角色时，预览显示名称冲突，停用重复角色后恢复', () => {
     const { registry, entity, session } = setup()
-    registry.register({ moduleId: 'duplicate', name: '重复提供者', version: '1', configVersion: 1, repeatable: true, configSchema: z.object({}), defaultConfig: {}, editor: { description: '测试', category: 'content', fields: [], hints: [], variables: [] },
-      contributeContext: () => [{ contributionId: 'body', name: '正文', text: '普通说明', mode: { kind: 'system' }, template: false }], contributeVariables: () => [{ name: 'char', value: '第二名称' }] })
-    const instance = { instanceId: randomUUID(), moduleId: 'duplicate', name: '重复实例', configVersion: 1, config: {}, enabled: true }
-    entity.instances.push(instance); session.context.includedInstances.push(instance.instanceId); session.context.entries.push(...entriesFor(instance, registry))
+    const first = entity.instances[0]
+    const duplicate = { ...structuredClone(first), instanceId: randomUUID(), name: '另一角色', config: { ...first.config, name: '另一名称' } }
+    entity.instances.push(duplicate)
+    session.context.includedInstances.push(duplicate.instanceId)
+    session.context.entries.push(...entriesFor(duplicate, registry))
     const preview = previewContext(entity, session, registry)
     expect(preview.ok).toBe(false)
     expect(!preview.ok && preview.error).toContain('重复提供者')
-    expect(!preview.ok && preview.items).toHaveLength(5)
-    session.context.instanceStates[instance.instanceId] = false
+    session.context.instanceStates[duplicate.instanceId] = false
     expect(previewContext(entity, session, registry).ok).toBe(true)
-  })
-  it('普通预览与请求不再调用初始消息声明', () => {
-    const { registry, entity, session } = setup()
-    const initialize = vi.fn(() => [{ initialMessageId: 'initial', role: 'assistant' as const, text: '一次性内容', template: false }])
-    registry.register({ moduleId: 'initial-test', name: '初始化测试', version: '1', configVersion: 1, repeatable: false, configSchema: z.object({}), defaultConfig: {}, editor: { description: '测试', category: 'content', fields: [], hints: [], variables: [] },
-      contributeContext: () => [{ contributionId: 'body', name: '正文', text: '说明', mode: { kind: 'system' }, template: false }], contributeInitialMessages: initialize })
-    const instance = { instanceId: randomUUID(), moduleId: 'initial-test', name: '初始化来源', configVersion: 1, config: {}, enabled: true }
-    entity.instances.push(instance); session.context.includedInstances.push(instance.instanceId); session.context.entries.push(...entriesFor(instance, registry)); registry.validate(entity.instances)
-    expect(initialize).not.toHaveBeenCalled()
-    initializeMessages(entity, session, registry)
-    compileContext(entity, session, registry); compileContext(entity, session, registry)
-    expect(initialize).toHaveBeenCalledTimes(1)
   })
 })

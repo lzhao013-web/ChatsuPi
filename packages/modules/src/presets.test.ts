@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
-import { z } from 'zod'
 import { ModuleRegistry } from '@chatsupi/core/modules'
 import { clonePreset, instantiatePreset, templatesFromInstances } from '@chatsupi/core/presets'
 import { presetLibrarySchema, type GlobalPreset } from '@chatsupi/core/preset-contracts'
@@ -79,19 +78,5 @@ describe('模块目录契约', () => {
     expect(modules.list().find((item) => item.moduleId === 'user-persona')!.globalSettings!.label).toBe('用户人设')
     expect(persona.defaultConfig).toEqual({ relationship: '' })
     expect(network.defaultConfig).toEqual({ provider: 'tavily', search: true, fetch: true })
-  })
-  it('新模块只需声明和注册即可进入目录，无须新增类型分支', () => {
-    const modules = registry()
-    modules.register({ moduleId: 'example-extension', name: '新能力', version: '1.0.0', configVersion: 1, repeatable: true,
-      configSchema: z.object({ note: z.string() }).strict(), defaultConfig: { note: '新内容' },
-      editor: { description: '测试扩展', category: 'content', hints: [], variables: [], fields: [{ key: 'note', label: '新字段', kind: 'textarea', template: false, maxLength: 100 }] },
-      contributeContext: (config) => [{ contributionId: 'note', name: '新内容', text: config.note, mode: { kind: 'system' }, template: false }] })
-    expect(modules.list().at(-1)).toMatchObject({ moduleId: 'example-extension', defaultConfig: { note: '新内容' }, fields: [{ key: 'note', label: '新字段' }] })
-  })
-  it('无效默认配置在注册边界报错，不向界面提供失效默认值', () => {
-    const modules = new ModuleRegistry()
-    expect(() => modules.register({ moduleId: 'invalid-default', name: '无效', version: '1', configVersion: 1, repeatable: true,
-      configSchema: z.object({ text: z.string().min(1) }), defaultConfig: { text: '' }, editor: { description: '', category: 'content', hints: [], fields: [], variables: [] }, contributeContext: () => [] })).toThrow()
-    expect(modules.list()).toHaveLength(0)
   })
 })

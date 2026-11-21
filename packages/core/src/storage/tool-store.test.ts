@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite'
 import type Database from 'better-sqlite3'
 import { describe, expect, it } from 'vitest'
 import type { ToolGroup } from '../contracts/tools'
-import { assistant } from '../pi/fixtures'
+import { assistant } from '../../test-fixtures/pi'
 import { ToolStore } from './tool-store'
 
 function fixture() {

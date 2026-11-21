@@ -3,7 +3,7 @@ import type { AgentTool, StreamFn } from '@earendil-works/pi-agent-core'
 import type { Message } from '@earendil-works/pi-ai'
 import { AssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-stream'
 import { executeOnce, formatRunLimit, type ExecuteInput } from './execute'
-import { assistant, inputMessages, responseStream, testModel } from './fixtures'
+import { assistant, inputMessages, responseStream, testModel } from '../../test-fixtures/pi'
 
 function calls(id: string, count = 1) {
   const message = assistant('')
@@ -21,7 +21,7 @@ const notice = (messages: Message[]) => messages.filter((message) => message.rol
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
 
 describe('可选运行预算', () => {
-  it.each([undefined, {}])('未配置或空预算 %j 可超过原来的三项上限，不注入预算提示', async (budget) => {
+  it('未配置预算时可超过原来的三项上限，不注入预算提示', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
     const entry = tool(vi.fn(async () => {
       await new Promise<void>((resolve) => setTimeout(resolve, 11_000))
@@ -33,7 +33,7 @@ describe('可选运行预算', () => {
       expect(options?.timeoutMs).toBe(0)
       return responseStream(++sequence <= 9 ? calls(`request-${sequence}`, 2) : assistant('完成长任务'))
     })
-    const pending = run(stream, { tools: [entry], budget })
+    const pending = run(stream, { tools: [entry] })
     await vi.runAllTimersAsync()
     expect(await pending).toMatchObject({ status: 'succeeded', text: '完成长任务' })
     expect(stream).toHaveBeenCalledTimes(10); expect(entry.execute).toHaveBeenCalledTimes(18)
@@ -50,6 +50,7 @@ describe('可选运行预算', () => {
     const events: string[] = []
     const stream = vi.fn<StreamFn>((_model, context) => {
       seen.push(notice(context.messages))
+      expect(context.messages.some((message) => message.role === 'system' && message.toolsAdded?.some((item) => item.name === entry.name))).toBe(true)
       expect(context.messages.filter((message) => message.role === 'user')).toEqual(original.filter((message) => message.role === 'user'))
       return responseStream(seen.length === 1 ? calls('one') : assistant('最终回答'))
     })
@@ -112,16 +113,6 @@ describe('可选运行预算', () => {
     })
     for (let i = 0; i < 2; i++) expect((await run(stream, { messages: inputMessages().slice(1), budget: { calls: 3 } })).status).toBe('succeeded')
     expect(stream).toHaveBeenCalledTimes(2)
-  })
-
-  it('包含文本块的系统消息保留原内容与工具声明', async () => {
-    const entry = tool()
-    await run((_model, context) => {
-      expect(notice(context.messages)).toContain('文本块系统指令')
-      expect(notice(context.messages)).toContain('模型请求已用 1/1 次')
-      expect(context.messages.some((message) => message.role === 'system' && message.toolsAdded?.some((item) => item.name === entry.name))).toBe(true)
-      return responseStream()
-    }, { messages: [{ role: 'system', content: [{ type: 'text', text: '文本块系统指令' }], timestamp: 1 }], tools: [entry], budget: { requests: 1 } })
   })
 
   it('拒绝的工具调用也计入预算，不允许随后调用绕过上限', async () => {

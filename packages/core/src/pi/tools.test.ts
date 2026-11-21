@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { AgentTool, StreamFn } from '@earendil-works/pi-agent-core'
 import { executeOnce } from './execute'
-import { assistant, inputMessages, responseStream, testModel } from './fixtures'
+import { assistant, inputMessages, responseStream, testModel } from '../../test-fixtures/pi'
 
 function call(id: string, name = 'test_tool') {
   const message = assistant('')

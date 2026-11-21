@@ -3,9 +3,6 @@ import type { ModuleDefinition, ToolContribution } from '@chatsupi/core/modules'
 import { FileAccess } from './access'
 import { listArgs, listDirectory, readArgs, readFileRange } from './read'
 import { searchArgs, searchFiles } from './search'
-export { FileAccess, FileAccessError } from './access'
-export { listDirectory, readFileRange } from './read'
-export { searchFiles } from './search'
 
 const configSchema = z.object({ read: z.boolean(), list: z.boolean(), search: z.boolean() }).strict()
 const output = (value: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(value) }], details: undefined })

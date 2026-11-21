@@ -4,7 +4,7 @@ import type { ToolCallRecord, RunStep } from '../contracts/tools'
 import type { ResolvedTool } from '../modules/registry'
 import type { ToolStore } from '../storage/tool-store'
 import { RunTools } from './tools'
-import { assistant } from '../pi/fixtures'
+import { assistant } from '../../test-fixtures/pi'
 
 function fixture(execute: AgentTool['execute'], timeout?: number) {
   const saved = new Map<string, ToolCallRecord>(), steps: RunStep[] = []

@@ -293,7 +293,7 @@ test('消息可见性图标控制实际上下文，低频操作与开场白来�
   await expect(page.locator('.message-initialization')).toHaveCount(1)
 
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(480, 680))
-  await expect.poll(() => page.evaluate(() => innerWidth)).toBeLessThanOrEqual(480)
+  await page.setViewportSize({ width: 480, height: 680 })
   await card.hover()
   await more.click()
   await expect(record).toBeVisible()

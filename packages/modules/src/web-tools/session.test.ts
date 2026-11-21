@@ -1,29 +1,128 @@
-import { randomUUID } from 'node:crypto'
-import { expect, it, vi } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { ModuleRegistry } from '@chatsupi/core/modules'
 import type { ModuleInstance } from '@chatsupi/core/chat-contracts'
 import { webTools } from './index'
 import type { HttpRequest } from './http'
 import type { fetchWeb } from './read'
+import { OUTPUT_BYTES } from '../text-window'
 
-const { request } = vi.hoisted(() => ({ request: vi.fn() }))
+const { request } = vi.hoisted(() => ({ request: vi.fn<HttpRequest>() }))
 vi.mock('./http', async (original) => ({ ...await original<typeof import('./http')>(), publicRequest: request }))
+const url = 'https://example.com/article'
+afterEach(() => { request.mockReset(); vi.useRealTimers() })
 
-it('实际模块反复解析仍复用会话快照，另一个会话不能读取该快照', async () => {
-  const url = 'https://example.com/article'
-  request.mockImplementation((async () => ({ status: 200, contentType: 'text/plain', url, text: 'x'.repeat(30000) })) satisfies HttpRequest)
-  const registry = new ModuleRegistry(); registry.register(webTools(() => '', () => false))
-  const instance: ModuleInstance = { instanceId: randomUUID(), moduleId: 'web-tools', name: '网页', configVersion: 1, enabled: true, config: { provider: 'tavily', search: false, fetch: true } }
-  const execute = async (sessionId: string, args: object) => {
-    const tool = registry.forSession({ workspaceDirectory: null, userPersona: null, sessionId }).tools(instance)[0].tool
-    const result = await tool.execute('read', args, new AbortController().signal), text = result.content[0]
-    if (text.type !== 'text') throw new Error('缺少文本结果')
-    return JSON.parse(text.text) as Awaited<ReturnType<typeof fetchWeb>>
+function fixture(provider: 'tavily' | 'exa' = 'tavily', key = 'synthetic-key') {
+  const registry = new ModuleRegistry()
+  registry.register(webTools(() => {
+    if (!key) throw new Error('搜索服务未配置 Key')
+    return key
+  }, () => Boolean(key)))
+  const instance: ModuleInstance = { instanceId: 'web-instance', moduleId: 'web-tools', name: '网页', configVersion: 1, enabled: true, config: { provider, search: true, fetch: true } }
+  const tool = (toolId: string, sessionId = 'session-a') => registry.forSession({ workspaceDirectory: null, userPersona: null, sessionId })
+    .tools(instance).find((entry) => entry.toolId === toolId)!
+  async function execute<T>(toolId: string, args: object, sessionId?: string, signal = new AbortController().signal): Promise<T> {
+    const result = await tool(toolId, sessionId).tool.execute(toolId, args, signal)
+    const part = result.content[0]
+    if (part.type !== 'text') throw new Error('缺少网页工具结果')
+    return JSON.parse(part.text) as T
   }
-  const first = await execute('a', { url })
-  expect(first.next).not.toBeNull()
-  const second = await execute('a', first.next!)
-  expect(first.text + second.text).toBe('x'.repeat(30000))
-  await expect(execute('b', first.next!)).rejects.toThrow('不属于此会话')
+  return { tool, search: (args: object) => execute<{ results: { url: string; snippet: string }[] }>('search', args),
+    fetch: (args: object, sessionId?: string, signal?: AbortSignal) => execute<Awaited<ReturnType<typeof fetchWeb>>>('fetch', args, sessionId, signal),
+  }
+}
+
+it.each(['tavily', 'exa'] as const)('%s 搜索只请求选定服务，凭据不进入搜索结果', async (provider) => {
+  request.mockResolvedValue({ status: 200, contentType: 'application/json', url: '', text: JSON.stringify({ results: [
+    { title: '来源', url, ...(provider === 'tavily' ? { content: '正文摘要' } : { highlights: ['正文摘要'] }) },
+    { title: '重复', url }, { url: 'http://127.0.0.1/private' },
+  ] }) })
+  const result = await fixture(provider).search({ query: '问题' })
   expect(request).toHaveBeenCalledTimes(1)
+  const [input] = request.mock.calls[0]
+  expect(input.url).toBe(provider === 'tavily' ? 'https://api.tavily.com/search' : 'https://api.exa.ai/search')
+  expect(input.headers).toMatchObject(provider === 'tavily' ? { Authorization: 'Bearer synthetic-key' } : { 'x-api-key': 'synthetic-key' })
+  expect(JSON.parse(input.body!)).toMatchObject(provider === 'tavily' ? { query: '问题', max_results: 5 } : { query: '问题', numResults: 5 })
+  expect(result.results).toMatchObject([{ url, snippet: '正文摘要' }])
+  expect(JSON.stringify(result)).not.toContain('synthetic-key')
+})
+
+it('缺少搜索凭据不发请求，但仍可读取网页', async () => {
+  const { tool, fetch } = fixture('exa', '')
+  expect(tool('search').info.issue).toContain('exa API Key')
+  expect(tool('fetch').info.issue).toBeNull()
+  request.mockResolvedValue({ status: 200, contentType: 'text/plain', url, text: '无需凭据的网页' })
+  expect(await fetch({ url })).toMatchObject({ text: '无需凭据的网页' })
+  expect(request).toHaveBeenCalledTimes(1)
+  expect(request.mock.calls[0][0].headers).toBeUndefined()
+})
+
+it('搜索服务错误不会自动切换、重试或回显响应正文', async () => {
+  const { search } = fixture()
+  for (const [status, message] of [[401, '凭据无效'], [402, '额度不足'], [429, '限流'], [503, 'HTTP 503']] as const) {
+    request.mockClear().mockResolvedValue({ status, text: '不应回显的服务响应', contentType: 'application/json', url })
+    await expect(search({ query: '问题' })).rejects.toThrow(new RegExp(`^(?!.*不应回显).*${message}`))
+    expect(request).toHaveBeenCalledTimes(1)
+    expect(request.mock.calls[0][0].url).toBe('https://api.tavily.com/search')
+  }
+  request.mockResolvedValue({ status: 200, text: '{}', contentType: 'application/json', url })
+  await expect(search({ query: '问题' })).rejects.toThrow('不支持的数据格式')
+})
+
+it('读取静态网页并用返回参数续读同一快照，不混入脚本或更新内容', async () => {
+  const { fetch } = fixture()
+  const text = '先读：' + '正文🧭'.repeat(12_000)
+  request.mockResolvedValue({ status: 200, contentType: 'text/html', url: `${url}/final`, text: `<title>标题</title><script>不应出现</script><main>${text}</main>` })
+  let page = await fetch({ url }), combined = page.text
+  expect(page).toMatchObject({ title: '标题', url: `${url}/final`, totalCharacters: text.length })
+  expect(page.next).not.toBeNull()
+  request.mockResolvedValue({ status: 200, contentType: 'text/plain', url, text: '已更新' })
+  while (page.next) {
+    const offset = page.next.offset
+    page = await fetch(page.next)
+    expect(page.end).toBeGreaterThan(offset)
+    expect(Buffer.byteLength(page.text)).toBeLessThanOrEqual(OUTPUT_BYTES)
+    combined += page.text
+  }
+  expect(combined).toBe(text)
+  expect(request).toHaveBeenCalledTimes(1)
+})
+
+it('网页查找返回原文坐标，下一个片段沿用同一快照', async () => {
+  const { fetch } = fixture()
+  const prefix = 'prefix '.repeat(4000), text = `${prefix}Literal[1]\n${'x'.repeat(500)}\nLITERAL[1]`
+  request.mockResolvedValue({ status: 200, contentType: 'text/plain', url, text })
+  const first = await fetch({ url, find: 'literal[1]', limit: 200 })
+  expect(first.text).toContain('Literal[1]')
+  expect(first.passages?.[0].start).toBeGreaterThan(24_000)
+  expect(first.next).not.toBeNull()
+  const next = await fetch(first.next!)
+  expect(next.text).toContain('LITERAL[1]')
+  expect(next.start).toBe(text.indexOf('LITERAL[1]'))
+  expect(request).toHaveBeenCalledTimes(1)
+})
+
+it('不能用其他会话或网址的快照续读，快照过期后也不会偷偷重抓', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-01-01T00:00:00Z'))
+  const { fetch } = fixture()
+  request.mockResolvedValue({ status: 200, contentType: 'text/plain', url, text: '正文'.repeat(13_000) })
+  const first = await fetch({ url })
+  expect(first.next).not.toBeNull()
+  await expect(fetch(first.next!, 'session-b')).rejects.toThrow('不属于此会话')
+  await expect(fetch({ ...first.next!, url: 'https://example.com/other' })).rejects.toThrow('不属于此会话和网址')
+  await expect(fetch({ url, offset: first.next!.offset })).rejects.toThrow('续读需要')
+  vi.setSystemTime(new Date('2026-01-01T00:10:00Z'))
+  await expect(fetch(first.next!)).rejects.toThrow('快照已过期')
+  expect(request).toHaveBeenCalledTimes(1)
+})
+
+it('网页读取拒绝非公开地址和带凭据的链接，取消后不发送请求', async () => {
+  const { fetch } = fixture()
+  for (const blocked of ['http://localhost/', 'http://127.1/', 'http://[::ffff:127.0.0.1]/', 'https://key:secret@example.com/', 'file:///tmp/example']) {
+    await expect(fetch({ url: blocked })).rejects.toThrow('无凭据的公共 HTTP(S) 地址')
+  }
+  const controller = new AbortController()
+  controller.abort()
+  await expect(fetch({ url }, undefined, controller.signal)).rejects.toThrow()
+  expect(request).not.toHaveBeenCalled()
 })

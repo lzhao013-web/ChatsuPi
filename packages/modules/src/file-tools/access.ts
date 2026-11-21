@@ -48,11 +48,6 @@ export class FileAccess {
       }
     } finally { await handle.close() }
   }
-  async read(value: string, signal?: AbortSignal): Promise<Buffer> {
-    const parts: string[] = []
-    for await (const text of this.text(value, signal)) parts.push(text)
-    return Buffer.from(parts.join(''), 'utf8')
-  }
   async list(value: string): Promise<string[]> {
     const entries = await readdir(await this.path(value), { withFileTypes: true })
     return entries.filter((entry) => !entry.isSymbolicLink() && !blocked(entry.name)).map((entry) => entry.name).sort()

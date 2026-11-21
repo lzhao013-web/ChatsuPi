@@ -3,7 +3,6 @@ import type { RunStep, RunSummary } from '@chatsupi/core/chat-contracts'
 type Usage = NonNullable<RunStep['usage']>
 
 export const inputTokens = (usage: Usage) => usage.input + usage.cacheRead + usage.cacheWrite
-export const hasCacheRead = (usage: Usage) => usage.cacheReadReported || usage.cacheRead > 0
 
 export function sessionUsage(steps: readonly RunStep[], executions: readonly Pick<RunSummary, 'id' | 'status'>[]) {
   const succeeded = new Set(executions.filter((run) => run.status === 'succeeded').map((run) => run.id))
