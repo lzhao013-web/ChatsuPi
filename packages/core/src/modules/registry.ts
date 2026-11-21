@@ -6,7 +6,12 @@ import type { ToolInfo } from '../contracts/tools'
 import { emptyModuleScope, type ModuleSessionScope } from '../contracts/configuration'
 
 export class ToolError extends Error {}
-export interface ToolContribution { toolId: string; issue?: string; scopeIdentity?: string | null; tool: AgentTool; scope: (args: unknown) => Promise<string> }
+export interface ToolContribution {
+  toolId: string; issue?: string; scopeIdentity?: string | null; tool: AgentTool
+  scope: (args: unknown) => Promise<string>
+  // 会话级授权范围不能与单次调用的范围重合。
+  sessionGrant?: ToolInfo['sessionGrant']
+}
 export interface ResolvedTool extends ToolContribution { info: ToolInfo }
 import type { ModuleInstance, ModuleMode, VariableName } from '../contracts/chat'
 
@@ -90,6 +95,7 @@ export class ModuleRegistry {
     if (new Set(tools.map((item) => item.toolId)).size !== tools.length) throw new Error('工具 ID 重复')
     return tools.map((item) => ({ ...item, info: {
       enabled: true, issue: item.issue ?? null,
+      ...(item.sessionGrant ? { sessionGrant: item.sessionGrant } : {}),
       key: createHash('sha256').update(JSON.stringify([instance.instanceId, instance.moduleId, definition.version, instance.configVersion, instance.config, item.toolId, ...(item.scopeIdentity === undefined ? [] : [item.scopeIdentity])])).digest('hex'),
       instanceId: instance.instanceId, moduleId: instance.moduleId, moduleVersion: definition.version, configVersion: instance.configVersion,
       toolId: item.toolId, name: item.tool.name, label: item.tool.label, description: item.tool.description, parameters: item.tool.parameters,

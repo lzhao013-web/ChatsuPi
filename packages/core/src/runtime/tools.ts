@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { AgentEvent, AgentLoopConfig, AgentTool } from '@earendil-works/pi-agent-core'
 import type { Entity, Session } from '../contracts/chat'
-import { toolPreferenceKey, type ToolCallRecord, type ToolGroup } from '../contracts/tools'
+import { toolPreferenceKey, type ToolApprovalMemory, type ToolCallRecord, type ToolGroup, type ToolInfo } from '../contracts/tools'
 import { ToolError, type ModuleRegistry, type ResolvedTool } from '../modules/registry'
 import { ToolStore } from '../storage/tool-store'
 import { assistantDisplay } from '../pi/messages'
@@ -13,7 +13,7 @@ export function resolveTools(entity: Entity, session: Session, registry: ModuleR
   if (new Set(names).size !== names.length || names.some((name) => !/^[a-zA-Z0-9_-]{1,64}$/.test(name))) throw new Error('工具名称冲突或不符合接口约束')
   return tools.map((tool) => ({ ...tool, info: { ...tool.info, enabled: !session.context.disabledTools.includes(toolPreferenceKey(tool.info)) } }))
 }
-interface Approval { call: ToolCallRecord; resolve: (allow: boolean) => void }
+interface Approval { tool: ToolInfo; scope: string; resolve: (allow: boolean) => void }
 export class RunTools {
   readonly groups: ToolGroup[] = []
   private sequence = 0
@@ -22,10 +22,15 @@ export class RunTools {
   constructor(private readonly store: ToolStore, private readonly sessionId: string, private readonly runId: string,
     private readonly resolved: ResolvedTool[], private readonly notify: () => void, private readonly timeoutMilliseconds?: number) {}
   private save(call: ToolCallRecord): void { this.store.saveCall(call); this.notify() }
-  approve(callId: string, allow: boolean, remember: boolean): void {
+  approve(callId: string, allow: boolean, remember: ToolApprovalMemory): void {
     const pending = this.approvals.get(callId)
     if (!pending) throw new Error('此调用已经结束或未在等待授权')
-    if (allow && remember && pending.call.tool) this.store.grant(this.sessionId, { key: pending.call.tool.key, scope: pending.call.scope, instanceId: pending.call.tool.instanceId })
+    if (allow && remember) {
+      const { key, instanceId, sessionGrant } = pending.tool
+      const scope = remember === 'session' ? sessionGrant?.scope : pending.scope
+      if (scope === undefined) throw new Error('此工具不支持在本会话内放行所有资源')
+      this.store.grant(this.sessionId, { key, scope, instanceId })
+    }
     this.approvals.delete(callId); pending.resolve(allow)
   }
   beforeToolCall: NonNullable<AgentLoopConfig['beforeToolCall']> = async ({ toolCall, args }, signal) => {
@@ -34,11 +39,12 @@ export class RunTools {
     try { call.scope = await item.scope(args) } catch { call.status = 'denied'; call.result = '参数或资源范围不合法，请检查工具配置与路径'; this.save(call); return { block: true, reason: call.result } }
     signal?.throwIfAborted()
     call.args = args
-    const granted = this.store.grants(this.sessionId).some((grant) => grant.key === item.info.key && grant.scope === call.scope)
+    const granted = this.store.grants(this.sessionId).some((grant) => grant.key === item.info.key &&
+      (grant.scope === call.scope || grant.scope === item.info.sessionGrant?.scope))
     if (!granted) {
       const allowed = await new Promise<boolean>((resolve) => {
         const abort = () => { this.approvals.delete(toolCall.id); resolve(false) }
-        this.approvals.set(toolCall.id, { call, resolve: (value) => { signal?.removeEventListener('abort', abort); resolve(value) } })
+        this.approvals.set(toolCall.id, { tool: item.info, scope: call.scope, resolve: (value) => { signal?.removeEventListener('abort', abort); resolve(value) } })
         signal?.addEventListener('abort', abort, { once: true })
         this.save(call)
         if (signal?.aborted) abort()

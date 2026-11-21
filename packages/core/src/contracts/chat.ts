@@ -5,7 +5,7 @@ import type { AvailableModel, ContextWindowInfo, ModelOutputLimits, ModelSetting
 import { globalConfigurationSchema, sessionSettingsSchema, type GlobalConfiguration, type SessionSettings } from './configuration'
 import type { Message } from '@earendil-works/pi-ai'
 import type { ToolCallRecord, ToolGrant, ToolGroup, ToolInfo, RunStep, SearchProvider } from './tools'
-export type { ToolCallRecord, ToolGrant, ToolGroup, ToolInfo, RunStep, SearchProvider } from './tools'
+export type { ToolApprovalMemory, ToolCallRecord, ToolGrant, ToolGroup, ToolInfo, RunStep, SearchProvider } from './tools'
 
 const id = z.uuid()
 const name = z.string().trim().min(1).max(120)
@@ -173,7 +173,7 @@ export const chatCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('message.move'), ...sessionTarget, messageId: id, direction: z.enum(['up', 'down']) }).strict(),
   ...runCommands,
   z.object({ type: z.literal('stop'), sessionId: id, runId: id }).strict(),
-  z.object({ type: z.literal('tool.approve'), sessionId: id, runId: id, callId: z.string().min(1).max(256), allow: z.boolean(), remember: z.boolean() }).strict(),
+  z.object({ type: z.literal('tool.approve'), sessionId: id, runId: id, callId: z.string().min(1).max(256), allow: z.boolean(), remember: z.union([z.boolean(), z.literal('session')]) }).strict(),
   z.object({ type: z.literal('tool.state'), ...sessionTarget, key: z.string().length(64), enabled: z.boolean() }).strict(),
   z.object({ type: z.literal('tool.revoke'), sessionId: id, grant: z.object({ key: z.string().length(64), scope: z.string().min(1).max(4096) }).strict().optional() }).strict(),
   z.object({ type: z.literal('tool.group'), ...sessionTarget, groupId: id, enabled: z.boolean(), beforeMessageId: id.nullable() }).strict(),

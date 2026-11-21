@@ -52,7 +52,9 @@ export function webTools(readKey: (provider: 'tavily' | 'exa') => string, hasKey
             try { key = readKey(config.provider) } catch { throw new WebError(`${config.provider} API Key 无法读取，请重新保存`) }
             return output(await searchWeb(config.provider, key, searchArgs.parse(args), signal!))
           } } })
-      if (config.fetch) tools.push({ toolId: 'fetch', scope: async (args) => `读取公开网站 ${publicUrl(fetchArgs.parse(args).url).origin}，正文发送给当前模型`,
+      if (config.fetch) tools.push({ toolId: 'fetch',
+        sessionGrant: { scope: '读取所有公开网页', notice: '应用会向目标网站发请求，并把读取结果发送给当前模型。' },
+        scope: async (args) => `读取公开网站 ${publicUrl(fetchArgs.parse(args).url).origin}，正文发送给当前模型`,
         tool: { name: 'web_fetch', label: '读取网页', description: 'Read static public HTML or plain text. Copy next to continue the same snapshot, or use find for excerpts. No login, scripts, attachments or private network.', parameters: z.toJSONSchema(fetchArgs, { io: 'input' }),
           execute: async (_id, args, signal) => output(await fetchWeb(fetchArgs.parse(args), signal!, snapshots, session.sessionId ?? '')) } })
       return tools

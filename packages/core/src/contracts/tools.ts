@@ -4,7 +4,9 @@ export type SearchProvider = 'tavily' | 'exa'
 export interface ToolInfo {
   enabled: boolean; issue: string | null; key: string; instanceId: string; moduleId: string; moduleVersion: string; configVersion: number
   toolId: string; name: string; label: string; description: string; parameters: object
+  sessionGrant?: { scope: string; notice: string }
 }
+export type ToolApprovalMemory = boolean | 'session'
 // 会话开关跟随工具实例，不使用包含版本、配置和资源范围的授权键。
 export function toolPreferenceKey({ moduleId, instanceId, toolId }: Pick<ToolInfo, 'moduleId' | 'instanceId' | 'toolId'>): string {
   return JSON.stringify([moduleId, instanceId, toolId])

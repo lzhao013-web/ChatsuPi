@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { ActiveRun, ChatEvent, ChatMessage, Entity, MessageEntry, RunIntent, Session } from '../contracts/chat'
 import type { ModelSettings } from '../contracts/model'
+import type { ToolApprovalMemory } from '../contracts/tools'
 import { compileContext } from '../context/compile'
 import type { ModuleRegistry } from '../modules/registry'
 import { executeOnce, formatRunLimit, type ExecuteInput } from '../pi/execute'
@@ -145,7 +146,7 @@ export class RunService {
     void done.catch(this.onFatal)
     return runId
   }
-  approve(sessionId: string, runId: string, callId: string, allow: boolean, remember: boolean): void {
+  approve(sessionId: string, runId: string, callId: string, allow: boolean, remember: ToolApprovalMemory): void {
     const run = this.active.get(sessionId)
     if (!run || run.state.runId !== runId || run.controller.signal.aborted) throw new Error('此运行不再接受授权')
     run.tools.approve(callId, allow, remember)

@@ -16,6 +16,8 @@ let profile: string, directory: string, app: ElectronApplication, page: Page, en
 let server: ReturnType<typeof createServer>, failure = false
 let responsePlan: ('tool' | 'answer' | 'failure')[], batchSize: number, toolText: string, toolNames: string[], answerText: string
 let requests: { tools?: unknown[]; messages: { role: string; content: unknown }[] }[]
+const fileArgs = (name: string): object => name === 'search_files' ? { path: '.', query: 'TOKEN_E2E_42' } : { path: name === 'list_directory' ? '.' : 'note.txt' }
+let toolArgs: (name: string) => object
 const packet = (delta: object, finish: string | null) => `data: ${JSON.stringify({ id: 'tools', object: 'chat.completion.chunk', created: 1, model: 'test-model', choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`
 async function launch() {
   const env: Record<string, string> = { ...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined)), CHATSUPI_USER_DATA: profile, CHATSUPI_TEST_BACKGROUND: '1' }; delete env.ELECTRON_RUN_AS_NODE; delete env.CHATSUPI_ENABLE_PROBE
@@ -62,7 +64,7 @@ async function runWithApproval(id: string, remember = false) {
 test.beforeEach(async () => {
   profile = await mkdtemp(join(tmpdir(), 'chatsupi-tool-e2e-')); directory = join(profile, 'authorized'); await mkdir(directory)
   await writeFile(join(directory, 'note.txt'), '合成工具资料 TOKEN_E2E_42')
-  requests = []; failure = false; responsePlan = []; batchSize = 1; toolText = ''; toolNames = ['read_file']; answerText = '已根据工具结果回答 TOKEN_E2E_42'
+  requests = []; failure = false; responsePlan = []; batchSize = 1; toolText = ''; toolNames = ['read_file']; toolArgs = fileArgs; answerText = '已根据工具结果回答 TOKEN_E2E_42'
   server = createServer(async (request, response) => {
     const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(Buffer.from(chunk))
     const body = JSON.parse(Buffer.concat(chunks).toString()); requests.push(body)
@@ -73,7 +75,7 @@ test.beforeEach(async () => {
     if (planned === 'tool' || (planned === undefined && !hasResult && body.tools?.length)) {
       const toolCalls = Array.from({ length: batchSize }, (_, index) => {
         const name = toolNames[index % toolNames.length]
-        const args = name === 'search_files' ? { path: '.', query: 'TOKEN_E2E_42' } : { path: name === 'list_directory' ? '.' : 'note.txt' }
+        const args = toolArgs(name)
         return { index, id: `call-${requests.length}-${index}`, type: 'function', function: { name, arguments: JSON.stringify(args) } }
       })
       response.end(packet({ role: 'assistant', ...(toolText ? { content: toolText } : {}), tool_calls: toolCalls }, 'tool_calls') + 'data: [DONE]\n\n')
@@ -936,6 +938,81 @@ for (const action of ['stop', 'revoke', 'deny'] as const) test(`配置文件损�
   expect(state.toolCalls[0].result).not.toContain('合成工具资料')
 })
 
+
+test('网页读取可显式放行当前会话的所有公开站点，重启保留且可单独撤销', async () => {
+  const { id } = await setup()
+  const state = await load(id)
+  const entity = state.entities.find((item) => item.id === state.session!.entityId)!
+  const web = { instanceId: randomUUID(), moduleId: 'web-tools', name: 'Web 工具', configVersion: 1, config: { provider: 'tavily', search: true, fetch: true }, enabled: true }
+  await command({ type: 'entity.save', ...entity, instances: [...entity.instances, web], confirmedRemovedIds: [], confirmedSessionIds: [] })
+  await edit(id, { type: 'module.include', instanceId: web.instanceId })
+  await command({ type: 'search.key', provider: 'tavily', key: 'synthetic-test-key' })
+  await page.reload(); await openSession(page, '工具验收会话')
+
+  const start = async (sessionId: string, name: string, args: object) => {
+    toolNames = [name]; toolArgs = () => args; responsePlan = ['tool', 'answer']
+    const result = await edit(sessionId, { type: 'send', text: '合成网络授权验收' })
+    if (result.kind !== 'run') throw new Error('运行创建失败')
+    return result.id
+  }
+  // 缺少快照的续读在工具内结束，不向真实网站发请求。错误表明调用已获准执行。
+  const readPage = (url: string, sessionId = id) => start(sessionId, 'web_fetch', { url, offset: 1 })
+  const callAfterFinish = async (sessionId: string, runId: string) => (await finish(sessionId, runId)).toolCalls.find((call) => call.runId === runId)
+  const approvalButton = (name: string) => page.getByTestId('tool-call').getByRole('button', { name, exact: true })
+  const allSites = '本会话允许读取所有公开网页'
+
+  const siteRun = await readPage('https://first.example/article')
+  await waiting(id)
+  await expect(approvalButton('允许这次调用')).toBeVisible()
+  await approvalButton('记住此站点').click()
+  expect(await callAfterFinish(id, siteRun)).toMatchObject({ status: 'failed', result: expect.stringContaining('续读需要') })
+  expect((await load(id)).toolGrants).toHaveLength(1)
+
+  const wideRun = await readPage('https://second.example/article')
+  await waiting(id)
+  await expect(page.getByText('应用会向目标网站发请求，并把读取结果发送给当前模型。', { exact: true })).toBeVisible()
+  await approvalButton(allSites).click()
+  expect(await callAfterFinish(id, wideRun)).toMatchObject({ status: 'failed', result: expect.stringContaining('续读需要') })
+  expect((await load(id)).toolGrants).toHaveLength(2)
+
+  await app.close(); await launch(); await openSession(page, '工具验收会话')
+  const thirdUrl = 'https://third.example/article'
+  const third = await readPage(thirdUrl)
+  expect(await callAfterFinish(id, third)).toMatchObject({ status: 'failed', result: expect.stringContaining('续读需要') })
+  const blocked = await readPage('http://127.0.0.1/')
+  expect(await callAfterFinish(id, blocked)).toMatchObject({ status: 'denied' })
+
+  const search = await start(id, 'web_search', { query: '合成搜索查询' })
+  const searchCall = await waiting(id)
+  expect(searchCall).toMatchObject({ runId: search, name: 'web_search' })
+  await expect(approvalButton('允许这次调用')).toBeVisible()
+  await expect(approvalButton(allSites)).toHaveCount(0)
+  await expect(command({ type: 'tool.approve', sessionId: id, runId: search, callId: searchCall.callId, allow: true, remember: 'session' })).rejects.toThrow('此工具不支持')
+  await approvalButton('拒绝调用').click()
+  await finish(id, search)
+
+  const other = await command({ type: 'session.create', entityId: entity.id, title: '另一会话' })
+  if (other.kind !== 'session') throw new Error('会话创建失败')
+  const otherRun = await readPage(thirdUrl, other.id)
+  const otherCall = await waiting(other.id)
+  expect(otherCall.runId).toBe(otherRun)
+  await command({ type: 'tool.approve', sessionId: other.id, runId: otherRun, callId: otherCall.callId, allow: false, remember: false })
+  await finish(other.id, otherRun)
+
+  await openSession(page, '工具验收会话')
+  await openContextTools()
+  const dialog = page.getByRole('dialog', { name: '会话工具与记录', exact: true })
+  const broad = dialog.getByTestId('tool-grant').filter({ hasText: '读取所有公开网页' })
+  await broad.getByRole('button', { name: /^撤销授权：/ }).click()
+  await expect(dialog.getByTestId('tool-grant')).toHaveCount(1)
+  await dialog.getByRole('button', { name: '关闭', exact: true }).click()
+
+  const finalRun = await readPage(thirdUrl)
+  expect((await waiting(id)).runId).toBe(finalRun)
+  await approvalButton('允许这次调用').click()
+  expect(await callAfterFinish(id, finalRun)).toMatchObject({ status: 'failed', result: expect.stringContaining('续读需要') })
+  expect((await load(id)).toolGrants).toHaveLength(1)
+})
 
 test('工具与授权弹窗支持明细展示、单条撤销、待授权直审、设置快捷跳转，历史请求与生成记录清晰可读', async () => {
   const { id } = await setup()

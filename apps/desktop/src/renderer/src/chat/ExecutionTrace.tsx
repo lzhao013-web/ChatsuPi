@@ -1,6 +1,6 @@
 import { useId, useState } from 'react'
 import { ChevronRight, ShieldAlert } from 'lucide-react'
-import type { ChatCommand, ChatState, RunProgress, RunStep, RunSummary, ToolCallRecord } from '@chatsupi/core/chat-contracts'
+import type { ChatCommand, ChatState, RunProgress, RunStep, RunSummary, ToolApprovalMemory, ToolCallRecord } from '@chatsupi/core/chat-contracts'
 import { Button } from '../components/ui/button'
 import { activitySummary, callSummary, replyThoughts, runStatusNames, toolActivityTimeline, toolCallSummary, toolResultText, triggerNames } from './transcript'
 import { GenerationStatus, ThinkingPanel } from './GenerationStatus'
@@ -48,6 +48,10 @@ export function ToolCard({ call, state, send, busy }: Actions & { call: ToolCall
   const needsApproval = active && call.status === 'awaiting' && !!call.scope
   const expanded = choice ?? needsApproval
   const summary = callSummary(call)
+  const sessionGrant = call.tool?.sessionGrant
+  const decide = (allow: boolean, memory: ToolApprovalMemory) => {
+    send({ type: 'tool.approve', sessionId: state.session!.id, runId: call.runId, callId: call.callId, allow, remember: memory })
+  }
   const diagnostics = <><h5>调用参数</h5><pre>{JSON.stringify(call.args, null, 2)}</pre><h5>执行结果</h5><pre>{toolResultText(call.result)}</pre>
     <details><summary>原始记录 · 只读</summary><pre>{JSON.stringify(call, null, 2)}</pre></details></>
   return <article className={`tool-call tool-${call.status}`} data-testid="tool-call" data-call-id={call.callId} data-run-id={call.runId}>
@@ -64,10 +68,18 @@ export function ToolCard({ call, state, send, busy }: Actions & { call: ToolCall
             {summary && <p className="tool-approval-target break-words">调用目标：{summary}</p>}
             <p className="tool-approval-scope break-words">访问范围：{call.scope}</p>
           </div>
-          <p className="hint">只批准此工具请求。停止不能撤销已发生的读取、传输或费用。</p>
-          <label className="check-label tool-approval-remember"><input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} />记住本会话相同工具、配置与范围的授权</label>
-          <div className="tool-approval-actions"><Button type="button" disabled={busy} onClick={() => send({ type: 'tool.approve', sessionId: state.session!.id, runId: call.runId, callId: call.callId, allow: true, remember })}>允许这次调用</Button>
-            <Button type="button" variant="secondary" disabled={busy} onClick={() => send({ type: 'tool.approve', sessionId: state.session!.id, runId: call.runId, callId: call.callId, allow: false, remember: false })}>拒绝调用</Button></div>
+          {sessionGrant ? <p className="hint">{sessionGrant.notice}</p> : <>
+            <p className="hint">只批准此工具请求。停止不能撤销已发生的读取、传输或费用。</p>
+            <label className="check-label tool-approval-remember"><input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} />记住本会话相同工具、配置与范围的授权</label>
+          </>}
+          <div className="tool-approval-actions">
+            <Button type="button" disabled={busy} onClick={() => decide(true, !sessionGrant && remember)}>允许这次调用</Button>
+            {sessionGrant && <>
+              <Button type="button" variant="secondary" disabled={busy} onClick={() => decide(true, true)}>记住此站点</Button>
+              <Button type="button" variant="secondary" disabled={busy} onClick={() => decide(true, 'session')}>本会话允许{sessionGrant.scope}</Button>
+            </>}
+            <Button type="button" variant="secondary" disabled={busy} onClick={() => decide(false, false)}>拒绝调用</Button>
+          </div>
         </div>
         <details className="tool-details"><summary>参数与结果</summary>{diagnostics}</details>
       </> : <div className="tool-details">{diagnostics}</div>}
