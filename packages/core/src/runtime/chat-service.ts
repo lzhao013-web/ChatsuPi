@@ -14,7 +14,7 @@ import { instantiatePreset } from '../modules/presets'
 import { PresetStore } from '../storage/preset-store'
 import { ChatStore } from '../storage/chat-store'
 import { appendMessage, RunService, type PrepareModel } from './runs'
-import { canRetry, replacementTarget, resolveOperation } from './operations'
+import { canRetry, continuationTarget, replacementTarget, resolveOperation } from './operations'
 import { initializeMessages } from './initialize'
 import { selectReplyVersion } from './reply-versions'
 import { SessionTitles } from './session-titles'
@@ -71,9 +71,11 @@ export class ChatService {
     const tools = session ? resolveTools(this.store.entity(session.entityId), session, registry).map((item) => item.info) : []
     const estimatedInputTokens = preview?.ok ? estimateInput(preview.value, tools.filter((tool) => tool.enabled && !tool.issue)) : null
     const target = session ? replacementTarget(session) : null
+    const continueTarget = session ? continuationTarget(session) : null
     const latest = runs[0]
     const generation: ChatState['generation'] = {
       regenerate: session && target ? { messageId: target, preview: previewFor(session, { type: 'regenerate', messageId: target }) } : null,
+      continue: session && continueTarget ? { messageId: continueTarget, preview: previewFor(session, { type: 'continue', messageId: continueTarget }) } : null,
       retry: session && canRetry(latest) ? { runId: latest.id, result: latest.result, preview: previewFor(session, { type: 'retry', runId: latest.id }) } : null,
     }
     const modelThinking = Object.fromEntries(global.models.map((item) => {
@@ -120,7 +122,8 @@ export class ChatService {
     if (!compiled.ok) return { ok: false, error: compiled.error }
     const tools = 'allowTools' in query && query.allowTools === false ? [] : resolveTools(entity, session, registry).map((tool) => tool.info).filter((tool) => tool.enabled && !tool.issue)
     return {
-      ok: true, scope: draftId ? 'draft' : operation.result.kind === 'replace' ? 'replacement' : 'saved',
+      ok: true,
+      scope: draftId ? 'draft' : operation.result.kind === 'replace' ? 'replacement' : operation.result.kind === 'extend' ? 'continuation' : 'saved',
       window: resolveContextWindow(resolved.model), modelName: resolved.profile.name,
       ...describeInput(compiled.value, session, entity, registry.list(), tools, groups, draftId),
     }
@@ -390,7 +393,8 @@ export class ChatService {
       case 'send':
       case 'generate':
       case 'retry':
-      case 'regenerate': {
+      case 'regenerate':
+      case 'continue': {
         const session = this.session(command.sessionId, command.version)
         return { kind: 'run', id: this.runs.start(this.store.entity(session.entityId), session, command) }
       }

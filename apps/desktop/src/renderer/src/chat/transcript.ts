@@ -13,7 +13,7 @@ export function conversationRows(messages: ChatMessage[], executions: RunSummary
   const slots = new Map<string | null, ReplyRow[]>()
   const detached: ReplyRow[] = []
   for (const [id, attempts] of owners) {
-    if (ids.has(id) || attempts.some((run) => run.outputMessageId !== null || run.result.kind === 'replace')) continue
+    if (ids.has(id) || attempts.some((run) => run.outputMessageId !== null || run.result.kind === 'replace' || run.result.kind === 'extend')) continue
     const anchor = attempts[0].afterMessageId
     const row: ReplyRow = { id, message: null, attempts, detached: anchor !== null && !ids.has(anchor) }
     if (row.detached) detached.push(row)
@@ -22,7 +22,7 @@ export function conversationRows(messages: ChatMessage[], executions: RunSummary
   return [
     ...(slots.get(null) ?? []),
     ...messages.flatMap((message): ReplyRow[] => [
-      { id: message.id, message, attempts: message.author === 'model' ? owners.get(message.id) ?? [] : [], detached: false },
+      { id: message.id, message, attempts: message.author === 'model' || owners.has(message.id) ? owners.get(message.id) ?? [] : [], detached: false },
       ...(slots.get(message.id) ?? []),
     ]),
     ...detached,
@@ -109,4 +109,4 @@ export function toolResultText(result: string): string {
   return texts.length ? texts.join('\n') : '无文本结果，请查看原始记录'
 }
 export const runStatusNames = { running: '运行中', succeeded: '成功', failed: '失败', cancelled: '已取消', interrupted: '异常中断' }
-export const triggerNames = { send: '发送', generate: '生成回复', retry: '重试', regenerate: '重新生成' }
+export const triggerNames = { send: '发送', generate: '生成回复', retry: '重试', regenerate: '重新生成', continue: '续写' }

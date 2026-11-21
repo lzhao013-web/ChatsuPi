@@ -11,7 +11,7 @@ const ratio = new Intl.NumberFormat('zh-CN', { style: 'percent', maximumFraction
 const labels = { history: '对话消息', reference: '历史内资料', system: '系统指令', tools: '工具定义与历史', draft: '待发送消息' }
 const order = ['history', 'reference', 'system', 'tools', 'draft'] as const
 const roleLabels = { system: '系统指令（合并后）', user: '用户消息', assistant: '助手消息', toolResult: '工具结果' }
-const scopes = { draft: '含待发送消息', saved: '仅含已保存的上下文', replacement: '不含末尾旧回复和草稿' }
+const scopes = { draft: '含待发送消息', saved: '仅含已保存的上下文', replacement: '不含末尾旧回复和草稿', continuation: '保留末尾正文继续生成，不含草稿' }
 
 type Ready = Extract<ChatInputPreview, { ok: true }>
 

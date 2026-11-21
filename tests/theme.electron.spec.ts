@@ -233,7 +233,7 @@ test('奶油金与炭灰主题与局部毛玻璃在三种窗口下可读，减�
     await user.hover()
     const editButton = user.getByRole('button', { name: '编辑', exact: true })
     await editButton.click()
-    const editor = page.getByRole('dialog', { name: '编辑消息', exact: true })
+    const editor = page.getByRole('region', { name: '编辑消息', exact: true })
     await page.getByLabel('请求用途').selectOption('system')
     const warning = editor.locator('.warning-box')
     await expect(warning).toBeVisible()

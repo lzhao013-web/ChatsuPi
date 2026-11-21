@@ -207,6 +207,6 @@ export function executionOwner(run: RunSummary, state: ChatState): string {
   if (run.replyId === null) return '旧记录 · 无法确定所属回复'
   const index = state.session!.messages.findIndex((message) => message.id === run.replyId && message.author === 'model')
   if (index >= 0) return `所属助手回复：聊天 #${index + 1}`
-  if (state.executions.some((item) => item.replyId === run.replyId && (item.outputMessageId !== null || item.result.kind === 'replace'))) return '所属助手回复已删除 · 记录保留'
+  if (state.executions.some((item) => item.replyId === run.replyId && (item.outputMessageId !== null || item.result.kind === 'replace' || item.result.kind === 'extend'))) return '所属助手回复已删除 · 记录保留'
   return '所属助手回复尚未产生正文'
 }

@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { moduleModeSchema, type ChatCommand, type ContextItem, type MessageEntry, type ModuleEntry, type ModuleMode, type Session, type VariableBinding } from '@chatsupi/core/chat-contracts'
 import { Button } from '../components/ui/button'
 import { useConfirm } from '../components/ui/confirm-dialog'
@@ -71,6 +71,101 @@ export function MessageEditor({ session, messageId, save, close }: {
       </div>
     </fieldset>
   </Dialog>{confirmDialog}</>
+}
+
+export function InlineMessageEditor({ session, messageId, save, close }: {
+  session: Session
+  messageId: string
+  save: (command: ChatCommand) => Promise<void>
+  close: () => void
+}) {
+  const message = session.messages.find((item) => item.id === messageId)!
+  const entry = session.context.entries.find((item) => item.source.kind === 'message' && item.source.messageId === messageId) as MessageEntry
+  const initialRole: 'user' | 'assistant' | 'system' = entry.mode.kind === 'system' ? 'system' : entry.mode.role
+  const [text, setText] = useState(message.text)
+  const [role, setRole] = useState<'user' | 'assistant' | 'system'>(initialRole)
+  const [enabled, setEnabled] = useState(entry.enabled)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const textId = useId()
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const { ask, confirmDialog } = useConfirm()
+  const changed = text !== message.text || role !== initialRole || enabled !== entry.enabled
+
+  useEffect(() => {
+    const el = textareaRef.current
+    if (!el) return
+    el.focus({ preventScroll: true })
+    el.setSelectionRange(el.value.length, el.value.length)
+  }, [])
+
+  const cancel = async () => {
+    if (busy) return
+    if (!changed || await ask({
+      title: '放弃未保存的修改？',
+      description: '消息修改尚未保存，关闭后将不会保留。',
+      cancelLabel: '继续编辑',
+      confirmLabel: '放弃修改',
+    })) close()
+  }
+
+  const submit = async () => {
+    if (busy) return
+    setBusy(true); setError('')
+    try {
+      await save({ type: 'message.save', sessionId: session.id, version: session.version, messageId, text, role, enabled })
+      close()
+    } catch (cause) { setError(cause instanceof Error ? cause.message : '保存失败') }
+    finally { setBusy(false) }
+  }
+
+  return <><section className="inline-message-editor" role="region" aria-label="编辑消息" onKeyDown={(event) => {
+    if (event.key === 'Escape' && !event.defaultPrevented && !document.querySelector('dialog[open]')) {
+      event.preventDefault()
+      event.stopPropagation()
+      void cancel()
+    }
+  }}>
+    <fieldset disabled={busy} className="inline-message-fieldset">
+      <div className="inline-message-head">
+        <label htmlFor={textId}>消息正文</label>
+        <span className="context-char-count">{text.length} 字 · Ctrl/Cmd+Enter 保存 · Esc 取消</span>
+      </div>
+      <textarea
+        ref={textareaRef}
+        id={textId}
+        className="inline-message-textarea"
+        value={text}
+        placeholder="输入或编辑消息内容…"
+        onChange={(event) => setText(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+            event.preventDefault()
+            void submit()
+          }
+        }}
+      />
+      <div className="inline-message-controls">
+        <label className="inline-message-role">请求用途
+          <select value={role} onChange={(event) => setRole(event.target.value as typeof role)}>
+            <option value="user">普通消息 · user</option>
+            <option value="assistant">普通消息 · assistant</option>
+            <option value="system">改为系统指令 · 移入系统区</option>
+          </select>
+        </label>
+        <label className="check-label inline-message-enabled">
+          <input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />参与上下文
+        </label>
+        <div className="inline-message-actions">
+          <Button type="button" variant="secondary" disabled={busy} onClick={() => void cancel()}>取消</Button>
+          <Button type="button" disabled={busy} onClick={() => void submit()}>{busy ? '正在保存…' : '保存消息'}</Button>
+        </div>
+      </div>
+      {role === 'system' && <p className="warning-box">发送时并入前置系统内容，不再按聊天位置发送。原始作者来源不改变。</p>}
+      <p className="hint">只影响当前会话，历史运行与请求快照保持不变。保存不调用模型。</p>
+      {error && <p role="alert" className="error-box">{error}</p>}
+    </fieldset>
+  </section>{confirmDialog}</>
 }
 
 export function EntryEditor({ session, entry, item, bindings, save, close }: {

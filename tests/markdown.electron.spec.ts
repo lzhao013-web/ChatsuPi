@@ -97,7 +97,7 @@ test('聊天与流式内容渲染 Markdown，编辑和再次发送保持原文�
   await captureWindow(app, test.info().outputPath('markdown-table-narrow.png'))
   await owner.hover()
   await owner.getByRole('button', { name: '编辑', exact: true }).click()
-  const editor = page.getByRole('dialog', { name: '编辑消息', exact: true }).getByRole('textbox', { name: '消息正文', exact: true })
+  const editor = page.getByRole('region', { name: '编辑消息', exact: true }).getByRole('textbox', { name: '消息正文', exact: true })
   await expect(editor).toHaveValue(markdown)
   const edited = '# 编辑后的正文\n\n**继续保留原文**\n下一行'
   await editor.fill(edited)

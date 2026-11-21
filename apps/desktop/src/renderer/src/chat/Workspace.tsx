@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { ArrowDown, ArrowUp, Check, ChevronRight, Copy, Ellipsis, Eye, EyeOff, FlaskConical, History, Layers3, Menu, PanelLeftClose, PanelLeftOpen, PanelsTopLeft, MessageSquarePlus, Pencil, Pin, Plus, RotateCcw, Search, Send, Settings, Settings2, Sparkles, Square, Trash2, UserRound, X } from 'lucide-react'
-import type { ChatCommand, ChatInputPreviewQuery, RunIntent, ContextItem, CustomEntry, Entity, MessageEntry, ModuleEntry, ModuleInstance, ModuleMode, Session, SessionSummary, VariableBinding, RunSummary } from '@chatsupi/core/chat-contracts'
+import { ArrowDown, ArrowUp, Check, ChevronRight, Copy, CornerDownRight, Ellipsis, Eye, EyeOff, FlaskConical, History, Layers3, Menu, PanelLeftClose, PanelLeftOpen, PanelsTopLeft, MessageSquarePlus, Pencil, Pin, Plus, RotateCcw, Search, Send, Settings, Settings2, Sparkles, Square, Trash2, UserRound, X } from 'lucide-react'
+import { replyVersions, type ChatCommand, type ChatInputPreviewQuery, type RunIntent, type ContextItem, type CustomEntry, type Entity, type MessageEntry, type ModuleEntry, type ModuleInstance, type ModuleMode, type Session, type SessionSummary, type VariableBinding, type RunSummary } from '@chatsupi/core/chat-contracts'
 import { resolveReadingTypography } from '@chatsupi/core/appearance'
 import { withSessionThinkingOverride } from '@chatsupi/core/configuration'
 import type { SessionThinkingLevel } from '@chatsupi/core/model'
@@ -17,7 +17,7 @@ import { GlobalSettings, type SettingsPage } from './GlobalSettings'
 import { SessionSettings } from './SessionSettings'
 import { SessionTitleEditor } from './SessionTitleEditor'
 import { SessionTitleLabel, SessionTitleStatus } from './SessionTitleMotion'
-import { EntryEditor, MessageEditor } from './ContentEditors'
+import { EntryEditor, InlineMessageEditor, MessageEditor } from './ContentEditors'
 import { ContextPanel } from './ContextPanel'
 import { CustomEditor, IncludeEditor } from './CustomEditors'
 import { VariableEditor } from './VariableEditor'
@@ -79,6 +79,19 @@ async function writeClipboard(text: string): Promise<boolean> {
   return copied
 }
 
+const wrapPairs: Record<string, [string, string]> = {
+  '"': ['"', '"'],
+  '“': ['“', '”'],
+  '「': ['「', '」'],
+  '『': ['『', '』'],
+  '*': ['*', '*'],
+}
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  return target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)
+}
+
 export function Workspace() {
   const [probe, setProbe] = useState(window.chatsupi.available && location.hash === '#probe')
   if (probe) return <><div className="px-6 pt-4"><Button className="secondary-button" onClick={() => { history.replaceState(null, '', '#chat'); setProbe(false) }}>返回聊天</Button></div><ProbeApp /></>
@@ -94,6 +107,10 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
   const [portraitOpen, setPortraitOpen] = useState(false)
   const [navigationOpen, setNavigationOpen] = useState(false)
   const [navigationCollapsed, setNavigationCollapsed] = useState(false)
+  const [inlineEditId, setInlineEditId] = useState<string | null>(null)
+  const [atBottom, setAtBottom] = useState(true)
+  const zenSnapshot = useRef<{ nav: boolean; context: boolean; portrait: boolean } | null>(null)
+  const composerRef = useRef<HTMLTextAreaElement>(null)
   const narrowNavigation = useDrawerBreakpoint('(max-width: 759px)')
   const narrowContext = useDrawerBreakpoint('(max-width: 1199px)')
   const prefersDark = useDrawerBreakpoint('(prefers-color-scheme: dark)')
@@ -214,9 +231,48 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
   const openPreview = (intent: RunIntent = composerIntent()) => setEditor({ kind: 'input-preview', intent })
   const entity = state?.entities.find((item) => item.id === (session?.entityId ?? entityId)) ?? null
   const active = state?.active.find((item) => item.sessionId === session?.id)
-  const lockedMessage = (id: string | undefined) => !!id && (active?.userMessageId === id || (active?.result.kind === 'replace' && active.result.messageId === id))
+  const lockedMessage = (id: string | undefined) => !!id && (active?.userMessageId === id || ((active?.result.kind === 'replace' || active?.result.kind === 'extend') && active.result.messageId === id))
   const live = session && active && progress[session.id]?.runId === active.runId ? progress[session.id] : active
-  useEffect(() => { if (follow.current && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight }, [session?.messages.length, live?.text, live?.thinking, live?.phase, session?.id, state?.toolCalls, state?.runSteps, state?.executions])
+  const activeInlineEdit = inlineEditId && session?.messages.some((item) => item.id === inlineEditId) && !lockedMessage(inlineEditId) ? inlineEditId : null
+  const generationBlocked = !!editor || !!activeInlineEdit
+  useEffect(() => { setInlineEditId(null); setAtBottom(true) }, [sessionId])
+  useEffect(() => {
+    if (follow.current && scroll.current) {
+      scroll.current.scrollTop = scroll.current.scrollHeight
+      setAtBottom(true)
+    }
+  }, [session?.messages.length, live?.text, live?.thinking, live?.phase, session?.id, state?.toolCalls, state?.runSteps, state?.executions])
+  const scrollToBottom = useCallback((smooth = true) => {
+    const el = scroll.current
+    if (!el) return
+    follow.current = true
+    setAtBottom(true)
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
+    el.scrollTo({ top: el.scrollHeight, behavior: smooth && !reduced ? 'smooth' : 'auto' })
+  }, [])
+  const closeInlineEdit = useCallback((messageId: string) => {
+    setInlineEditId(null)
+    requestAnimationFrame(() => {
+      document.querySelector<HTMLButtonElement>(`[data-message-id="${messageId}"] button[aria-label="编辑"]`)?.focus({ preventScroll: true })
+    })
+  }, [])
+  const toggleZenMode = useCallback(() => {
+    const anyOpen = !navigationCollapsed || contextOpen || portraitOpen
+    if (anyOpen) {
+      zenSnapshot.current = { nav: navigationCollapsed, context: contextOpen, portrait: portraitOpen }
+      setNavigationCollapsed(true)
+      setContextOpen(false)
+      setPortraitOpen(false)
+    } else if (zenSnapshot.current) {
+      const snap = zenSnapshot.current
+      zenSnapshot.current = null
+      setNavigationCollapsed(snap.nav)
+      setContextOpen(snap.context)
+      setPortraitOpen(snap.portrait)
+    } else {
+      setNavigationCollapsed(false)
+    }
+  }, [navigationCollapsed, contextOpen, portraitOpen])
   const perform = async (command: ChatCommand): Promise<void> => { await execute(command) }
   const generateTitle = async (id: string) => {
     if (requestedTitles.includes(id)) return
@@ -258,6 +314,37 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
     return { activeSessionIds: activeSessions, activeEntityIds: activeEntities }
   }, [state?.active, state?.sessions])
   const pinnedEntityIds = useMemo(() => new Set(state?.pinnedEntityIds ?? []), [state?.pinnedEntityIds])
+  const canConnectEarly = !!session && !!(state?.hasCredential || (state?.sessionModel?.provider.kind === 'openai-compatible' && state?.sessionModel.provider.authMode === 'none'))
+  const canSendEarly = canConnectEarly && !(state?.sessionThinking?.issue)
+  useEffect(() => {
+    const onShortcut = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || document.querySelector('dialog[open]')) return
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key === '\\') {
+        event.preventDefault()
+        toggleZenMode()
+        return
+      }
+      if (!session || !state || busy || active || generationBlocked || isEditableTarget(event.target)) return
+      if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && (event.key === '[' || event.key === ']')) {
+        const last = session.messages.at(-1)
+        if (!last) return
+        const variants = replyVersions(last, state.executions)
+        const currentIndex = variants.findIndex((run) => run.id === last.runId)
+        if (variants.length <= 1 || currentIndex < 0) return
+        const targetIndex = event.key === '[' ? currentIndex - 1 : currentIndex + 1
+        if (targetIndex < 0 || targetIndex >= variants.length) return
+        event.preventDefault()
+        send({ type: 'message.version', sessionId: session.id, version: session.version, messageId: last.id, runId: variants[targetIndex].id })
+        return
+      }
+      if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.key.toLowerCase() === 'r' && canSendEarly && state.generation.regenerate) {
+        event.preventDefault()
+        send({ type: 'regenerate', sessionId: session.id, version: session.version, messageId: state.generation.regenerate.messageId })
+      }
+    }
+    window.addEventListener('keydown', onShortcut)
+    return () => window.removeEventListener('keydown', onShortcut)
+  }, [active, busy, canSendEarly, generationBlocked, send, session, state, toggleZenMode])
   if (!state) return <main className="p-8" role="status">{error || '正在打开本地会话…'}</main>
   const editContext = (item: ContextItem) => {
     if (!session) return
@@ -272,7 +359,13 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
     const saved = state.runSteps.find((step) => step.runId === active.runId && step.sequence === live.sequence)
     const calls = state.toolCalls.filter((call) => call.runId === active.runId)
     const waiting = calls.some((call) => call.status === 'awaiting') ? '等待工具授权' : calls.some((call) => call.status === 'executing') ? '工具执行中' : '等待模型继续回答'
-    const label = live.phase === 'tools' ? waiting : live.phase === 'waiting' && active.result.kind === 'replace' ? '正在重新生成' : undefined
+    const label = live.phase === 'tools'
+      ? waiting
+      : live.phase === 'waiting' && active.result.kind === 'replace'
+        ? '正在重新生成'
+        : live.phase === 'waiting' && active.result.kind === 'extend'
+          ? '正在续写'
+          : undefined
     return <div className="live-output" data-testid="streaming-message" aria-busy="true">
       {live.phase !== 'thinking' && !(live.phase === 'tools' && calls.length) && <GenerationStatus phase={live.phase} label={label} />}
       {!saved?.toolCallIds.length && live.text && <MarkdownContent text={live.text} streaming={live.phase === 'output'} className={`message-text ${live.phase === 'output' ? 'streaming-text' : ''}`} />}
@@ -324,7 +417,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
       <nav id="workspace-navigation" className={`navigation-panel ${navigationOpen ? 'is-open' : ''} ${navigationCollapsed ? 'is-collapsed' : ''}`} aria-label="实体和会话">
         <header className="navigation-header">
           <div className="workspace-brand"><img className="logo-mark" src="./app-icon.png" alt="ChatsuPi 图标" width={28} height={28} /><h1>ChatsuPi</h1></div>
-          <button ref={desktopNavClose} type="button" className="icon-button desktop-navigation-toggle" aria-label="收起导航" title="收起导航" aria-expanded={!navigationCollapsed} aria-controls="workspace-navigation" onClick={collapseNavigation}><PanelLeftClose size={16} aria-hidden="true" /></button>
+          <button ref={desktopNavClose} type="button" className="icon-button desktop-navigation-toggle" aria-label="收起导航" title="收起导航（Ctrl+\ 切换专注模式）" aria-expanded={!navigationCollapsed} aria-controls="workspace-navigation" onClick={collapseNavigation}><PanelLeftClose size={16} aria-hidden="true" /></button>
           <button type="button" className="icon-button mobile-navigation" aria-label="关闭导航" onClick={() => closeDrawer('navigation')}><X size={16} aria-hidden="true" /></button>
         </header>
         <div className="navigation-content">
@@ -411,7 +504,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
               <button ref={moreTrigger} type="button" className="icon-button session-more-trigger" aria-label="更多会话操作" title="更多会话操作" popoverTarget={moreId}><Ellipsis size={16} aria-hidden="true" /></button>
               <div ref={morePopover} id={moreId} popover="auto" className="session-more-popover" role="group" aria-label="更多会话操作"
                 onToggle={(event) => { if (event.newState === 'open') event.currentTarget.querySelector<HTMLButtonElement>('button:not(:disabled)')!.focus() }}>
-                <button type="button" aria-haspopup="dialog" disabled={busy || active?.result.kind === 'replace'} onClick={() => openFromMore({ kind: 'message', session, messageId: null })}><MessageSquarePlus size={14} aria-hidden="true" />手动插入消息</button>
+                <button type="button" aria-haspopup="dialog" disabled={busy || active?.result.kind === 'replace' || active?.result.kind === 'extend'} onClick={() => openFromMore({ kind: 'message', session, messageId: null })}><MessageSquarePlus size={14} aria-hidden="true" />手动插入消息</button>
                 <button type="button" aria-haspopup="dialog" onClick={() => openFromMore({ kind: 'snapshots' })}><History size={14} aria-hidden="true" />历史请求</button>
               </div>
             </div>
@@ -419,7 +512,12 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
           <div className="session-body">
           <section className="chat-panel" aria-label="当前会话" inert={activeDrawer === 'context' || activeDrawer === 'portrait'}>
           {error && <p role="alert" className="error-box mx-4 mt-3">{error}</p>}
-          <div ref={scroll} className="message-list" onScroll={() => { const el = scroll.current!; follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 72 }}>
+          <div ref={scroll} className="message-list" onScroll={() => {
+            const el = scroll.current!
+            const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 72
+            follow.current = nearBottom
+            setAtBottom(nearBottom)
+          }}>
           <div className="message-column">
             {!rows.length && <div className="empty-conversation"><Sparkles size={28} /><h3>开始这一段对话</h3><p>模块提供默认内容，你决定实际发送什么。</p><button className="text-button" onClick={() => setEditor({ kind: 'entity', entity: entity! })}>编辑指令与资料</button></div>}
             {rows.map(({ id, message, attempts, detached }, rowIndex) => {
@@ -444,30 +542,36 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
               const authorLabel = message.author === 'user' ? '你的消息' : message.author === 'manual' ? '手动消息' : `${entity?.name}的回复`
               const locked = lockedMessage(message.id)
               const generating = active?.replyId === id
+              const extending = generating && active.result.kind === 'extend'
+              const isInlineEditing = activeInlineEdit === message.id
               const isLatestReply = rowIndex === rows.length - 1 && message.author !== 'user' && !generating
               const copied = copiedMessageId === message.id
               const shownAttempts = attempts.filter((run) => run.id === (generating ? active.runId : message.runId))
-              const content = <>
-                {showMeta && <div className="message-meta">{message.author === 'manual' && <strong>手动消息</strong>}{roleLabel && <span>{roleLabel}</span>}{message.edited && <span>已编辑</span>}{!entry.enabled && <span>已排除</span>}{message.status !== 'complete' && <span>未完成 · {message.status === 'cancelled' ? '取消' : '失败'}</span>}</div>}
-                <ReplyActivity {...{ state, send, busy }} attempts={shownAttempts} adoptedRunId={message.runId} live={generating ? live : undefined} />
-                {generating ? liveContent(id) : message.text && <MarkdownContent text={message.text} />}
-                {outcome(attempts)}
-              </>
+              const content = isInlineEditing
+                ? <InlineMessageEditor key={message.id} session={session} messageId={message.id} save={perform} close={() => closeInlineEdit(message.id)} />
+                : <>
+                  {showMeta && <div className="message-meta">{message.author === 'manual' && <strong>手动消息</strong>}{roleLabel && <span>{roleLabel}</span>}{message.edited && <span>已编辑</span>}{!entry.enabled && <span>已排除</span>}{message.status !== 'complete' && <span>未完成 · {message.status === 'cancelled' ? '取消' : '失败'}</span>}</div>}
+                  <ReplyActivity {...{ state, send, busy }} attempts={shownAttempts} adoptedRunId={message.runId} live={generating ? live : undefined} />
+                  {generating ? (extending ? <>{message.text && <MarkdownContent text={message.text} />}{liveContent(id)}</> : liveContent(id)) : message.text && <MarkdownContent text={message.text} />}
+                  {outcome(attempts)}
+                </>
               return <Fragment key={id}>
                 {showDateDivider && <div className="message-date-divider" role="separator" aria-label={dateLabel}><span>{dateLabel}</span></div>}
-                <article aria-label={authorLabel} data-testid="chat-message" data-message-id={message.id} data-reply-id={message.author === 'model' ? message.id : undefined} className={`message-card ${message.author === 'user' ? 'from-user' : 'from-assistant'} ${!entry.enabled ? 'is-excluded' : ''} ${isLatestReply ? 'is-latest-reply' : ''}`}>
-                {message.author === 'user' ? <div className="user-message-bubble" data-testid="user-message-bubble">{content}</div> : content}
-                <MessageFooter {...{ message, attempts, state, send, busy }}
+                <article aria-label={authorLabel} data-testid="chat-message" data-message-id={message.id} data-reply-id={message.author === 'model' ? message.id : undefined} className={`message-card ${message.author === 'user' ? 'from-user' : 'from-assistant'} ${!entry.enabled ? 'is-excluded' : ''} ${isLatestReply ? 'is-latest-reply' : ''} ${isInlineEditing ? 'is-inline-editing' : ''}`}>
+                {message.author === 'user' && !isInlineEditing ? <div className="user-message-bubble" data-testid="user-message-bubble">{content}</div> : content}
+                {!isInlineEditing && <MessageFooter {...{ message, attempts, state, send, busy }}
                   primary={<>
                     <button type="button" disabled={!message.text} className="icon-button" data-copied={copied || undefined} aria-label="复制" title={copied ? '已复制正文' : '复制消息'} onClick={() => void copyMessage(message.id, message.text)}>{copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}</button>
-                    <button type="button" disabled={busy || locked} className="icon-button" aria-label="编辑" title="编辑消息" onClick={() => setEditor({ kind: 'message', session, messageId: message.id })}><Pencil size={14} aria-hidden="true" /></button>
+                    <button type="button" disabled={busy || locked} className="icon-button" aria-label="编辑" title="编辑消息" onClick={() => setInlineEditId(message.id)}><Pencil size={14} aria-hidden="true" /></button>
                     <button type="button" disabled={busy || locked} className="icon-button" aria-label="参与上下文" aria-pressed={entry.enabled} title={entry.enabled ? '模型可见，点击排除上下文' : '模型不可见，点击参与上下文'} onClick={() => send({ type: 'message.save', sessionId: session.id, version: session.version, messageId: message.id, text: message.text, role, enabled: !entry.enabled })}>{entry.enabled ? <Eye size={14} aria-hidden="true" /> : <EyeOff size={14} aria-hidden="true" />}</button>
-                    {state.generation.regenerate?.messageId === message.id && <button type="button" className="icon-button" aria-label="重新生成" title="重新生成回复" disabled={busy || !!active || !!editor || !canSend} onClick={() => send({ type: 'regenerate', sessionId: session.id, version: session.version, messageId: message.id })}><RotateCcw size={14} aria-hidden="true" /></button>}
+                    {state.generation.regenerate?.messageId === message.id && <button type="button" className="icon-button" aria-label="重新生成" title="重新生成回复" disabled={busy || !!active || generationBlocked || !canSend} onClick={() => send({ type: 'regenerate', sessionId: session.id, version: session.version, messageId: message.id })}><RotateCcw size={14} aria-hidden="true" /></button>}
+                    {state.generation.continue?.messageId === message.id && <button type="button" className="icon-button" aria-label="续写" title="续写末尾回复" disabled={busy || !!active || generationBlocked || !canSend} onClick={() => send({ type: 'continue', sessionId: session.id, version: session.version, messageId: message.id })}><CornerDownRight size={14} aria-hidden="true" /></button>}
                   </>}
                   menu={(activate, records) => <>
                     <button type="button" disabled={busy || locked || index === 0 || lockedMessage(session.messages[index - 1]?.id)} onClick={() => activate(() => send({ type: 'message.move', sessionId: session.id, version: session.version, messageId: message.id, direction: 'up' }))}><ArrowUp size={14} aria-hidden="true" />上移消息</button>
                     <button type="button" disabled={busy || locked || index === session.messages.length - 1 || lockedMessage(session.messages[index + 1]?.id)} onClick={() => activate(() => send({ type: 'message.move', sessionId: session.id, version: session.version, messageId: message.id, direction: 'down' }))}><ArrowDown size={14} aria-hidden="true" />下移消息</button>
                     {records}
+                    {state.generation.continue?.messageId === message.id && <button type="button" aria-haspopup="dialog" onClick={() => activate(() => openPreview({ type: 'continue', messageId: message.id }))}><Layers3 size={14} aria-hidden="true" />预览续写的上下文</button>}
                     {state.generation.regenerate?.messageId === message.id && <button type="button" aria-haspopup="dialog" onClick={() => activate(() => openPreview({ type: 'regenerate', messageId: message.id }))}><Layers3 size={14} aria-hidden="true" />预览重新生成的上下文</button>}
                     {message.author === 'initial' && <details className="message-initialization">
                       <summary><ChevronRight size={14} aria-hidden="true" />开场白初始化来源 · 只读</summary>
@@ -485,7 +589,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
                       })) send({ type: 'message.delete', sessionId: session.id, version: session.version, messageId: message.id })
                     })())}><Trash2 size={14} aria-hidden="true" />删除消息</button>
                   </>}
-                />
+                />}
               </article>
               </Fragment>
             })}
@@ -493,13 +597,37 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
           </div>
           </div>
           <footer className="composer">
+            {!atBottom && <div className="scroll-to-bottom-anchor">
+              <button type="button" className={`scroll-to-bottom ${active ? 'is-streaming' : ''}`} aria-label="回到底部" title="回到底部" onClick={() => scrollToBottom(true)}>
+                <ArrowDown size={15} aria-hidden="true" />
+                {active && <span className="activity-dot" aria-hidden="true" />}
+              </button>
+            </div>}
             <div className="composer-shell">
-            <textarea aria-label="输入消息" aria-description="Enter 提交，Shift+Enter 换行" title="Enter 提交，Shift+Enter 换行" rows={1} placeholder="输入消息…" value={draft}
+            <textarea ref={composerRef} aria-label="输入消息" aria-description="Enter 提交，Shift+Enter 换行" title="Enter 提交，Shift+Enter 换行" rows={1} placeholder="输入消息…" value={draft}
               onChange={(event) => setDrafts({ ...drafts, [session.id]: event.target.value })}
               onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }}
-              onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && !composing.current) {
-                event.preventDefault(); if (!busy && !active && !editor && canSend) void submit()
-              } }} />
+              onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing || composing.current) return
+                if (!event.ctrlKey && !event.metaKey && !event.altKey) {
+                  const pair = wrapPairs[event.key]
+                  const area = event.currentTarget
+                  if (pair && area.selectionStart !== area.selectionEnd) {
+                    event.preventDefault()
+                    const start = area.selectionStart
+                    const end = area.selectionEnd
+                    const next = `${draft.slice(0, start)}${pair[0]}${draft.slice(start, end)}${pair[1]}${draft.slice(end)}`
+                    setDrafts({ ...drafts, [session.id]: next })
+                    requestAnimationFrame(() => {
+                      composerRef.current?.setSelectionRange(start + pair[0].length, end + pair[0].length)
+                    })
+                    return
+                  }
+                }
+                if (event.key === 'Enter' && !event.shiftKey) {
+                  event.preventDefault(); if (!busy && !active && !generationBlocked && canSend) void submit()
+                }
+              }} />
             <div className="composer-toolbar">
               <div className="composer-status">
                 <ContextUsage key={`usage-${session.id}`} state={state} hasDraft={hasDraft} openPreview={() => openPreview()} />
@@ -510,15 +638,15 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
                   openModelSettings={() => setEditor({ kind: 'global', showModelConnection: true })} />
               </div>
               <div className="composer-actions">
-                {!active && state.generation.retry && <><button type="button" className="icon-button composer-preview-entry" aria-label="预览重试的上下文" title="预览重试的上下文" aria-haspopup="dialog" onClick={() => openPreview({ type: 'retry', runId: state.generation.retry!.runId })}><Layers3 size={14} aria-hidden="true" /></button><Button className="secondary-button" disabled={busy || !!editor || !canSend} onClick={() => send({ type: 'retry', sessionId: session.id, version: session.version, runId: state.generation.retry!.runId })}><RotateCcw size={12} />重试</Button></>}
+                {!active && state.generation.retry && <><button type="button" className="icon-button composer-preview-entry" aria-label="预览重试的上下文" title="预览重试的上下文" aria-haspopup="dialog" onClick={() => openPreview({ type: 'retry', runId: state.generation.retry!.runId })}><Layers3 size={14} aria-hidden="true" /></button><Button className="secondary-button" disabled={busy || generationBlocked || !canSend} onClick={() => send({ type: 'retry', sessionId: session.id, version: session.version, runId: state.generation.retry!.runId })}><RotateCcw size={12} />重试</Button></>}
                 <ComposerModelPicker key={session.id} config={state.global} modelProfileId={session.settings.modelProfileId}
                   sessionThinkingLevels={session.settings.thinkingLevels}
-                  modelThinking={state.modelThinking} thinking={state.sessionThinking} busy={busy} locked={!!editor || !!active}
+                  modelThinking={state.modelThinking} thinking={state.sessionThinking} busy={busy} locked={generationBlocked || !!active}
                   onChange={updateSessionModel}
                   onChangeThinking={updateSessionThinking} />
                 {active
                   ? <Button disabled={busy} onClick={() => send({ type: 'stop', sessionId: session.id, runId: active.runId })}><Square size={12} />停止生成</Button>
-                  : <Button disabled={busy || !!editor || !canSend} title="Enter 提交，Shift+Enter 换行" aria-describedby={!canSend ? modelBlockerId : undefined} onClick={() => void submit()}>{hasDraft ? <><Send size={12} />发送</> : <><Sparkles size={12} />生成回复</>}</Button>}
+                  : <Button disabled={busy || generationBlocked || !canSend} title={activeInlineEdit ? '请先保存或取消正在编辑的消息' : 'Enter 提交，Shift+Enter 换行'} aria-describedby={!canSend ? modelBlockerId : undefined} onClick={() => void submit()}>{hasDraft ? <><Send size={12} />发送</> : <><Sparkles size={12} />生成回复</>}</Button>}
               </div>
             </div>
             </div>

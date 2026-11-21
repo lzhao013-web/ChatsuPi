@@ -79,8 +79,8 @@ export interface ContextItem {
 export interface LogicalMapping { entryId: string; messageIndex: number; start: number; end: number }
 export interface ResolvedContext { items: ContextItem[]; order: string[]; bindings: VariableBinding[]; variableErrors: string[] }
 export interface CompiledContext extends ResolvedContext { messages: InputMessage[]; mapping: LogicalMapping[]; replacedToolGroupIds: string[] }
-export type RunIntent = { type: 'send'; text: string } | { type: 'generate' } | { type: 'retry'; runId: string; allowTools?: boolean } | { type: 'regenerate'; messageId: string; allowTools?: boolean }
-export type ResultTarget = { kind: 'append' } | { kind: 'replace'; messageId: string }
+export type RunIntent = { type: 'send'; text: string } | { type: 'generate' } | { type: 'retry'; runId: string; allowTools?: boolean } | { type: 'regenerate'; messageId: string; allowTools?: boolean } | { type: 'continue'; messageId: string; allowTools?: boolean }
+export type ResultTarget = { kind: 'append' } | { kind: 'replace'; messageId: string } | { kind: 'extend'; messageId: string }
 export interface RunOperation { trigger: RunIntent['type']; result: ResultTarget; retriedRunId: string | null }
 export type ContextPreview = { ok: true; value: CompiledContext } | ({ ok: false; error: string } & ResolvedContext)
 export interface RunSummary extends RunOperation {
@@ -123,6 +123,7 @@ export interface ChatState {
   contextUsage: (ContextWindowInfo & { estimatedInputTokens: number | null }) | null
   generation: {
     regenerate: { messageId: string; preview: ContextPreview } | null
+    continue: { messageId: string; preview: ContextPreview } | null
     retry: { runId: string; result: ResultTarget; preview: ContextPreview } | null
   }
 }
@@ -133,6 +134,7 @@ const runCommands = [
   z.object({ type: z.literal('generate'), ...sessionTarget }).strict(),
   z.object({ type: z.literal('retry'), ...sessionTarget, runId: id, allowTools: z.boolean().optional() }).strict(),
   z.object({ type: z.literal('regenerate'), ...sessionTarget, messageId: id, allowTools: z.boolean().optional() }).strict(),
+  z.object({ type: z.literal('continue'), ...sessionTarget, messageId: id, allowTools: z.boolean().optional() }).strict(),
 ] as const
 export const chatInputPreviewSchema = z.discriminatedUnion('type', runCommands)
 export type ChatInputPreviewQuery = z.infer<typeof chatInputPreviewSchema>
@@ -141,7 +143,7 @@ export interface InputSource {
   id: string; kind: InputSourceKind; title: string; origin: string; position: string; tokens: number; content: string; toolDefinition?: true
 }
 export type ChatInputPreview = { ok: false; error: string } | {
-  ok: true; scope: 'draft' | 'saved' | 'replacement'; window: ContextWindowInfo; modelName: string; total: number
+  ok: true; scope: 'draft' | 'saved' | 'replacement' | 'continuation'; window: ContextWindowInfo; modelName: string; total: number
   sources: InputSource[]; excluded: { id: string; title: string; reason: string }[]
   messages: Pick<InputMessage, 'role' | 'content'>[]
 }

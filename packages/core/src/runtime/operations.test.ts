@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { chatCommandSchema, type RunRecord, type Session } from '../contracts/chat'
-import { canRetry, replacementTarget, resolveOperation } from './operations'
+import { canRetry, continuationTarget, replacementTarget, resolveOperation } from './operations'
 
 function fixture() {
   const messageId = randomUUID(), runId = randomUUID()
@@ -60,12 +60,29 @@ describe('生成操作与结果目标', () => {
     session.messages = []
     expect(() => resolveOperation(session, { type: 'retry', runId: run.id }, run)).toThrow('未改为追加')
   })
-  it('IPC 非发送入口拒绝携带输入框文本，替换与重试要求目标身份', () => {
+  it('IPC 非发送入口拒绝携带输入框文本，替换、续写与重试要求目标身份', () => {
     const { session, messageId, run } = fixture(); const target = { sessionId: session.id, version: session.version }
     expect(chatCommandSchema.safeParse({ ...target, type: 'generate' }).success).toBe(true)
     expect(chatCommandSchema.safeParse({ ...target, type: 'generate', text: '未发送文字' }).success).toBe(false)
     expect(chatCommandSchema.safeParse({ ...target, type: 'regenerate' }).success).toBe(false)
     expect(chatCommandSchema.safeParse({ ...target, type: 'regenerate', messageId }).success).toBe(true)
+    expect(chatCommandSchema.safeParse({ ...target, type: 'continue' }).success).toBe(false)
+    expect(chatCommandSchema.safeParse({ ...target, type: 'continue', messageId }).success).toBe(true)
     expect(chatCommandSchema.safeParse({ ...target, type: 'retry', runId: run.id }).success).toBe(true)
+  })
+  it('续写仅针对末尾、参与上下文且非空的普通 assistant 消息，失败重试沿用续写目标', () => {
+    const { session, messageId, run } = fixture()
+    expect(continuationTarget(session)).toBeNull()
+    expect(() => resolveOperation(session, { type: 'continue', messageId }, undefined)).toThrow('续写目标')
+    session.context.entries[0].enabled = true
+    expect(continuationTarget(session)).toBe(messageId)
+    expect(resolveOperation(session, { type: 'continue', messageId }, undefined)).toEqual({
+      trigger: 'continue', result: { kind: 'extend', messageId }, retriedRunId: null,
+    })
+    run.trigger = 'continue'
+    run.result = { kind: 'extend', messageId }
+    expect(resolveOperation(session, { type: 'retry', runId: run.id }, run)).toEqual({
+      trigger: 'retry', result: { kind: 'extend', messageId }, retriedRunId: run.id,
+    })
   })
 })

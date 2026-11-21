@@ -72,12 +72,12 @@ export function RequestHistory({ sessionId, recent, close }: { sessionId: string
             <div className="flex flex-wrap items-center gap-1.5">
               <span className={`inspector-pill ${runStatusTones[run.status]}`}>{runStatusNames[run.status]}</span>
               <strong>{triggerNames[run.trigger]}</strong>
-              <span className="inspector-pill">{run.result.kind === 'replace' ? '替换既有回复' : '追加回复'}</span>
+              <span className="inspector-pill">{run.result.kind === 'replace' ? '替换既有回复' : run.result.kind === 'extend' ? '续写末尾回复' : '追加回复'}</span>
               {run.retriedRunId && <span className="inspector-pill" title={`重试来源运行：${run.retriedRunId}`}>重试运行</span>}
             </div>
             <time className="hint" dateTime={run.createdAt}>{dateTimeFormat.format(new Date(run.createdAt))}</time>
           </div>
-          <p className="hint mt-1.5" title={run.result.kind === 'replace' ? `目标消息 ID：${run.result.messageId}` : undefined}>
+          <p className="hint mt-1.5" title={run.result.kind === 'replace' || run.result.kind === 'extend' ? `目标消息 ID：${run.result.messageId}` : undefined}>
             {run.requests.length} 次模型请求 · 输出 {run.text.length} 字
           </p>
           {run.error && <p className="error-box mt-2">{run.error}</p>}

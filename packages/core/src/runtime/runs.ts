@@ -48,9 +48,12 @@ export class RunService {
     const state = this.active.get(sessionId)?.state
     if (state?.userMessageId === messageId) throw new Error('本次发送的用户消息在运行结束前不能修改、删除或调序')
     if (state?.result.kind === 'replace' && state.result.messageId === messageId) throw new Error('替换目标及其上下文引用在运行结束前不能修改、删除或调序')
+    if (state?.result.kind === 'extend' && state.result.messageId === messageId) throw new Error('续写目标及其上下文引用在运行结束前不能修改、删除或调序')
   }
   assertCanInsert(sessionId: string): void {
-    if (this.active.get(sessionId)?.state.result.kind === 'replace') throw new Error('替换运行结束前不能插入消息使目标离开聊天末尾')
+    const kind = this.active.get(sessionId)?.state.result.kind
+    if (kind === 'replace') throw new Error('替换运行结束前不能插入消息使替换目标离开聊天末尾')
+    if (kind === 'extend') throw new Error('续写运行结束前不能插入消息使续写目标离开聊天末尾')
   }
   start(entity: Entity, session: Session, intent: RunIntent): string {
     if (this.active.has(session.id)) throw new Error('本会话已有活动运行')
@@ -63,7 +66,7 @@ export class RunService {
     const runId = randomUUID()
     const user = intent.type === 'send' ? appendMessage(session, intent.text, 'user', 'user', runId) : null
     const toolStore = new ToolStore(this.store.db)
-    const targetId = operation.result.kind === 'replace' ? operation.result.messageId : null
+    const targetId = operation.result.kind === 'replace' || operation.result.kind === 'extend' ? operation.result.messageId : null
     const replyId = targetId ?? (intent.type === 'retry' && latest.replyId && latest.outputMessageId === null ? latest.replyId : randomUUID())
     const afterMessageId = session.messages.at(-1)?.id ?? null
     const groups = toolStore.contextGroups(session.id)
@@ -119,6 +122,7 @@ export class RunService {
           // 重新读取当前业务状态，保留流式期间用户对其他消息和设置的编辑。
           const current = this.store.session(session.id)
           let answerId: string | null = null
+          let savedRunText = result.text
           if (operation.result.kind === 'replace') {
             if (result.status === 'succeeded') {
               const targetId = operation.result.messageId
@@ -126,6 +130,21 @@ export class RunService {
               answerId = targetId
               rememberReplyEdit(target)
               target.text = result.text; target.status = 'complete'; target.runId = runId; target.edited = false
+              this.store.saveSession(current)
+            }
+          } else if (operation.result.kind === 'extend') {
+            if (result.status === 'succeeded' && result.text.length > 0) {
+              const targetId = operation.result.messageId
+              const target = current.messages.find((message) => message.id === targetId)!
+              const combined = `${target.text}${result.text}`
+              answerId = targetId
+              savedRunText = combined
+              if (target.author === 'model') {
+                rememberReplyEdit(target)
+                target.text = combined; target.status = 'complete'; target.runId = runId; target.edited = false
+              } else {
+                target.text = combined; target.edited = true
+              }
               this.store.saveSession(current)
             }
           } else if (result.text || result.status === 'succeeded') {
@@ -137,7 +156,7 @@ export class RunService {
             group.enabled = group.messages.every((message) => message.role !== 'toolResult' || !message.isError)
             toolStore.saveGroup(session.id, group)
           }
-          this.store.finishRun(runId, result.status, result.text, result.status === 'failed' ? result.error === 'limit' ? formatRunLimit(result.limit) : failures[result.error] : null, answerId)
+          this.store.finishRun(runId, result.status, savedRunText, result.status === 'failed' ? result.error === 'limit' ? formatRunLimit(result.limit) : failures[result.error] : null, answerId)
         })
         this.active.delete(session.id)
         this.emit({ type: 'finished', sessionId: session.id, runId })

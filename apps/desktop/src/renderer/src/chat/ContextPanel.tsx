@@ -13,7 +13,7 @@ export function ContextPanel({ state, send, edit, create, include, editVariable,
   const session = state.session!
   const active = state.active.find((run) => run.sessionId === session.id)
   const locked = (item: ContextItem | undefined) => item?.source.kind === 'message' &&
-    (active?.userMessageId === item.source.messageId || (active?.result.kind === 'replace' && active.result.messageId === item.source.messageId))
+    (active?.userMessageId === item.source.messageId || ((active?.result.kind === 'replace' || active?.result.kind === 'extend') && active.result.messageId === item.source.messageId))
   const entity = state.entities.find((entity) => entity.id === session.entityId)!
   const showTools = entity.instances.some((instance) => state.modules.some((module) => module.moduleId === instance.moduleId && module.toolModule))
     || state.toolGroups.length > 0 || state.toolCalls.length > 0
