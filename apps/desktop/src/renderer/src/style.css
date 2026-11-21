@@ -801,11 +801,44 @@ button:disabled { cursor: default; opacity: .45; }
 .composer-shell { border: 1px solid var(--composer-border); border-radius: 18px; background: var(--surface); box-shadow: 0 8px 28px -4px rgb(var(--shadow-rgb) / .08), 0 2px 6px rgb(var(--shadow-rgb) / .04), inset 0 1px 0 var(--surface-inset-highlight); overflow: visible; transition: border-color .15s ease, box-shadow .15s ease; }
 .composer-shell:hover { border-color: var(--composer-border-hover); }
 .composer-shell:focus-within { border-color: var(--primary); }
-.composer textarea { display: block; resize: none; field-sizing: content; min-height: 36px; max-height: 180px; padding: 9px 15px 3px; border: 0; border-radius: 18px 18px 0 0; background: transparent; font-size: 15px; line-height: 1.65; }
-.composer textarea:focus-visible { outline: none; }
-.composer-shell:has(textarea:focus-visible) { outline: 2px solid var(--primary); outline-offset: -1px; }
+.composer-shell > textarea { display: block; resize: none; field-sizing: content; min-height: 36px; max-height: 180px; padding: 9px 15px 3px; border: 0; border-radius: 18px 18px 0 0; background: transparent; font-size: 15px; line-height: 1.65; }
+.composer-shell > textarea:focus-visible { outline: none; }
+.composer-shell:has(> textarea:focus-visible) { outline: 2px solid var(--primary); outline-offset: -1px; }
 .composer-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 8px 8px; }
 .composer-status { display: flex; align-items: center; gap: 4px; min-width: min-content; }
+.quick-note-trigger { position: relative; min-width: 32px; min-height: 32px; }
+.quick-note-trigger.is-active { color: var(--brand-accent); }
+.quick-note-trigger:has(+ :popover-open) { background: var(--surface-muted); color: var(--foreground); }
+.quick-note-dot { position: absolute; top: 6px; right: 6px; width: 6px; height: 6px; border-radius: 50%; background: var(--brand-accent); }
+.quick-note-popover { position: fixed; position-area: block-start span-inline-end; justify-self: start; width: min(370px, calc(100vw - 32px)); max-height: min(440px, 68vh); overflow-y: auto; margin: 0 0 8px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-overlay); color: var(--foreground); box-shadow: 0 8px 28px rgb(var(--shadow-rgb) / .14); font-size: 13px; line-height: 1.55; }
+.quick-note-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.quick-note-header h3 { font-size: 14px; font-weight: 600; }
+.quick-note-status { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--surface-muted); color: var(--muted-foreground); }
+.quick-note-status.is-active { background: var(--primary-soft); color: var(--brand-accent); font-weight: 500; }
+.quick-note-hint { margin: 6px 0 10px; font-size: 12px; line-height: 1.5; }
+.quick-note-fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 10px; min-width: 0; }
+.quick-note-textarea { display: block; width: 100%; min-height: 88px; max-height: 180px; resize: vertical; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--foreground); font-size: 13px; line-height: 1.65; }
+.quick-note-textarea:focus-visible { outline: 2px solid var(--primary); outline-offset: -1px; }
+.quick-note-row { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 8px; }
+.quick-note-row > label { font-size: 12px; gap: 4px; }
+.quick-note-row :is(input, select) { padding: 5px 8px; border-radius: 7px; font-size: 12px; }
+.quick-note-custom-mode { margin: 0; font-size: 12px; }
+.quick-note-checks { display: flex; flex-wrap: wrap; gap: 8px 14px; font-size: 12px; }
+.quick-note-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
+.quick-note-context-link { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; }
+.quick-note-actions { display: flex; align-items: center; gap: 6px; }
+.quick-note-actions > button { min-height: 30px; padding: 4px 10px; font-size: 12px; }
+.module-list-field { display: grid; gap: 10px; }
+.module-list-field-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.module-list-field-label { font-size: 13px; font-weight: 500; color: var(--foreground); }
+.module-list-field-head > button { min-height: 30px; padding: 4px 10px; font-size: 12px; }
+.module-list-items { display: grid; gap: 10px; }
+.module-list-item { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-muted); }
+.module-list-item-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.module-list-item-head > label { font-size: 12px; font-weight: 500; color: var(--muted-foreground); }
+.module-list-item-actions { display: flex; align-items: center; gap: 2px; }
+.module-list-item-actions > .icon-button { min-width: 28px; min-height: 28px; padding: 0; }
+.module-list-item > textarea { min-height: 76px; background: var(--surface); }
 .composer-actions { display: flex; gap: 6px; min-width: 0; margin-left: auto; }
 .composer-actions > button { flex: none; min-height: 32px; padding: 6px 12px; border-radius: 7px; font-size: 13px; white-space: nowrap; }
 .composer-notice-trigger { gap: 5px; min-width: 32px; min-height: 32px; font-size: 12px; white-space: nowrap; }

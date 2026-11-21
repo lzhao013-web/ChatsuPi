@@ -104,6 +104,8 @@ test('发送旁可直接切换本会话模型，保留草稿且不自动发送',
   const picker = page.getByRole('group', { name: '选择会话模型', exact: true })
   await input.press('Tab')
   await page.keyboard.press('Tab')
+  await expect(page.getByRole('button', { name: '场景便签', exact: true })).toBeFocused()
+  await page.keyboard.press('Tab')
   await expect(trigger).toBeFocused()
   await trigger.press('Enter')
   const current = picker.getByRole('button', { name: 'test-model 本地推理 · 日常模型', exact: true })

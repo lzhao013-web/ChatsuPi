@@ -449,3 +449,111 @@ test('上下文侧栏吸顶、分别恢复条、编辑对照、快捷变量插�
   await expect(previewTrigger).toBeFocused()
   await expect(previewDialog).toHaveCount(0)
 })
+
+test('多开场白仅新会话可切换、场景便签透明注入，以及就地编辑、续写、专注模式与成对包裹', async () => {
+  await page.reload()
+  await page.getByRole('button', { name: '新建实体', exact: true }).click()
+  await page.locator('[role="radio"][data-preset-id="rp"]').click()
+  await page.getByLabel('实体名称', { exact: true }).fill('林')
+  await page.getByRole('button', { name: '创建实体与会话', exact: true }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+
+  // 1. 通过通用 textarea-list 表单添加两条备选开场白并验证模板预览
+  await openEntitySettings(page, '林')
+  await page.getByTestId('module-instance').first().getByRole('button', { name: /^配置/ }).click()
+  await page.getByRole('button', { name: '添加备选开场白', exact: true }).click()
+  await page.getByLabel('备选开场白 #1', { exact: true }).fill('{{char}}端起茶杯，望向{{user}}：“先喝口热的。”')
+  await page.getByRole('button', { name: '添加备选开场白', exact: true }).click()
+  await page.getByLabel('备选开场白 #2', { exact: true }).fill('{{char}}靠在门框边轻声问：“{{user}}，准备出发了吗？”')
+  await page.getByRole('button', { name: '保存实体', exact: true }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+
+  // 2. 新建会话后显示 < 1 / 3 > 切换器，支持点击与 Alt+] 切换，且保留各自手动编辑
+  await page.getByRole('button', { name: '新建会话', exact: true }).click()
+  const openingCard = page.getByTestId('chat-message').first()
+  const switcher = openingCard.getByTestId('greeting-switcher')
+  await expect(switcher).toHaveText('1 / 3')
+  await expect(openingCard.locator('> .markdown-body')).toContainText('林抬起头：“阿遥，你来了。”')
+  await switcher.getByRole('button', { name: '下一个开场白', exact: true }).click()
+  await expect(switcher).toHaveText('2 / 3')
+  await expect(openingCard.locator('> .markdown-body')).toContainText('林端起茶杯，望向阿遥：“先喝口热的。”')
+
+  // 就地编辑第 2 条开场白并使用 Ctrl+Enter 保存
+  await openingCard.hover()
+  await openingCard.getByRole('button', { name: '编辑', exact: true }).click()
+  const inlineEditor = page.getByRole('region', { name: '编辑消息', exact: true })
+  await expect(inlineEditor).toBeVisible()
+  const editBox = inlineEditor.getByRole('textbox', { name: '消息正文', exact: true })
+  await editBox.fill('林端起茶杯，轻笑一声：“先喝口热的。”')
+  await editBox.press('Control+Enter')
+  await expect(inlineEditor).toHaveCount(0)
+  await expect(openingCard.locator('> .markdown-body')).toContainText('林端起茶杯，轻笑一声：“先喝口热的。”')
+
+  // 切换到第 3 条再切回第 2 条，保留手动编辑
+  await expect(switcher.getByRole('button', { name: '下一个开场白', exact: true })).toBeEnabled()
+  await page.keyboard.press('Alt+]')
+  await expect(switcher).toHaveText('3 / 3')
+  await expect(openingCard.locator('> .markdown-body')).toContainText('林靠在门框边轻声问：“阿遥，准备出发了吗？”')
+  await expect(switcher.getByRole('button', { name: '上一个开场白', exact: true })).toBeEnabled()
+  await page.keyboard.press('Alt+[')
+  await expect(switcher).toHaveText('2 / 3')
+  await expect(openingCard.locator('> .markdown-body')).toContainText('林端起茶杯，轻笑一声：“先喝口热的。”')
+
+  // 3. 场景便签：创建带模板的深度便签，在上下文侧栏可见且作为普通历史注入发送（非原生 system）
+  await page.getByRole('button', { name: '场景便签', exact: true }).click()
+  const notePopover = page.getByRole('region', { name: '场景便签', exact: true })
+  await expect(notePopover).toBeVisible()
+  await notePopover.getByLabel('便签正文', { exact: true }).fill('雨夜灯火微暗，保持 {{char}} 温柔克制的语气。')
+  await notePopover.getByRole('button', { name: '保存便签', exact: true }).click()
+  await expect(notePopover).toBeHidden()
+  await expect(page.getByRole('button', { name: '场景便签', exact: true })).toHaveAttribute('data-active', 'true')
+  await page.getByRole('button', { name: '上下文', exact: true }).click()
+  const noteCard = page.getByTestId('context-entry').filter({ hasText: '场景便签' })
+  await expect(noteCard).toContainText('场景便签')
+  await expect(noteCard).toContainText('雨夜灯火微暗，保持 林 温柔克制的语气。')
+  await page.getByRole('button', { name: '关闭上下文', exact: true }).click()
+
+  // 4. 输入框选中文字成对包裹，发送后开场白切换器消失且后端拒绝切换（仅新会话）
+  const composer = page.getByRole('textbox', { name: '输入消息', exact: true })
+  await composer.fill('你好')
+  await composer.evaluate((element: HTMLTextAreaElement) => element.setSelectionRange(0, 2))
+  await composer.press('"')
+  await expect(composer).toHaveValue('"你好"')
+  await page.getByRole('button', { name: '发送', exact: true }).click()
+  await expect(page.getByTestId('chat-message')).toHaveCount(3)
+  await expect(openingCard.getByTestId('greeting-switcher')).toHaveCount(0)
+
+  const allSessions = (await load()).sessions
+  let currentSession = await session(allSessions[0].id)
+  for (const item of allSessions) {
+    const candidate = await session(item.id)
+    if (candidate.messages.length === 3) { currentSession = candidate; break }
+  }
+  await expect(edit(currentSession.id, { type: 'message.greeting', messageId: currentSession.messages[0].id, index: 0 })).rejects.toThrow('仅新会话')
+  // 场景便签作为历史内 user 注入而不是 system
+  const chatRequests = () => requests.filter((req) => !JSON.stringify(req.messages[0]).includes('生成简短标题'))
+  expect(chatRequests()[0].messages[0].content).not.toContain('雨夜灯火微暗')
+  expect(chatRequests()[0].messages.some((item) => item.role === 'user' && item.content.includes('雨夜灯火微暗，保持 林 温柔克制的语气。'))).toBe(true)
+
+  // 5. 末尾回复续写（Continue）：不插入假用户消息，追加到末尾回复，且版本切换器可切回续写前版本
+  const lastReply = page.getByTestId('chat-message').last()
+  const beforeContinueText = (await lastReply.locator('> .markdown-body').textContent())!
+  expect(beforeContinueText).toMatch(/^模型回复_\d+$/)
+  await lastReply.getByRole('button', { name: '续写', exact: true }).click()
+  await expect(lastReply.getByTestId('reply-versions')).toHaveText('2 / 2')
+  const afterContinueText = (await lastReply.locator('> .markdown-body').textContent())!
+  expect(afterContinueText.startsWith(beforeContinueText)).toBe(true)
+  expect(afterContinueText.length).toBeGreaterThan(beforeContinueText.length)
+  expect(chatRequests()[1].messages.at(-1)).toEqual({ role: 'assistant', content: beforeContinueText })
+  await expect(page.getByTestId('chat-message')).toHaveCount(3)
+  await lastReply.getByRole('button', { name: '上一个回复版本', exact: true }).click()
+  await expect(lastReply.locator('> .markdown-body')).toHaveText(beforeContinueText)
+
+  // 6. Ctrl+\ 专注模式切换（收起/恢复导航栏）
+  await page.locator('.chat-header').click()
+  await page.keyboard.press('Control+\\')
+  await expect(page.locator('#workspace-navigation')).toHaveClass(/is-collapsed/)
+  await page.keyboard.press('Control+\\')
+  await expect(page.locator('#workspace-navigation')).not.toHaveClass(/is-collapsed/)
+  await captureWindow(app, test.info().outputPath('rp-phase3-phase4-complete.png'))
+})

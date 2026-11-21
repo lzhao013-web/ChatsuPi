@@ -1,6 +1,8 @@
 import { useId, type ChangeEvent, type ReactNode } from 'react'
+import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react'
 import type { VariableBinding } from '@chatsupi/core/chat-contracts'
 import type { ModuleDescriptor } from '@chatsupi/core/preset-contracts'
+import { Button } from '../components/ui/button'
 import { TemplateExpansion, TemplatePreview } from './TemplatePreview'
 
 export type ModuleFieldPreview = { kind: 'error'; message: string } | {
@@ -23,21 +25,74 @@ export function ModuleForm({ descriptor, config, change, bindings, enabled, fiel
 }) {
   const fieldPrefix = useId()
   const initialMessageHint = mode === 'entity' ? '新建会话时需要选择带名称的用户人设。' : '创建时需要选择带名称的用户人设。'
+  const renderPreview = (preview: ModuleFieldPreview | undefined, noticeId: string | undefined, text: string, template: boolean | 'initial-message') => <>
+    {preview?.kind === 'error' && <p id={noticeId} className="error-box" data-testid="template-error">{preview.message}</p>}
+    {preview?.kind === 'ready' && <>
+      {preview.requirement && <p id={noticeId} className="warning-box">{preview.requirement === 'initial-message' ? initialMessageHint : '展开此内容时需要带名称的用户人设。'}{preview.expanded === null && ' 当前没有可用于预览的全局默认人设。'}</p>}
+      {preview.expanded !== null && <TemplateExpansion expanded={preview.expanded} bindings={bindings} />}
+    </>}
+    {!fieldPreviews && template && <TemplatePreview text={text} enabled={true} participates={enabled} bindings={bindings} />}
+  </>
   return <>{descriptor.fields.map((field) => {
     const value = config[field.key]
     if (field.kind === 'boolean') return <label key={field.key} className="check-label mt-3"><input type="checkbox" checked={value === true} onChange={(event) => change({ ...config, [field.key]: event.target.checked })} />{field.label}</label>
     if (field.kind === 'select') return <label key={field.key} className="mt-3">{field.label}<select value={String(value)} onChange={(event) => change({ ...config, [field.key]: event.target.value })}>{field.options.map((option) => <option value={option.value} key={option.value}>{option.label}</option>)}</select></label>
+    if (field.kind === 'textarea-list') {
+      const list = Array.isArray(value) ? value.map((item) => String(item)) : []
+      const updateList = (next: string[]) => {
+        change({ ...config, [field.key]: next })
+      }
+      const move = (index: number, offset: number) => {
+        const next = [...list]
+        ;[next[index], next[index + offset]] = [next[index + offset], next[index]]
+        updateList(next)
+      }
+      return <div key={field.key} className="module-list-field mt-3">
+        <div className="module-list-field-head">
+          <span className="module-list-field-label">{field.label}</span>
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={field.maxItems !== undefined && list.length >= field.maxItems}
+            onClick={() => updateList([...list, ''])}
+          >
+            <Plus size={13} aria-hidden="true" />{field.addLabel}
+          </Button>
+        </div>
+        {list.length > 0 && <div className="module-list-items">
+          {list.map((itemText, index) => {
+            const itemId = `${fieldPrefix}-${field.key}-${index}`
+            const preview = fieldPreviews?.get(`${field.key}:${index}`)
+            const noticeId = preview && (preview.kind === 'error' || preview.requirement) ? `${itemId}-notice` : undefined
+            return <div className="module-list-item" key={index}>
+              <div className="module-list-item-head">
+                <label htmlFor={itemId}>{field.itemLabel} #{index + 1}</label>
+                <div className="module-list-item-actions">
+                  <button type="button" className="icon-button" aria-label={`上移${field.itemLabel} #${index + 1}`} disabled={index === 0} onClick={() => move(index, -1)}><ArrowUp size={14} aria-hidden="true" /></button>
+                  <button type="button" className="icon-button" aria-label={`下移${field.itemLabel} #${index + 1}`} disabled={index === list.length - 1} onClick={() => move(index, 1)}><ArrowDown size={14} aria-hidden="true" /></button>
+                  <button type="button" className="icon-button danger-button" aria-label={`删除${field.itemLabel} #${index + 1}`} onClick={() => updateList(list.filter((_, itemIndex) => itemIndex !== index))}><Trash2 size={14} aria-hidden="true" /></button>
+                </div>
+              </div>
+              <textarea
+                id={itemId}
+                value={itemText}
+                maxLength={field.maxLength}
+                aria-invalid={preview?.kind === 'error' || undefined}
+                aria-describedby={noticeId}
+                onChange={(event) => updateList(list.map((current, itemIndex) => itemIndex === index ? event.target.value : current))}
+              />
+              {renderPreview(preview, noticeId, itemText, field.template)}
+            </div>
+          })}
+        </div>}
+      </div>
+    }
     const preview = fieldPreviews?.get(field.key)
     const noticeId = preview && (preview.kind === 'error' || preview.requirement) ? `${fieldPrefix}-${field.key}` : undefined
     const textInput = { value: String(value), maxLength: field.maxLength, 'aria-invalid': preview?.kind === 'error' || undefined, 'aria-describedby': noticeId,
       onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => change({ ...config, [field.key]: event.target.value }) }
     return <div key={field.key} className="mt-3"><label>{field.label}{field.kind === 'text' ? <input {...textInput} /> : <textarea {...textInput} />}</label>
-      {preview?.kind === 'error' && <p id={noticeId} className="error-box" data-testid="template-error">{preview.message}</p>}
-      {preview?.kind === 'ready' && <>
-        {preview.requirement && <p id={noticeId} className="warning-box">{preview.requirement === 'initial-message' ? initialMessageHint : '展开此内容时需要带名称的用户人设。'}{preview.expanded === null && ' 当前没有可用于预览的全局默认人设。'}</p>}
-        {preview.expanded !== null && <TemplateExpansion expanded={preview.expanded} bindings={bindings} />}
-      </>}
-      {!fieldPreviews && field.template && <TemplatePreview text={String(value)} enabled={true} participates={enabled} bindings={bindings} />}</div>
+      {renderPreview(preview, noticeId, String(value), field.template)}</div>
   })}{descriptor.hints.map((hint) => <p className="hint mt-3" key={hint}>{hint}</p>)}</>
 }
 

@@ -13,13 +13,38 @@ export function initializeMessages(entity: Entity, session: Session, registry: M
   const { bindings, variableErrors } = buildBindings(sources.map(({ instance, output }) => ({ instance, variables: output.variables })), session)
   if (variableErrors.length) throw new Error(variableErrors.join('\n'))
   for (const { instance, output, declaration } of initial) {
-    if (!declaration.text.trim()) continue
-    const text = declaration.template ? renderTemplate(declaration.text, bindings) : declaration.text
+    const rawAlternatives = declaration.alternatives?.filter((item) => item.text.trim().length > 0) ?? []
+    if (rawAlternatives.length > 1) {
+      const renderedAlternatives = rawAlternatives.map((item) => ({
+        id: item.id,
+        template: item.text,
+        templateEnabled: item.template,
+        renderedText: item.template ? renderTemplate(item.text, bindings) : item.text,
+      }))
+      const first = renderedAlternatives[0]
+      const message: ChatMessage = {
+        id: randomUUID(), text: first.renderedText, author: 'initial', runId: null, status: 'complete', edited: false, createdAt: new Date().toISOString(),
+        greetingIndex: 0,
+        initialization: structuredClone({
+          instanceId: instance.instanceId, moduleId: instance.moduleId, moduleVersion: output.version,
+          configVersion: instance.configVersion, config: instance.config, initialMessageId: declaration.initialMessageId,
+          template: first.template, templateEnabled: first.templateEnabled, bindings, renderedText: first.renderedText,
+          alternatives: renderedAlternatives,
+        }),
+      }
+      session.messages.push(message)
+      session.context.entries.push({ id: randomUUID(), source: { kind: 'message', messageId: message.id }, enabled: true, mode: { kind: 'message', role: declaration.role } })
+      continue
+    }
+    const sourceText = rawAlternatives[0]?.text ?? declaration.text
+    const sourceTemplate = rawAlternatives[0]?.template ?? declaration.template
+    if (!sourceText.trim()) continue
+    const text = sourceTemplate ? renderTemplate(sourceText, bindings) : sourceText
     const message: ChatMessage = {
       id: randomUUID(), text, author: 'initial', runId: null, status: 'complete', edited: false, createdAt: new Date().toISOString(),
       initialization: structuredClone({ instanceId: instance.instanceId, moduleId: instance.moduleId, moduleVersion: output.version,
         configVersion: instance.configVersion, config: instance.config, initialMessageId: declaration.initialMessageId,
-        template: declaration.text, templateEnabled: declaration.template, bindings, renderedText: text }),
+        template: sourceText, templateEnabled: sourceTemplate, bindings, renderedText: text }),
     }
     session.messages.push(message)
     session.context.entries.push({ id: randomUUID(), source: { kind: 'message', messageId: message.id }, enabled: true, mode: { kind: 'message', role: declaration.role } })

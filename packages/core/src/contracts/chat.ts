@@ -37,9 +37,13 @@ export interface VariableBinding {
   name: VariableName; instanceId: string; moduleId: string; label: string
   defaultValue: string; value: string; overridden: boolean; active: boolean
 }
+export interface InitialAlternative {
+  id: string; template: string; templateEnabled: boolean; renderedText: string
+}
 export interface InitialSource {
   instanceId: string; moduleId: string; moduleVersion: string; configVersion: number; config: Record<string, unknown>
   initialMessageId: string; template: string; templateEnabled: boolean; bindings: VariableBinding[]; renderedText: string
+  alternatives?: InitialAlternative[]
 }
 export interface ModuleEntry {
   id: string; source: { kind: 'module'; instanceId: string; contributionId: string }
@@ -51,6 +55,7 @@ export interface MessageEntry {
 }
 export interface CustomEntry {
   id: string; source: { kind: 'custom' }; name: string; text: string; enabled: boolean; mode: ModuleMode; template: boolean
+  quickNote?: boolean
 }
 export type ContextEntry = ModuleEntry | MessageEntry | CustomEntry
 export interface SessionContext {
@@ -62,7 +67,16 @@ export type ChatMessage = {
   id: string; text: string; edited: boolean; status: 'complete' | 'failed' | 'cancelled'; runId: string | null; createdAt: string
   /** 切换或重新生成前保留的手动编辑，按运行 ID 索引。 */
   replyEdits?: Record<string, string>
-} & ({ author: 'user' | 'manual' | 'model' } | { author: 'initial'; runId: null; status: 'complete'; initialization: InitialSource })
+} & (
+  { author: 'user' | 'manual' | 'model' } |
+  {
+    author: 'initial'; runId: null; status: 'complete'; initialization: InitialSource
+    /** 多开场白时当前选中的索引（默认 0）。仅存在多个备选开场白时写入。 */
+    greetingIndex?: number
+    /** 切换备选开场白前保留的手动编辑，按备选开场白 ID 索引。 */
+    greetingEdits?: Record<string, string>
+  }
+)
 export interface Session {
   id: string; entityId: string; title: string; version: number; settings: SessionSettings
   context: SessionContext; messages: ChatMessage[]
@@ -95,6 +109,11 @@ export interface RunSummary extends RunOperation {
 }
 export function replyVersions(message: ChatMessage, runs: RunSummary[]): RunSummary[] {
   return message.author === 'model' ? runs.filter((run) => run.status === 'succeeded' && run.replyId === message.id && run.outputMessageId === message.id && !!run.text.trim()) : []
+}
+export function initialGreetings(message: ChatMessage): InitialAlternative[] {
+  return message.author === 'initial' && message.initialization.alternatives && message.initialization.alternatives.length > 1
+    ? message.initialization.alternatives
+    : []
 }
 export type RequestLocation = {
   path: (string | number)[]
@@ -171,12 +190,13 @@ export const chatCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('entry.move'), ...sessionTarget, entryId: id, direction: z.enum(['up', 'down']) }).strict(),
   z.object({ type: z.literal('entry.state'), ...sessionTarget, entryId: id, enabled: z.boolean() }).strict(),
   z.object({ type: z.literal('entry.reset'), ...sessionTarget, entryId: id, field: z.enum(['content', 'placement', 'participation', 'template']) }).strict(),
-  z.object({ type: z.literal('custom.create'), ...sessionTarget, name, text, enabled: z.boolean(), mode: moduleModeSchema, template: z.boolean().optional() }).strict(),
-  z.object({ type: z.literal('custom.save'), ...sessionTarget, entryId: id, name, text, enabled: z.boolean(), mode: moduleModeSchema, template: z.boolean().optional() }).strict(),
+  z.object({ type: z.literal('custom.create'), ...sessionTarget, name, text, enabled: z.boolean(), mode: moduleModeSchema, template: z.boolean().optional(), quickNote: z.boolean().optional() }).strict(),
+  z.object({ type: z.literal('custom.save'), ...sessionTarget, entryId: id, name, text, enabled: z.boolean(), mode: moduleModeSchema, template: z.boolean().optional(), quickNote: z.boolean().optional() }).strict(),
   z.object({ type: z.literal('custom.delete'), ...sessionTarget, entryId: id }).strict(),
   z.object({ type: z.literal('message.save'), ...sessionTarget, messageId: id, text, role: z.enum(['user', 'assistant', 'system']), enabled: z.boolean() }).strict(),
   z.object({ type: z.literal('message.insert'), ...sessionTarget, text, role: z.enum(['user', 'assistant']) }).strict(),
   z.object({ type: z.literal('message.version'), ...sessionTarget, messageId: id, runId: id }).strict(),
+  z.object({ type: z.literal('message.greeting'), ...sessionTarget, messageId: id, index: z.number().int().nonnegative() }).strict(),
   z.object({ type: z.literal('message.delete'), ...sessionTarget, messageId: id }).strict(),
   z.object({ type: z.literal('message.move'), ...sessionTarget, messageId: id, direction: z.enum(['up', 'down']) }).strict(),
   ...runCommands,

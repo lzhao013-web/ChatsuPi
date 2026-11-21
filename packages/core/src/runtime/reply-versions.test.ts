@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
-import { chatCommandSchema, replyVersions, type RunSummary, type Session } from '../contracts/chat'
-import { rememberReplyEdit, selectReplyVersion } from './reply-versions'
+import { chatCommandSchema, initialGreetings, replyVersions, type ChatMessage, type RunSummary, type Session } from '../contracts/chat'
+import { rememberReplyEdit, selectInitialGreeting, selectReplyVersion } from './reply-versions'
 
 function fixture() {
   const messageId = randomUUID(), firstId = randomUUID(), secondId = randomUUID()
@@ -56,5 +56,49 @@ describe('回复版本', () => {
     const command = { type: 'message.version', sessionId: session.id, version: session.version, messageId, runId: firstId }
     expect(chatCommandSchema.safeParse(command).success).toBe(true)
     expect(chatCommandSchema.safeParse({ ...command, runId: undefined }).success).toBe(false)
+  })
+})
+
+describe('多开场白切换（仅新会话）', () => {
+  function greetingFixture() {
+    const messageId = randomUUID()
+    const message: ChatMessage = {
+      id: messageId, text: '开场一', author: 'initial', status: 'complete', edited: false, runId: null, createdAt: '2026-11-21',
+      greetingIndex: 0,
+      initialization: {
+        instanceId: randomUUID(), moduleId: 'character', moduleVersion: '1.0.0', configVersion: 1, config: {},
+        initialMessageId: 'opening', template: '开场一', templateEnabled: true, bindings: [], renderedText: '开场一',
+        alternatives: [
+          { id: 'opening', template: '开场一', templateEnabled: true, renderedText: '开场一' },
+          { id: 'alt-1', template: '开场二', templateEnabled: true, renderedText: '开场二' },
+        ],
+      },
+    }
+    const session: Session = {
+      id: randomUUID(), entityId: randomUUID(), title: '新会话', version: 1,
+      settings: { modelProfileId: randomUUID(), userPersonaId: null, workspaceDirectory: null },
+      messages: [message],
+      context: { entries: [{ id: randomUUID(), source: { kind: 'message', messageId }, enabled: true, mode: { kind: 'message', role: 'assistant' } }], includedInstances: [], disabledTools: [], instanceStates: {}, variableOverrides: {} },
+    }
+    return { session, message, messageId }
+  }
+  it('新会话可在备选开场白之间切换并分别保留手动编辑，不改写只读来源', () => {
+    const { session, message, messageId } = greetingFixture()
+    const originalInit = structuredClone(message.author === 'initial' ? message.initialization : null)
+    expect(initialGreetings(message)).toHaveLength(2)
+    message.text = '改写后的开场一'; message.edited = true
+    selectInitialGreeting(session, messageId, 1, false)
+    expect(message).toMatchObject({ text: '开场二', edited: false, greetingIndex: 1 })
+    selectInitialGreeting(session, messageId, 0, false)
+    expect(message).toMatchObject({ text: '改写后的开场一', edited: true, greetingIndex: 0 })
+    expect(message.author === 'initial' ? message.initialization : null).toEqual(originalInit)
+  })
+  it('已有后续消息或已产生运行时拒绝切换开场白，并校验命令参数', () => {
+    const { session, messageId } = greetingFixture()
+    expect(() => selectInitialGreeting(session, messageId, 1, true)).toThrow('仅新会话')
+    session.messages.push({ id: randomUUID(), text: '你好', author: 'user', status: 'complete', edited: false, runId: null, createdAt: '2026-11-21' })
+    expect(() => selectInitialGreeting(session, messageId, 1, false)).toThrow('仅新会话')
+    expect(chatCommandSchema.safeParse({ type: 'message.greeting', sessionId: session.id, version: 1, messageId, index: 1 }).success).toBe(true)
+    expect(chatCommandSchema.safeParse({ type: 'message.greeting', sessionId: session.id, version: 1, messageId, index: -1 }).success).toBe(false)
   })
 })

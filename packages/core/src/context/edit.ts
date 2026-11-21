@@ -7,7 +7,10 @@ export type ContextCommand = Extract<ChatCommand, { type: 'entry.save' | 'entry.
 
 export function updateContext(session: Session, entity: Entity, registry: ModuleRegistry, command: ContextCommand, assertMessageEditable: (messageId: string) => void): void {
   if (command.type === 'custom.create') {
-    session.context.entries.push({ id: randomUUID(), source: { kind: 'custom' }, name: command.name, text: command.text, enabled: command.enabled, mode: command.mode, template: command.template ?? false })
+    session.context.entries.push({
+      id: randomUUID(), source: { kind: 'custom' }, name: command.name, text: command.text, enabled: command.enabled,
+      mode: command.mode, template: command.template ?? false, ...(command.quickNote ? { quickNote: true } : {}),
+    })
     return
   }
   const entry = session.context.entries.find((item) => item.id === command.entryId)
@@ -39,6 +42,10 @@ export function updateContext(session: Session, entity: Entity, registry: Module
       const custom = entry as CustomEntry
       custom.name = command.name; custom.text = command.text; custom.enabled = command.enabled; custom.mode = command.mode
       if (command.template !== undefined) custom.template = command.template
+      if (command.quickNote !== undefined) {
+        if (command.quickNote) custom.quickNote = true
+        else delete custom.quickNote
+      }
       break
     }
     case 'custom.delete': {

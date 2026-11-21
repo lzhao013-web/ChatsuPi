@@ -17,7 +17,11 @@ import type { ModuleInstance, ModuleMode, VariableName } from '../contracts/chat
 
 export interface Contribution { contributionId: string; name: string; text: string; mode: ModuleMode; template: boolean }
 export interface VariableContribution { name: VariableName; value: string }
-export interface InitialMessage { initialMessageId: string; role: 'assistant'; text: string; template: boolean }
+export interface InitialMessageAlternative { id: string; text: string; template: boolean }
+export interface InitialMessage {
+  initialMessageId: string; role: 'assistant'; text: string; template: boolean
+  alternatives?: InitialMessageAlternative[]
+}
 interface ModuleOutput { contributions: Contribution[]; variables: VariableContribution[] }
 export interface ModuleDefinition<T extends Record<string, unknown>> {
   moduleId: string; name: string; version: string; configVersion: number; repeatable: boolean

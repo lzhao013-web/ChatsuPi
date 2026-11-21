@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { ArrowDown, ArrowUp, Check, ChevronRight, Copy, CornerDownRight, Ellipsis, Eye, EyeOff, FlaskConical, History, Layers3, Menu, PanelLeftClose, PanelLeftOpen, PanelsTopLeft, MessageSquarePlus, Pencil, Pin, Plus, RotateCcw, Search, Send, Settings, Settings2, Sparkles, Square, Trash2, UserRound, X } from 'lucide-react'
-import { replyVersions, type ChatCommand, type ChatInputPreviewQuery, type RunIntent, type ContextItem, type CustomEntry, type Entity, type MessageEntry, type ModuleEntry, type ModuleInstance, type ModuleMode, type Session, type SessionSummary, type VariableBinding, type RunSummary } from '@chatsupi/core/chat-contracts'
+import { initialGreetings, replyVersions, type ChatCommand, type ChatInputPreviewQuery, type RunIntent, type ContextItem, type CustomEntry, type Entity, type MessageEntry, type ModuleEntry, type ModuleInstance, type ModuleMode, type Session, type SessionSummary, type VariableBinding, type RunSummary } from '@chatsupi/core/chat-contracts'
 import { resolveReadingTypography } from '@chatsupi/core/appearance'
 import { withSessionThinkingOverride } from '@chatsupi/core/configuration'
 import type { SessionThinkingLevel } from '@chatsupi/core/model'
@@ -29,6 +29,7 @@ import { ContextUsage } from './ContextUsage'
 import { ContextPreviewDialog } from './ContextPreviewDialog'
 import { ComposerModelPicker } from './ComposerModelPicker'
 import { ComposerNotices } from './ComposerNotices'
+import { QuickNotePopover } from './QuickNotePopover'
 import { MarkdownContent } from './MarkdownContent'
 import { MessageFooter } from './MessageFooter'
 import { EntityAvatar, PortraitSidebar, imageUrl, useBackgroundTone } from './Appearance'
@@ -328,6 +329,18 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
       if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && (event.key === '[' || event.key === ']')) {
         const last = session.messages.at(-1)
         if (!last) return
+        if (last.author === 'initial' && session.messages.length === 1 && state.executions.length === 0) {
+          const greetings = initialGreetings(last)
+          if (greetings.length > 1) {
+            const currentGreeting = last.greetingIndex ?? 0
+            const nextGreeting = event.key === '[' ? currentGreeting - 1 : currentGreeting + 1
+            if (nextGreeting >= 0 && nextGreeting < greetings.length) {
+              event.preventDefault()
+              send({ type: 'message.greeting', sessionId: session.id, version: session.version, messageId: last.id, index: nextGreeting })
+            }
+          }
+          return
+        }
         const variants = replyVersions(last, state.executions)
         const currentIndex = variants.findIndex((run) => run.id === last.runId)
         if (variants.length <= 1 || currentIndex < 0) return
@@ -631,6 +644,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
             <div className="composer-toolbar">
               <div className="composer-status">
                 <ContextUsage key={`usage-${session.id}`} state={state} hasDraft={hasDraft} openPreview={() => openPreview()} />
+                <QuickNotePopover session={session} save={perform} openContext={() => { setContextOpen(true); setPortraitOpen(false) }} busy={busy} disabled={!!active} />
                 <ComposerNotices key={`notices-${session.id}`} modelBlocked={!canConnect} thinkingIssue={thinkingIssue}
                   canResetThinking={state.sessionThinking?.sessionOverride !== null && state.sessionThinking?.sessionOverride !== undefined}
                   blockerId={modelBlockerId} tools={state.tools}

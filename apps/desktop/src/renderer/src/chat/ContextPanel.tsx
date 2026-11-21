@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowUp, Layers3, Plus, RotateCcw, Trash2, Wrench, X } from 'lucide-react'
-import type { ChatCommand, ChatState, ContextItem, ModuleEntry, ModuleInstance, ModuleMode, VariableBinding } from '@chatsupi/core/chat-contracts'
+import type { ChatCommand, ChatState, ContextItem, CustomEntry, ModuleEntry, ModuleInstance, ModuleMode, VariableBinding } from '@chatsupi/core/chat-contracts'
 import { Button } from '../components/ui/button'
 import { useConfirm } from '../components/ui/confirm-dialog'
 import { positionDetail, positionSummary } from './InjectionEditor'
@@ -57,6 +57,7 @@ export function ContextPanel({ state, send, edit, create, include, editVariable,
           <span className={`context-pill ${overridden ? 'is-accent' : ''}`}>
             {module ? overridden ? '本会话覆盖' : '跟随实体' : entry.source.kind === 'custom' ? '本会话自定义' : '引用会话消息'}
           </span>
+          {entry.source.kind === 'custom' && (entry as CustomEntry).quickNote && <span className="context-pill is-accent">场景便签</span>}
           <span className={`context-pill ${item.excluded ? 'is-muted' : ''}`}>{statusText}</span>
           {item.template && <span className={`context-pill ${item.expandedText === null ? 'is-danger' : 'is-template'}`}>{item.expandedText === null ? '模板异常' : '模板'}</span>}
           {module && item.defaultTemplate === true && !item.template && <span className="context-pill is-accent">普通文本 · 不展开变量</span>}
