@@ -39,7 +39,7 @@ export class ImageAssets {
     const match = /^\/([0-9a-f-]{36})\.png$/i.exec(url.pathname)
     if (request.method !== 'GET' || url.host !== 'local' || url.username || url.password || url.search || url.hash || !match || !imageAssetIdSchema.safeParse(match[1]).success) return new Response(null, { status: 404 })
     try {
-      return new Response(new Uint8Array(readFileSync(this.file(match[1]))), { headers: { 'content-type': 'image/png', 'x-content-type-options': 'nosniff', 'cache-control': 'private, max-age=31536000, immutable' } })
+      return new Response(new Uint8Array(readFileSync(this.file(match[1]))), { headers: { 'content-type': 'image/png', 'x-content-type-options': 'nosniff', 'cache-control': 'private, max-age=31536000, immutable', 'access-control-allow-origin': '*' } })
     } catch (error) {
       return new Response(null, { status: (error as NodeJS.ErrnoException).code === 'ENOENT' ? 404 : 500 })
     }

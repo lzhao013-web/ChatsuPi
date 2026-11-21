@@ -3,5 +3,10 @@ import type { ChatApi } from '@chatsupi/core/chat-contracts'
 import type { ImageAssetApi } from '@chatsupi/core/appearance'
 
 declare global {
-  interface Window { chatsupi: DesktopApi; chatsupiChat: ChatApi; chatsupiImages: ImageAssetApi }
+  interface Window {
+    chatsupi: DesktopApi
+    chatsupiChat: ChatApi
+    chatsupiImages: ImageAssetApi
+    queryLocalFonts?: () => Promise<{ family: string }[]>
+  }
 }

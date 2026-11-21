@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Boxes, Gauge, Image, Package } from 'lucide-react'
+import type { GlobalAppearance, ThemeMode } from '@chatsupi/core/appearance'
 import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
 import type { GlobalConfiguration, RunBudget } from '@chatsupi/core/configuration'
 import { Button } from '../components/ui/button'
@@ -7,7 +8,8 @@ import { useConfirm } from '../components/ui/confirm-dialog'
 import { Dialog } from '../components/ui/dialog'
 import { ProviderModels } from './ProviderModels'
 import { useModelOutputDefaults } from './model-output-defaults'
-import { ImagePicker } from './Appearance'
+import { BackgroundBlurSlider, ImagePicker, ReadingTypographyEditor } from './Appearance'
+import { defaultBackgroundWash, resolveBackgroundEffects } from './appearance-styles'
 import { ModuleSettings } from './settings/ModuleSettings'
 import { firstInvalidBudgetField, RunBudgetSettings } from './settings/RunBudgetSettings'
 import './settings-polish.css'
@@ -16,7 +18,7 @@ export type SettingsPage = 'models' | 'budget' | 'appearance' | `module:${string
 const applicationPages = [
   { id: 'models', label: '模型配置', description: '管理模型连接与生成配置，在会话中选择使用。', icon: Boxes },
   { id: 'budget', label: '运行预算', description: '限制一次运行的总用量和单次操作时间，保存后仅影响新启动的运行。', icon: Gauge },
-  { id: 'appearance', label: '外观', description: '设置整个应用共用的背景。', icon: Image },
+  { id: 'appearance', label: '外观', description: '设置配色主题、应用背景与全局阅读排版。', icon: Image },
 ] as const
 
 export function GlobalSettings({ state, save, close, initialPage = 'models', showModelConnection, initialConnectionId }: {
@@ -121,10 +123,51 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
             <p className="hint">默认选择只用于新会话。修改已引用的模型会影响后续请求，不改写历史消息和请求快照。被会话引用的模型不能直接删除。</p>
           </>}
           {page === 'budget' && <RunBudgetSettings config={config} change={setConfig} focusRequest={budgetFocus} />}
-          {page === 'appearance' && <>
-            <ImagePicker label="应用背景" shape="background" value={config.appearance?.background ?? null} change={(background) => setConfig({ ...config, appearance: { background } })} importing={setImporting} />
-            <section className="settings-section"><h4>所有实体与会话共用</h4><p className="settings-description">保存后生效，移除后恢复默认主题。背景经过浅色遮罩，消息和输入框保持实色，图片不会发送给模型。</p><p className="hint">支持 PNG、JPEG、WebP，最大 16 MiB，导入副本最长边不超过 4096 像素。图片副本保存在应用数据目录，移动原文件不影响显示。</p></section>
-          </>}
+          {page === 'appearance' && (() => {
+            const patchAppearance = (patch: Partial<GlobalAppearance>) => {
+              const next: GlobalAppearance = { background: config.appearance?.background ?? null, ...config.appearance, ...patch }
+              if (next.typography === undefined) delete next.typography
+              if (next.theme === 'light' && state.global.appearance?.theme === undefined) delete next.theme
+              if (next.backgroundWash === defaultBackgroundWash && state.global.appearance?.backgroundWash === undefined) delete next.backgroundWash
+              if (next.backgroundBlur === undefined) delete next.backgroundBlur
+              setConfig({ ...config, appearance: next })
+            }
+            const { wash, blur } = resolveBackgroundEffects(config.appearance)
+            const washPercent = Math.round(wash * 100)
+            return <>
+              <section className="settings-section" aria-label="配色主题">
+                <h4>配色主题</h4>
+                <p className="settings-description">切换暖纸浅色或暖墨夜读暗色主题，也可跟随系统浅色/暗色偏好。</p>
+                <div className="settings-field-grid">
+                  <label>界面主题
+                    <select value={config.appearance?.theme ?? 'light'} onChange={(event) => patchAppearance({ theme: event.target.value as ThemeMode })}>
+                      <option value="light">暖纸浅色（默认）</option>
+                      <option value="dark">暖墨夜读（暗色）</option>
+                      <option value="system">跟随系统</option>
+                    </select>
+                  </label>
+                </div>
+              </section>
+              <section className="settings-section" aria-label="全局应用背景">
+                <ImagePicker label="应用背景" shape="background" value={config.appearance?.background ?? null} change={(background) => patchAppearance({ background })} importing={setImporting} />
+                <div className="settings-field-grid items-start">
+                  <label className="typography-range-field">
+                    <span className="typography-range-head"><span>背景遮罩浓度</span><output>{washPercent}%</output></span>
+                    <input type="range" min={0} max={100} step={1} value={washPercent}
+                      onChange={(event) => patchAppearance({ backgroundWash: Number(event.target.value) / 100 })} />
+                  </label>
+                  <div className="flex flex-col gap-2">
+                    <BackgroundBlurSlider label="背景模糊强度" value={blur} mode={config.appearance?.backgroundBlur === undefined ? '自动' : undefined}
+                      change={(backgroundBlur) => patchAppearance({ backgroundBlur })} />
+                    {config.appearance?.backgroundBlur !== undefined && <button type="button" className="text-button self-start" onClick={() => patchAppearance({ backgroundBlur: undefined })}>恢复自动模糊</button>}
+                  </div>
+                </div>
+                <p className="settings-description">所有未单独设置背景的实体共用此图。暗色背景会自动匹配暗幕与浅色文字，保持正文、对白和输入框清晰可读，图片不会发送给模型。</p>
+                <p className="hint">支持 PNG、JPEG、WebP，最大 16 MiB，导入副本最长边不超过 4096 像素。图片副本保存在应用数据目录，移动原文件不影响显示。</p>
+              </section>
+              <ReadingTypographyEditor value={config.appearance?.typography} change={(typography) => patchAppearance({ typography })} />
+            </>
+          })()}
           {modulePage && <ModuleSettings definition={modulePage} state={state} config={config} change={setConfig} save={save} act={act} markDirty={setModuleDirty} />}
         </div>
         <footer className="settings-footer">

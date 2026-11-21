@@ -18,12 +18,12 @@
 
 /* ── 全局设置外壳：未保存标记与柔和保存提示条 ── */
 .settings-nav-dot { width: 6px; height: 6px; border-radius: 999px; background: var(--brand-gold-deep); margin-left: auto; flex: none; }
-.settings-notice.settings-feedback { padding: 8px 12px; border: 1px solid rgb(63 118 82 / .28); border-radius: 9px; background: rgb(232 244 236); color: var(--success); }
+.settings-notice.settings-feedback { padding: 8px 12px; border: 1px solid var(--success-border); border-radius: 9px; background: var(--success-soft); color: var(--success); }
 
 /* ── 统一状态徽章与列表筛选 ── */
 .settings-status-pill { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--muted-foreground); font-size: 11px; line-height: 1.5; white-space: nowrap; font-weight: 500; }
 .settings-status-pill.is-accent { border-color: var(--accent-border); background: var(--primary-soft); color: var(--primary-soft-foreground); }
-.settings-status-pill.is-success { border-color: rgb(63 118 82 / .28); background: rgb(232 244 236); color: var(--success); }
+.settings-status-pill.is-success { border-color: var(--success-border); background: var(--success-soft); color: var(--success); }
 .settings-status-pill.is-warning { border-color: var(--warning-border); background: var(--warning-soft); color: var(--warning); }
 .settings-status-pill.is-muted { border-color: transparent; background: var(--surface-muted); color: var(--muted-foreground); }
 .settings-inline-search { position: relative; display: block; margin-bottom: 10px; }
@@ -82,6 +82,12 @@
 /* ── 运行预算概览栏 ── */
 .budget-summary-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 10px 13px; border: 1px solid var(--border); border-radius: 11px; background: var(--surface-muted); }
 .budget-clear-button { flex: none; min-height: 28px; padding: 4px 10px; font-size: 12px; }
+
+/* ── 外观阅读排版调节与实时预览 ── */
+.typography-range-field { gap: 8px; }
+.typography-range-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.typography-range-head > output { font-size: 12px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.typography-preview { padding: 14px 16px; border: 1px solid var(--border); border-radius: 13px; background: var(--background); max-width: 100%; }
 
 @media (max-width: 759px) {
   .app-dialog.session-settings-dialog { width: calc(100vw - 24px); }

@@ -1,0 +1,109 @@
+import type { CSSProperties } from 'react'
+import {
+  resolveReadingTypography,
+  type BodyFont,
+  type DialogueFont,
+  type EntityAppearance,
+  type GlobalAppearance,
+  type ReadingTypography,
+  type ReadingWidth,
+  type ThemeMode,
+} from '@chatsupi/core/appearance'
+
+export type BackgroundTone = 'light' | 'dark'
+
+export const backgroundDarkLuminanceThreshold = 138
+export const defaultBackgroundWash = 0.64
+
+export function resolveBackgroundEffects(global?: GlobalAppearance, entity?: EntityAppearance): { wash: number; blur: number } {
+  const override = entity?.background ? entity : undefined
+  const wash = override?.backgroundWash ?? global?.backgroundWash ?? defaultBackgroundWash
+  return { wash, blur: override?.backgroundBlur ?? global?.backgroundBlur ?? 6.5 * wash }
+}
+
+export function resolveEffectiveTheme(theme: ThemeMode | undefined, prefersDark: boolean): 'light' | 'dark' {
+  if (theme === 'dark') return 'dark'
+  if (theme === 'system') return prefersDark ? 'dark' : 'light'
+  return 'light'
+}
+
+export function classifyBackgroundLuminance(rgba: Uint8ClampedArray, width: number, height: number): BackgroundTone | null {
+  if (width <= 0 || height <= 0 || rgba.length < width * height * 4) return null
+  let totalLuma = 0
+  let totalWeight = 0
+  for (let y = 0; y < height; y++) {
+    const ny = (y + 0.5) / height
+    const inVerticalReading = ny >= 0.12 && ny <= 0.85
+    for (let x = 0; x < width; x++) {
+      const offset = (y * width + x) * 4
+      const alpha = rgba[offset + 3]
+      if (alpha < 16) continue
+      const nx = (x + 0.5) / width
+      // 聊天正文主要分布在窗口中左区域，为该区域赋予更高权重以避免边缘亮斑误判。
+      const regionWeight = inVerticalReading && nx >= 0.2 && nx <= 0.85 ? 2 : 1
+      const weight = regionWeight * (alpha / 255)
+      const luma = 0.2126 * rgba[offset] + 0.7152 * rgba[offset + 1] + 0.0722 * rgba[offset + 2]
+      totalLuma += luma * weight
+      totalWeight += weight
+    }
+  }
+  if (totalWeight <= 0) return null
+  return totalLuma / totalWeight < backgroundDarkLuminanceThreshold ? 'dark' : 'light'
+}
+
+export function resolveWorkspaceBackgroundTone(effectiveTheme: 'light' | 'dark', detectedTone: BackgroundTone | null): BackgroundTone {
+  if (detectedTone === 'dark' || effectiveTheme === 'dark') return 'dark'
+  return 'light'
+}
+
+const bodyFontStacks: Record<Extract<BodyFont, string>, string> = {
+  default: "'MiSans', 'MiSans VF', 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', sans-serif",
+  'system-sans': "system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', sans-serif",
+  serif: "'Source Han Serif SC', 'Noto Serif CJK SC', 'Songti SC', 'STSong', 'SimSun', Georgia, serif",
+}
+
+const dialogueFontStacks: Record<Extract<DialogueFont, string>, string> = {
+  wenkai: "'LXGW WenKai', 'LXGW WenKai Screen', '霞鹜文楷', '霞鹜文楷 屏幕阅读版', 'STKaiti', 'Kaiti SC', 'KaiTi', serif",
+  serif: "'Source Han Serif SC', 'Noto Serif CJK SC', 'Songti SC', 'STSong', 'SimSun', Georgia, serif",
+  'match-body': 'var(--reading-font-body)',
+}
+
+const readingWidths: Record<ReadingWidth, string> = {
+  compact: '640px',
+  balanced: '760px',
+  wide: '1000px',
+}
+
+function systemFontStack(family: string, fallback: string): string {
+  return `"${CSS.escape(family)}", ${fallback}`
+}
+
+export function typographyStyleVariables(typography?: ReadingTypography): CSSProperties {
+  const resolved = resolveReadingTypography(typography)
+  return {
+    '--reading-font-body': typeof resolved.bodyFont === 'string'
+      ? bodyFontStacks[resolved.bodyFont]
+      : systemFontStack(resolved.bodyFont.family, bodyFontStacks.default),
+    '--reading-font-dialogue': typeof resolved.dialogueFont === 'string'
+      ? dialogueFontStacks[resolved.dialogueFont]
+      : systemFontStack(resolved.dialogueFont.family, dialogueFontStacks.wenkai),
+    '--reading-font-size': `${resolved.fontSize}px`,
+    '--reading-line-height': String(resolved.lineHeight),
+    '--chat-content-max-width': readingWidths[resolved.readingWidth],
+  } as CSSProperties
+}
+
+export function localDateKey(iso: string): string {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return ''
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+}
+
+export function formatDateDivider(iso: string, now = new Date()): string {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return ''
+  const sameYear = date.getFullYear() === now.getFullYear()
+  return sameYear
+    ? `${date.getMonth() + 1} 月 ${date.getDate()} 日`
+    : `${date.getFullYear()} 年 ${date.getMonth() + 1} 月 ${date.getDate()} 日`
+}

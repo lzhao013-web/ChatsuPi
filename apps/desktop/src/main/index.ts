@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, nativeImage, protocol, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, nativeTheme, protocol, shell, type WebContents } from 'electron'
 import { ImageAssets } from './image-assets'
 import { zhCN } from 'zod/locales'
 import type { ZodIssue } from 'zod'
@@ -20,12 +20,13 @@ import { modelOutputLimit, providerSchema, unknownModelOutputTokens } from '@cha
 import { ModuleRegistry } from '@chatsupi/core/modules'
 import { chatCommandSchema, chatHistorySchema, chatInputPreviewSchema, chatLoadSchema, connectionModelsSchema, pickDirectorySchema } from '@chatsupi/core/chat-contracts'
 import { chatChannels, imageChannels } from '@chatsupi/core/channels'
+import { appearanceImageIds, type ThemeMode } from '@chatsupi/core/appearance'
 import { registerBuiltinModules } from '@chatsupi/modules'
 import { assistantPreset } from '../presets/assistant'
 import { rpPreset } from '../presets/rp'
 import { externalHttpUrl } from '../shared/external-url'
 
-protocol.registerSchemesAsPrivileged([{ scheme: 'chatsupi-image', privileges: { standard: true, secure: true, supportFetchAPI: true } }])
+protocol.registerSchemesAsPrivileged([{ scheme: 'chatsupi-image', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }])
 app.setName('ChatsuPi')
 if (process.platform === 'win32') app.setAppUserModelId('dev.chatsupi.desktop')
 const paths = storagePaths(homedir(), process.platform, process.env, app.getPath('userData'))
@@ -53,6 +54,12 @@ function invalidParameters(label: string, issues: readonly ZodIssue[], root: str
   return new Error(`${label}：${details}`)
 }
 
+function resolveWindowTheme(theme: ThemeMode | undefined): { source: ThemeMode; backgroundColor: string } {
+  const source: ThemeMode = theme ?? 'light'
+  const dark = source === 'dark' || (source === 'system' && nativeTheme.shouldUseDarkColors)
+  return { source, backgroundColor: dark ? '#181512' : '#fbf8f1' }
+}
+
 async function bootstrap(): Promise<void> {
   if (!app.requestSingleInstanceLock()) { app.quit(); return }
   await app.whenReady()
@@ -61,9 +68,11 @@ async function bootstrap(): Promise<void> {
   const probeStore = probeEnabled ? new ProbeStore(join(paths.state, 'development-probe.sqlite')) : null
   const images = new ImageAssets(paths.data)
   protocol.handle('chatsupi-image', (request) => images.response(request))
+  const initialTheme = resolveWindowTheme(store.configs.global().appearance?.theme)
+  nativeTheme.themeSource = initialTheme.source
   const window = new BrowserWindow({
     width: 1280, height: 840, minWidth: 480, minHeight: 600,
-    title: 'ChatsuPi · 对话工作区', backgroundColor: '#fbf8f1', show: !backgroundTest,
+    title: 'ChatsuPi · 对话工作区', backgroundColor: initialTheme.backgroundColor, show: !backgroundTest,
     skipTaskbar: backgroundTest,
     icon: nativeImage.createFromPath(join(app.getAppPath(), app.isPackaged ? 'out/renderer/app-icon.png' : 'src/renderer/public/app-icon.png')),
     webPreferences: {
@@ -157,8 +166,18 @@ async function bootstrap(): Promise<void> {
     if (!parsed.success) throw invalidParameters('命令参数不合法', parsed.error.issues, '命令')
     const command = parsed.data
     const appearance = command.type === 'global.save' ? command.config.appearance : command.type === 'entity.save' ? command.appearance : undefined
-    if (appearance) for (const id of Object.values(appearance)) if (id !== null) images.assertExists(id)
-    return chat.command(command)
+    for (const id of appearanceImageIds(appearance)) images.assertExists(id)
+    const result = chat.command(command)
+    if (command.type === 'global.save') {
+      const syncTheme = () => {
+        const nextTheme = resolveWindowTheme(store.configs.global().appearance?.theme)
+        nativeTheme.themeSource = nextTheme.source
+        if (!window.isDestroyed()) window.setBackgroundColor(nextTheme.backgroundColor)
+      }
+      if (result instanceof Promise) return result.then((value) => { syncTheme(); return value })
+      syncTheme()
+    }
+    return result
   })
   if (service) {
   ipcMain.handle(channels.load, (event) => { assertSender(event); return service.load() })
@@ -185,8 +204,11 @@ async function bootstrap(): Promise<void> {
   })
   window.webContents.on('will-navigate', (event) => event.preventDefault())
   window.webContents.on('will-attach-webview', (event) => event.preventDefault())
-  window.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
-  window.webContents.session.setPermissionCheckHandler(() => false)
+  const allowsLocalFonts = (contents: WebContents | null, permission: string, details: { isMainFrame: boolean; requestingUrl?: string }): boolean =>
+    permission === 'local-fonts' && contents === window.webContents && details.isMainFrame &&
+    details.requestingUrl?.split('#')[0] === rendererUrl.split('#')[0]
+  window.webContents.session.setPermissionRequestHandler((contents, permission, callback, details) => callback(allowsLocalFonts(contents, permission, details)))
+  window.webContents.session.setPermissionCheckHandler((contents, permission, _origin, details) => allowsLocalFonts(contents, permission, details))
   app.on('second-instance', () => {
     if (backgroundTest) return
     if (window.isMinimized()) window.restore()

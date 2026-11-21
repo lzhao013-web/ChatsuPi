@@ -169,7 +169,8 @@ export function EntityEditor({ entity, state, save, close }: {
               {nameInvalid && <p id={nameErrorId} className="module-editor-name-error" role="alert">请输入实体名称。</p>}
             </div>
           </div>
-          <EntityAppearanceEditor value={appearance} change={setAppearance} importing={setImporting} />
+          <EntityAppearanceEditor value={appearance} saved={entity.appearance} globalAppearance={state.global.appearance}
+            change={setAppearance} importing={setImporting} />
         </section>
         {view === 'save-preset' && <section className="module-editor-basic" aria-label="另存为预设">
           <p className="hint mb-4">只复制已保存的模块组合与配置，不包含头像、会话设置、消息、上下文覆盖或工具授权。</p>

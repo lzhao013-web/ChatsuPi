@@ -25,7 +25,7 @@
 /* ── 统一状态徽章 ── */
 .inspector-pill { display: inline-flex; align-items: center; padding: 1px 7px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--muted-foreground); font-size: 11px; line-height: 1.5; white-space: nowrap; }
 .inspector-pill.is-accent { border-color: var(--accent-border); background: var(--primary-soft); color: var(--primary-soft-foreground); font-weight: 500; }
-.inspector-pill.is-success { border-color: rgb(63 118 82 / .28); background: rgb(232 244 236); color: var(--success); font-weight: 500; }
+.inspector-pill.is-success { border-color: var(--success-border); background: var(--success-soft); color: var(--success); font-weight: 500; }
 .inspector-pill.is-warning { border-color: var(--warning-border); background: var(--warning-soft); color: var(--warning); font-weight: 500; }
 .inspector-pill.is-danger { border-color: var(--danger-border); background: var(--danger-soft); color: var(--danger); font-weight: 500; }
 .inspector-pill.is-muted { border-color: transparent; background: var(--surface-muted); color: var(--muted-foreground); }
@@ -99,7 +99,7 @@
 .tool-approval-card { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; padding: 12px 13px; border: 1px solid var(--warning-border); border-radius: 10px; background: var(--warning-soft); }
 .tool-approval-head { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--warning); }
 .tool-approval-head > svg { flex: none; }
-.tool-approval-meta { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border: 1px solid rgb(195 165 115 / .34); border-radius: 8px; background: var(--surface); font-size: 12.5px; color: var(--foreground); }
+.tool-approval-meta { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border: 1px solid var(--warning-border); border-radius: 8px; background: var(--surface); font-size: 12.5px; color: var(--foreground); }
 .tool-approval-target, .tool-approval-scope { margin: 0; font-family: Consolas, 'Cascadia Code', monospace; font-size: 12px; line-height: 1.55; }
 .tool-approval-remember { margin: 2px 0; font-size: 12.5px; }
 .tool-approval-actions { display: flex; flex-wrap: wrap; gap: 8px; }

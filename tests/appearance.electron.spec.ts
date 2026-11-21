@@ -255,3 +255,318 @@ test('图片导入拒绝伪造格式、超限和非法引用，受限协议不�
     await expect(page.getByRole('alert')).toHaveCount(0)
   }
 })
+
+test('背景随遮罩浓度呈现磨砂渐变，实体可覆盖或恢复跟随全局', async () => {
+  const workspace = page.locator('.workspace')
+  const readWash = () => workspace.evaluate((el) => {
+    const image = getComputedStyle(el, '::before')
+    const tint = getComputedStyle(el, '::after').backgroundImage
+    const alphas = Array.from(tint.matchAll(/rgb(a)?\(\d+, \d+, \d+(?:, ([\d.]+))?\)/g), (match) => match[1] ? Number(match[2]) : 1)
+    return { blur: Number(image.filter.match(/^blur\(([\d.]+)px\)$/)?.[1]), alphas }
+  })
+
+  await page.getByRole('button', { name: '全局设置', exact: true }).click()
+  await page.getByRole('button', { name: '外观', exact: true }).click()
+  await pick('应用背景', files.background)
+  await decoded('img[alt="应用背景预览"]')
+  const globalWash = page.locator('label').filter({ hasText: '背景遮罩浓度' }).locator('input[type="range"]')
+  await globalWash.press('Home')
+  await expect(globalWash).toHaveValue('0')
+  await globalWash.press('End')
+  await expect(globalWash).toHaveValue('100')
+  await globalWash.fill('64')
+  await page.getByRole('button', { name: '保存全局设置', exact: true }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(workspace).toHaveClass(/has-background/)
+  const global = await readWash()
+  const [focus, middle, edge] = global.alphas
+  expect(global.blur).toBeGreaterThan(0)
+  expect(global.blur).toBeLessThan(6)
+  expect(focus).toBeGreaterThan(middle)
+  expect(middle).toBeGreaterThan(edge)
+  expect(edge).toBeGreaterThan(0)
+  expect(focus).toBeLessThan(1)
+  const navigation = page.getByRole('navigation', { name: '实体和会话' })
+  await expect(navigation).toHaveCSS('backdrop-filter', 'blur(14px) saturate(1.08)')
+  await expect(navigation).toHaveCSS('background-image', /^linear-gradient\(to right,/)
+  await expect(navigation).toHaveCSS('background-repeat', 'no-repeat')
+  const header = page.locator('.chat-header')
+  await expect(header).toHaveCSS('border-bottom-color', 'rgba(0, 0, 0, 0)')
+  await expect(header).toHaveCSS('background-image', 'none')
+  const topScrim = await page.locator('.workspace-body').evaluate((el) => getComputedStyle(el, '::before').backgroundImage)
+  expect(topScrim).toMatch(/^linear-gradient\(/)
+  await captureWindow(app, test.info().outputPath('frosted-background.png'))
+
+  const editEntityAppearance = async () => {
+    await openEntitySettings(page)
+    await page.getByRole('tab', { name: '基本信息', exact: true }).click()
+  }
+  const saveEntityAppearance = async () => {
+    await page.getByRole('button', { name: '保存实体', exact: true }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+  }
+  await editEntityAppearance()
+  await pick('实体氛围背景', files.cover)
+  await decoded('img[alt="实体氛围背景预览"]')
+  const entityWash = page.locator('label').filter({ hasText: '此实体背景遮罩浓度' }).locator('input[type="range"]')
+  await entityWash.press('End')
+  await saveEntityAppearance()
+  await expect.poll(readWash).toMatchObject({ alphas: [1, 1, 1] })
+
+  await editEntityAppearance()
+  await entityWash.press('Home')
+  await saveEntityAppearance()
+  await expect.poll(readWash).toEqual({ blur: 0, alphas: [0, 0, 0] })
+
+  await editEntityAppearance()
+  await page.getByRole('button', { name: '恢复跟随全局遮罩', exact: true }).click()
+  await saveEntityAppearance()
+  await expect.poll(readWash).toEqual(global)
+
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }] })
+  const decorations = await workspace.evaluate((el) => ['::before', '::after'].map((pseudo) => {
+    const style = getComputedStyle(el, pseudo)
+    return [style.backgroundImage, style.filter]
+  }))
+  expect(decorations).toEqual([['none', 'none'], ['none', 'none']])
+  expect(await page.locator('.workspace-body').evaluate((el) => getComputedStyle(el, '::before').backgroundImage)).toBe('none')
+  await expect(page.locator('.composer-shell')).toHaveCSS('background-color', 'rgb(255, 253, 249)')
+  await cdp.detach()
+})
+
+test('背景模糊与遮罩独立保存，实体可关闭模糊或恢复跟随全局', async () => {
+  const workspace = page.locator('.workspace')
+  const imageFilter = () => workspace.evaluate((el) => getComputedStyle(el, '::before').filter)
+  const openGlobal = async () => {
+    await page.getByRole('button', { name: '全局设置', exact: true }).click()
+    await page.getByRole('button', { name: '外观', exact: true }).click()
+  }
+  const openEntity = async () => {
+    await openEntitySettings(page)
+    await page.getByRole('tab', { name: '基本信息', exact: true }).click()
+  }
+  const save = async (name: string) => {
+    await page.getByRole('button', { name, exact: true }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+  }
+
+  await openGlobal()
+  await pick('应用背景', files.background)
+  await decoded('img[alt="应用背景预览"]')
+  const globalBlur = page.getByRole('slider', { name: '背景模糊强度', exact: true })
+  await expect(globalBlur).toHaveAttribute('aria-valuetext', '自动 · 4.16 px')
+  await globalBlur.press('End')
+  await save('保存全局设置')
+  await expect.poll(imageFilter).toBe('blur(20px)')
+
+  await openGlobal()
+  const globalWash = page.locator('label').filter({ hasText: '背景遮罩浓度' }).locator('input[type="range"]')
+  await globalWash.press('Home')
+  await save('保存全局设置')
+  await expect.poll(imageFilter).toBe('blur(20px)')
+  expect((await load()).global.appearance).toMatchObject({ backgroundWash: 0, backgroundBlur: 20 })
+  await expect(page.getByRole('navigation', { name: '实体和会话' })).toHaveCSS('backdrop-filter', 'blur(14px) saturate(1.08)')
+
+  await openEntity()
+  await pick('实体氛围背景', files.cover)
+  await decoded('img[alt="实体氛围背景预览"]')
+  const entityBlur = page.getByRole('slider', { name: '此实体背景模糊强度', exact: true })
+  await expect(entityBlur).toHaveAttribute('aria-valuetext', '跟随全局 · 20 px')
+  const entityWash = page.locator('label').filter({ hasText: '此实体背景遮罩浓度' }).locator('input[type="range"]')
+  await entityWash.fill('40')
+  await entityBlur.press('Home')
+  await save('保存实体')
+  await expect.poll(imageFilter).toBe('blur(0px)')
+
+  const sessionTitle = (await load()).sessions[0].title
+  await page.reload()
+  await openSession(page, sessionTitle)
+  await expect.poll(imageFilter).toBe('blur(0px)')
+  await openEntity()
+  await expect(entityBlur).toHaveAttribute('aria-valuetext', '0 px')
+  await page.getByRole('button', { name: '恢复跟随全局模糊', exact: true }).click()
+  await save('保存实体')
+  await expect.poll(imageFilter).toBe('blur(20px)')
+
+  await openGlobal()
+  await page.getByRole('button', { name: '恢复自动模糊', exact: true }).click()
+  await save('保存全局设置')
+  await expect.poll(imageFilter).toBe('blur(2.6px)')
+})
+
+test('暗色背景在浅色主题下自动切换暗幕与亮字，正文柔晕与通体顶部柔幕完整生效', async () => {
+  const darkImageBase64 = await page.evaluate(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 1200; canvas.height = 750
+    const ctx = canvas.getContext('2d')!
+    const bg = ctx.createLinearGradient(0, 0, 1200, 750)
+    bg.addColorStop(0, '#2c313c'); bg.addColorStop(0.55, '#212530'); bg.addColorStop(1, '#151820')
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, 1200, 750)
+    // 右侧高反差亮银白发丝波浪，测试无框柔晕在亮暗交界处的保护效果
+    ctx.strokeStyle = 'rgba(232, 238, 248, 0.72)'; ctx.lineWidth = 14
+    for (const y of [190, 250, 315, 375]) {
+      ctx.beginPath(); ctx.moveTo(410, y + 60); ctx.bezierCurveTo(560, y - 90, 720, y + 70, 960, y - 40); ctx.stroke()
+    }
+    ctx.fillStyle = '#14171f'; ctx.fillRect(260, 480, 940, 270)
+    return canvas.toDataURL('image/png').split(',')[1]
+  })
+  const darkBackgroundPath = join(sources, 'dark-background.png')
+  await writeFile(darkBackgroundPath, Buffer.from(darkImageBase64, 'base64'))
+
+  const targetId = (await load()).sessions[0].id
+  const session = (await load(targetId)).session!
+  await command({ type: 'message.insert', sessionId: session.id, version: session.version, text: '林抬起头：“阿遥，你来了。”\n\n*风从窗檐掠过，她轻轻把地图折好。* “按原路往北走，别回头。”', role: 'assistant' })
+  const nextSession = (await load(session.id)).session!
+  await command({ type: 'message.insert', sessionId: nextSession.id, version: nextSession.version, text: '你好啊，这次画面清楚多了。', role: 'user' })
+  await openSession(page, session.title)
+
+  await page.getByRole('button', { name: '全局设置', exact: true }).click()
+  await page.getByRole('button', { name: '外观', exact: true }).click()
+  await pick('应用背景', darkBackgroundPath)
+  await decoded('img[alt="应用背景预览"]')
+  const globalWash = page.locator('label').filter({ hasText: '背景遮罩浓度' }).locator('input[type="range"]')
+  await globalWash.fill('28')
+  await page.getByRole('button', { name: '保存全局设置', exact: true }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+
+  const workspace = page.locator('.workspace')
+  await expect(workspace).toHaveClass(/has-background/)
+  await expect(workspace).toHaveAttribute('data-bg-tone', 'dark')
+  expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe('light')
+
+  const tintColor = await workspace.evaluate((el) => getComputedStyle(el, '::after').backgroundImage)
+  expect(tintColor).toContain('rgba(20, 17, 15,')
+  const assistant = page.locator('.from-assistant').first()
+  await expect(assistant).toHaveCSS('background-image', /^radial-gradient\(/)
+  await expect(assistant.locator('.message-text')).toHaveCSS('color', 'rgb(239, 232, 220)')
+  await expect(assistant.locator('.message-text')).toHaveCSS('text-shadow', /rgba\(14, 12, 11,/)
+  await expect(assistant.locator('.dialogue-text').first()).toHaveCSS('color', 'rgb(242, 203, 133)')
+  await expect(page.locator('.message-date-divider > span').first()).toHaveCSS('text-shadow', /rgba\(14, 12, 11,/)
+  await captureWindow(app, test.info().outputPath('dark-background-1c2b3c.png'))
+
+  // 全局设置模态对话框仍遵循用户选择的浅色主题，不受暗图工作区覆写。
+  await page.getByRole('button', { name: '全局设置', exact: true }).click()
+  await expect(page.locator('.global-settings-dialog')).toHaveCSS('background-color', 'rgb(255, 253, 247)')
+  await page.getByRole('button', { name: '外观', exact: true }).click()
+  await pick('应用背景', files.background)
+  await decoded('img[alt="应用背景预览"]')
+  await page.getByRole('button', { name: '保存全局设置', exact: true }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(workspace).toHaveAttribute('data-bg-tone', 'light')
+})
+
+test('系统字体可搜索、分别应用到正文与对白，并在重启后保留', async () => {
+  const openAppearance = async () => {
+    await page.getByRole('button', { name: '全局设置', exact: true }).click()
+    await page.getByRole('button', { name: '外观', exact: true }).click()
+  }
+  await openAppearance()
+  const search = page.getByRole('searchbox', { name: '搜索系统字体', exact: true })
+  await expect(search).toHaveCount(0)
+  await page.getByRole('button', { name: '读取系统字体', exact: true }).click()
+  await expect(search).toBeVisible()
+
+  const bodyField = () => page.getByRole('combobox', { name: '正文字体', exact: true })
+  const dialogueField = () => page.getByRole('combobox', { name: '对白字体（“…” / 「…」）', exact: true })
+  const bodySelect = bodyField()
+  const dialogueSelect = dialogueField()
+  const systemOptions = bodySelect.locator('optgroup[label="系统字体"] option')
+  const families = await systemOptions.allTextContents()
+  expect(new Set(families).size).toBe(families.length)
+  const [body, dialogue] = families.filter((name) => /^[a-z][a-z0-9 ]*$/i.test(name)).slice(0, 2)
+  expect([body, dialogue]).toEqual([expect.any(String), expect.any(String)])
+
+  await search.fill(body.toUpperCase())
+  await expect(systemOptions).toHaveText(families.filter((name) => name.toLowerCase().includes(body.toLowerCase())))
+  await bodySelect.selectOption({ label: body })
+  await search.fill(dialogue)
+  await dialogueSelect.selectOption({ label: dialogue })
+  await search.fill('未安装的测试字体123')
+  await expect(page.getByText('没有匹配的系统字体。')).toBeVisible()
+  await expect(systemOptions).toHaveText([body])
+
+  const startsWithFont = (family: string) => new RegExp(`^"?${family}"?,`)
+  const preview = page.getByLabel('阅读排版预览', { exact: true })
+  await expect(preview.locator('.message-text')).toHaveCSS('font-family', startsWithFont(body))
+  await expect(preview.locator('.dialogue-text').first()).toHaveCSS('font-family', startsWithFont(dialogue))
+  await dialogueSelect.selectOption('match-body')
+  await expect(preview.locator('.dialogue-text').first()).toHaveCSS('font-family', startsWithFont(body))
+  await search.fill(dialogue)
+  await dialogueSelect.selectOption({ label: dialogue })
+  await page.getByRole('button', { name: '保存全局设置', exact: true }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+
+  await page.getByLabel('输入消息').fill('A line of text. “A line of dialogue.”')
+  await page.getByRole('button', { name: '发送', exact: true }).click()
+  const message = page.getByTestId('user-message-bubble')
+  await expect(message.locator('.message-text')).toHaveCSS('font-family', startsWithFont(body))
+  await expect(message.locator('.dialogue-text')).toHaveCSS('font-family', startsWithFont(dialogue))
+  await expect(page.getByRole('button', { name: '生成回复', exact: true })).toBeEnabled()
+
+  await app.close(); await launch()
+  expect((await load()).global.appearance?.typography).toMatchObject({ bodyFont: { family: body }, dialogueFont: { family: dialogue } })
+  await openAppearance()
+  await expect(bodyField().locator('option:checked')).toHaveText(body)
+  await expect(dialogueField().locator('option:checked')).toHaveText(dialogue)
+})
+
+test('暖墨暗色主题、阅读排版、实体氛围背景与可折叠实体立绘完整生效', async () => {
+  await create('夜读角色', 'rp')
+  // 未设置立绘时，顶栏隐藏立绘切换按钮
+  await expect(page.getByRole('button', { name: '实体立绘', exact: true })).toHaveCount(0)
+
+  // 全局设置：切换暖墨夜读主题 + 调整阅读排版
+  await page.getByRole('button', { name: '全局设置', exact: true }).click()
+  await page.getByRole('button', { name: '外观', exact: true }).click()
+  await page.getByRole('combobox', { name: '界面主题', exact: true }).selectOption('dark')
+  await page.getByRole('combobox', { name: '阅读列宽', exact: true }).selectOption('balanced')
+  await page.getByRole('combobox', { name: '动作与心声（*斜体*）', exact: true }).selectOption('soft-kai')
+  await page.getByRole('button', { name: '保存全局设置', exact: true }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe('dark')
+  await expect(page.locator('.session-workspace')).toHaveAttribute('data-reading-width', 'balanced')
+  await expect(page.locator('.session-workspace')).toHaveAttribute('data-emphasis', 'soft-kai')
+  const darkWindowBg = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBackgroundColor())
+  expect(darkWindowBg.toLowerCase()).toBe('#181512')
+  await captureWindow(app, test.info().outputPath('appearance-dark-theme.png'))
+
+  // 实体设置：设置实体立绘与实体氛围背景
+  await openEntitySettings(page, '夜读角色')
+  await page.getByRole('tab', { name: '基本信息', exact: true }).click()
+  await pick('实体立绘', files.avatar)
+  await decoded('img[alt="实体立绘预览"]')
+  await pick('实体氛围背景', files.background)
+  await decoded('img[alt="实体氛围背景预览"]')
+  await page.getByRole('button', { name: '保存实体', exact: true }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+
+  // 顶栏显示立绘入口，打开立绘侧栏与放大灯箱，并与上下文侧栏互斥
+  await expect(page.locator('.workspace')).toHaveClass(/has-background/)
+  const portraitToggle = page.getByRole('button', { name: '实体立绘', exact: true })
+  await expect(portraitToggle).toBeVisible()
+  await portraitToggle.click()
+  const portraitPanel = page.getByRole('complementary', { name: '实体立绘', exact: true })
+  await expect(portraitPanel).toBeVisible()
+  await decoded('.portrait-frame-image')
+  await captureWindow(app, test.info().outputPath('appearance-portrait-sidebar.png'))
+  await portraitPanel.getByRole('button', { name: '查看大图：夜读角色', exact: true }).click()
+  const zoomDialog = page.getByRole('dialog', { name: '夜读角色 · 立绘', exact: true })
+  await expect(zoomDialog).toBeVisible()
+  await decoded('.portrait-zoom-image')
+  await zoomDialog.getByRole('button', { name: '关闭立绘预览', exact: true }).click()
+  await expect(zoomDialog).toHaveCount(0)
+
+  // 打开上下文侧栏自动收起立绘侧栏
+  await page.getByRole('button', { name: '上下文', exact: true }).click()
+  await expect(page.getByRole('complementary', { name: '会话上下文', exact: true })).toBeVisible()
+  await expect(portraitPanel).toHaveCount(0)
+
+  // 重启后仍保留暗色主题、排版与立绘配置
+  await app.close(); await launch()
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe('dark')
+  await expect(page.locator('.session-workspace')).toHaveAttribute('data-reading-width', 'balanced')
+  await page.getByRole('navigation').getByRole('button', { name: '夜读角色', exact: true }).click()
+  await expect(page.getByRole('button', { name: '实体立绘', exact: true })).toBeVisible()
+})

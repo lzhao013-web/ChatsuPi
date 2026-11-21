@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { expect, it } from 'vitest'
+import { appearanceImageIds, backgroundWashSchema, entityAppearanceSchema, globalAppearanceSchema, resolveReadingTypography } from './appearance'
 import { chatCommandSchema } from './chat'
 import { presetLibrarySchema } from './presets'
 
@@ -24,4 +25,48 @@ it('外观只接受本地素材身份，不接受路径、远程链接和会话�
     expect(chatCommandSchema.safeParse({ ...entitySave, appearance: { avatar, cover: null } }).success).toBe(false)
   }
   expect(chatCommandSchema.safeParse({ type: 'session.settings', sessionId: randomUUID(), version: 1, settings: { modelProfileId: randomUUID(), userPersonaId: null, workspaceDirectory: null, appearance: { avatar: randomUUID(), cover: null } } }).success).toBe(false)
+})
+
+it('全局与实体外观支持阅读排版、主题、遮罩与立绘字段，且仅提取图片素材 ID', () => {
+  const bg = randomUUID(), avatar = randomUUID(), portrait = randomUUID()
+  const global = globalAppearanceSchema.parse({
+    background: bg,
+    backgroundWash: 0.62,
+    theme: 'dark',
+    typography: { readingWidth: 'compact', fontSize: 16.5, lineHeight: 2, bodyFont: 'serif', dialogueFont: 'wenkai', emphasisStyle: 'soft-kai' },
+  })
+  expect(appearanceImageIds(global)).toEqual([bg])
+  expect(resolveReadingTypography(global.typography).readingWidth).toBe('compact')
+  expect(resolveReadingTypography(undefined).readingWidth).toBe('wide')
+  const entity = { avatar, cover: null, portrait, background: bg, backgroundWash: 0.7 }
+  expect(chatCommandSchema.safeParse({ ...entitySave, appearance: entity }).success).toBe(true)
+  expect(appearanceImageIds(entity)).toEqual([avatar, portrait, bg])
+  expect(globalAppearanceSchema.safeParse({ background: null, typography: { fontSize: 99 } }).success).toBe(false)
+})
+
+it('系统字体配置只保存字体家族名称，正文和对白仍可使用预设', () => {
+  const typography = { bodyFont: { family: 'Noto Sans CJK SC' }, dialogueFont: 'match-body' }
+  expect(globalAppearanceSchema.parse({ background: null, typography }).typography).toEqual(typography)
+  for (const dialogueFont of [{ family: '' }, { family: 'Noto Sans', path: 'font.ttf' }]) {
+    expect(globalAppearanceSchema.safeParse({ background: null, typography: { dialogueFont } }).success).toBe(false)
+  }
+})
+
+it('背景遮罩浓度支持 0% 和 100%，拒绝超出范围的值', () => {
+  expect(backgroundWashSchema.parse(0)).toBe(0)
+  expect(backgroundWashSchema.parse(1)).toBe(1)
+  expect(backgroundWashSchema.safeParse(-0.01).success).toBe(false)
+  expect(backgroundWashSchema.safeParse(1.01).success).toBe(false)
+})
+
+it('全局和实体可省略背景模糊设置，或保存 0 到 20 像素的整数', () => {
+  for (const [schema, appearance] of [[globalAppearanceSchema, { background: null }], [entityAppearanceSchema, { avatar: null, cover: null }]] as const) {
+    expect(schema.parse(appearance)).toEqual(appearance)
+    for (const backgroundBlur of [0, 20]) {
+      expect(schema.parse({ ...appearance, backgroundBlur })).toEqual({ ...appearance, backgroundBlur })
+    }
+    for (const backgroundBlur of [-1, 21, 1.5]) {
+      expect(schema.safeParse({ ...appearance, backgroundBlur }).success).toBe(false)
+    }
+  }
 })

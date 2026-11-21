@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { ArrowDown, ArrowUp, Check, ChevronRight, Copy, Ellipsis, Eye, EyeOff, FlaskConical, History, Layers3, Menu, PanelLeftClose, PanelLeftOpen, PanelsTopLeft, MessageSquarePlus, Pencil, Pin, Plus, RotateCcw, Search, Send, Settings, Settings2, Sparkles, Square, Trash2, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Check, ChevronRight, Copy, Ellipsis, Eye, EyeOff, FlaskConical, History, Layers3, Menu, PanelLeftClose, PanelLeftOpen, PanelsTopLeft, MessageSquarePlus, Pencil, Pin, Plus, RotateCcw, Search, Send, Settings, Settings2, Sparkles, Square, Trash2, UserRound, X } from 'lucide-react'
 import type { ChatCommand, ChatInputPreviewQuery, RunIntent, ContextItem, CustomEntry, Entity, MessageEntry, ModuleEntry, ModuleInstance, ModuleMode, Session, SessionSummary, VariableBinding, RunSummary } from '@chatsupi/core/chat-contracts'
+import { resolveReadingTypography } from '@chatsupi/core/appearance'
 import { withSessionThinkingOverride } from '@chatsupi/core/configuration'
 import type { SessionThinkingLevel } from '@chatsupi/core/model'
 import { Button } from '../components/ui/button'
@@ -30,14 +31,15 @@ import { ComposerModelPicker } from './ComposerModelPicker'
 import { ComposerNotices } from './ComposerNotices'
 import { MarkdownContent } from './MarkdownContent'
 import { MessageFooter } from './MessageFooter'
-import { EntityAvatar, imageUrl } from './Appearance'
+import { EntityAvatar, PortraitSidebar, imageUrl, useBackgroundTone } from './Appearance'
+import { formatDateDivider, localDateKey, resolveBackgroundEffects, resolveEffectiveTheme, resolveWorkspaceBackgroundTone, typographyStyleVariables } from './appearance-styles'
 import { conversationRows, runStatusNames as statusNames } from './transcript'
 
 type Editor = { kind: 'input-preview'; intent: RunIntent } | { kind: 'create' } | { kind: 'presets' } | { kind: 'entity'; entity: Entity } | { kind: 'global'; initialPage?: SettingsPage; showModelConnection?: boolean } | { kind: 'session-settings' } |
   { kind: 'message'; session: Session; messageId: string | null } | { kind: 'entry'; session: Session; entry: ModuleEntry; item: ContextItem } | { kind: 'snapshots' } | { kind: 'tools' } | { kind: 'session-title'; session: SessionSummary } |
   { kind: 'custom'; session: Session; entry: CustomEntry | null; initialMode: ModuleMode } | { kind: 'include'; session: Session; instance: ModuleInstance } | { kind: 'variable'; session: Session; binding: VariableBinding } | { kind: 'delete'; target: DeleteTarget }
 
-type Drawer = 'navigation' | 'context'
+type Drawer = 'navigation' | 'context' | 'portrait'
 
 function useDrawerBreakpoint(query: string) {
   const [matches, setMatches] = useState(() => matchMedia(query).matches)
@@ -89,11 +91,29 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
   const [entityId, setEntityId] = useState<string | null>(null)
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [contextOpen, setContextOpen] = useState(false)
+  const [portraitOpen, setPortraitOpen] = useState(false)
   const [navigationOpen, setNavigationOpen] = useState(false)
   const [navigationCollapsed, setNavigationCollapsed] = useState(false)
   const narrowNavigation = useDrawerBreakpoint('(max-width: 759px)')
   const narrowContext = useDrawerBreakpoint('(max-width: 1199px)')
-  const activeDrawer = narrowNavigation && navigationOpen ? 'navigation' : narrowContext && contextOpen && state?.session ? 'context' : null
+  const prefersDark = useDrawerBreakpoint('(prefers-color-scheme: dark)')
+  const effectiveTheme = resolveEffectiveTheme(state?.global.appearance?.theme, prefersDark)
+  useLayoutEffect(() => {
+    document.documentElement.dataset.theme = effectiveTheme
+  }, [effectiveTheme])
+  const sessionEntity = state?.entities.find((item) => item.id === (state.session?.entityId ?? entityId)) ?? null
+  const activeBackground = sessionEntity?.appearance?.background ?? state?.global.appearance?.background ?? null
+  const detectedBackgroundTone = useBackgroundTone(activeBackground)
+  const backgroundTone = resolveWorkspaceBackgroundTone(effectiveTheme, detectedBackgroundTone)
+  const entityPortrait = sessionEntity?.appearance?.portrait ?? null
+  const showingPortrait = portraitOpen && !!entityPortrait && !!state?.session
+  const activeDrawer: Drawer | null = narrowNavigation && navigationOpen
+    ? 'navigation'
+    : narrowContext && contextOpen && state?.session
+      ? 'context'
+      : narrowContext && showingPortrait
+        ? 'portrait'
+        : null
   const blockedByEditor = editor !== null
   const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null)
   const [entityQuery, setEntityQuery] = useState('')
@@ -104,9 +124,11 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
   const moreTrigger = useRef<HTMLButtonElement>(null)
   const morePopover = useRef<HTMLDivElement>(null)
   const contextTrigger = useRef<HTMLButtonElement>(null)
+  const portraitTrigger = useRef<HTMLButtonElement>(null)
   const mobileNavTrigger = useRef<HTMLButtonElement>(null)
   const navigationDrawer = useRef<HTMLDivElement>(null)
   const contextDrawer = useRef<HTMLDivElement>(null)
+  const portraitDrawer = useRef<HTMLDivElement>(null)
   const drawerReturnFocus = useRef<Drawer | null>(null)
   const desktopNavClose = useRef<HTMLButtonElement>(null)
   const desktopNavOpen = useRef<HTMLButtonElement>(null)
@@ -123,19 +145,20 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
   const closeDrawer = useCallback((drawer: Drawer) => {
     drawerReturnFocus.current = drawer
     if (drawer === 'navigation') setNavigationOpen(false)
-    else setContextOpen(false)
+    else if (drawer === 'context') setContextOpen(false)
+    else setPortraitOpen(false)
   }, [])
   useLayoutEffect(() => {
     const pending = drawerReturnFocus.current
     drawerReturnFocus.current = null
     if (blockedByEditor || document.querySelector('dialog[open]')) return
     if (activeDrawer) {
-      const panel = activeDrawer === 'navigation' ? navigationDrawer.current! : contextDrawer.current!
+      const panel = activeDrawer === 'navigation' ? navigationDrawer.current! : activeDrawer === 'context' ? contextDrawer.current! : portraitDrawer.current!
       if (!panel.contains(document.activeElement)) drawerTabStops(panel)[0]?.focus()
     } else if (pending) {
-      (pending === 'navigation' ? mobileNavTrigger : contextTrigger).current?.focus()
+      (pending === 'navigation' ? mobileNavTrigger : pending === 'context' ? contextTrigger : portraitTrigger).current?.focus()
     }
-  }, [activeDrawer, blockedByEditor, navigationOpen, contextOpen])
+  }, [activeDrawer, blockedByEditor, navigationOpen, contextOpen, portraitOpen])
   const collapseNavigation = () => {
     pendingNavFocus.current = 'open'
     setNavigationCollapsed(true)
@@ -154,7 +177,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
   }
   useEffect(() => {
     if (!activeDrawer) return
-    const panel = activeDrawer === 'navigation' ? navigationDrawer.current! : contextDrawer.current!
+    const panel = activeDrawer === 'navigation' ? navigationDrawer.current! : activeDrawer === 'context' ? contextDrawer.current! : portraitDrawer.current!
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || (event.key !== 'Escape' && event.key !== 'Tab')) return
       if (document.querySelector('dialog[open]')) return
@@ -252,7 +275,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
     const label = live.phase === 'tools' ? waiting : live.phase === 'waiting' && active.result.kind === 'replace' ? '正在重新生成' : undefined
     return <div className="live-output" data-testid="streaming-message" aria-busy="true">
       {live.phase !== 'thinking' && !(live.phase === 'tools' && calls.length) && <GenerationStatus phase={live.phase} label={label} />}
-      {!saved?.toolCallIds.length && live.text && <MarkdownContent text={live.text} className={`message-text ${live.phase === 'output' ? 'streaming-text' : ''}`} />}
+      {!saved?.toolCallIds.length && live.text && <MarkdownContent text={live.text} streaming={live.phase === 'output'} className={`message-text ${live.phase === 'output' ? 'streaming-text' : ''}`} />}
     </div>
   }
   const outcome = (attempts: RunSummary[]) => {
@@ -276,17 +299,27 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
     if (!session) return Promise.resolve()
     return patchSessionSettings(session.id, (current) => withSessionThinkingOverride(current, thinkingLevel, modelProfileId ?? current.modelProfileId))
   }
-  const background = state.global.appearance?.background
+  const background = activeBackground
+  const backgroundEffects = resolveBackgroundEffects(state.global.appearance, sessionEntity?.appearance)
+  const resolvedTypography = resolveReadingTypography(state.global.appearance?.typography)
+  const typographyStyle = typographyStyleVariables(state.global.appearance?.typography)
   const entityFilterWords = entityQuery.toLowerCase().trim().split(/\s+/).filter(Boolean)
   const visibleEntities = entityFilterWords.length
     ? state.entities.filter((item) => entityFilterWords.every((word) => item.name.toLowerCase().includes(word)))
     : state.entities
   const showEntitySearch = state.entities.length >= 6 || entityQuery.length > 0
-  return <div className={`workspace ${background ? 'has-background' : ''}`} style={background ? { '--workspace-image': `url("${imageUrl(background)}")` } as CSSProperties : undefined}>
+  const workspaceStyle = background
+    ? ({
+        '--workspace-image': `url("${imageUrl(background)}")`,
+        '--image-wash-alpha': String(backgroundEffects.wash),
+        '--image-blur-radius': `${backgroundEffects.blur}px`,
+      } as CSSProperties)
+    : undefined
+  return <div className={`workspace ${background ? 'has-background' : ''}`} data-bg-tone={background ? backgroundTone : undefined} style={workspaceStyle}>
     <div className="workspace-body">
       {activeDrawer === 'navigation' && <div className="drawer-backdrop navigation-backdrop" aria-hidden="true" onClick={() => closeDrawer('navigation')} />}
-      {activeDrawer === 'context' && <div className="drawer-backdrop context-backdrop" aria-hidden="true" onClick={() => closeDrawer('context')} />}
-      <div ref={navigationDrawer} className="contents" inert={activeDrawer === 'context'}
+      {(activeDrawer === 'context' || activeDrawer === 'portrait') && <div className="drawer-backdrop context-backdrop" aria-hidden="true" onClick={() => closeDrawer(activeDrawer)} />}
+      <div ref={navigationDrawer} className="contents" inert={activeDrawer === 'context' || activeDrawer === 'portrait'}
         role={activeDrawer === 'navigation' ? 'dialog' : undefined} aria-modal={activeDrawer === 'navigation' || undefined} aria-label={activeDrawer === 'navigation' ? '导航' : undefined}>
       <nav id="workspace-navigation" className={`navigation-panel ${navigationOpen ? 'is-open' : ''} ${navigationCollapsed ? 'is-collapsed' : ''}`} aria-label="实体和会话">
         <header className="navigation-header">
@@ -349,14 +382,14 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
         </footer>
       </nav>
       </div>
-      <main className="session-workspace" inert={activeDrawer === 'navigation'}>
+      <main className="session-workspace" inert={activeDrawer === 'navigation'} style={typographyStyle} data-emphasis={resolvedTypography.emphasisStyle} data-reading-width={resolvedTypography.readingWidth}>
         {!session && <header className={`welcome-toolbar ${navigationCollapsed ? 'is-desktop-visible' : ''}`}>
           <button ref={mobileNavTrigger} type="button" className="icon-button mobile-navigation" aria-label="打开导航" aria-expanded={navigationOpen} aria-controls="workspace-navigation" onClick={() => setNavigationOpen(!navigationOpen)}><Menu size={16} aria-hidden="true" /></button>
           {navigationCollapsed && <button ref={desktopNavOpen} type="button" className="icon-button desktop-navigation-open" aria-label="展开导航" title="展开导航" aria-expanded={false} aria-controls="workspace-navigation" onClick={expandNavigation}><PanelLeftOpen size={16} aria-hidden="true" /></button>}
           <div className="workspace-brand"><img className="logo-mark" src="./app-icon.png" alt="ChatsuPi 图标" width={28} height={28} /><h1>ChatsuPi</h1></div>
         </header>}
         {session ? <>
-          <header className="chat-header" inert={activeDrawer === 'context'}>
+          <header className="chat-header" inert={activeDrawer === 'context' || activeDrawer === 'portrait'}>
             <div className="chat-title-group" data-navigation-collapsed={navigationCollapsed || undefined}>
               <button ref={mobileNavTrigger} type="button" className="icon-button mobile-navigation" aria-label="打开导航" title="打开导航" aria-expanded={navigationOpen} aria-controls="workspace-navigation" onClick={() => setNavigationOpen(!navigationOpen)}><Menu size={16} aria-hidden="true" /></button>
               {navigationCollapsed && <button ref={desktopNavOpen} type="button" className="icon-button desktop-navigation-open" aria-label="展开导航" title="展开导航" aria-expanded={false} aria-controls="workspace-navigation" onClick={expandNavigation}><PanelLeftOpen size={16} aria-hidden="true" /></button>}
@@ -364,8 +397,17 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
               {!navigationOpen && state.generatingTitles.includes(session.id) && <SessionTitleStatus />}
             </div>
             <div className="chat-header-actions" role="group" aria-label="会话操作">
+              {entityPortrait && <button ref={portraitTrigger} type="button" className="icon-button" aria-label="实体立绘" title="实体立绘" aria-expanded={showingPortrait} aria-controls={showingPortrait ? 'workspace-portrait' : undefined} onClick={() => {
+                const next = !portraitOpen
+                setPortraitOpen(next)
+                if (next) setContextOpen(false)
+              }}><UserRound size={16} aria-hidden="true" /></button>}
               <button type="button" className="icon-button" aria-label="会话设置" title="会话设置" aria-haspopup="dialog" onClick={() => setEditor({ kind: 'session-settings' })}><Settings size={16} aria-hidden="true" /></button>
-              <button ref={contextTrigger} type="button" className="icon-button" aria-label="上下文" title="上下文" aria-expanded={contextOpen} aria-controls={contextOpen ? 'workspace-context' : undefined} onClick={() => setContextOpen(!contextOpen)}><Layers3 size={16} aria-hidden="true" /></button>
+              <button ref={contextTrigger} type="button" className="icon-button" aria-label="上下文" title="上下文" aria-expanded={contextOpen} aria-controls={contextOpen ? 'workspace-context' : undefined} onClick={() => {
+                const next = !contextOpen
+                setContextOpen(next)
+                if (next) setPortraitOpen(false)
+              }}><Layers3 size={16} aria-hidden="true" /></button>
               <button ref={moreTrigger} type="button" className="icon-button session-more-trigger" aria-label="更多会话操作" title="更多会话操作" popoverTarget={moreId}><Ellipsis size={16} aria-hidden="true" /></button>
               <div ref={morePopover} id={moreId} popover="auto" className="session-more-popover" role="group" aria-label="更多会话操作"
                 onToggle={(event) => { if (event.newState === 'open') event.currentTarget.querySelector<HTMLButtonElement>('button:not(:disabled)')!.focus() }}>
@@ -375,12 +417,16 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
             </div>
           </header>
           <div className="session-body">
-          <section className="chat-panel" aria-label="当前会话" inert={activeDrawer === 'context'}>
+          <section className="chat-panel" aria-label="当前会话" inert={activeDrawer === 'context' || activeDrawer === 'portrait'}>
           {error && <p role="alert" className="error-box mx-4 mt-3">{error}</p>}
           <div ref={scroll} className="message-list" onScroll={() => { const el = scroll.current!; follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 72 }}>
           <div className="message-column">
             {!rows.length && <div className="empty-conversation"><Sparkles size={28} /><h3>开始这一段对话</h3><p>模块提供默认内容，你决定实际发送什么。</p><button className="text-button" onClick={() => setEditor({ kind: 'entity', entity: entity! })}>编辑指令与资料</button></div>}
             {rows.map(({ id, message, attempts, detached }, rowIndex) => {
+              const previousMessage = rows.slice(0, rowIndex).reverse().find((row) => row.message)?.message
+              const dateKey = message ? localDateKey(message.createdAt) : ''
+              const showDateDivider = !!message && !!dateKey && dateKey !== (previousMessage ? localDateKey(previousMessage.createdAt) : '')
+              const dateLabel = showDateDivider ? formatDateDivider(message.createdAt) : ''
               if (!message) return <article key={id} className="message-card from-assistant execution-message" aria-label="助手执行记录" data-testid="execution-message" data-reply-id={id}>
                 {detached && <div className="message-meta">原定位消息已删除</div>}
                 <ReplyActivity {...{ attempts, state, send, busy }} adoptedRunId={null} live={active?.replyId === id ? live : undefined} />
@@ -407,7 +453,9 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
                 {generating ? liveContent(id) : message.text && <MarkdownContent text={message.text} />}
                 {outcome(attempts)}
               </>
-              return <article key={id} aria-label={authorLabel} data-testid="chat-message" data-message-id={message.id} data-reply-id={message.author === 'model' ? message.id : undefined} className={`message-card ${message.author === 'user' ? 'from-user' : 'from-assistant'} ${!entry.enabled ? 'is-excluded' : ''} ${isLatestReply ? 'is-latest-reply' : ''}`}>
+              return <Fragment key={id}>
+                {showDateDivider && <div className="message-date-divider" role="separator" aria-label={dateLabel}><span>{dateLabel}</span></div>}
+                <article aria-label={authorLabel} data-testid="chat-message" data-message-id={message.id} data-reply-id={message.author === 'model' ? message.id : undefined} className={`message-card ${message.author === 'user' ? 'from-user' : 'from-assistant'} ${!entry.enabled ? 'is-excluded' : ''} ${isLatestReply ? 'is-latest-reply' : ''}`}>
                 {message.author === 'user' ? <div className="user-message-bubble" data-testid="user-message-bubble">{content}</div> : content}
                 <MessageFooter {...{ message, attempts, state, send, busy }}
                   primary={<>
@@ -439,6 +487,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
                   </>}
                 />
               </article>
+              </Fragment>
             })}
             {state.runs[0]?.replyId === null && outcome([state.runs[0]])}
           </div>
@@ -482,6 +531,10 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
               create={(mode) => setEditor({ kind: 'custom', session, entry: null, initialMode: mode })}
               include={(instance) => state.modules.find((module) => module.moduleId === instance.moduleId)?.toolModule ? send({ type: 'module.include', sessionId: session.id, version: session.version, instanceId: instance.instanceId }) : setEditor({ kind: 'include', session, instance })}
               editVariable={(binding) => setEditor({ kind: 'variable', session, binding })} />
+          </div>}
+          {showingPortrait && entity && <div id="workspace-portrait" ref={portraitDrawer} className="contents"
+            role={activeDrawer === 'portrait' ? 'dialog' : undefined} aria-modal={activeDrawer === 'portrait' || undefined} aria-label={activeDrawer === 'portrait' ? '实体立绘' : undefined}>
+            <PortraitSidebar entity={entity} portraitId={entityPortrait} close={() => closeDrawer('portrait')} />
           </div>}
           </div>
         </> : entity ? <div className="chat-panel">
