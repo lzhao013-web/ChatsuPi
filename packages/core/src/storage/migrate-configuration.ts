@@ -3,11 +3,17 @@ import type Database from 'better-sqlite3'
 import type { Entity, ModuleInstance } from '../contracts/chat'
 import type { ModelSettings } from '../contracts/model'
 import { connectionProvider, globalConfigurationSchema, type GlobalConfiguration, type GlobalConnection, type SessionSettings } from '../contracts/configuration'
+import { toolPreferenceKey } from '../contracts/tools'
 import type { ConfigFiles } from './config-files'
+import { migrateToolPreferences } from './migrate-tool-preferences'
 
 export function migrateConfiguration(db: Database.Database, files: ConfigFiles, initial: ModelSettings): void {
   files.flush()
-  if (!db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='app_settings'").get()) return
+  if (db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='app_settings'").get()) migrateLayeredConfiguration(db, files, initial)
+  migrateToolPreferences(db, files)
+}
+
+function migrateLayeredConfiguration(db: Database.Database, files: ConfigFiles, initial: ModelSettings): void {
   const existing = files.hasGlobal()
   const global: GlobalConfiguration = existing ? files.global() : { schemaVersion: 1, revision: 1, connections: [], models: [], personas: [], defaultModelProfileId: '', defaultUserPersonaId: null }
   const modelId = (settings: ModelSettings): string => {
@@ -45,8 +51,8 @@ export function migrateConfiguration(db: Database.Database, files: ConfigFiles, 
         const previous = structuredClone(instance.config)
         instance.config = { read, list, search }; instance.configVersion = 2
         for (const toolId of ['read', 'list', 'search']) {
-          const hash = (parts: unknown[]) => createHash('sha256').update(JSON.stringify(parts)).digest('hex')
-          toolKeys.set(hash([instance.instanceId, instance.moduleId, '1.0.0', 1, previous, toolId]), hash([instance.instanceId, instance.moduleId, '2.0.0', 2, instance.config, toolId, scope.directory]))
+          const key = createHash('sha256').update(JSON.stringify([instance.instanceId, instance.moduleId, '1.0.0', 1, previous, toolId])).digest('hex')
+          toolKeys.set(key, toolPreferenceKey({ ...instance, toolId }))
         }
       }
     }

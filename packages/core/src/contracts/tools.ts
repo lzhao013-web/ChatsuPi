@@ -5,6 +5,10 @@ export interface ToolInfo {
   enabled: boolean; issue: string | null; key: string; instanceId: string; moduleId: string; moduleVersion: string; configVersion: number
   toolId: string; name: string; label: string; description: string; parameters: object
 }
+// 会话开关跟随工具实例，不使用包含版本、配置和资源范围的授权键。
+export function toolPreferenceKey({ moduleId, instanceId, toolId }: Pick<ToolInfo, 'moduleId' | 'instanceId' | 'toolId'>): string {
+  return JSON.stringify([moduleId, instanceId, toolId])
+}
 export interface ToolCallRecord {
   runId: string; step: number | null; callId: string; tool: ToolInfo | null; name: string; args: unknown; scope: string
   status: 'awaiting' | 'executing' | 'succeeded' | 'failed' | 'denied' | 'cancelled' | 'unknown'

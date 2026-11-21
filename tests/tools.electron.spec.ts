@@ -905,17 +905,20 @@ test('改变会话目录撤销文件授权，其他会话不继承目录或授�
   const { id, entity } = await setup()
   const original = await runWithApproval(id, true)
   expect(original.toolGrants).toHaveLength(1)
+  await edit(id, { type: 'tool.state', key: original.tools.find((tool) => tool.name === 'list_directory')!.key, enabled: false })
   const nextDirectory = join(profile, 'second-workspace'); await mkdir(nextDirectory)
   const current = (await load(id)).session!
   await command({ type: 'session.settings', sessionId: id, version: current.version, settings: { ...current.settings, workspaceDirectory: nextDirectory } })
   const changed = await load(id)
   expect(changed.toolGrants).toHaveLength(0); expect(changed.toolCalls).toEqual(original.toolCalls)
   expect(changed.tools[0].key).not.toBe(original.tools[0].key)
+  expect(changed.tools.filter((tool) => !tool.enabled).map((tool) => tool.name)).toEqual(['list_directory'])
   const created = await command({ type: 'session.create', entityId: entity.id, title: '独立目录' })
   if (created.kind !== 'session') throw new Error('缺少会话')
   const other = await load(created.id)
   expect(other.session!.settings.workspaceDirectory).toBeNull(); expect(other.toolGrants).toHaveLength(0)
   expect(other.tools.every((tool) => tool.issue !== null)).toBe(true)
+  expect(other.tools.every((tool) => tool.enabled)).toBe(true)
 })
 
 for (const action of ['stop', 'revoke', 'deny'] as const) test(`配置文件损坏不阻止活动运行的 ${action}`, async () => {

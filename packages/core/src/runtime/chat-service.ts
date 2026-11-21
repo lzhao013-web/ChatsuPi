@@ -20,7 +20,7 @@ import { selectReplyVersion } from './reply-versions'
 import { SessionTitles } from './session-titles'
 import { ToolStore } from '../storage/tool-store'
 import { resolveTools } from './tools'
-import type { SearchProvider } from '../contracts/tools'
+import { toolPreferenceKey, type SearchProvider } from '../contracts/tools'
 import { resolveSessionSettings, connectionProvider, sessionThinkingOverride, type SessionSettings, type GlobalConfiguration } from '../contracts/configuration'
 import type { ConfigFiles } from '../storage/config-files'
 
@@ -395,9 +395,11 @@ export class ChatService {
       }
       case 'tool.state': {
         const session = this.session(command.sessionId, command.version)
-        if (!resolveTools(this.store.entity(session.entityId), session, forSession(session)).some((item) => item.info.key === command.key)) throw new Error('工具不属于当前有效模块')
-        session.context.disabledTools = session.context.disabledTools.filter((key) => key !== command.key)
-        if (!command.enabled) session.context.disabledTools.push(command.key)
+        const tool = resolveTools(this.store.entity(session.entityId), session, forSession(session)).find((item) => item.info.key === command.key)
+        if (!tool) throw new Error('工具不属于当前有效模块')
+        const preference = toolPreferenceKey(tool.info)
+        session.context.disabledTools = session.context.disabledTools.filter((key) => key !== preference)
+        if (!command.enabled) session.context.disabledTools.push(preference)
         this.store.saveSession(session); break
       }
       case 'tool.group': {

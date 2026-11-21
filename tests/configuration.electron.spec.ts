@@ -13,7 +13,7 @@ import { captureWindow } from './fixtures/capture-window'
 import { openSession } from './fixtures/session-navigation'
 
 let profile: string, app: ElectronApplication, page: Page, endpoint: string, responseDelay: number, replyText: string
-let server: ReturnType<typeof createServer>, requests: { model: string; messages: { role: string; content: string }[]; max_tokens: number; temperature?: number }[]
+let server: ReturnType<typeof createServer>, requests: { model: string; messages: { role: string; content: string }[]; max_tokens: number; temperature?: number; tools?: { function: { name: string } }[] }[]
 const load = (id: string | null = null): Promise<ChatState> => page.evaluate((id) => window.chatsupiChat.load(id), id)
 const command = (input: ChatCommand) => page.evaluate((input) => window.chatsupiChat.command(input), input)
 async function launch() {
@@ -428,12 +428,47 @@ for (const version of [5, 6]) test(`v${version} 数据分层迁移保留选择�
   expect(before.global.personas.find((persona) => persona.id === session.settings.userPersonaId)).toMatchObject({ name: '旧全局用户', description: '迁移前的人设背景' })
   expect(JSON.stringify(before.preview)).toContain('保留会话覆盖'); expect(before.runs[0].inputJson).toBe('{"v2":"frozen-input"}')
   expect(before.toolGrants).toHaveLength(0)
-  if (version === 6) { expect(session.settings.workspaceDirectory).toBe(join(profile, 'legacy-workspace')); expect(before.tools.find((tool) => tool.name === 'read_file')!.enabled).toBe(false) }
-  else expect(session.settings.workspaceDirectory).toBeNull()
-  await generate(id); await app.close(); await launch()
-  expect((await load(id)).session!.settings).toEqual(session.settings)
+  if (version === 6) {
+    expect(session.settings.workspaceDirectory).toBe(join(profile, 'legacy-workspace'))
+    expect(before.tools.find((tool) => tool.name === 'read_file')!.enabled).toBe(false)
+  } else expect(session.settings.workspaceDirectory).toBeNull()
+  await app.close(); await launch()
+  const restored = await load(id)
+  expect(restored.session!.settings).toEqual(session.settings)
+  if (version === 6) {
+    expect(restored.tools.find((tool) => tool.name === 'read_file')!.enabled).toBe(false)
+    expect(restored.toolGrants).toHaveLength(0)
+  }
+  await generate(id)
+  if (version === 6) expect(requests[0].tools?.map((tool) => tool.function.name)).toEqual(['list_directory', 'search_files'])
   expect(await readFile(join(profile, 'chatsupi.sqlite'))).toEqual(source)
   expect((await inspect()).pending).toBe(0)
+})
+test('v11 升级找回旧版本工具开关，重新启用后重启不再关闭', async () => {
+  const { id, entityId } = await create('assistant')
+  const entity = (await load()).entities.find((item) => item.id === entityId)!
+  const file = { instanceId: randomUUID(), moduleId: 'file-tools', name: '文件', configVersion: 2, enabled: true, config: { read: true, list: true, search: true } }
+  const web = { instanceId: randomUUID(), moduleId: 'web-tools', name: '网络', configVersion: 1, enabled: true, config: { provider: 'tavily', search: false, fetch: true } }
+  await command({ type: 'entity.save', ...entity, instances: [...entity.instances, file, web], confirmedRemovedIds: [], confirmedSessionIds: [] })
+  for (const instance of [file, web]) await command({ type: 'module.include', sessionId: id, version: (await load(id)).session!.version, instanceId: instance.instanceId })
+  const session = (await load(id)).session!
+  await command({ type: 'session.settings', sessionId: id, version: session.version, settings: { ...session.settings, workspaceDirectory: profile } })
+  await app.close()
+  database('legacy-tool-switches', { id, keys: [
+    [file.instanceId, file.moduleId, '2.0.0', file.configVersion, file.config, 'read', profile],
+    [file.instanceId, file.moduleId, '3.0.0', file.configVersion, file.config, 'search', profile],
+    [web.instanceId, web.moduleId, '1.0.0', web.configVersion, web.config, 'fetch'],
+  ] })
+  await launch()
+  const state = await load(id)
+  expect(state.tools.filter((tool) => !tool.enabled).map((tool) => tool.name)).toEqual(['read_file', 'search_files', 'web_fetch'])
+  await generate(id)
+  expect(requests[0].tools?.map((tool) => tool.function.name)).toEqual(['list_directory'])
+
+  const current = await load(id)
+  await command({ type: 'tool.state', sessionId: id, version: current.session!.version, key: current.tools.find((tool) => tool.name === 'read_file')!.key, enabled: true })
+  await app.close(); await launch()
+  expect((await load(id)).tools.filter((tool) => !tool.enabled).map((tool) => tool.name)).toEqual(['search_files', 'web_fetch'])
 })
 test('运行预算界面默认留空，保存和重启后生效，清空后不再注入提示', async () => {
   const { id } = await create('assistant')

@@ -40,6 +40,8 @@ const migrations = [
   migrateExecutions,
   `ALTER TABLE sessions ADD COLUMN needs_title INTEGER NOT NULL DEFAULT 0;`,
   migrateEntityPinning,
+  // v12 的工具开关迁移需要已发布的实体配置，在 migrateConfiguration 中执行。
+  '',
 ]
 
 export function openDatabase(filename: string): Database.Database {

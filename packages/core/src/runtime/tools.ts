@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { AgentEvent, AgentLoopConfig, AgentTool } from '@earendil-works/pi-agent-core'
 import type { Entity, Session } from '../contracts/chat'
-import type { ToolCallRecord, ToolGroup } from '../contracts/tools'
+import { toolPreferenceKey, type ToolCallRecord, type ToolGroup } from '../contracts/tools'
 import { ToolError, type ModuleRegistry, type ResolvedTool } from '../modules/registry'
 import { ToolStore } from '../storage/tool-store'
 import { assistantDisplay } from '../pi/messages'
@@ -11,7 +11,7 @@ export function resolveTools(entity: Entity, session: Session, registry: ModuleR
     (session.context.instanceStates[instance.instanceId] ?? instance.enabled)).flatMap((instance) => registry.tools(instance))
   const names = tools.map((item) => item.tool.name)
   if (new Set(names).size !== names.length || names.some((name) => !/^[a-zA-Z0-9_-]{1,64}$/.test(name))) throw new Error('工具名称冲突或不符合接口约束')
-  return tools.map((tool) => ({ ...tool, info: { ...tool.info, enabled: !session.context.disabledTools.includes(tool.info.key) } }))
+  return tools.map((tool) => ({ ...tool, info: { ...tool.info, enabled: !session.context.disabledTools.includes(toolPreferenceKey(tool.info)) } }))
 }
 interface Approval { call: ToolCallRecord; resolve: (allow: boolean) => void }
 export class RunTools {
