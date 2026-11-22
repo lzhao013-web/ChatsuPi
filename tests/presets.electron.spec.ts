@@ -51,6 +51,117 @@ test('预设库初始化一次，删除全部后重启不补回，仍能创建�
   expect(state.toolGrants).toEqual([]); expect(state.runs).toEqual([])
   expect((await readCatalog()).presets).toEqual([])
 })
+test('酒馆预设先预览再保存，从新建实体的逻辑输入检查角色、位置和停用内容', async () => {
+  const original = await readCatalog()
+  await page.getByRole('button', { name: '预设库', exact: true }).click()
+  await expect(page.getByRole('button', { name: '导入酒馆预设', exact: true })).toBeVisible()
+  const input = page.getByLabel('酒馆预设 JSON 文件', { exact: true })
+  await input.setInputFiles({ name: '错误.json', mimeType: 'application/json', buffer: Buffer.from('{') })
+  await expect(page.getByRole('alert')).toContainText('不是有效的 JSON')
+  const fixture = resolve('tests/fixtures/sillytavern-preset.json')
+  await input.setInputFiles(fixture)
+  const review = page.getByRole('region', { name: '导入预览', exact: true })
+  await expect(review).toContainText('脚本已保存在来源 JSON，不执行 JavaScript')
+  await review.getByText(/提示词明细：/).click()
+  await expect(review.getByText(/不支持按生成动作触发/)).toBeVisible()
+  expect(await readCatalog()).toEqual(original)
+  await page.getByRole('button', { name: '返回预设列表', exact: true }).click()
+  expect(await readCatalog()).toEqual(original)
+
+  await input.setInputFiles(fixture)
+  await page.getByRole('textbox', { name: '预设名称', exact: true }).fill('写作预设导入')
+  await page.getByRole('tab', { name: '模块装配', exact: true }).click()
+  await page.getByRole('button', { name: '配置角色设定', exact: true }).click()
+  await page.getByRole('textbox', { name: '角色名称', exact: true }).fill('小乔')
+  await page.getByRole('button', { name: '保存预设', exact: true }).click()
+  await expect(page.getByRole('button', { name: '编辑预设：写作预设导入', exact: true })).toBeVisible()
+  const library = await readCatalog()
+  const imported = library.presets.find((item) => item.name === '写作预设导入')!
+  expect(library.presets.slice(0, -1)).toEqual(original.presets)
+  expect(imported.importSource?.text).toBe(await readFile(fixture, 'utf8'))
+  expect(JSON.stringify(imported.modules)).not.toMatch(/测试脚本/)
+  expect(imported.modules.find((item) => item.moduleId === 'regex-processing')?.config.rules).toEqual([expect.objectContaining({ name: '擦除正文', pattern: '.+', enabled: true })])
+  expect(JSON.stringify(imported.modules)).toContain('扩展文本')
+  const state = await start(imported.id)
+  const session = state.session!
+  const persona = state.global.personas.find((item) => item.id === session.settings.userPersonaId)!
+  const preview = await page.evaluate((query) => window.chatsupiChat.previewInput(query), {
+    type: 'send' as const, sessionId: session.id, version: session.version, text: '用户的本轮输入',
+  })
+  if (!preview.ok) throw new Error(preview.error)
+  expect(preview.messages).toEqual([
+    { role: 'system', content: expect.stringContaining(`用简体中文写 小乔 和 ${persona.name} 的对话。`) },
+    { role: 'user', content: expect.stringContaining('场景提示。') },
+    { role: 'user', content: expect.stringContaining('保留用户原话。') },
+    { role: 'user', content: '用户的本轮输入' },
+    { role: 'assistant', content: expect.stringContaining('接着写这一幕。') },
+  ])
+  expect(preview.messages[0].content.indexOf('只写当前场景。')).toBeLessThan(preview.messages[0].content.indexOf('用简体中文写'))
+  expect(JSON.stringify(preview.messages)).not.toMatch(/保持旧样式|这里原本是历史内系统消息|只在续写时添加|从未排入|\{\{roll/)
+  expect(preview.messages[0].content).toMatch(/掷出 \d+。/)
+  expect(state.runs).toEqual([])
+  expect(state.toolGrants).toEqual([])
+})
+
+test('通用用途转换保留来源、多角色调度和包装，保存复制重启后仍可检查', async () => {
+  const text = JSON.stringify({ prompts: [
+    { identifier: 'body', name: '普通正文', content: 'TOKEN_CONTEXT' },
+    { identifier: 'one', name: '第一条', role: 'system', content: '系统 %TOOL_NAME%' },
+    { identifier: 'two', name: '第二条', role: 'user', content: '请求' },
+    { identifier: 'three', name: '第三条', role: 'assistant', content: '确认' },
+    { identifier: 'four', name: '第四条', role: 'user', content: '执行' },
+    { identifier: 'desc', name: '说明', content: '工具 %TOOL_NAME%' },
+    { identifier: 'param', name: '参数', content: '字段说明' },
+    { identifier: 'prefix', name: '开头', content: '<归档>' }, { identifier: 'suffix', name: '结尾', content: '</归档>' },
+    { identifier: 'off', name: '停用调度', role: 'user', content: 'OFF_DISPATCH', enabled: false },
+    { identifier: 'slot', name: '空槽位', marker: true },
+  ], custom_field: { retained: true }, extensions: { tavern_helper: { scripts: [{ content: 'throw new Error("NEVER_EXECUTE")' }] } } })
+  await page.getByRole('button', { name: '预设库', exact: true }).click()
+  await page.getByLabel('酒馆预设 JSON 文件', { exact: true }).setInputFiles({ name: '通用用途.json', mimeType: 'application/json', buffer: Buffer.from(text) })
+  const review = page.getByRole('region', { name: '导入预览', exact: true })
+  await review.getByText(/提示词明细：/).click()
+  for (const name of ['第一条', '第二条', '第三条', '第四条', '停用调度']) await review.getByRole('combobox', { name: `用途：${name}`, exact: true }).selectOption('dispatch')
+  for (const [name, value] of [['说明', 'tool-description'], ['参数', 'parameter-description'], ['开头', 'context-prefix'], ['结尾', 'context-suffix']]) {
+    await review.getByRole('combobox', { name: `用途：${name}`, exact: true }).selectOption(value)
+  }
+  await review.getByRole('button', { name: '按用途重新转换', exact: true }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: '重新转换', exact: true }).click()
+  await expect(review).toContainText('已装配工具正文传输')
+  await page.getByRole('tab', { name: '模块装配', exact: true }).click()
+  await page.getByRole('button', { name: '配置工具正文传输（实验）', exact: true }).click()
+  await expect(page.getByRole('combobox', { name: '消息角色 #3', exact: true })).toHaveValue('assistant')
+  await expect(page.getByRole('checkbox', { name: '启用消息 #5', exact: true })).not.toBeChecked()
+  await page.getByRole('button', { name: '保存预设', exact: true }).click()
+  const imported = (await readCatalog()).presets.find((item) => item.name === '通用用途')!
+  expect(imported.importSource?.text).toBe(text)
+  expect(imported.modules.map((item) => item.moduleId)).toEqual(['instructions', 'output-carrier'])
+  const copied = await command({ type: 'preset.copy', id: imported.id, revision: imported.revision, name: '通用用途副本' })
+  if (copied.kind !== 'preset') throw new Error('没有副本')
+  expect((await readCatalog()).presets.find((item) => item.id === copied.id)?.importSource).toEqual(imported.importSource)
+  const state = await start(imported.id)
+  expect(JSON.stringify(state.entities[0])).not.toContain('NEVER_EXECUTE')
+  const session = state.session!
+  const preview = await page.evaluate((query) => window.chatsupiChat.previewInput(query), { type: 'send' as const, sessionId: session.id, version: session.version, text: '当前输入' })
+  if (!preview.ok) throw new Error(preview.error)
+  expect(preview.messages.map((message) => message.role)).toEqual(['system', 'user', 'assistant', 'user'])
+  expect(JSON.stringify(preview.messages)).not.toMatch(/TOKEN_CONTEXT|OFF_DISPATCH|NEVER_EXECUTE/)
+  const tool = preview.sources.find((source) => source.toolDefinition)!
+  expect(tool.content).toContain('<归档>')
+  expect(tool.content).toContain('</归档>')
+  expect(tool.content).toContain('TOKEN_CONTEXT')
+  expect(tool.content).toContain('当前输入')
+  await app.close(); await launch()
+  await page.getByRole('button', { name: '预设库', exact: true }).click()
+  await page.getByRole('button', { name: '编辑预设：通用用途', exact: true }).click()
+  await page.getByRole('tab', { name: '基本信息', exact: true }).click()
+  await page.getByText('查看原始 JSON', { exact: true }).click()
+  await expect(page.getByRole('region', { name: '预设来源', exact: true })).toContainText('NEVER_EXECUTE')
+  await page.getByRole('button', { name: '从来源重新转换', exact: true }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: '重新转换', exact: true }).click()
+  await page.getByText(/提示词明细：/).click()
+  await expect(page.getByRole('combobox', { name: '用途：第三条', exact: true })).toHaveValue('dispatch')
+})
+
 test('创建复制编辑删除预设不影响既有实体与会话，每次复制生成独立实例', async () => {
   const source = (await load()).presets[0]
   const copied = await command({ type: 'preset.copy', id: source.id, revision: source.revision, name: '我的预设' })

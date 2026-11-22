@@ -39,6 +39,7 @@ const chat: ChatApi = {
   thinkingCapability: (provider) => invoke(chatChannels.thinkingCapability, provider),
   pickDirectory: (currentPath) => invoke(chatChannels.pickDirectory, currentPath),
   importWorldBook: (name, bytes) => invoke(chatChannels.importWorldBook, name, bytes),
+  importPreset: (name, bytes, options) => invoke(chatChannels.importPreset, name, bytes, options),
   subscribe: (callback) => {
     const listener = (_event: Electron.IpcRendererEvent, event: ChatEvent): void => callback(event)
     ipcRenderer.on(chatChannels.event, listener)

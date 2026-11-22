@@ -8,9 +8,26 @@ export const moduleTemplateSchema = z.object({
   configVersion: z.number().int().positive(), config: z.record(z.string(), z.unknown()), enabled: z.boolean(),
 }).strict()
 export type ModuleTemplate = z.infer<typeof moduleTemplateSchema>
-export const presetContentSchema = z.object({ name, description: z.string().max(2000), modules: z.array(moduleTemplateSchema) }).strict()
+export const presetImportDestinationSchema = z.enum(['context', 'dispatch', 'tool-description', 'parameter-description', 'context-prefix', 'context-suffix', 'message-prefix', 'message-suffix'])
+export type PresetImportDestination = z.infer<typeof presetImportDestinationSchema>
+export const presetImportOptionsSchema = z.object({ destinations: z.record(z.string(), presetImportDestinationSchema) }).strict()
+export type PresetImportOptions = z.infer<typeof presetImportOptionsSchema>
+export const presetImportSourceSchema = z.object({
+  filename: z.string().max(260), text: z.string().max(16 * 1024 * 1024), options: presetImportOptionsSchema,
+}).strict()
+export const presetContentSchema = z.object({ name, description: z.string().max(2000), modules: z.array(moduleTemplateSchema), importSource: presetImportSourceSchema.optional() }).strict()
 const globalPresetSchema = presetContentSchema.extend({ id: presetIdSchema, revision: z.number().int().positive() }).strict()
 export type GlobalPreset = z.infer<typeof globalPresetSchema>
+
+export const presetImportLimit = 16 * 1024 * 1024
+export interface PresetImportReview {
+  notes: string[]
+  rows: { identifier: string; name: string; destination: PresetImportDestination; status: 'enabled' | 'disabled' | 'preserved'; detail: string }[]
+}
+export interface PresetImportPreview {
+  content: z.infer<typeof presetContentSchema>
+  review: PresetImportReview
+}
 
 // 旧预设文件仍可读取，外观字段不进入应用状态或后续写入。
 const storedPresetSchema = globalPresetSchema.extend({ appearance: entityAppearanceSchema.optional() }).transform((preset): GlobalPreset => {

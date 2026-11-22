@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import type { RegexRequest, RegexResult, RuntimeRegexRule } from './regex'
 import { entityAppearanceSchema, type EntityAppearance } from './appearance'
-import { presetContentSchema, presetIdSchema, type GlobalPreset, type ModuleDescriptor } from './presets'
+import { presetContentSchema, presetIdSchema, type GlobalPreset, type ModuleDescriptor, type PresetImportPreview, type PresetImportOptions } from './presets'
 import type { AvailableModel, ContextWindowInfo, ModelOutputLimits, ModelSettings, ProviderSettings, SessionThinkingState, ThinkingCapabilityInfo } from './model'
 import { globalConfigurationSchema, sessionSettingsSchema, type GlobalConfiguration, type SessionSettings } from './configuration'
 import type { Message } from '@earendil-works/pi-ai'
@@ -229,6 +229,7 @@ export type ChatEvent = ({ type: 'progress'; sessionId: string; runId: string } 
 export interface ChatApi {
   processRegex: (request: RegexRequest) => Promise<RegexResult[]>
   importWorldBook: (name: string, bytes: ArrayBuffer) => Promise<WorldBook>
+  importPreset: (name: string, bytes: ArrayBuffer, options?: PresetImportOptions) => Promise<PresetImportPreview>
   load: (sessionId: string | null) => Promise<ChatState>
   command: (command: ChatCommand) => Promise<ChatResult>
   history: (query: ChatHistoryQuery) => Promise<RunPage>

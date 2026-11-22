@@ -71,6 +71,7 @@ bun run package         # 打包当前平台桌面应用
 - [回复版本、执行时间线与上下文用量](doc/guides/chat-display.md)：末尾回复版本切换、思考过程、工具时间线与 Token 用量展示。
 - [聊天中的 Markdown](doc/guides/markdown.md)：消息排版、原文编辑、链接与图片处理规则。
 - [模板宏](doc/guides/macros.md)：名称、注释、骰子、随机选择、会话变量和嵌套参数。
+- [正则处理](doc/guides/regex.md)：分别转换模型回复的显示和下次输入，支持捕获组、深度限制及酒馆规则导入。
 - [工具正文传输（实验）](doc/guides/output-carrier.md)：通过临时函数参数交付正文、检查实际请求与还原记录。
 - [模型能力与完整内容读取](doc/guides/limits.md)：模型能力覆盖、大文件与网页分段续读、搜索及历史分页。
 - [运行预算与超时](doc/guides/run-budget.md)：模型请求与工具调用次数上限、超时控制及配置字段。

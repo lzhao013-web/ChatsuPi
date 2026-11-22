@@ -1,7 +1,7 @@
 import { useId, useRef, useState, type KeyboardEvent } from 'react'
-import { Copy, Ellipsis, LayoutGrid, List, PanelsTopLeft, Plus, Search, Trash2 } from 'lucide-react'
+import { Copy, Ellipsis, LayoutGrid, List, PanelsTopLeft, Plus, Search, Trash2, Upload } from 'lucide-react'
 import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
-import type { GlobalPreset } from '@chatsupi/core/preset-contracts'
+import { presetImportLimit, type GlobalPreset, type PresetImportOptions, type PresetImportReview } from '@chatsupi/core/preset-contracts'
 import { Button } from '../components/ui/button'
 import { useConfirm } from '../components/ui/confirm-dialog'
 import { Dialog } from '../components/ui/dialog'
@@ -71,6 +71,8 @@ export function PresetManager({ state, save, close }: { state: ChatState; save: 
   const [filter, setFilter] = useState<PresetFilter>('all')
   const [view, setView] = useState<LibraryView>('grid')
   const [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false)
+  const [importReview, setImportReview] = useState<PresetImportReview | null>(null)
+  const fileInput = useRef<HTMLInputElement>(null)
   const { ask, confirmDialog } = useConfirm()
   const dirty = draft !== null && JSON.stringify(draft) !== baseline
   const moduleNames = new Map(state.modules.map((item) => [item.moduleId, item.name]))
@@ -94,10 +96,32 @@ export function PresetManager({ state, save, close }: { state: ChatState; save: 
       confirmLabel: '放弃修改',
     })) action()
   }
-  const returnToLibrary = () => { setDraft(null); setError('') }
+  const returnToLibrary = () => { setDraft(null); setImportReview(null); setError('') }
   const edit = (preset: GlobalPreset | null) => {
     const next = preset ? structuredClone(preset) : { id: null, revision: 0, name: '新预设', description: '', modules: [] }
-    setDraft(next); setBaseline(JSON.stringify(next)); setError(''); setNotice('')
+    setDraft(next); setImportReview(null); setBaseline(JSON.stringify(next)); setError(''); setNotice('')
+  }
+  const previewImport = async (file: File) => {
+    setBusy(true); setError(''); setNotice('')
+    try {
+      if (file.size > presetImportLimit) throw new Error('预设文件不能超过 16 MiB')
+      const { content, review } = await window.chatsupiChat.importPreset(file.name, await file.arrayBuffer())
+      const next = { ...content, id: null, revision: 0 }
+      setImportReview(review); setDraft(next); setBaseline(JSON.stringify(next))
+    } catch (cause) { setError(cause instanceof Error ? cause.message : '无法导入酒馆预设') }
+    finally { setBusy(false) }
+  }
+  const reconvert = async (options: PresetImportOptions) => {
+    if (!draft?.importSource || busy) return
+    if (!await ask({ title: '重新转换来源？', description: '将按所选用途重建模块装配，覆盖本次编辑的模块正文、排序和开关。预设名称与说明不变。', confirmLabel: '重新转换' })) return
+    setBusy(true); setError('')
+    try {
+      const source = draft.importSource
+      const bytes = new TextEncoder().encode(source.text).buffer
+      const { content, review } = await window.chatsupiChat.importPreset(source.filename, bytes, options)
+      setDraft({ ...draft, modules: content.modules, importSource: content.importSource }); setImportReview(review)
+    } catch (cause) { setError(cause instanceof Error ? cause.message : '无法重新转换预设') }
+    finally { setBusy(false) }
   }
   const perform = async (command: ChatCommand, done?: () => void, success = '') => {
     setBusy(true); setError(''); setNotice('')
@@ -123,7 +147,7 @@ export function PresetManager({ state, save, close }: { state: ChatState; save: 
   if (draft) {
     const { id, revision, ...content } = draft
     return <>
-      <PresetEditor draft={draft} state={state} change={setDraft} busy={busy} error={error} close={() => void leave(close)}
+      <PresetEditor draft={draft} state={state} change={setDraft} busy={busy} error={error} importReview={importReview} reconvert={(options) => void reconvert(options)} close={() => void leave(close)}
         back={() => void leave(returnToLibrary)} save={() => void perform({ type: 'preset.save', id, revision, content }, returnToLibrary, '预设已保存。')} />
       {confirmDialog}
     </>
@@ -138,6 +162,12 @@ export function PresetManager({ state, save, close }: { state: ChatState; save: 
               <Search size={16} aria-hidden="true" />
               <input type="search" aria-label="搜索预设" placeholder="按名称、说明或模块搜索" value={query} onChange={(event) => setQuery(event.target.value)} />
             </label>
+            <input ref={fileInput} hidden type="file" accept=".json,application/json" aria-label="酒馆预设 JSON 文件" onChange={(event) => {
+              const file = event.currentTarget.files?.[0]
+              event.currentTarget.value = ''
+              if (file) void previewImport(file)
+            }} />
+            <Button type="button" variant="secondary" onClick={() => fileInput.current?.click()}><Upload size={15} aria-hidden="true" />导入酒馆预设</Button>
             <Button type="button" onClick={() => edit(null)}><Plus size={15} aria-hidden="true" />新建空白预设</Button>
           </div>
           <div className="preset-library-meta">

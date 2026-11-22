@@ -1,0 +1,47 @@
+{
+  "temperature": 1,
+  "openai_max_tokens": 40000,
+  "continue_nudge_prompt": "[继续末尾故事。]",
+  "prompts": [
+    { "identifier": "body", "name": "【ToolCall引导】正文规则", "role": "system", "enabled": false, "content": "用简体中文写 {{char}} 和 {{user}} 的对话。" },
+    { "identifier": "old", "name": "旧样式", "role": "system", "enabled": true, "content": "保持旧样式。" },
+    { "identifier": "tone", "name": "文风", "role": "system", "content": "只写当前场景。" },
+    { "identifier": "personaDescription", "name": "用户人物描述", "role": "system", "marker": true },
+    { "identifier": "worldInfoBefore", "name": "世界书内容", "role": "system", "marker": true },
+    { "identifier": "before", "name": "开头提示", "role": "user", "content": "场景提示。" },
+    { "identifier": "chatHistory", "name": "聊天历史", "role": "system", "marker": true },
+    { "identifier": "afterSystem", "name": "摘要规则", "role": "system", "content": "末尾添加摘要。" },
+    { "identifier": "after", "name": "末尾提示", "role": "assistant", "content": "接着写这一幕。" },
+    { "identifier": "depth", "name": "深度提示", "role": "user", "injection_position": 1, "injection_depth": 1, "injection_order": 999, "content": "保留用户原话。" },
+    { "identifier": "depthSystem", "name": "历史内系统消息", "role": "system", "injection_position": 1, "injection_depth": 2, "content": "这里原本是历史内系统消息。" },
+    { "identifier": "macro", "name": "酒馆骰子", "role": "system", "content": "掷出 {{roll 1d20}}。" },
+    { "identifier": "trigger", "name": "仅续写触发", "role": "system", "injection_trigger": ["continue"], "content": "只在续写时添加。" },
+    { "identifier": "SPresetSettings", "name": "扩展设置", "role": "system", "content": "{\"RegexBinding\":{}}" },
+    { "identifier": "transport", "name": "扩展调度", "role": "system", "content": "【ToolCall引导】本测试不应导入的扩展文本。" },
+    { "identifier": "unused", "name": "未排入的提示", "role": "system", "enabled": true, "content": "从未排入。" }
+  ],
+  "prompt_order": [
+    { "character_id": 10, "order": [{ "identifier": "old", "enabled": true }] },
+    { "character_id": 100001, "order": [
+      { "identifier": "tone", "enabled": true },
+      { "identifier": "body", "enabled": true },
+      { "identifier": "old", "enabled": false },
+      { "identifier": "personaDescription", "enabled": true },
+      { "identifier": "worldInfoBefore", "enabled": true },
+      { "identifier": "before", "enabled": true },
+      { "identifier": "chatHistory", "enabled": true },
+      { "identifier": "afterSystem", "enabled": true },
+      { "identifier": "after", "enabled": true },
+      { "identifier": "depth", "enabled": true },
+      { "identifier": "depthSystem", "enabled": true },
+      { "identifier": "macro", "enabled": true },
+      { "identifier": "trigger", "enabled": true },
+      { "identifier": "SPresetSettings", "enabled": true },
+      { "identifier": "transport", "enabled": true }
+    ] }
+  ],
+  "extensions": {
+    "regex_scripts": [{ "scriptName": "擦除正文", "findRegex": ".+", "replaceString": "" }],
+    "tavern_helper": { "scripts": [{ "enabled": true, "content": "throw new Error('测试脚本不应执行或保存')" }] }
+  }
+}

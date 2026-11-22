@@ -22,7 +22,8 @@ import { ModuleRegistry } from '@chatsupi/core/modules'
 import { chatCommandSchema, chatHistorySchema, chatInputPreviewSchema, chatLoadSchema, connectionModelsSchema, pickDirectorySchema } from '@chatsupi/core/chat-contracts'
 import { chatChannels, imageChannels } from '@chatsupi/core/channels'
 import { appearanceImageIds, type ThemeMode } from '@chatsupi/core/appearance'
-import { registerBuiltinModules, importSillyTavernWorldBook } from '@chatsupi/modules'
+import { registerBuiltinModules, importSillyTavernWorldBook, importSillyTavernPreset } from '@chatsupi/modules'
+import { presetImportLimit, presetImportOptionsSchema } from '@chatsupi/core/preset-contracts'
 import { worldBookImportLimit } from '@chatsupi/core/world-books'
 import { assistantPreset } from '../presets/assistant'
 import { rpPreset } from '../presets/rp'
@@ -166,6 +167,14 @@ async function bootstrap(): Promise<void> {
     let text: string
     try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes) } catch { throw new Error('世界书文件须使用 UTF-8 编码') }
     return importSillyTavernWorldBook(name, text)
+  })
+  ipcMain.handle(chatChannels.importPreset, (event, name: unknown, bytes: unknown, options: unknown) => {
+    assertSender(event)
+    if (typeof name !== 'string' || name.length > 260 || /[\\/]/u.test(name) || !/\.json$/iu.test(name)) throw new Error('请选择酒馆导出的预设 JSON 文件')
+    if (!(bytes instanceof ArrayBuffer) || bytes.byteLength > presetImportLimit) throw new Error('预设文件不能超过 16 MiB')
+    let text: string
+    try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes) } catch { throw new Error('预设文件须使用 UTF-8 编码') }
+    return importSillyTavernPreset(name, text, options === undefined ? undefined : presetImportOptionsSchema.parse(options))
   })
   ipcMain.handle(chatChannels.history, (event, input: unknown) => {
     assertSender(event)

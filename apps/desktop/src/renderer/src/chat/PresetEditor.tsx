@@ -1,20 +1,21 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import type { ChatState } from '@chatsupi/core/chat-contracts'
-import type { GlobalPreset, ModuleDescriptor } from '@chatsupi/core/preset-contracts'
+import type { GlobalPreset, ModuleDescriptor, PresetImportOptions, PresetImportReview } from '@chatsupi/core/preset-contracts'
 import { Button } from '../components/ui/button'
 import { Dialog } from '../components/ui/dialog'
 import { ModuleAssembly } from './ModuleAssembly'
 import { ModulePicker } from './ModuleCatalog'
 import { ModuleEditorTabs, type ModuleEditorTab } from './ModuleEditorTabs'
+import { PresetImportReview as ImportReview } from './PresetImportReview'
 import './module-editor.css'
 
 export type PresetDraft = Omit<GlobalPreset, 'id'> & { id: string | null }
 
 type View = ModuleEditorTab | 'catalog'
 
-export function PresetEditor({ draft, state, change, busy, error, save, back, close }: {
+export function PresetEditor({ draft, state, change, busy, error, importReview, reconvert, save, back, close }: {
   draft: PresetDraft; state: ChatState; change: (draft: PresetDraft) => void; busy: boolean; error: string
-  save: () => void; back: () => void; close: () => void
+  importReview: PresetImportReview | null; reconvert: (options: PresetImportOptions) => void; save: () => void; back: () => void; close: () => void
 }) {
   const [view, setView] = useState<View>(draft.id === null ? 'basic' : 'modules')
   const [selectedId, setSelectedId] = useState<string | null>(draft.modules[0]?.templateId ?? null)
@@ -64,7 +65,7 @@ export function PresetEditor({ draft, state, change, busy, error, save, back, cl
   }
   const inCatalog = view === 'catalog'
   const title = inCatalog ? '添加模块'
-    : `${draft.id === null ? '新建全局预设' : '编辑全局预设'}：${trimmedName || '未命名预设'}`
+    : `${importReview ? '导入酒馆预设' : draft.id === null ? '新建全局预设' : '编辑全局预设'}：${trimmedName || '未命名预设'}`
 
   return <Dialog title={title} bare className="module-editor-dialog" descriptionId={inCatalog ? undefined : `${editorId}-scope`}
     closeLabel={inCatalog ? '返回模块装配' : '关闭编辑器'} onClose={() => {
@@ -91,6 +92,13 @@ export function PresetEditor({ draft, state, change, busy, error, save, back, cl
           </div>
           <label>预设说明<textarea maxLength={2000} value={draft.description} onChange={(event) => change({ ...draft, description: event.target.value })} /></label>
         </div>
+        {importReview && draft.importSource && <ImportReview key={JSON.stringify(draft.importSource.options)} review={importReview} options={draft.importSource.options} apply={reconvert} />}
+        {draft.importSource && <section className="preset-import-review" aria-label="预设来源">
+          <h3>来源：{draft.importSource.filename}</h3>
+          <p className="hint">原始 JSON 随预设保存，不发送给模型，也不执行其中的脚本。只有模块装配中的有效内容参与请求。复制预设保留来源，从实体另存不包含来源。</p>
+          <details className="inspector-disclosure"><summary>查看原始 JSON</summary><pre className="preset-source-text" tabIndex={0}>{draft.importSource.text}</pre></details>
+          {!importReview && <Button type="button" variant="secondary" onClick={() => reconvert(draft.importSource!.options)}>从来源重新转换</Button>}
+        </section>}
       </section>
       <footer className="module-editor-footer">
         {!inCatalog && error && <p role="alert" className="error-box">{error}</p>}
