@@ -12,7 +12,7 @@ let app: ElectronApplication, page: Page, profile: string, sessionId: string
 let server: ReturnType<typeof createServer>, hold: boolean, held: ServerResponse | undefined
 let requests: { messages: { role: string; content: string }[] }[]
 const packet = (content: string, finish: string | null = null) => `data: ${JSON.stringify({ id: 'md', object: 'chat.completion.chunk', created: 1, model: 'test-model', choices: [{ index: 0, delta: { role: 'assistant', content }, finish_reason: finish }] })}\n\n`
-const prefix = '# Markdown 回答\n\n这是**流式内容**。\n\n```ts\nconst sample = "<tag>";'
+const prefix = '# Markdown 回答\n\n这是**流式内容**。\n\n<font color="#FFF0CB">身体：“*发热*。”</font>\n\n```ts\nconst sample = "<tag>";'
 const suffix = [
   '', `const longLine = "${'0123456789'.repeat(30)}";`, 'console.log(sample)', '```', '',
   '## 列表与引用', '', '- 普通项目', '- ~~已移除项目~~', '', '1. 第一步', '2. 第二步', '',
@@ -68,6 +68,7 @@ test('聊天与流式内容渲染 Markdown，编辑和再次发送保持原文�
   const streaming = page.getByTestId('streaming-message')
   await expect(streaming.getByRole('heading', { name: 'Markdown 回答', exact: true })).toBeVisible()
   await expect(streaming.locator('strong')).toHaveText('流式内容')
+  await expect(streaming.getByText('身体：“发热。”')).toHaveCSS('color', 'rgb(255, 240, 203)')
   await expect(streaming.locator('pre code')).toHaveText('const sample = "<tag>";\n')
   await expect(page.locator('.from-user').getByRole('heading', { name: '用户问题', exact: true })).toBeVisible()
   expect(requests[0].messages.findLast((message) => message.role === 'user')?.content).toBe(userMarkdown)
@@ -78,6 +79,8 @@ test('聊天与流式内容渲染 Markdown，编辑和再次发送保持原文�
   const owner = page.locator(`[data-message-id="${assistant.id}"]`)
   await expect(owner.getByRole('heading', { name: '列表与引用', exact: true })).toBeVisible()
   await expect(owner.locator('blockquote')).toHaveText('引用资料')
+  await expect(owner.locator('.reply-font-color em')).toHaveText('发热')
+  await expect(owner.locator('.reply-font-color em')).toHaveCSS('color', 'rgb(255, 240, 203)')
   await expect(owner.locator('del')).toHaveText('已移除项目')
   await expect(owner.getByRole('checkbox')).toHaveCount(2)
   await expect(owner.getByRole('checkbox').first()).toBeChecked()

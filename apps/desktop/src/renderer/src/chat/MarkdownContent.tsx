@@ -3,6 +3,7 @@ import Markdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkBreaks from 'remark-breaks'
 import { externalHttpUrl } from '../../../shared/external-url'
+import { replyFontColorPlugins } from './reply-font-color'
 
 const plugins = [remarkGfm, remarkBreaks]
 const openToClose: Record<string, string> = { '“': '”', '「': '」', '『': '』' }
@@ -197,7 +198,7 @@ function renderDialogueBlock(children: ReactNode, allowUnclosedTrailing: boolean
   )
 }
 
-function createComponents(streaming: boolean, trimmedEndOffset: number): Components {
+function createComponents(streaming: boolean, trimmedEndOffset: number): Components & { font: NonNullable<Components['span']> } {
   const isTrailingNode = (node?: { position?: { end?: { offset?: number } } }) =>
     streaming && (node?.position?.end?.offset === undefined || node.position.end.offset >= trimmedEndOffset)
 
@@ -210,6 +211,9 @@ function createComponents(streaming: boolean, trimmedEndOffset: number): Compone
       ? <a className="markdown-image-link" href={src} target="_blank" rel="noopener noreferrer">图片：{alt || src}</a>
       : <span>{alt}</span>,
     table: ({ children }) => <div className="markdown-table"><table>{children}</table></div>,
+    font: ({ children, node }) => typeof node?.properties.color === 'string'
+      ? <span className="reply-font-color" style={{ color: node.properties.color }}>{children}</span>
+      : <>{children}</>,
   }
 }
 
@@ -217,12 +221,14 @@ export const MarkdownContent = memo(function MarkdownContent({
   text,
   className = 'message-text',
   streaming = false,
+  allowFontColor = false,
 }: {
   text: string
   className?: string
   streaming?: boolean
+  allowFontColor?: boolean
 }) {
   const trimmedEndOffset = text.trimEnd().length
   const components = useMemo(() => createComponents(streaming, trimmedEndOffset), [streaming, trimmedEndOffset])
-  return <div className={`markdown-body ${className}`}><Markdown remarkPlugins={plugins} components={components} urlTransform={externalHttpUrl}>{text}</Markdown></div>
+  return <div className={`markdown-body ${className}`}><Markdown remarkPlugins={plugins} rehypePlugins={allowFontColor ? replyFontColorPlugins : undefined} components={components} urlTransform={externalHttpUrl}>{text}</Markdown></div>
 })

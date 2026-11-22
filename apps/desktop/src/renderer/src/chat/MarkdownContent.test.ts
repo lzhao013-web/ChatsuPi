@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { MarkdownContent } from './MarkdownContent'
 import { externalHttpUrl } from '../../../shared/external-url'
 
-const render = (text: string, streaming = false) => renderToStaticMarkup(createElement(MarkdownContent, { text, streaming }))
+const render = (text: string, streaming = false, allowFontColor = false) => renderToStaticMarkup(createElement(MarkdownContent, { text, streaming, allowFontColor }))
 
 describe('聊天 Markdown 渲染边界', () => {
   it('启用 GFM 与聊天换行，但不把 HTML、危险链接或远程图片作为活动内容插入', () => {
@@ -23,6 +23,29 @@ describe('聊天 Markdown 渲染边界', () => {
     expect(html).not.toMatch(/<(?:img|script)\b|href="(?:javascript|file):/)
     expect(html).toContain('&lt;img')
     expect(html).toContain('&lt;script&gt;')
+  })
+  it('在回复正文中按标签指定的颜色上色，并保留内部 Markdown', () => {
+    const text = '<font color="#FFF0CB">身体 **发热**</font>，<FONT COLOR=\'#abc\'>脸也红了</FONT>。'
+    expect(render(text, false, true)).toContain('<span class="reply-font-color" style="color:#FFF0CB">身体 <strong>发热</strong></span>，<span class="reply-font-color" style="color:#abc">脸也红了</span>。')
+    expect(render(text)).toContain('&lt;font color=')
+  })
+  it('颜色模式下不渲染其他 HTML、额外属性、非法色值或代码中的标签', () => {
+    const html = render([
+      '<span style="color:red">红</span> <font color="#ABC" onclick="noop()">额外属性</font> <font color="red;display:none">非法色值</font>', '',
+      '`<font color="#ABC">代码</font>`', '', '<img src="https://images.example/track.png">', '', '<script>noop()</script>',
+    ].join('\n'), false, true)
+    expect(html).not.toMatch(/<(?:span|font|img|script)\b/)
+    expect(html).toContain('&lt;span')
+    expect(html).toContain('额外属性&lt;/font&gt;')
+    expect(html).toContain('非法色值&lt;/font&gt;')
+    expect(html).toContain('<code>&lt;font')
+    expect(html).toContain('&lt;img')
+    expect(html).toContain('&lt;script&gt;')
+  })
+  it('流式回复仅在标签闭合后上色，不给后续正文着色', () => {
+    const partial = '<font color="#FFF0CB">身体'
+    expect(render(partial, true, true)).toContain('&lt;font color=')
+    expect(render(`${partial}</font>恢复正常颜色`, true, true)).toContain('<span class="reply-font-color" style="color:#FFF0CB">身体</span>恢复正常颜色')
   })
   it.each(['javascript:alert(1)', 'data:text/html,<script>1</script>', 'file:///C:/secret.txt', 'mailto:user@example.com', 'ftp://example.com/file', '/local-path', '#anchor'])('外链边界拒绝 %s', (url) => {
     expect(externalHttpUrl(url)).toBeUndefined()

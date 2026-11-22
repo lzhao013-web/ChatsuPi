@@ -718,6 +718,7 @@ button:disabled { cursor: default; opacity: .45; }
 [data-emphasis='soft-roman'] :is(.from-assistant, .typography-preview) .message-text em:not(.dialogue-text em) { font-style: normal; color: var(--action-foreground); font-size: .97em; }
 [data-emphasis='soft-kai'] :is(.from-assistant, .typography-preview) .message-text em:not(.dialogue-text em) { font-family: var(--font-character); font-style: normal; color: var(--action-foreground); font-size: .98em; }
 [data-emphasis='italic'] :is(.from-assistant, .typography-preview) .message-text em:not(.dialogue-text em) { font-style: italic; color: var(--action-foreground); }
+.from-assistant .markdown-body.message-text .reply-font-color :is(.dialogue-text, em) { color: inherit; }
 .session-workspace[data-reading-width='compact'] .from-user, .session-workspace[data-reading-width='balanced'] .from-user { max-width: min(82%, 720px); }
 .message-date-divider { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 6px 0 4px; color: var(--muted-foreground); font-size: 11.5px; letter-spacing: .06em; font-variant-numeric: tabular-nums; user-select: none; }
 .message-date-divider::before, .message-date-divider::after { content: ''; height: 1px; width: 48px; background: linear-gradient(90deg, transparent, var(--divider-line), transparent); }
