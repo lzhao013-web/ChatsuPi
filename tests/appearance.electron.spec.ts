@@ -1,6 +1,6 @@
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { createServer } from 'node:http'
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -42,8 +42,14 @@ async function create(name: string, preset = '') {
 async function decoded(selector: string) {
   await expect.poll(() => page.locator(selector).evaluateAll((images) => images.length > 0 && images.every((image) => image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0))).toBe(true)
 }
-async function pick(label: string, path: string) {
+async function selectImage(label: string, path: string) {
   await page.getByRole('group', { name: label, exact: true }).locator('input[type="file"]').setInputFiles(path)
+  return page.getByRole('dialog', { name: `编辑${label}`, exact: true })
+}
+async function pick(label: string, path: string) {
+  const editor = await selectImage(label, path)
+  await editor.getByRole('button', { name: '使用原图', exact: true }).click()
+  await expect(editor).toHaveCount(0)
 }
 async function importFile(path: string) {
   return page.evaluate((bytes) => window.chatsupiImages.importImage(new Uint8Array(bytes)), [...await readFile(path)])
@@ -174,6 +180,62 @@ test('无角色模块也能设置背景和头像，封面入口移除，图片�
   await page.getByRole('button', { name: '移除应用背景', exact: true }).click()
   await page.getByRole('button', { name: '保存全局设置', exact: true }).click()
   await expect(page.locator('.workspace')).not.toHaveClass(/has-background/)
+})
+
+test('选择图片后可拖动、缩放和裁剪，取消重新选择时不写入素材或替换头像', async () => {
+  const splitImage = join(sources, 'split.png')
+  const encoded = await page.evaluate(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 1200; canvas.height = 600
+    const ctx = canvas.getContext('2d')!
+    ctx.fillStyle = '#f00'; ctx.fillRect(0, 0, 600, 600)
+    ctx.fillStyle = '#00f'; ctx.fillRect(600, 0, 600, 600)
+    return canvas.toDataURL('image/png').split(',')[1]
+  })
+  await writeFile(splitImage, Buffer.from(encoded, 'base64'))
+  await openEntitySettings(page)
+  await page.getByRole('tab', { name: '基本信息', exact: true }).click()
+  const editor = await selectImage('实体头像', splitImage)
+  const zoom = editor.getByRole('slider', { name: '缩放', exact: true })
+  await zoom.fill('2')
+  await expect(zoom).toHaveAttribute('aria-valuetext', '200%')
+  const cropBox = await editor.getByRole('group', { name: '裁剪框', exact: true }).boundingBox()
+  expect(cropBox).not.toBeNull()
+  const { x, y, width, height } = cropBox!
+  await page.mouse.move(x + width / 2, y + height / 2)
+  await page.mouse.down()
+  await page.mouse.move(x + width, y + height / 2, { steps: 6 })
+  await page.mouse.up()
+  await captureWindow(app, test.info().outputPath('image-crop-editor.png'))
+  await editor.getByRole('button', { name: '应用裁剪', exact: true }).click()
+  await expect(editor).toHaveCount(0)
+
+  const preview = page.getByRole('img', { name: '实体头像预览', exact: true })
+  await expect.poll(() => preview.evaluate((img: HTMLImageElement) => [img.naturalWidth, img.naturalHeight])).toEqual([300, 300])
+  const centerColor = await preview.evaluate(async (img: HTMLImageElement) => {
+    const imported = new Image()
+    imported.crossOrigin = 'anonymous'
+    imported.src = img.src
+    await imported.decode()
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 1
+    const ctx = canvas.getContext('2d')!
+    ctx.drawImage(imported, 150, 150, 1, 1, 0, 0, 1, 1)
+    return [...ctx.getImageData(0, 0, 1, 1).data]
+  })
+  expect(centerColor).toEqual([255, 0, 0, 255])
+  const croppedSrc = await preview.getAttribute('src')
+  const assets = join(profile, 'data', 'assets', 'images')
+  const before = await readdir(assets)
+  await selectImage('实体头像', files.avatar)
+  await expect(editor.getByRole('button', { name: '使用原图', exact: true })).toBeEnabled()
+  await page.keyboard.press('Escape')
+  await expect(editor).toHaveCount(0)
+  await expect(preview).toHaveAttribute('src', croppedSrc!)
+  expect(await readdir(assets)).toEqual(before)
+
+  await page.getByRole('button', { name: '保存实体', exact: true }).click()
+  await expect(page.locator('.chat-header .avatar img')).toHaveAttribute('src', croppedSrc!)
 })
 
 test('旧预设不再编辑、显示或复制外观，保留已有实体头像和图片文件', async () => {
@@ -357,25 +419,44 @@ test('背景模糊与遮罩独立保存，实体可关闭模糊或恢复跟随�
   const globalBlur = page.getByRole('slider', { name: '背景模糊强度', exact: true })
   await expect(globalBlur).toHaveAttribute('aria-valuetext', '自动 · 4.16 px')
   await globalBlur.press('End')
+  const globalPreview = page.getByRole('img', { name: '应用背景预览', exact: true })
+  await expect(globalPreview).toHaveCSS('filter', 'blur(20px)')
+  expect(await imageFilter()).toBe('none')
   await save('保存全局设置')
   await expect.poll(imageFilter).toBe('blur(20px)')
 
   await openGlobal()
   const globalWash = page.locator('label').filter({ hasText: '背景遮罩浓度' }).locator('input[type="range"]')
+  const overlay = (label: string) => page.getByRole('img', { name: label, exact: true })
+    .evaluate((image) => getComputedStyle(image.parentElement!, '::after').backgroundImage)
+  const savedWash = await overlay('应用背景预览')
   await globalWash.press('Home')
+  const transparentWash = await overlay('应用背景预览')
+  expect(transparentWash).toContain('rgba(253, 249, 240, 0)')
+  expect(transparentWash).not.toBe(savedWash)
+  expect(await workspace.evaluate((el) => getComputedStyle(el, '::after').backgroundImage)).toBe(savedWash)
   await save('保存全局设置')
   await expect.poll(imageFilter).toBe('blur(20px)')
   expect((await load()).global.appearance).toMatchObject({ backgroundWash: 0, backgroundBlur: 20 })
   await expect(page.getByRole('navigation', { name: '实体和会话' })).toHaveCSS('backdrop-filter', 'blur(14px) saturate(1.08)')
 
   await openEntity()
+  const entityPreview = page.getByRole('img', { name: '实体氛围背景预览', exact: true })
+  const inherited = (await load()).global.appearance!.background
+  await expect(entityPreview).toHaveAttribute('src', `chatsupi-image://local/${inherited}.png`)
+  await expect(entityPreview).toHaveCSS('filter', 'blur(20px)')
+  expect(await overlay('实体氛围背景预览')).toBe(transparentWash)
   await pick('实体氛围背景', files.cover)
+  await expect(entityPreview).not.toHaveAttribute('src', `chatsupi-image://local/${inherited}.png`)
   await decoded('img[alt="实体氛围背景预览"]')
   const entityBlur = page.getByRole('slider', { name: '此实体背景模糊强度', exact: true })
   await expect(entityBlur).toHaveAttribute('aria-valuetext', '跟随全局 · 20 px')
   const entityWash = page.locator('label').filter({ hasText: '此实体背景遮罩浓度' }).locator('input[type="range"]')
   await entityWash.fill('40')
   await entityBlur.press('Home')
+  await expect(entityPreview).toHaveCSS('filter', 'blur(0px)')
+  expect(await overlay('实体氛围背景预览')).not.toBe(transparentWash)
+  expect(await imageFilter()).toBe('blur(20px)')
   await save('保存实体')
   await expect.poll(imageFilter).toBe('blur(0px)')
 
@@ -425,6 +506,8 @@ test('暗色背景在浅色主题下自动切换暗幕与亮字，正文柔晕�
   await page.getByRole('button', { name: '外观', exact: true }).click()
   await pick('应用背景', darkBackgroundPath)
   await decoded('img[alt="应用背景预览"]')
+  await expect.poll(() => page.getByRole('img', { name: '应用背景预览', exact: true })
+    .evaluate((image) => getComputedStyle(image.parentElement!, '::after').backgroundImage)).toContain('rgba(20, 17, 15,')
   const globalWash = page.locator('label').filter({ hasText: '背景遮罩浓度' }).locator('input[type="range"]')
   await globalWash.fill('28')
   await page.getByRole('button', { name: '保存全局设置', exact: true }).click()

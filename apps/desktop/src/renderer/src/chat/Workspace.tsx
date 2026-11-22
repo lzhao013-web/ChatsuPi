@@ -6,6 +6,7 @@ import { withSessionThinkingOverride } from '@chatsupi/core/configuration'
 import type { SessionThinkingLevel } from '@chatsupi/core/model'
 import { Button } from '../components/ui/button'
 import { useConfirm } from '../components/ui/confirm-dialog'
+import { useMediaQuery } from '../lib/use-media-query'
 import { App as ProbeApp } from '../App'
 import { useChat } from './useChat'
 import { EntityEditor } from './EntityEditor'
@@ -33,7 +34,7 @@ import { QuickNotePopover } from './QuickNotePopover'
 import { MarkdownContent } from './MarkdownContent'
 import { MessageFooter } from './MessageFooter'
 import { EntityAvatar, PortraitSidebar, imageUrl, useBackgroundTone } from './Appearance'
-import { formatDateDivider, localDateKey, resolveBackgroundEffects, resolveEffectiveTheme, resolveWorkspaceBackgroundTone, typographyStyleVariables } from './appearance-styles'
+import { backgroundEffectStyle, formatDateDivider, localDateKey, resolveBackgroundEffects, resolveEffectiveTheme, resolveWorkspaceBackgroundTone, typographyStyleVariables } from './appearance-styles'
 import { conversationRows, runStatusNames as statusNames } from './transcript'
 
 type Editor = { kind: 'input-preview'; intent: RunIntent } | { kind: 'create' } | { kind: 'presets' } | { kind: 'entity'; entity: Entity } | { kind: 'global'; initialPage?: SettingsPage; showModelConnection?: boolean } | { kind: 'session-settings' } |
@@ -41,18 +42,6 @@ type Editor = { kind: 'input-preview'; intent: RunIntent } | { kind: 'create' } 
   { kind: 'custom'; session: Session; entry: CustomEntry | null; initialMode: ModuleMode } | { kind: 'include'; session: Session; instance: ModuleInstance } | { kind: 'variable'; session: Session; binding: VariableBinding } | { kind: 'delete'; target: DeleteTarget }
 
 type Drawer = 'navigation' | 'context' | 'portrait'
-
-function useDrawerBreakpoint(query: string) {
-  const [matches, setMatches] = useState(() => matchMedia(query).matches)
-  useLayoutEffect(() => {
-    const media = matchMedia(query)
-    const update = () => setMatches(media.matches)
-    media.addEventListener('change', update)
-    update()
-    return () => media.removeEventListener('change', update)
-  }, [query])
-  return matches
-}
 
 function drawerTabStops(panel: HTMLElement): HTMLElement[] {
   return [...panel.querySelectorAll<HTMLElement>('button, input, select, summary, [tabindex]')].filter((item) =>
@@ -112,9 +101,9 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
   const [atBottom, setAtBottom] = useState(true)
   const zenSnapshot = useRef<{ nav: boolean; context: boolean; portrait: boolean } | null>(null)
   const composerRef = useRef<HTMLTextAreaElement>(null)
-  const narrowNavigation = useDrawerBreakpoint('(max-width: 759px)')
-  const narrowContext = useDrawerBreakpoint('(max-width: 1199px)')
-  const prefersDark = useDrawerBreakpoint('(prefers-color-scheme: dark)')
+  const narrowNavigation = useMediaQuery('(max-width: 759px)')
+  const narrowContext = useMediaQuery('(max-width: 1199px)')
+  const prefersDark = useMediaQuery('(prefers-color-scheme: dark)')
   const effectiveTheme = resolveEffectiveTheme(state?.global.appearance?.theme, prefersDark)
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = effectiveTheme
@@ -417,8 +406,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
   const workspaceStyle = background
     ? ({
         '--workspace-image': `url("${imageUrl(background)}")`,
-        '--image-wash-alpha': String(backgroundEffects.wash),
-        '--image-blur-radius': `${backgroundEffects.blur}px`,
+        ...backgroundEffectStyle(backgroundEffects),
       } as CSSProperties)
     : undefined
   return <div className={`workspace ${background ? 'has-background' : ''}`} data-bg-tone={background ? backgroundTone : undefined} style={workspaceStyle}>

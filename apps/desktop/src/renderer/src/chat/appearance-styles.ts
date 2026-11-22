@@ -11,14 +11,19 @@ import {
 } from '@chatsupi/core/appearance'
 
 export type BackgroundTone = 'light' | 'dark'
+export type BackgroundEffects = { wash: number; blur: number }
 
 export const backgroundDarkLuminanceThreshold = 138
 export const defaultBackgroundWash = 0.64
 
-export function resolveBackgroundEffects(global?: GlobalAppearance, entity?: EntityAppearance): { wash: number; blur: number } {
+export function resolveBackgroundEffects(global?: GlobalAppearance, entity?: EntityAppearance): BackgroundEffects {
   const override = entity?.background ? entity : undefined
   const wash = override?.backgroundWash ?? global?.backgroundWash ?? defaultBackgroundWash
   return { wash, blur: override?.backgroundBlur ?? global?.backgroundBlur ?? 6.5 * wash }
+}
+
+export function backgroundEffectStyle({ wash, blur }: BackgroundEffects): CSSProperties {
+  return { '--image-wash-alpha': String(wash), '--image-blur-radius': `${blur}px` } as CSSProperties
 }
 
 export function resolveEffectiveTheme(theme: ThemeMode | undefined, prefersDark: boolean): 'light' | 'dark' {

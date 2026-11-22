@@ -20,7 +20,6 @@ export function EntityEditor({ entity, state, save, close }: {
   const [name, setName] = useState(entity.name)
   const [instances, setInstances] = useState<ModuleInstance[]>(structuredClone(entity.instances))
   const [appearance, setAppearance] = useState(entity.appearance ?? { avatar: null, cover: null })
-  const [importing, setImporting] = useState(false)
   const [presetName, setPresetName] = useState(entity.name)
   const [presetDescription, setPresetDescription] = useState('')
   const [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false)
@@ -37,7 +36,7 @@ export function EntityEditor({ entity, state, save, close }: {
 
   const appearanceChanged = JSON.stringify(appearance) !== JSON.stringify(entity.appearance ?? { avatar: null, cover: null })
   const dirty = name !== entity.name || JSON.stringify(instances) !== JSON.stringify(entity.instances) || appearanceChanged
-  const disabled = busy || importing
+  const disabled = busy
   const nameInvalid = validateName && !name.trim()
   const editing = view === 'basic' || view === 'modules'
 
@@ -170,7 +169,7 @@ export function EntityEditor({ entity, state, save, close }: {
             </div>
           </div>
           <EntityAppearanceEditor value={appearance} saved={entity.appearance} globalAppearance={state.global.appearance}
-            change={setAppearance} importing={setImporting} />
+            change={setAppearance} />
         </section>
         {view === 'save-preset' && <section className="module-editor-basic" aria-label="另存为预设">
           <p className="hint mb-4">只复制已保存的模块组合与配置，不包含头像、会话设置、消息、上下文覆盖或工具授权。</p>

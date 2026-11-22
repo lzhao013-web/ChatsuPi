@@ -71,7 +71,6 @@
   --scrollbar-thumb-active: #63594b;
   --glass-filter: blur(18px) saturate(1.08);
   --glass-highlight: rgb(255 253 249 / .82);
-  --image-wash-rgb: 253 249 240;
   --shadow-rgb: 92 72 42;
   --backdrop: rgb(54 47 40 / .3);
   --danger: #a0352e;
@@ -153,7 +152,6 @@
   --scrollbar-thumb-hover: #675a4d;
   --scrollbar-thumb-active: #7f7061;
   --glass-highlight: rgb(255 239 214 / .06);
-  --image-wash-rgb: 22 19 16;
   --shadow-rgb: 0 0 0;
   --backdrop: rgb(10 8 6 / .62);
   --danger: #e47d74;
@@ -403,10 +401,20 @@ button:disabled { cursor: default; opacity: .45; }
     radial-gradient(ellipse 60% 95% at 110% 95%, var(--background-shade), transparent 70%),
     linear-gradient(135deg, var(--background), var(--background-tint));
 }
+:is(.workspace.has-background, .background-preview) {
+  --image-wash-rgb: 253 249 240;
+  --image-bleed: calc(14 * var(--image-blur-radius) / 6.5);
+  /* 周边与阅读区浓度在 0% 和 100% 汇合，保证滑块两端的语义一致。 */
+  --wash-edge-alpha: calc(var(--image-wash-alpha) * (.55 + .45 * var(--image-wash-alpha)));
+  --wash-mid-alpha: calc(var(--image-wash-alpha) + .24 * var(--image-wash-alpha) * (1 - var(--image-wash-alpha)));
+  --wash-focus-alpha: calc(var(--image-wash-alpha) + .62 * var(--image-wash-alpha) * (1 - var(--image-wash-alpha)));
+  --image-wash-gradient: radial-gradient(ellipse 72% 96% at 46% 48%,
+    rgb(var(--image-wash-rgb) / var(--wash-focus-alpha)),
+    rgb(var(--image-wash-rgb) / var(--wash-mid-alpha)) 60%,
+    rgb(var(--image-wash-rgb) / var(--wash-edge-alpha)));
+}
+:is(.workspace.has-background, .background-preview)[data-bg-tone='dark'] { --image-wash-rgb: 20 17 15; }
 @media (prefers-reduced-transparency: no-preference) {
-  .workspace.has-background[data-bg-tone='dark'] {
-    --image-wash-rgb: 20 17 15;
-  }
   .workspace.has-background[data-bg-tone='dark'] > .workspace-body {
     color-scheme: dark;
     --foreground: #efe8dc;
@@ -455,7 +463,6 @@ button:disabled { cursor: default; opacity: .45; }
     --scrollbar-thumb-hover: #726456;
     --scrollbar-thumb-active: #8a7a69;
     --glass-highlight: rgb(255 239 214 / .07);
-    --image-wash-rgb: 20 17 15;
     --shadow-rgb: 0 0 0;
     --backdrop: rgb(10 8 6 / .62);
     --danger: #e9867d;
@@ -488,20 +495,13 @@ button:disabled { cursor: default; opacity: .45; }
   .workspace.has-background[data-bg-tone='dark'] > .workspace-body .avatar[data-tone='3'] { --avatar-bg: #382524; --avatar-fg: #e1b0ac; }
   .workspace.has-background[data-bg-tone='dark'] > .workspace-body .avatar[data-tone='4'] { --avatar-bg: #232d35; --avatar-fg: #afc6d8; }
   .workspace.has-background::before {
-    inset: calc(-14 * var(--image-blur-radius) / 6.5);
+    inset: calc(-1 * var(--image-bleed));
     background: var(--workspace-image) center / cover no-repeat;
     filter: blur(var(--image-blur-radius));
   }
   .workspace.has-background::after {
     content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
-    /* 周边与阅读区浓度在 0% 和 100% 汇合，保证滑块两端的语义一致。 */
-    --wash-edge-alpha: calc(var(--image-wash-alpha) * (.55 + .45 * var(--image-wash-alpha)));
-    --wash-mid-alpha: calc(var(--image-wash-alpha) + .24 * var(--image-wash-alpha) * (1 - var(--image-wash-alpha)));
-    --wash-focus-alpha: calc(var(--image-wash-alpha) + .62 * var(--image-wash-alpha) * (1 - var(--image-wash-alpha)));
-    background: radial-gradient(ellipse 72% 96% at 46% 48%,
-      rgb(var(--image-wash-rgb) / var(--wash-focus-alpha)),
-      rgb(var(--image-wash-rgb) / var(--wash-mid-alpha)) 60%,
-      rgb(var(--image-wash-rgb) / var(--wash-edge-alpha)));
+    background: var(--image-wash-gradient);
   }
   /* 3C：通体连贯顶部柔幕，横向覆盖侧栏与聊天顶栏，消除交界处明暗切线。 */
   .workspace.has-background > .workspace-body::before {
@@ -630,10 +630,23 @@ button:disabled { cursor: default; opacity: .45; }
 .entity-appearance-group { display: flex; flex-direction: column; gap: 8px; }
 .entity-appearance-divider { height: 1px; background: var(--border); }
 .image-picker { display: flex; flex: 1; flex-direction: column; gap: 10px; min-width: min(160px, 100%); }
-.image-picker-preview { display: block; width: 100%; max-height: 170px; aspect-ratio: 16 / 7; object-fit: cover; border: 1px solid var(--border); border-radius: 12px; }
+.background-preview { position: relative; isolation: isolate; overflow: hidden; width: 100%; max-height: 170px; aspect-ratio: 16 / 7; border: 1px solid var(--border); border-radius: 12px; background: rgb(var(--image-wash-rgb)); }
+.background-preview > img {
+  position: absolute; inset: calc(-1 * var(--image-bleed));
+  width: calc(100% + 2 * var(--image-bleed)); height: calc(100% + 2 * var(--image-bleed)); max-width: none;
+  object-fit: cover; filter: blur(var(--image-blur-radius));
+}
+.background-preview:has(> img)::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: var(--image-wash-gradient); }
+.background-preview > .image-unavailable { position: absolute; inset: 0; }
+.image-picker-preview { display: block; object-fit: cover; border: 1px solid var(--border); border-radius: 12px; }
 .image-picker-preview.is-avatar { width: 72px; height: 72px; aspect-ratio: 1; }
 .image-picker-preview.is-portrait { width: 96px; height: 128px; aspect-ratio: 3 / 4; object-position: center 18%; }
 .image-unavailable { display: grid; place-items: center; color: var(--danger); background: var(--danger-soft); font-size: 12px; }
+.image-crop-editor { display: grid; gap: 12px; }
+.image-crop-stage { position: relative; height: clamp(150px, 48dvh, 360px); overflow: hidden; border-radius: 12px; background: #1e1a16; }
+.image-crop-stage .reactEasyCrop_CropArea { border-color: rgb(255 248 232 / .75); }
+.image-crop-stage .reactEasyCrop_CropArea:focus-visible { outline: 2px solid #ffe2a6; outline-offset: -2px; }
+.image-crop-dialog .error-box { margin-top: 12px; }
 .session-list { margin: 3px 0 0 12px; padding-left: 10px; border-left: 1px solid var(--border); }
 .session-row { display: flex; align-items: center; position: relative; margin: 2px 0; border-radius: 7px; color: var(--muted-foreground); }
 .session-row.selected { background: var(--primary-soft); color: var(--selection-foreground); font-weight: 500; box-shadow: inset 3px 0 0 var(--brand-gold-deep), 0 1px 4px rgb(var(--shadow-rgb) / .05); }

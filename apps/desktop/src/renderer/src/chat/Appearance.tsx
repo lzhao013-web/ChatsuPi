@@ -1,9 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
-import { ImagePlus, LoaderCircle, Maximize2, RotateCcw, Search, X } from 'lucide-react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { ImagePlus, Maximize2, RotateCcw, Search, X } from 'lucide-react'
 import {
   defaultReadingTypography,
   maxBackgroundBlur,
-  maxImageImportBytes,
   resolveReadingTypography,
   type EmphasisStyle,
   type EntityAppearance,
@@ -11,12 +10,15 @@ import {
   type ReadingTypography,
   type ReadingWidth,
   type SystemFont,
+  type ThemeMode,
 } from '@chatsupi/core/appearance'
 import type { Entity } from '@chatsupi/core/chat-contracts'
 import { Button } from '../components/ui/button'
 import { Dialog } from '../components/ui/dialog'
+import { useMediaQuery } from '../lib/use-media-query'
+import { ImageCropDialog } from './ImageCropDialog'
 import { MarkdownContent } from './MarkdownContent'
-import { classifyBackgroundLuminance, defaultBackgroundWash, resolveBackgroundEffects, typographyStyleVariables, type BackgroundTone } from './appearance-styles'
+import { backgroundEffectStyle, classifyBackgroundLuminance, resolveBackgroundEffects, resolveEffectiveTheme, resolveWorkspaceBackgroundTone, typographyStyleVariables, type BackgroundEffects, type BackgroundTone } from './appearance-styles'
 
 export const imageUrl = (id: string) => `chatsupi-image://local/${id}.png`
 
@@ -57,24 +59,6 @@ export function useBackgroundTone(backgroundId: string | null): BackgroundTone |
   return resolved?.id === backgroundId ? resolved.tone : null
 }
 
-async function importBytes(file: File): Promise<Uint8Array> {
-  const bytes = new Uint8Array(await file.arrayBuffer())
-  const webp = String.fromCharCode(...bytes.subarray(0, 4)) === 'RIFF' && String.fromCharCode(...bytes.subarray(8, 12)) === 'WEBP'
-  if (!webp) return bytes
-  // nativeImage 只解码 PNG/JPEG，WebP 使用 Chromium 解码后统一传入 PNG。
-  const bitmap = await createImageBitmap(file)
-  try {
-    if (bitmap.width > 8192 || bitmap.height > 8192 || bitmap.width * bitmap.height > 32_000_000) throw new Error('图片尺寸过大，请缩小后重新选择。')
-    const scale = Math.min(1, 4096 / Math.max(bitmap.width, bitmap.height))
-    const canvas = document.createElement('canvas')
-    canvas.width = Math.max(1, Math.round(bitmap.width * scale)); canvas.height = Math.max(1, Math.round(bitmap.height * scale))
-    canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
-    const png = await new Promise<Blob>((resolve, reject) => canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error('图片转换失败，请重新选择。')), 'image/png'))
-    if (png.size > maxImageImportBytes) throw new Error('WebP 转换为 PNG 后超过 16 MiB，请缩小图片后重试。')
-    return new Uint8Array(await png.arrayBuffer())
-  } finally { bitmap.close() }
-}
-
 export function AssetImage({ id, alt, className = '', fallback = '图片不可用' }: { id: string; alt: string; className?: string; fallback?: string }) {
   const [failed, setFailed] = useState<string | null>(null)
   return failed === id
@@ -94,32 +78,41 @@ export function EntityAvatar({ entity, className = '' }: { entity: Pick<Entity, 
     ? <AssetImage id={entity.appearance!.avatar!} alt="实体头像" fallback={entity.name.slice(0, 1)} /> : entity.name.slice(0, 1)}</span>
 }
 
-export function ImagePicker({ label, value, change, importing, shape }: {
-  label: string; value: string | null; change: (value: string | null) => void; importing: (busy: boolean) => void; shape?: 'background' | 'avatar' | 'portrait'
+export function BackgroundPreview({ id, label, effects, theme }: {
+  id: string | null; label: string; effects: BackgroundEffects; theme?: ThemeMode
+}) {
+  const prefersDark = useMediaQuery('(prefers-color-scheme: dark)')
+  const detectedTone = useBackgroundTone(id)
+  const tone = resolveWorkspaceBackgroundTone(resolveEffectiveTheme(theme, prefersDark), detectedTone)
+  if (!id) return null
+  return <div className="background-preview" data-bg-tone={tone} style={backgroundEffectStyle(effects)}>
+    <AssetImage id={id} alt={label} />
+  </div>
+}
+
+export function ImagePicker({ label, value, change, shape, preview }: {
+  label: string; value: string | null; change: (value: string | null) => void; shape: 'background' | 'avatar' | 'portrait'; preview?: ReactNode
 }) {
   const input = useRef<HTMLInputElement>(null)
-  const [busy, setBusy] = useState(false), [error, setError] = useState('')
-  const previewClass = shape === 'avatar' || (!shape && label.includes('头像'))
-    ? 'is-avatar'
-    : shape === 'portrait' ? 'is-portrait' : ''
-  const choose = async (file: File | undefined) => {
-    if (!file) return
-    setBusy(true); importing(true); setError('')
-    try {
-      if (file.size > maxImageImportBytes) throw new Error('图片不能超过 16 MiB。')
-      change(await window.chatsupiImages.importImage(await importBytes(file)))
-    } catch (cause) { setError(cause instanceof Error ? cause.message : '图片导入失败') }
-    finally { setBusy(false); importing(false); if (input.current) input.current.value = '' }
-  }
+  const [file, setFile] = useState<File | null>(null)
   return <section className="image-picker" role="group" aria-label={label}>
     <strong className="text-sm">{label}</strong>
-    {value && <AssetImage id={value} alt={`${label}预览`} className={`image-picker-preview ${previewClass}`} />}
-    <input hidden ref={input} type="file" accept="image/png,image/jpeg,image/webp" aria-label={label} onChange={(event) => void choose(event.target.files?.[0])} />
+    {preview ?? (value && <AssetImage id={value} alt={`${label}预览`} className={`image-picker-preview is-${shape}`} />)}
+    <input hidden ref={input} type="file" accept="image/png,image/jpeg,image/webp" aria-label={label} onChange={(event) => {
+      const selected = event.currentTarget.files?.[0]
+      event.currentTarget.value = ''
+      if (selected) setFile(selected)
+    }} />
     <div className="flex flex-wrap items-center gap-2">
-      <Button type="button" variant="secondary" aria-label={`${value ? '更换' : '选择'}${label}`} disabled={busy} onClick={() => input.current!.click()}>{busy ? <LoaderCircle size={15} className="animate-spin" aria-hidden="true" /> : <ImagePlus size={15} aria-hidden="true" />}{busy ? '正在导入' : value ? '更换图片' : '选择图片'}</Button>
-      {value && <button type="button" className="icon-button" aria-label={`移除${label}`} disabled={busy} onClick={() => { change(null); setError('') }}><X size={16} aria-hidden="true" /></button>}
+      <Button type="button" variant="secondary" aria-label={`${value ? '更换' : '选择'}${label}`} onClick={() => input.current!.click()}>
+        <ImagePlus size={15} aria-hidden="true" />{value ? '更换图片' : '选择图片'}
+      </Button>
+      {value && <button type="button" className="icon-button" aria-label={`移除${label}`} onClick={() => change(null)}><X size={16} aria-hidden="true" /></button>}
     </div>
-    {error && <p role="alert" className="error-box">{error}</p>}
+    {file && <ImageCropDialog label={label} file={file} square={shape === 'avatar'} close={() => setFile(null)} apply={(id) => {
+      change(id)
+      setFile(null)
+    }} />}
   </section>
 }
 
@@ -135,8 +128,8 @@ export function BackgroundBlurSlider({ label, value, mode, change }: {
   </label>
 }
 
-export function EntityAppearanceEditor({ value, saved, globalAppearance, change, importing }: {
-  value: EntityAppearance; saved?: EntityAppearance; globalAppearance?: GlobalAppearance; change: (value: EntityAppearance) => void; importing: (busy: boolean) => void
+export function EntityAppearanceEditor({ value, saved, globalAppearance, change }: {
+  value: EntityAppearance; saved?: EntityAppearance; globalAppearance?: GlobalAppearance; change: (value: EntityAppearance) => void
 }) {
   const patchOptional = <K extends 'portrait' | 'background' | 'backgroundWash'>(key: K, nextValue: EntityAppearance[K]) => {
     const next: EntityAppearance = { ...value }
@@ -145,45 +138,48 @@ export function EntityAppearanceEditor({ value, saved, globalAppearance, change,
     change(next)
   }
   const hasEntityBackground = !!value.background
-  const washPercent = Math.round((value.backgroundWash ?? defaultBackgroundWash) * 100)
-  const { blur } = resolveBackgroundEffects(globalAppearance, value)
+  const effects = resolveBackgroundEffects(globalAppearance, value)
+  const washPercent = Math.round(effects.wash * 100)
   const changeBlur = (backgroundBlur: number | undefined) => {
     const next = { ...value, backgroundBlur }
     if (backgroundBlur === undefined) delete next.backgroundBlur
     change(next)
   }
   return <section className="entity-appearance" aria-label="实体外观">
-    <ImagePicker label="实体头像" shape="avatar" value={value.avatar} change={(avatar) => change({ ...value, avatar })} importing={importing} />
+    <ImagePicker label="实体头像" shape="avatar" value={value.avatar} change={(avatar) => change({ ...value, avatar })} />
     <div className="entity-appearance-divider" role="separator" />
     <div className="entity-appearance-group">
-      <ImagePicker label="实体立绘" shape="portrait" value={value.portrait ?? null} change={(portrait) => patchOptional('portrait', portrait)} importing={importing} />
+      <ImagePicker label="实体立绘" shape="portrait" value={value.portrait ?? null} change={(portrait) => patchOptional('portrait', portrait)} />
       <p className="hint">用于右侧可折叠的立绘侧景展示；未设置时顶栏不显示立绘入口。</p>
     </div>
     <div className="entity-appearance-divider" role="separator" />
     <div className="entity-appearance-group">
-      <ImagePicker label="实体氛围背景" shape="background" value={value.background ?? null} change={(background) => {
-        const next: EntityAppearance = { ...value }
-        if (background === null && saved?.background === undefined) delete next.background
-        else next.background = background
-        if (background === null) {
-          delete next.backgroundBlur
-          if (saved?.backgroundWash === undefined) delete next.backgroundWash
-          else next.backgroundWash = null
-        }
-        change(next)
-      }} importing={importing} />
-      <p className="hint">仅作用于此实体的会话，未设置时跟随全局应用背景。</p>
-      {(hasEntityBackground || value.backgroundWash !== undefined) && <label className="typography-range-field mt-1">
-        <span className="typography-range-head">
-          <span>此实体背景遮罩浓度</span>
-          <output>{value.backgroundWash != null ? `${washPercent}%` : '跟随全局'}</output>
-        </span>
-        <input type="range" min={0} max={100} step={1} value={washPercent}
-          onChange={(event) => patchOptional('backgroundWash', Number(event.target.value) / 100)} />
-        {value.backgroundWash != null && <button type="button" className="text-button self-start" onClick={() => patchOptional('backgroundWash', null)}>恢复跟随全局遮罩</button>}
-      </label>}
+      <ImagePicker label="实体氛围背景" shape="background" value={value.background ?? null}
+        preview={<BackgroundPreview id={value.background ?? globalAppearance?.background ?? null} label="实体氛围背景预览" effects={effects} theme={globalAppearance?.theme} />}
+        change={(background) => {
+          const next: EntityAppearance = { ...value }
+          if (background === null && saved?.background === undefined) delete next.background
+          else next.background = background
+          if (background === null) {
+            delete next.backgroundBlur
+            if (saved?.backgroundWash === undefined) delete next.backgroundWash
+            else next.backgroundWash = null
+          }
+          change(next)
+        }} />
+      <p className="hint">{!hasEntityBackground && globalAppearance?.background
+        ? '正在预览继承的全局应用背景。' : '仅作用于此实体的会话，未设置时跟随全局应用背景。'}</p>
       {hasEntityBackground && <>
-        <BackgroundBlurSlider label="此实体背景模糊强度" value={blur} mode={value.backgroundBlur === undefined ? '跟随全局' : undefined} change={changeBlur} />
+        <label className="typography-range-field mt-1">
+          <span className="typography-range-head">
+            <span>此实体背景遮罩浓度</span>
+            <output>{value.backgroundWash != null ? `${washPercent}%` : '跟随全局'}</output>
+          </span>
+          <input type="range" min={0} max={100} step={1} value={washPercent}
+            onChange={(event) => patchOptional('backgroundWash', Number(event.target.value) / 100)} />
+        </label>
+        {value.backgroundWash != null && <button type="button" className="text-button self-start" onClick={() => patchOptional('backgroundWash', null)}>恢复跟随全局遮罩</button>}
+        <BackgroundBlurSlider label="此实体背景模糊强度" value={effects.blur} mode={value.backgroundBlur === undefined ? '跟随全局' : undefined} change={changeBlur} />
         {value.backgroundBlur !== undefined && <button type="button" className="text-button self-start" onClick={() => changeBlur(undefined)}>恢复跟随全局模糊</button>}
       </>}
     </div>

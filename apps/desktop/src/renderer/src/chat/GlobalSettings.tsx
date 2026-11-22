@@ -8,7 +8,7 @@ import { useConfirm } from '../components/ui/confirm-dialog'
 import { Dialog } from '../components/ui/dialog'
 import { ProviderModels } from './ProviderModels'
 import { useModelOutputDefaults } from './model-output-defaults'
-import { BackgroundBlurSlider, ImagePicker, ReadingTypographyEditor } from './Appearance'
+import { BackgroundBlurSlider, BackgroundPreview, ImagePicker, ReadingTypographyEditor } from './Appearance'
 import { defaultBackgroundWash, resolveBackgroundEffects } from './appearance-styles'
 import { ModuleSettings } from './settings/ModuleSettings'
 import { firstInvalidBudgetField, RunBudgetSettings } from './settings/RunBudgetSettings'
@@ -31,7 +31,7 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
   const [keys, setKeys] = useState<Record<string, string>>({})
   const changeKey = (id: string, key: string) => setKeys((current) => ({ ...current, [id]: key }))
   const [moduleDirty, setModuleDirty] = useState(false)
-  const [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState(''), [importing, setImporting] = useState(false)
+  const [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('')
   const modulePages = state.modules.flatMap((module) => module.globalSettings ? [{ id: `module:${module.moduleId}` as const, ...module.globalSettings }] : [])
   const current = [...applicationPages, ...modulePages].find((item) => item.id === page)!
   const modulePage = modulePages.find((item) => item.id === page)
@@ -55,7 +55,7 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
     return false
   }
   const cancel = async () => {
-    if (busy || importing) return
+    if (busy) return
     if ((!dirty && !moduleDirty) || await ask({
       title: '放弃未保存的修改？',
       description: '全局设置尚有未保存的修改，关闭后将不会保留。',
@@ -102,18 +102,18 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
           <h3>应用</h3>
           {applicationPages.map(({ id, label, icon: Icon }) => {
             const hasChanges = pageDirty(id)
-            return <button type="button" key={id} disabled={busy || importing} aria-current={page === id ? 'page' : undefined} title={hasChanges ? `${label}（有未保存修改）` : label} onClick={() => void navigate(id)}><Icon size={16} aria-hidden="true" />{label}{hasChanges && <span className="settings-nav-dot" aria-hidden="true" />}</button>
+            return <button type="button" key={id} disabled={busy} aria-current={page === id ? 'page' : undefined} title={hasChanges ? `${label}（有未保存修改）` : label} onClick={() => void navigate(id)}><Icon size={16} aria-hidden="true" />{label}{hasChanges && <span className="settings-nav-dot" aria-hidden="true" />}</button>
           })}
         </div>
         {!!modulePages.length && <div className="settings-nav-group" role="group" aria-label="模块设置">
           <h3>模块</h3>
           {modulePages.map(({ id, label }) => {
             const hasChanges = pageDirty(id)
-            return <button type="button" key={id} disabled={busy || importing} aria-current={page === id ? 'page' : undefined} title={hasChanges ? `${label}（有未保存修改）` : label} onClick={() => void navigate(id)}><Package size={16} aria-hidden="true" />{label}{hasChanges && <span className="settings-nav-dot" aria-hidden="true" />}</button>
+            return <button type="button" key={id} disabled={busy} aria-current={page === id ? 'page' : undefined} title={hasChanges ? `${label}（有未保存修改）` : label} onClick={() => void navigate(id)}><Package size={16} aria-hidden="true" />{label}{hasChanges && <span className="settings-nav-dot" aria-hidden="true" />}</button>
           })}
         </div>}
       </nav>
-      <fieldset disabled={busy || importing} className="settings-workspace" aria-busy={busy || importing}>
+      <fieldset disabled={busy} className="settings-workspace" aria-busy={busy}>
         <header className="settings-page-header"><div><h3>{current.label}</h3><p>{current.description}</p></div><span className="settings-tag">全局</span></header>
         {error && <p role="alert" className="error-box settings-feedback">{error}</p>}
         {notice && <p role="status" className="settings-notice settings-feedback">{notice}</p>}
@@ -132,8 +132,9 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
               if (next.backgroundBlur === undefined) delete next.backgroundBlur
               setConfig({ ...config, appearance: next })
             }
-            const { wash, blur } = resolveBackgroundEffects(config.appearance)
-            const washPercent = Math.round(wash * 100)
+            const effects = resolveBackgroundEffects(config.appearance)
+            const washPercent = Math.round(effects.wash * 100)
+            const backgroundId = config.appearance?.background ?? null
             return <>
               <section className="settings-section" aria-label="配色主题">
                 <h4>配色主题</h4>
@@ -149,7 +150,8 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
                 </div>
               </section>
               <section className="settings-section" aria-label="全局应用背景">
-                <ImagePicker label="应用背景" shape="background" value={config.appearance?.background ?? null} change={(background) => patchAppearance({ background })} importing={setImporting} />
+                <ImagePicker label="应用背景" shape="background" value={backgroundId} change={(background) => patchAppearance({ background })}
+                  preview={<BackgroundPreview id={backgroundId} label="应用背景预览" effects={effects} theme={config.appearance?.theme} />} />
                 <div className="settings-field-grid items-start">
                   <label className="typography-range-field">
                     <span className="typography-range-head"><span>背景遮罩浓度</span><output>{washPercent}%</output></span>
@@ -157,7 +159,7 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
                       onChange={(event) => patchAppearance({ backgroundWash: Number(event.target.value) / 100 })} />
                   </label>
                   <div className="flex flex-col gap-2">
-                    <BackgroundBlurSlider label="背景模糊强度" value={blur} mode={config.appearance?.backgroundBlur === undefined ? '自动' : undefined}
+                    <BackgroundBlurSlider label="背景模糊强度" value={effects.blur} mode={config.appearance?.backgroundBlur === undefined ? '自动' : undefined}
                       change={(backgroundBlur) => patchAppearance({ backgroundBlur })} />
                     {config.appearance?.backgroundBlur !== undefined && <button type="button" className="text-button self-start" onClick={() => patchAppearance({ backgroundBlur: undefined })}>恢复自动模糊</button>}
                   </div>
@@ -171,7 +173,7 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
           {modulePage && <ModuleSettings definition={modulePage} state={state} config={config} change={setConfig} save={save} act={act} markDirty={setModuleDirty} />}
         </div>
         <footer className="settings-footer">
-          <p className="settings-save-state">{busy ? '正在处理…' : importing ? '正在导入图片…' : independent ? moduleDirty ? '凭据尚未保存' : '凭据独立保存' : dirty ? '有未保存的修改' : '修改后保存生效'}{independent && dirty && <span>其他页面仍有未保存的修改</span>}</p>
+          <p className="settings-save-state">{busy ? '正在处理…' : independent ? moduleDirty ? '凭据尚未保存' : '凭据独立保存' : dirty ? '有未保存的修改' : '修改后保存生效'}{independent && dirty && <span>其他页面仍有未保存的修改</span>}</p>
           <div className="settings-footer-actions">{independent ? <Button type="button" variant="secondary" onClick={() => void cancel()}>关闭</Button> : <>
             <Button type="button" variant="secondary" onClick={() => void cancel()}>取消</Button>
             <Button type="button" variant="secondary" onClick={() => void submit(false)}>保存并继续</Button>
