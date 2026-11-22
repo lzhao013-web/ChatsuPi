@@ -55,7 +55,6 @@ export interface MessageEntry {
 }
 export interface CustomEntry {
   id: string; source: { kind: 'custom' }; name: string; text: string; enabled: boolean; mode: ModuleMode; template: boolean
-  quickNote?: boolean
 }
 export type ContextEntry = ModuleEntry | MessageEntry | CustomEntry
 export interface SessionContext {
@@ -190,8 +189,8 @@ export const chatCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('entry.move'), ...sessionTarget, entryId: id, direction: z.enum(['up', 'down']) }).strict(),
   z.object({ type: z.literal('entry.state'), ...sessionTarget, entryId: id, enabled: z.boolean() }).strict(),
   z.object({ type: z.literal('entry.reset'), ...sessionTarget, entryId: id, field: z.enum(['content', 'placement', 'participation', 'template']) }).strict(),
-  z.object({ type: z.literal('custom.create'), ...sessionTarget, name, text, enabled: z.boolean(), mode: moduleModeSchema, template: z.boolean().optional(), quickNote: z.boolean().optional() }).strict(),
-  z.object({ type: z.literal('custom.save'), ...sessionTarget, entryId: id, name, text, enabled: z.boolean(), mode: moduleModeSchema, template: z.boolean().optional(), quickNote: z.boolean().optional() }).strict(),
+  z.object({ type: z.literal('custom.create'), ...sessionTarget, name, text, enabled: z.boolean(), mode: moduleModeSchema, template: z.boolean().optional() }).strict(),
+  z.object({ type: z.literal('custom.save'), ...sessionTarget, entryId: id, name, text, enabled: z.boolean(), mode: moduleModeSchema, template: z.boolean().optional() }).strict(),
   z.object({ type: z.literal('custom.delete'), ...sessionTarget, entryId: id }).strict(),
   z.object({ type: z.literal('message.save'), ...sessionTarget, messageId: id, text, role: z.enum(['user', 'assistant', 'system']), enabled: z.boolean() }).strict(),
   z.object({ type: z.literal('message.insert'), ...sessionTarget, text, role: z.enum(['user', 'assistant']) }).strict(),

@@ -30,7 +30,6 @@ import { ContextUsage } from './ContextUsage'
 import { ContextPreviewDialog } from './ContextPreviewDialog'
 import { ComposerModelPicker } from './ComposerModelPicker'
 import { ComposerNotices } from './ComposerNotices'
-import { QuickNotePopover } from './QuickNotePopover'
 import { MarkdownContent } from './MarkdownContent'
 import { MessageFooter } from './MessageFooter'
 import { EntityAvatar, PortraitSidebar, imageUrl, useBackgroundTone } from './Appearance'
@@ -632,7 +631,6 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
             <div className="composer-toolbar">
               <div className="composer-status">
                 <ContextUsage key={`usage-${session.id}`} state={state} hasDraft={hasDraft} openPreview={() => openPreview()} />
-                <QuickNotePopover session={session} save={perform} openContext={() => { setContextOpen(true); setPortraitOpen(false) }} busy={busy} disabled={!!active} />
                 <ComposerNotices key={`notices-${session.id}`} modelBlocked={!canConnect} thinkingIssue={thinkingIssue}
                   canResetThinking={state.sessionThinking?.sessionOverride !== null && state.sessionThinking?.sessionOverride !== undefined}
                   blockerId={modelBlockerId} tools={state.tools}

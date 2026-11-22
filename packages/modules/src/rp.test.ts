@@ -199,23 +199,24 @@ describe('实际 RP 模块与初始化', () => {
     expect(() => broken.initialize()).toThrow('未知模板变量')
     expect(broken.session.messages).toHaveLength(0)
   })
-  it('场景便签作为带标记的普通自定义历史注入持久化，不伪装成原生 system', () => {
+  it('旧场景便签仍以普通会话资料按原位置注入，可以继续编辑正文', () => {
     const { entity, session, registry, compile, initialize } = setup()
     initialize()
     updateContext(session, entity, registry, {
       type: 'custom.create', sessionId: session.id, version: session.version,
-      name: '场景便签', text: '提醒：保持 {{char}} 与 {{user}} 的雨夜氛围。', enabled: true,
-      mode: { kind: 'history', position: { kind: 'depth', depth: 1 }, role: 'user' }, template: true, quickNote: true,
+      name: '雨夜氛围', text: '提醒：保持 {{char}} 与 {{user}} 的雨夜氛围。', enabled: true,
+      mode: { kind: 'history', position: { kind: 'depth', depth: 1 }, role: 'user' }, template: true,
     }, () => {})
     const note = session.context.entries.find((entry) => entry.source.kind === 'custom') as CustomEntry
-    expect(note.quickNote).toBe(true)
+    const legacy = { ...note, quickNote: true }
+    session.context.entries = session.context.entries.map((entry) => entry.id === note.id ? legacy : entry)
     const compiled = compile()
     expect(compiled.messages[0].content).not.toContain('雨夜氛围')
     expect(compiled.messages.some((item) => item.role === 'user' && item.content.includes('提醒：保持 林 与 阿遥 的雨夜氛围。'))).toBe(true)
     updateContext(session, entity, registry, {
       type: 'custom.save', sessionId: session.id, version: session.version, entryId: note.id,
-      name: note.name, text: '更新便签', enabled: true, mode: note.mode, template: true,
+      name: note.name, text: '更新自定义资料', enabled: true, mode: note.mode, template: true,
     }, () => {})
-    expect((session.context.entries.find((entry) => entry.id === note.id) as CustomEntry).quickNote).toBe(true)
+    expect(compile().messages.some((item) => item.role === 'user' && item.content.includes('更新自定义资料'))).toBe(true)
   })
 })
