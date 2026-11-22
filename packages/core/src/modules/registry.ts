@@ -14,8 +14,17 @@ export interface ToolContribution {
 }
 export interface ResolvedTool extends ToolContribution { info: ToolInfo }
 import type { ModuleInstance, ModuleMode, VariableName } from '../contracts/chat'
+import type { KeywordLogic } from '../contracts/world-books'
+import type { RegexRule } from '../contracts/regex'
 
-export interface Contribution { contributionId: string; name: string; text: string; mode: ModuleMode; template: boolean }
+export interface KeywordCondition {
+  keys: string[]; secondaryKeys: string[]; logic: KeywordLogic; depth: number; caseSensitive: boolean; wholeWords: boolean
+}
+export interface Contribution {
+  contributionId: string; name: string; text: string; mode: ModuleMode; template: boolean
+  characterDefinition?: true
+  reference?: { order: number; bookId: string; entryName: string; relativeTo?: 'before' | 'after'; inactive?: 'source-disabled' | 'unsupported'; condition?: KeywordCondition }
+}
 export interface VariableContribution { name: VariableName; value: string }
 export interface InitialMessageAlternative { id: string; text: string; template: boolean }
 export interface InitialMessage {
@@ -30,11 +39,13 @@ export interface ModuleDefinition<T extends Record<string, unknown>> {
   contributeVariables?: (config: T, scope: ModuleSessionScope) => VariableContribution[]
   contributeInitialMessages?: (config: T) => InitialMessage[]
   contributeTools?: (config: T, scope: ModuleSessionScope) => ToolContribution[]
+  contributeRegexRules?: (config: T) => RegexRule[]
 }
 interface RegisteredModule extends ModuleDescriptor {
   resolve: (config: Record<string, unknown>, scope: ModuleSessionScope) => ModuleOutput
   initialMessages: (config: Record<string, unknown>) => InitialMessage[]
   tools: (config: Record<string, unknown>, scope: ModuleSessionScope) => ToolContribution[]
+  regexRules: (config: Record<string, unknown>) => RegexRule[]
 }
 
 export class ModuleRegistry {
@@ -56,6 +67,7 @@ export class ModuleRegistry {
       },
       initialMessages: (config) => definition.contributeInitialMessages?.(definition.configSchema.parse(config)) ?? [],
       tools: (config, scope) => definition.contributeTools?.(definition.configSchema.parse(config), scope) ?? [],
+      regexRules: (config) => definition.contributeRegexRules?.(definition.configSchema.parse(config)) ?? [],
     })
   }
 
@@ -81,9 +93,16 @@ export class ModuleRegistry {
     if (instance.configVersion !== definition.configVersion) throw new Error(`模块配置版本不兼容：${instance.name}`)
     return definition
   }
-  resolve(instance: ModuleInstance): ModuleOutput & { version: string } {
+  resourceField(instance: Pick<ModuleInstance, 'moduleId' | 'configVersion'>): string | undefined {
+    const definition = this.definitions.get(instance.moduleId)
+    if (definition?.configVersion !== instance.configVersion) return undefined
+    return definition.fields.find((field) => field.kind === 'world-book-picker')?.key
+  }
+  resolve(instance: ModuleInstance, selectedResources?: string[]): ModuleOutput & { version: string } {
     const definition = this.definition(instance)
-    const output = definition.resolve(instance.config, this.scope)
+    const resourceField = this.resourceField(instance)
+    const config = selectedResources !== undefined && resourceField ? { ...instance.config, [resourceField]: selectedResources } : instance.config
+    const output = definition.resolve(config, this.scope)
     if (new Set(output.contributions.map((item) => item.contributionId)).size !== output.contributions.length) throw new Error('模块贡献 ID 重复')
     return { version: definition.version, ...output }
   }
@@ -104,6 +123,10 @@ export class ModuleRegistry {
       instanceId: instance.instanceId, moduleId: instance.moduleId, moduleVersion: definition.version, configVersion: instance.configVersion,
       toolId: item.toolId, name: item.tool.name, label: item.tool.label, description: item.tool.description, parameters: item.tool.parameters,
     } }))
+  }
+
+  regexRules(instance: ModuleInstance): RegexRule[] {
+    return this.definition(instance).regexRules(instance.config)
   }
 
   validate(instances: ModuleInstance[]): void {

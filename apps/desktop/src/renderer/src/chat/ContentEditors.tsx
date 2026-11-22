@@ -258,8 +258,8 @@ export function EntryEditor({ session, entry, item, bindings, save, close }: {
         </details>}
       </div>
       <div className="context-subcard">
-        <label className="check-label"><input type="checkbox" checked={template} onChange={(event) => setTemplate(event.target.checked)} />启用名称模板</label>
-        <TemplatePreview text={text} enabled={template} participates={enabled && (session.context.instanceStates[entry.source.instanceId] ?? item.excluded !== 'instance-disabled')} bindings={bindings} />
+        <label className="check-label"><input type="checkbox" checked={template} onChange={(event) => setTemplate(event.target.checked)} />启用宏模板</label>
+        <TemplatePreview text={text} enabled={template} participates={enabled && (session.context.instanceStates[entry.source.instanceId] ?? item.excluded !== 'instance-disabled')} bindings={bindings} variables={session.context.macroVariables} />
       </div>
       <InjectionEditor session={session} mode={mode} defaultMode={item.defaultMode} change={setMode} />
     </fieldset>

@@ -19,7 +19,7 @@ export const character: ModuleDefinition<z.infer<typeof configSchema>> = {
       { key: 'opening', label: '开场白（可留空）', kind: 'textarea', template: 'initial-message' },
       { key: 'alternateOpenings', label: '备选开场白（可选）', kind: 'textarea-list', itemLabel: '备选开场白', addLabel: '添加备选开场白', maxItems: 20, template: 'initial-message' },
     ] },
-  contributeContext: (config) => [{ contributionId: 'body', name: '角色指令', template: true, mode: { kind: 'system' },
+  contributeContext: (config) => [{ contributionId: 'body', name: '角色指令', characterDefinition: true, template: true, mode: { kind: 'system' },
     text: ['角色名称：{{char}}', config.description && `身份与人设：${config.description}`, config.personality && `性格：${config.personality}`, config.background && `角色背景：${config.background}`].filter(Boolean).join('\n') }],
   contributeVariables: (config) => [{ name: 'char', value: config.name }],
   contributeInitialMessages: (config) => {

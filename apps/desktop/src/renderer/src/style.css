@@ -695,6 +695,8 @@ button:disabled { cursor: default; opacity: .45; }
 .chat-identity h2 { flex: none; max-width: 60%; font-size: 16px; line-height: 24px; }
 .chat-header-actions { display: flex; align-items: center; gap: 4px; flex: none; }
 .chat-header .icon-button { min-width: 36px; min-height: 36px; }
+.world-book-activity-trigger { position: relative; }
+.world-book-activity-badge { position: absolute; inset-block-start: 2px; inset-inline-end: 2px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: var(--brand-accent); color: var(--primary-foreground); box-shadow: 0 0 0 1.5px var(--surface-overlay), 0 1px 3px rgb(var(--shadow-rgb) / .16); font-size: 10px; font-weight: 700; line-height: 16px; font-variant-numeric: tabular-nums; text-align: center; pointer-events: none; }
 .chat-header-actions .icon-button[aria-expanded='true'], .session-more-trigger:has(+ .session-more-popover:popover-open) { background: var(--primary-soft); color: var(--primary); }
 .session-more-popover { position: fixed; position-area: block-end span-inline-start; justify-self: end; width: 176px; margin: 5px 0; }
 .chat-header .icon-button:active:not(:disabled) { background: var(--primary-soft-hover); color: var(--primary-hover); }

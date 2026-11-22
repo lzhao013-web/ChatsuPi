@@ -3,7 +3,10 @@ import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react'
 import type { VariableBinding } from '@chatsupi/core/chat-contracts'
 import type { ModuleDescriptor } from '@chatsupi/core/preset-contracts'
 import { Button } from '../components/ui/button'
+import type { WorldBook } from '@chatsupi/core/world-books'
+import { WorldBookPicker } from './WorldBookPicker'
 import { TemplateExpansion, TemplatePreview } from './TemplatePreview'
+import { RegexRulesField } from './RegexRulesField'
 
 export type ModuleFieldPreview = { kind: 'error'; message: string } | {
   kind: 'ready'; requirement: 'initial-message' | 'context' | null; expanded: string | null
@@ -19,9 +22,9 @@ export function ModuleItemForm({ item, change, children }: {
   </>
 }
 
-export function ModuleForm({ descriptor, config, change, bindings, enabled, fieldPreviews, mode = 'preset' }: {
+export function ModuleForm({ descriptor, config, change, bindings, enabled, fieldPreviews, books = [], manageBooks, mode = 'preset' }: {
   descriptor: ModuleDescriptor; config: Record<string, unknown>; change: (config: Record<string, unknown>) => void; bindings: VariableBinding[]; enabled: boolean
-  fieldPreviews?: ReadonlyMap<string, ModuleFieldPreview>; mode?: 'preset' | 'entity'
+  fieldPreviews?: ReadonlyMap<string, ModuleFieldPreview>; books?: WorldBook[]; manageBooks?: () => void; mode?: 'preset' | 'entity'
 }) {
   const fieldPrefix = useId()
   const initialMessageHint = mode === 'entity' ? '新建会话时需要选择带名称的用户人设。' : '创建时需要选择带名称的用户人设。'
@@ -35,8 +38,15 @@ export function ModuleForm({ descriptor, config, change, bindings, enabled, fiel
   </>
   return <>{descriptor.fields.map((field) => {
     const value = config[field.key]
+    if (field.kind === 'world-book-picker') return <div key={field.key} className="mt-3">
+      <WorldBookPicker label={field.label} books={books} ids={Array.isArray(value) ? value as string[] : []} change={(ids) => change({ ...config, [field.key]: ids })} />
+      {manageBooks && <button type="button" className="text-button mt-2" onClick={manageBooks}>导入或管理世界书</button>}
+    </div>
+    if (field.kind === 'number') return <label key={field.key} className="mt-3">{field.label}<input type="number" min={field.min} step={1} value={typeof value === 'number' ? value : ''} onChange={(event) => change({ ...config, [field.key]: event.target.valueAsNumber })} /></label>
     if (field.kind === 'boolean') return <label key={field.key} className="check-label mt-3"><input type="checkbox" checked={value === true} onChange={(event) => change({ ...config, [field.key]: event.target.checked })} />{field.label}</label>
     if (field.kind === 'select') return <label key={field.key} className="mt-3">{field.label}<select value={String(value)} onChange={(event) => change({ ...config, [field.key]: event.target.value })}>{field.options.map((option) => <option value={option.value} key={option.value}>{option.label}</option>)}</select></label>
+    if (field.kind === 'regex-rules') return <RegexRulesField key={field.key} label={field.label}
+      rules={Array.isArray(value) ? value : []} change={(rules) => change({ ...config, [field.key]: rules })} />
     if (field.kind === 'textarea-list') {
       const list = Array.isArray(value) ? value.map((item) => String(item)) : []
       const updateList = (next: string[]) => {

@@ -4,6 +4,7 @@ import type { ModelSettings } from '../contracts/model'
 import type { ToolApprovalMemory } from '../contracts/tools'
 import { compileContext } from '../context/compile'
 import { inputSourceIdentity } from '../context/input-preview'
+import { describeWorldBookActivity } from '../context/world-book-activity'
 import type { ModuleRegistry } from '../modules/registry'
 import { executeOnce, formatRunLimit, type ExecuteInput } from '../pi/execute'
 import { reportedCacheRead } from '../pi/cache-read'
@@ -14,6 +15,7 @@ import { resolveOperation } from './operations'
 import { rememberReplyEdit } from './reply-versions'
 import { ToolStore } from '../storage/tool-store'
 import { resolveTools, RunTools } from './tools'
+import { resolveRegexRules } from '../regex/rules'
 import { resolveSessionSettings, type GlobalConnection } from '../contracts/configuration'
 
 export type PrepareModel = (settings: ModelSettings, connection: GlobalConnection) => Pick<ExecuteInput, 'model' | 'streamFn' | 'options' | 'onFailure'>
@@ -72,21 +74,34 @@ export class RunService {
     const groups = toolStore.contextGroups(session.id)
     const allowTools = !('allowTools' in intent) || intent.allowTools !== false
     const resolvedTools = allowTools ? resolveTools(entity, session, registry).filter((item) => item.info.enabled && !item.info.issue) : []
+    const regexRules = resolveRegexRules(entity, session, registry)
     const compiled = compileContext(entity, session, registry, operation.result, groups)
+    const macroChanged = JSON.stringify(compiled.macroVariables) !== JSON.stringify(session.context.macroVariables ?? {})
+    if (macroChanged) session.context.macroVariables = compiled.macroVariables
+    const sessionChanged = user !== null || macroChanged
+    const selectedWorldBooks = compiled.selectedResources?.flatMap(({ ids }) => ids.map((id) => {
+      const book = global.worldBooks!.find((candidate) => candidate.id === id)!
+      return { id, name: book.name }
+    }))
     const messages = toPiMessages(compiled.messages, prepared.model)
     const modules = this.registry.list()
     const tools = resolvedTools.map((item) => item.info)
     const mapRequest = requestMapper(compiled, inputSourceIdentity(session, entity, modules, null), tools, !!global.runBudget && Object.values(global.runBudget).some((value) => value !== undefined))
     this.store.transaction(() => {
-      if (user) this.store.saveSession(session)
+      if (sessionChanged) this.store.saveSession(session)
       this.store.beginRun(runId, session.id, operation, {
-        ...operation, replyId, afterMessageId, entity, session: { ...session, version: session.version + (user ? 1 : 0) },
-        registeredModules: modules, resolvedGlobal: { revision: global.revision, model: resolved.model, userPersona: resolved.scope.userPersona, runBudget: global.runBudget }, compiled, tools, allowTools,
+        ...operation, replyId, afterMessageId, entity, session: { ...session, version: session.version + (sessionChanged ? 1 : 0) },
+        registeredModules: modules, resolvedGlobal: { revision: global.revision, model: resolved.model, userPersona: resolved.scope.userPersona, runBudget: global.runBudget,
+          ...(selectedWorldBooks ? { worldBooks: selectedWorldBooks } : {}),
+        }, compiled, tools, allowTools,
       }, replyId, afterMessageId)
     })
     const controller = new AbortController()
     const runTools = new RunTools(toolStore, session.id, runId, resolvedTools, () => this.emit({ type: 'tools', sessionId: session.id, runId }), global.runBudget?.toolMilliseconds)
-    const state: ActiveRun = { ...operation, runId, replyId, sessionId: session.id, userMessageId: user?.id ?? null, text: '', thinking: '', phase: 'waiting', sequence: 0 }
+    const state: ActiveRun = {
+      ...operation, regexRules, runId, replyId, sessionId: session.id, userMessageId: user?.id ?? null, text: '', thinking: '', phase: 'waiting', sequence: 0,
+      worldBooks: describeWorldBookActivity(compiled, session, global.worldBooks ?? [], null),
+    }
     const done = Promise.resolve().then(async () => {
       try {
         let sequence = 0, cacheReadReported = false

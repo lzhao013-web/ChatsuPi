@@ -17,6 +17,7 @@ export function estimateInput(compiled: CompiledContext, tools: ToolInfo[]): num
 
 const excludedReasons = {
   'instance-disabled': '模块未启用', 'entry-disabled': '已排除上下文', empty: '正文为空', 'replacement-target': '将替换此回复，旧正文不参与',
+  'condition-unmet': '未命中世界书关键词', 'source-disabled': '世界书条目已停用', unsupported: '导入设置待处理',
 } as const
 
 export function inputSourceIdentity(session: Session, entity: Entity, modules: ModuleDescriptor[], draftId: string | null) {
@@ -24,13 +25,16 @@ export function inputSourceIdentity(session: Session, entity: Entity, modules: M
   const messages = new Map(session.messages.map((message, index) => [message.id, { message, index }]))
   const instances = new Map(entity.instances.map((instance) => [instance.instanceId, instance]))
   const moduleNames = new Map(modules.map((module) => [module.moduleId, module.name]))
-  return (item: ContextItem): Pick<InputSource, 'title' | 'origin'> => {
+  return (item: ContextItem): Pick<InputSource, 'title' | 'origin' | 'activation'> => {
     if (item.source.kind === 'custom') return { title: item.label, origin: '手动添加 · 当前会话' }
     if (item.source.kind === 'module') {
       const instance = instances.get(item.source.instanceId)
       const entry = entries.get(item.entryId)
       const label = instance ? moduleNames.get(instance.moduleId) ?? instance.moduleId : '模块'
-      return { title: item.label, origin: `${label} · ${entry && 'override' in entry && entry.override !== null ? '会话覆盖' : '实体默认'}` }
+      const trigger = item.reference?.activation
+      const activation = trigger === 'constant' ? '世界书 · 常驻' : trigger
+        ? `世界书 · ${trigger.messageId === draftId ? '当前草稿' : `第 ${messages.get(trigger.messageId)!.index + 1} 条消息`}命中「${trigger.keyword}」` : undefined
+      return { ...(activation ? { activation } : {}), title: item.label, origin: `${label} · ${entry && 'override' in entry && entry.override !== null ? '会话覆盖' : '实体默认'}` }
     }
     if (item.source.messageId === draftId) return { title: '当前草稿', origin: '聊天输入框 · 尚未保存' }
     const found = messages.get(item.source.messageId)!

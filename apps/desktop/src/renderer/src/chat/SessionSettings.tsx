@@ -7,6 +7,7 @@ import { Button } from '../components/ui/button'
 import { useConfirm } from '../components/ui/confirm-dialog'
 import { Dialog } from '../components/ui/dialog'
 import { ModelOptions } from './ModelOptions'
+import { enabledWorldBookBinding, useWorldBookSelection, WorldBookSelectionFields } from './SessionWorldBooks'
 import { GlobalSettings, type SettingsPage } from './GlobalSettings'
 import { thinkingCapabilitySummary, thinkingDefaultSummary, thinkingLevelLabel } from './thinking'
 import './settings-polish.css'
@@ -18,6 +19,8 @@ export function SessionSettings({ state, save, close }: { state: ChatState; save
   const entity = state.entities.find((item) => item.id === session.entityId)
   const [settings, setSettings] = useState(structuredClone(session.settings)), [busy, setBusy] = useState(false), [picking, setPicking] = useState(false), [error, setError] = useState('')
   const [manage, setManage] = useState<ManageTarget | null>(null)
+  const worldBooks = enabledWorldBookBinding(entity, state.modules)
+  const bookSelection = useWorldBookSelection(session, worldBooks, save)
   const directoryId = useId()
   const { ask, confirmDialog } = useConfirm()
   const active = state.active.some((run) => run.sessionId === session.id)
@@ -49,8 +52,8 @@ export function SessionSettings({ state, save, close }: { state: ChatState; save
     finally { setPicking(false) }
   }
   const cancel = async () => {
-    if (busy || picking) return
-    if (!dirty || await ask({
+    if (busy || picking || bookSelection.busy) return
+    if ((!dirty && !bookSelection.dirty) || await ask({
       title: '放弃未保存的修改？',
       description: '会话设置尚有未保存的修改，关闭后将不会保留。',
       cancelLabel: '继续编辑',
@@ -66,13 +69,21 @@ export function SessionSettings({ state, save, close }: { state: ChatState; save
     footer={<>
       {error && <p role="alert" className="error-box">{error}</p>}
       <div className="app-dialog-actions">
-        <Button type="button" variant="secondary" disabled={busy || picking} onClick={() => void cancel()}>取消</Button>
-        <Button type="button" disabled={busy || picking || active} onClick={() => void submit()}>{busy ? '正在保存…' : '保存会话设置'}</Button>
+        <Button type="button" variant="secondary" disabled={busy || picking || bookSelection.busy} onClick={() => void cancel()}>取消</Button>
+        <Button type="button" disabled={busy || picking || active || bookSelection.dirty || bookSelection.busy} onClick={() => void submit()}>{busy ? '正在保存…' : '保存会话设置'}</Button>
       </div>
     </>}>
     <p className="settings-description mb-5">仅作用于“{session.title}”。已有上下文覆盖仍优先生效，不因切换选择而清空。</p>
-    {active && <p className="warning-box mb-4">请先结束当前运行再修改会话设置。</p>}
-    <fieldset disabled={busy || picking || active} className="session-settings-content">
+    {worldBooks && <fieldset disabled={busy || picking || bookSelection.busy} className="settings-section" aria-label="会话世界书">
+      <div className="settings-section-heading"><h3>世界书</h3><button type="button" className="text-button settings-manage-link" onClick={() => setManage({ page: `module:${worldBooks.moduleId}` })}>管理世界书库<ArrowUpRight size={13} aria-hidden="true" /></button></div>
+      <WorldBookSelectionFields binding={worldBooks} books={state.global.worldBooks ?? []} selection={bookSelection} />
+      <div className="flex items-center gap-3 mt-3">
+        <Button type="button" variant="secondary" disabled={!bookSelection.canSave} onClick={() => void bookSelection.submit()}>保存选书</Button>
+        <span className="hint">仅影响本会话的下一次生成。</span>
+      </div>
+    </fieldset>}
+    {active && <p className="warning-box mb-4">{worldBooks ? '世界书可随时切换。其他设置须等当前运行结束。' : '请先结束当前运行再修改会话设置。'}</p>}
+    <fieldset disabled={busy || picking || bookSelection.busy || active} className="session-settings-content">
       <section className="settings-section" aria-label="会话模型">
         <div className="settings-section-heading"><h3>模型</h3><button type="button" className="text-button settings-manage-link" onClick={() => setManage({ page: 'models', initialConnectionId: selectedConnection?.id })}>管理模型配置<ArrowUpRight size={13} aria-hidden="true" /></button></div>
         <div className="settings-field-grid">

@@ -67,6 +67,7 @@ export function RequestDetails({ request, copied, copy }: { request: RequestSnap
         </label>
         <div id={outputId} className="request-source-fields">
           <p className="hint">{source.origin}</p>
+          {source.activation && <p className="hint">{source.activation}</p>}
           {source.locations.length > 0 ? source.locations.map((location) => <Field key={pathLabel(location.path)} payload={payload} location={location} />) : <p className="hint">未定位到请求字段</p>}
         </div>
       </div> : sources === null ? <p className="hint mt-2">旧请求没有来源映射。</p> : null}

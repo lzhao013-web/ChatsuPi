@@ -59,7 +59,7 @@ export function CustomEditor({ session, entry, initialMode, bindings, save, clos
         <Button type="button" disabled={busy || !name.trim() || !moduleModeSchema.safeParse(mode).success} onClick={() => void submit()}>{busy ? '正在保存…' : '保存自定义条目'}</Button>
       </div>
     </>}>
-    <p className="hint mb-4">仅保存在当前会话，不需要安装模块。保存不调用模型。默认按普通文本使用，可显式开启名称模板。</p>
+    <p className="hint mb-4">仅保存在当前会话，不需要安装模块。保存不调用模型。默认按普通文本使用，可显式开启宏模板。</p>
     <fieldset disabled={busy} className="context-editor-stack">
       <div className="context-subcard">
         <div className="context-form-grid">
@@ -82,8 +82,8 @@ export function CustomEditor({ session, entry, initialMode, bindings, save, clos
         </div>
       </div>
       <div className="context-subcard">
-        <label className="check-label"><input type="checkbox" checked={template} onChange={(event) => setTemplate(event.target.checked)} />启用名称模板</label>
-        <TemplatePreview text={text} enabled={template} participates={enabled} bindings={bindings} />
+        <label className="check-label"><input type="checkbox" checked={template} onChange={(event) => setTemplate(event.target.checked)} />启用宏模板</label>
+        <TemplatePreview text={text} enabled={template} participates={enabled} bindings={bindings} variables={session.context.macroVariables} />
       </div>
       <InjectionEditor session={session} mode={mode} change={setMode} />
     </fieldset>

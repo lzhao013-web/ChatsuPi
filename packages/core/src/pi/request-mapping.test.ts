@@ -25,7 +25,7 @@ function fixture(): CompiledContext {
   const note = '[历史内注入：注释]\n雨天备选\n[/历史内注入]'
   return {
     items: [item('系统一', system, '重复🙂'), item('系统二', system, '重复🙂'), item('问题', question, 'USER'), item('同正文', question, 'USER'), item('注释', reference, '雨天备选')],
-    order: ['系统一', '系统二', '问题', '注释', '同正文'], bindings: [], variableErrors: [], replacedToolGroupIds: [],
+    order: ['系统一', '系统二', '问题', '注释', '同正文'], bindings: [], variableErrors: [], replacedToolGroupIds: [], macroVariables: {},
     messages: [
       { role: 'system', content: '重复🙂\n\n重复🙂' },
       { role: 'user', content: 'USER' },

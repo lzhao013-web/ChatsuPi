@@ -600,7 +600,7 @@ test('窄窗口放大后模块目录只滚动搜索结果，筛选后从头显�
   const results = picker.getByRole('region', { name: '模块搜索结果', exact: true })
   const tools = picker.getByRole('button', { name: '工具', exact: true })
   const search = picker.getByRole('searchbox', { name: '搜索模块' })
-  const last = results.getByRole('button', { name: '添加Web 工具' })
+  const last = results.getByTestId('module-catalog-item').last().getByRole('button', { name: /^添加/ })
   await expect(last).not.toBeInViewport()
   await results.press('End')
   await expect(last).toBeInViewport({ ratio: 1 })

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { RegexRequest, RegexResult, RuntimeRegexRule } from './regex'
 import { entityAppearanceSchema, type EntityAppearance } from './appearance'
 import { presetContentSchema, presetIdSchema, type GlobalPreset, type ModuleDescriptor } from './presets'
 import type { AvailableModel, ContextWindowInfo, ModelOutputLimits, ModelSettings, ProviderSettings, SessionThinkingState, ThinkingCapabilityInfo } from './model'
@@ -6,6 +7,8 @@ import { globalConfigurationSchema, sessionSettingsSchema, type GlobalConfigurat
 import type { Message } from '@earendil-works/pi-ai'
 import type { ToolCallRecord, ToolGrant, ToolGroup, ToolInfo, RunStep, SearchProvider } from './tools'
 export type { ToolApprovalMemory, ToolCallRecord, ToolGrant, ToolGroup, ToolInfo, RunStep, SearchProvider } from './tools'
+
+import { worldBookIds, type WorldBook, type WorldBookActivity, type WorldBookPreview } from './world-books'
 
 const id = z.uuid()
 const name = z.string().trim().min(1).max(120)
@@ -48,6 +51,7 @@ export interface InitialSource {
 export interface ModuleEntry {
   id: string; source: { kind: 'module'; instanceId: string; contributionId: string }
   enabled: boolean; override: string | null; mode: ModuleMode; template: boolean
+  referenceOverrides?: { mode?: true; template?: true }
 }
 export interface MessageEntry {
   id: string; source: { kind: 'message'; messageId: string }; enabled: boolean
@@ -61,6 +65,8 @@ export interface SessionContext {
   entries: ContextEntry[]; instanceStates: Record<string, boolean>
   includedInstances: string[]; disabledTools: string[]
   variableOverrides: Record<string, Partial<Record<VariableName, string>>>
+  macroVariables?: Record<string, string>
+  resourceSelections?: Record<string, string[]>
 }
 export type ChatMessage = {
   id: string; text: string; edited: boolean; status: 'complete' | 'failed' | 'cancelled'; runId: string | null; createdAt: string
@@ -87,11 +93,12 @@ export interface ContextItem {
   defaultMode: ModuleMode | null; issue: string | null
   template: boolean; defaultTemplate: boolean | null; templateText: string; expandedText: string | null
   position: { boundary: number; ordinaryCount: number; effectiveBefore: number; effectiveCount: number } | null
-  mode: ContextEntry['mode']; excluded: 'instance-disabled' | 'entry-disabled' | 'empty' | 'replacement-target' | null
+  mode: ContextEntry['mode']; excluded: 'instance-disabled' | 'entry-disabled' | 'empty' | 'replacement-target' | 'condition-unmet' | 'source-disabled' | 'unsupported' | null
+  reference?: { bookId: string; entryName: string; activation?: 'constant' | { messageId: string; keyword: string } }
 }
 export interface LogicalMapping { entryId: string; messageIndex: number; start: number; end: number }
-export interface ResolvedContext { items: ContextItem[]; order: string[]; bindings: VariableBinding[]; variableErrors: string[] }
-export interface CompiledContext extends ResolvedContext { messages: InputMessage[]; mapping: LogicalMapping[]; replacedToolGroupIds: string[] }
+export interface ResolvedContext { items: ContextItem[]; order: string[]; bindings: VariableBinding[]; variableErrors: string[]; resourceErrors?: string[]; macroVariables?: Record<string, string> }
+export interface CompiledContext extends ResolvedContext { macroVariables: Record<string, string>; messages: InputMessage[]; mapping: LogicalMapping[]; replacedToolGroupIds: string[]; selectedResources?: { instanceId: string; ids: string[] }[] }
 export type RunIntent = { type: 'send'; text: string } | { type: 'generate' } | { type: 'retry'; runId: string; allowTools?: boolean } | { type: 'regenerate'; messageId: string; allowTools?: boolean } | { type: 'continue'; messageId: string; allowTools?: boolean }
 export type ResultTarget = { kind: 'append' } | { kind: 'replace'; messageId: string } | { kind: 'extend'; messageId: string }
 export interface RunOperation { trigger: RunIntent['type']; result: ResultTarget; retriedRunId: string | null }
@@ -118,13 +125,13 @@ export type RequestLocation = {
   path: (string | number)[]
   range?: { start: number; end: number }
 }
-export type RequestSource = Pick<InputSource, 'id' | 'title' | 'origin'> & { kind: Exclude<InputSourceKind, 'draft'>; locations: RequestLocation[] }
+export type RequestSource = Pick<InputSource, 'id' | 'title' | 'origin' | 'activation'> & { kind: Exclude<InputSourceKind, 'draft'>; locations: RequestLocation[] }
 export interface RequestSnapshot { sequence: number; payloadJson: string; sources: RequestSource[] | null }
 export interface RunRecord extends RunSummary {
   inputJson: string; requests: RequestSnapshot[]
 }
 export interface RunProgress { text: string; thinking: string; phase: 'waiting' | 'thinking' | 'output' | 'tools'; sequence: number }
-export interface ActiveRun extends RunOperation, RunProgress { sessionId: string; runId: string; replyId: string; userMessageId: string | null }
+export interface ActiveRun extends RunOperation, RunProgress { sessionId: string; runId: string; replyId: string; userMessageId: string | null; worldBooks: WorldBookActivity[]; regexRules: RuntimeRegexRule[] }
 export interface ChatState {
   entities: Entity[]; pinnedEntityIds: string[]; sessions: SessionSummary[]; session: Session | null; runs: RunRecord[]
   global: GlobalConfiguration; sessionModel: ModelSettings | null; hasCredential: boolean
@@ -134,10 +141,12 @@ export interface ChatState {
   models: { id: string; name: string }[]; modules: ModuleDescriptor[]
   presets: GlobalPreset[]; presetIssues: Record<string, string[]>; active: ActiveRun[]
   generatingTitles: string[]
+  replyRegex: { rules: RuntimeRegexRule[]; issue: string | null }
   tools: ToolInfo[]; toolCalls: ToolCallRecord[]; toolGroups: ToolGroup[]; toolGrants: ToolGrant[]
   executions: RunSummary[]; runSteps: RunStep[]
   searchCredentials: Record<SearchProvider, boolean>
   preview: ContextPreview | null
+  worldBookPreview: WorldBookPreview | null
   contextUsage: (ContextWindowInfo & { estimatedInputTokens: number | null }) | null
   generation: {
     regenerate: { messageId: string; preview: ContextPreview } | null
@@ -158,7 +167,7 @@ export const chatInputPreviewSchema = z.discriminatedUnion('type', runCommands)
 export type ChatInputPreviewQuery = z.infer<typeof chatInputPreviewSchema>
 export type InputSourceKind = 'history' | 'reference' | 'system' | 'tools' | 'draft'
 export interface InputSource {
-  id: string; kind: InputSourceKind; title: string; origin: string; position: string; tokens: number; content: string; toolDefinition?: true
+  id: string; kind: InputSourceKind; title: string; origin: string; position: string; tokens: number; content: string; toolDefinition?: true; activation?: string
 }
 export type ChatInputPreview = { ok: false; error: string } | {
   ok: true; scope: 'draft' | 'saved' | 'replacement' | 'continuation'; window: ContextWindowInfo; modelName: string; total: number
@@ -168,6 +177,7 @@ export type ChatInputPreview = { ok: false; error: string } | {
 export const chatCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('entity.create'), name, presetId: presetIdSchema.nullable() }).strict(),
   z.object({ type: z.literal('entity.start'), name, preset: z.object({ id: presetIdSchema, revision: version }).strict().nullable(), modelProfileId: id, userPersonaId: id.nullable() }).strict(),
+  z.object({ type: z.literal('module.select-resources'), ...sessionTarget, instanceId: id, resourceIds: worldBookIds.nullable() }).strict(),
   z.object({ type: z.literal('preset.save'), id: presetIdSchema.nullable(), revision: z.number().int().nonnegative(), content: presetContentSchema }).strict(),
   z.object({ type: z.literal('preset.copy'), id: presetIdSchema, revision: version, name }).strict(),
   z.object({ type: z.literal('preset.delete'), id: presetIdSchema, revision: version }).strict(),
@@ -214,10 +224,13 @@ export type ChatCommand = z.infer<typeof chatCommandSchema>
 export type ChatResult = { kind: 'entity' | 'session' | 'run' | 'preset'; id: string } | { kind: 'done' }
 export type ChatEvent = ({ type: 'progress'; sessionId: string; runId: string } & RunProgress) | { type: 'finished' | 'tools'; sessionId: string; runId: string } | { type: 'session.title'; sessionId: string }
 export interface ChatApi {
+  processRegex: (request: RegexRequest) => Promise<RegexResult[]>
+  importWorldBook: (name: string, bytes: ArrayBuffer) => Promise<WorldBook>
   load: (sessionId: string | null) => Promise<ChatState>
   command: (command: ChatCommand) => Promise<ChatResult>
   history: (query: ChatHistoryQuery) => Promise<RunPage>
   previewInput: (query: ChatInputPreviewQuery) => Promise<ChatInputPreview>
+  previewWorldBooks: (query: ChatInputPreviewQuery) => Promise<WorldBookPreview>
   connectionModels: (connectionId: string) => Promise<AvailableModel[]>
   modelOutputLimits: () => Promise<ModelOutputLimits>
   thinkingCapability: (provider: ProviderSettings) => Promise<ThinkingCapabilityInfo>

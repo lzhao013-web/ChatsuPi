@@ -1,0 +1,9 @@
+{
+  "entries": {
+    "0": { "uid": 0, "key": ["灰港", "Greyhaven"], "keysecondary": ["灯塔"], "comment": "港口档案", "content": "港务记录写着：旧水闸从午夜关闭到黎明。", "constant": false, "selective": true, "selectiveLogic": 0, "order": 200, "position": 0, "disable": false, "vectorized": false, "probability": 100, "useProbability": true, "depth": 4, "role": 0, "scanDepth": 3, "caseSensitive": null, "matchWholeWords": null },
+    "1": { "uid": 1, "key": [], "keysecondary": [], "comment": "潮历", "content": "这片大陆使用潮历。", "constant": true, "order": 50, "position": 1, "disable": false },
+    "2": { "uid": 2, "key": ["/雨[天夜]/i"], "comment": "天气规则", "content": "雨夜不开放灯塔。", "constant": false, "position": 4, "role": 0, "depth": 0 },
+    "3": { "uid": 3, "key": [], "comment": "已归档", "content": "不应发送的已归档条目。", "constant": true, "position": 0, "disable": true },
+    "4": { "uid": 4, "key": ["不应发送"], "comment": "只允许普通消息触发", "content": "不能由其他条目触发。", "constant": false, "order": 100, "position": 4, "depth": 1, "role": 1 }
+  }
+}

@@ -22,9 +22,15 @@ export function ContextPanel({ state, send, edit, create, include, editVariable,
   const includedCount = entity.instances.filter((instance) => session.context.includedInstances.includes(instance.instanceId)).length
   const resolved = state.preview?.ok ? state.preview.value : state.preview
   const items = resolved?.items ?? []
-  const system = items.filter((item) => item.mode.kind === 'system')
+  const byId = new Map(items.map((item) => [item.entryId, item]))
+  const ordered = (resolved?.order ?? []).map((id) => byId.get(id)!)
+  const system = ordered.filter((item) => item.mode.kind === 'system' && !item.reference)
+  const books = (state.global.worldBooks ?? []).flatMap((book) => {
+    const entries = ordered.filter((item) => item.reference?.bookId === book.id)
+    return entries.length ? [{ book, entries }] : []
+  })
   const dialogue = (resolved?.order ?? []).map((id) => items.find((item) => item.entryId === id)!).filter((item) => item.mode.kind !== 'system')
-  const historyItems = dialogue.filter((item) => item.source.kind !== 'message')
+  const historyItems = dialogue.filter((item) => item.source.kind !== 'message' && !item.reference)
   const ordinaryItems = dialogue.filter((item) => item.source.kind === 'message')
 
   const section = (name: string, members: ContextItem[]) => <section className="context-subsection">
@@ -41,13 +47,17 @@ export function ContextPanel({ state, send, edit, create, include, editVariable,
       const templateChanged = module !== null && item.defaultTemplate !== null && module.template !== item.defaultTemplate
       const participationChanged = module !== null && !module.enabled
       const hasResettableOverride = overridden || placementChanged || templateChanged || participationChanged
-      const peers = item.mode.kind === 'system' ? system : item.position ? items.filter((other) => other.mode.kind === 'history' && other.position?.boundary === item.position!.boundary) : []
+      const peers = item.mode.kind === 'system' ? system : item.position ? items.filter((other) => !other.reference && other.mode.kind === 'history' && other.position?.boundary === item.position!.boundary) : []
       const index = peers.findIndex((peer) => peer.entryId === item.entryId)
       const messageNumber = item.source.kind === 'message' ? session.messages.findIndex((message) => item.source.kind === 'message' && message.id === item.source.messageId) + 1 : null
       const targetCommand = { sessionId: session.id, version: session.version, entryId: entry.id }
       const statusText = item.excluded === 'instance-disabled' ? '实例已停用'
         : item.excluded === 'entry-disabled' ? '条目已排除'
-          : item.excluded === 'empty' ? '空内容，不发送' : '参与上下文'
+          : item.excluded === 'empty' ? '空内容，不发送'
+            : item.excluded === 'condition-unmet' ? '未命中'
+              : item.excluded === 'source-disabled' ? '书库中已停用'
+                : item.excluded === 'unsupported' ? '导入设置待处理'
+                  : item.reference?.activation === 'constant' ? '常驻' : item.reference?.activation ? `命中「${item.reference.activation.keyword}」` : '参与上下文'
       return <article key={item.entryId} data-testid="context-entry" data-entry-id={entry.id}
         className={`context-card ${item.excluded ? 'is-excluded' : ''} ${hasResettableOverride ? 'is-overridden' : ''} ${item.issue ? 'has-issue' : ''}`}>
         <div className="context-card-heading">
@@ -58,7 +68,7 @@ export function ContextPanel({ state, send, edit, create, include, editVariable,
             {module ? overridden ? '本会话覆盖' : '跟随实体' : entry.source.kind === 'custom' ? '本会话自定义' : '引用会话消息'}
           </span>
           <span className={`context-pill ${item.excluded ? 'is-muted' : ''}`}>{statusText}</span>
-          {item.template && <span className={`context-pill ${item.expandedText === null ? 'is-danger' : 'is-template'}`}>{item.expandedText === null ? '模板异常' : '模板'}</span>}
+          {item.template && !item.excluded && <span className={`context-pill ${item.expandedText === null ? 'is-danger' : 'is-template'}`}>{item.expandedText === null ? '模板异常' : '模板'}</span>}
           {module && item.defaultTemplate === true && !item.template && <span className="context-pill is-accent">普通文本 · 不展开变量</span>}
         </div>
         {item.mode.kind === 'history' && <p className={`context-position-line ${item.position ? '' : 'is-invalid'}`} title={positionDetail(item)}>{positionSummary(item, session)}</p>}
@@ -80,7 +90,7 @@ export function ContextPanel({ state, send, edit, create, include, editVariable,
                 destructiveIcon: true,
               })) send({ type: 'custom.delete', ...targetCommand })
             })()}><Trash2 size={14} aria-hidden="true" /></button>}
-            {item.mode.kind !== 'message' && <>
+            {item.mode.kind !== 'message' && !item.reference && <>
               <button type="button" className="icon-button" aria-label={`上移${item.label}`} title="系统区排序或同一解析位置内排序" disabled={disabled || locked(item) || index <= 0 || locked(peers[index - 1])} onClick={() => send({ type: 'entry.move', ...targetCommand, direction: 'up' })}><ArrowUp size={14} /></button>
               <button type="button" className="icon-button" aria-label={`下移${item.label}`} title="系统区排序或同一解析位置内排序" disabled={disabled || locked(item) || index < 0 || index === peers.length - 1 || locked(peers[index + 1])} onClick={() => send({ type: 'entry.move', ...targetCommand, direction: 'down' })}><ArrowDown size={14} /></button>
             </>}
@@ -128,12 +138,13 @@ export function ContextPanel({ state, send, edit, create, include, editVariable,
         {entity.instances.length === 0 && <p className="context-empty-hint">实体尚未装配模块，可在实体设置中添加。</p>}
         {entity.instances.map((instance) => {
           const included = session.context.includedInstances.includes(instance.instanceId)
+          const usesBooks = !!state.modules.find((module) => module.moduleId === instance.moduleId)?.fields.some((field) => field.kind === 'world-book-picker')
           return <div className={`context-instance-row ${included ? '' : 'is-unincluded'}`} key={instance.instanceId} data-testid="session-instance">
             <div className="context-instance-meta">
               <strong className="block truncate font-medium" title={instance.name}>{instance.name}</strong>
               <span className="hint block truncate">{state.modules.find((module) => module.moduleId === instance.moduleId)?.name ?? instance.moduleId}</span>
             </div>
-            {included ? <select aria-label={`${instance.name}的会话参与状态`} disabled={disabled} value={session.context.instanceStates[instance.instanceId] === undefined ? 'default' : session.context.instanceStates[instance.instanceId] ? 'enabled' : 'disabled'}
+            {usesBooks ? <span className="hint">{!instance.enabled ? '实体已停用' : included ? '在会话设置中选书' : '保存选书后纳入'}</span> : included ? <select aria-label={`${instance.name}的会话参与状态`} disabled={disabled} value={session.context.instanceStates[instance.instanceId] === undefined ? 'default' : session.context.instanceStates[instance.instanceId] ? 'enabled' : 'disabled'}
               onChange={(event) => send({ type: 'module.state', sessionId: session.id, version: session.version, instanceId: instance.instanceId, state: event.target.value as 'default' | 'enabled' | 'disabled' })}>
               <option value="default">跟随实体（{instance.enabled ? '启用' : '停用'}）</option><option value="enabled">本会话启用</option><option value="disabled">本会话停用</option>
             </select> : <Button type="button" variant="secondary" className="context-include-button" disabled={disabled} onClick={() => include(instance)}>未纳入 · 纳入当前会话</Button>}
@@ -153,6 +164,10 @@ export function ContextPanel({ state, send, edit, create, include, editVariable,
         {state.preview && !state.preview.ok && <p role="alert" className="error-box mt-3">{state.preview.error}</p>}
         {section('系统区 · 各来源按序归并', system)}
         {section('会话资料与历史注释', historyItems)}
+        {books.map(({ book, entries }) => <details className="context-disclosure" key={book.id}>
+          <summary>{book.name} · 命中 {entries.filter((item) => item.excluded === null && item.reference?.activation !== 'constant').length} 条 · 常驻 {entries.filter((item) => item.excluded === null && item.reference?.activation === 'constant').length} 条</summary>
+          {section('世界书条目', entries)}
+        </details>)}
         <details className="context-disclosure">
           <summary>查看模型输入中的普通消息（{ordinaryItems.length}）</summary>
           {section('对话区 · 普通消息', ordinaryItems)}

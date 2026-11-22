@@ -22,7 +22,7 @@ function setup() {
 }
 const binding = (name: 'char' | 'user', value: string): VariableBinding => ({ name, value, defaultValue: value, overridden: false, active: true, instanceId: randomUUID(), moduleId: 'test', label: name })
 
-describe('白名单名称模板', () => {
+describe('名称模板与通用宏兼容', () => {
   it('仅替换两个变量，替换值不递归，转义无需有效绑定', () => {
     expect(renderTemplate('{{char}} 对 {{user}} 说话', [binding('char', '{{user}}'), binding('user', '阿遥')])).toBe('{{user}} 对 阿遥 说话')
     expect(renderTemplate(String.raw`\{{char}} 与 \{{user}}`, [])).toBe('{{char}} 与 {{user}}')
@@ -31,8 +31,12 @@ describe('白名单名称模板', () => {
     expect(templateReferences(String.raw`{{char}} 与 \{{user}} 说话：{{char}}`)).toEqual(new Set(['char']))
     expect(() => templateReferences('{{user}} 说 {{unknown}}')).toThrow('未知模板变量 {{unknown}}')
   })
-  it.each(['{{other}}', '{{}}', '{{ char }}', '{{1 + 1}}', String.raw`\{{other}}`])('未知或非白名单表达 %s 明确失败', (source) => {
+  it.each(['{{other}}', '{{}}', '{{1 + 1}}'])('未知或非白名单表达 %s 明确失败', (source) => {
     expect(() => renderTemplate(source, [])).toThrow('未知模板变量')
+  })
+  it('名称宏允许周围空格，任意转义宏按字面保留', () => {
+    expect(renderTemplate('{{ char }}', [binding('char', '林')])).toBe('林')
+    expect(renderTemplate(String.raw`\{{other}}`, [])).toBe('{{other}}')
   })
   it('缺失、空值和重复提供者明确报错，停用绑定不能参与', () => {
     expect(() => renderTemplate('{{char}}', [])).toThrow('缺少变量')
@@ -73,6 +77,16 @@ describe('实际 RP 模块与初始化', () => {
     expect(message.initialization.bindings.map((item) => item.name)).toEqual(['char', 'user'])
     expect(compile().messages.filter((item) => item.content === message.text)).toHaveLength(1)
     expect(compile().messages[0].content).not.toContain('抬起头')
+  })
+  it('开场白宏只初始化一次，备选开场白的赋值不污染已选开场白', () => {
+    const { entity, session, initialize, compile } = setup()
+    entity.instances[0].config.opening = '{{setvar::greeting::首选}}首选{{roll 1}}'
+    entity.instances[0].config.alternateOpenings = ['{{setvar::greeting::备选}}备选{{roll 1}}']
+    initialize()
+    expect(session.messages[0].text).toBe('首选1')
+    expect(session.context.macroVariables).toEqual({ greeting: '首选' })
+    expect(JSON.stringify(compile().messages)).toContain('首选1')
+    expect(session.context.macroVariables).toEqual({ greeting: '首选' })
   })
   it.each(['', '   '])('开场白为 %j 时不插入空消息，不要求缺失 user 名称', (opening) => {
     const { entity, session, initialize } = setup()

@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { ArrowDown, ArrowUp, Check, ChevronRight, Copy, CornerDownRight, Ellipsis, Eye, EyeOff, FlaskConical, History, Layers3, Menu, PanelLeftClose, PanelLeftOpen, PanelsTopLeft, MessageSquarePlus, Pencil, Pin, Plus, RotateCcw, Search, Send, Settings, Settings2, Sparkles, Square, Trash2, UserRound, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, BookOpen, Check, ChevronRight, Copy, CornerDownRight, Ellipsis, Eye, EyeOff, FlaskConical, History, Layers3, Menu, PanelLeftClose, PanelLeftOpen, PanelsTopLeft, MessageSquarePlus, Pencil, Pin, Plus, RotateCcw, Search, Send, Settings, Settings2, Sparkles, Square, Trash2, UserRound, X } from 'lucide-react'
 import { initialGreetings, replyVersions, type ChatCommand, type ChatInputPreviewQuery, type RunIntent, type ContextItem, type CustomEntry, type Entity, type MessageEntry, type ModuleEntry, type ModuleInstance, type ModuleMode, type Session, type SessionSummary, type VariableBinding, type RunSummary } from '@chatsupi/core/chat-contracts'
 import { resolveReadingTypography } from '@chatsupi/core/appearance'
 import { withSessionThinkingOverride } from '@chatsupi/core/configuration'
@@ -30,13 +30,16 @@ import { ContextUsage } from './ContextUsage'
 import { ContextPreviewDialog } from './ContextPreviewDialog'
 import { ComposerModelPicker } from './ComposerModelPicker'
 import { ComposerNotices } from './ComposerNotices'
+import { enabledWorldBookBinding, WorldBookQuickSwitch } from './SessionWorldBooks'
+import { useDraftWorldBookPreview } from './WorldBookActivity'
 import { MarkdownContent } from './MarkdownContent'
+import { RegexReply } from './RegexReply'
 import { MessageFooter } from './MessageFooter'
 import { EntityAvatar, PortraitSidebar, imageUrl, useBackgroundTone } from './Appearance'
 import { backgroundEffectStyle, formatDateDivider, localDateKey, resolveBackgroundEffects, resolveEffectiveTheme, resolveWorkspaceBackgroundTone, typographyStyleVariables } from './appearance-styles'
 import { conversationRows, runStatusNames as statusNames } from './transcript'
 
-type Editor = { kind: 'input-preview'; intent: RunIntent } | { kind: 'create' } | { kind: 'presets' } | { kind: 'entity'; entity: Entity } | { kind: 'global'; initialPage?: SettingsPage; showModelConnection?: boolean } | { kind: 'session-settings' } |
+type Editor = { kind: 'input-preview'; intent: RunIntent } | { kind: 'create' } | { kind: 'presets' } | { kind: 'entity'; entity: Entity } | { kind: 'global'; initialPage?: SettingsPage; showModelConnection?: boolean } | { kind: 'session-settings' } | { kind: 'world-books'; sessionId: string } |
   { kind: 'message'; session: Session; messageId: string | null } | { kind: 'entry'; session: Session; entry: ModuleEntry; item: ContextItem } | { kind: 'snapshots' } | { kind: 'tools' } | { kind: 'session-title'; session: SessionSummary } |
   { kind: 'custom'; session: Session; entry: CustomEntry | null; initialMode: ModuleMode } | { kind: 'include'; session: Session; instance: ModuleInstance } | { kind: 'variable'; session: Session; binding: VariableBinding } | { kind: 'delete'; target: DeleteTarget }
 
@@ -219,7 +222,14 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
   const composerIntent = (): RunIntent => hasDraft ? { type: 'send', text: draft } : { type: 'generate' }
   const openPreview = (intent: RunIntent = composerIntent()) => setEditor({ kind: 'input-preview', intent })
   const entity = state?.entities.find((item) => item.id === (session?.entityId ?? entityId)) ?? null
+  const worldBooks = session && state ? enabledWorldBookBinding(entity, state.modules) : undefined
   const active = state?.active.find((item) => item.sessionId === session?.id)
+  const draftBooks = useDraftWorldBookPreview({ sessionId: worldBooks ? sessionId : undefined, version: sessionVersion,
+    text: draft, globalRevision: state?.global.revision, entityRevision: entity?.revision })
+  const nextBooks = hasDraft ? draftBooks : state?.worldBookPreview ?? null
+  const visibleBookCount = active ? active.worldBooks.length : nextBooks?.ok ? nextBooks.books.length : null
+  const bookStatus = visibleBookCount === null ? nextBooks?.ok === false ? '世界书预览不可用' : '正在检查世界书'
+    : `${active ? '本次生成' : '下一次预计'}有 ${visibleBookCount} 本世界书参与`
   const lockedMessage = (id: string | undefined) => !!id && (active?.userMessageId === id || ((active?.result.kind === 'replace' || active?.result.kind === 'extend') && active.result.messageId === id))
   const live = session && active && progress[session.id]?.runId === active.runId ? progress[session.id] : active
   const activeInlineEdit = inlineEditId && session?.messages.some((item) => item.id === inlineEditId) && !lockedMessage(inlineEditId) ? inlineEditId : null
@@ -358,6 +368,11 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
   const liveContent = (replyId: string) => {
     if (active?.replyId !== replyId || !live) return null
     const saved = state.runSteps.find((step) => step.runId === active.runId && step.sequence === live.sequence)
+    const extensionId = active.result.kind === 'extend' ? active.result.messageId : null
+    const extension = extensionId ? session?.messages.find((message) => message.id === extensionId) : undefined
+    const combined = extension?.author === 'model' ? extension.text + live.text : live.text
+    const targetIndex = session?.messages.findIndex((message) => message.id === replyId) ?? -1
+    const depth = targetIndex < 0 ? 0 : session!.messages.length - targetIndex - 1
     const calls = state.toolCalls.filter((call) => call.runId === active.runId)
     const waiting = calls.some((call) => call.status === 'awaiting') ? '等待工具授权' : calls.some((call) => call.status === 'executing') ? '工具执行中' : '等待模型继续回答'
     const label = live.phase === 'tools'
@@ -369,7 +384,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
           : undefined
     return <div className="live-output" data-testid="streaming-message" aria-busy="true">
       {live.phase !== 'thinking' && !(live.phase === 'tools' && calls.length) && <GenerationStatus phase={live.phase} label={label} />}
-      {!saved?.toolCallIds.length && live.text && <MarkdownContent text={live.text} streaming={live.phase === 'output'} className={`message-text ${live.phase === 'output' ? 'streaming-text' : ''}`} />}
+      {!saved?.toolCallIds.length && live.text && <RegexReply key={live.sequence} text={combined} rules={extension && extension.author !== 'model' ? [] : active.regexRules} depth={depth} streaming={live.phase === 'output'} className={`message-text ${live.phase === 'output' ? 'streaming-text' : ''}`} />}
     </div>
   }
   const outcome = (attempts: RunSummary[]) => {
@@ -495,6 +510,11 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
                 setPortraitOpen(next)
                 if (next) setContextOpen(false)
               }}><UserRound size={16} aria-hidden="true" /></button>}
+              {worldBooks && <button type="button" className="icon-button world-book-activity-trigger" aria-label="切换世界书" aria-description={bookStatus} title={`切换世界书 · ${bookStatus}`} aria-haspopup="dialog" disabled={busy}
+                onClick={() => setEditor({ kind: 'world-books', sessionId: session.id })}>
+                <BookOpen size={16} aria-hidden="true" />
+                {visibleBookCount !== null && visibleBookCount > 0 && <span className="world-book-activity-badge" aria-hidden="true">{visibleBookCount > 99 ? '99+' : visibleBookCount}</span>}
+              </button>}
               <button type="button" className="icon-button" aria-label="会话设置" title="会话设置" aria-haspopup="dialog" onClick={() => setEditor({ kind: 'session-settings' })}><Settings size={16} aria-hidden="true" /></button>
               <button ref={contextTrigger} type="button" className="icon-button" aria-label="上下文" title="上下文" aria-expanded={contextOpen} aria-controls={contextOpen ? 'workspace-context' : undefined} onClick={() => {
                 const next = !contextOpen
@@ -552,7 +572,8 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
                 : <>
                   {showMeta && <div className="message-meta">{message.author === 'manual' && <strong>手动消息</strong>}{roleLabel && <span>{roleLabel}</span>}{message.edited && <span>已编辑</span>}{!entry.enabled && <span>已排除</span>}{message.status !== 'complete' && <span>未完成 · {message.status === 'cancelled' ? '取消' : '失败'}</span>}</div>}
                   <ReplyActivity {...{ state, send, busy }} attempts={shownAttempts} adoptedRunId={message.runId} live={generating ? live : undefined} />
-                  {generating ? (extending ? <>{message.text && <MarkdownContent text={message.text} />}{liveContent(id)}</> : liveContent(id)) : message.text && <MarkdownContent text={message.text} />}
+                  {generating ? (extending && message.author !== 'model' ? <>{message.text && <MarkdownContent text={message.text} />}{liveContent(id)}</> : liveContent(id))
+                    : message.text && (message.author === 'model' ? <RegexReply text={message.text} rules={state.replyRegex.rules} issue={state.replyRegex.issue} depth={session.messages.length - index - 1} copy={(text) => void copyMessage(message.id, text)} /> : <MarkdownContent text={message.text} />)}
                   {outcome(attempts)}
                 </>
               return <Fragment key={id}>
@@ -561,7 +582,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
                 {message.author === 'user' && !isInlineEditing ? <div className="user-message-bubble" data-testid="user-message-bubble">{content}</div> : content}
                 {!isInlineEditing && <MessageFooter {...{ message, attempts, state, send, busy }}
                   primary={<>
-                    <button type="button" disabled={!message.text} className="icon-button" data-copied={copied || undefined} aria-label="复制" title={copied ? '已复制正文' : '复制消息'} onClick={() => void copyMessage(message.id, message.text)}>{copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}</button>
+                    <button type="button" disabled={!message.text} className="icon-button" data-copied={copied || undefined} aria-label="复制" title={copied ? '已复制正文' : message.author === 'model' && state.replyRegex.rules.some((rule) => rule.enabled && rule.target !== 'context') ? '复制消息原文' : '复制消息'} onClick={() => void copyMessage(message.id, message.text)}>{copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}</button>
                     <button type="button" disabled={busy || locked} className="icon-button" aria-label="编辑" title="编辑消息" onClick={() => setInlineEditId(message.id)}><Pencil size={14} aria-hidden="true" /></button>
                     <button type="button" disabled={busy || locked} className="icon-button" aria-label="参与上下文" aria-pressed={entry.enabled} title={entry.enabled ? '模型可见，点击排除上下文' : '模型不可见，点击参与上下文'} onClick={() => send({ type: 'message.save', sessionId: session.id, version: session.version, messageId: message.id, text: message.text, role, enabled: !entry.enabled })}>{entry.enabled ? <Eye size={14} aria-hidden="true" /> : <EyeOff size={14} aria-hidden="true" />}</button>
                     {state.generation.regenerate?.messageId === message.id && <button type="button" className="icon-button" aria-label="重新生成" title="重新生成回复" disabled={busy || !!active || generationBlocked || !canSend} onClick={() => send({ type: 'regenerate', sessionId: session.id, version: session.version, messageId: message.id })}><RotateCcw size={14} aria-hidden="true" /></button>}
@@ -701,6 +722,10 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
     {editor?.kind === 'entity' && <EntityEditor entity={editor.entity} state={state} save={perform} close={() => setEditor(null)} />}
     {editor?.kind === 'global' && <GlobalSettings state={state} save={perform} close={() => setEditor(null)} initialPage={editor.initialPage} showModelConnection={editor.showModelConnection} />}
     {editor?.kind === 'session-settings' && session && <SessionSettings state={state} save={perform} close={() => setEditor(null)} />}
+    {editor?.kind === 'world-books' && session?.id === editor.sessionId && worldBooks &&
+      <WorldBookQuickSwitch session={session} binding={worldBooks} books={state.global.worldBooks ?? []} nextActivity={nextBooks}
+        activeBooks={active?.worldBooks} includesDraft={hasDraft} save={perform} close={() => setEditor(null)}
+        openLibrary={() => setEditor({ kind: 'global', initialPage: `module:${worldBooks.moduleId}` })} />}
     {editor?.kind === 'message' && <MessageEditor session={editor.session} messageId={editor.messageId} save={perform} close={() => setEditor(null)} />}
     {editor?.kind === 'entry' && <EntryEditor session={editor.session} entry={editor.entry} item={editor.item} bindings={bindings} save={perform} close={() => setEditor(null)} />}
     {editor?.kind === 'custom' && <CustomEditor session={editor.session} entry={editor.entry} initialMode={editor.initialMode} bindings={bindings} save={perform} close={() => setEditor(null)} />}

@@ -42,6 +42,7 @@ function Details({ data, editSource }: { data: Ready; editSource: (id: string) =
     {openEntry === source.id && <div className="input-source-content">
       <div className="input-source-meta">
         <p><strong>请求位置</strong>{source.position}</p>
+        {source.activation && <p>{source.activation}</p>}
         {source.kind !== 'tools' && source.kind !== 'draft' && <button type="button" className="text-button input-source-edit" aria-haspopup="dialog" onClick={() => editSource(source.id)}>
           <Pencil size={12} aria-hidden="true" />编辑
         </button>}

@@ -7,6 +7,9 @@ import type Database from 'better-sqlite3'
 import type { ChatCommand, ChatEvent, ChatInputPreview, ChatInputPreviewQuery, ChatResult, ChatState, ContextPreview, Entity, MessageEntry, RunIntent, Session } from '../contracts/chat'
 import type { ModelSettings, ProviderSettings } from '../contracts/model'
 import { entriesFor, previewContext } from '../context/compile'
+import { projectReferences } from '../context/references'
+import { describeWorldBookActivity } from '../context/world-book-activity'
+import type { WorldBookPreview } from '../contracts/world-books'
 import { updateContext } from '../context/edit'
 import type { ModuleRegistry } from '../modules/registry'
 import type { GlobalPreset } from '../contracts/presets'
@@ -23,6 +26,8 @@ import { resolveTools } from './tools'
 import { toolPreferenceKey, type SearchProvider } from '../contracts/tools'
 import { resolveSessionSettings, connectionProvider, sessionThinkingOverride, type SessionSettings, type GlobalConfiguration } from '../contracts/configuration'
 import type { ConfigFiles } from '../storage/config-files'
+
+import { resolveRegexRules } from '../regex/rules'
 
 interface Dependencies {
   registry: ModuleRegistry; presets: GlobalPreset[]; configs: ConfigFiles
@@ -59,6 +64,11 @@ export class ChatService {
     const session = sessionId ? this.store.session(sessionId) : null
     const resolved = session ? resolveSessionSettings(global, session.settings) : null
     const registry = resolved ? this.dependencies.registry.forSession({ ...resolved.scope, sessionId: session?.id }) : this.dependencies.registry
+    const replyRegex: ChatState['replyRegex'] = { rules: [], issue: null }
+    if (session) {
+      try { replyRegex.rules = resolveRegexRules(this.store.entity(session.entityId), session, registry) }
+      catch (error) { replyRegex.issue = error instanceof Error ? error.message : '正则模块配置无效' }
+    }
     const runs = session ? this.store.runs(session.id) : []
     const contextGroups = session ? this.tools.contextGroups(session.id) : []
     const previewFor = (current: Session, intent: RunIntent): ContextPreview => {
@@ -67,6 +77,7 @@ export class ChatService {
         return previewContext(this.store.entity(current.entityId), current, registry, operation.result, contextGroups)
       } catch (error) { return { ok: false, error: error instanceof Error ? error.message : '上下文编译失败', items: [], order: [], bindings: [], variableErrors: [] } }
     }
+    const projectedSession = session ? { ...session, context: { ...session.context, entries: projectReferences(this.store.entity(session.entityId), session, registry).entries } } : null
     const preview = session ? previewFor(session, { type: 'generate' }) : null
     const tools = session ? resolveTools(this.store.entity(session.entityId), session, registry).map((item) => item.info) : []
     const estimatedInputTokens = preview?.ok ? estimateInput(preview.value, tools.filter((tool) => tool.enabled && !tool.issue)) : null
@@ -94,10 +105,14 @@ export class ChatService {
       issue: thinkingIssue(resolved.model),
     } : null
     return {
-      entities: this.store.entities(), pinnedEntityIds: this.store.pinnedEntityIds(), sessions: this.store.sessions(), session,
+      entities: this.store.entities(), pinnedEntityIds: this.store.pinnedEntityIds(), sessions: this.store.sessions(), session: projectedSession,
       global, sessionModel: resolved?.model ?? null, models: this.dependencies.catalog, modules: this.dependencies.registry.list(),
       presets,
       presetIssues: Object.fromEntries(presets.map((preset) => [preset.id, this.dependencies.registry.issues(instantiatePreset(preset))])),
+      worldBookPreview: session && preview ? preview.ok
+        ? { ok: true, books: describeWorldBookActivity(preview.value, session, global.worldBooks ?? [], null) }
+        : { ok: false, error: preview.error }
+        : null,
       hasCredential: resolved ? this.dependencies.credentials.has(resolved.model.provider, resolved.connection.id) : false,
       connectionCredentials: Object.fromEntries(global.connections.map((connection) => [connection.id, this.dependencies.credentials.has(connectionProvider(connection, 'credential'), connection.id)])),
       modelThinking, sessionThinking,
@@ -105,13 +120,13 @@ export class ChatService {
       toolCalls: session ? this.tools.calls(session.id) : [], toolGroups: session ? this.tools.groups(session.id) : [], toolGrants: session ? this.tools.grants(session.id) : [],
       searchCredentials: { tavily: this.dependencies.searchCredentials.has('tavily'), exa: this.dependencies.searchCredentials.has('exa') },
       executions: session ? this.store.executions(session.id) : [], runSteps: session ? this.tools.steps(session.id) : [],
-      runs, active: this.runs.list(), generatingTitles: this.titles.generating(), preview, generation,
+      replyRegex, runs, active: this.runs.list(), generatingTitles: this.titles.generating(), preview, generation,
       contextUsage: resolved ? { ...resolveContextWindow(resolved.model), estimatedInputTokens } : null,
     }
   }
-  previewInput(query: ChatInputPreviewQuery): ChatInputPreview {
+  private compileInputPreview(query: ChatInputPreviewQuery) {
     const session = this.session(query.sessionId, query.version)
-    const operation = resolveOperation(session, query, this.store.runs(session.id)[0])
+    const operation = resolveOperation(session, query, query.type === 'retry' ? this.store.runs(session.id)[0] : undefined)
     const resolved = resolveSessionSettings(this.dependencies.configs.global(), session.settings)
     const registry = this.dependencies.registry.forSession({ ...resolved.scope, sessionId: session.id })
     const entity = this.store.entity(session.entityId)
@@ -119,6 +134,16 @@ export class ChatService {
     // session 是本次读取的独立对象，附上草稿后走与发送一样的编译，不保存。
     const draftId = query.type === 'send' ? appendMessage(session, query.text, 'user', 'user', null).id : null
     const compiled = previewContext(entity, session, registry, operation.result, groups)
+    return { session, operation, resolved, registry, entity, groups, draftId, compiled }
+  }
+  previewWorldBooks(query: ChatInputPreviewQuery): WorldBookPreview {
+    const { session, draftId, compiled, resolved } = this.compileInputPreview(query)
+    return compiled.ok
+      ? { ok: true, books: describeWorldBookActivity(compiled.value, session, resolved.scope.worldBooks ?? [], draftId) }
+      : { ok: false, error: compiled.error }
+  }
+  previewInput(query: ChatInputPreviewQuery): ChatInputPreview {
+    const { session, operation, resolved, registry, entity, groups, draftId, compiled } = this.compileInputPreview(query)
     if (!compiled.ok) return { ok: false, error: compiled.error }
     const tools = 'allowTools' in query && query.allowTools === false ? [] : resolveTools(entity, session, registry).map((tool) => tool.info).filter((tool) => tool.enabled && !tool.issue)
     return {
@@ -147,6 +172,7 @@ export class ChatService {
     const old = this.store.entity(command.id)
     if (old.revision !== command.revision) throw new Error('实体已更新，请重新加载后编辑')
     this.dependencies.registry.validate(command.instances)
+    this.validateBookBindings(command.instances, this.dependencies.configs.global())
     for (const instance of command.instances) {
       const previous = old.instances.find((item) => item.instanceId === instance.instanceId)
       if (previous && previous.moduleId !== instance.moduleId) throw new Error('不能改变既有实例的模块类型')
@@ -168,10 +194,18 @@ export class ChatService {
           this.tools.revoke(session.id, id)
           delete session.context.instanceStates[id]
           delete session.context.variableOverrides[id]
+          if (session.context.resourceSelections) delete session.context.resourceSelections[id]
         }
         this.store.saveSession(session)
       }
     })
+  }
+  private validateBookBindings(items: Pick<Entity['instances'][number], 'moduleId' | 'configVersion' | 'config'>[], global: GlobalConfiguration): void {
+    const known = new Set(global.worldBooks?.map((book) => book.id))
+    for (const item of items) {
+      const field = this.dependencies.registry.resourceField(item)
+      if (field && Array.isArray(item.config[field]) && item.config[field].some((id) => !known.has(id))) throw new Error('不能绑定或删除正在引用的世界书，请先调整实体、会话或预设的选书')
+    }
   }
   private newSession(entity: Entity, title: string, settings: SessionSettings, global: GlobalConfiguration): Session {
     const registry = this.dependencies.registry.forSession(resolveSessionSettings(global, settings).scope)
@@ -200,6 +234,7 @@ export class ChatService {
     const forSession = (session: Session) => this.dependencies.registry.forSession({ ...resolveSessionSettings(global, session.settings).scope, sessionId: session.id })
     switch (command.type) {
       case 'preset.save': case 'preset.copy': case 'preset.delete': case 'preset.from-entity': {
+        if (command.type === 'preset.save') this.validateBookBindings(command.content.modules, global)
         const id = this.presets.command(command)
         return id === null ? { kind: 'done' } : { kind: 'preset', id }
       }
@@ -249,7 +284,17 @@ export class ChatService {
           ...(model.thinkingLevel === undefined ? {} : { thinkingLevel: model.thinkingLevel }),
           capabilities: model.capabilities,
         })
-        for (const summary of this.store.sessions()) resolveSessionSettings(command.config, this.store.session(summary.id).settings)
+        const removedBooks = (global.worldBooks ?? []).filter((book) => !command.config.worldBooks?.some((next) => next.id === book.id))
+        if (removedBooks.length) {
+          for (const entity of this.store.entities()) this.validateBookBindings(entity.instances, command.config)
+          for (const preset of this.dependencies.configs.presets().presets) this.validateBookBindings(preset.modules, command.config)
+        }
+        const removedBookIds = new Set(removedBooks.map((book) => book.id))
+        for (const summary of this.store.sessions()) {
+          const session = this.store.session(summary.id)
+          resolveSessionSettings(command.config, session.settings)
+          if (removedBooks.length && Object.values(session.context.resourceSelections ?? {}).some((ids) => ids.some((id) => removedBookIds.has(id)))) throw new Error('世界书仍被会话引用，请先在会话设置中取消选择')
+        }
         for (const connection of command.config.connections) {
           const old = global.connections.find((item) => item.id === connection.id)
           if (!old) continue
@@ -314,6 +359,22 @@ export class ChatService {
         if (command.mode) for (const entry of entries) entry.mode = structuredClone(command.mode)
         session.context.includedInstances.push(instance.instanceId)
         session.context.entries.push(...entries); this.store.saveSession(session); break
+      }
+      case 'module.select-resources': {
+        const session = this.session(command.sessionId, command.version)
+        const instance = this.store.entity(session.entityId).instances.find((item) => item.instanceId === command.instanceId)
+        if (!instance?.enabled || !this.dependencies.registry.resourceField(instance)) throw new Error('请先在实体中启用世界书模块')
+        if (command.resourceIds?.some((id) => !global.worldBooks?.some((book) => book.id === id))) throw new Error('选中的世界书已不存在')
+        if (!session.context.includedInstances.includes(instance.instanceId)) session.context.includedInstances.push(instance.instanceId)
+        delete session.context.instanceStates[instance.instanceId]
+        if (command.resourceIds === null) {
+          if (session.context.resourceSelections) delete session.context.resourceSelections[instance.instanceId]
+        } else {
+          const selections = session.context.resourceSelections ??= {}
+          selections[instance.instanceId] = command.resourceIds
+        }
+        this.store.saveSession(session)
+        break
       }
       case 'module.state': {
         const session = this.session(command.sessionId, command.version)

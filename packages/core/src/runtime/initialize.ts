@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { ChatMessage, Entity, Session } from '../contracts/chat'
 import type { ModuleRegistry } from '../modules/registry'
-import { buildBindings, renderTemplate } from '../context/templates'
+import { buildBindings, renderTemplate, MacroRuntime } from '../context/templates'
 
 /** 仅在新会话事务中调用。模块声明内容，核心创建消息身份并保存来源。 */
 export function initializeMessages(entity: Entity, session: Session, registry: ModuleRegistry): void {
@@ -12,15 +12,21 @@ export function initializeMessages(entity: Entity, session: Session, registry: M
   if (!initial.length) return
   const { bindings, variableErrors } = buildBindings(sources.map(({ instance, output }) => ({ instance, variables: output.variables })), session)
   if (variableErrors.length) throw new Error(variableErrors.join('\n'))
+  const renderInitial = (text: string, template: boolean) => {
+    const runtime = new MacroRuntime(session.context.macroVariables)
+    return { text: template ? renderTemplate(text, bindings, runtime) : text, variables: runtime.snapshot() }
+  }
+  const commitVariables = (variables: Record<string, string>) => {
+    if (JSON.stringify(variables) !== JSON.stringify(session.context.macroVariables ?? {})) session.context.macroVariables = variables
+  }
   for (const { instance, output, declaration } of initial) {
     const rawAlternatives = declaration.alternatives?.filter((item) => item.text.trim().length > 0) ?? []
     if (rawAlternatives.length > 1) {
-      const renderedAlternatives = rawAlternatives.map((item) => ({
-        id: item.id,
-        template: item.text,
-        templateEnabled: item.template,
-        renderedText: item.template ? renderTemplate(item.text, bindings) : item.text,
+      const candidates = rawAlternatives.map((item) => renderInitial(item.text, item.template))
+      const renderedAlternatives = rawAlternatives.map((item, index) => ({
+        id: item.id, template: item.text, templateEnabled: item.template, renderedText: candidates[index].text,
       }))
+      commitVariables(candidates[0].variables)
       const first = renderedAlternatives[0]
       const message: ChatMessage = {
         id: randomUUID(), text: first.renderedText, author: 'initial', runId: null, status: 'complete', edited: false, createdAt: new Date().toISOString(),
@@ -39,7 +45,9 @@ export function initializeMessages(entity: Entity, session: Session, registry: M
     const sourceText = rawAlternatives[0]?.text ?? declaration.text
     const sourceTemplate = rawAlternatives[0]?.template ?? declaration.template
     if (!sourceText.trim()) continue
-    const text = sourceTemplate ? renderTemplate(sourceText, bindings) : sourceText
+    const rendered = renderInitial(sourceText, sourceTemplate)
+    const text = rendered.text
+    commitVariables(rendered.variables)
     const message: ChatMessage = {
       id: randomUUID(), text, author: 'initial', runId: null, status: 'complete', edited: false, createdAt: new Date().toISOString(),
       initialization: structuredClone({ instanceId: instance.instanceId, moduleId: instance.moduleId, moduleVersion: output.version,

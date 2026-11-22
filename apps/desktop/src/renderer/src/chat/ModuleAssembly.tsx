@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, Ellipsis, Plus, Search, Trash2 } from 'lucide-react'
 import { renderTemplate, templateReferences } from '@chatsupi/core/templates'
+import type { WorldBook } from '@chatsupi/core/world-books'
 import type { ModuleDescriptor } from '@chatsupi/core/preset-contracts'
 import { Button } from '../components/ui/button'
 import { assemblyBindings, ModuleForm, ModuleItemForm, type ModuleFieldPreview } from './ModuleForms'
@@ -105,7 +106,7 @@ export function ModuleAssembly<T extends ModuleEntryItem>({
   selectedId,
   select,
   openCatalog,
-  mode = 'preset',
+  mode = 'preset', books, manageBooks,
 }: {
   items: T[]
   identity: (item: T) => string
@@ -115,7 +116,7 @@ export function ModuleAssembly<T extends ModuleEntryItem>({
   selectedId: string | null
   select: (id: string | null) => void
   openCatalog: (trigger: HTMLButtonElement) => void
-  mode?: 'preset' | 'entity'
+  mode?: 'preset' | 'entity'; books?: WorldBook[]; manageBooks?: () => void
 }) {
   const [ordering, setOrdering] = useState(false)
   const [filter, setFilter] = useState('')
@@ -214,7 +215,7 @@ export function ModuleAssembly<T extends ModuleEntryItem>({
           </div>
         </div>
         <ModuleItemForm item={selected.item} change={update}>
-          {selected.compatible ? <ModuleForm descriptor={selected.compatible} config={selected.item.config} change={(config) => update({ config })} bindings={bindings} enabled={selected.item.enabled} fieldPreviews={selected.previews} mode={mode} /> : <>
+          {selected.compatible ? <ModuleForm descriptor={selected.compatible} config={selected.item.config} change={(config) => update({ config })} bindings={bindings} enabled={selected.item.enabled} fieldPreviews={selected.previews} mode={mode} books={books} manageBooks={manageBooks} /> : <>
             <p className="error-box mt-3">{incompatibleModuleMessage(selected.descriptor)}</p><pre>{JSON.stringify(selected.item.config, null, 2)}</pre>
           </>}
         </ModuleItemForm>

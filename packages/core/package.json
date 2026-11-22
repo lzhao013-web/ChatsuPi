@@ -10,6 +10,7 @@
     "./channels": "./src/contracts/channels.ts",
     "./model": "./src/contracts/model.ts",
     "./configuration": "./src/contracts/configuration.ts",
+    "./world-books": "./src/contracts/world-books.ts",
     "./appearance": "./src/contracts/appearance.ts",
     "./preset-contracts": "./src/contracts/presets.ts",
     "./presets": "./src/modules/presets.ts",
@@ -20,6 +21,8 @@
     "./modules": "./src/modules/registry.ts",
     "./context": "./src/context/compile.ts",
     "./templates": "./src/context/templates.ts",
+    "./regex-contracts": "./src/contracts/regex.ts",
+    "./regex": "./src/regex/execute.ts",
     "./storage": "./src/storage/database.ts",
     "./chat": "./src/runtime/chat-service.ts"
   },

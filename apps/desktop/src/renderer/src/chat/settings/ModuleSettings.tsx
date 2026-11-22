@@ -4,6 +4,7 @@ import type { GlobalConfiguration } from '@chatsupi/core/configuration'
 import type { ModuleGlobalSettings } from '@chatsupi/core/preset-contracts'
 import { NetworkSettings } from './NetworkSettings'
 import { PersonaSettings } from './PersonaSettings'
+import { WorldBookSettings } from './WorldBookSettings'
 
 export interface ModuleSettingsProps {
   state: ChatState; config: GlobalConfiguration; change: (config: GlobalConfiguration) => void
@@ -15,6 +16,7 @@ export interface ModuleSettingsProps {
 const editors: Record<string, ComponentType<ModuleSettingsProps>> = {
   'search-credentials': NetworkSettings,
   'user-personas': PersonaSettings,
+  'world-books': WorldBookSettings,
 }
 
 export function ModuleSettings({ definition, ...props }: ModuleSettingsProps & { definition: ModuleGlobalSettings }) {

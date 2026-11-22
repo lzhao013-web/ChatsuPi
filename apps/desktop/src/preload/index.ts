@@ -28,14 +28,17 @@ const api: DesktopApi = {
 contextBridge.exposeInMainWorld('chatsupi', api)
 
 const chat: ChatApi = {
+  processRegex: (request) => invoke(chatChannels.processRegex, request),
   load: (sessionId) => invoke(chatChannels.load, sessionId),
   command: (command) => invoke(chatChannels.command, command),
   history: (query) => invoke(chatChannels.history, query),
   previewInput: (query) => invoke(chatChannels.previewInput, query),
+  previewWorldBooks: (query) => invoke(chatChannels.previewWorldBooks, query),
   connectionModels: (connectionId) => invoke(chatChannels.connectionModels, connectionId),
   modelOutputLimits: () => invoke(chatChannels.modelOutputLimits),
   thinkingCapability: (provider) => invoke(chatChannels.thinkingCapability, provider),
   pickDirectory: (currentPath) => invoke(chatChannels.pickDirectory, currentPath),
+  importWorldBook: (name, bytes) => invoke(chatChannels.importWorldBook, name, bytes),
   subscribe: (callback) => {
     const listener = (_event: Electron.IpcRendererEvent, event: ChatEvent): void => callback(event)
     ipcRenderer.on(chatChannels.event, listener)

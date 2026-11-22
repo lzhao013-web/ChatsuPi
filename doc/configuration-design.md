@@ -6,13 +6,13 @@
 
 | 层级 | 类型与入口 | 内容 | 唯一存储 |
 | --- | --- | --- | --- |
-| 全局 | GlobalConfiguration，global.save | 全局连接、模型配置、多份用户人设、应用背景、默认选择、全局修订版本 | config/global/config.json |
+| 全局 | GlobalConfiguration，global.save | 全局连接、模型配置、多份用户人设、应用背景、世界书库、默认选择、全局修订版本 | config/global/config.json |
 | 全局预设 | GlobalPreset、ModuleTemplate，preset.* | 创建实体时使用的模块组合，不参与运行时继承 | config/global/presets.json |
 | 模块目录 | ModuleDescriptor | 可信模块元数据与表单描述，不是用户配置副本 | 模块定义，启动时注册 |
 | 全局凭据 | connection.key、search.key | 模型连接 Key、Tavily/Exa Key | data/credentials/vault.sqlite，safeStorage 加密 |
 | 实体 | Entity、ModuleInstance，entity.save | 显示名、头像等外观引用、模块实例、默认开关、实体模块配置 | config/entities/<id>.json |
 | 会话 | SessionSettings，session.settings | modelProfileId、userPersonaId、workspaceDirectory、thinkingLevels | conversations.sqlite 的 sessions.settings_json |
-| 会话上下文 | SessionContext | 纳入集合、工具开关、贡献覆盖、名称覆盖、注入与位置等 | sessions.context_json |
+| 会话上下文 | SessionContext | 纳入集合、工具开关、世界书选择、贡献覆盖、名称覆盖、注入与位置等 | sessions.context_json |
 | 会话消息 | ChatMessage | 可编辑消息与初始化来源 | sessions.messages_json |
 | 会话授权与工具历史 | ToolGrant、ToolGroup | 范围授权、调用组参与状态与位置 | tool_grants、tool_groups |
 | 运行 | RunRecord、RunStep、ToolCallRecord | 冻结输入、逐次请求、步骤正文与公开思考、接口用量、工具调用与终态 | chat_runs、request_snapshots、run_steps、tool_calls |
@@ -30,7 +30,7 @@
 “全局设置”使用分组导航：
 
 - **应用**：模型配置、运行预算、外观。
-- **模块**：用户人设、网络工具。只有声明全局设置的模块才显示入口，不依赖当前实体是否装配该模块。
+- **模块**：世界书库、用户人设、网络工具。只有声明全局设置的模块才显示入口，不依赖当前实体是否装配该模块。
 
 用户人设页管理人设库和新会话默认人设，左侧选择人设，右侧编辑称呼与背景。网络工具页独立保存 Tavily、Exa 凭据。搜索后端和能力开关仍属于实体的 Web 工具模块，关系说明仍属于实体的用户人设模块。会话继续选择模型、人设和工作目录。
 
@@ -86,6 +86,10 @@
 在“全局设置 → 模块 → 用户人设”中维护多份人设，保存 ID、称呼和背景。在“会话设置 → 使用用户人设”中选择一份，也可以明确不选择，点击“保存会话设置”后生效。用户人设模块仍按实体装配，但配置版本 2 只保存 relationship，名称与背景由 ModuleSessionScope.userPersona 提供。
 
 会话贡献与名称覆盖规则保留，切换人设不会自动清空覆盖。旧消息、开场白和历史快照不重写。没有选择人设时，启用模板若引用缺少的 {{user}} 会明确报错。新建实体时可为首个会话选择人设，带此变量的开场白须选择有效人设，或先修改、停用开场白。为已有实体新建会话仍使用全局默认选择。
+
+### 世界书
+
+全局配置保存世界书正文与匹配设置。实体模块保存默认书籍 ID，会话可以继续跟随或保存一组自己的 ID。显式空列表表示本会话停用世界书。运行开始后冻结当前选书和注入结果。旧配置不含书库时按空库处理。使用方法见 [世界书](guides/world-books.md)。
 
 ### 会话文件目录
 

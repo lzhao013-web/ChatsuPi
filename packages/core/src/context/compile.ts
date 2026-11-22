@@ -1,10 +1,14 @@
 import { randomUUID } from 'node:crypto'
 import type { CompiledContext, ContextItem, ContextPreview, CustomEntry, Entity, ModuleEntry, ModuleInstance, ResolvedContext, ResultTarget, Session } from '../contracts/chat'
 import type { ModuleRegistry, VariableContribution } from '../modules/registry'
-import { buildBindings, renderTemplate } from './templates'
+import { buildBindings, renderTemplate, MacroRuntime } from './templates'
 import type { ContextToolGroup } from '../contracts/tools'
+import { matchKeywords, projectReferences } from './references'
+import { resolveRegexRules } from '../regex/rules'
+import { processRegex } from '../regex/execute'
 
 export function entriesFor(instance: ModuleInstance, registry: ModuleRegistry): ModuleEntry[] {
+  if (registry.resourceField(instance)) return []
   return registry.resolve(instance).contributions.map((contribution) => ({
     id: randomUUID(), source: { kind: 'module', instanceId: instance.instanceId, contributionId: contribution.contributionId },
     enabled: true, override: null, mode: structuredClone(contribution.mode), template: contribution.template,
@@ -21,9 +25,11 @@ export function contributionFor(entity: Entity, entry: ModuleEntry, registry: Mo
 }
 
 /** 解析可编辑条目。位置或来源失效仍返回原条目，供界面修正，不生成可发送的替代内容。 */
-export function resolveContext(entity: Entity, session: Session, registry: ModuleRegistry, target: ResultTarget = { kind: 'append' }): ResolvedContext {
+export function resolveContext(entity: Entity, session: Session, registry: ModuleRegistry, target: ResultTarget = { kind: 'append' }, macros = new MacroRuntime(session.context.macroVariables)): ResolvedContext {
+  const projected = projectReferences(entity, session, registry)
+  const characterEntries = new Set<string>()
   const providers = new Map<string, { instance: ModuleInstance; variables: VariableContribution[] }>()
-  const items: ContextItem[] = session.context.entries.map((entry) => {
+  const items: ContextItem[] = projected.entries.map((entry) => {
     let text = '', defaultText: string | null = null, label = '', defaultMode: ContextItem['defaultMode'] = null
     let instanceDisabled = false, issue: string | null = null, template = false, defaultTemplate: boolean | null = null
     if (entry.source.kind === 'module') {
@@ -34,7 +40,11 @@ export function resolveContext(entity: Entity, session: Session, registry: Modul
       label = instance?.name ?? `无法解析的实例 ${moduleEntry.source.instanceId}`
       text = moduleEntry.override ?? ''
       try {
-        const { contribution, instance: source, variables } = contributionFor(entity, moduleEntry, registry)
+        const declared = projected.declarations.get(entry.id)
+        const { contribution, instance: source, variables } = declared
+          ? { contribution: declared, instance: instance!, variables: [] }
+          : contributionFor(entity, moduleEntry, registry)
+        if (contribution.characterDefinition) characterEntries.add(entry.id)
         providers.set(source.instanceId, { instance: source, variables })
         defaultText = contribution.text; defaultMode = contribution.mode; defaultTemplate = contribution.template
         text = moduleEntry.override ?? defaultText; label = `${label} · ${contribution.name}`
@@ -55,20 +65,44 @@ export function resolveContext(entity: Entity, session: Session, registry: Modul
         ? 'replacement-target' : instanceDisabled ? 'instance-disabled' : !entry.enabled ? 'entry-disabled' : !text ? 'empty' : null,
     }
   })
-  const variables = buildBindings([...providers.values()], session)
-  for (const item of items) {
-    if (item.excluded !== null || item.issue) continue
+  const modelMessages = new Map(session.messages.flatMap((message, index) => message.author === 'model' ? [[message.id, session.messages.length - index - 1] as const] : []))
+  const transformed = items.filter((item) => item.source.kind === 'message' && modelMessages.has(item.source.messageId) && item.excluded === null && !item.issue)
+  const rules = resolveRegexRules(entity, session, registry).filter((rule) => rule.enabled && rule.target !== 'display')
+  if (transformed.length && rules.length) {
     try {
-      item.expandedText = item.template ? renderTemplate(item.templateText, variables.bindings) : item.text
-      item.text = item.expandedText
-      if (!item.text) item.excluded = 'empty'
-    } catch (error) { item.issue = error instanceof Error ? error.message : '模板展开失败' }
+      const results = processRegex({ rules, scope: 'context', items: transformed.map((item) => ({ id: item.entryId, text: item.text, depth: modelMessages.get((item.source as { messageId: string }).messageId)! })) })
+      results.forEach((result, index) => {
+        const item = transformed[index]
+        if (result.error) item.issue = result.error
+        else { item.text = result.text; if (!item.text) item.excluded = 'empty' }
+      })
+    } catch (error) { for (const item of transformed) item.issue = error instanceof Error ? error.message : '正则处理失败' }
   }
+  const ordinaryById = new Map(items.flatMap((item) => item.source.kind === 'message' && item.mode.kind === 'message' ? [[item.source.messageId, item] as const] : []))
   const ordinary = session.messages.flatMap((message) => {
-    const item = items.find((item) => item.source.kind === 'message' && item.source.messageId === message.id && item.mode.kind === 'message')
+    const item = ordinaryById.get(message.id)
     return item ? [item] : []
   })
+  const scan = session.messages.flatMap((message) => {
+    const item = ordinaryById.get(message.id)
+    return item && item.excluded === null && !item.issue && item.text.trim() ? [{ messageId: message.id, text: item.text }] : []
+  })
+  for (const item of items) {
+    const reference = projected.declarations.get(item.entryId)?.reference
+    if (!reference) continue
+    item.reference = { bookId: reference.bookId, entryName: reference.entryName }
+    if (item.excluded === 'instance-disabled' || item.excluded === 'entry-disabled') continue
+    if (reference.inactive) { item.excluded = reference.inactive; continue }
+    if (item.excluded !== null) continue
+    const activation = reference.condition ? matchKeywords(reference.condition, scan) : 'constant' as const
+    if (activation) item.reference.activation = activation
+    else item.excluded = 'condition-unmet'
+  }
+  const variables = buildBindings([...providers.values()], session)
+  const historyByBoundary = new Map<number, string[]>()
   const effectiveIndices = ordinary.flatMap((item, index) => item.excluded === null && !item.issue ? [index] : [])
+  const prefix = [0]
+  for (const item of ordinary) prefix.push(prefix.at(-1)! + (item.excluded === null && !item.issue ? 1 : 0))
   for (const item of items) {
     if (item.mode.kind !== 'history') continue
     const rule = item.mode.position
@@ -82,22 +116,44 @@ export function resolveContext(entity: Entity, session: Session, registry: Modul
     } else if (rule.depth >= effectiveIndices.length) boundary = 0
     else if (rule.depth === 0) boundary = effectiveIndices.at(-1)! + 1
     else boundary = effectiveIndices[effectiveIndices.length - rule.depth]
-    item.position = { boundary, ordinaryCount: ordinary.length, effectiveBefore: effectiveIndices.filter((index) => index < boundary).length, effectiveCount: effectiveIndices.length }
+    item.position = { boundary, ordinaryCount: ordinary.length, effectiveBefore: prefix[boundary]!, effectiveCount: effectiveIndices.length }
+    const peers = historyByBoundary.get(boundary)
+    if (peers) peers.push(item.entryId)
+    else historyByBoundary.set(boundary, [item.entryId])
   }
-  const order = items.filter((item) => item.mode.kind === 'system').map((item) => item.entryId)
+  const before: string[] = [], after: string[] = [], system: string[] = []
+  for (const item of items.filter((item) => item.mode.kind === 'system')) {
+    const relative = projected.declarations.get(item.entryId)?.reference?.relativeTo
+    ;(relative === 'before' ? before : relative === 'after' ? after : system).push(item.entryId)
+  }
+  const characterAt = system.findIndex((id) => characterEntries.has(id) && items.some((item) => item.entryId === id && item.excluded === null && !item.issue))
+  const order = characterAt === -1 ? [...before, ...system, ...after]
+    : [...system.slice(0, characterAt), ...before, system[characterAt]!, ...after, ...system.slice(characterAt + 1)]
   for (let boundary = 0; boundary <= ordinary.length; boundary++) {
-    order.push(...items.filter((item) => item.mode.kind === 'history' && item.position?.boundary === boundary).map((item) => item.entryId))
+    for (const entryId of historyByBoundary.get(boundary) ?? []) order.push(entryId)
     if (boundary < ordinary.length) order.push(ordinary[boundary].entryId)
   }
   // 无效位置仍可编辑，但不冒充系统区或其他有效历史位置。
-  order.push(...items.filter((item) => !order.includes(item.entryId)).map((item) => item.entryId))
-  return { items, order, ...variables }
+  const ordered = new Set(order)
+  for (const item of items) if (!ordered.has(item.entryId)) order.push(item.entryId)
+  const byId = new Map(items.map((item) => [item.entryId, item]))
+  for (const id of order) {
+    const item = byId.get(id)!
+    if (item.excluded !== null || item.issue) continue
+    try {
+      item.expandedText = item.template ? renderTemplate(item.templateText, variables.bindings, macros) : item.text
+      item.text = item.expandedText
+      if (!item.text) item.excluded = 'empty'
+    } catch (error) { item.issue = error instanceof Error ? error.message : '模板展开失败' }
+  }
+  return { items, order, ...variables, macroVariables: macros.snapshot(), ...(projected.errors.length ? { resourceErrors: projected.errors } : {}), ...(projected.selections.length ? { selectedResources: projected.selections } : {}) }
 }
 
 export function previewContext(entity: Entity, session: Session, registry: ModuleRegistry, target: ResultTarget = { kind: 'append' }, groups: ContextToolGroup[] = []): ContextPreview {
-  const resolved = resolveContext(entity, session, registry, target)
-  const invalid = resolved.items.filter((item) => item.issue && !['instance-disabled', 'entry-disabled', 'replacement-target'].includes(item.excluded ?? ''))
-  if (invalid.length || resolved.variableErrors.length) return { ok: false, ...resolved, error: [...resolved.variableErrors, ...invalid.map((item) => `${item.label}：${item.issue}`)].join('\n') }
+  const macros = new MacroRuntime(session.context.macroVariables)
+  const resolved = resolveContext(entity, session, registry, target, macros)
+  const invalid = resolved.items.filter((item) => item.issue && !['instance-disabled', 'entry-disabled', 'replacement-target', 'condition-unmet', 'source-disabled', 'unsupported'].includes(item.excluded ?? ''))
+  if (invalid.length || resolved.variableErrors.length || resolved.resourceErrors?.length) return { ok: false, ...resolved, error: [...resolved.variableErrors, ...resolved.resourceErrors ?? [], ...invalid.map((item) => `${item.label}：${item.issue}`)].join('\n') }
   const replacedToolGroupIds: string[] = []
   const enabledGroups = groups.filter((group) => {
     if (!group.enabled) return false
@@ -106,14 +162,14 @@ export function previewContext(entity: Entity, session: Session, registry: Modul
     return false
   })
   if (enabledGroups.some((group) => group.beforeMessageId !== null && !resolved.items.some((item) => item.source.kind === 'message' && item.source.messageId === group.beforeMessageId && item.mode.kind === 'message'))) return { ok: false, ...resolved, error: '工具历史的位置失效，请在工具记录中重新定位或排除' }
-  const result: CompiledContext = { ...resolved, messages: [], mapping: [], replacedToolGroupIds }
+  const result: CompiledContext = { ...resolved, macroVariables: macros.snapshot(), messages: [], mapping: [], replacedToolGroupIds }
   const addGroups = (before: string | null) => {
     for (const group of enabledGroups.filter((item) => item.beforeMessageId === before)) for (const message of group.messages) {
       result.messages.push({ role: message.role, content: JSON.stringify(message.content), native: structuredClone(message), toolGroupId: group.id })
     }
   }
-  const effective = resolved.items.filter((item) => item.excluded === null)
-  const system = effective.filter((item) => item.mode.kind === 'system')
+  const itemsById = new Map(resolved.items.map((item) => [item.entryId, item]))
+  const system = resolved.order.map((id) => itemsById.get(id)!).filter((item) => item.mode.kind === 'system' && item.excluded === null)
   if (system.length) {
     let combined = ''
     for (const item of system) {
@@ -125,10 +181,10 @@ export function previewContext(entity: Entity, session: Session, registry: Modul
     result.messages.push({ role: 'system', content: combined })
   }
   for (const id of resolved.order) {
-    const item = resolved.items.find((item) => item.entryId === id)!
+    const item = itemsById.get(id)!
     if (item.source.kind === 'message' && item.mode.kind === 'message') addGroups(item.source.messageId)
     if (item.excluded !== null || item.mode.kind === 'system') continue
-    const content = item.mode.kind === 'history' ? `[历史内注入：${item.label}]\n${item.text}\n[/历史内注入]` : item.text
+    const content = item.mode.kind === 'history' && !item.reference ? `[历史内注入：${item.label}]\n${item.text}\n[/历史内注入]` : item.text
     result.mapping.push({ entryId: item.entryId, messageIndex: result.messages.length, start: 0, end: content.length })
     result.messages.push({ role: item.mode.role, content })
   }

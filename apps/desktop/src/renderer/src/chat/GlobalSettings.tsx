@@ -48,6 +48,7 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
     if (id === 'budget') return JSON.stringify(config.runBudget ?? null) !== JSON.stringify(state.global.runBudget ?? null)
     if (id === 'appearance') return JSON.stringify(config.appearance ?? null) !== JSON.stringify(state.global.appearance ?? null)
     if (id === page && independent) return moduleDirty
+    if (modulePages.find((item) => item.id === id)?.editor === 'world-books') return JSON.stringify(config.worldBooks ?? []) !== JSON.stringify(state.global.worldBooks ?? [])
     if (modulePages.find((item) => item.id === id)?.editor === 'user-personas') {
       return JSON.stringify(config.personas) !== JSON.stringify(state.global.personas)
         || config.defaultUserPersonaId !== state.global.defaultUserPersonaId

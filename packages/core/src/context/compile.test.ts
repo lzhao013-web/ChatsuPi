@@ -40,6 +40,42 @@ function setup() {
 }
 const texts = (compiled: ReturnType<typeof compileContext>) => compiled.messages.map((message) => message.content.startsWith('[历史内注入：') ? message.content.split('\n')[1] : message.content)
 
+describe('宏编译与会话隔离', () => {
+  it('按最终上下文顺序展开，变量赋值不输出正文，预览不写回会话', () => {
+    const { session, addCustom, compile } = setup()
+    session.context.macroVariables = { count: '7' }
+    const getter = addCustom('{{getvar::name}}/{{incvar::count}}'); getter.template = true
+    const setter = addCustom('{{setvar::name::先处理系统区}}'); setter.template = true; setter.mode = { kind: 'system' }
+    const before = structuredClone(session)
+    const result = compile()
+    expect(texts(result)).toEqual(['先处理系统区/8'])
+    expect(result.macroVariables).toEqual({ count: '8', name: '先处理系统区' })
+    expect(result.items.find((item) => item.entryId === setter.id)?.excluded).toBe('empty')
+    expect(compile().macroVariables).toEqual(result.macroVariables)
+    expect(session).toEqual(before)
+  })
+
+  it('停用与字面正文不执行宏，普通消息也不被解释为模板', () => {
+    const { session, addCustom, addMessage, compile } = setup()
+    const off = addCustom('{{setvar::off::禁止}}'); off.template = true; off.enabled = false
+    addCustom('{{setvar::literal::禁止}}')
+    addMessage('{{setvar::message::禁止}}')
+    expect(compile().macroVariables).toEqual({})
+    expect(JSON.stringify(compile().messages)).toContain('{{setvar::message::禁止}}')
+    expect(session.context.macroVariables).toBeUndefined()
+  })
+
+  it('后续条目无效时不提交之前条目的变量，跨会话也不共享状态', () => {
+    const { entity, session, registry, addCustom, compile } = setup()
+    const setter = addCustom('{{setvar::x::仅本次副本}}'); setter.template = true
+    const bad = addCustom('{{unknown}}'); bad.template = true
+    expect(compile).toThrow('未知模板变量')
+    expect(previewContext(entity, session, registry).ok).toBe(false)
+    expect(session.context.macroVariables).toBeUndefined()
+    expect(setup().compile().macroVariables).toEqual({})
+  })
+})
+
 describe('历史位置与有效消息计数', () => {
   it.each([
     [0, ['A', 'B', 'C', '注释']], [1, ['A', 'B', '注释', 'C']], [2, ['A', '注释', 'B', 'C']],

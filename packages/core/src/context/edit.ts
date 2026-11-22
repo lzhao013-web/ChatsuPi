@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { ChatCommand, ContextEntry, CustomEntry, Entity, ModuleEntry, Session } from '../contracts/chat'
 import type { ModuleRegistry } from '../modules/registry'
 import { contributionFor, resolveContext } from './compile'
+import { projectReferences } from './references'
 
 export type ContextCommand = Extract<ChatCommand, { type: 'entry.save' | 'entry.state' | 'entry.reset' | 'entry.move' | 'custom.create' | 'custom.save' | 'custom.delete' }>
 
@@ -13,8 +14,11 @@ export function updateContext(session: Session, entity: Entity, registry: Module
     })
     return
   }
-  const entry = session.context.entries.find((item) => item.id === command.entryId)
+  const projected = projectReferences(entity, session, registry)
+  const entry = projected.entries.find((item) => item.id === command.entryId)
+  const reference = projected.declarations.get(command.entryId)
   if (!entry) throw new Error('上下文条目不属于当前会话')
+  if (reference && command.type === 'entry.move') throw new Error('世界书条目按书库中的插入顺序排列')
   if (entry.source.kind === 'message') assertMessageEditable(entry.source.messageId)
   switch (command.type) {
     case 'entry.save': {
@@ -30,7 +34,7 @@ export function updateContext(session: Session, entity: Entity, registry: Module
       const module = entry as ModuleEntry
       if (command.field === 'participation') module.enabled = true
       else {
-        const { contribution } = contributionFor(entity, module, registry)
+        const contribution = reference ?? contributionFor(entity, module, registry).contribution
         if (command.field === 'content') module.override = null
         else if (command.field === 'template') module.template = contribution.template
         else module.mode = structuredClone(contribution.mode)
@@ -52,12 +56,12 @@ export function updateContext(session: Session, entity: Entity, registry: Module
     case 'entry.move': {
       if (entry.mode.kind === 'message') throw new Error('请从聊天区调整普通消息顺序')
       let peers: ContextEntry[]
-      if (entry.mode.kind === 'system') peers = session.context.entries.filter((item) => item.mode.kind === 'system')
+      if (entry.mode.kind === 'system') peers = projected.entries.filter((item) => item.mode.kind === 'system' && !projected.declarations.has(item.id))
       else {
         const { items } = resolveContext(entity, session, registry)
         const position = items.find((item) => item.entryId === entry.id)!.position
         if (!position) throw new Error('请先修正失效的位置，再调整同位置顺序')
-        const peerIds = new Set(items.filter((item) => item.position?.boundary === position.boundary).map((item) => item.entryId))
+        const peerIds = new Set(items.filter((item) => !item.reference && item.position?.boundary === position.boundary).map((item) => item.entryId))
         peers = session.context.entries.filter((item) => peerIds.has(item.id))
       }
       const index = peers.findIndex((item) => item.id === entry.id)
@@ -68,5 +72,14 @@ export function updateContext(session: Session, entity: Entity, registry: Module
       ;[session.context.entries[a], session.context.entries[b]] = [other, entry]
       break
     }
+  }
+  if (reference && entry.source.kind === 'module') {
+    const module = entry as ModuleEntry
+    const modeChanged = JSON.stringify(module.mode) !== JSON.stringify(reference.mode)
+    const templateChanged = module.template !== reference.template
+    session.context.entries = session.context.entries.filter((item) => item.id !== entry.id)
+    if (!module.enabled || module.override !== null || modeChanged || templateChanged) session.context.entries.push({
+      ...module, referenceOverrides: { ...(modeChanged ? { mode: true } : {}), ...(templateChanged ? { template: true } : {}) },
+    })
   }
 }

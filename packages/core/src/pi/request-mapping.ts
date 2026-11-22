@@ -6,7 +6,7 @@ type WireObject = Record<string, unknown>
 const object = (value: unknown): WireObject | undefined => value !== null && typeof value === 'object' ? value as WireObject : undefined
 const objects = (value: unknown): WireObject[] => Array.isArray(value) && value.every((item) => object(item) !== undefined) ? value as WireObject[] : []
 
-type SourceIdentity = (item: ContextItem) => Pick<RequestSource, 'title' | 'origin'>
+type SourceIdentity = (item: ContextItem) => Pick<RequestSource, 'title' | 'origin' | 'activation'>
 type ToolTurn = { id: string; calls: { id: string; name: string }[]; results: string[] }
 
 export function requestMapper(compiled: CompiledContext, identity: SourceIdentity, tools: ToolInfo[], budgetNotice: boolean) {

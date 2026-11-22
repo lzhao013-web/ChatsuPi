@@ -1,6 +1,6 @@
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { createServer, type ServerResponse } from 'node:http'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -308,6 +308,245 @@ test('消息可见性图标控制实际上下文，低频操作与开场白来�
   await captureWindow(app, test.info().outputPath('message-source-narrow.png'))
 })
 
+test('酒馆世界书可导入、绑定并按会话切换，真实请求保留当时的命中来源', async () => {
+  await page.reload()
+  await page.getByRole('button', { name: '新建实体', exact: true }).click()
+  await page.locator('[role="radio"][data-preset-id="rp"]').click()
+  await page.getByLabel('实体名称').fill('世界书角色')
+  await page.getByRole('button', { name: '创建实体与会话', exact: true }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  const initial = await load()
+  const id = initial.sessions.find((item) => item.entityId === initial.entities[0].id)!.id
+
+  const quickSwitch = page.getByRole('group', { name: '会话操作' }).getByRole('button', { name: '切换世界书', exact: true })
+  await expect(quickSwitch).toHaveCount(0)
+  await page.getByRole('button', { name: '会话设置', exact: true }).click()
+  await expect(page.getByRole('group', { name: '会话世界书' })).toHaveCount(0)
+  await page.getByRole('button', { name: '取消', exact: true }).click()
+  await openEntitySettings(page)
+  await page.getByRole('button', { name: '添加模块', exact: true }).click()
+  await page.getByRole('button', { name: '添加世界书', exact: true }).click()
+  await page.getByRole('button', { name: '导入或管理世界书' }).click()
+  await page.getByLabel('酒馆世界书文件').setInputFiles([
+    { name: 'sillytavern-world-book.json', mimeType: 'application/json', buffer: await readFile(resolve('tests/fixtures/sillytavern-world-book.json')) },
+    { name: '北境.json', mimeType: 'application/json', buffer: Buffer.from('{"entries":{"0":{"content":"北境终年有雪。","constant":true,"position":1}}}') },
+  ])
+  await expect(page.getByText(/1 条待处理/)).toBeVisible()
+  await page.getByRole('button', { name: '保存全局设置', exact: true }).click()
+  await expect(page.getByRole('heading', { name: '世界书角色 · 实体设置' })).toBeVisible()
+  const defaults = page.getByRole('group', { name: '默认世界书' })
+  await defaults.getByRole('checkbox', { name: /sillytavern-world-book/ }).check()
+  await defaults.getByRole('checkbox', { name: /北境/ }).check()
+  await page.getByRole('button', { name: '保存实体', exact: true }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  const bookIds = (await load()).global.worldBooks!.map((book) => book.id)
+  const savedEntity = await entity(initial.entities[0].id)
+  const module = savedEntity.instances.find((instance) => instance.moduleId === 'world-books')!
+  expect(module.config.bookIds).toEqual(bookIds)
+  expect((await session(id)).context.includedInstances).not.toContain(module.instanceId)
+  const another = await createSession(savedEntity.id, '另一段对话')
+  expect((await session(another)).context.includedInstances).toContain(module.instanceId)
+
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(480, 640))
+  await page.setViewportSize({ width: 480, height: 640 })
+  await expect(quickSwitch).toBeInViewport()
+  const switchDialog = page.getByRole('dialog', { name: '切换世界书', exact: true })
+  const books = switchDialog.getByRole('group', { name: '会话世界书' })
+  await quickSwitch.click()
+  await expect(switchDialog).toBeVisible()
+  await expect(books.getByText('保存选书时会将世界书模块纳入此会话。')).toBeVisible()
+  await books.getByRole('radio', { name: '本会话不使用' }).click()
+  await page.keyboard.press('Escape')
+  await expect(switchDialog).toHaveCount(0)
+  await expect(quickSwitch).toBeFocused()
+  expect((await session(id)).context.includedInstances).not.toContain(module.instanceId)
+  await quickSwitch.press('Enter')
+  await expect(books.getByRole('radio', { name: '跟随实体默认' })).toBeChecked()
+  await switchDialog.getByRole('button', { name: '保存选书' }).click()
+  await expect(switchDialog).toHaveCount(0)
+  await expect(quickSwitch).toHaveAttribute('aria-description', '下一次预计有 2 本世界书参与')
+  await expect(quickSwitch).toHaveText('2')
+  const composer = page.getByRole('textbox', { name: '输入消息', exact: true })
+  await composer.fill('从灰港灯塔出发。')
+  await quickSwitch.click()
+  const nextBooks = switchDialog.getByRole('region', { name: '下一次预计使用' })
+  await expect(nextBooks).toContainText('sillytavern-world-book')
+  await expect(nextBooks).toContainText('港口档案')
+  await expect(nextBooks).toContainText('当前草稿命中「灰港」')
+  await expect(nextBooks).toContainText('常驻')
+  await expect(nextBooks).not.toContainText('天气规则')
+  await page.keyboard.press('Escape')
+  await expect(composer).toHaveValue('从灰港灯塔出发。')
+  await composer.clear()
+  await quickSwitch.click()
+  await expect(nextBooks).not.toContainText('港口档案')
+  await page.keyboard.press('Escape')
+  const version = (await session(id)).version
+  const preview = await page.evaluate(({ id, version }) => window.chatsupiChat.previewInput({ type: 'send', sessionId: id, version, text: '从灰港灯塔出发。' }), { id, version })
+  expect(preview.ok && preview.sources.find((source) => source.title.endsWith('港口档案'))?.activation).toBe('世界书 · 当前草稿命中「灰港」')
+  const first = (await run(id, { type: 'send', text: '从灰港灯塔出发。' })).runs[0]
+  expect(first.status).toBe('succeeded')
+  expect(requests[0].messages[0].content).toContain('旧水闸从午夜关闭到黎明。')
+  expect(requests[0].messages[0].content).toContain('北境终年有雪。')
+  expect(requests[0].messages[0].content).not.toContain('不应发送的已归档条目')
+  expect(first.requests[0].sources?.find((source) => source.title.endsWith('港口档案'))).toMatchObject({ activation: expect.stringContaining('命中「灰港」'), locations: expect.arrayContaining([expect.any(Object)]) })
+
+  await quickSwitch.click()
+  await books.getByRole('radio', { name: '自定义' }).click()
+  await books.getByRole('checkbox', { name: /sillytavern-world-book/ }).uncheck()
+  await switchDialog.getByRole('button', { name: '保存选书' }).click()
+  await expect(switchDialog).toHaveCount(0)
+  expect((await session(id)).context.resourceSelections?.[module.instanceId]).toEqual([bookIds[1]])
+  expect((await session(another)).context.resourceSelections?.[module.instanceId]).toBeUndefined()
+  const second = (await run(id, { type: 'generate' })).runs[0]
+  expect(second.status).toBe('succeeded')
+  expect(second.requests[0].payloadJson).not.toContain('旧水闸')
+  expect(second.requests[0].payloadJson).toContain('北境终年有雪。')
+  expect((await load(id)).runs.find((item) => item.id === first.id)).toEqual(first)
+
+  mode = 'hold'
+  const started = await edit(id, { type: 'generate' })
+  if (started.kind !== 'run') throw new Error('没有运行')
+  await expect.poll(() => held.size).toBe(1)
+  await quickSwitch.click()
+  await books.getByRole('radio', { name: '本会话不使用' }).click()
+  await switchDialog.getByRole('button', { name: '保存选书' }).click()
+  await expect(switchDialog).toHaveCount(0)
+  expect((await session(id)).context.resourceSelections?.[module.instanceId]).toEqual([])
+  await expect(quickSwitch).toHaveAttribute('aria-description', '本次生成有 1 本世界书参与')
+  await quickSwitch.click()
+  const currentBooks = switchDialog.getByRole('region', { name: '本次生成使用' })
+  await expect(currentBooks).toContainText('北境')
+  await expect(nextBooks).toContainText('没有参与的世界书')
+  await page.keyboard.press('Escape')
+  for (const response of held) response.end(packet('', 'stop') + 'data: [DONE]\n\n')
+  await expect.poll(async () => (await load(id)).runs[0].status).toBe('succeeded')
+  expect((await load(id)).runs[0].requests[0].payloadJson).toContain('北境终年有雪。')
+  mode = 'success'
+  const noBooks = (await run(id, { type: 'generate' })).runs[0]
+  expect(noBooks.requests[0].payloadJson).not.toContain('北境终年有雪。')
+
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1280, 840))
+  await page.setViewportSize({ width: 1280, height: 840 })
+  await openEntitySettings(page, '世界书角色')
+  await page.getByRole('button', { name: '配置世界书', exact: true }).click()
+  await page.getByLabel('默认启用', { exact: true }).uncheck()
+  await page.getByRole('button', { name: '保存实体', exact: true }).click()
+  await expect(quickSwitch).toHaveCount(0)
+  await app.close(); await launch()
+  const disabled = await load(id)
+  expect(disabled.preview?.ok && disabled.preview.value.items.some((item) => item.reference)).toBe(false)
+  expect(disabled.session?.context.resourceSelections?.[module.instanceId]).toEqual([])
+  expect(disabled.runs.find((item) => item.id === first.id)).toEqual(first)
+})
+
+test('世界书待处理列表预览更改，只采用明确选中的可用条目', async () => {
+  await page.reload()
+  await page.getByRole('button', { name: '全局设置', exact: true }).click()
+  await page.getByRole('button', { name: '世界书库', exact: true }).click()
+  const fixture = {
+    entries: {
+      0: { comment: '天气', content: '灯塔关闭。{{random}}', key: ['/雨[天夜]/i'], position: 4, role: 0 },
+      1: { comment: '潮汐', content: '正值退潮。', key: ['潮水'], probability: 25 },
+      2: { comment: '船队', content: '三艘船正靠泊。', constant: true, group: '港口' },
+      3: { comment: '港务', content: '港口暂不开放。', key: ['港口'], sticky: 2, disable: true },
+    },
+  }
+  await page.getByLabel('酒馆世界书文件').setInputFiles([
+    { name: '北境.json', mimeType: 'application/json', buffer: Buffer.from('{"entries":{"0":{"content":"北境终年有雪。","constant":true}}}') },
+    { name: '港口.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(fixture)) },
+  ])
+  await expect(page.getByRole('button', { name: '待处理条目（4）', exact: true })).toHaveAttribute('aria-expanded', 'true')
+  await page.getByRole('button', { name: '查看 港口.json 的待处理条目', exact: true }).click()
+  const pending = page.getByRole('region', { name: '待处理条目', exact: true })
+  const weather = pending.getByRole('listitem').filter({ has: page.getByRole('button', { name: '编辑：天气', exact: true }) })
+  const tides = pending.getByRole('listitem').filter({ has: page.getByRole('button', { name: '编辑：潮汐', exact: true }) })
+  const ships = pending.getByRole('listitem').filter({ has: page.getByRole('button', { name: '编辑：船队', exact: true }) })
+  const port = pending.getByRole('listitem').filter({ has: page.getByRole('button', { name: '编辑：港务', exact: true }) })
+  await expect(weather).toContainText('历史中途插入 system')
+  await expect(weather).toContainText('「主关键词」中含有正则或宏')
+  await expect(weather).toContainText('修正「正文」中的宏：宏 random 参数数量不正确')
+  await expect(weather.getByRole('checkbox')).toBeDisabled()
+  await expect(tides).toContainText('不再按概率筛选')
+  await expect(tides).toContainText('主关键词：潮水')
+  await expect(port).toContainText('仍停用，不参与生成')
+  await tides.getByRole('checkbox').check()
+  await tides.getByRole('button', { name: '编辑：潮汐' }).click()
+  await expect(page.getByLabel('条目标题', { exact: true })).toBeFocused()
+  await page.getByRole('textbox', { name: '主关键词（每行一个）', exact: true }).fill('退潮')
+  await expect(tides.getByRole('checkbox')).not.toBeChecked()
+  await tides.getByRole('checkbox').check()
+  await ships.getByRole('checkbox').check()
+  await pending.getByRole('button', { name: '批量采用当前设置（2）', exact: true }).click()
+  await expect(pending).toContainText('已采用 2 条的当前设置')
+  await expect(tides).toHaveCount(0)
+  await expect(ships).toHaveCount(0)
+
+  await weather.getByRole('button', { name: '编辑：天气' }).click()
+  const adopt = page.getByRole('button', { name: '采用当前设置', exact: true })
+  await expect(adopt).toBeDisabled()
+  await page.getByRole('textbox', { name: '主关键词（每行一个）', exact: true }).fill('雨夜')
+  await expect(adopt).toBeDisabled()
+  await page.getByRole('textbox', { name: '正文', exact: true }).fill('灯塔关闭。')
+  await page.getByRole('combobox', { name: '注入位置', exact: true }).selectOption('depth-user')
+  await expect(weather).toContainText('历史深度 · 用户')
+  await expect(adopt).toBeEnabled()
+  await adopt.click()
+  await expect(weather).toHaveCount(0)
+  await expect(port).toBeVisible()
+  await page.getByRole('button', { name: '保存全局设置', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: '全局设置', exact: true })).toHaveCount(0)
+  const imported = (await load()).global.worldBooks!.find((item) => item.name === '港口')!
+  expect(imported.entries.map((entry) => entry.importInfo?.pending)).toEqual([false, false, false, true])
+  expect(JSON.parse(imported.entries[0].importInfo!.source)).toMatchObject(fixture.entries[0])
+  expect(imported.entries[0]).toMatchObject({ keys: ['雨夜'], position: 'depth-user', content: '灯塔关闭。' })
+  expect(imported.entries[1]).toMatchObject({ keys: ['退潮'] })
+  expect(imported.entries[3].enabled).toBe(false)
+
+  await page.getByRole('button', { name: '全局设置', exact: true }).click()
+  await page.getByRole('button', { name: '世界书库', exact: true }).click()
+  await page.getByRole('combobox', { name: '编辑世界书', exact: true }).selectOption(imported.id)
+  await page.getByRole('button', { name: '待处理条目（1）', exact: true }).click()
+  await expect(port).toBeVisible()
+})
+
+test('一键采用本书全部可处理条目，空关键词转为常驻但不跳过正文校验', async () => {
+  await page.reload()
+  await page.getByRole('button', { name: '全局设置', exact: true }).click()
+  await page.getByRole('button', { name: '世界书库', exact: true }).click()
+  const book = { entries: {
+    0: { comment: '港口背景', content: '港口终年多雾。', key: ['  '], keysecondary: [''] },
+    1: { comment: '封存档案', content: '不应发送。', disable: true },
+    2: { comment: '潮汐', content: '正值退潮。', key: ['潮水'], probability: 25 },
+    3: { comment: '传闻', content: '{{random}}' },
+    4: { comment: '船队', content: '船队正靠泊。', keysecondary: ['港口'] },
+  } }
+  const other = { entries: { 0: { comment: '北境背景', content: '北境终年有雪。' } } }
+  await page.getByLabel('酒馆世界书文件').setInputFiles([
+    { name: '港口.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(book)) },
+    { name: '北境.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(other)) },
+  ])
+  const pending = page.getByRole('region', { name: '待处理条目', exact: true })
+  const applyAll = pending.getByRole('button', { name: '一键采用全部可处理条目（3）', exact: true })
+  await expect(applyAll).toBeEnabled()
+  await expect(pending).toContainText('其中 2 条会默认转为常驻')
+  await expect(pending.getByRole('checkbox', { checked: true })).toHaveCount(0)
+  await applyAll.click()
+  await expect(pending.getByRole('status')).toContainText('已采用 3 条')
+  await expect(pending.getByRole('button', { name: '一键采用全部可处理条目（0）', exact: true })).toBeDisabled()
+  await expect(pending.getByRole('button', { name: '编辑：传闻' })).toBeVisible()
+  await expect(pending.getByRole('button', { name: '编辑：船队' })).toBeVisible()
+  await page.getByRole('button', { name: '保存全局设置', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: '全局设置', exact: true })).toHaveCount(0)
+
+  const saved = (await load()).global.worldBooks!
+  const entries = saved.find(({ name }) => name === '港口')!.entries
+  expect(entries.map((entry) => [entry.constant, entry.enabled, entry.importInfo?.pending])).toEqual([
+    [true, true, false], [true, false, false], [false, true, false], [false, true, true], [false, true, true],
+  ])
+  expect(saved.find(({ name }) => name === '北境')!.entries[0]).toMatchObject({ constant: false, importInfo: { pending: true } })
+})
+
 test('RP 界面创建、实体表单、名称覆盖、模板预览与独立恢复', async () => {
   await page.reload()
   await page.getByRole('button', { name: '新建实体', exact: true }).click()
@@ -358,7 +597,7 @@ test('RP 界面创建、实体表单、名称覆盖、模板预览与独立恢�
   await expect(instructions).toContainText('岚 对 小舟 简短回答。')
   await instructions.getByRole('button', { name: '编辑贡献', exact: true }).click()
   await expect(page.getByRole('textbox', { name: '贡献正文', exact: true })).toHaveValue('{{char}} 对 {{user}} 简短回答。')
-  await page.getByLabel('启用名称模板').uncheck(); await page.getByRole('button', { name: '保存贡献' }).click()
+  await page.getByLabel('启用宏模板').uncheck(); await page.getByRole('button', { name: '保存贡献' }).click()
   await expect(instructions).toContainText('普通文本 · 不展开变量')
   await instructions.getByRole('button', { name: '恢复模板模式默认' }).click()
   await expect(instructions).toContainText('岚 对 小舟 简短回答。')
@@ -371,14 +610,14 @@ test('自定义模板界面提示缺失变量，用户关闭模板后保留原�
   await page.getByRole('button', { name: '上下文', exact: true }).click()
   await page.getByRole('button', { name: '添加会话资料' }).click()
   await page.getByLabel('条目名称').fill('模板资料'); await page.getByLabel('自定义正文').fill('{{unknown}}')
-  await page.getByLabel('启用名称模板').check()
+  await page.getByLabel('启用宏模板').check()
   await expect(page.getByTestId('template-error')).toContainText('未知模板变量')
   await page.getByRole('button', { name: '保存自定义条目' }).click(); await expect(page.getByRole('dialog')).toHaveCount(0)
   const entry = page.getByTestId('context-entry').filter({ hasText: '模板资料' })
   await expect(entry).toContainText('未知模板变量')
   await entry.getByRole('button', { name: '编辑自定义条目' }).click()
   await expect(page.getByRole('textbox', { name: '自定义正文' })).toHaveValue('{{unknown}}')
-  await page.getByLabel('启用名称模板').uncheck(); await page.getByRole('button', { name: '保存自定义条目' }).click()
+  await page.getByLabel('启用宏模板').uncheck(); await page.getByRole('button', { name: '保存自定义条目' }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await run(id, { type: 'generate' })
   expect(JSON.stringify(requests[0])).toContain('{{unknown}}')

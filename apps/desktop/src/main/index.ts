@@ -22,10 +22,12 @@ import { ModuleRegistry } from '@chatsupi/core/modules'
 import { chatCommandSchema, chatHistorySchema, chatInputPreviewSchema, chatLoadSchema, connectionModelsSchema, pickDirectorySchema } from '@chatsupi/core/chat-contracts'
 import { chatChannels, imageChannels } from '@chatsupi/core/channels'
 import { appearanceImageIds, type ThemeMode } from '@chatsupi/core/appearance'
-import { registerBuiltinModules } from '@chatsupi/modules'
+import { registerBuiltinModules, importSillyTavernWorldBook } from '@chatsupi/modules'
+import { worldBookImportLimit } from '@chatsupi/core/world-books'
 import { assistantPreset } from '../presets/assistant'
 import { rpPreset } from '../presets/rp'
 import { externalHttpUrl } from '../shared/external-url'
+import { processRegex } from '@chatsupi/core/regex'
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'chatsupi-image', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }])
 app.setName('ChatsuPi')
@@ -125,6 +127,7 @@ async function bootstrap(): Promise<void> {
     }
   }
   ipcMain.handle(imageChannels.import, (event, bytes: unknown) => { assertSender(event); return images.import(bytes) })
+  ipcMain.handle(chatChannels.processRegex, (event, input: unknown) => { assertSender(event); return processRegex(input) })
   ipcMain.handle(chatChannels.load, (event, sessionId: unknown) => {
     assertSender(event)
     return chat.load(chatLoadSchema.parse(sessionId))
@@ -156,6 +159,14 @@ async function bootstrap(): Promise<void> {
     })
     return result.canceled || !result.filePaths[0] ? null : result.filePaths[0]
   })
+  ipcMain.handle(chatChannels.importWorldBook, (event, name: unknown, bytes: unknown) => {
+    assertSender(event)
+    if (typeof name !== 'string' || name.length > 260 || /[\\/]/u.test(name) || !/\.json$/iu.test(name)) throw new Error('请选择酒馆导出的 JSON 文件')
+    if (!(bytes instanceof ArrayBuffer) || bytes.byteLength > worldBookImportLimit) throw new Error('世界书文件不能超过 16 MiB')
+    let text: string
+    try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes) } catch { throw new Error('世界书文件须使用 UTF-8 编码') }
+    return importSillyTavernWorldBook(name, text)
+  })
   ipcMain.handle(chatChannels.history, (event, input: unknown) => {
     assertSender(event)
     const query = chatHistorySchema.parse(input)
@@ -166,6 +177,12 @@ async function bootstrap(): Promise<void> {
     const parsed = chatInputPreviewSchema.safeParse(input, { error: zhCN().localeError })
     if (!parsed.success) throw invalidParameters('预览参数不合法', parsed.error.issues, '预览')
     return chat.previewInput(parsed.data)
+  })
+  ipcMain.handle(chatChannels.previewWorldBooks, (event, input: unknown) => {
+    assertSender(event)
+    const parsed = chatInputPreviewSchema.safeParse(input, { error: zhCN().localeError })
+    if (!parsed.success) throw invalidParameters('预览参数不合法', parsed.error.issues, '世界书预览')
+    return chat.previewWorldBooks(parsed.data)
   })
   ipcMain.handle(chatChannels.command, (event, input: unknown) => {
     assertSender(event)
