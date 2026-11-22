@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { ActiveRun, ChatEvent, ChatMessage, Entity, MessageEntry, RunIntent, Session } from '../contracts/chat'
 import type { ModelSettings } from '../contracts/model'
-import type { ToolApprovalMemory } from '../contracts/tools'
+import type { OutputCarrierResponse, ToolApprovalMemory } from '../contracts/tools'
 import { compileContext } from '../context/compile'
 import { inputSourceIdentity } from '../context/input-preview'
 import { describeWorldBookActivity } from '../context/world-book-activity'
@@ -83,7 +83,7 @@ export class RunService {
       const book = global.worldBooks!.find((candidate) => candidate.id === id)!
       return { id, name: book.name }
     }))
-    const messages = toPiMessages(compiled.messages, prepared.model)
+    const messages = toPiMessages(compiled.outputCarrier?.messages ?? compiled.messages, prepared.model)
     const modules = this.registry.list()
     const tools = resolvedTools.map((item) => item.info)
     const mapRequest = requestMapper(compiled, inputSourceIdentity(session, entity, modules, null), tools, !!global.runBudget && Object.values(global.runBudget).some((value) => value !== undefined))
@@ -105,9 +105,11 @@ export class RunService {
     const done = Promise.resolve().then(async () => {
       try {
         let sequence = 0, cacheReadReported = false
+        let carrierResponse: OutputCarrierResponse | undefined
         const result = await executeOnce({
           ...prepared, messages, signal: controller.signal, budget: global.runBudget,
           tools: runTools.tools(), beforeToolCall: runTools.beforeToolCall,
+          ...(compiled.outputCarrier ? { outputCarrier: { tool: compiled.outputCarrier.tool, onResponse: (response: OutputCarrierResponse) => { carrierResponse = response } } } : {}),
           onEvent: async (event, requestDurationMs) => {
             if ((event.type === 'message_start' || event.type === 'message_update' || event.type === 'message_end') && event.message.role === 'assistant') {
               if (event.type === 'message_start') { state.sequence++; state.phase = 'waiting' }
@@ -121,7 +123,8 @@ export class RunService {
               if (event.type === 'message_end') state.phase = event.message.content.some((block) => block.type === 'toolCall') ? 'tools' : 'waiting'
               this.emit({ type: 'progress', sessionId: session.id, runId, text: state.text, thinking: state.thinking, phase: state.phase, sequence: state.sequence })
             }
-            await runTools.event(event, requestDurationMs, cacheReadReported)
+            await runTools.event(event, requestDurationMs, cacheReadReported, event.type === 'message_end' ? carrierResponse : undefined)
+            if (event.type === 'message_end') carrierResponse = undefined
           },
           options: { ...prepared.options, onProviderStreamEvent: (chunk, model) => {
             cacheReadReported = reportedCacheRead(model.api, chunk) ?? cacheReadReported

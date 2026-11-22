@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { CompiledContext, ContextItem, ContextPreview, CustomEntry, Entity, ModuleEntry, ModuleInstance, ResolvedContext, ResultTarget, Session } from '../contracts/chat'
 import type { ModuleRegistry, VariableContribution } from '../modules/registry'
 import { buildBindings, renderTemplate, MacroRuntime } from './templates'
+import { compileOutputCarrier } from './output-carrier'
 import type { ContextToolGroup } from '../contracts/tools'
 import { matchKeywords, projectReferences } from './references'
 import { resolveRegexRules } from '../regex/rules'
@@ -189,6 +190,11 @@ export function previewContext(entity: Entity, session: Session, registry: Modul
     result.messages.push({ role: item.mode.role, content })
   }
   addGroups(null)
+  try {
+    result.outputCarrier = compileOutputCarrier(entity, session, registry, result.messages, resolved.bindings, macros)
+    result.macroVariables = macros.snapshot()
+  }
+  catch (error) { return { ok: false, ...resolved, error: error instanceof Error ? error.message : '正文传输模块编译失败' } }
   return { ok: true, value: result }
 }
 

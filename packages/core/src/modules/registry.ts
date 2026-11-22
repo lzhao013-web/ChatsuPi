@@ -31,6 +31,11 @@ export interface InitialMessage {
   initialMessageId: string; role: 'assistant'; text: string; template: boolean
   alternatives?: InitialMessageAlternative[]
 }
+export interface OutputCarrierDefinition {
+  description: string; parameterDescription: string; template: boolean
+  messages: { role: 'system' | 'user' | 'assistant'; content: string; enabled: boolean }[]
+  contextPrefix: string; contextSuffix: string; messagePrefix: string; messageSuffix: string
+}
 interface ModuleOutput { contributions: Contribution[]; variables: VariableContribution[] }
 export interface ModuleDefinition<T extends Record<string, unknown>> {
   moduleId: string; name: string; version: string; configVersion: number; repeatable: boolean
@@ -39,12 +44,15 @@ export interface ModuleDefinition<T extends Record<string, unknown>> {
   contributeVariables?: (config: T, scope: ModuleSessionScope) => VariableContribution[]
   contributeInitialMessages?: (config: T) => InitialMessage[]
   contributeTools?: (config: T, scope: ModuleSessionScope) => ToolContribution[]
+  contributeOutputCarrier?: (config: T) => OutputCarrierDefinition
   contributeRegexRules?: (config: T) => RegexRule[]
 }
 interface RegisteredModule extends ModuleDescriptor {
+  normalize: (config: Record<string, unknown>) => Record<string, unknown>
   resolve: (config: Record<string, unknown>, scope: ModuleSessionScope) => ModuleOutput
   initialMessages: (config: Record<string, unknown>) => InitialMessage[]
   tools: (config: Record<string, unknown>, scope: ModuleSessionScope) => ToolContribution[]
+  outputCarrier: (config: Record<string, unknown>) => OutputCarrierDefinition | undefined
   regexRules: (config: Record<string, unknown>) => RegexRule[]
 }
 
@@ -58,15 +66,20 @@ export class ModuleRegistry {
     this.definitions.set(definition.moduleId, {
       ...structuredClone(definition.editor), defaultConfig: structuredClone(defaultConfig),
       ...(definition.globalSettings ? { globalSettings: structuredClone(definition.globalSettings) } : {}),
-      toolModule: definition.contributeTools !== undefined,
+      toolModule: definition.contributeTools !== undefined || definition.contributeOutputCarrier !== undefined,
       moduleId: definition.moduleId, name: definition.name, version: definition.version,
       configVersion: definition.configVersion, repeatable: definition.repeatable,
+      normalize: (config) => {
+        const result = definition.configSchema.safeParse(config)
+        return result.success ? result.data : config
+      },
       resolve: (config, scope) => {
         const parsed = definition.configSchema.parse(config)
         return { contributions: definition.contributeContext(parsed, scope), variables: definition.contributeVariables?.(parsed, scope) ?? [] }
       },
       initialMessages: (config) => definition.contributeInitialMessages?.(definition.configSchema.parse(config)) ?? [],
       tools: (config, scope) => definition.contributeTools?.(definition.configSchema.parse(config), scope) ?? [],
+      outputCarrier: (config) => definition.contributeOutputCarrier?.(definition.configSchema.parse(config)),
       regexRules: (config) => definition.contributeRegexRules?.(definition.configSchema.parse(config)) ?? [],
     })
   }
@@ -74,6 +87,12 @@ export class ModuleRegistry {
   list(): ModuleDescriptor[] {
     return [...this.definitions.values()].map(({ moduleId, name, version, configVersion, repeatable, toolModule, defaultConfig, description, category, fields, hints, variables, globalSettings }) =>
       structuredClone({ moduleId, name, version, configVersion, repeatable, toolModule, defaultConfig, description, category, fields, hints, variables, ...(globalSettings ? { globalSettings } : {}) }))
+  }
+
+  /** 为编辑器展开已知配置的兼容格式。无效或缺失模块原样保留，问题仍由 issues 展示。 */
+  normalize<T extends Pick<ModuleInstance, 'moduleId' | 'configVersion' | 'config'>>(item: T): T {
+    const definition = this.definitions.get(item.moduleId)
+    return definition?.configVersion === item.configVersion ? { ...item, config: definition.normalize(item.config) } : item
   }
 
   issues(instances: ModuleInstance[]): string[] {
@@ -123,6 +142,10 @@ export class ModuleRegistry {
       instanceId: instance.instanceId, moduleId: instance.moduleId, moduleVersion: definition.version, configVersion: instance.configVersion,
       toolId: item.toolId, name: item.tool.name, label: item.tool.label, description: item.tool.description, parameters: item.tool.parameters,
     } }))
+  }
+
+  outputCarrier(instance: ModuleInstance): OutputCarrierDefinition | undefined {
+    return this.definition(instance).outputCarrier(instance.config)
   }
 
   regexRules(instance: ModuleInstance): RegexRule[] {

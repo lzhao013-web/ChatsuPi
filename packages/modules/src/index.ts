@@ -1,6 +1,7 @@
 import type { ModuleRegistry } from '@chatsupi/core/modules'
 import { instructions } from './instructions'
 import { textReference } from './text-reference'
+import { outputCarrier } from './output-carrier'
 import { regexProcessing } from './regex'
 import { character } from './character'
 import { userPersona } from './user-persona'
@@ -18,5 +19,6 @@ export function registerBuiltinModules(registry: ModuleRegistry, search: { readK
   registry.register(userPersona)
   registry.register(fileTools)
   registry.register(webTools(search.readKey, search.hasKey))
+  registry.register(outputCarrier)
   registry.register(regexProcessing)
 }

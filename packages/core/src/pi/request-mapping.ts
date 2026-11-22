@@ -31,6 +31,7 @@ export function requestMapper(compiled: CompiledContext, identity: SourceIdentit
   }
   return (payload: unknown, model: Model<Api>, currentGroups: ToolGroup[]): RequestSource[] => {
     const body = object(payload)!
+    const carrier = compiled.outputCarrier
     const gemini = model.api === 'google-generative-ai' || model.api === 'google-vertex'
     const anthropic = model.api === 'anthropic-messages'
     const conversationKey = gemini ? 'contents' : 'messages'
@@ -149,6 +150,19 @@ export function requestMapper(compiled: CompiledContext, identity: SourceIdentit
         })) break
       }
     }
+    const carrierDescriptionPath = (): (string | number)[] | undefined => {
+      if (!carrier) return
+      const declarations = objects(body.tools)
+      for (const [index, declaration] of declarations.entries()) {
+        if (gemini) {
+          const at = objects(declaration.functionDeclarations).findIndex((tool) => tool.name === carrier.tool.name)
+          if (at !== -1) return ['tools', index, 'functionDeclarations', at, 'description']
+        } else if ((anthropic ? declaration.name : object(declaration.function)?.name) === carrier.tool.name) {
+          return anthropic ? ['tools', index, 'description'] : ['tools', index, 'function', 'description']
+        }
+      }
+    }
+    const descriptionPath = carrierDescriptionPath()
     const sources: RequestSource[] = []
     for (const [index, entries] of editable) {
       const location = messageLocations.get(index)
@@ -159,14 +173,19 @@ export function requestMapper(compiled: CompiledContext, identity: SourceIdentit
         actualEnd = actualStart + sanitizeSurrogates(text.slice(start, end)).length
         logicalEnd = end
         const range = { start: actualStart, end: actualEnd }
-        sources.push({ ...source, locations: location && range.start < range.end ? [{ ...location, range }] : [] })
+        const archiveRange = carrier?.ranges.find((part) => part.messageIndex === index)
+        const archiveStart = archiveRange ? sanitizeSurrogates(carrier!.tool.description.slice(0, archiveRange.start + start)).length : 0
+        const archiveEnd = archiveRange ? sanitizeSurrogates(carrier!.tool.description.slice(0, archiveRange.start + end)).length : 0
+        sources.push({ ...source, locations: carrier
+          ? descriptionPath && archiveRange && archiveStart < archiveEnd ? [{ path: descriptionPath, range: { start: archiveStart, end: archiveEnd } }] : []
+          : location && range.start < range.end ? [{ ...location, range }] : [] })
       }
     }
     for (const [index, group] of [...historicalTurns.values(), ...currentGroups].entries()) sources.push({
       id: group.id, kind: 'tools', title: `第 ${index + 1} 组工具记录`, origin: index < historicalTurns.size ? '历史调用与结果' : '本次运行', locations: toolLocations.get(group.id) ?? [],
     })
     const declarations = objects(body.tools)
-    for (const tool of tools) {
+    for (const tool of [...tools, ...carrier ? [carrier.tool] : []]) {
       const locations: RequestLocation[] = []
       if (gemini) {
         for (const [groupIndex, group] of declarations.entries()) {

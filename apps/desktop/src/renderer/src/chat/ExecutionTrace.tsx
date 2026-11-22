@@ -148,6 +148,11 @@ export function AttemptTrace({ run, adopted, state, send, busy }: Actions & { ru
     {steps.map((step) => <ExecutionStep key={step.sequence} {...{ step, state, send, busy }} calls={calls.filter((call) => call.step === step.sequence)} />)}
     {run.status !== 'running' && <ThinkingPanel thinking={allSteps.filter((step) => !step.toolCallIds.length).at(-1)?.thinking ?? ''} />}
     {!!unlinked.length && <section className="execution-step"><p className="step-heading">旧调用 · 生成步骤未记录</p>{unlinked.map((call) => <ToolCard key={call.callId} {...{ call, state, send, busy }} />)}</section>}
+    {allSteps.filter((step) => step.outputCarrier).map((step) => <details className="tool-details inspector-disclosure" key={step.sequence}>
+      <summary>步骤 {step.sequence} · 正文传输原始响应 · 只读</summary>
+      <p className="hint">以下是正文载体的模型返回，不是工具执行结果。</p>
+      <pre tabIndex={0}>{JSON.stringify(step.outputCarrier, null, 2)}</pre>
+    </details>)}
     {!calls.length && <p className="hint my-2">本次没有工具执行记录。</p>}
     {run.status !== 'running' && run.text && !steps.some((step) => step.text === run.text) && <details className="tool-details inspector-disclosure"><summary>这次尝试的输出 · 只读</summary><MarkdownContent text={run.text} /></details>}
   </div>

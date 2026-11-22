@@ -27,7 +27,7 @@ export type ModuleField = { key: string; label: string } & (
   { kind: 'text' | 'textarea'; maxLength?: number; template: boolean | 'initial-message' } |
   { kind: 'textarea-list'; itemLabel: string; addLabel: string; maxItems?: number; maxLength?: number; template: boolean | 'initial-message' } |
   { kind: 'boolean' } | { kind: 'select'; options: { value: string; label: string }[] } |
-  { kind: 'world-book-picker' } | { kind: 'number'; min: number } | { kind: 'regex-rules' }
+  { kind: 'world-book-picker' } | { kind: 'number'; min: number } | { kind: 'message-list' } | { kind: 'regex-rules' }
 )
 export interface ModuleEditor {
   description: string; category: 'content' | 'tools'; fields: ModuleField[]; hints: string[]

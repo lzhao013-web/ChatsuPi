@@ -5,8 +5,8 @@ import type { ModuleDescriptor } from '../contracts/presets'
 const toolDeclaration = ({ name, description, parameters }: ToolInfo) => ({ name, description, parameters })
 
 function costs(compiled: CompiledContext, tools: ToolInfo[]) {
-  const messages = compiled.messages.map((message) => message.native ? estimateMessageTokens(message.native) : estimateTextTokens(message.content))
-  const definitions = tools.map(toolDeclaration)
+  const messages = (compiled.outputCarrier?.messages ?? compiled.messages).map((message) => message.native ? estimateMessageTokens(message.native) : estimateTextTokens(message.content))
+  const definitions = [...tools, ...compiled.outputCarrier ? [compiled.outputCarrier.tool] : []].map(toolDeclaration)
   const toolsCost = definitions.length ? estimateTextTokens(JSON.stringify(definitions)) : 0
   return { messages, definitions, toolsCost, total: messages.reduce((sum, count) => sum + count, toolsCost) }
 }
@@ -58,7 +58,16 @@ export function describeInput(compiled: CompiledContext, session: Session, entit
   }
   const grouped = new Map<string, InputSource>()
   const groupNames = new Map(groups.map((group, index) => [group.id, `第 ${index + 1} 组工具记录`]))
-  compiled.messages.forEach((message, index) => {
+  if (compiled.outputCarrier) {
+    compiled.outputCarrier.messages.forEach((message, index) => sources.push({
+      id: `carrier-guidance-${index}`, kind: message.role === 'system' ? 'system' : 'reference', title: '正文传输调度', origin: compiled.outputCarrier!.tool.label,
+      position: `模型输入第 ${index + 1} 段`, tokens: count.messages[index]!, content: message.content,
+    }))
+    for (const item of compiled.items) if (item.excluded === null) sources.push({
+      id: item.entryId, ...identity(item), kind: item.mode.kind === 'system' ? 'system' : item.mode.kind === 'message' ? 'history' : 'reference',
+      position: '已移入临时工具说明，Token 计入该工具定义', tokens: 0, content: item.text,
+    })
+  } else compiled.messages.forEach((message, index) => {
     const id = message.toolGroupId
     if (id !== undefined) {
       const existing = grouped.get(id)
@@ -92,10 +101,11 @@ export function describeInput(compiled: CompiledContext, session: Session, entit
   let allocated = 0
   let length = 1
   const definitionsLength = JSON.stringify(count.definitions).length
-  tools.forEach((tool, index) => {
+  const allTools = [...tools, ...compiled.outputCarrier ? [compiled.outputCarrier.tool] : []]
+  allTools.forEach((tool, index) => {
     length += JSON.stringify(count.definitions[index]).length + 1 // 逗号或末尾括号
     const upTo = Math.round(count.toolsCost * length / definitionsLength)
-    sources.push({ id: tool.key, kind: 'tools', title: tool.label, origin: `${instances.get(tool.instanceId)?.name ?? '工具模块'} · 本次工具定义`, position: '随请求单独发送，不是对话消息', toolDefinition: true, tokens: upTo - allocated, content: JSON.stringify(count.definitions[index], null, 2) })
+    sources.push({ id: tool.key, kind: 'tools', title: tool.label, origin: `${instances.get(tool.instanceId)?.name ?? '工具模块'} · ${compiled.outputCarrier?.tool.name === tool.name ? '正文传输定义，包含完整上下文' : '本次工具定义'}`, position: '随请求单独发送，不是对话消息', toolDefinition: true, tokens: upTo - allocated, content: JSON.stringify(count.definitions[index], null, 2) })
     allocated = upTo
   })
   for (const item of compiled.items) if (item.excluded) excluded.push({ id: item.entryId, title: identity(item).title, reason: excludedReasons[item.excluded] })
@@ -104,5 +114,5 @@ export function describeInput(compiled: CompiledContext, session: Session, entit
     const reason = !group.enabled ? '已排除工具历史' : replacedGroups.has(group.id) ? '将替换此回复，旧工具调用及结果不参与' : null
     if (reason) excluded.push({ id: group.id, title: groupNames.get(group.id)!, reason })
   }
-  return { total: count.total, sources, excluded, messages: compiled.messages.map(({ role, content }) => ({ role, content })) }
+  return { total: count.total, sources, excluded, messages: (compiled.outputCarrier?.messages ?? compiled.messages).map(({ role, content }) => ({ role, content })) }
 }

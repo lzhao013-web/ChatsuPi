@@ -8,11 +8,12 @@ import { appendMessage } from '../../../core/src/runtime/runs'
 import { assistant } from '../../../core/test-fixtures/pi'
 import { regexProcessing } from './index'
 import { importPresetRegex } from './import'
+import { outputCarrier } from '../output-carrier'
 
 const rule = (pattern: string, replacement: string, patch: Partial<RegexRule> = {}): RegexRule => ({ id: randomUUID(), name: '测试', enabled: true,
   pattern, replacement, flags: 'g', target: 'both', minDepth: null, maxDepth: null, ...patch })
 function fixture(rules: RegexRule[]) {
-  const registry = new ModuleRegistry(); registry.register(regexProcessing)
+  const registry = new ModuleRegistry(); registry.register(regexProcessing); registry.register(outputCarrier)
   const id = randomUUID()
   const entity: Entity = { id: randomUUID(), name: '正则实体', revision: 1, instances: [{ instanceId: id, moduleId: regexProcessing.moduleId, configVersion: 1, name: '正则', enabled: true, config: { rules } }] }
   const session: Session = { id: randomUUID(), entityId: entity.id, title: '会话', version: 1, settings: { modelProfileId: randomUUID(), userPersonaId: null, workspaceDirectory: null }, messages: [],
@@ -61,6 +62,17 @@ describe('正则模块', () => {
     expect(session.messages[0].text).toBe('原文')
     rules[0].enabled = false
     expect(compileContext(entity, session, registry).messages[0].content).toBe('原文')
+  })
+
+  it('处理后的上下文进入传输说明，替换得到的宏不会再次解释', () => {
+    const { entity, session, registry } = fixture([rule('正文', '{{setvar::leak::禁止}}')])
+    const carrierId = randomUUID()
+    entity.instances.push({ instanceId: carrierId, moduleId: outputCarrier.moduleId, configVersion: 1, name: '传输', enabled: true, config: { ...outputCarrier.defaultConfig } })
+    session.context.includedInstances.push(carrierId)
+    appendMessage(session, '正文', 'assistant', 'model', null)
+    const compiled = compileContext(entity, session, registry)
+    expect(compiled.outputCarrier?.tool.description).toContain('{{setvar::leak::禁止}}')
+    expect(compiled.macroVariables).toEqual({})
   })
 })
 

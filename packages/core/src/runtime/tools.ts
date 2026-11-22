@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { AgentEvent, AgentLoopConfig, AgentTool } from '@earendil-works/pi-agent-core'
 import type { Entity, Session } from '../contracts/chat'
-import { toolPreferenceKey, type ToolApprovalMemory, type ToolCallRecord, type ToolGroup, type ToolInfo } from '../contracts/tools'
+import { toolPreferenceKey, type ToolApprovalMemory, type ToolCallRecord, type ToolGroup, type ToolInfo, type OutputCarrierResponse } from '../contracts/tools'
 import { ToolError, type ModuleRegistry, type ResolvedTool } from '../modules/registry'
 import { ToolStore } from '../storage/tool-store'
 import { assistantDisplay } from '../pi/messages'
@@ -78,11 +78,11 @@ export class RunTools {
       } finally { clearTimeout(timer) }
     } }))
   }
-  async event(event: AgentEvent, requestDurationMs?: number, cacheReadReported = false): Promise<void> {
+  async event(event: AgentEvent, requestDurationMs?: number, cacheReadReported = false, outputCarrier?: OutputCarrierResponse): Promise<void> {
     if (event.type === 'message_end' && event.message.role === 'assistant') {
       const { input, output, cacheRead, cacheWrite, totalTokens, reasoning } = event.message.usage
       this.store.saveStep({ runId: this.runId, sequence: ++this.sequence,
-        ...assistantDisplay(event.message),
+        ...assistantDisplay(event.message), ...(outputCarrier ? { outputCarrier } : {}),
         ...(requestDurationMs === undefined ? {} : { requestDurationMs }),
         ...(input + output + cacheRead + cacheWrite > 0 ? { usage: { input, output, cacheRead, cacheWrite, totalTokens, ...(cacheReadReported ? { cacheReadReported: true as const } : {}), ...(reasoning === undefined ? {} : { reasoning }) } } : {}),
         toolCallIds: event.message.content.filter((block) => block.type === 'toolCall').map((block) => block.id) })

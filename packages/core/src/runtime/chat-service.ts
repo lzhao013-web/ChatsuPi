@@ -60,7 +60,7 @@ export class ChatService {
   load(sessionId: string | null): ChatState {
     this.dependencies.configs.flush()
     const global = this.dependencies.configs.global()
-    const presets = this.dependencies.configs.presets().presets
+    const presets = this.dependencies.configs.presets().presets.map((preset) => ({ ...preset, modules: preset.modules.map((item) => this.dependencies.registry.normalize(item)) }))
     const session = sessionId ? this.store.session(sessionId) : null
     const resolved = session ? resolveSessionSettings(global, session.settings) : null
     const registry = resolved ? this.dependencies.registry.forSession({ ...resolved.scope, sessionId: session?.id }) : this.dependencies.registry
@@ -105,7 +105,7 @@ export class ChatService {
       issue: thinkingIssue(resolved.model),
     } : null
     return {
-      entities: this.store.entities(), pinnedEntityIds: this.store.pinnedEntityIds(), sessions: this.store.sessions(), session: projectedSession,
+      entities: this.store.entities().map((entity) => ({ ...entity, instances: entity.instances.map((item) => this.dependencies.registry.normalize(item)) })), pinnedEntityIds: this.store.pinnedEntityIds(), sessions: this.store.sessions(), session: projectedSession,
       global, sessionModel: resolved?.model ?? null, models: this.dependencies.catalog, modules: this.dependencies.registry.list(),
       presets,
       presetIssues: Object.fromEntries(presets.map((preset) => [preset.id, this.dependencies.registry.issues(instantiatePreset(preset))])),

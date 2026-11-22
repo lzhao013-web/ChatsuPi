@@ -6,6 +6,7 @@ import { Button } from '../components/ui/button'
 import type { WorldBook } from '@chatsupi/core/world-books'
 import { WorldBookPicker } from './WorldBookPicker'
 import { TemplateExpansion, TemplatePreview } from './TemplatePreview'
+import { MessageListField } from './MessageListField'
 import { RegexRulesField } from './RegexRulesField'
 
 export type ModuleFieldPreview = { kind: 'error'; message: string } | {
@@ -47,6 +48,8 @@ export function ModuleForm({ descriptor, config, change, bindings, enabled, fiel
     if (field.kind === 'select') return <label key={field.key} className="mt-3">{field.label}<select value={String(value)} onChange={(event) => change({ ...config, [field.key]: event.target.value })}>{field.options.map((option) => <option value={option.value} key={option.value}>{option.label}</option>)}</select></label>
     if (field.kind === 'regex-rules') return <RegexRulesField key={field.key} label={field.label}
       rules={Array.isArray(value) ? value : []} change={(rules) => change({ ...config, [field.key]: rules })} />
+    if (field.kind === 'message-list') return <MessageListField key={field.key} label={field.label}
+      messages={Array.isArray(value) ? value : []} change={(messages) => change({ ...config, [field.key]: messages })} />
     if (field.kind === 'textarea-list') {
       const list = Array.isArray(value) ? value.map((item) => String(item)) : []
       const updateList = (next: string[]) => {

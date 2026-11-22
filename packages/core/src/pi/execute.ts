@@ -4,6 +4,8 @@ import type { RunBudget } from '../contracts/configuration'
 import { withCauseDetail } from '@earendil-works/pi-ai/utils/error-body'
 import { sanitizeFailureDetail } from './failure-diagnostic'
 import { assistantDisplay } from './messages'
+import { withOutputCarrier } from './output-carrier'
+import type { OutputCarrierResponse, ToolInfo } from '../contracts/tools'
 
 export interface RunLimit { kind: 'requests' | 'calls' | 'milliseconds' | 'requestMilliseconds'; used: number; maximum: number }
 export type ExecutionResult =
@@ -21,6 +23,7 @@ export interface ExecuteInput {
   messages: readonly Message[]; model: Model<Api>; signal: AbortSignal
   options: Pick<SimpleStreamOptions, 'apiKey' | 'temperature' | 'maxTokens' | 'reasoning' | 'onPayload' | 'onProviderStreamEvent' | 'headers' | 'fetch'>
   streamFn: StreamFn; onText: (text: string) => void
+  outputCarrier?: { tool: ToolInfo; onResponse: (response: OutputCarrierResponse) => void }
   budget?: RunBudget
   tools?: AgentTool[]; beforeToolCall?: AgentLoopConfig['beforeToolCall']
   onEvent?: (event: AgentEvent, requestDurationMs?: number) => ReturnType<AgentEventSink>
@@ -70,6 +73,7 @@ export async function executeOnce(input: ExecuteInput): Promise<ExecutionResult>
   const timeout = budget.milliseconds === undefined ? undefined : setTimeout(() => stopForLimit('milliseconds', elapsed(), budget.milliseconds!), budget.milliseconds)
   const tools = input.tools ?? []
   let failure: ModelFailureDiagnostic | undefined
+  const streamFn = input.outputCarrier ? withOutputCarrier(input.streamFn, input.outputCarrier.tool, input.outputCarrier.onResponse) : input.streamFn
   try {
     const generated = await runAgentLoop([], { messages: structuredClone([...input.messages]), tools }, {
       ...input.options, model: input.model, convertToLlm: (messages) => messages.filter((message): message is Message => message.role === 'system' || message.role === 'user' || message.role === 'assistant' || message.role === 'toolResult'),
@@ -119,9 +123,9 @@ export async function executeOnce(input: ExecuteInput): Promise<ExecutionResult>
         const messages: Message[] = head?.role === 'system'
           ? [{ ...head, content: typeof head.content === 'string' ? `${head.content}\n\n${notice}` : [...head.content, { type: 'text', text: notice }] }, ...rest]
           : [{ role: 'system', content: notice, timestamp: Date.now() }, ...context.messages]
-        return input.streamFn(model, { ...context, messages }, options)
+        return streamFn(model, { ...context, messages }, options)
       }
-      return input.streamFn(model, context, options)
+      return streamFn(model, context, options)
     })
     checkTime()
     if (input.signal.aborted) return { status: 'cancelled', text }

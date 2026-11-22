@@ -1,4 +1,4 @@
-import type { Message } from '@earendil-works/pi-ai'
+import type { Message, ToolCall } from '@earendil-works/pi-ai'
 
 export type SearchProvider = 'tavily' | 'exa'
 export interface ToolInfo {
@@ -17,9 +17,11 @@ export interface ToolCallRecord {
   result: string; createdAt: string
 }
 export interface TokenUsage { input: number; output: number; cacheRead: number; cacheReadReported?: true; cacheWrite: number; totalTokens: number; reasoning?: number }
+export interface OutputCarrierResponse { stopReason: string; calls: ToolCall[]; text: string }
 export interface RunStep {
   runId: string; sequence: number; text: string; toolCallIds: string[]
   thinking?: string; usage?: TokenUsage
+  outputCarrier?: OutputCarrierResponse
   /** 本次模型请求的实测耗时，包含等待响应与流式输出，不包含工具处理。旧记录没有此字段。 */
   requestDurationMs?: number
 }
