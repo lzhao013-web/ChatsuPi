@@ -5,8 +5,30 @@ const endpoint = z.url().max(2048).pipe(z.string().refine((value) => {
   return ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password && !url.search && !url.hash
 }, '接口须为 HTTP(S) 地址，不能包含凭据、查询参数或片段'))
 
+export const googleGeminiEndpoint = 'https://generativelanguage.googleapis.com/v1beta'
+export const googleVertexEndpoint = 'https://aiplatform.googleapis.com'
+export const vertexConnectionSchema = z.discriminatedUnion('mode', [
+  z.object({ mode: z.literal('express') }).strict(),
+  z.object({ mode: z.literal('adc'),
+    project: z.string().trim().regex(/^(?:[a-z][a-z0-9-]{4,28}[a-z0-9]|[0-9]{1,20})$/, '请填写 Google Cloud 项目 ID 或数字项目编号'),
+    location: z.string().trim().regex(/^(?:global|us|eu|[a-z]+-[a-z]+[0-9]{1,2})$/, '请填写 global、us、eu 或 Google Cloud 区域，例如 us-central1'),
+  }).strict(),
+])
+
+export function vertexEndpoint(vertex: z.infer<typeof vertexConnectionSchema>): string {
+  if (vertex.mode === 'express') return googleVertexEndpoint
+  const { location } = vertex
+  const origin = location === 'global' ? googleVertexEndpoint
+    : location === 'us' || location === 'eu' ? `https://aiplatform.${location}.rep.googleapis.com`
+      : `https://${location}-aiplatform.googleapis.com`
+  return `${origin}/v1/projects/${vertex.project}/locations/${vertex.location}`
+}
+export const googleGeminiModelId = z.string().trim().max(200).regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/, 'Gemini 模型 ID 请填写不含 models/ 前缀的短名称')
+
 export const providerSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('anthropic'), modelId: z.string().trim().min(1).max(200) }).strict(),
+  z.object({ kind: z.literal('google-gemini'), modelId: googleGeminiModelId }).strict(),
+  z.object({ kind: z.literal('google-vertex'), modelId: googleGeminiModelId, vertex: vertexConnectionSchema }).strict(),
   z.object({
     kind: z.literal('openai-compatible'), baseUrl: endpoint,
     modelId: z.string().trim().min(1).max(200),
@@ -90,7 +112,7 @@ export interface ThinkingCapabilityInfo {
   supported: boolean
   mode: 'none' | 'toggle' | 'levels'
   levels: ThinkingLevel[]
-  protocol: ThinkingControl | 'auto-openai'
+  protocol: ThinkingControl | 'auto-openai' | 'google-gemini'
   source: 'manual' | 'pi-endpoint' | 'custom'
 }
 export interface SessionThinkingState {
@@ -114,6 +136,8 @@ export type ProviderSettings = z.infer<typeof providerSchema>
 export const unknownModelOutputTokens = 32_768
 export interface ModelOutputLimits {
   anthropic: Readonly<Partial<Record<string, number>>>
+  googleGemini: Readonly<Partial<Record<string, number>>>
+  googleVertex: Readonly<Partial<Record<string, number>>>
   compatible: Readonly<Partial<Record<string, Readonly<Partial<Record<string, number>>>>>>
 }
 export function modelOutputEndpoint(baseUrl: string): string | undefined {
@@ -122,16 +146,26 @@ export function modelOutputEndpoint(baseUrl: string): string | undefined {
   return url.href.replace(/\/+$/, '')
 }
 export function modelOutputLimit(limits: ModelOutputLimits, provider: ProviderSettings): number | undefined {
-  const endpoint = provider.kind === 'openai-compatible' ? modelOutputEndpoint(provider.baseUrl) : undefined
-  const entries = provider.kind === 'anthropic' ? limits.anthropic : endpoint === undefined ? undefined : limits.compatible[endpoint]
+  let entries: Readonly<Partial<Record<string, number>>> | undefined
+  if (provider.kind === 'anthropic') entries = limits.anthropic
+  else if (provider.kind === 'google-gemini') entries = limits.googleGemini
+  else if (provider.kind === 'google-vertex') entries = limits.googleVertex
+  else {
+    const endpoint = modelOutputEndpoint(provider.baseUrl)
+    if (endpoint !== undefined) entries = limits.compatible[endpoint]
+  }
   const id = provider.modelId.trim()
   return entries && Object.hasOwn(entries, id) ? entries[id] : undefined
 }
 export const isKeyless = (provider: ProviderSettings): boolean => provider.kind === 'openai-compatible' && provider.authMode === 'none'
+export const usesVertexAdc = (provider: ProviderSettings): boolean => provider.kind === 'google-vertex' && provider.vertex.mode === 'adc'
+export function thinkingControlsForProvider(kind: ProviderSettings['kind']): readonly ThinkingControl[] {
+  if (kind === 'anthropic') return anthropicThinkingControls
+  if (kind === 'google-gemini' || kind === 'google-vertex') return ['none']
+  return compatibleThinkingControls
+}
 export function isThinkingControlForProvider(control: ThinkingControl, kind: ProviderSettings['kind']): boolean {
-  return kind === 'anthropic'
-    ? (anthropicThinkingControls as readonly string[]).includes(control)
-    : (compatibleThinkingControls as readonly string[]).includes(control)
+  return thinkingControlsForProvider(kind).includes(control)
 }
 export function thinkingCapabilityForControl(control: ThinkingControl): ThinkingCapabilityInfo {
   if (control === 'none') return { supported: false, mode: 'none', levels: [], protocol: 'none', source: 'manual' }

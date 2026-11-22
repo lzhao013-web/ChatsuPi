@@ -1,6 +1,8 @@
 import { runAgentLoop, type StreamFn, type AgentTool, type AgentEvent, type AgentEventSink, type AgentLoopConfig } from '@earendil-works/pi-agent-core'
 import type { Api, Message, Model, SimpleStreamOptions } from '@earendil-works/pi-ai'
 import type { RunBudget } from '../contracts/configuration'
+import { withCauseDetail } from '@earendil-works/pi-ai/utils/error-body'
+import { sanitizeFailureDetail } from './failure-diagnostic'
 import { assistantDisplay } from './messages'
 
 export interface RunLimit { kind: 'requests' | 'calls' | 'milliseconds' | 'requestMilliseconds'; used: number; maximum: number }
@@ -9,13 +11,20 @@ export type ExecutionResult =
   | { status: 'failed'; text: string; error: 'provider' | 'unsupported-response' | 'execution' | 'output-limit' }
   | { status: 'failed'; text: string; error: 'limit'; limit: RunLimit }
   | { status: 'cancelled'; text: string }
+export interface ModelFailureDiagnostic {
+  kind: 'provider' | 'execution'
+  requests: number
+  detail?: string
+  stopReason?: string
+}
 export interface ExecuteInput {
   messages: readonly Message[]; model: Model<Api>; signal: AbortSignal
-  options: Pick<SimpleStreamOptions, 'apiKey' | 'temperature' | 'maxTokens' | 'reasoning' | 'onPayload' | 'onProviderStreamEvent' | 'headers'>
+  options: Pick<SimpleStreamOptions, 'apiKey' | 'temperature' | 'maxTokens' | 'reasoning' | 'onPayload' | 'onProviderStreamEvent' | 'headers' | 'fetch'>
   streamFn: StreamFn; onText: (text: string) => void
   budget?: RunBudget
   tools?: AgentTool[]; beforeToolCall?: AgentLoopConfig['beforeToolCall']
   onEvent?: (event: AgentEvent, requestDurationMs?: number) => ReturnType<AgentEventSink>
+  onFailure?: (diagnostic: ModelFailureDiagnostic) => void
 }
 
 export function formatRunLimit(limit: RunLimit): string {
@@ -60,6 +69,7 @@ export async function executeOnce(input: ExecuteInput): Promise<ExecutionResult>
   }
   const timeout = budget.milliseconds === undefined ? undefined : setTimeout(() => stopForLimit('milliseconds', elapsed(), budget.milliseconds!), budget.milliseconds)
   const tools = input.tools ?? []
+  let failure: ModelFailureDiagnostic | undefined
   try {
     const generated = await runAgentLoop([], { messages: structuredClone([...input.messages]), tools }, {
       ...input.options, model: input.model, convertToLlm: (messages) => messages.filter((message): message is Message => message.role === 'system' || message.role === 'user' || message.role === 'assistant' || message.role === 'toolResult'),
@@ -120,12 +130,23 @@ export async function executeOnce(input: ExecuteInput): Promise<ExecutionResult>
     if (!response) return { status: 'failed', text, error: 'unsupported-response' }
     text = assistantDisplay(response).text
     if (response.stopReason === 'aborted') return { status: 'cancelled', text }
-    if (response.stopReason === 'error') return { status: 'failed', text, error: 'provider' }
+    if (response.stopReason === 'error') {
+      failure = { kind: 'provider', requests, detail: response.errorMessage, stopReason: response.rawStopReason }
+      return { status: 'failed', text, error: 'provider' }
+    }
     if (response.stopReason === 'length') return { status: 'failed', text, error: 'output-limit' }
     if (response.content.some((block) => block.type === 'toolCall') || response.stopReason !== 'stop') return { status: 'failed', text, error: 'unsupported-response' }
     return { status: 'succeeded', text, stopReason: response.stopReason }
-  } catch {
+  } catch (error) {
     if (input.signal.aborted) return { status: 'cancelled', text }
-    return limited ? { status: 'failed', text, error: 'limit', limit: limited } : { status: 'failed', text, error: 'execution' }
-  } finally { clearTimeout(timeout); clearTimeout(requestTimer) }
+    if (limited) return { status: 'failed', text, error: 'limit', limit: limited }
+    if (input.onFailure) failure = { kind: 'execution', requests, detail: error instanceof Error ? withCauseDetail(error) : typeof error === 'string' ? error : undefined }
+    return { status: 'failed', text, error: 'execution' }
+  } finally {
+    clearTimeout(timeout); clearTimeout(requestTimer)
+    if (failure && input.onFailure) input.onFailure({ ...failure,
+      detail: sanitizeFailureDetail(failure.detail, input.options.apiKey),
+      stopReason: sanitizeFailureDetail(failure.stopReason, input.options.apiKey),
+    })
+  }
 }

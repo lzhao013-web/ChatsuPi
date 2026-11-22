@@ -1,11 +1,15 @@
 import { modelCatalog, resolveChatModel } from '@chatsupi/core/pi'
 import type { Api, Message, Model, Usage } from '@earendil-works/pi-ai'
 import type { ProbeConfig } from '@chatsupi/core/contracts'
-import type { ExecuteInput } from '@chatsupi/core/pi'
+import type { ExecuteInput, ModelFailureDiagnostic } from '@chatsupi/core/pi'
 
-import type { ModelSettings, ThinkingLevel } from '@chatsupi/core/model'
+import type { ModelSettings, ProviderSettings, ThinkingLevel } from '@chatsupi/core/model'
 
 export const catalog = modelCatalog
+
+export function logModelFailure(target: ProviderSettings, diagnostic: ModelFailureDiagnostic, proxied = false): void {
+  console.error(`[ChatsuPi 模型请求失败] ${JSON.stringify({ provider: target.kind, model: target.modelId, ...(proxied ? { network: 'proxy' } : {}), ...diagnostic })}`)
+}
 
 export function resolveProvider(config: Pick<ProbeConfig, 'provider' | 'maxTokens' | 'capabilities'> & { temperature?: number | null; thinkingLevel?: ThinkingLevel }): Pick<ExecuteInput, 'model' | 'streamFn'> & { reasoning?: Exclude<ThinkingLevel, 'off'> } {
   const settings: ModelSettings = {

@@ -76,8 +76,26 @@ describe('真实 pi-agent-core 单次执行契约', () => {
     expect(JSON.stringify(result)).not.toContain('SDK')
   })
 
-  it('调用直接抛错仍结束，并不泄露异常文本', async () => {
-    expect(await run(() => { throw new Error('secret-key') })).toEqual({ status: 'failed', text: '', error: 'execution' })
+  it('供应商失败只把脱敏详情交给诊断回调，不修改执行结果', async () => {
+    const onFailure = vi.fn()
+    const errorMessage = '403 PERMISSION_DENIED: 连接 synthetic-private-key；Bearer token-from-adc；https://example.test?access_token=another-token；{"api_key":"echoed-key"}'
+    const result = await executeOnce({ model: testModel, messages: inputMessages(), signal: new AbortController().signal,
+      options: { apiKey: 'synthetic-private-key' }, onText: vi.fn(), onFailure,
+      streamFn: () => responseStream({ ...assistant('部分输出'), stopReason: 'error', rawStopReason: 'PERMISSION_DENIED', errorMessage }),
+    })
+    expect(result).toEqual({ status: 'failed', text: '部分输出', error: 'provider' })
+    expect(onFailure).toHaveBeenCalledExactlyOnceWith({ kind: 'provider', requests: 1, stopReason: 'PERMISSION_DENIED', detail: expect.stringContaining('403 PERMISSION_DENIED') })
+    expect(JSON.stringify(onFailure.mock.calls)).not.toMatch(/synthetic-private-key|token-from-adc|another-token|echoed-key/)
+  })
+
+  it('调用直接抛错时诊断包含底层原因，执行结果仍不携带异常文本', async () => {
+    const onFailure = vi.fn()
+    const result = await executeOnce({ model: testModel, messages: inputMessages(), signal: new AbortController().signal,
+      options: {}, onText: vi.fn(), onFailure,
+      streamFn: () => { throw new Error('连接失败', { cause: new Error('ECONNREFUSED') }) },
+    })
+    expect(result).toEqual({ status: 'failed', text: '', error: 'execution' })
+    expect(onFailure).toHaveBeenCalledExactlyOnceWith({ kind: 'execution', requests: 1, detail: '连接失败: ECONNREFUSED', stopReason: undefined })
   })
 
   it('发送前取消时不调用模型', async () => {
@@ -93,7 +111,8 @@ describe('真实 pi-agent-core 单次执行契约', () => {
     let entered!: () => void
     const ready = new Promise<void>((resolve) => { entered = resolve })
     const streamFn: StreamFn = () => { entered(); return stream }
-    const pending = run(streamFn, inputMessages(), controller.signal)
+    const onFailure = vi.fn()
+    const pending = executeOnce({ model: testModel, messages: inputMessages(), signal: controller.signal, streamFn, options: {}, onText: vi.fn(), onFailure })
     await ready
     let settled = false
     void pending.then(() => { settled = true })
@@ -103,5 +122,6 @@ describe('真实 pi-agent-core 单次执行契约', () => {
     stream.push({ type: 'start', partial: assistant() })
     stream.push({ type: 'done', reason: 'stop', message: assistant() })
     expect((await pending).status).toBe('cancelled')
+    expect(onFailure).not.toHaveBeenCalled()
   })
 })

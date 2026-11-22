@@ -8,6 +8,7 @@ import type { CompiledContext, ContextItem, RequestSource } from '../contracts/c
 import { executeOnce } from './execute'
 import { toPiMessages } from './messages'
 import { requestMapper } from './request-mapping'
+import { resolveChatModel } from './models'
 
 const item = (id: string, mode: ContextItem['mode'], text: string): ContextItem => ({
   entryId: id, source: { kind: 'custom' }, label: id, text, mode, defaultText: null, defaultMode: null, issue: null,
@@ -43,9 +44,11 @@ function fixture(): CompiledContext {
 
 afterEach(() => { vi.unstubAllGlobals() })
 
-it.each(['anthropic', 'openai-compatible'] as const)('%s 按实际请求字段定位重复正文、系统片段、注入及成对工具结果', async (provider) => {
+it.each(['anthropic', 'openai-compatible', 'google-gemini'] as const)('%s 按实际请求字段定位重复正文、系统片段、注入及成对工具结果', async (provider) => {
   const isAnthropic = provider === 'anthropic'
-  const model = isAnthropic ? anthropicProvider().getModels()[0] : testModel
+  const gemini = provider === 'google-gemini'
+    ? resolveChatModel({ provider: { kind: 'google-gemini', modelId: 'gemini-2.5-flash' }, maxTokens: 64, temperature: null }) : undefined
+  const model = gemini?.model ?? (isAnthropic ? anthropicProvider().getModels()[0] : testModel)
   const compiled = fixture()
   const map = requestMapper(compiled, identity, [], true)
   let sources: RequestSource[] = []
@@ -56,17 +59,18 @@ it.each(['anthropic', 'openai-compatible'] as const)('%s 按实际请求字段�
   }))
   await executeOnce({ model, messages: toPiMessages(compiled.messages, model), signal: new AbortController().signal, budget: { calls: 5 },
     options: { apiKey: 'test-not-real', maxTokens: 64, onPayload: (payload, model) => { sources = map(payload, model, []) } }, onText: () => {},
-    streamFn: (m, ctx, opts) => isAnthropic ? anthropicStream(m as Model<'anthropic-messages'>, ctx, opts) : compatibleStream(m as Model<'openai-completions'>, ctx, opts) })
+    streamFn: gemini?.streamFn ?? ((m, ctx, opts) => isAnthropic ? anthropicStream(m as Model<'anthropic-messages'>, ctx, opts) : compatibleStream(m as Model<'openai-completions'>, ctx, opts)) })
   expect(bodies).toHaveLength(1)
-  const systemPath = isAnthropic ? ['system', 0, 'text'] : ['messages', 0, 'content']
+  const systemPath = gemini ? ['systemInstruction', 'parts', 0, 'text'] : isAnthropic ? ['system', 0, 'text'] : ['messages', 0, 'content']
   expect(sources.filter((source) => source.kind === 'system').map((source) => source.locations)).toEqual([
     [{ path: systemPath, range: { start: 0, end: 4 } }], [{ path: systemPath, range: { start: 6, end: 10 } }],
   ])
-  expect(sources.find((source) => source.id === '注释')?.locations[0].path).toEqual(isAnthropic ? ['messages', 3, 'content', 0, 'text'] : ['messages', 5, 'content'])
-  expect(sources.find((source) => source.id === '同正文')?.locations[0].path).toEqual(['messages', isAnthropic ? 4 : 6, 'content'])
-  expect(sources.find((source) => source.id === 'tool-turn')?.locations.map(({ path }) => path)).toEqual(isAnthropic
-    ? [['messages', 1], ['messages', 2, 'content', 0], ['messages', 2, 'content', 1]]
-    : [['messages', 2], ['messages', 3], ['messages', 4]])
+  expect(sources.find((source) => source.id === '注释')?.locations[0].path).toEqual(gemini ? ['contents', 3, 'parts', 0, 'text'] : isAnthropic ? ['messages', 3, 'content', 0, 'text'] : ['messages', 5, 'content'])
+  expect(sources.find((source) => source.id === '同正文')?.locations[0].path).toEqual(gemini ? ['contents', 4, 'parts', 0, 'text'] : ['messages', isAnthropic ? 4 : 6, 'content'])
+  expect(sources.find((source) => source.id === 'tool-turn')?.locations.map(({ path }) => path)).toEqual(gemini
+    ? [['contents', 1], ['contents', 2, 'parts', 0], ['contents', 2, 'parts', 1]]
+    : isAnthropic ? [['messages', 1], ['messages', 2, 'content', 0], ['messages', 2, 'content', 1]]
+      : [['messages', 2], ['messages', 3], ['messages', 4]])
   const excerpts = sources.flatMap((source) => source.locations.flatMap(({ path, range }) => {
     const value = path.reduce<unknown>((object, part) => (object as Record<string | number, unknown>)[part], bodies[0])
     return range ? [(value as string).slice(range.start, range.end)] : []

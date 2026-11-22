@@ -106,18 +106,19 @@ export function App() {
         <fieldset disabled={busy || runId !== null} className="flex min-w-0 flex-col gap-4 disabled:opacity-70">
           <label>接入路径<select value={config.provider.kind} onChange={(event) => update({ provider: event.target.value === 'anthropic'
             ? { kind: 'anthropic', modelId: state.models[0].id }
-            : { kind: 'openai-compatible', baseUrl: 'http://127.0.0.1:8080/v1', modelId: 'local-model' } })}>
-            <option value="anthropic">Anthropic · 顶层 system 字段</option><option value="openai-compatible">自定义 OpenAI 兼容接口</option>
+            : event.target.value === 'google-gemini' ? { kind: 'google-gemini', modelId: 'gemini-2.5-flash' }
+              : { kind: 'openai-compatible', baseUrl: 'http://127.0.0.1:8080/v1', modelId: 'local-model' } })}>
+            <option value="anthropic">Anthropic · 顶层 system 字段</option><option value="google-gemini">Google Gemini 官方接口</option><option value="openai-compatible">自定义 OpenAI 兼容接口</option>
           </select></label>
           {config.provider.kind === 'anthropic' ? <label>模型<input list="probe-models" value={config.provider.modelId} onChange={(e) => update({ provider: { ...config.provider, modelId: e.target.value } })} /><datalist id="probe-models">
             {state.models.map((model) => <option key={model.id} value={model.id}>{model.name}</option>)}
-          </datalist></label> : <>
+          </datalist></label> : config.provider.kind === 'openai-compatible' ? <>
             <label>接口地址<input value={config.provider.baseUrl} onChange={(e) => update({ provider: { ...config.provider, kind: 'openai-compatible', baseUrl: e.target.value } })} /></label>
             <label>模型 ID<input value={config.provider.modelId} onChange={(e) => update({ provider: { ...config.provider, modelId: e.target.value } })} /></label>
             <label className="!flex-row items-center"><input type="checkbox" checked={config.provider.allowInsecureHttp === true} onChange={(e) => update({ provider: { ...config.provider, kind: 'openai-compatible', baseUrl: config.provider.kind === 'openai-compatible' ? config.provider.baseUrl : '', allowInsecureHttp: e.target.checked } })} />明确允许远程 HTTP（内容与凭据未加密传输）</label>
             <label className="!flex-row items-center"><input type="checkbox" checked={isKeyless(config.provider)} onChange={(e) => { setKey(''); update({ provider: { ...config.provider, kind: 'openai-compatible', baseUrl: config.provider.kind === 'openai-compatible' ? config.provider.baseUrl : '', authMode: e.target.checked ? 'none' : 'api-key' } }) }} />此接口不需要 API Key</label>
             <p className="text-xs leading-5 text-muted-foreground">仅验证文本 Chat Completions。HTTP 风险授权只作用于当前配置，不会自动复用其他接口的凭据。</p>
-          </>}
+          </> : <label>模型 ID<input value={config.provider.modelId} onChange={(e) => update({ provider: { ...config.provider, modelId: e.target.value } })} /></label>}
           <label>API Key<input type="password" autoComplete="off" disabled={isKeyless(config.provider)} value={key} placeholder="留空保留当前接口已保存的凭据" onChange={(e) => { setKey(e.target.value); setDirty(true) }} /></label>
           <p data-testid="credential-status" className="text-xs text-muted-foreground">{dirty ? '保存后检查当前接口凭据' : isKeyless(config.provider) ? '已明确选择无鉴权，不发送 Authorization 请求头' : state.hasCredential ? '当前接口凭据已加密保存，不回传明文' : '当前接口尚未保存凭据'}</p>
           <label className="!flex-row items-center"><input type="checkbox" checked={config.systemEnabled} onChange={(e) => update({ systemEnabled: e.target.checked })} />启用系统指令</label>

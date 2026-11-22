@@ -36,6 +36,19 @@ describe('连接模型列表', () => {
     expect(fetcher.mock.calls[0][1].headers).not.toHaveProperty('Authorization')
     expect(new URL(fetcher.mock.calls[1][0]).searchParams.get('after_id')).toBe('claude-b')
   })
+  it('Gemini 使用官方地址和独立密钥，只返回支持 generateContent 的模型并读取后续页', async () => {
+    const fetcher = mockFetch({ models: [
+      { name: 'models/text-embedding-004', supportedGenerationMethods: ['embedContent'] },
+    ], nextPageToken: 'page+/=' }, { models: [
+      { name: 'models/gemini-2.5-flash', displayName: 'Gemini Flash', supportedGenerationMethods: ['generateContent', 'countTokens'] },
+    ] })
+    const models = await listConnectionModels({ id: connection.id, name: 'Gemini', kind: 'google-gemini' }, { apiKey: 'synthetic-key' })
+    expect(models).toEqual([{ id: 'gemini-2.5-flash', name: 'Gemini Flash' }])
+    expect(fetcher.mock.calls[0][0]).toBe('https://generativelanguage.googleapis.com/v1beta/models')
+    expect(fetcher.mock.calls[0][1]).toMatchObject({ headers: { 'x-goog-api-key': 'synthetic-key' }, redirect: 'error' })
+    expect(fetcher.mock.calls[0][1].headers).not.toHaveProperty('Authorization')
+    expect(new URL(fetcher.mock.calls[1][0]).searchParams.get('pageToken')).toBe('page+/=')
+  })
   it('Anthropic 的空列表允许空分页 ID', async () => {
     mockFetch({ data: [], has_more: false, first_id: null, last_id: null })
     expect(await listConnectionModels({ id: connection.id, name: 'Anthropic', kind: 'anthropic' }, { apiKey: 'key' })).toEqual([])

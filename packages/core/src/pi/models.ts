@@ -1,10 +1,12 @@
 import { getBuiltinModels } from '@earendil-works/pi-ai/providers/all'
+import { stream as streamGoogle, streamSimple as streamSimpleGoogle } from '@earendil-works/pi-ai/api/google-generative-ai'
+import { stream as streamVertex, streamSimple as streamSimpleVertex, type GoogleVertexOptions } from '@earendil-works/pi-ai/api/google-vertex'
 import { streamSimple as streamAnthropic } from '@earendil-works/pi-ai/api/anthropic-messages'
 import { streamSimple as streamCompatible } from '@earendil-works/pi-ai/api/openai-completions'
 import type { Model } from '@earendil-works/pi-ai'
-import { chatTemplateThinkingParams, isThinkingControlForProvider, presetChatTemplateThinking, type ModelSettings, type ThinkingLevel } from '../contracts/model'
+import { googleGeminiEndpoint, googleGeminiModelId, chatTemplateThinkingParams, isThinkingControlForProvider, presetChatTemplateThinking, vertexEndpoint, type ModelSettings, type ThinkingLevel } from '../contracts/model'
 import type { ExecuteInput } from './execute'
-import { resolveThinkingCatalog, type ResolvedThinking } from './model-catalog'
+import { googleGeminiModel, googleVertexModel, resolveThinkingCatalog, type ResolvedThinking } from './model-catalog'
 export { modelOutputLimits, resolveAutomaticThinkingCapability, resolveContextWindow, resolveThinkingCapability } from './model-catalog'
 
 const anthropic = getBuiltinModels('anthropic')
@@ -39,10 +41,45 @@ export function thinkingIssue(settings: ModelSettings): string | null {
   return checkThinking(settings, resolveThinkingCatalog(settings), maximum)
 }
 
+// 两条原生 Google 文本接口共有的可配置类别，不覆盖服务端强制保护。
+const googleTextSafetySettings = [
+  'HARM_CATEGORY_HARASSMENT', 'HARM_CATEGORY_HATE_SPEECH',
+  'HARM_CATEGORY_SEXUALLY_EXPLICIT', 'HARM_CATEGORY_DANGEROUS_CONTENT',
+].map((category) => ({ category, threshold: 'OFF' }))
+
+function googleStreamOptions(model: ExecuteInput['model'], options: Parameters<ExecuteInput['streamFn']>[2]) {
+  const { onPayload, fetch: transport = globalThis.fetch, ...rest } = options ?? {}
+  return { ...rest, fetch: async (url: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    // GenAI SDK 的 config 不是线上请求体。在 HTTP 边界记录转换后的字段，不记录 URL 或鉴权头。
+    if (typeof init?.body !== 'string') return transport(url, { ...init, redirect: 'error' })
+    const payload = { ...JSON.parse(init.body), safetySettings: googleTextSafetySettings }
+    const override = await onPayload?.(payload, model)
+    return transport(url, { ...init, body: JSON.stringify(override ?? payload), redirect: 'error' })
+  } }
+}
+
+function vertexAdcThinking(modelId: string, level: ThinkingLevel | undefined): GoogleVertexOptions['thinking'] {
+  if (level === undefined) return undefined
+  if (level === 'off') return { enabled: false }
+  if (level === 'xhigh' || level === 'max') throw new Error('Vertex AI 当前模型不支持该思考档位')
+  // ADC 需要直接传入 project 和 location，不能使用会丢弃这两项的 streamSimple。
+  if (modelId.startsWith('gemini-2.5-')) {
+    const budgets = { minimal: 128, low: 2048, medium: 8192, high: modelId.startsWith('gemini-2.5-pro') ? 32768 : 24576 }
+    return { enabled: true, budgetTokens: budgets[level] }
+  }
+  const levels = { minimal: 'MINIMAL', low: 'LOW', medium: 'MEDIUM', high: 'HIGH' } as const
+  return { enabled: true, level: levels[level] }
+}
+
 export function resolveChatModel(settings: ModelSettings): Pick<ExecuteInput, 'model' | 'streamFn'> & { reasoning?: Exclude<ThinkingLevel, 'off'> } {
   const { provider, capabilities, maxTokens, temperature, thinkingLevel } = settings
   const known = provider.kind === 'anthropic' ? anthropic.find(({ id }) => id === provider.modelId) : undefined
-  const maximum = capabilities?.maxOutputTokens ?? known?.maxTokens
+  const gemini = provider.kind === 'google-gemini' ? googleGeminiModel(provider.modelId) : undefined
+  const vertexModel = provider.kind === 'google-vertex' ? googleVertexModel(provider.modelId) : undefined
+  if ((provider.kind === 'google-gemini' || provider.kind === 'google-vertex') && !googleGeminiModelId.safeParse(provider.modelId).success) {
+    throw new Error('Gemini 模型 ID 请填写不含 models/ 前缀的短名称')
+  }
+  const maximum = capabilities?.maxOutputTokens ?? known?.maxTokens ?? gemini?.maxTokens ?? vertexModel?.maxTokens
   if (maximum !== undefined && maxTokens > maximum) throw new Error(`模型 ${provider.modelId} 的最大输出为 ${maximum} Token，请调整最大输出或模型能力配置`)
   const minimumTemperature = provider.kind === 'anthropic' ? Math.max(0, capabilities?.temperatureMin ?? 0) : capabilities?.temperatureMin
   const maximumTemperature = provider.kind === 'anthropic' ? Math.min(1, capabilities?.temperatureMax ?? 1) : capabilities?.temperatureMax
@@ -54,7 +91,7 @@ export function resolveChatModel(settings: ModelSettings): Pick<ExecuteInput, 'm
   if (issue) throw new Error(issue)
   const activeThinking = thinkingLevel !== undefined
   const reasoning = thinkingLevel && thinkingLevel !== 'off' ? thinkingLevel : undefined
-  // 兼容接口的目录值是参考值。只向 SDK 传入显式窗口，避免它据参考值缩小既有请求的最大输出。
+  // 兼容接口按显式窗口限制输出。Gemini 的目录输入窗口与输出额度独立，不用前者缩减后者。
   const capacity = { contextWindow: capabilities?.contextWindow ?? known?.contextWindow ?? 0, maxTokens: maximum ?? maxTokens }
   const common = { id: provider.modelId, name: provider.modelId, reasoning: false, input: ['text'] as ['text'], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }
   if (provider.kind === 'anthropic') {
@@ -68,6 +105,42 @@ export function resolveChatModel(settings: ModelSettings): Pick<ExecuteInput, 'm
       ...(compat && Object.keys(compat).length ? { compat } : { compat: undefined }),
     }
     return { model, streamFn: (m, context, options) => streamAnthropic(m as Model<'anthropic-messages'>, context, options), ...(reasoning ? { reasoning } : {}) }
+  }
+  if (provider.kind === 'google-gemini') {
+    const model: Model<'google-generative-ai'> = {
+      ...common, ...gemini, ...capacity, api: 'google-generative-ai', provider: 'google', baseUrl: googleGeminiEndpoint,
+      input: ['text'], reasoning: activeThinking,
+    }
+    const aliasLevels = { low: 'LOW', medium: 'MEDIUM', high: 'HIGH' } as const
+    const aliasLevel = model.id === 'gemini-pro-latest' && (thinkingLevel === 'low' || thinkingLevel === 'medium' || thinkingLevel === 'high')
+      ? aliasLevels[thinkingLevel] : undefined
+    const streamFn: ExecuteInput['streamFn'] = (m, context, options) => {
+      const googleOptions = googleStreamOptions(m, options)
+      // Pi 1.6.0 未将 Pro 的 latest 别名识别为分档模型。
+      if (aliasLevel) return streamGoogle(m as Model<'google-generative-ai'>, context, { ...googleOptions, thinking: { enabled: true, level: aliasLevel } })
+      return streamSimpleGoogle(m as Model<'google-generative-ai'>, context, googleOptions)
+    }
+    return { model, streamFn, ...(reasoning ? { reasoning } : {}) }
+  }
+  if (provider.kind === 'google-vertex') {
+    const { vertex } = provider
+    const model: Model<'google-vertex'> = {
+      ...common, ...vertexModel, ...capacity, api: 'google-vertex', provider: 'google-vertex', baseUrl: vertexEndpoint(vertex),
+      input: ['text'], reasoning: activeThinking,
+    }
+    const streamFn: ExecuteInput['streamFn'] = (m, context, options) => {
+      const googleOptions = googleStreamOptions(m, options)
+      const vertexModel = m as Model<'google-vertex'>
+      if (vertex.mode === 'adc') return streamVertex(vertexModel, context, {
+        ...googleOptions, apiKey: undefined, project: vertex.project, location: vertex.location,
+        maxTokens: googleOptions.maxTokens ?? maxTokens, thinking: vertexAdcThinking(vertexModel.id, thinkingLevel),
+      })
+      const key = googleOptions.apiKey?.trim()
+      // Pi 将这些占位值解释为 ADC。Express 连接不应改用本机凭据。
+      if (!key || key === 'gcp-vertex-credentials' || /^<[^>]+>$/.test(key)) throw new Error('请提供 Vertex AI API Key')
+      return streamSimpleVertex(vertexModel, context, googleOptions)
+    }
+    return { model, streamFn, ...(reasoning ? { reasoning } : {}) }
   }
   const replayReasoning = resolvedThinking.compatibleCompat?.requiresReasoningContentOnAssistantMessages
   const model: Model<'openai-completions'> = {

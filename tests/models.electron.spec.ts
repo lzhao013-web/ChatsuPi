@@ -407,6 +407,251 @@ test('批量添加仅在选中上限未知的模型时显示快选，混选不�
   ])
 })
 
+test('Gemini 可从设置保存官方连接、获取模型，并在会话中原生流式生成', async () => {
+  const modelId = 'gemini-3-flash-preview'
+  await app.evaluate((_electron, modelId) => {
+    const fetch = globalThis.fetch
+    globalThis.fetch = async (input, init) => {
+      const url = new URL(String(input))
+      if (url.origin !== 'https://generativelanguage.googleapis.com') return fetch(input, init)
+      if (new Headers(init?.headers).get('x-goog-api-key') !== 'synthetic-gemini-key') return new Response(null, { status: 401 })
+      if (url.pathname === '/v1beta/models') return Response.json({ models: [
+        { name: `models/${modelId}`, displayName: 'Gemini Flash', supportedGenerationMethods: ['generateContent'] },
+        { name: 'models/embedding-only', supportedGenerationMethods: ['embedContent'] },
+      ] })
+      if (url.pathname !== `/v1beta/models/${modelId}:streamGenerateContent` || url.searchParams.get('alt') !== 'sse') return new Response(null, { status: 404 })
+      const data = { candidates: [{ content: { role: 'model', parts: [{ text: 'Gemini 原生回复' }] }, finishReason: 'STOP' }] }
+      return new Response(`data: ${JSON.stringify(data)}\n\n`, { headers: { 'content-type': 'text/event-stream' } })
+    }
+  }, modelId)
+  await openSettings()
+  const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
+  await settings.getByRole('button', { name: '添加连接', exact: true }).click()
+  await settings.getByRole('combobox', { name: '接入方式', exact: true }).selectOption('google-gemini')
+  await expect(settings.getByLabel('接口地址', { exact: true })).toHaveCount(0)
+  await settings.getByLabel('连接名称', { exact: true }).fill('Gemini 官方')
+  await settings.getByLabel('API Key', { exact: true }).fill('synthetic-gemini-key')
+  await settings.getByRole('button', { name: '保存并继续', exact: true }).click()
+  await settings.getByRole('button', { name: '获取模型列表', exact: true }).click()
+  const list = settings.getByRole('region', { name: '可用模型', exact: true })
+  await list.getByRole('checkbox', { name: /Gemini Flash/ }).check()
+  await expect(list.getByText('embedding-only')).toHaveCount(0)
+  await list.getByRole('button', { name: '添加所选模型 (1)', exact: true }).click()
+  await settings.getByRole('button', { name: '保存全局设置', exact: true }).click()
+  await expect(settings).toHaveCount(0)
+  const { global } = await load()
+  const model = global.models.find((model) => model.modelId === modelId)!
+  expect(model.maxTokens).toBe(65536)
+  expect(global.connections.find((connection) => connection.id === model.connectionId)).toMatchObject({ kind: 'google-gemini' })
+  expect(JSON.stringify(global)).not.toContain('synthetic-gemini-key')
+  await chooseSessionModel(model.id)
+  await page.getByLabel('输入消息', { exact: true }).fill('测试 Gemini')
+  await page.getByRole('button', { name: '发送', exact: true }).click()
+  await expect(page.getByTestId('chat-message').filter({ hasText: 'Gemini 原生回复' })).toBeVisible()
+  await idle()
+  const run = (await load()).runs[0]
+  expect(run.status).toBe('succeeded')
+  expect(JSON.parse(run.requests[0].payloadJson)).toMatchObject({ contents: [{ role: 'user', parts: [{ text: '测试 Gemini' }] }] })
+  expect(run.requests[0].payloadJson).not.toContain('synthetic-gemini-key')
+})
+
+test('Vertex AI 可分别保存 Express 和 ADC 连接，Express 从内置模型开始聊天', async () => {
+  await app.evaluate(() => {
+    const fetch = globalThis.fetch
+    globalThis.fetch = async (input, init) => {
+      const url = new URL(String(input))
+      if (url.hostname !== 'aiplatform.googleapis.com') return fetch(input, init)
+      if (url.pathname !== '/v1/publishers/google/models/gemini-2.5-flash:streamGenerateContent' || new Headers(init?.headers).get('x-goog-api-key') !== 'synthetic-vertex-key') return new Response(null, { status: 403 })
+      const data = { candidates: [{ content: { role: 'model', parts: [{ text: 'Vertex AI 回复' }] }, finishReason: 'STOP' }] }
+      return new Response(`data: ${JSON.stringify(data)}\n\n`, { headers: { 'content-type': 'text/event-stream' } })
+    }
+  })
+  await openSettings()
+  const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
+  const addConnection = async (name: string) => {
+    await settings.getByRole('button', { name: '添加连接', exact: true }).click()
+    await settings.getByRole('combobox', { name: '接入方式', exact: true }).selectOption('google-vertex')
+    await settings.getByLabel('连接名称', { exact: true }).fill(name)
+  }
+  await addConnection('Vertex 项目')
+  await settings.getByRole('combobox', { name: 'Vertex AI 鉴权方式', exact: true }).selectOption('adc')
+  await settings.getByLabel('Google Cloud 项目 ID', { exact: true }).fill('chatsupi-test')
+  const region = settings.getByRole('combobox', { name: 'Vertex AI 区域', exact: true })
+  await region.selectOption('us-central1')
+  await expect(settings.getByLabel('API Key', { exact: true })).toHaveCount(0)
+  await settings.getByRole('button', { name: '保存并继续', exact: true }).click()
+  await settings.getByText('连接与凭据', { exact: true }).click()
+  await expect(region).toBeEnabled()
+  await expect(settings.getByLabel('Google Cloud 项目 ID', { exact: true })).toBeDisabled()
+  await expect(settings.getByRole('combobox', { name: 'Vertex AI 鉴权方式', exact: true })).toBeDisabled()
+  const adc = (await load()).global.connections.find((connection) => connection.name === 'Vertex 项目')!
+  expect(adc.vertex).toEqual({ mode: 'adc', project: 'chatsupi-test', location: 'us-central1' })
+  await region.selectOption('eu')
+  await settings.getByRole('button', { name: '保存并继续', exact: true }).click()
+  await expect.poll(async () => (await load()).global.connections.find((connection) => connection.id === adc.id)?.vertex).toEqual({ mode: 'adc', project: 'chatsupi-test', location: 'eu' })
+  await region.selectOption('custom')
+  await settings.getByLabel('区域代码', { exact: true }).fill('asia-east1')
+  await settings.getByRole('button', { name: '保存并继续', exact: true }).click()
+  await expect.poll(async () => (await load()).global.connections.find((connection) => connection.id === adc.id)?.vertex).toEqual({ mode: 'adc', project: 'chatsupi-test', location: 'asia-east1' })
+  await addConnection('Vertex Express')
+  await settings.getByLabel('API Key', { exact: true }).fill('synthetic-vertex-key')
+  await settings.getByRole('button', { name: '保存并继续', exact: true }).click()
+  await settings.getByRole('button', { name: '查看内置模型', exact: true }).click()
+  const list = settings.getByRole('region', { name: '可用模型', exact: true })
+  await list.getByRole('checkbox', { name: /gemini-2\.5-flash$/ }).check()
+  await list.getByRole('button', { name: '添加所选模型 (1)', exact: true }).click()
+  await settings.getByRole('button', { name: '保存全局设置', exact: true }).click()
+  await expect(settings).toHaveCount(0)
+  const { global } = await load()
+  expect(JSON.stringify(global)).not.toContain('synthetic-vertex-key')
+  await chooseSessionModel(global.models.find((model) => model.modelId === 'gemini-2.5-flash')!.id)
+  await page.getByLabel('输入消息', { exact: true }).fill('测试 Vertex')
+  await page.getByRole('button', { name: '发送', exact: true }).click()
+  await expect(page.getByTestId('chat-message').filter({ hasText: 'Vertex AI 回复' })).toBeVisible()
+  await idle()
+  expect((await load()).runs[0].status).toBe('succeeded')
+})
+
+test('Vertex AI 失败原因仅打印到主进程 stderr，不回传鉴权信息或供应商详情', async () => {
+  const modelId = 'gemini-2.5-flash'
+  const key = 'synthetic-private-vertex-key'
+  const selected = await configureModel(page, { provider: { kind: 'google-vertex', modelId, vertex: { mode: 'express' } }, maxTokens: 256, temperature: null })
+  const connection = (await load()).global.models.find((model) => model.id === selected)!.connectionId
+  await command({ type: 'connection.key', connectionId: connection, key })
+  await app.evaluate((_electron, key) => {
+    const fetch = globalThis.fetch
+    globalThis.fetch = async (input, init) => String(input).startsWith('https://aiplatform.googleapis.com/')
+      ? Response.json({ error: { code: 403, message: `当前项目未获准调用模型；${key}`, status: 'PERMISSION_DENIED' } }, { status: 403 })
+      : fetch(input, init)
+  }, key)
+  let stderr = ''
+  const append = (chunk: Buffer) => { stderr += chunk.toString() }
+  const stream = app.process().stderr!
+  stream.on('data', append)
+  try {
+    await page.reload(); await openSession(page, '当前会话'); await chooseSessionModel(selected)
+    await page.getByLabel('输入消息', { exact: true }).fill('测试失败')
+    await page.getByRole('button', { name: '发送', exact: true }).click()
+    await expect.poll(() => stderr).toContain('PERMISSION_DENIED')
+    await idle()
+    const lines = stderr.split(/\r?\n/).filter((line) => line.includes('[ChatsuPi 模型请求失败]'))
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toContain('"provider":"google-vertex"')
+    expect(lines[0]).toContain('"model":"gemini-2.5-flash"')
+    expect(lines[0]).toContain('403')
+    expect(lines[0]).toContain('当前项目未获准调用模型')
+    expect(stderr).not.toContain(key)
+    const run = (await load()).runs[0]
+    expect(run.status).toBe('failed')
+    expect(run.error).toContain('供应商返回错误')
+    expect(JSON.stringify(run)).not.toMatch(/PERMISSION_DENIED|synthetic-private-vertex-key/)
+  } finally { stream.off('data', append) }
+})
+
+test('保存请求代理后模型列表和流式生成经过本机 HTTP 代理，清空后恢复默认网络', async () => {
+  const routed: { method?: string; url?: string }[] = []
+  let finishReply: (() => void) | undefined
+  const proxy = createServer((request, response) => {
+    routed.push({ method: request.method, url: request.url })
+    if (request.method === 'GET') {
+      response.setHeader('content-type', 'application/json')
+      response.end(JSON.stringify({ data: [{ id: 'proxied-model' }] }))
+      return
+    }
+    request.resume()
+    response.writeHead(200, { 'content-type': 'text/event-stream' })
+    const data = { id: 'proxy', object: 'chat.completion.chunk', model: 'test-model', choices: [{ index: 0, delta: { content: '经过代理的回复' }, finish_reason: null }] }
+    response.write(`data: ${JSON.stringify(data)}\n\n`)
+    const stop = { ...data, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }
+    finishReply = () => response.end(`data: ${JSON.stringify(stop)}\n\ndata: [DONE]\n\n`)
+  })
+  await new Promise<void>((done) => proxy.listen(0, '127.0.0.1', done))
+  const address = proxy.address(); if (!address || typeof address === 'string') throw new Error('代理测试没有端口')
+  const proxyUrl = `http://127.0.0.1:${address.port}`
+  try {
+    await openSettings()
+    const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
+    const proxyInput = settings.getByLabel('请求代理', { exact: true })
+    await settings.getByText('连接与凭据', { exact: true }).click()
+    await proxyInput.fill(proxyUrl)
+    await settings.getByRole('button', { name: '保存并继续', exact: true }).click()
+    await settings.getByRole('button', { name: '获取模型列表', exact: true }).click()
+    await expect(settings.getByRole('checkbox', { name: 'proxied-model', exact: true })).toBeVisible()
+    await settings.getByRole('button', { name: '保存全局设置', exact: true }).click()
+    await page.getByRole('button', { name: '生成回复', exact: true }).click()
+    await expect(page.getByText('经过代理的回复', { exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: '停止生成', exact: true })).toBeVisible()
+    finishReply!()
+    await idle()
+    await expect(page.getByTestId('chat-message').filter({ hasText: '经过代理的回复' })).toBeVisible()
+    expect(routed).toEqual([{ method: 'GET', url: `${endpoint}/models` }, { method: 'POST', url: `${endpoint}/chat/completions` }])
+    expect(requests).toHaveLength(0)
+    expect(lists).toHaveLength(0)
+
+    await openSettings()
+    await settings.getByText('连接与凭据', { exact: true }).click()
+    await expect(proxyInput).toHaveValue(proxyUrl)
+    await proxyInput.clear()
+    await settings.getByRole('button', { name: '保存全局设置', exact: true }).click()
+    await page.getByLabel('输入消息', { exact: true }).fill('恢复默认网络')
+    await page.getByRole('button', { name: '发送', exact: true }).click()
+    await expect(page.getByTestId('chat-message').filter({ hasText: 'test-model 的回复' })).toBeVisible()
+    expect(requests).toHaveLength(1)
+    expect(routed).toHaveLength(2)
+  } finally {
+    proxy.closeAllConnections()
+    await new Promise<void>((done) => proxy.close(() => done()))
+  }
+})
+
+test('Vertex AI 通过代理向官方域名建立 CONNECT，代理拒绝时不改走直连', async () => {
+  const targets: string[] = []
+  const proxy = createServer()
+  proxy.on('connect', (request, socket) => {
+    targets.push(request.url!)
+    socket.end('HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n')
+  })
+  await new Promise<void>((done) => proxy.listen(0, '127.0.0.1', done))
+  const address = proxy.address(); if (!address || typeof address === 'string') throw new Error('代理测试没有端口')
+  try {
+    const modelId = 'gemini-2.5-flash'
+    const selected = await configureModel(page, { provider: { kind: 'google-vertex', modelId, vertex: { mode: 'express' } }, maxTokens: 256, temperature: null })
+    const { global: config } = await load()
+    const connection = config.connections.find((connection) => connection.id === config.models.find((model) => model.id === selected)!.connectionId)!
+    connection.proxyUrl = `http://127.0.0.1:${address.port}`
+    await command({ type: 'global.save', config })
+    await command({ type: 'connection.key', connectionId: connection.id, key: 'synthetic-vertex-key' })
+    // 测试允许真实 CONNECT 到本机，不向 Google 发送请求。
+    await app.evaluate(() => {
+      const transport = globalThis.fetch
+      globalThis.fetch = (input, init) => {
+        if (String(input).startsWith('https://aiplatform.googleapis.com/') && (!init || !('dispatcher' in init))) {
+          throw new Error('测试禁止直接连接 Vertex AI')
+        }
+        return transport(input, init)
+      }
+    })
+    let stderr = ''
+    const append = (chunk: Buffer) => { stderr += chunk.toString() }
+    const stream = app.process().stderr!
+    stream.on('data', append)
+    try {
+      await page.reload(); await openSession(page, '当前会话'); await chooseSessionModel(selected)
+      await page.getByLabel('输入消息', { exact: true }).fill('测试 Vertex 代理')
+      await page.getByRole('button', { name: '发送', exact: true }).click()
+      await expect.poll(() => stderr).toContain('502')
+      await idle()
+      expect(targets).toEqual(['aiplatform.googleapis.com:443'])
+      expect((await load()).runs[0].status).toBe('failed')
+      expect(stderr).toContain('"network":"proxy"')
+      expect(stderr).not.toContain('测试禁止直接连接')
+    } finally { stream.off('data', append) }
+  } finally {
+    proxy.closeAllConnections()
+    await new Promise<void>((done) => proxy.close(() => done()))
+  }
+})
+
 test('手动添加按模型 ID 更新输出预填，手动改过的值不再跟随目录', async () => {
   await openSettings()
   const settings = page.getByRole('dialog', { name: '全局设置', exact: true })

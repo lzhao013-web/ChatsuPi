@@ -65,6 +65,20 @@ describe('全局资源与会话引用契约', () => {
     expect(globalConfigurationSchema.safeParse({ ...global, connections: [{ ...global.connections[0], apiKey: 'not-real' }] }).success).toBe(false)
     expect(sessionSettingsSchema.parse({ ...settings, workspaceDirectory: '  ' }).workspaceDirectory).toBeNull()
   })
+  it('请求代理归属模型连接，允许 HTTP(S) 地址但拒绝内嵌凭据和额外路径', () => {
+    const { global, settings } = fixture()
+    expect(resolveSessionSettings(global, settings).connection.proxyUrl).toBeUndefined()
+    for (const proxyUrl of ['http://127.0.0.1:7890', 'https://proxy.example:443/', 'http://[::1]:7890']) {
+      global.connections[0].proxyUrl = proxyUrl
+      const parsed = globalConfigurationSchema.parse(global)
+      expect(resolveSessionSettings(parsed, settings).connection.proxyUrl).toBe(proxyUrl)
+      expect(resolveSessionSettings(parsed, settings).model.provider).not.toHaveProperty('proxyUrl')
+    }
+    for (const proxyUrl of ['socks5://127.0.0.1:7890', 'http://user:password@proxy.example', 'http://proxy.example/a/..', 'http://proxy.example?secret=1', 'http://proxy.example#']) {
+      global.connections[0].proxyUrl = proxyUrl
+      expect(globalConfigurationSchema.safeParse(global).success).toBe(false)
+    }
+  })
   it('思考强度按模型分别保存会话覆盖，切模型互不串味且兼容迁移旧单字段', () => {
     const { global, settings } = fixture()
     const secondModelId = randomUUID()

@@ -1,6 +1,5 @@
 import {
-  anthropicThinkingControls, compatibleThinkingControls,
-  type ProviderSettings, type SessionThinkingLevel, type SessionThinkingState,
+  type SessionThinkingLevel, type SessionThinkingState,
   type ThinkingCapabilityInfo, type ThinkingControl, type ThinkingLevel,
 } from '@chatsupi/core/model'
 
@@ -42,6 +41,7 @@ export const thinkingControlLabels: Record<ThinkingControl, string> = {
 const shortProtocolLabels: Record<ThinkingCapabilityInfo['protocol'], string> = {
   none: '不支持思考控制',
   'auto-openai': 'OpenAI reasoning_effort（默认兼容）',
+  'google-gemini': 'Gemini 原生思考',
   openai: 'OpenAI reasoning_effort',
   'chat-template': '聊天模板开关',
   qwen: '通义 / 百炼开关',
@@ -59,10 +59,6 @@ const sourceLabels: Record<ThinkingCapabilityInfo['source'], string> = {
   manual: '手动指定',
   'pi-endpoint': 'Pi 目录已匹配',
   custom: '未匹配到协议',
-}
-
-export function controlsForProvider(kind: ProviderSettings['kind']): readonly ThinkingControl[] {
-  return kind === 'anthropic' ? anthropicThinkingControls : compatibleThinkingControls
 }
 
 export function thinkingLevelLabel(level: ThinkingLevel, mode: ThinkingCapabilityInfo['mode'] = 'levels'): string {

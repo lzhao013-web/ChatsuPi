@@ -13,6 +13,9 @@ export function reportedCacheRead(api: Api, chunk: unknown): boolean | undefined
     return typeof (record(details) ? details.cached_tokens : undefined) === 'number' ||
       typeof usage.prompt_cache_hit_tokens === 'number' || typeof usage.cached_tokens === 'number'
   }
+  if ((api === 'google-generative-ai' || api === 'google-vertex') && record(chunk.usageMetadata)) {
+    return typeof chunk.usageMetadata.cachedContentTokenCount === 'number'
+  }
   if (api === 'anthropic-messages') {
     const usage = chunk.type === 'message_start' && record(chunk.message) ? chunk.message.usage : chunk.usage
     if (record(usage) && typeof usage.cache_read_input_tokens === 'number') return true

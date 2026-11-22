@@ -12,7 +12,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { channels, runIdSchema, saveProbeSchema } from '@chatsupi/core/contracts'
 import { ProbeStore } from './store'
 import { ProbeService } from './probe-service'
-import { catalog, initialConfig, resolveProvider } from './provider'
+import { catalog, initialConfig, logModelFailure, resolveProvider } from './provider'
+import { modelProxyFetch } from './model-proxy'
 import { ChatService } from '@chatsupi/core/chat'
 import { connectionProvider } from '@chatsupi/core/configuration'
 import { listConnectionModels, modelOutputLimits, resolveAutomaticThinkingCapability } from '@chatsupi/core/pi'
@@ -94,12 +95,14 @@ async function bootstrap(): Promise<void> {
     registry, presets: [assistantPreset, rpPreset], configs: store.configs, catalog,
     searchCredentials: { has: (provider) => credentials.hasSearch(provider), save: (provider, key) => credentials.saveSearch(provider, key) },
     credentials, validateModel: (settings) => { resolveProvider(settings) },
-    prepare: (settings, connectionId) => {
+    prepare: (settings, connection) => {
       const { model, streamFn, reasoning } = resolveProvider(settings)
       return {
         model, streamFn,
+        onFailure: (diagnostic) => logModelFailure(settings.provider, diagnostic, !!connection.proxyUrl),
         options: {
-          ...credentials.requestOptions(settings.provider, connectionId), maxTokens: settings.maxTokens,
+          ...credentials.requestOptions(settings.provider, connection.id), maxTokens: settings.maxTokens,
+          ...(connection.proxyUrl ? { fetch: modelProxyFetch(connection.proxyUrl) } : {}),
           ...(settings.temperature === null ? {} : { temperature: settings.temperature }),
           ...(reasoning === undefined ? {} : { reasoning }),
         },
@@ -131,7 +134,11 @@ async function bootstrap(): Promise<void> {
     const id = connectionModelsSchema.parse(input)
     const connection = store.configs.global().connections.find((item) => item.id === id)
     if (!connection) throw new Error('全局连接不存在，请先保存连接')
-    return listConnectionModels(connection, credentials.requestOptions(connectionProvider(connection, 'models'), id))
+    if (connection.kind === 'google-vertex') return listConnectionModels(connection, {})
+    const auth = credentials.requestOptions(connectionProvider(connection, 'models'), id)
+    return listConnectionModels(connection, {
+      ...auth, ...(connection.proxyUrl ? { fetch: modelProxyFetch(connection.proxyUrl) } : {}),
+    })
   })
   ipcMain.handle(chatChannels.modelOutputLimits, (event) => { assertSender(event); return modelOutputLimits })
   ipcMain.handle(chatChannels.thinkingCapability, (event, input: unknown) => {

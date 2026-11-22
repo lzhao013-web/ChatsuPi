@@ -26,6 +26,11 @@ const effortOnlyMap: ThinkingLevelMap = {
   minimal: 'minimal', low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max',
 }
 const models = getBuiltinProviders().flatMap(getBuiltinModels)
+const geminiModels = getBuiltinModels('google').filter((model): model is Model<'google-generative-ai'> => model.api === 'google-generative-ai')
+const vertexModels = getBuiltinModels('google-vertex').filter((model): model is Model<'google-vertex'> => model.api === 'google-vertex')
+export const googleGeminiModel = (id: string) => geminiModels.find((model) => model.id === id)
+export const googleVertexModel = (id: string) => vertexModels.find((model) => model.id === id)
+export const vertexModelCatalog = vertexModels.map(({ id, name }) => ({ id, name }))
 // pi 1.6.0 更新了 Qwen Token Plan 目录地址。旧网关仍可用，别名只用于查目录，不改写请求地址。
 const legacyQwenAddresses = new Map([
   ['https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1', 'https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1'],
@@ -58,7 +63,11 @@ function collectOutputLimits(): ModelOutputLimits {
     }
   }
   const known = (entries: Map<string, number | null>) => Object.fromEntries([...entries].filter((entry): entry is [string, number] => entry[1] !== null))
-  return { anthropic: known(anthropic), compatible: Object.fromEntries([...compatible].map(([endpoint, entries]) => [endpoint, known(entries)])) }
+  const googleGemini = new Map<string, number | null>()
+  for (const model of geminiModels) record(googleGemini, model)
+  const googleVertex = new Map<string, number | null>()
+  for (const model of vertexModels) record(googleVertex, model)
+  return { anthropic: known(anthropic), googleGemini: known(googleGemini), googleVertex: known(googleVertex), compatible: Object.fromEntries([...compatible].map(([endpoint, entries]) => [endpoint, known(entries)])) }
 }
 
 export const modelOutputLimits = collectOutputLimits()
@@ -77,6 +86,8 @@ const path = (url: URL) => url.pathname.replace(/\/+$/, '')
 
 function endpointProviders(provider: ProviderSettings): Set<string> {
   if (provider.kind === 'anthropic') return new Set(['anthropic'])
+  if (provider.kind === 'google-gemini') return new Set(['google'])
+  if (provider.kind === 'google-vertex') return new Set(['google-vertex'])
   const url = new URL(provider.baseUrl)
   const configuredPath = path(url)
   let best = -1
@@ -224,6 +235,16 @@ function fromCompatibleCatalog(entry: Model<Api>): ResolvedThinking {
 
 export function resolveThinkingCatalog(settings: Pick<ModelSettings, 'provider' | 'capabilities'>): ResolvedThinking {
   if (settings.capabilities?.thinkingControl !== undefined) return resolveManualThinking(settings.capabilities.thinkingControl)
+  if (settings.provider.kind === 'google-gemini' || settings.provider.kind === 'google-vertex') {
+    const known = settings.provider.kind === 'google-vertex' ? googleVertexModel(settings.provider.modelId) : googleGeminiModel(settings.provider.modelId)
+    if (!known?.reasoning) return { info: { supported: false, mode: 'none', levels: [], protocol: 'none', source: known ? 'pi-endpoint' : 'custom' } }
+    const levels = getSupportedThinkingLevels(known).filter((level) => {
+      // 原生适配器只支持到 high。Gemini 2.5 Pro 不允许将预算设为零。
+      if (level === 'xhigh' || level === 'max') return false
+      return level !== 'off' || !known.id.startsWith('gemini-2.5-pro')
+    })
+    return { info: { supported: levels.length > 0, mode: levels.length ? 'levels' : 'none', levels, protocol: 'google-gemini', source: 'pi-endpoint' } }
+  }
   const providers = endpointProviders(settings.provider)
   if (settings.provider.kind === 'anthropic') {
     const known = (byId.get(settings.provider.modelId) ?? []).find((model): model is Model<'anthropic-messages'> => model.provider === 'anthropic' && model.api === 'anthropic-messages')

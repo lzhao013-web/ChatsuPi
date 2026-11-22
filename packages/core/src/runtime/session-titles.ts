@@ -99,7 +99,7 @@ export class SessionTitles {
     try {
       const { model, connection } = resolveSessionSettings(this.store.configs.global(), session.settings)
       const adjusted = titleModelSettings(model)
-      const prepared = this.prepare(adjusted, connection.id)
+      const prepared = this.prepare(adjusted, connection)
       return { ...prepared, options: { ...prepared.options, maxTokens: adjusted.maxTokens } }
     } catch { throw new TitleGenerationError('无法使用当前模型生成标题，请检查模型连接和凭据。') }
   }

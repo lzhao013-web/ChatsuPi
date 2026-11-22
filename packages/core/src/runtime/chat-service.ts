@@ -252,7 +252,11 @@ export class ChatService {
         for (const summary of this.store.sessions()) resolveSessionSettings(command.config, this.store.session(summary.id).settings)
         for (const connection of command.config.connections) {
           const old = global.connections.find((item) => item.id === connection.id)
-          if (old && (old.kind !== connection.kind || old.baseUrl !== connection.baseUrl)) throw new Error('已有连接的服务类型和地址不可改写，请新建连接，避免复用其他地址的凭据')
+          if (!old) continue
+          if (old.kind !== connection.kind || old.baseUrl !== connection.baseUrl) throw new Error('已有连接的服务类型和地址不可改写，请新建连接')
+          if (old.vertex?.mode !== connection.vertex?.mode || (old.vertex?.mode === 'adc' && connection.vertex?.mode === 'adc' && old.vertex.project !== connection.vertex.project)) {
+            throw new Error('已有 Vertex AI 连接的鉴权方式和项目不可改写，请新建连接')
+          }
         }
         this.store.transaction(() => this.dependencies.configs.saveGlobal({ ...command.config, appearance: command.config.appearance ?? global.appearance, revision: global.revision + 1 }))
         break

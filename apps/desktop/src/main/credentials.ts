@@ -1,12 +1,14 @@
 import { createHash } from 'node:crypto'
 import { safeStorage } from 'electron'
 import type Database from 'better-sqlite3'
-import { isKeyless, type ProviderSettings } from '@chatsupi/core/model'
+import { googleGeminiEndpoint, isKeyless, usesVertexAdc, vertexEndpoint, type ProviderSettings } from '@chatsupi/core/model'
 import type { ExecuteInput } from '@chatsupi/core/pi'
 import { connectionProvider, type GlobalConnection } from '@chatsupi/core/configuration'
 
 function credentialId(provider: ProviderSettings): string {
-  const endpoint = provider.kind === 'anthropic' ? 'https://api.anthropic.com' : new URL(provider.baseUrl).href.replace(/\/$/, '')
+  const endpoint = provider.kind === 'openai-compatible' ? new URL(provider.baseUrl).href.replace(/\/$/, '')
+    : provider.kind === 'google-vertex' ? vertexEndpoint(provider.vertex)
+      : provider.kind === 'google-gemini' ? googleGeminiEndpoint : 'https://api.anthropic.com'
   return createHash('sha256').update(`${provider.kind}:${endpoint}`).digest('hex')
 }
 function requireEncryption(): void {
@@ -20,11 +22,15 @@ export class Credentials {
     const row = this.db.prepare('SELECT encrypted FROM credentials WHERE id = ?').get(connectionId ? `connection:${connectionId}` : credentialId(provider)) as { encrypted: Buffer } | undefined
     return row ? row.encrypted : null
   }
-  has(provider: ProviderSettings, connectionId?: string): boolean { return this.read(provider, connectionId) !== null }
+  has(provider: ProviderSettings, connectionId?: string): boolean {
+    // ADC 由 Google SDK 在请求时解析，应用不预读本机凭据文件。
+    return usesVertexAdc(provider) || this.read(provider, connectionId) !== null
+  }
   save(provider: ProviderSettings, key: string, connectionId?: string): void {
     const id = connectionId ? `connection:${connectionId}` : credentialId(provider)
     if (!key) { this.db.prepare('DELETE FROM credentials WHERE id=?').run(id); return }
     if (isKeyless(provider)) throw new Error('无鉴权接口不能同时保存 API Key')
+    if (usesVertexAdc(provider)) throw new Error('Vertex AI ADC 连接不保存 API Key')
     requireEncryption()
     this.db.prepare('INSERT INTO credentials VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET encrypted = excluded.encrypted')
       .run(id, safeStorage.encryptString(key))
@@ -62,6 +68,7 @@ export class Credentials {
     source.exec('DROP TABLE credentials')
   }
   requestOptions(provider: ProviderSettings, connectionId?: string): Pick<ExecuteInput['options'], 'apiKey' | 'headers'> {
+    if (usesVertexAdc(provider)) return {}
     if (isKeyless(provider)) {
       // SDK 构造器要求非空 key，但真正的 HTTP 请求显式移除 Authorization。
       return { apiKey: 'unused', headers: { Authorization: null } }

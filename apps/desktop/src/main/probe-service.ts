@@ -3,7 +3,7 @@ import { safeStorage } from 'electron'
 import { executeOnce, formatRunLimit, requestFields } from '@chatsupi/core/pi'
 import type { ProbeEvent, ProbeState, SaveProbe } from '@chatsupi/core/contracts'
 import { dependencies } from '../../package.json'
-import { catalog, compileProbe, initialConfig, resolveProvider } from './provider'
+import { catalog, compileProbe, initialConfig, logModelFailure, resolveProvider } from './provider'
 import { ProbeStore } from './store'
 import type { Credentials } from './credentials'
 
@@ -71,6 +71,7 @@ export class ProbeService {
             },
           },
           onText: (text) => this.emit({ type: 'text', runId, text }),
+          onFailure: (diagnostic) => logModelFailure(config.provider, diagnostic),
         })
         this.store.finish(runId, result.status, result.text, result.status === 'failed' ? result.error === 'limit' ? formatRunLimit(result.limit) : errors[result.error] : null)
         this.emit({ type: 'finished', runId, record: this.store.record(runId) })

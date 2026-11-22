@@ -14,9 +14,9 @@ import { resolveOperation } from './operations'
 import { rememberReplyEdit } from './reply-versions'
 import { ToolStore } from '../storage/tool-store'
 import { resolveTools, RunTools } from './tools'
-import { resolveSessionSettings } from '../contracts/configuration'
+import { resolveSessionSettings, type GlobalConnection } from '../contracts/configuration'
 
-export type PrepareModel = (settings: ModelSettings, connectionId: string) => Pick<ExecuteInput, 'model' | 'streamFn' | 'options'>
+export type PrepareModel = (settings: ModelSettings, connection: GlobalConnection) => Pick<ExecuteInput, 'model' | 'streamFn' | 'options' | 'onFailure'>
 const failures = {
   provider: '供应商返回错误，请检查模型、输入形态、容量或接口设置。未自动重试。',
   execution: '执行失败，请检查网络和接入配置。未自动重试。',
@@ -62,7 +62,7 @@ export class RunService {
     const global = this.store.configs.global()
     const resolved = resolveSessionSettings(global, session.settings)
     const registry = this.registry.forSession({ ...resolved.scope, sessionId: session.id })
-    const prepared = this.prepare(resolved.model, resolved.connection.id)
+    const prepared = this.prepare(resolved.model, resolved.connection)
     const runId = randomUUID()
     const user = intent.type === 'send' ? appendMessage(session, intent.text, 'user', 'user', runId) : null
     const toolStore = new ToolStore(this.store.db)

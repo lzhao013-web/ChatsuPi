@@ -87,7 +87,7 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
       await save({ type: 'global.save', config })
       modelOutputs.markSaved()
       setConfig({ ...config, revision: config.revision + 1 })
-      for (const connection of config.connections) if (keys[connection.id]?.trim() && connection.authMode !== 'none') {
+      for (const connection of config.connections) if (keys[connection.id]?.trim() && connection.authMode !== 'none' && connection.vertex?.mode !== 'adc') {
         try { await save({ type: 'connection.key', connectionId: connection.id, key: keys[connection.id].trim() }) }
         catch (cause) { throw new Error(`全局设置已保存，但“${connection.name}”的凭据未保存：${cause instanceof Error ? cause.message : '保存凭据失败'}`) }
         changeKey(connection.id, '')

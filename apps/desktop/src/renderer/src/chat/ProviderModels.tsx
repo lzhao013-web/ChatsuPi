@@ -11,6 +11,35 @@ import { outputTokenPresets, type useModelOutputDefaults } from './model-output-
 import { thinkingLevelLabel } from './thinking'
 import { ModelThinkingSettings } from './ModelThinkingSettings'
 
+function withConnectionKind(connection: GlobalConnection, kind: GlobalConnection['kind']): GlobalConnection {
+  const { id, name, proxyUrl } = connection
+  const fields = { id, name, proxyUrl }
+  if (kind === 'openai-compatible') return { ...fields, kind, baseUrl: 'http://127.0.0.1:8080/v1', authMode: 'api-key', allowInsecureHttp: false }
+  if (kind === 'google-vertex') return { ...fields, kind, vertex: { mode: 'express' } }
+  return { ...fields, kind }
+}
+
+const vertexLocations = [
+  ['global', '全球'], ['us', '美国多区域'], ['eu', '欧盟多区域'],
+  ['us-central1', '美国中部'], ['us-east4', '美国东部'], ['us-west1', '美国西部'],
+  ['europe-west1', '比利时'], ['europe-west4', '荷兰'], ['asia-northeast1', '东京'], ['asia-southeast1', '新加坡'],
+] as const
+
+function VertexLocationField({ value, change }: { value: string; change: (value: string) => void }) {
+  const [custom, setCustom] = useState(() => !vertexLocations.some(([id]) => id === value))
+  return <div className="grid gap-2">
+    <label>Vertex AI 区域<select value={custom ? 'custom' : value} onChange={(event) => {
+      const next = event.target.value
+      setCustom(next === 'custom')
+      change(next === 'custom' ? '' : next)
+    }}>
+      {vertexLocations.map(([id, label]) => <option key={id} value={id}>{label}（{id}）</option>)}
+      <option value="custom">输入其他区域</option>
+    </select></label>
+    {custom && <label>区域代码<input value={value} spellCheck={false} placeholder="例如 asia-east1" onChange={(event) => change(event.target.value.trim())} /></label>}
+  </div>
+}
+
 const outputOptions = outputTokenPresets.map((value) => <option key={value} value={value}>{value / 1024}K</option>)
 
 export function ProviderModels({ state, config, outputs, keys, changeKey, save, act, showConnection, initialConnectionId }: {
@@ -30,6 +59,9 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
   const connection = config.connections.find((item) => item.id === selected)
   const saved = state.global.connections.find((item) => item.id === selected)
   const connectionDirty = !saved || JSON.stringify(saved) !== JSON.stringify(connection)
+  const vertex = connection?.vertex
+  const usesAdc = vertex?.mode === 'adc'
+  const usesApiKey = connection?.authMode !== 'none' && !usesAdc
   const models = config.models.filter((model) => model.connectionId === selected)
   const filterWords = modelFilter.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean)
   const visibleModels = filterWords.length
@@ -77,6 +109,7 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
   }
   const connectionStatus = connectionDirty
     ? { text: '未保存', tone: 'is-accent' }
+    : usesAdc ? { text: '使用本机 ADC', tone: 'is-muted' }
     : connection?.authMode === 'none'
       ? { text: '无需鉴权', tone: 'is-muted' }
       : state.connectionCredentials[selected]
@@ -92,7 +125,7 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
         <button type="button" className="navigation-action" onClick={addConnection}><Plus size={14} aria-hidden="true" />添加连接</button>
       </aside>
       {connection && <div className="provider-editor" key={connection.id}>
-        <header className="provider-heading"><h3>{connection.name || '新连接'}</h3><p className="hint">{connection.kind === 'anthropic' ? 'Anthropic 官方接口' : connection.baseUrl}</p></header>
+        <header className="provider-heading"><h3>{connection.name || '新连接'}</h3><p className="hint">{connection.kind === 'anthropic' ? 'Anthropic 官方接口' : connection.kind === 'google-gemini' ? 'Google Gemini 官方接口' : vertex ? 'Google Cloud Vertex AI' : connection.baseUrl}</p></header>
         <details className="provider-connection" open={showConnection || !saved}>
           <summary className="provider-connection-summary">
             <span>连接与凭据</span>
@@ -101,15 +134,37 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
           <div className="grid gap-3 pt-3">
             <div className="settings-field-grid">
               <label>连接名称<input value={connection.name} onChange={(event) => updateConnection({ name: event.target.value })} /></label>
-              <label>接入方式<select disabled={!!saved} value={connection.kind} onChange={(event) => change({ ...config, connections: config.connections.map((item) => item.id !== selected ? item : event.target.value === 'anthropic' ? { id: item.id, name: item.name, kind: 'anthropic' } : { id: item.id, name: item.name, kind: 'openai-compatible', baseUrl: 'http://127.0.0.1:8080/v1', authMode: 'api-key', allowInsecureHttp: false }) })}><option value="anthropic">Anthropic</option><option value="openai-compatible">OpenAI 兼容接口</option></select></label>
+              <label>接入方式<select disabled={!!saved} value={connection.kind} onChange={(event) => change({ ...config, connections: config.connections.map((item) => item.id === selected ? withConnectionKind(item, event.target.value as GlobalConnection['kind']) : item) })}><option value="anthropic">Anthropic</option><option value="google-gemini">Google Gemini</option><option value="google-vertex">Vertex AI</option><option value="openai-compatible">OpenAI 兼容接口</option></select></label>
             </div>
             {connection.kind === 'openai-compatible' && <>
               <label>接口地址<input disabled={!!saved} value={connection.baseUrl ?? ''} onChange={(event) => updateConnection({ baseUrl: event.target.value })} /></label>
               <label className="check-label"><input type="checkbox" checked={connection.authMode === 'none'} onChange={(event) => { updateConnection({ authMode: event.target.checked ? 'none' : 'api-key' }); if (event.target.checked) changeKey(selected, '') }} />此接口不需要 API Key</label>
               <label className="check-label"><input type="checkbox" checked={connection.allowInsecureHttp === true} onChange={(event) => updateConnection({ allowInsecureHttp: event.target.checked })} />明确允许远程 HTTP（未加密传输）</label>
             </>}
-            <p className="hint">已保存连接的地址与接入方式固定。更换地址请新建连接。</p>
-            {connection.authMode !== 'none' && <>
+            {vertex && <>
+              <label>Vertex AI 鉴权方式<select disabled={!!saved} value={vertex.mode} onChange={(event) => {
+                const mode = event.target.value
+                updateConnection({ vertex: mode === 'adc' ? { mode, project: '', location: 'global' } : { mode: 'express' } })
+                if (mode === 'adc') changeKey(selected, '')
+              }}>
+                <option value="express">Express API Key</option>
+                <option value="adc">应用默认凭据（ADC）</option>
+              </select></label>
+              {vertex.mode === 'adc' && <>
+                <div className="settings-field-grid">
+                  <label>Google Cloud 项目 ID<input disabled={!!saved} value={vertex.project} onChange={(event) => updateConnection({ vertex: { ...vertex, project: event.target.value.trim() } })} /></label>
+                  <VertexLocationField value={vertex.location} change={(location) => updateConnection({ vertex: { ...vertex, location } })} />
+                </div>
+                <p className="hint">区域可随时修改，保存后用于该连接的下一次请求。请按模型与项目的实际可用区域选择。</p>
+                <p className="hint">请先在本机配置 ADC，例如运行 <code>gcloud auth application-default login</code>。应用不保存 ADC 或访问令牌。</p>
+              </>}
+            </>}
+            <p className="hint">{vertex ? '已保存连接的接入方式、鉴权方式和项目固定。更换时请新建连接。' : '已保存连接的地址与接入方式固定。更换地址请新建连接。'}</p>
+            <div className="grid gap-1">
+              <label>请求代理<input value={connection.proxyUrl ?? ''} spellCheck={false} autoComplete="off" placeholder="http://127.0.0.1:7890" onChange={(event) => updateConnection({ proxyUrl: event.target.value || undefined })} /></label>
+              <p className="hint">留空使用默认网络。仅支持无账号密码的 HTTP(S) 代理。{usesAdc ? '此设置不影响 ADC 获取或刷新令牌。' : ''}</p>
+            </div>
+            {usesApiKey && <>
               <label>API Key<input type="password" autoComplete="off" value={keys[selected] ?? ''} onChange={(event) => changeKey(selected, event.target.value)} /></label>
               <div className="flex flex-wrap gap-2">
                 <Button className="secondary-button" disabled={connectionDirty || !keys[selected]?.trim()} onClick={() => void act(async () => { await save({ type: 'connection.key', connectionId: selected, key: keys[selected].trim() }); changeKey(selected, '') })}>保存凭据</Button>
@@ -123,7 +178,7 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
                   })) await act(async () => { await save({ type: 'connection.key', connectionId: selected, key: '' }); changeKey(selected, '') })
                 })()}>删除凭据</Button>
               </div>
-              <p className="hint">凭据独立加密保存，同一连接下的模型共用。Key 不写入配置 JSON。</p>
+              <p className="hint">{connection.kind === 'google-gemini' && '使用 Google AI Studio 创建的 Gemini API Key。'}{vertex?.mode === 'express' && '使用 Google Cloud Vertex AI Express API Key，不使用 AI Studio Key。'}凭据独立加密保存，同一连接下的模型共用。Key 不写入配置 JSON。</p>
             </>}
             <button type="button" className="text-button danger-button justify-self-start" disabled={!!models.length || config.connections.length === 1} onClick={() => void removeConnection()}>删除连接{models.length ? '（请先移除关联模型）' : ''}</button>
           </div>
@@ -131,10 +186,12 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
         <div className="provider-model-actions">
           <h4>模型配置 <span>{models.length}</span></h4>
           <Button className="secondary-button" onClick={() => void addModels([{ id: '', name: '新模型配置' }])}><Plus size={13} aria-hidden="true" />手动添加模型</Button>
-          <Button className="secondary-button" disabled={connectionDirty || !!keys[selected]?.trim() || (connection.authMode !== 'none' && !state.connectionCredentials[selected])} onClick={() => void fetchModels()}>{fetching ? '正在获取…' : '获取模型列表'}</Button>
+          <Button className="secondary-button" disabled={connectionDirty || (!vertex && (!!keys[selected]?.trim() || (usesApiKey && !state.connectionCredentials[selected])))} onClick={() => void fetchModels()}>{fetching ? '正在读取…' : vertex ? '查看内置模型' : '获取模型列表'}</Button>
         </div>
-        {connectionDirty && <p className="hint mb-3">可填写 Key 后点击“保存并继续”，再获取模型列表。</p>}
-        {!connectionDirty && keys[selected]?.trim() && <p className="hint mb-3">先保存凭据，再获取模型列表。</p>}
+        {vertex ? <p className="hint mb-3">{vertex.mode === 'express' ? '内置目录不验证 Express 模式是否开放该模型。' : '内置目录不验证模型在当前项目和区域的可用性或权限。'}</p> : <>
+          {connectionDirty && <p className="hint mb-3">可填写 Key 后点击“保存并继续”，再获取模型列表。</p>}
+          {!connectionDirty && keys[selected]?.trim() && <p className="hint mb-3">先保存凭据，再获取模型列表。</p>}
+        </>}
         {available && <section className="available-models" aria-label="可用模型">
           <label>筛选可用模型<input type="search" value={query} placeholder="模型名称或 ID" onChange={(event) => setQuery(event.target.value)} /></label>
           <div className="available-model-list">{filtered!.map((model) => <label className="check-label" key={model.id}>

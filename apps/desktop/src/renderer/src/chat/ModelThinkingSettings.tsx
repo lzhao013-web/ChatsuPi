@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react'
-import { chatTemplateThinkingSchema, isThinkingControlForProvider, providerSchema, thinkingCapabilityForControl, type ModelCapabilities, type ProviderSettings, type ThinkingCapabilityInfo, type ThinkingControl, type ThinkingLevel } from '@chatsupi/core/model'
+import { chatTemplateThinkingSchema, isThinkingControlForProvider, providerSchema, thinkingCapabilityForControl, thinkingControlsForProvider, type ModelCapabilities, type ProviderSettings, type ThinkingCapabilityInfo, type ThinkingControl, type ThinkingLevel } from '@chatsupi/core/model'
 import { useConfirm } from '../components/ui/confirm-dialog'
 import { ChatTemplateEditor } from './ChatTemplateEditor'
-import { controlsForProvider, thinkingCapabilitySummary, thinkingControlLabels, thinkingLevelLabel } from './thinking'
+import { thinkingCapabilitySummary, thinkingControlLabels, thinkingLevelLabel } from './thinking'
 
 export function ThinkingProtocolField({ kind, value, change }: {
   kind: ProviderSettings['kind']; value: ModelCapabilities | undefined; change: (value: ModelCapabilities | undefined) => void
 }) {
-  const controls = controlsForProvider(kind)
+  const controls = thinkingControlsForProvider(kind)
   const selected = value?.thinkingControl
   const { ask, confirmDialog } = useConfirm()
   const update = async (input: string) => {

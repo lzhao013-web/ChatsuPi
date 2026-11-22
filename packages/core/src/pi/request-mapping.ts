@@ -31,14 +31,18 @@ export function requestMapper(compiled: CompiledContext, identity: SourceIdentit
   }
   return (payload: unknown, model: Model<Api>, currentGroups: ToolGroup[]): RequestSource[] => {
     const body = object(payload)!
-    const wireMessages = objects(body.messages)
+    const gemini = model.api === 'google-generative-ai' || model.api === 'google-vertex'
     const anthropic = model.api === 'anthropic-messages'
+    const conversationKey = gemini ? 'contents' : 'messages'
+    const wireMessages = objects(body[conversationKey])
     const messageLocations = new Map<number, RequestLocation>()
     const toolLocations = new Map<string, RequestLocation[]>()
     const firstSystem = wireMessages[0]?.role === 'system' || wireMessages[0]?.role === 'developer'
     const systemBlock = anthropic ? objects(body.system)[0] : undefined
-    const systemText = anthropic ? systemBlock?.text : firstSystem ? wireMessages[0].content : undefined
-    const systemPath = anthropic ? ['system', 0, 'text'] : ['messages', 0, 'content']
+    const systemText = gemini ? objects(object(body.systemInstruction)?.parts)[0]?.text
+      : anthropic ? systemBlock?.text : firstSystem ? wireMessages[0].content : undefined
+    const systemPath = gemini ? ['systemInstruction', 'parts', 0, 'text']
+      : anthropic ? ['system', 0, 'text'] : ['messages', 0, 'content']
     let cursor = !anthropic && firstSystem ? 1 : 0
     const next = () => {
       // Anthropic 的历史思考档位标记独立于对话消息。
@@ -48,6 +52,27 @@ export function requestMapper(compiled: CompiledContext, identity: SourceIdentit
     }
     const trackTurn = (turn: ToolTurn): boolean => {
       const message = next()
+      if (gemini) {
+        if (message?.role !== 'model') return false
+        const calls = objects(message.parts).flatMap((part) => {
+          const call = object(part.functionCall)
+          return call ? [call] : []
+        })
+        if (calls.length !== turn.calls.length || calls.some((call, index) => call.name !== turn.calls[index].name)) return false
+        const locations: RequestLocation[] = [{ path: ['contents', cursor++] }]
+        const result = next()
+        const parts = objects(result?.parts)
+        if (result?.role !== 'user' || parts.length !== turn.results.length) return false
+        for (const [index, id] of turn.results.entries()) {
+          const callIndex = turn.calls.findIndex((call) => call.id === id)
+          const response = object(parts[index].functionResponse)
+          if (callIndex < 0 || !response || response.name !== calls[callIndex].name || response.id !== calls[callIndex].id) return false
+          locations.push({ path: ['contents', cursor, 'parts', index] })
+        }
+        cursor++
+        toolLocations.set(turn.id, locations)
+        return true
+      }
       if (message?.role !== 'assistant') return false
       const calls = anthropic ? objects(message.content).filter((block) => block.type === 'tool_use') : objects(message.tool_calls)
       if (calls.length !== turn.calls.length) return false
@@ -99,9 +124,17 @@ export function requestMapper(compiled: CompiledContext, identity: SourceIdentit
         // Anthropic 忽略空白用户正文，两种协议都忽略空白助手正文。
         if (!logical.content.trim() && (anthropic || logical.role === 'assistant')) continue
         const actual = next()
-        if (actual?.role !== logical.role || actual.tool_calls !== undefined) break conversation
-        const value = actual.content
+        const expectedRole = gemini && logical.role === 'assistant' ? 'model' : logical.role
+        if (actual?.role !== expectedRole || actual.tool_calls !== undefined) break conversation
         const text = sanitizeSurrogates(logical.content)
+        if (gemini) {
+          const parts = objects(actual.parts)
+          if (parts.length !== 1 || parts[0].text !== text || parts[0].thought === true) break conversation
+          messageLocations.set(index, { path: ['contents', cursor, 'parts', 0, 'text'] })
+          cursor++
+          continue
+        }
+        const value = actual.content
         if (typeof value === 'string' && value === text) messageLocations.set(index, { path: ['messages', cursor, 'content'] })
         else if (Array.isArray(value) && value.length === 1 && object(value[0])?.type === 'text' && object(value[0])?.text === text) {
           messageLocations.set(index, { path: ['messages', cursor, 'content', 0, 'text'] })
@@ -134,8 +167,17 @@ export function requestMapper(compiled: CompiledContext, identity: SourceIdentit
     })
     const declarations = objects(body.tools)
     for (const tool of tools) {
-      const index = declarations.findIndex((declaration) => (anthropic ? declaration.name : object(declaration.function)?.name) === tool.name)
-      sources.push({ id: tool.key, kind: 'tools', title: tool.label, origin: '工具定义', locations: index < 0 ? [] : [{ path: ['tools', index] }] })
+      const locations: RequestLocation[] = []
+      if (gemini) {
+        for (const [groupIndex, group] of declarations.entries()) {
+          const index = objects(group.functionDeclarations).findIndex((declaration) => declaration.name === tool.name)
+          if (index !== -1) locations.push({ path: ['tools', groupIndex, 'functionDeclarations', index] })
+        }
+      } else {
+        const index = declarations.findIndex((declaration) => (anthropic ? declaration.name : object(declaration.function)?.name) === tool.name)
+        if (index !== -1) locations.push({ path: ['tools', index] })
+      }
+      sources.push({ id: tool.key, kind: 'tools', title: tool.label, origin: '工具定义', locations })
     }
     return sources
   }

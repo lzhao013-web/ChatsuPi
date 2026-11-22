@@ -1,16 +1,25 @@
 import { z } from 'zod'
 import { globalAppearanceSchema } from './appearance'
-import { modelSettingsSchema, providerSchema, sessionThinkingLevelSchema, type ModelSettings, type ProviderSettings, type SessionThinkingLevel } from './model'
+import { modelSettingsSchema, providerSchema, sessionThinkingLevelSchema, vertexConnectionSchema, type ModelSettings, type ProviderSettings, type SessionThinkingLevel } from './model'
 
 const id = z.uuid()
 const name = z.string().trim().min(1).max(120)
+const proxyUrl = z.string().trim().max(2048).refine((value) => {
+  const url = URL.parse(value)
+  return url !== null && /^https?:\/\/[^\\/\s?#@]+\/?$/i.test(value) && ['http:', 'https:'].includes(url.protocol)
+    && !url.username && !url.password && url.pathname === '/' && !url.search && !url.hash
+}, '代理地址须为不含认证信息、路径、查询参数或片段的 HTTP(S) 地址')
 export const globalConnectionSchema = z.object({
-  id, name, kind: z.enum(['anthropic', 'openai-compatible']), baseUrl: z.string().optional(),
-  authMode: z.enum(['api-key', 'none']).optional(), allowInsecureHttp: z.boolean().optional(),
+  id, name, kind: z.enum(['anthropic', 'openai-compatible', 'google-gemini', 'google-vertex']), baseUrl: z.string().optional(), vertex: vertexConnectionSchema.optional(),
+  authMode: z.enum(['api-key', 'none']).optional(), allowInsecureHttp: z.boolean().optional(), proxyUrl: proxyUrl.optional(),
 }).strict().superRefine((value, ctx) => {
+  if ((value.kind === 'google-vertex') !== (value.vertex !== undefined)) {
+    ctx.addIssue({ code: 'custom', path: ['vertex'], message: '仅 Vertex AI 连接需要设置 Vertex AI 鉴权方式' })
+    return
+  }
   const parsed = providerSchema.safeParse(connectionProvider(value, 'validation-model'))
   if (!parsed.success) ctx.addIssue({ code: 'custom', message: '模型连接地址或鉴权配置不合法' })
-  if (value.kind === 'anthropic' && (value.baseUrl !== undefined || value.authMode !== undefined || value.allowInsecureHttp !== undefined)) ctx.addIssue({ code: 'custom', message: 'Anthropic 连接不接受自定义接口字段' })
+  if (value.kind !== 'openai-compatible' && (value.baseUrl !== undefined || value.authMode !== undefined || value.allowInsecureHttp !== undefined)) ctx.addIssue({ code: 'custom', message: '官方连接不接受自定义接口字段' })
 })
 export type GlobalConnection = z.infer<typeof globalConnectionSchema>
 export const globalModelProfileSchema = z.object({ id, name, connectionId: id, modelId: z.string().trim().min(1).max(200),
@@ -92,8 +101,12 @@ export const sessionSettingsSchema = z.object({
 }).strict().transform(normalizeSessionSettings)
 export interface ModuleSessionScope { userPersona: GlobalUserPersona | null; workspaceDirectory: string | null; sessionId?: string }
 export const emptyModuleScope: ModuleSessionScope = { userPersona: null, workspaceDirectory: null }
-export function connectionProvider(connection: Pick<GlobalConnection, 'kind' | 'baseUrl' | 'authMode' | 'allowInsecureHttp'>, modelId: string): ProviderSettings {
-  return connection.kind === 'anthropic' ? { kind: 'anthropic', modelId } : {
+export function connectionProvider(connection: Pick<GlobalConnection, 'kind' | 'baseUrl' | 'authMode' | 'allowInsecureHttp' | 'vertex'>, modelId: string): ProviderSettings {
+  if (connection.kind === 'google-vertex') {
+    if (!connection.vertex) throw new Error('缺少 Vertex AI 鉴权设置')
+    return { kind: connection.kind, modelId, vertex: connection.vertex }
+  }
+  return connection.kind !== 'openai-compatible' ? { kind: connection.kind, modelId } : {
     kind: 'openai-compatible', baseUrl: connection.baseUrl ?? '', modelId,
     ...(connection.authMode === undefined ? {} : { authMode: connection.authMode }),
     ...(connection.allowInsecureHttp === undefined ? {} : { allowInsecureHttp: connection.allowInsecureHttp }),

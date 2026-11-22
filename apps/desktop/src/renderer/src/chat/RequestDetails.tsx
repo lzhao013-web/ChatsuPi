@@ -19,8 +19,9 @@ function Field({ payload, location }: { payload: Record<string, unknown>; locati
   const { range } = location
   const path = pathLabel(location.path)
   const [key, index] = location.path
-  const role = range && key === 'messages' && typeof index === 'number' && Array.isArray(payload.messages)
-    ? (payload.messages[index] as { role: string }).role : null
+  const messages = key === 'messages' || key === 'contents' ? payload[key] : undefined
+  const role = range && typeof index === 'number' && Array.isArray(messages)
+    ? (messages[index] as { role: string }).role : null
   const field = useRef<HTMLPreElement>(null)
   useLayoutEffect(() => {
     if (!range) return
@@ -45,9 +46,13 @@ export function RequestDetails({ request, copied, copy }: { request: RequestSnap
   const sources = request.sources
   const initial = sources?.find((item) => item.locations.length > 0) ?? sources?.[0]
   const source = sources?.find((item) => item.id === sourceId) ?? initial
+  const messages = payload?.contents ?? payload?.messages
+  const toolCount = !Array.isArray(payload?.tools) ? 0 : payload.tools.reduce((count, tool) => (
+    count + (Array.isArray(tool?.functionDeclarations) ? tool.functionDeclarations.length : 1)
+  ), 0)
   const meta = [typeof payload?.model === 'string' ? payload.model : null,
-    Array.isArray(payload?.messages) ? `${payload.messages.length} 条消息` : null,
-    Array.isArray(payload?.tools) && payload.tools.length > 0 ? `${payload.tools.length} 个工具` : null].filter(Boolean).join(' · ')
+    Array.isArray(messages) ? `${messages.length} 条消息` : null,
+    toolCount > 0 ? `${toolCount} 个工具` : null].filter(Boolean).join(' · ')
   return <details className="inspector-disclosure request-details mt-2" onToggle={(event) => setExpanded(event.currentTarget.open)}>
     <summary><span>实际请求字段 #{request.sequence}</span>{meta && <span className="inspector-summary-meta">{meta}</span>}</summary>
     {expanded && <>

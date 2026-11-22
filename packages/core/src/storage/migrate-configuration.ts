@@ -18,9 +18,9 @@ function migrateLayeredConfiguration(db: Database.Database, files: ConfigFiles, 
   const global: GlobalConfiguration = existing ? files.global() : { schemaVersion: 1, revision: 1, connections: [], models: [], personas: [], defaultModelProfileId: '', defaultUserPersonaId: null }
   const modelId = (settings: ModelSettings): string => {
     const { modelId: remoteId, ...provider } = settings.provider
-    const identity = (item: typeof settings.provider) => JSON.stringify(item.kind === 'anthropic' ? ['anthropic'] : [item.kind, new URL(item.baseUrl).href.replace(/\/$/, ''), item.authMode ?? 'api-key', item.allowInsecureHttp === true])
+    const identity = (item: typeof settings.provider) => JSON.stringify(item.kind === 'openai-compatible' ? [item.kind, new URL(item.baseUrl).href.replace(/\/$/, ''), item.authMode ?? 'api-key', item.allowInsecureHttp === true] : item.kind === 'google-vertex' ? [item.kind, item.vertex] : [item.kind])
     let connection = global.connections.find((item) => identity(connectionProvider(item, remoteId)) === identity(settings.provider))
-    if (!connection) { connection = { id: randomUUID(), name: provider.kind === 'anthropic' ? 'Anthropic' : provider.baseUrl.slice(0, 120), ...provider } as GlobalConnection; global.connections.push(connection) }
+    if (!connection) { connection = { id: randomUUID(), name: provider.kind === 'openai-compatible' ? provider.baseUrl.slice(0, 120) : provider.kind === 'anthropic' ? 'Anthropic' : provider.kind === 'google-vertex' ? 'Vertex AI' : 'Google Gemini', ...provider } as GlobalConnection; global.connections.push(connection) }
     let profile = global.models.find((item) => item.connectionId === connection!.id && item.modelId === remoteId && item.maxTokens === settings.maxTokens && item.temperature === settings.temperature)
     if (!profile) { profile = { id: randomUUID(), name: remoteId.slice(0, 120), connectionId: connection.id, modelId: remoteId, maxTokens: settings.maxTokens, temperature: settings.temperature }; global.models.push(profile) }
     return profile.id
