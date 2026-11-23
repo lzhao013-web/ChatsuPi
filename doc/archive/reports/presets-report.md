@@ -57,7 +57,7 @@
 6. 重新生成保留目标消息 ID，不再次执行文件工具，也没有引入修改后的预设文字。
 7. 重启后会话和预设删除状态保持。
 
-证据见 [真实预设验收记录](../../verification/live-presets.json)。可复现入口为 bun run test:live-presets，必须显式提供地址、模型及 HTTP 或无鉴权选项。
+证据为 `live-presets.json`，查阅方式见[归档索引](../README.md)。可复现入口为 bun run test:live-presets，必须显式提供地址、模型及 HTTP 或无鉴权选项。
 
 Tavily、Exa 仍没有真实测试 Key，本轮没有宣称完成真实搜索验收。
 

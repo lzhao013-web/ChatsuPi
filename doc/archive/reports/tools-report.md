@@ -56,7 +56,7 @@
 - 模型实际调用 `read_file`，读取临时文件里的随机代号，再回答同一个代号。
 - 重新生成只读取已经保存的工具结果，不声明新工具，不重复文件读取，目标消息 ID 不变。
 - 模型实际调用 `web_fetch` 读取 `https://example.com`，随后根据真实正文回答。
-- 证据见 [live-tools.json](../../verification/live-tools.json)，保存真实请求字段与调用结果，不保存 API Key。
+- 证据为 `live-tools.json`，查阅方式见[归档索引](../README.md)。文件保存真实请求字段与调用结果，不保存 API Key。
 
 **Tavily、Exa 真实搜索尚未验收。** 两条 HTTP 接入和凭据存储已实现并通过可控协议测试，但本轮没有对应测试 Key。未采用 Exa MCP、匿名回退或其他项目的凭据补齐结果。
 

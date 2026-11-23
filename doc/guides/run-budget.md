@@ -32,4 +32,4 @@
 
 模型 SDK 的默认 HTTP 超时通过版本锁定的[依赖补丁](../../patches/README.md)显式关闭，由执行器管理可选请求超时。不能仅省略 SDK 的超时参数，否则会退回 SDK 的默认 10 分钟。
 
-运行级交接与工具循环见 [MVP 手册](../mvp-development-guide.md#55-pi-agent-core-的-run-级接入契约)，其他容量与安全边界见[模型能力与完整内容读取](limits.md)。
+运行级交接与工具循环见[一次生成如何运行](../design-principles.md#5-一次生成如何运行)，其他容量与安全边界见[模型能力与完整内容读取](limits.md)。

@@ -75,7 +75,7 @@
 
 关闭并重启后，当前会话条目、消息与三次历史运行记录保持一致。
 
-证据：[实际请求、响应和位置解析记录](../../verification/live-context.json)。复验命令：
+实际请求、响应和位置解析记录在 `live-context.json`，查阅方式见[归档索引](../README.md)。复验命令：
 
 ```sh
 bun run test:live-context http://100.103.163.126:8080/v1 gufo-orca --allow-http --no-auth

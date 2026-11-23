@@ -92,7 +92,7 @@ v4 及以前没有模板语义，因此不能把旧文字里的 `{{char}}`、`{{
 - 另建会话不继承名称覆盖，拥有独立的开场白和空运行记录。
 - 重启后当前会话与三次历史快照完整保留。
 
-证据：[真实 RP 请求与响应](../../verification/live-rp.json)。复验命令：
+真实 RP 请求与响应记录在 `live-rp.json`，查阅方式见[归档索引](../README.md)。复验命令：
 
 ```sh
 bun run test:live-rp http://100.103.163.126:8080/v1 gufo-orca --allow-http --no-auth

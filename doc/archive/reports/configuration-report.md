@@ -39,7 +39,7 @@
 - 文件工具读取合成文件并返回对应随机验收代号。
 - 网页工具读取公开 example.com 页面，模型依据实际工具结果回答。
 - 重新生成不重新执行已有文件操作，目标消息 ID 保留。
-- 证据为 [RP 验收记录](../../verification/live-rp.json) 和 [工具验收记录](../../verification/live-tools.json)。
+- 证据为 `live-rp.json` 和 `live-tools.json`，查阅方式见[归档索引](../README.md)。
 
 Tavily、Exa 未提供真实测试 Key，本轮没有进行真实搜索请求。现有协议测试不表述为搜索服务实际验收。
 

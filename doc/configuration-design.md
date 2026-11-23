@@ -1,6 +1,6 @@
 # 配置与存储分层
 
-适用版本：0.8.0。目标平台为 Windows、macOS、Linux，当前实际运行和安装验证以 Windows x64 为主。配置按复用范围和修改影响分层，不为每个界面复制一份资源，设计取舍见[设计原则](design-principles.md#2-配置分层按归属保存而不是到处复制)。
+本页说明当前配置归属、磁盘格式及迁移与备份规则。配置按复用范围和修改影响分层，设计取舍见[设计原则](design-principles.md#2-配置分层按归属保存而不是到处复制)。
 
 ## 1. 层级与唯一来源
 
@@ -151,13 +151,10 @@ ConfigFiles 是文件边界，ChatStore 是会话事务边界。配置变更在�
 
 备份时需关闭程序并同时保留 config、data 及凭据所需的 state/electron。SQLite 开启 WAL，运行时只拷贝主 sqlite 文件不是可靠备份。加密凭据可能绑定系统用户与平台，不承诺跨机器直接解密，跨平台迁移可能需要重新输入 Key。
 
-## 4. 平台与验证声明
+## 4. 平台差异
 
-- Windows、macOS、Linux 是设计目标，不仅为 Windows 设计后再移植。
-- 路径解析对三平台分别做纯规则测试。真实文件权限、密钥环、原生依赖、签名、安装和卸载仍需各平台实机验证。
-- Linux 若仅提供 basic_text 凭据后端，拒绝保存与读取 Key，不使用明文降级。
-- 打包配置提供 Windows NSIS、macOS DMG/ZIP、Linux AppImage 目标。目标声明不代表构建或安装已验证。
-- 本轮桌面与安装验收在 Windows x64 后台进行。macOS/Linux 实际兼容验收在开发尾声执行。
+- Linux 若仅提供 `basic_text` 凭据后端，拒绝保存与读取 Key，不使用明文降级。
+- 三平台的路径规则测试覆盖目录与路径解析，不替代各平台对实际文件权限、凭据后端和原生依赖的实机验证。验证方法见[运行与验证](guides/running-and-testing.md)。
 
 ## 5. 实现位置
 
@@ -172,5 +169,3 @@ ConfigFiles 是文件边界，ChatStore 是会话事务边界。配置变更在�
 - ModelOptions.tsx：会话设置、新建实体和全局默认选择中按连接分组的模型选项。
 - packages/core/src/pi/connection-models.ts：连接模型列表请求与响应边界。
 - SessionSettings.tsx、EntityEditor.tsx：会话和实体入口。
-
-既有贡献默认值跟随、会话覆盖优先、后加模块手动纳入和一次性开场白规则不因本轮改变。
