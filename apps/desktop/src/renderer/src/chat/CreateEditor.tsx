@@ -7,6 +7,7 @@ import { Button } from '../components/ui/button'
 import { Dialog } from '../components/ui/dialog'
 import { GlobalSettings, type SettingsPage } from './GlobalSettings'
 import { ModelOptions } from './ModelOptions'
+import { templateFields } from './module-template-fields'
 import './module-editor.css'
 
 const PREVIEW_MODULE_LIMIT = 6
@@ -24,11 +25,9 @@ function presetRequiresPersona(preset: GlobalPreset, modules: ModuleDescriptor[]
     if (!item.enabled) return false
     const descriptor = modules.find((module) => module.moduleId === item.moduleId && module.configVersion === item.configVersion)
     if (!descriptor) return false
-    return descriptor.fields.some((field) => {
-      if ((field.kind !== 'text' && field.kind !== 'textarea') || field.template !== 'initial-message') return false
-      const value = item.config[field.key]
-      if (typeof value !== 'string' || !value.trim()) return false
-      try { return [...templateReferences(value)].some((name) => personaVars.has(name)) }
+    return templateFields(descriptor.fields, item.config).some(({ text, initial }) => {
+      if (!initial) return false
+      try { return [...templateReferences(text)].some((name) => personaVars.has(name)) }
       catch { return false }
     })
   })

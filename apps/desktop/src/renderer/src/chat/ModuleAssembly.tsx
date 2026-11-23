@@ -5,6 +5,7 @@ import type { WorldBook } from '@chatsupi/core/world-books'
 import type { ModuleDescriptor } from '@chatsupi/core/preset-contracts'
 import { Button } from '../components/ui/button'
 import { assemblyBindings, ModuleForm, ModuleItemForm, type ModuleFieldPreview } from './ModuleForms'
+import { templateFields } from './module-template-fields'
 
 export type ModuleEntryItem = {
   moduleId: string
@@ -55,40 +56,17 @@ function describeModules<T extends ModuleEntryItem>(
     const { item, compatible } = entry
     const previews = new Map<string, ModuleFieldPreview>()
     let hasError = false, needsPersonaAtCreation = false
-    if (item.enabled && compatible) for (const field of compatible.fields) {
-      if (field.kind === 'textarea-list' && field.template) {
-        const list = Array.isArray(item.config[field.key]) ? item.config[field.key] as unknown[] : []
-        list.forEach((raw, index) => {
-          if (typeof raw !== 'string' || !raw.trim()) return
-          const previewKey = `${field.key}:${index}`
-          try {
-            const names = templateReferences(raw)
-            const needsPersona = personaVariables.some((name) => names.has(name))
-            const requirement = needsPersona ? field.template === 'initial-message' ? 'initial-message' : 'context' : null
-            const expanded = renderTemplate(raw, checkBindings)
-            previews.set(previewKey, { kind: 'ready', requirement, expanded: needsPersona && !hasPreviewPersona ? null : expanded })
-            if (requirement === 'initial-message') needsPersonaAtCreation = true
-          } catch (error) {
-            if (!(error instanceof Error)) throw error
-            previews.set(previewKey, { kind: 'error', message: error.message })
-            hasError = true
-          }
-        })
-        continue
-      }
-      if ((field.kind !== 'text' && field.kind !== 'textarea') || !field.template) continue
-      const text = item.config[field.key]
-      if (typeof text !== 'string' || !text.trim()) continue
+    if (item.enabled && compatible) for (const { key, text, initial } of templateFields(compatible.fields, item.config)) {
       try {
         const names = templateReferences(text)
         const needsPersona = personaVariables.some((name) => names.has(name))
-        const requirement = needsPersona ? field.template === 'initial-message' ? 'initial-message' : 'context' : null
+        const requirement = needsPersona ? initial ? 'initial-message' : 'context' : null
         const expanded = renderTemplate(text, checkBindings)
-        previews.set(field.key, { kind: 'ready', requirement, expanded: needsPersona && !hasPreviewPersona ? null : expanded })
+        previews.set(key, { kind: 'ready', requirement, expanded: needsPersona && !hasPreviewPersona ? null : expanded })
         if (requirement === 'initial-message') needsPersonaAtCreation = true
       } catch (error) {
         if (!(error instanceof Error)) throw error
-        previews.set(field.key, { kind: 'error', message: error.message })
+        previews.set(key, { kind: 'error', message: error.message })
         hasError = true
       }
     }

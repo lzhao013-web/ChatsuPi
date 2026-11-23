@@ -206,6 +206,25 @@ test('实体与首会话原子创建，失效人设或开场白不留下实体�
   const created = await start('rp', null)
   expect(created.session!.messages).toEqual([]); expect(created.session!.settings.workspaceDirectory).toBeNull()
 })
+test('只有备选开场白引用用户称呼时，创建前提示选择人设', async () => {
+  const state = await load(), preset = state.presets.find((item) => item.id === 'rp')!
+  const character = preset.modules.find((item) => item.moduleId === 'character')!
+  character.config = { ...character.config, opening: '你好。', alternateOpenings: ['{{user}}，晚安。'] }
+  await save(preset)
+  await page.reload()
+  await page.getByRole('button', { name: '新建实体', exact: true }).click()
+  await page.locator('[role="radio"][data-preset-id="rp"]').click()
+  const persona = page.getByLabel('首个会话用户人设', { exact: true })
+  const create = page.getByRole('button', { name: '创建实体与会话', exact: true })
+  await persona.selectOption('')
+  await expect(page.getByText('此预设的开场白需要用户称呼。请选择一份填写了称呼的用户人设。')).toBeVisible()
+  await expect(create).toBeDisabled()
+  await persona.selectOption(state.global.defaultUserPersonaId!)
+  await expect(create).toBeEnabled()
+  await create.click()
+  await expect(page.getByTestId('chat-message').first()).toContainText('你好。')
+})
+
 test('已保存实体另存只复制实体配置，不携带会话覆盖、目录或身份选择', async () => {
   const state = await start('assistant'), session = state.session!, entity = state.entities[0]
   const entry = session.context.entries[0]
