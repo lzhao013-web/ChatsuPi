@@ -64,30 +64,37 @@ export class ChatService {
     const session = sessionId ? this.store.session(sessionId) : null
     const resolved = session ? resolveSessionSettings(global, session.settings) : null
     const registry = resolved ? this.dependencies.registry.forSession({ ...resolved.scope, sessionId: session?.id }) : this.dependencies.registry
+    const entity = session ? this.store.entity(session.entityId) : null
+    const moduleIssues: ChatState['moduleIssues'] = Object.fromEntries((entity?.instances ?? []).flatMap((instance) => {
+      const issue = registry.configurationIssue(instance)
+      return issue ? [[instance.instanceId, issue]] : []
+    }))
+    // 会话仍可检查和修复。只在运行用的编译路径阻止启用中的无效实例。
+    const availableEntity = entity && { ...entity, instances: entity.instances.filter((instance) => !moduleIssues[instance.instanceId]) }
     const replyRegex: ChatState['replyRegex'] = { rules: [], issue: null }
-    if (session) {
-      try { replyRegex.rules = resolveRegexRules(this.store.entity(session.entityId), session, registry) }
+    if (session && availableEntity) {
+      try { replyRegex.rules = resolveRegexRules(availableEntity, session, registry) }
       catch (error) { replyRegex.issue = error instanceof Error ? error.message : '正则模块配置无效' }
     }
     const runs = session ? this.store.runs(session.id) : []
     const contextGroups = session ? this.tools.contextGroups(session.id) : []
-    const previewFor = (current: Session, intent: RunIntent): ContextPreview => {
+    const previewFor = (entity: Entity, current: Session, intent: RunIntent): ContextPreview => {
       try {
         const operation = resolveOperation(current, intent, runs[0])
-        return previewContext(this.store.entity(current.entityId), current, registry, operation.result, contextGroups)
+        return previewContext(entity, current, registry, operation.result, contextGroups)
       } catch (error) { return { ok: false, error: error instanceof Error ? error.message : '上下文编译失败', items: [], order: [], bindings: [], variableErrors: [] } }
     }
-    const projectedSession = session ? { ...session, context: { ...session.context, entries: projectReferences(this.store.entity(session.entityId), session, registry).entries } } : null
-    const preview = session ? previewFor(session, { type: 'generate' }) : null
-    const tools = session ? resolveTools(this.store.entity(session.entityId), session, registry).map((item) => item.info) : []
+    const projectedSession = session && entity ? { ...session, context: { ...session.context, entries: projectReferences(entity, session, registry).entries } } : null
+    const preview = session && entity ? previewFor(entity, session, { type: 'generate' }) : null
+    const tools = session && availableEntity ? resolveTools(availableEntity, session, registry).map((item) => item.info) : []
     const estimatedInputTokens = preview?.ok ? estimateInput(preview.value, tools.filter((tool) => tool.enabled && !tool.issue)) : null
     const target = session ? replacementTarget(session) : null
     const continueTarget = session ? continuationTarget(session) : null
     const latest = runs[0]
     const generation: ChatState['generation'] = {
-      regenerate: session && target ? { messageId: target, preview: previewFor(session, { type: 'regenerate', messageId: target }) } : null,
-      continue: session && continueTarget ? { messageId: continueTarget, preview: previewFor(session, { type: 'continue', messageId: continueTarget }) } : null,
-      retry: session && canRetry(latest) ? { runId: latest.id, result: latest.result, preview: previewFor(session, { type: 'retry', runId: latest.id }) } : null,
+      regenerate: session && entity && target ? { messageId: target, preview: previewFor(entity, session, { type: 'regenerate', messageId: target }) } : null,
+      continue: session && entity && continueTarget ? { messageId: continueTarget, preview: previewFor(entity, session, { type: 'continue', messageId: continueTarget }) } : null,
+      retry: session && entity && canRetry(latest) ? { runId: latest.id, result: latest.result, preview: previewFor(entity, session, { type: 'retry', runId: latest.id }) } : null,
     }
     const modelThinking = Object.fromEntries(global.models.map((item) => {
       const connection = global.connections.find((entry) => entry.id === item.connectionId)!
@@ -106,7 +113,7 @@ export class ChatService {
     } : null
     return {
       entities: this.store.entities().map((entity) => ({ ...entity, instances: entity.instances.map((item) => this.dependencies.registry.normalize(item)) })), pinnedEntityIds: this.store.pinnedEntityIds(), sessions: this.store.sessions(), session: projectedSession,
-      global, sessionModel: resolved?.model ?? null, models: this.dependencies.catalog, modules: this.dependencies.registry.list(),
+      global, sessionModel: resolved?.model ?? null, models: this.dependencies.catalog, modules: this.dependencies.registry.list(), moduleIssues,
       presets,
       presetIssues: Object.fromEntries(presets.map((preset) => [preset.id, this.dependencies.registry.issues(instantiatePreset(preset))])),
       worldBookPreview: session && preview ? preview.ok
@@ -133,8 +140,9 @@ export class ChatService {
     const groups = this.tools.contextGroups(session.id)
     // session 是本次读取的独立对象，附上草稿后走与发送一样的编译，不保存。
     const draftId = query.type === 'send' ? appendMessage(session, query.text, 'user', 'user', null).id : null
-    const compiled = previewContext(entity, session, registry, operation.result, groups)
-    return { session, operation, resolved, registry, entity, groups, draftId, compiled }
+    const allowTools = !('allowTools' in query) || query.allowTools !== false
+    const compiled = previewContext(entity, session, registry, operation.result, groups, allowTools)
+    return { session, operation, resolved, registry, entity, groups, draftId, compiled, allowTools }
   }
   previewWorldBooks(query: ChatInputPreviewQuery): WorldBookPreview {
     const { session, draftId, compiled, resolved } = this.compileInputPreview(query)
@@ -143,9 +151,9 @@ export class ChatService {
       : { ok: false, error: compiled.error }
   }
   previewInput(query: ChatInputPreviewQuery): ChatInputPreview {
-    const { session, operation, resolved, registry, entity, groups, draftId, compiled } = this.compileInputPreview(query)
+    const { session, operation, resolved, registry, entity, groups, draftId, compiled, allowTools } = this.compileInputPreview(query)
     if (!compiled.ok) return { ok: false, error: compiled.error }
-    const tools = 'allowTools' in query && query.allowTools === false ? [] : resolveTools(entity, session, registry).map((tool) => tool.info).filter((tool) => tool.enabled && !tool.issue)
+    const tools = allowTools ? resolveTools(entity, session, registry).map((tool) => tool.info).filter((tool) => tool.enabled && !tool.issue) : []
     return {
       ok: true,
       scope: draftId ? 'draft' : operation.result.kind === 'replace' ? 'replacement' : operation.result.kind === 'extend' ? 'continuation' : 'saved',

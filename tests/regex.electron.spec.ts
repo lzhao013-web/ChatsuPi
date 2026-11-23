@@ -75,6 +75,23 @@ test.afterEach(async () => {
   await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
 })
 
+test('已有会话纳入新装配的正则模块，无需选择注入位置', async () => {
+  const before = await load(), entity = before.entities.find((item) => item.id === before.session!.entityId)!
+  const descriptor = before.modules.find((item) => item.moduleId === 'regex-processing')!
+  const laterId = randomUUID()
+  entity.instances.push({ instanceId: laterId, moduleId: descriptor.moduleId, configVersion: descriptor.configVersion, name: '后来添加的正则', enabled: true, config: descriptor.defaultConfig })
+  await command({ type: 'entity.save', ...entity, confirmedRemovedIds: [], confirmedSessionIds: [] })
+  await page.reload(); await openSession(page, '正则会话')
+  await page.getByRole('button', { name: '上下文', exact: true }).click()
+  const row = page.getByTestId('session-instance').filter({ hasText: '后来添加的正则' })
+  await row.getByRole('button', { name: '未纳入 · 纳入当前会话' }).click()
+  await expect(row.getByRole('combobox')).toBeVisible()
+  await expect(page.getByRole('dialog', { name: '纳入模块 · 后来添加的正则' })).toHaveCount(0)
+  const after = (await load()).session!
+  expect(after.context.includedInstances).toContain(laterId)
+  expect(after.context.entries).toEqual(before.session!.context.entries)
+})
+
 test('显示、发送和深度规则独立生效，原文与旧快照不变，停用可恢复', async () => {
   const runId = await send('极其用户消息'); await idle()
   const first = await load(), message = first.session!.messages.at(-1)!

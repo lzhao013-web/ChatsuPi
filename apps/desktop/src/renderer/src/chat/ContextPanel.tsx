@@ -1,13 +1,13 @@
 import { ArrowDown, ArrowUp, Layers3, Plus, RotateCcw, Trash2, Wrench, X } from 'lucide-react'
-import type { ChatCommand, ChatState, ContextItem, ModuleEntry, ModuleInstance, ModuleMode, VariableBinding } from '@chatsupi/core/chat-contracts'
+import type { ChatCommand, ChatState, ContextItem, Entity, ModuleEntry, ModuleInstance, ModuleMode, VariableBinding } from '@chatsupi/core/chat-contracts'
 import { Button } from '../components/ui/button'
 import { useConfirm } from '../components/ui/confirm-dialog'
 import { positionDetail, positionSummary } from './InjectionEditor'
 import './context-editor.css'
 
-export function ContextPanel({ state, send, edit, create, include, editVariable, openTools, openPreview, close, disabled }: {
+export function ContextPanel({ state, send, edit, create, include, editVariable, openTools, openPreview, openEntitySettings, close, disabled }: {
   state: ChatState; send: (command: ChatCommand) => void; edit: (item: ContextItem) => void
-  create: (mode: ModuleMode) => void; include: (instance: ModuleInstance) => void; editVariable: (binding: VariableBinding) => void; openTools: () => void; openPreview: () => void; close: () => void; disabled: boolean
+  create: (mode: ModuleMode) => void; include: (instance: ModuleInstance) => void; editVariable: (binding: VariableBinding) => void; openTools: () => void; openPreview: () => void; openEntitySettings: (entity: Entity) => void; close: () => void; disabled: boolean
 }) {
   const { ask, confirmDialog } = useConfirm()
   const session = state.session!
@@ -15,7 +15,7 @@ export function ContextPanel({ state, send, edit, create, include, editVariable,
   const locked = (item: ContextItem | undefined) => item?.source.kind === 'message' &&
     (active?.userMessageId === item.source.messageId || ((active?.result.kind === 'replace' || active?.result.kind === 'extend') && active.result.messageId === item.source.messageId))
   const entity = state.entities.find((entity) => entity.id === session.entityId)!
-  const showTools = entity.instances.some((instance) => state.modules.some((module) => module.moduleId === instance.moduleId && module.toolModule))
+  const showTools = entity.instances.some((instance) => state.modules.some((module) => module.moduleId === instance.moduleId && module.hasTools))
     || state.toolGroups.length > 0 || state.toolCalls.length > 0
   const awaitingTools = state.toolCalls.some((call) => call.status === 'awaiting')
   const enabledToolCount = state.tools.filter((tool) => tool.enabled && !tool.issue).length
@@ -138,16 +138,19 @@ export function ContextPanel({ state, send, edit, create, include, editVariable,
         {entity.instances.length === 0 && <p className="context-empty-hint">实体尚未装配模块，可在实体设置中添加。</p>}
         {entity.instances.map((instance) => {
           const included = session.context.includedInstances.includes(instance.instanceId)
-          const usesBooks = !!state.modules.find((module) => module.moduleId === instance.moduleId)?.fields.some((field) => field.kind === 'world-book-picker')
+          const descriptor = state.modules.find((module) => module.moduleId === instance.moduleId)
+          const issue = state.moduleIssues[instance.instanceId]
+          const usesBooks = descriptor?.resourceBinding?.kind === 'world-books' && !issue
           return <div className={`context-instance-row ${included ? '' : 'is-unincluded'}`} key={instance.instanceId} data-testid="session-instance">
             <div className="context-instance-meta">
               <strong className="block truncate font-medium" title={instance.name}>{instance.name}</strong>
-              <span className="hint block truncate">{state.modules.find((module) => module.moduleId === instance.moduleId)?.name ?? instance.moduleId}</span>
+              <span className="hint block truncate">{descriptor?.name ?? instance.moduleId}</span>
+              {issue && <div className="hint"><span>{issue}</span>{' '}<button type="button" className="text-button" onClick={() => openEntitySettings(entity)}>修复模块配置</button></div>}
             </div>
             {usesBooks ? <span className="hint">{!instance.enabled ? '实体已停用' : included ? '在会话设置中选书' : '保存选书后纳入'}</span> : included ? <select aria-label={`${instance.name}的会话参与状态`} disabled={disabled} value={session.context.instanceStates[instance.instanceId] === undefined ? 'default' : session.context.instanceStates[instance.instanceId] ? 'enabled' : 'disabled'}
               onChange={(event) => send({ type: 'module.state', sessionId: session.id, version: session.version, instanceId: instance.instanceId, state: event.target.value as 'default' | 'enabled' | 'disabled' })}>
               <option value="default">跟随实体（{instance.enabled ? '启用' : '停用'}）</option><option value="enabled">本会话启用</option><option value="disabled">本会话停用</option>
-            </select> : <Button type="button" variant="secondary" className="context-include-button" disabled={disabled} onClick={() => include(instance)}>未纳入 · 纳入当前会话</Button>}
+            </select> : <Button type="button" variant="secondary" className="context-include-button" disabled={disabled || !!issue} onClick={() => include(instance)}>未纳入 · 纳入当前会话</Button>}
           </div>
         })}
       </section>

@@ -1,5 +1,5 @@
 import type { z } from 'zod'
-import type { ModuleDescriptor, ModuleEditor, ModuleGlobalSettings } from '../contracts/presets'
+import type { ModuleDescriptor, ModuleEditor, ModuleGlobalSettings, WorldBookBinding } from '../contracts/presets'
 import { createHash } from 'node:crypto'
 import type { AgentTool } from '@earendil-works/pi-agent-core'
 import type { ToolInfo } from '../contracts/tools'
@@ -7,7 +7,7 @@ import { emptyModuleScope, type ModuleSessionScope } from '../contracts/configur
 
 export class ToolError extends Error {}
 export interface ToolContribution {
-  toolId: string; issue?: string; scopeIdentity?: string | null; tool: AgentTool
+  toolId: string; issue?: string; issueAction?: ToolInfo['issueAction']; scopeIdentity?: string | null; tool: AgentTool
   scope: (args: unknown) => Promise<string>
   // 会话级授权范围不能与单次调用的范围重合。
   sessionGrant?: ToolInfo['sessionGrant']
@@ -40,7 +40,9 @@ interface ModuleOutput { contributions: Contribution[]; variables: VariableContr
 export interface ModuleDefinition<T extends Record<string, unknown>> {
   moduleId: string; name: string; version: string; configVersion: number; repeatable: boolean
   configSchema: z.ZodType<T>; defaultConfig: T; editor: ModuleEditor; globalSettings?: ModuleGlobalSettings; experimental?: true
-  contributeContext: (config: T, scope: ModuleSessionScope) => Contribution[]
+  resourceBinding?: WorldBookBinding & { field: keyof T & string }
+  usesWorkspaceDirectory?: true
+  contributeContext?: (config: T, scope: ModuleSessionScope) => Contribution[]
   contributeVariables?: (config: T, scope: ModuleSessionScope) => VariableContribution[]
   contributeInitialMessages?: (config: T) => InitialMessage[]
   contributeTools?: (config: T, scope: ModuleSessionScope) => ToolContribution[]
@@ -48,6 +50,7 @@ export interface ModuleDefinition<T extends Record<string, unknown>> {
   contributeRegexRules?: (config: T) => RegexRule[]
 }
 interface RegisteredModule extends ModuleDescriptor {
+  configurationIssue: (config: Record<string, unknown>) => string | null
   normalize: (config: Record<string, unknown>) => Record<string, unknown>
   resolve: (config: Record<string, unknown>, scope: ModuleSessionScope) => ModuleOutput
   initialMessages: (config: Record<string, unknown>) => InitialMessage[]
@@ -67,16 +70,23 @@ export class ModuleRegistry {
       ...structuredClone(definition.editor), defaultConfig: structuredClone(defaultConfig),
       ...(definition.globalSettings ? { globalSettings: structuredClone(definition.globalSettings) } : {}),
       ...(definition.experimental ? { experimental: true } : {}),
-      toolModule: definition.contributeTools !== undefined || definition.contributeOutputCarrier !== undefined,
+      hasContextEntries: !!definition.contributeContext && !definition.resourceBinding,
+      hasTools: !!definition.contributeTools,
+      ...(definition.resourceBinding ? { resourceBinding: structuredClone(definition.resourceBinding) } : {}),
+      ...(definition.usesWorkspaceDirectory ? { usesWorkspaceDirectory: true } : {}),
       moduleId: definition.moduleId, name: definition.name, version: definition.version,
       configVersion: definition.configVersion, repeatable: definition.repeatable,
+      configurationIssue: (config) => {
+        const result = definition.configSchema.safeParse(config)
+        return result.success ? null : `模块配置无效：${result.error.issues.map((issue) => issue.path.length ? `${issue.path.join('.')}：${issue.message}` : issue.message).join('，')}`
+      },
       normalize: (config) => {
         const result = definition.configSchema.safeParse(config)
         return result.success ? result.data : config
       },
       resolve: (config, scope) => {
         const parsed = definition.configSchema.parse(config)
-        return { contributions: definition.contributeContext(parsed, scope), variables: definition.contributeVariables?.(parsed, scope) ?? [] }
+        return { contributions: definition.contributeContext?.(parsed, scope) ?? [], variables: definition.contributeVariables?.(parsed, scope) ?? [] }
       },
       initialMessages: (config) => definition.contributeInitialMessages?.(definition.configSchema.parse(config)) ?? [],
       tools: (config, scope) => definition.contributeTools?.(definition.configSchema.parse(config), scope) ?? [],
@@ -86,8 +96,10 @@ export class ModuleRegistry {
   }
 
   list(): ModuleDescriptor[] {
-    return [...this.definitions.values()].map(({ moduleId, name, version, configVersion, repeatable, toolModule, defaultConfig, description, category, fields, hints, variables, globalSettings, experimental }) =>
-      structuredClone({ moduleId, name, version, configVersion, repeatable, toolModule, defaultConfig, description, category, fields, hints, variables, ...(globalSettings ? { globalSettings } : {}), ...(experimental ? { experimental } : {}) }))
+    return [...this.definitions.values()].map(({ moduleId, name, version, configVersion, repeatable, hasContextEntries, hasTools, usesWorkspaceDirectory, resourceBinding, defaultConfig, description, category, fields, hints, variables, globalSettings, experimental }) =>
+      structuredClone({ moduleId, name, version, configVersion, repeatable, hasContextEntries, hasTools, defaultConfig, description, category, fields, hints, variables,
+        ...(usesWorkspaceDirectory ? { usesWorkspaceDirectory } : {}), ...(resourceBinding ? { resourceBinding } : {}),
+        ...(globalSettings ? { globalSettings } : {}), ...(experimental ? { experimental } : {}) }))
   }
 
   /** 为编辑器展开已知配置的兼容格式。无效或缺失模块原样保留，问题仍由 issues 展示。 */
@@ -113,10 +125,16 @@ export class ModuleRegistry {
     if (instance.configVersion !== definition.configVersion) throw new Error(`模块配置版本不兼容：${instance.name}`)
     return definition
   }
+  configurationIssue(instance: ModuleInstance): string | null {
+    const definition = this.definitions.get(instance.moduleId)
+    if (!definition) return `模块不可用（${instance.moduleId}），配置与覆盖已保留`
+    if (instance.configVersion !== definition.configVersion) return '模块配置版本不兼容，原配置已保留'
+    return definition.configurationIssue(instance.config)
+  }
   resourceField(instance: Pick<ModuleInstance, 'moduleId' | 'configVersion'>): string | undefined {
     const definition = this.definitions.get(instance.moduleId)
     if (definition?.configVersion !== instance.configVersion) return undefined
-    return definition.fields.find((field) => field.kind === 'world-book-picker')?.key
+    return definition.resourceBinding?.field
   }
   resolve(instance: ModuleInstance, selectedResources?: string[]): ModuleOutput & { version: string } {
     const definition = this.definition(instance)
@@ -138,6 +156,7 @@ export class ModuleRegistry {
     if (new Set(tools.map((item) => item.toolId)).size !== tools.length) throw new Error('工具 ID 重复')
     return tools.map((item) => ({ ...item, info: {
       enabled: true, issue: item.issue ?? null,
+      ...(item.issueAction ? { issueAction: item.issueAction } : {}),
       ...(item.sessionGrant ? { sessionGrant: item.sessionGrant } : {}),
       key: createHash('sha256').update(JSON.stringify([instance.instanceId, instance.moduleId, definition.version, instance.configVersion, instance.config, item.toolId, ...(item.scopeIdentity === undefined ? [] : [item.scopeIdentity])])).digest('hex'),
       instanceId: instance.instanceId, moduleId: instance.moduleId, moduleVersion: definition.version, configVersion: instance.configVersion,

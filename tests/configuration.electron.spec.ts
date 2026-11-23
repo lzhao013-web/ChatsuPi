@@ -1,6 +1,6 @@
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { createServer } from 'node:http'
-import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createRequire } from 'node:module'
@@ -148,6 +148,33 @@ test('删除被使用的模型需要确认替代配置，批量切换且保留�
   await app.close(); await launch()
   await generate(id)
   expect(requests.at(-1)).toMatchObject({ model: 'replacement-model', max_tokens: 512 })
+})
+
+test('不可用的模块不会阻止打开已有会话，停用后仍保留原配置和历史', async () => {
+  const { id, entityId } = await create()
+  const oldRun = await generate(id)
+  const before = await load(id), entity = before.entities.find((item) => item.id === entityId)!
+  const instance = entity.instances.find((item) => item.moduleId === 'text-reference')!
+  await app.close()
+  instance.moduleId = 'unavailable-reference'
+  entity.revision++
+  await writeFile(join(profile, 'config', 'entities', `${entityId}.json`), JSON.stringify(entity))
+  await launch(); await openSession(page, '分层会话')
+  const broken = await load(id)
+  expect(broken.session?.messages).toEqual(before.session?.messages)
+  expect(broken.runs[0]).toEqual(oldRun)
+  expect(broken.preview).toMatchObject({ ok: false, error: expect.stringContaining('模块不可用') })
+  await expect(command({ type: 'generate', sessionId: id, version: broken.session!.version })).rejects.toThrow('模块不可用')
+  expect(requests).toHaveLength(1)
+  await page.getByRole('button', { name: '上下文', exact: true }).click()
+  const row = page.getByTestId('session-instance').filter({ hasText: '模块不可用' })
+  await expect(row.getByRole('button', { name: '修复模块配置' })).toBeVisible()
+  await row.getByRole('combobox').selectOption('disabled')
+  await expect.poll(async () => (await load(id)).preview?.ok).toBe(true)
+  await generate(id)
+  const recovered = await load(id)
+  expect(recovered.entities.find((item) => item.id === entityId)?.instances.find((item) => item.instanceId === instance.instanceId)).toEqual(instance)
+  expect(recovered.runs.find((run) => run.id === oldRun.id)).toEqual(oldRun)
 })
 
 test('命令校验展示字段与中文原因，不暴露输入值或 Electron 包装', async () => {

@@ -223,7 +223,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
   const composerIntent = (): RunIntent => hasDraft ? { type: 'send', text: draft } : { type: 'generate' }
   const openPreview = (intent: RunIntent = composerIntent()) => setEditor({ kind: 'input-preview', intent })
   const entity = state?.entities.find((item) => item.id === (session?.entityId ?? entityId)) ?? null
-  const worldBooks = session && state ? enabledWorldBookBinding(entity, state.modules) : undefined
+  const worldBooks = session && state ? enabledWorldBookBinding(entity, state.modules, state.moduleIssues) : undefined
   const active = state?.active.find((item) => item.sessionId === session?.id)
   const draftBooks = useDraftWorldBookPreview({ sessionId: worldBooks ? sessionId : undefined, version: sessionVersion,
     text: draft, globalRevision: state?.global.revision, entityRevision: entity?.revision })
@@ -694,9 +694,9 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
           {contextOpen && <div id="workspace-context" ref={contextDrawer} className="contents"
             role={activeDrawer === 'context' ? 'dialog' : undefined} aria-modal={activeDrawer === 'context' || undefined} aria-label={activeDrawer === 'context' ? '会话上下文' : undefined}>
             <ContextPanel state={state} send={send} edit={editContext} close={() => closeDrawer('context')} disabled={busy}
-              openPreview={() => openPreview()} openTools={() => setEditor({ kind: 'tools' })}
+              openPreview={() => openPreview()} openTools={() => setEditor({ kind: 'tools' })} openEntitySettings={(current) => setEditor({ kind: 'entity', entity: current })}
               create={(mode) => setEditor({ kind: 'custom', session, entry: null, initialMode: mode })}
-              include={(instance) => state.modules.find((module) => module.moduleId === instance.moduleId)?.toolModule ? send({ type: 'module.include', sessionId: session.id, version: session.version, instanceId: instance.instanceId }) : setEditor({ kind: 'include', session, instance })}
+              include={(instance) => state.modules.find((module) => module.moduleId === instance.moduleId)?.hasContextEntries ? setEditor({ kind: 'include', session, instance }) : send({ type: 'module.include', sessionId: session.id, version: session.version, instanceId: instance.instanceId })}
               editVariable={(binding) => setEditor({ kind: 'variable', session, binding })} />
           </div>}
           {showingPortrait && entity && <div id="workspace-portrait" ref={portraitDrawer} className="contents"

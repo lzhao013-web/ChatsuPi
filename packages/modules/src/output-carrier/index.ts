@@ -46,6 +46,5 @@ export const outputCarrier: ModuleDefinition<z.output<typeof configSchema>> = {
     { key: 'messagePrefix', label: '每条上下文前置文字', kind: 'textarea', template: false },
     { key: 'messageSuffix', label: '每条上下文后置文字', kind: 'textarea', template: false },
   ] },
-  contributeContext: () => [],
   contributeOutputCarrier: (config) => config,
 }

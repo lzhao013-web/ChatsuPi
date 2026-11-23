@@ -64,7 +64,6 @@ export class RunService {
     const global = this.store.configs.global()
     const resolved = resolveSessionSettings(global, session.settings)
     const registry = this.registry.forSession({ ...resolved.scope, sessionId: session.id })
-    const prepared = this.prepare(resolved.model, resolved.connection)
     const runId = randomUUID()
     const user = intent.type === 'send' ? appendMessage(session, intent.text, 'user', 'user', runId) : null
     const toolStore = new ToolStore(this.store.db)
@@ -73,9 +72,9 @@ export class RunService {
     const afterMessageId = session.messages.at(-1)?.id ?? null
     const groups = toolStore.contextGroups(session.id)
     const allowTools = !('allowTools' in intent) || intent.allowTools !== false
+    const compiled = compileContext(entity, session, registry, operation.result, groups, allowTools)
     const resolvedTools = allowTools ? resolveTools(entity, session, registry).filter((item) => item.info.enabled && !item.info.issue) : []
     const regexRules = resolveRegexRules(entity, session, registry)
-    const compiled = compileContext(entity, session, registry, operation.result, groups)
     const macroChanged = JSON.stringify(compiled.macroVariables) !== JSON.stringify(session.context.macroVariables ?? {})
     if (macroChanged) session.context.macroVariables = compiled.macroVariables
     const sessionChanged = user !== null || macroChanged
@@ -83,6 +82,7 @@ export class RunService {
       const book = global.worldBooks!.find((candidate) => candidate.id === id)!
       return { id, name: book.name }
     }))
+    const prepared = this.prepare(resolved.model, resolved.connection)
     const messages = toPiMessages(compiled.outputCarrier?.messages ?? compiled.messages, prepared.model)
     const modules = this.registry.list()
     const tools = resolvedTools.map((item) => item.info)

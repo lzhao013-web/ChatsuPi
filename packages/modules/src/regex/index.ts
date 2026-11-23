@@ -13,5 +13,5 @@ export const regexProcessing: ModuleDefinition<z.infer<typeof configSchema>> = {
       '深度 0 是最新一条会话消息，每往前一条加 1，包含用户消息和被排除的消息。发送草稿也计入深度。空白深度表示不限制。',
       '表达式和替换文字均按字面使用，不执行宏、JavaScript 或 HTML。支持捕获组替换。单批处理限时 100 毫秒，超限不采用部分结果。',
     ] },
-  contributeContext: () => [], contributeRegexRules: (config) => config.rules,
+  contributeRegexRules: (config) => config.rules,
 }

@@ -20,6 +20,7 @@ function modeFor(entry: WorldBookEntry): ModuleMode {
 export const worldBooks: ModuleDefinition<z.infer<typeof configSchema>> = {
   moduleId: 'world-books', name: '世界书', version: '1.0.0', configVersion: 1, repeatable: false, configSchema,
   defaultConfig: { bookIds: [], scanDepth: 2 },
+  resourceBinding: { kind: 'world-books', field: 'bookIds' },
   globalSettings: { editor: 'world-books', label: '世界书库', description: '导入和维护可供多个实体使用的世界书。', saveMode: 'global' },
   editor: { description: '从共享库多选世界书，按关键词或常驻规则将资料加入上下文。', category: 'content', variables: [], hints: ['扫描条数按参与请求的普通消息计算。条目可设独立扫描深度。'], fields: [
     { key: 'bookIds', label: '默认世界书', kind: 'world-book-picker' },

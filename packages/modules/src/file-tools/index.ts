@@ -13,7 +13,7 @@ export const fileTools: ModuleDefinition<z.infer<typeof configSchema>> = {
   editor: { description: '读取、列出和搜索会话工作目录内的文本。', category: 'tools', variables: [],
     hints: ['工作目录在会话设置中选择。这里仅配置实体提供的文件工具能力。', '调用前仍需批准，忽略链接及受保护内容，结果将发送给所选模型。'],
     fields: [{ key: 'read', label: '读取文本', kind: 'boolean' }, { key: 'list', label: '列出目录', kind: 'boolean' }, { key: 'search', label: '字面量搜索', kind: 'boolean' }] },
-  contributeContext: () => [],
+  usesWorkspaceDirectory: true,
   contributeTools: (config, session) => {
     const access = new FileAccess(session.workspaceDirectory ?? '')
     const scope = async (args: unknown) => {
@@ -37,6 +37,6 @@ export const fileTools: ModuleDefinition<z.infer<typeof configSchema>> = {
       parameters: z.toJSONSchema(searchArgs, { io: 'input' }),
       execute: async (_id, input, signal) => output(await searchFiles(access, searchArgs.parse(input), signal)),
     } })
-    return tools.map((tool) => ({ ...tool, scopeIdentity: session.workspaceDirectory, ...(!session.workspaceDirectory ? { issue: '请在会话设置中选择工作目录' } : {}) }))
+    return tools.map((tool) => ({ ...tool, scopeIdentity: session.workspaceDirectory, ...(!session.workspaceDirectory ? { issue: '请在会话设置中选择工作目录', issueAction: 'session-settings' as const } : {}) }))
   },
 }

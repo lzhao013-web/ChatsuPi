@@ -44,7 +44,7 @@ export function ToolsEditor({ state, send, busy, close, openSessionSettings, ope
   const [tab, setTab] = useState<ToolsTab>(() => hasBlockingInvalidHistory ? 'history' : 'tools')
 
   const pendingApprovals = state.toolCalls.filter((call) => call.status === 'awaiting' && !!call.scope && state.active.some((run) => run.runId === call.runId))
-  const toolInstances = entity.instances.filter((instance) => state.modules.find((module) => module.moduleId === instance.moduleId)?.toolModule)
+  const toolInstances = entity.instances.filter((instance) => state.modules.find((module) => module.moduleId === instance.moduleId)?.hasTools)
   const effectiveTools = state.tools.filter((tool) => tool.enabled && !tool.issue)
   const executionRuns = [...state.executions.filter((run) => state.toolCalls.some((call) => call.runId === run.id))].reverse()
   const hasCallIssue = state.toolCalls.some((call) => call.status === 'unknown' || call.status === 'failed')
@@ -177,11 +177,10 @@ export function ToolsEditor({ state, send, busy, close, openSessionSettings, ope
                 <AlertTriangle size={14} aria-hidden="true" />
                 <span>{uniqueIssues.join('；')}</span>
               </div>
-              {descriptor?.globalSettings
-                ? <Button type="button" variant="secondary" className="tool-issue-action" onClick={() => openGlobalSettings(`module:${descriptor.moduleId}`)}>
+              {descriptor?.globalSettings && instanceTools.some((tool) => tool.issueAction === 'module-settings') && <Button type="button" variant="secondary" className="tool-issue-action" onClick={() => openGlobalSettings(`module:${descriptor.moduleId}`)}>
                   前往{descriptor.globalSettings.label}设置<ExternalLink size={12} aria-hidden="true" />
-                </Button>
-                : uniqueIssues.some((issue) => issue.includes('会话设置')) && <Button type="button" variant="secondary" className="tool-issue-action" onClick={openSessionSettings}>
+                </Button>}
+              {instanceTools.some((tool) => tool.issueAction === 'session-settings') && <Button type="button" variant="secondary" className="tool-issue-action" onClick={openSessionSettings}>
                   前往会话设置<ExternalLink size={12} aria-hidden="true" />
                 </Button>}
             </div>}

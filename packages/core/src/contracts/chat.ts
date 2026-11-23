@@ -142,6 +142,7 @@ export interface ChatState {
   modelThinking: Record<string, ThinkingCapabilityInfo>
   sessionThinking: SessionThinkingState | null
   models: { id: string; name: string }[]; modules: ModuleDescriptor[]
+  moduleIssues: Record<string, string>
   presets: GlobalPreset[]; presetIssues: Record<string, string[]>; active: ActiveRun[]
   generatingTitles: string[]
   replyRegex: { rules: RuntimeRegexRule[]; issue: string | null }

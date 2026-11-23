@@ -192,6 +192,25 @@ test('预览与实际请求都将上下文放入工具说明，输出解包后�
   expect(next.description).toContain('第二次输入')
 })
 
+test('本次关闭工具时，预览和实际请求都跳过正文载体且保留模块设置', async () => {
+  await page.getByRole('button', { name: '上下文', exact: true }).click()
+  await expect(page.getByRole('button', { name: '工具与授权', exact: true })).toHaveCount(0)
+  await send(); await idle()
+  const before = (await load()).session!
+  const query = { type: 'regenerate' as const, sessionId, version: before.version, messageId: before.messages.at(-1)!.id, allowTools: false }
+  const preview = await page.evaluate((query) => window.chatsupiChat.previewInput(query), query)
+  if (!preview.ok) throw new Error(preview.error)
+  expect(preview.messages).toEqual(expect.arrayContaining([expect.objectContaining({ role: 'system', content: expect.stringContaining('TOKEN_CONTEXT') })]))
+  expect(preview.sources.some((source) => source.toolDefinition)).toBe(false)
+  await command(query); await idle()
+  expect(requests[1].tools ?? []).toEqual([])
+  expect(JSON.stringify(requests[1].messages)).toContain('TOKEN_CONTEXT')
+  const after = await load()
+  expect(after.runs[0]).toMatchObject({ status: 'succeeded', text: '普通正文' })
+  expect(after.session!.context.instanceStates).toEqual(before.context.instanceStates)
+  expect(after.session!.context.includedInstances).toContain(carrierId)
+})
+
 test('普通工具调用仍等待授权并回填，正文载体不占用执行授权', async () => {
   mode = 'file'
   const before = await load(), entity = before.entities.find((entity) => entity.id === before.session!.entityId)!

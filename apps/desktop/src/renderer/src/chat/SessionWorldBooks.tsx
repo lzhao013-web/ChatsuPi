@@ -10,12 +10,12 @@ import { WorldBookPicker } from './WorldBookPicker'
 import { WorldBookActivitySection } from './WorldBookActivity'
 import './world-books.css'
 
-export function enabledWorldBookBinding(entity: Entity | null | undefined, modules: ModuleDescriptor[]) {
+export function enabledWorldBookBinding(entity: Entity | null | undefined, modules: ModuleDescriptor[], moduleIssues: Record<string, string>) {
   for (const instance of entity?.instances ?? []) {
-    if (!instance.enabled) continue
+    if (!instance.enabled || moduleIssues[instance.instanceId]) continue
     const descriptor = modules.find((module) => module.moduleId === instance.moduleId && module.configVersion === instance.configVersion)
-    const field = descriptor?.fields.find((field) => field.kind === 'world-book-picker')
-    if (field) return { instanceId: instance.instanceId, moduleId: instance.moduleId, defaults: instance.config[field.key] as string[] }
+    const binding = descriptor?.resourceBinding
+    if (binding) return { instanceId: instance.instanceId, moduleId: instance.moduleId, defaults: instance.config[binding.field] as string[] }
   }
 }
 

@@ -150,7 +150,13 @@ export function resolveContext(entity: Entity, session: Session, registry: Modul
   return { items, order, ...variables, macroVariables: macros.snapshot(), ...(projected.errors.length ? { resourceErrors: projected.errors } : {}), ...(projected.selections.length ? { selectedResources: projected.selections } : {}) }
 }
 
-export function previewContext(entity: Entity, session: Session, registry: ModuleRegistry, target: ResultTarget = { kind: 'append' }, groups: ContextToolGroup[] = []): ContextPreview {
+export function previewContext(entity: Entity, session: Session, registry: ModuleRegistry, target: ResultTarget = { kind: 'append' }, groups: ContextToolGroup[] = [], allowTools = true): ContextPreview {
+  const moduleErrors = entity.instances.flatMap((instance) => {
+    if (!session.context.includedInstances.includes(instance.instanceId) || !(session.context.instanceStates[instance.instanceId] ?? instance.enabled)) return []
+    const issue = registry.configurationIssue(instance)
+    return issue ? [`${instance.name}：${issue}。请修复或在本会话停用此模块`] : []
+  })
+  if (moduleErrors.length) return { ok: false, error: moduleErrors.join('\n'), items: [], order: [], bindings: [], variableErrors: [] }
   const macros = new MacroRuntime(session.context.macroVariables)
   const resolved = resolveContext(entity, session, registry, target, macros)
   const invalid = resolved.items.filter((item) => item.issue && !['instance-disabled', 'entry-disabled', 'replacement-target', 'condition-unmet', 'source-disabled', 'unsupported'].includes(item.excluded ?? ''))
@@ -190,16 +196,19 @@ export function previewContext(entity: Entity, session: Session, registry: Modul
     result.messages.push({ role: item.mode.role, content })
   }
   addGroups(null)
-  try {
-    result.outputCarrier = compileOutputCarrier(entity, session, registry, result.messages, resolved.bindings, macros)
-    result.macroVariables = macros.snapshot()
+  if (allowTools) {
+    try {
+      result.outputCarrier = compileOutputCarrier(entity, session, registry, result.messages, resolved.bindings, macros)
+      result.macroVariables = macros.snapshot()
+    } catch (error) {
+      return { ok: false, ...resolved, error: error instanceof Error ? error.message : '正文传输模块编译失败' }
+    }
   }
-  catch (error) { return { ok: false, ...resolved, error: error instanceof Error ? error.message : '正文传输模块编译失败' } }
   return { ok: true, value: result }
 }
 
-export function compileContext(entity: Entity, session: Session, registry: ModuleRegistry, target: ResultTarget = { kind: 'append' }, groups: ContextToolGroup[] = []): CompiledContext {
-  const preview = previewContext(entity, session, registry, target, groups)
+export function compileContext(entity: Entity, session: Session, registry: ModuleRegistry, target: ResultTarget = { kind: 'append' }, groups: ContextToolGroup[] = [], allowTools = true): CompiledContext {
+  const preview = previewContext(entity, session, registry, target, groups, allowTools)
   if (!preview.ok) throw new Error(preview.error)
   return preview.value
 }

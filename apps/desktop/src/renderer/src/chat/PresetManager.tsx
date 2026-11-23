@@ -77,7 +77,7 @@ export function PresetManager({ state, save, close }: { state: ChatState; save: 
   const dirty = draft !== null && JSON.stringify(draft) !== baseline
   const moduleNames = new Map(state.modules.map((item) => [item.moduleId, item.name]))
   const moduleVersions = new Map(state.modules.map((item) => [item.moduleId, item.configVersion]))
-  const toolModuleIds = new Set(state.modules.filter((item) => item.toolModule).map((item) => item.moduleId))
+  const toolModuleIds = new Set(state.modules.filter((item) => item.hasTools).map((item) => item.moduleId))
   const issueCount = state.presets.filter((preset) => (state.presetIssues[preset.id]?.length ?? 0) > 0).length
   const toolPresetCount = state.presets.filter((preset) => preset.modules.some((item) => toolModuleIds.has(item.moduleId))).length
   const activeFilter: PresetFilter = filter === 'issues' && !issueCount ? 'all' : filter === 'tools' && !toolPresetCount ? 'all' : filter

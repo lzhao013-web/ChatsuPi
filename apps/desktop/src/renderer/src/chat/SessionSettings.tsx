@@ -20,7 +20,7 @@ export function SessionSettings({ state, save, close }: { state: ChatState; save
   const [draft, setSettings] = useState(structuredClone(session.settings)), [busy, setBusy] = useState(false), [picking, setPicking] = useState(false), [error, setError] = useState('')
   const settings = state.global.models.some((model) => model.id === draft.modelProfileId) ? draft : { ...draft, modelProfileId: session.settings.modelProfileId }
   const [manage, setManage] = useState<ManageTarget | null>(null)
-  const worldBooks = enabledWorldBookBinding(entity, state.modules)
+  const worldBooks = enabledWorldBookBinding(entity, state.modules, state.moduleIssues)
   const bookSelection = useWorldBookSelection(session, worldBooks, save)
   const directoryId = useId()
   const { ask, confirmDialog } = useConfirm()
@@ -30,7 +30,7 @@ export function SessionSettings({ state, save, close }: { state: ChatState; save
   const selectedConnection = selectedModel ? state.global.connections.find((item) => item.id === selectedModel.connectionId) : undefined
   const missingCredential = !!selectedConnection && selectedConnection.authMode !== 'none' && !state.connectionCredentials[selectedConnection.id]
   const selectedPersona = settings.userPersonaId ? state.global.personas.find((item) => item.id === settings.userPersonaId) : undefined
-  const hasToolModule = !!entity?.instances.some((instance) => state.modules.find((module) => module.moduleId === instance.moduleId)?.toolModule)
+  const hasFileTools = !!entity?.instances.some((instance) => state.modules.some((module) => module.moduleId === instance.moduleId && module.usesWorkspaceDirectory))
   const directoryChanged = (settings.workspaceDirectory ?? null) !== (session.settings.workspaceDirectory ?? null)
   const capability = state.modelThinking[settings.modelProfileId]
   const thinkingMode = capability?.mode ?? 'levels'
@@ -130,7 +130,7 @@ export function SessionSettings({ state, save, close }: { state: ChatState; save
           </div>
         </div>
         {directoryChanged && state.toolGrants.length > 0 && <p className="warning-box">修改工作目录后保存，将撤销本会话受影响文件工具的已保存授权（当前会话共 {state.toolGrants.length} 项授权）。</p>}
-        <p className="hint">改变目录会撤销本会话文件工具的已保存授权，不影响其他会话。选择目录不等于批准访问。{!hasToolModule && ' 当前实体尚未装配工具模块，设置目录将在装配并纳入文件工具后生效。'}</p>
+        <p className="hint">改变目录会撤销本会话文件工具的已保存授权，不影响其他会话。选择目录不等于批准访问。{!hasFileTools && ' 当前实体尚未装配文件工具，设置目录将在装配并纳入文件工具后生效。'}</p>
       </section>
     </fieldset>
   </Dialog>{confirmDialog}</>
