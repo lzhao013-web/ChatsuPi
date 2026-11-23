@@ -86,7 +86,7 @@ export interface Session {
   id: string; entityId: string; title: string; version: number; settings: SessionSettings
   context: SessionContext; messages: ChatMessage[]
 }
-export interface SessionSummary { id: string; entityId: string; title: string; version: number }
+export interface SessionSummary { id: string; entityId: string; title: string; version: number; modelProfileId: string }
 export interface InputMessage { role: 'system' | 'user' | 'assistant' | 'toolResult'; content: string; native?: Message; toolGroupId?: string }
 export interface ContextItem {
   entryId: string; label: string; source: ContextEntry['source']; text: string; defaultText: string | null
@@ -192,7 +192,9 @@ export const chatCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('session.rename'), sessionId: id, title: sessionTitleSchema }).strict(),
   z.object({ type: z.literal('session.generate-title'), sessionId: id }).strict(),
   z.object({ type: z.literal('session.delete'), ...sessionTarget }).strict(),
-  z.object({ type: z.literal('global.save'), config: globalConfigurationSchema }).strict(),
+  z.object({ type: z.literal('global.save'), config: globalConfigurationSchema,
+    modelReassignment: z.object({ modelProfileId: id, sessionIds: z.array(id).min(1) }).strict().optional(),
+  }).strict(),
   z.object({ type: z.literal('connection.key'), connectionId: id, key: z.string().trim().max(4096) }).strict(),
   z.object({ type: z.literal('session.settings'), ...sessionTarget, settings: sessionSettingsSchema }).strict(),
   z.object({ type: z.literal('module.include'), ...sessionTarget, instanceId: id, mode: moduleModeSchema.optional() }).strict(),

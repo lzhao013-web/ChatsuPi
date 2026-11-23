@@ -1,12 +1,13 @@
 import { useState } from 'react'
 import { Boxes, FlaskConical, Gauge, Image, MessageSquare, Package } from 'lucide-react'
 import type { GlobalAppearance, ThemeMode } from '@chatsupi/core/appearance'
-import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
+import type { ChatCommand, ChatState, SessionSummary } from '@chatsupi/core/chat-contracts'
 import type { GlobalConfiguration, RunBudget } from '@chatsupi/core/configuration'
 import { Button } from '../components/ui/button'
 import { useConfirm } from '../components/ui/confirm-dialog'
 import { Dialog } from '../components/ui/dialog'
 import { ProviderModels } from './ProviderModels'
+import { ModelOptions } from './ModelOptions'
 import { useModelOutputDefaults } from './model-output-defaults'
 import { BackgroundBlurSlider, BackgroundPreview, ImagePicker, ReadingTypographyEditor } from './Appearance'
 import { defaultBackgroundWash, resolveBackgroundEffects } from './appearance-styles'
@@ -27,6 +28,8 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
   state: ChatState; save: (command: ChatCommand) => Promise<void>; close: () => void; initialPage?: SettingsPage; showModelConnection?: boolean; initialConnectionId?: string
 }) {
   const [config, setConfig] = useState<GlobalConfiguration>(structuredClone(state.global))
+  const [modelRemoval, setModelRemoval] = useState<{ sessions: SessionSummary[]; closeAfter: boolean } | null>(null)
+  const [replacementModelId, setReplacementModelId] = useState('')
   const modelOutputs = useModelOutputDefaults(config, setConfig)
   const [page, setPage] = useState<SettingsPage>(initialPage)
   const [budgetFocus, setBudgetFocus] = useState<{ field: keyof RunBudget } | null>(null)
@@ -91,8 +94,18 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
       setError(''); setNotice(''); setPage('budget'); setBudgetFocus({ field })
       return
     }
+    const remainingIds = new Set(config.models.map((model) => model.id))
+    const affected = state.sessions.filter((session) => !remainingIds.has(session.modelProfileId))
+    if (affected.length) {
+      setReplacementModelId('')
+      setModelRemoval({ sessions: affected, closeAfter })
+      return
+    }
+    return commit(closeAfter)
+  }
+  const commit = (closeAfter: boolean, modelReassignment?: Extract<ChatCommand, { type: 'global.save' }>['modelReassignment']) => {
     return act(async () => {
-      await save({ type: 'global.save', config })
+      await save({ type: 'global.save', config, ...(modelReassignment ? { modelReassignment } : {}) })
       modelOutputs.markSaved()
       setConfig({ ...config, revision: config.revision + 1 })
       for (const connection of config.connections) if (keys[connection.id]?.trim() && connection.authMode !== 'none' && connection.vertex?.mode !== 'adc') {
@@ -128,7 +141,7 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
         <div className="settings-content" key={page}>
           {page === 'models' && <>
             <ProviderModels state={state} config={config} outputs={modelOutputs} keys={keys} changeKey={changeKey} save={save} act={act} showConnection={showModelConnection} initialConnectionId={initialConnectionId} />
-            <p className="hint">默认选择只用于新会话。修改已引用的模型会影响后续请求，不改写历史消息和请求快照。被会话引用的模型不能直接删除。</p>
+            <p className="hint">默认选择只用于新会话。修改已引用的模型会影响后续请求，不改写历史消息和请求快照。删除会话正在使用的模型时，需要为受影响的会话选择替代模型。</p>
           </>}
           {page === 'chat' && <>
             <section className="settings-section" aria-label="输入">
@@ -247,5 +260,21 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
         </footer>
       </fieldset>
     </div>
-  </Dialog>{confirmDialog}</>
+  </Dialog>
+  {modelRemoval && <Dialog title="为受影响的会话选择替代模型" className="context-compact-dialog" onClose={() => setModelRemoval(null)} footer={<div className="app-dialog-actions">
+    <Button type="button" variant="secondary" onClick={() => setModelRemoval(null)}>取消</Button>
+    <Button type="button" disabled={!config.models.some((model) => model.id === replacementModelId)} onClick={() => {
+      setModelRemoval(null)
+      void commit(modelRemoval.closeAfter, { modelProfileId: replacementModelId, sessionIds: modelRemoval.sessions.map(({ id }) => id) })
+    }}>切换会话并保存</Button>
+  </div>}>
+    <p className="settings-description">待删除的模型正在被 {modelRemoval.sessions.length} 个会话使用。保存后，这些会话的下一次请求将使用你选择的模型。当前运行和历史记录不变。</p>
+    <ul className="max-h-36 overflow-y-auto py-2 text-sm" aria-label="受影响的会话">
+      {modelRemoval.sessions.map((session) => <li key={session.id}>{state.entities.find((entity) => entity.id === session.entityId)?.name} · {session.title}</li>)}
+    </ul>
+    <label>替代模型<select value={replacementModelId} onChange={(event) => setReplacementModelId(event.target.value)}>
+      <option value="" disabled>请选择替代模型</option><ModelOptions config={config} />
+    </select></label>
+  </Dialog>}
+  {confirmDialog}</>
 }

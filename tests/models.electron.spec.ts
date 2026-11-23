@@ -704,7 +704,7 @@ test('触及输出上限时保留正文、提示调高上限，不自动重试',
   expect(requests).toHaveLength(1)
 })
 
-test('删除当前会话引用的非默认模型后仍可编辑草稿，保存会明确拒绝失效引用', async () => {
+test('删除当前会话引用的非默认模型后仍可编辑草稿，取消切换不会保存', async () => {
   const before = await load(), session = before.session!
   await command({ type: 'session.settings', sessionId, version: session.version, settings: { ...session.settings, modelProfileId: alternateId } })
   await page.reload(); await openSession(page, '当前会话'); await openSettings()
@@ -714,7 +714,9 @@ test('删除当前会话引用的非默认模型后仍可编辑草稿，保存�
   await settings.getByRole('button', { name: '模型配置', exact: true }).click()
   await expect(settings.getByLabel('供应商模型 ID', { exact: true })).toHaveCount(1)
   await settings.getByRole('button', { name: '保存全局设置', exact: true }).click()
-  await expect(settings.getByRole('alert')).toContainText('会话引用的全局模型已不存在')
+  const replacement = page.getByRole('dialog', { name: '为受影响的会话选择替代模型' })
+  await expect(replacement.getByRole('list', { name: '受影响的会话' })).toContainText('当前会话')
+  await replacement.getByRole('button', { name: '取消', exact: true }).click()
   expect((await load()).global).toEqual(before.global)
   await settings.getByRole('button', { name: '取消', exact: true }).click()
   await page.getByRole('alertdialog', { name: '放弃未保存的修改？', exact: true }).getByRole('button', { name: '放弃修改', exact: true }).click()

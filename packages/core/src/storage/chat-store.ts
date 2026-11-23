@@ -46,7 +46,7 @@ export class ChatStore {
   }
   deleteEntity(id: string): void { this.transaction(() => { this.db.prepare('DELETE FROM entity_refs WHERE id = ?').run(id); this.configs.deleteEntity(id) }) }
   sessions(): SessionSummary[] {
-    return this.db.prepare('SELECT id, entity_id AS entityId, title, version FROM sessions ORDER BY rowid').all() as SessionSummary[]
+    return this.db.prepare("SELECT id, entity_id AS entityId, title, version, json_extract(settings_json, '$.modelProfileId') AS modelProfileId FROM sessions ORDER BY rowid").all() as SessionSummary[]
   }
   session(id: string): Session {
     const row = this.db.prepare('SELECT * FROM sessions WHERE id = ?').get(id) as SessionRow | undefined

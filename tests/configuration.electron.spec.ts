@@ -110,6 +110,46 @@ test('失效引用、删除已引用资源、并发版本和会话自定义模�
   const rejected = await page.evaluate(async (id) => { try { await window.chatsupiChat.command({ type: 'model.save', sessionId: id, version: 1, settings: {} } as unknown as ChatCommand); return false } catch { return true } }, id)
   expect(rejected).toBe(true); expect((await load(id)).session!.settings).toEqual(session.settings)
 })
+test('删除被使用的模型需要确认替代配置，批量切换且保留历史请求', async () => {
+  const { id, entityId } = await create()
+  const config = (await load()).global
+  const original = config.models.find((model) => model.id === config.defaultModelProfileId)!
+  const replacement = { ...original, id: randomUUID(), name: '替代配置', modelId: 'replacement-model', maxTokens: 512 }
+  const other = await command({ type: 'session.create', entityId, title: '同样使用旧模型' })
+  if (other.kind !== 'session') throw new Error('没有第二个会话')
+  const oldRun = await generate(id)
+  await command({ type: 'global.save', config: { ...config, models: [...config.models, replacement], defaultModelProfileId: replacement.id } })
+  const unaffected = await command({ type: 'session.create', entityId, title: '已使用替代配置' })
+  if (unaffected.kind !== 'session') throw new Error('没有第三个会话')
+  const unchanged = (await load(unaffected.id)).session!
+  const current = (await load()).global
+  const removal = { ...current, models: current.models.filter((model) => model.id !== original.id) }
+  await expect(command({ type: 'global.save', config: removal })).rejects.toThrow('请选择替代模型')
+  await expect(command({ type: 'global.save', config: removal, modelReassignment: { modelProfileId: replacement.id, sessionIds: [id] } })).rejects.toThrow('重新确认删除')
+  expect((await load()).global).toEqual(current)
+
+  await page.reload(); await openSession(page, '分层会话')
+  await page.getByRole('button', { name: '全局设置', exact: true }).click()
+  const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
+  await settings.getByRole('region', { name: `模型配置 ${original.name}`, exact: true }).getByRole('button', { name: '删除模型配置' }).click()
+  await settings.getByRole('button', { name: '保存全局设置', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '为受影响的会话选择替代模型' })
+  await expect(dialog.getByRole('list', { name: '受影响的会话' }).getByRole('listitem')).toHaveText(['分层实体 · 分层会话', '分层实体 · 同样使用旧模型'])
+  await expect(dialog.getByRole('button', { name: '切换会话并保存' })).toBeDisabled()
+  await dialog.getByLabel('替代模型').selectOption(replacement.id)
+  await captureWindow(app, test.info().outputPath('replace-deleted-model.png'))
+  await dialog.getByRole('button', { name: '切换会话并保存' }).click()
+  await expect(settings).toHaveCount(0)
+  expect((await load()).global.models.some((model) => model.id === original.id)).toBe(false)
+  expect((await load(id)).session!.settings.modelProfileId).toBe(replacement.id)
+  expect((await load(other.id)).session!.settings.modelProfileId).toBe(replacement.id)
+  expect((await load(unaffected.id)).session).toEqual(unchanged)
+  expect((await load(id)).runs[0]).toEqual(oldRun)
+  await app.close(); await launch()
+  await generate(id)
+  expect(requests.at(-1)).toMatchObject({ model: 'replacement-model', max_tokens: 512 })
+})
+
 test('命令校验展示字段与中文原因，不暴露输入值或 Electron 包装', async () => {
   const before = await load(), secret = 'synthetic-private-key-'.repeat(200)
   const cases = [

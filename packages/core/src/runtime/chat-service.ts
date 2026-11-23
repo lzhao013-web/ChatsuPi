@@ -290,8 +290,24 @@ export class ChatService {
           for (const preset of this.dependencies.configs.presets().presets) this.validateBookBindings(preset.modules, command.config)
         }
         const removedBookIds = new Set(removedBooks.map((book) => book.id))
-        for (const summary of this.store.sessions()) {
+        const sessions = this.store.sessions()
+        const modelIds = new Set(command.config.models.map(({ id }) => id))
+        const affected = sessions.filter(({ modelProfileId }) => !modelIds.has(modelProfileId)).map(({ id }) => id)
+        const reassignment = command.modelReassignment
+        if (!reassignment && affected.length) throw new Error('待删除的模型仍被会话使用，请选择替代模型')
+        if (reassignment && (!modelIds.has(reassignment.modelProfileId) || !sameIds(reassignment.sessionIds, affected))) throw new Error('受影响的会话或替代模型已变化，请重新确认删除')
+        const affectedIds = new Set(affected)
+        const updated: Session[] = []
+        for (const summary of sessions) {
           const session = this.store.session(summary.id)
+          if (reassignment && affectedIds.has(session.id)) {
+            const { thinkingLevels } = session.settings
+            const keptLevels = Object.fromEntries(Object.entries(thinkingLevels ?? {}).filter(([id]) => modelIds.has(id)))
+            delete session.settings.thinkingLevels
+            session.settings.modelProfileId = reassignment.modelProfileId
+            if (Object.keys(keptLevels).length) session.settings.thinkingLevels = keptLevels
+            updated.push(session)
+          }
           resolveSessionSettings(command.config, session.settings)
           if (removedBooks.length && Object.values(session.context.resourceSelections ?? {}).some((ids) => ids.some((id) => removedBookIds.has(id)))) throw new Error('世界书仍被会话引用，请先在会话设置中取消选择')
         }
@@ -303,7 +319,10 @@ export class ChatService {
             throw new Error('已有 Vertex AI 连接的鉴权方式和项目不可改写，请新建连接')
           }
         }
-        this.store.transaction(() => this.dependencies.configs.saveGlobal({ ...command.config, appearance: command.config.appearance ?? global.appearance, revision: global.revision + 1 }))
+        this.store.transaction(() => {
+          for (const session of updated) this.store.saveSession(session)
+          this.dependencies.configs.saveGlobal({ ...command.config, appearance: command.config.appearance ?? global.appearance, revision: global.revision + 1 })
+        })
         break
       }
       case 'connection.key': {

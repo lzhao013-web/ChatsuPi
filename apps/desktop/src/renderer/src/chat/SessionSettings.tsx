@@ -17,7 +17,8 @@ type ManageTarget = { page: SettingsPage; showModelConnection?: boolean; initial
 export function SessionSettings({ state, save, close }: { state: ChatState; save: (command: ChatCommand) => Promise<void>; close: () => void }) {
   const session = state.session!
   const entity = state.entities.find((item) => item.id === session.entityId)
-  const [settings, setSettings] = useState(structuredClone(session.settings)), [busy, setBusy] = useState(false), [picking, setPicking] = useState(false), [error, setError] = useState('')
+  const [draft, setSettings] = useState(structuredClone(session.settings)), [busy, setBusy] = useState(false), [picking, setPicking] = useState(false), [error, setError] = useState('')
+  const settings = state.global.models.some((model) => model.id === draft.modelProfileId) ? draft : { ...draft, modelProfileId: session.settings.modelProfileId }
   const [manage, setManage] = useState<ManageTarget | null>(null)
   const worldBooks = enabledWorldBookBinding(entity, state.modules)
   const bookSelection = useWorldBookSelection(session, worldBooks, save)
