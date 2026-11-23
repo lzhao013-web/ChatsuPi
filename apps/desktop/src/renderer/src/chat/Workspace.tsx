@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { Fragment, useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { ArrowDown, ArrowUp, BookOpen, Check, ChevronRight, Copy, CornerDownRight, Ellipsis, Eye, EyeOff, FlaskConical, History, Layers3, Menu, PanelLeftClose, PanelLeftOpen, PanelsTopLeft, MessageSquarePlus, Pencil, Pin, Plus, RotateCcw, Search, Send, Settings, Settings2, Sparkles, Square, Trash2, UserRound, X } from 'lucide-react'
 import { initialGreetings, replyVersions, type ChatCommand, type ChatInputPreviewQuery, type RunIntent, type ContextItem, type CustomEntry, type Entity, type MessageEntry, type ModuleEntry, type ModuleInstance, type ModuleMode, type Session, type SessionSummary, type VariableBinding, type RunSummary } from '@chatsupi/core/chat-contracts'
 import { resolveReadingTypography } from '@chatsupi/core/appearance'
@@ -93,6 +93,7 @@ export function Workspace() {
 function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
   const { state, error, setError, busy, progress, select, execute, send, patchSessionSettings, refresh } = useChat()
   const [editor, setEditor] = useState<Editor | null>(null)
+  const [notificationSessionId, setNotificationSessionId] = useState<string | null>(null)
   const [entityId, setEntityId] = useState<string | null>(null)
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [contextOpen, setContextOpen] = useState(false)
@@ -289,6 +290,21 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
     if (navigationOpen) closeDrawer('navigation')
     void select(id).catch((cause: unknown) => setError(cause instanceof Error ? cause.message : '读取失败'))
   }
+  const openNotificationSession = useEffectEvent((id: string) => {
+    const target = state?.sessions.find((item) => item.id === id)
+    if (!target) return
+    setEntityId(target.entityId)
+    if (target.id === sessionId) scrollToBottom(false)
+    else choose(target.id)
+  })
+  useEffect(() => window.chatsupiChat.subscribe((event) => {
+    if (event.type === 'session.open') setNotificationSessionId(event.sessionId)
+  }), [])
+  useEffect(() => {
+    if (!notificationSessionId || !state || blockedByEditor || busy || activeInlineEdit) return
+    setNotificationSessionId(null)
+    openNotificationSession(notificationSessionId)
+  }, [notificationSessionId, state, blockedByEditor, busy, activeInlineEdit])
   const submit = async () => {
     if (!session) return
     try {
@@ -357,6 +373,8 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
     return () => window.removeEventListener('keydown', onShortcut)
   }, [active, busy, canSendEarly, generationBlocked, send, session, state, toggleZenMode])
   if (!state) return <main className="p-8" role="status">{error || '正在打开本地会话…'}</main>
+  const modifierToSubmit = state.global.chatPreferences.sendShortcut === 'modifier-enter'
+  const submitHint = modifierToSubmit ? 'Ctrl/Cmd+Enter 提交，Enter 换行' : 'Enter 提交，Shift+Enter 换行'
   const editContext = (item: ContextItem) => {
     if (!session) return
     const entry = session.context.entries.find((entry) => entry.id === item.entryId)!
@@ -625,7 +643,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
               </button>
             </div>}
             <div className="composer-shell">
-            <textarea ref={composerRef} aria-label="输入消息" aria-description="Enter 提交，Shift+Enter 换行" title="Enter 提交，Shift+Enter 换行" rows={1} placeholder="输入消息…" value={draft}
+            <textarea ref={composerRef} aria-label="输入消息" aria-description={submitHint} title={submitHint} rows={1} placeholder="输入消息…" value={draft}
               onChange={(event) => setDrafts({ ...drafts, [session.id]: event.target.value })}
               onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }}
               onKeyDown={(event) => {
@@ -645,7 +663,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
                     return
                   }
                 }
-                if (event.key === 'Enter' && !event.shiftKey) {
+                if (event.key === 'Enter' && !event.shiftKey && (!modifierToSubmit || (!event.altKey && (event.ctrlKey || event.metaKey)))) {
                   event.preventDefault(); if (!busy && !active && !generationBlocked && canSend) void submit()
                 }
               }} />
@@ -667,7 +685,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
                   onChangeThinking={updateSessionThinking} />
                 {active
                   ? <Button disabled={busy} onClick={() => send({ type: 'stop', sessionId: session.id, runId: active.runId })}><Square size={12} />停止生成</Button>
-                  : <Button disabled={busy || generationBlocked || !canSend} title={activeInlineEdit ? '请先保存或取消正在编辑的消息' : 'Enter 提交，Shift+Enter 换行'} aria-describedby={!canSend ? modelBlockerId : undefined} onClick={() => void submit()}>{hasDraft ? <><Send size={12} />发送</> : <><Sparkles size={12} />生成回复</>}</Button>}
+                  : <Button disabled={busy || generationBlocked || !canSend} title={activeInlineEdit ? '请先保存或取消正在编辑的消息' : submitHint} aria-describedby={!canSend ? modelBlockerId : undefined} onClick={() => void submit()}>{hasDraft ? <><Send size={12} />发送</> : <><Sparkles size={12} />生成回复</>}</Button>}
               </div>
             </div>
             </div>

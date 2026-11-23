@@ -82,7 +82,7 @@ export function PresetEditor({ draft, state, change, busy, error, importReview, 
           change={(modules) => change({ ...draft, modules })} openCatalog={openCatalog}
           persona={state.global.personas.find((item) => item.id === state.global.defaultUserPersonaId)} mode="preset" />
       </div>
-      {inCatalog && <ModulePicker items={draft.modules} modules={state.modules} add={addModule} />}
+      {inCatalog && <ModulePicker items={draft.modules} modules={state.modules} hideExperimentalModules={state.global.hideExperimentalModules} add={addModule} />}
       <section className="module-editor-basic module-editor-tab-panel" role="tabpanel" id={`${editorId}-basic`} aria-labelledby={`${editorId}-basic-tab`} hidden={view !== 'basic'}>
         <div className="module-editor-identity">
           <div>

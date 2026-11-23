@@ -229,6 +229,35 @@ test('侧栏铅笔可手动改名，Ctrl＋点击使用当前模型重新生成'
   expect((await load(id)).runs).toHaveLength(1)
 })
 
+test('关闭自动标题不发送额外请求，重新开启不补命名，仍可手动生成', async () => {
+  const id = await createSession()
+  await page.reload(); await openSession(page, '对话 1')
+  const setAutomaticTitle = async (enabled: boolean) => {
+    await page.getByRole('button', { name: '全局设置', exact: true }).click()
+    const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
+    await settings.getByRole('button', { name: '聊天', exact: true }).click()
+    await settings.getByRole('switch', { name: '自动生成会话标题', exact: true }).setChecked(enabled)
+    await settings.getByRole('button', { name: '保存全局设置', exact: true }).click()
+    await expect(settings).toHaveCount(0)
+  }
+
+  await setAutomaticTitle(false)
+  await app.close(); await launch(); await openSession(page, '对话 1')
+  expect((await load()).global.chatPreferences.autoSessionTitle).toBe(false)
+  await send(id, '安排一次湖边散步。')
+  expect(requests.map(({ title }) => title)).toEqual([false])
+  await expect(page.getByRole('heading', { name: '对话 1', exact: true })).toBeVisible()
+
+  await setAutomaticTitle(true)
+  await send(id, '想在湖边看日落。')
+  expect(requests.map(({ title }) => title)).toEqual([false, false])
+  await setAutomaticTitle(false)
+  await clickPencil('对话 1')
+  await page.getByRole('dialog', { name: '重命名会话' }).getByRole('button', { name: '自动生成', exact: true }).click()
+  await expect(page.getByRole('heading', { name: '湖边散步 · default-model', exact: true })).toBeVisible()
+  expect(requests.map(({ title }) => title)).toEqual([false, false, true])
+})
+
 test('标题生成失败不改名也不自动重试，下一次可主动生成', async () => {
   const id = await createSession()
   await page.reload(); await openSession(page, '对话 1')

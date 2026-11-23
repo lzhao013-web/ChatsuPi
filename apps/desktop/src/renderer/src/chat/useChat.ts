@@ -22,6 +22,7 @@ export function useChat() {
   useEffect(() => {
     void refresh().catch((error: unknown) => setError(error instanceof Error ? error.message : '读取失败'))
     const unsubscribe = window.chatsupiChat.subscribe((event) => {
+      if (event.type === 'session.open') return
       if (event.type === 'progress') setProgress((current) => ({ ...current, [event.sessionId]: { runId: event.runId, text: event.text, thinking: event.thinking, phase: event.phase, sequence: event.sequence } }))
       else {
         if (event.type === 'finished') setProgress((current) => {

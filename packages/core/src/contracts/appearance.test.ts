@@ -59,13 +59,13 @@ it('背景遮罩浓度支持 0% 和 100%，拒绝超出范围的值', () => {
   expect(backgroundWashSchema.safeParse(1.01).success).toBe(false)
 })
 
-it('全局和实体可省略背景模糊设置，或保存 0 到 20 像素的整数', () => {
+it('全局和实体可省略背景模糊设置，或保存 0 到 20 像素之间的数值', () => {
   for (const [schema, appearance] of [[globalAppearanceSchema, { background: null }], [entityAppearanceSchema, { avatar: null, cover: null }]] as const) {
     expect(schema.parse(appearance)).toEqual(appearance)
-    for (const backgroundBlur of [0, 20]) {
+    for (const backgroundBlur of [0, 0.1, 4, 4.2, 20]) {
       expect(schema.parse({ ...appearance, backgroundBlur })).toEqual({ ...appearance, backgroundBlur })
     }
-    for (const backgroundBlur of [-1, 21, 1.5]) {
+    for (const backgroundBlur of [-0.1, 20.1]) {
       expect(schema.safeParse({ ...appearance, backgroundBlur }).success).toBe(false)
     }
   }

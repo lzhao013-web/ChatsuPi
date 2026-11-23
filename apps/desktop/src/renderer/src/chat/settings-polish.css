@@ -20,6 +20,16 @@
 .settings-nav-dot { width: 6px; height: 6px; border-radius: 999px; background: var(--brand-gold-deep); margin-left: auto; flex: none; }
 .settings-notice.settings-feedback { padding: 8px 12px; border: 1px solid var(--success-border); border-radius: 9px; background: var(--success-soft); color: var(--success); }
 
+.settings-switch-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 11px; background: var(--surface-muted); }
+.settings-switch-row label { display: inline; font-weight: 600; cursor: pointer; }
+.settings-switch-row > input { flex: none; margin: 0; cursor: pointer; }
+@media (forced-colors: none) {
+  .settings-switch-row > input { appearance: none; display: flex; align-items: center; width: 36px; height: 22px; padding: 2px; border: 1px solid var(--input-border); border-radius: 999px; background: var(--surface); }
+  .settings-switch-row > input::before { content: ''; width: 16px; height: 16px; border-radius: 50%; background: var(--muted-foreground); }
+  .settings-switch-row > input:checked { justify-content: flex-end; border-color: var(--primary); background: var(--primary); }
+  .settings-switch-row > input:checked::before { background: var(--surface); }
+}
+
 /* ── 统一状态徽章与列表筛选 ── */
 .settings-status-pill { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--muted-foreground); font-size: 11px; line-height: 1.5; white-space: nowrap; font-weight: 500; }
 .settings-status-pill.is-accent { border-color: var(--accent-border); background: var(--primary-soft); color: var(--primary-soft-foreground); }

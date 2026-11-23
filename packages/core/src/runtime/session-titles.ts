@@ -55,6 +55,7 @@ export class SessionTitles {
 
   afterReply(id: string): void {
     if (!this.store.claimAutomaticTitle(id) || this.active.has(id)) return
+    if (!this.store.configs.global().chatPreferences.autoSessionTitle) return
     void this.generate(this.store.session(id)).catch((error: unknown) => {
       if (!(error instanceof TitleGenerationError)) this.onFatal()
     })

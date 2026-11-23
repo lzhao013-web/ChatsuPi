@@ -40,8 +40,15 @@ export const runBudgetSchema = z.object({
   toolMilliseconds: durationSchema,
 }).strict()
 export type RunBudget = z.infer<typeof runBudgetSchema>
+export const chatPreferencesSchema = z.object({
+  sendShortcut: z.enum(['enter', 'modifier-enter']).default('enter'),
+  autoSessionTitle: z.boolean().default(true),
+  notifyReplyCompleted: z.boolean().default(true),
+  notifyToolApproval: z.boolean().default(true),
+}).strict().prefault({})
 export const globalConfigurationSchema = z.object({
   schemaVersion: z.literal(1), revision: z.number().int().positive(),
+  hideExperimentalModules: z.boolean().default(true), chatPreferences: chatPreferencesSchema,
   defaultModelProfileId: id, defaultUserPersonaId: id.nullable(), runBudget: runBudgetSchema.optional(), appearance: globalAppearanceSchema.optional(),
   connections: z.array(globalConnectionSchema).min(1), models: z.array(globalModelProfileSchema).min(1), personas: z.array(globalUserPersonaSchema),
   worldBooks: z.array(worldBookSchema).optional(),

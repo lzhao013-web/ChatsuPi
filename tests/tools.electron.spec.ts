@@ -799,6 +799,76 @@ test('聊天授权卡片可操作，拒绝不会执行文件工具', async () =>
   expect(result.toolCalls[0].result).not.toContain('合成工具资料')
   expect(JSON.stringify(requests[1])).toContain('用户未批准执行')
 })
+test('工具授权通知可查看和拒绝，已结束的通知不能处理新请求，关闭开关仍可在会话内授权', async () => {
+  const { id, entity } = await setup()
+  await command({ type: 'session.create', entityId: entity.id, title: '其他会话' })
+  await page.reload(); await openSession(page, '其他会话')
+  await app.evaluate(({ app, BrowserWindow }) => {
+    const { EventEmitter } = process.getBuiltinModule('node:events')!
+    const window = BrowserWindow.getAllWindows()[0]
+    Object.assign(window, { isVisible: () => true, isFocused: () => false, focus: () => {} })
+    const items: (Electron.NotificationConstructorOptions & NodeJS.EventEmitter)[] = [], closed: number[] = []
+    Object.assign(app, { chatsupiTestNotificationBackend: {
+      isSupported: () => true,
+      create: (options: Electron.NotificationConstructorOptions) => {
+        const notification = Object.assign(new EventEmitter(), options)
+        return Object.assign(notification, { show: () => items.push(notification), close: () => closed.push(items.indexOf(notification)) })
+      },
+    } })
+    Object.assign(window, { notificationProbe: { items, closed } })
+  })
+  const snapshot = () => app.evaluate(({ BrowserWindow }) => {
+    const { items, closed } = (BrowserWindow.getAllWindows()[0] as Electron.BrowserWindow & {
+      notificationProbe: { items: Electron.NotificationConstructorOptions[]; closed: number[] }
+    }).notificationProbe
+    return { items: items.map(({ title, body, actions }) => ({ title, body, actions })), closed }
+  })
+  const activate = (index: number, actionIndex: number) => app.evaluate(({ BrowserWindow }, { index, actionIndex }) => {
+    const { items } = (BrowserWindow.getAllWindows()[0] as Electron.BrowserWindow & { notificationProbe: { items: NodeJS.EventEmitter[] } }).notificationProbe
+    items[index].emit('action', { actionIndex })
+  }, { index, actionIndex })
+  const start = async () => {
+    await edit(id, { type: 'send', text: '读取 note.txt' })
+    return waiting(id)
+  }
+  const first = await start()
+  expect((await snapshot()).items).toEqual([{ title: 'ChatsuPi', body: '有工具请求等待授权。请在应用内查看详情。', actions: [
+    { type: 'button', text: '查看请求' }, { type: 'button', text: '拒绝调用' },
+  ] }])
+  await activate(0, 0)
+  await expect(page.getByRole('heading', { name: '工具验收会话', exact: true })).toBeVisible()
+  const denyInChat = page.getByRole('button', { name: '拒绝调用', exact: true })
+  await expect(denyInChat).toBeVisible()
+  await activate(0, 1)
+  const denied = await finish(id, first.runId)
+  expect(denied.toolCalls[0].status).toBe('denied')
+  expect(denied.toolGrants).toEqual([])
+  expect(JSON.stringify(requests[1])).not.toContain('合成工具资料')
+  expect((await snapshot()).closed).toEqual([0])
+
+  const second = await start()
+  await activate(0, 1)
+  expect((await waiting(id)).callId).toBe(second.callId)
+  await command({ type: 'stop', sessionId: id, runId: second.runId })
+  await finish(id, second.runId)
+  expect((await snapshot()).closed).toEqual([0, 2])
+
+  await page.getByRole('button', { name: '全局设置', exact: true }).click()
+  const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
+  await settings.getByRole('button', { name: '聊天', exact: true }).click()
+  const toggle = settings.getByRole('switch', { name: '等待工具授权', exact: true })
+  await expect(toggle).toBeChecked()
+  await toggle.uncheck()
+  await settings.getByRole('button', { name: '保存全局设置', exact: true }).click()
+  await expect(settings).toHaveCount(0)
+  expect((await load()).global.chatPreferences).toMatchObject({ notifyToolApproval: false, notifyReplyCompleted: true })
+  const third = await start()
+  expect((await snapshot()).items).toHaveLength(3)
+  await denyInChat.click()
+  expect((await finish(id, third.runId)).toolCalls.find((call) => call.callId === third.callId)?.status).toBe('denied')
+  expect((await snapshot()).items).toHaveLength(4)
+})
+
 test('取消授权等待释放运行锁，撤销授权不影响其他会话', async () => {
   const { id, entity } = await setup()
   await edit(id, { type: 'send', text: '读取 note.txt' }); const call = await waiting(id)

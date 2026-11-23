@@ -1,5 +1,6 @@
-import { app, BrowserWindow, dialog, ipcMain, nativeImage, nativeTheme, protocol, shell, type WebContents } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, nativeTheme, Notification, protocol, shell, type WebContents } from 'electron'
 import { ImageAssets } from './image-assets'
+import { createChatNotifier, type ChatNotificationBackend } from './chat-notifications'
 import { zhCN } from 'zod/locales'
 import type { ZodIssue } from 'zod'
 import { join } from 'node:path'
@@ -19,7 +20,7 @@ import { connectionProvider } from '@chatsupi/core/configuration'
 import { listConnectionModels, modelOutputLimits, resolveAutomaticThinkingCapability } from '@chatsupi/core/pi'
 import { modelOutputLimit, providerSchema, unknownModelOutputTokens } from '@chatsupi/core/model'
 import { ModuleRegistry } from '@chatsupi/core/modules'
-import { chatCommandSchema, chatHistorySchema, chatInputPreviewSchema, chatLoadSchema, connectionModelsSchema, pickDirectorySchema } from '@chatsupi/core/chat-contracts'
+import { chatCommandSchema, chatHistorySchema, chatInputPreviewSchema, chatLoadSchema, connectionModelsSchema, pickDirectorySchema, type ChatEvent } from '@chatsupi/core/chat-contracts'
 import { chatChannels, imageChannels } from '@chatsupi/core/channels'
 import { appearanceImageIds, type ThemeMode } from '@chatsupi/core/appearance'
 import { registerBuiltinModules, importSillyTavernWorldBook, importSillyTavernPreset } from '@chatsupi/modules'
@@ -94,6 +95,14 @@ async function bootstrap(): Promise<void> {
     reportFatal('ChatsuPi 存储错误', '运行结果未能可靠提交，应用将退出。下次启动会标记未完成运行，不自动重试。')
     app.exit(1)
   }
+  // Windows 上探测通知支持也会注册快捷方式。只允许发布程序使用原生通知。
+  const notificationBackend = !backgroundTest && (process.platform !== 'win32' || app.isPackaged)
+    ? { isSupported: () => Notification.isSupported(), create: (options: Electron.NotificationConstructorOptions) => new Notification(options) }
+    : undefined
+  const testNotificationHost = backgroundTest ? app as typeof app & { chatsupiTestNotificationBackend?: ChatNotificationBackend } : undefined
+  const notifications = createChatNotifier(window, () => testNotificationHost?.chatsupiTestNotificationBackend ?? notificationBackend,
+    () => store.configs.global().chatPreferences,
+    (sessionId) => window.webContents.send(chatChannels.event, { type: 'session.open', sessionId } satisfies ChatEvent))
   const chat = new ChatService(store.db, {
     registry, presets: [assistantPreset, rpPreset], configs: store.configs, catalog,
     searchCredentials: { has: (provider) => credentials.hasSearch(provider), save: (provider, key) => credentials.saveSearch(provider, key) },
@@ -111,7 +120,20 @@ async function bootstrap(): Promise<void> {
         },
       }
     },
-    emit: (event) => { if (!window.webContents.isDestroyed()) window.webContents.send(chatChannels.event, event) },
+    emit: (event) => {
+      if (event.type !== 'tool.approval' && !window.webContents.isDestroyed()) window.webContents.send(chatChannels.event, event)
+      try {
+        if (event.type === 'tool.approval' && (!event.pending || !quitting)) {
+          notifications.approval(event, () => {
+            if (quitting) return
+            try {
+              chat.command({ type: 'tool.approve', sessionId: event.sessionId, runId: event.runId, callId: event.callId, allow: false, remember: false })
+            } catch { console.warn('无法从系统通知拒绝工具调用，请在会话中查看当前状态') }
+          })
+        }
+        if (!quitting && event.type === 'finished' && event.replySaved) notifications.reply(event.sessionId)
+      } catch { console.warn('无法更新 ChatsuPi 系统通知') }
+    },
     onFatal,
   })
   const service = probeStore ? new ProbeService(probeStore, (event) => {

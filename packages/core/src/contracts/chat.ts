@@ -225,7 +225,11 @@ export type ChatHistoryQuery = z.infer<typeof chatHistorySchema>
 export interface RunPage { runs: RunRecord[]; next: string | null }
 export type ChatCommand = z.infer<typeof chatCommandSchema>
 export type ChatResult = { kind: 'entity' | 'session' | 'run' | 'preset'; id: string } | { kind: 'done' }
-export type ChatEvent = ({ type: 'progress'; sessionId: string; runId: string } & RunProgress) | { type: 'finished' | 'tools'; sessionId: string; runId: string } | { type: 'session.title'; sessionId: string }
+export type ChatEvent = ({ type: 'progress'; sessionId: string; runId: string } & RunProgress)
+  | { type: 'finished'; sessionId: string; runId: string; replySaved: boolean }
+  | { type: 'tools'; sessionId: string; runId: string }
+  | { type: 'tool.approval'; sessionId: string; runId: string; callId: string; pending: boolean }
+  | { type: 'session.title' | 'session.open'; sessionId: string }
 export interface ChatApi {
   processRegex: (request: RegexRequest) => Promise<RegexResult[]>
   importWorldBook: (name: string, bytes: ArrayBuffer) => Promise<WorldBook>

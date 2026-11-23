@@ -163,7 +163,7 @@ export function EntityEditor({ entity, state, save, close }: {
             change={setInstances} openCatalog={openCatalog} books={state.global.worldBooks} manageBooks={() => setManageBooks(true)}
             persona={state.global.personas.find((item) => item.id === state.global.defaultUserPersonaId)} mode="entity" />
         </div>
-        {view === 'catalog' && <ModulePicker items={instances} modules={state.modules} add={addModule} />}
+        {view === 'catalog' && <ModulePicker items={instances} modules={state.modules} hideExperimentalModules={state.global.hideExperimentalModules} add={addModule} />}
         <section className="module-editor-basic module-editor-tab-panel" role="tabpanel" id={`${editorId}-basic`} aria-labelledby={`${editorId}-basic-tab`} hidden={view !== 'basic'}>
           <div className="module-editor-identity">
             <div>

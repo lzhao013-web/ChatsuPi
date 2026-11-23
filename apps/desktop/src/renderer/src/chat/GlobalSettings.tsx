@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Boxes, Gauge, Image, Package } from 'lucide-react'
+import { Boxes, FlaskConical, Gauge, Image, MessageSquare, Package } from 'lucide-react'
 import type { GlobalAppearance, ThemeMode } from '@chatsupi/core/appearance'
 import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
 import type { GlobalConfiguration, RunBudget } from '@chatsupi/core/configuration'
@@ -14,11 +14,13 @@ import { ModuleSettings } from './settings/ModuleSettings'
 import { firstInvalidBudgetField, RunBudgetSettings } from './settings/RunBudgetSettings'
 import './settings-polish.css'
 
-export type SettingsPage = 'models' | 'budget' | 'appearance' | `module:${string}`
+export type SettingsPage = 'models' | 'chat' | 'budget' | 'appearance' | 'experimental' | `module:${string}`
 const applicationPages = [
   { id: 'models', label: '模型配置', description: '管理模型连接与生成配置，在会话中选择使用。', icon: Boxes },
+  { id: 'chat', label: '聊天', description: '设置消息发送方式、会话命名和系统通知。', icon: MessageSquare },
   { id: 'budget', label: '运行预算', description: '限制一次运行的总用量和单次操作时间，保存后仅影响新启动的运行。', icon: Gauge },
   { id: 'appearance', label: '外观', description: '设置配色主题、应用背景与全局阅读排版。', icon: Image },
+  { id: 'experimental', label: '实验性', description: '管理仍在试验中的功能。', icon: FlaskConical },
 ] as const
 
 export function GlobalSettings({ state, save, close, initialPage = 'models', showModelConnection, initialConnectionId }: {
@@ -45,8 +47,13 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
         || config.defaultModelProfileId !== state.global.defaultModelProfileId
         || Object.values(keys).some(Boolean)
     }
+    if (id === 'chat') return config.chatPreferences.sendShortcut !== state.global.chatPreferences.sendShortcut
+      || config.chatPreferences.autoSessionTitle !== state.global.chatPreferences.autoSessionTitle
+      || config.chatPreferences.notifyReplyCompleted !== state.global.chatPreferences.notifyReplyCompleted
+      || config.chatPreferences.notifyToolApproval !== state.global.chatPreferences.notifyToolApproval
     if (id === 'budget') return JSON.stringify(config.runBudget ?? null) !== JSON.stringify(state.global.runBudget ?? null)
     if (id === 'appearance') return JSON.stringify(config.appearance ?? null) !== JSON.stringify(state.global.appearance ?? null)
+    if (id === 'experimental') return config.hideExperimentalModules !== state.global.hideExperimentalModules
     if (id === page && independent) return moduleDirty
     if (modulePages.find((item) => item.id === id)?.editor === 'world-books') return JSON.stringify(config.worldBooks ?? []) !== JSON.stringify(state.global.worldBooks ?? [])
     if (modulePages.find((item) => item.id === id)?.editor === 'user-personas') {
@@ -123,6 +130,55 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
             <ProviderModels state={state} config={config} outputs={modelOutputs} keys={keys} changeKey={changeKey} save={save} act={act} showConnection={showModelConnection} initialConnectionId={initialConnectionId} />
             <p className="hint">默认选择只用于新会话。修改已引用的模型会影响后续请求，不改写历史消息和请求快照。被会话引用的模型不能直接删除。</p>
           </>}
+          {page === 'chat' && <>
+            <section className="settings-section" aria-label="输入">
+              <h4>输入</h4>
+              <label className="settings-default-selection w-full max-w-sm">发送键
+                <select value={config.chatPreferences.sendShortcut} onChange={(event) => setConfig({
+                  ...config, chatPreferences: { ...config.chatPreferences, sendShortcut: event.target.value as GlobalConfiguration['chatPreferences']['sendShortcut'] },
+                })}>
+                  <option value="enter">Enter 发送 · Shift+Enter 换行</option>
+                  <option value="modifier-enter">Ctrl/Cmd+Enter 发送 · Enter 换行</option>
+                </select>
+              </label>
+            </section>
+            <section className="settings-section" aria-label="会话">
+              <h4>会话</h4>
+              <div className="settings-switch-row">
+                <div>
+                  <label htmlFor="auto-session-title">自动生成会话标题</label>
+                  <p id="auto-session-title-description" className="settings-description">首条有正文的回复保存后，会额外调用当前模型生成标题。关闭后仍可在重命名窗口手动生成。</p>
+                </div>
+                <input id="auto-session-title" type="checkbox" role="switch" aria-describedby="auto-session-title-description"
+                  checked={config.chatPreferences.autoSessionTitle} onChange={(event) => setConfig({
+                    ...config, chatPreferences: { ...config.chatPreferences, autoSessionTitle: event.target.checked },
+                  })} />
+              </div>
+            </section>
+            <section className="settings-section" aria-label="通知">
+              <h4>通知</h4>
+              <div className="settings-switch-row">
+                <div>
+                  <label htmlFor="notify-reply-completed">后台回复完成</label>
+                  <p id="notify-reply-completed-description" className="settings-description">窗口不在前台时，回复完成后发送系统通知。通知不显示会话标题或正文。</p>
+                </div>
+                <input id="notify-reply-completed" type="checkbox" role="switch" aria-describedby="notify-reply-completed-description"
+                  checked={config.chatPreferences.notifyReplyCompleted} onChange={(event) => setConfig({
+                    ...config, chatPreferences: { ...config.chatPreferences, notifyReplyCompleted: event.target.checked },
+                  })} />
+              </div>
+              <div className="settings-switch-row">
+                <div>
+                  <label htmlFor="notify-tool-approval">等待工具授权</label>
+                  <p id="notify-tool-approval-description" className="settings-description">窗口不在前台时，提醒处理待授权的工具请求。请回到应用查看访问范围后再允许。</p>
+                </div>
+                <input id="notify-tool-approval" type="checkbox" role="switch" aria-describedby="notify-tool-approval-description"
+                  checked={config.chatPreferences.notifyToolApproval} onChange={(event) => setConfig({
+                    ...config, chatPreferences: { ...config.chatPreferences, notifyToolApproval: event.target.checked },
+                  })} />
+              </div>
+            </section>
+          </>}
           {page === 'budget' && <RunBudgetSettings config={config} change={setConfig} focusRequest={budgetFocus} />}
           {page === 'appearance' && (() => {
             const patchAppearance = (patch: Partial<GlobalAppearance>) => {
@@ -171,6 +227,14 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
               <ReadingTypographyEditor value={config.appearance?.typography} change={(typography) => patchAppearance({ typography })} />
             </>
           })()}
+          {page === 'experimental' && <div className="settings-switch-row">
+            <div>
+              <label htmlFor="hide-experimental-modules">隐藏实验性模块</label>
+              <p id="hide-experimental-modules-description" className="settings-description">只影响「添加模块」列表，已装配的模块仍可编辑和运行。</p>
+            </div>
+            <input id="hide-experimental-modules" type="checkbox" role="switch" aria-describedby="hide-experimental-modules-description"
+              checked={config.hideExperimentalModules} onChange={(event) => setConfig({ ...config, hideExperimentalModules: event.target.checked })} />
+          </div>}
           {modulePage && <ModuleSettings definition={modulePage} state={state} config={config} change={setConfig} save={save} act={act} markDirty={setModuleDirty} />}
         </div>
         <footer className="settings-footer">

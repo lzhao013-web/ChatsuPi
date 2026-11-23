@@ -123,7 +123,7 @@ export function BackgroundBlurSlider({ label, value, mode, change }: {
   const display = mode ? `${mode} · ${radius}` : radius
   return <label className="typography-range-field">
     <span className="typography-range-head"><span>{label}</span><output>{display}</output></span>
-    <input type="range" min={0} max={maxBackgroundBlur} step={1} value={Math.round(value)} aria-label={label} aria-valuetext={display}
+    <input type="range" min={0} max={maxBackgroundBlur} step={0.1} value={value} aria-label={label} aria-valuetext={display}
       onChange={(event) => change(event.currentTarget.valueAsNumber)} />
   </label>
 }

@@ -57,4 +57,5 @@ export interface ModuleDescriptor extends ModuleEditor {
   moduleId: string; name: string; version: string; configVersion: number; repeatable: boolean; toolModule: boolean
   defaultConfig: Record<string, unknown>
   globalSettings?: ModuleGlobalSettings
+  experimental?: true
 }

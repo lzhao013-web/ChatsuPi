@@ -7,12 +7,29 @@ import {
 
 function fixture() {
   const connectionId = randomUUID(), modelId = randomUUID(), personaId = randomUUID()
-  const global: GlobalConfiguration = { schemaVersion: 1, revision: 1, defaultModelProfileId: modelId, defaultUserPersonaId: personaId,
+  const global = globalConfigurationSchema.parse({ schemaVersion: 1, revision: 1, hideExperimentalModules: true, defaultModelProfileId: modelId, defaultUserPersonaId: personaId,
     connections: [{ id: connectionId, name: '测试连接', kind: 'openai-compatible', baseUrl: 'http://127.0.0.1:8080/v1', authMode: 'none' }],
-    models: [{ id: modelId, name: '配置 A', modelId: 'remote-model', connectionId, maxTokens: 256, temperature: null }], personas: [{ id: personaId, name: '用户 A', description: '背景' }] }
+    models: [{ id: modelId, name: '配置 A', modelId: 'remote-model', connectionId, maxTokens: 256, temperature: null }], personas: [{ id: personaId, name: '用户 A', description: '背景' }] })
   return { global, settings: { modelProfileId: modelId, userPersonaId: personaId, workspaceDirectory: null } }
 }
 describe('全局资源与会话引用契约', () => {
+  it('旧全局配置默认隐藏实验性模块，允许明确关闭', () => {
+    const { global } = fixture()
+    const legacy = { ...global, hideExperimentalModules: undefined }
+    expect(globalConfigurationSchema.parse(JSON.parse(JSON.stringify(legacy))).hideExperimentalModules).toBe(true)
+    expect(globalConfigurationSchema.parse({ ...global, hideExperimentalModules: false }).hideExperimentalModules).toBe(false)
+    expect(globalConfigurationSchema.safeParse({ ...global, hideExperimentalModules: 'false' }).success).toBe(false)
+  })
+  it('旧全局配置启用自动标题和回复通知，并保留显式关闭', () => {
+    const { global } = fixture()
+    expect(globalConfigurationSchema.parse({ ...global, chatPreferences: undefined }).chatPreferences)
+      .toEqual({ sendShortcut: 'enter', autoSessionTitle: true, notifyReplyCompleted: true, notifyToolApproval: true })
+    expect(globalConfigurationSchema.parse({ ...global, chatPreferences: { sendShortcut: 'modifier-enter', autoSessionTitle: false } }).chatPreferences)
+      .toEqual({ sendShortcut: 'modifier-enter', autoSessionTitle: false, notifyReplyCompleted: true, notifyToolApproval: true })
+    expect(globalConfigurationSchema.parse({ ...global, chatPreferences: { notifyReplyCompleted: false, notifyToolApproval: false } }).chatPreferences)
+      .toMatchObject({ notifyReplyCompleted: false, notifyToolApproval: false })
+    expect(globalConfigurationSchema.safeParse({ ...global, chatPreferences: { sendShortcut: 'shift-enter' } }).success).toBe(false)
+  })
   it('旧全局配置缺省预算即不限制，支持独立设置和清空预算', () => {
     const { global } = fixture()
     expect(globalConfigurationSchema.parse(global)).not.toHaveProperty('runBudget')

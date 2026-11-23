@@ -13,7 +13,7 @@ function fixture(execute: AgentTool['execute'], timeout?: number) {
   const resolved: ResolvedTool = { toolId: 'test', scope: async () => 'scope',
     tool: { name: 'test', label: 'test', description: 'test', parameters: { type: 'object', properties: {} }, execute },
     info: { enabled: true, issue: null, key: 'key', instanceId: 'instance', moduleId: 'module', moduleVersion: '1', configVersion: 1, toolId: 'test', name: 'test', label: 'test', description: 'test', parameters: {} } }
-  const tools = new RunTools(store, 'session', 'run', [resolved], () => {}, timeout)
+  const tools = new RunTools(store, 'session', 'run', [resolved], () => {}, () => {}, timeout)
   const executeCall = async (id: string, signal: AbortSignal) => {
     const message = assistant('准备调用工具')
     message.content.push({ type: 'toolCall', id, name: 'test', arguments: {} })

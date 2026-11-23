@@ -25,6 +25,8 @@ mac:
     - dmg
     - zip
   category: public.app-category.productivity
+  extendInfo:
+    NSUserNotificationAlertStyle: alert
 linux:
   target:
     - AppImage

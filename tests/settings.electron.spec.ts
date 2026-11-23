@@ -6,6 +6,7 @@ import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
 import { configureModel } from './fixtures/global-config'
 import { captureWindow } from './fixtures/capture-window'
 import { openSession } from './fixtures/session-navigation'
+import { openEntitySettings } from './fixtures/entity-actions'
 
 let app: ElectronApplication, page: Page, profile: string
 const load = (id: string | null = null): Promise<ChatState> => page.evaluate((id) => window.chatsupiChat.load(id), id)
@@ -32,13 +33,13 @@ test('设置按应用与模块组织，没有实体也可配置模块，宽窄�
   const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
   const application = settings.getByRole('group', { name: '应用设置', exact: true })
   const modules = settings.getByRole('group', { name: '模块设置', exact: true })
-  await expect(application.getByRole('button')).toHaveText(['模型配置', '运行预算', '外观'])
+  await expect(application.getByRole('button')).toHaveText(['模型配置', '聊天', '运行预算', '外观', '实验性'])
   await expect(modules.getByRole('button')).toHaveText(['世界书库', '用户人设', '网络工具'])
   expect((await load()).entities).toHaveLength(0)
   for (const [width, height] of [[1280, 840], [480, 640]]) {
     await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(size.width, size.height), { width, height })
     await page.setViewportSize({ width, height })
-    for (const name of ['模型配置', '世界书库', '用户人设', '网络工具', '运行预算', '外观']) {
+    for (const name of ['模型配置', '世界书库', '用户人设', '网络工具', '聊天', '运行预算', '外观', '实验性']) {
       const trigger = settings.getByRole('button', { name, exact: true })
       await trigger.focus(); await trigger.press('Enter')
       await expect(trigger).toHaveAttribute('aria-current', 'page')
@@ -46,8 +47,73 @@ test('设置按应用与模块组织，没有实体也可配置模块，宽窄�
       expect(await settings.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
       await expect(settings.getByRole('button', { name: name === '网络工具' ? '关闭' : '保存全局设置', exact: true })).toBeInViewport()
       await captureWindow(app, test.info().outputPath(`settings-${name}-${width}.png`))
+      if (name === '聊天') {
+        const notification = settings.getByRole('switch', { name: '后台回复完成', exact: true })
+        await notification.scrollIntoViewIfNeeded()
+        await expect(notification).toBeInViewport({ ratio: 1 })
+        await expect(notification).toBeChecked()
+        await captureWindow(app, test.info().outputPath(`settings-chat-notifications-${width}.png`))
+      }
     }
   }
+})
+
+test('实验性模块默认不在添加列表，保存偏好后可添加，再隐藏仍可编辑', async () => {
+  const entity = '实验模块测试实体'
+  await command({ type: 'entity.create', name: entity, presetId: 'assistant' })
+  await page.reload()
+  const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
+  const experimentalPage = settings.getByRole('button', { name: '实验性', exact: true })
+  const hide = settings.getByRole('switch', { name: '隐藏实验性模块', exact: true })
+  const openExperimentalPage = async () => {
+    await page.getByRole('button', { name: '全局设置', exact: true }).click()
+    await experimentalPage.click()
+  }
+  const openPresetPicker = async () => {
+    await page.getByRole('button', { name: '预设库', exact: true }).click()
+    await page.getByRole('button', { name: '新建空白预设', exact: true }).click()
+    await page.getByRole('tab', { name: '模块装配', exact: true }).click()
+    await page.getByRole('button', { name: '添加模块', exact: true }).click()
+  }
+  const picker = page.getByRole('dialog', { name: '添加模块', exact: true })
+  const search = picker.getByRole('searchbox', { name: '搜索模块', exact: true })
+  const addCarrier = picker.getByRole('button', { name: '添加工具正文传输（实验）', exact: true })
+
+  await openPresetPicker()
+  await picker.getByRole('button', { name: '工具', exact: true }).click()
+  await expect(picker.getByRole('button', { name: '添加文件工具', exact: true })).toBeVisible()
+  await search.fill('output-carrier')
+  await expect(addCarrier).toHaveCount(0)
+  await page.reload()
+
+  await openExperimentalPage()
+  await expect(hide).toBeChecked()
+  await hide.press('Space')
+  await expect(hide).not.toBeChecked()
+  await expect(experimentalPage).toHaveAttribute('title', '实验性（有未保存修改）')
+  expect((await load()).global.hideExperimentalModules).toBe(true)
+  await settings.getByRole('button', { name: '保存全局设置', exact: true }).click()
+  await expect(settings).toHaveCount(0)
+  await page.reload()
+  await openPresetPicker()
+  await search.fill('output-carrier')
+  await expect(addCarrier).toBeVisible()
+  await page.reload()
+
+  await openEntitySettings(page, entity)
+  await page.getByRole('button', { name: '添加模块', exact: true }).click()
+  await addCarrier.click()
+  await page.getByRole('button', { name: '保存实体', exact: true }).click()
+  await openExperimentalPage()
+  await expect(hide).not.toBeChecked()
+  await hide.click()
+  await settings.getByRole('button', { name: '保存全局设置', exact: true }).click()
+  await expect(settings).toHaveCount(0)
+  await openEntitySettings(page, entity)
+  await expect(page.getByRole('button', { name: '配置工具正文传输（实验）', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '添加模块', exact: true }).click()
+  await search.fill('output-carrier')
+  await expect(addCarrier).toHaveCount(0)
 })
 
 test('模块人设与应用设置共享普通草稿，切换不丢失，默认选择只影响新会话', async () => {

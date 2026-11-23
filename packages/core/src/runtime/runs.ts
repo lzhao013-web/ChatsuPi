@@ -97,7 +97,10 @@ export class RunService {
       }, replyId, afterMessageId)
     })
     const controller = new AbortController()
-    const runTools = new RunTools(toolStore, session.id, runId, resolvedTools, () => this.emit({ type: 'tools', sessionId: session.id, runId }), global.runBudget?.toolMilliseconds)
+    const runTools = new RunTools(toolStore, session.id, runId, resolvedTools,
+      () => this.emit({ type: 'tools', sessionId: session.id, runId }),
+      (callId, pending) => this.emit({ type: 'tool.approval', sessionId: session.id, runId, callId, pending }),
+      global.runBudget?.toolMilliseconds)
     const state: ActiveRun = {
       ...operation, regexRules, runId, replyId, sessionId: session.id, userMessageId: user?.id ?? null, text: '', thinking: '', phase: 'waiting', sequence: 0,
       worldBooks: describeWorldBookActivity(compiled, session, global.worldBooks ?? [], null),
@@ -177,8 +180,9 @@ export class RunService {
           this.store.finishRun(runId, result.status, savedRunText, result.status === 'failed' ? result.error === 'limit' ? formatRunLimit(result.limit) : failures[result.error] : null, answerId)
         })
         this.active.delete(session.id)
-        this.emit({ type: 'finished', sessionId: session.id, runId })
-        if (result.status === 'succeeded' && result.text.trim()) this.onReplySaved(session.id)
+        const replySaved = result.status === 'succeeded' && !!result.text.trim()
+        this.emit({ type: 'finished', sessionId: session.id, runId, replySaved })
+        if (replySaved) this.onReplySaved(session.id)
       } finally {
         runTools.settle()
         this.active.delete(session.id)

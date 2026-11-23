@@ -1361,6 +1361,171 @@ test('输入区主按钮按正文和空白切换，点击与回车一致且生�
   expect(JSON.stringify(requests)).not.toContain('运行中的草稿')
 })
 
+test('发送键保存后立即生效，Enter 换行，组合键提交且不打断输入法选词', async () => {
+  const { session: a } = await setupAssistant()
+  await page.reload(); await openSession(page, '会话 A')
+  const draft = page.getByRole('textbox', { name: '输入消息' })
+  await draft.fill('第一行')
+  await page.getByRole('button', { name: '全局设置', exact: true }).click()
+  const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
+  const chat = settings.getByRole('button', { name: '聊天', exact: true })
+  await chat.click()
+  const shortcut = settings.getByRole('combobox', { name: '发送键', exact: true })
+  await expect(shortcut).toHaveValue('enter')
+  await shortcut.selectOption('modifier-enter')
+  await settings.getByRole('button', { name: '运行预算', exact: true }).click()
+  await expect(chat).toHaveAttribute('title', '聊天（有未保存修改）')
+  expect((await load()).global.chatPreferences.sendShortcut).toBe('enter')
+  await settings.getByRole('button', { name: '保存全局设置', exact: true }).click()
+  await expect(settings).toHaveCount(0)
+  const hint = 'Ctrl/Cmd+Enter 提交，Enter 换行'
+  await expect(draft).toHaveAccessibleDescription(hint)
+  await expect(page.getByRole('button', { name: '发送', exact: true })).toHaveAttribute('title', hint)
+  await draft.press('Enter')
+  await expect(draft).toHaveValue('第一行\n')
+  await draft.fill('第一行\n第二行')
+  await draft.dispatchEvent('compositionstart')
+  await draft.press('ControlOrMeta+Enter')
+  await draft.dispatchEvent('compositionend')
+  expect((await load(a.id)).runs).toHaveLength(0)
+  await draft.press('ControlOrMeta+Enter')
+  await expect(page.getByTestId('chat-message')).toHaveCount(2)
+  await expect(draft).toHaveValue('')
+  expect((await session(a.id)).messages[0].text).toBe('第一行\n第二行')
+  expect(requests).toHaveLength(1)
+  await page.reload(); await openSession(page, '会话 A')
+  await expect(draft).toHaveAccessibleDescription(hint)
+})
+
+interface NotificationProbe {
+  notifications: (Electron.NotificationConstructorOptions & NodeJS.EventEmitter)[]
+  visible: boolean; focused: boolean; minimized: boolean; supported: boolean
+  focusCalls: number; restoreCalls: number
+}
+
+async function stubReplyNotifications() {
+  await app.evaluate(({ app, BrowserWindow }) => {
+    const { EventEmitter } = process.getBuiltinModule('node:events')!
+    const window = BrowserWindow.getAllWindows()[0]
+    const probe: NotificationProbe = { notifications: [], visible: true, focused: false, minimized: false, supported: true, focusCalls: 0, restoreCalls: 0 }
+    Object.assign(app, { notificationProbe: probe })
+    Object.assign(app, { chatsupiTestNotificationBackend: {
+      isSupported: () => probe.supported,
+      create: (options: Electron.NotificationConstructorOptions) => {
+        const notification = Object.assign(new EventEmitter(), options)
+        return Object.assign(notification, { show: () => probe.notifications.push(notification) })
+      },
+    } })
+    Object.assign(window, {
+      isVisible: () => probe.visible, isFocused: () => probe.focused, isMinimized: () => probe.minimized,
+      restore: () => { probe.restoreCalls++; probe.minimized = false }, focus: () => { probe.focusCalls++ },
+    })
+  })
+}
+const notificationState = () => app.evaluate(({ app }) => {
+  const { notifications, focusCalls, restoreCalls } = (app as typeof app & { notificationProbe: NotificationProbe }).notificationProbe
+  return { focusCalls, restoreCalls, toasts: notifications.map(({ title, body }) => ({ title, body })) }
+})
+const patchNotificationProbe = (patch: Partial<Pick<NotificationProbe, 'visible' | 'focused' | 'minimized' | 'supported'>>) => app.evaluate(({ app }, patch) => {
+  Object.assign((app as typeof app & { notificationProbe: NotificationProbe }).notificationProbe, patch)
+}, patch)
+const clickNotification = (index: number) => app.evaluate(({ app }, index) => {
+  const { notifications } = (app as typeof app & { notificationProbe: NotificationProbe }).notificationProbe
+  notifications[index].emit('click')
+}, index)
+
+test('后台桌面测试不会探测原生通知支持或写入系统快捷方式', async () => {
+  const { session: a } = await setupAssistant()
+  await app.evaluate(({ app, BrowserWindow, Notification }) => {
+    Object.assign(BrowserWindow.getAllWindows()[0], { isVisible: () => true, isFocused: () => false })
+    const probe = { calls: 0 }
+    Object.assign(app, { nativeNotificationProbe: probe })
+    Notification.isSupported = () => { probe.calls++; return false }
+  })
+  expect((await sendAndWait(a.id, '后台完成')).runs[0].status).toBe('succeeded')
+  expect(await app.evaluate(({ app }) => (app as typeof app & { nativeNotificationProbe: { calls: number } }).nativeNotificationProbe.calls)).toBe(0)
+})
+
+test('后台回复通知默认开启，仅在后台成功保存正文时发出，关闭后重启仍保持关闭', async () => {
+  const { session: a } = await setupAssistant()
+  await page.reload(); await openSession(page, '会话 A')
+  await stubReplyNotifications()
+  await patchNotificationProbe({ focused: true })
+  await sendAndWait(a.id, '前台不提醒')
+  expect((await notificationState()).toasts).toEqual([])
+
+  await patchNotificationProbe({ focused: false })
+  mode = 'failure'
+  expect((await sendAndWait(a.id, '失败不提醒')).runs[0].status).toBe('failed')
+  mode = 'hold'
+  const cancelled = await startRun(a.id, { type: 'send', text: '取消不提醒' })
+  await expect.poll(() => held.size).toBe(1)
+  await command({ type: 'stop', sessionId: a.id, runId: cancelled })
+  expect((await waitRun(a.id, cancelled)).runs[0].status).toBe('cancelled')
+  mode = 'success'; replyText = '   '
+  await sendAndWait(a.id, '没有正文不提醒')
+  expect((await notificationState()).toasts).toEqual([])
+
+  replyText = '只保存在会话中的正文'
+  await command({ type: 'session.generate-title', sessionId: a.id })
+  expect((await notificationState()).toasts).toEqual([])
+  await patchNotificationProbe({ supported: false })
+  expect((await sendAndWait(a.id, '系统不支持通知')).runs[0].status).toBe('succeeded')
+  expect((await notificationState()).toasts).toEqual([])
+  await patchNotificationProbe({ supported: true })
+  expect((await sendAndWait(a.id, '后台成功回复')).session?.messages.at(-1)?.text).toBe(replyText)
+  expect(await notificationState()).toEqual({ focusCalls: 0, restoreCalls: 0, toasts: [{ title: 'ChatsuPi', body: '回复已完成' }] })
+
+  await page.getByRole('button', { name: '全局设置', exact: true }).click()
+  const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
+  const chat = settings.getByRole('button', { name: '聊天', exact: true })
+  await chat.click()
+  const toggle = settings.getByRole('switch', { name: '后台回复完成', exact: true })
+  await expect(toggle).toBeChecked()
+  await toggle.uncheck()
+  await expect(chat).toHaveAttribute('title', '聊天（有未保存修改）')
+  await settings.getByRole('button', { name: '保存全局设置', exact: true }).click()
+  await expect(settings).toHaveCount(0)
+  await app.close(); await launch(); await stubReplyNotifications()
+  expect((await load()).global.chatPreferences.notifyReplyCompleted).toBe(false)
+  await sendAndWait(a.id, '关闭后不提醒')
+  expect((await notificationState()).toasts).toEqual([])
+})
+
+test('点击后台回复通知可恢复窗口并切到对应会话，保留草稿，目标删除后只唤回窗口', async () => {
+  const { entity, session: a } = await setupAssistant()
+  await command({ type: 'session.create', entityId: entity.id, title: '会话 B' })
+  await page.reload(); await openSession(page, '会话 B')
+  const draft = page.getByRole('textbox', { name: '输入消息' })
+  await draft.fill('会话 B 的草稿')
+  await stubReplyNotifications()
+  await patchNotificationProbe({ visible: false, minimized: true })
+  await sendAndWait(a.id, '最小化时完成')
+  expect((await notificationState()).toasts).toHaveLength(1)
+
+  await page.getByRole('button', { name: '全局设置', exact: true }).click()
+  await clickNotification(0)
+  expect(await notificationState()).toMatchObject({ focusCalls: 1, restoreCalls: 1 })
+  const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
+  await expect(settings).toBeVisible()
+  await settings.getByRole('button', { name: '取消', exact: true }).click()
+  await expect(page.getByRole('heading', { name: '会话 A', exact: true })).toBeVisible()
+  await openSession(page, '会话 B')
+  await expect(draft).toHaveValue('会话 B 的草稿')
+
+  await patchNotificationProbe({ visible: true })
+  await sendAndWait(a.id, '删除前保存一条新回复')
+  expect((await notificationState()).toasts).toHaveLength(2)
+  await page.getByRole('button', { name: '会话 A', exact: true }).hover()
+  await page.getByRole('button', { name: '删除会话会话 A', exact: true }).click()
+  await page.getByRole('alertdialog', { name: '删除会话？' }).getByRole('button', { name: '删除会话', exact: true }).click()
+  await expect(page.getByRole('button', { name: '会话 A', exact: true })).toHaveCount(0)
+  await clickNotification(1)
+  expect(await notificationState()).toMatchObject({ focusCalls: 2, restoreCalls: 1 })
+  await expect(page.getByRole('heading', { name: '会话 B', exact: true })).toBeVisible()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+})
+
 test('发送前标尺按当前草稿重新解析资料位置，逐条来源不保存草稿', async () => {
   const { session: a } = await setupAssistant()
   const config = (await load()).global

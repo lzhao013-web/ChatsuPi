@@ -31,7 +31,7 @@ export type ReadingTypography = z.infer<typeof readingTypographySchema>
 
 export const backgroundWashSchema = z.number().min(0).max(1)
 export const maxBackgroundBlur = 20
-const backgroundBlurSchema = z.number().int().min(0).max(maxBackgroundBlur)
+const backgroundBlurSchema = z.number().min(0).max(maxBackgroundBlur)
 
 export const entityAppearanceSchema = z.object({
   avatar: imageAssetIdSchema.nullable(),

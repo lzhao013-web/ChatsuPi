@@ -13,13 +13,14 @@ export function searchModules(modules: ModuleDescriptor[], query: string): Modul
 
 const categories = [['all', '全部'], ['content', '内容'], ['tools', '工具']] as const
 
-export function ModulePicker({ items, modules, add }: {
-  items: { moduleId: string }[]; modules: ModuleDescriptor[]; add: (module: ModuleDescriptor) => void
+export function ModulePicker({ items, modules, hideExperimentalModules, add }: {
+  items: { moduleId: string }[]; modules: ModuleDescriptor[]; hideExperimentalModules: boolean; add: (module: ModuleDescriptor) => void
 }) {
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState<(typeof categories)[number][0]>('all')
   const search = useRef<HTMLInputElement>(null), results = useRef<HTMLDivElement>(null)
-  const visible = searchModules(modules, query).filter((module) => category === 'all' || module.category === category)
+  const visible = searchModules(modules, query).filter((module) =>
+    (!hideExperimentalModules || !module.experimental) && (category === 'all' || module.category === category))
   const counts = new Map<string, number>()
   for (const { moduleId } of items) counts.set(moduleId, (counts.get(moduleId) ?? 0) + 1)
   useLayoutEffect(() => { search.current?.focus() }, [])

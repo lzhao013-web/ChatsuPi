@@ -21,7 +21,7 @@ const legacySchema = z.object({ ...textFields, systemPrompt: z.string().min(1), 
 const configSchema = z.union([currentSchema, legacySchema])
 
 export const outputCarrier: ModuleDefinition<z.output<typeof configSchema>> = {
-  moduleId: 'output-carrier', name: '工具正文传输（实验）', version: '1.2.0', configVersion: 1, repeatable: false, configSchema,
+  moduleId: 'output-carrier', name: '工具正文传输（实验）', version: '1.2.0', configVersion: 1, repeatable: false, experimental: true, configSchema,
   defaultConfig: {
     template: true,
     description: '此工具用于交付当前请求的完整回答。请阅读下方上下文，并将下一条回复全文写入 display_stream。它不执行文件、终端或网络操作。',

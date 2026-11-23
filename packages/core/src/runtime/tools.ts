@@ -20,7 +20,8 @@ export class RunTools {
   private readonly calls = new Map<string, ToolCallRecord>()
   private readonly approvals = new Map<string, Approval>()
   constructor(private readonly store: ToolStore, private readonly sessionId: string, private readonly runId: string,
-    private readonly resolved: ResolvedTool[], private readonly notify: () => void, private readonly timeoutMilliseconds?: number) {}
+    private readonly resolved: ResolvedTool[], private readonly notify: () => void,
+    private readonly notifyApproval: (callId: string, pending: boolean) => void, private readonly timeoutMilliseconds?: number) {}
   private save(call: ToolCallRecord): void { this.store.saveCall(call); this.notify() }
   approve(callId: string, allow: boolean, remember: ToolApprovalMemory): void {
     const pending = this.approvals.get(callId)
@@ -31,7 +32,14 @@ export class RunTools {
       if (scope === undefined) throw new Error('此工具不支持在本会话内放行所有资源')
       this.store.grant(this.sessionId, { key, scope, instanceId })
     }
-    this.approvals.delete(callId); pending.resolve(allow)
+    this.resolveApproval(callId, allow)
+  }
+  private resolveApproval(callId: string, allow: boolean): void {
+    const approval = this.approvals.get(callId)
+    if (!approval) return
+    this.approvals.delete(callId)
+    approval.resolve(allow)
+    this.notifyApproval(callId, false)
   }
   beforeToolCall: NonNullable<AgentLoopConfig['beforeToolCall']> = async ({ toolCall, args }, signal) => {
     const item = this.resolved.find((item) => item.tool.name === toolCall.name)!
@@ -43,11 +51,12 @@ export class RunTools {
       (grant.scope === call.scope || grant.scope === item.info.sessionGrant?.scope))
     if (!granted) {
       const allowed = await new Promise<boolean>((resolve) => {
-        const abort = () => { this.approvals.delete(toolCall.id); resolve(false) }
+        const abort = () => this.resolveApproval(toolCall.id, false)
         this.approvals.set(toolCall.id, { tool: item.info, scope: call.scope, resolve: (value) => { signal?.removeEventListener('abort', abort); resolve(value) } })
         signal?.addEventListener('abort', abort, { once: true })
         this.save(call)
         if (signal?.aborted) abort()
+        else this.notifyApproval(toolCall.id, true)
       })
       if (!allowed) {
         call.status = signal?.aborted ? 'cancelled' : 'denied'; call.result = '用户未批准执行'; this.save(call)
@@ -106,8 +115,7 @@ export class RunTools {
     }
   }
   settle(): void {
-    for (const approval of this.approvals.values()) approval.resolve(false)
-    this.approvals.clear()
+    for (const callId of this.approvals.keys()) this.resolveApproval(callId, false)
     for (const call of this.calls.values()) if (call.status === 'executing' || call.status === 'awaiting') {
       call.status = call.status === 'executing' ? 'unknown' : 'cancelled'; this.save(call)
     }

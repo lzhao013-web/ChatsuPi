@@ -39,7 +39,7 @@ export interface OutputCarrierDefinition {
 interface ModuleOutput { contributions: Contribution[]; variables: VariableContribution[] }
 export interface ModuleDefinition<T extends Record<string, unknown>> {
   moduleId: string; name: string; version: string; configVersion: number; repeatable: boolean
-  configSchema: z.ZodType<T>; defaultConfig: T; editor: ModuleEditor; globalSettings?: ModuleGlobalSettings
+  configSchema: z.ZodType<T>; defaultConfig: T; editor: ModuleEditor; globalSettings?: ModuleGlobalSettings; experimental?: true
   contributeContext: (config: T, scope: ModuleSessionScope) => Contribution[]
   contributeVariables?: (config: T, scope: ModuleSessionScope) => VariableContribution[]
   contributeInitialMessages?: (config: T) => InitialMessage[]
@@ -66,6 +66,7 @@ export class ModuleRegistry {
     this.definitions.set(definition.moduleId, {
       ...structuredClone(definition.editor), defaultConfig: structuredClone(defaultConfig),
       ...(definition.globalSettings ? { globalSettings: structuredClone(definition.globalSettings) } : {}),
+      ...(definition.experimental ? { experimental: true } : {}),
       toolModule: definition.contributeTools !== undefined || definition.contributeOutputCarrier !== undefined,
       moduleId: definition.moduleId, name: definition.name, version: definition.version,
       configVersion: definition.configVersion, repeatable: definition.repeatable,
@@ -85,8 +86,8 @@ export class ModuleRegistry {
   }
 
   list(): ModuleDescriptor[] {
-    return [...this.definitions.values()].map(({ moduleId, name, version, configVersion, repeatable, toolModule, defaultConfig, description, category, fields, hints, variables, globalSettings }) =>
-      structuredClone({ moduleId, name, version, configVersion, repeatable, toolModule, defaultConfig, description, category, fields, hints, variables, ...(globalSettings ? { globalSettings } : {}) }))
+    return [...this.definitions.values()].map(({ moduleId, name, version, configVersion, repeatable, toolModule, defaultConfig, description, category, fields, hints, variables, globalSettings, experimental }) =>
+      structuredClone({ moduleId, name, version, configVersion, repeatable, toolModule, defaultConfig, description, category, fields, hints, variables, ...(globalSettings ? { globalSettings } : {}), ...(experimental ? { experimental } : {}) }))
   }
 
   /** 为编辑器展开已知配置的兼容格式。无效或缺失模块原样保留，问题仍由 issues 展示。 */
