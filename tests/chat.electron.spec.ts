@@ -38,7 +38,7 @@ async function setupAssistant(): Promise<{ entity: Entity; session: Session }> {
   const result = await command({ type: 'entity.create', presetId: 'assistant', name: '技术助手' })
   if (result.kind !== 'entity') throw new Error('没有实体')
   let entity = (await load()).entities.find((item) => item.id === result.id)!
-  entity.instances[0].config = { text: 'RULE_ONE' }; entity.instances[1].config = { text: 'REFERENCE_A' }
+  entity.instances[0].config.text = 'RULE_ONE'; entity.instances[1].config.text = 'REFERENCE_A'
   entity.instances.push({ instanceId: randomUUID(), moduleId: 'text-reference', name: '术语说明', configVersion: 1, config: { text: 'REFERENCE_B' }, enabled: true })
   await command({ type: 'entity.save', ...entity, confirmedRemovedIds: [], confirmedSessionIds: [] })
   entity = (await load()).entities.find((item) => item.id === entity.id)!
@@ -117,6 +117,8 @@ test('自动化默认隐藏窗口且不抢焦点', async () => {
 })
 
 test('完整界面：创建助手、多资料、模型设置、发送和编辑消息', async () => {
+  const { global } = await load()
+  await command({ type: 'global.save', config: { ...global, chatPreferences: { ...global.chatPreferences, autoSessionTitle: false } } })
   await page.getByRole('button', { name: '创建第一个实体' }).click()
   await page.locator('[role="radio"][data-preset-id="assistant"]').click()
   await page.getByLabel('实体名称').fill('界面验收助手')
@@ -124,13 +126,13 @@ test('完整界面：创建助手、多资料、模型设置、发送和编辑�
   await openEntitySettings(page)
   const instances = page.getByTestId('module-instance')
   await instances.nth(0).getByRole('button', { name: /^配置/ }).click()
-  await page.getByRole('textbox', { name: '指令正文' }).fill('RULE_UI')
+  await page.getByRole('textbox', { name: '正文' }).fill('RULE_UI')
   await instances.nth(1).getByRole('button', { name: /^配置/ }).click()
-  await page.getByRole('textbox', { name: '资料正文' }).fill('REFERENCE_UI_A')
+  await page.getByRole('textbox', { name: '正文' }).fill('REFERENCE_UI_A')
   await page.getByRole('button', { name: '添加模块', exact: true }).click()
   await page.getByRole('button', { name: '添加文本资料' }).click()
   await page.getByRole('textbox', { name: '实例名称' }).fill('第二份资料')
-  await page.getByRole('textbox', { name: '资料正文' }).fill('REFERENCE_UI_B')
+  await page.getByRole('textbox', { name: '正文' }).fill('REFERENCE_UI_B')
   await page.getByRole('button', { name: '保存实体', exact: true }).click()
   const selectedSession = (await load()).sessions[0].id
   await configureModel(page, connection(), selectedSession)
@@ -664,7 +666,7 @@ test('模块覆盖、重命名调序、空覆盖、默认值及会话隔离', as
   if (created.kind !== 'session') throw new Error('创建失败')
   const aEntry = a.context.entries[1] as ModuleEntry
   await command({ type: 'entry.save', sessionId: a.id, version: a.version, entryId: aEntry.id, override: 'ONLY_SESSION_A', enabled: true, mode: aEntry.mode })
-  entity.instances[1].config = { text: 'NEW_DEFAULT_A' }; entity.instances[1].name = '重命名资料'; entity.instances.reverse()
+  entity.instances[1].config.text = 'NEW_DEFAULT_A'; entity.instances[1].name = '重命名资料'; entity.instances.reverse()
   await command({ type: 'entity.save', ...entity, confirmedRemovedIds: [], confirmedSessionIds: [] })
   expect(JSON.stringify((await load(a.id)).preview)).toContain('ONLY_SESSION_A')
   expect(JSON.stringify((await load(created.id)).preview)).toContain('NEW_DEFAULT_A')
@@ -694,7 +696,7 @@ test('后加实例未纳入、显式纳入及移除只清理自身引用', async
   const originalEntry = a.context.entries[1] as ModuleEntry
   await command({ type: 'entry.save', sessionId: a.id, version: a.version, entryId: originalEntry.id, override: 'REMOVED_OVERRIDE', enabled: true, mode: originalEntry.mode })
   await sendAndWait(a.id, '保存旧快照'); const old = (await load(a.id)).runs[0]
-  const extra = { ...entity.instances[1], instanceId: randomUUID(), name: '后加资料', config: { text: 'LATER_REFERENCE' } }
+  const extra = { ...entity.instances[1], instanceId: randomUUID(), name: '后加资料', config: { ...entity.instances[1].config, text: 'LATER_REFERENCE' } }
   entity.instances.push(extra)
   await command({ type: 'entity.save', ...entity, confirmedRemovedIds: [], confirmedSessionIds: [] })
   expect(JSON.stringify((await load(a.id)).preview)).not.toContain('LATER_REFERENCE')
@@ -712,7 +714,7 @@ test('后加实例未纳入、显式纳入及移除只清理自身引用', async
   expect(JSON.stringify((await load(a.id)).preview)).toContain('LATER_REFERENCE')
   expect((await load(a.id)).runs.find((run) => run.id === old.id)).toEqual(old)
   const changed = (await load()).entities[0]
-  const replacement = { ...extra, instanceId: randomUUID(), name: '重新添加的同类资料', config: { text: 'REPLACEMENT_REFERENCE' } }
+  const replacement = { ...extra, instanceId: randomUUID(), name: '重新添加的同类资料', config: { ...extra.config, text: 'REPLACEMENT_REFERENCE' } }
   changed.instances.push(replacement)
   await command({ type: 'entity.save', ...changed, confirmedRemovedIds: [], confirmedSessionIds: [] })
   current = await session(a.id)
@@ -787,7 +789,7 @@ test('界面覆盖与恢复默认保留独立启停状态', async () => {
   await page.reload()
   await page.getByRole('navigation').getByRole('button', { name: '技术助手', exact: true }).click()
   await page.getByRole('button', { name: '上下文', exact: true }).click()
-  const entry = page.getByTestId('context-entry').filter({ hasText: '项目约定 · 资料正文' })
+  const entry = page.getByTestId('context-entry').filter({ hasText: '项目约定 · 正文' })
   await entry.getByRole('button', { name: '编辑贡献' }).click()
   await page.getByLabel('覆盖正文（允许保存为空字符串）').check()
   await page.getByRole('textbox', { name: '贡献正文' }).fill('UI_OVERRIDE_A')
@@ -1317,7 +1319,7 @@ test('输入区主按钮按正文和空白切换，点击与回车一致且生�
   expect((await session(a.id)).messages.map((message) => message.author)).toEqual(['model'])
   expect((await load(a.id)).runs[0]).toMatchObject({ trigger: 'generate', status: 'succeeded' })
   expect(requests[0].body.messages.map((message) => message.content)).toEqual([
-    'RULE_ONE', '[历史内注入：项目约定 · 资料正文]\nREFERENCE_A\n[/历史内注入]', '[历史内注入：术语说明 · 资料正文]\nREFERENCE_B\n[/历史内注入]',
+    'RULE_ONE', '[历史内注入：项目约定 · 正文]\nREFERENCE_A\n[/历史内注入]', '[历史内注入：术语说明 · 资料正文]\nREFERENCE_B\n[/历史内注入]',
   ])
 
   await draft.fill('合并按钮问题')
@@ -1797,7 +1799,7 @@ test('系统区与同位置跨来源排序，恢复正文、位置、条目参�
   await command({ type: 'entry.move', sessionId: a.id, version: current.version, entryId: ownHistory.id, direction: 'up' })
   const sorted = await sendAndWait(a.id, '排序问题')
   expect(requests[0].body.messages[0].content).toBe('CUSTOM_RULE\n\nRULE_ONE')
-  expect(requests[0].body.messages.slice(1, 4).map((message) => message.content)).toEqual(['[历史内注入：项目约定 · 资料正文]\nREFERENCE_A\n[/历史内注入]', '[历史内注入：同位置资料]\nCUSTOM_REFERENCE\n[/历史内注入]', '[历史内注入：术语说明 · 资料正文]\nREFERENCE_B\n[/历史内注入]'])
+  expect(requests[0].body.messages.slice(1, 4).map((message) => message.content)).toEqual(['[历史内注入：项目约定 · 正文]\nREFERENCE_A\n[/历史内注入]', '[历史内注入：同位置资料]\nCUSTOM_REFERENCE\n[/历史内注入]', '[历史内注入：术语说明 · 资料正文]\nREFERENCE_B\n[/历史内注入]'])
   current = sorted.session!
   const aEntry = current.context.entries.find((entry) => entry.source.kind === 'module' && entry.source.instanceId === entity.instances[1].instanceId) as ModuleEntry
   await command({ type: 'entry.save', sessionId: a.id, version: current.version, entryId: aEntry.id, override: 'OVERRIDE', enabled: false, mode: { kind: 'system' } })
@@ -1837,7 +1839,7 @@ test('界面添加自定义指令与深度资料、切换系统用途和角色�
   await expect(page.getByLabel('回溯深度')).toHaveCount(0)
   await page.getByRole('button', { name: '保存自定义条目' }).click()
   await expect(note).not.toContainText('相对深度')
-  const contribution = page.getByTestId('context-entry').filter({ hasText: '项目约定 · 资料正文' })
+  const contribution = page.getByTestId('context-entry').filter({ hasText: '项目约定 · 正文' })
   await contribution.getByRole('button', { name: '编辑贡献' }).click()
   await page.getByLabel('覆盖正文（允许保存为空字符串）').check(); await page.getByRole('textbox', { name: '贡献正文', exact: true }).fill('UI_OVERRIDE')
   await page.getByLabel('历史位置').selectOption('after')
@@ -1858,7 +1860,7 @@ test('界面添加自定义指令与深度资料、切换系统用途和角色�
 
 test('后加模块纳入时选择位置，运行中更改自定义内容只影响下一次请求', async () => {
   const { entity, session: a } = await setupAssistant(); await sendAndWait(a.id, '位置问题')
-  const instance = { ...entity.instances[1], instanceId: randomUUID(), name: '后加定位资料', config: { text: 'LATER_POSITION' } }
+  const instance = { ...entity.instances[1], instanceId: randomUUID(), name: '后加定位资料', config: { ...entity.instances[1].config, text: 'LATER_POSITION' } }
   entity.instances.push(instance)
   await command({ type: 'entity.save', ...entity, confirmedRemovedIds: [], confirmedSessionIds: [] })
   await page.reload(); await page.getByRole('navigation').getByRole('button', { name: '技术助手', exact: true }).click()

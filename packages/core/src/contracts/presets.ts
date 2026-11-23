@@ -40,13 +40,15 @@ export const presetLibrarySchema = z.object({ schemaVersion: z.literal(1), revis
 })
 export type PresetLibrary = z.infer<typeof presetLibrarySchema>
 
-export type ModuleField = { key: string; label: string } & (
-  { kind: 'text' | 'textarea'; maxLength?: number; template: boolean | 'initial-message' } |
+export type ModuleField = { key: string; label: string; visibleWhen?: { field: string; values: string[] }[] } & (
+  { kind: 'text' | 'textarea'; maxLength?: number; template: boolean | 'initial-message' | { field: string } } |
   { kind: 'textarea-list'; itemLabel: string; addLabel: string; maxItems?: number; maxLength?: number; template: boolean | 'initial-message' } |
   { kind: 'boolean' } | { kind: 'select'; options: { value: string; label: string }[] } |
   { kind: 'world-book-picker' } | { kind: 'number'; min: number } | { kind: 'message-list' } | { kind: 'regex-rules' }
 )
+export interface ModuleStart { name: string; config: Record<string, unknown> }
 export interface ModuleEditor {
+  starts?: ModuleStart[]
   description: string; category: 'content' | 'tools'; fields: ModuleField[]; hints: string[]
   variables: { name: 'char' | 'user'; source: { kind: 'config'; field: string } | { kind: 'persona-name' } }[]
 }

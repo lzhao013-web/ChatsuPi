@@ -58,14 +58,14 @@ describe('全局预设模板', () => {
 describe('模块目录契约', () => {
   it('模块拥有唯一默认配置和可序列化表单描述，列表改动不改变注册内容', () => {
     const modules = registry(), first = modules.list()
-    expect(first).toHaveLength(10)
+    expect(first).toHaveLength(8)
     for (const item of first) {
       expect(Object.keys(item.defaultConfig).sort()).toEqual(item.fields.map((field) => field.key).sort())
       expect(JSON.parse(JSON.stringify(item))).toEqual(item)
       modules.validate([{ instanceId: randomUUID(), moduleId: item.moduleId, name: item.name, enabled: true, configVersion: item.configVersion, config: item.defaultConfig }])
     }
     first[0].defaultConfig.text = '不能修改注册默认值'; first[0].fields[0].label = '不能修改声明'
-    expect(modules.list()[0].defaultConfig.text).toBe(''); expect(modules.list()[0].fields[0].label).toBe('指令正文')
+    expect(modules.list()[0].defaultConfig.text).toBe(''); expect(modules.list()[0].fields[0].label).toBe('正文')
   })
   it('全局设置由模块声明，独立于实体装配，目录返回独立副本', () => {
     const modules = registry(), descriptors = modules.list()

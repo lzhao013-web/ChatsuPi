@@ -6,6 +6,7 @@ import { ConfigFiles } from '@chatsupi/core/config-files'
 import { migrateConfiguration } from '@chatsupi/core/migrate-configuration'
 import type { StoragePaths } from '@chatsupi/core/paths'
 import type { ModelSettings } from '@chatsupi/core/model'
+import { migrateContextText } from '@chatsupi/modules'
 import { Credentials } from './credentials'
 import { ProbeStore } from './store'
 
@@ -33,7 +34,7 @@ export async function openStorage(paths: StoragePaths, initial: ModelSettings) {
         })() } finally { archive.close() }
       }
     }
-    const configs = new ConfigFiles(paths.config, db)
+    const configs = new ConfigFiles(paths.config, db, migrateContextText)
     migrateConfiguration(db, configs, initial)
     const credentials = new Credentials(vault)
     credentials.importLegacy(db, configs.global().connections)

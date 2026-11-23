@@ -7,6 +7,7 @@ import type { WorldBook } from '@chatsupi/core/world-books'
 import { WorldBookPicker } from './WorldBookPicker'
 import { TemplateExpansion, TemplatePreview } from './TemplatePreview'
 import { MessageListField } from './MessageListField'
+import { effectiveTemplate } from './module-template-fields'
 import { RegexRulesField } from './RegexRulesField'
 
 export type ModuleFieldPreview = { kind: 'error'; message: string } | {
@@ -38,6 +39,7 @@ export function ModuleForm({ descriptor, config, change, bindings, enabled, fiel
     {!fieldPreviews && template && <TemplatePreview text={text} enabled={true} participates={enabled} bindings={bindings} />}
   </>
   return <>{descriptor.fields.map((field) => {
+    if (field.visibleWhen?.some(({ field, values }) => !values.includes(String(config[field])))) return null
     const value = config[field.key]
     if (field.kind === 'world-book-picker') return <div key={field.key} className="mt-3">
       <WorldBookPicker label={field.label} books={books} ids={Array.isArray(value) ? value as string[] : []} change={(ids) => change({ ...config, [field.key]: ids })} />
@@ -105,7 +107,7 @@ export function ModuleForm({ descriptor, config, change, bindings, enabled, fiel
     const textInput = { value: String(value), maxLength: field.maxLength, 'aria-invalid': preview?.kind === 'error' || undefined, 'aria-describedby': noticeId,
       onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => change({ ...config, [field.key]: event.target.value }) }
     return <div key={field.key} className="mt-3"><label>{field.label}{field.kind === 'text' ? <input {...textInput} /> : <textarea {...textInput} />}</label>
-      {renderPreview(preview, noticeId, String(value), field.template)}</div>
+      {renderPreview(preview, noticeId, String(value), effectiveTemplate(field.template, config))}</div>
   })}{descriptor.hints.map((hint) => <p className="hint mt-3" key={hint}>{hint}</p>)}</>
 }
 

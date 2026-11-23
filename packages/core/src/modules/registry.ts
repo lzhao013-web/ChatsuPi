@@ -65,6 +65,7 @@ export class ModuleRegistry {
 
   register<T extends Record<string, unknown>>(definition: ModuleDefinition<T>): void {
     if (this.definitions.has(definition.moduleId)) throw new Error(`模块重复注册：${definition.moduleId}`)
+    for (const start of definition.editor.starts ?? []) definition.configSchema.parse(start.config)
     const defaultConfig = definition.configSchema.parse(definition.defaultConfig)
     this.definitions.set(definition.moduleId, {
       ...structuredClone(definition.editor), defaultConfig: structuredClone(defaultConfig),
@@ -96,9 +97,9 @@ export class ModuleRegistry {
   }
 
   list(): ModuleDescriptor[] {
-    return [...this.definitions.values()].map(({ moduleId, name, version, configVersion, repeatable, hasContextEntries, hasTools, usesWorkspaceDirectory, resourceBinding, defaultConfig, description, category, fields, hints, variables, globalSettings, experimental }) =>
+    return [...this.definitions.values()].map(({ moduleId, name, version, configVersion, repeatable, hasContextEntries, hasTools, usesWorkspaceDirectory, resourceBinding, defaultConfig, description, category, fields, hints, variables, starts, globalSettings, experimental }) =>
       structuredClone({ moduleId, name, version, configVersion, repeatable, hasContextEntries, hasTools, defaultConfig, description, category, fields, hints, variables,
-        ...(usesWorkspaceDirectory ? { usesWorkspaceDirectory } : {}), ...(resourceBinding ? { resourceBinding } : {}),
+        ...(starts ? { starts } : {}), ...(usesWorkspaceDirectory ? { usesWorkspaceDirectory } : {}), ...(resourceBinding ? { resourceBinding } : {}),
         ...(globalSettings ? { globalSettings } : {}), ...(experimental ? { experimental } : {}) }))
   }
 

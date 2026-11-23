@@ -3,11 +3,11 @@ import { randomUUID } from 'node:crypto'
 import { ModuleRegistry } from '@chatsupi/core/modules'
 import { compileContext, entriesFor } from '@chatsupi/core/context'
 import type { Entity, ModuleEntry, ModuleInstance, Session } from '@chatsupi/core/chat-contracts'
-import { instructions, textReference } from './index'
+import { contextText, migrateContextText } from './index'
 
 function setup() {
-  const registry = new ModuleRegistry(); registry.register(instructions); registry.register(textReference)
-  const instance = (moduleId: string, name: string, text: string): ModuleInstance => ({ instanceId: randomUUID(), moduleId, name, config: { text }, configVersion: 1, enabled: true })
+  const registry = new ModuleRegistry(); registry.register(contextText)
+  const instance = (moduleId: string, name: string, text: string): ModuleInstance => migrateContextText({ instanceId: randomUUID(), moduleId, name, config: { text }, configVersion: 1, enabled: true })
   const entity: Entity = { id: randomUUID(), name: '技术助手', revision: 1, instances: [instance('instructions', '回答规则', '准确回答'), instance('text-reference', '项目约定', '资料 A'), instance('text-reference', '术语说明', '资料 B')] }
   const session: Session = { id: randomUUID(), entityId: entity.id, title: '会话', version: 1,
     settings: { modelProfileId: randomUUID(), userPersonaId: null, workspaceDirectory: null },
@@ -46,7 +46,7 @@ describe('真实内置模块组合', () => {
     const { registry, entity, session, compile } = setup()
     const other = structuredClone(session)
     ;(session.context.entries[1] as ModuleEntry).override = 'A 的覆盖'
-    entity.instances[1].config = { text: '新版默认' }
+    entity.instances[1].config.text = '新版默认'
     expect(compile().messages[1].content).toContain('A 的覆盖')
     expect(compileContext(entity, other, registry).messages[1].content).toContain('新版默认')
   })

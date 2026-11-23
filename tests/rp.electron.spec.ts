@@ -584,7 +584,7 @@ test('RP 界面创建、实体表单、名称覆盖、模板预览与独立恢�
   await page.getByLabel('使用会话名称覆盖').check(); await page.getByLabel('会话名称', { exact: true }).fill('阿星')
   await expect(page.getByRole('button', { name: '生成回复', exact: true })).toBeDisabled()
   await page.getByRole('button', { name: '保存名称绑定' }).click(); await expect(page.getByRole('dialog')).toHaveCount(0)
-  const instructions = page.getByTestId('context-entry').filter({ hasText: '表达规则 · 指令正文' })
+  const instructions = page.getByTestId('context-entry').filter({ hasText: '表达规则 · 正文' })
   await instructions.getByRole('button', { name: '编辑贡献', exact: true }).click()
   await page.getByLabel('覆盖正文（允许保存为空字符串）').check()
   await page.getByRole('textbox', { name: '贡献正文', exact: true }).fill('{{char}} 对 {{user}} 简短回答。')
@@ -631,7 +631,7 @@ test('上下文侧栏吸顶、分别恢复条、编辑对照、快捷变量插�
   await page.getByRole('button', { name: '上下文', exact: true }).click()
 
   const panel = page.getByRole('complementary', { name: '会话上下文', exact: true })
-  const instructions = panel.getByTestId('context-entry').filter({ hasText: '表达规则 · 指令正文' })
+  const instructions = panel.getByTestId('context-entry').filter({ hasText: '表达规则 · 正文' })
 
   // 1. EntryEditor：一键「启用覆盖并编辑」、默认正文对照、快捷插入 {{char}} / {{user}} 芯片、回溯深度空值即时校验
   await instructions.getByRole('button', { name: '编辑贡献', exact: true }).click()
@@ -658,7 +658,7 @@ test('上下文侧栏吸顶、分别恢复条、编辑对照、快捷变量插�
 
   // 2. 侧栏分别恢复条与简洁位置摘要、顶栏吸顶
   await expect(instructions).toContainText('相对深度 1 · user 文本注入')
-  const resetGroup = instructions.getByRole('group', { name: '恢复表达规则 · 指令正文的默认项', exact: true })
+  const resetGroup = instructions.getByRole('group', { name: '恢复表达规则 · 正文的默认项', exact: true })
   await expect(resetGroup.getByRole('button', { name: '恢复正文默认', exact: true })).toBeVisible()
   await expect(resetGroup.getByRole('button', { name: '恢复注入与位置默认', exact: true })).toBeVisible()
   await captureWindow(app, test.info().outputPath('context-panel-polished.png'))

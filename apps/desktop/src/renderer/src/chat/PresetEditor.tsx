@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import type { ChatState } from '@chatsupi/core/chat-contracts'
-import type { GlobalPreset, ModuleDescriptor, PresetImportOptions, PresetImportReview } from '@chatsupi/core/preset-contracts'
+import type { GlobalPreset, ModuleStart, ModuleDescriptor, PresetImportOptions, PresetImportReview } from '@chatsupi/core/preset-contracts'
 import { Button } from '../components/ui/button'
 import { Dialog } from '../components/ui/dialog'
 import { ModuleAssembly } from './ModuleAssembly'
@@ -53,11 +53,11 @@ export function PresetEditor({ draft, state, change, busy, error, importReview, 
     setView('catalog')
   }
   const backToModules = () => setView('modules')
-  const addModule = (module: ModuleDescriptor) => {
+  const addModule = (module: ModuleDescriptor, start?: ModuleStart) => {
     const templateId = crypto.randomUUID()
     change({ ...draft, modules: [...draft.modules, {
-      templateId, moduleId: module.moduleId, name: module.name, configVersion: module.configVersion,
-      enabled: true, config: structuredClone(module.defaultConfig),
+      templateId, moduleId: module.moduleId, name: start?.name ?? module.name, configVersion: module.configVersion,
+      enabled: true, config: structuredClone(start?.config ?? module.defaultConfig),
     }] })
     returnFocus.current = null
     setSelectedId(templateId)

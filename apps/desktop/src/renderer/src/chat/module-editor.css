@@ -79,6 +79,8 @@
 .module-picker-results { flex: 1; min-height: 0; overflow-y: auto; padding: 0 24px; }
 .module-picker-empty { padding: 20px 0; }
 .module-picker-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 13px 0; border-bottom: 1px solid var(--border); }
+.module-picker-row:has(.module-picker-starts) { flex-wrap: wrap; }
+.module-picker-starts { display: flex; flex-wrap: wrap; gap: 6px; }
 .module-picker-row:last-child { border-bottom: 0; }
 .module-picker-copy { min-width: 0; overflow-wrap: anywhere; }
 .module-picker-copy summary { display: inline-flex; align-items: center; gap: 5px; border-radius: 4px; font-size: 14px; cursor: pointer; }

@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import type { ChatCommand, ChatState, Entity, ModuleInstance } from '@chatsupi/core/chat-contracts'
-import type { ModuleDescriptor } from '@chatsupi/core/preset-contracts'
+import type { ModuleStart, ModuleDescriptor } from '@chatsupi/core/preset-contracts'
 import { Button } from '../components/ui/button'
 import { useConfirm } from '../components/ui/confirm-dialog'
 import { Dialog } from '../components/ui/dialog'
@@ -75,11 +75,11 @@ export function EntityEditor({ entity, state, save, close }: {
   const backToModules = () => { setError(''); setView('modules') }
   const backFromSavePreset = () => { setError(''); setView(presetReturnTab.current) }
 
-  const addModule = (module: ModuleDescriptor) => {
+  const addModule = (module: ModuleDescriptor, start?: ModuleStart) => {
     const instanceId = crypto.randomUUID()
     setInstances((current) => [...current, {
-      instanceId, moduleId: module.moduleId, name: module.name, configVersion: module.configVersion,
-      enabled: true, config: structuredClone(module.defaultConfig),
+      instanceId, moduleId: module.moduleId, name: start?.name ?? module.name, configVersion: module.configVersion,
+      enabled: true, config: structuredClone(start?.config ?? module.defaultConfig),
     }])
     returnFocus.current = null
     setSelectedId(instanceId)

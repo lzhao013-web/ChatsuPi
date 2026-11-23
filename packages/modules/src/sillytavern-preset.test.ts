@@ -39,7 +39,7 @@ describe('酒馆预设转换', () => {
       { identifier: 'bad', content: '{{unknown}}' },
     ] })
     const { content, review } = importSillyTavernPreset('宏.json', text, { destinations: { tool: 'tool-description' } })
-    expect(content.modules.map((item) => item.moduleId)).toEqual(['user-persona', 'instructions', 'instructions', 'output-carrier'])
+    expect(content.modules.map((item) => item.moduleId)).toEqual(['user-persona', 'context-text', 'context-text', 'output-carrier'])
     expect(content.modules[1].enabled).toBe(true)
     expect(content.modules[2].enabled).toBe(false)
     expect(content.modules[3].config.template).toBe(true)
@@ -50,7 +50,7 @@ describe('酒馆预设转换', () => {
     const preview = importSillyTavernPreset('写作.json', source)
     const stored = presetContentSchema.parse(JSON.parse(JSON.stringify(preview.content)))
     expect(stored.importSource).toEqual({ filename: '写作.json', text: source, options: { destinations: {} } })
-    expect(stored.modules.map(({ moduleId }) => moduleId).every((id) => ['instructions', 'history-instruction', 'character', 'user-persona', 'regex-processing'].includes(id))).toBe(true)
+    expect(stored.modules.map(({ moduleId }) => moduleId).every((id) => ['context-text', 'character', 'user-persona', 'regex-processing'].includes(id))).toBe(true)
     expect(preview.review.notes.join('\n')).toMatch(/脚本已保存在来源 JSON，不执行/)
     expect(preview.review.rows.find(({ name }) => name === '世界书内容')?.status).toBe('preserved')
     expect(preview.review.rows).toHaveLength(JSON.parse(source).prompts.length)
@@ -72,7 +72,7 @@ describe('酒馆预设转换', () => {
       sys: 'dispatch', req: 'dispatch', ack: 'dispatch', wake: 'dispatch', off: 'dispatch', desc: 'tool-description', desc2: 'tool-description', arg: 'parameter-description',
       prefix: 'context-prefix', suffix: 'context-suffix', each: 'message-prefix', eachEnd: 'message-suffix',
     } })
-    expect(content.modules.map((item) => item.moduleId)).toEqual(['instructions', 'output-carrier'])
+    expect(content.modules.map((item) => item.moduleId)).toEqual(['context-text', 'output-carrier'])
     expect(content.modules[1].config).toMatchObject({
       description: '工具说明 {{roll 10}}\n\n第二段说明', parameterDescription: '字段说明', contextPrefix: '<归档>', contextSuffix: '</归档>', messagePrefix: '%ROLE%:', messageSuffix: '\n',
       messages: [

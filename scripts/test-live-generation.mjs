@@ -23,8 +23,8 @@ try {
   }, noAuth ? undefined : key)
   const entityId = (await command({ type: 'entity.create', presetId: 'assistant', name: '四入口真实验收' })).id
   const entity = (await load()).entities.find((item) => item.id === entityId)
-  entity.instances[0].config = { text: '你是验收助手。只用一句简短中文回答最新资料中的项目名，不调用工具。' }
-  entity.instances[1].config = { text: '项目名是青禾。' }
+  entity.instances[0].config.text = '你是验收助手。只用一句简短中文回答最新资料中的项目名，不调用工具。'
+  entity.instances[1].config.text = '项目名是青禾。'
   await command({ type: 'entity.save', ...entity, confirmedRemovedIds: [], confirmedSessionIds: [] })
   const id = (await command({ type: 'session.create', entityId, title: '四入口验收' })).id
   const run = async (intent, expected = 'succeeded') => {

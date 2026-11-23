@@ -8,11 +8,11 @@ import { initializeMessages } from '../../core/src/runtime/initialize'
 import { updateContext } from '../../core/src/context/edit'
 import { instantiatePreset } from '@chatsupi/core/presets'
 import { rpPreset } from '../../../apps/desktop/src/presets/rp'
-import { character, instructions, textReference, userPersona } from './index'
+import { character, contextText, userPersona } from './index'
 
 function setup() {
   const registry = new ModuleRegistry({ userPersona: { id: randomUUID(), name: '阿遥', description: '同行的伙伴。' }, workspaceDirectory: null })
-  registry.register(character); registry.register(userPersona); registry.register(instructions); registry.register(textReference)
+  registry.register(character); registry.register(userPersona); registry.register(contextText)
   const entity: Entity = { id: randomUUID(), name: '实体显示名称', revision: 1, instances: instantiatePreset(rpPreset) }
   const session: Session = { id: randomUUID(), entityId: entity.id, title: '会话', version: 1, settings: { modelProfileId: randomUUID(), userPersonaId: null, workspaceDirectory: null }, messages: [],
     context: { includedInstances: entity.instances.map((item) => item.instanceId), disabledTools: [], entries: entity.instances.flatMap((instance) => entriesFor(instance, registry)), instanceStates: {}, variableOverrides: {} } }
@@ -47,9 +47,9 @@ describe('名称模板与通用宏兼容', () => {
 })
 
 describe('实际 RP 模块与初始化', () => {
-  it('预设装配四类独立实例，角色和人设分别限制单实例', () => {
+  it('预设装配四个独立实例，角色和人设分别限制单实例', () => {
     const { entity, registry } = setup()
-    expect(entity.instances.map((instance) => instance.moduleId)).toEqual(['character', 'user-persona', 'instructions', 'text-reference'])
+    expect(entity.instances.map((instance) => instance.moduleId)).toEqual(['character', 'user-persona', 'context-text', 'context-text'])
     expect(() => registry.validate(entity.instances)).not.toThrow()
     for (const instance of entity.instances.slice(0, 2)) expect(() => registry.validate([...entity.instances, { ...instance, instanceId: randomUUID() }])).toThrow('不允许重复')
     expect(() => registry.validate([...entity.instances, { ...entity.instances[3], instanceId: randomUUID() }])).not.toThrow()

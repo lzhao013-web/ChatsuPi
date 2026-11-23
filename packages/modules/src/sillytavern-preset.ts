@@ -4,8 +4,7 @@ import { z } from 'zod'
 import { presetImportOptionsSchema, type ModuleTemplate, type PresetImportOptions, type PresetImportPreview } from '@chatsupi/core/preset-contracts'
 import { templateReferences } from '@chatsupi/core/templates'
 import { character } from './character'
-import { instructions } from './instructions'
-import { historyInstruction } from './history-instruction'
+import { contextText, instructionText } from './context-text'
 import { userPersona } from './user-persona'
 import { outputCarrier } from './output-carrier'
 import { regexProcessing } from './regex'
@@ -38,7 +37,7 @@ function readOrder(order: Source['prompt_order']) {
   throw new Error('文件含多套角色提示顺序，但缺少全局顺序，无法确定哪一套应当导入')
 }
 
-function template(definition: Pick<typeof instructions, 'moduleId' | 'configVersion' | 'name'>, config: Record<string, unknown>, name = definition.name, enabled = true): ModuleTemplate {
+function template(definition: Pick<typeof contextText, 'moduleId' | 'configVersion' | 'name'>, config: Record<string, unknown>, name = definition.name, enabled = true): ModuleTemplate {
   return { templateId: randomUUID(), moduleId: definition.moduleId, configVersion: definition.configVersion, name, config, enabled }
 }
 
@@ -137,12 +136,12 @@ export function importSillyTavernPreset(filename: string, text: string, inputOpt
     if (role === 'system') {
       const location = injection === 0 && historyIndex >= 0 && index > historyIndex ? '原在历史之后，改放系统区' : '放入系统区'
       changes.push(location)
-      modules.push(template(instructions, { text: content }, name, enabled))
+      modules.push(template(contextText, { ...instructionText, text: content }, name, enabled))
     } else {
       const position = injection === 1 ? 'depth' : index < historyIndex ? 'start' : 'end'
       changes.push(`${role} · ${position === 'depth' ? `历史深度 ${Math.max(depth, 0)}` : position === 'start' ? '历史之前' : '历史之后'}`)
       if (injection === 1 && prompt.injection_order !== undefined && prompt.injection_order !== 100) changes.push('注入优先级未导入，同位置按模块顺序排列')
-      modules.push(template(historyInstruction, { text: content, role, position, depth: Math.max(depth, 0) }, name, enabled))
+      modules.push(template(contextText, { ...instructionText, text: content, role, position, depth: Math.max(depth, 0) }, name, enabled))
     }
     const detail = [...(!wasEnabled ? [order && !listed.has(entry.identifier) ? '不在所选顺序中' : '原预设已停用'] : []), ...blockers, ...changes].join('；')
     rows.push({ ...row, status: enabled ? 'enabled' : 'disabled', detail: `${detail}。` })
@@ -164,7 +163,7 @@ export function importSillyTavernPreset(filename: string, text: string, inputOpt
     modules.unshift(template(character, { ...character.defaultConfig, name: '角色' }))
     notes.push('已为 {{char}} 装配角色设定，名称暂用「角色」。可在模块装配修改，文件未包含角色卡正文。')
   }
-  if (modules.some((module) => module.enabled && module.moduleId === historyInstruction.moduleId)) notes.push('历史内指令保留 user 或 assistant 角色，发送时使用 ChatsuPi 的注入标记。')
+  if (modules.some((module) => module.enabled && module.moduleId === contextText.moduleId && module.config.role !== 'system')) notes.push('历史内指令保留 user 或 assistant 角色，发送时使用 ChatsuPi 的注入标记。')
   const name = (filename.replace(/\.json$/iu, '').trim() || '导入的酒馆预设').slice(0, 120)
   return { content: { name, description: '从 SillyTavern 聊天补全预设导入。', modules, importSource: { filename, text, options } }, review: { notes, rows } }
 }

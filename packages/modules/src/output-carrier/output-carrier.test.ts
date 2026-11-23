@@ -4,7 +4,7 @@ import { ModuleRegistry } from '@chatsupi/core/modules'
 import { compileContext, entriesFor } from '@chatsupi/core/context'
 import type { CustomEntry, Entity, Session } from '@chatsupi/core/chat-contracts'
 import { outputCarrier } from './index'
-import { instructions } from '../instructions'
+import { contextText } from '../context-text'
 
 function fixture(config: Record<string, unknown>) {
   const registry = new ModuleRegistry(); registry.register(outputCarrier)
@@ -90,8 +90,8 @@ it('旧双提示配置可编译，并在编辑视图中展开成新格式，不�
 
 it('传输模块只移动本次参与的上下文，停用可恢复，预览不修改历史与配置', () => {
   const registry = new ModuleRegistry()
-  registry.register(outputCarrier); registry.register(instructions)
-  const entity: Entity = { id: randomUUID(), name: '测试', revision: 1, instances: [instructions, outputCarrier].map((definition) => ({
+  registry.register(outputCarrier); registry.register(contextText)
+  const entity: Entity = { id: randomUUID(), name: '测试', revision: 1, instances: [contextText, outputCarrier].map((definition) => ({
     instanceId: randomUUID(), moduleId: definition.moduleId, configVersion: definition.configVersion, config: { ...definition.defaultConfig }, enabled: true, name: definition.name,
   })) }
   entity.instances[0].config.text = '本轮的写作规则'

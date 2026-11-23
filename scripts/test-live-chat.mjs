@@ -25,8 +25,8 @@ try {
   }, noAuth ? undefined : key)
   const entityId = (await command({ type: 'entity.create', presetId: 'assistant', name: '真实接入验收助手' })).id
   const entity = (await load()).entities.find((item) => item.id === entityId)
-  entity.instances[0].config = { text: '你是验收助手，只用简短中文回答，不调用工具。' }
-  entity.instances[1].config = { text: '资料 A：项目名是青禾。' }
+  entity.instances[0].config.text = '你是验收助手，只用简短中文回答，不调用工具。'
+  entity.instances[1].config.text = '资料 A：项目名是青禾。'
   entity.instances.push({ instanceId: randomUUID(), moduleId: 'text-reference', name: '代号资料', configVersion: 1, enabled: true, config: { text: '资料 B：代号是杉木。' } })
   await command({ type: 'entity.save', ...entity, confirmedRemovedIds: [], confirmedSessionIds: [] })
   const id = (await command({ type: 'session.create', entityId, title: '真实多模块验收' })).id

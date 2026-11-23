@@ -134,7 +134,7 @@ test('通用用途转换保留来源、多角色调度和包装，保存复制�
   await page.getByRole('button', { name: '保存预设', exact: true }).click()
   const imported = (await readCatalog()).presets.find((item) => item.name === '通用用途')!
   expect(imported.importSource?.text).toBe(text)
-  expect(imported.modules.map((item) => item.moduleId)).toEqual(['instructions', 'output-carrier'])
+  expect(imported.modules.map((item) => item.moduleId)).toEqual(['context-text', 'output-carrier'])
   const copied = await command({ type: 'preset.copy', id: imported.id, revision: imported.revision, name: '通用用途副本' })
   if (copied.kind !== 'preset') throw new Error('没有副本')
   expect((await readCatalog()).presets.find((item) => item.id === copied.id)?.importSource).toEqual(imported.importSource)
@@ -281,18 +281,18 @@ test('完整界面管理自建预设，列表搜索、多资料、排序、停�
   await page.getByRole('button', { name: '添加文本资料' }).click()
   await expect(page.getByRole('heading', { name: '配置：文本资料' })).toBeFocused()
   await expect(page.getByRole('region', { name: '模块目录' })).toHaveCount(0)
-  await page.getByLabel('资料正文').fill('资料 A')
+  await page.getByLabel('正文').fill('资料 A')
   await addModule.click()
   await expect(page.getByRole('region', { name: '模块装配' })).toHaveCount(0)
   await picker.getByRole('button', { name: '取消选择' }).click()
   await expect(addModule).toBeFocused()
-  await expect(page.getByRole('textbox', { name: '资料正文' })).toHaveValue('资料 A')
+  await expect(page.getByRole('textbox', { name: '正文' })).toHaveValue('资料 A')
   await addModule.click()
   await page.getByRole('button', { name: '添加文本资料' }).click()
   await expect(page.getByRole('button', { name: '配置文本资料 #1', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: '配置文本资料 #2', exact: true })).toBeVisible()
   const b = page.getByTestId('module-instance').nth(1)
-  await page.getByLabel('实例名称').fill('第二份资料'); await page.getByLabel('资料正文').fill('资料 B')
+  await page.getByLabel('实例名称').fill('第二份资料'); await page.getByLabel('正文').fill('资料 B')
   await page.getByLabel('默认启用', { exact: true }).uncheck()
   await expect(b).toContainText('已停用')
   await expect(page.getByRole('button', { name: '上移实例' })).toHaveCount(0)
@@ -506,7 +506,7 @@ test('预设库支持按模块搜索、空搜索态与确认删除，新建实�
 test('多实体、多预设与多模块场景下保持防撑爆、无双滚、支持列表视图与快捷筛选', async () => {
   await page.evaluate(async () => {
     const state = await window.chatsupiChat.load(null)
-    const textRef = state.modules.find((m) => m.moduleId === 'text-reference')!
+    const textRef = state.modules.find((m) => m.moduleId === 'context-text')!
     const fileTools = state.modules.find((m) => m.moduleId === 'file-tools')!
     const heavyModules: GlobalPreset['modules'] = Array.from({ length: 13 }, (_, index) => ({
       templateId: crypto.randomUUID(),
@@ -514,7 +514,7 @@ test('多实体、多预设与多模块场景下保持防撑爆、无双滚、�
       name: `资料模块 ${index + 1}`,
       configVersion: textRef.configVersion,
       enabled: index % 4 !== 0,
-      config: { text: `内容 ${index + 1}` },
+      config: { ...textRef.starts!.find((start) => start.name === '文本资料')!.config, text: `内容 ${index + 1}` },
     }))
     heavyModules.push({
       templateId: crypto.randomUUID(),
@@ -655,7 +655,7 @@ test('RP 预设分开提示开场白的创建条件和字段错误，正常预�
   await expect(preview).toContainText('林对{{user}}说：“你来了。”')
   await page.getByRole('button', { name: '添加模块', exact: true }).click()
   await page.getByRole('button', { name: '添加文本资料', exact: true }).click()
-  await page.getByRole('textbox', { name: '资料正文', exact: true }).fill('补充背景')
+  await page.getByRole('textbox', { name: '正文', exact: true }).fill('补充背景')
   await page.getByRole('button', { name: '调整顺序' }).click()
   await page.getByTestId('module-instance').last().getByRole('button', { name: '上移实例' }).click()
   await page.getByRole('button', { name: '完成调序' }).click()
@@ -759,7 +759,7 @@ test('窄窗口可以编辑长名称预设和模块，表单不产生横向溢�
   await addModule.click()
   await page.getByRole('button', { name: '添加通用指令' }).click()
   await page.getByLabel('实例名称').fill('B'.repeat(120))
-  await page.getByLabel('指令正文').fill('长指令正文。\n'.repeat(200))
+  await page.getByLabel('正文').fill('长指令正文。\n'.repeat(200))
   await expect(addModule).toBeInViewport({ ratio: 1 })
   await expect(page.getByRole('button', { name: '返回预设列表' })).toBeInViewport({ ratio: 1 })
   await expect(page.getByRole('button', { name: '保存预设', exact: true })).toBeInViewport({ ratio: 1 })
@@ -783,4 +783,55 @@ test('初始化后文件意外缺失明确报错，不静默重建模板', async
   await expect(load()).rejects.toThrow()
   await writeFile(catalogPath(), original)
   expect((await load()).presets).toHaveLength(2)
+})
+
+test('上下文文本从历史内指令起步，可在同一实例切换角色、深度和字面模式', async () => {
+  await start('assistant'); await page.reload(); await openEntitySettings(page, '预设验收实体')
+  await page.getByRole('button', { name: '添加模块', exact: true }).click()
+  await page.getByRole('searchbox', { name: '搜索模块' }).fill('历史内指令')
+  const row = page.getByTestId('module-catalog-item')
+  await expect(row).toHaveCount(1); await expect(row).toContainText('上下文文本')
+  await captureWindow(app, test.info().outputPath('context-text-starts.png'))
+  await row.getByRole('button', { name: '添加历史内指令' }).click()
+  const role = page.getByRole('combobox', { name: '消息角色', exact: true }), position = page.getByRole('combobox', { name: '历史位置', exact: true })
+  const depth = page.getByLabel('历史深度', { exact: true }), expand = page.getByLabel('展开模板', { exact: true })
+  await expect(role).toHaveValue('user'); await expect(position).toHaveValue('end'); await expect(expand).toBeChecked()
+  await role.selectOption('assistant'); await position.selectOption('depth'); await depth.fill('2')
+  await role.selectOption('system'); await expect(position).toBeHidden(); await expect(depth).toBeHidden()
+  await role.selectOption('assistant'); await expect(depth).toHaveValue('2')
+  await page.getByLabel('正文', { exact: true }).fill('{{unknown}}'); await expect(page.getByTestId('template-error')).toBeVisible()
+  await expand.uncheck(); await expect(page.getByTestId('template-error')).toBeHidden()
+  await captureWindow(app, test.info().outputPath('context-text-form.png'))
+  await page.getByRole('button', { name: '保存实体', exact: true }).click()
+  const state = await load(), entity = state.entities[0]
+  expect(entity.instances).toHaveLength(3)
+  expect(entity.instances[2]).toMatchObject({ moduleId: 'context-text', config: { text: '{{unknown}}', role: 'assistant', position: 'depth', depth: 2, template: false } })
+  const created = await command({ type: 'session.create', entityId: entity.id, title: '字面深度提示' })
+  if (created.kind !== 'session') throw new Error('未创建会话')
+  const preview = (await load(created.id)).preview
+  expect(preview?.ok && preview.value.messages).toContainEqual({ role: 'assistant', content: '[历史内注入：历史内指令 · 正文]\n{{unknown}}\n[/历史内注入]' })
+})
+
+test('读取旧静态文本只转换配置，保存后原实例、模板与会话覆盖保持关联', async () => {
+  const library = await readCatalog(), preset = library.presets[0]
+  preset.modules.forEach((item, index) => { item.moduleId = index ? 'text-reference' : 'instructions'; item.config = { text: index ? '{{unknown}}' : '规则' } })
+  preset.modules.push({ ...preset.modules[0], templateId: randomUUID(), moduleId: 'history-instruction', name: '提醒', config: { text: '结语', role: 'assistant', position: 'depth', depth: 0 } })
+  await writeFile(catalogPath(), JSON.stringify(library))
+  const state = await start(preset.id), entity = state.entities[0], session = state.session!, entry = session.context.entries[1]
+  const messages = state.preview?.ok && state.preview.value.messages
+  expect(messages).toEqual([{ role: 'system', content: '规则' }, { role: 'user', content: '[历史内注入：项目约定 · 资料正文]\n{{unknown}}\n[/历史内注入]' }, { role: 'assistant', content: '[历史内注入：提醒 · 指令正文]\n结语\n[/历史内注入]' }])
+  await command({ type: 'entry.save', sessionId: session.id, version: session.version, entryId: entry.id, override: '', enabled: false, mode: { kind: 'system' }, template: true })
+  const before = (await load(session.id)).session!.context
+  await app.close()
+  const path = join(profile, 'config', 'entities', `${entity.id}.json`)
+  const old = { ...entity, instances: entity.instances.map((item, i) => ({ ...item, moduleId: preset.modules[i].moduleId, config: preset.modules[i].config })) }
+  await writeFile(path, JSON.stringify(old)); await launch()
+  const loaded = await load(session.id), migrated = loaded.presets.find((item) => item.id === preset.id)!
+  expect(await readCatalog()).toEqual(library); expect(JSON.parse(await readFile(path, 'utf8'))).toEqual(old)
+  expect(loaded.entities[0]).toEqual(entity); expect(loaded.session!.context).toEqual(before)
+  expect(migrated.modules.map((item) => item.templateId)).toEqual(preset.modules.map((item) => item.templateId))
+  await save(migrated); await command({ type: 'entity.save', ...entity, confirmedRemovedIds: [], confirmedSessionIds: [] })
+  expect(JSON.parse(await readFile(path, 'utf8')).instances).toEqual(entity.instances)
+  expect((await readCatalog()).presets[0].modules).toEqual(migrated.modules)
+  expect((await load(session.id)).session!.context).toEqual(before)
 })

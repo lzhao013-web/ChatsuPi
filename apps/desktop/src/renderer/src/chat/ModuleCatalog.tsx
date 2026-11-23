@@ -1,12 +1,12 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { ChevronDown, Plus, Search } from 'lucide-react'
-import type { ModuleDescriptor } from '@chatsupi/core/preset-contracts'
+import type { ModuleStart, ModuleDescriptor } from '@chatsupi/core/preset-contracts'
 import { Button } from '../components/ui/button'
 
 export function searchModules(modules: ModuleDescriptor[], query: string): ModuleDescriptor[] {
   const words = query.toLowerCase().trim().split(/\s+/)
-  return modules.filter(({ name, description, moduleId }) => {
-    const text = `${name} ${description} ${moduleId}`.toLowerCase()
+  return modules.filter(({ name, description, moduleId, starts }) => {
+    const text = `${name} ${description} ${moduleId} ${starts?.map((start) => start.name).join(' ') ?? ''}`.toLowerCase()
     return words.every((word) => text.includes(word))
   })
 }
@@ -14,7 +14,7 @@ export function searchModules(modules: ModuleDescriptor[], query: string): Modul
 const categories = [['all', '全部'], ['content', '内容'], ['tools', '工具']] as const
 
 export function ModulePicker({ items, modules, hideExperimentalModules, add }: {
-  items: { moduleId: string }[]; modules: ModuleDescriptor[]; hideExperimentalModules: boolean; add: (module: ModuleDescriptor) => void
+  items: { moduleId: string }[]; modules: ModuleDescriptor[]; hideExperimentalModules: boolean; add: (module: ModuleDescriptor, start?: ModuleStart) => void
 }) {
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState<(typeof categories)[number][0]>('all')
@@ -51,9 +51,11 @@ export function ModulePicker({ items, modules, hideExperimentalModules, add }: {
             <p className="hint">{module.description}</p>
             {module.repeatable && count > 0 && <p className="hint module-picker-added">已添加 {count} 份</p>}
           </div>
-          <Button type="button" variant="secondary" className="module-picker-add" aria-label={`添加${module.name}`} disabled={unavailable} onClick={() => add(module)}>
+          {module.starts ? <div className="module-picker-starts">{module.starts.map((start) =>
+            <Button type="button" key={start.name} variant="secondary" className="module-picker-add" aria-label={`添加${start.name}`} disabled={unavailable}
+              onClick={() => add(module, start)}><Plus size={14} aria-hidden="true" />{start.name}</Button>)}</div> : <Button type="button" variant="secondary" className="module-picker-add" aria-label={`添加${module.name}`} disabled={unavailable} onClick={() => add(module)}>
             {!unavailable && <Plus size={14} aria-hidden="true" />}{unavailable ? '已添加' : count ? '再添加' : '添加'}
-          </Button>
+          </Button>}
         </div>
       })}
     </div>

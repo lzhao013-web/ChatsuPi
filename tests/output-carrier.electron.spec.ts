@@ -183,7 +183,7 @@ test('预览与实际请求都将上下文放入工具说明，输出解包后�
   expect(JSON.stringify(request.messages)).not.toContain('TOKEN_CONTEXT')
   const snapshot = after.runs[0].requests[0]
   expect(snapshot.payloadJson).toContain(declaration.name)
-  const archivedSource = snapshot.sources!.find((source) => source.origin.includes('通用指令'))!
+  const archivedSource = snapshot.sources!.find((source) => source.origin.includes('上下文文本'))!
   expect(archivedSource.locations[0].path).toEqual(['tools', 0, 'function', 'description'])
   await send('第二次输入'); await idle()
   const next = requests[1].tools!.find((tool) => tool.function.name.startsWith('dispatch_stream_payload_'))!.function

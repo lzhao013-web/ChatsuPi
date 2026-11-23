@@ -1,7 +1,6 @@
 import type { ModuleRegistry } from '@chatsupi/core/modules'
-import { instructions } from './instructions'
-import { textReference } from './text-reference'
-import { historyInstruction } from './history-instruction'
+import { contextText } from './context-text'
+export { contextText, instructionText, referenceText, migrateContextText } from './context-text'
 import { outputCarrier } from './output-carrier'
 import { regexProcessing } from './regex'
 import { character } from './character'
@@ -11,12 +10,10 @@ import { webTools } from './web-tools'
 import { worldBooks } from './world-books'
 export { worldBooks, importSillyTavernWorldBook } from './world-books'
 export { importSillyTavernPreset } from './sillytavern-preset'
-export { instructions, textReference, character, userPersona, fileTools, webTools }
+export { character, userPersona, fileTools, webTools }
 
 export function registerBuiltinModules(registry: ModuleRegistry, search: { readKey: (provider: 'tavily' | 'exa') => string; hasKey: (provider: 'tavily' | 'exa') => boolean }): void {
-  registry.register(instructions)
-  registry.register(historyInstruction)
-  registry.register(textReference)
+  registry.register(contextText)
   registry.register(worldBooks)
   registry.register(character)
   registry.register(userPersona)

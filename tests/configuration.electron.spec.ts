@@ -154,7 +154,7 @@ test('不可用的模块不会阻止打开已有会话，停用后仍保留原�
   const { id, entityId } = await create()
   const oldRun = await generate(id)
   const before = await load(id), entity = before.entities.find((item) => item.id === entityId)!
-  const instance = entity.instances.find((item) => item.moduleId === 'text-reference')!
+  const instance = entity.instances.find((item) => item.moduleId === 'context-text' && item.name === '对话背景')!
   await app.close()
   instance.moduleId = 'unavailable-reference'
   entity.revision++

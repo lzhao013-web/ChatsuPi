@@ -23,7 +23,7 @@ import { ModuleRegistry } from '@chatsupi/core/modules'
 import { chatCommandSchema, chatHistorySchema, chatInputPreviewSchema, chatLoadSchema, connectionModelsSchema, pickDirectorySchema, type ChatEvent } from '@chatsupi/core/chat-contracts'
 import { chatChannels, imageChannels } from '@chatsupi/core/channels'
 import { appearanceImageIds, type ThemeMode } from '@chatsupi/core/appearance'
-import { registerBuiltinModules, importSillyTavernWorldBook, importSillyTavernPreset } from '@chatsupi/modules'
+import { migrateContextText, registerBuiltinModules, importSillyTavernWorldBook, importSillyTavernPreset } from '@chatsupi/modules'
 import { presetImportLimit, presetImportOptionsSchema } from '@chatsupi/core/preset-contracts'
 import { worldBookImportLimit } from '@chatsupi/core/world-books'
 import { assistantPreset } from '../presets/assistant'
@@ -220,6 +220,8 @@ async function bootstrap(): Promise<void> {
     const parsed = chatCommandSchema.safeParse(input, { error: zhCN().localeError })
     if (!parsed.success) throw invalidParameters('命令参数不合法', parsed.error.issues, '命令')
     const command = parsed.data
+    if (command.type === 'entity.save') command.instances = command.instances.map(migrateContextText)
+    if (command.type === 'preset.save') command.content.modules = command.content.modules.map(migrateContextText)
     const appearance = command.type === 'global.save' ? command.config.appearance : command.type === 'entity.save' ? command.appearance : undefined
     for (const id of appearanceImageIds(appearance)) images.assertExists(id)
     const result = chat.command(command)
