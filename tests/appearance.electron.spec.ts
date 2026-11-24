@@ -12,7 +12,7 @@ import { openEntitySettings } from './fixtures/entity-actions'
 
 let app: ElectronApplication, page: Page, profile: string, sources: string
 let files: { avatar: string; cover: string; background: string }
-let server: ReturnType<typeof createServer>, requests: string[]
+let server: ReturnType<typeof createServer>, requests: string[], replyText: string
 async function launch() {
   const env: Record<string, string> = { ...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined)), CHATSUPI_USER_DATA: profile, CHATSUPI_TEST_BACKGROUND: '1' }
   delete env.ELECTRON_RUN_AS_NODE; delete env.CHATSUPI_ENABLE_PROBE
@@ -58,11 +58,12 @@ async function importFile(path: string) {
 test.beforeEach(async () => {
   profile = await mkdtemp(join(tmpdir(), 'chatsupi-appearance-')); sources = join(profile, 'originals'); await mkdir(sources)
   requests = []
+  replyText = '🐷 图片只用于界面，回复使用文本。'
   server = createServer(async (request, response) => {
     const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(Buffer.from(chunk))
     requests.push(Buffer.concat(chunks).toString())
     response.writeHead(200, { 'content-type': 'text/event-stream' })
-    response.end(`data: ${JSON.stringify({ id: 'appearance', choices: [{ index: 0, delta: { role: 'assistant', content: '🐷 图片只用于界面，回复使用文本。' }, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`)
+    response.end(`data: ${JSON.stringify({ id: 'appearance', choices: [{ index: 0, delta: { role: 'assistant', content: replyText }, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`)
   })
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
   const address = server.address(); if (!address || typeof address === 'string') throw new Error('测试地址不可用')
@@ -504,12 +505,21 @@ test('暗色背景在浅色主题下自动切换暗幕与亮字，正文柔晕�
   const darkBackgroundPath = join(sources, 'dark-background.png')
   await writeFile(darkBackgroundPath, Buffer.from(darkImageBase64, 'base64'))
 
-  const targetId = (await load()).sessions[0].id
-  const session = (await load(targetId)).session!
-  await command({ type: 'message.insert', sessionId: session.id, version: session.version, text: '林抬起头：“阿遥，你来了。”\n\n*风从窗檐掠过，她轻轻把地图折好。* “按原路往北走，别回头。”', role: 'assistant' })
-  const nextSession = (await load(session.id)).session!
-  await command({ type: 'message.insert', sessionId: nextSession.id, version: nextSession.version, text: '你好啊，这次画面清楚多了。', role: 'user' })
-  await openSession(page, session.title)
+  replyText = '林抬起头：“阿遥，你来了。”\n\n*风从窗檐掠过，她轻轻把地图折好。* “按原路往北走，别回头。”'
+  await page.getByLabel('输入消息').fill('你好啊，这次画面清楚多了。')
+  await page.getByRole('button', { name: '发送', exact: true }).click()
+  await page.locator('.workspace-brand').first().hover()
+
+  const headerActions = page.getByRole('group', { name: '会话操作', exact: true })
+  const replyActions = page.locator('.is-latest-reply').getByRole('group', { name: '消息操作', exact: true })
+  const headerIcon = headerActions.getByRole('button', { name: '会话设置', exact: true }).locator('svg')
+  const copy = replyActions.getByRole('button', { name: '复制', exact: true })
+  const copyIcon = copy.locator('svg')
+  const assistant = page.locator('.from-assistant').first()
+  const messagePaper = () => assistant.locator('.message-text').evaluate((el) => getComputedStyle(el, '::before').backgroundColor)
+  await expect.poll(messagePaper).toBe('rgba(0, 0, 0, 0)')
+  await expect(copyIcon).toHaveCSS('filter', 'none')
+  await expect(replyActions).toHaveCSS('opacity', '0.72')
 
   await page.getByRole('button', { name: '全局设置', exact: true }).click()
   await page.getByRole('button', { name: '外观', exact: true }).click()
@@ -529,12 +539,19 @@ test('暗色背景在浅色主题下自动切换暗幕与亮字，正文柔晕�
 
   const tintColor = await workspace.evaluate((el) => getComputedStyle(el, '::after').backgroundImage)
   expect(tintColor).toContain('rgba(20, 17, 15,')
-  const assistant = page.locator('.from-assistant').first()
+  await expect.poll(messagePaper).toBe('rgba(20, 17, 15, 0.34)')
   await expect(assistant).toHaveCSS('background-image', /^radial-gradient\(/)
   await expect(assistant.locator('.message-text')).toHaveCSS('color', 'rgb(239, 232, 220)')
   await expect(assistant.locator('.message-text')).toHaveCSS('text-shadow', /rgba\(14, 12, 11,/)
   await expect(assistant.locator('.dialogue-text').first()).toHaveCSS('color', 'rgb(242, 203, 133)')
   await expect(page.locator('.message-date-divider > span').first()).toHaveCSS('text-shadow', /rgba\(14, 12, 11,/)
+  for (const toolbar of [headerActions, replyActions]) {
+    await expect(toolbar).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    await expect(toolbar).toHaveCSS('box-shadow', 'none')
+  }
+  await expect(replyActions).toHaveCSS('opacity', '1')
+  await expect(copy).toHaveCSS('color', 'rgb(239, 232, 220)')
+  for (const icon of [headerIcon, copyIcon]) await expect(icon).toHaveCSS('filter', /^drop-shadow\(rgba\(14, 12, 11,/)
   await captureWindow(app, test.info().outputPath('dark-background-1c2b3c.png'))
 
   // 全局设置模态对话框仍遵循用户选择的浅色主题，不受暗图工作区覆写。
@@ -546,6 +563,17 @@ test('暗色背景在浅色主题下自动切换暗幕与亮字，正文柔晕�
   await page.getByRole('button', { name: '保存全局设置', exact: true }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(workspace).toHaveAttribute('data-bg-tone', 'light')
+  await expect.poll(messagePaper).toBe('rgba(253, 249, 240, 0.34)')
+  await expect(copy).toHaveCSS('color', 'rgb(54, 47, 40)')
+  for (const icon of [headerIcon, copyIcon]) await expect(icon).toHaveCSS('filter', /^drop-shadow\(rgba\(253, 249, 240,/)
+  await captureWindow(app, test.info().outputPath('light-background-actions.png'))
+
+  await copy.hover()
+  await expect(copy).toHaveCSS('background-color', 'rgb(251, 242, 218)')
+  await copy.press('Tab')
+  const edit = replyActions.getByRole('button', { name: '编辑', exact: true })
+  await expect(edit).toBeFocused()
+  await expect(edit).toHaveCSS('outline-style', 'solid')
 })
 
 test('系统字体可搜索、分别应用到正文与对白，并在重启后保留', async () => {

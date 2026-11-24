@@ -525,8 +525,15 @@ button:disabled { cursor: default; opacity: .45; }
   .workspace.has-background :is(.chat-header, .welcome-toolbar) :is(h1, h2, .chat-entity-name, .chat-title-separator) {
     text-shadow: 0 1px 2px var(--bg-text-halo), 0 0 10px var(--bg-text-halo);
   }
-  .workspace.has-background :is(.chat-header, .welcome-toolbar) .icon-button > svg {
-    filter: drop-shadow(0 1px 2px var(--bg-text-halo));
+  /* 只在图标轮廓周围补对比，不在操作栏下铺底板。 */
+  .workspace.has-background :is(.chat-header-actions, .chat-title-group, .welcome-toolbar, .navigation-header,
+    .message-actions, .reply-versions) > .icon-button {
+    --muted-foreground: var(--foreground);
+    --message-info-foreground: var(--foreground);
+    > svg { filter: drop-shadow(0 0 1px var(--bg-text-halo)) drop-shadow(0 0 2px var(--bg-text-halo)); }
+  }
+  .workspace.has-background .is-latest-reply .message-actions {
+    opacity: 1;
   }
   /* 1C：保留无气泡观感，为正文、对白、日期与思考胶囊提供边缘完全化开的无硬边柔晕保护。 */
   .workspace.has-background .from-assistant:not(.is-inline-editing, .is-excluded) {
@@ -536,6 +543,28 @@ button:disabled { cursor: default; opacity: .45; }
       var(--bg-scrim-soft) 0%,
       var(--bg-scrim-mid) 58%,
       transparent 100%);
+
+    .message-text {
+      position: relative;
+      isolation: isolate;
+      width: fit-content;
+      max-width: 100%;
+
+      /* 轻透底色只铺在正文后面，不扩展到整条消息。 */
+      &::before {
+        content: '';
+        position: absolute;
+        z-index: -1;
+        inset: -12px -28px -12px -14px;
+        pointer-events: none;
+        background: rgb(var(--image-wash-rgb) / .34);
+        backdrop-filter: blur(3px);
+        mask-image:
+          linear-gradient(to right, transparent, #000 14px, #000 calc(100% - 28px), transparent),
+          linear-gradient(to bottom, transparent, #000 12px, #000 calc(100% - 12px), transparent);
+        mask-composite: intersect;
+      }
+    }
   }
   .workspace.has-background :is(.from-assistant .message-text, .from-assistant .message-meta, .from-assistant .thinking-text, .from-assistant .step-text, .from-assistant .tool-heading, .from-assistant .tool-details, .from-assistant .reply-footer, .empty-conversation, .welcome) {
     text-shadow: 0 1px 2px var(--bg-text-halo), 0 0 8px var(--bg-text-halo), 0 0 18px var(--bg-text-halo-wide);
