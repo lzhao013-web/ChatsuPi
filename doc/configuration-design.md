@@ -10,10 +10,11 @@
 | 全局预设 | GlobalPreset、ModuleTemplate，preset.* | 创建实体时使用的模块组合，不参与运行时继承 | config/global/presets.json |
 | 模块目录 | ModuleDescriptor | 可信模块元数据与表单描述，不是用户配置副本 | 模块定义，启动时注册 |
 | 全局凭据 | connection.key、search.key | 模型连接 Key、Tavily/Exa Key | data/credentials/vault.sqlite，safeStorage 加密 |
-| 实体 | Entity、ModuleInstance，entity.save | 显示名、头像等外观引用、模块实例、默认开关、实体模块配置 | config/entities/<id>.json |
-| 会话 | SessionSettings，session.settings | modelProfileId、userPersonaId、workspaceDirectory、thinkingLevels | conversations.sqlite 的 sessions.settings_json |
+| 实体 | Entity、ModuleInstance，entity.save | 显示名、头像等外观引用、回复展示默认值、模块实例、默认开关、实体模块配置 | config/entities/<id>.json |
+| 会话 | SessionSettings，session.settings | modelProfileId、userPersonaId、workspaceDirectory、thinkingLevels、可选的 replyDisplayMode | conversations.sqlite 的 sessions.settings_json |
 | 会话上下文 | SessionContext | 纳入集合、工具开关、世界书选择、贡献覆盖、名称覆盖、注入与位置等 | sessions.context_json |
 | 会话消息 | ChatMessage | 可编辑消息与初始化来源 | sessions.messages_json |
+| 动态记忆 | 记忆本实例、会话或实体作用域 | 可编辑明文条目、整本修订号 | memory_books、memory_entries |
 | 会话授权与工具历史 | ToolGrant、ToolGroup | 范围授权、调用组参与状态与位置 | tool_grants、tool_groups |
 | 运行 | RunRecord、RunStep、ToolCallRecord | 冻结输入、逐次请求、步骤正文与公开思考、接口用量、工具调用与终态 | chat_runs、request_snapshots、run_steps、tool_calls |
 
@@ -45,6 +46,10 @@
 「实验性」中的「隐藏实验性模块」默认开启，旧配置缺少 `hideExperimentalModules` 时也按开启处理，无需迁移。此设置只影响实体和预设的「添加模块」列表，已装配的模块仍可编辑和运行。
 
 人设仍以稳定 ID 被会话引用，凭据仍统一加密保存，预设不复制人设库或凭据。
+
+### 回复展示
+
+实体的 `replyDisplayMode` 决定默认读法：`chronological` 按顺序显示，`compact` 集中收起生成过程。旧实体缺少该字段时按顺序显示。会话的 `SessionSettings.replyDisplayMode` 只保存显式覆盖，即使覆盖值与当前实体相同也保留。选择「跟随实体」会清除覆盖，此后实体的修改对该会话生效。两种读法共用同一份消息和执行记录，见[聊天展示说明](guides/chat-display.md#查看思考与工具时间线)。
 
 ### 图片外观
 
@@ -130,7 +135,7 @@ ConfigFiles 是文件边界，ChatStore 是会话事务边界。配置变更在�
 
 配置优先通过界面管理。手工修改已有文件应关闭应用、保留 ID 和结构并更新 revision。没有文件监视或任意配置文件导入功能，新增实体不能仅靠在 entities 目录放一个 JSON 文件。
 
-数据库当前版本为 13，支持从版本 1 至 12 按顺序迁移。版本 7 引入配置分层。下面的分层迁移适用于版本 1 至 6：
+数据库当前版本为 14，支持从版本 1 至 13 按顺序迁移。版本 7 引入配置分层。下面的分层迁移适用于版本 1 至 6：
 
 1. 关闭旧程序。仅当新聊天库不存在时，通过 SQLite backup 复制旧库，保留旧库不删除。
 2. 目标配置已存在而新聊天库缺失时拒绝自动覆盖，要求用户一起迁移配置和数据。
@@ -148,6 +153,8 @@ ConfigFiles 是文件边界，ChatStore 是会话事务边界。配置变更在�
 版本 12 将能按现有模块配置和会话范围识别的旧工具开关迁到稳定工具身份，避免更新实现版本时重新启用用户已关闭的工具。无法识别的旧标识保留原值，不推断对应工具。此步骤不改写工具授权、执行记录或历史请求。
 
 版本 13 为逐次请求快照增加来源映射。旧请求沿用原始字段，不回填映射。
+
+版本 14 增加记忆本与条目表，不改写既有实体、会话或请求。实体 JSON 只保存默认配置和初始条目。使用方式见[记忆本](guides/memory.md)。
 
 备份时需关闭程序并同时保留 config、data 及凭据所需的 state/electron。SQLite 开启 WAL，运行时只拷贝主 sqlite 文件不是可靠备份。加密凭据可能绑定系统用户与平台，不承诺跨机器直接解密，跨平台迁移可能需要重新输入 Key。
 

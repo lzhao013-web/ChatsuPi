@@ -13,6 +13,7 @@ export function entriesFor(instance: ModuleInstance, registry: ModuleRegistry): 
   return registry.resolve(instance).contributions.map((contribution) => ({
     id: randomUUID(), source: { kind: 'module', instanceId: instance.instanceId, contributionId: contribution.contributionId },
     enabled: true, override: null, mode: structuredClone(contribution.mode), template: contribution.template,
+    ...(contribution.memoryScope ? { followPlacement: true as const } : {}),
   }))
 }
 
@@ -32,6 +33,7 @@ export function resolveContext(entity: Entity, session: Session, registry: Modul
   const providers = new Map<string, { instance: ModuleInstance; variables: VariableContribution[] }>()
   const items: ContextItem[] = projected.entries.map((entry) => {
     let text = '', defaultText: string | null = null, label = '', defaultMode: ContextItem['defaultMode'] = null
+    let memoryScope: ContextItem['memoryScope']
     let instanceDisabled = false, issue: string | null = null, template = false, defaultTemplate: boolean | null = null
     if (entry.source.kind === 'module') {
       const moduleEntry = entry as ModuleEntry
@@ -45,6 +47,7 @@ export function resolveContext(entity: Entity, session: Session, registry: Modul
         const { contribution, instance: source, variables } = declared
           ? { contribution: declared, instance: instance!, variables: [] }
           : contributionFor(entity, moduleEntry, registry)
+        memoryScope = contribution.memoryScope
         if (contribution.characterDefinition) characterEntries.add(entry.id)
         providers.set(source.instanceId, { instance: source, variables })
         defaultText = contribution.text; defaultMode = contribution.mode; defaultTemplate = contribution.template
@@ -60,7 +63,7 @@ export function resolveContext(entity: Entity, session: Session, registry: Modul
       else { label = '无法解析的会话消息'; issue = '上下文引用的消息不存在' }
     }
     return {
-      entryId: entry.id, source: entry.source, label, text, defaultText, defaultMode, mode: entry.mode, issue, position: null,
+      ...(memoryScope ? { memoryScope } : {}), entryId: entry.id, source: entry.source, label, text, defaultText, defaultMode, mode: entry.mode, issue, position: null,
       template, defaultTemplate, templateText: text, expandedText: null,
       excluded: target.kind === 'replace' && entry.source.kind === 'message' && entry.source.messageId === target.messageId
         ? 'replacement-target' : instanceDisabled ? 'instance-disabled' : !entry.enabled ? 'entry-disabled' : !text ? 'empty' : null,

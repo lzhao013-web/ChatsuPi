@@ -6,11 +6,20 @@ export function useChat() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [progress, setProgress] = useState<Record<string, RunProgress & { runId: string }>>({})
+  const [memoryNotices, setMemoryNotices] = useState<Record<string, string>>({})
   const selected = useRef<string | null>(null)
   const request = useRef(0)
   const stateRef = useRef<ChatState | null>(null)
   const settingsQueue = useRef<Promise<void>>(Promise.resolve())
   const pendingSettings = useRef(0)
+  const dismissMemoryNotice = useCallback((sessionId: string) => {
+    setMemoryNotices((current) => {
+      if (!(sessionId in current)) return current
+      const next = { ...current }
+      delete next[sessionId]
+      return next
+    })
+  }, [])
   const refresh = useCallback(async () => {
     const sequence = ++request.current
     const value = await window.chatsupiChat.load(selected.current)
@@ -23,6 +32,10 @@ export function useChat() {
     void refresh().catch((error: unknown) => setError(error instanceof Error ? error.message : '读取失败'))
     const unsubscribe = window.chatsupiChat.subscribe((event) => {
       if (event.type === 'session.open') return
+      if (event.type === 'memory.notice') {
+        setMemoryNotices((current) => ({ ...current, [event.sessionId]: event.message }))
+        return
+      }
       if (event.type === 'progress') setProgress((current) => ({ ...current, [event.sessionId]: { runId: event.runId, text: event.text, thinking: event.thinking, phase: event.phase, sequence: event.sequence } }))
       else {
         if (event.type === 'finished') setProgress((current) => {
@@ -43,6 +56,9 @@ export function useChat() {
       if ('sessionId' in command && 'version' in command && stateRef.current?.session?.id === command.sessionId) {
         command = { ...command, version: stateRef.current.session.version }
       }
+    }
+    if ('sessionId' in command && ['send', 'generate', 'continue', 'regenerate', 'retry', 'message.version', 'message.delete', 'session.delete'].includes(command.type)) {
+      dismissMemoryNotice(command.sessionId)
     }
     setBusy(true); setError('')
     try {
@@ -72,5 +88,5 @@ export function useChat() {
     return task
   }
   const send = (command: ChatCommand): void => { void execute(command).catch((error: unknown) => setError(error instanceof Error ? error.message : '操作失败')) }
-  return { state, error, setError, busy, progress, select, execute, send, patchSessionSettings, refresh }
+  return { state, error, setError, busy, progress, memoryNotices, dismissMemoryNotice, select, execute, send, patchSessionSettings, refresh }
 }

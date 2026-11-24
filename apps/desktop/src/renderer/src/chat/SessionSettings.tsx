@@ -1,12 +1,13 @@
 import { useId, useState } from 'react'
 import { AlertTriangle, ArrowUpRight, FolderOpen, X } from 'lucide-react'
 import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
-import { sessionThinkingOverride, withSessionThinkingOverride } from '@chatsupi/core/configuration'
+import { resolveReplyDisplayMode, sessionThinkingOverride, withSessionThinkingOverride, type ReplyDisplayMode } from '@chatsupi/core/configuration'
 import type { SessionThinkingLevel } from '@chatsupi/core/model'
 import { Button } from '../components/ui/button'
 import { useConfirm } from '../components/ui/confirm-dialog'
 import { Dialog } from '../components/ui/dialog'
 import { ModelOptions } from './ModelOptions'
+import { ReplyDisplayField } from './ReplyDisplayField'
 import { enabledWorldBookBinding, useWorldBookSelection, WorldBookSelectionFields } from './SessionWorldBooks'
 import { GlobalSettings, type SettingsPage } from './GlobalSettings'
 import { thinkingCapabilitySummary, thinkingDefaultSummary, thinkingLevelLabel } from './thinking'
@@ -26,6 +27,7 @@ export function SessionSettings({ state, save, close }: { state: ChatState; save
   const { ask, confirmDialog } = useConfirm()
   const active = state.active.some((run) => run.sessionId === session.id)
   const dirty = JSON.stringify(settings) !== JSON.stringify(session.settings)
+  const displayChanged = settings.replyDisplayMode !== session.settings.replyDisplayMode
   const selectedModel = state.global.models.find((item) => item.id === settings.modelProfileId)
   const selectedConnection = selectedModel ? state.global.connections.find((item) => item.id === selectedModel.connectionId) : undefined
   const missingCredential = !!selectedConnection && selectedConnection.authMode !== 'none' && !state.connectionCredentials[selectedConnection.id]
@@ -71,7 +73,7 @@ export function SessionSettings({ state, save, close }: { state: ChatState; save
       {error && <p role="alert" className="error-box">{error}</p>}
       <div className="app-dialog-actions">
         <Button type="button" variant="secondary" disabled={busy || picking || bookSelection.busy} onClick={() => void cancel()}>取消</Button>
-        <Button type="button" disabled={busy || picking || active || bookSelection.dirty || bookSelection.busy} onClick={() => void submit()}>{busy ? '正在保存…' : '保存会话设置'}</Button>
+        <Button type="button" disabled={busy || picking || (active && !displayChanged) || bookSelection.dirty || bookSelection.busy} onClick={() => void submit()}>{busy ? '正在保存…' : '保存会话设置'}</Button>
       </div>
     </>}>
     <p className="settings-description mb-5">仅作用于“{session.title}”。已有上下文覆盖仍优先生效，不因切换选择而清空。</p>
@@ -83,7 +85,11 @@ export function SessionSettings({ state, save, close }: { state: ChatState; save
         <span className="hint">仅影响本会话的下一次生成。</span>
       </div>
     </fieldset>}
-    {active && <p className="warning-box mb-4">{worldBooks ? '世界书可随时切换。其他设置须等当前运行结束。' : '请先结束当前运行再修改会话设置。'}</p>}
+    <fieldset disabled={busy || picking || bookSelection.busy} className="settings-section mb-4">
+      <ReplyDisplayField value={settings.replyDisplayMode} entityDefault={resolveReplyDisplayMode(entity?.replyDisplayMode)}
+        change={(replyDisplayMode: ReplyDisplayMode | undefined) => setSettings({ ...settings, replyDisplayMode })} />
+    </fieldset>
+    {active && <p className="warning-box mb-4">请等本次生成结束后再修改模型、人设或工作目录。</p>}
     <fieldset disabled={busy || picking || bookSelection.busy || active} className="session-settings-content">
       <section className="settings-section" aria-label="会话模型">
         <div className="settings-section-heading"><h3>模型</h3><button type="button" className="text-button settings-manage-link" onClick={() => setManage({ page: 'models', initialConnectionId: selectedConnection?.id })}>管理模型配置<ArrowUpRight size={13} aria-hidden="true" /></button></div>

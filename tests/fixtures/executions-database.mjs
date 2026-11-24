@@ -6,7 +6,8 @@ const Database = createRequire(import.meta.url)('better-sqlite3')
 const db = new Database(join(profile, 'data', 'conversations.sqlite'), { fileMustExist: true })
 try {
   db.transaction(() => {
-    db.exec(`ALTER TABLE request_snapshots DROP COLUMN sources_json;
+    db.exec(`DROP TABLE memory_entries; DROP TABLE memory_books;
+      ALTER TABLE request_snapshots DROP COLUMN sources_json;
       ALTER TABLE entity_refs DROP COLUMN pinned_at;
       ALTER TABLE sessions DROP COLUMN needs_title;
       DROP TABLE run_steps;

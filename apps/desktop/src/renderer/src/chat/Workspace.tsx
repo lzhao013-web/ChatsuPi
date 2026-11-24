@@ -1,8 +1,8 @@
-import { Fragment, useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { Fragment, useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { ArrowDown, ArrowUp, BookOpen, Check, ChevronRight, Copy, CornerDownRight, Ellipsis, Eye, EyeOff, FlaskConical, History, Layers3, Menu, PanelLeftClose, PanelLeftOpen, PanelsTopLeft, MessageSquarePlus, Pencil, Pin, Plus, RotateCcw, Search, Send, Settings, Settings2, Sparkles, Square, Trash2, UserRound, X } from 'lucide-react'
 import { initialGreetings, replyVersions, type ChatCommand, type ChatInputPreviewQuery, type RunIntent, type ContextItem, type CustomEntry, type Entity, type MessageEntry, type ModuleEntry, type ModuleInstance, type ModuleMode, type Session, type SessionSummary, type VariableBinding, type RunSummary } from '@chatsupi/core/chat-contracts'
 import { resolveReadingTypography } from '@chatsupi/core/appearance'
-import { withSessionThinkingOverride } from '@chatsupi/core/configuration'
+import { resolveReplyDisplayMode, withSessionThinkingOverride } from '@chatsupi/core/configuration'
 import type { SessionThinkingLevel } from '@chatsupi/core/model'
 import { Button } from '../components/ui/button'
 import { useConfirm } from '../components/ui/confirm-dialog'
@@ -91,7 +91,7 @@ export function Workspace() {
 }
 
 function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
-  const { state, error, setError, busy, progress, select, execute, send, patchSessionSettings, refresh } = useChat()
+  const { state, error, setError, busy, progress, memoryNotices, dismissMemoryNotice, select, execute, send, patchSessionSettings, refresh } = useChat()
   const [editor, setEditor] = useState<Editor | null>(null)
   const [notificationSessionId, setNotificationSessionId] = useState<string | null>(null)
   const [entityId, setEntityId] = useState<string | null>(null)
@@ -215,6 +215,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
   const follow = useRef(true)
   const composing = useRef(false)
   const session = state?.session ?? null
+  const memoryNotice = session ? memoryNotices[session.id] ?? '' : ''
   const draft = session ? drafts[session.id] ?? '' : ''
   const hasDraft = !!draft.trim()
   const sessionId = session?.id, sessionVersion = session?.version
@@ -382,15 +383,14 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
     else if (entry.source.kind === 'module') setEditor({ kind: 'entry', session, entry: entry as ModuleEntry, item })
     else setEditor({ kind: 'custom', session, entry: entry as CustomEntry, initialMode: (entry as CustomEntry).mode })
   }
+  const displayMode = resolveReplyDisplayMode(entity?.replyDisplayMode, session?.settings.replyDisplayMode)
   const rows = session ? conversationRows(session.messages, state.executions) : []
-  const liveContent = (replyId: string) => {
+  const liveContent = (replyId: string, renderText: (text: string, streaming?: boolean) => ReactNode) => {
     if (active?.replyId !== replyId || !live) return null
     const saved = state.runSteps.find((step) => step.runId === active.runId && step.sequence === live.sequence)
     const extensionId = active.result.kind === 'extend' ? active.result.messageId : null
     const extension = extensionId ? session?.messages.find((message) => message.id === extensionId) : undefined
     const combined = extension?.author === 'model' ? extension.text + live.text : live.text
-    const targetIndex = session?.messages.findIndex((message) => message.id === replyId) ?? -1
-    const depth = targetIndex < 0 ? 0 : session!.messages.length - targetIndex - 1
     const calls = state.toolCalls.filter((call) => call.runId === active.runId)
     const waiting = calls.some((call) => call.status === 'awaiting') ? '等待工具授权' : calls.some((call) => call.status === 'executing') ? '工具执行中' : '等待模型继续回答'
     const label = live.phase === 'tools'
@@ -402,7 +402,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
           : undefined
     return <div className="live-output" data-testid="streaming-message" aria-busy="true">
       {live.phase !== 'thinking' && !(live.phase === 'tools' && calls.length) && <GenerationStatus phase={live.phase} label={label} />}
-      {!saved?.toolCallIds.length && live.text && <RegexReply key={live.sequence} text={combined} rules={extension && extension.author !== 'model' ? [] : active.regexRules} depth={depth} streaming={live.phase === 'output'} className={`message-text ${live.phase === 'output' ? 'streaming-text' : ''}`} />}
+      {!saved?.toolCallIds.length && live.text && <Fragment key={live.sequence}>{renderText(combined, live.phase === 'output')}</Fragment>}
     </div>
   }
   const outcome = (attempts: RunSummary[]) => {
@@ -550,6 +550,13 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
           <div className="session-body">
           <section className="chat-panel" aria-label="当前会话" inert={activeDrawer === 'context' || activeDrawer === 'portrait'}>
           {error && <p role="alert" className="error-box mx-4 mt-3">{error}</p>}
+          {memoryNotice && <div role="status" aria-live="polite" data-testid="memory-rollback-notice" className="warning-box mx-4 mt-3 flex items-center justify-between gap-3">
+            <span>{memoryNotice}</span>
+            <div className="flex shrink-0 items-center gap-2">
+              <button type="button" className="text-button" onClick={() => { setContextOpen(true); setPortraitOpen(false) }}>查看记忆本</button>
+              <button type="button" className="icon-button" aria-label="关闭记忆提醒" title="关闭记忆提醒" onClick={() => dismissMemoryNotice(session.id)}><X size={14} aria-hidden="true" /></button>
+            </div>
+          </div>}
           <div ref={scroll} className="message-list" onScroll={() => {
             const el = scroll.current!
             const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 72
@@ -563,14 +570,18 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
               const dateKey = message ? localDateKey(message.createdAt) : ''
               const showDateDivider = !!message && !!dateKey && dateKey !== (previousMessage ? localDateKey(previousMessage.createdAt) : '')
               const dateLabel = showDateDivider ? formatDateDivider(message.createdAt) : ''
+              const index = message ? session.messages.indexOf(message) : -1
+              const generating = active?.replyId === id
+              const extending = generating && active.result.kind === 'extend'
+              const renderText = (text: string, streaming = false) => <RegexReply text={text} streaming={streaming} className={streaming ? 'message-text streaming-text' : 'message-text'}
+                depth={index < 0 ? 0 : session.messages.length - index - 1} rules={generating ? (extending && message?.author !== 'model' ? [] : active.regexRules) : state.replyRegex.rules}
+                issue={generating ? undefined : state.replyRegex.issue} copy={message && !generating ? (shown) => void copyMessage(id, shown) : undefined} />
               if (!message) return <article key={id} className="message-card from-assistant execution-message" aria-label="助手执行记录" data-testid="execution-message" data-reply-id={id}>
                 {detached && <div className="message-meta">原定位消息已删除</div>}
-                <ReplyActivity {...{ attempts, state, send, busy }} adoptedRunId={null} live={active?.replyId === id ? live : undefined} />
-                {liveContent(id)}
-                {active?.replyId !== id && <p className="hint my-2">未产生回答正文。执行记录已保留，不作为空消息发送给模型。</p>}
+                <ReplyActivity {...{ attempts, message, state, send, busy, renderText, displayMode }} live={generating ? live : undefined}>{liveContent(id, renderText)}</ReplyActivity>
+                {!generating && <p className="hint my-2">未产生最终回答。执行记录已保留，不作为空消息发送给模型。</p>}
                 {outcome(attempts)}
               </article>
-              const index = session.messages.findIndex((item) => item.id === message.id)
               const entry = session.context.entries.find((entry) => entry.source.kind === 'message' && entry.source.messageId === message.id) as MessageEntry
               const role = entry.mode.kind === 'system' ? 'system' : entry.mode.role
               const roleLabel = role === 'system' ? '已移入系统区'
@@ -579,8 +590,6 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
               const showMeta = !!roleLabel || message.edited || !entry.enabled || message.status !== 'complete'
               const authorLabel = message.author === 'user' ? '你的消息' : message.author === 'manual' ? '手动消息' : `${entity?.name}的回复`
               const locked = lockedMessage(message.id)
-              const generating = active?.replyId === id
-              const extending = generating && active.result.kind === 'extend'
               const isInlineEditing = activeInlineEdit === message.id
               const isLatestReply = rowIndex === rows.length - 1 && message.author !== 'user' && !generating
               const copied = copiedMessageId === message.id
@@ -589,9 +598,10 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
                 ? <InlineMessageEditor key={message.id} session={session} messageId={message.id} save={perform} close={() => closeInlineEdit(message.id)} />
                 : <>
                   {showMeta && <div className="message-meta">{message.author === 'manual' && <strong>手动消息</strong>}{roleLabel && <span>{roleLabel}</span>}{message.edited && <span>已编辑</span>}{!entry.enabled && <span>已排除</span>}{message.status !== 'complete' && <span>未完成 · {message.status === 'cancelled' ? '取消' : '失败'}</span>}</div>}
-                  <ReplyActivity {...{ state, send, busy }} attempts={shownAttempts} adoptedRunId={message.runId} live={generating ? live : undefined} />
-                  {generating ? (extending && message.author !== 'model' ? <>{message.text && <MarkdownContent text={message.text} />}{liveContent(id)}</> : liveContent(id))
-                    : message.text && (message.author === 'model' ? <RegexReply text={message.text} rules={state.replyRegex.rules} issue={state.replyRegex.issue} depth={session.messages.length - index - 1} copy={(text) => void copyMessage(message.id, text)} /> : <MarkdownContent text={message.text} />)}
+                  <ReplyActivity {...{ message, state, send, busy, renderText, displayMode }} attempts={shownAttempts} live={generating ? live : undefined}>
+                    {generating ? <>{extending && message.author !== 'model' && message.text && <MarkdownContent text={message.text} />}{liveContent(id, renderText)}</>
+                      : message.text && (message.author === 'model' ? renderText(message.text) : <MarkdownContent text={message.text} />)}
+                  </ReplyActivity>
                   {outcome(attempts)}
                 </>
               return <Fragment key={id}>
@@ -618,10 +628,15 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
                     </details>}
                     <div className="message-more-divider" role="separator" />
                     <button type="button" className="danger-button" disabled={busy || locked} onClick={() => activate(() => void (async () => {
+                      const hasMemoryWrites = message.runId !== null && state.toolCalls.some((call) =>
+                        call.runId === message.runId && call.status === 'succeeded' && call.tool?.moduleId === 'memory'
+                        && (call.tool.toolId === 'upsert' || call.tool.toolId === 'delete'))
                       if (await ask({
                         title: '删除消息？',
                         description: '确定删除这条消息吗？',
-                        impact: '对应工具历史将自动排除上下文，原始执行记录和过去的请求快照仍保留。',
+                        impact: hasMemoryWrites
+                          ? '对应工具历史将自动排除上下文，此回复写入且未被后续修改的记忆条目也将一并回滚；原始执行记录和过去的请求快照仍保留。'
+                          : '对应工具历史将自动排除上下文，原始执行记录和过去的请求快照仍保留。',
                         warning: '此操作无法撤销。',
                         confirmLabel: '删除消息',
                         destructiveIcon: true,
@@ -693,7 +708,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
           </section>
           {contextOpen && <div id="workspace-context" ref={contextDrawer} className="contents"
             role={activeDrawer === 'context' ? 'dialog' : undefined} aria-modal={activeDrawer === 'context' || undefined} aria-label={activeDrawer === 'context' ? '会话上下文' : undefined}>
-            <ContextPanel state={state} send={send} edit={editContext} close={() => closeDrawer('context')} disabled={busy}
+            <ContextPanel state={state} send={send} save={perform} edit={editContext} close={() => closeDrawer('context')} disabled={busy}
               openPreview={() => openPreview()} openTools={() => setEditor({ kind: 'tools' })} openEntitySettings={(current) => setEditor({ kind: 'entity', entity: current })}
               create={(mode) => setEditor({ kind: 'custom', session, entry: null, initialMode: mode })}
               include={(instance) => state.modules.find((module) => module.moduleId === instance.moduleId)?.hasContextEntries ? setEditor({ kind: 'include', session, instance }) : send({ type: 'module.include', sessionId: session.id, version: session.version, instanceId: instance.instanceId })}

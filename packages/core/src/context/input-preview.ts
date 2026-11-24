@@ -1,3 +1,4 @@
+import { memoryScopeLabel } from '../contracts/memory'
 import { estimateMessageTokens, estimateTextTokens } from '@earendil-works/pi-ai/utils/estimate'
 import type { ChatInputPreview, CompiledContext, ContextItem, Entity, InputSource, Session, ToolGroup, ToolInfo } from '../contracts/chat'
 import type { ModuleDescriptor } from '../contracts/presets'
@@ -31,6 +32,7 @@ export function inputSourceIdentity(session: Session, entity: Entity, modules: M
       const instance = instances.get(item.source.instanceId)
       const entry = entries.get(item.entryId)
       const label = instance ? moduleNames.get(instance.moduleId) ?? instance.moduleId : '模块'
+      if (item.memoryScope) return { title: item.label, origin: `${label} · ${memoryScopeLabel(item.memoryScope)}` }
       const trigger = item.reference?.activation
       const activation = trigger === 'constant' ? '世界书 · 常驻' : trigger
         ? `世界书 · ${trigger.messageId === draftId ? '当前草稿' : `第 ${messages.get(trigger.messageId)!.index + 1} 条消息`}命中「${trigger.keyword}」` : undefined

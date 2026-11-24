@@ -15,15 +15,22 @@ export function updateContext(session: Session, entity: Entity, registry: Module
     return
   }
   const projected = projectReferences(entity, session, registry)
-  const entry = projected.entries.find((item) => item.id === command.entryId)
+  const projectedEntry = projected.entries.find((item) => item.id === command.entryId)
   const reference = projected.declarations.get(command.entryId)
-  if (!entry) throw new Error('上下文条目不属于当前会话')
+  if (!projectedEntry) throw new Error('上下文条目不属于当前会话')
+  const entry = reference ? projectedEntry : session.context.entries.find((item) => item.id === projectedEntry.id)!
+  if ('followPlacement' in entry && entry.followPlacement) entry.mode = (projectedEntry as ModuleEntry).mode
   if (reference && command.type === 'entry.move') throw new Error('世界书条目按书库中的插入顺序排列')
   if (entry.source.kind === 'message') assertMessageEditable(entry.source.messageId)
   switch (command.type) {
     case 'entry.save': {
       if (entry.source.kind !== 'module') throw new Error('此入口只修改模块贡献')
       const module = entry as ModuleEntry
+      if (!reference && entity.instances.some((instance) => instance.instanceId === module.source.instanceId && registry.memoryConfig(instance))) {
+        if (command.override !== null || command.template) throw new Error('记忆本正文请在条目列表编辑，不支持覆盖整本或展开宏')
+        if (JSON.stringify(command.mode) === JSON.stringify(contributionFor(entity, module, registry).contribution.mode)) module.followPlacement = true
+        else delete module.followPlacement
+      }
       module.enabled = command.enabled; module.override = command.override; module.mode = command.mode
       if (command.template !== undefined) module.template = command.template
       break
@@ -37,7 +44,7 @@ export function updateContext(session: Session, entity: Entity, registry: Module
         const contribution = reference ?? contributionFor(entity, module, registry).contribution
         if (command.field === 'content') module.override = null
         else if (command.field === 'template') module.template = contribution.template
-        else module.mode = structuredClone(contribution.mode)
+        else { module.mode = structuredClone(contribution.mode); if (contribution.memoryScope) module.followPlacement = true }
       }
       break
     }
@@ -68,7 +75,7 @@ export function updateContext(session: Session, entity: Entity, registry: Module
       const other = peers[index + (command.direction === 'up' ? -1 : 1)]
       if (!other) throw new Error('已到区域或同位置边界，跨位置移动请编辑注入位置')
       if (other.source.kind === 'message') assertMessageEditable(other.source.messageId)
-      const a = session.context.entries.indexOf(entry), b = session.context.entries.indexOf(other)
+      const a = session.context.entries.indexOf(entry), b = session.context.entries.findIndex((item) => item.id === other.id)
       ;[session.context.entries[a], session.context.entries[b]] = [other, entry]
       break
     }

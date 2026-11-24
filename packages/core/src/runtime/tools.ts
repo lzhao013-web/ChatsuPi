@@ -6,9 +6,10 @@ import { ToolError, type ModuleRegistry, type ResolvedTool } from '../modules/re
 import { ToolStore } from '../storage/tool-store'
 import { assistantDisplay } from '../pi/messages'
 
-export function resolveTools(entity: Entity, session: Session, registry: ModuleRegistry): ResolvedTool[] {
+export function resolveTools(entity: Entity, session: Session, registry: ModuleRegistry, shared: ResolvedTool[] = []): ResolvedTool[] {
   const tools = entity.instances.filter((instance) => session.context.includedInstances.includes(instance.instanceId) &&
     (session.context.instanceStates[instance.instanceId] ?? instance.enabled)).flatMap((instance) => registry.tools(instance))
+  tools.push(...shared)
   const names = tools.map((item) => item.tool.name)
   if (new Set(names).size !== names.length || names.some((name) => !/^[a-zA-Z0-9_-]{1,64}$/.test(name))) throw new Error('工具名称冲突或不符合接口约束')
   return tools.map((tool) => ({ ...tool, info: { ...tool.info, enabled: !session.context.disabledTools.includes(toolPreferenceKey(tool.info)) } }))
@@ -44,15 +45,16 @@ export class RunTools {
   beforeToolCall: NonNullable<AgentLoopConfig['beforeToolCall']> = async ({ toolCall, args }, signal) => {
     const item = this.resolved.find((item) => item.tool.name === toolCall.name)!
     const call = this.calls.get(toolCall.id)!
-    try { call.scope = await item.scope(args) } catch { call.status = 'denied'; call.result = '参数或资源范围不合法，请检查工具配置与路径'; this.save(call); return { block: true, reason: call.result } }
+    let info: ToolInfo
+    try { info = item.targetInfo?.(args) ?? item.info; call.tool = info; call.scope = await item.scope(args) } catch (error) { call.status = 'denied'; call.result = error instanceof ToolError ? error.message : '参数或资源范围不合法，请检查工具配置与路径'; this.save(call); return { block: true, reason: call.result } }
     signal?.throwIfAborted()
     call.args = args
-    const granted = this.store.grants(this.sessionId).some((grant) => grant.key === item.info.key &&
-      (grant.scope === call.scope || grant.scope === item.info.sessionGrant?.scope))
+    const granted = this.store.grants(this.sessionId).some((grant) => grant.key === info.key &&
+      (grant.scope === call.scope || grant.scope === info.sessionGrant?.scope))
     if (!granted) {
       const allowed = await new Promise<boolean>((resolve) => {
         const abort = () => this.resolveApproval(toolCall.id, false)
-        this.approvals.set(toolCall.id, { tool: item.info, scope: call.scope, resolve: (value) => { signal?.removeEventListener('abort', abort); resolve(value) } })
+        this.approvals.set(toolCall.id, { tool: info, scope: call.scope, resolve: (value) => { signal?.removeEventListener('abort', abort); resolve(value) } })
         signal?.addEventListener('abort', abort, { once: true })
         this.save(call)
         if (signal?.aborted) abort()

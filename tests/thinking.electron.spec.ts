@@ -8,14 +8,14 @@ import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
 import { configureModel } from './fixtures/global-config'
 import { captureWindow } from './fixtures/capture-window'
 import { openSession } from './fixtures/session-navigation'
+import { openEntitySettings } from './fixtures/entity-actions'
 
 let app: ElectronApplication, page: Page, profile: string, sessionId: string
 let server: ReturnType<typeof createServer>, requests: number
 let gates: Map<string, () => void>, thinkingTail: string, batchSize: number, toolRounds: number
-let finishReason: string, cacheReadIncluded: boolean
+let finishReason: string, cacheReadIncluded: boolean, toolText: string
 const packet = (delta: object, finish: string | null = null) => `data: ${JSON.stringify({ id: 'thinking', object: 'chat.completion.chunk', created: 1, model: 'test-model', choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`
 const thinking = (step: number) => `第 ${step} 步的思考：${step < 3 ? '读取资料并核对来源。' : '资料已经核对，整理最终回答。'}${thinkingTail}`
-const toolNote = (step: number) => `第 ${step} 步：先核对项目目录、说明文件和实现代码，区分已完成的功能与后续规划，再整理最终回答。`
 const load = (): Promise<ChatState> => page.evaluate((id) => window.chatsupiChat.load(id), sessionId)
 const command = (input: ChatCommand) => page.evaluate((input) => window.chatsupiChat.command(input), input)
 const gate = (name: string) => new Promise<void>((done) => gates.set(name, () => { gates.delete(name); done() }))
@@ -53,12 +53,6 @@ async function expectActivityIndentation(activity: Locator, outerIndent: number,
   expect(await x(thoughtToggle) - root).toBeCloseTo(outerIndent, 0)
   expect(await x(batchToggle) - root).toBeCloseTo(outerIndent, 0)
   expect(await centerX(thoughtToggle.locator('svg'))).toBeCloseTo(await centerX(batchToggle.locator('svg')), 0)
-  const foreground = await activity.evaluate((element) => getComputedStyle(element).color)
-  for (const note of await activity.locator('.activity-note').all()) {
-    expect(await x(note)).toBeCloseTo(root + outerIndent, 0)
-    await expect(note).toHaveCSS('color', foreground)
-    await expect(note).toHaveCSS('font-size', '14px')
-  }
   expect(await x(thought.locator('.thinking-markdown')) - await x(thoughtToggle)).toBeCloseTo(innerIndent, 0)
   expect(await x(batch.getByTestId('tool-call').first()) - await x(batchToggle)).toBeCloseTo(innerIndent, 0)
   await expect(activity.locator('> .activity-content')).toHaveCSS('border-inline-start-width', '1px')
@@ -68,7 +62,7 @@ test.beforeEach(async () => {
   profile = await mkdtemp(join(tmpdir(), 'chatsupi-thinking-e2e-'))
   const directory = join(profile, 'workspace'); await mkdir(directory); await writeFile(join(directory, 'note.txt'), '已核对的资料')
   gates = new Map(); requests = 0; thinkingTail = ''; batchSize = 1; toolRounds = 2
-  finishReason = 'stop'; cacheReadIncluded = true
+  finishReason = 'stop'; cacheReadIncluded = true; toolText = ''
   server = createServer(async (request, response) => {
     for await (const chunk of request) void chunk
     const step = ++requests
@@ -76,8 +70,14 @@ test.beforeEach(async () => {
     response.write(packet({ role: 'assistant', reasoning_content: thinking(step) }))
     await gate(`thinking-${step}`)
     if (response.destroyed) return
-    if (step <= toolRounds) response.write(packet({ content: toolNote(step), tool_calls: Array.from({ length: batchSize }, (_, index) => ({ index, id: `read-${step}-${index}`, type: 'function', function: { name: 'read_file', arguments: '{"path":"note.txt"}' } })) }, 'tool_calls'))
-    else {
+    if (step <= toolRounds) {
+      if (toolText) {
+        response.write(packet({ content: toolText }))
+        await gate(`tool-text-${step}`)
+        if (response.destroyed) return
+      }
+      response.write(packet({ tool_calls: Array.from({ length: batchSize }, (_, index) => ({ index, id: `read-${step}-${index}`, type: 'function', function: { name: 'read_file', arguments: '{"path":"note.txt"}' } })) }, 'tool_calls'))
+    } else {
       response.write(packet({ content: '最终回答：资料已核对。' }))
       await gate(`output-${step}`)
       if (response.destroyed) return
@@ -153,7 +153,171 @@ test('普通回复的思考块在完成、版本切换与重启后保留，默�
   await captureWindow(app, test.info().outputPath('ordinary-thinking-full.png'))
 })
 
-test('思考次数与工具次数合并，最终思考收入时间线且重启可恢复', async () => {
+test('没有工具调用时，重试中的思考可以展开且不会混入历史尝试', async () => {
+  toolRounds = 0
+  await page.getByLabel('输入消息').fill('请给出普通回复')
+  await page.getByRole('button', { name: '发送', exact: true }).click()
+  const owner = page.getByTestId('execution-message')
+  await expect(owner.locator('.thinking-text')).toHaveText(thinking(1))
+  server.closeAllConnections()
+  await expect(owner).toContainText('本次尝试：失败')
+  await release('thinking-1')
+
+  await page.getByRole('button', { name: '重试', exact: true }).click()
+  const activity = owner.getByTestId('reply-activity')
+  await expect(activity.locator('.activity-toggle')).toContainText('2 次尝试')
+  await expect(activity.getByTestId('generation-status')).toHaveAttribute('data-phase', 'thinking')
+  await activity.locator('.activity-toggle').click()
+  const current = activity.getByTestId('run-attempt').first()
+  await current.getByRole('button', { name: '思考中', exact: true }).click()
+  await expect(current.locator('.thinking-text')).toBeVisible()
+  await expect(current.locator('.thinking-text')).toHaveText(thinking(2))
+  const history = activity.locator('.previous-attempt')
+  await history.locator('summary').click()
+  await history.getByRole('button', { name: '思考内容', exact: true }).click()
+  await expect(history.locator('.thinking-text')).toHaveText(thinking(1))
+
+  await release('thinking-2')
+  await expect(current.locator('.thinking-text')).toHaveText(thinking(2))
+  await release('output-2')
+  const saved = page.getByTestId('chat-message').last()
+  await expect(saved.locator('> .markdown-body')).toHaveText('最终回答：资料已核对。')
+  await expect(saved.locator('.thinking-text')).toHaveText(thinking(2))
+})
+
+test('流式正文隔开思考和工具，等待授权、完成和重开会话都不折叠正文', async () => {
+  toolRounds = 1
+  const opening = '金属的凉意从唇边撤走了。', dialogue = '“谢谢你伸手。”'
+  toolText = `${opening}\n\n${dialogue}`
+  await page.getByLabel('输入消息').fill('继续写，随后核对资料。')
+  await page.getByRole('button', { name: '发送', exact: true }).click()
+  const owner = page.locator('.message-card.from-assistant').last()
+  await release('thinking-1')
+  await expect(owner.getByTestId('streaming-message').getByText(opening)).toBeVisible()
+  await release('tool-text-1')
+  const group = owner.getByTestId('reply-activity'), toggle = group.locator('.activity-toggle')
+  const firstThought = owner.locator('> .thinking-panel .thinking-toggle')
+  const body = owner.locator('> .message-text').first()
+  await expect(group.getByRole('button', { name: '允许这次调用' })).toBeVisible()
+  await expect(firstThought).toHaveAttribute('aria-expanded', 'false')
+  await expect(body.locator('p')).toHaveText([opening, dialogue])
+  await expect(body.locator('.dialogue-text')).toBeVisible()
+  await toggle.press('Enter')
+  await expect(group.getByRole('button', { name: '允许这次调用' })).toBeHidden()
+  await expect(body).toBeVisible()
+  await firstThought.press('Enter'); await expect(owner.locator('> .thinking-panel .thinking-text')).toHaveText(thinking(1))
+  await firstThought.press('Enter'); await toggle.press('Enter')
+  await group.getByRole('button', { name: '允许这次调用' }).click()
+  await expect(toggle).toHaveText('文件工具 ×1 · 思考 ×1思考中')
+  await expect(body).toBeVisible()
+  await release('thinking-2'); await release('output-2')
+  const checkSaved = async () => {
+    await expect(owner).toHaveAttribute('data-testid', 'chat-message')
+    await expect(toggle).toHaveText('文件工具 ×1 · 思考 ×1')
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    await expect(owner.locator(':scope > .thinking-panel + .message-text + .reply-activity + .message-text')).toHaveText('最终回答：资料已核对。')
+    await expect(owner.getByText(opening, { exact: true })).toHaveCount(1)
+    await expect(body.getByText(opening)).toBeVisible()
+  }
+  await checkSaved()
+  await captureWindow(app, test.info().outputPath('reply-split-by-text.png'))
+  await page.reload(); await selectSession(); await checkSaved()
+})
+
+test('回复展示从实体继承，生成中可单独覆盖，恢复跟随后历史原位重排', async () => {
+  toolRounds = 1; toolText = '我先读取资料，再核对来源。'
+  const entity = (await load()).entities[0]
+  const sibling = await command({ type: 'session.create', entityId: entity.id, title: '同实体的另一会话' })
+  if (sibling.kind !== 'session') throw new Error('未创建会话')
+  await openEntitySettings(page, entity.name)
+  await page.getByRole('tab', { name: '基本信息', exact: true }).click()
+  const display = page.getByRole('combobox', { name: '回复展示', exact: true })
+  await expect(display).toHaveValue('chronological')
+  await display.selectOption({ label: '集中收起' })
+  await captureWindow(app, test.info().outputPath('entity-reply-display.png'))
+  await page.getByRole('button', { name: '保存实体', exact: true }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await page.getByRole('button', { name: '生成回复', exact: true }).click()
+  await release('thinking-1'); await release('tool-text-1')
+  const owner = page.locator('.message-card.from-assistant').last()
+  const group = owner.getByTestId('reply-activity'), toggle = group.locator('.activity-toggle')
+  await expect(group.getByRole('button', { name: '允许这次调用' })).toBeVisible()
+  await expect(toggle).toHaveText('生成过程 · 思考 ×1 · 文件工具 ×1等待授权')
+  await toggle.press('Enter')
+  await expect(group.getByText(toolText, { exact: true })).toBeHidden()
+  await expect(toggle).toContainText('等待授权')
+  const pending = await load()
+  const session = pending.session!
+  await expect(command({ type: 'session.settings', sessionId, version: session.version,
+    settings: { ...session.settings, replyDisplayMode: 'chronological', workspaceDirectory: null } })).rejects.toThrow('生成期间只能修改回复展示')
+
+  const settings = page.getByRole('button', { name: '会话设置', exact: true }), save = page.getByRole('button', { name: '保存会话设置', exact: true })
+  await settings.click()
+  await expect(display.locator('option:checked')).toHaveText('跟随实体（当前：集中收起）')
+  await expect(page.getByLabel('本会话工作目录')).toBeDisabled()
+  await display.selectOption({ label: '按顺序显示' }); await save.click()
+  await expect(owner.locator('> .message-text')).toHaveText(toolText)
+  const switched = await load()
+  expect(switched.active[0].runId).toBe(pending.active[0].runId)
+  expect(switched.toolCalls).toEqual(pending.toolCalls)
+  expect(switched.runs[0].requests).toEqual(pending.runs[0].requests)
+  await group.getByRole('button', { name: '允许这次调用' }).click()
+  await release('thinking-2'); await release('output-2')
+  await expect(owner).toHaveAttribute('data-testid', 'chat-message')
+  await expect(owner.locator('> .message-text')).toHaveText([toolText, '最终回答：资料已核对。'])
+  const completed = await load()
+  await settings.click(); await expect(display).toHaveValue('chronological')
+  await display.selectOption({ label: '跟随实体（当前：集中收起）' }); await save.click()
+  await expect(toggle).toHaveText('生成过程 · 思考 ×2 · 文件工具 ×1')
+  await expect(owner.locator('> .message-text')).toHaveText('最终回答：资料已核对。')
+  await expect(group.getByText(toolText, { exact: true })).toBeHidden()
+  await captureWindow(app, test.info().outputPath('reply-compact.png'))
+  await toggle.press('Enter'); await expect(group.getByText(toolText, { exact: true })).toBeVisible()
+  const current = await load()
+  expect(current.session!.settings).not.toHaveProperty('replyDisplayMode')
+  expect(current.session!.messages).toEqual(completed.session!.messages)
+  expect(current.runs).toEqual(completed.runs); expect(current.toolCalls).toEqual(completed.toolCalls)
+  expect(current.preview).toEqual(completed.preview)
+  expect((await page.evaluate((id) => window.chatsupiChat.load(id), sibling.id)).session!.settings).not.toHaveProperty('replyDisplayMode')
+  await app.close(); await launch(); await selectSession()
+  const restored = page.getByTestId('chat-message').last()
+  await expect(restored.locator('.activity-toggle')).toHaveText('生成过程 · 思考 ×2 · 文件工具 ×1')
+  await openEntitySettings(page, entity.name); await page.getByRole('tab', { name: '基本信息', exact: true }).click()
+  await page.getByRole('combobox', { name: '回复展示', exact: true }).selectOption({ label: '按顺序显示' })
+  await page.getByRole('button', { name: '保存实体', exact: true }).click()
+  await expect(restored.locator('> .message-text')).toHaveText([toolText, '最终回答：资料已核对。'])
+  expect(requests).toBe(2)
+})
+
+test('集中收起遇到工具失败仍显示提示，停止后没有最终回答时保留最后的普通文本', async () => {
+  toolRounds = 1; toolText = '已经记下的约定。'
+  await writeFile(join(profile, 'workspace', 'note.txt'), Buffer.from([0]))
+  await page.getByRole('button', { name: '会话设置', exact: true }).click()
+  await page.getByRole('combobox', { name: '回复展示', exact: true }).selectOption({ label: '集中收起' })
+  await page.getByRole('button', { name: '保存会话设置', exact: true }).click()
+  await page.getByRole('button', { name: '生成回复', exact: true }).click()
+  await release('thinking-1'); await release('tool-text-1')
+  await page.getByRole('button', { name: '允许这次调用', exact: true }).click()
+  const owner = page.getByTestId('execution-message'), group = owner.getByTestId('reply-activity')
+  await expect(group.locator('.activity-toggle')).toContainText('工具失败思考中')
+  await page.getByRole('button', { name: '停止生成', exact: true }).click()
+  await expect(owner).toContainText('未产生最终回答')
+  await expect(group).toHaveAttribute('data-expanded', 'false')
+  await expect(group.locator('.activity-header .activity-status')).toHaveText('工具失败')
+  await expect(owner.getByText(toolText, { exact: true })).toHaveCount(1)
+  await expect(owner.locator('> .message-text')).toHaveText(toolText)
+  await expect(owner.locator('> .message-text')).toBeVisible()
+  const state = await load()
+  expect(state.runs[0]).toMatchObject({ status: 'cancelled', text: '', outputMessageId: null })
+  expect(state.session!.messages).toHaveLength(0)
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(480, 820))
+  await page.setViewportSize({ width: 480, height: 820 })
+  await page.getByRole('button', { name: '会话设置', exact: true }).click()
+  await expect(page.getByRole('combobox', { name: '回复展示', exact: true })).toHaveValue('compact')
+  await captureWindow(app, test.info().outputPath('session-reply-display-narrow.png'))
+})
+
+test('相邻思考与工具合并，最终思考收入时间线且重启可恢复', async () => {
   batchSize = 10
   thinkingTail = `\n\n${'先核对来源、读取范围和资料内容，再整理回答，避免把未执行的操作当成结果。'.repeat(24)}`
   await page.getByLabel('输入消息').fill('请读取并核对资料')
@@ -215,8 +379,7 @@ test('思考次数与工具次数合并，最终思考收入时间线且重启�
     await expect(segment.locator('.thinking-toggle')).toHaveText(index === 2 ? '思考中' : '思考内容')
     await expect(segment.locator('.thinking-text')).toBeHidden()
   }
-  await expect(activity.locator('.activity-note')).toHaveText([toolNote(1), toolNote(2)])
-  expect(await activity.locator('.activity-segment > .thinking-panel, .activity-segment > .activity-note, .activity-segment > .tool-batch').evaluateAll((elements) => elements.map((element) => element.matches('.thinking-panel') ? 'thinking' : element.matches('.activity-note') ? 'note' : 'calls'))).toEqual(['thinking', 'note', 'calls', 'thinking', 'note', 'calls', 'thinking'])
+  expect(await activity.locator('.activity-segment > .thinking-panel, .activity-segment > .tool-batch').evaluateAll((elements) => elements.map((element) => element.matches('.thinking-panel') ? 'thinking' : 'calls'))).toEqual(['thinking', 'calls', 'thinking', 'calls', 'thinking'])
   await segments.nth(0).locator('.tool-batch-toggle').press('Enter')
   await segments.nth(1).locator('.tool-batch-toggle').press('Enter')
   await expect(segments.nth(0).locator('[data-testid="tool-call"]:visible')).toHaveCount(0)
@@ -248,7 +411,6 @@ test('思考次数与工具次数合并，最终思考收入时间线且重启�
   await finalPanel.getByRole('button', { name: '思考内容', exact: true }).click()
   await expect(finalPanel.locator('.thinking-text')).toBeVisible()
   await expect(finalPanel.locator('.thinking-text')).toHaveText(thinking(3))
-  await expect(activity.locator('.activity-note')).toHaveCount(2)
   await finalPanel.getByRole('button', { name: '思考内容', exact: true }).click()
   await activity.locator('.activity-toggle').click()
   await owner.hover(); await owner.getByRole('button', { name: '消息操作', exact: true }).click(); await owner.getByRole('button', { name: '生成记录', exact: true }).click()

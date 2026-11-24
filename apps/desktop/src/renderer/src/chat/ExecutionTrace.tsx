@@ -1,8 +1,9 @@
-import { useId, useState } from 'react'
+import { Fragment, useId, useState, type ReactNode } from 'react'
 import { ChevronRight, ShieldAlert } from 'lucide-react'
-import type { ChatCommand, ChatState, RunProgress, RunStep, RunSummary, ToolApprovalMemory, ToolCallRecord } from '@chatsupi/core/chat-contracts'
+import type { ReplyDisplayMode } from '@chatsupi/core/configuration'
+import type { ChatCommand, ChatMessage, ChatState, RunProgress, RunStep, RunSummary, ToolApprovalMemory, ToolCallRecord } from '@chatsupi/core/chat-contracts'
 import { Button } from '../components/ui/button'
-import { activitySummary, callSummary, replyThoughts, runStatusNames, toolActivityTimeline, toolCallSummary, toolResultText, triggerNames } from './transcript'
+import { activitySummary, callSummary, replyThoughts, replyTimeline, runStatusNames, toolCallSummary, toolResultText, triggerNames, type ActivitySegment } from './transcript'
 import { GenerationStatus, ThinkingPanel } from './GenerationStatus'
 import { MarkdownContent } from './MarkdownContent'
 import './inspector-dialogs.css'
@@ -75,7 +76,7 @@ export function ToolCard({ call, state, send, busy }: Actions & { call: ToolCall
           <div className="tool-approval-actions">
             <Button type="button" disabled={busy} onClick={() => decide(true, !sessionGrant && remember)}>允许这次调用</Button>
             {sessionGrant && <>
-              <Button type="button" variant="secondary" disabled={busy} onClick={() => decide(true, true)}>记住此站点</Button>
+              <Button type="button" variant="secondary" disabled={busy} onClick={() => decide(true, true)}>{sessionGrant.exactLabel ?? '记住此站点'}</Button>
               <Button type="button" variant="secondary" disabled={busy} onClick={() => decide(true, 'session')}>本会话允许{sessionGrant.scope}</Button>
             </>}
             <Button type="button" variant="secondary" disabled={busy} onClick={() => decide(false, false)}>拒绝调用</Button>
@@ -126,7 +127,7 @@ function ExecutionStep({ step, calls, state, send, busy }: Actions & { step: Run
   </section>
 }
 
-export function AttemptTrace({ run, adopted, state, send, busy }: Actions & { run: RunSummary; adopted: boolean }) {
+export function AttemptTrace({ run, adopted, state, send, busy, live }: Actions & { run: RunSummary; adopted: boolean; live?: RunProgress }) {
   const calls = state.toolCalls.filter((call) => call.runId === run.id)
   const allSteps = state.runSteps.filter((step) => step.runId === run.id)
   const steps = allSteps.filter((step) => step.toolCallIds.length)
@@ -146,7 +147,9 @@ export function AttemptTrace({ run, adopted, state, send, busy }: Actions & { ru
   return <div className={`attempt-trace ${adopted ? 'is-adopted' : ''}`} data-testid="run-attempt" data-run-id={run.id}>
     {information}
     {steps.map((step) => <ExecutionStep key={step.sequence} {...{ step, state, send, busy }} calls={calls.filter((call) => call.step === step.sequence)} />)}
-    {run.status !== 'running' && <ThinkingPanel thinking={allSteps.filter((step) => !step.toolCallIds.length).at(-1)?.thinking ?? ''} />}
+    {run.status === 'running'
+      ? live && <ThinkingPanel thinking={live.thinking} active={live.phase === 'thinking'} showStatus={false} />
+      : <ThinkingPanel thinking={allSteps.findLast((step) => !step.toolCallIds.length)?.thinking ?? ''} />}
     {!!unlinked.length && <section className="execution-step"><p className="step-heading">旧调用 · 生成步骤未记录</p>{unlinked.map((call) => <ToolCard key={call.callId} {...{ call, state, send, busy }} />)}</section>}
     {allSteps.filter((step) => step.outputCarrier).map((step) => <details className="tool-details inspector-disclosure" key={step.sequence}>
       <summary>步骤 {step.sequence} · 正文传输原始响应 · 只读</summary>
@@ -158,54 +161,71 @@ export function AttemptTrace({ run, adopted, state, send, busy }: Actions & { ru
   </div>
 }
 
-export function ReplyActivity({ attempts, adoptedRunId, state, send, busy, live }: Actions & { attempts: RunSummary[]; adoptedRunId: string | null; live?: RunProgress }) {
+function ActivityDisclosure({ label, run, calls, thinking, children }: {
+  label: string; run: RunSummary; calls: ToolCallRecord[]; thinking: boolean; children: ReactNode
+}) {
   const [choice, setChoice] = useState<{ key: string; expanded: boolean } | null>(null)
   const id = useId()
-  if (!attempts.length) return null
-  const latest = attempts.at(-1)!
-  const calls = attempts.flatMap((run) => state.toolCalls.filter((call) => call.runId === run.id))
-  const thinkingRunId = live ? latest.id : adoptedRunId ?? latest.id
-  const steps = state.runSteps.filter((step) => step.runId === thinkingRunId)
-  const ordinaryLive = live && live.phase !== 'tools' && !steps.some((step) => step.sequence === live.sequence && step.toolCallIds.length) ? live : undefined
-  const thoughts = replyThoughts(steps.filter((step) => !step.toolCallIds.length), ordinaryLive)
-  const thinking = <ThinkingPanel thinking={thoughts.join('\n\n')} active={ordinaryLive?.phase === 'thinking'} />
-  if (!calls.length && attempts.length === 1 && !latest.error && (latest.status === 'running' || latest.status === 'succeeded')) return thinking
-  if (!calls.length && attempts.length === 1 && !latest.error && !thoughts.length && !steps.some((step) => step.toolCallIds.length && step.thinking)) return null
-  const latestCalls = calls.filter((call) => call.runId === latest.id)
-  const active = latest.status === 'running'
-  const approvals = active ? latestCalls.filter((call) => call.status === 'awaiting' && call.scope) : []
-  const needsApproval = approvals.length > 0
-  const disclosureKey = `${latest.id}:${approvals.map((call) => call.callId).join(',')}`
-  const expanded = choice?.key === disclosureKey ? choice.expanded : needsApproval
-  const issue = toolIssue(latestCalls)
-  const status = needsApproval ? '等待授权' : active && latestCalls.some((call) => call.status === 'executing') ? '执行中'
-    : issue ?? (latest.status === 'succeeded' || active ? null : runStatusNames[latest.status])
-  const thoughtCount = attempts.reduce((count, run) => count + replyThoughts(state.runSteps.filter((step) => step.runId === run.id), run.id === latest.id ? live : undefined).length, 0)
-  const summary = activitySummary(calls, state.modules, thoughtCount)
-  const label = calls.length ? summary : `${summary ? `${summary} · ` : ''}生成记录${attempts.length > 1 ? ` · ${attempts.length} 次尝试` : ''}`
-  return <section className={`reply-activity ${issue || latest.status === 'failed' ? 'has-issue' : needsApproval ? 'is-awaiting' : ''}`} data-testid="reply-activity" data-expanded={expanded}>
+  const active = run.status === 'running'
+  const approvals = active ? calls.filter((call) => call.status === 'awaiting' && call.scope) : []
+  const disclosureKey = JSON.stringify(approvals.map((call) => call.callId))
+  const expanded = choice?.key === disclosureKey ? choice.expanded : approvals.length > 0
+  const issue = toolIssue(calls)
+  const progress = approvals.length ? '等待授权' : active && calls.some((call) => call.status === 'executing') ? '执行中' : null
+  const status = issue ?? (!calls.length && run.status !== 'succeeded' && !active ? runStatusNames[run.status] : null)
+  return <section className={`reply-activity ${issue || (!calls.length && run.status === 'failed') ? 'has-issue' : approvals.length ? 'is-awaiting' : ''}`} data-testid="reply-activity" data-expanded={expanded}>
     <div className="activity-header">
       <button type="button" className="activity-toggle" aria-expanded={expanded} aria-controls={id} onClick={() => setChoice({ key: disclosureKey, expanded: !expanded })}>
-        <ChevronRight size={12} className={expanded ? 'is-expanded' : ''} aria-hidden="true" /><span>{label}</span>{status && <span className="activity-status">{status}</span>}{live?.phase === 'thinking' && <GenerationStatus phase="thinking" label="思考中" />}
+        <ChevronRight size={12} className={expanded ? 'is-expanded' : ''} aria-hidden="true" /><span>{label}</span>{progress && <span className="activity-status">{progress}</span>}{status && <span className="activity-status">{status}</span>}{thinking && <GenerationStatus phase="thinking" label="思考中" />}
       </button>
     </div>
-    <div id={id} hidden={!expanded} className="activity-content">
-      {!calls.length ? [...attempts].reverse().map((run, index) => index === 0 ? <AttemptTrace key={run.id} {...{ run, state, send, busy }} adopted={run.id === adoptedRunId} /> :
-        <details className="previous-attempt" key={run.id}><summary>历史尝试 {attempts.length - index} · {triggerNames[run.trigger]} · {runStatusNames[run.status]}{run.id === adoptedRunId && ' · 当前正文来源'}</summary><AttemptTrace {...{ run, state, send, busy }} adopted={run.id === adoptedRunId} /></details>) :
-        <div className="activity-calls" data-testid="activity-calls">{attempts.map((run, index) => {
-          const timeline = toolActivityTimeline(run.id, state.runSteps, calls, run.id === latest.id ? live : undefined)
-          return timeline.length > 0 && <div className="activity-attempt" data-run-id={run.id} key={run.id}>
-            {attempts.length > 1 && <p className="hint activity-attempt-label mb-2">尝试 {index + 1} · {run.id === adoptedRunId ? '正文来源' : runStatusNames[run.status]}</p>}
-            {timeline.map((segment) => <section className="activity-segment" data-testid="activity-segment" data-sequence={segment.sequence} key={segment.key}>
-              {segment.sequence === null && <p className="hint mb-2">旧调用 · 未记录思考位置</p>}
-              <ThinkingPanel thinking={segment.thinking} active={expanded && run.id === latest.id && live?.phase === 'thinking' && segment.sequence === live.sequence} showStatus={false} />
-              {segment.text && <MarkdownContent text={segment.text} className="activity-note" />}
-              {segment.calls.length > 0 && <ToolCallBatch {...{ state, send, busy }} calls={segment.calls} />}
-            </section>)}
-          </div>
-        })}</div>}
-    </div>
+    <div id={id} hidden={!expanded} className="activity-content">{children}</div>
   </section>
+}
+
+function ActivityGroup({ segments, run, thinkingStep, displayMode, renderText, state, send, busy }: Actions & {
+  segments: ActivitySegment[]; run: RunSummary; thinkingStep?: number; displayMode: ReplyDisplayMode; renderText: (text: string) => ReactNode
+}) {
+  const calls = segments.flatMap((segment) => segment.calls)
+  if (!calls.length && segments.length === 1 && !segments[0].text) return <ThinkingPanel thinking={segments[0].thinking} active={segments[0].sequence === thinkingStep} />
+  const summary = activitySummary(segments, state.modules)
+  const label = displayMode === 'compact' ? ['生成过程', summary].filter(Boolean).join(' · ') : summary
+  return <ActivityDisclosure label={label} run={run} calls={calls} thinking={segments.some((segment) => segment.sequence === thinkingStep)}>
+    {segments.map((segment) => <section className="activity-segment" data-testid="activity-segment" data-sequence={segment.sequence} key={segment.key}>
+      {segment.sequence === null && <p className="hint mb-2">旧调用 · 未记录思考位置</p>}
+      <ThinkingPanel thinking={segment.thinking} active={segment.sequence === thinkingStep} showStatus={false} />
+      {segment.text && renderText(segment.text)}
+      {segment.calls.length > 0 && <ToolCallBatch {...{ state, send, busy }} calls={segment.calls} />}
+    </section>)}
+  </ActivityDisclosure>
+}
+
+export function ReplyActivity({ attempts, message, displayMode, state, send, busy, live, renderText, children }: Actions & {
+  attempts: RunSummary[]; message: ChatMessage | null; displayMode: ReplyDisplayMode; live?: RunProgress; renderText: (text: string) => ReactNode; children: ReactNode
+}) {
+  const adoptedRunId = message?.runId
+  const latest = attempts.at(-1)
+  if (!latest) return children
+  const runs = attempts.map((run) => ({ run, steps: state.runSteps.filter((step) => step.runId === run.id), calls: state.toolCalls.filter((call) => call.runId === run.id) }))
+  const hasTools = runs.some(({ steps, calls }) => calls.length || steps.some((step) => step.toolCallIds.length))
+  if (!hasTools && (attempts.length > 1 || latest.error || (latest.status !== 'running' && latest.status !== 'succeeded'))) {
+    const thoughtCount = runs.reduce((count, { run, steps }) => count + replyThoughts(steps, run === latest ? live : undefined).length, 0)
+    if (!thoughtCount && !latest.error && attempts.length === 1) return children
+    const label = `${thoughtCount ? `思考 ×${thoughtCount} · ` : ''}生成记录${attempts.length > 1 ? ` · ${attempts.length} 次尝试` : ''}`
+    return <><ActivityDisclosure key={latest.id} label={label} run={latest} calls={[]} thinking={live?.phase === 'thinking'}>
+      {[...attempts].reverse().map((run, index) => index === 0 ? <AttemptTrace key={run.id} {...{ run, state, send, busy, live }} adopted={run.id === adoptedRunId} /> :
+        <details className="previous-attempt" key={run.id}><summary>历史尝试 {attempts.length - index} · {triggerNames[run.trigger]} · {runStatusNames[run.status]}{run.id === adoptedRunId && ' · 当前正文来源'}</summary><AttemptTrace {...{ run, state, send, busy }} adopted={run.id === adoptedRunId} /></details>)}
+    </ActivityDisclosure>{children}</>
+  }
+  return runs.map(({ run, steps, calls }, index) => {
+    const progress = run === latest ? live : undefined
+    return <Fragment key={run.id}>
+      {runs.length > 1 && <p className="hint mb-2">尝试 {index + 1} · {run.id === adoptedRunId ? '正文来源' : runStatusNames[run.status]}</p>}
+      {replyTimeline(run, steps, calls, { live: progress, displayMode, edited: run.id === adoptedRunId && message?.edited }).map((block) => block.kind === 'activity'
+        ? <ActivityGroup key={block.key} segments={block.segments} thinkingStep={progress?.phase === 'thinking' ? progress.sequence : undefined} {...{ run, state, send, busy, displayMode, renderText }} />
+        : <Fragment key={block.key}>{block.kind === 'text' ? renderText(block.text) : run === latest && children}</Fragment>)}
+    </Fragment>
+  })
 }
 
 export function executionOwner(run: RunSummary, state: ChatState): string {

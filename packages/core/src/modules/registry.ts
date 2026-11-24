@@ -1,3 +1,4 @@
+import type { MemoryConfig } from '../contracts/memory'
 import type { z } from 'zod'
 import type { ModuleDescriptor, ModuleEditor, ModuleGlobalSettings, WorldBookBinding } from '../contracts/presets'
 import { createHash } from 'node:crypto'
@@ -12,7 +13,7 @@ export interface ToolContribution {
   // 会话级授权范围不能与单次调用的范围重合。
   sessionGrant?: ToolInfo['sessionGrant']
 }
-export interface ResolvedTool extends ToolContribution { info: ToolInfo }
+export interface ResolvedTool extends ToolContribution { info: ToolInfo; targetInfo?: (args: unknown) => ToolInfo }
 import type { ModuleInstance, ModuleMode, VariableName } from '../contracts/chat'
 import type { KeywordLogic } from '../contracts/world-books'
 import type { RegexRule } from '../contracts/regex'
@@ -22,6 +23,7 @@ export interface KeywordCondition {
 }
 export interface Contribution {
   contributionId: string; name: string; text: string; mode: ModuleMode; template: boolean
+  memoryScope?: MemoryConfig['scope']
   characterDefinition?: true
   reference?: { order: number; bookId: string; entryName: string; relativeTo?: 'before' | 'after'; inactive?: 'source-disabled' | 'unsupported'; condition?: KeywordCondition }
 }
@@ -42,7 +44,8 @@ export interface ModuleDefinition<T extends Record<string, unknown>> {
   configSchema: z.ZodType<T>; defaultConfig: T; editor: ModuleEditor; globalSettings?: ModuleGlobalSettings; experimental?: true
   resourceBinding?: WorldBookBinding & { field: keyof T & string }
   usesWorkspaceDirectory?: true
-  contributeContext?: (config: T, scope: ModuleSessionScope) => Contribution[]
+  memoryBook?: (config: T) => MemoryConfig
+  contributeContext?: (config: T, scope: ModuleSessionScope, instanceId: string) => Contribution[]
   contributeVariables?: (config: T, scope: ModuleSessionScope) => VariableContribution[]
   contributeInitialMessages?: (config: T) => InitialMessage[]
   contributeTools?: (config: T, scope: ModuleSessionScope) => ToolContribution[]
@@ -52,7 +55,8 @@ export interface ModuleDefinition<T extends Record<string, unknown>> {
 interface RegisteredModule extends ModuleDescriptor {
   configurationIssue: (config: Record<string, unknown>) => string | null
   normalize: (config: Record<string, unknown>) => Record<string, unknown>
-  resolve: (config: Record<string, unknown>, scope: ModuleSessionScope) => ModuleOutput
+  memoryConfig?: (config: Record<string, unknown>) => MemoryConfig
+  resolve: (config: Record<string, unknown>, scope: ModuleSessionScope, instanceId: string) => ModuleOutput
   initialMessages: (config: Record<string, unknown>) => InitialMessage[]
   tools: (config: Record<string, unknown>, scope: ModuleSessionScope) => ToolContribution[]
   outputCarrier: (config: Record<string, unknown>) => OutputCarrierDefinition | undefined
@@ -72,7 +76,8 @@ export class ModuleRegistry {
       ...(definition.globalSettings ? { globalSettings: structuredClone(definition.globalSettings) } : {}),
       ...(definition.experimental ? { experimental: true } : {}),
       hasContextEntries: !!definition.contributeContext && !definition.resourceBinding,
-      hasTools: !!definition.contributeTools,
+      hasTools: !!definition.contributeTools || !!definition.memoryBook,
+      ...(definition.memoryBook ? { memoryConfig: (config: Record<string, unknown>) => definition.memoryBook!(definition.configSchema.parse(config)) } : {}),
       ...(definition.resourceBinding ? { resourceBinding: structuredClone(definition.resourceBinding) } : {}),
       ...(definition.usesWorkspaceDirectory ? { usesWorkspaceDirectory: true } : {}),
       moduleId: definition.moduleId, name: definition.name, version: definition.version,
@@ -85,9 +90,9 @@ export class ModuleRegistry {
         const result = definition.configSchema.safeParse(config)
         return result.success ? result.data : config
       },
-      resolve: (config, scope) => {
+      resolve: (config, scope, instanceId) => {
         const parsed = definition.configSchema.parse(config)
-        return { contributions: definition.contributeContext?.(parsed, scope) ?? [], variables: definition.contributeVariables?.(parsed, scope) ?? [] }
+        return { contributions: definition.contributeContext?.(parsed, scope, instanceId) ?? [], variables: definition.contributeVariables?.(parsed, scope) ?? [] }
       },
       initialMessages: (config) => definition.contributeInitialMessages?.(definition.configSchema.parse(config)) ?? [],
       tools: (config, scope) => definition.contributeTools?.(definition.configSchema.parse(config), scope) ?? [],
@@ -132,6 +137,7 @@ export class ModuleRegistry {
     if (instance.configVersion !== definition.configVersion) return '模块配置版本不兼容，原配置已保留'
     return definition.configurationIssue(instance.config)
   }
+  memoryConfig(instance: ModuleInstance): MemoryConfig | undefined { return this.definitions.get(instance.moduleId)?.memoryConfig?.(instance.config) }
   resourceField(instance: Pick<ModuleInstance, 'moduleId' | 'configVersion'>): string | undefined {
     const definition = this.definitions.get(instance.moduleId)
     if (definition?.configVersion !== instance.configVersion) return undefined
@@ -141,7 +147,7 @@ export class ModuleRegistry {
     const definition = this.definition(instance)
     const resourceField = this.resourceField(instance)
     const config = selectedResources !== undefined && resourceField ? { ...instance.config, [resourceField]: selectedResources } : instance.config
-    const output = definition.resolve(config, this.scope)
+    const output = definition.resolve(config, this.scope, instance.instanceId)
     if (new Set(output.contributions.map((item) => item.contributionId)).size !== output.contributions.length) throw new Error('模块贡献 ID 重复')
     return { version: definition.version, ...output }
   }

@@ -1,9 +1,10 @@
 import { z } from 'zod'
+import { memoryEntrySchema, memoryKey, type MemoryBookView } from './memory'
 import type { RegexRequest, RegexResult, RuntimeRegexRule } from './regex'
 import { entityAppearanceSchema, type EntityAppearance } from './appearance'
 import { presetContentSchema, presetIdSchema, type GlobalPreset, type ModuleDescriptor, type PresetImportPreview, type PresetImportOptions } from './presets'
 import type { AvailableModel, ContextWindowInfo, ModelOutputLimits, ModelSettings, ProviderSettings, SessionThinkingState, ThinkingCapabilityInfo } from './model'
-import { globalConfigurationSchema, sessionSettingsSchema, type GlobalConfiguration, type SessionSettings } from './configuration'
+import { globalConfigurationSchema, replyDisplayModeSchema, sessionSettingsSchema, type GlobalConfiguration, type ReplyDisplayMode, type SessionSettings } from './configuration'
 import type { Message } from '@earendil-works/pi-ai'
 import type { ToolCallRecord, ToolGrant, ToolGroup, ToolInfo, RunStep, SearchProvider } from './tools'
 export type { ToolApprovalMemory, ToolCallRecord, ToolGrant, ToolGroup, ToolInfo, RunStep, SearchProvider } from './tools'
@@ -21,7 +22,7 @@ export const instanceSchema = z.object({
   configVersion: version, config: z.record(z.string(), z.unknown()), enabled: z.boolean(),
 }).strict()
 export type ModuleInstance = z.infer<typeof instanceSchema>
-export interface Entity { id: string; name: string; revision: number; instances: ModuleInstance[]; appearance?: EntityAppearance }
+export interface Entity { id: string; name: string; revision: number; instances: ModuleInstance[]; appearance?: EntityAppearance; replyDisplayMode?: ReplyDisplayMode }
 
 export const historyPositionSchema = z.union([
   z.enum(['start', 'end']),
@@ -51,6 +52,7 @@ export interface InitialSource {
 export interface ModuleEntry {
   id: string; source: { kind: 'module'; instanceId: string; contributionId: string }
   enabled: boolean; override: string | null; mode: ModuleMode; template: boolean
+  followPlacement?: true
   referenceOverrides?: { mode?: true; template?: true }
 }
 export interface MessageEntry {
@@ -64,6 +66,7 @@ export type ContextEntry = ModuleEntry | MessageEntry | CustomEntry
 export interface SessionContext {
   entries: ContextEntry[]; instanceStates: Record<string, boolean>
   includedInstances: string[]; disabledTools: string[]
+  readOnlyMemory?: string[]
   variableOverrides: Record<string, Partial<Record<VariableName, string>>>
   macroVariables?: Record<string, string>
   resourceSelections?: Record<string, string[]>
@@ -94,6 +97,7 @@ export interface ContextItem {
   template: boolean; defaultTemplate: boolean | null; templateText: string; expandedText: string | null
   position: { boundary: number; ordinaryCount: number; effectiveBefore: number; effectiveCount: number } | null
   mode: ContextEntry['mode']; excluded: 'instance-disabled' | 'entry-disabled' | 'empty' | 'replacement-target' | 'condition-unmet' | 'source-disabled' | 'unsupported' | null
+  memoryScope?: 'entity' | 'session'
   reference?: { bookId: string; entryName: string; activation?: 'constant' | { messageId: string; keyword: string } }
 }
 export interface LogicalMapping { entryId: string; messageIndex: number; start: number; end: number }
@@ -136,6 +140,7 @@ export interface RunRecord extends RunSummary {
 export interface RunProgress { text: string; thinking: string; phase: 'waiting' | 'thinking' | 'output' | 'tools'; sequence: number }
 export interface ActiveRun extends RunOperation, RunProgress { sessionId: string; runId: string; replyId: string; userMessageId: string | null; worldBooks: WorldBookActivity[]; regexRules: RuntimeRegexRule[] }
 export interface ChatState {
+  memoryBooks: MemoryBookView[]
   entities: Entity[]; pinnedEntityIds: string[]; sessions: SessionSummary[]; session: Session | null; runs: RunRecord[]
   global: GlobalConfiguration; sessionModel: ModelSettings | null; hasCredential: boolean
   connectionCredentials: Record<string, boolean>
@@ -186,7 +191,7 @@ export const chatCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('preset.copy'), id: presetIdSchema, revision: version, name }).strict(),
   z.object({ type: z.literal('preset.delete'), id: presetIdSchema, revision: version }).strict(),
   z.object({ type: z.literal('preset.from-entity'), entityId: id, entityRevision: version, name, description: z.string().max(2000) }).strict(),
-  z.object({ type: z.literal('entity.save'), id, revision: version, name, instances: z.array(instanceSchema), confirmedRemovedIds: z.array(id), confirmedSessionIds: z.array(id), appearance: entityAppearanceSchema.optional() }).strict(),
+  z.object({ type: z.literal('entity.save'), id, revision: version, name, instances: z.array(instanceSchema), confirmedRemovedIds: z.array(id), confirmedSessionIds: z.array(id), appearance: entityAppearanceSchema.optional(), replyDisplayMode: replyDisplayModeSchema.optional() }).strict(),
   z.object({ type: z.literal('entity.pin'), id, pinned: z.boolean() }).strict(),
   z.object({ type: z.literal('entity.delete'), id, revision: version, confirmedSessionIds: z.array(id) }).strict(),
   z.object({ type: z.literal('session.create'), entityId: id, title: name.optional() }).strict(),
@@ -214,6 +219,9 @@ export const chatCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('message.greeting'), ...sessionTarget, messageId: id, index: z.number().int().nonnegative() }).strict(),
   z.object({ type: z.literal('message.delete'), ...sessionTarget, messageId: id }).strict(),
   z.object({ type: z.literal('message.move'), ...sessionTarget, messageId: id, direction: z.enum(['up', 'down']) }).strict(),
+  z.object({ type: z.literal('memory.save'), ...sessionTarget, instanceId: id, revision: version, entry: memoryEntrySchema, create: z.boolean() }).strict(),
+  z.object({ type: z.literal('memory.delete'), ...sessionTarget, instanceId: id, revision: version, key: memoryKey }).strict(),
+  z.object({ type: z.literal('memory.read-only'), ...sessionTarget, instanceId: id, readOnly: z.boolean() }).strict(),
   ...runCommands,
   z.object({ type: z.literal('stop'), sessionId: id, runId: id }).strict(),
   z.object({ type: z.literal('tool.approve'), sessionId: id, runId: id, callId: z.string().min(1).max(256), allow: z.boolean(), remember: z.union([z.boolean(), z.literal('session')]) }).strict(),
@@ -232,6 +240,7 @@ export type ChatEvent = ({ type: 'progress'; sessionId: string; runId: string } 
   | { type: 'finished'; sessionId: string; runId: string; replySaved: boolean }
   | { type: 'tools'; sessionId: string; runId: string }
   | { type: 'tool.approval'; sessionId: string; runId: string; callId: string; pending: boolean }
+  | { type: 'memory.notice'; sessionId: string; message: string }
   | { type: 'session.title' | 'session.open'; sessionId: string }
 export interface ChatApi {
   processRegex: (request: RegexRequest) => Promise<RegexResult[]>

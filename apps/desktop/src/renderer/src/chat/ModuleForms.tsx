@@ -4,6 +4,8 @@ import type { VariableBinding } from '@chatsupi/core/chat-contracts'
 import type { ModuleDescriptor } from '@chatsupi/core/preset-contracts'
 import { Button } from '../components/ui/button'
 import type { WorldBook } from '@chatsupi/core/world-books'
+import { InitialNotes } from './MemoryEditor'
+import type { MemoryEntry } from '@chatsupi/core/memory'
 import { WorldBookPicker } from './WorldBookPicker'
 import { TemplateExpansion, TemplatePreview } from './TemplatePreview'
 import { MessageListField } from './MessageListField'
@@ -24,9 +26,9 @@ export function ModuleItemForm({ item, change, children }: {
   </>
 }
 
-export function ModuleForm({ descriptor, config, change, bindings, enabled, fieldPreviews, books = [], manageBooks, mode = 'preset' }: {
+export function ModuleForm({ descriptor, config, change, bindings, enabled, fieldPreviews, books = [], manageBooks, mode = 'preset', installed }: {
   descriptor: ModuleDescriptor; config: Record<string, unknown>; change: (config: Record<string, unknown>) => void; bindings: VariableBinding[]; enabled: boolean
-  fieldPreviews?: ReadonlyMap<string, ModuleFieldPreview>; books?: WorldBook[]; manageBooks?: () => void; mode?: 'preset' | 'entity'
+  installed?: boolean; fieldPreviews?: ReadonlyMap<string, ModuleFieldPreview>; books?: WorldBook[]; manageBooks?: () => void; mode?: 'preset' | 'entity'
 }) {
   const fieldPrefix = useId()
   const initialMessageHint = mode === 'entity' ? '新建会话时需要选择带名称的用户人设。' : '创建时需要选择带名称的用户人设。'
@@ -47,7 +49,8 @@ export function ModuleForm({ descriptor, config, change, bindings, enabled, fiel
     </div>
     if (field.kind === 'number') return <label key={field.key} className="mt-3">{field.label}<input type="number" min={field.min} step={1} value={typeof value === 'number' ? value : ''} onChange={(event) => change({ ...config, [field.key]: event.target.valueAsNumber })} /></label>
     if (field.kind === 'boolean') return <label key={field.key} className="check-label mt-3"><input type="checkbox" checked={value === true} onChange={(event) => change({ ...config, [field.key]: event.target.checked })} />{field.label}</label>
-    if (field.kind === 'select') return <label key={field.key} className="mt-3">{field.label}<select value={String(value)} onChange={(event) => change({ ...config, [field.key]: event.target.value })}>{field.options.map((option) => <option value={option.value} key={option.value}>{option.label}</option>)}</select></label>
+    if (field.kind === 'select') return <label key={field.key} className="mt-3">{field.label}<select disabled={installed && field.fixedAfterInstall} value={String(value)} onChange={(event) => change({ ...config, [field.key]: event.target.value })}>{field.options.map((option) => <option value={option.value} key={option.value}>{option.label}</option>)}</select></label>
+    if (field.kind === 'memory-entries') return <InitialNotes key={field.key} entries={Array.isArray(value) ? value as MemoryEntry[] : []} change={(entries) => change({ ...config, [field.key]: entries })} />
     if (field.kind === 'regex-rules') return <RegexRulesField key={field.key} label={field.label}
       rules={Array.isArray(value) ? value : []} change={(rules) => change({ ...config, [field.key]: rules })} />
     if (field.kind === 'message-list') return <MessageListField key={field.key} label={field.label}

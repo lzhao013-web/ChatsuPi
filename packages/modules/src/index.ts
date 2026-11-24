@@ -1,4 +1,5 @@
 import type { ModuleRegistry } from '@chatsupi/core/modules'
+import { memory } from './memory'
 import { contextText } from './context-text'
 export { contextText, instructionText, referenceText, migrateContextText } from './context-text'
 import { outputCarrier } from './output-carrier'
@@ -14,6 +15,7 @@ export { character, userPersona, fileTools, webTools }
 
 export function registerBuiltinModules(registry: ModuleRegistry, search: { readKey: (provider: 'tavily' | 'exa') => string; hasKey: (provider: 'tavily' | 'exa') => boolean }): void {
   registry.register(contextText)
+  registry.register(memory)
   registry.register(worldBooks)
   registry.register(character)
   registry.register(userPersona)

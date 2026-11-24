@@ -1,0 +1,327 @@
+import { randomUUID } from 'node:crypto'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import type Database from 'better-sqlite3'
+import type { ToolCall } from '@earendil-works/pi-ai'
+import type { StreamFn } from '@earendil-works/pi-agent-core'
+import { afterEach, describe, expect, it } from 'vitest'
+import type { ChatEvent, Entity } from '../contracts/chat'
+import { globalConfigurationSchema, type GlobalConfiguration } from '../contracts/configuration'
+import { memoryConfigSchema, type MemoryConfig } from '../contracts/memory'
+import { ModuleRegistry, type ModuleDefinition } from '../modules/registry'
+import { assistant, responseStream, testModel } from '../../test-fixtures/pi'
+import { ConfigFiles } from '../storage/config-files'
+import { migrateMemory } from '../storage/memory-store'
+import { ChatService } from './chat-service'
+
+const testMemoryModule: ModuleDefinition<MemoryConfig> = {
+  moduleId: 'memory', name: '记忆本', version: '1.0.0', configVersion: 1, repeatable: true,
+  defaultConfig: { scope: 'session', role: 'user', position: 'end', depth: 0, read: true, write: true, guidance: '', initial: [] },
+  configSchema: memoryConfigSchema, memoryBook: (config) => config,
+  editor: { category: 'content', description: '测试记忆', variables: [], hints: [], fields: [] },
+  contributeContext: (config, scope, instanceId) => [{
+    contributionId: 'notes', name: '记忆与目录', template: false, text: scope.memoryText?.get(instanceId) ?? '', memoryScope: config.scope,
+    mode: config.role === 'system' ? { kind: 'system' } : { kind: 'history', role: config.role, position: config.position === 'depth' ? { kind: 'depth', depth: config.depth } : config.position },
+  }],
+}
+
+function createTestDatabase(): Database.Database & { close: () => void } {
+  const raw = new DatabaseSync(':memory:')
+  raw.exec('PRAGMA foreign_keys = ON;')
+  raw.exec(`
+    CREATE TABLE config_publications (id INTEGER PRIMARY KEY, path TEXT NOT NULL, content TEXT, previous_hash TEXT);
+    CREATE TABLE configuration_initializations (name TEXT PRIMARY KEY);
+    CREATE TABLE entity_refs (id TEXT PRIMARY KEY, pinned_at INTEGER);
+    CREATE TABLE sessions (
+      id TEXT PRIMARY KEY, entity_id TEXT NOT NULL REFERENCES entity_refs(id) ON DELETE CASCADE,
+      title TEXT NOT NULL, version INTEGER NOT NULL, settings_json TEXT NOT NULL,
+      context_json TEXT NOT NULL, messages_json TEXT NOT NULL, needs_title INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE chat_runs (
+      id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+      status TEXT NOT NULL, trigger TEXT NOT NULL, result_json TEXT NOT NULL, retried_run_id TEXT,
+      text TEXT NOT NULL DEFAULT '', error TEXT, input_json TEXT NOT NULL, created_at TEXT NOT NULL,
+      reply_id TEXT, output_message_id TEXT, after_message_id TEXT
+    );
+    CREATE TABLE request_snapshots (run_id TEXT NOT NULL REFERENCES chat_runs(id) ON DELETE CASCADE, sequence INTEGER NOT NULL, payload_json TEXT NOT NULL, sources_json TEXT, PRIMARY KEY (run_id, sequence));
+    CREATE TABLE run_steps (run_id TEXT NOT NULL REFERENCES chat_runs(id) ON DELETE CASCADE, sequence INTEGER NOT NULL, json TEXT NOT NULL, PRIMARY KEY (run_id, sequence));
+    CREATE TABLE tool_groups (id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE, json TEXT NOT NULL);
+    CREATE TABLE tool_calls (run_id TEXT NOT NULL REFERENCES chat_runs(id) ON DELETE CASCADE, call_id TEXT NOT NULL, json TEXT NOT NULL, PRIMARY KEY (run_id, call_id));
+    CREATE TABLE tool_grants (session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE, key TEXT NOT NULL, scope TEXT NOT NULL, instance_id TEXT NOT NULL, PRIMARY KEY (session_id, key, scope));
+  `)
+  let depth = 0
+  const proxy = new Proxy(raw, {
+    get(target, prop, receiver) {
+      if (prop === 'inTransaction') return depth > 0
+      if (prop === 'transaction') {
+        return <T extends (...args: never[]) => unknown>(fn: T) => (...args: Parameters<T>): ReturnType<T> => {
+          const savepoint = `sp_${++depth}`
+          target.exec(depth === 1 ? 'BEGIN' : `SAVEPOINT ${savepoint}`)
+          try {
+            const out = fn(...args) as ReturnType<T>
+            target.exec(depth === 1 ? 'COMMIT' : `RELEASE ${savepoint}`)
+            return out
+          } catch (error) {
+            target.exec(depth === 1 ? 'ROLLBACK' : `ROLLBACK TO ${savepoint}`)
+            if (depth > 1) target.exec(`RELEASE ${savepoint}`)
+            throw error
+          } finally {
+            depth--
+          }
+        }
+      }
+      const value = Reflect.get(target, prop, receiver)
+      return typeof value === 'function' ? value.bind(target) : value
+    },
+  }) as unknown as Database.Database & { close: () => void }
+  migrateMemory(proxy)
+  return proxy
+}
+
+const cleanups: (() => void)[] = []
+afterEach(() => { while (cleanups.length) cleanups.pop()!() })
+
+function createHarness() {
+  const dir = mkdtempSync(join(tmpdir(), 'chatsupi-memory-sync-'))
+  const db = createTestDatabase()
+  cleanups.push(() => { db.close(); rmSync(dir, { recursive: true, force: true }) })
+  const registry = new ModuleRegistry()
+  registry.register(testMemoryModule)
+  const configs = new ConfigFiles(dir, db)
+  const connectionId = randomUUID(), modelId = randomUUID()
+  const global: GlobalConfiguration = globalConfigurationSchema.parse({
+    schemaVersion: 1, revision: 1,
+    connections: [{ id: connectionId, name: '测试连接', kind: 'openai-compatible', baseUrl: 'http://127.0.0.1:8080/v1', authMode: 'none' }],
+    models: [{ id: modelId, name: '测试模型', connectionId, modelId: 'test-model', maxTokens: 512, temperature: null }],
+    defaultModelProfileId: modelId, personas: [], defaultUserPersonaId: null,
+    chatPreferences: { sendShortcut: 'enter', autoSessionTitle: false, notifyReplyCompleted: false, notifyToolApproval: false },
+  })
+  db.transaction(() => configs.saveGlobal(global))()
+  configs.flush()
+
+  let nextStream: StreamFn = () => responseStream(assistant('默认回答'))
+  const capturedInputs: string[] = []
+  const notices: { sessionId: string; message: string }[] = []
+  const events: ChatEvent[] = []
+
+  const service = new ChatService(db, {
+    registry, presets: [], configs, catalog: [{ id: 'test-model', name: '测试模型' }],
+    validateModel: () => {},
+    credentials: { has: () => true, save: () => {} },
+    searchCredentials: { has: () => false, save: () => {} },
+    prepare: () => ({
+      model: testModel,
+      options: {
+        onPayload: (payload) => { capturedInputs.push(JSON.stringify(payload)) },
+      },
+      streamFn: (model, context, options) => {
+        capturedInputs.push(JSON.stringify(context.messages))
+        return nextStream(model, context, options)
+      },
+    }),
+    emit: (event) => {
+      events.push(event)
+      if (event.type === 'memory.notice') notices.push({ sessionId: event.sessionId, message: event.message })
+    },
+    onFatal: () => { throw new Error('unexpected fatal') },
+  })
+
+  const localId = randomUUID(), sharedId = randomUUID()
+  const created = service.command({ type: 'entity.create', name: '测试实体', presetId: null })
+  if (!('id' in created)) throw new Error('实体创建失败')
+  const entity: Entity = {
+    ...service.load(null).entities[0]!,
+    instances: [
+      { instanceId: localId, moduleId: 'memory', name: '会话状态本', configVersion: 1, enabled: true, config: { scope: 'session', role: 'user', position: 'end', depth: 0, read: true, write: true, guidance: '', initial: [] } },
+      { instanceId: sharedId, moduleId: 'memory', name: '实体记忆本', configVersion: 1, enabled: true, config: { scope: 'entity', role: 'system', position: 'end', depth: 0, read: true, write: true, guidance: '', initial: [{ key: 'pref', title: '偏好', content: '初始偏好', summary: '初始摘要', mode: 'pinned', enabled: true }] } },
+    ],
+  }
+  service.command({ type: 'entity.save', ...entity, confirmedRemovedIds: [], confirmedSessionIds: [] })
+  const sessionCreated = service.command({ type: 'session.create', entityId: entity.id, title: '主会话' })
+  if (!('id' in sessionCreated)) throw new Error('会话创建失败')
+  const sessionId = sessionCreated.id
+
+  const waitRun = async (runId: string) => {
+    for (let i = 0; i < 200; i++) {
+      const state = service.load(sessionId)
+      const pending = state.toolCalls.find((call) => call.runId === runId && call.status === 'awaiting' && call.scope)
+      if (pending) service.command({ type: 'tool.approve', sessionId, runId, callId: pending.callId, allow: true, remember: 'session' })
+      if (!state.active.some((run) => run.runId === runId)) return state
+      await new Promise((resolve) => setTimeout(resolve, 5))
+    }
+    throw new Error('运行未在预期时间内完成')
+  }
+
+  const planToolThenAnswer = (calls: { id: string; args: ToolCall['arguments'] }[], answer: string | 'error') => {
+    let step = 0
+    nextStream = () => {
+      step++
+      if (step === 1) {
+        const msg = assistant('')
+        msg.content = calls.map((item) => ({ type: 'toolCall' as const, id: item.id, name: 'memory', arguments: item.args }))
+        msg.stopReason = 'toolUse'
+        return responseStream(msg)
+      }
+      if (answer === 'error') {
+        const failed = assistant('')
+        failed.stopReason = 'error'
+        return responseStream(failed)
+      }
+      return responseStream(assistant(answer))
+    }
+  }
+
+  return { service, sessionId, localId, sharedId, capturedInputs, notices, events, waitRun, planToolThenAnswer, setStream: (fn: StreamFn) => { nextStream = fn } }
+}
+
+describe('记忆本回滚、版本切换、冲突保护与未完成恢复', () => {
+  it('重新生成同时回滚会话本与实体记忆本，预览与新请求均不携带旧分支记忆，并在界面提醒', async () => {
+    const { service, sessionId, localId, sharedId, capturedInputs, notices, waitRun, planToolThenAnswer } = createHarness()
+    planToolThenAnswer([
+      { id: 'c1', args: { operation: 'upsert', book: localId, key: 'scene', title: '场景', content: '旧分支地牢' } },
+      { id: 'c2', args: { operation: 'upsert', book: sharedId, key: 'pref', content: '旧分支偏好' } },
+    ], '第一版回复')
+    const s0 = service.load(sessionId).session!
+    const r1 = await service.command({ type: 'send', sessionId, version: s0.version, text: '推进剧情' })
+    if (r1.kind !== 'run') throw new Error('未启动运行')
+    const afterFirst = await waitRun(r1.id)
+    expect(afterFirst.memoryBooks.find((b) => b.instanceId === localId)!.entries).toMatchObject([{ key: 'scene', content: '旧分支地牢' }])
+    expect(afterFirst.memoryBooks.find((b) => b.instanceId === sharedId)!.entries).toMatchObject([{ key: 'pref', content: '旧分支偏好' }])
+
+    const replyId = afterFirst.session!.messages.at(-1)!.id
+    // 预览重新生成：上下文应已回滚，但数据库本身不被预览改写
+    const preview = service.previewInput({ type: 'regenerate', sessionId, version: afterFirst.session!.version, messageId: replyId })
+    expect(preview.ok).toBe(true)
+    if (preview.ok) {
+      const joined = JSON.stringify(preview.messages)
+      expect(joined).not.toContain('旧分支地牢')
+      expect(joined).not.toContain('旧分支偏好')
+      expect(joined).toContain('初始偏好')
+    }
+    expect(service.load(sessionId).memoryBooks.find((b) => b.instanceId === localId)!.entries).toHaveLength(1)
+
+    capturedInputs.length = 0
+    notices.length = 0
+    planToolThenAnswer([
+      { id: 'c3', args: { operation: 'upsert', book: localId, key: 'scene', title: '场景', content: '新分支酒馆' } },
+    ], '第二版回复')
+    const r2 = await service.command({ type: 'regenerate', sessionId, version: afterFirst.session!.version, messageId: replyId })
+    if (r2.kind !== 'run') throw new Error('未启动重新生成')
+    const afterRegen = await waitRun(r2.id)
+
+    expect(capturedInputs[0]).not.toContain('旧分支地牢')
+    expect(capturedInputs[0]).not.toContain('旧分支偏好')
+    expect(capturedInputs[0]).toContain('初始偏好')
+    expect(afterRegen.memoryBooks.find((b) => b.instanceId === localId)!.entries).toMatchObject([{ key: 'scene', content: '新分支酒馆' }])
+    expect(afterRegen.memoryBooks.find((b) => b.instanceId === sharedId)!.entries).toMatchObject([{ key: 'pref', content: '初始偏好' }])
+    expect(notices.at(0)?.message).toContain('已回滚原回复写入的记忆')
+    expect(notices.at(-1)?.message).toBe('已回滚上一版回复写入的记忆：「会话状态本」（scene）、「实体记忆本 · 跨会话共享」（pref）。')
+  })
+
+  it('重新生成中途失败或取消时，撤回半截写入并恢复原回复的记忆状态', async () => {
+    const { service, sessionId, localId, sharedId, notices, waitRun, planToolThenAnswer } = createHarness()
+    planToolThenAnswer([
+      { id: 'c1', args: { operation: 'upsert', book: localId, key: 'quest', content: '原回复进度' } },
+      { id: 'c2', args: { operation: 'upsert', book: sharedId, key: 'pref', content: '原回复偏好' } },
+    ], '稳定的原回复')
+    const s0 = service.load(sessionId).session!
+    const r1 = await service.command({ type: 'send', sessionId, version: s0.version, text: '开始任务' })
+    if (r1.kind !== 'run') throw new Error('未启动')
+    const state1 = await waitRun(r1.id)
+    const replyId = state1.session!.messages.at(-1)!.id
+
+    notices.length = 0
+    // 重新生成中途先写入半截新记忆，随后模型请求报错失败
+    planToolThenAnswer([
+      { id: 'c-half', args: { operation: 'upsert', book: localId, key: 'half', content: '半截脏状态' } },
+    ], 'error')
+    const rFail = await service.command({ type: 'regenerate', sessionId, version: state1.session!.version, messageId: replyId })
+    if (rFail.kind !== 'run') throw new Error('未启动')
+    const afterFail = await waitRun(rFail.id)
+
+    expect(afterFail.session!.messages.at(-1)!.text).toBe('稳定的原回复')
+    expect(afterFail.memoryBooks.find((b) => b.instanceId === localId)!.entries).toMatchObject([{ key: 'quest', content: '原回复进度' }])
+    expect(afterFail.memoryBooks.find((b) => b.instanceId === sharedId)!.entries).toMatchObject([{ key: 'pref', content: '原回复偏好' }])
+    expect(notices.at(-1)?.message).toContain('重新生成未完成，已恢复原回复的记忆状态')
+  })
+
+  it('切换回复版本双向同步记忆，手动修改过的条目受冲突保护不被覆盖并提示保留项', async () => {
+    const { service, sessionId, localId, sharedId, notices, waitRun, planToolThenAnswer } = createHarness()
+    planToolThenAnswer([
+      { id: 'v1-a', args: { operation: 'upsert', book: localId, key: 'route', content: '东门路线' } },
+      { id: 'v1-b', args: { operation: 'upsert', book: sharedId, key: 'pref', content: '版本一偏好' } },
+    ], '版本一正文')
+    const s0 = service.load(sessionId).session!
+    const r1 = await service.command({ type: 'send', sessionId, version: s0.version, text: '选路线' })
+    if (r1.kind !== 'run') throw new Error('未启动')
+    const s1 = await waitRun(r1.id)
+    const replyId = s1.session!.messages.at(-1)!.id
+
+    planToolThenAnswer([
+      { id: 'v2-a', args: { operation: 'upsert', book: localId, key: 'route', content: '北港路线' } },
+      { id: 'v2-b', args: { operation: 'upsert', book: sharedId, key: 'pref', content: '版本二偏好' } },
+    ], '版本二正文')
+    const r2 = await service.command({ type: 'regenerate', sessionId, version: s1.session!.version, messageId: replyId })
+    if (r2.kind !== 'run') throw new Error('未启动')
+    const s2 = await waitRun(r2.id)
+
+    notices.length = 0
+    await service.command({ type: 'message.version', sessionId, version: s2.session!.version, messageId: replyId, runId: r1.id })
+    const backToV1 = service.load(sessionId)
+    expect(backToV1.memoryBooks.find((b) => b.instanceId === localId)!.entries).toMatchObject([{ key: 'route', content: '东门路线' }])
+    expect(backToV1.memoryBooks.find((b) => b.instanceId === sharedId)!.entries).toMatchObject([{ key: 'pref', content: '版本一偏好' }])
+    expect(notices.at(-1)?.message).toBe('已随回复版本同步记忆：「会话状态本」（route）、「实体记忆本 · 跨会话共享」（pref）。')
+
+    // 用户手动改写实体记忆本中的 pref，再切回版本二：route 应同步为北港路线，而 pref 保留手动修改
+    const sharedBook = backToV1.memoryBooks.find((b) => b.instanceId === sharedId)!
+    await service.command({
+      type: 'memory.save', sessionId, version: backToV1.session!.version, instanceId: sharedId, revision: sharedBook.revision,
+      create: false, entry: { ...sharedBook.entries[0]!, content: '用户手动修订偏好' },
+    })
+    notices.length = 0
+    const latestSession = service.load(sessionId).session!
+    await service.command({ type: 'message.version', sessionId, version: latestSession.version, messageId: replyId, runId: r2.id })
+    const switchedWithManual = service.load(sessionId)
+    expect(switchedWithManual.memoryBooks.find((b) => b.instanceId === localId)!.entries).toMatchObject([{ key: 'route', content: '北港路线' }])
+    expect(switchedWithManual.memoryBooks.find((b) => b.instanceId === sharedId)!.entries).toMatchObject([{ key: 'pref', content: '用户手动修订偏好' }])
+    expect(notices.at(-1)?.message).toBe('已随回复版本同步记忆：「会话状态本」（route）；保留后续已修改项：「实体记忆本 · 跨会话共享」（pref）。')
+  })
+
+  it('未完成运行点击重试与删除回复消息均回滚对应记忆，并保留只读执行记录', async () => {
+    const { service, sessionId, localId, notices, waitRun, planToolThenAnswer, setStream } = createHarness()
+    planToolThenAnswer([
+      { id: 'fail-1', args: { operation: 'upsert', book: localId, key: 'draft-step', content: '失败尝试写入' } },
+    ], 'error')
+    const s0 = service.load(sessionId).session!
+    const failedRun = await service.command({ type: 'send', sessionId, version: s0.version, text: '执行任务' })
+    if (failedRun.kind !== 'run') throw new Error('未启动')
+    const afterFailed = await waitRun(failedRun.id)
+    expect(afterFailed.memoryBooks.find((b) => b.instanceId === localId)!.entries).toMatchObject([{ key: 'draft-step', content: '失败尝试写入' }])
+
+    // 点击重试：应回滚上次失败运行写入的 draft-step
+    notices.length = 0
+    planToolThenAnswer([
+      { id: 'ok-1', args: { operation: 'upsert', book: localId, key: 'final-step', content: '正式完成进度' } },
+    ], '重试成功回复')
+    const retryRun = await service.command({ type: 'retry', sessionId, version: afterFailed.session!.version, runId: failedRun.id })
+    if (retryRun.kind !== 'run') throw new Error('未启动重试')
+    const afterRetry = await waitRun(retryRun.id)
+    expect(notices[0]?.message).toBe('已回滚上次未完成运行写入的记忆：「会话状态本」（draft-step）。')
+    expect(afterRetry.memoryBooks.find((b) => b.instanceId === localId)!.entries).toEqual([
+      expect.objectContaining({ key: 'final-step', content: '正式完成进度' }),
+    ])
+
+    // 删除该条成功回复：回滚 final-step，同时原始 toolCalls 记录完好保留
+    notices.length = 0
+    setStream(() => responseStream(assistant('unused')))
+    const replyId = afterRetry.session!.messages.at(-1)!.id
+    const callCountBefore = afterRetry.toolCalls.length
+    await service.command({ type: 'message.delete', sessionId, version: afterRetry.session!.version, messageId: replyId })
+    const afterDelete = service.load(sessionId)
+    expect(afterDelete.memoryBooks.find((b) => b.instanceId === localId)!.entries).toEqual([])
+    expect(afterDelete.toolCalls).toHaveLength(callCountBefore)
+    expect(notices.at(-1)?.message).toBe('已随删除回复回滚记忆：「会话状态本」（final-step）。')
+  })
+})

@@ -6,7 +6,8 @@ import { externalHttpUrl } from '../../../shared/external-url'
 import { replyFontColorPlugins } from './reply-font-color'
 
 const plugins = [remarkGfm, remarkBreaks]
-const openToClose: Record<string, string> = { '“': '”', '「': '」', '『': '』' }
+const openToClose: Record<string, string> = { '"': '"', '“': '”', '「': '」', '『': '』' }
+const literalTagWithAttributes = /<[a-z][\w-]*(?=\s)(?:[^"'<>]|"[^"]*"|'[^']*')*>/gi
 const opaqueTags = new Set(['code', 'pre', 'a'])
 
 type Span = { start: number; end: number }
@@ -16,7 +17,9 @@ function isBreak(node: ReactNode): boolean {
 }
 
 function isOpaque(node: ReactNode): boolean {
-  return isValidElement(node) && typeof node.type === 'string' && opaqueTags.has(node.type)
+  if (!isValidElement<{ node?: { tagName: string } }>(node)) return false
+  const tag = typeof node.type === 'string' ? node.type : node.props.node?.tagName
+  return tag !== undefined && opaqueTags.has(tag)
 }
 
 /** 收集单行逻辑段中可参与对白匹配的纯文本（跳过 code / pre / a）。 */
@@ -34,15 +37,17 @@ function collectSegmentText(nodes: ReactNode[]): string {
   return out
 }
 
-/** 计算单行文本中的中文对白区间；流式末尾允许识别未闭合开头引号。 */
+/** 计算单行对白区间，流式末尾允许引号尚未闭合。 */
 function findDialogueSpans(text: string, allowUnclosed: boolean): Span[] {
+  // Markdown 中按原文显示的标签也会出现在文本里。用等长空格屏蔽属性引号，不改变渲染偏移。
+  text = text.replace(literalTagWithAttributes, (tag) => tag.replaceAll('"', ' '))
   const spans: Span[] = []
   let i = 0
   while (i < text.length) {
     const closeChar = openToClose[text[i]]
     if (!closeChar) { i++; continue }
     const start = i
-    // 允许嵌套不同类型的中文引号（例如 “他说「别去」。”）
+    // 不同类型的弯引号和角引号可嵌套。对白内的半角双引号也可能是英寸符号，不另开一层。
     const stack = [closeChar]
     let j = i + 1
     let closedAt = -1
@@ -52,15 +57,15 @@ function findDialogueSpans(text: string, allowUnclosed: boolean): Span[] {
       if (ch === stack[stack.length - 1]) {
         stack.pop()
         if (stack.length === 0) { closedAt = j; break }
-      } else if (openToClose[ch] && openToClose[ch] !== stack[stack.length - 1]) {
+      } else if (ch !== '"' && openToClose[ch] && openToClose[ch] !== stack[stack.length - 1]) {
         stack.push(openToClose[ch])
       }
       j++
     }
-    if (closedAt > start + 1) {
-      spans.push({ start, end: closedAt + 1 })
+    if (closedAt !== -1) {
+      if (closedAt > start + 1) spans.push({ start, end: closedAt + 1 })
       i = closedAt + 1
-    } else if (allowUnclosed && stack.length > 0 && text.length > start + 1) {
+    } else if (allowUnclosed && j === text.length && text.length > start + 1) {
       spans.push({ start, end: text.length })
       break
     } else {
@@ -108,9 +113,7 @@ function mergeDialoguePieces(pieces: AnnotatedPiece[], keyPrefix: string): React
 }
 
 function annotateSegment(nodes: ReactNode[], allowUnclosed: boolean, segmentIndex: number): ReactNode[] {
-  const text = collectSegmentText(nodes)
-  if (!text || !/[“「『]/.test(text)) return nodes
-  const spans = findDialogueSpans(text, allowUnclosed)
+  const spans = findDialogueSpans(collectSegmentText(nodes), allowUnclosed)
   if (!spans.length) return nodes
 
   let offset = 0

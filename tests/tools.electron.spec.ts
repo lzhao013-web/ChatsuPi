@@ -92,6 +92,79 @@ test.afterEach(async () => {
   await app.close(); server.closeAllConnections(); await new Promise<void>((done) => server.close(() => done()))
   await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
 })
+async function memoryPair() {
+  const { id: a, entity } = await setup()
+  const descriptor = (await load()).modules.find((item) => item.moduleId === 'memory')!
+  const seed = { key: 'plan', title: '约定', summary: '约定摘要', content: '仅按需正文', mode: 'on-demand' as const, enabled: true }
+  const [local, shared] = descriptor.starts!.map((start) => ({ instanceId: randomUUID(), moduleId: descriptor.moduleId, name: '同名记忆本', configVersion: 1, enabled: true, config: { ...start.config, initial: [seed] } }))
+  const latest = (await load()).entities.find((item) => item.id === entity.id)!
+  await command({ type: 'entity.save', ...latest, instances: [...latest.instances, local, shared], confirmedRemovedIds: [], confirmedSessionIds: [] })
+  expect((await load(a)).memoryBooks).toEqual([])
+  for (const instance of [local, shared]) await edit(a, { type: 'module.include', instanceId: instance.instanceId })
+  const b = await command({ type: 'session.create', entityId: entity.id, title: '会话 B' }); if (b.kind !== 'session') throw new Error('会话创建失败')
+  return { a, b: b.id, local: local.instanceId, shared: shared.instanceId, seed, entityId: entity.id }
+}
+
+test('记忆本：单工具路由、范围授权、跨会话运行互斥和只读并行', async () => {
+  const { a, b, local, shared, seed } = await memoryPair()
+  const run = async (id: string) => { const result = await edit(id, { type: 'send', text: '更新约定' }); if (result.kind !== 'run') throw new Error('运行创建失败'); return result.id }
+  toolNames = ['memory']; toolArgs = () => ({ operation: 'upsert', book: shared, key: seed.key, content: '新约定' }); responsePlan = ['tool', 'answer', 'answer']
+  const runA = await run(a), call = await waiting(a)
+  expect(call.tool).toMatchObject({ name: 'memory', instanceId: shared, toolId: 'upsert' }); expect(call.scope).toContain('跨会话共享')
+  const first = JSON.stringify(requests[0]); expect(first).toContain('约定摘要'); expect(first).not.toContain('仅按需正文')
+  expect((await load(a)).tools.filter((tool) => tool.name === 'memory')).toHaveLength(1)
+  await expect(run(b)).rejects.toThrow('设为只读')
+  await expect(edit(b, { type: 'memory.delete', instanceId: shared, revision: 1, key: seed.key })).rejects.toThrow('等待运行结束')
+  await edit(b, { type: 'memory.delete', instanceId: local, revision: 1, key: seed.key })
+  await edit(b, { type: 'memory.read-only', instanceId: shared, readOnly: true })
+  await finish(b, await run(b))
+  await command({ type: 'tool.approve', sessionId: a, runId: runA, callId: call.callId, allow: true, remember: 'session' })
+  const done = await finish(a, runA)
+  expect(done.toolGrants).toMatchObject([{ instanceId: shared }]); expect(done.memoryBooks.find((book) => book.instanceId === local)!.entries).toEqual([seed]); expect(done.toolCalls[0].result).toContain('新约定')
+  const other = await load(b); expect(other.memoryBooks.find((book) => book.instanceId === shared)!.entries[0]).toEqual({ ...seed, content: '新约定' }); expect(other.memoryBooks.find((book) => book.instanceId === local)!.entries).toEqual([])
+  expect(other.toolGrants).toEqual([]); expect(other.memoryBooks.every((book) => book.lockedBy === null)).toBe(true)
+  toolArgs = () => ({ operation: 'delete', book: shared, key: seed.key }); responsePlan = ['tool']
+  const runDelete = await run(a), pending = await waiting(a); expect(pending.tool?.toolId).toBe('delete')
+  await command({ type: 'stop', sessionId: a, runId: runDelete }); await finish(a, runDelete)
+  await expect(edit(b, { type: 'memory.delete', instanceId: shared, revision: 1, key: seed.key })).rejects.toThrow('记忆本已更新')
+  responsePlan = ['tool', 'answer']; toolArgs = () => ({ operation: 'read', book: shared, keys: [seed.key] })
+  const readRun = await run(a), readCall = await waiting(a); expect(readCall.tool?.toolId).toBe('read')
+  await command({ type: 'tool.approve', sessionId: a, runId: readRun, callId: readCall.callId, allow: true, remember: false }); const readState = await finish(a, readRun)
+  expect(readState.runs[0].requests.at(-1)!.payloadJson).toContain('新约定'); expect(readState.toolGroups.some((group) => group.messages.some((m) => m.role === 'toolResult' && m.toolCallId === readCall.callId) && group.enabled)).toBe(true)
+})
+
+test('记忆本：拒绝歧义目标，唯一目标自动路由，不允许覆盖已停用的条目', async () => {
+  const { a, b, shared, seed } = await memoryPair()
+  toolNames = ['memory']; toolArgs = () => ({ operation: 'upsert', key: seed.key, content: '未授权内容' }); responsePlan = ['tool', 'answer']
+  const denied = await edit(a, { type: 'send', text: '更新' }); if (denied.kind !== 'run') throw new Error('未启动运行')
+  const deniedState = await finish(a, denied.id); expect(deniedState.toolCalls[0].status).toBe('denied'); expect(deniedState.memoryBooks.every((book) => book.entries[0].content === seed.content)).toBe(true)
+  await edit(b, { type: 'memory.read-only', instanceId: shared, readOnly: true })
+  const local = (await load(b)).memoryBooks.find((book) => book.scope === 'session')!
+  await edit(b, { type: 'memory.save', instanceId: local.instanceId, revision: local.revision, create: false, entry: { ...seed, enabled: false } })
+  responsePlan = ['tool', 'answer']; const blocked = await edit(b, { type: 'send', text: '更新' }); if (blocked.kind !== 'run') throw new Error('未启动运行')
+  const call = await waiting(b); expect(call.tool?.instanceId).toBe(local.instanceId)
+  await command({ type: 'tool.approve', sessionId: b, runId: blocked.id, callId: call.callId, allow: true, remember: false }); const done = await finish(b, blocked.id)
+  expect(done.toolCalls[0]).toMatchObject({ status: 'failed' }); expect(done.memoryBooks.find((book) => book.scope === 'session')!.entries).toEqual([{ ...seed, enabled: false }])
+  expect(done.runs[0].requests[0].sources?.some((source) => source.origin.includes('当前实体跨会话共享') && source.locations.length)).toBe(true)
+})
+
+test('记忆本：侧栏直接编辑、明文来源、重启和移除重装', async () => {
+  const { a, b, shared, seed, entityId } = await memoryPair()
+  await page.reload(); await openSession(page, '工具验收会话'); await page.getByRole('button', { name: '上下文', exact: true }).click()
+  const card = page.getByRole('region', { name: '记忆本', exact: true }).locator('.context-card').filter({ hasText: '当前实体跨会话共享' })
+  await card.getByRole('button', { name: '查看与编辑条目' }).click()
+  const editor = page.getByRole('dialog', { name: '同名记忆本' }); await expect(editor.getByLabel('条目标识')).toBeDisabled()
+  await editor.getByLabel('记忆正文').fill('保留 {{user}} 原文'); await editor.getByLabel('注入方式').selectOption('pinned'); await captureWindow(app, test.info().outputPath('memory-editor.png')); await editor.getByRole('button', { name: '保存条目' }).click(); await expect(editor).toBeHidden()
+  const other = await load(b); const preview = await page.evaluate((query) => window.chatsupiChat.previewInput(query), { type: 'generate' as const, sessionId: b, version: other.session!.version })
+  expect(preview.ok && preview.sources.find((item) => item.content.includes('保留 {{user}} 原文'))).toMatchObject({ kind: 'system', origin: '记忆本 · 当前实体跨会话共享' })
+  expect(JSON.stringify((await load()).entities)).not.toContain('保留 {{user}} 原文'); await app.close(); await launch()
+  expect((await load(a)).memoryBooks.find((book) => book.instanceId === shared)?.entries[0].content).toBe('保留 {{user}} 原文')
+  const entity = (await load()).entities.find((item) => item.id === entityId)!, old = entity.instances.find((instance) => instance.instanceId === shared)!
+  const replacement = { ...old, instanceId: randomUUID() }
+  await command({ type: 'entity.save', ...entity, instances: [...entity.instances.filter((i) => i !== old), replacement], confirmedRemovedIds: [shared], confirmedSessionIds: [a,b] })
+  await edit(a, { type: 'module.include', instanceId: replacement.instanceId }); expect((await load(a)).memoryBooks.find((book) => book.instanceId === replacement.instanceId)!.entries).toEqual([seed])
+})
+
 test('工具只属于助手回复，授权与完成使用同一卡片，完成后折叠且重启可恢复', async () => {
   const { id } = await setup(); toolText = '我先读取文件，再根据结果回答。'
   await page.reload(); await openSession(page, '工具验收会话')
@@ -103,7 +176,7 @@ test('工具只属于助手回复，授权与完成使用同一卡片，完成�
   await expect(owner).toContainText(toolText)
   await expect(owner.getByRole('button', { name: '允许这次调用', exact: true })).toBeVisible()
   await expect(owner.getByTestId('generation-status')).toHaveCount(0)
-  await expect(owner.locator('.activity-note')).toBeVisible()
+  await expect(owner.locator('> .message-text')).toHaveText(toolText)
   await expect(owner.getByTestId('step-thinking')).toHaveCount(0)
   await expect(owner.locator('.tool-details')).not.toHaveAttribute('open', '')
   await expect(owner.locator('.tool-details > pre').first()).toBeHidden()
@@ -220,15 +293,17 @@ test('同一回复的多轮与批量工具保留时间线，不跨中间说明�
   expect(state.runSteps.map((step) => step.sequence)).toEqual([1, 2, 3]); expect(state.toolGroups).toHaveLength(2)
   await page.reload(); await openSession(page, '工具验收会话')
   const owner = page.locator(`[data-reply-id="${state.runs[0].replyId}"]`)
-  await owner.getByText('文件工具 ×4', { exact: true }).click()
+  const groups = owner.getByTestId('reply-activity')
+  await expect(groups.locator('.activity-toggle')).toHaveText(['文件工具 ×2', '文件工具 ×2'])
+  await expect(owner.locator('> .message-text')).toHaveText([toolText, toolText, answerText])
+  for (const group of await groups.all()) await group.locator('.activity-toggle').click()
   const segments = owner.getByTestId('activity-segment')
   await expect(segments).toHaveCount(2)
   await expect(owner.locator('.tool-batch-toggle')).toHaveText(['读取文本文件 ×2', '读取文本文件 ×2'])
   await expect(owner.getByTestId('execution-step')).toHaveCount(0)
   await expect(owner.getByTestId('tool-call')).toHaveCount(4)
   await expect(owner.locator('[data-testid="tool-call"]:visible')).toHaveCount(0)
-  await expect(owner.locator('.activity-note')).toHaveText([toolText, toolText])
-  for (const note of await owner.locator('.activity-note').all()) await expect(note).toBeVisible()
+  await expect(groups.locator('.message-text')).toHaveCount(0)
   await segments.nth(0).locator('.tool-batch-toggle').press('Enter')
   await expect(segments.nth(0).locator('[data-testid="tool-call"]:visible')).toHaveCount(2)
   await expect(segments.nth(1).locator('[data-testid="tool-call"]:visible')).toHaveCount(0)
@@ -490,7 +565,7 @@ test('无正文的直接生成取消保留执行卡片，重试复用身份且�
   const cancelled = await finish(id, call.runId)
   expect(cancelled.session!.messages).toHaveLength(0)
   const owner = page.locator(`[data-reply-id="${replyId}"]`)
-  await expect(owner).toContainText('未产生回答正文')
+  await expect(owner).toContainText('未产生最终回答')
   await expect(owner.getByTestId('tool-call')).toHaveCount(1)
   expect(cancelled.preview?.ok && cancelled.preview.value.messages.some((message) => message.role === 'assistant')).toBe(false)
   responsePlan = ['answer']

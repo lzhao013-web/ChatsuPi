@@ -4,6 +4,8 @@ import { migrateTools } from './migrate-tools'
 import { migrateExecutions } from './migrate-executions'
 import { migrateEntityPinning } from './migrate-entity-pinning'
 
+import { migrateMemory } from './memory-store'
+
 const migrations = [
   `CREATE TABLE probe_config (id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT NOT NULL);
    CREATE TABLE credentials (id TEXT PRIMARY KEY, encrypted BLOB NOT NULL);
@@ -43,6 +45,7 @@ const migrations = [
   // v12 的工具开关迁移需要已发布的实体配置，在 migrateConfiguration 中执行。
   '',
   `ALTER TABLE request_snapshots ADD COLUMN sources_json TEXT;`,
+  migrateMemory,
 ]
 
 export function openDatabase(filename: string): Database.Database {

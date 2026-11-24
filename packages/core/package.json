@@ -10,6 +10,7 @@
     "./channels": "./src/contracts/channels.ts",
     "./model": "./src/contracts/model.ts",
     "./configuration": "./src/contracts/configuration.ts",
+    "./memory": "./src/contracts/memory.ts",
     "./world-books": "./src/contracts/world-books.ts",
     "./appearance": "./src/contracts/appearance.ts",
     "./preset-contracts": "./src/contracts/presets.ts",

@@ -560,7 +560,7 @@ test('系统字体可搜索、分别应用到正文与对白，并在重启后�
   await expect(search).toBeVisible()
 
   const bodyField = () => page.getByRole('combobox', { name: '正文字体', exact: true })
-  const dialogueField = () => page.getByRole('combobox', { name: '对白字体（“…” / 「…」）', exact: true })
+  const dialogueField = () => page.getByRole('combobox', { name: '对白字体', exact: true })
   const bodySelect = bodyField()
   const dialogueSelect = dialogueField()
   const systemOptions = bodySelect.locator('optgroup[label="系统字体"] option')
@@ -589,12 +589,14 @@ test('系统字体可搜索、分别应用到正文与对白，并在重启后�
   await page.getByRole('button', { name: '保存全局设置', exact: true }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
 
-  await page.getByLabel('输入消息').fill('A line of text. “A line of dialogue.”')
+  await page.getByLabel('输入消息').fill('She paused. "Wait for me."')
   await page.getByRole('button', { name: '发送', exact: true }).click()
   const message = page.getByTestId('user-message-bubble')
   await expect(message.locator('.message-text')).toHaveCSS('font-family', startsWithFont(body))
+  await expect(message.locator('.dialogue-text')).toHaveText('"Wait for me."')
   await expect(message.locator('.dialogue-text')).toHaveCSS('font-family', startsWithFont(dialogue))
   await expect(page.getByRole('button', { name: '生成回复', exact: true })).toBeEnabled()
+  await captureWindow(app, test.info().outputPath('dialogue-font.png'))
 
   await app.close(); await launch()
   expect((await load()).global.appearance?.typography).toMatchObject({ bodyFont: { family: body }, dialogueFont: { family: dialogue } })

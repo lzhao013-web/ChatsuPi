@@ -60,6 +60,7 @@ bun run package         # 打包当前平台桌面应用
 
 ### 功能与开发指南
 
+- [记忆本](doc/guides/memory.md)：手动或通过模型工具保存会话进度与跨会话约定，控制常驻注入和按需读取。
 - [世界书](doc/guides/world-books.md)：导入 SillyTavern 世界书、为实体绑定多本书、按会话切换与查看命中。
 
 - [应用背景与实体头像](doc/guides/appearance.md)：本机图片导入、素材存储位置与备份。

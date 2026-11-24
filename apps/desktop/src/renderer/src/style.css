@@ -537,7 +537,7 @@ button:disabled { cursor: default; opacity: .45; }
       var(--bg-scrim-mid) 58%,
       transparent 100%);
   }
-  .workspace.has-background :is(.from-assistant .message-text, .from-assistant .message-meta, .from-assistant .activity-note, .from-assistant .thinking-text, .from-assistant .step-text, .from-assistant .tool-heading, .from-assistant .tool-details, .from-assistant .reply-footer, .empty-conversation, .welcome) {
+  .workspace.has-background :is(.from-assistant .message-text, .from-assistant .message-meta, .from-assistant .thinking-text, .from-assistant .step-text, .from-assistant .tool-heading, .from-assistant .tool-details, .from-assistant .reply-footer, .empty-conversation, .welcome) {
     text-shadow: 0 1px 2px var(--bg-text-halo), 0 0 8px var(--bg-text-halo), 0 0 18px var(--bg-text-halo-wide);
   }
   .workspace.has-background .from-assistant :is(pre, code, blockquote, table) {
@@ -938,7 +938,7 @@ button:disabled { cursor: default; opacity: .45; }
 .activity-content { margin-block: 6px 4px; padding-block: 2px; }
 .activity-segment { display: flex; flex-direction: column; gap: 4px; }
 .activity-segment + .activity-segment { margin-top: 4px; }
-.activity-attempt + .activity-attempt { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--border); }
+:is(.message-text, .regex-reply) + :is(.reply-activity, .thinking-panel) { margin-top: 10px; }
 :is(.activity-content, .attempt-trace) .thinking-toggle, .tool-batch-toggle, .step-toggle { display: flex; align-items: center; gap: 6px; min-height: 26px; padding: 3px 0; border: 0; border-radius: 4px; background: transparent; font-size: 12px; line-height: 1.5; text-align: left; transition: color .15s ease; }
 :is(.activity-content, .attempt-trace) .thinking-toggle { width: fit-content; max-width: 100%; color: var(--muted-foreground); }
 :is(.activity-content, .attempt-trace) .thinking-toggle:hover, :is(.activity-content, .attempt-trace) .thinking-toggle[aria-expanded='true'] { color: var(--foreground); background: transparent; border-color: transparent; }
@@ -948,7 +948,6 @@ button:disabled { cursor: default; opacity: .45; }
 .tool-batch-toggle .activity-status { margin-left: auto; }
 .tool-batch-label { min-width: 0; overflow-wrap: anywhere; }
 .tool-batch-calls { margin-block: 2px 4px; padding-block: 2px 4px; }
-.activity-note { font-size: 14px; line-height: 1.8; color: var(--foreground); margin: 4px 0 6px; }
 .tool-heading::-webkit-details-marker { display: none; }
 .tool-disclosure[open] > .tool-heading > svg { transform: rotate(90deg); }
 .attempt-trace { padding: 4px 0 0; min-width: 0; }

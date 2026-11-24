@@ -302,7 +302,7 @@ export function ReadingTypographyEditor({ value, change }: {
           ['default', 'MiSans（默认）'], ['system-sans', '系统无衬线'], ['serif', '书卷宋体'],
         ]}
         fontFamilies={fontFamilies} matchingFonts={matchingFonts} change={(bodyFont) => update({ bodyFont })} />
-      <FontSelect label="对白字体（“…” / 「…」）" value={resolved.dialogueFont}
+      <FontSelect label="对白字体" value={resolved.dialogueFont}
         presets={[
           ['wenkai', '霞鹜文楷（默认）'], ['serif', '书卷宋体'], ['match-body', '跟随正文字体'],
         ]}

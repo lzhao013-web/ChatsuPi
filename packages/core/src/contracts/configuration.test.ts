@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import {
-  globalConfigurationSchema, resolveSessionSettings, sessionSettingsSchema,
+  globalConfigurationSchema, resolveReplyDisplayMode, resolveSessionSettings, sessionSettingsSchema,
   sessionThinkingOverride, withSessionThinkingOverride, type GlobalConfiguration,
 } from './configuration'
 
@@ -54,6 +54,18 @@ describe('全局资源与会话引用契约', () => {
     global.models[0].maxTokens = 128; global.personas[0].name = '用户 B'
     expect(resolveSessionSettings(global, settings).model.maxTokens).toBe(128)
     expect(settings).toEqual(before); expect(resolved.scope.userPersona?.id).toBe(settings.userPersonaId)
+  })
+  it('回复展示默认按顺序，显式会话选择优先于实体且不进入模型设置', () => {
+    const { global, settings } = fixture()
+    const inherited = sessionSettingsSchema.parse(settings)
+    expect(inherited).not.toHaveProperty('replyDisplayMode')
+    expect(resolveReplyDisplayMode(undefined, inherited.replyDisplayMode)).toBe('chronological')
+    expect(resolveReplyDisplayMode('compact', inherited.replyDisplayMode)).toBe('compact')
+    const overridden = sessionSettingsSchema.parse({ ...settings, replyDisplayMode: 'chronological' })
+    expect(resolveReplyDisplayMode('compact', overridden.replyDisplayMode)).toBe('chronological')
+    expect(withSessionThinkingOverride(overridden, 'auto').replyDisplayMode).toBe('chronological')
+    expect(resolveSessionSettings(global, overridden)).toEqual(resolveSessionSettings(global, inherited))
+    expect(sessionSettingsSchema.safeParse({ ...settings, replyDisplayMode: 'assistant' }).success).toBe(false)
   })
   it('会话不能塞入自定义模型、凭据或生成人设正文', () => {
     const { settings } = fixture()

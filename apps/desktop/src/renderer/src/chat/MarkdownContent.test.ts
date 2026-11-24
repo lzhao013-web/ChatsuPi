@@ -59,6 +59,25 @@ describe('聊天 Markdown 渲染边界', () => {
     expect(html).toContain('<span class="dialogue-text">“火星啊……有点远。”</span>')
     expect(html).toContain('<code>“代码内引号不拆分”</code>')
   })
+  it('半角双引号内沿用对白样式，空引号和半角单引号不把旁白连进去', () => {
+    const html = render(`空串 ""，'旁白'。他说："Don't *go*." 她回答："好。"`)
+    expect(html).toContain('<p>空串 &quot;&quot;，&#x27;旁白&#x27;。他说：<span class="dialogue-text">&quot;Don&#x27;t <em>go</em>.&quot;</span> 她回答：<span class="dialogue-text">&quot;好。&quot;</span></p>')
+  })
+  it('混用引号时保留外层对白，英寸符号不截断弯引号对白', () => {
+    const html = render('"她说：「走吧。」" 他补充：“记得带 12" 的尺。”')
+    expect(html).toContain('<span class="dialogue-text">&quot;她说：「走吧。」&quot;</span> 他补充：<span class="dialogue-text">“记得带 12&quot; 的尺。”</span>')
+  })
+  it.each([false, true])('代码、链接和 HTML 属性中的半角双引号不参与对白匹配（回复颜色：%s）', (allowFontColor) => {
+    const html = render('`"code"` ["link"](https://example.com) <i title="a > b">注</i> "Hi"\n\n```txt\n"code block"\n```', false, allowFontColor)
+    expect(html.match(/class="dialogue-text"/g)).toHaveLength(1)
+    expect(html).toContain('<span class="dialogue-text">&quot;Hi&quot;</span>')
+  })
+  it('半角双引号只在流式末尾提前生效，闭合后旁白恢复普通样式', () => {
+    const text = '前段 "没说完\n\n她说："等一下'
+    expect(render(text)).not.toContain('dialogue-text')
+    expect(render(text, true)).toContain('<p>前段 &quot;没说完</p>\n<p>她说：<span class="dialogue-text">&quot;等一下</span></p>')
+    expect(render(`${text}。" 她停下了。`, true)).toContain('<span class="dialogue-text">&quot;等一下。&quot;</span> 她停下了。')
+  })
   it('对白内部包含斜体、粗体或嵌套中文引号时保持连续对白包裹', () => {
     const html = render('他低声问：“不过，你……*真的*想跟我一起走吗？”又补充：“他说「别回头」。”')
     expect(html).toContain('<span class="dialogue-text">“不过，你……<em>真的</em>想跟我一起走吗？”</span>')

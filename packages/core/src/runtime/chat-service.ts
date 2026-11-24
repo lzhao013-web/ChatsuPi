@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import { describeInput, estimateInput } from '../context/input-preview'
 import { resolveContextWindow } from '../pi/model-catalog'
 import { resolveThinkingCapability, thinkingIssue } from '../pi/models'
@@ -21,10 +22,13 @@ import { canRetry, continuationTarget, replacementTarget, resolveOperation } fro
 import { initializeMessages } from './initialize'
 import { selectInitialGreeting, selectReplyVersion } from './reply-versions'
 import { SessionTitles } from './session-titles'
+import { MemoryStore, memoryBookId } from '../storage/memory-store'
+import { sessionMemory } from './memory'
+import { formatMemoryNotice, operationMemoryPlan, planMemorySync, runMemoryChanges } from './memory-sync'
 import { ToolStore } from '../storage/tool-store'
 import { resolveTools } from './tools'
 import { toolPreferenceKey, type SearchProvider } from '../contracts/tools'
-import { resolveSessionSettings, connectionProvider, sessionThinkingOverride, type SessionSettings, type GlobalConfiguration } from '../contracts/configuration'
+import { resolveSessionSettings, normalizeSessionSettings, connectionProvider, sessionThinkingOverride, type SessionSettings, type GlobalConfiguration } from '../contracts/configuration'
 import type { ConfigFiles } from '../storage/config-files'
 
 import { resolveRegexRules } from '../regex/rules'
@@ -47,10 +51,12 @@ function move<T>(items: T[], index: number, direction: 'up' | 'down'): void {
 export class ChatService {
   private readonly store: ChatStore
   private readonly runs: RunService
+  private readonly memory: MemoryStore
   private readonly titles: SessionTitles
   private readonly tools: ToolStore
   private readonly presets: PresetStore
   constructor(db: Database.Database, private readonly dependencies: Dependencies) {
+    this.memory = new MemoryStore(db)
     this.store = new ChatStore(db, dependencies.configs)
     this.presets = new PresetStore(this.store, dependencies.registry, db, dependencies.presets)
     this.tools = new ToolStore(db)
@@ -63,8 +69,9 @@ export class ChatService {
     const presets = this.dependencies.configs.presets().presets.map((preset) => ({ ...preset, modules: preset.modules.map((item) => this.dependencies.registry.normalize(item)) }))
     const session = sessionId ? this.store.session(sessionId) : null
     const resolved = session ? resolveSessionSettings(global, session.settings) : null
-    const registry = resolved ? this.dependencies.registry.forSession({ ...resolved.scope, sessionId: session?.id }) : this.dependencies.registry
     const entity = session ? this.store.entity(session.entityId) : null
+    const memory = entity && session && resolved ? sessionMemory(this.memory, this.dependencies.registry, resolved.scope, entity, session) : null
+    const registry = memory?.registry ?? this.dependencies.registry
     const moduleIssues: ChatState['moduleIssues'] = Object.fromEntries((entity?.instances ?? []).flatMap((instance) => {
       const issue = registry.configurationIssue(instance)
       return issue ? [[instance.instanceId, issue]] : []
@@ -77,16 +84,19 @@ export class ChatService {
       catch (error) { replyRegex.issue = error instanceof Error ? error.message : '正则模块配置无效' }
     }
     const runs = session ? this.store.runs(session.id) : []
+    const toolCalls = session ? this.tools.calls(session.id) : []
     const contextGroups = session ? this.tools.contextGroups(session.id) : []
     const previewFor = (entity: Entity, current: Session, intent: RunIntent): ContextPreview => {
       try {
         const operation = resolveOperation(current, intent, runs[0])
-        return previewContext(entity, current, registry, operation.result, contextGroups)
+        const plan = resolved ? operationMemoryPlan(this.memory, toolCalls, entity, current, this.dependencies.registry, operation, runs[0]) : null
+        const previewRegistry = plan?.nextEntries.size ? sessionMemory(this.memory, this.dependencies.registry, resolved!.scope, entity, current, plan.nextEntries).registry : registry
+        return previewContext(entity, current, previewRegistry, operation.result, contextGroups)
       } catch (error) { return { ok: false, error: error instanceof Error ? error.message : '上下文编译失败', items: [], order: [], bindings: [], variableErrors: [] } }
     }
     const projectedSession = session && entity ? { ...session, context: { ...session.context, entries: projectReferences(entity, session, registry).entries } } : null
     const preview = session && entity ? previewFor(entity, session, { type: 'generate' }) : null
-    const tools = session && availableEntity ? resolveTools(availableEntity, session, registry).map((item) => item.info) : []
+    const tools = session && availableEntity ? resolveTools(availableEntity, session, registry, memory?.shared).map((item) => item.info) : []
     const estimatedInputTokens = preview?.ok ? estimateInput(preview.value, tools.filter((tool) => tool.enabled && !tool.issue)) : null
     const target = session ? replacementTarget(session) : null
     const continueTarget = session ? continuationTarget(session) : null
@@ -124,25 +134,28 @@ export class ChatService {
       connectionCredentials: Object.fromEntries(global.connections.map((connection) => [connection.id, this.dependencies.credentials.has(connectionProvider(connection, 'credential'), connection.id)])),
       modelThinking, sessionThinking,
       tools,
-      toolCalls: session ? this.tools.calls(session.id) : [], toolGroups: session ? this.tools.groups(session.id) : [], toolGrants: session ? this.tools.grants(session.id) : [],
+      toolCalls, toolGroups: session ? this.tools.groups(session.id) : [], toolGrants: session ? this.tools.grants(session.id) : [],
       searchCredentials: { tavily: this.dependencies.searchCredentials.has('tavily'), exa: this.dependencies.searchCredentials.has('exa') },
       executions: session ? this.store.executions(session.id) : [], runSteps: session ? this.tools.steps(session.id) : [],
+      memoryBooks: memory?.books.map(({ instanceId, scope, name, revision, entries, id }) => ({ instanceId, scope, name, revision, entries, lockedBy: this.runs.memoryOwner(id) })) ?? [],
       replyRegex, runs, active: this.runs.list(), generatingTitles: this.titles.generating(), preview, generation,
       contextUsage: resolved ? { ...resolveContextWindow(resolved.model), estimatedInputTokens } : null,
     }
   }
   private compileInputPreview(query: ChatInputPreviewQuery) {
     const session = this.session(query.sessionId, query.version)
-    const operation = resolveOperation(session, query, query.type === 'retry' ? this.store.runs(session.id)[0] : undefined)
+    const latest = query.type === 'retry' ? this.store.runs(session.id)[0] : undefined
+    const operation = resolveOperation(session, query, latest)
     const resolved = resolveSessionSettings(this.dependencies.configs.global(), session.settings)
-    const registry = this.dependencies.registry.forSession({ ...resolved.scope, sessionId: session.id })
     const entity = this.store.entity(session.entityId)
+    const plan = operationMemoryPlan(this.memory, this.tools.calls(session.id), entity, session, this.dependencies.registry, operation, latest)
+    const { registry, shared } = sessionMemory(this.memory, this.dependencies.registry, resolved.scope, entity, session, plan.nextEntries)
     const groups = this.tools.contextGroups(session.id)
     // session 是本次读取的独立对象，附上草稿后走与发送一样的编译，不保存。
     const draftId = query.type === 'send' ? appendMessage(session, query.text, 'user', 'user', null).id : null
     const allowTools = !('allowTools' in query) || query.allowTools !== false
     const compiled = previewContext(entity, session, registry, operation.result, groups, allowTools)
-    return { session, operation, resolved, registry, entity, groups, draftId, compiled, allowTools }
+    return { session, operation, resolved, registry, entity, groups, draftId, compiled, allowTools, shared }
   }
   previewWorldBooks(query: ChatInputPreviewQuery): WorldBookPreview {
     const { session, draftId, compiled, resolved } = this.compileInputPreview(query)
@@ -151,9 +164,9 @@ export class ChatService {
       : { ok: false, error: compiled.error }
   }
   previewInput(query: ChatInputPreviewQuery): ChatInputPreview {
-    const { session, operation, resolved, registry, entity, groups, draftId, compiled, allowTools } = this.compileInputPreview(query)
+    const { session, operation, resolved, registry, entity, groups, draftId, compiled, allowTools, shared } = this.compileInputPreview(query)
     if (!compiled.ok) return { ok: false, error: compiled.error }
-    const tools = allowTools ? resolveTools(entity, session, registry).map((tool) => tool.info).filter((tool) => tool.enabled && !tool.issue) : []
+    const tools = allowTools ? resolveTools(entity, session, registry, shared).map((tool) => tool.info).filter((tool) => tool.enabled && !tool.issue) : []
     return {
       ok: true,
       scope: draftId ? 'draft' : operation.result.kind === 'replace' ? 'replacement' : operation.result.kind === 'extend' ? 'continuation' : 'saved',
@@ -171,6 +184,13 @@ export class ChatService {
     return session
   }
   private assertIdle(id: string): void { if (this.runs.isActive(id)) throw new Error('请先停止运行并等待结束，再删除会话或实体') }
+  private assertMemoryIdle(bookIds: Iterable<string>, entity: Entity): void {
+    for (const bookId of bookIds) {
+      if (!this.runs.memoryOwner(bookId)) continue
+      const name = entity.instances.find((item) => bookId.startsWith(`${item.instanceId}:`))?.name ?? '记忆本'
+      throw new Error(`「${name}」正在使用，请等待运行结束后再操作`)
+    }
+  }
   private messageEntry(session: Session, messageId: string): MessageEntry {
     const entry = session.context.entries.find((item) => item.source.kind === 'message' && item.source.messageId === messageId)
     if (!entry || entry.source.kind !== 'message') throw new Error('消息上下文引用不存在')
@@ -183,6 +203,7 @@ export class ChatService {
     this.validateBookBindings(command.instances, this.dependencies.configs.global())
     for (const instance of command.instances) {
       const previous = old.instances.find((item) => item.instanceId === instance.instanceId)
+      if (previous && this.dependencies.registry.memoryConfig(instance) && instance.config.scope !== previous.config.scope) throw new Error('不能改变既有记忆本的作用域，请添加新的记忆本')
       if (previous && previous.moduleId !== instance.moduleId) throw new Error('不能改变既有实例的模块类型')
       if (this.store.entities().some((entity) => entity.id !== old.id && entity.instances.some((item) => item.instanceId === instance.instanceId))) throw new Error('实例 ID 属于其他实体')
     }
@@ -192,12 +213,18 @@ export class ChatService {
     if (removed.length && !sameIds(affected.map((session) => session.id), command.confirmedSessionIds)) throw new Error('受影响会话已变化，请重新确认')
     if (removed.length) affected.forEach((session) => this.assertIdle(session.id))
     this.store.transaction(() => {
-      this.store.saveEntity({ ...old, name: command.name, instances: command.instances, ...(command.appearance === undefined ? {} : { appearance: command.appearance }) })
+      this.store.saveEntity({ ...old, name: command.name, instances: command.instances,
+        ...(command.appearance === undefined ? {} : { appearance: command.appearance }),
+        ...(command.replyDisplayMode === undefined ? {} : { replyDisplayMode: command.replyDisplayMode }),
+      })
+      this.seedMemory(command.instances.filter((item) => !old.instances.some((prior) => prior.instanceId === item.instanceId)), old.id, null)
+      for (const id of removed) this.memory.removeInstance(id)
       if (!removed.length) return
       for (const summary of affected) {
         const session = this.store.session(summary.id)
         session.context.entries = session.context.entries.filter((entry) => entry.source.kind !== 'module' || !removed.includes(entry.source.instanceId))
         session.context.includedInstances = session.context.includedInstances.filter((id) => !removed.includes(id))
+        if (session.context.readOnlyMemory) session.context.readOnlyMemory = session.context.readOnlyMemory.filter((id) => !removed.includes(id))
         for (const id of removed) {
           this.tools.revoke(session.id, id)
           delete session.context.instanceStates[id]
@@ -213,6 +240,12 @@ export class ChatService {
     for (const item of items) {
       const field = this.dependencies.registry.resourceField(item)
       if (field && Array.isArray(item.config[field]) && item.config[field].some((id) => !known.has(id))) throw new Error('不能绑定或删除正在引用的世界书，请先调整实体、会话或预设的选书')
+    }
+  }
+  private seedMemory(instances: Entity['instances'], entityId: string, sessionId: string | null): void {
+    for (const instance of instances) {
+      const config = this.dependencies.registry.memoryConfig(instance)
+      if (config && (config.scope === 'session') === (sessionId !== null)) this.memory.create(instance.instanceId, entityId, sessionId, config.initial)
     }
   }
   private newSession(entity: Entity, title: string, settings: SessionSettings, global: GlobalConfiguration): Session {
@@ -251,14 +284,14 @@ export class ChatService {
         const entity: Entity = { id: randomUUID(), name: command.name, revision: 1, instances: preset ? instantiatePreset(preset) : [] }
         this.dependencies.registry.validate(entity.instances)
         const session = this.newSession(entity, '对话 1', { modelProfileId: command.modelProfileId, userPersonaId: command.userPersonaId, workspaceDirectory: null }, global)
-        this.store.transaction(() => { this.store.insertEntity(entity); this.store.insertSession(session, true) })
+        this.store.transaction(() => { this.store.insertEntity(entity); this.seedMemory(entity.instances, entity.id, null); this.store.insertSession(session, true); this.seedMemory(entity.instances, entity.id, session.id) })
         return { kind: 'session', id: session.id }
       }
       case 'entity.create': {
         const preset = command.presetId === null ? null : this.presets.get(command.presetId)
         const entity: Entity = { id: randomUUID(), name: command.name, revision: 1, instances: preset ? instantiatePreset(preset) : [] }
         this.dependencies.registry.validate(entity.instances)
-        this.store.insertEntity(entity)
+        this.store.transaction(() => { this.store.insertEntity(entity); this.seedMemory(entity.instances, entity.id, null) })
         return { kind: 'entity', id: entity.id }
       }
       case 'entity.save': this.saveEntity(command); break
@@ -276,7 +309,7 @@ export class ChatService {
       case 'session.create': {
         const entity = this.store.entity(command.entityId)
         const session = this.newSession(entity, command.title ?? this.store.nextSessionTitle(entity.id), { modelProfileId: global.defaultModelProfileId, userPersonaId: global.defaultUserPersonaId, workspaceDirectory: null }, global)
-        this.store.insertSession(session, command.title === undefined)
+        this.store.transaction(() => { this.store.insertSession(session, command.title === undefined); this.seedMemory(entity.instances, entity.id, session.id) })
         return { kind: 'session', id: session.id }
       }
       case 'session.rename': this.titles.rename(command.sessionId, command.title); break
@@ -341,17 +374,19 @@ export class ChatService {
       }
       case 'session.settings': {
         const session = this.session(command.sessionId, command.version)
-        this.assertIdle(session.id)
+        const { replyDisplayMode: previousMode, ...previousInputs } = session.settings
+        const { replyDisplayMode, ...nextInputs } = command.settings
+        if (replyDisplayMode !== previousMode && isDeepStrictEqual(previousInputs, nextInputs)) {
+          session.settings = command.settings
+          this.store.saveSession(session)
+          break
+        }
+        if (this.runs.isActive(session.id)) throw new Error('生成期间只能修改回复展示，请等本次生成结束后再修改其他会话设置')
         const validModelIds = new Set(global.models.map((item) => item.id))
         const filteredLevels = command.settings.thinkingLevels
           ? Object.fromEntries(Object.entries(command.settings.thinkingLevels).filter(([modelId]) => validModelIds.has(modelId)))
           : undefined
-        const nextSettings: SessionSettings = {
-          modelProfileId: command.settings.modelProfileId,
-          userPersonaId: command.settings.userPersonaId,
-          workspaceDirectory: command.settings.workspaceDirectory,
-          ...(filteredLevels && Object.keys(filteredLevels).length > 0 ? { thinkingLevels: filteredLevels } : {}),
-        }
+        const nextSettings = normalizeSessionSettings({ ...command.settings, thinkingLevels: filteredLevels })
         const resolved = resolveSessionSettings(global, nextSettings)
         const prevOverride = sessionThinkingOverride(session.settings, nextSettings.modelProfileId)
         const nextOverride = sessionThinkingOverride(nextSettings)
@@ -383,9 +418,13 @@ export class ChatService {
         if (!instance) throw new Error('实例不属于当前实体')
         if (session.context.includedInstances.includes(instance.instanceId)) throw new Error('此实例已纳入')
         const entries = entriesFor(instance, forSession(session))
-        if (command.mode) for (const entry of entries) entry.mode = structuredClone(command.mode)
+        if (command.mode) for (const entry of entries) {
+          if (JSON.stringify(entry.mode) !== JSON.stringify(command.mode)) delete entry.followPlacement
+          entry.mode = structuredClone(command.mode)
+        }
         session.context.includedInstances.push(instance.instanceId)
-        session.context.entries.push(...entries); this.store.saveSession(session); break
+        session.context.entries.push(...entries)
+        this.store.transaction(() => { this.store.saveSession(session); this.seedMemory([instance], session.entityId, session.id) }); break
       }
       case 'module.select-resources': {
         const session = this.session(command.sessionId, command.version)
@@ -402,6 +441,21 @@ export class ChatService {
         }
         this.store.saveSession(session)
         break
+      }
+      case 'memory.save': case 'memory.delete': case 'memory.read-only': {
+        const session = this.session(command.sessionId, command.version)
+        const instance = this.store.entity(session.entityId).instances.find((item) => item.instanceId === command.instanceId)
+        const config = instance && this.dependencies.registry.memoryConfig(instance)
+        if (!config || !session.context.includedInstances.includes(command.instanceId)) throw new Error('记忆本不属于当前会话')
+        if (command.type === 'memory.read-only') {
+          const rest = (session.context.readOnlyMemory ?? []).filter((id) => id !== command.instanceId)
+          session.context.readOnlyMemory = command.readOnly ? [...rest, command.instanceId] : rest
+          this.store.saveSession(session); break
+        }
+        const id = memoryBookId(command.instanceId, config.scope === 'session' ? session.id : session.entityId)
+        if (this.runs.memoryOwner(id)) throw new Error('记忆本正在使用，请等待运行结束后再编辑')
+        if (command.type === 'memory.save' && !!this.memory.entry(id, command.entry.key) === command.create) throw new Error(command.create ? '条目标识已存在' : '条目已不存在，请重新打开记忆本')
+        this.memory.change(id, command.type === 'memory.delete' ? command.key : command.entry, command.revision); break
       }
       case 'module.state': {
         const session = this.session(command.sessionId, command.version)
@@ -459,8 +513,24 @@ export class ChatService {
         const session = this.session(command.sessionId, command.version)
         if (this.runs.isActive(session.id)) throw new Error('生成结束后才能切换回复版本')
         this.messageEntry(session, command.messageId)
+        const previousRunId = session.messages.find((item) => item.id === command.messageId)?.runId ?? null
         selectReplyVersion(session, command.messageId, command.runId, this.store.executions(session.id))
-        this.store.saveSession(session); break
+        if (previousRunId === command.runId) {
+          this.store.saveSession(session); break
+        }
+        const entity = this.store.entity(session.entityId)
+        const calls = this.tools.calls(session.id)
+        const revertChanges = previousRunId ? runMemoryChanges(calls, previousRunId, entity, session.id, this.dependencies.registry) : []
+        const applyChanges = runMemoryChanges(calls, command.runId, entity, session.id, this.dependencies.registry)
+        const plan = planMemorySync(this.memory, revertChanges, applyChanges)
+        this.assertMemoryIdle(plan.nextEntries.keys(), entity)
+        this.store.transaction(() => {
+          for (const [bookId, entries] of plan.nextEntries) this.memory.restore(bookId, entries)
+          this.store.saveSession(session)
+        })
+        const notice = formatMemoryNotice('version', plan)
+        if (notice) this.dependencies.emit({ type: 'memory.notice', sessionId: session.id, message: notice })
+        break
       }
       case 'message.greeting': {
         const session = this.session(command.sessionId, command.version)
@@ -473,12 +543,21 @@ export class ChatService {
         const session = this.session(command.sessionId, command.version)
         this.runs.assertMessageEditable(session.id, command.messageId)
         this.messageEntry(session, command.messageId)
+        const target = session.messages.find((message) => message.id === command.messageId)
+        const entity = this.store.entity(session.entityId)
+        const changes = target?.runId ? runMemoryChanges(this.tools.calls(session.id), target.runId, entity, session.id, this.dependencies.registry) : []
+        const plan = planMemorySync(this.memory, changes, [])
+        this.assertMemoryIdle(plan.nextEntries.keys(), entity)
         this.store.transaction(() => {
+          for (const [bookId, entries] of plan.nextEntries) this.memory.restore(bookId, entries)
           this.tools.excludeForMessage(session.id, command.messageId)
           session.messages = session.messages.filter((message) => message.id !== command.messageId)
           session.context.entries = session.context.entries.filter((entry) => entry.source.kind !== 'message' || entry.source.messageId !== command.messageId)
           this.store.saveSession(session)
-        }); break
+        })
+        const notice = formatMemoryNotice('delete', plan)
+        if (notice) this.dependencies.emit({ type: 'memory.notice', sessionId: session.id, message: notice })
+        break
       }
       case 'message.move': {
         const session = this.session(command.sessionId, command.version)
@@ -499,7 +578,9 @@ export class ChatService {
       }
       case 'tool.state': {
         const session = this.session(command.sessionId, command.version)
-        const tool = resolveTools(this.store.entity(session.entityId), session, forSession(session)).find((item) => item.info.key === command.key)
+        const entity = this.store.entity(session.entityId)
+        const { registry, shared } = sessionMemory(this.memory, this.dependencies.registry, resolveSessionSettings(global, session.settings).scope, entity, session)
+        const tool = resolveTools(entity, session, registry, shared).find((item) => item.info.key === command.key)
         if (!tool) throw new Error('工具不属于当前有效模块')
         const preference = toolPreferenceKey(tool.info)
         session.context.disabledTools = session.context.disabledTools.filter((key) => key !== preference)

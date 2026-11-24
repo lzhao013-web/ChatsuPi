@@ -1,10 +1,12 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import type { ChatCommand, ChatState, Entity, ModuleInstance } from '@chatsupi/core/chat-contracts'
+import { resolveReplyDisplayMode } from '@chatsupi/core/configuration'
 import type { ModuleStart, ModuleDescriptor } from '@chatsupi/core/preset-contracts'
 import { Button } from '../components/ui/button'
 import { useConfirm } from '../components/ui/confirm-dialog'
 import { Dialog } from '../components/ui/dialog'
 import { EntityAppearanceEditor } from './Appearance'
+import { ReplyDisplayField } from './ReplyDisplayField'
 import { ModuleAssembly } from './ModuleAssembly'
 import { GlobalSettings } from './GlobalSettings'
 import { ModulePicker } from './ModuleCatalog'
@@ -20,6 +22,8 @@ export function EntityEditor({ entity, state, save, close }: {
   const [view, setView] = useState<View>('modules')
   const [selectedId, setSelectedId] = useState<string | null>(entity.instances[0]?.instanceId ?? null)
   const [name, setName] = useState(entity.name)
+  const savedDisplayMode = resolveReplyDisplayMode(entity.replyDisplayMode)
+  const [replyDisplayMode, setReplyDisplayMode] = useState(savedDisplayMode)
   const [instances, setInstances] = useState<ModuleInstance[]>(structuredClone(entity.instances))
   const [appearance, setAppearance] = useState(entity.appearance ?? { avatar: null, cover: null })
   const [presetName, setPresetName] = useState(entity.name)
@@ -37,7 +41,7 @@ export function EntityEditor({ entity, state, save, close }: {
   const { ask, confirmDialog } = useConfirm()
 
   const appearanceChanged = JSON.stringify(appearance) !== JSON.stringify(entity.appearance ?? { avatar: null, cover: null })
-  const dirty = name !== entity.name || JSON.stringify(instances) !== JSON.stringify(entity.instances) || appearanceChanged
+  const dirty = replyDisplayMode !== savedDisplayMode || name !== entity.name || JSON.stringify(instances) !== JSON.stringify(entity.instances) || appearanceChanged
   const disabled = busy
   const nameInvalid = validateName && !name.trim()
   const editing = view === 'basic' || view === 'modules'
@@ -109,6 +113,7 @@ export function EntityEditor({ entity, state, save, close }: {
       title: '确认移除模块实例？',
       description: `将移除：${removed.map((item) => item.name).join('、')}。`,
       impact: affected.length ? `将清理该实例在以下 ${affected.length} 个会话中的引用、覆盖与工具授权：` : '此实体当前没有关联会话。',
+      ...(removed.some((item) => state.modules.find((module) => module.moduleId === item.moduleId)?.fields.some((field) => field.kind === 'memory-entries')) ? { warning: '这些记忆本的动态条目（包括跨会话共享条目）将被删除，重新装配不会恢复。' } : {}),
       impactListLabel: '受影响会话',
       impactItems: affected.map((item) => item.title),
       impactFooter: affected.length ? '会话内的消息、执行记录和历史请求仍保留。' : undefined,
@@ -120,6 +125,7 @@ export function EntityEditor({ entity, state, save, close }: {
       await save({
         type: 'entity.save', id: entity.id, revision: entity.revision, name, instances,
         ...(appearanceChanged ? { appearance } : {}),
+        ...(replyDisplayMode !== savedDisplayMode ? { replyDisplayMode } : {}),
         confirmedRemovedIds: removed.map((item) => item.instanceId),
         confirmedSessionIds: affected.map((item) => item.id),
       })
@@ -159,7 +165,7 @@ export function EntityEditor({ entity, state, save, close }: {
           <ModuleEditorTabs editorId={editorId} label="实体设置内容" tab={view} change={setView} nameErrorId={nameInvalid ? nameErrorId : undefined} />
         </div>}
         <div className="module-editor-main" role="tabpanel" id={`${editorId}-modules`} aria-labelledby={`${editorId}-modules-tab`} hidden={view !== 'modules'}>
-          <ModuleAssembly items={instances} identity={(item) => item.instanceId} modules={state.modules} selectedId={selectedId} select={setSelectedId}
+          <ModuleAssembly items={instances} installedIds={entity.instances.map((instance) => instance.instanceId)} identity={(item) => item.instanceId} modules={state.modules} selectedId={selectedId} select={setSelectedId}
             change={setInstances} openCatalog={openCatalog} books={state.global.worldBooks} manageBooks={() => setManageBooks(true)}
             persona={state.global.personas.find((item) => item.id === state.global.defaultUserPersonaId)} mode="entity" />
         </div>
@@ -171,6 +177,7 @@ export function EntityEditor({ entity, state, save, close }: {
                 aria-describedby={nameInvalid ? nameErrorId : undefined} onChange={(event) => setName(event.target.value)} /></label>
               {nameInvalid && <p id={nameErrorId} className="module-editor-name-error" role="alert">请输入实体名称。</p>}
             </div>
+            <ReplyDisplayField value={replyDisplayMode} change={setReplyDisplayMode} />
           </div>
           <EntityAppearanceEditor value={appearance} saved={entity.appearance} globalAppearance={state.global.appearance}
             change={setAppearance} />

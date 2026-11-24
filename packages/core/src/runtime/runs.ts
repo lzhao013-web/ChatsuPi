@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import type { ActiveRun, ChatEvent, ChatMessage, Entity, MessageEntry, RunIntent, Session } from '../contracts/chat'
 import type { ModelSettings } from '../contracts/model'
 import type { OutputCarrierResponse, ToolApprovalMemory } from '../contracts/tools'
@@ -13,6 +14,9 @@ import { requestMapper } from '../pi/request-mapping'
 import type { ChatStore } from '../storage/chat-store'
 import { resolveOperation } from './operations'
 import { rememberReplyEdit } from './reply-versions'
+import { sessionMemory } from './memory'
+import { formatMemoryNotice, formatRestoreNotice, operationMemoryPlan } from './memory-sync'
+import { MemoryStore } from '../storage/memory-store'
 import { ToolStore } from '../storage/tool-store'
 import { resolveTools, RunTools } from './tools'
 import { resolveRegexRules } from '../regex/rules'
@@ -25,7 +29,7 @@ const failures = {
   'unsupported-response': '未收到有效的最终回答。工具执行情况请检查调用记录。',
   'output-limit': '模型达到本次输出长度上限。若接口支持，请在全局模型配置中调高「最大输出 Token」。未自动重试。',
 }
-interface Running { state: ActiveRun; controller: AbortController; done: Promise<void>; tools: RunTools }
+interface Running { memory: { id: string; write: boolean }[]; state: ActiveRun; controller: AbortController; done: Promise<void>; tools: RunTools }
 
 export function appendMessage(session: Session, text: string, role: 'user' | 'assistant', author: Exclude<ChatMessage['author'], 'initial'>, runId: string | null, status: ChatMessage['status'] = 'complete', id: string = randomUUID()): ChatMessage {
   const message: ChatMessage = { id, text, author, edited: false, runId, status, createdAt: new Date().toISOString() }
@@ -45,6 +49,10 @@ export class RunService {
     private readonly onReplySaved: (sessionId: string) => void,
   ) {}
   list(): ActiveRun[] { return [...this.active.values()].map(({ state }) => ({ ...state })) }
+  memoryOwner(id: string, writersOnly = false): string | null {
+    for (const [sessionId, run] of this.active) if (run.memory.some((book) => book.id === id && (!writersOnly || book.write))) return sessionId
+    return null
+  }
   isActive(sessionId: string): boolean { return this.active.has(sessionId) }
   assertMessageEditable(sessionId: string, messageId: string): void {
     const state = this.active.get(sessionId)?.state
@@ -63,17 +71,34 @@ export class RunService {
     const operation = resolveOperation(session, intent, latest)
     const global = this.store.configs.global()
     const resolved = resolveSessionSettings(global, session.settings)
-    const registry = this.registry.forSession({ ...resolved.scope, sessionId: session.id })
+    const memoryStore = new MemoryStore(this.store.db)
+    const toolStore = new ToolStore(this.store.db)
+    const memoryPlan = operationMemoryPlan(memoryStore, toolStore.calls(session.id), entity, session, this.registry, operation, latest)
+    for (const bookId of memoryPlan.nextEntries.keys()) {
+      const owner = this.memoryOwner(bookId, true)
+      const name = memoryPlan.bookLabels.get(bookId)?.bookName ?? '记忆本'
+      if (owner) throw new Error(`「${name}」正在被会话「${this.store.session(owner).title}」写入。请等待运行结束后再执行此操作`)
+    }
+    const { registry, shared, books } = sessionMemory(memoryStore, this.registry, resolved.scope, entity, session, memoryPlan.nextEntries)
     const runId = randomUUID()
     const user = intent.type === 'send' ? appendMessage(session, intent.text, 'user', 'user', runId) : null
-    const toolStore = new ToolStore(this.store.db)
     const targetId = operation.result.kind === 'replace' || operation.result.kind === 'extend' ? operation.result.messageId : null
     const replyId = targetId ?? (intent.type === 'retry' && latest.replyId && latest.outputMessageId === null ? latest.replyId : randomUUID())
     const afterMessageId = session.messages.at(-1)?.id ?? null
     const groups = toolStore.contextGroups(session.id)
     const allowTools = !('allowTools' in intent) || intent.allowTools !== false
     const compiled = compileContext(entity, session, registry, operation.result, groups, allowTools)
-    const resolvedTools = allowTools ? resolveTools(entity, session, registry).filter((item) => item.info.enabled && !item.info.issue) : []
+    const resolvedTools = allowTools ? resolveTools(entity, session, registry, shared).filter((item) => item.info.enabled && !item.info.issue) : []
+    const writeTool = resolvedTools.some((tool) => tool.info.instanceId === 'memory-router')
+    const memory = books.filter((book) => book.active).map((book) => {
+      const write = (writeTool && book.writable) || memoryPlan.nextEntries.has(book.id)
+      const owner = write && this.memoryOwner(book.id, true)
+      if (owner) throw new Error(`「${book.name}」正在被会话「${this.store.session(owner).title}」写入。请等待运行结束，或在当前会话将这本记忆设为只读`)
+      return { id: book.id, write }
+    })
+    for (const bookId of memoryPlan.nextEntries.keys()) {
+      if (!memory.some((item) => item.id === bookId)) memory.push({ id: bookId, write: true })
+    }
     const regexRules = resolveRegexRules(entity, session, registry)
     const macroChanged = JSON.stringify(compiled.macroVariables) !== JSON.stringify(session.context.macroVariables ?? {})
     if (macroChanged) session.context.macroVariables = compiled.macroVariables
@@ -88,6 +113,7 @@ export class RunService {
     const tools = resolvedTools.map((item) => item.info)
     const mapRequest = requestMapper(compiled, inputSourceIdentity(session, entity, modules, null), tools, !!global.runBudget && Object.values(global.runBudget).some((value) => value !== undefined))
     this.store.transaction(() => {
+      for (const [bookId, entries] of memoryPlan.nextEntries) memoryStore.restore(bookId, entries)
       if (sessionChanged) this.store.saveSession(session)
       this.store.beginRun(runId, session.id, operation, {
         ...operation, replyId, afterMessageId, entity, session: { ...session, version: session.version + (sessionChanged ? 1 : 0) },
@@ -96,6 +122,8 @@ export class RunService {
         }, compiled, tools, allowTools,
       }, replyId, afterMessageId)
     })
+    const startNotice = formatMemoryNotice(operation.result.kind === 'replace' ? 'regenerate-start' : 'retry', memoryPlan)
+    if (startNotice) this.emit({ type: 'memory.notice', sessionId: session.id, message: startNotice })
     const controller = new AbortController()
     const runTools = new RunTools(toolStore, session.id, runId, resolvedTools,
       () => this.emit({ type: 'tools', sessionId: session.id, runId }),
@@ -139,6 +167,7 @@ export class RunService {
           onText: (text) => { state.text = text },
         })
         runTools.settle()
+        let finishNotice: string | null = null
         this.store.transaction(() => {
           // 重新读取当前业务状态，保留流式期间用户对其他消息和设置的编辑。
           const current = this.store.session(session.id)
@@ -152,6 +181,15 @@ export class RunService {
               rememberReplyEdit(target)
               target.text = result.text; target.status = 'complete'; target.runId = runId; target.edited = false
               this.store.saveSession(current)
+              finishNotice = formatMemoryNotice('regenerate-done', memoryPlan)
+            } else {
+              const restored: { bookName: string; scope: 'session' | 'entity' }[] = []
+              for (const [bookId, baseline] of memoryPlan.restoreEntries) {
+                if (!memoryStore.has(bookId) || isDeepStrictEqual(memoryStore.load(bookId).entries, baseline)) continue
+                memoryStore.restore(bookId, baseline)
+                restored.push(memoryPlan.bookLabels.get(bookId) ?? { bookName: '记忆本', scope: 'session' })
+              }
+              if (restored.length) finishNotice = formatRestoreNotice(restored)
             }
           } else if (operation.result.kind === 'extend') {
             if (result.status === 'succeeded' && result.text.length > 0) {
@@ -180,6 +218,7 @@ export class RunService {
           this.store.finishRun(runId, result.status, savedRunText, result.status === 'failed' ? result.error === 'limit' ? formatRunLimit(result.limit) : failures[result.error] : null, answerId)
         })
         this.active.delete(session.id)
+        if (finishNotice) this.emit({ type: 'memory.notice', sessionId: session.id, message: finishNotice })
         const replySaved = result.status === 'succeeded' && !!result.text.trim()
         this.emit({ type: 'finished', sessionId: session.id, runId, replySaved })
         if (replySaved) this.onReplySaved(session.id)
@@ -188,7 +227,7 @@ export class RunService {
         this.active.delete(session.id)
       }
     })
-    this.active.set(session.id, { state, controller, done, tools: runTools })
+    this.active.set(session.id, { state, controller, done, tools: runTools, memory })
     void done.catch(this.onFatal)
     return runId
   }

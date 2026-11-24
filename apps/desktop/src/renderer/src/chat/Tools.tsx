@@ -145,6 +145,7 @@ export function ToolsEditor({ state, send, busy, close, openSessionSettings, ope
         </div>
         <p className="tools-effective-summary">有效工具：{effectiveTools.map((tool) => tool.label).join('、') || '无'}</p>
         {toolInstances.length === 0 && <p className="inspector-empty">当前实体尚未装配工具模块，可在「实体设置」中添加。</p>}
+        {state.tools.filter((tool) => tool.instanceId === 'memory-router').map((tool) => <label key={tool.key} className="check-label"><input type="checkbox" disabled={busy} checked={tool.enabled} onChange={(event) => send({ type: 'tool.state', sessionId: session.id, version: session.version, key: tool.key, enabled: event.target.checked })} />启用统一记忆工具</label>)}
         {toolInstances.map((instance) => {
           const descriptor = state.modules.find((module) => module.moduleId === instance.moduleId)
           const included = session.context.includedInstances.includes(instance.instanceId)
@@ -186,7 +187,7 @@ export function ToolsEditor({ state, send, busy, close, openSessionSettings, ope
             </div>}
 
             {!included ? <p className="hint">此实例尚未纳入当前会话；纳入后可按需启用工具并单独控制授权。</p>
-              : instanceTools.length === 0 ? <p className="hint">当前实例未提供可调用工具（本会话或实体默认已停用，或模块内所有工具均关闭）。</p>
+              : state.memoryBooks.some((book) => book.instanceId === instance.instanceId) ? <p className="hint">通过统一记忆工具访问。可在上下文侧栏查看条目并限制本会话写入。</p> : instanceTools.length === 0 ? <p className="hint">当前实例未提供可调用工具（本会话或实体默认已停用，或模块内所有工具均关闭）。</p>
                 : <div className="tool-toggle-list">
                   {instanceTools.map((tool) => <div key={tool.key} className={`tool-toggle-row ${tool.issue ? 'has-issue' : !tool.enabled ? 'is-disabled' : ''}`}>
                     <label className="check-label tool-toggle-check">

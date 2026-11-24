@@ -1,3 +1,6 @@
+import { useState } from 'react'
+import { memoryScopeLabel } from '@chatsupi/core/memory'
+import { MemoryEditor } from './MemoryEditor'
 import { ArrowDown, ArrowUp, Layers3, Plus, RotateCcw, Trash2, Wrench, X } from 'lucide-react'
 import type { ChatCommand, ChatState, ContextItem, Entity, ModuleEntry, ModuleInstance, ModuleMode, VariableBinding } from '@chatsupi/core/chat-contracts'
 import { Button } from '../components/ui/button'
@@ -5,12 +8,14 @@ import { useConfirm } from '../components/ui/confirm-dialog'
 import { positionDetail, positionSummary } from './InjectionEditor'
 import './context-editor.css'
 
-export function ContextPanel({ state, send, edit, create, include, editVariable, openTools, openPreview, openEntitySettings, close, disabled }: {
-  state: ChatState; send: (command: ChatCommand) => void; edit: (item: ContextItem) => void
+export function ContextPanel({ state, send, save, edit, create, include, editVariable, openTools, openPreview, openEntitySettings, close, disabled }: {
+  save: (command: ChatCommand) => Promise<void>; state: ChatState; send: (command: ChatCommand) => void; edit: (item: ContextItem) => void
   create: (mode: ModuleMode) => void; include: (instance: ModuleInstance) => void; editVariable: (binding: VariableBinding) => void; openTools: () => void; openPreview: () => void; openEntitySettings: (entity: Entity) => void; close: () => void; disabled: boolean
 }) {
   const { ask, confirmDialog } = useConfirm()
   const session = state.session!
+  const [bookId, setBookId] = useState<string | null>(null)
+  const openBook = state.memoryBooks.find((book) => book.instanceId === bookId)
   const active = state.active.find((run) => run.sessionId === session.id)
   const locked = (item: ContextItem | undefined) => item?.source.kind === 'message' &&
     (active?.userMessageId === item.source.messageId || ((active?.result.kind === 'replace' || active?.result.kind === 'extend') && active.result.messageId === item.source.messageId))
@@ -65,7 +70,7 @@ export function ContextPanel({ state, send, edit, create, include, editVariable,
         </div>
         <div className="context-badges">
           <span className={`context-pill ${overridden ? 'is-accent' : ''}`}>
-            {module ? overridden ? '本会话覆盖' : '跟随实体' : entry.source.kind === 'custom' ? '本会话自定义' : '引用会话消息'}
+            {item.memoryScope ? memoryScopeLabel(item.memoryScope) : module ? overridden ? '本会话覆盖' : '跟随实体' : entry.source.kind === 'custom' ? '本会话自定义' : '引用会话消息'}
           </span>
           <span className={`context-pill ${item.excluded ? 'is-muted' : ''}`}>{statusText}</span>
           {item.template && !item.excluded && <span className={`context-pill ${item.expandedText === null ? 'is-danger' : 'is-template'}`}>{item.expandedText === null ? '模板异常' : '模板'}</span>}
@@ -77,7 +82,7 @@ export function ContextPanel({ state, send, edit, create, include, editVariable,
         <p className="context-excerpt line-clamp-3">{item.text || '（空内容）'}</p>
         {item.template && <details className="context-template-source"><summary>{item.expandedText === null ? '模板未展开 · 查看原文' : '模板已展开 · 查看原文'}</summary><pre>{item.templateText}</pre></details>}
         <div className="context-card-actions">
-          <button type="button" className="text-button" disabled={disabled || locked(item)} onClick={() => edit(item)}>{module ? '编辑贡献' : entry.source.kind === 'custom' ? '编辑自定义条目' : '编辑消息'}</button>
+          <button type="button" className="text-button" disabled={disabled || locked(item)} onClick={() => edit(item)}>{item.memoryScope ? '调整注入位置' : module ? '编辑贡献' : entry.source.kind === 'custom' ? '编辑自定义条目' : '编辑消息'}</button>
           <button type="button" className="text-button" disabled={disabled || locked(item)} onClick={() => send({ type: 'entry.state', ...targetCommand, enabled: !entry.enabled })}>{entry.enabled ? '排除条目' : '参与条目'}</button>
           <span className="ml-auto flex items-center">
             {entry.source.kind === 'custom' && <button type="button" className="icon-button context-card-delete" aria-label="删除自定义条目" title="删除自定义条目" disabled={disabled} onClick={() => void (async () => {
@@ -117,7 +122,7 @@ export function ContextPanel({ state, send, edit, create, include, editVariable,
         <h2 className="flex items-center gap-2 font-semibold"><Layers3 size={17} aria-hidden="true" />会话上下文</h2>
         <button type="button" className="icon-button" aria-label="关闭上下文" onClick={close}><X size={17} aria-hidden="true" /></button>
       </div>
-      <p className="hint mt-1 truncate" title={`只影响「${session.title}」，不修改实体默认配置。`}>只影响「{session.title}」，不修改实体默认配置。</p>
+      <p className="hint mt-1 truncate" title={`只影响「${session.title}」，不修改实体默认配置。`}>注入设置仅影响「{session.title}」。</p>
       <button type="button" className="context-tools-bar" aria-haspopup="dialog" onClick={openPreview}>
         <Layers3 size={14} aria-hidden="true" />上下文预览
         <span className="context-count-pill ml-auto">{state.contextUsage?.estimatedInputTokens == null ? '估算不可用' : `已保存约 ${state.contextUsage.estimatedInputTokens.toLocaleString('zh-CN')} Token`}</span>
@@ -155,6 +160,11 @@ export function ContextPanel({ state, send, edit, create, include, editVariable,
         })}
       </section>
 
+      {state.memoryBooks.length > 0 && <section className="context-section" aria-label="记忆本"><h3>记忆本</h3>{state.memoryBooks.map((book) => <div key={book.instanceId} className="context-card">
+        <strong>{book.name}</strong><p className="hint">{memoryScopeLabel(book.scope)} · {book.entries.length} 条{book.lockedBy && ' · 运行中，仅可查看'}</p>
+        <div className="context-card-actions"><button className="text-button" onClick={() => setBookId(book.instanceId)}>查看与编辑条目</button>
+          {entity.instances.find((instance) => instance.instanceId === book.instanceId)?.config.write === true && <label className="check-label"><input type="checkbox" disabled={disabled || !!active} checked={session.context.readOnlyMemory?.includes(book.instanceId) ?? false} onChange={(event) => send({ type: 'memory.read-only', sessionId: session.id, version: session.version, instanceId: book.instanceId, readOnly: event.target.checked })} />本会话模型只读</label>}</div>
+      </div>)}</section>}
       <section className="context-section" aria-label="内容与覆盖">
         <div className="context-section-head">
           <h3>内容与覆盖</h3>
@@ -202,5 +212,6 @@ export function ContextPanel({ state, send, edit, create, include, editVariable,
       <p className="hint mt-3">系统区与同一解析位置内支持跨来源排序。普通消息顺序在聊天区调整。</p>
     </div>
   </aside>
+  {openBook && <MemoryEditor key={`${session.id}:${openBook.instanceId}:${openBook.revision}:${openBook.lockedBy}`} session={session} book={openBook} owner={state.sessions.find((item) => item.id === openBook.lockedBy)?.title} save={save} close={() => setBookId(null)} />}
   {confirmDialog}</>
 }

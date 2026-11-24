@@ -59,19 +59,19 @@ export const globalConfigurationSchema = z.object({
   for (const model of value.models) if (!value.connections.some((connection) => connection.id === model.connectionId)) ctx.addIssue({ code: 'custom', message: `模型 ${model.name} 引用的连接不存在` })
 })
 export type GlobalConfiguration = z.infer<typeof globalConfigurationSchema>
+export const replyDisplayModeSchema = z.enum(['chronological', 'compact'])
+export type ReplyDisplayMode = z.infer<typeof replyDisplayModeSchema>
+export function resolveReplyDisplayMode(entityDefault?: ReplyDisplayMode, sessionOverride?: ReplyDisplayMode): ReplyDisplayMode {
+  return sessionOverride ?? entityDefault ?? 'chronological'
+}
 export interface SessionSettings {
   modelProfileId: string
   userPersonaId: string | null
   workspaceDirectory: string | null
   thinkingLevels?: Record<string, SessionThinkingLevel>
+  replyDisplayMode?: ReplyDisplayMode
 }
-export function normalizeSessionSettings(raw: {
-  modelProfileId: string
-  userPersonaId: string | null
-  workspaceDirectory: string | null
-  thinkingLevels?: Record<string, SessionThinkingLevel>
-  thinkingLevel?: SessionThinkingLevel
-}): SessionSettings {
+export function normalizeSessionSettings(raw: SessionSettings & { thinkingLevel?: SessionThinkingLevel }): SessionSettings {
   const levels: Record<string, SessionThinkingLevel> = { ...raw.thinkingLevels }
   // 兼容旧版单字段 thinkingLevel，迁移到当时的模型配置 ID 名下
   if (raw.thinkingLevel !== undefined && levels[raw.modelProfileId] === undefined) levels[raw.modelProfileId] = raw.thinkingLevel
@@ -79,6 +79,7 @@ export function normalizeSessionSettings(raw: {
     modelProfileId: raw.modelProfileId,
     userPersonaId: raw.userPersonaId,
     workspaceDirectory: raw.workspaceDirectory,
+    ...(raw.replyDisplayMode === undefined ? {} : { replyDisplayMode: raw.replyDisplayMode }),
     ...(Object.keys(levels).length > 0 ? { thinkingLevels: levels } : {}),
   }
 }
@@ -96,20 +97,16 @@ export function withSessionThinkingOverride(
   const levels: Record<string, SessionThinkingLevel> = { ...settings.thinkingLevels }
   if (level === undefined) delete levels[modelProfileId]
   else levels[modelProfileId] = level
-  return {
-    modelProfileId: settings.modelProfileId,
-    userPersonaId: settings.userPersonaId,
-    workspaceDirectory: settings.workspaceDirectory,
-    ...(Object.keys(levels).length > 0 ? { thinkingLevels: levels } : {}),
-  }
+  return normalizeSessionSettings({ ...settings, thinkingLevels: levels })
 }
 export const sessionSettingsSchema = z.object({
   modelProfileId: id, userPersonaId: id.nullable(),
   workspaceDirectory: z.string().trim().max(4096).nullable().transform((value) => value || null),
+  replyDisplayMode: replyDisplayModeSchema.optional(),
   thinkingLevels: z.record(id, sessionThinkingLevelSchema).optional(),
   thinkingLevel: sessionThinkingLevelSchema.optional(),
 }).strict().transform(normalizeSessionSettings)
-export interface ModuleSessionScope { userPersona: GlobalUserPersona | null; workspaceDirectory: string | null; sessionId?: string; worldBooks?: WorldBook[] }
+export interface ModuleSessionScope { memoryText?: ReadonlyMap<string, string>; userPersona: GlobalUserPersona | null; workspaceDirectory: string | null; sessionId?: string; worldBooks?: WorldBook[] }
 export const emptyModuleScope: ModuleSessionScope = { userPersona: null, workspaceDirectory: null }
 export function connectionProvider(connection: Pick<GlobalConnection, 'kind' | 'baseUrl' | 'authMode' | 'allowInsecureHttp' | 'vertex'>, modelId: string): ProviderSettings {
   if (connection.kind === 'google-vertex') {

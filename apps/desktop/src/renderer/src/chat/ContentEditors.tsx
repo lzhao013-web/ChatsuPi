@@ -231,11 +231,11 @@ export function EntryEditor({ session, entry, item, bindings, save, close }: {
           {item.mode.kind === 'history' && <span className={`context-pill ${item.position ? '' : 'is-danger'}`} title={positionDetail(item)}>{positionSummary(item, session)}</span>}
         </div>
       </div>
-      <p className="hint">只覆盖当前会话中的这一个实例，不修改实体默认值。正文、注入与位置、模板和参与状态可在侧栏分别恢复。</p>
+      <p className="hint">{item.memoryScope ? '仅调整本会话的注入位置。修改记忆请从条目列表进入。' : '只覆盖当前会话中的这一个实例，不修改实体默认值。正文、注入与位置、模板和参与状态可在侧栏分别恢复。'}</p>
     </div>
     {item.issue && <p className="warning-box mb-3">{item.issue}</p>}
     <fieldset disabled={busy} className="context-editor-stack">
-      <div className="context-subcard">
+      {!item.memoryScope && <><div className="context-subcard">
         <div className="context-toggle-row">
           <label className="check-label"><input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />贡献参与上下文</label>
           <label className="check-label"><input type="checkbox" checked={overridden} onChange={(event) => { setOverridden(event.target.checked); if (!event.target.checked && item.defaultText !== null) setText(item.defaultText) }} />覆盖正文（允许保存为空字符串）</label>
@@ -261,6 +261,7 @@ export function EntryEditor({ session, entry, item, bindings, save, close }: {
         <label className="check-label"><input type="checkbox" checked={template} onChange={(event) => setTemplate(event.target.checked)} />启用宏模板</label>
         <TemplatePreview text={text} enabled={template} participates={enabled && (session.context.instanceStates[entry.source.instanceId] ?? item.excluded !== 'instance-disabled')} bindings={bindings} variables={session.context.macroVariables} />
       </div>
+      </>}
       <InjectionEditor session={session} mode={mode} defaultMode={item.defaultMode} change={setMode} />
     </fieldset>
   </Dialog>{confirmDialog}</>
