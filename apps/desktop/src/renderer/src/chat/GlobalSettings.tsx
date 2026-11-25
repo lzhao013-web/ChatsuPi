@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Boxes, FlaskConical, Gauge, HardDrive, Image, MessageSquare, Package } from 'lucide-react'
-import type { GlobalAppearance, ThemeMode } from '@chatsupi/core/appearance'
+import { globalAppearanceSchema, type GlobalAppearance } from '@chatsupi/core/appearance'
 import type { ChatCommand, ChatState, SessionSummary } from '@chatsupi/core/chat-contracts'
 import type { GlobalConfiguration, RunBudget } from '@chatsupi/core/configuration'
 import { Button } from '../components/ui/button'
@@ -15,6 +15,7 @@ import { defaultBackgroundWash, resolveBackgroundEffects } from './appearance-st
 import { ModuleSettings } from './settings/ModuleSettings'
 import { firstInvalidBudgetField, RunBudgetSettings } from './settings/RunBudgetSettings'
 import { LocalDataSettings } from './settings/LocalDataSettings'
+import { PaletteSettings } from './settings/PaletteSettings'
 import './settings-polish.css'
 
 export type SettingsPage = 'models' | 'chat' | 'budget' | 'appearance' | 'local-data' | 'experimental' | `module:${string}`
@@ -233,31 +234,24 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
             const patchAppearance = (patch: Partial<GlobalAppearance>) => {
               const next: GlobalAppearance = { background: config.appearance?.background ?? null, ...config.appearance, ...patch }
               if (next.typography === undefined) delete next.typography
+              if (next.palette === undefined) delete next.palette
               if (next.theme === 'light' && state.global.appearance?.theme === undefined) delete next.theme
               if (next.backgroundWash === defaultBackgroundWash && state.global.appearance?.backgroundWash === undefined) delete next.backgroundWash
               if (next.backgroundBlur === undefined) delete next.backgroundBlur
-              setConfig({ ...config, appearance: next })
+              const updated = { ...config }
+              if (!state.global.appearance && next.background === null && Object.keys(next).length === 1) delete updated.appearance
+              else updated.appearance = globalAppearanceSchema.parse(next)
+              setConfig(updated)
             }
             const effects = resolveBackgroundEffects(config.appearance)
             const washPercent = Math.round(effects.wash * 100)
             const backgroundId = config.appearance?.background ?? null
             return <>
-              <section className="settings-section" aria-label="配色主题">
-                <h4>配色主题</h4>
-                <p className="settings-description">切换暖纸浅色或暖墨夜读暗色主题，也可跟随系统浅色/暗色偏好。</p>
-                <div className="settings-field-grid">
-                  <label>界面主题
-                    <select value={config.appearance?.theme ?? 'light'} onChange={(event) => patchAppearance({ theme: event.target.value as ThemeMode })}>
-                      <option value="light">暖纸浅色（默认）</option>
-                      <option value="dark">暖墨夜读（暗色）</option>
-                      <option value="system">跟随系统</option>
-                    </select>
-                  </label>
-                </div>
-              </section>
+              <PaletteSettings palette={config.appearance?.palette} theme={config.appearance?.theme}
+                setPalette={(palette) => patchAppearance({ palette })} setTheme={(theme) => patchAppearance({ theme })} />
               <section className="settings-section" aria-label="全局应用背景">
                 <ImagePicker label="应用背景" shape="background" value={backgroundId} change={(background) => patchAppearance({ background })}
-                  preview={<BackgroundPreview id={backgroundId} label="应用背景预览" effects={effects} theme={config.appearance?.theme} />} />
+                  preview={<BackgroundPreview id={backgroundId} label="应用背景预览" effects={effects} theme={config.appearance?.theme} palette={config.appearance?.palette} />} />
                 <div className="settings-field-grid items-start">
                   <label className="typography-range-field">
                     <span className="typography-range-head"><span>背景遮罩浓度</span><output>{washPercent}%</output></span>

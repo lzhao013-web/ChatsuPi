@@ -4,6 +4,13 @@ export const imageAssetIdSchema = z.uuid()
 export const themeModeSchema = z.enum(['light', 'dark', 'system'])
 export type ThemeMode = z.infer<typeof themeModeSchema>
 
+const paletteColorSchema = z.string().regex(/^#[0-9a-f]{6}$/i, '请输入六位十六进制颜色（如 #36795b）').toLowerCase()
+export const appearancePaletteSchema = z.strictObject({
+  accent: paletteColorSchema.optional(),
+  base: paletteColorSchema.optional(),
+})
+export type AppearancePalette = z.infer<typeof appearancePaletteSchema>
+
 export const readingWidthSchema = z.enum(['compact', 'balanced', 'wide'])
 export type ReadingWidth = z.infer<typeof readingWidthSchema>
 
@@ -47,6 +54,7 @@ export const globalAppearanceSchema = z.object({
   backgroundWash: backgroundWashSchema.optional(),
   backgroundBlur: backgroundBlurSchema.optional(),
   theme: themeModeSchema.optional(),
+  palette: appearancePaletteSchema.optional(),
   typography: readingTypographySchema.optional(),
 }).strict()
 

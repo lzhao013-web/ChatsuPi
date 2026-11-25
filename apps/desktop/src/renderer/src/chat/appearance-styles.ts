@@ -22,8 +22,11 @@ export function resolveBackgroundEffects(global?: GlobalAppearance, entity?: Ent
   return { wash, blur: override?.backgroundBlur ?? global?.backgroundBlur ?? 6.5 * wash }
 }
 
-export function backgroundEffectStyle({ wash, blur }: BackgroundEffects): CSSProperties {
-  return { '--image-wash-alpha': String(wash), '--image-blur-radius': `${blur}px` } as CSSProperties
+export function backgroundEffectStyle({ wash, blur }: BackgroundEffects, washRgb?: string): CSSProperties {
+  return {
+    '--image-wash-alpha': String(wash), '--image-blur-radius': `${blur}px`,
+    ...(washRgb ? { '--image-wash-rgb': washRgb } : {}),
+  } as CSSProperties
 }
 
 export function resolveEffectiveTheme(theme: ThemeMode | undefined, prefersDark: boolean): 'light' | 'dark' {

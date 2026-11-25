@@ -25,7 +25,8 @@ import { modelOutputLimit, providerSchema, unknownModelOutputTokens } from '@cha
 import { ModuleRegistry } from '@chatsupi/core/modules'
 import { chatCommandSchema, chatHistorySchema, chatInputPreviewSchema, chatLoadSchema, connectionModelsSchema, pickDirectorySchema, type ChatEvent } from '@chatsupi/core/chat-contracts'
 import { chatChannels, imageChannels } from '@chatsupi/core/channels'
-import { appearanceImageIds, type ThemeMode } from '@chatsupi/core/appearance'
+import { appearanceImageIds, type GlobalAppearance } from '@chatsupi/core/appearance'
+import { paletteWindowBackground } from '../shared/appearance-palette'
 import { migrateContextText, registerBuiltinModules, importSillyTavernWorldBook, importSillyTavernPreset } from '@chatsupi/modules'
 import { presetImportLimit, presetImportOptionsSchema } from '@chatsupi/core/preset-contracts'
 import { worldBookImportLimit } from '@chatsupi/core/world-books'
@@ -62,10 +63,8 @@ function invalidParameters(label: string, issues: readonly ZodIssue[], root: str
   return new Error(`${label}：${details}`)
 }
 
-function resolveWindowTheme(theme: ThemeMode | undefined): { source: ThemeMode; backgroundColor: string } {
-  const source: ThemeMode = theme ?? 'light'
-  const dark = source === 'dark' || (source === 'system' && nativeTheme.shouldUseDarkColors)
-  return { source, backgroundColor: dark ? '#181512' : '#fbf8f1' }
+function windowBackground(appearance: GlobalAppearance | undefined): string {
+  return paletteWindowBackground(appearance?.palette, nativeTheme.shouldUseDarkColors ? 'dark' : 'light')
 }
 
 async function bootstrap(): Promise<void> {
@@ -76,11 +75,11 @@ async function bootstrap(): Promise<void> {
   const probeStore = probeEnabled ? new ProbeStore(join(paths.state, 'development-probe.sqlite')) : null
   const images = new ImageAssets(paths.data)
   protocol.handle('chatsupi-image', (request) => images.response(request))
-  const initialTheme = resolveWindowTheme(store.configs.global().appearance?.theme)
-  nativeTheme.themeSource = initialTheme.source
+  const initialAppearance = store.configs.global().appearance
+  nativeTheme.themeSource = initialAppearance?.theme ?? 'light'
   const window = new BrowserWindow({
     width: 1280, height: 840, minWidth: 480, minHeight: 600,
-    title: 'ChatsuPi · 对话工作区', backgroundColor: initialTheme.backgroundColor, show: !backgroundTest,
+    title: 'ChatsuPi · 对话工作区', backgroundColor: windowBackground(initialAppearance), show: !backgroundTest,
     skipTaskbar: backgroundTest,
     icon: nativeImage.createFromPath(join(app.getAppPath(), app.isPackaged ? 'out/renderer/app-icon.png' : 'src/renderer/public/app-icon.png')),
     webPreferences: {
@@ -91,6 +90,11 @@ async function bootstrap(): Promise<void> {
     },
   })
   window.setMenuBarVisibility(false)
+  const updateWindowBackground = () => {
+    if (!window.isDestroyed()) window.setBackgroundColor(windowBackground(store.configs.global().appearance))
+  }
+  nativeTheme.on('updated', updateWindowBackground)
+  window.once('closed', () => nativeTheme.off('updated', updateWindowBackground))
   const credentials = store.credentials
   const chatGpt = new ChatGptSubscription(credentials, join(electronState, 'chatgpt-device-id'))
   const registry = new ModuleRegistry()
@@ -285,9 +289,8 @@ async function bootstrap(): Promise<void> {
     const result = chat.command(command)
     if (command.type === 'global.save') {
       const syncTheme = () => {
-        const nextTheme = resolveWindowTheme(store.configs.global().appearance?.theme)
-        nativeTheme.themeSource = nextTheme.source
-        if (!window.isDestroyed()) window.setBackgroundColor(nextTheme.backgroundColor)
+        nativeTheme.themeSource = store.configs.global().appearance?.theme ?? 'light'
+        updateWindowBackground()
       }
       if (result instanceof Promise) return result.then((value) => { syncTheme(); return value })
       syncTheme()

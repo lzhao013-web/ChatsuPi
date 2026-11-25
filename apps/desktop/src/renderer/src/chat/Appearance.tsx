@@ -4,6 +4,7 @@ import {
   defaultReadingTypography,
   maxBackgroundBlur,
   resolveReadingTypography,
+  type AppearancePalette,
   type EmphasisStyle,
   type EntityAppearance,
   type GlobalAppearance,
@@ -18,6 +19,7 @@ import { Dialog } from '../components/ui/dialog'
 import { useMediaQuery } from '../lib/use-media-query'
 import { ImageCropDialog } from './ImageCropDialog'
 import { MarkdownContent } from './MarkdownContent'
+import { paletteImageWash } from '../../../shared/appearance-palette'
 import { backgroundEffectStyle, classifyBackgroundLuminance, resolveBackgroundEffects, resolveEffectiveTheme, resolveWorkspaceBackgroundTone, typographyStyleVariables, type BackgroundEffects, type BackgroundTone } from './appearance-styles'
 
 export const imageUrl = (id: string) => `chatsupi-image://local/${id}.png`
@@ -78,14 +80,14 @@ export function EntityAvatar({ entity, className = '' }: { entity: Pick<Entity, 
     ? <AssetImage id={entity.appearance!.avatar!} alt="实体头像" fallback={entity.name.slice(0, 1)} /> : entity.name.slice(0, 1)}</span>
 }
 
-export function BackgroundPreview({ id, label, effects, theme }: {
-  id: string | null; label: string; effects: BackgroundEffects; theme?: ThemeMode
+export function BackgroundPreview({ id, label, effects, theme, palette }: {
+  id: string | null; label: string; effects: BackgroundEffects; theme?: ThemeMode; palette?: AppearancePalette
 }) {
   const prefersDark = useMediaQuery('(prefers-color-scheme: dark)')
   const detectedTone = useBackgroundTone(id)
   const tone = resolveWorkspaceBackgroundTone(resolveEffectiveTheme(theme, prefersDark), detectedTone)
   if (!id) return null
-  return <div className="background-preview" data-bg-tone={tone} style={backgroundEffectStyle(effects)}>
+  return <div className="background-preview" data-bg-tone={tone} style={backgroundEffectStyle(effects, paletteImageWash(palette, tone))}>
     <AssetImage id={id} alt={label} />
   </div>
 }
@@ -155,7 +157,7 @@ export function EntityAppearanceEditor({ value, saved, globalAppearance, change 
     <div className="entity-appearance-divider" role="separator" />
     <div className="entity-appearance-group">
       <ImagePicker label="实体氛围背景" shape="background" value={value.background ?? null}
-        preview={<BackgroundPreview id={value.background ?? globalAppearance?.background ?? null} label="实体氛围背景预览" effects={effects} theme={globalAppearance?.theme} />}
+        preview={<BackgroundPreview id={value.background ?? globalAppearance?.background ?? null} label="实体氛围背景预览" effects={effects} theme={globalAppearance?.theme} palette={globalAppearance?.palette} />}
         change={(background) => {
           const next: EntityAppearance = { ...value }
           if (background === null && saved?.background === undefined) delete next.background

@@ -25,11 +25,26 @@
 .input-preview-axis > span:nth-child(2) { left: 25%; }
 .input-preview-axis > span:nth-child(3) { left: 50%; }
 .input-preview-axis > span:nth-child(4) { left: 75%; }
-.input-preview-dialog [data-source='history'] { --segment: color-mix(in srgb, var(--brand-gold-deep) 70%, var(--primary)); }
-.input-preview-dialog [data-source='reference'] { --segment: color-mix(in srgb, var(--brand-accent) 72%, var(--surface)); }
-.input-preview-dialog [data-source='system'] { --segment: var(--brand-accent); }
-.input-preview-dialog [data-source='tools'] { --segment: var(--input-border); }
-.input-preview-dialog [data-source='draft'] { --segment: var(--primary); }
+/* 色段区分来源类别，不从界面强调色取值。 */
+.input-preview-dialog {
+  --source-history: #3c7768;
+  --source-reference: #7d639c;
+  --source-system: #956729;
+  --source-tools: #5e6e88;
+  --source-draft: #a25449;
+}
+:root[data-theme='dark'] .input-preview-dialog {
+  --source-history: #76baa7;
+  --source-reference: #b59bdb;
+  --source-system: #dbac6a;
+  --source-tools: #9aadc8;
+  --source-draft: #dc9484;
+}
+.input-preview-dialog [data-source='history'] { --segment: var(--source-history); }
+.input-preview-dialog [data-source='reference'] { --segment: var(--source-reference); }
+.input-preview-dialog [data-source='system'] { --segment: var(--source-system); }
+.input-preview-dialog [data-source='tools'] { --segment: var(--source-tools); }
+.input-preview-dialog [data-source='draft'] { --segment: var(--source-draft); }
 .input-preview-sources { margin-top: 16px; }
 .input-preview-sources h3 { font-size: 15px; font-weight: 650; }
 .input-preview-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); grid-template-rows: repeat(var(--groups), 35px) minmax(0, 1fr); gap: 1px 18px; align-items: start; margin-top: 8px; }

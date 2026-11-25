@@ -51,7 +51,9 @@
 
 实体的 `replyDisplayMode` 决定默认读法：`chronological` 按顺序显示，`compact` 集中收起生成过程。旧实体缺少该字段时按顺序显示。会话的 `SessionSettings.replyDisplayMode` 只保存显式覆盖，即使覆盖值与当前实体相同也保留。选择「跟随实体」会清除覆盖，此后实体的修改对该会话生效。两种读法共用同一份消息和执行记录，见[聊天展示说明](guides/chat-display.md#查看思考与工具时间线)。
 
-### 图片外观
+### 界面与图片外观
+
+界面配色保存在全局 `appearance.palette` 中，保存可选的 `accent`（强调色）与 `base`（底色基调）。`appearance.theme` 独立决定浅色、深色或跟随系统。旧配置缺少调色盘字段时继续使用暖金，无需迁移。配色预设将颜色写入同一配置，不另存预设引用。
 
 全局 `appearance.background` 保存应用背景图片 ID，实体的 `appearance.avatar` 保存头像引用。预设及会话不保存外观。实体的旧 `appearance.cover` 引用及素材继续保留，界面不再提供封面编辑和展示。图片外观与角色设定模块无关。素材保存到 XDG 数据目录的 `assets/images`，不写入模型请求。选择、移除和省略外观字段时的规则见 [图片外观说明](guides/appearance.md)。
 

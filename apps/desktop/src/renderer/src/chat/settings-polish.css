@@ -17,7 +17,7 @@
 .directory-clear-button { flex: none; min-width: 34px; min-height: 36px; padding: 6px; color: var(--muted-foreground); }
 
 /* ── 全局设置外壳：未保存标记与柔和保存提示条 ── */
-.settings-nav-dot { width: 6px; height: 6px; border-radius: 999px; background: var(--brand-gold-deep); margin-left: auto; flex: none; }
+.settings-nav-dot { width: 6px; height: 6px; border-radius: 999px; background: var(--accent-strong); margin-left: auto; flex: none; }
 .settings-notice.settings-feedback { padding: 8px 12px; border: 1px solid var(--success-border); border-radius: 9px; background: var(--success-soft); color: var(--success); }
 
 .settings-switch-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 11px; background: var(--surface-muted); }

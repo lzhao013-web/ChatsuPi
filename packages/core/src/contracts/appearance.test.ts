@@ -59,6 +59,16 @@ it('背景遮罩浓度支持 0% 和 100%，拒绝超出范围的值', () => {
   expect(backgroundWashSchema.safeParse(1.01).success).toBe(false)
 })
 
+it('全局调色只保存合法的两个颜色，实体不接受独立调色盘', () => {
+  const appearance = { background: null, theme: 'system', palette: { accent: '#3E826A', base: '#82998a' } }
+  expect(globalAppearanceSchema.parse(appearance)).toEqual({ ...appearance, palette: { accent: '#3e826a', base: '#82998a' } })
+  expect(globalAppearanceSchema.parse({ background: null, palette: { accent: '#ffffff' } }).palette).toEqual({ accent: '#ffffff' })
+  for (const palette of [{ accent: 'red' }, { base: '#aaa' }, { base: '#112233ff' }, { accent: '#ffffff', warning: '#ffffff' }]) {
+    expect(globalAppearanceSchema.safeParse({ background: null, palette }).success).toBe(false)
+  }
+  expect(entityAppearanceSchema.safeParse({ avatar: null, cover: null, palette: appearance.palette }).success).toBe(false)
+})
+
 it('全局和实体可省略背景模糊设置，或保存 0 到 20 像素之间的数值', () => {
   for (const [schema, appearance] of [[globalAppearanceSchema, { background: null }], [entityAppearanceSchema, { avatar: null, cover: null }]] as const) {
     expect(schema.parse(appearance)).toEqual(appearance)

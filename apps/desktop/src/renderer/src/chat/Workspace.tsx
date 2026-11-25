@@ -37,6 +37,7 @@ import { RegexReply } from './RegexReply'
 import { MessageFooter } from './MessageFooter'
 import { EntityAvatar, PortraitSidebar, imageUrl, useBackgroundTone } from './Appearance'
 import { backgroundEffectStyle, formatDateDivider, localDateKey, resolveBackgroundEffects, resolveEffectiveTheme, resolveWorkspaceBackgroundTone, typographyStyleVariables } from './appearance-styles'
+import { paletteImageWash, paletteVariables } from '../../../shared/appearance-palette'
 import { conversationRows, runStatusNames as statusNames } from './transcript'
 
 type Editor = { kind: 'input-preview'; intent: RunIntent } | { kind: 'create' } | { kind: 'presets' } | { kind: 'entity'; entity: Entity } | { kind: 'global'; initialPage?: SettingsPage; showModelConnection?: boolean } | { kind: 'session-settings' } | { kind: 'world-books'; sessionId: string } |
@@ -107,14 +108,22 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
   const narrowNavigation = useMediaQuery('(max-width: 759px)')
   const narrowContext = useMediaQuery('(max-width: 1199px)')
   const prefersDark = useMediaQuery('(prefers-color-scheme: dark)')
+  const allowImageEffects = useMediaQuery('(prefers-reduced-transparency: no-preference)')
+  const palette = state?.global.appearance?.palette
   const effectiveTheme = resolveEffectiveTheme(state?.global.appearance?.theme, prefersDark)
   useLayoutEffect(() => {
-    document.documentElement.dataset.theme = effectiveTheme
-  }, [effectiveTheme])
+    const root = document.documentElement
+    root.dataset.theme = effectiveTheme
+    const variables = Object.entries(paletteVariables(palette, effectiveTheme))
+    for (const [name, value] of variables) root.style.setProperty(name, value)
+    return () => { for (const [name] of variables) root.style.removeProperty(name) }
+  }, [effectiveTheme, palette])
   const sessionEntity = state?.entities.find((item) => item.id === (state.session?.entityId ?? entityId)) ?? null
   const activeBackground = sessionEntity?.appearance?.background ?? state?.global.appearance?.background ?? null
   const detectedBackgroundTone = useBackgroundTone(activeBackground)
   const backgroundTone = resolveWorkspaceBackgroundTone(effectiveTheme, detectedBackgroundTone)
+  const imagePaletteStyle = useMemo(() => activeBackground && backgroundTone === 'dark' && allowImageEffects && palette
+    ? paletteVariables(palette, 'dark', true) as CSSProperties : undefined, [activeBackground, backgroundTone, allowImageEffects, palette])
   const entityPortrait = sessionEntity?.appearance?.portrait ?? null
   const showingPortrait = portraitOpen && !!entityPortrait && !!state?.session
   const activeDrawer: Drawer | null = narrowNavigation && navigationOpen
@@ -438,11 +447,11 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
   const workspaceStyle = background
     ? ({
         '--workspace-image': `url("${imageUrl(background)}")`,
-        ...backgroundEffectStyle(backgroundEffects),
+        ...backgroundEffectStyle(backgroundEffects, paletteImageWash(palette, backgroundTone)),
       } as CSSProperties)
     : undefined
   return <div className={`workspace ${background ? 'has-background' : ''}`} data-bg-tone={background ? backgroundTone : undefined} style={workspaceStyle}>
-    <div className="workspace-body">
+    <div className="workspace-body" style={imagePaletteStyle}>
       {activeDrawer === 'navigation' && <div className="drawer-backdrop navigation-backdrop" aria-hidden="true" onClick={() => closeDrawer('navigation')} />}
       {(activeDrawer === 'context' || activeDrawer === 'portrait') && <div className="drawer-backdrop context-backdrop" aria-hidden="true" onClick={() => closeDrawer(activeDrawer)} />}
       <div ref={navigationDrawer} className="contents" inert={activeDrawer === 'context' || activeDrawer === 'portrait'}
