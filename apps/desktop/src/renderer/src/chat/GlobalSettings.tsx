@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Boxes, FlaskConical, Gauge, Image, MessageSquare, Package } from 'lucide-react'
+import { Boxes, FlaskConical, Gauge, HardDrive, Image, MessageSquare, Package } from 'lucide-react'
 import type { GlobalAppearance, ThemeMode } from '@chatsupi/core/appearance'
 import type { ChatCommand, ChatState, SessionSummary } from '@chatsupi/core/chat-contracts'
 import type { GlobalConfiguration, RunBudget } from '@chatsupi/core/configuration'
@@ -14,14 +14,16 @@ import { BackgroundBlurSlider, BackgroundPreview, ImagePicker, ReadingTypography
 import { defaultBackgroundWash, resolveBackgroundEffects } from './appearance-styles'
 import { ModuleSettings } from './settings/ModuleSettings'
 import { firstInvalidBudgetField, RunBudgetSettings } from './settings/RunBudgetSettings'
+import { LocalDataSettings } from './settings/LocalDataSettings'
 import './settings-polish.css'
 
-export type SettingsPage = 'models' | 'chat' | 'budget' | 'appearance' | 'experimental' | `module:${string}`
+export type SettingsPage = 'models' | 'chat' | 'budget' | 'appearance' | 'local-data' | 'experimental' | `module:${string}`
 const applicationPages = [
   { id: 'models', label: '模型配置', description: '管理模型连接与生成配置，在会话中选择使用。', icon: Boxes },
   { id: 'chat', label: '聊天', description: '设置消息发送方式、会话命名和系统通知。', icon: MessageSquare },
   { id: 'budget', label: '运行预算', description: '限制一次运行的总用量和单次操作时间，保存后仅影响新启动的运行。', icon: Gauge },
   { id: 'appearance', label: '外观', description: '设置配色主题、应用背景与全局阅读排版。', icon: Image },
+  { id: 'local-data', label: '本地数据', description: '查看哪些内容占用了空间，按需清理缓存。', icon: HardDrive },
   { id: 'experimental', label: '实验性', description: '管理仍在试验中的功能。', icon: FlaskConical },
 ] as const
 
@@ -282,11 +284,12 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
             <input id="hide-experimental-modules" type="checkbox" role="switch" aria-describedby="hide-experimental-modules-description"
               checked={config.hideExperimentalModules} onChange={(event) => setConfig({ ...config, hideExperimentalModules: event.target.checked })} />
           </div>}
+          {page === 'local-data' && <LocalDataSettings />}
           {modulePage && <ModuleSettings definition={modulePage} state={state} config={config} change={setConfig} save={save} act={act} markDirty={setModuleDirty} />}
         </div>
         <footer className="settings-footer">
-          <p className="settings-save-state">{busy ? '正在处理…' : independent ? moduleDirty ? '凭据尚未保存' : '凭据独立保存' : dirty ? '有未保存的修改' : '修改后保存生效'}{independent && dirty && <span>其他页面仍有未保存的修改</span>}</p>
-          <div className="settings-footer-actions">{independent ? <Button type="button" variant="secondary" onClick={() => void cancel()}>关闭</Button> : <>
+          <p className="settings-save-state">{busy ? '正在处理…' : page === 'local-data' ? dirty ? '其他页面仍有未保存的修改' : '' : independent ? moduleDirty ? '凭据尚未保存' : '凭据独立保存' : dirty ? '有未保存的修改' : '修改后保存生效'}{independent && dirty && <span>其他页面仍有未保存的修改</span>}</p>
+          <div className="settings-footer-actions">{independent || page === 'local-data' ? <Button type="button" variant="secondary" onClick={() => void cancel()}>关闭</Button> : <>
             <Button type="button" variant="secondary" onClick={() => void cancel()}>取消</Button>
             <Button type="button" variant="secondary" onClick={() => void submit(false)}>保存并继续</Button>
             <Button type="button" onClick={() => void submit()}>保存全局设置</Button>

@@ -1,8 +1,9 @@
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
+import { tokenizerAsset } from '../apps/desktop/src/main/tokenizer-assets'
 import { configureModel } from './fixtures/global-config'
 import { captureWindow } from './fixtures/capture-window'
 import { openSession } from './fixtures/session-navigation'
@@ -33,29 +34,65 @@ test('设置按应用与模块组织，没有实体也可配置模块，宽窄�
   const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
   const application = settings.getByRole('group', { name: '应用设置', exact: true })
   const modules = settings.getByRole('group', { name: '模块设置', exact: true })
-  await expect(application.getByRole('button')).toHaveText(['模型配置', '聊天', '运行预算', '外观', '实验性'])
+  await expect(application.getByRole('button')).toHaveText(['模型配置', '聊天', '运行预算', '外观', '本地数据', '实验性'])
   await expect(modules.getByRole('button')).toHaveText(['世界书库', '用户人设', '网络工具'])
   expect((await load()).entities).toHaveLength(0)
   for (const [width, height] of [[1280, 840], [480, 640]]) {
     await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(size.width, size.height), { width, height })
     await page.setViewportSize({ width, height })
-    for (const name of ['模型配置', '世界书库', '用户人设', '网络工具', '聊天', '运行预算', '外观', '实验性']) {
+    for (const name of ['模型配置', '世界书库', '用户人设', '网络工具', '聊天', '运行预算', '外观', '本地数据', '实验性']) {
       const trigger = settings.getByRole('button', { name, exact: true })
       await trigger.focus(); await trigger.press('Enter')
       await expect(trigger).toHaveAttribute('aria-current', 'page')
       await expect(settings.getByRole('heading', { name, exact: true })).toBeVisible()
       expect(await settings.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
-      await expect(settings.getByRole('button', { name: name === '网络工具' ? '关闭' : '保存全局设置', exact: true })).toBeInViewport()
+      await expect(settings.getByRole('button', { name: name === '网络工具' || name === '本地数据' ? '关闭' : '保存全局设置', exact: true })).toBeInViewport()
       await captureWindow(app, test.info().outputPath(`settings-${name}-${width}.png`))
       if (name === '聊天') {
         const notification = settings.getByRole('switch', { name: '后台回复完成', exact: true })
-        await notification.scrollIntoViewIfNeeded()
+        await notification.evaluate((element) => element.scrollIntoView({ block: 'center', behavior: 'instant' }))
         await expect(notification).toBeInViewport({ ratio: 1 })
         await expect(notification).toBeChecked()
         await captureWindow(app, test.info().outputPath(`settings-chat-notifications-${width}.png`))
       }
     }
   }
+})
+
+test('本地数据按内容归账，共用图片只计一次，清理只删除选中的缓存', async () => {
+  const made = await command({ type: 'entity.create', name: '旅行助手', presetId: 'assistant' })
+  if (made.kind !== 'entity') throw new Error('没有实体')
+  const session = await command({ type: 'session.create', entityId: made.id, title: '行程' })
+  if (session.kind !== 'session') throw new Error('没有会话')
+  const state = await load(session.id)
+  await command({ type: 'message.insert', role: 'user', sessionId: session.id, version: state.session!.version, text: '你好'.repeat(2000) })
+  const image = await page.evaluate((bytes) => window.chatsupiImages.importImage(Uint8Array.from(bytes)), [...await readFile('apps/desktop/src/renderer/public/app-icon.png')])
+  await command({ type: 'global.save', config: { ...state.global, appearance: { background: image } } })
+  await command({ type: 'entity.save', ...state.entities[0], appearance: { avatar: image, cover: null }, confirmedRemovedIds: [], confirmedSessionIds: [] })
+  const directory = join(profile, 'cache/tokenizers'), file = join(directory, tokenizerAsset('qwen').cacheName)
+  await mkdir(directory, { recursive: true }); await writeFile(file, Buffer.alloc(1024 * 1024)); await writeFile(join(directory, 'keep.txt'), 'keep')
+  const report = await page.evaluate(() => window.chatsupiChat.storageUsage())
+  expect(report.groups.map((g) => g.bytes)).toEqual(report.groups.map((g) => g.bytes).sort((a, b) => b - a))
+  expect(report.groups.find((g) => g.id === 'images')?.items).toEqual([{ label: '应用背景、旅行助手 · 头像', bytes: (await stat(join(profile, `data/assets/images/${image}.png`))).size, directory: 'data' }])
+  expect(report.groups.find((g) => g.id === 'sessions')?.items.find((item) => item.label === '旅行助手 · 行程')?.bytes).toBeGreaterThanOrEqual(12000)
+  const databaseBytes = (await Promise.all(['', '-wal', '-shm'].map((suffix) => stat(join(profile, `data/conversations.sqlite${suffix}`))))).reduce((sum, file) => sum + file.size, 0)
+  const attributed = report.groups.flatMap((g) => g.items).filter((item) => item.estimated && item.directory === 'data')
+  expect(attributed.reduce((sum, item) => sum + item.bytes, 0)).toBe(databaseBytes)
+  await page.getByRole('button', { name: '全局设置', exact: true }).click()
+  await page.getByRole('button', { name: '本地数据', exact: true }).click()
+  await page.locator('summary').filter({ hasText: '可重建缓存' }).click()
+  await app.evaluate(({ shell }, expected) => { shell.openPath = async (path) => path === expected ? '' : '未打开当前应用的缓存目录' }, join(profile, 'cache'))
+  await page.getByRole('button', { name: '打开缓存目录', exact: true }).click()
+  await expect(page.evaluate(() => window.chatsupiChat.openStorageDirectory('../' as 'data'))).rejects.toThrow('未知的数据目录')
+  const clear = page.getByRole('button', { name: '清理分词词表' })
+  await clear.click(); await page.getByRole('alertdialog').getByRole('button', { name: '取消', exact: true }).click()
+  expect((await stat(file)).size).toBe(1024 * 1024)
+  await captureWindow(app, test.info().outputPath('storage-populated.png'))
+  await clear.click(); await page.getByRole('alertdialog').getByRole('button', { name: '清理缓存', exact: true }).click()
+  await expect(page.getByText('分词词表清理完成，当前占用 0 B。')).toBeVisible()
+  expect(await readFile(join(directory, 'keep.txt'), 'utf8')).toBe('keep')
+  expect((await load(session.id)).session?.messages.at(-1)?.text).toBe('你好'.repeat(2000))
+  await expect(page.evaluate(() => window.chatsupiChat.clearStorageCache('../data' as 'electron'))).rejects.toThrow('未知的缓存类型')
 })
 
 test('实验性模块默认不在添加列表，保存偏好后可添加，再隐藏仍可编辑', async () => {

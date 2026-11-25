@@ -76,6 +76,17 @@ test.afterEach(async () => {
   await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
 })
 
+test('本地数据把生成的请求快照和步骤单列，不把聊天库总量算成会话正文', async () => {
+  await page.getByRole('button', { name: '生成回复', exact: true }).click(); await idle()
+  const state = await load(), report = await page.evaluate(() => window.chatsupiChat.storageUsage())
+  const run = state.runs.find((item) => item.requests.length > 0)!
+  const records = report.groups.find((g) => g.id === 'records')!
+  expect(records.items.find((i) => i.label === '历史请求快照')?.bytes).toBeGreaterThanOrEqual(Buffer.byteLength(run.requests[0].payloadJson))
+  expect(records.items.find((i) => i.label === '生成步骤')?.bytes).toBeGreaterThan(0)
+  expect(report.groups.find((g) => g.id === 'system')?.items.find((i) => i.label.includes('数据库索引'))?.bytes).toBeGreaterThan(0)
+  expect(report.groups.every((g) => g.bytes === g.items.reduce((sum, item) => sum + item.bytes, 0))).toBe(true)
+})
+
 test('首次初始化按官方模型输出上限预填，重启保留已保存模型的独立参数', async () => {
   expect(initialMaxTokens).toBe(128000)
   const before = (await load()).global.models

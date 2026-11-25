@@ -1,0 +1,21 @@
+.storage-ledger { min-width: 0; font-variant-numeric: tabular-nums; }
+.storage-heading, .storage-location { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.storage-heading p, .storage-column-head, .storage-group summary > span:last-child, .storage-location, .storage-detail > p { color: var(--muted-foreground); }
+.storage-heading strong { display: block; margin-top: 2px; color: var(--foreground); font-size: clamp(25px, 3vw, 34px); letter-spacing: -.035em; line-height: 1.3; }
+.storage-strip { display: flex; height: 12px; margin: 14px 0 22px; gap: 1px; overflow: hidden; border-radius: 4px; background: var(--surface-muted); }
+.storage-column-head, .storage-group summary { display: grid; grid-template-columns: minmax(0, 1fr) max-content 4.2em; gap: 10px; align-items: center; text-align: right; }
+.storage-column-head { padding: 0 4px 6px; font-size: 12px; }
+.storage-column-head > :first-child { text-align: left; }
+.storage-group { border-top: 1px solid var(--border); }
+.storage-group summary { padding: 12px 4px; cursor: pointer; list-style: none; color: var(--foreground); }
+.storage-group summary::-webkit-details-marker { display: none; }
+.storage-name { display: flex; align-items: center; gap: 7px; text-align: left; font-weight: 600; }
+.storage-name > * { flex: none; }
+.storage-name > i { width: 8px; height: 8px; border-radius: 2px; }
+.storage-group[open] .storage-name svg { transform: rotate(90deg); }
+.storage-detail { display: grid; gap: 8px; padding: 10px 12px; margin-bottom: 10px; background: var(--surface-muted); border-radius: 8px; max-height: 310px; overflow: auto; }
+.storage-item { display: flex; align-items: center; gap: 8px; }
+.storage-item > :first-child, .storage-location > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.storage-location { flex-wrap: wrap; font-size: 12px; padding-top: 7px; border-top: 1px solid var(--border); }
+.storage-item button, .storage-location button { min-height: 28px; padding: 3px 8px; }
+.storage-ledger > .hint { margin-top: 14px; }

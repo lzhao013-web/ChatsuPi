@@ -7,7 +7,8 @@ import { join } from 'node:path'
 import { homedir } from 'node:os'
 import { storagePaths } from '@chatsupi/core/paths'
 import { openStorage } from './storage'
-import { copyFileSync, existsSync, mkdirSync } from 'node:fs'
+import { clearTokenizerFiles, storageDirectories, storageUsage } from './storage-usage'
+import { copyFileSync, existsSync, mkdirSync, statSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { channels, runIdSchema, saveProbeSchema } from '@chatsupi/core/contracts'
@@ -180,6 +181,21 @@ async function bootstrap(): Promise<void> {
       throw new Error('拒绝来自非应用主页面的 IPC 请求')
     }
   }
+  ipcMain.handle(chatChannels.storageUsage, (event) => { assertSender(event); return storageUsage(paths, store.db, store.configs) })
+  ipcMain.handle(chatChannels.openStorageDirectory, async (event, key: unknown) => {
+    assertSender(event)
+    if (key !== 'config' && key !== 'data' && key !== 'state' && key !== 'cache' && key !== 'legacy') throw new Error('未知的数据目录')
+    const directory = storageDirectories(paths)[key]
+    if (!statSync(directory, { throwIfNoEntry: false })?.isDirectory()) throw new Error('数据目录不存在')
+    const error = await shell.openPath(directory); if (error) throw new Error(`无法打开目录：${error}`)
+  })
+  ipcMain.handle(chatChannels.clearStorageCache, async (event, kind: unknown) => {
+    assertSender(event)
+    if (kind === 'electron') return window.webContents.session.clearCache()
+    if (kind !== 'tokenizers') throw new Error('未知的缓存类型')
+    if (tokenizers.loadingVocabulary) throw new Error('分词词表正在加载，请稍后再清理。')
+    clearTokenizerFiles(paths)
+  })
   ipcMain.handle(imageChannels.import, (event, bytes: unknown) => { assertSender(event); return images.import(bytes) })
   ipcMain.handle(chatChannels.processRegex, (event, input: unknown) => { assertSender(event); return processRegex(input) })
   ipcMain.handle(chatChannels.load, (event, sessionId: unknown) => {

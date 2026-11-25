@@ -244,7 +244,19 @@ export type ChatEvent = ({ type: 'progress'; sessionId: string; runId: string } 
   | { type: 'memory.notice'; sessionId: string; message: string }
   | { type: 'session.title' | 'session.open'; sessionId: string }
   | { type: 'context.tokens' }
+export type StorageDirectory = 'config' | 'data' | 'state' | 'cache' | 'legacy'
+export type CacheKind = 'tokenizers' | 'electron'
+export type UsageCategory = 'records' | 'images' | 'sessions' | 'cache' | 'resources' | 'system'
+export interface UsageItem { label: string; bytes: number; directory: StorageDirectory; estimated?: boolean; clean?: CacheKind }
+export interface StorageUsage {
+  directories: Record<StorageDirectory, string>
+  groups: { id: UsageCategory; bytes: number; items: UsageItem[] }[]
+  total: number
+}
 export interface ChatApi {
+  storageUsage: () => Promise<StorageUsage>
+  openStorageDirectory: (directory: StorageDirectory) => Promise<void>
+  clearStorageCache: (kind: CacheKind) => Promise<void>
   processRegex: (request: RegexRequest) => Promise<RegexResult[]>
   importWorldBook: (name: string, bytes: ArrayBuffer) => Promise<WorldBook>
   importPreset: (name: string, bytes: ArrayBuffer, options?: PresetImportOptions) => Promise<PresetImportPreview>
