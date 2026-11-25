@@ -202,6 +202,7 @@ export const chatCommandSchema = z.discriminatedUnion('type', [
     modelReassignment: z.object({ modelProfileId: id, sessionIds: z.array(id).min(1) }).strict().optional(),
   }).strict(),
   z.object({ type: z.literal('connection.key'), connectionId: id, key: z.string().trim().max(4096) }).strict(),
+  z.object({ type: z.literal('connection.chatgpt'), connectionId: id, action: z.enum(['login', 'cancel', 'disconnect']) }).strict(),
   z.object({ type: z.literal('session.settings'), ...sessionTarget, settings: sessionSettingsSchema }).strict(),
   z.object({ type: z.literal('module.include'), ...sessionTarget, instanceId: id, mode: moduleModeSchema.optional() }).strict(),
   z.object({ type: z.literal('module.state'), ...sessionTarget, instanceId: id, state: z.enum(['default', 'enabled', 'disabled']) }).strict(),

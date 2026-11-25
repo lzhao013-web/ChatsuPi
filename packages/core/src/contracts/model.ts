@@ -27,6 +27,7 @@ export const googleGeminiModelId = z.string().trim().max(200).regex(/^[a-zA-Z0-9
 
 export const providerSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('anthropic'), modelId: z.string().trim().min(1).max(200) }).strict(),
+  z.object({ kind: z.literal('chatgpt-subscription'), modelId: z.string().trim().min(1).max(200) }).strict(),
   z.object({ kind: z.literal('google-gemini'), modelId: googleGeminiModelId }).strict(),
   z.object({ kind: z.literal('google-vertex'), modelId: googleGeminiModelId, vertex: vertexConnectionSchema }).strict(),
   z.object({
@@ -122,9 +123,10 @@ export interface SessionThinkingState {
   effective: ThinkingLevel | null
   issue: string | null
 }
+export const outputTokenLimitSchema = z.number().int().positive()
 export const modelSettingsSchema = z.object({
   provider: providerSchema,
-  maxTokens: z.number().int().positive(),
+  maxTokens: outputTokenLimitSchema.nullable(),
   temperature: z.number().nullable(),
   thinkingLevel: thinkingLevelSchema.optional(),
   capabilities: modelCapabilitiesSchema.optional(),
@@ -150,7 +152,7 @@ export function modelOutputLimit(limits: ModelOutputLimits, provider: ProviderSe
   if (provider.kind === 'anthropic') entries = limits.anthropic
   else if (provider.kind === 'google-gemini') entries = limits.googleGemini
   else if (provider.kind === 'google-vertex') entries = limits.googleVertex
-  else {
+  else if (provider.kind === 'openai-compatible') {
     const endpoint = modelOutputEndpoint(provider.baseUrl)
     if (endpoint !== undefined) entries = limits.compatible[endpoint]
   }
@@ -161,7 +163,7 @@ export const isKeyless = (provider: ProviderSettings): boolean => provider.kind 
 export const usesVertexAdc = (provider: ProviderSettings): boolean => provider.kind === 'google-vertex' && provider.vertex.mode === 'adc'
 export function thinkingControlsForProvider(kind: ProviderSettings['kind']): readonly ThinkingControl[] {
   if (kind === 'anthropic') return anthropicThinkingControls
-  if (kind === 'google-gemini' || kind === 'google-vertex') return ['none']
+  if (kind === 'google-gemini' || kind === 'google-vertex' || kind === 'chatgpt-subscription') return ['none']
   return compatibleThinkingControls
 }
 export function isThinkingControlForProvider(control: ThinkingControl, kind: ProviderSettings['kind']): boolean {

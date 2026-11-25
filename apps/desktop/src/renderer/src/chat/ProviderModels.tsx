@@ -42,9 +42,10 @@ function VertexLocationField({ value, change }: { value: string; change: (value:
 
 const outputOptions = outputTokenPresets.map((value) => <option key={value} value={value}>{value / 1024}K</option>)
 
-export function ProviderModels({ state, config, outputs, keys, changeKey, save, act, showConnection, initialConnectionId }: {
+export function ProviderModels({ state, config, outputs, keys, changeKey, save, act, loginChatGpt, showConnection, initialConnectionId }: {
   state: ChatState; config: GlobalConfiguration; outputs: ReturnType<typeof useModelOutputDefaults>
   keys: Record<string, string>; changeKey: (id: string, key: string) => void
+  loginChatGpt: (id: string) => void
   save: (command: ChatCommand) => Promise<void>; act: (action: () => Promise<void>) => Promise<void>; showConnection?: boolean; initialConnectionId?: string
 }) {
   const [selected, setSelected] = useState(() => (initialConnectionId && config.connections.some((item) => item.id === initialConnectionId) ? initialConnectionId : undefined)
@@ -61,7 +62,10 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
   const connectionDirty = !saved || JSON.stringify(saved) !== JSON.stringify(connection)
   const vertex = connection?.vertex
   const usesAdc = vertex?.mode === 'adc'
-  const usesApiKey = connection?.authMode !== 'none' && !usesAdc
+  const subscription = connection?.kind === 'chatgpt-subscription'
+  const signedIn = state.connectionCredentials[selected] === true
+  const localCatalog = subscription || !!vertex
+  const usesApiKey = connection?.authMode !== 'none' && !usesAdc && !subscription
   const models = config.models.filter((model) => model.connectionId === selected)
   const filterWords = modelFilter.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean)
   const visibleModels = filterWords.length
@@ -109,6 +113,7 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
   }
   const connectionStatus = connectionDirty
     ? { text: '未保存', tone: 'is-accent' }
+    : subscription ? signedIn ? { text: '已连接 ChatGPT', tone: 'is-success' } : { text: '未登录', tone: 'is-warning' }
     : usesAdc ? { text: '使用本机 ADC', tone: 'is-muted' }
     : connection?.authMode === 'none'
       ? { text: '无需鉴权', tone: 'is-muted' }
@@ -125,8 +130,8 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
         <button type="button" className="navigation-action" onClick={addConnection}><Plus size={14} aria-hidden="true" />添加连接</button>
       </aside>
       {connection && <div className="provider-editor" key={connection.id}>
-        <header className="provider-heading"><h3>{connection.name || '新连接'}</h3><p className="hint">{connection.kind === 'anthropic' ? 'Anthropic 官方接口' : connection.kind === 'google-gemini' ? 'Google Gemini 官方接口' : vertex ? 'Google Cloud Vertex AI' : connection.baseUrl}</p></header>
-        <details className="provider-connection" open={showConnection || !saved}>
+        <header className="provider-heading"><h3>{connection.name || '新连接'}</h3><p className="hint">{connection.kind === 'anthropic' ? 'Anthropic 官方接口' : connection.kind === 'google-gemini' ? 'Google Gemini 官方接口' : vertex ? 'Google Cloud Vertex AI' : subscription ? 'ChatGPT 订阅 · OpenAI Responses' : connection.baseUrl}</p></header>
+        <details className="provider-connection" open={showConnection || !saved || (subscription && !signedIn)}>
           <summary className="provider-connection-summary">
             <span>连接与凭据</span>
             <span className={`settings-status-pill ${connectionStatus.tone}`}>{connectionStatus.text}</span>
@@ -134,7 +139,11 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
           <div className="grid gap-3 pt-3">
             <div className="settings-field-grid">
               <label>连接名称<input value={connection.name} onChange={(event) => updateConnection({ name: event.target.value })} /></label>
-              <label>接入方式<select disabled={!!saved} value={connection.kind} onChange={(event) => change({ ...config, connections: config.connections.map((item) => item.id === selected ? withConnectionKind(item, event.target.value as GlobalConnection['kind']) : item) })}><option value="anthropic">Anthropic</option><option value="google-gemini">Google Gemini</option><option value="google-vertex">Vertex AI</option><option value="openai-compatible">OpenAI 兼容接口</option></select></label>
+              <label>接入方式<select disabled={!!saved || (subscription && models.length > 0)} value={connection.kind} onChange={(event) => {
+                const kind = event.target.value as GlobalConnection['kind']
+                if (kind === 'chatgpt-subscription') changeKey(selected, '')
+                change({ ...config, connections: config.connections.map((item) => item.id === selected ? withConnectionKind(item, kind) : item) })
+              }}><option value="chatgpt-subscription" disabled={!subscription && models.length > 0}>ChatGPT 订阅</option><option value="anthropic">Anthropic</option><option value="google-gemini">Google Gemini</option><option value="google-vertex">Vertex AI</option><option value="openai-compatible">OpenAI 兼容接口</option></select></label>
             </div>
             {connection.kind === 'openai-compatible' && <>
               <label>接口地址<input disabled={!!saved} value={connection.baseUrl ?? ''} onChange={(event) => updateConnection({ baseUrl: event.target.value })} /></label>
@@ -159,10 +168,20 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
                 <p className="hint">请先在本机配置 ADC，例如运行 <code>gcloud auth application-default login</code>。应用不保存 ADC 或访问令牌。</p>
               </>}
             </>}
-            <p className="hint">{vertex ? '已保存连接的接入方式、鉴权方式和项目固定。更换时请新建连接。' : '已保存连接的地址与接入方式固定。更换地址请新建连接。'}</p>
+            {subscription ? <>
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" variant={signedIn ? 'secondary' : 'primary'} disabled={!saved} onClick={() => loginChatGpt(selected)}>{signedIn ? '重新登录 ChatGPT' : '登录 ChatGPT'}</Button>
+                {signedIn && <Button type="button" variant="secondary" onClick={() => void (async () => {
+                  if (await ask({ title: '断开 ChatGPT 连接？', description: '将删除这条连接的本机登录凭据，模型配置和聊天记录会保留。', confirmLabel: '断开连接' })) {
+                    await act(() => save({ type: 'connection.chatgpt', connectionId: selected, action: 'disconnect' }))
+                  }
+                })()}>断开连接</Button>}
+              </div>
+              <p className="hint">{saved ? '在系统浏览器中授权。此连接使用账户的 ChatGPT 订阅额度，本机加密保存登录凭据。' : '先点击“保存并继续”，再登录 ChatGPT。'}</p>
+            </> : <p className="hint">{vertex ? '已保存连接的接入方式、鉴权方式和项目固定。更换时请新建连接。' : '已保存连接的地址与接入方式固定。更换地址请新建连接。'}</p>}
             <div className="grid gap-1">
               <label>请求代理<input value={connection.proxyUrl ?? ''} spellCheck={false} autoComplete="off" placeholder="http://127.0.0.1:7890" onChange={(event) => updateConnection({ proxyUrl: event.target.value || undefined })} /></label>
-              <p className="hint">留空使用默认网络。仅支持无账号密码的 HTTP(S) 代理。{usesAdc ? '此设置不影响 ADC 获取或刷新令牌。' : ''}</p>
+              <p className="hint">留空使用默认网络。仅支持无账号密码的 HTTP(S) 代理。{usesAdc ? '此设置不影响 ADC 获取或刷新令牌。' : subscription ? '此设置只用于模型请求，不用于 ChatGPT 登录或刷新凭据。' : ''}</p>
             </div>
             {usesApiKey && <>
               <label>API Key<input type="password" autoComplete="off" value={keys[selected] ?? ''} onChange={(event) => changeKey(selected, event.target.value)} /></label>
@@ -186,9 +205,9 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
         <div className="provider-model-actions">
           <h4>模型配置 <span>{models.length}</span></h4>
           <Button className="secondary-button" onClick={() => void addModels([{ id: '', name: '新模型配置' }])}><Plus size={13} aria-hidden="true" />手动添加模型</Button>
-          <Button className="secondary-button" disabled={connectionDirty || (!vertex && (!!keys[selected]?.trim() || (usesApiKey && !state.connectionCredentials[selected])))} onClick={() => void fetchModels()}>{fetching ? '正在读取…' : vertex ? '查看内置模型' : '获取模型列表'}</Button>
+          <Button className="secondary-button" disabled={fetching || connectionDirty || (!localCatalog && (!!keys[selected]?.trim() || (usesApiKey && !state.connectionCredentials[selected])))} onClick={() => void fetchModels()}>{fetching ? '正在读取…' : localCatalog ? '查看内置模型' : '获取模型列表'}</Button>
         </div>
-        {vertex ? <p className="hint mb-3">{vertex.mode === 'express' ? '内置目录不验证 Express 模式是否开放该模型。' : '内置目录不验证模型在当前项目和区域的可用性或权限。'}</p> : <>
+        {subscription ? <p className="hint mb-3">内置目录不验证当前 ChatGPT 账户有权使用哪些模型。</p> : vertex ? <p className="hint mb-3">{vertex.mode === 'express' ? '内置目录不验证 Express 模式是否开放该模型。' : '内置目录不验证模型在当前项目和区域的可用性或权限。'}</p> : <>
           {connectionDirty && <p className="hint mb-3">可填写 Key 后点击“保存并继续”，再获取模型列表。</p>}
           {!connectionDirty && keys[selected]?.trim() && <p className="hint mb-3">先保存凭据，再获取模型列表。</p>}
         </>}
@@ -230,8 +249,9 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
             change({ ...config, models: config.models.map((item) => item.id === model.id ? next : item) })
           }
           const paramSummary = [
-            `${model.maxTokens} Token`,
-            model.temperature === null ? 'Temp 默认' : `Temp ${model.temperature}`,
+            ...(subscription ? ['输出上限与 Temperature 由服务端决定'] : [
+              `${model.maxTokens} Token`, model.temperature === null ? 'Temp 默认' : `Temp ${model.temperature}`,
+            ]),
             ...(model.thinkingLevel ? [`思考：${thinkingLevelLabel(model.thinkingLevel, thinkingMode)}`] : []),
           ].join(' · ')
           return <section className="model-profile" key={model.id} aria-label={`模型配置 ${model.name}`}>
@@ -248,18 +268,19 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
               <span className="model-parameters-summary">{paramSummary}</span>
             </summary>
             <div className="grid gap-3 pt-3">
-              <div className="settings-field-grid">
-                <label>最大输出 Token<input type="number" min={1} step={1} value={model.maxTokens} onChange={(event) => outputs.setMaxTokens(model.id, Number(event.target.value))} /></label>
+              {!subscription && <div className="settings-field-grid">
+                <label>最大输出 Token<input type="number" min={1} step={1} value={model.maxTokens ?? ''} onChange={(event) => outputs.setMaxTokens(model.id, Number(event.target.value))} /></label>
                 <label>Temperature（留空使用供应商默认）<input type="number" step="any" value={model.temperature ?? ''} onChange={(event) => updateModel(model.id, { temperature: event.target.value === '' ? null : Number(event.target.value) })} /></label>
-              </div>
-              {!savedModel && outputs.isUnknown(model) && <label>最大输出 Token 快选<select value={outputTokenPresets.includes(model.maxTokens) ? model.maxTokens : ''} onChange={(event) => outputs.setMaxTokens(model.id, Number(event.target.value))}>
+              </div>}
+              {!savedModel && model.maxTokens !== null && outputs.isUnknown(model) && <label>最大输出 Token 快选<select value={outputTokenPresets.includes(model.maxTokens) ? model.maxTokens : ''} onChange={(event) => outputs.setMaxTokens(model.id, Number(event.target.value))}>
                 <option value="" disabled>自定义</option>{outputOptions}
               </select></label>}
               {openParameters[model.id] && <ModelThinkingSettings provider={connectionProvider(connection, model.modelId)}
                 capabilities={model.capabilities} level={model.thinkingLevel} temperature={model.temperature}
                 changeCapabilities={(capabilities) => updateModel(model.id, { capabilities })} changeLevel={updateThinking} />}
-              <ModelCapabilitiesEditor value={model.capabilities} change={(capabilities) => updateModel(model.id, { capabilities })} />
-              <label>使用连接<select value={model.connectionId} onChange={(event) => updateModel(model.id, { connectionId: event.target.value })}>{config.connections.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+              <ModelCapabilitiesEditor contextWindowOnly={subscription} value={model.capabilities} change={(capabilities) => updateModel(model.id, { capabilities })} />
+              <label>使用连接<select value={model.connectionId} onChange={(event) => updateModel(model.id, { connectionId: event.target.value })}>{config.connections.map((item) => <option key={item.id} value={item.id} disabled={(item.kind === 'chatgpt-subscription') !== subscription}>{item.name}</option>)}</select></label>
+              {config.connections.some((item) => (item.kind === 'chatgpt-subscription') !== subscription) && <p className="hint">在 ChatGPT 订阅和 API 接口之间切换时，请在目标连接下新建模型配置。</p>}
             </div>
           </details>
           <div className="model-profile-actions">

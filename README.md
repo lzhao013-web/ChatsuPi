@@ -25,11 +25,11 @@ bun run dev
 
 首次启动后：
 
-1. 在 **全局设置 → 应用 → 模型配置** 中填入提供方、API Key 和模型。如果要跑 RP，可以在 **模块 → 用户人设** 里先建好人设。
+1. 在 **全局设置 → 应用 → 模型配置** 中配置连接和模型。使用 API 接口时填入所需的 API Key；使用 ChatGPT 订阅时，选择「ChatGPT 订阅」并[在浏览器中授权](doc/configuration-design.md#使用-chatgpt-订阅)。如果要跑 RP，可以在 **模块 → 用户人设** 里先建好人设。
 2. 点击 **新建实体**，从空白或预设创建，在实体设置里挂载需要的模块。
 3. 进入会话选好模型即可开始聊天。输入框留空时点击 **生成回复**，会直接根据当前上下文让模型继续往下说。
 
-配置与数据默认保存在系统标准目录（遵循 XDG 规范），API Key 通过 Electron `safeStorage` 加密存储，其余配置和聊天记录以 JSON / SQLite 保存在本地。备份与迁移说明见 [配置与存储分层](doc/configuration-design.md#3-持久化与迁移)。
+配置与数据默认保存在系统标准目录（遵循 XDG 规范），API Key 和 ChatGPT 登录凭据通过 Electron `safeStorage` 加密存储，其余配置和聊天记录以 JSON / SQLite 保存在本地。备份与迁移说明见 [配置与存储分层](doc/configuration-design.md#3-持久化与迁移)。
 
 ## 常用命令
 

@@ -2,11 +2,12 @@ import { getBuiltinModels } from '@earendil-works/pi-ai/providers/all'
 import { stream as streamGoogle, streamSimple as streamSimpleGoogle } from '@earendil-works/pi-ai/api/google-generative-ai'
 import { stream as streamVertex, streamSimple as streamSimpleVertex, type GoogleVertexOptions } from '@earendil-works/pi-ai/api/google-vertex'
 import { streamSimple as streamAnthropic } from '@earendil-works/pi-ai/api/anthropic-messages'
+import { streamSimple as streamResponses } from '@earendil-works/pi-ai/api/openai-responses'
 import { streamSimple as streamCompatible } from '@earendil-works/pi-ai/api/openai-completions'
 import type { Model } from '@earendil-works/pi-ai'
 import { googleGeminiEndpoint, googleGeminiModelId, chatTemplateThinkingParams, isThinkingControlForProvider, presetChatTemplateThinking, vertexEndpoint, type ModelSettings, type ThinkingLevel } from '../contracts/model'
 import type { ExecuteInput } from './execute'
-import { googleGeminiModel, googleVertexModel, resolveThinkingCatalog, type ResolvedThinking } from './model-catalog'
+import { chatGptEndpoint, chatGptModel, googleGeminiModel, googleVertexModel, resolveThinkingCatalog, type ResolvedThinking } from './model-catalog'
 export { modelOutputLimits, resolveAutomaticThinkingCapability, resolveContextWindow, resolveThinkingCapability } from './model-catalog'
 
 const anthropic = getBuiltinModels('anthropic')
@@ -28,7 +29,7 @@ function checkThinking(settings: ModelSettings, resolved: ResolvedThinking, maxi
   }
   if (provider.kind === 'anthropic' && thinkingLevel !== 'off') {
     if (temperature !== null) return `模型 ${provider.modelId} 开启思考时不支持设置 Temperature，请先清空 Temperature 或关闭思考`
-    if (resolved.info.protocol === 'anthropic-budget' && (maximum ?? maxTokens) < 2048) {
+    if (resolved.info.protocol === 'anthropic-budget' && (maximum ?? maxTokens ?? 0) < 2048) {
       return `模型 ${provider.modelId} 开启预算制思考需要至少 2048 的输出上限，请调大最大输出 Token`
     }
   }
@@ -79,6 +80,30 @@ export function resolveChatModel(settings: ModelSettings): Pick<ExecuteInput, 'm
   if ((provider.kind === 'google-gemini' || provider.kind === 'google-vertex') && !googleGeminiModelId.safeParse(provider.modelId).success) {
     throw new Error('Gemini 模型 ID 请填写不含 models/ 前缀的短名称')
   }
+  if (provider.kind === 'chatgpt-subscription') {
+    if (maxTokens !== null || temperature !== null) throw new Error('ChatGPT 订阅的最大输出 Token 和 Temperature 由服务端决定，请清除显式值')
+    if (capabilities?.maxOutputTokens !== undefined || capabilities?.temperatureMin !== undefined || capabilities?.temperatureMax !== undefined) {
+      throw new Error('ChatGPT 订阅不支持覆盖输出上限或 Temperature 范围，请清除这些模型能力设置')
+    }
+    if (capabilities?.chatTemplateThinking !== undefined) throw new Error('ChatGPT 订阅不支持自定义聊天模板参数')
+    const entry = chatGptModel(provider.modelId)
+    const issue = checkThinking(settings, resolveThinkingCatalog(settings), undefined)
+    if (issue) throw new Error(issue)
+    const model: Model<'openai-responses'> = {
+      id: provider.modelId, name: provider.modelId, reasoning: false, input: ['text'],
+      contextWindow: 0, maxTokens: 0, ...entry,
+      api: 'openai-responses', provider: 'openai', baseUrl: chatGptEndpoint,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      ...(capabilities?.contextWindow === undefined ? {} : { contextWindow: capabilities.contextWindow }),
+      // 工具集在运行开始时冻结，统一使用顶层声明，不发中途增删工具的事件。
+      compat: { ...entry?.compat, supportsAdditionalTools: false, supportsToolSearch: false },
+      // SDK 默认会发送 effort=none。只有显式选择档位才发送 reasoning 参数。
+      thinkingLevelMap: { ...entry?.thinkingLevelMap, ...(thinkingLevel === undefined ? { off: null } : {}) },
+    }
+    return { model, streamFn: (m, context, options) => streamResponses(m as Model<'openai-responses'>, context, options),
+      ...(thinkingLevel && thinkingLevel !== 'off' ? { reasoning: thinkingLevel } : {}) }
+  }
+  if (maxTokens === null) throw new Error('请填写最大输出 Token')
   const maximum = capabilities?.maxOutputTokens ?? known?.maxTokens ?? gemini?.maxTokens ?? vertexModel?.maxTokens
   if (maximum !== undefined && maxTokens > maximum) throw new Error(`模型 ${provider.modelId} 的最大输出为 ${maximum} Token，请调整最大输出或模型能力配置`)
   const minimumTemperature = provider.kind === 'anthropic' ? Math.max(0, capabilities?.temperatureMin ?? 0) : capabilities?.temperatureMin

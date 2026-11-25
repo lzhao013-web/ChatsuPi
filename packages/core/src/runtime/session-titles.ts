@@ -10,11 +10,12 @@ function titleModelSettings(model: ModelSettings): ModelSettings {
   const capability = resolveThinkingCapability(model)
   const base: ModelSettings = { ...model }
   delete base.thinkingLevel
+  const limit = (cap: number) => model.maxTokens === null ? null : Math.min(model.maxTokens, cap)
   if (!capability.supported || (capability.source === 'custom' && model.thinkingLevel === undefined)) {
-    return { ...base, maxTokens: Math.min(model.maxTokens, 256) }
+    return { ...base, maxTokens: limit(256) }
   }
   if (capability.levels.includes('off')) {
-    return { ...base, thinkingLevel: 'off', maxTokens: Math.min(model.maxTokens, 256) }
+    return { ...base, thinkingLevel: 'off', maxTokens: limit(256) }
   }
   const lowest = capability.levels[0]
   const cap = capability.protocol === 'anthropic-budget' ? 2048 : 1024
@@ -22,7 +23,7 @@ function titleModelSettings(model: ModelSettings): ModelSettings {
     ...base,
     ...(lowest ? { thinkingLevel: lowest } : {}),
     ...(model.provider.kind === 'anthropic' ? { temperature: null } : {}),
-    maxTokens: Math.min(model.maxTokens, cap),
+    maxTokens: limit(cap),
   }
 }
 
@@ -101,7 +102,7 @@ export class SessionTitles {
       const { model, connection } = resolveSessionSettings(this.store.configs.global(), session.settings)
       const adjusted = titleModelSettings(model)
       const prepared = this.prepare(adjusted, connection)
-      return { ...prepared, options: { ...prepared.options, maxTokens: adjusted.maxTokens } }
+      return { ...prepared, options: { ...prepared.options, maxTokens: adjusted.maxTokens ?? undefined } }
     } catch { throw new TitleGenerationError('无法使用当前模型生成标题，请检查模型连接和凭据。') }
   }
 

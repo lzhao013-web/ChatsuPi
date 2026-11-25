@@ -685,7 +685,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
             <div className="composer-toolbar">
               <div className="composer-status">
                 <ContextUsage key={`usage-${session.id}`} state={state} hasDraft={hasDraft} openPreview={() => openPreview()} />
-                <ComposerNotices key={`notices-${session.id}`} modelBlocked={!canConnect} thinkingIssue={thinkingIssue}
+                <ComposerNotices key={`notices-${session.id}`} modelBlocked={!canConnect} chatGptSubscription={state.sessionModel?.provider.kind === 'chatgpt-subscription'} thinkingIssue={thinkingIssue}
                   canResetThinking={state.sessionThinking?.sessionOverride !== null && state.sessionThinking?.sessionOverride !== undefined}
                   blockerId={modelBlockerId} tools={state.tools}
                   resetThinking={() => updateSessionThinking(undefined)}

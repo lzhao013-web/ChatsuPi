@@ -25,9 +25,11 @@ export interface ExecuteInput {
   streamFn: StreamFn; onText: (text: string) => void
   outputCarrier?: { tool: ToolInfo; onResponse: (response: OutputCarrierResponse) => void }
   budget?: RunBudget
+  promptCacheSessionId?: string
   tools?: AgentTool[]; beforeToolCall?: AgentLoopConfig['beforeToolCall']
   onEvent?: (event: AgentEvent, requestDurationMs?: number) => ReturnType<AgentEventSink>
   onFailure?: (diagnostic: ModelFailureDiagnostic) => void
+  diagnosticKey?: () => string | undefined
 }
 
 export function formatRunLimit(limit: RunLimit): string {
@@ -80,7 +82,9 @@ export async function executeOnce(input: ExecuteInput): Promise<ExecutionResult>
       finishTurn: ({ message }) => message.stopReason === 'length' || !tools.length || !message.content.some((block) => block.type === 'toolCall') ? { action: 'end' } : undefined,
       beforeToolCall: input.beforeToolCall, toolExecution: 'sequential',
       // 已锁定的 SDK 补丁用 0 关闭内部 HTTP 定时器，整个请求的超时由本执行器管理。
-      maxRetries: 0, timeoutMs: 0, disableContinuation: true, cacheRetention: 'none',
+      maxRetries: 0, timeoutMs: 0, disableContinuation: true,
+      // 只在调用者提供稳定的会话 ID 时启用短时缓存，不受 Pi 长时缓存环境变量影响。
+      ...(input.promptCacheSessionId ? { sessionId: input.promptCacheSessionId, cacheRetention: 'short' } : { cacheRetention: 'none' }),
     }, async (event) => {
       let requestDurationMs: number | undefined
       if (event.type === 'message_end' && event.message.role === 'assistant') {
@@ -148,9 +152,12 @@ export async function executeOnce(input: ExecuteInput): Promise<ExecutionResult>
     return { status: 'failed', text, error: 'execution' }
   } finally {
     clearTimeout(timeout); clearTimeout(requestTimer)
-    if (failure && input.onFailure) input.onFailure({ ...failure,
-      detail: sanitizeFailureDetail(failure.detail, input.options.apiKey),
-      stopReason: sanitizeFailureDetail(failure.stopReason, input.options.apiKey),
-    })
+    if (failure && input.onFailure) {
+      const apiKey = input.diagnosticKey?.() ?? input.options.apiKey
+      input.onFailure({ ...failure,
+        detail: sanitizeFailureDetail(failure.detail, apiKey),
+        stopReason: sanitizeFailureDetail(failure.stopReason, apiKey),
+      })
+    }
   }
 }

@@ -11,7 +11,7 @@ export function logModelFailure(target: ProviderSettings, diagnostic: ModelFailu
   console.error(`[ChatsuPi 模型请求失败] ${JSON.stringify({ provider: target.kind, model: target.modelId, ...(proxied ? { network: 'proxy' } : {}), ...diagnostic })}`)
 }
 
-export function resolveProvider(config: Pick<ProbeConfig, 'provider' | 'maxTokens' | 'capabilities'> & { temperature?: number | null; thinkingLevel?: ThinkingLevel }): Pick<ExecuteInput, 'model' | 'streamFn'> & { reasoning?: Exclude<ThinkingLevel, 'off'> } {
+export function resolveProvider(config: Pick<ModelSettings, 'provider' | 'maxTokens' | 'capabilities'> & { temperature?: number | null; thinkingLevel?: ThinkingLevel }): Pick<ExecuteInput, 'model' | 'streamFn'> & { reasoning?: Exclude<ThinkingLevel, 'off'> } {
   const settings: ModelSettings = {
     provider: config.provider, maxTokens: config.maxTokens, temperature: config.temperature ?? null,
     ...(config.thinkingLevel === undefined ? {} : { thinkingLevel: config.thinkingLevel }),

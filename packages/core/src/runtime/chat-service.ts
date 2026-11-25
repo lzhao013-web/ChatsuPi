@@ -366,6 +366,7 @@ export class ChatService {
         })
         break
       }
+      case 'connection.chatgpt': throw new Error('ChatGPT 订阅登录由桌面主进程处理')
       case 'connection.key': {
         const connection = global.connections.find((item) => item.id === command.connectionId)
         if (!connection) throw new Error('全局连接不存在')

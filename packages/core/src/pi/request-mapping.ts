@@ -34,7 +34,8 @@ export function requestMapper(compiled: CompiledContext, identity: SourceIdentit
     const carrier = compiled.outputCarrier
     const gemini = model.api === 'google-generative-ai' || model.api === 'google-vertex'
     const anthropic = model.api === 'anthropic-messages'
-    const conversationKey = gemini ? 'contents' : 'messages'
+    const responses = model.api === 'openai-responses'
+    const conversationKey = gemini ? 'contents' : responses ? 'input' : 'messages'
     const wireMessages = objects(body[conversationKey])
     const messageLocations = new Map<number, RequestLocation>()
     const toolLocations = new Map<string, RequestLocation[]>()
@@ -43,7 +44,7 @@ export function requestMapper(compiled: CompiledContext, identity: SourceIdentit
     const systemText = gemini ? objects(object(body.systemInstruction)?.parts)[0]?.text
       : anthropic ? systemBlock?.text : firstSystem ? wireMessages[0].content : undefined
     const systemPath = gemini ? ['systemInstruction', 'parts', 0, 'text']
-      : anthropic ? ['system', 0, 'text'] : ['messages', 0, 'content']
+      : anthropic ? ['system', 0, 'text'] : [conversationKey, 0, 'content']
     let cursor = !anthropic && firstSystem ? 1 : 0
     const next = () => {
       // Anthropic 的历史思考档位标记独立于对话消息。
@@ -52,6 +53,31 @@ export function requestMapper(compiled: CompiledContext, identity: SourceIdentit
       return wireMessages[cursor]
     }
     const trackTurn = (turn: ToolTurn): boolean => {
+      if (responses) {
+        const locations: RequestLocation[] = []
+        const ids = new Map<string, string>()
+        for (const call of turn.calls) {
+          while (wireMessages[cursor]?.type === 'reasoning' || (wireMessages[cursor]?.type === 'message' && wireMessages[cursor].role === 'assistant')) {
+            locations.push({ path: ['input', cursor++] })
+          }
+          const actual = wireMessages[cursor]
+          const id = call.id.split('|')[0]
+          const normalized = id.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64).replace(/_+$/, '')
+          if (actual?.type !== 'function_call' || actual.name !== call.name || (actual.call_id !== id && actual.call_id !== normalized)) return false
+          ids.set(call.id, actual.call_id)
+          locations.push({ path: ['input', cursor++] })
+        }
+        while (wireMessages[cursor]?.type === 'reasoning' || (wireMessages[cursor]?.type === 'message' && wireMessages[cursor].role === 'assistant')) {
+          locations.push({ path: ['input', cursor++] })
+        }
+        for (const id of turn.results) {
+          const result = wireMessages[cursor]
+          if (result?.type !== 'function_call_output' || !ids.has(id) || result.call_id !== ids.get(id)) return false
+          locations.push({ path: ['input', cursor++] })
+        }
+        toolLocations.set(turn.id, locations)
+        return true
+      }
       const message = next()
       if (gemini) {
         if (message?.role !== 'model') return false
@@ -123,7 +149,7 @@ export function requestMapper(compiled: CompiledContext, identity: SourceIdentit
           continue
         }
         // Anthropic 忽略空白用户正文，两种协议都忽略空白助手正文。
-        if (!logical.content.trim() && (anthropic || logical.role === 'assistant')) continue
+        if (!responses && !logical.content.trim() && (anthropic || logical.role === 'assistant')) continue
         const actual = next()
         const expectedRole = gemini && logical.role === 'assistant' ? 'model' : logical.role
         if (actual?.role !== expectedRole || actual.tool_calls !== undefined) break conversation
@@ -136,6 +162,12 @@ export function requestMapper(compiled: CompiledContext, identity: SourceIdentit
           continue
         }
         const value = actual.content
+        if (responses) {
+          const blocks = objects(value)
+          if (blocks.length !== 1 || blocks[0].type !== (logical.role === 'user' ? 'input_text' : 'output_text') || blocks[0].text !== text) break conversation
+          messageLocations.set(index, { path: ['input', cursor++, 'content', 0, 'text'] })
+          continue
+        }
         if (typeof value === 'string' && value === text) messageLocations.set(index, { path: ['messages', cursor, 'content'] })
         else if (Array.isArray(value) && value.length === 1 && object(value[0])?.type === 'text' && object(value[0])?.text === text) {
           messageLocations.set(index, { path: ['messages', cursor, 'content', 0, 'text'] })
@@ -157,8 +189,8 @@ export function requestMapper(compiled: CompiledContext, identity: SourceIdentit
         if (gemini) {
           const at = objects(declaration.functionDeclarations).findIndex((tool) => tool.name === carrier.tool.name)
           if (at !== -1) return ['tools', index, 'functionDeclarations', at, 'description']
-        } else if ((anthropic ? declaration.name : object(declaration.function)?.name) === carrier.tool.name) {
-          return anthropic ? ['tools', index, 'description'] : ['tools', index, 'function', 'description']
+        } else if ((anthropic || responses ? declaration.name : object(declaration.function)?.name) === carrier.tool.name) {
+          return anthropic || responses ? ['tools', index, 'description'] : ['tools', index, 'function', 'description']
         }
       }
     }
@@ -193,7 +225,7 @@ export function requestMapper(compiled: CompiledContext, identity: SourceIdentit
           if (index !== -1) locations.push({ path: ['tools', groupIndex, 'functionDeclarations', index] })
         }
       } else {
-        const index = declarations.findIndex((declaration) => (anthropic ? declaration.name : object(declaration.function)?.name) === tool.name)
+        const index = declarations.findIndex((declaration) => (anthropic || responses ? declaration.name : object(declaration.function)?.name) === tool.name)
         if (index !== -1) locations.push({ path: ['tools', index] })
       }
       sources.push({ id: tool.key, kind: 'tools', title: tool.label, origin: '工具定义', locations })

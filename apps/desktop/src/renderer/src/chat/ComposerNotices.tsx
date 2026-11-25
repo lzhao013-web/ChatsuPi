@@ -3,8 +3,8 @@ import { CircleAlert, Info } from 'lucide-react'
 import type { ChatState } from '@chatsupi/core/chat-contracts'
 import { Button } from '../components/ui/button'
 
-export function ComposerNotices({ modelBlocked, thinkingIssue, canResetThinking, blockerId, tools, openModelSettings, resetThinking }: {
-  modelBlocked: boolean; thinkingIssue: string | null; canResetThinking: boolean
+export function ComposerNotices({ modelBlocked, chatGptSubscription, thinkingIssue, canResetThinking, blockerId, tools, openModelSettings, resetThinking }: {
+  modelBlocked: boolean; chatGptSubscription: boolean; thinkingIssue: string | null; canResetThinking: boolean
   blockerId: string; tools: ChatState['tools']; openModelSettings: () => void; resetThinking: () => void
 }) {
   const popoverId = useId()
@@ -12,7 +12,7 @@ export function ComposerNotices({ modelBlocked, thinkingIssue, canResetThinking,
   const blocked = modelBlocked || !!thinkingIssue
   if (!blocked && !toolIssues.length) return null
   const Icon = blocked ? CircleAlert : Info
-  const blockerLabel = modelBlocked ? '缺少模型凭据' : '思考设置冲突'
+  const blockerLabel = modelBlocked ? (chatGptSubscription ? '未登录 ChatGPT' : '缺少模型凭据') : '思考设置冲突'
   return <>
     <button type="button" className="icon-button composer-notice-trigger" data-blocked={blocked || undefined} popoverTarget={popoverId}
       aria-label={blocked ? undefined : '输入区提示'} title="查看输入区提示">
@@ -23,7 +23,7 @@ export function ComposerNotices({ modelBlocked, thinkingIssue, canResetThinking,
       onToggle={(event) => { if (event.newState === 'open') event.currentTarget.querySelector('h3')!.focus() }}>
       <h3 tabIndex={-1}>输入区提示</h3>
       {modelBlocked && <div className="composer-notice-blocker">
-        <p>请为当前模型连接保存 API Key。若使用无需鉴权的兼容接口，请勾选「此接口不需要 API Key」。</p>
+        <p>{chatGptSubscription ? '请在当前模型连接中登录 ChatGPT。' : '请为当前模型连接保存 API Key。若使用无需鉴权的兼容接口，请勾选「此接口不需要 API Key」。'}</p>
         <Button type="button" className="secondary-button" aria-haspopup="dialog" onClick={(event) => {
           event.currentTarget.closest<HTMLElement>('[popover]')!.hidePopover()
           openModelSettings()

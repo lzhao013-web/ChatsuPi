@@ -1,0 +1,90 @@
+import { randomUUID } from 'node:crypto'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { shell } from 'electron'
+import { createModels, ModelsError } from '@earendil-works/pi-ai'
+import { openaiProvider } from '@earendil-works/pi-ai/providers/openai'
+import type { Credentials } from './credentials'
+
+const openai = openaiProvider()
+
+export class ChatGptSubscription {
+  private active?: { connectionId: string; controller: AbortController; done: Promise<void> }
+
+  constructor(private readonly credentials: Credentials, private readonly deviceFile: string) {}
+
+  private models(connectionId: string) {
+    const models = createModels({
+      credentials: this.credentials.chatGptStore(connectionId),
+      // 订阅连接不回退到系统环境中的 OpenAI API Key。
+      authContext: { env: async () => undefined, fileExists: async () => false },
+    })
+    models.setProvider(openai)
+    return models
+  }
+
+  private deviceId(): string {
+    if (existsSync(this.deviceFile)) return readFileSync(this.deviceFile, 'utf8').trim()
+    const id = randomUUID()
+    writeFileSync(this.deviceFile, id, { mode: 0o600, flag: 'wx' })
+    return id
+  }
+
+  login(connectionId: string): Promise<void> {
+    if (this.active) throw new Error('已有 ChatGPT 登录正在进行，请先完成或取消')
+    const controller = new AbortController()
+    const timeout = AbortSignal.timeout(5 * 60_000)
+    const signal = AbortSignal.any([controller.signal, timeout])
+    const done = this.models(connectionId).login(openai.id, 'oauth', {
+      signal,
+      // 桌面端只接收本机回调，回调 URL 和授权码都不经过渲染进程。
+      prompt: ({ signal: promptSignal = signal }) => new Promise<string>((_resolve, reject) => {
+        if (promptSignal.aborted) reject(promptSignal.reason)
+        else promptSignal.addEventListener('abort', () => reject(promptSignal.reason), { once: true })
+      }),
+      notify: (event) => {
+        if (event.type !== 'auth_url' || signal.aborted) return
+        const url = new URL(event.url)
+        if (url.origin !== 'https://auth.openai.com' || url.username || url.password) {
+          controller.abort(new Error('登录地址不合法')); return
+        }
+        void shell.openExternal(url.href).catch(() => controller.abort(new Error('无法打开系统浏览器')))
+      },
+    }, { agentName: 'ChatsuPi', getDeviceId: () => this.deviceId() }).then(() => {}).catch((error: unknown) => {
+      if (controller.signal.aborted) throw new Error(controller.signal.reason instanceof Error ? controller.signal.reason.message : '已取消 ChatGPT 登录')
+      if (timeout.aborted) throw new Error('等待 ChatGPT 授权超时，请重新登录')
+      if (error instanceof ModelsError && error.code === 'auth') throw new Error('无法保存 ChatGPT 凭据，请检查系统凭据保护。若已有损坏的凭据，请先断开再登录')
+      if (error instanceof Error && error.message.startsWith('Port 1455 is in use')) throw new Error('登录端口 1455 已被占用。请关闭其他正在登录的 Pi 或 Codex 客户端，再试一次')
+      throw new Error('ChatGPT 登录未完成，请检查系统浏览器、网络及账户授权后重试')
+    }).finally(() => { this.active = undefined })
+    this.active = { connectionId, controller, done }
+    return done
+  }
+
+  cancel(connectionId: string): void {
+    if (this.active?.connectionId === connectionId) this.active.controller.abort(new Error('已取消 ChatGPT 登录'))
+  }
+
+  async disconnect(connectionId: string): Promise<void> {
+    if (this.active?.connectionId === connectionId) {
+      const { done } = this.active
+      this.cancel(connectionId)
+      await done.catch(() => {})
+    }
+    await this.models(connectionId).logout(openai.id)
+  }
+
+  async accessToken(connectionId: string, signal?: AbortSignal): Promise<string> {
+    const auth = await this.models(connectionId).getAuth(openai.id, { signal }).catch(() => {
+      signal?.throwIfAborted()
+      throw new Error('无法读取或刷新 ChatGPT 凭据，请检查网络或重新登录')
+    })
+    if (auth?.source !== 'OAuth' || !auth.auth.apiKey) throw new Error('请先登录 ChatGPT 订阅连接')
+    return auth.auth.apiKey
+  }
+
+  async shutdown(): Promise<void> {
+    if (!this.active) return
+    this.active.controller.abort(new Error('应用正在退出'))
+    await this.active.done.catch(() => {})
+  }
+}

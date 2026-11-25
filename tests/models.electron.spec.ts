@@ -10,7 +10,7 @@ import { captureWindow } from './fixtures/capture-window'
 import { openSession } from './fixtures/session-navigation'
 
 let app: ElectronApplication, page: Page, profile: string, endpoint: string, sessionId: string, otherSessionId: string
-let primaryId: string, alternateId: string, backupId: string, initialMaxTokens: number
+let primaryId: string, alternateId: string, backupId: string, initialMaxTokens: number | null
 let server: ReturnType<typeof createServer>, requests: { path: string; model: string; max_tokens: number; headers: IncomingHttpHeaders }[]
 let lists: { path: string; headers: IncomingHttpHeaders }[], listMode: 'ok' | 'empty' | 'denied' | 'invalid' | 'redirect', hold: boolean, release: (() => void) | undefined
 let finishReason: 'stop' | 'length'

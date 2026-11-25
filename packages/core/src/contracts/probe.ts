@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-import { modelCapabilitiesSchema, modelSettingsSchema, providerSchema } from './model'
+import { modelCapabilitiesSchema, outputTokenLimitSchema, providerSchema } from './model'
 export { providerSchema } from './model'
 
 export const probeConfigSchema = z.object({
@@ -11,9 +11,10 @@ export const probeConfigSchema = z.object({
   user: z.string(),
   assistant: z.string(),
   annotation: z.string(),
-  maxTokens: modelSettingsSchema.shape.maxTokens,
+  maxTokens: outputTokenLimitSchema,
   capabilities: modelCapabilitiesSchema.optional(),
 }).strict().superRefine((value, ctx) => {
+  if (value.provider.kind === 'chatgpt-subscription') ctx.addIssue({ code: 'custom', path: ['provider'], message: '请在全局模型配置中使用 ChatGPT 订阅' })
   if (value.history !== 'empty' && !value.user.trim()) {
     ctx.addIssue({ code: 'custom', path: ['user'], message: '普通历史需要用户文本' })
   }

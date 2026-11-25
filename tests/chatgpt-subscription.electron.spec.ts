@@ -1,0 +1,165 @@
+import { _electron as electron, expect, test, type ElectronApplication } from '@playwright/test'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import type { ChatCommand } from '@chatsupi/core/chat-contracts'
+import { captureWindow } from './fixtures/capture-window'
+
+interface MockOpenAI {
+  loginUrls: string[]
+  grants: string[]
+  requests: { bearer: string | null; body: Record<string, unknown> }[]
+}
+
+async function mockOpenAI(app: ElectronApplication) {
+  await app.evaluate(({ app, shell }) => {
+    const mock: MockOpenAI = { loginUrls: [], grants: [], requests: [] }
+    Object.assign(app, { chatGptTest: mock })
+    shell.openExternal = async (url) => { mock.loginUrls.push(url) }
+    globalThis.fetch = async (input, init) => {
+      const url = String(input)
+      if (url === 'https://auth.openai.com/api/accounts/oauth/token') {
+        const params = new URLSearchParams(String(init?.body))
+        const grant = params.get('grant_type')
+        if (params.get('client_id') !== 'synthetic-issued-client') throw new Error('缺少授权分配的客户端 ID')
+        if (grant === 'authorization_code' && (params.get('code') !== 'synthetic-code' || !params.has('code_verifier'))) throw new Error('授权参数不完整')
+        if (grant === 'refresh_token' && params.get('refresh_token') !== 'synthetic-refresh-secret') throw new Error('未使用已保存的刷新凭据')
+        if (grant !== 'authorization_code' && grant !== 'refresh_token') throw new Error('不支持的授权方式')
+        mock.grants.push(grant)
+        return Response.json({ access_token: `synthetic-${grant}-access`, refresh_token: grant === 'authorization_code' ? 'synthetic-refresh-secret' : 'synthetic-rotated-secret',
+          expires_in: grant === 'authorization_code' ? 240 : 3600, scope: 'chatgpt.tokens.use.direct', id_token: 'synthetic-id' })
+      }
+      if (url !== 'https://api.openai.com/v1/responses') throw new Error('测试未允许此网络地址')
+      mock.requests.push({ bearer: new Headers(init?.headers).get('authorization'), body: JSON.parse(String(init?.body)) })
+      const usage = { input_tokens: 1500, output_tokens: 10, total_tokens: 1510, input_tokens_details: { cached_tokens: mock.requests.length > 2 ? 1024 : 0 } }
+      const item = { type: 'message', id: 'msg_reply', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: '订阅连接已收到你的消息', annotations: [] }] }
+      const event = (type: string, data: object) => `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`
+      return new Response(event('response.created', { response: { id: 'resp_test' } })
+        + event('response.output_item.added', { output_index: 0, item })
+        + event('response.output_text.delta', { output_index: 0, delta: '订阅连接已收到' })
+        + event('response.output_item.done', { output_index: 0, item })
+        + event('response.completed', { response: { id: 'resp_test', status: 'completed', output: [item], usage } }),
+      { headers: { 'content-type': 'text/event-stream' } })
+    }
+  })
+}
+const traffic = (app: ElectronApplication) => app.evaluate(({ app }) => (app as typeof app & { chatGptTest: MockOpenAI }).chatGptTest)
+
+test('ChatGPT 订阅：设置、取消、回调、重启后刷新并聊天，以及本机断开', async () => {
+  const profile = await mkdtemp(join(tmpdir(), 'chatsupi-chatgpt-'))
+  const env: Record<string, string> = { ...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined)),
+    CHATSUPI_USER_DATA: profile, CHATSUPI_TEST_BACKGROUND: '1', OPENAI_API_KEY: 'sk-synthetic-ambient', PI_CACHE_RETENTION: 'long' }
+  delete env.ELECTRON_RUN_AS_NODE
+  delete env.PI_OAUTH_CALLBACK_HOST
+  const launch = () => electron.launch({ args: [resolve('apps/desktop')], env })
+  let app: ElectronApplication | undefined
+  try {
+    app = await launch()
+    let page = await app.firstWindow()
+    const command = (input: ChatCommand) => page.evaluate((input) => window.chatsupiChat.command(input), input)
+    const load = (id: string | null = null) => page.evaluate((id) => window.chatsupiChat.load(id), id)
+    await mockOpenAI(app)
+    await page.getByRole('button', { name: '全局设置', exact: true }).click()
+    const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
+    await settings.getByRole('button', { name: '添加连接' }).click()
+    await settings.getByLabel('连接名称').fill('我的订阅')
+    await settings.getByLabel('接入方式').selectOption('chatgpt-subscription')
+    await expect(settings.getByLabel('API Key', { exact: true })).toHaveCount(0)
+    await expect(settings.getByRole('button', { name: '登录 ChatGPT', exact: true })).toBeDisabled()
+    await settings.getByRole('button', { name: '保存并继续' }).click()
+    await expect(settings.getByRole('button', { name: '登录 ChatGPT', exact: true })).toBeEnabled()
+    await captureWindow(app, test.info().outputPath('chatgpt-subscription-settings.png'))
+    const config = (await load()).global
+    const connection = config.connections.find((item) => item.kind === 'chatgpt-subscription')!
+    await expect(command({ type: 'connection.key', connectionId: connection.id, key: 'sk-synthetic' })).rejects.toThrow('不接受 API Key')
+    await expect(command({ type: 'connection.chatgpt', connectionId: config.connections[0].id, action: 'login' })).rejects.toThrow('请先保存 ChatGPT 订阅连接')
+    await settings.getByRole('button', { name: '查看内置模型' }).click()
+    await settings.getByRole('searchbox', { name: '筛选可用模型' }).fill('gpt-5.5')
+    await settings.getByRole('checkbox', { name: 'GPT-5.5 gpt-5.5', exact: true }).check()
+    await settings.getByRole('button', { name: '添加所选模型 (1)' }).click()
+    await expect(settings.getByText('输出上限与 Temperature 由服务端决定')).toBeVisible()
+    await settings.getByRole('button', { name: '保存并继续' }).click()
+    await expect.poll(async () => (await load()).global.models.find((item) => item.connectionId === connection.id)?.maxTokens).toBe(null)
+
+    const login = settings.getByRole('button', { name: '登录 ChatGPT', exact: true })
+    await login.click()
+    const approval = page.getByRole('dialog', { name: '登录 ChatGPT', exact: true })
+    await expect(approval.getByText('请在系统浏览器中完成授权。', { exact: false })).toBeVisible()
+    await captureWindow(app, test.info().outputPath('chatgpt-subscription-login.png'))
+    await expect.poll(async () => (await traffic(app!)).loginUrls.length).toBe(1)
+    await approval.getByRole('button', { name: '取消登录', exact: true }).click()
+    await expect(settings.getByRole('alert')).toContainText('已取消 ChatGPT 登录')
+    expect((await load()).connectionCredentials[connection.id]).toBe(false)
+
+    await login.click()
+    await expect.poll(async () => (await traffic(app!)).loginUrls.length).toBe(2)
+    const [first, second] = (await traffic(app)).loginUrls.map((url) => new URL(url))
+    expect(second.origin).toBe('https://auth.openai.com')
+    expect(second.searchParams.get('agent_name_hint')).toBe('ChatsuPi')
+    expect(second.searchParams.get('ext_agent_host_id')).toBe(first.searchParams.get('ext_agent_host_id'))
+    expect(second.searchParams.get('state')).not.toBe(first.searchParams.get('state'))
+    const callback = new URL(second.searchParams.get('redirect_uri')!)
+    expect(callback.hostname).toBe('127.0.0.1')
+    callback.search = new URLSearchParams({ code: 'synthetic-code', client_id: 'synthetic-issued-client', state: first.searchParams.get('state')! }).toString()
+    expect((await fetch(callback)).status).toBe(400)
+    expect((await traffic(app)).grants).toEqual([])
+    callback.searchParams.set('state', second.searchParams.get('state')!)
+    expect((await fetch(callback)).ok).toBe(true)
+    await expect(settings.getByText('ChatGPT 已连接', { exact: true })).toBeVisible()
+    expect((await load()).connectionCredentials[connection.id]).toBe(true)
+    expect((await traffic(app)).grants).toEqual(['authorization_code'])
+    await app.close()
+    expect((await readFile(join(profile, 'data', 'credentials', 'vault.sqlite'))).includes('synthetic-refresh-secret')).toBe(false)
+
+    app = await launch()
+    page = await app.firstWindow()
+    await mockOpenAI(app)
+    const current = (await load()).global
+    current.chatPreferences.autoSessionTitle = false
+    await command({ type: 'global.save', config: current })
+    expect((await load()).connectionCredentials[connection.id]).toBe(true)
+    const modelProfileId = current.models.find((item) => item.connectionId === connection.id)!.id
+    const session = await command({ type: 'entity.start', modelProfileId, userPersonaId: null, name: '订阅测试', preset: null })
+    const other = await command({ type: 'entity.start', modelProfileId, userPersonaId: null, name: '并发订阅测试', preset: null })
+    if (session.kind !== 'session' || other.kind !== 'session') throw new Error('未创建测试会话')
+    const send = async (id: string) => command({ type: 'send', sessionId: id, version: (await load(id)).session!.version, text: '从订阅发送' })
+    await Promise.all([send(session.id), send(other.id)])
+    for (const id of [session.id, other.id]) {
+      await expect.poll(async () => (await load(id)).session?.messages.at(-1)?.text).toBe('订阅连接已收到你的消息')
+    }
+    const sent = await traffic(app)
+    expect(sent.grants).toEqual(['refresh_token'])
+    expect(sent.requests).toHaveLength(2)
+    for (const request of sent.requests) expect(request).toMatchObject({ bearer: 'Bearer synthetic-refresh_token-access', body: { model: 'gpt-5.5', input: [{ role: 'user', content: [{ type: 'input_text', text: '从订阅发送' }] }] } })
+    expect(sent.requests[0].body).not.toHaveProperty('max_output_tokens')
+    expect(sent.requests[0].body).not.toHaveProperty('temperature')
+    expect(sent.requests.map(({ body }) => body.prompt_cache_key)).toEqual(expect.arrayContaining([session.id, other.id]))
+    const followUp = await send(session.id)
+    if (followUp.kind !== 'run') throw new Error('未开始后续请求')
+    await expect.poll(async () => (await load(session.id)).runs.find((run) => run.id === followUp.id)?.status).toBe('succeeded')
+    expect((await load(session.id)).runSteps.find((step) => step.runId === followUp.id)?.usage)
+      .toMatchObject({ input: 476, cacheRead: 1024, cacheReadReported: true })
+    const messages = (await traffic(app)).requests
+    expect(messages).toHaveLength(3)
+    expect(messages[2].body.prompt_cache_key).toBe(session.id)
+    for (const { body } of messages) {
+      expect(body).not.toHaveProperty('prompt_cache_retention')
+      expect(body).not.toHaveProperty('prompt_cache_options')
+      expect(body).not.toHaveProperty('previous_response_id')
+    }
+    const history = await page.evaluate((sessionId) => window.chatsupiChat.history({ sessionId, before: null }), session.id)
+    const snapshot = history.runs[0].requests[0]
+    expect(snapshot.payloadJson).toContain('从订阅发送')
+    expect(JSON.parse(snapshot.payloadJson)).toHaveProperty('prompt_cache_key', session.id)
+    expect(snapshot.sources?.find((source) => source.kind === 'history')?.locations[0]?.path).toEqual(['input', 0, 'content', 0, 'text'])
+    expect(JSON.stringify(history)).not.toContain('synthetic-refresh_token-access')
+
+    await command({ type: 'connection.chatgpt', connectionId: connection.id, action: 'disconnect' })
+    expect((await load(session.id)).hasCredential).toBe(false)
+    await expect(send(session.id)).rejects.toThrow('请先在全局模型配置中登录 ChatGPT')
+    expect((await traffic(app)).requests).toHaveLength(3)
+  } finally {
+    await app?.close().catch(() => {})
+    await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
+})

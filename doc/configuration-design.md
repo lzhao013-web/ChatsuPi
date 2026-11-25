@@ -9,7 +9,7 @@
 | 全局 | GlobalConfiguration，global.save | 全局连接、模型配置、多份用户人设、应用背景、世界书库、聊天偏好、实验性模块显示偏好、默认选择、全局修订版本 | config/global/config.json |
 | 全局预设 | GlobalPreset、ModuleTemplate，preset.* | 创建实体时使用的模块组合，不参与运行时继承 | config/global/presets.json |
 | 模块目录 | ModuleDescriptor | 可信模块元数据与表单描述，不是用户配置副本 | 模块定义，启动时注册 |
-| 全局凭据 | connection.key、search.key | 模型连接 Key、Tavily/Exa Key | data/credentials/vault.sqlite，safeStorage 加密 |
+| 全局凭据 | connection.key、connection.chatgpt、search.key | 模型连接 Key、ChatGPT 登录凭据、Tavily/Exa Key | data/credentials/vault.sqlite，safeStorage 加密 |
 | 实体 | Entity、ModuleInstance，entity.save | 显示名、头像等外观引用、回复展示默认值、模块实例、默认开关、实体模块配置 | config/entities/<id>.json |
 | 会话 | SessionSettings，session.settings | modelProfileId、userPersonaId、workspaceDirectory、thinkingLevels、可选的 replyDisplayMode | conversations.sqlite 的 sessions.settings_json |
 | 会话上下文 | SessionContext | 纳入集合、工具开关、世界书选择、贡献覆盖、名称覆盖、注入与位置等 | sessions.context_json |
@@ -66,16 +66,28 @@
 - 左侧选择提供方连接，右侧统一管理地址、凭据和该连接下的多个模型。默认打开当前会话模型所属的连接，没有当前会话时使用新会话默认模型所属的连接。
 - 新建连接后可一起填写地址和 Key，点击“保存并继续”后获取模型列表。Key 仍按连接 ID 独立加密保存，不进入配置 JSON。设置保存成功但凭据保存失败时，界面明确说明部分保存结果，并保留待修正的 Key。
 - “获取模型列表”从已保存的连接读取可用模型，可筛选、多选添加。已有模型标为“已添加”，不会重复导入。服务不提供列表、列表为空或请求失败时，可用“手动添加模型”填写模型 ID。
-- 最大输出、Temperature、默认思考强度和能力覆盖收在“生成参数与模型能力”中。新模型的最大输出按当前接口和精确模型 ID 预填目录中的实际输出上限，上限未知时默认填 32,768 Token。该规则只用于新配置的初始值，不修改已保存配置。“复制配置”保留这些参数并创建新的配置 ID。
+- 最大输出、Temperature、默认思考强度和能力覆盖收在“生成参数与模型能力”中。支持设置最大输出的连接，会按接口和精确模型 ID 为新模型预填目录中的输出上限，上限未知时默认填 32,768 Token。该规则只用于新配置的初始值，不修改已保存配置。“复制配置”保留这些参数并创建新的配置 ID。
 - 新会话默认模型、会话设置和新建实体中的模型选项也按连接分组，显示配置名称与实际模型 ID。
 
 会话只能选择全局模型配置，不提供自定义接口、Key、最大输出或 Temperature；思考强度遵循“模型设默认，会话按模型可选覆盖”规则，未覆盖时跟随该模型默认，切换模型不串用其他模型的覆盖；若后续修改了某模型的协议或参数导致该模型已有覆盖不再受支持，仍保留原设置并在输入区提示修正或恢复默认，不静默删改。新会话默认选择只在创建时使用，修改默认值不会切换已有会话。修改某个已引用模型配置影响后续运行，当前运行和旧快照不变。
 
-模型列表通过只读的 `ChatApi.connectionModels(connectionId)` 获取，不修改模型配置。主进程只使用已保存的连接和该连接的凭据。Anthropic 查询官方 `/v1/models`，OpenAI 兼容接口在已配置的地址下查询 `/models`。Google Gemini 使用 Google AI Studio API Key 查询官方 `/v1beta/models`，只列出声明支持 `generateContent` 的模型。界面使用去掉 `models/` 前缀的模型 ID。Anthropic 与 Gemini 模型列表均读取后续页。Vertex AI 的「查看内置模型」读取本地 Pi 目录，不联网或使用凭据，也不验证当前项目的权限。请求不跟随重定向，无鉴权连接不发送 Authorization。列表请求有 20 秒总时限和单页 2 MiB 响应限制，错误不透传服务响应正文。获取列表只在用户点击时发生，不自动导入参数或覆盖现有配置。
+模型列表通过只读的 `ChatApi.connectionModels(connectionId)` 获取，不修改模型配置。主进程只使用已保存的连接和该连接的凭据。Anthropic 查询官方 `/v1/models`，OpenAI 兼容接口在已配置的地址下查询 `/models`。Google Gemini 使用 Google AI Studio API Key 查询官方 `/v1beta/models`，只列出声明支持 `generateContent` 的模型。界面使用去掉 `models/` 前缀的模型 ID。Anthropic 与 Gemini 模型列表均读取后续页。Vertex AI 和 ChatGPT 订阅的「查看内置模型」读取本地 Pi 目录，不联网或使用凭据，也不验证项目或账户的权限。请求不跟随重定向，无鉴权连接不发送 Authorization。列表请求有 20 秒总时限和单页 2 MiB 响应限制，错误不透传服务响应正文。获取列表只在用户点击时发生，不自动导入参数或覆盖现有配置。
 
 连接 ID 是凭据归属依据。已有连接的服务类型与地址不能原地改写，需要新建连接，避免将旧 Key 发给新地址。OpenAI 兼容连接可以显式切换鉴权方式，无鉴权请求不读取 Key。Vertex AI 的鉴权方式和项目在连接保存后固定。ADC 连接的区域可修改，用于下一次运行，不改写历史请求。Express 不配置区域。ADC 由 Google SDK 在请求时解析，不写入应用的凭据库。请求代理可在已有连接上修改，从下一次运行或获取模型列表时生效。不代理 ADC 令牌请求，也不改变工具的网络设置。被模型引用的连接不能删除，请先调整关联的模型配置。
 
 删除会话正在使用的模型配置时，保存前会列出受影响的会话。请选择一个保留的模型配置，再点击「切换会话并保存」。删除和会话切换一起提交，只影响后续请求。正在运行的请求继续使用冻结的配置，历史记录保持不变。要删除新会话默认模型，先在同一页更换默认模型。
+
+### 使用 ChatGPT 订阅
+
+1. 在「全局设置 → 应用 → 模型配置」点击「添加连接」，将「接入方式」设为「ChatGPT 订阅」，然后点「保存并继续」。
+2. 在「连接与凭据」点击「登录 ChatGPT」，在系统浏览器里用自己的账户完成授权。回到应用，确认连接状态显示「已连接 ChatGPT」。
+3. 点击「查看内置模型」添加配置，或手动填写模型 ID。保存后，在会话里选择该模型并发送一条消息。内置目录来自 Pi，不验证当前账户是否有权使用某个模型。
+
+这个连接使用 Pi 的 ChatGPT 登录和 OpenAI Responses 接口，占用账户的 ChatGPT 订阅额度，不需要 API Key 或 Codex CLI。最大输出 Token 和 Temperature 由服务端决定，模型配置不发送这两个参数。若想把使用 API Key 的会话改用订阅，请在订阅连接下新建模型配置，再到会话里切换。
+
+同一会话的聊天请求使用稳定的提示词缓存键（`prompt_cache_key`），不请求延长缓存时间。是否命中由服务端决定，可在生成记录中查看接口上报的缓存读取量。
+
+授权回调使用本机 `127.0.0.1:1455`。端口被占用时，结束其他 Pi 或 Codex 客户端中的登录，再试一次。连接的「请求代理」只影响模型请求，不影响浏览器授权和令牌刷新。凭据按连接独立加密保存，应用自动刷新。若授权失效，可重新登录。「断开连接」删除本机凭据，保留模型配置和聊天记录，不会登出浏览器中的 ChatGPT。
 
 ### 上下文窗口自动识别
 

@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto'
 import { safeStorage } from 'electron'
 import type Database from 'better-sqlite3'
+import type { Credential, CredentialStore } from '@earendil-works/pi-ai'
+import { z } from 'zod'
 import { googleGeminiEndpoint, isKeyless, usesVertexAdc, vertexEndpoint, type ProviderSettings } from '@chatsupi/core/model'
 import type { ExecuteInput } from '@chatsupi/core/pi'
 import { connectionProvider, type GlobalConnection } from '@chatsupi/core/configuration'
@@ -16,17 +18,27 @@ function requireEncryption(): void {
   if (!safeStorage.isEncryptionAvailable()) throw new Error('系统凭据保护不可用，不允许明文保存或读取 Key')
 }
 
+const chatGptCredential = z.looseObject({
+  type: z.literal('oauth'), access: z.string().min(1), refresh: z.string().min(1), expires: z.number(), clientId: z.string().min(1),
+})
+
 export class Credentials {
+  private readonly oauthWrites = new Map<string, Promise<unknown>>()
   constructor(private readonly db: Database.Database) {}
   private read(provider: ProviderSettings, connectionId?: string): Buffer | null {
-    const row = this.db.prepare('SELECT encrypted FROM credentials WHERE id = ?').get(connectionId ? `connection:${connectionId}` : credentialId(provider)) as { encrypted: Buffer } | undefined
+    return this.readEncrypted(connectionId ? `connection:${connectionId}` : credentialId(provider))
+  }
+  private readEncrypted(id: string): Buffer | null {
+    const row = this.db.prepare('SELECT encrypted FROM credentials WHERE id = ?').get(id) as { encrypted: Buffer } | undefined
     return row ? row.encrypted : null
   }
   has(provider: ProviderSettings, connectionId?: string): boolean {
     // ADC 由 Google SDK 在请求时解析，应用不预读本机凭据文件。
+    if (provider.kind === 'chatgpt-subscription') return connectionId !== undefined && this.readEncrypted(`chatgpt:${connectionId}`) !== null
     return usesVertexAdc(provider) || this.read(provider, connectionId) !== null
   }
   save(provider: ProviderSettings, key: string, connectionId?: string): void {
+    if (provider.kind === 'chatgpt-subscription') throw new Error('请使用 ChatGPT 登录，不接受 API Key')
     const id = connectionId ? `connection:${connectionId}` : credentialId(provider)
     if (!key) { this.db.prepare('DELETE FROM credentials WHERE id=?').run(id); return }
     if (isKeyless(provider)) throw new Error('无鉴权接口不能同时保存 API Key')
@@ -35,6 +47,43 @@ export class Credentials {
     this.db.prepare('INSERT INTO credentials VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET encrypted = excluded.encrypted')
       .run(id, safeStorage.encryptString(key))
   }
+  chatGptStore(connectionId: string): CredentialStore {
+    const id = `chatgpt:${connectionId}`
+    const read = () => {
+      const encrypted = this.readEncrypted(id)
+      if (!encrypted) return undefined
+      requireEncryption()
+      return chatGptCredential.parse(JSON.parse(safeStorage.decryptString(encrypted)))
+    }
+    // 同一安装只启动一个主进程。刷新、登录提交和断开使用同一个连接写队列。
+    const enqueue = <T>(operation: () => Promise<T> | T, signal?: AbortSignal): Promise<T> => {
+      const prior = this.oauthWrites.get(id) ?? Promise.resolve()
+      const task = prior.catch(() => {}).then(() => { signal?.throwIfAborted(); return operation() })
+      this.oauthWrites.set(id, task)
+      const release = () => { if (this.oauthWrites.get(id) === task) this.oauthWrites.delete(id) }
+      void task.then(release, release)
+      return task
+    }
+    return {
+      read: async (_provider, options) => { options?.signal?.throwIfAborted(); return read() },
+      list: async (options) => {
+        options?.signal?.throwIfAborted()
+        return this.readEncrypted(id) ? [{ providerId: 'openai', type: 'oauth' }] : []
+      },
+      modify: (_provider, update, options) => enqueue(async (): Promise<Credential | undefined> => {
+        const current = read()
+        const next = await update(current)
+        if (next === undefined) return current
+        const credential = chatGptCredential.parse(next)
+        requireEncryption()
+        this.db.prepare('INSERT INTO credentials VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET encrypted = excluded.encrypted')
+          .run(id, safeStorage.encryptString(JSON.stringify(credential)))
+        return credential
+      }, options?.signal),
+      delete: (_provider, options) => enqueue(() => { this.db.prepare('DELETE FROM credentials WHERE id = ?').run(id) }, options?.signal),
+    }
+  }
+  async drainOAuthWrites(): Promise<void> { await Promise.allSettled(this.oauthWrites.values()) }
   hasSearch(provider: 'tavily' | 'exa'): boolean {
     return !!this.db.prepare('SELECT id FROM credentials WHERE id = ?').get(`search:${provider}`)
   }
@@ -60,7 +109,7 @@ export class Credentials {
       }
       for (const connection of connections) {
         const provider = connectionProvider(connection, 'credential')
-        if (isKeyless(provider) || this.has(provider, connection.id)) continue
+        if (provider.kind === 'chatgpt-subscription' || isKeyless(provider) || this.has(provider, connection.id)) continue
         const encrypted = this.read(provider)
         if (encrypted) this.save(provider, safeStorage.decryptString(encrypted), connection.id)
       }
@@ -68,6 +117,7 @@ export class Credentials {
     source.exec('DROP TABLE credentials')
   }
   requestOptions(provider: ProviderSettings, connectionId?: string): Pick<ExecuteInput['options'], 'apiKey' | 'headers'> {
+    if (provider.kind === 'chatgpt-subscription') throw new Error('请通过 ChatGPT 订阅连接发起请求')
     if (usesVertexAdc(provider)) return {}
     if (isKeyless(provider)) {
       // SDK 构造器要求非空 key，但真正的 HTTP 请求显式移除 Authorization。

@@ -76,11 +76,12 @@ describe('真实 pi-agent-core 单次执行契约', () => {
     expect(JSON.stringify(result)).not.toContain('SDK')
   })
 
-  it('供应商失败只把脱敏详情交给诊断回调，不修改执行结果', async () => {
+  it.each(['静态 Key', '请求时取得的令牌'])('供应商失败用%s脱敏诊断，不修改执行结果', async (credential) => {
     const onFailure = vi.fn()
     const errorMessage = '403 PERMISSION_DENIED: 连接 synthetic-private-key；Bearer token-from-adc；https://example.test?access_token=another-token；{"api_key":"echoed-key"}'
     const result = await executeOnce({ model: testModel, messages: inputMessages(), signal: new AbortController().signal,
-      options: { apiKey: 'synthetic-private-key' }, onText: vi.fn(), onFailure,
+      ...(credential === '静态 Key' ? { options: { apiKey: 'synthetic-private-key' } }
+        : { options: {}, diagnosticKey: () => 'synthetic-private-key' }), onText: vi.fn(), onFailure,
       streamFn: () => responseStream({ ...assistant('部分输出'), stopReason: 'error', rawStopReason: 'PERMISSION_DENIED', errorMessage }),
     })
     expect(result).toEqual({ status: 'failed', text: '部分输出', error: 'provider' })

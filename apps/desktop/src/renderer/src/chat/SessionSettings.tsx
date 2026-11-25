@@ -105,7 +105,7 @@ export function SessionSettings({ state, save, close }: { state: ChatState; save
         {missingCredential && <div className="settings-inline-alert" role="status">
           <div className="settings-inline-alert-copy">
             <AlertTriangle size={14} aria-hidden="true" />
-            <span>所选模型所属连接「{selectedConnection.name}」尚未配置 API Key，配置后才能发送请求。</span>
+            <span>所选模型所属连接「{selectedConnection.name}」{selectedConnection.kind === 'chatgpt-subscription' ? '尚未登录 ChatGPT，登录后才能发送请求。' : '尚未配置 API Key，配置后才能发送请求。'}</span>
           </div>
           <Button type="button" variant="secondary" className="settings-inline-alert-action" onClick={() => setManage({ page: 'models', showModelConnection: true, initialConnectionId: selectedConnection.id })}>去配置凭据</Button>
         </div>}

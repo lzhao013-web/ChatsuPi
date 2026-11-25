@@ -25,8 +25,8 @@ export function toPiMessages(messages: InputMessage[], model: Model<Api>): Messa
 export function requestFields(payload: unknown): string {
   const body = payload as Record<string, unknown>
   const input = Object.fromEntries([
-    'model', 'system', 'messages', 'max_tokens', 'max_completion_tokens', 'temperature', 'stream',
-    'thinking', 'output_config', 'reasoning_effort', 'reasoning', 'enable_thinking',
+    'model', 'system', 'messages', 'input', 'max_tokens', 'max_completion_tokens', 'max_output_tokens', 'temperature', 'stream',
+    'thinking', 'output_config', 'reasoning_effort', 'reasoning', 'enable_thinking', 'store', 'include', 'prompt_cache_key',
     'chat_template_kwargs', 'chat_template_args', 'thinking_budget', 'thinking_budget_tokens', 'thinking_token_budget',
     'tools', 'tool_choice', 'systemInstruction', 'contents', 'generationConfig', 'toolConfig', 'safetySettings',
   ].filter((key) => key in body).map((key) => [key, body[key]]))

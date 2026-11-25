@@ -5,6 +5,11 @@ const record = (value: unknown): value is Record<string, unknown> => typeof valu
 /** Pi 将未上报的缓存读取量归零。在协议边界只保留字段是否存在，不保存原始事件。 */
 export function reportedCacheRead(api: Api, chunk: unknown): boolean | undefined {
   if (!record(chunk)) return
+  if (api === 'openai-responses' && (chunk.type === 'response.completed' || chunk.type === 'response.incomplete')) {
+    if (!record(chunk.response) || !record(chunk.response.usage)) return
+    const details = chunk.response.usage.input_tokens_details
+    return record(details) && typeof details.cached_tokens === 'number'
+  }
   if (api === 'openai-completions') {
     const choice = Array.isArray(chunk.choices) ? chunk.choices[0] : undefined
     const usage = chunk.usage ?? (record(choice) ? choice.usage : undefined)

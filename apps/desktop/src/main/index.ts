@@ -15,6 +15,7 @@ import { ProbeStore } from './store'
 import { ProbeService } from './probe-service'
 import { catalog, initialConfig, logModelFailure, resolveProvider } from './provider'
 import { modelProxyFetch } from './model-proxy'
+import { ChatGptSubscription } from './chatgpt-subscription'
 import { ChatService } from '@chatsupi/core/chat'
 import { connectionProvider } from '@chatsupi/core/configuration'
 import { listConnectionModels, modelOutputLimits, resolveAutomaticThinkingCapability } from '@chatsupi/core/pi'
@@ -89,6 +90,7 @@ async function bootstrap(): Promise<void> {
   })
   window.setMenuBarVisibility(false)
   const credentials = store.credentials
+  const chatGpt = new ChatGptSubscription(credentials, join(electronState, 'chatgpt-device-id'))
   const registry = new ModuleRegistry()
   registerBuiltinModules(registry, { readKey: (provider) => credentials.searchKey(provider), hasKey: (provider) => credentials.hasSearch(provider) })
   const onFatal = (): void => {
@@ -109,12 +111,32 @@ async function bootstrap(): Promise<void> {
     credentials, validateModel: (settings) => { resolveProvider(settings) },
     prepare: (settings, connection) => {
       const { model, streamFn, reasoning } = resolveProvider(settings)
+      const transport = connection.proxyUrl ? modelProxyFetch(connection.proxyUrl) : undefined
+      if (connection.kind === 'chatgpt-subscription') {
+        if (!credentials.has(settings.provider, connection.id)) throw new Error('请先在全局模型配置中登录 ChatGPT 订阅连接')
+        let accessToken: string | undefined
+        return {
+          model,
+          streamFn: async (m, context, options) => {
+            const token = await chatGpt.accessToken(connection.id, options?.signal)
+            options?.signal?.throwIfAborted()
+            accessToken = token
+            return streamFn(m, context, { ...options, apiKey: token })
+          },
+          onFailure: (diagnostic) => logModelFailure(settings.provider, diagnostic, !!transport),
+          diagnosticKey: () => accessToken,
+          options: {
+            fetch: (input, init) => (transport ?? fetch)(input, { ...init, redirect: 'error' }),
+            ...(reasoning === undefined ? {} : { reasoning }),
+          },
+        }
+      }
       return {
         model, streamFn,
         onFailure: (diagnostic) => logModelFailure(settings.provider, diagnostic, !!connection.proxyUrl),
         options: {
-          ...credentials.requestOptions(settings.provider, connection.id), maxTokens: settings.maxTokens,
-          ...(connection.proxyUrl ? { fetch: modelProxyFetch(connection.proxyUrl) } : {}),
+          ...credentials.requestOptions(settings.provider, connection.id), maxTokens: settings.maxTokens ?? undefined,
+          ...(transport ? { fetch: transport } : {}),
           ...(settings.temperature === null ? {} : { temperature: settings.temperature }),
           ...(reasoning === undefined ? {} : { reasoning }),
         },
@@ -160,7 +182,7 @@ async function bootstrap(): Promise<void> {
     const id = connectionModelsSchema.parse(input)
     const connection = store.configs.global().connections.find((item) => item.id === id)
     if (!connection) throw new Error('全局连接不存在，请先保存连接')
-    if (connection.kind === 'google-vertex') return listConnectionModels(connection, {})
+    if (connection.kind === 'google-vertex' || connection.kind === 'chatgpt-subscription') return listConnectionModels(connection, {})
     const auth = credentials.requestOptions(connectionProvider(connection, 'models'), id)
     return listConnectionModels(connection, {
       ...auth, ...(connection.proxyUrl ? { fetch: modelProxyFetch(connection.proxyUrl) } : {}),
@@ -220,10 +242,21 @@ async function bootstrap(): Promise<void> {
     const parsed = chatCommandSchema.safeParse(input, { error: zhCN().localeError })
     if (!parsed.success) throw invalidParameters('命令参数不合法', parsed.error.issues, '命令')
     const command = parsed.data
+    if (command.type === 'connection.chatgpt') {
+      const { connectionId, action } = command
+      if (!store.configs.global().connections.some((connection) => connection.id === connectionId && connection.kind === 'chatgpt-subscription')) {
+        throw new Error('请先保存 ChatGPT 订阅连接')
+      }
+      if (action === 'cancel') { chatGpt.cancel(connectionId); return { kind: 'done' } }
+      const operation = action === 'login' ? chatGpt.login(connectionId) : chatGpt.disconnect(connectionId)
+      return operation.then(() => ({ kind: 'done' }))
+    }
     if (command.type === 'entity.save') command.instances = command.instances.map(migrateContextText)
     if (command.type === 'preset.save') command.content.modules = command.content.modules.map(migrateContextText)
     const appearance = command.type === 'global.save' ? command.config.appearance : command.type === 'entity.save' ? command.appearance : undefined
     for (const id of appearanceImageIds(appearance)) images.assertExists(id)
+    const removedSubscriptions = command.type === 'global.save' ? store.configs.global().connections.filter((connection) =>
+      connection.kind === 'chatgpt-subscription' && !command.config.connections.some(({ id }) => id === connection.id)) : []
     const result = chat.command(command)
     if (command.type === 'global.save') {
       const syncTheme = () => {
@@ -233,6 +266,7 @@ async function bootstrap(): Promise<void> {
       }
       if (result instanceof Promise) return result.then((value) => { syncTheme(); return value })
       syncTheme()
+      if (removedSubscriptions.length) return Promise.all(removedSubscriptions.map(({ id }) => chatGpt.disconnect(id))).then(() => result)
     }
     return result
   })
@@ -275,7 +309,7 @@ async function bootstrap(): Promise<void> {
     if (quitting) return
     event.preventDefault()
     quitting = true
-    void Promise.all([service?.shutdown(), chat.shutdown()]).then(() => { probeStore?.close(); store.close(); app.quit() }).catch(() => {
+    void Promise.all([service?.shutdown(), chat.shutdown(), chatGpt.shutdown()]).then(() => credentials.drainOAuthWrites()).then(() => { probeStore?.close(); store.close(); app.quit() }).catch(() => {
       reportFatal('ChatsuPi 退出错误', '未能正常提交运行终态，下次启动将检查未完成运行。')
       app.exit(1)
     })

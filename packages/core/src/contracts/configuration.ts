@@ -12,7 +12,7 @@ const proxyUrl = z.string().trim().max(2048).refine((value) => {
     && !url.username && !url.password && url.pathname === '/' && !url.search && !url.hash
 }, '代理地址须为不含认证信息、路径、查询参数或片段的 HTTP(S) 地址')
 export const globalConnectionSchema = z.object({
-  id, name, kind: z.enum(['anthropic', 'openai-compatible', 'google-gemini', 'google-vertex']), baseUrl: z.string().optional(), vertex: vertexConnectionSchema.optional(),
+  id, name, kind: z.enum(['anthropic', 'openai-compatible', 'google-gemini', 'google-vertex', 'chatgpt-subscription']), baseUrl: z.string().optional(), vertex: vertexConnectionSchema.optional(),
   authMode: z.enum(['api-key', 'none']).optional(), allowInsecureHttp: z.boolean().optional(), proxyUrl: proxyUrl.optional(),
 }).strict().superRefine((value, ctx) => {
   if ((value.kind === 'google-vertex') !== (value.vertex !== undefined)) {

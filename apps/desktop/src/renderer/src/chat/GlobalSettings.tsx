@@ -36,6 +36,7 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
   const [keys, setKeys] = useState<Record<string, string>>({})
   const changeKey = (id: string, key: string) => setKeys((current) => ({ ...current, [id]: key }))
   const [moduleDirty, setModuleDirty] = useState(false)
+  const [chatGptLogin, setChatGptLogin] = useState<string | null>(null)
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('')
   const modulePages = state.modules.flatMap((module) => module.globalSettings ? [{ id: `module:${module.moduleId}` as const, ...module.globalSettings }] : [])
   const current = [...applicationPages, ...modulePages].find((item) => item.id === page)!
@@ -88,6 +89,15 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
     setBusy(true); setError(''); setNotice('')
     try { await action(); setNotice(success) } catch (cause) { setError(cause instanceof Error ? cause.message : '操作失败') } finally { setBusy(false) }
   }
+  const loginChatGpt = (connectionId: string) => {
+    setChatGptLogin(connectionId)
+    void act(() => save({ type: 'connection.chatgpt', connectionId, action: 'login' }), 'ChatGPT 已连接')
+      .finally(() => setChatGptLogin(null))
+  }
+  const cancelChatGpt = () => {
+    if (chatGptLogin) void window.chatsupiChat.command({ type: 'connection.chatgpt', connectionId: chatGptLogin, action: 'cancel' })
+      .catch(() => setError('无法取消登录，请等待授权窗口超时'))
+  }
   const submit = (closeAfter = true) => {
     const field = firstInvalidBudgetField(config.runBudget)
     if (field) {
@@ -108,7 +118,7 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
       await save({ type: 'global.save', config, ...(modelReassignment ? { modelReassignment } : {}) })
       modelOutputs.markSaved()
       setConfig({ ...config, revision: config.revision + 1 })
-      for (const connection of config.connections) if (keys[connection.id]?.trim() && connection.authMode !== 'none' && connection.vertex?.mode !== 'adc') {
+      for (const connection of config.connections) if (keys[connection.id]?.trim() && connection.kind !== 'chatgpt-subscription' && connection.authMode !== 'none' && connection.vertex?.mode !== 'adc') {
         try { await save({ type: 'connection.key', connectionId: connection.id, key: keys[connection.id].trim() }) }
         catch (cause) { throw new Error(`全局设置已保存，但“${connection.name}”的凭据未保存：${cause instanceof Error ? cause.message : '保存凭据失败'}`) }
         changeKey(connection.id, '')
@@ -140,7 +150,7 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
         {notice && <p role="status" className="settings-notice settings-feedback">{notice}</p>}
         <div className="settings-content" key={page}>
           {page === 'models' && <>
-            <ProviderModels state={state} config={config} outputs={modelOutputs} keys={keys} changeKey={changeKey} save={save} act={act} showConnection={showModelConnection} initialConnectionId={initialConnectionId} />
+            <ProviderModels state={state} config={config} outputs={modelOutputs} keys={keys} changeKey={changeKey} save={save} act={act} loginChatGpt={loginChatGpt} showConnection={showModelConnection} initialConnectionId={initialConnectionId} />
             <p className="hint">默认选择只用于新会话。修改已引用的模型会影响后续请求，不改写历史消息和请求快照。删除会话正在使用的模型时，需要为受影响的会话选择替代模型。</p>
           </>}
           {page === 'chat' && <>
@@ -261,6 +271,11 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
       </fieldset>
     </div>
   </Dialog>
+  {chatGptLogin && <Dialog title="登录 ChatGPT" className="context-compact-dialog" onClose={cancelChatGpt} footer={<div className="app-dialog-actions">
+    <Button type="button" variant="secondary" onClick={cancelChatGpt}>取消登录</Button>
+  </div>}>
+    <p className="settings-description">请在系统浏览器中完成授权。授权完成后，这里会自动更新连接状态。</p>
+  </Dialog>}
   {modelRemoval && <Dialog title="为受影响的会话选择替代模型" className="context-compact-dialog" onClose={() => setModelRemoval(null)} footer={<div className="app-dialog-actions">
     <Button type="button" variant="secondary" onClick={() => setModelRemoval(null)}>取消</Button>
     <Button type="button" disabled={!config.models.some((model) => model.id === replacementModelId)} onClick={() => {

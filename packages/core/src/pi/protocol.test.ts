@@ -137,7 +137,7 @@ describe('真实协议序列化', () => {
       await executeOnce({
         model, streamFn, messages: inputMessages(), signal: new AbortController().signal, onText: () => {},
         options: {
-          apiKey: 'test-not-real', maxTokens: settings.maxTokens,
+          apiKey: 'test-not-real', maxTokens: settings.maxTokens ?? undefined,
           ...(settings.temperature === null ? {} : { temperature: settings.temperature }),
           ...(reasoning === undefined ? {} : { reasoning }),
           onPayload: (payload) => { capturedSnapshot = requestFields(payload); return undefined },

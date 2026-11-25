@@ -8,6 +8,7 @@ type OutputTarget = Pick<GlobalModelProfile, 'connectionId' | 'modelId' | 'capab
 
 function outputLimit(limits: ModelOutputLimits, model: OutputTarget, connections: GlobalConfiguration['connections']) {
   const connection = connections.find((item) => item.id === model.connectionId)!
+  if (connection.kind === 'chatgpt-subscription') return null
   return model.capabilities?.maxOutputTokens ?? modelOutputLimit(limits, connectionProvider(connection, model.modelId))
 }
 
@@ -23,8 +24,11 @@ export function useModelOutputDefaults(config: GlobalConfiguration, setConfig: (
   }
 
   const apply = (next: GlobalConfiguration, ids: Set<string>, limits: ModelOutputLimits) => {
-    setConfig({ ...next, models: next.models.map((model) => ids.has(model.id)
-      ? { ...model, maxTokens: outputLimit(limits, model, next.connections) ?? unknownModelOutputTokens } : model) })
+    setConfig({ ...next, models: next.models.map((model) => {
+      if (!ids.has(model.id)) return model
+      const limit = outputLimit(limits, model, next.connections)
+      return { ...model, maxTokens: limit === undefined ? unknownModelOutputTokens : limit }
+    }) })
   }
   return {
     change: (next: GlobalConfiguration) => catalog ? apply(next, automatic, catalog) : setConfig(next),

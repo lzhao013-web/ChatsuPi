@@ -26,6 +26,10 @@ const effortOnlyMap: ThinkingLevelMap = {
   minimal: 'minimal', low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max',
 }
 const models = getBuiltinProviders().flatMap(getBuiltinModels)
+export const chatGptEndpoint = 'https://api.openai.com/v1'
+const chatGptModels = getBuiltinModels('openai').filter((model): model is Model<'openai-responses'> => model.api === 'openai-responses')
+export const chatGptModel = (id: string) => chatGptModels.find((model) => model.id === id)
+export const chatGptModelCatalog = chatGptModels.map(({ id, name }) => ({ id, name }))
 const geminiModels = getBuiltinModels('google').filter((model): model is Model<'google-generative-ai'> => model.api === 'google-generative-ai')
 const vertexModels = getBuiltinModels('google-vertex').filter((model): model is Model<'google-vertex'> => model.api === 'google-vertex')
 export const googleGeminiModel = (id: string) => geminiModels.find((model) => model.id === id)
@@ -88,6 +92,7 @@ function endpointProviders(provider: ProviderSettings): Set<string> {
   if (provider.kind === 'anthropic') return new Set(['anthropic'])
   if (provider.kind === 'google-gemini') return new Set(['google'])
   if (provider.kind === 'google-vertex') return new Set(['google-vertex'])
+  if (provider.kind === 'chatgpt-subscription') return new Set(['openai'])
   const url = new URL(provider.baseUrl)
   const configuredPath = path(url)
   let best = -1
@@ -235,6 +240,11 @@ function fromCompatibleCatalog(entry: Model<Api>): ResolvedThinking {
 
 export function resolveThinkingCatalog(settings: Pick<ModelSettings, 'provider' | 'capabilities'>): ResolvedThinking {
   if (settings.capabilities?.thinkingControl !== undefined) return resolveManualThinking(settings.capabilities.thinkingControl)
+  if (settings.provider.kind === 'chatgpt-subscription') {
+    const model = chatGptModel(settings.provider.modelId)
+    const levels = model?.reasoning ? getSupportedThinkingLevels(model) : []
+    return { info: { supported: levels.length > 0, mode: levels.length ? 'levels' : 'none', levels, protocol: 'openai', source: model ? 'pi-endpoint' : 'custom' } }
+  }
   if (settings.provider.kind === 'google-gemini' || settings.provider.kind === 'google-vertex') {
     const known = settings.provider.kind === 'google-vertex' ? googleVertexModel(settings.provider.modelId) : googleGeminiModel(settings.provider.modelId)
     if (!known?.reasoning) return { info: { supported: false, mode: 'none', levels: [], protocol: 'none', source: known ? 'pi-endpoint' : 'custom' } }

@@ -22,7 +22,7 @@ import { resolveTools, RunTools } from './tools'
 import { resolveRegexRules } from '../regex/rules'
 import { resolveSessionSettings, type GlobalConnection } from '../contracts/configuration'
 
-export type PrepareModel = (settings: ModelSettings, connection: GlobalConnection) => Pick<ExecuteInput, 'model' | 'streamFn' | 'options' | 'onFailure'>
+export type PrepareModel = (settings: ModelSettings, connection: GlobalConnection) => Pick<ExecuteInput, 'model' | 'streamFn' | 'options' | 'onFailure' | 'diagnosticKey'>
 const failures = {
   provider: '供应商返回错误，请检查模型、输入形态、容量或接口设置。未自动重试。',
   execution: '执行失败，请检查网络和接入配置。未自动重试。',
@@ -139,6 +139,7 @@ export class RunService {
         let carrierResponse: OutputCarrierResponse | undefined
         const result = await executeOnce({
           ...prepared, messages, signal: controller.signal, budget: global.runBudget,
+          ...(resolved.connection.kind === 'chatgpt-subscription' ? { promptCacheSessionId: session.id } : {}),
           tools: runTools.tools(), beforeToolCall: runTools.beforeToolCall,
           ...(compiled.outputCarrier ? { outputCarrier: { tool: compiled.outputCarrier.tool, onResponse: (response: OutputCarrierResponse) => { carrierResponse = response } } } : {}),
           onEvent: async (event, requestDurationMs) => {
@@ -215,7 +216,8 @@ export class RunService {
             group.enabled = group.messages.every((message) => message.role !== 'toolResult' || !message.isError)
             toolStore.saveGroup(session.id, group)
           }
-          this.store.finishRun(runId, result.status, savedRunText, result.status === 'failed' ? result.error === 'limit' ? formatRunLimit(result.limit) : failures[result.error] : null, answerId)
+          this.store.finishRun(runId, result.status, savedRunText, result.status === 'failed' ? result.error === 'limit' ? formatRunLimit(result.limit)
+            : result.error === 'output-limit' && resolved.model.maxTokens === null ? '模型达到服务端的输出长度上限。可缩短请求内容后重试。' : failures[result.error] : null, answerId)
         })
         this.active.delete(session.id)
         if (finishNotice) this.emit({ type: 'memory.notice', sessionId: session.id, message: finishNotice })
