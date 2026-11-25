@@ -80,6 +80,11 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
   const choose = (id: string) => { setSelected(id); setCatalog(null); setChecked([]); setQuery(''); setModelFilter(''); setBatchOutput(unknownModelOutputTokens) }
   const updateConnection = (changes: Partial<GlobalConnection>) => change({ ...config, connections: config.connections.map((item) => item.id === selected ? { ...item, ...changes } : item) })
   const updateModel = (id: string, changes: Partial<GlobalModelProfile>) => change({ ...config, models: config.models.map((model) => model.id === id ? { ...model, ...changes } : model) })
+  const removeModel = (id: string) => change({
+    ...config,
+    models: config.models.filter((item) => item.id !== id),
+    ...(config.modelPicker && { modelPicker: config.modelPicker.filter((item) => item.modelProfileId !== id) }),
+  })
   const addModels = (items: AvailableModel[], unknownTokens?: number) => act(async () => {
     await outputs.addModels(items, selected, unknownTokens)
     setChecked([])
@@ -286,7 +291,7 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
           <div className="model-profile-actions">
             {config.defaultModelProfileId === model.id && <span className="settings-status-pill is-accent">新会话默认</span>}
             <button type="button" className="text-button" onClick={() => change({ ...config, models: [...config.models, { ...structuredClone(model), id: crypto.randomUUID(), name: `${model.name.slice(0, 115)} 副本` }] })}><Copy size={12} aria-hidden="true" />复制配置</button>
-            <button type="button" className="text-button danger-button" disabled={config.defaultModelProfileId === model.id} onClick={() => change({ ...config, models: config.models.filter((item) => item.id !== model.id) })}><Trash2 size={12} aria-hidden="true" />删除模型配置</button>
+            <button type="button" className="text-button danger-button" disabled={config.defaultModelProfileId === model.id} onClick={() => removeModel(model.id)}><Trash2 size={12} aria-hidden="true" />删除模型配置</button>
           </div>
         </section>})}</div>
         {models.length > 0 && visibleModels.length === 0 && <p className="hint py-3">没有匹配的模型配置。<button type="button" className="text-button ml-1" onClick={() => setModelFilter('')}>清空筛选</button></p>}

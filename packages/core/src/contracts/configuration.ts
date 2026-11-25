@@ -52,9 +52,16 @@ export const globalConfigurationSchema = z.object({
   defaultModelProfileId: id, defaultUserPersonaId: id.nullable(), runBudget: runBudgetSchema.optional(), appearance: globalAppearanceSchema.optional(),
   connections: z.array(globalConnectionSchema).min(1), models: z.array(globalModelProfileSchema).min(1), personas: z.array(globalUserPersonaSchema),
   worldBooks: z.array(worldBookSchema).optional(),
+  modelPicker: z.array(z.object({ modelProfileId: id, folded: z.literal(true).optional() }).strict()).optional(),
 }).strict().superRefine((value, ctx) => {
   for (const items of [value.connections, value.models, value.personas, value.worldBooks ?? []]) if (new Set(items.map((item) => item.id)).size !== items.length) ctx.addIssue({ code: 'custom', message: '全局资源 ID 重复' })
-  if (!value.models.some((model) => model.id === value.defaultModelProfileId)) ctx.addIssue({ code: 'custom', message: '默认模型配置不存在' })
+  const modelIds = new Set(value.models.map((model) => model.id))
+  if (!modelIds.has(value.defaultModelProfileId)) ctx.addIssue({ code: 'custom', message: '默认模型配置不存在' })
+  const pickerIds = new Set<string>()
+  for (const { modelProfileId } of value.modelPicker ?? []) {
+    if (!modelIds.has(modelProfileId) || pickerIds.has(modelProfileId)) ctx.addIssue({ code: 'custom', path: ['modelPicker'], message: '快捷列表引用了不存在或重复的模型配置' })
+    pickerIds.add(modelProfileId)
+  }
   if (value.defaultUserPersonaId !== null && !value.personas.some((persona) => persona.id === value.defaultUserPersonaId)) ctx.addIssue({ code: 'custom', message: '默认用户人设不存在' })
   for (const model of value.models) if (!value.connections.some((connection) => connection.id === model.connectionId)) ctx.addIssue({ code: 'custom', message: `模型 ${model.name} 引用的连接不存在` })
 })

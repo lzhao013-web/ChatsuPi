@@ -40,6 +40,32 @@
 .settings-inline-search > svg { position: absolute; inset-inline-start: 10px; top: 50%; transform: translateY(-50%); color: var(--muted-foreground); pointer-events: none; }
 .settings-inline-search > input[type='search'] { padding: 6px 10px 6px 28px; border-color: var(--border); border-radius: 9px; font-size: 13px; background: var(--surface); }
 
+/* ── 模型配置视图与快捷列表 ── */
+.model-settings-views { display: inline-flex; align-self: flex-start; gap: 2px; padding: 3px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface-muted); }
+.model-settings-views > button { min-height: 32px; padding: 4px 12px; border-radius: 6px; color: var(--muted-foreground); font-size: 13px; }
+.model-settings-views > button:hover { color: var(--foreground); }
+.model-settings-views > button[aria-pressed='true'] { background: var(--surface); color: var(--foreground); box-shadow: 0 1px 3px rgb(var(--shadow-rgb) / .08); font-weight: 600; }
+.model-settings-views > button:focus-visible { outline: 2px solid var(--primary); }
+.model-settings-connections:not([hidden]) { display: grid; gap: 24px; }
+.model-shortcut-list { margin-top: 14px; }
+.model-shortcut-heading { padding: 8px 10px; background: var(--surface-muted); border-radius: 7px; }
+.model-shortcut-heading:not(:first-child) { margin-top: 14px; }
+.model-shortcut-heading h4 { font-size: 13px; font-weight: 600; }
+.model-shortcut-heading h4 > span { margin-inline-start: 4px; color: var(--muted-foreground); font-weight: 400; font-variant-numeric: tabular-nums; }
+.model-shortcut-list > .hint { padding: 8px 10px; }
+.model-shortcut-row { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; min-height: 52px; padding: 7px 10px; border-bottom: 1px solid var(--border); }
+.model-shortcut-name { min-width: 0; overflow-wrap: anywhere; }
+.model-shortcut-name > strong, .model-shortcut-name > small { display: block; }
+.model-shortcut-name > strong { font-size: 13px; font-weight: 600; }
+.model-shortcut-name > small { color: var(--muted-foreground); font-size: 12px; }
+.model-shortcut-actions { display: flex; flex: none; align-items: center; gap: 4px; }
+.model-shortcut-actions > label { margin-inline-end: 8px; font-size: 12px; cursor: pointer; }
+.model-shortcut-actions > button[aria-disabled='true'] { opacity: .45; background: transparent; cursor: default; }
+@media (max-width: 480px) {
+  .model-shortcut-row { flex-wrap: wrap; }
+  .model-shortcut-name { flex: 1 1 130px; }
+}
+
 /* ── 模型提供方与模型参数摘要 ── */
 .provider-navigation-list { max-height: 360px; overflow-y: auto; }
 .provider-connection > summary.provider-connection-summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; list-style: none; cursor: pointer; }

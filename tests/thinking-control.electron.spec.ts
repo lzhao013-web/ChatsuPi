@@ -56,15 +56,15 @@ test.afterEach(async () => {
 
 test('全局配置 llama.cpp Chat Template 思考协议，输入框合并入口切换并记录快照且重启保留', async () => {
   // 自定义兼容模型默认态底栏不显示“默认”，点开弹窗可见档位；切换档位再选回“默认”后档位依然保留且不附带思考字段
-  const plainTrigger = page.getByRole('button', { name: '切换模型：local-qwen', exact: true })
-  await expect(plainTrigger).toHaveText('local-qwen')
+  const plainTrigger = page.getByRole('button', { name: '切换模型：测试模型', exact: true })
+  await expect(plainTrigger).toHaveText('测试模型')
   await plainTrigger.click()
   const customThinking = page.getByRole('group', { name: '选择会话思考强度', exact: true })
   await expect(customThinking.getByRole('button', { name: '默认', exact: true })).toHaveAttribute('aria-current', 'true')
   await customThinking.getByRole('button', { name: '高', exact: true }).click()
-  await expect(page.getByRole('button', { name: '切换模型：local-qwen，思考强度：高', exact: true })).toHaveText('local-qwen·高')
+  await expect(page.getByRole('button', { name: '切换模型：测试模型，思考强度：高', exact: true })).toHaveText('测试模型·高')
   await customThinking.getByRole('button', { name: '默认', exact: true }).click()
-  await expect(plainTrigger).toHaveText('local-qwen')
+  await expect(plainTrigger).toHaveText('测试模型')
   await expect(customThinking.getByRole('button', { name: '高', exact: true })).toBeVisible()
   await page.keyboard.press('Escape')
   await page.getByRole('button', { name: '生成回复', exact: true }).click(); await idle()
@@ -83,8 +83,8 @@ test('全局配置 llama.cpp Chat Template 思考协议，输入框合并入口�
   await settings.getByRole('button', { name: '保存全局设置', exact: true }).click()
   await expect(settings).toHaveCount(0)
 
-  const trigger = page.getByRole('button', { name: '切换模型：local-qwen，思考强度：开', exact: true })
-  await expect(trigger).toHaveText('local-qwen·开')
+  const trigger = page.getByRole('button', { name: '切换模型：测试模型，思考强度：开', exact: true })
+  await expect(trigger).toHaveText('测试模型·开')
   await page.getByRole('button', { name: '生成回复', exact: true }).click(); await idle()
   const chatBodies = () => payloads.filter((body) => !JSON.stringify(body.messages).includes('生成简短标题'))
   expect(chatBodies().at(-1)!.chat_template_kwargs).toEqual({ enable_thinking: true, preserve_thinking: true })
@@ -100,15 +100,15 @@ test('全局配置 llama.cpp Chat Template 思考协议，输入框合并入口�
   await expect(modelPicker).toBeVisible()
   await expect(thinkingGroup.locator('.composer-thinking-thumb')).toHaveAttribute('data-visible', 'true')
   await expect(page.getByLabel('输入消息', { exact: true })).toHaveValue('保留这份思考草稿')
-  const offTrigger = page.getByRole('button', { name: '切换模型：local-qwen，思考强度：关', exact: true })
-  await expect(offTrigger).toHaveText('local-qwen·关')
+  const offTrigger = page.getByRole('button', { name: '切换模型：测试模型，思考强度：关', exact: true })
+  await expect(offTrigger).toHaveText('测试模型·关')
   await page.getByRole('button', { name: '发送', exact: true }).click(); await idle()
   expect(chatBodies().at(-1)!.chat_template_kwargs).toEqual({ enable_thinking: false, preserve_thinking: true })
 
   // 切换为跟随服务端默认（auto），按钮不显示“默认”后缀，且不发思考字段
   await offTrigger.click()
   await thinkingGroup.getByRole('button', { name: '服务端默认', exact: true }).click()
-  await expect(page.getByRole('button', { name: '切换模型：local-qwen', exact: true })).toHaveText('local-qwen')
+  await expect(page.getByRole('button', { name: '切换模型：测试模型', exact: true })).toHaveText('测试模型')
   await page.getByRole('button', { name: '生成回复', exact: true }).click(); await idle()
   expect(chatBodies().at(-1)!.chat_template_kwargs).toBeUndefined()
 
@@ -117,8 +117,8 @@ test('全局配置 llama.cpp Chat Template 思考协议，输入框合并入口�
   const restored = await load()
   expect(restored.session!.settings.thinkingLevels).toEqual({ [restored.session!.settings.modelProfileId]: 'auto' })
   expect(restored.sessionThinking).toMatchObject({ modelDefault: 'high', sessionOverride: 'auto', effective: null })
-  const restoredTrigger = page.getByRole('button', { name: '切换模型：local-qwen', exact: true })
-  await expect(restoredTrigger).toHaveText('local-qwen')
+  const restoredTrigger = page.getByRole('button', { name: '切换模型：测试模型', exact: true })
+  await expect(restoredTrigger).toHaveText('测试模型')
   await restoredTrigger.click()
   await expect(page.getByRole('group', { name: '选择会话思考强度', exact: true }).getByRole('button', { name: '服务端默认', exact: true })).toHaveAttribute('aria-current', 'true')
 })
@@ -214,8 +214,8 @@ test('分档覆盖按模型记忆、标题隔离思考、协议变更冲突提�
   await thinkingSelect.selectOption('low')
   await sessionDialog.getByRole('button', { name: '保存会话设置', exact: true }).click()
   await expect(sessionDialog).toHaveCount(0)
-  const lowTrigger = page.getByRole('button', { name: '切换模型：local-qwen，思考强度：低', exact: true })
-  await expect(lowTrigger).toHaveText('local-qwen·低')
+  const lowTrigger = page.getByRole('button', { name: '切换模型：分档模型，思考强度：低', exact: true })
+  await expect(lowTrigger).toHaveText('分档模型·低')
 
   // 480px 窄屏下模型与思考合并入口及发送按钮无横向溢出
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(480, 640))
@@ -235,8 +235,8 @@ test('分档覆盖按模型记忆、标题隔离思考、协议变更冲突提�
   const xhighButton = thinkingGroup.getByRole('button', { name: '极高', exact: true })
   await xhighButton.click()
   await expect(thumb).toHaveAttribute('data-animated', 'true')
-  const xhighTrigger = page.getByRole('button', { name: '切换模型：local-qwen，思考强度：极高', exact: true })
-  await expect(xhighTrigger).toHaveText('local-qwen·极高')
+  const xhighTrigger = page.getByRole('button', { name: '切换模型：分档模型，思考强度：极高', exact: true })
+  await expect(xhighTrigger).toHaveText('分档模型·极高')
   await expect.poll(async () => {
     const [thumbBox, btnBox] = await Promise.all([thumb.boundingBox(), xhighButton.boundingBox()])
     return !!thumbBox && !!btnBox && Math.abs(thumbBox.x - btnBox.x) < 1 && Math.abs(thumbBox.width - btnBox.width) < 1
@@ -258,8 +258,8 @@ test('分档覆盖按模型记忆、标题隔离思考、协议变更冲突提�
   await xhighTrigger.click()
   await modelPicker.getByRole('button', { name: /plain-model/ }).click()
   await expect(modelPicker).toBeVisible()
-  const plainTrigger = page.getByRole('button', { name: '切换模型：plain-model', exact: true })
-  await expect(plainTrigger).toHaveText('plain-model')
+  const plainTrigger = page.getByRole('button', { name: '切换模型：纯文本模型', exact: true })
+  await expect(plainTrigger).toHaveText('纯文本模型')
   await expect(page.getByRole('button', { name: '思考设置冲突', exact: true })).toHaveCount(0)
   await expect(page.getByRole('group', { name: '选择会话思考强度', exact: true })).toHaveCount(0)
   await expect(page.getByRole('button', { name: '生成回复', exact: true })).toBeEnabled()
@@ -267,7 +267,7 @@ test('分档覆盖按模型记忆、标题隔离思考、协议变更冲突提�
   expect((await load()).session!.settings.thinkingLevels).toEqual({ [base.id]: 'xhigh' })
 
   await modelPicker.getByRole('button', { name: /local-qwen/ }).click()
-  await expect(xhighTrigger).toHaveText('local-qwen·极高')
+  await expect(xhighTrigger).toHaveText('分档模型·极高')
   await page.keyboard.press('Escape')
   await expect.poll(async () => (await load()).session!.settings.modelProfileId).toBe(base.id)
 
@@ -277,7 +277,7 @@ test('分档覆盖按模型记忆、标题隔离思考、协议变更冲突提�
   updatedBase.thinkingLevel = undefined; updatedBase.capabilities = { thinkingControl: 'none' }
   await command({ type: 'global.save', config: latestConfig })
   await page.reload(); await openSession(page, '思考强度验收标题')
-  await expect(page.getByRole('button', { name: '切换模型：local-qwen，思考强度：冲突', exact: true })).toHaveText('local-qwen·冲突')
+  await expect(page.getByRole('button', { name: '切换模型：分档模型，思考强度：冲突', exact: true })).toHaveText('分档模型·冲突')
   const blocked = page.getByRole('button', { name: '思考设置冲突', exact: true })
   await expect(blocked).toBeVisible()
   await expect(page.getByRole('button', { name: '生成回复', exact: true })).toBeDisabled()
@@ -288,8 +288,8 @@ test('分档覆盖按模型记忆、标题隔离思考、协议变更冲突提�
   await expect(notice).toContainText('不支持思考控制')
   await notice.getByRole('button', { name: '恢复跟随模型默认', exact: true }).click()
   await expect(blocked).toHaveCount(0)
-  const resetTrigger = page.getByRole('button', { name: '切换模型：local-qwen', exact: true })
-  await expect(resetTrigger).toHaveText('local-qwen')
+  const resetTrigger = page.getByRole('button', { name: '切换模型：分档模型', exact: true })
+  await expect(resetTrigger).toHaveText('分档模型')
   await expect(page.getByRole('button', { name: '生成回复', exact: true })).toBeEnabled()
   await expect.poll(async () => (await load()).session!.settings.thinkingLevels).toBeUndefined()
   await resetTrigger.click()

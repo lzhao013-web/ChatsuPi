@@ -30,6 +30,16 @@ describe('全局资源与会话引用契约', () => {
       .toMatchObject({ notifyReplyCompleted: false, notifyToolApproval: false })
     expect(globalConfigurationSchema.safeParse({ ...global, chatPreferences: { sendShortcut: 'shift-enter' } }).success).toBe(false)
   })
+  it('快捷列表允许使用部分模型 ID 排序和折叠，拒绝重复或不存在的引用', () => {
+    const { global, settings: { modelProfileId } } = fixture()
+    const secondId = randomUUID()
+    global.models.push({ ...global.models[0], id: secondId })
+    expect(global.modelPicker).toBeUndefined()
+    const modelPicker = [{ modelProfileId: secondId, folded: true }]
+    expect(globalConfigurationSchema.parse({ ...global, modelPicker }).modelPicker).toEqual(modelPicker)
+    expect(globalConfigurationSchema.safeParse({ ...global, modelPicker: [{ modelProfileId }, { modelProfileId }] }).success).toBe(false)
+    expect(globalConfigurationSchema.safeParse({ ...global, modelPicker: [{ modelProfileId: randomUUID() }] }).success).toBe(false)
+  })
   it('旧全局配置缺省预算即不限制，支持独立设置和清空预算', () => {
     const { global } = fixture()
     expect(globalConfigurationSchema.parse(global)).not.toHaveProperty('runBudget')

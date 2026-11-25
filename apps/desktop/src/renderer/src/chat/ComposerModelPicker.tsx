@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import { Check, ChevronDown } from 'lucide-react'
+import { Check, ChevronDown, ChevronRight } from 'lucide-react'
 import type { GlobalConfiguration, SessionSettings } from '@chatsupi/core/configuration'
 import type { SessionThinkingLevel, SessionThinkingState, ThinkingCapabilityInfo } from '@chatsupi/core/model'
+import { modelPickerDetail, modelPickerItems, modelPickerName } from './model-picker-items'
 import {
   describeThinkingOverride, showComposerThinking,
   thinkingDefaultSummary, thinkingLevelCompact, thinkingLevelLabel,
@@ -21,13 +22,18 @@ export function ComposerModelPicker({ config, modelProfileId, sessionThinkingLev
   onChangeThinking: (level: SessionThinkingLevel | undefined, modelProfileId: string) => Promise<void>
 }) {
   const id = useId()
+  const moreId = `${id}-more`
   const disabled = busy || locked
   const popoverRef = useRef<HTMLDivElement>(null)
+  const morePopover = useRef<HTMLDivElement>(null)
+  const moreTrigger = useRef<HTMLButtonElement>(null)
   const segmentRef = useRef<HTMLDivElement>(null)
+  const focusPicked = useRef(false)
   const openRef = useRef(false)
   const thumbReadyRef = useRef(false)
   const modelTokenRef = useRef(0)
   const thinkingTokensRef = useRef<Record<string, number>>({})
+  const [moreOpen, setMoreOpen] = useState(false)
   const [pendingModelId, setPendingModelId] = useState<string | null>(null)
   const [pendingOverrides, setPendingOverrides] = useState<Record<string, SessionThinkingLevel | null>>({})
   const [thumb, setThumb] = useState<ThumbState>({ left: 0, width: 0, visible: false, animated: false })
@@ -35,6 +41,11 @@ export function ComposerModelPicker({ config, modelProfileId, sessionThinkingLev
   const displayModelId = pendingModelId ?? modelProfileId
   const current = config.models.find((model) => model.id === displayModelId)
     ?? config.models.find((model) => model.id === modelProfileId)!
+  const currentName = modelPickerName(current)
+  const currentLabel = currentName === current.modelId ? currentName : `${currentName}（${current.modelId}）`
+  const items = modelPickerItems(config)
+  const direct = items.filter(({ folded, model }) => !folded || model.id === displayModelId)
+  const more = items.filter(({ folded, model }) => folded && model.id !== displayModelId)
   const isOptimisticModel = displayModelId !== modelProfileId
   const hasPendingOverride = Object.prototype.hasOwnProperty.call(pendingOverrides, displayModelId)
   const savedOverride = isOptimisticModel
@@ -90,6 +101,8 @@ export function ComposerModelPicker({ config, modelProfileId, sessionThinkingLev
     prevModelRef.current = displayModelId
     if (!openRef.current) return
     if (modelChanged) {
+      if (focusPicked.current) popoverRef.current?.querySelector<HTMLButtonElement>('.composer-model-list > [aria-current="true"]')?.focus()
+      focusPicked.current = false
       thumbReadyRef.current = false
       syncThumb(false)
       return
@@ -119,8 +132,13 @@ export function ComposerModelPicker({ config, modelProfileId, sessionThinkingLev
     items[(index + offset + items.length) % items.length].focus()
   }
 
-  const pickModel = (nextModelId: string) => {
+  const pickModel = (nextModelId: string, fromMore: boolean) => {
     if (locked || nextModelId === displayModelId) return
+    if (fromMore) {
+      morePopover.current?.hidePopover()
+      setMoreOpen(false)
+    }
+    focusPicked.current = true
     const token = ++modelTokenRef.current
     setPendingModelId(nextModelId)
     void onChange(nextModelId).finally(() => {
@@ -147,12 +165,18 @@ export function ComposerModelPicker({ config, modelProfileId, sessionThinkingLev
     })
   }
 
+  const modelRow = ({ model, connectionName }: (typeof items)[number], fromMore = false) => <button key={model.id} type="button"
+    className="composer-model-option" aria-current={model.id === displayModelId || undefined} onClick={() => pickModel(model.id, fromMore)}>
+    <span><strong>{modelPickerName(model)}</strong><small>{modelPickerDetail(model, connectionName)}</small></span>
+    {model.id === displayModelId && <Check size={14} aria-hidden="true" />}
+  </button>
+
   return <div className="composer-model">
     <button type="button" className="composer-model-trigger" data-issue={hasIssue ? 'true' : undefined}
-      aria-label={thinkingSuffix ? `切换模型：${current.modelId}，思考强度：${thinkingSuffix}` : `切换模型：${current.modelId}`}
-      title={thinkingStatus ? `当前模型：${current.modelId} · ${thinkingStatus}` : `当前模型：${current.modelId}`}
+      aria-label={thinkingSuffix ? `切换模型：${currentName}，思考强度：${thinkingSuffix}` : `切换模型：${currentName}`}
+      title={thinkingStatus ? `当前模型：${currentLabel} · ${thinkingStatus}` : `当前模型：${currentLabel}`}
       aria-disabled={disabled || undefined} popoverTarget={disabled ? undefined : id}>
-      <span className="truncate">{current.modelId}</span>
+      <span className="truncate">{currentName}</span>
       {thinkingSuffix && <>
         <span className="composer-model-sep" aria-hidden="true">·</span>
         <span className="composer-model-thinking" data-issue={hasIssue ? 'true' : undefined}>{thinkingSuffix}</span>
@@ -161,6 +185,7 @@ export function ComposerModelPicker({ config, modelProfileId, sessionThinkingLev
     </button>
     {!locked && <div ref={popoverRef} id={id} popover="auto" className="composer-model-popover" role="group" aria-label="选择会话模型"
       onToggle={(event) => {
+        if (event.target !== event.currentTarget) return
         if (event.newState === 'open') {
           openRef.current = true
           thumbReadyRef.current = false
@@ -171,6 +196,7 @@ export function ComposerModelPicker({ config, modelProfileId, sessionThinkingLev
         } else {
           openRef.current = false
           thumbReadyRef.current = false
+          setMoreOpen(false)
           setThumb((prev) => (prev.animated ? { ...prev, animated: false } : prev))
         }
       }}>
@@ -179,12 +205,34 @@ export function ComposerModelPicker({ config, modelProfileId, sessionThinkingLev
         event.preventDefault()
         moveFocus(event.currentTarget, event.target, event.key === 'ArrowDown' ? 1 : -1)
       }}>
-        {config.models.map((model) => <button key={model.id} type="button" aria-current={model.id === displayModelId || undefined}
-          onClick={() => pickModel(model.id)}>
-          <span><strong>{model.modelId}</strong><small>{config.connections.find((connection) => connection.id === model.connectionId)!.name}{model.name !== model.modelId && ` · ${model.name}`}</small></span>
-          {model.id === displayModelId && <Check size={14} aria-hidden="true" />}
-        </button>)}
+        {direct.map((item) => modelRow(item))}
+        {more.length > 0 && <button ref={moreTrigger} type="button" className="composer-model-more"
+          popoverTarget={moreId} aria-controls={moreId} aria-expanded={moreOpen} onKeyDown={(event) => {
+            if (event.key !== 'ArrowRight') return
+            event.preventDefault()
+            if (!moreOpen) event.currentTarget.click()
+          }}>
+          <strong>更多模型</strong>
+          <span className="composer-model-more-meta"><small>{more.length}</small><ChevronRight size={14} aria-hidden="true" /></span>
+        </button>}
       </div>
+      {more.length > 0 && <div ref={morePopover} id={moreId} popover="auto" className="composer-model-list composer-model-submenu"
+        role="group" aria-label="更多模型" onToggle={(event) => {
+          const open = event.newState === 'open'
+          setMoreOpen(open)
+          if (open) event.currentTarget.querySelector('button')?.focus()
+        }} onKeyDown={(event) => {
+          if (event.key === 'ArrowLeft' || event.key === 'Escape') {
+            event.preventDefault()
+            event.currentTarget.hidePopover()
+            moreTrigger.current?.focus()
+          } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault()
+            moveFocus(event.currentTarget, event.target, event.key === 'ArrowDown' ? 1 : -1)
+          }
+        }}>
+        {more.map((item) => modelRow(item, true))}
+      </div>}
       {hasThinking && <div className="composer-thinking-section" role="group" aria-label="选择会话思考强度"
         onKeyDown={(event) => {
           if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return

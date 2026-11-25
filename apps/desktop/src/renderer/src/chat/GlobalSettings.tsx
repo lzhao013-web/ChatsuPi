@@ -8,6 +8,7 @@ import { useConfirm } from '../components/ui/confirm-dialog'
 import { Dialog } from '../components/ui/dialog'
 import { ProviderModels } from './ProviderModels'
 import { ModelOptions } from './ModelOptions'
+import { ModelPickerSettings } from './ModelPickerSettings'
 import { useModelOutputDefaults } from './model-output-defaults'
 import { BackgroundBlurSlider, BackgroundPreview, ImagePicker, ReadingTypographyEditor } from './Appearance'
 import { defaultBackgroundWash, resolveBackgroundEffects } from './appearance-styles'
@@ -32,6 +33,7 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
   const [replacementModelId, setReplacementModelId] = useState('')
   const modelOutputs = useModelOutputDefaults(config, setConfig)
   const [page, setPage] = useState<SettingsPage>(initialPage)
+  const [showModelPicker, setShowModelPicker] = useState(false)
   const [budgetFocus, setBudgetFocus] = useState<{ field: keyof RunBudget } | null>(null)
   const [keys, setKeys] = useState<Record<string, string>>({})
   const changeKey = (id: string, key: string) => setKeys((current) => ({ ...current, [id]: key }))
@@ -48,6 +50,7 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
     if (id === 'models') {
       return JSON.stringify(config.connections) !== JSON.stringify(state.global.connections)
         || JSON.stringify(config.models) !== JSON.stringify(state.global.models)
+        || JSON.stringify(config.modelPicker) !== JSON.stringify(state.global.modelPicker)
         || config.defaultModelProfileId !== state.global.defaultModelProfileId
         || Object.values(keys).some(Boolean)
     }
@@ -150,8 +153,15 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
         {notice && <p role="status" className="settings-notice settings-feedback">{notice}</p>}
         <div className="settings-content" key={page}>
           {page === 'models' && <>
-            <ProviderModels state={state} config={config} outputs={modelOutputs} keys={keys} changeKey={changeKey} save={save} act={act} loginChatGpt={loginChatGpt} showConnection={showModelConnection} initialConnectionId={initialConnectionId} />
-            <p className="hint">默认选择只用于新会话。修改已引用的模型会影响后续请求，不改写历史消息和请求快照。删除会话正在使用的模型时，需要为受影响的会话选择替代模型。</p>
+            <div className="model-settings-views" role="group" aria-label="模型配置视图">
+              <button type="button" aria-pressed={!showModelPicker} onClick={() => setShowModelPicker(false)}>连接与模型</button>
+              <button type="button" aria-pressed={showModelPicker} onClick={() => setShowModelPicker(true)}>快捷列表</button>
+            </div>
+            <div className="model-settings-connections" hidden={showModelPicker}>
+              <ProviderModels state={state} config={config} outputs={modelOutputs} keys={keys} changeKey={changeKey} save={save} act={act} loginChatGpt={loginChatGpt} showConnection={showModelConnection} initialConnectionId={initialConnectionId} />
+              <p className="hint">默认选择只用于新会话。修改已引用的模型会影响后续请求，不改写历史消息和请求快照。删除会话正在使用的模型时，需要为受影响的会话选择替代模型。</p>
+            </div>
+            {showModelPicker && <ModelPickerSettings config={config} change={setConfig} />}
           </>}
           {page === 'chat' && <>
             <section className="settings-section" aria-label="输入">
