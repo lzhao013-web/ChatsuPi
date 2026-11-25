@@ -238,6 +238,14 @@ it('按编译映射分摊合并指令与工具用量，来源不包含界面专�
   const compiled = compileContext(entity, session, registry, { kind: 'append' }, groups)
   const preview = describeInput(compiled, session, entity, registry.list(), tools, groups, draftId)
   expect(preview.sources.reduce((sum, source) => sum + source.tokens, 0)).toBe(estimateInput(compiled, tools))
+  const remote = describeInput(compiled, session, entity, registry.list(), tools, groups, draftId, (input) => {
+    expect(input.messages.map(({ text }) => text)).toContain('模型可见')
+    expect(JSON.stringify(input)).not.toContain('UI_ONLY')
+    expect(input.toolText).toContain('"name":"search"')
+    return { countText: (text) => text.length, serviceTokens: 95 }
+  })
+  expect(remote.total).toBe(95)
+  expect(remote.sources.reduce((sum, source) => sum + source.tokens, 0)).toBe(95)
   expect(preview.messages[0].content).toBe('会话覆盖\n\n另一段指令')
   expect(preview.sources.find((source) => source.id === module.id)).toMatchObject({ origin: '测试资料 · 会话覆盖', content: '会话覆盖' })
   expect(preview.sources.filter((source) => source.kind === 'draft')).toHaveLength(1)

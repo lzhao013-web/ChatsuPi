@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { parse as parseIp } from 'ipaddr.js'
 import { globalAppearanceSchema } from './appearance'
 import { modelSettingsSchema, providerSchema, sessionThinkingLevelSchema, vertexConnectionSchema, type ModelSettings, type ProviderSettings, type SessionThinkingLevel } from './model'
 
@@ -13,7 +14,7 @@ const proxyUrl = z.string().trim().max(2048).refine((value) => {
 }, '代理地址须为不含认证信息、路径、查询参数或片段的 HTTP(S) 地址')
 export const globalConnectionSchema = z.object({
   id, name, kind: z.enum(['anthropic', 'openai-compatible', 'google-gemini', 'google-vertex', 'chatgpt-subscription']), baseUrl: z.string().optional(), vertex: vertexConnectionSchema.optional(),
-  authMode: z.enum(['api-key', 'none']).optional(), allowInsecureHttp: z.boolean().optional(), proxyUrl: proxyUrl.optional(),
+  authMode: z.enum(['api-key', 'none']).optional(), allowInsecureHttp: z.boolean().optional(), proxyUrl: proxyUrl.optional(), tokenizeWithService: z.boolean().optional(),
 }).strict().superRefine((value, ctx) => {
   if ((value.kind === 'google-vertex') !== (value.vertex !== undefined)) {
     ctx.addIssue({ code: 'custom', path: ['vertex'], message: '仅 Vertex AI 连接需要设置 Vertex AI 鉴权方式' })
@@ -24,6 +25,21 @@ export const globalConnectionSchema = z.object({
   if (value.kind !== 'openai-compatible' && (value.baseUrl !== undefined || value.authMode !== undefined || value.allowInsecureHttp !== undefined)) ctx.addIssue({ code: 'custom', message: '官方连接不接受自定义接口字段' })
 })
 export type GlobalConnection = z.infer<typeof globalConnectionSchema>
+
+/** 只从已配置的直连地址构造计数端点，不解析任意域名或通过代理发送内容。 */
+export function privateTokenizerBase(connection: GlobalConnection): string | null {
+  if (connection.kind !== 'openai-compatible' || !connection.baseUrl || connection.proxyUrl) return null
+  const url = URL.parse(connection.baseUrl)
+  if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) return null
+  const host = url.hostname.replace(/^\[|\]$/g, '')
+  if (host !== 'localhost') {
+    try {
+      if (!['loopback', 'private', 'linkLocal', 'uniqueLocal'].includes(parseIp(host).range())) return null
+    } catch { return null }
+  }
+  url.pathname = url.pathname.replace(/\/+$/, '').replace(/\/v1$/, '') || '/'
+  return url.href.replace(/\/$/, '')
+}
 export const globalModelProfileSchema = z.object({ id, name, connectionId: id, modelId: z.string().trim().min(1).max(200),
   maxTokens: modelSettingsSchema.shape.maxTokens, temperature: modelSettingsSchema.shape.temperature,
   thinkingLevel: modelSettingsSchema.shape.thinkingLevel, capabilities: modelSettingsSchema.shape.capabilities }).strict()
@@ -45,6 +61,7 @@ export const chatPreferencesSchema = z.object({
   autoSessionTitle: z.boolean().default(true),
   notifyReplyCompleted: z.boolean().default(true),
   notifyToolApproval: z.boolean().default(true),
+  downloadTokenizers: z.boolean().optional(),
 }).strict().prefault({})
 export const globalConfigurationSchema = z.object({
   schemaVersion: z.literal(1), revision: z.number().int().positive(),

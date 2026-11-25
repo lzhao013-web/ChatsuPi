@@ -15,6 +15,7 @@ import { ProbeStore } from './store'
 import { ProbeService } from './probe-service'
 import { catalog, initialConfig, logModelFailure, resolveProvider } from './provider'
 import { modelProxyFetch } from './model-proxy'
+import { ContextTokenizers } from './context-tokenizers'
 import { ChatGptSubscription } from './chatgpt-subscription'
 import { ChatService } from '@chatsupi/core/chat'
 import { connectionProvider } from '@chatsupi/core/configuration'
@@ -105,7 +106,15 @@ async function bootstrap(): Promise<void> {
   const notifications = createChatNotifier(window, () => testNotificationHost?.chatsupiTestNotificationBackend ?? notificationBackend,
     () => store.configs.global().chatPreferences,
     (sessionId) => window.webContents.send(chatChannels.event, { type: 'session.open', sessionId } satisfies ChatEvent))
+  const tokenizers = new ContextTokenizers({
+    cacheDirectory: join(paths.cache, 'tokenizers'),
+    changed: () => { if (!quitting && !window.webContents.isDestroyed()) window.webContents.send(chatChannels.event, { type: 'context.tokens' } satisfies ChatEvent) },
+    apiKey: (connection, modelId) => connection.authMode === 'none' ? undefined : credentials.requestOptions(connectionProvider(connection, modelId), connection.id).apiKey,
+    // 隐藏桌面测试不访问真实词表托管服务。
+    ...(backgroundTest ? { downloadFetch: () => Promise.reject(new Error('桌面测试禁用外部词表下载')) } : {}),
+  })
   const chat = new ChatService(store.db, {
+    selectTokenCounter: tokenizers.select,
     registry, presets: [assistantPreset, rpPreset], configs: store.configs, catalog,
     searchCredentials: { has: (provider) => credentials.hasSearch(provider), save: (provider, key) => credentials.saveSearch(provider, key) },
     credentials, validateModel: (settings) => { resolveProvider(settings) },

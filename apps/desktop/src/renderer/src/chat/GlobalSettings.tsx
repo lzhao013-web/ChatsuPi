@@ -58,6 +58,7 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
       || config.chatPreferences.autoSessionTitle !== state.global.chatPreferences.autoSessionTitle
       || config.chatPreferences.notifyReplyCompleted !== state.global.chatPreferences.notifyReplyCompleted
       || config.chatPreferences.notifyToolApproval !== state.global.chatPreferences.notifyToolApproval
+      || config.chatPreferences.downloadTokenizers !== state.global.chatPreferences.downloadTokenizers
     if (id === 'budget') return JSON.stringify(config.runBudget ?? null) !== JSON.stringify(state.global.runBudget ?? null)
     if (id === 'appearance') return JSON.stringify(config.appearance ?? null) !== JSON.stringify(state.global.appearance ?? null)
     if (id === 'experimental') return config.hideExperimentalModules !== state.global.hideExperimentalModules
@@ -185,6 +186,19 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
                 <input id="auto-session-title" type="checkbox" role="switch" aria-describedby="auto-session-title-description"
                   checked={config.chatPreferences.autoSessionTitle} onChange={(event) => setConfig({
                     ...config, chatPreferences: { ...config.chatPreferences, autoSessionTitle: event.target.checked },
+                  })} />
+              </div>
+            </section>
+            <section className="settings-section" aria-label="上下文用量">
+              <h4>上下文用量</h4>
+              <div className="settings-switch-row">
+                <div>
+                  <label htmlFor="download-tokenizers">按需下载分词词表</label>
+                  <p id="download-tokenizers-description" className="settings-description">只下载所用模型家族的词表，不向词表网站发送对话内容。关闭后仍可使用已缓存词表和内置估算。</p>
+                </div>
+                <input id="download-tokenizers" type="checkbox" role="switch" aria-describedby="download-tokenizers-description"
+                  checked={config.chatPreferences.downloadTokenizers !== false} onChange={(event) => setConfig({
+                    ...config, chatPreferences: { ...config.chatPreferences, downloadTokenizers: event.target.checked ? undefined : false },
                   })} />
               </div>
             </section>

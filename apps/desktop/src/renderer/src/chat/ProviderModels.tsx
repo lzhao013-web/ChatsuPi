@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Copy, Plus, Search, Trash2 } from 'lucide-react'
 import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
-import { connectionProvider, type GlobalConfiguration, type GlobalConnection, type GlobalModelProfile } from '@chatsupi/core/configuration'
+import { connectionProvider, privateTokenizerBase, type GlobalConfiguration, type GlobalConnection, type GlobalModelProfile } from '@chatsupi/core/configuration'
 import { thinkingCapabilityForControl, unknownModelOutputTokens, type AvailableModel, type ThinkingLevel } from '@chatsupi/core/model'
 import { Button } from '../components/ui/button'
 import { useConfirm } from '../components/ui/confirm-dialog'
@@ -154,6 +154,10 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
               <label>接口地址<input disabled={!!saved} value={connection.baseUrl ?? ''} onChange={(event) => updateConnection({ baseUrl: event.target.value })} /></label>
               <label className="check-label"><input type="checkbox" checked={connection.authMode === 'none'} onChange={(event) => { updateConnection({ authMode: event.target.checked ? 'none' : 'api-key' }); if (event.target.checked) changeKey(selected, '') }} />此接口不需要 API Key</label>
               <label className="check-label"><input type="checkbox" checked={connection.allowInsecureHttp === true} onChange={(event) => updateConnection({ allowInsecureHttp: event.target.checked })} />明确允许远程 HTTP（未加密传输）</label>
+              {privateTokenizerBase(connection) && <div className="grid gap-1">
+                <label className="check-label"><input type="checkbox" checked={connection.tokenizeWithService === true} aria-describedby="service-tokenizer-description" onChange={(event) => updateConnection({ tokenizeWithService: event.target.checked || undefined })} />使用该服务估算上下文</label>
+                <p id="service-tokenizer-description" className="hint">启用后，应用会将参与上下文的文本（含预览中的未发送草稿）提交给此本机或私网服务的分词接口。服务无法计数时改用本地估算。</p>
+              </div>}
             </>}
             {vertex && <>
               <label>Vertex AI 鉴权方式<select disabled={!!saved} value={vertex.mode} onChange={(event) => {

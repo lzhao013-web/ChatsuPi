@@ -104,17 +104,17 @@ function Details({ data, editSource }: { data: Ready; editSource: (id: string) =
   </>
 }
 
-export function ContextPreviewDialog({ query, revision, onClose, editSource }: { query: ChatInputPreviewQuery; revision: number; onClose: () => void; editSource: (id: string) => void }) {
+export function ContextPreviewDialog({ query, revision, tokenRevision, onClose, editSource }: { query: ChatInputPreviewQuery; revision: number; tokenRevision: number; onClose: () => void; editSource: (id: string) => void }) {
   const [result, setResult] = useState<{ query: ChatInputPreviewQuery; revision: number; data: ChatInputPreview } | null>(null)
   useEffect(() => {
     let current = true
     const settle = (data: ChatInputPreview) => { if (current) setResult({ query, revision, data }) }
     void window.chatsupiChat.previewInput(query).then(settle, (cause: unknown) => settle({ ok: false, error: cause instanceof Error ? cause.message : '无法读取当前上下文' }))
     return () => { current = false }
-  }, [query, revision])
+  }, [query, revision, tokenRevision])
   const data = result?.query === query && result.revision === revision ? result.data : null
   return <Dialog title="上下文预览" className="input-preview-dialog" closeLabel="关闭上下文预览" onClose={onClose} footer={<div className="input-preview-footer">
-    <p className="hint">本地估算，不是接口用量。不含输出和后续工具调用。</p><Button type="button" onClick={onClose}>返回对话</Button>
+    <p className="hint">发送前估算，不是接口用量。不含输出和后续工具调用。</p><Button type="button" onClick={onClose}>返回对话</Button>
   </div>}>
     {!data ? <p className="hint" role="status">正在估算本次请求的输入…</p> : data.ok ? <Details data={data} editSource={editSource} /> : <p className="error-box" role="alert"><strong>估算不可用。</strong>{data.error}</p>}
   </Dialog>

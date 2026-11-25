@@ -21,6 +21,7 @@
     "./chat-contracts": "./src/contracts/chat.ts",
     "./modules": "./src/modules/registry.ts",
     "./context": "./src/context/compile.ts",
+    "./context-token-count": "./src/context/token-count.ts",
     "./templates": "./src/context/templates.ts",
     "./regex-contracts": "./src/contracts/regex.ts",
     "./regex": "./src/regex/execute.ts",
@@ -30,7 +31,11 @@
   "dependencies": {
     "@earendil-works/pi-agent-core": "1.6.0",
     "@earendil-works/pi-ai": "1.6.0",
-    "zod": "4.6.7",
-    "better-sqlite3": "13.2.0"
+    "better-sqlite3": "13.2.0",
+    "ipaddr.js": "2.5.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "gpt-tokenizer": "4.1.2"
   }
 }

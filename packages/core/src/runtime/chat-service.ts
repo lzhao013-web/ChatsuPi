@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { describeInput, estimateInput } from '../context/input-preview'
+import { builtinTextCounter, type SelectTokenCounter, type TokenCounterScope } from '../context/token-count'
 import { resolveContextWindow } from '../pi/model-catalog'
 import { resolveThinkingCapability, thinkingIssue } from '../pi/models'
 import { isAbsolute, parse, resolve } from 'node:path'
@@ -37,6 +38,7 @@ interface Dependencies {
   registry: ModuleRegistry; presets: GlobalPreset[]; configs: ConfigFiles
   catalog: { id: string; name: string }[]; prepare: PrepareModel
   validateModel: (settings: ModelSettings) => void
+  selectTokenCounter?: SelectTokenCounter
   credentials: { has: (provider: ProviderSettings, connectionId: string) => boolean; save: (provider: ProviderSettings, key: string, connectionId: string) => void }
   searchCredentials: { has: (provider: SearchProvider) => boolean; save: (provider: SearchProvider, key: string) => void }
   emit: (event: ChatEvent) => void; onFatal: () => void
@@ -62,6 +64,10 @@ export class ChatService {
     this.tools = new ToolStore(db)
     this.titles = new SessionTitles(this.store, dependencies.prepare, dependencies.emit, dependencies.onFatal)
     this.runs = new RunService(this.store, dependencies.registry, dependencies.prepare, dependencies.emit, dependencies.onFatal, (id) => this.titles.afterReply(id))
+  }
+  private counter(scope: TokenCounterScope): Parameters<typeof estimateInput>[2] {
+    const select = this.dependencies.selectTokenCounter
+    return select ? (input) => select(input, scope) : () => ({ countText: builtinTextCounter(scope.modelId) })
   }
   load(sessionId: string | null): ChatState {
     this.dependencies.configs.flush()
@@ -97,7 +103,9 @@ export class ChatService {
     const projectedSession = session && entity ? { ...session, context: { ...session.context, entries: projectReferences(entity, session, registry).entries } } : null
     const preview = session && entity ? previewFor(entity, session, { type: 'generate' }) : null
     const tools = session && availableEntity ? resolveTools(availableEntity, session, registry, memory?.shared).map((item) => item.info) : []
-    const estimatedInputTokens = preview?.ok ? estimateInput(preview.value, tools.filter((tool) => tool.enabled && !tool.issue)) : null
+    const estimatedInputTokens = preview?.ok && resolved ? estimateInput(preview.value, tools.filter((tool) => tool.enabled && !tool.issue), this.counter({
+      modelId: resolved.model.provider.modelId, connection: resolved.connection, download: global.chatPreferences.downloadTokenizers !== false,
+    })) : null
     const target = session ? replacementTarget(session) : null
     const continueTarget = session ? continuationTarget(session) : null
     const latest = runs[0]
@@ -146,7 +154,8 @@ export class ChatService {
     const session = this.session(query.sessionId, query.version)
     const latest = query.type === 'retry' ? this.store.runs(session.id)[0] : undefined
     const operation = resolveOperation(session, query, latest)
-    const resolved = resolveSessionSettings(this.dependencies.configs.global(), session.settings)
+    const global = this.dependencies.configs.global()
+    const resolved = resolveSessionSettings(global, session.settings)
     const entity = this.store.entity(session.entityId)
     const plan = operationMemoryPlan(this.memory, this.tools.calls(session.id), entity, session, this.dependencies.registry, operation, latest)
     const { registry, shared } = sessionMemory(this.memory, this.dependencies.registry, resolved.scope, entity, session, plan.nextEntries)
@@ -155,7 +164,7 @@ export class ChatService {
     const draftId = query.type === 'send' ? appendMessage(session, query.text, 'user', 'user', null).id : null
     const allowTools = !('allowTools' in query) || query.allowTools !== false
     const compiled = previewContext(entity, session, registry, operation.result, groups, allowTools)
-    return { session, operation, resolved, registry, entity, groups, draftId, compiled, allowTools, shared }
+    return { session, operation, resolved, registry, entity, groups, draftId, compiled, allowTools, shared, download: global.chatPreferences.downloadTokenizers !== false }
   }
   previewWorldBooks(query: ChatInputPreviewQuery): WorldBookPreview {
     const { session, draftId, compiled, resolved } = this.compileInputPreview(query)
@@ -164,14 +173,16 @@ export class ChatService {
       : { ok: false, error: compiled.error }
   }
   previewInput(query: ChatInputPreviewQuery): ChatInputPreview {
-    const { session, operation, resolved, registry, entity, groups, draftId, compiled, allowTools, shared } = this.compileInputPreview(query)
+    const { session, operation, resolved, registry, entity, groups, draftId, compiled, allowTools, shared, download } = this.compileInputPreview(query)
     if (!compiled.ok) return { ok: false, error: compiled.error }
     const tools = allowTools ? resolveTools(entity, session, registry, shared).map((tool) => tool.info).filter((tool) => tool.enabled && !tool.issue) : []
     return {
       ok: true,
       scope: draftId ? 'draft' : operation.result.kind === 'replace' ? 'replacement' : operation.result.kind === 'extend' ? 'continuation' : 'saved',
       window: resolveContextWindow(resolved.model), modelName: resolved.profile.name,
-      ...describeInput(compiled.value, session, entity, registry.list(), tools, groups, draftId),
+      ...describeInput(compiled.value, session, entity, registry.list(), tools, groups, draftId, this.counter({
+        modelId: resolved.model.provider.modelId, connection: resolved.connection, download,
+      })),
     }
   }
   history(sessionId: string, before: string | null) {

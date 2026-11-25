@@ -5,6 +5,7 @@ export function useChat() {
   const [state, setState] = useState<ChatState | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [tokenRevision, updateTokenRevision] = useState(0)
   const [progress, setProgress] = useState<Record<string, RunProgress & { runId: string }>>({})
   const [memoryNotices, setMemoryNotices] = useState<Record<string, string>>({})
   const selected = useRef<string | null>(null)
@@ -32,6 +33,10 @@ export function useChat() {
     void refresh().catch((error: unknown) => setError(error instanceof Error ? error.message : '读取失败'))
     const unsubscribe = window.chatsupiChat.subscribe((event) => {
       if (event.type === 'session.open') return
+      if (event.type === 'context.tokens') {
+        if (!selected.current) return
+        updateTokenRevision((revision) => revision + 1)
+      }
       if (event.type === 'memory.notice') {
         setMemoryNotices((current) => ({ ...current, [event.sessionId]: event.message }))
         return
@@ -88,5 +93,5 @@ export function useChat() {
     return task
   }
   const send = (command: ChatCommand): void => { void execute(command).catch((error: unknown) => setError(error instanceof Error ? error.message : '操作失败')) }
-  return { state, error, setError, busy, progress, memoryNotices, dismissMemoryNotice, select, execute, send, patchSessionSettings, refresh }
+  return { state, error, setError, busy, tokenRevision, progress, memoryNotices, dismissMemoryNotice, select, execute, send, patchSessionSettings, refresh }
 }

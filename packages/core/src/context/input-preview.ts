@@ -1,19 +1,52 @@
 import { memoryScopeLabel } from '../contracts/memory'
-import { estimateMessageTokens, estimateTextTokens } from '@earendil-works/pi-ai/utils/estimate'
+import { countDefault, type TokenCountSelection, type TokenInput } from './token-count'
 import type { ChatInputPreview, CompiledContext, ContextItem, Entity, InputSource, Session, ToolGroup, ToolInfo } from '../contracts/chat'
 import type { ModuleDescriptor } from '../contracts/presets'
 
 const toolDeclaration = ({ name, description, parameters }: ToolInfo) => ({ name, description, parameters })
 
-function costs(compiled: CompiledContext, tools: ToolInfo[]) {
-  const messages = (compiled.outputCarrier?.messages ?? compiled.messages).map((message) => message.native ? estimateMessageTokens(message.native) : estimateTextTokens(message.content))
-  const definitions = [...tools, ...compiled.outputCarrier ? [compiled.outputCarrier.tool] : []].map(toolDeclaration)
-  const toolsCost = definitions.length ? estimateTextTokens(JSON.stringify(definitions)) : 0
-  return { messages, definitions, toolsCost, total: messages.reduce((sum, count) => sum + count, toolsCost) }
+export function prepareInputTokens(compiled: CompiledContext, tools: ToolInfo[]) {
+  const messages = (compiled.outputCarrier?.messages ?? compiled.messages).map(({ native, content }) => {
+    if (!native) return { text: content, images: 0 }
+    let images = 0
+    const parts = (typeof native.content === 'string' ? [{ type: 'text' as const, text: native.content }] : native.content).flatMap((part) => {
+      if (part.type === 'image') { images++; return [] }
+      if (part.type === 'text') return [part.text]
+      if (part.type === 'thinking') return [part.thinking]
+      return [`${part.name}\n${JSON.stringify(part.arguments)}`]
+    })
+    return { text: parts.join('\n'), images }
+  })
+  const allTools = [...tools, ...compiled.outputCarrier ? [compiled.outputCarrier.tool] : []]
+  const definitions = allTools.map(toolDeclaration)
+  const input: TokenInput = { messages, toolText: definitions.length ? JSON.stringify(definitions) : '' }
+  return { input, allTools, definitions }
 }
 
-export function estimateInput(compiled: CompiledContext, tools: ToolInfo[]): number {
-  return costs(compiled, tools).total
+function costs({ messages, toolText }: TokenInput, { countText, serviceTokens }: TokenCountSelection) {
+  const counts = [...messages.map(({ text }) => text), toolText].map(countText)
+  const totalText = counts.reduce((sum, count) => sum + count, 0)
+  // 服务返回整段输入的文本计数。用本地计数作为权重分摊，保证各项相加等于总数。
+  if (serviceTokens !== undefined && totalText > 0) {
+    let weight = 0, allocated = 0
+    counts.forEach((count, index) => {
+      weight += count
+      const end = Math.round(serviceTokens * weight / totalText)
+      counts[index] = end - allocated
+      allocated = end
+    })
+  }
+  const toolsCost = counts.pop()!
+  const messageCosts = messages.map(({ images }, index) => counts[index] + images * 1372)
+  return { messages: messageCosts, toolsCost, total: messageCosts.reduce((sum, count) => sum + count, toolsCost) }
+}
+
+type SelectCounter = (input: TokenInput) => TokenCountSelection
+const defaultCounter: SelectCounter = () => ({ countText: countDefault })
+
+export function estimateInput(compiled: CompiledContext, tools: ToolInfo[], select: SelectCounter = defaultCounter): number {
+  const { input } = prepareInputTokens(compiled, tools)
+  return costs(input, select(input)).total
 }
 
 const excludedReasons = {
@@ -45,8 +78,9 @@ export function inputSourceIdentity(session: Session, entity: Entity, modules: M
   }
 }
 
-export function describeInput(compiled: CompiledContext, session: Session, entity: Entity, modules: ModuleDescriptor[], tools: ToolInfo[], groups: ToolGroup[], draftId: string | null): Pick<Extract<ChatInputPreview, { ok: true }>, 'total' | 'sources' | 'excluded' | 'messages'> {
-  const count = costs(compiled, tools)
+export function describeInput(compiled: CompiledContext, session: Session, entity: Entity, modules: ModuleDescriptor[], tools: ToolInfo[], groups: ToolGroup[], draftId: string | null, select: SelectCounter = defaultCounter): Pick<Extract<ChatInputPreview, { ok: true }>, 'total' | 'sources' | 'excluded' | 'messages'> {
+  const { input, allTools, definitions } = prepareInputTokens(compiled, tools)
+  const count = costs(input, select(input))
   const sources: InputSource[] = []
   const excluded: Extract<ChatInputPreview, { ok: true }>['excluded'] = []
   const identity = inputSourceIdentity(session, entity, modules, draftId)
@@ -102,12 +136,11 @@ export function describeInput(compiled: CompiledContext, session: Session, entit
   })
   let allocated = 0
   let length = 1
-  const definitionsLength = JSON.stringify(count.definitions).length
-  const allTools = [...tools, ...compiled.outputCarrier ? [compiled.outputCarrier.tool] : []]
+  const definitionsLength = input.toolText.length
   allTools.forEach((tool, index) => {
-    length += JSON.stringify(count.definitions[index]).length + 1 // 逗号或末尾括号
+    length += JSON.stringify(definitions[index]).length + 1 // 逗号或末尾括号
     const upTo = Math.round(count.toolsCost * length / definitionsLength)
-    sources.push({ id: tool.key, kind: 'tools', title: tool.label, origin: `${instances.get(tool.instanceId)?.name ?? '工具模块'} · ${compiled.outputCarrier?.tool.name === tool.name ? '正文传输定义，包含完整上下文' : '本次工具定义'}`, position: '随请求单独发送，不是对话消息', toolDefinition: true, tokens: upTo - allocated, content: JSON.stringify(count.definitions[index], null, 2) })
+    sources.push({ id: tool.key, kind: 'tools', title: tool.label, origin: `${instances.get(tool.instanceId)?.name ?? '工具模块'} · ${compiled.outputCarrier?.tool.name === tool.name ? '正文传输定义，包含完整上下文' : '本次工具定义'}`, position: '随请求单独发送，不是对话消息', toolDefinition: true, tokens: upTo - allocated, content: JSON.stringify(definitions[index], null, 2) })
     allocated = upTo
   })
   for (const item of compiled.items) if (item.excluded) excluded.push({ id: item.entryId, title: identity(item).title, reason: excludedReasons[item.excluded] })

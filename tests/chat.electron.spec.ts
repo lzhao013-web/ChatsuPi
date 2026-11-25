@@ -1,6 +1,6 @@
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { createServer, type ServerResponse } from 'node:http'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -12,11 +12,13 @@ import { captureWindow } from './fixtures/capture-window'
 import { openSession } from './fixtures/session-navigation'
 import { openEntityMenu, openEntitySettings } from './fixtures/entity-actions'
 import { configureModel, changeDefaultPersona } from './fixtures/global-config'
+import { tokenizerAsset } from '../apps/desktop/src/main/tokenizer-assets'
 
 let profile: string, app: ElectronApplication, page: Page
 let server: ReturnType<typeof createServer>, endpoint: string
 let mode: 'success' | 'hold' | 'failure' | 'silent' | 'partial-failure'
 let requests: { body: { messages: { role: string; content: string }[] }; authorization: string | undefined }[]
+let tokenizeRequests: { model: string; content: string }[]
 let held: Set<ServerResponse>, replyText: string, replyThinking: string, replyTokens: number | undefined
 const packet = (content: string, finish: string | null) => `data: ${JSON.stringify({ id: 'chat', object: 'chat.completion.chunk', created: 1, model: 'test-model', choices: [{ index: 0, delta: { role: 'assistant', content, ...(content && replyThinking ? { reasoning_content: replyThinking } : {}) }, finish_reason: finish }], ...(finish && replyTokens !== undefined ? { usage: { prompt_tokens: 10, completion_tokens: replyTokens, total_tokens: 10 + replyTokens } } : {}) })}\n\n`
 
@@ -70,10 +72,17 @@ async function sendAndWait(id: string, text: string) {
 }
 
 test.beforeEach(async () => {
-  profile = await mkdtemp(join(tmpdir(), 'chatsupi-chat-')); held = new Set(); requests = []; mode = 'success'; replyText = '测试助手的回复'; replyThinking = ''; replyTokens = undefined
+  profile = await mkdtemp(join(tmpdir(), 'chatsupi-chat-')); held = new Set(); requests = []; tokenizeRequests = []; mode = 'success'; replyText = '测试助手的回复'; replyThinking = ''; replyTokens = undefined
   server = createServer(async (request, response) => {
     const parts: Buffer[] = []; for await (const part of request) parts.push(Buffer.from(part))
-    requests.push({ body: JSON.parse(Buffer.concat(parts).toString()), authorization: request.headers.authorization })
+    const body = JSON.parse(Buffer.concat(parts).toString())
+    if (request.url === '/tokenize') {
+      tokenizeRequests.push(body)
+      response.writeHead(200, { 'content-type': 'application/json' })
+      response.end(JSON.stringify({ count: body.content.includes('未发送的估算草稿') ? 174 : 83 }))
+      return
+    }
+    requests.push({ body, authorization: request.headers.authorization })
     if (mode === 'failure') { response.writeHead(503, { 'content-type': 'application/json' }); response.end('{"error":{"message":"unavailable","type":"server_error"}}'); return }
     response.writeHead(200, { 'content-type': 'text/event-stream' }); response.flushHeaders()
     if (mode !== 'silent') response.write(packet(replyText, null))
@@ -1526,6 +1535,52 @@ test('点击后台回复通知可恢复窗口并切到对应会话，保留草�
   expect(await notificationState()).toMatchObject({ focusCalls: 2, restoreCalls: 1 })
   await expect(page.getByRole('heading', { name: '会话 B', exact: true })).toBeVisible()
   await expect(page.getByRole('alert')).toHaveCount(0)
+})
+
+test('关闭词表下载时，从缓存载入家族分词器并刷新桌面刻度', async () => {
+  const { session: a } = await setupAssistant()
+  const { cacheName, bytes } = tokenizerAsset('deepseek')
+  const cache = join(profile, 'cache', 'tokenizers')
+  await mkdir(cache, { recursive: true })
+  const fixture = Buffer.alloc(bytes, 0x20)
+  fixture.write(JSON.stringify({ model: { type: 'WordLevel', vocab: { '[UNK]': 0 }, unk_token: '[UNK]' },
+    pre_tokenizer: { type: 'WhitespaceSplit' }, added_tokens: [], decoder: null, normalizer: null, post_processor: null }))
+  await writeFile(join(cache, cacheName), fixture)
+  const { global } = await load(a.id)
+  global.chatPreferences.downloadTokenizers = false
+  global.models.find((item) => item.id === a.settings.modelProfileId)!.modelId = 'deepseek-v4-pro'
+  await command({ type: 'global.save', config: global })
+  await page.reload(); await page.getByRole('navigation').getByRole('button', { name: '技术助手', exact: true }).click()
+  const usage = page.getByTestId('context-usage'), summary = usage.locator('summary')
+  // 词表按空白分词，系统提示占 1，两条带注入标记的资料各占 5。
+  await expect(summary).toHaveAccessibleName(/已保存输入约 11 /)
+  expect(tokenizeRequests).toEqual([])
+  expect(requests).toEqual([])
+})
+
+test('仅启用后向本机服务计数，刻度和含草稿预览自动更新，不提交消息', async () => {
+  const { session: a } = await setupAssistant()
+  await page.reload(); await page.getByRole('navigation').getByRole('button', { name: '技术助手', exact: true }).click()
+  const usage = page.getByTestId('context-usage'), summary = usage.locator('summary')
+  await expect(summary).toHaveAccessibleName(/已保存输入约/)
+  expect(tokenizeRequests).toEqual([])
+  const { global } = await load(a.id)
+  const model = global.models.find((item) => item.id === a.settings.modelProfileId)!
+  global.connections.find((item) => item.id === model.connectionId)!.tokenizeWithService = true
+  await command({ type: 'global.save', config: global })
+  await page.reload(); await page.getByRole('navigation').getByRole('button', { name: '技术助手', exact: true }).click()
+  await expect(summary).toHaveAccessibleName(/已保存输入约 83 /)
+  expect(tokenizeRequests).toHaveLength(1)
+  expect(tokenizeRequests[0]).toEqual(expect.objectContaining({ model: 'test-model', content: expect.stringContaining('RULE_ONE') }))
+  await page.getByRole('textbox', { name: '输入消息' }).fill('未发送的估算草稿')
+  await summary.click()
+  await usage.getByRole('button', { name: '查看上下文预览 含草稿', exact: true }).click()
+  const preview = page.getByRole('dialog', { name: '上下文预览', exact: true })
+  await expect(preview.getByText(/174 Token/)).toBeVisible()
+  expect(tokenizeRequests).toHaveLength(2)
+  expect(tokenizeRequests[1].content).toContain('未发送的估算草稿')
+  expect(requests).toEqual([])
+  expect((await load(a.id)).session!.messages).toEqual(a.messages)
 })
 
 test('发送前标尺按当前草稿重新解析资料位置，逐条来源不保存草稿', async () => {

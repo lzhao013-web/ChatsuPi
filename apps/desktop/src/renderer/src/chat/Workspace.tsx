@@ -91,7 +91,7 @@ export function Workspace() {
 }
 
 function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
-  const { state, error, setError, busy, progress, memoryNotices, dismissMemoryNotice, select, execute, send, patchSessionSettings, refresh } = useChat()
+  const { state, error, setError, busy, tokenRevision, progress, memoryNotices, dismissMemoryNotice, select, execute, send, patchSessionSettings, refresh } = useChat()
   const [editor, setEditor] = useState<Editor | null>(null)
   const [notificationSessionId, setNotificationSessionId] = useState<string | null>(null)
   const [entityId, setEntityId] = useState<string | null>(null)
@@ -764,7 +764,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
     {editor?.kind === 'custom' && <CustomEditor session={editor.session} entry={editor.entry} initialMode={editor.initialMode} bindings={bindings} save={perform} close={() => setEditor(null)} />}
     {editor?.kind === 'include' && <IncludeEditor session={editor.session} instance={editor.instance} save={perform} close={() => setEditor(null)} />}
     {editor?.kind === 'variable' && <VariableEditor session={editor.session} binding={editor.binding} save={perform} close={() => setEditor(null)} />}
-    {previewQuery && <ContextPreviewDialog query={previewQuery} revision={state.global.revision} onClose={() => setEditor(null)} editSource={(id) => {
+    {previewQuery && <ContextPreviewDialog query={previewQuery} revision={state.global.revision} tokenRevision={tokenRevision} onClose={() => setEditor(null)} editSource={(id) => {
       const preview = state.preview
       const item = (preview?.ok ? preview.value.items : preview?.items)?.find((item) => item.entryId === id)
       if (item) editContext(item)

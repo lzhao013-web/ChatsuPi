@@ -243,6 +243,7 @@ export type ChatEvent = ({ type: 'progress'; sessionId: string; runId: string } 
   | { type: 'tool.approval'; sessionId: string; runId: string; callId: string; pending: boolean }
   | { type: 'memory.notice'; sessionId: string; message: string }
   | { type: 'session.title' | 'session.open'; sessionId: string }
+  | { type: 'context.tokens' }
 export interface ChatApi {
   processRegex: (request: RegexRequest) => Promise<RegexResult[]>
   importWorldBook: (name: string, bytes: ArrayBuffer) => Promise<WorldBook>
