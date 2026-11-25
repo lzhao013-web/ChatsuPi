@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ImagePlus, Maximize2, RotateCcw, Search, X } from 'lucide-react'
+import { ImagePlus, RotateCcw, Search, X } from 'lucide-react'
 import {
   defaultReadingTypography,
   maxBackgroundBlur,
@@ -15,7 +15,6 @@ import {
 } from '@chatsupi/core/appearance'
 import type { Entity } from '@chatsupi/core/chat-contracts'
 import { Button } from '../components/ui/button'
-import { Dialog } from '../components/ui/dialog'
 import { useMediaQuery } from '../lib/use-media-query'
 import { ImageCropDialog } from './ImageCropDialog'
 import { MarkdownContent } from './MarkdownContent'
@@ -152,7 +151,7 @@ export function EntityAppearanceEditor({ value, saved, globalAppearance, change 
     <div className="entity-appearance-divider" role="separator" />
     <div className="entity-appearance-group">
       <ImagePicker label="实体立绘" shape="portrait" value={value.portrait ?? null} change={(portrait) => patchOptional('portrait', portrait)} />
-      <p className="hint">用于右侧可折叠的立绘侧景展示；未设置时顶栏不显示立绘入口。</p>
+      <p className="hint">用于右侧可折叠的实体侧卡展示（仅界面展示，不写入模型上下文）；未设置时顶栏不显示侧卡入口。</p>
     </div>
     <div className="entity-appearance-divider" role="separator" />
     <div className="entity-appearance-group">
@@ -322,38 +321,4 @@ export function ReadingTypographyEditor({ value, change }: {
       <MarkdownContent text={typographySample} />
     </div>
   </section>
-}
-
-export function PortraitSidebar({ entity, portraitId, close }: {
-  entity: Pick<Entity, 'name'>
-  portraitId: string
-  close: () => void
-}) {
-  const [zoomOpen, setZoomOpen] = useState(false)
-  return <><aside className="portrait-panel" aria-label="实体立绘" onKeyDown={(event) => {
-    if (event.key === 'Escape' && !event.defaultPrevented && !document.querySelector('dialog[open], :popover-open')) {
-      event.preventDefault()
-      close()
-    }
-  }}>
-    <header className="portrait-panel-header">
-      <strong>实体立绘</strong>
-      <button type="button" className="icon-button" aria-label="关闭实体立绘" title="关闭实体立绘" onClick={close}><X size={16} aria-hidden="true" /></button>
-    </header>
-    <div className="portrait-panel-body">
-      <button type="button" className="portrait-frame-button" aria-label={`查看大图：${entity.name}`} title="点击放大查看立绘" onClick={() => setZoomOpen(true)}>
-        <AssetImage id={portraitId} alt={`${entity.name}的立绘`} className="portrait-frame-image" />
-        <span className="portrait-frame-caption">
-          <strong>{entity.name}</strong>
-          <Maximize2 size={13} aria-hidden="true" />
-        </span>
-      </button>
-      <p className="hint portrait-panel-note">仅用于界面展示，不写入模型上下文。</p>
-    </div>
-  </aside>
-  {zoomOpen && <Dialog title={`${entity.name} · 立绘`} closeLabel="关闭立绘预览" closeOnBackdrop className="portrait-zoom-dialog" onClose={() => setZoomOpen(false)}>
-    <div className="portrait-zoom-stage">
-      <AssetImage id={portraitId} alt={`${entity.name}的立绘大图`} className="portrait-zoom-image" />
-    </div>
-  </Dialog>}</>
 }

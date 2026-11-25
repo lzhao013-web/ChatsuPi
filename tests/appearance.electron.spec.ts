@@ -826,10 +826,10 @@ test('系统字体可搜索、分别应用到正文与对白，并在重启后�
   await expect(dialogueField().locator('option:checked')).toHaveText(dialogue)
 })
 
-test('暖墨暗色主题、阅读排版、实体氛围背景与可折叠实体立绘完整生效', async () => {
+test('暖墨暗色主题、阅读排版、实体氛围背景与可折叠实体侧卡完整生效', async () => {
   await create('夜读角色', 'rp')
-  // 未设置立绘时，顶栏隐藏立绘切换按钮
-  await expect(page.getByRole('button', { name: '实体立绘', exact: true })).toHaveCount(0)
+  // 未设置立绘时，顶栏隐藏侧卡切换按钮
+  await expect(page.getByRole('button', { name: '实体侧卡', exact: true })).toHaveCount(0)
 
   // 全局设置：切换暖墨夜读主题 + 调整阅读排版
   await page.getByRole('button', { name: '全局设置', exact: true }).click()
@@ -857,15 +857,20 @@ test('暖墨暗色主题、阅读排版、实体氛围背景与可折叠实体�
   await page.getByRole('button', { name: '保存实体', exact: true }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
 
-  // 顶栏显示立绘入口，打开立绘侧栏与放大灯箱，并与上下文侧栏互斥
+  // 顶栏显示侧卡入口，展示立绘、身份人设与设定资料速览，并与上下文侧栏联动互斥
   await expect(page.locator('.workspace')).toHaveClass(/has-background/)
-  const portraitToggle = page.getByRole('button', { name: '实体立绘', exact: true })
+  const portraitToggle = page.getByRole('button', { name: '实体侧卡', exact: true })
   await expect(portraitToggle).toBeVisible()
   await portraitToggle.click()
-  const portraitPanel = page.getByRole('complementary', { name: '实体立绘', exact: true })
+  const portraitPanel = page.getByRole('complementary', { name: '实体侧卡', exact: true })
   await expect(portraitPanel).toBeVisible()
   await decoded('.portrait-frame-image')
+  await expect(portraitPanel.getByRole('region', { name: '身份与人设', exact: true })).toContainText('{{char}}')
+  const loreRegion = portraitPanel.getByRole('region', { name: '设定与资料', exact: true })
+  await expect(loreRegion).toContainText('角色设定 · 角色指令')
   await captureWindow(app, test.info().outputPath('appearance-portrait-sidebar.png'))
+
+  // 侧卡内可放大立绘与打开设定编辑弹窗
   await portraitPanel.getByRole('button', { name: '查看大图：夜读角色', exact: true }).click()
   const zoomDialog = page.getByRole('dialog', { name: '夜读角色 · 立绘', exact: true })
   await expect(zoomDialog).toBeVisible()
@@ -873,15 +878,39 @@ test('暖墨暗色主题、阅读排版、实体氛围背景与可折叠实体�
   await zoomDialog.getByRole('button', { name: '关闭立绘预览', exact: true }).click()
   await expect(zoomDialog).toHaveCount(0)
 
-  // 打开上下文侧栏自动收起立绘侧栏
+  await loreRegion.getByRole('button', { name: '编辑内容', exact: true }).first().click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.getByRole('button', { name: '关闭编辑器', exact: true }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+
+  // 侧卡底部可一键切换到会话上下文，且顶栏上下文按钮同样收起侧卡
+  await portraitPanel.getByRole('button', { name: '会话上下文', exact: true }).click()
+  await expect(page.getByRole('complementary', { name: '会话上下文', exact: true })).toBeVisible()
+  await expect(portraitPanel).toHaveCount(0)
+
+  await portraitToggle.click()
+  await expect(portraitPanel).toBeVisible()
   await page.getByRole('button', { name: '上下文', exact: true }).click()
   await expect(page.getByRole('complementary', { name: '会话上下文', exact: true })).toBeVisible()
   await expect(portraitPanel).toHaveCount(0)
 
-  // 重启后仍保留暗色主题、排版与立绘配置
+  // 窄窗口抽屉模式下侧卡无横向溢出，按 Escape 收起并恢复顶栏焦点
+  await page.getByRole('button', { name: '关闭上下文', exact: true }).click()
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(800, 720))
+  await page.setViewportSize({ width: 800, height: 720 })
+  await portraitToggle.click()
+  const portraitDialog = page.getByRole('dialog', { name: '实体侧卡', exact: true })
+  await expect(portraitDialog).toHaveAttribute('aria-modal', 'true')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  expect(await portraitPanel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await page.keyboard.press('Escape')
+  await expect(portraitDialog).toHaveCount(0)
+  await expect(portraitToggle).toBeFocused()
+
+  // 重启后仍保留暗色主题、排版与侧卡入口
   await app.close(); await launch()
   await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe('dark')
   await expect(page.locator('.session-workspace')).toHaveAttribute('data-reading-width', 'balanced')
   await page.getByRole('navigation').getByRole('button', { name: '夜读角色', exact: true }).click()
-  await expect(page.getByRole('button', { name: '实体立绘', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: '实体侧卡', exact: true })).toBeVisible()
 })

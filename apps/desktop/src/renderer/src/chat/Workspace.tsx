@@ -35,7 +35,8 @@ import { useDraftWorldBookPreview } from './WorldBookActivity'
 import { MarkdownContent } from './MarkdownContent'
 import { RegexReply } from './RegexReply'
 import { MessageFooter } from './MessageFooter'
-import { EntityAvatar, PortraitSidebar, imageUrl, useBackgroundTone } from './Appearance'
+import { EntityAvatar, imageUrl, useBackgroundTone } from './Appearance'
+import { EntitySidecard } from './EntitySidecard'
 import { backgroundEffectStyle, formatDateDivider, localDateKey, resolveBackgroundEffects, resolveEffectiveTheme, resolveWorkspaceBackgroundTone, typographyStyleVariables } from './appearance-styles'
 import { paletteImageWash, paletteVariables } from '../../../shared/appearance-palette'
 import { conversationRows, runStatusNames as statusNames } from './transcript'
@@ -532,7 +533,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
               {!navigationOpen && state.generatingTitles.includes(session.id) && <SessionTitleStatus />}
             </div>
             <div className="chat-header-actions" role="group" aria-label="会话操作">
-              {entityPortrait && <button ref={portraitTrigger} type="button" className="icon-button" aria-label="实体立绘" title="实体立绘" aria-expanded={showingPortrait} aria-controls={showingPortrait ? 'workspace-portrait' : undefined} onClick={() => {
+              {entityPortrait && <button ref={portraitTrigger} type="button" className="icon-button" aria-label="实体侧卡" title="实体侧卡" aria-expanded={showingPortrait} aria-controls={showingPortrait ? 'workspace-portrait' : undefined} onClick={() => {
                 const next = !portraitOpen
                 setPortraitOpen(next)
                 if (next) setContextOpen(false)
@@ -724,8 +725,22 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
               editVariable={(binding) => setEditor({ kind: 'variable', session, binding })} />
           </div>}
           {showingPortrait && entity && <div id="workspace-portrait" ref={portraitDrawer} className="contents"
-            role={activeDrawer === 'portrait' ? 'dialog' : undefined} aria-modal={activeDrawer === 'portrait' || undefined} aria-label={activeDrawer === 'portrait' ? '实体立绘' : undefined}>
-            <PortraitSidebar entity={entity} portraitId={entityPortrait} close={() => closeDrawer('portrait')} />
+            role={activeDrawer === 'portrait' ? 'dialog' : undefined} aria-modal={activeDrawer === 'portrait' || undefined} aria-label={activeDrawer === 'portrait' ? '实体侧卡' : undefined}>
+            <EntitySidecard entity={entity} portraitId={entityPortrait} state={state} hasDraft={hasDraft} draftBooks={draftBooks} disabled={busy}
+              save={perform} editContext={editContext} editVariable={(binding) => setEditor({ kind: 'variable', session, binding })}
+              openEntitySettings={() => setEditor({ kind: 'entity', entity })}
+              openSessionSettings={() => setEditor({ kind: 'session-settings' })}
+              openWorldBooks={() => setEditor({ kind: 'world-books', sessionId: session.id })}
+              openTools={() => setEditor({ kind: 'tools' })}
+              openContext={() => {
+                setContextOpen(true)
+                setPortraitOpen(false)
+                requestAnimationFrame(() => {
+                  const first = contextDrawer.current ? drawerTabStops(contextDrawer.current)[0] : null
+                  ;(first ?? contextTrigger.current)?.focus()
+                })
+              }}
+              close={() => closeDrawer('portrait')} />
           </div>}
           </div>
         </> : entity ? <div className="chat-panel">
