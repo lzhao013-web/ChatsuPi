@@ -583,7 +583,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
               const index = message ? session.messages.indexOf(message) : -1
               const generating = active?.replyId === id
               const extending = generating && active.result.kind === 'extend'
-              const renderText = (text: string, streaming = false) => <RegexReply text={text} streaming={streaming} className={streaming ? 'message-text streaming-text' : 'message-text'}
+              const renderText = (text: string, streaming = false) => <RegexReply text={text} streaming={streaming} className={streaming ? 'message-text chat-prose streaming-text' : 'message-text chat-prose'}
                 depth={index < 0 ? 0 : session.messages.length - index - 1} rules={generating ? (extending && message?.author !== 'model' ? [] : active.regexRules) : state.replyRegex.rules}
                 issue={generating ? undefined : state.replyRegex.issue} copy={message && !generating ? (shown) => void copyMessage(id, shown) : undefined} />
               if (!message) return <article key={id} className="message-card from-assistant execution-message" aria-label="助手执行记录" data-testid="execution-message" data-reply-id={id}>
@@ -609,8 +609,8 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
                 : <>
                   {showMeta && <div className="message-meta">{message.author === 'manual' && <strong>手动消息</strong>}{roleLabel && <span>{roleLabel}</span>}{message.edited && <span>已编辑</span>}{!entry.enabled && <span>已排除</span>}{message.status !== 'complete' && <span>未完成 · {message.status === 'cancelled' ? '取消' : '失败'}</span>}</div>}
                   <ReplyActivity {...{ message, state, send, busy, renderText, displayMode }} attempts={shownAttempts} live={generating ? live : undefined}>
-                    {generating ? <>{extending && message.author !== 'model' && message.text && <MarkdownContent text={message.text} />}{liveContent(id, renderText)}</>
-                      : message.text && (message.author === 'model' ? renderText(message.text) : <MarkdownContent text={message.text} />)}
+                    {generating ? <>{extending && message.author !== 'model' && message.text && <MarkdownContent text={message.text} className="message-text chat-prose" />}{liveContent(id, renderText)}</>
+                      : message.text && (message.author === 'model' ? renderText(message.text) : <MarkdownContent text={message.text} className="message-text chat-prose" />)}
                   </ReplyActivity>
                   {outcome(attempts)}
                 </>

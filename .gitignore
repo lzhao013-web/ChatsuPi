@@ -24,5 +24,10 @@ coverage/
 *.tsbuildinfo
 /user-data/
 
+# Desktop fonts are fetched and verified before dev/build; licenses remain tracked.
+/apps/desktop/src/renderer/public/fonts/*/*.ttf
+/apps/desktop/src/renderer/public/fonts/*/*.woff2
+/apps/desktop/src/renderer/.font-*.tmp
+
 # Original icon upload stays local; optimized application icons are tracked.
 /icon-source.png

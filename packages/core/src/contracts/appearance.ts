@@ -23,6 +23,9 @@ export type BodyFont = z.infer<typeof bodyFontSchema>
 export const dialogueFontSchema = z.union([z.enum(['wenkai', 'serif', 'match-body']), systemFontSchema])
 export type DialogueFont = z.infer<typeof dialogueFontSchema>
 
+export const codeFontSchema = z.union([z.enum(['jetbrains-mono', 'system-mono']), systemFontSchema])
+export type CodeFont = z.infer<typeof codeFontSchema>
+
 export const emphasisStyleSchema = z.enum(['soft-roman', 'soft-kai', 'italic'])
 export type EmphasisStyle = z.infer<typeof emphasisStyleSchema>
 
@@ -32,6 +35,7 @@ export const readingTypographySchema = z.object({
   lineHeight: z.number().min(1.5).max(2.3).optional(),
   bodyFont: bodyFontSchema.optional(),
   dialogueFont: dialogueFontSchema.optional(),
+  codeFont: codeFontSchema.optional(),
   emphasisStyle: emphasisStyleSchema.optional(),
 }).strict()
 export type ReadingTypography = z.infer<typeof readingTypographySchema>
@@ -69,6 +73,7 @@ export const defaultReadingTypography: Required<ReadingTypography> = {
   lineHeight: 1.92,
   bodyFont: 'default',
   dialogueFont: 'wenkai',
+  codeFont: 'jetbrains-mono',
   emphasisStyle: 'soft-roman',
 }
 
@@ -79,6 +84,7 @@ export function resolveReadingTypography(typography?: ReadingTypography): Requir
     lineHeight: typography?.lineHeight ?? defaultReadingTypography.lineHeight,
     bodyFont: typography?.bodyFont ?? defaultReadingTypography.bodyFont,
     dialogueFont: typography?.dialogueFont ?? defaultReadingTypography.dialogueFont,
+    codeFont: typography?.codeFont ?? defaultReadingTypography.codeFont,
     emphasisStyle: typography?.emphasisStyle ?? defaultReadingTypography.emphasisStyle,
   }
 }

@@ -1,4 +1,11 @@
 @import 'tailwindcss';
+@import './reading-fonts.css';
+
+@font-face {
+  font-family: 'JetBrains Mono';
+  src: url('/fonts/jetbrains-mono/JetBrainsMono-Regular.woff2') format('woff2');
+  font-display: swap;
+}
 
 @theme inline {
   --color-primary: var(--primary);
@@ -17,8 +24,8 @@
   --color-warning: var(--warning);
 }
 :root, .palette-preview {
-  --font-sans: 'MiSans', 'MiSans VF', 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', sans-serif;
-  --font-character: 'LXGW WenKai', 'LXGW WenKai Screen', '霞鹜文楷', '霞鹜文楷 屏幕阅读版', 'STKaiti', 'Kaiti SC', 'KaiTi', serif;
+  --font-sans: 'ChatsuPi MiSans', 'MiSans', 'MiSans VF', 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', sans-serif;
+  --font-character: 'ChatsuPi WenKai', 'LXGW WenKai', 'LXGW WenKai Screen', '霞鹜文楷', '霞鹜文楷 屏幕阅读版', 'STKaiti', 'Kaiti SC', 'KaiTi', serif;
   --font-mono: Consolas, 'Cascadia Code', monospace;
   font-family: var(--font-sans);
   color-scheme: light;
@@ -906,6 +913,7 @@ button:disabled { cursor: default; opacity: .45; }
 .markdown-body a:hover { color: var(--primary-hover); }
 .markdown-body a:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; border-radius: 2px; }
 .markdown-body code { font-family: var(--font-mono); font-size: .92em; }
+.chat-prose code { font-family: var(--reading-font-code); }
 .markdown-body :not(pre) > code { background: var(--code-inline); border-radius: 4px; padding: 2px 5px; }
 .markdown-body pre { white-space: pre; overflow-wrap: normal; overflow-x: auto; overflow-y: visible; max-width: 100%; max-height: none; padding: 12px 14px; margin: 12px 0; border: 1px solid var(--border); border-radius: 10px; background: var(--code-background); color: var(--foreground); font-size: 13px; line-height: 1.7; tab-size: 2; }
 .markdown-body pre code { font-size: inherit; }

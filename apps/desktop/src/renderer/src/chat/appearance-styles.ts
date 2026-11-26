@@ -2,6 +2,7 @@ import type { CSSProperties } from 'react'
 import {
   resolveReadingTypography,
   type BodyFont,
+  type CodeFont,
   type DialogueFont,
   type EntityAppearance,
   type GlobalAppearance,
@@ -65,15 +66,20 @@ export function resolveWorkspaceBackgroundTone(effectiveTheme: 'light' | 'dark',
 }
 
 const bodyFontStacks: Record<Extract<BodyFont, string>, string> = {
-  default: "'MiSans', 'MiSans VF', 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', sans-serif",
+  default: 'var(--font-sans)',
   'system-sans': "system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', sans-serif",
   serif: "'Source Han Serif SC', 'Noto Serif CJK SC', 'Songti SC', 'STSong', 'SimSun', Georgia, serif",
 }
 
 const dialogueFontStacks: Record<Extract<DialogueFont, string>, string> = {
-  wenkai: "'LXGW WenKai', 'LXGW WenKai Screen', '霞鹜文楷', '霞鹜文楷 屏幕阅读版', 'STKaiti', 'Kaiti SC', 'KaiTi', serif",
+  wenkai: 'var(--font-character)',
   serif: "'Source Han Serif SC', 'Noto Serif CJK SC', 'Songti SC', 'STSong', 'SimSun', Georgia, serif",
   'match-body': 'var(--reading-font-body)',
+}
+
+const codeFontStacks: Record<Extract<CodeFont, string>, string> = {
+  'jetbrains-mono': "'JetBrains Mono', var(--font-mono)",
+  'system-mono': 'var(--font-mono)',
 }
 
 const readingWidths: Record<ReadingWidth, string> = {
@@ -95,6 +101,9 @@ export function typographyStyleVariables(typography?: ReadingTypography): CSSPro
     '--reading-font-dialogue': typeof resolved.dialogueFont === 'string'
       ? dialogueFontStacks[resolved.dialogueFont]
       : systemFontStack(resolved.dialogueFont.family, dialogueFontStacks.wenkai),
+    '--reading-font-code': typeof resolved.codeFont === 'string'
+      ? codeFontStacks[resolved.codeFont]
+      : systemFontStack(resolved.codeFont.family, codeFontStacks['jetbrains-mono']),
     '--reading-font-size': `${resolved.fontSize}px`,
     '--reading-line-height': String(resolved.lineHeight),
     '--chat-content-max-width': readingWidths[resolved.readingWidth],

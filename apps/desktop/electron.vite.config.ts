@@ -2,6 +2,7 @@ import { resolve } from 'node:path'
 import { defineConfig } from 'electron-vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
+import { prepareFonts } from './build-tools/fonts'
 
 export default defineConfig({
   main: {
@@ -15,6 +16,9 @@ export default defineConfig({
   },
   renderer: {
     resolve: { alias: { '@': resolve('src/renderer/src') } },
-    plugins: [react(), tailwindcss()],
+    plugins: [
+      { name: 'chatsupi-bundled-fonts', configResolved: (config) => prepareFonts(config.publicDir) },
+      react(), tailwindcss(),
+    ],
   },
 })

@@ -23,6 +23,8 @@ bun run dev
 
 依赖通过 `bun.lock` 锁定，请勿混用 npm、pnpm 或 yarn（`postinstall` 会针对 Electron 内置的 Node ABI 重新编译 `better-sqlite3`）。
 
+首次运行 `bun run dev` 或 `bun run build` 时，需要联网从官方来源获取 MiSans、霞鹜文楷和 JetBrains Mono。构建脚本按[字体清单](apps/desktop/build-tools/fonts.ts)校验版本，并在后续运行时复用本地文件。CI 可缓存 `apps/desktop/src/renderer/public/fonts/` 下的字体，以清单版本作为缓存键。`bun run package` 会将字体与各自的许可证一起打包，安装后的应用不需要下载字体。
+
 首次启动后：
 
 1. 在 **全局设置 → 应用 → 模型配置** 中配置连接和模型。使用 API 接口时填入所需的 API Key；使用 ChatGPT 订阅时，选择「ChatGPT 订阅」并[在浏览器中授权](doc/configuration-design.md#使用-chatgpt-订阅)。如果要跑 RP，可以在 **模块 → 用户人设** 里先建好人设。

@@ -1,0 +1,42 @@
+/* MiSans VF 4.009 使用非标准 wght 刻度。将界面的字重映射到同一字体文件的对应实例。 */
+@font-face {
+  font-family: 'ChatsuPi MiSans';
+  src: url('/fonts/misans/MiSansVF.ttf') format('truetype');
+  font-weight: 400;
+  font-variation-settings: 'wght' 330;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'ChatsuPi MiSans';
+  src: url('/fonts/misans/MiSansVF.ttf') format('truetype');
+  font-weight: 500;
+  font-variation-settings: 'wght' 380;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'ChatsuPi MiSans';
+  src: url('/fonts/misans/MiSansVF.ttf') format('truetype');
+  font-weight: 600;
+  font-variation-settings: 'wght' 520;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'ChatsuPi MiSans';
+  src: url('/fonts/misans/MiSansVF.ttf') format('truetype');
+  font-weight: 650;
+  font-variation-settings: 'wght' 575;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'ChatsuPi MiSans';
+  src: url('/fonts/misans/MiSansVF.ttf') format('truetype');
+  font-weight: 700;
+  font-variation-settings: 'wght' 630;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'ChatsuPi WenKai';
+  src: url('/fonts/lxgw-wenkai/LXGWWenKai-Regular.ttf') format('truetype');
+  font-display: swap;
+}

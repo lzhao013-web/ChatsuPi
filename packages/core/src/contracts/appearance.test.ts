@@ -36,7 +36,7 @@ it('全局与实体外观支持阅读排版、主题、遮罩与立绘字段，�
     typography: { readingWidth: 'compact', fontSize: 16.5, lineHeight: 2, bodyFont: 'serif', dialogueFont: 'wenkai', emphasisStyle: 'soft-kai' },
   })
   expect(appearanceImageIds(global)).toEqual([bg])
-  expect(resolveReadingTypography(global.typography).readingWidth).toBe('compact')
+  expect(resolveReadingTypography(global.typography)).toMatchObject({ readingWidth: 'compact', codeFont: 'jetbrains-mono' })
   expect(resolveReadingTypography(undefined).readingWidth).toBe('wide')
   const entity = { avatar, cover: null, portrait, background: bg, backgroundWash: 0.7 }
   expect(chatCommandSchema.safeParse({ ...entitySave, appearance: entity }).success).toBe(true)
@@ -45,7 +45,7 @@ it('全局与实体外观支持阅读排版、主题、遮罩与立绘字段，�
 })
 
 it('系统字体配置只保存字体家族名称，正文和对白仍可使用预设', () => {
-  const typography = { bodyFont: { family: 'Noto Sans CJK SC' }, dialogueFont: 'match-body' }
+  const typography = { bodyFont: { family: 'Noto Sans CJK SC' }, dialogueFont: 'match-body', codeFont: { family: 'Fira Code' } }
   expect(globalAppearanceSchema.parse({ background: null, typography }).typography).toEqual(typography)
   for (const dialogueFont of [{ family: '' }, { family: 'Noto Sans', path: 'font.ttf' }]) {
     expect(globalAppearanceSchema.safeParse({ background: null, typography: { dialogueFont } }).success).toBe(false)

@@ -188,7 +188,7 @@ export function EntityAppearanceEditor({ value, saved, globalAppearance, change 
   </section>
 }
 
-const typographySample = '晚风吹动石桌上的旧地图，*他垂下眼帘轻轻按住纸角*。\n\n“坐会儿吧，”他声音放轻了些，“你……*真的*想一起往北走吗？”'
+const typographySample = '晚风吹动石桌上的旧地图，*他垂下眼帘轻轻按住纸角*。\n\n“坐会儿吧，”他声音放轻了些，“你……*真的*想一起往北走吗？”\n\n路线编号为 `O1`。\n\n```js\nif (route === "O1") {\n  go(10) // 向北十步\n}\n```'
 
 const systemFontOption = (family: string) => `system:${family}`
 
@@ -249,28 +249,19 @@ export function ReadingTypographyEditor({ value, change }: {
   }
 
   const resolved = resolveReadingTypography(value)
-  const isDefault = resolved.readingWidth === defaultReadingTypography.readingWidth
-    && resolved.fontSize === defaultReadingTypography.fontSize
-    && resolved.lineHeight === defaultReadingTypography.lineHeight
-    && resolved.bodyFont === defaultReadingTypography.bodyFont
-    && resolved.dialogueFont === defaultReadingTypography.dialogueFont
-    && resolved.emphasisStyle === defaultReadingTypography.emphasisStyle
+  const isDefault = (settings: Required<ReadingTypography>) =>
+    (Object.keys(defaultReadingTypography) as (keyof ReadingTypography)[])
+      .every((key) => settings[key] === defaultReadingTypography[key])
 
   const update = (patch: Partial<ReadingTypography>) => {
     const next = { ...resolved, ...patch }
-    const backToDefault = next.readingWidth === defaultReadingTypography.readingWidth
-      && next.fontSize === defaultReadingTypography.fontSize
-      && next.lineHeight === defaultReadingTypography.lineHeight
-      && next.bodyFont === defaultReadingTypography.bodyFont
-      && next.dialogueFont === defaultReadingTypography.dialogueFont
-      && next.emphasisStyle === defaultReadingTypography.emphasisStyle
-    change(backToDefault ? undefined : next)
+    change(isDefault(next) ? undefined : next)
   }
 
   return <section className="settings-section" aria-label="阅读排版">
     <div className="settings-section-heading">
       <h4>阅读排版</h4>
-      {!isDefault && <button type="button" className="text-button settings-manage-link" onClick={() => change(undefined)}><RotateCcw size={12} aria-hidden="true" />恢复默认排版</button>}
+      {!isDefault(resolved) && <button type="button" className="text-button settings-manage-link" onClick={() => change(undefined)}><RotateCcw size={12} aria-hidden="true" />恢复默认排版</button>}
     </div>
     <p className="settings-description">调整聊天正文的列宽、字号、字体和动作描写质感。仅作用于界面展示，不改变发送给模型的原文。</p>
     {fontFamilies ? <>
@@ -308,7 +299,12 @@ export function ReadingTypographyEditor({ value, change }: {
           ['wenkai', '霞鹜文楷（默认）'], ['serif', '书卷宋体'], ['match-body', '跟随正文字体'],
         ]}
         fontFamilies={fontFamilies} matchingFonts={matchingFonts} change={(dialogueFont) => update({ dialogueFont })} />
-      <label className="typography-range-field">
+      <FontSelect label="代码字体" value={resolved.codeFont}
+        presets={[
+          ['jetbrains-mono', 'JetBrains Mono（默认）'], ['system-mono', '系统等宽字体'],
+        ]}
+        fontFamilies={fontFamilies} matchingFonts={matchingFonts} change={(codeFont) => update({ codeFont })} />
+      <label className="typography-range-field" style={{ gridColumnStart: 1 }}>
         <span className="typography-range-head"><span>正文字号</span><output>{resolved.fontSize.toFixed(1)} px</output></span>
         <input type="range" min={14} max={18.5} step={0.5} value={resolved.fontSize} onChange={(event) => update({ fontSize: Number(event.target.value) })} />
       </label>
@@ -318,7 +314,7 @@ export function ReadingTypographyEditor({ value, change }: {
       </label>
     </div>
     <div className="typography-preview from-assistant" style={typographyStyleVariables(resolved)} data-emphasis={resolved.emphasisStyle} aria-label="阅读排版预览">
-      <MarkdownContent text={typographySample} />
+      <MarkdownContent text={typographySample} className="message-text chat-prose" />
     </div>
   </section>
 }
