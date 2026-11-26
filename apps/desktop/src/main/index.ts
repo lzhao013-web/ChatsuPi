@@ -37,7 +37,7 @@ import { processRegex } from '@chatsupi/core/regex'
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'chatsupi-image', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }])
 app.setName('ChatsuPi')
-if (process.platform === 'win32') app.setAppUserModelId('dev.chatsupi.desktop')
+if (process.platform === 'win32') app.setAppUserModelId(app.isPackaged ? 'dev.chatsupi.desktop' : 'dev.chatsupi.desktop.dev')
 const paths = storagePaths(homedir(), process.platform, process.env, app.getPath('userData'))
 for (const path of [join(paths.state, 'electron'), join(paths.cache, 'electron')]) mkdirSync(path, { recursive: true, mode: 0o700 })
 const electronState = join(paths.state, 'electron')
@@ -103,8 +103,8 @@ async function bootstrap(): Promise<void> {
     reportFatal('ChatsuPi 存储错误', '运行结果未能可靠提交，应用将退出。下次启动会标记未完成运行，不自动重试。')
     app.exit(1)
   }
-  // Windows 上探测通知支持也会注册快捷方式。只允许发布程序使用原生通知。
-  const notificationBackend = !backgroundTest && (process.platform !== 'win32' || app.isPackaged)
+  // Windows 上探测通知支持也会注册快捷方式，后台测试只使用注入的通知后端。
+  const notificationBackend = !backgroundTest
     ? { isSupported: () => Notification.isSupported(), create: (options: Electron.NotificationConstructorOptions) => new Notification(options) }
     : undefined
   const testNotificationHost = backgroundTest ? app as typeof app & { chatsupiTestNotificationBackend?: ChatNotificationBackend } : undefined
