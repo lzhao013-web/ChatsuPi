@@ -89,13 +89,14 @@
 .tool-history-delete { min-height: 30px; padding: 4px 10px; font-size: 12px; gap: 5px; }
 
 /* ── 聊天内与弹窗内的实时工具审批卡 ── */
-.tool-approval-card { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; padding: 12px 13px; border: 1px solid var(--warning-border); border-radius: 10px; background: var(--warning-soft); }
+.tool-approval { display: grid; gap: 8px; min-width: 0; margin-block: 8px 12px; }
 .tool-approval-head { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--warning); }
 .tool-approval-head > svg { flex: none; }
-.tool-approval-meta { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border: 1px solid var(--warning-border); border-radius: 8px; background: var(--surface); font-size: 12.5px; color: var(--foreground); }
-.tool-approval-target, .tool-approval-scope { margin: 0; font-family: var(--font-mono); font-size: 12px; line-height: 1.55; }
+.tool-approval-meta { display: grid; gap: 3px; min-width: 0; overflow-wrap: anywhere; font-size: 13px; line-height: 1.6; color: var(--foreground); }
+.tool-approval-meta code { font-family: var(--font-mono); font-size: .95em; }
 .tool-approval-remember { margin: 2px 0; font-size: 12.5px; }
-.tool-approval-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.tool-approval-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.tool-approval-actions > button { max-width: 100%; min-height: 32px; padding: 4px 12px; font-size: 13px; line-height: 1.5; }
 
 /* ── 生成记录弹窗与单次尝试头 ── */
 .records-overview { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 14px; }

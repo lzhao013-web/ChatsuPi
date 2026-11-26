@@ -53,21 +53,21 @@ export function ToolCard({ call, state, send, busy }: Actions & { call: ToolCall
   const decide = (allow: boolean, memory: ToolApprovalMemory) => {
     send({ type: 'tool.approve', sessionId: state.session!.id, runId: call.runId, callId: call.callId, allow, remember: memory })
   }
-  const diagnostics = <><h5>调用参数</h5><pre>{JSON.stringify(call.args, null, 2)}</pre><h5>执行结果</h5><pre>{toolResultText(call.result)}</pre>
-    <details><summary>原始记录 · 只读</summary><pre>{JSON.stringify(call, null, 2)}</pre></details></>
+  const diagnostics = <><h5>调用参数</h5><pre className="tool-data-surface">{JSON.stringify(call.args, null, 2)}</pre><h5>执行结果</h5><pre className="tool-data-surface">{toolResultText(call.result)}</pre>
+    <details><summary>原始记录 · 只读</summary><pre className="tool-data-surface">{JSON.stringify(call, null, 2)}</pre></details></>
   return <article className={`tool-call tool-${call.status}`} data-testid="tool-call" data-call-id={call.callId} data-run-id={call.runId}>
     <details className="tool-disclosure" open={expanded}>
       <summary className="tool-heading" onClick={(event) => { event.preventDefault(); setChoice(!expanded) }}><ChevronRight size={12} aria-hidden="true" /><strong>{call.tool?.label ?? call.name}</strong>
         {summary && <span className="tool-target" title={summary}>{summary}</span>}<span className="tool-status">{statuses[call.status]}</span></summary>
       {needsApproval ? <>
-        <div className="tool-approval tool-approval-card">
+        <div className="tool-approval tool-data-surface">
           <div className="tool-approval-head">
             <ShieldAlert size={15} aria-hidden="true" />
             <strong>需要你授权执行：{call.tool?.label ?? call.name}</strong>
           </div>
           <div className="tool-approval-meta">
-            {summary && <p className="tool-approval-target break-words">调用目标：{summary}</p>}
-            <p className="tool-approval-scope break-words">访问范围：{call.scope}</p>
+            {summary && <p>调用目标：<code>{summary}</code></p>}
+            <p>访问范围：<code>{call.scope}</code></p>
           </div>
           {sessionGrant ? <p className="hint">{sessionGrant.notice}</p> : <>
             <p className="hint">只批准此工具请求。停止不能撤销已发生的读取、传输或费用。</p>

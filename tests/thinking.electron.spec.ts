@@ -347,12 +347,25 @@ test('背景图上展开思考或工具时共用正文柔焦，嵌套内容不�
   const activity = page.getByTestId('reply-activity'), content = activity.locator('> .activity-content')
   await expect(activity.getByRole('button', { name: '允许这次调用' })).toBeVisible()
   expect(await scrim(content)).toBe(blur)
+  const pending = content.getByTestId('tool-call')
+  const approval = pending.locator('.tool-approval')
+  for (const layer of [pending, approval.locator('.tool-approval-meta')]) {
+    await expect(layer).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    await expect(layer).toHaveCSS('backdrop-filter', 'none')
+  }
+  await expect(pending.getByText(/^访问范围：/)).toBeVisible()
+  await captureWindow(app, test.info().outputPath('wallpaper-tool-approval.png'))
   await content.getByRole('button', { name: '思考内容', exact: true }).click()
   expect(await scrim(content.locator('.thinking-panel'))).toBe('none')
   expect(await scrim(content.locator('.message-text'))).toBe('none')
   await content.getByRole('button', { name: '思考内容', exact: true }).click()
   await content.getByText('参数与结果', { exact: true }).click()
   await expect(content.getByRole('heading', { name: '调用参数' })).toBeVisible()
+  const args = pending.locator('.tool-details pre').first()
+  for (const property of ['background-color', 'background-image', 'border', 'border-radius', 'backdrop-filter', 'box-shadow', 'padding']) {
+    await expect(approval).toHaveCSS(property, await args.evaluate((el, key) => getComputedStyle(el).getPropertyValue(key), property))
+  }
+  expect((await approval.boundingBox())!.x).toBeCloseTo((await args.boundingBox())!.x, 0)
   await captureWindow(app, test.info().outputPath('wallpaper-tools.png'))
   await activity.getByRole('button', { name: '允许这次调用' }).click()
   await release('thinking-2'); await release('output-2')

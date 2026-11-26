@@ -230,7 +230,8 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px
 textarea { resize: vertical; min-height: 80px; }
 label { display: flex; flex-direction: column; gap: 7px; font-size: 14px; }
 .panel { border: 1px solid var(--border); border-radius: 22px; background: var(--surface-panel); box-shadow: 0 8px 28px rgb(var(--shadow-rgb) / .04); padding: 24px; min-width: 0; }
-pre { margin: 8px 0 0; padding: 10px 12px; max-height: 280px; overflow: auto; border: 1px solid var(--border); border-radius: 10px; background: var(--code-background); color: var(--foreground); font-family: var(--font-mono); font-size: 12px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+pre, .tool-data-surface { padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--code-background); color: var(--foreground); }
+pre { margin: 8px 0 0; max-height: 280px; overflow: auto; font-family: var(--font-mono); font-size: 12px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
 summary { cursor: pointer; }
 summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 6px; }
 :where(details:not(.context-usage, .tool-disclosure, .message-initialization, .previous-attempt, .provider-connection)) > summary { padding: 3px 2px; border-radius: 6px; font-weight: 500; }
@@ -683,7 +684,7 @@ button:disabled { cursor: default; opacity: .45; }
     backdrop-filter: none;
   }
   .workspace.has-background .user-message-bubble,
-  .workspace.has-background .chat-panel .tool-call .tool-details pre {
+  .workspace.has-background .chat-panel .tool-data-surface {
     background-color: color-mix(in srgb, var(--user-message) 66%, transparent);
     background-image: linear-gradient(135deg, color-mix(in srgb, var(--user-message-sheen) 70%, transparent), transparent);
     border-color: color-mix(in srgb, var(--accent-border) 42%, transparent);
@@ -1276,13 +1277,11 @@ button:disabled { cursor: default; opacity: .45; }
 .tool-status { margin-left: auto; flex: none; font-size: 11px; color: var(--muted-foreground); }
 .tool-succeeded .tool-status { color: var(--success); }
 .tool-failed .tool-status, .tool-unknown .tool-status { color: var(--danger); }
-.tool-awaiting { padding: 10px; border-radius: 8px; background: var(--warning-soft); }
 .tool-awaiting .tool-status, .tool-executing .tool-status { color: var(--warning); }
 .tool-target { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); }
 .tool-details { margin: 9px 0 0; font-size: 12px; color: var(--muted-foreground); }
-.tool-disclosure > .tool-details { margin-inline-start: 18px; }
+.tool-disclosure > :is(.tool-details, .tool-approval) { margin-inline-start: 18px; }
 .tool-details h5 { margin-top: 10px; font-weight: 600; }
-.tool-approval { margin-top: 6px; }
 .previous-attempt { border-top: 1px solid var(--border); }
 .previous-attempt > summary { font-size: 12px; padding: 8px 0; color: var(--muted-foreground); }
 .live-output { margin: 0; }
