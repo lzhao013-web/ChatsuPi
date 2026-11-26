@@ -286,7 +286,7 @@ export function ReadingTypographyEditor({ value, change }: {
     <div className="settings-field-grid">
       <label>阅读列宽
         <select value={resolved.readingWidth} onChange={(event) => update({ readingWidth: event.target.value as ReadingWidth })}>
-          <option value="wide">宽列 · 1000px（默认）</option>
+          <option value="wide">宽列 · 880px（默认）</option>
           <option value="balanced">均衡 · 760px</option>
           <option value="compact">故事列 · 640px</option>
         </select>

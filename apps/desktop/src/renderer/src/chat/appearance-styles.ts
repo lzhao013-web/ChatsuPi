@@ -79,7 +79,7 @@ const dialogueFontStacks: Record<Extract<DialogueFont, string>, string> = {
 const readingWidths: Record<ReadingWidth, string> = {
   compact: '640px',
   balanced: '760px',
-  wide: '1000px',
+  wide: '880px',
 }
 
 function systemFontStack(family: string, fallback: string): string {

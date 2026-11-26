@@ -34,6 +34,8 @@ it('浅深色、暗图和极端选色仍有可读的表单、正文、对白、�
         expect(contrast('--primary', surface)).toBeGreaterThanOrEqual(4.5)
         expect(contrast('--dialogue-foreground', surface)).toBeGreaterThanOrEqual(4.5)
         expect(contrast('--dialogue-emphasis-foreground', surface)).toBeGreaterThanOrEqual(4.5)
+        expect(contrast('--dialogue-on-image-foreground', surface)).toBeGreaterThanOrEqual(7)
+        expect(contrast('--dialogue-on-image-emphasis-foreground', surface)).toBeGreaterThanOrEqual(7)
         expect(contrast('--input-border', surface)).toBeGreaterThanOrEqual(3)
       }
       expect(colors).not.toHaveProperty('--warning')

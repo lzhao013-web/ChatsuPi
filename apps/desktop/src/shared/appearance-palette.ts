@@ -154,6 +154,9 @@ export function paletteVariables(palette: AppearancePalette | undefined, mode: P
     const dialogueSeed = mix(seed, dark ? mix('#ffffff', accentVivid, .36) : readingInk, dark ? .40 : .15)
     const dialogue = readable(dialogueSeed, liftTarget, readingSurfaces, 5.0, ink)
     const dialogueEmphasis = readable(mix(dialogue, ink, .20), ink, readingSurfaces, 5.2)
+    const dialogueOnImageSeed = mix(seed, dark ? mix('#ffffff', accentVivid, .52) : readingInk, dark ? .54 : .38)
+    const dialogueOnImage = readable(dialogueOnImageSeed, liftTarget, readingSurfaces, 7.0, ink)
+    const dialogueOnImageEmphasis = readable(mix(dialogueOnImage, ink, .22), ink, readingSurfaces, 7.5, ink)
     Object.assign(result, {
       '--brand-accent': fill,
       '--accent-strong': selectedText,
@@ -176,6 +179,9 @@ export function paletteVariables(palette: AppearancePalette | undefined, mode: P
       '--dialogue-foreground': dialogue,
       '--dialogue-emphasis-foreground': dialogueEmphasis,
       '--dialogue-emphasis-underline': alpha(dialogueEmphasis, dark ? .52 : .44),
+      '--dialogue-on-image-foreground': dialogueOnImage,
+      '--dialogue-on-image-emphasis-foreground': dialogueOnImageEmphasis,
+      '--dialogue-on-image-emphasis-underline': alpha(dialogueOnImageEmphasis, dark ? .56 : .48),
       '--blockquote-background': alpha(fill, quoteTint),
       '--blockquote-border': softBorder,
       '--blockquote-ring': alpha(softBorder, .32),

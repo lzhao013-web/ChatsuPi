@@ -39,6 +39,9 @@
   --primary-button-edge: transparent;
   --dialogue-emphasis-foreground: #62390b;
   --dialogue-emphasis-underline: rgb(180 118 34 / .34);
+  --dialogue-on-image-foreground: #563106;
+  --dialogue-on-image-emphasis-foreground: #432403;
+  --dialogue-on-image-emphasis-underline: rgb(67 36 3 / .44);
   --action-foreground: #6c5f52;
   --blockquote-background: linear-gradient(135deg, rgb(247 239 221 / .74), rgb(253 249 240 / .52));
   --blockquote-border: #d7b269;
@@ -121,6 +124,9 @@
   --dialogue-foreground: #e4be7e;
   --dialogue-emphasis-foreground: #f2cf94;
   --dialogue-emphasis-underline: rgb(228 190 126 / .42);
+  --dialogue-on-image-foreground: #f4d599;
+  --dialogue-on-image-emphasis-foreground: #fce6ba;
+  --dialogue-on-image-emphasis-underline: rgb(252 230 186 / .52);
   --action-foreground: #b2a696;
   --blockquote-background: linear-gradient(135deg, rgb(44 37 29 / .84), rgb(33 28 23 / .76));
   --blockquote-border: #c59549;
@@ -417,6 +423,9 @@ button:disabled { cursor: default; opacity: .45; }
     rgb(var(--image-wash-rgb) / var(--wash-focus-alpha)),
     rgb(var(--image-wash-rgb) / var(--wash-mid-alpha)) 60%,
     rgb(var(--image-wash-rgb) / var(--wash-edge-alpha)));
+  /* 随全局遮罩反向补偿的无界羽化柔晕：低遮罩时以适中柔雾与柔焦压住锐线，高遮罩时自然退让。 */
+  --reading-scrim-alpha: clamp(.12, calc((1 - var(--image-wash-alpha)) * .46 + .06), .48);
+  --reading-scrim-blur: calc((1 - var(--image-wash-alpha)) * 7.5px + 2px);
 }
 :is(.workspace.has-background, .background-preview)[data-bg-tone='dark'] { --image-wash-rgb: 20 17 15; }
 @media (prefers-reduced-transparency: no-preference) {
@@ -440,6 +449,9 @@ button:disabled { cursor: default; opacity: .45; }
     --dialogue-foreground: #f2cb85;
     --dialogue-emphasis-foreground: #fae0ad;
     --dialogue-emphasis-underline: rgb(242 203 133 / .46);
+    --dialogue-on-image-foreground: #f6d89c;
+    --dialogue-on-image-emphasis-foreground: #fdf0d2;
+    --dialogue-on-image-emphasis-underline: rgb(253 240 210 / .54);
     --action-foreground: #c7bba9;
     --blockquote-background: linear-gradient(135deg, rgb(44 37 29 / .84), rgb(33 28 23 / .76));
     --blockquote-border: #c59549;
@@ -528,26 +540,45 @@ button:disabled { cursor: default; opacity: .45; }
     border-bottom-color: transparent;
   }
   .workspace.has-background :is(.chat-header, .welcome-toolbar) :is(h1, h2, .chat-entity-name, .chat-title-separator) {
-    text-shadow: 0 1px 2px var(--bg-text-halo), 0 0 10px var(--bg-text-halo);
+    text-shadow: 0 1px 2px var(--bg-text-halo), 0 0 8px var(--bg-text-halo-wide);
   }
-  /* 只在图标轮廓周围补对比，不在操作栏下铺底板。 */
+  .workspace.has-background .chat-identity {
+    padding: 3px 11px 3px 5px;
+    border-radius: 999px;
+    background: rgb(var(--image-wash-rgb) / .28);
+    backdrop-filter: blur(8px) saturate(1.06);
+    box-shadow: 0 0 14px rgb(var(--image-wash-rgb) / .22);
+  }
+  .workspace.has-background .chat-header-actions {
+    padding: 0 2px;
+    border-radius: 999px;
+    background: rgb(var(--image-wash-rgb) / .24);
+    backdrop-filter: blur(8px) saturate(1.06);
+    box-shadow: 0 0 14px rgb(var(--image-wash-rgb) / .20);
+  }
+  .workspace.has-background :is(.message-actions, .reply-versions) {
+    padding: 2px 4px;
+    border-radius: 999px;
+    background: rgb(var(--image-wash-rgb) / .24);
+    backdrop-filter: blur(6px);
+    box-shadow: 0 0 10px rgb(var(--image-wash-rgb) / .18);
+  }
+  .workspace.has-background :is(.chat-header-actions, .message-actions, .reply-versions) > .icon-button {
+    border-radius: 999px;
+  }
   .workspace.has-background :is(.chat-header-actions, .chat-title-group, .welcome-toolbar, .navigation-header,
     .message-actions, .reply-versions) > .icon-button {
     --muted-foreground: var(--foreground);
     --message-info-foreground: var(--foreground);
-    > svg { filter: drop-shadow(0 0 1px var(--bg-text-halo)) drop-shadow(0 0 2px var(--bg-text-halo)); }
+    > svg { filter: drop-shadow(0 0 1.5px var(--bg-text-halo)); }
   }
   .workspace.has-background .is-latest-reply .message-actions {
     opacity: 1;
   }
-  /* 1C：保留无气泡观感，为正文、对白、日期与思考胶囊提供边缘完全化开的无硬边柔晕保护。 */
+  /* 保留无气泡通透观感：以均匀柔焦与文字外侧羽化消除双重衰减，保证首尾段落与对白清晰不发虚。 */
   .workspace.has-background .chat-panel .from-assistant:not(.is-inline-editing, .is-excluded) {
-    padding: 8px 14px;
+    padding: 6px 4px;
     border-radius: 20px;
-    background: radial-gradient(ellipse 50% 50% at 50% 50%,
-      var(--bg-scrim-soft) 0%,
-      var(--bg-scrim-mid) 58%,
-      transparent 100%);
 
     .message-text {
       position: relative;
@@ -555,33 +586,58 @@ button:disabled { cursor: default; opacity: .45; }
       width: fit-content;
       max-width: 100%;
 
-      /* 轻透底色只铺在正文后面，不扩展到整条消息。 */
       &::before {
         content: '';
         position: absolute;
         z-index: -1;
-        inset: -12px -28px -12px -14px;
+        inset: -20px -36px -20px -28px;
+        border-radius: 32px;
         pointer-events: none;
-        background: rgb(var(--image-wash-rgb) / .34);
-        backdrop-filter: blur(3px);
+        background: radial-gradient(
+          ellipse 95% 95% at 48% 50%,
+          rgb(var(--image-wash-rgb) / var(--reading-scrim-alpha)) 0%,
+          rgb(var(--image-wash-rgb) / calc(var(--reading-scrim-alpha) * .86)) 100%
+        );
+        backdrop-filter: blur(var(--reading-scrim-blur));
         mask-image:
-          linear-gradient(to right, transparent, #000 14px, #000 calc(100% - 28px), transparent),
-          linear-gradient(to bottom, transparent, #000 12px, #000 calc(100% - 12px), transparent);
+          linear-gradient(to right,
+            transparent 0%,
+            rgb(0 0 0 / .42) min(12px, 8%),
+            rgb(0 0 0 / .86) min(22px, 16%),
+            #000 min(32px, 24%),
+            #000 max(calc(100% - 40px), 76%),
+            rgb(0 0 0 / .86) max(calc(100% - 26px), 84%),
+            rgb(0 0 0 / .42) max(calc(100% - 14px), 92%),
+            transparent 100%),
+          linear-gradient(to bottom,
+            transparent 0%,
+            rgb(0 0 0 / .45) min(10px, 12%),
+            #000 min(22px, 24%),
+            #000 max(calc(100% - 22px), 76%),
+            rgb(0 0 0 / .45) max(calc(100% - 10px), 88%),
+            transparent 100%);
         mask-composite: intersect;
       }
     }
   }
   .workspace.has-background :is(.chat-panel .from-assistant :is(.message-text, .message-meta, .thinking-text, .step-text, .tool-heading, .tool-details, .reply-footer), .empty-conversation, .welcome) {
-    text-shadow: 0 1px 2px var(--bg-text-halo), 0 0 8px var(--bg-text-halo), 0 0 18px var(--bg-text-halo-wide);
+    text-shadow: 0 0 2px var(--bg-text-halo), 0 1px 6px var(--bg-text-halo-wide);
   }
   .workspace.has-background .chat-panel .from-assistant :is(pre, code, blockquote, table) {
     text-shadow: none;
   }
+  .workspace.has-background .message-date-divider::before,
+  .workspace.has-background .message-date-divider::after {
+    display: none;
+  }
   .workspace.has-background .message-date-divider > span {
-    padding: 4px 18px;
+    padding: 2px 12px;
     border-radius: 999px;
-    background: radial-gradient(ellipse 50% 50% at 50% 50%, var(--bg-scrim-soft) 0%, transparent 100%);
-    text-shadow: 0 1px 2px var(--bg-text-halo), 0 0 10px var(--bg-text-halo);
+    background: rgb(var(--image-wash-rgb) / .34);
+    backdrop-filter: blur(6px);
+    box-shadow: 0 0 12px rgb(var(--image-wash-rgb) / .24);
+    color: var(--foreground);
+    text-shadow: 0 1px 2px var(--bg-text-halo);
     font-weight: 500;
   }
   .workspace.has-background :is(.activity-toggle, .thinking-toggle) {
@@ -590,9 +646,29 @@ button:disabled { cursor: default; opacity: .45; }
   .workspace.has-background :is(.activity-content, .attempt-trace) .thinking-toggle {
     backdrop-filter: none;
   }
+  .workspace.has-background .user-message-bubble {
+    background-color: color-mix(in srgb, var(--user-message) 66%, transparent);
+    background-image: linear-gradient(135deg, color-mix(in srgb, var(--user-message-sheen) 70%, transparent), transparent);
+    border-color: color-mix(in srgb, var(--accent-border) 42%, transparent);
+    backdrop-filter: blur(14px) saturate(1.1);
+    box-shadow: 0 4px 16px rgb(var(--shadow-rgb) / .07), inset 0 1px 0 var(--surface-inset-highlight);
+  }
+  .workspace.has-background .from-user.is-excluded > .user-message-bubble {
+    background-color: color-mix(in srgb, var(--surface-muted) 64%, transparent);
+    border-color: color-mix(in srgb, var(--accent-border) 56%, transparent);
+  }
+  .workspace.has-background .inline-message-editor {
+    background-color: var(--surface-panel);
+    border-color: color-mix(in srgb, var(--accent-border) 72%, transparent);
+    backdrop-filter: blur(18px) saturate(1.08);
+    box-shadow: 0 8px 28px -4px rgb(var(--shadow-rgb) / .10), inset 0 1px 0 var(--surface-inset-highlight);
+  }
+  .workspace.has-background .inline-message-textarea {
+    background: color-mix(in srgb, var(--surface) 78%, transparent);
+  }
   .workspace.has-background .composer-shell {
     background-color: var(--surface-panel);
-    backdrop-filter: blur(14px);
+    backdrop-filter: blur(18px) saturate(1.08);
   }
 }
 @media (min-width: 760px) and (prefers-reduced-transparency: no-preference) {
@@ -608,6 +684,36 @@ button:disabled { cursor: default; opacity: .45; }
     backdrop-filter: blur(14px) saturate(1.08);
   }
   .workspace.has-background .navigation-footer { border-top-color: color-mix(in srgb, var(--border) 50%, transparent); }
+  .workspace.has-background .navigation-list::-webkit-scrollbar-thumb {
+    border-width: 3px;
+    background-color: color-mix(in srgb, var(--scrollbar-thumb) 38%, transparent);
+  }
+  .workspace.has-background .navigation-panel:hover .navigation-list::-webkit-scrollbar-thumb {
+    background-color: color-mix(in srgb, var(--scrollbar-thumb) 72%, transparent);
+  }
+}
+@media (min-width: 1200px) and (prefers-reduced-transparency: no-preference) {
+  .workspace.has-background :is(.context-panel, .portrait-panel) {
+    position: relative;
+    z-index: 1;
+    background: linear-gradient(to left,
+      var(--surface-navigation-on-image) 0%,
+      color-mix(in srgb, var(--surface-navigation-on-image) 88%, transparent) 82%,
+      color-mix(in srgb, var(--surface-navigation-on-image) 66%, transparent) 100%) no-repeat;
+    border-left-color: color-mix(in srgb, var(--border) 55%, transparent);
+    box-shadow: none;
+    backdrop-filter: blur(14px) saturate(1.08);
+  }
+  .workspace.has-background :is(.context-panel-header, .portrait-panel-header) {
+    border-bottom-color: color-mix(in srgb, var(--border) 50%, transparent);
+  }
+  .workspace.has-background :is(.context-panel-body, .portrait-panel-body)::-webkit-scrollbar-thumb {
+    border-width: 3px;
+    background-color: color-mix(in srgb, var(--scrollbar-thumb) 38%, transparent);
+  }
+  .workspace.has-background :is(.context-panel, .portrait-panel):hover :is(.context-panel-body, .portrait-panel-body)::-webkit-scrollbar-thumb {
+    background-color: color-mix(in srgb, var(--scrollbar-thumb) 72%, transparent);
+  }
 }
 .workspace.has-background .chat-panel { --muted-foreground: var(--glass-muted-foreground); --message-info-foreground: var(--glass-muted-foreground); }
 .workspace.has-background .empty-conversation .text-button { color: var(--primary-hover); }
@@ -716,7 +822,7 @@ button:disabled { cursor: default; opacity: .45; }
   to { background-position-x: 0%; }
 }
 .activity-dot { flex: none; height: 6px; width: 6px; border-radius: 50%; background: var(--brand-accent); }
-.session-workspace { --chat-gutter: 32px; --chat-content-max-width: 1000px; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.session-workspace { --chat-gutter: 32px; --chat-content-max-width: 880px; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .session-body { display: flex; position: relative; flex: 1; min-width: 0; min-height: 0; }
 .chat-panel { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; container-type: inline-size; background: var(--surface-chat); }
 .chat-header { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; min-height: 56px; padding: 8px var(--chat-gutter); border-bottom: 1px solid var(--border); background: var(--surface-panel); }
@@ -737,11 +843,11 @@ button:disabled { cursor: default; opacity: .45; }
 .message-list { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable both-edges; padding-block: 24px 20px; mask-image: linear-gradient(to bottom, transparent 0, #000 14px, #000 calc(100% - 14px), transparent 100%); -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 14px, #000 calc(100% - 14px), transparent 100%); }
 :is(.message-column, .composer-shell) { width: min(100%, var(--chat-content-max-width), calc(100cqi - 2 * var(--chat-gutter))); margin-inline: auto; }
 .message-column { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.message-card { position: relative; flex: none; width: fit-content; max-width: min(84%, 800px); min-width: 0; text-align: left; border-radius: 14px; padding: 12px 16px; border: 1px solid var(--border); }
+.message-card { position: relative; flex: none; width: fit-content; max-width: min(88%, 880px); min-width: 0; text-align: left; border-radius: 14px; padding: 12px 16px; border: 1px solid var(--border); }
 .from-user { display: flex; flex-direction: column; align-items: flex-end; align-self: flex-end; max-width: min(76%, 720px); padding: 0; border: 0; border-radius: 0; background: transparent; }
 .user-message-bubble { width: fit-content; max-width: 100%; min-width: 0; padding: 9px 15px; border: 1px solid var(--accent-border); border-radius: 16px 4px 16px 16px; background: var(--user-message); background-image: linear-gradient(135deg, var(--user-message-sheen), transparent); box-shadow: 0 3px 12px rgb(var(--shadow-rgb) / .05), inset 0 1px 0 var(--surface-inset-highlight); }
 .user-message-bubble:has(.markdown-body pre, .markdown-body table) { width: 100%; }
-.from-assistant { align-self: flex-start; width: 100%; max-width: 800px; padding: 0; background: transparent; border: 0; border-radius: 0; }
+.from-assistant { align-self: flex-start; width: 100%; max-width: 100%; padding: 0; background: transparent; border: 0; border-radius: 0; }
 .message-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; font-size: 12px; color: var(--muted-foreground); margin-bottom: 8px; }
 .message-text { white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--reading-font-body, var(--font-sans)); font-size: var(--reading-font-size, 15.5px); line-height: var(--reading-line-height, 1.92); letter-spacing: .018em; font-kerning: normal; line-break: strict; text-wrap: pretty; }
 .markdown-body { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
@@ -749,6 +855,10 @@ button:disabled { cursor: default; opacity: .45; }
 :is(.from-assistant, .live-output, .user-message-bubble) > .message-text .dialogue-text { font-family: var(--reading-font-dialogue, var(--font-character)); }
 .from-assistant .dialogue-text { color: var(--dialogue-foreground); font-weight: 500; }
 .from-assistant .dialogue-text em { font-family: inherit; font-style: normal; color: var(--dialogue-emphasis-foreground); font-weight: 600; text-decoration: underline; text-decoration-color: var(--dialogue-emphasis-underline); text-decoration-thickness: 1.5px; text-underline-offset: 4px; }
+@media (prefers-reduced-transparency: no-preference) {
+  :where(.workspace.has-background .chat-panel) .from-assistant .dialogue-text { color: var(--dialogue-on-image-foreground); font-weight: 600; }
+  :where(.workspace.has-background .chat-panel) .from-assistant .dialogue-text em { color: var(--dialogue-on-image-emphasis-foreground); text-decoration-color: var(--dialogue-on-image-emphasis-underline); }
+}
 [data-emphasis='soft-roman'] :is(.from-assistant, .typography-preview) .message-text em:not(.dialogue-text em) { font-style: normal; color: var(--action-foreground); font-size: .97em; }
 [data-emphasis='soft-kai'] :is(.from-assistant, .typography-preview) .message-text em:not(.dialogue-text em) { font-family: var(--font-character); font-style: normal; color: var(--action-foreground); font-size: .98em; }
 [data-emphasis='italic'] :is(.from-assistant, .typography-preview) .message-text em:not(.dialogue-text em) { font-style: italic; color: var(--action-foreground); }
@@ -835,7 +945,7 @@ button:disabled { cursor: default; opacity: .45; }
 .scroll-to-bottom:hover { border-color: var(--accent-border); background: var(--primary-soft); color: var(--foreground); transform: translateY(-1px); }
 .scroll-to-bottom:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .scroll-to-bottom > .activity-dot { position: absolute; top: 5px; right: 5px; }
-.message-card.is-inline-editing { width: 100%; max-width: min(100%, 800px); }
+.message-card.is-inline-editing { width: 100%; max-width: 100%; }
 .from-user.is-inline-editing { align-items: stretch; max-width: min(100%, 720px); }
 .inline-message-editor { width: 100%; padding: 14px 16px; border: 1px solid var(--accent-border); border-radius: 14px; background: var(--surface); box-shadow: 0 6px 20px rgb(var(--shadow-rgb) / .08); }
 .inline-message-fieldset { display: flex; flex-direction: column; gap: 10px; border: 0; margin: 0; padding: 0; min-width: 0; }

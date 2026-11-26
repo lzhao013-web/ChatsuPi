@@ -709,8 +709,11 @@ test('暗色背景在浅色主题下自动切换暗幕与亮字，正文柔晕�
   const copy = replyActions.getByRole('button', { name: '复制', exact: true })
   const copyIcon = copy.locator('svg')
   const assistant = page.locator('.from-assistant').first()
-  const messagePaper = () => assistant.locator('.message-text').evaluate((el) => getComputedStyle(el, '::before').backgroundColor)
-  await expect.poll(messagePaper).toBe('rgba(0, 0, 0, 0)')
+  const messageScrim = () => assistant.locator('.message-text').evaluate((el) => {
+    const style = getComputedStyle(el, '::before')
+    return { image: style.backgroundImage, blur: style.backdropFilter }
+  })
+  await expect.poll(messageScrim).toEqual({ image: 'none', blur: 'none' })
   await expect(copyIcon).toHaveCSS('filter', 'none')
   await expect(replyActions).toHaveCSS('opacity', '0.72')
 
@@ -732,15 +735,16 @@ test('暗色背景在浅色主题下自动切换暗幕与亮字，正文柔晕�
 
   const tintColor = await workspace.evaluate((el) => getComputedStyle(el, '::after').backgroundImage)
   expect(tintColor).toContain('rgba(20, 17, 15,')
-  await expect.poll(messagePaper).toBe('rgba(20, 17, 15, 0.34)')
-  await expect(assistant).toHaveCSS('background-image', /^radial-gradient\(/)
+  await expect.poll(async () => (await messageScrim()).image).toContain('rgba(20, 17, 15,')
+  await expect.poll(async () => (await messageScrim()).blur).toMatch(/^blur\([\d.]+px\)$/)
   await expect(assistant.locator('.message-text')).toHaveCSS('color', 'rgb(239, 232, 220)')
   await expect(assistant.locator('.message-text')).toHaveCSS('text-shadow', /rgba\(14, 12, 11,/)
-  await expect(assistant.locator('.dialogue-text').first()).toHaveCSS('color', 'rgb(242, 203, 133)')
-  await expect(page.locator('.message-date-divider > span').first()).toHaveCSS('text-shadow', /rgba\(14, 12, 11,/)
+  await expect(assistant.locator('.dialogue-text').first()).toHaveCSS('color', 'rgb(246, 216, 156)')
+  await expect(page.getByTestId('user-message-bubble').first()).toHaveCSS('backdrop-filter', 'blur(14px) saturate(1.1)')
+  await expect(page.locator('.message-date-divider > span').first()).toHaveCSS('backdrop-filter', /^blur\(/)
   for (const toolbar of [headerActions, replyActions]) {
-    await expect(toolbar).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
-    await expect(toolbar).toHaveCSS('box-shadow', 'none')
+    await expect(toolbar).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    await expect(toolbar).toHaveCSS('backdrop-filter', /^blur\(/)
   }
   await expect(replyActions).toHaveCSS('opacity', '1')
   await expect(copy).toHaveCSS('color', 'rgb(239, 232, 220)')
@@ -756,7 +760,7 @@ test('暗色背景在浅色主题下自动切换暗幕与亮字，正文柔晕�
   await page.getByRole('button', { name: '保存全局设置', exact: true }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(workspace).toHaveAttribute('data-bg-tone', 'light')
-  await expect.poll(messagePaper).toBe('rgba(253, 249, 240, 0.34)')
+  await expect.poll(async () => (await messageScrim()).image).toContain('rgba(253, 249, 240,')
   await expect(copy).toHaveCSS('color', 'rgb(54, 47, 40)')
   for (const icon of [headerIcon, copyIcon]) await expect(icon).toHaveCSS('filter', /^drop-shadow\(rgba\(253, 249, 240,/)
   await captureWindow(app, test.info().outputPath('light-background-actions.png'))
