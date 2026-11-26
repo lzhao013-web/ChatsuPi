@@ -317,6 +317,78 @@ test('集中收起遇到工具失败仍显示提示，停止后没有最终回�
   await captureWindow(app, test.info().outputPath('session-reply-display-narrow.png'))
 })
 
+test('背景图上展开思考或工具时共用正文柔焦，嵌套内容不重复叠加', async () => {
+  toolRounds = 1; toolText = '先查阅笔记，再给出结论。'
+  thinkingTail = '\n\n' + '先核对来源和读取范围，再整理答复。\n\n'.repeat(16)
+  const background = await page.evaluate(async () => {
+    const canvas = document.createElement('canvas'); canvas.width = 720; canvas.height = 480
+    const ctx = canvas.getContext('2d')!
+    ctx.fillStyle = '#eee6da'; ctx.fillRect(0, 0, 720, 480)
+    ctx.rotate(-0.4); ctx.fillStyle = '#516774'
+    for (let x = -240; x < 960; x += 92) ctx.fillRect(x, 0, 32, 800)
+    return window.chatsupiImages.importImage(Uint8Array.from(atob(canvas.toDataURL().split(',')[1]), (c) => c.charCodeAt(0)))
+  })
+  const { global, session } = await load()
+  await command({ type: 'global.save', config: { ...global, appearance: { ...global.appearance, background, backgroundWash: 0.15, backgroundBlur: 0 } } })
+  await command({ type: 'session.settings', sessionId, version: session!.version, settings: { ...session!.settings, replyDisplayMode: 'compact' } })
+  await page.reload(); await selectSession()
+  await page.getByLabel('输入消息').fill('请核对笔记。')
+  await page.getByRole('button', { name: '发送', exact: true }).click()
+  const scrim = (element: Locator) => element.evaluate((el) => getComputedStyle(el, '::before').backdropFilter)
+  const standalone = page.locator('.message-card > .thinking-panel')
+  expect(await scrim(standalone)).toBe('none')
+  await standalone.getByRole('button').click()
+  const blur = await scrim(standalone)
+  expect(blur).toMatch(/^blur\(/)
+  const scroll = standalone.locator('.thinking-text')
+  expect(await scroll.evaluate((el) => { el.scrollTop = el.scrollHeight; return el.scrollTop })).toBeGreaterThan(0)
+  await captureWindow(app, test.info().outputPath('wallpaper-thinking.png'))
+  await release('thinking-1'); await release('tool-text-1')
+  const activity = page.getByTestId('reply-activity'), content = activity.locator('> .activity-content')
+  await expect(activity.getByRole('button', { name: '允许这次调用' })).toBeVisible()
+  expect(await scrim(content)).toBe(blur)
+  await content.getByRole('button', { name: '思考内容', exact: true }).click()
+  expect(await scrim(content.locator('.thinking-panel'))).toBe('none')
+  expect(await scrim(content.locator('.message-text'))).toBe('none')
+  await content.getByRole('button', { name: '思考内容', exact: true }).click()
+  await content.getByText('参数与结果', { exact: true }).click()
+  await expect(content.getByRole('heading', { name: '调用参数' })).toBeVisible()
+  await captureWindow(app, test.info().outputPath('wallpaper-tools.png'))
+  await activity.getByRole('button', { name: '允许这次调用' }).click()
+  await release('thinking-2'); await release('output-2')
+  const reply = page.getByTestId('chat-message').last()
+  expect(await scrim(reply.locator('> .message-text'))).toBe(blur)
+  await expect(content).toBeHidden(); expect(await scrim(content)).toBe('none')
+  const openToolData = async () => {
+    await activity.locator('.activity-toggle').click()
+    await content.locator('.tool-batch-toggle').click()
+    await content.locator('.tool-heading').click()
+    await content.getByText('原始记录 · 只读', { exact: true }).click()
+  }
+  await openToolData()
+  const material = (el: Element) => {
+    const s = getComputedStyle(el)
+    return [s.backgroundColor, s.backgroundImage, s.borderColor, s.backdropFilter, s.boxShadow]
+  }
+  const bubble = await page.getByTestId('user-message-bubble').evaluate(material)
+  const dataBlocks = content.locator('.tool-details pre')
+  await expect(dataBlocks).toHaveCount(3)
+  for (const block of await dataBlocks.all()) {
+    expect(await block.evaluate(material)).toEqual(bubble)
+    await expect(block).toHaveCSS('border-radius', '10px')
+    await expect(block).toHaveCSS('padding', '10px 12px')
+    await expect(block).toHaveCSS('max-height', '280px')
+  }
+  await captureWindow(app, test.info().outputPath('wallpaper-tool-data.png'))
+  const current = (await load()).global
+  await command({ type: 'global.save', config: { ...current, appearance: { ...current.appearance, background: null } } })
+  await page.reload(); await selectSession()
+  await openToolData()
+  expect(await scrim(content)).toBe('none')
+  await expect(dataBlocks.first()).toHaveCSS('backdrop-filter', 'none')
+  await expect(dataBlocks.first()).toHaveCSS('background-color', 'rgb(244, 239, 228)')
+})
+
 test('相邻思考与工具合并，最终思考收入时间线且重启可恢复', async () => {
   batchSize = 10
   thinkingTail = `\n\n${'先核对来源、读取范围和资料内容，再整理回答，避免把未执行的操作当成结果。'.repeat(24)}`
