@@ -113,7 +113,7 @@ export function CreateEditor({ state, create, save, close }: {
           <aside className="create-preset-sidebar" aria-label="预设列表">
             <div className="create-preset-sidebar-head">
               <h3>创建预设 <span>{state.presets.length}</span></h3>
-              {showSearch && <label className="compact-search">
+              {showSearch && <label className="ui-search">
                 <Search size={14} aria-hidden="true" />
                 <input type="search" aria-label="筛选预设" placeholder="搜索预设或模块…" value={presetQuery} onChange={(event) => setPresetQuery(event.target.value)} />
               </label>}

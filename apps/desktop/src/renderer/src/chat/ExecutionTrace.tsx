@@ -135,10 +135,10 @@ export function AttemptTrace({ run, adopted, state, send, busy, live }: Actions 
   const metrics = formatAttemptMetrics(allSteps)
   const information = <>
     <div className="attempt-badges">
-      <span className={`inspector-pill ${runStatusTones[run.status]}`}>{runStatusNames[run.status]}</span>
-      <span className="inspector-pill">{triggerNames[run.trigger]}</span>
-      {adopted && <span className="inspector-pill is-accent">当前采用</span>}
-      {metrics && <span className="inspector-pill is-mono">{metrics}</span>}
+      <span className={`ui-pill ${runStatusTones[run.status]}`}>{runStatusNames[run.status]}</span>
+      <span className="ui-pill">{triggerNames[run.trigger]}</span>
+      {adopted && <span className="ui-pill is-accent">当前采用</span>}
+      {metrics && <span className="ui-pill is-mono">{metrics}</span>}
     </div>
     <p className="hint attempt-summary-line">{triggerNames[run.trigger]} · {runStatusNames[run.status]} · {adopted ? '当前正文来源' : run.status === 'running' ? '尚未完成' : '未采用到当前正文'} · {new Date(run.createdAt).toLocaleString()}</p>
     {run.retriedRunId && <p className="hint">重试此前未完成的运行，不代表重新执行旧工具。</p>}

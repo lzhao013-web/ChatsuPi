@@ -100,9 +100,9 @@ export function WorldBookPendingEntries({ entries, edit, adopt }: {
         <div className="wb-review-head-title">
           <AlertTriangle size={14} aria-hidden="true" />
           <h4>导入待处理审查</h4>
-          {ready.length > 0 && <span className="wb-pill is-success-subtle is-mono">可采用 {ready.length}</span>}
-          {blockedCount > 0 && <span className="wb-pill is-danger is-mono">需修改 {blockedCount}</span>}
-          {constantCount > 0 && <span className="wb-pill is-accent is-mono">转常驻 {constantCount}</span>}
+          {ready.length > 0 && <span className="ui-pill is-success is-mono">可采用 {ready.length}</span>}
+          {blockedCount > 0 && <span className="ui-pill is-danger is-mono">需修改 {blockedCount}</span>}
+          {constantCount > 0 && <span className="ui-pill is-accent is-mono">转常驻 {constantCount}</span>}
         </div>
         <p className="hint">采用后按当前设置处理，不再执行下列不兼容的酒馆规则。原始设置仍可在条目编辑区查看。</p>
       </div>
@@ -134,10 +134,10 @@ export function WorldBookPendingEntries({ entries, edit, adopt }: {
           <div className="wb-review-item-head">
             <div className="wb-review-item-title-group">
               <strong>{entry.name || '未命名条目'}</strong>
-              {blocked ? <span className="wb-pill is-danger">需先修改</span>
-                : !entry.enabled ? <span className="wb-pill is-muted">已停用 · 可采用</span>
-                  : review.defaultToConstant ? <span className="wb-pill is-accent">将转为常驻</span>
-                    : <span className="wb-pill is-success-subtle">可采用</span>}
+              {blocked ? <span className="ui-pill is-danger">需先修改</span>
+                : !entry.enabled ? <span className="ui-pill is-muted">已停用 · 可采用</span>
+                  : review.defaultToConstant ? <span className="ui-pill is-accent">将转为常驻</span>
+                    : <span className="ui-pill is-success">可采用</span>}
             </div>
             <Button type="button" variant="quiet" className="wb-review-edit-btn" aria-label={`编辑：${entry.name}`} onClick={() => edit(entry.id)}>
               <Pencil size={12} aria-hidden="true" />编辑

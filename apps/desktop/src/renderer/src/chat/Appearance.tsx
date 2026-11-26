@@ -274,8 +274,8 @@ export function ReadingTypographyEditor({ value, change }: {
     </div>
     <p className="settings-description">调整聊天正文的列宽、字号、字体和动作描写质感。仅作用于界面展示，不改变发送给模型的原文。</p>
     {fontFamilies ? <>
-      <label className="settings-inline-search">
-        <Search size={13} aria-hidden="true" />
+      <label className="ui-search settings-inline-search">
+        <Search size={14} aria-hidden="true" />
         <input type="search" aria-label="搜索系统字体" placeholder="按名称搜索系统字体…" value={fontQuery} onChange={(event) => setFontQuery(event.target.value)} />
       </label>
       {matchingFonts.length === 0 && <p role="status" className="hint">没有匹配的系统字体。</p>}

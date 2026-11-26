@@ -81,18 +81,18 @@ export function ToolsEditor({ state, send, busy, close, openSessionSettings, ope
       <button type="button" role="tab" aria-selected={tab === 'tools'} className={`inspector-tab ${tab === 'tools' ? 'is-active' : ''}`} onClick={() => setTab('tools')}>
         <span>工具与授权</span>
         {pendingApprovals.length > 0
-          ? <span className="inspector-pill is-warning">待授权 {pendingApprovals.length}</span>
+          ? <span className="ui-pill is-warning">待授权 {pendingApprovals.length}</span>
           : state.toolGrants.length > 0 && <span className="inspector-tab-count">{state.toolGrants.length}</span>}
       </button>
       <button type="button" role="tab" aria-selected={tab === 'history'} className={`inspector-tab ${tab === 'history' ? 'is-active' : ''}`} onClick={() => setTab('history')}>
         <span>工具历史的上下文参与与位置</span>
         {hasBlockingInvalidHistory
-          ? <span className="inspector-pill is-danger">位置失效</span>
+          ? <span className="ui-pill is-danger">位置失效</span>
           : <span className="inspector-tab-count">{state.toolGroups.length}</span>}
       </button>
       <button type="button" role="tab" aria-selected={tab === 'executions'} className={`inspector-tab ${tab === 'executions' ? 'is-active' : ''}`} onClick={() => setTab('executions')}>
         <span>{`全部执行记录 · ${state.toolCalls.length} 次调用`}</span>
-        {hasCallIssue && <span className="inspector-pill is-danger">需关注</span>}
+        {hasCallIssue && <span className="ui-pill is-danger">需关注</span>}
       </button>
     </div>
 
@@ -102,7 +102,7 @@ export function ToolsEditor({ state, send, busy, close, openSessionSettings, ope
       {pendingApprovals.length > 0 && <section className="inspector-alert-section" aria-label="等待授权的工具请求">
         <div className="inspector-section-head">
           <h3 className="flex items-center gap-1.5"><ShieldAlert size={15} aria-hidden="true" />等待授权的工具请求</h3>
-          <span className="inspector-pill is-warning">{pendingApprovals.length} 项待确认</span>
+          <span className="ui-pill is-warning">{pendingApprovals.length} 项待确认</span>
         </div>
         <div className="inspector-stack">
           {pendingApprovals.map((call) => <ToolCard key={`${call.runId}:${call.callId}`} {...{ call, state, send, busy }} />)}
@@ -113,7 +113,7 @@ export function ToolsEditor({ state, send, busy, close, openSessionSettings, ope
         <div className="inspector-section-head">
           <div className="flex items-center gap-2">
             <h3 className="flex items-center gap-1.5"><ShieldCheck size={15} aria-hidden="true" />已保存授权</h3>
-            <span className="inspector-pill">{state.toolGrants.length} 项</span>
+            <span className="ui-pill">{state.toolGrants.length} 项</span>
           </div>
           <Button type="button" variant="secondary" disabled={busy} onClick={() => send({ type: 'tool.revoke', sessionId: session.id })}>
             <ShieldOff size={13} aria-hidden="true" />撤销会话全部授权并停止
@@ -127,7 +127,7 @@ export function ToolsEditor({ state, send, busy, close, openSessionSettings, ope
                 <div className="tool-grant-info">
                   <div className="tool-grant-title">
                     <strong>{info.toolLabel}</strong>
-                    <span className={`inspector-pill ${info.activeTool ? '' : 'is-muted'}`}>{info.instanceName}</span>
+                    <span className={`ui-pill ${info.activeTool ? '' : 'is-muted'}`}>{info.instanceName}</span>
                   </div>
                   <p className="tool-grant-scope" title={grant.scope}>授权范围：{grant.scope}</p>
                 </div>
@@ -158,8 +158,8 @@ export function ToolsEditor({ state, send, busy, close, openSessionSettings, ope
             <div className="tool-module-header">
               <div className="tool-module-title">
                 <strong>{instance.name}</strong>
-                <span className="inspector-pill">{descriptor?.name ?? instance.moduleId}</span>
-                {!included && <span className="inspector-pill is-muted">未纳入</span>}
+                <span className="ui-pill">{descriptor?.name ?? instance.moduleId}</span>
+                {!included && <span className="ui-pill is-muted">未纳入</span>}
               </div>
               {!included
                 ? <Button type="button" disabled={busy} onClick={() => send({ type: 'module.include', sessionId: session.id, version: session.version, instanceId: instance.instanceId })}>纳入当前会话</Button>
@@ -197,7 +197,7 @@ export function ToolsEditor({ state, send, busy, close, openSessionSettings, ope
                         {tool.issue && <span className="tool-toggle-issue"> · 未配置：{tool.issue}</span>}
                       </span>
                     </label>
-                    <span className={`inspector-pill ${tool.issue ? 'is-warning' : tool.enabled ? 'is-success' : 'is-muted'}`}>
+                    <span className={`ui-pill ${tool.issue ? 'is-warning' : tool.enabled ? 'is-success' : 'is-muted'}`}>
                       {tool.issue ? '未就绪' : tool.enabled ? '已启用' : '已停用'}
                     </span>
                     {tool.description && <p className="tool-toggle-desc">{tool.description}</p>}
@@ -222,7 +222,7 @@ export function ToolsEditor({ state, send, busy, close, openSessionSettings, ope
               <span className="font-medium">参与上下文 · {summarizeToolGroup(group, state)}</span>
             </label>
             <div className="flex items-center gap-2">
-              <span className={`inspector-pill ${invalid && group.enabled ? 'is-danger' : group.enabled ? 'is-success' : 'is-muted'}`}>
+              <span className={`ui-pill ${invalid && group.enabled ? 'is-danger' : group.enabled ? 'is-success' : 'is-muted'}`}>
                 {invalid && group.enabled ? '位置失效' : group.enabled ? '已参与' : '已排除'}
               </span>
               <Button type="button" variant="secondary" className="tool-history-delete" disabled={busy || active} onClick={() => void removeGroup(group.id)}>

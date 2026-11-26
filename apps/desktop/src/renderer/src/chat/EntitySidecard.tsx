@@ -119,8 +119,8 @@ export function EntitySidecard({
                 <code className="context-var-code">{`{{${binding.name}}}`}</code>
               </span>
               <strong className="sidecard-binding-value truncate" title={binding.value || undefined}>{binding.value || '（空名称）'}</strong>
-              {binding.overridden && <span className="context-pill is-accent">覆盖</span>}
-              {!binding.active && <span className="context-pill is-muted">停用</span>}
+              {binding.overridden && <span className="ui-pill is-accent">覆盖</span>}
+              {!binding.active && <span className="ui-pill is-muted">停用</span>}
               <button type="button" className="icon-button sidecard-inline-action" aria-label={`覆盖 {{${binding.name}}} 名称`} title={`覆盖 {{${binding.name}}} 名称`} disabled={disabled} onClick={() => editVariable(binding)}>
                 <Pencil size={12} aria-hidden="true" />
               </button>
@@ -155,9 +155,9 @@ export function EntitySidecard({
                 <summary className="sidecard-disclosure-summary">
                   <ChevronRight size={13} className="sidecard-chevron" aria-hidden="true" />
                   <span className="sidecard-disclosure-title" title={item.label}>{item.label}</span>
-                  {templateBroken && <span className="context-pill is-danger">模板异常</span>}
-                  {overridden && <span className="context-pill is-accent">覆盖</span>}
-                  {item.source.kind === 'custom' && <span className="context-pill">会话</span>}
+                  {templateBroken && <span className="ui-pill is-danger">模板异常</span>}
+                  {overridden && <span className="ui-pill is-accent">覆盖</span>}
+                  {item.source.kind === 'custom' && <span className="ui-pill">会话</span>}
                 </summary>
                 <div className="sidecard-disclosure-body">
                   <p className="sidecard-excerpt">{item.text}</p>
@@ -183,7 +183,7 @@ export function EntitySidecard({
               return <div key={book.instanceId} className="sidecard-subcard">
                 <div className="sidecard-subcard-head">
                   <strong className="truncate" title={book.name}>{book.name}</strong>
-                  <span className="context-pill">{memoryScopeLabel(book.scope)}</span>
+                  <span className="ui-pill">{memoryScopeLabel(book.scope)}</span>
                 </div>
                 <p className="hint mt-1">
                   {book.entries.length === 0
@@ -207,7 +207,7 @@ export function EntitySidecard({
             {worldBooks && <div className="sidecard-subcard">
               <div className="sidecard-subcard-head">
                 <span className="sidecard-inline-heading"><BookOpen size={13} aria-hidden="true" /><strong>世界书</strong></span>
-                <span className={`context-pill ${activeRun || hasDraft ? 'is-accent' : ''}`}>
+                <span className={`ui-pill ${activeRun || hasDraft ? 'is-accent' : ''}`}>
                   {activeBookList === null
                     ? (nextBooks?.ok === false ? '预览异常' : '检查中…')
                     : `${activeRun ? '本次' : '预计'} ${activeBookList.length} 本 · ${bookEntryCount} 条`}
@@ -243,7 +243,7 @@ export function EntitySidecard({
 
         <section className="sidecard-footer" aria-label="快捷入口">
           <div className="sidecard-status-strip">
-            <span className="context-pill">模块 {includedCount}/{entity.instances.length} 纳入</span>
+            <span className="ui-pill">模块 {includedCount}/{entity.instances.length} 纳入</span>
             {showTools && <button type="button" className={`sidecard-tool-chip ${awaitingTools ? 'is-awaiting' : ''}`} onClick={openTools}>
               <Wrench size={11} aria-hidden="true" />
               <span>{awaitingTools ? '有工具待授权' : `工具 ${enabledToolCount} 可用`}</span>

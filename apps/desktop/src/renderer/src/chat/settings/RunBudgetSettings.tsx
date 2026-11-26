@@ -58,7 +58,7 @@ export function RunBudgetSettings({ config, change, focusRequest }: {
   return <>
     <div className="budget-summary-bar">
       <div className="flex flex-wrap items-center gap-2">
-        <span className={`settings-status-pill ${activeCount > 0 ? 'is-accent' : 'is-muted'}`}>
+        <span className={`ui-pill ${activeCount > 0 ? 'is-accent' : 'is-muted'}`}>
           {hasInvalidFields ? '有无效的限制' : activeCount > 0 ? `已启用 ${activeCount} 项限制` : '当前不限制'}
         </span>
         <span className="hint">{hasInvalidFields ? '修正字段后再保存。' : activeCount > 0 ? '保存后将作用于后续新启动的运行。' : '留空即不限制，运行期间随时可手动停止。'}</span>

@@ -220,7 +220,7 @@ export function WorldBookSettings({ config, change, act }: ModuleSettingsProps) 
               </option>
             })}
           </select>
-          <span className="wb-pill is-mono">共 {books.length} 本</span>
+          <span className="ui-pill is-mono">共 {books.length} 本</span>
         </div>
         <div className="wb-lib-topbar-actions">
           <Button type="button" variant="secondary" className="wb-compact-btn" onClick={() => fileInput.current?.click()}>
@@ -241,10 +241,10 @@ export function WorldBookSettings({ config, change, act }: ModuleSettingsProps) 
                 onChange={(event) => change({ ...config, worldBooks: books.map((item) => item.id === book.id ? { ...book, name: event.target.value } : item) })} />
             </div>
             <div className="wb-book-stats" aria-label="本书统计">
-              <span className="wb-pill is-mono">共 {book.entries.length} 条</span>
-              {constantEntries.length > 0 && <span className="wb-pill is-constant-subtle is-mono"><Pin size={10} aria-hidden="true" />{constantEntries.length} 常驻</span>}
-              {disabledEntries.length > 0 && <span className="wb-pill is-muted is-mono">{disabledEntries.length} 已停用</span>}
-              {pendingEntries.length > 0 && <span className="wb-pill is-warning is-mono"><AlertTriangle size={10} aria-hidden="true" />{pendingEntries.length} 待处理</span>}
+              <span className="ui-pill is-mono">共 {book.entries.length} 条</span>
+              {constantEntries.length > 0 && <span className="ui-pill is-constant-subtle is-mono"><Pin size={10} aria-hidden="true" />{constantEntries.length} 常驻</span>}
+              {disabledEntries.length > 0 && <span className="ui-pill is-muted is-mono">{disabledEntries.length} 已停用</span>}
+              {pendingEntries.length > 0 && <span className="ui-pill is-warning is-mono"><AlertTriangle size={10} aria-hidden="true" />{pendingEntries.length} 待处理</span>}
             </div>
           </div>
           <div className="wb-book-card-actions">
@@ -273,10 +273,10 @@ export function WorldBookSettings({ config, change, act }: ModuleSettingsProps) 
           <aside className="wb-entry-sidebar" aria-label="世界书条目列表">
             <div className="wb-entry-sidebar-head">
               <h4>条目列表</h4>
-              <span className="wb-pill is-mono">{visibleEntries.length}/{book.entries.length}</span>
+              <span className="ui-pill is-mono">{visibleEntries.length}/{book.entries.length}</span>
             </div>
-            {book.entries.length > 0 && <label className="wb-picker-search">
-              <Search size={13} aria-hidden="true" />
+            {book.entries.length > 0 && <label className="ui-search">
+              <Search size={14} aria-hidden="true" />
               <input type="search" aria-label="筛选条目" value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="筛选标题或关键词…" />
             </label>}
             {showStatusFilters && <div className="wb-entry-filters" role="group" aria-label="按条目状态筛选">
@@ -303,10 +303,10 @@ export function WorldBookSettings({ config, change, act }: ModuleSettingsProps) 
                   <span className="wb-entry-nav-top">
                     <strong className="wb-entry-nav-title" title={row.name || '未命名条目'}>{row.name || '未命名条目'}</strong>
                     <span className="wb-entry-nav-badges">
-                      {row.importInfo?.pending ? <span className="wb-pill is-warning">待处理</span>
-                        : !row.enabled ? <span className="wb-pill is-muted">停用</span>
-                          : row.constant ? <span className="wb-pill is-constant-subtle"><Pin size={9} aria-hidden="true" />常驻</span>
-                            : <span className="wb-pill is-success-subtle">关键词</span>}
+                      {row.importInfo?.pending ? <span className="ui-pill is-warning">待处理</span>
+                        : !row.enabled ? <span className="ui-pill is-muted">停用</span>
+                          : row.constant ? <span className="ui-pill is-constant-subtle"><Pin size={9} aria-hidden="true" />常驻</span>
+                            : <span className="ui-pill is-success">关键词</span>}
                     </span>
                   </span>
                   <span className="wb-entry-nav-meta">
@@ -360,7 +360,7 @@ export function WorldBookSettings({ config, change, act }: ModuleSettingsProps) 
               <div className="wb-editor-card">
                 <div className="wb-editor-card-head">
                   <h4>触发规则</h4>
-                  <span className={`wb-pill ${entry.constant ? 'is-constant-subtle' : 'is-success-subtle'}`}>
+                  <span className={`ui-pill ${entry.constant ? 'is-constant-subtle' : 'is-success'}`}>
                     {entry.constant ? <><Pin size={10} aria-hidden="true" />蓝灯 · 常驻</> : <><KeyRound size={10} aria-hidden="true" />绿灯 · 关键词</>}
                   </span>
                 </div>

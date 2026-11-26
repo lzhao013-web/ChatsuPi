@@ -43,8 +43,8 @@ export function PersonaSettings({ state, config, change }: ModuleSettingsProps) 
     </section>
     <div className="persona-workbench">
       <aside className="persona-navigation" aria-label="用户人设列表">
-        {(config.personas.length >= 6 || query.length > 0) && <label className="settings-inline-search persona-search">
-          <Search size={13} aria-hidden="true" />
+        {(config.personas.length >= 6 || query.length > 0) && <label className="ui-search persona-search">
+          <Search size={14} aria-hidden="true" />
           <input type="search" aria-label="筛选用户人设" placeholder="筛选人设…" value={query} onChange={(event) => setQuery(event.target.value)} />
         </label>}
         <div className="persona-navigation-list">{visiblePersonas.map((item) => <button type="button" className="persona-nav-item" key={item.id} aria-pressed={item.id === selected} onClick={() => setSelected(item.id)}>
@@ -56,7 +56,7 @@ export function PersonaSettings({ state, config, change }: ModuleSettingsProps) 
       {persona ? <section className="persona-editor" aria-label="人设内容" key={persona.id}>
         <div className="persona-editor-bar">
           {isDefault
-            ? <span className="settings-status-pill is-accent"><Check size={12} aria-hidden="true" />当前为新会话默认</span>
+            ? <span className="ui-pill is-accent"><Check size={12} aria-hidden="true" />当前为新会话默认</span>
             : <Button type="button" variant="secondary" className="persona-default-button" onClick={() => change({ ...config, defaultUserPersonaId: persona.id })}>设为新会话默认</Button>}
         </div>
         <label>用户称呼<input maxLength={120} value={persona.name} onChange={(event) => update({ name: event.target.value })} /></label>

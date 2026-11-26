@@ -53,7 +53,7 @@ export function InjectionEditor({ session, mode, change, defaultMode }: {
   return <div className="context-subcard">
     <div className="context-subcard-header">
       <h3>注入方式与位置</h3>
-      {deviatesDefault && <span className="context-pill is-accent">已偏离模块默认</span>}
+      {deviatesDefault && <span className="ui-pill is-accent">已偏离模块默认</span>}
     </div>
     <div className="context-form-grid">
       <label>注入方式<select value={mode.kind} onChange={(event) => change(event.target.value === 'system' ? { kind: 'system' } : { kind: 'history', position: 'start', role: 'user' })}>

@@ -98,7 +98,7 @@ export function WorldBookSelectionFields({ binding, books, selection, showModeLa
     {selection.mode === 'default' && <div className="wb-default-card">
       <div className="wb-default-head">
         <span>实体默认世界书</span>
-        <span className="wb-pill is-mono">{binding.defaults.length ? `${binding.defaults.length} 本` : '未绑定'}</span>
+        <span className="ui-pill is-mono">{binding.defaults.length ? `${binding.defaults.length} 本` : '未绑定'}</span>
       </div>
       {binding.defaults.length === 0
         ? <p className="wb-inline-empty">当前实体尚未绑定默认世界书。可在实体设置中配置，或切换到「自定义」。</p>
@@ -110,8 +110,8 @@ export function WorldBookSelectionFields({ binding, books, selection, showModeLa
             return <li key={id} className={`wb-default-item ${found ? '' : 'is-missing'}`}>
               {found ? <BookOpen size={13} aria-hidden="true" /> : <AlertTriangle size={13} aria-hidden="true" />}
               <span className="wb-default-item-name" title={title}>{title}</span>
-              {duplicate && <span className="wb-pill is-muted">{duplicate}</span>}
-              {found ? <span className="wb-pill is-mono">{found.book.entries.length} 条</span> : <span className="wb-pill is-danger">已缺失</span>}
+              {duplicate && <span className="ui-pill is-muted">{duplicate}</span>}
+              {found ? <span className="ui-pill is-mono">{found.book.entries.length} 条</span> : <span className="ui-pill is-danger">已缺失</span>}
             </li>
           })}
         </ul>}
@@ -181,8 +181,8 @@ export function WorldBookQuickSwitch({ session, binding, books, nextActivity, ac
         <div className="wb-selection-panel-head">
           <h3>本会话选书</h3>
           {selection.dirty
-            ? <span className="wb-pill is-warning">未保存修改</span>
-            : !selection.included && <span className="wb-pill is-muted">尚未纳入会话</span>}
+            ? <span className="ui-pill is-warning">未保存修改</span>
+            : !selection.included && <span className="ui-pill is-muted">尚未纳入会话</span>}
         </div>
         <WorldBookSelectionFields binding={binding} books={books} selection={selection} showModeLabel={false} />
       </fieldset>

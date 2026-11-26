@@ -51,14 +51,14 @@ export function NetworkSettings({ state, save, act, markDirty }: ModuleSettingsP
           return <button key={item.id} type="button" className={`search-provider-card ${active ? 'is-active' : ''}`} aria-pressed={active} onClick={() => void switchProvider(item.id)}>
             <div className="search-provider-card-head">
               <strong>{item.label}</strong>
-              <span className={`settings-status-pill ${configured ? 'is-success' : 'is-muted'}`}>{configured ? '已配置' : '未配置'}</span>
+              <span className={`ui-pill ${configured ? 'is-success' : 'is-muted'}`}>{configured ? '已配置' : '未配置'}</span>
             </div>
             <span className="hint">{item.subtitle}</span>
           </button>
         })}
       </div>
       <label>搜索服务<select value={provider} onChange={(event) => void switchProvider(event.target.value as SearchProvider)}><option value="tavily">Tavily</option><option value="exa">Exa</option></select></label>
-      <div className="credential-status"><strong>{provider === 'tavily' ? 'Tavily' : 'Exa'}</strong><span className={`settings-status-pill ${state.searchCredentials[provider] ? 'is-success' : 'is-muted'}`}>{state.searchCredentials[provider] ? '已加密保存，不回传明文' : '尚未配置'}</span></div>
+      <div className="credential-status"><strong>{provider === 'tavily' ? 'Tavily' : 'Exa'}</strong><span className={`ui-pill ${state.searchCredentials[provider] ? 'is-success' : 'is-muted'}`}>{state.searchCredentials[provider] ? '已加密保存，不回传明文' : '尚未配置'}</span></div>
       <label>搜索 API Key<input type="password" autoComplete="off" value={key} placeholder={state.searchCredentials[provider] ? '输入新 Key 以替换已保存凭据' : '输入 API Key'} onChange={(event) => updateKey(event.target.value)} /></label>
       <div className="settings-inline-actions"><Button type="button" disabled={!key.trim()} onClick={() => void saveKey(key)}>保存搜索 Key</Button><button type="button" className="text-button danger-button" disabled={!state.searchCredentials[provider]} onClick={() => void removeKey()}>删除已保存 Key</button></div>
     </section>

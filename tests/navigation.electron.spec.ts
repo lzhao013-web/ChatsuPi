@@ -185,7 +185,7 @@ test('导航只滚动实体会话列表，顶部与底部固定，实体设置�
             track: getComputedStyle(element, '::-webkit-scrollbar-track').backgroundColor,
             buttons: getComputedStyle(element, '::-webkit-scrollbar-button').display,
           }))
-          expect(style).toEqual({ width: '10px', thumb: 'rgb(145, 140, 128)', radius: '999px', track: 'rgba(0, 0, 0, 0)', buttons: 'none' })
+          expect(style).toEqual({ width: '10px', thumb: 'rgb(150, 137, 119)', radius: '999px', track: 'rgba(0, 0, 0, 0)', buttons: 'none' })
           await area.evaluate((element) => { element.scrollTop = 0 })
           const box = (await area.boundingBox())!
           const thumbHeight = await area.evaluate((element) => Math.max(32, element.clientHeight ** 2 / element.scrollHeight))

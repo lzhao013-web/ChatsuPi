@@ -139,7 +139,7 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
         <details className="provider-connection" open={showConnection || !saved || (subscription && !signedIn)}>
           <summary className="provider-connection-summary">
             <span>连接与凭据</span>
-            <span className={`settings-status-pill ${connectionStatus.tone}`}>{connectionStatus.text}</span>
+            <span className={`ui-pill ${connectionStatus.tone}`}>{connectionStatus.text}</span>
           </summary>
           <div className="grid gap-3 pt-3">
             <div className="settings-field-grid">
@@ -238,8 +238,8 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
             </div>
           </div>
         </section>}
-        {(models.length >= 6 || modelFilter.length > 0) && <label className="settings-inline-search">
-          <Search size={13} aria-hidden="true" />
+        {(models.length >= 6 || modelFilter.length > 0) && <label className="ui-search settings-inline-search">
+          <Search size={14} aria-hidden="true" />
           <input type="search" aria-label="筛选已配模型" placeholder="按名称或模型 ID 筛选已配模型…" value={modelFilter} onChange={(event) => setModelFilter(event.target.value)} />
         </label>}
         <div className="provider-model-list">{visibleModels.map((model) => {
@@ -293,7 +293,7 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
             </div>
           </details>
           <div className="model-profile-actions">
-            {config.defaultModelProfileId === model.id && <span className="settings-status-pill is-accent">新会话默认</span>}
+            {config.defaultModelProfileId === model.id && <span className="ui-pill is-accent">新会话默认</span>}
             <button type="button" className="text-button" onClick={() => change({ ...config, models: [...config.models, { ...structuredClone(model), id: crypto.randomUUID(), name: `${model.name.slice(0, 115)} 副本` }] })}><Copy size={12} aria-hidden="true" />复制配置</button>
             <button type="button" className="text-button danger-button" disabled={config.defaultModelProfileId === model.id} onClick={() => removeModel(model.id)}><Trash2 size={12} aria-hidden="true" />删除模型配置</button>
           </div>

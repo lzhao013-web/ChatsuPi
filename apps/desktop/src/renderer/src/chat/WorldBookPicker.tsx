@@ -28,12 +28,12 @@ export function WorldBookPicker({ label, books, ids, change }: {
     <div className="wb-picker-head">
       <span className="wb-picker-title">{label}</span>
       {ordered.length > 0 && <div className="wb-picker-meta">
-        <span className="wb-pill is-mono">{hasMissing ? `已选 ${ids.length} 本` : `已选 ${ids.length} / ${books.length} 本`}</span>
+        <span className="ui-pill is-mono">{hasMissing ? `已选 ${ids.length} 本` : `已选 ${ids.length} / ${books.length} 本`}</span>
         {ids.length > 0 && <button type="button" className="text-button wb-picker-clear" onClick={() => change([])}>清空</button>}
       </div>}
     </div>
-    {showSearch && <label className="wb-picker-search">
-      <Search size={13} aria-hidden="true" />
+    {showSearch && <label className="ui-search">
+      <Search size={14} aria-hidden="true" />
       <input
         type="search"
         value={query}
@@ -64,14 +64,14 @@ export function WorldBookPicker({ label, books, ids, change }: {
           />
           <span className="wb-picker-row-main">
             <span className="wb-picker-name" title={title}>{title}</span>
-            {duplicate && <span className="wb-pill is-muted">{duplicate}</span>}
+            {duplicate && <span className="ui-pill is-muted">{duplicate}</span>}
           </span>
           <span className="wb-picker-badges">
             {found ? <>
-              <span className="wb-pill is-mono">{found.book.entries.length} 条</span>
-              {constantCount > 0 && <span className="wb-pill is-constant-subtle is-mono"><Pin size={10} aria-hidden="true" />{constantCount}</span>}
-              {pendingCount > 0 && <span className="wb-pill is-warning is-mono">{pendingCount} 待处理</span>}
-            </> : <span className="wb-pill is-danger">已缺失</span>}
+              <span className="ui-pill is-mono">{found.book.entries.length} 条</span>
+              {constantCount > 0 && <span className="ui-pill is-constant-subtle is-mono"><Pin size={10} aria-hidden="true" />{constantCount}</span>}
+              {pendingCount > 0 && <span className="ui-pill is-warning is-mono">{pendingCount} 待处理</span>}
+            </> : <span className="ui-pill is-danger">已缺失</span>}
           </span>
         </label>
       })}

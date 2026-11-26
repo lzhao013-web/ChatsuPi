@@ -69,12 +69,12 @@ export function ContextPanel({ state, send, save, edit, create, include, editVar
           <strong className="context-card-title">{messageNumber && `聊天 #${messageNumber} · `}{item.label}</strong>
         </div>
         <div className="context-badges">
-          <span className={`context-pill ${overridden ? 'is-accent' : ''}`}>
+          <span className={`ui-pill ${overridden ? 'is-accent' : ''}`}>
             {item.memoryScope ? memoryScopeLabel(item.memoryScope) : module ? overridden ? '本会话覆盖' : '跟随实体' : entry.source.kind === 'custom' ? '本会话自定义' : '引用会话消息'}
           </span>
-          <span className={`context-pill ${item.excluded ? 'is-muted' : ''}`}>{statusText}</span>
-          {item.template && !item.excluded && <span className={`context-pill ${item.expandedText === null ? 'is-danger' : 'is-template'}`}>{item.expandedText === null ? '模板异常' : '模板'}</span>}
-          {module && item.defaultTemplate === true && !item.template && <span className="context-pill is-accent">普通文本 · 不展开变量</span>}
+          <span className={`ui-pill ${item.excluded ? 'is-muted' : ''}`}>{statusText}</span>
+          {item.template && !item.excluded && <span className={`ui-pill ${item.expandedText === null ? 'is-danger' : 'is-template'}`}>{item.expandedText === null ? '模板异常' : '模板'}</span>}
+          {module && item.defaultTemplate === true && !item.template && <span className="ui-pill is-accent">普通文本 · 不展开变量</span>}
         </div>
         {item.mode.kind === 'history' && <p className={`context-position-line ${item.position ? '' : 'is-invalid'}`} title={positionDetail(item)}>{positionSummary(item, session)}</p>}
         {item.mode.kind === 'message' && <p className="context-position-line">普通消息 · {item.mode.role}</p>}
@@ -130,7 +130,7 @@ export function ContextPanel({ state, send, save, edit, create, include, editVar
       {showTools && <button type="button" className={`context-tools-bar ${awaitingTools ? 'is-awaiting' : ''}`} aria-label="工具与授权" aria-description={awaitingTools ? '有工具等待授权' : enabledToolCount > 0 ? `${enabledToolCount} 个可用` : undefined} aria-haspopup="dialog" onClick={openTools}>
         <Wrench size={14} aria-hidden="true" />
         <span>工具与授权</span>
-        {awaitingTools ? <span className="context-pill is-warning ml-auto">待授权</span>
+        {awaitingTools ? <span className="ui-pill is-warning ml-auto">待授权</span>
           : enabledToolCount > 0 && <span className="context-count-pill ml-auto">{enabledToolCount} 个可用</span>}
       </button>}
     </header>
@@ -198,8 +198,8 @@ export function ContextPanel({ state, send, save, edit, create, include, editVar
             <strong className="context-card-title"><code className="context-var-code">{`{{${binding.name}}}`}</code> = {binding.value || '（空名称）'}</strong>
           </div>
           <div className="context-badges">
-            <span className={`context-pill ${binding.overridden ? 'is-accent' : ''}`}>{binding.overridden ? '本会话覆盖' : '跟随实体'}</span>
-            <span className={`context-pill ${binding.active ? '' : 'is-muted'}`}>{binding.active ? '参与模板' : '实例停用，不参与模板'}</span>
+            <span className={`ui-pill ${binding.overridden ? 'is-accent' : ''}`}>{binding.overridden ? '本会话覆盖' : '跟随实体'}</span>
+            <span className={`ui-pill ${binding.active ? '' : 'is-muted'}`}>{binding.active ? '参与模板' : '实例停用，不参与模板'}</span>
           </div>
           <p className="hint mt-1.5">{binding.label}</p>
           <div className="context-card-actions">

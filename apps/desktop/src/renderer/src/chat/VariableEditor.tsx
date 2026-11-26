@@ -43,8 +43,8 @@ export function VariableEditor({ session, binding, save, close }: { session: Ses
       <div className="context-editor-banner-main">
         <strong>来源：{binding.label}</strong>
         <div className="context-badges">
-          <span className={`context-pill ${binding.active ? '' : 'is-muted'}`}>{binding.active ? '参与模板' : '实例停用'}</span>
-          <span className={`context-pill ${overridden ? 'is-accent' : ''}`}>{overridden ? '本会话覆盖' : '跟随实例默认'}</span>
+          <span className={`ui-pill ${binding.active ? '' : 'is-muted'}`}>{binding.active ? '参与模板' : '实例停用'}</span>
+          <span className={`ui-pill ${overridden ? 'is-accent' : ''}`}>{overridden ? '本会话覆盖' : '跟随实例默认'}</span>
         </div>
       </div>
       <p className="hint">仅影响当前会话后续模板，不改写已有消息、开场白或实体默认值。</p>

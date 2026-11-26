@@ -157,7 +157,7 @@ export function ModuleAssembly<T extends ModuleEntryItem>({
       <p className="hint">{emptyHint}</p>
     </div> : <div className="module-workbench-workspace">
       <nav className="module-workbench-sidebar" aria-label="已装配模块">
-        {showFilter && <label className="compact-search module-workbench-filter">
+        {showFilter && <label className="ui-search module-workbench-filter">
           <Search size={14} aria-hidden="true" />
           <input type="search" aria-label="筛选已装配模块" placeholder="筛选已装配模块…" value={filter} onChange={(event) => { setFilter(event.target.value); if (event.target.value.trim()) setOrdering(false) }} />
         </label>}

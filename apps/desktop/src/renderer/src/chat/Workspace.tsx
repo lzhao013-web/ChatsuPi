@@ -469,8 +469,8 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
           <button className="navigation-action preset-library-link" onClick={() => setEditor({ kind: 'presets' })}><PanelsTopLeft size={15} aria-hidden="true" /><span>预设库</span><ChevronRight size={13} aria-hidden="true" /></button>
         </div>
         <p className="hint navigation-label">你的对话实体</p>
-        {showEntitySearch && <label className="navigation-search">
-          <Search size={13} aria-hidden="true" />
+        {showEntitySearch && <label className="ui-search navigation-search">
+          <Search size={14} aria-hidden="true" />
           <input type="search" aria-label="筛选实体" placeholder="筛选实体…" value={entityQuery} onChange={(event) => setEntityQuery(event.target.value)} />
         </label>}
         <div className="navigation-list" role="region" aria-label="实体与会话列表" tabIndex={0}>
@@ -484,7 +484,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
           <div className={`entity-row ${entity?.id === item.id ? 'selected' : ''}`}>
             <button className="entity-button" aria-label={item.name} aria-description={pinned ? '已置顶' : undefined} onClick={() => {
               setEntityId(item.id); choose(entitySessions[0]?.id ?? null)
-            }} aria-pressed={entity?.id === item.id} aria-expanded={entity?.id === item.id} aria-controls={`entity-sessions-${item.id}`} title={pinned ? `${item.name}（已置顶）` : item.name}><ChevronRight className="entity-disclosure" size={13} aria-hidden="true" /><EntityAvatar entity={item} /><span className="truncate">{item.name}</span>{pinned && <Pin size={12} className="entity-pin-mark" aria-hidden="true" />}{entity?.id !== item.id && entityBusy && <span className="activity-dot" role="status" aria-label="有会话正在生成" title="有会话正在生成" />}</button>
+            }} aria-pressed={entity?.id === item.id} aria-expanded={entity?.id === item.id} aria-controls={`entity-sessions-${item.id}`} title={pinned ? `${item.name}（已置顶）` : item.name}><ChevronRight className="entity-disclosure" size={12} aria-hidden="true" /><span className="entity-avatar-slot"><EntityAvatar entity={item} />{pinned && <span className="entity-pin-badge" aria-hidden="true"><Pin size={8} className="entity-pin-mark" /></span>}</span><span className="truncate">{item.name}</span>{entity?.id !== item.id && entityBusy && <span className="activity-dot" role="status" aria-label="有会话正在生成" title="有会话正在生成" />}</button>
             {entity?.id === item.id && <button className="icon-button" aria-label="新建会话" title={`为「${item.name}」新建会话`} disabled={busy} onClick={() => send({ type: 'session.create', entityId: item.id })}><Plus size={14} aria-hidden="true" /></button>}
             <EntityActions name={item.name} pinned={pinned} busy={busy} deleteDisabled={busy || entityBusy}
               edit={() => setEditor({ kind: 'entity', entity: item })}

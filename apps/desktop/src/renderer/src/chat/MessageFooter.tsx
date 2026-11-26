@@ -58,10 +58,10 @@ export function MessageFooter({ message, attempts, state, send, busy, primary, m
         <Button type="button" variant="secondary" onClick={() => setRecordsOpen(false)}>关闭</Button>
       </div>}>
       <div className="records-overview">
-        <span className="inspector-pill">共 {attempts.length} 次尝试</span>
-        {succeededCount > 0 && <span className="inspector-pill is-success">{succeededCount} 次成功</span>}
-        {unfinishedCount > 0 && <span className="inspector-pill is-warning">{unfinishedCount} 次未完成</span>}
-        {variants.length > 1 && <span className="inspector-pill is-accent">支持 {variants.length} 个回复版本切换</span>}
+        <span className="ui-pill">共 {attempts.length} 次尝试</span>
+        {succeededCount > 0 && <span className="ui-pill is-success">{succeededCount} 次成功</span>}
+        {unfinishedCount > 0 && <span className="ui-pill is-warning">{unfinishedCount} 次未完成</span>}
+        {variants.length > 1 && <span className="ui-pill is-accent">支持 {variants.length} 个回复版本切换</span>}
       </div>
       <div className="inspector-stack">
         {[...attempts].reverse().map((run, reverseIndex) => {
