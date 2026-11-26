@@ -233,10 +233,10 @@ export class RunService {
     void done.catch(this.onFatal)
     return runId
   }
-  approve(sessionId: string, runId: string, callId: string, allow: boolean, remember: ToolApprovalMemory): void {
+  approve(sessionId: string, runId: string, callId: string, allow: boolean, remember: ToolApprovalMemory, textEdits?: Record<string,string>): void {
     const run = this.active.get(sessionId)
     if (!run || run.state.runId !== runId || run.controller.signal.aborted) throw new Error('此运行不再接受授权')
-    run.tools.approve(callId, allow, remember)
+    run.tools.approve(callId, allow, remember, textEdits)
   }
   revoke(sessionId: string): void { this.active.get(sessionId)?.controller.abort() }
   stop(sessionId: string, runId: string): void {

@@ -1,0 +1,39 @@
+import type { IllustrationStore } from '@chatsupi/core/illustration-store'
+import type { ChatService } from '@chatsupi/core/chat'
+import { illustrationConfig, imageServices, selectedPreset, type Drawing, type ImagePreset, type ImageTarget, type Illustration } from '@chatsupi/core/illustration'
+import type { ImageAssets } from '../image-assets'
+import type { Credentials } from '../credentials'
+import { comfyImage } from './comfy'
+import { cloudImage } from './cloud'
+
+type Owner = Pick<Illustration, 'messageId' | 'runId' | 'greetingIndex' | 'source'>
+export class DrawingService {
+  private jobs = new Map<string, AbortController>()
+  constructor(private store: IllustrationStore, private assets: ImageAssets, private credentials: Credentials) {}
+  async manual<T>(target: ImageTarget, chat: ChatService, work: (preset: ImagePreset, owner: Owner, signal: AbortSignal) => Promise<T>) {
+    const state = chat.load(target.sessionId), session = state.session!, entity = state.entities.find(e => e.id === session.entityId)!
+    const instance = entity.instances.find(i => i.instanceId === target.instanceId && i.moduleId === 'illustration')
+    if (!instance || !session.context.includedInstances.includes(instance.instanceId) || !(session.context.instanceStates[instance.instanceId] ?? instance.enabled)) throw new Error('此会话未启用该生图模块')
+    const message = session.messages.find(m => m.id === target.messageId)
+    if (!message || target.version !== session.version || target.globalRevision !== state.global.revision || target.entityRevision !== entity.revision) throw new Error('会话或设置已变化，请重新打开绘图面板。')
+    if (this.jobs.has(session.id)) throw new Error('本会话已有手动绘图任务')
+    const preset = selectedPreset(illustrationConfig.parse(instance.config), state.global.imagePresets ?? [])
+    const controller = new AbortController(); this.jobs.set(session.id, controller)
+    try { return await work(preset, { messageId: message.id, runId: message.runId, greetingIndex: message.author === 'initial' ? message.greetingIndex ?? 0 : 0, source: 'user' }, AbortSignal.any([controller.signal, AbortSignal.timeout(300_000)])) }
+    finally { this.jobs.delete(session.id) }
+  }
+  cancel(sessionId: string) { this.jobs.get(sessionId)?.abort() }
+  stop() { for (const c of this.jobs.values()) c.abort() }
+  async tool(p: ImagePreset, d: Drawing, sessionId: string, callId: string, signal: AbortSignal) {
+    const owner = this.store.runningCall(sessionId, callId)
+    await this.draw(p, d, sessionId, { ...owner, source: 'tool', greetingIndex: 0 }, AbortSignal.any([signal, AbortSignal.timeout(300_000)]))
+  }
+  async draw(p: ImagePreset, d: Drawing, sessionId: string, owner: Owner, signal: AbortSignal) {
+    let size = 0
+    const refs = d.references.map(id => { const data = this.assets.read(id); size += data.byteLength; if (size > 32 * 1024 * 1024) throw new Error('本次参考图总大小不能超过 32 MiB'); return data })
+    const result = p.service === 'comfy' ? await comfyImage(p, d, refs, signal) : await cloudImage(p, d, refs, this.credentials.imageKey(p.service), signal)
+    signal.throwIfAborted()
+    const record: Illustration = { ...owner, ...d, ratio: d.ratio ?? p.ratio, id: this.assets.import(result), service: imageServices[p.service], model: p.service === 'comfy' ? p.name : p.model }
+    this.store.save(sessionId, record)
+  }
+}

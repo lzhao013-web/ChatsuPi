@@ -106,6 +106,6 @@ export function sessionMemory(store: MemoryStore, base: ModuleRegistry, scope: M
     const entries = overrides?.get(id) ?? loaded.entries
     return [{ ...loaded, entries, id, config, scope: config.scope, name: instance.name, instanceId: instance.instanceId, active, writable: active && config.write && !session.context.readOnlyMemory?.includes(instance.instanceId) }]
   })
-  const registry = base.forSession({ ...scope, sessionId: session.id, memoryText: new Map(books.map((book) => [book.instanceId, render(book)])) })
+  const registry = base.forSession({ ...scope, entityAppearance: entity.appearance, imageLibrary: entity.imageLibrary, sessionId: session.id, memoryText: new Map(books.map((book) => [book.instanceId, render(book)])) })
   return { books, registry, shared: memoryTool(books, store) }
 }

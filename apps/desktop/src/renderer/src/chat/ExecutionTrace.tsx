@@ -45,13 +45,14 @@ function formatAttemptMetrics(steps: RunStep[]): string | null {
 export function ToolCard({ call, state, send, busy }: Actions & { call: ToolCallRecord }) {
   const [remember, setRemember] = useState(false)
   const [choice, setChoice] = useState<boolean | null>(null)
+  const [edits, setEdits] = useState<Record<string,string> | null>(null)
   const active = state.active.some((run) => run.runId === call.runId)
   const needsApproval = active && call.status === 'awaiting' && !!call.scope
   const expanded = choice ?? needsApproval
   const summary = callSummary(call)
   const sessionGrant = call.tool?.sessionGrant
   const decide = (allow: boolean, memory: ToolApprovalMemory) => {
-    send({ type: 'tool.approve', sessionId: state.session!.id, runId: call.runId, callId: call.callId, allow, remember: memory })
+    send({ type: 'tool.approve', sessionId: state.session!.id, runId: call.runId, callId: call.callId, allow, remember: memory, ...(allow && edits ? { textEdits: edits } : {}) })
   }
   const diagnostics = <><h5>调用参数</h5><pre className="tool-data-surface">{JSON.stringify(call.args, null, 2)}</pre><h5>执行结果</h5><pre className="tool-data-surface">{toolResultText(call.result)}</pre>
     <details><summary>原始记录 · 只读</summary><pre className="tool-data-surface">{JSON.stringify(call, null, 2)}</pre></details></>
@@ -73,9 +74,10 @@ export function ToolCard({ call, state, send, busy }: Actions & { call: ToolCall
             <p className="hint">只批准此工具请求。停止不能撤销已发生的读取、传输或费用。</p>
             <label className="check-label tool-approval-remember"><input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} />记住本会话相同工具、配置与范围的授权</label>
           </>}
+          {call.proposedText && <details><summary>查看或修改本次提示词</summary>{Object.entries(edits ?? call.proposedText).map(([key,value]) => <label key={key}>{key}<textarea aria-label={key} value={value} onChange={e => setEdits({ ...call.proposedText, ...edits, [key]: e.target.value })} /></label>)}</details>}
           <div className="tool-approval-actions">
             <Button type="button" disabled={busy} onClick={() => decide(true, !sessionGrant && remember)}>允许这次调用</Button>
-            {sessionGrant && <>
+            {sessionGrant && !edits && <>
               <Button type="button" variant="secondary" disabled={busy} onClick={() => decide(true, true)}>{sessionGrant.exactLabel ?? '记住此站点'}</Button>
               <Button type="button" variant="secondary" disabled={busy} onClick={() => decide(true, 'session')}>本会话允许{sessionGrant.scope}</Button>
             </>}

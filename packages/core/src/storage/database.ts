@@ -4,6 +4,7 @@ import { migrateTools } from './migrate-tools'
 import { migrateExecutions } from './migrate-executions'
 import { migrateEntityPinning } from './migrate-entity-pinning'
 
+import { illustrationTables } from './illustrations'
 import { migrateMemory } from './memory-store'
 
 const migrations = [
@@ -46,6 +47,7 @@ const migrations = [
   '',
   `ALTER TABLE request_snapshots ADD COLUMN sources_json TEXT;`,
   migrateMemory,
+  illustrationTables,
 ]
 
 export function openDatabase(filename: string): Database.Database {

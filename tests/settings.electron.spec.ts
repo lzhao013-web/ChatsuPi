@@ -35,12 +35,12 @@ test('设置按应用与模块组织，没有实体也可配置模块，宽窄�
   const application = settings.getByRole('group', { name: '应用设置', exact: true })
   const modules = settings.getByRole('group', { name: '模块设置', exact: true })
   await expect(application.getByRole('button')).toHaveText(['模型配置', '聊天', '运行预算', '外观', '本地数据', '实验性'])
-  await expect(modules.getByRole('button')).toHaveText(['世界书库', '用户人设', '网络工具'])
+  await expect(modules.getByRole('button')).toHaveText(['世界书库', '用户人设', '网络工具', '绘图预设'])
   expect((await load()).entities).toHaveLength(0)
   for (const [width, height] of [[1280, 840], [480, 640]]) {
     await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(size.width, size.height), { width, height })
     await page.setViewportSize({ width, height })
-    for (const name of ['模型配置', '世界书库', '用户人设', '网络工具', '聊天', '运行预算', '外观', '本地数据', '实验性']) {
+    for (const name of ['模型配置', '世界书库', '用户人设', '网络工具', '绘图预设', '聊天', '运行预算', '外观', '本地数据', '实验性']) {
       const trigger = settings.getByRole('button', { name, exact: true })
       await trigger.focus(); await trigger.press('Enter')
       await expect(trigger).toHaveAttribute('aria-current', 'page')

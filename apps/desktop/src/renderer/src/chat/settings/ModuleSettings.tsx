@@ -2,6 +2,7 @@ import type { ComponentType } from 'react'
 import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
 import type { GlobalConfiguration } from '@chatsupi/core/configuration'
 import type { ModuleGlobalSettings } from '@chatsupi/core/preset-contracts'
+import { ImagePresetSettings } from './ImagePresetSettings'
 import { NetworkSettings } from './NetworkSettings'
 import { PersonaSettings } from './PersonaSettings'
 import { WorldBookSettings } from './WorldBookSettings'
@@ -14,6 +15,7 @@ export interface ModuleSettingsProps {
 }
 
 const editors: Record<string, ComponentType<ModuleSettingsProps>> = {
+  'image-presets': ImagePresetSettings,
   'search-credentials': NetworkSettings,
   'user-personas': PersonaSettings,
   'world-books': WorldBookSettings,

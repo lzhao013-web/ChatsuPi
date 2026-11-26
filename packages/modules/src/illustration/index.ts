@@ -1,0 +1,53 @@
+import { createHash } from 'node:crypto'
+import { z } from 'zod'
+import { ToolError, type ModuleDefinition } from '@chatsupi/core/modules'
+import { checkDrawingInputs, drawingLimits, referenceRange, type DrawingLimits, drawingSchema, imageRatio, illustrationConfig, imageSources, imageServices, promptText, selectedPreset, type Drawing, type ImagePreset, type IllustrationConfig } from '@chatsupi/core/illustration'
+
+export type DrawTool = (preset: ImagePreset, request: Drawing, sessionId: string, callId: string, signal: AbortSignal) => Promise<void>
+const args = z.strictObject({ ratio: imageRatio.optional(), scene: z.string().min(1), extras: z.array(z.int().nonnegative()).optional(), references: z.array(z.uuid()).max(8).optional(), negative: z.string().optional() })
+export function illustration(draw: DrawTool): ModuleDefinition<IllustrationConfig> {
+  return {
+    moduleId: 'illustration', name: '对话插画', version: '1.0.0', configVersion: 1, repeatable: false,
+    configSchema: illustrationConfig, defaultConfig: { presetId: '', ratio: '', model: '', permanent: '', extras: ['人物特写，突出神态和视线。', '环境空镜，不出现人物。', '水彩插画，保留纸张肌理。'] },
+    globalSettings: { editor: 'image-presets', label: '绘图预设', description: '管理本机工作流和云端生图模型。', saveMode: 'global' },
+    editor: { category: 'tools', description: '根据对话生成插画，或允许角色调用绘图工具。', variables: [], hints: ['参考图仅在选用时发送给绘图服务。角色不能更换服务或模型。'], fields: [
+      { key: 'presetId', kind: 'image-preset', label: '绘图预设' }, { key: 'model', kind: 'text', template: false, label: '云端模型覆盖（留空跟随预设）' },
+      { key: 'ratio', label: '默认画幅', kind: 'select', options: [{ value: '', label: '跟随全局预设' }, ...imageRatio.options.map(value => ({ value, label: value }))] },
+      { key: 'permanent', kind: 'textarea', template: false, label: '常驻提示词' }, { key: 'extras', kind: 'textarea-list', template: false, label: '可选附加词', itemLabel: '附加词', addLabel: '添加附加词' }] },
+    contributeTools(config, scope) {
+      const sources = imageSources(scope.imageLibrary ?? [], scope.entityAppearance)
+      let preset: ImagePreset | undefined, limits: DrawingLimits | undefined, issue: string | undefined
+      try {
+        preset = selectedPreset(config, scope.imagePresets ?? []); limits = drawingLimits(preset)
+        if (preset.ratio && !limits.ratio) throw new Error('此工作流使用固定画幅，请清空预设和实体的画幅覆盖。')
+      } catch (error) { issue = (error as Error).message }
+      const negativeSupported = limits?.negative
+      const refs = z.array(z.uuid()).min(limits?.minRefs ?? 0).max(limits?.maxRefs ?? 0)
+      const parameters = z.strictObject({ scene: args.shape.scene, extras: args.shape.extras,
+        ...(limits?.ratio ? { ratio: preset?.service === 'comfy' && !preset.ratio ? imageRatio : imageRatio.optional() } : {}),
+        ...(limits?.maxRefs ? { references: limits.minRefs ? refs : refs.optional() } : {}), ...(negativeSupported ? { negative: args.shape.negative } : {}),
+      })
+      const prepare = (input: unknown) => {
+        const a = args.parse(input)
+        if (!limits || issue) throw new ToolError(issue ?? '绘图预设未就绪')
+        try { checkDrawingInputs(limits, a.references?.length ?? 0, a.ratio ?? preset?.ratio, a.negative ?? '') } catch (error) { throw new ToolError((error as Error).message) }
+        if (preset?.service === 'comfy' && limits.ratio && !(a.ratio ?? preset.ratio)) throw new ToolError('此工作流需要指定画幅')
+        const extras = (a.extras ?? []).map(i => { if (i >= config.extras.length) throw new ToolError('附加词编号无效'); return config.extras[i] })
+        if (a.references?.some(id => !sources.some(s => s.id === id))) throw new ToolError('参考图不在该实体允许使用的素材中')
+        return drawingSchema.parse({ ratio: a.ratio ?? preset?.ratio, prompt: promptText(config.permanent, extras, a.scene), negative: a.negative ?? '', references: a.references ?? [] })
+      }
+      const target = preset ? `${imageServices[preset.service]} · ${preset.name} · ${preset.service === 'comfy' ? `127.0.0.1:${preset.port}` : preset.model}` : '未配置'
+      const execute = async (id: string, d: Drawing, signal: AbortSignal) => {
+        if (!preset || !scope.sessionId) throw new Error(issue ?? '缺少绘图会话')
+        await draw(preset, d, scope.sessionId, id, signal)
+        return { content: [{ type: 'text' as const, text: '插画已生成并保存在当前会话。' }], details: undefined }
+      }
+      return [{ toolId: 'draw', approvalText: {
+        fields: input => { const d = prepare(input); const fields: Record<string,string> = { '提示词': d.prompt }; if (negativeSupported) fields['负面提示词'] = d.negative; return fields },
+        execute: (id, input, fields, signal) => execute(id, drawingSchema.parse({ ...prepare(input), prompt: fields['提示词'], negative: fields['负面提示词'] ?? '' }), signal),
+      }, issue, scopeIdentity: JSON.stringify([preset, sources]), scope: async input => { const d = prepare(input); return `${target}，可能产生费用。参考图：${d.references.map(id => sources.find(s => s.id === id)!.name).join('、') || '无'}。请求标识：${createHash('sha256').update(JSON.stringify(d)).digest('hex')}` },
+        sessionGrant: { scope: '使用此绘图配置和实体素材', notice: '允许角色在本会话按需发送绘图描述和所选素材，可能产生费用。', exactLabel: '记住相同绘图请求' },
+        tool: { name: 'generate_image', label: '生成插画', parameters: z.toJSONSchema(parameters), description: `根据本轮对话拟写 scene 并画一张图。常驻词自动加入。extras 可选编号：${JSON.stringify(config.extras.map((text, i) => [i, text]))}。${limits?.maxRefs ? `可选 ${referenceRange(limits)}参考图，references 按顺序填写素材 ID：${JSON.stringify(sources)}。在 scene 中说明各图用途。` : '不接受参考图。'}`, execute: (callId, input, signal) => execute(callId, prepare(input), signal!) } }]
+    },
+  }
+}

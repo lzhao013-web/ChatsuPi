@@ -65,6 +65,7 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
     if (id === 'budget') return JSON.stringify(config.runBudget ?? null) !== JSON.stringify(state.global.runBudget ?? null)
     if (id === 'appearance') return JSON.stringify(config.appearance ?? null) !== JSON.stringify(state.global.appearance ?? null)
     if (id === 'experimental') return config.hideExperimentalModules !== state.global.hideExperimentalModules
+    if (modulePages.find(item => item.id === id)?.editor === 'image-presets') return (id === page && moduleDirty) || JSON.stringify(config.imagePresets ?? []) !== JSON.stringify(state.global.imagePresets ?? [])
     if (id === page && independent) return moduleDirty
     if (modulePages.find((item) => item.id === id)?.editor === 'world-books') return JSON.stringify(config.worldBooks ?? []) !== JSON.stringify(state.global.worldBooks ?? [])
     if (modulePages.find((item) => item.id === id)?.editor === 'user-personas') {
@@ -106,6 +107,7 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
       .catch(() => setError('无法取消登录，请等待授权窗口超时'))
   }
   const submit = (closeAfter = true) => {
+    if (moduleDirty) { setError('请先保存或清空本页尚未保存的凭据。'); return }
     const field = firstInvalidBudgetField(config.runBudget)
     if (field) {
       setError(''); setNotice(''); setPage('budget'); setBudgetFocus({ field })

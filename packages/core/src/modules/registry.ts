@@ -9,6 +9,7 @@ import { emptyModuleScope, type ModuleSessionScope } from '../contracts/configur
 export class ToolError extends Error {}
 export interface ToolContribution {
   toolId: string; issue?: string; issueAction?: ToolInfo['issueAction']; scopeIdentity?: string | null; tool: AgentTool
+  approvalText?: { fields: (args: unknown) => Record<string, string>; execute: (callId: string, args: unknown, fields: Record<string, string>, signal: AbortSignal) => ReturnType<AgentTool['execute']> }
   scope: (args: unknown) => Promise<string>
   // 会话级授权范围不能与单次调用的范围重合。
   sessionGrant?: ToolInfo['sessionGrant']

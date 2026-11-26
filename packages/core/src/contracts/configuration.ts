@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { parse as parseIp } from 'ipaddr.js'
-import { globalAppearanceSchema } from './appearance'
+import { imagePresetSchema, type ImageLibrary, type ImagePreset } from './illustration'
+import { globalAppearanceSchema, type EntityAppearance } from './appearance'
 import { modelSettingsSchema, providerSchema, sessionThinkingLevelSchema, vertexConnectionSchema, type ModelSettings, type ProviderSettings, type SessionThinkingLevel } from './model'
 
 import { worldBookSchema, type WorldBook } from './world-books'
@@ -68,12 +69,16 @@ export const globalConfigurationSchema = z.object({
   hideExperimentalModules: z.boolean().default(true), chatPreferences: chatPreferencesSchema,
   defaultModelProfileId: id, defaultUserPersonaId: id.nullable(), runBudget: runBudgetSchema.optional(), appearance: globalAppearanceSchema.optional(),
   connections: z.array(globalConnectionSchema).min(1), models: z.array(globalModelProfileSchema).min(1), personas: z.array(globalUserPersonaSchema),
+  imagePresets: z.array(imagePresetSchema).optional(),
   worldBooks: z.array(worldBookSchema).optional(),
   modelPicker: z.array(z.object({ modelProfileId: id, folded: z.literal(true).optional() }).strict()).optional(),
 }).strict().superRefine((value, ctx) => {
-  for (const items of [value.connections, value.models, value.personas, value.worldBooks ?? []]) if (new Set(items.map((item) => item.id)).size !== items.length) ctx.addIssue({ code: 'custom', message: '全局资源 ID 重复' })
+  for (const items of [value.connections, value.models, value.personas, value.worldBooks ?? [], value.imagePresets ?? []]) if (new Set(items.map((item) => item.id)).size !== items.length) ctx.addIssue({ code: 'custom', message: '全局资源 ID 重复' })
   const modelIds = new Set(value.models.map((model) => model.id))
   if (!modelIds.has(value.defaultModelProfileId)) ctx.addIssue({ code: 'custom', message: '默认模型配置不存在' })
+  for (const preset of value.imagePresets ?? []) {
+    if (preset.draftModelProfileId && !modelIds.has(preset.draftModelProfileId)) ctx.addIssue({ code: 'custom', path: ['imagePresets'], message: `绘图预设「${preset.name}」引用的画面描述模型不存在，请更换模型或选择跟随会话。` })
+  }
   const pickerIds = new Set<string>()
   for (const { modelProfileId } of value.modelPicker ?? []) {
     if (!modelIds.has(modelProfileId) || pickerIds.has(modelProfileId)) ctx.addIssue({ code: 'custom', path: ['modelPicker'], message: '快捷列表引用了不存在或重复的模型配置' })
@@ -130,7 +135,7 @@ export const sessionSettingsSchema = z.object({
   thinkingLevels: z.record(id, sessionThinkingLevelSchema).optional(),
   thinkingLevel: sessionThinkingLevelSchema.optional(),
 }).strict().transform(normalizeSessionSettings)
-export interface ModuleSessionScope { memoryText?: ReadonlyMap<string, string>; userPersona: GlobalUserPersona | null; workspaceDirectory: string | null; sessionId?: string; worldBooks?: WorldBook[] }
+export interface ModuleSessionScope { imageLibrary?: ImageLibrary; imagePresets?: ImagePreset[]; entityAppearance?: EntityAppearance; memoryText?: ReadonlyMap<string, string>; userPersona: GlobalUserPersona | null; workspaceDirectory: string | null; sessionId?: string; worldBooks?: WorldBook[] }
 export const emptyModuleScope: ModuleSessionScope = { userPersona: null, workspaceDirectory: null }
 export function connectionProvider(connection: Pick<GlobalConnection, 'kind' | 'baseUrl' | 'authMode' | 'allowInsecureHttp' | 'vertex'>, modelId: string): ProviderSettings {
   if (connection.kind === 'google-vertex') {
@@ -158,6 +163,6 @@ export function resolveSessionSettings(global: GlobalConfiguration, settings: Se
       ...(model.capabilities ? { capabilities: model.capabilities } : {}),
     },
     profile: model, connection,
-    scope: { userPersona: persona, workspaceDirectory: settings.workspaceDirectory, worldBooks: global.worldBooks ?? [] },
+    scope: { imagePresets: global.imagePresets, userPersona: persona, workspaceDirectory: settings.workspaceDirectory, worldBooks: global.worldBooks ?? [] },
   }
 }

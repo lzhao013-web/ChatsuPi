@@ -4,6 +4,7 @@ import type { ImageAssetApi } from '@chatsupi/core/appearance'
 
 declare global {
   interface Window {
+    drawing: import('@chatsupi/core/illustration').IllustrationApi
     chatsupi: DesktopApi
     chatsupiChat: ChatApi
     chatsupiImages: ImageAssetApi

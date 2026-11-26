@@ -15,6 +15,7 @@ export function toolPreferenceKey({ moduleId, instanceId, toolId }: Pick<ToolInf
 export interface ToolCallRecord {
   runId: string; step: number | null; callId: string; tool: ToolInfo | null; name: string; args: unknown; scope: string
   status: 'awaiting' | 'executing' | 'succeeded' | 'failed' | 'denied' | 'cancelled' | 'unknown'
+  proposedText?: Record<string, string>; approvedText?: Record<string, string>
   result: string; createdAt: string
 }
 export interface TokenUsage { input: number; output: number; cacheRead: number; cacheReadReported?: true; cacheWrite: number; totalTokens: number; reasoning?: number }

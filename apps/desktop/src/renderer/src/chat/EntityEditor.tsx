@@ -5,6 +5,7 @@ import type { ModuleStart, ModuleDescriptor } from '@chatsupi/core/preset-contra
 import { Button } from '../components/ui/button'
 import { useConfirm } from '../components/ui/confirm-dialog'
 import { Dialog } from '../components/ui/dialog'
+import { ImageLibrary } from './IllustrationFields'
 import { EntityAppearanceEditor } from './Appearance'
 import { ReplyDisplayField } from './ReplyDisplayField'
 import { ModuleAssembly } from './ModuleAssembly'
@@ -25,6 +26,8 @@ export function EntityEditor({ entity, state, save, close }: {
   const savedDisplayMode = resolveReplyDisplayMode(entity.replyDisplayMode)
   const [replyDisplayMode, setReplyDisplayMode] = useState(savedDisplayMode)
   const [instances, setInstances] = useState<ModuleInstance[]>(structuredClone(entity.instances))
+  const [imageLibrary, setLibrary] = useState(entity.imageLibrary ?? [])
+  const libraryChanged = JSON.stringify(imageLibrary) !== JSON.stringify(entity.imageLibrary ?? [])
   const [appearance, setAppearance] = useState(entity.appearance ?? { avatar: null, cover: null })
   const [presetName, setPresetName] = useState(entity.name)
   const [presetDescription, setPresetDescription] = useState('')
@@ -41,7 +44,7 @@ export function EntityEditor({ entity, state, save, close }: {
   const { ask, confirmDialog } = useConfirm()
 
   const appearanceChanged = JSON.stringify(appearance) !== JSON.stringify(entity.appearance ?? { avatar: null, cover: null })
-  const dirty = replyDisplayMode !== savedDisplayMode || name !== entity.name || JSON.stringify(instances) !== JSON.stringify(entity.instances) || appearanceChanged
+  const dirty = libraryChanged || replyDisplayMode !== savedDisplayMode || name !== entity.name || JSON.stringify(instances) !== JSON.stringify(entity.instances) || appearanceChanged
   const disabled = busy
   const nameInvalid = validateName && !name.trim()
   const editing = view === 'basic' || view === 'modules'
@@ -124,6 +127,7 @@ export function EntityEditor({ entity, state, save, close }: {
     try {
       await save({
         type: 'entity.save', id: entity.id, revision: entity.revision, name, instances,
+        ...(libraryChanged ? { imageLibrary } : {}),
         ...(appearanceChanged ? { appearance } : {}),
         ...(replyDisplayMode !== savedDisplayMode ? { replyDisplayMode } : {}),
         confirmedRemovedIds: removed.map((item) => item.instanceId),
@@ -179,7 +183,8 @@ export function EntityEditor({ entity, state, save, close }: {
             </div>
             <ReplyDisplayField value={replyDisplayMode} change={setReplyDisplayMode} />
           </div>
-          <EntityAppearanceEditor value={appearance} saved={entity.appearance} globalAppearance={state.global.appearance}
+          <details className="mt-3"><summary>绘图参考素材 · {imageLibrary.length} 张</summary><ImageLibrary assets={imageLibrary} change={setLibrary} /></details>
+            <EntityAppearanceEditor value={appearance} saved={entity.appearance} globalAppearance={state.global.appearance}
             change={setAppearance} />
         </section>
         {view === 'save-preset' && <section className="module-editor-basic" aria-label="另存为预设">

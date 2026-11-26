@@ -34,6 +34,8 @@ import { enabledWorldBookBinding, WorldBookQuickSwitch } from './SessionWorldBoo
 import { useDraftWorldBookPreview } from './WorldBookActivity'
 import { MarkdownContent } from './MarkdownContent'
 import { RegexReply } from './RegexReply'
+import { activeDrawing, IllustrationDialog, Picture } from './IllustrationDialog'
+import { DrawingPresets } from './IllustrationFields'
 import { MessageFooter } from './MessageFooter'
 import { EntityAvatar, imageUrl, useBackgroundTone } from './Appearance'
 import { EntitySidecard } from './EntitySidecard'
@@ -41,7 +43,7 @@ import { backgroundEffectStyle, formatDateDivider, localDateKey, resolveBackgrou
 import { paletteImageWash, paletteVariables } from '../../../shared/appearance-palette'
 import { conversationRows, runStatusNames as statusNames } from './transcript'
 
-type Editor = { kind: 'input-preview'; intent: RunIntent } | { kind: 'create' } | { kind: 'presets' } | { kind: 'entity'; entity: Entity } | { kind: 'global'; initialPage?: SettingsPage; showModelConnection?: boolean } | { kind: 'session-settings' } | { kind: 'world-books'; sessionId: string } |
+type Editor = { kind: 'illustration'; messageId: string; sessionId: string } | { kind: 'input-preview'; intent: RunIntent } | { kind: 'create' } | { kind: 'presets' } | { kind: 'entity'; entity: Entity } | { kind: 'global'; initialPage?: SettingsPage; showModelConnection?: boolean } | { kind: 'session-settings' } | { kind: 'world-books'; sessionId: string } |
   { kind: 'message'; session: Session; messageId: string | null } | { kind: 'entry'; session: Session; entry: ModuleEntry; item: ContextItem } | { kind: 'snapshots' } | { kind: 'tools' } | { kind: 'session-title'; session: SessionSummary } |
   { kind: 'custom'; session: Session; entry: CustomEntry | null; initialMode: ModuleMode } | { kind: 'include'; session: Session; instance: ModuleInstance } | { kind: 'variable'; session: Session; binding: VariableBinding } | { kind: 'delete'; target: DeleteTarget }
 
@@ -451,7 +453,8 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
         ...backgroundEffectStyle(backgroundEffects, paletteImageWash(palette, backgroundTone)),
       } as CSSProperties)
     : undefined
-  return <div className={`workspace ${background ? 'has-background' : ''}`} data-bg-tone={background ? backgroundTone : undefined} style={workspaceStyle}>
+  const drawing = entity && session ? activeDrawing(entity, session) : undefined
+  return <DrawingPresets.Provider value={state.global.imagePresets ?? []}><div className={`workspace ${background ? 'has-background' : ''}`} data-bg-tone={background ? backgroundTone : undefined} style={workspaceStyle}>
     <div className="workspace-body" style={imagePaletteStyle}>
       {activeDrawer === 'navigation' && <div className="drawer-backdrop navigation-backdrop" aria-hidden="true" onClick={() => closeDrawer('navigation')} />}
       {(activeDrawer === 'context' || activeDrawer === 'portrait') && <div className="drawer-backdrop context-backdrop" aria-hidden="true" onClick={() => closeDrawer(activeDrawer)} />}
@@ -589,6 +592,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
               if (!message) return <article key={id} className="message-card from-assistant execution-message" aria-label="助手执行记录" data-testid="execution-message" data-reply-id={id}>
                 {detached && <div className="message-meta">原定位消息已删除</div>}
                 <ReplyActivity {...{ attempts, message, state, send, busy, renderText, displayMode }} live={generating ? live : undefined}>{liveContent(id, renderText)}</ReplyActivity>
+                {state.illustrations?.filter(p => p.messageId === id && attempts.some(a => a.id === p.runId)).map(p => <Picture key={p.id} picture={p} />)}
                 {!generating && <p className="hint my-2">未产生最终回答。执行记录已保留，不作为空消息发送给模型。</p>}
                 {outcome(attempts)}
               </article>
@@ -618,6 +622,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
                 {showDateDivider && <div className="message-date-divider" role="separator" aria-label={dateLabel}><span>{dateLabel}</span></div>}
                 <article aria-label={authorLabel} data-testid="chat-message" data-message-id={message.id} data-reply-id={message.author === 'model' ? message.id : undefined} className={`message-card ${message.author === 'user' ? 'from-user' : 'from-assistant'} ${!entry.enabled ? 'is-excluded' : ''} ${isLatestReply ? 'is-latest-reply' : ''} ${isInlineEditing ? 'is-inline-editing' : ''}`}>
                 {message.author === 'user' && !isInlineEditing ? <div className="user-message-bubble" data-testid="user-message-bubble">{content}</div> : content}
+                {state.illustrations?.filter(p => p.messageId === id && p.runId === message.runId && p.greetingIndex === (message.author === 'initial' ? message.greetingIndex ?? 0 : 0)).map(p => <Picture key={p.id} picture={p} />)}
                 {!isInlineEditing && <MessageFooter {...{ message, attempts, state, send, busy }}
                   primary={<>
                     <button type="button" disabled={!message.text} className="icon-button" data-copied={copied || undefined} aria-label="复制" title={copied ? '已复制正文' : message.author === 'model' && state.replyRegex.rules.some((rule) => rule.enabled && rule.target !== 'context') ? '复制消息原文' : '复制消息'} onClick={() => void copyMessage(message.id, message.text)}>{copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}</button>
@@ -627,6 +632,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
                     {state.generation.continue?.messageId === message.id && <button type="button" className="icon-button" aria-label="续写" title="续写末尾回复" disabled={busy || !!active || generationBlocked || !canSend} onClick={() => send({ type: 'continue', sessionId: session.id, version: session.version, messageId: message.id })}><CornerDownRight size={14} aria-hidden="true" /></button>}
                   </>}
                   menu={(activate, records) => <>
+                    {drawing && !state.moduleIssues[drawing.instanceId] && <button type="button" disabled={busy || !!active} onClick={() => activate(() => setEditor({ kind: 'illustration', messageId: id, sessionId: session.id }))}><Sparkles size={14} />画一张</button>}
                     <button type="button" disabled={busy || locked || index === 0 || lockedMessage(session.messages[index - 1]?.id)} onClick={() => activate(() => send({ type: 'message.move', sessionId: session.id, version: session.version, messageId: message.id, direction: 'up' }))}><ArrowUp size={14} aria-hidden="true" />上移消息</button>
                     <button type="button" disabled={busy || locked || index === session.messages.length - 1 || lockedMessage(session.messages[index + 1]?.id)} onClick={() => activate(() => send({ type: 'message.move', sessionId: session.id, version: session.version, messageId: message.id, direction: 'down' }))}><ArrowDown size={14} aria-hidden="true" />下移消息</button>
                     {records}
@@ -771,6 +777,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
       </main>
     </div>
     <span className="sr-only" role="status" aria-live="polite">{copiedMessageId ? '已复制消息正文' : ''}</span>
+    {editor?.kind === 'illustration' && session?.id === editor.sessionId && drawing && entity && <IllustrationDialog messageId={editor.messageId} instance={drawing} entity={entity} state={state} close={() => setEditor(null)} refresh={refresh} />}
     {confirmDialog}
     {editor?.kind === 'delete' && <DeleteDialog target={editor.target} remove={remove} close={() => setEditor(null)} />}
     {editor?.kind === 'session-title' && <SessionTitleEditor session={editor.session} save={perform} close={() => setEditor(null)} />}
@@ -795,5 +802,5 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
     }} />}
     {editor?.kind === 'tools' && session && <ToolsEditor state={state} send={send} busy={busy} close={() => setEditor(null)} openSessionSettings={() => setEditor({ kind: 'session-settings' })} openGlobalSettings={(initialPage) => setEditor({ kind: 'global', initialPage })} />}
     {editor?.kind === 'snapshots' && session && <RequestHistory key={session.id} sessionId={session.id} recent={state.runs} close={() => setEditor(null)} />}
-  </div>
+  </div></DrawingPresets.Provider>
 }

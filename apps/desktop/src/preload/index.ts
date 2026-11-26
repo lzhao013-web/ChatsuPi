@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import { channels, chatChannels, imageChannels } from '@chatsupi/core/channels'
+import { channels, chatChannels, drawingChannels, imageChannels } from '@chatsupi/core/channels'
 import type { ImageAssetApi } from '@chatsupi/core/appearance'
 import type { DesktopApi, ProbeEvent } from '@chatsupi/core/contracts'
 import type { ChatApi, ChatEvent } from '@chatsupi/core/chat-contracts'
@@ -50,5 +50,10 @@ const chat: ChatApi = {
   },
 }
 contextBridge.exposeInMainWorld('chatsupiChat', chat)
+const drawing: import('@chatsupi/core/illustration').IllustrationApi = {
+  cancel: id => invoke(drawingChannels.cancel, id),
+  draft: (target, hint, modelProfileId) => invoke(drawingChannels.draft, target, hint, modelProfileId), draw: (target, request) => invoke(drawingChannels.draw, target, request), saveKey: (service, key) => invoke(drawingChannels.saveKey, service, key),
+}
+contextBridge.exposeInMainWorld('drawing', drawing)
 const images: ImageAssetApi = { importImage: (bytes) => invoke(imageChannels.import, bytes) }
 contextBridge.exposeInMainWorld('chatsupiImages', images)

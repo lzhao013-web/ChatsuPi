@@ -12,6 +12,8 @@
     "./configuration": "./src/contracts/configuration.ts",
     "./memory": "./src/contracts/memory.ts",
     "./world-books": "./src/contracts/world-books.ts",
+    "./illustration-store": "./src/storage/illustrations.ts",
+    "./illustration": "./src/contracts/illustration.ts",
     "./appearance": "./src/contracts/appearance.ts",
     "./preset-contracts": "./src/contracts/presets.ts",
     "./presets": "./src/modules/presets.ts",

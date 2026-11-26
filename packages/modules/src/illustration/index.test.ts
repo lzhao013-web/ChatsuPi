@@ -1,0 +1,20 @@
+import { expect, it, vi } from 'vitest'
+import { illustration } from './index'
+import { selectedPreset, type ImagePreset } from '@chatsupi/core/illustration'
+
+it('工具只接受本实体的素材，不能指定文件路径、服务或模型', async () => {
+  const draw = vi.fn(), mod = illustration(draw), id = crypto.randomUUID(), portrait = crypto.randomUUID(), ref = crypto.randomUUID()
+  const p: ImagePreset = { id, service: 'google', name: '实体画室', model: 'image', ratio: '3:2' }
+  const config = { ...mod.defaultConfig, presetId: id, model: 'entity-image', permanent: '常驻词' }
+  const [tool] = mod.contributeTools!(config, { sessionId: id, userPersona: null, workspaceDirectory: null, imagePresets: [p], entityAppearance: { avatar: null, cover: null, portrait }, imageLibrary: [{ id: ref, name: '雨夜色调' }] })
+  expect(tool.tool.description).toContain('角色立绘'); expect(tool.tool.description).toContain('雨夜色调')
+  for (const input of [{ model: 'other' }, { service: 'openai' }, { references: [crypto.randomUUID()] }, { references: ['C:/other.png'] }, { extras: [99] }]) {
+    await expect(tool.scope({ scene: '街景', ...input })).rejects.toThrow()
+  }
+  expect(draw).not.toHaveBeenCalled()
+  const input = { scene: '街景', extras: [1], references: [portrait,ref] }, signal = new AbortController().signal
+  expect(tool.approvalText!.fields(input)['提示词']).toBe(`常驻词\n\n${config.extras[1]}\n\n街景`)
+  await tool.approvalText!.execute('call', input, { '提示词': '全部改写', '负面提示词': '' }, signal)
+  expect(draw).toHaveBeenCalledWith({ ...p, model: 'entity-image' }, { prompt: '全部改写', negative: '', references: [portrait,ref], ratio: '3:2' }, id, 'call', signal)
+  expect(config.permanent).toBe('常驻词'); expect(selectedPreset(config,[p]).service).toBe('google'); expect(() => selectedPreset(config,[])).toThrow('有效的全局绘图预设')
+})

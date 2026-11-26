@@ -8,6 +8,7 @@ export class ImageAssets {
   private readonly directory: string
   constructor(dataDirectory: string) { this.directory = join(dataDirectory, 'assets', 'images') }
   private file(id: string): string { return join(this.directory, `${imageAssetIdSchema.parse(id).toLowerCase()}.png`) }
+  read(id: string): Buffer { return readFileSync(this.file(id)) }
   assertExists(id: string): void {
     if (!existsSync(this.file(id))) throw new Error('图片素材不存在，请重新选择图片或移除引用。')
   }

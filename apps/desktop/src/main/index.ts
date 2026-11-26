@@ -1,4 +1,8 @@
 import { app, BrowserWindow, dialog, ipcMain, nativeImage, nativeTheme, Notification, protocol, shell, type WebContents } from 'electron'
+import { IllustrationStore } from '@chatsupi/core/illustration-store'
+import { DrawingService } from './illustration/service'
+import { z } from 'zod'
+import { cloudService, drawingSchema, imageTarget } from '@chatsupi/core/illustration'
 import { ImageAssets } from './image-assets'
 import { createChatNotifier, type ChatNotificationBackend } from './chat-notifications'
 import { zhCN } from 'zod/locales'
@@ -24,7 +28,7 @@ import { listConnectionModels, modelOutputLimits, resolveAutomaticThinkingCapabi
 import { modelOutputLimit, providerSchema, unknownModelOutputTokens } from '@chatsupi/core/model'
 import { ModuleRegistry } from '@chatsupi/core/modules'
 import { chatCommandSchema, chatHistorySchema, chatInputPreviewSchema, chatLoadSchema, connectionModelsSchema, pickDirectorySchema, type ChatEvent } from '@chatsupi/core/chat-contracts'
-import { chatChannels, imageChannels } from '@chatsupi/core/channels'
+import { chatChannels, imageChannels, drawingChannels } from '@chatsupi/core/channels'
 import { appearanceImageIds, type GlobalAppearance } from '@chatsupi/core/appearance'
 import { paletteWindowBackground } from '../shared/appearance-palette'
 import { migrateContextText, registerBuiltinModules, importSillyTavernWorldBook, importSillyTavernPreset } from '@chatsupi/modules'
@@ -98,7 +102,8 @@ async function bootstrap(): Promise<void> {
   const credentials = store.credentials
   const chatGpt = new ChatGptSubscription(credentials, join(electronState, 'chatgpt-device-id'))
   const registry = new ModuleRegistry()
-  registerBuiltinModules(registry, { readKey: (provider) => credentials.searchKey(provider), hasKey: (provider) => credentials.hasSearch(provider) })
+  const drawing = new DrawingService(new IllustrationStore(store.db), images, credentials)
+  registerBuiltinModules(registry, { readKey: (provider) => credentials.searchKey(provider), hasKey: (provider) => credentials.hasSearch(provider) }, drawing.tool.bind(drawing))
   const onFatal = (): void => {
     reportFatal('ChatsuPi 存储错误', '运行结果未能可靠提交，应用将退出。下次启动会标记未完成运行，不自动重试。')
     app.exit(1)
@@ -200,6 +205,17 @@ async function bootstrap(): Promise<void> {
     if (tokenizers.loadingVocabulary) throw new Error('分词词表正在加载，请稍后再清理。')
     clearTokenizerFiles(paths)
   })
+  ipcMain.handle(drawingChannels.cancel, (event, id) => { assertSender(event); drawing.cancel(z.uuid().parse(id)) })
+  ipcMain.handle(drawingChannels.saveKey, (event, service, key) => { assertSender(event); credentials.saveImageKey(cloudService.parse(service), z.string().trim().max(4096).parse(key)) })
+  ipcMain.handle(drawingChannels.draft, (event, input, hint, modelProfileId: unknown) => {
+    assertSender(event); const target = imageTarget.parse(input), text = z.string().max(100_000).parse(hint)
+    const override = z.uuid().optional().parse(modelProfileId)
+    return drawing.manual(target, chat, (preset, _owner, signal) => chat.describeScene(target.sessionId, target.version, target.messageId, text, signal, override ?? preset.draftModelProfileId))
+  })
+  ipcMain.handle(drawingChannels.draw, (event, input, request) => {
+    assertSender(event); const target = imageTarget.parse(input), d = drawingSchema.parse(request)
+    return drawing.manual(target, chat, (preset, owner, signal) => drawing.draw(preset, d, target.sessionId, owner, signal))
+  })
   ipcMain.handle(imageChannels.import, (event, bytes: unknown) => { assertSender(event); return images.import(bytes) })
   ipcMain.handle(chatChannels.processRegex, (event, input: unknown) => { assertSender(event); return processRegex(input) })
   ipcMain.handle(chatChannels.load, (event, sessionId: unknown) => {
@@ -283,6 +299,7 @@ async function bootstrap(): Promise<void> {
     if (command.type === 'entity.save') command.instances = command.instances.map(migrateContextText)
     if (command.type === 'preset.save') command.content.modules = command.content.modules.map(migrateContextText)
     const appearance = command.type === 'global.save' ? command.config.appearance : command.type === 'entity.save' ? command.appearance : undefined
+    if (command.type === 'entity.save') for (const asset of command.imageLibrary ?? []) images.assertExists(asset.id)
     for (const id of appearanceImageIds(appearance)) images.assertExists(id)
     const removedSubscriptions = command.type === 'global.save' ? store.configs.global().connections.filter((connection) =>
       connection.kind === 'chatgpt-subscription' && !command.config.connections.some(({ id }) => id === connection.id)) : []
@@ -337,6 +354,7 @@ async function bootstrap(): Promise<void> {
     if (quitting) return
     event.preventDefault()
     quitting = true
+    drawing.stop()
     void Promise.all([service?.shutdown(), chat.shutdown(), chatGpt.shutdown()]).then(() => credentials.drainOAuthWrites()).then(() => { probeStore?.close(); store.close(); app.quit() }).catch(() => {
       reportFatal('ChatsuPi 退出错误', '未能正常提交运行终态，下次启动将检查未完成运行。')
       app.exit(1)

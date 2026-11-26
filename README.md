@@ -65,6 +65,7 @@ bun run package         # 打包当前平台桌面应用
 - [记忆本](doc/guides/memory.md)：手动或通过模型工具保存会话进度与跨会话约定，控制常驻注入和按需读取。
 - [世界书](doc/guides/world-books.md)：导入 SillyTavern 世界书、为实体绑定多本书、按会话切换与查看命中。
 
+- [对话插画](doc/guides/illustrations.md)：使用本机 ComfyUI、OpenAI、Gemini 或 Qwen Token Plan 手动绘图，或向角色开放生图工具。
 - [应用背景与实体头像](doc/guides/appearance.md)：本机图片导入、素材存储位置与备份。
 - [回复版本、执行时间线与上下文用量](doc/guides/chat-display.md)：末尾回复版本切换、思考过程、工具时间线与 Token 用量展示。
 - [聊天中的 Markdown](doc/guides/markdown.md)：消息排版、原文编辑、链接与图片处理规则。

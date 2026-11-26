@@ -84,6 +84,18 @@ export class Credentials {
     }
   }
   async drainOAuthWrites(): Promise<void> { await Promise.allSettled(this.oauthWrites.values()) }
+  saveImageKey(service: string, key: string): void {
+    const id = `drawing:${service}`
+    if (!key) { this.db.prepare('DELETE FROM credentials WHERE id=?').run(id); return }
+    requireEncryption()
+    this.db.prepare('INSERT INTO credentials VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET encrypted = excluded.encrypted').run(id, safeStorage.encryptString(key))
+  }
+  imageKey(service: string): string {
+    const data = this.readEncrypted(`drawing:${service}`)
+    if (!data) throw new Error('请在全局绘图预设中保存此服务的 API Key。')
+    requireEncryption()
+    return safeStorage.decryptString(data)
+  }
   hasSearch(provider: 'tavily' | 'exa'): boolean {
     return !!this.db.prepare('SELECT id FROM credentials WHERE id = ?').get(`search:${provider}`)
   }

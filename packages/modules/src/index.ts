@@ -1,4 +1,5 @@
 import type { ModuleRegistry } from '@chatsupi/core/modules'
+import { illustration, type DrawTool } from './illustration'
 import { memory } from './memory'
 import { contextText } from './context-text'
 export { contextText, instructionText, referenceText, migrateContextText } from './context-text'
@@ -13,7 +14,7 @@ export { worldBooks, importSillyTavernWorldBook } from './world-books'
 export { importSillyTavernPreset } from './sillytavern-preset'
 export { character, userPersona, fileTools, webTools }
 
-export function registerBuiltinModules(registry: ModuleRegistry, search: { readKey: (provider: 'tavily' | 'exa') => string; hasKey: (provider: 'tavily' | 'exa') => boolean }): void {
+export function registerBuiltinModules(registry: ModuleRegistry, search: { readKey: (provider: 'tavily' | 'exa') => string; hasKey: (provider: 'tavily' | 'exa') => boolean }, draw?: DrawTool): void {
   registry.register(contextText)
   registry.register(memory)
   registry.register(worldBooks)
@@ -21,6 +22,7 @@ export function registerBuiltinModules(registry: ModuleRegistry, search: { readK
   registry.register(userPersona)
   registry.register(fileTools)
   registry.register(webTools(search.readKey, search.hasKey))
+  if (draw) registry.register(illustration(draw))
   registry.register(outputCarrier)
   registry.register(regexProcessing)
 }

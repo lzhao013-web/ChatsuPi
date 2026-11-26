@@ -24,9 +24,15 @@ export class RunTools {
     private readonly resolved: ResolvedTool[], private readonly notify: () => void,
     private readonly notifyApproval: (callId: string, pending: boolean) => void, private readonly timeoutMilliseconds?: number) {}
   private save(call: ToolCallRecord): void { this.store.saveCall(call); this.notify() }
-  approve(callId: string, allow: boolean, remember: ToolApprovalMemory): void {
+  approve(callId: string, allow: boolean, remember: ToolApprovalMemory, edits?: Record<string,string>): void {
     const pending = this.approvals.get(callId)
     if (!pending) throw new Error('此调用已经结束或未在等待授权')
+    if (edits) {
+      const call = this.calls.get(callId)!, fields = call.proposedText
+      if (!allow || remember || !fields || Object.keys(edits).length !== Object.keys(fields).length || Object.keys(edits).some(k => !Object.hasOwn(fields,k))) throw new Error('只允许单次修改工具声明的文本字段')
+      call.approvedText = edits
+      this.save(call)
+    }
     if (allow && remember) {
       const { key, instanceId, sessionGrant } = pending.tool
       const scope = remember === 'session' ? sessionGrant?.scope : pending.scope
@@ -49,6 +55,7 @@ export class RunTools {
     try { info = item.targetInfo?.(args) ?? item.info; call.tool = info; call.scope = await item.scope(args) } catch (error) { call.status = 'denied'; call.result = error instanceof ToolError ? error.message : '参数或资源范围不合法，请检查工具配置与路径'; this.save(call); return { block: true, reason: call.result } }
     signal?.throwIfAborted()
     call.args = args
+    if (item.approvalText) call.proposedText = item.approvalText.fields(args)
     const granted = this.store.grants(this.sessionId).some((grant) => grant.key === info.key &&
       (grant.scope === call.scope || grant.scope === info.sessionGrant?.scope))
     if (!granted) {
@@ -69,7 +76,7 @@ export class RunTools {
     return undefined
   }
   tools(): AgentTool[] {
-    return this.resolved.map(({ tool }) => ({ ...tool, execute: async (id, args, signal, update) => {
+    return this.resolved.map(({ tool, approvalText }) => ({ ...tool, execute: async (id, args, signal, update) => {
       signal?.throwIfAborted()
       const call = this.calls.get(id)!
       call.status = 'executing'; this.save(call)
@@ -77,7 +84,7 @@ export class RunTools {
       const timer = timeoutController ? setTimeout(() => timeoutController.abort(), this.timeoutMilliseconds) : undefined
       const combined = timeoutController ? signal ? AbortSignal.any([signal, timeoutController.signal]) : timeoutController.signal : signal
       try {
-        const result = await tool.execute(id, args, combined, update)
+        const result = call.approvedText && approvalText ? await approvalText.execute(id, args, call.approvedText, combined!) : await tool.execute(id, args, combined, update)
         combined?.throwIfAborted()
         return result
       } catch (error) {

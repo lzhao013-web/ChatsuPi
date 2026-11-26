@@ -4,6 +4,8 @@ import type { VariableBinding } from '@chatsupi/core/chat-contracts'
 import type { ModuleDescriptor } from '@chatsupi/core/preset-contracts'
 import { Button } from '../components/ui/button'
 import type { WorldBook } from '@chatsupi/core/world-books'
+import { ImagePresetField } from './IllustrationFields'
+
 import { InitialNotes } from './MemoryEditor'
 import type { MemoryEntry } from '@chatsupi/core/memory'
 import { WorldBookPicker } from './WorldBookPicker'
@@ -43,6 +45,8 @@ export function ModuleForm({ descriptor, config, change, bindings, enabled, fiel
   return <>{descriptor.fields.map((field) => {
     if (field.visibleWhen?.some(({ field, values }) => !values.includes(String(config[field])))) return null
     const value = config[field.key]
+    if (field.kind === 'image-preset') return <ImagePresetField key={field.key} value={String(value)} change={id => change({ ...config, [field.key]: id })} />
+
     if (field.kind === 'world-book-picker') return <div key={field.key} className="mt-3">
       <WorldBookPicker label={field.label} books={books} ids={Array.isArray(value) ? value as string[] : []} change={(ids) => change({ ...config, [field.key]: ids })} />
       {manageBooks && <button type="button" className="text-button mt-2" onClick={manageBooks}>导入或管理世界书</button>}
