@@ -765,6 +765,16 @@ test('暗色背景在浅色主题下自动切换暗幕与亮字，正文柔晕�
   for (const icon of [headerIcon, copyIcon]) await expect(icon).toHaveCSS('filter', /^drop-shadow\(rgba\(253, 249, 240,/)
   await captureWindow(app, test.info().outputPath('light-background-actions.png'))
 
+  const scrimBefore = await messageScrim()
+  const participation = assistant.getByRole('button', { name: '参与上下文', exact: true })
+  await participation.click()
+  await expect(assistant.locator('.message-meta')).toContainText('已排除')
+  await expect(assistant).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  expect(await messageScrim()).toEqual(scrimBefore)
+  await captureWindow(app, test.info().outputPath('excluded-assistant-on-image.png'))
+  await participation.click()
+  await expect(participation).toHaveAttribute('aria-pressed', 'true')
+
   await copy.hover()
   await expect(copy).toHaveCSS('background-color', 'rgb(251, 242, 218)')
   await copy.press('Tab')

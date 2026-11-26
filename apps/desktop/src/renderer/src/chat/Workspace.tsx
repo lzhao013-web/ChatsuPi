@@ -23,7 +23,7 @@ import { ContextPanel } from './ContextPanel'
 import { CustomEditor, IncludeEditor } from './CustomEditors'
 import { VariableEditor } from './VariableEditor'
 import { ToolsEditor } from './Tools'
-import { ReplyActivity } from './ExecutionTrace'
+import { ReplyActivity, runStatusTones } from './ExecutionTrace'
 import { RequestHistory } from './RequestHistory'
 import { GenerationStatus } from './GenerationStatus'
 import { ContextUsage } from './ContextUsage'
@@ -417,10 +417,10 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
   }
   const outcome = (attempts: RunSummary[]) => {
     const latest = attempts.at(-1)
-    const failed = latest && ['failed', 'cancelled', 'interrupted'].includes(latest.status)
+    const unfinished = latest && ['failed', 'cancelled', 'interrupted'].includes(latest.status)
     const unknown = state.toolCalls.some((call) => call.status === 'unknown' && attempts.some((run) => run.id === call.runId))
-    return failed || unknown ? <div className="reply-outcome">
-      {failed && <p className="warning-box my-2">本次尝试：{statusNames[latest.status]}。{latest.error || '未完成输出默认不参与上下文。'}</p>}
+    return unfinished || unknown ? <div className="reply-outcome">
+      {unfinished && <p className={`run-notice my-2 ${runStatusTones[latest.status]}`}>本次尝试：{statusNames[latest.status]}。{latest.error || '未完成输出默认不参与上下文。'}</p>}
       {unknown && <p className="warning-box my-2">有工具结果未知，外部操作可能已经发生，请先核实。</p>}
     </div> : null
   }

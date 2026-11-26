@@ -142,7 +142,7 @@ export function AttemptTrace({ run, adopted, state, send, busy, live }: Actions 
     </div>
     <p className="hint attempt-summary-line">{triggerNames[run.trigger]} · {runStatusNames[run.status]} · {adopted ? '当前正文来源' : run.status === 'running' ? '尚未完成' : '未采用到当前正文'} · {new Date(run.createdAt).toLocaleString()}</p>
     {run.retriedRunId && <p className="hint">重试此前未完成的运行，不代表重新执行旧工具。</p>}
-    {run.error && <p className="warning-box my-2">{run.error}</p>}
+    {run.error && <p className={`run-notice my-2 ${runStatusTones[run.status]}`}>{run.error}</p>}
   </>
   return <div className={`attempt-trace ${adopted ? 'is-adopted' : ''}`} data-testid="run-attempt" data-run-id={run.id}>
     {information}
