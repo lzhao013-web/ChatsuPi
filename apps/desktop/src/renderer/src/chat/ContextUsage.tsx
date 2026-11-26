@@ -38,7 +38,9 @@ export function ContextUsage({ state, hasDraft, openPreview }: { state: ChatStat
     }
   }}>
     <summary aria-label={description} title={description}>
-      <ContextMeter percent={percent} />
+      {percent !== null
+        ? <><ContextMeter percent={percent} /><span className="context-usage-readout" aria-hidden="true">{readout}</span></>
+        : <><Layers3 className="context-usage-icon" size={13} aria-hidden="true" /><span className="context-usage-readout" aria-hidden="true">{input === null ? '上下文' : `≈ ${number(input)} tok`}</span></>}
       <ChevronUp className="context-usage-chevron" size={12} aria-hidden="true" />
     </summary>
     <div className="context-usage-details" role="region" aria-label="上下文用量详情">

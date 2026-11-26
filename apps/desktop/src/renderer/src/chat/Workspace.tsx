@@ -668,7 +668,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
               </button>
             </div>}
             <div className="composer-shell">
-            <textarea ref={composerRef} aria-label="输入消息" aria-description={submitHint} title={submitHint} rows={1} placeholder="输入消息…" value={draft}
+            <textarea ref={composerRef} aria-label="输入消息" aria-description={submitHint} title={submitHint} rows={1} placeholder={session.messages.length === 1 && session.messages[0].author === 'initial' && state.executions.length === 0 ? '输入回应，或留空点击右侧「生成回复」继续…' : '输入消息…'} value={draft}
               onChange={(event) => setDrafts({ ...drafts, [session.id]: event.target.value })}
               onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }}
               onKeyDown={(event) => {

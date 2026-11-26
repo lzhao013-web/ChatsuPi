@@ -406,7 +406,8 @@ test('紧凑对话保留思考顺序，输入框随草稿增高且会话切换�
   if (created.kind !== 'session') throw new Error('没有会话')
   await page.reload(); await openSession(page, '去山顶看星星')
   const input = page.getByLabel('输入消息')
-  await expect(input).toHaveAttribute('placeholder', '输入消息…')
+  await expect(input).toHaveAttribute('placeholder', '输入回应，或留空点击右侧「生成回复」继续…')
+  await expect(page.getByTestId('greeting-badge')).toHaveText('开场白')
   await expect(input).toHaveAttribute('title', 'Enter 提交，Shift+Enter 换行')
   const emptyHeight = (await input.boundingBox())!.height
   expect(emptyHeight).toBeLessThanOrEqual(40)
@@ -420,6 +421,8 @@ test('紧凑对话保留思考顺序，输入框随草稿增高且会话切换�
     await expect(page.getByRole('button', { name: '生成回复', exact: true })).toBeEnabled()
   }
   await expect(page.getByTestId('chat-message')).toHaveCount(5)
+  await expect(input).toHaveAttribute('placeholder', '输入消息…')
+  await expect(page.getByTestId('greeting-badge')).toHaveCount(0)
   await expect(page.locator('.message-list .avatar, .message-list .message-meta')).toHaveCount(0)
   for (const card of await page.locator('.from-assistant:has(.thinking-panel)').all()) {
     const layout = await card.evaluate((element) => {
