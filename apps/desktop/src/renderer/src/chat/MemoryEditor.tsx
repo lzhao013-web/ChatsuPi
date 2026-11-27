@@ -1,3 +1,4 @@
+import { ResourceEditor, ResourceItem } from '../components/ui/settings'
 import { useState } from 'react'
 import { memoryEntrySchema, memoryScopeLabel, type MemoryEntry, type MemoryBookView } from '@chatsupi/core/memory'
 import type { ChatCommand, Session } from '@chatsupi/core/chat-contracts'
@@ -45,10 +46,9 @@ export function MemoryEditor({ session, book, owner, save, close }: { session: S
     <Button disabled={busy || !!book.lockedBy || !memoryEntrySchema.safeParse(draft).success} onClick={() => void submit(false)}>保存条目</Button></div>}>
     <p className="hint">{memoryScopeLabel(book.scope)} · {book.entries.length} 条记忆</p>
     {book.lockedBy && <p className="warning-box">会话「{owner}」正在使用这本记忆，运行结束前仅可查看。</p>}
-    <div className="context-card-actions"><label>查看条目<select value={selected ?? ''} onChange={(event) => void pick(book.entries.find((item) => item.key === event.target.value))}>
-      <option value="">新增条目</option>{book.entries.map((item) => <option key={item.key} value={item.key}>{item.title} · {item.key}{!item.enabled ? '（已停用）' : ''}</option>)}</select></label>
-      <Button variant="secondary" disabled={busy || !!book.lockedBy} onClick={() => void pick()}>新增条目</Button></div>
+    <ResourceEditor label="记忆条目" items={book.entries.map(item => <ResourceItem key={item.key} disabled={busy} aria-pressed={item.key === selected} onClick={() => { if (selected !== item.key) void pick(item) }}><strong>{item.title}</strong><small>{item.key}{!item.enabled && '（已停用）'}</small></ResourceItem>)} actions={<Button variant="secondary" disabled={busy || !!book.lockedBy} onClick={() => void pick()}>新增条目</Button>}>
     <fieldset disabled={busy || !!book.lockedBy}><Fields entry={draft} fixedKey={!!original} change={setDraft} /></fieldset>
+    </ResourceEditor>
     {error && <p role="alert" className="error-box">{error}</p>}
   </Dialog>{confirmDialog}</>
 }

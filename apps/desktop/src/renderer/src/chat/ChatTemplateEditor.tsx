@@ -12,7 +12,7 @@ function ValueField({ label, value, change, canOmit }: {
 }) {
   const kind = value === undefined ? 'omit' : value === null ? 'null' : value === true ? 'true' : value === false ? 'false' : typeof value as 'string' | 'number'
   return <div className="template-value-field">
-    <label>{label}<select aria-label={label} value={kind} onChange={(event) => change(valueTypes[event.target.value as keyof typeof valueTypes].value)}>
+    <label>{label}<select className="settings-choice" aria-label={label} value={kind} onChange={(event) => change(valueTypes[event.target.value as keyof typeof valueTypes].value)}>
       {Object.entries(valueTypes).filter(([type]) => canOmit || type !== 'omit').map(([type, option]) => <option key={type} value={type}>{option.label}</option>)}
     </select></label>
     {typeof value === 'string' && <input aria-label={`${label}的文本`} value={value} maxLength={256} onChange={(event) => change(event.target.value)} />}

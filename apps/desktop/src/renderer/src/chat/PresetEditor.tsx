@@ -1,3 +1,4 @@
+import { SettingsSection } from '../components/ui/settings'
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import type { ChatState } from '@chatsupi/core/chat-contracts'
 import type { GlobalPreset, ModuleStart, ModuleDescriptor, PresetImportOptions, PresetImportReview } from '@chatsupi/core/preset-contracts'
@@ -84,14 +85,14 @@ export function PresetEditor({ draft, state, change, busy, error, importReview, 
       </div>
       {inCatalog && <ModulePicker items={draft.modules} modules={state.modules} hideExperimentalModules={state.global.hideExperimentalModules} add={addModule} />}
       <section className="module-editor-basic module-editor-tab-panel" role="tabpanel" id={`${editorId}-basic`} aria-labelledby={`${editorId}-basic-tab`} hidden={view !== 'basic'}>
-        <div className="module-editor-identity">
+        <SettingsSection className="module-editor-identity">
           <div>
             <label>预设名称<input ref={nameInput} maxLength={120} value={draft.name} required aria-invalid={nameInvalid || undefined}
               aria-describedby={nameInvalid ? nameErrorId : undefined} onChange={(event) => change({ ...draft, name: event.target.value })} /></label>
             {nameInvalid && <p id={nameErrorId} className="module-editor-name-error" role="alert">请输入预设名称。</p>}
           </div>
           <label>预设说明<textarea maxLength={2000} value={draft.description} onChange={(event) => change({ ...draft, description: event.target.value })} /></label>
-        </div>
+        </SettingsSection>
         {importReview && draft.importSource && <ImportReview key={JSON.stringify(draft.importSource.options)} review={importReview} options={draft.importSource.options} apply={reconvert} />}
         {draft.importSource && <section className="preset-import-review" aria-label="预设来源">
           <h3>来源：{draft.importSource.filename}</h3>

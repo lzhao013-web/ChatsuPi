@@ -1,3 +1,4 @@
+import { SettingsSection, SettingSwitch } from '../components/ui/settings'
 import { useState } from 'react'
 import { Boxes, FlaskConical, Gauge, HardDrive, Image, MessageSquare, Package } from 'lucide-react'
 import { globalAppearanceSchema, type GlobalAppearance } from '@chatsupi/core/appearance'
@@ -170,66 +171,38 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
             {showModelPicker && <ModelPickerSettings config={config} change={setConfig} />}
           </>}
           {page === 'chat' && <>
-            <section className="settings-section" aria-label="输入">
-              <h4>输入</h4>
+            <SettingsSection title="输入">
               <label className="settings-default-selection w-full max-w-sm">发送键
-                <select value={config.chatPreferences.sendShortcut} onChange={(event) => setConfig({
+                <select className="settings-choice" value={config.chatPreferences.sendShortcut} onChange={(event) => setConfig({
                   ...config, chatPreferences: { ...config.chatPreferences, sendShortcut: event.target.value as GlobalConfiguration['chatPreferences']['sendShortcut'] },
                 })}>
                   <option value="enter">Enter 发送 · Shift+Enter 换行</option>
                   <option value="modifier-enter">Ctrl/Cmd+Enter 发送 · Enter 换行</option>
                 </select>
               </label>
-            </section>
-            <section className="settings-section" aria-label="会话">
-              <h4>会话</h4>
-              <div className="settings-switch-row">
-                <div>
-                  <label htmlFor="auto-session-title">自动生成会话标题</label>
-                  <p id="auto-session-title-description" className="settings-description">首条有正文的回复保存后，会额外调用当前模型生成标题。关闭后仍可在重命名窗口手动生成。</p>
-                </div>
-                <input id="auto-session-title" type="checkbox" role="switch" aria-describedby="auto-session-title-description"
-                  checked={config.chatPreferences.autoSessionTitle} onChange={(event) => setConfig({
-                    ...config, chatPreferences: { ...config.chatPreferences, autoSessionTitle: event.target.checked },
+            </SettingsSection>
+            <SettingsSection title="会话">
+              <SettingSwitch label="自动生成会话标题" description="首条有正文的回复保存后，会额外调用当前模型生成标题。关闭后仍可在重命名窗口手动生成。"
+                checked={config.chatPreferences.autoSessionTitle} change={checked => setConfig({
+                    ...config, chatPreferences: { ...config.chatPreferences, autoSessionTitle: checked },
                   })} />
-              </div>
-            </section>
-            <section className="settings-section" aria-label="上下文用量">
-              <h4>上下文用量</h4>
-              <div className="settings-switch-row">
-                <div>
-                  <label htmlFor="download-tokenizers">按需下载分词词表</label>
-                  <p id="download-tokenizers-description" className="settings-description">只下载所用模型家族的词表，不向词表网站发送对话内容。关闭后仍可使用已缓存词表和内置估算。</p>
-                </div>
-                <input id="download-tokenizers" type="checkbox" role="switch" aria-describedby="download-tokenizers-description"
-                  checked={config.chatPreferences.downloadTokenizers !== false} onChange={(event) => setConfig({
-                    ...config, chatPreferences: { ...config.chatPreferences, downloadTokenizers: event.target.checked ? undefined : false },
+            </SettingsSection>
+            <SettingsSection title="上下文用量">
+              <SettingSwitch label="按需下载分词词表" description="只下载所用模型家族的词表，不向词表网站发送对话内容。关闭后仍可使用已缓存词表和内置估算。"
+                checked={config.chatPreferences.downloadTokenizers !== false} change={checked => setConfig({
+                    ...config, chatPreferences: { ...config.chatPreferences, downloadTokenizers: checked ? undefined : false },
                   })} />
-              </div>
-            </section>
-            <section className="settings-section" aria-label="通知">
-              <h4>通知</h4>
-              <div className="settings-switch-row">
-                <div>
-                  <label htmlFor="notify-reply-completed">后台回复完成</label>
-                  <p id="notify-reply-completed-description" className="settings-description">窗口不在前台时，回复完成后发送系统通知。通知不显示会话标题或正文。</p>
-                </div>
-                <input id="notify-reply-completed" type="checkbox" role="switch" aria-describedby="notify-reply-completed-description"
-                  checked={config.chatPreferences.notifyReplyCompleted} onChange={(event) => setConfig({
-                    ...config, chatPreferences: { ...config.chatPreferences, notifyReplyCompleted: event.target.checked },
+            </SettingsSection>
+            <SettingsSection title="通知">
+              <SettingSwitch label="后台回复完成" description="窗口不在前台时，回复完成后发送系统通知。通知不显示会话标题或正文。"
+                checked={config.chatPreferences.notifyReplyCompleted} change={checked => setConfig({
+                    ...config, chatPreferences: { ...config.chatPreferences, notifyReplyCompleted: checked },
                   })} />
-              </div>
-              <div className="settings-switch-row">
-                <div>
-                  <label htmlFor="notify-tool-approval">等待工具授权</label>
-                  <p id="notify-tool-approval-description" className="settings-description">窗口不在前台时，提醒处理待授权的工具请求。请回到应用查看访问范围后再允许。</p>
-                </div>
-                <input id="notify-tool-approval" type="checkbox" role="switch" aria-describedby="notify-tool-approval-description"
-                  checked={config.chatPreferences.notifyToolApproval} onChange={(event) => setConfig({
-                    ...config, chatPreferences: { ...config.chatPreferences, notifyToolApproval: event.target.checked },
+              <SettingSwitch label="等待工具授权" description="窗口不在前台时，提醒处理待授权的工具请求。请回到应用查看访问范围后再允许。"
+                checked={config.chatPreferences.notifyToolApproval} change={checked => setConfig({
+                    ...config, chatPreferences: { ...config.chatPreferences, notifyToolApproval: checked },
                   })} />
-              </div>
-            </section>
+            </SettingsSection>
           </>}
           {page === 'budget' && <RunBudgetSettings config={config} change={setConfig} focusRequest={budgetFocus} />}
           {page === 'appearance' && (() => {
@@ -251,7 +224,7 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
             return <>
               <PaletteSettings palette={config.appearance?.palette} theme={config.appearance?.theme}
                 setPalette={(palette) => patchAppearance({ palette })} setTheme={(theme) => patchAppearance({ theme })} />
-              <section className="settings-section" aria-label="全局应用背景">
+              <SettingsSection aria-label="全局应用背景">
                 <ImagePicker label="应用背景" shape="background" value={backgroundId} change={(background) => patchAppearance({ background })}
                   preview={<BackgroundPreview id={backgroundId} label="应用背景预览" effects={effects} theme={config.appearance?.theme} palette={config.appearance?.palette} />} />
                 <div className="settings-field-grid items-start">
@@ -268,18 +241,12 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
                 </div>
                 <p className="settings-description">所有未单独设置背景的实体共用此图。暗色背景会自动匹配暗幕与浅色文字，保持正文、对白和输入框清晰可读，图片不会发送给模型。</p>
                 <p className="hint">支持 PNG、JPEG、WebP，最大 16 MiB，导入副本最长边不超过 4096 像素。图片副本保存在应用数据目录，移动原文件不影响显示。</p>
-              </section>
+              </SettingsSection>
               <ReadingTypographyEditor value={config.appearance?.typography} change={(typography) => patchAppearance({ typography })} />
             </>
           })()}
-          {page === 'experimental' && <div className="settings-switch-row">
-            <div>
-              <label htmlFor="hide-experimental-modules">隐藏实验性模块</label>
-              <p id="hide-experimental-modules-description" className="settings-description">只影响「添加模块」列表，已装配的模块仍可编辑和运行。</p>
-            </div>
-            <input id="hide-experimental-modules" type="checkbox" role="switch" aria-describedby="hide-experimental-modules-description"
-              checked={config.hideExperimentalModules} onChange={(event) => setConfig({ ...config, hideExperimentalModules: event.target.checked })} />
-          </div>}
+          {page === 'experimental' && <SettingSwitch label="隐藏实验性模块" description="只影响「添加模块」列表，已装配的模块仍可编辑和运行。"
+                checked={config.hideExperimentalModules} change={checked => setConfig({ ...config, hideExperimentalModules: checked })} />}
           {page === 'local-data' && <LocalDataSettings />}
           {modulePage && <ModuleSettings definition={modulePage} state={state} config={config} change={setConfig} save={save} act={act} markDirty={setModuleDirty} />}
         </div>

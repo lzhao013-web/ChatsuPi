@@ -1,5 +1,6 @@
+import { OrderActions, ResourceItem } from '../components/ui/settings'
 import { useId, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, Ellipsis, Plus, Search, Trash2 } from 'lucide-react'
+import { Ellipsis, Plus, Search, Trash2 } from 'lucide-react'
 import { renderTemplate, templateReferences } from '@chatsupi/core/templates'
 import type { WorldBook } from '@chatsupi/core/world-books'
 import type { ModuleDescriptor } from '@chatsupi/core/preset-contracts'
@@ -13,15 +14,6 @@ export type ModuleEntryItem = {
   configVersion: number
   config: Record<string, unknown>
   enabled: boolean
-}
-
-export function ModuleOrderActions({ index, count, name, move }: {
-  index: number; count: number; name: string; move: (offset: number) => void
-}) {
-  return <>
-    <button type="button" className="icon-button" aria-label="上移实例" title={`上移${name}`} disabled={index === 0} onClick={() => move(-1)}><ArrowUp size={16} aria-hidden="true" /></button>
-    <button type="button" className="icon-button" aria-label="下移实例" title={`下移${name}`} disabled={index === count - 1} onClick={() => move(1)}><ArrowDown size={16} aria-hidden="true" /></button>
-  </>
 }
 
 export function moveModule<T>(items: T[], index: number, offset: number): T[] {
@@ -167,16 +159,16 @@ export function ModuleAssembly<T extends ModuleEntryItem>({
             const status = [!item.enabled && '已停用', !compatible && (descriptor ? '配置版本不兼容' : '模块不可用'),
               hasError && '模板有问题', needsPersonaAtCreation && personaConditionLabel].filter(Boolean).join(' · ')
             return <li key={id} data-testid="module-instance" className="module-workbench-row">
-              <button type="button" className="module-workbench-select" aria-current={selectedId === id ? 'true' : undefined} aria-controls={panelId}
+              <ResourceItem className="module-workbench-select" aria-current={selectedId === id ? 'true' : undefined} aria-controls={panelId}
                 aria-label={`配置${label}`} aria-describedby={status ? statusId : undefined} title={label} onClick={() => {
                   if (selectedId === id) configHeading.current?.focus()
                   else select(id)
                 }}>
                 <span className="module-workbench-label"><strong>{item.name}</strong>{duplicate && <small>#{occurrence}</small>}</span>
                 {status && <span id={statusId} className={`module-workbench-status ${!compatible || hasError ? 'is-error' : needsPersonaAtCreation ? 'is-warning' : ''}`}>{status}</span>}
-              </button>
+              </ResourceItem>
               {ordering && <div className="module-workbench-order">
-                <ModuleOrderActions index={index} count={items.length} name={label} move={(offset) => change(moveModule(items, index, offset))} />
+                <OrderActions index={index} count={items.length} name="实例" title={label} move={(offset) => change(moveModule(items, index, offset))} />
               </div>}
             </li>
           })}

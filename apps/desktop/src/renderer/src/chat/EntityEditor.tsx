@@ -1,3 +1,4 @@
+import { SettingsSection } from '../components/ui/settings'
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import type { ChatCommand, ChatState, Entity, ModuleInstance } from '@chatsupi/core/chat-contracts'
 import { resolveReplyDisplayMode } from '@chatsupi/core/configuration'
@@ -175,24 +176,24 @@ export function EntityEditor({ entity, state, save, close }: {
         </div>
         {view === 'catalog' && <ModulePicker items={instances} modules={state.modules} hideExperimentalModules={state.global.hideExperimentalModules} add={addModule} />}
         <section className="module-editor-basic module-editor-tab-panel" role="tabpanel" id={`${editorId}-basic`} aria-labelledby={`${editorId}-basic-tab`} hidden={view !== 'basic'}>
-          <div className="module-editor-identity">
+          <SettingsSection className="module-editor-identity">
             <div>
               <label>实体名称<input ref={nameInput} maxLength={120} value={name} required aria-invalid={nameInvalid || undefined}
                 aria-describedby={nameInvalid ? nameErrorId : undefined} onChange={(event) => setName(event.target.value)} /></label>
               {nameInvalid && <p id={nameErrorId} className="module-editor-name-error" role="alert">请输入实体名称。</p>}
             </div>
             <ReplyDisplayField value={replyDisplayMode} change={setReplyDisplayMode} />
-          </div>
+          </SettingsSection>
           <details className="mt-3"><summary>绘图参考素材 · {imageLibrary.length} 张</summary><ImageLibrary assets={imageLibrary} change={setLibrary} /></details>
             <EntityAppearanceEditor value={appearance} saved={entity.appearance} globalAppearance={state.global.appearance}
             change={setAppearance} />
         </section>
         {view === 'save-preset' && <section className="module-editor-basic" aria-label="另存为预设">
           <p className="hint mb-4">只复制已保存的模块组合与配置，不包含头像、会话设置、消息、上下文覆盖或工具授权。</p>
-          <div className="module-editor-identity">
+          <SettingsSection className="module-editor-identity">
             <label>另存预设名称<input ref={presetNameInput} maxLength={120} value={presetName} onChange={(event) => setPresetName(event.target.value)} /></label>
             <label>预设说明（可选）<textarea maxLength={2000} placeholder="简要说明此预设的适用场景" value={presetDescription} onChange={(event) => setPresetDescription(event.target.value)} /></label>
-          </div>
+          </SettingsSection>
         </section>}
         <footer className="module-editor-footer">
           {view !== 'catalog' && error && <p role="alert" className="error-box">{error}</p>}

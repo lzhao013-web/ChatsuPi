@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from 'react'
-import { ArrowDown, ArrowUp } from 'lucide-react'
+import { OrderActions } from '../components/ui/settings'
 import type { GlobalConfiguration } from '@chatsupi/core/configuration'
 import { modelPickerDetail, modelPickerItems, modelPickerName } from './model-picker-items'
 
@@ -46,10 +46,7 @@ export function ModelPickerSettings({ config, change }: {
         <label className="check-label">
           <input type="checkbox" checked={!folded} aria-label={`快捷显示：${name}（${detail}）`} onChange={(event) => toggle(event.currentTarget)} />直接显示
         </label>
-        <button type="button" className="icon-button" title="上移" aria-label={`上移${name}（${detail}）`} aria-disabled={index === 0}
-          onClick={(event) => move(-1, event.currentTarget)}><ArrowUp size={15} aria-hidden="true" /></button>
-        <button type="button" className="icon-button" title="下移" aria-label={`下移${name}（${detail}）`} aria-disabled={index === group.length - 1}
-          onClick={(event) => move(1, event.currentTarget)}><ArrowDown size={15} aria-hidden="true" /></button>
+        <OrderActions index={index} count={group.length} name={`${name}（${detail}）`} keepFocus move={move} />
       </div>
     </li>
   })

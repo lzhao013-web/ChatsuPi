@@ -1,3 +1,4 @@
+import { SettingsSection } from '../../components/ui/settings'
 import type { CSSProperties } from 'react'
 import { Check, Moon, Pipette, RotateCcw, Sun } from 'lucide-react'
 import type { AppearancePalette, ThemeMode } from '@chatsupi/core/appearance'
@@ -44,11 +45,11 @@ export function PaletteSettings({ palette, theme, setPalette, setTheme }: {
     setPalette(next.accent || next.base ? next : undefined)
   }
 
-  return <section className="settings-section palette-settings" aria-label="界面配色">
+  return <SettingsSection className="palette-settings" aria-label="界面配色">
     <div className="palette-settings-heading">
       <div><h4>界面配色</h4><p className="settings-description">从一套配色开始，按喜好微调。浅色和深色共用你的选色。</p></div>
       <label className="palette-mode-label">界面主题
-        <select value={theme ?? 'light'} onChange={(event) => setTheme(event.currentTarget.value as ThemeMode)}>
+        <select className="settings-choice" value={theme ?? 'light'} onChange={(event) => setTheme(event.currentTarget.value as ThemeMode)}>
           <option value="light">浅色（默认）</option>
           <option value="dark">深色</option>
           <option value="system">跟随系统</option>
@@ -80,5 +81,5 @@ export function PaletteSettings({ palette, theme, setPalette, setTheme }: {
         </div>
       </figure>
     </div>
-  </section>
+  </SettingsSection>
 }

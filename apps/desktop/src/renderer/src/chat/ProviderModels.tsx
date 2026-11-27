@@ -1,11 +1,13 @@
+import { ResourceAdd, ResourceEditor, ResourceItem, ResourceRemove } from '../components/ui/settings'
 import { useState } from 'react'
-import { Copy, Plus, Search, Trash2 } from 'lucide-react'
+import { Copy, Plus, Search } from 'lucide-react'
 import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
 import { connectionProvider, privateTokenizerBase, type GlobalConfiguration, type GlobalConnection, type GlobalModelProfile } from '@chatsupi/core/configuration'
 import { thinkingCapabilityForControl, unknownModelOutputTokens, type AvailableModel, type ThinkingLevel } from '@chatsupi/core/model'
 import { Button } from '../components/ui/button'
 import { useConfirm } from '../components/ui/confirm-dialog'
 import { ModelCapabilitiesEditor } from './ModelCapabilitiesEditor'
+import { RemoveConnectionDialog } from './RemoveConnectionDialog'
 import { ModelOptions } from './ModelOptions'
 import { outputTokenPresets, type useModelOutputDefaults } from './model-output-defaults'
 import { thinkingLevelLabel } from './thinking'
@@ -28,7 +30,7 @@ const vertexLocations = [
 function VertexLocationField({ value, change }: { value: string; change: (value: string) => void }) {
   const [custom, setCustom] = useState(() => !vertexLocations.some(([id]) => id === value))
   return <div className="grid gap-2">
-    <label>Vertex AI 区域<select value={custom ? 'custom' : value} onChange={(event) => {
+    <label>Vertex AI 区域<select className="settings-choice" value={custom ? 'custom' : value} onChange={(event) => {
       const next = event.target.value
       setCustom(next === 'custom')
       change(next === 'custom' ? '' : next)
@@ -104,19 +106,8 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
     change({ ...config, connections: [...config.connections, { id, name: '新连接', kind: 'openai-compatible', baseUrl: 'http://127.0.0.1:8080/v1', authMode: 'api-key', allowInsecureHttp: false }] })
     choose(id)
   }
-  const removeConnection = async () => {
-    if (!connection || models.length || config.connections.length === 1) return
-    if (saved && !await ask({
-      title: '删除模型连接？',
-      description: `确定删除连接“${connection.name || '未命名连接'}”吗？`,
-      impact: '保存全局设置后生效；关联凭据不会用于其他连接。',
-      confirmLabel: '删除连接',
-      destructiveIcon: true,
-    })) return
-    change({ ...config, connections: config.connections.filter((item) => item.id !== selected) })
-    changeKey(selected, '')
-    choose(config.connections.find((item) => item.id !== selected)!.id)
-  }
+  const [removingConnection, setRemovingConnection] = useState(false)
+  const lastModelConnection = models.length === config.models.length
   const connectionStatus = connectionDirty
     ? { text: '未保存', tone: 'is-accent' }
     : subscription ? signedIn ? { text: '已连接 ChatGPT', tone: 'is-success' } : { text: '未登录', tone: 'is-warning' }
@@ -128,15 +119,15 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
         : { text: '未配置 Key', tone: 'is-warning' }
   return <>
     <label>新会话默认模型<select value={config.defaultModelProfileId} onChange={(event) => change({ ...config, defaultModelProfileId: event.target.value })}><ModelOptions config={config} /></select></label>
-    <div className="provider-workbench">
-      <aside className="provider-navigation" aria-label="模型提供方">
-        <div className="provider-navigation-list">{config.connections.map((item) => <button type="button" key={item.id} className="provider-nav-item" aria-pressed={selected === item.id} onClick={() => choose(item.id)}>
-          <strong>{item.name || '未命名连接'}</strong><span>{config.models.filter((model) => model.connectionId === item.id).length} 个模型配置</span>
-        </button>)}</div>
-        <button type="button" className="navigation-action" onClick={addConnection}><Plus size={14} aria-hidden="true" />添加连接</button>
-      </aside>
+    <ResourceEditor label="模型提供方" items={config.connections.map((item) => <ResourceItem key={item.id} aria-pressed={selected === item.id} onClick={() => choose(item.id)}>
+          <strong>{item.name || '未命名连接'}</strong><small>{config.models.filter((model) => model.connectionId === item.id).length} 个模型配置</small>
+        </ResourceItem>)} actions={<ResourceAdd onClick={addConnection}>添加连接</ResourceAdd>}>
       {connection && <div className="provider-editor" key={connection.id}>
-        <header className="provider-heading"><h3>{connection.name || '新连接'}</h3><p className="hint">{connection.kind === 'anthropic' ? 'Anthropic 官方接口' : connection.kind === 'google-gemini' ? 'Google Gemini 官方接口' : vertex ? 'Google Cloud Vertex AI' : subscription ? 'ChatGPT 订阅 · OpenAI Responses' : go ? 'OpenCode Go' : connection.baseUrl}</p></header>
+        <header className="provider-heading"><div className="flex flex-wrap items-center justify-between gap-2"><h3>{connection.name || '新连接'}</h3>
+          <ResourceRemove disabled={lastModelConnection} aria-describedby={lastModelConnection ? 'last-model-connection' : undefined} onClick={() => setRemovingConnection(true)}>删除连接</ResourceRemove>
+        </div><p className="hint">{connection.kind === 'anthropic' ? 'Anthropic 官方接口' : connection.kind === 'google-gemini' ? 'Google Gemini 官方接口' : vertex ? 'Google Cloud Vertex AI' : subscription ? 'ChatGPT 订阅 · OpenAI Responses' : go ? 'OpenCode Go' : connection.baseUrl}</p>
+          {lastModelConnection && <p id="last-model-connection" className="hint">要删除此连接，请先在其他连接下添加至少一个模型。</p>}
+        </header>
         <details className="provider-connection" open={showConnection || !saved || (subscription && !signedIn)}>
           <summary className="provider-connection-summary">
             <span>连接与凭据</span>
@@ -145,7 +136,7 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
           <div className="grid gap-3 pt-3">
             <div className="settings-field-grid">
               <label>连接名称<input value={connection.name} onChange={(event) => updateConnection({ name: event.target.value })} /></label>
-              <label>接入方式<select disabled={!!saved || (subscription && models.length > 0)} value={connection.kind} onChange={(event) => {
+              <label>接入方式<select className="settings-choice" disabled={!!saved || (subscription && models.length > 0)} value={connection.kind} onChange={(event) => {
                 const kind = event.target.value as GlobalConnection['kind']
                 if (kind === 'chatgpt-subscription') changeKey(selected, '')
                 change({ ...config, connections: config.connections.map((item) => item.id === selected ? withConnectionKind(item, kind) : item) })
@@ -161,7 +152,7 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
               </div>}
             </>}
             {vertex && <>
-              <label>Vertex AI 鉴权方式<select disabled={!!saved} value={vertex.mode} onChange={(event) => {
+              <label>Vertex AI 鉴权方式<select className="settings-choice" disabled={!!saved} value={vertex.mode} onChange={(event) => {
                 const mode = event.target.value
                 updateConnection({ vertex: mode === 'adc' ? { mode, project: '', location: 'global' } : { mode: 'express' } })
                 if (mode === 'adc') changeKey(selected, '')
@@ -209,7 +200,6 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
               </div>
               <p className="hint">{connection.kind === 'google-gemini' && '使用 Google AI Studio 创建的 Gemini API Key。'}{vertex?.mode === 'express' && '使用 Google Cloud Vertex AI Express API Key，不使用 AI Studio Key。'}凭据独立加密保存，同一连接下的模型共用。Key 不写入配置 JSON。</p>
             </>}
-            <button type="button" className="text-button danger-button justify-self-start" disabled={!!models.length || config.connections.length === 1} onClick={() => void removeConnection()}>删除连接{models.length ? '（请先移除关联模型）' : ''}</button>
           </div>
         </details>
         <div className="provider-model-actions">
@@ -282,7 +272,7 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
                 <label>最大输出 Token<input type="number" min={1} step={1} value={model.maxTokens ?? ''} onChange={(event) => outputs.setMaxTokens(model.id, Number(event.target.value))} /></label>
                 <label>Temperature（留空使用供应商默认）<input type="number" step="any" value={model.temperature ?? ''} onChange={(event) => updateModel(model.id, { temperature: event.target.value === '' ? null : Number(event.target.value) })} /></label>
               </div>}
-              {!savedModel && model.maxTokens !== null && outputs.isUnknown(model) && <label>最大输出 Token 快选<select value={outputTokenPresets.includes(model.maxTokens) ? model.maxTokens : ''} onChange={(event) => outputs.setMaxTokens(model.id, Number(event.target.value))}>
+              {!savedModel && model.maxTokens !== null && outputs.isUnknown(model) && <label>最大输出 Token 快选<select className="settings-choice" value={outputTokenPresets.includes(model.maxTokens) ? model.maxTokens : ''} onChange={(event) => outputs.setMaxTokens(model.id, Number(event.target.value))}>
                 <option value="" disabled>自定义</option>{outputOptions}
               </select></label>}
               {openParameters[model.id] && <ModelThinkingSettings provider={connectionProvider(connection, model.modelId)}
@@ -296,13 +286,16 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
           <div className="model-profile-actions">
             {config.defaultModelProfileId === model.id && <span className="ui-pill is-accent">新会话默认</span>}
             <button type="button" className="text-button" onClick={() => change({ ...config, models: [...config.models, { ...structuredClone(model), id: crypto.randomUUID(), name: `${model.name.slice(0, 115)} 副本` }] })}><Copy size={12} aria-hidden="true" />复制配置</button>
-            <button type="button" className="text-button danger-button" disabled={config.defaultModelProfileId === model.id} onClick={() => removeModel(model.id)}><Trash2 size={12} aria-hidden="true" />删除模型配置</button>
+            <ResourceRemove disabled={config.defaultModelProfileId === model.id} title={config.defaultModelProfileId === model.id ? '先更换新会话默认模型' : undefined} onClick={() => removeModel(model.id)}>删除模型配置</ResourceRemove>
           </div>
         </section>})}</div>
         {models.length > 0 && visibleModels.length === 0 && <p className="hint py-3">没有匹配的模型配置。<button type="button" className="text-button ml-1" onClick={() => setModelFilter('')}>清空筛选</button></p>}
         {!models.length && <p className="hint py-4">{go ? '此连接还没有模型，可从内置目录添加。' : '此连接还没有模型。获取列表批量添加，或手动填写模型 ID。'}</p>}
       </div>}
-    </div>
+    </ResourceEditor>
+    {removingConnection && connection && <RemoveConnectionDialog config={config} connection={connection} close={() => setRemovingConnection(false)} remove={next => {
+      change(next); changeKey(connection.id, ''); choose(next.connections[0].id); setRemovingConnection(false)
+    }} />}
     {confirmDialog}
   </>
 }

@@ -1,7 +1,8 @@
-import { useId, useRef, useState, type KeyboardEvent } from 'react'
-import { Copy, Ellipsis, LayoutGrid, List, PanelsTopLeft, Plus, Search, Trash2, Upload } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { Copy, LayoutGrid, List, PanelsTopLeft, Plus, Search, Upload } from 'lucide-react'
 import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
 import { presetImportLimit, type GlobalPreset, type PresetImportOptions, type PresetImportReview } from '@chatsupi/core/preset-contracts'
+import { ResourceRemove } from '../components/ui/settings'
 import { Button } from '../components/ui/button'
 import { useConfirm } from '../components/ui/confirm-dialog'
 import { Dialog } from '../components/ui/dialog'
@@ -15,46 +16,9 @@ type LibraryView = 'grid' | 'list'
 function PresetItemActions({ name, busy, copy, remove }: {
   name: string; busy: boolean; copy: () => void; remove: () => void
 }) {
-  const id = useId()
-  const menu = useRef<HTMLDivElement>(null), trigger = useRef<HTMLButtonElement>(null)
-  const [open, setOpen] = useState(false)
-  const close = () => { menu.current?.hidePopover(); trigger.current?.focus({ preventScroll: true }) }
-  const activate = (action: () => void) => { close(); action() }
-  const navigate = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); return }
-    const items = [...menu.current!.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')]
-    const index = items.indexOf(document.activeElement as HTMLButtonElement)
-    const target = event.key === 'ArrowDown' ? (index + 1) % items.length
-      : event.key === 'ArrowUp' ? (index - 1 + items.length) % items.length
-        : event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : null
-    if (target !== null && items.length) { event.preventDefault(); items[target].focus() }
-  }
-  return <div className={`preset-item-menu ${open ? 'is-open' : ''}`}
-    onBlur={(event) => {
-      const next = event.relatedTarget
-      if (open && !menu.current?.contains(next) && next !== trigger.current) menu.current?.hidePopover()
-    }}>
-    <button type="button" ref={trigger} className="icon-button preset-item-menu-trigger"
-      aria-label={`预设操作：${name}`} title={`「${name}」的更多操作`}
-      popoverTarget={id} aria-haspopup="menu" aria-expanded={open} disabled={busy}
-      onKeyDown={(event) => { if (event.key === 'ArrowDown') { event.preventDefault(); menu.current?.showPopover() } }}>
-      <Ellipsis size={16} aria-hidden="true" />
-    </button>
-    <div ref={menu} id={id} popover="auto" role="menu" aria-label={`「${name}」的预设操作`}
-      className="preset-actions-popover" onKeyDown={navigate}
-      onToggle={(event) => {
-        const next = event.newState === 'open'
-        setOpen(next)
-        if (next) menu.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true })
-      }}>
-      <button type="button" role="menuitem" disabled={busy} onClick={() => activate(copy)}>
-        <Copy size={14} aria-hidden="true" />复制预设
-      </button>
-      <div className="preset-actions-divider" role="separator" />
-      <button type="button" role="menuitem" className="danger-button" disabled={busy} onClick={() => activate(remove)}>
-        <Trash2 size={14} aria-hidden="true" />删除预设
-      </button>
-    </div>
+  return <div className="preset-item-actions">
+    <button type="button" className="icon-button" disabled={busy} aria-label={`复制预设：${name}`} title="复制预设" onClick={copy}><Copy size={15} aria-hidden="true" /></button>
+    <ResourceRemove disabled={busy} aria-label={`删除预设：${name}`} onClick={remove}>删除</ResourceRemove>
   </div>
 }
 
@@ -69,7 +33,7 @@ function matchesPreset(preset: GlobalPreset, query: string, moduleNames: Readonl
 export function PresetManager({ state, save, close }: { state: ChatState; save: (command: ChatCommand) => Promise<void>; close: () => void }) {
   const [draft, setDraft] = useState<PresetDraft | null>(null), [baseline, setBaseline] = useState(''), [query, setQuery] = useState('')
   const [filter, setFilter] = useState<PresetFilter>('all')
-  const [view, setView] = useState<LibraryView>('grid')
+  const [view, setView] = useState<LibraryView>('list')
   const [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false)
   const [importReview, setImportReview] = useState<PresetImportReview | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
@@ -213,7 +177,10 @@ export function PresetManager({ state, save, close }: { state: ChatState; save: 
               const description = preset.description.trim()
               if (view === 'list') {
                 const moduleSummary = orderedModules.length > 0
-                  ? `${shownModules.map((item) => item.name).join(' · ')}${restModules.length > 0 ? ` +${restModules.length} 个` : ''}`
+                  ? `${shownModules.map((item) => {
+                      const version = moduleVersions.get(item.moduleId)
+                      return item.name + (version === undefined ? '（模块不可用）' : version !== item.configVersion ? '（配置版本不兼容）' : !item.enabled ? '（停用）' : '')
+                    }).join(' · ')}${restModules.length > 0 ? ` +${restModules.length} 个` : ''}`
                   : '空白模板'
                 return <article data-testid="preset-item" className={`preset-row ${issues.length ? 'has-issue' : ''}`} key={preset.id}>
                   <PanelsTopLeft size={18} className="preset-template-icon" aria-hidden="true" />

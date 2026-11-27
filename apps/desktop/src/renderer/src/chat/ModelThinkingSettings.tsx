@@ -72,7 +72,7 @@ export function ModelThinkingSettings({ provider, capabilities, level, temperatu
     </div>
     <div className="settings-field-grid">
       <ThinkingProtocolField kind={provider.kind} value={capabilities} change={changeCapabilities} />
-      <label>默认思考强度<select aria-label="默认思考强度（留空跟随服务端默认）" value={level ?? ''} disabled={levels.length === 0 && level === undefined} onChange={(event) => changeLevel(event.target.value === '' ? undefined : event.target.value as ThinkingLevel)}>
+      <label>默认思考强度<select className="settings-choice" aria-label="默认思考强度（留空跟随服务端默认）" value={level ?? ''} disabled={levels.length === 0 && level === undefined} onChange={(event) => changeLevel(event.target.value === '' ? undefined : event.target.value as ThinkingLevel)}>
         <option value="">跟随服务端默认</option>
         {unavailable && <option value={level}>{thinkingLevelLabel(level, mode)}{info || mismatch ? '（当前协议不支持）' : ''}</option>}
         {levels.map((item) => <option key={item} value={item}>{thinkingLevelLabel(item, mode)}</option>)}

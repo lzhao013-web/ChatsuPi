@@ -20,16 +20,6 @@
 .settings-nav-dot { width: 6px; height: 6px; border-radius: 999px; background: var(--accent-strong); margin-left: auto; flex: none; }
 .settings-notice.settings-feedback { padding: 8px 12px; border: 1px solid var(--success-border); border-radius: 9px; background: var(--success-soft); color: var(--success); }
 
-.settings-switch-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 11px; background: var(--surface-muted); }
-.settings-switch-row label { display: inline; font-weight: 600; cursor: pointer; }
-.settings-switch-row > input { flex: none; margin: 0; cursor: pointer; }
-@media (forced-colors: none) {
-  .settings-switch-row > input { appearance: none; display: flex; align-items: center; width: 36px; height: 22px; padding: 2px; border: 1px solid var(--input-border); border-radius: 999px; background: var(--surface); }
-  .settings-switch-row > input::before { content: ''; width: 16px; height: 16px; border-radius: 50%; background: var(--muted-foreground); }
-  .settings-switch-row > input:checked { justify-content: flex-end; border-color: var(--primary); background: var(--primary); }
-  .settings-switch-row > input:checked::before { background: var(--surface); }
-}
-
 /* ── 列表筛选间距 ── */
 .settings-inline-search { margin-bottom: 10px; }
 
@@ -61,7 +51,7 @@
 }
 
 /* ── 模型提供方与模型参数摘要 ── */
-.provider-navigation-list { max-height: 360px; overflow-y: auto; }
+
 .provider-connection > summary.provider-connection-summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; list-style: none; cursor: pointer; }
 .provider-connection > summary.provider-connection-summary::-webkit-details-marker { display: none; }
 .provider-connection > summary.provider-connection-summary > span:first-child { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; color: var(--foreground); }
@@ -101,15 +91,6 @@
 .settings-textarea-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .settings-textarea-head > label { display: inline; font-size: 13px; font-weight: 500; color: var(--foreground); }
 
-/* ── 网络工具双服务概览卡 ── */
-.search-provider-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.search-provider-card { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 11px 13px; border: 1px solid var(--border); border-radius: 11px; background: var(--surface); text-align: left; }
-.search-provider-card:hover { border-color: var(--accent-border); }
-.search-provider-card.is-active { border-color: var(--accent-border); background: var(--primary-soft); }
-.search-provider-card.is-active::before { content: ''; position: absolute; inset-inline-start: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 999px; background: var(--accent-strong); pointer-events: none; }
-.search-provider-card:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
-.search-provider-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; font-size: 14px; }
-
 /* ── 运行预算概览栏 ── */
 .budget-summary-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 10px 13px; border: 1px solid var(--border); border-radius: 11px; background: var(--surface-muted); }
 .budget-clear-button { flex: none; min-height: 28px; padding: 4px 10px; font-size: 12px; }
@@ -124,9 +105,9 @@
   .app-dialog.session-settings-dialog { width: calc(100vw - 24px); }
   .directory-input-row { flex-wrap: wrap; }
   .directory-input-row > input { flex-basis: 100%; }
-  .search-provider-cards { grid-template-columns: minmax(0, 1fr); }
+
   .settings-nav-dot { margin-left: 2px; }
-  .provider-navigation-list { max-height: none; }
+
 }
 
 @media (prefers-reduced-motion: reduce) {

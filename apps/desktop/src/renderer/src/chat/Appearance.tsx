@@ -1,3 +1,4 @@
+import { SettingsSection } from '../components/ui/settings'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ImagePlus, RotateCcw, Search, X } from 'lucide-react'
 import {
@@ -146,7 +147,7 @@ export function EntityAppearanceEditor({ value, saved, globalAppearance, change 
     if (backgroundBlur === undefined) delete next.backgroundBlur
     change(next)
   }
-  return <section className="entity-appearance" aria-label="实体外观">
+  return <SettingsSection className="entity-appearance" aria-label="实体外观">
     <ImagePicker label="实体头像" shape="avatar" value={value.avatar} change={(avatar) => change({ ...value, avatar })} />
     <div className="entity-appearance-divider" role="separator" />
     <div className="entity-appearance-group">
@@ -185,7 +186,7 @@ export function EntityAppearanceEditor({ value, saved, globalAppearance, change 
       </>}
     </div>
     <p className="hint">外观与模块无关，预设不保存外观。支持 PNG、JPEG、WebP，最大 16 MiB，导入副本最长边不超过 4096 像素。只用于界面，不发送给模型。</p>
-  </section>
+  </SettingsSection>
 }
 
 const typographySample = '晚风吹动石桌上的旧地图，*他垂下眼帘轻轻按住纸角*。\n\n“坐会儿吧，”他声音放轻了些，“你……*真的*想一起往北走吗？”\n\n路线编号为 `O1`。\n\n```js\nif (route === "O1") {\n  go(10) // 向北十步\n}\n```'
@@ -258,11 +259,7 @@ export function ReadingTypographyEditor({ value, change }: {
     change(isDefault(next) ? undefined : next)
   }
 
-  return <section className="settings-section" aria-label="阅读排版">
-    <div className="settings-section-heading">
-      <h4>阅读排版</h4>
-      {!isDefault(resolved) && <button type="button" className="text-button settings-manage-link" onClick={() => change(undefined)}><RotateCcw size={12} aria-hidden="true" />恢复默认排版</button>}
-    </div>
+  return <SettingsSection title="阅读排版" action={!isDefault(resolved) && <button type="button" className="text-button settings-manage-link" onClick={() => change(undefined)}><RotateCcw size={12} aria-hidden="true" />恢复默认排版</button>}>
     <p className="settings-description">调整聊天正文的列宽、字号、字体和动作描写质感。仅作用于界面展示，不改变发送给模型的原文。</p>
     {fontFamilies ? <>
       <label className="ui-search settings-inline-search">
@@ -276,14 +273,14 @@ export function ReadingTypographyEditor({ value, change }: {
     </div>}
     <div className="settings-field-grid">
       <label>阅读列宽
-        <select value={resolved.readingWidth} onChange={(event) => update({ readingWidth: event.target.value as ReadingWidth })}>
+        <select className="settings-choice" value={resolved.readingWidth} onChange={(event) => update({ readingWidth: event.target.value as ReadingWidth })}>
           <option value="wide">宽列 · 880px（默认）</option>
           <option value="balanced">均衡 · 760px</option>
           <option value="compact">故事列 · 640px</option>
         </select>
       </label>
       <label>动作与心声（*斜体*）
-        <select value={resolved.emphasisStyle} onChange={(event) => update({ emphasisStyle: event.target.value as EmphasisStyle })}>
+        <select className="settings-choice" value={resolved.emphasisStyle} onChange={(event) => update({ emphasisStyle: event.target.value as EmphasisStyle })}>
           <option value="soft-roman">柔灰正体（默认，去伪斜切）</option>
           <option value="soft-kai">柔灰轻楷</option>
           <option value="italic">柔灰斜体</option>
@@ -316,5 +313,5 @@ export function ReadingTypographyEditor({ value, change }: {
     <div className="typography-preview from-assistant" style={typographyStyleVariables(resolved)} data-emphasis={resolved.emphasisStyle} aria-label="阅读排版预览">
       <MarkdownContent text={typographySample} className="message-text chat-prose" />
     </div>
-  </section>
+  </SettingsSection>
 }

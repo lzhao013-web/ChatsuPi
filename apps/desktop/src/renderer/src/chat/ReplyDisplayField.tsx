@@ -10,7 +10,7 @@ type Props =
 export function ReplyDisplayField(props: Props) {
   const hintId = useId()
   return <div>
-    <label>回复展示<select value={props.value ?? ''} aria-describedby={hintId} onChange={(event) => {
+    <label>回复展示<select className="settings-choice" value={props.value ?? ''} aria-describedby={hintId} onChange={(event) => {
       const mode = event.target.value as ReplyDisplayMode | ''
       if (mode) props.change(mode)
       else if (props.entityDefault) props.change(undefined)

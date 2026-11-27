@@ -23,7 +23,7 @@ export function PresetImportReview({ review, options, apply }: { review: Review;
       <summary>提示词明细：启用 {counts.enabled} · 停用 {counts.disabled} · 保留来源 {counts.preserved}</summary>
       <ul className="preset-import-rows">{review.rows.map((row, index) => <li key={index}>
         <strong>{row.name}</strong><span className="hint">{labels[row.status]}：{row.detail}</span>
-        <label>用途：{row.name}<select value={choices[row.identifier] ?? 'context'} onChange={(event) => setChoices({ ...choices, [row.identifier]: event.target.value as PresetImportDestination })}>
+        <label>用途：{row.name}<select className="settings-choice" value={choices[row.identifier] ?? 'context'} onChange={(event) => setChoices({ ...choices, [row.identifier]: event.target.value as PresetImportDestination })}>
           {destinations.map(({ value, label }) => <option value={value} key={value}>{label}</option>)}
         </select></label>
       </li>)}</ul>

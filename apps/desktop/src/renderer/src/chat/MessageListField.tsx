@@ -1,4 +1,5 @@
-import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react'
+import { OrderActions } from '../components/ui/settings'
+import { Plus, Trash2 } from 'lucide-react'
 import { Button } from '../components/ui/button'
 
 type Message = { role: 'system' | 'user' | 'assistant'; content: string; enabled: boolean }
@@ -16,11 +17,10 @@ export function MessageListField({ label, messages, change }: { label: string; m
     </div>
     <div className="module-list-items">{messages.map((message, index) => <div className="module-list-item" key={index}>
       <div className="module-list-item-head"><span>{label} #{index + 1}</span><div className="module-list-item-actions">
-        <button type="button" className="icon-button" aria-label={`上移${label} #${index + 1}`} disabled={index === 0} onClick={() => move(index, -1)}><ArrowUp size={14} /></button>
-        <button type="button" className="icon-button" aria-label={`下移${label} #${index + 1}`} disabled={index === messages.length - 1} onClick={() => move(index, 1)}><ArrowDown size={14} /></button>
+        <OrderActions index={index} count={messages.length} name={`${label} #${index + 1}`} move={direction => move(index, direction)} />
         <button type="button" className="icon-button danger-button" aria-label={`删除${label} #${index + 1}`} onClick={() => change(messages.filter((_, at) => at !== index))}><Trash2 size={14} /></button>
       </div></div>
-      <label>消息角色 #{index + 1}<select value={message.role} onChange={(event) => patch(index, { role: event.target.value as Message['role'] })}>
+      <label>消息角色 #{index + 1}<select className="settings-choice" value={message.role} onChange={(event) => patch(index, { role: event.target.value as Message['role'] })}>
         <option value="system">system</option><option value="user">user</option><option value="assistant">assistant</option>
       </select></label>
       <label>消息正文 #{index + 1}<textarea value={message.content} onChange={(event) => patch(index, { content: event.target.value })} /></label>

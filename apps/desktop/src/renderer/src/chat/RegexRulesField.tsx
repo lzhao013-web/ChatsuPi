@@ -1,5 +1,6 @@
+import { OrderActions } from '../components/ui/settings'
 import { useState } from 'react'
-import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react'
+import { Plus, Trash2 } from 'lucide-react'
 import type { RegexResult, RegexRule } from '@chatsupi/core/regex-contracts'
 import { Button } from '../components/ui/button'
 import './regex.css'
@@ -30,15 +31,14 @@ export function RegexRulesField({ label, rules, change }: { label: string; rules
     <p className="hint">规则顺序决定处理顺序，新规则默认停用。表达式与标志分开填写，例如表达式 <code>&lt;summary&gt;[\s\S]*?&lt;/summary&gt;</code>，标志 <code>gi</code>。</p>
     <div className="module-list-items">{rules.map((rule, index) => <section className="module-list-item" aria-label={`规则 #${index + 1}`} key={rule.id}>
       <div className="module-list-item-head"><strong>规则 #{index + 1}</strong><div className="module-list-item-actions">
-        <button type="button" className="icon-button" aria-label={`上移规则 #${index + 1}`} disabled={index === 0} onClick={() => move(index, -1)}><ArrowUp size={14} /></button>
-        <button type="button" className="icon-button" aria-label={`下移规则 #${index + 1}`} disabled={index === rules.length - 1} onClick={() => move(index, 1)}><ArrowDown size={14} /></button>
+        <OrderActions index={index} count={rules.length} name={`规则 #${index + 1}`} move={direction => move(index, direction)} />
         <button type="button" className="icon-button danger-button" aria-label={`删除规则 #${index + 1}`} onClick={() => change(rules.filter((_, at) => at !== index))}><Trash2 size={14} /></button>
       </div></div>
       <label>规则名称<input maxLength={120} value={rule.name} onChange={(event) => patch(index, { name: event.target.value })} /></label>
       <label>表达式<textarea maxLength={4096} value={rule.pattern} onChange={(event) => patch(index, { pattern: event.target.value })} /></label>
       <label>标志<input maxLength={16} value={rule.flags} onChange={(event) => patch(index, { flags: event.target.value })} /></label>
       <label>替换文本<textarea maxLength={65536} value={rule.replacement} onChange={(event) => patch(index, { replacement: event.target.value })} /></label>
-      <label>作用范围<select value={rule.target} onChange={(event) => patch(index, { target: event.target.value as RegexRule['target'] })}>
+      <label>作用范围<select className="settings-choice" value={rule.target} onChange={(event) => patch(index, { target: event.target.value as RegexRule['target'] })}>
         <option value="display">仅显示</option><option value="context">仅下次发送</option><option value="both">显示和下次发送</option>
       </select></label>
       <label>最小深度<input type="number" min={0} step={1} value={rule.minDepth ?? ''} placeholder="不限制" onChange={(event) => patch(index, { minDepth: event.target.value === '' ? null : event.target.valueAsNumber })} /></label>
@@ -48,7 +48,7 @@ export function RegexRulesField({ label, rules, change }: { label: string; rules
     <details className="inspector-disclosure mt-3"><summary>测试规则 · 处理前后预览</summary>
       <label>测试原文<textarea maxLength={262144} value={text} onChange={(event) => setText(event.target.value)} /></label>
       <label>测试深度<input type="number" min={0} step={1} value={depth} onChange={(event) => setDepth(event.target.valueAsNumber)} /></label>
-      <label>测试用途<select value={scope} onChange={(event) => setScope(event.target.value as typeof scope)}><option value="display">显示</option><option value="context">下次发送</option></select></label>
+      <label>测试用途<select className="settings-choice" value={scope} onChange={(event) => setScope(event.target.value as typeof scope)}><option value="display">显示</option><option value="context">下次发送</option></select></label>
       <Button type="button" variant="secondary" disabled={busy} onClick={() => void test()}>{busy ? '测试中…' : '测试规则'}</Button>
       {error && <p role="alert" className="error-box">{error}</p>}
       {preview && preview.key !== key && <p className="hint">配置或测试文本已改变，请重新测试。</p>}

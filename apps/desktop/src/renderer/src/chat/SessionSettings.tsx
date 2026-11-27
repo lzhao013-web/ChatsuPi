@@ -1,3 +1,4 @@
+import { SettingsSection } from '../components/ui/settings'
 import { useId, useState } from 'react'
 import { AlertTriangle, ArrowUpRight, FolderOpen, X } from 'lucide-react'
 import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
@@ -91,11 +92,10 @@ export function SessionSettings({ state, save, close }: { state: ChatState; save
     </fieldset>
     {active && <p className="warning-box mb-4">请等本次生成结束后再修改模型、人设或工作目录。</p>}
     <fieldset disabled={busy || picking || bookSelection.busy || active} className="session-settings-content">
-      <section className="settings-section" aria-label="会话模型">
-        <div className="settings-section-heading"><h3>模型</h3><button type="button" className="text-button settings-manage-link" onClick={() => setManage({ page: 'models', initialConnectionId: selectedConnection?.id })}>管理模型配置<ArrowUpRight size={13} aria-hidden="true" /></button></div>
-        <div className="settings-field-grid">
+      <SettingsSection title="模型" aria-label="会话模型" action={<button type="button" className="text-button settings-manage-link" onClick={() => setManage({ page: 'models', initialConnectionId: selectedConnection?.id })}>管理模型配置<ArrowUpRight size={13} aria-hidden="true" /></button>}>
+        <div className="settings-field-grid settings-name-choice">
           <label>使用模型<select value={settings.modelProfileId} onChange={(event) => setSettings({ ...settings, modelProfileId: event.target.value })}><ModelOptions config={state.global} /></select></label>
-          <label>本会话思考强度<select disabled={!capability?.supported && currentThinking === undefined} value={currentThinking ?? ''} onChange={(event) => updateThinking(event.target.value)}>
+          <label>本会话思考强度<select className="settings-choice" disabled={!capability?.supported && currentThinking === undefined} value={currentThinking ?? ''} onChange={(event) => updateThinking(event.target.value)}>
             <option value="">跟随模型默认（{thinkingDefaultSummary(modelDefault, thinkingMode)}）</option>
             {showAutoOption && <option value="auto">跟随服务端默认（不发送思考参数）</option>}
             {invalidOverride && <option value={currentThinking}>{thinkingLevelLabel(currentThinking as Exclude<SessionThinkingLevel, 'auto'>, thinkingMode)}（当前模型不支持）</option>}
@@ -111,18 +111,16 @@ export function SessionSettings({ state, save, close }: { state: ChatState; save
         </div>}
         {invalidOverride && <p className="warning-box">当前会话覆盖的思考强度不被所选模型支持，请改为跟随模型默认或选择支持的档位。</p>}
         <p className="hint">{capability ? `${thinkingCapabilitySummary(capability)}。` : ''}仅影响本会话下一次请求；启用后可在输入框下方快捷切换。</p>
-      </section>
-      <section className="settings-section" aria-label="会话用户人设">
-        <div className="settings-section-heading"><h3>用户人设</h3><button type="button" className="text-button settings-manage-link" onClick={() => setManage({ page: 'module:user-persona' })}>管理用户人设<ArrowUpRight size={13} aria-hidden="true" /></button></div>
+      </SettingsSection>
+      <SettingsSection title="用户人设" aria-label="会话用户人设" action={<button type="button" className="text-button settings-manage-link" onClick={() => setManage({ page: 'module:user-persona' })}>管理用户人设<ArrowUpRight size={13} aria-hidden="true" /></button>}>
         <label>使用用户人设<select value={settings.userPersonaId ?? ''} onChange={(event) => setSettings({ ...settings, userPersonaId: event.target.value || null })}><option value="">不选择</option>{state.global.personas.map((persona) => <option key={persona.id} value={persona.id}>{persona.name || '未命名人设'}</option>)}</select></label>
         {selectedPersona && <div className="session-persona-preview">
           <strong className="truncate">{selectedPersona.name || '未命名人设'}</strong>
           <p className="line-clamp-3" title={selectedPersona.description || undefined}>{selectedPersona.description.trim() || '此人设尚未填写身份与背景说明。'}</p>
         </div>}
         <p className="hint">实体需装配并启用用户人设模块才会提供对应上下文。不选择人设时，使用 <code>{'{{user}}'}</code> 的模板需要修正或关闭。</p>
-      </section>
-      <section className="settings-section" aria-label="会话文件目录">
-        <div className="settings-section-heading"><h3>文件工具</h3><span className="settings-tag">仅本会话</span></div>
+      </SettingsSection>
+      <SettingsSection title="文件工具" aria-label="会话文件目录" action={<span className="settings-tag">仅本会话</span>}>
         <div className="directory-field">
           <label htmlFor={directoryId}>本会话工作目录</label>
           <div className="directory-input-row">
@@ -137,7 +135,7 @@ export function SessionSettings({ state, save, close }: { state: ChatState; save
         </div>
         {directoryChanged && state.toolGrants.length > 0 && <p className="warning-box">修改工作目录后保存，将撤销本会话受影响文件工具的已保存授权（当前会话共 {state.toolGrants.length} 项授权）。</p>}
         <p className="hint">改变目录会撤销本会话文件工具的已保存授权，不影响其他会话。选择目录不等于批准访问。{!hasFileTools && ' 当前实体尚未装配文件工具，设置目录将在装配并纳入文件工具后生效。'}</p>
-      </section>
+      </SettingsSection>
     </fieldset>
   </Dialog>{confirmDialog}</>
 }

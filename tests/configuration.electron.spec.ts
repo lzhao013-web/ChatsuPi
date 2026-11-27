@@ -612,3 +612,38 @@ test('界面全局添加人设与模型，会话只能选择资源，不显示 K
   await page.getByRole('button', { name: '保存会话设置', exact: true }).click(); await expect(page.getByRole('dialog')).toHaveCount(0)
   expect((await load(id)).session!.settings.userPersonaId).toBe(state.global.personas.find((item) => item.name === '界面用户')!.id)
 })
+
+test('整条删除连接移除全部模型与快捷项，明确替换默认、画面描述和会话模型', async () => {
+  const { id } = await create()
+  const config = (await load()).global
+  const first = config.models.find(m => m.id === config.defaultModelProfileId)!
+  const second = { ...first, id: randomUUID(), name: '同连接的第二个模型' }
+  const keep = config.models.find(m => m.connectionId !== first.connectionId)!
+  const drawing = { id: randomUUID(), name: '插画描述', service: 'openai' as const, model: 'gpt-image-1.5', draftModelProfileId: second.id }
+  await command({ type: 'global.save', config: { ...config, models: [...config.models, second], imagePresets: [drawing],
+    modelPicker: [{ modelProfileId: second.id }, { modelProfileId: keep.id, folded: true }, { modelProfileId: first.id }] } })
+  await page.reload(); await openSession(page, '分层会话')
+  await page.getByRole('button', { name: '全局设置', exact: true }).click()
+  const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
+  const remove = settings.getByRole('button', { name: '删除连接', exact: true })
+  await expect(remove).toBeInViewport(); await captureWindow(app, test.info().outputPath('connection-remove-action.png'))
+  await remove.click()
+  const confirm = page.getByRole('alertdialog', { name: '删除模型连接？' })
+  await expect(confirm.getByRole('listitem')).toHaveText([first.name, second.name]); await expect(confirm).toContainText(drawing.name)
+  await expect(confirm.getByRole('button', { name: '删除连接', exact: true })).toBeDisabled()
+  await confirm.getByRole('button', { name: '取消' }).click(); await expect(settings.getByLabel('模型配置名称')).toHaveCount(2)
+  await remove.click(); await confirm.getByLabel('替代模型').selectOption(keep.id)
+  await captureWindow(app, test.info().outputPath('connection-remove-confirm.png'))
+  await confirm.getByRole('button', { name: '删除连接', exact: true }).click()
+  await expect(remove).toBeDisabled(); expect((await load()).global.connections).toEqual(config.connections)
+  await settings.getByRole('button', { name: '保存全局设置', exact: true }).click()
+  const sessions = page.getByRole('dialog', { name: '为受影响的会话选择替代模型' })
+  await sessions.getByLabel('替代模型').selectOption(keep.id); await sessions.getByRole('button', { name: '切换会话并保存' }).click()
+  await expect(settings).toHaveCount(0)
+  const saved = await load(id)
+  expect(saved.global.connections).toEqual(config.connections.filter(c => c.id !== first.connectionId))
+  expect(saved.global.models).toEqual(config.models.filter(m => m.connectionId !== first.connectionId))
+  expect(saved.global.modelPicker).toEqual([{ modelProfileId: keep.id, folded: true }])
+  expect(saved.global.imagePresets).toEqual([{ ...drawing, draftModelProfileId: keep.id }]); expect(saved.global.defaultModelProfileId).toBe(keep.id)
+  expect(saved.session!.settings.modelProfileId).toBe(keep.id)
+})

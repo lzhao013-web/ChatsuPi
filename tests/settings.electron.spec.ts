@@ -264,7 +264,7 @@ test('会话内管理全局人设后返回仍保留会话草稿，新增人设�
 })
 
 
-test('会话设置支持原生目录选择、缺凭据直达与人设预览，全局各子页支持参数摘要、双搜索概览、人设快捷默认与预算清空校验', async () => {
+test('会话设置支持原生目录选择、缺凭据直达与人设预览，全局各子页支持参数摘要、独立服务凭据、人设快捷默认与预算清空校验', async () => {
   const made = await command({ type: 'entity.create', name: '设置打磨助手', presetId: 'assistant' })
   if (made.kind !== 'entity') throw new Error('没有实体')
   const created = await command({ type: 'session.create', entityId: made.id, title: '打磨验证会话' })
@@ -314,11 +314,9 @@ test('会话设置支持原生目录选择、缺凭据直达与人设预览，�
   await expect(globalDialog.getByRole('region', { name: '模型配置 待配密钥模型', exact: true })).toContainText('4096 Token · Temp 0.6')
   await captureWindow(app, test.info().outputPath('global-models-polished.png'))
 
-  // 2. 删除已保存空连接弹出确认弹窗
-  await globalDialog.getByRole('region', { name: '模型配置 待配密钥模型', exact: true }).getByRole('button', { name: '删除模型配置', exact: true }).click()
   await globalDialog.getByRole('button', { name: '删除连接', exact: true }).click()
   const deleteConnConfirm = page.getByRole('alertdialog', { name: '删除模型连接？', exact: true })
-  await expect(deleteConnConfirm).toBeVisible()
+  await expect(deleteConnConfirm.getByRole('list', { name: '一并删除的模型配置' })).toContainText('待配密钥模型')
   await deleteConnConfirm.getByRole('button', { name: '取消', exact: true }).click()
 
   // 3. 运行预算：概览条、非法值即时校验与一键清空
@@ -339,13 +337,9 @@ test('会话设置支持原生目录选择、缺凭据直达与人设预览，�
   await globalDialog.getByRole('button', { name: '设为新会话默认', exact: true }).click()
   await expect(globalDialog).toContainText('当前为新会话默认')
 
-  // 5. 网络工具：双服务状态概览卡可点击切换
   await globalDialog.getByRole('button', { name: '网络工具', exact: true }).click()
-  const overview = globalDialog.getByRole('group', { name: '搜索服务状态概览', exact: true })
-  await expect(overview.getByRole('button', { name: /Tavily/ })).toHaveAttribute('aria-pressed', 'true')
-  await overview.getByRole('button', { name: /Exa/ }).click()
-  await expect(overview.getByRole('button', { name: /Exa/ })).toHaveAttribute('aria-pressed', 'true')
-  await expect(globalDialog.getByRole('combobox', { name: '搜索服务', exact: true })).toHaveValue('exa')
+  await expect(globalDialog.getByLabel('Tavily API Key')).toBeVisible()
+  await expect(globalDialog.getByLabel('Exa API Key')).toBeVisible()
   await captureWindow(app, test.info().outputPath('global-network-polished.png'))
 
   // 放弃全局未保存修改并返回会话设置，草稿目录仍在
@@ -355,4 +349,49 @@ test('会话设置支持原生目录选择、缺凭据直达与人设预览，�
   await expect(sessionDialog.getByLabel('本会话工作目录', { exact: true })).toHaveValue(profile)
   await sessionDialog.getByRole('button', { name: '取消', exact: true }).click()
   await page.getByRole('alertdialog', { name: '放弃未保存的修改？', exact: true }).getByRole('button', { name: '放弃修改', exact: true }).click()
+})
+
+test('绘图预设按名称选择，编辑草稿随预设切换保留，服务凭据不会串入其他预设', async () => {
+  const { global } = await load()
+  await command({ type: 'global.save', config: { ...global, appearance: { ...global.appearance, background: null, theme: 'dark' } } })
+  await page.reload(); await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  await page.getByRole('button', { name: '全局设置', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '全局设置', exact: true })
+  await dialog.getByRole('button', { name: '绘图预设', exact: true }).click()
+  const list = dialog.getByRole('complementary', { name: '绘图预设列表' })
+  const add = list.getByRole('button', { name: '新建绘图预设' })
+  const picker = page.getByRole('dialog', { name: '选择绘图服务' })
+  await expect(list.getByRole('combobox')).toHaveCount(0)
+  await add.click(); await picker.press('Escape'); await expect(add).toBeFocused()
+  await expect(dialog.getByText('还没有绘图预设')).toBeVisible()
+  await add.click(); await picker.getByRole('button', { name: '本机 ComfyUI' }).click()
+  await dialog.getByLabel('预设名称').fill('本机草稿')
+  await expect(dialog.getByRole('heading', { name: /服务凭据/ })).toHaveCount(0)
+  await add.click(); await captureWindow(app, test.info().outputPath('drawing-preset-service-picker.png'))
+  await picker.getByRole('button', { name: 'OpenAI Images' }).click()
+  await dialog.getByLabel('预设名称').fill('云端草稿')
+  const credentials = dialog.getByRole('region', { name: 'OpenAI Images 服务凭据' })
+  await expect(credentials.getByText('独立保存')).toBeVisible()
+  await expect(dialog.getByRole('region', { name: '预设参数' }).getByLabel('预设名称')).toHaveValue('云端草稿')
+  const key = credentials.getByLabel('OpenAI Images API Key')
+  await key.fill('synthetic-draft'); await expect(list.getByRole('button', { name: /本机草稿/ })).toBeDisabled()
+  await expect(add).toBeDisabled()
+  await credentials.getByRole('button', { name: '保存此服务凭据' }).click()
+  await expect(key).toHaveValue(''); expect((await load()).global.imagePresets ?? []).toHaveLength(0)
+  await list.getByRole('button', { name: /本机草稿/ }).click()
+  await expect(dialog.getByLabel('预设名称')).toHaveValue('本机草稿'); await expect(key).toHaveCount(0)
+  await list.getByRole('button', { name: /云端草稿/ }).click()
+  await expect(key).toHaveValue(''); await expect(list.getByRole('button', { name: /云端草稿/ })).toHaveAttribute('aria-pressed', 'true')
+  await captureWindow(app, test.info().outputPath('drawing-resource-editor-dark.png'))
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(480, 640))
+  await page.setViewportSize({ width: 480, height: 640 })
+  const local = list.getByRole('button', { name: /本机草稿/ })
+  await local.focus(); await local.press('Enter')
+  await expect(dialog.getByLabel('预设名称')).toHaveValue('本机草稿')
+  expect(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true)
+  await expect(dialog.getByRole('button', { name: '保存全局设置' })).toBeInViewport()
+  await captureWindow(app, test.info().outputPath('drawing-resource-editor-dark-480.png'))
+  await dialog.getByRole('region', { name: '预设参数' }).getByRole('button', { name: '移除预设' }).click()
+  await expect(list.getByRole('button', { name: /本机草稿/ })).toHaveCount(0)
+  await expect(dialog.getByLabel('预设名称')).toHaveValue('云端草稿')
 })

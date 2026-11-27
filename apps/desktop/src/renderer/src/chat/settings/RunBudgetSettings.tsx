@@ -1,3 +1,4 @@
+import { SettingsSection } from '../../components/ui/settings'
 import { useId, useLayoutEffect, useRef } from 'react'
 import { runBudgetSchema, type GlobalConfiguration, type RunBudget } from '@chatsupi/core/configuration'
 import { Button } from '../../components/ui/button'
@@ -65,17 +66,15 @@ export function RunBudgetSettings({ config, change, focusRequest }: {
       </div>
       {activeCount > 0 && <Button type="button" variant="secondary" className="budget-clear-button" onClick={clearAll}>清空全部限制</Button>}
     </div>
-    <section className="settings-section" aria-label="每次运行总预算">
-      <h4>每次运行的总预算</h4>
+    <SettingsSection title="每次运行的总预算" aria-label="每次运行总预算">
       <p className="settings-description">每次运行独立计数。留空即不限制，长任务可能持续产生费用，可随时停止。</p>
       <div className="settings-field-grid">{totalFields.map(renderField)}</div>
-    </section>
-    <section className="settings-section" aria-label="单次操作超时">
-      <h4>单次操作超时</h4>
+    </SettingsSection>
+    <SettingsSection title="单次操作超时" aria-label="单次操作超时">
       <p className="settings-description">分别限制一次模型请求和一次工具执行，留空即不限制。</p>
       <div className="settings-field-grid">{timeoutFields.map(renderField)}</div>
       <p className="hint">不设置超时可能一直等待，可手动停止。远端服务或网络仍可能自行断开连接。</p>
-    </section>
+    </SettingsSection>
     <details className="settings-details">
       <summary>计数与超时规则</summary>
       <div className="grid gap-3 pt-3">

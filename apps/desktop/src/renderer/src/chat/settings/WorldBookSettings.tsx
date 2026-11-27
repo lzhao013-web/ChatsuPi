@@ -1,3 +1,4 @@
+import { ResourceEditor, ResourceItem } from '../../components/ui/settings'
 import { useEffect, useId, useRef, useState } from 'react'
 import {
   AlertTriangle, ArrowRight, BookOpen, CheckCircle2, ChevronDown, KeyRound,
@@ -269,8 +270,7 @@ export function WorldBookSettings({ config, change, act }: ModuleSettingsProps) 
           selectEntry(id); setFocusTarget('editor')
         }} />}
 
-        <div className="wb-workbench">
-          <aside className="wb-entry-sidebar" aria-label="世界书条目列表">
+        <ResourceEditor label="世界书条目列表" tools={<>
             <div className="wb-entry-sidebar-head">
               <h4>条目列表</h4>
               <span className="ui-pill is-mono">{visibleEntries.length}/{book.entries.length}</span>
@@ -285,15 +285,14 @@ export function WorldBookSettings({ config, change, act }: ModuleSettingsProps) 
               {constantEntries.length > 0 && <button type="button" className={`wb-filter-chip ${activeStatusFilter === 'constant' ? 'is-active' : ''}`} aria-pressed={activeStatusFilter === 'constant'} onClick={() => setStatusFilter('constant')}>常驻 {constantEntries.length}</button>}
               {disabledEntries.length > 0 && <button type="button" className={`wb-filter-chip ${activeStatusFilter === 'disabled' ? 'is-active' : ''}`} aria-pressed={activeStatusFilter === 'disabled'} onClick={() => setStatusFilter('disabled')}>停用 {disabledEntries.length}</button>}
             </div>}
-            {book.entries.length === 0 ? <div className="wb-empty-state wb-entry-list-empty">
+            </>} items={book.entries.length === 0 ? <div className="wb-empty-state wb-entry-list-empty">
               <span>这本书还没有条目。</span>
             </div> : visibleEntries.length === 0 ? <div className="wb-empty-state wb-entry-list-empty">
               <span>没有匹配的条目。</span>
               <button type="button" className="text-button" onClick={() => { setFilter(''); setStatusFilter('all') }}>清除筛选</button>
-            </div> : <div className="wb-entry-list">
-              {visibleEntries.map((row) => {
+            </div> : visibleEntries.map((row) => {
                 const selected = row.id === entryId
-                return <button
+                return <ResourceItem
                   key={row.id}
                   type="button"
                   className={`wb-entry-nav-item ${selected ? 'is-selected' : ''} ${!row.enabled ? 'is-disabled' : ''}`}
@@ -313,10 +312,8 @@ export function WorldBookSettings({ config, change, act }: ModuleSettingsProps) 
                     <span className="truncate">{entrySummary(row)}</span>
                     {row.importInfo?.pending && !row.enabled && <span className="wb-entry-nav-dim">已停用</span>}
                   </span>
-                </button>
-              })}
-            </div>}
-          </aside>
+                </ResourceItem>
+              })}>
 
           <div className="wb-entry-editor-column">
             {entry ? <section className="wb-entry-editor" aria-label="条目编辑" key={entry.id}>
@@ -398,7 +395,7 @@ export function WorldBookSettings({ config, change, act }: ModuleSettingsProps) 
                       <textarea rows={3} value={entry.secondaryKeys.join('\n')} placeholder="可选的组合校验词" onChange={(event) => replace({ secondaryKeys: words(event.target.value) })} />
                     </label>
                     <label>副关键词条件
-                      <select value={entry.logic} onChange={(event) => replace({ logic: event.target.value as WorldBookEntry['logic'] })}>
+                      <select className="settings-choice" value={entry.logic} onChange={(event) => replace({ logic: event.target.value as WorldBookEntry['logic'] })}>
                         {keywordLogics.map((logic) => <option key={logic} value={logic}>{logics[logic]}</option>)}
                       </select>
                     </label>
@@ -422,7 +419,7 @@ export function WorldBookSettings({ config, change, act }: ModuleSettingsProps) 
                 </div>
                 <div className={`wb-placement-grid ${entry.position === 'depth-user' || entry.position === 'depth-assistant' ? 'has-depth' : ''}`}>
                   <label>注入位置
-                    <select value={entry.position} onChange={(event) => replace({ position: event.target.value as WorldBookEntry['position'] })}>
+                    <select className="settings-choice" value={entry.position} onChange={(event) => replace({ position: event.target.value as WorldBookEntry['position'] })}>
                       {worldBookPositions.map((position) => <option key={position} value={position}>{positions[position]}</option>)}
                     </select>
                   </label>
@@ -457,7 +454,7 @@ export function WorldBookSettings({ config, change, act }: ModuleSettingsProps) 
               <p>{book.entries.length ? '从左侧条目列表点击任意一条即可编辑正文、触发关键词与注入位置。' : '点击上方「添加条目」创建第一条资料。'}</p>
             </div>}
           </div>
-        </div>
+        </ResourceEditor>
       </> : <div className="wb-editor-empty">
         <BookOpen size={20} aria-hidden="true" />
         <h4>选择一本世界书</h4>
