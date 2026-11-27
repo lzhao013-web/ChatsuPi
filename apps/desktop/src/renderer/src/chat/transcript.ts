@@ -75,7 +75,12 @@ export function replyTimeline(run: RunSummary, steps: RunStep[], calls: ToolCall
   const { live, displayMode, edited } = options
   const compact = displayMode === 'compact'
   const ordered = steps.filter((step) => step.runId === run.id).sort((a, b) => a.sequence - b.sequence)
-  const lastToolText = compact && run.status !== 'running' && !edited && !run.text.trim()
+  // 新记录的工具轮文字已进入可编辑正文。未编辑时按步骤还原，编辑或续写后以整条正文为准。
+  const merged = run.outputMessageId !== null && ordered.some((step) => step.textInReply && step.text)
+  const split = merged && !edited && run.result.kind !== 'extend'
+  const prefix = split ? ordered.filter((step) => step.textInReply && step.text).map((step) => step.text).join('\n\n') : ''
+  const tail = split ? run.text.slice(prefix.length + 2) : run.text
+  const lastToolText = compact && run.status !== 'running' && !edited && !tail.trim()
     ? ordered.findLast((step) => step.toolCallIds.length && step.text.trim()) : undefined
   const blocks: ReplyBlock[] = []
   const addActivity = (segment: ActivitySegment) => {
@@ -87,9 +92,9 @@ export function replyTimeline(run: RunSummary, steps: RunStep[], calls: ToolCall
   const appendStepsThrough = (sequence: number) => {
     while (next < ordered.length && ordered[next].sequence <= sequence) {
       const step = ordered[next++]
-      const text = step.toolCallIds.length && step.text.trim() ? step.text : ''
+      const text = step.toolCallIds.length && step.text.trim() && (!merged || split) ? step.text : ''
       // 停在工具轮时，同一步的文字可能已经保存为可编辑的未完成消息。
-      const isAnswer = next === ordered.length && run.outputMessageId !== null && run.text === text
+      const isAnswer = !merged && next === ordered.length && run.outputMessageId !== null && run.text === text
       const foldedText = compact && !isAnswer && step !== lastToolText ? text : ''
       if (step.thinking?.trim() || foldedText) addActivity({ key: `step:${step.sequence}`, sequence: step.sequence,
         thinking: step.thinking?.trim() ? step.thinking : '', ...(foldedText ? { text: foldedText } : {}), calls: [] })
@@ -112,14 +117,15 @@ export function replyTimeline(run: RunSummary, steps: RunStep[], calls: ToolCall
     addActivity({ key: `step:${live.sequence}`, sequence: live.sequence, thinking: live.thinking, calls: [] })
   }
   if (lastToolText) blocks.push({ kind: 'text', key: `text:${lastToolText.sequence}`, text: lastToolText.text })
-  if (!placedAnswer) blocks.push({ kind: 'answer', key: 'answer' })
+  if (split && tail) blocks.push({ kind: 'text', key: 'tail', text: tail })
+  if (!placedAnswer && !split) blocks.push({ kind: 'answer', key: 'answer' })
   return blocks
 }
 
 export function replyOutput(message: ChatMessage, steps: RunStep[]): { tokens: number; perSecond: number | null } | null {
   if (message.author !== 'model' || message.runId === null) return null
   const step = steps.findLast((step) => step.runId === message.runId)
-  if (!step?.usage || step.toolCallIds.length) return null
+  if (!step?.usage || (step.toolCallIds.length && !step.textInReply)) return null
   return { tokens: step.usage.output, perSecond: step.requestDurationMs !== undefined && step.requestDurationMs > 0
     ? step.usage.output * 1000 / step.requestDurationMs : null }
 }

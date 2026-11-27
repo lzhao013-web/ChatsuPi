@@ -165,7 +165,8 @@ export class RunService {
             this.store.snapshot(runId, ++sequence, requestFields(payload), mapRequest(payload, model, runTools.groups))
             return undefined
           } },
-          onText: (text) => { state.text = text },
+          // 实时界面按步骤展示，已完成步骤由 runTools.event 保存。
+          onText: () => {},
         })
         runTools.settle()
         let finishNotice: string | null = null
@@ -193,7 +194,7 @@ export class RunService {
               if (restored.length) finishNotice = formatRestoreNotice(restored)
             }
           } else if (operation.result.kind === 'extend') {
-            if (result.status === 'succeeded' && result.text.length > 0) {
+            if (result.status === 'succeeded' && (result.text.length > 0 || result.stopReason === 'toolUse')) {
               const targetId = operation.result.messageId
               const target = current.messages.find((message) => message.id === targetId)!
               const combined = `${target.text}${result.text}`
@@ -213,6 +214,7 @@ export class RunService {
           }
           for (const group of runTools.groups) {
             group.beforeMessageId = answerId
+            if (answerId) group.textInReply = true
             group.enabled = group.messages.every((message) => message.role !== 'toolResult' || !message.isError)
             toolStore.saveGroup(session.id, group)
           }

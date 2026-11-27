@@ -6,13 +6,18 @@ import { ToolError, type ModuleRegistry, type ResolvedTool } from '../modules/re
 import { ToolStore } from '../storage/tool-store'
 import { assistantDisplay } from '../pi/messages'
 
+import { businessArguments, turnParameters } from '../pi/tool-turn'
+
 export function resolveTools(entity: Entity, session: Session, registry: ModuleRegistry, shared: ResolvedTool[] = []): ResolvedTool[] {
   const tools = entity.instances.filter((instance) => session.context.includedInstances.includes(instance.instanceId) &&
     (session.context.instanceStates[instance.instanceId] ?? instance.enabled)).flatMap((instance) => registry.tools(instance))
   tools.push(...shared)
   const names = tools.map((item) => item.tool.name)
   if (new Set(names).size !== names.length || names.some((name) => !/^[a-zA-Z0-9_-]{1,64}$/.test(name))) throw new Error('工具名称冲突或不符合接口约束')
-  return tools.map((tool) => ({ ...tool, info: { ...tool.info, enabled: !session.context.disabledTools.includes(toolPreferenceKey(tool.info)) } }))
+  return tools.map((item) => {
+    const parameters = turnParameters(item.tool.parameters)
+    return { ...item, tool: { ...item.tool, parameters }, info: { ...item.info, parameters, enabled: !session.context.disabledTools.includes(toolPreferenceKey(item.info)) } }
+  })
 }
 interface Approval { tool: ToolInfo; scope: string; resolve: (allow: boolean) => void }
 export class RunTools {
@@ -51,10 +56,12 @@ export class RunTools {
   beforeToolCall: NonNullable<AgentLoopConfig['beforeToolCall']> = async ({ toolCall, args }, signal) => {
     const item = this.resolved.find((item) => item.tool.name === toolCall.name)!
     const call = this.calls.get(toolCall.id)!
+    const raw = args
+    args = businessArguments(args)
     let info: ToolInfo
     try { info = item.targetInfo?.(args) ?? item.info; call.tool = info; call.scope = await item.scope(args) } catch (error) { call.status = 'denied'; call.result = error instanceof ToolError ? error.message : '参数或资源范围不合法，请检查工具配置与路径'; this.save(call); return { block: true, reason: call.result } }
     signal?.throwIfAborted()
-    call.args = args
+    call.args = raw
     if (item.approvalText) call.proposedText = item.approvalText.fields(args)
     const granted = this.store.grants(this.sessionId).some((grant) => grant.key === info.key &&
       (grant.scope === call.scope || grant.scope === info.sessionGrant?.scope))
@@ -84,6 +91,7 @@ export class RunTools {
       const timer = timeoutController ? setTimeout(() => timeoutController.abort(), this.timeoutMilliseconds) : undefined
       const combined = timeoutController ? signal ? AbortSignal.any([signal, timeoutController.signal]) : timeoutController.signal : signal
       try {
+        args = businessArguments(args)
         const result = call.approvedText && approvalText ? await approvalText.execute(id, args, call.approvedText, combined!) : await tool.execute(id, args, combined, update)
         combined?.throwIfAborted()
         return result
@@ -100,7 +108,7 @@ export class RunTools {
     if (event.type === 'message_end' && event.message.role === 'assistant') {
       const { input, output, cacheRead, cacheWrite, totalTokens, reasoning } = event.message.usage
       this.store.saveStep({ runId: this.runId, sequence: ++this.sequence,
-        ...assistantDisplay(event.message), ...(outputCarrier ? { outputCarrier } : {}),
+        ...assistantDisplay(event.message), ...(event.message.content.some((block) => block.type === 'toolCall') ? { textInReply: true as const } : {}), ...(outputCarrier ? { outputCarrier } : {}),
         ...(requestDurationMs === undefined ? {} : { requestDurationMs }),
         ...(input + output + cacheRead + cacheWrite > 0 ? { usage: { input, output, cacheRead, cacheWrite, totalTokens, ...(cacheReadReported ? { cacheReadReported: true as const } : {}), ...(reasoning === undefined ? {} : { reasoning }) } } : {}),
         toolCallIds: event.message.content.filter((block) => block.type === 'toolCall').map((block) => block.id) })

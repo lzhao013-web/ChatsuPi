@@ -34,8 +34,8 @@ describe('工具步骤与可选执行超时', () => {
     await executeCall('one', new AbortController().signal)
     await executeCall('two', new AbortController().signal)
     expect(steps).toEqual([
-      { runId: 'run', sequence: 1, text: '准备调用工具', thinking: '', toolCallIds: ['one'] },
-      { runId: 'run', sequence: 2, text: '准备调用工具', thinking: '', toolCallIds: ['two'] },
+      { runId: 'run', sequence: 1, text: '准备调用工具', textInReply: true, thinking: '', toolCallIds: ['one'] },
+      { runId: 'run', sequence: 2, text: '准备调用工具', textInReply: true, thinking: '', toolCallIds: ['two'] },
     ])
     expect(saved.get('one')?.step).toBe(1); expect(saved.get('two')?.step).toBe(2)
     expect(saved.get('one')?.result).toBe(JSON.stringify(success))

@@ -3,13 +3,14 @@ import type { Api, Message, Model, SimpleStreamOptions } from '@earendil-works/p
 import type { RunBudget } from '../contracts/configuration'
 import { withCauseDetail } from '@earendil-works/pi-ai/utils/error-body'
 import { sanitizeFailureDetail } from './failure-diagnostic'
+import { requestsTurnEnd } from './tool-turn'
 import { assistantDisplay } from './messages'
 import { withOutputCarrier } from './output-carrier'
 import type { OutputCarrierResponse, ToolInfo } from '../contracts/tools'
 
 export interface RunLimit { kind: 'requests' | 'calls' | 'milliseconds' | 'requestMilliseconds'; used: number; maximum: number }
 export type ExecutionResult =
-  | { status: 'succeeded'; text: string; stopReason: 'stop' }
+  | { status: 'succeeded'; text: string; stopReason: 'stop' | 'toolUse' }
   | { status: 'failed'; text: string; error: 'provider' | 'unsupported-response' | 'execution' | 'output-limit' }
   | { status: 'failed'; text: string; error: 'limit'; limit: RunLimit }
   | { status: 'cancelled'; text: string }
@@ -48,7 +49,7 @@ function budgetNotice(budget: RunBudget, requests: number, calls: number, millis
     `单次模型请求超时：${budget.requestMilliseconds === undefined ? '未设置' : `${budget.requestMilliseconds / 1000} 秒`}。本次请求刚开始计时，包含等待响应和流式输出。`,
     `单工具执行超时：${budget.toolMilliseconds === undefined ? '未设置' : `${budget.toolMilliseconds / 1000} 秒`}。每次执行单独计时，不包含等待授权。当前没有正在执行的工具。`,
     '请根据剩余预算安排操作，预留最终回答的机会。执行器会强制停止超限操作，已发生的工具操作不会回滚。',
-    ...(requests === budget.requests ? ['这是最后一次模型请求。请直接给出最终回答，不要再调用工具，工具执行后不会有下一次模型请求。'] : []),
+    ...(requests === budget.requests ? ['这是最后一次模型请求。请直接完成回答。如果最后一步仍需工具，在本批最后一个调用中设 end_turn 为 true。不会再有模型请求。'] : []),
     ...(calls === budget.calls ? ['工具调用预算已用完。请直接给出最终回答，不要再调用工具。'] : []),
     '[/本次运行预算]',
   ].join('\n')
@@ -56,7 +57,7 @@ function budgetNotice(budget: RunBudget, requests: number, calls: number, millis
 
 /** 每次调用只有一份初始上下文，后续工具循环由 pi 调度。 */
 export async function executeOnce(input: ExecuteInput): Promise<ExecutionResult> {
-  let text = '', requests = 0, calls = 0, limited: RunLimit | undefined
+  let text = '', previousText = '', endedWithTools = false, requests = 0, calls = 0, limited: RunLimit | undefined
   if (input.signal.aborted) return { status: 'cancelled', text }
   const budget = { ...input.budget }
   const hasBudget = Object.values(budget).some((value) => value !== undefined)
@@ -79,7 +80,12 @@ export async function executeOnce(input: ExecuteInput): Promise<ExecutionResult>
   try {
     const generated = await runAgentLoop([], { messages: structuredClone([...input.messages]), tools }, {
       ...input.options, model: input.model, convertToLlm: (messages) => messages.filter((message): message is Message => message.role === 'system' || message.role === 'user' || message.role === 'assistant' || message.role === 'toolResult'),
-      finishTurn: ({ message }) => message.stopReason === 'length' || !tools.length || !message.content.some((block) => block.type === 'toolCall') ? { action: 'end' } : undefined,
+      finishTurn: ({ message, toolResults }) => {
+        const lastCall = message.content.findLast((block) => block.type === 'toolCall')
+        if (message.stopReason === 'length' || !tools.length || !lastCall) return { action: 'end' }
+        endedWithTools = requestsTurnEnd(lastCall.arguments) && toolResults.length > 0 && toolResults.every((result) => !result.isError)
+        if (endedWithTools) return { action: 'end' }
+      },
       beforeToolCall: input.beforeToolCall, toolExecution: 'sequential',
       // 已锁定的 SDK 补丁用 0 关闭内部 HTTP 定时器，整个请求的超时由本执行器管理。
       maxRetries: 0, timeoutMs: 0, disableContinuation: true,
@@ -102,9 +108,11 @@ export async function executeOnce(input: ExecuteInput): Promise<ExecutionResult>
         }
         calls++
       }
-      if (event.type === 'message_start' && event.message.role === 'assistant') { text = ''; input.onText(text) }
-      if (!signal.aborted && event.type === 'message_update' && event.message.role === 'assistant') {
-        text = assistantDisplay(event.message).text; input.onText(text)
+      if (event.type === 'message_start' && event.message.role === 'assistant') previousText = text
+      if (!signal.aborted && (event.type === 'message_update' || event.type === 'message_end') && event.message.role === 'assistant') {
+        const part = assistantDisplay(event.message).text
+        text = previousText && part ? `${previousText}\n\n${part}` : previousText || part
+        input.onText(text)
       }
       await input.onEvent?.(event, requestDurationMs)
     }, signal, (model, context, options) => {
@@ -136,13 +144,13 @@ export async function executeOnce(input: ExecuteInput): Promise<ExecutionResult>
     if (limited) return { status: 'failed', text, error: 'limit', limit: limited }
     const response = generated.findLast((message) => message.role === 'assistant')
     if (!response) return { status: 'failed', text, error: 'unsupported-response' }
-    text = assistantDisplay(response).text
     if (response.stopReason === 'aborted') return { status: 'cancelled', text }
     if (response.stopReason === 'error') {
       failure = { kind: 'provider', requests, detail: response.errorMessage, stopReason: response.rawStopReason }
       return { status: 'failed', text, error: 'provider' }
     }
     if (response.stopReason === 'length') return { status: 'failed', text, error: 'output-limit' }
+    if (endedWithTools) return { status: 'succeeded', text, stopReason: 'toolUse' }
     if (response.content.some((block) => block.type === 'toolCall') || response.stopReason !== 'stop') return { status: 'failed', text, error: 'unsupported-response' }
     return { status: 'succeeded', text, stopReason: response.stopReason }
   } catch (error) {

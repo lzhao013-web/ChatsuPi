@@ -22,13 +22,13 @@ export interface TokenUsage { input: number; output: number; cacheRead: number; 
 export interface OutputCarrierResponse { stopReason: string; calls: ToolCall[]; text: string }
 export interface RunStep {
   runId: string; sequence: number; text: string; toolCallIds: string[]
-  thinking?: string; usage?: TokenUsage
+  textInReply?: true; thinking?: string; usage?: TokenUsage
   outputCarrier?: OutputCarrierResponse
   /** 本次模型请求的实测耗时，包含等待响应与流式输出，不包含工具处理。旧记录没有此字段。 */
   requestDurationMs?: number
 }
 export interface ToolGrant { key: string; scope: string; instanceId: string }
 export interface ToolGroup {
-  id: string; runId: string; messages: Message[]; enabled: boolean; beforeMessageId: string | null
+  id: string; runId: string; textInReply?: true; messages: Message[]; enabled: boolean; beforeMessageId: string | null
 }
 export type ContextToolGroup = ToolGroup & { replyId: string | null }

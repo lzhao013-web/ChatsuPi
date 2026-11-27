@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { AgentTool, StreamFn } from '@earendil-works/pi-agent-core'
+import { turnParameters } from './tool-turn'
 import { executeOnce } from './execute'
 import { assistant, inputMessages, responseStream, testModel } from '../../test-fixtures/pi'
 
@@ -26,6 +27,17 @@ describe('pi 原生工具循环', () => {
     const result = await executeOnce({ model: testModel, messages: input, signal: new AbortController().signal, options: {}, streamFn: stream, onText: () => {}, tools: [tool(execute)], onEvent: (event) => { events.push(event.type) } })
     expect(result).toMatchObject({ status: 'succeeded', text: '最终回答' }); expect(execute).toHaveBeenCalledTimes(1); expect(stream).toHaveBeenCalledTimes(2)
     expect(input).toEqual(frozen); expect(events).toContain('tool_execution_end')
+  })
+  it.each([true, false])('工具收尾只看末个调用的信号，且整批必须成功：拒绝第一项 %s', async (denyFirst) => {
+    const batch = call('first')
+    batch.content.push({ type: 'toolCall', id: 'last', name: 'test_tool', arguments: { value: 'input', end_turn: true } })
+    const entry = tool(); entry.parameters = turnParameters(entry.parameters)
+    const stream = vi.fn<StreamFn>().mockReturnValueOnce(responseStream(batch)).mockReturnValueOnce(responseStream(assistant('第一项未获准。')))
+    const result = await executeOnce({ model: testModel, messages: [], signal: new AbortController().signal, options: {}, streamFn: stream,
+      onText: () => {}, tools: [entry], beforeToolCall: async ({ toolCall }) => denyFirst && toolCall.id === 'first' ? { block: true, reason: '未批准' } : undefined })
+    expect(stream).toHaveBeenCalledTimes(denyFirst ? 2 : 1)
+    expect(entry.execute).toHaveBeenCalledTimes(denyFirst ? 1 : 2)
+    expect(result).toEqual(denyFirst ? { status: 'succeeded', text: '第一项未获准。', stopReason: 'stop' } : { status: 'succeeded', text: '', stopReason: 'toolUse' })
   })
   it('长度触顶时不执行被截断的工具调用，也不发起下一轮请求', async () => {
     const entry = tool(), message = call('truncated')

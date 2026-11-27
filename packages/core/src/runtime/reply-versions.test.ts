@@ -16,10 +16,11 @@ function fixture() {
 }
 
 describe('回复版本', () => {
-  it('页码只计入该消息实际写入且有正文的成功回复，不把失败和旧归属记录算进来', () => {
+  it('页码计入实际写入的成功回复，包括工具收尾的无正文版本，不把失败和旧归属记录算进来', () => {
     const { message, runs } = fixture()
     const others: RunSummary[] = ['failed', 'cancelled', 'interrupted', 'running'].map((status) => ({ ...runs[0], id: randomUUID(), status: status as RunSummary['status'] }))
-    others.push({ ...runs[0], id: randomUUID(), text: '  ' }, { ...runs[0], id: randomUUID(), replyId: null }, { ...runs[0], id: randomUUID(), outputMessageId: null }, { ...runs[0], id: randomUUID(), replyId: randomUUID() })
+    runs.push({ ...runs[0], id: randomUUID(), text: '' })
+    others.push({ ...runs[0], id: randomUUID(), replyId: null }, { ...runs[0], id: randomUUID(), outputMessageId: null }, { ...runs[0], id: randomUUID(), replyId: randomUUID() })
     expect(replyVersions(message, [...runs, ...others])).toEqual(runs)
     expect(replyVersions({ ...message, author: 'manual' }, runs)).toEqual([])
   })

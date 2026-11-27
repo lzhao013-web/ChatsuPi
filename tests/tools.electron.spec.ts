@@ -285,6 +285,34 @@ test('助手短文、长文、代码与工具共享稳定阅读列，用户气�
   await checkWidths()
 })
 
+test('模型可在多轮工具后无正文收尾，保留全部台词且下次只发送一份', async () => {
+  const { id } = await setup()
+  responsePlan = ['tool', 'tool', 'tool']
+  const lines = ['我来看看。', '找到了。', '']
+  let turn = 0
+  toolArgs = (name) => {
+    toolText = lines[turn++]
+    return { ...fileArgs(name), ...(turn === 3 ? { end_turn: true } : {}) }
+  }
+  const state = await runWithApproval(id, true)
+  const run = state.runs[0], reply = state.session!.messages.at(-1)!
+  expect(run).toMatchObject({ status: 'succeeded', text: '我来看看。\n\n找到了。', outputMessageId: reply.id })
+  expect(run.requests).toHaveLength(3)
+  expect(state.toolCalls.map((call) => call.status)).toEqual(['succeeded', 'succeeded', 'succeeded'])
+  expect(reply.text).toBe(run.text)
+  await page.reload(); await openSession(page, '工具验收会话')
+  const owner = page.locator(`[data-message-id="${reply.id}"]`)
+  await expect(owner.locator('> .message-text')).toHaveText(lines.slice(0, 2))
+  await expect(owner.getByTestId('tool-call')).toHaveCount(3)
+  const next = await edit(id, { type: 'send', text: '接下来呢？' })
+  if (next.kind !== 'run') throw new Error('没有运行')
+  const done = await finish(id, next.id)
+  const payload = JSON.parse(done.runs[0].requests[0].payloadJson)
+  const history = JSON.stringify(payload.messages)
+  for (const line of lines.slice(0, 2)) expect(history.split(line)).toHaveLength(2)
+  expect(payload.messages.filter((message: { role: string }) => message.role === 'tool')).toHaveLength(3)
+})
+
 test('同一回复的多轮与批量工具保留时间线，不跨中间说明合并', async () => {
   const { id } = await setup(); responsePlan = ['tool', 'tool', 'answer']; batchSize = 2; toolText = '按步骤读取并核对文件。'
   const state = await runWithApproval(id, true)

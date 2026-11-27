@@ -122,7 +122,7 @@ export interface RunSummary extends RunOperation {
   afterMessageId: string | null
 }
 export function replyVersions(message: ChatMessage, runs: RunSummary[]): RunSummary[] {
-  return message.author === 'model' ? runs.filter((run) => run.status === 'succeeded' && run.replyId === message.id && run.outputMessageId === message.id && !!run.text.trim()) : []
+  return message.author === 'model' ? runs.filter((run) => run.status === 'succeeded' && run.replyId === message.id && run.outputMessageId === message.id) : []
 }
 export function initialGreetings(message: ChatMessage): InitialAlternative[] {
   return message.author === 'initial' && message.initialization.alternatives && message.initialization.alternatives.length > 1

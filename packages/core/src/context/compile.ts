@@ -175,7 +175,10 @@ export function previewContext(entity: Entity, session: Session, registry: Modul
   const result: CompiledContext = { ...resolved, macroVariables: macros.snapshot(), messages: [], mapping: [], replacedToolGroupIds }
   const addGroups = (before: string | null) => {
     for (const group of enabledGroups.filter((item) => item.beforeMessageId === before)) for (const message of group.messages) {
-      result.messages.push({ role: message.role, content: JSON.stringify(message.content), native: structuredClone(message), toolGroupId: group.id })
+      const native = structuredClone(message)
+      // 新运行的台词由可编辑回复提供；旧工具历史仍保留原有的中间文字。
+      if (group.textInReply && native.role === 'assistant') native.content = native.content.filter((block) => block.type !== 'text')
+      result.messages.push({ role: native.role, content: JSON.stringify(native.content), native, toolGroupId: group.id })
     }
   }
   const itemsById = new Map(resolved.items.map((item) => [item.entryId, item]))
