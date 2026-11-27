@@ -42,13 +42,13 @@ function formatAttemptMetrics(steps: RunStep[]): string | null {
   return parts.length ? parts.join(' · ') : null
 }
 
-export function ToolCard({ call, state, send, busy }: Actions & { call: ToolCallRecord }) {
+export function ToolCard({ call, state, send, busy, standalone = false }: Actions & { call: ToolCallRecord; standalone?: boolean }) {
   const [remember, setRemember] = useState(false)
-  const [choice, setChoice] = useState<boolean | null>(null)
+  const [choice, setChoice] = useState<{ approval: boolean; expanded: boolean } | null>(null)
   const [edits, setEdits] = useState<Record<string,string> | null>(null)
   const active = state.active.some((run) => run.runId === call.runId)
   const needsApproval = active && call.status === 'awaiting' && !!call.scope
-  const expanded = choice ?? needsApproval
+  const expanded = choice?.approval === needsApproval ? choice.expanded : needsApproval
   const summary = callSummary(call)
   const sessionGrant = call.tool?.sessionGrant
   const decide = (allow: boolean, memory: ToolApprovalMemory) => {
@@ -58,7 +58,7 @@ export function ToolCard({ call, state, send, busy }: Actions & { call: ToolCall
     <details><summary>原始记录 · 只读</summary><pre className="tool-data-surface">{JSON.stringify(call, null, 2)}</pre></details></>
   return <article className={`tool-call tool-${call.status}`} data-testid="tool-call" data-call-id={call.callId} data-run-id={call.runId}>
     <details className="tool-disclosure" open={expanded}>
-      <summary className="tool-heading" onClick={(event) => { event.preventDefault(); setChoice(!expanded) }}><ChevronRight size={12} aria-hidden="true" /><strong>{call.tool?.label ?? call.name}</strong>
+      <summary className={standalone ? 'tool-heading activity-toggle' : 'tool-heading'} aria-expanded={expanded} onClick={(event) => { event.preventDefault(); setChoice({ approval: needsApproval, expanded: !expanded }) }}><ChevronRight size={12} aria-hidden="true" /><strong>{call.tool?.label ?? call.name}</strong>
         {summary && <span className="tool-target" title={summary}>{summary}</span>}<span className="tool-status">{statuses[call.status]}</span></summary>
       {needsApproval ? <>
         <div className="tool-approval tool-data-surface">
@@ -189,15 +189,28 @@ function ActivityGroup({ segments, run, thinkingStep, displayMode, renderText, s
   segments: ActivitySegment[]; run: RunSummary; thinkingStep?: number; displayMode: ReplyDisplayMode; renderText: (text: string) => ReactNode
 }) {
   const calls = segments.flatMap((segment) => segment.calls)
-  if (!calls.length && segments.length === 1 && !segments[0].text) return <ThinkingPanel thinking={segments[0].thinking} active={segments[0].sequence === thinkingStep} />
+  const renderCalls = (items: ToolCallRecord[], standalone = false) => {
+    if (items.length === 1) return <ToolCard call={items[0]} {...{ standalone, state, send, busy }} />
+    if (!standalone) return <ToolCallBatch calls={items} {...{ state, send, busy }} />
+    return <ActivityDisclosure label={toolCallSummary(items)} run={run} calls={items} thinking={false}>
+      {items.map((call) => <ToolCard key={call.callId} {...{ call, state, send, busy }} />)}
+    </ActivityDisclosure>
+  }
+  const legacyNote = <p className="hint mb-2">旧调用 · 未记录思考位置</p>
+  const only = segments.length === 1 ? segments[0] : undefined
+  if (only && !only.text) {
+    const thinking = only.sequence === thinkingStep
+    if (!calls.length) return <ThinkingPanel thinking={only.thinking} active={thinking} />
+    if (!only.thinking && !thinking) return <>{only.sequence === null && legacyNote}{renderCalls(calls, true)}</>
+  }
   const summary = activitySummary(segments, state.modules)
   const label = displayMode === 'compact' ? ['生成过程', summary].filter(Boolean).join(' · ') : summary
   return <ActivityDisclosure label={label} run={run} calls={calls} thinking={segments.some((segment) => segment.sequence === thinkingStep)}>
     {segments.map((segment) => <section className="activity-segment" data-testid="activity-segment" data-sequence={segment.sequence} key={segment.key}>
-      {segment.sequence === null && <p className="hint mb-2">旧调用 · 未记录思考位置</p>}
+      {segment.sequence === null && legacyNote}
       <ThinkingPanel thinking={segment.thinking} active={segment.sequence === thinkingStep} showStatus={false} />
       {segment.text && renderText(segment.text)}
-      {segment.calls.length > 0 && <ToolCallBatch {...{ state, send, busy }} calls={segment.calls} />}
+      {segment.calls.length > 0 && renderCalls(segment.calls)}
     </section>)}
   </ActivityDisclosure>
 }
