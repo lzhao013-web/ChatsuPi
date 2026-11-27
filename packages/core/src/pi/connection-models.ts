@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { connectionProvider, type GlobalConnection } from '../contracts/configuration'
 import { googleGeminiEndpoint, googleGeminiModelId, isKeyless, type AvailableModel } from '../contracts/model'
-import { chatGptModelCatalog, vertexModelCatalog } from './model-catalog'
+import { chatGptModelCatalog, opencodeGo, vertexModelCatalog } from './model-catalog'
 
 const pageSchema = z.object({
   data: z.array(z.object({ id: z.string().trim().min(1).max(200), name: z.string().optional(), display_name: z.string().optional() })).max(10_000),
@@ -44,6 +44,7 @@ async function readPage<T>(response: Response, schema: z.ZodType<T>): Promise<T>
 /** 只接受已保存的连接。凭据由主进程按连接 ID 读取，不向渲染进程返回服务原始响应。 */
 export async function listConnectionModels(connection: GlobalConnection, options: { apiKey?: string; fetch?: typeof fetch }): Promise<AvailableModel[]> {
   if (connection.kind === 'chatgpt-subscription') return structuredClone(chatGptModelCatalog)
+  if (connection.kind === 'opencode-go') return opencodeGo.getModels().map(({ id, name }) => ({ id, name }))
   if (connection.kind === 'google-vertex') return structuredClone(vertexModelCatalog)
   const keyless = isKeyless(connectionProvider(connection, 'models'))
   if (!keyless && !options.apiKey) throw new Error('当前连接尚未保存凭据')

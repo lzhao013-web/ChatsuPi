@@ -14,6 +14,7 @@ export const probeConfigSchema = z.object({
   maxTokens: outputTokenLimitSchema,
   capabilities: modelCapabilitiesSchema.optional(),
 }).strict().superRefine((value, ctx) => {
+  if (value.provider.kind === 'opencode-go') ctx.addIssue({ code: 'custom', path: ['provider'], message: '请在全局模型配置中使用 OpenCode Go' })
   if (value.provider.kind === 'chatgpt-subscription') ctx.addIssue({ code: 'custom', path: ['provider'], message: '请在全局模型配置中使用 ChatGPT 订阅' })
   if (value.history !== 'empty' && !value.user.trim()) {
     ctx.addIssue({ code: 'custom', path: ['user'], message: '普通历史需要用户文本' })

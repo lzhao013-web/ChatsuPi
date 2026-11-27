@@ -27,20 +27,32 @@ test('手动画面与角色插画共用本机预设，授权编辑不改写原�
     const page = await app.firstWindow(), load = (id: string | null = null) => page.evaluate(id => window.chatsupiChat.load(id), id), command = (c: ChatCommand) => page.evaluate(c => window.chatsupiChat.command(c),c)
     const chatModelId = await configureModel(page, { provider: { kind: 'openai-compatible', baseUrl: `http://127.0.0.1:${address.port}/v1`, modelId: 'test-model', authMode: 'none' }, maxTokens: 256, temperature: null })
     const { global, modules } = await load(), preset = { id: randomUUID(), service: 'comfy' as const, name: '测试画室', port: address.port, outputNode: '9', workflow: JSON.stringify({ '6': { class_type: 'CLIPTextEncode', inputs: { text: '%prompt%' } }, '9': { class_type: 'SaveImage', inputs: {} } }) }
-    const draftModel = { ...global.models.find(m => m.id === chatModelId)!, id: randomUUID(), modelId: 'draft-model', name: '插画拟写模型' }
-    await command({ type: 'global.save', config: { ...global, models: [...global.models, draftModel], chatPreferences: { ...global.chatPreferences, autoSessionTitle: false }, imagePresets: [{ ...preset, draftModelProfileId: draftModel.id }] } })
+    const go = { id: randomUUID(), name: '拟写连接', kind: 'opencode-go' as const }
+    const draftModel = { ...global.models.find(m => m.id === chatModelId)!, connectionId: go.id, id: randomUUID(), modelId: 'step-5-preview', name: '插画拟写模型' }
+    await command({ type: 'global.save', config: { ...global, connections: [...global.connections, go], models: [...global.models, draftModel], chatPreferences: { ...global.chatPreferences, autoSessionTitle: false }, imagePresets: [{ ...preset, draftModelProfileId: draftModel.id }] } })
+    await command({ type: 'connection.key', connectionId: go.id, key: 'synthetic-draft-key' })
     const created = await command({ type: 'entity.create', name: '画家', presetId: null }); if (created.kind !== 'entity') throw new Error('未创建实体')
     const entity = (await load()).entities.find(e => e.id === created.id)!, mod = modules.find(m => m.moduleId === 'illustration')!, instanceId = randomUUID()
     refId = await page.evaluate(bytes => window.chatsupiImages.importImage(new Uint8Array(bytes)), [...png])
     await command({ type: 'entity.save', ...entity, imageLibrary: [{ id: refId, name: '配色卡' }], instances: [{ instanceId, name: mod.name, moduleId: mod.moduleId, configVersion: 1, config: { ...mod.defaultConfig, permanent: '常驻水彩', presetId: preset.id }, enabled: true }], confirmedRemovedIds: [], confirmedSessionIds: [] })
     const s = await command({ type: 'session.create', entityId: entity.id, title: '绘图测试会话' }); if (s.kind !== 'session') throw new Error('未创建会话')
     const id = s.id, version = async () => (await load(id)).session!.version
+    await app.evaluate((_electron, { id, port }) => {
+      const fetch = globalThis.fetch
+      globalThis.fetch = (input, init) => {
+        const url = new URL(String(input))
+        if (url.hostname === '127.0.0.1') return fetch(input, init)
+        if (url.href !== 'https://opencode.ai/inference/go/openai/v1/chat/completions') throw new Error('非预期的拟写接口')
+        if (new Headers(init?.headers).get('x-opencode-session') !== id) return Promise.resolve(Response.json({ type: 'MissingSessionID' }, { status: 400 }))
+        return fetch(`http://127.0.0.1:${port}/v1/chat/completions`, init)
+      }
+    }, { id, port: address.port })
     for (const text of ['月台场景','未来剧情']) await command({ type: 'message.insert', sessionId: id, version: await version(), role: 'assistant', text })
     await page.reload(); await openSession(page,'绘图测试会话'); const card = page.getByTestId('chat-message').first(); await card.getByRole('button',{ name: '消息操作',exact:true }).press('Enter'); await page.getByRole('button',{ name: '画一张',exact:true }).click()
     const dialog = page.getByRole('dialog',{ name:'画一张' }); await dialog.getByLabel('本次补充').fill('逆光')
     const scene = dialog.getByRole('textbox', { name: '画面描述', exact: true }), picker = dialog.getByLabel('本次画面描述模型')
     await expect(picker.locator('option:checked')).toContainText('插画拟写模型')
-    await dialog.getByRole('button', { name: '根据上下文拟写，生成前编辑' }).click(); await expect(scene).toHaveValue('雨夜的车站'); expect(JSON.parse(chats[0]).model).toBe('draft-model')
+    await dialog.getByRole('button', { name: '根据上下文拟写，生成前编辑' }).click(); await expect(scene).toHaveValue('雨夜的车站'); expect(JSON.parse(chats[0]).model).toBe('step-5-preview')
     await picker.selectOption(chatModelId); await expect(scene).toHaveValue('雨夜的车站')
     await dialog.getByRole('button', { name: '根据上下文拟写，生成前编辑' }).click(); await expect(picker).toBeEnabled(); expect(JSON.parse(chats[1]).model).toBe('test-model')
     await dialog.getByRole('button',{ name:'生成插画' }).click(); await expect(card.locator('figure img')).toBeVisible(); expect(prompts[0]).toBe('常驻水彩\n\n雨夜的车站\n逆光'); expect(chats[0]).toContain('月台场景'); expect(chats[0]).not.toContain('未来剧情')

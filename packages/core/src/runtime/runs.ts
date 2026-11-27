@@ -22,7 +22,7 @@ import { resolveTools, RunTools } from './tools'
 import { resolveRegexRules } from '../regex/rules'
 import { resolveSessionSettings, type GlobalConnection } from '../contracts/configuration'
 
-export type PrepareModel = (settings: ModelSettings, connection: GlobalConnection) => Pick<ExecuteInput, 'model' | 'streamFn' | 'options' | 'onFailure' | 'diagnosticKey'>
+export type PrepareModel = (settings: ModelSettings, connection: GlobalConnection, sessionId: string) => Pick<ExecuteInput, 'model' | 'streamFn' | 'options' | 'onFailure' | 'diagnosticKey'>
 const failures = {
   provider: '供应商返回错误，请检查模型、输入形态、容量或接口设置。未自动重试。',
   execution: '执行失败，请检查网络和接入配置。未自动重试。',
@@ -107,7 +107,7 @@ export class RunService {
       const book = global.worldBooks!.find((candidate) => candidate.id === id)!
       return { id, name: book.name }
     }))
-    const prepared = this.prepare(resolved.model, resolved.connection)
+    const prepared = this.prepare(resolved.model, resolved.connection, session.id)
     const messages = toPiMessages(compiled.outputCarrier?.messages ?? compiled.messages, prepared.model)
     const modules = this.registry.list()
     const tools = resolvedTools.map((item) => item.info)

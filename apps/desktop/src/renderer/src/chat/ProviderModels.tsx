@@ -64,7 +64,8 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
   const usesAdc = vertex?.mode === 'adc'
   const subscription = connection?.kind === 'chatgpt-subscription'
   const signedIn = state.connectionCredentials[selected] === true
-  const localCatalog = subscription || !!vertex
+  const go = connection?.kind === 'opencode-go'
+  const localCatalog = subscription || !!vertex || go
   const usesApiKey = connection?.authMode !== 'none' && !usesAdc && !subscription
   const models = config.models.filter((model) => model.connectionId === selected)
   const filterWords = modelFilter.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean)
@@ -135,7 +136,7 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
         <button type="button" className="navigation-action" onClick={addConnection}><Plus size={14} aria-hidden="true" />添加连接</button>
       </aside>
       {connection && <div className="provider-editor" key={connection.id}>
-        <header className="provider-heading"><h3>{connection.name || '新连接'}</h3><p className="hint">{connection.kind === 'anthropic' ? 'Anthropic 官方接口' : connection.kind === 'google-gemini' ? 'Google Gemini 官方接口' : vertex ? 'Google Cloud Vertex AI' : subscription ? 'ChatGPT 订阅 · OpenAI Responses' : connection.baseUrl}</p></header>
+        <header className="provider-heading"><h3>{connection.name || '新连接'}</h3><p className="hint">{connection.kind === 'anthropic' ? 'Anthropic 官方接口' : connection.kind === 'google-gemini' ? 'Google Gemini 官方接口' : vertex ? 'Google Cloud Vertex AI' : subscription ? 'ChatGPT 订阅 · OpenAI Responses' : go ? 'OpenCode Go' : connection.baseUrl}</p></header>
         <details className="provider-connection" open={showConnection || !saved || (subscription && !signedIn)}>
           <summary className="provider-connection-summary">
             <span>连接与凭据</span>
@@ -148,7 +149,7 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
                 const kind = event.target.value as GlobalConnection['kind']
                 if (kind === 'chatgpt-subscription') changeKey(selected, '')
                 change({ ...config, connections: config.connections.map((item) => item.id === selected ? withConnectionKind(item, kind) : item) })
-              }}><option value="chatgpt-subscription" disabled={!subscription && models.length > 0}>ChatGPT 订阅</option><option value="anthropic">Anthropic</option><option value="google-gemini">Google Gemini</option><option value="google-vertex">Vertex AI</option><option value="openai-compatible">OpenAI 兼容接口</option></select></label>
+              }}><option value="chatgpt-subscription" disabled={!subscription && models.length > 0}>ChatGPT 订阅</option><option value="opencode-go">OpenCode Go</option><option value="anthropic">Anthropic</option><option value="google-gemini">Google Gemini</option><option value="google-vertex">Vertex AI</option><option value="openai-compatible">OpenAI 兼容接口</option></select></label>
             </div>
             {connection.kind === 'openai-compatible' && <>
               <label>接口地址<input disabled={!!saved} value={connection.baseUrl ?? ''} onChange={(event) => updateConnection({ baseUrl: event.target.value })} /></label>
@@ -213,10 +214,10 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
         </details>
         <div className="provider-model-actions">
           <h4>模型配置 <span>{models.length}</span></h4>
-          <Button className="secondary-button" onClick={() => void addModels([{ id: '', name: '新模型配置' }])}><Plus size={13} aria-hidden="true" />手动添加模型</Button>
+          {!go && <Button className="secondary-button" onClick={() => void addModels([{ id: '', name: '新模型配置' }])}><Plus size={13} aria-hidden="true" />手动添加模型</Button>}
           <Button className="secondary-button" disabled={fetching || connectionDirty || (!localCatalog && (!!keys[selected]?.trim() || (usesApiKey && !state.connectionCredentials[selected])))} onClick={() => void fetchModels()}>{fetching ? '正在读取…' : localCatalog ? '查看内置模型' : '获取模型列表'}</Button>
         </div>
-        {subscription ? <p className="hint mb-3">内置目录不验证当前 ChatGPT 账户有权使用哪些模型。</p> : vertex ? <p className="hint mb-3">{vertex.mode === 'express' ? '内置目录不验证 Express 模式是否开放该模型。' : '内置目录不验证模型在当前项目和区域的可用性或权限。'}</p> : <>
+        {go ? <p className="hint mb-3">{connectionDirty ? '先保存连接，再查看内置模型。' : '内置目录不验证当前 OpenCode Go 账户的模型权限。'}</p> : subscription ? <p className="hint mb-3">内置目录不验证当前 ChatGPT 账户有权使用哪些模型。</p> : vertex ? <p className="hint mb-3">{vertex.mode === 'express' ? '内置目录不验证 Express 模式是否开放该模型。' : '内置目录不验证模型在当前项目和区域的可用性或权限。'}</p> : <>
           {connectionDirty && <p className="hint mb-3">可填写 Key 后点击“保存并继续”，再获取模型列表。</p>}
           {!connectionDirty && keys[selected]?.trim() && <p className="hint mb-3">先保存凭据，再获取模型列表。</p>}
         </>}
@@ -266,7 +267,7 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
           return <section className="model-profile" key={model.id} aria-label={`模型配置 ${model.name}`}>
           <div className="model-profile-fields">
             <label>模型配置名称<input value={model.name} onChange={(event) => updateModel(model.id, { name: event.target.value })} /></label>
-            <label>供应商模型 ID<input value={model.modelId} onChange={(event) => updateModel(model.id, { modelId: event.target.value })} /></label>
+            <label>供应商模型 ID<input readOnly={go} value={model.modelId} onChange={(event) => updateModel(model.id, { modelId: event.target.value })} /></label>
           </div>
           <details className="model-parameters" open={openParameters[model.id] === true} onToggle={(event) => {
             const open = event.currentTarget.open
@@ -299,7 +300,7 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
           </div>
         </section>})}</div>
         {models.length > 0 && visibleModels.length === 0 && <p className="hint py-3">没有匹配的模型配置。<button type="button" className="text-button ml-1" onClick={() => setModelFilter('')}>清空筛选</button></p>}
-        {!models.length && <p className="hint py-4">此连接还没有模型。获取列表批量添加，或手动填写模型 ID。</p>}
+        {!models.length && <p className="hint py-4">{go ? '此连接还没有模型，可从内置目录添加。' : '此连接还没有模型。获取列表批量添加，或手动填写模型 ID。'}</p>}
       </div>}
     </div>
     {confirmDialog}

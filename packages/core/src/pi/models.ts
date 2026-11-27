@@ -7,7 +7,7 @@ import { streamSimple as streamCompatible } from '@earendil-works/pi-ai/api/open
 import type { Model } from '@earendil-works/pi-ai'
 import { googleGeminiEndpoint, googleGeminiModelId, chatTemplateThinkingParams, isThinkingControlForProvider, presetChatTemplateThinking, vertexEndpoint, type ModelSettings, type ThinkingLevel } from '../contracts/model'
 import type { ExecuteInput } from './execute'
-import { chatGptEndpoint, chatGptModel, googleGeminiModel, googleVertexModel, resolveThinkingCatalog, type ResolvedThinking } from './model-catalog'
+import { chatGptEndpoint, chatGptModel, googleGeminiModel, googleVertexModel, opencodeGo, opencodeGoModel, resolveThinkingCatalog, type ResolvedThinking } from './model-catalog'
 export { modelOutputLimits, resolveAutomaticThinkingCapability, resolveContextWindow, resolveThinkingCapability } from './model-catalog'
 
 const anthropic = getBuiltinModels('anthropic')
@@ -27,9 +27,10 @@ function checkThinking(settings: ModelSettings, resolved: ResolvedThinking, maxi
       ? `模型 ${provider.modelId} 不支持关闭思考，请选择其支持的思考强度或跟随服务端默认`
       : `模型 ${provider.modelId} 不支持当前所选思考强度，请调整为支持的档位或跟随服务端默认`
   }
-  if (provider.kind === 'anthropic' && thinkingLevel !== 'off') {
+  if ((resolved.info.protocol === 'anthropic-budget' || resolved.info.protocol === 'anthropic-adaptive') && thinkingLevel !== 'off') {
     if (temperature !== null) return `模型 ${provider.modelId} 开启思考时不支持设置 Temperature，请先清空 Temperature 或关闭思考`
-    if (resolved.info.protocol === 'anthropic-budget' && (maximum ?? maxTokens ?? 0) < 2048) {
+    const budgetCeiling = provider.kind === 'opencode-go' ? maxTokens : maximum ?? maxTokens
+    if (resolved.info.protocol === 'anthropic-budget' && (budgetCeiling ?? 0) < 2048) {
       return `模型 ${provider.modelId} 开启预算制思考需要至少 2048 的输出上限，请调大最大输出 Token`
     }
   }
@@ -104,10 +105,12 @@ export function resolveChatModel(settings: ModelSettings): Pick<ExecuteInput, 'm
       ...(thinkingLevel && thinkingLevel !== 'off' ? { reasoning: thinkingLevel } : {}) }
   }
   if (maxTokens === null) throw new Error('请填写最大输出 Token')
-  const maximum = capabilities?.maxOutputTokens ?? known?.maxTokens ?? gemini?.maxTokens ?? vertexModel?.maxTokens
+  const go = provider.kind === 'opencode-go' ? opencodeGoModel(provider.modelId) : undefined
+  const goAnthropic = go?.api === 'anthropic-messages' ? go as Model<'anthropic-messages'> : undefined
+  const maximum = capabilities?.maxOutputTokens ?? go?.maxTokens ?? known?.maxTokens ?? gemini?.maxTokens ?? vertexModel?.maxTokens
   if (maximum !== undefined && maxTokens > maximum) throw new Error(`模型 ${provider.modelId} 的最大输出为 ${maximum} Token，请调整最大输出或模型能力配置`)
-  const minimumTemperature = provider.kind === 'anthropic' ? Math.max(0, capabilities?.temperatureMin ?? 0) : capabilities?.temperatureMin
-  const maximumTemperature = provider.kind === 'anthropic' ? Math.min(1, capabilities?.temperatureMax ?? 1) : capabilities?.temperatureMax
+  const minimumTemperature = provider.kind === 'anthropic' || goAnthropic ? Math.max(0, capabilities?.temperatureMin ?? 0) : capabilities?.temperatureMin
+  const maximumTemperature = provider.kind === 'anthropic' || goAnthropic ? Math.min(1, capabilities?.temperatureMax ?? 1) : capabilities?.temperatureMax
   if (temperature !== null && ((minimumTemperature !== undefined && temperature < minimumTemperature) || (maximumTemperature !== undefined && temperature > maximumTemperature))) {
     throw new Error(`模型 ${provider.modelId} 的 Temperature 超出支持范围，请调整参数或留空使用供应商默认`)
   }
@@ -116,6 +119,19 @@ export function resolveChatModel(settings: ModelSettings): Pick<ExecuteInput, 'm
   if (issue) throw new Error(issue)
   const activeThinking = thinkingLevel !== undefined
   const reasoning = thinkingLevel && thinkingLevel !== 'off' ? thinkingLevel : undefined
+  if (provider.kind === 'opencode-go') {
+    if (!go) throw new Error(`OpenCode Go 内置目录中没有模型 ${provider.modelId}，请从目录选择模型`)
+    if (goAnthropic?.compat?.supportsTemperature === false && temperature !== null) throw new Error(`模型 ${go.id} 不支持设置 Temperature，请留空`)
+    if (go.api === 'openai-responses' && maxTokens < 16) throw new Error('OpenAI Responses 的最大输出 Token 不能小于 16')
+    const model: typeof go = {
+      ...go, reasoning: activeThinking, contextWindow: capabilities?.contextWindow ?? go.contextWindow,
+      maxTokens,
+      ...(activeThinking && resolvedThinking.thinkingLevelMap ? { thinkingLevelMap: resolvedThinking.thinkingLevelMap } : {}),
+      ...(goAnthropic && !activeThinking ? { compat: { ...goAnthropic.compat, supportsMidConvoEffort: false } } : {}),
+    }
+    return { model, streamFn: (_m, context, options) => opencodeGo.streamSimple(model, context,
+      model.api === 'google-generative-ai' ? googleStreamOptions(model, options) : options), ...(reasoning ? { reasoning } : {}) }
+  }
   // 兼容接口按显式窗口限制输出。Gemini 的目录输入窗口与输出额度独立，不用前者缩减后者。
   const capacity = { contextWindow: capabilities?.contextWindow ?? known?.contextWindow ?? 0, maxTokens: maximum ?? maxTokens }
   const common = { id: provider.modelId, name: provider.modelId, reasoning: false, input: ['text'] as ['text'], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }

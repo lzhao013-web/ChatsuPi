@@ -27,6 +27,7 @@ export const googleGeminiModelId = z.string().trim().max(200).regex(/^[a-zA-Z0-9
 
 export const providerSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('anthropic'), modelId: z.string().trim().min(1).max(200) }).strict(),
+  z.object({ kind: z.literal('opencode-go'), modelId: z.string().trim().min(1).max(200) }).strict(),
   z.object({ kind: z.literal('chatgpt-subscription'), modelId: z.string().trim().min(1).max(200) }).strict(),
   z.object({ kind: z.literal('google-gemini'), modelId: googleGeminiModelId }).strict(),
   z.object({ kind: z.literal('google-vertex'), modelId: googleGeminiModelId, vertex: vertexConnectionSchema }).strict(),
@@ -139,6 +140,7 @@ export const unknownModelOutputTokens = 32_768
 export interface ModelOutputLimits {
   anthropic: Readonly<Partial<Record<string, number>>>
   googleGemini: Readonly<Partial<Record<string, number>>>
+  opencodeGo: Readonly<Partial<Record<string, number>>>
   googleVertex: Readonly<Partial<Record<string, number>>>
   compatible: Readonly<Partial<Record<string, Readonly<Partial<Record<string, number>>>>>>
 }
@@ -151,6 +153,7 @@ export function modelOutputLimit(limits: ModelOutputLimits, provider: ProviderSe
   let entries: Readonly<Partial<Record<string, number>>> | undefined
   if (provider.kind === 'anthropic') entries = limits.anthropic
   else if (provider.kind === 'google-gemini') entries = limits.googleGemini
+  else if (provider.kind === 'opencode-go') entries = limits.opencodeGo
   else if (provider.kind === 'google-vertex') entries = limits.googleVertex
   else if (provider.kind === 'openai-compatible') {
     const endpoint = modelOutputEndpoint(provider.baseUrl)
@@ -163,7 +166,7 @@ export const isKeyless = (provider: ProviderSettings): boolean => provider.kind 
 export const usesVertexAdc = (provider: ProviderSettings): boolean => provider.kind === 'google-vertex' && provider.vertex.mode === 'adc'
 export function thinkingControlsForProvider(kind: ProviderSettings['kind']): readonly ThinkingControl[] {
   if (kind === 'anthropic') return anthropicThinkingControls
-  if (kind === 'google-gemini' || kind === 'google-vertex' || kind === 'chatgpt-subscription') return ['none']
+  if (kind === 'google-gemini' || kind === 'google-vertex' || kind === 'chatgpt-subscription' || kind === 'opencode-go') return ['none']
   return compatibleThinkingControls
 }
 export function isThinkingControlForProvider(control: ThinkingControl, kind: ProviderSettings['kind']): boolean {

@@ -21,7 +21,7 @@ export interface ModelFailureDiagnostic {
 }
 export interface ExecuteInput {
   messages: readonly Message[]; model: Model<Api>; signal: AbortSignal
-  options: Pick<SimpleStreamOptions, 'apiKey' | 'temperature' | 'maxTokens' | 'reasoning' | 'onPayload' | 'onProviderStreamEvent' | 'headers' | 'fetch'>
+  options: Pick<SimpleStreamOptions, 'sessionId' | 'apiKey' | 'temperature' | 'maxTokens' | 'reasoning' | 'onPayload' | 'onProviderStreamEvent' | 'headers' | 'fetch'>
   streamFn: StreamFn; onText: (text: string) => void
   outputCarrier?: { tool: ToolInfo; onResponse: (response: OutputCarrierResponse) => void }
   budget?: RunBudget

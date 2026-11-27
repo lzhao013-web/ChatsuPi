@@ -1,3 +1,4 @@
+import { opencodeGoProvider } from '@earendil-works/pi-ai/providers/opencode-go'
 import { getBuiltinModels, getBuiltinProviders } from '@earendil-works/pi-ai/providers/all'
 import { getSupportedThinkingLevels, type AnthropicMessagesCompat, type Api, type Model, type OpenAICompletionsCompat, type ThinkingLevelMap } from '@earendil-works/pi-ai'
 import {
@@ -25,6 +26,8 @@ const allLevelMap: ThinkingLevelMap = {
 const effortOnlyMap: ThinkingLevelMap = {
   minimal: 'minimal', low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max',
 }
+export const opencodeGo = opencodeGoProvider()
+export const opencodeGoModel = (id: string) => opencodeGo.getModels().find((model) => model.id === id)
 const models = getBuiltinProviders().flatMap(getBuiltinModels)
 export const chatGptEndpoint = 'https://api.openai.com/v1'
 const chatGptModels = getBuiltinModels('openai').filter((model): model is Model<'openai-responses'> => model.api === 'openai-responses')
@@ -71,7 +74,8 @@ function collectOutputLimits(): ModelOutputLimits {
   for (const model of geminiModels) record(googleGemini, model)
   const googleVertex = new Map<string, number | null>()
   for (const model of vertexModels) record(googleVertex, model)
-  return { anthropic: known(anthropic), googleGemini: known(googleGemini), googleVertex: known(googleVertex), compatible: Object.fromEntries([...compatible].map(([endpoint, entries]) => [endpoint, known(entries)])) }
+  const opencodeGoLimits = Object.fromEntries(opencodeGo.getModels().map(({ id, maxTokens }) => [id, maxTokens]))
+  return { opencodeGo: opencodeGoLimits, anthropic: known(anthropic), googleGemini: known(googleGemini), googleVertex: known(googleVertex), compatible: Object.fromEntries([...compatible].map(([endpoint, entries]) => [endpoint, known(entries)])) }
 }
 
 export const modelOutputLimits = collectOutputLimits()
@@ -89,6 +93,7 @@ const endpoints = [...providersByAddress].filter(([address]) => URL.canParse(add
 const path = (url: URL) => url.pathname.replace(/\/+$/, '')
 
 function endpointProviders(provider: ProviderSettings): Set<string> {
+  if (provider.kind === 'opencode-go') return new Set(['opencode-go'])
   if (provider.kind === 'anthropic') return new Set(['anthropic'])
   if (provider.kind === 'google-gemini') return new Set(['google'])
   if (provider.kind === 'google-vertex') return new Set(['google-vertex'])
@@ -238,6 +243,16 @@ function fromCompatibleCatalog(entry: Model<Api>): ResolvedThinking {
   }
 }
 
+function fromGoogleCatalog(known: Model<Api> | undefined): ResolvedThinking {
+  if (!known?.reasoning) return { info: { supported: false, mode: 'none', levels: [], protocol: 'none', source: known ? 'pi-endpoint' : 'custom' } }
+  const levels = getSupportedThinkingLevels(known).filter((level) => {
+    // 原生适配器只支持到 high。Gemini 2.5 Pro 不允许将预算设为零。
+    if (level === 'xhigh' || level === 'max') return false
+    return level !== 'off' || !known.id.startsWith('gemini-2.5-pro')
+  })
+  return { info: { supported: levels.length > 0, mode: levels.length ? 'levels' : 'none', levels, protocol: 'google-gemini', source: 'pi-endpoint' } }
+}
+
 export function resolveThinkingCatalog(settings: Pick<ModelSettings, 'provider' | 'capabilities'>): ResolvedThinking {
   if (settings.capabilities?.thinkingControl !== undefined) return resolveManualThinking(settings.capabilities.thinkingControl)
   if (settings.provider.kind === 'chatgpt-subscription') {
@@ -245,16 +260,14 @@ export function resolveThinkingCatalog(settings: Pick<ModelSettings, 'provider' 
     const levels = model?.reasoning ? getSupportedThinkingLevels(model) : []
     return { info: { supported: levels.length > 0, mode: levels.length ? 'levels' : 'none', levels, protocol: 'openai', source: model ? 'pi-endpoint' : 'custom' } }
   }
-  if (settings.provider.kind === 'google-gemini' || settings.provider.kind === 'google-vertex') {
-    const known = settings.provider.kind === 'google-vertex' ? googleVertexModel(settings.provider.modelId) : googleGeminiModel(settings.provider.modelId)
-    if (!known?.reasoning) return { info: { supported: false, mode: 'none', levels: [], protocol: 'none', source: known ? 'pi-endpoint' : 'custom' } }
-    const levels = getSupportedThinkingLevels(known).filter((level) => {
-      // 原生适配器只支持到 high。Gemini 2.5 Pro 不允许将预算设为零。
-      if (level === 'xhigh' || level === 'max') return false
-      return level !== 'off' || !known.id.startsWith('gemini-2.5-pro')
-    })
-    return { info: { supported: levels.length > 0, mode: levels.length ? 'levels' : 'none', levels, protocol: 'google-gemini', source: 'pi-endpoint' } }
+  if (settings.provider.kind === 'opencode-go') {
+    const go = opencodeGoModel(settings.provider.modelId)
+    if (go?.api === 'google-generative-ai') return fromGoogleCatalog(go)
+    if (!go) return { info: { supported: false, mode: 'none', levels: [], protocol: 'none', source: 'custom' } }
+    return go.api === 'anthropic-messages' ? fromAnthropicCatalog(go as Model<'anthropic-messages'>) : fromCompatibleCatalog(go)
   }
+  if (settings.provider.kind === 'google-gemini') return fromGoogleCatalog(googleGeminiModel(settings.provider.modelId))
+  if (settings.provider.kind === 'google-vertex') return fromGoogleCatalog(googleVertexModel(settings.provider.modelId))
   const providers = endpointProviders(settings.provider)
   if (settings.provider.kind === 'anthropic') {
     const known = (byId.get(settings.provider.modelId) ?? []).find((model): model is Model<'anthropic-messages'> => model.provider === 'anthropic' && model.api === 'anthropic-messages')

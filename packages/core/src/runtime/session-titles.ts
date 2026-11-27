@@ -22,7 +22,7 @@ function titleModelSettings(model: ModelSettings): ModelSettings {
   return {
     ...base,
     ...(lowest ? { thinkingLevel: lowest } : {}),
-    ...(model.provider.kind === 'anthropic' ? { temperature: null } : {}),
+    ...(capability.protocol === 'anthropic-budget' || capability.protocol === 'anthropic-adaptive' ? { temperature: null } : {}),
     maxTokens: limit(cap),
   }
 }
@@ -101,7 +101,7 @@ export class SessionTitles {
     try {
       const { model, connection } = resolveSessionSettings(this.store.configs.global(), session.settings)
       const adjusted = titleModelSettings(model)
-      const prepared = this.prepare(adjusted, connection)
+      const prepared = this.prepare(adjusted, connection, session.id)
       return { ...prepared, options: { ...prepared.options, maxTokens: adjusted.maxTokens ?? undefined } }
     } catch { throw new TitleGenerationError('无法使用当前模型生成标题，请检查模型连接和凭据。') }
   }

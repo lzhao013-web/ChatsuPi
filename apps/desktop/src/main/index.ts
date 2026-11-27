@@ -128,7 +128,7 @@ async function bootstrap(): Promise<void> {
     registry, presets: [assistantPreset, rpPreset], configs: store.configs, catalog,
     searchCredentials: { has: (provider) => credentials.hasSearch(provider), save: (provider, key) => credentials.saveSearch(provider, key) },
     credentials, validateModel: (settings) => { resolveProvider(settings) },
-    prepare: (settings, connection) => {
+    prepare: (settings, connection, sessionId) => {
       const { model, streamFn, reasoning } = resolveProvider(settings)
       const transport = connection.proxyUrl ? modelProxyFetch(connection.proxyUrl) : undefined
       if (connection.kind === 'chatgpt-subscription') {
@@ -154,6 +154,7 @@ async function bootstrap(): Promise<void> {
         model, streamFn,
         onFailure: (diagnostic) => logModelFailure(settings.provider, diagnostic, !!connection.proxyUrl),
         options: {
+          ...(connection.kind === 'opencode-go' ? { sessionId } : {}),
           ...credentials.requestOptions(settings.provider, connection.id), maxTokens: settings.maxTokens ?? undefined,
           ...(transport ? { fetch: transport } : {}),
           ...(settings.temperature === null ? {} : { temperature: settings.temperature }),
@@ -227,7 +228,7 @@ async function bootstrap(): Promise<void> {
     const id = connectionModelsSchema.parse(input)
     const connection = store.configs.global().connections.find((item) => item.id === id)
     if (!connection) throw new Error('全局连接不存在，请先保存连接')
-    if (connection.kind === 'google-vertex' || connection.kind === 'chatgpt-subscription') return listConnectionModels(connection, {})
+    if (connection.kind === 'google-vertex' || connection.kind === 'chatgpt-subscription' || connection.kind === 'opencode-go') return listConnectionModels(connection, {})
     const auth = credentials.requestOptions(connectionProvider(connection, 'models'), id)
     return listConnectionModels(connection, {
       ...auth, ...(connection.proxyUrl ? { fetch: modelProxyFetch(connection.proxyUrl) } : {}),
