@@ -3,14 +3,11 @@ import Markdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkBreaks from 'remark-breaks'
 import { externalHttpUrl } from '../../../shared/external-url'
-import { replyFontColorPlugins } from './reply-font-color'
+import { replyFontColorPlugins } from '../../../shared/reply-font-color'
+import { findDialogueSpans, type DialogueSpan as Span } from '../../../shared/dialogue'
 
 const plugins = [remarkGfm, remarkBreaks]
-const openToClose: Record<string, string> = { '"': '"', '“': '”', '「': '」', '『': '』' }
-const literalTagWithAttributes = /<[a-z][\w-]*(?=\s)(?:[^"'<>]|"[^"]*"|'[^']*')*>/gi
 const opaqueTags = new Set(['code', 'pre', 'a'])
-
-type Span = { start: number; end: number }
 
 function isBreak(node: ReactNode): boolean {
   return isValidElement(node) && node.type === 'br'
@@ -35,44 +32,6 @@ function collectSegmentText(nodes: ReactNode[]): string {
   }
   for (const node of nodes) walk(node)
   return out
-}
-
-/** 计算单行对白区间，流式末尾允许引号尚未闭合。 */
-function findDialogueSpans(text: string, allowUnclosed: boolean): Span[] {
-  // Markdown 中按原文显示的标签也会出现在文本里。用等长空格屏蔽属性引号，不改变渲染偏移。
-  text = text.replace(literalTagWithAttributes, (tag) => tag.replaceAll('"', ' '))
-  const spans: Span[] = []
-  let i = 0
-  while (i < text.length) {
-    const closeChar = openToClose[text[i]]
-    if (!closeChar) { i++; continue }
-    const start = i
-    // 不同类型的弯引号和角引号可嵌套。对白内的半角双引号也可能是英寸符号，不另开一层。
-    const stack = [closeChar]
-    let j = i + 1
-    let closedAt = -1
-    while (j < text.length) {
-      const ch = text[j]
-      if (ch === '\n') break
-      if (ch === stack[stack.length - 1]) {
-        stack.pop()
-        if (stack.length === 0) { closedAt = j; break }
-      } else if (ch !== '"' && openToClose[ch] && openToClose[ch] !== stack[stack.length - 1]) {
-        stack.push(openToClose[ch])
-      }
-      j++
-    }
-    if (closedAt !== -1) {
-      if (closedAt > start + 1) spans.push({ start, end: closedAt + 1 })
-      i = closedAt + 1
-    } else if (allowUnclosed && j === text.length && text.length > start + 1) {
-      spans.push({ start, end: text.length })
-      break
-    } else {
-      i++
-    }
-  }
-  return spans
 }
 
 function spanContains(spans: Span[], start: number, end: number): boolean {
