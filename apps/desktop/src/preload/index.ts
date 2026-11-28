@@ -52,7 +52,10 @@ const chat: ChatApi = {
 contextBridge.exposeInMainWorld('chatsupiChat', chat)
 const drawing: import('@chatsupi/core/illustration').IllustrationApi = {
   cancel: id => invoke(drawingChannels.cancel, id),
-  draft: (target, hint, modelProfileId) => invoke(drawingChannels.draft, target, hint, modelProfileId), draw: (target, request) => invoke(drawingChannels.draw, target, request), saveKey: (service, key) => invoke(drawingChannels.saveKey, service, key),
+  draftSources: (target) => invoke(drawingChannels.draftSources, target),
+  draft: (target, input, modelProfileId) => invoke(drawingChannels.draft, target, input, modelProfileId),
+  draw: (target, request) => invoke(drawingChannels.draw, target, request),
+  saveKey: (service, key) => invoke(drawingChannels.saveKey, service, key),
 }
 contextBridge.exposeInMainWorld('drawing', drawing)
 const images: ImageAssetApi = { importImage: (bytes) => invoke(imageChannels.import, bytes) }

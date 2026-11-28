@@ -1,3 +1,5 @@
+import { nativeImage } from 'electron'
+import type { ImageContent } from '@earendil-works/pi-ai'
 import type { IllustrationStore } from '@chatsupi/core/illustration-store'
 import type { ChatService } from '@chatsupi/core/chat'
 import { illustrationConfig, imageServices, selectedPreset, type Drawing, type ImagePreset, type ImageTarget, type Illustration } from '@chatsupi/core/illustration'
@@ -27,6 +29,15 @@ export class DrawingService {
   async tool(p: ImagePreset, d: Drawing, sessionId: string, callId: string, signal: AbortSignal) {
     const owner = this.store.runningCall(sessionId, callId)
     await this.draw(p, d, sessionId, { ...owner, source: 'tool', greetingIndex: 0 }, AbortSignal.any([signal, AbortSignal.timeout(300_000)]))
+  }
+  draftReferenceImage(id: string): ImageContent {
+    this.assets.assertExists(id)
+    const image = nativeImage.createFromBuffer(this.assets.read(id))
+    if (image.isEmpty()) throw new Error('拟写参考图无法解码，请重新导入图片。')
+    const { width, height } = image.getSize()
+    const scale = 768 / Math.max(width, height)
+    const preview = scale < 1 ? image.resize({ width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)), quality: 'best' }) : image
+    return { type: 'image', mimeType: 'image/png', data: preview.toPNG().toString('base64') }
   }
   async draw(p: ImagePreset, d: Drawing, sessionId: string, owner: Owner, signal: AbortSignal) {
     let size = 0

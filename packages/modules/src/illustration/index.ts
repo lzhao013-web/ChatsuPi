@@ -42,10 +42,12 @@ export function illustration(draw: DrawTool): ModuleDefinition<IllustrationConfi
         await draw(preset, d, scope.sessionId, id, signal)
         return { content: [{ type: 'text' as const, text: '插画已生成并保存在当前会话。' }], details: undefined }
       }
+      // 拟写提示词只影响手动拟写，不应使已授予的角色绘图权限失效。
+      const toolPreset = preset && { ...preset, draftPrompt: undefined }
       return [{ toolId: 'draw', approvalText: {
         fields: input => { const d = prepare(input); const fields: Record<string,string> = { '提示词': d.prompt }; if (negativeSupported) fields['负面提示词'] = d.negative; return fields },
         execute: (id, input, fields, signal) => execute(id, drawingSchema.parse({ ...prepare(input), prompt: fields['提示词'], negative: fields['负面提示词'] ?? '' }), signal),
-      }, issue, scopeIdentity: JSON.stringify([preset, sources]), scope: async input => { const d = prepare(input); return `${target}，可能产生费用。参考图：${d.references.map(id => sources.find(s => s.id === id)!.name).join('、') || '无'}。请求标识：${createHash('sha256').update(JSON.stringify(d)).digest('hex')}` },
+      }, issue, scopeIdentity: JSON.stringify([toolPreset, sources]), scope: async input => { const d = prepare(input); return `${target}，可能产生费用。参考图：${d.references.map(id => sources.find(s => s.id === id)!.name).join('、') || '无'}。请求标识：${createHash('sha256').update(JSON.stringify(d)).digest('hex')}` },
         sessionGrant: { scope: '使用此绘图配置和实体素材', notice: '允许角色在本会话按需发送绘图描述和所选素材，可能产生费用。', exactLabel: '记住相同绘图请求' },
         tool: { name: 'generate_image', label: '生成插画', parameters: z.toJSONSchema(parameters), description: `根据本轮对话拟写 scene 并画一张图。常驻词自动加入。extras 可选编号：${JSON.stringify(config.extras.map((text, i) => [i, text]))}。${limits?.maxRefs ? `可选 ${referenceRange(limits)}参考图，references 按顺序填写素材 ID：${JSON.stringify(sources)}。在 scene 中说明各图用途。` : '不接受参考图。'}`, execute: (callId, input, signal) => execute(callId, prepare(input), signal!) } }]
     },

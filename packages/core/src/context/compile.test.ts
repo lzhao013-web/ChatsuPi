@@ -5,6 +5,8 @@ import { chatCommandSchema, type CustomEntry, type Entity, type HistoryPosition,
 import { ModuleRegistry } from '../modules/registry'
 import { compileContext, entriesFor, previewContext } from './compile'
 import { updateContext } from './edit'
+import { sceneDraftSources } from './scene-draft'
+import { sceneDraftLineLimit, sceneDraftSchema, sceneDraftTargetLimit } from '../contracts/illustration'
 import { describeInput, estimateInput } from './input-preview'
 import { assistant } from '../../test-fixtures/pi'
 import type { ToolGroup, ToolInfo } from '../contracts/chat'
@@ -39,6 +41,39 @@ function setup() {
   return { entity, session, registry, addMessage, addCustom, addModule, compile, target }
 }
 const texts = (compiled: ReturnType<typeof compileContext>) => compiled.messages.map((message) => message.content.startsWith('[历史内注入：') ? message.content.split('\n')[1] : message.content)
+
+describe('插画拟写素材', () => {
+  it('长消息只保留有界的末尾，注入项和排除项不进入拟写素材', () => {
+    const { addMessage, addModule, addCustom, compile, session } = setup()
+    addMessage('更早的剧情')
+    addMessage('已排除', 'assistant', false)
+    addCustom('自定义注入')
+    addModule('角色设定')
+    const system = addMessage('系统区消息')
+    session.context.entries.find(entry => entry.source.kind === 'message' && entry.source.messageId === system)!.mode = { kind: 'system' }
+    for (let i = 1; i <= 5; i++) addMessage(`近期 ${i}`)
+    addMessage('早先的长文本'.repeat(160) + '末尾的道具', 'assistant')
+    addMessage('前序动作'.repeat(1000) + '走上月台', 'assistant')
+    const input = sceneDraftSources(session, compile())
+    expect(input.earlier.map(({ content }) => content)).toEqual(['更早的剧情'])
+    expect(input.recent).toHaveLength(6)
+    expect(input.recent.at(-1)!.content).toHaveLength(sceneDraftLineLimit)
+    expect(input.recent.at(-1)!.content).toMatch(/^［前文已截短］[\s\S]+末尾的道具$/u)
+    expect(input.target!.content).toHaveLength(sceneDraftTargetLimit)
+    expect(input.target!.content).toMatch(/^［前文已截短］[\s\S]+走上月台$/u)
+    expect(sceneDraftSchema.safeParse({ target: input.target, context: input.recent, material: '', hint: '', references: [], sendReferenceImages: false }).success).toBe(true)
+  })
+
+  it('目标被排除时不把其他消息当成目标，不接受全空请求', () => {
+    const { addMessage, compile, session } = setup()
+    addMessage('前一条')
+    addMessage('不发这条', 'assistant', false)
+    expect(sceneDraftSources(session, compile())).toEqual({ target: null, recent: [{ role: 'user', content: '前一条' }], earlier: [] })
+    const request = { target: null, context: [], material: ' ', hint: '', references: [{ id: randomUUID(), name: '角色立绘' }] }
+    expect(sceneDraftSchema.safeParse({ ...request, sendReferenceImages: false }).success).toBe(false)
+    expect(sceneDraftSchema.safeParse({ ...request, sendReferenceImages: true }).success).toBe(true)
+  })
+})
 
 describe('宏编译与会话隔离', () => {
   it('按最终上下文顺序展开，变量赋值不输出正文，预览不写回会话', () => {

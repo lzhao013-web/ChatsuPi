@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ChevronRight } from 'lucide-react'
-import { imageRatio, imageServices, type ImagePreset } from '@chatsupi/core/illustration'
+import { imageRatio, imageServices, sceneDraftPromptLimit, type ImagePreset } from '@chatsupi/core/illustration'
 import { Button } from '../../components/ui/button'
 import { Dialog } from '../../components/ui/dialog'
 import { ResourceAdd, ResourceEditor, ResourceItem, ResourceRemove, SettingsSection } from '../../components/ui/settings'
@@ -47,6 +47,12 @@ export function ImagePresetSettings({ config, change, act, markDirty }: ModuleSe
             <label>API 格式工作流<textarea rows={7} value={preset.workflow} onChange={e => save({ ...preset, workflow: e.target.value })} /></label>
             <p className="hint">从 ComfyUI 导出 API 格式 JSON。用 %prompt% 替换正向文本，可选 %negative%、%seed%。LoadImage 的图片名可替换为 %ref1%、%ref2% 等，使用时须按顺序选足参考图。要支持可变张数，可在节点的可选 IMAGE 输入写 %image1?%、%image2?% 等。</p>
           </> : <label>模型 ID<input value={preset.model} onChange={e => save({ ...preset, model: e.target.value })} /></label>}
+        </SettingsSection>
+        <SettingsSection title="画面描述拟写">
+          <label>拟写提示词<textarea rows={4} value={preset.draftPrompt ?? ''} maxLength={sceneDraftPromptLimit}
+            onChange={e => save({ ...preset, draftPrompt: e.target.value || undefined })}
+            placeholder="例如：用英文描述成图，交代主体、动作、镜头和光线。" /></label>
+          <p className="hint">仅在使用此预设拟写画面描述时生效。填写后追加到内置拟写指令，留空只用内置指令。不会作为常驻提示词发送给绘图服务。</p>
         </SettingsSection>
         {preset.service !== 'comfy' && <SettingsSection title={`${imageServices[preset.service]} 服务凭据`} action={<span className="settings-tag">独立保存</span>}>
           <label>{imageServices[preset.service]} API Key<input type="password" autoComplete="off" value={key} placeholder="输入新 Key，不回显已保存凭据" onChange={e => updateKey(e.target.value)} /></label>
