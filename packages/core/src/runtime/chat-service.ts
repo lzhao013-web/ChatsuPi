@@ -23,6 +23,7 @@ import { instantiatePreset } from '../modules/presets'
 import { PresetStore } from '../storage/preset-store'
 import { IllustrationStore } from '../storage/illustrations'
 import { ChatStore } from '../storage/chat-store'
+import { SpeechStore } from '../storage/speech'
 import { appendMessage, RunService, type PrepareModel } from './runs'
 import { canRetry, continuationTarget, replacementTarget, resolveOperation } from './operations'
 import { initializeMessages } from './initialize'
@@ -617,6 +618,7 @@ export class ChatService {
         this.store.transaction(() => {
           for (const [bookId, entries] of plan.nextEntries) this.memory.restore(bookId, entries)
           this.tools.excludeForMessage(session.id, command.messageId)
+          new SpeechStore(this.store.db).removeMessage(session.id, command.messageId)
           session.messages = session.messages.filter((message) => message.id !== command.messageId)
           session.context.entries = session.context.entries.filter((entry) => entry.source.kind !== 'message' || entry.source.messageId !== command.messageId)
           this.store.saveSession(session)

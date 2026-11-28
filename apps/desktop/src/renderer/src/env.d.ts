@@ -6,6 +6,7 @@ declare global {
   interface Window {
     drawing: import('@chatsupi/core/illustration').IllustrationApi
     chatsupi: DesktopApi
+    chatsupiSpeech: import('@chatsupi/core/speech').SpeechApi
     chatsupiChat: ChatApi
     chatsupiImages: ImageAssetApi
     queryLocalFonts?: () => Promise<{ family: string }[]>

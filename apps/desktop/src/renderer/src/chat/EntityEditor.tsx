@@ -20,7 +20,7 @@ type View = ModuleEditorTab | 'catalog' | 'save-preset'
 export function EntityEditor({ entity, state, save, close }: {
   entity: Entity; state: ChatState; save: (command: ChatCommand) => Promise<void>; close: () => void
 }) {
-  const [manageBooks, setManageBooks] = useState(false)
+  const [manage, setManage] = useState<'module:world-books' | 'module:character-speech' | null>(null)
   const [view, setView] = useState<View>('modules')
   const [selectedId, setSelectedId] = useState<string | null>(entity.instances[0]?.instanceId ?? null)
   const [name, setName] = useState(entity.name)
@@ -150,7 +150,7 @@ export function EntityEditor({ entity, state, save, close }: {
     finally { setBusy(false) }
   }
 
-  if (manageBooks) return <GlobalSettings state={state} save={save} initialPage="module:world-books" close={() => setManageBooks(false)} />
+  if (manage) return <GlobalSettings state={state} save={save} initialPage={manage} close={() => setManage(null)} />
 
   const title = view === 'catalog' ? '添加模块'
     : view === 'save-preset' ? `另存为预设：${entity.name}`
@@ -171,7 +171,7 @@ export function EntityEditor({ entity, state, save, close }: {
         </div>}
         <div className="module-editor-main" role="tabpanel" id={`${editorId}-modules`} aria-labelledby={`${editorId}-modules-tab`} hidden={view !== 'modules'}>
           <ModuleAssembly items={instances} installedIds={entity.instances.map((instance) => instance.instanceId)} identity={(item) => item.instanceId} modules={state.modules} selectedId={selectedId} select={setSelectedId}
-            change={setInstances} openCatalog={openCatalog} books={state.global.worldBooks} manageBooks={() => setManageBooks(true)}
+            change={setInstances} openCatalog={openCatalog} books={state.global.worldBooks} manageBooks={() => setManage('module:world-books')} manageVoices={() => setManage('module:character-speech')}
             persona={state.global.personas.find((item) => item.id === state.global.defaultUserPersonaId)} mode="entity" />
         </div>
         {view === 'catalog' && <ModulePicker items={instances} modules={state.modules} hideExperimentalModules={state.global.hideExperimentalModules} add={addModule} />}

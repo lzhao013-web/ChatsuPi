@@ -1,7 +1,9 @@
 import { Fragment, useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { ArrowDown, ArrowUp, BookOpen, Check, ChevronRight, Copy, CornerDownRight, Ellipsis, Eye, EyeOff, FlaskConical, History, Layers3, Menu, PanelLeftClose, PanelLeftOpen, PanelsTopLeft, MessageSquarePlus, Pencil, Pin, Plus, RotateCcw, Search, Send, Settings, Settings2, Sparkles, Square, Trash2, UserRound, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, AudioLines, BookOpen, Check, ChevronRight, Copy, CornerDownRight, Ellipsis, Eye, EyeOff, FlaskConical, History, Layers3, Menu, PanelLeftClose, PanelLeftOpen, PanelsTopLeft, MessageSquarePlus, Pencil, Pin, Plus, RotateCcw, Search, Send, Settings, Settings2, Sparkles, Square, Trash2, UserRound, X } from 'lucide-react'
 import { initialGreetings, replyVersions, type ChatCommand, type ChatInputPreviewQuery, type RunIntent, type ContextItem, type CustomEntry, type Entity, type MessageEntry, type ModuleEntry, type ModuleInstance, type ModuleMode, type Session, type SessionSummary, type VariableBinding, type RunSummary } from '@chatsupi/core/chat-contracts'
 import { resolveReadingTypography } from '@chatsupi/core/appearance'
+import { activeSpeech, speechMessage, speechVersion, type SpeechTarget } from '@chatsupi/core/speech'
+import { SpeechAttachment, SpeechDialog, useReplySpeech } from './ReplySpeech'
 import { resolveReplyDisplayMode, withSessionThinkingOverride } from '@chatsupi/core/configuration'
 import type { SessionThinkingLevel } from '@chatsupi/core/model'
 import { Button } from '../components/ui/button'
@@ -36,6 +38,7 @@ import { MarkdownContent } from './MarkdownContent'
 import { RegexReply } from './RegexReply'
 import { activeDrawing, IllustrationDialog, Picture } from './IllustrationDialog'
 import { DrawingPresets } from './IllustrationFields'
+import { VoiceLibraryOptions } from './VoicePicker'
 import { MessageFooter } from './MessageFooter'
 import { EntityAvatar, imageUrl, useBackgroundTone } from './Appearance'
 import { EntitySidecard } from './EntitySidecard'
@@ -43,7 +46,7 @@ import { backgroundEffectStyle, formatDateDivider, localDateKey, resolveBackgrou
 import { paletteImageWash, paletteVariables } from '../../../shared/appearance-palette'
 import { conversationRows, runStatusNames as statusNames } from './transcript'
 
-type Editor = { kind: 'illustration'; messageId: string; sessionId: string } | { kind: 'input-preview'; intent: RunIntent } | { kind: 'create' } | { kind: 'presets' } | { kind: 'entity'; entity: Entity } | { kind: 'global'; initialPage?: SettingsPage; showModelConnection?: boolean } | { kind: 'session-settings' } | { kind: 'world-books'; sessionId: string } |
+type Editor = { kind: 'speech'; target: SpeechTarget } | { kind: 'illustration'; messageId: string; sessionId: string } | { kind: 'input-preview'; intent: RunIntent } | { kind: 'create' } | { kind: 'presets' } | { kind: 'entity'; entity: Entity } | { kind: 'global'; initialPage?: SettingsPage; showModelConnection?: boolean } | { kind: 'session-settings' } | { kind: 'world-books'; sessionId: string } |
   { kind: 'message'; session: Session; messageId: string | null } | { kind: 'entry'; session: Session; entry: ModuleEntry; item: ContextItem } | { kind: 'snapshots' } | { kind: 'tools' } | { kind: 'session-title'; session: SessionSummary } |
   { kind: 'custom'; session: Session; entry: CustomEntry | null; initialMode: ModuleMode } | { kind: 'include'; session: Session; instance: ModuleInstance } | { kind: 'variable'; session: Session; binding: VariableBinding } | { kind: 'delete'; target: DeleteTarget }
 
@@ -227,6 +230,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
   const follow = useRef(true)
   const composing = useRef(false)
   const session = state?.session ?? null
+  const replySpeech = useReplySpeech(session?.id, setError)
   const memoryNotice = session ? memoryNotices[session.id] ?? '' : ''
   const draft = session ? drafts[session.id] ?? '' : ''
   const hasDraft = !!draft.trim()
@@ -454,7 +458,14 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
       } as CSSProperties)
     : undefined
   const drawing = entity && session ? activeDrawing(entity, session) : undefined
-  return <DrawingPresets.Provider value={state.global.imagePresets ?? []}><div className={`workspace ${background ? 'has-background' : ''}`} data-bg-tone={background ? backgroundTone : undefined} style={workspaceStyle}>
+  const voice = entity && session ? activeSpeech(entity, session) : undefined
+  const speechDestination = state.global.speechService?.model ? state.global.speechService.baseUrl : undefined
+  async function removeSpeech(clipId: string, sessionId: string) {
+    if (!await ask({ title: '删除语音？', description: '只删除这段音频，消息和参考音频保留。', confirmLabel: '删除语音', cancelLabel: '取消', tone: 'danger' })) return
+    try { await window.chatsupiSpeech.remove(sessionId, clipId) }
+    catch (error) { setError(error instanceof Error ? error.message : '删除语音失败。') }
+  }
+  return <DrawingPresets.Provider value={state.global.imagePresets ?? []}><VoiceLibraryOptions.Provider value={state.global.voiceLibrary ?? []}><div className={`workspace ${background ? 'has-background' : ''}`} data-bg-tone={background ? backgroundTone : undefined} style={workspaceStyle}>
     <div className="workspace-body" style={imagePaletteStyle}>
       {activeDrawer === 'navigation' && <div className="drawer-backdrop navigation-backdrop" aria-hidden="true" onClick={() => closeDrawer('navigation')} />}
       {(activeDrawer === 'context' || activeDrawer === 'portrait') && <div className="drawer-backdrop context-backdrop" aria-hidden="true" onClick={() => closeDrawer(activeDrawer)} />}
@@ -607,6 +618,9 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
               const isInlineEditing = activeInlineEdit === message.id
               const isLatestReply = rowIndex === rows.length - 1 && message.author !== 'user' && !generating
               const copied = copiedMessageId === message.id
+              const voiceVersion = speechVersion(message)
+              const clip = replySpeech.clips.find((clip) => clip.messageId === id && clip.versionKey === voiceVersion)
+              const speechJob = replySpeech.jobs.find((job) => job.messageId === id && job.versionKey === voiceVersion)
               const shownAttempts = attempts.filter((run) => run.id === (generating ? active.runId : message.runId))
               const content = isInlineEditing
                 ? <InlineMessageEditor key={message.id} session={session} messageId={message.id} save={perform} close={() => closeInlineEdit(message.id)} />
@@ -623,6 +637,9 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
                 <article aria-label={authorLabel} data-testid="chat-message" data-message-id={message.id} data-reply-id={message.author === 'model' ? message.id : undefined} className={`message-card ${message.author === 'user' ? 'from-user' : 'from-assistant'} ${!entry.enabled ? 'is-excluded' : ''} ${isLatestReply ? 'is-latest-reply' : ''} ${isInlineEditing ? 'is-inline-editing' : ''}`}>
                 {message.author === 'user' && !isInlineEditing ? <div className="user-message-bubble" data-testid="user-message-bubble">{content}</div> : content}
                 {state.illustrations?.filter(p => p.messageId === id && p.runId === message.runId && p.greetingIndex === (message.author === 'initial' ? message.greetingIndex ?? 0 : 0)).map(p => <Picture key={p.id} picture={p} />)}
+                {(clip || speechJob) && <SpeechAttachment key={`${id}:${voiceVersion}`} {...{ clip }} job={speechJob}
+                  stale={clip?.sourceText !== message.text} sessionId={session.id} autoPlay={!!clip && replySpeech.playId === clip.id && !generating}
+                  consumed={replySpeech.consumed} remove={(clipId) => void removeSpeech(clipId, session.id)} report={setError} />}
                 {!isInlineEditing && <MessageFooter {...{ message, attempts, state, send, busy }}
                   primary={<>
                     <button type="button" disabled={!message.text} className="icon-button" data-copied={copied || undefined} aria-label="复制" title={copied ? '已复制正文' : message.author === 'model' && state.replyRegex.rules.some((rule) => rule.enabled && rule.target !== 'context') ? '复制消息原文' : '复制消息'} onClick={() => void copyMessage(message.id, message.text)}>{copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}</button>
@@ -632,6 +649,10 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
                     {state.generation.continue?.messageId === message.id && <button type="button" className="icon-button" aria-label="续写" title="续写末尾回复" disabled={busy || !!active || generationBlocked || !canSend} onClick={() => send({ type: 'continue', sessionId: session.id, version: session.version, messageId: message.id })}><CornerDownRight size={14} aria-hidden="true" /></button>}
                   </>}
                   menu={(activate, records) => <>
+                    {voice && entity && speechMessage(message) && <button type="button" disabled={generating || (speechJob !== undefined && speechJob.phase !== 'failed')}
+                      onClick={() => activate(() => setEditor({ kind: 'speech', target: { sessionId: session.id, messageId: id, instanceId: voice.instanceId,
+                        version: session.version, entityRevision: entity.revision, globalRevision: state.global.revision } }))}>
+                      <AudioLines size={14} aria-hidden="true" />{clip ? '重新生成语音' : '生成语音'}</button>}
                     {drawing && !state.moduleIssues[drawing.instanceId] && <button type="button" disabled={busy || !!active} onClick={() => activate(() => setEditor({ kind: 'illustration', messageId: id, sessionId: session.id }))}><Sparkles size={14} />画一张</button>}
                     <button type="button" disabled={busy || locked || index === 0 || lockedMessage(session.messages[index - 1]?.id)} onClick={() => activate(() => send({ type: 'message.move', sessionId: session.id, version: session.version, messageId: message.id, direction: 'up' }))}><ArrowUp size={14} aria-hidden="true" />上移消息</button>
                     <button type="button" disabled={busy || locked || index === session.messages.length - 1 || lockedMessage(session.messages[index + 1]?.id)} onClick={() => activate(() => send({ type: 'message.move', sessionId: session.id, version: session.version, messageId: message.id, direction: 'down' }))}><ArrowDown size={14} aria-hidden="true" />下移消息</button>
@@ -777,6 +798,9 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
       </main>
     </div>
     <span className="sr-only" role="status" aria-live="polite">{copiedMessageId ? '已复制消息正文' : ''}</span>
+    {editor?.kind === 'speech' && session?.id === editor.target.sessionId && <SpeechDialog target={editor.target} destination={speechDestination} config={state.global} settings={session.settings}
+      replacing={replySpeech.clips.some((clip) => clip.messageId === editor.target.messageId && session.messages.some((message) => message.id === clip.messageId && speechVersion(message) === clip.versionKey))}
+      close={() => setEditor(null)} />}
     {editor?.kind === 'illustration' && session?.id === editor.sessionId && drawing && entity && <IllustrationDialog messageId={editor.messageId} instance={drawing} entity={entity} state={state} close={() => setEditor(null)} refresh={refresh} />}
     {confirmDialog}
     {editor?.kind === 'delete' && <DeleteDialog target={editor.target} remove={remove} close={() => setEditor(null)} />}
@@ -802,5 +826,5 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
     }} />}
     {editor?.kind === 'tools' && session && <ToolsEditor state={state} send={send} busy={busy} close={() => setEditor(null)} openSessionSettings={() => setEditor({ kind: 'session-settings' })} openGlobalSettings={(initialPage) => setEditor({ kind: 'global', initialPage })} />}
     {editor?.kind === 'snapshots' && session && <RequestHistory key={session.id} sessionId={session.id} recent={state.runs} close={() => setEditor(null)} />}
-  </div></DrawingPresets.Provider>
+  </div></VoiceLibraryOptions.Provider></DrawingPresets.Provider>
 }

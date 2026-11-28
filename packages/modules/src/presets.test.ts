@@ -58,7 +58,7 @@ describe('全局预设模板', () => {
 describe('模块目录契约', () => {
   it('模块拥有唯一默认配置和可序列化表单描述，列表改动不改变注册内容', () => {
     const modules = registry(), first = modules.list()
-    expect(first).toHaveLength(9)
+    expect(first).toHaveLength(10)
     for (const item of first) {
       expect(Object.keys(item.defaultConfig).sort()).toEqual(item.fields.map((field) => field.key).sort())
       expect(JSON.parse(JSON.stringify(item))).toEqual(item)
@@ -69,7 +69,7 @@ describe('模块目录契约', () => {
   })
   it('全局设置由模块声明，独立于实体装配，目录返回独立副本', () => {
     const modules = registry(), descriptors = modules.list()
-    expect(descriptors.filter((item) => item.globalSettings).map((item) => item.moduleId)).toEqual(['world-books', 'user-persona', 'web-tools'])
+    expect(descriptors.filter((item) => item.globalSettings).map((item) => item.moduleId)).toEqual(['world-books', 'character-speech', 'user-persona', 'web-tools'])
     const persona = descriptors.find((item) => item.moduleId === 'user-persona')!
     const network = descriptors.find((item) => item.moduleId === 'web-tools')!
     expect(persona.globalSettings).toEqual({ editor: 'user-personas', label: '用户人设', description: '管理可供所有会话选择的人设，以及新会话的默认选择。', saveMode: 'global' })

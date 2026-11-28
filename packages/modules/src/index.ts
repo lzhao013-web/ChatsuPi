@@ -1,6 +1,7 @@
 import type { ModuleRegistry } from '@chatsupi/core/modules'
 import { illustration, type DrawTool } from './illustration'
 import { memory } from './memory'
+import { characterSpeech } from './character-speech'
 import { contextText } from './context-text'
 export { contextText, instructionText, referenceText, migrateContextText } from './context-text'
 import { outputCarrier } from './output-carrier'
@@ -19,6 +20,7 @@ export function registerBuiltinModules(registry: ModuleRegistry, search: { readK
   registry.register(memory)
   registry.register(worldBooks)
   registry.register(character)
+  registry.register(characterSpeech)
   registry.register(userPersona)
   registry.register(fileTools)
   registry.register(webTools(search.readKey, search.hasKey))

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import { chatCommandSchema, type CustomEntry, type Entity, type HistoryPosition, type ModuleEntry, type Session } from '../contracts/chat'
 import { ModuleRegistry } from '../modules/registry'
-import { compileContext, entriesFor, previewContext } from './compile'
+import { compileContext, entriesFor, previewContext, resolveCharacterDefinition } from './compile'
 import { updateContext } from './edit'
 import { sceneDraftSources } from './scene-draft'
 import { sceneDraftLineLimit, sceneDraftSchema, sceneDraftTargetLimit } from '../contracts/illustration'
@@ -41,6 +41,40 @@ function setup() {
   return { entity, session, registry, addMessage, addCustom, addModule, compile, target }
 }
 const texts = (compiled: ReturnType<typeof compileContext>) => compiled.messages.map((message) => message.content.startsWith('[历史内注入：') ? message.content.split('\n')[1] : message.content)
+
+describe('表演指导的角色设定', () => {
+  it('只读取参与的角色设定，使用正文与名称覆盖，不执行其他条目的模板', () => {
+    const { entity, session, registry, addCustom, addMessage, addModule } = setup()
+    registry.register({ moduleId: 'role-test', name: '测试角色', version: '1', configVersion: 1, repeatable: false,
+      defaultConfig: { name: '阿林' }, editor: { description: '测试', category: 'content', fields: [], hints: [], variables: [] },
+      configSchema: z.object({ name: z.string() }), contributeVariables: ({ name }) => [{ name: 'char', value: name }],
+      contributeContext: () => [{ contributionId: 'body', name: '角色指令', characterDefinition: true, text: '{{char}}说话克制。', template: true, mode: { kind: 'system' } }] })
+    addMessage('不发送的聊天记录')
+    addModule('不发送的模块资料')
+    const custom = addCustom('{{setvar::detail::不应执行}}'); custom.template = true
+    const instance = { instanceId: randomUUID(), moduleId: 'role-test', name: '测试角色', configVersion: 1, config: { name: '阿林' }, enabled: true }
+    entity.instances.push(instance)
+    const [entry] = entriesFor(instance, registry)
+    session.context.entries.push(entry)
+    const resolve = () => resolveCharacterDefinition(entity, session, registry)
+    expect(resolve()).toBeUndefined()
+    session.context.includedInstances.push(instance.instanceId)
+    expect(resolve()).toBe('阿林说话克制。')
+    session.context.variableOverrides[instance.instanceId] = { char: '林老师' }
+    session.context.macroVariables = { detail: '这会儿语速很快。' }
+    entry.override = '{{char}}：{{getvar::detail}}'
+    expect(resolve()).toBe('林老师：这会儿语速很快。')
+    expect(session.context.macroVariables).toEqual({ detail: '这会儿语速很快。' })
+    session.context.instanceStates[instance.instanceId] = false
+    expect(resolve()).toBeUndefined()
+    delete session.context.instanceStates[instance.instanceId]
+    entry.enabled = false
+    expect(resolve()).toBeUndefined()
+    entry.enabled = true
+    entry.override = ''
+    expect(resolve()).toBeUndefined()
+  })
+})
 
 describe('插画拟写素材', () => {
   it('长消息只保留有界的末尾，注入项和排除项不进入拟写素材', () => {

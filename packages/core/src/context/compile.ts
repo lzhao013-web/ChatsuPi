@@ -26,6 +26,33 @@ export function contributionFor(entity: Entity, entry: ModuleEntry, registry: Mo
   return { instance, contribution, variables: output.variables }
 }
 
+/** 只展开供表演参考的角色设定。其他模块只可提供名称绑定，不展开它们的正文或读取历史、世界书。 */
+export function resolveCharacterDefinition(entity: Entity, session: Session, registry: ModuleRegistry): string | undefined {
+  const included = new Set(session.context.includedInstances)
+  const sources = new Map(entity.instances.flatMap((instance) => {
+    if (!included.has(instance.instanceId) || !(session.context.instanceStates[instance.instanceId] ?? instance.enabled) ||
+      registry.resourceField(instance) || registry.configurationIssue(instance)) return []
+    return [[instance.instanceId, { instance, ...registry.resolve(instance) }] as const]
+  }))
+  const providers = new Map<string, { instance: ModuleInstance; variables: VariableContribution[] }>()
+  const definitions = session.context.entries.flatMap((entry) => {
+    if (!('override' in entry)) return []
+    const { instanceId, contributionId } = entry.source
+    const source = sources.get(instanceId)
+    const contribution = source?.contributions.find((item) => item.contributionId === contributionId)
+    if (!source || !contribution) return []
+    providers.set(instanceId, source)
+    return entry.enabled && contribution.characterDefinition ? [{ text: entry.override ?? contribution.text, template: entry.template }] : []
+  })
+  const { bindings } = buildBindings([...providers.values()], session)
+  const macros = new MacroRuntime(session.context.macroVariables)
+  return definitions.flatMap(({ text, template }) => {
+    // 与对话上下文一致，展开失败时不把未求值的模板当成有效角色说明。
+    try { return [(template ? renderTemplate(text, bindings, macros) : text).trim()] }
+    catch { return [] }
+  }).filter(Boolean).join('\n\n') || undefined
+}
+
 /** 解析可编辑条目。位置或来源失效仍返回原条目，供界面修正，不生成可发送的替代内容。 */
 export function resolveContext(entity: Entity, session: Session, registry: ModuleRegistry, target: ResultTarget = { kind: 'append' }, macros = new MacroRuntime(session.context.macroVariables)): ResolvedContext {
   const projected = projectReferences(entity, session, registry)

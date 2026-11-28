@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import { channels, chatChannels, drawingChannels, imageChannels } from '@chatsupi/core/channels'
+import { channels, chatChannels, drawingChannels, imageChannels, speechChannels } from '@chatsupi/core/channels'
+import type { SpeechApi, SpeechEvent } from '@chatsupi/core/speech'
 import type { ImageAssetApi } from '@chatsupi/core/appearance'
 import type { DesktopApi, ProbeEvent } from '@chatsupi/core/contracts'
 import type { ChatApi, ChatEvent } from '@chatsupi/core/chat-contracts'
@@ -60,3 +61,20 @@ const drawing: import('@chatsupi/core/illustration').IllustrationApi = {
 contextBridge.exposeInMainWorld('drawing', drawing)
 const images: ImageAssetApi = { importImage: (bytes) => invoke(imageChannels.import, bytes) }
 contextBridge.exposeInMainWorld('chatsupiImages', images)
+
+const speech: SpeechApi = {
+  importReference: (name, bytes) => invoke(speechChannels.import, name, bytes),
+  state: (id) => invoke(speechChannels.state, id),
+  preview: (target) => invoke(speechChannels.preview, target),
+  direct: (target, text, model) => invoke(speechChannels.direct, target, text, model),
+  generate: (target, text, options) => invoke(speechChannels.generate, target, text, options),
+  cancel: (sessionId, id) => invoke(speechChannels.cancel, sessionId, id),
+  download: (sessionId, id) => invoke(speechChannels.download, sessionId, id),
+  remove: (sessionId, id) => invoke(speechChannels.remove, sessionId, id),
+  subscribe: (callback) => {
+    const listener = (_event: Electron.IpcRendererEvent, event: SpeechEvent) => callback(event)
+    ipcRenderer.on(speechChannels.event, listener)
+    return () => ipcRenderer.removeListener(speechChannels.event, listener)
+  },
+}
+contextBridge.exposeInMainWorld('chatsupiSpeech', speech)

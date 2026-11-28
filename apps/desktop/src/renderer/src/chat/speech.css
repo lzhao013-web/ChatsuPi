@@ -1,0 +1,23 @@
+.speech-attachment {
+  display: grid;
+  gap: .35rem;
+  inline-size: min(100%, 26rem);
+  margin-block: .65rem;
+  padding: .65rem .8rem;
+  border: 1px solid var(--border);
+  border-radius: .75rem;
+  background: var(--surface-panel);
+}
+
+.speech-attachment-heading, .speech-job, .speech-attachment-heading strong {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+}
+
+.speech-attachment-heading, .speech-job { justify-content: space-between; }
+.speech-job { flex-wrap: wrap; }
+.speech-player { display: block; inline-size: 100%; block-size: 2.5rem; max-inline-size: 100%; }
+:root[data-theme='dark'] .speech-player { color-scheme: dark; }
+.speech-spoken p, .speech-turn-text { overflow-wrap: anywhere; white-space: pre-wrap; }
+.speech-cast-entry { min-inline-size: 0; border: 1px solid var(--border); border-radius: .75rem; padding: .65rem .8rem; }

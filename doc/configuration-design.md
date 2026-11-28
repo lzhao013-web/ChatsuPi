@@ -6,14 +6,15 @@
 
 | 层级 | 类型与入口 | 内容 | 唯一存储 |
 | --- | --- | --- | --- |
-| 全局 | GlobalConfiguration，global.save | 全局连接、模型配置、多份用户人设、应用背景、世界书库、聊天偏好、实验性模块显示偏好、默认选择、全局修订版本 | config/global/config.json |
+| 全局 | GlobalConfiguration，global.save | 全局连接、模型配置、多份用户人设、应用背景、世界书库、语音服务、聊天偏好、实验性模块显示偏好、默认选择、全局修订版本 | config/global/config.json |
 | 全局预设 | GlobalPreset、ModuleTemplate，preset.* | 创建实体时使用的模块组合，不参与运行时继承 | config/global/presets.json |
 | 模块目录 | ModuleDescriptor | 可信模块元数据与表单描述，不是用户配置副本 | 模块定义，启动时注册 |
 | 全局凭据 | connection.key、connection.chatgpt、search.key | 模型连接 Key、ChatGPT 登录凭据、Tavily/Exa Key | data/credentials/vault.sqlite，safeStorage 加密 |
 | 实体 | Entity、ModuleInstance，entity.save | 显示名、头像等外观引用、回复展示默认值、模块实例、默认开关、实体模块配置 | config/entities/<id>.json |
-| 会话 | SessionSettings，session.settings | modelProfileId、userPersonaId、workspaceDirectory、thinkingLevels、可选的 replyDisplayMode | conversations.sqlite 的 sessions.settings_json |
+| 会话 | SessionSettings，session.settings | modelProfileId、userPersonaId、workspaceDirectory、thinkingLevels、可选的 replyDisplayMode 与 speech | conversations.sqlite 的 sessions.settings_json |
 | 会话上下文 | SessionContext | 纳入集合、工具开关、世界书选择、贡献覆盖、名称覆盖、注入与位置等 | sessions.context_json |
 | 会话消息 | ChatMessage | 可编辑消息与初始化来源 | sessions.messages_json |
+| 角色语音 | SpeechReference、SpeechClip | 参考录音、按回复版本保存的音频及朗读台词 | speech_references、speech_clips |
 | 动态记忆 | 记忆本实例、会话或实体作用域 | 可编辑明文条目、整本修订号 | memory_books、memory_entries |
 | 会话授权与工具历史 | ToolGrant、ToolGroup | 范围授权、调用组参与状态与位置 | tool_grants、tool_groups |
 | 运行 | RunRecord、RunStep、ToolCallRecord | 冻结输入、逐次请求、步骤正文与公开思考、接口用量、工具调用与终态 | chat_runs、request_snapshots、run_steps、tool_calls |
@@ -31,7 +32,7 @@
 “全局设置”使用分组导航：
 
 - **应用**：模型配置、聊天、运行预算、外观、本地数据、实验性。
-- **模块**：世界书库、用户人设、网络工具、绘图预设。只有声明全局设置的模块才显示入口，不依赖当前实体是否装配该模块。
+- **模块**：世界书库、语音合成、用户人设、网络工具、绘图预设。只有声明全局设置的模块才显示入口，不依赖当前实体是否装配该模块。
 
 用户人设页管理人设库和新会话默认人设，左侧选择人设，右侧编辑称呼与背景。网络工具页独立保存 Tavily、Exa 凭据。搜索后端和能力开关仍属于实体的 Web 工具模块，关系说明仍属于实体的用户人设模块。会话继续选择模型、人设和工作目录。
 
@@ -168,7 +169,7 @@ ConfigFiles 是文件边界，ChatStore 是会话事务边界。配置变更在�
 
 配置优先通过界面管理。手工修改已有文件应关闭应用、保留 ID 和结构并更新 revision。没有文件监视或任意配置文件导入功能，新增实体不能仅靠在 entities 目录放一个 JSON 文件。
 
-数据库当前版本为 15，支持从版本 1 至 14 按顺序迁移。版本 7 引入配置分层。下面的分层迁移适用于版本 1 至 6：
+数据库当前版本为 18，支持从版本 1 至 17 按顺序迁移。版本 7 引入配置分层。下面的分层迁移适用于版本 1 至 6：
 
 1. 关闭旧程序。仅当新聊天库不存在时，通过 SQLite backup 复制旧库，保留旧库不删除。
 2. 目标配置已存在而新聊天库缺失时拒绝自动覆盖，要求用户一起迁移配置和数据。
@@ -190,6 +191,12 @@ ConfigFiles 是文件边界，ChatStore 是会话事务边界。配置变更在�
 版本 14 增加记忆本与条目表，不改写既有实体、会话或请求。实体 JSON 只保存默认配置和初始条目。使用方式见[记忆本](guides/memory.md)。
 
 版本 15 增加 `illustrations` 表，保存会话插画的素材 ID、提示词、参考图和回复版本。图片文件在 `assets/images`。实体的 `imageLibrary` 保存素材名称和引用，不随实体另存为预设。全局 `imagePresets` 保存绘图预设，云端绘图凭据按服务独立加密。旧配置无需补字段。详见[对话插画](guides/illustrations.md)。
+
+版本 16 增加 `speech_references` 和 `speech_clips`。参考音频及合成结果以 WAV 保存于会话数据库。全局 `speechService` 保存地址和模型。实体模块保存参考音频 ID 与逐字稿。会话设置按模块实例 ID 和服务地址保存自动生成模式。应用启动时清理未被任何实体或预设引用的参考音频。详见[角色语音](guides/character-speech.md)。
+
+版本 17 为 `speech_clips` 增加表演指导失败后使用原台词的标记。已有音频不改写。会话可开启自动拟写，旧配置保持关闭。
+
+版本 18 为 `speech_clips` 增加 `direction_failure_json`，保存自动表演指导失败的阶段、原因和模型回复原文。旧音频没有可回填的失败详情。
 
 备份时需关闭程序并同时保留 config、data 及凭据所需的 state/electron。SQLite 开启 WAL，运行时只拷贝主 sqlite 文件不是可靠备份。加密凭据可能绑定系统用户与平台，不承诺跨机器直接解密，跨平台迁移可能需要重新输入 Key。
 

@@ -4,6 +4,7 @@ import type { GlobalConfiguration } from '@chatsupi/core/configuration'
 import type { ModuleGlobalSettings } from '@chatsupi/core/preset-contracts'
 import { ImagePresetSettings } from './ImagePresetSettings'
 import { NetworkSettings } from './NetworkSettings'
+import { SpeechServiceSettings } from './SpeechServiceSettings'
 import { PersonaSettings } from './PersonaSettings'
 import { WorldBookSettings } from './WorldBookSettings'
 
@@ -17,6 +18,7 @@ export interface ModuleSettingsProps {
 const editors: Record<string, ComponentType<ModuleSettingsProps>> = {
   'image-presets': ImagePresetSettings,
   'search-credentials': NetworkSettings,
+  'speech-service': SpeechServiceSettings,
   'user-personas': PersonaSettings,
   'world-books': WorldBookSettings,
 }

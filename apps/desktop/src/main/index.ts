@@ -1,6 +1,11 @@
 import { app, BrowserWindow, dialog, ipcMain, nativeImage, nativeTheme, Notification, protocol, shell, type WebContents } from 'electron'
 import { IllustrationStore } from '@chatsupi/core/illustration-store'
 import { DrawingService } from './illustration/service'
+import { ChatStore } from '@chatsupi/core/chat-store'
+import { SpeechStore } from '@chatsupi/core/speech-store'
+import { speechGenerateOptionsSchema, speechTargetSchema, speechTextSchema, speechVoiceBindings } from '@chatsupi/core/speech'
+import { SpeechService } from './speech/service'
+import { createSpeechDirector } from './speech/direction'
 import { z } from 'zod'
 import { cloudService, drawingSchema, imageTarget, sceneDraftSchema } from '@chatsupi/core/illustration'
 import { ImageAssets } from './image-assets'
@@ -13,6 +18,7 @@ import { storagePaths } from '@chatsupi/core/paths'
 import { openStorage } from './storage'
 import { clearTokenizerFiles, storageDirectories, storageUsage } from './storage-usage'
 import { copyFileSync, existsSync, mkdirSync, statSync } from 'node:fs'
+import { writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { channels, runIdSchema, saveProbeSchema } from '@chatsupi/core/contracts'
@@ -28,7 +34,7 @@ import { listConnectionModels, modelOutputLimits, resolveAutomaticThinkingCapabi
 import { modelOutputLimit, providerSchema, unknownModelOutputTokens } from '@chatsupi/core/model'
 import { ModuleRegistry } from '@chatsupi/core/modules'
 import { chatCommandSchema, chatHistorySchema, chatInputPreviewSchema, chatLoadSchema, connectionModelsSchema, pickDirectorySchema, type ChatEvent } from '@chatsupi/core/chat-contracts'
-import { chatChannels, imageChannels, drawingChannels } from '@chatsupi/core/channels'
+import { chatChannels, imageChannels, drawingChannels, speechChannels } from '@chatsupi/core/channels'
 import { appearanceImageIds, type GlobalAppearance } from '@chatsupi/core/appearance'
 import { paletteWindowBackground } from '../shared/appearance-palette'
 import { migrateContextText, registerBuiltinModules, importSillyTavernWorldBook, importSillyTavernPreset } from '@chatsupi/modules'
@@ -39,7 +45,10 @@ import { rpPreset } from '../presets/rp'
 import { externalHttpUrl } from '../shared/external-url'
 import { processRegex } from '@chatsupi/core/regex'
 
-protocol.registerSchemesAsPrivileged([{ scheme: 'chatsupi-image', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }])
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'chatsupi-image', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
+  { scheme: 'chatsupi-audio', privileges: { standard: true, secure: true, stream: true } },
+])
 app.setName('ChatsuPi')
 if (process.platform === 'win32') app.setAppUserModelId(app.isPackaged ? 'dev.chatsupi.desktop' : 'dev.chatsupi.desktop.dev')
 const paths = storagePaths(homedir(), process.platform, process.env, app.getPath('userData'))
@@ -103,6 +112,8 @@ async function bootstrap(): Promise<void> {
   const chatGpt = new ChatGptSubscription(credentials, join(electronState, 'chatgpt-device-id'))
   const registry = new ModuleRegistry()
   const drawing = new DrawingService(new IllustrationStore(store.db), images, credentials)
+  const speechStore = new SpeechStore(store.db), mediaChat = new ChatStore(store.db, store.configs)
+
   registerBuiltinModules(registry, { readKey: (provider) => credentials.searchKey(provider), hasKey: (provider) => credentials.hasSearch(provider) }, drawing.tool.bind(drawing))
   const onFatal = (): void => {
     reportFatal('ChatsuPi 存储错误', '运行结果未能可靠提交，应用将退出。下次启动会标记未完成运行，不自动重试。')
@@ -123,7 +134,7 @@ async function bootstrap(): Promise<void> {
     // 隐藏桌面测试不访问真实词表托管服务。
     ...(backgroundTest ? { downloadFetch: () => Promise.reject(new Error('桌面测试禁用外部词表下载')) } : {}),
   })
-  const chat = new ChatService(store.db, {
+  const chatOptions: ConstructorParameters<typeof ChatService>[1] = {
     selectTokenCounter: tokenizers.select,
     registry, presets: [assistantPreset, rpPreset], configs: store.configs, catalog,
     searchCredentials: { has: (provider) => credentials.hasSearch(provider), save: (provider, key) => credentials.saveSearch(provider, key) },
@@ -164,6 +175,10 @@ async function bootstrap(): Promise<void> {
     },
     emit: (event) => {
       if (event.type !== 'tool.approval' && !window.webContents.isDestroyed()) window.webContents.send(chatChannels.event, event)
+      if (!quitting && event.type === 'finished' && event.replySaved) queueMicrotask(() => {
+        if (quitting) return
+        try { speech.afterReply(event.sessionId, event.runId) } catch { console.warn('未能为本次回复自动安排语音') }
+      })
       try {
         if (event.type === 'tool.approval' && (!event.pending || !quitting)) {
           notifications.approval(event, () => {
@@ -177,7 +192,13 @@ async function bootstrap(): Promise<void> {
       } catch { console.warn('无法更新 ChatsuPi 系统通知') }
     },
     onFatal,
+  }
+  const speech = new SpeechService(speechStore, mediaChat, registry, createSpeechDirector(chatOptions.prepare), (event) => {
+    if (!quitting && !window.webContents.isDestroyed()) window.webContents.send(speechChannels.event, event)
   })
+  protocol.handle('chatsupi-audio', (request) => speech.response(request))
+  const chat = new ChatService(store.db, chatOptions)
+  speechStore.pruneReferences(new Set((store.configs.global().voiceLibrary ?? []).flatMap(({ reference }) => reference ? [reference.id] : [])))
   const service = probeStore ? new ProbeService(probeStore, (event) => {
     if (!window.webContents.isDestroyed()) window.webContents.send(channels.event, event)
   }, onFatal, credentials) : null
@@ -206,6 +227,30 @@ async function bootstrap(): Promise<void> {
     if (tokenizers.loadingVocabulary) throw new Error('分词词表正在加载，请稍后再清理。')
     clearTokenizerFiles(paths)
   })
+  ipcMain.handle(speechChannels.import, (event, name: unknown, bytes: unknown) => { assertSender(event); return speech.importReference(name, bytes) })
+  ipcMain.handle(speechChannels.state, (event, sessionId: unknown) => { assertSender(event); return speech.state(z.uuid().parse(sessionId)) })
+  ipcMain.handle(speechChannels.preview, (event, target: unknown) => { assertSender(event); return speech.preview(speechTargetSchema.parse(target)) })
+  ipcMain.handle(speechChannels.direct, (event, target: unknown, text: unknown, model: unknown) => {
+    assertSender(event)
+    return speech.direct(speechTargetSchema.parse(target), speechTextSchema.parse(text), z.uuid().optional().parse(model))
+  })
+  ipcMain.handle(speechChannels.generate, (event, target: unknown, text: unknown, options: unknown) => {
+    assertSender(event)
+    speech.generate(speechTargetSchema.parse(target), speechTextSchema.parse(text), speechGenerateOptionsSchema.parse(options))
+  })
+  ipcMain.handle(speechChannels.cancel, (event, sessionId: unknown, id: unknown) => { assertSender(event); speech.cancel(z.uuid().parse(sessionId), z.uuid().parse(id)) })
+  ipcMain.handle(speechChannels.download, async (event, sessionId: unknown, clipId: unknown) => {
+    assertSender(event)
+    const id = z.uuid().parse(clipId)
+    const wav = speechStore.clipAudio(z.uuid().parse(sessionId), id)
+    if (!wav) throw new Error('这段语音已不存在。')
+    const { canceled, filePath } = await dialog.showSaveDialog(window, {
+      title: '下载语音', defaultPath: join(app.getPath('downloads'), `角色语音-${id.slice(0, 8)}.wav`),
+      filters: [{ name: 'WAV 音频', extensions: ['wav'] }],
+    })
+    if (!canceled && filePath) await writeFile(filePath, wav)
+  })
+  ipcMain.handle(speechChannels.remove, (event, sessionId: unknown, id: unknown) => { assertSender(event); speech.remove(z.uuid().parse(sessionId), z.uuid().parse(id)) })
   ipcMain.handle(drawingChannels.cancel, (event, id) => { assertSender(event); drawing.cancel(z.uuid().parse(id)) })
   ipcMain.handle(drawingChannels.saveKey, (event, service, key) => { assertSender(event); credentials.saveImageKey(cloudService.parse(service), z.string().trim().max(4096).parse(key)) })
   ipcMain.handle(drawingChannels.draftSources, (event, target: unknown) => {
@@ -312,7 +357,30 @@ async function bootstrap(): Promise<void> {
     for (const id of appearanceImageIds(appearance)) images.assertExists(id)
     const removedSubscriptions = command.type === 'global.save' ? store.configs.global().connections.filter((connection) =>
       connection.kind === 'chatgpt-subscription' && !command.config.connections.some(({ id }) => id === connection.id)) : []
+    if (command.type === 'entity.save' || command.type === 'preset.save') {
+      const voiceModules = command.type === 'entity.save' ? command.instances : command.content.modules
+      const voices = new Set(store.configs.global().voiceLibrary?.map(({ id }) => id))
+      if (speechVoiceBindings(voiceModules, '').some(({ voiceId }) => !voices.has(voiceId))) throw new Error('所选音色已不存在，请重新选择。')
+    }
+    if (command.type === 'global.save') {
+      const previous = store.configs.global().voiceLibrary ?? [], next = command.config.voiceLibrary ?? []
+      const removedVoices = new Set(previous.filter(({ id }) => !next.some((voice) => voice.id === id)).map(({ id }) => id))
+      if (removedVoices.size) {
+        const uses = [
+          ...mediaChat.entities().flatMap(({ name, instances }) => speechVoiceBindings(instances, `实体「${name}」`)),
+          ...store.configs.presets().presets.flatMap(({ name, modules }) => speechVoiceBindings(modules, `预设「${name}」`)),
+        ].filter(({ voiceId }) => removedVoices.has(voiceId))
+        if (uses.length) throw new Error(`音色仍被使用，请先更换或取消引用：${uses.map(({ label }) => label).join('、')}`)
+      }
+      for (const { id, name, reference } of next) if (reference && previous.find((voice) => voice.id === id)?.reference?.id !== reference.id && !speechStore.hasReference(reference.id)) {
+        throw new Error(`音色「${name}」的参考音频不存在，请重新导入。`)
+      }
+    }
+    const removedSpeechSessions = command.type === 'entity.delete' ? mediaChat.sessions().filter(({ entityId }) => entityId === command.id) : []
     const result = chat.command(command)
+    if (command.type === 'message.delete') speech.discard(command.sessionId, command.messageId)
+    if (command.type === 'session.delete') speech.discard(command.sessionId)
+    for (const { id } of removedSpeechSessions) speech.discard(id)
     if (command.type === 'global.save') {
       const syncTheme = () => {
         nativeTheme.themeSource = store.configs.global().appearance?.theme ?? 'light'
@@ -364,7 +432,7 @@ async function bootstrap(): Promise<void> {
     event.preventDefault()
     quitting = true
     drawing.stop()
-    void Promise.all([service?.shutdown(), chat.shutdown(), chatGpt.shutdown()]).then(() => credentials.drainOAuthWrites()).then(() => { probeStore?.close(); store.close(); app.quit() }).catch(() => {
+    void Promise.all([service?.shutdown(), chat.shutdown(), chatGpt.shutdown(), speech.shutdown()]).then(() => credentials.drainOAuthWrites()).then(() => { probeStore?.close(); store.close(); app.quit() }).catch(() => {
       reportFatal('ChatsuPi 退出错误', '未能正常提交运行终态，下次启动将检查未完成运行。')
       app.exit(1)
     })

@@ -1,0 +1,275 @@
+import { randomUUID } from 'node:crypto'
+import { basename } from 'node:path'
+import { z } from 'zod'
+import type { ChatMessage, Entity, Session } from '@chatsupi/core/chat-contracts'
+import type { ChatStore } from '@chatsupi/core/chat-store'
+import type { ModuleRegistry } from '@chatsupi/core/modules'
+import { resolveCharacterDefinition } from '@chatsupi/core/context'
+import { processRegex } from '@chatsupi/core/regex'
+import { resolveRegexRules } from '@chatsupi/core/regex-rules'
+import { activeSpeech, isDrama3Model, speechMessage, speechModuleConfig, speechReferenceSchema, speechTextSchema,
+  speechVersion, type SpeechDirectionDiagnostic, type SpeechDirectionResult, type SpeechEvent, type SpeechGenerateOptions, type SpeechJob, type SpeechReference, type SpeechServiceConfig, type SpeechSpeakerIds, type SpeechState, type SpeechTarget, type VoicePreset } from '@chatsupi/core/speech'
+import type { SpeechStore } from '@chatsupi/core/speech-store'
+import type { GlobalConfiguration } from '@chatsupi/core/configuration'
+import { extractDialogue, speechVisibleText } from './dialogue-text'
+import type { SpeechDirectionMaterial, SpeechDirector } from './direction'
+import { synthesizeSpeechTurns, waveDuration } from './audio'
+
+import { directorCast, planSpeakerTurns, speechCast } from './cast'
+
+type Target = { session: Session; entity: Entity; message: ChatMessage }
+type JobOwner = { sessionId: string; job: SpeechJob; sourceText: string }
+type DirectionInput = { session: Pick<Session, 'id' | 'settings'>; global: GlobalConfiguration; material: Omit<SpeechDirectionMaterial, 'cast'> }
+type SpeechTurn = { referenceId: string; transcript: string; text: string }
+type SynthesisRequest = { config: SpeechServiceConfig; cast: ReturnType<typeof speechCast>; voices: VoicePreset[]; text: string; autoPlay: boolean; continuePerformance: boolean; direction?: DirectionInput; turns?: SpeechTurn[] }
+
+export class SpeechService {
+  private readonly jobs = new Map<string, JobOwner>()
+  private readonly queue: (JobOwner & { request: SynthesisRequest; controller: AbortController })[] = []
+  private current: { id: string; controller: AbortController } | undefined
+  private running: Promise<void> | undefined
+  private readonly stopping = new AbortController()
+
+  constructor(private readonly store: SpeechStore, private readonly chat: ChatStore, private readonly registry: ModuleRegistry,
+    private readonly director: SpeechDirector, private readonly changed: (event: SpeechEvent) => void) {}
+
+  importReference(name: unknown, bytes: unknown): SpeechReference {
+    if (typeof name !== 'string' || name !== basename(name) || !/\.(wav|mp3)$/iu.test(name) || !(bytes instanceof ArrayBuffer)) {
+      throw new Error('请选择本地 MP3 或 WAV 参考音频。')
+    }
+    const reference = speechReferenceSchema.parse({ id: randomUUID(), name }), wav = Buffer.from(bytes)
+    waveDuration(wav, true)
+    this.store.saveReference(reference.id, wav)
+    return reference
+  }
+
+  state(sessionId: string): SpeechState {
+    const messages = new Set(this.chat.session(sessionId).messages.map(({ id }) => id))
+    return { clips: this.store.list(sessionId), jobs: [...this.jobs.values()]
+      .filter((entry) => entry.sessionId === sessionId && messages.has(entry.job.messageId)).map(({ job }) => job) }
+  }
+
+  preview(target: SpeechTarget) {
+    const owner = this.checkedTarget(target)
+    const cast = directorCast(this.cast(owner)) ?? []
+    try { return { cast, text: extractDialogue(this.displayText(owner), owner.message.author === 'model') } }
+    catch (error) { return { cast, text: '', issue: error instanceof Error ? error.message : '无法提取台词。' } }
+  }
+
+  async direct(target: SpeechTarget, text: string, modelProfileId?: string): Promise<SpeechDirectionResult> {
+    const owner = this.checkedTarget(target)
+    const { session, global, material } = this.directionInput(owner, this.chat.configs.global(), this.displayText(owner))
+    return this.director(session, global, { ...material, cast: directorCast(this.cast(owner)) }, text, this.directionSignal(this.stopping.signal), modelProfileId)
+  }
+
+  generate(target: SpeechTarget, text: string, options: SpeechGenerateOptions): void {
+    this.enqueue(this.checkedTarget(target), text, options)
+  }
+
+  afterReply(sessionId: string, runId: string): void {
+    const session = this.chat.session(sessionId), mode = session.settings.speech
+    if (!mode) return
+    const global = this.chat.configs.global()
+    if (global.speechService?.baseUrl !== mode.baseUrl) return
+    const message = session.messages.find((item) => item.runId === runId && speechMessage(item))
+    if (!message) return
+    const entity = this.chat.entity(session.entityId)
+    if (activeSpeech(entity, session)?.instanceId !== mode.instanceId) return
+    const owner = { session, entity, message }
+    try {
+      const displayed = this.displayText(owner), modelReply = message.author === 'model'
+      const text = extractDialogue(displayed, modelReply)
+      if (text) this.enqueue(owner, text, { automatic: true, autoPlay: mode.mode === 'play',
+        direction: mode.direct ? this.directionInput(owner, global, displayed) : undefined })
+    } catch (error) {
+      const job = this.newJob(owner)
+      this.fail(job, error)
+    }
+  }
+
+  cancel(sessionId: string, id: string): void {
+    if (this.jobs.get(id)?.sessionId !== sessionId) return
+    if (this.current?.id === id) this.current.controller.abort()
+    const index = this.queue.findIndex(({ job }) => job.id === id)
+    if (index !== -1) this.queue.splice(index, 1)
+    this.jobs.delete(id)
+    this.changed({ sessionId })
+  }
+
+  discard(sessionId: string, messageId?: string): void {
+    for (const { sessionId: ownerId, job } of this.jobs.values()) {
+      if (ownerId === sessionId && (messageId === undefined || messageId === job.messageId)) this.cancel(sessionId, job.id)
+    }
+  }
+
+  remove(sessionId: string, clipId: string): void {
+    this.store.remove(sessionId, clipId)
+    this.changed({ sessionId })
+  }
+
+  async shutdown(): Promise<void> {
+    this.stopping.abort()
+    this.queue.length = 0
+    this.current?.controller.abort()
+    await this.running
+  }
+
+  private checkedTarget(target: SpeechTarget): Target {
+    const session = this.chat.session(target.sessionId), entity = this.chat.entity(session.entityId)
+    const message = session.messages.find(({ id }) => target.messageId === id)
+    if (session.version !== target.version || entity.revision !== target.entityRevision || this.chat.configs.global().revision !== target.globalRevision) {
+      throw new Error('消息或语音设置已变化，请重新打开语音面板。')
+    }
+    if (activeSpeech(entity, session)?.instanceId !== target.instanceId) throw new Error('当前会话未启用此角色语音模块。')
+    if (!message || !speechMessage(message)) throw new Error('只有已完成的角色开场白和回复可以生成语音。')
+    return { session, entity, message }
+  }
+
+  private displayText({ session, entity, message }: Target): string {
+    let text = message.text
+    if (message.author === 'model') {
+      const available = { ...entity, instances: entity.instances.filter((instance) => !this.registry.configurationIssue(instance)) }
+      const rules = resolveRegexRules(available, session, this.registry).filter((rule) => rule.enabled && rule.target !== 'context')
+      if (rules.length) {
+        const depth = session.messages.length - session.messages.indexOf(message) - 1
+        const [result] = processRegex({ scope: 'display', rules, items: [{ id: message.id, text, depth }] })
+        if (result.error) throw new Error(`无法从显示正文提取台词：${result.error}`)
+        text = result.text
+      }
+    }
+    return text
+  }
+
+  private directionInput({ session, entity, message }: Target, global: GlobalConfiguration, displayed: string): DirectionInput {
+    const userPersona = global.personas.find(({ id }) => id === session.settings.userPersonaId) ?? null
+    const registry = this.registry.forSession({ userPersona, workspaceDirectory: null })
+    return { session: { id: session.id, settings: session.settings }, global, material: {
+      reply: speechVisibleText(displayed, message.author === 'model'),
+      characterDefinition: resolveCharacterDefinition(entity, session, registry),
+    } }
+  }
+
+  private newJob({ session, message }: Target): JobOwner {
+    return { sessionId: session.id, sourceText: message.text,
+      job: { id: randomUUID(), messageId: message.id, versionKey: speechVersion(message), phase: 'queued' } }
+  }
+
+  private cast(owner: Target) {
+    const instance = activeSpeech(owner.entity, owner.session)
+    if (!instance || this.registry.configurationIssue(instance)) throw new Error('角色语音模块的配置无效。')
+    return speechCast(owner.entity.name, speechModuleConfig.parse(instance.config))
+  }
+
+  private turns(cast: ReturnType<typeof speechCast>, voices: VoicePreset[], text: string, speakerIds?: SpeechSpeakerIds): SpeechTurn[] {
+    return planSpeakerTurns(text, cast, speakerIds).map(({ voice, text }) => {
+      const selected = voices.find(({ id }) => id === voice.voiceId)
+      if (!selected) throw new Error(`请为「${voice.name}」选择音色库中的音色。`)
+      if (!selected.reference || !selected.transcript || !this.store.hasReference(selected.reference.id)) throw new Error(`音色「${selected.name}」缺少参考音频或逐字稿，请在音色库补齐。`)
+      return { referenceId: selected.reference.id, transcript: selected.transcript, text }
+    })
+  }
+
+  private enqueue(owner: Target, text: string, { automatic, autoPlay = false, direction, speakerIds, continuePerformance = false }: {
+    automatic?: true; autoPlay?: boolean; direction?: DirectionInput; speakerIds?: SpeechSpeakerIds; continuePerformance?: boolean
+  }): void {
+    if (!speechTextSchema.safeParse(text).success) throw new Error('请填写待朗读的台词，每次最多 4000 字符。')
+    const { speechService: config, voiceLibrary: voices = [] } = direction?.global ?? this.chat.configs.global()
+    if (!config?.baseUrl || !config.model) throw new Error('请在全局设置 → 模块 → 语音合成填写服务地址和模型 ID。')
+    if (continuePerformance && !isDrama3Model(config.model)) throw new Error('只有 Drama 3 支持延续上一段表演。')
+    const cast = this.cast(owner)
+    if (automatic && !direction && cast.length > 1) throw new Error('多人语音需要自动拟写表演指导来指定说话人，或直接手动分配。')
+    const turns = direction ? undefined : this.turns(cast, voices, text, speakerIds)
+    const item = this.newJob(owner)
+    const previous = [...this.jobs.values()].find(({ sessionId, job }) => sessionId === item.sessionId && job.messageId === item.job.messageId && job.versionKey === item.job.versionKey)
+    if (previous?.job.phase === 'failed') this.jobs.delete(previous.job.id)
+    else if (previous) throw new Error('此回复已有一个语音任务。')
+    this.jobs.set(item.job.id, item)
+    this.queue.push({ ...item, request: { config, cast, voices, turns, text, autoPlay, direction, continuePerformance }, controller: new AbortController() })
+    this.changed({ sessionId: item.sessionId })
+    this.running ??= this.pump().finally(() => { this.running = undefined })
+  }
+
+  private fail(item: JobOwner, error: unknown, directionFailure?: SpeechDirectionDiagnostic): void {
+    const message = error instanceof Error ? error.message : '无法生成语音。'
+    item.job = { ...item.job, phase: 'failed', error: message, ...(directionFailure ? { directionFailure } : {}) }
+    this.jobs.set(item.job.id, item)
+    this.changed({ sessionId: item.sessionId })
+  }
+
+  private directionSignal(signal: AbortSignal): AbortSignal {
+    return AbortSignal.any([signal, AbortSignal.timeout(60_000)])
+  }
+
+  private async pump(): Promise<void> {
+    while (this.queue.length) {
+      const { job, controller, request } = this.queue.shift()!
+      const item = this.jobs.get(job.id)!
+      const { sessionId, sourceText } = item
+      const { signal } = controller
+      this.current = { id: job.id, controller }
+      let directionFailure: SpeechDirectionDiagnostic | undefined, directionFallback = false
+      try {
+        let text = request.text, speakerIds: SpeechSpeakerIds | undefined
+        if (request.direction) {
+          const { session, global, material } = request.direction
+          item.job = { ...job, phase: 'directing' }
+          this.changed({ sessionId })
+          const cast = directorCast(request.cast)
+          const result = await this.director(session, global, { ...material, cast }, text, this.directionSignal(signal))
+          signal.throwIfAborted()
+          if (result.ok) {
+            text = result.text; speakerIds = result.speakerIds; directionFailure = result.warning
+          } else {
+            directionFailure = result.failure
+            if (cast) throw new Error('未能确认说话人，未提交语音合成。请手动检查说话人。')
+            directionFallback = true
+          }
+        }
+        item.job = { ...job, phase: 'generating' }
+        this.changed({ sessionId })
+        const turns = request.turns ?? this.turns(request.cast, request.voices, text, speakerIds)
+        const wav = await synthesizeSpeechTurns(request.config, turns, (id) => {
+          const reference = this.store.reference(id)
+          if (!reference) throw new Error('参考音频不存在，请重新选择。')
+          return reference
+        }, signal, request.continuePerformance)
+        signal.throwIfAborted()
+        const saved = this.store.save(sessionId, {
+          id: job.id, messageId: job.messageId, versionKey: job.versionKey, sourceText, spokenText: text,
+          ...(directionFallback ? { directionFallback: true } : {}), ...(directionFailure ? { directionFailure } : {}),
+        }, wav)
+        this.jobs.delete(job.id)
+        const play = saved && request.autoPlay && this.shouldPlay(sessionId, job, sourceText, request.config.baseUrl)
+        this.changed({ sessionId, ...(play ? { playId: job.id } : {}) })
+      } catch (error) {
+        if (!signal.aborted) this.fail(item, error, directionFailure)
+      } finally { this.current = undefined }
+    }
+  }
+
+  private shouldPlay(sessionId: string, job: SpeechJob, sourceText: string, baseUrl: string): boolean {
+    const session = this.chat.session(sessionId), mode = session.settings.speech
+    if (mode?.mode !== 'play' || mode.baseUrl !== baseUrl || this.chat.configs.global().speechService?.baseUrl !== baseUrl) return false
+    if (activeSpeech(this.chat.entity(session.entityId), session)?.instanceId !== mode.instanceId) return false
+    return session.messages.some((message) => message.id === job.messageId && message.text === sourceText && speechVersion(message) === job.versionKey)
+  }
+
+  response(request: Request): Response {
+    const url = new URL(request.url), match = /^\/(reference|clip)\/([^/]+)\.wav$/.exec(url.pathname)
+    if (request.method !== 'GET' || url.host !== 'local' || url.username || url.password || url.search || url.hash || !match || !z.uuid().safeParse(match[2]).success) {
+      return new Response(null, { status: 404 })
+    }
+    const wav = this.store.audio(match[1] === 'reference' ? 'reference' : 'clip', match[2])
+    if (!wav) return new Response(null, { status: 404 })
+    const headers = new Headers({ 'content-type': 'audio/wav', 'accept-ranges': 'bytes', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' })
+    const range = request.headers.get('range')
+    if (!range) { headers.set('content-length', String(wav.length)); return new Response(new Uint8Array(wav), { headers }) }
+    const bytes = /^bytes=(\d+)-(\d*)$/.exec(range)
+    const start = bytes ? Number(bytes[1]) : Infinity
+    const end = bytes?.[2] ? Math.min(Number(bytes[2]), wav.length - 1) : wav.length - 1
+    if (start > end) return new Response(null, { status: 416, headers: { 'content-range': `bytes */${wav.length}` } })
+    headers.set('content-range', `bytes ${start}-${end}/${wav.length}`)
+    headers.set('content-length', String(end - start + 1))
+    return new Response(new Uint8Array(wav.subarray(start, end + 1)), { status: 206, headers })
+  }
+}

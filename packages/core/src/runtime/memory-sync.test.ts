@@ -14,6 +14,7 @@ import { ModuleRegistry, type ModuleDefinition } from '../modules/registry'
 import { assistant, responseStream, testModel } from '../../test-fixtures/pi'
 import { ConfigFiles } from '../storage/config-files'
 import { illustrationTables } from '../storage/illustrations'
+import { speechTables } from '../storage/speech'
 import { migrateMemory } from '../storage/memory-store'
 import { ChatService } from './chat-service'
 
@@ -78,6 +79,7 @@ function createTestDatabase(): Database.Database & { close: () => void } {
     },
   }) as unknown as Database.Database & { close: () => void }
   raw.exec(illustrationTables)
+  raw.exec(speechTables)
   migrateMemory(proxy)
   return proxy
 }

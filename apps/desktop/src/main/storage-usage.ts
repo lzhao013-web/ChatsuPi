@@ -91,6 +91,8 @@ export async function storageUsage(paths: StoragePaths, db: Database.Database, c
   }
   for (const [id, label, sql] of [
     ['records', '插画记录', 'SELECT sum(octet_length(json)) FROM illustrations'],
+    ['records', '对话语音', 'SELECT sum(octet_length(wav) + octet_length(source_text) + octet_length(spoken_text) + coalesce(octet_length(direction_failure_json),0)) FROM speech_clips'],
+    ['resources', '参考音频', 'SELECT sum(octet_length(wav)) FROM speech_references'],
     ['records', '历史请求快照', 'SELECT sum(octet_length(payload_json) + coalesce(octet_length(sources_json),0)) FROM request_snapshots'],
     ['records', '运行输入与结果', 'SELECT sum(octet_length(input_json) + octet_length(text) + octet_length(result_json) + coalesce(octet_length(error),0)) FROM chat_runs'],
     ['records', '生成步骤', 'SELECT sum(octet_length(json)) FROM run_steps'],

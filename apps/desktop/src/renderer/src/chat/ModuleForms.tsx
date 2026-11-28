@@ -13,6 +13,9 @@ import { TemplateExpansion, TemplatePreview } from './TemplatePreview'
 import { MessageListField } from './MessageListField'
 import { effectiveTemplate } from './module-template-fields'
 import { RegexRulesField } from './RegexRulesField'
+import { VoicePicker } from './VoicePicker'
+import { SpeechCastField } from './SpeechCastField'
+import type { SpeechSpeaker } from '@chatsupi/core/speech'
 
 export type ModuleFieldPreview = { kind: 'error'; message: string } | {
   kind: 'ready'; requirement: 'initial-message' | 'context' | null; expanded: string | null
@@ -28,9 +31,9 @@ export function ModuleItemForm({ item, change, children }: {
   </>
 }
 
-export function ModuleForm({ descriptor, config, change, bindings, enabled, fieldPreviews, books = [], manageBooks, mode = 'preset', installed }: {
+export function ModuleForm({ descriptor, config, change, bindings, enabled, fieldPreviews, books = [], manageBooks, manageVoices, mode = 'preset', installed }: {
   descriptor: ModuleDescriptor; config: Record<string, unknown>; change: (config: Record<string, unknown>) => void; bindings: VariableBinding[]; enabled: boolean
-  installed?: boolean; fieldPreviews?: ReadonlyMap<string, ModuleFieldPreview>; books?: WorldBook[]; manageBooks?: () => void; mode?: 'preset' | 'entity'
+  installed?: boolean; fieldPreviews?: ReadonlyMap<string, ModuleFieldPreview>; books?: WorldBook[]; manageBooks?: () => void; manageVoices?: () => void; mode?: 'preset' | 'entity'
 }) {
   const fieldPrefix = useId()
   const initialMessageHint = mode === 'entity' ? '新建会话时需要选择带名称的用户人设。' : '创建时需要选择带名称的用户人设。'
@@ -47,6 +50,12 @@ export function ModuleForm({ descriptor, config, change, bindings, enabled, fiel
     const value = config[field.key]
     if (field.kind === 'image-preset') return <ImagePresetField key={field.key} value={String(value)} change={id => change({ ...config, [field.key]: id })} />
 
+    if (field.kind === 'speech-voice') return <div key={field.key}>
+      <VoicePicker label={field.label} value={typeof value === 'string' ? value : null} change={(voiceId) => change({ ...config, [field.key]: voiceId })} />
+      {manageVoices && <button type="button" className="text-button mt-2" onClick={manageVoices}>打开音色库</button>}
+    </div>
+    if (field.kind === 'speech-cast') return <SpeechCastField key={field.key} label={field.label} speakers={Array.isArray(value) ? value as SpeechSpeaker[] : []}
+      change={(speakers) => change({ ...config, [field.key]: speakers })} />
     if (field.kind === 'world-book-picker') return <div key={field.key} className="mt-3">
       <WorldBookPicker label={field.label} books={books} ids={Array.isArray(value) ? value as string[] : []} change={(ids) => change({ ...config, [field.key]: ids })} />
       {manageBooks && <button type="button" className="text-button mt-2" onClick={manageBooks}>导入或管理世界书</button>}

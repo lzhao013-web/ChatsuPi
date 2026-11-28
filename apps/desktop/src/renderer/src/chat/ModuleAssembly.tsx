@@ -76,7 +76,7 @@ export function ModuleAssembly<T extends ModuleEntryItem>({
   selectedId,
   select,
   openCatalog,
-  mode = 'preset', books, manageBooks, installedIds,
+  mode = 'preset', books, manageBooks, manageVoices, installedIds,
 }: {
   items: T[]
   identity: (item: T) => string
@@ -86,7 +86,7 @@ export function ModuleAssembly<T extends ModuleEntryItem>({
   selectedId: string | null
   select: (id: string | null) => void
   openCatalog: (trigger: HTMLButtonElement) => void
-  installedIds?: string[]; mode?: 'preset' | 'entity'; books?: WorldBook[]; manageBooks?: () => void
+  installedIds?: string[]; mode?: 'preset' | 'entity'; books?: WorldBook[]; manageBooks?: () => void; manageVoices?: () => void
 }) {
   const [ordering, setOrdering] = useState(false)
   const [filter, setFilter] = useState('')
@@ -185,7 +185,7 @@ export function ModuleAssembly<T extends ModuleEntryItem>({
           </div>
         </div>
         <ModuleItemForm item={selected.item} change={update}>
-          {selected.compatible ? <ModuleForm installed={installedIds?.includes(selected.id)} descriptor={selected.compatible} config={selected.item.config} change={(config) => update({ config })} bindings={bindings} enabled={selected.item.enabled} fieldPreviews={selected.previews} mode={mode} books={books} manageBooks={manageBooks} /> : <>
+          {selected.compatible ? <ModuleForm installed={installedIds?.includes(selected.id)} descriptor={selected.compatible} config={selected.item.config} change={(config) => update({ config })} bindings={bindings} enabled={selected.item.enabled} fieldPreviews={selected.previews} mode={mode} books={books} manageBooks={manageBooks} manageVoices={manageVoices} /> : <>
             <p className="error-box mt-3">{incompatibleModuleMessage(selected.descriptor)}</p><pre>{JSON.stringify(selected.item.config, null, 2)}</pre>
           </>}
         </ModuleItemForm>

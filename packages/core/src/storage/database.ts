@@ -5,6 +5,7 @@ import { migrateExecutions } from './migrate-executions'
 import { migrateEntityPinning } from './migrate-entity-pinning'
 
 import { illustrationTables } from './illustrations'
+import { speechTables } from './speech'
 import { migrateMemory } from './memory-store'
 
 const migrations = [
@@ -48,6 +49,9 @@ const migrations = [
   `ALTER TABLE request_snapshots ADD COLUMN sources_json TEXT;`,
   migrateMemory,
   illustrationTables,
+  speechTables,
+  `ALTER TABLE speech_clips ADD COLUMN direction_fallback INTEGER NOT NULL DEFAULT 0;`,
+  `ALTER TABLE speech_clips ADD COLUMN direction_failure_json TEXT;`,
 ]
 
 export function openDatabase(filename: string): Database.Database {

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { speechModeSchema, speechServiceSchema, voicePresetSchema, type SpeechMode } from './speech'
 import { parse as parseIp } from 'ipaddr.js'
 import { imagePresetSchema, type ImageLibrary, type ImagePreset } from './illustration'
 import { globalAppearanceSchema, type EntityAppearance } from './appearance'
@@ -70,10 +71,12 @@ export const globalConfigurationSchema = z.object({
   defaultModelProfileId: id, defaultUserPersonaId: id.nullable(), runBudget: runBudgetSchema.optional(), appearance: globalAppearanceSchema.optional(),
   connections: z.array(globalConnectionSchema).min(1), models: z.array(globalModelProfileSchema).min(1), personas: z.array(globalUserPersonaSchema),
   imagePresets: z.array(imagePresetSchema).optional(),
+  speechService: speechServiceSchema.optional(),
+  voiceLibrary: z.array(voicePresetSchema).optional(),
   worldBooks: z.array(worldBookSchema).optional(),
   modelPicker: z.array(z.object({ modelProfileId: id, folded: z.literal(true).optional() }).strict()).optional(),
 }).strict().superRefine((value, ctx) => {
-  for (const items of [value.connections, value.models, value.personas, value.worldBooks ?? [], value.imagePresets ?? []]) if (new Set(items.map((item) => item.id)).size !== items.length) ctx.addIssue({ code: 'custom', message: '全局资源 ID 重复' })
+  for (const items of [value.connections, value.models, value.personas, value.worldBooks ?? [], value.imagePresets ?? [], value.voiceLibrary ?? []]) if (new Set(items.map((item) => item.id)).size !== items.length) ctx.addIssue({ code: 'custom', message: '全局资源 ID 重复' })
   const modelIds = new Set(value.models.map((model) => model.id))
   if (!modelIds.has(value.defaultModelProfileId)) ctx.addIssue({ code: 'custom', message: '默认模型配置不存在' })
   for (const preset of value.imagePresets ?? []) {
@@ -99,6 +102,8 @@ export interface SessionSettings {
   workspaceDirectory: string | null
   thinkingLevels?: Record<string, SessionThinkingLevel>
   replyDisplayMode?: ReplyDisplayMode
+  speech?: SpeechMode
+  speechDirectionModelProfileId?: string
 }
 export function normalizeSessionSettings(raw: SessionSettings & { thinkingLevel?: SessionThinkingLevel }): SessionSettings {
   const levels: Record<string, SessionThinkingLevel> = { ...raw.thinkingLevels }
@@ -109,6 +114,8 @@ export function normalizeSessionSettings(raw: SessionSettings & { thinkingLevel?
     userPersonaId: raw.userPersonaId,
     workspaceDirectory: raw.workspaceDirectory,
     ...(raw.replyDisplayMode === undefined ? {} : { replyDisplayMode: raw.replyDisplayMode }),
+    ...(raw.speech === undefined ? {} : { speech: raw.speech }),
+    ...(raw.speechDirectionModelProfileId === undefined ? {} : { speechDirectionModelProfileId: raw.speechDirectionModelProfileId }),
     ...(Object.keys(levels).length > 0 ? { thinkingLevels: levels } : {}),
   }
 }
@@ -132,6 +139,8 @@ export const sessionSettingsSchema = z.object({
   modelProfileId: id, userPersonaId: id.nullable(),
   workspaceDirectory: z.string().trim().max(4096).nullable().transform((value) => value || null),
   replyDisplayMode: replyDisplayModeSchema.optional(),
+  speech: speechModeSchema.optional(),
+  speechDirectionModelProfileId: id.optional(),
   thinkingLevels: z.record(id, sessionThinkingLevelSchema).optional(),
   thinkingLevel: sessionThinkingLevelSchema.optional(),
 }).strict().transform(normalizeSessionSettings)

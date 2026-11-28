@@ -1,0 +1,388 @@
+import { _electron as electron, expect, test, type Locator } from '@playwright/test'
+import { randomUUID } from 'node:crypto'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import type { ChatCommand } from '@chatsupi/core/chat-contracts'
+import { configureModel } from './fixtures/global-config'
+import { openEntitySettings } from './fixtures/entity-actions'
+import { openSession } from './fixtures/session-navigation'
+
+function audio(period = 50) {
+  const samples = 22_050, wav = Buffer.alloc(44 + samples * 2)
+  wav.write('RIFF'); wav.writeUInt32LE(wav.length - 8, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16)
+  wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(44_100, 24); wav.writeUInt32LE(88_200, 28)
+  wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(samples * 2, 40)
+  for (let i = 0; i < samples; i++) wav.writeInt16LE(Math.round(Math.sin(i * Math.PI / period) * 1000), 44 + i * 2)
+  return wav
+}
+
+test('角色语音导入参考音频，手动检查台词，自动生成和播放，按版本下载', async () => {
+  test.setTimeout(75_000)
+  const profile = await mkdtemp(join(tmpdir(), 'chatsupi-speech-'))
+  const wav = audio(), spoken: {
+    input: string; model: string; max_tokens: number; voice_ref: { type: string; data: string }; reference_text: string
+    options?: { text_chunk_size: number; text_chunk_mode: string }
+  }[] = []
+  let reply = '她强忍笑意，说：【去车站。】 `“不读代码”`', failSpeech = false
+  let direction = JSON.stringify([{ line: 1, before: '在车站见。', tag: '[带着笑意]' }])
+  let directionStop: 'stop' | 'length' = 'stop'
+  type ModelRequest = { model: string; messages: { role: string; content: string }[]; tools?: unknown[] }
+  const directionCalls: ModelRequest[] = [], chatModels: string[] = []
+  const server = createServer(async (req, res) => {
+    const chunks: Buffer[] = []
+    for await (const chunk of req) chunks.push(Buffer.from(chunk))
+    if (req.url?.endsWith('/v1/audio/speech')) {
+      const request = JSON.parse(Buffer.concat(chunks).toString()) as typeof spoken[number]
+      spoken.push(request)
+      if (failSpeech) { res.writeHead(503).end(); return }
+      res.writeHead(200, { 'content-type': 'audio/wav' }).end(request.input.includes('快走！') ? audio(65) : wav)
+      return
+    }
+    if (req.url === '/v1/chat/completions') {
+      const request = JSON.parse(Buffer.concat(chunks).toString()) as ModelRequest
+      const isDirection = request.messages[0]?.content?.includes('你是配音导演')
+      if (isDirection) directionCalls.push(request)
+      else chatModels.push(request.model)
+      const delta = { role: 'assistant', content: isDirection ? direction : reply }
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+        .end(`data: ${JSON.stringify({ id: 'voice-chat', choices: [{ index: 0, delta, finish_reason: isDirection ? directionStop : 'stop' }] })}\n\ndata: [DONE]\n\n`)
+      return
+    }
+    res.writeHead(404).end()
+  })
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
+  const address = server.address()
+  if (!address || typeof address === 'string') throw new Error('测试端口无效')
+  const baseUrl = `http://127.0.0.1:${address.port}`
+  const env = { ...process.env, CHATSUPI_USER_DATA: profile, CHATSUPI_TEST_BACKGROUND: '1' } as NodeJS.ProcessEnv
+  delete env.ELECTRON_RUN_AS_NODE
+  const launch = () => electron.launch({ args: [resolve('apps/desktop')], env: Object.fromEntries(Object.entries(env).filter((pair): pair is [string, string] => pair[1] !== undefined)) })
+  let app = await launch()
+  try {
+    let page = await app.firstWindow()
+    const load = (id: string | null = null) => page.evaluate((id) => window.chatsupiChat.load(id), id)
+    const command = (c: ChatCommand) => page.evaluate((c) => window.chatsupiChat.command(c), c)
+    const chatProfileId = await configureModel(page, { provider: { kind: 'openai-compatible', baseUrl: `${baseUrl}/v1`, modelId: 'chat-model', authMode: 'none' }, maxTokens: 256, temperature: null })
+    const { global, modules } = await load()
+    const guideProfileId = randomUUID()
+    const model = global.models.find(({ id }) => id === chatProfileId)!
+    const guide = { ...model, id: guideProfileId, name: '导演模型', modelId: 'direction-model' }
+    await command({ type: 'global.save', config: { ...global, models: [...global.models, guide], chatPreferences: { ...global.chatPreferences, autoSessionTitle: false } } })
+    const created = await command({ type: 'entity.create', name: '配音角色', presetId: null })
+    if (created.kind !== 'entity') throw new Error('未创建实体')
+    const entity = (await load()).entities.find((item) => item.id === created.id)!
+    const instances = ['character-speech', 'regex-processing', 'character'].map((moduleId) => {
+      const descriptor = modules.find((item) => item.moduleId === moduleId)!
+      const config = moduleId === 'character' ? { ...descriptor.defaultConfig, name: '车站向导', description: '帮旅客认路。', personality: '说话克制。', background: '熟悉夜车。' }
+        : moduleId === 'regex-processing' ? { rules: [{ id: randomUUID(), name: '显示对白', enabled: true, pattern: '【([^】]+)】', flags: 'g', replacement: '“$1”', target: 'display', minDepth: null, maxDepth: null }] }
+        : descriptor.defaultConfig
+      return { instanceId: randomUUID(), configVersion: descriptor.configVersion, moduleId, name: descriptor.name, config, enabled: true }
+    })
+    await command({ type: 'entity.save', ...entity, instances, confirmedRemovedIds: [], confirmedSessionIds: [] })
+    const createdSession = await command({ type: 'session.create', entityId: entity.id, title: '配音会话' })
+    if (createdSession.kind !== 'session') throw new Error('未创建会话')
+    const sessionId = createdSession.id
+    const speech = () => page.evaluate((id) => window.chatsupiSpeech.state(id), sessionId)
+    const version = async () => (await load(sessionId)).session!.version
+    await page.reload()
+    await openSession(page, '配音会话')
+    await page.getByRole('button', { name: '全局设置', exact: true }).click()
+    await page.getByRole('button', { name: '语音合成', exact: true }).click()
+    await page.getByLabel('语音服务地址').fill(baseUrl)
+    await page.getByLabel('语音模型 ID').fill('drama3-test')
+    const library = () => page.getByRole('region', { name: '音色库', exact: true })
+    async function addVoice(name: string, file: string, transcript: string, bytes: Buffer) {
+      await library().getByRole('button', { name: '添加音色', exact: true }).click()
+      await library().getByLabel('音色名称').fill(name)
+      await library().getByLabel('参考逐字稿').fill(transcript)
+      await library().getByLabel('参考音频', { exact: true }).setInputFiles({ name: file, mimeType: 'audio/wav', buffer: bytes })
+      await expect(library().getByText(file, { exact: true })).toBeVisible()
+      await expect(library().getByLabel('试听参考音频')).toBeVisible()
+    }
+    await addVoice('主角音色', 'reference.wav', '这是参考台词。', wav)
+    await addVoice('配角音色', 'guest.wav', '我是配角。', audio(75))
+    await page.getByRole('button', { name: '保存全局设置', exact: true }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    const voices = (await load()).global.voiceLibrary!
+    const mainVoice = voices.find(({ name }) => name === '主角音色')!
+    const guestVoice = voices.find(({ name }) => name === '配角音色')!
+    await openEntitySettings(page, '配音角色')
+    await page.getByRole('tab', { name: '模块装配', exact: true }).click()
+    await page.getByRole('button', { name: '配置角色语音', exact: true }).click()
+    await page.getByRole('combobox', { name: '主音色', exact: true }).selectOption(mainVoice.id)
+    await expect(page.getByLabel('试听主音色')).toBeVisible()
+    await page.getByRole('button', { name: '保存实体', exact: true }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+
+    await command({ type: 'send', sessionId, version: await version(), text: '请说台词' })
+    const card = page.getByTestId('chat-message').filter({ hasText: '去车站。' })
+    await expect(card).toBeVisible()
+    const versionOne = (await load(sessionId)).session!.messages.at(-1)!
+    expect(spoken).toHaveLength(0)
+    async function manual(card: Locator, name: '生成语音' | '重新生成语音') {
+      await card.getByRole('button', { name: '消息操作', exact: true }).press('Enter')
+      await card.getByRole('button', { name, exact: true }).click()
+      return page.getByRole('dialog', { name: '生成语音', exact: true })
+    }
+    let dialog = await manual(card, '生成语音')
+    const script = dialog.getByLabel('待朗读的台词')
+    await expect(script).toHaveValue('去车站。')
+    await script.fill('在车站见。')
+    const picker = dialog.getByLabel('本次表演指导模型')
+    await expect(picker.locator('option:checked')).toContainText('跟随会话设置')
+    await picker.selectOption(guideProfileId)
+    await dialog.getByRole('button', { name: '拟写表演指导', exact: true }).click()
+    const preview = dialog.getByLabel('带表演指导的台词')
+    await expect(preview).toHaveValue('[带着笑意]在车站见。')
+    expect(spoken).toHaveLength(0)
+    expect(directionCalls).toHaveLength(1)
+    const manualRequest = directionCalls[0]
+    expect(manualRequest.model).toBe('direction-model')
+    expect((await load(sessionId)).session!.settings.speechDirectionModelProfileId).toBeUndefined()
+    expect(manualRequest.messages.map(({ role }) => role)).toEqual(['system', 'user'])
+    expect(JSON.parse(manualRequest.messages[1].content)).toEqual({
+      reply: '她强忍笑意，说：“去车站。”', spokenLines: [{ line: 1, text: '在车站见。' }],
+      characterDefinition: '角色名称：车站向导\n身份与人设：帮旅客认路。\n性格：说话克制。\n角色背景：熟悉夜车。',
+    })
+    expect(manualRequest.tools ?? []).toEqual([])
+    await preview.fill('[笑着说]在车站见。')
+    direction = '```json\n[{"line":1,'
+    directionStop = 'length'
+    await dialog.getByRole('button', { name: '重新拟写表演指导', exact: true }).click()
+    await expect(dialog.getByRole('alert')).toContainText('回复达到模型输出上限')
+    await dialog.getByText('查看指导模型的回复原文', { exact: true }).click()
+    await expect(dialog.getByLabel('指导模型的回复原文')).toHaveValue(direction)
+    await expect(script).toHaveValue('在车站见。')
+    await expect(preview).toHaveValue('[笑着说]在车站见。')
+    expect(spoken).toHaveLength(0)
+    directionStop = 'stop'
+    await dialog.getByRole('button', { name: '生成语音', exact: true }).click()
+    const player = card.getByLabel('播放角色语音', { exact: true })
+    await expect(player).toBeVisible()
+    const first = (await speech()).clips[0]
+    expect(first).toMatchObject({ spokenText: '[笑着说]在车站见。', versionKey: versionOne.runId })
+    expect(spoken[0]).toMatchObject({ input: '[笑着说]在车站见。', model: 'drama3-test', max_tokens: expect.any(Number), reference_text: '这是参考台词。', voice_ref: { type: 'base64' } })
+    expect(spoken[0]).not.toHaveProperty('characterDefinition')
+    expect(Buffer.from(spoken[0].voice_ref.data, 'base64').toString('ascii', 0, 4)).toBe('RIFF')
+    await player.evaluate((element: HTMLAudioElement) => element.load())
+    await expect.poll(() => player.evaluate((element: HTMLAudioElement) => element.duration)).toBe(0.5)
+
+    failSpeech = true
+    dialog = await manual(card, '重新生成语音')
+    await expect(dialog.getByLabel('待朗读的台词')).toHaveValue('去车站。')
+    await dialog.getByRole('button', { name: '重新生成语音', exact: true }).click()
+    await expect(card.getByRole('alert')).toContainText('HTTP 503')
+    await expect(player).toHaveAttribute('src', new RegExp(`${first.id}\\.wav$`))
+    failSpeech = false
+    await page.getByRole('button', { name: '会话设置', exact: true }).click()
+    await page.getByLabel('回复语音模式').selectOption('play')
+    await page.getByRole('switch', { name: '自动拟写表演指导', exact: true }).check()
+    await page.getByLabel('默认表演指导模型').selectOption(guideProfileId)
+    await page.getByRole('button', { name: '保存会话设置', exact: true }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+
+    reply = '只写旁白，没有对白。'
+    await command({ type: 'regenerate', sessionId, version: await version(), messageId: versionOne.id })
+    const current = page.locator(`[data-message-id="${versionOne.id}"]`)
+    await expect(current).toContainText(reply)
+    await expect(current.getByLabel('播放角色语音')).toHaveCount(0)
+    await expect(current.getByRole('button', { name: '下载语音', exact: true })).toHaveCount(0)
+    expect(spoken).toHaveLength(2)
+    expect(directionCalls).toHaveLength(2)
+    const character = instances.find(({ moduleId }) => moduleId === 'character')!
+    const characterEntry = (await load(sessionId)).session!.context.entries.find(({ source }) => source.kind === 'module' && source.instanceId === character.instanceId)!
+    await command({ type: 'entry.save', sessionId, version: await version(), entryId: characterEntry.id,
+      override: '{{char}}现在很着急。', mode: { kind: 'system' }, enabled: true })
+    reply = '他低声说：「快走！」'
+    direction = JSON.stringify([{ line: 1, before: '快走！', tag: '[压低声音]' }])
+    await command({ type: 'regenerate', sessionId, version: await version(), messageId: versionOne.id })
+    await expect(current.getByLabel('播放角色语音')).toBeVisible()
+    expect(spoken.map(({ input }) => input)).toEqual(['[笑着说]在车站见。', '去车站。', '[压低声音]快走！'])
+    expect(directionCalls.map(({ model }) => model)).toEqual(['direction-model', 'direction-model', 'direction-model'])
+    expect(JSON.parse(directionCalls[2].messages[1].content)).toEqual({
+      reply, spokenLines: [{ line: 1, text: '快走！' }], characterDefinition: '车站向导现在很着急。',
+    })
+    expect((await load(sessionId)).session!.settings).toMatchObject({ modelProfileId: chatProfileId, speechDirectionModelProfileId: guideProfileId })
+    expect((await speech()).clips.find((clip) => clip.spokenText.includes('快走'))?.directionFallback).toBeUndefined()
+    const livePlayer = current.getByLabel('播放角色语音')
+    await expect.poll(() => livePlayer.evaluate((element: HTMLAudioElement) => element.currentTime)).toBeGreaterThan(0)
+
+    await command({ type: 'message.version', sessionId, version: await version(), messageId: versionOne.id, runId: versionOne.runId! })
+    await command({ type: 'message.save', sessionId, version: await version(), messageId: versionOne.id, role: 'assistant', text: '她说：「去公园。」', enabled: true })
+    await app.close()
+    app = await launch()
+    page = await app.firstWindow()
+    await expect(page.getByRole('navigation', { name: '实体和会话', exact: true })).toBeVisible()
+    await openSession(page, '配音会话')
+    const restored = page.locator(`[data-message-id="${versionOne.id}"]`)
+    await expect(restored.getByLabel('播放角色语音')).toHaveAttribute('src', new RegExp(`${first.id}\\.wav$`))
+    await expect(restored.getByText('此音频与当前正文不一致，可以重新生成。')).toBeVisible()
+    const download = restored.getByRole('button', { name: '下载语音', exact: true })
+    const exportPath = join(profile, 'exported-speech.wav')
+    await app.evaluate(({ dialog }, filePath) => {
+      dialog.showSaveDialog = async () => ({ canceled: false, filePath })
+    }, exportPath)
+    await download.click()
+    await expect(download).toBeEnabled()
+    expect(await readFile(exportPath)).toEqual(wav)
+
+    await app.evaluate(({ dialog }) => {
+      dialog.showSaveDialog = async () => ({ canceled: true, filePath: '' })
+    })
+    await download.click()
+    await expect(download).toBeEnabled()
+    await expect(restored.getByRole('alert')).toHaveCount(0)
+    await expect(restored.getByLabel('播放角色语音')).toHaveAttribute('src', new RegExp(`${first.id}\\.wav$`))
+    expect(spoken).toHaveLength(3)
+    await restored.getByRole('button', { name: '删除语音', exact: true }).click()
+    await page.getByRole('alertdialog').getByRole('button', { name: '删除语音', exact: true }).click()
+    await expect(restored.getByLabel('播放角色语音')).toHaveCount(0)
+    expect(await readFile(exportPath)).toEqual(wav)
+    expect(spoken).toHaveLength(3)
+
+    const passages = [
+      '昨晚我绕过街角，沿着河堤走了很久，直到看见远处车站的灯。走到门口时，发现里面已经没人了。',
+      '我原本想沿路返回，但又隐约听到栏杆后面有人喊我。声音很轻，我停了一会儿才听清。',
+    ]
+    direction = JSON.stringify([{ line: 99, before: '不可用', tag: '[轻声]' }, { line: 2, before: '我原本想沿路返回', tag: '[轻声]' }])
+    reply = passages.map((passage) => `「${passage}」`).join('\n\n')
+    await command({ type: 'regenerate', sessionId, version: await version(), messageId: versionOne.id })
+    const longPlayer = restored.getByLabel('播放角色语音')
+    await expect(longPlayer).toHaveCount(1)
+    await expect.poll(() => longPlayer.evaluate((element: HTMLAudioElement) => element.duration)).toBe(1)
+    expect(spoken.slice(3).map(({ input }) => input)).toEqual([passages[0], `[轻声]${passages[1]}`])
+    expect(spoken.slice(3).every(({ options }) => options === undefined)).toBe(true)
+    expect((await speech()).clips.find((clip) => clip.spokenText.includes(passages[0]))?.directionFallback).toBeUndefined()
+    expect(directionCalls).toHaveLength(4)
+    await page.reload()
+    await expect(page.getByRole('navigation', { name: '实体和会话', exact: true })).toBeVisible()
+    await openSession(page, '配音会话')
+    await expect(restored.getByRole('alert')).toContainText('已跳过 1 条无法插入的表演指导')
+    await expect(restored.getByRole('alert')).toContainText('原台词不存在第 99 行')
+    await restored.getByText('查看指导模型的回复原文', { exact: true }).click()
+    await expect(restored.getByLabel('指导模型的回复原文')).toHaveValue(direction)
+
+    dialog = await manual(restored, '重新生成语音')
+    const retryPicker = dialog.getByLabel('本次表演指导模型')
+    await expect(retryPicker.locator('option:checked')).toHaveText('跟随会话设置 · 导演模型')
+    await retryPicker.selectOption(chatProfileId)
+    direction = '[]'
+    await dialog.getByRole('button', { name: '拟写表演指导', exact: true }).click()
+    await expect(dialog.getByLabel('带表演指导的台词')).toHaveValue(passages.join('\n'))
+    expect(directionCalls.at(-1)?.model).toBe('chat-model')
+    await dialog.getByRole('button', { name: '取消', exact: true }).click()
+    expect((await load(sessionId)).session!.settings.speechDirectionModelProfileId).toBe(guideProfileId)
+
+    const { global: saved } = await load()
+    await command({ type: 'global.save', config: { ...saved, speechService: { baseUrl: `${baseUrl}/changed`, model: 'drama3-test' } } })
+    reply = '他说：「这句不自动发送。」'
+    await command({ type: 'regenerate', sessionId, version: await version(), messageId: versionOne.id })
+    await expect(restored).toContainText(reply)
+    expect((await speech()).jobs).toHaveLength(0)
+    await expect(restored.getByLabel('播放角色语音')).toHaveCount(0)
+    expect(spoken).toHaveLength(5)
+    expect(chatModels).not.toHaveLength(0)
+    expect(new Set(chatModels)).toEqual(new Set(['chat-model']))
+
+    await openEntitySettings(page, '配音角色')
+    await page.getByRole('tab', { name: '模块装配', exact: true }).click()
+    await page.getByRole('button', { name: '配置角色语音', exact: true }).click()
+    await page.getByRole('button', { name: '添加说话人', exact: true }).click()
+    await page.getByLabel('说话人名称').fill('路人')
+    await page.getByLabel('说话人别名（可选）').fill('乘客')
+    await page.getByRole('combobox', { name: '说话人音色', exact: true }).selectOption(guestVoice.id)
+    await expect(page.getByLabel('试听说话人音色')).toBeVisible()
+    await page.getByRole('button', { name: '保存实体', exact: true }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    const entityWithCast = (await load()).entities.find((item) => item.id === entity.id)!
+    const guest = (entityWithCast.instances.find(({ moduleId }) => moduleId === 'character-speech')!.config.speakers as { id: string }[])[0].id
+    const lines = ['你来晚了。', '电车停了。', '那就走吧。']
+    reply = `她说：「${lines[0]}」\n\n路人说：「${lines[1]}」\n\n她转身：「${lines[2]}」`
+    const partialDirection = [{ line: 1, speakerId: 'primary' }, { line: 2, speakerId: guest, before: '电车', tag: '[无奈]' }, { line: 3, speakerId: '不存在的说话人' }]
+    direction = JSON.stringify(partialDirection)
+    const newGlobal = (await load()).global
+    await command({ type: 'global.save', config: { ...newGlobal, speechService: { baseUrl, model: 'drama3-test' } } })
+    await command({ type: 'regenerate', sessionId, version: await version(), messageId: versionOne.id })
+    await expect(restored.getByRole('alert')).toContainText('第 3 行的说话人未确认')
+    expect(spoken).toHaveLength(5)
+    const castRequest = JSON.parse(directionCalls.at(-1)!.messages[1].content)
+    expect(castRequest.cast).toEqual([{ id: 'primary', name: '配音角色', aliases: '' }, { id: guest, name: '路人', aliases: '乘客' }])
+    dialog = await manual(restored, '生成语音')
+    const submit = dialog.getByRole('button', { name: '生成语音', exact: true })
+    await expect(submit).toBeDisabled()
+    direction = JSON.stringify([...partialDirection, { line: 1, before: '不在台词中', tag: '[急促]' }])
+    await dialog.getByRole('button', { name: '拟写表演指导', exact: true }).click()
+    await expect(dialog.getByRole('alert')).toContainText('第 1 行找不到模型指定的原文片段')
+    await dialog.getByText('查看指导模型的回复原文', { exact: true }).click()
+    await expect(dialog.getByLabel('指导模型的回复原文')).toHaveValue(direction)
+    await expect(dialog.getByRole('status')).toHaveText('第 3 行说话人未确认。')
+    await expect(dialog.getByLabel('第 1 行说话人')).toHaveValue('primary')
+    await expect(dialog.getByLabel('第 2 行说话人')).toHaveValue(guest)
+    await expect(dialog.getByLabel('第 1 行带表演指导的台词')).toHaveValue(lines[0])
+    await expect(dialog.getByLabel('第 2 行带表演指导的台词')).toHaveValue('[无奈]电车停了。')
+    await expect(dialog.getByLabel('第 3 行说话人')).toHaveValue('')
+    await expect(submit).toBeDisabled()
+    await dialog.getByLabel('第 3 行说话人').selectOption('primary')
+    await submit.click()
+    await expect(restored.getByLabel('播放角色语音')).toHaveCount(1)
+    const mixed = restored.getByLabel('播放角色语音')
+    await mixed.evaluate((element: HTMLAudioElement) => element.load())
+    await expect.poll(() => mixed.evaluate((element: HTMLAudioElement) => element.duration)).toBe(1.5)
+    const requests = spoken.slice(5)
+    expect(requests.map(({ input, reference_text }) => [input, reference_text])).toEqual([
+      [lines[0], '这是参考台词。'], ['[无奈]电车停了。', '我是配角。'], [lines[2], '这是参考台词。'],
+    ])
+    expect(requests[0].voice_ref.data).toBe(requests[2].voice_ref.data)
+    expect(requests[0].voice_ref.data).not.toBe(requests[1].voice_ref.data)
+    const activeVersion = (await load(sessionId)).session!.messages.at(-1)!.runId
+    expect((await speech()).clips.find(({ versionKey }) => versionKey === activeVersion)?.spokenText).toBe(`${lines[0]}\n[无奈]${lines[1]}\n${lines[2]}`)
+
+    direction = JSON.stringify([{ line: 1, speakerId: 'primary' }, { line: 2, speakerId: guest }, { line: 3, speakerId: 'primary' }])
+    await command({ type: 'regenerate', sessionId, version: await version(), messageId: versionOne.id })
+    await expect.poll(() => spoken.length).toBe(11)
+    await expect(restored.getByLabel('播放角色语音')).toHaveCount(1)
+    expect(spoken.slice(8).map(({ input, reference_text }) => [input, reference_text])).toEqual([
+      [lines[0], '这是参考台词。'], [lines[1], '我是配角。'], [lines[2], '这是参考台词。'],
+    ])
+    dialog = await manual(restored, '重新生成语音')
+    const continuation = () => dialog.getByRole('switch', { name: '延续上一段表演', exact: true })
+    await expect(continuation()).not.toBeChecked()
+    await dialog.getByLabel('待朗读的台词').fill([...passages, lines[1], lines[2]].join('\n'))
+    for (const [i, id] of ['primary', 'primary', guest, 'primary'].entries()) {
+      await dialog.getByRole('combobox', { name: `第 ${i + 1} 行说话人`, exact: true }).selectOption(id)
+    }
+    await continuation().check()
+    await app.evaluate(() => {
+      // 不实际等待三分钟。若合成任务仍使用旧总时限，它会在发请求前中止。
+      const timeout = AbortSignal.timeout.bind(AbortSignal)
+      AbortSignal.timeout = (ms) => ms === 180_000 ? AbortSignal.abort(new DOMException('达到旧合成时限', 'TimeoutError')) : timeout(ms)
+    })
+    const previousAudio = await mixed.getAttribute('src')
+    await dialog.getByRole('button', { name: '重新生成语音', exact: true }).click()
+    await expect.poll(() => spoken.length).toBe(14)
+    await expect(mixed).not.toHaveAttribute('src', previousAudio!)
+    expect(spoken.slice(11).map(({ input, reference_text }) => [input, reference_text])).toEqual([
+      [passages.join('\n'), '这是参考台词。'], [lines[1], '我是配角。'], [lines[2], '这是参考台词。'],
+    ])
+    expect(spoken[11].options).toMatchObject({ text_chunk_mode: 'tag_aware', text_chunk_size: expect.any(Number) })
+    expect(spoken[11].options!.text_chunk_size).toBeLessThan(passages.join('\n').length)
+    dialog = await manual(restored, '重新生成语音')
+    await expect(continuation()).not.toBeChecked()
+    await dialog.getByRole('button', { name: '取消', exact: true }).click()
+    const originalLibrary = (await load()).global
+    await expect(command({ type: 'global.save', config: { ...originalLibrary, voiceLibrary: [mainVoice] } })).rejects.toThrow('实体「配音角色」 · 路人')
+    await openEntitySettings(page, '配音角色')
+    await page.getByRole('button', { name: '配置角色语音', exact: true }).click()
+    await page.getByRole('button', { name: '打开音色库', exact: true }).click()
+    await library().getByRole('button', { name: '配角音色', exact: true }).click()
+    await expect(library().getByText('实体「配音角色」 · 路人', { exact: true })).toBeVisible()
+    await expect(library().getByRole('button', { name: '删除音色', exact: true })).toBeDisabled()
+  } finally {
+    await app.close()
+    server.closeAllConnections()
+    await new Promise<void>((done) => server.close(() => done()))
+    await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
+})
