@@ -22,21 +22,21 @@ function fixture(rules: RegexRule[]) {
 }
 
 describe('正则模块', () => {
-  it('只处理模型正文，按消息位置计深度，不修改消息、工具记录或模板', () => {
+  it('只处理模型正文，按消息位置计深度，不修改消息、工具记录或模板', async () => {
     const { entity, session, registry, id } = fixture([rule('正文[\\s\\S]*', '摘要', { target: 'context', minDepth: 2 })])
     const first = appendMessage(session, '正文：旧回复', 'assistant', 'model', null)
     appendMessage(session, '正文：用户原文', 'user', 'user', null)
     appendMessage(session, '正文：新回复', 'assistant', 'model', null)
     const before = structuredClone({ entity, session })
-    expect(compileContext(entity, session, registry).messages.map((message) => message.content)).toEqual(['摘要', '正文：用户原文', '正文：新回复'])
+    expect((await compileContext(entity, session, registry)).messages.map((message) => message.content)).toEqual(['摘要', '正文：用户原文', '正文：新回复'])
     expect({ entity, session }).toEqual(before)
     first.text = '正文：编辑后的旧回复'
-    expect(compileContext(entity, session, registry).messages[0].content).toBe('摘要')
+    expect((await compileContext(entity, session, registry)).messages[0].content).toBe('摘要')
     session.context.instanceStates[id] = false
-    expect(compileContext(entity, session, registry).messages[0].content).toBe(first.text)
+    expect((await compileContext(entity, session, registry)).messages[0].content).toBe(first.text)
   })
 
-  it('删除全部模型正文不发送空消息，真实工具历史不参与替换，移出模块恢复原文', () => {
+  it('删除全部模型正文不发送空消息，真实工具历史不参与替换，移出模块恢复原文', async () => {
     const { entity, session, registry } = fixture([rule('[\\s\\S]+', '')])
     appendMessage(session, '用户原文', 'user', 'user', null)
     const reply = appendMessage(session, '模型原文', 'assistant', 'model', null)
@@ -44,33 +44,33 @@ describe('正则模块', () => {
       { type: 'text' as const, text: '执行说明' }, { type: 'toolCall' as const, id: 'call', name: 'lookup', arguments: { query: '模型原文' } },
     ] }
     const result = { role: 'toolResult' as const, toolCallId: 'call', toolName: 'lookup', content: [{ type: 'text' as const, text: '工具结果原文' }], isError: false, timestamp: 0 }
-    const compiled = compileContext(entity, session, registry, { kind: 'append' }, [{ id: randomUUID(), runId: randomUUID(), enabled: true, replyId: reply.id, beforeMessageId: reply.id, messages: [native, result] }])
+    const compiled = await compileContext(entity, session, registry, { kind: 'append' }, [{ id: randomUUID(), runId: randomUUID(), enabled: true, replyId: reply.id, beforeMessageId: reply.id, messages: [native, result] }])
     expect(compiled.messages.filter((message) => !message.native).map((message) => message.content)).toEqual(['用户原文'])
     expect(compiled.messages.filter((message) => message.native).map((message) => message.native)).toEqual([native, result])
     expect(session.messages[1].text).toBe('模型原文')
     session.context.includedInstances = []
-    expect(compileContext(entity, session, registry).messages.at(-1)?.content).toBe('模型原文')
+    expect((await compileContext(entity, session, registry)).messages.at(-1)?.content).toBe('模型原文')
   })
 
-  it('上下文正则错误阻止编译，显示规则错误不改变模型输入，停用可恢复', () => {
+  it('上下文正则错误阻止编译，显示规则错误不改变模型输入，停用可恢复', async () => {
     const rules = [rule('[', '', { target: 'display' })]
     const { entity, session, registry } = fixture(rules)
     appendMessage(session, '原文', 'assistant', 'model', null)
-    expect(compileContext(entity, session, registry).messages[0].content).toBe('原文')
+    expect((await compileContext(entity, session, registry)).messages[0].content).toBe('原文')
     rules[0].target = 'context'
-    expect(() => compileContext(entity, session, registry)).toThrow('正则')
+    await expect(compileContext(entity, session, registry)).rejects.toThrow('正则')
     expect(session.messages[0].text).toBe('原文')
     rules[0].enabled = false
-    expect(compileContext(entity, session, registry).messages[0].content).toBe('原文')
+    expect((await compileContext(entity, session, registry)).messages[0].content).toBe('原文')
   })
 
-  it('处理后的上下文进入传输说明，替换得到的宏不会再次解释', () => {
+  it('处理后的上下文进入传输说明，替换得到的宏不会再次解释', async () => {
     const { entity, session, registry } = fixture([rule('正文', '{{setvar::leak::禁止}}')])
     const carrierId = randomUUID()
     entity.instances.push({ instanceId: carrierId, moduleId: outputCarrier.moduleId, configVersion: 1, name: '传输', enabled: true, config: { ...outputCarrier.defaultConfig } })
     session.context.includedInstances.push(carrierId)
     appendMessage(session, '正文', 'assistant', 'model', null)
-    const compiled = compileContext(entity, session, registry)
+    const compiled = await compileContext(entity, session, registry)
     expect(compiled.outputCarrier?.tool.description).toContain('{{setvar::leak::禁止}}')
     expect(compiled.macroVariables).toEqual({})
   })

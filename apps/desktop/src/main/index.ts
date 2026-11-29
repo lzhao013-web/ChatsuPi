@@ -43,7 +43,8 @@ import { worldBookImportLimit } from '@chatsupi/core/world-books'
 import { assistantPreset } from '../presets/assistant'
 import { rpPreset } from '../presets/rp'
 import { externalHttpUrl } from '../shared/external-url'
-import { processRegex } from '@chatsupi/core/regex'
+import { processRegex, stopRegexProcessing } from '@chatsupi/core/regex'
+import { statusDesignRequestSchema } from '@chatsupi/core/status-panel'
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'chatsupi-image', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
@@ -109,9 +110,9 @@ async function bootstrap(): Promise<void> {
   nativeTheme.on('updated', updateWindowBackground)
   window.once('closed', () => nativeTheme.off('updated', updateWindowBackground))
   const credentials = store.credentials
-  const chatGpt = new ChatGptSubscription(credentials, join(electronState, 'chatgpt-device-id'))
+  const chatGpt = new ChatGptSubscription(credentials, join(electronState, 'chatgpt-device-id'), () => store.configs.global().operationTimeouts?.chatGptRefresh)
   const registry = new ModuleRegistry()
-  const drawing = new DrawingService(new IllustrationStore(store.db), images, credentials)
+  const drawing = new DrawingService(new IllustrationStore(store.db), images, credentials, () => store.configs.global().operationTimeouts?.drawing)
   const speechStore = new SpeechStore(store.db), mediaChat = new ChatStore(store.db, store.configs)
 
   registerBuiltinModules(registry, { readKey: (provider) => credentials.searchKey(provider), hasKey: (provider) => credentials.hasSearch(provider) }, drawing.tool.bind(drawing))
@@ -129,6 +130,7 @@ async function bootstrap(): Promise<void> {
     (sessionId) => window.webContents.send(chatChannels.event, { type: 'session.open', sessionId } satisfies ChatEvent))
   const tokenizers = new ContextTokenizers({
     cacheDirectory: join(paths.cache, 'tokenizers'),
+    timeouts: () => store.configs.global().operationTimeouts,
     changed: () => { if (!quitting && !window.webContents.isDestroyed()) window.webContents.send(chatChannels.event, { type: 'context.tokens' } satisfies ChatEvent) },
     apiKey: (connection, modelId) => connection.authMode === 'none' ? undefined : credentials.requestOptions(connectionProvider(connection, modelId), connection.id).apiKey,
     // 隐藏桌面测试不访问真实词表托管服务。
@@ -177,7 +179,7 @@ async function bootstrap(): Promise<void> {
       if (event.type !== 'tool.approval' && !window.webContents.isDestroyed()) window.webContents.send(chatChannels.event, event)
       if (!quitting && event.type === 'finished' && event.replySaved) queueMicrotask(() => {
         if (quitting) return
-        try { speech.afterReply(event.sessionId, event.runId) } catch { console.warn('未能为本次回复自动安排语音') }
+        void speech.afterReply(event.sessionId, event.runId).catch(() => console.warn('未能为本次回复自动安排语音'))
       })
       try {
         if (event.type === 'tool.approval' && (!event.pending || !quitting)) {
@@ -230,9 +232,9 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle(speechChannels.import, (event, name: unknown, bytes: unknown) => { assertSender(event); return speech.importReference(name, bytes) })
   ipcMain.handle(speechChannels.state, (event, sessionId: unknown) => { assertSender(event); return speech.state(z.uuid().parse(sessionId)) })
   ipcMain.handle(speechChannels.preview, (event, target: unknown) => { assertSender(event); return speech.preview(speechTargetSchema.parse(target)) })
-  ipcMain.handle(speechChannels.direct, (event, target: unknown, text: unknown, model: unknown) => {
+  ipcMain.handle(speechChannels.direct, (event, target: unknown, text: unknown, requestId: unknown, model: unknown) => {
     assertSender(event)
-    return speech.direct(speechTargetSchema.parse(target), speechTextSchema.parse(text), z.uuid().optional().parse(model))
+    return speech.direct(speechTargetSchema.parse(target), speechTextSchema.parse(text), z.uuid().parse(requestId), z.uuid().optional().parse(model))
   })
   ipcMain.handle(speechChannels.generate, (event, target: unknown, text: unknown, options: unknown) => {
     assertSender(event)
@@ -271,7 +273,10 @@ async function bootstrap(): Promise<void> {
     return drawing.manual(target, chat, (preset, owner, signal) => drawing.draw(preset, d, target.sessionId, owner, signal))
   })
   ipcMain.handle(imageChannels.import, (event, bytes: unknown) => { assertSender(event); return images.import(bytes) })
-  ipcMain.handle(chatChannels.processRegex, (event, input: unknown) => { assertSender(event); return processRegex(input) })
+  ipcMain.handle(chatChannels.processRegex, (event, input: unknown) => {
+    assertSender(event); return processRegex(input, store.configs.global().operationTimeouts?.regex)
+  })
+  ipcMain.handle(chatChannels.stopRegexProcessing, (event) => { assertSender(event); stopRegexProcessing() })
   ipcMain.handle(chatChannels.load, (event, sessionId: unknown) => {
     assertSender(event)
     return chat.load(chatLoadSchema.parse(sessionId))
@@ -279,12 +284,14 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle(chatChannels.connectionModels, (event, input: unknown) => {
     assertSender(event)
     const id = connectionModelsSchema.parse(input)
-    const connection = store.configs.global().connections.find((item) => item.id === id)
+    const global = store.configs.global()
+    const connection = global.connections.find((item) => item.id === id)
     if (!connection) throw new Error('全局连接不存在，请先保存连接')
     if (connection.kind === 'google-vertex' || connection.kind === 'chatgpt-subscription' || connection.kind === 'opencode-go') return listConnectionModels(connection, {})
     const auth = credentials.requestOptions(connectionProvider(connection, 'models'), id)
     return listConnectionModels(connection, {
-      ...auth, ...(connection.proxyUrl ? { fetch: modelProxyFetch(connection.proxyUrl) } : {}),
+      ...auth, timeoutMilliseconds: global.operationTimeouts?.modelList,
+      ...(connection.proxyUrl ? { fetch: modelProxyFetch(connection.proxyUrl) } : {}),
     })
   })
   ipcMain.handle(chatChannels.modelOutputLimits, (event) => { assertSender(event); return modelOutputLimits })
@@ -324,6 +331,20 @@ async function bootstrap(): Promise<void> {
     const query = chatHistorySchema.parse(input)
     return chat.history(query.sessionId, query.before)
   })
+  ipcMain.handle(chatChannels.statusDesignCharacters, (event) => {
+    assertSender(event)
+    return chat.statusDesignCharacters()
+  })
+  ipcMain.handle(chatChannels.cancelStatusDesign, (event, jobId: unknown) => {
+    assertSender(event)
+    chat.cancelStatusDesign(z.uuid().parse(jobId))
+  })
+  ipcMain.handle(chatChannels.designStatusPanel, (event, jobId: unknown, input: unknown) => {
+    assertSender(event)
+    const parsed = statusDesignRequestSchema.safeParse(input, { error: zhCN().localeError })
+    if (!parsed.success) throw invalidParameters('状态面板设计参数不合法', parsed.error.issues, '面板设计')
+    return chat.designStatusPanel(z.uuid().parse(jobId), parsed.data)
+  })
   ipcMain.handle(chatChannels.previewInput, (event, input: unknown) => {
     assertSender(event)
     const parsed = chatInputPreviewSchema.safeParse(input, { error: zhCN().localeError })
@@ -347,7 +368,7 @@ async function bootstrap(): Promise<void> {
         throw new Error('请先保存 ChatGPT 订阅连接')
       }
       if (action === 'cancel') { chatGpt.cancel(connectionId); return { kind: 'done' } }
-      const operation = action === 'login' ? chatGpt.login(connectionId) : chatGpt.disconnect(connectionId)
+      const operation = action === 'login' ? chatGpt.login(connectionId, store.configs.global().operationTimeouts?.chatGptLogin) : chatGpt.disconnect(connectionId)
       return operation.then(() => ({ kind: 'done' }))
     }
     if (command.type === 'entity.save') command.instances = command.instances.map(migrateContextText)
@@ -432,6 +453,7 @@ async function bootstrap(): Promise<void> {
     event.preventDefault()
     quitting = true
     drawing.stop()
+    stopRegexProcessing()
     void Promise.all([service?.shutdown(), chat.shutdown(), chatGpt.shutdown(), speech.shutdown()]).then(() => credentials.drainOAuthWrites()).then(() => { probeStore?.close(); store.close(); app.quit() }).catch(() => {
       reportFatal('ChatsuPi 退出错误', '未能正常提交运行终态，下次启动将检查未完成运行。')
       app.exit(1)

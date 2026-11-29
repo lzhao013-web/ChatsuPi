@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { executeOnce, type ExecuteInput } from '@chatsupi/core/pi'
+import { executeOnce, formatRunLimit, type ExecuteInput } from '@chatsupi/core/pi'
 import { resolveSessionSettings, type GlobalConfiguration, type GlobalConnection } from '@chatsupi/core/configuration'
 import { speechInputLimit, type SpeechCastMember, type SpeechDirectionResult, type SpeechSpeakerIds } from '@chatsupi/core/speech'
 import type { ModelSettings } from '@chatsupi/core/model'
@@ -141,17 +141,15 @@ export function createSpeechDirector(prepare: PrepareSpeechModel): SpeechDirecto
     catch (error) { return generationFailed(error instanceof Error ? error.message : '无法初始化表演指导模型。') }
     let diagnostic: string | undefined
     const timestamp = Date.now()
-    const result = await executeOnce({ ...options, signal, onText: () => {}, onFailure: (failure) => {
+    const result = await executeOnce({ ...options, signal, budget: { requestMilliseconds: config.runBudget?.requestMilliseconds }, onText: () => {}, onFailure: (failure) => {
       diagnostic = failure.detail
       options.onFailure?.(failure)
     }, messages: [
       { role: 'system', timestamp, content: cast ? `${instructions}\n还要为每一行有台词的文本指定一个说话人。可以单独返回 {"line":1,"speakerId":"primary"}，也可以在同一条标签指令中加 speakerId。只选 cast 中的 id，不写名字或音色标记。不能确认时用 null。即使没有标签也要返回说话人分配。不要给空行分配说话人。` : instructions },
       { role: 'user', timestamp, content: JSON.stringify({ reply, spokenLines: text.split('\n').map((text, index) => ({ line: index + 1, text })), characterDefinition, cast }) },
     ] })
-    if (signal.aborted || result.status === 'cancelled') {
-      const reason = signal.reason instanceof Error && signal.reason.name === 'TimeoutError' ? '表演指导请求超时。' : '表演指导请求已停止。'
-      return generationFailed(reason, result.text)
-    }
+    if (signal.aborted || result.status === 'cancelled') return generationFailed('表演指导请求已停止。', result.text)
+    if (result.status === 'failed' && result.error === 'limit') return generationFailed(formatRunLimit(result.limit), result.text)
     if (result.status !== 'succeeded' || result.stopReason !== 'stop' || !result.text.trim()) {
       const reason = result.status === 'succeeded' && !result.text.trim() ? '模型没有返回指导文字。'
         : result.status === 'failed' && result.error === 'output-limit' ? '回复达到模型输出上限。'

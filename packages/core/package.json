@@ -11,6 +11,7 @@
     "./model": "./src/contracts/model.ts",
     "./configuration": "./src/contracts/configuration.ts",
     "./memory": "./src/contracts/memory.ts",
+    "./status-panel": "./src/contracts/status-panel.ts",
     "./world-books": "./src/contracts/world-books.ts",
     "./illustration-store": "./src/storage/illustrations.ts",
     "./illustration": "./src/contracts/illustration.ts",

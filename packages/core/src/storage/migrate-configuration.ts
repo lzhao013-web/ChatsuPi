@@ -7,12 +7,14 @@ import { toolPreferenceKey } from '../contracts/tools'
 import type { ConfigFiles } from './config-files'
 import { migrateToolPreferences } from './migrate-tool-preferences'
 import { migrateVoiceLibrary } from './migrate-voice-library'
+import { migrateStatusPanels } from './migrate-status-panels'
 
 export function migrateConfiguration(db: Database.Database, files: ConfigFiles, initial: ModelSettings): void {
   files.flush()
   if (db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='app_settings'").get()) migrateLayeredConfiguration(db, files, initial)
   migrateToolPreferences(db, files)
   migrateVoiceLibrary(db, files)
+  migrateStatusPanels(db, files)
 }
 
 function migrateLayeredConfiguration(db: Database.Database, files: ConfigFiles, initial: ModelSettings): void {

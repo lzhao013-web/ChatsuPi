@@ -36,6 +36,7 @@ import { enabledWorldBookBinding, WorldBookQuickSwitch } from './SessionWorldBoo
 import { useDraftWorldBookPreview } from './WorldBookActivity'
 import { MarkdownContent } from './MarkdownContent'
 import { RegexReply } from './RegexReply'
+import { StatusReply, type StatusReplyView } from './StatusReply'
 import { activeDrawing, IllustrationDialog, Picture } from './IllustrationDialog'
 import { DrawingPresets } from './IllustrationFields'
 import { VoiceLibraryOptions } from './VoicePicker'
@@ -242,13 +243,22 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
   const entity = state?.entities.find((item) => item.id === (session?.entityId ?? entityId)) ?? null
   const worldBooks = session && state ? enabledWorldBookBinding(entity, state.modules, state.moduleIssues) : undefined
   const active = state?.active.find((item) => item.sessionId === session?.id)
+  const [statusViews, setStatusViews] = useState<Partial<Record<string, StatusReplyView>>>({})
+  const currentStatusView = session ? {
+    view: statusViews[session.id] ?? { section: 'panel' as const, expanded: true },
+    change: (view: StatusReplyView) => setStatusViews((current) => ({ ...current, [session.id]: view })),
+  } : undefined
+  const statusPanel = state?.statusPanel
+  const statusPending = statusPanel?.current?.state === 'pending'
+  const statusFailed = statusPanel?.current?.state === 'failed'
+  const statusTurns = useMemo(() => new Map(statusPanel?.turns.map((turn) => [turn.messageId, turn])), [statusPanel?.turns])
   const draftBooks = useDraftWorldBookPreview({ sessionId: worldBooks ? sessionId : undefined, version: sessionVersion,
     text: draft, globalRevision: state?.global.revision, entityRevision: entity?.revision })
   const nextBooks = hasDraft ? draftBooks : state?.worldBookPreview ?? null
   const visibleBookCount = active ? active.worldBooks.length : nextBooks?.ok ? nextBooks.books.length : null
   const bookStatus = visibleBookCount === null ? nextBooks?.ok === false ? '世界书预览不可用' : '正在检查世界书'
     : `${active ? '本次生成' : '下一次预计'}有 ${visibleBookCount} 本世界书参与`
-  const lockedMessage = (id: string | undefined) => !!id && (active?.userMessageId === id || ((active?.result.kind === 'replace' || active?.result.kind === 'extend') && active.result.messageId === id))
+  const lockedMessage = (id: string | undefined) => !!id && ((statusPending && statusPanel?.current?.messageId === id) || active?.userMessageId === id || ((active?.result.kind === 'replace' || active?.result.kind === 'extend') && active.result.messageId === id))
   const live = session && active && progress[session.id]?.runId === active.runId ? progress[session.id] : active
   const activeInlineEdit = inlineEditId && session?.messages.some((item) => item.id === inlineEditId) && !lockedMessage(inlineEditId) ? inlineEditId : null
   const generationBlocked = !!editor || !!activeInlineEdit
@@ -323,7 +333,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
     openNotificationSession(notificationSessionId)
   }, [notificationSessionId, state, blockedByEditor, busy, activeInlineEdit])
   const submit = async () => {
-    if (!session) return
+    if (!session || statusPending || statusFailed) return
     try {
       await execute({ ...composerIntent(), sessionId: session.id, version: session.version })
       if (hasDraft) setDrafts((current) => ({ ...current, [session.id]: '' }))
@@ -356,7 +366,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
         toggleZenMode()
         return
       }
-      if (!session || !state || busy || active || generationBlocked || isEditableTarget(event.target)) return
+      if (!session || !state || busy || active || statusPending || generationBlocked || isEditableTarget(event.target)) return
       if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && (event.key === '[' || event.key === ']')) {
         const last = session.messages.at(-1)
         if (!last) return
@@ -595,7 +605,8 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
               const showDateDivider = !!message && !!dateKey && dateKey !== (previousMessage ? localDateKey(previousMessage.createdAt) : '')
               const dateLabel = showDateDivider ? formatDateDivider(message.createdAt) : ''
               const index = message ? session.messages.indexOf(message) : -1
-              const generating = active?.replyId === id
+              const generating = active?.replyId === id && !(live?.phase === 'settling' && message?.runId === active.runId)
+              const statusTurn = statusTurns.get(id)
               const extending = generating && active.result.kind === 'extend'
               const renderText = (text: string, streaming = false) => <RegexReply text={text} streaming={streaming} className={streaming ? 'message-text chat-prose streaming-text' : 'message-text chat-prose'}
                 depth={index < 0 ? 0 : session.messages.length - index - 1} rules={generating ? (extending && message?.author !== 'model' ? [] : active.regexRules) : state.replyRegex.rules}
@@ -640,13 +651,15 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
                 {(clip || speechJob) && <SpeechAttachment key={`${id}:${voiceVersion}`} {...{ clip }} job={speechJob}
                   stale={clip?.sourceText !== message.text} sessionId={session.id} autoPlay={!!clip && replySpeech.playId === clip.id && !generating}
                   consumed={replySpeech.consumed} remove={(clipId) => void removeSpeech(clipId, session.id)} report={setError} />}
-                {!isInlineEditing && <MessageFooter {...{ message, attempts, state, send, busy }}
+                {statusPanel && statusTurn && !isInlineEditing && <StatusReply key={statusTurn.runId} panel={statusPanel} turn={statusTurn} session={session} send={send}
+                  locked={busy || !!active} currentView={statusPanel.current?.messageId === id ? currentStatusView : undefined} />}
+                {!isInlineEditing && <MessageFooter {...{ message, attempts, state, send }} busy={busy || statusPending}
                   primary={<>
                     <button type="button" disabled={!message.text} className="icon-button" data-copied={copied || undefined} aria-label="复制" title={copied ? '已复制正文' : message.author === 'model' && state.replyRegex.rules.some((rule) => rule.enabled && rule.target !== 'context') ? '复制消息原文' : '复制消息'} onClick={() => void copyMessage(message.id, message.text)}>{copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}</button>
                     <button type="button" disabled={busy || locked} className="icon-button" aria-label="编辑" title="编辑消息" onClick={() => setInlineEditId(message.id)}><Pencil size={14} aria-hidden="true" /></button>
                     <button type="button" disabled={busy || locked} className="icon-button" aria-label="参与上下文" aria-pressed={entry.enabled} title={entry.enabled ? '模型可见，点击排除上下文' : '模型不可见，点击参与上下文'} onClick={() => send({ type: 'message.save', sessionId: session.id, version: session.version, messageId: message.id, text: message.text, role, enabled: !entry.enabled })}>{entry.enabled ? <Eye size={14} aria-hidden="true" /> : <EyeOff size={14} aria-hidden="true" />}</button>
-                    {state.generation.regenerate?.messageId === message.id && <button type="button" className="icon-button" aria-label="重新生成" title="重新生成回复" disabled={busy || !!active || generationBlocked || !canSend} onClick={() => send({ type: 'regenerate', sessionId: session.id, version: session.version, messageId: message.id })}><RotateCcw size={14} aria-hidden="true" /></button>}
-                    {state.generation.continue?.messageId === message.id && <button type="button" className="icon-button" aria-label="续写" title="续写末尾回复" disabled={busy || !!active || generationBlocked || !canSend} onClick={() => send({ type: 'continue', sessionId: session.id, version: session.version, messageId: message.id })}><CornerDownRight size={14} aria-hidden="true" /></button>}
+                    {state.generation.regenerate?.messageId === message.id && <button type="button" className="icon-button" aria-label="重新生成" title="重新生成回复" disabled={busy || !!active || statusPending || generationBlocked || !canSend} onClick={() => send({ type: 'regenerate', sessionId: session.id, version: session.version, messageId: message.id })}><RotateCcw size={14} aria-hidden="true" /></button>}
+                    {state.generation.continue?.messageId === message.id && <button type="button" className="icon-button" aria-label="续写" title="续写末尾回复" disabled={busy || !!active || statusPending || statusFailed || generationBlocked || !canSend} onClick={() => send({ type: 'continue', sessionId: session.id, version: session.version, messageId: message.id })}><CornerDownRight size={14} aria-hidden="true" /></button>}
                   </>}
                   menu={(activate, records) => <>
                     {voice && entity && speechMessage(message) && <button type="button" disabled={generating || (speechJob !== undefined && speechJob.phase !== 'failed')}
@@ -684,6 +697,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
               </article>
               </Fragment>
             })}
+            {statusPanel && !statusPanel.current && <StatusReply key={`${session.id}:${statusPanel.instanceId}:${statusPanel.groupId}`} panel={statusPanel} session={session} send={send} locked={busy || !!active} currentView={currentStatusView} />}
             {state.runs[0]?.replyId === null && outcome([state.runs[0]])}
           </div>
           </div>
@@ -729,15 +743,15 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
                   openModelSettings={() => setEditor({ kind: 'global', showModelConnection: true })} />
               </div>
               <div className="composer-actions">
-                {!active && state.generation.retry && <><button type="button" className="icon-button composer-preview-entry" aria-label="预览重试的上下文" title="预览重试的上下文" aria-haspopup="dialog" onClick={() => openPreview({ type: 'retry', runId: state.generation.retry!.runId })}><Layers3 size={14} aria-hidden="true" /></button><Button className="secondary-button" disabled={busy || generationBlocked || !canSend} onClick={() => send({ type: 'retry', sessionId: session.id, version: session.version, runId: state.generation.retry!.runId })}><RotateCcw size={12} />重试</Button></>}
+                {!active && state.generation.retry && <><button type="button" className="icon-button composer-preview-entry" aria-label="预览重试的上下文" title="预览重试的上下文" aria-haspopup="dialog" onClick={() => openPreview({ type: 'retry', runId: state.generation.retry!.runId })}><Layers3 size={14} aria-hidden="true" /></button><Button className="secondary-button" disabled={busy || statusPending || (statusFailed && state.generation.retry.result.kind !== 'replace') || generationBlocked || !canSend} onClick={() => send({ type: 'retry', sessionId: session.id, version: session.version, runId: state.generation.retry!.runId })}><RotateCcw size={12} />重试</Button></>}
                 <ComposerModelPicker key={session.id} config={state.global} modelProfileId={session.settings.modelProfileId}
                   sessionThinkingLevels={session.settings.thinkingLevels}
-                  modelThinking={state.modelThinking} thinking={state.sessionThinking} busy={busy} locked={generationBlocked || !!active}
+                  modelThinking={state.modelThinking} thinking={state.sessionThinking} busy={busy} locked={generationBlocked || !!active || statusPending}
                   onChange={updateSessionModel}
                   onChangeThinking={updateSessionThinking} />
                 {active
-                  ? <Button disabled={busy} onClick={() => send({ type: 'stop', sessionId: session.id, runId: active.runId })}><Square size={12} />停止生成</Button>
-                  : <Button disabled={busy || generationBlocked || !canSend} title={activeInlineEdit ? '请先保存或取消正在编辑的消息' : submitHint} aria-describedby={!canSend ? modelBlockerId : undefined} onClick={() => void submit()}>{hasDraft ? <><Send size={12} />发送</> : <><Sparkles size={12} />生成回复</>}</Button>}
+                  ? <Button disabled={busy} onClick={() => send({ type: 'stop', sessionId: session.id, runId: active.runId })}><Square size={12} />{live?.phase === 'settling' ? '停止结算' : '停止生成'}</Button>
+                  : <Button disabled={busy || statusPending || statusFailed || generationBlocked || !canSend} title={statusFailed ? '请先重试或跳过状态结算' : activeInlineEdit ? '请先保存或取消正在编辑的消息' : submitHint} aria-describedby={!canSend ? modelBlockerId : undefined} onClick={() => void submit()}>{hasDraft ? <><Send size={12} />发送</> : <><Sparkles size={12} />生成回复</>}</Button>}
               </div>
             </div>
             </div>

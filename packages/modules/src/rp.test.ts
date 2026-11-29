@@ -66,7 +66,7 @@ describe('实际 RP 模块与初始化', () => {
       expect(() => registry.validate([{ ...instance, config: { ...instance.config, script: '禁止的配置字段' } }])).toThrow()
     }
   })
-  it('开场白展开一次，记录声明与配置来源，不关联模型运行', () => {
+  it('开场白展开一次，记录声明与配置来源，不关联模型运行', async () => {
     const { entity, session, initialize, compile } = setup()
     initialize()
     const message = session.messages[0]
@@ -75,17 +75,17 @@ describe('实际 RP 模块与初始化', () => {
     if (message.author !== 'initial') throw new Error('缺少来源')
     expect(message.initialization).toMatchObject({ instanceId: entity.instances[0].instanceId, moduleId: 'character', initialMessageId: 'opening', template: '{{char}}抬起头：“{{user}}，你来了。”' })
     expect(message.initialization.bindings.map((item) => item.name)).toEqual(['char', 'user'])
-    expect(compile().messages.filter((item) => item.content === message.text)).toHaveLength(1)
-    expect(compile().messages[0].content).not.toContain('抬起头')
+    expect((await compile()).messages.filter((item) => item.content === message.text)).toHaveLength(1)
+    expect((await compile()).messages[0].content).not.toContain('抬起头')
   })
-  it('开场白宏只初始化一次，备选开场白的赋值不污染已选开场白', () => {
+  it('开场白宏只初始化一次，备选开场白的赋值不污染已选开场白', async () => {
     const { entity, session, initialize, compile } = setup()
     entity.instances[0].config.opening = '{{setvar::greeting::首选}}首选{{roll 1}}'
     entity.instances[0].config.alternateOpenings = ['{{setvar::greeting::备选}}备选{{roll 1}}']
     initialize()
     expect(session.messages[0].text).toBe('首选1')
     expect(session.context.macroVariables).toEqual({ greeting: '首选' })
-    expect(JSON.stringify(compile().messages)).toContain('首选1')
+    expect(JSON.stringify((await compile()).messages)).toContain('首选1')
     expect(session.context.macroVariables).toEqual({ greeting: '首选' })
   })
   it.each(['', '   '])('开场白为 %j 时不插入空消息，不要求缺失 user 名称', (opening) => {
@@ -100,59 +100,59 @@ describe('实际 RP 模块与初始化', () => {
     expect(second.initialize).toThrow('缺少变量 {{user}}')
     expect(second.session.messages).toHaveLength(0)
   })
-  it('四类模块同时贡献，资料默认字面文字，角色与人设不是隐藏指令', () => {
+  it('四类模块同时贡献，资料默认字面文字，角色与人设不是隐藏指令', async () => {
     const { entity, compile } = setup()
     entity.instances[3].config.text = '资料中的 {{char}} 不默认展开'
-    const compiled = compile()
+    const compiled = await compile()
     expect(compiled.messages[0].content).toContain('角色名称：林')
     expect(compiled.messages[0].content).toContain('用户称呼：阿遥')
     expect(compiled.messages[0].content).toContain('以 林 的身份与 阿遥')
     expect(compiled.messages[1].content).toContain('{{char}}')
     expect(compiled.items.filter((item) => item.excluded === null)).toHaveLength(4)
     entity.instances.forEach((instance) => { instance.enabled = false })
-    expect(compile().messages).toEqual([])
+    expect((await compile()).messages).toEqual([])
   })
-  it('名称与正文覆盖先应用，恢复正文不改变名称或模板模式', () => {
+  it('名称与正文覆盖先应用，恢复正文不改变名称或模板模式', async () => {
     const { entity, session, registry, compile } = setup()
     const entry = session.context.entries[2] as ModuleEntry
     session.context.variableOverrides[entity.instances[0].instanceId] = { char: '岚' }
     session.context.variableOverrides[entity.instances[1].instanceId] = { user: '小舟' }
     entry.override = '{{char}} 只回复 {{user}}。'
-    const compiled = compile()
+    const compiled = await compile()
     expect(compiled.items.find((item) => item.entryId === entry.id)).toMatchObject({ templateText: '{{char}} 只回复 {{user}}。', expandedText: '岚 只回复 小舟。', text: '岚 只回复 小舟。' })
     expect(compiled.bindings[0]).toMatchObject({ defaultValue: '林', value: '岚', overridden: true })
     entry.template = false
-    updateContext(session, entity, registry, { type: 'entry.reset', sessionId: session.id, version: session.version, entryId: entry.id, field: 'content' }, () => {})
+    await updateContext(session, entity, registry, { type: 'entry.reset', sessionId: session.id, version: session.version, entryId: entry.id, field: 'content' }, () => {})
     expect(entry.template).toBe(false); expect(session.context.variableOverrides[entity.instances[0].instanceId]).toEqual({ char: '岚' })
-    expect(compile().messages[0].content).toContain('以 {{char}} 的身份')
-    updateContext(session, entity, registry, { type: 'entry.reset', sessionId: session.id, version: session.version, entryId: entry.id, field: 'template' }, () => {})
-    expect(compile().messages[0].content).toContain('以 岚 的身份')
+    expect((await compile()).messages[0].content).toContain('以 {{char}} 的身份')
+    await updateContext(session, entity, registry, { type: 'entry.reset', sessionId: session.id, version: session.version, entryId: entry.id, field: 'template' }, () => {})
+    expect((await compile()).messages[0].content).toContain('以 岚 的身份')
   })
-  it('改名不重写开场白、普通消息或既有初始化来源', () => {
+  it('改名不重写开场白、普通消息或既有初始化来源', async () => {
     const { entity, session, compile, initialize } = setup(); initialize()
     const original = structuredClone(session.messages[0])
     entity.name = '仅改显示名'; entity.instances[0].config.name = '新默认名'
     entity.instances[0].config.opening = '仅供以后新会话使用的开场白'
     session.context.variableOverrides[entity.instances[0].instanceId] = { char: '会话名' }
     session.messages[0].text = '人工编辑 {{char}}'
-    const compiled = compile()
+    const compiled = await compile()
     expect(compiled.messages.at(-1)?.content).toBe('人工编辑 {{char}}')
     expect(compiled.messages.some((item) => item.content.includes('仅供以后新会话使用的开场白'))).toBe(false)
     expect(session.messages).toHaveLength(1)
-    expect(compile().messages[0].content).toContain('角色名称：会话名')
+    expect((await compile()).messages[0].content).toContain('角色名称：会话名')
     expect(session.messages[0].author === 'initial' && session.messages[0].initialization).toEqual(original.author === 'initial' && original.initialization)
   })
-  it('停用条目不展开未知变量，缺失变量只阻断实际启用的模板', () => {
+  it('停用条目不展开未知变量，缺失变量只阻断实际启用的模板', async () => {
     const { session, compile } = setup()
     const entry = session.context.entries[2] as ModuleEntry
     entry.override = '{{unknown}}'; entry.enabled = false
-    expect(compile().messages[0].content).not.toContain('unknown')
+    expect((await compile()).messages[0].content).not.toContain('unknown')
     entry.enabled = true
-    expect(compile).toThrow('未知模板变量')
+    await expect(compile()).rejects.toThrow('未知模板变量')
     entry.template = false
-    expect(compile().messages[0].content).toContain('{{unknown}}')
+    expect((await compile()).messages[0].content).toContain('{{unknown}}')
   })
-  it('资料和自定义条目显式开启后展开，普通消息改作系统指令也不重复展开', () => {
+  it('资料和自定义条目显式开启后展开，普通消息改作系统指令也不重复展开', async () => {
     const { entity, session, compile, initialize } = setup(); initialize()
     entity.instances[3].config.text = '资料 {{user}}'
     ;(session.context.entries[3] as ModuleEntry).template = true
@@ -160,32 +160,32 @@ describe('实际 RP 模块与初始化', () => {
     session.context.entries.push(custom)
     session.messages[0].text = '普通消息 {{char}}'
     session.context.entries.find((entry) => entry.source.kind === 'message')!.mode = { kind: 'system' }
-    expect(compile().messages[0].content).toContain('普通消息 {{char}}')
-    expect(compile().messages[1].content).toContain('资料 阿遥')
-    expect(compile().messages.at(-1)?.content).toContain('说明 林')
+    expect((await compile()).messages[0].content).toContain('普通消息 {{char}}')
+    expect((await compile()).messages[1].content).toContain('资料 阿遥')
+    expect((await compile()).messages.at(-1)?.content).toContain('说明 林')
   })
-  it('关闭贡献正文不关闭实例名称，关闭实例才停用名称，空覆盖不恢复默认', () => {
+  it('关闭贡献正文不关闭实例名称，关闭实例才停用名称，空覆盖不恢复默认', async () => {
     const { entity, session, compile } = setup()
     session.context.entries[1].enabled = false
-    expect(compile().messages[0].content).toContain('与 阿遥')
+    expect((await compile()).messages[0].content).toContain('与 阿遥')
     session.context.variableOverrides[entity.instances[1].instanceId] = { user: '' }
-    expect(compile).toThrow('有效名称为空')
+    await expect(compile()).rejects.toThrow('有效名称为空')
     session.context.variableOverrides[entity.instances[1].instanceId] = { user: '小舟' }
     session.context.instanceStates[entity.instances[1].instanceId] = false
-    expect(compile).toThrow('缺少变量 {{user}}')
+    await expect(compile()).rejects.toThrow('缺少变量 {{user}}')
   })
-  it('手动编辑实体配置产生重复角色时，预览显示名称冲突，停用重复角色后恢复', () => {
+  it('手动编辑实体配置产生重复角色时，预览显示名称冲突，停用重复角色后恢复', async () => {
     const { registry, entity, session } = setup()
     const first = entity.instances[0]
     const duplicate = { ...structuredClone(first), instanceId: randomUUID(), name: '另一角色', config: { ...first.config, name: '另一名称' } }
     entity.instances.push(duplicate)
     session.context.includedInstances.push(duplicate.instanceId)
     session.context.entries.push(...entriesFor(duplicate, registry))
-    const preview = previewContext(entity, session, registry)
+    const preview = await previewContext(entity, session, registry)
     expect(preview.ok).toBe(false)
     expect(!preview.ok && preview.error).toContain('重复提供者')
     session.context.instanceStates[duplicate.instanceId] = false
-    expect(previewContext(entity, session, registry).ok).toBe(true)
+    expect((await previewContext(entity, session, registry)).ok).toBe(true)
   })
   it('多开场白展开全部备选项，任一备选模板报错则整次初始化失败，单开场白保持旧结构', () => {
     const single = setup()
@@ -213,10 +213,10 @@ describe('实际 RP 模块与初始化', () => {
     expect(() => broken.initialize()).toThrow('未知模板变量')
     expect(broken.session.messages).toHaveLength(0)
   })
-  it('旧场景便签仍以普通会话资料按原位置注入，可以继续编辑正文', () => {
+  it('旧场景便签仍以普通会话资料按原位置注入，可以继续编辑正文', async () => {
     const { entity, session, registry, compile, initialize } = setup()
     initialize()
-    updateContext(session, entity, registry, {
+    await updateContext(session, entity, registry, {
       type: 'custom.create', sessionId: session.id, version: session.version,
       name: '雨夜氛围', text: '提醒：保持 {{char}} 与 {{user}} 的雨夜氛围。', enabled: true,
       mode: { kind: 'history', position: { kind: 'depth', depth: 1 }, role: 'user' }, template: true,
@@ -224,13 +224,13 @@ describe('实际 RP 模块与初始化', () => {
     const note = session.context.entries.find((entry) => entry.source.kind === 'custom') as CustomEntry
     const legacy = { ...note, quickNote: true }
     session.context.entries = session.context.entries.map((entry) => entry.id === note.id ? legacy : entry)
-    const compiled = compile()
+    const compiled = await compile()
     expect(compiled.messages[0].content).not.toContain('雨夜氛围')
     expect(compiled.messages.some((item) => item.role === 'user' && item.content.includes('提醒：保持 林 与 阿遥 的雨夜氛围。'))).toBe(true)
-    updateContext(session, entity, registry, {
+    await updateContext(session, entity, registry, {
       type: 'custom.save', sessionId: session.id, version: session.version, entryId: note.id,
       name: note.name, text: '更新自定义资料', enabled: true, mode: note.mode, template: true,
     }, () => {})
-    expect(compile().messages.some((item) => item.role === 'user' && item.content.includes('更新自定义资料'))).toBe(true)
+    expect((await compile()).messages.some((item) => item.role === 'user' && item.content.includes('更新自定义资料'))).toBe(true)
   })
 })

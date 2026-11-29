@@ -6,6 +6,7 @@ import { Button } from '../components/ui/button'
 import { activitySummary, callSummary, replyThoughts, replyTimeline, runStatusNames, toolCallSummary, toolResultText, triggerNames, type ActivitySegment } from './transcript'
 import { GenerationStatus, ThinkingPanel } from './GenerationStatus'
 import { MarkdownContent } from './MarkdownContent'
+import { ActivityToggle } from './ActivityToggle'
 import './inspector-dialogs.css'
 
 type Actions = { state: ChatState; send: (command: ChatCommand) => void; busy: boolean }
@@ -177,9 +178,9 @@ function ActivityDisclosure({ label, run, calls, thinking, children }: {
   const status = issue ?? (!calls.length && run.status !== 'succeeded' && !active ? runStatusNames[run.status] : null)
   return <section className={`reply-activity ${issue || (!calls.length && run.status === 'failed') ? 'has-issue' : approvals.length ? 'is-awaiting' : ''}`} data-testid="reply-activity" data-expanded={expanded}>
     <div className="activity-header">
-      <button type="button" className="activity-toggle" aria-expanded={expanded} aria-controls={id} onClick={() => setChoice({ key: disclosureKey, expanded: !expanded })}>
-        <ChevronRight size={12} className={expanded ? 'is-expanded' : ''} aria-hidden="true" /><span>{label}</span>{progress && <span className="activity-status">{progress}</span>}{status && <span className="activity-status">{status}</span>}{thinking && <GenerationStatus phase="thinking" label="思考中" />}
-      </button>
+      <ActivityToggle expanded={expanded} controls={id} toggle={() => setChoice({ key: disclosureKey, expanded: !expanded })}>
+        <span>{label}</span>{progress && <span className="activity-status">{progress}</span>}{status && <span className="activity-status">{status}</span>}{thinking && <GenerationStatus phase="thinking" label="思考中" />}
+      </ActivityToggle>
     </div>
     <div id={id} hidden={!expanded} className="activity-content">{children}</div>
   </section>

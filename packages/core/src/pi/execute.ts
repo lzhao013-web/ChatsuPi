@@ -28,6 +28,8 @@ export interface ExecuteInput {
   budget?: RunBudget
   promptCacheSessionId?: string
   tools?: AgentTool[]; beforeToolCall?: AgentLoopConfig['beforeToolCall']
+  terminalTool?: string
+  onUsage?: (usage: { requests: number; calls: number; milliseconds: number }) => void
   onEvent?: (event: AgentEvent, requestDurationMs?: number) => ReturnType<AgentEventSink>
   onFailure?: (diagnostic: ModelFailureDiagnostic) => void
   diagnosticKey?: () => string | undefined
@@ -39,7 +41,7 @@ export function formatRunLimit(limit: RunLimit): string {
   return `${detail}，已停止。已发生的工具操作不会回滚。`
 }
 
-function budgetNotice(budget: RunBudget, requests: number, calls: number, milliseconds: number): string {
+function budgetNotice(budget: RunBudget, requests: number, calls: number, milliseconds: number, terminalTool?: string): string {
   const count = (used: number, maximum: number | undefined) => maximum === undefined ? `${used} 次，上限未设置` : `${used}/${maximum} 次`
   return [
     '[本次运行预算]',
@@ -49,7 +51,8 @@ function budgetNotice(budget: RunBudget, requests: number, calls: number, millis
     `单次模型请求超时：${budget.requestMilliseconds === undefined ? '未设置' : `${budget.requestMilliseconds / 1000} 秒`}。本次请求刚开始计时，包含等待响应和流式输出。`,
     `单工具执行超时：${budget.toolMilliseconds === undefined ? '未设置' : `${budget.toolMilliseconds / 1000} 秒`}。每次执行单独计时，不包含等待授权。当前没有正在执行的工具。`,
     '请根据剩余预算安排操作，预留最终回答的机会。执行器会强制停止超限操作，已发生的工具操作不会回滚。',
-    ...(requests === budget.requests ? ['这是最后一次模型请求。请直接完成回答。如果最后一步仍需工具，在本批最后一个调用中设 end_turn 为 true。不会再有模型请求。'] : []),
+    ...(requests === budget.requests ? [terminalTool ? `这是唯一一次请求。请调用 ${terminalTool} 提交结果。不会再有模型请求。`
+      : '这是最后一次模型请求。请直接完成回答。如果最后一步仍需工具，在本批最后一个调用中设 end_turn 为 true。不会再有模型请求。'] : []),
     ...(calls === budget.calls ? ['工具调用预算已用完。请直接给出最终回答，不要再调用工具。'] : []),
     '[/本次运行预算]',
   ].join('\n')
@@ -83,7 +86,7 @@ export async function executeOnce(input: ExecuteInput): Promise<ExecutionResult>
       finishTurn: ({ message, toolResults }) => {
         const lastCall = message.content.findLast((block) => block.type === 'toolCall')
         if (message.stopReason === 'length' || !tools.length || !lastCall) return { action: 'end' }
-        endedWithTools = requestsTurnEnd(lastCall.arguments) && toolResults.length > 0 && toolResults.every((result) => !result.isError)
+        endedWithTools = (input.terminalTool === lastCall.name || requestsTurnEnd(lastCall.arguments)) && toolResults.length > 0 && toolResults.every((result) => !result.isError)
         if (endedWithTools) return { action: 'end' }
       },
       beforeToolCall: input.beforeToolCall, toolExecution: 'sequential',
@@ -130,7 +133,7 @@ export async function executeOnce(input: ExecuteInput): Promise<ExecutionResult>
       }
       // 只修改本次请求的副本，避免把预算快照累积到工具循环或会话历史中。
       if (hasBudget) {
-        const notice = budgetNotice(budget, requests, calls, elapsed())
+        const notice = budgetNotice(budget, requests, calls, elapsed(), input.terminalTool)
         const [head, ...rest] = context.messages
         const messages: Message[] = head?.role === 'system'
           ? [{ ...head, content: typeof head.content === 'string' ? `${head.content}\n\n${notice}` : [...head.content, { type: 'text', text: notice }] }, ...rest]
@@ -160,6 +163,7 @@ export async function executeOnce(input: ExecuteInput): Promise<ExecutionResult>
     return { status: 'failed', text, error: 'execution' }
   } finally {
     clearTimeout(timeout); clearTimeout(requestTimer)
+    input.onUsage?.({ requests, calls, milliseconds: elapsed() })
     if (failure && input.onFailure) {
       const apiKey = input.diagnosticKey?.() ?? input.options.apiKey
       input.onFailure({ ...failure,

@@ -6,6 +6,7 @@ import { globalAppearanceSchema, type EntityAppearance } from './appearance'
 import { modelSettingsSchema, providerSchema, sessionThinkingLevelSchema, vertexConnectionSchema, type ModelSettings, type ProviderSettings, type SessionThinkingLevel } from './model'
 
 import { worldBookSchema, type WorldBook } from './world-books'
+import { statusPanelLibrarySchema, type StatusPanelGroup } from './status-panel'
 
 const id = z.uuid()
 const name = z.string().trim().min(1).max(120)
@@ -58,6 +59,12 @@ export const runBudgetSchema = z.object({
   toolMilliseconds: durationSchema,
 }).strict()
 export type RunBudget = z.infer<typeof runBudgetSchema>
+export const operationTimeoutsSchema = z.strictObject({
+  statusDesign: durationSchema, sessionTitle: durationSchema, modelList: durationSchema,
+  tokenizerRequest: durationSchema, tokenizerDownload: durationSchema, drawing: durationSchema,
+  chatGptLogin: durationSchema, chatGptRefresh: durationSchema, regex: durationSchema,
+})
+export type OperationTimeouts = z.infer<typeof operationTimeoutsSchema>
 export const chatPreferencesSchema = z.object({
   sendShortcut: z.enum(['enter', 'modifier-enter']).default('enter'),
   autoSessionTitle: z.boolean().default(true),
@@ -68,12 +75,13 @@ export const chatPreferencesSchema = z.object({
 export const globalConfigurationSchema = z.object({
   schemaVersion: z.literal(1), revision: z.number().int().positive(),
   hideExperimentalModules: z.boolean().default(true), chatPreferences: chatPreferencesSchema,
-  defaultModelProfileId: id, defaultUserPersonaId: id.nullable(), runBudget: runBudgetSchema.optional(), appearance: globalAppearanceSchema.optional(),
+  defaultModelProfileId: id, defaultUserPersonaId: id.nullable(), runBudget: runBudgetSchema.optional(), operationTimeouts: operationTimeoutsSchema.optional(), appearance: globalAppearanceSchema.optional(),
   connections: z.array(globalConnectionSchema).min(1), models: z.array(globalModelProfileSchema).min(1), personas: z.array(globalUserPersonaSchema),
   imagePresets: z.array(imagePresetSchema).optional(),
   speechService: speechServiceSchema.optional(),
   voiceLibrary: z.array(voicePresetSchema).optional(),
   worldBooks: z.array(worldBookSchema).optional(),
+  statusPanels: statusPanelLibrarySchema.optional(),
   modelPicker: z.array(z.object({ modelProfileId: id, folded: z.literal(true).optional() }).strict()).optional(),
 }).strict().superRefine((value, ctx) => {
   for (const items of [value.connections, value.models, value.personas, value.worldBooks ?? [], value.imagePresets ?? [], value.voiceLibrary ?? []]) if (new Set(items.map((item) => item.id)).size !== items.length) ctx.addIssue({ code: 'custom', message: '全局资源 ID 重复' })
@@ -144,7 +152,7 @@ export const sessionSettingsSchema = z.object({
   thinkingLevels: z.record(id, sessionThinkingLevelSchema).optional(),
   thinkingLevel: sessionThinkingLevelSchema.optional(),
 }).strict().transform(normalizeSessionSettings)
-export interface ModuleSessionScope { imageLibrary?: ImageLibrary; imagePresets?: ImagePreset[]; entityAppearance?: EntityAppearance; memoryText?: ReadonlyMap<string, string>; userPersona: GlobalUserPersona | null; workspaceDirectory: string | null; sessionId?: string; worldBooks?: WorldBook[] }
+export interface ModuleSessionScope { imageLibrary?: ImageLibrary; imagePresets?: ImagePreset[]; entityAppearance?: EntityAppearance; memoryText?: ReadonlyMap<string, string>; statusText?: ReadonlyMap<string, string>; statusPanels?: StatusPanelGroup[]; userPersona: GlobalUserPersona | null; workspaceDirectory: string | null; sessionId?: string; worldBooks?: WorldBook[] }
 export const emptyModuleScope: ModuleSessionScope = { userPersona: null, workspaceDirectory: null }
 export function connectionProvider(connection: Pick<GlobalConnection, 'kind' | 'baseUrl' | 'authMode' | 'allowInsecureHttp' | 'vertex'>, modelId: string): ProviderSettings {
   if (connection.kind === 'google-vertex') {
@@ -172,6 +180,6 @@ export function resolveSessionSettings(global: GlobalConfiguration, settings: Se
       ...(model.capabilities ? { capabilities: model.capabilities } : {}),
     },
     profile: model, connection,
-    scope: { imagePresets: global.imagePresets, userPersona: persona, workspaceDirectory: settings.workspaceDirectory, worldBooks: global.worldBooks ?? [] },
+    scope: { imagePresets: global.imagePresets, statusPanels: global.statusPanels ?? [], userPersona: persona, workspaceDirectory: settings.workspaceDirectory, worldBooks: global.worldBooks ?? [] },
   }
 }

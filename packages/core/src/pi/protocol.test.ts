@@ -83,7 +83,7 @@ describe('真实协议序列化', () => {
       { id: randomUUID(), source: { kind: 'custom' }, template: false, name: '固定注释', text: 'ANCHOR_TEXT', enabled: true, mode: { kind: 'history', position: { kind: 'anchor', messageId: session.messages[2].id, side: 'before' }, role: 'user' } },
       { id: randomUUID(), source: { kind: 'custom' }, template: false, name: '深度注释', text: 'DEPTH_TEXT', enabled: true, mode: { kind: 'history', position: { kind: 'depth', depth: 1 }, role: 'user' } },
     )
-    const compiled = compileContext(entity, session, new ModuleRegistry())
+    const compiled = await compileContext(entity, session, new ModuleRegistry())
     const bodies: Record<string, unknown>[] = []
     const fetchFn = vi.fn<typeof fetch>(async (_url, init) => {
       bodies.push(JSON.parse(init!.body as string))

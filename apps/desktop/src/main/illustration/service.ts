@@ -11,9 +11,9 @@ import { cloudImage } from './cloud'
 type Owner = Pick<Illustration, 'messageId' | 'runId' | 'greetingIndex' | 'source'>
 export class DrawingService {
   private jobs = new Map<string, AbortController>()
-  constructor(private store: IllustrationStore, private assets: ImageAssets, private credentials: Credentials) {}
+  constructor(private store: IllustrationStore, private assets: ImageAssets, private credentials: Credentials, private drawingTimeout: () => number | undefined) {}
   async manual<T>(target: ImageTarget, chat: ChatService, work: (preset: ImagePreset, owner: Owner, signal: AbortSignal) => Promise<T>) {
-    const state = chat.load(target.sessionId), session = state.session!, entity = state.entities.find(e => e.id === session.entityId)!
+    const state = await chat.load(target.sessionId), session = state.session!, entity = state.entities.find(e => e.id === session.entityId)!
     const instance = entity.instances.find(i => i.instanceId === target.instanceId && i.moduleId === 'illustration')
     if (!instance || !session.context.includedInstances.includes(instance.instanceId) || !(session.context.instanceStates[instance.instanceId] ?? instance.enabled)) throw new Error('此会话未启用该生图模块')
     const message = session.messages.find(m => m.id === target.messageId)
@@ -21,14 +21,14 @@ export class DrawingService {
     if (this.jobs.has(session.id)) throw new Error('本会话已有手动绘图任务')
     const preset = selectedPreset(illustrationConfig.parse(instance.config), state.global.imagePresets ?? [])
     const controller = new AbortController(); this.jobs.set(session.id, controller)
-    try { return await work(preset, { messageId: message.id, runId: message.runId, greetingIndex: message.author === 'initial' ? message.greetingIndex ?? 0 : 0, source: 'user' }, AbortSignal.any([controller.signal, AbortSignal.timeout(300_000)])) }
+    try { return await work(preset, { messageId: message.id, runId: message.runId, greetingIndex: message.author === 'initial' ? message.greetingIndex ?? 0 : 0, source: 'user' }, controller.signal) }
     finally { this.jobs.delete(session.id) }
   }
   cancel(sessionId: string) { this.jobs.get(sessionId)?.abort() }
   stop() { for (const c of this.jobs.values()) c.abort() }
   async tool(p: ImagePreset, d: Drawing, sessionId: string, callId: string, signal: AbortSignal) {
     const owner = this.store.runningCall(sessionId, callId)
-    await this.draw(p, d, sessionId, { ...owner, source: 'tool', greetingIndex: 0 }, AbortSignal.any([signal, AbortSignal.timeout(300_000)]))
+    await this.draw(p, d, sessionId, { ...owner, source: 'tool', greetingIndex: 0 }, signal)
   }
   draftReferenceImage(id: string): ImageContent {
     this.assets.assertExists(id)
@@ -40,9 +40,15 @@ export class DrawingService {
     return { type: 'image', mimeType: 'image/png', data: preview.toPNG().toString('base64') }
   }
   async draw(p: ImagePreset, d: Drawing, sessionId: string, owner: Owner, signal: AbortSignal) {
+    const milliseconds = this.drawingTimeout()
+    const timeout = milliseconds === undefined ? undefined : AbortSignal.timeout(milliseconds)
+    if (timeout) signal = AbortSignal.any([signal, timeout])
     let size = 0
     const refs = d.references.map(id => { const data = this.assets.read(id); size += data.byteLength; if (size > 32 * 1024 * 1024) throw new Error('本次参考图总大小不能超过 32 MiB'); return data })
-    const result = p.service === 'comfy' ? await comfyImage(p, d, refs, signal) : await cloudImage(p, d, refs, this.credentials.imageKey(p.service), signal)
+    const result = await (p.service === 'comfy' ? comfyImage(p, d, refs, signal) : cloudImage(p, d, refs, this.credentials.imageKey(p.service), signal)).catch((error: unknown) => {
+      if (timeout?.aborted) throw new Error(`绘图达到 ${milliseconds! / 1000} 秒超时上限`)
+      throw error
+    })
     signal.throwIfAborted()
     const record: Illustration = { ...owner, ...d, ratio: d.ratio ?? p.ratio, id: this.assets.import(result), service: imageServices[p.service], model: p.service === 'comfy' ? p.name : p.model }
     this.store.save(sessionId, record)

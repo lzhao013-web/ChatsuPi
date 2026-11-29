@@ -10,7 +10,7 @@ const openai = openaiProvider()
 export class ChatGptSubscription {
   private active?: { connectionId: string; controller: AbortController; done: Promise<void> }
 
-  constructor(private readonly credentials: Credentials, private readonly deviceFile: string) {}
+  constructor(private readonly credentials: Credentials, private readonly deviceFile: string, private readonly refreshTimeout: () => number | undefined) {}
 
   private models(connectionId: string) {
     const models = createModels({
@@ -18,7 +18,14 @@ export class ChatGptSubscription {
       // 订阅连接不回退到系统环境中的 OpenAI API Key。
       authContext: { env: async () => undefined, fileExists: async () => false },
     })
-    models.setProvider(openai)
+    const oauth = openai.auth.oauth!
+    models.setProvider({ ...openai, auth: { ...openai.auth, oauth: { ...oauth,
+      refresh: (credential) => {
+        // SDK 会传入固定的刷新时限。锁内刷新仍独立于调用者取消，但只采用应用的显式配置。
+        const milliseconds = this.refreshTimeout()
+        return oauth.refresh(credential, milliseconds === undefined ? new AbortController().signal : AbortSignal.timeout(milliseconds))
+      },
+    } } })
     return models
   }
 
@@ -29,11 +36,11 @@ export class ChatGptSubscription {
     return id
   }
 
-  login(connectionId: string): Promise<void> {
+  login(connectionId: string, timeoutMilliseconds?: number): Promise<void> {
     if (this.active) throw new Error('已有 ChatGPT 登录正在进行，请先完成或取消')
     const controller = new AbortController()
-    const timeout = AbortSignal.timeout(5 * 60_000)
-    const signal = AbortSignal.any([controller.signal, timeout])
+    const timeout = timeoutMilliseconds === undefined ? undefined : AbortSignal.timeout(timeoutMilliseconds)
+    const signal = timeout ? AbortSignal.any([controller.signal, timeout]) : controller.signal
     const done = this.models(connectionId).login(openai.id, 'oauth', {
       signal,
       // 桌面端只接收本机回调，回调 URL 和授权码都不经过渲染进程。
@@ -51,7 +58,7 @@ export class ChatGptSubscription {
       },
     }, { agentName: 'ChatsuPi', getDeviceId: () => this.deviceId() }).then(() => {}).catch((error: unknown) => {
       if (controller.signal.aborted) throw new Error(controller.signal.reason instanceof Error ? controller.signal.reason.message : '已取消 ChatGPT 登录')
-      if (timeout.aborted) throw new Error('等待 ChatGPT 授权超时，请重新登录')
+      if (timeout?.aborted) throw new Error(`等待 ChatGPT 授权达到 ${timeoutMilliseconds! / 1000} 秒超时上限，请重新登录`)
       if (error instanceof ModelsError && error.code === 'auth') throw new Error('无法保存 ChatGPT 凭据，请检查系统凭据保护。若已有损坏的凭据，请先断开再登录')
       if (error instanceof Error && error.message.startsWith('Port 1455 is in use')) throw new Error('登录端口 1455 已被占用。请关闭其他正在登录的 Pi 或 Codex 客户端，再试一次')
       throw new Error('ChatGPT 登录未完成，请检查系统浏览器、网络及账户授权后重试')

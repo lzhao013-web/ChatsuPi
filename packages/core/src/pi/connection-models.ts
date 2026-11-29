@@ -42,7 +42,7 @@ async function readPage<T>(response: Response, schema: z.ZodType<T>): Promise<T>
 }
 
 /** 只接受已保存的连接。凭据由主进程按连接 ID 读取，不向渲染进程返回服务原始响应。 */
-export async function listConnectionModels(connection: GlobalConnection, options: { apiKey?: string; fetch?: typeof fetch }): Promise<AvailableModel[]> {
+export async function listConnectionModels(connection: GlobalConnection, options: { apiKey?: string; fetch?: typeof fetch; timeoutMilliseconds?: number }): Promise<AvailableModel[]> {
   if (connection.kind === 'chatgpt-subscription') return structuredClone(chatGptModelCatalog)
   if (connection.kind === 'opencode-go') return opencodeGo.getModels().map(({ id, name }) => ({ id, name }))
   if (connection.kind === 'google-vertex') return structuredClone(vertexModelCatalog)
@@ -56,12 +56,13 @@ export async function listConnectionModels(connection: GlobalConnection, options
   else if (gemini) headers['x-goog-api-key'] = options.apiKey!
   else if (!keyless) headers.Authorization = `Bearer ${options.apiKey}`
   const models = new Map<string, AvailableModel>(), cursors = new Set<string>()
-  const signal = AbortSignal.timeout(20_000)
+  const signal = options.timeoutMilliseconds === undefined ? undefined : AbortSignal.timeout(options.timeoutMilliseconds)
+  const failIfTimedOut = () => { if (signal?.aborted) throw new Error(`获取模型列表达到 ${options.timeoutMilliseconds! / 1000} 秒超时上限`) }
   const transport = options.fetch ?? globalThis.fetch
   while (true) {
     let response: Response
     try { response = await transport(url.href, { headers, redirect: 'error', signal }) }
-    catch { throw new Error(`无法获取模型列表，请检查连接和网络${options.fetch ? '代理' : ''}后重试，或手动添加模型`) }
+    catch { failIfTimedOut(); throw new Error(`无法获取模型列表，请检查连接和网络${options.fetch ? '代理' : ''}后重试，或手动添加模型`) }
     if (!response.ok) { await response.body?.cancel(); throw new Error(`获取模型列表失败（HTTP ${response.status}），请检查接口和凭据，或手动添加模型`) }
     let entries: { id: string; name?: string }[], cursor: string | null
     try {
@@ -78,6 +79,7 @@ export async function listConnectionModels(connection: GlobalConnection, options
         cursor = anthropic && page.has_more ? page.last_id ?? '' : null
       }
     } catch (cause) {
+      failIfTimedOut()
       if (cause instanceof ModelListError) throw cause
       throw new Error('无法读取模型列表，请重试或手动添加模型')
     }

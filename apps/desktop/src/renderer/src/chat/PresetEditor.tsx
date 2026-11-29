@@ -79,7 +79,7 @@ export function PresetEditor({ draft, state, change, busy, error, importReview, 
         <ModuleEditorTabs editorId={editorId} label="预设编辑内容" tab={view} change={setView} nameErrorId={nameInvalid ? nameErrorId : undefined} />
       </div>}
       <div className="module-editor-main" role="tabpanel" id={`${editorId}-modules`} aria-labelledby={`${editorId}-modules-tab`} hidden={view !== 'modules'}>
-        <ModuleAssembly items={draft.modules} identity={(item) => item.templateId} modules={state.modules} books={state.global.worldBooks} selectedId={selectedId} select={setSelectedId}
+        <ModuleAssembly global={state.global} items={draft.modules} identity={(item) => item.templateId} modules={state.modules} books={state.global.worldBooks} selectedId={selectedId} select={setSelectedId}
           change={(modules) => change({ ...draft, modules })} openCatalog={openCatalog}
           persona={state.global.personas.find((item) => item.id === state.global.defaultUserPersonaId)} mode="preset" />
       </div>

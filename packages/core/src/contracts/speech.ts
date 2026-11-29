@@ -93,9 +93,9 @@ export interface SpeechApi {
   importReference(name: string, bytes: ArrayBuffer): Promise<SpeechReference>
   state(sessionId: string): Promise<SpeechState>
   preview(target: SpeechTarget): Promise<{ text: string; cast: SpeechCastMember[]; issue?: string }>
-  direct(target: SpeechTarget, text: string, modelProfileId?: string): Promise<SpeechDirectionResult>
+  direct(target: SpeechTarget, text: string, requestId: string, modelProfileId?: string): Promise<SpeechDirectionResult>
   generate(target: SpeechTarget, text: string, options: SpeechGenerateOptions): Promise<void>
-  cancel(sessionId: string, jobId: string): Promise<void>
+  cancel(sessionId: string, id: string): Promise<void>
   download(sessionId: string, clipId: string): Promise<void>
   remove(sessionId: string, clipId: string): Promise<void>
   subscribe(callback: (event: SpeechEvent) => void): () => void

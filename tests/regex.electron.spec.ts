@@ -200,8 +200,19 @@ test('错误规则显示原文和错误，发送规则错误会阻止请求而�
   expect((await load()).session).toEqual(before.session)
 })
 
-test('IPC 限时执行灾难性回溯，错误后应用仍能响应', async () => {
+test('IPC 按设置限时执行正则，关闭超时后仍可手动停止', async () => {
+  const { global } = await load()
+  await command({ type: 'global.save', config: { ...global, operationTimeouts: { regex: 35 } } })
   const result = await page.evaluate(async (rule) => window.chatsupiChat.processRegex({ rules: [{ ...rule, origin: '测试' }], scope: 'display', items: [{ id: 'test', text: 'a'.repeat(20000) + '!', depth: 0 }] }), rule('慢规则', '(a+)+$', '', 'display'))
-  expect(result[0].error).toContain('超时')
+  expect(result[0].error).toContain('超时（35 毫秒）')
+  const { global: saved } = await load()
+  await command({ type: 'global.save', config: { ...saved, operationTimeouts: {} } })
+  const stopped = await page.evaluate(async (rule) => {
+    const pending = window.chatsupiChat.processRegex({ rules: [{ ...rule, origin: '测试' }], scope: 'display', items: [{ id: 'test', text: 'a'.repeat(20000) + '!', depth: 0 }] })
+    await window.chatsupiChat.load(null)
+    await window.chatsupiChat.stopRegexProcessing()
+    return pending
+  }, rule('慢规则', '(a+)+$', '', 'display'))
+  expect(stopped[0].error).toContain('已停止')
   expect((await load()).session!.id).toBe(sessionId)
 })

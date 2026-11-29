@@ -20,7 +20,17 @@ describe('连接模型列表', () => {
     expect(url.toString()).toBe('https://models.example/api/v1/models')
     expect(options.headers).toMatchObject({ Authorization: 'Bearer synthetic-key' })
     expect(options.redirect).toBe('error')
-    expect(options.signal).toBeInstanceOf(AbortSignal)
+    expect(options.signal).toBeUndefined()
+  })
+  it('只在显式配置后为获取模型列表设置超时，并报告上限', async () => {
+    const fetcher: typeof fetch = async (_url, init) => {
+      const signal = init?.signal
+      if (!signal) throw new Error('未传入超时信号')
+      const keepAlive = setInterval(() => {}, 10_000)
+      try { return await new Promise<Response>((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true })) }
+      finally { clearInterval(keepAlive) }
+    }
+    await expect(listConnectionModels(connection, { apiKey: 'synthetic-key', fetch: fetcher, timeoutMilliseconds: 25 })).rejects.toThrow('0.025 秒超时上限')
   })
   it('无鉴权连接不发送占位 Key', async () => {
     const fetcher = mockFetch({ data: [] })

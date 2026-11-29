@@ -2,6 +2,7 @@ import { useId, type ChangeEvent, type ReactNode } from 'react'
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react'
 import type { VariableBinding } from '@chatsupi/core/chat-contracts'
 import type { ModuleDescriptor } from '@chatsupi/core/preset-contracts'
+import type { GlobalConfiguration } from '@chatsupi/core/configuration'
 import { Button } from '../components/ui/button'
 import type { WorldBook } from '@chatsupi/core/world-books'
 import { ImagePresetField } from './IllustrationFields'
@@ -15,6 +16,7 @@ import { effectiveTemplate } from './module-template-fields'
 import { RegexRulesField } from './RegexRulesField'
 import { VoicePicker } from './VoicePicker'
 import { SpeechCastField } from './SpeechCastField'
+import { statusStyle } from '@chatsupi/core/status-panel'
 import type { SpeechSpeaker } from '@chatsupi/core/speech'
 
 export type ModuleFieldPreview = { kind: 'error'; message: string } | {
@@ -31,9 +33,9 @@ export function ModuleItemForm({ item, change, children }: {
   </>
 }
 
-export function ModuleForm({ descriptor, config, change, bindings, enabled, fieldPreviews, books = [], manageBooks, manageVoices, mode = 'preset', installed }: {
+export function ModuleForm({ descriptor, config, change, bindings, enabled, fieldPreviews, books = [], manageBooks, manageVoices, manageStatusPanels, mode = 'preset', installed, global }: {
   descriptor: ModuleDescriptor; config: Record<string, unknown>; change: (config: Record<string, unknown>) => void; bindings: VariableBinding[]; enabled: boolean
-  installed?: boolean; fieldPreviews?: ReadonlyMap<string, ModuleFieldPreview>; books?: WorldBook[]; manageBooks?: () => void; manageVoices?: () => void; mode?: 'preset' | 'entity'
+  global: GlobalConfiguration; installed?: boolean; fieldPreviews?: ReadonlyMap<string, ModuleFieldPreview>; books?: WorldBook[]; manageBooks?: () => void; manageVoices?: () => void; manageStatusPanels?: () => void; mode?: 'preset' | 'entity'
 }) {
   const fieldPrefix = useId()
   const initialMessageHint = mode === 'entity' ? '新建会话时需要选择带名称的用户人设。' : '创建时需要选择带名称的用户人设。'
@@ -48,6 +50,22 @@ export function ModuleForm({ descriptor, config, change, bindings, enabled, fiel
   return <>{descriptor.fields.map((field) => {
     if (field.visibleWhen?.some(({ field, values }) => !values.includes(String(config[field])))) return null
     const value = config[field.key]
+    if (field.kind === 'status-style') {
+      const library = global.statusPanels ?? []
+      const id = typeof value === 'string' ? value : ''
+      const missing = id !== '' && !statusStyle(library, id)
+      return <div key={field.key} className="mt-3">
+        <label>{field.label}<select className="settings-choice" value={id} onChange={(event) => change({ ...config, [field.key]: event.target.value || null })}>
+          <option value="">不使用状态栏</option>
+          {missing && <option value={id} disabled>所选样式不存在</option>}
+          {library.map((group) => <optgroup key={group.id} label={`${group.styles[0].name} · ${group.fields.length} 个字段`}>
+            {group.styles.map((style) => <option key={style.id} value={style.id}>{style.name}</option>)}
+          </optgroup>)}
+        </select></label>
+        <p className="hint mt-2">同组样式共用会话状态，换到其他组使用独立状态。已纳入模块的会话沿用实体选择。</p>
+        {manageStatusPanels && <button type="button" className="text-button mt-2" onClick={manageStatusPanels}>打开状态栏库</button>}
+      </div>
+    }
     if (field.kind === 'image-preset') return <ImagePresetField key={field.key} value={String(value)} change={id => change({ ...config, [field.key]: id })} />
 
     if (field.kind === 'speech-voice') return <div key={field.key}>

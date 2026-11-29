@@ -12,6 +12,8 @@ import { reportedCacheRead } from '../pi/cache-read'
 import { assistantDisplay, requestFields, toPiMessages } from '../pi/messages'
 import { requestMapper } from '../pi/request-mapping'
 import type { ChatStore } from '../storage/chat-store'
+import { StatusStore, type StatusTurn } from '../storage/status-store'
+import { sessionStatus, settleStatus, statusBudget, statusTurn } from './status-panel'
 import { resolveOperation } from './operations'
 import { rememberReplyEdit } from './reply-versions'
 import { sessionMemory } from './memory'
@@ -40,6 +42,10 @@ export function appendMessage(session: Session, text: string, role: 'user' | 'as
 
 export class RunService {
   private readonly active = new Map<string, Running>()
+  private readonly preparing = new Map<string, Running['memory']>()
+  private closing = false
+  private readonly statusRetries = new Map<string, { runId: string; controller: AbortController; done: Promise<void> }>()
+  private readonly status: StatusStore
   constructor(
     private readonly store: ChatStore,
     private readonly registry: ModuleRegistry,
@@ -47,15 +53,24 @@ export class RunService {
     private readonly emit: (event: ChatEvent) => void,
     private readonly onFatal: () => void,
     private readonly onReplySaved: (sessionId: string) => void,
-  ) {}
+  ) { this.status = new StatusStore(store.db) }
   list(): ActiveRun[] { return [...this.active.values()].map(({ state }) => ({ ...state })) }
   memoryOwner(id: string, writersOnly = false): string | null {
+    for (const [sessionId, memory] of this.preparing) if (memory.some((book) => book.id === id && (!writersOnly || book.write))) return sessionId
     for (const [sessionId, run] of this.active) if (run.memory.some((book) => book.id === id && (!writersOnly || book.write))) return sessionId
     return null
   }
-  isActive(sessionId: string): boolean { return this.active.has(sessionId) }
+  isActive(sessionId: string): boolean { return this.active.has(sessionId) || this.preparing.has(sessionId) || this.statusRetries.has(sessionId) }
+  settling(sessionId: string): string | undefined {
+    const state = this.active.get(sessionId)?.state
+    return state?.phase === 'settling' ? state.runId : this.statusRetries.get(sessionId)?.runId
+  }
   assertMessageEditable(sessionId: string, messageId: string): void {
     const state = this.active.get(sessionId)?.state
+    const statusRunId = this.settling(sessionId)
+    if (statusRunId && this.store.session(sessionId).messages.some((message) => message.id === messageId && message.runId === statusRunId)) {
+      throw new Error('请等待状态结算结束后再修改此回复')
+    }
     if (state?.userMessageId === messageId) throw new Error('本次发送的用户消息在运行结束前不能修改、删除或调序')
     if (state?.result.kind === 'replace' && state.result.messageId === messageId) throw new Error('替换目标及其上下文引用在运行结束前不能修改、删除或调序')
     if (state?.result.kind === 'extend' && state.result.messageId === messageId) throw new Error('续写目标及其上下文引用在运行结束前不能修改、删除或调序')
@@ -65,8 +80,9 @@ export class RunService {
     if (kind === 'replace') throw new Error('替换运行结束前不能插入消息使替换目标离开聊天末尾')
     if (kind === 'extend') throw new Error('续写运行结束前不能插入消息使续写目标离开聊天末尾')
   }
-  start(entity: Entity, session: Session, intent: RunIntent): string {
-    if (this.active.has(session.id)) throw new Error('本会话已有活动运行')
+  async start(entity: Entity, session: Session, intent: RunIntent): Promise<string> {
+    if (this.closing) throw new Error('应用正在退出')
+    if (this.isActive(session.id)) throw new Error('本会话已有活动运行或状态结算')
     const latest = this.store.runs(session.id)[0]
     const operation = resolveOperation(session, intent, latest)
     const global = this.store.configs.global()
@@ -79,15 +95,22 @@ export class RunService {
       const name = memoryPlan.bookLabels.get(bookId)?.bookName ?? '记忆本'
       if (owner) throw new Error(`「${name}」正在被会话「${this.store.session(owner).title}」写入。请等待运行结束后再执行此操作`)
     }
-    const { registry, shared, books } = sessionMemory(memoryStore, this.registry, resolved.scope, entity, session, memoryPlan.nextEntries)
+    const panel = sessionStatus(this.status, this.registry.forSession(resolved.scope), entity, session, operation.result)
+    if (panel?.view.current?.state === 'failed' && operation.result.kind !== 'replace') {
+      throw new Error('请先重试或跳过上一条回复的状态结算')
+    }
+    const { registry, shared, books } = sessionMemory(memoryStore, this.registry, { ...resolved.scope, ...panel?.scope }, entity, session, memoryPlan.nextEntries)
     const runId = randomUUID()
     const user = intent.type === 'send' ? appendMessage(session, intent.text, 'user', 'user', runId) : null
     const targetId = operation.result.kind === 'replace' || operation.result.kind === 'extend' ? operation.result.messageId : null
     const replyId = targetId ?? (intent.type === 'retry' && latest.replyId && latest.outputMessageId === null ? latest.replyId : randomUUID())
     const afterMessageId = session.messages.at(-1)?.id ?? null
+    const previous = session.messages.at(operation.result.kind === 'replace' ? -2 : -1)
+    const statusUser = panel && operation.result.kind !== 'extend' && previous?.author === 'user' && session.context.entries.some((entry) =>
+      entry.source.kind === 'message' && entry.source.messageId === previous.id && entry.enabled && entry.mode.kind === 'message' && entry.mode.role === 'user')
+      ? previous.text : null
     const groups = toolStore.contextGroups(session.id)
     const allowTools = !('allowTools' in intent) || intent.allowTools !== false
-    const compiled = compileContext(entity, session, registry, operation.result, groups, allowTools)
     const resolvedTools = allowTools ? resolveTools(entity, session, registry, shared).filter((item) => item.info.enabled && !item.info.issue) : []
     const writeTool = resolvedTools.some((tool) => tool.info.instanceId === 'memory-router')
     const memory = books.filter((book) => book.active).map((book) => {
@@ -99,6 +122,12 @@ export class RunService {
     for (const bookId of memoryPlan.nextEntries.keys()) {
       if (!memory.some((item) => item.id === bookId)) memory.push({ id: bookId, write: true })
     }
+    this.preparing.set(session.id, memory)
+    const compiled = await compileContext(entity, session, registry, operation.result, groups, allowTools, global.operationTimeouts?.regex)
+      .finally(() => { this.preparing.delete(session.id) })
+    if (this.closing) throw new Error('应用正在退出')
+    if (this.store.session(session.id).version !== session.version || this.store.entity(entity.id).revision !== entity.revision
+      || this.store.configs.global().revision !== global.revision) throw new Error('编译期间会话或设置已更新，请重新生成')
     const regexRules = resolveRegexRules(entity, session, registry)
     const macroChanged = JSON.stringify(compiled.macroVariables) !== JSON.stringify(session.context.macroVariables ?? {})
     if (macroChanged) session.context.macroVariables = compiled.macroVariables
@@ -136,9 +165,11 @@ export class RunService {
     const done = Promise.resolve().then(async () => {
       try {
         let sequence = 0, cacheReadReported = false
+        let usage = { requests: 0, calls: 0, milliseconds: 0 }
         let carrierResponse: OutputCarrierResponse | undefined
         const result = await executeOnce({
           ...prepared, messages, signal: controller.signal, budget: global.runBudget,
+          onUsage: panel ? (used) => { usage = used } : undefined,
           ...(resolved.connection.kind === 'chatgpt-subscription' ? { promptCacheSessionId: session.id } : {}),
           tools: runTools.tools(), beforeToolCall: runTools.beforeToolCall,
           ...(compiled.outputCarrier ? { outputCarrier: { tool: compiled.outputCarrier.tool, onResponse: (response: OutputCarrierResponse) => { carrierResponse = response } } } : {}),
@@ -170,6 +201,7 @@ export class RunService {
         })
         runTools.settle()
         let finishNotice: string | null = null
+        let pendingStatus: { turn: StatusTurn; budget: NonNullable<ExecuteInput['budget']> } | undefined
         this.store.transaction(() => {
           // 重新读取当前业务状态，保留流式期间用户对其他消息和设置的编辑。
           const current = this.store.session(session.id)
@@ -212,6 +244,15 @@ export class RunService {
             answerId = appendMessage(current, result.text, 'assistant', 'model', runId, result.status === 'succeeded' ? 'complete' : result.status, replyId).id
             this.store.saveSession(current)
           }
+          if (panel && answerId && result.status === 'succeeded' && current.messages.some((message) => message.id === answerId && message.runId === runId)) {
+            let turn = statusTurn(panel, statusUser, result.text, allowTools)
+            if (turn.state === 'pending') {
+              const budget = statusBudget(global.runBudget, usage)
+              if (budget) pendingStatus = { turn, budget }
+              else turn = { ...turn, state: 'failed', issue: '本轮运行预算不足，未发送状态结算请求。' }
+            }
+            this.status.save(runId, turn)
+          }
           for (const group of runTools.groups) {
             group.beforeMessageId = answerId
             if (answerId) group.textInReply = true
@@ -221,6 +262,12 @@ export class RunService {
           this.store.finishRun(runId, result.status, savedRunText, result.status === 'failed' ? result.error === 'limit' ? formatRunLimit(result.limit)
             : result.error === 'output-limit' && resolved.model.maxTokens === null ? '模型达到服务端的输出长度上限。可缩短请求内容后重试。' : failures[result.error] : null, answerId)
         })
+        if (pendingStatus) {
+          state.phase = 'settling'
+          this.emit({ type: 'progress', sessionId: session.id, runId, text: state.text, thinking: state.thinking, phase: state.phase, sequence: state.sequence })
+          this.emit({ type: 'status.changed', sessionId: session.id })
+          await this.finishStatus(session.id, runId, pendingStatus.turn, prepared, controller.signal, pendingStatus.budget)
+        }
         this.active.delete(session.id)
         if (finishNotice) this.emit({ type: 'memory.notice', sessionId: session.id, message: finishNotice })
         const replySaved = result.status === 'succeeded' && !!result.text.trim()
@@ -235,6 +282,40 @@ export class RunService {
     void done.catch(this.onFatal)
     return runId
   }
+  retryStatus(entity: Entity, session: Session, runId: string): void {
+    if (this.isActive(session.id)) throw new Error('请等待当前生成或结算结束')
+    const global = this.store.configs.global()
+    const { model, connection, scope } = resolveSessionSettings(global, session.settings)
+    const current = sessionStatus(this.status, this.registry.forSession(scope), entity, session)?.view
+    if (current?.current?.runId !== runId || current.current.state !== 'failed') throw new Error('只能重试当前回复未完成的结算')
+    const turn = this.status.selected([runId]).get(runId)!
+    if (!turn.material) throw new Error('本轮没有可重新结算的素材，请跳过后手动调整')
+    const writable = new Set(current.design.fields.filter((field) => field.model).map((field) => field.id))
+    const protectedFields = [...new Set([...turn.protectedFields, ...turn.fields.filter((field) => !writable.has(field.id)).map((field) => field.id)])]
+    if (!turn.fields.some((field) => field.model && !protectedFields.includes(field.id))) throw new Error('当前没有可由模型更新的字段，请跳过结算')
+    const prepared = this.prepare(model, connection, session.id)
+    const budget = statusBudget(global.runBudget, { requests: 0, calls: 0, milliseconds: 0 })!
+    const controller = new AbortController()
+    const pending = { ...turn, protectedFields, state: 'pending' as const, issue: undefined }
+    this.status.save(runId, pending)
+    const done = Promise.resolve().then(() => this.finishStatus(session.id, runId, pending, prepared, controller.signal, budget)).finally(() => {
+      this.statusRetries.delete(session.id)
+      this.emit({ type: 'status.changed', sessionId: session.id })
+    })
+    this.statusRetries.set(session.id, { runId, controller, done })
+    void done.catch(this.onFatal)
+  }
+  private async finishStatus(sessionId: string, runId: string, turn: StatusTurn, prepared: ReturnType<PrepareModel>, signal: AbortSignal, budget: NonNullable<ExecuteInput['budget']>): Promise<void> {
+    let sequence = this.status.lastRequest(runId)
+    const finished = await settleStatus(turn, { ...prepared, signal, budget, options: { ...prepared.options, onPayload: (payload) => {
+      const body = payload as Record<string, unknown>
+      const locations = ['system', 'messages', 'systemInstruction', 'contents', 'input', 'tools'].filter((key) => key in body).map((key) => ({ path: [key] }))
+      this.store.snapshot(runId, ++sequence, requestFields(payload), [{ id: 'status-settlement', kind: 'system', title: '状态结算', origin: '状态面板', locations }])
+      return undefined
+    } } })
+    // 单独重试或停止结算也不能让已失效的结算覆盖其他回复版本。
+    if (this.store.session(sessionId).messages.some((message) => message.runId === runId)) this.status.save(runId, finished)
+  }
   approve(sessionId: string, runId: string, callId: string, allow: boolean, remember: ToolApprovalMemory, textEdits?: Record<string,string>): void {
     const run = this.active.get(sessionId)
     if (!run || run.state.runId !== runId || run.controller.signal.aborted) throw new Error('此运行不再接受授权')
@@ -243,11 +324,14 @@ export class RunService {
   revoke(sessionId: string): void { this.active.get(sessionId)?.controller.abort() }
   stop(sessionId: string, runId: string): void {
     const running = this.active.get(sessionId)
-    if (!running || running.state.runId !== runId) throw new Error('指定运行当前未活动')
-    running.controller.abort()
+    const retry = this.statusRetries.get(sessionId)
+    if (running?.state.runId === runId) running.controller.abort()
+    else if (retry?.runId === runId) retry.controller.abort()
+    else throw new Error('指定运行当前未活动')
   }
   async shutdown(): Promise<void> {
-    const runs = [...this.active.values()]
+    this.closing = true
+    const runs = [...this.active.values(), ...this.statusRetries.values()]
     for (const run of runs) run.controller.abort()
     await Promise.all(runs.map((run) => run.done))
   }

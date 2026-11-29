@@ -67,6 +67,7 @@ describe('上下文分词来源', () => {
     expect(serviceFetch).toHaveBeenCalledTimes(2)
     const [url, request] = serviceFetch.mock.calls[1]
     expect(url).toBe('http://127.0.0.1:8888/tokenize')
+    expect(request?.signal).toBeUndefined()
     expect(request).toMatchObject({ method: 'POST', redirect: 'error', headers: { Authorization: 'Bearer 测试凭据' } })
     expect(JSON.parse(String(request?.body))).toEqual({ model: scope.modelId, prompt: '你好世界\n\n这只是一段草稿\n\n[{"name":"read"}]', add_special_tokens: false })
     expect(downloadFetch).not.toHaveBeenCalled()
@@ -84,7 +85,7 @@ describe('上下文分词来源', () => {
     expect(service.select(input, scope).countText).toBe(countDefault)
     await vi.waitFor(() => expect(changed).toHaveBeenCalledTimes(1))
     expect(downloadFetch).toHaveBeenCalledTimes(1)
-    expect(downloadFetch).toHaveBeenCalledWith(asset.url, { signal: expect.any(AbortSignal) })
+    expect(downloadFetch).toHaveBeenCalledWith(asset.url, { signal: undefined })
     expect(serviceFetch).not.toHaveBeenCalled()
     expect(service.select(input, scope).countText('你好世界')).toBe(1)
     expect((await readFile(join(cacheDirectory, asset.cacheName))).length).toBe(asset.bytes)

@@ -1,8 +1,8 @@
-import { Script } from 'node:vm'
+import { Worker } from 'node:worker_threads'
 import { regexRequestSchema, type RegexResult } from '../contracts/regex'
 
-// 只执行固定程序，外部数据经 JSON 传入。限时覆盖正则编译、匹配与替换，不允许动态代码生成。
-const runner = new Script(String.raw`
+// 只执行固定程序，外部数据经 JSON 传入，不允许动态代码生成。
+const program = String.raw`
 (() => {
   const request = JSON.parse(input);
   const maxOutput = 1048576;
@@ -71,18 +71,61 @@ const runner = new Script(String.raw`
     return { id: item.id, text, steps };
   }));
 })()
-`)
+`
 
-export function processRegex(input: unknown): RegexResult[] {
+const workerSource = `
+const { workerData, parentPort } = require('node:worker_threads');
+const { Script } = require('node:vm');
+const program = new Script(workerData.program);
+const options = { contextCodeGeneration: { strings: false, wasm: false } };
+if (workerData.milliseconds !== undefined) options.timeout = workerData.milliseconds;
+try {
+  const result = program.runInNewContext({ input: workerData.input }, options);
+  parentPort.postMessage({ result: JSON.parse(result) });
+} catch (error) {
+  parentPort.postMessage({ error: error && error.message || String(error), timedOut: error?.code === 'ERR_SCRIPT_EXECUTION_TIMEOUT' });
+}
+`
+
+type Outcome = { result: RegexResult[] } | { error: string; timedOut?: boolean }
+interface Job { start(): void; cancel(): void }
+const jobs = new Set<Job>(), waiting: Job[] = []
+const maxWorkers = 4
+let running = 0
+
+export function stopRegexProcessing(): void {
+  waiting.length = 0
+  for (const job of [...jobs]) job.cancel()
+}
+
+export async function processRegex(input: unknown, milliseconds?: number): Promise<RegexResult[]> {
   const request = regexRequestSchema.parse(input)
   const failure = (error: string): RegexResult[] => request.items.map((item) => ({ id: item.id, text: item.text, steps: [], error }))
   if (request.items.reduce((size, item) => size + item.text.length, 0) > 4194304) return failure('正则输入总长度超过 4194304 字符')
-  try {
-    const output: string = runner.runInNewContext({ input: JSON.stringify(request) }, { timeout: 100, contextCodeGeneration: { strings: false, wasm: false } })
-    return JSON.parse(output) as RegexResult[]
-  } catch (error) {
-    const timedOut = error !== null && typeof error === 'object' && 'code' in error && error.code === 'ERR_SCRIPT_EXECUTION_TIMEOUT'
-    const detail = error !== null && typeof error === 'object' && 'message' in error ? String(error.message) : String(error)
-    return failure(timedOut ? '正则处理超时（100 毫秒），未采用部分结果' : `正则处理失败：${detail}`)
-  }
+  return new Promise<RegexResult[]>((resolve) => {
+    let worker: Worker | undefined, started = false
+    const finish = (results: RegexResult[]) => {
+      if (!jobs.delete(job)) return
+      if (worker) void worker.terminate()
+      if (started) running--
+      resolve(results)
+      waiting.shift()?.start()
+    }
+    const job: Job = {
+      start: () => {
+        started = true; running++
+        try {
+          worker = new Worker(workerSource, { eval: true, workerData: { program, input: JSON.stringify(request), milliseconds } })
+          worker.once('message', (outcome: Outcome) => finish('result' in outcome ? outcome.result : failure(outcome.timedOut
+            ? `正则处理超时（${milliseconds} 毫秒），未采用部分结果` : `正则处理失败：${outcome.error}`)))
+          worker.once('error', (error) => finish(failure(`正则处理失败：${error.message}`)))
+          worker.once('exit', () => finish(failure('正则处理进程已退出，未采用部分结果')))
+        } catch (error) { finish(failure(`无法启动正则处理：${String(error)}`)) }
+      },
+      cancel: () => finish(failure('正则处理已停止，未采用部分结果')),
+    }
+    jobs.add(job)
+    if (running < maxWorkers) job.start()
+    else waiting.push(job)
+  })
 }

@@ -1,6 +1,6 @@
 import { SettingsSection } from '../../components/ui/settings'
-import { useId, useLayoutEffect, useRef } from 'react'
-import { runBudgetSchema, type GlobalConfiguration, type RunBudget } from '@chatsupi/core/configuration'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
+import { operationTimeoutsSchema, runBudgetSchema, type GlobalConfiguration, type OperationTimeouts, type RunBudget } from '@chatsupi/core/configuration'
 import { Button } from '../../components/ui/button'
 
 const totalFields = ['requests', 'calls', 'milliseconds'] as const
@@ -9,16 +9,29 @@ const labels: Record<keyof RunBudget, string> = {
   requests: '模型请求上限', calls: '工具调用上限', milliseconds: '运行时间上限',
   requestMilliseconds: '单次模型请求超时', toolMilliseconds: '单工具执行超时',
 }
-const isCount = (field: keyof RunBudget) => field === 'requests' || field === 'calls'
+const operationLabels: Record<keyof OperationTimeouts, string> = {
+  statusDesign: '状态栏设计总超时', sessionTitle: '会话标题拟写总超时', modelList: '获取模型列表超时',
+  tokenizerRequest: '分词服务计数超时', tokenizerDownload: '分词词表下载超时', drawing: '绘图超时',
+  chatGptLogin: '等待 ChatGPT 授权超时', chatGptRefresh: 'ChatGPT 凭据刷新超时', regex: '单批正则处理超时',
+}
+export type BudgetField = keyof RunBudget | keyof OperationTimeouts
+const operations = Object.keys(operationLabels) as (keyof OperationTimeouts)[]
+const isOperation = (field: BudgetField): field is keyof OperationTimeouts => Object.hasOwn(operationLabels, field)
+const fieldLabel = (field: BudgetField) => isOperation(field) ? operationLabels[field] : labels[field]
+const isCount = (field: BudgetField) => field === 'requests' || field === 'calls'
 const maxSeconds = runBudgetSchema.shape.milliseconds.unwrap().maxValue! / 1000
 
-const invalidBudgetField = (budget: RunBudget | undefined, field: keyof RunBudget) => !runBudgetSchema.shape[field].safeParse(budget?.[field]).success
-export const firstInvalidBudgetField = (budget: RunBudget | undefined) => [...totalFields, ...timeoutFields].find((field) => invalidBudgetField(budget, field))
+const invalidBudgetField = (config: GlobalConfiguration, field: BudgetField) => isOperation(field)
+  ? !operationTimeoutsSchema.shape[field].safeParse(config.operationTimeouts?.[field]).success
+  : !runBudgetSchema.shape[field].safeParse(config.runBudget?.[field]).success
+export const firstInvalidBudgetField = (config: GlobalConfiguration): BudgetField | undefined =>
+  [...totalFields, ...timeoutFields, ...operations].find((field) => invalidBudgetField(config, field))
 
 export function RunBudgetSettings({ config, change, focusRequest }: {
-  config: GlobalConfiguration; change: (config: GlobalConfiguration) => void; focusRequest: { field: keyof RunBudget } | null
+  config: GlobalConfiguration; change: (config: GlobalConfiguration) => void; focusRequest: { field: BudgetField } | null
 }) {
   const id = useId()
+  const [stopNotice, setStopNotice] = useState('')
   const invalidField = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     if (!focusRequest) return
@@ -26,33 +39,35 @@ export function RunBudgetSettings({ config, change, focusRequest }: {
     field.scrollIntoView({ block: 'center' })
     field.querySelector('input')!.focus({ preventScroll: true })
   }, [focusRequest])
-  const update = (field: keyof RunBudget, value: string) => {
-    const runBudget = { ...config.runBudget }
-    if (value === '') delete runBudget[field]
-    else runBudget[field] = isCount(field) ? Number(value) : Math.round(Number(value) * 1000)
+  const update = (field: BudgetField, value: string) => {
+    const key = isOperation(field) ? 'operationTimeouts' : 'runBudget'
+    const limits: Partial<Record<BudgetField, number>> = { ...config[key] }
+    if (value === '') delete limits[field]
+    else limits[field] = isCount(field) ? Number(value) : Math.round(Number(value) * 1000)
     const next = { ...config }
-    if (Object.keys(runBudget).length) next.runBudget = runBudget
-    else delete next.runBudget
+    if (Object.keys(limits).length) next[key] = limits
+    else delete next[key]
     change(next)
   }
   const clearAll = () => {
     const next = { ...config }
     delete next.runBudget
+    delete next.operationTimeouts
     change(next)
   }
-  const activeCount = Object.keys(config.runBudget ?? {}).length
-  const hasInvalidFields = firstInvalidBudgetField(config.runBudget) !== undefined
-  const renderField = (field: keyof RunBudget) => {
+  const activeCount = Object.keys(config.runBudget ?? {}).length + Object.keys(config.operationTimeouts ?? {}).length
+  const hasInvalidFields = firstInvalidBudgetField(config) !== undefined
+  const renderField = (field: BudgetField) => {
     const count = isCount(field)
-    const value = config.runBudget?.[field]
-    const invalid = invalidBudgetField(config.runBudget, field)
+    const value = isOperation(field) ? config.operationTimeouts?.[field] : config.runBudget?.[field]
+    const invalid = invalidBudgetField(config, field)
     const errorId = `${id}-${field}-error`
     return <div key={field} ref={focusRequest?.field === field ? invalidField : undefined}>
-      <label>{labels[field]}（{count ? '次' : '秒'}）<input type="number" min={count ? 1 : 0.001} max={count ? undefined : maxSeconds} step={count ? 1 : 0.001}
+      <label>{fieldLabel(field)}（{count ? '次' : '秒'}）<input type="number" min={count ? 1 : 0.001} max={count ? undefined : maxSeconds} step={count ? 1 : 0.001}
         placeholder="不限制" value={value === undefined ? '' : count ? value : value / 1000} onChange={(event) => update(field, event.target.value)}
         aria-invalid={invalid || undefined} aria-describedby={invalid ? errorId : undefined} /></label>
       {invalid && <p id={errorId} role="alert" className="error-box mt-2">
-        {labels[field]}{count ? '至少为 1，且必须是整数。' : `须在 0.001 到 ${maxSeconds} 秒之间。`}如不限制，请留空。
+        {fieldLabel(field)}{count ? '至少为 1，且必须是整数。' : `须在 0.001 到 ${maxSeconds} 秒之间。`}如不限制，请留空。
       </p>}
     </div>
   }
@@ -74,6 +89,13 @@ export function RunBudgetSettings({ config, change, focusRequest }: {
       <p className="settings-description">分别限制一次模型请求和一次工具执行，留空即不限制。</p>
       <div className="settings-field-grid">{timeoutFields.map(renderField)}</div>
       <p className="hint">不设置超时可能一直等待，可手动停止。远端服务或网络仍可能自行断开连接。</p>
+    </SettingsSection>
+    <SettingsSection title="其他操作超时" aria-label="其他操作超时">
+      <p className="settings-description">各项默认不限时。状态栏结算使用本轮剩余预算，不另设固定超时。</p>
+      <div className="settings-field-grid">{operations.map(renderField)}</div>
+      <div className="settings-inline-actions"><Button type="button" variant="secondary" onClick={() => void window.chatsupiChat.stopRegexProcessing().then(
+        () => setStopNotice('已停止正在处理和排队的正则批次。'), () => setStopNotice('未能停止正则处理。'),
+      )}>停止正则处理</Button>{stopNotice && <span role="status" className="hint">{stopNotice}</span>}</div>
     </SettingsSection>
     <details className="settings-details">
       <summary>计数与超时规则</summary>

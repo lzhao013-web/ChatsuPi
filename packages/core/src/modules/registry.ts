@@ -1,4 +1,5 @@
 import type { MemoryConfig } from '../contracts/memory'
+import { statusStyle } from '../contracts/status-panel'
 import type { z } from 'zod'
 import type { ModuleDescriptor, ModuleEditor, ModuleGlobalSettings, WorldBookBinding } from '../contracts/presets'
 import { createHash } from 'node:crypto'
@@ -26,6 +27,7 @@ export interface Contribution {
   contributionId: string; name: string; text: string; mode: ModuleMode; template: boolean
   memoryScope?: MemoryConfig['scope']
   characterDefinition?: true
+  sourceDisabled?: true
   reference?: { order: number; bookId: string; entryName: string; relativeTo?: 'before' | 'after'; inactive?: 'source-disabled' | 'unsupported'; condition?: KeywordCondition }
 }
 export interface VariableContribution { name: VariableName; value: string }
@@ -46,6 +48,7 @@ export interface ModuleDefinition<T extends Record<string, unknown>> {
   resourceBinding?: WorldBookBinding & { field: keyof T & string }
   usesWorkspaceDirectory?: true
   memoryBook?: (config: T) => MemoryConfig
+  statusStyleId?: (config: T) => string | null
   contributeContext?: (config: T, scope: ModuleSessionScope, instanceId: string) => Contribution[]
   contributeVariables?: (config: T, scope: ModuleSessionScope) => VariableContribution[]
   contributeInitialMessages?: (config: T) => InitialMessage[]
@@ -57,6 +60,7 @@ interface RegisteredModule extends ModuleDescriptor {
   configurationIssue: (config: Record<string, unknown>) => string | null
   normalize: (config: Record<string, unknown>) => Record<string, unknown>
   memoryConfig?: (config: Record<string, unknown>) => MemoryConfig
+  statusStyleId?: (config: Record<string, unknown>) => string | null
   resolve: (config: Record<string, unknown>, scope: ModuleSessionScope, instanceId: string) => ModuleOutput
   initialMessages: (config: Record<string, unknown>) => InitialMessage[]
   tools: (config: Record<string, unknown>, scope: ModuleSessionScope) => ToolContribution[]
@@ -79,6 +83,7 @@ export class ModuleRegistry {
       hasContextEntries: !!definition.contributeContext && !definition.resourceBinding,
       hasTools: !!definition.contributeTools || !!definition.memoryBook,
       ...(definition.memoryBook ? { memoryConfig: (config: Record<string, unknown>) => definition.memoryBook!(definition.configSchema.parse(config)) } : {}),
+      ...(definition.statusStyleId ? { statusStyleId: (config: Record<string, unknown>) => definition.statusStyleId!(definition.configSchema.parse(config)) } : {}),
       ...(definition.resourceBinding ? { resourceBinding: structuredClone(definition.resourceBinding) } : {}),
       ...(definition.usesWorkspaceDirectory ? { usesWorkspaceDirectory: true } : {}),
       moduleId: definition.moduleId, name: definition.name, version: definition.version,
@@ -119,6 +124,8 @@ export class ModuleRegistry {
     // 外部配置文件可能引用已移除的模块。列表保留这些条目，创建和保存仍严格校验。
     const issues: string[] = []
     for (const instance of instances) {
+      const issue = this.configurationIssue(instance)
+      if (issue) { issues.push(`${instance.name}：${issue}`); continue }
       try { this.resolve(instance) } catch (error) { issues.push(`${instance.name}：${error instanceof Error ? error.message : '配置无效'}`) }
     }
     if (new Set(instances.map((item) => item.instanceId)).size !== instances.length) issues.push('模块实例 ID 重复')
@@ -136,9 +143,20 @@ export class ModuleRegistry {
     const definition = this.definitions.get(instance.moduleId)
     if (!definition) return `模块不可用（${instance.moduleId}），配置与覆盖已保留`
     if (instance.configVersion !== definition.configVersion) return '模块配置版本不兼容，原配置已保留'
-    return definition.configurationIssue(instance.config)
+    const issue = definition.configurationIssue(instance.config)
+    if (issue) return issue
+    const styleId = definition.statusStyleId?.(instance.config)
+    return styleId && this.scope.statusPanels && !statusStyle(this.scope.statusPanels, styleId) ? '引用的状态栏样式不存在' : null
   }
   memoryConfig(instance: ModuleInstance): MemoryConfig | undefined { return this.definitions.get(instance.moduleId)?.memoryConfig?.(instance.config) }
+  statusStyleId(instance: Pick<ModuleInstance, 'moduleId' | 'configVersion' | 'config'>): string | null | undefined {
+    const definition = this.definitions.get(instance.moduleId)
+    if (definition?.configVersion === instance.configVersion && definition.statusStyleId && !definition.configurationIssue(instance.config)) return definition.statusStyleId(instance.config)
+  }
+  statusPanel(instance: ModuleInstance) {
+    const id = this.statusStyleId(instance)
+    return id && this.scope.statusPanels ? statusStyle(this.scope.statusPanels, id) : undefined
+  }
   resourceField(instance: Pick<ModuleInstance, 'moduleId' | 'configVersion'>): string | undefined {
     const definition = this.definitions.get(instance.moduleId)
     if (definition?.configVersion !== instance.configVersion) return undefined

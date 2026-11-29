@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { Boxes, FlaskConical, Gauge, HardDrive, Image, MessageSquare, Package } from 'lucide-react'
 import { globalAppearanceSchema, type GlobalAppearance } from '@chatsupi/core/appearance'
 import type { ChatCommand, ChatState, SessionSummary } from '@chatsupi/core/chat-contracts'
-import type { GlobalConfiguration, RunBudget } from '@chatsupi/core/configuration'
+import type { GlobalConfiguration } from '@chatsupi/core/configuration'
 import { Button } from '../components/ui/button'
 import { useConfirm } from '../components/ui/confirm-dialog'
 import { Dialog } from '../components/ui/dialog'
@@ -14,7 +14,7 @@ import { useModelOutputDefaults } from './model-output-defaults'
 import { BackgroundBlurSlider, BackgroundPreview, ImagePicker, ReadingTypographyEditor } from './Appearance'
 import { defaultBackgroundWash, resolveBackgroundEffects } from './appearance-styles'
 import { ModuleSettings } from './settings/ModuleSettings'
-import { firstInvalidBudgetField, RunBudgetSettings } from './settings/RunBudgetSettings'
+import { firstInvalidBudgetField, RunBudgetSettings, type BudgetField } from './settings/RunBudgetSettings'
 import { LocalDataSettings } from './settings/LocalDataSettings'
 import { PaletteSettings } from './settings/PaletteSettings'
 import './settings-polish.css'
@@ -38,7 +38,7 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
   const modelOutputs = useModelOutputDefaults(config, setConfig)
   const [page, setPage] = useState<SettingsPage>(initialPage)
   const [showModelPicker, setShowModelPicker] = useState(false)
-  const [budgetFocus, setBudgetFocus] = useState<{ field: keyof RunBudget } | null>(null)
+  const [budgetFocus, setBudgetFocus] = useState<{ field: BudgetField } | null>(null)
   const [keys, setKeys] = useState<Record<string, string>>({})
   const changeKey = (id: string, key: string) => setKeys((current) => ({ ...current, [id]: key }))
   const [moduleDirty, setModuleDirty] = useState(false)
@@ -64,11 +64,13 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
       || config.chatPreferences.notifyToolApproval !== state.global.chatPreferences.notifyToolApproval
       || config.chatPreferences.downloadTokenizers !== state.global.chatPreferences.downloadTokenizers
     if (id === 'budget') return JSON.stringify(config.runBudget ?? null) !== JSON.stringify(state.global.runBudget ?? null)
+      || JSON.stringify(config.operationTimeouts ?? null) !== JSON.stringify(state.global.operationTimeouts ?? null)
     if (id === 'appearance') return JSON.stringify(config.appearance ?? null) !== JSON.stringify(state.global.appearance ?? null)
     if (id === 'experimental') return config.hideExperimentalModules !== state.global.hideExperimentalModules
     if (modulePages.find(item => item.id === id)?.editor === 'image-presets') return (id === page && moduleDirty) || JSON.stringify(config.imagePresets ?? []) !== JSON.stringify(state.global.imagePresets ?? [])
     if (modulePages.find(item => item.id === id)?.editor === 'speech-service') return JSON.stringify(config.speechService) !== JSON.stringify(state.global.speechService)
       || JSON.stringify(config.voiceLibrary ?? []) !== JSON.stringify(state.global.voiceLibrary ?? [])
+    if (modulePages.find((item) => item.id === id)?.editor === 'status-panels') return JSON.stringify(config.statusPanels ?? []) !== JSON.stringify(state.global.statusPanels ?? [])
     if (id === page && independent) return moduleDirty
     if (modulePages.find((item) => item.id === id)?.editor === 'world-books') return JSON.stringify(config.worldBooks ?? []) !== JSON.stringify(state.global.worldBooks ?? [])
     if (modulePages.find((item) => item.id === id)?.editor === 'user-personas') {
@@ -107,11 +109,11 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
   }
   const cancelChatGpt = () => {
     if (chatGptLogin) void window.chatsupiChat.command({ type: 'connection.chatgpt', connectionId: chatGptLogin, action: 'cancel' })
-      .catch(() => setError('无法取消登录，请等待授权窗口超时'))
+      .catch(() => setError('无法取消登录，请关闭浏览器授权页后重试'))
   }
   const submit = (closeAfter = true) => {
     if (moduleDirty) { setError('请先保存或清空本页尚未保存的凭据。'); return }
-    const field = firstInvalidBudgetField(config.runBudget)
+    const field = firstInvalidBudgetField(config)
     if (field) {
       setError(''); setNotice(''); setPage('budget'); setBudgetFocus({ field })
       return

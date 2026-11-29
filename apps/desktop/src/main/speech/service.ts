@@ -25,6 +25,7 @@ type SynthesisRequest = { config: SpeechServiceConfig; cast: ReturnType<typeof s
 
 export class SpeechService {
   private readonly jobs = new Map<string, JobOwner>()
+  private readonly manualDirections = new Map<string, { sessionId: string; controller: AbortController }>()
   private readonly queue: (JobOwner & { request: SynthesisRequest; controller: AbortController })[] = []
   private current: { id: string; controller: AbortController } | undefined
   private running: Promise<void> | undefined
@@ -49,24 +50,32 @@ export class SpeechService {
       .filter((entry) => entry.sessionId === sessionId && messages.has(entry.job.messageId)).map(({ job }) => job) }
   }
 
-  preview(target: SpeechTarget) {
+  async preview(target: SpeechTarget) {
     const owner = this.checkedTarget(target)
     const cast = directorCast(this.cast(owner)) ?? []
-    try { return { cast, text: extractDialogue(this.displayText(owner), owner.message.author === 'model') } }
+    try { return { cast, text: extractDialogue(await this.displayText(owner, this.chat.configs.global()), owner.message.author === 'model') } }
     catch (error) { return { cast, text: '', issue: error instanceof Error ? error.message : '无法提取台词。' } }
   }
 
-  async direct(target: SpeechTarget, text: string, modelProfileId?: string): Promise<SpeechDirectionResult> {
+  async direct(target: SpeechTarget, text: string, requestId: string, modelProfileId?: string): Promise<SpeechDirectionResult> {
     const owner = this.checkedTarget(target)
-    const { session, global, material } = this.directionInput(owner, this.chat.configs.global(), this.displayText(owner))
-    return this.director(session, global, { ...material, cast: directorCast(this.cast(owner)) }, text, this.directionSignal(this.stopping.signal), modelProfileId)
+    const global = this.chat.configs.global()
+    if (this.manualDirections.has(requestId)) throw new Error('此表演指导请求已在进行。')
+    const controller = new AbortController()
+    this.manualDirections.set(requestId, { sessionId: owner.session.id, controller })
+    try {
+      const displayed = await this.displayText(owner, global)
+      const { session, material } = this.directionInput(owner, global, displayed)
+      return await this.director(session, global, { ...material, cast: directorCast(this.cast(owner)) }, text,
+        AbortSignal.any([controller.signal, this.stopping.signal]), modelProfileId)
+    } finally { this.manualDirections.delete(requestId) }
   }
 
   generate(target: SpeechTarget, text: string, options: SpeechGenerateOptions): void {
     this.enqueue(this.checkedTarget(target), text, options)
   }
 
-  afterReply(sessionId: string, runId: string): void {
+  async afterReply(sessionId: string, runId: string): Promise<void> {
     const session = this.chat.session(sessionId), mode = session.settings.speech
     if (!mode) return
     const global = this.chat.configs.global()
@@ -77,7 +86,8 @@ export class SpeechService {
     if (activeSpeech(entity, session)?.instanceId !== mode.instanceId) return
     const owner = { session, entity, message }
     try {
-      const displayed = this.displayText(owner), modelReply = message.author === 'model'
+      const displayed = await this.displayText(owner, global), modelReply = message.author === 'model'
+      if (this.stopping.signal.aborted || !this.chat.session(session.id).messages.some(({ id, runId: selectedRun }) => id === message.id && selectedRun === runId)) return
       const text = extractDialogue(displayed, modelReply)
       if (text) this.enqueue(owner, text, { automatic: true, autoPlay: mode.mode === 'play',
         direction: mode.direct ? this.directionInput(owner, global, displayed) : undefined })
@@ -88,6 +98,8 @@ export class SpeechService {
   }
 
   cancel(sessionId: string, id: string): void {
+    const direction = this.manualDirections.get(id)
+    if (direction?.sessionId === sessionId) { direction.controller.abort(); return }
     if (this.jobs.get(id)?.sessionId !== sessionId) return
     if (this.current?.id === id) this.current.controller.abort()
     const index = this.queue.findIndex(({ job }) => job.id === id)
@@ -125,14 +137,14 @@ export class SpeechService {
     return { session, entity, message }
   }
 
-  private displayText({ session, entity, message }: Target): string {
+  private async displayText({ session, entity, message }: Target, global: GlobalConfiguration): Promise<string> {
     let text = message.text
     if (message.author === 'model') {
       const available = { ...entity, instances: entity.instances.filter((instance) => !this.registry.configurationIssue(instance)) }
       const rules = resolveRegexRules(available, session, this.registry).filter((rule) => rule.enabled && rule.target !== 'context')
       if (rules.length) {
         const depth = session.messages.length - session.messages.indexOf(message) - 1
-        const [result] = processRegex({ scope: 'display', rules, items: [{ id: message.id, text, depth }] })
+        const [result] = await processRegex({ scope: 'display', rules, items: [{ id: message.id, text, depth }] }, global.operationTimeouts?.regex)
         if (result.error) throw new Error(`无法从显示正文提取台词：${result.error}`)
         text = result.text
       }
@@ -196,10 +208,6 @@ export class SpeechService {
     this.changed({ sessionId: item.sessionId })
   }
 
-  private directionSignal(signal: AbortSignal): AbortSignal {
-    return AbortSignal.any([signal, AbortSignal.timeout(60_000)])
-  }
-
   private async pump(): Promise<void> {
     while (this.queue.length) {
       const { job, controller, request } = this.queue.shift()!
@@ -215,7 +223,7 @@ export class SpeechService {
           item.job = { ...job, phase: 'directing' }
           this.changed({ sessionId })
           const cast = directorCast(request.cast)
-          const result = await this.director(session, global, { ...material, cast }, text, this.directionSignal(signal))
+          const result = await this.director(session, global, { ...material, cast }, text, signal)
           signal.throwIfAborted()
           if (result.ok) {
             text = result.text; speakerIds = result.speakerIds; directionFailure = result.warning

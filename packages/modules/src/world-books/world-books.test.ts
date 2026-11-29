@@ -42,74 +42,74 @@ describe('酒馆独立世界书', () => {
     expect(importSillyTavernWorldBook('灰港.json', fixture).id).not.toBe(book.id)
   })
 
-  it('世界书导入与上下文共用宏解析，只有已激活条目才读写变量', () => {
+  it('世界书导入与上下文共用宏解析，只有已激活条目才读写变量', async () => {
     const imported = importSillyTavernWorldBook('宏.json', JSON.stringify({ entries: { '0': { constant: true, content: '{{setvar::location::灰港}}{{getvar::location}} {{roll 1}}', position: 0 } } }))
     expect(imported.entries[0].template).toBe(true)
     expect(imported.entries[0].importInfo?.pending).toBe(false)
     const { book, entity, session, registry } = setup()
     book.entries = imported.entries
-    const compiled = compileContext(entity, session, registry)
+    const compiled = await compileContext(entity, session, registry)
     expect(compiled.messages[0].content).toContain('灰港 1')
     expect(compiled.macroVariables).toEqual({ location: '灰港' })
     expect(session.context.macroVariables).toBeUndefined()
     book.entries[0].enabled = false
-    expect(compileContext(entity, session, registry).macroVariables).toEqual({})
+    expect((await compileContext(entity, session, registry)).macroVariables).toEqual({})
   })
 
-  it('只扫描有效普通消息，按角色前后注入，替换目标及已移除的普通消息不触发', () => {
+  it('只扫描有效普通消息，按角色前后注入，替换目标及已移除的普通消息不触发', async () => {
     const { book, entity, session, registry } = setup()
     appendMessage(session, '灯塔', 'user', 'user', null)
     const match = appendMessage(session, '我们去 greyhaven。', 'assistant', 'model', null)
-    const trial = compileContext(entity, session, registry)
+    const trial = await compileContext(entity, session, registry)
     expect(trial.messages[0].content).toBe('港务记录写着：旧水闸从午夜关闭到黎明。\n\n角色名称：林\n\n这片大陆使用潮历。\n\n北境终年有雪。')
     const entry = trial.items.find((item) => item.reference?.bookId === book.id && item.label.endsWith('港口档案'))!
     expect(entry.reference?.activation).toEqual({ messageId: match.id, keyword: 'Greyhaven' })
     expect(trial.items.filter((item) => item.excluded).map((item) => item.excluded)).toEqual(expect.arrayContaining(['unsupported', 'source-disabled', 'condition-unmet']))
-    expect(compileContext(entity, session, registry, { kind: 'replace', messageId: match.id }).messages[0].content).not.toContain('港务记录')
+    expect((await compileContext(entity, session, registry, { kind: 'replace', messageId: match.id })).messages[0].content).not.toContain('港务记录')
     session.context.entries.find((item) => item.source.kind === 'message' && item.source.messageId === match.id)!.enabled = false
-    expect(compileContext(entity, session, registry).messages[0].content).not.toContain('港务记录')
+    expect((await compileContext(entity, session, registry)).messages[0].content).not.toContain('港务记录')
   })
 
   it.each([
     ['and-any', 'Greyhaven 灯塔', true], ['and-all', 'Greyhaven 灯塔', false], ['not-any', 'Greyhaven 雨棚', true], ['not-all', 'Greyhaven 灯塔', true],
     ['and-any', 'XGreyhaven 灯塔', false], ['not-all', 'Greyhaven 灯塔 旧码头', false], ['and-any', 'greyhaven 灯塔', false],
-  ] as const)('支持 %s 和整词、大小写判断（%s）', (logic, message, matched) => {
+  ] as const)('支持 %s 和整词、大小写判断（%s）', async (logic, message, matched) => {
     const { book, entity, session, registry } = setup()
     book.entries[0] = { ...book.entries[0], logic, keys: ['Greyhaven'], secondaryKeys: ['灯塔', '旧码头'], caseSensitive: true, wholeWords: true }
     appendMessage(session, message, 'user', 'user', null)
-    expect(compileContext(entity, session, registry).messages[0].content.includes('港务记录')).toBe(matched)
+    expect((await compileContext(entity, session, registry)).messages[0].content.includes('港务记录')).toBe(matched)
   })
 
-  it('切书保留当前会话覆盖，未覆盖字段仍跟随书库，停用模块隔离选择', () => {
+  it('切书保留当前会话覆盖，未覆盖字段仍跟随书库，停用模块隔离选择', async () => {
     const { book, other, entity, instance, session, registry } = setup()
-    const first = compileContext(entity, session, registry)
+    const first = await compileContext(entity, session, registry)
     const reference = first.items.find((item) => item.label.endsWith('潮历'))!
-    updateContext(session, entity, registry, { type: 'entry.save', sessionId: session.id, version: session.version, entryId: reference.entryId, override: '本会话改用星历。', enabled: true, mode: { kind: 'system' } }, () => {})
+    await updateContext(session, entity, registry, { type: 'entry.save', sessionId: session.id, version: session.version, entryId: reference.entryId, override: '本会话改用星历。', enabled: true, mode: { kind: 'system' } }, () => {})
     session.context.resourceSelections = { [instance.instanceId]: [other.id] }
-    expect(compileContext(entity, session, registry).messages[0].content).not.toContain('星历')
+    expect((await compileContext(entity, session, registry)).messages[0].content).not.toContain('星历')
     session.context.resourceSelections[instance.instanceId] = [book.id]
     book.entries[1].position = 'depth-assistant'
     book.entries[1].depth = 1
     appendMessage(session, '下一步', 'user', 'user', null)
-    expect(compileContext(entity, session, registry).messages).toEqual([
+    expect((await compileContext(entity, session, registry)).messages).toEqual([
       { role: 'system', content: '角色名称：林' }, { role: 'assistant', content: '本会话改用星历。' }, { role: 'user', content: '下一步' },
     ])
     instance.enabled = false
-    expect(compileContext(entity, session, registry).messages).toHaveLength(2)
+    expect((await compileContext(entity, session, registry)).messages).toHaveLength(2)
     instance.enabled = true
-    expect(compileContext(entity, session, registry).items.find((item) => item.label.endsWith('潮历'))?.entryId).toBe(reference.entryId)
+    expect((await compileContext(entity, session, registry)).items.find((item) => item.label.endsWith('潮历'))?.entryId).toBe(reference.entryId)
     session.context.resourceSelections[instance.instanceId] = []
-    expect(compileContext(entity, session, registry).items.some((item) => item.reference)).toBe(false)
+    expect((await compileContext(entity, session, registry)).items.some((item) => item.reference)).toBe(false)
   })
 
-  it('扫描深度为零时不匹配，书内正文也不递归触发', () => {
+  it('扫描深度为零时不匹配，书内正文也不递归触发', async () => {
     const { book, entity, session, registry } = setup()
     book.entries.push({ ...defaultWorldBookEntry, id: randomUUID(), constant: true, content: '灯塔 灰港' })
     book.entries[0].scanDepth = 0
     appendMessage(session, '灯塔 灰港', 'user', 'user', null)
-    expect(compileContext(entity, session, registry).items.find((item) => item.label.endsWith('港口档案'))?.excluded).toBe('condition-unmet')
+    expect((await compileContext(entity, session, registry)).items.find((item) => item.label.endsWith('港口档案'))?.excluded).toBe('condition-unmet')
     book.entries[0].scanDepth = 2
     session.messages[0].text = '已经出发'
-    expect(compileContext(entity, session, registry).items.find((item) => item.label.endsWith('港口档案'))?.excluded).toBe('condition-unmet')
+    expect((await compileContext(entity, session, registry)).items.find((item) => item.label.endsWith('港口档案'))?.excluded).toBe('condition-unmet')
   })
 })

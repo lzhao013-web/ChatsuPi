@@ -4,6 +4,7 @@ import { Ellipsis, Plus, Search, Trash2 } from 'lucide-react'
 import { renderTemplate, templateReferences } from '@chatsupi/core/templates'
 import type { WorldBook } from '@chatsupi/core/world-books'
 import type { ModuleDescriptor } from '@chatsupi/core/preset-contracts'
+import type { GlobalConfiguration } from '@chatsupi/core/configuration'
 import { Button } from '../components/ui/button'
 import { assemblyBindings, ModuleForm, ModuleItemForm, type ModuleFieldPreview } from './ModuleForms'
 import { templateFields } from './module-template-fields'
@@ -76,17 +77,18 @@ export function ModuleAssembly<T extends ModuleEntryItem>({
   selectedId,
   select,
   openCatalog,
-  mode = 'preset', books, manageBooks, manageVoices, installedIds,
+  mode = 'preset', books, manageBooks, manageVoices, manageStatusPanels, installedIds, global,
 }: {
   items: T[]
   identity: (item: T) => string
   modules: ModuleDescriptor[]
+  global: GlobalConfiguration
   persona?: { name: string }
   change: (items: T[]) => void
   selectedId: string | null
   select: (id: string | null) => void
   openCatalog: (trigger: HTMLButtonElement) => void
-  installedIds?: string[]; mode?: 'preset' | 'entity'; books?: WorldBook[]; manageBooks?: () => void; manageVoices?: () => void
+  installedIds?: string[]; mode?: 'preset' | 'entity'; books?: WorldBook[]; manageBooks?: () => void; manageVoices?: () => void; manageStatusPanels?: () => void
 }) {
   const [ordering, setOrdering] = useState(false)
   const [filter, setFilter] = useState('')
@@ -185,7 +187,7 @@ export function ModuleAssembly<T extends ModuleEntryItem>({
           </div>
         </div>
         <ModuleItemForm item={selected.item} change={update}>
-          {selected.compatible ? <ModuleForm installed={installedIds?.includes(selected.id)} descriptor={selected.compatible} config={selected.item.config} change={(config) => update({ config })} bindings={bindings} enabled={selected.item.enabled} fieldPreviews={selected.previews} mode={mode} books={books} manageBooks={manageBooks} manageVoices={manageVoices} /> : <>
+          {selected.compatible ? <ModuleForm global={global} installed={installedIds?.includes(selected.id)} descriptor={selected.compatible} config={selected.item.config} change={(config) => update({ config })} bindings={bindings} enabled={selected.item.enabled} fieldPreviews={selected.previews} mode={mode} books={books} manageBooks={manageBooks} manageVoices={manageVoices} manageStatusPanels={manageStatusPanels} /> : <>
             <p className="error-box mt-3">{incompatibleModuleMessage(selected.descriptor)}</p><pre>{JSON.stringify(selected.item.config, null, 2)}</pre>
           </>}
         </ModuleItemForm>

@@ -6,16 +6,17 @@
 
 | 层级 | 类型与入口 | 内容 | 唯一存储 |
 | --- | --- | --- | --- |
-| 全局 | GlobalConfiguration，global.save | 全局连接、模型配置、多份用户人设、应用背景、世界书库、语音服务、聊天偏好、实验性模块显示偏好、默认选择、全局修订版本 | config/global/config.json |
+| 全局 | GlobalConfiguration，global.save | 全局连接、模型配置、多份用户人设、应用背景、世界书库、状态栏库、语音服务、聊天偏好、实验性模块显示偏好、默认选择、全局修订版本 | config/global/config.json |
 | 全局预设 | GlobalPreset、ModuleTemplate，preset.* | 创建实体时使用的模块组合，不参与运行时继承 | config/global/presets.json |
 | 模块目录 | ModuleDescriptor | 可信模块元数据与表单描述，不是用户配置副本 | 模块定义，启动时注册 |
 | 全局凭据 | connection.key、connection.chatgpt、search.key | 模型连接 Key、ChatGPT 登录凭据、Tavily/Exa Key | data/credentials/vault.sqlite，safeStorage 加密 |
 | 实体 | Entity、ModuleInstance，entity.save | 显示名、头像等外观引用、回复展示默认值、模块实例、默认开关、实体模块配置 | config/entities/<id>.json |
 | 会话 | SessionSettings，session.settings | modelProfileId、userPersonaId、workspaceDirectory、thinkingLevels、可选的 replyDisplayMode 与 speech | conversations.sqlite 的 sessions.settings_json |
-| 会话上下文 | SessionContext | 纳入集合、工具开关、世界书选择、贡献覆盖、名称覆盖、注入与位置等 | sessions.context_json |
+| 会话上下文 | SessionContext | 纳入集合、工具开关、世界书选择、贡献覆盖、名称覆盖、状态栏手动修正、注入与位置等 | sessions.context_json |
 | 会话消息 | ChatMessage | 可编辑消息与初始化来源 | sessions.messages_json |
 | 角色语音 | SpeechReference、SpeechClip | 参考录音、按回复版本保存的音频及朗读台词 | speech_references、speech_clips |
 | 动态记忆 | 记忆本实例、会话或实体作用域 | 可编辑明文条目、整本修订号 | memory_books、memory_entries |
+| 状态栏结算 | 状态面板实例与字段组 | 按回复版本保存的起始值、结果和结算终态 | status_turns |
 | 会话授权与工具历史 | ToolGrant、ToolGroup | 范围授权、调用组参与状态与位置 | tool_grants、tool_groups |
 | 运行 | RunRecord、RunStep、ToolCallRecord | 冻结输入、逐次请求、步骤正文与公开思考、接口用量、工具调用与终态 | chat_runs、request_snapshots、run_steps、tool_calls |
 
@@ -32,7 +33,7 @@
 “全局设置”使用分组导航：
 
 - **应用**：模型配置、聊天、运行预算、外观、本地数据、实验性。
-- **模块**：世界书库、语音合成、用户人设、网络工具、绘图预设。只有声明全局设置的模块才显示入口，不依赖当前实体是否装配该模块。
+- **模块**：世界书库、语音合成、用户人设、网络工具、绘图预设、状态栏库。只有声明全局设置的模块才显示入口，不依赖当前实体是否装配该模块。
 
 用户人设页管理人设库和新会话默认人设，左侧选择人设，右侧编辑称呼与背景。网络工具页独立保存 Tavily、Exa 凭据。搜索后端和能力开关仍属于实体的 Web 工具模块，关系说明仍属于实体的用户人设模块。会话继续选择模型、人设和工作目录。
 
@@ -81,7 +82,7 @@
 
 会话只能选择全局模型配置，不提供自定义接口、Key、最大输出或 Temperature；思考强度遵循“模型设默认，会话按模型可选覆盖”规则，未覆盖时跟随该模型默认，切换模型不串用其他模型的覆盖；若后续修改了某模型的协议或参数导致该模型已有覆盖不再受支持，仍保留原设置并在输入区提示修正或恢复默认，不静默删改。新会话默认选择只在创建时使用，修改默认值不会切换已有会话。修改某个已引用模型配置影响后续运行，当前运行和旧快照不变。
 
-模型列表通过只读的 `ChatApi.connectionModels(connectionId)` 获取，不修改模型配置。主进程只使用已保存的连接和该连接的凭据。Anthropic 查询官方 `/v1/models`，OpenAI 兼容接口在已配置的地址下查询 `/models`。Google Gemini 使用 Google AI Studio API Key 查询官方 `/v1beta/models`，只列出声明支持 `generateContent` 的模型。界面使用去掉 `models/` 前缀的模型 ID。Anthropic 与 Gemini 模型列表均读取后续页。OpenCode Go、Vertex AI 和 ChatGPT 订阅的「查看内置模型」读取本地 Pi 目录，不联网或使用凭据，也不验证项目或账户的权限。请求不跟随重定向，无鉴权连接不发送 Authorization。列表请求有 20 秒总时限和单页 2 MiB 响应限制，错误不透传服务响应正文。获取列表只在用户点击时发生，不自动导入参数或覆盖现有配置。
+模型列表通过只读的 `ChatApi.connectionModels(connectionId)` 获取，不修改模型配置。主进程只使用已保存的连接和该连接的凭据。Anthropic 查询官方 `/v1/models`，OpenAI 兼容接口在已配置的地址下查询 `/models`。Google Gemini 使用 Google AI Studio API Key 查询官方 `/v1beta/models`，只列出声明支持 `generateContent` 的模型。界面使用去掉 `models/` 前缀的模型 ID。Anthropic 与 Gemini 模型列表均读取后续页。OpenCode Go、Vertex AI 和 ChatGPT 订阅的「查看内置模型」读取本地 Pi 目录，不联网或使用凭据，也不验证项目或账户的权限。请求不跟随重定向，无鉴权连接不发送 Authorization。列表请求默认不限时，可在运行预算设置总超时。单页仍有 2 MiB 响应限制，错误不透传服务响应正文。获取列表只在用户点击时发生，不自动导入参数或覆盖现有配置。
 
 连接 ID 是凭据归属依据。已有连接的服务类型与地址不能原地改写，需要新建连接，避免将旧 Key 发给新地址。OpenAI 兼容连接可以显式切换鉴权方式，无鉴权请求不读取 Key。Vertex AI 的鉴权方式和项目在连接保存后固定。ADC 连接的区域可修改，用于下一次运行，不改写历史请求。Express 不配置区域。ADC 由 Google SDK 在请求时解析，不写入应用的凭据库。请求代理可在已有连接上修改，从下一次运行或获取模型列表时生效。不代理 ADC 令牌请求，也不改变工具的网络设置。点击连接标题旁的「删除连接」，可一次移除该连接、其下的全部模型配置和对应的快捷列表项。其他连接下须至少保留一个模型。若待删除的模型用于新会话默认值或绘图预设的画面描述，先在确认框中选择替代模型，再保存全局设置。
 
@@ -169,7 +170,7 @@ ConfigFiles 是文件边界，ChatStore 是会话事务边界。配置变更在�
 
 配置优先通过界面管理。手工修改已有文件应关闭应用、保留 ID 和结构并更新 revision。没有文件监视或任意配置文件导入功能，新增实体不能仅靠在 entities 目录放一个 JSON 文件。
 
-数据库当前版本为 18，支持从版本 1 至 17 按顺序迁移。版本 7 引入配置分层。下面的分层迁移适用于版本 1 至 6：
+数据库当前版本为 20，支持从版本 1 至 19 按顺序迁移。版本 7 引入配置分层。下面的分层迁移适用于版本 1 至 6：
 
 1. 关闭旧程序。仅当新聊天库不存在时，通过 SQLite backup 复制旧库，保留旧库不删除。
 2. 目标配置已存在而新聊天库缺失时拒绝自动覆盖，要求用户一起迁移配置和数据。
@@ -197,6 +198,10 @@ ConfigFiles 是文件边界，ChatStore 是会话事务边界。配置变更在�
 版本 17 为 `speech_clips` 增加表演指导失败后使用原台词的标记。已有音频不改写。会话可开启自动拟写，旧配置保持关闭。
 
 版本 18 为 `speech_clips` 增加 `direction_failure_json`，保存自动表演指导失败的阶段、原因和模型回复原文。旧音频没有可回填的失败详情。
+
+版本 19 增加 `status_turns`，按回复版本保存状态结算。
+
+版本 20 将有效的内嵌状态面板迁到全局 `statusPanels`，实体和预设只保存样式 ID。字段定义按组复用，手动修正和结算按原实例与新字段组关联。迁移不改写消息和历史请求。使用方式见[状态面板](guides/status-panel.md)。
 
 备份时需关闭程序并同时保留 config、data 及凭据所需的 state/electron。SQLite 开启 WAL，运行时只拷贝主 sqlite 文件不是可靠备份。加密凭据可能绑定系统用户与平台，不承诺跨机器直接解密，跨平台迁移可能需要重新输入 Key。
 

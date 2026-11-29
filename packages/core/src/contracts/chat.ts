@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { imageLibrarySchema, type ImageLibrary } from './illustration'
 import { memoryEntrySchema, memoryKey, type MemoryBookView } from './memory'
+import { statusChangesSchema, type StatusDesignRequest, type StatusDesignCharacter, type StatusPanel, type StatusPanelView, type StatusValues } from './status-panel'
 import type { RegexRequest, RegexResult, RuntimeRegexRule } from './regex'
 import { entityAppearanceSchema, type EntityAppearance } from './appearance'
 import { presetContentSchema, presetIdSchema, type GlobalPreset, type ModuleDescriptor, type PresetImportPreview, type PresetImportOptions } from './presets'
@@ -68,6 +69,7 @@ export interface SessionContext {
   entries: ContextEntry[]; instanceStates: Record<string, boolean>
   includedInstances: string[]; disabledTools: string[]
   readOnlyMemory?: string[]
+  statusEdits?: Record<string, Record<string, StatusValues>>
   variableOverrides: Record<string, Partial<Record<VariableName, string>>>
   macroVariables?: Record<string, string>
   resourceSelections?: Record<string, string[]>
@@ -138,11 +140,12 @@ export interface RequestSnapshot { sequence: number; payloadJson: string; source
 export interface RunRecord extends RunSummary {
   inputJson: string; requests: RequestSnapshot[]
 }
-export interface RunProgress { text: string; thinking: string; phase: 'waiting' | 'thinking' | 'output' | 'tools'; sequence: number }
+export interface RunProgress { text: string; thinking: string; phase: 'waiting' | 'thinking' | 'output' | 'tools' | 'settling'; sequence: number }
 export interface ActiveRun extends RunOperation, RunProgress { sessionId: string; runId: string; replyId: string; userMessageId: string | null; worldBooks: WorldBookActivity[]; regexRules: RuntimeRegexRule[] }
 export interface ChatState {
   illustrations?: import('./illustration').Illustration[]
   memoryBooks: MemoryBookView[]
+  statusPanel?: StatusPanelView | null
   entities: Entity[]; pinnedEntityIds: string[]; sessions: SessionSummary[]; session: Session | null; runs: RunRecord[]
   global: GlobalConfiguration; sessionModel: ModelSettings | null; hasCredential: boolean
   connectionCredentials: Record<string, boolean>
@@ -225,6 +228,9 @@ export const chatCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('memory.save'), ...sessionTarget, instanceId: id, revision: version, entry: memoryEntrySchema, create: z.boolean() }).strict(),
   z.object({ type: z.literal('memory.delete'), ...sessionTarget, instanceId: id, revision: version, key: memoryKey }).strict(),
   z.object({ type: z.literal('memory.read-only'), ...sessionTarget, instanceId: id, readOnly: z.boolean() }).strict(),
+  z.object({ type: z.literal('status.edit'), ...sessionTarget, instanceId: id, groupId: id, changes: statusChangesSchema }).strict(),
+  z.object({ type: z.literal('status.retry'), ...sessionTarget, runId: id }).strict(),
+  z.object({ type: z.literal('status.skip'), ...sessionTarget, runId: id }).strict(),
   ...runCommands,
   z.object({ type: z.literal('stop'), sessionId: id, runId: id }).strict(),
   z.object({ type: z.literal('tool.approve'), sessionId: id, runId: id, callId: z.string().min(1).max(256), allow: z.boolean(), textEdits: z.record(z.string().max(120), z.string().max(100_000)).optional(), remember: z.union([z.boolean(), z.literal('session')]) }).strict(),
@@ -244,6 +250,7 @@ export type ChatEvent = ({ type: 'progress'; sessionId: string; runId: string } 
   | { type: 'tools'; sessionId: string; runId: string }
   | { type: 'tool.approval'; sessionId: string; runId: string; callId: string; pending: boolean }
   | { type: 'memory.notice'; sessionId: string; message: string }
+  | { type: 'status.changed'; sessionId: string }
   | { type: 'session.title' | 'session.open'; sessionId: string }
   | { type: 'context.tokens' }
 export type StorageDirectory = 'config' | 'data' | 'state' | 'cache' | 'legacy'
@@ -259,7 +266,11 @@ export interface ChatApi {
   storageUsage: () => Promise<StorageUsage>
   openStorageDirectory: (directory: StorageDirectory) => Promise<void>
   clearStorageCache: (kind: CacheKind) => Promise<void>
+  statusDesignCharacters: () => Promise<StatusDesignCharacter[]>
+  designStatusPanel: (jobId: string, request: StatusDesignRequest) => Promise<StatusPanel>
+  cancelStatusDesign: (jobId: string) => Promise<void>
   processRegex: (request: RegexRequest) => Promise<RegexResult[]>
+  stopRegexProcessing: () => Promise<void>
   importWorldBook: (name: string, bytes: ArrayBuffer) => Promise<WorldBook>
   importPreset: (name: string, bytes: ArrayBuffer, options?: PresetImportOptions) => Promise<PresetImportPreview>
   load: (sessionId: string | null) => Promise<ChatState>

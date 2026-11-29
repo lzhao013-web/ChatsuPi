@@ -1,7 +1,7 @@
 import { sessionTitleSchema, type ChatEvent, type Session } from '../contracts/chat'
 import { resolveSessionSettings } from '../contracts/configuration'
 import type { ModelSettings } from '../contracts/model'
-import { executeOnce } from '../pi/execute'
+import { executeOnce, formatRunLimit } from '../pi/execute'
 import { resolveThinkingCapability } from '../pi/models'
 import type { ChatStore } from '../storage/chat-store'
 import type { PrepareModel } from './runs'
@@ -72,7 +72,9 @@ export class SessionTitles {
     const excerpt = titleExcerpt(session)
     if (!excerpt.length) throw new TitleGenerationError('没有可用于生成标题的对话正文。')
     const entity = this.store.entity(session.entityId)
-    const prepared = this.prepareTitleModel(session)
+    const global = this.store.configs.global()
+    const prepared = this.prepareTitleModel(session, global)
+    const timeout = global.operationTimeouts?.sessionTitle
     const id = session.id
     this.cancel(id)
     const controller = new AbortController()
@@ -83,9 +85,11 @@ export class SessionTitles {
       const result = await executeOnce({
         ...prepared,
         messages: [{ role: 'system', content: titleInstruction(entity.name), timestamp }, { role: 'user', content: JSON.stringify(excerpt), timestamp }],
-        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]), onText: () => {},
+        signal: controller.signal, onText: () => {},
+        budget: { milliseconds: timeout, requestMilliseconds: global.runBudget?.requestMilliseconds },
       })
       if (controller.signal.aborted) return
+      if (result.status === 'failed' && result.error === 'limit') throw new TitleGenerationError(formatRunLimit(result.limit))
       const title = result.status === 'succeeded' && sessionTitleSchema.safeParse(result.text)
       if (!title || !title.success) throw new TitleGenerationError('未能生成有效的会话标题，原有标题未更改。')
       this.store.renameSession(id, title.data)
@@ -97,9 +101,9 @@ export class SessionTitles {
     }
   }
 
-  private prepareTitleModel(session: Session): ReturnType<PrepareModel> {
+  private prepareTitleModel(session: Session, global: ReturnType<ChatStore['configs']['global']>): ReturnType<PrepareModel> {
     try {
-      const { model, connection } = resolveSessionSettings(this.store.configs.global(), session.settings)
+      const { model, connection } = resolveSessionSettings(global, session.settings)
       const adjusted = titleModelSettings(model)
       const prepared = this.prepare(adjusted, connection, session.id)
       return { ...prepared, options: { ...prepared.options, maxTokens: adjusted.maxTokens ?? undefined } }

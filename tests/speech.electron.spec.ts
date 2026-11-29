@@ -28,6 +28,7 @@ test('角色语音导入参考音频，手动检查台词，自动生成和播�
   let reply = '她强忍笑意，说：【去车站。】 `“不读代码”`', failSpeech = false
   let direction = JSON.stringify([{ line: 1, before: '在车站见。', tag: '[带着笑意]' }])
   let directionStop: 'stop' | 'length' = 'stop'
+  let hangDirection = false, hungDirectionFinished = false
   type ModelRequest = { model: string; messages: { role: string; content: string }[]; tools?: unknown[] }
   const directionCalls: ModelRequest[] = [], chatModels: string[] = []
   const server = createServer(async (req, res) => {
@@ -45,6 +46,10 @@ test('角色语音导入参考音频，手动检查台词，自动生成和播�
       const isDirection = request.messages[0]?.content?.includes('你是配音导演')
       if (isDirection) directionCalls.push(request)
       else chatModels.push(request.model)
+      if (isDirection && hangDirection) {
+        res.once('close', () => { hungDirectionFinished = true })
+        return
+      }
       const delta = { role: 'assistant', content: isDirection ? direction : reply }
       res.writeHead(200, { 'content-type': 'text/event-stream' })
         .end(`data: ${JSON.stringify({ id: 'voice-chat', choices: [{ index: 0, delta, finish_reason: isDirection ? directionStop : 'stop' }] })}\n\ndata: [DONE]\n\n`)
@@ -126,6 +131,11 @@ test('角色语音导入参考音频，手动检查台词，自动生成和播�
       await card.getByRole('button', { name, exact: true }).click()
       return page.getByRole('dialog', { name: '生成语音', exact: true })
     }
+    await app.evaluate(() => {
+      // 模拟旧的 60 秒限额已经到期，不影响测试里的其他等待。
+      const timeout = AbortSignal.timeout.bind(AbortSignal)
+      AbortSignal.timeout = (ms) => ms === 60_000 ? AbortSignal.abort(new DOMException('达到旧拟写时限', 'TimeoutError')) : timeout(ms)
+    })
     let dialog = await manual(card, '生成语音')
     const script = dialog.getByLabel('待朗读的台词')
     await expect(script).toHaveValue('去车站。')
@@ -370,7 +380,14 @@ test('角色语音导入参考音频，手动检查台词，自动生成和播�
     expect(spoken[11].options!.text_chunk_size).toBeLessThan(passages.join('\n').length)
     dialog = await manual(restored, '重新生成语音')
     await expect(continuation()).not.toBeChecked()
+    hangDirection = true
+    const lastDirectionCount = directionCalls.length
+    await dialog.getByRole('button', { name: '拟写表演指导', exact: true }).click()
+    await expect.poll(() => directionCalls.length).toBe(lastDirectionCount + 1)
     await dialog.getByRole('button', { name: '取消', exact: true }).click()
+    await expect(dialog).toHaveCount(0)
+    await expect.poll(() => hungDirectionFinished).toBe(true)
+    expect(spoken).toHaveLength(14)
     const originalLibrary = (await load()).global
     await expect(command({ type: 'global.save', config: { ...originalLibrary, voiceLibrary: [mainVoice] } })).rejects.toThrow('实体「配音角色」 · 路人')
     await openEntitySettings(page, '配音角色')

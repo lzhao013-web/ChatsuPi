@@ -6,7 +6,7 @@ import { projectReferences } from './references'
 
 export type ContextCommand = Extract<ChatCommand, { type: 'entry.save' | 'entry.state' | 'entry.reset' | 'entry.move' | 'custom.create' | 'custom.save' | 'custom.delete' }>
 
-export function updateContext(session: Session, entity: Entity, registry: ModuleRegistry, command: ContextCommand, assertMessageEditable: (messageId: string) => void): void {
+export async function updateContext(session: Session, entity: Entity, registry: ModuleRegistry, command: ContextCommand, assertMessageEditable: (messageId: string) => void, regexMilliseconds?: number): Promise<void> {
   if (command.type === 'custom.create') {
     session.context.entries.push({
       id: randomUUID(), source: { kind: 'custom' }, name: command.name, text: command.text, enabled: command.enabled,
@@ -65,8 +65,9 @@ export function updateContext(session: Session, entity: Entity, registry: Module
       let peers: ContextEntry[]
       if (entry.mode.kind === 'system') peers = projected.entries.filter((item) => item.mode.kind === 'system' && !projected.declarations.has(item.id))
       else {
-        const { items } = resolveContext(entity, session, registry)
+        const { items } = await resolveContext(entity, session, registry, undefined, undefined, regexMilliseconds)
         const position = items.find((item) => item.entryId === entry.id)!.position
+        if (items.some((item) => item.issue && item.source.kind === 'message')) throw new Error('无法计算消息位置，请检查参与上下文的消息。')
         if (!position) throw new Error('请先修正失效的位置，再调整同位置顺序')
         const peerIds = new Set(items.filter((item) => !item.reference && item.position?.boundary === position.boundary).map((item) => item.entryId))
         peers = session.context.entries.filter((item) => peerIds.has(item.id))

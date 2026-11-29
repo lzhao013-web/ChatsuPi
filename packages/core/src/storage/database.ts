@@ -7,6 +7,7 @@ import { migrateEntityPinning } from './migrate-entity-pinning'
 import { illustrationTables } from './illustrations'
 import { speechTables } from './speech'
 import { migrateMemory } from './memory-store'
+import { statusTables } from './status-store'
 
 const migrations = [
   `CREATE TABLE probe_config (id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT NOT NULL);
@@ -52,6 +53,9 @@ const migrations = [
   speechTables,
   `ALTER TABLE speech_clips ADD COLUMN direction_fallback INTEGER NOT NULL DEFAULT 0;`,
   `ALTER TABLE speech_clips ADD COLUMN direction_failure_json TEXT;`,
+  statusTables,
+  // v20 的状态栏库归属迁移需要已发布的实体和预设配置。
+  '',
 ]
 
 export function openDatabase(filename: string): Database.Database {

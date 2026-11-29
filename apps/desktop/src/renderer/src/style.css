@@ -568,7 +568,7 @@ button:disabled { cursor: default; opacity: .45; }
     border-radius: 20px;
 
     .message-text,
-    > .thinking-panel:has(> .thinking-text:not([hidden])) {
+    > .reading-disclosure:has(> .thinking-text:not([hidden])) {
       width: fit-content;
       max-width: 100%;
     }
@@ -576,7 +576,7 @@ button:disabled { cursor: default; opacity: .45; }
     :is(.thinking-text, .tool-details) { color: var(--foreground); }
 
     .message-text:not(.activity-content *),
-    > .thinking-panel:has(> .thinking-text:not([hidden])),
+    > .reading-disclosure:has(> .thinking-text:not([hidden])),
     > .reply-activity > .activity-content:not([hidden]),
     > .tool-call:has(> .tool-disclosure[open]) {
       position: relative;
@@ -636,7 +636,7 @@ button:disabled { cursor: default; opacity: .45; }
     text-shadow: 0 1px 2px var(--bg-text-halo);
     font-weight: 500;
   }
-  .workspace.has-background :is(.activity-toggle, .thinking-toggle) {
+  .workspace.has-background :is(.activity-toggle, .thinking-toggle, .status-reply-switch) {
     backdrop-filter: blur(10px);
   }
   .workspace.has-background :is(.activity-content, .attempt-trace) .thinking-toggle {

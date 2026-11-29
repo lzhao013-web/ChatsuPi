@@ -46,6 +46,7 @@ interface TokenizerOptions {
   apiKey: (connection: GlobalConnection, modelId: string) => string | undefined
   downloadFetch?: typeof fetch
   serviceFetch?: typeof fetch
+  timeouts?: () => Pick<import('@chatsupi/core/configuration').OperationTimeouts, 'tokenizerRequest' | 'tokenizerDownload'> | undefined
 }
 
 export class ContextTokenizers {
@@ -106,13 +107,14 @@ export class ContextTokenizers {
 
   private async requestService(base: string, connection: GlobalConnection, model: string, text: string, preferred?: Method) {
     const transport = this.options.serviceFetch ?? fetch
-    const signal = AbortSignal.timeout(1500)
+    const milliseconds = this.options.timeouts?.()?.tokenizerRequest
+    const signal = milliseconds === undefined ? undefined : AbortSignal.timeout(milliseconds)
     let apiKey: string | undefined
     try { apiKey = this.options.apiKey(connection, model) } catch { return }
     const headers = { 'Content-Type': 'application/json', ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}) }
     const order = preferred ? [preferred, ...methods.filter((method) => method !== preferred)] : methods
     for (const method of order) {
-      if (signal.aborted) return
+      if (signal?.aborted) return
       const path = method === 'compatible' ? '/v1/tokenize' : '/tokenize'
       const body = method === 'llama.cpp' ? { model, content: text, add_special: false, parse_special: false }
         : method === 'vllm' ? { model, prompt: text, add_special_tokens: false } : { model, input: text }
@@ -159,7 +161,8 @@ export class ContextTokenizers {
     try {
       const transport = this.options.downloadFetch ?? fetch
       // 请求只包含固定的公开资源地址，不发送会话内容或模型凭据。
-      const response = await transport(asset.url, { signal: AbortSignal.timeout(120_000) })
+      const milliseconds = this.options.timeouts?.()?.tokenizerDownload
+      const response = await transport(asset.url, { signal: milliseconds === undefined ? undefined : AbortSignal.timeout(milliseconds) })
       const data = await readLimited(response, asset.bytes)
       if (data.length !== asset.bytes) return
       const counter = await loadFamilyCounter(family, data)

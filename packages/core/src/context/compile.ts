@@ -54,14 +54,14 @@ export function resolveCharacterDefinition(entity: Entity, session: Session, reg
 }
 
 /** 解析可编辑条目。位置或来源失效仍返回原条目，供界面修正，不生成可发送的替代内容。 */
-export function resolveContext(entity: Entity, session: Session, registry: ModuleRegistry, target: ResultTarget = { kind: 'append' }, macros = new MacroRuntime(session.context.macroVariables)): ResolvedContext {
+export async function resolveContext(entity: Entity, session: Session, registry: ModuleRegistry, target: ResultTarget = { kind: 'append' }, macros = new MacroRuntime(session.context.macroVariables), regexMilliseconds?: number): Promise<ResolvedContext> {
   const projected = projectReferences(entity, session, registry)
   const characterEntries = new Set<string>()
   const providers = new Map<string, { instance: ModuleInstance; variables: VariableContribution[] }>()
   const items: ContextItem[] = projected.entries.map((entry) => {
     let text = '', defaultText: string | null = null, label = '', defaultMode: ContextItem['defaultMode'] = null
     let memoryScope: ContextItem['memoryScope']
-    let instanceDisabled = false, issue: string | null = null, template = false, defaultTemplate: boolean | null = null
+    let instanceDisabled = false, sourceDisabled = false, issue: string | null = null, template = false, defaultTemplate: boolean | null = null
     if (entry.source.kind === 'module') {
       const moduleEntry = entry as ModuleEntry
       template = moduleEntry.template
@@ -75,6 +75,7 @@ export function resolveContext(entity: Entity, session: Session, registry: Modul
           ? { contribution: declared, instance: instance!, variables: [] }
           : contributionFor(entity, moduleEntry, registry)
         memoryScope = contribution.memoryScope
+        sourceDisabled = contribution.sourceDisabled === true
         if (contribution.characterDefinition) characterEntries.add(entry.id)
         providers.set(source.instanceId, { instance: source, variables })
         defaultText = contribution.text; defaultMode = contribution.mode; defaultTemplate = contribution.template
@@ -93,7 +94,7 @@ export function resolveContext(entity: Entity, session: Session, registry: Modul
       ...(memoryScope ? { memoryScope } : {}), entryId: entry.id, source: entry.source, label, text, defaultText, defaultMode, mode: entry.mode, issue, position: null,
       template, defaultTemplate, templateText: text, expandedText: null,
       excluded: target.kind === 'replace' && entry.source.kind === 'message' && entry.source.messageId === target.messageId
-        ? 'replacement-target' : instanceDisabled ? 'instance-disabled' : !entry.enabled ? 'entry-disabled' : !text ? 'empty' : null,
+        ? 'replacement-target' : instanceDisabled ? 'instance-disabled' : !entry.enabled ? 'entry-disabled' : sourceDisabled ? 'source-disabled' : !text ? 'empty' : null,
     }
   })
   const modelMessages = new Map(session.messages.flatMap((message, index) => message.author === 'model' ? [[message.id, session.messages.length - index - 1] as const] : []))
@@ -101,7 +102,7 @@ export function resolveContext(entity: Entity, session: Session, registry: Modul
   const rules = resolveRegexRules(entity, session, registry).filter((rule) => rule.enabled && rule.target !== 'display')
   if (transformed.length && rules.length) {
     try {
-      const results = processRegex({ rules, scope: 'context', items: transformed.map((item) => ({ id: item.entryId, text: item.text, depth: modelMessages.get((item.source as { messageId: string }).messageId)! })) })
+      const results = await processRegex({ rules, scope: 'context', items: transformed.map((item) => ({ id: item.entryId, text: item.text, depth: modelMessages.get((item.source as { messageId: string }).messageId)! })) }, regexMilliseconds)
       results.forEach((result, index) => {
         const item = transformed[index]
         if (result.error) item.issue = result.error
@@ -180,7 +181,7 @@ export function resolveContext(entity: Entity, session: Session, registry: Modul
   return { items, order, ...variables, macroVariables: macros.snapshot(), ...(projected.errors.length ? { resourceErrors: projected.errors } : {}), ...(projected.selections.length ? { selectedResources: projected.selections } : {}) }
 }
 
-export function previewContext(entity: Entity, session: Session, registry: ModuleRegistry, target: ResultTarget = { kind: 'append' }, groups: ContextToolGroup[] = [], allowTools = true): ContextPreview {
+export async function previewContext(entity: Entity, session: Session, registry: ModuleRegistry, target: ResultTarget = { kind: 'append' }, groups: ContextToolGroup[] = [], allowTools = true, regexMilliseconds?: number): Promise<ContextPreview> {
   const moduleErrors = entity.instances.flatMap((instance) => {
     if (!session.context.includedInstances.includes(instance.instanceId) || !(session.context.instanceStates[instance.instanceId] ?? instance.enabled)) return []
     const issue = registry.configurationIssue(instance)
@@ -188,7 +189,7 @@ export function previewContext(entity: Entity, session: Session, registry: Modul
   })
   if (moduleErrors.length) return { ok: false, error: moduleErrors.join('\n'), items: [], order: [], bindings: [], variableErrors: [] }
   const macros = new MacroRuntime(session.context.macroVariables)
-  const resolved = resolveContext(entity, session, registry, target, macros)
+  const resolved = await resolveContext(entity, session, registry, target, macros, regexMilliseconds)
   const invalid = resolved.items.filter((item) => item.issue && !['instance-disabled', 'entry-disabled', 'replacement-target', 'condition-unmet', 'source-disabled', 'unsupported'].includes(item.excluded ?? ''))
   if (invalid.length || resolved.variableErrors.length || resolved.resourceErrors?.length) return { ok: false, ...resolved, error: [...resolved.variableErrors, ...resolved.resourceErrors ?? [], ...invalid.map((item) => `${item.label}：${item.issue}`)].join('\n') }
   const replacedToolGroupIds: string[] = []
@@ -240,8 +241,8 @@ export function previewContext(entity: Entity, session: Session, registry: Modul
   return { ok: true, value: result }
 }
 
-export function compileContext(entity: Entity, session: Session, registry: ModuleRegistry, target: ResultTarget = { kind: 'append' }, groups: ContextToolGroup[] = [], allowTools = true): CompiledContext {
-  const preview = previewContext(entity, session, registry, target, groups, allowTools)
+export async function compileContext(entity: Entity, session: Session, registry: ModuleRegistry, target: ResultTarget = { kind: 'append' }, groups: ContextToolGroup[] = [], allowTools = true, regexMilliseconds?: number): Promise<CompiledContext> {
+  const preview = await previewContext(entity, session, registry, target, groups, allowTools, regexMilliseconds)
   if (!preview.ok) throw new Error(preview.error)
   return preview.value
 }

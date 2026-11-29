@@ -7,6 +7,7 @@ import { NetworkSettings } from './NetworkSettings'
 import { SpeechServiceSettings } from './SpeechServiceSettings'
 import { PersonaSettings } from './PersonaSettings'
 import { WorldBookSettings } from './WorldBookSettings'
+import { StatusPanelSettings } from './StatusPanelSettings'
 
 export interface ModuleSettingsProps {
   state: ChatState; config: GlobalConfiguration; change: (config: GlobalConfiguration) => void
@@ -21,6 +22,7 @@ const editors: Record<string, ComponentType<ModuleSettingsProps>> = {
   'speech-service': SpeechServiceSettings,
   'user-personas': PersonaSettings,
   'world-books': WorldBookSettings,
+  'status-panels': StatusPanelSettings,
 }
 
 export function ModuleSettings({ definition, ...props }: ModuleSettingsProps & { definition: ModuleGlobalSettings }) {
