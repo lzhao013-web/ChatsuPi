@@ -1,6 +1,7 @@
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
+import { DatabaseSync } from 'node:sqlite'
 import { join, resolve } from 'node:path'
 import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
 import { tokenizerAsset } from '../apps/desktop/src/main/tokenizer-assets'
@@ -383,6 +384,20 @@ test('绘图预设按名称选择，编辑草稿随预设切换保留，服务�
   await expect(add).toBeDisabled()
   await credentials.getByRole('button', { name: '保存此服务凭据' }).click()
   await expect(key).toHaveValue(''); expect((await load()).global.imagePresets ?? []).toHaveLength(0)
+  const vault = new DatabaseSync(join(profile, 'data', 'credentials', 'vault.sqlite'), { readOnly: true })
+  try {
+    const saved = vault.prepare('SELECT 1 FROM credentials WHERE id = ?')
+    const remove = credentials.getByRole('button', { name: '移除此服务凭据' })
+    const confirm = page.getByRole('alertdialog', { name: '移除绘图服务凭据？' })
+    await remove.click()
+    await expect(confirm).toContainText('所有使用 OpenAI Images 的绘图预设')
+    await expect(confirm.getByRole('button', { name: '取消', exact: true })).toBeFocused()
+    await confirm.press('Escape'); await expect(remove).toBeFocused()
+    expect(saved.get('drawing:openai')).toBeDefined()
+    await remove.click(); await confirm.getByRole('button', { name: '移除凭据', exact: true }).click()
+    await expect(dialog.getByText('绘图凭据已移除', { exact: true })).toBeVisible()
+    expect(saved.get('drawing:openai')).toBeUndefined()
+  } finally { vault.close() }
   await list.getByRole('button', { name: /本机草稿/ }).click()
   await expect(dialog.getByLabel('预设名称')).toHaveValue('本机草稿'); await expect(key).toHaveCount(0)
   await expect(draftPrompt).toHaveValue('为本机模型用英文拟写。')

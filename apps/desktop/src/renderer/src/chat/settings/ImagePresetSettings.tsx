@@ -3,6 +3,7 @@ import { ChevronRight } from 'lucide-react'
 import { imageRatio, imageServices, sceneDraftPromptLimit, type ImagePreset } from '@chatsupi/core/illustration'
 import { Button } from '../../components/ui/button'
 import { Dialog } from '../../components/ui/dialog'
+import { useConfirm } from '../../components/ui/confirm-dialog'
 import { ResourceAdd, ResourceEditor, ResourceItem, ResourceRemove, SettingsSection } from '../../components/ui/settings'
 import { ModelOptions } from '../ModelOptions'
 import type { ModuleSettingsProps } from './ModuleSettings'
@@ -14,6 +15,15 @@ function newPreset(service: ImagePreset['service']): ImagePreset {
 }
 
 export function ImagePresetSettings({ config, change, act, markDirty }: ModuleSettingsProps) {
+  const { ask, confirmDialog } = useConfirm()
+  const removeKey = async (service: Exclude<ImagePreset['service'], 'comfy'>) => {
+    const name = imageServices[service]
+    if (await ask({
+      title: '移除绘图服务凭据？', description: `确定移除 ${name} 已保存的 API Key 吗？`,
+      impact: `移除后立即生效。所有使用 ${name} 的绘图预设都需要重新设置凭据才能生成图片。`,
+      confirmLabel: '移除凭据', destructiveIcon: true,
+    })) await act(() => window.drawing.saveKey(service, ''), '绘图凭据已移除')
+  }
   const presets = config.imagePresets ?? []
   const [selected, select] = useState(presets[0]?.id ?? ''), [creating, setCreating] = useState(false), [key, setKey] = useState('')
   const updateKey = (value: string) => { setKey(value); markDirty(!!value) }
@@ -58,10 +68,11 @@ export function ImagePresetSettings({ config, change, act, markDirty }: ModuleSe
           <label>{imageServices[preset.service]} API Key<input type="password" autoComplete="off" value={key} placeholder="输入新 Key，不回显已保存凭据" onChange={e => updateKey(e.target.value)} /></label>
           <p className="hint">使用 {imageServices[preset.service]} 的所有预设共用此凭据。</p>
           <div className="settings-inline-actions"><Button type="button" variant="secondary" disabled={!key.trim()} onClick={() => void act(async () => { await window.drawing.saveKey(preset.service, key); updateKey('') }, '绘图凭据已保存')}>保存此服务凭据</Button>
-            <button type="button" className="text-button danger-button" onClick={() => void act(() => window.drawing.saveKey(preset.service, ''), '绘图凭据已移除')}>移除此服务凭据</button></div>
+            <button type="button" className="text-button danger-button" onClick={() => void removeKey(preset.service)}>移除此服务凭据</button></div>
         </SettingsSection>}
       </div> : <section className="settings-empty-state"><h4>{presets.length ? '选择绘图预设' : '还没有绘图预设'}</h4><p>{presets.length ? '从列表选择一份预设进行编辑。' : '新建一份绘图预设后，可供多个实体使用。'}</p></section>}
     </ResourceEditor>
+    {confirmDialog}
     {creating && <Dialog title="选择绘图服务" className="context-compact-dialog" closeLabel="取消新建" onClose={() => setCreating(false)}>
       <div className="grid gap-1">{(Object.keys(imageServices) as ImagePreset['service'][]).map(service => <button key={service} type="button" className="navigation-action justify-between" onClick={() => add(service)}>
         {imageServices[service]}<ChevronRight size={15} aria-hidden="true" />
