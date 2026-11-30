@@ -22,7 +22,7 @@ export function StatusPanelSettings({ config, change }: ModuleSettingsProps) {
   const fileInput = useRef<HTMLInputElement>(null)
   const { ask, confirmDialog } = useConfirm()
   const selected = statusStyle(library, selectedId)
-  const design = selected && { fields: selected.group.fields, layout: selected.style.layout }
+  const design = selected && { fields: selected.group.fields, layout: selected.style.layout, css: selected.style.css }
 
   const open = (target: EditorTarget) => {
     setError(''); setName(target.name); setDraft(target.design); edit(target)
@@ -41,12 +41,13 @@ export function StatusPanelSettings({ config, change }: ModuleSettingsProps) {
   }
   const adopt = () => {
     if (!editor || !draft || !name.trim() || working) return
-    const style = { id: editor.styleId ?? crypto.randomUUID(), name: name.trim(), layout: draft.layout }
+    const { fields, ...appearance } = draft
+    const style = { id: editor.styleId ?? crypto.randomUUID(), name: name.trim(), ...appearance }
     if (editor.groupId) {
       change({ ...config, statusPanels: library.map((group) => group.id !== editor.groupId ? group : {
         ...group, styles: editor.styleId ? group.styles.map((item) => item.id === style.id ? style : item) : [...group.styles, style],
       }) })
-    } else change({ ...config, statusPanels: [...library, { id: crypto.randomUUID(), fields: draft.fields, styles: [style] }] })
+    } else change({ ...config, statusPanels: [...library, { id: crypto.randomUUID(), fields, styles: [style] }] })
     select(style.id); edit(null)
   }
   const remove = async () => {

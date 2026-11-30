@@ -18,6 +18,13 @@ describe('状态面板配置与变更', () => {
     expect(statusPanelSchema.safeParse({ ...panel, layout: { kind: 'text', text: '正文', when: { field: 'scene', op: 'lt', value: '战斗' } } }).success).toBe(false)
   })
 
+  it('接受独立样式表与节点类名，原有布局仍可直接使用', () => {
+    const design = { ...panel, css: '.summary { display: flex }', layout: { ...panel.layout, className: 'summary' } }
+    expect(statusPanelSchema.parse(design)).toEqual(design)
+    expect(statusPanelSchema.parse(panel)).toEqual(panel)
+    expect(statusPanelSchema.safeParse({ ...design, css: 'x'.repeat(32_769) }).success).toBe(false)
+  })
+
   it('限制递归规模，布局错误不使用半份设计', () => {
     let layout = panel.layout
     for (let depth = 0; depth < 1000; depth++) layout = { kind: 'column', children: [layout] }

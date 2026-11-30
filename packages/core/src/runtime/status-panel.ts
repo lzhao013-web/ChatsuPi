@@ -23,7 +23,7 @@ export function sessionStatus(store: StatusStore, registry: ModuleRegistry, enti
     const binding = registry.statusPanel(instance)
     if (!binding) continue
     const { group: { id: groupId, fields }, style } = binding
-    const design = { fields, layout: style.layout }
+    const design = { fields, layout: style.layout, css: style.css }
     const edits = session.context.statusEdits?.[statusStateKey(instanceId, groupId)] ?? {}
     const initial = statusValues(fields, edits.initial)
     const selected = session.messages.flatMap(({ id, status, runId, author }) => status === 'complete' && author === 'model' && runId ? [{ id, runId }] : [])

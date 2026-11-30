@@ -47,7 +47,7 @@ const conditionSchema = z.strictObject({ field: fieldId, op: z.enum(['eq', 'ne',
 export type StatusCondition = z.infer<typeof conditionSchema>
 const span = z.int().min(1).max(4)
 const base = {
-  style: styleSchema.optional(), span: span.optional(),
+  className: z.string().max(160).optional(), style: styleSchema.optional(), span: span.optional(),
   when: conditionSchema.optional(),
   variants: z.array(z.strictObject({ when: conditionSchema, style: styleSchema })).max(6).optional(),
 }
@@ -90,9 +90,11 @@ export function validStatusValue(field: StatusField, value: unknown): value is S
   return list.safeParse(value).success
 }
 
+const css = z.string().max(32_768, '面板 CSS 不能超过 32768 个字符').optional()
+export const statusLayoutDraftSchema = z.strictObject({ layout: layoutSchema, css })
 export const statusPanelSchema = z.strictObject({
   fields: z.array(fieldSchema).min(1).max(16),
-  layout: layoutSchema,
+  ...statusLayoutDraftSchema.shape,
 }).superRefine(({ fields, layout }, ctx) => {
   const byId = new Map(fields.map((field) => [field.id, field]))
   if (byId.size !== fields.length) ctx.addIssue({ code: 'custom', path: ['fields'], message: '字段标识不可重复' })
@@ -123,12 +125,11 @@ export type StatusPanel = z.infer<typeof statusPanelSchema>
 export const statusPanelModuleId = 'status-panel'
 export const statusPanelConfigVersion = 2
 export const statusPanelBindingSchema = z.strictObject({ styleId: z.uuid().nullable() })
-export const statusLayoutDraftSchema = z.strictObject({ layout: layoutSchema })
 
 // 同组样式共用一份字段定义。每款只保存外观，不复制字段或会话值。
 export const statusPanelLibrarySchema = z.array(z.strictObject({
   id: z.uuid(), fields: statusPanelSchema.shape.fields,
-  styles: z.array(z.strictObject({ id: z.uuid(), name: z.string().trim().min(1).max(120), layout: layoutSchema })).min(1),
+  styles: z.array(z.strictObject({ id: z.uuid(), name: z.string().trim().min(1).max(120), ...statusLayoutDraftSchema.shape })).min(1),
 })).superRefine((groups, ctx) => {
   if (new Set(groups.map(({ id }) => id)).size !== groups.length) ctx.addIssue({ code: 'custom', message: '状态栏字段组 ID 重复' })
   const ids = new Set<string>()
@@ -166,7 +167,7 @@ export function statusDesignTransportSchema(layoutOnly: boolean) {
     z.strictObject({ kind: z.literal('divider'), ...base, mark: z.enum(['line', 'ticks', 'dots']).optional() }),
   ])
   const layout = branch(branch(branch(z.looseObject({}))))
-  return layoutOnly ? z.strictObject({ layout }) : z.strictObject({ fields: statusPanelSchema.shape.fields, layout })
+  return layoutOnly ? z.strictObject({ layout, css }) : z.strictObject({ fields: statusPanelSchema.shape.fields, layout, css })
 }
 const characterTarget = z.strictObject({ entityId: z.uuid(), instanceId: z.uuid(), revision: z.int().positive() })
 export interface StatusDesignCharacter { target: z.infer<typeof characterTarget>; label: string; text: string }
