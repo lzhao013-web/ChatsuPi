@@ -1,4 +1,6 @@
 import { z } from 'zod'
+import { remoteVoiceSchema, speechProvider, type CloudSpeechProvider, type SpeechServiceConfig, type RemoteVoice } from './speech-providers'
+export * from './speech-providers'
 import type { ChatMessage, Entity, Session } from './chat'
 
 export const speechModuleId = 'character-speech'
@@ -14,10 +16,7 @@ const serviceBaseUrl = z.string().trim().max(2048).refine((value) => {
   const url = URL.parse(value)
   return !!url && /^https?:$/.test(url.protocol) && !url.username && !url.password && !url.search && !url.hash
 }, '请输入 HTTP 或 HTTPS 服务根地址，不包含凭据、查询参数或片段。')
-export const speechServiceSchema = z.strictObject({
-  baseUrl: serviceBaseUrl, model: z.string().trim().max(256),
-})
-export type SpeechServiceConfig = z.infer<typeof speechServiceSchema>
+
 export function isDrama3Model(model: string): boolean {
   return /(?:^|[^a-z0-9])drama[-_. ]?3(?:$|[^0-9])/i.test(model)
 }
@@ -25,8 +24,8 @@ export const speechReferenceSchema = z.strictObject({ id: z.uuid(), name: z.stri
 export type SpeechReference = z.infer<typeof speechReferenceSchema>
 export const voicePresetSchema = z.strictObject({
   id: z.uuid(), name: z.string().trim().min(1).max(120), note: z.string().trim().max(500),
-  reference: speechReferenceSchema.nullable(), transcript: z.string().trim().max(speechTranscriptLimit),
-})
+  reference: speechReferenceSchema.nullable(), transcript: z.string().trim().max(speechTranscriptLimit), remote: remoteVoiceSchema.optional(),
+}).refine(v => !v.remote || (!v.reference && !v.transcript), '云端音色不接受本地参考录音或逐字稿。')
 export type VoicePreset = z.infer<typeof voicePresetSchema>
 export const speechConfigVersion = 2
 export const primarySpeechSpeakerId = 'primary'
@@ -58,7 +57,7 @@ export function speechVoiceBindings(instances: Pick<Entity['instances'][number],
   })
 }
 
-export const speechModeSchema = z.strictObject({ instanceId: z.uuid(), baseUrl: serviceBaseUrl, mode: z.enum(['generate', 'play']), direct: z.literal(true).optional() })
+export const speechModeSchema = z.strictObject({ instanceId: z.uuid(), baseUrl: serviceBaseUrl, provider: speechProvider.optional(), mode: z.enum(['generate', 'play']), direct: z.literal(true).optional() })
 export type SpeechMode = z.infer<typeof speechModeSchema>
 
 export function activeSpeech(entity: Entity, session: Session) {
@@ -90,6 +89,9 @@ export type SpeechJob = Pick<SpeechClip, 'id' | 'messageId' | 'versionKey'> &
 export interface SpeechState { clips: SpeechClip[]; jobs: SpeechJob[] }
 export interface SpeechEvent { sessionId: string; playId?: string }
 export interface SpeechApi {
+  audition(id: string, service: SpeechServiceConfig, voice: RemoteVoice): Promise<Uint8Array<ArrayBuffer>>
+  cancelAudition(id: string): Promise<void>
+  saveKey(provider: CloudSpeechProvider, key: string, baseUrl?: string): Promise<void>
   importReference(name: string, bytes: ArrayBuffer): Promise<SpeechReference>
   state(sessionId: string): Promise<SpeechState>
   preview(target: SpeechTarget): Promise<{ text: string; cast: SpeechCastMember[]; issue?: string }>

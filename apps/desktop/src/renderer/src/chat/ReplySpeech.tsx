@@ -94,7 +94,7 @@ export function SpeechDialog({ target, destination, config, settings, replacing,
   const directionRequest = useRef<string | null>(null)
   const [modelChoice, setModelChoice] = useState('')
   const [continuePerformance, setContinuePerformance] = useState(false)
-  const supportsContinuation = !!destination && isDrama3Model(config.speechService?.model ?? '')
+  const supportsContinuation = !!destination && !config.speechService?.active && isDrama3Model(config.speechService?.model ?? '')
   const [directionDiagnostic, setDirectionDiagnostic] = useState<SpeechDirectionDiagnostic | null>(null)
   const [cast, setCast] = useState<SpeechCastMember[]>([]), [speakerIds, setSpeakerIds] = useState<SpeechSpeakerIds>([])
   const defaultModelId = settings.speechDirectionModelProfileId ?? settings.modelProfileId
@@ -125,7 +125,7 @@ export function SpeechDialog({ target, destination, config, settings, replacing,
       if (directionRequest.current !== id) return
       if (result.ok) {
         if (result.speakerIds) setSpeakerIds(result.speakerIds)
-        setDirected(result.text)
+        if (!config.speechService?.active) setDirected(result.text)
         setDirectionDiagnostic(result.warning ?? null)
       } else setDirectionDiagnostic(result.failure)
     } catch (error) {
@@ -151,18 +151,18 @@ export function SpeechDialog({ target, destination, config, settings, replacing,
       <Button type="button" disabled={busy || directing || loading || !destination || unconfirmed >= 0 || !script.trim() || script.trim().length > speechInputLimit}
         onClick={() => void submit()}>{replacing ? '重新生成语音' : '生成语音'}</Button></div>
   </>}>
-    <p className="hint">{destination ? <>参考音频、逐字稿和下方台词会发送到 <code>{destination}</code>。修改台词不会改写消息。</> : '请先在全局设置 → 模块 → 语音合成填写服务地址和模型 ID。'}</p>
+    <p className="hint">{destination ? <>{config.speechService?.active ? '音色 ID 和下方台词' : '参考音频、逐字稿和下方台词'}会发送到 <code>{destination}</code>。修改台词不会改写消息。</> : '请先在全局设置 → 模块 → 语音合成填写服务地址和模型 ID。'}</p>
     {issue && <p className="warning-box" role="alert">{issue}</p>}
     {loading ? <p className="hint" role="status">正在提取台词…</p> : <>
       <label className="mt-3">待朗读的台词<textarea rows={7} value={text} disabled={busy || directing} onChange={(event) => { setText(event.target.value); setDirected(null); setSpeakerIds([]); setError('') }} placeholder="未检测到引号台词时，可以手动填写。" /></label>
-      <div className="grid gap-2 mt-3">
+      {(!config.speechService?.active || cast.length > 0) && <div className="grid gap-2 mt-3">
         <label>本次表演指导模型<select value={modelChoice} disabled={busy || directing} onChange={(event) => { setModelChoice(event.target.value); setError('') }}>
           <option value="">跟随会话设置 · {defaultModel?.name ?? '指导模型已删除'}</option>
           <ModelOptions config={config} />
         </select></label>
         {!selectedModel && <p className="warning-box" role="status">表演指导模型已不存在，请选择其他模型。</p>}
         <div><Button type="button" variant="secondary" disabled={!canDirect} onClick={() => void draft()}>
-          {directing ? '正在拟写表演指导…' : directed === null ? '拟写表演指导' : '重新拟写表演指导'}
+          {config.speechService?.active ? '匹配台词说话人' : directing ? '正在拟写表演指导…' : directed === null ? '拟写表演指导' : '重新拟写表演指导'}
         </Button></div>
         {directionDiagnostic && <DirectionDetails diagnostic={directionDiagnostic} />}
         <p className="hint">拟写时，将本次回复正文、待朗读台词和会话中启用的角色设定发送给所选指导模型。{cast.length ? '同时发送说话人名称和别名。' : ''}不发送参考音频或聊天历史。更换模型不会改写已有预览。</p>
@@ -170,7 +170,7 @@ export function SpeechDialog({ target, destination, config, settings, replacing,
           {!cast.length && <label>带表演指导的台词<textarea rows={7} value={directed} disabled={busy || directing} onChange={(event) => setDirected(event.target.value)} /></label>}
           <div><button type="button" className="text-button" disabled={busy || directing} onClick={() => setDirected(null)}>不用表演指导</button></div>
         </>}
-      </div>
+      </div>}
       {!!cast.length && !!script.trim() && <fieldset disabled={busy || directing} className="grid gap-2 mt-4">
         <legend>说话人分配</legend>
         {unconfirmed >= 0 && <p className="hint">可以让指导模型先匹配，也可以手动选说话人。</p>}

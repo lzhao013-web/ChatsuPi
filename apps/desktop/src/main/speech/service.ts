@@ -7,21 +7,21 @@ import type { ModuleRegistry } from '@chatsupi/core/modules'
 import { resolveCharacterDefinition } from '@chatsupi/core/context'
 import { processRegex } from '@chatsupi/core/regex'
 import { resolveRegexRules } from '@chatsupi/core/regex-rules'
-import { activeSpeech, isDrama3Model, speechMessage, speechModuleConfig, speechReferenceSchema, speechTextSchema,
-  speechVersion, type SpeechDirectionDiagnostic, type SpeechDirectionResult, type SpeechEvent, type SpeechGenerateOptions, type SpeechJob, type SpeechReference, type SpeechServiceConfig, type SpeechSpeakerIds, type SpeechState, type SpeechTarget, type VoicePreset } from '@chatsupi/core/speech'
+import { speechConnection, voiceMatches, type SpeechConnection, type RemoteVoice, type SpeechServiceConfig, activeSpeech, isDrama3Model, speechMessage, speechModuleConfig, speechReferenceSchema, speechTextSchema,
+  speechVersion, type SpeechDirectionDiagnostic, type SpeechDirectionResult, type SpeechEvent, type SpeechGenerateOptions, type SpeechJob, type SpeechReference, type SpeechSpeakerIds, type SpeechState, type SpeechTarget, type VoicePreset } from '@chatsupi/core/speech'
 import type { SpeechStore } from '@chatsupi/core/speech-store'
 import type { GlobalConfiguration } from '@chatsupi/core/configuration'
 import { extractDialogue, speechVisibleText } from './dialogue-text'
 import type { SpeechDirectionMaterial, SpeechDirector } from './direction'
-import { synthesizeSpeechTurns, waveDuration } from './audio'
+import { synthesizeCloudTurns, synthesizeSpeechTurns, waveDuration } from './audio'
 
 import { directorCast, planSpeakerTurns, speechCast } from './cast'
 
 type Target = { session: Session; entity: Entity; message: ChatMessage }
 type JobOwner = { sessionId: string; job: SpeechJob; sourceText: string }
 type DirectionInput = { session: Pick<Session, 'id' | 'settings'>; global: GlobalConfiguration; material: Omit<SpeechDirectionMaterial, 'cast'> }
-type SpeechTurn = { referenceId: string; transcript: string; text: string }
-type SynthesisRequest = { config: SpeechServiceConfig; cast: ReturnType<typeof speechCast>; voices: VoicePreset[]; text: string; autoPlay: boolean; continuePerformance: boolean; direction?: DirectionInput; turns?: SpeechTurn[] }
+type SpeechTurn = { voice: VoicePreset; text: string }
+type SynthesisRequest = { config: SpeechConnection; key: string; cast: ReturnType<typeof speechCast>; voices: VoicePreset[]; text: string; autoPlay: boolean; continuePerformance: boolean; direction?: DirectionInput; turns?: SpeechTurn[] }
 
 export class SpeechService {
   private readonly jobs = new Map<string, JobOwner>()
@@ -32,7 +32,23 @@ export class SpeechService {
   private readonly stopping = new AbortController()
 
   constructor(private readonly store: SpeechStore, private readonly chat: ChatStore, private readonly registry: ModuleRegistry,
-    private readonly director: SpeechDirector, private readonly changed: (event: SpeechEvent) => void) {}
+    private readonly director: SpeechDirector, private readonly changed: (event: SpeechEvent) => void,
+    private readonly serviceKey: (config: SpeechConnection) => string) {}
+
+  private auditionJob?: { id: string; controller: AbortController }
+
+  async audition(id: string, service: SpeechServiceConfig, voice: RemoteVoice) {
+    const config = speechConnection(service)
+    if (!config || !voiceMatches(voice, config)) throw new Error('请先选择此音色对应的语音服务。')
+    if (this.auditionJob) throw new Error('已有音色试听任务。')
+    const controller = new AbortController()
+    this.auditionJob = { id, controller }
+    try {
+      const wav = await synthesizeCloudTurns(config, [{ voiceId: voice.voiceId, text: '你好，这是我的声音。' }], this.serviceKey(config), AbortSignal.any([controller.signal, this.stopping.signal]))
+      return new Uint8Array(wav)
+    } finally { this.auditionJob = undefined }
+  }
+  cancelAudition(id: string) { if (this.auditionJob?.id === id) this.auditionJob.controller.abort() }
 
   importReference(name: unknown, bytes: unknown): SpeechReference {
     if (typeof name !== 'string' || name !== basename(name) || !/\.(wav|mp3)$/iu.test(name) || !(bytes instanceof ArrayBuffer)) {
@@ -79,7 +95,8 @@ export class SpeechService {
     const session = this.chat.session(sessionId), mode = session.settings.speech
     if (!mode) return
     const global = this.chat.configs.global()
-    if (global.speechService?.baseUrl !== mode.baseUrl) return
+    const connection = speechConnection(global.speechService)
+    if (!connection || connection.baseUrl !== mode.baseUrl || connection.provider !== (mode.provider ?? 'local')) return
     const message = session.messages.find((item) => item.runId === runId && speechMessage(item))
     if (!message) return
     const entity = this.chat.entity(session.entityId)
@@ -90,7 +107,7 @@ export class SpeechService {
       if (this.stopping.signal.aborted || !this.chat.session(session.id).messages.some(({ id, runId: selectedRun }) => id === message.id && selectedRun === runId)) return
       const text = extractDialogue(displayed, modelReply)
       if (text) this.enqueue(owner, text, { automatic: true, autoPlay: mode.mode === 'play',
-        direction: mode.direct ? this.directionInput(owner, global, displayed) : undefined })
+        direction: mode.direct && (connection.provider === 'local' || this.cast(owner).length > 1) ? this.directionInput(owner, global, displayed) : undefined })
     } catch (error) {
       const job = this.newJob(owner)
       this.fail(job, error)
@@ -172,12 +189,13 @@ export class SpeechService {
     return speechCast(owner.entity.name, speechModuleConfig.parse(instance.config))
   }
 
-  private turns(cast: ReturnType<typeof speechCast>, voices: VoicePreset[], text: string, speakerIds?: SpeechSpeakerIds): SpeechTurn[] {
+  private turns(config: SpeechConnection, cast: ReturnType<typeof speechCast>, voices: VoicePreset[], text: string, speakerIds?: SpeechSpeakerIds): SpeechTurn[] {
     return planSpeakerTurns(text, cast, speakerIds).map(({ voice, text }) => {
       const selected = voices.find(({ id }) => id === voice.voiceId)
       if (!selected) throw new Error(`请为「${voice.name}」选择音色库中的音色。`)
-      if (!selected.reference || !selected.transcript || !this.store.hasReference(selected.reference.id)) throw new Error(`音色「${selected.name}」缺少参考音频或逐字稿，请在音色库补齐。`)
-      return { referenceId: selected.reference.id, transcript: selected.transcript, text }
+      if (!voiceMatches(selected.remote, config)) throw new Error(`音色「${selected.name}」不属于当前语音服务，请更换音色或服务。`)
+      if (!selected.remote && (!selected.reference || !selected.transcript || !this.store.hasReference(selected.reference.id))) throw new Error(`音色「${selected.name}」缺少参考音频或逐字稿，请在音色库补齐。`)
+      return { voice: selected, text }
     })
   }
 
@@ -185,18 +203,20 @@ export class SpeechService {
     automatic?: true; autoPlay?: boolean; direction?: DirectionInput; speakerIds?: SpeechSpeakerIds; continuePerformance?: boolean
   }): void {
     if (!speechTextSchema.safeParse(text).success) throw new Error('请填写待朗读的台词，每次最多 4000 字符。')
-    const { speechService: config, voiceLibrary: voices = [] } = direction?.global ?? this.chat.configs.global()
+    const { speechService, voiceLibrary: voices = [] } = direction?.global ?? this.chat.configs.global()
+    const config = speechConnection(speechService)
     if (!config?.baseUrl || !config.model) throw new Error('请在全局设置 → 模块 → 语音合成填写服务地址和模型 ID。')
-    if (continuePerformance && !isDrama3Model(config.model)) throw new Error('只有 Drama 3 支持延续上一段表演。')
+    if (continuePerformance && (config.provider !== 'local' || !isDrama3Model(config.model))) throw new Error('只有 Drama 3 支持延续上一段表演。')
     const cast = this.cast(owner)
     if (automatic && !direction && cast.length > 1) throw new Error('多人语音需要自动拟写表演指导来指定说话人，或直接手动分配。')
-    const turns = direction ? undefined : this.turns(cast, voices, text, speakerIds)
+    const turns = direction ? undefined : this.turns(config, cast, voices, text, speakerIds)
+    const key = config.provider === 'local' ? '' : this.serviceKey(config)
     const item = this.newJob(owner)
     const previous = [...this.jobs.values()].find(({ sessionId, job }) => sessionId === item.sessionId && job.messageId === item.job.messageId && job.versionKey === item.job.versionKey)
     if (previous?.job.phase === 'failed') this.jobs.delete(previous.job.id)
     else if (previous) throw new Error('此回复已有一个语音任务。')
     this.jobs.set(item.job.id, item)
-    this.queue.push({ ...item, request: { config, cast, voices, turns, text, autoPlay, direction, continuePerformance }, controller: new AbortController() })
+    this.queue.push({ ...item, request: { config, key, cast, voices, turns, text, autoPlay, direction, continuePerformance }, controller: new AbortController() })
     this.changed({ sessionId: item.sessionId })
     this.running ??= this.pump().finally(() => { this.running = undefined })
   }
@@ -226,7 +246,7 @@ export class SpeechService {
           const result = await this.director(session, global, { ...material, cast }, text, signal)
           signal.throwIfAborted()
           if (result.ok) {
-            text = result.text; speakerIds = result.speakerIds; directionFailure = result.warning
+            text = request.config.provider === 'local' ? result.text : request.text; speakerIds = result.speakerIds; directionFailure = result.warning
           } else {
             directionFailure = result.failure
             if (cast) throw new Error('未能确认说话人，未提交语音合成。请手动检查说话人。')
@@ -235,8 +255,10 @@ export class SpeechService {
         }
         item.job = { ...job, phase: 'generating' }
         this.changed({ sessionId })
-        const turns = request.turns ?? this.turns(request.cast, request.voices, text, speakerIds)
-        const wav = await synthesizeSpeechTurns(request.config, turns, (id) => {
+        const turns = request.turns ?? this.turns(request.config, request.cast, request.voices, text, speakerIds)
+        const wav = request.config.provider !== 'local'
+          ? await synthesizeCloudTurns(request.config, turns.map(t => ({ voiceId: t.voice.remote!.voiceId, text: t.text })), request.key, signal)
+          : await synthesizeSpeechTurns(request.config, turns.map(t => ({ referenceId: t.voice.reference!.id, transcript: t.voice.transcript, text: t.text })), (id) => {
           const reference = this.store.reference(id)
           if (!reference) throw new Error('参考音频不存在，请重新选择。')
           return reference
@@ -247,7 +269,7 @@ export class SpeechService {
           ...(directionFallback ? { directionFallback: true } : {}), ...(directionFailure ? { directionFailure } : {}),
         }, wav)
         this.jobs.delete(job.id)
-        const play = saved && request.autoPlay && this.shouldPlay(sessionId, job, sourceText, request.config.baseUrl)
+        const play = saved && request.autoPlay && this.shouldPlay(sessionId, job, sourceText, request.config)
         this.changed({ sessionId, ...(play ? { playId: job.id } : {}) })
       } catch (error) {
         if (!signal.aborted) this.fail(item, error, directionFailure)
@@ -255,9 +277,10 @@ export class SpeechService {
     }
   }
 
-  private shouldPlay(sessionId: string, job: SpeechJob, sourceText: string, baseUrl: string): boolean {
+  private shouldPlay(sessionId: string, job: SpeechJob, sourceText: string, config: SpeechConnection): boolean {
     const session = this.chat.session(sessionId), mode = session.settings.speech
-    if (mode?.mode !== 'play' || mode.baseUrl !== baseUrl || this.chat.configs.global().speechService?.baseUrl !== baseUrl) return false
+    const selected = speechConnection(this.chat.configs.global().speechService)
+    if (mode?.mode !== 'play' || mode.baseUrl !== config.baseUrl || (mode.provider ?? 'local') !== config.provider || selected?.baseUrl !== config.baseUrl || selected.provider !== config.provider) return false
     if (activeSpeech(this.chat.entity(session.entityId), session)?.instanceId !== mode.instanceId) return false
     return session.messages.some((message) => message.id === job.messageId && message.text === sourceText && speechVersion(message) === job.versionKey)
   }

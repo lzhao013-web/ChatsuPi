@@ -4,7 +4,7 @@ import { AlertTriangle, ArrowUpRight, FolderOpen, X } from 'lucide-react'
 import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
 import { resolveReplyDisplayMode, sessionThinkingOverride, withSessionThinkingOverride, type ReplyDisplayMode } from '@chatsupi/core/configuration'
 import type { SessionThinkingLevel } from '@chatsupi/core/model'
-import { activeSpeech } from '@chatsupi/core/speech'
+import { speechConnection, activeSpeech, speechModuleConfig } from '@chatsupi/core/speech'
 import { Button } from '../components/ui/button'
 import { useConfirm } from '../components/ui/confirm-dialog'
 import { Dialog } from '../components/ui/dialog'
@@ -25,8 +25,9 @@ export function SessionSettings({ state, save, close }: { state: ChatState; save
   const [manage, setManage] = useState<ManageTarget | null>(null)
   const worldBooks = enabledWorldBookBinding(entity, state.modules, state.moduleIssues)
   const speech = entity && activeSpeech(entity, session)
-  const speechService = state.global.speechService
-  const speechMode = settings.speech?.instanceId === speech?.instanceId && settings.speech?.baseUrl === speechService?.baseUrl ? settings.speech?.mode : undefined
+  const speechService = speechConnection(state.global.speechService)
+  const allowDirection = !state.global.speechService?.active || !!speechModuleConfig.safeParse(speech?.config).data?.speakers.length
+  const speechMode = settings.speech?.instanceId === speech?.instanceId && settings.speech?.baseUrl === speechService?.baseUrl && (settings.speech?.provider ?? 'local') === speechService?.provider ? settings.speech?.mode : undefined
   const bookSelection = useWorldBookSelection(session, worldBooks, save)
   const directoryId = useId()
   const { ask, confirmDialog } = useConfirm()
@@ -100,13 +101,13 @@ export function SessionSettings({ state, save, close }: { state: ChatState; save
         <label>回复语音模式<select value={speechMode ?? 'manual'} onChange={(event) => {
           const mode = event.target.value
           setSettings({ ...settings, speech: (mode === 'generate' || mode === 'play') && speechService?.baseUrl
-            ? { instanceId: speech.instanceId, baseUrl: speechService.baseUrl, mode, ...(speechMode && settings.speech?.direct ? { direct: true } : {}) } : undefined })
+            ? { instanceId: speech.instanceId, baseUrl: speechService.baseUrl, provider: speechService.provider === 'local' ? undefined : speechService.provider, mode, ...(speechMode && settings.speech?.direct ? { direct: true } : {}) } : undefined })
         }}>
           <option value="manual">仅手动生成</option>
           <option value="generate" disabled={!speechService?.baseUrl || !speechService.model}>自动生成，手动播放</option>
           <option value="play" disabled={!speechService?.baseUrl || !speechService.model}>自动生成并播放</option>
         </select></label>
-        <label>默认表演指导模型<select value={settings.speechDirectionModelProfileId ?? ''}
+        {allowDirection && <><label>默认表演指导模型<select value={settings.speechDirectionModelProfileId ?? ''}
           onChange={(event) => setSettings({ ...settings, speechDirectionModelProfileId: event.target.value || undefined })}>
           <option value="">跟随会话聊天模型</option>
           {settings.speechDirectionModelProfileId && !state.global.models.some(({ id }) => id === settings.speechDirectionModelProfileId)
@@ -114,10 +115,11 @@ export function SessionSettings({ state, save, close }: { state: ChatState; save
           <ModelOptions config={state.global} />
         </select></label>
         <p className="hint">用于本会话的表演指导，不影响聊天模型。手动合成时可以临时更换。</p>
-        {speechMode && settings.speech && <SettingSwitch label="自动拟写表演指导" checked={settings.speech.direct === true}
+        {speechMode && settings.speech && <SettingSwitch label={state.global.speechService?.active ? '自动匹配说话人' : '自动拟写表演指导'} checked={settings.speech.direct === true}
           description="将本次回复正文、待朗读台词和会话中启用的角色设定发给所选指导模型。不发送聊天历史或参考音频。"
           change={(enabled) => setSettings({ ...settings, speech: { ...settings.speech!, direct: enabled ? true : undefined } })} />}
-        <p className="hint">只处理新完成回复的台词，不补跑历史消息。{speechService?.baseUrl && <>自动生成会向 <code>{speechService.baseUrl}</code> 发送参考音频和台词。</>}
+        </>}
+        <p className="hint">只处理新完成回复的台词，不补跑历史消息。{speechService?.baseUrl && <>自动生成会向 <code>{speechService.baseUrl}</code> 发送{speechService.provider === 'local' ? '参考音频和台词' : '所选音色 ID 和台词'}。</>}
           {settings.speech && !speechMode && ' 语音服务地址或模块已变化，自动生成已暂停。'}</p>
       </SettingsSection>}
       <SettingsSection title="模型" aria-label="会话模型" action={<button type="button" className="text-button settings-manage-link" onClick={() => setManage({ page: 'models', initialConnectionId: selectedConnection?.id })}>管理模型配置<ArrowUpRight size={13} aria-hidden="true" /></button>}>

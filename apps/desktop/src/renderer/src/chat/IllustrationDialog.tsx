@@ -59,7 +59,7 @@ export function IllustrationDialog({ state, entity, instance, messageId, close, 
   }
   const canDraft = draft !== null && sceneDraftHasText(draft)
   const canDraw = limits && references.length >= limits.minRefs && references.length <= limits.maxRefs
-    && (preset?.service !== 'comfy' || limits.ratio === !!ratio) && (scene.trim() || canDraft)
+    && (!ratio || limits.ratio) && (preset?.service !== 'comfy' || limits.ratio === !!ratio) && (scene.trim() || canDraft)
   const generate = async (onlyDraft: boolean) => {
     setError(''); try {
       let text = scene
@@ -73,8 +73,8 @@ export function IllustrationDialog({ state, entity, instance, messageId, close, 
     } catch (cause) { setError((cause as Error).message) } finally { setBusy('') }
   }
   return <Dialog title="画一张" onClose={() => { if (!busy) close() }} footer={<>{error && <p role="alert" className="error-box">{error}</p>}<div className="flex flex-wrap justify-between gap-2">{busy ? <><span role="status">{busy}</span><Button variant="secondary" onClick={() => void window.drawing.cancel(target.sessionId)}>停止等待</Button></> : <><Button variant="secondary" onClick={close}>取消</Button><Button disabled={!canDraw} onClick={() => void generate(false)}>生成插画</Button></>}</div></>}>
-    <fieldset disabled={!!busy} className="grid gap-3"><p className={preset ? 'hint' : 'error-box'}>{preset ? `${imageServices[preset.service]} · ${preset.name} · ${preset.service === 'comfy' ? `127.0.0.1:${preset.port}` : preset.model}` : issue}</p>
-    {ratio && limits && !limits.ratio && <p className="error-box">此工作流使用固定画幅，请清空实体和预设的画幅覆盖。</p>}
+    <fieldset disabled={!!busy} className="grid gap-3"><p className={preset ? 'hint' : 'error-box'}>{preset ? `${imageServices[preset.service]} · ${preset.name} · ${preset.service === 'comfy' ? `127.0.0.1:${preset.port}` : preset.service === 'compatible' ? `${preset.baseUrl} · ${preset.model}` : preset.model}` : issue}</p>
+    {ratio && limits && !limits.ratio && <p className="error-box">当前模型或工作流不接受画幅设置，请清空实体和预设的画幅覆盖。</p>}
     {limits?.ratio && <label>本次画幅<select value={ratio ?? ''} onChange={e => setRatio(e.target.value ? imageRatio.parse(e.target.value) : undefined)}><option value={preset?.ratio ?? ''}>跟随实体{preset?.ratio && ` · ${preset.ratio}`}</option>{imageRatio.options.filter(r => r !== preset?.ratio).map(r => <option key={r}>{r}</option>)}</select></label>}
     <label>本次补充<textarea value={hint} onChange={e => setHint(e.target.value)} placeholder="例如：从车窗里往外看，保留雨夜的灯光" /></label>
     <label>本次画面描述模型<select value={draftModelOverride} onChange={e => { setDraftModelOverride(e.target.value); setSendReferenceImages(false) }}><option value="">{preset?.draftModelProfileId ? '跟随绘图预设' : '跟随会话'} · {defaultDraftModel?.name}</option><ModelOptions config={state.global} /></select></label>

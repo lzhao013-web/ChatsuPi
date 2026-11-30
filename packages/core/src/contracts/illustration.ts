@@ -1,10 +1,18 @@
 import { z } from 'zod'
 import { inspectWorkflow, type DrawingLimits } from './comfy-workflow'
-export { inspectWorkflow, referenceSlot, referenceRange, checkDrawingInputs, type DrawingLimits } from './comfy-workflow'
+export { comfyModelSlots, inspectWorkflow, referenceSlot, referenceRange, checkDrawingInputs, type DrawingLimits } from './comfy-workflow'
 import type { EntityAppearance } from './appearance'
 
-export const imageServices = { comfy: '本机 ComfyUI', openai: 'OpenAI Images', google: 'Google Gemini', qwen: 'Qwen Token Plan（北京）' } as const
-export const cloudService = z.enum(['openai', 'google', 'qwen'])
+import { mediaBaseUrl } from './media-endpoint'
+export { mediaCredentialScope, mediaRoot } from './media-endpoint'
+
+export const imageServices = { comfy: '本机 ComfyUI', openai: 'OpenAI Images', google: 'Google Gemini', qwen: 'Qwen Token Plan（北京）', seedream: '火山方舟 Seedream', siliconflow: '硅基流动', compatible: '自定义 OpenAI Images 兼容' } as const
+export const cloudService = z.enum(['openai', 'google', 'qwen', 'seedream', 'siliconflow', 'compatible'])
+export const imageModels = {
+  seedream: ['doubao-seedream-5-5-261028', 'doubao-seedream-5-0-pro-260628', 'doubao-seedream-4-0-260415'],
+  siliconflow: ['Qwen/Qwen-Image', 'Qwen/Qwen-Image-Edit-2509', 'Qwen/Qwen-Image-Edit', 'Kwai-Kolors/Kolors'],
+} as const
+export const imageModelId = z.string().trim().min(1).max(200).regex(/^[\w.-]+(?:\/[\w.-]+)*$/)
 const name = z.string().trim().min(1).max(120)
 export const imageRatio = z.enum(['1:1', '3:2', '2:3'])
 export const imageSizes = { '1:1': [1024, 1024], '3:2': [1536, 1024], '2:3': [1024, 1536] } as const
@@ -15,15 +23,23 @@ const common = {
 }
 export const imagePresetSchema = z.discriminatedUnion('service', [
   z.strictObject({ ...common, service: z.literal('comfy'), port: z.int().min(1).max(65535), workflow: z.string().min(1).max(1_000_000), outputNode: z.string().min(1) }),
-  z.strictObject({ ...common, service: cloudService, model: z.string().regex(/^[\w.-]+$/).max(200) }),
-])
+  z.strictObject({ ...common, service: cloudService.exclude(['compatible']), model: imageModelId }),
+  z.strictObject({ ...common, service: z.literal('compatible'), model: imageModelId, baseUrl: mediaBaseUrl, edits: z.boolean() }),
+]).refine(p => !(p.service === 'seedream' || p.service === 'siliconflow') || imageModels[p.service].some(id => id === p.model), '请选择此服务支持的图像模型。')
 export type ImagePreset = z.infer<typeof imagePresetSchema>
 export function drawingLimits(p: ImagePreset): DrawingLimits {
+  if (p.service === 'siliconflow') {
+    if (!imageModels.siliconflow.some(id => id === p.model)) throw new Error('请选择支持的硅基流动图像模型。')
+    const edit = p.model.includes('-Edit')
+    return { minRefs: edit ? 1 : 0, maxRefs: edit ? (p.model.endsWith('-2509') ? 3 : 1) : Number(p.model === 'Kwai-Kolors/Kolors'), ratio: !edit, negative: true }
+  }
+  if (p.service === 'seedream' && !imageModels.seedream.some(id => id === p.model)) throw new Error('请选择支持的 Seedream 模型。')
+  if (p.service === 'compatible') return { minRefs: 0, maxRefs: p.edits ? 8 : 0, ratio: true, negative: false }
   return p.service === 'comfy' ? inspectWorkflow(p.workflow, p.outputNode).limits : { minRefs: 0, maxRefs: 8, ratio: true, negative: p.service === 'qwen' }
 }
 export const imageLibrarySchema = z.array(z.strictObject({ id: z.uuid(), name }))
 export type ImageLibrary = z.infer<typeof imageLibrarySchema>
-export const illustrationConfig = z.strictObject({ presetId: z.union([z.uuid(), z.literal('')]), ratio: z.union([z.literal(''), imageRatio]).default(''), model: z.string().regex(/^[\w.-]*$/).max(200), permanent: z.string(), extras: z.array(z.string()) })
+export const illustrationConfig = z.strictObject({ presetId: z.union([z.uuid(), z.literal('')]), ratio: z.union([z.literal(''), imageRatio]).default(''), model: z.union([z.literal(''), imageModelId]), permanent: z.string(), extras: z.array(z.string()) })
 export type IllustrationConfig = z.infer<typeof illustrationConfig>
 export function selectedPreset(config: IllustrationConfig, presets: ImagePreset[]) {
   const p = presets.find(x => x.id === config.presetId)
@@ -76,5 +92,5 @@ export interface IllustrationApi {
   draftSources(target: ImageTarget): Promise<SceneDraftSources>
   draft(target: ImageTarget, input: SceneDraft, modelProfileId?: string): Promise<string>
   draw(target: ImageTarget, drawing: Drawing): Promise<void>
-  saveKey(service: z.infer<typeof cloudService>, key: string): Promise<void>
+  saveKey(service: z.infer<typeof cloudService>, key: string, baseUrl?: string): Promise<void>
 }

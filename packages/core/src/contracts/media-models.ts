@@ -1,0 +1,17 @@
+import { z } from 'zod'
+import { mediaBaseUrl } from './media-endpoint'
+import type { AvailableModel } from './model'
+
+export const mediaModelTarget = z.union([
+  z.strictObject({ kind: z.literal('drawing'), provider: z.enum(['seedream', 'siliconflow', 'openai', 'google', 'qwen']) }),
+  z.strictObject({ kind: z.literal('drawing'), provider: z.literal('comfy'), port: z.int().min(1).max(65535), nodeClass: z.string().regex(/^[a-zA-Z0-9_]{1,128}$/), field: z.string().regex(/^[a-zA-Z0-9_]{1,128}$/) }),
+  z.strictObject({ kind: z.literal('speech'), provider: z.enum(['openai', 'elevenlabs', 'minimax']) }),
+  z.strictObject({ kind: z.enum(['drawing', 'speech']), provider: z.literal('compatible'), baseUrl: mediaBaseUrl }),
+  z.strictObject({ kind: z.literal('speech'), provider: z.literal('local'), baseUrl: mediaBaseUrl }),
+])
+export type MediaModelTarget = z.infer<typeof mediaModelTarget>
+export interface MediaModel extends AvailableModel { unavailable?: string }
+export interface MediaModelsApi {
+  list(id: string, target: MediaModelTarget): Promise<MediaModel[]>
+  cancel(id: string): Promise<void>
+}

@@ -2,7 +2,7 @@ import { nativeImage } from 'electron'
 import type { ImageContent } from '@earendil-works/pi-ai'
 import type { IllustrationStore } from '@chatsupi/core/illustration-store'
 import type { ChatService } from '@chatsupi/core/chat'
-import { illustrationConfig, imageServices, selectedPreset, type Drawing, type ImagePreset, type ImageTarget, type Illustration } from '@chatsupi/core/illustration'
+import { mediaCredentialScope, illustrationConfig, imageServices, selectedPreset, type Drawing, type ImagePreset, type ImageTarget, type Illustration } from '@chatsupi/core/illustration'
 import type { ImageAssets } from '../image-assets'
 import type { Credentials } from '../credentials'
 import { comfyImage } from './comfy'
@@ -45,7 +45,7 @@ export class DrawingService {
     if (timeout) signal = AbortSignal.any([signal, timeout])
     let size = 0
     const refs = d.references.map(id => { const data = this.assets.read(id); size += data.byteLength; if (size > 32 * 1024 * 1024) throw new Error('本次参考图总大小不能超过 32 MiB'); return data })
-    const result = await (p.service === 'comfy' ? comfyImage(p, d, refs, signal) : cloudImage(p, d, refs, this.credentials.imageKey(p.service), signal)).catch((error: unknown) => {
+    const result = await (p.service === 'comfy' ? comfyImage(p, d, refs, signal) : cloudImage(p, d, refs, this.credentials.mediaKey('drawing', mediaCredentialScope(p.service, p.service === 'compatible' ? p.baseUrl : undefined)), signal)).catch((error: unknown) => {
       if (timeout?.aborted) throw new Error(`绘图达到 ${milliseconds! / 1000} 秒超时上限`)
       throw error
     })

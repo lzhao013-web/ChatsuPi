@@ -1,4 +1,5 @@
 export * from './execute'
 export * from './messages'
 export * from './models'
-export * from './connection-models'
+export { listConnectionModels } from './connection-models'
+export { listMediaModels } from './media-models'

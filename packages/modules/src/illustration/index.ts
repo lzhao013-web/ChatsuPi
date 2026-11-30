@@ -11,15 +11,14 @@ export function illustration(draw: DrawTool): ModuleDefinition<IllustrationConfi
     configSchema: illustrationConfig, defaultConfig: { presetId: '', ratio: '', model: '', permanent: '', extras: ['人物特写，突出神态和视线。', '环境空镜，不出现人物。', '水彩插画，保留纸张肌理。'] },
     globalSettings: { editor: 'image-presets', label: '绘图预设', description: '管理本机工作流和云端生图模型。', saveMode: 'global' },
     editor: { category: 'tools', description: '根据对话生成插画，或允许角色调用绘图工具。', variables: [], hints: ['参考图仅在选用时发送给绘图服务。角色不能更换服务或模型。'], fields: [
-      { key: 'presetId', kind: 'image-preset', label: '绘图预设' }, { key: 'model', kind: 'text', template: false, label: '云端模型覆盖（留空跟随预设）' },
-      { key: 'ratio', label: '默认画幅', kind: 'select', options: [{ value: '', label: '跟随全局预设' }, ...imageRatio.options.map(value => ({ value, label: value }))] },
+      { key: 'presetId', kind: 'image-preset', label: '绘图预设', modelField: 'model', ratioField: 'ratio' },
       { key: 'permanent', kind: 'textarea', template: false, label: '常驻提示词' }, { key: 'extras', kind: 'textarea-list', template: false, label: '可选附加词', itemLabel: '附加词', addLabel: '添加附加词' }] },
     contributeTools(config, scope) {
       const sources = imageSources(scope.imageLibrary ?? [], scope.entityAppearance)
       let preset: ImagePreset | undefined, limits: DrawingLimits | undefined, issue: string | undefined
       try {
         preset = selectedPreset(config, scope.imagePresets ?? []); limits = drawingLimits(preset)
-        if (preset.ratio && !limits.ratio) throw new Error('此工作流使用固定画幅，请清空预设和实体的画幅覆盖。')
+        if (preset.ratio && !limits.ratio) throw new Error('此绘图预设不接受画幅设置，请清空预设和实体的画幅覆盖。')
       } catch (error) { issue = (error as Error).message }
       const negativeSupported = limits?.negative
       const refs = z.array(z.uuid()).min(limits?.minRefs ?? 0).max(limits?.maxRefs ?? 0)
@@ -36,7 +35,7 @@ export function illustration(draw: DrawTool): ModuleDefinition<IllustrationConfi
         if (a.references?.some(id => !sources.some(s => s.id === id))) throw new ToolError('参考图不在该实体允许使用的素材中')
         return drawingSchema.parse({ ratio: a.ratio ?? preset?.ratio, prompt: promptText(config.permanent, extras, a.scene), negative: a.negative ?? '', references: a.references ?? [] })
       }
-      const target = preset ? `${imageServices[preset.service]} · ${preset.name} · ${preset.service === 'comfy' ? `127.0.0.1:${preset.port}` : preset.model}` : '未配置'
+      const target = preset ? `${imageServices[preset.service]} · ${preset.name} · ${preset.service === 'comfy' ? `127.0.0.1:${preset.port}` : preset.service === 'compatible' ? `${preset.baseUrl} · ${preset.model}` : preset.model}` : '未配置'
       const execute = async (id: string, d: Drawing, signal: AbortSignal) => {
         if (!preset || !scope.sessionId) throw new Error(issue ?? '缺少绘图会话')
         await draw(preset, d, scope.sessionId, id, signal)

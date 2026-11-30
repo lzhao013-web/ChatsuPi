@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useEffectEvent, useId, useLayoutEffec
 import { ArrowDown, ArrowUp, AudioLines, BookOpen, Check, ChevronRight, Copy, CornerDownRight, Ellipsis, Eye, EyeOff, FlaskConical, History, Layers3, Menu, PanelLeftClose, PanelLeftOpen, PanelsTopLeft, MessageSquarePlus, Pencil, Pin, Plus, RotateCcw, Search, Send, Settings, Settings2, Sparkles, Square, Trash2, UserRound, X } from 'lucide-react'
 import { initialGreetings, replyVersions, type ChatCommand, type ChatInputPreviewQuery, type RunIntent, type ContextItem, type CustomEntry, type Entity, type MessageEntry, type ModuleEntry, type ModuleInstance, type ModuleMode, type Session, type SessionSummary, type VariableBinding, type RunSummary } from '@chatsupi/core/chat-contracts'
 import { resolveReadingTypography } from '@chatsupi/core/appearance'
-import { activeSpeech, speechMessage, speechVersion, type SpeechTarget } from '@chatsupi/core/speech'
+import { speechConnection, activeSpeech, speechMessage, speechVersion, type SpeechTarget } from '@chatsupi/core/speech'
 import { SpeechAttachment, SpeechDialog, useReplySpeech } from './ReplySpeech'
 import { resolveReplyDisplayMode, withSessionThinkingOverride } from '@chatsupi/core/configuration'
 import type { SessionThinkingLevel } from '@chatsupi/core/model'
@@ -464,13 +464,13 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
     : undefined
   const drawing = entity && session ? activeDrawing(entity, session) : undefined
   const voice = entity && session ? activeSpeech(entity, session) : undefined
-  const speechDestination = state.global.speechService?.model ? state.global.speechService.baseUrl : undefined
+  const speechDestination = speechConnection(state.global.speechService)?.baseUrl
   async function removeSpeech(clipId: string, sessionId: string) {
     if (!await ask({ title: '删除语音？', description: '只删除这段音频，消息和参考音频保留。', confirmLabel: '删除语音', cancelLabel: '取消', tone: 'danger' })) return
     try { await window.chatsupiSpeech.remove(sessionId, clipId) }
     catch (error) { setError(error instanceof Error ? error.message : '删除语音失败。') }
   }
-  return <DrawingPresets.Provider value={state.global.imagePresets ?? []}><VoiceLibraryOptions.Provider value={state.global.voiceLibrary ?? []}><div className={`workspace ${background ? 'has-background' : ''}`} data-bg-tone={background ? backgroundTone : undefined} style={workspaceStyle}>
+  return <DrawingPresets.Provider value={state.global.imagePresets ?? []}><VoiceLibraryOptions.Provider value={{ voices: state.global.voiceLibrary ?? [], connection: speechConnection(state.global.speechService) }}><div className={`workspace ${background ? 'has-background' : ''}`} data-bg-tone={background ? backgroundTone : undefined} style={workspaceStyle}>
     <div className="workspace-body" style={imagePaletteStyle}>
       {activeDrawer === 'navigation' && <div className="drawer-backdrop navigation-backdrop" aria-hidden="true" onClick={() => closeDrawer('navigation')} />}
       {(activeDrawer === 'context' || activeDrawer === 'portrait') && <div className="drawer-backdrop context-backdrop" aria-hidden="true" onClick={() => closeDrawer(activeDrawer)} />}

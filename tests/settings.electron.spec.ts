@@ -352,6 +352,185 @@ test('会话设置支持原生目录选择、缺凭据直达与人设预览，�
   await page.getByRole('alertdialog', { name: '放弃未保存的修改？', exact: true }).getByRole('button', { name: '放弃修改', exact: true }).click()
 })
 
+test('旧绘图服务从目录选模型：实体覆盖不改全局，ComfyUI 只改指定节点输入', async () => {
+  const qwenId = crypto.randomUUID(), comfyId = crypto.randomUUID()
+  const workflow = {
+    '1': { class_type: 'DualCLIPLoader', inputs: { clip_name1: 'one.safetensors', clip_name2: 'old.safetensors', type: 'flux' } },
+    '2': { class_type: 'CLIPTextEncode', inputs: { clip: ['1', 0], text: '%prompt%' } },
+    '3': { class_type: 'SaveImage', inputs: { filename_prefix: 'output' } },
+  }
+  const { global, modules } = await load()
+  await command({ type: 'global.save', config: { ...global, imagePresets: [
+    { service: 'qwen', id: qwenId, name: '套餐画室', model: 'my-existing-id' },
+    { service: 'comfy', id: comfyId, name: '本机工作流', port: 8211, outputNode: '3', workflow: JSON.stringify(workflow) },
+  ] } })
+  const made = await command({ type: 'entity.create', name: '旧服务测试', presetId: null }); if (made.kind !== 'entity') throw new Error('未创建实体')
+  const entity = (await load()).entities.find(e => e.id === made.id)!, mod = modules.find(m => m.moduleId === 'illustration')!
+  await command({ type: 'entity.save', ...entity, confirmedRemovedIds: [], confirmedSessionIds: [], instances: [
+    { instanceId: crypto.randomUUID(), name: mod.name, moduleId: mod.moduleId, configVersion: mod.configVersion, enabled: true, config: { ...mod.defaultConfig, presetId: qwenId } },
+  ] })
+  await app.evaluate(() => {
+    globalThis.fetch = async (url, init) => {
+      if (new Headers(init?.headers).has('Authorization') || init?.body) throw new Error('目录不应携带凭据或生成请求')
+      if (String(url) === 'https://help.aliyun.com/zh/model-studio/token-plan-image-generation.md') return new Response('## 支持的模型\n| 模型 | 说明 |\n| --- | --- |\n| `qwen-image-3.0-pro` | 千问 |\n| `wan2.7-image` | 万相 |')
+      if (String(url) === 'http://127.0.0.1:8211/object_info/DualCLIPLoader') return Response.json({ DualCLIPLoader: { input: { required: { clip_name1: [['one.safetensors']], clip_name2: [['sub/new.safetensors']] } } } })
+      throw new Error('非预期接口')
+    }
+  })
+  await page.reload(); await page.getByRole('button', { name: '全局设置', exact: true }).click()
+  const settings = page.getByRole('dialog', { name: '全局设置', exact: true }), list = page.getByRole('dialog', { name: / · 模型列表$/ })
+  await settings.getByRole('button', { name: '绘图预设', exact: true }).click(); await settings.getByRole('button', { name: '获取模型列表' }).click()
+  await expect(list).toContainText('来自阿里云公开的 Token Plan 图像模型表'); await expect(list).toContainText('my-existing-id'); await list.getByRole('button', { name: /qwen-image-3.0-pro/ }).click()
+  await settings.getByRole('complementary', { name: '绘图预设列表' }).getByRole('button', { name: /本机工作流/ }).click()
+  await settings.getByText('工作流模型 · 2 个输入').click()
+  await settings.getByRole('group', { name: '节点 1 · clip_name2' }).getByRole('button', { name: '获取模型列表' }).click()
+  await expect(list.getByRole('button', { name: 'one.safetensors' })).toHaveCount(0); await list.getByRole('button', { name: 'sub/new.safetensors' }).click()
+  expect(JSON.parse(await settings.getByLabel('API 格式工作流').inputValue())).toEqual({ ...workflow, '1': { ...workflow['1'], inputs: { ...workflow['1'].inputs, clip_name2: 'sub/new.safetensors' } } })
+  await settings.getByRole('button', { name: '保存全局设置', exact: true }).click(); await expect(settings).toBeHidden()
+  await openEntitySettings(page, entity.name); await page.getByRole('tab', { name: '模块装配', exact: true }).click(); await page.getByRole('button', { name: '配置对话插画', exact: true }).click()
+  const override = page.getByLabel('云端模型覆盖（留空跟随预设）'); await expect(override).toHaveValue('')
+  await page.getByRole('button', { name: '获取模型列表' }).click(); await list.getByRole('button', { name: /wan2.7-image/ }).click(); await expect(override).toHaveValue('wan2.7-image')
+  await captureWindow(app, test.info().outputPath('entity-model-selection.png'))
+  await page.getByRole('button', { name: '保存实体', exact: true }).click(); await expect(page.getByRole('dialog')).toHaveCount(0)
+  const saved = await load(); expect(saved.entities.find(e => e.id === entity.id)?.instances[0].config.model).toBe('wan2.7-image')
+  expect(saved.global.imagePresets?.find(p => p.id === qwenId)).toMatchObject({ model: 'qwen-image-3.0-pro' })
+})
+
+test('媒体模型发现只在点击时查询：选择、取消和目录失败都不覆盖已有配置', async () => {
+  await app.evaluate(() => {
+    const state = Object.assign(globalThis, { directoryCalls: [] as string[], cancelledDirectory: false })
+    globalThis.fetch = async (url, init) => {
+      const address = String(url), headers = new Headers(init?.headers)
+      state.directoryCalls.push(address)
+      if (init?.body || init?.method && init.method !== 'GET') throw new Error('模型目录只能使用 GET')
+      if (address === 'https://api.siliconflow.cn/v1/models?type=image' && headers.get('Authorization') === 'Bearer drawing-example') return Response.json({ data: [{ id: 'Future/New-Image' }, { id: 'Qwen/Qwen-Image-Edit' }] })
+      if (address === 'https://api.elevenlabs.io/v1/models' && headers.get('xi-api-key') === 'voice-example') return Response.json([{ model_id: 'voice-next', name: '下一代语音', can_do_text_to_speech: true }])
+      if (address === 'https://custom.test/team-a/v1/models' && headers.get('Authorization') === 'Bearer custom-example') return Response.json({ data: [{ id: 'alias-a' }] })
+      if (address === 'https://custom.test/team-b/v1/models' && !headers.has('Authorization')) return new Response('private error detail', { status: 404 })
+      if (address === 'http://localhost:8110/v1/models') return new Promise<Response>((_, reject) => {
+        init?.signal?.addEventListener('abort', () => { state.cancelledDirectory = true; reject(new Error('已取消')) }, { once: true })
+      })
+      throw new Error('地址或凭据不匹配')
+    }
+  })
+  const calls = () => app.evaluate(() => (globalThis as typeof globalThis & { directoryCalls: string[] }).directoryCalls)
+  await page.getByRole('button', { name: '全局设置', exact: true }).click()
+  const d = page.getByRole('dialog', { name: '全局设置', exact: true }), discover = d.getByRole('button', { name: '获取模型列表' })
+  const dialog = page.getByRole('dialog', { name: / · 模型列表$/ })
+  await d.getByRole('button', { name: '绘图预设', exact: true }).click(); await d.getByRole('button', { name: '新建绘图预设' }).click()
+  await page.getByRole('dialog', { name: '选择绘图服务' }).getByRole('button', { name: '硅基流动' }).click()
+  await d.getByLabel('硅基流动 API Key').fill('drawing-example'); await expect(discover).toBeDisabled()
+  await d.getByRole('button', { name: '保存此服务凭据' }).click(); expect(await calls()).toEqual([])
+  await d.getByLabel('预设画幅').selectOption('3:2'); await discover.click()
+  await expect(dialog.getByRole('button', { name: /Future\/New-Image/ })).toBeDisabled()
+  await expect(dialog).toContainText('当前模型 Qwen/Qwen-Image 未在本次结果中列出，已保留。')
+  await captureWindow(app, test.info().outputPath('media-model-results.png'))
+  await dialog.getByLabel('搜索模型').fill('Edit'); await dialog.getByRole('button', { name: 'Qwen/Qwen-Image-Edit', exact: true }).click()
+  await expect(d.getByLabel('预设画幅')).toHaveValue('3:2'); await expect(d).toContainText('该模型不接受画幅'); await d.getByLabel('预设画幅').selectOption('')
+  await d.getByRole('button', { name: '语音合成', exact: true }).click(); const provider = d.getByLabel('语音供应商'), model = d.getByLabel('语音模型 ID')
+  await d.getByLabel('语音服务地址').fill('http://localhost:8110'); await discover.click(); await expect(dialog).toContainText('正在获取模型列表'); await dialog.press('Escape')
+  await expect.poll(() => app.evaluate(() => (globalThis as typeof globalThis & { cancelledDirectory: boolean }).cancelledDirectory)).toBe(true)
+  await provider.selectOption('compatible'); const root = d.getByLabel('语音服务根地址'); await root.fill('https://custom.test/team-a/v1')
+  await d.getByLabel('自定义 OpenAI Speech 兼容 API Key').fill('custom-example'); await d.getByRole('button', { name: '保存此服务凭据' }).click()
+  await discover.click(); await dialog.getByRole('button', { name: 'alias-a' }).click(); await expect(model).toHaveValue('alias-a')
+  await root.fill('https://custom.test/team-b/v1'); await discover.click(); await expect(dialog.getByRole('alert')).toContainText('HTTP 404'); await expect(dialog).not.toContainText('private error detail'); await dialog.press('Escape')
+  await expect(model).toHaveValue('alias-a'); await provider.selectOption('elevenlabs'); await d.getByLabel('ElevenLabs API Key').fill('voice-example'); await d.getByRole('button', { name: '保存此服务凭据' }).click()
+  await discover.click(); await dialog.getByRole('button', { name: /下一代语音/ }).click(); await expect(model).toHaveValue('voice-next')
+  expect((await load()).global.speechService?.active).not.toBe('elevenlabs')
+  await d.getByRole('button', { name: '保存全局设置', exact: true }).click(); await expect(d).toBeHidden()
+  expect((await load()).global.speechService?.elevenlabs?.model).toBe('voice-next'); expect(await calls()).toHaveLength(5)
+})
+
+test('Seedream 按所选顺序发送两张参考图，重新打开会话从本机显示插画', async () => {
+  const fixtures = await app.evaluate(({ nativeImage }) => {
+    const png = (w: number, h: number) => nativeImage.createFromBitmap(Buffer.alloc(w * h * 4, 255), { width: w, height: h }).toPNG()
+    globalThis.fetch = async (url, init) => {
+      if (String(url) !== 'https://ark.cn-beijing.volces.com/api/v3/images/generations') throw new Error('非预期的生图服务')
+      const body = JSON.parse(String(init?.body))
+      const widths = body.image.map((item: string) => Buffer.from(item.split(',')[1], 'base64').readUInt32BE(16))
+      if (String(widths) !== '7,4' || body.size !== '2496x1664' || body.prompt !== '雨后站台') throw new Error('参考图、画幅或描述不符')
+      return Response.json({ data: [{ b64_json: png(30, 20).toString('base64') }] })
+    }
+    return [4, 7].map(w => Array.from(png(w, 4)))
+  })
+  const refs = await page.evaluate(async files => Promise.all(files.map(bytes => window.chatsupiImages.importImage(new Uint8Array(bytes)))), fixtures)
+  const { global, modules } = await load(), presetId = crypto.randomUUID()
+  await command({ type: 'global.save', config: { ...global, imagePresets: [{ id: presetId, name: '云画室', service: 'seedream', model: 'doubao-seedream-5-5-261028' }] } })
+  await page.evaluate(() => window.drawing.saveKey('seedream', 'synthetic-key'))
+  const created = await command({ type: 'entity.create', name: '画家', presetId: null }); if (created.kind !== 'entity') throw new Error('未创建实体')
+  const entity = (await load()).entities.find(e => e.id === created.id)!, mod = modules.find(m => m.moduleId === 'illustration')!
+  await command({ type: 'entity.save', ...entity, confirmedRemovedIds: [], confirmedSessionIds: [], imageLibrary: refs.map((id, i) => ({ id, name: ['发型', '构图'][i] })), instances: [
+    { instanceId: crypto.randomUUID(), name: mod.name, moduleId: mod.moduleId, configVersion: mod.configVersion, enabled: true, config: { ...mod.defaultConfig, presetId } },
+  ] })
+  const session = await command({ type: 'session.create', entityId: entity.id, title: '云画室测试' }); if (session.kind !== 'session') throw new Error('未创建会话')
+  await command({ type: 'message.insert', sessionId: session.id, version: (await load(session.id)).session!.version, role: 'user', text: '到站了' })
+  await page.reload(); await openSession(page, '云画室测试')
+  await page.getByRole('button', { name: '消息操作', exact: true }).press('Enter'); await page.getByRole('button', { name: '画一张', exact: true }).click()
+  const panel = page.getByRole('dialog', { name: '画一张' })
+  await panel.getByLabel('画面描述', { exact: true }).fill('雨后站台'); await panel.getByLabel('本次画幅').selectOption('3:2')
+  for (const name of ['构图', '发型']) await panel.getByRole('checkbox', { name, exact: true }).check()
+  await panel.getByRole('button', { name: '生成插画' }).click(); await expect(panel).toBeHidden()
+  const [saved] = (await load(session.id)).illustrations!
+  expect(saved).toMatchObject({ ratio: '3:2', references: [refs[1], refs[0]] })
+  await page.reload(); await openSession(page, '云画室测试')
+  const image = page.getByRole('img', { name: '本次对话生成的插画' }); await expect(image).toHaveAttribute('src', `chatsupi-image://local/${saved.id}.png`)
+  await expect.poll(() => image.evaluate((el: HTMLImageElement) => [el.naturalWidth, el.naturalHeight])).toEqual([30, 20])
+})
+
+test('云媒体按服务和模型显示字段，试听与会话配音只发送已选云端音色', async () => {
+  await app.evaluate(() => {
+    globalThis.fetch = async (url, init) => {
+      if (String(url) !== 'https://api.minimax.cn/v1/t2a_v2') throw new Error('未知测试地址')
+      const body = JSON.parse(String(init?.body))
+      const expectedVoices: Record<string,string> = { '你好，这是我的声音。':'private-id', '听到啦！':'private-id', '走吧。':'male-qn-qingse' }
+      if (!(body.text in expectedVoices) || body.voice_setting.voice_id !== expectedVoices[body.text] || body.voice_ref || body.reference_text || body.voice_setting.emotion !== 'happy' || new Headers(init?.headers).get('Authorization') !== 'Bearer synthetic-key') throw new Error('台词、音色、凭据或请求格式错误')
+      return Response.json({ data:{ status:2, audio:'0100'.repeat(2400) }, base_resp:{ status_code:0 } })
+    }
+  })
+  await page.getByRole('button', { name:'全局设置', exact:true }).click()
+  const d = page.getByRole('dialog', { name:'全局设置', exact:true })
+  await d.getByRole('button', { name:'绘图预设', exact:true }).click()
+  await d.getByRole('button', { name:'新建绘图预设' }).click()
+  await page.getByRole('dialog', { name:'选择绘图服务' }).getByRole('button', { name:'硅基流动' }).click()
+  await expect(d.getByLabel('绘图服务根地址')).toHaveCount(0)
+  await d.getByLabel('预设画幅').selectOption('3:2')
+  await d.getByRole('combobox',{name:'模型 ID',exact:true}).selectOption('Qwen/Qwen-Image-Edit-2509')
+  await expect(d.getByText('该模型不接受画幅，请清除预设画幅。')).toBeVisible()
+  await d.getByLabel('预设画幅').selectOption(''); await expect(d.getByLabel('预设画幅')).toHaveCount(0)
+  await d.getByRole('button', { name:'新建绘图预设' }).click()
+  await page.getByRole('dialog', { name:'选择绘图服务' }).getByRole('button', { name:'自定义 OpenAI Images 兼容' }).click()
+  await d.getByLabel('绘图服务根地址').fill('http://127.0.0.1:8101/v1'); await d.getByLabel('模型 ID',{exact:true}).fill('custom/test')
+  await d.getByRole('button', { name:'语音合成', exact:true }).click()
+  const provider = d.getByLabel('语音供应商')
+  await provider.selectOption('compatible'); await d.getByLabel('语音服务根地址').fill('http://127.0.0.1:8102/v1'); await d.getByLabel('语音模型 ID').fill('test-voice')
+  for (const id of ['openai','elevenlabs','minimax']) { await provider.selectOption(id); await expect(d.getByLabel('语音服务根地址')).toHaveCount(0); await expect(d.getByLabel('语音服务地址')).toHaveCount(0) }
+  await d.getByText('朗读设置',{exact:true}).click(); await d.getByRole('combobox',{name:'情绪',exact:true}).selectOption('happy')
+  await d.getByLabel('MiniMax API Key').fill('synthetic-key'); await d.getByRole('button',{ name:'保存此服务凭据' }).click()
+  await d.getByRole('button',{ name:'添加音色' }).click(); await d.getByLabel('服务音色 ID').fill('private-id')
+  await expect(d.getByLabel('参考逐字稿')).toHaveCount(0); await d.getByRole('button',{ name:'生成试听' }).click(); await expect(d.getByLabel('播放试听')).toBeVisible()
+  await captureWindow(app,test.info().outputPath('minimax-voice-library.png'))
+  await d.getByRole('button',{ name:'添加音色' }).click(); await d.getByLabel('音色名称').fill('青涩青年')
+  await d.getByRole('button',{ name:'保存全局设置',exact:true }).click(); await expect(d).toBeHidden()
+  const { global, modules } = await load(), [profileVoice, guestVoice] = global.voiceLibrary!, guest = crypto.randomUUID()
+  expect(profileVoice.remote).toMatchObject({ provider:'minimax',voiceId:'private-id' }); expect(profileVoice.reference).toBeNull()
+  const created = await command({type:'entity.create',name:'云端演员',presetId:null}); if (created.kind !== 'entity') throw new Error('未创建实体')
+  const entity = (await load()).entities.find(e => e.id === created.id)!, mod = modules.find(m => m.moduleId === 'character-speech')!, instanceId = crypto.randomUUID()
+  const character = modules.find(m => m.moduleId === 'character')!
+  await command({ type:'entity.save',...entity,confirmedRemovedIds:[],confirmedSessionIds:[],instances:[
+    { instanceId,moduleId:mod.moduleId,configVersion:mod.configVersion,name:mod.name,enabled:true,config:{ ...mod.defaultConfig,voiceId:profileVoice.id,speakers:[{id:guest,name:'旅客',aliases:'',voiceId:guestVoice.id}] } },
+    { instanceId:crypto.randomUUID(),moduleId:character.moduleId,configVersion:character.configVersion,name:character.name,enabled:true,config:{ ...character.defaultConfig,opening:'她答：“听到啦！”\n旅客说：“走吧。”' } },
+  ] })
+  const s = await command({type:'session.create',entityId:entity.id,title:'云端配音'}); if (s.kind !== 'session') throw new Error('未创建会话')
+  await page.reload(); await openSession(page,'云端配音'); const card = page.getByTestId('chat-message').filter({hasText:'听到啦！'})
+  await card.getByRole('button',{name:'消息操作',exact:true}).click(); await page.getByRole('button',{name:'生成语音',exact:true}).click()
+  const speech = page.getByRole('dialog',{name:'生成语音',exact:true}); await expect(speech.getByText('拟写表演指导',{exact:true})).toHaveCount(0)
+  await expect(speech.getByRole('button',{name:'匹配台词说话人'})).toBeVisible()
+  await speech.getByLabel('第 1 行说话人').selectOption('primary'); await speech.getByLabel('第 2 行说话人').selectOption(guest)
+  await speech.getByRole('button',{name:'生成语音',exact:true}).click()
+  const player = card.getByLabel('播放角色语音'); await expect(player).toBeVisible()
+  await player.evaluate((el: HTMLAudioElement) => el.load()); await expect.poll(() => player.evaluate((el: HTMLAudioElement) => el.duration)).toBeCloseTo(0.2)
+})
+
 test('绘图预设按名称选择，编辑草稿随预设切换保留，服务凭据不会串入其他预设', async () => {
   const { global } = await load()
   await command({ type: 'global.save', config: { ...global, appearance: { ...global.appearance, background: null, theme: 'dark' } } })
@@ -372,7 +551,7 @@ test('绘图预设按名称选择，编辑草稿随预设切换保留，服务�
   await draftPrompt.fill('为本机模型用英文拟写。')
   await expect(dialog.getByRole('heading', { name: /服务凭据/ })).toHaveCount(0)
   await add.click(); await captureWindow(app, test.info().outputPath('drawing-preset-service-picker.png'))
-  await picker.getByRole('button', { name: 'OpenAI Images' }).click()
+  await picker.getByRole('button', { name: 'OpenAI Images', exact: true }).click()
   await dialog.getByLabel('预设名称').fill('云端草稿')
   await expect(draftPrompt).toHaveValue('')
   await draftPrompt.fill('为云端模型用中文拟写。')

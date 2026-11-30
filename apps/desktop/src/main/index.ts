@@ -3,11 +3,11 @@ import { IllustrationStore } from '@chatsupi/core/illustration-store'
 import { DrawingService } from './illustration/service'
 import { ChatStore } from '@chatsupi/core/chat-store'
 import { SpeechStore } from '@chatsupi/core/speech-store'
-import { speechGenerateOptionsSchema, speechTargetSchema, speechTextSchema, speechVoiceBindings } from '@chatsupi/core/speech'
+import { remoteVoiceSchema, speechServiceSchema, speechProvider, speechGenerateOptionsSchema, speechTargetSchema, speechTextSchema, speechVoiceBindings } from '@chatsupi/core/speech'
 import { SpeechService } from './speech/service'
 import { createSpeechDirector } from './speech/direction'
 import { z } from 'zod'
-import { cloudService, drawingSchema, imageTarget, sceneDraftSchema } from '@chatsupi/core/illustration'
+import { mediaCredentialScope, cloudService, drawingSchema, imageTarget, sceneDraftSchema } from '@chatsupi/core/illustration'
 import { ImageAssets } from './image-assets'
 import { createChatNotifier, type ChatNotificationBackend } from './chat-notifications'
 import { zhCN } from 'zod/locales'
@@ -30,11 +30,12 @@ import { ContextTokenizers } from './context-tokenizers'
 import { ChatGptSubscription } from './chatgpt-subscription'
 import { ChatService } from '@chatsupi/core/chat'
 import { connectionProvider } from '@chatsupi/core/configuration'
-import { listConnectionModels, modelOutputLimits, resolveAutomaticThinkingCapability } from '@chatsupi/core/pi'
+import { mediaModelTarget } from '@chatsupi/core/media-models'
+import { listMediaModels, listConnectionModels, modelOutputLimits, resolveAutomaticThinkingCapability } from '@chatsupi/core/pi'
 import { modelOutputLimit, providerSchema, unknownModelOutputTokens } from '@chatsupi/core/model'
 import { ModuleRegistry } from '@chatsupi/core/modules'
 import { chatCommandSchema, chatHistorySchema, chatInputPreviewSchema, chatLoadSchema, connectionModelsSchema, pickDirectorySchema, type ChatEvent } from '@chatsupi/core/chat-contracts'
-import { chatChannels, codeMenuChannel, imageChannels, drawingChannels, speechChannels } from '@chatsupi/core/channels'
+import { chatChannels, mediaModelChannels, codeMenuChannel, imageChannels, drawingChannels, speechChannels } from '@chatsupi/core/channels'
 import { appearanceImageIds, type GlobalAppearance } from '@chatsupi/core/appearance'
 import { paletteWindowBackground } from '../shared/appearance-palette'
 import { migrateContextText, registerBuiltinModules, importSillyTavernWorldBook, importSillyTavernPreset } from '@chatsupi/modules'
@@ -197,7 +198,7 @@ async function bootstrap(): Promise<void> {
   }
   const speech = new SpeechService(speechStore, mediaChat, registry, createSpeechDirector(chatOptions.prepare), (event) => {
     if (!quitting && !window.webContents.isDestroyed()) window.webContents.send(speechChannels.event, event)
-  })
+  }, c => credentials.mediaKey('speech', mediaCredentialScope(c.provider, c.baseUrl)))
   protocol.handle('chatsupi-audio', (request) => speech.response(request))
   const chat = new ChatService(store.db, chatOptions)
   speechStore.pruneReferences(new Set((store.configs.global().voiceLibrary ?? []).flatMap(({ reference }) => reference ? [reference.id] : [])))
@@ -248,6 +249,20 @@ async function bootstrap(): Promise<void> {
     if (tokenizers.loadingVocabulary) throw new Error('分词词表正在加载，请稍后再清理。')
     clearTokenizerFiles(paths)
   })
+  const modelLists = new Map<string, AbortController>()
+  ipcMain.handle(mediaModelChannels.list, async (event, requestId: unknown, input: unknown) => {
+    assertSender(event)
+    const id = z.uuid().parse(requestId), target = mediaModelTarget.parse(input)
+    if (modelLists.has(id)) throw new Error('模型列表请求已在进行。')
+    const key = target.provider === 'local' || target.provider === 'comfy' || target.provider === 'qwen' ? '' : credentials.mediaKey(target.kind, mediaCredentialScope(target.provider, target.provider === 'compatible' ? target.baseUrl : undefined))
+    const controller = new AbortController()
+    modelLists.set(id, controller)
+    try { return await listMediaModels(target, key, { signal: controller.signal, timeoutMilliseconds: store.configs.global().operationTimeouts?.modelList }) }
+    finally { modelLists.delete(id) }
+  })
+  ipcMain.handle(mediaModelChannels.cancel, (event, id: unknown) => { assertSender(event); modelLists.get(z.uuid().parse(id))?.abort() })
+  ipcMain.handle(speechChannels.audition, (event, id, config, voice) => { assertSender(event); return speech.audition(z.uuid().parse(id), speechServiceSchema.parse(config), remoteVoiceSchema.parse(voice)) })
+  ipcMain.handle(speechChannels.cancelAudition, (event, id) => { assertSender(event); speech.cancelAudition(z.uuid().parse(id)) })
   ipcMain.handle(speechChannels.import, (event, name: unknown, bytes: unknown) => { assertSender(event); return speech.importReference(name, bytes) })
   ipcMain.handle(speechChannels.state, (event, sessionId: unknown) => { assertSender(event); return speech.state(z.uuid().parse(sessionId)) })
   ipcMain.handle(speechChannels.preview, (event, target: unknown) => { assertSender(event); return speech.preview(speechTargetSchema.parse(target)) })
@@ -273,7 +288,8 @@ async function bootstrap(): Promise<void> {
   })
   ipcMain.handle(speechChannels.remove, (event, sessionId: unknown, id: unknown) => { assertSender(event); speech.remove(z.uuid().parse(sessionId), z.uuid().parse(id)) })
   ipcMain.handle(drawingChannels.cancel, (event, id) => { assertSender(event); drawing.cancel(z.uuid().parse(id)) })
-  ipcMain.handle(drawingChannels.saveKey, (event, service, key) => { assertSender(event); credentials.saveImageKey(cloudService.parse(service), z.string().trim().max(4096).parse(key)) })
+  ipcMain.handle(drawingChannels.saveKey, (event, service, key, url) => { assertSender(event); credentials.saveMediaKey('drawing', mediaCredentialScope(cloudService.parse(service), z.string().optional().parse(url)), z.string().trim().max(4096).parse(key)) })
+  ipcMain.handle(speechChannels.saveKey, (event, provider, key, url) => { assertSender(event); credentials.saveMediaKey('speech', mediaCredentialScope(speechProvider.parse(provider), z.string().optional().parse(url)), z.string().trim().max(4096).parse(key)) })
   ipcMain.handle(drawingChannels.draftSources, (event, target: unknown) => {
     assertSender(event)
     return chat.sceneDraftSources(imageTarget.parse(target))
@@ -471,6 +487,7 @@ async function bootstrap(): Promise<void> {
     if (quitting) return
     event.preventDefault()
     quitting = true
+    for (const request of modelLists.values()) request.abort()
     drawing.stop()
     stopRegexProcessing()
     void Promise.all([service?.shutdown(), chat.shutdown(), chatGpt.shutdown(), speech.shutdown()]).then(() => credentials.drainOAuthWrites()).then(() => { probeStore?.close(); store.close(); app.quit() }).catch(() => {

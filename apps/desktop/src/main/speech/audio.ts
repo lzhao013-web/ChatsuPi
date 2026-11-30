@@ -1,4 +1,5 @@
-import { isDrama3Model, speechAudioLimit, speechRate, speechReferenceLimit, speechReferenceSeconds, type SpeechServiceConfig } from '@chatsupi/core/speech'
+import { cloudSpeech } from './cloud'
+import { type SpeechConnection, localSpeechRoot, isDrama3Model, speechAudioLimit, speechRate, speechReferenceLimit, speechReferenceSeconds, type SpeechServiceConfig } from '@chatsupi/core/speech'
 import { planDramaSpeech, splitDramaPart, type DramaPart } from './drama3'
 
 function readWave(wav: Buffer, reference = false) {
@@ -68,11 +69,23 @@ export async function synthesizeSpeechTurns(config: SpeechServiceConfig, turns: 
   return waves.finish()
 }
 
+export async function synthesizeCloudTurns(config: SpeechConnection, turns: { voiceId: string; text: string }[], key: string, signal: AbortSignal) {
+  const waves = new SpeechWaves()
+  for (const turn of turns) {
+    signal.throwIfAborted()
+    const audio = await cloudSpeech(config, turn.voiceId, turn.text, key, signal)
+    if (audio.wav) waves.append(audio.wav)
+    else {
+      const data = audio.pcm
+      if (!data.length || data.length % 2) throw new Error('语音服务未返回完整的 16 位 PCM 音频。')
+      waves.append(combineWaves([{ rate: 48000, alignment: 2, data }], data.length))
+    }
+  }
+  return waves.finish()
+}
+
 export function speechEndpoint(baseUrl: string): URL {
-  const url = new URL(baseUrl)
-  const pathname = url.pathname.replace(/\/+$/, '')
-  url.pathname = `${pathname}${pathname.endsWith('/v1') ? '' : '/v1'}/audio/speech`
-  return url
+  return new URL(`${localSpeechRoot(baseUrl)}/audio/speech`)
 }
 
 class DramaContextError extends Error {

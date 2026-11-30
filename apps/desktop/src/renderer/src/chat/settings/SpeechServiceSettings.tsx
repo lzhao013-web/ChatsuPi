@@ -1,15 +1,39 @@
+import { useState } from 'react'
+import { speechEmotions, speechModels, speechProviders, speechProvider, type SpeechServiceConfig } from '@chatsupi/core/speech'
 import { SettingsSection } from '../../components/ui/settings'
 import { VoiceLibrarySettings } from './VoiceLibrarySettings'
+import { MediaModelDiscovery } from './MediaModelDiscovery'
+import { MediaCredential } from './MediaCredential'
 import type { ModuleSettingsProps } from './ModuleSettings'
 
-export function SpeechServiceSettings({ state, config, change }: ModuleSettingsProps) {
+export function SpeechServiceSettings({ state, config, change, act, markDirty }: ModuleSettingsProps) {
   const current = config.speechService ?? { baseUrl: '', model: '' }
-  return <div className="grid gap-6"><SettingsSection title="音色克隆服务">
-    <p className="hint">使用 audio.cpp 的语音合成接口。可以填写 llama-swap 的地址，或直连 audio.cpp。语音服务与聊天模型各自配置。</p>
-    <label>语音服务地址<input spellCheck={false} maxLength={2048} value={current.baseUrl} placeholder="http://127.0.0.1:8080"
-      onChange={(event) => change({ ...config, speechService: { ...current, baseUrl: event.target.value } })} /></label>
-    <label>语音模型 ID<input spellCheck={false} maxLength={256} value={current.model} placeholder="fish-drama3-q4-k-experts-q8-backbone"
-      onChange={(event) => change({ ...config, speechService: { ...current, model: event.target.value } })} /></label>
-    <p className="hint">语音请求会发送参考音频、逐字稿和待朗读的台词。请只连接你信任的服务。HTTP 不加密，建议只在受信任的本机或私有网络使用。更改地址后，已有会话需重新开启自动生成。</p>
-  </SettingsSection><VoiceLibrarySettings {...{ state, config, change }} /></div>
+  const provider = current.active
+  const [key, setKey] = useState('')
+  const save = (patch: Partial<SpeechServiceConfig>) => change({ ...config, speechService: { ...current, ...patch } })
+  const model = provider ? current[provider]?.model ?? (provider === 'compatible' ? '' : speechModels[provider][0]) : current.model
+  const url = current.compatible?.baseUrl ?? ''
+  const chooseModel = (model: string) => save(provider === 'compatible' ? { compatible: { baseUrl: url, model } } : provider ? { [provider]: { ...current[provider], model } } : { model })
+  const mini = current.minimax ?? { model: speechModels.minimax[0] }
+  return <div className="grid gap-6"><SettingsSection title="语音服务">
+    <label>语音供应商<select value={provider ?? 'local'} disabled={!!key} onChange={e => {
+      const active = e.target.value === 'local' ? undefined : speechProvider.parse(e.target.value)
+      save({ active })
+    }}>{Object.entries(speechProviders).map(([id,label]) => <option key={id} value={id}>{label}</option>)}</select></label>
+    {!provider && <><label>语音服务地址<input spellCheck={false} maxLength={2048} value={current.baseUrl} placeholder="http://127.0.0.1:8080" onChange={e => save({ baseUrl: e.target.value })} /></label>
+      <p className="hint">参考音频、逐字稿和台词会发送到这个地址。仅在可信网络使用 HTTP。</p></>}
+    {provider === 'compatible' && <label>语音服务根地址<input disabled={!!key} value={url} placeholder="https://example.com/v1" onChange={e => save({ compatible: { baseUrl: e.target.value, model } })} /></label>}
+    <label>语音模型 ID{provider && provider !== 'compatible' ? <select value={model} onChange={e => chooseModel(e.target.value)}>{model && !speechModels[provider].some(id => id === model) && <option>{model}</option>}{speechModels[provider].map(id => <option key={id}>{id}</option>)}</select>
+      : <input spellCheck={false} maxLength={256} value={model} onChange={e => chooseModel(e.target.value)} />}</label>
+    <MediaModelDiscovery key={`${provider ?? 'local'}:${provider === 'compatible' ? url : !provider ? current.baseUrl : ''}`} current={model} name={speechProviders[provider ?? 'local']} pendingKey={!!key} choose={chooseModel}
+      target={!provider ? { kind: 'speech', provider: 'local', baseUrl: current.baseUrl } : provider === 'compatible' ? { kind: 'speech', provider, baseUrl: url } : { kind: 'speech', provider }} />
+    {provider === 'openai' && <p className="hint">OpenAI 计划于 2027 年 1 月 6 日停用这些 Speech API 模型。</p>}
+    {provider === 'minimax' && <details><summary>朗读设置</summary><div className="settings-field-grid mt-2">
+      <label>情绪<select value={mini.emotion ?? ''} onChange={e => save({ minimax: { ...mini, emotion: e.target.value as keyof typeof speechEmotions || undefined } })}><option value="">模型默认</option>{Object.entries(speechEmotions).map(([id,label]) => <option key={id} value={id}>{label}</option>)}</select></label>
+      <label>语速倍数<input type="number" min="0.5" max="2" step="0.1" placeholder="1" value={mini.speed ?? ''} onChange={e => save({ minimax: { ...mini, speed: e.target.value ? Number(e.target.value) : undefined } })} /></label>
+    </div></details>}
+  </SettingsSection>
+    {provider && <MediaCredential kind="语音" name={speechProviders[provider]} address={provider === 'compatible' ? url : undefined} value={key} update={value => { setKey(value); markDirty(!!value) }} act={act} save={value => window.chatsupiSpeech.saveKey(provider, value, url)} />}
+    <VoiceLibrarySettings {...{ state, config, change }} />
+  </div>
 }

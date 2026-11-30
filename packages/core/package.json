@@ -9,6 +9,7 @@
     "./contracts": "./src/contracts/probe.ts",
     "./channels": "./src/contracts/channels.ts",
     "./model": "./src/contracts/model.ts",
+    "./media-models": "./src/contracts/media-models.ts",
     "./configuration": "./src/contracts/configuration.ts",
     "./memory": "./src/contracts/memory.ts",
     "./status-panel": "./src/contracts/status-panel.ts",

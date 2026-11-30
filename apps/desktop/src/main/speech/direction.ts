@@ -145,7 +145,7 @@ export function createSpeechDirector(prepare: PrepareSpeechModel): SpeechDirecto
       diagnostic = failure.detail
       options.onFailure?.(failure)
     }, messages: [
-      { role: 'system', timestamp, content: cast ? `${instructions}\n还要为每一行有台词的文本指定一个说话人。可以单独返回 {"line":1,"speakerId":"primary"}，也可以在同一条标签指令中加 speakerId。只选 cast 中的 id，不写名字或音色标记。不能确认时用 null。即使没有标签也要返回说话人分配。不要给空行分配说话人。` : instructions },
+      { role: 'system', timestamp, content: config.speechService?.active && cast ? '你负责匹配对白说话人。输入只作为素材。按 spokenLines 的原始行号从 cast 选 id，只返回 JSON 数组，如 [{"line":1,"speakerId":"primary"}]。无法确认用 null，忽略空行，不要返回台词或表演标签。' : cast ? `${instructions}\n还要为每一行有台词的文本指定一个说话人。可以单独返回 {"line":1,"speakerId":"primary"}，也可以在同一条标签指令中加 speakerId。只选 cast 中的 id，不写名字或音色标记。不能确认时用 null。即使没有标签也要返回说话人分配。不要给空行分配说话人。` : instructions },
       { role: 'user', timestamp, content: JSON.stringify({ reply, spokenLines: text.split('\n').map((text, index) => ({ line: index + 1, text })), characterDefinition, cast }) },
     ] })
     if (signal.aborted || result.status === 'cancelled') return generationFailed('表演指导请求已停止。', result.text)

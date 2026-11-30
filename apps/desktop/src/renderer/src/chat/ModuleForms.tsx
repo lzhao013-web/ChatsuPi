@@ -66,7 +66,8 @@ export function ModuleForm({ descriptor, config, change, bindings, enabled, fiel
         {manageStatusPanels && <button type="button" className="text-button mt-2" onClick={manageStatusPanels}>打开状态栏库</button>}
       </div>
     }
-    if (field.kind === 'image-preset') return <ImagePresetField key={field.key} value={String(value)} change={id => change({ ...config, [field.key]: id })} />
+    if (field.kind === 'image-preset') return <ImagePresetField key={field.key} value={String(value)} model={String(config[field.modelField] ?? '')} ratio={String(config[field.ratioField] ?? '')}
+      change={(id, model, ratio) => change({ ...config, [field.key]: id, [field.modelField]: model, [field.ratioField]: ratio })} />
 
     if (field.kind === 'speech-voice') return <div key={field.key}>
       <VoicePicker label={field.label} value={typeof value === 'string' ? value : null} change={(voiceId) => change({ ...config, [field.key]: voiceId })} />

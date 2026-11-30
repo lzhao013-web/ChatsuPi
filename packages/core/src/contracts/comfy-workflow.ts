@@ -1,6 +1,26 @@
 import { z } from 'zod'
 
 const graph = z.record(z.string(), z.looseObject({ class_type: z.string(), inputs: z.record(z.string(), z.unknown()) }))
+const loaderInputs = new Map<string, readonly string[]>([
+  ['CheckpointLoaderSimple', ['ckpt_name']], ['CheckpointLoader', ['ckpt_name']], ['ImageOnlyCheckpointLoader', ['ckpt_name']],
+  ['UNETLoader', ['unet_name']], ['CLIPLoader', ['clip_name']], ['DualCLIPLoader', ['clip_name1', 'clip_name2']],
+  ['TripleCLIPLoader', ['clip_name1', 'clip_name2', 'clip_name3']], ['QuadrupleCLIPLoader', ['clip_name1', 'clip_name2', 'clip_name3', 'clip_name4']],
+  ['VAELoader', ['vae_name']], ['LoraLoader', ['lora_name']], ['LoraLoaderModelOnly', ['lora_name']],
+  ['ControlNetLoader', ['control_net_name']],
+])
+
+/** 只把内置加载节点中的文件名作为选模位置。连线和其他节点输入保持原样。 */
+export function comfyModelSlots(workflow: string) {
+  let raw: unknown
+  try { raw = JSON.parse(workflow) } catch { return [] }
+  const parsed = graph.safeParse(raw)
+  if (!parsed.success) return []
+  return Object.entries(parsed.data).flatMap(([nodeId, node]) => (loaderInputs.get(node.class_type) ?? []).flatMap(field => {
+    const current = node.inputs[field]
+    return typeof current === 'string' ? [{ nodeId, nodeClass: node.class_type, field, current }] : []
+  }))
+}
+
 export interface DrawingLimits { minRefs: number; maxRefs: number; ratio: boolean; negative: boolean }
 export function referenceSlot(value: unknown) {
   if (typeof value !== 'string') return null
@@ -31,7 +51,7 @@ export function referenceRange({ minRefs, maxRefs }: DrawingLimits) {
   return minRefs === maxRefs ? `${minRefs} 张` : `${minRefs}–${maxRefs} 张`
 }
 export function checkDrawingInputs(limits: DrawingLimits, count: number, ratio: string | undefined, negative: string) {
-  if (count < limits.minRefs || count > limits.maxRefs) throw new Error(`参考图数量不符：此工作流接受 ${referenceRange(limits)}，本次选择了 ${count} 张。`)
-  if (ratio && !limits.ratio) throw new Error('此工作流的画幅固定，请取消画幅覆盖。')
+  if (count < limits.minRefs || count > limits.maxRefs) throw new Error(`参考图数量不符：此预设接受 ${referenceRange(limits)}，本次选择了 ${count} 张。`)
+  if (ratio && !limits.ratio) throw new Error('此预设不接受画幅设置，请取消画幅覆盖。')
   if (negative && !limits.negative) throw new Error('此预设不支持独立负面提示词，ComfyUI 工作流需要 %negative% 输入。')
 }

@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import { channels, chatChannels, codeMenuChannel, drawingChannels, imageChannels, speechChannels } from '@chatsupi/core/channels'
+import { channels, chatChannels, mediaModelChannels, codeMenuChannel, drawingChannels, imageChannels, speechChannels } from '@chatsupi/core/channels'
 import type { SpeechApi, SpeechEvent } from '@chatsupi/core/speech'
 import type { ImageAssetApi } from '@chatsupi/core/appearance'
 import type { DesktopApi, ProbeEvent } from '@chatsupi/core/contracts'
@@ -75,13 +75,21 @@ const drawing: import('@chatsupi/core/illustration').IllustrationApi = {
   draftSources: (target) => invoke(drawingChannels.draftSources, target),
   draft: (target, input, modelProfileId) => invoke(drawingChannels.draft, target, input, modelProfileId),
   draw: (target, request) => invoke(drawingChannels.draw, target, request),
-  saveKey: (service, key) => invoke(drawingChannels.saveKey, service, key),
+  saveKey: (service, key, url) => invoke(drawingChannels.saveKey, service, key, url),
 }
 contextBridge.exposeInMainWorld('drawing', drawing)
+const mediaModels: import('@chatsupi/core/media-models').MediaModelsApi = {
+  list: (id, target) => invoke(mediaModelChannels.list, id, target),
+  cancel: id => invoke(mediaModelChannels.cancel, id),
+}
+contextBridge.exposeInMainWorld('chatsupiMediaModels', mediaModels)
 const images: ImageAssetApi = { importImage: (bytes) => invoke(imageChannels.import, bytes) }
 contextBridge.exposeInMainWorld('chatsupiImages', images)
 
 const speech: SpeechApi = {
+  audition: (id, service, voice) => invoke(speechChannels.audition, id, service, voice),
+  cancelAudition: id => invoke(speechChannels.cancelAudition, id),
+  saveKey: (provider, key, url) => invoke(speechChannels.saveKey, provider, key, url),
   importReference: (name, bytes) => invoke(speechChannels.import, name, bytes),
   state: (id) => invoke(speechChannels.state, id),
   preview: (target) => invoke(speechChannels.preview, target),

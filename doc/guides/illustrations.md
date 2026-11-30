@@ -8,8 +8,19 @@
 | OpenAI Images | 使用 API Key 和支持 Images API 的 GPT Image 模型，不使用 ChatGPT 订阅 | 无图时调用 `/v1/images/generations`，有图时调用 `/v1/images/edits` |
 | Google Gemini | 使用 Google AI Studio 的 Key 和支持图像输出的 Gemini 模型 | 参考图随提示词提交给 `generateContent`，不使用 Imagen 或 Vertex AI 接口 |
 | Qwen Token Plan | 使用北京地域的套餐 Key，选择账户已开通的图像模型 | 调用[套餐专用图像接口](https://help.aliyun.com/zh/model-studio/token-plan-image-generation)，下载结果不携带 Key，不切换到按量付费服务 |
+| 火山方舟 Seedream | 使用方舟 API Key，选择列表中的 Seedream 模型 | 参考图按选择顺序放入同一个生成请求，一次生成一张插画 |
+| 硅基流动 | 使用硅基流动 API Key，选择 Qwen 或 Kolors 模型 | Qwen-Image 文生图不接受参考图。Edit 需要一张，Edit-2509 接受一至三张。编辑模型不能指定画幅 |
+| 自定义 OpenAI Images 兼容 | 填服务根地址和模型 ID。免鉴权服务可不填 Key | 仅支持 `/images/generations` 时不要开启参考图编辑。勾选后带图请求会使用 `/images/edits` |
 
-云端 Key 单独保存，同一服务的预设共用一个 Key。全局设置的保存按钮保存预设，不替代「保存此服务凭据」。不要把 Key 写进提示词或工作流。
+内置云服务不需要填写地址。兼容接口填写包含版本的根地址，如 `https://example.com/team/v1`，不要填完整生成路径。只填域名时使用 `/v1`。兼容接口需返回 `data[].b64_json` 或同源图片 URL。硅基流动返回的临时图片会下载到本机，不向下载地址转发 Key。
+
+云端 Key 单独保存，同一内置绘图服务的预设共用一个 Key。兼容接口的 Key 按完整根地址区分。全局设置的保存按钮保存预设，不替代「保存此服务凭据」。不要把 Key 写进提示词或工作流。
+
+**查找云端模型**：在全局绘图预设的「模型 ID」下点「获取模型列表」，搜索并选择模型。只想为一个实体换模型时，在其「对话插画 → 云端模型覆盖」下使用同一入口，留空则继续跟随预设。查询本身不会改动选择或生成图片。
+
+- OpenAI Images 和 Gemini 从服务目录中筛选图像模型系列。方舟按输出模态、硅基流动按图像类型查询，尚未适配的模型会标明原因。
+- Qwen Token Plan 每次查询都读取阿里云公开的[套餐图像模型表](https://help.aliyun.com/zh/model-studio/token-plan-image-generation)，不发送 Key。目录会保留「团队版专属」等说明，实际使用权限以账号套餐为准。
+- 自定义兼容服务查询所填根地址下的 `/models`。目录不区分用途时，请按服务文档选用。没有目录时仍可手填 ID。
 
 每份绘图预设可在「画面描述拟写」中填写「拟写提示词」，例如「用英文描述成图，交代主体、动作、镜头和光线」。这段提示词追加到内置拟写指令，留空只用内置指令。可在「画一张 → 查看与补选拟写上下文 → 查看拟写提示词」核对。临时更换描述模型时仍沿用当前绘图预设的提示词。这段提示词不会直接发送给绘图服务，也不影响角色调用绘图工具。
 
@@ -29,7 +40,9 @@
 
 ## ComfyUI 工作流占位符
 
-先在 ComfyUI 中跑通工作流，再导出 **API 格式** JSON。在节点的 `inputs` 中替换整个值，不能把占位符拼在其他字符串里。
+先在 ComfyUI 中跑通工作流，再导出 **API 格式** JSON。粘贴到绘图预设后，展开「工作流模型」，在要修改的加载节点下点「获取模型列表」。选中本机文件后，只有该节点的对应输入会改变。支持 Checkpoint、UNet、CLIP、VAE、LoRA 和 ControlNet 等常见内置加载节点，自定义节点仍可直接编辑 JSON。
+
+在节点的 `inputs` 中替换整个值，不能把占位符拼在其他字符串里。
 
 | 值 | 用途 |
 | --- | --- |
