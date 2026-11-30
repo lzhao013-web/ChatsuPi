@@ -6,6 +6,7 @@ import type { WorldBook } from '@chatsupi/core/world-books'
 import type { ModuleDescriptor } from '@chatsupi/core/preset-contracts'
 import type { GlobalConfiguration } from '@chatsupi/core/configuration'
 import { Button } from '../components/ui/button'
+import { useActionPopover } from '../components/ui/use-action-popover'
 import { assemblyBindings, ModuleForm, ModuleItemForm, type ModuleFieldPreview } from './ModuleForms'
 import { templateFields } from './module-template-fields'
 
@@ -15,6 +16,16 @@ export type ModuleEntryItem = {
   configVersion: number
   config: Record<string, unknown>
   enabled: boolean
+}
+
+function ModuleActions({ remove }: { remove: () => void }) {
+  const { activate, triggerProps, panelProps } = useActionPopover()
+  return <>
+    <button type="button" {...triggerProps} className="icon-button" aria-label="模块操作" title="模块操作"><Ellipsis size={18} aria-hidden="true" /></button>
+    <div {...panelProps} className="module-workbench-actions" role="group" aria-label="模块操作">
+      <button type="button" className="danger-button" onClick={() => activate(remove)}><Trash2 size={15} aria-hidden="true" />移除实例</button>
+    </div>
+  </>
 }
 
 export function moveModule<T>(items: T[], index: number, offset: number): T[] {
@@ -94,7 +105,7 @@ export function ModuleAssembly<T extends ModuleEntryItem>({
   const [filter, setFilter] = useState('')
   const addButton = useRef<HTMLButtonElement>(null), configHeading = useRef<HTMLHeadingElement>(null)
   const lastSelectedId = useRef(selectedId)
-  const panelId = useId(), headingId = useId(), actionsId = useId()
+  const panelId = useId(), headingId = useId()
   const { rows, bindings } = describeModules(items, identity, modules, persona)
   const selected = rows.find(({ id }) => id === selectedId)
   const update = (patch: Partial<ModuleEntryItem>) => change(items.map((item) => identity(item) === selectedId ? { ...item, ...patch } : item))
@@ -179,12 +190,7 @@ export function ModuleAssembly<T extends ModuleEntryItem>({
       {selected && <section key={selected.id} id={panelId} aria-labelledby={headingId} className="module-workbench-config">
         <div className="module-workbench-config-header">
           <h4 id={headingId} tabIndex={-1} ref={configHeading}>配置：{selected.item.name}</h4>
-          <button type="button" className="icon-button" aria-label="模块操作" title="模块操作" popoverTarget={actionsId}><Ellipsis size={18} aria-hidden="true" /></button>
-          <div id={actionsId} className="module-workbench-actions" popover="auto" onToggle={(event) => {
-            if (event.newState === 'open') event.currentTarget.querySelector('button')?.focus()
-          }}>
-            <button type="button" className="danger-button" onClick={() => remove(selected.id)}><Trash2 size={15} aria-hidden="true" />移除实例</button>
-          </div>
+          <ModuleActions remove={() => remove(selected.id)} />
         </div>
         <ModuleItemForm item={selected.item} change={update}>
           {selected.compatible ? <ModuleForm global={global} installed={installedIds?.includes(selected.id)} descriptor={selected.compatible} config={selected.item.config} change={(config) => update({ config })} bindings={bindings} enabled={selected.item.enabled} fieldPreviews={selected.previews} mode={mode} books={books} manageBooks={manageBooks} manageVoices={manageVoices} manageStatusPanels={manageStatusPanels} /> : <>

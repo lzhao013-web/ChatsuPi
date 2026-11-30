@@ -8,6 +8,7 @@ import { resolveReplyDisplayMode, withSessionThinkingOverride } from '@chatsupi/
 import type { SessionThinkingLevel } from '@chatsupi/core/model'
 import { Button } from '../components/ui/button'
 import { useConfirm } from '../components/ui/confirm-dialog'
+import { useActionPopover } from '../components/ui/use-action-popover'
 import { useMediaQuery } from '../lib/use-media-query'
 import { App as ProbeApp } from '../App'
 import { useChat } from './useChat'
@@ -145,10 +146,8 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
   const [entityQuery, setEntityQuery] = useState('')
   const [requestedTitles, setRequestedTitles] = useState<string[]>([])
   const { ask, confirmDialog } = useConfirm()
-  const moreId = useId()
+  const more = useActionPopover()
   const modelBlockerId = useId()
-  const moreTrigger = useRef<HTMLButtonElement>(null)
-  const morePopover = useRef<HTMLDivElement>(null)
   const contextTrigger = useRef<HTMLButtonElement>(null)
   const portraitTrigger = useRef<HTMLButtonElement>(null)
   const mobileNavTrigger = useRef<HTMLButtonElement>(null)
@@ -222,11 +221,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [activeDrawer, closeDrawer])
-  const openFromMore = (next: Editor) => {
-    morePopover.current!.hidePopover()
-    moreTrigger.current!.focus()
-    setEditor(next)
-  }
+  const openFromMore = (next: Editor) => more.activate(() => setEditor(next))
   const scroll = useRef<HTMLDivElement>(null)
   const follow = useRef(true)
   const composing = useRef(false)
@@ -573,9 +568,8 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
                 setContextOpen(next)
                 if (next) setPortraitOpen(false)
               }}><Layers3 size={16} aria-hidden="true" /></button>
-              <button ref={moreTrigger} type="button" className="icon-button session-more-trigger" aria-label="更多会话操作" title="更多会话操作" popoverTarget={moreId}><Ellipsis size={16} aria-hidden="true" /></button>
-              <div ref={morePopover} id={moreId} popover="auto" className="session-more-popover" role="group" aria-label="更多会话操作"
-                onToggle={(event) => { if (event.newState === 'open') event.currentTarget.querySelector<HTMLButtonElement>('button:not(:disabled)')!.focus() }}>
+              <button type="button" {...more.triggerProps} className="icon-button session-more-trigger" aria-label="更多会话操作" title="更多会话操作"><Ellipsis size={16} aria-hidden="true" /></button>
+              <div {...more.panelProps} className="session-more-popover" role="group" aria-label="更多会话操作">
                 <button type="button" aria-haspopup="dialog" disabled={busy || active?.result.kind === 'replace' || active?.result.kind === 'extend'} onClick={() => openFromMore({ kind: 'message', session, messageId: null })}><MessageSquarePlus size={14} aria-hidden="true" />手动插入消息</button>
                 <button type="button" aria-haspopup="dialog" onClick={() => openFromMore({ kind: 'snapshots' })}><History size={14} aria-hidden="true" />历史请求</button>
               </div>
