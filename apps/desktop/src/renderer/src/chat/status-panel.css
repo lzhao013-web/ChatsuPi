@@ -1,14 +1,35 @@
 @import './status-layout.css';
 
 .status-style-frame { display: block; width: 100%; height: 1px; max-height: 100vh; border: 0; }
-.status-design, .status-design-prompt, .status-design-preview { display: grid; min-width: 0; gap: 10px; }
-.status-design-preview { margin-block: 4px; }
-.status-design-preview-head, .status-design-actions, .status-current-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.status-design-preview-head { justify-content: space-between; }
-.status-design-actions label { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
-.status-design-actions select { min-width: 0; }
-.status-preview-stage { width: 100%; padding: 12px; background: var(--surface); color: var(--foreground); border: 1px solid var(--border); border-radius: 8px; }
-.status-preview-stage[data-narrow='true'] { max-width: 320px; }
+.status-design > * + * { margin-block-start: 18px; }
+.status-design .settings-field-grid > label { min-width: 0; }
+.status-design .settings-field-grid :is(input, select) { height: 42px; border-radius: 10px; }
+.status-design-prompt, .status-design-preview, .status-design-options { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.status-design > .inspector-disclosure { border: 0; border-top: 1px solid var(--border); border-radius: 0; background: transparent; padding: 0; }
+.status-design > .inspector-disclosure + .inspector-disclosure { margin-block-start: 0; }
+.status-design > .inspector-disclosure > summary { min-height: 42px; padding: 8px 2px; font-size: 14px; color: var(--foreground); }
+.status-character-note { margin-inline-start: auto; font-size: 13px; color: var(--muted-foreground); overflow-wrap: anywhere; }
+.status-design-options { padding-block: 2px 14px; }
+.status-design-options > label > select { max-inline-size: 100%; }
+.status-design-options > button { justify-self: start; }
+.status-design-actions, .status-current-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.status-preview-frame { container-type: inline-size; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-muted); }
+.status-preview-bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 16px; padding: 7px 12px; border-bottom: 1px solid var(--border); }
+.status-preview-bar h3 { font-size: 14px; font-weight: 600; }
+.status-preview-tools, .status-preview-tools label, .status-preview-tools button { display: flex; align-items: center; gap: 6px; }
+.status-preview-tools { flex-wrap: wrap; gap: 4px 12px; }
+.status-preview-tools label { flex-direction: row; font-size: 12px; color: var(--muted-foreground); }
+.status-preview-tools label > select, .status-preview-tools button { min-block-size: 30px; inline-size: auto; padding: 3px 6px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--foreground); font-size: 13px; cursor: pointer; }
+.status-preview-tools select option { background: var(--surface); color: var(--foreground); }
+.status-preview-tools :is(select, button):hover { background: var(--surface); }
+.status-preview-tools button[aria-pressed='true'] { border-color: var(--accent-border); background: var(--primary-soft); color: var(--primary-soft-foreground); }
+.status-preview-tools button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.status-preview-stage { padding: 14px; color: var(--foreground); background: var(--surface); border-radius: 0 0 11px 11px; }
+.status-preview-viewport[data-narrow='true'] { max-inline-size: 320px; margin-inline: auto; }
+@container (max-width: 500px) {
+  .status-preview-bar { align-items: start; flex-direction: column; padding: 10px; }
+  .status-preview-tools { width: 100%; justify-content: space-between; }
+}
 .status-control-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); gap: 8px 12px; align-items: end; margin-block: 8px; }
 .status-config-source { font-family: var(--font-mono); }
 .app-dialog.status-library-dialog { width: min(760px, calc(100vw - 32px)); }

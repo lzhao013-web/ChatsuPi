@@ -89,9 +89,7 @@ export function StatusPanelSettings({ config, change }: ModuleSettingsProps) {
     {editor && <Dialog title={editor.styleId ? '编辑状态栏' : editor.groupId ? '另存为样式' : '新建状态栏'} className="status-library-dialog" onClose={() => void close()}
       footer={<div className="app-dialog-actions"><Button type="button" variant="secondary" disabled={working} onClick={() => void close()}>取消</Button>
         <Button type="button" disabled={working || !name.trim() || !draft} onClick={adopt}>应用到库草稿</Button></div>}>
-      <label className="mb-3">状态栏名称<input maxLength={120} value={name} onChange={(event) => setName(event.target.value)} /></label>
-      {editor.groupId && <p className="hint mb-3">编辑或另存样式不会改动同组字段及会话值。要换字段，请新建状态栏。</p>}
-      <StatusPanelField global={config} design={draft} change={setDraft} lockedFields={!!editor.groupId} setBusy={setWorking} />
+      <StatusPanelField name={name} setName={setName} global={config} design={draft} change={setDraft} lockedFields={!!editor.groupId} setBusy={setWorking} />
     </Dialog>}
     {confirmDialog}
   </>

@@ -1,12 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { RotateCcw, Sparkles } from 'lucide-react'
+import { RotateCcw, Smartphone, Sparkles } from 'lucide-react'
 import { statusPanelSchema, statusValidationMessage, statusValues, validStatusValue, type StatusDesignCharacter, type StatusPanel, type StatusValues } from '@chatsupi/core/status-panel'
 import type { GlobalConfiguration } from '@chatsupi/core/configuration'
 import { Button } from '../components/ui/button'
 import { ModelOptions } from './ModelOptions'
 import { StatusPanelContent, StatusValueControl, statusControlValue } from './StatusPanel'
 
-export function StatusPanelField({ design, change, lockedFields, global, setBusy }: {
+export function StatusPanelField({ name, setName, design, change, lockedFields, global, setBusy }: {
+  name: string; setName: (value: string) => void
   design: StatusPanel | null; change: (config: StatusPanel) => void; lockedFields: boolean
   global: GlobalConfiguration; setBusy: (value: boolean) => void
 }) {
@@ -42,6 +43,8 @@ export function StatusPanelField({ design, change, lockedFields, global, setBusy
     return () => { mounted = false }
   }, [])
   const character = characters.find(({ target }) => target.instanceId === characterId)
+  const characterLabel = ({ label, target }: StatusDesignCharacter) => characters.filter((item) => item.label === label).length > 1
+    ? `${label} · ${target.entityId.slice(0, 8)}` : label
   const model = global.models.find(({ id }) => id === (modelId || global.defaultModelProfileId))
   const compatible = global.connections.some(({ id, kind }) => id === model?.connectionId && kind === 'openai-compatible')
   const values = design ? statusValues(design.fields) : {}
@@ -89,21 +92,15 @@ export function StatusPanelField({ design, change, lockedFields, global, setBusy
   }
 
   return <div className="status-design" data-testid="status-panel-editor">
-    <div className="status-design-prompt">
+    <div className="settings-field-grid">
+      <label>状态栏名称<input maxLength={120} value={name} onChange={(event) => setName(event.target.value)} /></label>
       <label>设计模型<select value={modelId} disabled={working} onChange={(event) => setModelId(event.target.value)}>
         <option value="">跟随全局默认模型</option><ModelOptions config={global} />
       </select></label>
-      {compatible && <label className="check-label"><input type="checkbox" checked={structured} disabled={working} onChange={(event) => setStructured(event.target.checked)} />使用 JSON Schema 约束输出（需接口支持）</label>}
-      <label>角色设定素材<select value={characterId} disabled={working || !characters.length} onChange={(event) => setCharacterId(event.target.value)}>
-        <option value="">不使用角色设定</option>
-        {characters.map(({ target, label }) => <option key={target.instanceId} value={target.instanceId}>
-          {label}{characters.filter((candidate) => candidate.label === label).length > 1 ? ` · ${target.entityId.slice(0, 8)}` : ''}
-        </option>)}
-      </select></label>
-      <p className="hint">选中角色后才会向设计模型发送实体的角色设定，不包含聊天记录、开场白或会话覆盖。</p>
-      {characterError && <p className="hint">{characterError}</p>}
-      {character && <details className="inspector-disclosure"><summary>查看将发送的角色素材</summary><pre className="status-character-source">{character.text}</pre></details>}
-      <label>{generated ? '下一步想怎么改？' : '用 AI 设计面板'}<textarea value={prompt} maxLength={4000} rows={3} placeholder={design ? '描述想修改的地方' : '描述想显示的状态和外观'} disabled={working}
+    </div>
+    {lockedFields && <p className="hint">编辑或另存样式不会改动同组字段及会话值。要换字段，请新建状态栏。</p>}
+    <div className="status-design-prompt">
+      <label>{generated ? '下一步想怎么改？' : '用 AI 设计面板'}<textarea value={prompt} maxLength={4000} rows={3} placeholder={design ? '描述想修改的地方' : '例如：用进度条显示体力，在旁边列出心情和当前地点。'} disabled={working}
         onChange={(event) => setPrompt(event.target.value)} /></label>
       <div className="status-design-actions">
         {(!design && !lockedFields) && <Button type="button" disabled={working || !prompt.trim() || !model} onClick={() => void generate(true)}><Sparkles size={14} />从空白生成</Button>}
@@ -119,19 +116,36 @@ export function StatusPanelField({ design, change, lockedFields, global, setBusy
       {generated && !working && <p className="hint" role="status">已更新预览草稿，保存后生效。</p>}
       {design && !lockedFields && <label className="check-label"><input type="checkbox" checked={editFields} disabled={working} onChange={(event) => setEditFields(event.target.checked)} />继续修改时允许调整字段</label>}
     </div>
-    {design && <div className="status-design-preview">
-      <div className="status-design-preview-head">
-        <strong>样式预览</strong>
-        <div className="status-design-actions">
-          <label>样例<select value={sample} onChange={(event) => { setSample(event.target.value); setOverrides({}) }}>
-            <option value="initial">初始值</option><option value="low">最低数值</option><option value="high">最高数值</option><option value="alternate">其他场景选项</option>
-          </select></label>
-          <label>主题<select value={theme} onChange={(event) => setTheme(event.target.value)}><option value="app">跟随应用</option><option value="light">浅色</option><option value="dark">深色</option></select></label>
-          <label className="check-label"><input type="checkbox" checked={narrow} onChange={(event) => setNarrow(event.target.checked)} />窄窗口</label>
-        </div>
+    <details className="inspector-disclosure">
+      <summary>生成选项{character && <span className="status-character-note">将发送角色设定：{characterLabel(character)}</span>}</summary>
+      <div className="status-design-options">
+        <label>角色设定素材<select value={characterId} disabled={working || !characters.length} onChange={(event) => setCharacterId(event.target.value)}>
+          <option value="">不使用角色设定</option>
+          {characters.map((item) => <option key={item.target.instanceId} value={item.target.instanceId}>{characterLabel(item)}</option>)}
+        </select></label>
+        <p className="hint">选中角色后才会向设计模型发送实体的角色设定，不包含聊天记录、开场白或会话覆盖。</p>
+        {character && <details className="inspector-disclosure"><summary>查看将发送的角色素材</summary><pre className="status-character-source">{character.text}</pre></details>}
+        {compatible && <label className="check-label"><input type="checkbox" checked={structured} disabled={working} onChange={(event) => setStructured(event.target.checked)} />使用 JSON Schema 约束输出（需接口支持）</label>}
       </div>
-      <div className={`status-preview-stage${theme === 'app' ? '' : ' palette-preview'}`} data-theme={theme} data-narrow={narrow}>
-        <StatusPanelContent design={design} values={values} name="面板预览" />
+    </details>
+    {characterError && <p className="error-box" role="alert">{characterError}</p>}
+    {design && <div className="status-design-preview">
+      <div className="status-preview-frame">
+        <div className="status-preview-bar">
+          <h3>样式预览</h3>
+          <div className="status-preview-tools" role="group" aria-label="预览选项">
+            <label>样例<select value={sample} onChange={(event) => { setSample(event.target.value); setOverrides({}) }}>
+              <option value="initial">初始值</option><option value="low">最低数值</option><option value="high">最高数值</option><option value="alternate">其他场景选项</option>
+            </select></label>
+            <label>主题<select value={theme} onChange={(event) => setTheme(event.target.value)}><option value="app">跟随应用</option><option value="light">浅色</option><option value="dark">深色</option></select></label>
+            <button type="button" aria-pressed={narrow} onClick={() => setNarrow(!narrow)}><Smartphone size={14} aria-hidden="true" />窄窗口</button>
+          </div>
+        </div>
+        <div className={`status-preview-stage${theme === 'app' ? '' : ' palette-preview'}`} data-theme={theme}>
+          <div className="status-preview-viewport" data-narrow={narrow}>
+            <StatusPanelContent design={design} values={values} name="面板预览" />
+          </div>
+        </div>
       </div>
       <details className="inspector-disclosure">
         <summary>调整预览数据</summary>
@@ -149,9 +163,11 @@ export function StatusPanelField({ design, change, lockedFields, global, setBusy
     </div>}
     <details className="inspector-disclosure">
       <summary>手动编辑设计配置</summary>
-      <p className="hint">可编辑布局、CSS、字段和条件。应用到草稿后预览。已有字段的数据类型与范围保持不变。</p>
-      <label>设计 JSON<textarea className="status-config-source" value={source ?? (design ? JSON.stringify(design, null, 2) : '')} disabled={working} rows={12} onChange={(event) => setSource(event.target.value)} /></label>
-      <Button type="button" disabled={source === null || working} variant="secondary" onClick={applySource}>应用到草稿</Button>
+      <div className="status-design-options">
+        <p className="hint">可编辑布局、CSS、字段和条件。应用到草稿后预览。已有字段的数据类型与范围保持不变。</p>
+        <label>设计 JSON<textarea className="status-config-source" value={source ?? (design ? JSON.stringify(design, null, 2) : '')} disabled={working} rows={12} onChange={(event) => setSource(event.target.value)} /></label>
+        <Button type="button" disabled={source === null || working} variant="secondary" onClick={applySource}>应用到草稿</Button>
+      </div>
     </details>
     {!!error && <p className="error-box" role="alert">{error}</p>}
   </div>
