@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import { channels, chatChannels, drawingChannels, imageChannels, speechChannels } from '@chatsupi/core/channels'
+import { channels, chatChannels, codeMenuChannel, drawingChannels, imageChannels, speechChannels } from '@chatsupi/core/channels'
 import type { SpeechApi, SpeechEvent } from '@chatsupi/core/speech'
 import type { ImageAssetApi } from '@chatsupi/core/appearance'
 import type { DesktopApi, ProbeEvent } from '@chatsupi/core/contracts'
@@ -13,6 +13,21 @@ async function invoke<T>(channel: string, ...args: unknown[]): Promise<T> {
     throw error
   }
 }
+// 原生菜单拿不到代码块正文。点在选区内时仍交给 Chromium 复制选中文字。
+window.addEventListener('contextmenu', event => {
+  if (!event.isTrusted || !(event.target instanceof Element)) return
+  const code = event.target.closest('.markdown-body pre')?.querySelector('code')
+  if (!code) return
+  const selection = window.getSelection()
+  if (selection && !selection.isCollapsed && selection.rangeCount &&
+    Array.from(selection.getRangeAt(0).getClientRects()).some(rect =>
+      event.clientX >= rect.left && event.clientX < rect.right && event.clientY >= rect.top && event.clientY < rect.bottom)) return
+  const text = code.textContent
+  if (!text) return
+  event.preventDefault()
+  void invoke(codeMenuChannel, text)
+})
+
 const api: DesktopApi = {
   available: process.argv.includes('--chatsupi-probe'),
   load: () => invoke(channels.load),

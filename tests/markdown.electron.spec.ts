@@ -14,7 +14,7 @@ let requests: { messages: { role: string; content: string }[] }[]
 const packet = (content: string, finish: string | null = null) => `data: ${JSON.stringify({ id: 'md', object: 'chat.completion.chunk', created: 1, model: 'test-model', choices: [{ index: 0, delta: { role: 'assistant', content }, finish_reason: finish }] })}\n\n`
 const prefix = '# Markdown 回答\n\n这是**流式内容**。\n\n<font color="#FFF0CB">身体：“*发热*。”</font>\n\n```ts\nconst sample = "<tag>";'
 const suffix = [
-  '', `const longLine = "${'0123456789'.repeat(30)}";`, 'console.log(sample)', '```', '',
+  '', `const longLine = "${'0123456789'.repeat(30)}";`, '  console.log(sample)', '```', '',
   '## 列表与引用', '', '- 普通项目', '- ~~已移除项目~~', '', '1. 第一步', '2. 第二步', '',
   '- [x] 已完成', '- [ ] 待处理', '', '> 引用资料', '',
   '| 项目 | 语法 | 输出 | 缓存 | 状态 | 备注 |', '| --- | --- | --- | --- | --- | --- |', '| 示例 | `code` | Markdown | 本地 | 正常 | 可横向滚动 |', '',
@@ -205,6 +205,55 @@ test('消息列与输入框在聊天区内居中，宽窄窗口均不溢出', as
     await assistantCard.getByRole('heading', { name: '整理建议', exact: true }).scrollIntoViewIfNeeded()
     await captureWindow(app, test.info().outputPath(`message-layout-long-${width}.png`))
   }
+})
+
+test('右键按选区、输入框、代码块和链接提供最小菜单', async () => {
+  hold = false
+  await page.getByRole('button', { name: '生成回复', exact: true }).click()
+  const state = await finish(), owner = page.locator(`[data-message-id="${state.session!.messages.at(-1)!.id}"]`)
+  // 拦住系统弹窗和剪贴板写入，在隐藏窗口中检查真正右键产生的原生菜单。
+  const menus = await app.evaluateHandle(({ Menu, clipboard }) => {
+    const shown: string[][] = [], copied: string[] = []
+    let items: Electron.MenuItem[]
+    Menu.prototype.popup = function () { items = this.items; shown.push(items.map(item => item.label)) }
+    clipboard.writeText = async text => { copied.push(text) }
+    return { shown, copied, roles: () => items.map(item => item.role), chooseCopy: () => items[0].click() }
+  })
+  const next = async (labels: string[]) => {
+    await expect.poll(() => menus.evaluate(m => m.shown)).toEqual([labels])
+    await menus.evaluate(m => m.shown.shift())
+  }
+  const input = page.getByLabel('输入消息')
+  await input.fill('输入框里选中的文字')
+  await input.click({ button: 'right', position: { x: 8, y: 10 } })
+  await next(['粘贴'])
+  await input.selectText()
+  await input.click({ button: 'right', position: { x: 25, y: 18 } })
+  await next(['剪切', '复制', '粘贴'])
+  expect(await menus.evaluate(m => m.roles())).toEqual(['cut', 'copy', 'paste'])
+
+  const title = owner.getByRole('heading', { name: 'Markdown 回答', exact: true })
+  await title.click({ button: 'right' }) // 没有选区的普通正文不弹菜单。
+  const code = owner.locator('pre code')
+  await code.click({ button: 'right', position: { x: 4, y: 5 } })
+  await next(['复制代码'])
+  await menus.evaluate(m => m.chooseCopy())
+  expect(await menus.evaluate(m => m.copied.pop())).toBe(await code.textContent())
+  await code.evaluate(el => {
+    const range = document.createRange()
+    range.setStart(el.firstChild!, 0); range.setEnd(el.firstChild!, 5)
+    window.getSelection()!.removeAllRanges(); window.getSelection()!.addRange(range)
+  })
+  await code.click({ button: 'right', position: { x: 4, y: 5 } })
+  await next(['复制'])
+  expect(await menus.evaluate(m => m.roles())).toEqual(['copy'])
+  expect(await page.evaluate(() => getSelection()?.toString())).toBe('const')
+  await page.evaluate(() => getSelection()!.removeAllRanges())
+
+  await owner.getByRole('link', { name: '文档', exact: true }).click({ button: 'right' })
+  await next(['复制链接地址'])
+  await menus.evaluate(m => m.chooseCopy())
+  expect(await menus.evaluate(m => m.copied.pop())).toBe('https://example.com/docs?from=chat')
 })
 
 test('Markdown 外链交给系统浏览器，HTML 和非 HTTP(S) 内容不能执行或导航应用', async () => {

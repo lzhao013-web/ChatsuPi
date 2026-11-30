@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, nativeImage, nativeTheme, Notification, protocol, shell, type WebContents } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, protocol, shell, type MenuItemConstructorOptions, type WebContents } from 'electron'
 import { IllustrationStore } from '@chatsupi/core/illustration-store'
 import { DrawingService } from './illustration/service'
 import { ChatStore } from '@chatsupi/core/chat-store'
@@ -34,7 +34,7 @@ import { listConnectionModels, modelOutputLimits, resolveAutomaticThinkingCapabi
 import { modelOutputLimit, providerSchema, unknownModelOutputTokens } from '@chatsupi/core/model'
 import { ModuleRegistry } from '@chatsupi/core/modules'
 import { chatCommandSchema, chatHistorySchema, chatInputPreviewSchema, chatLoadSchema, connectionModelsSchema, pickDirectorySchema, type ChatEvent } from '@chatsupi/core/chat-contracts'
-import { chatChannels, imageChannels, drawingChannels, speechChannels } from '@chatsupi/core/channels'
+import { chatChannels, codeMenuChannel, imageChannels, drawingChannels, speechChannels } from '@chatsupi/core/channels'
 import { appearanceImageIds, type GlobalAppearance } from '@chatsupi/core/appearance'
 import { paletteWindowBackground } from '../shared/appearance-palette'
 import { migrateContextText, registerBuiltinModules, importSillyTavernWorldBook, importSillyTavernPreset } from '@chatsupi/modules'
@@ -64,7 +64,7 @@ const directory = fileURLToPath(new URL('.', import.meta.url))
 let quitting = false
 const backgroundTest = process.env.CHATSUPI_TEST_BACKGROUND === '1'
 const probeEnabled = process.env.CHATSUPI_ENABLE_PROBE === '1' && (!app.isPackaged || backgroundTest)
-function reportFatal(title: string, message: string): void {
+function reportError(title: string, message: string): void {
   if (backgroundTest) console.error(`${title}: ${message}`)
   else dialog.showErrorBox(title, message)
 }
@@ -117,7 +117,7 @@ async function bootstrap(): Promise<void> {
 
   registerBuiltinModules(registry, { readKey: (provider) => credentials.searchKey(provider), hasKey: (provider) => credentials.hasSearch(provider) }, drawing.tool.bind(drawing))
   const onFatal = (): void => {
-    reportFatal('ChatsuPi 存储错误', '运行结果未能可靠提交，应用将退出。下次启动会标记未完成运行，不自动重试。')
+    reportError('ChatsuPi 存储错误', '运行结果未能可靠提交，应用将退出。下次启动会标记未完成运行，不自动重试。')
     app.exit(1)
   }
   // Windows 上探测通知支持也会注册快捷方式，后台测试只使用注入的通知后端。
@@ -214,6 +214,25 @@ async function bootstrap(): Promise<void> {
       throw new Error('拒绝来自非应用主页面的 IPC 请求')
     }
   }
+  const copyMenuItem = (label: string, text: string): MenuItemConstructorOptions => ({
+    label, click: () => { void clipboard.writeText(text).catch(() => reportError('复制失败', '无法写入系统剪贴板，请重试。')) },
+  })
+  ipcMain.handle(codeMenuChannel, (event, text: unknown) => {
+    assertSender(event)
+    Menu.buildFromTemplate([copyMenuItem('复制代码', z.string().min(1).parse(text))]).popup({ window })
+  })
+  window.webContents.on('context-menu', (event, { isEditable, selectionText, editFlags, linkURL }) => {
+    event.preventDefault()
+    const items: MenuItemConstructorOptions[] = []
+    if (selectionText && isEditable && editFlags.canCut) items.push({ label: '剪切', role: 'cut' })
+    if (selectionText && editFlags.canCopy) items.push({ label: '复制', role: 'copy' })
+    if (isEditable) items.push({ label: '粘贴', role: 'paste', enabled: editFlags.canPaste })
+    if (!isEditable && !selectionText) {
+      const url = externalHttpUrl(linkURL)
+      if (url) items.push(copyMenuItem('复制链接地址', url))
+    }
+    if (items.length) Menu.buildFromTemplate(items).popup({ window })
+  })
   ipcMain.handle(chatChannels.storageUsage, (event) => { assertSender(event); return storageUsage(paths, store.db, store.configs) })
   ipcMain.handle(chatChannels.openStorageDirectory, async (event, key: unknown) => {
     assertSender(event)
@@ -455,7 +474,7 @@ async function bootstrap(): Promise<void> {
     drawing.stop()
     stopRegexProcessing()
     void Promise.all([service?.shutdown(), chat.shutdown(), chatGpt.shutdown(), speech.shutdown()]).then(() => credentials.drainOAuthWrites()).then(() => { probeStore?.close(); store.close(); app.quit() }).catch(() => {
-      reportFatal('ChatsuPi 退出错误', '未能正常提交运行终态，下次启动将检查未完成运行。')
+      reportError('ChatsuPi 退出错误', '未能正常提交运行终态，下次启动将检查未完成运行。')
       app.exit(1)
     })
   })
@@ -464,6 +483,6 @@ async function bootstrap(): Promise<void> {
 }
 
 void bootstrap().catch((error: unknown) => {
-  reportFatal('ChatsuPi 启动失败', `数据库、配置、迁移或窗口初始化失败。旧数据未删除。${error instanceof Error ? error.message : '请检查运行环境。'}`)
+  reportError('ChatsuPi 启动失败', `数据库、配置、迁移或窗口初始化失败。旧数据未删除。${error instanceof Error ? error.message : '请检查运行环境。'}`)
   app.exit(1)
 })
