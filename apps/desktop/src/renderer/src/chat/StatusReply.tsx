@@ -70,7 +70,7 @@ export function StatusReply({ panel, turn, session, send, locked, currentView }:
       </div>)}</dl> : <p>{turn.state === 'applied' ? '本轮没有状态变化。' : '本轮没有已应用的状态变化。'}</p>}
     </div>}
     <div id={`${id}-panel`} role="tabpanel" aria-labelledby={`${id}-panel-tab`} className="status-reply-body" hidden={!view.expanded || section !== 'panel'}>
-      <StatusPanelContent design={panel.design} values={values} name={panel.name} />
+      {(!panel.design.css || (view.expanded && section === 'panel')) && <StatusPanelContent design={panel.design} values={values} name={panel.name} />}
       {actionable && turn?.state !== 'failed' && !draft && <button type="button" className="text-button" onClick={() => setDraft(values)}>编辑当前状态</button>}
       {actionable && draft && <>
         <div className="status-control-grid">

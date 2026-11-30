@@ -1,5 +1,6 @@
 import { useEffect, useId, useState, type CSSProperties } from 'react'
 import { matchesStatus, type StatusField, type StatusNode, type StatusPanel, type StatusStyle, type StatusValue, type StatusValues } from '@chatsupi/core/status-panel'
+import { StatusStyleFrame } from './StatusStyleFrame'
 import './status-panel.css'
 
 const tones: Record<string, string> = {
@@ -45,14 +46,17 @@ export function StatusPanelContent({ design, values, name }: { design: StatusPan
   const render = (node: StatusNode, key: number) => {
     if (node.when && !matchesStatus(values, node.when)) return null
     const styles = Object.assign({}, node.style, ...node.variants?.filter(({ when }) => matchesStatus(values, when)).map(({ style }) => style) ?? [])
-    const style = elementStyle(styles, node)
+    const props = {
+      style: elementStyle(styles, node), 'data-kind': node.kind,
+      className: `status-layout-${node.kind}${design.css && node.className ? ` ${node.className}` : ''}`,
+    }
     if ('children' in node) {
       const children = node.children.map(render)
       if (node.kind === 'details') {
         const open = node.openWhen ? matchesStatus(values, node.openWhen) : node.open ?? false
-        return <div key={key} style={style} className="status-layout-details"><StatusFold label={node.label!} open={open}>{children}</StatusFold></div>
+        return <div key={key} {...props}><StatusFold label={node.label!} open={open}>{children}</StatusFold></div>
       }
-      return <div key={key} style={style} className={`status-layout-${node.kind}`} data-narrow={node.narrow ?? 'stack'}>{children}</div>
+      return <div key={key} {...props} data-narrow={node.narrow ?? 'stack'}>{children}</div>
     }
     if ('field' in node) {
       const field = fieldMap.get(node.field)!
@@ -62,22 +66,23 @@ export function StatusPanelContent({ design, values, name }: { design: StatusPan
       if (node.kind === 'meter' && field.kind === 'number') {
         const numeric = value as number
         const percent = (numeric - field.min) / (field.max - field.min) * 100
-        return <div key={key} style={style} className="status-layout-meter">
+        return <div key={key} {...props} data-field={field.id}>
           {(title || node.showValue !== false) && <div className="status-meter-caption"><span>{title}</span>{node.showValue !== false && <span>{formatted}{node.suffix}</span>}</div>}
           <div className="status-meter-track" role="meter" aria-label={title || field.label} aria-valuemin={field.min} aria-valuemax={field.max} aria-valuenow={numeric}>
             <div className="status-meter-fill" style={{ width: `${percent}%` }} />
           </div>
         </div>
       }
-      return <div key={key} style={style} className={`status-layout-${node.kind}`}>
+      return <div key={key} {...props} data-field={field.id} data-value={field.kind === 'choice' ? formatted : undefined}>
         {title && <span className="status-value-label">{title}</span>}<span>{formatted || '—'}{node.suffix}</span>
       </div>
     }
-    if (node.kind === 'text') return <div key={key} style={style} className="status-layout-text">{node.text}</div>
-    if (node.kind === 'divider') return <div key={key} style={style} className="status-layout-divider" data-mark={node.mark ?? 'line'} aria-hidden="true" />
+    if (node.kind === 'text') return <div key={key} {...props}>{node.text}</div>
+    if (node.kind === 'divider') return <div key={key} {...props} data-mark={node.mark ?? 'line'} aria-hidden="true" />
     return null
   }
-  return <section className="status-panel-content" aria-label={name} data-testid="status-panel">{render(design.layout, 0)}</section>
+  const content = <section className="status-panel-content" aria-label={name} data-testid="status-panel">{render(design.layout, 0)}</section>
+  return design.css ? <StatusStyleFrame title={name} css={design.css}>{content}</StatusStyleFrame> : content
 }
 
 export function StatusValueControl({ field, value, change, preview = false }: { field: StatusField; value: StatusValue; change: (next: StatusValue) => void; preview?: boolean }) {

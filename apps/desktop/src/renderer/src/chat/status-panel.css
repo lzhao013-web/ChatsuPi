@@ -1,39 +1,6 @@
-.status-panel-content {
-  --status-accent: var(--dialogue-foreground);
-  --status-canvas: var(--surface);
-  --status-ink: var(--foreground);
-  --status-muted: var(--muted-foreground);
-  --status-line: var(--border);
-  container: status-panel / inline-size;
-  min-inline-size: 0;
-  color: var(--status-ink);
-  font-size: 13px;
-  overflow-wrap: anywhere;
-}
-.status-panel-content [class^='status-layout-'] { min-width: 0; box-sizing: border-box; }
-.status-layout-column, .status-layout-row, .status-layout-grid { display: grid; gap: 8px; }
-.status-layout-row { display: flex; flex-wrap: wrap; align-items: center; }
-.status-layout-grid { grid-template-columns: repeat(var(--status-columns, 2), minmax(0, 1fr)); }
-.status-layout-grid > * { grid-column: span min(var(--status-columns, 2), var(--status-span, 1)); }
-@container status-panel (max-width: 400px) {
-  .status-layout-grid[data-narrow='stack'] { grid-template-columns: minmax(0, 1fr); }
-  .status-layout-grid[data-narrow='stack'] > * { grid-column: auto; }
-  .status-layout-row[data-narrow='stack'] { flex-direction: column; align-items: stretch; }
-}
-.status-layout-value { display: grid; gap: 3px; white-space: pre-wrap; }
-.status-value-label { color: inherit; opacity: .76; font-size: .86em; }
-.status-layout-badge { display: inline-flex; width: fit-content; flex-wrap: wrap; gap: .4em; padding: 2px 7px; border-radius: 4px; background: var(--status-line); }
-.status-layout-text { white-space: pre-wrap; }
-.status-layout-divider { height: 1px; color: var(--status-line); background-color: currentColor; }
-.status-layout-divider[data-mark='ticks'] { height: 4px; background: repeating-linear-gradient(90deg, currentColor 0 1px, transparent 1px 8px); }
-.status-layout-divider[data-mark='dots'] { height: 4px; background: radial-gradient(circle, currentColor 1px, transparent 1px) left / 8px 4px repeat-x; }
-.status-fold { display: block; width: 100%; color: inherit; text-align: start; font: inherit; cursor: pointer; }
-.status-fold::before { content: '▸'; display: inline-block; width: 1.25em; }
-.status-fold[aria-expanded='true']::before { content: '▾'; }
-.status-fold-content:not([hidden]) { display: grid; gap: 8px; margin-top: 8px; }
-.status-meter-caption { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
-.status-meter-track { background: var(--status-line); height: 6px; border-radius: 6px; overflow: hidden; }
-.status-meter-fill { height: 100%; border-radius: inherit; background: var(--status-fill, var(--status-accent)); }
+@import './status-layout.css';
+
+.status-style-frame { display: block; width: 100%; height: 1px; max-height: 100vh; border: 0; }
 .status-design, .status-design-prompt, .status-design-preview { display: grid; min-width: 0; gap: 10px; }
 .status-design-preview { margin-block: 4px; }
 .status-design-preview-head, .status-design-actions, .status-current-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
@@ -42,7 +9,6 @@
 .status-design-actions select { min-width: 0; }
 .status-preview-stage { width: 100%; padding: 12px; background: var(--surface); color: var(--foreground); border: 1px solid var(--border); border-radius: 8px; }
 .status-preview-stage[data-narrow='true'] { max-width: 320px; }
-.status-preview-reply { margin: 0 0 12px; font-size: 14px; }
 .status-control-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); gap: 8px 12px; align-items: end; margin-block: 8px; }
 .status-config-source { font-family: var(--font-mono); }
 .app-dialog.status-library-dialog { width: min(760px, calc(100vw - 32px)); }
