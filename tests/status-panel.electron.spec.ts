@@ -313,11 +313,20 @@ test('库里从零生成和迭代，只在主动选择时发送已保存角色�
   await expect(editor.getByLabel('角色设定素材')).toHaveValue('')
   const invalid = { ...sample, layout: { ...sample.layout, style: { padding: '8px' } } }
   const revised = { layout: { kind: 'details', label: '馆长的批注', children: [{ kind: 'value', field: 'objective' }] } }
-  drafts.push(invalid, sample, revised)
+  const css = `.summary { padding: 12px; background: radial-gradient(at left top, var(--status-line), transparent); }
+    [data-field="hp"] { border-inline-start: 3px solid var(--status-accent); }
+    button { letter-spacing: 3px; } html[data-theme="dark"] .summary { padding: 16px; }`
+  const styled = { ...sample, css, layout: { ...sample.layout, className: 'summary' } }
+  drafts.push(invalid, styled, revised)
+  const frame = editor.frameLocator('iframe')
   await editor.getByLabel('使用 JSON Schema 约束输出（需接口支持）').check()
   await editor.getByLabel('用 AI 设计面板').fill('给我设计一张状态栏')
   await editor.getByRole('button', { name: '从空白生成' }).click()
-  await expect(editor.getByText('港口仪表', { exact: true })).toBeVisible()
+  await expect(frame.getByText('港口仪表', { exact: true })).toBeVisible()
+  await expect(frame.locator('.summary')).toHaveCSS('background-image', /radial-gradient/u)
+  await expect(frame.locator('[data-field="hp"]')).toHaveCSS('border-inline-start-width', '3px')
+  await editor.getByRole('combobox', { name: '主题', exact: true }).selectOption('dark')
+  await expect(frame.locator('.summary')).toHaveCSS('padding', '16px')
   const input = (index: number) => JSON.parse(requests[index].messages.at(-1)!.content)
   expect(requests[0].response_format?.type).toBe('json_schema')
   expect(input(0)).not.toHaveProperty('current')
@@ -327,17 +336,23 @@ test('库里从零生成和迭代，只在主动选择时发送已保存角色�
   expect(input(1)).not.toHaveProperty('character')
 
   await editor.getByLabel('样例').selectOption('alternate')
-  await expect(editor.getByText('战斗警戒', { exact: true })).toBeVisible()
+  await expect(frame.getByText('战斗警戒', { exact: true })).toBeVisible()
   await editor.getByLabel('窄窗口').check()
-  await expect(editor.locator('.status-layout-grid')).toHaveCSS('grid-template-columns', /^\d+(?:\.\d+)?px$/u)
+  await expect(frame.locator('.status-layout-grid')).toHaveCSS('grid-template-columns', /^\d+(?:\.\d+)?px$/u)
+  await editor.locator('.status-style-frame').scrollIntoViewIfNeeded()
+  await captureWindow(app, test.info().outputPath('css-preview-narrow-dark.png'))
   expect(requests).toHaveLength(2)
   await editor.getByLabel('角色设定素材').selectOption({ label: '面板实体 · 馆长' })
   await editor.getByText('查看将发送的角色素材').click()
   await expect(editor.getByText(/角色名称：馆长/u)).toBeVisible()
   await editor.getByLabel('下一步想怎么改？').fill('改成馆长的折叠批注')
   await editor.getByRole('button', { name: '继续修改当前草稿' }).click()
-  await expect(editor.getByRole('button', { name: /馆长的批注$/u })).toBeVisible()
-  expect(input(2).current.layout).toEqual(sample.layout)
+  const fold = frame.getByRole('button', { name: /馆长的批注$/u })
+  await expect(fold).toHaveCSS('letter-spacing', '3px')
+  await expect(dialog.getByRole('button', { name: '应用到库草稿' })).not.toHaveCSS('letter-spacing', '3px')
+  await fold.press('Enter')
+  await expect(frame.getByText(sample.fields[1].initial as string)).toBeVisible()
+  expect(input(2).current).toEqual(styled)
   expect(input(2).character).toContain('CHARACTER_MATERIAL')
   expect(input(2).character).not.toMatch(/OPENING_NOT_FOR_DESIGN|OTHER_MODULE_NOT_FOR_DESIGN/u)
   await dialog.getByLabel('状态栏名称').fill('馆长的批注')
@@ -364,7 +379,7 @@ test('库里从零生成和迭代，只在主动选择时发送已保存角色�
   expect(inherited.statusPanel?.name).toBe('馆长的批注')
   await openSession(page, '面板会话')
   await chooseStyle('馆长的批注')
-  await expect(page.getByRole('region', { name: '馆长的批注', exact: true }).getByRole('button', { name: /馆长的批注$/u })).toBeVisible()
+  await expect(page.frameLocator('iframe[title="馆长的批注"]').getByRole('button', { name: /馆长的批注$/u })).toHaveCSS('letter-spacing', '3px')
   expect((await load()).statusPanel?.design.fields).toEqual(sample.fields)
 })
 
@@ -385,18 +400,27 @@ test('导入和另存样式可在实体选择，会话沿用且同组不改状�
   const copy = page.getByRole('dialog', { name: '另存为样式' })
   await copy.getByLabel('状态栏名称').fill('同组新外观')
   await copy.getByText('手动编辑设计配置').click()
-  await copy.locator('.status-config-source').fill(JSON.stringify({ ...sample, layout: { kind: 'text', text: '新的外观' } }))
+  await copy.locator('.status-config-source').fill(JSON.stringify({ ...sample, layout: { kind: 'text', text: '新的外观' }, css: '[data-kind="text"] { font-weight: 600 }' }))
   await copy.getByRole('button', { name: '应用到草稿', exact: true }).click()
   await copy.getByRole('button', { name: '应用到库草稿', exact: true }).click()
-  await settings.locator('input[type=file]').setInputFiles({ name: '文件导入.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(sample)) })
+  const css = `[data-field="hp"] { padding: 8px; background-image: linear-gradient(90deg, var(--status-line), transparent) }
+    @media (max-width: 360px) { [data-field="hp"] { background-image: url(./app-icon.png) } }`
+  await settings.locator('input[type=file]').setInputFiles({ name: '文件导入.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ ...sample, css })) })
   const imported = page.getByRole('dialog', { name: '新建状态栏', exact: true })
   await expect(imported.getByLabel('状态栏名称')).toHaveValue('文件导入')
+  const host = imported.locator('iframe')
+  await expect(host.contentFrame().getByRole('meter')).toBeVisible()
+  await host.evaluate((element: HTMLIFrameElement) => {
+    element.contentDocument!.addEventListener('securitypolicyviolation', (event) => { element.dataset.blocked = event.effectiveDirective })
+  })
+  await imported.getByLabel('窄窗口').check()
+  await expect(host).toHaveAttribute('data-blocked', 'img-src')
   await imported.getByRole('button', { name: '应用到库草稿' }).click()
   await settings.getByRole('button', { name: '保存全局设置' }).click()
   await expect(settings).not.toBeVisible()
 
   await chooseStyle('同组新外观')
-  await expect(page.getByText('新的外观', { exact: true })).toBeVisible()
+  await expect(page.frameLocator('iframe[title="同组新外观"]').getByText('新的外观', { exact: true })).toHaveCSS('font-weight', '600')
   const same = (await load()).statusPanel!
   expect(same.instanceId).toBe(baseline.instanceId)
   expect(same.groupId).toBe(baseline.groupId)
@@ -406,6 +430,7 @@ test('导入和另存样式可在实体选择，会话沿用且同组不改状�
   const other = (await load()).statusPanel!
   expect(other.groupId).not.toBe(baseline.groupId)
   expect(other.values.hp).toBe(72)
+  await expect(page.frameLocator('iframe[title="文件导入"]').locator('[data-field="hp"]')).toHaveCSS('padding', '8px')
   const entry = (await load()).session!.context.entries.find((item) => item.source.kind === 'module' && item.source.instanceId === baseline.instanceId)!
   await command({ type: 'entry.save', ...await target(), entryId: entry.id, enabled: true, override: 'STATUS_OVERRIDE', mode: { kind: 'system' } })
   expect(JSON.stringify(await preview())).toContain('STATUS_OVERRIDE')

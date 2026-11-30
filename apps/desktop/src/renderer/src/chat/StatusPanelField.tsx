@@ -6,8 +6,6 @@ import { Button } from '../components/ui/button'
 import { ModelOptions } from './ModelOptions'
 import { StatusPanelContent, StatusValueControl, statusControlValue } from './StatusPanel'
 
-const example = '做成旧式列车仪表盘。左边是体力表，右边是任务。进入战斗时显示红色警戒带，窄屏时任务移到体力下方。'
-
 export function StatusPanelField({ design, change, lockedFields, global, setBusy }: {
   design: StatusPanel | null; change: (config: StatusPanel) => void; lockedFields: boolean
   global: GlobalConfiguration; setBusy: (value: boolean) => void
@@ -105,7 +103,7 @@ export function StatusPanelField({ design, change, lockedFields, global, setBusy
       <p className="hint">选中角色后才会向设计模型发送实体的角色设定，不包含聊天记录、开场白或会话覆盖。</p>
       {characterError && <p className="hint">{characterError}</p>}
       {character && <details className="inspector-disclosure"><summary>查看将发送的角色素材</summary><pre className="status-character-source">{character.text}</pre></details>}
-      <label>{generated ? '下一步想怎么改？' : '用 AI 设计面板'}<textarea value={prompt} maxLength={4000} rows={3} placeholder={generated ? '比如：只把警戒条放到最上面，其他部分保持不变。' : example} disabled={working}
+      <label>{generated ? '下一步想怎么改？' : '用 AI 设计面板'}<textarea value={prompt} maxLength={4000} rows={3} placeholder={design ? '描述想修改的地方' : '描述想显示的状态和外观'} disabled={working}
         onChange={(event) => setPrompt(event.target.value)} /></label>
       <div className="status-design-actions">
         {(!design && !lockedFields) && <Button type="button" disabled={working || !prompt.trim() || !model} onClick={() => void generate(true)}><Sparkles size={14} />从空白生成</Button>}
@@ -133,7 +131,6 @@ export function StatusPanelField({ design, change, lockedFields, global, setBusy
         </div>
       </div>
       <div className={`status-preview-stage${theme === 'app' ? '' : ' palette-preview'}`} data-theme={theme} data-narrow={narrow}>
-        <p className="status-preview-reply">你收起航图，沿着栈桥走向下一处灯火。</p>
         <StatusPanelContent design={design} values={values} name="面板预览" />
       </div>
       <details className="inspector-disclosure">
@@ -152,7 +149,7 @@ export function StatusPanelField({ design, change, lockedFields, global, setBusy
     </div>}
     <details className="inspector-disclosure">
       <summary>手动编辑设计配置</summary>
-      <p className="hint">可编辑布局、字段和条件。应用到草稿后预览。已有字段的数据类型与范围保持不变。</p>
+      <p className="hint">可编辑布局、CSS、字段和条件。应用到草稿后预览。已有字段的数据类型与范围保持不变。</p>
       <label>设计 JSON<textarea className="status-config-source" value={source ?? (design ? JSON.stringify(design, null, 2) : '')} disabled={working} rows={12} onChange={(event) => setSource(event.target.value)} /></label>
       <Button type="button" disabled={source === null || working} variant="secondary" onClick={applySource}>应用到草稿</Button>
     </details>
