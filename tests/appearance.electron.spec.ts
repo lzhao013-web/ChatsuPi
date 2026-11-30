@@ -266,7 +266,7 @@ test('上下文色带区分对话与草稿，分类色只随明暗切换', async
     await openSession(page, '对话 1')
     await page.getByLabel('输入消息').fill('下一条草稿')
     const usage = page.getByTestId('context-usage')
-    await usage.locator('summary').click()
+    await usage.locator('.context-usage-trigger').click()
     await usage.getByRole('button', { name: '查看上下文预览 含草稿', exact: true }).click()
     const preview = page.getByRole('dialog', { name: '上下文预览', exact: true })
     const colors = await Promise.all(['history', 'draft'].map(async (source) => {
@@ -928,9 +928,22 @@ test('暖墨暗色主题、阅读排版、实体氛围背景与可折叠实体�
   await expect(page.locator('.workspace')).toHaveClass(/has-background/)
   const portraitToggle = page.getByRole('button', { name: '实体侧卡', exact: true })
   await expect(portraitToggle).toBeVisible()
-  await portraitToggle.click()
   const portraitPanel = page.getByRole('complementary', { name: '实体侧卡', exact: true })
-  await expect(portraitPanel).toBeVisible()
+  const toolbar = page.getByRole('group', { name: '会话操作', exact: true })
+  const toolbarBackground = await toolbar.evaluate((element) => getComputedStyle(element).backgroundColor)
+  const expectInsetSidebar = async (panel: typeof portraitPanel) => {
+    await expect(panel).toBeVisible()
+    const { x, y, width, height } = (await panel.boundingBox())!
+    const viewport = page.viewportSize() ?? await page.evaluate(() => ({ width: innerWidth, height: innerHeight }))
+    const header = (await page.locator('.chat-header').boundingBox())!
+    expect(y).toBeGreaterThan(header.y + header.height)
+    expect(x + width).toBeLessThan(viewport.width)
+    expect(y + height).toBeLessThan(viewport.height)
+    await expect(panel).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    await expect(toolbar).toHaveCSS('background-color', toolbarBackground)
+  }
+  await portraitToggle.click()
+  await expectInsetSidebar(portraitPanel)
   await decoded('.portrait-frame-image')
   await expect(portraitPanel.getByRole('region', { name: '身份与人设', exact: true })).toContainText('{{char}}')
   const loreRegion = portraitPanel.getByRole('region', { name: '设定与资料', exact: true })
@@ -952,8 +965,17 @@ test('暖墨暗色主题、阅读排版、实体氛围背景与可折叠实体�
 
   // 侧卡底部可一键切换到会话上下文，且顶栏上下文按钮同样收起侧卡
   await portraitPanel.getByRole('button', { name: '会话上下文', exact: true }).click()
-  await expect(page.getByRole('complementary', { name: '会话上下文', exact: true })).toBeVisible()
+  const contextPanel = page.getByRole('complementary', { name: '会话上下文', exact: true })
+  await expectInsetSidebar(contextPanel)
   await expect(portraitPanel).toHaveCount(0)
+  await captureWindow(app, test.info().outputPath('appearance-context-sidebar.png'))
+
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }] })
+  await expect(contextPanel).toHaveCSS('backdrop-filter', 'none')
+  await expect(contextPanel).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  await cdp.send('Emulation.setEmulatedMedia', { features: [] })
+  await cdp.detach()
 
   await portraitToggle.click()
   await expect(portraitPanel).toBeVisible()
@@ -968,6 +990,8 @@ test('暖墨暗色主题、阅读排版、实体氛围背景与可折叠实体�
   await portraitToggle.click()
   const portraitDialog = page.getByRole('dialog', { name: '实体侧卡', exact: true })
   await expect(portraitDialog).toHaveAttribute('aria-modal', 'true')
+  await expect(portraitPanel).toHaveCSS('backdrop-filter', 'none')
+  await expect(portraitPanel).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   expect(await portraitPanel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
   await page.keyboard.press('Escape')

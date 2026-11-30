@@ -115,7 +115,7 @@ export function ToolsEditor({ state, send, busy, close, openSessionSettings, ope
             <h3 className="flex items-center gap-1.5"><ShieldCheck size={15} aria-hidden="true" />已保存授权</h3>
             <span className="ui-pill">{state.toolGrants.length} 项</span>
           </div>
-          <Button type="button" variant="secondary" disabled={busy} onClick={() => send({ type: 'tool.revoke', sessionId: session.id })}>
+          <Button type="button" variant="secondary" disabled={busy || (!active && state.toolGrants.length === 0)} onClick={() => send({ type: 'tool.revoke', sessionId: session.id })}>
             <ShieldOff size={13} aria-hidden="true" />撤销会话全部授权并停止
           </Button>
         </div>
@@ -145,7 +145,13 @@ export function ToolsEditor({ state, send, busy, close, openSessionSettings, ope
         </div>
         <p className="tools-effective-summary">有效工具：{effectiveTools.map((tool) => tool.label).join('、') || '无'}</p>
         {toolInstances.length === 0 && <p className="inspector-empty">当前实体尚未装配工具模块，可在「实体设置」中添加。</p>}
-        {state.tools.filter((tool) => tool.instanceId === 'memory-router').map((tool) => <label key={tool.key} className="check-label"><input type="checkbox" disabled={busy} checked={tool.enabled} onChange={(event) => send({ type: 'tool.state', sessionId: session.id, version: session.version, key: tool.key, enabled: event.target.checked })} />启用统一记忆工具</label>)}
+        {state.tools.filter((tool) => tool.instanceId === 'memory-router').map((tool) => <div key={tool.key} className={`tool-toggle-row ${tool.enabled ? '' : 'is-disabled'}`}>
+          <label className="check-label tool-toggle-check">
+            <input type="checkbox" disabled={busy} checked={tool.enabled} onChange={(event) => send({ type: 'tool.state', sessionId: session.id, version: session.version, key: tool.key, enabled: event.target.checked })} />
+            <strong>启用统一记忆工具</strong>
+          </label>
+          <span className={`ui-pill ${tool.enabled ? 'is-success' : 'is-muted'}`}>{tool.enabled ? '已启用' : '已停用'}</span>
+        </div>)}
         {toolInstances.map((instance) => {
           const descriptor = state.modules.find((module) => module.moduleId === instance.moduleId)
           const included = session.context.includedInstances.includes(instance.instanceId)

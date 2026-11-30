@@ -29,8 +29,14 @@ export function ResourceEditor({ label, tools, items, actions, children }: {
   </div>
 }
 
-export function ResourceAdd({ children, ...props }: Pick<ComponentProps<'button'>, 'children' | 'onClick' | 'disabled'>) {
-  return <button type="button" className="navigation-action" {...props}><Plus size={14} aria-hidden="true" />{children}</button>
+type ResourceActionProps = Pick<ComponentProps<'button'>, 'children' | 'onClick' | 'disabled'>
+
+export function ResourceAction({ icon, children, ...props }: ResourceActionProps & { icon: ReactNode }) {
+  return <button type="button" className="navigation-action" {...props}>{icon}{children}</button>
+}
+
+export function ResourceAdd(props: ResourceActionProps) {
+  return <ResourceAction icon={<Plus size={14} aria-hidden="true" />} {...props} />
 }
 
 export function ResourceRemove({ children, ...props }: Pick<ComponentProps<'button'>, 'children' | 'onClick' | 'disabled' | 'title' | 'aria-label' | 'aria-describedby'>) {

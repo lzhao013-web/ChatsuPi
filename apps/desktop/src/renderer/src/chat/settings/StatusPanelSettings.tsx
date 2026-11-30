@@ -3,7 +3,7 @@ import { Upload } from 'lucide-react'
 import { statusPanelImportLimit, statusPanelSchema, statusStyle, statusValidationMessage, statusValues, type StatusPanel } from '@chatsupi/core/status-panel'
 import { Button } from '../../components/ui/button'
 import { Dialog } from '../../components/ui/dialog'
-import { ResourceAdd, ResourceEditor, ResourceItem, ResourceRemove, SettingsSection } from '../../components/ui/settings'
+import { ResourceAction, ResourceAdd, ResourceEditor, ResourceItem, ResourceRemove, SettingsSection } from '../../components/ui/settings'
 import { useConfirm } from '../../components/ui/confirm-dialog'
 import { StatusPanelContent } from '../StatusPanel'
 import { StatusPanelField } from '../StatusPanelField'
@@ -75,7 +75,7 @@ export function StatusPanelSettings({ config, change }: ModuleSettingsProps) {
       </ResourceItem>))}
       actions={<>
         <ResourceAdd onClick={() => open({ name: '新状态栏', design: null })}>新建状态栏</ResourceAdd>
-        <Button type="button" variant="secondary" onClick={() => fileInput.current?.click()}><Upload size={14} />导入 JSON</Button>
+        <ResourceAction icon={<Upload size={14} aria-hidden="true" />} onClick={() => fileInput.current?.click()}>导入 JSON</ResourceAction>
       </>}>
       {selected && design ? <SettingsSection title={selected.style.name} action={<ResourceRemove onClick={() => void remove()}>移除样式</ResourceRemove>}>
         <StatusPanelContent design={design} values={statusValues(design.fields)} name={selected.style.name} />

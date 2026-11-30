@@ -116,7 +116,7 @@ export function StatusPanelField({ name, setName, design, change, lockedFields, 
       {generated && !working && <p className="hint" role="status">已更新预览草稿，保存后生效。</p>}
       {design && !lockedFields && <label className="check-label"><input type="checkbox" checked={editFields} disabled={working} onChange={(event) => setEditFields(event.target.checked)} />继续修改时允许调整字段</label>}
     </div>
-    <details className="inspector-disclosure">
+    <details className="settings-disclosure">
       <summary>生成选项{character && <span className="status-character-note">将发送角色设定：{characterLabel(character)}</span>}</summary>
       <div className="status-design-options">
         <label>角色设定素材<select value={characterId} disabled={working || !characters.length} onChange={(event) => setCharacterId(event.target.value)}>
@@ -147,21 +147,23 @@ export function StatusPanelField({ name, setName, design, change, lockedFields, 
           </div>
         </div>
       </div>
-      <details className="inspector-disclosure">
+      <details className="settings-disclosure">
         <summary>调整预览数据</summary>
         <div className="status-control-grid">
           {design.fields.map((field) => <StatusValueControl key={field.id} field={field} value={overrides[field.id] ?? values[field.id]} preview
             change={(value) => setOverrides((current) => ({ ...current, [field.id]: value }))} />)}
         </div>
       </details>
-      {!lockedFields && <details className="inspector-disclosure">
+      {!lockedFields && <details className="settings-disclosure">
         <summary>设置模型可写字段</summary>
-        <p className="hint">至少勾选一个字段时，正文完成后会额外请求模型结算。</p>
-        {design.fields.map((field) => <label className="check-label" key={field.id}><input type="checkbox" checked={field.model} disabled={working}
-          onChange={(event) => change({ ...design, fields: design.fields.map((item) => item.id === field.id ? { ...item, model: event.target.checked } : item) })} />{field.label}</label>)}
+        <div className="status-design-options">
+          <p className="hint">至少勾选一个字段时，正文完成后会额外请求模型结算。</p>
+          {design.fields.map((field) => <label className="check-label" key={field.id}><input type="checkbox" checked={field.model} disabled={working}
+            onChange={(event) => change({ ...design, fields: design.fields.map((item) => item.id === field.id ? { ...item, model: event.target.checked } : item) })} />{field.label}</label>)}
+        </div>
       </details>}
     </div>}
-    <details className="inspector-disclosure">
+    <details className="settings-disclosure">
       <summary>手动编辑设计配置</summary>
       <div className="status-design-options">
         <p className="hint">可编辑布局、CSS、字段和条件。应用到草稿后预览。已有字段的数据类型与范围保持不变。</p>

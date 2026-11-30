@@ -684,7 +684,7 @@ test('上下文侧栏吸顶、分别恢复条、编辑对照、快捷变量插�
   await previewDialog.getByText('查看模型输入', { exact: true }).click()
   await expect(previewDialog.getByTestId('compiled-input')).toContainText('请围绕 林')
   await captureWindow(app, test.info().outputPath('context-preview-dialog.png'))
-  await previewDialog.getByRole('button', { name: '返回对话', exact: true }).click()
+  await previewDialog.getByRole('button', { name: '关闭', exact: true }).click()
   await expect(previewTrigger).toBeFocused()
   await expect(previewDialog).toHaveCount(0)
 })

@@ -1,0 +1,18 @@
+.image-preset-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px 20px; }
+.image-preset-fields > label { min-inline-size: 0; }
+.image-preset-fields label > :is(input:not([type='checkbox']), select),
+.image-preset-fields .settings-field-with-action-row > button { min-block-size: 42px; }
+.image-preset-fields select { max-inline-size: 100%; }
+.image-preset-fields > .settings-field-with-action,
+.image-preset-fields > .settings-field-with-action > .settings-field-with-action-row { display: contents; }
+.image-preset-fields .settings-field-with-action-row > label { max-inline-size: none; }
+
+@media (min-width: 940px) {
+  .image-preset-fields { grid-template-columns: minmax(0, 28rem) minmax(0, max-content); }
+  .image-preset-fields > label { grid-column: 1; }
+  .image-preset-fields > .image-preset-ratio,
+  .image-preset-fields .settings-field-with-action-row > button { grid-column: 2; }
+  .image-preset-fields > :is(.image-preset-option, .error-box),
+  .image-preset-fields > .settings-field-with-action > .hint { grid-column: 1 / -1; }
+  .image-preset-fields .settings-field-with-action-row > button { align-self: end; justify-self: stretch; }
+}

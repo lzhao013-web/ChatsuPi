@@ -6,8 +6,8 @@
 .settings-section-heading > .settings-tag, .settings-section-heading > .settings-manage-link { margin-left: auto; }
 .settings-description { font-size: 13px; line-height: 1.75; color: var(--muted-foreground); }
 .settings-field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 20px; }
-/* 名称字段保留阅读宽度，固定选项按最长选项定宽，不随当前值伸缩。 */
-:is(.global-settings-dialog, .session-settings-dialog, .module-editor-dialog, .create-entity-dialog) select:not(:where([multiple], [size])) {
+/* 常规下拉框保留阅读宽度，固定选项按最长选项定宽。 */
+:where(.app-dialog) select:not(:where([multiple], [size])) {
   max-inline-size: min(100%, 28rem); min-block-size: 36px; padding-block: 5px; border-radius: 8px;
 }
 @media (min-width: 760px) {
@@ -16,8 +16,19 @@
   .settings-name-choice > label { min-inline-size: 0; }
 }
 @media (max-width: 759px) {
-  :is(.global-settings-dialog, .session-settings-dialog, .module-editor-dialog, .create-entity-dialog) select:not(:where([multiple], [size])) { max-inline-size: 100%; min-block-size: 42px; }
+  :where(.app-dialog) select:not(:where([multiple], [size])) { max-inline-size: 100%; min-block-size: 42px; }
 }
+.global-settings-dialog .settings-section > label > input:where(:not([type]), [type='text'], [type='url'], [type='password'], [type='number']) { max-inline-size: 28rem; }
+.settings-field-with-action { display: grid; gap: 6px; min-width: 0; }
+.settings-field-with-action-row { display: flex; flex-wrap: wrap; align-items: end; gap: 6px; }
+.settings-field-with-action-row > label { flex: 1 1 min(16rem, 100%); min-width: 0; max-inline-size: 28rem; }
+.settings-field-with-action-row > button { flex: none; white-space: nowrap; min-height: 36px; }
+.settings-disclosure { min-width: 0; }
+.settings-disclosure > summary { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-height: 34px; padding: 5px 2px; list-style: none; }
+.settings-disclosure > summary::-webkit-details-marker { display: none; }
+.settings-disclosure > summary::before { content: ''; flex: none; width: 14px; height: 14px; background: var(--muted-foreground); mask: var(--disclosure-chevron-mask) center / contain no-repeat; }
+.settings-disclosure[open] > summary::before { transform: rotate(90deg); }
+@media (forced-colors: active) { .settings-disclosure > summary::before { background: CanvasText; forced-color-adjust: none; } }
 .settings-inline-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 20px; }
 
 .settings-switch-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 4px 0; }

@@ -154,11 +154,32 @@ test('记忆本：侧栏直接编辑、明文来源、重启和移除重装', as
   const card = page.getByRole('region', { name: '记忆本', exact: true }).locator('.context-card').filter({ hasText: '当前实体跨会话共享' })
   await card.getByRole('button', { name: '查看与编辑条目' }).click()
   const editor = page.getByRole('dialog', { name: '同名记忆本' }); await expect(editor.getByLabel('条目标识')).toBeDisabled()
-  await editor.getByLabel('记忆正文').fill('保留 {{user}} 原文'); await editor.getByLabel('注入方式').selectOption('pinned'); await captureWindow(app, test.info().outputPath('memory-editor.png')); await editor.getByRole('button', { name: '保存条目' }).click(); await expect(editor).toBeHidden()
+  const saveEntry = editor.getByRole('button', { name: '保存条目', exact: true })
+  await editor.getByLabel('记忆正文').fill('保留 {{user}} 原文'); await editor.getByLabel('注入方式').selectOption('pinned')
+  await captureWindow(app, test.info().outputPath('memory-editor.png'))
+  await saveEntry.click()
+  await expect(editor.getByRole('status')).toHaveText('条目已保存。')
+  await expect(editor.getByLabel('记忆正文')).toHaveValue('保留 {{user}} 原文')
+  await editor.getByRole('button', { name: '新增条目', exact: true }).click()
+  await editor.getByLabel('条目标识').fill('next-note')
+  await editor.getByLabel('标题').fill('下一条')
+  await editor.getByLabel('记忆正文').fill('用更新后的记忆本版本继续保存。')
+  await saveEntry.click()
+  await expect(editor.getByRole('button', { name: /下一条 next-note/ })).toHaveAttribute('aria-pressed', 'true')
+  expect((await load(b)).memoryBooks.find((book) => book.instanceId === shared)?.entries).toEqual(expect.arrayContaining([
+    expect.objectContaining({ key: 'next-note', content: '用更新后的记忆本版本继续保存。' }),
+  ]))
+  await editor.getByLabel('记忆正文').fill('不保存的修改')
+  await editor.getByRole('button', { name: '取消', exact: true }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: '放弃修改', exact: true }).click()
+  await expect(editor).toBeHidden()
   const other = await load(b); const preview = await page.evaluate((query) => window.chatsupiChat.previewInput(query), { type: 'generate' as const, sessionId: b, version: other.session!.version })
   expect(preview.ok && preview.sources.find((item) => item.content.includes('保留 {{user}} 原文'))).toMatchObject({ kind: 'system', origin: '记忆本 · 当前实体跨会话共享' })
   expect(JSON.stringify((await load()).entities)).not.toContain('保留 {{user}} 原文'); await app.close(); await launch()
-  expect((await load(a)).memoryBooks.find((book) => book.instanceId === shared)?.entries[0].content).toBe('保留 {{user}} 原文')
+  expect((await load(a)).memoryBooks.find((book) => book.instanceId === shared)?.entries).toEqual(expect.arrayContaining([
+    expect.objectContaining({ key: seed.key, content: '保留 {{user}} 原文' }),
+    expect.objectContaining({ key: 'next-note', content: '用更新后的记忆本版本继续保存。' }),
+  ]))
   const entity = (await load()).entities.find((item) => item.id === entityId)!, old = entity.instances.find((instance) => instance.instanceId === shared)!
   const replacement = { ...old, instanceId: randomUUID() }
   await command({ type: 'entity.save', ...entity, instances: [...entity.instances.filter((i) => i !== old), replacement], confirmedRemovedIds: [shared], confirmedSessionIds: [a,b] })

@@ -113,8 +113,8 @@ export function ContextPreviewDialog({ query, revision, tokenRevision, onClose, 
     return () => { current = false }
   }, [query, revision, tokenRevision])
   const data = result?.query === query && result.revision === revision ? result.data : null
-  return <Dialog title="上下文预览" className="input-preview-dialog" closeLabel="关闭上下文预览" onClose={onClose} footer={<div className="input-preview-footer">
-    <p className="hint">发送前估算，不是接口用量。不含输出和后续工具调用。</p><Button type="button" onClick={onClose}>返回对话</Button>
+  return <Dialog title="上下文预览" className="input-preview-dialog" closeOnBackdrop closeLabel="关闭上下文预览" onClose={onClose} footer={<div className="input-preview-footer">
+    <p className="hint">发送前估算，不是接口用量。不含输出和后续工具调用。</p><Button type="button" variant="secondary" onClick={onClose}>关闭</Button>
   </div>}>
     {!data ? <p className="hint" role="status">正在估算本次请求的输入…</p> : data.ok ? <Details data={data} editSource={editSource} /> : <p className="error-box" role="alert"><strong>估算不可用。</strong>{data.error}</p>}
   </Dialog>

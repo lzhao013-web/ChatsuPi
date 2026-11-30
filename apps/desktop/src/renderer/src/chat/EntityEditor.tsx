@@ -157,7 +157,7 @@ export function EntityEditor({ entity, state, save, close }: {
       : `${entity.name} · 实体设置`
 
   return <>
-    <Dialog title={title} bare className="module-editor-dialog" descriptionId={editing ? `${editorId}-scope` : undefined}
+    <Dialog title={title} bare className={`module-editor-dialog${view === 'save-preset' ? ' module-editor-compact' : ''}`} descriptionId={editing ? `${editorId}-scope` : undefined}
       closeLabel={view === 'catalog' ? '返回模块装配' : view === 'save-preset' ? '关闭另存窗口' : '关闭编辑器'} onClose={() => {
         if (disabled) return
         if (view === 'catalog') backToModules()
@@ -184,8 +184,13 @@ export function EntityEditor({ entity, state, save, close }: {
             </div>
             <ReplyDisplayField value={replyDisplayMode} change={setReplyDisplayMode} />
           </SettingsSection>
-          <details className="mt-3"><summary>绘图参考素材 · {imageLibrary.length} 张</summary><ImageLibrary assets={imageLibrary} change={setLibrary} /></details>
-            <EntityAppearanceEditor value={appearance} saved={entity.appearance} globalAppearance={state.global.appearance}
+          <SettingsSection>
+            <details className="settings-disclosure">
+              <summary>绘图参考素材 · {imageLibrary.length} 张</summary>
+              <ImageLibrary assets={imageLibrary} change={setLibrary} />
+            </details>
+          </SettingsSection>
+          <EntityAppearanceEditor value={appearance} saved={entity.appearance} globalAppearance={state.global.appearance}
             change={setAppearance} />
         </section>
         {view === 'save-preset' && <section className="module-editor-basic" aria-label="另存为预设">

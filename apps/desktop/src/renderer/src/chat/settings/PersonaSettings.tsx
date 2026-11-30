@@ -1,6 +1,6 @@
-import { ResourceAdd, ResourceEditor, ResourceItem } from '../../components/ui/settings'
+import { ResourceAdd, ResourceEditor, ResourceItem, ResourceRemove, SettingsSection } from '../../components/ui/settings'
 import { useId, useState } from 'react'
-import { Check, Search, Trash2 } from 'lucide-react'
+import { Check, Search } from 'lucide-react'
 import type { GlobalUserPersona } from '@chatsupi/core/configuration'
 import { Button } from '../../components/ui/button'
 import { useConfirm } from '../../components/ui/confirm-dialog'
@@ -52,7 +52,7 @@ export function PersonaSettings({ state, config, change }: ModuleSettingsProps) 
         {config.personas.length > 0 && visiblePersonas.length === 0 && <p className="hint mb-2 px-1">无匹配人设</p>}
         <ResourceAdd onClick={add}>添加用户人设</ResourceAdd>
       </>}>
-      {persona ? <section className="persona-editor" aria-label="人设内容" key={persona.id}>
+      {persona ? <SettingsSection title="人设详情" aria-label="人设内容" action={<ResourceRemove onClick={() => void remove()}>删除用户人设</ResourceRemove>} key={persona.id}>
         <div className="persona-editor-bar">
           {isDefault
             ? <span className="ui-pill is-accent"><Check size={12} aria-hidden="true" />当前为新会话默认</span>
@@ -67,8 +67,7 @@ export function PersonaSettings({ state, config, change }: ModuleSettingsProps) 
           <textarea id={descId} rows={8} value={persona.description} placeholder="希望模型了解的身份、背景或个人偏好" onChange={(event) => update({ description: event.target.value })} />
         </div>
         <p className="hint">会话选择这份人设，且实体装配并启用用户人设模块后，才会提供对应上下文。与某个实体的关系说明在实体模块中编辑。</p>
-        <button type="button" className="text-button danger-button" onClick={() => void remove()}><Trash2 size={13} aria-hidden="true" />删除用户人设</button>
-      </section> : <section className="settings-empty-state">
+      </SettingsSection> : <section className="settings-empty-state">
         <h4>{config.personas.length ? '选择一份用户人设' : '还没有用户人设'}</h4>
         <p>点击“添加用户人设”维护对话身份，之后在会话设置中选择使用。</p>
       </section>}

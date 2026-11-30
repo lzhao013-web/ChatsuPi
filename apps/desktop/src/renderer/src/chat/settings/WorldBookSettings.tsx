@@ -1,8 +1,8 @@
-import { ResourceEditor, ResourceItem } from '../../components/ui/settings'
+import { ResourceAdd, ResourceEditor, ResourceItem, ResourceRemove } from '../../components/ui/settings'
 import { useEffect, useId, useRef, useState } from 'react'
 import {
   AlertTriangle, ArrowRight, BookOpen, CheckCircle2, ChevronDown, KeyRound,
-  Pin, Plus, Search, Trash2, Upload, X,
+  Pin, Plus, Search, Upload, X,
 } from 'lucide-react'
 import { defaultWorldBookEntry, keywordLogics, worldBookImportLimit, worldBookPositions, type WorldBookEntry } from '@chatsupi/core/world-books'
 import { Button } from '../../components/ui/button'
@@ -23,10 +23,11 @@ export function WorldBookSettings({ config, change, act }: ModuleSettingsProps) 
   const [statusFilter, setStatusFilter] = useState<EntryStatusFilter>('all')
   const [report, setReport] = useState<ImportReport[]>([])
   const [showPending, setShowPending] = useState(false)
+  const [showBookSettings, setShowBookSettings] = useState(false)
   const [focusTarget, setFocusTarget] = useState<'editor' | 'pending' | null>(null)
   const fileInput = useRef<HTMLInputElement>(null), titleInput = useRef<HTMLInputElement>(null)
   const pendingToggle = useRef<HTMLButtonElement>(null)
-  const bookNameId = useId(), titleId = useId(), contentId = useId(), activationLabelId = useId()
+  const bookSettingsId = useId(), bookNameId = useId(), titleId = useId(), contentId = useId(), activationLabelId = useId()
   const { ask, confirmDialog } = useConfirm()
 
   const book = books.find((item) => item.id === bookId)
@@ -50,6 +51,7 @@ export function WorldBookSettings({ config, change, act }: ModuleSettingsProps) 
     setFilter('')
     setStatusFilter('all')
     setShowPending(pending)
+    setShowBookSettings(false)
   }
 
   const updateEntries = (update: (entry: WorldBookEntry) => WorldBookEntry) => {
@@ -230,41 +232,28 @@ export function WorldBookSettings({ config, change, act }: ModuleSettingsProps) 
           <Button type="button" variant="secondary" className="wb-compact-btn" onClick={createBook}>
             <Plus size={14} aria-hidden="true" />新建世界书
           </Button>
+          {book && <Button type="button" variant="quiet" className="wb-compact-btn" aria-expanded={showBookSettings}
+            aria-controls={showBookSettings ? bookSettingsId : undefined} onClick={() => setShowBookSettings(!showBookSettings)}>书籍设置</Button>}
         </div>
       </div>
 
       {book ? <>
-        <div className="wb-book-card">
-          <div className="wb-book-card-main">
-            <div className="wb-book-name-field">
-              <label htmlFor={bookNameId}>书名</label>
-              <input id={bookNameId} maxLength={120} value={book.name} placeholder="输入世界书名称"
-                onChange={(event) => change({ ...config, worldBooks: books.map((item) => item.id === book.id ? { ...book, name: event.target.value } : item) })} />
-            </div>
-            <div className="wb-book-stats" aria-label="本书统计">
-              <span className="ui-pill is-mono">共 {book.entries.length} 条</span>
-              {constantEntries.length > 0 && <span className="ui-pill is-constant-subtle is-mono"><Pin size={10} aria-hidden="true" />{constantEntries.length} 常驻</span>}
-              {disabledEntries.length > 0 && <span className="ui-pill is-muted is-mono">{disabledEntries.length} 已停用</span>}
-              {pendingEntries.length > 0 && <span className="ui-pill is-warning is-mono"><AlertTriangle size={10} aria-hidden="true" />{pendingEntries.length} 待处理</span>}
-            </div>
-          </div>
-          <div className="wb-book-card-actions">
-            <Button type="button" variant="secondary" className="wb-compact-btn" onClick={addEntry}>
-              <Plus size={14} aria-hidden="true" />添加条目
-            </Button>
-            {(pendingEntries.length > 0 || showPending) && <Button
-              type="button" variant="secondary" ref={pendingToggle}
-              className={`wb-compact-btn wb-pending-toggle ${pendingEntries.length > 0 ? 'has-pending' : ''}`}
-              aria-expanded={showPending} onClick={() => setShowPending(!showPending)}>
-              <AlertTriangle size={13} aria-hidden="true" />
-              待处理条目（{pendingEntries.length}）
-              <ChevronDown size={13} className="wb-pending-chevron" aria-hidden="true" />
-            </Button>}
-            <button type="button" className="text-button danger-button wb-book-delete" onClick={() => void deleteBook()}>
-              <Trash2 size={13} aria-hidden="true" />删除世界书
-            </button>
-          </div>
-        </div>
+        {showBookSettings && <div id={bookSettingsId} className="wb-book-settings">
+          <label htmlFor={bookNameId}>书名
+            <input id={bookNameId} maxLength={120} value={book.name} placeholder="输入世界书名称"
+              onChange={(event) => change({ ...config, worldBooks: books.map((item) => item.id === book.id ? { ...book, name: event.target.value } : item) })} />
+          </label>
+          <ResourceRemove onClick={() => void deleteBook()}>删除世界书</ResourceRemove>
+        </div>}
+        {(pendingEntries.length > 0 || showPending) && <div>
+          <Button type="button" variant="secondary" ref={pendingToggle}
+            className={`wb-compact-btn wb-pending-toggle ${pendingEntries.length > 0 ? 'has-pending' : ''}`}
+            aria-expanded={showPending} onClick={() => setShowPending(!showPending)}>
+            <AlertTriangle size={13} aria-hidden="true" />
+            待处理条目（{pendingEntries.length}）
+            <ChevronDown size={13} className="wb-pending-chevron" aria-hidden="true" />
+          </Button>
+        </div>}
 
         {showPending && <WorldBookPendingEntries key={book.id} entries={pendingEntries} adopt={adopt} edit={(id) => {
           selectEntry(id); setFocusTarget('editor')
@@ -274,8 +263,9 @@ export function WorldBookSettings({ config, change, act }: ModuleSettingsProps) 
             <div className="wb-entry-sidebar-head">
               <h4>条目列表</h4>
               <span className="ui-pill is-mono">{visibleEntries.length}/{book.entries.length}</span>
+              <ResourceAdd onClick={addEntry}>添加条目</ResourceAdd>
             </div>
-            {book.entries.length > 0 && <label className="ui-search">
+            {(book.entries.length > 1 || filter !== '') && <label className="ui-search">
               <Search size={14} aria-hidden="true" />
               <input type="search" aria-label="筛选条目" value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="筛选标题或关键词…" />
             </label>}
@@ -318,6 +308,10 @@ export function WorldBookSettings({ config, change, act }: ModuleSettingsProps) 
           <div className="wb-entry-editor-column">
             {entry ? <section className="wb-entry-editor" aria-label="条目编辑" key={entry.id}>
               <div className="wb-editor-card">
+                <div className="wb-editor-card-head">
+                  <h4>条目详情</h4>
+                  <ResourceRemove onClick={() => void deleteEntry()}>删除条目</ResourceRemove>
+                </div>
                 <div className="wb-editor-title-row">
                   <div className="wb-editor-title-field">
                     <label htmlFor={titleId}>条目标题</label>
@@ -436,22 +430,17 @@ export function WorldBookSettings({ config, change, act }: ModuleSettingsProps) 
                 </div>
               </div>
 
-              <div className="wb-editor-footer">
-                {entry.importInfo && <details className="wb-import-source">
+              {entry.importInfo && <details className="wb-import-source">
                   <summary>查看原始导入设置</summary>
                   {!entry.importInfo.pending && entry.importInfo.warnings.length > 0 && <ul className="hint wb-import-source-warnings">
                     {entry.importInfo.warnings.map((warning) => <li key={warning}>{warning}</li>)}
                   </ul>}
                   <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all">{entry.importInfo.source}</pre>
-                </details>}
-                <button type="button" className="text-button danger-button wb-entry-delete" onClick={() => void deleteEntry()}>
-                  <Trash2 size={13} aria-hidden="true" />删除条目
-                </button>
-              </div>
+              </details>}
             </section> : <div className="wb-editor-empty">
               <BookOpen size={20} aria-hidden="true" />
               <h4>{book.entries.length ? '选择一条世界书条目' : '这本书还没有条目'}</h4>
-              <p>{book.entries.length ? '从左侧条目列表点击任意一条即可编辑正文、触发关键词与注入位置。' : '点击上方「添加条目」创建第一条资料。'}</p>
+              <p>{book.entries.length ? '从条目列表选择一条即可编辑正文、触发关键词与注入位置。' : '点击「添加条目」创建第一条资料。'}</p>
             </div>}
           </div>
         </ResourceEditor>

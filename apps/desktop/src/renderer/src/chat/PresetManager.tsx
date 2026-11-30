@@ -163,7 +163,7 @@ export function PresetManager({ state, save, close }: { state: ChatState; save: 
             <h3>没有匹配的预设</h3>
             <p>试试更短的关键词，或清空搜索查看全部预设。</p>
             <Button type="button" variant="secondary" onClick={() => { setQuery(''); setFilter('all') }}>清空搜索</Button>
-          </section> : <div className={view === 'list' ? 'preset-library-list' : 'preset-library-grid'}>
+          </section> : <div key={view} className={view === 'list' ? 'preset-library-list' : 'preset-library-grid'}>
             {filtered.map((preset) => {
               const issues = state.presetIssues[preset.id] ?? []
               // 不可用/不兼容模块优先前置展示，避免因卡片截断而隐藏风险。

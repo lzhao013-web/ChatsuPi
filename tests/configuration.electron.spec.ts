@@ -274,12 +274,12 @@ test('现有模型 ID 自动带入 Pi 上下文窗口，手动覆盖与清空生
   const context = page.getByTestId('context-usage')
   await expect(context).toContainText('128,000 Token')
   const expectWindowSource = async (source: string) => {
-    if (await context.getAttribute('open') === null) await context.locator('summary').click()
+    if (!await context.getByRole('region', { name: '上下文用量详情', exact: true }).isVisible()) await context.locator('.context-usage-trigger').click()
     await context.getByRole('button', { name: '查看上下文预览', exact: true }).click()
     const preview = page.getByRole('dialog', { name: '上下文预览', exact: true })
     await preview.getByText('查看模型输入', { exact: true }).click()
     await expect(preview.getByText(/^窗口来源：/)).toContainText(source)
-    await preview.getByRole('button', { name: '返回对话' }).click()
+    await preview.getByRole('button', { name: '关闭', exact: true }).click()
   }
   await expectWindowSource('Pi 模型目录参考')
   expect((await load(id)).sessionModel?.capabilities).toBeUndefined()
@@ -314,11 +314,11 @@ test('上下文用量固定在输入框下方，宽窄窗口均可从卡片打�
   const { id } = await create('assistant'), session = (await load(id)).session!
   await command({ type: 'custom.create', sessionId: id, version: session.version, name: '项目资料', text: '连接协议、模型窗口和上下文估算相互独立，修改时保留现有配置与历史记录。\n'.repeat(5000), enabled: true, mode: { kind: 'system' } })
   await page.reload(); await openSession(page, '分层会话')
-  const input = page.getByLabel('输入消息'), context = page.locator('.composer').getByTestId('context-usage'), summary = context.locator('summary')
+  const input = page.getByLabel('输入消息'), context = page.locator('.composer').getByTestId('context-usage'), summary = context.locator('.context-usage-trigger')
   await expect(context).toContainText('262,144 Token')
   await expect(page.getByText('按已保存上下文生成 · 未发送文字仅由“发送”提交', { exact: true })).toHaveCount(0)
   await expect(summary.locator('.context-meter')).toHaveCount(1)
-  await expect(summary).toHaveText('')
+  await expect(summary).toHaveText(/^\d+%$/)
   await expect(summary).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
   await expect(summary).toHaveAttribute('title', /上下文：已保存输入约 [\d,]+ \/ 262,144 Token，估算占用/)
   await expect(context).not.toContainText('已保存输入的估算，含工具定义')
@@ -356,9 +356,28 @@ test('上下文用量固定在输入框下方，宽窄窗口均可从卡片打�
     await page.keyboard.press('Escape')
     await expect(preview).toHaveCount(0)
     await expect(previewButton).toBeFocused()
+    await previewButton.press('Enter')
+    await expect(preview).toBeVisible()
+    await page.mouse.click(4, 4)
+    await expect(preview).toBeHidden()
+    await expect(previewButton).toBeFocused()
     await page.keyboard.press('Escape')
     await expect(details).toBeHidden()
     await expect(summary).toBeFocused()
+    await summary.click()
+    await expect(details).toBeVisible()
+    await page.getByRole('heading', { name: '分层会话', exact: true }).click()
+    await expect(details).toBeHidden()
+    await summary.click()
+    const more = page.getByRole('button', { name: '更多会话操作', exact: true })
+    await more.press('Enter')
+    await expect(page.getByRole('button', { name: '历史请求', exact: true })).toBeVisible()
+    await expect(details).toBeHidden()
+    await page.keyboard.press('Escape')
+    await summary.click()
+    await page.getByRole('button', { name: '会话设置', exact: true }).press('Enter')
+    await page.getByRole('dialog', { name: '会话设置', exact: true }).getByRole('button', { name: '取消', exact: true }).click()
+    await expect(details).toBeHidden()
     await input.clear()
   }
 })
@@ -375,16 +394,16 @@ test('切换会话后只保留一个关闭的上下文用量入口', async () =>
     await expect(link).toHaveAttribute('aria-current', 'page')
     await expect(context).toHaveCount(1)
     await expect(details).toBeHidden()
-    await context.locator('summary').click()
+    await context.locator('.context-usage-trigger').click()
     await expect(details).toBeVisible()
   }
 })
 
-test('无文字用量线反映占用，达到与超出上限可区分，未知窗口以虚线区分', async () => {
+test('用量线和百分比反映占用，区分达到上限、超出上限和未知窗口', async () => {
   const { id } = await create('assistant'), session = (await load(id)).session!
   await command({ type: 'custom.create', sessionId: id, version: session.version, name: '项目资料', text: '核对接口参数，保留历史记录，并运行相关回归验证。\n'.repeat(500), enabled: true, mode: { kind: 'system' } })
   const tokens = (await load(id)).contextUsage!.estimatedInputTokens!
-  const context = page.getByTestId('context-usage'), summary = context.locator('summary')
+  const context = page.getByTestId('context-usage'), summary = context.locator('.context-usage-trigger')
   const cases = [
     { capacity: tokens * 400, level: 'normal', readout: '<1%', status: '输入估算' },
     { capacity: tokens * 4, level: 'normal', readout: '25%', status: '输入估算' },
@@ -399,14 +418,12 @@ test('无文字用量线反映占用，达到与超出上限可区分，未知�
     await command({ type: 'global.save', config })
     await page.reload(); await openSession(page, '分层会话')
     await expect(context).toHaveAttribute('data-level', level)
-    await expect(summary).toHaveText('')
+    await expect(summary).toHaveText(capacity === null ? /^≈ [\d,]+ tok$/ : readout)
     await expect(summary).toHaveAccessibleName(new RegExp(readout))
     const line = summary.locator('.context-meter')
-    await expect(line).toHaveAttribute('data-measured', String(capacity !== null))
-    if (capacity === null) {
-      await expect(line.locator('i')).toHaveCount(0)
-      await expect(line).toHaveCSS('background-image', /repeating-linear-gradient/)
-    } else {
+    if (capacity === null) await expect(line).toHaveCount(0)
+    else {
+      await expect(line).toHaveAttribute('data-measured', 'true')
       const fraction = Math.min(tokens / capacity, 1)
       await expect.poll(() => line.locator('i').evaluate((fill) => new DOMMatrixReadOnly(getComputedStyle(fill).transform).a)).toBeCloseTo(fraction, 5)
     }

@@ -88,17 +88,19 @@ export function SessionSettings({ state, save, close }: { state: ChatState; save
       <WorldBookSelectionFields binding={worldBooks} books={state.global.worldBooks ?? []} selection={bookSelection} />
       <div className="flex items-center gap-3 mt-3">
         <Button type="button" variant="secondary" disabled={!bookSelection.canSave} onClick={() => void bookSelection.submit()}>保存选书</Button>
-        <span className="hint">仅影响本会话的下一次生成。</span>
+        <span className="hint" role="status">{bookSelection.dirty ? '请先保存选书，再保存其他会话设置。' : '仅影响本会话的下一次生成。'}</span>
       </div>
     </fieldset>}
-    <fieldset disabled={busy || picking || bookSelection.busy} className="settings-section mb-4">
-      <ReplyDisplayField value={settings.replyDisplayMode} entityDefault={resolveReplyDisplayMode(entity?.replyDisplayMode)}
-        change={(replyDisplayMode: ReplyDisplayMode | undefined) => setSettings({ ...settings, replyDisplayMode })} />
-    </fieldset>
-    {active && <p className="warning-box mb-4">请等本次生成结束后再修改模型、人设或工作目录。</p>}
+    <SettingsSection title="对话显示">
+      <fieldset disabled={busy || picking || bookSelection.busy}>
+        <ReplyDisplayField value={settings.replyDisplayMode} entityDefault={resolveReplyDisplayMode(entity?.replyDisplayMode)}
+          change={(replyDisplayMode: ReplyDisplayMode | undefined) => setSettings({ ...settings, replyDisplayMode })} />
+      </fieldset>
+    </SettingsSection>
+    {active && <p className="warning-box mt-4">请等本次生成结束后再修改模型、人设或工作目录。</p>}
     <fieldset disabled={busy || picking || bookSelection.busy || active} className="session-settings-content">
       {speech && <SettingsSection title="角色语音" aria-label="角色语音">
-        <label>回复语音模式<select value={speechMode ?? 'manual'} onChange={(event) => {
+        <label>回复语音模式<select className="settings-choice" value={speechMode ?? 'manual'} onChange={(event) => {
           const mode = event.target.value
           setSettings({ ...settings, speech: (mode === 'generate' || mode === 'play') && speechService?.baseUrl
             ? { instanceId: speech.instanceId, baseUrl: speechService.baseUrl, provider: speechService.provider === 'local' ? undefined : speechService.provider, mode, ...(speechMode && settings.speech?.direct ? { direct: true } : {}) } : undefined })

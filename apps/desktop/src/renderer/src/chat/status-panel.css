@@ -3,11 +3,11 @@
 .status-style-frame { display: block; width: 100%; height: 1px; max-height: 100vh; border: 0; }
 .status-design > * + * { margin-block-start: 18px; }
 .status-design .settings-field-grid > label { min-width: 0; }
-.status-design .settings-field-grid :is(input, select) { height: 42px; border-radius: 10px; }
+.status-design .settings-field-grid :is(input, select) { min-block-size: 42px; border-radius: 8px; }
 .status-design-prompt, .status-design-preview, .status-design-options { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
-.status-design > .inspector-disclosure { border: 0; border-top: 1px solid var(--border); border-radius: 0; background: transparent; padding: 0; }
-.status-design > .inspector-disclosure + .inspector-disclosure { margin-block-start: 0; }
-.status-design > .inspector-disclosure > summary { min-height: 42px; padding: 8px 2px; font-size: 14px; color: var(--foreground); }
+.status-design .settings-disclosure { border-top: 1px solid var(--border); }
+.status-design > .settings-disclosure + .settings-disclosure { margin-block-start: 0; }
+.status-design .settings-disclosure > summary { min-height: 42px; }
 .status-character-note { margin-inline-start: auto; font-size: 13px; color: var(--muted-foreground); overflow-wrap: anywhere; }
 .status-design-options { padding-block: 2px 14px; }
 .status-design-options > label > select { max-inline-size: 100%; }

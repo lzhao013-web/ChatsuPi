@@ -518,7 +518,7 @@ test('相邻思考与工具合并，最终思考收入时间线且重启可恢�
   expect((await owner.boundingBox())!.width).toBeCloseTo(initialColumn.width, 0)
   await captureWindow(app, test.info().outputPath('module-summary-completed.png'))
   const context = page.getByTestId('context-usage')
-  await context.locator('summary').click()
+  await context.locator('.context-usage-trigger').click()
   await expect(context).toContainText('262,144 Token')
   const stats = context.getByRole('region', { name: '本会话累计' })
   await expect(stats.locator('dd')).toHaveText(['606', '66', '9.9%'])
@@ -645,7 +645,8 @@ test('会话累计只计算成功生成，取消和失败不污染累计且明�
   toolRounds = 0; cacheReadIncluded = false
   const context = page.getByTestId('context-usage')
   const stats = context.getByRole('region', { name: '本会话累计' })
-  await context.locator('summary').click()
+  const openStats = () => context.getByRole('button', { name: /^上下文：/ }).click()
+  await openStats()
   await expect(stats.locator('dd')).toHaveText(['暂无数据', '暂无数据', '暂无数据'])
   await page.getByLabel('输入消息').fill('第一次成功生成')
   await page.getByRole('button', { name: '发送', exact: true }).click()
@@ -654,6 +655,7 @@ test('会话累计只计算成功生成，取消和失败不污染累计且明�
   const first = await load()
   expect(first.runs[0].status).toBe('succeeded')
   expect(first.runSteps[0].usage?.cacheReadReported).toBeUndefined()
+  await openStats()
   await expect(stats.locator('dd')).toHaveText(['101', '11', '0%'])
   await expect(stats).toContainText('仅成功生成')
 
@@ -665,6 +667,7 @@ test('会话累计只计算成功生成，取消和失败不污染累计且明�
   const cancelled = await load()
   expect(cancelled.runs[0].status).toBe('cancelled')
   expect(cancelled.runSteps.at(-1)?.usage).toBeUndefined()
+  await openStats()
   await expect(stats.locator('dd')).toHaveText(['101', '11', '0%'])
   await release('thinking-2')
 
@@ -676,6 +679,7 @@ test('会话累计只计算成功生成，取消和失败不污染累计且明�
   const failed = await load()
   expect(failed.runs[0].status).toBe('failed')
   expect(failed.runSteps.at(-1)?.usage).toMatchObject({ output: 33, cacheRead: 30 })
+  await openStats()
   await expect(stats.locator('dd')).toHaveText(['101', '11', '0%'])
 
   finishReason = 'stop'
@@ -683,9 +687,10 @@ test('会话累计只计算成功生成，取消和失败不污染累计且明�
   await page.getByRole('button', { name: '发送', exact: true }).click()
   await release('thinking-4'); await release('output-4')
   await expect(page.getByTestId('generation-status')).toHaveCount(0)
+  await openStats()
   await expect(stats.locator('dd')).toHaveText(['505', '55', '5.9%'])
   await page.reload(); await selectSession()
-  await context.locator('summary').click()
+  await context.locator('.context-usage-trigger').click()
   await expect(stats.locator('dd')).toHaveText(['505', '55', '5.9%'])
   await captureWindow(app, test.info().outputPath('successful-usage-summary.png'))
 })
@@ -721,7 +726,7 @@ test('只有思考时停止仍保存已返回的思考，终止动画且不伪�
   await page.reload(); await selectSession()
   const context = page.getByTestId('context-usage')
   await expect(context).toContainText('窗口未知')
-  await context.locator('summary').click()
+  await context.locator('.context-usage-trigger').click()
   await expect(context.locator('dd')).toHaveText(['暂无数据', '暂无数据', '暂无数据'])
   expect(state.runSteps.at(-1)?.usage).toBeUndefined()
 })

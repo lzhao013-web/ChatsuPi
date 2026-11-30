@@ -48,7 +48,7 @@ import { backgroundEffectStyle, formatDateDivider, localDateKey, resolveBackgrou
 import { paletteImageWash, paletteVariables } from '../../../shared/appearance-palette'
 import { conversationRows, runStatusNames as statusNames } from './transcript'
 
-type Editor = { kind: 'speech'; target: SpeechTarget } | { kind: 'illustration'; messageId: string; sessionId: string } | { kind: 'input-preview'; intent: RunIntent } | { kind: 'create' } | { kind: 'presets' } | { kind: 'entity'; entity: Entity } | { kind: 'global'; initialPage?: SettingsPage; showModelConnection?: boolean } | { kind: 'session-settings' } | { kind: 'world-books'; sessionId: string } |
+type Editor = { kind: 'speech'; target: SpeechTarget } | { kind: 'illustration'; messageId: string; sessionId: string } | { kind: 'input-preview'; intent: RunIntent; fromUsage?: true } | { kind: 'create' } | { kind: 'presets' } | { kind: 'entity'; entity: Entity } | { kind: 'global'; initialPage?: SettingsPage; showModelConnection?: boolean } | { kind: 'session-settings' } | { kind: 'world-books'; sessionId: string } |
   { kind: 'message'; session: Session; messageId: string | null } | { kind: 'entry'; session: Session; entry: ModuleEntry; item: ContextItem } | { kind: 'snapshots' } | { kind: 'tools' } | { kind: 'session-title'; session: SessionSummary } |
   { kind: 'custom'; session: Session; entry: CustomEntry | null; initialMode: ModuleMode } | { kind: 'include'; session: Session; instance: ModuleInstance } | { kind: 'variable'; session: Session; binding: VariableBinding } | { kind: 'delete'; target: DeleteTarget }
 
@@ -470,6 +470,12 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
     try { await window.chatsupiSpeech.remove(sessionId, clipId) }
     catch (error) { setError(error instanceof Error ? error.message : '删除语音失败。') }
   }
+  const previewFromUsage = editor?.kind === 'input-preview' && editor.fromUsage
+  const inputPreview = previewQuery && <ContextPreviewDialog query={previewQuery} revision={state.global.revision} tokenRevision={tokenRevision} onClose={() => setEditor(null)} editSource={(id) => {
+    const preview = state.preview
+    const item = (preview?.ok ? preview.value.items : preview?.items)?.find((item) => item.entryId === id)
+    if (item) editContext(item)
+  }} />
   return <DrawingPresets.Provider value={state.global.imagePresets ?? []}><VoiceLibraryOptions.Provider value={{ voices: state.global.voiceLibrary ?? [], connection: speechConnection(state.global.speechService) }}><div className={`workspace ${background ? 'has-background' : ''}`} data-bg-tone={background ? backgroundTone : undefined} style={workspaceStyle}>
     <div className="workspace-body" style={imagePaletteStyle}>
       {activeDrawer === 'navigation' && <div className="drawer-backdrop navigation-backdrop" aria-hidden="true" onClick={() => closeDrawer('navigation')} />}
@@ -729,7 +735,9 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
               }} />
             <div className="composer-toolbar">
               <div className="composer-status">
-                <ContextUsage key={`usage-${session.id}`} state={state} hasDraft={hasDraft} openPreview={() => openPreview()} />
+                <ContextUsage key={`usage-${session.id}`} state={state} hasDraft={hasDraft}
+                  openPreview={() => setEditor({ kind: 'input-preview', intent: composerIntent(), fromUsage: true })}
+                  preview={previewFromUsage ? inputPreview : undefined} />
                 <ComposerNotices key={`notices-${session.id}`} modelBlocked={!canConnect} chatGptSubscription={state.sessionModel?.provider.kind === 'chatgpt-subscription'} thinkingIssue={thinkingIssue}
                   canResetThinking={state.sessionThinking?.sessionOverride !== null && state.sessionThinking?.sessionOverride !== undefined}
                   blockerId={modelBlockerId} tools={state.tools}
@@ -827,11 +835,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
     {editor?.kind === 'custom' && <CustomEditor session={editor.session} entry={editor.entry} initialMode={editor.initialMode} bindings={bindings} save={perform} close={() => setEditor(null)} />}
     {editor?.kind === 'include' && <IncludeEditor session={editor.session} instance={editor.instance} save={perform} close={() => setEditor(null)} />}
     {editor?.kind === 'variable' && <VariableEditor session={editor.session} binding={editor.binding} save={perform} close={() => setEditor(null)} />}
-    {previewQuery && <ContextPreviewDialog query={previewQuery} revision={state.global.revision} tokenRevision={tokenRevision} onClose={() => setEditor(null)} editSource={(id) => {
-      const preview = state.preview
-      const item = (preview?.ok ? preview.value.items : preview?.items)?.find((item) => item.entryId === id)
-      if (item) editContext(item)
-    }} />}
+    {!previewFromUsage && inputPreview}
     {editor?.kind === 'tools' && session && <ToolsEditor state={state} send={send} busy={busy} close={() => setEditor(null)} openSessionSettings={() => setEditor({ kind: 'session-settings' })} openGlobalSettings={(initialPage) => setEditor({ kind: 'global', initialPage })} />}
     {editor?.kind === 'snapshots' && session && <RequestHistory key={session.id} sessionId={session.id} recent={state.runs} close={() => setEditor(null)} />}
   </div></VoiceLibraryOptions.Provider></DrawingPresets.Provider>

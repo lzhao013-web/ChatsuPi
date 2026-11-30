@@ -20,4 +20,7 @@
 .speech-player { display: block; inline-size: 100%; block-size: 2.5rem; max-inline-size: 100%; }
 :root[data-theme='dark'] .speech-player { color-scheme: dark; }
 .speech-spoken p, .speech-turn-text { overflow-wrap: anywhere; white-space: pre-wrap; }
+.speech-dialog-content { display: grid; gap: 14px; }
+.speech-dialog-cast { display: grid; gap: 8px; }
+.speech-dialog-cast > legend { margin-block-end: 8px; font-size: 14px; font-weight: 600; }
 .speech-cast-entry { min-inline-size: 0; border: 1px solid var(--border); border-radius: .75rem; padding: .65rem .8rem; }

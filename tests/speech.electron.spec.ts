@@ -357,7 +357,7 @@ test('角色语音导入参考音频，手动检查台词，自动生成和播�
       [lines[0], '这是参考台词。'], [lines[1], '我是配角。'], [lines[2], '这是参考台词。'],
     ])
     dialog = await manual(restored, '重新生成语音')
-    const continuation = () => dialog.getByRole('switch', { name: '延续上一段表演', exact: true })
+    const continuation = () => dialog.getByRole('checkbox', { name: '延续上一段表演', exact: true })
     await expect(continuation()).not.toBeChecked()
     await dialog.getByLabel('待朗读的台词').fill([...passages, lines[1], lines[2]].join('\n'))
     for (const [i, id] of ['primary', 'primary', guest, 'primary'].entries()) {

@@ -68,7 +68,7 @@ export function PresetEditor({ draft, state, change, busy, error, importReview, 
   const title = inCatalog ? '添加模块'
     : `${importReview ? '导入酒馆预设' : draft.id === null ? '新建全局预设' : '编辑全局预设'}：${trimmedName || '未命名预设'}`
 
-  return <Dialog title={title} bare className="module-editor-dialog" descriptionId={inCatalog ? undefined : `${editorId}-scope`}
+  return <Dialog title={title} bare className={`module-editor-dialog${view === 'basic' && !draft.importSource ? ' module-editor-compact' : ''}`} descriptionId={inCatalog ? undefined : `${editorId}-scope`}
     closeLabel={inCatalog ? '返回模块装配' : '关闭编辑器'} onClose={() => {
       if (busy) return
       if (inCatalog) backToModules(); else close()

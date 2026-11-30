@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { AudioLines, Download, Trash2 } from 'lucide-react'
 import { isDrama3Model, speechInputLimit, type SpeechCastMember, type SpeechClip, type SpeechDirectionDiagnostic, type SpeechJob, type SpeechSpeakerIds, type SpeechState, type SpeechTarget } from '@chatsupi/core/speech'
 import type { GlobalConfiguration, SessionSettings } from '@chatsupi/core/configuration'
 import { Button } from '../components/ui/button'
 import { ModelOptions } from './ModelOptions'
 import { Dialog } from '../components/ui/dialog'
-import { SettingSwitch } from '../components/ui/settings'
 import { SpeechAudio } from './SpeechAudio'
 import './speech.css'
 
@@ -116,6 +115,7 @@ export function SpeechDialog({ target, destination, config, settings, replacing,
       if (id) void window.chatsupiSpeech.cancel(target.sessionId, id).catch(() => { /* 窗口退出时，主进程也会停止请求。 */ })
     }
   }, [target])
+  const continuationHint = useId()
   async function draft() {
     const id = crypto.randomUUID()
     directionRequest.current = id
@@ -151,44 +151,47 @@ export function SpeechDialog({ target, destination, config, settings, replacing,
       <Button type="button" disabled={busy || directing || loading || !destination || unconfirmed >= 0 || !script.trim() || script.trim().length > speechInputLimit}
         onClick={() => void submit()}>{replacing ? '重新生成语音' : '生成语音'}</Button></div>
   </>}>
-    <p className="hint">{destination ? <>{config.speechService?.active ? '音色 ID 和下方台词' : '参考音频、逐字稿和下方台词'}会发送到 <code>{destination}</code>。修改台词不会改写消息。</> : '请先在全局设置 → 模块 → 语音合成填写服务地址和模型 ID。'}</p>
-    {issue && <p className="warning-box" role="alert">{issue}</p>}
-    {loading ? <p className="hint" role="status">正在提取台词…</p> : <>
-      <label className="mt-3">待朗读的台词<textarea rows={7} value={text} disabled={busy || directing} onChange={(event) => { setText(event.target.value); setDirected(null); setSpeakerIds([]); setError('') }} placeholder="未检测到引号台词时，可以手动填写。" /></label>
-      {(!config.speechService?.active || cast.length > 0) && <div className="grid gap-2 mt-3">
-        <label>本次表演指导模型<select value={modelChoice} disabled={busy || directing} onChange={(event) => { setModelChoice(event.target.value); setError('') }}>
-          <option value="">跟随会话设置 · {defaultModel?.name ?? '指导模型已删除'}</option>
-          <ModelOptions config={config} />
-        </select></label>
-        {!selectedModel && <p className="warning-box" role="status">表演指导模型已不存在，请选择其他模型。</p>}
-        <div><Button type="button" variant="secondary" disabled={!canDirect} onClick={() => void draft()}>
-          {config.speechService?.active ? '匹配台词说话人' : directing ? '正在拟写表演指导…' : directed === null ? '拟写表演指导' : '重新拟写表演指导'}
-        </Button></div>
-        {directionDiagnostic && <DirectionDetails diagnostic={directionDiagnostic} />}
-        <p className="hint">拟写时，将本次回复正文、待朗读台词和会话中启用的角色设定发送给所选指导模型。{cast.length ? '同时发送说话人名称和别名。' : ''}不发送参考音频或聊天历史。更换模型不会改写已有预览。</p>
-        {directed !== null && <>
-          {!cast.length && <label>带表演指导的台词<textarea rows={7} value={directed} disabled={busy || directing} onChange={(event) => setDirected(event.target.value)} /></label>}
-          <div><button type="button" className="text-button" disabled={busy || directing} onClick={() => setDirected(null)}>不用表演指导</button></div>
-        </>}
-      </div>}
-      {!!cast.length && !!script.trim() && <fieldset disabled={busy || directing} className="grid gap-2 mt-4">
-        <legend>说话人分配</legend>
-        {unconfirmed >= 0 && <p className="hint">可以让指导模型先匹配，也可以手动选说话人。</p>}
-        {lines.map((line, index) => (line.trim() || directed !== null && !!speakerIds[index]) && <div key={index} className="speech-cast-entry grid gap-2">
-          <label>第 {index + 1} 行说话人<select value={speakerIds[index] ?? ''} onChange={(event) => {
-            const id = event.target.value || null
-            setSpeakerIds((current) => lines.map((_, i) => i === index ? id : current[i] ?? null))
-          }}><option value="">未确认</option>{cast.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</select></label>
-          {directed === null ? <p className="speech-turn-text">{line}</p> : <label>第 {index + 1} 行带表演指导的台词<input value={line}
-            onChange={(event) => setDirected(lines.map((old, i) => i === index ? event.target.value : old).join('\n'))} /></label>}
-        </div>)}
-      </fieldset>}
-      {supportsContinuation && <fieldset className="mt-3" disabled={busy || directing}>
-        <SettingSwitch label="延续上一段表演" description="仅本次有效。同一说话人的长对白由 Drama 3 连续合成，换人不继承。"
-          checked={continuePerformance} change={setContinuePerformance} />
-      </fieldset>}
-      {script.trim().length > speechInputLimit && <p className="warning-box">本次台词最多 {speechInputLimit} 字符，请删减后再生成。</p>}
-      {replacing && <p className="hint">新音频生成成功后替换这一版本的旧音频。</p>}
-    </>}
+    <div className="speech-dialog-content">
+      <p className="hint">{destination ? <>{config.speechService?.active ? '音色 ID 和下方台词' : '参考音频、逐字稿和下方台词'}会发送到 <code>{destination}</code>。修改台词不会改写消息。</> : '请先在全局设置 → 模块 → 语音合成填写服务地址和模型 ID。'}</p>
+      {issue && <p className="warning-box" role="alert">{issue}</p>}
+      {loading ? <p className="hint" role="status">正在提取台词…</p> : <>
+        <label>待朗读的台词<textarea rows={7} value={text} disabled={busy || directing} onChange={(event) => { setText(event.target.value); setDirected(null); setSpeakerIds([]); setError('') }} placeholder="未检测到引号台词时，可以手动填写。" /></label>
+        {(!config.speechService?.active || cast.length > 0) && <div className="grid gap-2">
+          <label>本次表演指导模型<select value={modelChoice} disabled={busy || directing} onChange={(event) => { setModelChoice(event.target.value); setError('') }}>
+            <option value="">跟随会话设置 · {defaultModel?.name ?? '指导模型已删除'}</option>
+            <ModelOptions config={config} />
+          </select></label>
+          {!selectedModel && <p className="warning-box" role="status">表演指导模型已不存在，请选择其他模型。</p>}
+          <div><Button type="button" variant="secondary" disabled={!canDirect} onClick={() => void draft()}>
+            {config.speechService?.active ? '匹配台词说话人' : directing ? '正在拟写表演指导…' : directed === null ? '拟写表演指导' : '重新拟写表演指导'}
+          </Button></div>
+          {directionDiagnostic && <DirectionDetails diagnostic={directionDiagnostic} />}
+          <p className="hint">拟写时，将本次回复正文、待朗读台词和会话中启用的角色设定发送给所选指导模型。{cast.length ? '同时发送说话人名称和别名。' : ''}不发送参考音频或聊天历史。更换模型不会改写已有预览。</p>
+          {directed !== null && <>
+            {!cast.length && <label>带表演指导的台词<textarea rows={7} value={directed} disabled={busy || directing} onChange={(event) => setDirected(event.target.value)} /></label>}
+            <div><button type="button" className="text-button" disabled={busy || directing} onClick={() => setDirected(null)}>不用表演指导</button></div>
+          </>}
+        </div>}
+        {!!cast.length && !!script.trim() && <fieldset disabled={busy || directing} className="speech-dialog-cast">
+          <legend>说话人分配</legend>
+          {unconfirmed >= 0 && <p className="hint">可以让指导模型先匹配，也可以手动选说话人。</p>}
+          {lines.map((line, index) => (line.trim() || directed !== null && !!speakerIds[index]) && <div key={index} className="speech-cast-entry grid gap-2">
+            <label>第 {index + 1} 行说话人<select value={speakerIds[index] ?? ''} onChange={(event) => {
+              const id = event.target.value || null
+              setSpeakerIds((current) => lines.map((_, i) => i === index ? id : current[i] ?? null))
+            }}><option value="">未确认</option>{cast.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</select></label>
+            {directed === null ? <p className="speech-turn-text">{line}</p> : <label>第 {index + 1} 行带表演指导的台词<input value={line}
+              onChange={(event) => setDirected(lines.map((old, i) => i === index ? event.target.value : old).join('\n'))} /></label>}
+          </div>)}
+        </fieldset>}
+        {supportsContinuation && <div className="grid gap-1">
+          <label className="check-label"><input type="checkbox" disabled={busy || directing} checked={continuePerformance}
+            aria-describedby={continuationHint} onChange={(event) => setContinuePerformance(event.target.checked)} />延续上一段表演</label>
+          <p id={continuationHint} className="hint">仅本次有效。同一说话人的长对白由 Drama 3 连续合成，换人不继承。</p>
+        </div>}
+        {script.trim().length > speechInputLimit && <p className="warning-box">本次台词最多 {speechInputLimit} 字符，请删减后再生成。</p>}
+        {replacing && <p className="hint">新音频生成成功后替换这一版本的旧音频。</p>}
+      </>}
+    </div>
   </Dialog>
 }

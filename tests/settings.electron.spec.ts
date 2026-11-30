@@ -60,6 +60,28 @@ test('设置按应用与模块组织，没有实体也可配置模块，宽窄�
   }
 })
 
+test('窄窗口打开已有世界书时，正文已进入首屏，改名和删除按需展开', async () => {
+  const { global } = await load()
+  const book = await page.evaluate(async (bytes) => window.chatsupiChat.importWorldBook('界面测试.json', new Uint8Array(bytes).buffer),
+    [...Buffer.from(JSON.stringify({ entries: { '0': { uid: 0, comment: '港口', content: '涨潮时可以靠岸。', key: ['港口'] } } }))])
+  await command({ type: 'global.save', config: { ...global, worldBooks: [book] } })
+  await page.reload()
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(480, 790))
+  await page.setViewportSize({ width: 480, height: 790 })
+  await page.getByRole('button', { name: '打开导航', exact: true }).click()
+  await page.getByRole('button', { name: '全局设置', exact: true }).click()
+  const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
+  await settings.getByRole('button', { name: '世界书库', exact: true }).click()
+  await expect(settings.getByRole('textbox', { name: '正文', exact: true })).toBeInViewport()
+  await expect(settings.getByRole('button', { name: '删除世界书', exact: true })).toBeHidden()
+  await captureWindow(app, test.info().outputPath('world-book-editor-narrow.png'))
+  await settings.getByRole('button', { name: '书籍设置', exact: true }).click()
+  await expect(settings.getByRole('textbox', { name: '书名', exact: true })).toHaveValue(book.name)
+  await settings.getByRole('button', { name: '删除世界书', exact: true }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: '取消', exact: true }).click()
+  await expect(settings.getByRole('combobox', { name: '编辑世界书', exact: true })).toHaveValue(book.id)
+})
+
 test('本地数据按内容归账，共用图片只计一次，清理只删除选中的缓存', async () => {
   const made = await command({ type: 'entity.create', name: '旅行助手', presetId: 'assistant' })
   if (made.kind !== 'entity') throw new Error('没有实体')
@@ -529,6 +551,46 @@ test('云媒体按服务和模型显示字段，试听与会话配音只发送�
   await speech.getByRole('button',{name:'生成语音',exact:true}).click()
   const player = card.getByLabel('播放角色语音'); await expect(player).toBeVisible()
   await player.evaluate((el: HTMLAudioElement) => el.load()); await expect.poll(() => player.evaluate((el: HTMLAudioElement) => el.duration)).toBeCloseTo(0.2)
+})
+
+test('绘图预设的参数共用列线，可用宽度不足时单列展示', async () => {
+  const { global } = await load()
+  await command({ type: 'global.save', config: { ...global, imagePresets: [{
+    id: crypto.randomUUID(), name: 'Qwen Token Plan（北京）', service: 'qwen', model: 'qwen-image-3.0-pro',
+  }] } })
+  await page.reload()
+  await page.getByRole('button', { name: '全局设置', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '全局设置', exact: true })
+  await dialog.getByRole('button', { name: '绘图预设', exact: true }).click()
+  const parameters = dialog.getByRole('region', { name: '预设参数' })
+  const boxes = () => Promise.all([
+    parameters.getByLabel('预设名称', { exact: true }),
+    parameters.getByRole('combobox', { name: '默认画面描述模型', exact: true }),
+    parameters.getByRole('combobox', { name: '预设画幅', exact: true }),
+    parameters.getByLabel('模型 ID', { exact: true }),
+    parameters.getByRole('button', { name: '获取模型列表', exact: true }),
+  ].map(async (field) => (await field.boundingBox())!))
+
+  for (const width of [1280, 1000, 480]) {
+    await app.evaluate(({ BrowserWindow }, width) => BrowserWindow.getAllWindows()[0].setSize(width, 840), width)
+    await page.setViewportSize({ width, height: 840 })
+    const [name, draft, ratio, model, discover] = await boxes()
+    for (const field of [draft, model]) {
+      expect(field.x).toBeCloseTo(name.x, 1)
+      expect(field.width).toBeCloseTo(name.width, 1)
+    }
+    if (width > 480) {
+      expect(discover.x).toBeCloseTo(ratio.x, 1)
+      expect(discover.width).toBeCloseTo(ratio.width, 1)
+      expect(discover.y).toBeCloseTo(model.y, 1)
+    } else {
+      expect(ratio.x).toBeCloseTo(name.x, 1)
+      expect(ratio.y).toBeGreaterThan(draft.y + draft.height)
+      expect(discover.y).toBeGreaterThan(model.y + model.height)
+      expect(discover.x).toBeCloseTo(name.x, 1)
+    }
+    await captureWindow(app, test.info().outputPath(`drawing-parameter-columns-${width}.png`))
+  }
 })
 
 test('绘图预设按名称选择，编辑草稿随预设切换保留，服务凭据不会串入其他预设', async () => {

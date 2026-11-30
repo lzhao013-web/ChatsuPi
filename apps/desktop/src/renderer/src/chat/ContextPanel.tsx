@@ -212,6 +212,6 @@ export function ContextPanel({ state, send, save, edit, create, include, editVar
       <p className="hint mt-3">系统区与同一解析位置内支持跨来源排序。普通消息顺序在聊天区调整。</p>
     </div>
   </aside>
-  {openBook && <MemoryEditor key={`${session.id}:${openBook.instanceId}:${openBook.revision}:${openBook.lockedBy}`} session={session} book={openBook} owner={state.sessions.find((item) => item.id === openBook.lockedBy)?.title} save={save} close={() => setBookId(null)} />}
+  {openBook && <MemoryEditor key={`${session.id}:${openBook.instanceId}`} session={session} book={openBook} owner={state.sessions.find((item) => item.id === openBook.lockedBy)?.title} save={save} close={() => setBookId(null)} />}
   {confirmDialog}</>
 }

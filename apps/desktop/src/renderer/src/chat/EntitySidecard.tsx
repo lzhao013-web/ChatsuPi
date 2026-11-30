@@ -262,6 +262,6 @@ export function EntitySidecard({
         <AssetImage id={portraitId} alt={`${entity.name}的立绘大图`} className="portrait-zoom-image" />
       </div>
     </Dialog>}
-    {openBook && <MemoryEditor key={`${session.id}:${openBook.instanceId}:${openBook.revision}:${openBook.lockedBy}`} session={session} book={openBook} owner={state.sessions.find((item) => item.id === openBook.lockedBy)?.title} save={save} close={() => setBookId(null)} />}
+    {openBook && <MemoryEditor key={`${session.id}:${openBook.instanceId}`} session={session} book={openBook} owner={state.sessions.find((item) => item.id === openBook.lockedBy)?.title} save={save} close={() => setBookId(null)} />}
   </>
 }

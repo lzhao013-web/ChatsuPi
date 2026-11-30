@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useId, useMemo, type ReactNode } from 'react'
 import { ChevronRight, ChevronUp, Layers3 } from 'lucide-react'
 import type { ChatState } from '@chatsupi/core/chat-contracts'
 import { sessionUsage } from './session-usage'
@@ -19,7 +19,8 @@ function ContextMeter({ percent }: { percent: number | null }) {
   </span>
 }
 
-export function ContextUsage({ state, hasDraft, openPreview }: { state: ChatState; hasDraft: boolean; openPreview: () => void }) {
+export function ContextUsage({ state, hasDraft, openPreview, preview }: { state: ChatState; hasDraft: boolean; openPreview: () => void; preview?: ReactNode }) {
+  const id = useId()
   const totals = useMemo(() => sessionUsage(state.runSteps, state.executions), [state.runSteps, state.executions])
   const context = state.contextUsage
   if (!context) return null
@@ -30,20 +31,14 @@ export function ContextUsage({ state, hasDraft, openPreview }: { state: ChatStat
   const readout = percent === null ? input === null ? '估算不可用' : '窗口未知' : percent > 0 && percent < 1 ? '<1%' : `${Math.round(percent)}%`
   const status = level === 'full' ? percent! > 100 ? '超出上限' : '已达上限' : level === 'high' ? '接近上限' : null
   const description = `上下文：${input === null ? '估算不可用' : `已保存输入约 ${number(input)}`} / ${capacity === null ? '窗口未知' : `${number(capacity)} Token`}${percent === null ? '' : `，估算占用 ${readout}`}`
-  return <details className="context-usage" data-level={level} data-testid="context-usage" onKeyDown={(event) => {
-    if (event.key === 'Escape' && event.currentTarget.open) {
-      event.currentTarget.open = false
-      event.currentTarget.querySelector('summary')!.focus()
-      event.stopPropagation()
-    }
-  }}>
-    <summary aria-label={description} title={description}>
+  return <div className="context-usage" data-level={level} data-testid="context-usage">
+    <button type="button" className="context-usage-trigger" popoverTarget={id} aria-label={description} title={description}>
       {percent !== null
         ? <><ContextMeter percent={percent} /><span className="context-usage-readout" aria-hidden="true">{readout}</span></>
         : <><Layers3 className="context-usage-icon" size={13} aria-hidden="true" /><span className="context-usage-readout" aria-hidden="true">{input === null ? '上下文' : `≈ ${number(input)} tok`}</span></>}
       <ChevronUp className="context-usage-chevron" size={12} aria-hidden="true" />
-    </summary>
-    <div className="context-usage-details" role="region" aria-label="上下文用量详情">
+    </button>
+    <div id={id} popover="auto" className="context-usage-details" role="region" aria-label="上下文用量详情">
       <div className="context-usage-heading"><strong>已保存输入 / 模型窗口</strong>{status && <span>{status}</span>}</div>
       <div className="context-usage-values">
         <strong>{input === null ? '估算不可用' : `≈ ${number(input)}`}</strong>
@@ -66,6 +61,8 @@ export function ContextUsage({ state, hasDraft, openPreview }: { state: ChatStat
         {hasDraft && <span>含草稿</span>}
         <ChevronRight size={13} className="context-usage-preview-arrow" aria-hidden="true" />
       </button>
+      {/* 预览是用量浮层的子弹窗。关闭预览时，焦点回到打开它的按钮。 */}
+      {preview}
     </div>
-  </details>
+  </div>
 }

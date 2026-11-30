@@ -9,6 +9,7 @@ import { Dialog } from '../../components/ui/dialog'
 import { ResourceAdd, ResourceEditor, ResourceItem, ResourceRemove, SettingsSection } from '../../components/ui/settings'
 import { ModelOptions } from '../ModelOptions'
 import type { ModuleSettingsProps } from './ModuleSettings'
+import './image-preset-settings.css'
 
 function newPreset(service: ImagePreset['service']): ImagePreset {
   const common = { id: crypto.randomUUID(), name: imageServices[service] }
@@ -39,13 +40,23 @@ export function ImagePresetSettings({ config, change, act, markDirty }: ModuleSe
           const remaining = presets.filter(p => p.id !== selected)
           change({ ...config, imagePresets: remaining }); select(remaining[0]?.id ?? '')
         }}>移除预设</ResourceRemove>}>
-          <label>预设名称<input value={preset.name} onChange={e => save({ ...preset, name: e.target.value })} /></label>
-          <div className="settings-field-grid settings-name-choice">
+          <div className="image-preset-fields">
+            <label>预设名称<input value={preset.name} onChange={e => save({ ...preset, name: e.target.value })} /></label>
             <label>默认画面描述模型<select value={preset.draftModelProfileId ?? ''} onChange={e => save({ ...preset, draftModelProfileId: e.target.value || undefined })}><option value="">跟随会话模型</option><ModelOptions config={config} /></select></label>
-            {(preset.service !== 'siliconflow' || drawingLimits(preset).ratio || preset.ratio) && <label>预设画幅<select className="settings-choice" value={preset.ratio ?? ''} onChange={e => save({ ...preset, ratio: e.target.value ? imageRatio.parse(e.target.value) : undefined })}><option value="">{preset.service === 'siliconflow' && drawingLimits(preset).ratio ? '默认 · 1:1' : '服务或工作流默认'}</option>{(preset.service !== 'siliconflow' || drawingLimits(preset).ratio ? imageRatio.options : [preset.ratio]).map(r => <option key={r}>{r}</option>)}</select></label>}
+            {(preset.service !== 'siliconflow' || drawingLimits(preset).ratio || preset.ratio) && <label className="image-preset-ratio">预设画幅<select value={preset.ratio ?? ''} onChange={e => save({ ...preset, ratio: e.target.value ? imageRatio.parse(e.target.value) : undefined })}><option value="">{preset.service === 'siliconflow' && drawingLimits(preset).ratio ? '默认 · 1:1' : '服务或工作流默认'}</option>{(preset.service !== 'siliconflow' || drawingLimits(preset).ratio ? imageRatio.options : [preset.ratio]).map(r => <option key={r}>{r}</option>)}</select></label>}
             {preset.service === 'siliconflow' && preset.ratio && !drawingLimits(preset).ratio && <p className="error-box">该模型不接受画幅，请清除预设画幅。</p>}
+            {preset.service !== 'comfy' && <>
+              {preset.service === 'compatible' && <>
+                <label>绘图服务根地址<input disabled={!!key} value={preset.baseUrl} placeholder="https://example.com/v1" onChange={e => save({ ...preset, baseUrl: e.target.value })} /></label>
+                <label className="check-label image-preset-option"><input type="checkbox" checked={preset.edits} onChange={e => save({ ...preset, edits: e.target.checked })} />支持参考图编辑（/images/edits）</label>
+              </>}
+              <DrawingModelDiscovery preset={preset} current={preset.model} pendingKey={!!key} choose={model => save({ ...preset, model })}
+                field={<label>模型 ID{preset.service === 'seedream' || preset.service === 'siliconflow'
+                  ? <select value={preset.model} onChange={e => save({ ...preset, model: e.target.value })}>{imageModels[preset.service].map(id => <option key={id}>{id}</option>)}</select>
+                  : <input value={preset.model} onChange={e => save({ ...preset, model: e.target.value })} />}</label>} />
+            </>}
           </div>
-          {preset.service === 'comfy' ? <>
+          {preset.service === 'comfy' && <>
             <div className="settings-field-grid">
               <label>本机端口<input type="number" min="1" max="65535" value={preset.port} onChange={e => save({ ...preset, port: Number(e.target.value) })} /></label>
               <label>SaveImage 输出节点 ID<input value={preset.outputNode} onChange={e => save({ ...preset, outputNode: e.target.value })} /></label>
@@ -53,11 +64,6 @@ export function ImagePresetSettings({ config, change, act, markDirty }: ModuleSe
             <label>API 格式工作流<textarea rows={7} value={preset.workflow} onChange={e => save({ ...preset, workflow: e.target.value })} /></label>
             <ComfyWorkflowModels port={preset.port} workflow={preset.workflow} change={workflow => save({ ...preset, workflow })} />
             <p className="hint">从 ComfyUI 导出 API 格式 JSON。用 %prompt% 替换正向文本，可选 %negative%、%seed%。LoadImage 的图片名可替换为 %ref1%、%ref2% 等，使用时须按顺序选足参考图。要支持可变张数，可在节点的可选 IMAGE 输入写 %image1?%、%image2?% 等。</p>
-          </> : <>
-            {preset.service === 'compatible' && <><label>绘图服务根地址<input disabled={!!key} value={preset.baseUrl} placeholder="https://example.com/v1" onChange={e => save({ ...preset, baseUrl: e.target.value })} /></label>
-              <label className="check-label"><input type="checkbox" checked={preset.edits} onChange={e => save({ ...preset, edits: e.target.checked })} />支持参考图编辑（/images/edits）</label></>}
-            <label>模型 ID{preset.service === 'seedream' || preset.service === 'siliconflow' ? <select value={preset.model} onChange={e => save({ ...preset, model: e.target.value })}>{imageModels[preset.service].map(id => <option key={id}>{id}</option>)}</select> : <input value={preset.model} onChange={e => save({ ...preset, model: e.target.value })} />}</label>
-            <DrawingModelDiscovery preset={preset} current={preset.model} pendingKey={!!key} choose={model => save({ ...preset, model })} />
           </>}
         </SettingsSection>
         <SettingsSection title="画面描述拟写">

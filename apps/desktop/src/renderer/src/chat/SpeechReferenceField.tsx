@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { SpeechReference } from '@chatsupi/core/speech'
 import { Button } from '../components/ui/button'
+import { FileInputButton } from '../components/ui/file-input-button'
 import { decodeSpeechReference, SpeechAudio } from './SpeechAudio'
 
 export function SpeechReferenceField({ label, value, change }: { label: string; value: SpeechReference | null; change: (value: SpeechReference | null) => void }) {
@@ -18,11 +19,8 @@ export function SpeechReferenceField({ label, value, change }: { label: string; 
     finally { setBusy(false) }
   }
   return <div className="mt-3 grid gap-2">
-    <label>{label}<input type="file" accept=".mp3,.wav,audio/mpeg,audio/wav" disabled={busy} onChange={(event) => {
-      const file = event.target.files?.[0]
-      event.target.value = ''
-      if (file) void pick(file)
-    }} /></label>
+    <div><FileInputButton label={label} buttonLabel={`${reference ? '更换' : '导入'}${label}`} accept=".mp3,.wav,audio/mpeg,audio/wav"
+      disabled={busy} onFile={(file) => void pick(file)} /></div>
     <p className="hint">MP3 或 WAV，最长 30 秒。建议只录一人说话，尽量无背景音乐。</p>
     {busy && <p className="hint" role="status">正在导入参考音频…</p>}
     {error && <p className="error-box" role="alert">{error}</p>}

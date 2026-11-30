@@ -14,11 +14,11 @@ const roleLabel = { user: '用户', assistant: '助手' }
 
 export function SceneDraftContext({ draft, sources, earlierIds, chooseEarlier, changeMaterial, destination, systemPrompt }: SceneDraftContextProps) {
   const earlier = sources.earlier.filter(({ id }) => earlierIds.includes(id))
-  return <details>
+  return <details className="settings-disclosure">
     <summary>查看与补选拟写上下文</summary>
     <div className="grid gap-3 mt-2">
       <p className="hint">拟写时发送给：{destination}</p>
-      <details>
+      <details className="settings-disclosure">
         <summary>查看拟写提示词</summary>
         <pre className="tool-data-surface max-h-48 overflow-auto" aria-label="将发送的拟写提示词">{systemPrompt}</pre>
       </details>
