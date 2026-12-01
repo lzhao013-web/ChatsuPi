@@ -2,6 +2,7 @@ import { useId, type ReactNode } from 'react'
 import { Copy, Library } from 'lucide-react'
 import { characterConfigSchema, characterProfileId, type CharacterProfile } from '@chatsupi/core/character'
 import type { ModuleDescriptor } from '@chatsupi/core/preset-contracts'
+import { ExportCharacter } from './NativeFiles'
 import { Button } from '../components/ui/button'
 
 export type StoreCharacter = (profile: CharacterProfile, select: () => void) => void
@@ -17,6 +18,7 @@ export function CharacterSource({ descriptor, config, library, mode, store, chan
   const hint = useId(), id = characterProfileId(descriptor, config)
   const profile = id ? library.find((item) => item.id === id) : undefined
   const local = id ? undefined : characterConfigSchema.safeParse(config)
+  const exportConfig = profile?.config ?? (local?.success ? local.data : undefined)
   const owner = mode === 'entity' ? '实体' : '预设'
   return <>
     <div className="settings-field-with-action mt-3">
@@ -37,6 +39,7 @@ export function CharacterSource({ descriptor, config, library, mode, store, chan
       {local && !local.success && <p className="error-box" role="alert">本地设定包含无效字段，修正后才能存入库。</p>}
       <p id={hint} className={id && !profile ? 'error-box' : 'hint'}>{id ? profile ? '跟随角色设定库更新。复制到本地后可以独立修改。' : '引用的角色设定不存在，请重新选择或填写本地设定。'
         : `直接保存只修改当前${owner}。存入库会立即创建共享设定，再保存${owner}即可绑定。`}</p>
+      {exportConfig && <ExportCharacter config={exportConfig} />}
     </div>
     {profile ? <details className="settings-disclosure mt-3" open={hasError || undefined}><summary>查看共享设定</summary>{children}</details> : !id && children}
   </>

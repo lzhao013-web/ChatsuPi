@@ -3,6 +3,7 @@ import { Search } from 'lucide-react'
 import { characterConfigSchema } from '@chatsupi/core/character'
 import { ResourceAdd, ResourceEditor, ResourceItem, ResourceRemove, SettingsSection } from '../../components/ui/settings'
 import { useConfirm } from '../../components/ui/confirm-dialog'
+import { ExportCharacter, ImportNative } from '../NativeFiles'
 import { ModuleForm } from '../ModuleForms'
 import { profileLabel } from '../CharacterSource'
 import type { ModuleSettingsProps } from './ModuleSettings'
@@ -33,8 +34,13 @@ export function CharacterSettings({ state, config, change }: ModuleSettingsProps
     </ResourceItem>)} actions={<>
       {query && !visible.length && <p className="hint">没有匹配的角色设定</p>}
       <ResourceAdd onClick={add}>添加角色设定</ResourceAdd>
+      <ImportNative format="chatsupi.character" label="导入角色设定" adopt={({ content }) => {
+        const id = crypto.randomUUID()
+        change({ ...config, characterProfiles: [...library, { id, config: content }] }); select(id); setQuery('')
+      }} />
     </>}>
       {profile ? <SettingsSection title="设定详情" action={<ResourceRemove onClick={() => void remove()}>删除角色设定</ResourceRemove>}>
+        <ExportCharacter config={profile.config} />
         <div key={profile.id}><ModuleForm descriptor={descriptor} config={profile.config} bindings={[]} global={config} change={(values) => change({
           ...config, characterProfiles: library.map((item) => item.id === profile.id ? { ...profile, config: characterConfigSchema.parse(values) } : item),
         })} /></div>

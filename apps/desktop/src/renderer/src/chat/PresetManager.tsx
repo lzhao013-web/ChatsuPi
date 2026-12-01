@@ -1,5 +1,7 @@
 import { useRef, useState } from 'react'
-import { Copy, LayoutGrid, List, PanelsTopLeft, Plus, Search, Upload } from 'lucide-react'
+import { portablePreset } from '@chatsupi/core/exchange'
+import { ImportNative } from './NativeFiles'
+import { Copy, Download, LayoutGrid, List, PanelsTopLeft, Plus, Search, Upload } from 'lucide-react'
 import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
 import { presetImportLimit, type GlobalPreset, type PresetImportOptions, type PresetImportReview } from '@chatsupi/core/preset-contracts'
 import { ResourceRemove } from '../components/ui/settings'
@@ -13,10 +15,11 @@ const CARD_MODULE_LIMIT = 4
 type PresetFilter = 'all' | 'tools' | 'issues'
 type LibraryView = 'grid' | 'list'
 
-function PresetItemActions({ name, busy, copy, remove }: {
-  name: string; busy: boolean; copy: () => void; remove: () => void
+function PresetItemActions({ name, busy, copy, download, remove }: {
+  name: string; busy: boolean; copy: () => void; download: () => void; remove: () => void
 }) {
   return <div className="preset-item-actions">
+    <button type="button" className="icon-button" disabled={busy} aria-label={`导出预设：${name}`} title="导出预设" onClick={download}><Download size={15} aria-hidden="true" /></button>
     <button type="button" className="icon-button" disabled={busy} aria-label={`复制预设：${name}`} title="复制预设" onClick={copy}><Copy size={15} aria-hidden="true" /></button>
     <ResourceRemove disabled={busy} aria-label={`删除预设：${name}`} onClick={remove}>删除</ResourceRemove>
   </div>
@@ -93,6 +96,13 @@ export function PresetManager({ state, save, close }: { state: ChatState; save: 
     catch (cause) { setError(cause instanceof Error ? cause.message : '预设操作失败') }
     finally { setBusy(false) }
   }
+  const exportPreset = async (preset: GlobalPreset) => {
+    setBusy(true); setError(''); setNotice('')
+    try {
+      if (await window.chatsupiChat.exportNative(portablePreset(preset, state.modules, state.global.characterProfiles ?? []))) setNotice(`已导出「${preset.name}」。`)
+    } catch (cause) { setError(cause instanceof Error ? cause.message : '导出预设失败') }
+    finally { setBusy(false) }
+  }
   const copyPreset = (preset: GlobalPreset) => {
     const nextName = `${preset.name.slice(0, 115)} 副本`
     void perform({ type: 'preset.copy', id: preset.id, revision: preset.revision, name: nextName }, undefined, `已复制为“${nextName}”。`)
@@ -130,6 +140,10 @@ export function PresetManager({ state, save, close }: { state: ChatState; save: 
               const file = event.currentTarget.files?.[0]
               event.currentTarget.value = ''
               if (file) void previewImport(file)
+            }} />
+            <ImportNative format="chatsupi.preset" label="导入原生预设" adopt={({ content }) => {
+              const next = { ...content, modules: content.modules.map((item) => ({ ...item, templateId: crypto.randomUUID() })), id: null, revision: 0 }
+              setImportReview(null); setDraft(next); setBaseline(JSON.stringify(next)); setError(''); setNotice('')
             }} />
             <Button type="button" variant="secondary" onClick={() => fileInput.current?.click()}><Upload size={15} aria-hidden="true" />导入酒馆预设</Button>
             <Button type="button" onClick={() => edit(null)}><Plus size={15} aria-hidden="true" />新建空白预设</Button>
@@ -195,7 +209,7 @@ export function PresetManager({ state, save, close }: { state: ChatState; save: 
                     {description && <p className="preset-row-meta">{description}</p>}
                     {issues.map((issue, index) => <p className="error-box preset-card-issue" key={index}>{issue}</p>)}
                   </div>
-                  <PresetItemActions name={preset.name} busy={busy} copy={() => copyPreset(preset)} remove={() => void removePreset(preset)} />
+                  <PresetItemActions name={preset.name} busy={busy} download={() => void exportPreset(preset)} copy={() => copyPreset(preset)} remove={() => void removePreset(preset)} />
                 </article>
               }
               return <article data-testid="preset-item" className={`preset-card ${issues.length ? 'has-issue' : ''}`} key={preset.id}>
@@ -204,7 +218,7 @@ export function PresetManager({ state, save, close }: { state: ChatState; save: 
                   <button type="button" className="preset-card-open" aria-label={`编辑预设：${preset.name}`} onClick={() => edit(preset)}>
                     <strong title={preset.name}>{preset.name}</strong>
                   </button>
-                  <PresetItemActions name={preset.name} busy={busy} copy={() => copyPreset(preset)} remove={() => void removePreset(preset)} />
+                  <PresetItemActions name={preset.name} busy={busy} download={() => void exportPreset(preset)} copy={() => copyPreset(preset)} remove={() => void removePreset(preset)} />
                 </header>
                 {description && <p className="preset-card-description">{description}</p>}
                 {issues.map((issue, index) => <p className="error-box preset-card-issue" key={index}>{issue}</p>)}

@@ -39,6 +39,40 @@ function database(action: string) {
 test.beforeEach(async () => { profile = await mkdtemp(join(tmpdir(), 'chatsupi-presets-')); await launch() })
 test.afterEach(async () => { await app.close(); await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }) })
 
+test('原生导出往返保留共享角色正文与预设装配，导入创建独立副本', async () => {
+  const state = await load(), preset = state.presets.find((p) => p.id === 'rp')!
+  const character = { name: '澄', description: '档案员', personality: '沉静', background: '灯塔', opening: '在吗？', alternateOpenings: ['早上好。'] }
+  const profileId = randomUUID()
+  await command({ type: 'character-profile.add', profile: { id: profileId, config: character } })
+  preset.modules[0].config = { profileId }; preset.modules[1].enabled = false; await save(preset)
+  await page.reload(); await page.getByRole('button', { name: '预设库', exact: true }).click()
+  const file = join(profile, 'native-preset.json'), roleFile = join(profile, 'native-character.json')
+  await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ filePath, canceled: false }) }, file)
+  await page.getByRole('button', { name: '导出预设：1v1 RP', exact: true }).click()
+  await expect(page.getByRole('status').filter({ hasText: '已导出' })).toBeVisible()
+  const exported = JSON.parse(await readFile(file, 'utf8'))
+  expect(exported.content.modules).toEqual(preset.modules.map((m, i) => i === 0 ? { ...m, config: character } : m))
+  expect(exported.content).not.toHaveProperty('id'); expect(exported.content).not.toHaveProperty('revision')
+  await page.getByLabel('导入原生预设 JSON 文件').setInputFiles(file)
+  await page.getByRole('button', { name: '保存预设', exact: true }).click()
+  await expect(page.getByRole('button', { name: '编辑预设：1v1 RP', exact: true })).toHaveCount(2)
+  const imported = (await load()).presets.at(-1)!
+  expect(imported.id).not.toBe(preset.id); expect(imported.modules[0].templateId).not.toBe(preset.modules[0].templateId)
+  expect(imported.modules[0].config).toEqual(character)
+  await page.getByRole('button', { name: '编辑预设：1v1 RP', exact: true }).last().click()
+  await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ filePath, canceled: false }) }, roleFile)
+  await page.getByRole('button', { name: '导出角色设定', exact: true }).click()
+  await expect.poll(async () => (await readdir(profile)).includes('native-character.json')).toBe(true)
+  expect(JSON.parse(await readFile(roleFile, 'utf8')).content).toEqual(character)
+  await page.getByRole('button', { name: '关闭编辑器' }).click()
+  await page.getByRole('button', { name: '全局设置', exact: true }).click()
+  await page.getByRole('button', { name: '角色设定库', exact: true }).click()
+  const input = page.getByLabel('导入角色设定 JSON 文件')
+  await input.setInputFiles(file); await expect(page.getByRole('alert')).toContainText('无法导入角色设定')
+  await input.setInputFiles(roleFile); await page.getByRole('button', { name: '保存全局设置', exact: true }).click()
+  await expect.poll(async () => (await load()).global.characterProfiles?.map((p) => p.config)).toEqual([character, character])
+})
+
 test('预设库初始化一次，删除全部后重启不补回，仍能创建空白实体', async () => {
   const initial = await load()
   expect(initial.presets.map((item) => item.id)).toEqual(['assistant', 'rp'])

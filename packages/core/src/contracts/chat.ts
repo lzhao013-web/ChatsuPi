@@ -267,6 +267,7 @@ export interface StorageUsage {
   total: number
 }
 export interface ChatApi {
+  exportNative: (file: import('./exchange').NativeFile) => Promise<boolean>
   storageUsage: () => Promise<StorageUsage>
   openStorageDirectory: (directory: StorageDirectory) => Promise<void>
   clearStorageCache: (kind: CacheKind) => Promise<void>

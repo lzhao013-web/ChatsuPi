@@ -39,6 +39,7 @@ import { chatChannels, mediaModelChannels, codeMenuChannel, imageChannels, drawi
 import { appearanceImageIds, type GlobalAppearance } from '@chatsupi/core/appearance'
 import { paletteWindowBackground } from '../shared/appearance-palette'
 import { migrateContextText, registerBuiltinModules, importSillyTavernWorldBook, importSillyTavernPreset } from '@chatsupi/modules'
+import { nativeFileSchema } from '@chatsupi/core/exchange'
 import { presetImportLimit, presetImportOptionsSchema } from '@chatsupi/core/preset-contracts'
 import { worldBookImportLimit } from '@chatsupi/core/world-books'
 import { assistantPreset } from '../presets/assistant'
@@ -366,6 +367,16 @@ async function bootstrap(): Promise<void> {
     let text: string
     try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes) } catch { throw new Error('世界书文件须使用 UTF-8 编码') }
     return importSillyTavernWorldBook(name, text)
+  })
+  ipcMain.handle(chatChannels.exportNative, async (event, input: unknown) => {
+    assertSender(event)
+    const file = nativeFileSchema.parse(input)
+    const kind = file.format === 'chatsupi.character' ? '角色设定' : '预设'
+    const name = Array.from(file.content.name).filter((c) => c.charCodeAt(0) >= 32 && !'<>:"/\\|?*'.includes(c)).join('').slice(0, 64).trim() || '未命名'
+    const result = await dialog.showSaveDialog(window, { title: `导出${kind}`, defaultPath: join(app.getPath('downloads'), `${kind}-${name}.json`), filters: [{ name: 'ChatsuPi JSON', extensions: ['json'] }] })
+    if (result.canceled || !result.filePath) return false
+    await writeFile(result.filePath, JSON.stringify(file, null, 2) + '\n', 'utf8')
+    return true
   })
   ipcMain.handle(chatChannels.importPreset, (event, name: unknown, bytes: unknown, options: unknown) => {
     assertSender(event)
