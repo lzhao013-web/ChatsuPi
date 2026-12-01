@@ -1,3 +1,4 @@
+import { characterProfileId, moduleFieldValues } from '../contracts/character'
 import type { MemoryConfig } from '../contracts/memory'
 import { statusStyle } from '../contracts/status-panel'
 import type { z } from 'zod'
@@ -5,7 +6,7 @@ import type { ModuleDescriptor, ModuleEditor, ModuleGlobalSettings, WorldBookBin
 import { createHash } from 'node:crypto'
 import type { AgentTool } from '@earendil-works/pi-agent-core'
 import type { ToolInfo } from '../contracts/tools'
-import { emptyModuleScope, type ModuleSessionScope } from '../contracts/configuration'
+import { emptyModuleScope, type ModuleSessionScope, type GlobalConfiguration } from '../contracts/configuration'
 
 export class ToolError extends Error {}
 export interface ToolContribution {
@@ -72,6 +73,10 @@ export class ModuleRegistry {
   constructor(private readonly scope: ModuleSessionScope = emptyModuleScope, private readonly definitions = new Map<string, RegisteredModule>()) {}
   forSession(scope: ModuleSessionScope): ModuleRegistry { return new ModuleRegistry(scope, this.definitions) }
 
+  forGlobal(global: GlobalConfiguration): ModuleRegistry {
+    return this.forSession({ ...emptyModuleScope, characterProfiles: global.characterProfiles, statusPanels: global.statusPanels ?? [] })
+  }
+
   register<T extends Record<string, unknown>>(definition: ModuleDefinition<T>): void {
     if (this.definitions.has(definition.moduleId)) throw new Error(`模块重复注册：${definition.moduleId}`)
     for (const start of definition.editor.starts ?? []) definition.configSchema.parse(start.config)
@@ -108,9 +113,9 @@ export class ModuleRegistry {
   }
 
   list(): ModuleDescriptor[] {
-    return [...this.definitions.values()].map(({ moduleId, name, version, configVersion, repeatable, hasContextEntries, hasTools, usesWorkspaceDirectory, resourceBinding, defaultConfig, description, category, fields, hints, variables, starts, globalSettings, experimental }) =>
+    return [...this.definitions.values()].map(({ moduleId, name, version, configVersion, repeatable, hasContextEntries, hasTools, usesWorkspaceDirectory, resourceBinding, defaultConfig, description, category, fields, hints, variables, starts, globalSettings, experimental, configLibrary }) =>
       structuredClone({ moduleId, name, version, configVersion, repeatable, hasContextEntries, hasTools, defaultConfig, description, category, fields, hints, variables,
-        ...(starts ? { starts } : {}), ...(usesWorkspaceDirectory ? { usesWorkspaceDirectory } : {}), ...(resourceBinding ? { resourceBinding } : {}),
+        ...(configLibrary ? { configLibrary } : {}), ...(starts ? { starts } : {}), ...(usesWorkspaceDirectory ? { usesWorkspaceDirectory } : {}), ...(resourceBinding ? { resourceBinding } : {}),
         ...(globalSettings ? { globalSettings } : {}), ...(experimental ? { experimental } : {}) }))
   }
 
@@ -143,10 +148,21 @@ export class ModuleRegistry {
     const definition = this.definitions.get(instance.moduleId)
     if (!definition) return `模块不可用（${instance.moduleId}），配置与覆盖已保留`
     if (instance.configVersion !== definition.configVersion) return '模块配置版本不兼容，原配置已保留'
-    const issue = definition.configurationIssue(instance.config)
+    const values = moduleFieldValues(definition, instance.config, this.scope.characterProfiles)
+    if (!values) return '引用的角色设定不存在，请重新选择。'
+    const issue = definition.configurationIssue(values)
     if (issue) return issue
     const styleId = definition.statusStyleId?.(instance.config)
     return styleId && this.scope.statusPanels && !statusStyle(this.scope.statusPanels, styleId) ? '引用的状态栏样式不存在' : null
+  }
+  characterProfileId(instance: Pick<ModuleInstance, 'moduleId' | 'configVersion' | 'config'>) {
+    const definition = this.definitions.get(instance.moduleId)
+    return definition?.configVersion === instance.configVersion ? characterProfileId(definition, instance.config) : undefined
+  }
+  private effectiveConfig(definition: RegisteredModule, config: Record<string, unknown>) {
+    const values = moduleFieldValues(definition, config, this.scope.characterProfiles)
+    if (!values) throw new Error('引用的角色设定不存在，请重新选择。')
+    return values
   }
   memoryConfig(instance: ModuleInstance): MemoryConfig | undefined { return this.definitions.get(instance.moduleId)?.memoryConfig?.(instance.config) }
   statusStyleId(instance: Pick<ModuleInstance, 'moduleId' | 'configVersion' | 'config'>): string | null | undefined {
@@ -166,12 +182,13 @@ export class ModuleRegistry {
     const definition = this.definition(instance)
     const resourceField = this.resourceField(instance)
     const config = selectedResources !== undefined && resourceField ? { ...instance.config, [resourceField]: selectedResources } : instance.config
-    const output = definition.resolve(config, this.scope, instance.instanceId)
+    const output = definition.resolve(this.effectiveConfig(definition, config), this.scope, instance.instanceId)
     if (new Set(output.contributions.map((item) => item.contributionId)).size !== output.contributions.length) throw new Error('模块贡献 ID 重复')
     return { version: definition.version, ...output }
   }
   initialMessages(instance: ModuleInstance): InitialMessage[] {
-    const messages = this.definition(instance).initialMessages(instance.config)
+    const definition = this.definition(instance)
+    const messages = definition.initialMessages(this.effectiveConfig(definition, instance.config))
     if (new Set(messages.map((item) => item.initialMessageId)).size !== messages.length) throw new Error('模块初始消息 ID 重复')
     return messages
   }

@@ -10,9 +10,8 @@ import { ImagePresetField } from './IllustrationFields'
 import { InitialNotes } from './MemoryEditor'
 import type { MemoryEntry } from '@chatsupi/core/memory'
 import { WorldBookPicker } from './WorldBookPicker'
-import { TemplateExpansion, TemplatePreview } from './TemplatePreview'
+import { TemplateExpansion } from './TemplatePreview'
 import { MessageListField } from './MessageListField'
-import { effectiveTemplate } from './module-template-fields'
 import { RegexRulesField } from './RegexRulesField'
 import { VoicePicker } from './VoicePicker'
 import { SpeechCastField } from './SpeechCastField'
@@ -33,19 +32,18 @@ export function ModuleItemForm({ item, change, children }: {
   </>
 }
 
-export function ModuleForm({ descriptor, config, change, bindings, enabled, fieldPreviews, books = [], manageBooks, manageVoices, manageStatusPanels, mode = 'preset', installed, global }: {
-  descriptor: ModuleDescriptor; config: Record<string, unknown>; change: (config: Record<string, unknown>) => void; bindings: VariableBinding[]; enabled: boolean
+export function ModuleForm({ descriptor, config, change, bindings, readOnly = false, fieldPreviews, books = [], manageBooks, manageVoices, manageStatusPanels, mode = 'preset', installed, global }: {
+  descriptor: ModuleDescriptor; config: Record<string, unknown>; change: (config: Record<string, unknown>) => void; bindings: VariableBinding[]; readOnly?: boolean
   global: GlobalConfiguration; installed?: boolean; fieldPreviews?: ReadonlyMap<string, ModuleFieldPreview>; books?: WorldBook[]; manageBooks?: () => void; manageVoices?: () => void; manageStatusPanels?: () => void; mode?: 'preset' | 'entity'
 }) {
   const fieldPrefix = useId()
   const initialMessageHint = mode === 'entity' ? '新建会话时需要选择带名称的用户人设。' : '创建时需要选择带名称的用户人设。'
-  const renderPreview = (preview: ModuleFieldPreview | undefined, noticeId: string | undefined, text: string, template: boolean | 'initial-message') => <>
+  const renderPreview = (preview: ModuleFieldPreview | undefined, noticeId: string | undefined) => <>
     {preview?.kind === 'error' && <p id={noticeId} className="error-box" data-testid="template-error">{preview.message}</p>}
     {preview?.kind === 'ready' && <>
       {preview.requirement && <p id={noticeId} className="warning-box">{preview.requirement === 'initial-message' ? initialMessageHint : '展开此内容时需要带名称的用户人设。'}{preview.expanded === null && ' 当前没有可用于预览的全局默认人设。'}</p>}
       {preview.expanded !== null && <TemplateExpansion expanded={preview.expanded} bindings={bindings} />}
     </>}
-    {!fieldPreviews && template && <TemplatePreview text={text} enabled={true} participates={enabled} bindings={bindings} />}
   </>
   return <>{descriptor.fields.map((field) => {
     if (field.visibleWhen?.some(({ field, values }) => !values.includes(String(config[field])))) return null
@@ -100,14 +98,14 @@ export function ModuleForm({ descriptor, config, change, bindings, enabled, fiel
       return <div key={field.key} className="module-list-field mt-3">
         <div className="module-list-field-head">
           <span className="module-list-field-label">{field.label}</span>
-          <Button
+          {!readOnly && <Button
             type="button"
             variant="secondary"
             disabled={field.maxItems !== undefined && list.length >= field.maxItems}
             onClick={() => updateList([...list, ''])}
           >
             <Plus size={13} aria-hidden="true" />{field.addLabel}
-          </Button>
+          </Button>}
         </div>
         {list.length > 0 && <div className="module-list-items">
           {list.map((itemText, index) => {
@@ -117,13 +115,13 @@ export function ModuleForm({ descriptor, config, change, bindings, enabled, fiel
             return <div className="module-list-item" key={index}>
               <div className="module-list-item-head">
                 <label htmlFor={itemId}>{field.itemLabel} #{index + 1}</label>
-                <div className="module-list-item-actions">
+                {!readOnly && <div className="module-list-item-actions">
                   <button type="button" className="icon-button" aria-label={`上移${field.itemLabel} #${index + 1}`} disabled={index === 0} onClick={() => move(index, -1)}><ArrowUp size={14} aria-hidden="true" /></button>
                   <button type="button" className="icon-button" aria-label={`下移${field.itemLabel} #${index + 1}`} disabled={index === list.length - 1} onClick={() => move(index, 1)}><ArrowDown size={14} aria-hidden="true" /></button>
                   <button type="button" className="icon-button danger-button" aria-label={`删除${field.itemLabel} #${index + 1}`} onClick={() => updateList(list.filter((_, itemIndex) => itemIndex !== index))}><Trash2 size={14} aria-hidden="true" /></button>
-                </div>
+                </div>}
               </div>
-              <textarea
+              <textarea readOnly={readOnly}
                 id={itemId}
                 value={itemText}
                 maxLength={field.maxLength}
@@ -131,7 +129,7 @@ export function ModuleForm({ descriptor, config, change, bindings, enabled, fiel
                 aria-describedby={noticeId}
                 onChange={(event) => updateList(list.map((current, itemIndex) => itemIndex === index ? event.target.value : current))}
               />
-              {renderPreview(preview, noticeId, itemText, field.template)}
+              {renderPreview(preview, noticeId)}
             </div>
           })}
         </div>}
@@ -139,10 +137,10 @@ export function ModuleForm({ descriptor, config, change, bindings, enabled, fiel
     }
     const preview = fieldPreviews?.get(field.key)
     const noticeId = preview && (preview.kind === 'error' || preview.requirement) ? `${fieldPrefix}-${field.key}` : undefined
-    const textInput = { value: String(value), maxLength: field.maxLength, 'aria-invalid': preview?.kind === 'error' || undefined, 'aria-describedby': noticeId,
+    const textInput = { readOnly, value: String(value), maxLength: field.maxLength, 'aria-invalid': preview?.kind === 'error' || undefined, 'aria-describedby': noticeId,
       onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => change({ ...config, [field.key]: event.target.value }) }
     return <div key={field.key} className="mt-3"><label>{field.label}{field.kind === 'text' ? <input {...textInput} /> : <textarea {...textInput} />}</label>
-      {renderPreview(preview, noticeId, String(value), effectiveTemplate(field.template, config))}</div>
+      {renderPreview(preview, noticeId)}</div>
   })}{descriptor.hints.map((hint) => <p className="hint mt-3" key={hint}>{hint}</p>)}</>
 }
 

@@ -1,3 +1,4 @@
+import { moduleFieldValues, type CharacterProfile } from '@chatsupi/core/character'
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowUpRight, Check, PanelsTopLeft, Search, Sparkles } from 'lucide-react'
 import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
@@ -12,7 +13,7 @@ import './module-editor.css'
 
 const PREVIEW_MODULE_LIMIT = 6
 
-function presetRequiresPersona(preset: GlobalPreset, modules: ModuleDescriptor[]): boolean {
+function presetRequiresPersona(preset: GlobalPreset, modules: ModuleDescriptor[], profiles?: CharacterProfile[]): boolean {
   const personaVars = new Set(
     preset.modules.flatMap((item) => {
       if (!item.enabled) return []
@@ -24,8 +25,9 @@ function presetRequiresPersona(preset: GlobalPreset, modules: ModuleDescriptor[]
   return preset.modules.some((item) => {
     if (!item.enabled) return false
     const descriptor = modules.find((module) => module.moduleId === item.moduleId && module.configVersion === item.configVersion)
-    if (!descriptor) return false
-    return templateFields(descriptor.fields, item.config).some(({ text, initial }) => {
+    const values = moduleFieldValues(descriptor, item.config, profiles)
+    if (!descriptor || !values) return false
+    return templateFields(descriptor.fields, values).some(({ text, initial }) => {
       if (!initial) return false
       try { return [...templateReferences(text)].some((name) => personaVars.has(name)) }
       catch { return false }
@@ -67,7 +69,7 @@ export function CreateEditor({ state, create, save, close }: {
   const effectiveModelId = state.global.models.some((item) => item.id === modelId) ? modelId : state.global.defaultModelProfileId
   const effectivePersonaId = personaId && state.global.personas.some((item) => item.id === personaId) ? personaId : ''
   const selectedPersona = state.global.personas.find((item) => item.id === effectivePersonaId)
-  const requiresPersona = !!preset && issues.length === 0 && presetRequiresPersona(preset, state.modules)
+  const requiresPersona = !!preset && issues.length === 0 && presetRequiresPersona(preset, state.modules, state.global.characterProfiles)
   const needsPersona = requiresPersona && !selectedPersona?.name.trim()
   const canCreate = !!name.trim() && issues.length === 0 && !needsPersona && !busy
   const moduleNames = new Map(state.modules.map((item) => [item.moduleId, item.name]))

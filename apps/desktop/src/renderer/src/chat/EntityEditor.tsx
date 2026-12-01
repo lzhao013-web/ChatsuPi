@@ -9,6 +9,7 @@ import { Dialog } from '../components/ui/dialog'
 import { ImageLibrary } from './IllustrationFields'
 import { EntityAppearanceEditor } from './Appearance'
 import { ReplyDisplayField } from './ReplyDisplayField'
+import type { StoreCharacter } from './CharacterSource'
 import { ModuleAssembly } from './ModuleAssembly'
 import { GlobalSettings } from './GlobalSettings'
 import { ModulePicker } from './ModuleCatalog'
@@ -139,6 +140,13 @@ export function EntityEditor({ entity, state, save, close }: {
     finally { setBusy(false) }
   }
 
+  const storeCharacter: StoreCharacter = async (profile, select) => {
+    setBusy(true); setError('')
+    try { await save({ type: 'character-profile.add', profile }); select() }
+    catch (cause) { setError(cause instanceof Error ? cause.message : '角色设定未能存入库') }
+    finally { setBusy(false) }
+  }
+
   const savePreset = async () => {
     if (!presetName.trim()) return
     setBusy(true); setError('')
@@ -170,7 +178,7 @@ export function EntityEditor({ entity, state, save, close }: {
           <ModuleEditorTabs editorId={editorId} label="实体设置内容" tab={view} change={setView} nameErrorId={nameInvalid ? nameErrorId : undefined} />
         </div>}
         <div className="module-editor-main" role="tabpanel" id={`${editorId}-modules`} aria-labelledby={`${editorId}-modules-tab`} hidden={view !== 'modules'}>
-          <ModuleAssembly global={state.global} items={instances} installedIds={entity.instances.map((instance) => instance.instanceId)} identity={(item) => item.instanceId} modules={state.modules} selectedId={selectedId} select={setSelectedId}
+          <ModuleAssembly storeCharacter={storeCharacter} global={state.global} items={instances} installedIds={entity.instances.map((instance) => instance.instanceId)} identity={(item) => item.instanceId} modules={state.modules} selectedId={selectedId} select={setSelectedId}
             change={setInstances} openCatalog={openCatalog} books={state.global.worldBooks} manageBooks={() => setManage('module:world-books')} manageVoices={() => setManage('module:character-speech')} manageStatusPanels={() => setManage('module:status-panel')}
             persona={state.global.personas.find((item) => item.id === state.global.defaultUserPersonaId)} mode="entity" />
         </div>

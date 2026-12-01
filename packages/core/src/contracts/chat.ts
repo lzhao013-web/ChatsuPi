@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { characterProfileSchema } from './character'
 import { imageLibrarySchema, type ImageLibrary } from './illustration'
 import { memoryEntrySchema, memoryKey, type MemoryBookView } from './memory'
 import { statusChangesSchema, type StatusDesignRequest, type StatusDesignCharacter, type StatusPanel, type StatusPanelView, type StatusValues } from './status-panel'
@@ -205,6 +206,7 @@ export const chatCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('session.rename'), sessionId: id, title: sessionTitleSchema }).strict(),
   z.object({ type: z.literal('session.generate-title'), sessionId: id }).strict(),
   z.object({ type: z.literal('session.delete'), ...sessionTarget }).strict(),
+  z.strictObject({ type: z.literal('character-profile.add'), profile: characterProfileSchema }),
   z.object({ type: z.literal('global.save'), config: globalConfigurationSchema,
     modelReassignment: z.object({ modelProfileId: id, sessionIds: z.array(id).min(1) }).strict().optional(),
   }).strict(),

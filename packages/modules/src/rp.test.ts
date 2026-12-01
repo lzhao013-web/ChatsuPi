@@ -66,6 +66,25 @@ describe('实际 RP 模块与初始化', () => {
       expect(() => registry.validate([{ ...instance, config: { ...instance.config, script: '禁止的配置字段' } }])).toThrow()
     }
   })
+  it('共享角色按 ID 解析，空的会话正文覆盖与角色称呼覆盖独立保留', async () => {
+    const { registry: base, entity, session } = setup(), id = randomUUID()
+    const [instance] = entity.instances
+    instance.config = { profileId: id }
+    const profile = { id, config: { name: '远山', description: '守灯人', personality: '', background: '', opening: '{{char}}点灯。' } }
+    const registry = base.forSession({ workspaceDirectory: null, userPersona: { id: randomUUID(), name: '小舟', description: '' }, characterProfiles: [profile] })
+    session.context.variableOverrides[instance.instanceId] = { char: '晚星' }
+    const entry = session.context.entries[0] as ModuleEntry
+    entry.override = ''
+    const compiled = await compileContext(entity, session, registry)
+    expect(compiled.messages[0].content).not.toContain('守灯人')
+    expect(compiled.messages[0].content).toContain('以 晚星 的身份')
+    expect(compiled.bindings[0]).toMatchObject({ defaultValue: '远山', value: '晚星', overridden: true })
+    initializeMessages(entity, session, registry)
+    expect(session.messages[0].text).toBe('晚星点灯。')
+    expect(base.configurationIssue(instance)).toContain('角色设定不存在')
+    expect(() => base.validate([instance])).toThrow('角色设定不存在')
+    expect(() => registry.validate([{ ...instance, config: { profileId: id, ...profile.config } }])).toThrow()
+  })
   it('开场白展开一次，记录声明与配置来源，不关联模型运行', async () => {
     const { entity, session, initialize, compile } = setup()
     initialize()

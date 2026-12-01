@@ -34,7 +34,7 @@ export class PresetStore {
         const old = command.id === null ? null : this.get(command.id, command.revision)
         if (old === null && command.revision !== 0) throw new Error('新预设修订必须为 0')
         const preset: GlobalPreset = { ...command.content, id: old?.id ?? randomUUID(), revision: (old?.revision ?? 0) + 1 }
-        this.registry.validate(instantiatePreset(preset))
+        this.registry.forGlobal(this.store.configs.global()).validate(instantiatePreset(preset))
         if (old) library.presets = library.presets.map((item) => item.id === old.id ? preset : item)
         else library.presets.push(preset)
         result = preset.id

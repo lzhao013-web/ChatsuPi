@@ -35,7 +35,7 @@ import { formatMemoryNotice, operationMemoryPlan, planMemorySync, runMemoryChang
 import { ToolStore } from '../storage/tool-store'
 import { resolveTools } from './tools'
 import { toolPreferenceKey, type SearchProvider } from '../contracts/tools'
-import { emptyModuleScope, resolveSessionSettings, normalizeSessionSettings, connectionProvider, sessionThinkingOverride, type SessionSettings, type GlobalConfiguration } from '../contracts/configuration'
+import { resolveSessionSettings, normalizeSessionSettings, connectionProvider, sessionThinkingOverride, type SessionSettings, type GlobalConfiguration } from '../contracts/configuration'
 import type { ConfigFiles } from '../storage/config-files'
 
 import { resolveRegexRules } from '../regex/rules'
@@ -93,7 +93,7 @@ export class ChatService {
     const session = unavailableSessionEntityId ? null : requested
     const resolved = session ? resolveSessionSettings(global, session.settings) : null
     const entity = session ? entities.find(({ id }) => id === session.entityId) : null
-    const scoped = this.dependencies.registry.forSession(resolved?.scope ?? { ...emptyModuleScope, statusPanels: global.statusPanels ?? [] })
+    const scoped = resolved ? this.dependencies.registry.forSession(resolved.scope) : this.dependencies.registry.forGlobal(global)
     const panel = entity && session ? sessionStatus(this.status, scoped, entity, session, undefined, this.runs.settling(session.id)) : null
     const memory = entity && session && resolved ? sessionMemory(this.memory, this.dependencies.registry, { ...resolved.scope, ...panel?.scope }, entity, session) : null
     const registry = memory?.registry ?? scoped
@@ -246,8 +246,9 @@ export class ChatService {
   }
   statusDesignCharacters() {
     this.dependencies.configs.flush()
+    const global = this.dependencies.configs.global(), registry = this.dependencies.registry.forGlobal(global)
     return this.store.entityCatalog().entities.flatMap((entity) => entity.instances.flatMap((instance) => {
-      const source = statusDesignCharacter(entity, instance, this.dependencies.registry)
+      const source = statusDesignCharacter(entity, instance, registry, global.revision)
       return source ? [source] : []
     }))
   }
@@ -261,8 +262,9 @@ export class ChatService {
       const entity = this.store.entity(entityId)
       if (entity.revision !== revision) throw new Error('角色设定已更新，请刷新角色素材后重试。')
       const instance = entity.instances.find((item) => item.instanceId === instanceId)
-      const source = instance && statusDesignCharacter(entity, instance, this.dependencies.registry)
+      const source = instance && statusDesignCharacter(entity, instance, this.dependencies.registry.forGlobal(global), global.revision)
       if (!source) throw new Error('所选角色设定不可用，请重新选择。')
+      if (source.target.globalRevision !== input.character.globalRevision) throw new Error('全局设置已更新，请重新打开角色素材后重试。')
       material = source.text
     }
     const { model, connection } = resolveSessionSettings(global, {
@@ -322,8 +324,8 @@ export class ChatService {
   private saveEntity(command: Extract<ChatCommand, { type: 'entity.save' }>): void {
     const old = this.store.entity(command.id)
     if (old.revision !== command.revision) throw new Error('实体已更新，请重新加载后编辑')
-    this.dependencies.registry.validate(command.instances)
     const global = this.dependencies.configs.global()
+    this.dependencies.registry.forGlobal(global).validate(command.instances)
     this.validateBookBindings(command.instances, global)
     this.validateStatusBindings(command.instances, global)
     if (command.instances.length) {
@@ -445,7 +447,7 @@ export class ChatService {
       case 'entity.start': {
         const preset = command.preset ? this.presets.get(command.preset.id, command.preset.revision) : null
         const entity: Entity = { id: randomUUID(), name: command.name, revision: 1, instances: preset ? instantiatePreset(preset) : [] }
-        this.dependencies.registry.validate(entity.instances)
+        this.dependencies.registry.forGlobal(global).validate(entity.instances)
         this.validateStatusBindings(entity.instances, global)
         const session = this.newSession(entity, '对话 1', { modelProfileId: command.modelProfileId, userPersonaId: command.userPersonaId, workspaceDirectory: null }, global)
         this.store.transaction(() => { this.store.insertEntity(entity); this.seedMemory(entity.instances, entity.id, null); this.store.insertSession(session, true); this.seedMemory(entity.instances, entity.id, session.id) })
@@ -454,7 +456,7 @@ export class ChatService {
       case 'entity.create': {
         const preset = command.presetId === null ? null : this.presets.get(command.presetId)
         const entity: Entity = { id: randomUUID(), name: command.name, revision: 1, instances: preset ? instantiatePreset(preset) : [] }
-        this.dependencies.registry.validate(entity.instances)
+        this.dependencies.registry.forGlobal(global).validate(entity.instances)
         this.validateStatusBindings(entity.instances, global)
         this.store.transaction(() => { this.store.insertEntity(entity); this.seedMemory(entity.instances, entity.id, null) })
         return { kind: 'entity', id: entity.id }
@@ -482,6 +484,11 @@ export class ChatService {
         this.session(command.sessionId, command.version); this.assertIdle(command.sessionId)
         this.store.deleteSession(command.sessionId); this.titles.cancel(command.sessionId); break
       }
+      case 'character-profile.add': {
+        const characterProfiles = [...global.characterProfiles ?? [], command.profile]
+        this.store.transaction(() => this.dependencies.configs.saveGlobal({ ...global, characterProfiles, revision: global.revision + 1 }))
+        break
+      }
       case 'global.save': {
         if (command.config.revision !== global.revision) throw new Error('全局配置已更新，请重新加载')
         for (const model of command.config.models) this.dependencies.validateModel({
@@ -490,6 +497,18 @@ export class ChatService {
           ...(model.thinkingLevel === undefined ? {} : { thinkingLevel: model.thinkingLevel }),
           capabilities: model.capabilities,
         })
+        const retainedProfiles = new Set(command.config.characterProfiles?.map(({ id }) => id))
+        const removedProfiles = new Set(global.characterProfiles?.map(({ id }) => id).filter((id) => !retainedProfiles.has(id)))
+        if (removedProfiles.size) {
+          const owners = [
+            ...this.store.entities().map(({ name, instances }) => ({ label: `实体「${name}」`, items: instances })),
+            ...this.dependencies.configs.presets().presets.map(({ name, modules }) => ({ label: `预设「${name}」`, items: modules })),
+          ].filter(({ items }) => items.some((item) => {
+            const id = this.dependencies.registry.characterProfileId(item)
+            return id !== undefined && removedProfiles.has(id)
+          }))
+          if (owners.length) throw new Error(`角色设定仍被${owners.map(({ label }) => label).join('、')}使用，请先更换设定或复制到本地。`)
+        }
         this.validateStatusLibrary(global, command.config)
         const removedBooks = (global.worldBooks ?? []).filter((book) => !command.config.worldBooks?.some((next) => next.id === book.id))
         if (removedBooks.length) {

@@ -36,12 +36,12 @@ test('设置按应用与模块组织，没有实体也可配置模块，宽窄�
   const application = settings.getByRole('group', { name: '应用设置', exact: true })
   const modules = settings.getByRole('group', { name: '模块设置', exact: true })
   await expect(application.getByRole('button')).toHaveText(['模型配置', '聊天', '运行预算', '外观', '本地数据', '实验性'])
-  await expect(modules.getByRole('button')).toHaveText(['状态栏库', '世界书库', '语音合成', '用户人设', '网络工具', '绘图预设'])
+  await expect(modules.getByRole('button')).toHaveText(['状态栏库', '世界书库', '角色设定库', '语音合成', '用户人设', '网络工具', '绘图预设'])
   expect((await load()).entities).toHaveLength(0)
   for (const [width, height] of [[1280, 840], [480, 640]]) {
     await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(size.width, size.height), { width, height })
     await page.setViewportSize({ width, height })
-    for (const name of ['模型配置', '世界书库', '语音合成', '用户人设', '网络工具', '绘图预设', '聊天', '运行预算', '外观', '本地数据', '实验性']) {
+    for (const name of ['模型配置', '世界书库', '角色设定库', '语音合成', '用户人设', '网络工具', '绘图预设', '聊天', '运行预算', '外观', '本地数据', '实验性']) {
       const trigger = settings.getByRole('button', { name, exact: true })
       await trigger.focus(); await trigger.press('Enter')
       await expect(trigger).toHaveAttribute('aria-current', 'page')
@@ -58,6 +58,35 @@ test('设置按应用与模块组织，没有实体也可配置模块，宽窄�
       }
     }
   }
+})
+
+test('窄窗口用键盘创建和删除共享角色，切换设置页保留草稿', async () => {
+  const { global } = await load()
+  await command({ type: 'global.save', config: { ...global, appearance: { ...global.appearance, background: null, theme: 'dark' } } })
+  await page.reload(); await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  await page.getByRole('button', { name: '全局设置', exact: true }).click()
+  const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(480, 720))
+  await page.setViewportSize({ width: 480, height: 720 })
+  const library = settings.getByRole('button', { name: '角色设定库', exact: true })
+  await library.press('Enter')
+  await settings.getByRole('button', { name: '添加角色设定' }).press('Enter')
+  await settings.getByLabel('角色名称', { exact: true }).fill('冬青')
+  await settings.getByLabel('身份与人设').fill('替村里修木船。')
+  await settings.getByRole('button', { name: '聊天', exact: true }).press('Enter')
+  await library.press('Enter')
+  await expect(settings.getByLabel('身份与人设')).toHaveValue('替村里修木船。')
+  await expect(settings.getByRole('button', { name: '保存全局设置' })).toBeInViewport()
+  expect(await settings.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await captureWindow(app, test.info().outputPath('character-library-dark-480.png'))
+  await settings.getByRole('button', { name: '保存并继续' }).press('Enter')
+  await expect.poll(async () => (await load()).global.characterProfiles?.[0]?.config.name).toBe('冬青')
+  await settings.getByRole('button', { name: '删除角色设定' }).press('Enter')
+  await page.getByRole('alertdialog').getByRole('button', { name: '删除角色设定' }).press('Enter')
+  await expect(settings.getByText('还没有共享角色设定')).toBeVisible()
+  await settings.getByRole('button', { name: '保存全局设置' }).press('Enter')
+  await expect(settings).toHaveCount(0)
+  expect((await load()).global.characterProfiles).toEqual([])
 })
 
 test('窄窗口打开已有世界书时，正文已进入首屏，改名和删除按需展开', async () => {

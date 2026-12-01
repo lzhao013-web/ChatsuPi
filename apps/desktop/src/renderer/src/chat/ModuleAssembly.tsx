@@ -1,3 +1,5 @@
+import { moduleFieldValues } from '@chatsupi/core/character'
+import { CharacterSource, type StoreCharacter } from './CharacterSource'
 import { OrderActions, ResourceItem } from '../components/ui/settings'
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { Ellipsis, Plus, Search, Trash2 } from 'lucide-react'
@@ -42,14 +44,16 @@ function describeModules<T extends ModuleEntryItem>(
   items: T[],
   identity: (item: T) => string,
   modules: ModuleDescriptor[],
+  global: GlobalConfiguration,
   persona?: { name: string },
 ) {
   const entries = items.map((item) => {
     const id = identity(item)
     const descriptor = modules.find((module) => module.moduleId === item.moduleId)
-    return { id, item, descriptor, compatible: descriptor?.configVersion === item.configVersion ? descriptor : undefined }
+    const compatible = descriptor?.configVersion === item.configVersion ? descriptor : undefined
+    return { id, item, descriptor, compatible, values: moduleFieldValues(compatible, item.config, global.characterProfiles) }
   })
-  const providers = entries.flatMap(({ compatible, id, item }) => compatible && item.enabled ? [{ descriptor: compatible, id, item }] : [])
+  const providers = entries.flatMap(({ compatible, id, item, values }) => compatible && item.enabled && values ? [{ descriptor: compatible, id, item: { ...item, config: values } }] : [])
   const providerItems = providers.map(({ id, item }) => ({ ...item, id }))
   const personaVariables = providers.flatMap(({ descriptor }) => descriptor.variables.filter((variable) => variable.source.kind === 'persona-name').map((variable) => variable.name))
   const bindings = assemblyBindings(providerItems, modules, persona)
@@ -57,10 +61,10 @@ function describeModules<T extends ModuleEntryItem>(
   // 仅用于判断缺少人设以外还有没有绑定错误，不展示假名称展开的正文。
   const checkBindings = hasPreviewPersona ? bindings : assemblyBindings(providerItems, modules, { name: '用户人设名称' })
   const rows = entries.map((entry) => {
-    const { item, compatible } = entry
+    const { item, compatible, values } = entry
     const previews = new Map<string, ModuleFieldPreview>()
     let hasError = false, needsPersonaAtCreation = false
-    if (item.enabled && compatible) for (const { key, text, initial } of templateFields(compatible.fields, item.config)) {
+    if (item.enabled && compatible && values) for (const { key, text, initial } of templateFields(compatible.fields, values)) {
       try {
         const names = templateReferences(text)
         const needsPersona = personaVariables.some((name) => names.has(name))
@@ -88,12 +92,13 @@ export function ModuleAssembly<T extends ModuleEntryItem>({
   selectedId,
   select,
   openCatalog,
-  mode = 'preset', books, manageBooks, manageVoices, manageStatusPanels, installedIds, global,
+  mode = 'preset', books, manageBooks, manageVoices, manageStatusPanels, installedIds, global, storeCharacter,
 }: {
   items: T[]
   identity: (item: T) => string
   modules: ModuleDescriptor[]
   global: GlobalConfiguration
+  storeCharacter: StoreCharacter
   persona?: { name: string }
   change: (items: T[]) => void
   selectedId: string | null
@@ -106,7 +111,7 @@ export function ModuleAssembly<T extends ModuleEntryItem>({
   const addButton = useRef<HTMLButtonElement>(null), configHeading = useRef<HTMLHeadingElement>(null)
   const lastSelectedId = useRef(selectedId)
   const panelId = useId(), headingId = useId()
-  const { rows, bindings } = describeModules(items, identity, modules, persona)
+  const { rows, bindings } = describeModules(items, identity, modules, global, persona)
   const selected = rows.find(({ id }) => id === selectedId)
   const update = (patch: Partial<ModuleEntryItem>) => change(items.map((item) => identity(item) === selectedId ? { ...item, ...patch } : item))
   const totals = new Map<string, number>(), occurrences = new Map<string, number>()
@@ -147,6 +152,10 @@ export function ModuleAssembly<T extends ModuleEntryItem>({
     ? '可添加指令、资料或工具，空白实体仍可以直接聊天。'
     : '可添加指令、资料或工具，也可以保存空白预设。'
 
+  const fields = selected?.compatible && selected.values && <ModuleForm global={global} installed={installedIds?.includes(selected.id)} descriptor={selected.compatible}
+    config={selected.values} change={(config) => update({ config })} bindings={bindings} readOnly={selected.values !== selected.item.config}
+    fieldPreviews={selected.previews} mode={mode} books={books} manageBooks={manageBooks} manageVoices={manageVoices} manageStatusPanels={manageStatusPanels} />
+
   return <section className="module-workbench" aria-label="模块装配">
     <div className="module-workbench-toolbar">
       <h3>已装配模块 <span>{items.length}</span></h3>
@@ -167,10 +176,10 @@ export function ModuleAssembly<T extends ModuleEntryItem>({
           <input type="search" aria-label="筛选已装配模块" placeholder="筛选已装配模块…" value={filter} onChange={(event) => { setFilter(event.target.value); if (event.target.value.trim()) setOrdering(false) }} />
         </label>}
         {visibleRows.length === 0 ? <p className="hint px-2 py-3">没有匹配的模块。<button type="button" className="text-button ml-1" onClick={() => setFilter('')}>清空筛选</button></p> : <ul className="module-workbench-list">
-          {visibleRows.map(({ id, item, descriptor, compatible, hasError, needsPersonaAtCreation, index, occurrence, duplicate, label }) => {
+          {visibleRows.map(({ id, item, descriptor, compatible, values, hasError, needsPersonaAtCreation, index, occurrence, duplicate, label }) => {
             const statusId = `${panelId}-${id}`
             const status = [!item.enabled && '已停用', !compatible && (descriptor ? '配置版本不兼容' : '模块不可用'),
-              hasError && '模板有问题', needsPersonaAtCreation && personaConditionLabel].filter(Boolean).join(' · ')
+              !values && '引用的角色设定不存在', hasError && '模板有问题', needsPersonaAtCreation && personaConditionLabel].filter(Boolean).join(' · ')
             return <li key={id} data-testid="module-instance" className="module-workbench-row">
               <ResourceItem className="module-workbench-select" aria-current={selectedId === id ? 'true' : undefined} aria-controls={panelId}
                 aria-label={`配置${label}`} aria-describedby={status ? statusId : undefined} title={label} onClick={() => {
@@ -178,7 +187,7 @@ export function ModuleAssembly<T extends ModuleEntryItem>({
                   else select(id)
                 }}>
                 <span className="module-workbench-label"><strong>{item.name}</strong>{duplicate && <small>#{occurrence}</small>}</span>
-                {status && <span id={statusId} className={`module-workbench-status ${!compatible || hasError ? 'is-error' : needsPersonaAtCreation ? 'is-warning' : ''}`}>{status}</span>}
+                {status && <span id={statusId} className={`module-workbench-status ${!compatible || !values || hasError ? 'is-error' : needsPersonaAtCreation ? 'is-warning' : ''}`}>{status}</span>}
               </ResourceItem>
               {ordering && <div className="module-workbench-order">
                 <OrderActions index={index} count={items.length} name="实例" title={label} move={(offset) => change(moveModule(items, index, offset))} />
@@ -193,7 +202,8 @@ export function ModuleAssembly<T extends ModuleEntryItem>({
           <ModuleActions remove={() => remove(selected.id)} />
         </div>
         <ModuleItemForm item={selected.item} change={update}>
-          {selected.compatible ? <ModuleForm global={global} installed={installedIds?.includes(selected.id)} descriptor={selected.compatible} config={selected.item.config} change={(config) => update({ config })} bindings={bindings} enabled={selected.item.enabled} fieldPreviews={selected.previews} mode={mode} books={books} manageBooks={manageBooks} manageVoices={manageVoices} manageStatusPanels={manageStatusPanels} /> : <>
+          {selected.compatible?.configLibrary ? <CharacterSource descriptor={selected.compatible} config={selected.item.config} library={global.characterProfiles ?? []} mode={mode}
+            store={storeCharacter} change={(config) => update({ config })} hasError={selected.hasError}>{fields}</CharacterSource> : selected.compatible ? fields : <>
             <p className="error-box mt-3">{incompatibleModuleMessage(selected.descriptor)}</p><pre>{JSON.stringify(selected.item.config, null, 2)}</pre>
           </>}
         </ModuleItemForm>

@@ -48,6 +48,7 @@ export type ModuleField = { key: string; label: string; visibleWhen?: { field: s
 )
 export interface ModuleStart { name: string; config: Record<string, unknown> }
 export interface ModuleEditor {
+  configLibrary?: 'characterProfiles'
   starts?: ModuleStart[]
   description: string; category: 'content' | 'tools'; fields: ModuleField[]; hints: string[]
   variables: { name: 'char' | 'user'; source: { kind: 'config'; field: string } | { kind: 'persona-name' } }[]

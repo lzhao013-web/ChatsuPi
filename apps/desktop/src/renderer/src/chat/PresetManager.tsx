@@ -111,7 +111,7 @@ export function PresetManager({ state, save, close }: { state: ChatState; save: 
   if (draft) {
     const { id, revision, ...content } = draft
     return <>
-      <PresetEditor draft={draft} state={state} change={setDraft} busy={busy} error={error} importReview={importReview} reconvert={(options) => void reconvert(options)} close={() => void leave(close)}
+      <PresetEditor storeCharacter={(profile, select) => void perform({ type: 'character-profile.add', profile }, select)} draft={draft} state={state} change={setDraft} busy={busy} error={error} importReview={importReview} reconvert={(options) => void reconvert(options)} close={() => void leave(close)}
         back={() => void leave(returnToLibrary)} save={() => void perform({ type: 'preset.save', id, revision, content }, returnToLibrary, '预设已保存。')} />
       {confirmDialog}
     </>

@@ -70,6 +70,7 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
     if (modulePages.find(item => item.id === id)?.editor === 'image-presets') return (id === page && moduleDirty) || JSON.stringify(config.imagePresets ?? []) !== JSON.stringify(state.global.imagePresets ?? [])
     if (modulePages.find(item => item.id === id)?.editor === 'speech-service') return JSON.stringify(config.speechService) !== JSON.stringify(state.global.speechService)
       || JSON.stringify(config.voiceLibrary ?? []) !== JSON.stringify(state.global.voiceLibrary ?? [])
+    if (modulePages.find((item) => item.id === id)?.editor === 'character-profiles') return JSON.stringify(config.characterProfiles ?? []) !== JSON.stringify(state.global.characterProfiles ?? [])
     if (modulePages.find((item) => item.id === id)?.editor === 'status-panels') return JSON.stringify(config.statusPanels ?? []) !== JSON.stringify(state.global.statusPanels ?? [])
     if (id === page && independent) return moduleDirty
     if (modulePages.find((item) => item.id === id)?.editor === 'world-books') return JSON.stringify(config.worldBooks ?? []) !== JSON.stringify(state.global.worldBooks ?? [])

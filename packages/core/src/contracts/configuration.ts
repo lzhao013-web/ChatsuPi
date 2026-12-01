@@ -5,6 +5,7 @@ import { imagePresetSchema, type ImageLibrary, type ImagePreset } from './illust
 import { globalAppearanceSchema, type EntityAppearance } from './appearance'
 import { modelSettingsSchema, providerSchema, sessionThinkingLevelSchema, vertexConnectionSchema, type ModelSettings, type ProviderSettings, type SessionThinkingLevel } from './model'
 
+import { characterProfileSchema, type CharacterProfile } from './character'
 import { worldBookSchema, type WorldBook } from './world-books'
 import { statusPanelLibrarySchema, type StatusPanelGroup } from './status-panel'
 
@@ -82,9 +83,10 @@ export const globalConfigurationSchema = z.object({
   voiceLibrary: z.array(voicePresetSchema).optional(),
   worldBooks: z.array(worldBookSchema).optional(),
   statusPanels: statusPanelLibrarySchema.optional(),
+  characterProfiles: z.array(characterProfileSchema).optional(),
   modelPicker: z.array(z.object({ modelProfileId: id, folded: z.literal(true).optional() }).strict()).optional(),
 }).strict().superRefine((value, ctx) => {
-  for (const items of [value.connections, value.models, value.personas, value.worldBooks ?? [], value.imagePresets ?? [], value.voiceLibrary ?? []]) if (new Set(items.map((item) => item.id)).size !== items.length) ctx.addIssue({ code: 'custom', message: '全局资源 ID 重复' })
+  for (const items of [value.connections, value.models, value.personas, value.characterProfiles ?? [], value.worldBooks ?? [], value.imagePresets ?? [], value.voiceLibrary ?? []]) if (new Set(items.map((item) => item.id)).size !== items.length) ctx.addIssue({ code: 'custom', message: '全局资源 ID 重复' })
   const modelIds = new Set(value.models.map((model) => model.id))
   if (!modelIds.has(value.defaultModelProfileId)) ctx.addIssue({ code: 'custom', message: '默认模型配置不存在' })
   for (const preset of value.imagePresets ?? []) {
@@ -152,7 +154,7 @@ export const sessionSettingsSchema = z.object({
   thinkingLevels: z.record(id, sessionThinkingLevelSchema).optional(),
   thinkingLevel: sessionThinkingLevelSchema.optional(),
 }).strict().transform(normalizeSessionSettings)
-export interface ModuleSessionScope { imageLibrary?: ImageLibrary; imagePresets?: ImagePreset[]; entityAppearance?: EntityAppearance; memoryText?: ReadonlyMap<string, string>; statusText?: ReadonlyMap<string, string>; statusPanels?: StatusPanelGroup[]; userPersona: GlobalUserPersona | null; workspaceDirectory: string | null; sessionId?: string; worldBooks?: WorldBook[] }
+export interface ModuleSessionScope { characterProfiles?: CharacterProfile[]; imageLibrary?: ImageLibrary; imagePresets?: ImagePreset[]; entityAppearance?: EntityAppearance; memoryText?: ReadonlyMap<string, string>; statusText?: ReadonlyMap<string, string>; statusPanels?: StatusPanelGroup[]; userPersona: GlobalUserPersona | null; workspaceDirectory: string | null; sessionId?: string; worldBooks?: WorldBook[] }
 export const emptyModuleScope: ModuleSessionScope = { userPersona: null, workspaceDirectory: null }
 export function connectionProvider(connection: Pick<GlobalConnection, 'kind' | 'baseUrl' | 'authMode' | 'allowInsecureHttp' | 'vertex'>, modelId: string): ProviderSettings {
   if (connection.kind === 'google-vertex') {
@@ -181,6 +183,6 @@ export function resolveSessionSettings(global: GlobalConfiguration, settings: Se
       ...(model.capabilities ? { capabilities: model.capabilities } : {}),
     },
     profile: model, connection,
-    scope: { imagePresets: global.imagePresets, statusPanels: global.statusPanels ?? [], userPersona: persona, workspaceDirectory: settings.workspaceDirectory, worldBooks: global.worldBooks ?? [] },
+    scope: { characterProfiles: global.characterProfiles, imagePresets: global.imagePresets, statusPanels: global.statusPanels ?? [], userPersona: persona, workspaceDirectory: settings.workspaceDirectory, worldBooks: global.worldBooks ?? [] },
   }
 }

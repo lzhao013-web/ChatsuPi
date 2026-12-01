@@ -4,6 +4,7 @@ import type { ChatState } from '@chatsupi/core/chat-contracts'
 import type { GlobalPreset, ModuleStart, ModuleDescriptor, PresetImportOptions, PresetImportReview } from '@chatsupi/core/preset-contracts'
 import { Button } from '../components/ui/button'
 import { Dialog } from '../components/ui/dialog'
+import type { StoreCharacter } from './CharacterSource'
 import { ModuleAssembly } from './ModuleAssembly'
 import { ModulePicker } from './ModuleCatalog'
 import { ModuleEditorTabs, type ModuleEditorTab } from './ModuleEditorTabs'
@@ -14,8 +15,8 @@ export type PresetDraft = Omit<GlobalPreset, 'id'> & { id: string | null }
 
 type View = ModuleEditorTab | 'catalog'
 
-export function PresetEditor({ draft, state, change, busy, error, importReview, reconvert, save, back, close }: {
-  draft: PresetDraft; state: ChatState; change: (draft: PresetDraft) => void; busy: boolean; error: string
+export function PresetEditor({ draft, state, change, busy, error, importReview, reconvert, save, back, close, storeCharacter }: {
+  storeCharacter: StoreCharacter; draft: PresetDraft; state: ChatState; change: (draft: PresetDraft) => void; busy: boolean; error: string
   importReview: PresetImportReview | null; reconvert: (options: PresetImportOptions) => void; save: () => void; back: () => void; close: () => void
 }) {
   const [view, setView] = useState<View>(draft.id === null ? 'basic' : 'modules')
@@ -79,7 +80,7 @@ export function PresetEditor({ draft, state, change, busy, error, importReview, 
         <ModuleEditorTabs editorId={editorId} label="预设编辑内容" tab={view} change={setView} nameErrorId={nameInvalid ? nameErrorId : undefined} />
       </div>}
       <div className="module-editor-main" role="tabpanel" id={`${editorId}-modules`} aria-labelledby={`${editorId}-modules-tab`} hidden={view !== 'modules'}>
-        <ModuleAssembly global={state.global} items={draft.modules} identity={(item) => item.templateId} modules={state.modules} books={state.global.worldBooks} selectedId={selectedId} select={setSelectedId}
+        <ModuleAssembly storeCharacter={storeCharacter} global={state.global} items={draft.modules} identity={(item) => item.templateId} modules={state.modules} books={state.global.worldBooks} selectedId={selectedId} select={setSelectedId}
           change={(modules) => change({ ...draft, modules })} openCatalog={openCatalog}
           persona={state.global.personas.find((item) => item.id === state.global.defaultUserPersonaId)} mode="preset" />
       </div>

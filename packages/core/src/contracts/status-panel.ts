@@ -169,7 +169,7 @@ export function statusDesignTransportSchema(layoutOnly: boolean) {
   const layout = branch(branch(branch(z.looseObject({}))))
   return layoutOnly ? z.strictObject({ layout, css }) : z.strictObject({ fields: statusPanelSchema.shape.fields, layout, css })
 }
-const characterTarget = z.strictObject({ entityId: z.uuid(), instanceId: z.uuid(), revision: z.int().positive() })
+const characterTarget = z.strictObject({ entityId: z.uuid(), instanceId: z.uuid(), revision: z.int().positive(), globalRevision: z.int().positive().optional() })
 export interface StatusDesignCharacter { target: z.infer<typeof characterTarget>; label: string; text: string }
 export const statusDesignCharacterLimit = 24_000
 const designRequest = { prompt: z.string().trim().min(1).max(4000), modelProfileId: z.uuid().optional(), structured: z.boolean().optional(), character: characterTarget.optional() }
