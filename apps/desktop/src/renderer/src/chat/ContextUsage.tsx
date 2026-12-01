@@ -8,6 +8,7 @@ const rate = new Intl.NumberFormat('zh-CN', { style: 'percent', maximumFractionD
 export const contextWindowSources = {
   manual: '手动配置',
   'pi-endpoint': 'Pi 模型目录 · 已匹配接口',
+  'opencode-go': 'OpenCode Go 目录',
   'pi-model-id': 'Pi 模型目录参考 · 按模型 ID 匹配，中转服务的实际限制可能不同',
   unknown: '目录中没有对应模型，可在全局设置的模型能力中填写',
   ambiguous: '同名模型在不同平台的窗口不同，可在全局设置的模型能力中填写实际值',

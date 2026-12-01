@@ -1,8 +1,9 @@
 import { z } from 'zod'
 import { connectionProvider, type GlobalConnection } from '../contracts/configuration'
 import { googleGeminiEndpoint, googleGeminiModelId, isKeyless, type AvailableModel } from '../contracts/model'
-import { chatGptModelCatalog, opencodeGo, vertexModelCatalog } from './model-catalog'
+import { chatGptModelCatalog, vertexModelCatalog } from './model-catalog'
 import { modelPageReader, type ModelListOptions } from './model-list-http'
+import { refreshOpenCodeGoCatalog, type SaveOpenCodeGoCatalog } from './opencode-go-catalog'
 
 const pageSchema = z.object({
   data: z.array(z.object({ id: z.string().trim().min(1).max(200), name: z.string().optional(), display_name: z.string().optional() })).max(10_000),
@@ -42,9 +43,12 @@ export async function listStandardModels(url: URL, format: 'openai' | 'anthropic
 }
 
 /** 只接受已保存的连接。凭据由主进程按连接 ID 读取，不向渲染进程返回服务原始响应。 */
-export async function listConnectionModels(connection: GlobalConnection, options: ModelListOptions & { apiKey?: string }): Promise<AvailableModel[]> {
+export async function listConnectionModels(connection: GlobalConnection, options: ModelListOptions & {
+  apiKey?: string
+  saveGoCatalog?: SaveOpenCodeGoCatalog
+}): Promise<AvailableModel[]> {
   if (connection.kind === 'chatgpt-subscription') return structuredClone(chatGptModelCatalog)
-  if (connection.kind === 'opencode-go') return opencodeGo.getModels().map(({ id, name }) => ({ id, name }))
+  if (connection.kind === 'opencode-go') return refreshOpenCodeGoCatalog(options, options.saveGoCatalog)
   if (connection.kind === 'google-vertex') return structuredClone(vertexModelCatalog)
   const keyless = isKeyless(connectionProvider(connection, 'models'))
   if (!keyless && !options.apiKey) throw new Error('当前连接尚未保存凭据')

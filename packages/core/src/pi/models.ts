@@ -8,7 +8,8 @@ import type { Model } from '@earendil-works/pi-ai'
 import { googleGeminiEndpoint, googleGeminiModelId, chatTemplateThinkingParams, isThinkingControlForProvider, presetChatTemplateThinking, vertexEndpoint, type ModelSettings, type ThinkingLevel } from '../contracts/model'
 import type { ExecuteInput } from './execute'
 import { withNonStreaming } from './non-streaming'
-import { chatGptEndpoint, chatGptModel, googleGeminiModel, googleVertexModel, opencodeGo, opencodeGoModel, resolveThinkingCatalog, type ResolvedThinking } from './model-catalog'
+import { chatGptEndpoint, chatGptModel, googleGeminiModel, googleVertexModel, resolveThinkingCatalog, type ResolvedThinking } from './model-catalog'
+import { opencodeGo, opencodeGoModel } from './opencode-go-catalog'
 export { modelOutputLimits, resolveAutomaticThinkingCapability, resolveContextWindow, resolveThinkingCapability } from './model-catalog'
 
 const anthropic = getBuiltinModels('anthropic')
@@ -129,7 +130,7 @@ function resolveChatTransport(settings: ModelSettings): ResolvedModel {
   const activeThinking = thinkingLevel !== undefined
   const reasoning = thinkingLevel && thinkingLevel !== 'off' ? thinkingLevel : undefined
   if (provider.kind === 'opencode-go') {
-    if (!go) throw new Error(`OpenCode Go 内置目录中没有模型 ${provider.modelId}，请从目录选择模型`)
+    if (!go) throw new Error(`OpenCode Go 目录中没有模型 ${provider.modelId}，请在模型配置中获取最新列表`)
     if (goAnthropic?.compat?.supportsTemperature === false && temperature !== null) throw new Error(`模型 ${go.id} 不支持设置 Temperature，请留空`)
     if (go.api === 'openai-responses' && maxTokens < 16) throw new Error('OpenAI Responses 的最大输出 Token 不能小于 16')
     const model: typeof go = {

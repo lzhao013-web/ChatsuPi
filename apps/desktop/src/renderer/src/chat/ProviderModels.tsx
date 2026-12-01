@@ -67,7 +67,7 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
   const subscription = connection?.kind === 'chatgpt-subscription'
   const signedIn = state.connectionCredentials[selected] === true
   const go = connection?.kind === 'opencode-go'
-  const localCatalog = subscription || !!vertex || go
+  const localCatalog = subscription || !!vertex
   const usesApiKey = connection?.authMode !== 'none' && !usesAdc && !subscription
   const models = config.models.filter((model) => model.connectionId === selected)
   const filterWords = modelFilter.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean)
@@ -96,7 +96,8 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
     setFetching(true)
     try {
       await act(async () => {
-        const [models] = await Promise.all([window.chatsupiChat.connectionModels(selected), outputs.loadLimits()])
+        const models = await window.chatsupiChat.connectionModels(selected)
+        await outputs.loadLimits(go)
         setCatalog({ connectionId: selected, models }); setChecked([]); setQuery('')
       })
     } finally { setFetching(false) }
@@ -205,9 +206,9 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
         <div className="provider-model-actions">
           <h4>模型配置 <span>{models.length}</span></h4>
           {!go && <Button className="secondary-button" onClick={() => void addModels([{ id: '', name: '新模型配置' }])}><Plus size={13} aria-hidden="true" />手动添加模型</Button>}
-          <Button className="secondary-button" disabled={fetching || connectionDirty || (!localCatalog && (!!keys[selected]?.trim() || (usesApiKey && !state.connectionCredentials[selected])))} onClick={() => void fetchModels()}>{fetching ? '正在读取…' : localCatalog ? '查看内置模型' : '获取模型列表'}</Button>
+          <Button className="secondary-button" disabled={fetching || connectionDirty || (!localCatalog && !go && (!!keys[selected]?.trim() || (usesApiKey && !state.connectionCredentials[selected])))} onClick={() => void fetchModels()}>{fetching ? '正在读取…' : localCatalog ? '查看内置模型' : '获取模型列表'}</Button>
         </div>
-        {go ? <p className="hint mb-3">{connectionDirty ? '先保存连接，再查看内置模型。' : '内置目录不验证当前 OpenCode Go 账户的模型权限。'}</p> : subscription ? <p className="hint mb-3">内置目录不验证当前 ChatGPT 账户有权使用哪些模型。</p> : vertex ? <p className="hint mb-3">{vertex.mode === 'express' ? '内置目录不验证 Express 模式是否开放该模型。' : '内置目录不验证模型在当前项目和区域的可用性或权限。'}</p> : <>
+        {go ? <p className="hint mb-3">{connectionDirty ? '先保存连接，再获取模型列表。' : '从 OpenCode Go 获取公开模型，不验证当前账户的模型权限。'}</p> : subscription ? <p className="hint mb-3">内置目录不验证当前 ChatGPT 账户有权使用哪些模型。</p> : vertex ? <p className="hint mb-3">{vertex.mode === 'express' ? '内置目录不验证 Express 模式是否开放该模型。' : '内置目录不验证模型在当前项目和区域的可用性或权限。'}</p> : <>
           {connectionDirty && <p className="hint mb-3">可填写 Key 后点击“保存并继续”，再获取模型列表。</p>}
           {!connectionDirty && keys[selected]?.trim() && <p className="hint mb-3">先保存凭据，再获取模型列表。</p>}
         </>}

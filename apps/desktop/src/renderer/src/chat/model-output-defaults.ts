@@ -16,8 +16,8 @@ export function useModelOutputDefaults(config: GlobalConfiguration, setConfig: (
   const [catalog, setCatalog] = useState<ModelOutputLimits | null>(null)
   const [automatic, setAutomatic] = useState(new Set<string>())
 
-  const loadLimits = async () => {
-    if (catalog !== null) return catalog
+  const loadLimits = async (refresh = false) => {
+    if (catalog !== null && !refresh) return catalog
     const limits = await window.chatsupiChat.modelOutputLimits()
     setCatalog(limits)
     return limits

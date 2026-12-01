@@ -1,10 +1,10 @@
-import { opencodeGoProvider } from '@earendil-works/pi-ai/providers/opencode-go'
 import { getBuiltinModels, getBuiltinProviders } from '@earendil-works/pi-ai/providers/all'
 import { getSupportedThinkingLevels, type AnthropicMessagesCompat, type Api, type Model, type OpenAICompletionsCompat, type ThinkingLevelMap } from '@earendil-works/pi-ai'
 import {
   modelOutputEndpoint, thinkingCapabilityForControl, thinkingLevels, type ModelOutputLimits,
   type ContextWindowInfo, type ModelSettings, type ProviderSettings, type ThinkingCapabilityInfo, type ThinkingControl, type ThinkingLevel,
 } from '../contracts/model'
+import { opencodeGoModel, opencodeGoOutputLimits } from './opencode-go-catalog'
 
 type CompatibleThinkingCompat = Pick<
   OpenAICompletionsCompat,
@@ -26,8 +26,6 @@ const allLevelMap: ThinkingLevelMap = {
 const effortOnlyMap: ThinkingLevelMap = {
   minimal: 'minimal', low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max',
 }
-export const opencodeGo = opencodeGoProvider()
-export const opencodeGoModel = (id: string) => opencodeGo.getModels().find((model) => model.id === id)
 const models = getBuiltinProviders().flatMap(getBuiltinModels)
 export const chatGptEndpoint = 'https://api.openai.com/v1'
 const chatGptModels = getBuiltinModels('openai').filter((model): model is Model<'openai-responses'> => model.api === 'openai-responses')
@@ -74,8 +72,7 @@ function collectOutputLimits(): ModelOutputLimits {
   for (const model of geminiModels) record(googleGemini, model)
   const googleVertex = new Map<string, number | null>()
   for (const model of vertexModels) record(googleVertex, model)
-  const opencodeGoLimits = Object.fromEntries(opencodeGo.getModels().map(({ id, maxTokens }) => [id, maxTokens]))
-  return { opencodeGo: opencodeGoLimits, anthropic: known(anthropic), googleGemini: known(googleGemini), googleVertex: known(googleVertex), compatible: Object.fromEntries([...compatible].map(([endpoint, entries]) => [endpoint, known(entries)])) }
+  return { get opencodeGo() { return opencodeGoOutputLimits() }, anthropic: known(anthropic), googleGemini: known(googleGemini), googleVertex: known(googleVertex), compatible: Object.fromEntries([...compatible].map(([endpoint, entries]) => [endpoint, known(entries)])) }
 }
 
 export const modelOutputLimits = collectOutputLimits()
@@ -92,8 +89,7 @@ for (const model of models) {
 const endpoints = [...providersByAddress].filter(([address]) => URL.canParse(address)).map(([address, providers]) => ({ url: new URL(address), providers }))
 const path = (url: URL) => url.pathname.replace(/\/+$/, '')
 
-function endpointProviders(provider: ProviderSettings): Set<string> {
-  if (provider.kind === 'opencode-go') return new Set(['opencode-go'])
+function endpointProviders(provider: Exclude<ProviderSettings, { kind: 'opencode-go' }>): Set<string> {
   if (provider.kind === 'anthropic') return new Set(['anthropic'])
   if (provider.kind === 'google-gemini') return new Set(['google'])
   if (provider.kind === 'google-vertex') return new Set(['google-vertex'])
@@ -116,6 +112,10 @@ function endpointProviders(provider: ProviderSettings): Set<string> {
 
 export function resolveContextWindow(settings: ModelSettings): ContextWindowInfo {
   if (settings.capabilities?.contextWindow !== undefined) return { contextWindow: settings.capabilities.contextWindow, source: 'manual' }
+  if (settings.provider.kind === 'opencode-go') {
+    const model = opencodeGoModel(settings.provider.modelId)
+    return model ? { contextWindow: model.contextWindow, source: 'opencode-go' } : { contextWindow: null, source: 'unknown' }
+  }
   const providers = endpointProviders(settings.provider)
   const matches = (byId.get(settings.provider.modelId) ?? []).filter((model) => !providers.size || providers.has(model.provider))
   const windows = new Set(matches.map((model) => model.contextWindow))
@@ -262,9 +262,10 @@ export function resolveThinkingCatalog(settings: Pick<ModelSettings, 'provider' 
   }
   if (settings.provider.kind === 'opencode-go') {
     const go = opencodeGoModel(settings.provider.modelId)
-    if (go?.api === 'google-generative-ai') return fromGoogleCatalog(go)
     if (!go) return { info: { supported: false, mode: 'none', levels: [], protocol: 'none', source: 'custom' } }
-    return go.api === 'anthropic-messages' ? fromAnthropicCatalog(go as Model<'anthropic-messages'>) : fromCompatibleCatalog(go)
+    const resolved = go.api === 'google-generative-ai' ? fromGoogleCatalog(go)
+      : go.api === 'anthropic-messages' ? fromAnthropicCatalog(go as Model<'anthropic-messages'>) : fromCompatibleCatalog(go)
+    return { ...resolved, info: { ...resolved.info, source: 'opencode-go' } }
   }
   if (settings.provider.kind === 'google-gemini') return fromGoogleCatalog(googleGeminiModel(settings.provider.modelId))
   if (settings.provider.kind === 'google-vertex') return fromGoogleCatalog(googleVertexModel(settings.provider.modelId))

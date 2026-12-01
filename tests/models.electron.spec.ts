@@ -8,6 +8,7 @@ import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
 import { configureModel } from './fixtures/global-config'
 import { captureWindow } from './fixtures/capture-window'
 import { openSession } from './fixtures/session-navigation'
+import { goCatalogEntry } from '../packages/core/test-fixtures/opencode-go'
 
 let app: ElectronApplication, page: Page, profile: string, endpoint: string, sessionId: string, otherSessionId: string
 let primaryId: string, alternateId: string, backupId: string, initialMaxTokens: number | null
@@ -624,16 +625,21 @@ test('Gemini 可从设置保存官方连接、获取模型，并在会话中原�
   expect(run.requests[0].payloadJson).not.toContain('synthetic-gemini-key')
 })
 
-test('OpenCode Go 用一份 Key 添加不同协议的模型，并在会话中发送', async () => {
-  await app.evaluate((_electron, id) => {
+test('OpenCode Go 从官网获取模型，用一份 Key 发送，并在重启后复用目录', async () => {
+  const onlineId = 'fresh-go-catalog-model'
+  const data = [goCatalogEntry('gemini-4-argon', { protocol: 'generate-content', output: 65_536 }), goCatalogEntry(onlineId, { output: 49_152 })]
+  await app.evaluate((_electron, { id, data }) => {
     globalThis.fetch = async (input, init) => {
       const headers = new Headers(init?.headers)
+      if (String(input) === 'https://opencode.ai/inference/go/v1/models' && !headers.has('authorization') && !headers.has('x-api-key')) {
+        return Response.json({ data })
+      }
       if (String(input) !== 'https://opencode.ai/inference/go/google/v1beta/models/gemini-4-argon:streamGenerateContent?alt=sse'
           || headers.get('x-goog-api-key') !== 'synthetic-go-key' || headers.get('x-opencode-session') !== id) return new Response(null, { status: 403 })
-      const data = { candidates: [{ content: { role: 'model', parts: [{ text: 'Go 模拟回复' }] }, finishReason: 'STOP' }] }
-      return new Response(`data: ${JSON.stringify(data)}\n\n`, { headers: { 'content-type': 'text/event-stream' } })
+      const reply = { candidates: [{ content: { role: 'model', parts: [{ text: 'Go 模拟回复' }] }, finishReason: 'STOP' }] }
+      return new Response(`data: ${JSON.stringify(reply)}\n\n`, { headers: { 'content-type': 'text/event-stream' } })
     }
-  }, sessionId)
+  }, { id: sessionId, data })
   await openSettings()
   const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
   await settings.getByRole('button', { name: '添加连接', exact: true }).click()
@@ -641,9 +647,9 @@ test('OpenCode Go 用一份 Key 添加不同协议的模型，并在会话中发
   await settings.getByLabel('连接名称', { exact: true }).fill('我的 Go 连接')
   await settings.getByLabel('API Key', { exact: true }).fill('synthetic-go-key')
   await settings.getByRole('button', { name: '保存并继续', exact: true }).click()
-  await settings.getByRole('button', { name: '查看内置模型', exact: true }).click()
+  await settings.getByRole('button', { name: '获取模型列表', exact: true }).click()
   const list = settings.getByRole('region', { name: '可用模型', exact: true })
-  for (const id of ['gemini-4-argon', 'deepseek-v4-pro']) await list.getByRole('checkbox', { name: new RegExp(id, 'i') }).check()
+  for (const id of ['gemini-4-argon', onlineId]) await list.getByRole('checkbox', { name: new RegExp(id, 'i') }).check()
   await list.getByRole('button', { name: '添加所选模型 (2)', exact: true }).click()
   await captureWindow(app, test.info().outputPath('opencode-go-models.png'))
   await settings.getByRole('button', { name: '保存全局设置', exact: true }).click()
@@ -652,6 +658,7 @@ test('OpenCode Go 用一份 Key 添加不同协议的模型，并在会话中发
   const connection = global.connections.find(({ kind }) => kind === 'opencode-go')!
   const added = global.models.filter(({ connectionId }) => connectionId === connection.id)
   expect(added).toHaveLength(2)
+  expect(added).toContainEqual(expect.objectContaining({ modelId: onlineId, maxTokens: 49_152 }))
   await chooseSessionModel(added.find(({ modelId }) => modelId === 'gemini-4-argon')!.id)
   await page.getByLabel('输入消息', { exact: true }).fill('测试 Go')
   await page.getByRole('button', { name: '发送', exact: true }).click()
@@ -660,6 +667,24 @@ test('OpenCode Go 用一份 Key 添加不同协议的模型，并在会话中发
   expect((await load()).runs[0].status).toBe('succeeded')
   await command({ type: 'session.generate-title', sessionId })
   expect((await load()).session!.title).toBe('Go 模拟回复')
+
+  await app.close(); await launch()
+  await app.evaluate((_electron, { sessionId, onlineId }) => {
+    globalThis.fetch = async (input, init) => {
+      const headers = new Headers(init?.headers)
+      if (String(input) !== 'https://opencode.ai/inference/go/openai/v1/chat/completions'
+          || headers.get('authorization') !== 'Bearer synthetic-go-key' || headers.get('x-opencode-session') !== sessionId
+          || JSON.parse(String(init?.body)).model !== onlineId) return new Response(null, { status: 403 })
+      const chunk = { choices: [{ index: 0, delta: { content: '重启后使用目录模型' }, finish_reason: 'stop' }] }
+      return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, { headers: { 'content-type': 'text/event-stream' } })
+    }
+  }, { sessionId, onlineId })
+  await openSession(page, 'Go 模拟回复')
+  await chooseSessionModel(added.find(({ modelId }) => modelId === onlineId)!.id)
+  await page.getByRole('button', { name: '生成回复', exact: true }).click()
+  await expect(page.getByTestId('chat-message').filter({ hasText: '重启后使用目录模型' })).toBeVisible()
+  await idle()
+  expect((await load()).runs[0].status).toBe('succeeded')
 })
 
 test('Vertex AI 可分别保存 Express 和 ADC 连接，Express 从内置模型开始聊天', async () => {

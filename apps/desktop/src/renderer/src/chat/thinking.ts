@@ -58,6 +58,7 @@ const shortProtocolLabels: Record<ThinkingCapabilityInfo['protocol'], string> = 
 const sourceLabels: Record<ThinkingCapabilityInfo['source'], string> = {
   manual: '手动指定',
   'pi-endpoint': 'Pi 目录已匹配',
+  'opencode-go': 'OpenCode Go 目录已匹配',
   custom: '未匹配到协议',
 }
 

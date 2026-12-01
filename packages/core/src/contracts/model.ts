@@ -108,14 +108,14 @@ export const modelCapabilitiesSchema = z.object({
 })
 export type ModelCapabilities = z.infer<typeof modelCapabilitiesSchema>
 export type ContextWindowInfo =
-  | { contextWindow: number; source: 'manual' | 'pi-endpoint' | 'pi-model-id' }
+  | { contextWindow: number; source: 'manual' | 'pi-endpoint' | 'pi-model-id' | 'opencode-go' }
   | { contextWindow: null; source: 'unknown' | 'ambiguous' }
 export interface ThinkingCapabilityInfo {
   supported: boolean
   mode: 'none' | 'toggle' | 'levels'
   levels: ThinkingLevel[]
   protocol: ThinkingControl | 'auto-openai' | 'google-gemini'
-  source: 'manual' | 'pi-endpoint' | 'custom'
+  source: 'manual' | 'pi-endpoint' | 'opencode-go' | 'custom'
 }
 export interface SessionThinkingState {
   capability: ThinkingCapabilityInfo

@@ -17,7 +17,7 @@ import { homedir } from 'node:os'
 import { storagePaths } from '@chatsupi/core/paths'
 import { openStorage } from './storage'
 import { clearTokenizerFiles, storageDirectories, storageUsage } from './storage-usage'
-import { copyFileSync, existsSync, mkdirSync, statSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -31,7 +31,7 @@ import { ChatGptSubscription } from './chatgpt-subscription'
 import { ChatService } from '@chatsupi/core/chat'
 import { connectionProvider } from '@chatsupi/core/configuration'
 import { mediaModelTarget } from '@chatsupi/core/media-models'
-import { listMediaModels, listConnectionModels, modelOutputLimits, resolveAutomaticThinkingCapability } from '@chatsupi/core/pi'
+import { listMediaModels, listConnectionModels, modelOutputLimits, resolveAutomaticThinkingCapability, restoreOpenCodeGoCatalog } from '@chatsupi/core/pi'
 import { modelOutputLimit, providerSchema, unknownModelOutputTokens } from '@chatsupi/core/model'
 import { ModuleRegistry } from '@chatsupi/core/modules'
 import { chatCommandSchema, chatHistorySchema, chatInputPreviewSchema, chatLoadSchema, connectionModelsSchema, pickDirectorySchema, type ChatEvent } from '@chatsupi/core/chat-contracts'
@@ -87,6 +87,12 @@ async function bootstrap(): Promise<void> {
   await app.whenReady()
   const maxTokens = modelOutputLimit(modelOutputLimits, initialConfig.provider) ?? unknownModelOutputTokens
   const store = await openStorage(paths, { provider: initialConfig.provider, maxTokens, temperature: null })
+  const goCatalogFile = join(paths.state, 'opencode-go-catalog.json')
+  if (existsSync(goCatalogFile)) {
+    try {
+      if (!restoreOpenCodeGoCatalog(JSON.parse(readFileSync(goCatalogFile, 'utf8')))) throw new Error('目录格式不合法')
+    } catch { console.warn('无法读取上次获取的 OpenCode Go 目录，请在模型配置中重新获取') }
+  }
   const probeStore = probeEnabled ? new ProbeStore(join(paths.state, 'development-probe.sqlite')) : null
   const images = new ImageAssets(paths.data)
   protocol.handle('chatsupi-image', (request) => images.response(request))
@@ -322,12 +328,20 @@ async function bootstrap(): Promise<void> {
     const global = store.configs.global()
     const connection = global.connections.find((item) => item.id === id)
     if (!connection) throw new Error('全局连接不存在，请先保存连接')
-    if (connection.kind === 'google-vertex' || connection.kind === 'chatgpt-subscription' || connection.kind === 'opencode-go') return listConnectionModels(connection, {})
-    const auth = credentials.requestOptions(connectionProvider(connection, 'models'), id)
-    return listConnectionModels(connection, {
-      ...auth, timeoutMilliseconds: global.operationTimeouts?.modelList,
+    if (connection.kind === 'google-vertex' || connection.kind === 'chatgpt-subscription') return listConnectionModels(connection, {})
+    const options = {
+      timeoutMilliseconds: global.operationTimeouts?.modelList,
       ...(connection.proxyUrl ? { fetch: modelProxyFetch(connection.proxyUrl) } : {}),
+    }
+    if (connection.kind === 'opencode-go') return listConnectionModels(connection, {
+      ...options,
+      saveGoCatalog: (entries) => {
+        const temporary = `${goCatalogFile}.pending`
+        writeFileSync(temporary, JSON.stringify(entries), { mode: 0o600 })
+        renameSync(temporary, goCatalogFile)
+      },
     })
+    return listConnectionModels(connection, { ...options, ...credentials.requestOptions(connectionProvider(connection, 'models'), id) })
   })
   ipcMain.handle(chatChannels.modelOutputLimits, (event) => { assertSender(event); return modelOutputLimits })
   ipcMain.handle(chatChannels.thinkingCapability, (event, input: unknown) => {

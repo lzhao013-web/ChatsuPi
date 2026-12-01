@@ -83,7 +83,7 @@
 
 会话只能选择全局模型配置，不提供自定义接口、Key、最大输出或 Temperature；思考强度遵循“模型设默认，会话按模型可选覆盖”规则，未覆盖时跟随该模型默认，切换模型不串用其他模型的覆盖；若后续修改了某模型的协议或参数导致该模型已有覆盖不再受支持，仍保留原设置并在输入区提示修正或恢复默认，不静默删改。新会话默认选择只在创建时使用，修改默认值不会切换已有会话。修改某个已引用模型配置影响后续运行，当前运行和旧快照不变。
 
-模型列表通过只读的 `ChatApi.connectionModels(connectionId)` 获取，不修改模型配置。主进程只使用已保存的连接和该连接的凭据。Anthropic 查询官方 `/v1/models`，OpenAI 兼容接口在已配置的地址下查询 `/models`。Google Gemini 使用 Google AI Studio API Key 查询官方 `/v1beta/models`，只列出声明支持 `generateContent` 的模型。界面使用去掉 `models/` 前缀的模型 ID。Anthropic 与 Gemini 模型列表均读取后续页。OpenCode Go、Vertex AI 和 ChatGPT 订阅的「查看内置模型」读取本地 Pi 目录，不联网或使用凭据，也不验证项目或账户的权限。请求不跟随重定向，无鉴权连接不发送 Authorization。列表请求默认不限时，可在运行预算设置总超时。单页仍有 2 MiB 响应限制，错误不透传服务响应正文。获取列表只在用户点击时发生，不自动导入参数或覆盖现有配置。
+模型列表通过只读的 `ChatApi.connectionModels(connectionId)` 获取，不修改模型配置。主进程只使用已保存的连接和该连接的凭据。Anthropic 查询官方 `/v1/models`，OpenAI 兼容接口在已配置的地址下查询 `/models`。Google Gemini 使用 Google AI Studio API Key 查询官方 `/v1beta/models`，只列出声明支持 `generateContent` 的模型。界面使用去掉 `models/` 前缀的模型 ID。Anthropic 与 Gemini 模型列表均读取后续页。OpenCode Go 从官方 `/inference/go/v1/models` 获取公开聊天模型，不发送 Key。Vertex AI 和 ChatGPT 订阅的「查看内置模型」读取随应用发布的本地目录，不联网或使用凭据。公开目录和本地目录都不验证项目或账户的权限。请求不跟随重定向，无鉴权连接不发送 Authorization。列表请求默认不限时，可在运行预算设置总超时。单页仍有 2 MiB 响应限制，错误不透传服务响应正文。获取列表只在用户点击时发生，不自动导入参数或覆盖现有配置。
 
 连接 ID 是凭据归属依据。已有连接的服务类型与地址不能原地改写，需要新建连接，避免将旧 Key 发给新地址。OpenAI 兼容连接可以显式切换鉴权方式，无鉴权请求不读取 Key。Vertex AI 的鉴权方式和项目在连接保存后固定。ADC 连接的区域可修改，用于下一次运行，不改写历史请求。Express 不配置区域。ADC 由 Google SDK 在请求时解析，不写入应用的凭据库。请求代理可在已有连接上修改，从下一次运行或获取模型列表时生效。不代理 ADC 令牌请求，也不改变工具的网络设置。点击连接标题旁的「删除连接」，可一次移除该连接、其下的全部模型配置和对应的快捷列表项。其他连接下须至少保留一个模型。若待删除的模型用于新会话默认值或绘图预设的画面描述，先在确认框中选择替代模型，再保存全局设置。
 
@@ -91,9 +91,9 @@
 
 ### 使用 OpenCode Go
 
-在「模型配置」中点击「添加连接」，将「接入方式」设为「OpenCode Go」。填入 OpenCode API Key 后点击「保存并继续」，再点「查看内置模型」。勾选需要的模型，点击「添加所选模型」并保存全局设置，即可在会话中选用。
+在「模型配置」中点击「添加连接」，将「接入方式」设为「OpenCode Go」，点击「保存并继续」，再点「获取模型列表」。勾选需要的模型，点击「添加所选模型」并保存全局设置。发送前需要为该连接保存 OpenCode API Key。
 
-同一连接下的模型共用这份 Key。应用按内置目录中的模型 ID 选择请求协议和地址，无需为不同协议分别建立连接。
+每次点击「获取模型列表」都会查询官方目录，只列出应用支持的聊天模型。应用在状态目录保存已获取的模型信息，重启后仍能为已有配置解析协议和容量，发送前不必重新获取列表。刷新失败会显示错误，并保留已获取的模型信息。官方移出的模型不会再出现在新增列表中，已有配置不删除、不换模型。
 
 ### 使用 ChatGPT 订阅
 
@@ -116,7 +116,7 @@
 3. 自定义中转地址按精确模型 ID 查询 Pi 目录。只有所有同名条目的窗口一致时才采用，并标为目录参考值。
 4. 模型 ID 未收录，或同名条目的窗口不同，显示“窗口未知”。可在“模型能力（可选）”中填写服务的实际值。
 
-目录直接来自 `@earendil-works/pi-ai`，随依赖版本更新。解析过程不额外联网，不把推导值写回用户配置。聊天区展开上下文用量后可查看窗口来源。目录参考值不代表中转服务公布的实际限制。
+OpenCode Go 优先使用已获取的官方目录，其余目录随 `@earendil-works/pi-ai` 更新。解析过程不额外联网，不把推导值写回用户配置。聊天区展开上下文用量后可查看窗口来源。目录参考值不代表中转服务公布的实际限制。
 
 目录推导值用于窗口展示。兼容接口的运行时窗口仍以显式覆盖为准，避免 SDK 根据参考窗口缩小原有请求的最大输出。连接地址、鉴权方式、请求模型 ID、接口协议、最大输出参数与 Temperature 保持原配置。Anthropic 继续使用原有目录校验。
 
@@ -156,7 +156,7 @@
 | --- | --- | --- |
 | XDG_CONFIG_HOME | ~/.config | chatsupi/global/config.json、chatsupi/global/presets.json、chatsupi/entities/ |
 | XDG_DATA_HOME | ~/.local/share | chatsupi/conversations.sqlite、chatsupi/credentials/、chatsupi/assets/images/ |
-| XDG_STATE_HOME | ~/.local/state | chatsupi/electron/、显式开发验证数据 |
+| XDG_STATE_HOME | ~/.local/state | chatsupi/electron/、获取过的 OpenCode Go 模型目录、显式开发验证数据 |
 | XDG_CACHE_HOME | ~/.cache | chatsupi/electron/ 中的磁盘缓存 |
 
 Windows 也采用该项目约定，~ 由系统用户主目录解析，例如 C:\Users\<用户>\.config\chatsupi。不把 POSIX 分隔符或 Windows 盘符写死在业务层。
@@ -208,7 +208,7 @@ ConfigFiles 是文件边界，ChatStore 是会话事务边界。配置变更在�
 
 版本 20 将有效的内嵌状态面板迁到全局 `statusPanels`，实体和预设只保存样式 ID。字段定义按组复用，手动修正和结算按原实例与新字段组关联。迁移不改写消息和历史请求。使用方式见[状态面板](guides/status-panel.md)。
 
-备份时需关闭程序并同时保留 config、data 及凭据所需的 state/electron。SQLite 开启 WAL，运行时只拷贝主 sqlite 文件不是可靠备份。加密凭据可能绑定系统用户与平台，不承诺跨机器直接解密，跨平台迁移可能需要重新输入 Key。
+备份时需关闭程序并同时保留 config、data 及凭据所需的 state/electron。如需保留已获取的 OpenCode Go 模型目录，也请备份 state/opencode-go-catalog.json。SQLite 开启 WAL，运行时只拷贝主 sqlite 文件不是可靠备份。加密凭据可能绑定系统用户与平台，不承诺跨机器直接解密，跨平台迁移可能需要重新输入 Key。
 
 ## 4. 平台差异
 
