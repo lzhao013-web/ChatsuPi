@@ -18,7 +18,7 @@ import { SpeechCastField } from './SpeechCastField'
 import { statusStyle } from '@chatsupi/core/status-panel'
 import type { SpeechSpeaker } from '@chatsupi/core/speech'
 
-export type ModuleFieldPreview = { kind: 'error'; message: string } | {
+export type ModuleFieldPreview = { kind: 'error' | 'session-macros'; message: string } | {
   kind: 'ready'; requirement: 'initial-message' | 'context' | null; expanded: string | null
 }
 
@@ -40,6 +40,7 @@ export function ModuleForm({ descriptor, config, change, bindings, readOnly = fa
   const initialMessageHint = mode === 'entity' ? '新建会话时需要选择带名称的用户人设。' : '创建时需要选择带名称的用户人设。'
   const renderPreview = (preview: ModuleFieldPreview | undefined, noticeId: string | undefined) => <>
     {preview?.kind === 'error' && <p id={noticeId} className="error-box" data-testid="template-error">{preview.message}</p>}
+    {preview?.kind === 'session-macros' && <p id={noticeId} className="hint">{preview.message}</p>}
     {preview?.kind === 'ready' && <>
       {preview.requirement && <p id={noticeId} className="warning-box">{preview.requirement === 'initial-message' ? initialMessageHint : '展开此内容时需要带名称的用户人设。'}{preview.expanded === null && ' 当前没有可用于预览的全局默认人设。'}</p>}
       {preview.expanded !== null && <TemplateExpansion expanded={preview.expanded} bindings={bindings} />}
@@ -111,7 +112,7 @@ export function ModuleForm({ descriptor, config, change, bindings, readOnly = fa
           {list.map((itemText, index) => {
             const itemId = `${fieldPrefix}-${field.key}-${index}`
             const preview = fieldPreviews?.get(`${field.key}:${index}`)
-            const noticeId = preview && (preview.kind === 'error' || preview.requirement) ? `${itemId}-notice` : undefined
+            const noticeId = preview && (preview.kind !== 'ready' || preview.requirement) ? `${itemId}-notice` : undefined
             return <div className="module-list-item" key={index}>
               <div className="module-list-item-head">
                 <label htmlFor={itemId}>{field.itemLabel} #{index + 1}</label>
@@ -136,7 +137,7 @@ export function ModuleForm({ descriptor, config, change, bindings, readOnly = fa
       </div>
     }
     const preview = fieldPreviews?.get(field.key)
-    const noticeId = preview && (preview.kind === 'error' || preview.requirement) ? `${fieldPrefix}-${field.key}` : undefined
+    const noticeId = preview && (preview.kind !== 'ready' || preview.requirement) ? `${fieldPrefix}-${field.key}` : undefined
     const textInput = { readOnly, value: String(value), maxLength: field.maxLength, 'aria-invalid': preview?.kind === 'error' || undefined, 'aria-describedby': noticeId,
       onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => change({ ...config, [field.key]: event.target.value }) }
     return <div key={field.key} className="mt-3"><label>{field.label}{field.kind === 'text' ? <input {...textInput} /> : <textarea {...textInput} />}</label>

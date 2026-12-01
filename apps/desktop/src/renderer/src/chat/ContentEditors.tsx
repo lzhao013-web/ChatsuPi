@@ -4,6 +4,7 @@ import { Button } from '../components/ui/button'
 import { useConfirm } from '../components/ui/confirm-dialog'
 import { Dialog } from '../components/ui/dialog'
 import { InjectionEditor, positionDetail, positionSummary } from './InjectionEditor'
+import { useTemplateMacroDraft } from './CustomMacros'
 import { TemplatePreview, TemplateVariableChips } from './TemplatePreview'
 import './context-editor.css'
 
@@ -181,7 +182,8 @@ export function EntryEditor({ session, entry, item, bindings, save, close }: {
   const bodyId = useId()
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const { ask, confirmDialog } = useConfirm()
-  const changed = text !== item.templateText || template !== entry.template || overridden !== (entry.override !== null) || enabled !== entry.enabled || JSON.stringify(mode) !== JSON.stringify(entry.mode)
+  const macros = useTemplateMacroDraft(session, text, template)
+  const changed = macros.changed || text !== item.templateText || template !== entry.template || overridden !== (entry.override !== null) || enabled !== entry.enabled || JSON.stringify(mode) !== JSON.stringify(entry.mode)
   const cancel = async () => {
     if (busy) return
     if (!changed || await ask({
@@ -210,7 +212,7 @@ export function EntryEditor({ session, entry, item, bindings, save, close }: {
   }
   const submit = async () => {
     setBusy(true); setError('')
-    try { await save({ type: 'entry.save', sessionId: session.id, version: session.version, entryId: entry.id, enabled, override: overridden ? text : null, mode, template }); close() }
+    try { await save({ type: 'entry.save', sessionId: session.id, version: session.version, entryId: entry.id, enabled, override: overridden ? text : null, mode, template, ...(macros.changed && { customMacros: macros.saved }) }); close() }
     catch (cause) { setError(cause instanceof Error ? cause.message : '保存失败') }
     finally { setBusy(false) }
   }
@@ -259,7 +261,8 @@ export function EntryEditor({ session, entry, item, bindings, save, close }: {
       </div>
       <div className="context-subcard">
         <label className="check-label"><input type="checkbox" checked={template} onChange={(event) => setTemplate(event.target.checked)} />启用宏模板</label>
-        <TemplatePreview text={text} enabled={template} participates={enabled && (session.context.instanceStates[entry.source.instanceId] ?? item.excluded !== 'instance-disabled')} bindings={bindings} variables={session.context.macroVariables} />
+        {macros.fields}
+        <TemplatePreview custom={macros.saved} text={text} enabled={template} participates={enabled && (session.context.instanceStates[entry.source.instanceId] ?? item.excluded !== 'instance-disabled')} bindings={bindings} variables={session.context.macroVariables} />
       </div>
       </>}
       <InjectionEditor session={session} mode={mode} defaultMode={item.defaultMode} change={setMode} />

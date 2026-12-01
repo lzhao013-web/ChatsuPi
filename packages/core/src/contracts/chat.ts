@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { isCustomMacroName } from '../context/macros'
 import { characterProfileSchema } from './character'
 import { imageLibrarySchema, type ImageLibrary } from './illustration'
 import { memoryEntrySchema, memoryKey, type MemoryBookView } from './memory'
@@ -73,6 +74,7 @@ export interface SessionContext {
   statusEdits?: Record<string, Record<string, StatusValues>>
   variableOverrides: Record<string, Partial<Record<VariableName, string>>>
   macroVariables?: Record<string, string>
+  customMacros?: Record<string, string>
   resourceSelections?: Record<string, string[]>
 }
 export type ChatMessage = {
@@ -172,6 +174,7 @@ export interface ChatState {
   }
 }
 
+const customMacrosSchema = z.record(z.string().refine(isCustomMacroName, '自定义宏名称无效'), z.string().refine((value) => !!value.trim(), '自定义宏值不能为空')).refine((values) => Object.keys(values).length <= 1000 && Object.entries(values).reduce((size, [key, value]) => size + key.length + value.length, 0) <= 4 * 1024 * 1024, '自定义宏超过数量或长度限制')
 const sessionTarget = { sessionId: id, version }
 const runCommands = [
   z.object({ type: z.literal('send'), ...sessionTarget, text: text.refine((value) => value.trim().length > 0, '发送内容不能为空') }).strict(),
@@ -215,13 +218,14 @@ export const chatCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('session.settings'), ...sessionTarget, settings: sessionSettingsSchema }).strict(),
   z.object({ type: z.literal('module.include'), ...sessionTarget, instanceId: id, mode: moduleModeSchema.optional() }).strict(),
   z.object({ type: z.literal('module.state'), ...sessionTarget, instanceId: id, state: z.enum(['default', 'enabled', 'disabled']) }).strict(),
-  z.object({ type: z.literal('entry.save'), ...sessionTarget, entryId: id, enabled: z.boolean(), override: text.nullable(), mode: moduleModeSchema, template: z.boolean().optional() }).strict(),
+  z.strictObject({ type: z.literal('custom-macros.save'), ...sessionTarget, values: customMacrosSchema }),
+  z.object({ type: z.literal('entry.save'), ...sessionTarget, entryId: id, enabled: z.boolean(), override: text.nullable(), mode: moduleModeSchema, template: z.boolean().optional(), customMacros: customMacrosSchema.optional() }).strict(),
   z.object({ type: z.literal('variable.save'), ...sessionTarget, instanceId: id, name: variableNameSchema, value: z.string().max(120).nullable() }).strict(),
   z.object({ type: z.literal('entry.move'), ...sessionTarget, entryId: id, direction: z.enum(['up', 'down']) }).strict(),
   z.object({ type: z.literal('entry.state'), ...sessionTarget, entryId: id, enabled: z.boolean() }).strict(),
   z.object({ type: z.literal('entry.reset'), ...sessionTarget, entryId: id, field: z.enum(['content', 'placement', 'participation', 'template']) }).strict(),
-  z.object({ type: z.literal('custom.create'), ...sessionTarget, name, text, enabled: z.boolean(), mode: moduleModeSchema, template: z.boolean().optional() }).strict(),
-  z.object({ type: z.literal('custom.save'), ...sessionTarget, entryId: id, name, text, enabled: z.boolean(), mode: moduleModeSchema, template: z.boolean().optional() }).strict(),
+  z.object({ type: z.literal('custom.create'), ...sessionTarget, name, text, enabled: z.boolean(), mode: moduleModeSchema, template: z.boolean().optional(), customMacros: customMacrosSchema.optional() }).strict(),
+  z.object({ type: z.literal('custom.save'), ...sessionTarget, entryId: id, name, text, enabled: z.boolean(), mode: moduleModeSchema, template: z.boolean().optional(), customMacros: customMacrosSchema.optional() }).strict(),
   z.object({ type: z.literal('custom.delete'), ...sessionTarget, entryId: id }).strict(),
   z.object({ type: z.literal('message.save'), ...sessionTarget, messageId: id, text, role: z.enum(['user', 'assistant', 'system']), enabled: z.boolean() }).strict(),
   z.object({ type: z.literal('message.insert'), ...sessionTarget, text, role: z.enum(['user', 'assistant']) }).strict(),

@@ -134,11 +134,25 @@ describe('宏编译与会话隔离', () => {
     expect(session.context.macroVariables).toBeUndefined()
   })
 
+  it('自定义宏在同会话的模块与自定义条目共享，不与可写变量混用，不二次解释宏值', async () => {
+    const { session, addModule, addCustom, compile } = setup()
+    addModule('{{正文字数}}').template = true
+    addCustom('{{setvar::正文字数::脚本值}}你的正文应该输出{{正文字数}}以上。').template = true
+    await expect(compile()).rejects.toThrow('自定义宏 {{正文字数}} 尚未填写')
+    session.context.customMacros = { 正文字数: '800字' }
+    const before = await compile()
+    expect(texts(before)).toEqual(['800字', '你的正文应该输出800字以上。'])
+    expect(before.macroVariables).toEqual({ 正文字数: '脚本值' })
+    session.context.customMacros.正文字数 = '{{incvar::n}}'
+    expect(texts(await compile())[0]).toBe('{{incvar::n}}')
+    expect(texts(before)[0]).toBe('800字')
+  })
+
   it('后续条目无效时不提交之前条目的变量，跨会话也不共享状态', async () => {
     const { entity, session, registry, addCustom, compile } = setup()
     const setter = addCustom('{{setvar::x::仅本次副本}}'); setter.template = true
     const bad = addCustom('{{unknown}}'); bad.template = true
-    await expect(compile()).rejects.toThrow('未知模板变量')
+    await expect(compile()).rejects.toThrow('自定义宏 {{unknown}} 尚未填写')
     expect((await previewContext(entity, session, registry)).ok).toBe(false)
     expect(session.context.macroVariables).toBeUndefined()
     expect((await setup().compile()).macroVariables).toEqual({})

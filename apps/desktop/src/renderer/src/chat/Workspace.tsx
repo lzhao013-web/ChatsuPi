@@ -23,6 +23,7 @@ import { SessionTitleEditor } from './SessionTitleEditor'
 import { SessionTitleLabel, SessionTitleStatus } from './SessionTitleMotion'
 import { EntryEditor, InlineMessageEditor, MessageEditor } from './ContentEditors'
 import { ContextPanel } from './ContextPanel'
+import { CustomMacroPanel, sessionMacroNames } from './CustomMacros'
 import { CustomEditor, IncludeEditor } from './CustomEditors'
 import { VariableEditor } from './VariableEditor'
 import { ToolsEditor } from './Tools'
@@ -48,7 +49,7 @@ import { backgroundEffectStyle, formatDateDivider, localDateKey, resolveBackgrou
 import { paletteImageWash, paletteVariables } from '../../../shared/appearance-palette'
 import { conversationRows, runStatusNames as statusNames } from './transcript'
 
-type Editor = { kind: 'speech'; target: SpeechTarget } | { kind: 'illustration'; messageId: string; sessionId: string } | { kind: 'input-preview'; intent: RunIntent; fromUsage?: true } | { kind: 'create' } | { kind: 'presets' } | { kind: 'entity'; entity: Entity } | { kind: 'global'; initialPage?: SettingsPage; showModelConnection?: boolean } | { kind: 'session-settings' } | { kind: 'world-books'; sessionId: string } |
+type Editor = { kind: 'custom-macros'; session: Session; names: ReturnType<typeof sessionMacroNames> } | { kind: 'speech'; target: SpeechTarget } | { kind: 'illustration'; messageId: string; sessionId: string } | { kind: 'input-preview'; intent: RunIntent; fromUsage?: true } | { kind: 'create' } | { kind: 'presets' } | { kind: 'entity'; entity: Entity } | { kind: 'global'; initialPage?: SettingsPage; showModelConnection?: boolean } | { kind: 'session-settings' } | { kind: 'world-books'; sessionId: string } |
   { kind: 'message'; session: Session; messageId: string | null } | { kind: 'entry'; session: Session; entry: ModuleEntry; item: ContextItem } | { kind: 'snapshots' } | { kind: 'tools' } | { kind: 'session-title'; session: SessionSummary } |
   { kind: 'custom'; session: Session; entry: CustomEntry | null; initialMode: ModuleMode } | { kind: 'include'; session: Session; instance: ModuleInstance } | { kind: 'variable'; session: Session; binding: VariableBinding } | { kind: 'delete'; target: DeleteTarget }
 
@@ -228,6 +229,8 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
   const follow = useRef(true)
   const composing = useRef(false)
   const session = state?.session ?? null
+  const macroNames = useMemo(() => sessionMacroNames(state?.preview), [state?.preview])
+  const missingMacros = macroNames.active.filter((name) => !Object.hasOwn(session?.context.customMacros ?? {}, name)).length
   const replySpeech = useReplySpeech(session?.id, setError)
   const memoryNotice = session ? memoryNotices[session.id] ?? '' : ''
   const draft = session ? drafts[session.id] ?? '' : ''
@@ -583,9 +586,10 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
                 setContextOpen(next)
                 if (next) setPortraitOpen(false)
               }}><Layers3 size={16} aria-hidden="true" /></button>
-              <button type="button" {...more.triggerProps} className="icon-button session-more-trigger" aria-label="更多会话操作" title="更多会话操作"><Ellipsis size={16} aria-hidden="true" /></button>
+              <button type="button" {...more.triggerProps} className="icon-button session-more-trigger" aria-label="更多会话操作" aria-description={missingMacros ? `${missingMacros} 个自定义宏待填写` : undefined} title={missingMacros ? `更多会话操作 · ${missingMacros} 个宏待填写` : '更多会话操作'}><Ellipsis size={16} aria-hidden="true" />{missingMacros > 0 && <span className="macro-alert-badge" aria-hidden="true">!</span>}</button>
               <div {...more.panelProps} className="session-more-popover" role="group" aria-label="更多会话操作">
                 <button type="button" aria-haspopup="dialog" disabled={busy || active?.result.kind === 'replace' || active?.result.kind === 'extend'} onClick={() => openFromMore({ kind: 'message', session, messageId: null })}><MessageSquarePlus size={14} aria-hidden="true" />手动插入消息</button>
+                <button type="button" aria-haspopup="dialog" onClick={() => openFromMore({ kind: 'custom-macros', session, names: macroNames })}><Settings2 size={14} aria-hidden="true" />自定义宏{missingMacros > 0 && <small className="macro-missing">{missingMacros} 项待填写</small>}</button>
                 <button type="button" aria-haspopup="dialog" onClick={() => openFromMore({ kind: 'snapshots' })}><History size={14} aria-hidden="true" />历史请求</button>
               </div>
             </div>
@@ -846,6 +850,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
     {editor?.kind === 'presets' && <PresetManager state={state} save={perform} close={() => setEditor(null)} />}
     {editor?.kind === 'entity' && <EntityEditor entity={editor.entity} state={state} save={perform} close={() => setEditor(null)} />}
     {editor?.kind === 'global' && <GlobalSettings state={state} save={perform} close={() => setEditor(null)} initialPage={editor.initialPage} showModelConnection={editor.showModelConnection} />}
+    {editor?.kind === 'custom-macros' && editor.session.id === session?.id && <CustomMacroPanel session={editor.session} names={editor.names} save={perform} close={() => setEditor(null)} />}
     {editor?.kind === 'session-settings' && session && <SessionSettings state={state} save={perform} close={() => setEditor(null)} />}
     {editor?.kind === 'world-books' && session?.id === editor.sessionId && worldBooks &&
       <WorldBookQuickSwitch session={session} binding={worldBooks} books={state.global.worldBooks ?? []} nextActivity={nextBooks}

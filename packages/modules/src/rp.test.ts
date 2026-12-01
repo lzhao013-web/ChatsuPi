@@ -167,7 +167,7 @@ describe('实际 RP 模块与初始化', () => {
     entry.override = '{{unknown}}'; entry.enabled = false
     expect((await compile()).messages[0].content).not.toContain('unknown')
     entry.enabled = true
-    await expect(compile()).rejects.toThrow('未知模板变量')
+    await expect(compile()).rejects.toThrow('自定义宏 {{unknown}} 尚未填写')
     entry.template = false
     expect((await compile()).messages[0].content).toContain('{{unknown}}')
   })

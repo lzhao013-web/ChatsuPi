@@ -3,6 +3,7 @@ import { moduleModeSchema, type ChatCommand, type CustomEntry, type ModuleInstan
 import { Button } from '../components/ui/button'
 import { useConfirm } from '../components/ui/confirm-dialog'
 import { Dialog } from '../components/ui/dialog'
+import { useTemplateMacroDraft } from './CustomMacros'
 import { InjectionEditor } from './InjectionEditor'
 import { TemplatePreview, TemplateVariableChips } from './TemplatePreview'
 import './context-editor.css'
@@ -19,7 +20,8 @@ export function CustomEditor({ session, entry, initialMode, bindings, save, clos
   const bodyId = useId()
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const { ask, confirmDialog } = useConfirm()
-  const changed = template !== (entry?.template ?? false) || name !== initialName || text !== (entry?.text ?? '') || enabled !== (entry?.enabled ?? true) || JSON.stringify(mode) !== JSON.stringify(entry?.mode ?? initialMode)
+  const macros = useTemplateMacroDraft(session, text, template)
+  const changed = macros.changed || template !== (entry?.template ?? false) || name !== initialName || text !== (entry?.text ?? '') || enabled !== (entry?.enabled ?? true) || JSON.stringify(mode) !== JSON.stringify(entry?.mode ?? initialMode)
   const cancel = async () => {
     if (busy) return
     if (!changed || await ask({
@@ -45,7 +47,7 @@ export function CustomEditor({ session, entry, initialMode, bindings, save, clos
   const submit = async () => {
     setBusy(true); setError('')
     try {
-      const fields = { sessionId: session.id, version: session.version, name, text, enabled, mode, template }
+      const fields = { sessionId: session.id, version: session.version, name, text, enabled, mode, template, ...(macros.changed && { customMacros: macros.saved }) }
       await save(entry ? { type: 'custom.save', ...fields, entryId: entry.id } : { type: 'custom.create', ...fields })
       close()
     } catch (cause) { setError(cause instanceof Error ? cause.message : '保存失败') }
@@ -83,7 +85,8 @@ export function CustomEditor({ session, entry, initialMode, bindings, save, clos
       </div>
       <div className="context-subcard">
         <label className="check-label"><input type="checkbox" checked={template} onChange={(event) => setTemplate(event.target.checked)} />启用宏模板</label>
-        <TemplatePreview text={text} enabled={template} participates={enabled} bindings={bindings} variables={session.context.macroVariables} />
+        {macros.fields}
+        <TemplatePreview custom={macros.saved} text={text} enabled={template} participates={enabled} bindings={bindings} variables={session.context.macroVariables} />
       </div>
       <InjectionEditor session={session} mode={mode} change={setMode} />
     </fieldset>

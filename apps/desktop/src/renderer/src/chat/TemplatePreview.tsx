@@ -21,11 +21,11 @@ export function TemplateVariableChips({ bindings, onInsert, disabled }: {
   </div>
 }
 
-export function TemplatePreview({ text, enabled, participates, bindings, variables }: { text: string; enabled: boolean; participates: boolean; bindings: VariableBinding[]; variables?: Record<string, string> }) {
+export function TemplatePreview({ text, enabled, participates, bindings, variables, custom }: { text: string; enabled: boolean; participates: boolean; bindings: VariableBinding[]; variables?: Record<string, string>; custom?: Record<string, string> }) {
   if (!enabled) return <p className="context-inline-note">按普通文本使用，不展开宏。</p>
   if (!participates) return <p className="context-inline-note">条目或实例已停用，本次不展开模板。</p>
   let expanded: string
-  try { expanded = renderTemplate(text, bindings, new MacroRuntime(variables)) }
+  try { expanded = renderTemplate(text, bindings, new MacroRuntime(variables), custom) }
   catch (error) { return <p className="error-box" data-testid="template-error">{error instanceof Error ? error.message : '模板预览失败'}</p> }
   return <TemplateExpansion expanded={expanded} bindings={bindings} defaultOpen />
 }

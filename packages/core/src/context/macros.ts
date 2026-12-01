@@ -1,5 +1,5 @@
 type Name = 'char' | 'user'
-type Node = string | { name: string; args: Node[][] }
+type Node = string | { name: string; args: Node[][]; custom?: true }
 const maxDepth = 32
 const maxOperations = 10_000
 const maxCharacters = 4 * 1024 * 1024
@@ -9,7 +9,7 @@ const arities: Record<string, [number, number]> = {
 }
 
 /** 先解析后执行，注释和转义中的内容不会产生任何宏副作用。 */
-function parse(source: string): Node[] {
+function parse(source: string, allowCustom = false): Node[] {
   if (source.length > maxCharacters) throw new Error('宏模板超过 4194304 字符 限制')
   let at = 0, count = 0
   const literalMacro = (): string => {
@@ -45,6 +45,7 @@ function parse(source: string): Node[] {
       if (!source.startsWith('}}', at)) throw new Error('宏缺少闭合标记 }} 或宏名称无效')
       at += 2
       const arity = Object.hasOwn(arities, name) ? arities[name] : undefined
+      if (!arity && allowCustom && !args.length && isCustomMacroName(name)) { nodes.push({ name, args, custom: true }); continue }
       if (!arity) throw new Error(`未知模板变量 {{${name}}} 或不支持的宏`)
       if (args.length < arity[0] || args.length > arity[1]) throw new Error(`宏 ${name} 参数数量不正确`)
       nodes.push({ name, args })
@@ -55,15 +56,20 @@ function parse(source: string): Node[] {
   return sequence(0, false)
 }
 
-export function macroReferences(source: string): Set<Name> {
+export function isCustomMacroName(name: string): boolean {
+  return name.length <= 120 && /^[\p{L}_][\p{L}\p{M}\p{N}_-]*$/u.test(name) && !Object.hasOwn(arities, name) && !['__proto__', 'constructor', 'prototype'].includes(name)
+}
+
+export function macroReferences(source: string, custom?: Set<string>): Set<Name> {
   const names = new Set<Name>()
   const visit = (nodes: Node[]) => {
     for (const node of nodes) if (typeof node !== 'string') {
+      if (node.custom) custom?.add(node.name)
       if (node.name === 'char' || node.name === 'user') names.add(node.name)
       node.args.forEach(visit)
     }
   }
-  visit(parse(source))
+  visit(parse(source, custom !== undefined))
   return names
 }
 
@@ -84,8 +90,8 @@ export class MacroRuntime {
   }
   snapshot(): Record<string, string> { return Object.fromEntries(this.values) }
 
-  render(source: string, resolve: (name: Name) => string): string {
-    const nodes = parse(source)
+  render(source: string, resolve: (name: Name) => string, custom?: Record<string, string>): string {
+    const nodes = parse(source, custom !== undefined)
     const before = new Map(this.values)
     const bounded = (text: string) => {
       if (text.length > maxCharacters || (this.characters += text.length) > maxCharacters) throw new Error('宏展开超过 4194304 字符 限制')
@@ -126,6 +132,11 @@ export class MacroRuntime {
               text = String(total); break
             }
             default: {
+              if (node.custom) {
+                const value = custom && Object.hasOwn(custom, node.name) ? custom[node.name] : undefined
+                if (!value?.trim()) throw new Error(`自定义宏 {{${node.name}}} 尚未填写，请在会话右上角「更多 → 自定义宏」中设置。`)
+                text = value; break
+              }
               const name = key(argument(0))
               const previous = this.values.get(name)
               if (node.name === 'getvar') text = previous ?? ''

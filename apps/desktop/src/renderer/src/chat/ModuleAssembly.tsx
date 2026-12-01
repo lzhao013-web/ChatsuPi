@@ -66,9 +66,14 @@ function describeModules<T extends ModuleEntryItem>(
     let hasError = false, needsPersonaAtCreation = false
     if (item.enabled && compatible && values) for (const { key, text, initial } of templateFields(compatible.fields, values)) {
       try {
-        const names = templateReferences(text)
+        const custom = !initial && compatible.hasContextEntries ? new Set<string>() : undefined
+        const names = templateReferences(text, custom)
         const needsPersona = personaVariables.some((name) => names.has(name))
         const requirement = needsPersona ? initial ? 'initial-message' : 'context' : null
+        if (custom?.size) {
+          previews.set(key, { kind: 'session-macros', message: `在会话右上角「更多 → 自定义宏」中填写：${[...custom].join('、')}。` })
+          continue
+        }
         const expanded = renderTemplate(text, checkBindings)
         previews.set(key, { kind: 'ready', requirement, expanded: needsPersona && !hasPreviewPersona ? null : expanded })
         if (requirement === 'initial-message') needsPersonaAtCreation = true

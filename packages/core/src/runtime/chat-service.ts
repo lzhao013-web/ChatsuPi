@@ -667,6 +667,11 @@ export class ChatService {
         }
         this.store.saveSession(session); break
       }
+      case 'custom-macros.save': {
+        const session = this.session(command.sessionId, command.version)
+        session.context.customMacros = command.values
+        this.store.saveSession(session); break
+      }
       case 'entry.save':
       case 'entry.move':
       case 'entry.state':
@@ -676,7 +681,10 @@ export class ChatService {
       case 'custom.delete': {
         const session = this.session(command.sessionId, command.version)
         return updateContext(session, this.store.entity(session.entityId), forSession(session), command, (id) => this.runs.assertMessageEditable(session.id, id), global.operationTimeouts?.regex)
-          .then(() => { this.store.saveSession(session); return { kind: 'done' } })
+          .then(() => {
+            if ('customMacros' in command && command.customMacros) session.context.customMacros = command.customMacros
+            this.store.saveSession(session); return { kind: 'done' }
+          })
       }
       case 'message.insert': {
         const session = this.session(command.sessionId, command.version)

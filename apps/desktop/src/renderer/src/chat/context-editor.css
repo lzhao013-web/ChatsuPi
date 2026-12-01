@@ -104,6 +104,12 @@
 .context-toggle-card-copy > strong { font-size: 13px; font-weight: 600; color: var(--foreground); line-height: 1.45; }
 .context-toggle-card-copy > small { font-size: 12px; color: var(--muted-foreground); line-height: 1.5; }
 
+.session-more-trigger { position: relative; }
+.macro-alert-badge { position: absolute; top: -2px; right: -2px; display: grid; place-items: center; width: 15px; height: 15px; border-radius: 50%; background: var(--warning-soft); border: 1px solid var(--warning-border); color: var(--warning); font: bold 11px/1 var(--font-mono); }
+.macro-value-field > span { display: flex; align-items: baseline; gap: 8px; overflow-wrap: anywhere; }
+.macro-value-field textarea { min-height: 36px; resize: vertical; }
+.macro-missing { color: var(--warning); font-size: 12px; font-weight: 500; }
+
 /* ── 模板变量快捷芯片与展开预览 ── */
 .template-variable-chips { display: inline-flex; flex-wrap: wrap; gap: 5px; }
 .template-variable-chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border: 1px solid var(--accent-border); border-radius: 999px; background: var(--primary-soft); color: var(--primary-soft-foreground); font-size: 11px; line-height: 1.5; }

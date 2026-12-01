@@ -12,6 +12,14 @@ describe('通用宏', () => {
     expect(runtime.snapshot()).toEqual({})
   })
 
+  it('只捕获上下文模板中的裸名称，内置名称、转义和注释不进入自定义宏', () => {
+    const names = new Set<string>()
+    expect(templateReferences(String.raw`{{char}} {{random::{{正文字数}}::{{语气}}}} {{正文字数}} \{{跳过}} {{// {{忽略}} }}`, names)).toEqual(new Set(['char']))
+    expect([...names]).toEqual(['正文字数', '语气'])
+    expect(() => templateReferences('{{不支持::参数}}', names)).toThrow('未知模板变量')
+    expect(() => renderTemplate('{{toString}}', [], undefined, {})).toThrow('尚未填写')
+  })
+
   it('嵌套参数按显式语法求值，变量替换值不再作为宏执行', () => {
     const runtime = new MacroRuntime({ pointer: 'target', target: '{{incvar::counter}}' })
     expect(render('{{getvar::{{getvar::pointer}}}}', runtime)).toBe('{{incvar::counter}}')

@@ -48,7 +48,7 @@ export function resolveCharacterDefinition(entity: Entity, session: Session, reg
   const macros = new MacroRuntime(session.context.macroVariables)
   return definitions.flatMap(({ text, template }) => {
     // 与对话上下文一致，展开失败时不把未求值的模板当成有效角色说明。
-    try { return [(template ? renderTemplate(text, bindings, macros) : text).trim()] }
+    try { return [(template ? renderTemplate(text, bindings, macros, session.context.customMacros ?? {}) : text).trim()] }
     catch { return [] }
   }).filter(Boolean).join('\n\n') || undefined
 }
@@ -173,7 +173,7 @@ export async function resolveContext(entity: Entity, session: Session, registry:
     const item = byId.get(id)!
     if (item.excluded !== null || item.issue) continue
     try {
-      item.expandedText = item.template ? renderTemplate(item.templateText, variables.bindings, macros) : item.text
+      item.expandedText = item.template ? renderTemplate(item.templateText, variables.bindings, macros, session.context.customMacros ?? {}) : item.text
       item.text = item.expandedText
       if (!item.text) item.excluded = 'empty'
     } catch (error) { item.issue = error instanceof Error ? error.message : '模板展开失败' }
