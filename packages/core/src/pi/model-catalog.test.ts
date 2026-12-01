@@ -89,9 +89,15 @@ describe('使用连接和模型 ID 自动解析 Pi 目录，不增加目录关�
     expect(resolveThinkingCapability(settings('https://opencode.ai/inference/go/openai/v1', 'hy4'))).toEqual({
       supported: true, mode: 'levels', levels: ['off', 'high'], protocol: 'openai', source: 'pi-endpoint',
     })
-    expect(resolveThinkingCapability(settings('https://api.ant-ling.com/v1', 'Ling-2.6-1T'))).toEqual({
-      supported: false, mode: 'none', levels: [], protocol: 'none', source: 'pi-endpoint',
+  })
+  it('新版百灵目录识别 Ling 3 的思考开关，不把旧模型改写为新 ID', () => {
+    const endpoint = 'https://api.ant-ling.com/v1'
+    expect(resolveThinkingCapability(settings(endpoint, 'Ling-3.0-flash'))).toEqual({
+      supported: true, mode: 'toggle', levels: ['off', 'high'], protocol: 'deepseek', source: 'pi-endpoint',
     })
+    const legacy = settings(endpoint, 'Ling-2.6-1T')
+    expect(resolveContextWindow(legacy)).toEqual({ contextWindow: null, source: 'unknown' })
+    expect(resolveChatModel(legacy).model).toMatchObject({ id: 'Ling-2.6-1T', baseUrl: endpoint })
   })
   it.each([
     ['token-plan.cn-beijing.maas.aliyuncs.com', 'token-plan.maas.qianwenaiapi.com'],

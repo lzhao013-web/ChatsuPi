@@ -202,6 +202,13 @@ describe('真实协议序列化', () => {
     const opencodeHyOff = await capture({ provider: { kind: 'openai-compatible', baseUrl: 'https://opencode.ai/inference/go/openai/v1', modelId: 'hy4' }, maxTokens: 1024, temperature: null, thinkingLevel: 'off' })
     expect(opencodeHyOff.body.reasoning_effort).toBe('none')
 
+    const ling: ModelSettings = { provider: { kind: 'openai-compatible', baseUrl: 'https://api.ant-ling.com/v1', modelId: 'Ling-3.0-flash' }, maxTokens: 1024, temperature: null }
+    expect((await capture(ling)).body.thinking).toBeUndefined()
+    const lingOff = await capture({ ...ling, thinkingLevel: 'off' })
+    expect(lingOff.body.thinking).toEqual({ type: 'disabled' })
+    expect(lingOff.snapshot.thinking).toEqual(lingOff.body.thinking)
+    expect((await capture({ ...ling, thinkingLevel: 'high' })).body.thinking).toEqual({ type: 'enabled' })
+
     // 6. Anthropic：默认省略 thinking，off 发 disabled，自适应与预算制分别正确映射
     const claudeBase: ModelSettings = { provider: { kind: 'anthropic', modelId: 'claude-sonnet-4-6' }, maxTokens: 2048, temperature: null }
     const claudeDefault = await capture(claudeBase)

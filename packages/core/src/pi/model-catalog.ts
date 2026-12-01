@@ -135,8 +135,8 @@ function detectCompatibleFormat(model: Model<'openai-completions'>): { thinkingF
   const isAntLing = provider === 'ant-ling' || baseUrl.includes('api.ant-ling.com')
   const isDeepSeek = provider === 'deepseek' || baseUrl.toLowerCase().includes('deepseek.com')
   const isGrok = provider === 'xai' || baseUrl.includes('api.x.ai')
-  const detectedFormat: NonNullable<OpenAICompletionsCompat['thinkingFormat']> = isDeepSeek ? 'deepseek'
-    : isZai ? 'zai' : isTogether ? 'together' : isAntLing ? 'ant-ling' : isOpenRouter ? 'openrouter' : 'openai'
+  const detectedFormat: NonNullable<OpenAICompletionsCompat['thinkingFormat']> = isDeepSeek || isAntLing ? 'deepseek'
+    : isZai ? 'zai' : isTogether ? 'together' : isOpenRouter ? 'openrouter' : 'openai'
   const detectedEffort = !isGrok && !isZai && !isMoonshot && !isTogether && !isCloudflareAiGateway && !isNvidia && !isAntLing
   return {
     thinkingFormat: model.compat?.thinkingFormat ?? detectedFormat,

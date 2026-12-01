@@ -9,7 +9,7 @@
   },
   "dependencies": {
     "@chatsupi/core": "workspace:*",
-    "@earendil-works/pi-agent-core": "1.6.0",
+    "@earendil-works/pi-agent-core": "1.7.0",
     "cheerio": "1.1.2",
     "ipaddr.js": "2.2.0",
     "undici": "8.12.3",

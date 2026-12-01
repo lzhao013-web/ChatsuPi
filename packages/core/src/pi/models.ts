@@ -157,7 +157,7 @@ export function resolveChatModel(settings: ModelSettings): Pick<ExecuteInput, 'm
       ? aliasLevels[thinkingLevel] : undefined
     const streamFn: ExecuteInput['streamFn'] = (m, context, options) => {
       const googleOptions = googleStreamOptions(m, options)
-      // Pi 1.6.0 未将 Pro 的 latest 别名识别为分档模型。
+      // Pi 的分档协议识别不包含 Pro 的 latest 别名。
       if (aliasLevel) return streamGoogle(m as Model<'google-generative-ai'>, context, { ...googleOptions, thinking: { enabled: true, level: aliasLevel } })
       return streamSimpleGoogle(m as Model<'google-generative-ai'>, context, googleOptions)
     }
