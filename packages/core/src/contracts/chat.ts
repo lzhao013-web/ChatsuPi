@@ -142,7 +142,9 @@ export interface RunRecord extends RunSummary {
 }
 export interface RunProgress { text: string; thinking: string; phase: 'waiting' | 'thinking' | 'output' | 'tools' | 'settling'; sequence: number }
 export interface ActiveRun extends RunOperation, RunProgress { sessionId: string; runId: string; replyId: string; userMessageId: string | null; worldBooks: WorldBookActivity[]; regexRules: RuntimeRegexRule[] }
+export interface UnavailableEntity { id: string; name: string; issue: string }
 export interface ChatState {
+  unavailableEntities: (UnavailableEntity & { index: number })[]; unavailableSessionEntityId: string | null
   illustrations?: import('./illustration').Illustration[]
   memoryBooks: MemoryBookView[]
   statusPanel?: StatusPanelView | null

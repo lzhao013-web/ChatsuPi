@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { ArrowDown, ArrowUp, AudioLines, BookOpen, Check, ChevronRight, Copy, CornerDownRight, Ellipsis, Eye, EyeOff, FlaskConical, History, Layers3, Menu, PanelLeftClose, PanelLeftOpen, PanelsTopLeft, MessageSquarePlus, Pencil, Pin, Plus, RotateCcw, Search, Send, Settings, Settings2, Sparkles, Square, Trash2, UserRound, X } from 'lucide-react'
-import { initialGreetings, replyVersions, type ChatCommand, type ChatInputPreviewQuery, type RunIntent, type ContextItem, type CustomEntry, type Entity, type MessageEntry, type ModuleEntry, type ModuleInstance, type ModuleMode, type Session, type SessionSummary, type VariableBinding, type RunSummary } from '@chatsupi/core/chat-contracts'
+import { TriangleAlert, FolderOpen, ArrowDown, ArrowUp, AudioLines, BookOpen, Check, ChevronRight, Copy, CornerDownRight, Ellipsis, Eye, EyeOff, FlaskConical, History, Layers3, Menu, PanelLeftClose, PanelLeftOpen, PanelsTopLeft, MessageSquarePlus, Pencil, Pin, Plus, RotateCcw, Search, Send, Settings, Settings2, Sparkles, Square, Trash2, UserRound, X } from 'lucide-react'
+import { initialGreetings, replyVersions, type ChatCommand, type ChatInputPreviewQuery, type RunIntent, type ContextItem, type CustomEntry, type Entity, type MessageEntry, type ModuleEntry, type ModuleInstance, type ModuleMode, type Session, type SessionSummary, type UnavailableEntity, type VariableBinding, type RunSummary } from '@chatsupi/core/chat-contracts'
 import { resolveReadingTypography } from '@chatsupi/core/appearance'
 import { speechConnection, activeSpeech, speechMessage, speechVersion, type SpeechTarget } from '@chatsupi/core/speech'
 import { SpeechAttachment, SpeechDialog, useReplySpeech } from './ReplySpeech'
@@ -126,13 +126,15 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
     for (const [name, value] of variables) root.style.setProperty(name, value)
     return () => { for (const [name] of variables) root.style.removeProperty(name) }
   }, [effectiveTheme, palette])
-  const sessionEntity = state?.entities.find((item) => item.id === (state.session?.entityId ?? entityId)) ?? null
-  const activeBackground = sessionEntity?.appearance?.background ?? state?.global.appearance?.background ?? null
+  const selectedEntityId = state?.session?.entityId ?? state?.unavailableSessionEntityId ?? entityId
+  const entity = state?.entities.find((item) => item.id === selectedEntityId) ?? null
+  const unavailable = state?.unavailableEntities.find((item) => item.id === selectedEntityId)
+  const activeBackground = entity?.appearance?.background ?? state?.global.appearance?.background ?? null
   const detectedBackgroundTone = useBackgroundTone(activeBackground)
   const backgroundTone = resolveWorkspaceBackgroundTone(effectiveTheme, detectedBackgroundTone)
   const imagePaletteStyle = useMemo(() => activeBackground && backgroundTone === 'dark' && allowImageEffects && palette
     ? paletteVariables(palette, 'dark', true) as CSSProperties : undefined, [activeBackground, backgroundTone, allowImageEffects, palette])
-  const entityPortrait = sessionEntity?.appearance?.portrait ?? null
+  const entityPortrait = entity?.appearance?.portrait ?? null
   const showingPortrait = portraitOpen && !!entityPortrait && !!state?.session
   const activeDrawer: Drawer | null = narrowNavigation && navigationOpen
     ? 'navigation'
@@ -235,7 +237,6 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
     ? { ...editor.intent, sessionId, version: sessionVersion } : null, [editor, sessionId, sessionVersion])
   const composerIntent = (): RunIntent => hasDraft ? { type: 'send', text: draft } : { type: 'generate' }
   const openPreview = (intent: RunIntent = composerIntent()) => setEditor({ kind: 'input-preview', intent })
-  const entity = state?.entities.find((item) => item.id === (session?.entityId ?? entityId)) ?? null
   const worldBooks = session && state ? enabledWorldBookBinding(entity, state.modules, state.moduleIssues) : undefined
   const active = state?.active.find((item) => item.sessionId === session?.id)
   const [statusViews, setStatusViews] = useState<Partial<Record<string, StatusReplyView>>>({})
@@ -448,14 +449,16 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
     return patchSessionSettings(session.id, (current) => withSessionThinkingOverride(current, thinkingLevel, modelProfileId ?? current.modelProfileId))
   }
   const background = activeBackground
-  const backgroundEffects = resolveBackgroundEffects(state.global.appearance, sessionEntity?.appearance)
+  const backgroundEffects = resolveBackgroundEffects(state.global.appearance, entity?.appearance)
   const resolvedTypography = resolveReadingTypography(state.global.appearance?.typography)
   const typographyStyle = typographyStyleVariables(state.global.appearance?.typography)
   const entityFilterWords = entityQuery.toLowerCase().trim().split(/\s+/).filter(Boolean)
+  const allEntities: (Entity | UnavailableEntity)[] = [...state.entities]
+  for (const item of state.unavailableEntities) allEntities.splice(item.index, 0, item)
   const visibleEntities = entityFilterWords.length
-    ? state.entities.filter((item) => entityFilterWords.every((word) => item.name.toLowerCase().includes(word)))
-    : state.entities
-  const showEntitySearch = state.entities.length >= 6 || entityQuery.length > 0
+    ? allEntities.filter((item) => entityFilterWords.every((word) => item.name.toLowerCase().includes(word)))
+    : allEntities
+  const showEntitySearch = allEntities.length >= 6 || entityQuery.length > 0
   const workspaceStyle = background
     ? ({
         '--workspace-image': `url("${imageUrl(background)}")`,
@@ -505,6 +508,12 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
           const pinned = pinnedEntityIds.has(item.id)
           const nextEntity = visibleEntities[index + 1]
           const showPinDivider = pinned && !!nextEntity && !pinnedEntityIds.has(nextEntity.id)
+          const divider = showPinDivider && <div className="entity-pin-divider" role="separator" aria-label="置顶实体分隔线" />
+          if ('issue' in item) return <Fragment key={item.id}><div className={`entity-group entity-row ${unavailable?.id === item.id ? 'selected' : ''}`}>
+            <button type="button" className="entity-button" aria-pressed={unavailable?.id === item.id} title={item.name} onClick={() => {
+              setEntityId(item.id); choose(entitySessions[0]?.id ?? null)
+            }}><TriangleAlert className="shrink-0 text-warning" size={16} aria-hidden="true" /><span className="truncate">{item.name}</span><span className="ui-pill is-warning ml-auto shrink-0">配置异常</span></button>
+          </div>{divider}</Fragment>
           return <Fragment key={item.id}><section className="entity-group" data-pinned={pinned ? 'true' : undefined}>
           <div className={`entity-row ${entity?.id === item.id ? 'selected' : ''}`}>
             <button className="entity-button" aria-label={item.name} aria-description={pinned ? '已置顶' : undefined} onClick={() => {
@@ -531,10 +540,10 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
               setEditor({ kind: 'delete', target: { kind: 'session', session: summary } })
             }}><Trash2 size={13} /></button>
           </div>)}</div>
-        </section>{showPinDivider && <div className="entity-pin-divider" role="separator" aria-label="置顶实体分隔线" />}</Fragment>
+        </section>{divider}</Fragment>
         })}
-        {!state.entities.length && <p className="hint mt-4">从预设创建后，指令与资料都可以继续增删和独立配置。</p>}
-        {state.entities.length > 0 && visibleEntities.length === 0 && <p className="hint mt-3 px-2">没有匹配的实体。<button type="button" className="text-button ml-1" onClick={() => setEntityQuery('')}>清空筛选</button></p>}
+        {!allEntities.length && <p className="hint mt-4">从预设创建后，指令与资料都可以继续增删和独立配置。</p>}
+        {allEntities.length > 0 && visibleEntities.length === 0 && <p className="hint mt-3 px-2">没有匹配的实体。<button type="button" className="text-button ml-1" onClick={() => setEntityQuery('')}>清空筛选</button></p>}
         </div>
         </div>
         <footer className="navigation-footer">
@@ -786,7 +795,19 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
               close={() => closeDrawer('portrait')} />
           </div>}
           </div>
-        </> : entity ? <div className="chat-panel">
+        </> : unavailable ? <div className="chat-panel">
+          {error && <p role="alert" className="error-box mx-4 mt-3">{error}</p>}
+          <section className="welcome" aria-label="实体配置异常">
+            <TriangleAlert size={32} className="text-warning" aria-hidden="true" />
+            <h2 className="max-w-full wrap-anywhere">无法打开「{unavailable.name}」</h2>
+            <div className="max-w-full space-y-2 wrap-anywhere">
+              <p>{unavailable.issue}</p>
+              <code className="select-text">entities/{unavailable.id}.json</code>
+            </div>
+            <p>已有会话仍保留。请关闭应用，修复或从备份恢复此文件后重新打开。</p>
+            <Button type="button" variant="secondary" onClick={() => void window.chatsupiChat.openStorageDirectory('config').catch((cause: unknown) => setError(cause instanceof Error ? cause.message : '无法打开配置目录'))}><FolderOpen size={16} aria-hidden="true" />打开配置目录</Button>
+          </section>
+        </div> : entity ? <div className="chat-panel">
           {error && <p role="alert" className="error-box mx-4 mt-3">{error}</p>}
           <div className="welcome">
             <EntityAvatar entity={entity} className="welcome-avatar" />
@@ -797,7 +818,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
               <Button type="button" variant="secondary" disabled={busy} onClick={() => setEditor({ kind: 'entity', entity })}><Settings2 size={15} aria-hidden="true" />实体设置</Button>
             </div>
           </div>
-        </div> : state.entities.length > 0 ? <div className="chat-panel">
+        </div> : allEntities.length > 0 ? <div className="chat-panel">
           {error && <p role="alert" className="error-box mx-4 mt-3">{error}</p>}
           <div className="welcome">
             <img className="welcome-icon" src="./app-icon.png" alt="" width={88} height={88} />

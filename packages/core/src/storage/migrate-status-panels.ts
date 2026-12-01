@@ -3,13 +3,14 @@ import type Database from 'better-sqlite3'
 import type { ModuleInstance, SessionContext } from '../contracts/chat'
 import { statusPanelBindingSchema, statusPanelConfigVersion, statusPanelModuleId, statusPanelSchema, statusStateKey } from '../contracts/status-panel'
 import type { ConfigFiles } from './config-files'
+import { ChatStore } from './chat-store'
 
 const marker = 'status-panel-library-v1'
 
 export function migrateStatusPanels(db: Database.Database, files: ConfigFiles): void {
   if (!files.hasGlobal() || db.prepare('SELECT 1 FROM configuration_initializations WHERE name = ?').get(marker)) return
   const global = files.global(), library = [...global.statusPanels ?? []]
-  const entities = (db.prepare('SELECT id FROM entity_refs ORDER BY rowid').all() as { id: string }[]).map(({ id }) => files.entity(id))
+  const { entities, unavailableEntities } = new ChatStore(db, files).entityCatalog()
   const presets = files.hasPresets() ? files.presets() : undefined
   const migrated = new Map<string, string>()
   function rewrite<T extends Pick<ModuleInstance, 'moduleId' | 'configVersion' | 'config'>>(item: T, owner: string, instanceId?: string): T {
@@ -56,7 +57,7 @@ export function migrateStatusPanels(db: Database.Database, files: ConfigFiles): 
         FROM json_each(?) AS migration WHERE json_extract(turns.data_json, '$.instanceId') = migration.key
         AND json_type(turns.data_json, '$.groupId') IS NULL`).run(JSON.stringify(Object.fromEntries(migrated)))
     }
-    db.prepare('INSERT INTO configuration_initializations(name) VALUES (?)').run(marker)
+    if (!unavailableEntities.length) db.prepare('INSERT INTO configuration_initializations(name) VALUES (?)').run(marker)
   })()
   files.flush()
 }

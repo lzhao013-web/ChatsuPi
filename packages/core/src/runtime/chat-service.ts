@@ -87,9 +87,12 @@ export class ChatService {
     this.dependencies.configs.flush()
     const global = this.dependencies.configs.global()
     const presets = this.dependencies.configs.presets().presets.map((preset) => ({ ...preset, modules: preset.modules.map((item) => this.dependencies.registry.normalize(item)) }))
-    const session = sessionId ? this.store.session(sessionId) : null
+    const { entities, unavailableEntities } = this.store.entityCatalog()
+    const requested = sessionId ? this.store.session(sessionId) : null
+    const unavailableSessionEntityId = unavailableEntities.find(({ id }) => id === requested?.entityId)?.id ?? null
+    const session = unavailableSessionEntityId ? null : requested
     const resolved = session ? resolveSessionSettings(global, session.settings) : null
-    const entity = session ? this.store.entity(session.entityId) : null
+    const entity = session ? entities.find(({ id }) => id === session.entityId) : null
     const scoped = this.dependencies.registry.forSession(resolved?.scope ?? { ...emptyModuleScope, statusPanels: global.statusPanels ?? [] })
     const panel = entity && session ? sessionStatus(this.status, scoped, entity, session, undefined, this.runs.settling(session.id)) : null
     const memory = entity && session && resolved ? sessionMemory(this.memory, this.dependencies.registry, { ...resolved.scope, ...panel?.scope }, entity, session) : null
@@ -155,7 +158,8 @@ export class ChatService {
     } : null
     return {
       illustrations: session ? new IllustrationStore(this.store.db).list(session.id) : [],
-      entities: this.store.entities().map((entity) => ({ ...entity, instances: entity.instances.map((item) => this.dependencies.registry.normalize(item)) })), pinnedEntityIds: this.store.pinnedEntityIds(), sessions: this.store.sessions(), session: projectedSession,
+      unavailableEntities, unavailableSessionEntityId,
+      entities: entities.map((entity) => ({ ...entity, instances: entity.instances.map((item) => this.dependencies.registry.normalize(item)) })), pinnedEntityIds: this.store.pinnedEntityIds(), sessions: this.store.sessions(), session: projectedSession,
       global, sessionModel: resolved?.model ?? null, models: this.dependencies.catalog, modules: this.dependencies.registry.list(), moduleIssues,
       presets,
       presetIssues: Object.fromEntries(presets.map((preset) => [preset.id, registry.issues(instantiatePreset(preset))])),
@@ -242,7 +246,7 @@ export class ChatService {
   }
   statusDesignCharacters() {
     this.dependencies.configs.flush()
-    return this.store.entities().flatMap((entity) => entity.instances.flatMap((instance) => {
+    return this.store.entityCatalog().entities.flatMap((entity) => entity.instances.flatMap((instance) => {
       const source = statusDesignCharacter(entity, instance, this.dependencies.registry)
       return source ? [source] : []
     }))
@@ -322,11 +326,18 @@ export class ChatService {
     const global = this.dependencies.configs.global()
     this.validateBookBindings(command.instances, global)
     this.validateStatusBindings(command.instances, global)
+    if (command.instances.length) {
+      const { entities, unavailableEntities } = this.store.entityCatalog()
+      const ids = new Set(command.instances.map((item) => item.instanceId))
+      if (entities.some((entity) => entity.id !== old.id && entity.instances.some((item) => ids.has(item.instanceId)))) throw new Error('实例 ID 属于其他实体')
+      if (unavailableEntities.length && command.instances.some((item) => !old.instances.some((prior) => prior.instanceId === item.instanceId))) {
+        throw new Error(`无法核实新增实例的 ID，请先修复实体「${unavailableEntities[0].name}」的配置。`)
+      }
+    }
     for (const instance of command.instances) {
       const previous = old.instances.find((item) => item.instanceId === instance.instanceId)
       if (previous && this.dependencies.registry.memoryConfig(instance) && instance.config.scope !== previous.config.scope) throw new Error('不能改变既有记忆本的作用域，请添加新的记忆本')
       if (previous && previous.moduleId !== instance.moduleId) throw new Error('不能改变既有实例的模块类型')
-      if (this.store.entities().some((entity) => entity.id !== old.id && entity.instances.some((item) => item.instanceId === instance.instanceId))) throw new Error('实例 ID 属于其他实体')
     }
     const removed = old.instances.filter((item) => !command.instances.some((next) => next.instanceId === item.instanceId)).map((item) => item.instanceId)
     const affected = this.store.sessions().filter((session) => session.entityId === old.id)

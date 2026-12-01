@@ -52,9 +52,11 @@ export async function storageUsage(paths: StoragePaths, db: Database.Database, c
     if (id) imageLabels.set(id.toLowerCase(), [...imageLabels.get(id.toLowerCase()) ?? [], label])
   }
   reference(global.appearance?.background, '应用背景')
+  let incompleteImageReferences = false
   for (const { id } of db.prepare('SELECT id FROM entity_refs').all() as { id: string }[]) {
-    const entity = configs.entity(id)
+    const entity = configs.readEntity(id)
     names.set(id, entity.name)
+    if ('issue' in entity) { incompleteImageReferences = true; continue }
     for (const asset of entity.imageLibrary ?? []) reference(asset.id, `${entity.name} · ${asset.name}`)
     for (const [key, label] of [['avatar', '头像'], ['cover', '封面'], ['portrait', '立绘'], ['background', '背景']] as const) reference(entity.appearance?.[key], `${entity.name} · ${label}`)
   }
@@ -72,7 +74,7 @@ export async function storageUsage(paths: StoragePaths, db: Database.Database, c
   const images = resolve(paths.data, 'assets', 'images')
   for (const [path, size] of files) if (dirname(path) === images && path.endsWith('.png')) {
     const id = basename(path, '.png')
-    add('images', imageLabels.get(id)?.join('、') ?? `未引用 · ${id}`, size, 'data'); files.delete(path)
+    add('images', imageLabels.get(id)?.join('、') ?? `${incompleteImageReferences ? '引用未核实' : '未引用'} · ${id}`, size, 'data'); files.delete(path)
   }
   let globalBytes = take(join(paths.config, 'global/config.json'))
   for (const [label, value] of [['世界书', global.worldBooks], ['用户人设', global.personas]] as const) {

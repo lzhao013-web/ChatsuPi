@@ -14,7 +14,9 @@ try {
     db.transaction(() => {
       db.prepare("UPDATE sessions SET context_json = json_set(context_json, '$.disabledTools', json(?)) WHERE id = ?").run(JSON.stringify(disabled), id)
       db.prepare("DELETE FROM configuration_initializations WHERE name = 'tool-preferences'").run()
-      db.exec('DROP TABLE memory_entries; DROP TABLE memory_books; ALTER TABLE request_snapshots DROP COLUMN sources_json')
+      db.exec(`DROP TABLE status_turns; DROP TABLE speech_clips; DROP TABLE speech_references; DROP TABLE illustrations;
+        DROP TABLE memory_entries; DROP TABLE memory_books; ALTER TABLE request_snapshots DROP COLUMN sources_json;
+        DELETE FROM configuration_initializations WHERE name IN ('voice-library-v1', 'status-panel-library-v1')`)
       db.pragma('user_version = 11')
     })()
   } else {

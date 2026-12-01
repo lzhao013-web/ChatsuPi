@@ -35,9 +35,9 @@ export async function openStorage(paths: StoragePaths, initial: ModelSettings) {
       }
     }
     const configs = new ConfigFiles(paths.config, db, migrateContextText)
-    migrateConfiguration(db, configs, initial)
+    const { voiceLibraryComplete } = migrateConfiguration(db, configs, initial)
     const credentials = new Credentials(vault)
     credentials.importLegacy(db, configs.global().connections)
-    return { db, configs, credentials, close: () => { db.close(); vault.close() } }
+    return { db, configs, credentials, voiceLibraryComplete, close: () => { db.close(); vault.close() } }
   } catch (error) { db.close(); vault.close(); throw error }
 }

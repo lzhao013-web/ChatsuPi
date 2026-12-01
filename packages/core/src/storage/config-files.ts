@@ -3,7 +3,7 @@ import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, re
 import { dirname, join } from 'node:path'
 import type Database from 'better-sqlite3'
 import { z } from 'zod'
-import { instanceSchema, type Entity, type ModuleInstance } from '../contracts/chat'
+import { instanceSchema, type Entity, type ModuleInstance, type UnavailableEntity } from '../contracts/chat'
 import { imageLibrarySchema } from '../contracts/illustration'
 import { entityAppearanceSchema } from '../contracts/appearance'
 import { globalConfigurationSchema, replyDisplayModeSchema, type GlobalConfiguration } from '../contracts/configuration'
@@ -22,12 +22,33 @@ export class ConfigFiles {
   private text(key: string): string | null { const file = this.file(key); return existsSync(file) ? readFileSync(file, 'utf8') : null }
   global(): GlobalConfiguration { const text = this.text('global/config.json'); if (text === null) throw new Error('全局配置不存在'); return globalConfigurationSchema.parse(JSON.parse(text)) }
   hasGlobal(): boolean { return this.text('global/config.json') !== null }
-  entity(id: string): Entity {
-    const text = this.text(`entities/${id}.json`)
-    if (text === null) throw new Error('实体配置不存在')
-    const entity = entitySchema.parse(JSON.parse(text))
-    if (entity.id !== id) throw new Error('实体配置文件身份不匹配')
+  readEntity(id: string): Entity | UnavailableEntity {
+    const file = this.file(`entities/${id}.json`)
+    const unavailable = (issue: string, name?: string): UnavailableEntity => ({ id, name: name || `实体 ${id.slice(0, 8)}`, issue })
+    let raw: unknown
+    try { raw = JSON.parse(readFileSync(file, 'utf8')) }
+    catch (error) {
+      if (error instanceof SyntaxError) return unavailable('配置文件不是有效的 JSON。')
+      const code = (error as NodeJS.ErrnoException).code
+      if (code === 'ENOENT') return unavailable('找不到实体配置文件。')
+      if (code === 'EACCES' || code === 'EPERM' || code === 'EISDIR') return unavailable(`无法读取实体配置文件（${code}）。`)
+      throw error
+    }
+    const parsed = entitySchema.safeParse(raw)
+    if (!parsed.success) {
+      const name = entitySchema.shape.name.safeParse(raw && typeof raw === 'object' && 'name' in raw ? raw.name : undefined).data
+      const paths = parsed.error.issues.map(({ path }) => path.join('.'))
+      const where = paths.slice(0, 4).filter(Boolean).join('、')
+      return unavailable(where ? `字段缺失或格式不正确：${where}${paths.length > 4 ? ` 等 ${paths.length} 处` : ''}。` : '实体配置格式不正确。', name)
+    }
+    const entity = parsed.data
+    if (entity.id !== id) return unavailable('配置中的实体 ID 与文件名不一致。', entity.name)
     return { ...entity, instances: entity.instances.map(this.migrateModule) }
+  }
+  entity(id: string): Entity {
+    const item = this.readEntity(id)
+    if ('issue' in item) throw new Error(`实体「${item.name}」配置异常：${item.issue}（entities/${id}.json）`)
+    return item
   }
   queue(key: string, value: unknown | null): void {
     if (!this.db.inTransaction) throw new Error('配置发布必须与业务变更一起提交')

@@ -2,6 +2,7 @@ import { _electron as electron, expect, test, type ElectronApplication, type Pag
 import { createServer } from 'node:http'
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
+import { DatabaseSync } from 'node:sqlite'
 import { join, resolve } from 'node:path'
 import { createRequire } from 'node:module'
 import { spawnSync } from 'node:child_process'
@@ -81,6 +82,94 @@ test('配置文件、会话数据、凭据和 Electron 状态分目录，数据�
   expect(global).toEqual(state.global); expect(entity.instances.find((item: { moduleId: string }) => item.moduleId === 'user-persona').config).toEqual({ relationship: '与 {{char}} 一起旅行。' })
   expect(await readdir(join(profile, 'data', 'credentials'))).toContain('vault.sqlite')
   expect(await app.evaluate(({ app }) => app.getPath('sessionData'))).toBe(join(profile, 'state', 'electron'))
+})
+test('实体配置损坏只阻止打开所属会话，修复后恢复原消息与历史请求', async () => {
+  const broken = await create()
+  await generate(broken.id)
+  const before = await load(broken.id)
+  const healthy = await command({ type: 'entity.start', name: '健康实体', preset: null, modelProfileId: before.global.defaultModelProfileId, userPersonaId: null })
+  if (healthy.kind !== 'session') throw new Error('没有创建测试会话')
+  const file = join(profile, 'config', 'entities', `${broken.entityId}.json`)
+  await app.close()
+  const original = await readFile(file, 'utf8')
+  const raw = JSON.parse(original)
+  raw.instances[0] = { moduleId: raw.instances[0].moduleId, config: raw.instances[0].config }
+  const damaged = JSON.stringify(raw)
+  await writeFile(file, damaged)
+  await launch()
+  const blocked = await load(broken.id)
+  expect(blocked.session).toBeNull()
+  expect(blocked.unavailableSessionEntityId).toBe(broken.entityId)
+  expect(blocked.unavailableEntities).toEqual([expect.objectContaining({ id: broken.entityId, name: '分层实体', issue: expect.stringContaining('instances.0.instanceId') })])
+  expect(blocked.sessions).toEqual(expect.arrayContaining([expect.objectContaining({ id: broken.id, entityId: broken.entityId })]))
+  await expect(command({ type: 'session.create', entityId: broken.entityId })).rejects.toThrow('配置异常')
+  const nav = page.getByRole('navigation', { name: '实体和会话' })
+  const badRow = nav.getByRole('button', { name: /分层实体.*配置异常/ })
+  await badRow.focus(); await badRow.press('Enter')
+  const detail = page.getByRole('region', { name: '实体配置异常' })
+  await expect(detail.getByText(`entities/${broken.entityId}.json`)).toBeVisible()
+  await expect(detail.getByText(/instances\.0\.instanceId/)).toBeVisible()
+  await expect(page.getByLabel('输入消息')).toHaveCount(0)
+  await captureWindow(app, test.info().outputPath('unavailable-entity.png'))
+  await nav.getByRole('button', { name: '健康实体', exact: true }).click()
+  await page.getByLabel('输入消息').fill('继续当前对话')
+  await page.getByRole('button', { name: '发送', exact: true }).click()
+  await expect(page.getByTestId('chat-message').filter({ hasText: '分层回复' })).toBeVisible()
+  expect((await page.evaluate(() => window.chatsupiChat.storageUsage())).groups.find((g) => g.id === 'sessions')?.items).toContainEqual(expect.objectContaining({ label: '分层实体 · 分层会话' }))
+  expect(await readFile(file, 'utf8')).toBe(damaged)
+  await app.close()
+  await writeFile(file, original)
+  await launch()
+  const recovered = await load(broken.id)
+  expect(recovered.unavailableEntities).toEqual([])
+  expect(recovered.session).toEqual(before.session)
+  expect(recovered.runs).toEqual(before.runs)
+  await openSession(page, '分层会话')
+  await expect(page.getByTestId('chat-message').filter({ hasText: '分层回复' })).toBeVisible()
+})
+test('配置缺失或不是 JSON 时仍可启动，恢复后继续迁移并保留参考音频', async () => {
+  const missing = await create(), malformed = await create()
+  const directory = join(profile, 'config', 'entities')
+  const missingFile = join(directory, `${missing.entityId}.json`), malformedFile = join(directory, `${malformed.entityId}.json`)
+  await app.close()
+  const original = await readFile(malformedFile, 'utf8')
+  const entity = JSON.parse(await readFile(missingFile, 'utf8')) as ChatState['entities'][number]
+  const reference = { id: randomUUID(), name: '旧参考音频' }, instanceId = randomUUID()
+  entity.instances.push({ instanceId, moduleId: 'character-speech', name: '旧音色', enabled: false, configVersion: 1, config: { reference, transcript: '参考台词' } })
+  await rm(missingFile); await writeFile(malformedFile, '{')
+  const filename = join(profile, 'data', 'conversations.sqlite')
+  const db = new DatabaseSync(filename)
+  const migrations = "('voice-library-v1', 'status-panel-library-v1', 'tool-preferences')"
+  try {
+    db.exec(`DELETE FROM configuration_initializations WHERE name IN ${migrations}`)
+    db.prepare("UPDATE sessions SET context_json=json_set(context_json, '$.disabledTools', json(?)) WHERE id=?").run('["unknown-legacy-key"]', missing.id)
+    db.prepare('INSERT INTO speech_references(id, wav) VALUES (?, ?)').run(reference.id, Buffer.from('saved-audio'))
+  } finally { db.close() }
+  await launch()
+  const blocked = await load()
+  expect(blocked.entities).toEqual([])
+  expect(blocked.unavailableEntities.map((item) => item.issue)).toEqual(['找不到实体配置文件。', '配置文件不是有效的 JSON。'])
+  await expect(page.getByRole('button', { name: /配置异常/ })).toHaveCount(2)
+  await expect(page.getByRole('button', { name: '创建第一个实体' })).toHaveCount(0)
+  await app.close()
+  const pending = new DatabaseSync(filename, { readOnly: true })
+  try {
+    expect(pending.prepare(`SELECT name FROM configuration_initializations WHERE name IN ${migrations}`).all()).toEqual([])
+    expect(pending.prepare('SELECT id FROM speech_references WHERE id=?').get(reference.id)).toEqual({ id: reference.id })
+  } finally { pending.close() }
+  expect(await readFile(malformedFile, 'utf8')).toBe('{')
+  await writeFile(missingFile, JSON.stringify(entity)); await writeFile(malformedFile, original)
+  await launch()
+  const recovered = await load(missing.id)
+  const voice = recovered.global.voiceLibrary?.find((v) => v.reference?.id === reference.id)
+  expect(voice?.transcript).toBe('参考台词')
+  expect(recovered.entities.find((item) => item.id === missing.entityId)?.instances.find((item) => item.instanceId === instanceId)?.config).toMatchObject({ voiceId: voice!.id })
+  expect(recovered.session?.context.disabledTools).toContain('unknown-legacy-key')
+  const completed = new DatabaseSync(filename, { readOnly: true })
+  try {
+    expect(completed.prepare(`SELECT name FROM configuration_initializations WHERE name IN ${migrations}`).all()).toHaveLength(3)
+    expect(completed.prepare('SELECT id FROM speech_references WHERE id=?').get(reference.id)).toEqual({ id: reference.id })
+  } finally { completed.close() }
 })
 test('同一实体的会话选择不同模型与人设，修改全局资源不重写旧开场白和快照', async () => {
   const { id: a, entityId } = await create()

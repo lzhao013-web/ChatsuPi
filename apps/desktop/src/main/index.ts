@@ -207,7 +207,7 @@ async function bootstrap(): Promise<void> {
   }, c => credentials.mediaKey('speech', mediaCredentialScope(c.provider, c.baseUrl)))
   protocol.handle('chatsupi-audio', (request) => speech.response(request))
   const chat = new ChatService(store.db, chatOptions)
-  speechStore.pruneReferences(new Set((store.configs.global().voiceLibrary ?? []).flatMap(({ reference }) => reference ? [reference.id] : [])))
+  if (store.voiceLibraryComplete) speechStore.pruneReferences(new Set((store.configs.global().voiceLibrary ?? []).flatMap(({ reference }) => reference ? [reference.id] : [])))
   const service = probeStore ? new ProbeService(probeStore, (event) => {
     if (!window.webContents.isDestroyed()) window.webContents.send(channels.event, event)
   }, onFatal, credentials) : null

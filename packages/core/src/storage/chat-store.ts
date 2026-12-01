@@ -1,5 +1,5 @@
 import type Database from 'better-sqlite3'
-import type { Entity, RequestSnapshot, RequestSource, RunOperation, RunRecord, RunSummary, RunPage, Session, SessionSummary } from '../contracts/chat'
+import type { Entity, UnavailableEntity, RequestSnapshot, RequestSource, RunOperation, RunRecord, RunSummary, RunPage, Session, SessionSummary } from '../contracts/chat'
 import { normalizeSessionSettings } from '../contracts/configuration'
 import type { ConfigFiles } from './config-files'
 
@@ -18,7 +18,17 @@ export class ChatStore {
     if (outer) this.configs.flush()
     return result
   }
-  entities(): Entity[] { return (this.db.prepare('SELECT id FROM entity_refs ORDER BY pinned_at IS NULL, pinned_at DESC, rowid').all() as { id: string }[]).map(({ id }) => this.configs.entity(id)) }
+  private entityIds() { return this.db.prepare('SELECT id FROM entity_refs ORDER BY pinned_at IS NULL, pinned_at DESC, rowid').all() as { id: string }[] }
+  entities(): Entity[] { return this.entityIds().map(({ id }) => this.configs.entity(id)) }
+  entityCatalog() {
+    const entities: Entity[] = [], unavailableEntities: (UnavailableEntity & { index: number })[] = []
+    for (const [index, { id }] of this.entityIds().entries()) {
+      const item = this.configs.readEntity(id)
+      if ('issue' in item) unavailableEntities.push({ ...item, index })
+      else entities.push(item)
+    }
+    return { entities, unavailableEntities }
+  }
   pinnedEntityIds(): string[] { return (this.db.prepare('SELECT id FROM entity_refs WHERE pinned_at IS NOT NULL ORDER BY pinned_at DESC, rowid').all() as { id: string }[]).map(({ id }) => id) }
   entity(id: string): Entity { return this.configs.entity(id) }
   insertEntity(entity: Entity): void {

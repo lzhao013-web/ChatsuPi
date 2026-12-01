@@ -279,7 +279,7 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
   </div>}>
     <p className="settings-description">待删除的模型正在被 {modelRemoval.sessions.length} 个会话使用。保存后，这些会话的下一次请求将使用你选择的模型。当前运行和历史记录不变。</p>
     <ul className="max-h-36 overflow-y-auto py-2 text-sm" aria-label="受影响的会话">
-      {modelRemoval.sessions.map((session) => <li key={session.id}>{state.entities.find((entity) => entity.id === session.entityId)?.name} · {session.title}</li>)}
+      {modelRemoval.sessions.map((session) => <li key={session.id}>{(state.entities.find((entity) => entity.id === session.entityId) ?? state.unavailableEntities.find((entity) => entity.id === session.entityId))?.name} · {session.title}</li>)}
     </ul>
     <label>替代模型<select value={replacementModelId} onChange={(event) => setReplacementModelId(event.target.value)}>
       <option value="" disabled>请选择替代模型</option><ModelOptions config={config} />

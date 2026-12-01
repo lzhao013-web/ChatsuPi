@@ -13,7 +13,9 @@ export class DrawingService {
   private jobs = new Map<string, AbortController>()
   constructor(private store: IllustrationStore, private assets: ImageAssets, private credentials: Credentials, private drawingTimeout: () => number | undefined) {}
   async manual<T>(target: ImageTarget, chat: ChatService, work: (preset: ImagePreset, owner: Owner, signal: AbortSignal) => Promise<T>) {
-    const state = await chat.load(target.sessionId), session = state.session!, entity = state.entities.find(e => e.id === session.entityId)!
+    const state = await chat.load(target.sessionId), session = state.session
+    if (!session) throw new Error('当前会话的实体配置无法读取，请先修复配置文件。')
+    const entity = state.entities.find(e => e.id === session.entityId)!
     const instance = entity.instances.find(i => i.instanceId === target.instanceId && i.moduleId === 'illustration')
     if (!instance || !session.context.includedInstances.includes(instance.instanceId) || !(session.context.instanceStates[instance.instanceId] ?? instance.enabled)) throw new Error('此会话未启用该生图模块')
     const message = session.messages.find(m => m.id === target.messageId)
