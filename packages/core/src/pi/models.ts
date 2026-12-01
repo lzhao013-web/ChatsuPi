@@ -7,6 +7,7 @@ import { streamSimple as streamCompatible } from '@earendil-works/pi-ai/api/open
 import type { Model } from '@earendil-works/pi-ai'
 import { googleGeminiEndpoint, googleGeminiModelId, chatTemplateThinkingParams, isThinkingControlForProvider, presetChatTemplateThinking, vertexEndpoint, type ModelSettings, type ThinkingLevel } from '../contracts/model'
 import type { ExecuteInput } from './execute'
+import { withNonStreaming } from './non-streaming'
 import { chatGptEndpoint, chatGptModel, googleGeminiModel, googleVertexModel, opencodeGo, opencodeGoModel, resolveThinkingCatalog, type ResolvedThinking } from './model-catalog'
 export { modelOutputLimits, resolveAutomaticThinkingCapability, resolveContextWindow, resolveThinkingCapability } from './model-catalog'
 
@@ -73,7 +74,15 @@ function vertexAdcThinking(modelId: string, level: ThinkingLevel | undefined): G
   return { enabled: true, level: levels[level] }
 }
 
-export function resolveChatModel(settings: ModelSettings): Pick<ExecuteInput, 'model' | 'streamFn'> & { reasoning?: Exclude<ThinkingLevel, 'off'> } {
+type ResolvedModel = Pick<ExecuteInput, 'model' | 'streamFn'> & { reasoning?: Exclude<ThinkingLevel, 'off'> }
+
+export function resolveChatModel(settings: ModelSettings): ResolvedModel {
+  const resolved = resolveChatTransport(settings)
+  if (settings.requestMode !== 'non-streaming') return resolved
+  return { ...resolved, streamFn: withNonStreaming(resolved.model.api, resolved.streamFn) }
+}
+
+function resolveChatTransport(settings: ModelSettings): ResolvedModel {
   const { provider, capabilities, maxTokens, temperature, thinkingLevel } = settings
   const known = provider.kind === 'anthropic' ? anthropic.find(({ id }) => id === provider.modelId) : undefined
   const gemini = provider.kind === 'google-gemini' ? googleGeminiModel(provider.modelId) : undefined

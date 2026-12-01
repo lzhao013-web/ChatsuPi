@@ -29,7 +29,7 @@ it('订阅连接使用官方 Responses 目录，只接受服务端默认输出�
   expect(() => resolveChatModel({ ...unknown, thinkingLevel: 'high' })).toThrow('不支持思考控制')
 })
 
-it('订阅 Responses 工具循环复用会话缓存键，保留工具结果和缓存用量上报', async () => {
+it.each(['streaming', 'non-streaming'] as const)('订阅 Responses（%s）工具循环复用会话缓存键并保留用量', async (requestMode) => {
   const sessionId = '30000000-0000-4000-8000-000000000002'
   const execute = vi.fn(async () => ({ content: [{ type: 'text' as const, text: '无副作用的结果' }], details: {} }))
   const beforeToolCall = vi.fn(async () => undefined)
@@ -48,13 +48,15 @@ it('订阅 Responses 工具循环复用会话缓存键，保留工具结果和�
     const item = ++round === 1 ? call : message
     const event = (type: string, data: object) => `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`
     const usage = { input_tokens: 12, output_tokens: 3, total_tokens: 15, input_tokens_details: { cached_tokens: 0 }, output_tokens_details: { reasoning_tokens: 0 } }
+    const response = { id: `resp_${round}`, status: 'completed', output: [item], usage }
+    if (requestMode === 'non-streaming') return Response.json(response)
     return new Response(event('response.created', { response: { id: `resp_${round}` } })
       + event('response.output_item.added', { output_index: 0, item })
       + event('response.output_item.done', { output_index: 0, item })
-      + event('response.completed', { response: { id: `resp_${round}`, status: 'completed', output: [item], usage } }),
+      + event('response.completed', { response }),
     { headers: { 'content-type': 'text/event-stream' } })
   })
-  const result = await executeOnce({ ...resolveChatModel(settings), messages: inputMessages(), signal: new AbortController().signal, onText: () => {},
+  const result = await executeOnce({ ...resolveChatModel({ ...settings, requestMode }), messages: inputMessages(), signal: new AbortController().signal, onText: () => {},
     promptCacheSessionId: sessionId, beforeToolCall, tools: [{ name: 'lookup', label: '查询', description: '查值', parameters: { type: 'object', properties: {} }, execute }],
     options: { apiKey: 'synthetic-chatgpt-token', fetch: fetcher, onPayload: (payload) => { payloads.push(JSON.parse(requestFields(payload))) },
       onProviderStreamEvent: (chunk, model) => {
@@ -67,7 +69,7 @@ it('订阅 Responses 工具循环复用会话缓存键，保留工具结果和�
   expect(execute).toHaveBeenCalledTimes(1)
   expect(reports).toEqual([true, true])
   expect(payloads).toHaveLength(2)
-  expect(payloads[0]).toMatchObject({ store: false, stream: true, prompt_cache_key: sessionId, tools: [{ type: 'function', name: 'lookup' }] })
+  expect(payloads[0]).toMatchObject({ store: false, stream: requestMode === 'streaming', prompt_cache_key: sessionId, tools: [{ type: 'function', name: 'lookup' }] })
   expect(payloads[0]).not.toHaveProperty('max_output_tokens')
   expect(payloads[0]).not.toHaveProperty('temperature')
   expect(payloads[0]).not.toHaveProperty('reasoning')

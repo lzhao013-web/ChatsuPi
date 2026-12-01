@@ -1,5 +1,5 @@
 import type { AssistantMessage, ToolCall, Tool } from '@earendil-works/pi-ai'
-import type { StreamFn } from '@earendil-works/pi-agent-core'
+import type { ModelStreamFn } from './non-streaming'
 import { AssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-stream'
 import type { OutputCarrierResponse } from '../contracts/tools'
 
@@ -27,7 +27,7 @@ function restore(message: AssistantMessage, name: string, final: boolean): Assis
 }
 
 /** 在 pi 的供应商流与工具循环之间还原正文。只识别本次声明的唯一名称。 */
-export function withOutputCarrier(streamFn: StreamFn, tool: Tool, onResponse?: (response: OutputCarrierResponse) => void): StreamFn {
+export function withOutputCarrier(streamFn: ModelStreamFn, tool: Tool, onResponse?: (response: OutputCarrierResponse) => void): ModelStreamFn {
   return (model, context, options) => {
     const messages = structuredClone(context.messages)
     const declaration = { name: tool.name, description: tool.description, parameters: tool.parameters }

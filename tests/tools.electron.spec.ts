@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { spawnSync } from 'node:child_process'
 import type { ChatCommand, ChatState, Entity } from '@chatsupi/core/chat-contracts'
+import type { ModelSettings } from '@chatsupi/core/model'
 import { configureModel } from './fixtures/global-config'
 import { captureWindow } from './fixtures/capture-window'
 import { openSession } from './fixtures/session-navigation'
@@ -19,6 +20,7 @@ let requests: { tools?: unknown[]; messages: { role: string; content: unknown }[
 const fileArgs = (name: string): object => name === 'search_files' ? { path: '.', query: 'TOKEN_E2E_42' } : { path: name === 'list_directory' ? '.' : 'note.txt' }
 let toolArgs: (name: string) => object
 let toolThinking: string
+let holdAfterTool: boolean, releaseModelResponse: (() => void) | undefined
 const packet = (delta: object, finish: string | null) => `data: ${JSON.stringify({ id: 'tools', object: 'chat.completion.chunk', created: 1, model: 'test-model', choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`
 async function launch() {
   const env: Record<string, string> = { ...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined)), CHATSUPI_USER_DATA: profile, CHATSUPI_TEST_BACKGROUND: '1' }; delete env.ELECTRON_RUN_AS_NODE; delete env.CHATSUPI_ENABLE_PROBE
@@ -37,8 +39,8 @@ async function edit(id: string, input: Record<string, unknown>) {
   const version = (await load(id)).session!.version
   return page.evaluate((input) => window.chatsupiChat.command(input as ChatCommand), { ...input, sessionId: id, version })
 }
-async function setup(presetId = 'assistant') {
-  await configureModel(page, { provider: { kind: 'openai-compatible', baseUrl: endpoint, modelId: 'test-model', authMode: 'none' }, maxTokens: 256, temperature: null })
+async function setup(presetId = 'assistant', requestMode?: ModelSettings['requestMode']) {
+  await configureModel(page, { provider: { kind: 'openai-compatible', baseUrl: endpoint, modelId: 'test-model', authMode: 'none' }, maxTokens: 256, temperature: null, requestMode })
   const created = await command({ type: 'entity.create', presetId, name: '工具验收实体' }); if (created.kind !== 'entity') throw new Error('实体创建失败')
   const entity = (await load()).entities.find((item) => item.id === created.id)!
   entity.instances.push({ instanceId: randomUUID(), moduleId: 'file-tools', name: '测试文件工具', configVersion: 2, enabled: true, config: { read: true, list: true, search: true } })
@@ -65,30 +67,40 @@ async function runWithApproval(id: string, remember = false) {
 test.beforeEach(async () => {
   profile = await mkdtemp(join(tmpdir(), 'chatsupi-tool-e2e-')); directory = join(profile, 'authorized'); await mkdir(directory)
   await writeFile(join(directory, 'note.txt'), '合成工具资料 TOKEN_E2E_42')
+  holdAfterTool = false; releaseModelResponse = undefined
   requests = []; failure = false; responsePlan = []; batchSize = 1; toolText = ''; toolThinking = ''; toolNames = ['read_file']; toolArgs = fileArgs; answerText = '已根据工具结果回答 TOKEN_E2E_42'
   server = createServer(async (request, response) => {
     const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(Buffer.from(chunk))
     const body = JSON.parse(Buffer.concat(chunks).toString()); requests.push(body)
     const hasResult = body.messages.some((message: { role: string }) => message.role === 'tool')
     const planned = responsePlan.shift()
+    if (holdAfterTool && hasResult) await new Promise<void>((release) => { releaseModelResponse = release; response.once('close', release) })
+    if (response.destroyed) return
     if (planned === 'failure' || (failure && hasResult)) { response.writeHead(503, { 'content-type': 'application/json' }); response.end('{"error":{"message":"synthetic error"}}'); return }
-    response.writeHead(200, { 'content-type': 'text/event-stream' })
+    if (body.stream !== false) response.writeHead(200, { 'content-type': 'text/event-stream' })
+    const send = (message: object, finish_reason: string) => {
+      if (body.stream === false) {
+        response.writeHead(200, { 'content-type': 'application/json' })
+        response.end(JSON.stringify({ id: 'tools', choices: [{ index: 0, message, finish_reason }] }))
+      } else response.end(packet(message, finish_reason) + 'data: [DONE]\n\n')
+    }
     if (planned === 'tool' || (planned === undefined && !hasResult && body.tools?.length)) {
       const toolCalls = Array.from({ length: batchSize }, (_, index) => {
         const name = toolNames[index % toolNames.length]
         const args = toolArgs(name)
         return { index, id: `call-${requests.length}-${index}`, type: 'function', function: { name, arguments: JSON.stringify(args) } }
       })
-      if (toolThinking) response.write(packet({ role: 'assistant', reasoning_content: toolThinking }, null))
-      response.end(packet({ role: 'assistant', ...(toolText ? { content: toolText } : {}), tool_calls: toolCalls }, 'tool_calls') + 'data: [DONE]\n\n')
+      if (toolThinking && body.stream !== false) response.write(packet({ role: 'assistant', reasoning_content: toolThinking }, null))
+      send({ role: 'assistant', ...(toolText ? { content: toolText } : {}), ...(toolThinking && body.stream === false ? { reasoning_content: toolThinking } : {}), tool_calls: toolCalls }, 'tool_calls')
     }
-    else response.end(packet({ role: 'assistant', content: answerText }, 'stop') + 'data: [DONE]\n\n')
+    else send({ role: 'assistant', content: answerText }, 'stop')
   })
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
   const address = server.address(); if (!address || typeof address === 'string') throw new Error('地址不可用')
   endpoint = `http://127.0.0.1:${address.port}/v1`; await launch()
 })
 test.afterEach(async () => {
+  releaseModelResponse?.()
   await app.close(); server.closeAllConnections(); await new Promise<void>((done) => server.close(() => done()))
   await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
 })
@@ -332,6 +344,27 @@ test('模型可在多轮工具后无正文收尾，保留全部台词且下次�
   const history = JSON.stringify(payload.messages)
   for (const line of lines.slice(0, 2)) expect(history.split(line)).toHaveLength(2)
   expect(payload.messages.filter((message: { role: string }) => message.role === 'tool')).toHaveLength(3)
+})
+
+test('非流式工具结果回填后立即显示等待模型响应，直到完整回复到达', async () => {
+  const { id } = await setup('assistant', 'non-streaming')
+  responsePlan = ['tool', 'answer']; holdAfterTool = true; toolText = '我先检查。'
+  await page.reload(); await openSession(page, '工具验收会话')
+  const result = await edit(id, { type: 'send', text: '读取 note.txt' })
+  if (result.kind !== 'run') throw new Error('运行创建失败')
+  const call = await waiting(id)
+  await command({ type: 'tool.approve', sessionId: id, runId: call.runId, callId: call.callId, allow: true, remember: false })
+  await expect.poll(() => releaseModelResponse !== undefined).toBe(true)
+  const held = await load(id)
+  expect(held.active[0]).toMatchObject({ phase: 'waiting', sequence: 2, text: '', thinking: '' })
+  expect(held.runSteps).toHaveLength(1)
+  expect(held.toolCalls[0].status).toBe('succeeded')
+  await expect(page.getByTestId('streaming-message').getByText('等待模型响应', { exact: true })).toBeVisible()
+  await expect(page.getByText(answerText, { exact: true })).toHaveCount(0)
+  releaseModelResponse?.()
+  const finished = await finish(id, result.id)
+  expect(finished.runs[0]).toMatchObject({ status: 'succeeded', text: `${toolText}\n\n${answerText}` })
+  expect(finished.runSteps.map((step) => step.sequence)).toEqual([1, 2])
 })
 
 test('同一回复的多轮与批量工具保留时间线，不跨中间说明合并', async () => {

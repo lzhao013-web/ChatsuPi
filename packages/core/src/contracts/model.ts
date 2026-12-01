@@ -129,6 +129,7 @@ export const modelSettingsSchema = z.object({
   provider: providerSchema,
   maxTokens: outputTokenLimitSchema.nullable(),
   temperature: z.number().nullable(),
+  requestMode: z.enum(['streaming', 'non-streaming']).optional(),
   thinkingLevel: thinkingLevelSchema.optional(),
   capabilities: modelCapabilitiesSchema.optional(),
 }).strict()

@@ -1,4 +1,4 @@
-import { runAgentLoop, type StreamFn, type AgentTool, type AgentEvent, type AgentEventSink, type AgentLoopConfig } from '@earendil-works/pi-agent-core'
+import { runAgentLoop, type AgentTool, type AgentEvent, type AgentEventSink, type AgentLoopConfig } from '@earendil-works/pi-agent-core'
 import type { Api, Message, Model, SimpleStreamOptions } from '@earendil-works/pi-ai'
 import type { RunBudget } from '../contracts/configuration'
 import { withCauseDetail } from '@earendil-works/pi-ai/utils/error-body'
@@ -6,12 +6,14 @@ import { sanitizeFailureDetail } from './failure-diagnostic'
 import { requestsTurnEnd } from './tool-turn'
 import { assistantDisplay } from './messages'
 import { withOutputCarrier } from './output-carrier'
+import { nonStreamingHint, type ModelStreamFn, type NonStreamingMismatch } from './non-streaming'
 import type { OutputCarrierResponse, ToolInfo } from '../contracts/tools'
 
 export interface RunLimit { kind: 'requests' | 'calls' | 'milliseconds' | 'requestMilliseconds'; used: number; maximum: number }
 export type ExecutionResult =
   | { status: 'succeeded'; text: string; stopReason: 'stop' | 'toolUse' }
-  | { status: 'failed'; text: string; error: 'provider' | 'unsupported-response' | 'execution' | 'output-limit' }
+  | { status: 'failed'; text: string; error: 'provider'; hint?: string }
+  | { status: 'failed'; text: string; error: 'unsupported-response' | 'execution' | 'output-limit' }
   | { status: 'failed'; text: string; error: 'limit'; limit: RunLimit }
   | { status: 'cancelled'; text: string }
 export interface ModelFailureDiagnostic {
@@ -23,7 +25,8 @@ export interface ModelFailureDiagnostic {
 export interface ExecuteInput {
   messages: readonly Message[]; model: Model<Api>; signal: AbortSignal
   options: Pick<SimpleStreamOptions, 'sessionId' | 'apiKey' | 'temperature' | 'maxTokens' | 'reasoning' | 'onPayload' | 'onProviderStreamEvent' | 'headers' | 'fetch'>
-  streamFn: StreamFn; onText: (text: string) => void
+  streamFn: ModelStreamFn; onText: (text: string) => void
+  onRequestStart?: () => void
   outputCarrier?: { tool: ToolInfo; onResponse: (response: OutputCarrierResponse) => void }
   budget?: RunBudget
   promptCacheSessionId?: string
@@ -79,6 +82,7 @@ export async function executeOnce(input: ExecuteInput): Promise<ExecutionResult>
   const timeout = budget.milliseconds === undefined ? undefined : setTimeout(() => stopForLimit('milliseconds', elapsed(), budget.milliseconds!), budget.milliseconds)
   const tools = input.tools ?? []
   let failure: ModelFailureDiagnostic | undefined
+  let mismatch: NonStreamingMismatch | undefined
   const streamFn = input.outputCarrier ? withOutputCarrier(input.streamFn, input.outputCarrier.tool, input.outputCarrier.onResponse) : input.streamFn
   try {
     const generated = await runAgentLoop([], { messages: structuredClone([...input.messages]), tools }, {
@@ -131,6 +135,9 @@ export async function executeOnce(input: ExecuteInput): Promise<ExecutionResult>
         const maximum = budget.requestMilliseconds
         requestTimer = setTimeout(() => stopForLimit('requestMilliseconds', Math.floor(performance.now() - requestStartedAt), maximum), maximum)
       }
+      mismatch = undefined
+      input.onRequestStart?.()
+      const requestOptions = { ...options, onNonStreamingMismatch: (issue: NonStreamingMismatch) => { mismatch = issue } }
       // 只修改本次请求的副本，避免把预算快照累积到工具循环或会话历史中。
       if (hasBudget) {
         const notice = budgetNotice(budget, requests, calls, elapsed(), input.terminalTool)
@@ -138,9 +145,9 @@ export async function executeOnce(input: ExecuteInput): Promise<ExecutionResult>
         const messages: Message[] = head?.role === 'system'
           ? [{ ...head, content: typeof head.content === 'string' ? `${head.content}\n\n${notice}` : [...head.content, { type: 'text', text: notice }] }, ...rest]
           : [{ role: 'system', content: notice, timestamp: Date.now() }, ...context.messages]
-        return streamFn(model, { ...context, messages }, options)
+        return streamFn(model, { ...context, messages }, requestOptions)
       }
-      return streamFn(model, context, options)
+      return streamFn(model, context, requestOptions)
     })
     checkTime()
     if (input.signal.aborted) return { status: 'cancelled', text }
@@ -150,7 +157,7 @@ export async function executeOnce(input: ExecuteInput): Promise<ExecutionResult>
     if (response.stopReason === 'aborted') return { status: 'cancelled', text }
     if (response.stopReason === 'error') {
       failure = { kind: 'provider', requests, detail: response.errorMessage, stopReason: response.rawStopReason }
-      return { status: 'failed', text, error: 'provider' }
+      return { status: 'failed', text, error: 'provider', ...(mismatch ? { hint: nonStreamingHint(mismatch) } : {}) }
     }
     if (response.stopReason === 'length') return { status: 'failed', text, error: 'output-limit' }
     if (endedWithTools) return { status: 'succeeded', text, stopReason: 'toolUse' }

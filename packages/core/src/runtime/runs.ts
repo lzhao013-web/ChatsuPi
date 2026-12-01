@@ -167,15 +167,19 @@ export class RunService {
         let sequence = 0, cacheReadReported = false
         let usage = { requests: 0, calls: 0, milliseconds: 0 }
         let carrierResponse: OutputCarrierResponse | undefined
+        const publishProgress = () => this.emit({ type: 'progress', sessionId: session.id, runId, text: state.text, thinking: state.thinking, phase: state.phase, sequence: state.sequence })
         const result = await executeOnce({
           ...prepared, messages, signal: controller.signal, budget: global.runBudget,
           onUsage: panel ? (used) => { usage = used } : undefined,
           ...(resolved.connection.kind === 'chatgpt-subscription' ? { promptCacheSessionId: session.id } : {}),
           tools: runTools.tools(), beforeToolCall: runTools.beforeToolCall,
           ...(compiled.outputCarrier ? { outputCarrier: { tool: compiled.outputCarrier.tool, onResponse: (response: OutputCarrierResponse) => { carrierResponse = response } } } : {}),
+          onRequestStart: () => {
+            state.sequence++; state.phase = 'waiting'; state.text = ''; state.thinking = ''
+            publishProgress()
+          },
           onEvent: async (event, requestDurationMs) => {
-            if ((event.type === 'message_start' || event.type === 'message_update' || event.type === 'message_end') && event.message.role === 'assistant') {
-              if (event.type === 'message_start') { state.sequence++; state.phase = 'waiting' }
+            if ((event.type === 'message_update' || event.type === 'message_end') && event.message.role === 'assistant') {
               Object.assign(state, assistantDisplay(event.message))
               if (event.type === 'message_update') {
                 const kind = event.assistantMessageEvent.type
@@ -184,7 +188,7 @@ export class RunService {
                 else if (kind.startsWith('toolcall_')) state.phase = 'tools'
               }
               if (event.type === 'message_end') state.phase = event.message.content.some((block) => block.type === 'toolCall') ? 'tools' : 'waiting'
-              this.emit({ type: 'progress', sessionId: session.id, runId, text: state.text, thinking: state.thinking, phase: state.phase, sequence: state.sequence })
+              publishProgress()
             }
             await runTools.event(event, requestDurationMs, cacheReadReported, event.type === 'message_end' ? carrierResponse : undefined)
             if (event.type === 'message_end') carrierResponse = undefined
@@ -260,11 +264,12 @@ export class RunService {
             toolStore.saveGroup(session.id, group)
           }
           this.store.finishRun(runId, result.status, savedRunText, result.status === 'failed' ? result.error === 'limit' ? formatRunLimit(result.limit)
-            : result.error === 'output-limit' && resolved.model.maxTokens === null ? '模型达到服务端的输出长度上限。可缩短请求内容后重试。' : failures[result.error] : null, answerId)
+            : result.error === 'output-limit' && resolved.model.maxTokens === null ? '模型达到服务端的输出长度上限。可缩短请求内容后重试。'
+            : result.error === 'provider' ? result.hint ?? failures.provider : failures[result.error] : null, answerId)
         })
         if (pendingStatus) {
           state.phase = 'settling'
-          this.emit({ type: 'progress', sessionId: session.id, runId, text: state.text, thinking: state.thinking, phase: state.phase, sequence: state.sequence })
+          publishProgress()
           this.emit({ type: 'status.changed', sessionId: session.id })
           await this.finishStatus(session.id, runId, pendingStatus.turn, prepared, controller.signal, pendingStatus.budget)
         }

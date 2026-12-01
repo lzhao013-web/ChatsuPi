@@ -45,7 +45,7 @@ export function privateTokenizerBase(connection: GlobalConnection): string | nul
 }
 export const globalModelProfileSchema = z.object({ id, name, connectionId: id, modelId: z.string().trim().min(1).max(200),
   maxTokens: modelSettingsSchema.shape.maxTokens, temperature: modelSettingsSchema.shape.temperature,
-  thinkingLevel: modelSettingsSchema.shape.thinkingLevel, capabilities: modelSettingsSchema.shape.capabilities }).strict()
+  requestMode: modelSettingsSchema.shape.requestMode, thinkingLevel: modelSettingsSchema.shape.thinkingLevel, capabilities: modelSettingsSchema.shape.capabilities }).strict()
 export type GlobalModelProfile = z.infer<typeof globalModelProfileSchema>
 export const globalUserPersonaSchema = z.object({ id, name: z.string().max(120), description: z.string() }).strict()
 export type GlobalUserPersona = z.infer<typeof globalUserPersonaSchema>
@@ -176,6 +176,7 @@ export function resolveSessionSettings(global: GlobalConfiguration, settings: Se
   return {
     model: {
       provider: connectionProvider(connection, model.modelId), maxTokens: model.maxTokens, temperature: model.temperature,
+      ...(model.requestMode === undefined ? {} : { requestMode: model.requestMode }),
       ...(thinkingLevel === undefined ? {} : { thinkingLevel }),
       ...(model.capabilities ? { capabilities: model.capabilities } : {}),
     },

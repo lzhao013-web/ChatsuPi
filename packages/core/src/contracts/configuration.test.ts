@@ -65,6 +65,15 @@ describe('全局资源与会话引用契约', () => {
     expect(resolveSessionSettings(global, settings).model.maxTokens).toBe(128)
     expect(settings).toEqual(before); expect(resolved.scope.userPersona?.id).toBe(settings.userPersonaId)
   })
+  it('请求方式按模型配置保存，旧配置不补字段且会话不能覆盖', () => {
+    const { global, settings } = fixture()
+    expect(resolveSessionSettings(global, settings).model).not.toHaveProperty('requestMode')
+    global.models[0].requestMode = 'non-streaming'
+    const saved = globalConfigurationSchema.parse(JSON.parse(JSON.stringify(global)))
+    expect(resolveSessionSettings(saved, settings).model.requestMode).toBe('non-streaming')
+    expect(sessionSettingsSchema.safeParse({ ...settings, requestMode: 'non-streaming' }).success).toBe(false)
+    expect(globalConfigurationSchema.safeParse({ ...saved, models: [{ ...saved.models[0], requestMode: 'auto' }] }).success).toBe(false)
+  })
   it('回复展示默认按顺序，显式会话选择优先于实体且不进入模型设置', () => {
     const { global, settings } = fixture()
     const inherited = sessionSettingsSchema.parse(settings)

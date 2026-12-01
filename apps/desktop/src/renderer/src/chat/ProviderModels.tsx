@@ -252,6 +252,7 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
             ...(subscription ? ['输出上限与 Temperature 由服务端决定'] : [
               `${model.maxTokens} Token`, model.temperature === null ? 'Temp 默认' : `Temp ${model.temperature}`,
             ]),
+            ...(model.requestMode === 'non-streaming' ? ['非流式'] : []),
             ...(model.thinkingLevel ? [`思考：${thinkingLevelLabel(model.thinkingLevel, thinkingMode)}`] : []),
           ].join(' · ')
           return <section className="model-profile" key={model.id} aria-label={`模型配置 ${model.name}`}>
@@ -272,6 +273,14 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
                 <label>最大输出 Token<input type="number" min={1} step={1} value={model.maxTokens ?? ''} onChange={(event) => outputs.setMaxTokens(model.id, Number(event.target.value))} /></label>
                 <label>Temperature（留空使用供应商默认）<input type="number" step="any" value={model.temperature ?? ''} onChange={(event) => updateModel(model.id, { temperature: event.target.value === '' ? null : Number(event.target.value) })} /></label>
               </div>}
+              <div>
+                <label>请求方式<select className="settings-choice" value={model.requestMode ?? 'streaming'}
+                  onChange={(event) => updateModel(model.id, { requestMode: event.target.value === 'non-streaming' ? 'non-streaming' : undefined })}>
+                  <option value="streaming">流式</option>
+                  <option value="non-streaming">非流式</option>
+                </select></label>
+                <p className="hint">非流式会等接口返回完整响应。接口不支持时不会自动切回流式。</p>
+              </div>
               {!savedModel && model.maxTokens !== null && outputs.isUnknown(model) && <label>最大输出 Token 快选<select className="settings-choice" value={outputTokenPresets.includes(model.maxTokens) ? model.maxTokens : ''} onChange={(event) => outputs.setMaxTokens(model.id, Number(event.target.value))}>
                 <option value="" disabled>自定义</option>{outputOptions}
               </select></label>}

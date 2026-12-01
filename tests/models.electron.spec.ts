@@ -11,7 +11,8 @@ import { openSession } from './fixtures/session-navigation'
 
 let app: ElectronApplication, page: Page, profile: string, endpoint: string, sessionId: string, otherSessionId: string
 let primaryId: string, alternateId: string, backupId: string, initialMaxTokens: number | null
-let server: ReturnType<typeof createServer>, requests: { path: string; model: string; max_tokens: number; headers: IncomingHttpHeaders }[]
+let server: ReturnType<typeof createServer>, requests: { path: string; model: string; max_tokens: number; stream: boolean; headers: IncomingHttpHeaders }[]
+let nonStreamingResponse: 'normal' | 'event-stream' | 'auth-error'
 let lists: { path: string; headers: IncomingHttpHeaders }[], listMode: 'ok' | 'empty' | 'denied' | 'invalid' | 'redirect', hold: boolean, release: (() => void) | undefined
 let finishReason: 'stop' | 'length'
 const load = (id: string | null = sessionId): Promise<ChatState> => page.evaluate((id) => window.chatsupiChat.load(id), id)
@@ -34,7 +35,7 @@ async function chooseSessionModel(modelProfileId: string) {
 }
 
 test.beforeEach(async () => {
-  profile = await mkdtemp(join(tmpdir(), 'chatsupi-models-')); requests = []; lists = []; listMode = 'ok'; hold = false; release = undefined; finishReason = 'stop'
+  profile = await mkdtemp(join(tmpdir(), 'chatsupi-models-')); requests = []; lists = []; listMode = 'ok'; nonStreamingResponse = 'normal'; hold = false; release = undefined; finishReason = 'stop'
   server = createServer(async (request, response) => {
     if (request.method === 'GET') {
       lists.push({ path: request.url!, headers: request.headers })
@@ -46,9 +47,20 @@ test.beforeEach(async () => {
     }
     const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(Buffer.from(chunk))
     const input = JSON.parse(Buffer.concat(chunks).toString())
-    requests.push({ path: request.url!, model: input.model, max_tokens: input.max_tokens, headers: request.headers })
+    requests.push({ path: request.url!, model: input.model, max_tokens: input.max_tokens, stream: input.stream, headers: request.headers })
     if (hold) await new Promise<void>((done) => { release = done; response.once('close', done) })
     if (response.destroyed) return
+    if (input.stream === false && nonStreamingResponse === 'auth-error') {
+      response.writeHead(401, { 'content-type': 'application/json' })
+      response.end('{"error":{"message":"synthetic auth rejection"}}')
+      return
+    }
+    if (input.stream === false && nonStreamingResponse === 'normal') {
+      response.writeHead(200, { 'content-type': 'application/json' })
+      response.end(JSON.stringify({ id: 'models', object: 'chat.completion', model: input.model,
+        choices: [{ index: 0, message: { role: 'assistant', content: `${input.model} 的回复` }, finish_reason: finishReason }] }))
+      return
+    }
     response.writeHead(200, { 'content-type': 'text/event-stream' })
     response.end(`data: ${JSON.stringify({ id: 'models', object: 'chat.completion.chunk', model: input.model, choices: [{ index: 0, delta: { role: 'assistant', content: `${input.model} 的回复` }, finish_reason: finishReason }] })}\n\ndata: [DONE]\n\n`)
   })
@@ -74,6 +86,41 @@ test.beforeEach(async () => {
 test.afterEach(async () => {
   release?.(); await app.close(); server.closeAllConnections(); await new Promise<void>((done) => server.close(() => done()))
   await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+})
+
+test('模型请求方式独立保存，非流式返回正文，接口忽略时不回退', async () => {
+  await openSettings()
+  const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
+  const primary = settings.getByRole('region', { name: '模型配置 日常模型', exact: true })
+  await primary.getByText('生成参数与模型能力', { exact: true }).click()
+  const mode = primary.getByRole('combobox', { name: '请求方式', exact: true })
+  await expect(mode).toHaveValue('streaming')
+  await mode.selectOption('non-streaming'); await expect(mode).toHaveValue('non-streaming')
+  await mode.scrollIntoViewIfNeeded()
+  await captureWindow(app, test.info().outputPath('model-request-mode.png'))
+  await settings.getByRole('button', { name: '保存全局设置', exact: true }).click()
+  await expect(settings).toHaveCount(0)
+  const generate = page.getByRole('button', { name: '生成回复', exact: true })
+  await generate.click(); await idle()
+  await expect(page.getByText('test-model 的回复', { exact: true })).toBeVisible()
+  const saved = await load()
+  expect(saved.global.models.find(({ id }) => id === primaryId)?.requestMode).toBe('non-streaming')
+  expect(JSON.parse(saved.runs[0].requests[0].payloadJson).stream).toBe(false)
+
+  nonStreamingResponse = 'auth-error'
+  await generate.click(); await idle()
+  await expect(page.getByText(/^本次尝试：失败。供应商返回错误/)).toBeVisible()
+  await expect(page.getByText(/切回「流式」/)).toHaveCount(0)
+
+  nonStreamingResponse = 'event-stream'
+  await generate.click(); await idle()
+  await expect(page.getByText(/^本次尝试：失败。接口在非流式模式下仍返回了事件流/)).toBeVisible()
+  await chooseSessionModel(alternateId)
+  await generate.click(); await idle()
+  await expect(page.getByText('test-model-b 的回复', { exact: true })).toBeVisible()
+  expect(requests.map(({ model, stream }) => [model, stream])).toEqual([
+    ['test-model', false], ['test-model', false], ['test-model', false], ['test-model-b', true],
+  ])
 })
 
 test('本地数据把生成的请求快照和步骤单列，不把聊天库总量算成会话正文', async () => {
