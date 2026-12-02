@@ -146,7 +146,7 @@ OpenCode Go 优先使用已获取的官方目录，其余目录随 `@earendil-wo
 
 ### 会话文件目录
 
-文件模块配置版本 2 只保存 read、list、search。ModuleSessionScope.workspaceDirectory 来自会话，不再从实体配置读取。
+文件模块在实体上分别配置 `read`、`list`、`search`、`create` 和 `edit`。配置版本仍为 2，旧配置缺少的两项写入能力保持关闭。升级到文件工具 3.1.0 后，已记住的读取授权需重新批准，原有会话开关保留。工作目录 `ModuleSessionScope.workspaceDirectory` 来自会话。
 
 未选择目录时明确标为未配置。目录变更须等待当前运行结束，撤销当前会话文件模块的已保存授权，不改变其他会话或 Web 工具身份。会话工具开关跟随模块实例与工具，不随目录或工具实现版本变化。保存目录不是授权执行，实际调用仍有路径检查和用户批准。
 

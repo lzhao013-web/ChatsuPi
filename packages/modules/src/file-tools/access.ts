@@ -1,5 +1,5 @@
 import { lstat, open, readdir, realpath, stat } from 'node:fs/promises'
-import { isAbsolute, parse, relative, resolve, sep } from 'node:path'
+import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path'
 import { ToolError } from '@chatsupi/core/modules'
 
 const blocked = (part: string) => /^(?:\.git|\.ssh|\.aws|\.azure|\.gnupg|\.kube|\.npmrc|\.netrc|\.git-credentials|id_rsa|id_ed25519|node_modules|credentials)$/i.test(part) || /^\.env(?:\.|$)/i.test(part) || /\.(?:pem|key|pfx|p12)$/i.test(part)
@@ -12,21 +12,41 @@ export class FileAccess {
   private async resolveRoot(): Promise<string> {
     if (!isAbsolute(this.directory) || this.directory.startsWith('\\\\') || this.directory.startsWith('//') || resolve(this.directory) === parse(resolve(this.directory)).root) throw new FileAccessError('请选择明确的绝对目录，不能授权整个磁盘')
     const root = await realpath(this.directory)
+    if (root === parse(root).root || root.startsWith('\\\\') || root.startsWith('//')) throw new FileAccessError('请选择本地工作目录，不能授权整个磁盘或网络共享')
     if (root.split(/[\\/]/).some(blocked)) throw new FileAccessError('工作目录属于受保护路径')
     if (!(await stat(root)).isDirectory()) throw new FileAccessError('工作目录不存在或不是目录')
     return root
   }
+  private relativePath(root: string, target: string): string {
+    const rel = relative(root, target)
+    if (isAbsolute(rel) || rel === '..' || rel.startsWith(`..${sep}`) || rel.split(sep).some(part => part.includes(':') || blocked(part))) throw new FileAccessError('路径不在授权范围内或属于受保护内容')
+    return rel
+  }
   async path(value: string): Promise<string> {
-    const root = await this.root(), target = resolve(root, value), rel = relative(root, target)
-    if (isAbsolute(rel) || rel === '..' || rel.startsWith(`..${sep}`) || rel.split(sep).some((part) => part.includes(':') || blocked(part))) throw new FileAccessError('路径不在授权范围内或属于受保护内容')
+    const root = await this.root(), target = resolve(root, value), rel = this.relativePath(root, target)
     let current = root
     for (const part of rel.split(sep).filter(Boolean)) {
       current = resolve(current, part)
-      if ((await lstat(current)).isSymbolicLink()) throw new FileAccessError('不读取符号链接或目录联接')
+      if ((await lstat(current)).isSymbolicLink()) throw new FileAccessError('不访问符号链接或目录联接')
     }
-    const actual = await realpath(target), actualRel = relative(root, actual)
-    if (isAbsolute(actualRel) || actualRel === '..' || actualRel.startsWith(`..${sep}`)) throw new FileAccessError('真实路径越过授权目录')
+    const actual = await realpath(target)
+    this.relativePath(root, actual)
     return actual
+  }
+  /** 新文件还没有真实路径。校验已有父目录，并单独校验目标文件名。 */
+  async writeTarget(value: string): Promise<string> {
+    if (/[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/u.test(value)) throw new FileAccessError('文件路径不能包含控制字符或换行')
+    const parts = value.split(sep === '\\' ? /[\\/]/ : '/')
+    if (isAbsolute(value) || parts.some(part => !part || part === '..' || part.includes(':') || blocked(part)) || parts.at(-1) === '.') throw new FileAccessError('请使用工作目录内的相对文件路径，不得访问受保护内容')
+    if (process.platform === 'win32' && parts.some(part => part !== '.' && (/[. ]$|[<>"|?*]/.test(part) || /^(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[1-9¹²³])(?:\.|$)/i.test(part)))) throw new FileAccessError('文件名不能使用 Windows 设备名、保留字符或尾随空格和句点')
+    let parent: string
+    try { parent = await this.path(dirname(value)) }
+    catch (error) {
+      if (error instanceof Error && 'code' in error && (error.code === 'ENOENT' || error.code === 'ENOTDIR')) throw new FileAccessError('父目录不存在或不是目录，请选择已有目录')
+      throw error
+    }
+    if (!(await stat(parent)).isDirectory()) throw new FileAccessError('父路径不是目录')
+    return join(parent, basename(value))
   }
   async *text(value: string, signal?: AbortSignal): AsyncGenerator<string> {
     signal?.throwIfAborted()

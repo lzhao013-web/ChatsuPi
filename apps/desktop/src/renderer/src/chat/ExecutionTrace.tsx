@@ -43,20 +43,34 @@ function formatAttemptMetrics(steps: RunStep[]): string | null {
   return parts.length ? parts.join(' · ') : null
 }
 
+function ChangePreview({ preview }: { preview: NonNullable<ToolCallRecord['changePreview']> }) {
+  const title = preview.kind === 'create' ? '新文件内容' : '修改差异'
+  return <figure className="file-change-preview"><figcaption>{title}</figcaption>
+    {preview.kind === 'create' && !preview.text ? <p className="hint">空文件 · 0 字节</p> :
+      <pre tabIndex={0} aria-label={title}>{preview.kind === 'create' ? preview.text : preview.text.replace(/\n$/, '').split('\n').map((line, i) =>
+        <span key={i} className={line.startsWith('+') ? 'diff-add' : line.startsWith('-') ? 'diff-remove' : line.startsWith('@@') ? 'diff-range' : undefined}>{line}{'\n'}</span>)}</pre>}
+  </figure>
+}
+
+function ToolDiagnostics({ call }: { call: ToolCallRecord }) {
+  const [raw, setRaw] = useState(false)
+  return <><h5>调用参数</h5><pre className="tool-data-surface">{JSON.stringify(call.args, null, 2)}</pre><h5>执行结果</h5><pre className="tool-data-surface">{toolResultText(call.result)}</pre>
+    <details onToggle={e => setRaw(e.currentTarget.open)}><summary>原始记录 · 只读</summary>{raw && <pre className="tool-data-surface">{JSON.stringify(call, null, 2)}</pre>}</details></>
+}
+
 export function ToolCard({ call, state, send, busy, standalone = false }: Actions & { call: ToolCallRecord; standalone?: boolean }) {
   const [remember, setRemember] = useState(false)
+  const [showParameters, setShowParameters] = useState(false)
   const [choice, setChoice] = useState<{ approval: boolean; expanded: boolean } | null>(null)
   const [edits, setEdits] = useState<Record<string,string> | null>(null)
   const active = state.active.some((run) => run.runId === call.runId)
   const needsApproval = active && call.status === 'awaiting' && !!call.scope
   const expanded = choice?.approval === needsApproval ? choice.expanded : needsApproval
   const summary = callSummary(call)
-  const sessionGrant = call.tool?.sessionGrant
+  const sessionGrant = call.tool?.sessionGrant, preview = call.changePreview
   const decide = (allow: boolean, memory: ToolApprovalMemory) => {
     send({ type: 'tool.approve', sessionId: state.session!.id, runId: call.runId, callId: call.callId, allow, remember: memory, ...(allow && edits ? { textEdits: edits } : {}) })
   }
-  const diagnostics = <><h5>调用参数</h5><pre className="tool-data-surface">{JSON.stringify(call.args, null, 2)}</pre><h5>执行结果</h5><pre className="tool-data-surface">{toolResultText(call.result)}</pre>
-    <details><summary>原始记录 · 只读</summary><pre className="tool-data-surface">{JSON.stringify(call, null, 2)}</pre></details></>
   return <article className={`tool-call tool-${call.status}`} data-testid="tool-call" data-call-id={call.callId} data-run-id={call.runId}>
     <details className="tool-disclosure" open={expanded}>
       <summary className={standalone ? 'tool-heading activity-toggle' : 'tool-heading'} aria-expanded={expanded} onClick={(event) => { event.preventDefault(); setChoice({ approval: needsApproval, expanded: !expanded }) }}><ChevronRight size={12} aria-hidden="true" /><strong>{call.tool?.label ?? call.name}</strong>
@@ -65,29 +79,31 @@ export function ToolCard({ call, state, send, busy, standalone = false }: Action
         <div className="tool-approval tool-data-surface">
           <div className="tool-approval-head">
             <ShieldAlert size={15} aria-hidden="true" />
-            <strong>需要你授权执行：{call.tool?.label ?? call.name}</strong>
+            <strong>{preview ? (preview.kind === 'create' ? '确认新建文件' : '确认修改文件') : `需要你授权执行：${call.tool?.label ?? call.name}`}</strong>
           </div>
           <div className="tool-approval-meta">
-            {summary && <p>调用目标：<code>{summary}</code></p>}
-            <p>访问范围：<code>{call.scope}</code></p>
+            {preview ? <><strong className="file-change-path">{preview.path}</strong><p className="hint">工作目录：<code>{call.scope}</code></p></> : <>
+              {summary && <p>调用目标：<code>{summary}</code></p>}
+              <p>访问范围：<code>{call.scope}</code></p></>}
           </div>
-          {sessionGrant ? <p className="hint">{sessionGrant.notice}</p> : <>
+          {preview ? <ChangePreview preview={preview} /> : sessionGrant ? <p className="hint">{sessionGrant.notice}</p> : <>
             <p className="hint">只批准此工具请求。停止不能撤销已发生的读取、传输或费用。</p>
             <label className="check-label tool-approval-remember"><input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} />记住本会话相同工具、配置与范围的授权</label>
           </>}
           {call.proposedText && <details><summary>查看或修改本次提示词</summary>{Object.entries(edits ?? call.proposedText).map(([key,value]) => <label key={key}>{key}<textarea aria-label={key} value={value} onChange={e => setEdits({ ...call.proposedText, ...edits, [key]: e.target.value })} /></label>)}</details>}
           <div className="tool-approval-actions">
-            <Button type="button" disabled={busy} onClick={() => decide(true, !sessionGrant && remember)}>允许这次调用</Button>
-            {sessionGrant && !edits && <>
+            <Button type="button" disabled={busy} onClick={() => decide(true, !preview && !sessionGrant && remember)}>{preview ? (preview.kind === 'create' ? '创建文件' : '应用本次修改') : '允许这次调用'}</Button>
+            {!preview && sessionGrant && !edits && <>
               <Button type="button" variant="secondary" disabled={busy} onClick={() => decide(true, true)}>{sessionGrant.exactLabel ?? '记住此站点'}</Button>
               <Button type="button" variant="secondary" disabled={busy} onClick={() => decide(true, 'session')}>本会话允许{sessionGrant.scope}</Button>
             </>}
             <Button type="button" variant="secondary" disabled={busy} onClick={() => decide(false, false)}>拒绝调用</Button>
           </div>
         </div>
-        <details className="tool-details"><summary>参数与结果</summary>{diagnostics}</details>
-      </> : <div className="tool-details">{diagnostics}</div>}
+        <details className="tool-details" onToggle={e => setShowParameters(e.currentTarget.open)}><summary>参数与结果</summary>{expanded && showParameters && <ToolDiagnostics call={call} />}</details>
+      </> : <div className="tool-details">{expanded && <>{preview && <ChangePreview preview={preview} />}<ToolDiagnostics call={call} /></>}</div>}
     </details>
+    {preview && call.status === 'failed' && <p className="error-box mt-2">{toolResultText(call.result)}</p>}
     {call.status === 'unknown' && <p className="warning-box mt-2">外部操作可能已经发生，请先核实，不要直接重做。</p>}
   </article>
 }

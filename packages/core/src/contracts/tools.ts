@@ -12,10 +12,12 @@ export type ToolApprovalMemory = boolean | 'session'
 export function toolPreferenceKey({ moduleId, instanceId, toolId }: Pick<ToolInfo, 'moduleId' | 'instanceId' | 'toolId'>): string {
   return JSON.stringify([moduleId, instanceId, toolId])
 }
+export interface ToolChangePreview { kind: 'create' | 'edit'; path: string; text: string }
 export interface ToolCallRecord {
   runId: string; step: number | null; callId: string; tool: ToolInfo | null; name: string; args: unknown; scope: string
   status: 'awaiting' | 'executing' | 'succeeded' | 'failed' | 'denied' | 'cancelled' | 'unknown'
   proposedText?: Record<string, string>; approvedText?: Record<string, string>
+  changePreview?: ToolChangePreview
   result: string; createdAt: string
 }
 export interface TokenUsage { input: number; output: number; cacheRead: number; cacheReadReported?: true; cacheWrite: number; totalTokens: number; reasoning?: number }

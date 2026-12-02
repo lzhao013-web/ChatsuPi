@@ -5,12 +5,20 @@ import type { z } from 'zod'
 import type { ModuleDescriptor, ModuleEditor, ModuleGlobalSettings, WorldBookBinding } from '../contracts/presets'
 import { createHash } from 'node:crypto'
 import type { AgentTool } from '@earendil-works/pi-agent-core'
-import type { ToolInfo } from '../contracts/tools'
+import type { ToolChangePreview, ToolInfo } from '../contracts/tools'
 import { emptyModuleScope, type ModuleSessionScope, type GlobalConfiguration } from '../contracts/configuration'
 
 export class ToolError extends Error {}
-export interface ToolContribution {
-  toolId: string; issue?: string; issueAction?: ToolInfo['issueAction']; scopeIdentity?: string | null; tool: AgentTool
+export interface PreparedToolChange {
+  preview: ToolChangePreview
+  /** 仅在本次提议获准后调用，不再从模型参数重建操作。 */
+  apply: (signal?: AbortSignal) => ReturnType<AgentTool['execute']>
+}
+export interface ReviewableTool extends Omit<AgentTool, 'execute'> {
+  prepareChange: (args: unknown, signal?: AbortSignal) => Promise<PreparedToolChange>
+}
+export interface ToolContribution<T extends AgentTool | ReviewableTool = AgentTool | ReviewableTool> {
+  toolId: string; issue?: string; issueAction?: ToolInfo['issueAction']; scopeIdentity?: string | null; tool: T
   approvalText?: { fields: (args: unknown) => Record<string, string>; execute: (callId: string, args: unknown, fields: Record<string, string>, signal: AbortSignal) => ReturnType<AgentTool['execute']> }
   scope: (args: unknown) => Promise<string>
   // 会话级授权范围不能与单次调用的范围重合。

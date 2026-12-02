@@ -98,6 +98,15 @@
 .tool-approval-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .tool-approval-actions > button { max-width: 100%; min-height: 32px; padding: 4px 12px; font-size: 13px; line-height: 1.5; }
 
+.file-change-path { font: 600 14px/1.5 var(--font-mono); overflow-wrap: anywhere; }
+.file-change-preview { display: grid; gap: 4px; margin: 0; min-width: 0; }
+.file-change-preview figcaption { font-size: 12px; font-weight: 600; color: var(--muted-foreground); }
+.file-change-preview pre { margin: 0; max-height: min(32vh, 20rem); padding: 6px 10px; background: var(--surface); font-size: 13px; line-height: 1.6; white-space: pre; tab-size: 4; }
+.file-change-preview pre:focus-visible { outline: 2px solid var(--primary); }
+.file-change-preview .diff-add { color: var(--success); background: var(--success-soft); }
+.file-change-preview .diff-remove { color: var(--danger); background: var(--danger-soft); }
+.file-change-preview .diff-range { color: var(--muted-foreground); }
+
 /* ── 生成记录弹窗与单次尝试头 ── */
 .records-overview { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 14px; }
 .reply-record { position: relative; padding: 13px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }

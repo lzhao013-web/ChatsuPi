@@ -199,6 +199,79 @@ test('记忆本：侧栏直接编辑、明文来源、重启和移除重装', as
   await edit(a, { type: 'module.include', instanceId: replacement.instanceId }); expect((await load(a)).memoryBooks.find((book) => book.instanceId === replacement.instanceId)!.entries).toEqual([seed])
 })
 
+test('文件写入：从只读实例开启两项能力，在聊天中逐次批准新建与修改', async () => {
+  const { id } = await setup()
+  await page.reload(); await openSession(page, '工具验收会话'); await openEntitySettings(page)
+  await page.getByRole('button', { name: '配置测试文件工具' }).click()
+  for (const name of ['新建文本文件', '修改文本文件']) {
+    const field = page.getByRole('checkbox', { name, exact: true })
+    await expect(field).not.toBeChecked(); await field.check()
+  }
+  await page.getByRole('button', { name: '保存实体', exact: true }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await runWithApproval(id, true)
+  const path = '林的旅行笔记.md', target = join(directory, path), content = '# 旅行笔记\n\n林将从南站启程。\n下一站：海边。\n'
+  const changes = [{ oldText: '南站', newText: '北站' }, { oldText: '海边', newText: '灯塔' }]
+  const pending = async (name: string, args: object, text: string) => {
+    toolNames = [name]; toolArgs = () => args; responsePlan = ['tool', 'answer']; answerText = '本次操作已处理。'
+    await page.getByLabel('输入消息').fill(text); await page.getByRole('button', { name: '发送', exact: true }).click()
+    const call = await waiting(id)
+    return { call, card: page.getByTestId('tool-call').and(page.locator(`[data-run-id="${call.runId}"][data-call-id="${call.callId}"]`)) }
+  }
+  const creation = await pending('create_file', { path, content }, '把林的旅行计划保存到新笔记。')
+  await expect(creation.card.getByLabel('新文件内容')).toHaveText(content)
+  await expect(creation.card.getByRole('checkbox')).toHaveCount(0)
+  await expect(readFile(target)).rejects.toMatchObject({ code: 'ENOENT' })
+  await expect(command({ type: 'tool.approve', sessionId: id, runId: creation.call.runId, callId: creation.call.callId, allow: true, remember: true })).rejects.toThrow('逐次批准')
+  await creation.card.getByRole('button', { name: '创建文件', exact: true }).click()
+  const created = await finish(id, creation.call.runId)
+  expect(created.toolCalls.at(-1)?.status).toBe('succeeded'); expect(await readFile(target, 'utf8')).toBe(content)
+  const proposal = await pending('edit_file', { path, edits: changes }, '把出发站改为北站，目的地改为灯塔。')
+  await expect(proposal.card.getByLabel('修改差异')).toContainText('-下一站：海边。')
+  await expect(proposal.card.getByLabel('修改差异')).toContainText('+下一站：灯塔。')
+  await proposal.card.getByRole('button', { name: '应用本次修改' }).scrollIntoViewIfNeeded()
+  await captureWindow(app, test.info().outputPath('file-edit-approval.png'))
+  holdAfterTool = true
+  await proposal.card.getByRole('button', { name: '应用本次修改' }).press('Enter')
+  await expect.poll(async () => (await load(id)).toolCalls.at(-1)?.status).toBe('succeeded')
+  await page.getByRole('button', { name: '停止生成', exact: true }).click()
+  const edited = await finish(id, proposal.call.runId); holdAfterTool = false
+  expect(edited.runs.find(run => run.id === proposal.call.runId)?.status).toBe('cancelled')
+  expect(await readFile(target, 'utf8')).toBe('# 旅行笔记\n\n林将从北站启程。\n下一站：灯塔。\n')
+  expect(edited.toolGrants).toHaveLength(1); expect(edited.toolCalls.at(-1)).toMatchObject({ status: 'succeeded', changePreview: proposal.call.changePreview })
+  const denied = await pending('edit_file', { path, edits: [{ oldText: '灯塔', newText: '森林' }] }, '再考虑一下改去森林。')
+  await denied.card.getByRole('button', { name: '拒绝调用' }).click()
+  expect((await finish(id, denied.call.runId)).toolCalls.at(-1)?.status).toBe('denied'); expect(await readFile(target, 'utf8')).toContain('下一站：灯塔。')
+})
+
+test('文件写入：预览后外部修改则保留磁盘版本，差异记录不随文件变化，也不发给模型', async () => {
+  const { id, entity: original } = await setup()
+  const entity = (await load()).entities.find(item => item.id === original.id)!
+  entity.instances.find(item => item.moduleId === 'file-tools')!.config.edit = true
+  await command({ type: 'entity.save', ...entity, confirmedRemovedIds: [], confirmedSessionIds: [] })
+  await page.reload(); await openSession(page, '工具验收会话')
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(480, 720))
+  await page.setViewportSize({ width: 480, height: 720 })
+  const target = join(directory, 'note.txt')
+  await writeFile(target, `正文旧版\n仅供本地审阅的相邻行 ${'x'.repeat(160)}\n`)
+  toolNames = ['edit_file']; toolArgs = () => ({ path: 'note.txt', edits: [{ oldText: '正文旧版', newText: '正文新版' }] })
+  responsePlan = ['tool', 'answer']; await edit(id, { type: 'send', text: '修改 note.txt 的正文。' })
+  const call = await waiting(id), card = page.getByTestId('tool-call')
+  const diff = card.getByLabel('修改差异')
+  await expect(diff).toContainText('仅供本地审阅的相邻行')
+  await card.getByRole('button', { name: '应用本次修改' }).scrollIntoViewIfNeeded()
+  expect(await diff.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await captureWindow(app, test.info().outputPath('file-edit-narrow.png'))
+  await writeFile(target, '正文旧版\n用户刚写的第二行\n')
+  await card.getByRole('button', { name: '应用本次修改' }).click()
+  const finished = await finish(id, call.runId)
+  expect(finished.toolCalls[0]).toMatchObject({ status: 'failed', changePreview: call.changePreview })
+  await expect(card.locator('.error-box')).toContainText('文件自预览后已变更')
+  expect(await readFile(target, 'utf8')).toBe('正文旧版\n用户刚写的第二行\n')
+  expect(requests).toHaveLength(2); expect(JSON.stringify(requests)).not.toMatch(/仅供本地审阅的相邻行|用户刚写的第二行/)
+})
+
 test('工具只属于助手回复，授权与完成使用同一卡片，完成后折叠且重启可恢复', async () => {
   const { id } = await setup(); toolText = '我先读取文件，再根据结果回答。'
   await page.reload(); await openSession(page, '工具验收会话')

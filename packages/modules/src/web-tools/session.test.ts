@@ -21,7 +21,9 @@ function fixture(provider: 'tavily' | 'exa' = 'tavily', key = 'synthetic-key') {
   const tool = (toolId: string, sessionId = 'session-a') => registry.forSession({ workspaceDirectory: null, userPersona: null, sessionId })
     .tools(instance).find((entry) => entry.toolId === toolId)!
   async function execute<T>(toolId: string, args: object, sessionId?: string, signal = new AbortController().signal): Promise<T> {
-    const result = await tool(toolId, sessionId).tool.execute(toolId, args, signal)
+    const entry = tool(toolId, sessionId).tool
+    if (!('execute' in entry)) throw new Error('预期为网页工具')
+    const result = await entry.execute(toolId, args, signal)
     const part = result.content[0]
     if (part.type !== 'text') throw new Error('缺少网页工具结果')
     return JSON.parse(part.text) as T

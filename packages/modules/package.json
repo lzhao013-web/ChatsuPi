@@ -11,6 +11,7 @@
     "@chatsupi/core": "workspace:*",
     "@earendil-works/pi-agent-core": "1.7.0",
     "cheerio": "1.1.2",
+    "diff": "8.0.4",
     "ipaddr.js": "2.2.0",
     "undici": "8.12.3",
     "zod": "4.6.7"

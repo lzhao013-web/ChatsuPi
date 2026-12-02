@@ -17,7 +17,9 @@ async function fixture() {
   await mkdir(root)
   const tools = fileTools.contributeTools!({ read: true, list: true, search: true }, { workspaceDirectory: root, userPersona: null })
   async function execute<T>(toolId: string, args: object, signal = new AbortController().signal): Promise<T> {
-    const result = await tools.find((entry) => entry.toolId === toolId)!.tool.execute(toolId, args, signal)
+    const { tool } = tools.find((entry) => entry.toolId === toolId)!
+    if (!('execute' in tool)) throw new Error('预期为只读工具')
+    const result = await tool.execute(toolId, args, signal)
     const part = result.content[0]
     if (part.type !== 'text') throw new Error('缺少文件工具结果')
     return JSON.parse(part.text) as T
@@ -83,6 +85,7 @@ it('选择受保护目录作为工作目录时也不能读取内容', async () =
   await mkdir(workspaceDirectory)
   await writeFile(join(workspaceDirectory, 'config'), '受保护内容')
   const [read] = fileTools.contributeTools!({ read: true, list: false, search: false }, { workspaceDirectory, userPersona: null })
+  if (!('execute' in read.tool)) throw new Error('预期为读取工具')
   await expect(read.tool.execute('read', { path: 'config' }, new AbortController().signal)).rejects.toThrow('受保护路径')
 })
 
