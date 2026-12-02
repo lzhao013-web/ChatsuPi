@@ -29,7 +29,7 @@ const failures = {
   'unsupported-response': '未收到有效的最终回答。工具执行情况请检查调用记录。',
   'output-limit': '模型达到本次输出长度上限。若接口支持，请在全局模型配置中调高「最大输出 Token」。未自动重试。',
 }
-interface Running { memory: { id: string; write: boolean }[]; state: Omit<ActiveRun, 'awaitingApproval'>; controller: AbortController; done: Promise<void>; tools: RunTools }
+interface Running { memory: { id: string; write: boolean }[]; state: Omit<ActiveRun, 'awaitingApproval' | 'hasRunGrant'>; controller: AbortController; done: Promise<void>; tools: RunTools }
 
 export class RunService {
   private readonly active = new Map<string, Running>()
@@ -45,7 +45,7 @@ export class RunService {
     private readonly onFatal: () => void,
     private readonly onReplySaved: (sessionId: string) => void,
   ) { this.status = new StatusStore(store.db) }
-  list(): ActiveRun[] { return [...this.active.values()].map(({ state, tools }) => ({ ...state, awaitingApproval: tools.awaitingApproval })) }
+  list(): ActiveRun[] { return [...this.active.values()].map(({ state, tools, controller }) => ({ ...state, awaitingApproval: tools.awaitingApproval, hasRunGrant: tools.hasRunGrant && !controller.signal.aborted })) }
   memoryOwner(id: string, writersOnly = false): string | null {
     for (const [sessionId, memory] of this.preparing) if (memory.some((book) => book.id === id && (!writersOnly || book.write))) return sessionId
     for (const [sessionId, run] of this.active) if (run.memory.some((book) => book.id === id && (!writersOnly || book.write))) return sessionId

@@ -146,7 +146,7 @@ export interface RunRecord extends RunSummary {
   inputJson: string; requests: RequestSnapshot[]
 }
 export interface RunProgress { text: string; thinking: string; phase: 'waiting' | 'thinking' | 'output' | 'tools' | 'settling'; sequence: number }
-export interface ActiveRun extends RunOperation, RunProgress { awaitingApproval: boolean; sessionId: string; runId: string; replyId: string; userMessageId: string | null; worldBooks: WorldBookActivity[]; regexRules: RuntimeRegexRule[] }
+export interface ActiveRun extends RunOperation, RunProgress { awaitingApproval: boolean; hasRunGrant: boolean; sessionId: string; runId: string; replyId: string; userMessageId: string | null; worldBooks: WorldBookActivity[]; regexRules: RuntimeRegexRule[] }
 export interface UnavailableEntity { id: string; name: string; issue: string }
 interface ChatView {
   unavailableEntities: (UnavailableEntity & { index: number })[]
@@ -251,7 +251,7 @@ export const chatCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('status.skip'), ...sessionTarget, runId: id }).strict(),
   ...runCommands,
   z.object({ type: z.literal('stop'), sessionId: id, runId: id }).strict(),
-  z.object({ type: z.literal('tool.approve'), sessionId: id, runId: id, callId: z.string().min(1).max(256), allow: z.boolean(), textEdits: z.record(z.string().max(120), z.string().max(100_000)).optional(), remember: z.union([z.boolean(), z.literal('session')]) }).strict(),
+  z.object({ type: z.literal('tool.approve'), sessionId: id, runId: id, callId: z.string().min(1).max(256), allow: z.boolean(), textEdits: z.record(z.string().max(120), z.string().max(100_000)).optional(), remember: z.union([z.boolean(), z.enum(['session', 'run'])]) }).strict(),
   z.object({ type: z.literal('tool.state'), ...sessionTarget, key: z.string().length(64), enabled: z.boolean() }).strict(),
   z.object({ type: z.literal('tool.revoke'), sessionId: id, grant: z.object({ key: z.string().length(64), scope: z.string().min(1).max(4096) }).strict().optional() }).strict(),
   z.object({ type: z.literal('tool.group'), ...sessionTarget, groupId: id, enabled: z.boolean(), beforeMessageId: id.nullable() }).strict(),

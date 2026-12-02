@@ -119,7 +119,7 @@ export function ToolsEditor({ state, send, busy, close, openSessionSettings, ope
             <ShieldOff size={13} aria-hidden="true" />撤销会话全部授权并停止
           </Button>
         </div>
-        {state.toolGrants.length === 0 ? <p className="inspector-empty">当前会话没有记住的免确认授权。工具调用前会逐次向你确认。</p>
+        {state.toolGrants.length === 0 ? <p className="inspector-empty">当前会话没有已保存的授权。</p>
           : <ul className="tool-grant-list">
             {state.toolGrants.map((grant) => {
               const info = describeGrant(grant)

@@ -23,6 +23,8 @@ export interface ToolContribution<T extends AgentTool | ReviewableTool = AgentTo
   scope: (args: unknown) => Promise<string>
   // 会话级授权范围不能与单次调用的范围重合。
   sessionGrant?: ToolInfo['sessionGrant']
+  /** 声明后只接受单次或本轮授权，不读取或保存会话授权。 */
+  runGrant?: ToolInfo['runGrant']
 }
 export interface ResolvedTool extends ToolContribution { info: ToolInfo; targetInfo?: (args: unknown) => ToolInfo }
 import type { ModuleInstance, ModuleMode, VariableName } from '../contracts/chat'
@@ -213,6 +215,7 @@ export class ModuleRegistry {
       enabled: true, issue: item.issue ?? null,
       ...(item.issueAction ? { issueAction: item.issueAction } : {}),
       ...(item.sessionGrant ? { sessionGrant: item.sessionGrant } : {}),
+      ...(item.runGrant ? { runGrant: item.runGrant } : {}),
       key: createHash('sha256').update(JSON.stringify([instance.instanceId, instance.moduleId, definition.version, instance.configVersion, instance.config, item.toolId, ...(item.scopeIdentity === undefined ? [] : [item.scopeIdentity])])).digest('hex'),
       instanceId: instance.instanceId, moduleId: instance.moduleId, moduleVersion: definition.version, configVersion: instance.configVersion,
       toolId: item.toolId, name: item.tool.name, label: item.tool.label, description: item.tool.description, parameters: item.tool.parameters,

@@ -25,11 +25,13 @@ export class RunTools {
   private sequence = 0
   private readonly calls = new Map<string, ToolCallRecord>()
   private readonly approvals = new Map<string, Approval>()
+  private readonly runGrants = new Set<string>()
   private readonly approvedChanges = new Map<string, PreparedToolChange['apply']>()
   constructor(private readonly store: ToolStore, private readonly sessionId: string, private readonly runId: string,
     private readonly resolved: ResolvedTool[], private readonly notify: () => void,
     private readonly notifyApproval: (callId: string, pending: boolean) => void, private readonly timeoutMilliseconds?: number) {}
   get awaitingApproval(): boolean { return this.approvals.size > 0 }
+  get hasRunGrant(): boolean { return this.runGrants.size > 0 }
   private save(call: ToolCallRecord): void { this.store.saveCall(call); this.notify() }
   approve(callId: string, allow: boolean, remember: ToolApprovalMemory, edits?: Record<string,string>): void {
     const pending = this.approvals.get(callId)
@@ -42,7 +44,14 @@ export class RunTools {
       call.approvedText = edits
       this.save(call)
     }
-    if (allow && remember) {
+    if (pending.tool.runGrant) {
+      if (remember !== false && !(allow && remember === 'run')) throw new Error('此工具只允许单次或本轮授权，不能保存会话授权')
+      if (allow) {
+        if (remember === 'run') this.runGrants.add(pending.tool.key)
+        call.approvedBy = remember === 'run' ? 'run' : 'once'
+      }
+    } else if (remember === 'run') throw new Error('此工具不支持本轮授权')
+    else if (allow && remember) {
       const { key, instanceId, sessionGrant } = pending.tool
       const scope = remember === 'session' ? sessionGrant?.scope : pending.scope
       if (scope === undefined) throw new Error('此工具不支持在本会话内放行所有资源')
@@ -80,8 +89,9 @@ export class RunTools {
     signal?.throwIfAborted()
     call.args = raw
     if (item.approvalText) call.proposedText = item.approvalText.fields(args)
-    const granted = !change && this.store.grants(this.sessionId).some((grant) => grant.key === info.key &&
-      (grant.scope === call.scope || grant.scope === info.sessionGrant?.scope))
+    const granted = !change && (info.runGrant ? this.runGrants.has(info.key) : this.store.grants(this.sessionId).some((grant) => grant.key === info.key &&
+      (grant.scope === call.scope || grant.scope === info.sessionGrant?.scope)))
+    if (granted && info.runGrant) call.approvedBy = 'existing-run'
     if (!granted) {
       const allowed = await new Promise<boolean>((resolve) => {
         const abort = () => this.resolveApproval(toolCall.id, false)
@@ -158,6 +168,7 @@ export class RunTools {
     }
   }
   settle(): void {
+    this.runGrants.clear()
     this.approvedChanges.clear()
     for (const callId of this.approvals.keys()) this.resolveApproval(callId, false)
     for (const call of this.calls.values()) if (call.status === 'executing' || call.status === 'awaiting') {

@@ -272,6 +272,87 @@ test('文件写入：预览后外部修改则保留磁盘版本，差异记录�
   expect(requests).toHaveLength(2); expect(JSON.stringify(requests)).not.toMatch(/仅供本地审阅的相邻行|用户刚写的第二行/)
 })
 
+async function commandWorkspace() {
+  const { id } = await setup()
+  const state = await load(id), entity = state.entities.find(item => item.id === state.session!.entityId)!
+  const module = state.modules.find(item => item.moduleId === 'command-line')!
+  const instance = { moduleId: module.moduleId, config: module.defaultConfig, configVersion: module.configVersion, name: module.name, enabled: true, instanceId: randomUUID() }
+  await command({ type: 'entity.save', ...entity, instances: [...entity.instances, instance], confirmedRemovedIds: [], confirmedSessionIds: [] })
+  await edit(id, { type: 'module.include', instanceId: instance.instanceId })
+  await page.reload(); await openSession(page, '工具验收会话')
+  toolNames = ['run_command']
+  return { id, entity }
+}
+
+test('命令行：运行一次、按轮连续执行、独立工具仍须授权，重新生成不继承', async () => {
+  const { id } = await commandWorkspace()
+  const scripts = ['node check.cjs --types', 'node check.cjs --test "会话 目录"', 'node check.cjs --diff']
+  const audit = join(directory, 'audit.txt')
+  await writeFile(join(directory, 'check.cjs'), `const action = process.argv.slice(2).join(' ')
+    require('node:fs').appendFileSync('audit.txt', action + '\\n'); console.log('检查：' + action)
+    if (action === '--types') { console.error('缺少类型标注'); process.exitCode = 3 }`)
+  let index = 0
+  toolArgs = name => name === 'read_file' ? fileArgs(name) : { command: scripts[index++] }
+  responsePlan = ['tool', 'tool', 'tool', 'answer']; answerText = '检查完成。'
+  await page.getByLabel('输入消息').fill('先查类型错误，再运行相关测试并查看差异。'); await page.getByRole('button', { name: '发送', exact: true }).click()
+  const first = await waiting(id), card = page.getByTestId('tool-call').filter({ has: page.getByRole('button', { name: '运行一次' }) })
+  await expect(card.getByLabel('完整命令')).toHaveText(scripts[0]); await expect(card).toContainText(directory)
+  await expect(card).toContainText(process.platform === 'win32' ? 'powershell.exe' : '/bin/sh')
+  await expect(card).toContainText('当前系统用户权限'); await expect(card.getByRole('checkbox')).toHaveCount(0)
+  for (const remember of [true, 'session'] as const) await expect(command({ type: 'tool.approve', sessionId: id, runId: first.runId, callId: first.callId, allow: true, remember })).rejects.toThrow('不能保存会话授权')
+  await expect(readFile(audit)).rejects.toMatchObject({ code: 'ENOENT' })
+  await captureWindow(app, test.info().outputPath('command-approval.png'))
+  await card.getByRole('button', { name: '运行一次' }).click()
+  await expect(card.getByLabel('完整命令')).toHaveText(scripts[1]); expect(await readFile(audit, 'utf8')).toBe('--types\n')
+  toolNames = ['run_command', 'read_file']; batchSize = 2
+  await card.getByRole('button', { name: '允许本轮命令' }).press('Enter')
+  const stop = page.getByRole('button', { name: '收回授权并停止' })
+  await expect(stop).toBeVisible()
+  await expect(page.getByText('需要你授权执行：读取文本文件', { exact: true })).toBeVisible()
+  const read = await waiting(id); expect(read.name).toBe('read_file')
+  await expect(command({ type: 'tool.approve', sessionId: id, runId: first.runId, callId: read.callId, allow: true, remember: 'run' })).rejects.toThrow('此工具不支持本轮授权')
+  await page.getByRole('button', { name: '拒绝调用', exact: true }).click()
+  const done = await finish(id, first.runId)
+  expect(done.toolCalls.map(call => [call.status, call.approvedBy])).toEqual([['failed', 'once'], ['succeeded', 'run'], ['succeeded', 'existing-run'], ['denied', undefined]])
+  expect(done.toolGrants).toEqual([]); await expect(stop).toHaveCount(0)
+  expect(JSON.stringify(requests[1].messages.filter(message => message.role === 'tool'))).toContain('缺少类型标注')
+  const recorded = page.locator(`[data-run-id="${first.runId}"][data-call-id="${first.callId}"]`)
+  await expect(recorded.locator('.tool-status')).toHaveText(/^退出码 3 · \d+ ms$/)
+  expect(await readFile(audit, 'utf8')).toBe('--types\n--test 会话 目录\n--diff\n')
+  toolNames = ['run_command']; batchSize = 1; toolArgs = () => ({ command: 'node check.cjs --fresh' }); responsePlan = ['tool', 'answer']
+  await edit(id, { type: 'regenerate', messageId: done.session!.messages.at(-1)!.id })
+  await expect(card.getByLabel('完整命令')).toHaveText('node check.cjs --fresh')
+  const next = await waiting(id); await card.getByRole('button', { name: '拒绝', exact: true }).click()
+  expect((await finish(id, next.runId)).toolCalls.at(-1)?.status).toBe('denied'); expect(await readFile(audit, 'utf8')).not.toContain('--fresh')
+})
+
+test('命令行：收回本轮授权并停止进程树，重试重新询问，未选目录不提供工具', async () => {
+  const { id, entity } = await commandWorkspace()
+  const other = await command({ type: 'session.create', entityId: entity.id, title: '无工作目录' }); if (other.kind !== 'session') throw new Error('没有会话')
+  expect((await load(other.id)).tools.find(tool => tool.name === 'run_command')).toMatchObject({ issueAction: 'session-settings', issue: expect.stringContaining('选择工作目录') })
+  responsePlan = ['answer']; const noTool = await edit(other.id, { type: 'send', text: '检查可用工具' }); if (noTool.kind !== 'run') throw new Error('没有运行')
+  await finish(other.id, noTool.id); expect(JSON.stringify(requests[0].tools ?? [])).not.toContain('run_command')
+  await writeFile(join(directory, 'parent.cjs'), "require('node:child_process').spawn(process.execPath, ['worker.cjs'], { stdio: 'inherit' })")
+  await writeFile(join(directory, 'worker.cjs'), "require('node:fs').writeFileSync('worker.pid', String(process.pid)); setTimeout(() => {}, 30000)")
+  toolArgs = () => ({ command: 'node parent.cjs' }); responsePlan = ['tool']
+  await edit(id, { type: 'send', text: '运行项目任务。' }); const pending = await waiting(id)
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(480, 720)); await page.setViewportSize({ width: 480, height: 720 })
+  const allow = page.getByRole('button', { name: '允许本轮命令' }); await allow.scrollIntoViewIfNeeded()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await captureWindow(app, test.info().outputPath('command-approval-narrow.png')); await allow.click()
+  const path = join(directory, 'worker.pid')
+  await expect.poll(() => readFile(path, 'utf8').catch(() => '')).toMatch(/^\d+$/)
+  const pid = Number(await readFile(path, 'utf8'))
+  await page.getByRole('button', { name: '收回授权并停止' }).click()
+  const stopped = await finish(id, pending.runId); expect(stopped.runs[0].status).toBe('cancelled'); expect(stopped.toolCalls[0].status).toBe('unknown')
+  await expect.poll(() => { try { process.kill(pid, 0); return 'alive' } catch (error) { return (error as NodeJS.ErrnoException).code } }).toBe('ESRCH')
+  expect(stopped.toolGrants).toEqual([]); responsePlan = ['tool', 'answer']; toolArgs = () => ({ command: 'node --version' })
+  await edit(id, { type: 'retry', runId: pending.runId }); const retry = await waiting(id)
+  await expect(page.getByRole('button', { name: '收回授权并停止' })).toHaveCount(0)
+  await page.getByRole('button', { name: '拒绝', exact: true }).click()
+  expect((await finish(id, retry.runId)).toolCalls.at(-1)?.status).toBe('denied')
+})
+
 test('工具只属于助手回复，授权与完成使用同一卡片，完成后折叠且重启可恢复', async () => {
   const { id } = await setup(); toolText = '我先读取文件，再根据结果回答。'
   await page.reload(); await openSession(page, '工具验收会话')

@@ -38,7 +38,7 @@ export function SessionSettings({ state, save, close }: { state: SessionChatStat
   const selectedConnection = selectedModel ? state.global.connections.find((item) => item.id === selectedModel.connectionId) : undefined
   const missingCredential = !!selectedConnection && selectedConnection.authMode !== 'none' && !state.connectionCredentials[selectedConnection.id]
   const selectedPersona = settings.userPersonaId ? state.global.personas.find((item) => item.id === settings.userPersonaId) : undefined
-  const hasFileTools = !!entity?.instances.some((instance) => state.modules.some((module) => module.moduleId === instance.moduleId && module.usesWorkspaceDirectory))
+  const usesWorkspace = !!entity?.instances.some((instance) => state.modules.some((module) => module.moduleId === instance.moduleId && module.usesWorkspaceDirectory))
   const directoryChanged = (settings.workspaceDirectory ?? null) !== (session.settings.workspaceDirectory ?? null)
   const capability = state.modelThinking[settings.modelProfileId]
   const thinkingMode = capability?.mode ?? 'levels'
@@ -153,7 +153,7 @@ export function SessionSettings({ state, save, close }: { state: SessionChatStat
         </div>}
         <p className="hint">实体需装配并启用用户人设模块才会提供对应上下文。不选择人设时，使用 <code>{'{{user}}'}</code> 的模板需要修正或关闭。</p>
       </SettingsSection>
-      <SettingsSection title="文件工具" aria-label="会话文件目录" action={<span className="settings-tag">仅本会话</span>}>
+      <SettingsSection title="工作目录" aria-label="会话工作目录" action={<span className="settings-tag">仅本会话</span>}>
         <div className="directory-field">
           <label htmlFor={directoryId}>本会话工作目录</label>
           <div className="directory-input-row">
@@ -167,7 +167,7 @@ export function SessionSettings({ state, save, close }: { state: SessionChatStat
           </div>
         </div>
         {directoryChanged && state.toolGrants.length > 0 && <p className="warning-box">修改工作目录后保存，将撤销本会话受影响文件工具的已保存授权（当前会话共 {state.toolGrants.length} 项授权）。</p>}
-        <p className="hint">改变目录会撤销本会话文件工具的已保存授权，不影响其他会话。选择目录不等于批准访问。{!hasFileTools && ' 当前实体尚未装配文件工具，设置目录将在装配并纳入文件工具后生效。'}</p>
+        <p className="hint">文件工具在此目录内访问文件，命令行从此目录启动。选择目录不等于批准执行。{!usesWorkspace && ' 当前实体还没有使用工作目录的模块。'}</p>
       </SettingsSection>
     </fieldset>
   </Dialog>{confirmDialog}</>

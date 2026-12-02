@@ -98,6 +98,10 @@
 .tool-approval-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .tool-approval-actions > button { max-width: 100%; min-height: 32px; padding: 4px 12px; font-size: 13px; line-height: 1.5; }
 
+.command-proposal { display: grid; min-width: 0; gap: 6px; }
+.command-scope { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted-foreground); font: 12.5px/1.6 var(--font-mono); }
+.command-proposal pre { margin: 0; padding: 8px 10px; max-height: 32vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; border-inline-start: 3px solid var(--accent-border); background: var(--surface); font: 14px/1.6 var(--font-mono); }
+
 .file-change-path { font: 600 14px/1.5 var(--font-mono); overflow-wrap: anywhere; }
 .file-change-preview { display: grid; gap: 4px; margin: 0; min-width: 0; }
 .file-change-preview figcaption { font-size: 12px; font-weight: 600; color: var(--muted-foreground); }

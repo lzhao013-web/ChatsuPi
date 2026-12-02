@@ -6,8 +6,9 @@ export interface ToolInfo {
   toolId: string; name: string; label: string; description: string; parameters: object
   issueAction?: 'session-settings' | 'module-settings'
   sessionGrant?: { scope: string; notice: string; exactLabel?: string }
+  runGrant?: { label: string; notice: string }
 }
-export type ToolApprovalMemory = boolean | 'session'
+export type ToolApprovalMemory = boolean | 'session' | 'run'
 // 会话开关跟随工具实例，不使用包含版本、配置和资源范围的授权键。
 export function toolPreferenceKey({ moduleId, instanceId, toolId }: Pick<ToolInfo, 'moduleId' | 'instanceId' | 'toolId'>): string {
   return JSON.stringify([moduleId, instanceId, toolId])
@@ -18,6 +19,7 @@ export interface ToolCallRecord {
   status: 'awaiting' | 'executing' | 'succeeded' | 'failed' | 'denied' | 'cancelled' | 'unknown'
   proposedText?: Record<string, string>; approvedText?: Record<string, string>
   changePreview?: ToolChangePreview
+  approvedBy?: 'once' | 'run' | 'existing-run'
   result: string; createdAt: string
 }
 export interface TokenUsage { input: number; output: number; cacheRead: number; cacheReadReported?: true; cacheWrite: number; totalTokens: number; reasoning?: number }

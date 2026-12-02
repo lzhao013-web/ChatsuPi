@@ -747,7 +747,7 @@ export function Workspace() {
                   onChange={updateSessionModel}
                   onChangeThinking={updateSessionThinking} />
                 {active
-                  ? <Button disabled={busy} onClick={() => send({ type: 'stop', sessionId: session.id, runId: active.runId })}><Square size={12} />{live?.phase === 'settling' ? '停止结算' : '停止生成'}</Button>
+                  ? <Button disabled={busy} onClick={() => send({ type: 'stop', sessionId: session.id, runId: active.runId })}><Square size={12} />{active.hasRunGrant ? '收回授权并停止' : live?.phase === 'settling' ? '停止结算' : '停止生成'}</Button>
                   : <Button disabled={busy || statusPending || statusFailed || generationBlocked || !canSend} title={statusFailed ? '请先重试或跳过状态结算' : activeInlineEdit ? '请先保存或取消正在编辑的消息' : submitHint} aria-describedby={!canSend ? modelBlockerId : undefined} onClick={() => void submit()}>{hasDraft ? <><Send size={12} />发送</> : <><Sparkles size={12} />生成回复</>}</Button>}
               </div>
             </div>

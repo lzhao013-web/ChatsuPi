@@ -10,6 +10,7 @@ import { regexProcessing } from './regex'
 import { character } from './character'
 import { userPersona } from './user-persona'
 import { fileTools } from './file-tools'
+import { commandLine } from './command-line'
 import { webTools } from './web-tools'
 import { worldBooks } from './world-books'
 export { worldBooks, importSillyTavernWorldBook } from './world-books'
@@ -25,6 +26,7 @@ export function registerBuiltinModules(registry: ModuleRegistry, search: { readK
   registry.register(characterSpeech)
   registry.register(userPersona)
   registry.register(fileTools)
+  registry.register(commandLine)
   registry.register(webTools(search.readKey, search.hasKey))
   if (draw) registry.register(illustration(draw))
   registry.register(outputCarrier)

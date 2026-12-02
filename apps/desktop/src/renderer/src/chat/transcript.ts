@@ -36,6 +36,7 @@ export function callSummary(call: ToolCallRecord): string {
   if (typeof call.args !== 'object' || call.args === null) return ''
   const args = call.args as Record<string, unknown>
   if (call.name === 'memory') return typeof args.key === 'string' ? args.key : Array.isArray(args.keys) ? args.keys.join('、') : ''
+  if (call.name === 'run_command') return typeof args.command === 'string' ? args.command : ''
   for (const key of ['path', 'query', 'url', 'pattern']) if (typeof args[key] === 'string') return args[key]
   return ''
 }
@@ -138,12 +139,18 @@ export function replyThoughts(steps: RunStep[], live?: RunProgress): string[] {
   return thoughts
 }
 
+// 取消或中断记录可能只有纯文本，执行完成的记录使用原生工具 JSON。
+function storedToolResult(result: string): { content?: unknown; details?: { summary?: unknown } } | null {
+  try { return JSON.parse(result) } catch { return null }
+}
+export function toolResultSummary(result: string): string | undefined {
+  const summary = storedToolResult(result)?.details?.summary
+  return typeof summary === 'string' ? summary : undefined
+}
 export function toolResultText(result: string): string {
   if (!result) return '尚无结果'
-  // 旧的取消、中断记录保存的是纯文本，正常结果保存的是原生工具 JSON。
-  let value: unknown
-  try { value = JSON.parse(result) } catch { return result }
-  if (typeof value !== 'object' || value === null || !('content' in value) || !Array.isArray(value.content)) return result
+  const value = storedToolResult(result)
+  if (!Array.isArray(value?.content)) return result
   const texts = value.content.flatMap((block: unknown) => typeof block === 'object' && block !== null && 'type' in block && block.type === 'text' && 'text' in block && typeof block.text === 'string' ? [block.text] : [])
   return texts.length ? texts.join('\n') : '无文本结果，请查看原始记录'
 }
