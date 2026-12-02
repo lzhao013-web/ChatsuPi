@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { ChevronLeft, ChevronRight, History } from 'lucide-react'
-import { initialGreetings, replyVersions, type ChatCommand, type ChatMessage, type ChatState, type RunSummary } from '@chatsupi/core/chat-contracts'
+import { initialGreetings, replyVersions, type ChatCommand, type ChatMessage, type SessionChatState, type RunSummary } from '@chatsupi/core/chat-contracts'
 import { Button } from '../components/ui/button'
 import { Dialog } from '../components/ui/dialog'
 import { AttemptTrace } from './ExecutionTrace'
@@ -13,7 +13,7 @@ const dateTimeFormat = new Intl.DateTimeFormat(undefined, { year: 'numeric', mon
 const rateFormat = new Intl.NumberFormat('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 
 export function MessageFooter({ message, attempts, state, send, busy, primary, menu }: {
-  message: ChatMessage; attempts: RunSummary[]; state: ChatState; send: (command: ChatCommand) => void; busy: boolean
+  message: ChatMessage; attempts: RunSummary[]; state: SessionChatState; send: (command: ChatCommand) => void; busy: boolean
   primary: ReactNode; menu: (activate: (action: () => void) => void, records: ReactNode) => ReactNode
 }) {
   const [recordsOpen, setRecordsOpen] = useState(false)
@@ -25,11 +25,11 @@ export function MessageFooter({ message, attempts, state, send, busy, primary, m
   const paged = variants.length > 1 && index >= 0
   const greetings = initialGreetings(message)
   const greetingIndex = message.author === 'initial' ? (message.greetingIndex ?? 0) : 0
-  const isInitialUntouched = message.author === 'initial' && state.session!.messages.length === 1 && state.executions.length === 0
+  const isInitialUntouched = message.author === 'initial' && state.session.messages.length === 1 && state.executions.length === 0
   const canSwitchGreeting = !paged && greetings.length > 1 && isInitialUntouched
-  const locked = busy || state.active.some((run) => run.sessionId === state.session!.id)
-  const select = (run: RunSummary) => send({ type: 'message.version', sessionId: state.session!.id, version: state.session!.version, messageId: message.id, runId: run.id })
-  const selectGreeting = (nextIndex: number) => send({ type: 'message.greeting', sessionId: state.session!.id, version: state.session!.version, messageId: message.id, index: nextIndex })
+  const locked = busy || state.active.some((run) => run.sessionId === state.session.id)
+  const select = (run: RunSummary) => send({ type: 'message.version', sessionId: state.session.id, version: state.session.version, messageId: message.id, runId: run.id })
+  const selectGreeting = (nextIndex: number) => send({ type: 'message.greeting', sessionId: state.session.id, version: state.session.version, messageId: message.id, index: nextIndex })
   const succeededCount = attempts.filter((run) => run.status === 'succeeded').length
   const unfinishedCount = attempts.length - succeededCount
   const versions = paged ? <div className="reply-versions" role="group" aria-label="回复版本" data-testid="reply-versions">

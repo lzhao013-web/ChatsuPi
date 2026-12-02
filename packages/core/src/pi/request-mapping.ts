@@ -23,7 +23,7 @@ export function requestMapper(compiled: CompiledContext, identity: SourceIdentit
   const historicalTurns = new Map<string, ToolTurn>()
   for (const message of compiled.messages) {
     if (message.toolGroupId === undefined) continue
-    const native = message.native!
+    const native = message.native
     if (native.role === 'assistant') historicalTurns.set(message.toolGroupId, {
       id: message.toolGroupId, calls: native.content.filter((block) => block.type === 'toolCall'), results: [],
     })
