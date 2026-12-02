@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { TriangleAlert, FolderOpen, ArrowDown, ArrowUp, AudioLines, BookOpen, Check, ChevronRight, Copy, CornerDownRight, Ellipsis, Eye, EyeOff, FlaskConical, History, Layers3, Menu, PanelLeftClose, PanelLeftOpen, PanelsTopLeft, MessageSquarePlus, Pencil, Pin, Plus, RotateCcw, Search, Send, Settings, Settings2, Sparkles, Square, Trash2, UserRound, X } from 'lucide-react'
-import { initialGreetings, replyVersions, type ChatCommand, type ChatInputPreviewQuery, type RunIntent, type ContextItem, type CustomEntry, type Entity, type MessageEntry, type ModuleEntry, type ModuleInstance, type ModuleMode, type Session, type SessionSummary, type UnavailableEntity, type VariableBinding, type RunSummary } from '@chatsupi/core/chat-contracts'
+import { initialGreetings, replyVersions, type ActiveRun, type ChatCommand, type ChatInputPreviewQuery, type RunIntent, type RunProgress, type ContextItem, type CustomEntry, type Entity, type MessageEntry, type ModuleEntry, type ModuleInstance, type ModuleMode, type Session, type SessionSummary, type UnavailableEntity, type VariableBinding, type RunSummary } from '@chatsupi/core/chat-contracts'
 import { resolveReadingTypography } from '@chatsupi/core/appearance'
 import { speechConnection, activeSpeech, speechMessage, speechVersion, type SpeechTarget } from '@chatsupi/core/speech'
 import { SpeechAttachment, SpeechDialog, useReplySpeech } from './ReplySpeech'
@@ -29,7 +29,7 @@ import { VariableEditor } from './VariableEditor'
 import { ToolsEditor } from './Tools'
 import { ReplyActivity, runStatusTones } from './ExecutionTrace'
 import { RequestHistory } from './RequestHistory'
-import { GenerationStatus } from './GenerationStatus'
+import { GenerationStatus, phaseLabels, SessionRunIndicator } from './GenerationStatus'
 import { ContextUsage } from './ContextUsage'
 import { ContextPreviewDialog } from './ContextPreviewDialog'
 import { ComposerModelPicker } from './ComposerModelPicker'
@@ -52,6 +52,10 @@ import { conversationRows, runStatusNames as statusNames } from './transcript'
 type Editor = { kind: 'custom-macros'; session: Session; names: ReturnType<typeof sessionMacroNames> } | { kind: 'speech'; target: SpeechTarget } | { kind: 'illustration'; messageId: string; sessionId: string } | { kind: 'input-preview'; intent: RunIntent; fromUsage?: true } | { kind: 'create' } | { kind: 'presets' } | { kind: 'entity'; entity: Entity } | { kind: 'global'; initialPage?: SettingsPage; showModelConnection?: boolean } | { kind: 'session-settings' } | { kind: 'world-books'; sessionId: string } |
   { kind: 'message'; session: Session; messageId: string | null } | { kind: 'entry'; session: Session; entry: ModuleEntry; item: ContextItem } | { kind: 'snapshots' } | { kind: 'tools' } | { kind: 'session-title'; session: SessionSummary } |
   { kind: 'custom'; session: Session; entry: CustomEntry | null; initialMode: ModuleMode } | { kind: 'include'; session: Session; instance: ModuleInstance } | { kind: 'variable'; session: Session; binding: VariableBinding } | { kind: 'delete'; target: DeleteTarget }
+
+function currentProgress(run: ActiveRun, update?: RunProgress & { runId: string }): RunProgress {
+  return update?.runId === run.runId ? update : run
+}
 
 type Drawer = 'navigation' | 'context' | 'portrait'
 
@@ -241,7 +245,8 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
   const composerIntent = (): RunIntent => hasDraft ? { type: 'send', text: draft } : { type: 'generate' }
   const openPreview = (intent: RunIntent = composerIntent()) => setEditor({ kind: 'input-preview', intent })
   const worldBooks = session && state ? enabledWorldBookBinding(entity, state.modules, state.moduleIssues) : undefined
-  const active = state?.active.find((item) => item.sessionId === session?.id)
+  const activeBySession = useMemo(() => new Map(state?.active.map((run) => [run.sessionId, run])), [state?.active])
+  const active = session ? activeBySession.get(session.id) : undefined
   const [statusViews, setStatusViews] = useState<Partial<Record<string, StatusReplyView>>>({})
   const currentStatusView = session ? {
     view: statusViews[session.id] ?? { section: 'panel' as const, expanded: true },
@@ -258,7 +263,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
   const bookStatus = visibleBookCount === null ? nextBooks?.ok === false ? '世界书预览不可用' : '正在检查世界书'
     : `${active ? '本次生成' : '下一次预计'}有 ${visibleBookCount} 本世界书参与`
   const lockedMessage = (id: string | undefined) => !!id && ((statusPending && statusPanel?.current?.messageId === id) || active?.userMessageId === id || ((active?.result.kind === 'replace' || active?.result.kind === 'extend') && active.result.messageId === id))
-  const live = session && active && progress[session.id]?.runId === active.runId ? progress[session.id] : active
+  const live = active && currentProgress(active, progress[active.sessionId])
   const activeInlineEdit = inlineEditId && session?.messages.some((item) => item.id === inlineEditId) && !lockedMessage(inlineEditId) ? inlineEditId : null
   const generationBlocked = !!editor || !!activeInlineEdit
   useEffect(() => { setInlineEditId(null); setAtBottom(true) }, [sessionId])
@@ -348,12 +353,6 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
     }
     return grouped
   }, [state?.sessions])
-  const { activeSessionIds, activeEntityIds } = useMemo(() => {
-    const activeSessions = new Set((state?.active ?? []).map((run) => run.sessionId))
-    const activeEntities = new Set<string>()
-    for (const item of state?.sessions ?? []) if (activeSessions.has(item.id)) activeEntities.add(item.entityId)
-    return { activeSessionIds: activeSessions, activeEntityIds: activeEntities }
-  }, [state?.active, state?.sessions])
   const pinnedEntityIds = useMemo(() => new Set(state?.pinnedEntityIds ?? []), [state?.pinnedEntityIds])
   const canConnectEarly = !!session && !!(state?.hasCredential || (state?.sessionModel?.provider.kind === 'openai-compatible' && state?.sessionModel.provider.authMode === 'none'))
   const canSendEarly = canConnectEarly && !(state?.sessionThinking?.issue)
@@ -507,7 +506,7 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
         <div className="navigation-list" role="region" aria-label="实体与会话列表" tabIndex={0}>
         {visibleEntities.map((item, index) => {
           const entitySessions = sessionsByEntity.get(item.id) ?? []
-          const entityBusy = activeEntityIds.has(item.id)
+          const entityBusy = entitySessions.some((summary) => activeBySession.has(summary.id))
           const pinned = pinnedEntityIds.has(item.id)
           const nextEntity = visibleEntities[index + 1]
           const showPinDivider = pinned && !!nextEntity && !pinnedEntityIds.has(nextEntity.id)
@@ -530,19 +529,26 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
                 setEditor({ kind: 'delete', target: { kind: 'entity', entity: item, sessions: entitySessions } })
               }} />
           </div>
-          <div id={`entity-sessions-${item.id}`} className="session-list" hidden={entity?.id !== item.id}>{entitySessions.map((summary) => <div className={`session-row ${session?.id === summary.id ? 'selected' : ''}`} key={summary.id}>
-            <button className="session-link" title={summary.title} aria-current={session?.id === summary.id ? 'page' : undefined} onClick={() => { setEntityId(item.id); choose(summary.id) }}><SessionTitleLabel title={summary.title} generating={state.generatingTitles.includes(summary.id)} />{activeSessionIds.has(summary.id) && <span className="activity-dot" />}</button>
-            {state.generatingTitles.includes(summary.id) && <SessionTitleStatus />}
-            <button type="button" className="icon-button navigation-rename" aria-label={`重命名会话${summary.title}`}
-              title="重命名会话 · Ctrl＋点击重新生成标题"
-              onClick={(event) => {
-                if (event.ctrlKey) void generateTitle(summary.id)
-                else setEditor({ kind: 'session-title', session: summary })
-              }}><Pencil size={13} aria-hidden="true" /></button>
-            <button className="icon-button navigation-delete" aria-label={`删除会话${summary.title}`} disabled={busy || activeSessionIds.has(summary.id)} onClick={() => {
-              setEditor({ kind: 'delete', target: { kind: 'session', session: summary } })
-            }}><Trash2 size={13} /></button>
-          </div>)}</div>
+          <div id={`entity-sessions-${item.id}`} className="session-list" hidden={entity?.id !== item.id}>{entitySessions.map((summary) => {
+            const run = activeBySession.get(summary.id)
+            const phase = run && (run.awaitingApproval ? 'approval' : currentProgress(run, progress[summary.id]).phase)
+            return <div className={`session-row ${session?.id === summary.id ? 'selected' : ''}`} key={summary.id}>
+              <button className="session-link" title={summary.title} aria-description={phase && phaseLabels[phase]} aria-current={session?.id === summary.id ? 'page' : undefined} onClick={() => { setEntityId(item.id); choose(summary.id) }}>
+                <SessionTitleLabel title={summary.title} generating={state.generatingTitles.includes(summary.id)} />
+                {phase && <SessionRunIndicator phase={phase} />}
+              </button>
+              {state.generatingTitles.includes(summary.id) && <SessionTitleStatus />}
+              <button type="button" className="icon-button navigation-rename" aria-label={`重命名会话${summary.title}`}
+                title="重命名会话 · Ctrl＋点击重新生成标题"
+                onClick={(event) => {
+                  if (event.ctrlKey) void generateTitle(summary.id)
+                  else setEditor({ kind: 'session-title', session: summary })
+                }}><Pencil size={13} aria-hidden="true" /></button>
+              <button className="icon-button navigation-delete" aria-label={`删除会话${summary.title}`} disabled={busy || !!run} onClick={() => {
+                setEditor({ kind: 'delete', target: { kind: 'session', session: summary } })
+              }}><Trash2 size={13} /></button>
+            </div>
+          })}</div>
         </section>{divider}</Fragment>
         })}
         {!allEntities.length && <p className="hint mt-4">从预设创建后，指令与资料都可以继续增删和独立配置。</p>}

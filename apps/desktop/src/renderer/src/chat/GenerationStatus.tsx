@@ -1,10 +1,24 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { ChevronRight } from 'lucide-react'
+import { ChevronRight, CirclePause, Layers2, LoaderCircle, Settings } from 'lucide-react'
 import type { RunProgress } from '@chatsupi/core/chat-contracts'
 import { MarkdownContent } from './MarkdownContent'
 
+type SessionPhase = RunProgress['phase'] | 'approval'
+export const phaseLabels = { waiting: '等待模型响应', thinking: '正在思考', output: '正在输出', tools: '处理工具调用', settling: '正在结算状态', approval: '等待工具授权' } satisfies Record<SessionPhase, string>
+
+export function SessionRunIndicator({ phase }: { phase: SessionPhase }) {
+  return <span className="session-run-indicator" data-phase={phase} aria-hidden="true" title={phaseLabels[phase]}>
+    {phase === 'waiting' && <LoaderCircle />}
+    {phase === 'thinking' && <span className="generation-dots"><i /><i /><i /></span>}
+    {phase === 'output' && <span className="session-run-writing"><i /><i /><i /></span>}
+    {phase === 'tools' && <Settings />}
+    {phase === 'approval' && <CirclePause />}
+    {phase === 'settling' && <Layers2 />}
+  </span>
+}
+
 export function GenerationStatus({ phase, label }: { phase: RunProgress['phase']; label?: string }) {
-  const text = label ?? { waiting: '等待模型响应', thinking: '正在思考', output: '正在输出', tools: '处理工具调用', settling: '正在结算状态' }[phase]
+  const text = label ?? phaseLabels[phase]
   return <span className={`generation-status phase-${phase}`} role="status" data-testid="generation-status" data-phase={phase}>
     <span className="generation-dots" aria-hidden="true"><i /><i /><i /></span><span>{text}</span>
   </span>

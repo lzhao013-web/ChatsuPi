@@ -28,6 +28,7 @@ export class RunTools {
   constructor(private readonly store: ToolStore, private readonly sessionId: string, private readonly runId: string,
     private readonly resolved: ResolvedTool[], private readonly notify: () => void,
     private readonly notifyApproval: (callId: string, pending: boolean) => void, private readonly timeoutMilliseconds?: number) {}
+  get awaitingApproval(): boolean { return this.approvals.size > 0 }
   private save(call: ToolCallRecord): void { this.store.saveCall(call); this.notify() }
   approve(callId: string, allow: boolean, remember: ToolApprovalMemory, edits?: Record<string,string>): void {
     const pending = this.approvals.get(callId)

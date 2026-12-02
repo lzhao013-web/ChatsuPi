@@ -241,10 +241,13 @@ test('越界提议不会部分保存，可用同一回复单独重试或跳过',
   holdSettlement = true
   await command({ type: 'generate', ...await target() })
   await expect.poll(current).toBe('pending')
+  const indicator = page.getByRole('button', { name: '面板会话', exact: true }).locator('.session-run-indicator')
+  await expect(indicator).toHaveAttribute('data-phase', 'settling')
   const pending = (await load()).statusPanel!.current!
   expect((await load()).session!.messages.at(-1)?.text).toBe(reply)
   await command({ type: 'stop', sessionId, runId: pending.runId })
   await expect.poll(current).toBe('failed')
+  await expect(indicator).toHaveCount(0)
   await command({ type: 'status.skip', ...await target(), runId: pending.runId })
   expect((await load()).statusPanel?.current?.state).toBe('skipped')
   expect((await load()).statusPanel?.values.hp).toBe(52)

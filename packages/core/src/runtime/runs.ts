@@ -31,7 +31,7 @@ const failures = {
   'unsupported-response': '未收到有效的最终回答。工具执行情况请检查调用记录。',
   'output-limit': '模型达到本次输出长度上限。若接口支持，请在全局模型配置中调高「最大输出 Token」。未自动重试。',
 }
-interface Running { memory: { id: string; write: boolean }[]; state: ActiveRun; controller: AbortController; done: Promise<void>; tools: RunTools }
+interface Running { memory: { id: string; write: boolean }[]; state: Omit<ActiveRun, 'awaitingApproval'>; controller: AbortController; done: Promise<void>; tools: RunTools }
 
 export function appendMessage(session: Session, text: string, role: 'user' | 'assistant', author: Exclude<ChatMessage['author'], 'initial'>, runId: string | null, status: ChatMessage['status'] = 'complete', id: string = randomUUID()): ChatMessage {
   const message: ChatMessage = { id, text, author, edited: false, runId, status, createdAt: new Date().toISOString() }
@@ -54,7 +54,7 @@ export class RunService {
     private readonly onFatal: () => void,
     private readonly onReplySaved: (sessionId: string) => void,
   ) { this.status = new StatusStore(store.db) }
-  list(): ActiveRun[] { return [...this.active.values()].map(({ state }) => ({ ...state })) }
+  list(): ActiveRun[] { return [...this.active.values()].map(({ state, tools }) => ({ ...state, awaitingApproval: tools.awaitingApproval })) }
   memoryOwner(id: string, writersOnly = false): string | null {
     for (const [sessionId, memory] of this.preparing) if (memory.some((book) => book.id === id && (!writersOnly || book.write))) return sessionId
     for (const [sessionId, run] of this.active) if (run.memory.some((book) => book.id === id && (!writersOnly || book.write))) return sessionId
@@ -158,7 +158,7 @@ export class RunService {
       () => this.emit({ type: 'tools', sessionId: session.id, runId }),
       (callId, pending) => this.emit({ type: 'tool.approval', sessionId: session.id, runId, callId, pending }),
       global.runBudget?.toolMilliseconds)
-    const state: ActiveRun = {
+    const state: Running['state'] = {
       ...operation, regexRules, runId, replyId, sessionId: session.id, userMessageId: user?.id ?? null, text: '', thinking: '', phase: 'waiting', sequence: 0,
       worldBooks: describeWorldBookActivity(compiled, session, global.worldBooks ?? [], null),
     }

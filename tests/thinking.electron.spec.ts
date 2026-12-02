@@ -12,6 +12,7 @@ import { openEntitySettings } from './fixtures/entity-actions'
 
 let app: ElectronApplication, page: Page, profile: string, sessionId: string
 let server: ReturnType<typeof createServer>, requests: number
+let holdFirstRequestStages: boolean
 let gates: Map<string, () => void>, thinkingTail: string, batchSize: number, toolRounds: number
 let finishReason: string, cacheReadIncluded: boolean, toolText: string
 const packet = (delta: object, finish: string | null = null) => `data: ${JSON.stringify({ id: 'thinking', object: 'chat.completion.chunk', created: 1, model: 'test-model', choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`
@@ -61,11 +62,13 @@ async function expectActivityIndentation(activity: Locator, outerIndent: number,
 test.beforeEach(async () => {
   profile = await mkdtemp(join(tmpdir(), 'chatsupi-thinking-e2e-'))
   const directory = join(profile, 'workspace'); await mkdir(directory); await writeFile(join(directory, 'note.txt'), '已核对的资料')
+  holdFirstRequestStages = false
   gates = new Map(); requests = 0; thinkingTail = ''; batchSize = 1; toolRounds = 2
   finishReason = 'stop'; cacheReadIncluded = true; toolText = ''
   server = createServer(async (request, response) => {
     for await (const chunk of request) void chunk
     const step = ++requests
+    if (holdFirstRequestStages && step === 1) await gate('waiting')
     response.writeHead(200, { 'content-type': 'text/event-stream' })
     response.write(packet({ role: 'assistant', reasoning_content: thinking(step) }))
     await gate(`thinking-${step}`)
@@ -77,6 +80,7 @@ test.beforeEach(async () => {
         if (response.destroyed) return
       }
       response.write(packet({ tool_calls: Array.from({ length: batchSize }, (_, index) => ({ index, id: `read-${step}-${index}`, type: 'function', function: { name: 'read_file', arguments: '{"path":"note.txt"}' } })) }, 'tool_calls'))
+      if (holdFirstRequestStages && step === 1) await gate('tools')
     } else {
       response.write(packet({ content: '最终回答：资料已核对。' }))
       await gate(`output-${step}`)
@@ -106,6 +110,39 @@ test.afterEach(async () => {
   for (const done of [...gates.values()]) done()
   server.closeAllConnections(); await new Promise<void>((done) => server.close(() => done()))
   await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+})
+
+test('导航标记跟随后台会话的生成阶段，等待授权可辨，减弱动态效果时保留图形', async () => {
+  holdFirstRequestStages = true; toolRounds = 1
+  const other = '另一个会话'
+  await command({ type: 'session.create', entityId: (await load()).session!.entityId, title: other })
+  const link = page.getByRole('button', { name: '思考验收会话', exact: true })
+  const sibling = page.getByRole('button', { name: other, exact: true })
+  const mark = link.locator('.session-run-indicator')
+  const checkPhase = async (phase: string, label: string) => {
+    await expect(mark).toBeVisible()
+    await expect(mark).toHaveAttribute('data-phase', phase)
+    await expect(link).toHaveAccessibleDescription(label)
+    expect(await mark.evaluate(el => el.getAnimations({ subtree: true }).length)).toBeGreaterThan(0)
+  }
+  await page.getByRole('button', { name: '生成回复', exact: true }).click()
+  await checkPhase('waiting', '等待模型响应')
+  await sibling.click()
+  await expect(sibling.locator('.session-run-indicator')).toHaveCount(0)
+  await release('waiting'); await checkPhase('thinking', '正在思考')
+  await release('thinking-1'); await checkPhase('tools', '处理工具调用')
+  await release('tools'); await checkPhase('approval', '等待工具授权')
+  await page.reload(); await openSession(page, other)
+  await checkPhase('approval', '等待工具授权')
+  await link.click()
+  await page.getByRole('button', { name: '允许这次调用', exact: true }).click()
+  await checkPhase('thinking', '正在思考')
+  await release('thinking-2'); await checkPhase('output', '正在输出')
+  await captureWindow(app, test.info().outputPath('session-output.png'))
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await expect(mark).toBeVisible()
+  await expect.poll(() => mark.evaluate(el => el.getAnimations({ subtree: true }).length)).toBe(0)
+  await release('output-2'); await expect(mark).toHaveCount(0)
 })
 
 test('普通回复的思考块在完成、版本切换与重启后保留，默认折叠且没有摘要', async () => {
