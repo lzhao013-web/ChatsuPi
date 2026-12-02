@@ -147,11 +147,11 @@ async function createHarness() {
   if (!('id' in sessionCreated)) throw new Error('会话创建失败')
   const sessionId = sessionCreated.id
 
-  const waitRun = async (runId: string) => {
+  const waitRun = async (runId: string, owner = sessionId) => {
     for (let i = 0; i < 200; i++) {
-      const state = await service.load(sessionId)
+      const state = await service.load(owner)
       const pending = state.toolCalls.find((call) => call.runId === runId && call.status === 'awaiting' && call.scope)
-      if (pending) service.command({ type: 'tool.approve', sessionId, runId, callId: pending.callId, allow: true, remember: 'session' })
+      if (pending) service.command({ type: 'tool.approve', sessionId: owner, runId, callId: pending.callId, allow: true, remember: 'session' })
       if (!state.active.some((run) => run.runId === runId)) return state
       await new Promise((resolve) => setTimeout(resolve, 5))
     }
@@ -251,6 +251,34 @@ describe('记忆本回滚、版本切换、冲突保护与未完成恢复', () =
     expect(notices.at(-1)?.message).toContain('重新生成未完成，已恢复原回复的记忆状态')
   })
 
+  it('只读会话重新生成失败，不覆盖另一个会话刚提交的共享记忆', async () => {
+    const { service, sessionId, sharedId, waitRun, setStream, planToolThenAnswer } = await createHarness()
+    const first = (await service.load(sessionId)).session!
+    const sent = await service.command({ type: 'send', sessionId, version: first.version, text: '开始' })
+    if (sent.kind !== 'run') throw new Error('未启动')
+    const session = (await waitRun(sent.id)).session!
+    await service.command({ type: 'memory.read-only', sessionId, version: session.version, instanceId: sharedId, readOnly: true })
+    const other = await service.command({ type: 'session.create', entityId: session.entityId })
+    if (other.kind !== 'session') throw new Error('未创建会话')
+    let started!: () => void, release!: () => void
+    const entered = new Promise<void>((resolve) => { started = resolve }), gate = new Promise<void>((resolve) => { release = resolve })
+    setStream(async () => { started(); await gate; return responseStream({ ...assistant(''), stopReason: 'error' }) })
+    const rerun = await service.command({ type: 'regenerate', sessionId, version: (await service.load(sessionId)).session!.version, messageId: session.messages.at(-1)!.id })
+    if (rerun.kind !== 'run') throw new Error('未启动重新生成')
+    try {
+      await entered
+      planToolThenAnswer([{ id: 'shared-write', args: { operation: 'upsert', book: sharedId, key: 'pref', content: '另一会话的新偏好' } }], '已保存')
+      const written = await service.command({ type: 'send', sessionId: other.id, version: (await service.load(other.id)).session!.version, text: '更新偏好' })
+      if (written.kind !== 'run') throw new Error('未启动共享记忆写入')
+      const before = await waitRun(written.id, other.id)
+      expect(before.executions.at(-1)?.status).toBe('succeeded')
+      expect(before.memoryBooks.find((book) => book.instanceId === sharedId)!.entries[0].content).toBe('另一会话的新偏好')
+    } finally { release() }
+    const after = await waitRun(rerun.id)
+    expect(after.executions.at(-1)?.status).toBe('failed')
+    expect(after.memoryBooks.find((book) => book.instanceId === sharedId)!.entries[0].content).toBe('另一会话的新偏好')
+  })
+
   it('切换回复版本双向同步记忆，手动修改过的条目受冲突保护不被覆盖并提示保留项', async () => {
     const { service, sessionId, localId, sharedId, notices, waitRun, planToolThenAnswer } = await createHarness()
     planToolThenAnswer([
@@ -308,7 +336,7 @@ describe('记忆本回滚、版本切换、冲突保护与未完成恢复', () =
     db.prepare("UPDATE tool_calls SET json = json_set(json, '$.result', ?) WHERE run_id = ? AND call_id = ?")
       .run('{', run.id, 'damaged-write')
     const damaged = await service.load(sessionId)
-    expect(damaged.generation.regenerate?.preview).toMatchObject({ ok: false, error: expect.stringContaining('记忆写入记录损坏') })
+    await expect(service.previewInput({ type: 'regenerate', sessionId, version: damaged.session!.version, messageId: reply.id })).rejects.toThrow('记忆写入记录损坏')
     expect(() => service.command({ type: 'message.delete', sessionId, version: damaged.session!.version, messageId: reply.id }))
       .toThrow('记忆写入记录损坏')
     const after = await service.load(sessionId)

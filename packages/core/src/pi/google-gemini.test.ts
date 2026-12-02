@@ -17,12 +17,12 @@ it('Gemini 走官方原生流且默认不发送思考开关，请求快照保留
   let snapshot = ''
   const fetcher = vi.fn<typeof fetch>(async () => sse(chunk([{ text: '第一段' }]), chunk([{ text: '第二段' }], 'STOP')))
   vi.stubGlobal('fetch', fetcher)
-  const onText = vi.fn()
-  const result = await executeOnce({ ...resolveChatModel(settings), messages: inputMessages(), signal: new AbortController().signal, onText,
+  const onEvent = vi.fn()
+  const result = await executeOnce({ ...resolveChatModel(settings), messages: inputMessages(), signal: new AbortController().signal, onEvent,
     options: { apiKey: 'synthetic-key', maxTokens: 4096, temperature: 1, onPayload: (payload) => { snapshot = requestFields(payload) } },
   })
   expect(result).toEqual({ status: 'succeeded', text: '第一段第二段', stopReason: 'stop' })
-  expect(onText).toHaveBeenCalledWith('第一段')
+  expect(onEvent.mock.calls.some(([event]) => event.type === 'message_update' && event.assistantMessageEvent.delta === '第一段')).toBe(true)
   expect(fetcher).toHaveBeenCalledTimes(1)
   const [url, request] = fetcher.mock.calls[0]
   expect(String(url)).toBe('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse')
@@ -46,7 +46,7 @@ it('服务端强制拦截仍按失败处理，不改写请求或自动重试', a
   vi.stubGlobal('fetch', fetcher)
   const onFailure = vi.fn()
   const result = await executeOnce({ ...resolveChatModel(settings), messages: inputMessages(), signal: new AbortController().signal,
-    options: { apiKey: 'synthetic-key' }, onText: () => {}, onFailure,
+    options: { apiKey: 'synthetic-key' }, onFailure,
   })
   expect(result).toEqual({ status: 'failed', text: '', error: 'provider' })
   expect(onFailure).toHaveBeenCalledWith(expect.objectContaining({ stopReason: 'PROHIBITED_CONTENT' }))
@@ -63,7 +63,7 @@ it.each([
   vi.stubGlobal('fetch', fetcher)
   const resolved = resolveChatModel({ ...settings, provider: { kind: 'google-gemini', modelId }, thinkingLevel })
   const onEvent = vi.fn()
-  const result = await executeOnce({ ...resolved, messages: inputMessages(), signal: new AbortController().signal, onText: () => {}, onEvent,
+  const result = await executeOnce({ ...resolved, messages: inputMessages(), signal: new AbortController().signal, onEvent,
     options: { apiKey: 'synthetic-key', maxTokens: 4096, reasoning: resolved.reasoning },
   })
   expect(result).toMatchObject({ status: 'succeeded', text: '正文' })
@@ -92,7 +92,7 @@ it('Gemini 原生工具调用经现有工具循环执行并回填结果，保留
     .mockResolvedValueOnce(sse(chunk([{ text: '结果是 42' }], 'STOP')))
   vi.stubGlobal('fetch', fetcher)
   const result = await executeOnce({ ...resolveChatModel({ ...settings, provider: { kind: 'google-gemini', modelId: 'gemini-3-flash-preview' } }),
-    messages: inputMessages(), signal: new AbortController().signal, onText: () => {}, options: { apiKey: 'synthetic-key' },
+    messages: inputMessages(), signal: new AbortController().signal, options: { apiKey: 'synthetic-key' },
     tools: [{ name: 'lookup', label: '查询', description: '查值', parameters: { type: 'object', properties: {} }, execute: perform }],
   })
   expect(result).toMatchObject({ status: 'succeeded', text: '结果是 42' })
@@ -119,7 +119,7 @@ it('取消 Gemini 生成会终止正在读取的流且不重发请求', async ()
   })
   vi.stubGlobal('fetch', fetcher)
   const result = await executeOnce({ ...resolveChatModel(settings), messages: inputMessages(), signal: controller.signal,
-    onText: (text) => { if (text) controller.abort() }, options: { apiKey: 'synthetic-key' },
+    onEvent: (event) => { if (event.type === 'message_update' && event.assistantMessageEvent.type === 'text_delta') controller.abort() }, options: { apiKey: 'synthetic-key' },
   })
   expect(result).toMatchObject({ status: 'cancelled', text: '已收到' })
   expect(requestSignal?.aborted).toBe(true)

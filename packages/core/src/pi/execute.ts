@@ -25,7 +25,7 @@ export interface ModelFailureDiagnostic {
 export interface ExecuteInput {
   messages: readonly Message[]; model: Model<Api>; signal: AbortSignal
   options: Pick<SimpleStreamOptions, 'sessionId' | 'apiKey' | 'temperature' | 'maxTokens' | 'reasoning' | 'onPayload' | 'onProviderStreamEvent' | 'headers' | 'fetch'>
-  streamFn: ModelStreamFn; onText: (text: string) => void
+  streamFn: ModelStreamFn
   onRequestStart?: () => void
   outputCarrier?: { tool: ToolInfo; onResponse: (response: OutputCarrierResponse) => void }
   budget?: RunBudget
@@ -119,7 +119,6 @@ export async function executeOnce(input: ExecuteInput): Promise<ExecutionResult>
       if (!signal.aborted && (event.type === 'message_update' || event.type === 'message_end') && event.message.role === 'assistant') {
         const part = assistantDisplay(event.message).text
         text = previousText && part ? `${previousText}\n\n${part}` : previousText || part
-        input.onText(text)
       }
       await input.onEvent?.(event, requestDurationMs)
     }, signal, (model, context, options) => {

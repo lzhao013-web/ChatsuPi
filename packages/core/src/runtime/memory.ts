@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import type { Entity, Session } from '../contracts/chat'
-import type { ModuleSessionScope } from '../contracts/configuration'
 import { memoryEntrySchema, memoryKey, memoryScopeLabel, type MemoryEntry, type MemoryConfig, type MemoryBookView } from '../contracts/memory'
 import type { ToolInfo } from '../contracts/tools'
 import { ToolError, type ModuleRegistry, type ResolvedTool } from '../modules/registry'
@@ -95,9 +94,9 @@ function memoryTool(books: Book[], store: MemoryStore): ResolvedTool[] {
   } } }]
 }
 
-export function sessionMemory(store: MemoryStore, base: ModuleRegistry, scope: ModuleSessionScope, entity: Entity, session: Session, overrides?: ReadonlyMap<string, MemoryEntry[]>) {
+export function sessionMemory(store: MemoryStore, base: ModuleRegistry, entity: Entity, session: Session, overrides?: ReadonlyMap<string, MemoryEntry[]>) {
   const books: Book[] = entity.instances.flatMap((instance) => {
-    if (!session.context.includedInstances.includes(instance.instanceId) || base.configurationIssue(instance)) return []
+    if (!session.context.includedInstances.includes(instance.instanceId)) return []
     const config = base.memoryConfig(instance)
     if (!config) return []
     const active = session.context.instanceStates[instance.instanceId] ?? instance.enabled
@@ -106,6 +105,6 @@ export function sessionMemory(store: MemoryStore, base: ModuleRegistry, scope: M
     const entries = overrides?.get(id) ?? loaded.entries
     return [{ ...loaded, entries, id, config, scope: config.scope, name: instance.name, instanceId: instance.instanceId, active, writable: active && config.write && !session.context.readOnlyMemory?.includes(instance.instanceId) }]
   })
-  const registry = base.forSession({ ...scope, entityAppearance: entity.appearance, imageLibrary: entity.imageLibrary, sessionId: session.id, memoryText: new Map(books.map((book) => [book.instanceId, render(book)])) })
+  const registry = base.withRuntimeContext({ entityAppearance: entity.appearance, imageLibrary: entity.imageLibrary, sessionId: session.id, memoryText: new Map(books.map((book) => [book.instanceId, render(book)])) })
   return { books, registry, shared: memoryTool(books, store) }
 }

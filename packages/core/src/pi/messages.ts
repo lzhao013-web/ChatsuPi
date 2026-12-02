@@ -11,7 +11,6 @@ export function assistantDisplay(message: AssistantMessage): { text: string; thi
 export function toPiMessages(messages: InputMessage[], model: Model<Api>): Message[] {
   return messages.map((message): Message => {
     if (message.native) return structuredClone(message.native)
-    if (message.role === 'toolResult') throw new Error('工具结果缺少原生协议记录')
     return message.role === 'assistant' ? {
     role: 'assistant', content: [{ type: 'text', text: message.content }],
     api: model.api, provider: model.provider, model: model.id, timestamp: Date.now(), stopReason: 'stop',

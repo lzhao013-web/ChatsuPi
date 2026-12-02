@@ -53,8 +53,8 @@ describe('v9 执行归属迁移', () => {
       const store = new ChatStore(db as unknown as Database.Database, {} as ConfigFiles)
       expect(store.executions('session')).toHaveLength(25)
       expect(store.executions('session')[0].replyId).toBe('reply-0')
-      expect(store.runs('session')).toHaveLength(20)
-      expect(store.runs('session')[0].id).toBe('run-24')
+      expect(store.history('session', null).runs).toHaveLength(20)
+      expect(store.latestRun('session')?.id).toBe('run-24')
     } finally { db.close() }
   })
 })

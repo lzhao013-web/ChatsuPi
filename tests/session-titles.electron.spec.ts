@@ -171,7 +171,7 @@ test('首条回复后只命名一次，沿用会话模型且不发送已排除�
   expect(JSON.parse(input.messages.at(-1)!.content)).toEqual([
     { role: 'user', text: '想找一条湖边散步路线。' }, { role: 'assistant', text: '沿湖散步，再找一家临水的咖啡馆。' },
   ])
-  expect((await load(id)).runs).toHaveLength(1)
+  expect((await load(id)).executions).toHaveLength(1)
   await send(id, '想在湖边看日落。')
   expect(titleRequests()).toHaveLength(1)
   await captureWindow(app, test.info().outputPath('session-title-sidebar.png'))
@@ -226,7 +226,7 @@ test('侧栏铅笔可手动改名，Ctrl＋点击使用当前模型重新生成'
   expect(await revealed()).toBeNull()
   await expect(status).toHaveCount(0)
   await expect(dialog).toHaveCount(0)
-  expect((await load(id)).runs).toHaveLength(1)
+  expect((await load(id)).executions).toHaveLength(1)
 })
 
 test('关闭自动标题不发送额外请求，重新开启不补命名，仍可手动生成', async () => {

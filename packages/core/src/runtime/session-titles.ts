@@ -85,7 +85,7 @@ export class SessionTitles {
       const result = await executeOnce({
         ...prepared,
         messages: [{ role: 'system', content: titleInstruction(entity.name), timestamp }, { role: 'user', content: JSON.stringify(excerpt), timestamp }],
-        signal: controller.signal, onText: () => {},
+        signal: controller.signal,
         budget: { milliseconds: timeout, requestMilliseconds: global.runBudget?.requestMilliseconds },
       })
       if (controller.signal.aborted) return

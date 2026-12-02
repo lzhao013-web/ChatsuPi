@@ -5,8 +5,8 @@ import type { StreamFn } from '@earendil-works/pi-agent-core'
 import { executeOnce } from './execute'
 import { assistant, inputMessages, responseStream, testModel } from '../../test-fixtures/pi'
 
-function run(streamFn: StreamFn, messages = inputMessages(), signal = new AbortController().signal, onText = vi.fn()) {
-  return executeOnce({ model: testModel, messages, signal, streamFn, options: {}, onText })
+function run(streamFn: StreamFn, messages = inputMessages(), signal = new AbortController().signal) {
+  return executeOnce({ model: testModel, messages, signal, streamFn, options: {} })
 }
 
 describe('真实 pi-agent-core 单次执行契约', () => {
@@ -21,12 +21,10 @@ describe('真实 pi-agent-core 单次执行契约', () => {
       context.messages[0] = { role: 'system', content: '执行器内部改动', timestamp: 3 }
       return responseStream()
     })
-    const onText = vi.fn()
-    const result = await run(streamFn, input, undefined, onText)
+    const result = await run(streamFn, input)
     expect(result).toEqual({ status: 'succeeded', text: '测试输出', stopReason: 'stop' })
     expect(streamFn).toHaveBeenCalledTimes(1)
     expect(input).toEqual(frozen)
-    expect(onText).toHaveBeenCalledWith('测试输出')
   })
 
   it.each(['assistant', 'system', 'empty'] as const)('直接生成的 %s 输入不新增虚构用户消息', async (shape) => {
@@ -81,7 +79,7 @@ describe('真实 pi-agent-core 单次执行契约', () => {
     const errorMessage = '403 PERMISSION_DENIED: 连接 synthetic-private-key；Bearer token-from-adc；https://example.test?access_token=another-token；{"api_key":"echoed-key"}'
     const result = await executeOnce({ model: testModel, messages: inputMessages(), signal: new AbortController().signal,
       ...(credential === '静态 Key' ? { options: { apiKey: 'synthetic-private-key' } }
-        : { options: {}, diagnosticKey: () => 'synthetic-private-key' }), onText: vi.fn(), onFailure,
+        : { options: {}, diagnosticKey: () => 'synthetic-private-key' }), onFailure,
       streamFn: () => responseStream({ ...assistant('部分输出'), stopReason: 'error', rawStopReason: 'PERMISSION_DENIED', errorMessage }),
     })
     expect(result).toEqual({ status: 'failed', text: '部分输出', error: 'provider' })
@@ -92,7 +90,7 @@ describe('真实 pi-agent-core 单次执行契约', () => {
   it('调用直接抛错时诊断包含底层原因，执行结果仍不携带异常文本', async () => {
     const onFailure = vi.fn()
     const result = await executeOnce({ model: testModel, messages: inputMessages(), signal: new AbortController().signal,
-      options: {}, onText: vi.fn(), onFailure,
+      options: {}, onFailure,
       streamFn: () => { throw new Error('连接失败', { cause: new Error('ECONNREFUSED') }) },
     })
     expect(result).toEqual({ status: 'failed', text: '', error: 'execution' })
@@ -113,7 +111,7 @@ describe('真实 pi-agent-core 单次执行契约', () => {
     const ready = new Promise<void>((resolve) => { entered = resolve })
     const streamFn: StreamFn = () => { entered(); return stream }
     const onFailure = vi.fn()
-    const pending = executeOnce({ model: testModel, messages: inputMessages(), signal: controller.signal, streamFn, options: {}, onText: vi.fn(), onFailure })
+    const pending = executeOnce({ model: testModel, messages: inputMessages(), signal: controller.signal, streamFn, options: {}, onFailure })
     await ready
     let settled = false
     void pending.then(() => { settled = true })

@@ -54,7 +54,7 @@ it.each(cases)('$provider.kind 发出非流式请求，完整保留工具参数�
   const tools: AgentTool[] = [{ name: 'lookup', label: '查询', description: '测试查询', parameters: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] }, execute }]
   const onEvent = vi.fn(), onFailure = vi.fn()
   const modelSettings = settings(provider)
-  const result = await executeOnce({ ...resolveChatModel(modelSettings), messages: inputMessages(), signal: new AbortController().signal, tools, onEvent, onFailure, onText: () => {},
+  const result = await executeOnce({ ...resolveChatModel(modelSettings), messages: inputMessages(), signal: new AbortController().signal, tools, onEvent, onFailure,
     options: { apiKey: 'synthetic-key', fetch: mock, onPayload: snapshotObserver,
       onProviderStreamEvent: (chunk, model) => { caches.push(reportedCacheRead(model.api, chunk)) },
     },
@@ -89,7 +89,7 @@ it.each([
 ])('非流式收到 %s（HTTP %i）的不合约响应，不回退也不重发', async (type, status, body, hint) => {
   const transport = vi.fn<typeof fetch>(async () => new Response(body, { status, headers: { 'content-type': type } }))
   const diagnostics: ModelFailureDiagnostic[] = []
-  const result = await executeOnce({ ...resolveChatModel(settings()), messages: inputMessages(), signal: new AbortController().signal, onText: () => {},
+  const result = await executeOnce({ ...resolveChatModel(settings()), messages: inputMessages(), signal: new AbortController().signal,
     onFailure: (failure) => diagnostics.push(failure), options: { apiKey: 'synthetic-key', fetch: transport },
   })
   expect(result).toMatchObject({ status: 'failed', error: 'provider', hint: expect.stringContaining(hint) })
@@ -100,7 +100,7 @@ it.each([
 it.each(cases)('$provider.kind 的 HTTP 200 错误结构保留真实诊断，不建议切回流式', async ({ provider }) => {
   const transport = vi.fn<typeof fetch>(async () => Response.json({ error: { code: 429, type: 'quota', message: 'synthetic quota detail' } }))
   const onFailure = vi.fn()
-  const result = await executeOnce({ ...resolveChatModel(settings(provider)), messages: inputMessages(), signal: new AbortController().signal, onText: () => {}, onFailure,
+  const result = await executeOnce({ ...resolveChatModel(settings(provider)), messages: inputMessages(), signal: new AbortController().signal, onFailure,
     options: { apiKey: 'synthetic-key', fetch: transport },
   })
   expect(result).toEqual({ status: 'failed', text: '', error: 'provider' })
@@ -113,7 +113,7 @@ it.each([
   [201, { unexpected: true }, 'HTTP 201'],
 ])('HTTP %i 的错误或意外响应不触发切回流式的提示', async (status, body, detail) => {
   const onFailure = vi.fn()
-  const result = await executeOnce({ ...resolveChatModel(settings()), messages: inputMessages(), signal: new AbortController().signal, onText: () => {}, onFailure,
+  const result = await executeOnce({ ...resolveChatModel(settings()), messages: inputMessages(), signal: new AbortController().signal, onFailure,
     options: { apiKey: 'synthetic-key', fetch: async () => Response.json(body, { status }) },
   })
   expect(result).toEqual({ status: 'failed', text: '', error: 'provider' })
@@ -127,7 +127,7 @@ it.each([
 ])('Google 无候选响应交由 SDK 判断，不误报协议错误', async (body, detail) => {
   const onFailure = vi.fn()
   const result = await executeOnce({ ...resolveChatModel(settings({ kind: 'google-gemini', modelId: 'gemini-3-flash-preview' })),
-    messages: inputMessages(), signal: new AbortController().signal, onText: () => {}, onFailure,
+    messages: inputMessages(), signal: new AbortController().signal, onFailure,
     options: { apiKey: 'synthetic-key', fetch: async () => Response.json(body) },
   })
   expect(result).toEqual({ status: 'failed', text: '', error: 'provider' })
@@ -155,7 +155,7 @@ it.each([true, false])('完整的 reasoning_details 原样回放，包含公开�
     expect(body.messages.find((message: { tool_calls?: unknown[] }) => message.tool_calls)?.reasoning_details).toEqual(details)
     return Response.json({ id: 'final', choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: '完成' } }] })
   })
-  const result = await executeOnce({ ...resolveChatModel(settings()), messages: inputMessages(), signal: new AbortController().signal, onText: () => {}, onEvent,
+  const result = await executeOnce({ ...resolveChatModel(settings()), messages: inputMessages(), signal: new AbortController().signal, onEvent,
     tools: [{ name: 'lookup', label: '查询', description: '测试查询', parameters: { type: 'object' }, execute: async () => ({ content: [{ type: 'text', text: '结果' }], details: null }) }],
     options: { apiKey: 'synthetic-key', fetch: transport, onProviderStreamEvent },
   })
@@ -191,12 +191,12 @@ it('等待非流式完整正文时可停止，不生成部分回复', async () =
       begin()
     },
   }), { headers: { 'content-type': 'application/json' } }))
-  const onText = vi.fn()
-  const pending = executeOnce({ ...resolveChatModel(settings()), messages: inputMessages(), signal: controller.signal, onText,
+  const onEvent = vi.fn()
+  const pending = executeOnce({ ...resolveChatModel(settings()), messages: inputMessages(), signal: controller.signal, onEvent,
     options: { apiKey: 'synthetic-key', fetch: transport },
   })
   await reading
-  expect(onText).not.toHaveBeenCalled()
+  expect(onEvent.mock.calls.some(([event]) => event.type === 'message_update')).toBe(false)
   controller.abort()
   expect(await pending).toEqual({ status: 'cancelled', text: '' })
   expect(transport).toHaveBeenCalledTimes(1)

@@ -8,12 +8,12 @@ import { resolveContextWindow } from '../pi/model-catalog'
 import { resolveThinkingCapability, thinkingIssue } from '../pi/models'
 import { isAbsolute, parse, resolve } from 'node:path'
 import type Database from 'better-sqlite3'
-import type { ChatCommand, ChatEvent, ChatInputPreview, ChatInputPreviewQuery, ChatResult, ChatState, ContextPreview, Entity, MessageEntry, RunIntent, Session } from '../contracts/chat'
+import type { ChatCommand, ChatEvent, ChatInputPreview, ChatInputPreviewQuery, ChatResult, ChatState, Entity, MessageEntry, Session } from '../contracts/chat'
 import type { ModelSettings, ProviderSettings } from '../contracts/model'
-import { entriesFor, previewContext, resolveContext } from '../context/compile'
+import { entriesFor, resolveContext } from '../context/compile'
 import { sceneDraftSources } from '../context/scene-draft'
 import { sceneDraftSystemPrompt, type ImageTarget, type SceneDraft, type SceneDraftSources } from '../contracts/illustration'
-import { projectReferences } from '../context/references'
+import { readSessionContext } from './session-view'
 import { describeWorldBookActivity } from '../context/world-book-activity'
 import type { WorldBookPreview } from '../contracts/world-books'
 import { updateContext } from '../context/edit'
@@ -24,21 +24,21 @@ import { PresetStore } from '../storage/preset-store'
 import { IllustrationStore } from '../storage/illustrations'
 import { ChatStore } from '../storage/chat-store'
 import { SpeechStore } from '../storage/speech'
-import { appendMessage, RunService, type PrepareModel } from './runs'
-import { canRetry, continuationTarget, replacementTarget, resolveOperation } from './operations'
+import { RunService, type PrepareModel } from './runs'
+import { appendMessage, prepareRunInput } from './run-input'
+import { canRetry, continuationTarget, replacementTarget } from './operations'
 import { initializeMessages } from './initialize'
 import { selectInitialGreeting, selectReplyVersion } from './reply-versions'
 import { SessionTitles } from './session-titles'
 import { MemoryStore, memoryBookId } from '../storage/memory-store'
 import { sessionMemory } from './memory'
-import { formatMemoryNotice, operationMemoryPlan, planMemorySync, runMemoryChanges } from './memory-sync'
+import { formatMemoryNotice, planMemorySync, runMemoryChanges } from './memory-sync'
 import { ToolStore } from '../storage/tool-store'
 import { resolveTools } from './tools'
 import { toolPreferenceKey, type SearchProvider } from '../contracts/tools'
-import { resolveSessionSettings, normalizeSessionSettings, connectionProvider, sessionThinkingOverride, type SessionSettings, type GlobalConfiguration } from '../contracts/configuration'
+import { resolveSessionSettings, normalizeSessionSettings, connectionProvider, withSessionThinkingOverride, sessionThinkingOverride, type SessionSettings, type GlobalConfiguration } from '../contracts/configuration'
 import type { ConfigFiles } from '../storage/config-files'
 
-import { resolveRegexRules } from '../regex/rules'
 import { StatusStore } from '../storage/status-store'
 import { applyStatusChanges, statusStateKey, statusStyle, type StatusDesignRequest } from '../contracts/status-panel'
 import { sessionStatus } from './status-panel'
@@ -88,59 +88,10 @@ export class ChatService {
     const global = this.dependencies.configs.global()
     const presets = this.dependencies.configs.presets().presets.map((preset) => ({ ...preset, modules: preset.modules.map((item) => this.dependencies.registry.normalize(item)) }))
     const { entities, unavailableEntities } = this.store.entityCatalog()
-    const requested = sessionId ? this.store.session(sessionId) : null
-    const unavailableSessionEntityId = unavailableEntities.find(({ id }) => id === requested?.entityId)?.id ?? null
-    const session = unavailableSessionEntityId ? null : requested
-    const resolved = session ? resolveSessionSettings(global, session.settings) : null
-    const entity = session ? entities.find(({ id }) => id === session.entityId) : null
-    const scoped = resolved ? this.dependencies.registry.forSession(resolved.scope) : this.dependencies.registry.forGlobal(global)
-    const panel = entity && session ? sessionStatus(this.status, scoped, entity, session, undefined, this.runs.settling(session.id)) : null
-    const memory = entity && session && resolved ? sessionMemory(this.memory, this.dependencies.registry, { ...resolved.scope, ...panel?.scope }, entity, session) : null
-    const registry = memory?.registry ?? scoped
-    const moduleIssues: ChatState['moduleIssues'] = Object.fromEntries((entity?.instances ?? []).flatMap((instance) => {
-      const issue = registry.configurationIssue(instance)
-      return issue ? [[instance.instanceId, issue]] : []
-    }))
-    // 会话仍可检查和修复。只在运行用的编译路径阻止启用中的无效实例。
-    const availableEntity = entity && { ...entity, instances: entity.instances.filter((instance) => !moduleIssues[instance.instanceId]) }
-    const replyRegex: ChatState['replyRegex'] = { rules: [], issue: null }
-    if (session && availableEntity) {
-      try { replyRegex.rules = resolveRegexRules(availableEntity, session, registry) }
-      catch (error) { replyRegex.issue = error instanceof Error ? error.message : '正则模块配置无效' }
-    }
-    const runs = session ? this.store.runs(session.id) : []
-    const toolCalls = session ? this.tools.calls(session.id) : []
-    const contextGroups = session ? this.tools.contextGroups(session.id) : []
-    const previewFor = async (entity: Entity, current: Session, intent: RunIntent): Promise<ContextPreview> => {
-      try {
-        const operation = resolveOperation(current, intent, runs[0])
-        const plan = resolved ? operationMemoryPlan(this.memory, toolCalls, entity, current, this.dependencies.registry, operation, runs[0]) : null
-        const previewPanel = panel && operation.result.kind === 'replace'
-          ? sessionStatus(this.status, scoped, entity, current, operation.result) : panel
-        const previewRegistry = resolved && (plan?.nextEntries.size || previewPanel !== panel)
-          ? sessionMemory(this.memory, this.dependencies.registry, { ...resolved.scope, ...previewPanel?.scope }, entity, current, plan?.nextEntries).registry : registry
-        return await previewContext(entity, current, previewRegistry, operation.result, contextGroups, true, global.operationTimeouts?.regex)
-      } catch (error) { return { ok: false, error: error instanceof Error ? error.message : '上下文编译失败', items: [], order: [], bindings: [], variableErrors: [] } }
-    }
-    const projectedSession = session && entity ? { ...session, context: { ...session.context, entries: projectReferences(entity, session, registry).entries } } : null
-    const tools = session && availableEntity ? resolveTools(availableEntity, session, registry, memory?.shared).map((item) => item.info) : []
-    const target = session ? replacementTarget(session) : null
-    const continueTarget = session ? continuationTarget(session) : null
-    const latest = runs[0]
-    const [preview, regenerate, continuation, retry] = session && entity ? await Promise.all([
-      previewFor(entity, session, { type: 'generate' }),
-      target ? previewFor(entity, session, { type: 'regenerate', messageId: target }) : null,
-      continueTarget ? previewFor(entity, session, { type: 'continue', messageId: continueTarget }) : null,
-      canRetry(latest) ? previewFor(entity, session, { type: 'retry', runId: latest.id }) : null,
-    ]) : [null, null, null, null]
-    const generation: ChatState['generation'] = {
-      regenerate: target && regenerate ? { messageId: target, preview: regenerate } : null,
-      continue: continueTarget && continuation ? { messageId: continueTarget, preview: continuation } : null,
-      retry: latest && retry ? { runId: latest.id, result: latest.result, preview: retry } : null,
-    }
-    const estimatedInputTokens = preview?.ok && resolved ? estimateInput(preview.value, tools.filter((tool) => tool.enabled && !tool.issue), this.counter({
-      modelId: resolved.model.provider.modelId, connection: resolved.connection, download: global.chatPreferences.downloadTokenizers !== false,
-    })) : null
+    const session = sessionId ? this.store.session(sessionId) : null
+    const entity = session && entities.find((item) => item.id === session.entityId)
+    const resolved = entity && session ? resolveSessionSettings(global, session.settings) : null
+    const scoped = entity && resolved ? this.dependencies.registry.forSession(resolved.scope).forInstances(entity.instances) : this.dependencies.registry.forGlobal(global)
     const modelThinking = Object.fromEntries(global.models.map((item) => {
       const connection = global.connections.find((entry) => entry.id === item.connectionId)!
       return [item.id, resolveThinkingCapability({
@@ -149,53 +100,49 @@ export class ChatService {
         ...(item.capabilities ? { capabilities: item.capabilities } : {}),
       })]
     }))
-    const sessionThinking = session && resolved ? {
-      capability: modelThinking[resolved.profile.id],
-      modelDefault: resolved.profile.thinkingLevel ?? null,
-      sessionOverride: sessionThinkingOverride(session.settings) ?? null,
-      effective: resolved.model.thinkingLevel ?? null,
-      issue: thinkingIssue(resolved.model),
-    } : null
-    return {
-      illustrations: session ? new IllustrationStore(this.store.db).list(session.id) : [],
-      unavailableEntities, unavailableSessionEntityId,
-      entities: entities.map((entity) => ({ ...entity, instances: entity.instances.map((item) => this.dependencies.registry.normalize(item)) })), pinnedEntityIds: this.store.pinnedEntityIds(), sessions: this.store.sessions(), session: projectedSession,
-      global, sessionModel: resolved?.model ?? null, models: this.dependencies.catalog, modules: this.dependencies.registry.list(), moduleIssues,
-      presets,
-      presetIssues: Object.fromEntries(presets.map((preset) => [preset.id, registry.issues(instantiatePreset(preset))])),
-      worldBookPreview: session && preview ? preview.ok
-        ? { ok: true, books: describeWorldBookActivity(preview.value, session, global.worldBooks ?? [], null) }
-        : { ok: false, error: preview.error }
-        : null,
-      hasCredential: resolved ? this.dependencies.credentials.has(resolved.model.provider, resolved.connection.id) : false,
+    const catalog = {
+      global, presets, unavailableEntities, modelThinking, models: this.dependencies.catalog, modules: scoped.list(),
+      entities: entities.map((item) => ({ ...item, instances: item.instances.map((instance) => scoped.normalize(instance)) })),
+      presetIssues: Object.fromEntries(presets.map((preset) => [preset.id, scoped.issues(instantiatePreset(preset))])),
+      pinnedEntityIds: this.store.pinnedEntityIds(), sessions: this.store.sessions(), active: this.runs.list(), generatingTitles: this.titles.generating(),
       connectionCredentials: Object.fromEntries(global.connections.map((connection) => [connection.id, this.dependencies.credentials.has(connectionProvider(connection, 'credential'), connection.id)])),
-      modelThinking, sessionThinking,
-      tools,
-      toolCalls, toolGroups: session ? this.tools.groups(session.id) : [], toolGrants: session ? this.tools.grants(session.id) : [],
       searchCredentials: { tavily: this.dependencies.searchCredentials.has('tavily'), exa: this.dependencies.searchCredentials.has('exa') },
-      executions: session ? this.store.executions(session.id) : [], runSteps: session ? this.tools.steps(session.id) : [],
-      memoryBooks: memory?.books.map(({ instanceId, scope, name, revision, entries, id }) => ({ instanceId, scope, name, revision, entries, lockedBy: this.runs.memoryOwner(id) })) ?? [],
-      statusPanel: panel?.view ?? null,
-      replyRegex, runs, active: this.runs.list(), generatingTitles: this.titles.generating(), preview, generation,
-      contextUsage: resolved ? { ...resolveContextWindow(resolved.model), estimatedInputTokens } : null,
+    }
+    if (!session || !entity || !resolved) return { ...catalog,
+      ...(session ? { selection: 'unavailable', unavailableSessionEntityId: session.entityId } as const : { selection: 'none', unavailableSessionEntityId: null } as const),
+      session: null, currentEntity: null, sessionModel: null, sessionThinking: null, hasCredential: false, contextUsage: null, preview: null,
+      generation: { regenerate: null, continue: null, retry: null }, worldBookPreview: null, statusPanel: null, moduleIssues: {}, replyRegex: { rules: [], issue: null },
+      illustrations: [], tools: [], toolCalls: [], toolGroups: [], toolGrants: [], executions: [], runSteps: [], memoryBooks: [],
+    }
+    const panel = sessionStatus(this.status, scoped, entity, session, undefined, this.runs.settling(session.id))
+    const { books, registry, shared } = sessionMemory(this.memory, scoped.withRuntimeContext({ ...panel?.scope }), entity, session)
+    const groups = this.tools.contextGroups(session.id)
+    const { moduleIssues, replyRegex, tools, entries, messageEntries, preview } = await readSessionContext(entity, session, registry, shared, groups, global.operationTimeouts?.regex)
+    const executions = this.store.executions(session.id), latest = executions.at(-1)
+    const target = replacementTarget(session), continuation = continuationTarget(session)
+    const estimatedInputTokens = preview.ok ? estimateInput(preview.value, tools.filter((tool) => tool.enabled && !tool.issue), this.counter({
+      modelId: resolved.model.provider.modelId, connection: resolved.connection, download: global.chatPreferences.downloadTokenizers !== false,
+    })) : null
+    return { ...catalog, selection: 'session', unavailableSessionEntityId: null, messageEntries,
+      session: { ...session, context: { ...session.context, entries } }, currentEntity: catalog.entities.find((item) => item.id === entity.id)!,
+      sessionModel: resolved.model, hasCredential: this.dependencies.credentials.has(resolved.model.provider, resolved.connection.id),
+      sessionThinking: { capability: modelThinking[resolved.profile.id], modelDefault: resolved.profile.thinkingLevel ?? null,
+        sessionOverride: sessionThinkingOverride(session.settings) ?? null, effective: resolved.model.thinkingLevel ?? null, issue: thinkingIssue(resolved.model) },
+      preview, contextUsage: { ...resolveContextWindow(resolved.model), estimatedInputTokens },
+      generation: { regenerate: target ? { messageId: target } : null, continue: continuation ? { messageId: continuation } : null,
+        retry: latest && canRetry(latest) ? { runId: latest.id, result: latest.result } : null },
+      worldBookPreview: preview.ok ? { ok: true, books: describeWorldBookActivity(preview.value, session, global.worldBooks ?? [], null) } : { ok: false, error: preview.error },
+      moduleIssues, replyRegex, tools, executions, statusPanel: panel?.view ?? null,
+      memoryBooks: books.map(({ instanceId, scope, name, revision, entries, id }) => ({ instanceId, scope, name, revision, entries, lockedBy: this.runs.memoryOwner(id) })),
+      illustrations: new IllustrationStore(this.store.db).list(session.id), toolCalls: this.tools.calls(session.id), toolGroups: this.tools.groups(session.id),
+      toolGrants: this.tools.grants(session.id), runSteps: this.tools.steps(session.id),
     }
   }
   private async compileInputPreview(query: ChatInputPreviewQuery) {
     const session = this.session(query.sessionId, query.version)
-    const latest = query.type === 'retry' ? this.store.runs(session.id)[0] : undefined
-    const operation = resolveOperation(session, query, latest)
-    const global = this.dependencies.configs.global()
-    const resolved = resolveSessionSettings(global, session.settings)
     const entity = this.store.entity(session.entityId)
-    const plan = operationMemoryPlan(this.memory, this.tools.calls(session.id), entity, session, this.dependencies.registry, operation, latest)
-    const panel = sessionStatus(this.status, this.dependencies.registry.forSession(resolved.scope), entity, session, operation.result)
-    const { registry, shared } = sessionMemory(this.memory, this.dependencies.registry, { ...resolved.scope, ...panel?.scope }, entity, session, plan.nextEntries)
-    const groups = this.tools.contextGroups(session.id)
-    // session 是本次读取的独立对象，附上草稿后走与发送一样的编译，不保存。
-    const draftId = query.type === 'send' ? appendMessage(session, query.text, 'user', 'user', null).id : null
-    const allowTools = !('allowTools' in query) || query.allowTools !== false
-    const compiled = await previewContext(entity, session, registry, operation.result, groups, allowTools, global.operationTimeouts?.regex)
-    return { session, operation, resolved, registry, entity, groups, draftId, compiled, allowTools, shared, download: global.chatPreferences.downloadTokenizers !== false }
+    const input = prepareRunInput(this.store, this.dependencies.registry, entity, session, query, null)
+    return { ...input, entity, session, draftId: input.user?.id ?? null, compiled: await input.compile() }
   }
   async sceneDraftSources(target: ImageTarget): Promise<SceneDraftSources> {
     const session = this.session(target.sessionId, target.version)
@@ -233,7 +180,7 @@ export class ChatService {
       ])]
     }
     const timestamp = Date.now()
-    const result = await executeOnce({ ...prepared, signal, budget: { requestMilliseconds: global.runBudget?.requestMilliseconds }, onText: () => {}, messages: [
+    const result = await executeOnce({ ...prepared, signal, budget: { requestMilliseconds: global.runBudget?.requestMilliseconds }, messages: [
       { role: 'system', timestamp, content: sceneDraftSystemPrompt(draftPrompt) },
       { role: 'user', timestamp, content },
     ] })
@@ -287,15 +234,15 @@ export class ChatService {
       : { ok: false, error: compiled.error }
   }
   async previewInput(query: ChatInputPreviewQuery): Promise<ChatInputPreview> {
-    const { session, operation, resolved, registry, entity, groups, draftId, compiled, allowTools, shared, download } = await this.compileInputPreview(query)
+    const { session, operation, resolved, registry, entity, groups, draftId, compiled, tools: enabledTools, global } = await this.compileInputPreview(query)
     if (!compiled.ok) return { ok: false, error: compiled.error }
-    const tools = allowTools ? resolveTools(entity, session, registry, shared).map((tool) => tool.info).filter((tool) => tool.enabled && !tool.issue) : []
+    const tools = enabledTools().map((tool) => tool.info)
     return {
       ok: true,
       scope: draftId ? 'draft' : operation.result.kind === 'replace' ? 'replacement' : operation.result.kind === 'extend' ? 'continuation' : 'saved',
       window: resolveContextWindow(resolved.model), modelName: resolved.profile.name,
       ...describeInput(compiled.value, session, entity, registry.list(), tools, groups, draftId, this.counter({
-        modelId: resolved.model.provider.modelId, connection: resolved.connection, download,
+        modelId: resolved.model.provider.modelId, connection: resolved.connection, download: global.chatPreferences.downloadTokenizers !== false,
       })),
     }
   }
@@ -558,21 +505,29 @@ export class ChatService {
         this.dependencies.credentials.save(connectionProvider(connection, 'credential'), command.key, connection.id)
         break
       }
-      case 'session.settings': {
+      case 'session.display': {
         const session = this.session(command.sessionId, command.version)
-        const { replyDisplayMode: previousMode, ...previousInputs } = session.settings
-        const { replyDisplayMode, ...nextInputs } = command.settings
-        if (replyDisplayMode !== previousMode && isDeepStrictEqual(previousInputs, nextInputs)) {
+        session.settings = normalizeSessionSettings({ ...session.settings, replyDisplayMode: command.mode ?? undefined })
+        this.store.saveSession(session)
+        break
+      }
+      case 'session.model': case 'session.thinking': case 'session.settings': {
+        const session = this.session(command.sessionId, command.version)
+        if (command.type === 'session.settings' && command.settings.replyDisplayMode !== session.settings.replyDisplayMode
+          && isDeepStrictEqual({ ...command.settings, replyDisplayMode: undefined }, { ...session.settings, replyDisplayMode: undefined })) {
           session.settings = command.settings
           this.store.saveSession(session)
           break
         }
         if (this.runs.isActive(session.id)) throw new Error('生成期间只能修改回复展示，请等本次生成结束后再修改其他会话设置')
         const validModelIds = new Set(global.models.map((item) => item.id))
-        const filteredLevels = command.settings.thinkingLevels
-          ? Object.fromEntries(Object.entries(command.settings.thinkingLevels).filter(([modelId]) => validModelIds.has(modelId)))
+        if (command.type === 'session.thinking' && command.modelProfileId !== session.settings.modelProfileId) throw new Error('会话选择的模型已改变，请重新选择思考强度')
+        const settings = command.type === 'session.model' ? { ...session.settings, modelProfileId: command.modelProfileId }
+          : command.type === 'session.thinking' ? withSessionThinkingOverride(session.settings, command.level ?? undefined) : command.settings
+        const filteredLevels = settings.thinkingLevels
+          ? Object.fromEntries(Object.entries(settings.thinkingLevels).filter(([modelId]) => validModelIds.has(modelId)))
           : undefined
-        const nextSettings = normalizeSessionSettings({ ...command.settings, thinkingLevels: filteredLevels })
+        const nextSettings = normalizeSessionSettings({ ...settings, thinkingLevels: filteredLevels })
         const resolved = resolveSessionSettings(global, nextSettings)
         const prevOverride = sessionThinkingOverride(session.settings, nextSettings.modelProfileId)
         const nextOverride = sessionThinkingOverride(nextSettings)
@@ -596,6 +551,7 @@ export class ChatService {
           session.settings = nextSettings
           this.store.saveSession(session)
         })
+        if (command.type !== 'session.settings') return { kind: 'settings', version: session.version + 1 }
         break
       }
       case 'module.include': {
@@ -798,7 +754,7 @@ export class ChatService {
       case 'tool.state': {
         const session = this.session(command.sessionId, command.version)
         const entity = this.store.entity(session.entityId)
-        const { registry, shared } = sessionMemory(this.memory, this.dependencies.registry, resolveSessionSettings(global, session.settings).scope, entity, session)
+        const { registry, shared } = sessionMemory(this.memory, forSession(session).forInstances(entity.instances), entity, session)
         const tool = resolveTools(entity, session, registry, shared).find((item) => item.info.key === command.key)
         if (!tool) throw new Error('工具不属于当前有效模块')
         const preference = toolPreferenceKey(tool.info)

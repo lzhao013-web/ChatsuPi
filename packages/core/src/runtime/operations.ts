@@ -1,4 +1,4 @@
-import type { RunIntent, RunOperation, RunRecord, Session } from '../contracts/chat'
+import type { RunIntent, RunOperation, RunSummary, Session } from '../contracts/chat'
 
 export function replacementTarget(session: Session): string | null {
   const message = session.messages.at(-1)
@@ -14,11 +14,11 @@ export function continuationTarget(session: Session): string | null {
   return entry?.enabled && entry.mode.kind === 'message' && entry.mode.role === 'assistant' ? message.id : null
 }
 
-export function canRetry(run: RunRecord | undefined): boolean {
+export function canRetry(run: RunSummary | undefined): boolean {
   return !!run && ['failed', 'cancelled', 'interrupted'].includes(run.status)
 }
 
-export function resolveOperation(session: Session, intent: RunIntent, latest: RunRecord | undefined): RunOperation {
+export function resolveOperation(session: Session, intent: RunIntent, latest: RunSummary | undefined): RunOperation {
   let operation: RunOperation
   if (intent.type === 'retry') {
     if (!latest || latest.id !== intent.runId || !canRetry(latest)) throw new Error('只能重试当前会话最近一次失败、取消或异常中断的运行')

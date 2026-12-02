@@ -34,7 +34,7 @@ async function launch() {
   await expect(page.getByRole('heading', { name: 'ChatsuPi', exact: true })).toBeVisible()
 }
 async function selectSession() { await openSession(page, 'Markdown 会话') }
-async function finish() { await expect.poll(async () => (await load()).runs[0]?.status).toBe('succeeded'); return load() }
+async function finish() { await expect.poll(async () => (await load()).executions.at(-1)?.status).toBe('succeeded'); return load() }
 test.beforeEach(async () => {
   profile = await mkdtemp(join(tmpdir(), 'chatsupi-markdown-e2e-')); hold = true; held = undefined; requests = []
   server = createServer(async (request, response) => {

@@ -5,7 +5,7 @@ import type { Entity, ModuleInstance, Session } from '@chatsupi/core/chat-contra
 import { compileContext, entriesFor } from '@chatsupi/core/context'
 import { ModuleRegistry } from '@chatsupi/core/modules'
 import { defaultWorldBookEntry } from '@chatsupi/core/world-books'
-import { appendMessage } from '../../../core/src/runtime/runs'
+import { appendMessage } from '../../../core/src/runtime/run-input'
 import { updateContext } from '../../../core/src/context/edit'
 import { character } from '../character'
 import { importSillyTavernWorldBook, worldBooks } from '.'

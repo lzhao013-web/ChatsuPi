@@ -1,7 +1,7 @@
 import { SettingsSection, SettingSwitch } from '../components/ui/settings'
 import { useId, useState } from 'react'
 import { AlertTriangle, ArrowUpRight, FolderOpen, X } from 'lucide-react'
-import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
+import type { ChatCommand, SessionChatState } from '@chatsupi/core/chat-contracts'
 import { resolveReplyDisplayMode, sessionThinkingOverride, withSessionThinkingOverride, type ReplyDisplayMode } from '@chatsupi/core/configuration'
 import type { SessionThinkingLevel } from '@chatsupi/core/model'
 import { speechConnection, activeSpeech, speechModuleConfig } from '@chatsupi/core/speech'
@@ -17,9 +17,9 @@ import './settings-polish.css'
 
 type ManageTarget = { page: SettingsPage; showModelConnection?: boolean; initialConnectionId?: string }
 
-export function SessionSettings({ state, save, close }: { state: ChatState; save: (command: ChatCommand) => Promise<void>; close: () => void }) {
-  const session = state.session!
-  const entity = state.entities.find((item) => item.id === session.entityId)
+export function SessionSettings({ state, save, close }: { state: SessionChatState; save: (command: ChatCommand) => Promise<void>; close: () => void }) {
+  const session = state.session
+  const entity = state.currentEntity
   const [draft, setSettings] = useState(structuredClone(session.settings)), [busy, setBusy] = useState(false), [picking, setPicking] = useState(false), [error, setError] = useState('')
   const settings = state.global.models.some((model) => model.id === draft.modelProfileId) ? draft : { ...draft, modelProfileId: session.settings.modelProfileId }
   const [manage, setManage] = useState<ManageTarget | null>(null)
@@ -71,7 +71,8 @@ export function SessionSettings({ state, save, close }: { state: ChatState; save
   }
   const submit = async () => {
     setBusy(true); setError('')
-    try { await save({ type: 'session.settings', sessionId: session.id, version: session.version, settings }); close() } catch (cause) { setError(cause instanceof Error ? cause.message : '保存失败') } finally { setBusy(false) }
+    const onlyDisplay = displayChanged && JSON.stringify({ ...settings, replyDisplayMode: undefined }) === JSON.stringify({ ...session.settings, replyDisplayMode: undefined })
+    try { await save(onlyDisplay ? { type: 'session.display', sessionId: session.id, version: session.version, mode: settings.replyDisplayMode ?? null } : { type: 'session.settings', sessionId: session.id, version: session.version, settings }); close() } catch (cause) { setError(cause instanceof Error ? cause.message : '保存失败') } finally { setBusy(false) }
   }
   if (manage) return <GlobalSettings state={state} save={save} initialPage={manage.page} showModelConnection={manage.showModelConnection} initialConnectionId={manage.initialConnectionId} close={() => setManage(null)} />
   return <><Dialog title="会话设置" onClose={() => void cancel()} className="session-settings-dialog"

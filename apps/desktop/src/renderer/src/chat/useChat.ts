@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { ChatCommand, ChatResult, ChatState, RunProgress, Session } from '@chatsupi/core/chat-contracts'
+import type { ChatCommand, ChatResult, ChatState, RunProgress } from '@chatsupi/core/chat-contracts'
+
+type QuickSetting = Extract<ChatCommand, { type: 'session.model' | 'session.thinking' }>
+interface PendingSettings { from: number; committed: Promise<number> }
+async function afterSettings(version: number, pending?: PendingSettings) {
+  if (!pending || version < pending.from) return version
+  return Math.max(version, await pending.committed)
+}
 
 export function useChat() {
   const [state, setState] = useState<ChatState | null>(null)
@@ -11,8 +18,7 @@ export function useChat() {
   const selected = useRef<string | null>(null)
   const request = useRef(0)
   const stateRef = useRef<ChatState | null>(null)
-  const settingsQueue = useRef<Promise<void>>(Promise.resolve())
-  const pendingSettings = useRef(0)
+  const pendingSettings = useRef(new Map<string, PendingSettings>())
   const dismissMemoryNotice = useCallback((sessionId: string) => {
     setMemoryNotices((current) => {
       if (!(sessionId in current)) return current
@@ -32,7 +38,7 @@ export function useChat() {
   useEffect(() => {
     void refresh().catch((error: unknown) => setError(error instanceof Error ? error.message : '读取失败'))
     const unsubscribe = window.chatsupiChat.subscribe((event) => {
-      if (event.type === 'session.open') return
+      if (event.type === 'session.open' || event.type === 'history.changed') return
       if (event.type === 'context.tokens') {
         if (!selected.current) return
         updateTokenRevision((revision) => revision + 1)
@@ -56,11 +62,8 @@ export function useChat() {
   const select = async (id: string | null): Promise<void> => { selected.current = id; setError(''); await refresh() }
   const execute = async (command: ChatCommand): Promise<ChatResult> => {
     if (command.type === 'session.generate-title') { setError(''); return window.chatsupiChat.command(command) }
-    if (pendingSettings.current > 0) {
-      await settingsQueue.current
-      if ('sessionId' in command && 'version' in command && stateRef.current?.session?.id === command.sessionId) {
-        command = { ...command, version: stateRef.current.session.version }
-      }
+    if (command.type === 'send' || command.type === 'generate' || command.type === 'continue' || command.type === 'regenerate' || command.type === 'retry') {
+      command = { ...command, version: await afterSettings(command.version, pendingSettings.current.get(command.sessionId)) }
     }
     if ('sessionId' in command && ['send', 'generate', 'continue', 'regenerate', 'retry', 'message.version', 'message.delete', 'session.delete'].includes(command.type)) {
       dismissMemoryNotice(command.sessionId)
@@ -75,22 +78,19 @@ export function useChat() {
       return result
     } finally { setBusy(false) }
   }
-  const patchSessionSettings = (sessionId: string, patch: (current: Session['settings']) => Session['settings']): Promise<void> => {
-    pendingSettings.current++
-    const task = settingsQueue.current.then(async () => {
-      setError('')
-      const { session: base } = await window.chatsupiChat.load(sessionId)
-      if (!base) return
-      const next = patch(base.settings)
-      await window.chatsupiChat.command({ type: 'session.settings', sessionId, version: base.version, settings: next })
-      await refresh()
-    }).catch((cause: unknown) => {
-      setError(cause instanceof Error ? cause.message : '操作失败')
-    }).finally(() => {
-      pendingSettings.current--
+  const patchSessionSettings = async (command: QuickSetting): Promise<void> => {
+    const { sessionId } = command, previous = pendingSettings.current.get(sessionId)
+    const committed = afterSettings(command.version, previous).then(async (version) => {
+      const result = await window.chatsupiChat.command({ ...command, version })
+      if (result.kind !== 'settings') throw new Error('会话设置未提交')
+      return result.version
     })
-    settingsQueue.current = task
-    return task
+    const pending = { from: previous?.from ?? command.version, committed }
+    pendingSettings.current.set(sessionId, pending)
+    setError('')
+    try { await committed; await refresh() }
+    catch (cause) { setError(cause instanceof Error ? cause.message : '操作失败') }
+    finally { if (pendingSettings.current.get(sessionId) === pending) pendingSettings.current.delete(sessionId) }
   }
   const send = (command: ChatCommand): void => { void execute(command).catch((error: unknown) => setError(error instanceof Error ? error.message : '操作失败')) }
   return { state, error, setError, busy, tokenRevision, progress, memoryNotices, dismissMemoryNotice, select, execute, send, patchSessionSettings, refresh }

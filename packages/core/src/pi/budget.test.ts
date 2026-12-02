@@ -15,7 +15,7 @@ function tool(execute = vi.fn<AgentTool['execute']>(async () => ({ content: [{ t
   return { name: 'test_tool', label: '工具', description: 'test', parameters: { type: 'object', properties: {} }, execute }
 }
 function run(streamFn: StreamFn, input: Partial<ExecuteInput> = {}) {
-  return executeOnce({ model: testModel, messages: inputMessages(), signal: new AbortController().signal, options: {}, onText: () => {}, streamFn, ...input })
+  return executeOnce({ model: testModel, messages: inputMessages(), signal: new AbortController().signal, options: {}, streamFn, ...input })
 }
 const notice = (messages: Message[]) => messages.filter((message) => message.role === 'system').map((message) => typeof message.content === 'string' ? message.content : message.content.map((block) => block.text).join('')).join('\n')
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })

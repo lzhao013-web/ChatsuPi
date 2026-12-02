@@ -32,7 +32,7 @@ describe('真实协议序列化', () => {
     vi.stubGlobal('fetch', fetchFn)
     const result = await executeOnce({
       model, messages, signal: new AbortController().signal,
-      options: { apiKey: 'test-not-a-real-key', maxTokens: 64 }, onText: () => {},
+      options: { apiKey: 'test-not-a-real-key', maxTokens: 64 },
       streamFn: (m, ctx, opts) => anthropicStream(m as Model<'anthropic-messages'>, ctx, opts),
     })
     expect(result.status).toBe('failed')
@@ -56,7 +56,7 @@ describe('真实协议序列化', () => {
     })
     vi.stubGlobal('fetch', fetchFn)
     await executeOnce({ model, messages: inputMessages(), signal: new AbortController().signal, budget: { requests: 2, calls: 4, milliseconds: 180_000 },
-      options: { apiKey: 'test-not-real', maxTokens: 64 }, onText: () => {},
+      options: { apiKey: 'test-not-real', maxTokens: 64 },
       streamFn: (m, ctx, opts) => provider === 'anthropic' ? anthropicStream(m as Model<'anthropic-messages'>, ctx, opts) : compatibleStream(m as Model<'openai-completions'>, ctx, opts) })
     expect(fetchFn).toHaveBeenCalledTimes(1)
     const body = JSON.stringify(bodies[0])
@@ -91,7 +91,7 @@ describe('真实协议序列化', () => {
     })
     vi.stubGlobal('fetch', fetchFn)
     await executeOnce({ model, messages: toPiMessages(compiled.messages, model), signal: new AbortController().signal,
-      options: { apiKey: 'test-not-real', maxTokens: 64 }, onText: () => {},
+      options: { apiKey: 'test-not-real', maxTokens: 64 },
       streamFn: (m, ctx, opts) => anthropicStream(m as Model<'anthropic-messages'>, ctx, opts) })
     expect(fetchFn).toHaveBeenCalledTimes(1)
     const system = JSON.stringify(bodies[0].system), history = JSON.stringify(bodies[0].messages)
@@ -115,7 +115,7 @@ describe('真实协议序列化', () => {
     vi.stubGlobal('fetch', fetchFn)
     const result = await executeOnce({
       model: testModel, messages: inputMessages().slice(1), signal: new AbortController().signal,
-      options: { apiKey: 'unused', headers: { Authorization: null }, maxTokens: 64 }, onText: () => {},
+      options: { apiKey: 'unused', headers: { Authorization: null }, maxTokens: 64 },
       streamFn: (m, ctx, opts) => compatibleStream(m as Model<'openai-completions'>, ctx, opts),
     })
     expect(result).toMatchObject({ status: 'succeeded', text: '可用' })
@@ -135,7 +135,7 @@ describe('真实协议序列化', () => {
       })
       vi.stubGlobal('fetch', fetchFn)
       await executeOnce({
-        model, streamFn, messages: inputMessages(), signal: new AbortController().signal, onText: () => {},
+        model, streamFn, messages: inputMessages(), signal: new AbortController().signal,
         options: {
           apiKey: 'test-not-real', maxTokens: settings.maxTokens ?? undefined,
           ...(settings.temperature === null ? {} : { temperature: settings.temperature }),

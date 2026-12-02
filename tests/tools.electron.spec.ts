@@ -1,3 +1,4 @@
+import { inspectChat } from './fixtures/inspect-chat'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { createServer } from 'node:http'
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
@@ -6,7 +7,7 @@ import { join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { spawnSync } from 'node:child_process'
-import type { ChatCommand, ChatState, Entity } from '@chatsupi/core/chat-contracts'
+import type { ChatCommand, Entity } from '@chatsupi/core/chat-contracts'
 import type { ModelSettings } from '@chatsupi/core/model'
 import { configureModel } from './fixtures/global-config'
 import { captureWindow } from './fixtures/capture-window'
@@ -34,7 +35,7 @@ async function openContextTools() {
   await page.getByRole('button', { name: '上下文', exact: true }).click()
   await contextTools().click()
 }
-const load = (id: string | null = null): Promise<ChatState> => page.evaluate((id) => window.chatsupiChat.load(id), id)
+const load = (id: string | null = null) => inspectChat(page, id)
 async function edit(id: string, input: Record<string, unknown>) {
   const version = (await load(id)).session!.version
   return page.evaluate((input) => window.chatsupiChat.command(input as ChatCommand), { ...input, sessionId: id, version })
@@ -777,7 +778,11 @@ test('早期工具归属保留，历史请求可翻到 20 次之外', async () =
   const { id } = await setup(), first = await runWithApproval(id)
   for (let i = 0; i < 21; i++) { const next = await edit(id, { type: 'generate' }); if (next.kind !== 'run') throw new Error('没有运行'); await finish(id, next.id) }
   const state = await load(id)
-  expect(state.runs).toHaveLength(20); expect(state.executions).toHaveLength(22)
+  const chat = await page.evaluate((id) => window.chatsupiChat.load(id), id)
+  expect(chat).not.toHaveProperty('runs')
+  expect(chat.executions).toHaveLength(22)
+  expect(chat.executions[0]).not.toHaveProperty('inputJson')
+  expect(chat.executions[0]).not.toHaveProperty('requests')
   await page.reload(); await openSession(page, '工具验收会话')
   await expect(page.locator(`[data-reply-id="${first.runs[0].replyId}"]`).getByTestId('tool-call')).toHaveCount(1)
   const firstPage = await page.evaluate((sessionId) => window.chatsupiChat.history({ sessionId, before: null }), id)

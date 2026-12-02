@@ -57,21 +57,31 @@ export interface ModuleDefinition<T extends Record<string, unknown>> {
   contributeOutputCarrier?: (config: T) => OutputCarrierDefinition
   contributeRegexRules?: (config: T) => RegexRule[]
 }
-interface RegisteredModule extends ModuleDescriptor {
-  configurationIssue: (config: Record<string, unknown>) => string | null
-  normalize: (config: Record<string, unknown>) => Record<string, unknown>
-  memoryConfig?: (config: Record<string, unknown>) => MemoryConfig
-  statusStyleId?: (config: Record<string, unknown>) => string | null
-  resolve: (config: Record<string, unknown>, scope: ModuleSessionScope, instanceId: string) => ModuleOutput
-  initialMessages: (config: Record<string, unknown>) => InitialMessage[]
-  tools: (config: Record<string, unknown>, scope: ModuleSessionScope) => ToolContribution[]
-  outputCarrier: (config: Record<string, unknown>) => OutputCarrierDefinition | undefined
-  regexRules: (config: Record<string, unknown>) => RegexRule[]
+interface BoundConfig {
+  config: Record<string, unknown>
+  memoryConfig?: MemoryConfig
+  statusStyleId?: string | null
+  resolve: (scope: ModuleSessionScope, instanceId: string) => ModuleOutput
+  initialMessages: () => InitialMessage[]
+  tools: (scope: ModuleSessionScope) => ToolContribution[]
+  outputCarrier: () => OutputCarrierDefinition | undefined
+  regexRules: () => RegexRule[]
 }
+type Binding = BoundConfig | { issue: string }
+type ConfigSource = Pick<ModuleInstance, 'moduleId' | 'configVersion' | 'config'>
+interface RegisteredModule extends ModuleDescriptor { bind: (values: Record<string, unknown>) => Binding }
 
 export class ModuleRegistry {
-  constructor(private readonly scope: ModuleSessionScope = emptyModuleScope, private readonly definitions = new Map<string, RegisteredModule>()) {}
+  constructor(private readonly scope: ModuleSessionScope = emptyModuleScope, private readonly definitions = new Map<string, RegisteredModule>(), private readonly bindings?: ReadonlyMap<ConfigSource, Binding>) {}
   forSession(scope: ModuleSessionScope): ModuleRegistry { return new ModuleRegistry(scope, this.definitions) }
+
+  /** 只绑定本次读取的实例，下一次读取重新解析外部配置与库引用。 */
+  forInstances(instances: ModuleInstance[]) {
+    return new ModuleRegistry(this.scope, this.definitions, new Map(instances.map((item) => [item, this.bind(item)])))
+  }
+  withRuntimeContext(context: Pick<ModuleSessionScope, 'memoryText' | 'entityAppearance' | 'imageLibrary' | 'sessionId' | 'statusText'>) {
+    return new ModuleRegistry({ ...this.scope, ...context }, this.definitions, this.bindings)
+  }
 
   forGlobal(global: GlobalConfiguration): ModuleRegistry {
     return this.forSession({ ...emptyModuleScope, characterProfiles: global.characterProfiles, statusPanels: global.statusPanels ?? [] })
@@ -87,28 +97,21 @@ export class ModuleRegistry {
       ...(definition.experimental ? { experimental: true } : {}),
       hasContextEntries: !!definition.contributeContext && !definition.resourceBinding,
       hasTools: !!definition.contributeTools || !!definition.memoryBook,
-      ...(definition.memoryBook ? { memoryConfig: (config: Record<string, unknown>) => definition.memoryBook!(definition.configSchema.parse(config)) } : {}),
-      ...(definition.statusStyleId ? { statusStyleId: (config: Record<string, unknown>) => definition.statusStyleId!(definition.configSchema.parse(config)) } : {}),
       ...(definition.resourceBinding ? { resourceBinding: structuredClone(definition.resourceBinding) } : {}),
       ...(definition.usesWorkspaceDirectory ? { usesWorkspaceDirectory: true } : {}),
       moduleId: definition.moduleId, name: definition.name, version: definition.version,
       configVersion: definition.configVersion, repeatable: definition.repeatable,
-      configurationIssue: (config) => {
-        const result = definition.configSchema.safeParse(config)
-        return result.success ? null : `模块配置无效：${result.error.issues.map((issue) => issue.path.length ? `${issue.path.join('.')}：${issue.message}` : issue.message).join('，')}`
+      bind(values) {
+        const parsed = definition.configSchema.safeParse(values)
+        if (!parsed.success) return { issue: '模块配置无效：' + parsed.error.issues.map((issue) => issue.path.length ? `${issue.path.join('.')}：${issue.message}` : issue.message).join('，') }
+        const config = parsed.data
+        return { config, memoryConfig: definition.memoryBook?.(config), statusStyleId: definition.statusStyleId?.(config),
+          resolve: (scope, id) => ({ contributions: definition.contributeContext?.(config, scope, id) ?? [], variables: definition.contributeVariables?.(config, scope) ?? [] }),
+          initialMessages: () => definition.contributeInitialMessages?.(config) ?? [],
+          tools: (scope) => definition.contributeTools?.(config, scope) ?? [],
+          outputCarrier: () => definition.contributeOutputCarrier?.(config), regexRules: () => definition.contributeRegexRules?.(config) ?? [],
+        }
       },
-      normalize: (config) => {
-        const result = definition.configSchema.safeParse(config)
-        return result.success ? result.data : config
-      },
-      resolve: (config, scope, instanceId) => {
-        const parsed = definition.configSchema.parse(config)
-        return { contributions: definition.contributeContext?.(parsed, scope, instanceId) ?? [], variables: definition.contributeVariables?.(parsed, scope) ?? [] }
-      },
-      initialMessages: (config) => definition.contributeInitialMessages?.(definition.configSchema.parse(config)) ?? [],
-      tools: (config, scope) => definition.contributeTools?.(definition.configSchema.parse(config), scope) ?? [],
-      outputCarrier: (config) => definition.contributeOutputCarrier?.(definition.configSchema.parse(config)),
-      regexRules: (config) => definition.contributeRegexRules?.(definition.configSchema.parse(config)) ?? [],
     })
   }
 
@@ -122,7 +125,9 @@ export class ModuleRegistry {
   /** 为编辑器展开已知配置的兼容格式。无效或缺失模块原样保留，问题仍由 issues 展示。 */
   normalize<T extends Pick<ModuleInstance, 'moduleId' | 'configVersion' | 'config'>>(item: T): T {
     const definition = this.definitions.get(item.moduleId)
-    return definition?.configVersion === item.configVersion ? { ...item, config: definition.normalize(item.config) } : item
+    if (definition?.configVersion !== item.configVersion || characterProfileId(definition, item.config)) return item
+    const bound = this.bind(item)
+    return 'issue' in bound ? item : { ...item, config: bound.config }
   }
 
   issues(instances: ModuleInstance[]): string[] {
@@ -138,36 +143,37 @@ export class ModuleRegistry {
     return issues
   }
 
-  private definition(instance: ModuleInstance): RegisteredModule {
+  private bind(instance: ConfigSource): Binding {
+    const prepared = this.bindings?.get(instance)
+    if (prepared) return prepared
     const definition = this.definitions.get(instance.moduleId)
-    if (!definition) throw new Error(`模块不可用：${instance.name}（${instance.moduleId}），配置与覆盖已保留`)
-    if (instance.configVersion !== definition.configVersion) throw new Error(`模块配置版本不兼容：${instance.name}`)
-    return definition
+    if (!definition) return { issue: `模块不可用（${instance.moduleId}），配置与覆盖已保留` }
+    if (definition.configVersion !== instance.configVersion) return { issue: '模块配置版本不兼容，原配置已保留' }
+    const values = moduleFieldValues(definition, instance.config, this.scope.characterProfiles)
+    return values ? definition.bind(values) : { issue: '引用的角色设定不存在，请重新选择。' }
+  }
+  private required(instance: ModuleInstance): BoundConfig {
+    const binding = this.bind(instance)
+    if ('issue' in binding) throw new Error(instance.name + '：' + binding.issue)
+    return binding
   }
   configurationIssue(instance: ModuleInstance): string | null {
-    const definition = this.definitions.get(instance.moduleId)
-    if (!definition) return `模块不可用（${instance.moduleId}），配置与覆盖已保留`
-    if (instance.configVersion !== definition.configVersion) return '模块配置版本不兼容，原配置已保留'
-    const values = moduleFieldValues(definition, instance.config, this.scope.characterProfiles)
-    if (!values) return '引用的角色设定不存在，请重新选择。'
-    const issue = definition.configurationIssue(values)
-    if (issue) return issue
-    const styleId = definition.statusStyleId?.(instance.config)
+    const binding = this.bind(instance)
+    if ('issue' in binding) return binding.issue
+    const styleId = binding.statusStyleId
     return styleId && this.scope.statusPanels && !statusStyle(this.scope.statusPanels, styleId) ? '引用的状态栏样式不存在' : null
   }
   characterProfileId(instance: Pick<ModuleInstance, 'moduleId' | 'configVersion' | 'config'>) {
     const definition = this.definitions.get(instance.moduleId)
     return definition?.configVersion === instance.configVersion ? characterProfileId(definition, instance.config) : undefined
   }
-  private effectiveConfig(definition: RegisteredModule, config: Record<string, unknown>) {
-    const values = moduleFieldValues(definition, config, this.scope.characterProfiles)
-    if (!values) throw new Error('引用的角色设定不存在，请重新选择。')
-    return values
+  memoryConfig(instance: ModuleInstance): MemoryConfig | undefined {
+    const bound = this.bind(instance)
+    return 'issue' in bound ? undefined : bound.memoryConfig
   }
-  memoryConfig(instance: ModuleInstance): MemoryConfig | undefined { return this.definitions.get(instance.moduleId)?.memoryConfig?.(instance.config) }
-  statusStyleId(instance: Pick<ModuleInstance, 'moduleId' | 'configVersion' | 'config'>): string | null | undefined {
-    const definition = this.definitions.get(instance.moduleId)
-    if (definition?.configVersion === instance.configVersion && definition.statusStyleId && !definition.configurationIssue(instance.config)) return definition.statusStyleId(instance.config)
+  statusStyleId(instance: ConfigSource) {
+    const bound = this.bind(instance)
+    return 'issue' in bound ? undefined : bound.statusStyleId
   }
   statusPanel(instance: ModuleInstance) {
     const id = this.statusStyleId(instance)
@@ -179,23 +185,21 @@ export class ModuleRegistry {
     return definition.resourceBinding?.field
   }
   resolve(instance: ModuleInstance, selectedResources?: string[]): ModuleOutput & { version: string } {
-    const definition = this.definition(instance)
-    const resourceField = this.resourceField(instance)
-    const config = selectedResources !== undefined && resourceField ? { ...instance.config, [resourceField]: selectedResources } : instance.config
-    const output = definition.resolve(this.effectiveConfig(definition, config), this.scope, instance.instanceId)
+    const field = this.resourceField(instance)
+    const bound = this.required(field && selectedResources !== undefined ? { ...instance, config: { ...instance.config, [field]: selectedResources } } : instance)
+    const output = bound.resolve(this.scope, instance.instanceId)
     if (new Set(output.contributions.map((item) => item.contributionId)).size !== output.contributions.length) throw new Error('模块贡献 ID 重复')
-    return { version: definition.version, ...output }
+    return { version: this.definitions.get(instance.moduleId)!.version, ...output }
   }
   initialMessages(instance: ModuleInstance): InitialMessage[] {
-    const definition = this.definition(instance)
-    const messages = definition.initialMessages(this.effectiveConfig(definition, instance.config))
+    const messages = this.required(instance).initialMessages()
     if (new Set(messages.map((item) => item.initialMessageId)).size !== messages.length) throw new Error('模块初始消息 ID 重复')
     return messages
   }
 
   tools(instance: ModuleInstance): ResolvedTool[] {
-    const definition = this.definition(instance)
-    const tools = definition.tools(instance.config, this.scope)
+    const tools = this.required(instance).tools(this.scope)
+    const definition = this.definitions.get(instance.moduleId)!
     if (new Set(tools.map((item) => item.toolId)).size !== tools.length) throw new Error('工具 ID 重复')
     return tools.map((item) => ({ ...item, info: {
       enabled: true, issue: item.issue ?? null,
@@ -208,11 +212,11 @@ export class ModuleRegistry {
   }
 
   outputCarrier(instance: ModuleInstance): OutputCarrierDefinition | undefined {
-    return this.definition(instance).outputCarrier(instance.config)
+    return this.required(instance).outputCarrier()
   }
 
   regexRules(instance: ModuleInstance): RegexRule[] {
-    return this.definition(instance).regexRules(instance.config)
+    return this.required(instance).regexRules()
   }
 
   validate(instances: ModuleInstance[]): void {

@@ -16,6 +16,12 @@ const decodeSession = (row: SessionRow): Session => ({
   settings: decodeSettings(row.settings_json), context: JSON.parse(row.context_json), messages: JSON.parse(row.messages_json),
 })
 
+const summaryColumns = `id, session_id AS sessionId, status, trigger, result_json AS resultJson, retried_run_id AS retriedRunId,
+  text, error, created_at AS createdAt, reply_id AS replyId, output_message_id AS outputMessageId, after_message_id AS afterMessageId`
+const runSummaries = `SELECT ${summaryColumns} FROM chat_runs WHERE session_id = ?`
+type SummaryRow = Omit<RunSummary, 'result'> & { resultJson: string }
+function decodeSummary({ resultJson, ...row }: SummaryRow): RunSummary { return { ...row, result: JSON.parse(resultJson) } }
+
 export class ChatStore {
   constructor(readonly db: Database.Database, readonly configs: ConfigFiles) {}
   transaction<T>(action: () => T): T {
@@ -103,16 +109,19 @@ export class ChatStore {
     if (result.changes !== 1) throw new Error('运行终态重复提交或运行不存在')
   }
   executions(sessionId: string): RunSummary[] {
-    const rows = this.db.prepare('SELECT id, session_id AS sessionId, status, trigger, result_json AS resultJson, retried_run_id AS retriedRunId, text, error, created_at AS createdAt, reply_id AS replyId, output_message_id AS outputMessageId, after_message_id AS afterMessageId FROM chat_runs WHERE session_id = ? ORDER BY rowid')
-      .all(sessionId) as (Omit<RunSummary, 'result'> & { resultJson: string })[]
-    return rows.map(({ resultJson, ...row }) => ({ ...row, result: JSON.parse(resultJson) as RunSummary['result'] }))
+    const rows = this.db.prepare(`${runSummaries} ORDER BY rowid`)
+      .all(sessionId) as SummaryRow[]
+    return rows.map(decodeSummary)
   }
-  runs(sessionId: string): RunRecord[] { return this.history(sessionId, null).runs }
+  latestRun(sessionId: string): RunSummary | undefined {
+    const row = this.db.prepare(`${runSummaries} ORDER BY rowid DESC LIMIT 1`).get(sessionId) as SummaryRow | undefined
+    return row && decodeSummary(row)
+  }
   history(sessionId: string, before: string | null): RunPage {
     const cursor = before === null ? null : this.db.prepare('SELECT rowid AS position FROM chat_runs WHERE id = ? AND session_id = ?').get(before, sessionId) as { position: number } | undefined
     if (before !== null && !cursor) throw new Error('历史游标不属于此会话或对应运行已删除')
     const position = cursor?.position ?? null
-    const rows = this.db.prepare('SELECT id, session_id AS sessionId, status, trigger, result_json AS resultJson, retried_run_id AS retriedRunId, text, error, input_json AS inputJson, created_at AS createdAt, reply_id AS replyId, output_message_id AS outputMessageId, after_message_id AS afterMessageId FROM chat_runs WHERE session_id = ? AND (? IS NULL OR rowid < ?) ORDER BY rowid DESC LIMIT 21')
+    const rows = this.db.prepare(`SELECT ${summaryColumns}, input_json AS inputJson FROM chat_runs WHERE session_id = ? AND (? IS NULL OR rowid < ?) ORDER BY rowid DESC LIMIT 21`)
       .all(sessionId, position, position) as (Omit<RunRecord, 'requests' | 'result'> & { resultJson: string })[]
     const page = rows.slice(0, 20)
     const snapshots = this.db.prepare('SELECT sequence, payload_json AS payloadJson, sources_json AS sourcesJson FROM request_snapshots WHERE run_id = ? ORDER BY sequence')

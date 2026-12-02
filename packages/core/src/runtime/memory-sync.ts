@@ -23,7 +23,6 @@ export interface MemorySyncPlan {
   changed: MemoryTouch[]
   skipped: MemoryTouch[]
   nextEntries: Map<string, MemoryEntry[]>
-  snapshots: Map<string, MemoryEntry[]>
 }
 
 export function hasRunMemoryWrites(calls: readonly ToolCallRecord[], runId: string | null): boolean {
@@ -49,7 +48,7 @@ export function runMemoryChanges(
     if (call.runId !== runId || call.status !== 'succeeded' || call.tool?.moduleId !== 'memory') continue
     if (call.tool.toolId !== 'upsert' && call.tool.toolId !== 'delete') continue
     const instance = entity.instances.find((item) => item.instanceId === call.tool!.instanceId)
-    const config = instance && !registry.configurationIssue(instance) ? registry.memoryConfig(instance) : undefined
+    const config = instance && registry.memoryConfig(instance)
     if (!instance || !config) continue
     const { key, before, after } = decodeMemoryWrite(call.result)
     const bookId = memoryBookId(instance.instanceId, config.scope === 'session' ? sessionId : entity.id)
@@ -110,7 +109,7 @@ export function planMemorySync(
   for (const [bookId, next] of working) {
     if (!isDeepStrictEqual(snapshots.get(bookId), next)) nextEntries.set(bookId, next)
   }
-  return { changed, skipped: orderedSkipped, nextEntries, snapshots }
+  return { changed, skipped: orderedSkipped, nextEntries }
 }
 
 export function operationMemoryPlan(
@@ -121,15 +120,7 @@ export function operationMemoryPlan(
   registry: ModuleRegistry,
   operation: RunOperation,
   latest?: Pick<RunSummary, 'id' | 'status'>,
-): MemorySyncPlan & { restoreEntries: Map<string, MemoryEntry[]>; bookLabels: Map<string, { bookName: string; scope: MemoryConfig['scope'] }> } {
-  const bookLabels = new Map<string, { bookName: string; scope: MemoryConfig['scope'] }>()
-  for (const instance of entity.instances) {
-    if (!session.context.includedInstances.includes(instance.instanceId) || registry.configurationIssue(instance)) continue
-    const config = registry.memoryConfig(instance)
-    if (!config) continue
-    const id = memoryBookId(instance.instanceId, config.scope === 'session' ? session.id : entity.id)
-    if (store.has(id)) bookLabels.set(id, { bookName: instance.name, scope: config.scope })
-  }
+): MemorySyncPlan & { interruptedBaseline: Map<string, MemoryEntry[]>; labels: Map<string, MemoryTouch> } {
   if (operation.result.kind === 'replace') {
     const targetId = operation.result.messageId
     const target = session.messages.find((message) => message.id === targetId)
@@ -139,26 +130,14 @@ export function operationMemoryPlan(
     const interruptedChanges = unrecoveredId ? runMemoryChanges(calls, unrecoveredId, entity, session.id, registry) : []
     // 按时间正序组合，planMemorySync 逆序回退时会先撤销后发生的中断运行，再撤销原回复版本。
     const plan = planMemorySync(store, [...targetChanges, ...interruptedChanges], [])
-    const restorePlan = interruptedChanges.length ? planMemorySync(store, interruptedChanges, []) : null
-    const restoreEntries = new Map<string, MemoryEntry[]>()
-    for (const bookId of new Set([...bookLabels.keys(), ...plan.snapshots.keys()])) {
-      if (!store.has(bookId)) continue
-      const baseline = restorePlan?.nextEntries.get(bookId) ?? plan.snapshots.get(bookId) ?? store.load(bookId).entries
-      restoreEntries.set(bookId, structuredClone(baseline))
-    }
-    for (const item of [...targetChanges, ...interruptedChanges]) {
-      if (!bookLabels.has(item.bookId)) bookLabels.set(item.bookId, { bookName: item.bookName, scope: item.scope })
-    }
-    return { ...plan, restoreEntries, bookLabels }
+    const interruptedBaseline = interruptedChanges.length ? planMemorySync(store, interruptedChanges, []).nextEntries : new Map<string, MemoryEntry[]>()
+    return { ...plan, interruptedBaseline, labels: new Map([...targetChanges, ...interruptedChanges].map((change) => [change.bookId, change])) }
   }
   if (operation.trigger === 'retry' && operation.retriedRunId) {
     const changes = runMemoryChanges(calls, operation.retriedRunId, entity, session.id, registry)
-    for (const item of changes) {
-      if (!bookLabels.has(item.bookId)) bookLabels.set(item.bookId, { bookName: item.bookName, scope: item.scope })
-    }
-    return { ...planMemorySync(store, changes, []), restoreEntries: new Map(), bookLabels }
+    return { ...planMemorySync(store, changes, []), labels: new Map(changes.map((change) => [change.bookId, change])), interruptedBaseline: new Map() }
   }
-  return { changed: [], skipped: [], nextEntries: new Map(), snapshots: new Map(), restoreEntries: new Map(), bookLabels }
+  return { changed: [], skipped: [], nextEntries: new Map(), labels: new Map(), interruptedBaseline: new Map() }
 }
 
 export function summarizeMemoryTouches(items: readonly MemoryTouch[]): string {

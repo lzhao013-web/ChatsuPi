@@ -141,7 +141,7 @@ export function createSpeechDirector(prepare: PrepareSpeechModel): SpeechDirecto
     catch (error) { return generationFailed(error instanceof Error ? error.message : '无法初始化表演指导模型。') }
     let diagnostic: string | undefined
     const timestamp = Date.now()
-    const result = await executeOnce({ ...options, signal, budget: { requestMilliseconds: config.runBudget?.requestMilliseconds }, onText: () => {}, onFailure: (failure) => {
+    const result = await executeOnce({ ...options, signal, budget: { requestMilliseconds: config.runBudget?.requestMilliseconds }, onFailure: (failure) => {
       diagnostic = failure.detail
       options.onFailure?.(failure)
     }, messages: [

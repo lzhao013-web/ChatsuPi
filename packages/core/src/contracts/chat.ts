@@ -7,6 +7,7 @@ import { statusChangesSchema, type StatusDesignRequest, type StatusDesignCharact
 import type { RegexRequest, RegexResult, RuntimeRegexRule } from './regex'
 import { entityAppearanceSchema, type EntityAppearance } from './appearance'
 import { presetContentSchema, presetIdSchema, type GlobalPreset, type ModuleDescriptor, type PresetImportPreview, type PresetImportOptions } from './presets'
+import { sessionThinkingLevelSchema } from './model'
 import type { AvailableModel, ContextWindowInfo, ModelOutputLimits, ModelSettings, ProviderSettings, SessionThinkingState, ThinkingCapabilityInfo } from './model'
 import { globalConfigurationSchema, replyDisplayModeSchema, sessionSettingsSchema, type GlobalConfiguration, type ReplyDisplayMode, type SessionSettings } from './configuration'
 import type { Message } from '@earendil-works/pi-ai'
@@ -96,7 +97,8 @@ export interface Session {
   context: SessionContext; messages: ChatMessage[]
 }
 export interface SessionSummary { id: string; entityId: string; title: string; version: number; modelProfileId: string }
-export interface InputMessage { role: 'system' | 'user' | 'assistant' | 'toolResult'; content: string; native?: Message; toolGroupId?: string }
+export type InputMessage = { role: 'system' | 'user' | 'assistant'; content: string; native?: never; toolGroupId?: never }
+  | { role: Message['role']; content: string; native: Message; toolGroupId: string }
 export interface ContextItem {
   entryId: string; label: string; source: ContextEntry['source']; text: string; defaultText: string | null
   defaultMode: ModuleMode | null; issue: string | null
@@ -146,16 +148,15 @@ export interface RunRecord extends RunSummary {
 export interface RunProgress { text: string; thinking: string; phase: 'waiting' | 'thinking' | 'output' | 'tools' | 'settling'; sequence: number }
 export interface ActiveRun extends RunOperation, RunProgress { awaitingApproval: boolean; sessionId: string; runId: string; replyId: string; userMessageId: string | null; worldBooks: WorldBookActivity[]; regexRules: RuntimeRegexRule[] }
 export interface UnavailableEntity { id: string; name: string; issue: string }
-export interface ChatState {
-  unavailableEntities: (UnavailableEntity & { index: number })[]; unavailableSessionEntityId: string | null
+interface ChatView {
+  unavailableEntities: (UnavailableEntity & { index: number })[]
   illustrations?: import('./illustration').Illustration[]
   memoryBooks: MemoryBookView[]
   statusPanel?: StatusPanelView | null
-  entities: Entity[]; pinnedEntityIds: string[]; sessions: SessionSummary[]; session: Session | null; runs: RunRecord[]
-  global: GlobalConfiguration; sessionModel: ModelSettings | null; hasCredential: boolean
+  entities: Entity[]; pinnedEntityIds: string[]; sessions: SessionSummary[]
+  global: GlobalConfiguration; hasCredential: boolean
   connectionCredentials: Record<string, boolean>
   modelThinking: Record<string, ThinkingCapabilityInfo>
-  sessionThinking: SessionThinkingState | null
   models: { id: string; name: string }[]; modules: ModuleDescriptor[]
   moduleIssues: Record<string, string>
   presets: GlobalPreset[]; presetIssues: Record<string, string[]>; active: ActiveRun[]
@@ -164,15 +165,21 @@ export interface ChatState {
   tools: ToolInfo[]; toolCalls: ToolCallRecord[]; toolGroups: ToolGroup[]; toolGrants: ToolGrant[]
   executions: RunSummary[]; runSteps: RunStep[]
   searchCredentials: Record<SearchProvider, boolean>
-  preview: ContextPreview | null
   worldBookPreview: WorldBookPreview | null
-  contextUsage: (ContextWindowInfo & { estimatedInputTokens: number | null }) | null
   generation: {
-    regenerate: { messageId: string; preview: ContextPreview } | null
-    continue: { messageId: string; preview: ContextPreview } | null
-    retry: { runId: string; result: ResultTarget; preview: ContextPreview } | null
+    regenerate: { messageId: string } | null
+    continue: { messageId: string } | null
+    retry: { runId: string; result: ResultTarget } | null
   }
 }
+
+export type SessionChatState = ChatView & {
+  selection: 'session'; session: Session; currentEntity: Entity; messageEntries: Record<string, MessageEntry>; unavailableSessionEntityId: null
+  sessionModel: ModelSettings; sessionThinking: SessionThinkingState; preview: ContextPreview; contextUsage: ContextWindowInfo & { estimatedInputTokens: number | null }
+}
+export type ChatState = SessionChatState | (ChatView & {
+  session: null; currentEntity: null; sessionModel: null; sessionThinking: null; preview: null; contextUsage: null
+} & ({ selection: 'none'; unavailableSessionEntityId: null } | { selection: 'unavailable'; unavailableSessionEntityId: string }))
 
 const customMacrosSchema = z.record(z.string().refine(isCustomMacroName, '自定义宏名称无效'), z.string().refine((value) => !!value.trim(), '自定义宏值不能为空')).refine((values) => Object.keys(values).length <= 1000 && Object.entries(values).reduce((size, [key, value]) => size + key.length + value.length, 0) <= 4 * 1024 * 1024, '自定义宏超过数量或长度限制')
 const sessionTarget = { sessionId: id, version }
@@ -215,6 +222,9 @@ export const chatCommandSchema = z.discriminatedUnion('type', [
   }).strict(),
   z.object({ type: z.literal('connection.key'), connectionId: id, key: z.string().trim().max(4096) }).strict(),
   z.object({ type: z.literal('connection.chatgpt'), connectionId: id, action: z.enum(['login', 'cancel', 'disconnect']) }).strict(),
+  z.strictObject({ type: z.literal('session.model'), ...sessionTarget, modelProfileId: id }),
+  z.strictObject({ type: z.literal('session.thinking'), ...sessionTarget, modelProfileId: id, level: sessionThinkingLevelSchema.nullable() }),
+  z.strictObject({ type: z.literal('session.display'), ...sessionTarget, mode: replyDisplayModeSchema.nullable() }),
   z.object({ type: z.literal('session.settings'), ...sessionTarget, settings: sessionSettingsSchema }).strict(),
   z.object({ type: z.literal('module.include'), ...sessionTarget, instanceId: id, mode: moduleModeSchema.optional() }).strict(),
   z.object({ type: z.literal('module.state'), ...sessionTarget, instanceId: id, state: z.enum(['default', 'enabled', 'disabled']) }).strict(),
@@ -252,14 +262,14 @@ export const chatHistorySchema = z.object({ sessionId: id, before: id.nullable()
 export type ChatHistoryQuery = z.infer<typeof chatHistorySchema>
 export interface RunPage { runs: RunRecord[]; next: string | null }
 export type ChatCommand = z.infer<typeof chatCommandSchema>
-export type ChatResult = { kind: 'entity' | 'session' | 'run' | 'preset'; id: string } | { kind: 'done' }
+export type ChatResult = { kind: 'settings'; version: number } | { kind: 'entity' | 'session' | 'run' | 'preset'; id: string } | { kind: 'done' }
 export type ChatEvent = ({ type: 'progress'; sessionId: string; runId: string } & RunProgress)
   | { type: 'finished'; sessionId: string; runId: string; replySaved: boolean }
   | { type: 'tools'; sessionId: string; runId: string }
   | { type: 'tool.approval'; sessionId: string; runId: string; callId: string; pending: boolean }
   | { type: 'memory.notice'; sessionId: string; message: string }
   | { type: 'status.changed'; sessionId: string }
-  | { type: 'session.title' | 'session.open'; sessionId: string }
+  | { type: 'session.title' | 'session.open' | 'history.changed'; sessionId: string }
   | { type: 'context.tokens' }
 export type StorageDirectory = 'config' | 'data' | 'state' | 'cache' | 'legacy'
 export type CacheKind = 'tokenizers' | 'electron'

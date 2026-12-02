@@ -14,7 +14,7 @@ const designPrompt = [
   '已有节点的 style 是结构化内联样式，不是 CSS 字符串。布局最多 64 个节点、7 层深度，每组最多 12 个直接子节点。',
 ].join('\n')
 
-type DesignRequest = Omit<ExecuteInput, 'messages' | 'onText'>
+type DesignRequest = Omit<ExecuteInput, 'messages'>
 
 export function statusDesignOutputSchema(layoutOnly: boolean): unknown {
   const source = z.toJSONSchema(statusDesignTransportSchema(layoutOnly), { target: 'draft-07' })
@@ -71,7 +71,7 @@ export async function designStatusPanel(input: StatusDesignRequest, request: Des
   let feedback: { error: string; rejected: string } | undefined
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const timestamp = Date.now()
-    const result = await executeOnce({ ...request, options, onText: () => {}, messages: [
+    const result = await executeOnce({ ...request, options, messages: [
       { role: 'system', content: designPrompt, timestamp },
       { role: 'user', content: JSON.stringify({ ...prompt, ...feedback }), timestamp },
     ] })

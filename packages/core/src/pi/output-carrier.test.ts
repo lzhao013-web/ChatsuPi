@@ -18,12 +18,12 @@ it('真实 OpenAI SDK 解码跨块 JSON 参数，原始载体请求不执行也�
       + packet({}, 'tool_calls') + 'data: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } }))
   vi.stubGlobal('fetch', fetcher)
   const resolved = resolveChatModel({ provider: { kind: 'openai-compatible', baseUrl: 'https://example.invalid/v1', modelId: 'test' }, maxTokens: 1024, temperature: null })
-  const onText = vi.fn(), onEvent = vi.fn(), onResponse = vi.fn()
+  const onEvent = vi.fn(), onResponse = vi.fn()
   const result = await executeOnce({ ...resolved, messages: inputMessages(), signal: new AbortController().signal, options: { apiKey: 'synthetic-key' },
-    onText, onEvent, outputCarrier: { tool, onResponse },
+    onEvent, outputCarrier: { tool, onResponse },
   })
   expect(result).toEqual({ status: 'succeeded', text, stopReason: 'stop' })
-  expect(onText.mock.calls.some(([value]) => value && text.startsWith(value) && value !== text)).toBe(true)
+  expect(onEvent.mock.calls.some(([event]) => event.type === 'message_update' && event.assistantMessageEvent.type === 'text_delta' && text.startsWith(event.assistantMessageEvent.delta) && event.assistantMessageEvent.delta.length > 0 && event.assistantMessageEvent.delta !== text)).toBe(true)
   expect(onResponse).toHaveBeenCalledWith({ stopReason: 'toolUse', text: '', calls: [expect.objectContaining({ name: tool.name, arguments: { display_stream: text } })] })
   expect(onEvent.mock.calls.some(([event]) => event.type === 'tool_execution_start')).toBe(false)
   expect(fetcher).toHaveBeenCalledTimes(1)
@@ -42,7 +42,7 @@ it('Anthropic 使用原生 tool_use 增量还原正文，不发出工具结果�
   vi.stubGlobal('fetch', fetcher)
   const resolved = resolveChatModel({ provider: { kind: 'anthropic', modelId: 'claude-test' }, maxTokens: 1024, temperature: null })
   const result = await executeOnce({ ...resolved, messages: inputMessages(), signal: new AbortController().signal, options: { apiKey: 'synthetic-key' },
-    onText: () => {}, outputCarrier: { tool, onResponse: () => {} },
+    outputCarrier: { tool, onResponse: () => {} },
   })
   expect(result).toEqual({ status: 'succeeded', text, stopReason: 'stop' })
   expect(fetcher).toHaveBeenCalledTimes(1)
@@ -56,7 +56,7 @@ it.each(['google-gemini', 'google-vertex'] as const)('%s 通过原生 functionCa
   const provider = kind === 'google-vertex' ? { kind, modelId: 'gemini-2.5-flash', vertex: { mode: 'express' as const } } : { kind, modelId: 'gemini-2.5-flash' }
   const resolved = resolveChatModel({ provider, maxTokens: 1024, temperature: null })
   const result = await executeOnce({ ...resolved, messages: inputMessages(), signal: new AbortController().signal, options: { apiKey: 'synthetic-key' },
-    onText: () => {}, outputCarrier: { tool, onResponse: () => {} },
+    outputCarrier: { tool, onResponse: () => {} },
   })
   expect(result).toEqual({ status: 'succeeded', text, stopReason: 'stop' })
   expect(fetcher).toHaveBeenCalledTimes(1)
@@ -65,7 +65,7 @@ it.each(['google-gemini', 'google-vertex'] as const)('%s 通过原生 functionCa
 it.each(['length', 'aborted', 'error'] as const)('载体的 %s 不会被转成成功', async (stopReason) => {
   const message = { ...assistant(), stopReason, content: [{ type: 'toolCall' as const, id: 'a', name: tool.name, arguments: { display_stream: '未完' } }] }
   const result = await executeOnce({ model: testModel, streamFn: () => responseStream(message), messages: inputMessages(), signal: new AbortController().signal,
-    options: {}, onText: () => {}, outputCarrier: { tool, onResponse: () => {} },
+    options: {}, outputCarrier: { tool, onResponse: () => {} },
   })
   expect(result).toMatchObject({ text: '未完', status: stopReason === 'aborted' ? 'cancelled' : 'failed' })
 })
@@ -73,7 +73,7 @@ it.each(['length', 'aborted', 'error'] as const)('载体的 %s 不会被转成�
 it('普通正文回退和多通道最长值选择不追加重复文本，缺少载体字段明确失败', async () => {
   const run = (content: ReturnType<typeof assistant>['content'], stopReason: ReturnType<typeof assistant>['stopReason']) => executeOnce({
     model: testModel, streamFn: () => responseStream({ ...assistant(), content, stopReason }), messages: inputMessages(), signal: new AbortController().signal,
-    options: {}, onText: () => {}, outputCarrier: { tool, onResponse: () => {} },
+    options: {}, outputCarrier: { tool, onResponse: () => {} },
   })
   expect(await run([{ type: 'text', text: '直接返回' }], 'stop')).toMatchObject({ status: 'succeeded', text: '直接返回' })
   expect(await run([{ type: 'text', text: '短' }, { type: 'toolCall', id: 'a', name: tool.name, arguments: { display_stream: '较长正文' } }], 'toolUse'))
@@ -88,7 +88,7 @@ it('普通工具仍由 pi 执行并回填，不吞掉工具结果或替工具授
     .mockImplementationOnce(() => responseStream({ ...assistant(), stopReason: 'toolUse', content: [{ type: 'toolCall', id: 'out', name: tool.name, arguments: { display_stream: '最终答复' } }] }))
   const beforeToolCall = vi.fn(async () => undefined)
   const records: OutputCarrierResponse[] = []
-  const result = await executeOnce({ model: testModel, streamFn, messages: inputMessages(), signal: new AbortController().signal, options: {}, onText: () => {},
+  const result = await executeOnce({ model: testModel, streamFn, messages: inputMessages(), signal: new AbortController().signal, options: {},
     outputCarrier: { tool, onResponse: (response) => records.push(response) }, beforeToolCall,
     tools: [{ name: 'lookup', label: '查询', description: '查值', parameters: { type: 'object', properties: {} }, execute }],
   })

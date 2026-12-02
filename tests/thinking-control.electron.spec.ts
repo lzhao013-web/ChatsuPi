@@ -1,17 +1,18 @@
+import { inspectChat } from './fixtures/inspect-chat'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { createServer } from 'node:http'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
+import type { ChatCommand } from '@chatsupi/core/chat-contracts'
 import { configureModel } from './fixtures/global-config'
 import { openSession } from './fixtures/session-navigation'
 import { captureWindow } from './fixtures/capture-window'
 
 let app: ElectronApplication, page: Page, profile: string, endpoint: string, sessionId: string
 let server: ReturnType<typeof createServer>, payloads: Record<string, unknown>[]
-const load = (id: string | null = sessionId): Promise<ChatState> => page.evaluate((id) => window.chatsupiChat.load(id), id)
+const load = (id: string | null = sessionId) => inspectChat(page, id)
 const command = (input: ChatCommand) => page.evaluate((input) => window.chatsupiChat.command(input), input)
 async function launch() {
   const env: Record<string, string> = { ...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined)), CHATSUPI_USER_DATA: profile, CHATSUPI_TEST_BACKGROUND: '1' }
@@ -294,4 +295,20 @@ test('分档覆盖按模型记忆、标题隔离思考、协议变更冲突提�
   await expect.poll(async () => (await load()).session!.settings.thinkingLevels).toBeUndefined()
   await resetTrigger.click()
   await expect(page.getByRole('group', { name: '选择会话思考强度', exact: true })).toHaveCount(0)
+})
+
+test('快捷选择模型后立即发送，使用刚选的模型且只提交一次草稿', async () => {
+  const { global, session } = await load(), base = global.models.find((model) => model.id === session!.settings.modelProfileId)!
+  global.models.push({ ...base, id: randomUUID(), name: '新选择', modelId: 'next-model' })
+  global.chatPreferences.autoSessionTitle = false
+  await command({ type: 'global.save', config: global })
+  await page.reload(); await openSession(page, '对话 1')
+  await page.getByLabel('输入消息', { exact: true }).fill('按新选择生成')
+  const send = await page.getByRole('button', { name: '发送', exact: true }).elementHandle()
+  await page.getByRole('button', { name: /^切换模型：/ }).click()
+  const option = page.getByRole('group', { name: '选择会话模型' }).getByRole('button', { name: /next-model/ })
+  await option.evaluate((option, send) => { (option as HTMLButtonElement).click(); (send as HTMLButtonElement).click() }, send)
+  await expect.poll(() => payloads.map((request) => request.model)).toEqual(['next-model'])
+  await idle()
+  expect((await load()).session!.messages.filter(({ author }) => author === 'user').map(({ text }) => text)).toEqual(['按新选择生成'])
 })

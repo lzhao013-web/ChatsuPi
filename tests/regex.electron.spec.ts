@@ -1,10 +1,11 @@
+import { inspectChat } from './fixtures/inspect-chat'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { createServer } from 'node:http'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
+import type { ChatCommand } from '@chatsupi/core/chat-contracts'
 import type { RegexRule } from '@chatsupi/core/regex-contracts'
 import { configureModel } from './fixtures/global-config'
 import { openEntitySettings } from './fixtures/entity-actions'
@@ -17,7 +18,7 @@ const answer = (index: number) => `终端噪声\n<content>极其正文 ${index}<
 const rule = (name: string, pattern: string, replacement: string, target: RegexRule['target'], minDepth: number | null = null): RegexRule => ({
   id: randomUUID(), name, pattern, replacement, flags: 'g', target, minDepth, maxDepth: null, enabled: true,
 })
-const load = (): Promise<ChatState> => page.evaluate((id) => window.chatsupiChat.load(id), sessionId)
+const load = () => inspectChat(page, sessionId)
 const command = (value: ChatCommand) => page.evaluate((value) => window.chatsupiChat.command(value), value)
 const idle = async () => { await expect.poll(async () => (await load()).active.length).toBe(0) }
 async function send(text = '继续') {

@@ -1,3 +1,4 @@
+import { inspectChat } from './fixtures/inspect-chat'
 import { _electron as electron, expect, test, type ElectronApplication } from '@playwright/test'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -57,7 +58,7 @@ test('ChatGPT 订阅：设置、取消、回调、重启后刷新并聊天，以
     app = await launch()
     let page = await app.firstWindow()
     const command = (input: ChatCommand) => page.evaluate((input) => window.chatsupiChat.command(input), input)
-    const load = (id: string | null = null) => page.evaluate((id) => window.chatsupiChat.load(id), id)
+    const load = (id: string | null = null) => inspectChat(page, id)
     await mockOpenAI(app)
     await page.getByRole('button', { name: '全局设置', exact: true }).click()
     const settings = page.getByRole('dialog', { name: '全局设置', exact: true })

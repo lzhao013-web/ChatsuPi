@@ -49,7 +49,7 @@ for (const provider of ['anthropic', 'openai-compatible'] as const) describe(`${
     const fetchFn = slowFetch(700_000, 80_000)
     vi.stubGlobal('fetch', fetchFn)
     const pending = executeOnce({ model, streamFn, messages: inputMessages(), signal: new AbortController().signal,
-      options: { apiKey: 'test-not-real' }, onText: () => {} })
+      options: { apiKey: 'test-not-real' } })
     await vi.runAllTimersAsync()
     expect(await pending).toMatchObject({ status: 'succeeded', text: '慢请求完成' })
     expect(fetchFn).toHaveBeenCalledTimes(1); expect(performance.now()).toBe(780_000); expect(vi.getTimerCount()).toBe(0)
@@ -59,7 +59,7 @@ for (const provider of ['anthropic', 'openai-compatible'] as const) describe(`${
     const fetchFn = slowFetch(headersDelay, bodyDelay)
     vi.stubGlobal('fetch', fetchFn)
     const pending = executeOnce({ model, streamFn, messages: inputMessages(), signal: new AbortController().signal, budget: { requestMilliseconds: 1000 },
-      options: { apiKey: 'test-not-real' }, onText: () => {} })
+      options: { apiKey: 'test-not-real' } })
     await vi.runAllTimersAsync()
     expect(await pending).toMatchObject({ status: 'failed', error: 'limit', limit: { kind: 'requestMilliseconds', used: 1000, maximum: 1000 } })
     expect(fetchFn).toHaveBeenCalledTimes(1); expect(vi.getTimerCount()).toBe(0)
@@ -69,7 +69,7 @@ for (const provider of ['anthropic', 'openai-compatible'] as const) describe(`${
     const controller = new AbortController(), fetchFn = slowFetch(700_000, 0)
     vi.stubGlobal('fetch', fetchFn)
     const pending = executeOnce({ model, streamFn, messages: inputMessages(), signal: controller.signal,
-      options: { apiKey: 'test-not-real' }, onText: () => {} })
+      options: { apiKey: 'test-not-real' } })
     setTimeout(() => controller.abort(), 75_000)
     await vi.runAllTimersAsync()
     expect(await pending).toMatchObject({ status: 'cancelled' })
@@ -79,7 +79,7 @@ for (const provider of ['anthropic', 'openai-compatible'] as const) describe(`${
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance', 'Date'] })
     vi.stubGlobal('fetch', slowFetch(5000, 0))
     const pending = executeOnce({ model, streamFn, messages: inputMessages(), signal: new AbortController().signal, budget: { milliseconds: 1000 },
-      options: { apiKey: 'test-not-real' }, onText: () => {} })
+      options: { apiKey: 'test-not-real' } })
     await vi.runAllTimersAsync()
     expect(await pending).toMatchObject({ status: 'failed', error: 'limit', limit: { kind: 'milliseconds', maximum: 1000 } })
     expect(vi.getTimerCount()).toBe(0)

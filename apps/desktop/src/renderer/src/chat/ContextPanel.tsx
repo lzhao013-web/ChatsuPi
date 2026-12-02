@@ -2,39 +2,39 @@ import { useState } from 'react'
 import { memoryScopeLabel } from '@chatsupi/core/memory'
 import { MemoryEditor } from './MemoryEditor'
 import { ArrowDown, ArrowUp, Layers3, Plus, RotateCcw, Trash2, Wrench, X } from 'lucide-react'
-import type { ChatCommand, ChatState, ContextItem, Entity, ModuleEntry, ModuleInstance, ModuleMode, VariableBinding } from '@chatsupi/core/chat-contracts'
+import type { ChatCommand, SessionChatState, ContextItem, Entity, ModuleEntry, ModuleInstance, ModuleMode, VariableBinding } from '@chatsupi/core/chat-contracts'
 import { Button } from '../components/ui/button'
 import { useConfirm } from '../components/ui/confirm-dialog'
 import { positionDetail, positionSummary } from './InjectionEditor'
 import './context-editor.css'
 
 export function ContextPanel({ state, send, save, edit, create, include, editVariable, openTools, openPreview, openEntitySettings, close, disabled }: {
-  save: (command: ChatCommand) => Promise<void>; state: ChatState; send: (command: ChatCommand) => void; edit: (item: ContextItem) => void
+  save: (command: ChatCommand) => Promise<void>; state: SessionChatState; send: (command: ChatCommand) => void; edit: (item: ContextItem) => void
   create: (mode: ModuleMode) => void; include: (instance: ModuleInstance) => void; editVariable: (binding: VariableBinding) => void; openTools: () => void; openPreview: () => void; openEntitySettings: (entity: Entity) => void; close: () => void; disabled: boolean
 }) {
   const { ask, confirmDialog } = useConfirm()
-  const session = state.session!
+  const session = state.session
   const [bookId, setBookId] = useState<string | null>(null)
   const openBook = state.memoryBooks.find((book) => book.instanceId === bookId)
   const active = state.active.find((run) => run.sessionId === session.id)
   const locked = (item: ContextItem | undefined) => item?.source.kind === 'message' &&
     (active?.userMessageId === item.source.messageId || ((active?.result.kind === 'replace' || active?.result.kind === 'extend') && active.result.messageId === item.source.messageId))
-  const entity = state.entities.find((entity) => entity.id === session.entityId)!
+  const entity = state.currentEntity
   const showTools = entity.instances.some((instance) => state.modules.some((module) => module.moduleId === instance.moduleId && module.hasTools))
     || state.toolGroups.length > 0 || state.toolCalls.length > 0
   const awaitingTools = state.toolCalls.some((call) => call.status === 'awaiting')
   const enabledToolCount = state.tools.filter((tool) => tool.enabled && !tool.issue).length
   const includedCount = entity.instances.filter((instance) => session.context.includedInstances.includes(instance.instanceId)).length
-  const resolved = state.preview?.ok ? state.preview.value : state.preview
-  const items = resolved?.items ?? []
+  const resolved = state.preview.ok ? state.preview.value : state.preview
+  const items = resolved.items
   const byId = new Map(items.map((item) => [item.entryId, item]))
-  const ordered = (resolved?.order ?? []).map((id) => byId.get(id)!)
+  const ordered = resolved.order.map((id) => byId.get(id)!)
   const system = ordered.filter((item) => item.mode.kind === 'system' && !item.reference)
   const books = (state.global.worldBooks ?? []).flatMap((book) => {
     const entries = ordered.filter((item) => item.reference?.bookId === book.id)
     return entries.length ? [{ book, entries }] : []
   })
-  const dialogue = (resolved?.order ?? []).map((id) => items.find((item) => item.entryId === id)!).filter((item) => item.mode.kind !== 'system')
+  const dialogue = ordered.filter((item) => item.mode.kind !== 'system')
   const historyItems = dialogue.filter((item) => item.source.kind !== 'message' && !item.reference)
   const ordinaryItems = dialogue.filter((item) => item.source.kind === 'message')
 

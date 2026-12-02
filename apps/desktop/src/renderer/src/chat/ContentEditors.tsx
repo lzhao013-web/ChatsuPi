@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { moduleModeSchema, type ChatCommand, type ContextItem, type MessageEntry, type ModuleEntry, type ModuleMode, type Session, type VariableBinding } from '@chatsupi/core/chat-contracts'
+import { moduleModeSchema, type ChatCommand, type ChatMessage, type ContextItem, type MessageEntry, type ModuleEntry, type ModuleMode, type Session, type VariableBinding } from '@chatsupi/core/chat-contracts'
 import { Button } from '../components/ui/button'
 import { useConfirm } from '../components/ui/confirm-dialog'
 import { Dialog } from '../components/ui/dialog'
@@ -8,11 +8,12 @@ import { useTemplateMacroDraft } from './CustomMacros'
 import { TemplatePreview, TemplateVariableChips } from './TemplatePreview'
 import './context-editor.css'
 
-export function MessageEditor({ session, messageId, save, close }: {
-  session: Session; messageId: string | null; save: (command: ChatCommand) => Promise<void>; close: () => void
+export interface EditableMessage { message: ChatMessage; entry: MessageEntry }
+
+export function MessageEditor({ session, target, save, close }: {
+  session: Session; target: EditableMessage | null; save: (command: ChatCommand) => Promise<void>; close: () => void
 }) {
-  const message = messageId ? session.messages.find((message) => message.id === messageId)! : null
-  const entry = messageId ? session.context.entries.find((entry) => entry.source.kind === 'message' && entry.source.messageId === messageId) as MessageEntry : null
+  const message = target?.message, entry = target?.entry
   const [text, setText] = useState(message?.text ?? '')
   const [role, setRole] = useState<'user' | 'assistant' | 'system'>(entry?.mode.kind === 'system' ? 'system' : entry?.mode.kind === 'message' ? entry.mode.role : 'user')
   const [enabled, setEnabled] = useState(entry?.enabled ?? true)
@@ -34,7 +35,7 @@ export function MessageEditor({ session, messageId, save, close }: {
   const submit = async () => {
     setBusy(true); setError('')
     try {
-      if (messageId) await save({ type: 'message.save', sessionId: session.id, version: session.version, messageId, text, role, enabled })
+      if (message) await save({ type: 'message.save', sessionId: session.id, version: session.version, messageId: message.id, text, role, enabled })
       else if (role !== 'system') await save({ type: 'message.insert', sessionId: session.id, version: session.version, text, role })
       close()
     } catch (cause) { setError(cause instanceof Error ? cause.message : '保存失败') }
@@ -74,14 +75,12 @@ export function MessageEditor({ session, messageId, save, close }: {
   </Dialog>{confirmDialog}</>
 }
 
-export function InlineMessageEditor({ session, messageId, save, close }: {
+export function InlineMessageEditor({ session, message, entry, save, close }: {
   session: Session
-  messageId: string
+  message: ChatMessage; entry: MessageEntry
   save: (command: ChatCommand) => Promise<void>
   close: () => void
 }) {
-  const message = session.messages.find((item) => item.id === messageId)!
-  const entry = session.context.entries.find((item) => item.source.kind === 'message' && item.source.messageId === messageId) as MessageEntry
   const initialRole: 'user' | 'assistant' | 'system' = entry.mode.kind === 'system' ? 'system' : entry.mode.role
   const [text, setText] = useState(message.text)
   const [role, setRole] = useState<'user' | 'assistant' | 'system'>(initialRole)
@@ -114,7 +113,7 @@ export function InlineMessageEditor({ session, messageId, save, close }: {
     if (busy) return
     setBusy(true); setError('')
     try {
-      await save({ type: 'message.save', sessionId: session.id, version: session.version, messageId, text, role, enabled })
+      await save({ type: 'message.save', sessionId: session.id, version: session.version, messageId: message.id, text, role, enabled })
       close()
     } catch (cause) { setError(cause instanceof Error ? cause.message : '保存失败') }
     finally { setBusy(false) }

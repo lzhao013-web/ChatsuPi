@@ -56,7 +56,7 @@ it.each(['streaming', 'non-streaming'] as const)('订阅 Responses（%s）工具
       + event('response.completed', { response }),
     { headers: { 'content-type': 'text/event-stream' } })
   })
-  const result = await executeOnce({ ...resolveChatModel({ ...settings, requestMode }), messages: inputMessages(), signal: new AbortController().signal, onText: () => {},
+  const result = await executeOnce({ ...resolveChatModel({ ...settings, requestMode }), messages: inputMessages(), signal: new AbortController().signal,
     promptCacheSessionId: sessionId, beforeToolCall, tools: [{ name: 'lookup', label: '查询', description: '查值', parameters: { type: 'object', properties: {} }, execute }],
     options: { apiKey: 'synthetic-chatgpt-token', fetch: fetcher, onPayload: (payload) => { payloads.push(JSON.parse(requestFields(payload))) },
       onProviderStreamEvent: (chunk, model) => {

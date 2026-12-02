@@ -17,7 +17,7 @@ const sse = () => new Response(`data: ${JSON.stringify({ candidates: [{ content:
 
 async function run(modelSettings: ModelSettings, options: ExecuteInput['options']) {
   const resolved = resolveChatModel(modelSettings)
-  return executeOnce({ ...resolved, messages: inputMessages(), signal: new AbortController().signal, onText: () => {},
+  return executeOnce({ ...resolved, messages: inputMessages(), signal: new AbortController().signal,
     options: { maxTokens: modelSettings.maxTokens ?? undefined, reasoning: resolved.reasoning, ...options },
   })
 }

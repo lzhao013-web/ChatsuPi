@@ -1,10 +1,11 @@
+import { inspectChat } from './fixtures/inspect-chat'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { createServer, type ServerResponse } from 'node:http'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import type { ChatCommand, ChatState, Entity, ModuleEntry, RunIntent } from '@chatsupi/core/chat-contracts'
+import type { ChatCommand, Entity, ModuleEntry, RunIntent } from '@chatsupi/core/chat-contracts'
 import { captureWindow } from './fixtures/capture-window'
 import { openEntitySettings } from './fixtures/entity-actions'
 import { configureModel, changeDefaultPersona } from './fixtures/global-config'
@@ -21,7 +22,7 @@ async function launch() {
   page = await app.firstWindow()
   await expect(page.getByRole('heading', { name: 'ChatsuPi', exact: true })).toBeVisible()
 }
-const load = (id: string | null = null): Promise<ChatState> => page.evaluate((id) => window.chatsupiChat.load(id), id)
+const load = (id: string | null = null) => inspectChat(page, id)
 const command = (input: ChatCommand) => page.evaluate((input) => window.chatsupiChat.command(input), input)
 const session = async (id: string) => (await load(id)).session!
 type WithoutSession<T> = T extends unknown ? Omit<T, 'sessionId' | 'version'> : never

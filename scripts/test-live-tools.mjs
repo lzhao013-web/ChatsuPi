@@ -1,3 +1,4 @@
+import { inspectChat } from '../tests/fixtures/inspect-chat.ts'
 import { _electron as electron, expect } from '@playwright/test'
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -19,7 +20,7 @@ const report = { date: new Date().toISOString(), baseUrl, modelId, cases: [], se
 try {
   const page = await app.firstWindow(); await page.getByRole('heading', { name: 'ChatsuPi', exact: true }).waitFor()
   const command = (input) => page.evaluate((input) => globalThis.chatsupiChat.command(input), input)
-  const load = (id = null) => page.evaluate((id) => globalThis.chatsupiChat.load(id), id)
+  const load = (id = null) => inspectChat(page, id)
   await configureGlobalModel(command, load, { provider: { kind: 'openai-compatible', baseUrl, modelId, authMode: noAuth ? 'none' : 'api-key', allowInsecureHttp: flags.includes('--allow-http') }, maxTokens: 1024, temperature: 0 }, noAuth ? undefined : key)
   const scenarios = [
     { name: 'file', moduleId: 'file-tools', config: { read: true, list: false, search: false }, prompt: '请调用 read_file 读取 note.txt，回答文件中的验收代号，不要猜测。', expectedTool: 'read_file' },

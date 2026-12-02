@@ -467,12 +467,8 @@ async function bootstrap(): Promise<void> {
     if (command.type === 'session.delete') speech.discard(command.sessionId)
     for (const { id } of removedSpeechSessions) speech.discard(id)
     if (command.type === 'global.save') {
-      const syncTheme = () => {
-        nativeTheme.themeSource = store.configs.global().appearance?.theme ?? 'light'
-        updateWindowBackground()
-      }
-      if (result instanceof Promise) return result.then((value) => { syncTheme(); return value })
-      syncTheme()
+      nativeTheme.themeSource = store.configs.global().appearance?.theme ?? 'light'
+      updateWindowBackground()
       if (removedSubscriptions.length) return Promise.all(removedSubscriptions.map(({ id }) => chatGpt.disconnect(id))).then(() => result)
     }
     return result

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Check, Copy } from 'lucide-react'
-import type { RunPage, RunRecord } from '@chatsupi/core/chat-contracts'
+import type { RunPage } from '@chatsupi/core/chat-contracts'
 import { Dialog } from '../components/ui/dialog'
 import { Button } from '../components/ui/button'
 import { runStatusTones } from './ExecutionTrace'
@@ -10,7 +10,7 @@ import './inspector-dialogs.css'
 
 const dateTimeFormat = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
 
-export function RequestHistory({ sessionId, recent, close }: { sessionId: string; recent: RunRecord[]; close: () => void }) {
+export function RequestHistory({ sessionId, close }: { sessionId: string; close: () => void }) {
   const [page, setPage] = useState<RunPage | null>(null)
   const [busy, setBusy] = useState(false), [error, setError] = useState('')
   const [filter, setFilter] = useState<'all' | 'issues'>('all')
@@ -33,14 +33,23 @@ export function RequestHistory({ sessionId, recent, close }: { sessionId: string
     setBusy(true); setError('')
     try {
       const value = await window.chatsupiChat.history({ sessionId, before })
-      setPage((current) => before === null ? value : { runs: [...(current?.runs ?? []), ...value.runs], next: value.next })
+      setPage((current) => {
+        if (!current) return value
+        if (before !== null) return current.next === before ? { runs: [...current.runs, ...value.runs], next: value.next } : current
+        const overlap = current.runs.findIndex((run) => run.id === value.runs.at(-1)?.id)
+        return overlap < 0 ? value : { runs: [...value.runs, ...current.runs.slice(overlap + 1)], next: current.next }
+      })
     } catch (cause) { setError(cause instanceof Error ? cause.message : '历史请求读取失败') }
     finally { setBusy(false) }
   }, [sessionId])
-  useEffect(() => { void load(null) }, [load])
+  useEffect(() => {
+    void load(null)
+    return window.chatsupiChat.subscribe((event) => {
+      if ((event.type === 'history.changed' || event.type === 'finished') && event.sessionId === sessionId) void load(null)
+    })
+  }, [load, sessionId])
 
-  const updates = new Map(recent.map((run) => [run.id, run]))
-  const allRuns = (page?.runs ?? []).map((record) => updates.get(record.id) ?? record)
+  const allRuns = page?.runs ?? []
   const issueCount = allRuns.filter((run) => run.status !== 'succeeded' || !!run.error).length
   const visibleRuns = filter === 'issues' ? allRuns.filter((run) => run.status !== 'succeeded' || !!run.error) : allRuns
 

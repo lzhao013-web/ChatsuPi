@@ -1,3 +1,4 @@
+import { inspectChat } from './fixtures/inspect-chat'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { createServer, type ServerResponse } from 'node:http'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -6,7 +7,7 @@ import { join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { spawnSync } from 'node:child_process'
-import type { ChatCommand, ChatState, Entity, ModuleEntry, Session, RunIntent, CustomEntry, ModuleMode } from '@chatsupi/core/chat-contracts'
+import type { ChatCommand, Entity, ModuleEntry, Session, RunIntent, CustomEntry, ModuleMode } from '@chatsupi/core/chat-contracts'
 import type { ModelSettings } from '@chatsupi/core/model'
 import { captureWindow } from './fixtures/capture-window'
 import { openSession } from './fixtures/session-navigation'
@@ -31,7 +32,7 @@ async function launch() {
   page = await app.firstWindow()
   await expect(page.getByRole('heading', { name: 'ChatsuPi', exact: true })).toBeVisible()
 }
-const load = (id: string | null = null): Promise<ChatState> => page.evaluate((id) => window.chatsupiChat.load(id), id)
+const load = (id: string | null = null) => inspectChat(page, id)
 const command = (input: ChatCommand) => page.evaluate((input) => window.chatsupiChat.command(input), input)
 const connection = (): ModelSettings => ({ provider: { kind: 'openai-compatible', baseUrl: endpoint, modelId: 'test-model', authMode: 'none' }, maxTokens: 256, temperature: null })
 async function session(id: string): Promise<Session> { return (await load(id)).session! }
@@ -1181,8 +1182,8 @@ test('替换成功保留消息身份、位置和独立开关，锁定目标但�
   await command({ type: 'message.save', sessionId: a.id, version: current.version, messageId: target.id, text: '手工改写的旧回复', role: 'assistant', enabled: false })
   current = await session(a.id)
   const savedEntry = current.context.entries.find((entry) => entry.source.kind === 'message' && entry.source.messageId === target.id)!
-  const preview = (await load(a.id)).generation.regenerate!.preview
-  expect(preview.ok && preview.value.items.at(-1)?.excluded).toBe('replacement-target')
+  const preview = await page.evaluate((query) => window.chatsupiChat.previewInput(query), { type: 'regenerate' as const, sessionId: a.id, version: current.version, messageId: target.id })
+  expect(preview.ok && preview.excluded).toContainEqual(expect.objectContaining({ id: savedEntry.id, reason: '将替换此回复，旧正文不参与' }))
   mode = 'hold'
   const runId = await startRun(a.id, { type: 'regenerate', messageId: target.id })
   await expect.poll(async () => (await load(a.id)).active[0]?.text).toBe('测试助手的回复')
@@ -1259,7 +1260,7 @@ test('替换重试目标变为中间消息、user、system或被删除时拒绝�
     current = await session(a.id)
     await command({ type: 'message.save', sessionId: a.id, version: current.version, messageId: target.id, text: target.text, role, enabled: true })
     await expect(startRun(a.id, retry)).rejects.toThrow('未改为追加')
-    expect((await load(a.id)).generation.retry!.preview.ok).toBe(false)
+    await expect(page.evaluate((query) => window.chatsupiChat.previewInput(query), { ...retry, sessionId: a.id, version: (await session(a.id)).version })).rejects.toThrow('未改为追加')
   }
   current = await session(a.id)
   await command({ type: 'message.delete', sessionId: a.id, version: current.version, messageId: target.id })
@@ -2027,4 +2028,21 @@ test('v4 数据库升级保留字面占位符，显式启用模板后才展开�
   await app.close(); await launch()
   expect(await session(id)).toEqual(saved)
   expect((await load(id)).runs.find((run) => run.id === oldRun.id)).toEqual(oldRun)
+})
+
+test('历史窗口打开期间显示新的请求快照和运行终态', async () => {
+  const { session } = await setupAssistant()
+  await page.reload(); await openSession(page, session.title)
+  await page.getByRole('button', { name: '更多会话操作', exact: true }).click()
+  await page.getByRole('button', { name: '历史请求', exact: true }).click()
+  const history = page.getByRole('dialog', { name: '历史请求 · 只读', exact: true })
+  await expect(history.getByText('尚无运行记录。')).toBeVisible()
+  mode = 'hold'
+  const id = await startRun(session.id, { type: 'send', text: '观察历史窗口' })
+  const run = history.locator(`[data-run-id="${id}"]`)
+  await expect(run).toContainText('1 次模型请求')
+  await expect.poll(() => held.size).toBe(1)
+  for (const response of held) response.end(packet('', 'stop') + 'data: [DONE]\n\n')
+  await expect(run).toContainText('成功')
+  await expect(history.getByTestId('request-run')).toHaveCount(1)
 })

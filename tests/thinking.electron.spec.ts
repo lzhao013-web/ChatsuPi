@@ -1,10 +1,11 @@
+import { inspectChat } from './fixtures/inspect-chat'
 import { _electron as electron, expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test'
 import { createServer } from 'node:http'
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
+import type { ChatCommand } from '@chatsupi/core/chat-contracts'
 import { configureModel } from './fixtures/global-config'
 import { captureWindow } from './fixtures/capture-window'
 import { openSession } from './fixtures/session-navigation'
@@ -17,7 +18,7 @@ let gates: Map<string, () => void>, thinkingTail: string, batchSize: number, too
 let finishReason: string, cacheReadIncluded: boolean, toolText: string
 const packet = (delta: object, finish: string | null = null) => `data: ${JSON.stringify({ id: 'thinking', object: 'chat.completion.chunk', created: 1, model: 'test-model', choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`
 const thinking = (step: number) => `第 ${step} 步的思考：${step < 3 ? '读取资料并核对来源。' : '资料已经核对，整理最终回答。'}${thinkingTail}`
-const load = (): Promise<ChatState> => page.evaluate((id) => window.chatsupiChat.load(id), sessionId)
+const load = () => inspectChat(page, sessionId)
 const command = (input: ChatCommand) => page.evaluate((input) => window.chatsupiChat.command(input), input)
 const gate = (name: string) => new Promise<void>((done) => gates.set(name, () => { gates.delete(name); done() }))
 async function release(name: string) {

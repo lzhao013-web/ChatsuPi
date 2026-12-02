@@ -1,3 +1,4 @@
+import { inspectChat } from './fixtures/inspect-chat'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { createServer } from 'node:http'
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
@@ -15,7 +16,7 @@ import { openSession } from './fixtures/session-navigation'
 
 let profile: string, app: ElectronApplication, page: Page, endpoint: string, responseDelay: number, replyText: string
 let server: ReturnType<typeof createServer>, requests: { model: string; messages: { role: string; content: string }[]; max_tokens: number; temperature?: number; tools?: { function: { name: string } }[] }[]
-const load = (id: string | null = null): Promise<ChatState> => page.evaluate((id) => window.chatsupiChat.load(id), id)
+const load = (id: string | null = null) => inspectChat(page, id)
 const command = (input: ChatCommand) => page.evaluate((input) => window.chatsupiChat.command(input), input)
 async function launch() {
   const env: Record<string, string> = { ...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined)), CHATSUPI_USER_DATA: profile, CHATSUPI_TEST_BACKGROUND: '1' }

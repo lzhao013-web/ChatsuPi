@@ -82,7 +82,7 @@ test('预设库初始化一次，删除全部后重启不补回，仍能创建�
   expect((await load()).presets).toEqual([])
   const state = await start()
   expect(state.entities[0].instances).toEqual([]); expect(state.session!.messages).toEqual([])
-  expect(state.toolGrants).toEqual([]); expect(state.runs).toEqual([])
+  expect(state.toolGrants).toEqual([]); expect(state.executions).toEqual([])
   expect((await readCatalog()).presets).toEqual([])
 })
 test('酒馆预设先预览再保存，从新建实体的逻辑输入检查角色、位置和停用内容', async () => {
@@ -133,7 +133,7 @@ test('酒馆预设先预览再保存，从新建实体的逻辑输入检查角�
   expect(preview.messages[0].content.indexOf('只写当前场景。')).toBeLessThan(preview.messages[0].content.indexOf('用简体中文写'))
   expect(JSON.stringify(preview.messages)).not.toMatch(/保持旧样式|这里原本是历史内系统消息|只在续写时添加|从未排入|\{\{roll/)
   expect(preview.messages[0].content).toMatch(/掷出 \d+。/)
-  expect(state.runs).toEqual([])
+  expect(state.executions).toEqual([])
   expect(state.toolGrants).toEqual([])
 })
 

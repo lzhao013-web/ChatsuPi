@@ -25,7 +25,7 @@ it.each([
   for (const requestMode of ['streaming', 'non-streaming'] as const) {
     const resolved = resolveChatModel({ ...settings(modelId), requestMode, thinkingLevel })
     const fetcher = vi.fn<typeof fetch>(async () => Response.json({ error: { message: '模拟服务拒绝请求' } }, { status: 403 }))
-    await executeOnce({ ...resolved, messages: inputMessages(), signal: new AbortController().signal, onText: () => {},
+    await executeOnce({ ...resolved, messages: inputMessages(), signal: new AbortController().signal,
       options: { apiKey: key, sessionId, maxTokens: 4096, reasoning: resolved.reasoning, fetch: fetcher } })
     expect(fetcher).toHaveBeenCalledTimes(1)
     const [input, init] = fetcher.mock.calls[0]

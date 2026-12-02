@@ -1,3 +1,4 @@
+import { inspectChat } from './fixtures/inspect-chat'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
@@ -20,7 +21,7 @@ let drafts: unknown[]
 let reply: string, thinking: string
 let holdSettlement = false, holdDesign = false
 let release: (() => void) | undefined
-const load = (): Promise<ChatState> => page.evaluate((id) => window.chatsupiChat.load(id), sessionId)
+const load = () => inspectChat(page, sessionId)
 const command = (input: ChatCommand) => page.evaluate((input) => window.chatsupiChat.command(input), input)
 const target = async () => ({ sessionId, version: (await load()).session!.version })
 const packet = (delta: object, finish_reason: string) => `data: ${JSON.stringify({ id: 'status', object: 'chat.completion.chunk', model: 'status-model', choices: [{ index: 0, delta: { role: 'assistant', ...delta }, finish_reason }] })}\n\ndata: [DONE]\n\n`

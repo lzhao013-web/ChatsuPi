@@ -1,3 +1,4 @@
+import { inspectChat } from '../tests/fixtures/inspect-chat.ts'
 import { _electron as electron, expect } from '@playwright/test'
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -18,7 +19,7 @@ try {
   let page = await app.firstWindow()
   await page.getByRole('heading', { name: 'ChatsuPi', exact: true }).waitFor()
   const command = (command) => page.evaluate((command) => globalThis.chatsupiChat.command(command), command)
-  const load = (id = null) => page.evaluate((id) => globalThis.chatsupiChat.load(id), id)
+  const load = (id = null) => inspectChat(page, id)
   await configureGlobalModel(command, load, {
     provider: { kind: 'openai-compatible', baseUrl, modelId, authMode: noAuth ? 'none' : 'api-key', allowInsecureHttp: flags.includes('--allow-http') },
     maxTokens: 512, temperature: null,
