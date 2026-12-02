@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { TriangleAlert, ArrowDown, ArrowUp, AudioLines, BookOpen, Check, ChevronRight, Copy, CornerDownRight, Ellipsis, Eye, EyeOff, FlaskConical, History, Layers3, Menu, PanelLeftClose, PanelLeftOpen, PanelsTopLeft, MessageSquarePlus, Pencil, Pin, Plus, RotateCcw, Search, Send, Settings, Settings2, Sparkles, Square, Trash2, UserRound, X } from 'lucide-react'
+import { TriangleAlert, ArrowDown, ArrowUp, AudioLines, BookOpen, Check, ChevronRight, Copy, CornerDownRight, Ellipsis, Eye, EyeOff, History, Layers3, Menu, PanelLeftClose, PanelLeftOpen, PanelsTopLeft, MessageSquarePlus, Pencil, Pin, Plus, RotateCcw, Search, Send, Settings, Settings2, Sparkles, Square, Trash2, UserRound, X } from 'lucide-react'
 import { initialGreetings, replyVersions, type ActiveRun, type ChatCommand, type ChatInputPreviewQuery, type RunIntent, type RunProgress, type ContextItem, type CustomEntry, type Entity, type ModuleEntry, type ModuleInstance, type ModuleMode, type Session, type SessionSummary, type UnavailableEntity, type VariableBinding, type RunSummary } from '@chatsupi/core/chat-contracts'
 import { resolveReadingTypography } from '@chatsupi/core/appearance'
 import { speechConnection, activeSpeech, speechMessage, speechVersion, type SpeechTarget } from '@chatsupi/core/speech'
@@ -10,7 +10,6 @@ import { Button } from '../components/ui/button'
 import { useConfirm } from '../components/ui/confirm-dialog'
 import { useActionPopover } from '../components/ui/use-action-popover'
 import { useMediaQuery } from '../lib/use-media-query'
-import { App as ProbeApp } from '../App'
 import { useChat } from './useChat'
 import { WorkspaceWelcome } from './WorkspaceWelcome'
 import { EntityEditor } from './EntityEditor'
@@ -80,12 +79,6 @@ function isEditableTarget(target: EventTarget | null): boolean {
 }
 
 export function Workspace() {
-  const [probe, setProbe] = useState(window.chatsupi.available && location.hash === '#probe')
-  if (probe) return <><div className="px-6 pt-4"><Button className="secondary-button" onClick={() => { history.replaceState(null, '', '#chat'); setProbe(false) }}>返回聊天</Button></div><ProbeApp /></>
-  return <ChatWorkspace openProbe={() => { history.replaceState(null, '', '#probe'); setProbe(true) }} />
-}
-
-function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
   const { state, error, setError, busy, tokenRevision, progress, memoryNotices, dismissMemoryNotice, select, execute, send, patchSessionSettings, refresh } = useChat()
   const [editor, setEditor] = useState<Editor | null>(null)
   const [notificationSessionId, setNotificationSessionId] = useState<string | null>(null)
@@ -541,7 +534,6 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
         </div>
         <footer className="navigation-footer">
           <button className="navigation-action" aria-label="全局设置" title="全局设置" onClick={() => setEditor({ kind: 'global' })}><Settings2 size={12} aria-hidden="true" /><span>全局设置</span></button>
-          {window.chatsupi.available && <button className="navigation-action" aria-label="技术验证台" onClick={openProbe}><FlaskConical size={12} aria-hidden="true" /><span>技术验证台</span></button>}
         </footer>
       </nav>
       </div>

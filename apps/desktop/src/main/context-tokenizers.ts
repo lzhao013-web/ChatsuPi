@@ -42,8 +42,6 @@ interface TokenizerOptions {
   cacheDirectory: string
   changed: () => void
   apiKey: (connection: GlobalConnection, modelId: string) => string | undefined
-  downloadFetch?: typeof fetch
-  serviceFetch?: typeof fetch
   timeouts?: () => Pick<import('@chatsupi/core/configuration').OperationTimeouts, 'tokenizerRequest' | 'tokenizerDownload'> | undefined
 }
 
@@ -104,7 +102,6 @@ export class ContextTokenizers {
   }
 
   private async requestService(base: string, connection: GlobalConnection, model: string, text: string, preferred?: Method) {
-    const transport = this.options.serviceFetch ?? fetch
     const milliseconds = this.options.timeouts?.()?.tokenizerRequest
     const signal = milliseconds === undefined ? undefined : AbortSignal.timeout(milliseconds)
     let apiKey: string | undefined
@@ -117,7 +114,7 @@ export class ContextTokenizers {
       const body = method === 'llama.cpp' ? { model, content: text, add_special: false, parse_special: false }
         : method === 'vllm' ? { model, prompt: text, add_special_tokens: false } : { model, input: text }
       try {
-        const response = await transport(`${base}${path}`, { method: 'POST', headers, redirect: 'error', signal, body: JSON.stringify(body) })
+        const response = await fetch(`${base}${path}`, { method: 'POST', headers, redirect: 'error', signal, body: JSON.stringify(body) })
         if (!response.ok) {
           await response.body?.cancel()
           // 路径、方法或参数格式不兼容时才尝试另一种协议。
@@ -167,10 +164,9 @@ export class ContextTokenizers {
     if (!download) return
     const temporary = `${target}.tmp`
     try {
-      const transport = this.options.downloadFetch ?? fetch
       // 请求只包含固定的公开资源地址，不发送会话内容或模型凭据。
       const milliseconds = this.options.timeouts?.()?.tokenizerDownload
-      const response = await transport(asset.url, { signal: milliseconds === undefined ? undefined : AbortSignal.timeout(milliseconds) })
+      const response = await fetch(asset.url, { signal: milliseconds === undefined ? undefined : AbortSignal.timeout(milliseconds) })
       if (!response.ok || !response.body) {
         await response.body?.cancel()
         return

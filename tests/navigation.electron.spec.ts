@@ -11,7 +11,7 @@ test('只展开选中实体的会话，切换保留草稿，空实体可新建�
   let app: ElectronApplication | undefined
   try {
     const env: Record<string, string> = { ...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined)), CHATSUPI_USER_DATA: profile, CHATSUPI_TEST_BACKGROUND: '1' }
-    delete env.ELECTRON_RUN_AS_NODE; delete env.CHATSUPI_ENABLE_PROBE
+    delete env.ELECTRON_RUN_AS_NODE
     const executablePath = process.env.CHATSUPI_PACKAGED_EXE
     app = await electron.launch({ ...(executablePath ? { executablePath } : {}), args: executablePath ? [] : [resolve('apps/desktop')], cwd: executablePath ? profile : process.cwd(), env })
     const page = await app.firstWindow()
@@ -142,7 +142,7 @@ test('导航只滚动实体会话列表，顶部与底部固定，实体设置�
   let app: ElectronApplication | undefined
   try {
     const env: Record<string, string> = { ...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined)), CHATSUPI_USER_DATA: profile, CHATSUPI_TEST_BACKGROUND: '1' }
-    delete env.ELECTRON_RUN_AS_NODE; delete env.CHATSUPI_ENABLE_PROBE
+    delete env.ELECTRON_RUN_AS_NODE
     const executablePath = process.env.CHATSUPI_PACKAGED_EXE
     app = await electron.launch({ ...(executablePath ? { executablePath } : {}), args: executablePath ? [] : [resolve('apps/desktop')], cwd: executablePath ? profile : process.cwd(), env })
     const page = await app.firstWindow()
@@ -258,7 +258,7 @@ test('实体置顶排序、分隔线、筛选协作、重启持久化且不改�
   let app: ElectronApplication | undefined
   const launch = async () => {
     const env: Record<string, string> = { ...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined)), CHATSUPI_USER_DATA: profile, CHATSUPI_TEST_BACKGROUND: '1' }
-    delete env.ELECTRON_RUN_AS_NODE; delete env.CHATSUPI_ENABLE_PROBE
+    delete env.ELECTRON_RUN_AS_NODE
     const executablePath = process.env.CHATSUPI_PACKAGED_EXE
     app = await electron.launch({ ...(executablePath ? { executablePath } : {}), args: executablePath ? [] : [resolve('apps/desktop')], cwd: executablePath ? profile : process.cwd(), env })
     const page = await app.firstWindow()

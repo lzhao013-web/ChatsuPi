@@ -24,7 +24,7 @@ let toolThinking: string
 let holdAfterTool: boolean, releaseModelResponse: (() => void) | undefined
 const packet = (delta: object, finish: string | null) => `data: ${JSON.stringify({ id: 'tools', object: 'chat.completion.chunk', created: 1, model: 'test-model', choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`
 async function launch() {
-  const env: Record<string, string> = { ...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined)), CHATSUPI_USER_DATA: profile, CHATSUPI_TEST_BACKGROUND: '1' }; delete env.ELECTRON_RUN_AS_NODE; delete env.CHATSUPI_ENABLE_PROBE
+  const env: Record<string, string> = { ...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined)), CHATSUPI_USER_DATA: profile, CHATSUPI_TEST_BACKGROUND: '1' }; delete env.ELECTRON_RUN_AS_NODE
   const executablePath = process.env.CHATSUPI_PACKAGED_EXE
   app = await electron.launch({ ...(executablePath ? { executablePath } : {}), args: executablePath ? [] : [resolve('apps/desktop')], cwd: executablePath ? profile : process.cwd(), env })
   page = await app.firstWindow(); await expect(page.getByRole('heading', { name: 'ChatsuPi', exact: true })).toBeVisible()
@@ -860,24 +860,8 @@ test('v8 迁移从冻结输入恢复被重新生成覆盖的旧工具归属，�
   expect(requests).toHaveLength(requestCount)
 })
 
-test('正式入口隔离验证台，默认聊天不展开侧栏', async () => {
-  expect(await page.evaluate(() => window.chatsupi.available)).toBe(false)
-  await expect(page.getByRole('button', { name: '技术验证台', exact: true })).toHaveCount(0)
-  await page.evaluate(() => { location.hash = '#probe' }); await page.reload()
-  await expect(page.getByRole('heading', { name: '技术验证台' })).toHaveCount(0)
-  const rejected = await page.evaluate(async () => { try { await window.chatsupi.load(); return false } catch { return true } }); expect(rejected).toBe(true)
-  await page.getByRole('button', { name: '创建第一个实体' }).click()
-  await page.locator('[role="radio"][data-preset-id="assistant"]').click()
-  await page.getByRole('button', { name: '创建实体与会话', exact: true }).click()
-  await expect(page.getByRole('complementary', { name: '会话上下文' })).toHaveCount(0)
-  const windows = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((window) => ({ visible: window.isVisible(), focused: window.isFocused() })))
-  expect(windows.every((window) => !window.visible && !window.focused)).toBe(true)
-})
-for (const preset of ['assistant', 'rp']) test(`${preset} 复用文件工具、授权后执行、原生结果回填与重生成`, async () => {
-  const { id } = await setup(preset)
-  const initial = await load(id)
-  expect(initial.tools).toHaveLength(3)
-  expect(initial.session!.context.entries.filter((entry) => entry.source.kind === 'module')).toHaveLength(preset === 'rp' ? 4 : 2)
+test('授权后执行文件工具并回填结果，重新生成不复用被替换回复的工具轮次', async () => {
+  const { id } = await setup()
   const state = await runWithApproval(id, true)
   expect(state.runs[0].status).toBe('succeeded'); expect(state.runs[0].requests).toHaveLength(2)
   expect(state.toolCalls[0].status).toBe('succeeded'); expect(state.toolCalls[0].result).toContain('TOKEN_E2E_42')
@@ -951,76 +935,6 @@ test('聊天授权卡片可操作，拒绝不会执行文件工具', async () =>
   expect(result.toolCalls[0].result).not.toContain('合成工具资料')
   expect(JSON.stringify(requests[1])).toContain('用户未批准执行')
 })
-test('工具授权通知可查看和拒绝，已结束的通知不能处理新请求，关闭开关仍可在会话内授权', async () => {
-  const { id, entity } = await setup()
-  await command({ type: 'session.create', entityId: entity.id, title: '其他会话' })
-  await page.reload(); await openSession(page, '其他会话')
-  await app.evaluate(({ app, BrowserWindow }) => {
-    const { EventEmitter } = process.getBuiltinModule('node:events')!
-    const window = BrowserWindow.getAllWindows()[0]
-    Object.assign(window, { isVisible: () => true, isFocused: () => false, focus: () => {} })
-    const items: (Electron.NotificationConstructorOptions & NodeJS.EventEmitter)[] = [], closed: number[] = []
-    Object.assign(app, { chatsupiTestNotificationBackend: {
-      isSupported: () => true,
-      create: (options: Electron.NotificationConstructorOptions) => {
-        const notification = Object.assign(new EventEmitter(), options)
-        return Object.assign(notification, { show: () => items.push(notification), close: () => closed.push(items.indexOf(notification)) })
-      },
-    } })
-    Object.assign(window, { notificationProbe: { items, closed } })
-  })
-  const snapshot = () => app.evaluate(({ BrowserWindow }) => {
-    const { items, closed } = (BrowserWindow.getAllWindows()[0] as Electron.BrowserWindow & {
-      notificationProbe: { items: Electron.NotificationConstructorOptions[]; closed: number[] }
-    }).notificationProbe
-    return { items: items.map(({ title, body, actions }) => ({ title, body, actions })), closed }
-  })
-  const activate = (index: number, actionIndex: number) => app.evaluate(({ BrowserWindow }, { index, actionIndex }) => {
-    const { items } = (BrowserWindow.getAllWindows()[0] as Electron.BrowserWindow & { notificationProbe: { items: NodeJS.EventEmitter[] } }).notificationProbe
-    items[index].emit('action', { actionIndex })
-  }, { index, actionIndex })
-  const start = async () => {
-    await edit(id, { type: 'send', text: '读取 note.txt' })
-    return waiting(id)
-  }
-  const first = await start()
-  expect((await snapshot()).items).toEqual([{ title: 'ChatsuPi', body: '有工具请求等待授权。请在应用内查看详情。', actions: [
-    { type: 'button', text: '查看请求' }, { type: 'button', text: '拒绝调用' },
-  ] }])
-  await activate(0, 0)
-  await expect(page.getByRole('heading', { name: '工具验收会话', exact: true })).toBeVisible()
-  const denyInChat = page.getByRole('button', { name: '拒绝调用', exact: true })
-  await expect(denyInChat).toBeVisible()
-  await activate(0, 1)
-  const denied = await finish(id, first.runId)
-  expect(denied.toolCalls[0].status).toBe('denied')
-  expect(denied.toolGrants).toEqual([])
-  expect(JSON.stringify(requests[1])).not.toContain('合成工具资料')
-  expect((await snapshot()).closed).toEqual([0])
-
-  const second = await start()
-  await activate(0, 1)
-  expect((await waiting(id)).callId).toBe(second.callId)
-  await command({ type: 'stop', sessionId: id, runId: second.runId })
-  await finish(id, second.runId)
-  expect((await snapshot()).closed).toEqual([0, 2])
-
-  await page.getByRole('button', { name: '全局设置', exact: true }).click()
-  const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
-  await settings.getByRole('button', { name: '聊天', exact: true }).click()
-  const toggle = settings.getByRole('switch', { name: '等待工具授权', exact: true })
-  await expect(toggle).toBeChecked()
-  await toggle.uncheck()
-  await settings.getByRole('button', { name: '保存全局设置', exact: true }).click()
-  await expect(settings).toHaveCount(0)
-  expect((await load()).global.chatPreferences).toMatchObject({ notifyToolApproval: false, notifyReplyCompleted: true })
-  const third = await start()
-  expect((await snapshot()).items).toHaveLength(3)
-  await denyInChat.click()
-  expect((await finish(id, third.runId)).toolCalls.find((call) => call.callId === third.callId)?.status).toBe('denied')
-  expect((await snapshot()).items).toHaveLength(4)
-})
-
 test('取消授权等待释放运行锁，撤销授权不影响其他会话', async () => {
   const { id, entity } = await setup()
   await edit(id, { type: 'send', text: '读取 note.txt' }); const call = await waiting(id)

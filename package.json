@@ -19,7 +19,6 @@
     "test:packaged": "node scripts/test-packaged.mjs",
     "test:dev": "node scripts/test-dev.mjs",
     "test:installed": "node scripts/test-installed.mjs",
-    "test:live": "bun run build && node scripts/test-live.mjs",
     "test:live-chat": "bun run build && node scripts/test-live-chat.mjs",
     "test:live-generation": "bun run build && node scripts/test-live-generation.mjs",
     "test:live-context": "bun run build && node scripts/test-live-context.mjs",

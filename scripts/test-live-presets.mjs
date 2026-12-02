@@ -15,7 +15,7 @@ const profile = await mkdtemp(join(tmpdir(), 'chatsupi-live-presets-')), directo
 await mkdir(directory)
 const token = `PRESET_${randomUUID().slice(0, 8)}`
 await writeFile(join(directory, 'note.txt'), `验收代号：${token}`)
-const env = { ...process.env, CHATSUPI_USER_DATA: profile, CHATSUPI_TEST_BACKGROUND: '1' }; delete env.ELECTRON_RUN_AS_NODE; delete env.CHATSUPI_ENABLE_PROBE
+const env = { ...process.env, CHATSUPI_USER_DATA: profile, CHATSUPI_TEST_BACKGROUND: '1' }; delete env.ELECTRON_RUN_AS_NODE
 const launch = () => electron.launch({ args: [resolve('apps/desktop')], env })
 let app = await launch()
 try {

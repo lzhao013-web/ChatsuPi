@@ -45,7 +45,7 @@ export function useBackgroundTone(backgroundId: string | null): BackgroundTone |
         const ctx = canvas.getContext('2d', { willReadFrequently: true })
         if (!ctx) return
         ctx.drawImage(image, 0, 0, size, size)
-        const tone = classifyBackgroundLuminance(ctx.getImageData(0, 0, size, size).data, size, size)
+        const tone = classifyBackgroundLuminance(ctx.getImageData(0, 0, size, size))
         if (!tone) return
         backgroundToneCache.set(backgroundId, tone)
         setResolved({ id: backgroundId, tone })

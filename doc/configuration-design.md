@@ -164,7 +164,7 @@ OpenCode Go 优先使用已获取的官方目录，其余目录随 `@earendil-wo
 | --- | --- | --- |
 | XDG_CONFIG_HOME | ~/.config | chatsupi/global/config.json、chatsupi/global/presets.json、chatsupi/entities/ |
 | XDG_DATA_HOME | ~/.local/share | chatsupi/conversations.sqlite、chatsupi/credentials/、chatsupi/assets/images/ |
-| XDG_STATE_HOME | ~/.local/state | chatsupi/electron/、获取过的 OpenCode Go 模型目录、显式开发验证数据 |
+| XDG_STATE_HOME | ~/.local/state | chatsupi/electron/、获取过的 OpenCode Go 模型目录、旧技术验证归档 |
 | XDG_CACHE_HOME | ~/.cache | chatsupi/electron/ 中的磁盘缓存 |
 
 Windows 也采用该项目约定，~ 由系统用户主目录解析，例如 C:\Users\<用户>\.config\chatsupi。不把 POSIX 分隔符或 Windows 盘符写死在业务层。
@@ -194,7 +194,7 @@ ConfigFiles 是文件边界，ChatStore 是会话事务边界。配置变更在�
 5. 保留消息、上下文覆盖、名称覆盖、开场白来源和旧请求快照。原工具授权清除，需要按新归属重新批准。
 6. entity_refs 只保留实体身份用于关系约束。移除旧实体配置列、默认模型表及聊天库内凭据表。
 7. 凭据先正常解密，再写入独立加密存储。失败时停止，不改成明文，不删除源库。
-8. 旧技术验证记录移至 state/development-probe.sqlite。新验证台记录也独立存放，正式入口仍隔离。
+8. 旧技术验证记录归档到 `state/development-probe.sqlite`。技术验证台已退役，已有归档不删除。
 
 版本 7 到 8 只增加一次性预设库初始化，实体、会话、覆盖和授权不重写。预设正文保存到 JSON，数据库仅记录初始化标记。详见 [用户预设与模块目录](reference/presets-design.md)。
 

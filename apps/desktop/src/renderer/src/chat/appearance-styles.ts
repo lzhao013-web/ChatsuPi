@@ -36,8 +36,7 @@ export function resolveEffectiveTheme(theme: ThemeMode | undefined, prefersDark:
   return 'light'
 }
 
-export function classifyBackgroundLuminance(rgba: Uint8ClampedArray, width: number, height: number): BackgroundTone | null {
-  if (width <= 0 || height <= 0 || rgba.length < width * height * 4) return null
+export function classifyBackgroundLuminance({ data, width, height }: Pick<ImageData, 'data' | 'width' | 'height'>): BackgroundTone | null {
   let totalLuma = 0
   let totalWeight = 0
   for (let y = 0; y < height; y++) {
@@ -45,13 +44,13 @@ export function classifyBackgroundLuminance(rgba: Uint8ClampedArray, width: numb
     const inVerticalReading = ny >= 0.12 && ny <= 0.85
     for (let x = 0; x < width; x++) {
       const offset = (y * width + x) * 4
-      const alpha = rgba[offset + 3]
+      const alpha = data[offset + 3]
       if (alpha < 16) continue
       const nx = (x + 0.5) / width
       // 聊天正文主要分布在窗口中左区域，为该区域赋予更高权重以避免边缘亮斑误判。
       const regionWeight = inVerticalReading && nx >= 0.2 && nx <= 0.85 ? 2 : 1
       const weight = regionWeight * (alpha / 255)
-      const luma = 0.2126 * rgba[offset] + 0.7152 * rgba[offset + 1] + 0.0722 * rgba[offset + 2]
+      const luma = 0.2126 * data[offset] + 0.7152 * data[offset + 1] + 0.0722 * data[offset + 2]
       totalLuma += luma * weight
       totalWeight += weight
     }

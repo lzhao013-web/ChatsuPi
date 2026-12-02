@@ -6,7 +6,6 @@
   "type": "module",
   "exports": {
     "./pi": "./src/pi/index.ts",
-    "./contracts": "./src/contracts/probe.ts",
     "./channels": "./src/contracts/channels.ts",
     "./model": "./src/contracts/model.ts",
     "./media-models": "./src/contracts/media-models.ts",

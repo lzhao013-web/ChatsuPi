@@ -3,6 +3,7 @@ import { _electron as electron, expect, test, type ElectronApplication, type Pag
 import { createServer, type ServerResponse } from 'node:http'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
+import { DatabaseSync } from 'node:sqlite'
 import { join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
@@ -26,7 +27,6 @@ const packet = (content: string, finish: string | null) => `data: ${JSON.stringi
 async function launch() {
   const env: Record<string, string> = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined))
   delete env.ELECTRON_RUN_AS_NODE; env.CHATSUPI_USER_DATA = profile
-  if (test.info().title.startsWith('旧版数据库迁移')) env.CHATSUPI_ENABLE_PROBE = '1'
   const executablePath = process.env.CHATSUPI_PACKAGED_EXE
   app = await electron.launch({ ...(executablePath ? { executablePath } : {}), args: executablePath ? [] : [resolve('apps/desktop')], cwd: executablePath ? profile : process.cwd(), env })
   page = await app.firstWindow()
@@ -113,17 +113,6 @@ test.afterEach(async () => {
   await app.close(); server.closeAllConnections()
   await new Promise<void>((done, reject) => server.close((error) => error ? reject(error) : done()))
   await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
-})
-
-test('自动化默认隐藏窗口且不抢焦点', async () => {
-  const background = process.env.CHATSUPI_TEST_BACKGROUND === '1'
-  const windowState = await app.evaluate(({ BrowserWindow }) => {
-    const window = BrowserWindow.getAllWindows()[0]
-    return { visible: window.isVisible(), focused: window.isFocused(), offscreen: window.webContents.isOffscreen() }
-  })
-  expect(windowState.visible).toBe(!background)
-  expect(windowState.offscreen).toBe(background)
-  if (background) expect(windowState.focused).toBe(false)
 })
 
 test('完整界面：创建助手、多资料、模型设置、发送和编辑消息', async () => {
@@ -817,21 +806,22 @@ test('界面覆盖与恢复默认保留独立启停状态', async () => {
   expect(current.context.instanceStates[moduleEntry.source.instanceId]).toBe(false)
 })
 
-test('旧版数据库迁移保留配置、加密凭据及历史快照', async () => {
-  const legacy = await page.evaluate(() => window.chatsupi.load())
-  expect(legacy.config.user).toBe('LEGACY_INPUT'); expect(legacy.hasCredential).toBe(true)
-  expect(legacy.records[0].payloadJson).toBe('{"legacy":"payload"}')
-  expect(JSON.stringify(legacy)).not.toContain('migration-test-key-not-real')
-  const started = await page.evaluate(() => window.chatsupi.start())
-  await expect.poll(async () => (await page.evaluate(() => window.chatsupi.load())).records.find((record) => record.id === started.runId)?.status).toBe('succeeded')
-  expect(requests[0].authorization).toBe('Bearer migration-test-key-not-real')
-  const { entity, session: a } = await setupAssistant()
-  expect(entity.instances).toHaveLength(3)
-  await sendAndWait(a.id, '迁移后继续聊天')
-  await app.close(); await launch()
-  expect((await load(a.id)).runs).toHaveLength(1)
-  const restored = await page.evaluate(() => window.chatsupi.load())
-  expect(restored.records.find((record) => record.id === '11111111-1111-4111-8111-111111111111')?.payloadJson).toBe('{"legacy":"payload"}')
+test('旧版数据库迁移归档原验证记录和加密凭据，不删除源库', async () => {
+  const archive = new DatabaseSync(join(profile, 'state', 'development-probe.sqlite'), { readOnly: true })
+  const vault = new DatabaseSync(join(profile, 'data', 'credentials', 'vault.sqlite'), { readOnly: true })
+  const source = new DatabaseSync(join(profile, 'chatsupi.sqlite'), { readOnly: true })
+  try {
+    const config = source.prepare('SELECT json FROM probe_config WHERE id = 1').get()
+    expect(config).toMatchObject({ json: expect.stringContaining('LEGACY_INPUT') })
+    expect(archive.prepare('SELECT json FROM probe_config WHERE id = 1').get()).toEqual(config)
+    const runs = archive.prepare('SELECT inputJson, payloadJson FROM probe_runs').all()
+    expect(runs).toEqual([{ inputJson: '{"legacy":"input"}', payloadJson: '{"legacy":"payload"}' }])
+    expect(source.prepare('SELECT inputJson, payloadJson FROM probe_runs').all()).toEqual(runs)
+    const credential = source.prepare('SELECT id FROM credentials').get()!
+    const encrypted = vault.prepare('SELECT encrypted FROM credentials WHERE id = ?').get(credential.id as string)?.encrypted
+    expect(encrypted).toBeInstanceOf(Uint8Array)
+    expect(Buffer.from(encrypted as Uint8Array).includes(Buffer.from('migration-test-key-not-real'))).toBe(false)
+  } finally { archive.close(); vault.close(); source.close() }
 })
 
 test('实体菜单与会话选中分层，运行中禁删且确认只删除目标实体', async () => {
@@ -1409,135 +1399,6 @@ test('发送键保存后立即生效，Enter 换行，组合键提交且不打�
   await expect(draft).toHaveAccessibleDescription(hint)
 })
 
-interface NotificationProbe {
-  notifications: (Electron.NotificationConstructorOptions & NodeJS.EventEmitter)[]
-  visible: boolean; focused: boolean; minimized: boolean; supported: boolean
-  focusCalls: number; restoreCalls: number
-}
-
-async function stubReplyNotifications() {
-  await app.evaluate(({ app, BrowserWindow }) => {
-    const { EventEmitter } = process.getBuiltinModule('node:events')!
-    const window = BrowserWindow.getAllWindows()[0]
-    const probe: NotificationProbe = { notifications: [], visible: true, focused: false, minimized: false, supported: true, focusCalls: 0, restoreCalls: 0 }
-    Object.assign(app, { notificationProbe: probe })
-    Object.assign(app, { chatsupiTestNotificationBackend: {
-      isSupported: () => probe.supported,
-      create: (options: Electron.NotificationConstructorOptions) => {
-        const notification = Object.assign(new EventEmitter(), options)
-        return Object.assign(notification, { show: () => probe.notifications.push(notification) })
-      },
-    } })
-    Object.assign(window, {
-      isVisible: () => probe.visible, isFocused: () => probe.focused, isMinimized: () => probe.minimized,
-      restore: () => { probe.restoreCalls++; probe.minimized = false }, focus: () => { probe.focusCalls++ },
-    })
-  })
-}
-const notificationState = () => app.evaluate(({ app }) => {
-  const { notifications, focusCalls, restoreCalls } = (app as typeof app & { notificationProbe: NotificationProbe }).notificationProbe
-  return { focusCalls, restoreCalls, toasts: notifications.map(({ title, body }) => ({ title, body })) }
-})
-const patchNotificationProbe = (patch: Partial<Pick<NotificationProbe, 'visible' | 'focused' | 'minimized' | 'supported'>>) => app.evaluate(({ app }, patch) => {
-  Object.assign((app as typeof app & { notificationProbe: NotificationProbe }).notificationProbe, patch)
-}, patch)
-const clickNotification = (index: number) => app.evaluate(({ app }, index) => {
-  const { notifications } = (app as typeof app & { notificationProbe: NotificationProbe }).notificationProbe
-  notifications[index].emit('click')
-}, index)
-
-test('后台桌面测试不会探测原生通知支持或写入系统快捷方式', async () => {
-  const { session: a } = await setupAssistant()
-  await app.evaluate(({ app, BrowserWindow, Notification }) => {
-    Object.assign(BrowserWindow.getAllWindows()[0], { isVisible: () => true, isFocused: () => false })
-    const probe = { calls: 0 }
-    Object.assign(app, { nativeNotificationProbe: probe })
-    Notification.isSupported = () => { probe.calls++; return false }
-  })
-  expect((await sendAndWait(a.id, '后台完成')).runs[0].status).toBe('succeeded')
-  expect(await app.evaluate(({ app }) => (app as typeof app & { nativeNotificationProbe: { calls: number } }).nativeNotificationProbe.calls)).toBe(0)
-})
-
-test('后台回复通知默认开启，仅在后台成功保存正文时发出，关闭后重启仍保持关闭', async () => {
-  const { session: a } = await setupAssistant()
-  await page.reload(); await openSession(page, '会话 A')
-  await stubReplyNotifications()
-  await patchNotificationProbe({ focused: true })
-  await sendAndWait(a.id, '前台不提醒')
-  expect((await notificationState()).toasts).toEqual([])
-
-  await patchNotificationProbe({ focused: false })
-  mode = 'failure'
-  expect((await sendAndWait(a.id, '失败不提醒')).runs[0].status).toBe('failed')
-  mode = 'hold'
-  const cancelled = await startRun(a.id, { type: 'send', text: '取消不提醒' })
-  await expect.poll(() => held.size).toBe(1)
-  await command({ type: 'stop', sessionId: a.id, runId: cancelled })
-  expect((await waitRun(a.id, cancelled)).runs[0].status).toBe('cancelled')
-  mode = 'success'; replyText = '   '
-  await sendAndWait(a.id, '没有正文不提醒')
-  expect((await notificationState()).toasts).toEqual([])
-
-  replyText = '只保存在会话中的正文'
-  await command({ type: 'session.generate-title', sessionId: a.id })
-  expect((await notificationState()).toasts).toEqual([])
-  await patchNotificationProbe({ supported: false })
-  expect((await sendAndWait(a.id, '系统不支持通知')).runs[0].status).toBe('succeeded')
-  expect((await notificationState()).toasts).toEqual([])
-  await patchNotificationProbe({ supported: true })
-  expect((await sendAndWait(a.id, '后台成功回复')).session?.messages.at(-1)?.text).toBe(replyText)
-  expect(await notificationState()).toEqual({ focusCalls: 0, restoreCalls: 0, toasts: [{ title: 'ChatsuPi', body: '回复已完成' }] })
-
-  await page.getByRole('button', { name: '全局设置', exact: true }).click()
-  const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
-  const chat = settings.getByRole('button', { name: '聊天', exact: true })
-  await chat.click()
-  const toggle = settings.getByRole('switch', { name: '后台回复完成', exact: true })
-  await expect(toggle).toBeChecked()
-  await toggle.uncheck()
-  await expect(chat).toHaveAttribute('title', '聊天（有未保存修改）')
-  await settings.getByRole('button', { name: '保存全局设置', exact: true }).click()
-  await expect(settings).toHaveCount(0)
-  await app.close(); await launch(); await stubReplyNotifications()
-  expect((await load()).global.chatPreferences.notifyReplyCompleted).toBe(false)
-  await sendAndWait(a.id, '关闭后不提醒')
-  expect((await notificationState()).toasts).toEqual([])
-})
-
-test('点击后台回复通知可恢复窗口并切到对应会话，保留草稿，目标删除后只唤回窗口', async () => {
-  const { entity, session: a } = await setupAssistant()
-  await command({ type: 'session.create', entityId: entity.id, title: '会话 B' })
-  await page.reload(); await openSession(page, '会话 B')
-  const draft = page.getByRole('textbox', { name: '输入消息' })
-  await draft.fill('会话 B 的草稿')
-  await stubReplyNotifications()
-  await patchNotificationProbe({ visible: false, minimized: true })
-  await sendAndWait(a.id, '最小化时完成')
-  expect((await notificationState()).toasts).toHaveLength(1)
-
-  await page.getByRole('button', { name: '全局设置', exact: true }).click()
-  await clickNotification(0)
-  expect(await notificationState()).toMatchObject({ focusCalls: 1, restoreCalls: 1 })
-  const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
-  await expect(settings).toBeVisible()
-  await settings.getByRole('button', { name: '取消', exact: true }).click()
-  await expect(page.getByRole('heading', { name: '会话 A', exact: true })).toBeVisible()
-  await openSession(page, '会话 B')
-  await expect(draft).toHaveValue('会话 B 的草稿')
-
-  await patchNotificationProbe({ visible: true })
-  await sendAndWait(a.id, '删除前保存一条新回复')
-  expect((await notificationState()).toasts).toHaveLength(2)
-  await page.getByRole('button', { name: '会话 A', exact: true }).hover()
-  await page.getByRole('button', { name: '删除会话会话 A', exact: true }).click()
-  await page.getByRole('alertdialog', { name: '删除会话？' }).getByRole('button', { name: '删除会话', exact: true }).click()
-  await expect(page.getByRole('button', { name: '会话 A', exact: true })).toHaveCount(0)
-  await clickNotification(1)
-  expect(await notificationState()).toMatchObject({ focusCalls: 2, restoreCalls: 1 })
-  await expect(page.getByRole('heading', { name: '会话 B', exact: true })).toBeVisible()
-  await expect(page.getByRole('alert')).toHaveCount(0)
-})
-
 test('关闭词表下载时，从缓存载入家族分词器并刷新桌面刻度', async () => {
   const { session: a } = await setupAssistant()
   const { cacheName, bytes } = tokenizerAsset('deepseek')
@@ -1731,7 +1592,7 @@ test('重试和重新生成不提交草稿，预览排除替换目标，未保�
   await captureWindow(app, test.info().outputPath('generation-actions.png'))
 })
 
-test('v2 数据库升级保留会话、贡献覆盖和原快照，旧失败运行可追加重试', async () => {
+test('v2 数据库升级保留会话、覆盖和原快照，用迁移的凭据重试', async () => {
   const id = '22222222-2222-4222-8222-222222222222', runId = '44444444-4444-4444-8444-444444444444'
   const migrated = await load(id)
   expect(migrated.session!.messages[0].text).toBe('V2_USER_MESSAGE')
@@ -1744,6 +1605,7 @@ test('v2 数据库升级保留会话、贡献覆盖和原快照，旧失败运�
   expect(retried.session!.messages[0]).toEqual(migrated.session!.messages[0])
   expect(retried.runs.find((run) => run.id === runId)).toEqual(migrated.runs[0])
   expect(requests[0].body.messages).toEqual([{ role: 'system', content: 'V2_OVERRIDE' }, { role: 'user', content: 'V2_USER_MESSAGE' }])
+  expect(requests[0].authorization).toBe('Bearer migration-v2-key-not-real')
   await app.close(); await launch()
   expect((await load(id)).runs).toEqual(retried.runs)
 })

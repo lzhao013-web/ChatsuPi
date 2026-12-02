@@ -32,6 +32,7 @@
 真实接口测试必须显式指定获准的地址与模型，例如：
 
 ```sh
+bun run test:live-chat <BASE_URL> <MODEL_ID> --allow-http --no-auth
 bun run test:live-presets <BASE_URL> <MODEL_ID> --allow-http --no-auth
 bun run test:live-rp <BASE_URL> <MODEL_ID> --allow-http --no-auth
 bun run test:live-tools <BASE_URL> <MODEL_ID> --allow-http --no-auth

@@ -8,6 +8,8 @@ export async function configureModel(page: Page, settings: ModelSettings, sessio
   const connectionId = randomUUID(), id = randomUUID()
   await page.evaluate(async ({ provider, modelId, connectionId, id, settings, sessionId }) => {
     const state = await window.chatsupiChat.load(sessionId), config = state.global
+    // 默认只访问测试指定的模型地址，不下载外部分词词表。
+    config.chatPreferences.downloadTokenizers = false
     config.connections.push({ id: connectionId, name: '测试连接', ...provider })
     config.models.push({ id, name: '测试模型', connectionId, modelId, maxTokens: settings.maxTokens, temperature: settings.temperature, ...(settings.requestMode ? { requestMode: settings.requestMode } : {}), ...(settings.capabilities ? { capabilities: settings.capabilities } : {}) })
     if (!sessionId) config.defaultModelProfileId = id

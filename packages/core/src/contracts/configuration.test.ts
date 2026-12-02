@@ -104,13 +104,17 @@ describe('全局资源与会话引用契约', () => {
     expect(() => resolveSessionSettings(global, { ...settings, userPersonaId: randomUUID() })).toThrow('人设')
     expect(resolveSessionSettings(global, { ...settings, userPersonaId: null }).scope.userPersona).toBeNull()
   })
-  it('远程 HTTP 需显式授权，配置不接受明文 Key，空目录转为未配置', () => {
+  it('远程 HTTP 需显式授权，连接地址和配置不接受明文凭据，空目录转为未配置', () => {
     const { global, settings } = fixture()
     global.connections[0].baseUrl = 'http://192.0.2.1:8080/v1'
     expect(globalConfigurationSchema.safeParse(global).success).toBe(false)
     global.connections[0].allowInsecureHttp = true
     expect(globalConfigurationSchema.safeParse(global).success).toBe(true)
-    expect(globalConfigurationSchema.safeParse({ ...global, connections: [{ ...global.connections[0], apiKey: 'not-real' }] }).success).toBe(false)
+    const connection = global.connections[0]
+    for (const baseUrl of ['https://user:secret@example.com/v1', 'https://example.com/v1?key=secret']) {
+      expect(globalConfigurationSchema.safeParse({ ...global, connections: [{ ...connection, baseUrl }] }).success).toBe(false)
+    }
+    expect(globalConfigurationSchema.safeParse({ ...global, connections: [{ ...connection, apiKey: 'not-real' }] }).success).toBe(false)
     expect(sessionSettingsSchema.parse({ ...settings, workspaceDirectory: '  ' }).workspaceDirectory).toBeNull()
   })
   it('请求代理归属模型连接，允许 HTTP(S) 地址但拒绝内嵌凭据和额外路径', () => {

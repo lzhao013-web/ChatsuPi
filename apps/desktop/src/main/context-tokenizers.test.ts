@@ -7,7 +7,7 @@ import { builtinTextCounter, countDefault } from '@chatsupi/core/context-token-c
 import { ContextTokenizers } from './context-tokenizers'
 import { tokenizerAsset, tokenizerFamily } from './tokenizer-assets'
 
-const connection: GlobalConnection = { id: 'fixture', name: '测试连接', kind: 'openai-compatible', baseUrl: 'http://127.0.0.1:8888/v1/', authMode: 'none' }
+const connection: GlobalConnection = { id: 'fixture', name: '测试连接', kind: 'openai-compatible', baseUrl: 'http://127.0.0.1:8888/v1/', authMode: 'api-key' }
 const input = { messages: [{ text: '你好世界', images: 0 }, { text: '这只是一段草稿', images: 0 }], toolText: '[{"name":"read"}]' }
 const scope = { modelId: 'deepseek-v4-pro', connection, download: true }
 const asset = tokenizerAsset('deepseek')
@@ -53,27 +53,25 @@ it('只允许直连的本机和私网 HTTP(S) 端点', () => {
 describe('上下文分词来源', () => {
   let cacheDirectory: string
   beforeEach(async () => { cacheDirectory = await mkdtemp(join(tmpdir(), 'chatsupi-tokenizers-')) })
-  afterEach(async () => { await rm(cacheDirectory, { force: true, recursive: true }) })
+  afterEach(async () => { vi.restoreAllMocks(); await rm(cacheDirectory, { force: true, recursive: true }) })
 
   it('远程优先，只发送给已启用的当前连接，按完整输入复用计数', async () => {
     const changed = vi.fn()
-    const downloadFetch = vi.fn<typeof fetch>()
-    const serviceFetch = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({ error: '格式不支持' }, { status: 422 })).mockImplementation(async () => Response.json({ count: 42 }))
-    const service = new ContextTokenizers({ cacheDirectory, changed, apiKey: () => '测试凭据', downloadFetch, serviceFetch })
+    const request = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({ error: '格式不支持' }, { status: 422 })).mockImplementation(async () => Response.json({ count: 42 }))
+    const service = new ContextTokenizers({ cacheDirectory, changed, apiKey: () => '测试凭据' })
     const selection = { ...scope, connection: { ...connection, tokenizeWithService: true } }
     expect(service.select(input, selection)).toEqual({ countText: countDefault, serviceTokens: undefined })
     await vi.waitFor(() => expect(changed).toHaveBeenCalledTimes(1))
     expect(service.select(input, selection).serviceTokens).toBe(42)
-    expect(serviceFetch).toHaveBeenCalledTimes(2)
-    const [url, request] = serviceFetch.mock.calls[1]
+    expect(request).toHaveBeenCalledTimes(2)
+    const [url, options] = request.mock.calls[1]
     expect(url).toBe('http://127.0.0.1:8888/tokenize')
-    expect(request?.signal).toBeUndefined()
-    expect(request).toMatchObject({ method: 'POST', redirect: 'error', headers: { Authorization: 'Bearer 测试凭据' } })
-    expect(JSON.parse(String(request?.body))).toEqual({ model: scope.modelId, prompt: '你好世界\n\n这只是一段草稿\n\n[{"name":"read"}]', add_special_tokens: false })
-    expect(downloadFetch).not.toHaveBeenCalled()
+    expect(options?.signal).toBeUndefined()
+    expect(options).toMatchObject({ method: 'POST', redirect: 'error', headers: { Authorization: 'Bearer 测试凭据' } })
+    expect(JSON.parse(String(options?.body))).toEqual({ model: scope.modelId, prompt: '你好世界\n\n这只是一段草稿\n\n[{"name":"read"}]', add_special_tokens: false })
     expect(service.select({ ...input, toolText: '' }, selection).serviceTokens).toBeUndefined()
     await vi.waitFor(() => expect(changed).toHaveBeenCalledTimes(2))
-    expect(serviceFetch).toHaveBeenCalledTimes(3)
+    expect(request).toHaveBeenCalledTimes(3)
   })
 
   it.each([
@@ -84,49 +82,45 @@ describe('上下文分词来源', () => {
     ['响应超限', () => new Response(new Uint8Array(16 * 1024 * 1024 + 1))],
   ] as const)('分词服务 %s 时用本地估算，不用另一种格式重复发送文本', async (_reason, fail) => {
     const changed = vi.fn()
-    const serviceFetch = vi.fn<typeof fetch>().mockImplementationOnce(async () => fail()).mockImplementation(async () => Response.json({ count: 42 }))
-    const service = new ContextTokenizers({ cacheDirectory, changed, apiKey: () => undefined, serviceFetch })
+    const request = vi.spyOn(globalThis, 'fetch').mockImplementationOnce(async () => fail()).mockImplementation(async () => Response.json({ count: 42 }))
+    const service = new ContextTokenizers({ cacheDirectory, changed, apiKey: () => undefined })
     const selection = { ...scope, download: false, connection: { ...connection, tokenizeWithService: true } }
     service.select(input, selection)
     await vi.waitFor(() => expect(changed).toHaveBeenCalledTimes(1))
     expect(service.select(input, selection)).toEqual({ countText: countDefault })
-    expect(serviceFetch).toHaveBeenCalledTimes(1)
+    expect(request).toHaveBeenCalledTimes(1)
   })
 
   it('家族词表后台只下载一次，完成后替换通用估算，重启离线可用', async () => {
     const changed = vi.fn()
-    const serviceFetch = vi.fn<typeof fetch>()
-    const downloadFetch = vi.fn<typeof fetch>().mockImplementation(async () => new Response(fixtureData()))
-    const service = new ContextTokenizers({ cacheDirectory, changed, apiKey: () => undefined, downloadFetch, serviceFetch })
+    const request = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(fixtureData()))
+    const service = new ContextTokenizers({ cacheDirectory, changed, apiKey: () => undefined })
     expect(service.select(input, scope).countText).toBe(countDefault)
     expect(service.select(input, scope).countText).toBe(countDefault)
     await vi.waitFor(() => expect(changed).toHaveBeenCalledTimes(1))
-    expect(downloadFetch).toHaveBeenCalledTimes(1)
-    expect(downloadFetch).toHaveBeenCalledWith(asset.url, { signal: undefined })
-    expect(serviceFetch).not.toHaveBeenCalled()
+    expect(request).toHaveBeenCalledTimes(1)
+    expect(request).toHaveBeenCalledWith(asset.url, { signal: undefined })
     expect(service.select(input, scope).countText('你好世界')).toBe(1)
     expect((await readFile(join(cacheDirectory, asset.cacheName))).length).toBe(asset.bytes)
-    const reboot = new ContextTokenizers({ cacheDirectory, changed, apiKey: () => undefined, downloadFetch, serviceFetch })
+    const reboot = new ContextTokenizers({ cacheDirectory, changed, apiKey: () => undefined })
     expect(reboot.select(input, { ...scope, download: false }).countText).toBe(countDefault)
     await vi.waitFor(() => expect(changed).toHaveBeenCalledTimes(2))
     expect(reboot.select(input, { ...scope, download: false }).countText('你好世界')).toBe(1)
-    expect(downloadFetch).toHaveBeenCalledTimes(1)
+    expect(request).toHaveBeenCalledTimes(1)
   })
 
   it('本机分词不支持时回落，关闭下载或配置公网服务时不会外传', async () => {
     const changed = vi.fn()
-    const serviceFetch = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({ count: -1 }))
-    const downloadFetch = vi.fn<typeof fetch>()
-    const service = new ContextTokenizers({ cacheDirectory, changed, apiKey: () => undefined, downloadFetch, serviceFetch })
+    const request = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ count: -1 }))
+    const service = new ContextTokenizers({ cacheDirectory, changed, apiKey: () => undefined })
     const selection = { ...scope, download: false, connection: { ...connection, tokenizeWithService: true } }
     service.select(input, selection)
     await vi.waitFor(() => expect(changed).toHaveBeenCalledTimes(1))
-    expect(serviceFetch).toHaveBeenCalledTimes(3)
+    expect(request).toHaveBeenCalledTimes(3)
     expect(service.select(input, selection)).toEqual({ countText: countDefault })
     await vi.waitFor(() => expect(changed).toHaveBeenCalledTimes(2))
     const publicConnection = { ...selection.connection, baseUrl: 'https://api.example.com/v1' }
     expect(service.select(input, { ...selection, connection: publicConnection })).toEqual({ countText: countDefault })
-    expect(serviceFetch).toHaveBeenCalledTimes(3)
-    expect(downloadFetch).not.toHaveBeenCalled()
+    expect(request).toHaveBeenCalledTimes(3)
   })
 })

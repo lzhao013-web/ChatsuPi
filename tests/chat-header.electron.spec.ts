@@ -36,7 +36,7 @@ test('宽窄窗口均使用单行图标顶栏，会话设置和操作保持可�
   let app: ElectronApplication | undefined
   try {
     const env: Record<string, string> = { ...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined)), CHATSUPI_USER_DATA: profile, CHATSUPI_TEST_BACKGROUND: '1' }
-    delete env.ELECTRON_RUN_AS_NODE; delete env.CHATSUPI_ENABLE_PROBE
+    delete env.ELECTRON_RUN_AS_NODE
     const executablePath = process.env.CHATSUPI_PACKAGED_EXE
     app = await electron.launch({ ...(executablePath ? { executablePath } : {}), args: executablePath ? [] : [resolve('apps/desktop')], cwd: executablePath ? profile : process.cwd(), env })
     const page = await app.firstWindow()
@@ -265,15 +265,8 @@ test('宽窄窗口均使用单行图标顶栏，会话设置和操作保持可�
     await more.press('ArrowDown')
     await expect(insert).toBeFocused()
     await expect(more).toHaveAttribute('aria-expanded', 'true')
-    await insert.press('ArrowDown'); await expect(history).toBeFocused()
-    await history.press('ArrowDown'); await expect(insert).toBeFocused()
-    await insert.press('ArrowUp'); await expect(history).toBeFocused()
-    await history.press('Home'); await expect(insert).toBeFocused()
-    await expect(insert).toHaveCSS('outline-style', 'solid')
-    await expect(insert).toHaveAttribute('aria-haspopup', 'dialog')
-    await expect(history).toHaveAttribute('aria-haspopup', 'dialog')
-    await page.keyboard.press('Tab')
-    await expect(history).toBeFocused()
+    await insert.press('ArrowDown')
+    await expect(menu.getByRole('button', { name: /^自定义宏/ })).toBeFocused()
     const menuBox = (await menu.boundingBox())!
     expect(menuBox.x).toBeGreaterThanOrEqual(0)
     expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(480)

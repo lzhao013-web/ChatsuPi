@@ -7,7 +7,7 @@ import { googleGeminiEndpoint, isKeyless, usesVertexAdc, vertexEndpoint, type Pr
 import type { ExecuteInput } from '@chatsupi/core/pi'
 import { connectionProvider, type GlobalConnection } from '@chatsupi/core/configuration'
 
-function credentialId(provider: ProviderSettings): string {
+function legacyCredentialId(provider: ProviderSettings): string {
   const endpoint = provider.kind === 'openai-compatible' ? new URL(provider.baseUrl).href.replace(/\/$/, '')
     : provider.kind === 'google-vertex' ? vertexEndpoint(provider.vertex)
       : provider.kind === 'google-gemini' ? googleGeminiEndpoint : 'https://api.anthropic.com'
@@ -25,21 +25,18 @@ const chatGptCredential = z.looseObject({
 export class Credentials {
   private readonly oauthWrites = new Map<string, Promise<unknown>>()
   constructor(private readonly db: Database.Database) {}
-  private read(provider: ProviderSettings, connectionId?: string): Buffer | null {
-    return this.readEncrypted(connectionId ? `connection:${connectionId}` : credentialId(provider))
-  }
   private readEncrypted(id: string): Buffer | null {
     const row = this.db.prepare('SELECT encrypted FROM credentials WHERE id = ?').get(id) as { encrypted: Buffer } | undefined
     return row ? row.encrypted : null
   }
-  has(provider: ProviderSettings, connectionId?: string): boolean {
+  has(provider: ProviderSettings, connectionId: string): boolean {
     // ADC 由 Google SDK 在请求时解析，应用不预读本机凭据文件。
-    if (provider.kind === 'chatgpt-subscription') return connectionId !== undefined && this.readEncrypted(`chatgpt:${connectionId}`) !== null
-    return usesVertexAdc(provider) || this.read(provider, connectionId) !== null
+    if (provider.kind === 'chatgpt-subscription') return this.readEncrypted(`chatgpt:${connectionId}`) !== null
+    return usesVertexAdc(provider) || this.readEncrypted(`connection:${connectionId}`) !== null
   }
-  save(provider: ProviderSettings, key: string, connectionId?: string): void {
+  save(provider: ProviderSettings, key: string, connectionId: string): void {
     if (provider.kind === 'chatgpt-subscription') throw new Error('请使用 ChatGPT 登录，不接受 API Key')
-    const id = connectionId ? `connection:${connectionId}` : credentialId(provider)
+    const id = `connection:${connectionId}`
     if (!key) { this.db.prepare('DELETE FROM credentials WHERE id=?').run(id); return }
     if (isKeyless(provider)) throw new Error('无鉴权接口不能同时保存 API Key')
     if (usesVertexAdc(provider)) throw new Error('Vertex AI ADC 连接不保存 API Key')
@@ -123,20 +120,20 @@ export class Credentials {
       for (const connection of connections) {
         const provider = connectionProvider(connection, 'credential')
         if (provider.kind === 'chatgpt-subscription' || isKeyless(provider) || this.has(provider, connection.id)) continue
-        const encrypted = this.read(provider)
+        const encrypted = this.readEncrypted(legacyCredentialId(provider))
         if (encrypted) this.save(provider, safeStorage.decryptString(encrypted), connection.id)
       }
     })()
     source.exec('DROP TABLE credentials')
   }
-  requestOptions(provider: ProviderSettings, connectionId?: string): Pick<ExecuteInput['options'], 'apiKey' | 'headers'> {
+  requestOptions(provider: ProviderSettings, connectionId: string): Pick<ExecuteInput['options'], 'apiKey' | 'headers'> {
     if (provider.kind === 'chatgpt-subscription') throw new Error('请通过 ChatGPT 订阅连接发起请求')
     if (usesVertexAdc(provider)) return {}
     if (isKeyless(provider)) {
       // SDK 构造器要求非空 key，但真正的 HTTP 请求显式移除 Authorization。
       return { apiKey: 'unused', headers: { Authorization: null } }
     }
-    const encrypted = this.read(provider, connectionId)
+    const encrypted = this.readEncrypted(`connection:${connectionId}`)
     if (!encrypted) throw new Error('当前接口尚未保存凭据')
     requireEncryption()
     try { return { apiKey: safeStorage.decryptString(encrypted) } }

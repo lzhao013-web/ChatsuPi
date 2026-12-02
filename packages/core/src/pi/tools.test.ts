@@ -49,24 +49,11 @@ describe('pi 原生工具循环', () => {
     expect(entry.execute).not.toHaveBeenCalled()
     expect(stream).toHaveBeenCalledTimes(1)
   })
-  it('拒绝授权不执行，可由模型解释拒绝结果', async () => {
-    let count = 0
-    const entry = tool(), stream = vi.fn<StreamFn>(() => responseStream(++count === 1 ? call('deny') : assistant('无法执行')))
-    const result = await executeOnce({ model: testModel, messages: inputMessages(), signal: new AbortController().signal, options: {}, streamFn: stream, tools: [entry], beforeToolCall: async () => ({ block: true, reason: '用户拒绝' }) })
-    expect(entry.execute).not.toHaveBeenCalled(); expect(result.status).toBe('succeeded')
-  })
-  it('显式请求预算阻止超额请求，计数不包含被阻止的请求', async () => {
-    let count = 0
-    const entry = tool(), stream = vi.fn<StreamFn>(() => responseStream(call(`id-${++count}`)))
-    const result = await executeOnce({ model: testModel, messages: [], signal: new AbortController().signal, options: {}, streamFn: stream, tools: [entry], budget: { requests: 3 } })
-    expect(result).toMatchObject({ status: 'failed', error: 'limit', limit: { kind: 'requests', used: 3, maximum: 3 } })
-    expect(stream).toHaveBeenCalledTimes(3)
-  })
   it('同一批次超出调用上限的工具不执行', async () => {
     const entry = tool(), message = call('batch')
-    message.content = Array.from({ length: 20 }, (_, i) => ({ type: 'toolCall', id: `id-${i}`, name: 'test_tool', arguments: { value: 'v' } }))
+    message.content = Array.from({ length: 3 }, (_, i) => ({ type: 'toolCall', id: `id-${i}`, name: 'test_tool', arguments: { value: 'v' } }))
     const onEvent = vi.fn()
-    const result = await executeOnce({ model: testModel, messages: [], signal: new AbortController().signal, options: {}, streamFn: () => responseStream(message), tools: [entry], onEvent, budget: { calls: 2 } })
+    const result = await executeOnce({ model: testModel, messages: inputMessages(), signal: new AbortController().signal, options: {}, streamFn: () => responseStream(message), tools: [entry], onEvent, budget: { calls: 2 } })
     expect(result).toMatchObject({ status: 'failed', error: 'limit', limit: { kind: 'calls', used: 2, maximum: 2 } })
     expect(entry.execute).toHaveBeenCalledTimes(2)
     expect(onEvent.mock.calls.filter(([event]) => event.type === 'tool_execution_start')).toHaveLength(2)

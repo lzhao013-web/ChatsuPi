@@ -9,7 +9,7 @@ let app: ElectronApplication, page: Page, profile: string
 test.beforeEach(async () => {
   profile = await mkdtemp(join(tmpdir(), 'chatsupi-icon-'))
   const env: Record<string, string> = { ...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined)), CHATSUPI_USER_DATA: profile, CHATSUPI_TEST_BACKGROUND: '1' }
-  delete env.ELECTRON_RUN_AS_NODE; delete env.CHATSUPI_ENABLE_PROBE
+  delete env.ELECTRON_RUN_AS_NODE
   const executablePath = process.env.CHATSUPI_PACKAGED_EXE
   app = await electron.launch({ ...(executablePath ? { executablePath } : {}), args: executablePath ? [] : [resolve('apps/desktop')], cwd: executablePath ? profile : process.cwd(), env })
   page = await app.firstWindow()

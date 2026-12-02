@@ -34,7 +34,7 @@ export const providerSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('openai-compatible'), baseUrl: endpoint,
     modelId: z.string().trim().min(1).max(200),
-    // 缺省保留阶段 0 已保存配置的安全语义，只有显式 true 才允许远程 HTTP。
+    // 只有显式允许才接受远程 HTTP，旧配置缺省等同关闭。
     allowInsecureHttp: z.boolean().optional(),
     authMode: z.enum(['api-key', 'none']).optional(),
   }).strict(),

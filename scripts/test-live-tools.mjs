@@ -14,7 +14,7 @@ if (!noAuth && !key) throw new Error('请配置测试模型凭据或显式选择
 const profile = await mkdtemp(join(tmpdir(), 'chatsupi-live-tools-')), directory = join(profile, 'synthetic-files')
 await mkdir(directory); const token = `VERIFY_${randomUUID().slice(0, 8)}`
 await writeFile(join(directory, 'note.txt'), `验收代号：${token}`)
-const env = { ...process.env, CHATSUPI_USER_DATA: profile, CHATSUPI_TEST_BACKGROUND: '1' }; delete env.ELECTRON_RUN_AS_NODE; delete env.CHATSUPI_ENABLE_PROBE
+const env = { ...process.env, CHATSUPI_USER_DATA: profile, CHATSUPI_TEST_BACKGROUND: '1' }; delete env.ELECTRON_RUN_AS_NODE
 const app = await electron.launch({ args: [resolve('apps/desktop')], env })
 const report = { date: new Date().toISOString(), baseUrl, modelId, cases: [], search: { tavily: '未验证：没有显式提供测试 Key', exa: '未验证：没有显式提供测试 Key' } }
 try {

@@ -4,21 +4,27 @@ import type { GlobalConfiguration } from '@chatsupi/core/configuration'
 
 type ApprovalEvent = Extract<ChatEvent, { type: 'tool.approval' }>
 
-type ChatNotification = Pick<Notification, 'once' | 'on' | 'show' | 'close'>
+interface ChatNotification extends Pick<Notification, 'show' | 'close'> {
+  once(event: 'failed' | 'click', listener: () => void): void
+  on(event: 'click', listener: () => void): void
+  on(event: 'close', listener: (event: Electron.Event<Electron.NotificationCloseEventParams>) => void): void
+  on(event: 'action', listener: (event: Electron.Event<Electron.NotificationActionEventParams>) => void): void
+}
 type NotificationPreference = 'notifyReplyCompleted' | 'notifyToolApproval'
-export interface ChatNotificationBackend {
+interface ChatNotificationBackend {
   isSupported: () => boolean
   create: (options: NotificationConstructorOptions) => ChatNotification
 }
 
-export function createChatNotifier(window: BrowserWindow, backend: () => ChatNotificationBackend | undefined,
+type NotificationWindow = Pick<BrowserWindow, 'isDestroyed' | 'isFocused' | 'isVisible' | 'isMinimized' | 'restore' | 'focus'>
+
+export function createChatNotifier(window: NotificationWindow, backend: ChatNotificationBackend | undefined,
   preferences: () => GlobalConfiguration['chatPreferences'], openSession: (sessionId: string) => void) {
   const replies = new Set<ChatNotification>()
   const approvals = new Map<string, ChatNotification>()
   const availableBackend = (preference: NotificationPreference) => {
     if (window.isDestroyed() || window.isFocused() || (!window.isVisible() && !window.isMinimized())) return
-    const current = backend()
-    if (current && preferences()[preference] && current.isSupported()) return current
+    if (backend && preferences()[preference] && backend.isSupported()) return backend
   }
   const open = (sessionId: string) => {
     if (window.isDestroyed()) return

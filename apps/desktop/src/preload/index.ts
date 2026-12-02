@@ -1,8 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import { channels, chatChannels, mediaModelChannels, codeMenuChannel, drawingChannels, imageChannels, speechChannels } from '@chatsupi/core/channels'
+import { chatChannels, mediaModelChannels, codeMenuChannel, drawingChannels, imageChannels, speechChannels } from '@chatsupi/core/channels'
 import type { SpeechApi, SpeechEvent } from '@chatsupi/core/speech'
 import type { ImageAssetApi } from '@chatsupi/core/appearance'
-import type { DesktopApi, ProbeEvent } from '@chatsupi/core/contracts'
 import type { ChatApi, ChatEvent } from '@chatsupi/core/chat-contracts'
 
 async function invoke<T>(channel: string, ...args: unknown[]): Promise<T> {
@@ -27,21 +26,6 @@ window.addEventListener('contextmenu', event => {
   event.preventDefault()
   void invoke(codeMenuChannel, text)
 })
-
-const api: DesktopApi = {
-  available: process.argv.includes('--chatsupi-probe'),
-  load: () => invoke(channels.load),
-  history: (before) => invoke(channels.history, before),
-  save: (input) => invoke(channels.save, input),
-  start: () => invoke(channels.start),
-  stop: (runId) => invoke(channels.stop, runId),
-  subscribe: (callback) => {
-    const listener = (_event: Electron.IpcRendererEvent, message: ProbeEvent): void => callback(message)
-    ipcRenderer.on(channels.event, listener)
-    return () => ipcRenderer.removeListener(channels.event, listener)
-  },
-}
-contextBridge.exposeInMainWorld('chatsupi', api)
 
 const chat: ChatApi = {
   copyText: (text) => invoke(chatChannels.copyText, text),

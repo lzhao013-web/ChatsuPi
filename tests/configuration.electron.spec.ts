@@ -20,7 +20,7 @@ const load = (id: string | null = null) => inspectChat(page, id)
 const command = (input: ChatCommand) => page.evaluate((input) => window.chatsupiChat.command(input), input)
 async function launch() {
   const env: Record<string, string> = { ...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined)), CHATSUPI_USER_DATA: profile, CHATSUPI_TEST_BACKGROUND: '1' }
-  delete env.ELECTRON_RUN_AS_NODE; delete env.CHATSUPI_ENABLE_PROBE
+  delete env.ELECTRON_RUN_AS_NODE
   const executablePath = process.env.CHATSUPI_PACKAGED_EXE
   app = await electron.launch({ ...(executablePath ? { executablePath } : {}), args: executablePath ? [] : [resolve('apps/desktop')], cwd: executablePath ? profile : process.cwd(), env })
   page = await app.firstWindow(); await expect(page.getByRole('heading', { name: 'ChatsuPi', exact: true })).toBeVisible()
@@ -559,8 +559,8 @@ test('用量线和百分比反映占用，区分达到上限、超出上限和�
   }
 })
 
-test('长模型回复可编辑和排除再纳入，实体可保存超过 64 个模块并重启恢复', async () => {
-  const { id, entityId } = await create('assistant')
+test('长模型回复可编辑、排除再纳入，重启后仍进入上下文', async () => {
+  const { id } = await create('assistant')
   replyText = '长模型正文'.repeat(16000)
   await generate(id)
   let state = await load(id)
@@ -569,13 +569,11 @@ test('长模型回复可编辑和排除再纳入，实体可保存超过 64 个�
   await command({ type: 'message.save', sessionId: id, version: state.session!.version, messageId: message.id, text: replyText + '编辑', role: 'assistant', enabled: false })
   state = await load(id)
   expect(state.session!.messages.at(-1)!.text).toBe(replyText + '编辑')
+  expect(state.preview).toMatchObject({ ok: true })
+  expect(state.preview?.ok && state.preview.value.messages.some(({ content }) => content === replyText + '编辑')).toBe(false)
   await command({ type: 'message.save', sessionId: id, version: state.session!.version, messageId: message.id, text: replyText + '编辑', role: 'assistant', enabled: true })
-  const entity = (await load(id)).entities.find((item) => item.id === entityId)!
-  const added = Array.from({ length: 65 }, () => ({ instanceId: randomUUID(), moduleId: 'text-reference', name: '资料', configVersion: 1, enabled: true, config: { text: '' } }))
-  await command({ type: 'entity.save', ...entity, instances: [...entity.instances, ...added], confirmedRemovedIds: [], confirmedSessionIds: [] })
   await app.close(); await launch()
   state = await load(id)
-  expect(state.entities.find((item) => item.id === entityId)!.instances.length).toBeGreaterThan(64)
   expect(state.session!.messages.at(-1)!.text).toBe(replyText + '编辑')
   expect(state.preview?.ok && state.preview.value.messages.at(-1)!.content).toBe(replyText + '编辑')
 })

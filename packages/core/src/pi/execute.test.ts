@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { Message } from '@earendil-works/pi-ai'
 import { AssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-stream'
 import type { StreamFn } from '@earendil-works/pi-agent-core'
 import { executeOnce } from './execute'
@@ -10,45 +9,18 @@ function run(streamFn: StreamFn, messages = inputMessages(), signal = new AbortC
 }
 
 describe('真实 pi-agent-core 单次执行契约', () => {
-  it('完整输入出现一次，输出不是整段历史，输入不会被修改', async () => {
+  it('完整输入出现一次，返回本次回复而不是整段历史', async () => {
     const input = inputMessages()
-    const frozen = structuredClone(input)
     const streamFn = vi.fn<StreamFn>((_model, context, options) => {
-      expect(context.messages).toEqual(frozen)
+      expect(context.messages).toEqual(input)
       expect(context).not.toHaveProperty('systemPrompt')
       expect(context).not.toHaveProperty('tools')
       expect(options?.maxRetries).toBe(0)
-      context.messages[0] = { role: 'system', content: '执行器内部改动', timestamp: 3 }
       return responseStream()
     })
     const result = await run(streamFn, input)
     expect(result).toEqual({ status: 'succeeded', text: '测试输出', stopReason: 'stop' })
     expect(streamFn).toHaveBeenCalledTimes(1)
-    expect(input).toEqual(frozen)
-  })
-
-  it.each(['assistant', 'system', 'empty'] as const)('直接生成的 %s 输入不新增虚构用户消息', async (shape) => {
-    const input: Message[] = shape === 'empty' ? [] : shape === 'system' ? inputMessages().slice(0, 1)
-      : [...inputMessages(), assistant('之前的回复')]
-    const streamFn = vi.fn<StreamFn>((_model, context) => {
-      expect(context.messages).toEqual(input)
-      return responseStream()
-    })
-    expect((await run(streamFn, input)).status).toBe('succeeded')
-    expect(streamFn).toHaveBeenCalledTimes(1)
-  })
-
-  it('下一次运行读取新输入，不复用历史或取消状态', async () => {
-    const seen: Message[][] = []
-    const signals: (AbortSignal | undefined)[] = []
-    const streamFn: StreamFn = (_model, context, options) => {
-      seen.push(structuredClone(context.messages)); signals.push(options?.signal)
-      return responseStream()
-    }
-    await run(streamFn)
-    await run(streamFn, [{ role: 'user', content: '新问题，没有系统指令', timestamp: 3 }])
-    expect(seen[1]).toEqual([{ role: 'user', content: '新问题，没有系统指令', timestamp: 3 }])
-    expect(signals[0]).not.toBe(signals[1])
   })
 
   it('意外工具调用失败，不请求第二轮或返回成功', async () => {

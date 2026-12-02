@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { classifyBackgroundLuminance, resolveWorkspaceBackgroundTone } from './appearance-styles'
 
-function solidRgba(width: number, height: number, r: number, g: number, b: number, a = 255): Uint8ClampedArray {
+function solidImage(width: number, height: number, r: number, g: number, b: number, a = 255) {
   const data = new Uint8ClampedArray(width * height * 4)
   for (let offset = 0; offset < data.length; offset += 4) {
     data[offset] = r
@@ -9,20 +9,21 @@ function solidRgba(width: number, height: number, r: number, g: number, b: numbe
     data[offset + 2] = b
     data[offset + 3] = a
   }
-  return data
+  return { data, width, height }
 }
 
-describe('background luminance tone classification', () => {
-  it('classifies dark and light solid images accurately', () => {
-    expect(classifyBackgroundLuminance(solidRgba(8, 8, 36, 41, 54), 8, 8)).toBe('dark')
-    expect(classifyBackgroundLuminance(solidRgba(8, 8, 224, 219, 206), 8, 8)).toBe('light')
+describe('背景色调', () => {
+  it('从采样像素识别纯色背景的明暗', () => {
+    expect(classifyBackgroundLuminance(solidImage(8, 8, 36, 41, 54))).toBe('dark')
+    expect(classifyBackgroundLuminance(solidImage(8, 8, 224, 219, 206))).toBe('light')
   })
 
-  it('weights the central reading area over bright corners', () => {
+  it('阅读区偏暗时不让边缘亮斑反转判定', () => {
     const width = 10
     const height = 10
     // 边缘偏亮，但中左阅读区偏暗时仍判定为暗调背景。
-    const data = solidRgba(width, height, 215, 215, 215)
+    const image = solidImage(width, height, 215, 215, 215)
+    const { data } = image
     for (let y = 1; y < 9; y++) {
       for (let x = 2; x < 9; x++) {
         const offset = (y * width + x) * 4
@@ -31,20 +32,17 @@ describe('background luminance tone classification', () => {
         data[offset + 2] = 70
       }
     }
-    expect(classifyBackgroundLuminance(data, width, height)).toBe('dark')
+    expect(classifyBackgroundLuminance(image)).toBe('dark')
   })
 
-  it('returns null for fully transparent or invalid buffers', () => {
-    expect(classifyBackgroundLuminance(solidRgba(4, 4, 255, 255, 255, 0), 4, 4)).toBeNull()
-    expect(classifyBackgroundLuminance(new Uint8ClampedArray(0), 0, 0)).toBeNull()
+  it('透明背景没有可用色调，沿用主题', () => {
+    const tone = classifyBackgroundLuminance(solidImage(4, 4, 255, 255, 255, 0))
+    expect(tone).toBeNull()
+    expect(resolveWorkspaceBackgroundTone('light', tone)).toBe('light')
   })
 
-  it('resolves workspace tone so dark images use dark scrim even in light theme', () => {
+  it('暗图在浅色主题下使用暗幕，亮图不反转深色主题', () => {
     expect(resolveWorkspaceBackgroundTone('light', 'dark')).toBe('dark')
-    expect(resolveWorkspaceBackgroundTone('light', 'light')).toBe('light')
-    expect(resolveWorkspaceBackgroundTone('light', null)).toBe('light')
     expect(resolveWorkspaceBackgroundTone('dark', 'light')).toBe('dark')
-    expect(resolveWorkspaceBackgroundTone('dark', 'dark')).toBe('dark')
-    expect(resolveWorkspaceBackgroundTone('dark', null)).toBe('dark')
   })
 })

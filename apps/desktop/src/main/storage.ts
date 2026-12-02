@@ -8,7 +8,6 @@ import type { StoragePaths } from '@chatsupi/core/paths'
 import type { ModelSettings } from '@chatsupi/core/model'
 import { migrateContextText } from '@chatsupi/modules'
 import { Credentials } from './credentials'
-import { ProbeStore } from './store'
 
 export async function openStorage(paths: StoragePaths, initial: ModelSettings) {
   for (const root of [paths.config, paths.data, paths.state, paths.cache, join(paths.data, 'credentials')]) mkdirSync(root, { recursive: true, mode: 0o700 })
@@ -23,21 +22,31 @@ export async function openStorage(paths: StoragePaths, initial: ModelSettings) {
   try {
     vault.pragma('journal_mode = WAL')
     vault.exec('CREATE TABLE IF NOT EXISTS credentials (id TEXT PRIMARY KEY, encrypted BLOB NOT NULL)')
-    if (db.prepare("SELECT name FROM sqlite_master WHERE name='probe_config'").get()) {
-      const config = db.prepare('SELECT json FROM probe_config WHERE id=1').get() as { json: string } | undefined
-      const runs = db.prepare('SELECT * FROM probe_runs').all() as { id: string; status: string; text: string; error: string | null; inputJson: string; payloadJson: string | null; createdAt: string }[]
-      if (config || runs.length) {
-        const archive = new ProbeStore(join(paths.state, 'development-probe.sqlite'))
-        try { archive.db.transaction(() => {
-          if (config) archive.db.prepare('INSERT OR IGNORE INTO probe_config VALUES (1, ?)').run(config.json)
-          for (const run of runs) archive.db.prepare('INSERT OR IGNORE INTO probe_runs VALUES (?, ?, ?, ?, ?, ?, ?)').run(run.id, run.status, run.text, run.error, run.inputJson, run.payloadJson, run.createdAt)
-        })() } finally { archive.close() }
-      }
-    }
+    archiveLegacyProbe(db, join(paths.state, 'development-probe.sqlite'))
     const configs = new ConfigFiles(paths.config, db, migrateContextText)
     const { voiceLibraryComplete } = migrateConfiguration(db, configs, initial)
     const credentials = new Credentials(vault)
     credentials.importLegacy(db, configs.global().connections)
     return { db, configs, credentials, voiceLibraryComplete, close: () => { db.close(); vault.close() } }
   } catch (error) { db.close(); vault.close(); throw error }
+}
+
+// 只用于分层迁移：旧表将从聊天库移除，原配置与快照按原格式归档。
+function archiveLegacyProbe(db: Database.Database, filename: string): void {
+  if (!db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='probe_config'").get()) return
+  const config = db.prepare('SELECT json FROM probe_config WHERE id=1').get() as { json: string } | undefined
+  const runs = db.prepare('SELECT id, status, text, error, inputJson, payloadJson, createdAt FROM probe_runs').all() as {
+    id: string; status: string; text: string; error: string | null; inputJson: string; payloadJson: string | null; createdAt: string
+  }[]
+  if (!config && !runs.length) return
+  const archive = new Database(filename)
+  try {
+    archive.transaction(() => {
+      archive.exec(`CREATE TABLE IF NOT EXISTS probe_config (id INTEGER PRIMARY KEY CHECK(id=1), json TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS probe_runs (id TEXT PRIMARY KEY, status TEXT NOT NULL, text TEXT NOT NULL DEFAULT '', error TEXT, inputJson TEXT NOT NULL, payloadJson TEXT, createdAt TEXT NOT NULL);`)
+      if (config) archive.prepare('INSERT OR IGNORE INTO probe_config VALUES (1, ?)').run(config.json)
+      const insert = archive.prepare('INSERT OR IGNORE INTO probe_runs VALUES (?, ?, ?, ?, ?, ?, ?)')
+      for (const { id, status, text, error, inputJson, payloadJson, createdAt } of runs) insert.run(id, status, text, error, inputJson, payloadJson, createdAt)
+    })()
+  } finally { archive.close() }
 }

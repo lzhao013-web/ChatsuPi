@@ -9,7 +9,7 @@ import { createSpeechDirector } from './speech/direction'
 import { z } from 'zod'
 import { mediaCredentialScope, cloudService, drawingSchema, imageTarget, sceneDraftSchema } from '@chatsupi/core/illustration'
 import { ImageAssets } from './image-assets'
-import { createChatNotifier, type ChatNotificationBackend } from './chat-notifications'
+import { createChatNotifier } from './chat-notifications'
 import { zhCN } from 'zod/locales'
 import type { ZodIssue } from 'zod'
 import { join } from 'node:path'
@@ -21,17 +21,14 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync
 import { writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { channels, runIdSchema, saveProbeSchema } from '@chatsupi/core/contracts'
-import { ProbeStore } from './store'
-import { ProbeService } from './probe-service'
-import { catalog, initialConfig, logModelFailure, resolveProvider } from './provider'
+import { logModelFailure } from './provider'
 import { modelProxyFetch } from './model-proxy'
 import { ContextTokenizers } from './context-tokenizers'
 import { ChatGptSubscription } from './chatgpt-subscription'
 import { ChatService } from '@chatsupi/core/chat'
 import { connectionProvider } from '@chatsupi/core/configuration'
 import { mediaModelTarget } from '@chatsupi/core/media-models'
-import { listMediaModels, listConnectionModels, modelOutputLimits, resolveAutomaticThinkingCapability, restoreOpenCodeGoCatalog } from '@chatsupi/core/pi'
+import { listMediaModels, listConnectionModels, modelCatalog, modelOutputLimits, resolveAutomaticThinkingCapability, resolveChatModel, restoreOpenCodeGoCatalog } from '@chatsupi/core/pi'
 import { modelOutputLimit, providerSchema, unknownModelOutputTokens } from '@chatsupi/core/model'
 import { ModuleRegistry } from '@chatsupi/core/modules'
 import { chatCommandSchema, chatHistorySchema, chatInputPreviewSchema, chatLoadSchema, connectionModelsSchema, pickDirectorySchema, type ChatEvent } from '@chatsupi/core/chat-contracts'
@@ -65,7 +62,6 @@ app.commandLine.appendSwitch('disk-cache-dir', join(paths.cache, 'electron'))
 const directory = fileURLToPath(new URL('.', import.meta.url))
 let quitting = false
 const backgroundTest = process.env.CHATSUPI_TEST_BACKGROUND === '1'
-const probeEnabled = process.env.CHATSUPI_ENABLE_PROBE === '1' && (!app.isPackaged || backgroundTest)
 function reportError(title: string, message: string): void {
   if (backgroundTest) console.error(`${title}: ${message}`)
   else dialog.showErrorBox(title, message)
@@ -86,15 +82,15 @@ function windowBackground(appearance: GlobalAppearance | undefined): string {
 async function bootstrap(): Promise<void> {
   if (!app.requestSingleInstanceLock()) { app.quit(); return }
   await app.whenReady()
-  const maxTokens = modelOutputLimit(modelOutputLimits, initialConfig.provider) ?? unknownModelOutputTokens
-  const store = await openStorage(paths, { provider: initialConfig.provider, maxTokens, temperature: null })
+  const provider = { kind: 'anthropic', modelId: modelCatalog[0].id } as const
+  const maxTokens = modelOutputLimit(modelOutputLimits, provider) ?? unknownModelOutputTokens
+  const store = await openStorage(paths, { provider, maxTokens, temperature: null })
   const goCatalogFile = join(paths.state, 'opencode-go-catalog.json')
   if (existsSync(goCatalogFile)) {
     try {
       if (!restoreOpenCodeGoCatalog(JSON.parse(readFileSync(goCatalogFile, 'utf8')))) throw new Error('目录格式不合法')
     } catch { console.warn('无法读取上次获取的 OpenCode Go 目录，请在模型配置中重新获取') }
   }
-  const probeStore = probeEnabled ? new ProbeStore(join(paths.state, 'development-probe.sqlite')) : null
   const images = new ImageAssets(paths.data)
   protocol.handle('chatsupi-image', (request) => images.response(request))
   const initialAppearance = store.configs.global().appearance
@@ -106,7 +102,6 @@ async function bootstrap(): Promise<void> {
     icon: nativeImage.createFromPath(join(app.getAppPath(), app.isPackaged ? 'out/renderer/app-icon.png' : 'src/renderer/public/app-icon.png')),
     webPreferences: {
       preload: join(directory, '../preload/index.cjs'),
-      additionalArguments: probeEnabled ? ['--chatsupi-probe'] : [],
       nodeIntegration: false, contextIsolation: true, sandbox: true,
       backgroundThrottling: !backgroundTest, offscreen: backgroundTest,
     },
@@ -128,12 +123,11 @@ async function bootstrap(): Promise<void> {
     reportError('ChatsuPi 存储错误', '运行结果未能可靠提交，应用将退出。下次启动会标记未完成运行，不自动重试。')
     app.exit(1)
   }
-  // Windows 上探测通知支持也会注册快捷方式，后台测试只使用注入的通知后端。
+  // Windows 上探测通知支持也会注册快捷方式，隐藏窗口不接入原生通知。
   const notificationBackend = !backgroundTest
     ? { isSupported: () => Notification.isSupported(), create: (options: Electron.NotificationConstructorOptions) => new Notification(options) }
     : undefined
-  const testNotificationHost = backgroundTest ? app as typeof app & { chatsupiTestNotificationBackend?: ChatNotificationBackend } : undefined
-  const notifications = createChatNotifier(window, () => testNotificationHost?.chatsupiTestNotificationBackend ?? notificationBackend,
+  const notifications = createChatNotifier(window, notificationBackend,
     () => store.configs.global().chatPreferences,
     (sessionId) => window.webContents.send(chatChannels.event, { type: 'session.open', sessionId } satisfies ChatEvent))
   const tokenizers = new ContextTokenizers({
@@ -141,16 +135,14 @@ async function bootstrap(): Promise<void> {
     timeouts: () => store.configs.global().operationTimeouts,
     changed: () => { if (!quitting && !window.webContents.isDestroyed()) window.webContents.send(chatChannels.event, { type: 'context.tokens' } satisfies ChatEvent) },
     apiKey: (connection, modelId) => connection.authMode === 'none' ? undefined : credentials.requestOptions(connectionProvider(connection, modelId), connection.id).apiKey,
-    // 隐藏桌面测试不访问真实词表托管服务。
-    ...(backgroundTest ? { downloadFetch: () => Promise.reject(new Error('桌面测试禁用外部词表下载')) } : {}),
   })
   const chatOptions: ConstructorParameters<typeof ChatService>[1] = {
     selectTokenCounter: tokenizers.select,
-    registry, presets: [assistantPreset, rpPreset], configs: store.configs, catalog,
+    registry, presets: [assistantPreset, rpPreset], configs: store.configs, catalog: modelCatalog,
     searchCredentials: { has: (provider) => credentials.hasSearch(provider), save: (provider, key) => credentials.saveSearch(provider, key) },
-    credentials, validateModel: (settings) => { resolveProvider(settings) },
+    credentials, validateModel: resolveChatModel,
     prepare: (settings, connection, sessionId) => {
-      const { model, streamFn, reasoning } = resolveProvider(settings)
+      const { model, streamFn, reasoning } = resolveChatModel(settings)
       const transport = connection.proxyUrl ? modelProxyFetch(connection.proxyUrl) : undefined
       if (connection.kind === 'chatgpt-subscription') {
         if (!credentials.has(settings.provider, connection.id)) throw new Error('请先在全局模型配置中登录 ChatGPT 订阅连接')
@@ -209,9 +201,6 @@ async function bootstrap(): Promise<void> {
   protocol.handle('chatsupi-audio', (request) => speech.response(request))
   const chat = new ChatService(store.db, chatOptions)
   if (store.voiceLibraryComplete) speechStore.pruneReferences(new Set((store.configs.global().voiceLibrary ?? []).flatMap(({ reference }) => reference ? [reference.id] : [])))
-  const service = probeStore ? new ProbeService(probeStore, (event) => {
-    if (!window.webContents.isDestroyed()) window.webContents.send(channels.event, event)
-  }, onFatal, credentials) : null
   const rendererUrl = new URL(!app.isPackaged && process.env.ELECTRON_RENDERER_URL
     ? process.env.ELECTRON_RENDERER_URL
     : pathToFileURL(join(directory, '../renderer/index.html')).href).href
@@ -473,21 +462,6 @@ async function bootstrap(): Promise<void> {
     }
     return result
   })
-  if (service) {
-  ipcMain.handle(channels.load, (event) => { assertSender(event); return service.load() })
-  ipcMain.handle(channels.history, (event, input: unknown) => { assertSender(event); return service.history(runIdSchema.nullable().parse(input)) })
-  ipcMain.handle(channels.save, (event, input: unknown) => {
-    assertSender(event)
-    const parsed = saveProbeSchema.safeParse(input, { error: zhCN().localeError })
-    if (!parsed.success) throw invalidParameters('设置格式不合法', parsed.error.issues, '设置')
-    return service.save(parsed.data)
-  })
-  ipcMain.handle(channels.start, (event) => { assertSender(event); return service.start() })
-  ipcMain.handle(channels.stop, (event, input: unknown) => {
-    assertSender(event)
-    service.stop(runIdSchema.parse(input))
-  })
-  }
   window.webContents.setWindowOpenHandler(({ url }) => {
     const external = externalHttpUrl(url)
     if (external) void shell.openExternal(external).catch(() => {
@@ -515,7 +489,7 @@ async function bootstrap(): Promise<void> {
     for (const request of modelLists.values()) request.abort()
     drawing.stop()
     stopRegexProcessing()
-    void Promise.all([service?.shutdown(), chat.shutdown(), chatGpt.shutdown(), speech.shutdown()]).then(() => credentials.drainOAuthWrites()).then(() => { probeStore?.close(); store.close(); app.quit() }).catch(() => {
+    void Promise.all([chat.shutdown(), chatGpt.shutdown(), speech.shutdown()]).then(() => credentials.drainOAuthWrites()).then(() => { store.close(); app.quit() }).catch(() => {
       reportError('ChatsuPi 退出错误', '未能正常提交运行终态，下次启动将检查未完成运行。')
       app.exit(1)
     })

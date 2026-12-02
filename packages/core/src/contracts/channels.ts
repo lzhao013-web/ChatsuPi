@@ -1,7 +1,3 @@
-export const channels = {
-  load: 'probe:load', history: 'probe:history', save: 'probe:save', start: 'probe:start', stop: 'probe:stop', event: 'probe:event',
-} as const
-
 export const mediaModelChannels = { list: 'media-models:list', cancel: 'media-models:cancel' } as const
 export const codeMenuChannel = 'desktop:show-code-menu'
 export const drawingChannels = { cancel: 'drawing:cancel', draftSources: 'drawing:draft-sources', draft: 'drawing:draft', draw: 'drawing:draw', saveKey: 'drawing:key' } as const
