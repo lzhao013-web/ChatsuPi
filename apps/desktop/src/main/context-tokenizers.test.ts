@@ -76,6 +76,23 @@ describe('上下文分词来源', () => {
     expect(serviceFetch).toHaveBeenCalledTimes(3)
   })
 
+  it.each([
+    [401, () => new Response(null, { status: 401 })],
+    [429, () => new Response(null, { status: 429 })],
+    [503, () => new Response(null, { status: 503 })],
+    ['传输失败', () => { throw new TypeError('fetch failed') }],
+    ['响应超限', () => new Response(new Uint8Array(16 * 1024 * 1024 + 1))],
+  ] as const)('分词服务 %s 时用本地估算，不用另一种格式重复发送文本', async (_reason, fail) => {
+    const changed = vi.fn()
+    const serviceFetch = vi.fn<typeof fetch>().mockImplementationOnce(async () => fail()).mockImplementation(async () => Response.json({ count: 42 }))
+    const service = new ContextTokenizers({ cacheDirectory, changed, apiKey: () => undefined, serviceFetch })
+    const selection = { ...scope, download: false, connection: { ...connection, tokenizeWithService: true } }
+    service.select(input, selection)
+    await vi.waitFor(() => expect(changed).toHaveBeenCalledTimes(1))
+    expect(service.select(input, selection)).toEqual({ countText: countDefault })
+    expect(serviceFetch).toHaveBeenCalledTimes(1)
+  })
+
   it('家族词表后台只下载一次，完成后替换通用估算，重启离线可用', async () => {
     const changed = vi.fn()
     const serviceFetch = vi.fn<typeof fetch>()

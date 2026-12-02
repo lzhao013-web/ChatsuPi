@@ -11,13 +11,11 @@ const retryDelay = 60_000
 const maxServiceBytes = 2 * 1024 * 1024
 const maxServiceReply = 16 * 1024 * 1024
 
-async function readLimited(response: Response, limit: number): Promise<Buffer> {
-  if (!response.body) throw new Error('分词服务响应为空')
-  const reader = response.body.getReader()
+async function readLimited(body: ReadableStream<Uint8Array>, limit: number): Promise<Buffer> {
+  const reader = body.getReader()
   const chunks: Uint8Array[] = []
   let size = 0
   try {
-    if (!response.ok) throw new Error(`分词服务返回 HTTP ${response.status}`)
     while (true) {
       const { value, done } = await reader.read()
       if (done) return Buffer.concat(chunks, size)
@@ -120,9 +118,19 @@ export class ContextTokenizers {
         : method === 'vllm' ? { model, prompt: text, add_special_tokens: false } : { model, input: text }
       try {
         const response = await transport(`${base}${path}`, { method: 'POST', headers, redirect: 'error', signal, body: JSON.stringify(body) })
-        const tokens = responseCount(JSON.parse((await readLimited(response, maxServiceReply)).toString('utf8')))
+        if (!response.ok) {
+          await response.body?.cancel()
+          // 路径、方法或参数格式不兼容时才尝试另一种协议。
+          if ([400, 404, 405, 415, 422].includes(response.status)) continue
+          return
+        }
+        if (!response.body) continue
+        const text = (await readLimited(response.body, maxServiceReply)).toString('utf8')
+        let data: unknown
+        try { data = JSON.parse(text) } catch { continue }
+        const tokens = responseCount(data)
         if (tokens !== undefined) return { method, tokens }
-      } catch { /* 当前接口不支持此计数格式，尝试下一种。 */ }
+      } catch { return }
     }
   }
 
@@ -163,7 +171,11 @@ export class ContextTokenizers {
       // 请求只包含固定的公开资源地址，不发送会话内容或模型凭据。
       const milliseconds = this.options.timeouts?.()?.tokenizerDownload
       const response = await transport(asset.url, { signal: milliseconds === undefined ? undefined : AbortSignal.timeout(milliseconds) })
-      const data = await readLimited(response, asset.bytes)
+      if (!response.ok || !response.body) {
+        await response.body?.cancel()
+        return
+      }
+      const data = await readLimited(response.body, asset.bytes)
       if (data.length !== asset.bytes) return
       const counter = await loadFamilyCounter(family, data)
       if (counter('词元 Token 123 ✨') <= 0) return
