@@ -3,7 +3,7 @@ import { IllustrationStore } from '@chatsupi/core/illustration-store'
 import { DrawingService } from './illustration/service'
 import { ChatStore } from '@chatsupi/core/chat-store'
 import { SpeechStore } from '@chatsupi/core/speech-store'
-import { remoteVoiceSchema, speechServiceSchema, speechProvider, speechGenerateOptionsSchema, speechTargetSchema, speechTextSchema, speechVoiceBindings } from '@chatsupi/core/speech'
+import { remoteVoiceSchema, speechServiceSchema, speechProvider, speechGenerateOptionsSchema, speechTargetSchema, speechTextSchema } from '@chatsupi/core/speech'
 import { SpeechService } from './speech/service'
 import { createSpeechDirector } from './speech/direction'
 import { z } from 'zod'
@@ -33,7 +33,8 @@ import { modelOutputLimit, providerSchema, unknownModelOutputTokens } from '@cha
 import { ModuleRegistry } from '@chatsupi/core/modules'
 import { chatCommandSchema, chatHistorySchema, chatInputPreviewSchema, chatLoadSchema, connectionModelsSchema, pickDirectorySchema, type ChatEvent } from '@chatsupi/core/chat-contracts'
 import { chatChannels, mediaModelChannels, codeMenuChannel, imageChannels, drawingChannels, speechChannels } from '@chatsupi/core/channels'
-import { appearanceImageIds, type GlobalAppearance } from '@chatsupi/core/appearance'
+import { validateMediaReferences } from './media-references'
+import type { GlobalAppearance } from '@chatsupi/core/appearance'
 import { paletteWindowBackground } from '../shared/appearance-palette'
 import { migrateContextText, registerBuiltinModules, importSillyTavernWorldBook, importSillyTavernPreset } from '@chatsupi/modules'
 import { nativeFileSchema } from '@chatsupi/core/exchange'
@@ -426,30 +427,9 @@ async function bootstrap(): Promise<void> {
     }
     if (command.type === 'entity.save') command.instances = command.instances.map(migrateContextText)
     if (command.type === 'preset.save') command.content.modules = command.content.modules.map(migrateContextText)
-    const appearance = command.type === 'global.save' ? command.config.appearance : command.type === 'entity.save' ? command.appearance : undefined
-    if (command.type === 'entity.save') for (const asset of command.imageLibrary ?? []) images.assertExists(asset.id)
-    for (const id of appearanceImageIds(appearance)) images.assertExists(id)
+    validateMediaReferences(command, mediaChat, images, speechStore)
     const removedSubscriptions = command.type === 'global.save' ? store.configs.global().connections.filter((connection) =>
       connection.kind === 'chatgpt-subscription' && !command.config.connections.some(({ id }) => id === connection.id)) : []
-    if (command.type === 'entity.save' || command.type === 'preset.save') {
-      const voiceModules = command.type === 'entity.save' ? command.instances : command.content.modules
-      const voices = new Set(store.configs.global().voiceLibrary?.map(({ id }) => id))
-      if (speechVoiceBindings(voiceModules, '').some(({ voiceId }) => !voices.has(voiceId))) throw new Error('所选音色已不存在，请重新选择。')
-    }
-    if (command.type === 'global.save') {
-      const previous = store.configs.global().voiceLibrary ?? [], next = command.config.voiceLibrary ?? []
-      const removedVoices = new Set(previous.filter(({ id }) => !next.some((voice) => voice.id === id)).map(({ id }) => id))
-      if (removedVoices.size) {
-        const uses = [
-          ...mediaChat.entities().flatMap(({ name, instances }) => speechVoiceBindings(instances, `实体「${name}」`)),
-          ...store.configs.presets().presets.flatMap(({ name, modules }) => speechVoiceBindings(modules, `预设「${name}」`)),
-        ].filter(({ voiceId }) => removedVoices.has(voiceId))
-        if (uses.length) throw new Error(`音色仍被使用，请先更换或取消引用：${uses.map(({ label }) => label).join('、')}`)
-      }
-      for (const { id, name, reference } of next) if (reference && previous.find((voice) => voice.id === id)?.reference?.id !== reference.id && !speechStore.hasReference(reference.id)) {
-        throw new Error(`音色「${name}」的参考音频不存在，请重新导入。`)
-      }
-    }
     const removedSpeechSessions = command.type === 'entity.delete' ? mediaChat.sessions().filter(({ entityId }) => entityId === command.id) : []
     const result = chat.command(command)
     if (command.type === 'message.delete') speech.discard(command.sessionId, command.messageId)
