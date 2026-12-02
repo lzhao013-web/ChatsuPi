@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { entityFileSchema, type NativeExportRequest } from './exchange'
 import { isCustomMacroName } from '../context/macros'
 import { characterProfileSchema } from './character'
 import { imageLibrarySchema, type ImageLibrary } from './illustration'
@@ -204,6 +205,7 @@ export type ChatInputPreview = { ok: false; error: string } | {
 export const chatCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('entity.create'), name, presetId: presetIdSchema.nullable() }).strict(),
   z.object({ type: z.literal('entity.start'), name, preset: z.object({ id: presetIdSchema, revision: version }).strict().nullable(), modelProfileId: id, userPersonaId: id.nullable() }).strict(),
+  z.strictObject({ type: z.literal('entity.import'), name, file: entityFileSchema, modelProfileId: id, userPersonaId: id.nullable() }),
   z.object({ type: z.literal('module.select-resources'), ...sessionTarget, instanceId: id, resourceIds: worldBookIds.nullable() }).strict(),
   z.object({ type: z.literal('preset.save'), id: presetIdSchema.nullable(), revision: z.number().int().nonnegative(), content: presetContentSchema }).strict(),
   z.object({ type: z.literal('preset.copy'), id: presetIdSchema, revision: version, name }).strict(),
@@ -282,7 +284,7 @@ export interface StorageUsage {
 }
 export interface ChatApi {
   copyText: (text: string) => Promise<void>
-  exportNative: (file: import('./exchange').NativeFile) => Promise<boolean>
+  exportNative: (file: NativeExportRequest) => Promise<boolean>
   storageUsage: () => Promise<StorageUsage>
   openStorageDirectory: (directory: StorageDirectory) => Promise<void>
   clearStorageCache: (kind: CacheKind) => Promise<void>

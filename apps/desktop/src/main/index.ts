@@ -37,7 +37,8 @@ import { validateMediaReferences } from './media-references'
 import type { GlobalAppearance } from '@chatsupi/core/appearance'
 import { paletteWindowBackground } from '../shared/appearance-palette'
 import { migrateContextText, registerBuiltinModules, importSillyTavernWorldBook, importSillyTavernPreset } from '@chatsupi/modules'
-import { nativeFileSchema } from '@chatsupi/core/exchange'
+import { entityExportRequestSchema, entityFileLimit, nativeFileSchema } from '@chatsupi/core/exchange'
+import { exportEntityFile } from './entity-file'
 import { presetImportLimit, presetImportOptionsSchema } from '@chatsupi/core/preset-contracts'
 import { worldBookImportLimit } from '@chatsupi/core/world-books'
 import { assistantPreset } from '../presets/assistant'
@@ -139,6 +140,7 @@ async function bootstrap(): Promise<void> {
   })
   const chatOptions: ConstructorParameters<typeof ChatService>[1] = {
     selectTokenCounter: tokenizers.select,
+    restoreEntityImages: (assets) => images.restoreEntityImages(assets),
     registry, presets: [assistantPreset, rpPreset], configs: store.configs, catalog: modelCatalog,
     searchCredentials: { has: (provider) => credentials.hasSearch(provider), save: (provider, key) => credentials.saveSearch(provider, key) },
     credentials, validateModel: resolveChatModel,
@@ -364,12 +366,17 @@ async function bootstrap(): Promise<void> {
   })
   ipcMain.handle(chatChannels.exportNative, async (event, input: unknown) => {
     assertSender(event)
-    const file = nativeFileSchema.parse(input)
-    const kind = file.format === 'chatsupi.character' ? '角色设定' : '预设'
+    const request = entityExportRequestSchema.safeParse(input)
+    const file = request.success
+      ? exportEntityFile(mediaChat.entity(request.data.entityId), registry.list(), store.configs.global().characterProfiles ?? [], images)
+      : nativeFileSchema.parse(input)
+    const kind = file.format === 'chatsupi.character' ? '角色设定' : file.format === 'chatsupi.entity' ? '实体' : '预设'
+    const json = JSON.stringify(file, null, 2) + '\n'
+    if (file.format === 'chatsupi.entity' && Buffer.byteLength(json) > entityFileLimit) throw new Error('实体文件超过 128 MiB，请减少内容后再导出。')
     const name = Array.from(file.content.name).filter((c) => c.charCodeAt(0) >= 32 && !'<>:"/\\|?*'.includes(c)).join('').slice(0, 64).trim() || '未命名'
     const result = await dialog.showSaveDialog(window, { title: `导出${kind}`, defaultPath: join(app.getPath('downloads'), `${kind}-${name}.json`), filters: [{ name: 'ChatsuPi JSON', extensions: ['json'] }] })
     if (result.canceled || !result.filePath) return false
-    await writeFile(result.filePath, JSON.stringify(file, null, 2) + '\n', 'utf8')
+    await writeFile(result.filePath, json, 'utf8')
     return true
   })
   ipcMain.handle(chatChannels.importPreset, (event, name: unknown, bytes: unknown, options: unknown) => {

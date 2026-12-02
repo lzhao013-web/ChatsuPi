@@ -9,8 +9,8 @@ export function validateMediaReferences(command: ChatCommand, chat: ChatStore, i
   const appearance = command.type === 'global.save' ? command.config.appearance : command.type === 'entity.save' ? command.appearance : undefined
   if (command.type === 'entity.save') for (const asset of command.imageLibrary ?? []) images.assertExists(asset.id)
   for (const id of appearanceImageIds(appearance)) images.assertExists(id)
-  if (command.type === 'entity.save' || command.type === 'preset.save') {
-    const voiceModules = command.type === 'entity.save' ? command.instances : command.content.modules
+  if (command.type === 'entity.save' || command.type === 'preset.save' || command.type === 'entity.import') {
+    const voiceModules = command.type === 'entity.save' ? command.instances : command.type === 'entity.import' ? command.file.content.modules : command.content.modules
     const voices = new Set(chat.configs.global().voiceLibrary?.map(({ id }) => id))
     if (speechVoiceBindings(voiceModules, '').some(({ voiceId }) => !voices.has(voiceId))) throw new Error('所选音色已不存在，请重新选择。')
   }

@@ -4,6 +4,9 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { join } from 'node:path'
 import { imageAssetIdSchema, maxImageImportBytes } from '@chatsupi/core/appearance'
 
+const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
+const storedImageMaxSide = 4096
+
 export class ImageAssets {
   private readonly directory: string
   constructor(dataDirectory: string) { this.directory = join(dataDirectory, 'assets', 'images') }
@@ -15,7 +18,7 @@ export class ImageAssets {
   import(input: unknown): string {
     if (!(input instanceof Uint8Array) || input.byteLength === 0 || input.byteLength > maxImageImportBytes) throw new Error('请选择不超过 16 MiB 的 PNG、JPEG 或 WebP 图片。')
     const bytes = Buffer.from(input)
-    const png = bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
+    const png = bytes.subarray(0, 8).equals(pngSignature)
     const jpeg = bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255
     if (!png && !jpeg) throw new Error('仅支持 PNG 或 JPEG 编码，不接受 SVG 或其他文件。WebP 请通过图片选择器导入。')
     let image = nativeImage.createFromBuffer(bytes)
@@ -23,17 +26,38 @@ export class ImageAssets {
     const { width, height } = image.getSize()
     if (width > 8192 || height > 8192 || width * height > 32_000_000) throw new Error('图片尺寸过大，请使用边长不超过 8192 像素、总计不超过 3200 万像素的图片。')
     const longest = Math.max(width, height)
-    if (longest > 4096) image = image.resize({ width: Math.max(1, Math.round(width * 4096 / longest)), height: Math.max(1, Math.round(height * 4096 / longest)), quality: 'best' })
-    const id = randomUUID(), destination = this.file(id), temporary = `${destination}.pending`
+    if (longest > storedImageMaxSide) image = image.resize({ width: Math.max(1, Math.round(width * storedImageMaxSide / longest)), height: Math.max(1, Math.round(height * storedImageMaxSide / longest)), quality: 'best' })
+    const id = randomUUID()
+    this.writePng(id, image.toPNG())
+    return id
+  }
+  private writePng(id: string, png: Buffer): void {
+    const destination = this.file(id), temporary = `${destination}.pending`
     mkdirSync(this.directory, { recursive: true, mode: 0o700 })
     try {
-      writeFileSync(temporary, image.toPNG(), { flag: 'wx', mode: 0o600 })
+      writeFileSync(temporary, png, { flag: 'wx', mode: 0o600 })
       renameSync(temporary, destination)
     } catch (error) {
       rmSync(temporary, { force: true })
       throw error
     }
-    return id
+  }
+  restoreEntityImages(images: Record<string, string>): void {
+    const written: string[] = []
+    try {
+      for (const [id, encoded] of Object.entries(images)) {
+        const bytes = Buffer.from(encoded, 'base64')
+        if (bytes.length < 24 || bytes.toString('base64') !== encoded || !bytes.subarray(0, 8).equals(pngSignature) || bytes.toString('ascii', 12, 16) !== 'IHDR'
+          || bytes.readUInt32BE(16) > storedImageMaxSide || bytes.readUInt32BE(20) > storedImageMaxSide) throw new Error('实体文件包含无效或尺寸过大的 PNG 素材。')
+        const image = nativeImage.createFromBuffer(bytes)
+        if (image.isEmpty()) throw new Error('实体文件中的图片无法解码。')
+        this.writePng(id, image.toPNG())
+        written.push(this.file(id))
+      }
+    } catch (error) {
+      for (const path of written) rmSync(path, { force: true })
+      throw error
+    }
   }
   response(request: Request): Response {
     const url = new URL(request.url)

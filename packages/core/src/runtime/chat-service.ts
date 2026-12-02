@@ -19,6 +19,7 @@ import type { WorldBookPreview } from '../contracts/world-books'
 import { updateContext } from '../context/edit'
 import type { ModuleRegistry } from '../modules/registry'
 import type { GlobalPreset } from '../contracts/presets'
+import { unpackEntityImages } from '../contracts/exchange'
 import { instantiatePreset } from '../modules/presets'
 import { PresetStore } from '../storage/preset-store'
 import { IllustrationStore } from '../storage/illustrations'
@@ -49,6 +50,7 @@ interface Dependencies {
   registry: ModuleRegistry; presets: GlobalPreset[]; configs: ConfigFiles
   catalog: { id: string; name: string }[]; prepare: PrepareModel
   validateModel: (settings: ModelSettings) => void
+  restoreEntityImages: (images: Record<string, string>) => void
   selectTokenCounter?: SelectTokenCounter
   credentials: { has: (provider: ProviderSettings, connectionId: string) => boolean; save: (provider: ProviderSettings, key: string, connectionId: string) => void }
   searchCredentials: { has: (provider: SearchProvider) => boolean; save: (provider: SearchProvider, key: string) => void }
@@ -391,13 +393,21 @@ export class ChatService {
         const id = this.presets.command(command)
         return id === null ? { kind: 'done' } : { kind: 'preset', id }
       }
-      case 'entity.start': {
-        const preset = command.preset ? this.presets.get(command.preset.id, command.preset.revision) : null
-        const entity: Entity = { id: randomUUID(), name: command.name, revision: 1, instances: preset ? instantiatePreset(preset) : [] }
+      case 'entity.import': case 'entity.start': {
+        const source = command.type === 'entity.import' ? command.file.content : command.preset && this.presets.get(command.preset.id, command.preset.revision)
+        const assets = command.type === 'entity.import' ? unpackEntityImages(command.file.content) : null
+        const entity: Entity = { id: randomUUID(), name: command.name, revision: 1, instances: source ? instantiatePreset(source) : [], ...assets?.settings,
+          ...(command.type === 'entity.import' && command.file.content.replyDisplayMode && { replyDisplayMode: command.file.content.replyDisplayMode }),
+        }
+        if (command.type === 'entity.import') this.validateBookBindings(entity.instances, global)
         this.dependencies.registry.forGlobal(global).validate(entity.instances)
         this.validateStatusBindings(entity.instances, global)
         const session = this.newSession(entity, '对话 1', { modelProfileId: command.modelProfileId, userPersonaId: command.userPersonaId, workspaceDirectory: null }, global)
-        this.store.transaction(() => { this.store.insertEntity(entity); this.seedMemory(entity.instances, entity.id, null); this.store.insertSession(session, true); this.seedMemory(entity.instances, entity.id, session.id) })
+        this.store.transaction(() => {
+          this.store.insertEntity(entity); this.seedMemory(entity.instances, entity.id, null)
+          this.store.insertSession(session, true); this.seedMemory(entity.instances, entity.id, session.id)
+          if (assets) this.dependencies.restoreEntityImages(assets.images)
+        })
         return { kind: 'session', id: session.id }
       }
       case 'entity.create': {

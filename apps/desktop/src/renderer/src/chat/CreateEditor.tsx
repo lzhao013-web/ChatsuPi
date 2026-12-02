@@ -1,8 +1,9 @@
 import { moduleFieldValues, type CharacterProfile } from '@chatsupi/core/character'
+import { entityFileLimit, entityFileSchema, type EntityFile } from '@chatsupi/core/exchange'
 import { useId, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowUpRight, Check, PanelsTopLeft, Search, Sparkles } from 'lucide-react'
+import { ArrowUpRight, Check, FileInput, FolderOpen, Layers3, PanelsTopLeft, Search, Sparkles } from 'lucide-react'
 import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
-import type { GlobalPreset, ModuleDescriptor } from '@chatsupi/core/preset-contracts'
+import type { ModuleTemplate, ModuleDescriptor } from '@chatsupi/core/preset-contracts'
 import { templateReferences } from '@chatsupi/core/templates'
 import { Button } from '../components/ui/button'
 import { Dialog } from '../components/ui/dialog'
@@ -10,19 +11,17 @@ import { GlobalSettings, type SettingsPage } from './GlobalSettings'
 import { ModelOptions } from './ModelOptions'
 import { templateFields } from './module-template-fields'
 import './module-editor.css'
+import './create-entity.css'
 
 const PREVIEW_MODULE_LIMIT = 6
-
-function presetRequiresPersona(preset: GlobalPreset, modules: ModuleDescriptor[], profiles?: CharacterProfile[]): boolean {
-  const personaVars = new Set(
-    preset.modules.flatMap((item) => {
-      if (!item.enabled) return []
-      const descriptor = modules.find((module) => module.moduleId === item.moduleId && module.configVersion === item.configVersion)
-      return descriptor?.variables.filter((variable) => variable.source.kind === 'persona-name').map((variable) => variable.name) ?? []
-    }),
-  )
+function requiresUserName(items: ModuleTemplate[], modules: ModuleDescriptor[], profiles?: CharacterProfile[]): boolean {
+  const personaVars = new Set(items.flatMap((item) => {
+    if (!item.enabled) return []
+    const descriptor = modules.find((module) => module.moduleId === item.moduleId && module.configVersion === item.configVersion)
+    return descriptor?.variables.filter((variable) => variable.source.kind === 'persona-name').map((variable) => variable.name) ?? []
+  }))
   if (!personaVars.size) return false
-  return preset.modules.some((item) => {
+  return items.some((item) => {
     if (!item.enabled) return false
     const descriptor = modules.find((module) => module.moduleId === item.moduleId && module.configVersion === item.configVersion)
     const values = moduleFieldValues(descriptor, item.config, profiles)
@@ -35,215 +34,175 @@ function presetRequiresPersona(preset: GlobalPreset, modules: ModuleDescriptor[]
   })
 }
 
+type Source = { kind: 'blank' | 'file' } | { kind: 'preset'; id: string }
 export function CreateEditor({ state, create, save, close }: {
   state: ChatState
-  create: (command: Extract<ChatCommand, { type: 'entity.start' }>) => Promise<void>
+  create: (command: Extract<ChatCommand, { type: 'entity.start' | 'entity.import' }>) => Promise<void>
   save: (command: ChatCommand) => Promise<void>
   close: () => void
 }) {
-  const [presetId, setPresetId] = useState('')
+  const [source, setSource] = useState<Source>({ kind: 'blank' })
   const [presetQuery, setPresetQuery] = useState('')
   const [modulesExpanded, setModulesExpanded] = useState(false)
-  const [name, setName] = useState('新实体')
+  const [regularName, setRegularName] = useState('新实体'), [fileName, setFileName] = useState('')
+  const [draft, setDraft] = useState<{ file: EntityFile; filename: string } | null>(null)
   const [modelId, setModelId] = useState(state.global.defaultModelProfileId)
   const [personaId, setPersonaId] = useState(state.global.defaultUserPersonaId ?? '')
   const [manage, setManage] = useState<SettingsPage | null>(null)
-  const [busy, setBusy] = useState(false), [error, setError] = useState('')
+  const [reading, setReading] = useState(false), [submitting, setSubmitting] = useState(false), [error, setError] = useState('')
+  const busy = reading || submitting
   const formId = useId(), modelFieldId = useId(), personaFieldId = useId()
   const personaHintId = `${personaFieldId}-required`
-  const nameInput = useRef<HTMLInputElement>(null)
-  const personaInput = useRef<HTMLSelectElement>(null)
-
+  const fileInput = useRef<HTMLInputElement>(null), nameInput = useRef<HTMLInputElement>(null), personaInput = useRef<HTMLSelectElement>(null)
   useLayoutEffect(() => {
     if (!manage) { nameInput.current?.focus(); nameInput.current?.select() }
   }, [manage])
 
-  const selectPreset = (id: string) => {
-    setPresetId(id)
-    setModulesExpanded(false)
-  }
-
-  const preset = state.presets.find((item) => item.id === presetId)
-  const missing = presetId !== '' && !preset
-  const issues = missing ? ['选择的预设已不存在，请重新选择。'] : preset ? state.presetIssues[preset.id] : []
+  const choose = (next: Source) => { setSource(next); setModulesExpanded(false); setError('') }
+  const isFile = source.kind === 'file'
+  const name = isFile ? fileName : regularName
+  const preset = source.kind === 'preset' ? state.presets.find(item => item.id === source.id) : undefined
+  const content = isFile ? draft?.file.content : preset
+  const items = content?.modules ?? []
+  const moduleNames = new Map(state.modules.map((item) => [item.moduleId, item.name]))
+  const moduleVersions = new Map(state.modules.map((item) => [item.moduleId, item.configVersion]))
+  const issues = source.kind === 'preset' ? (preset ? state.presetIssues[preset.id] : ['选择的预设已不存在，请重新选择。'])
+    : items.filter(item => moduleVersions.get(item.moduleId) !== item.configVersion).map(item => `「${item.name}」的模块或版本不可用。`)
   const effectiveModelId = state.global.models.some((item) => item.id === modelId) ? modelId : state.global.defaultModelProfileId
   const effectivePersonaId = personaId && state.global.personas.some((item) => item.id === personaId) ? personaId : ''
   const selectedPersona = state.global.personas.find((item) => item.id === effectivePersonaId)
-  const requiresPersona = !!preset && issues.length === 0 && presetRequiresPersona(preset, state.modules, state.global.characterProfiles)
+  const requiresPersona = issues.length === 0 && requiresUserName(items, state.modules, state.global.characterProfiles)
   const needsPersona = requiresPersona && !selectedPersona?.name.trim()
-  const canCreate = !!name.trim() && issues.length === 0 && !needsPersona && !busy
-  const moduleNames = new Map(state.modules.map((item) => [item.moduleId, item.name]))
-  const moduleVersions = new Map(state.modules.map((item) => [item.moduleId, item.configVersion]))
+  const canCreate = !!name.trim() && (!isFile || !!draft) && issues.length === 0 && !needsPersona && !busy
   const words = presetQuery.toLowerCase().trim().split(/\s+/).filter(Boolean)
-  const showBlank = !words.length || words.every((word) => '空白实体 不预装模块'.includes(word))
-  const visiblePresets = words.length
-    ? state.presets.filter((item) => {
-      const text = `${item.name} ${item.description} ${item.modules.map((mod) => `${mod.name} ${moduleNames.get(mod.moduleId) ?? mod.moduleId}`).join(' ')}`.toLowerCase()
-      return words.every((word) => text.includes(word))
-    })
-    : state.presets
-  const selectedHiddenByFilter = words.length > 0 && (presetId === '' ? !showBlank : !visiblePresets.some((item) => item.id === presetId))
-  const showSearch = state.presets.length >= 4 || presetQuery.length > 0
-  const previewModules = preset
-    ? (modulesExpanded ? preset.modules : preset.modules.slice(0, PREVIEW_MODULE_LIMIT))
-    : []
-  const hiddenModuleCount = preset ? Math.max(0, preset.modules.length - previewModules.length) : 0
+  const visiblePresets = !words.length ? state.presets : state.presets.filter((item) => {
+    const text = `${item.name} ${item.description} ${item.modules.map((mod) => `${mod.name} ${moduleNames.get(mod.moduleId) ?? mod.moduleId}`).join(' ')}`.toLowerCase()
+    return words.every((word) => text.includes(word))
+  })
+  const selectedHidden = preset && !visiblePresets.includes(preset)
+  const showSearch = state.presets.length >= 4 || !!presetQuery
+  const previewModules = modulesExpanded ? items : items.slice(0, PREVIEW_MODULE_LIMIT)
+  const title = content?.name ?? (isFile ? '导入实体文件' : '空白实体')
+  const SourceIcon = isFile ? FileInput : preset ? Layers3 : Sparkles
 
+  const readFile = async (file: File) => {
+    setReading(true); setError(''); setDraft(null); setFileName(''); setModulesExpanded(false)
+    try {
+      if (file.size > entityFileLimit) throw new Error('实体文件不能超过 128 MiB。')
+      let raw: unknown
+      try { raw = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer())) }
+      catch { throw new Error('文件不是有效的 UTF-8 JSON，请重新选择。') }
+      const parsed = entityFileSchema.safeParse(raw)
+      if (!parsed.success) throw new Error('无法导入：请选择 ChatsuPi 导出的完整实体 JSON 文件（版本 1），而非预设或角色设定。')
+      setDraft({ file: parsed.data, filename: file.name }); setFileName(parsed.data.content.name)
+    } catch (cause) { setError(cause instanceof Error ? cause.message : '读取实体文件失败') }
+    finally { setReading(false) }
+  }
   const cancel = () => { if (!busy) close() }
   const submit = async () => {
     if (!canCreate) return
-    setBusy(true); setError('')
+    setSubmitting(true); setError('')
     try {
-      await create({
-        type: 'entity.start',
-        name,
-        preset: preset ? { id: preset.id, revision: preset.revision } : null,
-        modelProfileId: effectiveModelId,
-        userPersonaId: effectivePersonaId || null,
-      })
+      const settings = { name, modelProfileId: effectiveModelId, userPersonaId: effectivePersonaId || null }
+      if (isFile && draft) await create({ type: 'entity.import', ...settings, file: draft.file })
+      else await create({ type: 'entity.start', ...settings, preset: preset ? { id: preset.id, revision: preset.revision } : null })
       close()
     } catch (cause) { setError(cause instanceof Error ? cause.message : '创建失败') }
-    finally { setBusy(false) }
+    finally { setSubmitting(false) }
   }
-
   if (manage) return <GlobalSettings state={state} save={save} initialPage={manage} close={() => setManage(null)} />
-
   return <Dialog title="新建实体" bare className="module-editor-dialog create-entity-dialog" onClose={cancel}>
     <form id={formId} className="module-editor-form" onSubmit={(event) => { event.preventDefault(); void submit() }}>
       <fieldset disabled={busy} className="module-editor-form">
         <div className="create-workbench">
-          <aside className="create-preset-sidebar" aria-label="预设列表">
-            <div className="create-preset-sidebar-head">
-              <h3>创建预设 <span>{state.presets.length}</span></h3>
-              {showSearch && <label className="ui-search">
-                <Search size={14} aria-hidden="true" />
-                <input type="search" aria-label="筛选预设" placeholder="搜索预设或模块…" value={presetQuery} onChange={(event) => setPresetQuery(event.target.value)} />
+          <aside className="create-preset-sidebar" aria-label="创建来源">
+            <div className="create-preset-sidebar-head"><h3 className="create-step"><small>01</small>选择起点</h3>
+              {showSearch && <label className="ui-search"><Search size={14} aria-hidden="true" />
+                <input type="search" aria-label="筛选预设" placeholder="查找预设或模块…" value={presetQuery} onChange={(event) => setPresetQuery(event.target.value)} />
               </label>}
-              {selectedHiddenByFilter && <p className="hint">
-                当前已选：{preset ? preset.name : '空白实体'}（已筛选隐藏）
-                <button type="button" className="text-button ml-1" onClick={() => setPresetQuery('')}>显示全部</button>
-              </p>}
+              {selectedHidden && <p className="hint">当前已选：{preset.name}（已筛选隐藏）<button type="button" className="text-button ml-1" onClick={() => setPresetQuery('')}>显示全部</button></p>}
             </div>
-            <div className="create-preset-list" role="radiogroup" aria-label="创建预设" onKeyDown={(event) => {
+            <div className="create-preset-list" role="radiogroup" aria-label="创建来源" onKeyDown={(event) => {
               if (!['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'].includes(event.key)) return
               const radios = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]:not(:disabled)')]
               const index = radios.indexOf(event.target as HTMLButtonElement)
-              if (index < 0 || !radios.length) return
+              if (index < 0) return
               event.preventDefault()
               const offset = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : -1
-              const next = radios[(index + offset + radios.length) % radios.length]
-              next.focus()
-              selectPreset(next.dataset.presetId ?? '')
+              const next = radios[(index + offset + radios.length) % radios.length]; next.focus(); next.click()
             }}>
-              {showBlank && (
-                <button type="button" role="radio" aria-checked={presetId === ''} data-preset-id="" className="create-preset-option" onClick={() => selectPreset('')}>
-                  <span className="create-preset-blank-icon" aria-hidden="true"><Sparkles size={14} /></span>
-                  <span className="create-preset-option-copy">
-                    <strong>空白实体</strong>
-                    <span>不预装模块，后续按需装配</span>
-                  </span>
-                  {presetId === '' && <Check size={14} className="create-preset-check" aria-hidden="true" />}
-                </button>
-              )}
+              <button type="button" role="radio" aria-checked={source.kind === 'blank'} data-preset-id="" className="create-preset-option" onClick={() => choose({ kind: 'blank' })}>
+                <span className="create-source-glyph"><Sparkles size={16} /></span><span className="create-preset-option-copy"><strong>空白实体</strong><span>自己装配模块</span></span>
+                {source.kind === 'blank' && <Check size={14} aria-hidden="true" />}
+              </button>
+              <button type="button" role="radio" aria-checked={isFile} className="create-preset-option" onClick={() => choose({ kind: 'file' })}>
+                <span className="create-source-glyph"><FileInput size={16} /></span><span className="create-preset-option-copy"><strong>从文件导入</strong><span>使用已有的实体 JSON</span></span>
+                {isFile && <Check size={14} aria-hidden="true" />}
+              </button>
+              <div className="create-list-caption">从预设开始<span>{state.presets.length}</span></div>
               {visiblePresets.map((item) => {
-                const selected = presetId === item.id
-                const itemIssues = state.presetIssues[item.id] ?? []
-                return <button type="button" role="radio" key={item.id} aria-checked={selected} data-preset-id={item.id}
-                  className={`create-preset-option ${itemIssues.length ? 'has-issue' : ''}`} onClick={() => selectPreset(item.id)}>
-                  <PanelsTopLeft size={18} className="preset-template-icon" aria-hidden="true" />
-                  <span className="create-preset-option-copy">
-                    <strong>{item.name}</strong>
-                    <span className={itemIssues.length ? 'is-error' : ''}>
-                      {itemIssues.length ? '配置有问题' : `${item.modules.length} 个模块${item.description ? ` · ${item.description}` : ''}`}
-                    </span>
-                  </span>
-                  {selected && <Check size={14} className="create-preset-check" aria-hidden="true" />}
+                const selected = preset?.id === item.id
+                const itemIssues = state.presetIssues[item.id]
+                return <button type="button" role="radio" key={item.id} aria-checked={selected} data-preset-id={item.id} className="create-preset-option" onClick={() => choose({ kind: 'preset', id: item.id })}>
+                  <span className="create-source-glyph"><PanelsTopLeft size={16} /></span>
+                  <span className="create-preset-option-copy"><strong>{item.name}</strong><span className={itemIssues.length ? 'is-error' : ''}>{itemIssues.length ? '配置有问题' : `${item.modules.length} 个模块${item.description ? ` · ${item.description}` : ''}`}</span></span>
+                  {selected && <Check size={14} aria-hidden="true" />}
                 </button>
               })}
-              {!showBlank && visiblePresets.length === 0 && <p className="hint px-2 py-3">
-                没有匹配的预设。<button type="button" className="text-button ml-1" onClick={() => setPresetQuery('')}>清空筛选</button>
-              </p>}
+              {!visiblePresets.length && <p className="hint px-2 py-3">{words.length ? '没有匹配的预设。' : '预设库为空。'}</p>}
             </div>
           </aside>
-
           <div className="create-entity-detail">
-            {preset ? <section className="create-preset-summary" data-testid="create-preset-preview" aria-label="已选预设详情">
-              <div className="create-preset-summary-head">
-                <PanelsTopLeft size={18} className="preset-template-icon" aria-hidden="true" />
-                <strong>{preset.name}</strong>
-                <span className="settings-tag">{preset.modules.length} 个初始模块</span>
+            <section className="create-preview" aria-label="来源预览" data-testid={preset ? 'create-preset-preview' : undefined}>
+              <div className="create-preview-heading">
+                <span className="create-preview-icon"><SourceIcon size={24} strokeWidth={1.5} aria-hidden="true" /></span>
+                <div><p>{isFile ? '实体文件' : preset ? '预设模板' : '自由创建'}</p><strong>{title}</strong></div>
               </div>
-              {preset.description && <p className="hint">{preset.description}</p>}
-              {preset.modules.length > 0 ? <>
-                <div className="preset-module-tags">
-                  {previewModules.map((item) => {
-                    const incompatible = moduleVersions.get(item.moduleId) !== item.configVersion
-                    const typeName = moduleNames.get(item.moduleId) ?? item.moduleId
-                    const displayLabel = item.name === typeName ? item.name : `${item.name} · ${typeName}`
-                    return <span key={item.templateId} className={`preset-module-tag ${incompatible ? 'is-issue' : !item.enabled ? 'is-disabled' : ''}`}>
-                      {displayLabel}{incompatible ? '（不可用）' : !item.enabled ? '（停用）' : ''}
-                    </span>
-                  })}
-                  {hiddenModuleCount > 0 && <button type="button" className="preset-module-more" onClick={() => setModulesExpanded(true)}>+{hiddenModuleCount} 个更多</button>}
-                  {modulesExpanded && preset.modules.length > PREVIEW_MODULE_LIMIT && <button type="button" className="preset-module-more" onClick={() => setModulesExpanded(false)}>收起</button>}
-                </div>
-              </> : <p className="hint">此预设未装配任何模块。</p>}
-            </section> : <section className="create-preset-summary" aria-label="已选预设详情">
-              <div className="create-preset-summary-head">
-                <span className="create-preset-blank-icon" aria-hidden="true"><Sparkles size={14} /></span>
-                <strong>空白实体</strong>
-                <span className="settings-tag">0 个初始模块</span>
-              </div>
-              <p className="hint">不预装任何模块，创建后即可直接聊天，或随时在实体设置中自由组合指令、资料与工具。</p>
-            </section>}
+              <p className="hint">{isFile ? draft ? draft.filename : '选择从实体菜单导出的 JSON 文件。' : preset ? preset.description || '复制这份预设的模块配置。' : '从一张白纸开始。创建后，在实体设置中添加指令、资料或工具。'}</p>
+              {isFile && <>
+                <input type="file" ref={fileInput} hidden aria-label="导入实体 JSON 文件" accept=".json,application/json" onChange={(event) => {
+                  const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; if (file) void readFile(file)
+                }} />
+                <button type="button" className="create-file-picker" onClick={() => fileInput.current?.click()}><FolderOpen size={16} />{reading ? '正在读取…' : draft ? '更换文件' : '选择实体文件'}<span>JSON</span></button>
+              </>}
+              {content && <div className="create-module-preview">
+                <p>{items.length} 个初始模块{isFile && draft && ` · ${Object.keys(draft.file.content.images).length} 张图片素材`}</p>
+                {items.length > 0 && <div className="preset-module-tags">{previewModules.map((item) => {
+                  const incompatible = moduleVersions.get(item.moduleId) !== item.configVersion
+                  const typeName = moduleNames.get(item.moduleId) ?? item.moduleId
+                  return <span key={item.templateId} className={`preset-module-tag ${incompatible ? 'is-issue' : !item.enabled ? 'is-disabled' : ''}`}>{item.name === typeName ? item.name : `${item.name} · ${typeName}`}{incompatible ? '（不可用）' : !item.enabled ? '（停用）' : ''}</span>
+                })}
+                  {items.length > PREVIEW_MODULE_LIMIT && <button type="button" className="preset-module-more" onClick={() => setModulesExpanded(!modulesExpanded)}>{modulesExpanded ? '收起' : `+${items.length - previewModules.length} 个更多`}</button>}
+                </div>}
+              </div>}
+            </section>
             {issues.map((issue, index) => <p key={index} className="error-box">{issue}</p>)}
-
+            {isFile && draft && <p className="create-resource-note">世界书、状态栏、绘图预设和音色只保留引用。请确认本机有对应资源。</p>}
             <section className="create-entity-fields" aria-label="名称与首个会话设置">
-              <h3>名称与首个会话设置</h3>
-              <label>实体名称<input ref={nameInput} maxLength={120} value={name} onChange={(event) => setName(event.target.value)} /></label>
-              {!name.trim() && <p className="hint">请填写实体名称后再创建。</p>}
+              <h3 className="create-step"><small>02</small>名称与首个会话</h3>
+              <label>实体名称<input ref={nameInput} maxLength={120} value={name} disabled={isFile && !draft} placeholder="选择文件后可改名" onChange={(event) => (isFile ? setFileName : setRegularName)(event.target.value)} /></label>
+              {!name.trim() && (!isFile || draft) && <p className="hint">请填写实体名称后再创建。</p>}
               <div className="settings-field-grid">
-                <div className="create-field-group">
-                  <div className="create-field-header">
-                    <label htmlFor={modelFieldId}>首个会话使用模型</label>
-                    <button type="button" className="text-button settings-manage-link" onClick={() => setManage('models')}>管理模型<ArrowUpRight size={13} aria-hidden="true" /></button>
-                  </div>
-                  <select id={modelFieldId} value={effectiveModelId} onChange={(event) => setModelId(event.target.value)}><ModelOptions config={state.global} /></select>
-                </div>
-                <div className="create-field-group">
-                  <div className="create-field-header">
-                    <label htmlFor={personaFieldId}>首个会话用户人设</label>
-                    <button type="button" className="text-button settings-manage-link" onClick={() => setManage('module:user-persona')}>管理人设<ArrowUpRight size={13} aria-hidden="true" /></button>
-                  </div>
-                  <select ref={personaInput} id={personaFieldId} aria-required={requiresPersona || undefined} aria-describedby={needsPersona ? personaHintId : undefined}
-                    value={effectivePersonaId} onChange={(event) => setPersonaId(event.target.value)}>
-                    <option value="">不选择人设</option>
-                    {state.global.personas.map((persona) => <option value={persona.id} key={persona.id}>{persona.name || '未命名人设'}</option>)}
-                  </select>
-                  {needsPersona && <p id={personaHintId} className="warning-box">此预设的开场白需要用户称呼。请选择一份填写了称呼的用户人设。</p>}
-                </div>
+                <div className="create-field-group"><div className="create-field-header">
+                  <label htmlFor={modelFieldId}>首个会话使用模型</label><button type="button" className="text-button settings-manage-link" onClick={() => setManage('models')}>管理模型<ArrowUpRight size={13} aria-hidden="true" /></button>
+                </div><select id={modelFieldId} value={effectiveModelId} onChange={(event) => setModelId(event.target.value)}><ModelOptions config={state.global} /></select></div>
+                <div className="create-field-group"><div className="create-field-header">
+                  <label htmlFor={personaFieldId}>首个会话用户人设</label><button type="button" className="text-button settings-manage-link" onClick={() => setManage('module:user-persona')}>管理人设<ArrowUpRight size={13} aria-hidden="true" /></button>
+                </div><select ref={personaInput} id={personaFieldId} aria-required={requiresPersona || undefined} aria-describedby={needsPersona ? personaHintId : undefined} value={effectivePersonaId} onChange={(event) => setPersonaId(event.target.value)}>
+                  <option value="">不选择人设</option>{state.global.personas.map((persona) => <option value={persona.id} key={persona.id}>{persona.name || '未命名人设'}</option>)}
+                </select>{needsPersona && <p id={personaHintId} className="warning-box">{isFile ? '此实体' : '此预设'}的开场白需要用户称呼。请选择一份填写了称呼的用户人设。</p>}</div>
               </div>
-              <p className="hint">预设只在创建时复制，实体名称不会改写模块中的角色名称；工作目录在会话设置中指定。新实体不继承工具授权，创建过程不调用模型或工具。</p>
+              <p className="hint">{isFile ? '导入创建独立实体，不覆盖同名实体，也不复制聊天记录或工具授权。' : '新实体不继承工具授权。创建时不会调用模型或工具。'}</p>
             </section>
           </div>
         </div>
         <footer className="module-editor-footer">
           {error && <p role="alert" className="error-box">{error}</p>}
-          {needsPersona && <div className="hint flex flex-wrap items-center gap-x-2">
-            <span>开场白需要用户称呼。</span>
-            <button type="button" className="text-button" onClick={() => {
-              personaInput.current?.scrollIntoView({ block: 'center' })
-              personaInput.current?.focus({ preventScroll: true })
-            }}>去选择用户人设</button>
-          </div>}
-          <div className="module-editor-footer-bar">
-            <div className="module-editor-footer-group">
-              <Button type="button" variant="secondary" disabled={busy} onClick={cancel}>取消</Button>
-              <Button type="submit" form={formId} disabled={!canCreate}>
-                {busy ? '正在创建…' : '创建实体与会话'}
-              </Button>
-            </div>
-          </div>
+          {needsPersona && <button type="button" className="text-button justify-self-start" onClick={() => { personaInput.current?.scrollIntoView({ block: 'center' }); personaInput.current?.focus({ preventScroll: true }) }}>去选择用户人设</button>}
+          <div className="module-editor-footer-bar"><div className="module-editor-footer-group">
+            <Button type="button" variant="secondary" disabled={busy} onClick={cancel}>取消</Button>
+            <Button type="submit" form={formId} disabled={!canCreate}>{submitting ? '正在创建…' : '创建实体与会话'}</Button>
+          </div></div>
         </footer>
       </fieldset>
     </form>

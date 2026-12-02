@@ -8,7 +8,8 @@ import { createRequire } from 'node:module'
 import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
 import type { GlobalPreset, PresetLibrary } from '@chatsupi/core/preset-contracts'
 import { captureWindow } from './fixtures/capture-window'
-import { openEntitySettings } from './fixtures/entity-actions'
+import type { EntityFile } from '@chatsupi/core/exchange'
+import { openEntityMenu, openEntitySettings } from './fixtures/entity-actions'
 
 let profile: string, app: ElectronApplication, page: Page
 const load = (id: string | null = null): Promise<ChatState> => page.evaluate((id) => window.chatsupiChat.load(id), id)
@@ -71,6 +72,64 @@ test('原生导出往返保留共享角色正文与预设装配，导入创建�
   await input.setInputFiles(file); await expect(page.getByRole('alert')).toContainText('无法导入角色设定')
   await input.setInputFiles(roleFile); await page.getByRole('button', { name: '保存全局设置', exact: true }).click()
   await expect.poll(async () => (await load()).global.characterProfiles?.map((p) => p.config)).toEqual([character, character])
+})
+
+test('实体文件从新建入口预览、取消与同名导入，还原图片而不复制聊天', async () => {
+  const state = await start('rp'), entity = state.currentEntity!, session = state.session!
+  const character = { name: '岚', description: '向导', personality: '开朗', background: '', opening: '你好，{{user}}。' }
+  const profileId = randomUUID()
+  await command({ type: 'character-profile.add', profile: { id: profileId, config: character } })
+  await command({ type: 'message.insert', sessionId: session.id, version: session.version, role: 'user', text: '仅留在原会话的消息' })
+  const asset = await page.evaluate(() => {
+    const canvas = document.createElement('canvas'); canvas.width = canvas.height = 8
+    const ctx = canvas.getContext('2d')!; ctx.fillStyle = '#224466'; ctx.fillRect(0, 0, 8, 8)
+    return window.chatsupiImages.importImage(Uint8Array.from(atob(canvas.toDataURL().split(',')[1]), c => c.charCodeAt(0)))
+  })
+  const instances = entity.instances
+  instances[0].config = { profileId }; instances[2].enabled = false
+  await command({ type: 'entity.save', id: entity.id, revision: entity.revision, name: '海岛向导', instances, replyDisplayMode: 'compact',
+    appearance: { avatar: asset, portrait: asset, cover: null }, imageLibrary: [{ id: asset, name: '海岛参考图' }], confirmedRemovedIds: [], confirmedSessionIds: [session.id] })
+  await page.reload()
+  const path = join(profile, '向导.json')
+  await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath }) }, path)
+  await (await openEntityMenu(page, '海岛向导')).getByRole('menuitem', { name: '导出实体' }).click()
+  await expect.poll(async () => (await readdir(profile)).includes('向导.json')).toBe(true)
+  const json = await readFile(path, 'utf8'), exported: EntityFile = JSON.parse(json)
+  expect(json).not.toContain('仅留在原会话的消息'); expect(json).not.toContain(profileId)
+  expect(exported.content.modules[0].config).toEqual(character)
+  expect(Object.keys(exported.content.images)).toEqual([asset])
+  const dialog = page.getByRole('dialog', { name: '新建实体', exact: true })
+  const openImport = async () => {
+    await page.getByRole('button', { name: '新建实体', exact: true }).click()
+    await dialog.getByRole('radio', { name: /从文件导入/ }).click()
+  }
+  const input = dialog.getByLabel('导入实体 JSON 文件'), submit = dialog.getByRole('button', { name: '创建实体与会话' })
+  await openImport()
+  await input.setInputFiles({ name: '损坏.json', mimeType: 'application/json', buffer: Buffer.from('{') })
+  await expect(dialog.getByRole('alert')).toContainText('有效的 UTF-8 JSON'); await expect(submit).toBeDisabled()
+  await input.setInputFiles(path); await expect(dialog.getByLabel('实体名称')).toHaveValue('海岛向导')
+  await expect(dialog).toContainText('4 个初始模块 · 1 张图片素材')
+  await captureWindow(app, test.info().outputPath('import-entity-preview.png'))
+  await dialog.getByRole('button', { name: '取消', exact: true }).click()
+  const assetDir = join(profile, 'data', 'assets', 'images')
+  expect(await readdir(assetDir)).toEqual([asset + '.png']); expect((await load()).entities).toHaveLength(1)
+  await openImport()
+  const bad = structuredClone(exported), badId = randomUUID()
+  bad.content.images[badId] = 'invalid'; bad.content.imageLibrary!.push({ id: badId, name: '损坏素材' })
+  await input.setInputFiles({ name: '损坏素材.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(bad)) }); await submit.click()
+  await expect(dialog.getByRole('alert')).toContainText('PNG 素材')
+  expect(await readdir(assetDir)).toEqual([asset + '.png']); expect((await load()).sessions).toHaveLength(1)
+  await input.setInputFiles(path); await submit.click(); await expect(dialog).toHaveCount(0)
+  const catalog = await load(), copy = catalog.entities.find(item => item.id !== entity.id)!
+  expect(catalog.entities.map(item => item.name)).toEqual(['海岛向导', '海岛向导']); expect(catalog.sessions).toHaveLength(2)
+  expect(copy.replyDisplayMode).toBe('compact'); expect(copy.instances.map(item => item.enabled)).toEqual(instances.map(item => item.enabled))
+  expect(copy.instances.every(item => !instances.some(old => old.instanceId === item.instanceId))).toBe(true)
+  expect(copy.instances[0].config).toEqual(character); expect(copy.appearance?.avatar).not.toBe(asset)
+  expect(copy.appearance?.portrait).toBe(copy.appearance?.avatar); expect(copy.imageLibrary).toEqual([{ name: '海岛参考图', id: copy.appearance?.avatar }])
+  expect(await readFile(join(assetDir, copy.appearance!.avatar! + '.png'))).toEqual(await readFile(join(assetDir, asset + '.png')))
+  const current = await load(catalog.sessions.find(item => item.entityId === copy.id)!.id)
+  expect(current.session!.messages).toHaveLength(1); expect(current.session!.settings.workspaceDirectory).toBeNull()
+  expect(current.executions).toEqual([]); expect(current.toolGrants).toEqual([])
 })
 
 test('预设库初始化一次，删除全部后重启不补回，仍能创建空白实体', async () => {
@@ -510,6 +569,8 @@ test('预设库支持按模块搜索、空搜索态与确认删除，新建实�
   await nameInput.fill('旅行伙伴')
   const blankCard = createDialog.locator('[role="radio"][data-preset-id=""]')
   await blankCard.focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(createDialog.getByRole('radio', { name: /从文件导入/ })).toHaveAttribute('aria-checked', 'true')
   await page.keyboard.press('ArrowRight')
   await expect(createDialog.locator('[role="radio"][data-preset-id="assistant"]')).toHaveAttribute('aria-checked', 'true')
   await page.keyboard.press('ArrowRight')

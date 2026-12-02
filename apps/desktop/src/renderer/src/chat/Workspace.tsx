@@ -501,6 +501,7 @@ export function Workspace() {
             {entity?.id === item.id && <button className="icon-button" aria-label="新建会话" title={`为「${item.name}」新建会话`} disabled={busy} onClick={() => send({ type: 'session.create', entityId: item.id })}><Plus size={14} aria-hidden="true" /></button>}
             <EntityActions name={item.name} pinned={pinned} busy={busy} deleteDisabled={busy || entityBusy}
               edit={() => setEditor({ kind: 'entity', entity: item })}
+              download={() => { void window.chatsupiChat.exportNative({ format: 'chatsupi.entity', entityId: item.id }).catch(cause => setError(cause instanceof Error ? cause.message : '导出实体失败')) }}
               togglePin={() => send({ type: 'entity.pin', id: item.id, pinned: !pinned })}
               remove={() => {
                 setEditor({ kind: 'delete', target: { kind: 'entity', entity: item, sessions: entitySessions } })
