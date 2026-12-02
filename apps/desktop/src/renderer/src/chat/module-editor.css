@@ -45,6 +45,7 @@
 .module-workbench-list { display: grid; gap: 2px; }
 .module-workbench-row { display: flex; align-items: center; min-width: 0; }
 .module-workbench-select { flex: 1; }
+.module-workbench-toggle { display: grid; flex: none; place-items: center; width: 44px; min-height: 36px; cursor: pointer; }
 .module-picker-categories > button:focus-visible, .module-picker-copy summary:focus-visible, .module-picker-results:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 .module-workbench-label { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
 .module-workbench-label > strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 500; }

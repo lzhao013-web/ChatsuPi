@@ -16,7 +16,7 @@ export function SettingSwitch({ label, description, checked, change }: {
   const id = useId()
   return <div className="settings-switch-row">
     <div><label htmlFor={id}>{label}</label><p className="settings-description" id={`${id}-hint`}>{description}</p></div>
-    <input id={id} type="checkbox" role="switch" aria-describedby={`${id}-hint`} checked={checked} onChange={event => change(event.target.checked)} />
+    <input id={id} className="settings-switch" type="checkbox" role="switch" aria-describedby={`${id}-hint`} checked={checked} onChange={event => change(event.target.checked)} />
   </div>
 }
 

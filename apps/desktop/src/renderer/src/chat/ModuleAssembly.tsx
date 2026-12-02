@@ -118,7 +118,7 @@ export function ModuleAssembly<T extends ModuleEntryItem>({
   const panelId = useId(), headingId = useId()
   const { rows, bindings } = describeModules(items, identity, modules, global, persona)
   const selected = rows.find(({ id }) => id === selectedId)
-  const update = (patch: Partial<ModuleEntryItem>) => change(items.map((item) => identity(item) === selectedId ? { ...item, ...patch } : item))
+  const update = (id: string, patch: Partial<ModuleEntryItem>) => change(items.map((item) => identity(item) === id ? { ...item, ...patch } : item))
   const totals = new Map<string, number>(), occurrences = new Map<string, number>()
   for (const { name } of items) totals.set(name, (totals.get(name) ?? 0) + 1)
   const filterWords = filter.toLowerCase().trim().split(/\s+/).filter(Boolean)
@@ -158,7 +158,7 @@ export function ModuleAssembly<T extends ModuleEntryItem>({
     : '可添加指令、资料或工具，也可以保存空白预设。'
 
   const fields = selected?.compatible && selected.values && <ModuleForm global={global} installed={installedIds?.includes(selected.id)} descriptor={selected.compatible}
-    config={selected.values} change={(config) => update({ config })} bindings={bindings} readOnly={selected.values !== selected.item.config}
+    config={selected.values} change={(config) => update(selected.id, { config })} bindings={bindings} readOnly={selected.values !== selected.item.config}
     fieldPreviews={selected.previews} mode={mode} books={books} manageBooks={manageBooks} manageVoices={manageVoices} manageStatusPanels={manageStatusPanels} />
 
   return <section className="module-workbench" aria-label="模块装配">
@@ -194,6 +194,10 @@ export function ModuleAssembly<T extends ModuleEntryItem>({
                 <span className="module-workbench-label"><strong>{item.name}</strong>{duplicate && <small>#{occurrence}</small>}</span>
                 {status && <span id={statusId} className={`module-workbench-status ${!compatible || !values || hasError ? 'is-error' : needsPersonaAtCreation ? 'is-warning' : ''}`}>{status}</span>}
               </ResourceItem>
+              <label className="module-workbench-toggle" title="默认启用">
+                <input className="settings-switch" type="checkbox" role="switch" aria-label={`默认启用：${label}`} checked={item.enabled}
+                  onChange={(event) => update(id, { enabled: event.target.checked })} />
+              </label>
               {ordering && <div className="module-workbench-order">
                 <OrderActions index={index} count={items.length} name="实例" title={label} move={(offset) => change(moveModule(items, index, offset))} />
               </div>}
@@ -206,9 +210,9 @@ export function ModuleAssembly<T extends ModuleEntryItem>({
           <h4 id={headingId} tabIndex={-1} ref={configHeading}>配置：{selected.item.name}</h4>
           <ModuleActions remove={() => remove(selected.id)} />
         </div>
-        <ModuleItemForm item={selected.item} change={update}>
+        <ModuleItemForm item={selected.item} change={(patch) => update(selected.id, patch)}>
           {selected.compatible?.configLibrary ? <CharacterSource descriptor={selected.compatible} config={selected.item.config} library={global.characterProfiles ?? []} mode={mode}
-            store={storeCharacter} change={(config) => update({ config })} hasError={selected.hasError}>{fields}</CharacterSource> : selected.compatible ? fields : <>
+            store={storeCharacter} change={(config) => update(selected.id, { config })} hasError={selected.hasError}>{fields}</CharacterSource> : selected.compatible ? fields : <>
             <p className="error-box mt-3">{incompatibleModuleMessage(selected.descriptor)}</p><pre>{JSON.stringify(selected.item.config, null, 2)}</pre>
           </>}
         </ModuleItemForm>

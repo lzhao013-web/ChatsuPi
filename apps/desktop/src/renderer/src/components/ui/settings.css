@@ -34,12 +34,12 @@
 .settings-switch-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 4px 0; }
 .settings-switch-row + .settings-switch-row { padding-top: 14px; border-top: 1px solid var(--border); }
 .settings-switch-row label { display: inline; font-weight: 600; cursor: pointer; }
-.settings-switch-row > input { flex: none; margin: 0; cursor: pointer; }
+.settings-switch { flex: none; margin: 0; cursor: pointer; }
 @media (forced-colors: none) {
-  .settings-switch-row > input { appearance: none; display: flex; align-items: center; width: 36px; height: 22px; padding: 2px; border: 1px solid var(--input-border); border-radius: 999px; background: var(--surface); }
-  .settings-switch-row > input::before { content: ''; width: 16px; height: 16px; border-radius: 50%; background: var(--muted-foreground); }
-  .settings-switch-row > input:checked { justify-content: flex-end; border-color: var(--primary); background: var(--primary); }
-  .settings-switch-row > input:checked::before { background: var(--surface); }
+  .settings-switch { appearance: none; display: flex; align-items: center; width: 36px; height: 22px; padding: 2px; border: 1px solid var(--input-border); border-radius: 999px; background: var(--surface); }
+  .settings-switch::before { content: ''; width: 16px; height: 16px; border-radius: 50%; background: var(--muted-foreground); }
+  .settings-switch:checked { justify-content: flex-end; border-color: var(--primary); background: var(--primary); }
+  .settings-switch:checked::before { background: var(--surface); }
 }
 
 .resource-workbench { display: grid; grid-template-columns: clamp(150px, 23%, 210px) minmax(0, 1fr); gap: 24px; align-items: start; min-width: 0; }
