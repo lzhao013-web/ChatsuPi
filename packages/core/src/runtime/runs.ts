@@ -287,8 +287,9 @@ export class RunService {
     void done.catch(this.onFatal)
     return runId
   }
-  retryStatus(entity: Entity, session: Session, runId: string): void {
+  retryStatus(session: Session, runId: string): void {
     if (this.isActive(session.id)) throw new Error('请等待当前生成或结算结束')
+    const entity = this.store.entity(session.entityId)
     const global = this.store.configs.global()
     const { model, connection, scope } = resolveSessionSettings(global, session.settings)
     const current = sessionStatus(this.status, this.registry.forSession(scope), entity, session)?.view

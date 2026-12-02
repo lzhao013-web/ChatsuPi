@@ -36,6 +36,7 @@ export function speechConnection(s?: SpeechServiceConfig) {
   return { ...config, provider, baseUrl: speechRoots[provider] }
 }
 export type SpeechConnection = NonNullable<ReturnType<typeof speechConnection>>
+export type CloudSpeechConnection = Exclude<SpeechConnection, { provider: 'local' }>
 export const remoteVoiceSchema = z.discriminatedUnion('provider', [
   z.strictObject({ provider: speechProvider.exclude(['compatible']), voiceId: z.string().trim().min(1).max(256) }),
   z.strictObject({ provider: z.literal('compatible'), baseUrl: mediaBaseUrl, voiceId: z.string().trim().min(1).max(256) }),

@@ -225,6 +225,10 @@ async function bootstrap(): Promise<void> {
   const copyMenuItem = (label: string, text: string): MenuItemConstructorOptions => ({
     label, click: () => { void clipboard.writeText(text).catch(() => reportError('复制失败', '无法写入系统剪贴板，请重试。')) },
   })
+  ipcMain.handle(chatChannels.copyText, (event, text: unknown) => {
+    assertSender(event)
+    return clipboard.writeText(z.string().min(1).parse(text))
+  })
   ipcMain.handle(codeMenuChannel, (event, text: unknown) => {
     assertSender(event)
     Menu.buildFromTemplate([copyMenuItem('复制代码', z.string().min(1).parse(text))]).popup({ window })

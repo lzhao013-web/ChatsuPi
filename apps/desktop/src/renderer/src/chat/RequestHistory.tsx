@@ -19,12 +19,14 @@ export function RequestHistory({ sessionId, recent, close }: { sessionId: string
 
   useEffect(() => () => { if (copyTimer.current) clearTimeout(copyTimer.current) }, [])
 
-  const copyText = (key: string, text: string) => {
-    void navigator.clipboard.writeText(text).then(() => {
+  const copyText = async (key: string, text: string) => {
+    setError('')
+    try {
+      await window.chatsupiChat.copyText(text)
       setCopiedKey(key)
       if (copyTimer.current) clearTimeout(copyTimer.current)
       copyTimer.current = setTimeout(() => setCopiedKey((current) => current === key ? null : current), 1600)
-    }).catch(() => undefined)
+    } catch { setError('无法写入系统剪贴板，请重试。') }
   }
 
   const load = useCallback(async (before: string | null) => {
@@ -92,7 +94,7 @@ export function RequestHistory({ sessionId, recent, close }: { sessionId: string
               <span>当时的冻结输入与逻辑来源</span>
             </summary>
             <div className="inspector-code-toolbar">
-              <Button type="button" variant="quiet" className="inspector-copy-button" onClick={() => copyText(inputKey, run.inputJson)}>
+              <Button type="button" variant="quiet" className="inspector-copy-button" onClick={() => void copyText(inputKey, run.inputJson)}>
                 {copiedKey === inputKey ? <><Check size={12} aria-hidden="true" />已复制</> : <><Copy size={12} aria-hidden="true" />复制 JSON</>}
               </Button>
             </div>
@@ -101,7 +103,7 @@ export function RequestHistory({ sessionId, recent, close }: { sessionId: string
 
           {run.requests.map((request) => {
             const key = `${run.id}:req:${request.sequence}`
-            return <RequestDetails key={key} request={request} copied={copiedKey === key} copy={(text) => copyText(key, text)} />
+            return <RequestDetails key={key} request={request} copied={copiedKey === key} copy={(text) => void copyText(key, text)} />
           })}
           {!run.requests.length && <p className="hint mt-2">没有捕获请求字段，不代表已发送到模型。</p>}
         </article>

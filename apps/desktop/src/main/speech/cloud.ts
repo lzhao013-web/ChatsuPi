@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { speechAudioLimit, type SpeechConnection } from '@chatsupi/core/speech'
+import { speechAudioLimit, type CloudSpeechConnection } from '@chatsupi/core/speech'
 
 async function readBody(response: Response, limit: number) {
   const reader = response.body?.getReader()
@@ -20,7 +20,7 @@ async function readBody(response: Response, limit: number) {
 const miniResult = z.object({ base_resp: z.object({ status_code: z.number() }), data: z.object({ audio: z.string().optional(), status: z.number() }).nullish() })
 
 /** 除兼容接口直接返回 WAV 外，统一请求 24 kHz、16 位单声道 PCM。 */
-export async function cloudSpeech(c: SpeechConnection, voice: string, text: string, key: string, signal: AbortSignal) {
+export async function cloudSpeech(c: CloudSpeechConnection, voice: string, text: string, key: string, signal: AbortSignal) {
   const headers: Record<string,string> = { 'Content-Type': 'application/json' }
   if (key) {
     if (c.provider === 'elevenlabs') headers['xi-api-key'] = key
@@ -41,7 +41,6 @@ export async function cloudSpeech(c: SpeechConnection, voice: string, text: stri
       url = `${c.baseUrl}/audio/speech`
       body = { model: c.model, input: text, voice, response_format: c.provider === 'compatible' ? 'wav' : 'pcm' }
       break
-    default: throw new Error('本地克隆服务不接受云端音色。')
   }
   const response = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), redirect: 'error', signal })
   if (!response.ok) { await response.body?.cancel(); throw new Error(`语音服务返回 HTTP ${response.status}，请检查凭据、模型和音色。`) }

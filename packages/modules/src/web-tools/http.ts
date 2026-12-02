@@ -27,7 +27,7 @@ export type HttpRequest = (input: HttpInput) => Promise<HttpOutput>
 export const publicRequest: HttpRequest = async (input) => {
   let url = publicUrl(input.url)
   try {
-    for (let hop = 0; hop <= 3; hop++) {
+    for (let hop = 0; ; hop++) {
       input.signal.throwIfAborted()
       const host = url.hostname.replace(/^\[|\]$/g, '')
       const records = await new Promise<LookupAddress[]>((resolve, reject) => {
@@ -69,7 +69,6 @@ export const publicRequest: HttpRequest = async (input) => {
         return { status: response.status, text: new TextDecoder().decode(Buffer.concat(parts)), url: url.href, contentType: response.headers.get('content-type') ?? '' }
       } finally { await dispatcher.close() }
     }
-    throw new WebError('网页跳转次数超限')
   } catch (error) {
     if (input.signal.aborted) throw new WebError('网络请求已取消或超时')
     if (error instanceof WebError) throw error

@@ -115,10 +115,8 @@ export interface SessionSettings {
   speech?: SpeechMode
   speechDirectionModelProfileId?: string
 }
-export function normalizeSessionSettings(raw: SessionSettings & { thinkingLevel?: SessionThinkingLevel }): SessionSettings {
-  const levels: Record<string, SessionThinkingLevel> = { ...raw.thinkingLevels }
-  // 兼容旧版单字段 thinkingLevel，迁移到当时的模型配置 ID 名下
-  if (raw.thinkingLevel !== undefined && levels[raw.modelProfileId] === undefined) levels[raw.modelProfileId] = raw.thinkingLevel
+export function normalizeSessionSettings(raw: SessionSettings): SessionSettings {
+  const levels = raw.thinkingLevels
   return {
     modelProfileId: raw.modelProfileId,
     userPersonaId: raw.userPersonaId,
@@ -126,7 +124,7 @@ export function normalizeSessionSettings(raw: SessionSettings & { thinkingLevel?
     ...(raw.replyDisplayMode === undefined ? {} : { replyDisplayMode: raw.replyDisplayMode }),
     ...(raw.speech === undefined ? {} : { speech: raw.speech }),
     ...(raw.speechDirectionModelProfileId === undefined ? {} : { speechDirectionModelProfileId: raw.speechDirectionModelProfileId }),
-    ...(Object.keys(levels).length > 0 ? { thinkingLevels: levels } : {}),
+    ...(levels && Object.keys(levels).length > 0 ? { thinkingLevels: levels } : {}),
   }
 }
 export function sessionThinkingOverride(
@@ -152,7 +150,6 @@ export const sessionSettingsSchema = z.object({
   speech: speechModeSchema.optional(),
   speechDirectionModelProfileId: id.optional(),
   thinkingLevels: z.record(id, sessionThinkingLevelSchema).optional(),
-  thinkingLevel: sessionThinkingLevelSchema.optional(),
 }).strict().transform(normalizeSessionSettings)
 export interface ModuleSessionScope { characterProfiles?: CharacterProfile[]; imageLibrary?: ImageLibrary; imagePresets?: ImagePreset[]; entityAppearance?: EntityAppearance; memoryText?: ReadonlyMap<string, string>; statusText?: ReadonlyMap<string, string>; statusPanels?: StatusPanelGroup[]; userPersona: GlobalUserPersona | null; workspaceDirectory: string | null; sessionId?: string; worldBooks?: WorldBook[] }
 export const emptyModuleScope: ModuleSessionScope = { userPersona: null, workspaceDirectory: null }

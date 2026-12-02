@@ -201,6 +201,16 @@ test('角色语音导入参考音频，手动检查台词，自动生成和播�
     await expect(current.getByRole('button', { name: '下载语音', exact: true })).toHaveCount(0)
     expect(spoken).toHaveLength(2)
     expect(directionCalls).toHaveLength(2)
+    await test.step('自动提取的台词超长时记录失败，不请求拟写或合成', async () => {
+      reply = `他说：「${'等'.repeat(4001)}」`
+      const longRun = await command({ type: 'regenerate', sessionId, version: await version(), messageId: versionOne.id })
+      if (longRun.kind !== 'run') throw new Error('未启动生成')
+      await expect.poll(async () => (await speech()).jobs.find(({ versionKey }) => versionKey === longRun.id)).toMatchObject({
+        phase: 'failed', error: expect.stringContaining('最多 4000 字符'),
+      })
+      expect(spoken).toHaveLength(2)
+      expect(directionCalls).toHaveLength(2)
+    })
     const character = instances.find(({ moduleId }) => moduleId === 'character')!
     const characterEntry = (await load(sessionId)).session!.context.entries.find(({ source }) => source.kind === 'module' && source.instanceId === character.instanceId)!
     await command({ type: 'entry.save', sessionId, version: await version(), entryId: characterEntry.id,

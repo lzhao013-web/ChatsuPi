@@ -1,12 +1,19 @@
 import type Database from 'better-sqlite3'
 import type { Entity, UnavailableEntity, RequestSnapshot, RequestSource, RunOperation, RunRecord, RunSummary, RunPage, Session, SessionSummary } from '../contracts/chat'
-import { normalizeSessionSettings } from '../contracts/configuration'
+import { normalizeSessionSettings, type SessionSettings } from '../contracts/configuration'
+import type { SessionThinkingLevel } from '../contracts/model'
 import type { ConfigFiles } from './config-files'
+
+function decodeSettings(json: string): SessionSettings {
+  const { thinkingLevel, ...settings } = JSON.parse(json) as SessionSettings & { thinkingLevel?: SessionThinkingLevel }
+  if (thinkingLevel !== undefined) settings.thinkingLevels = { [settings.modelProfileId]: thinkingLevel, ...settings.thinkingLevels }
+  return normalizeSessionSettings(settings)
+}
 
 interface SessionRow { id: string; entity_id: string; title: string; version: number; settings_json: string; context_json: string; messages_json: string }
 const decodeSession = (row: SessionRow): Session => ({
   id: row.id, entityId: row.entity_id, title: row.title, version: row.version,
-  settings: normalizeSessionSettings(JSON.parse(row.settings_json)), context: JSON.parse(row.context_json), messages: JSON.parse(row.messages_json),
+  settings: decodeSettings(row.settings_json), context: JSON.parse(row.context_json), messages: JSON.parse(row.messages_json),
 })
 
 export class ChatStore {

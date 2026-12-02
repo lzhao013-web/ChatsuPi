@@ -307,18 +307,15 @@ test('最新助手回复操作栏柔和常驻并支持复制，历史消息操�
     await expect(button.locator('svg')).toBeVisible()
     await expect(button).toHaveAttribute('title', title)
   }
-  await page.evaluate(() => {
-    const copied: string[] = []
-    ;(window as unknown as { __copiedTexts?: string[] }).__copiedTexts = copied
-    Object.defineProperty(navigator, 'clipboard', {
-      configurable: true,
-      value: { writeText: async (text: string) => { copied.push(text) } },
-    })
+  const copied = await app.evaluateHandle(({ clipboard }) => {
+    const texts: string[] = []
+    clipboard.writeText = async (text) => { texts.push(text) }
+    return texts
   })
   await copy.click()
   await expect(copy).toHaveAttribute('data-copied', 'true')
   await expect(copy).toHaveAttribute('title', '已复制正文')
-  expect(await page.evaluate(() => (window as unknown as { __copiedTexts?: string[] }).__copiedTexts)).toEqual([savedReply.text])
+  expect(await copied.jsonValue()).toEqual([savedReply.text])
   await edit.focus()
   await edit.press('Enter')
   const editor = page.getByRole('region', { name: '编辑消息', exact: true })
@@ -1645,6 +1642,24 @@ test('发送前标尺按当前草稿重新解析资料位置，逐条来源不�
   await expect(history.getByLabel(`messages[${note}].content`, { exact: true })).toBeVisible()
   await expect(history).not.toContainText('修订后的正文')
   expect(await history.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1)
+  const copied = await app.evaluateHandle(({ clipboard }) => {
+    const texts: string[] = []
+    let fail = true
+    clipboard.writeText = async (text) => {
+      if (fail) { fail = false; throw new Error('系统剪贴板不可用') }
+      texts.push(text)
+    }
+    return texts
+  })
+  await history.getByText('原始请求 JSON', { exact: true }).click()
+  const copy = history.getByRole('button', { name: '复制 JSON', exact: true })
+  await copy.click()
+  const copyError = history.getByRole('alert')
+  await expect(copyError).toContainText('无法写入系统剪贴板')
+  await copy.click()
+  await expect(history.getByRole('button', { name: '已复制', exact: true })).toBeVisible()
+  await expect(copyError).toHaveCount(0)
+  expect(await copied.jsonValue()).toEqual([(await load(a.id)).runs[0].requests[0].payloadJson])
 })
 
 test('重试和重新生成不提交草稿，预览排除替换目标，未保存编辑时禁止生成', async () => {

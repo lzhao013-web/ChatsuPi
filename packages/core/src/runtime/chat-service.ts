@@ -150,7 +150,7 @@ export class ChatService {
       })]
     }))
     const sessionThinking = session && resolved ? {
-      capability: modelThinking[resolved.profile.id] ?? resolveThinkingCapability(resolved.model),
+      capability: modelThinking[resolved.profile.id],
       modelDefault: resolved.profile.thinkingLevel ?? null,
       sessionOverride: sessionThinkingOverride(session.settings) ?? null,
       effective: resolved.model.thinkingLevel ?? null,
@@ -766,9 +766,9 @@ export class ChatService {
       }
       case 'status.edit': case 'status.retry': case 'status.skip': {
         const session = this.session(command.sessionId, command.version)
+        if (command.type === 'status.retry') { this.runs.retryStatus(session, command.runId); break }
         if (this.runs.isActive(session.id)) throw new Error('请等待当前生成或结算结束')
         const entity = this.store.entity(session.entityId)
-        if (command.type === 'status.retry') { this.runs.retryStatus(entity, session, command.runId); break }
         const frame = sessionStatus(this.status, forSession(session), entity, session)
         if (!frame) throw new Error('当前会话未启用状态面板')
         const { view } = frame

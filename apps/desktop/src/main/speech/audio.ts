@@ -1,5 +1,5 @@
 import { cloudSpeech } from './cloud'
-import { type SpeechConnection, localSpeechRoot, isDrama3Model, speechAudioLimit, speechRate, speechReferenceLimit, speechReferenceSeconds, type SpeechServiceConfig } from '@chatsupi/core/speech'
+import { type CloudSpeechConnection, localSpeechRoot, isDrama3Model, speechAudioLimit, speechRate, speechReferenceLimit, speechReferenceSeconds, type SpeechServiceConfig } from '@chatsupi/core/speech'
 import { planDramaSpeech, splitDramaPart, type DramaPart } from './drama3'
 
 function readWave(wav: Buffer, reference = false) {
@@ -69,7 +69,7 @@ export async function synthesizeSpeechTurns(config: SpeechServiceConfig, turns: 
   return waves.finish()
 }
 
-export async function synthesizeCloudTurns(config: SpeechConnection, turns: { voiceId: string; text: string }[], key: string, signal: AbortSignal) {
+export async function synthesizeCloudTurns(config: CloudSpeechConnection, turns: { voiceId: string; text: string }[], key: string, signal: AbortSignal) {
   const waves = new SpeechWaves()
   for (const turn of turns) {
     signal.throwIfAborted()

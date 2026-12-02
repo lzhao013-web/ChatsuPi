@@ -39,7 +39,7 @@ export class SpeechService {
 
   async audition(id: string, service: SpeechServiceConfig, voice: RemoteVoice) {
     const config = speechConnection(service)
-    if (!config || !voiceMatches(voice, config)) throw new Error('请先选择此音色对应的语音服务。')
+    if (!config || config.provider === 'local' || !voiceMatches(voice, config)) throw new Error('请先选择此音色对应的语音服务。')
     if (this.auditionJob) throw new Error('已有音色试听任务。')
     const controller = new AbortController()
     this.auditionJob = { id, controller }
@@ -106,7 +106,10 @@ export class SpeechService {
       const displayed = await this.displayText(owner, global), modelReply = message.author === 'model'
       if (this.stopping.signal.aborted || !this.chat.session(session.id).messages.some(({ id, runId: selectedRun }) => id === message.id && selectedRun === runId)) return
       const text = extractDialogue(displayed, modelReply)
-      if (text) this.enqueue(owner, text, { automatic: true, autoPlay: mode.mode === 'play',
+      if (!text) return
+      const checked = speechTextSchema.safeParse(text)
+      if (!checked.success) throw new Error('请填写待朗读的台词，每次最多 4000 字符。')
+      this.enqueue(owner, checked.data, { automatic: true, autoPlay: mode.mode === 'play',
         direction: mode.direct && (connection.provider === 'local' || this.cast(owner).length > 1) ? this.directionInput(owner, global, displayed) : undefined })
     } catch (error) {
       const job = this.newJob(owner)
@@ -202,10 +205,9 @@ export class SpeechService {
   private enqueue(owner: Target, text: string, { automatic, autoPlay = false, direction, speakerIds, continuePerformance = false }: {
     automatic?: true; autoPlay?: boolean; direction?: DirectionInput; speakerIds?: SpeechSpeakerIds; continuePerformance?: boolean
   }): void {
-    if (!speechTextSchema.safeParse(text).success) throw new Error('请填写待朗读的台词，每次最多 4000 字符。')
     const { speechService, voiceLibrary: voices = [] } = direction?.global ?? this.chat.configs.global()
     const config = speechConnection(speechService)
-    if (!config?.baseUrl || !config.model) throw new Error('请在全局设置 → 模块 → 语音合成填写服务地址和模型 ID。')
+    if (!config) throw new Error('请在全局设置 → 模块 → 语音合成填写服务地址和模型 ID。')
     if (continuePerformance && (config.provider !== 'local' || !isDrama3Model(config.model))) throw new Error('只有 Drama 3 支持延续上一段表演。')
     const cast = this.cast(owner)
     if (automatic && !direction && cast.length > 1) throw new Error('多人语音需要自动拟写表演指导来指定说话人，或直接手动分配。')

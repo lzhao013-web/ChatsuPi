@@ -157,11 +157,7 @@ describe('全局资源与会话引用契约', () => {
     const clearedAll = withSessionThinkingOverride(clearedA, undefined, secondModelId)
     expect(clearedAll).not.toHaveProperty('thinkingLevels')
 
-    // 兼容旧版单一 thinkingLevel 字段并迁移到当前模型名下
-    const migrated = sessionSettingsSchema.parse({ ...settings, thinkingLevel: 'auto' })
-    expect(migrated).not.toHaveProperty('thinkingLevel')
-    expect(migrated.thinkingLevels).toEqual({ [settings.modelProfileId]: 'auto' })
-    expect(sessionSettingsSchema.safeParse({ ...settings, thinkingLevel: 'turbo' }).success).toBe(false)
+    expect(sessionSettingsSchema.safeParse({ ...settings, thinkingLevel: 'auto' }).success).toBe(false)
     expect(sessionSettingsSchema.safeParse({ ...settings, thinkingLevels: { [settings.modelProfileId]: 'turbo' } }).success).toBe(false)
   })
 })

@@ -57,7 +57,7 @@ export class ChatGptSubscription {
         void shell.openExternal(url.href).catch(() => controller.abort(new Error('无法打开系统浏览器')))
       },
     }, { agentName: 'ChatsuPi', getDeviceId: () => this.deviceId() }).then(() => {}).catch((error: unknown) => {
-      if (controller.signal.aborted) throw new Error(controller.signal.reason instanceof Error ? controller.signal.reason.message : '已取消 ChatGPT 登录')
+      controller.signal.throwIfAborted()
       if (timeout?.aborted) throw new Error(`等待 ChatGPT 授权达到 ${timeoutMilliseconds! / 1000} 秒超时上限，请重新登录`)
       if (error instanceof ModelsError && error.code === 'auth') throw new Error('无法保存 ChatGPT 凭据，请检查系统凭据保护。若已有损坏的凭据，请先断开再登录')
       if (error instanceof Error && error.message.startsWith('Port 1455 is in use')) throw new Error('登录端口 1455 已被占用。请关闭其他正在登录的 Pi 或 Codex 客户端，再试一次')

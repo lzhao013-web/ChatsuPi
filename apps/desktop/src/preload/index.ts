@@ -44,6 +44,7 @@ const api: DesktopApi = {
 contextBridge.exposeInMainWorld('chatsupi', api)
 
 const chat: ChatApi = {
+  copyText: (text) => invoke(chatChannels.copyText, text),
   exportNative: (file) => invoke(chatChannels.exportNative, file),
   storageUsage: () => invoke(chatChannels.storageUsage),
   openStorageDirectory: (directory) => invoke(chatChannels.openStorageDirectory, directory),

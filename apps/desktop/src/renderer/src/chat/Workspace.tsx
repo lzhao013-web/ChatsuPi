@@ -65,26 +65,6 @@ function drawerTabStops(panel: HTMLElement): HTMLElement[] {
   )
 }
 
-async function writeClipboard(text: string): Promise<boolean> {
-  if (navigator.clipboard?.writeText) {
-    try { await navigator.clipboard.writeText(text); return true }
-    catch { /* 文档未聚焦或受限时降级到原生复制命令 */ }
-  }
-  const active = document.activeElement instanceof HTMLElement ? document.activeElement : null
-  const area = document.createElement('textarea')
-  area.value = text
-  area.setAttribute('readonly', '')
-  area.style.cssText = 'position:fixed;inset:-9999px;opacity:0'
-  document.body.append(area)
-  area.select()
-  let copied = false
-  try { copied = document.execCommand('copy') } finally {
-    area.remove()
-    active?.focus({ preventScroll: true })
-  }
-  return copied
-}
-
 const wrapPairs: Record<string, [string, string]> = {
   '"': ['"', '"'],
   '“': ['“', '”'],
@@ -201,11 +181,12 @@ function ChatWorkspace({ openProbe }: { openProbe: () => void }) {
   }
   const copyMessage = async (messageId: string, text: string) => {
     if (!text) return
-    if (await writeClipboard(text)) {
+    try {
+      await window.chatsupiChat.copyText(text)
       setCopiedMessageId(messageId)
       if (copyTimer.current) clearTimeout(copyTimer.current)
       copyTimer.current = setTimeout(() => setCopiedMessageId((current) => current === messageId ? null : current), 1600)
-    } else setError('复制消息失败，请检查剪贴板权限。')
+    } catch { setError('无法写入系统剪贴板，请重试。') }
   }
   useEffect(() => {
     if (!activeDrawer) return

@@ -83,6 +83,26 @@ test('配置文件、会话数据、凭据和 Electron 状态分目录，数据�
   expect(await readdir(join(profile, 'data', 'credentials'))).toContain('vault.sqlite')
   expect(await app.evaluate(({ app }) => app.getPath('sessionData'))).toBe(join(profile, 'state', 'electron'))
 })
+test('旧思考设置从会话数据库读取，当前命令只接受按模型保存的覆盖', async () => {
+  const { id } = await create()
+  const before = (await load(id)).session!
+  const { modelProfileId } = before.settings
+  await app.close()
+  const db = new DatabaseSync(join(profile, 'data', 'conversations.sqlite'))
+  try {
+    db.prepare("UPDATE sessions SET settings_json = json_set(settings_json, '$.thinkingLevel', 'auto') WHERE id = ?").run(id)
+  } finally { db.close() }
+  await launch()
+  const current = (await load(id)).session!
+  expect(current.settings.thinkingLevels).toEqual({ [modelProfileId]: 'auto' })
+  expect(current.settings).not.toHaveProperty('thinkingLevel')
+  const target = { type: 'session.settings' as const, sessionId: id, version: current.version }
+  const legacy = { ...current.settings, thinkingLevel: 'off' }
+  await expect(command({ ...target, settings: legacy })).rejects.toThrow('thinkingLevel')
+  await command({ ...target, settings: current.settings })
+  expect(JSON.parse((await inspect()).rows[0].settings_json)).toEqual(current.settings)
+})
+
 test('实体配置损坏只阻止打开所属会话，修复后恢复原消息与历史请求', async () => {
   const broken = await create()
   await generate(broken.id)

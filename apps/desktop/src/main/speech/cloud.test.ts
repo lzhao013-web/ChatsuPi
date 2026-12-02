@@ -1,13 +1,18 @@
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, assert, expect, it, vi } from 'vitest'
 import { remoteVoiceSchema, speechConnection, voiceMatches, type SpeechServiceConfig } from '@chatsupi/core/speech'
 import { mediaCredentialScope } from '@chatsupi/core/illustration'
 import { synthesizeCloudTurns, waveDuration } from './audio'
 
 const signal = new AbortController().signal, base = { model: 'drama3', baseUrl: 'http://127.0.0.1:9090' }
 const turns = [{ voiceId: 'alice', text: '别走。' }, { voiceId: 'bob', text: '我在。' }]
+function cloudConnection(config: SpeechServiceConfig) {
+  const connection = speechConnection(config)
+  assert(connection && connection.provider !== 'local')
+  return connection
+}
 afterEach(() => vi.unstubAllGlobals())
 it.each(['openai','elevenlabs','minimax'] as const)('%s 只发送对应音色和原台词，按顺序将两轮 PCM 保存为一条 WAV', async provider => {
-  const config = speechConnection({ ...base, active: provider, minimax: { model: 'speech-2.8-turbo', emotion: 'calm', speed: 1.1 } })!
+  const config = cloudConnection({ ...base, active: provider, minimax: { model: 'speech-2.8-turbo', emotion: 'calm', speed: 1.1 } })
   let count = 0
   const fetch = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(async () => {
     const bytes = new Uint8Array(480).fill(++count)
@@ -25,7 +30,7 @@ it.each(['openai','elevenlabs','minimax'] as const)('%s 只发送对应音色和
   }
 })
 it('兼容服务使用自己的根地址，接受 PCM WAV，拒绝把其他编码当作 PCM 播放', async () => {
-  const config = speechConnection({ ...base, active: 'compatible', compatible: { model: 'my-tts', baseUrl: 'http://localhost:8123/custom/v1/' } })!
+  const config = cloudConnection({ ...base, active: 'compatible', compatible: { model: 'my-tts', baseUrl: 'http://localhost:8123/custom/v1/' } })
   const wav = Buffer.alloc(48)
   wav.write('RIFF'); wav.writeUInt32LE(40, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16)
   wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(16000, 24); wav.writeUInt32LE(32000, 28)
@@ -43,7 +48,7 @@ it('兼容服务使用自己的根地址，接受 PCM WAV，拒绝把其他编�
 })
 it('MiniMax 的 HTTP 成功但业务失败时不保存部分声音', async () => {
   vi.stubGlobal('fetch', async () => Response.json({ base_resp: { status_code: 1004 }, data: null }))
-  await expect(synthesizeCloudTurns(speechConnection({ ...base, active:'minimax' })!, turns, 'stub', signal)).rejects.toThrow('1004')
+  await expect(synthesizeCloudTurns(cloudConnection({ ...base, active: 'minimax' }), turns, 'stub', signal)).rejects.toThrow('1004')
 })
 it('兼容音色和密钥按完整根地址隔离，内置与本地服务不能借用', () => {
   const cfg: SpeechServiceConfig = { ...base, active:'compatible', compatible:{ baseUrl:'https://example.test/team-a/v1/', model:'test' } }
