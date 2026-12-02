@@ -810,6 +810,6 @@ export function Workspace() {
     {editor?.kind === 'variable' && <VariableEditor session={editor.session} binding={editor.binding} save={perform} close={() => setEditor(null)} />}
     {!previewFromUsage && inputPreview}
     {editor?.kind === 'tools' && session && <ToolsEditor state={state} send={send} busy={busy} close={() => setEditor(null)} openSessionSettings={() => setEditor({ kind: 'session-settings' })} openGlobalSettings={(initialPage) => setEditor({ kind: 'global', initialPage })} />}
-    {editor?.kind === 'snapshots' && session && <RequestHistory key={session.id} sessionId={session.id} close={() => setEditor(null)} />}
+    {editor?.kind === 'snapshots' && state.selection === 'session' && <RequestHistory key={state.session.id} state={state} close={() => setEditor(null)} />}
   </div></VoiceLibraryOptions.Provider></DrawingPresets.Provider>
 }

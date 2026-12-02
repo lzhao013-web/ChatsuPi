@@ -3,7 +3,7 @@ import type { ChatMessage, RunProgress, RunStep, RunSummary, ToolCallRecord } fr
 
 export interface ReplyRow { id: string; message: ChatMessage | null; attempts: RunSummary[]; detached: boolean }
 
-/** 已有回复跟随消息排序。没有输出的执行卡片使用运行开始时的位置，不参与模型上下文。 */
+/** 已有回复跟随消息排序。无正文的尝试按生成开始时的位置显示，位置被删后只显示仍在运行的尝试。 */
 export function conversationRows(messages: ChatMessage[], executions: RunSummary[]): ReplyRow[] {
   const owners = new Map<string, RunSummary[]>()
   for (const run of executions) if (run.replyId !== null) {
@@ -15,8 +15,10 @@ export function conversationRows(messages: ChatMessage[], executions: RunSummary
   const detached: ReplyRow[] = []
   for (const [id, attempts] of owners) {
     if (ids.has(id) || attempts.some((run) => run.outputMessageId !== null || run.result.kind === 'replace' || run.result.kind === 'extend')) continue
-    const anchor = attempts[0].afterMessageId
-    const row: ReplyRow = { id, message: null, attempts, detached: anchor !== null && !ids.has(anchor) }
+    const visible = attempts.filter((run) => run.status === 'running' || run.afterMessageId === null || ids.has(run.afterMessageId))
+    if (!visible.length) continue
+    const anchor = visible[0].afterMessageId
+    const row: ReplyRow = { id, message: null, attempts: visible, detached: anchor !== null && !ids.has(anchor) }
     if (row.detached) detached.push(row)
     else { const rows = slots.get(anchor) ?? []; rows.push(row); slots.set(anchor, rows) }
   }

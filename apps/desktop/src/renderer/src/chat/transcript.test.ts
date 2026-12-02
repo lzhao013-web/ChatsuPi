@@ -44,10 +44,21 @@ describe('聊天执行记录归属', () => {
     const rows = conversationRows([partial], [run({ status: 'failed' }), { ...retry, replyId: 'new-reply', afterMessageId: 'reply' }])
     expect(rows.map((row) => row.id)).toEqual(['reply', 'new-reply'])
   })
-  it('早于最近 20 次运行的记录仍能关联，定位消息已删除时明确分离', () => {
+  it('早于最近 20 次运行的记录仍跟随所属回复', () => {
     const attempts = Array.from({ length: 25 }, (_, i) => run({ id: `run-${i}`, replyId: `reply-${i}`, outputMessageId: `reply-${i}` }))
     expect(conversationRows([message('reply-0')], attempts)[0].attempts[0].id).toBe('run-0')
-    expect(conversationRows([], [run({ outputMessageId: null, status: 'cancelled' })])[0].detached).toBe(true)
+  })
+  it('删除定位消息不隐藏正在生成的卡片，运行结束后卡片消失', () => {
+    const active = run({ trigger: 'generate', status: 'running', text: '', outputMessageId: null })
+    expect(conversationRows([], [active])).toEqual([{ id: 'reply', message: null, attempts: [active], detached: true }])
+    expect(conversationRows([], [{ ...active, status: 'interrupted' }])).toEqual([])
+  })
+  it('重试仍按现有消息定位，不把已失去位置的取消记录挂到新位置', () => {
+    const cancelled = run({ status: 'cancelled', text: '', outputMessageId: null })
+    const retry = run({ id: 'retry', trigger: 'retry', retriedRunId: cancelled.id, afterMessageId: 'other', status: 'failed', text: '', outputMessageId: null })
+    const rows = conversationRows([message('other', 'user'), message('later', 'user')], [cancelled, retry])
+    expect(rows.map((row) => row.id)).toEqual(['other', 'reply', 'later'])
+    expect(rows[1].attempts).toEqual([retry])
   })
 })
 

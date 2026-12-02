@@ -191,6 +191,47 @@ test('普通回复的思考块在完成、版本切换与重启后保留，默�
   await captureWindow(app, test.info().outputPath('ordinary-thinking-full.png'))
 })
 
+test('取消后删除原消息，旧记录退出聊天区，思考和工具明细仍可从历史请求查看', async () => {
+  toolRounds = 1
+  const input = page.getByLabel('输入消息'), send = page.getByRole('button', { name: '发送', exact: true })
+  await input.fill('撤回这次资料核对'); await send.click()
+  await release('thinking-1')
+  const card = page.getByTestId('execution-message')
+  await expect(card.getByRole('button', { name: '允许这次调用', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '停止生成', exact: true }).click()
+  await expect(card).toContainText('本次尝试：已取消')
+  const old = (await load()).runs[0]
+  const prompt = page.getByTestId('chat-message').filter({ hasText: '撤回这次资料核对' })
+  await prompt.hover(); await prompt.getByRole('button', { name: '消息操作', exact: true }).click()
+  await prompt.getByRole('button', { name: '删除消息', exact: true }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: '删除消息', exact: true }).click()
+  await expect(card).toHaveCount(0)
+
+  await page.reload(); await selectSession()
+  await input.fill('换个问题'); await send.click()
+  await expect(card).toHaveCount(1)
+  await expect(card.getByRole('button', { name: '思考中', exact: true })).toBeVisible()
+  await expect(page.locator(`[data-reply-id="${old.replyId}"]`)).toHaveCount(0)
+  const current = (await load()).runs[0]
+  expect(current.requests[0].payloadJson).not.toContain('撤回这次资料核对')
+  await captureWindow(app, test.info().outputPath('new-run-without-old-card.png'))
+
+  await page.getByRole('button', { name: '更多会话操作', exact: true }).click()
+  await page.getByRole('button', { name: '历史请求', exact: true }).click()
+  const history = page.getByRole('dialog', { name: '历史请求 · 只读', exact: true })
+  const record = history.locator(`[data-testid="request-run"][data-run-id="${old.id}"]`)
+  await record.getByText('生成记录', { exact: true }).click()
+  await record.getByRole('button', { name: /步骤 1/ }).click()
+  await record.getByRole('button', { name: '思考内容', exact: true }).click()
+  await expect(record.locator('.thinking-text')).toHaveText(thinking(1))
+  const call = record.getByTestId('tool-call')
+  await call.locator('.tool-heading').click()
+  await expect(call.locator('.tool-status')).toHaveText('已取消')
+  await expect(call.getByRole('heading', { name: '调用参数' })).toBeVisible()
+  await expect(call.getByRole('button', { name: '允许这次调用', exact: true })).toHaveCount(0)
+  await captureWindow(app, test.info().outputPath('archived-execution.png'))
+})
+
 test('没有工具调用时，重试中的思考可以展开且不会混入历史尝试', async () => {
   toolRounds = 0
   await page.getByLabel('输入消息').fill('请给出普通回复')

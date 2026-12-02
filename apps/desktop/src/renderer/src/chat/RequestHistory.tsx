@@ -1,16 +1,25 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Check, Copy } from 'lucide-react'
-import type { RunPage } from '@chatsupi/core/chat-contracts'
+import type { RunPage, RunSummary, SessionChatState } from '@chatsupi/core/chat-contracts'
 import { Dialog } from '../components/ui/dialog'
 import { Button } from '../components/ui/button'
-import { runStatusTones } from './ExecutionTrace'
+import { AttemptTrace, runStatusTones } from './ExecutionTrace'
 import { RequestDetails } from './RequestDetails'
 import { runStatusNames, triggerNames } from './transcript'
 import './inspector-dialogs.css'
 
 const dateTimeFormat = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
 
-export function RequestHistory({ sessionId, close }: { sessionId: string; close: () => void }) {
+function HistoryTrace({ run, state }: { run: RunSummary; state: SessionChatState }) {
+  const [open, setOpen] = useState(false)
+  return <details className="inspector-disclosure mt-3" onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <summary>生成记录</summary>
+    {open && <AttemptTrace run={run} state={state} />}
+  </details>
+}
+
+export function RequestHistory({ state, close }: { state: SessionChatState; close: () => void }) {
+  const sessionId = state.session.id
   const [page, setPage] = useState<RunPage | null>(null)
   const [busy, setBusy] = useState(false), [error, setError] = useState('')
   const [filter, setFilter] = useState<'all' | 'issues'>('all')
@@ -93,10 +102,12 @@ export function RequestHistory({ sessionId, close }: { sessionId: string; close:
           </p>
           {run.error && <p className="error-box mt-2">{run.error}</p>}
 
-          <details className="inspector-disclosure mt-3">
-            <summary>本次输出（失败或取消时可能不完整）</summary>
-            <pre>{run.text || '（没有保存的输出）'}</pre>
-          </details>
+          {run.status !== 'running' && run.outputMessageId === null && !run.text
+            ? <HistoryTrace run={run} state={state} />
+            : <details className="inspector-disclosure mt-3">
+              <summary>本次输出（失败或取消时可能不完整）</summary>
+              <pre>{run.text || '（没有保存的输出）'}</pre>
+            </details>}
 
           <details className="inspector-disclosure mt-2">
             <summary>

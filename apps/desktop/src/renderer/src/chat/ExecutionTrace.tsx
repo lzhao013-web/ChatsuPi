@@ -9,7 +9,8 @@ import { MarkdownContent } from './MarkdownContent'
 import { ActivityToggle } from './ActivityToggle'
 import './inspector-dialogs.css'
 
-type Actions = { state: ChatState; send: (command: ChatCommand) => void; busy: boolean }
+type TraceView = { state: ChatState; send?: (command: ChatCommand) => void; busy?: boolean }
+type Actions = Required<TraceView>
 const statuses = { awaiting: '等待授权', executing: '执行中', succeeded: '成功', failed: '失败', denied: '已拒绝', cancelled: '已取消', unknown: '结果未知，需核实' }
 export const runStatusTones: Record<RunSummary['status'], string> = {
   running: 'is-accent',
@@ -58,18 +59,18 @@ function ToolDiagnostics({ call }: { call: ToolCallRecord }) {
     <details onToggle={e => setRaw(e.currentTarget.open)}><summary>原始记录 · 只读</summary>{raw && <pre className="tool-data-surface">{JSON.stringify(call, null, 2)}</pre>}</details></>
 }
 
-export function ToolCard({ call, state, send, busy, standalone = false }: Actions & { call: ToolCallRecord; standalone?: boolean }) {
+export function ToolCard({ call, state, send, busy, standalone = false }: TraceView & { call: ToolCallRecord; standalone?: boolean }) {
   const [remember, setRemember] = useState(false)
   const [showParameters, setShowParameters] = useState(false)
   const [choice, setChoice] = useState<{ approval: boolean; expanded: boolean } | null>(null)
   const [edits, setEdits] = useState<Record<string,string> | null>(null)
   const active = state.active.some((run) => run.runId === call.runId)
-  const needsApproval = active && call.status === 'awaiting' && !!call.scope
+  const needsApproval = !!send && active && call.status === 'awaiting' && !!call.scope
   const expanded = choice?.approval === needsApproval ? choice.expanded : needsApproval
   const summary = callSummary(call)
   const sessionGrant = call.tool?.sessionGrant, preview = call.changePreview
   const decide = (allow: boolean, memory: ToolApprovalMemory) => {
-    send({ type: 'tool.approve', sessionId: state.session!.id, runId: call.runId, callId: call.callId, allow, remember: memory, ...(allow && edits ? { textEdits: edits } : {}) })
+    send?.({ type: 'tool.approve', sessionId: state.session!.id, runId: call.runId, callId: call.callId, allow, remember: memory, ...(allow && edits ? { textEdits: edits } : {}) })
   }
   return <article className={`tool-call tool-${call.status}`} data-testid="tool-call" data-call-id={call.callId} data-run-id={call.runId}>
     <details className="tool-disclosure" open={expanded}>
@@ -124,10 +125,10 @@ function ToolCallBatch({ calls, state, send, busy }: Actions & { calls: ToolCall
   </section>
 }
 
-function ExecutionStep({ step, calls, state, send, busy }: Actions & { step: RunStep; calls: ToolCallRecord[] }) {
+function ExecutionStep({ step, calls, state, send, busy }: TraceView & { step: RunStep; calls: ToolCallRecord[] }) {
   const [choice, setChoice] = useState<{ key: string; expanded: boolean } | null>(null)
   const id = useId()
-  const active = state.active.some((run) => run.runId === step.runId)
+  const active = !!send && state.active.some((run) => run.runId === step.runId)
   const approvals = active ? calls.filter((call) => call.status === 'awaiting' && call.scope) : []
   const disclosureKey = approvals.map((call) => call.callId).join(',')
   const expanded = choice?.key === disclosureKey ? choice.expanded : approvals.length > 0
@@ -146,18 +147,19 @@ function ExecutionStep({ step, calls, state, send, busy }: Actions & { step: Run
   </section>
 }
 
-export function AttemptTrace({ run, adopted, state, send, busy, live }: Actions & { run: RunSummary; adopted: boolean; live?: RunProgress }) {
+export function AttemptTrace({ run, adopted, state, send, busy, live }: TraceView & { run: RunSummary; adopted?: boolean; live?: RunProgress }) {
   const calls = state.toolCalls.filter((call) => call.runId === run.id)
   const allSteps = state.runSteps.filter((step) => step.runId === run.id)
   const steps = allSteps.filter((step) => step.toolCallIds.length)
   const unlinked = calls.filter((call) => call.step === null)
   const metrics = formatAttemptMetrics(allSteps)
-  const information = <>
+  const usageBadge = metrics && <span className="ui-pill is-mono">{metrics}</span>
+  const information = adopted === undefined ? usageBadge : <>
     <div className="attempt-badges">
       <span className={`ui-pill ${runStatusTones[run.status]}`}>{runStatusNames[run.status]}</span>
       <span className="ui-pill">{triggerNames[run.trigger]}</span>
       {adopted && <span className="ui-pill is-accent">当前采用</span>}
-      {metrics && <span className="ui-pill is-mono">{metrics}</span>}
+      {usageBadge}
     </div>
     <p className="hint attempt-summary-line">{triggerNames[run.trigger]} · {runStatusNames[run.status]} · {adopted ? '当前正文来源' : run.status === 'running' ? '尚未完成' : '未采用到当前正文'} · {new Date(run.createdAt).toLocaleString()}</p>
     {run.retriedRunId && <p className="hint">重试此前未完成的运行，不代表重新执行旧工具。</p>}
