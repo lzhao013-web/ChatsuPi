@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util'
+import { z } from 'zod'
 import type { Entity, RunOperation, RunSummary, Session } from '../contracts/chat'
-import type { MemoryConfig, MemoryEntry } from '../contracts/memory'
+import { memoryEntrySchema, memoryKey, type MemoryConfig, type MemoryEntry } from '../contracts/memory'
 import type { ToolCallRecord } from '../contracts/tools'
 import type { ModuleRegistry } from '../modules/registry'
 import { memoryBookId, type MemoryStore } from '../storage/memory-store'
@@ -31,6 +32,15 @@ export function hasRunMemoryWrites(calls: readonly ToolCallRecord[], runId: stri
     && call.tool?.moduleId === 'memory' && (call.tool.toolId === 'upsert' || call.tool.toolId === 'delete'))
 }
 
+const memoryWriteResult = z.object({ details: z.object({
+  key: memoryKey, before: memoryEntrySchema.nullable(), after: memoryEntrySchema.nullable(),
+}).refine(({ key, before, after }) => (!before || before.key === key) && (!after || after.key === key)) })
+
+function decodeMemoryWrite(result: string) {
+  try { return memoryWriteResult.parse(JSON.parse(result)).details }
+  catch { throw new Error('历史中的记忆写入记录损坏，无法同步记忆。') }
+}
+
 export function runMemoryChanges(
   calls: readonly ToolCallRecord[], runId: string, entity: Entity, sessionId: string, registry: ModuleRegistry,
 ): MemoryChange[] {
@@ -41,17 +51,8 @@ export function runMemoryChanges(
     const instance = entity.instances.find((item) => item.instanceId === call.tool!.instanceId)
     const config = instance && !registry.configurationIssue(instance) ? registry.memoryConfig(instance) : undefined
     if (!instance || !config) continue
-    interface ParsedResult { details?: { key?: unknown; before?: MemoryEntry | null; after?: MemoryEntry | null } }
-    let parsed: ParsedResult | undefined
-    try { parsed = JSON.parse(call.result) as ParsedResult } catch { continue }
-    const details = parsed?.details
-    if (!details || !('after' in details)) continue
-    const argKey = typeof call.args === 'object' && call.args !== null ? (call.args as { key?: unknown }).key : undefined
-    const key = typeof details.key === 'string' ? details.key : typeof argKey === 'string' ? argKey : null
-    if (!key) continue
+    const { key, before, after } = decodeMemoryWrite(call.result)
     const bookId = memoryBookId(instance.instanceId, config.scope === 'session' ? sessionId : entity.id)
-    const before = details.before ?? null
-    const after = details.after ?? null
     const id = `${bookId}\0${key}`
     const existing = merged.get(id)
     if (existing) existing.after = after

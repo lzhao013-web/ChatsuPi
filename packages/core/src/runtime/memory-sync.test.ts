@@ -177,7 +177,7 @@ async function createHarness() {
     }
   }
 
-  return { service, sessionId, localId, sharedId, capturedInputs, notices, events, waitRun, planToolThenAnswer, setStream: (fn: StreamFn) => { nextStream = fn } }
+  return { db, service, sessionId, localId, sharedId, capturedInputs, notices, events, waitRun, planToolThenAnswer, setStream: (fn: StreamFn) => { nextStream = fn } }
 }
 
 describe('记忆本回滚、版本切换、冲突保护与未完成恢复', () => {
@@ -291,6 +291,29 @@ describe('记忆本回滚、版本切换、冲突保护与未完成恢复', () =
     expect(switchedWithManual.memoryBooks.find((b) => b.instanceId === localId)!.entries).toMatchObject([{ key: 'route', content: '北港路线' }])
     expect(switchedWithManual.memoryBooks.find((b) => b.instanceId === sharedId)!.entries).toMatchObject([{ key: 'pref', content: '用户手动修订偏好' }])
     expect(notices.at(-1)?.message).toBe('已随回复版本同步记忆：「会话状态本」（route）；保留后续已修改项：「实体记忆本 · 跨会话共享」（pref）。')
+  })
+
+  it('成功写入的历史记录损坏时仍可查看会话，但不删除回复或部分回滚记忆', async () => {
+    const { db, service, sessionId, localId, waitRun, planToolThenAnswer } = await createHarness()
+    planToolThenAnswer([
+      { id: 'kept-write', args: { operation: 'upsert', book: localId, key: 'plan', content: '已保存计划' } },
+      { id: 'damaged-write', args: { operation: 'upsert', book: localId, key: 'progress', content: '已完成进度' } },
+    ], '已保存回复')
+    const { session } = await service.load(sessionId)
+    const run = await service.command({ type: 'send', sessionId, version: session!.version, text: '记录进度' })
+    if (run.kind !== 'run') throw new Error('未启动运行')
+    const before = await waitRun(run.id)
+    const reply = before.session!.messages.at(-1)!
+    expect(before.memoryBooks.find(({ instanceId }) => instanceId === localId)!.entries.map(({ key }) => key)).toEqual(['plan', 'progress'])
+    db.prepare("UPDATE tool_calls SET json = json_set(json, '$.result', ?) WHERE run_id = ? AND call_id = ?")
+      .run('{', run.id, 'damaged-write')
+    const damaged = await service.load(sessionId)
+    expect(damaged.generation.regenerate?.preview).toMatchObject({ ok: false, error: expect.stringContaining('记忆写入记录损坏') })
+    expect(() => service.command({ type: 'message.delete', sessionId, version: damaged.session!.version, messageId: reply.id }))
+      .toThrow('记忆写入记录损坏')
+    const after = await service.load(sessionId)
+    expect(after.session).toEqual(before.session)
+    expect(after.memoryBooks).toEqual(before.memoryBooks)
   })
 
   it('未完成运行点击重试与删除回复消息均回滚对应记忆，并保留只读执行记录', async () => {
