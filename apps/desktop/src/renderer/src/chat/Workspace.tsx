@@ -139,6 +139,7 @@ export function Workspace() {
   const contextDrawer = useRef<HTMLDivElement>(null)
   const portraitDrawer = useRef<HTMLDivElement>(null)
   const drawerReturnFocus = useRef<Drawer | null>(null)
+  const contextJump = useRef<{ entryId?: string } | null>(null)
   const desktopNavClose = useRef<HTMLButtonElement>(null)
   const desktopNavOpen = useRef<HTMLButtonElement>(null)
   const pendingNavFocus = useRef<'open' | 'close' | null>(null)
@@ -161,6 +162,18 @@ export function Workspace() {
     const pending = drawerReturnFocus.current
     drawerReturnFocus.current = null
     if (blockedByEditor || document.querySelector('dialog[open]')) return
+    const jump = contextJump.current
+    if (jump && contextDrawer.current) {
+      contextJump.current = null
+      const entry = jump.entryId && contextDrawer.current.querySelector<HTMLDetailsElement>(`[data-entry-id="${CSS.escape(jump.entryId)}"] > details`)
+      if (entry) {
+        entry.open = true
+        const heading = entry.querySelector('summary')!
+        heading.focus({ preventScroll: true })
+        heading.scrollIntoView({ block: 'nearest' })
+      } else drawerTabStops(contextDrawer.current)[0]?.focus()
+      return
+    }
     if (activeDrawer) {
       const panel = activeDrawer === 'navigation' ? navigationDrawer.current! : activeDrawer === 'context' ? contextDrawer.current! : portraitDrawer.current!
       if (!panel.contains(document.activeElement)) drawerTabStops(panel)[0]?.focus()
@@ -805,19 +818,12 @@ export function Workspace() {
           </div>}
           {showingPortrait && entity && <div id="workspace-portrait" ref={portraitDrawer} className="contents"
             role={activeDrawer === 'portrait' ? 'dialog' : undefined} aria-modal={activeDrawer === 'portrait' || undefined} aria-label={activeDrawer === 'portrait' ? '实体侧卡' : undefined}>
-            <EntitySidecard entity={entity} portraitId={entityPortrait} state={state} hasDraft={hasDraft} draftBooks={draftBooks} disabled={busy}
-              save={perform} editContext={editContext} editVariable={(binding) => setEditor({ kind: 'variable', session, binding })}
+            <EntitySidecard key={`${session.id}:${entity.id}`} portraitId={entityPortrait} state={state} disabled={busy}
               openEntitySettings={() => setEditor({ kind: 'entity', entity })}
-              openSessionSettings={() => setEditor({ kind: 'session-settings' })}
-              openWorldBooks={() => setEditor({ kind: 'world-books', sessionId: session.id })}
-              openTools={() => setEditor({ kind: 'tools' })}
-              openContext={() => {
+              openContext={(entryId) => {
+                contextJump.current = { entryId }
                 setContextOpen(true)
                 setPortraitOpen(false)
-                requestAnimationFrame(() => {
-                  const first = contextDrawer.current ? drawerTabStops(contextDrawer.current)[0] : null
-                  ;(first ?? contextTrigger.current)?.focus()
-                })
               }}
               close={() => closeDrawer('portrait')} />
           </div>}

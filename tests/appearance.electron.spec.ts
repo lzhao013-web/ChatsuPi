@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
-import { configureModel } from './fixtures/global-config'
+import { changeDefaultPersona, configureModel } from './fixtures/global-config'
 import { captureWindow } from './fixtures/capture-window'
 import { openSession } from './fixtures/session-navigation'
 import { openEntitySettings } from './fixtures/entity-actions'
@@ -893,6 +893,69 @@ test('系统字体可搜索、分别应用到正文与对白，并在重启后�
   await expect(dialogueField().locator('option:checked')).toHaveText(dialogue)
 })
 
+test('实体侧卡预览长文、保留全文，并按所选正文定位同名条目', async () => {
+  const { entities: [entity], sessions: [session] } = await load()
+  const portrait = await importFile(files.cover)
+  await command({ type: 'entity.save', ...entity, appearance: { avatar: null, cover: null, portrait }, confirmedRemovedIds: [], confirmedSessionIds: [] })
+  const persona = '阿遥替镇上的邮局送信。\n她记得每条街的旧名字。\n出门前先去桥边看水位。\n遇到涨水就绕道山口。\n信袋里一直放着一张手绘地图。'
+  await changeDefaultPersona(page, '阿遥', persona)
+  const itinerary = [
+    '傍晚沿河返程。过了最后一座石桥，山路便向西拐进树荫里。桥头有一间收得很早的茶铺，出发前记得在那里装满水。',
+    '从茶铺到渡口大约要走四十分钟。路过磨坊时可以听见水声，外墙上的白线是去年春天留下的水位。不要把磨坊后面那条运木头的小道当成近路，它只通到旧仓库。',
+    '到了芦苇滩，沿岸找系着蓝绳的木桩。船家把当天的渡船时刻写在桩旁的木牌上。遇上雨天，就去桥下等送信的客车，不在河滩上等。',
+    '河对岸是一排旧货栈。下船后先沿石阶向上走，不要穿过低处的芦苇。涨潮时水会漫过小径，卖鱼的摊贩早已把扁担和秤一并搬回街上。',
+    '回来时请把借来的油布还给渡口看守。他的房门朝北，窗台上放着一只缺口的白碗。如果屋里没人，就把油布叠好放在门边的长凳上。',
+    '末班船在天黑前靠岸。',
+  ].join('\n\n')
+  for (const [text, enabled] of [['清晨抵达山口。', true], [itinerary, true], ['已取消的行程。', false]] as const) {
+    await command({ type: 'custom.create', sessionId: session.id, version: (await load(session.id)).session!.version, name: '行程', text, enabled, mode: { kind: 'history', position: 'end', role: 'user' } })
+  }
+  await page.reload()
+  await openSession(page, session.title)
+  await page.getByRole('button', { name: '实体侧卡', exact: true }).click()
+  const card = page.getByRole('complementary', { name: '实体侧卡' })
+  const trips = card.locator('details').filter({ has: page.getByText('行程', { exact: true }) })
+  await expect(trips).toHaveCount(2)
+  await expect(card).not.toContainText('已取消的行程。')
+  await expect(trips.filter({ hasText: '清晨抵达山口。' }).getByRole('button', { name: '阅读全文' })).toHaveCount(0)
+  const personaRegion = card.getByRole('region', { name: '当前用户人设' })
+  await personaRegion.getByRole('button', { name: '阅读全文' }).click()
+  const personaReader = page.getByRole('dialog', { name: '阿遥 · 用户人设' })
+  await expect(personaReader.getByRole('paragraph')).toHaveJSProperty('textContent', persona)
+  await personaReader.getByRole('button', { name: '关闭全文' }).click()
+
+  const returning = trips.filter({ hasText: '傍晚沿河返程。' })
+  await returning.locator('summary').click()
+  const excerpt = returning.getByRole('paragraph')
+  expect(await excerpt.evaluate(p => p.clientHeight <= Math.ceil(4 * parseFloat(getComputedStyle(p).lineHeight)) && p.scrollHeight > p.clientHeight)).toBe(true)
+  const readFull = returning.getByRole('button', { name: '阅读全文' })
+  await readFull.scrollIntoViewIfNeeded()
+  await captureWindow(app, test.info().outputPath('appearance-portrait-light.png'))
+  await readFull.press('Enter')
+  const reader = page.getByRole('dialog', { name: '行程', exact: true })
+  await expect(reader.getByRole('paragraph')).toHaveJSProperty('textContent', itinerary)
+  expect((await reader.boundingBox())!.width).toBeGreaterThan((await card.boundingBox())!.width)
+  await captureWindow(app, test.info().outputPath('appearance-portrait-reader.png'))
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(480, 520))
+  await page.setViewportSize({ width: 480, height: 520 })
+  const body = reader.locator('.app-dialog-body')
+  const overflow = await body.evaluate(el => {
+    el.scrollTop = el.scrollHeight
+    return { across: el.scrollWidth - el.clientWidth, scrolled: el.scrollTop, remaining: el.scrollHeight - el.clientHeight - el.scrollTop }
+  })
+  expect(overflow.across).toBe(0)
+  expect(overflow.scrolled).toBeGreaterThan(0)
+  expect(overflow.remaining).toBeLessThanOrEqual(1)
+  await captureWindow(app, test.info().outputPath('appearance-portrait-reader-narrow.png'))
+  await page.keyboard.press('Escape')
+  await expect(reader).toHaveCount(0)
+  await expect(readFull).toBeFocused()
+  await returning.getByRole('button', { name: '在会话上下文中查看：行程' }).click()
+  const target = page.getByTestId('context-entry').filter({ hasText: '傍晚沿河返程。' })
+  await expect(target.locator('summary').first()).toBeFocused()
+  await expect(target.getByRole('button', { name: '编辑自定义条目' })).toBeVisible()
+})
+
 test('暖墨暗色主题、阅读排版、实体氛围背景与可折叠实体侧卡完整生效', async () => {
   await create('夜读角色', 'rp')
   // 未设置立绘时，顶栏隐藏侧卡切换按钮
@@ -945,12 +1008,13 @@ test('暖墨暗色主题、阅读排版、实体氛围背景与可折叠实体�
   await portraitToggle.click()
   await expectInsetSidebar(portraitPanel)
   await decoded('.portrait-frame-image')
-  await expect(portraitPanel.getByRole('region', { name: '身份与人设', exact: true })).toContainText('{{char}}')
+  await expect(portraitPanel.getByText('角色称呼：林', { exact: true })).toBeVisible()
+  await expect(portraitPanel.getByRole('region', { name: '当前用户人设' })).toContainText('阿遥')
   const loreRegion = portraitPanel.getByRole('region', { name: '设定与资料', exact: true })
   await expect(loreRegion).toContainText('角色设定 · 角色指令')
   await captureWindow(app, test.info().outputPath('appearance-portrait-sidebar.png'))
 
-  // 侧卡内可放大立绘与打开设定编辑弹窗
+  // 立绘可以放大，正文只能跳转到当前会话的对应条目。
   await portraitPanel.getByRole('button', { name: '查看大图：夜读角色', exact: true }).click()
   const zoomDialog = page.getByRole('dialog', { name: '夜读角色 · 立绘', exact: true })
   await expect(zoomDialog).toBeVisible()
@@ -958,16 +1022,20 @@ test('暖墨暗色主题、阅读排版、实体氛围背景与可折叠实体�
   await zoomDialog.getByRole('button', { name: '关闭立绘预览', exact: true }).click()
   await expect(zoomDialog).toHaveCount(0)
 
-  await loreRegion.getByRole('button', { name: '编辑内容', exact: true }).first().click()
-  await expect(page.getByRole('dialog')).toBeVisible()
-  await page.getByRole('button', { name: '关闭编辑器', exact: true }).click()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
-
-  // 侧卡底部可一键切换到会话上下文，且顶栏上下文按钮同样收起侧卡
-  await portraitPanel.getByRole('button', { name: '会话上下文', exact: true }).click()
+  const roleLabel = '角色设定 · 角色指令'
+  const jumpToRole = loreRegion.getByRole('button', { name: `在会话上下文中查看：${roleLabel}`, exact: true })
+  await jumpToRole.click()
   const contextPanel = page.getByRole('complementary', { name: '会话上下文', exact: true })
   await expectInsetSidebar(contextPanel)
   await expect(portraitPanel).toHaveCount(0)
+  const roleEntry = contextPanel.getByTestId('context-entry').filter({ hasText: roleLabel })
+  await expect(roleEntry.locator('summary').first()).toBeFocused()
+  await roleEntry.getByRole('button', { name: '编辑贡献', exact: true }).click()
+  const editRole = page.getByRole('dialog', { name: '编辑会话贡献' })
+  await editRole.getByRole('button', { name: '启用覆盖并编辑' }).click()
+  await editRole.getByLabel('贡献正文', { exact: true }).fill('{{char}}是夜班列车长。')
+  await editRole.getByRole('button', { name: '保存贡献' }).click()
+  await expect(roleEntry).toContainText('林是夜班列车长。')
   await captureWindow(app, test.info().outputPath('appearance-context-sidebar.png'))
 
   const cdp = await page.context().newCDPSession(page)
@@ -978,7 +1046,7 @@ test('暖墨暗色主题、阅读排版、实体氛围背景与可折叠实体�
   await cdp.detach()
 
   await portraitToggle.click()
-  await expect(portraitPanel).toBeVisible()
+  await expect(loreRegion.getByText('林是夜班列车长。', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: '上下文', exact: true }).click()
   await expect(page.getByRole('complementary', { name: '会话上下文', exact: true })).toBeVisible()
   await expect(portraitPanel).toHaveCount(0)
@@ -994,9 +1062,29 @@ test('暖墨暗色主题、阅读排版、实体氛围背景与可折叠实体�
   await expect(portraitPanel).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   expect(await portraitPanel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await portraitPanel.getByRole('button', { name: '查看大图：夜读角色', exact: true }).click()
+  await expect(zoomDialog).toBeVisible()
+  await zoomDialog.getByRole('button', { name: '关闭立绘预览', exact: true }).click()
   await page.keyboard.press('Escape')
   await expect(portraitDialog).toHaveCount(0)
   await expect(portraitToggle).toBeFocused()
+
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(480, 720))
+  await page.setViewportSize({ width: 480, height: 720 })
+  const contextToggle = page.getByRole('button', { name: '上下文', exact: true })
+  await portraitToggle.click()
+  await captureWindow(app, test.info().outputPath('appearance-portrait-drawer.png'))
+  await jumpToRole.press('Enter')
+  await expect(roleEntry.locator('summary').first()).toBeFocused()
+  await contextPanel.getByRole('button', { name: /上下文预览/ }).click()
+  const preview = page.getByRole('dialog', { name: '上下文预览', exact: true })
+  await preview.getByRole('button', { name: '关闭上下文预览', exact: true }).click()
+  await expect(contextPanel).toBeVisible()
+  await captureWindow(app, test.info().outputPath('appearance-context-drawer.png'))
+  const drawer = (await contextPanel.boundingBox())!
+  await page.mouse.click(drawer.x / 2, drawer.y + drawer.height / 2)
+  await expect(contextPanel).toHaveCount(0)
+  await expect(contextToggle).toBeFocused()
 
   // 重启后仍保留暗色主题、排版与侧卡入口
   await app.close(); await launch()
