@@ -59,7 +59,7 @@ describe('v11 实体置顶迁移与存储', () => {
   it('置顶按最新置顶优先排序、取消置顶恢复原序、同毫秒连续置顶严格有序且不改写实体配置', () => {
     const raw = new DatabaseSync(':memory:')
     try {
-      raw.exec('CREATE TABLE entity_refs (id TEXT PRIMARY KEY);')
+      raw.exec('CREATE TABLE entity_refs (id TEXT PRIMARY KEY); CREATE TABLE scenes (id TEXT PRIMARY KEY, kind TEXT);')
       migrateEntityPinning(raw as unknown as Database.Database)
       const entities = new Map<string, Entity>()
       const saveEntity = vi.fn((entity: Entity) => { entities.set(entity.id, structuredClone(entity)) })

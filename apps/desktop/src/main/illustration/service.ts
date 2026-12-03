@@ -15,9 +15,12 @@ export class DrawingService {
   async manual<T>(target: ImageTarget, chat: ChatService, work: (preset: ImagePreset, owner: Owner, signal: AbortSignal) => Promise<T>) {
     const state = await chat.load(target.sessionId), session = state.session
     if (!session) throw new Error('当前会话的实体配置无法读取，请先修复配置文件。')
-    const entity = state.entities.find(e => e.id === session.entityId)!
+    const author = session.messages.find(m=>m.id===target.messageId)?.speaker?.id ?? session.entityId
+    const entity = state.entities.find(e => e.id === author)
+    if (!entity) throw new Error('此消息的作者已被删除。')
+    const context = state.memberViews?.[author]?.context ?? session.context
     const instance = entity.instances.find(i => i.instanceId === target.instanceId && i.moduleId === 'illustration')
-    if (!instance || !session.context.includedInstances.includes(instance.instanceId) || !(session.context.instanceStates[instance.instanceId] ?? instance.enabled)) throw new Error('此会话未启用该生图模块')
+    if (!instance || !context.includedInstances.includes(instance.instanceId) || !(context.instanceStates[instance.instanceId] ?? instance.enabled)) throw new Error('此会话未启用该生图模块')
     const message = session.messages.find(m => m.id === target.messageId)
     if (!message || target.version !== session.version || target.globalRevision !== state.global.revision || target.entityRevision !== entity.revision) throw new Error('会话或设置已变化，请重新打开绘图面板。')
     if (this.jobs.has(session.id)) throw new Error('本会话已有手动绘图任务')

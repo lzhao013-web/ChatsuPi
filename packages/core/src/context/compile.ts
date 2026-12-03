@@ -56,6 +56,12 @@ export function resolveCharacterDefinition(entity: Entity, session: Session, reg
 /** 解析可编辑条目。位置或来源失效仍返回原条目，供界面修正，不生成可发送的替代内容。 */
 export async function resolveContext(entity: Entity, session: Session, registry: ModuleRegistry, target: ResultTarget = { kind: 'append' }, macros = new MacroRuntime(session.context.macroVariables), regexMilliseconds?: number): Promise<ResolvedContext> {
   const projected = projectReferences(entity, session, registry)
+  if (session.scene) {
+    const scene = session.scene
+    const text = [`在场成员：${scene.memberIds.map(id => scene.names[id]).join('、')}。本轮由${entity.name}发言。其他成员署名的话是对话记录。`,scene.background].filter(Boolean).join('\n\n')
+    if (scene.situation) projected.entries.unshift({ id: 'scene-situation', source: { kind: 'custom' }, name: '本场情况', mode: { kind: 'system' }, template: false, enabled: true, text: `本场情况：\n${scene.situation}` })
+    projected.entries.unshift({id:'scene-public',source:{kind:'custom'},name:'场景与发言者',mode:{kind:'system'},template:false,enabled:true,text})
+  }
   const characterEntries = new Set<string>()
   const providers = new Map<string, { instance: ModuleInstance; variables: VariableContribution[] }>()
   const items: ContextItem[] = projected.entries.map((entry) => {
@@ -99,16 +105,23 @@ export async function resolveContext(entity: Entity, session: Session, registry:
   })
   const modelMessages = new Map(session.messages.flatMap((message, index) => message.author === 'model' ? [[message.id, session.messages.length - index - 1] as const] : []))
   const transformed = items.filter((item) => item.source.kind === 'message' && modelMessages.has(item.source.messageId) && item.excluded === null && !item.issue)
-  const rules = resolveRegexRules(entity, session, registry).filter((rule) => rule.enabled && rule.target !== 'display')
-  if (transformed.length && rules.length) {
+  const ownRules = resolveRegexRules(entity, session, registry)
+  const authors = new Map(session.messages.map(m => [m.id,m.speaker]))
+  const authorOf = (item: ContextItem) => item.source.kind === 'message' && authors.get(item.source.messageId)?.id || entity.id
+  for (const authorId of new Set(transformed.map(authorOf))) {
+    const selected = transformed.filter(item => authorOf(item) === authorId)
+    const issue = session.scene?.ruleIssues?.[authorId]
+    if (issue) { for (const item of selected) item.issue = issue; continue }
+    const rules = (authorId === entity.id ? ownRules : session.scene?.rulesBySpeaker?.[authorId] ?? []).filter(rule => rule.enabled && rule.target !== 'display')
+    if (!rules.length) continue
     try {
-      const results = await processRegex({ rules, scope: 'context', items: transformed.map((item) => ({ id: item.entryId, text: item.text, depth: modelMessages.get((item.source as { messageId: string }).messageId)! })) }, regexMilliseconds)
+      const results = await processRegex({ rules, scope: 'context', items: selected.map((item) => ({ id: item.entryId, text: item.text, depth: modelMessages.get((item.source as { messageId: string }).messageId)! })) }, regexMilliseconds)
       results.forEach((result, index) => {
-        const item = transformed[index]
+        const item = selected[index]
         if (result.error) item.issue = result.error
         else { item.text = result.text; if (!item.text) item.excluded = 'empty' }
       })
-    } catch (error) { for (const item of transformed) item.issue = error instanceof Error ? error.message : '正则处理失败' }
+    } catch (error) { for (const item of selected) item.issue = error instanceof Error ? error.message : '正则处理失败' }
   }
   const ordinaryById = new Map(items.flatMap((item) => item.source.kind === 'message' && item.mode.kind === 'message' ? [[item.source.messageId, item] as const] : []))
   const ordinary = session.messages.flatMap((message) => {
@@ -129,6 +142,14 @@ export async function resolveContext(entity: Entity, session: Session, registry:
     const activation = reference.condition ? matchKeywords(reference.condition, scan) : 'constant' as const
     if (activation) item.reference.activation = activation
     else item.excluded = 'condition-unmet'
+  }
+  if (session.scene) for (const item of items) {
+    if (item.source.kind !== 'message' || item.excluded !== null) continue
+    const speaker = authors.get(item.source.messageId)
+    if (!speaker || speaker.id === entity.id) continue
+    const entry = session.context.entries.find(e => e.id === item.entryId)
+    if (item.mode.kind === 'message' && item.mode.role === 'assistant' && !(entry && 'explicitRole' in entry && entry.explicitRole)) item.mode = {kind:'message',role:'user'}
+    item.text = `[${speaker.name}] ${item.text}`; item.templateText = item.text
   }
   const variables = buildBindings([...providers.values()], session)
   const historyByBoundary = new Map<number, string[]>()

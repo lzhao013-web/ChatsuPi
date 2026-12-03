@@ -29,7 +29,7 @@ export function ContextPanel({ state, send, save, edit, create, include, editVar
   const items = resolved.items
   const byId = new Map(items.map((item) => [item.entryId, item]))
   const ordered = resolved.order.map((id) => byId.get(id)!)
-  const system = ordered.filter((item) => item.mode.kind === 'system' && !item.reference)
+  const system = ordered.filter((item) => item.mode.kind === 'system' && !item.reference && item.entryId !== 'scene-public' && item.entryId !== 'scene-situation')
   const books = (state.global.worldBooks ?? []).flatMap((book) => {
     const entries = ordered.filter((item) => item.reference?.bookId === book.id)
     return entries.length ? [{ book, entries }] : []

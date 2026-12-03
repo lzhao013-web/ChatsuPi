@@ -1,3 +1,4 @@
+import { Scenes, memberContext } from './scenes'
 import { executeOnce } from '../pi/execute'
 import type { ImageContent, UserMessage } from '@earendil-works/pi-ai'
 import { randomUUID } from 'node:crypto'
@@ -64,6 +65,7 @@ function move<T>(items: T[], index: number, direction: 'up' | 'down'): void {
 }
 
 export class ChatService {
+  private readonly scenes: Scenes
   private readonly store: ChatStore
   private readonly runs: RunService
   private readonly memory: MemoryStore
@@ -75,6 +77,7 @@ export class ChatService {
   constructor(db: Database.Database, private readonly dependencies: Dependencies) {
     this.memory = new MemoryStore(db)
     this.store = new ChatStore(db, dependencies.configs)
+    this.scenes = new Scenes(this.store,dependencies.registry,(e,id) => this.seedMemory(e.instances,e.id,id))
     this.presets = new PresetStore(this.store, dependencies.registry, db, dependencies.presets)
     this.tools = new ToolStore(db)
     this.status = new StatusStore(db)
@@ -90,7 +93,8 @@ export class ChatService {
     const global = this.dependencies.configs.global()
     const presets = this.dependencies.configs.presets().presets.map((preset) => ({ ...preset, modules: preset.modules.map((item) => this.dependencies.registry.normalize(item)) }))
     const { entities, unavailableEntities } = this.store.entityCatalog()
-    const session = sessionId ? this.store.session(sessionId) : null
+    const active = this.runs.list()
+    const session = sessionId ? this.store.session(sessionId, active.find(run => run.sessionId === sessionId)?.speakerId) : null
     const entity = session && entities.find((item) => item.id === session.entityId)
     const resolved = entity && session ? resolveSessionSettings(global, session.settings) : null
     const scoped = entity && resolved ? this.dependencies.registry.forSession(resolved.scope).forInstances(entity.instances) : this.dependencies.registry.forGlobal(global)
@@ -103,10 +107,10 @@ export class ChatService {
       })]
     }))
     const catalog = {
-      global, presets, unavailableEntities, modelThinking, models: this.dependencies.catalog, modules: scoped.list(),
+      scenes:this.store.scenes.groups(),global, presets, unavailableEntities, modelThinking, models: this.dependencies.catalog, modules: scoped.list(),
       entities: entities.map((item) => ({ ...item, instances: item.instances.map((instance) => scoped.normalize(instance)) })),
       presetIssues: Object.fromEntries(presets.map((preset) => [preset.id, scoped.issues(instantiatePreset(preset))])),
-      pinnedEntityIds: this.store.pinnedEntityIds(), sessions: this.store.sessions(), active: this.runs.list(), generatingTitles: this.titles.generating(),
+      pinnedEntityIds: this.store.pinnedEntityIds(), sessions: this.store.sessions(), active, generatingTitles: this.titles.generating(),
       connectionCredentials: Object.fromEntries(global.connections.map((connection) => [connection.id, this.dependencies.credentials.has(connectionProvider(connection, 'credential'), connection.id)])),
       searchCredentials: { tavily: this.dependencies.searchCredentials.has('tavily'), exa: this.dependencies.searchCredentials.has('exa') },
     }
@@ -118,14 +122,19 @@ export class ChatService {
     }
     const panel = sessionStatus(this.status, scoped, entity, session, undefined, this.runs.settling(session.id))
     const { books, registry, shared } = sessionMemory(this.memory, scoped.withRuntimeContext({ ...panel?.scope }), entity, session)
-    const groups = this.tools.contextGroups(session.id)
+    this.scenes.rules(session)
+    const memberViews:ChatState['memberViews'] = session.scene && Object.fromEntries(Object.keys(session.scene.rulesBySpeaker ?? {}).filter(id=>entities.some(e=>e.id===id)).map(id => {
+      const context=this.store.scenes.context(session.id,id)!, member=entities.find(e=>e.id===id)!
+      return [id,{context,rules:session.scene!.rulesBySpeaker![id],panel:sessionStatus(this.status,this.dependencies.registry.forSession(resolved.scope),member,{...session,entityId:id,context},undefined,this.runs.settling(session.id))?.view ?? null}]
+    }))
+    const groups = this.tools.contextGroups(session.id,session.scene && entity.id)
     const { moduleIssues, replyRegex, tools, entries, messageEntries, preview } = await readSessionContext(entity, session, registry, shared, groups, global.operationTimeouts?.regex)
     const executions = this.store.executions(session.id), latest = executions.at(-1)
     const target = replacementTarget(session), continuation = continuationTarget(session)
     const estimatedInputTokens = preview.ok ? estimateInput(preview.value, tools.filter((tool) => tool.enabled && !tool.issue), this.counter({
       modelId: resolved.model.provider.modelId, connection: resolved.connection, download: global.chatPreferences.downloadTokenizers !== false,
     })) : null
-    return { ...catalog, selection: 'session', unavailableSessionEntityId: null, messageEntries,
+    return { ...catalog, memberViews, selection: 'session', unavailableSessionEntityId: null, messageEntries,
       session: { ...session, context: { ...session.context, entries } }, currentEntity: catalog.entities.find((item) => item.id === entity.id)!,
       sessionModel: resolved.model, hasCredential: this.dependencies.credentials.has(resolved.model.provider, resolved.connection.id),
       sessionThinking: { capability: modelThinking[resolved.profile.id], modelDefault: resolved.profile.thinkingLevel ?? null,
@@ -136,18 +145,19 @@ export class ChatService {
       worldBookPreview: preview.ok ? { ok: true, books: describeWorldBookActivity(preview.value, session, global.worldBooks ?? [], null) } : { ok: false, error: preview.error },
       moduleIssues, replyRegex, tools, executions, statusPanel: panel?.view ?? null,
       memoryBooks: books.map(({ instanceId, scope, name, revision, entries, id }) => ({ instanceId, scope, name, revision, entries, lockedBy: this.runs.memoryOwner(id) })),
-      illustrations: new IllustrationStore(this.store.db).list(session.id), toolCalls: this.tools.calls(session.id), toolGroups: this.tools.groups(session.id),
+      illustrations: new IllustrationStore(this.store.db).list(session.id), toolCalls: this.tools.calls(session.id), toolGroups: groups,
       toolGrants: this.tools.grants(session.id), runSteps: this.tools.steps(session.id),
     }
   }
   private async compileInputPreview(query: ChatInputPreviewQuery) {
-    const session = this.session(query.sessionId, query.version)
+    const session = this.scenes.input(this.session(query.sessionId, query.version),query)
     const entity = this.store.entity(session.entityId)
     const input = prepareRunInput(this.store, this.dependencies.registry, entity, session, query, null)
     return { ...input, entity, session, draftId: input.user?.id ?? null, compiled: await input.compile() }
   }
   async sceneDraftSources(target: ImageTarget): Promise<SceneDraftSources> {
-    const session = this.session(target.sessionId, target.version)
+    const session = this.store.forMessage(this.session(target.sessionId, target.version),target.messageId)
+    this.scenes.rules(session)
     const entity = this.store.entity(session.entityId), global = this.store.configs.global()
     if (entity.revision !== target.entityRevision || global.revision !== target.globalRevision) throw new Error('设置已变化，请重新打开绘图面板。')
     const end = session.messages.findIndex(message => message.id === target.messageId)
@@ -253,11 +263,11 @@ export class ChatService {
     return this.store.history(sessionId, before)
   }
   private session(id: string, version: number): Session {
-    const session = this.store.session(id)
+    const session = this.store.session(id, this.runs.list().find(run => run.sessionId === id)?.speakerId)
     if (session.version !== version) throw new Error('会话已更新，请重新加载后操作')
     return session
   }
-  private assertIdle(id: string): void { if (this.runs.isActive(id)) throw new Error('请先停止运行并等待结束，再删除会话或实体') }
+  private assertIdle(id: string): void { if (this.runs.isActive(id)) throw new Error('请先停止运行并等待结束，再删除') }
   private assertMemoryIdle(bookIds: Iterable<string>, entity: Entity): void {
     for (const bookId of bookIds) {
       if (!this.runs.memoryOwner(bookId)) continue
@@ -291,7 +301,7 @@ export class ChatService {
       if (previous && previous.moduleId !== instance.moduleId) throw new Error('不能改变既有实例的模块类型')
     }
     const removed = old.instances.filter((item) => !command.instances.some((next) => next.instanceId === item.instanceId)).map((item) => item.instanceId)
-    const affected = this.store.sessions().filter((session) => session.entityId === old.id)
+    const affected = this.store.sessions().filter((session) => session.contextOwnerIds.includes(old.id))
     if (!sameIds(removed, command.confirmedRemovedIds)) throw new Error('请确认移除模块实例及其会话覆盖的影响范围')
     if (removed.length && !sameIds(affected.map((session) => session.id), command.confirmedSessionIds)) throw new Error('受影响会话已变化，请重新确认')
     if (removed.length) affected.forEach((session) => this.assertIdle(session.id))
@@ -305,7 +315,7 @@ export class ChatService {
       for (const id of removed) this.memory.removeInstance(id)
       if (!removed.length) return
       for (const summary of affected) {
-        const session = this.store.session(summary.id)
+        const session = this.store.session(summary.id,old.id)
         session.context.entries = session.context.entries.filter((entry) => entry.source.kind !== 'module' || !removed.includes(entry.source.instanceId))
         session.context.includedInstances = session.context.includedInstances.filter((id) => !removed.includes(id))
         if (session.context.readOnlyMemory) session.context.readOnlyMemory = session.context.readOnlyMemory.filter((id) => !removed.includes(id))
@@ -362,8 +372,9 @@ export class ChatService {
   private newSession(entity: Entity, title: string, settings: SessionSettings, global: GlobalConfiguration): Session {
     const registry = this.dependencies.registry.forSession(resolveSessionSettings(global, settings).scope)
     const session: Session = { id: randomUUID(), entityId: entity.id, title, version: 1, settings,
-      context: { includedInstances: entity.instances.map((instance) => instance.instanceId), disabledTools: [], entries: entity.instances.flatMap((instance) => entriesFor(instance, registry)), instanceStates: {}, variableOverrides: {} }, messages: [] }
+      context: memberContext(entity,registry), messages: [] }
     initializeMessages(entity, session, registry)
+    for (const m of session.messages) m.speaker = {id:entity.id,name:entity.name}
     return session
   }
   command(command: ChatCommand): ChatResult | Promise<ChatResult> {
@@ -423,11 +434,38 @@ export class ChatService {
       case 'entity.delete': {
         const entity = this.store.entity(command.id)
         if (entity.revision !== command.revision) throw new Error('实体已更新，请重新确认删除')
-        const sessions = this.store.sessions().filter((session) => session.entityId === entity.id)
+        if (this.store.scenes.groups().some(s=>s.memberIds.includes(entity.id)) || this.store.sessions().some(s=>s.sceneId!==entity.id && s.memberIds.includes(entity.id))) throw new Error('此实体仍被多人场景或会话使用，请先移除成员引用')
+        const sessions = this.store.sessions().filter((session) => session.sceneId === entity.id)
         if (!sameIds(sessions.map((session) => session.id), command.confirmedSessionIds)) throw new Error('关联会话已变化，请重新确认删除')
         sessions.forEach((session) => this.assertIdle(session.id))
         this.store.deleteEntity(entity.id)
         sessions.forEach((session) => this.titles.cancel(session.id))
+        break
+      }
+      case 'scene.create': case 'scene.session': return this.scenes.create(command,global)
+      case 'scene.delete': {
+        const removed = this.store.transaction(() => {
+          const scene = this.store.scenes.group(command.id)
+          if (scene.revision !== command.revision) throw new Error('场景已更新，请重新打开设置并确认删除')
+          const ids = this.store.scenes.sessionIds(scene.id)
+          if (!sameIds(ids, command.confirmedSessionIds ?? [])) throw new Error('场景中的会话已变化，请重新确认删除')
+          ids.forEach(id => this.assertIdle(id))
+          ids.forEach(id => this.store.deleteSession(id))
+          this.store.scenes.deleteGroup(scene.id)
+          return ids
+        })
+        removed.forEach(id => this.titles.cancel(id))
+        break
+      }
+      case 'scene.save': {
+        command.memberIds.forEach(id=>this.store.entity(id))
+        this.store.transaction(()=>this.store.scenes.update(command)); break
+      }
+      case 'session.members': case 'session.speaker': {
+        const session = this.session(command.sessionId, command.version)
+        if (this.runs.isActive(session.id)) throw new Error('请等待本次发言结束后再调整本场设置或发言者')
+        if (command.type === 'session.speaker') this.scenes.chooseSpeaker(session, command.speakerId)
+        else this.scenes.members(session, command.memberIds, global, command.situation)
         break
       }
       case 'session.create': {
@@ -492,7 +530,7 @@ export class ChatService {
             updated.push(session)
           }
           resolveSessionSettings(command.config, session.settings)
-          if (removedBooks.length && Object.values(session.context.resourceSelections ?? {}).some((ids) => ids.some((id) => removedBookIds.has(id)))) throw new Error('世界书仍被会话引用，请先在会话设置中取消选择')
+          if (removedBooks.length && (session.scene ? summary.contextOwnerIds.map(id=>this.store.scenes.context(session.id,id)!) : [session.context]).some(context=>Object.values(context.resourceSelections ?? {}).some(ids=>ids.some(id=>removedBookIds.has(id))))) throw new Error('世界书仍被会话引用，请先在会话设置中取消选择')
         }
         for (const connection of command.config.connections) {
           const old = global.connections.find((item) => item.id === connection.id)
@@ -523,7 +561,9 @@ export class ChatService {
       }
       case 'session.model': case 'session.thinking': case 'session.settings': {
         const session = this.session(command.sessionId, command.version)
-        if (command.type === 'session.settings' && command.settings.replyDisplayMode !== session.settings.replyDisplayMode
+        const sceneEdit = command.type === 'session.settings' ? command.scene : undefined
+        if (sceneEdit && !session.scene) throw new Error('请先邀请成员，再调整本场设置')
+        if (command.type === 'session.settings' && !sceneEdit && command.settings.replyDisplayMode !== session.settings.replyDisplayMode
           && isDeepStrictEqual({ ...command.settings, replyDisplayMode: undefined }, { ...session.settings, replyDisplayMode: undefined })) {
           session.settings = command.settings
           this.store.saveSession(session)
@@ -552,7 +592,7 @@ export class ChatService {
         this.store.transaction(() => {
           if (session.settings.workspaceDirectory !== nextSettings.workspaceDirectory) {
             const before = forSession(session), after = forSession({ ...session, settings: nextSettings })
-            for (const instance of this.store.entity(session.entityId).instances) {
+            for (const instance of (session.scene?.memberIds ?? [session.entityId]).flatMap(id=>this.store.entity(id).instances)) {
               const oldKeys = before.tools(instance).map((tool) => tool.info.key)
               const newKeys = after.tools(instance).map((tool) => tool.info.key)
               if (!sameIds(oldKeys, newKeys)) this.tools.revoke(session.id, instance.instanceId)
@@ -560,6 +600,7 @@ export class ChatService {
           }
           session.settings = nextSettings
           this.store.saveSession(session)
+          if (sceneEdit) this.scenes.members(session, sceneEdit.memberIds, global, sceneEdit.situation)
         })
         if (command.type !== 'session.settings') return { kind: 'settings', version: session.version + 1 }
         break
@@ -665,12 +706,13 @@ export class ChatService {
         if (!message) throw new Error('消息不存在')
         const entry = this.messageEntry(session, message.id)
         if (message.text !== command.text) message.edited = true
+        if (command.role !== (entry.mode.kind === 'system' ? 'system' : entry.mode.role)) entry.explicitRole = true
         message.text = command.text; entry.enabled = command.enabled
         entry.mode = command.role === 'system' ? { kind: 'system' } : { kind: 'message', role: command.role }
         this.store.saveSession(session); break
       }
       case 'message.version': {
-        const session = this.session(command.sessionId, command.version)
+        const session = this.store.forMessage(this.session(command.sessionId, command.version),command.messageId)
         if (this.runs.isActive(session.id)) throw new Error('生成结束后才能切换回复版本')
         this.messageEntry(session, command.messageId)
         const previousRunId = session.messages.find((item) => item.id === command.messageId)?.runId ?? null
@@ -678,12 +720,12 @@ export class ChatService {
         if (previousRunId === command.runId) {
           this.store.saveSession(session); break
         }
-        const entity = this.store.entity(session.entityId)
+        const entity = this.store.historicalEntity(session.entityId)
         const calls = this.tools.calls(session.id)
-        const revertChanges = previousRunId ? runMemoryChanges(calls, previousRunId, entity, session.id, this.dependencies.registry) : []
-        const applyChanges = runMemoryChanges(calls, command.runId, entity, session.id, this.dependencies.registry)
+        const revertChanges = entity && previousRunId ? runMemoryChanges(calls, previousRunId, entity, session.id, this.dependencies.registry) : []
+        const applyChanges = entity ? runMemoryChanges(calls, command.runId, entity, session.id, this.dependencies.registry) : []
         const plan = planMemorySync(this.memory, revertChanges, applyChanges)
-        this.assertMemoryIdle(plan.nextEntries.keys(), entity)
+        if (entity) this.assertMemoryIdle(plan.nextEntries.keys(), entity)
         this.store.transaction(() => {
           for (const [bookId, entries] of plan.nextEntries) this.memory.restore(bookId, entries)
           this.store.saveSession(session)
@@ -700,14 +742,14 @@ export class ChatService {
         this.store.saveSession(session); break
       }
       case 'message.delete': {
-        const session = this.session(command.sessionId, command.version)
+        const session = this.store.forMessage(this.session(command.sessionId, command.version),command.messageId)
         this.runs.assertMessageEditable(session.id, command.messageId)
         this.messageEntry(session, command.messageId)
         const target = session.messages.find((message) => message.id === command.messageId)
-        const entity = this.store.entity(session.entityId)
-        const changes = target?.runId ? runMemoryChanges(this.tools.calls(session.id), target.runId, entity, session.id, this.dependencies.registry) : []
+        const entity = this.store.historicalEntity(session.entityId)
+        const changes = entity && target?.runId ? runMemoryChanges(this.tools.calls(session.id), target.runId, entity, session.id, this.dependencies.registry) : []
         const plan = planMemorySync(this.memory, changes, [])
-        this.assertMemoryIdle(plan.nextEntries.keys(), entity)
+        if (entity) this.assertMemoryIdle(plan.nextEntries.keys(), entity)
         this.store.transaction(() => {
           for (const [bookId, entries] of plan.nextEntries) this.memory.restore(bookId, entries)
           this.tools.excludeForMessage(session.id, command.messageId)
@@ -732,6 +774,10 @@ export class ChatService {
       }
       case 'status.edit': case 'status.retry': case 'status.skip': {
         const session = this.session(command.sessionId, command.version)
+        if (session.scene) {
+          const owner = command.type === 'status.edit' ? session.scene.memberIds.find(id=>this.store.scenes.context(session.id,id)?.includedInstances.includes(command.instanceId)) : this.store.executions(session.id).find(r=>r.id===command.runId)?.speakerId
+          if (owner && owner !== session.entityId) Object.assign(session,this.store.session(session.id,owner))
+        }
         if (command.type === 'status.retry') { this.runs.retryStatus(session, command.runId); break }
         if (this.runs.isActive(session.id)) throw new Error('请等待当前生成或结算结束')
         const entity = this.store.entity(session.entityId)
@@ -759,7 +805,8 @@ export class ChatService {
       case 'regenerate':
       case 'continue': {
         const session = this.session(command.sessionId, command.version)
-        return this.runs.start(this.store.entity(session.entityId), session, command).then((id) => ({ kind: 'run', id }))
+        const view=this.scenes.input(session,command)
+        return this.runs.start(this.store.entity(view.entityId), view, command).then((id) => ({ kind: 'run', id }))
       }
       case 'tool.state': {
         const session = this.session(command.sessionId, command.version)

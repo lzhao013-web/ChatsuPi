@@ -32,7 +32,7 @@ export function prepareRunInput(store: ChatStore, base: ModuleRegistry, entity: 
   const panel = sessionStatus(new StatusStore(store.db), scoped, entity, session, operation.result)
   const { registry, shared, books } = sessionMemory(memory, scoped.withRuntimeContext({ ...panel?.scope }), entity, session, memoryPlan.nextEntries)
   const user = intent.type === 'send' ? appendMessage(session, intent.text, 'user', 'user', runId) : null
-  const groups = tools.contextGroups(session.id), allowTools = !('allowTools' in intent) || intent.allowTools !== false
+  const groups = tools.contextGroups(session.id,session.scene && entity.id), allowTools = !('allowTools' in intent) || intent.allowTools !== false
   return { latest, operation, global, resolved, memoryPlan, panel, registry, books, user, groups, allowTools,
     tools: () => allowTools ? resolveTools(entity, session, registry, shared).filter(({ info }) => info.enabled && !info.issue) : [],
     compile: () => previewContext(entity, session, registry, operation.result, groups, allowTools, global.operationTimeouts?.regex),

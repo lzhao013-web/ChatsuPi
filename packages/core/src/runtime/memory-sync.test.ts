@@ -29,6 +29,8 @@ const testMemoryModule: ModuleDefinition<MemoryConfig> = {
   }],
 }
 
+import { sceneTables, sessionSituationColumn } from '../storage/scenes'
+
 function createTestDatabase(): Database.Database & { close: () => void } {
   const raw = new DatabaseSync(':memory:')
   raw.exec('PRAGMA foreign_keys = ON;')
@@ -78,6 +80,8 @@ function createTestDatabase(): Database.Database & { close: () => void } {
       return typeof value === 'function' ? value.bind(target) : value
     },
   }) as unknown as Database.Database & { close: () => void }
+  raw.exec(sceneTables)
+  raw.exec(sessionSituationColumn)
   raw.exec(illustrationTables)
   raw.exec(speechTables)
   migrateMemory(proxy)
@@ -179,6 +183,36 @@ async function createHarness() {
 
   return { db, service, sessionId, localId, sharedId, capturedInputs, notices, events, waitRun, planToolThenAnswer, setStream: (fn: StreamFn) => { nextStream = fn } }
 }
+
+describe('场景中的记忆与工具授权', () => {
+  it('公共回复随会话移动，但两个成员各自读取并授权自己的记忆本', async () => {
+    const { service, sessionId, sharedId, waitRun, planToolThenAnswer, events } = await createHarness()
+    const first = (await service.load(sessionId)).session!
+    planToolThenAnswer([{ id: 'read-a', args: { operation: 'read', book: sharedId, key: 'pref' } }], '只分享公开结论')
+    const a = await service.command({ type: 'send', sessionId, version: first.version, text: '请查阅笔记' })
+    if (a.kind !== 'run') throw new Error('未启动运行')
+    const afterA = await waitRun(a.id)
+    const member = await service.command({type:'entity.create',name:'第二位成员',presetId:null})
+    if (member.kind !== 'entity') throw new Error('未创建成员')
+    const bookId = randomUUID(), instance = afterA.currentEntity!.instances.find(i=>i.instanceId===sharedId)!
+    await service.command({type:'entity.save',id:member.id,name:'第二位成员',revision:1,confirmedRemovedIds:[],confirmedSessionIds:[],instances:[{...instance,instanceId:bookId,config:{...instance.config,initial:[{key:'pref',title:'偏好',summary:'',content:'第二位的笔记',enabled:true,mode:'pinned'}]}}]})
+    await service.command({type:'session.members',sessionId,version:afterA.session!.version,memberIds:[first.entityId,member.id]})
+    const next = (await service.load(sessionId)).session!
+    const view = await service.previewInput({type:'generate',sessionId,version:next.version})
+    expect(view.ok).toBe(true)
+    if (!view.ok) throw new Error(view.error)
+    const content = JSON.stringify(view.messages)
+    expect(content).toContain('只分享公开结论'); expect(content).toContain('第二位的笔记')
+    expect(content).not.toContain('初始偏好'); expect(content).not.toContain('read-a')
+    planToolThenAnswer([{id:'read-b',args:{operation:'read',book:bookId,key:'pref'}}], '另一份公开结论')
+    const b = await service.command({type:'generate',sessionId,version:next.version})
+    if (b.kind !== 'run') throw new Error('未启动成员运行')
+    const afterB = await waitRun(b.id)
+    expect(events).toContainEqual({type:'tool.approval',sessionId,runId:b.id,callId:'read-b',pending:true})
+    expect(afterB.toolGrants.map(g=>g.instanceId)).toEqual(expect.arrayContaining([sharedId,bookId]))
+    expect(afterB.session!.scene!.nextSpeakerId).toBe(first.entityId)
+  })
+})
 
 describe('记忆本回滚、版本切换、冲突保护与未完成恢复', () => {
   it('重新生成同时回滚会话本与实体记忆本，预览与新请求均不携带旧分支记忆，并在界面提醒', async () => {

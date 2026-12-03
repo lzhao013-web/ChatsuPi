@@ -131,7 +131,7 @@ export class RunService {
         registeredModules: modules, resolvedGlobal: { revision: global.revision, model: resolved.model, userPersona: resolved.scope.userPersona, runBudget: global.runBudget,
           ...(selectedWorldBooks ? { worldBooks: selectedWorldBooks } : {}),
         }, compiled, tools, allowTools,
-      }, replyId, afterMessageId)
+      }, replyId, afterMessageId, entity.id)
     })
     this.emit({ type: 'history.changed', sessionId: session.id })
     const startNotice = formatMemoryNotice(operation.result.kind === 'replace' ? 'regenerate-start' : 'retry', memoryPlan)
@@ -142,7 +142,7 @@ export class RunService {
       (callId, pending) => this.emit({ type: 'tool.approval', sessionId: session.id, runId, callId, pending }),
       global.runBudget?.toolMilliseconds)
     const state: Running['state'] = {
-      ...operation, regexRules, runId, replyId, sessionId: session.id, userMessageId: user?.id ?? null, text: '', thinking: '', phase: 'waiting', sequence: 0,
+      ...operation, speakerId: entity.id, regexRules, runId, replyId, sessionId: session.id, userMessageId: user?.id ?? null, text: '', thinking: '', phase: 'waiting', sequence: 0,
       worldBooks: describeWorldBookActivity(compiled, session, global.worldBooks ?? [], null),
     }
     const done = Promise.resolve().then(async () => {
@@ -190,7 +190,7 @@ export class RunService {
         let pendingStatus: { turn: StatusTurn; budget: NonNullable<ExecuteInput['budget']> } | undefined
         this.store.transaction(() => {
           // 重新读取当前业务状态，保留流式期间用户对其他消息和设置的编辑。
-          const current = this.store.session(session.id)
+          const current = this.store.session(session.id,entity.id)
           let answerId: string | null = null
           let savedRunText = result.text
           if (operation.result.kind === 'replace') {
@@ -227,7 +227,12 @@ export class RunService {
               this.store.saveSession(current)
             }
           } else if (result.text || result.status === 'succeeded') {
-            answerId = appendMessage(current, result.text, 'assistant', 'model', runId, result.status === 'succeeded' ? 'complete' : result.status, replyId).id
+            const reply = appendMessage(current, result.text, 'assistant', 'model', runId, result.status === 'succeeded' ? 'complete' : result.status, replyId)
+            reply.speaker = {id:entity.id,name:entity.name}; answerId = reply.id
+            if (current.scene && result.status === 'succeeded') {
+              const ids = current.scene.memberIds
+              this.store.scenes.advance(current.id,ids[(ids.indexOf(entity.id)+1)%ids.length])
+            }
             this.store.saveSession(current)
           }
           if (panel && answerId && result.status === 'succeeded' && current.messages.some((message) => message.id === answerId && message.runId === runId)) {

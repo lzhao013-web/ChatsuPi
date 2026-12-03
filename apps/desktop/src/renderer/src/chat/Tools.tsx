@@ -52,10 +52,11 @@ export function ToolsEditor({ state, send, busy, close, openSessionSettings, ope
   const describeGrant = (grant: ChatState['toolGrants'][number]) => {
     const matchedTool = state.tools.find((tool) => tool.key === grant.key)
       ?? state.toolCalls.find((call) => call.tool?.key === grant.key)?.tool
-    const instance = entity.instances.find((item) => item.instanceId === grant.instanceId)
+    const owner = state.entities.find(member => member.instances.some(item => item.instanceId === grant.instanceId))
+    const instance = owner?.instances.find(item => item.instanceId === grant.instanceId)
     return {
       toolLabel: matchedTool?.label ?? '已变更或已停用的工具',
-      instanceName: instance?.name ?? '已移除的模块实例',
+      instanceName: instance && owner ? session.scene ? `${owner.name} · ${instance.name}` : instance.name : '已移除的模块实例',
       activeTool: !!matchedTool,
     }
   }

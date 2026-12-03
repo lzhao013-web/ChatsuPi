@@ -1,0 +1,24 @@
+.scene-editor { max-inline-size: min(30rem, calc(100% - 24px)); }
+.scene-member-row { display: flex; align-items: center; gap: 5px; min-height: 42px; }
+.app-dialog .scene-member-row > label { display: flex; flex-flow: row nowrap; flex: 1; align-items: center; min-width: 0; gap: 10px; padding-block: 5px; cursor: pointer; }
+.scene-member-row input[type='checkbox'] { flex: none; inline-size: 16px; block-size: 16px; margin: 0; }
+.scene-avatar { position: relative; display: inline-block; inline-size: 26px; block-size: 26px; flex: none; }
+.scene-avatar .avatar { position: absolute; inset: 0 auto auto 0; width: 17px; height: 17px; border-radius: 5px; font-size: 10px; line-height: 1; }
+.scene-avatar .avatar + .avatar { inset: auto 0 0 auto; outline: 1px solid var(--surface); }
+.scene-session-section { margin-bottom: 18px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+.scene-session-section > summary { font-weight: 600; }
+.scene-turn { display: flex; min-width: 0; max-width: 100%; }
+.scene-speaking { display: block; padding-inline: 8px; }
+.composer-toolbar:has(> .scene-turn) { flex-wrap: wrap; justify-content: start; row-gap: 2px; }
+.scene-turn .composer-choice { max-width: min(200px, 34cqi); }
+@container (max-width: 540px) {
+  .composer-toolbar:has(> .scene-turn) { column-gap: 4px; }
+  .scene-turn .composer-choice { padding-inline: 4px; }
+}
+.scene-speaker-menu { position: fixed; position-area: block-start span-inline-end; justify-self: start; position-try-fallbacks: flip-inline; margin: 0 0 8px; width: min(224px, calc(100vw - 24px)); max-height: min(360px, 55vh); overflow-y: auto; }
+.scene-speaker-menu [aria-checked='true'] { background: var(--primary-soft); }
+.scene-member-trigger { display: grid; flex: none; padding: 0; background: transparent; border-radius: 10px; cursor: pointer; }
+.scene-member-trigger .scene-avatar { inline-size: var(--topbar-mark-size); block-size: var(--topbar-mark-size); }
+.scene-member-trigger .avatar { width: calc(100% * 2 / 3); height: calc(100% * 2 / 3); border-radius: 7px; font-size: 14px; }
+.scene-author { display: flex; align-items: center; gap: 6px; color: var(--muted-foreground); margin-block-end: 5px; font-size: 13px; font-weight: 600; }
+.scene-author .avatar { width: 28px; height: 28px; font-size: 14px; border-radius: 8px; }

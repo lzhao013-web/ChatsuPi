@@ -1,0 +1,79 @@
+import type Database from 'better-sqlite3'
+import type { Scene, SessionContext } from '../contracts/chat'
+import type { SessionSettings } from '../contracts/configuration'
+import type { RuntimeRegexRule } from '../contracts/regex'
+
+export const sceneTables = `
+  CREATE TABLE scenes (id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('direct','group')), name TEXT NOT NULL, background TEXT NOT NULL, members_json TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1);
+  INSERT INTO scenes (id, kind, name, background, members_json) SELECT DISTINCT entity_id, 'direct', '', '', json_array(entity_id) FROM sessions;
+  ALTER TABLE sessions ADD COLUMN scene_id TEXT REFERENCES scenes(id);
+  ALTER TABLE sessions ADD COLUMN members_json TEXT;
+  UPDATE sessions SET scene_id = entity_id;
+  CREATE INDEX sessions_scene ON sessions(scene_id);
+  CREATE TABLE member_contexts (session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE, entity_id TEXT NOT NULL, context_json TEXT NOT NULL, retired_rules TEXT, PRIMARY KEY(session_id, entity_id));
+  ALTER TABLE chat_runs ADD COLUMN speaker_id TEXT;
+  UPDATE chat_runs SET speaker_id = (SELECT entity_id FROM sessions WHERE sessions.id = chat_runs.session_id);
+`
+
+export const sessionSituationColumn = "ALTER TABLE sessions ADD COLUMN situation TEXT NOT NULL DEFAULT ''"
+
+type SceneRow = Omit<Scene, 'memberIds'> & { members_json: string }
+const decode = ({ members_json, ...row }: SceneRow): Scene => ({ ...row, memberIds: JSON.parse(members_json) })
+const groupRows = "SELECT id, name, background, members_json, revision FROM scenes WHERE kind='group'"
+type MemberContext = SessionContext & { systemOrder?: string[]; speech?: SessionSettings['speech'] }
+
+export class SceneStore {
+  constructor(private readonly db: Database.Database) {}
+  groups(): Scene[] { return (this.db.prepare(`${groupRows} ORDER BY rowid`).all() as SceneRow[]).map(decode) }
+  group(id: string): Scene {
+    const row = this.db.prepare(`${groupRows} AND id=?`).get(id) as SceneRow | undefined
+    if (!row) throw new Error('场景不存在')
+    return decode(row)
+  }
+  direct(id: string) {
+    this.db.prepare("INSERT OR IGNORE INTO scenes(id,kind,name,background,members_json) VALUES (?, 'direct','','',json_array(?))").run(id, id)
+  }
+  create(scene: Scene) {
+    this.db.prepare("INSERT INTO scenes(id,kind,name,background,members_json) VALUES (?, 'group',?,?,?)")
+      .run(scene.id, scene.name, scene.background, JSON.stringify(scene.memberIds))
+  }
+  update(scene: Scene) {
+    const result = this.db.prepare("UPDATE scenes SET name=?, background=?, members_json=?, revision=revision+1 WHERE id=? AND kind='group' AND revision=?")
+      .run(scene.name, scene.background, JSON.stringify(scene.memberIds), scene.id, scene.revision)
+    if (!result.changes) throw new Error('场景已变化，请重新打开设置')
+    this.db.prepare('UPDATE sessions SET version=version+1 WHERE scene_id=?').run(scene.id)
+  }
+  sessionIds(id: string): string[] {
+    return this.db.prepare('SELECT id FROM sessions WHERE scene_id=?').pluck().all(id) as string[]
+  }
+  deleteGroup(id: string) {
+    this.db.prepare("DELETE FROM scenes WHERE id=? AND kind='group'").run(id)
+  }
+  context(sessionId: string, entityId: string): MemberContext | undefined {
+    const row = this.db.prepare('SELECT context_json FROM member_contexts WHERE session_id=? AND entity_id=?').get(sessionId, entityId) as { context_json: string } | undefined
+    return row && JSON.parse(row.context_json)
+  }
+  saveContext(sessionId: string, entityId: string, context: SessionContext, speech?: SessionSettings['speech']) {
+    // 公共消息只有一份。移入系统区的公共消息可以和私人贡献交错，只记位置而不复制正文。
+    const systemOrder = context.entries.some(e => e.source.kind === 'message' && e.mode.kind === 'system')
+      ? context.entries.filter(e => e.mode.kind === 'system').map(e => e.id) : undefined
+    const privateContext: MemberContext = { ...context, entries: context.entries.filter(e => e.source.kind !== 'message'), speech, systemOrder }
+    this.db.prepare(`INSERT INTO member_contexts(session_id,entity_id,context_json) VALUES (?,?,?)
+      ON CONFLICT(session_id,entity_id) DO UPDATE SET context_json=excluded.context_json`).run(sessionId, entityId, JSON.stringify(privateContext))
+  }
+  retire(sessionId: string, entityId: string, rules: RuntimeRegexRule[]) {
+    this.db.prepare('UPDATE member_contexts SET retired_rules=? WHERE session_id=? AND entity_id=?').run(JSON.stringify(rules), sessionId, entityId)
+  }
+  retiredRules(sessionId: string, entityId: string): RuntimeRegexRule[] | undefined {
+    const value = this.db.prepare('SELECT retired_rules FROM member_contexts WHERE session_id=? AND entity_id=?').pluck().get(sessionId, entityId) as string | null | undefined
+    return value ? JSON.parse(value) : undefined
+  }
+  roster(sessionId: string, sceneId: string, members: string[], next: string, situation: string) {
+    this.db.prepare('UPDATE sessions SET scene_id=?, members_json=?, entity_id=?, situation=?, version=version+1 WHERE id=?')
+      .run(sceneId, JSON.stringify(members), next, situation, sessionId)
+  }
+  chooseSpeaker(sessionId: string, speakerId: string) {
+    this.db.prepare('UPDATE sessions SET entity_id=?, version=version+1 WHERE id=?').run(speakerId, sessionId)
+  }
+  advance(sessionId: string, next: string) { this.db.prepare('UPDATE sessions SET entity_id=? WHERE id=?').run(next, sessionId) }
+}

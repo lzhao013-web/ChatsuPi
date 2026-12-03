@@ -20,6 +20,9 @@ test.afterEach(async () => { await app.close(); await rm(profile, { recursive: t
 test('界面和页面使用新图标，窗口图标资源可解码且欢迎页图案一致', async () => {
   const image = page.getByRole('img', { name: 'ChatsuPi 图标', exact: true })
   await expect(image).toBeVisible()
+  const markSize = { width: 36, height: 36 }
+  expect(await image.boundingBox()).toMatchObject(markSize)
+  expect((await page.locator('.navigation-header').boundingBox())!.height).toBe(56)
   expect(await image.evaluate((element: HTMLImageElement) => ({ loaded: element.complete, width: element.naturalWidth, height: element.naturalHeight }))).toEqual({ loaded: true, width: 256, height: 256 })
   await expect(page.locator('.welcome-icon')).toHaveAttribute('src', './app-icon.png')
   await expect(page).toHaveTitle('ChatsuPi')
@@ -42,7 +45,9 @@ test('界面和页面使用新图标，窗口图标资源可解码且欢迎页�
   expect(native.goldGreen).toBeGreaterThan(170)
   await captureWindow(app, test.info().outputPath('app-icon-welcome.png'))
   await page.setViewportSize({ width: 480, height: 760 })
-  await expect(image).toBeVisible()
+  await expect(page.locator('.welcome-toolbar')).toBeVisible()
+  expect(await image.boundingBox()).toMatchObject(markSize)
+  expect((await page.locator('.welcome-toolbar').boundingBox())!.height).toBe(56)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
 })
 

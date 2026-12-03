@@ -7,6 +7,7 @@ import { migrateEntityPinning } from './migrate-entity-pinning'
 import { illustrationTables } from './illustrations'
 import { speechTables } from './speech'
 import { migrateMemory } from './memory-store'
+import { sceneTables, sessionSituationColumn } from './scenes'
 import { statusTables } from './status-store'
 
 const migrations = [
@@ -56,6 +57,8 @@ const migrations = [
   statusTables,
   // v20 的状态栏库归属迁移需要已发布的实体和预设配置。
   '',
+  sceneTables,
+  sessionSituationColumn,
 ]
 
 export function openDatabase(filename: string): Database.Database {

@@ -437,11 +437,11 @@ async function bootstrap(): Promise<void> {
     validateMediaReferences(command, mediaChat, images, speechStore)
     const removedSubscriptions = command.type === 'global.save' ? store.configs.global().connections.filter((connection) =>
       connection.kind === 'chatgpt-subscription' && !command.config.connections.some(({ id }) => id === connection.id)) : []
-    const removedSpeechSessions = command.type === 'entity.delete' ? mediaChat.sessions().filter(({ entityId }) => entityId === command.id) : []
     const result = chat.command(command)
     if (command.type === 'message.delete') speech.discard(command.sessionId, command.messageId)
-    if (command.type === 'session.delete') speech.discard(command.sessionId)
-    for (const { id } of removedSpeechSessions) speech.discard(id)
+    const deletedSessions = command.type === 'session.delete' ? [command.sessionId]
+      : command.type === 'entity.delete' || command.type === 'scene.delete' ? command.confirmedSessionIds ?? [] : []
+    for (const id of deletedSessions) { speech.discard(id); drawing.cancel(id) }
     if (command.type === 'global.save') {
       nativeTheme.themeSource = store.configs.global().appearance?.theme ?? 'light'
       updateWindowBackground()

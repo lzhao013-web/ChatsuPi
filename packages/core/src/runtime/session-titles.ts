@@ -39,7 +39,7 @@ function titleExcerpt(session: Session) {
   const enabled = new Map(session.context.entries.flatMap(({ source, enabled, mode }) =>
     source.kind === 'message' && enabled && mode.kind === 'message' ? [[source.messageId, mode.role] as const] : []))
   return session.messages.filter(({ id, status, text }) => enabled.has(id) && status === 'complete' && text.trim())
-    .slice(-8).map(({ id, text }) => ({ role: enabled.get(id)!, text: text.trim().slice(0, 1000) }))
+    .slice(-8).map(({ id, text, speaker }) => ({ role: enabled.get(id)!, ...(session.scene && speaker ? {name:speaker.name} : {}), text: text.trim().slice(0, 1000) }))
 }
 
 export class SessionTitles {
@@ -84,7 +84,7 @@ export class SessionTitles {
       const timestamp = Date.now()
       const result = await executeOnce({
         ...prepared,
-        messages: [{ role: 'system', content: titleInstruction(entity.name), timestamp }, { role: 'user', content: JSON.stringify(excerpt), timestamp }],
+        messages: [{ role: 'system', content: titleInstruction(session.scene ? session.scene.name || Object.values(session.scene.names).join('、') : entity.name), timestamp }, { role: 'user', content: JSON.stringify(excerpt), timestamp }],
         signal: controller.signal,
         budget: { milliseconds: timeout, requestMilliseconds: global.runBudget?.requestMilliseconds },
       })

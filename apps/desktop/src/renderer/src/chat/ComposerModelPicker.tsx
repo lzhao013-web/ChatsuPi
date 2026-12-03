@@ -172,7 +172,7 @@ export function ComposerModelPicker({ config, modelProfileId, sessionThinkingLev
   </button>
 
   return <div className="composer-model">
-    <button type="button" className="composer-model-trigger" data-issue={hasIssue ? 'true' : undefined}
+    <button type="button" className="composer-choice composer-model-trigger" data-issue={hasIssue ? 'true' : undefined}
       aria-label={thinkingSuffix ? `切换模型：${currentName}，思考强度：${thinkingSuffix}` : `切换模型：${currentName}`}
       title={thinkingStatus ? `当前模型：${currentLabel} · ${thinkingStatus}` : `当前模型：${currentLabel}`}
       aria-disabled={disabled || undefined} popoverTarget={disabled ? undefined : id}>

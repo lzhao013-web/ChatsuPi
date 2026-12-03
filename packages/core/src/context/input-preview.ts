@@ -60,6 +60,8 @@ export function inputSourceIdentity(session: Session, entity: Entity, modules: M
   const instances = new Map(entity.instances.map((instance) => [instance.instanceId, instance]))
   const moduleNames = new Map(modules.map((module) => [module.moduleId, module.name]))
   return (item: ContextItem): Pick<InputSource, 'title' | 'origin' | 'activation'> => {
+    if (item.entryId === 'scene-situation') return { title: item.label, origin: '本场设置 · 当前会话' }
+    if (item.entryId === 'scene-public') return { title:item.label,origin:'场景公共资料' }
     if (item.source.kind === 'custom') return { title: item.label, origin: '手动添加 · 当前会话' }
     if (item.source.kind === 'module') {
       const instance = instances.get(item.source.instanceId)

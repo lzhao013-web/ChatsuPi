@@ -113,7 +113,7 @@ export function EntityEditor({ entity, state, save, close }: {
       return
     }
     const removed = entity.instances.filter((item) => !instances.some((next) => next.instanceId === item.instanceId))
-    const affected = state.sessions.filter((session) => session.entityId === entity.id)
+    const affected = state.sessions.filter((session) => session.contextOwnerIds.includes(entity.id))
     if (removed.length && !await ask({
       title: '确认移除模块实例？',
       description: `将移除：${removed.map((item) => item.name).join('、')}。`,

@@ -1,6 +1,6 @@
-import { Fragment, useEffect, useId, useState, type CSSProperties } from 'react'
+import { Fragment, useEffect, useId, useMemo, useState, type CSSProperties } from 'react'
 import { ChevronDown, ChevronRight, Code, Info, Pencil } from 'lucide-react'
-import type { ChatInputPreview, ChatInputPreviewQuery, InputSource, InputSourceKind } from '@chatsupi/core/chat-contracts'
+import type { ChatInputPreview, ChatInputPreviewQuery, SceneSession, InputSource, InputSourceKind } from '@chatsupi/core/chat-contracts'
 import { Button } from '../components/ui/button'
 import { Dialog } from '../components/ui/dialog'
 import { contextWindowSources } from './ContextUsage'
@@ -15,7 +15,7 @@ const scopes = { draft: '含待发送消息', saved: '仅含已保存的上下�
 
 type Ready = Extract<ChatInputPreview, { ok: true }>
 
-function Details({ data, editSource }: { data: Ready; editSource: (id: string) => void }) {
+function Details({ data, editSource }: { data: Ready; editSource?: (id: string) => void }) {
   const [selected, setSelected] = useState<InputSourceKind | null>(null)
   const [openEntry, setOpenEntry] = useState<string | null>(null)
   const [inspectionOpen, setInspectionOpen] = useState(false)
@@ -43,7 +43,7 @@ function Details({ data, editSource }: { data: Ready; editSource: (id: string) =
       <div className="input-source-meta">
         <p><strong>请求位置</strong>{source.position}</p>
         {source.activation && <p>{source.activation}</p>}
-        {source.kind !== 'tools' && source.kind !== 'draft' && <button type="button" className="text-button input-source-edit" aria-haspopup="dialog" onClick={() => editSource(source.id)}>
+        {editSource && source.kind !== 'tools' && source.kind !== 'draft' && <button type="button" className="text-button input-source-edit" aria-haspopup="dialog" onClick={() => editSource(source.id)}>
           <Pencil size={12} aria-hidden="true" />编辑
         </button>}
       </div>
@@ -104,7 +104,10 @@ function Details({ data, editSource }: { data: Ready; editSource: (id: string) =
   </>
 }
 
-export function ContextPreviewDialog({ query, revision, tokenRevision, onClose, editSource }: { query: ChatInputPreviewQuery; revision: number; tokenRevision: number; onClose: () => void; editSource: (id: string) => void }) {
+export function ContextPreviewDialog({ scene, query: intent, revision, tokenRevision, onClose, editSource }: { scene?:SceneSession; query: ChatInputPreviewQuery; revision: number; tokenRevision: number; onClose: () => void; editSource: (id: string) => void }) {
+  const [speaker,setSpeaker]=useState(scene?.nextSpeakerId)
+  const selectable=scene && (intent.type==='send' || intent.type==='generate')
+  const query=useMemo(()=>selectable ? {...intent,speakerId:speaker} : intent,[intent,selectable,speaker])
   const [result, setResult] = useState<{ query: ChatInputPreviewQuery; revision: number; data: ChatInputPreview } | null>(null)
   useEffect(() => {
     let current = true
@@ -116,6 +119,7 @@ export function ContextPreviewDialog({ query, revision, tokenRevision, onClose, 
   return <Dialog title="上下文预览" className="input-preview-dialog" closeOnBackdrop closeLabel="关闭上下文预览" onClose={onClose} footer={<div className="input-preview-footer">
     <p className="hint">发送前估算，不是接口用量。不含输出和后续工具调用。</p><Button type="button" variant="secondary" onClick={onClose}>关闭</Button>
   </div>}>
-    {!data ? <p className="hint" role="status">正在估算本次请求的输入…</p> : data.ok ? <Details data={data} editSource={editSource} /> : <p className="error-box" role="alert"><strong>估算不可用。</strong>{data.error}</p>}
+    {selectable && <label className="mb-3 block">发言视角<select value={speaker} onChange={e=>setSpeaker(e.target.value)}>{scene.memberIds.map(id=><option key={id} value={id}>{scene.names[id]}</option>)}</select></label>}
+    {!data ? <p className="hint" role="status">正在估算本次请求的输入…</p> : data.ok ? <Details data={data} editSource={speaker===scene?.nextSpeakerId ? editSource : undefined} /> : <p className="error-box" role="alert"><strong>估算不可用。</strong>{data.error}</p>}
   </Dialog>
 }

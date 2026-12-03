@@ -1,3 +1,4 @@
+import { SceneStore } from './scenes'
 import type Database from 'better-sqlite3'
 import type { Entity, UnavailableEntity, RequestSnapshot, RequestSource, RunOperation, RunRecord, RunSummary, RunPage, Session, SessionSummary } from '../contracts/chat'
 import { normalizeSessionSettings, type SessionSettings } from '../contracts/configuration'
@@ -10,20 +11,21 @@ function decodeSettings(json: string): SessionSettings {
   return normalizeSessionSettings(settings)
 }
 
-interface SessionRow { id: string; entity_id: string; title: string; version: number; settings_json: string; context_json: string; messages_json: string }
+interface SessionRow { scene_id: string; situation: string; members_json:string|null; id: string; entity_id: string; title: string; version: number; settings_json: string; context_json: string; messages_json: string }
 const decodeSession = (row: SessionRow): Session => ({
   id: row.id, entityId: row.entity_id, title: row.title, version: row.version,
   settings: decodeSettings(row.settings_json), context: JSON.parse(row.context_json), messages: JSON.parse(row.messages_json),
 })
 
-const summaryColumns = `id, session_id AS sessionId, status, trigger, result_json AS resultJson, retried_run_id AS retriedRunId,
+const summaryColumns = `speaker_id AS speakerId, id, session_id AS sessionId, status, trigger, result_json AS resultJson, retried_run_id AS retriedRunId,
   text, error, created_at AS createdAt, reply_id AS replyId, output_message_id AS outputMessageId, after_message_id AS afterMessageId`
 const runSummaries = `SELECT ${summaryColumns} FROM chat_runs WHERE session_id = ?`
 type SummaryRow = Omit<RunSummary, 'result'> & { resultJson: string }
 function decodeSummary({ resultJson, ...row }: SummaryRow): RunSummary { return { ...row, result: JSON.parse(resultJson) } }
 
 export class ChatStore {
-  constructor(readonly db: Database.Database, readonly configs: ConfigFiles) {}
+  readonly scenes: SceneStore
+  constructor(readonly db: Database.Database, readonly configs: ConfigFiles) { this.scenes = new SceneStore(db) }
   transaction<T>(action: () => T): T {
     const outer = !this.db.inTransaction
     if (outer) this.configs.flush()
@@ -44,6 +46,9 @@ export class ChatStore {
   }
   pinnedEntityIds(): string[] { return (this.db.prepare('SELECT id FROM entity_refs WHERE pinned_at IS NOT NULL ORDER BY pinned_at DESC, rowid').all() as { id: string }[]).map(({ id }) => id) }
   entity(id: string): Entity { return this.configs.entity(id) }
+  historicalEntity(id: string): Entity | undefined {
+    return this.db.prepare('SELECT 1 FROM entity_refs WHERE id=?').get(id) ? this.entity(id) : undefined
+  }
   insertEntity(entity: Entity): void {
     this.transaction(() => { this.db.prepare('INSERT INTO entity_refs (id) VALUES (?)').run(entity.id); this.configs.saveEntity(entity) })
   }
@@ -67,22 +72,48 @@ export class ChatStore {
     if (this.entity(entity.id).revision !== entity.revision) throw new Error('实体已被修改，请重新加载后编辑')
     this.configs.saveEntity({ ...entity, revision: entity.revision + 1 })
   }
-  deleteEntity(id: string): void { this.transaction(() => { this.db.prepare('DELETE FROM entity_refs WHERE id = ?').run(id); this.configs.deleteEntity(id) }) }
+  deleteEntity(id: string): void { this.transaction(() => { this.db.prepare('DELETE FROM entity_refs WHERE id = ?').run(id); this.db.prepare("DELETE FROM scenes WHERE id=? AND kind='direct'").run(id); this.configs.deleteEntity(id) }) }
   sessions(): SessionSummary[] {
-    return this.db.prepare("SELECT id, entity_id AS entityId, title, version, json_extract(settings_json, '$.modelProfileId') AS modelProfileId FROM sessions ORDER BY rowid").all() as SessionSummary[]
+    const rows = this.db.prepare(`SELECT id, scene_id AS sceneId, entity_id AS entityId, coalesce(members_json,json_array(entity_id)) AS members,
+      CASE WHEN members_json IS NULL THEN json_array(entity_id) ELSE (SELECT json_group_array(c.entity_id) FROM member_contexts c WHERE c.session_id=sessions.id) END AS owners,
+      title, version, json_extract(settings_json, '$.modelProfileId') AS modelProfileId FROM sessions ORDER BY rowid`).all() as (Omit<SessionSummary, 'memberIds' | 'contextOwnerIds'> & { members: string; owners: string })[]
+    return rows.map(({ members, owners, ...row }) => ({ ...row, memberIds: JSON.parse(members), contextOwnerIds: JSON.parse(owners) }))
   }
-  session(id: string): Session {
+  session(id: string, speakerId?:string): Session {
     const row = this.db.prepare('SELECT * FROM sessions WHERE id = ?').get(id) as SessionRow | undefined
     if (!row) throw new Error('会话不存在')
-    return decodeSession(row)
+    const session = decodeSession(row)
+    if (row.members_json) {
+      const group = this.scenes.group(row.scene_id)
+      const memberIds: string[] = JSON.parse(row.members_json)
+      const names = Object.fromEntries(memberIds.map(id => [id,this.configs.readEntity(id).name]))
+      session.scene = {id:group.id,name:group.name,background:group.background,situation:row.situation,memberIds,nextSpeakerId:row.entity_id,names}
+      session.entityId = speakerId ?? row.entity_id
+      const context = this.scenes.context(id,session.entityId)
+      if (!context) throw new Error('此成员没有参与过本场会话')
+      const { systemOrder, speech, ...member } = context
+      const entries = [...member.entries, ...session.context.entries]
+      if (systemOrder) {
+        const rank = new Map(systemOrder.map((entryId, index) => [entryId, index]))
+        entries.sort((a, b) => (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity))
+      }
+      session.context = { ...member, entries }
+      if (speech) session.settings.speech = speech
+    } else if (speakerId && speakerId !== row.entity_id) throw new Error('发言者不属于本场会话')
+    return session
   }
-  nextSessionTitle(entityId: string): string {
-    const { count } = this.db.prepare('SELECT COUNT(*) AS count FROM sessions WHERE entity_id = ?').get(entityId) as { count: number }
+  forMessage(session: Session, messageId: string): Session {
+    const authorId = session.messages.find(message => message.id === messageId)?.speaker?.id
+    return session.scene && authorId && authorId !== session.entityId ? this.session(session.id, authorId) : session
+  }
+  nextSessionTitle(sceneId: string): string {
+    const { count } = this.db.prepare('SELECT COUNT(*) AS count FROM sessions WHERE scene_id = ?').get(sceneId) as { count: number }
     return `对话 ${count + 1}`
   }
   insertSession(session: Session, needsTitle: boolean): void {
-    this.db.prepare('INSERT INTO sessions (id, entity_id, title, version, settings_json, context_json, messages_json, needs_title) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(session.id, session.entityId, session.title, session.version, JSON.stringify(session.settings), JSON.stringify(session.context), JSON.stringify(session.messages), Number(needsTitle))
+    this.scenes.direct(session.entityId)
+    this.db.prepare('INSERT INTO sessions (id, entity_id, title, version, settings_json, context_json, messages_json, needs_title,scene_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?,?)')
+      .run(session.id, session.entityId, session.title, session.version, JSON.stringify(session.settings), JSON.stringify(session.context), JSON.stringify(session.messages), Number(needsTitle),session.entityId)
   }
   claimAutomaticTitle(id: string): boolean {
     return this.db.prepare('UPDATE sessions SET needs_title = 0 WHERE id = ? AND needs_title = 1').run(id).changes === 1
@@ -92,14 +123,19 @@ export class ChatStore {
     if (result.changes !== 1) throw new Error('会话不存在')
   }
   saveSession(session: Session): void {
-    const result = this.db.prepare('UPDATE sessions SET version = version + 1, settings_json = ?, context_json = ?, messages_json = ? WHERE id = ? AND version = ?')
-      .run(JSON.stringify(session.settings), JSON.stringify(session.context), JSON.stringify(session.messages), session.id, session.version)
-    if (result.changes !== 1) throw new Error('会话已被修改，请重新加载后编辑')
+    this.db.transaction(() => {
+      if (session.scene) this.scenes.saveContext(session.id, session.entityId, session.context, session.settings.speech)
+      const settings = session.scene ? { ...session.settings, speech: undefined } : session.settings
+      const context = session.scene ? { entries: session.context.entries.filter(e => e.source.kind === 'message') } : session.context
+      const result = this.db.prepare('UPDATE sessions SET version = version + 1, settings_json = ?, context_json = ?, messages_json = ? WHERE id = ? AND version = ?')
+        .run(JSON.stringify(settings), JSON.stringify(context), JSON.stringify(session.messages), session.id, session.version)
+      if (result.changes !== 1) throw new Error('会话已被修改，请重新加载后编辑')
+    })()
   }
   deleteSession(id: string): void { this.db.prepare('DELETE FROM sessions WHERE id = ?').run(id) }
-  beginRun(id: string, sessionId: string, operation: RunOperation, input: unknown, replyId: string, afterMessageId: string | null): void {
-    this.db.prepare("INSERT INTO chat_runs (id, session_id, status, trigger, result_json, retried_run_id, input_json, created_at, reply_id, after_message_id) VALUES (?, ?, 'running', ?, ?, ?, ?, ?, ?, ?)")
-      .run(id, sessionId, operation.trigger, JSON.stringify(operation.result), operation.retriedRunId, JSON.stringify(input, null, 2), new Date().toISOString(), replyId, afterMessageId)
+  beginRun(id: string, sessionId: string, operation: RunOperation, input: unknown, replyId: string, afterMessageId: string | null, speakerId:string): void {
+    this.db.prepare("INSERT INTO chat_runs (id, session_id, status, trigger, result_json, retried_run_id, input_json, created_at, reply_id, after_message_id,speaker_id) VALUES (?, ?, 'running', ?, ?, ?, ?, ?, ?, ?,?)")
+      .run(id, sessionId, operation.trigger, JSON.stringify(operation.result), operation.retriedRunId, JSON.stringify(input, null, 2), new Date().toISOString(), replyId, afterMessageId,speakerId)
   }
   snapshot(runId: string, sequence: number, payloadJson: string, sources: RequestSource[]): void {
     this.db.prepare('INSERT INTO request_snapshots (run_id, sequence, payload_json, sources_json) VALUES (?, ?, ?, ?)').run(runId, sequence, payloadJson, JSON.stringify(sources))

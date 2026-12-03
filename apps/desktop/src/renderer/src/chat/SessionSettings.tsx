@@ -8,6 +8,7 @@ import { speechConnection, activeSpeech, speechModuleConfig } from '@chatsupi/co
 import { Button } from '../components/ui/button'
 import { useConfirm } from '../components/ui/confirm-dialog'
 import { Dialog } from '../components/ui/dialog'
+import { SceneMembers } from './SceneMembers'
 import { ModelOptions } from './ModelOptions'
 import { ReplyDisplayField } from './ReplyDisplayField'
 import { enabledWorldBookBinding, useWorldBookSelection, WorldBookSelectionFields } from './SessionWorldBooks'
@@ -17,9 +18,13 @@ import './settings-polish.css'
 
 type ManageTarget = { page: SettingsPage; showModelConnection?: boolean; initialConnectionId?: string }
 
-export function SessionSettings({ state, save, close }: { state: SessionChatState; save: (command: ChatCommand) => Promise<void>; close: () => void }) {
+export function SessionSettings({ state, save, close, openMembers }: { openMembers?: boolean; state: SessionChatState; save: (command: ChatCommand) => Promise<void>; close: () => void }) {
   const session = state.session
   const entity = state.currentEntity
+  const [initialScene] = useState(session.scene)
+  const [memberIds, setMemberIds] = useState(initialScene?.memberIds ?? [])
+  const [situation, setSituation] = useState(initialScene?.situation ?? '')
+  const sceneChanged = !!initialScene && (JSON.stringify(memberIds) !== JSON.stringify(initialScene.memberIds) || situation !== initialScene.situation)
   const [draft, setSettings] = useState(structuredClone(session.settings)), [busy, setBusy] = useState(false), [picking, setPicking] = useState(false), [error, setError] = useState('')
   const settings = state.global.models.some((model) => model.id === draft.modelProfileId) ? draft : { ...draft, modelProfileId: session.settings.modelProfileId }
   const [manage, setManage] = useState<ManageTarget | null>(null)
@@ -38,7 +43,7 @@ export function SessionSettings({ state, save, close }: { state: SessionChatStat
   const selectedConnection = selectedModel ? state.global.connections.find((item) => item.id === selectedModel.connectionId) : undefined
   const missingCredential = !!selectedConnection && selectedConnection.authMode !== 'none' && !state.connectionCredentials[selectedConnection.id]
   const selectedPersona = settings.userPersonaId ? state.global.personas.find((item) => item.id === settings.userPersonaId) : undefined
-  const usesWorkspace = !!entity?.instances.some((instance) => state.modules.some((module) => module.moduleId === instance.moduleId && module.usesWorkspaceDirectory))
+  const usesWorkspace = (session.scene ? state.entities.filter(member => session.scene!.memberIds.includes(member.id)) : [entity]).some(member => member.instances.some(instance => state.modules.some(module => module.moduleId === instance.moduleId && module.usesWorkspaceDirectory)))
   const directoryChanged = (settings.workspaceDirectory ?? null) !== (session.settings.workspaceDirectory ?? null)
   const capability = state.modelThinking[settings.modelProfileId]
   const thinkingMode = capability?.mode ?? 'levels'
@@ -62,7 +67,7 @@ export function SessionSettings({ state, save, close }: { state: SessionChatStat
   }
   const cancel = async () => {
     if (busy || picking || bookSelection.busy) return
-    if ((!dirty && !bookSelection.dirty) || await ask({
+    if ((!dirty && !sceneChanged && !bookSelection.dirty) || await ask({
       title: '放弃未保存的修改？',
       description: '会话设置尚有未保存的修改，关闭后将不会保留。',
       cancelLabel: '继续编辑',
@@ -72,7 +77,14 @@ export function SessionSettings({ state, save, close }: { state: SessionChatStat
   const submit = async () => {
     setBusy(true); setError('')
     const onlyDisplay = displayChanged && JSON.stringify({ ...settings, replyDisplayMode: undefined }) === JSON.stringify({ ...session.settings, replyDisplayMode: undefined })
-    try { await save(onlyDisplay ? { type: 'session.display', sessionId: session.id, version: session.version, mode: settings.replyDisplayMode ?? null } : { type: 'session.settings', sessionId: session.id, version: session.version, settings }); close() } catch (cause) { setError(cause instanceof Error ? cause.message : '保存失败') } finally { setBusy(false) }
+    const target = { sessionId: session.id, version: session.version }
+    try {
+      if (sceneChanged && (JSON.stringify(initialScene.memberIds) !== JSON.stringify(session.scene?.memberIds) || initialScene.situation !== session.scene?.situation)) throw new Error('本场成员或情况已更新，请重新打开会话设置。')
+      if (sceneChanged && !dirty) await save({ type: 'session.members', ...target, memberIds, situation })
+      else if (onlyDisplay && !sceneChanged) await save({ type: 'session.display', ...target, mode: settings.replyDisplayMode ?? null })
+      else await save({ type: 'session.settings', ...target, settings, ...(sceneChanged ? { scene: { memberIds, situation } } : {}) })
+      close()
+    } catch (cause) { setError(cause instanceof Error ? cause.message : '保存失败') } finally { setBusy(false) }
   }
   if (manage) return <GlobalSettings state={state} save={save} initialPage={manage.page} showModelConnection={manage.showModelConnection} initialConnectionId={manage.initialConnectionId} close={() => setManage(null)} />
   return <><Dialog title="会话设置" onClose={() => void cancel()} className="session-settings-dialog"
@@ -80,10 +92,20 @@ export function SessionSettings({ state, save, close }: { state: SessionChatStat
       {error && <p role="alert" className="error-box">{error}</p>}
       <div className="app-dialog-actions">
         <Button type="button" variant="secondary" disabled={busy || picking || bookSelection.busy} onClick={() => void cancel()}>取消</Button>
-        <Button type="button" disabled={busy || picking || (active && !displayChanged) || bookSelection.dirty || bookSelection.busy} onClick={() => void submit()}>{busy ? '正在保存…' : '保存会话设置'}</Button>
+        <Button type="button" disabled={busy || picking || (active && (!displayChanged || sceneChanged)) || (!!session.scene && !memberIds.length) || bookSelection.dirty || bookSelection.busy} onClick={() => void submit()}>{busy ? '正在保存…' : '保存会话设置'}</Button>
       </div>
     </>}>
     <p className="settings-description mb-5">仅作用于“{session.title}”。已有上下文覆盖仍优先生效，不因切换选择而清空。</p>
+    {session.scene && <details className="settings-disclosure scene-session-section" open={openMembers || undefined}>
+      <summary>本场成员与情况<span className="hint ml-auto">{memberIds.length} 位成员</span></summary>
+      <fieldset className="grid gap-4 py-3" disabled={busy || active || picking || bookSelection.busy}>
+        <SettingsSection title="成员与发言顺序"><SceneMembers entities={state.entities} ids={memberIds} change={setMemberIds} />
+          {memberIds.some(id => !initialScene?.memberIds.includes(id)) && <p className="hint">新成员能看到本会话中参与上下文的公共发言。</p>}
+        </SettingsSection>
+        <div><label>本场情况<textarea rows={3} value={situation} onChange={event => setSituation(event.target.value)} placeholder="例如：今晚在渡口核实水位。" aria-describedby="scene-situation-help" /></label>
+          <p id="scene-situation-help" className="hint mt-1">只用于这段对话，所有在场成员都能看到。</p></div>
+      </fieldset>
+    </details>}
     {worldBooks && <fieldset disabled={busy || picking || bookSelection.busy} className="settings-section" aria-label="会话世界书">
       <div className="settings-section-heading"><h3>世界书</h3><button type="button" className="text-button settings-manage-link" onClick={() => setManage({ page: `module:${worldBooks.moduleId}` })}>管理世界书库<ArrowUpRight size={13} aria-hidden="true" /></button></div>
       <WorldBookSelectionFields binding={worldBooks} books={state.global.worldBooks ?? []} selection={bookSelection} />

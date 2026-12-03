@@ -88,8 +88,10 @@ export async function storageUsage(paths: StoragePaths, db: Database.Database, c
   // octet_length 读取 SQLite 字段字节数，不把聊天正文或工具结果加载进主进程。
   let payload = 0
   function dbItem(id: UsageCategory, label: string, bytes: number) { payload += bytes; add(id, label, bytes, 'data', { estimated: true }) }
-  for (const row of db.prepare(`SELECT entity_id, title, octet_length(title) + octet_length(messages_json) + octet_length(context_json) + octet_length(settings_json) AS bytes FROM sessions`).all() as { entity_id: string; title: string; bytes: number }[]) {
-    dbItem('sessions', `${names.get(row.entity_id)} · ${row.title}`, row.bytes)
+  for (const row of db.prepare(`SELECT s.title, g.name, g.members_json, octet_length(s.title) + octet_length(messages_json) + octet_length(s.context_json) + octet_length(settings_json)
+      + coalesce((SELECT sum(octet_length(c.context_json)) FROM member_contexts c WHERE c.session_id=s.id),0) AS bytes FROM sessions s JOIN scenes g ON s.scene_id=g.id`).all() as { name:string; members_json:string; title: string; bytes: number }[]) {
+    const label = row.name || (JSON.parse(row.members_json) as string[]).map(id => names.get(id)).join('、')
+    dbItem('sessions', `${label} · ${row.title}`, row.bytes)
   }
   for (const [id, label, sql] of [
     ['records', '插画记录', 'SELECT sum(octet_length(json)) FROM illustrations'],

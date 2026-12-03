@@ -92,7 +92,10 @@ export class SpeechService {
   }
 
   async afterReply(sessionId: string, runId: string): Promise<void> {
-    const session = this.chat.session(sessionId), mode = session.settings.speech
+    const selected = this.chat.session(sessionId)
+    const reply = selected.messages.find(m => m.runId === runId && speechMessage(m))
+    if (!reply) return
+    const session = this.chat.forMessage(selected,reply.id), mode = session.settings.speech
     if (!mode) return
     const global = this.chat.configs.global()
     const connection = speechConnection(global.speechService)
@@ -129,6 +132,9 @@ export class SpeechService {
   }
 
   discard(sessionId: string, messageId?: string): void {
+    if (messageId === undefined) {
+      for (const direction of this.manualDirections.values()) if (direction.sessionId === sessionId) direction.controller.abort()
+    }
     for (const { sessionId: ownerId, job } of this.jobs.values()) {
       if (ownerId === sessionId && (messageId === undefined || messageId === job.messageId)) this.cancel(sessionId, job.id)
     }
@@ -147,7 +153,7 @@ export class SpeechService {
   }
 
   private checkedTarget(target: SpeechTarget): Target {
-    const session = this.chat.session(target.sessionId), entity = this.chat.entity(session.entityId)
+    const session = this.chat.forMessage(this.chat.session(target.sessionId),target.messageId), entity = this.chat.entity(session.entityId)
     const message = session.messages.find(({ id }) => target.messageId === id)
     if (session.version !== target.version || entity.revision !== target.entityRevision || this.chat.configs.global().revision !== target.globalRevision) {
       throw new Error('消息或语音设置已变化，请重新打开语音面板。')
@@ -280,7 +286,7 @@ export class SpeechService {
   }
 
   private shouldPlay(sessionId: string, job: SpeechJob, sourceText: string, config: SpeechConnection): boolean {
-    const session = this.chat.session(sessionId), mode = session.settings.speech
+    const session = this.chat.forMessage(this.chat.session(sessionId),job.messageId), mode = session.settings.speech
     const selected = speechConnection(this.chat.configs.global().speechService)
     if (mode?.mode !== 'play' || mode.baseUrl !== config.baseUrl || (mode.provider ?? 'local') !== config.provider || selected?.baseUrl !== config.baseUrl || selected.provider !== config.provider) return false
     if (activeSpeech(this.chat.entity(session.entityId), session)?.instanceId !== mode.instanceId) return false
