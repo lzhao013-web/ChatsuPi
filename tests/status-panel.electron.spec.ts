@@ -54,6 +54,13 @@ async function chooseStyle(name: string) {
   await expect(settings).not.toBeVisible()
 }
 
+async function openInitialStatus(name: string) {
+  await page.getByRole('button', { name: '上下文', exact: true }).click()
+  await page.getByText('模块参与', { exact: true }).click()
+  await page.getByText(`初始状态 · ${name}`, { exact: true }).click()
+  return page.getByRole('complementary', { name: '会话上下文' })
+}
+
 async function launch() {
   const env: Record<string, string> = { ...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined)), CHATSUPI_USER_DATA: profile, CHATSUPI_TEST_BACKGROUND: '1' }
   delete env.ELECTRON_RUN_AS_NODE
@@ -116,6 +123,33 @@ test.afterEach(async () => {
   release?.(); await app?.close(); server.closeAllConnections()
   await new Promise<void>((done) => server.close(() => done()))
   await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+})
+
+test('初始状态留在上下文，第一轮使用手动设定并将状态附在回复下', async () => {
+  const chat = page.getByRole('region', { name: '当前会话' })
+  await expect(chat.getByText('OPENING_NOT_FOR_DESIGN', { exact: true })).toBeVisible()
+  await expect(chat.getByRole('tab', { name: /状态栏 ·/u })).toHaveCount(0)
+  const opening = (await load()).session!.messages[0]
+  await command({ type: 'message.delete', ...await target(), messageId: opening.id })
+  await page.reload(); await openSession(page, '面板会话')
+  await expect(chat.getByRole('heading', { name: '开始这一段对话' })).toBeVisible()
+  await expect(chat.getByRole('tab', { name: /状态栏 ·/u })).toHaveCount(0)
+  await captureWindow(app, test.info().outputPath('initial-chat.png'))
+  const context = await openInitialStatus('港口面板')
+  await expect(context.getByRole('meter', { name: '体力' })).toHaveAttribute('aria-valuenow', '72')
+  await context.getByRole('button', { name: '编辑当前状态' }).click()
+  await context.getByRole('spinbutton', { name: '体力', exact: true }).fill('65')
+  await context.getByRole('button', { name: '保存状态' }).click()
+  await expect(context.getByRole('meter', { name: '体力' })).toHaveAttribute('aria-valuenow', '65')
+  await captureWindow(app, test.info().outputPath('initial-context.png'))
+  await context.getByRole('button', { name: '关闭上下文' }).click()
+  changes = [{ field: 'hp', delta: -5 }]
+  await chat.getByRole('textbox', { name: '输入消息' }).fill('跑到码头，消耗 5 点体力。')
+  await chat.getByRole('button', { name: '发送', exact: true }).click()
+  await settle()
+  const response = chat.getByTestId('chat-message').filter({ hasText: reply })
+  await expect(response.getByRole('meter', { name: '体力' })).toHaveAttribute('aria-valuenow', '60')
+  expect(requests[0].messages[0].content).toContain('"value":65')
 })
 
 test('独立结算，重新生成不重复扣数，版本与手动更正随重启保留', async () => {
@@ -393,6 +427,7 @@ test('库里从零生成和迭代，只在主动选择时发送已保存角色�
   expect(inherited.statusPanel?.name).toBe('馆长的批注')
   await openSession(page, '面板会话')
   await chooseStyle('馆长的批注')
+  await openInitialStatus('馆长的批注')
   await expect(page.frameLocator('iframe[title="馆长的批注"]').getByRole('button', { name: /馆长的批注$/u })).toHaveCSS('letter-spacing', '3px')
   expect((await load()).statusPanel?.design.fields).toEqual(sample.fields)
 })
@@ -444,7 +479,9 @@ test('导入和另存样式可在实体选择，会话沿用且同组不改状�
   const other = (await load()).statusPanel!
   expect(other.groupId).not.toBe(baseline.groupId)
   expect(other.values.hp).toBe(72)
-  await expect(page.frameLocator('iframe[title="文件导入"]').locator('[data-field="hp"]')).toHaveCSS('padding', '8px')
+  const context = await openInitialStatus('文件导入')
+  await expect(context.frameLocator('iframe[title="文件导入"]').locator('[data-field="hp"]')).toHaveCSS('padding', '8px')
+  await context.getByRole('button', { name: '关闭上下文' }).click()
   const entry = (await load()).session!.context.entries.find((item) => item.source.kind === 'module' && item.source.instanceId === baseline.instanceId)!
   await command({ type: 'entry.save', ...await target(), entryId: entry.id, enabled: true, override: 'STATUS_OVERRIDE', mode: { kind: 'system' } })
   expect(JSON.stringify(await preview())).toContain('STATUS_OVERRIDE')

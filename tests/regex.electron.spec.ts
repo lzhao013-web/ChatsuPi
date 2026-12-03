@@ -84,6 +84,7 @@ test('已有会话纳入新装配的正则模块，无需选择注入位置', as
   await command({ type: 'entity.save', ...entity, confirmedRemovedIds: [], confirmedSessionIds: [] })
   await page.reload(); await openSession(page, '正则会话')
   await page.getByRole('button', { name: '上下文', exact: true }).click()
+  await page.getByText('模块参与', { exact: true }).click()
   const row = page.getByTestId('session-instance').filter({ hasText: '后来添加的正则' })
   await row.getByRole('button', { name: '未纳入 · 纳入当前会话' }).click()
   await expect(row.getByRole('combobox')).toBeVisible()

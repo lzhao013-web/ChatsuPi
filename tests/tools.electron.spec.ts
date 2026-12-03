@@ -164,7 +164,9 @@ test('记忆本：拒绝歧义目标，唯一目标自动路由，不允许覆�
 test('记忆本：侧栏直接编辑、明文来源、重启和移除重装', async () => {
   const { a, b, shared, seed, entityId } = await memoryPair()
   await page.reload(); await openSession(page, '工具验收会话'); await page.getByRole('button', { name: '上下文', exact: true }).click()
-  const card = page.getByRole('region', { name: '记忆本', exact: true }).locator('.context-card').filter({ hasText: '当前实体跨会话共享' })
+  const books = page.getByRole('region', { name: '记忆本', exact: true })
+  await books.locator('summary').first().click()
+  const card = books.locator('.context-card').filter({ hasText: '当前实体跨会话共享' })
   await card.getByRole('button', { name: '查看与编辑条目' }).click()
   const editor = page.getByRole('dialog', { name: '同名记忆本' }); await expect(editor.getByLabel('条目标识')).toBeDisabled()
   const saveEntry = editor.getByRole('button', { name: '保存条目', exact: true })
@@ -1445,6 +1447,7 @@ test('工具与授权弹窗支持明细展示、单条撤销、待授权直审�
   const rerun = await edit(id, { type: 'generate' })
   if (rerun.kind !== 'run') throw new Error('没有运行')
   await waiting(id)
+  await expect(contextTools().getByText('待授权', { exact: true })).toBeVisible()
   await contextTools().click()
   const approvalDialog = page.getByRole('dialog', { name: '会话工具与记录', exact: true })
   const pendingSection = approvalDialog.getByRole('region', { name: '等待授权的工具请求', exact: true })

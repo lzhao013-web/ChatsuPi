@@ -730,7 +730,6 @@ export function Workspace() {
               </article>
               </Fragment>
             })}
-            {statusPanel && !statusPanel.current && <StatusReply key={`${session.id}:${statusPanel.instanceId}:${statusPanel.groupId}`} panel={statusPanel} session={session} send={send} locked={busy || !!active} currentView={currentStatusView} />}
             {latestRun?.replyId === null && outcome([latestRun])}
           </div>
           </div>

@@ -581,11 +581,13 @@ test('RP 界面创建、实体表单、名称覆盖、模板预览与独立恢�
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(page.getByTestId('chat-message')).toContainText('林抬起头：“阿遥，你来了。”')
   await page.getByRole('button', { name: '上下文', exact: true }).click()
+  await page.getByText('名称绑定', { exact: true }).click()
   await page.getByRole('button', { name: '覆盖 {{user}} 名称', exact: true }).click()
   await page.getByLabel('使用会话名称覆盖').check(); await page.getByLabel('会话名称', { exact: true }).fill('阿星')
   await expect(page.getByRole('button', { name: '生成回复', exact: true })).toBeDisabled()
   await page.getByRole('button', { name: '保存名称绑定' }).click(); await expect(page.getByRole('dialog')).toHaveCount(0)
   const instructions = page.getByTestId('context-entry').filter({ hasText: '表达规则 · 正文' })
+  await instructions.locator('.context-entry-heading').click()
   await instructions.getByRole('button', { name: '编辑贡献', exact: true }).click()
   await page.getByLabel('覆盖正文（允许保存为空字符串）').check()
   await page.getByRole('textbox', { name: '贡献正文', exact: true }).fill('{{char}} 对 {{user}} 简短回答。')
@@ -732,7 +734,8 @@ test('自定义模板界面提示缺失变量，用户关闭模板后保留原�
   await expect(page.getByTestId('template-error')).toContainText('自定义宏 {{unknown}} 尚未填写')
   await page.getByRole('button', { name: '保存自定义条目' }).click(); await expect(page.getByRole('dialog')).toHaveCount(0)
   const entry = page.getByTestId('context-entry').filter({ hasText: '模板资料' })
-  await expect(entry).toContainText('自定义宏 {{unknown}} 尚未填写')
+  await expect(entry.locator('.context-entry-heading').getByText(/自定义宏 \{\{unknown\}\} 尚未填写/)).toBeVisible()
+  await entry.locator('.context-entry-heading').click()
   await entry.getByRole('button', { name: '编辑自定义条目' }).click()
   await expect(page.getByRole('textbox', { name: '自定义正文' })).toHaveValue('{{unknown}}')
   await page.getByLabel('启用宏模板').uncheck(); await page.getByRole('button', { name: '保存自定义条目' }).click()
@@ -750,6 +753,12 @@ test('上下文侧栏吸顶、分别恢复条、编辑对照、快捷变量插�
 
   const panel = page.getByRole('complementary', { name: '会话上下文', exact: true })
   const instructions = panel.getByTestId('context-entry').filter({ hasText: '表达规则 · 正文' })
+
+  await expect(instructions.locator('.context-excerpt')).toBeHidden()
+  await expect(panel.getByRole('region', { name: '模块参与' }).getByRole('combobox')).toHaveCount(0)
+  await captureWindow(app, test.info().outputPath('context-overview.png'))
+  await instructions.locator('.context-entry-heading').press('Enter')
+  await expect(instructions.locator('.context-excerpt')).toBeVisible()
 
   // 1. EntryEditor：一键「启用覆盖并编辑」、默认正文对照、快捷插入 {{char}} / {{user}} 芯片、回溯深度空值即时校验
   await instructions.getByRole('button', { name: '编辑贡献', exact: true }).click()
@@ -775,6 +784,9 @@ test('上下文侧栏吸顶、分别恢复条、编辑对照、快捷变量插�
   await expect(entryDialog).toHaveCount(0)
 
   // 2. 侧栏分别恢复条与简洁位置摘要、顶栏吸顶
+  const summary = instructions.locator('.context-entry-heading')
+  await expect(summary).toContainText('本会话已改')
+  await summary.click()
   await expect(instructions).toContainText('相对深度 1 · user 文本注入')
   const resetGroup = instructions.getByRole('group', { name: '恢复表达规则 · 正文的默认项', exact: true })
   await expect(resetGroup.getByRole('button', { name: '恢复正文默认', exact: true })).toBeVisible()
@@ -782,6 +794,7 @@ test('上下文侧栏吸顶、分别恢复条、编辑对照、快捷变量插�
   await captureWindow(app, test.info().outputPath('context-panel-polished.png'))
 
   // 3. VariableEditor：不暴露裸 UUID，支持一键启用覆盖
+  await panel.getByText('名称绑定', { exact: true }).click()
   await panel.getByRole('button', { name: '覆盖 {{user}} 名称', exact: true }).click()
   const varDialog = page.getByRole('dialog', { name: '名称绑定 · {{user}}', exact: true })
   await expect(varDialog).not.toContainText(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i)
