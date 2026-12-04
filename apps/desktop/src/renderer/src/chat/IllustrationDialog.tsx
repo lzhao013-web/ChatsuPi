@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { ChatState, Entity, ModuleInstance, Session } from '@chatsupi/core/chat-contracts'
 import { drawingLimits, referenceRange, illustrationConfig, imageRatio, imageSources, imageServices, promptText, selectedPreset, sceneDraftRecentCount, sceneDraftHasText, sceneDraftSystemPrompt, type ImageLibrary, type ImageTarget, type Illustration, type SceneDraft, type SceneDraftSources } from '@chatsupi/core/illustration'
 import { Dialog } from '../components/ui/dialog'
+import { useConfirm } from '../components/ui/confirm-dialog'
 import { Button } from '../components/ui/button'
 import { AssetImage } from './Appearance'
 import { ModelOptions } from './ModelOptions'
@@ -52,6 +53,12 @@ export function IllustrationDialog({ state, entity, instance, messageId, close, 
     if (!indices.length) setSendReferenceImages(false)
   }
   const [busy, setBusy] = useState(''), [error, setError] = useState('')
+  const { discard, confirmDialog } = useConfirm()
+  const dirty = ratio !== preset?.ratio || permanent !== config.permanent || extras.some((text, index) => text !== config.extras[index])
+    || !!(hint || scene || negative || chosen.length || draftModelOverride || earlierIds.length || material || references.length)
+  const cancel = async () => {
+    if (!busy && (!dirty || await discard('关闭后不会保留本次绘图的描述、参数或参考图选择。'))) close()
+  }
   const draft: SceneDraft | null = draftSources && {
     target: draftSources.target,
     context: [...draftSources.earlier.filter(({ id }) => earlierIds.includes(id)).map(({ role, content }) => ({ role, content })), ...draftSources.recent],
@@ -72,7 +79,7 @@ export function IllustrationDialog({ state, entity, instance, messageId, close, 
       if (!onlyDraft) { setBusy('正在绘图…'); await window.drawing.draw(target, { ratio, prompt: promptText(permanent, chosen.map(i => extras[i]), [text, hint].filter(Boolean).join('\n')), references: references.map(({ id }) => id), negative }); await refresh(); close() }
     } catch (cause) { setError((cause as Error).message) } finally { setBusy('') }
   }
-  return <Dialog title="画一张" onClose={() => { if (!busy) close() }} footer={<>{error && <p role="alert" className="error-box">{error}</p>}<div className="app-dialog-actions">{busy ? <><span role="status">{busy}</span><Button variant="secondary" onClick={() => void window.drawing.cancel(target.sessionId)}>停止等待</Button></> : <><Button variant="secondary" onClick={close}>取消</Button><Button disabled={!canDraw} onClick={() => void generate(false)}>生成插画</Button></>}</div></>}>
+  return <><Dialog title="画一张" onClose={() => void cancel()} footer={<>{error && <p role="alert" className="error-box">{error}</p>}<div className="app-dialog-actions">{busy ? <><span role="status">{busy}</span><Button variant="secondary" onClick={() => void window.drawing.cancel(target.sessionId)}>停止等待</Button></> : <><Button variant="secondary" onClick={() => void cancel()}>取消</Button><Button disabled={!canDraw} onClick={() => void generate(false)}>生成插画</Button></>}</div></>}>
     <fieldset disabled={!!busy} className="grid gap-3"><p className={preset ? 'hint' : 'error-box'}>{preset ? `${imageServices[preset.service]} · ${preset.name} · ${preset.service === 'comfy' ? `127.0.0.1:${preset.port}` : preset.service === 'compatible' ? `${preset.baseUrl} · ${preset.model}` : preset.model}` : issue}</p>
     {ratio && limits && !limits.ratio && <p className="error-box">当前模型或工作流不接受画幅设置，请清空实体和预设的画幅覆盖。</p>}
     {limits?.ratio && <label>本次画幅<select value={ratio ?? ''} onChange={e => setRatio(e.target.value ? imageRatio.parse(e.target.value) : undefined)}><option value={preset?.ratio ?? ''}>跟随实体{preset?.ratio && ` · ${preset.ratio}`}</option>{imageRatio.options.filter(r => r !== preset?.ratio).map(r => <option key={r}>{r}</option>)}</select></label>}
@@ -110,5 +117,5 @@ export function IllustrationDialog({ state, entity, instance, messageId, close, 
           selectedRefs: current.selectedRefs.length < limits.maxRefs ? [...current.selectedRefs, current.sources.length] : current.selectedRefs,
         }))
       }} /></fieldset>
-    </>}</fieldset></Dialog>
+    </>}</fieldset></Dialog>{confirmDialog}</>
 }

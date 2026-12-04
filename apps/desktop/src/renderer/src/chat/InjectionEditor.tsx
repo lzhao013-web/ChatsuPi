@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Info } from 'lucide-react'
+import { SettingsSection } from '../components/ui/settings'
 import type { ContextItem, HistoryPosition, ModuleMode, Session } from '@chatsupi/core/chat-contracts'
 
 export function positionSummary(item: ContextItem, session?: Session): string {
@@ -50,11 +51,8 @@ export function InjectionEditor({ session, mode, change, defaultMode }: {
     const role = entry && entry.source.kind === 'message' && entry.mode.kind === 'message' ? entry.mode.role : message.author === 'user' ? 'user' : 'assistant'
     return role === 'user' ? '用户' : '助手'
   }
-  return <div className="context-subcard">
-    <div className="context-subcard-header">
-      <h3>注入方式与位置</h3>
-      {deviatesDefault && <span className="ui-pill is-accent">已偏离模块默认</span>}
-    </div>
+  return <SettingsSection title="注入方式与位置"
+    action={deviatesDefault && <span className="ui-pill is-accent ml-auto">已偏离模块默认</span>}>
     <div className="context-form-grid">
       <label>注入方式<select value={mode.kind} onChange={(event) => change(event.target.value === 'system' ? { kind: 'system' } : { kind: 'history', position: 'start', role: 'user' })}>
         <option value="system">系统指令</option><option value="history">历史内注入</option>
@@ -90,5 +88,5 @@ export function InjectionEditor({ session, mode, change, defaultMode }: {
       {!deviatesDefault && <Info size={14} aria-hidden="true" />}
       <span>发送时按系统区顺序归并，不保留历史位置。切换到系统指令会改变请求用途，不等同于历史内注入。</span>
     </p>}
-  </div>
+  </SettingsSection>
 }

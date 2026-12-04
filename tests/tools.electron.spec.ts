@@ -1138,7 +1138,7 @@ test('纯工具实例独立纳入、逐项停用、移除后保留记录与入�
   await expect(toolEditor.getByTestId('tool-history')).toHaveCount(0)
   await toolEditor.getByText('全部执行记录 · 1 次调用', { exact: true }).click()
   await expect(toolEditor.getByTestId('tool-call')).toHaveCount(1)
-  await toolEditor.getByRole('button', { name: '关闭编辑器', exact: true }).click()
+  await toolEditor.getByRole('button', { name: '关闭会话工具与记录', exact: true }).click()
   await expect(contextTools()).toBeVisible()
   const current: Entity = state.entities.find((entity) => entity.id === state.session!.entityId)!
   const added = { ...removed, instanceId: randomUUID() }
@@ -1174,7 +1174,7 @@ test('界面装配两个工具模块、独立纳入、逐项开关及批准调�
   await searchToggle.click()
   await expect(searchToggle).not.toBeChecked()
   await expect(page.getByRole('dialog').getByText('有效工具：读取文本文件、列出目录、搜索目录内文本、读取网页', { exact: true })).toBeVisible()
-  await page.getByRole('button', { name: '关闭编辑器', exact: true }).click()
+  await page.getByRole('button', { name: '关闭会话工具与记录', exact: true }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await page.getByLabel('输入消息').fill('读取 note.txt'); await page.getByRole('button', { name: '发送', exact: true }).click()
   await page.getByLabel('记住本会话相同工具、配置与范围的授权', { exact: true }).check()

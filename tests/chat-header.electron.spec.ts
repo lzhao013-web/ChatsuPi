@@ -257,7 +257,7 @@ test('宽窄窗口均使用单行图标顶栏，会话设置和操作保持可�
     await toolEditor.getByRole('button', { name: '纳入当前会话', exact: true }).click()
     await expect(toolEditor.getByRole('combobox', { name: '本会话参与状态', exact: true })).toHaveValue('default')
     await expect(toolEditor).toContainText('跟随实体默认（停用）')
-    await toolEditor.getByRole('button', { name: '关闭编辑器', exact: true }).click()
+    await toolEditor.getByRole('button', { name: '关闭会话工具与记录', exact: true }).click()
     await expect(tools).toBeFocused()
     await page.getByRole('button', { name: '关闭上下文', exact: true }).click()
     await page.keyboard.press('Tab')
@@ -291,7 +291,7 @@ test('宽窄窗口均使用单行图标顶栏，会话设置和操作保持可�
     const requests = page.getByRole('dialog', { name: '历史请求 · 只读', exact: true })
     await expect(requests).toBeVisible()
     await expect(requests).toContainText('尚无运行记录。')
-    await requests.getByRole('button', { name: '关闭编辑器', exact: true }).click()
+    await requests.getByRole('button', { name: '关闭历史请求', exact: true }).click()
     await expect(requests).toHaveCount(0)
 
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1600, 1000))

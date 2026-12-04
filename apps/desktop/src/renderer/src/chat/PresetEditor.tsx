@@ -70,10 +70,7 @@ export function PresetEditor({ draft, state, change, busy, error, importReview, 
     : `${importReview ? '导入酒馆预设' : draft.id === null ? '新建全局预设' : '编辑全局预设'}：${trimmedName || '未命名预设'}`
 
   return <Dialog title={title} bare className={`module-editor-dialog${view === 'basic' && !draft.importSource ? ' module-editor-compact' : ''}`} descriptionId={inCatalog ? undefined : `${editorId}-scope`}
-    closeLabel={inCatalog ? '返回模块装配' : '关闭编辑器'} onClose={() => {
-      if (busy) return
-      if (inCatalog) backToModules(); else close()
-    }}>
+    {...(inCatalog ? { back: { label: '返回模块装配', action: backToModules } } : { onClose: close })}>
     <fieldset disabled={busy} className="module-editor-form">
       {!inCatalog && <div className="module-editor-top">
         <p id={`${editorId}-scope`} className="hint">只影响之后从此预设创建的实体。已有实体和会话不变。</p>
@@ -102,15 +99,13 @@ export function PresetEditor({ draft, state, change, busy, error, importReview, 
           {!importReview && <Button type="button" variant="secondary" onClick={() => reconvert(draft.importSource!.options)}>从来源重新转换</Button>}
         </section>}
       </section>
-      <footer className="module-editor-footer">
-        {!inCatalog && error && <p role="alert" className="error-box">{error}</p>}
+      {!inCatalog && <footer className="module-editor-footer">
+        {error && <p role="alert" className="error-box">{error}</p>}
         <div className="module-editor-footer-bar">
-          {inCatalog ? <Button type="button" variant="secondary" onClick={backToModules}>取消选择</Button> : <>
-            <Button type="button" variant="quiet" onClick={back}>返回预设列表</Button>
-            <Button type="button" onClick={saveDraft}>保存预设</Button>
-          </>}
+          <Button type="button" variant="quiet" onClick={back}>返回预设列表</Button>
+          <Button type="button" onClick={saveDraft}>保存预设</Button>
         </div>
-      </footer>
+      </footer>}
     </fieldset>
   </Dialog>
 }

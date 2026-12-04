@@ -3,6 +3,7 @@ import { moduleModeSchema, type ChatCommand, type CustomEntry, type ModuleInstan
 import { Button } from '../components/ui/button'
 import { useConfirm } from '../components/ui/confirm-dialog'
 import { Dialog } from '../components/ui/dialog'
+import { SettingsSection } from '../components/ui/settings'
 import { useTemplateMacroDraft } from './CustomMacros'
 import { InjectionEditor } from './InjectionEditor'
 import { TemplatePreview, TemplateVariableChips } from './TemplatePreview'
@@ -19,17 +20,12 @@ export function CustomEditor({ session, entry, initialMode, bindings, save, clos
   const [error, setError] = useState(''), [busy, setBusy] = useState(false)
   const bodyId = useId()
   const textareaRef = useRef<HTMLTextAreaElement>(null)
-  const { ask, confirmDialog } = useConfirm()
+  const { discard, confirmDialog } = useConfirm()
   const macros = useTemplateMacroDraft(session, text, template)
   const changed = macros.changed || template !== (entry?.template ?? false) || name !== initialName || text !== (entry?.text ?? '') || enabled !== (entry?.enabled ?? true) || JSON.stringify(mode) !== JSON.stringify(entry?.mode ?? initialMode)
   const cancel = async () => {
     if (busy) return
-    if (!changed || await ask({
-      title: '放弃未保存的修改？',
-      description: '自定义条目尚未保存，关闭后将不会保留。',
-      cancelLabel: '继续编辑',
-      confirmLabel: '放弃修改',
-    })) close()
+    if (!changed || await discard('关闭后不会保留自定义条目中的修改。')) close()
   }
   const insertToken = (token: string) => {
     const input = textareaRef.current
@@ -63,7 +59,7 @@ export function CustomEditor({ session, entry, initialMode, bindings, save, clos
     </>}>
     <p className="hint mb-4">仅保存在当前会话，不需要安装模块。保存不调用模型。默认按普通文本使用，可显式开启宏模板。</p>
     <fieldset disabled={busy} className="context-editor-stack">
-      <div className="context-subcard">
+      <SettingsSection>
         <div className="context-form-grid">
           <label>条目名称<input maxLength={120} value={name} onChange={(event) => setName(event.target.value)} /></label>
           <div className="context-switch-box">
@@ -82,12 +78,12 @@ export function CustomEditor({ session, entry, initialMode, bindings, save, clos
           </div>
           <textarea ref={textareaRef} id={bodyId} className="context-textarea" value={text} onChange={(event) => setText(event.target.value)} placeholder="输入这条会话专属的指令或资料…" />
         </div>
-      </div>
-      <div className="context-subcard">
+      </SettingsSection>
+      <SettingsSection>
         <label className="check-label"><input type="checkbox" checked={template} onChange={(event) => setTemplate(event.target.checked)} />启用宏模板</label>
         {macros.fields}
         <TemplatePreview custom={macros.saved} text={text} enabled={template} participates={enabled} bindings={bindings} variables={session.context.macroVariables} />
-      </div>
+      </SettingsSection>
       <InjectionEditor session={session} mode={mode} change={setMode} />
     </fieldset>
   </Dialog>{confirmDialog}</>
@@ -96,7 +92,10 @@ export function CustomEditor({ session, entry, initialMode, bindings, save, clos
 export function IncludeEditor({ session, instance, save, close }: { session: Session; instance: ModuleInstance; save: Save; close: () => void }) {
   const [mode, setMode] = useState<ModuleMode | null>(null)
   const [error, setError] = useState(''), [busy, setBusy] = useState(false)
-  const cancel = () => { if (!busy) close() }
+  const { discard, confirmDialog } = useConfirm()
+  const cancel = async () => {
+    if (!busy && (mode === null || await discard('关闭后不会保留本次选择的注入方式和位置。'))) close()
+  }
   const submit = async () => {
     setBusy(true); setError('')
     try {
@@ -105,11 +104,11 @@ export function IncludeEditor({ session, instance, save, close }: { session: Ses
     } catch (cause) { setError(cause instanceof Error ? cause.message : '纳入失败') }
     finally { setBusy(false) }
   }
-  return <Dialog title={`纳入模块 · ${instance.name}`} className="context-compact-dialog" onClose={cancel}
+  return <><Dialog title={`纳入模块 · ${instance.name}`} className="context-compact-dialog" onClose={() => void cancel()}
     footer={<>
       {error && <p role="alert" className="error-box">{error}</p>}
       <div className="app-dialog-actions">
-        <Button type="button" variant="secondary" disabled={busy} onClick={cancel}>取消</Button>
+        <Button type="button" variant="secondary" disabled={busy} onClick={() => void cancel()}>取消</Button>
         <Button type="button" disabled={busy || (mode !== null && !moduleModeSchema.safeParse(mode).success)} onClick={() => void submit()}>{busy ? '正在纳入…' : '确认纳入'}</Button>
       </div>
     </>}>
@@ -124,5 +123,5 @@ export function IncludeEditor({ session, instance, save, close }: { session: Ses
       </label>
       {mode && <InjectionEditor session={session} mode={mode} change={setMode} />}
     </fieldset>
-  </Dialog>
+  </Dialog>{confirmDialog}</>
 }

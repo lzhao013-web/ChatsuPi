@@ -62,7 +62,7 @@ export function RequestHistory({ state, close }: { state: SessionChatState; clos
   const issueCount = allRuns.filter((run) => run.status !== 'succeeded' || !!run.error).length
   const visibleRuns = filter === 'issues' ? allRuns.filter((run) => run.status !== 'succeeded' || !!run.error) : allRuns
 
-  return <Dialog title="历史请求 · 只读" className="inspector-dialog request-history-dialog" closeOnBackdrop onClose={close}
+  return <Dialog title="历史请求 · 只读" className="inspector-dialog request-history-dialog" closeLabel="关闭历史请求" closeOnBackdrop onClose={close}
     footer={<div className="inspector-dialog-footer">
       <div className="flex flex-wrap items-center gap-2">
         {page && page.runs.length > 0 && !page.next && <span className="hint">已显示全部 {page.runs.length} 次运行。</span>}

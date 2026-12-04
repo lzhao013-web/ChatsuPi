@@ -75,6 +75,10 @@ export function useConfirm() {
     setPending({ options, resolve })
   }), [])
 
+  const discard = (description: string) => ask({
+    title: '放弃未保存的修改？', description, cancelLabel: '继续编辑', confirmLabel: '放弃修改',
+  })
+
   const finish = useCallback((confirmed: boolean) => {
     const current = pendingRef.current
     if (!current) return
@@ -87,5 +91,5 @@ export function useConfirm() {
     ? <ConfirmDialog options={pending.options} onConfirm={() => finish(true)} onCancel={() => finish(false)} />
     : null
 
-  return { ask, confirmDialog }
+  return { ask, discard, confirmDialog }
 }

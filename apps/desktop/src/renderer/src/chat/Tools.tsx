@@ -73,7 +73,7 @@ export function ToolsEditor({ state, send, busy, close, openSessionSettings, ope
     send({ type: 'tool.group.delete', sessionId: session.id, version: session.version, groupId })
   }
 
-  return <><Dialog title="会话工具与记录" className="inspector-dialog tools-dialog" onClose={close}
+  return <><Dialog title="会话工具与记录" className="inspector-dialog tools-dialog" closeLabel="关闭会话工具与记录" onClose={close}
     footer={<div className="inspector-dialog-footer">
       <span className="hint">{effectiveTools.length} 个有效工具 · {state.toolGrants.length} 项已保存授权</span>
       <Button type="button" variant="secondary" onClick={close}>关闭</Button>

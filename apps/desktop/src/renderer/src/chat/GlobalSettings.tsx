@@ -29,8 +29,8 @@ const applicationPages = [
   { id: 'experimental', label: '实验性', description: '管理仍在试验中的功能。', icon: FlaskConical },
 ] as const
 
-export function GlobalSettings({ state, save, close, initialPage = 'models', showModelConnection, initialConnectionId }: {
-  state: ChatState; save: (command: ChatCommand) => Promise<void>; close: () => void; initialPage?: SettingsPage; showModelConnection?: boolean; initialConnectionId?: string
+export function GlobalSettings({ state, save, close, initialPage = 'models', showModelConnection, initialConnectionId, returnLabel }: {
+  state: ChatState; save: (command: ChatCommand) => Promise<void>; close: () => void; initialPage?: SettingsPage; showModelConnection?: boolean; initialConnectionId?: string; returnLabel?: string
 }) {
   const [config, setConfig] = useState<GlobalConfiguration>(structuredClone(state.global))
   const [modelRemoval, setModelRemoval] = useState<{ sessions: SessionSummary[]; closeAfter: boolean } | null>(null)
@@ -48,7 +48,7 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
   const current = [...applicationPages, ...modulePages].find((item) => item.id === page)!
   const modulePage = modulePages.find((item) => item.id === page)
   const independent = modulePage?.saveMode === 'independent'
-  const { ask, confirmDialog } = useConfirm()
+  const { ask, discard, confirmDialog } = useConfirm()
   const dirty = JSON.stringify(config) !== JSON.stringify(state.global) || Object.values(keys).some(Boolean)
   const pageDirty = (id: SettingsPage): boolean => {
     if (id === 'models') {
@@ -82,12 +82,7 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
   }
   const cancel = async () => {
     if (busy) return
-    if ((!dirty && !moduleDirty) || await ask({
-      title: '放弃未保存的修改？',
-      description: '全局设置尚有未保存的修改，关闭后将不会保留。',
-      cancelLabel: '继续编辑',
-      confirmLabel: '放弃修改',
-    })) close()
+    if ((!dirty && !moduleDirty) || await discard('离开全局设置后不会保留其中的未保存修改。')) close()
   }
   const navigate = async (next: SettingsPage) => {
     if (next === page) return
@@ -141,7 +136,9 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
       if (closeAfter) close()
     }, '全局设置已保存')
   }
-  return <><Dialog title="全局设置" bare onClose={() => void cancel()} className="global-settings-dialog">
+  const dismiss = () => void cancel()
+  return <><Dialog title="全局设置" bare className="global-settings-dialog"
+    {...(returnLabel ? { back: { label: returnLabel, action: dismiss } } : { onClose: dismiss })}>
     <div className="settings-layout">
       <nav className="settings-navigation" aria-label="设置分类">
         <div className="settings-nav-group" role="group" aria-label="应用设置">
@@ -257,9 +254,9 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
         </div>
         <footer className="settings-footer">
           <p className="settings-save-state">{busy ? '正在处理…' : page === 'local-data' ? dirty ? '其他页面仍有未保存的修改' : '' : independent ? moduleDirty ? '凭据尚未保存' : '凭据独立保存' : dirty ? '有未保存的修改' : '修改后保存生效'}{independent && dirty && <span>其他页面仍有未保存的修改</span>}</p>
-          <div className="settings-footer-actions">{independent || page === 'local-data' ? <Button type="button" variant="secondary" onClick={() => void cancel()}>关闭</Button> : <>
-            <Button type="button" variant="secondary" onClick={() => void cancel()}>取消</Button>
-            <Button type="button" variant="secondary" onClick={() => void submit(false)}>保存并继续</Button>
+          <div className="settings-footer-actions">{independent || page === 'local-data' ? <Button type="button" variant="secondary" onClick={dismiss}>{returnLabel ? '返回' : '关闭'}</Button> : <>
+            <Button type="button" variant="quiet" onClick={() => void submit(false)}>保存并继续</Button>
+            <Button type="button" variant="secondary" onClick={dismiss}>取消</Button>
             <Button type="button" onClick={() => void submit()}>保存全局设置</Button>
           </>}</div>
         </footer>

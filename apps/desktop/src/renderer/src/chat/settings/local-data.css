@@ -9,7 +9,7 @@
   --storage-cache: #6993ae;
   --storage-system: #888278;
 }
-:root[data-theme='dark'] .storage-ledger {
+.app-dialog[data-theme='dark'] .storage-ledger {
   --storage-records: #de9679;
   --storage-images: #e3c072;
   --storage-sessions: #73bdb3;

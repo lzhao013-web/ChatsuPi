@@ -3,6 +3,7 @@ import { moduleModeSchema, type ChatCommand, type ChatMessage, type ContextItem,
 import { Button } from '../components/ui/button'
 import { useConfirm } from '../components/ui/confirm-dialog'
 import { Dialog } from '../components/ui/dialog'
+import { SettingsSection } from '../components/ui/settings'
 import { InjectionEditor, positionDetail, positionSummary } from './InjectionEditor'
 import { useTemplateMacroDraft } from './CustomMacros'
 import { TemplatePreview, TemplateVariableChips } from './TemplatePreview'
@@ -20,17 +21,12 @@ export function MessageEditor({ session, target, save, close }: {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const textId = useId()
-  const { ask, confirmDialog } = useConfirm()
+  const { discard, confirmDialog } = useConfirm()
   const initialRole = entry?.mode.kind === 'system' ? 'system' : entry?.mode.kind === 'message' ? entry.mode.role : 'user'
   const changed = text !== (message?.text ?? '') || role !== initialRole || enabled !== (entry?.enabled ?? true)
   const cancel = async () => {
     if (busy) return
-    if (!changed || await ask({
-      title: '放弃未保存的修改？',
-      description: '消息修改尚未保存，关闭后将不会保留。',
-      cancelLabel: '继续编辑',
-      confirmLabel: '放弃修改',
-    })) close()
+    if (!changed || await discard('关闭后不会保留消息中的修改。')) close()
   }
   const submit = async () => {
     setBusy(true); setError('')
@@ -51,15 +47,15 @@ export function MessageEditor({ session, target, save, close }: {
     </>}>
     <p className="hint mb-4">只影响当前会话，历史运行与请求快照保持不变。保存不调用模型。</p>
     <fieldset disabled={busy} className="context-editor-stack">
-      <div className="context-field-block">
+      <SettingsSection className="context-field-block">
         <div className="context-field-header">
           <label htmlFor={textId}>消息正文</label>
           <span className="context-char-count">{text.length} 字</span>
         </div>
         <textarea id={textId} className="context-textarea is-tall" value={text} onChange={(event) => setText(event.target.value)} placeholder="输入或编辑消息内容…" />
         {!message && !text.trim() && <p className="context-inline-note">内容为空时将保存一条空白手动消息。</p>}
-      </div>
-      <div className="context-subcard">
+      </SettingsSection>
+      <SettingsSection>
         <div className={`context-form-grid ${message ? '' : 'is-single'}`}>
           <label>请求用途<select value={role} onChange={(event) => setRole(event.target.value as typeof role)}>
             <option value="user">普通消息 · user</option><option value="assistant">普通消息 · assistant</option>{message && <option value="system">改为系统指令 · 移入系统区</option>}
@@ -70,7 +66,7 @@ export function MessageEditor({ session, target, save, close }: {
           </div>}
         </div>
         {role === 'system' && <p className="warning-box">发送时并入前置系统内容，不再按聊天位置发送。原始作者来源不改变。</p>}
-      </div>
+      </SettingsSection>
     </fieldset>
   </Dialog>{confirmDialog}</>
 }
@@ -89,7 +85,7 @@ export function InlineMessageEditor({ session, message, entry, save, close }: {
   const [busy, setBusy] = useState(false)
   const textId = useId()
   const textareaRef = useRef<HTMLTextAreaElement>(null)
-  const { ask, confirmDialog } = useConfirm()
+  const { discard, confirmDialog } = useConfirm()
   const changed = text !== message.text || role !== initialRole || enabled !== entry.enabled
 
   useEffect(() => {
@@ -101,12 +97,7 @@ export function InlineMessageEditor({ session, message, entry, save, close }: {
 
   const cancel = async () => {
     if (busy) return
-    if (!changed || await ask({
-      title: '放弃未保存的修改？',
-      description: '消息修改尚未保存，关闭后将不会保留。',
-      cancelLabel: '继续编辑',
-      confirmLabel: '放弃修改',
-    })) close()
+    if (!changed || await discard('关闭后不会保留消息中的修改。')) close()
   }
 
   const submit = async () => {
@@ -180,17 +171,12 @@ export function EntryEditor({ session, entry, item, bindings, save, close }: {
   const [busy, setBusy] = useState(false)
   const bodyId = useId()
   const textareaRef = useRef<HTMLTextAreaElement>(null)
-  const { ask, confirmDialog } = useConfirm()
+  const { discard, confirmDialog } = useConfirm()
   const macros = useTemplateMacroDraft(session, text, template)
   const changed = macros.changed || text !== item.templateText || template !== entry.template || overridden !== (entry.override !== null) || enabled !== entry.enabled || JSON.stringify(mode) !== JSON.stringify(entry.mode)
   const cancel = async () => {
     if (busy) return
-    if (!changed || await ask({
-      title: '放弃未保存的修改？',
-      description: '上下文修改尚未保存，关闭后将不会保留。',
-      cancelLabel: '继续编辑',
-      confirmLabel: '放弃修改',
-    })) close()
+    if (!changed || await discard('关闭后不会保留会话贡献中的修改。')) close()
   }
   const enableOverrideAndFocus = () => {
     setOverridden(true)
@@ -236,7 +222,7 @@ export function EntryEditor({ session, entry, item, bindings, save, close }: {
     </div>
     {item.issue && <p className="warning-box mb-3">{item.issue}</p>}
     <fieldset disabled={busy} className="context-editor-stack">
-      {!item.memoryScope && <><div className="context-subcard">
+      {!item.memoryScope && <><SettingsSection>
         <div className="context-toggle-row">
           <label className="check-label"><input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />贡献参与上下文</label>
           <label className="check-label"><input type="checkbox" checked={overridden} onChange={(event) => { setOverridden(event.target.checked); if (!event.target.checked && item.defaultText !== null) setText(item.defaultText) }} />覆盖正文（允许保存为空字符串）</label>
@@ -257,12 +243,12 @@ export function EntryEditor({ session, entry, item, bindings, save, close }: {
           <summary>查看实体默认正文对照</summary>
           <pre>{item.defaultText || '（空内容）'}</pre>
         </details>}
-      </div>
-      <div className="context-subcard">
+      </SettingsSection>
+      <SettingsSection>
         <label className="check-label"><input type="checkbox" checked={template} onChange={(event) => setTemplate(event.target.checked)} />启用宏模板</label>
         {macros.fields}
         <TemplatePreview custom={macros.saved} text={text} enabled={template} participates={enabled && (session.context.instanceStates[entry.source.instanceId] ?? item.excluded !== 'instance-disabled')} bindings={bindings} variables={session.context.macroVariables} />
-      </div>
+      </SettingsSection>
       </>}
       <InjectionEditor session={session} mode={mode} defaultMode={item.defaultMode} change={setMode} />
     </fieldset>

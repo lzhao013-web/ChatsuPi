@@ -40,7 +40,7 @@ export function SessionSettings({ state, save, close, openMembers }: { openMembe
   const bookSelection = useWorldBookSelection(session, worldBooks, save)
   const directoryId = useId()
   const autoReplyLimitHelpId = useId()
-  const { ask, confirmDialog } = useConfirm()
+  const { discard, confirmDialog } = useConfirm()
   const active = state.sceneTurn !== null || state.active.some((run) => run.sessionId === session.id)
   const dirty = limitChanged || JSON.stringify(settings) !== JSON.stringify(session.settings)
   const displayChanged = settings.replyDisplayMode !== session.settings.replyDisplayMode
@@ -72,12 +72,7 @@ export function SessionSettings({ state, save, close, openMembers }: { openMembe
   }
   const cancel = async () => {
     if (busy || picking || bookSelection.busy) return
-    if ((!dirty && !sceneChanged && !bookSelection.dirty) || await ask({
-      title: '放弃未保存的修改？',
-      description: '会话设置尚有未保存的修改，关闭后将不会保留。',
-      cancelLabel: '继续编辑',
-      confirmLabel: '放弃修改',
-    })) close()
+    if ((!dirty && !sceneChanged && !bookSelection.dirty) || await discard('关闭后不会保留会话设置中的修改。')) close()
   }
   const submit = async () => {
     if (limitInvalid) return
@@ -93,7 +88,7 @@ export function SessionSettings({ state, save, close, openMembers }: { openMembe
       close()
     } catch (cause) { setError(cause instanceof Error ? cause.message : '保存失败') } finally { setBusy(false) }
   }
-  if (manage) return <GlobalSettings state={state} save={save} initialPage={manage.page} showModelConnection={manage.showModelConnection} initialConnectionId={manage.initialConnectionId} close={() => setManage(null)} />
+  if (manage) return <GlobalSettings state={state} save={save} initialPage={manage.page} showModelConnection={manage.showModelConnection} initialConnectionId={manage.initialConnectionId} returnLabel="返回会话设置" close={() => setManage(null)} />
   return <><Dialog title="会话设置" onClose={() => void cancel()} className="session-settings-dialog"
     footer={<>
       {error && <p role="alert" className="error-box">{error}</p>}

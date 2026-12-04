@@ -34,16 +34,16 @@ export function MemoryEditor({ session, book, owner, save, close }: { session: S
   const [selected, select] = useState<string | null>(book.entries[0]?.key ?? null)
   const [edit, setEdit] = useState<{ entry: MemoryEntry; revision: number } | null>(null)
   const [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false)
-  const { ask, confirmDialog } = useConfirm()
+  const { ask, discard, confirmDialog } = useConfirm()
   const original = selected === null ? undefined : book.entries.find((item) => item.key === selected) ?? (edit ? undefined : book.entries[0])
   const draft = edit?.entry ?? original ?? blank()
   const stale = edit !== null && edit.revision !== book.revision
   const disabled = busy || !!book.lockedBy
-  const discard = async () => !edit || await ask({ title: '放弃未保存的修改？', description: '记忆条目尚未保存。', confirmLabel: '放弃修改', cancelLabel: '继续编辑' })
+  const leaveEntry = () => !edit || discard('离开当前条目后不会保留未保存的修改。')
   const pick = async (key: string | null) => {
-    if (await discard()) { select(key); setEdit(null); setError(''); setNotice('') }
+    if (await leaveEntry()) { select(key); setEdit(null); setError(''); setNotice('') }
   }
-  const cancel = async () => { if (!busy && await discard()) close() }
+  const cancel = async () => { if (!busy && await leaveEntry()) close() }
   const submit = async (remove: boolean) => {
     if (disabled || stale) return
     const target = { sessionId: session.id, version: session.version, instanceId: book.instanceId, revision: book.revision }

@@ -1,11 +1,17 @@
-import { useLayoutEffect, useId, useRef, type ReactNode } from 'react'
-import { X } from 'lucide-react'
+import { useContext, useLayoutEffect, useId, useRef, type ReactNode } from 'react'
+import { ArrowLeft, X } from 'lucide-react'
+import { DialogTheme } from './dialog-theme'
+
+type DialogExit =
+  | { onClose: () => void; closeLabel?: string; back?: never }
+  | { back: { label: string; action: () => void }; onClose?: never; closeLabel?: never }
 
 export function Dialog({
   title,
   children,
   footer,
   onClose,
+  back,
   className = '',
   closeLabel = '关闭编辑器',
   descriptionId,
@@ -16,14 +22,14 @@ export function Dialog({
   title: string
   children: ReactNode
   footer?: ReactNode
-  onClose: () => void
   className?: string
-  closeLabel?: string
   descriptionId?: string
   role?: 'dialog' | 'alertdialog'
   bare?: boolean
   closeOnBackdrop?: boolean
-}) {
+} & DialogExit) {
+  const { mode, style } = useContext(DialogTheme)
+  const dismiss = back ? back.action : onClose
   const ref = useRef<HTMLDialogElement>(null)
   const titleId = useId()
   useLayoutEffect(() => {
@@ -40,13 +46,16 @@ export function Dialog({
     role={role}
     aria-labelledby={titleId}
     aria-describedby={descriptionId}
-    className={`app-dialog ${bare ? 'app-dialog-bare' : ''} ${className}`}
-    onCancel={(event) => { event.preventDefault(); event.stopPropagation(); onClose() }}
-    onClick={closeOnBackdrop ? (event) => { if (event.target === event.currentTarget) onClose() } : undefined}
+    className={`app-dialog ${className}`}
+    data-theme={mode}
+    style={style}
+    onCancel={(event) => { event.preventDefault(); event.stopPropagation(); dismiss() }}
+    onClick={closeOnBackdrop ? (event) => { if (event.target === event.currentTarget) dismiss() } : undefined}
   >
-    <header className={bare ? 'mb-5 flex items-center justify-between gap-3' : 'app-dialog-header'}>
-      <h2 id={titleId} className="text-lg font-semibold">{title}</h2>
-      <button type="button" className="icon-button" aria-label={closeLabel} onClick={onClose}><X size={19} aria-hidden="true" /></button>
+    <header className="app-dialog-header" data-back={back ? '' : undefined}>
+      {back && <button type="button" className="icon-button" aria-label={back.label} title={back.label} onClick={dismiss}><ArrowLeft size={19} aria-hidden="true" /></button>}
+      <h2 id={titleId} className="text-lg font-semibold" title={title}>{title}</h2>
+      {!back && <button type="button" className="icon-button" aria-label={closeLabel} title={closeLabel} onClick={dismiss}><X size={19} aria-hidden="true" /></button>}
     </header>
     {bare ? children : <>
       <div className="app-dialog-body">{children}</div>

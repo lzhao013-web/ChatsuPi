@@ -5,6 +5,7 @@ import type { GlobalConfiguration, SessionSettings } from '@chatsupi/core/config
 import { Button } from '../components/ui/button'
 import { ModelOptions } from './ModelOptions'
 import { Dialog } from '../components/ui/dialog'
+import { useConfirm } from '../components/ui/confirm-dialog'
 import { SpeechAudio } from './SpeechAudio'
 import './speech.css'
 
@@ -89,6 +90,8 @@ export function SpeechDialog({ target, destination, config, settings, replacing,
 }) {
   const [text, setText] = useState(''), [loading, setLoading] = useState(true), [busy, setBusy] = useState(false)
   const [issue, setIssue] = useState(''), [error, setError] = useState('')
+  const initialText = useRef('')
+  const { discard, confirmDialog } = useConfirm()
   const [directing, setDirecting] = useState(false), [directed, setDirected] = useState<string | null>(null)
   const directionRequest = useRef<string | null>(null)
   const [modelChoice, setModelChoice] = useState('')
@@ -105,7 +108,7 @@ export function SpeechDialog({ target, destination, config, settings, replacing,
   useEffect(() => {
     let active = true
     window.chatsupiSpeech.preview(target).then(({ text, cast, issue }) => {
-      if (active) { setText(text); setCast(cast); setIssue(issue ?? '') }
+      if (active) { initialText.current = text; setText(text); setCast(cast); setIssue(issue ?? '') }
     }, (error: Error) => { if (active) setIssue(error.message) })
       .finally(() => { if (active) setLoading(false) })
     return () => {
@@ -144,10 +147,14 @@ export function SpeechDialog({ target, destination, config, settings, replacing,
     }
     catch (error) { setError(error instanceof Error ? error.message : '无法生成语音。'); setBusy(false) }
   }
-  return <Dialog title="生成语音" onClose={() => { if (!busy) close() }} footer={<>
+  const dirty = text !== initialText.current || directed !== null || !!modelChoice || continuePerformance || speakerIds.some(Boolean)
+  const cancel = async () => {
+    if (!busy && (!dirty || await discard('关闭后不会保留本次语音的台词、表演指导或说话人设置。'))) close()
+  }
+  return <><Dialog title="生成语音" onClose={() => void cancel()} footer={<>
     {error && <p className="error-box" role="alert">{error}</p>}
     {unconfirmed >= 0 && <p className="hint" role="status">第 {unconfirmed + 1} 行说话人未确认。</p>}
-    <div className="app-dialog-actions"><Button type="button" variant="secondary" disabled={busy} onClick={close}>取消</Button>
+    <div className="app-dialog-actions"><Button type="button" variant="secondary" disabled={busy} onClick={() => void cancel()}>取消</Button>
       <Button type="button" disabled={busy || directing || loading || !destination || unconfirmed >= 0 || !script.trim() || script.trim().length > speechInputLimit}
         onClick={() => void submit()}>{replacing ? '重新生成语音' : '生成语音'}</Button></div>
   </>}>
@@ -193,5 +200,5 @@ export function SpeechDialog({ target, destination, config, settings, replacing,
         {replacing && <p className="hint">新音频生成成功后替换这一版本的旧音频。</p>}
       </>}
     </div>
-  </Dialog>
+  </Dialog>{confirmDialog}</>
 }

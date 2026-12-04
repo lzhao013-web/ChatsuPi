@@ -3,6 +3,7 @@ import type { ChatCommand, Session, VariableBinding } from '@chatsupi/core/chat-
 import { Button } from '../components/ui/button'
 import { useConfirm } from '../components/ui/confirm-dialog'
 import { Dialog } from '../components/ui/dialog'
+import { SettingsSection } from '../components/ui/settings'
 import './context-editor.css'
 
 export function VariableEditor({ session, binding, save, close }: { session: Session; binding: VariableBinding; save: (command: ChatCommand) => Promise<void>; close: () => void }) {
@@ -10,16 +11,11 @@ export function VariableEditor({ session, binding, save, close }: { session: Ses
   const [error, setError] = useState(''), [busy, setBusy] = useState(false)
   const inputId = useId()
   const inputRef = useRef<HTMLInputElement>(null)
-  const { ask, confirmDialog } = useConfirm()
+  const { discard, confirmDialog } = useConfirm()
   const changed = value !== binding.value || overridden !== binding.overridden
   const cancel = async () => {
     if (busy) return
-    if (!changed || await ask({
-      title: '放弃未保存的修改？',
-      description: '名称修改尚未保存，关闭后将不会保留。',
-      cancelLabel: '继续编辑',
-      confirmLabel: '放弃修改',
-    })) close()
+    if (!changed || await discard('关闭后不会保留名称绑定中的修改。')) close()
   }
   const enableOverrideAndFocus = () => {
     setOverridden(true)
@@ -54,7 +50,7 @@ export function VariableEditor({ session, binding, save, close }: { session: Ses
         <span className="hint">实例默认名称</span>
         <strong className="context-default-value">{binding.defaultValue || '（空名称）'}</strong>
       </div>
-      <section className="context-subcard">
+      <SettingsSection>
         <label className="check-label"><input type="checkbox" checked={overridden} onChange={(event) => { setOverridden(event.target.checked); if (!event.target.checked) setValue(binding.defaultValue) }} />使用会话名称覆盖</label>
         <div className="context-field-block">
           <div className="context-field-header">
@@ -64,7 +60,7 @@ export function VariableEditor({ session, binding, save, close }: { session: Ses
           <input ref={inputRef} id={inputId} maxLength={120} disabled={!overridden} value={value} onChange={(event) => setValue(event.target.value)} />
         </div>
         {overridden && !value.trim() && <p className="warning-box">空值会被保存。参与的模板引用该变量时将提示名称为空，不会自动恢复默认。</p>}
-      </section>
+      </SettingsSection>
     </fieldset>
   </Dialog>{confirmDialog}</>
 }

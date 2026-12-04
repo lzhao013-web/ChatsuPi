@@ -2304,7 +2304,7 @@ test('界面添加自定义指令与深度资料、切换系统用途和角色�
   await note.locator('.context-entry-heading').click()
   await expect(note).toContainText('相对深度 1'); await expect(note).toContainText('assistant 文本注入')
   await note.getByRole('button', { name: '编辑自定义条目' }).click()
-  await page.getByLabel('注入方式').selectOption('system')
+  await page.getByRole('combobox', { name: '注入方式', exact: true }).selectOption('system')
   await expect(page.getByLabel('回溯深度')).toHaveCount(0)
   await page.getByRole('button', { name: '保存自定义条目' }).click()
   await expect(note).not.toContainText('相对深度')

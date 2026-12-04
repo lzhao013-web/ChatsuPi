@@ -1,4 +1,3 @@
-.create-entity-dialog > header { padding-block: 18px 16px; }
 .create-step { display: flex; align-items: center; gap: 9px; }
 .create-step small { color: var(--primary); font: 600 11px/1 monospace; letter-spacing: .05em; }
 .create-preset-sidebar-head { padding: 16px 18px 12px; }

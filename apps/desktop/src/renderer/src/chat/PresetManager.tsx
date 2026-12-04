@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { cloneTemplates } from '@chatsupi/core/presets'
 import { portablePreset } from '@chatsupi/core/exchange'
 import { ImportNative } from './NativeFiles'
 import { Copy, Download, LayoutGrid, List, PanelsTopLeft, Plus, Search, Upload } from 'lucide-react'
@@ -40,7 +41,7 @@ export function PresetManager({ state, save, close }: { state: ChatState; save: 
   const [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false)
   const [importReview, setImportReview] = useState<PresetImportReview | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
-  const { ask, confirmDialog } = useConfirm()
+  const { ask, discard, confirmDialog } = useConfirm()
   const dirty = draft !== null && JSON.stringify(draft) !== baseline
   const moduleNames = new Map(state.modules.map((item) => [item.moduleId, item.name]))
   const moduleVersions = new Map(state.modules.map((item) => [item.moduleId, item.configVersion]))
@@ -56,12 +57,7 @@ export function PresetManager({ state, save, close }: { state: ChatState; save: 
 
   const leave = async (action: () => void) => {
     if (busy) return
-    if (!dirty || await ask({
-      title: '放弃未保存的修改？',
-      description: '预设修改尚未保存，离开后将不会保留。',
-      cancelLabel: '继续编辑',
-      confirmLabel: '放弃修改',
-    })) action()
+    if (!dirty || await discard('离开编辑器后不会保留这份预设草稿。')) action()
   }
   const returnToLibrary = () => { setDraft(null); setImportReview(null); setError('') }
   const edit = (preset: GlobalPreset | null) => {
@@ -142,7 +138,7 @@ export function PresetManager({ state, save, close }: { state: ChatState; save: 
               if (file) void previewImport(file)
             }} />
             <ImportNative format="chatsupi.preset" label="导入原生预设" adopt={({ content }) => {
-              const next = { ...content, modules: content.modules.map((item) => ({ ...item, templateId: crypto.randomUUID() })), id: null, revision: 0 }
+              const next = { ...content, modules: cloneTemplates(content.modules), id: null, revision: 0 }
               setImportReview(null); setDraft(next); setBaseline(JSON.stringify(next)); setError(''); setNotice('')
             }} />
             <Button type="button" variant="secondary" onClick={() => fileInput.current?.click()}><Upload size={15} aria-hidden="true" />导入酒馆预设</Button>

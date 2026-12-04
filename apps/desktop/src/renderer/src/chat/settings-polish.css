@@ -29,7 +29,7 @@
 .model-settings-views > button { min-height: 32px; padding: 4px 12px; border: 1px solid transparent; border-radius: 7px; color: var(--muted-foreground); font-size: 13px; font-weight: 500; transition: background-color .14s ease, color .14s ease, border-color .14s ease, box-shadow .14s ease; }
 .model-settings-views > button:hover { color: var(--foreground); }
 .model-settings-views > button[aria-pressed='true'] { background: var(--surface); color: var(--foreground); border-color: color-mix(in srgb, var(--border) 75%, transparent); box-shadow: 0 1px 3px rgb(var(--shadow-rgb) / .08); font-weight: 600; }
-:root[data-theme='dark'] .model-settings-views > button[aria-pressed='true'] { background: var(--primary-soft); color: var(--primary-soft-foreground); border-color: var(--accent-border); box-shadow: none; }
+.app-dialog[data-theme='dark'] .model-settings-views > button[aria-pressed='true'] { background: var(--primary-soft); color: var(--primary-soft-foreground); border-color: var(--accent-border); box-shadow: none; }
 .model-settings-views > button:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 .model-settings-connections:not([hidden]) { display: grid; gap: 24px; }
 .model-shortcut-list { margin-top: 14px; }

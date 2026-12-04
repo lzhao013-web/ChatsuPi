@@ -43,7 +43,7 @@ export function EntityEditor({ entity, state, save, close }: {
   const [validateName, setValidateName] = useState(false)
   const editorId = useId()
   const nameErrorId = `${editorId}-name-error`
-  const { ask, confirmDialog } = useConfirm()
+  const { ask, discard, confirmDialog } = useConfirm()
 
   const appearanceChanged = JSON.stringify(appearance) !== JSON.stringify(entity.appearance ?? { avatar: null, cover: null })
   const dirty = libraryChanged || replyDisplayMode !== savedDisplayMode || name !== entity.name || JSON.stringify(instances) !== JSON.stringify(entity.instances) || appearanceChanged
@@ -97,12 +97,7 @@ export function EntityEditor({ entity, state, save, close }: {
 
   const cancel = async () => {
     if (disabled) return
-    if (!dirty || await ask({
-      title: '放弃未保存的修改？',
-      description: '实体设置尚有未保存的修改，关闭后将不会保留。',
-      cancelLabel: '继续编辑',
-      confirmLabel: '放弃修改',
-    })) close()
+    if (!dirty || await discard('关闭后不会保留实体设置中的修改。')) close()
   }
 
   const submit = async () => {
@@ -158,7 +153,11 @@ export function EntityEditor({ entity, state, save, close }: {
     finally { setBusy(false) }
   }
 
-  if (manage) return <GlobalSettings state={state} save={save} initialPage={manage} close={() => setManage(null)} />
+  const leaveSavePreset = async () => {
+    if (!busy && ((presetName === entity.name && !presetDescription) || await discard('返回实体设置后不会保留这份预设草稿。'))) backFromSavePreset()
+  }
+
+  if (manage) return <GlobalSettings state={state} save={save} initialPage={manage} returnLabel="返回实体设置" close={() => setManage(null)} />
 
   const title = view === 'catalog' ? '添加模块'
     : view === 'save-preset' ? `另存为预设：${entity.name}`
@@ -166,12 +165,9 @@ export function EntityEditor({ entity, state, save, close }: {
 
   return <>
     <Dialog title={title} bare className={`module-editor-dialog${view === 'save-preset' ? ' module-editor-compact' : ''}`} descriptionId={editing ? `${editorId}-scope` : undefined}
-      closeLabel={view === 'catalog' ? '返回模块装配' : view === 'save-preset' ? '关闭另存窗口' : '关闭编辑器'} onClose={() => {
-        if (disabled) return
-        if (view === 'catalog') backToModules()
-        else if (view === 'save-preset') backFromSavePreset()
-        else void cancel()
-      }}>
+      {...(view === 'catalog' ? { back: { label: '返回模块装配', action: backToModules } }
+        : view === 'save-preset' ? { back: { label: '返回实体设置', action: () => void leaveSavePreset() } }
+          : { onClose: () => void cancel() })}>
       <fieldset disabled={disabled} className="module-editor-form">
         {editing && <div className="module-editor-top">
           <p id={`${editorId}-scope`} className="hint">修改默认值不会改写已有会话的覆盖与排序。新增模块须在已有会话中手动纳入。</p>
@@ -208,13 +204,12 @@ export function EntityEditor({ entity, state, save, close }: {
             <label>预设说明（可选）<textarea maxLength={2000} placeholder="简要说明此预设的适用场景" value={presetDescription} onChange={(event) => setPresetDescription(event.target.value)} /></label>
           </SettingsSection>
         </section>}
-        <footer className="module-editor-footer">
-          {view !== 'catalog' && error && <p role="alert" className="error-box">{error}</p>}
+        {view !== 'catalog' && <footer className="module-editor-footer">
+          {error && <p role="alert" className="error-box">{error}</p>}
           {editing && notice && <p role="status" className="settings-notice">{notice}</p>}
           <div className="module-editor-footer-bar">
-            {view === 'catalog' ? <Button type="button" variant="secondary" onClick={backToModules}>取消选择</Button>
-              : view === 'save-preset' ? <>
-                <Button type="button" variant="quiet" onClick={backFromSavePreset}>返回实体设置</Button>
+            {view === 'save-preset' ? <>
+                <Button type="button" variant="secondary" onClick={() => void leaveSavePreset()}>取消</Button>
                 <Button type="button" disabled={dirty || !presetName.trim()} onClick={() => void savePreset()}>{busy ? '正在另存…' : '确认另存预设'}</Button>
               </> : <>
                 <div className="module-editor-footer-group">
@@ -227,7 +222,7 @@ export function EntityEditor({ entity, state, save, close }: {
                 </div>
               </>}
           </div>
-        </footer>
+        </footer>}
       </fieldset>
     </Dialog>
     {confirmDialog}

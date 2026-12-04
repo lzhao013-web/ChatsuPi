@@ -293,6 +293,7 @@ test('角色语音导入参考音频，手动检查台词，自动生成和播�
     await expect(dialog.getByLabel('带表演指导的台词')).toHaveValue(passages.join('\n'))
     expect(directionCalls.at(-1)?.model).toBe('chat-model')
     await dialog.getByRole('button', { name: '取消', exact: true }).click()
+    await page.getByRole('alertdialog', { name: '放弃未保存的修改？', exact: true }).getByRole('button', { name: '放弃修改', exact: true }).click()
     expect((await load(sessionId)).session!.settings.speechDirectionModelProfileId).toBe(guideProfileId)
 
     const { global: saved } = await load()

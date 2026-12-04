@@ -12,7 +12,7 @@
 .inspector-tab { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 4px 12px; border: 1px solid transparent; border-radius: 7px; font-size: 13px; font-weight: 500; color: var(--muted-foreground); transition: background-color .14s ease, color .14s ease, border-color .14s ease, box-shadow .14s ease; }
 .inspector-tab:hover { color: var(--foreground); }
 .inspector-tab.is-active { background: var(--surface); color: var(--foreground); border-color: color-mix(in srgb, var(--border) 75%, transparent); font-weight: 600; box-shadow: 0 1px 3px rgb(var(--shadow-rgb) / .08); }
-:root[data-theme='dark'] .inspector-tab.is-active { background: var(--primary-soft); color: var(--primary-soft-foreground); border-color: var(--accent-border); box-shadow: none; }
+.app-dialog[data-theme='dark'] .inspector-tab.is-active { background: var(--primary-soft); color: var(--primary-soft-foreground); border-color: var(--accent-border); box-shadow: none; }
 .inspector-tab:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 .inspector-tab-count { display: inline-flex; align-items: center; padding: 0 6px; border-radius: 999px; background: var(--surface-muted); color: var(--muted-foreground); font-size: 11px; font-variant-numeric: tabular-nums; }
 .inspector-tab.is-active .inspector-tab-count { background: var(--primary-soft); color: var(--primary-soft-foreground); }

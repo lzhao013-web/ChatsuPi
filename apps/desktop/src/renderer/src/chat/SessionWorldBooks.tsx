@@ -6,6 +6,7 @@ import type { WorldBook, WorldBookActivity, WorldBookPreview } from '@chatsupi/c
 import { Button } from '../components/ui/button'
 import { useConfirm } from '../components/ui/confirm-dialog'
 import { Dialog } from '../components/ui/dialog'
+import { SettingsSection } from '../components/ui/settings'
 import { WorldBookPicker } from './WorldBookPicker'
 import { WorldBookActivitySection } from './WorldBookActivity'
 import './world-books.css'
@@ -147,21 +148,14 @@ export function WorldBookQuickSwitch({ session, binding, books, nextActivity, ac
   openLibrary?: () => void
 }) {
   const selection = useWorldBookSelection(session, binding, save)
-  const { ask, confirmDialog } = useConfirm()
-  const cancel = () => { if (!selection.busy) close() }
-  const handleOpenLibrary = async () => {
-    if (!openLibrary || selection.busy) return
-    if (selection.dirty && !await ask({
-      title: '放弃未保存的选书修改？',
-      description: '当前选书修改尚未保存，前往世界书库后将不会保留。',
-      cancelLabel: '继续选书',
-      confirmLabel: '放弃并前往',
-    })) return
-    openLibrary()
+  const { discard, confirmDialog } = useConfirm()
+  const leave = async (action: () => void, description: string) => {
+    if (!selection.busy && (!selection.dirty || await discard(description))) action()
   }
+  const cancel = () => void leave(close, '关闭后不会保留本次选书修改。')
 
   return <><Dialog title="切换世界书" className="world-book-switch-dialog" onClose={cancel} footer={<div className="wb-dialog-footer">
-    {openLibrary && <button type="button" className="text-button settings-manage-link wb-manage-link" disabled={selection.busy} onClick={() => void handleOpenLibrary()}>
+    {openLibrary && <button type="button" className="text-button settings-manage-link wb-manage-link" disabled={selection.busy} onClick={() => void leave(openLibrary, '前往世界书库后不会保留本次选书修改。')}>
       管理世界书库<ArrowUpRight size={13} aria-hidden="true" />
     </button>}
     <div className="app-dialog-actions">
@@ -176,16 +170,13 @@ export function WorldBookQuickSwitch({ session, binding, books, nextActivity, ac
         {activeBooks && <WorldBookActivitySection title="本次生成使用" activity={{ ok: true, books: activeBooks }} live />}
         <WorldBookActivitySection title="下一次预计使用" activity={nextActivity} includesDraft={includesDraft} stale={selection.dirty} />
       </div>
-      <fieldset className="wb-selection-panel" aria-label="会话世界书" disabled={selection.busy}>
-        <legend className="sr-only">会话世界书</legend>
-        <div className="wb-selection-panel-head">
-          <h3>本会话选书</h3>
-          {selection.dirty
-            ? <span className="ui-pill is-warning">未保存修改</span>
-            : !selection.included && <span className="ui-pill is-muted">尚未纳入会话</span>}
-        </div>
-        <WorldBookSelectionFields binding={binding} books={books} selection={selection} showModeLabel={false} />
-      </fieldset>
+      <SettingsSection title="本会话选书" action={selection.dirty
+        ? <span className="ui-pill is-warning ml-auto">未保存修改</span>
+        : !selection.included && <span className="ui-pill is-muted ml-auto">尚未纳入会话</span>}>
+        <fieldset aria-label="会话世界书" disabled={selection.busy}>
+          <WorldBookSelectionFields binding={binding} books={books} selection={selection} showModeLabel={false} />
+        </fieldset>
+      </SettingsSection>
     </div>
   </Dialog>{confirmDialog}</>
 }

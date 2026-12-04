@@ -10,6 +10,7 @@ import { Button } from '../components/ui/button'
 import { ResourceRemove } from '../components/ui/settings'
 import { useConfirm } from '../components/ui/confirm-dialog'
 import { useActionPopover } from '../components/ui/use-action-popover'
+import { DialogTheme } from '../components/ui/dialog-theme'
 import { useMediaQuery } from '../lib/use-media-query'
 import { useChat } from './useChat'
 import { WorkspaceWelcome } from './WorkspaceWelcome'
@@ -117,6 +118,8 @@ export function Workspace() {
   const backgroundTone = resolveWorkspaceBackgroundTone(effectiveTheme, detectedBackgroundTone)
   const imagePaletteStyle = useMemo(() => activeBackground && backgroundTone === 'dark' && allowImageEffects && palette
     ? paletteVariables(palette, 'dark', true) as CSSProperties : undefined, [activeBackground, backgroundTone, allowImageEffects, palette])
+  const workspaceTheme = activeBackground && allowImageEffects ? backgroundTone : effectiveTheme
+  const dialogTheme = useMemo(() => ({ mode: workspaceTheme, style: paletteVariables(palette, workspaceTheme) }), [palette, workspaceTheme])
   const entityPortrait = entity?.appearance?.portrait ?? null
   const showingPortrait = portraitOpen && !!entityPortrait && !!state?.session
   const activeDrawer: Drawer | null = narrowNavigation && navigationOpen
@@ -512,8 +515,8 @@ export function Workspace() {
     else if (id === 'scene-situation' && session?.scene) setEditor({ kind: 'session-settings', openMembers: true })
     else if (item) editContext(item)
   }} />
-  return <DrawingPresets.Provider value={state.global.imagePresets ?? []}><VoiceLibraryOptions.Provider value={{ voices: state.global.voiceLibrary ?? [], connection: speechConnection(state.global.speechService) }}><div className={`workspace ${background ? 'has-background' : ''}`} data-bg-tone={background ? backgroundTone : undefined} style={workspaceStyle}>
-    <div className="workspace-body" style={imagePaletteStyle}>
+  return <DialogTheme.Provider value={dialogTheme}><DrawingPresets.Provider value={state.global.imagePresets ?? []}><VoiceLibraryOptions.Provider value={{ voices: state.global.voiceLibrary ?? [], connection: speechConnection(state.global.speechService) }}><div className={`workspace ${background ? 'has-background' : ''}`} data-bg-tone={background ? backgroundTone : undefined} style={workspaceStyle}>
+    <div className="workspace-body" data-theme={workspaceTheme} style={imagePaletteStyle}>
       {activeDrawer === 'navigation' && <div className="drawer-backdrop navigation-backdrop" aria-hidden="true" onClick={() => closeDrawer('navigation')} />}
       {(activeDrawer === 'context' || activeDrawer === 'portrait') && <div className="drawer-backdrop context-backdrop" aria-hidden="true" onClick={() => closeDrawer(activeDrawer)} />}
       <div ref={navigationDrawer} className="contents" inert={activeDrawer === 'context' || activeDrawer === 'portrait'}
@@ -889,5 +892,5 @@ export function Workspace() {
     {!previewFromUsage && inputPreview}
     {editor?.kind === 'tools' && session && <ToolsEditor state={state} send={send} busy={busy} close={() => setEditor(null)} openSessionSettings={() => setEditor({ kind: 'session-settings' })} openGlobalSettings={(initialPage) => setEditor({ kind: 'global', initialPage })} />}
     {editor?.kind === 'snapshots' && state.selection === 'session' && <RequestHistory key={state.session.id} state={state} close={() => setEditor(null)} />}
-  </div></VoiceLibraryOptions.Provider></DrawingPresets.Provider>
+  </div></VoiceLibraryOptions.Provider></DrawingPresets.Provider></DialogTheme.Provider>
 }

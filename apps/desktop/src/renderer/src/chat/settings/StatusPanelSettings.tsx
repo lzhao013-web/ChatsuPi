@@ -20,7 +20,7 @@ export function StatusPanelSettings({ config, change }: ModuleSettingsProps) {
   const [working, setWorking] = useState(false)
   const [error, setError] = useState('')
   const fileInput = useRef<HTMLInputElement>(null)
-  const { ask, confirmDialog } = useConfirm()
+  const { ask, discard, confirmDialog } = useConfirm()
   const selected = statusStyle(library, selectedId)
   const design = selected && { fields: selected.group.fields, layout: selected.style.layout, css: selected.style.css }
 
@@ -60,7 +60,7 @@ export function StatusPanelSettings({ config, change }: ModuleSettingsProps) {
   }
   const close = async () => {
     if (working || !editor) return
-    if ((name === editor.name && draft === editor.design) || await ask({ title: '放弃本次状态栏编辑？', description: '本次编辑没有应用到状态栏库。', confirmLabel: '放弃编辑' })) edit(null)
+    if ((name === editor.name && draft === editor.design) || await discard('关闭后不会把本次编辑应用到状态栏库。')) edit(null)
   }
   return <>
     <input ref={fileInput} type="file" accept=".json,application/json" aria-label="选择状态栏 JSON 文件" hidden onChange={(event) => {

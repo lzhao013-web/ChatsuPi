@@ -1,6 +1,6 @@
 .app-dialog.input-preview-dialog { width: min(876px, calc(100vw - 32px)); }
 .input-preview-dialog .app-dialog-body { padding-block: 14px 18px; }
-.input-preview-capacity { padding: 15px 18px 13px; border: 1px solid var(--border); border-radius: 14px; background: var(--background); }
+.input-preview-capacity { padding: 15px 18px 13px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
 .input-preview-line, .input-preview-values, .input-preview-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 5px 12px; }
 .input-preview-line { font-size: 12px; color: var(--muted-foreground); }
 .input-preview-line > span { display: inline-flex; align-items: center; gap: 5px; }
@@ -33,7 +33,7 @@
   --source-tools: #5e6e88;
   --source-draft: #a25449;
 }
-:root[data-theme='dark'] .input-preview-dialog {
+.input-preview-dialog[data-theme='dark'] {
   --source-history: #76baa7;
   --source-reference: #b59bdb;
   --source-system: #dbac6a;

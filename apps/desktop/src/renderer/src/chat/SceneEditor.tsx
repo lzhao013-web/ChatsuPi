@@ -25,11 +25,11 @@ export function SceneEditor({ editor, state, save, deleteScene, close }: {
   const [name, setName] = useState(scene?.name ?? '')
   const [background, setBackground] = useState(scene?.background ?? '')
   const [busy, setBusy] = useState(false), [error, setError] = useState('')
-  const { ask, confirmDialog } = useConfirm()
+  const { discard, confirmDialog } = useConfirm()
   const dirty = JSON.stringify(initial) !== JSON.stringify(ids) || name !== (scene?.name ?? '') || background !== (scene?.background ?? '')
   const cancel = async () => {
     if (busy) return
-    if (!dirty || await ask({ title: '放弃未保存的修改？', description: '关闭后不会保留本次修改。', cancelLabel: '继续编辑', confirmLabel: '放弃修改' })) close()
+    if (!dirty || await discard('关闭后不会保留名称、成员或公共背景的修改。')) close()
   }
   const submit = async () => {
     setError(''); setBusy(true)

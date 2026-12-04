@@ -49,9 +49,9 @@ export function CustomMacroPanel({ session, names, save, close }: {
   const draft = useMacroDraft(session)
   const inactive = [...new Set([...names.inactive, ...Object.keys(session.context.customMacros ?? {})])].filter((name) => !names.active.includes(name))
   const [error, setError] = useState(''), [busy, setBusy] = useState(false)
-  const { ask, confirmDialog } = useConfirm()
+  const { discard, confirmDialog } = useConfirm()
   const cancel = async () => {
-    if (!busy && (!draft.changed || await ask({ title: '放弃宏值修改？', description: '未保存的值不会用于本会话。', confirmLabel: '放弃修改' }))) close()
+    if (!busy && (!draft.changed || await discard('关闭后不会保留未保存的宏值。'))) close()
   }
   const submit = async () => {
     setBusy(true); setError('')
@@ -61,7 +61,7 @@ export function CustomMacroPanel({ session, names, save, close }: {
   }
   return <><Dialog title="自定义宏" className="context-compact-dialog" onClose={() => void cancel()} footer={<>
     {error && <p role="alert" className="error-box">{error}</p>}
-    <div className="app-dialog-actions"><Button type="button" variant="secondary" disabled={busy} onClick={() => void cancel()}>关闭</Button>
+    <div className="app-dialog-actions"><Button type="button" variant="secondary" disabled={busy} onClick={() => void cancel()}>取消</Button>
       <Button type="button" disabled={busy || !draft.changed} onClick={() => void submit()}>保存宏值</Button></div></>}>
     <p className="hint mb-3">{names.active.length ? '这些值用于当前会话，同名宏只需填写一次。' : '当前上下文没有使用自定义宏。在正文中写入 {{正文字数}} 并启用宏模板，即可在这里填写。'}</p>
     <fieldset disabled={busy} className="context-editor-stack"><MacroFields names={names.active} draft={draft} required />

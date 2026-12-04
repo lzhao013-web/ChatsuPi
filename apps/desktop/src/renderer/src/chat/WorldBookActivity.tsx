@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { BookOpen, LoaderCircle, Pin, Radio, Sparkles } from 'lucide-react'
 import type { WorldBookPreview } from '@chatsupi/core/world-books'
+import { SettingsSection } from '../components/ui/settings'
 import './world-books.css'
 
 export function useDraftWorldBookPreview(input: { sessionId?: string; version?: number; globalRevision?: number; entityRevision?: number; text: string }) {
@@ -27,7 +28,7 @@ export function WorldBookActivitySection({ title, activity, includesDraft = fals
 }) {
   const bookCount = activity?.ok ? activity.books.length : 0
   const entryCount = activity?.ok ? activity.books.reduce((sum, book) => sum + book.entries.length, 0) : 0
-  return <section className={`wb-activity ${live ? 'is-live' : ''} ${stale ? 'is-stale' : ''}`} aria-label={title}>
+  return <SettingsSection className={`wb-activity ${live ? 'is-live' : ''}`} aria-label={title}>
     <div className="wb-activity-head">
       <div className="wb-activity-title">
         {live ? <Radio size={13} aria-hidden="true" /> : <Sparkles size={13} aria-hidden="true" />}
@@ -69,5 +70,5 @@ export function WorldBookActivitySection({ title, activity, includesDraft = fals
             </ul>
           </li>)}
         </ul>}
-  </section>
+  </SettingsSection>
 }

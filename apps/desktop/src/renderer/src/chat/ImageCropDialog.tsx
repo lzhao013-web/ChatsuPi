@@ -5,6 +5,7 @@ import 'react-easy-crop/react-easy-crop.css'
 import { maxImageImportBytes } from '@chatsupi/core/appearance'
 import { Button } from '../components/ui/button'
 import { Dialog } from '../components/ui/dialog'
+import { useConfirm } from '../components/ui/confirm-dialog'
 
 const fullImage: Area = { x: 0, y: 0, width: 100, height: 100 }
 const maxZoom = 3
@@ -41,6 +42,7 @@ export function ImageCropDialog({ label, file, square, apply, close }: {
   label: string; file: File; square: boolean; apply: (id: string) => void; close: () => void
 }) {
   const instructionsId = useId()
+  const { discard, confirmDialog } = useConfirm()
   const [source, setSource] = useState<SourceImage | null>(null)
   const [crop, setCrop] = useState({ x: 0, y: 0 })
   const [zoom, setZoom] = useState(1)
@@ -89,10 +91,13 @@ export function ImageCropDialog({ label, file, square, apply, close }: {
     }
   }
   const percent = `${Math.round(zoom * 100)}%`
-  return createPortal(<Dialog title={`编辑${label}`} descriptionId={source ? instructionsId : undefined} className="image-crop-dialog"
-    closeLabel="关闭图片编辑" onClose={() => { if (!busy) close() }} footer={<div className="app-dialog-actions">
-      <Button type="button" variant="quiet" disabled={busy} onClick={close}>取消</Button>
-      <Button type="button" variant="secondary" disabled={busy || !source} onClick={() => source && void confirm(source)}>使用原图</Button>
+  const cancel = async () => {
+    if (!busy && ((zoom === 1 && !crop.x && !crop.y) || await discard('关闭后不会保留本次裁剪调整。'))) close()
+  }
+  return <>{createPortal(<Dialog title={`编辑${label}`} descriptionId={source ? instructionsId : undefined} className="image-crop-dialog"
+    closeLabel="关闭图片编辑" onClose={() => void cancel()} footer={<div className="app-dialog-actions">
+      <Button type="button" variant="quiet" className="me-auto" disabled={busy || !source} onClick={() => source && void confirm(source)}>使用原图</Button>
+      <Button type="button" variant="secondary" disabled={busy} onClick={() => void cancel()}>取消</Button>
       <Button type="button" disabled={busy || !source || !area} onClick={() => source && area && void confirm(source, area)}>{busy ? '正在导入…' : '应用裁剪'}</Button>
     </div>}>
     {source ? <div className="image-crop-editor" aria-busy={busy}>
@@ -109,5 +114,5 @@ export function ImageCropDialog({ label, file, square, apply, close }: {
       </label>
     </div> : !error && <p role="status" className="hint">正在读取图片…</p>}
     {error && <p role="alert" className="error-box">{error}</p>}
-  </Dialog>, document.body)
+  </Dialog>, document.body)}{confirmDialog}</>
 }

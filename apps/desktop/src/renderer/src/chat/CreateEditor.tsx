@@ -7,6 +7,7 @@ import type { ModuleTemplate, ModuleDescriptor } from '@chatsupi/core/preset-con
 import { templateReferences } from '@chatsupi/core/templates'
 import { Button } from '../components/ui/button'
 import { Dialog } from '../components/ui/dialog'
+import { useConfirm } from '../components/ui/confirm-dialog'
 import { GlobalSettings, type SettingsPage } from './GlobalSettings'
 import { ModelOptions } from './ModelOptions'
 import { templateFields } from './module-template-fields'
@@ -46,11 +47,13 @@ export function CreateEditor({ state, create, save, close }: {
   const [modulesExpanded, setModulesExpanded] = useState(false)
   const [regularName, setRegularName] = useState('新实体'), [fileName, setFileName] = useState('')
   const [draft, setDraft] = useState<{ file: EntityFile; filename: string } | null>(null)
-  const [modelId, setModelId] = useState(state.global.defaultModelProfileId)
-  const [personaId, setPersonaId] = useState(state.global.defaultUserPersonaId ?? '')
+  const [defaults] = useState(() => ({ model: state.global.defaultModelProfileId, persona: state.global.defaultUserPersonaId ?? '' }))
+  const [modelId, setModelId] = useState(defaults.model)
+  const [personaId, setPersonaId] = useState(defaults.persona)
   const [manage, setManage] = useState<SettingsPage | null>(null)
   const [reading, setReading] = useState(false), [submitting, setSubmitting] = useState(false), [error, setError] = useState('')
   const busy = reading || submitting
+  const { discard, confirmDialog } = useConfirm()
   const formId = useId(), modelFieldId = useId(), personaFieldId = useId()
   const personaHintId = `${personaFieldId}-required`
   const fileInput = useRef<HTMLInputElement>(null), nameInput = useRef<HTMLInputElement>(null), personaInput = useRef<HTMLSelectElement>(null)
@@ -98,7 +101,10 @@ export function CreateEditor({ state, create, save, close }: {
     } catch (cause) { setError(cause instanceof Error ? cause.message : '读取实体文件失败') }
     finally { setReading(false) }
   }
-  const cancel = () => { if (!busy) close() }
+  const dirty = source.kind === 'preset' || draft !== null || regularName !== '新实体' || modelId !== defaults.model || personaId !== defaults.persona
+  const cancel = async () => {
+    if (!busy && (!dirty || await discard('关闭后不会保留本次新建实体的设置。'))) close()
+  }
   const submit = async () => {
     if (!canCreate) return
     setSubmitting(true); setError('')
@@ -110,8 +116,8 @@ export function CreateEditor({ state, create, save, close }: {
     } catch (cause) { setError(cause instanceof Error ? cause.message : '创建失败') }
     finally { setSubmitting(false) }
   }
-  if (manage) return <GlobalSettings state={state} save={save} initialPage={manage} close={() => setManage(null)} />
-  return <Dialog title="新建实体" bare className="module-editor-dialog create-entity-dialog" onClose={cancel}>
+  if (manage) return <GlobalSettings state={state} save={save} initialPage={manage} returnLabel="返回新建实体" close={() => setManage(null)} />
+  return <><Dialog title="新建实体" bare className="module-editor-dialog create-entity-dialog" onClose={() => void cancel()}>
     <form id={formId} className="module-editor-form" onSubmit={(event) => { event.preventDefault(); void submit() }}>
       <fieldset disabled={busy} className="module-editor-form">
         <div className="create-workbench">
@@ -200,11 +206,11 @@ export function CreateEditor({ state, create, save, close }: {
           {error && <p role="alert" className="error-box">{error}</p>}
           {needsPersona && <button type="button" className="text-button justify-self-start" onClick={() => { personaInput.current?.scrollIntoView({ block: 'center' }); personaInput.current?.focus({ preventScroll: true }) }}>去选择用户人设</button>}
           <div className="module-editor-footer-bar"><div className="module-editor-footer-group">
-            <Button type="button" variant="secondary" disabled={busy} onClick={cancel}>取消</Button>
+            <Button type="button" variant="secondary" disabled={busy} onClick={() => void cancel()}>取消</Button>
             <Button type="submit" form={formId} disabled={!canCreate}>{submitting ? '正在创建…' : '创建实体与会话'}</Button>
           </div></div>
         </footer>
       </fieldset>
     </form>
-  </Dialog>
+  </Dialog>{confirmDialog}</>
 }

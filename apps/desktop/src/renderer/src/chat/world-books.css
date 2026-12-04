@@ -1,10 +1,7 @@
 /* 世界书快速切换弹窗、生效预览与选书列表样式 */
 
 .app-dialog.world-book-switch-dialog { width: min(500px, calc(100vw - 32px)); }
-.world-book-switch-dialog .app-dialog-body { padding: 18px 22px 22px; }
-
-.wb-switch-stack { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-.wb-activity-stack { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.wb-switch-stack { display: grid; gap: 20px; min-width: 0; }
 
 .wb-dialog-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 12px; width: 100%; }
 .wb-dialog-footer > .app-dialog-actions { margin-inline-start: auto; }
@@ -12,16 +9,16 @@
 .wb-manage-link:hover:not(:disabled) { color: var(--primary); }
 
 /* ── 世界书生效预览区 ── */
-.wb-activity { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 13px; background: var(--surface-muted); min-width: 0; transition: border-color .15s ease; }
-.wb-activity.is-live { border-color: var(--accent-border); background: color-mix(in srgb, var(--primary-soft) 55%, var(--surface-muted)); }
-.wb-activity.is-stale { border-color: var(--warning-border); }
+.wb-activity { gap: 8px; }
+.wb-activity-stack { display: grid; gap: 12px; min-width: 0; padding-block-end: 16px; border-bottom: 1px solid var(--border); }
+.wb-activity-stack .wb-activity + .wb-activity { padding-block-start: 12px; }
 .wb-activity-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; min-width: 0; }
 .wb-activity-title { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
 .wb-activity-title > svg { flex: none; color: var(--muted-foreground); }
 .wb-activity.is-live .wb-activity-title > svg { color: var(--accent-strong); }
-.wb-activity-title > h3 { margin: 0; font-size: 13px; font-weight: 600; color: var(--foreground); }
+.wb-activity-title > h3 { margin: 0; color: var(--foreground); }
 .wb-activity-badges { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 5px; }
-.wb-activity-empty { display: flex; align-items: center; justify-content: center; gap: 7px; padding: 12px 10px; border: 1px dashed var(--border); border-radius: 9px; background: color-mix(in srgb, var(--surface) 60%, transparent); color: var(--muted-foreground); font-size: 12.5px; }
+.wb-activity-empty { display: flex; align-items: center; gap: 7px; color: var(--muted-foreground); font-size: 13px; }
 .wb-activity-empty > svg { flex: none; }
 .wb-spin { animation: wb-spin .9s linear infinite; }
 @keyframes wb-spin { to { transform: rotate(360deg); } }
@@ -43,9 +40,6 @@
 .wb-reason-keyword { display: inline-block; margin-inline-start: 2px; padding: 0 5px; border: 1px solid var(--success-border); border-radius: 6px; background: var(--success-soft); color: var(--success); font-weight: 600; overflow-wrap: anywhere; }
 
 /* ── 本会话选书面板与三段式切换 ── */
-.wb-selection-panel { display: flex; flex-direction: column; gap: 12px; min-width: 0; margin: 0; padding: 14px; border: 1px solid var(--border); border-radius: 13px; background: var(--surface); }
-.wb-selection-panel-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; }
-.wb-selection-panel-head > h3 { margin: 0; font-size: 13.5px; font-weight: 600; color: var(--foreground); }
 .wb-selection-fields { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 
 .wb-mode-field { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
@@ -54,7 +48,7 @@
 .wb-mode-option { display: inline-flex; align-items: center; justify-content: center; min-width: 0; min-height: 32px; padding: 4px 8px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--muted-foreground); font-size: 13px; font-weight: 500; white-space: nowrap; transition: background-color .14s ease, color .14s ease, border-color .14s ease, box-shadow .14s ease; }
 .wb-mode-option:hover:not(:disabled, .is-active) { color: var(--foreground); background: color-mix(in srgb, var(--surface) 60%, transparent); }
 .wb-mode-option.is-active { background: var(--surface); color: var(--foreground); font-weight: 600; border-color: color-mix(in srgb, var(--border) 75%, transparent); box-shadow: 0 1px 3px rgb(var(--shadow-rgb) / .08); }
-:root[data-theme='dark'] .wb-mode-option.is-active { background: var(--primary-soft); color: var(--primary-soft-foreground); border-color: var(--accent-border); box-shadow: none; }
+.app-dialog[data-theme='dark'] .wb-mode-option.is-active { background: var(--primary-soft); color: var(--primary-soft-foreground); border-color: var(--accent-border); box-shadow: none; }
 .wb-mode-option:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 
 /* ── 跟随默认 / 不使用说明卡与提示条 ── */
@@ -248,12 +242,11 @@
 }
 @media (max-width: 520px) {
   .app-dialog.world-book-switch-dialog { width: calc(100vw - 24px); }
-  .world-book-switch-dialog .app-dialog-body { padding: 14px 16px 18px; }
   .wb-mode-option { padding: 6px 4px; font-size: 12px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .wb-spin { animation: none; }
-  .wb-activity, .wb-mode-option, .wb-picker-row, .wb-entry-nav-item, .wb-filter-chip, .wb-review-item, .wb-pending-chevron, .wb-enable-toggle, .wb-import-source > summary::before { transition: none; }
+  .wb-mode-option, .wb-picker-row, .wb-entry-nav-item, .wb-filter-chip, .wb-review-item, .wb-pending-chevron, .wb-enable-toggle, .wb-import-source > summary::before { transition: none; }
 }
 @media (forced-colors: active) {
   .wb-mode-option.is-active, .wb-picker-row.is-selected, .wb-entry-nav-item.is-selected, .wb-filter-chip.is-active { outline: 2px solid Highlight; outline-offset: -2px; }
