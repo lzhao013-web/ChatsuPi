@@ -1,3 +1,4 @@
+import { processingImpact } from './ProcessingTrace'
 import { useState, type ReactNode } from 'react'
 import { ChevronLeft, ChevronRight, History } from 'lucide-react'
 import { initialGreetings, replyVersions, type ChatCommand, type ChatMessage, type SessionChatState, type RunSummary } from '@chatsupi/core/chat-contracts'
@@ -16,6 +17,8 @@ export function MessageFooter({ message, attempts, state, send, busy, primary, m
   message: ChatMessage; attempts: RunSummary[]; state: SessionChatState; send: (command: ChatCommand) => void; busy: boolean
   primary: ReactNode; menu: (activate: (action: () => void) => void, records: ReactNode) => ReactNode
 }) {
+  const [onlyAdopted, setOnlyAdopted] = useState(false)
+  const processed = attempts.find(r => r.id === message.runId)?.processing
   const [recordsOpen, setRecordsOpen] = useState(false)
   const timestamp = attempts.find((run) => run.id === message.runId)?.createdAt ?? message.createdAt
   const fullTime = dateTimeFormat.format(new Date(timestamp))
@@ -42,6 +45,9 @@ export function MessageFooter({ message, attempts, state, send, busy, primary, m
     <button type="button" className="icon-button" aria-label="下一个开场白" disabled={locked || greetingIndex >= greetings.length - 1} onClick={() => selectGreeting(greetingIndex + 1)}><ChevronRight size={14} aria-hidden="true" /></button>
   </div> : isInitialUntouched ? <span className="greeting-badge" data-testid="greeting-badge">开场白</span> : null
   return <footer className="reply-footer">
+    {processed && <button type="button" className="text-button inline-flex max-w-full items-center gap-1.5 text-left" aria-haspopup="dialog" onClick={() => { setOnlyAdopted(true); setRecordsOpen(true) }}>
+      <History size={13} className="shrink-0" aria-hidden="true" /><span className="shrink-0">处理记录</span><span className="hint">{processingImpact(processed)}</span>
+    </button>}
     <div className="message-info" data-testid="message-info">
       <time className="message-time" dateTime={timestamp} title={fullTime} aria-label={`消息时间：${fullTime}`}>{fullTime}</time>
       {output && <span data-testid="message-output-tokens" title={`当前版本最终模型响应的接口输出用量，包含接口计入的思考 Token${message.edited ? '，保留生成时用量，不按手动编辑后的正文重算' : ''}`}>输出 {output.tokens.toLocaleString('en-US')} Token</span>}
@@ -50,7 +56,7 @@ export function MessageFooter({ message, attempts, state, send, busy, primary, m
     <MessageActions primary={primary} versions={versions}
       menu={(activate) => menu(
         activate,
-        attempts.length > 0 && <button type="button" aria-haspopup="dialog" title="生成记录与思考全文" onClick={() => activate(() => setRecordsOpen(true))}><History size={14} aria-hidden="true" />生成记录</button>,
+        attempts.length > 0 && <button type="button" aria-haspopup="dialog" title="生成记录与思考全文" onClick={() => activate(() => { setOnlyAdopted(false); setRecordsOpen(true) })}><History size={14} aria-hidden="true" />生成记录</button>,
       )} />
     {recordsOpen && <Dialog title="生成记录" closeLabel="关闭生成记录" closeOnBackdrop onClose={() => setRecordsOpen(false)} className="reply-records-dialog"
       footer={<div className="inspector-dialog-footer">
@@ -64,12 +70,12 @@ export function MessageFooter({ message, attempts, state, send, busy, primary, m
         {variants.length > 1 && <span className="ui-pill is-accent">支持 {variants.length} 个回复版本切换</span>}
       </div>
       <div className="inspector-stack">
-        {[...attempts].reverse().map((run, reverseIndex) => {
+        {[...attempts].reverse().filter(r => !onlyAdopted || r.id === message.runId).map((run, reverseIndex) => {
           const edited = run.id === message.runId && message.edited ? message.text : message.replyEdits?.[run.id]
           const adopted = run.id === message.runId
           return <section className={`reply-record ${adopted ? 'is-adopted' : ''}`} key={run.id}>
-            <div className="reply-record-index">尝试 #{attempts.length - reverseIndex}</div>
-            <AttemptTrace {...{ run, state, send, busy }} adopted={adopted} />
+            <div className="reply-record-index">尝试 #{onlyAdopted ? attempts.indexOf(run) + 1 : attempts.length - reverseIndex}</div>
+            <AttemptTrace showProcessing {...{ run, state, send, busy }} adopted={adopted} />
             {edited !== undefined && <details className="tool-details inspector-disclosure"><summary>此版本的手动编辑</summary><MarkdownContent text={edited || '（空回复）'} /></details>}
           </section>
         })}

@@ -1,3 +1,6 @@
+import { ProcessingStore } from '../storage/processing-store'
+import { configSchemaFor, type ProcessingAttempt, type ProcessingTrial } from '../contracts/processing'
+import { planLine, processingPlan, trialStep } from './processing'
 import { Scenes, memberContext } from './scenes'
 import { SceneTurns, shouldChooseSpeaker } from './scene-turns'
 import { executeOnce } from '../pi/execute'
@@ -76,6 +79,7 @@ export class ChatService {
   private readonly titles: SessionTitles
   private readonly tools: ToolStore
   private readonly status: StatusStore
+  private readonly trials = new Map<string, { controller: AbortController; done: Promise<ProcessingAttempt> }>()
   private readonly statusDesigns = new Map<string, { controller: AbortController; done: Promise<import('../contracts/status-panel').StatusPanel> }>()
   private readonly presets: PresetStore
   constructor(db: Database.Database, private readonly dependencies: Dependencies) {
@@ -209,6 +213,22 @@ export class ChatService {
     }
     return result.text
   }
+  processingDetail(sessionId: string, runId: string) {
+    const detail = new ProcessingStore(this.store.db).detail(sessionId, runId)
+    return { ...detail, requests: this.store.requests(runId) }
+  }
+  trialProcessor(jobId: string, request: ProcessingTrial) {
+    if (this.trials.has(jobId)) throw new Error('试跑已开始')
+    const { step } = configSchemaFor(request.stage).parse({ step: request.step }), global = this.store.configs.global()
+    const { model, profile, connection } = resolveSessionSettings(global, { modelProfileId: step.model ?? request.modelId, userPersonaId: null, workspaceDirectory: null })
+    const controller = new AbortController()
+    const p = { step, id: jobId, name: '试跑此步', stage: request.stage, profileId: profile.id, modelName: `${profile.name} · ${profile.modelId}`, connectionName: connection.name, model, connection }
+    const done = trialStep(p, request.sample, {
+      sessionId: jobId, prepare: this.dependencies.prepare, signal: controller.signal, budget: global.runBudget, startedAt: performance.now(), usage: { requests: 0, calls: 0, milliseconds: 0 }, changed: () => {},
+    }).finally(() => this.trials.delete(jobId))
+    this.trials.set(jobId, { controller, done }); return done
+  }
+  cancelProcessorTrial(id: string) { this.trials.get(id)?.controller.abort() }
   statusDesignCharacters() {
     this.dependencies.configs.flush()
     const global = this.dependencies.configs.global(), registry = this.dependencies.registry.forGlobal(global)
@@ -258,6 +278,7 @@ export class ChatService {
     return {
       ok: true,
       scope: draftId ? 'draft' : operation.result.kind === 'replace' ? 'replacement' : operation.result.kind === 'extend' ? 'continuation' : 'saved',
+      processing: processingPlan(entity, session, registry, global).map(p => planLine(p, operation.trigger)),
       window: resolveContextWindow(resolved.model), modelName: resolved.profile.name,
       ...describeInput(compiled.value, session, entity, registry.list(), tools, groups, draftId, this.counter({
         modelId: resolved.model.provider.modelId, connection: resolved.connection, download: global.chatPreferences.downloadTokenizers !== false,
@@ -800,6 +821,11 @@ export class ChatService {
         move(session.messages, index, command.direction)
         this.store.saveSession(session); break
       }
+      case 'processing.recover': {
+        const session = this.session(command.sessionId, command.version)
+        if (this.isActive(session.id)) throw new Error('请等待当前生成或结算结束')
+        this.runs.recoverProcessing(session, command.runId, command.action); break
+      }
       case 'status.edit': case 'status.retry': case 'status.skip': {
         const session = this.session(command.sessionId, command.version)
         if (session.scene) {
@@ -874,7 +900,7 @@ export class ChatService {
   }
   async shutdown(): Promise<void> {
     this.titles.shutdown()
-    const jobs = [...this.statusDesigns.values()]
+    const jobs = [...this.statusDesigns.values(), ...this.trials.values()]
     for (const job of jobs) job.controller.abort()
     await Promise.all([this.sceneTurns.shutdown(), this.runs.shutdown(), Promise.allSettled(jobs.map(({ done }) => done))])
   }

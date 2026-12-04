@@ -573,7 +573,7 @@ button:disabled { cursor: default; opacity: .45; }
 
     .message-text:not(.activity-content *),
     > .reading-disclosure:has(> .thinking-text:not([hidden])),
-    > .reply-activity > .activity-content:not([hidden]),
+    .reply-activity:not(.activity-content *) > .activity-content:not([hidden]),
     > .tool-call:has(> .tool-disclosure[open]) {
       position: relative;
       isolation: isolate;
@@ -823,7 +823,7 @@ button:disabled { cursor: default; opacity: .45; }
 .session-run-writing i:last-child { width: 58%; }
 .session-run-indicator[data-phase='approval'] { color: var(--warning); }
 @media (prefers-reduced-motion: no-preference) {
-  .session-run-indicator[data-phase='waiting'] svg { animation: session-run-turn 1.6s linear infinite; }
+  .session-run-indicator > .session-run-spinner { animation: session-run-turn 1.6s linear infinite; }
   .session-run-indicator[data-phase='tools'] svg { animation: session-run-turn 3s linear infinite; }
   .session-run-indicator[data-phase='approval'] svg { animation: session-run-breathe 2.4s ease-in-out infinite; }
   .session-run-indicator[data-phase='settling'] svg path:last-child { animation: session-run-stack 1.4s ease-in-out infinite; }
@@ -1121,14 +1121,16 @@ button:disabled { cursor: default; opacity: .45; }
 .activity-toggle svg, .thinking-toggle svg, .tool-batch-toggle svg, .step-toggle svg { flex: none; color: var(--muted-foreground); transition: transform .18s ease, color .15s ease; }
 .activity-toggle:hover svg, .thinking-toggle:hover svg, .tool-batch-toggle:hover svg, .step-toggle:hover svg { color: currentColor; }
 .reply-activity .activity-status { flex: none; font-size: 11px; color: var(--muted-foreground); }
-.activity-toggle > :is(.activity-status, .generation-status) { padding-inline-start: 7px; border-inline-start: 1px solid var(--pill-divider); }
+.activity-toggle > span + :is(.activity-status, .generation-status) { padding-inline-start: 7px; border-inline-start: 1px solid var(--pill-divider); }
 .reply-activity.is-awaiting .activity-toggle { border-color: var(--warning-border); background: var(--warning-soft); }
 .reply-activity.is-awaiting .activity-toggle > :is(.activity-status, .generation-status) { border-inline-start-color: var(--warning-border); }
 .reply-activity.is-awaiting .activity-toggle .activity-status, .tool-batch.is-awaiting .tool-batch-toggle .activity-status { color: var(--warning); }
 .reply-activity.has-issue .activity-toggle { border-color: var(--danger-border); background: var(--danger-soft); }
 .reply-activity.has-issue .activity-toggle > :is(.activity-status, .generation-status) { border-inline-start-color: var(--danger-border); }
 .reply-activity.has-issue .activity-toggle .activity-status, .tool-batch.has-issue .tool-batch-toggle .activity-status { color: var(--danger); }
-.activity-toggle .generation-status { margin: 0; gap: 6px; font-size: 11px; }
+.activity-toggle .generation-status { min-width: 0; margin: 0; gap: 6px; }
+.activity-toggle > svg + .generation-status { color: inherit; }
+.activity-toggle > span + .generation-status { font-size: 11px; }
 .activity-content, .thinking-text { min-width: 0; margin-inline-start: 12px; border-inline-start: 1px solid var(--border); padding-inline-start: 11px; }
 .tool-batch-calls, .step-content, :is(.activity-content, .attempt-trace) .thinking-text { min-width: 0; margin-inline-start: 6px; border-inline-start: 1px solid var(--border); padding-inline-start: 17px; }
 .activity-content { margin-block: 6px 4px; padding-block: 2px; }

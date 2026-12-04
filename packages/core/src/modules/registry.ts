@@ -29,6 +29,7 @@ export interface ToolContribution<T extends AgentTool | ReviewableTool = AgentTo
 export interface ResolvedTool extends ToolContribution { info: ToolInfo; targetInfo?: (args: unknown) => ToolInfo }
 import type { ModuleInstance, ModuleMode, VariableName } from '../contracts/chat'
 import type { KeywordLogic } from '../contracts/world-books'
+import type { ProcessingDefinition } from '../contracts/processing'
 import type { RegexRule } from '../contracts/regex'
 
 export interface KeywordCondition {
@@ -65,6 +66,7 @@ export interface ModuleDefinition<T extends Record<string, unknown>> {
   contributeInitialMessages?: (config: T) => InitialMessage[]
   contributeTools?: (config: T, scope: ModuleSessionScope) => ToolContribution[]
   contributeOutputCarrier?: (config: T) => OutputCarrierDefinition
+  contributeProcessor?: (config: T) => ProcessingDefinition
   contributeRegexRules?: (config: T) => RegexRule[]
 }
 interface BoundConfig {
@@ -75,6 +77,7 @@ interface BoundConfig {
   initialMessages: () => InitialMessage[]
   tools: (scope: ModuleSessionScope) => ToolContribution[]
   outputCarrier: () => OutputCarrierDefinition | undefined
+  processor?: ProcessingDefinition
   regexRules: () => RegexRule[]
 }
 type Binding = BoundConfig | { issue: string }
@@ -119,6 +122,7 @@ export class ModuleRegistry {
           resolve: (scope, id) => ({ contributions: definition.contributeContext?.(config, scope, id) ?? [], variables: definition.contributeVariables?.(config, scope) ?? [] }),
           initialMessages: () => definition.contributeInitialMessages?.(config) ?? [],
           tools: (scope) => definition.contributeTools?.(config, scope) ?? [],
+          processor: definition.contributeProcessor?.(config),
           outputCarrier: () => definition.contributeOutputCarrier?.(config), regexRules: () => definition.contributeRegexRules?.(config) ?? [],
         }
       },
@@ -225,6 +229,8 @@ export class ModuleRegistry {
   outputCarrier(instance: ModuleInstance): OutputCarrierDefinition | undefined {
     return this.required(instance).outputCarrier()
   }
+
+  processor(instance: ModuleInstance) { return this.required(instance).processor }
 
   regexRules(instance: ModuleInstance): RegexRule[] {
     return this.required(instance).regexRules()

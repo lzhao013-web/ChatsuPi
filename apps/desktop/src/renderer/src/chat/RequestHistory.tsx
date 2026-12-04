@@ -14,7 +14,7 @@ function HistoryTrace({ run, state }: { run: RunSummary; state: SessionChatState
   const [open, setOpen] = useState(false)
   return <details className="inspector-disclosure mt-3" onToggle={(event) => setOpen(event.currentTarget.open)}>
     <summary>生成记录</summary>
-    {open && <AttemptTrace run={run} state={state} />}
+    {open && <AttemptTrace run={run} state={state} showProcessing />}
   </details>
 }
 
@@ -59,8 +59,8 @@ export function RequestHistory({ state, close }: { state: SessionChatState; clos
   }, [load, sessionId])
 
   const allRuns = page?.runs ?? []
-  const issueCount = allRuns.filter((run) => run.status !== 'succeeded' || !!run.error).length
-  const visibleRuns = filter === 'issues' ? allRuns.filter((run) => run.status !== 'succeeded' || !!run.error) : allRuns
+  const issueCount = allRuns.filter((run) => run.status !== 'succeeded' || !!run.error || !!run.processing?.recovery).length
+  const visibleRuns = filter === 'issues' ? allRuns.filter((run) => run.status !== 'succeeded' || !!run.error || !!run.processing?.recovery) : allRuns
 
   return <Dialog title="历史请求 · 只读" className="inspector-dialog request-history-dialog" closeLabel="关闭历史请求" closeOnBackdrop onClose={close}
     footer={<div className="inspector-dialog-footer">
@@ -101,8 +101,9 @@ export function RequestHistory({ state, close }: { state: SessionChatState; clos
             {run.requests.length} 次模型请求 · 输出 {run.text.length} 字
           </p>
           {run.error && <p className="error-box mt-2">{run.error}</p>}
+          {run.processing?.recovery === 'extra' && <p className="warning-box mt-2">正文已完成，附加处理未完成：{run.processing.issue}</p>}
 
-          {run.status !== 'running' && run.outputMessageId === null && !run.text
+          {run.processing || (run.status !== 'running' && run.outputMessageId === null && !run.text)
             ? <HistoryTrace run={run} state={state} />
             : <details className="inspector-disclosure mt-3">
               <summary>本次输出（失败或取消时可能不完整）</summary>

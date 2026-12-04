@@ -10,6 +10,7 @@
     "./model": "./src/contracts/model.ts",
     "./media-models": "./src/contracts/media-models.ts",
     "./configuration": "./src/contracts/configuration.ts",
+    "./processing": "./src/contracts/processing.ts",
     "./exchange": "./src/contracts/exchange.ts",
     "./character": "./src/contracts/character.ts",
     "./memory": "./src/contracts/memory.ts",

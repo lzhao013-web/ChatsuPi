@@ -1,15 +1,30 @@
-import { randomUUID } from 'node:crypto'
 import type { ModuleInstance } from '../contracts/chat'
 import type { GlobalPreset, ModuleTemplate } from '../contracts/presets'
 
-/** 模板只在创建时复制，之后与实体没有配置继承关系。 */
+/** 装配副本换用新 ID。配置中形如 { $instance: UUID } 的显式引用随目标复制，普通字符串不变。 */
+function copyConfig(config: Record<string, unknown>, ids: Map<string, string>) {
+  const copy = structuredClone(config)
+  function remap(value: unknown): void {
+    if (!value || typeof value !== 'object') return
+    if ('$instance' in value && typeof value.$instance === 'string' && Object.keys(value).length === 1) {
+      value.$instance = ids.get(value.$instance) ?? value.$instance
+    } else Object.values(value).forEach(remap)
+  }
+  remap(copy)
+  return copy
+}
 export function instantiatePreset(preset: Pick<GlobalPreset, 'modules'>): ModuleInstance[] {
-  return preset.modules.map(({ moduleId, name, configVersion, config, enabled }) => ({ instanceId: randomUUID(), moduleId, name, configVersion, enabled, config: structuredClone(config) }))
+  const ids = new Map(preset.modules.map(item => [item.templateId, crypto.randomUUID()]))
+  return preset.modules.map(({ templateId, config, ...rest }) => ({ ...rest, instanceId: ids.get(templateId)!, config: copyConfig(config, ids) }))
 }
 export function templatesFromInstances(instances: ModuleInstance[]): ModuleTemplate[] {
-  return instances.map(({ moduleId, name, configVersion, config, enabled }) => ({ templateId: randomUUID(), moduleId, name, configVersion, enabled, config: structuredClone(config) }))
+  const ids = new Map(instances.map(item => [item.instanceId, crypto.randomUUID()]))
+  return instances.map(({ instanceId, config, ...rest }) => ({ ...rest, templateId: ids.get(instanceId)!, config: copyConfig(config, ids) }))
+}
+export function cloneTemplates(modules: GlobalPreset['modules']) {
+  const ids = new Map(modules.map(item => [item.templateId, crypto.randomUUID()]))
+  return modules.map(({ templateId, config, ...rest }) => ({ ...rest, templateId: ids.get(templateId)!, config: copyConfig(config, ids) }))
 }
 export function clonePreset(preset: GlobalPreset, name: string): GlobalPreset {
-  return { ...structuredClone(preset), id: randomUUID(), name, revision: 1,
-    modules: preset.modules.map((item) => ({ ...structuredClone(item), templateId: randomUUID() })) }
+  return { ...structuredClone(preset), id: crypto.randomUUID(), name, revision: 1, modules: cloneTemplates(preset.modules) }
 }

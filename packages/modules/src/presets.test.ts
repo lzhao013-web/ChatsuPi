@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs'
+import { entityFileSchema } from '@chatsupi/core/exchange'
+import { processingStepSchema } from '@chatsupi/core/processing'
 import { randomUUID } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import { ModuleRegistry } from '@chatsupi/core/modules'
@@ -25,6 +28,17 @@ describe('全局预设模板', () => {
       a[0].config.unrelated = '独立改动'; expect(b[0].config.unrelated).toBeUndefined(); expect(preset.modules[0].config.unrelated).toBeUndefined()
       expect(templatesFromInstances(b).map((item) => item.templateId)).not.toEqual(b.map((item) => item.instanceId))
     }
+  })
+  it('跨实例字段引用随实体导出、预设复制和重新装配切换到新实例', () => {
+    const file = entityFileSchema.parse(JSON.parse(readFileSync(new URL('../../../examples/entities/纸上编辑室.chatsupi.entity.json', import.meta.url), 'utf8')))
+    const original = instantiatePreset(file.content)
+    const preset = { id: randomUUID(), revision: 1, name: '编辑室导出', description: '', modules: templatesFromInstances(original) }
+    const copy = instantiatePreset(clonePreset(preset, '副本'))
+    expect(original.map(i => i.instanceId)).not.toEqual(copy.map(i => i.instanceId))
+    const [, brief, proof, final] = copy
+    expect(processingStepSchema.parse(brief.config.step).fields[0].source.$instance).toBe(proof.instanceId)
+    expect(processingStepSchema.parse(proof.config.step).fields[0].source.$instance).toBe(brief.instanceId)
+    expect(processingStepSchema.parse(final.config.step).condition?.source.$instance).toBe(proof.instanceId)
   })
   it('模板顶层不接受会话数据、人设正文、目录或凭据', () => {
     for (const key of ['messages', 'settings', 'workspaceDirectory', 'userPersonaId', 'apiKey', 'grants']) {
@@ -58,7 +72,8 @@ describe('全局预设模板', () => {
 describe('模块目录契约', () => {
   it('模块拥有唯一默认配置和可序列化表单描述，列表改动不改变注册内容', () => {
     const modules = registry(), first = modules.list()
-    expect(first).toHaveLength(12)
+    expect(first.map(item => item.moduleId)).toEqual(expect.arrayContaining(['before-generation', 'after-response']))
+    expect(first).toHaveLength(14)
     for (const item of first) {
       expect(Object.keys(item.defaultConfig).sort()).toEqual(item.fields.map((field) => field.key).sort())
       expect(JSON.parse(JSON.stringify(item))).toEqual(item)

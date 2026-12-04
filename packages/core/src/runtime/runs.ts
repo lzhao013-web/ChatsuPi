@@ -14,8 +14,14 @@ import { requestMapper } from '../pi/request-mapping'
 import type { ChatStore } from '../storage/chat-store'
 import { StatusStore, type StatusTurn } from '../storage/status-store'
 import { sessionStatus, settleStatus, statusBudget, statusTurn } from './status-panel'
-import { rememberReplyEdit } from './reply-versions'
-import { formatMemoryNotice, formatRestoreNotice } from './memory-sync'
+import { publishReply } from './publish-reply'
+import { ProcessingTurn, previousFields, holdsDraft, splitAfter, emptyDetail, type ProcessingResume } from './processing-turn'
+import { processingPlan, selectMaterial } from './processing'
+import { ProcessingStore } from '../storage/processing-store'
+import { assembleContext } from '../context/compile'
+import { MacroRuntime } from '../context/templates'
+import type { ExecutionResult } from '../pi/execute'
+import { formatMemoryNotice, formatRestoreNotice, planMemorySync, runMemoryChanges } from './memory-sync'
 import { MemoryStore } from '../storage/memory-store'
 import { ToolStore } from '../storage/tool-store'
 import { RunTools } from './tools'
@@ -29,7 +35,7 @@ const failures = {
   'unsupported-response': '未收到有效的最终回答。工具执行情况请检查调用记录。',
   'output-limit': '模型达到本次输出长度上限。若接口支持，请在全局模型配置中调高「最大输出 Token」。未自动重试。',
 }
-interface Running { memory: { id: string; write: boolean }[]; state: Omit<ActiveRun, 'awaitingApproval' | 'hasRunGrant'>; controller: AbortController; done: Promise<void>; tools: RunTools }
+interface Running { memory: { id: string; write: boolean }[]; state: Omit<ActiveRun, 'awaitingApproval' | 'hasRunGrant' | 'processingStep'>; controller: AbortController; done: Promise<void>; tools: RunTools; turn?: ProcessingTurn }
 export interface SpeakerSelection { speakerId: string; payloadJson?: string }
 
 export class RunService {
@@ -46,7 +52,18 @@ export class RunService {
     private readonly onFatal: () => void,
     private readonly onReplySaved: (sessionId: string) => void,
   ) { this.status = new StatusStore(store.db) }
-  list(): ActiveRun[] { return [...this.active.values()].map(({ state, tools, controller }) => ({ ...state, awaitingApproval: tools.awaitingApproval, hasRunGrant: tools.hasRunGrant && !controller.signal.aborted })) }
+  private readonly prepareRetained: PrepareModel = (model, connection, sessionId) => {
+    const current = this.store.configs.global().connections.find(c => c.id === connection.id)
+    if (!current || !isDeepStrictEqual({ ...current, name: connection.name }, connection)) throw new Error(`「${connection.name}」的连接设置已变更，未向原地址发送材料。`)
+    return this.prepare(model, current, sessionId)
+  }
+  list(): ActiveRun[] {
+    return [...this.active.values()].map(({ state, tools, controller, turn }) => {
+      const step = turn?.detail.attempts.at(-1)
+      return { ...state, processingStep: step?.state === 'running' ? step.name : undefined,
+        awaitingApproval: tools.awaitingApproval, hasRunGrant: tools.hasRunGrant && !controller.signal.aborted }
+    })
+  }
   memoryOwner(id: string, writersOnly = false): string | null {
     for (const [sessionId, memory] of this.preparing) if (memory.some((book) => book.id === id && (!writersOnly || book.write))) return sessionId
     for (const [sessionId, run] of this.active) if (run.memory.some((book) => book.id === id && (!writersOnly || book.write))) return sessionId
@@ -55,7 +72,8 @@ export class RunService {
   isActive(sessionId: string): boolean { return this.active.has(sessionId) || this.preparing.has(sessionId) || this.statusRetries.has(sessionId) }
   settling(sessionId: string): string | undefined {
     const state = this.active.get(sessionId)?.state
-    return state?.phase === 'settling' ? state.runId : this.statusRetries.get(sessionId)?.runId
+    if (state?.phase === 'settling' || (state?.phase === 'attaching' && this.status.selected([state.runId]).get(state.runId)?.state === 'pending')) return state.runId
+    return this.statusRetries.get(sessionId)?.runId
   }
   assertMessageEditable(sessionId: string, messageId: string): void {
     const state = this.active.get(sessionId)?.state
@@ -104,12 +122,15 @@ export class RunService {
     }
     const restoreEntries = new Map(operation.result.kind === 'replace' ? [...writers].map((id) =>
       [id, memoryPlan.interruptedBaseline.get(id) ?? memoryStore.load(id).entries] as const) : [])
+    const plan = processingPlan(entity, session, registry, global)
+    const hasPre = plan.some(p => p.stage === 'before')
+    const hold = holdsDraft(plan, operation.trigger)
     this.preparing.set(session.id, memory)
     let preview
-    try { preview = await input.compile() } finally { this.preparing.delete(session.id) }
+    try { preview = await input.compile(hasPre) } finally { this.preparing.delete(session.id) }
     controller.signal.throwIfAborted()
     if (!preview.ok) throw new Error(preview.error)
-    const compiled = preview.value
+    let compiled = preview.value
     if (this.closing) throw new Error('应用正在退出')
     if (this.store.session(session.id).version !== session.version || this.store.entity(entity.id).revision !== entity.revision
       || this.store.configs.global().revision !== global.revision) throw new Error('编译期间会话或设置已更新，请重新生成')
@@ -123,16 +144,22 @@ export class RunService {
       return { id, name: book.name }
     }))
     const prepared = this.prepare(resolved.model, resolved.connection, session.id)
-    const messages = toPiMessages(compiled.outputCarrier?.messages ?? compiled.messages, prepared.model)
+    const data = new ProcessingStore(this.store.db)
+    const previousFieldsUsed = previousFields(data, plan, compiled, session, entity)
+    const priorInput = plan.length && operation.retriedRunId ? this.store.runInput(session.id, operation.retriedRunId) as { processingUserId?: string | null } : undefined
+    const processingUserId = user?.id ?? priorInput?.processingUserId ?? (operation.retriedRunId ? session.messages.find(m => m.author === 'user' && m.runId === operation.retriedRunId)?.id : null) ?? null
     const modules = this.registry.list()
     const tools = resolvedTools.map((item) => item.info)
-    const mapRequest = requestMapper(compiled, inputSourceIdentity(session, entity, modules, null), tools, !!global.runBudget && Object.values(global.runBudget).some((value) => value !== undefined))
+    const turn = plan.length ? new ProcessingTurn(this.store, runId, hold, {
+      trigger: operation.trigger, target: operation.result.kind, previous: previousFieldsUsed,
+      detail: { ...emptyDetail(), main: { profile: `${resolved.profile.name} · ${resolved.profile.modelId}`, connection: resolved.connection.name } },
+    }, this.prepareRetained, controller.signal, session.id, global.runBudget, () => this.emit({ type: 'processing.changed', sessionId: session.id })) : undefined
     this.store.transaction(() => {
       for (const [bookId, entries] of memoryPlan.nextEntries) memoryStore.restore(bookId, entries)
       if (sessionChanged) this.store.saveSession(session)
       this.store.beginRun(runId, session.id, operation, {
         ...operation, replyId, afterMessageId, macroVariablesBefore, entity, session: { ...session, version: session.version + (sessionChanged ? 1 : 0) },
-        registeredModules: modules, resolvedGlobal: { revision: global.revision, model: resolved.model, userPersona: resolved.scope.userPersona, runBudget: global.runBudget,
+        ...(turn && { processingUserId }), registeredModules: modules, resolvedGlobal: { revision: global.revision, model: resolved.model, userPersona: resolved.scope.userPersona, runBudget: global.runBudget,
           ...(selectedWorldBooks ? { worldBooks: selectedWorldBooks } : {}),
         }, compiled, tools, allowTools, speakerSelection,
       }, replyId, afterMessageId, entity.id)
@@ -148,121 +175,151 @@ export class RunService {
       ...operation, speakerId: entity.id, regexRules, runId, replyId, sessionId: session.id, userMessageId: user?.id ?? null, text: '', thinking: '', phase: 'waiting', sequence: 0,
       worldBooks: describeWorldBookActivity(compiled, session, global.worldBooks ?? [], null),
     }
+    if (turn) { if (hasPre) state.phase = 'preparing'; turn.save() }
     const done = Promise.resolve().then(async () => {
       try {
         let sequence = 0, cacheReadReported = false
         let usage = { requests: 0, calls: 0, milliseconds: 0 }
         let carrierResponse: OutputCarrierResponse | undefined
         const publishProgress = () => this.emit({ type: 'progress', sessionId: session.id, runId, text: state.text, thinking: state.thinking, phase: state.phase, sequence: state.sequence })
-        const result = await executeOnce({
-          ...prepared, messages, signal: controller.signal, budget: global.runBudget,
-          onUsage: panel ? (used) => { usage = used } : undefined,
-          ...(resolved.connection.kind === 'chatgpt-subscription' ? { promptCacheSessionId: session.id } : {}),
-          tools: runTools.tools(), beforeToolCall: runTools.beforeToolCall,
-          ...(compiled.outputCarrier ? { outputCarrier: { tool: compiled.outputCarrier.tool, onResponse: (response: OutputCarrierResponse) => { carrierResponse = response } } } : {}),
-          onRequestStart: () => {
-            state.sequence++; state.phase = 'waiting'; state.text = ''; state.thinking = ''
-            publishProgress()
-          },
-          onEvent: async (event, requestDurationMs) => {
-            if ((event.type === 'message_update' || event.type === 'message_end') && event.message.role === 'assistant') {
-              Object.assign(state, assistantDisplay(event.message))
-              if (event.type === 'message_update') {
-                const kind = event.assistantMessageEvent.type
-                if (kind.startsWith('thinking_')) state.phase = 'thinking'
-                else if (kind.startsWith('text_')) state.phase = 'output'
-                else if (kind.startsWith('toolcall_')) state.phase = 'tools'
-              }
-              if (event.type === 'message_end') state.phase = event.message.content.some((block) => block.type === 'toolCall') ? 'tools' : 'waiting'
-              publishProgress()
+        let processingError: string | null = null
+        const main = async (): Promise<ExecutionResult> => {
+          if (turn && hasPre) {
+            try {
+              await turn.before(plan, compiled, session, processingUserId)
+              controller.signal.throwIfAborted()
+              const packed = assembleContext(entity, session, registry, operation.result, input.groups, allowTools, compiled, new MacroRuntime(compiled.macroVariables))
+              if (!packed.ok) throw new Error(packed.error)
+              this.store.transaction(() => {
+                if (!isDeepStrictEqual(compiled.macroVariables, packed.value.macroVariables)) {
+                  const current = this.store.session(session.id, entity.id)
+                  if (!isDeepStrictEqual(current.context.macroVariables ?? {}, compiled.macroVariables)) throw new Error('宏变量在输入准备期间已改变，请重试')
+                  current.context.macroVariables = packed.value.macroVariables; this.store.saveSession(current)
+                }
+                this.store.freezeProcessedContext(runId, packed.value)
+              })
+              compiled = packed.value
+            } catch (error) {
+              processingError = error instanceof Error ? error.message : '输入准备失败，主模型尚未收到请求。'
+              return controller.signal.aborted ? { status: 'cancelled', text: '' } : { status: 'failed', error: 'execution', text: '' }
             }
-            await runTools.event(event, requestDurationMs, cacheReadReported, event.type === 'message_end' ? carrierResponse : undefined)
-            if (event.type === 'message_end') carrierResponse = undefined
-          },
-          options: { ...prepared.options, onProviderStreamEvent: (chunk, model) => {
-            cacheReadReported = reportedCacheRead(model.api, chunk) ?? cacheReadReported
-          }, onPayload: (payload, model) => {
-            cacheReadReported = false
-            this.store.snapshot(runId, ++sequence, requestFields(payload), mapRequest(payload, model, runTools.groups))
-            this.emit({ type: 'history.changed', sessionId: session.id })
-            return undefined
-          } },
-        })
+          }
+          const messages = toPiMessages(compiled.outputCarrier?.messages ?? compiled.messages, prepared.model)
+          const mapRequest = requestMapper(compiled, inputSourceIdentity(session, entity, modules, null), tools, !!global.runBudget && Object.values(global.runBudget).some(v => v !== undefined))
+          return executeOnce({
+            ...prepared, messages, signal: controller.signal, budget: global.runBudget,
+            priorUsage: turn?.usage, onUsage: panel || turn ? used => { usage = used; if (turn) turn.io.usage = used } : undefined,
+            ...(resolved.connection.kind === 'chatgpt-subscription' ? { promptCacheSessionId: session.id } : {}),
+            tools: runTools.tools(), beforeToolCall: runTools.beforeToolCall,
+            ...(compiled.outputCarrier && { outputCarrier: { tool: compiled.outputCarrier.tool, onResponse: (response: OutputCarrierResponse) => { carrierResponse = response } } }),
+            onRequestStart: () => {
+              state.sequence++; state.phase = 'waiting'; state.text = ''; state.thinking = ''
+              publishProgress()
+            },
+            onEvent: async (event, requestDurationMs) => {
+              if ((event.type === 'message_update' || event.type === 'message_end') && event.message.role === 'assistant') {
+                Object.assign(state, assistantDisplay(event.message))
+                if (event.type === 'message_update') {
+                  const kind = event.assistantMessageEvent.type
+                  if (kind.startsWith('thinking_')) state.phase = 'thinking'
+                  else if (kind.startsWith('text_')) state.phase = 'output'
+                  else if (kind.startsWith('toolcall_')) state.phase = 'tools'
+                }
+                if (event.type === 'message_end') state.phase = event.message.content.some(block => block.type === 'toolCall') ? 'tools' : 'waiting'
+                publishProgress()
+              }
+              await runTools.event(event, requestDurationMs, cacheReadReported, event.type === 'message_end' ? carrierResponse : undefined)
+              if (event.type === 'message_end') carrierResponse = undefined
+            },
+            options: { ...prepared.options, onProviderStreamEvent: (chunk, model) => {
+              cacheReadReported = reportedCacheRead(model.api, chunk) ?? cacheReadReported
+            }, onPayload: (payload, model) => {
+              cacheReadReported = false
+              const n = turn ? data.nextRequest(runId) : ++sequence
+              this.store.snapshot(runId, n, requestFields(payload), mapRequest(payload, model, runTools.groups))
+              if (turn) { turn.detail.mainRequests.push(n); turn.save() }
+              this.emit({ type: 'history.changed', sessionId: session.id })
+            } },
+          })
+        }
+        let result = await main()
         runTools.settle()
+        let resume: ProcessingResume | undefined
+        let extras: ProcessingResume['steps'] = []
+        if (turn && result.status === 'succeeded') {
+          turn.detail.raw = result.text
+          const steps = plan.filter(p => p.stage === 'after').map(p => ({ p, material: selectMaterial(p.step, compiled, session, processingUserId) }))
+          const phases = splitAfter(steps, operation.trigger)
+          extras = phases.extras
+          if (steps.length) {
+            const frozen: ProcessingResume = { steps, previous: previousFieldsUsed, trigger: operation.trigger, version: this.store.session(session.id).version, panel: panel ?? undefined, statusUser, allowTools, mainModel: resolved.model, mainConnection: resolved.connection }
+            resume = frozen
+            this.store.transaction(() => { turn.save(); turn.data.checkpoint(runId, frozen) })
+            state.text = result.text; state.thinking = ''; state.phase = hold ? 'finalizing' : 'attaching'; publishProgress()
+          }
+          const failed = await turn.after(phases.drafting)
+          const blocked = failed.find(a => a.routes.some(f => f.to === 'draft'))
+          if (blocked) {
+            processingError = `原答已保留，尚未采用。「${blocked.name}」：${blocked.note}`
+            result = controller.signal.aborted ? { status: 'cancelled', text: '' } : { status: 'failed', text: '', error: 'execution' }
+            turn.save('draft')
+          } else result = { ...result, text: turn.finalize() }
+        } else if (turn && hold && result.text) {
+          turn.detail.raw = result.text; turn.save()
+        }
         let finishNotice: string | null = null
-        let pendingStatus: { turn: StatusTurn; budget: NonNullable<ExecuteInput['budget']> } | undefined
+        let pendingStatus: StatusTurn | undefined
         this.store.transaction(() => {
           // 重新读取当前业务状态，保留流式期间用户对其他消息和设置的编辑。
           const current = this.store.session(session.id,entity.id)
           let answerId: string | null = null
           let savedRunText = result.text
-          if (operation.result.kind === 'replace') {
-            if (result.status === 'succeeded') {
-              const targetId = operation.result.messageId
-              const target = current.messages.find((message) => message.id === targetId)!
-              answerId = targetId
-              rememberReplyEdit(target)
-              target.text = result.text; target.status = 'complete'; target.runId = runId; target.edited = false
-              this.store.saveSession(current)
-              finishNotice = formatMemoryNotice('regenerate-done', memoryPlan)
-            } else {
-              const restored: { bookName: string; scope: 'session' | 'entity' }[] = []
-              for (const [bookId, baseline] of restoreEntries) {
-                if (!memoryStore.has(bookId) || isDeepStrictEqual(memoryStore.load(bookId).entries, baseline)) continue
-                memoryStore.restore(bookId, baseline)
-                restored.push(label(bookId))
-              }
-              if (restored.length) finishNotice = formatRestoreNotice(restored)
+          if (result.status === 'succeeded' && (operation.result.kind !== 'extend' || result.text.length > 0 || result.stopReason === 'toolUse')) {
+            answerId = replyId
+            savedRunText = publishReply(this.store, current, entity, operation.result, runId, replyId, result.text, operation.trigger === 'retry')
+            if (operation.result.kind === 'replace') finishNotice = formatMemoryNotice('regenerate-done', memoryPlan)
+          } else if (result.status !== 'succeeded' && operation.result.kind === 'replace') {
+            const restored: { bookName: string; scope: 'session' | 'entity' }[] = []
+            for (const [bookId, baseline] of restoreEntries) {
+              if (!memoryStore.has(bookId) || isDeepStrictEqual(memoryStore.load(bookId).entries, baseline)) continue
+              memoryStore.restore(bookId, baseline)
+              restored.push(label(bookId))
             }
-          } else if (operation.result.kind === 'extend') {
-            if (result.status === 'succeeded' && (result.text.length > 0 || result.stopReason === 'toolUse')) {
-              const targetId = operation.result.messageId
-              const target = current.messages.find((message) => message.id === targetId)!
-              const combined = `${target.text}${result.text}`
-              answerId = targetId
-              savedRunText = combined
-              if (target.author === 'model') {
-                rememberReplyEdit(target)
-                target.text = combined; target.status = 'complete'; target.runId = runId; target.edited = false
-              } else {
-                target.text = combined; target.edited = true
-              }
-              this.store.saveSession(current)
-            }
-          } else if (result.text || result.status === 'succeeded') {
-            const reply = appendMessage(current, result.text, 'assistant', 'model', runId, result.status === 'succeeded' ? 'complete' : result.status, replyId)
+            if (restored.length) finishNotice = formatRestoreNotice(restored)
+          } else if (result.status !== 'succeeded' && operation.result.kind === 'append' && result.text && !hold) {
+            const reply = appendMessage(current, result.text, 'assistant', 'model', runId, result.status, replyId)
             reply.speaker = {id:entity.id,name:entity.name}; answerId = reply.id
-            if (current.scene && result.status === 'succeeded' && !(current.scene.speakerPinned && operation.trigger === 'retry' && entity.id !== current.scene.nextSpeakerId)) {
-              delete current.scene.speakerPinned
-              const ids = current.scene.memberIds
-              this.store.scenes.advance(current.id,ids[(ids.indexOf(entity.id)+1)%ids.length])
-            }
             this.store.saveSession(current)
           }
           if (panel && answerId && result.status === 'succeeded' && current.messages.some((message) => message.id === answerId && message.runId === runId)) {
-            let turn = statusTurn(panel, statusUser, result.text, allowTools)
-            if (turn.state === 'pending') {
-              const budget = statusBudget(global.runBudget, usage)
-              if (budget) pendingStatus = { turn, budget }
-              else turn = { ...turn, state: 'failed', issue: '本轮运行预算不足，未发送状态结算请求。' }
-            }
-            this.status.save(runId, turn)
+            const status = statusTurn(panel, statusUser, result.text, allowTools)
+            this.status.save(runId, status)
+            if (status.state === 'pending') pendingStatus = status
           }
           for (const group of runTools.groups) {
             group.beforeMessageId = answerId
-            if (answerId) group.textInReply = true
+            if (answerId || turn?.detail.raw !== undefined) group.textInReply = true
             group.enabled = group.messages.every((message) => message.role !== 'toolResult' || !message.isError)
             toolStore.saveGroup(session.id, group)
           }
-          this.store.finishRun(runId, result.status, savedRunText, result.status === 'failed' ? result.error === 'limit' ? formatRunLimit(result.limit)
+          if (turn && result.status === 'succeeded') turn.save()
+          this.store.finishRun(runId, result.status, savedRunText, processingError ?? (result.status === 'failed' ? result.error === 'limit' ? formatRunLimit(result.limit)
             : result.error === 'output-limit' && resolved.model.maxTokens === null ? '模型达到服务端的输出长度上限。可缩短请求内容后重试。'
-            : result.error === 'provider' ? result.hint ?? failures.provider : failures[result.error] : null, answerId)
+            : result.error === 'provider' ? result.hint ?? failures.provider : failures[result.error] : null), answerId)
         })
+        if (turn && resume && result.status === 'succeeded') {
+          state.phase = 'attaching'; state.text = ''; publishProgress()
+          if (extras.length) await turn.after(extras)
+          const failed = turn.detail.attempts.some(a => a.stage === 'after' && a.state === 'failed')
+          turn.save(failed ? 'extra' : undefined); if (!failed) turn.data.checkpoint(runId, null)
+        }
         if (pendingStatus) {
-          state.phase = 'settling'
-          publishProgress()
-          this.emit({ type: 'status.changed', sessionId: session.id })
-          await this.finishStatus(session.id, runId, pendingStatus.turn, prepared, controller.signal, pendingStatus.budget)
+          const budget = statusBudget(global.runBudget, turn?.usage ?? usage)
+          if (budget) {
+            state.phase = 'settling'; publishProgress()
+            this.emit({ type: 'status.changed', sessionId: session.id })
+            await this.finishStatus(session.id, runId, pendingStatus, prepared, controller.signal, budget)
+          } else this.status.save(runId, { ...pendingStatus, state: 'failed', issue: '本轮运行预算不足，未发送状态结算请求。' })
         }
         this.active.delete(session.id)
         if (finishNotice) this.emit({ type: 'memory.notice', sessionId: session.id, message: finishNotice })
@@ -274,11 +331,79 @@ export class RunService {
         this.active.delete(session.id)
       }
     })
-    this.active.set(session.id, { state, controller, done, tools: runTools, memory })
+    this.active.set(session.id, { state, controller, done, tools: runTools, memory, turn })
     void done.catch(this.onFatal)
     return runId
   }
   wait(sessionId: string): Promise<void> | undefined { return this.active.get(sessionId)?.done }
+  recoverProcessing(session: Session, runId: string, action: 'retry' | 'adopt'): void {
+    if (this.isActive(session.id)) throw new Error('请等待当前处理结束')
+    const run = this.store.executions(session.id).find(r => r.id === runId), mode = run?.processing?.recovery
+    if (!run?.replyId || !mode || (action === 'adopt' && mode !== 'draft')) throw new Error('这次应答没有对应的恢复操作')
+    const data = new ProcessingStore(this.store.db), resume = data.resume(session.id, runId), detail = data.detail(session.id, runId)
+    const speaker = this.store.session(session.id, run.speakerId), entity = this.store.entity(speaker.entityId), replyId = run.replyId
+    const checkTarget = () => {
+      const current = this.store.session(session.id, entity.id)
+      if (mode === 'draft' ? current.version !== resume.version || this.store.latestRun(session.id)?.id !== runId : !current.messages.some(m => m.id === replyId && m.runId === runId)) throw new Error('会话或采用的版本已经改变，不能将这次处理覆盖到当前回复。原答仍可在生成记录查看。')
+      return current
+    }
+    checkTarget()
+    const global = this.store.configs.global(), controller = new AbortController(), toolStore = new ToolStore(this.store.db)
+    const notify = () => this.emit({ type: 'processing.changed', sessionId: session.id })
+    const turn = new ProcessingTurn(this.store, runId, run.processing!.hold, { detail, previous: resume.previous, trigger: resume.trigger, target: run.result.kind }, this.prepareRetained, controller.signal, session.id, global.runBudget, notify)
+    const state: Running['state'] = { ...run, speakerId: entity.id, regexRules: [], runId, replyId, userMessageId: null, text: detail.raw ?? '', thinking: '', sequence: 0, phase: mode === 'draft' ? 'finalizing' : 'attaching', worldBooks: [] }
+    const tools = new RunTools(toolStore, session.id, runId, [], notify, notify)
+    const done = Promise.resolve().then(async () => {
+      let adopted = false
+      try {
+        const phases = splitAfter(resume.steps, resume.trigger)
+        // 正文已采用时仍需补跑可能排在定稿之前的附加步骤。已成功的步骤不会再次请求。
+        const pending = mode === 'extra' ? resume.steps : phases.drafting
+        let failures = action === 'retry' ? await turn.after(pending) : []
+        if (failures.some(a => a.routes.some(f => f.to === 'draft'))) { turn.save('draft'); return }
+        const current = checkTarget()
+        let status: StatusTurn | undefined
+        this.store.transaction(() => {
+          if (mode === 'draft') {
+            if (run.result.kind === 'replace') {
+              const target = current.messages.find(m => m.id === replyId)!, memory = new MemoryStore(this.store.db), calls = toolStore.calls(session.id)
+              const changes = (id: string) => runMemoryChanges(calls, id, entity, session.id, this.registry)
+              const sync = planMemorySync(memory, target.runId ? changes(target.runId) : [], changes(runId))
+              for (const [id, entries] of sync.nextEntries) { if (this.memoryOwner(id)) throw new Error('记忆本正在其他会话使用，请稍后采用'); memory.restore(id, entries) }
+              const notice = formatMemoryNotice('version', sync); if (notice) this.emit({ type: 'memory.notice', sessionId: session.id, message: notice })
+            }
+            const text = turn.finalize(action === 'adopt')
+            const saved = publishReply(this.store, current, entity, run.result, runId, replyId, text, run.trigger === 'retry')
+            this.store.db.prepare("UPDATE chat_runs SET status='succeeded',text=?,error=NULL,output_message_id=? WHERE id=?").run(saved, replyId, runId)
+            for (const group of toolStore.groups(session.id).filter(g => g.runId === runId)) toolStore.saveGroup(session.id, { ...group, beforeMessageId: replyId, textInReply: true })
+            if (resume.panel && current.messages.some(m => m.runId === runId)) { status = statusTurn(resume.panel, resume.statusUser, text, resume.allowTools); this.status.save(runId, status) }
+            adopted = true
+          }
+          turn.save(failures.length ? 'extra' : undefined)
+          if (!failures.length && !(adopted && action === 'retry' && phases.extras.length)) data.checkpoint(runId, null)
+        })
+        if (adopted && action === 'retry' && phases.extras.length) {
+          state.phase = 'attaching'; state.text = ''; notify()
+          failures = await turn.after(phases.extras)
+          turn.save(failures.length ? 'extra' : undefined)
+          if (!failures.length) data.checkpoint(runId, null)
+        }
+        if (status?.state === 'pending') {
+          const budget = statusBudget(global.runBudget, turn.usage)
+          if (budget) { state.phase = 'settling'; notify(); await this.finishStatus(session.id, runId, status, this.prepareRetained(resume.mainModel, resume.mainConnection, session.id), controller.signal, budget) }
+          else this.status.save(runId, { ...status, state: 'failed', issue: '运行预算不足，未发送状态结算请求。' })
+        }
+      } catch (error) {
+        const issue = error instanceof Error ? error.message : '无法采用处理结果'
+        if (!adopted) turn.save(mode, issue)
+        else if (state.phase === 'settling') {
+          const pending = this.status.selected([runId]).get(runId)
+          if (pending) this.status.save(runId, { ...pending, state: 'failed', issue })
+        } else turn.save('extra', issue)
+      } finally { this.active.delete(session.id); this.emit({ type: 'finished', sessionId: session.id, runId, replySaved: adopted }); if (adopted) this.onReplySaved(session.id) }
+    })
+    this.active.set(session.id, { state, tools, controller, done, memory: [], turn }); notify(); void done.catch(this.onFatal)
+  }
   retryStatus(session: Session, runId: string): void {
     if (this.isActive(session.id)) throw new Error('请等待当前生成或结算结束')
     const entity = this.store.entity(session.entityId)

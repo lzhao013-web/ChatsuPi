@@ -31,6 +31,8 @@ import { VariableEditor } from './VariableEditor'
 import { ToolsEditor } from './Tools'
 import { ReplyActivity, runStatusTones } from './ExecutionTrace'
 import { RequestHistory } from './RequestHistory'
+import { ActivityFold } from './ActivityToggle'
+import { ProcessingLive, ProcessingTrace, Recovery } from './ProcessingTrace'
 import { GenerationStatus, phaseLabels, SessionRunIndicator } from './GenerationStatus'
 import { ContextUsage } from './ContextUsage'
 import { ContextPreviewDialog } from './ContextPreviewDialog'
@@ -116,10 +118,10 @@ export function Workspace() {
   const activeBackground = (!state?.session?.scene && entity?.appearance?.background || state?.global.appearance?.background) ?? null
   const detectedBackgroundTone = useBackgroundTone(activeBackground)
   const backgroundTone = resolveWorkspaceBackgroundTone(effectiveTheme, detectedBackgroundTone)
-  const imagePaletteStyle = useMemo(() => activeBackground && backgroundTone === 'dark' && allowImageEffects && palette
-    ? paletteVariables(palette, 'dark', true) as CSSProperties : undefined, [activeBackground, backgroundTone, allowImageEffects, palette])
   const workspaceTheme = activeBackground && allowImageEffects ? backgroundTone : effectiveTheme
   const dialogTheme = useMemo(() => ({ mode: workspaceTheme, style: paletteVariables(palette, workspaceTheme) }), [palette, workspaceTheme])
+  const imagePaletteStyle = useMemo(() => activeBackground && backgroundTone === 'dark' && allowImageEffects && palette
+    ? paletteVariables(palette, 'dark', true) as CSSProperties : undefined, [activeBackground, backgroundTone, allowImageEffects, palette])
   const entityPortrait = entity?.appearance?.portrait ?? null
   const showingPortrait = portraitOpen && !!entityPortrait && !!state?.session
   const activeDrawer: Drawer | null = narrowNavigation && navigationOpen
@@ -417,28 +419,30 @@ export function Workspace() {
   const rows = state.selection === 'session' ? conversationRows(state.session.messages, state.executions, state.dismissedRunIds) : []
   const liveContent = (replyId: string, renderText: (text: string, streaming?: boolean) => ReactNode) => {
     if (active?.replyId !== replyId || !live) return null
+    const run = state.executions.find(r => r.id === active.runId)
+    const hold = run?.processing?.hold
     const saved = state.runSteps.find((step) => step.runId === active.runId && step.sequence === live.sequence)
     const extensionId = active.result.kind === 'extend' ? active.result.messageId : null
     const extension = extensionId ? session?.messages.find((message) => message.id === extensionId) : undefined
     const combined = extension?.author === 'model' ? extension.text + live.text : live.text
-    const calls = state.toolCalls.filter((call) => call.runId === active.runId)
-    const waiting = calls.some((call) => call.status === 'awaiting') ? '等待工具授权' : calls.some((call) => call.status === 'executing') ? '工具执行中' : '等待模型继续回答'
-    const label = live.phase === 'tools'
-      ? waiting
-      : live.phase === 'waiting' && active.result.kind === 'replace'
-        ? '正在重新生成'
-        : live.phase === 'waiting' && active.result.kind === 'extend'
-          ? '正在续写'
-          : undefined
+    const statusInActivity = live.phase === 'thinking' || (live.phase === 'tools' && state.toolCalls.some(call => call.runId === active.runId))
+    const label = live.phase === 'output' && hold ? '正在生成回复'
+      : live.phase === 'tools' ? '等待模型继续回答'
+      : live.phase === 'waiting' && active.result.kind === 'replace' ? '正在重新生成'
+      : live.phase === 'waiting' && active.result.kind === 'extend' ? '正在续写' : undefined
     return <div className="live-output" data-testid="streaming-message" aria-busy="true">
-      {live.phase !== 'thinking' && !(live.phase === 'tools' && calls.length) && <GenerationStatus phase={live.phase} label={label} />}
-      {!saved?.toolCallIds.length && live.text && <Fragment key={live.sequence}>{renderText(combined, live.phase === 'output')}</Fragment>}
+      {run?.processing
+        ? <ProcessingLive run={run} phase={live.phase} step={active.phase === live.phase ? active.processingStep : undefined}
+          showStatus={!statusInActivity} label={label} draft={hold ? live.text : undefined} />
+        : !statusInActivity && <GenerationStatus phase={live.phase} label={label} />}
+      {!hold && !saved?.toolCallIds.length && live.text && <Fragment key={live.sequence}>{renderText(combined, live.phase === 'output')}</Fragment>}
     </div>
   }
   const outcome = (attempts: RunSummary[], dismiss?: () => void) => {
     const latest = attempts.at(-1)
     const unfinished = latest && ['failed', 'cancelled', 'interrupted'].includes(latest.status)
     const unknown = state.toolCalls.some((call) => call.status === 'unknown' && attempts.some((run) => run.id === call.runId))
+    const recovery = latest?.processing && state.selection === 'session' && <><Recovery run={latest} state={state} send={send} />{unfinished && <ActivityFold key={latest.id} summary="查看这次处理记录"><ProcessingTrace run={latest} /></ActivityFold>}</>
     const warning = unknown && <p className="warning-box my-2">有工具结果未知，外部操作可能已经发生，请先核实。</p>
     if (dismiss && latest && latest.status !== 'running') {
       const heading = { succeeded: '未产生最终回答', failed: '生成失败', cancelled: '生成已取消', interrupted: '生成已中断' }[latest.status]
@@ -448,12 +452,12 @@ export function Workspace() {
           <ResourceRemove disabled={busy} title="只移除聊天中的卡片，历史请求仍保留" onClick={dismiss}>从聊天中移除</ResourceRemove>
         </div>
         {latest.error && <p className={`run-notice ${runStatusTones[latest.status]}`}>{latest.error}</p>}
-        {warning}
+        {recovery}{warning}
       </header>
     }
-    return unfinished || unknown ? <div className="reply-outcome">
+    return unfinished || unknown || latest?.processing?.recovery ? <div className="reply-outcome">
       {unfinished && <p className={`run-notice my-2 ${runStatusTones[latest.status]}`}>本次尝试：{statusNames[latest.status]}。{latest.error || '未完成输出默认不参与上下文。'}</p>}
-      {warning}
+      {recovery}{warning}
     </div> : null
   }
   const bindings = state.preview?.ok ? state.preview.value.bindings : state.preview?.bindings ?? []
@@ -665,7 +669,7 @@ export function Workspace() {
               const showDateDivider = !!message && !!dateKey && dateKey !== (previousMessage ? localDateKey(previousMessage.createdAt) : '')
               const dateLabel = showDateDivider ? formatDateDivider(message.createdAt) : ''
               const index = message ? session.messages.indexOf(message) : -1
-              const generating = active?.replyId === id && !(live?.phase === 'settling' && message?.runId === active.runId)
+              const generating = active?.replyId === id && !((live?.phase === 'settling' || live?.phase === 'attaching') && message?.runId === active.runId)
               const authorId=message?.speaker?.id ?? attempts.at(-1)?.speakerId ?? session.entityId
               const author=state.entities.find(e=>e.id===authorId)
               const displayMode = resolveReplyDisplayMode(author?.replyDisplayMode, session.settings.replyDisplayMode)
@@ -706,7 +710,7 @@ export function Workspace() {
                 : <>
                   {showMeta && <div className="message-meta">{message.author === 'manual' && <strong>手动消息</strong>}{roleLabel && <span>{roleLabel}</span>}{message.edited && <span>已编辑</span>}{!entry.enabled && <span>已排除</span>}{message.status !== 'complete' && <span>未完成 · {message.status === 'cancelled' ? '取消' : '失败'}</span>}</div>}
                   <ReplyActivity {...{ message, state, send, busy, renderText, displayMode }} attempts={shownAttempts} live={generating ? live : undefined}>
-                    {generating ? <>{extending && message.author !== 'model' && message.text && <MarkdownContent text={message.text} className="message-text chat-prose" />}{liveContent(id, renderText)}</>
+                    {generating ? <>{((extending && message.author !== 'model') || shownAttempts.some(r => r.processing?.hold)) && message.text && (message.author === 'model' ? renderText(message.text) : <MarkdownContent text={message.text} className="message-text chat-prose" />)}{liveContent(id, renderText)}</>
                       : message.text && (message.author === 'model' ? renderText(message.text) : <MarkdownContent text={message.text} className="message-text chat-prose" />)}
                   </ReplyActivity>
                   {outcome(attempts)}
@@ -717,6 +721,8 @@ export function Workspace() {
                 {session.scene && message.speaker && <div className="scene-author"><EntityAvatar entity={author ?? message.speaker} />{message.speaker.name}</div>}
                 {message.author === 'user' && !isInlineEditing ? <div className="user-message-bubble" data-testid="user-message-bubble">{content}</div> : content}
                 {state.illustrations?.filter(p => p.messageId === id && p.runId === message.runId && p.greetingIndex === (message.author === 'initial' ? message.greetingIndex ?? 0 : 0)).map(p => <Picture key={p.id} picture={p} />)}
+                {active?.runId === message.runId && live?.phase === 'attaching' && attempts.find(r => r.id === message.runId) && <ProcessingLive run={attempts.find(r => r.id === message.runId)!} phase="attaching" step={active.processingStep} />}
+                {attempts.find(r => r.id === message.runId)?.processing?.attachments.map((a, i) => <ActivityFold key={`${message.runId}:${i}`} summary={`查看${a.label}`}><MarkdownContent text={a.text} /></ActivityFold>)}
                 {(clip || speechJob) && <SpeechAttachment key={`${id}:${voiceVersion}`} {...{ clip }} job={speechJob}
                   stale={clip?.sourceText !== message.text} sessionId={session.id} autoPlay={!!clip && replySpeech.playId === clip.id && !generating}
                   consumed={replySpeech.consumed} remove={(clipId) => void removeSpeech(clipId, session.id)} report={setError} />}

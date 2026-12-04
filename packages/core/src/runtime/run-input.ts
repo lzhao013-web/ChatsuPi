@@ -35,6 +35,6 @@ export function prepareRunInput(store: ChatStore, base: ModuleRegistry, entity: 
   const groups = tools.contextGroups(session.id,session.scene && entity.id), allowTools = !('allowTools' in intent) || intent.allowTools !== false
   return { latest, operation, global, resolved, memoryPlan, panel, registry, books, user, groups, allowTools,
     tools: () => allowTools ? resolveTools(entity, session, registry, shared).filter(({ info }) => info.enabled && !info.issue) : [],
-    compile: () => previewContext(entity, session, registry, operation.result, groups, allowTools, global.operationTimeouts?.regex),
+    compile: (deferCarrier = false) => previewContext(entity, session, registry, operation.result, groups, allowTools, global.operationTimeouts?.regex, deferCarrier),
   }
 }

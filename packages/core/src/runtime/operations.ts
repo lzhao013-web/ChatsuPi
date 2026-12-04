@@ -15,12 +15,13 @@ export function continuationTarget(session: Session): string | null {
 }
 
 export function canRetry(run: RunSummary | undefined): boolean {
-  return !!run && ['failed', 'cancelled', 'interrupted'].includes(run.status)
+  return !!run && run.processing?.recovery !== 'draft' && ['failed', 'cancelled', 'interrupted'].includes(run.status)
 }
 
 export function resolveOperation(session: Session, intent: RunIntent, latest: RunSummary | undefined): RunOperation {
   let operation: RunOperation
   if (intent.type === 'retry') {
+    if (latest?.id === intent.runId && latest.processing?.recovery === 'draft') throw new Error('主模型已应答。可以只重试定稿或采用原答，不需要重新执行主请求和工具。')
     if (!latest || latest.id !== intent.runId || !canRetry(latest)) throw new Error('只能重试当前会话最近一次失败、取消或异常中断的运行')
     operation = { trigger: 'retry', result: latest.result, retriedRunId: latest.id }
   } else {

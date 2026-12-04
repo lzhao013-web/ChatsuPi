@@ -45,6 +45,7 @@ import { assistantPreset } from '../presets/assistant'
 import { rpPreset } from '../presets/rp'
 import { externalHttpUrl } from '../shared/external-url'
 import { processRegex, stopRegexProcessing } from '@chatsupi/core/regex'
+import { processingTrialSchema } from '@chatsupi/core/processing'
 import { statusDesignRequestSchema } from '@chatsupi/core/status-panel'
 
 protocol.registerSchemesAsPrivileged([
@@ -392,6 +393,9 @@ async function bootstrap(): Promise<void> {
     const query = chatHistorySchema.parse(input)
     return chat.history(query.sessionId, query.before)
   })
+  ipcMain.handle(chatChannels.processingDetail, (event, sessionId, runId) => { assertSender(event); return chat.processingDetail(z.uuid().parse(sessionId), z.uuid().parse(runId)) })
+  ipcMain.handle(chatChannels.trialProcessor, (event, id, request) => { assertSender(event); return chat.trialProcessor(z.uuid().parse(id), processingTrialSchema.parse(request)) })
+  ipcMain.handle(chatChannels.cancelProcessorTrial, (event, id) => { assertSender(event); chat.cancelProcessorTrial(z.uuid().parse(id)) })
   ipcMain.handle(chatChannels.statusDesignCharacters, (event) => {
     assertSender(event)
     return chat.statusDesignCharacters()

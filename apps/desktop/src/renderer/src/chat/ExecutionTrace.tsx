@@ -1,3 +1,4 @@
+import { ProcessingTrace } from './ProcessingTrace'
 import { Fragment, useId, useState, type ReactNode } from 'react'
 import { ChevronRight, ShieldAlert } from 'lucide-react'
 import type { ReplyDisplayMode } from '@chatsupi/core/configuration'
@@ -145,9 +146,9 @@ function ExecutionStep({ step, calls, state, send, busy }: TraceView & { step: R
   const issue = toolIssue(calls)
   const status = approvals.length ? '等待授权' : issue
   return <section className={`execution-step ${issue ? 'has-issue' : ''}`} data-testid="execution-step" data-step={step.sequence}>
-    <button type="button" className="step-toggle" aria-expanded={expanded} aria-controls={id} onClick={() => setChoice({ key: disclosureKey, expanded: !expanded })}>
-      <ChevronRight size={12} className={expanded ? 'is-expanded' : ''} aria-hidden="true" /><span>步骤 {step.sequence} · {step.toolCallIds.length} 次调用</span>{status && <span className="step-status">{status}</span>}
-    </button>
+    <ActivityToggle variant="step" expanded={expanded} controls={id} toggle={() => setChoice({ key: disclosureKey, expanded: !expanded })}>
+      <span>步骤 {step.sequence} · {step.toolCallIds.length} 次调用</span>{status && <span className="step-status">{status}</span>}
+    </ActivityToggle>
     <div id={id} hidden={!expanded} className="step-content">
       {step.thinking && <div className="step-thinking" data-testid="step-thinking"><ThinkingPanel thinking={step.thinking} /></div>}
       {step.text && <MarkdownContent text={step.text} className="step-text" />}
@@ -157,7 +158,7 @@ function ExecutionStep({ step, calls, state, send, busy }: TraceView & { step: R
   </section>
 }
 
-export function AttemptTrace({ run, adopted, state, send, busy, live }: TraceView & { run: RunSummary; adopted?: boolean; live?: RunProgress }) {
+export function AttemptTrace({ run, adopted, state, send, busy, live, showProcessing = false }: TraceView & { showProcessing?: boolean; run: RunSummary; adopted?: boolean; live?: RunProgress }) {
   const calls = state.toolCalls.filter((call) => call.runId === run.id)
   const allSteps = state.runSteps.filter((step) => step.runId === run.id)
   const steps = allSteps.filter((step) => step.toolCallIds.length)
@@ -177,6 +178,7 @@ export function AttemptTrace({ run, adopted, state, send, busy, live }: TraceVie
   </>
   return <div className={`attempt-trace ${adopted ? 'is-adopted' : ''}`} data-testid="run-attempt" data-run-id={run.id}>
     {information}
+    {showProcessing && run.processing && <ProcessingTrace run={run} />}
     {steps.map((step) => <ExecutionStep key={step.sequence} {...{ step, state, send, busy }} calls={calls.filter((call) => call.step === step.sequence)} />)}
     {run.status === 'running'
       ? live && <ThinkingPanel thinking={live.thinking} active={live.phase === 'thinking'} showStatus={false} />
@@ -188,7 +190,7 @@ export function AttemptTrace({ run, adopted, state, send, busy, live }: TraceVie
       <pre tabIndex={0}>{JSON.stringify(step.outputCarrier, null, 2)}</pre>
     </details>)}
     {!calls.length && <p className="hint my-2">本次没有工具执行记录。</p>}
-    {run.status !== 'running' && run.text && !steps.some((step) => step.text === run.text) && <details className="tool-details inspector-disclosure"><summary>这次尝试的输出 · 只读</summary><MarkdownContent text={run.text} /></details>}
+    {run.status !== 'running' && run.text && !(showProcessing && run.processing && run.status === 'succeeded' && run.result.kind !== 'extend') && !steps.some((step) => step.text === run.text) && <details className="tool-details inspector-disclosure"><summary>这次尝试的输出 · 只读</summary><MarkdownContent text={run.text} /></details>}
   </div>
 }
 

@@ -196,7 +196,7 @@ export async function resolveContext(entity: Entity, session: Session, registry:
   return { items, order, ...variables, macroVariables: macros.snapshot(), ...(projected.errors.length ? { resourceErrors: projected.errors } : {}), ...(projected.selections.length ? { selectedResources: projected.selections } : {}) }
 }
 
-export async function previewContext(entity: Entity, session: Session, registry: ModuleRegistry, target: ResultTarget = { kind: 'append' }, groups: ContextToolGroup[] = [], allowTools = true, regexMilliseconds?: number): Promise<ContextPreview> {
+export async function previewContext(entity: Entity, session: Session, registry: ModuleRegistry, target: ResultTarget = { kind: 'append' }, groups: ContextToolGroup[] = [], allowTools = true, regexMilliseconds?: number, deferCarrier = false): Promise<ContextPreview> {
   const moduleErrors = entity.instances.flatMap((instance) => {
     if (!session.context.includedInstances.includes(instance.instanceId) || !(session.context.instanceStates[instance.instanceId] ?? instance.enabled)) return []
     const issue = registry.configurationIssue(instance)
@@ -207,6 +207,10 @@ export async function previewContext(entity: Entity, session: Session, registry:
   const resolved = await resolveContext(entity, session, registry, target, macros, regexMilliseconds)
   const invalid = resolved.items.filter((item) => item.issue && !['instance-disabled', 'entry-disabled', 'replacement-target', 'condition-unmet', 'source-disabled', 'unsupported'].includes(item.excluded ?? ''))
   if (invalid.length || resolved.variableErrors.length || resolved.resourceErrors?.length) return { ok: false, ...resolved, error: [...resolved.variableErrors, ...resolved.resourceErrors ?? [], ...invalid.map((item) => `${item.label}：${item.issue}`)].join('\n') }
+  return assembleContext(entity, session, registry, target, groups, allowTools && !deferCarrier, resolved, macros)
+}
+
+export function assembleContext(entity: Entity, session: Session, registry: ModuleRegistry, target: ResultTarget, groups: ContextToolGroup[], allowTools: boolean, resolved: ResolvedContext, macros: MacroRuntime): ContextPreview {
   const replacedToolGroupIds: string[] = []
   const enabledGroups = groups.filter((group) => {
     if (!group.enabled) return false

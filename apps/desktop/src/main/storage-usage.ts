@@ -99,6 +99,7 @@ export async function storageUsage(paths: StoragePaths, db: Database.Database, c
     ['resources', '参考音频', 'SELECT sum(octet_length(wav)) FROM speech_references'],
     ['records', '历史请求快照', 'SELECT sum(octet_length(payload_json) + coalesce(octet_length(sources_json),0)) FROM request_snapshots'],
     ['records', '运行输入与结果', 'SELECT sum(octet_length(input_json) + octet_length(text) + octet_length(result_json) + coalesce(octet_length(error),0)) FROM chat_runs'],
+    ['records', '发送前与应答后处理', 'SELECT sum(octet_length(summary_json) + octet_length(detail_json) + octet_length(retained_json) + coalesce(octet_length(resume_json),0)) FROM processing_runs'],
     ['records', '生成步骤', 'SELECT sum(octet_length(json)) FROM run_steps'],
     ['records', '工具调用', 'SELECT sum(octet_length(json)) FROM tool_calls'],
     ['records', '工具调用组', 'SELECT sum(octet_length(json)) FROM tool_groups'],

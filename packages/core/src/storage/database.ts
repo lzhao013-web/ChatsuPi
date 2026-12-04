@@ -8,6 +8,7 @@ import { illustrationTables } from './illustrations'
 import { speechTables } from './speech'
 import { migrateMemory } from './memory-store'
 import { sceneTables, sessionSituationColumn } from './scenes'
+import { processingTables, ProcessingStore } from './processing-store'
 import { statusTables } from './status-store'
 
 const migrations = [
@@ -60,6 +61,7 @@ const migrations = [
   sceneTables,
   sessionSituationColumn,
   `CREATE TABLE dismissed_execution_cards (run_id TEXT PRIMARY KEY REFERENCES chat_runs(id) ON DELETE CASCADE);`,
+  processingTables,
 ]
 
 export function openDatabase(filename: string): Database.Database {
@@ -88,6 +90,7 @@ export function openDatabase(filename: string): Database.Database {
         }
       }
       if (db.prepare("SELECT name FROM sqlite_master WHERE name='probe_runs'").get()) db.prepare("UPDATE probe_runs SET status = 'interrupted', error = '上次运行异常中断，未自动重试' WHERE status = 'running'").run()
+      new ProcessingStore(db).interrupt()
       db.prepare("UPDATE chat_runs SET status = 'interrupted', error = '上次运行异常中断，未自动重试' WHERE status = 'running'").run()
     })()
     return db

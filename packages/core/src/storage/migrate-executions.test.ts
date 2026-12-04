@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite'
 import type Database from 'better-sqlite3'
 import { describe, expect, it } from 'vitest'
 import { migrateExecutions } from './migrate-executions'
+import { processingTables } from './processing-store'
 import { ChatStore } from './chat-store'
 import type { ConfigFiles } from './config-files'
 
@@ -50,7 +51,7 @@ describe('v9 执行归属迁移', () => {
       migrateExecutions(db as unknown as Database.Database)
       const insert = db.prepare("INSERT INTO chat_runs (id,session_id,status,trigger,result_json,text,input_json,created_at,reply_id) VALUES (?, 'session', 'failed', 'generate', '{\"kind\":\"append\"}', '', '{}', '2026-11-15', ?)")
       for (let i = 0; i < 25; i++) insert.run(`run-${i}`, `reply-${i}`)
-      db.exec('ALTER TABLE chat_runs ADD COLUMN speaker_id TEXT')
+      db.exec('ALTER TABLE chat_runs ADD COLUMN speaker_id TEXT'); db.exec(processingTables)
       const store = new ChatStore(db as unknown as Database.Database, {} as ConfigFiles)
       expect(store.executions('session')).toHaveLength(25)
       expect(store.executions('session')[0].replyId).toBe('reply-0')

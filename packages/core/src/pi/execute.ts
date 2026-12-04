@@ -32,6 +32,7 @@ export interface ExecuteInput {
   promptCacheSessionId?: string
   tools?: AgentTool[]; beforeToolCall?: AgentLoopConfig['beforeToolCall']
   terminalTool?: string
+  priorUsage?: { requests: number; calls: number; milliseconds: number }
   onUsage?: (usage: { requests: number; calls: number; milliseconds: number }) => void
   onEvent?: (event: AgentEvent, requestDurationMs?: number) => ReturnType<AgentEventSink>
   onFailure?: (diagnostic: ModelFailureDiagnostic) => void
@@ -63,13 +64,13 @@ function budgetNotice(budget: RunBudget, requests: number, calls: number, millis
 
 /** 每次调用只有一份初始上下文，后续工具循环由 pi 调度。 */
 export async function executeOnce(input: ExecuteInput): Promise<ExecutionResult> {
-  let text = '', previousText = '', endedWithTools = false, requests = 0, calls = 0, limited: RunLimit | undefined
+  let text = '', previousText = '', endedWithTools = false, requests = input.priorUsage?.requests ?? 0, calls = input.priorUsage?.calls ?? 0, limited: RunLimit | undefined
   if (input.signal.aborted) return { status: 'cancelled', text }
   const budget = { ...input.budget }
   const hasBudget = Object.values(budget).some((value) => value !== undefined)
   let requestTimer: ReturnType<typeof setTimeout> | undefined, requestStartedAt = 0
   const startedAt = performance.now()
-  const elapsed = () => Math.floor(performance.now() - startedAt)
+  const elapsed = () => (input.priorUsage?.milliseconds ?? 0) + Math.floor(performance.now() - startedAt)
   const controller = new AbortController()
   const signal = AbortSignal.any([input.signal, controller.signal])
   const stopForLimit = (kind: RunLimit['kind'], used: number, maximum: number) => {
@@ -79,7 +80,7 @@ export async function executeOnce(input: ExecuteInput): Promise<ExecutionResult>
   const checkTime = () => {
     if (budget.milliseconds !== undefined && elapsed() >= budget.milliseconds) stopForLimit('milliseconds', elapsed(), budget.milliseconds)
   }
-  const timeout = budget.milliseconds === undefined ? undefined : setTimeout(() => stopForLimit('milliseconds', elapsed(), budget.milliseconds!), budget.milliseconds)
+  const timeout = budget.milliseconds === undefined ? undefined : setTimeout(() => stopForLimit('milliseconds', elapsed(), budget.milliseconds!), Math.max(0, budget.milliseconds - elapsed()))
   const tools = input.tools ?? []
   let failure: ModelFailureDiagnostic | undefined
   let mismatch: NonStreamingMismatch | undefined

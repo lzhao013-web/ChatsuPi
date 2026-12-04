@@ -31,6 +31,12 @@ it('成功生成缺少用量时只汇总已知输入输出，命中率仍不可�
   expect(sessionUsage([step(miss), step(undefined, 'run', 2)], [run()])).toEqual({ input: 100, output: 10, cacheRate: null, reported: 1, missing: 1 })
 })
 
+it('成功回复的累计包括处理请求，缺少辅助模型用量时不把缓存命中率当成零', () => {
+  const processing = { inputChanged: true, revised: false, checked: true, hold: false, count: 3, attachments: [], usage: { input: 50, output: 8, hits: 25, reported: 1, missing: 1 } }
+  expect(sessionUsage([step(miss)], [{ ...run(), processing }])).toEqual({ input: 150, output: 18, cacheRate: null, reported: 2, missing: 1 })
+  expect(sessionUsage([step(miss)], [{ ...run(), processing: { ...processing, usage: { ...processing.usage, missing: 0 } } }]).cacheRate).toBe(25 / 150)
+})
+
 it('没有成功生成或没有输入时不伪造命中率', () => {
   const empty = { input: null, output: null, cacheRate: null, reported: 0, missing: 0 }
   expect(sessionUsage([], [])).toEqual(empty)

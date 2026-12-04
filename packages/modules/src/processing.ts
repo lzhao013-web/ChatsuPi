@@ -1,0 +1,13 @@
+import type { ModuleDefinition } from '@chatsupi/core/modules'
+import { configSchemaFor, type ProcessingStage, type ProcessingStep } from '@chatsupi/core/processing'
+
+export function processingModule(stage: ProcessingStage): ModuleDefinition<{ step: ProcessingStep }> {
+  const before = stage === 'before'
+  return { moduleId: before ? 'before-generation' : 'after-response', name: before ? '发送前处理' : '应答后处理', version: '1.0.0', configVersion: 1, repeatable: true,
+    defaultConfig: { step: { instruction: before ? '根据输入整理本轮需要遵守的要求，不补写事实。' : '提炼正文的要点，不引入新事实。',
+      privateText: '', model: null, triggers: ['send', 'generate', 'regenerate', 'continue', 'retry'], condition: null,
+      user: true, history: 4, modules: [], raw: !before, draft: false, fields: [], outputs: [{ key: before ? '要求' : '要点', type: 'text', to: before ? 'system' : 'display', retain: false }] } },
+    configSchema: configSchemaFor(stage), editor: { description: before ? '选择材料，用模型整理、替换本轮输入，或只向后续步骤传递字段。' : '核对、修订应答，或为这个回复版本生成附文和字段。', category: 'content', variables: [], hints: [], fields: [{ key: 'step', label: '处理步骤', kind: 'processor', stage }] },
+    contributeProcessor: ({ step }) => ({ stage, step }),
+  }
+}

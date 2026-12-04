@@ -64,7 +64,7 @@ export function sessionStatus(store: StatusStore, registry: ModuleRegistry, enti
   return null
 }
 
-export function statusTurn(frame: StatusFrame, user: string | null, reply: string, allowTools: boolean): StatusTurn {
+export function statusTurn(frame: Omit<StatusFrame, 'scope'>, user: string | null, reply: string, allowTools: boolean): StatusTurn {
   const { view, origin, base, protectedFields } = frame
   const fields = view.design.fields
   const turn: StatusTurn = { instanceId: view.instanceId, groupId: view.groupId, origin, base, values: base, protectedFields, fields, state: 'applied', material: null }

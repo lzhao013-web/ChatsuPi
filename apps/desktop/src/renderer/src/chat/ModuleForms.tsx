@@ -1,3 +1,5 @@
+import { ProcessorEditor, type ProcessorPeer } from './ProcessorEditor'
+import { processingStepSchema, type ProcessingStep } from '@chatsupi/core/processing'
 import { useId, type ChangeEvent, type ReactNode } from 'react'
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react'
 import type { VariableBinding } from '@chatsupi/core/chat-contracts'
@@ -32,9 +34,9 @@ export function ModuleItemForm({ item, change, children }: {
   </>
 }
 
-export function ModuleForm({ descriptor, config, change, bindings, readOnly = false, fieldPreviews, books = [], manageBooks, manageVoices, manageStatusPanels, mode = 'preset', installed, global }: {
+export function ModuleForm({ peers = [], currentId, descriptor, config, change, bindings, readOnly = false, fieldPreviews, books = [], manageBooks, manageVoices, manageStatusPanels, mode = 'preset', installed, global }: {
   descriptor: ModuleDescriptor; config: Record<string, unknown>; change: (config: Record<string, unknown>) => void; bindings: VariableBinding[]; readOnly?: boolean
-  global: GlobalConfiguration; installed?: boolean; fieldPreviews?: ReadonlyMap<string, ModuleFieldPreview>; books?: WorldBook[]; manageBooks?: () => void; manageVoices?: () => void; manageStatusPanels?: () => void; mode?: 'preset' | 'entity'
+  peers?: ProcessorPeer[]; currentId?: string; global: GlobalConfiguration; installed?: boolean; fieldPreviews?: ReadonlyMap<string, ModuleFieldPreview>; books?: WorldBook[]; manageBooks?: () => void; manageVoices?: () => void; manageStatusPanels?: () => void; mode?: 'preset' | 'entity'
 }) {
   const fieldPrefix = useId()
   const initialMessageHint = mode === 'entity' ? '新建会话时需要选择带名称的用户人设。' : '创建时需要选择带名称的用户人设。'
@@ -49,6 +51,14 @@ export function ModuleForm({ descriptor, config, change, bindings, readOnly = fa
   return <>{descriptor.fields.map((field) => {
     if (field.visibleWhen?.some(({ field, values }) => !values.includes(String(config[field])))) return null
     const value = config[field.key]
+    if (field.kind === 'processor') {
+      const parsed = processingStepSchema.safeParse(value)
+      if (!parsed.success && parsed.error.issues.some(i => i.code === 'invalid_type' || i.code === 'invalid_value')) return <div className="error-box" key={field.key}>
+        <p>无法读取这一步的配置。可以恢复模块默认步骤后重新填写。</p><details><summary>查看原配置</summary><pre>{JSON.stringify(value, null, 2)}</pre></details>
+        <button type="button" className="text-button" onClick={() => change({ ...config, [field.key]: structuredClone(descriptor.defaultConfig[field.key]) })}>恢复默认步骤</button>
+      </div>
+      return <ProcessorEditor key={field.key} {...{ peers, currentId, global }} step={value as ProcessingStep} stage={field.stage} change={step => change({ ...config, [field.key]: step })} />
+    }
     if (field.kind === 'status-style') {
       const library = global.statusPanels ?? []
       const id = typeof value === 'string' ? value : ''

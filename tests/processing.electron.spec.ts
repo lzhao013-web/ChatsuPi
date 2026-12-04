@@ -1,0 +1,296 @@
+import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { createServer } from 'node:http'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { randomUUID } from 'node:crypto'
+import type { ChatCommand, Entity } from '@chatsupi/core/chat-contracts'
+import type { ProcessingStep } from '@chatsupi/core/processing'
+import { configureModel } from './fixtures/global-config'
+import { openEntitySettings } from './fixtures/entity-actions'
+import { captureWindow } from './fixtures/capture-window'
+
+const file = resolve('examples/entities/纸上编辑室.chatsupi.entity.json')
+type Kind = '前' | '主' | '核' | '改'
+let app: ElectronApplication, page: Page, profile: string, sessionId: string, server: ReturnType<typeof createServer>
+let requests: { kind: Kind; body: string }[], pause: Kind | '思考' | null, broken: Kind | null, revise: boolean, release: (() => void) | undefined
+const raw = '候选稿：周五开门。', final = '报名周六截止。', thought = '先核对公告里的报名日期。'
+const command = (cmd: ChatCommand) => page.evaluate(cmd => window.chatsupiChat.command(cmd), cmd)
+const state = () => page.evaluate(id => window.chatsupiChat.load(id), sessionId)
+const trace = (runId: string) => page.evaluate(([s, r]) => window.chatsupiChat.processingDetail(s, r), [sessionId, runId])
+const kinds = () => requests.map(r => r.kind)
+const idle = () => expect.poll(async () => (await state()).active.length).toBe(0)
+const sidebarIndicator = () => page.locator('.session-row.selected .session-run-indicator')
+async function expectAnimatedPhase(phase: 'preparing' | 'finalizing' | 'attaching') {
+  const mark = sidebarIndicator()
+  await expect(mark).toBeVisible(); await expect(mark).toHaveAttribute('data-phase', phase)
+  expect(await mark.evaluate(el => el.getAnimations({ subtree: true }).length)).toBeGreaterThan(0)
+}
+async function send(text: string) {
+  const s = await state(), r = await command({ type: 'send', sessionId, version: s.session!.version, text })
+  if (r.kind !== 'run') throw new Error('未启动生成')
+  return r.id
+}
+async function saveEntity(entity: Entity) {
+  await command({ type: 'entity.save', ...entity, confirmedRemovedIds: [], confirmedSessionIds: [] })
+}
+async function launch() {
+  const env = { ...process.env, CHATSUPI_USER_DATA: profile, CHATSUPI_TEST_BACKGROUND: '1' }
+  delete (env as NodeJS.ProcessEnv).ELECTRON_RUN_AS_NODE
+  app = await electron.launch({ args: [resolve('apps/desktop')], env }); page = await app.firstWindow()
+  await expect(page.getByRole('heading', { name: 'ChatsuPi', exact: true })).toBeVisible()
+}
+function mockModel() {
+  return createServer(async (req, res) => {
+    const parts: Buffer[] = []
+    for await (const part of req) parts.push(Buffer.from(part))
+    const body = Buffer.concat(parts).toString(), wire = JSON.parse(body), first: string = wire.messages[0].content
+    const kind: Kind = !first.includes('只返回一个 JSON 对象') ? '主' : first.includes('编前提要') ? '前' : first.includes('需修订') ? '核' : '改'
+    requests.push({ kind, body }); res.writeHead(200, { 'content-type': 'text/event-stream' })
+    const event = (delta: unknown, finish: string | null) => `data: ${JSON.stringify({ id: 'proc', object: 'chat.completion.chunk', model: wire.model, choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`
+    const waitForRelease = () => new Promise<void>(done => { release = done; res.once('close', done) })
+    if (kind === '主' && pause === '思考') {
+      res.write(event({ reasoning_content: thought }, null)); await waitForRelease()
+      if (res.destroyed) return
+    }
+    if (kind === '主' && wire.tools?.some((t: { function: { name: string } }) => t.function.name === 'read_file') && !wire.messages.some((m: { role: string }) => m.role === 'tool')) {
+      res.write(event({ content: '先核实公告原文。', tool_calls: [{ index: 0, id: 'read-notice', type: 'function', function: { name: 'read_file', arguments: JSON.stringify({ path: 'notice.txt' }) } }] }, null))
+      res.end(event({}, 'tool_calls') + 'data: [DONE]\n\n'); return
+    }
+    const fields = kind === '前' ? { 编前提要: '保留报名日期', 核对项: ['幕后样本：限额待定'] } : kind === '核'
+      ? { 需修订: revise, 修改意见: '日期不对', 校对札记: '日期已核对', 待确认: [`留存值${requests.length}`] } : { 定稿: final }
+    const output = broken === kind ? '损坏的处理结果' : kind === '主' ? raw : JSON.stringify(fields)
+    res.write(event({ content: output }, null))
+    if (pause === kind) await waitForRelease()
+    if (!res.destroyed) res.end(event({}, 'stop') + 'data: [DONE]\n\n')
+  })
+}
+test.beforeEach(async () => {
+  profile = await mkdtemp(join(tmpdir(), 'chatsupi-processing-'))
+  requests = []; pause = null; broken = null; revise = true; release = undefined
+  server = mockModel(); await new Promise<void>(done => server.listen(0, '127.0.0.1', done))
+  const address = server.address(); if (!address || typeof address === 'string') throw new Error('没有端口')
+  await launch()
+  await configureModel(page, { provider: { kind: 'openai-compatible', modelId: 'test-model', baseUrl: `http://127.0.0.1:${address.port}/v1`, authMode: 'none' }, maxTokens: 1024, temperature: null })
+  await page.evaluate(async () => {
+    const { global } = await window.chatsupiChat.load(null)
+    global.chatPreferences.autoSessionTitle = false; await window.chatsupiChat.command({ type: 'global.save', config: global })
+  })
+  await page.reload()
+  await page.getByRole('button', { name: '新建实体', exact: true }).click()
+  await page.getByRole('radio', { name: /从文件导入/ }).click()
+  await page.getByLabel('导入实体 JSON 文件').setInputFiles(file)
+  await expect(page.getByLabel('实体名称')).toHaveValue('纸上编辑室')
+  await page.getByRole('button', { name: '创建实体与会话' }).click()
+  await expect(page.getByRole('dialog', { name: '新建实体' })).toHaveCount(0)
+  sessionId = await page.evaluate(async () => (await window.chatsupiChat.load(null)).sessions.at(-1)!.id)
+})
+test.afterEach(async () => {
+  release?.(); await app.close(); server.closeAllConnections(); await new Promise<void>(done => server.close(() => done()))
+  await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+})
+
+test('导入成品，候选稿按需查看，定稿、字段与记录跟随版本', async () => {
+  const first = await state(), query = { type: 'send' as const, text: '为读者写一句报名通知，周六截止。', sessionId, version: first.session!.version }
+  const preview = await page.evaluate(q => window.chatsupiChat.previewInput(q), query)
+  expect(preview.ok && preview.processing).toHaveLength(3); expect(requests).toEqual([])
+  pause = '改'; const id = await send(query.text)
+  await expect.poll(kinds).toEqual(['前', '主', '核', '改'])
+  const live = page.getByTestId('streaming-message')
+  await expect(live.getByTestId('generation-status')).toHaveText('定稿')
+  await expect(live.getByText(raw, { exact: true })).not.toBeVisible()
+  await live.getByText('查看未定稿').click(); await expect(live.getByText(raw, { exact: true })).toBeVisible()
+  pause = null; release?.(); await idle()
+  const s = await state(), msg = s.session!.messages.at(-1)!
+  expect(msg.text).toBe(final); expect(s.session!.messages[0].text).toBe(query.text)
+  expect(requests[1].body).toContain('保留报名日期'); expect(requests[1].body).not.toContain('幕后样本'); expect(requests[2].body).toContain('幕后样本')
+  const card = page.locator(`[data-message-id="${msg.id}"]`)
+  await expect(card.getByText(final, { exact: true })).toBeVisible()
+  await expect(card.getByText('日期已核对', { exact: true })).not.toBeVisible()
+  const attachment = card.getByRole('button', { name: '查看校对札记', exact: true })
+  const recordLink = card.getByRole('button', { name: /处理记录.*正文已修订/ })
+  await expect(recordLink).toHaveAttribute('aria-haspopup', 'dialog')
+  await captureWindow(app, test.info().outputPath('reply.png'))
+  await attachment.press('Enter'); await expect(card.getByText('日期已核对', { exact: true })).toBeVisible()
+  await recordLink.click()
+  const dialog = page.getByRole('dialog', { name: '生成记录' })
+  await expect(dialog.getByText('主模型应答', { exact: true })).toBeVisible()
+  await expect(dialog.getByText('幕后样本：限额待定', { exact: true })).not.toBeVisible()
+  await captureWindow(app, test.info().outputPath('record.png'))
+  await dialog.getByText('定稿', { exact: true }).click(); await dialog.getByRole('button', { name: '定稿正文 · 查看差异' }).press('Enter')
+  await expect(dialog.getByText(raw, { exact: true }).filter({ visible: true })).toHaveCount(1)
+  await dialog.getByRole('button', { name: '关闭', exact: true }).click()
+  revise = false; await command({ type: 'regenerate', sessionId, version: s.session!.version, messageId: msg.id }); await idle()
+  expect((await state()).session!.messages.at(-1)!.text).toBe(raw); expect(kinds().slice(4)).toEqual(['前', '主', '核'])
+  await card.getByRole('button', { name: '上一个回复版本' }).click()
+  await expect.poll(async () => (await state()).session!.messages.at(-1)!.runId).toBe(id); expect(requests).toHaveLength(7)
+  await send('继续讨论'); await idle()
+  expect(requests[7].body).toContain('留存值3'); expect(requests[7].body).not.toContain('留存值7')
+  expect(requests[8].body).toContain(final); expect(requests[8].body).not.toContain('留存值3')
+})
+
+test('处理进度跟随当前步骤，减弱动态效果时保留状态', async () => {
+  const { global } = await state()
+  await command({ type: 'global.save', config: { ...global, appearance: { background: null, ...global.appearance, theme: 'system' } } })
+  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'no-preference' })
+  pause = '前'; await send('为读者写一句报名通知，周六截止。')
+  const live = page.getByTestId('streaming-message'), status = live.getByTestId('generation-status')
+  const toggle = live.getByRole('button', { name: /编前提要/ }), steps = live.getByRole('region', { name: '本轮处理记录' })
+  await expectAnimatedPhase('preparing'); await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await expect(steps).not.toBeVisible(); await captureWindow(app, test.info().outputPath('preparing.png'))
+  await toggle.click(); await expect(steps.getByText('待开始', { exact: true })).toBeVisible()
+  await expect(steps.getByRole('listitem')).toHaveCount(2)
+  expect((await steps.boundingBox())!.x - (await toggle.boundingBox())!.x).toBeCloseTo(24, 0)
+  await captureWindow(app, test.info().outputPath('steps.png'))
+  await toggle.press('Enter'); await expect(steps).not.toBeVisible()
+  await page.emulateMedia({ reducedMotion: 'reduce' }); await expect(sidebarIndicator()).toBeVisible()
+  await expect.poll(() => sidebarIndicator().evaluate(el => el.getAnimations({ subtree: true }).length)).toBe(0)
+  await expect(status).toHaveText('编前提要')
+  expect(await status.evaluate(el => el.getAnimations({ subtree: true }).length)).toBe(0)
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  pause = '主'; release?.(); await expect(status).toHaveText('正在生成回复')
+  pause = '核'; release?.(); await expect(status).toHaveText('校对台'); await expectAnimatedPhase('finalizing')
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(500, 760))
+  await page.emulateMedia({ colorScheme: 'dark' }); await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  const proof = live.getByRole('button', { name: /校对台/ }), candidate = live.getByText(raw, { exact: true })
+  await proof.click(); await expect(steps.getByText('等待处理模型')).toBeVisible()
+  await expect(candidate).not.toBeVisible()
+  expect((await steps.boundingBox())!.x - (await proof.boundingBox())!.x).toBeCloseTo(22, 0)
+  expect(await live.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  await captureWindow(app, test.info().outputPath('steps-narrow-dark.png'))
+  await live.getByRole('button', { name: '查看未定稿' }).press('Enter'); await expect(candidate).toBeVisible()
+  await expect(steps).toBeVisible(); await proof.press('Enter'); await expect(steps).not.toBeVisible()
+  await expect(candidate).toBeVisible(); await live.getByRole('button', { name: '收起未定稿' }).press('Space'); await expect(candidate).not.toBeVisible()
+  pause = '改'; release?.(); await expect(status).toHaveText('定稿')
+  pause = null; release?.(); await idle(); await expect(status).toHaveCount(0)
+})
+
+test('主模型思考时只显示思考状态，步骤图保持展开', async () => {
+  pause = '前'; await send('请写一句报名通知。')
+  const reply = page.getByRole('article', { name: '助手执行记录' })
+  const status = reply.getByTestId('generation-status').filter({ visible: true })
+  const steps = reply.getByRole('region', { name: '本轮处理记录' })
+  await reply.getByRole('button', { name: /编前提要/ }).click()
+  await expect(steps.getByText('待开始')).toBeVisible()
+
+  pause = '思考'; release?.()
+  const thinking = reply.getByRole('button', { name: '思考中', exact: true })
+  await expect(thinking).toBeVisible()
+  await expect(status).toHaveText(['思考中'])
+  await expect(reply.getByRole('button', { name: '处理记录', exact: true })).toHaveAttribute('aria-expanded', 'true')
+  await expect(steps.getByText('1 次请求')).toBeVisible()
+  await captureWindow(app, test.info().outputPath('thinking.png'))
+  await thinking.press('Enter'); await expect(reply.getByText(thought, { exact: true })).toBeVisible()
+
+  pause = '主'; release?.(); await expect(status).toHaveText(['正在生成回复'])
+  await expect(reply.getByRole('button', { name: '思考内容', exact: true })).toHaveAttribute('aria-expanded', 'true')
+  await expect(steps).toBeVisible(); await expect(reply.getByText(raw, { exact: true })).not.toBeVisible()
+  pause = '核'; release?.(); await expect(status).toHaveText(['校对台'])
+  pause = null; release?.(); await idle()
+})
+
+test('前处理失败不发主请求，定稿失败可重启后只重试或采用原答', async () => {
+  broken = '前'; await send('只提交一次'); await idle(); let s = await state()
+  expect(s.executions.at(-1)!.error).toContain('主模型尚未收到请求'); expect(kinds()).toEqual(['前'])
+  const failed = page.getByTestId('execution-message')
+  await expect(failed.getByRole('paragraph').filter({ hasText: '主模型尚未收到请求' })).toBeVisible()
+  await failed.getByRole('button', { name: '查看这次处理记录' }).press('Enter')
+  await expect(failed.getByRole('region', { name: '本轮处理记录' }).getByText('未完成', { exact: true })).toBeVisible()
+  broken = '改'; await command({ type: 'retry', sessionId, version: s.session!.version, runId: s.executions.at(-1)!.id }); await idle(); s = await state()
+  expect(s.session!.messages.map(m => m.text)).toEqual(['只提交一次']); expect(kinds()).toEqual(['前', '前', '主', '核', '改'])
+  const runId = s.executions.at(-1)!.id
+  await app.close(); await launch(); broken = null
+  await command({ type: 'processing.recover', action: 'retry', sessionId, version: s.session!.version, runId }); await idle(); s = await state()
+  expect(s.session!.messages.at(-1)!.text).toBe(final); expect(kinds().slice(5)).toEqual(['改'])
+  expect((await trace(runId)).attempts.filter(a => a.name === '定稿').map(a => a.state)).toEqual(['failed', 'done'])
+  broken = '改'; await command({ type: 'regenerate', sessionId, version: s.session!.version, messageId: s.session!.messages.at(-1)!.id }); await idle(); s = await state()
+  expect(s.session!.messages.at(-1)!.text).toBe(final)
+  const count = requests.length
+  await command({ type: 'processing.recover', action: 'adopt', sessionId, version: s.session!.version, runId: s.executions.at(-1)!.id }); await idle()
+  const adopted = await state(); expect(adopted.session!.messages.at(-1)!.text).toBe(raw)
+  expect(adopted.executions.at(-1)!.processing?.attachments).toEqual([]); expect(requests).toHaveLength(count)
+})
+
+test('临时替换只对本轮生效，附文失败不挡正文，设置可单独试跑', async () => {
+  const s = await state(), entity = s.currentEntity!, pre = entity.instances[1].config.step as ProcessingStep
+  const base = s.global.models.find(m => m.id === s.session!.settings.modelProfileId)!
+  const reviewModel = { ...base, id: randomUUID(), name: '单独的校对模型', modelId: 'proofreader' }
+  s.global.models.push(reviewModel); await command({ type: 'global.save', config: s.global })
+  const proof = entity.instances[2].config.step as ProcessingStep
+  proof.model = reviewModel.id; pre.outputs[0].to = 'user'; entity.instances.at(-1)!.enabled = false; await saveEntity(entity)
+  pause = '核'; broken = '核'; const id = await send('请保留我的原话')
+  await expectAnimatedPhase('attaching')
+  const reply = page.getByRole('article', { name: '纸上编辑室的回复' })
+  await expect(reply.getByText(raw, { exact: true })).toBeVisible()
+  await expect(reply.getByTestId('generation-status')).toContainText('校对台')
+  pause = null; release?.(); await idle(); let current = await state()
+  expect(current.session!.messages[0].text).toBe('请保留我的原话'); expect(requests[1].body).not.toContain('请保留我的原话'); expect(requests[1].body).toContain('保留报名日期')
+  expect(JSON.parse(requests[2].body).model).toBe('proofreader'); expect(requests[2].body).toContain('请保留我的原话')
+  expect(current.session!.messages.at(-1)!.text).toBe(raw); expect(current.executions.at(-1)?.processing?.recovery).toBe('extra')
+  broken = null; await page.getByRole('button', { name: '重试附加处理' }).click(); await idle(); current = await state()
+  expect(current.executions.at(-1)?.processing?.attachments).toEqual([{ label: '校对札记', text: '日期已核对' }]); expect(kinds()).toEqual(['前', '主', '核', '核'])
+  expect(current.session!.messages.at(-1)!.runId).toBe(id)
+  await openEntitySettings(page, '纸上编辑室'); await page.getByRole('tab', { name: '模块装配' }).click()
+  await page.getByRole('button', { name: '配置编前提要' }).click(); await page.getByText('试跑此步', { exact: true }).first().click()
+  await page.getByLabel('测试素材').fill('试跑不改会话'); await page.getByRole('button', { name: '试跑此步' }).click()
+  await expect(page.locator('.processor-editor pre').first()).toContainText('保留报名日期'); expect((await state()).executions).toHaveLength(1)
+  expect(requests.at(-1)!.body).toContain('试跑不改会话'); expect(requests.at(-1)!.body).not.toContain('请保留我的原话')
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(500, 780))
+  const legend = page.getByText('输出与去向', { exact: true }); await legend.scrollIntoViewIfNeeded()
+  const editor = page.locator('.processor-editor'); expect(await editor.evaluate(e => e.scrollWidth <= e.clientWidth + 1)).toBe(true)
+  await captureWindow(app, test.info().outputPath('editor-narrow.png'))
+})
+
+test('停止前处理不发主请求，前后处理共用本轮预算，补跑重新计数', async () => {
+  pause = '前'; const first = await send('请核对公告')
+  await expect.poll(kinds).toEqual(['前']); await page.getByRole('button', { name: '停止生成', exact: true }).click(); await idle()
+  let s = await state(); expect(s.executions.at(-1)!.status).toBe('cancelled'); expect(kinds()).toEqual(['前'])
+  pause = null; s.global.runBudget = { requests: 2 }; await command({ type: 'global.save', config: s.global })
+  await command({ type: 'retry', runId: first, sessionId, version: s.session!.version }); await idle(); s = await state()
+  expect(kinds()).toEqual(['前', '前', '主']); expect(s.session!.messages.map(m => m.text)).toEqual(['请核对公告'])
+  const run = s.executions.at(-1)!; expect(run.processing?.recovery).toBe('draft')
+  const record = await trace(run.id); expect(record.attempts.find(a => a.name === '校对台')?.note).toContain('2/2')
+  await page.getByRole('button', { name: '只重试定稿' }).click(); await idle(); s = await state()
+  expect(s.session!.messages.at(-1)!.text).toBe(final); expect(kinds().slice(3)).toEqual(['核', '改'])
+})
+
+test('授权在定稿前可见，补跑不重发工具，定稿替代整次主应答', async () => {
+  const s = await state(), entity = s.currentEntity!, def = s.modules.find(m => m.moduleId === 'file-tools')!, instanceId = randomUUID()
+  const folder = join(profile, 'materials'); await mkdir(folder); await writeFile(join(folder, 'notice.txt'), '材料专用标记：周六截止')
+  entity.instances.push({ instanceId, moduleId: def.moduleId, configVersion: def.configVersion, name: '读公告原文', enabled: true, config: { ...def.defaultConfig, list: false, search: false } })
+  await saveEntity(entity); await command({ type: 'module.include', sessionId, version: (await state()).session!.version, instanceId })
+  const session = (await state()).session!; await command({ type: 'session.settings', sessionId, version: session.version, settings: { ...session.settings, workspaceDirectory: folder } })
+  broken = '改'; pause = '改'; const id = await send('按资料写通知')
+  const approve = page.getByRole('button', { name: '允许这次调用', exact: true }); await expect(approve).toBeVisible()
+  await expect(page.getByTestId('streaming-message').getByRole('button', { name: '处理记录', exact: true })).toBeVisible()
+  await expect(page.getByText('先核实公告原文。', { exact: true })).not.toBeVisible(); await approve.click()
+  const progress = page.getByRole('button', { name: /^定稿，应答后处理$/ }), tool = page.getByTestId('tool-call').locator('.tool-heading')
+  await expect(progress).toBeVisible(); await expect(tool).toContainText('成功')
+  const shape = (el: Element) => { const s = getComputedStyle(el); return [s.fontSize, s.minHeight, s.borderRadius, s.borderTopWidth] }
+  expect(await progress.evaluate(shape)).toEqual(await tool.evaluate(shape))
+  expect((await progress.boundingBox())!.x).toBeCloseTo((await tool.boundingBox())!.x, 0)
+  await progress.click(); await expect(page.getByRole('region', { name: '本轮处理记录' }).getByText('2 次请求')).toBeVisible()
+  await captureWindow(app, test.info().outputPath('steps-with-tool.png'))
+  pause = null; release?.(); await idle()
+  expect(kinds()).toEqual(['前', '主', '主', '核', '改']); expect(requests[2].body).toContain('材料专用标记')
+  expect((await trace(id)).raw).toBe(`先核实公告原文。\n\n${raw}`)
+  broken = null; await page.getByRole('button', { name: '只重试定稿' }).click(); await idle()
+  const saved = await state(); expect(saved.session!.messages.at(-1)!.text).toBe(final); expect(kinds().slice(5)).toEqual(['改'])
+  expect(saved.toolCalls.map(c => c.status)).toEqual(['succeeded']); expect(saved.toolCalls[0].result).toContain('材料专用标记')
+  expect((await trace(id)).mainRequests).toEqual([2, 3])
+})
+
+test('历史替换保留聊天原文，续写只定稿新增部分', async () => {
+  await send('最初的用户原文'); await idle()
+  const s = await state(), entity = s.currentEntity!, pre = entity.instances[1].config.step as ProcessingStep
+  pre.outputs[0].to = 'history'; pre.history = 2; await saveEntity(entity)
+  const id = await send('写第二段'); await idle(); let current = await state()
+  expect(current.session!.messages.map(m => m.text)).toEqual(['最初的用户原文', final, '写第二段', final])
+  const frozen = await page.evaluate(async s => JSON.parse((await window.chatsupiChat.history({ sessionId: s, before: null })).runs[0].inputJson), sessionId)
+  expect(JSON.stringify(frozen.compiled.messages)).not.toContain('最初的用户原文'); expect(JSON.stringify(frozen.compiled.messages)).toContain('保留报名日期')
+  expect(requests[5].body).not.toContain('最初的用户原文'); expect(requests[5].body).not.toContain(final); expect(requests[5].body).toContain('写第二段')
+  expect((await trace(id)).attempts[0].changes).toContainEqual({ label: '替换所读历史 · 2 条', before: `最初的用户原文\n\n${final}`, after: '保留报名日期' })
+  await command({ type: 'continue', sessionId, version: current.session!.version, messageId: current.session!.messages.at(-1)!.id }); await idle(); current = await state()
+  const extended = current.session!.messages.at(-1)!; expect(extended.text).toBe(final + final)
+  const addition = await trace(extended.runId!); expect(addition.final).toBe(final); expect(addition.raw).toBe(raw)
+})

@@ -44,7 +44,7 @@ export type ModuleField = { key: string; label: string; visibleWhen?: { field: s
   { kind: 'text' | 'textarea'; maxLength?: number; template: boolean | 'initial-message' | { field: string } } |
   { kind: 'textarea-list'; itemLabel: string; addLabel: string; maxItems?: number; maxLength?: number; template: boolean | 'initial-message' } |
   { kind: 'boolean' } | { kind: 'select'; fixedAfterInstall?: true; options: { value: string; label: string }[] } |
-  { kind: 'image-preset'; modelField: string; ratioField: string } | { kind: 'speech-voice' } | { kind: 'speech-cast' } | { kind: 'world-book-picker' } | { kind: 'number'; min: number } | { kind: 'message-list' } | { kind: 'memory-entries' } | { kind: 'regex-rules' } | { kind: 'status-style' }
+  { kind: 'image-preset'; modelField: string; ratioField: string } | { kind: 'speech-voice' } | { kind: 'speech-cast' } | { kind: 'world-book-picker' } | { kind: 'number'; min: number } | { kind: 'message-list' } | { kind: 'memory-entries' } | { kind: 'regex-rules' } | { kind: 'processor'; stage: 'before' | 'after' } | { kind: 'status-style' }
 )
 export interface ModuleStart { name: string; config: Record<string, unknown> }
 export interface ModuleEditor {

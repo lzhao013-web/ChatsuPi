@@ -19,6 +19,7 @@
 | 会话分叉 | `session.fork` | 独立的会话副本。分叉点消息 ID 用于识别再次分叉时已折叠的早期状态 | `sessions.context_json` 中的 `forkBaseMessageId` |
 | 角色语音 | SpeechReference、SpeechClip | 参考录音、按回复版本保存的音频及朗读台词 | speech_references、speech_clips |
 | 动态记忆 | 记忆本实例、会话或实体作用域 | 可编辑明文条目、整本修订号 | memory_books、memory_entries |
+| 发送前与应答后处理 | 按运行和回复版本保存实际步骤、材料、投递结果及未完成应答的补跑素材。实例指令和输出声明仍属实体配置 | processing_runs、request_snapshots |
 | 状态栏结算 | 状态面板实例与字段组 | 按回复版本保存的起始值、结果和结算终态 | status_turns |
 | 会话授权与工具历史 | ToolGrant、ToolGroup | 范围授权、调用组参与状态与位置 | tool_grants、tool_groups |
 | 运行 | RunRecord、RunStep、ToolCallRecord | 冻结输入、逐次请求、步骤正文与公开思考、接口用量、工具调用与终态 | chat_runs、request_snapshots、run_steps、tool_calls |

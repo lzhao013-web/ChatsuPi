@@ -6,6 +6,7 @@ import { characterSpeech } from './character-speech'
 import { contextText } from './context-text'
 export { contextText, instructionText, referenceText, migrateContextText } from './context-text'
 import { outputCarrier } from './output-carrier'
+import { processingModule } from './processing'
 import { regexProcessing } from './regex'
 import { character } from './character'
 import { userPersona } from './user-persona'
@@ -31,4 +32,6 @@ export function registerBuiltinModules(registry: ModuleRegistry, search: { readK
   if (draw) registry.register(illustration(draw))
   registry.register(outputCarrier)
   registry.register(regexProcessing)
+  registry.register(processingModule('before'))
+  registry.register(processingModule('after'))
 }

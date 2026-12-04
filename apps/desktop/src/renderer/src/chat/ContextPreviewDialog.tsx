@@ -51,8 +51,9 @@ function Details({ data, editSource }: { data: Ready; editSource?: (id: string) 
     </div>}
   </details>
   return <>
+    {!!data.processing?.length && <details className="input-preview-disclosure"><summary>运行时生成 · {data.processing.length} 个处理步骤</summary><p className="hint">以下输入和估算是处理前的版本。预览不调用处理模型。</p><ol>{data.processing.map((line, i) => <li key={i}>{line}</li>)}</ol></details>}
     <section className="input-preview-capacity" aria-label="上下文窗口占用" data-level={tone}>
-      <div className="input-preview-line"><p>首个请求 · 输入估算</p><span><Info size={13} aria-hidden="true" />{scopes[data.scope]}</span></div>
+      <div className="input-preview-line"><p>{data.processing?.length ? '主模型 · 处理前输入估算' : '首个请求 · 输入估算'}</p><span><Info size={13} aria-hidden="true" />{scopes[data.scope]}</span></div>
       <div className="input-preview-values">
         <p><strong>约 {number.format(data.total)}</strong> Token</p>
         <div><strong>{window === null ? '窗口大小未知' : `${number.format(window)} Token 窗口`}</strong><small>{data.modelName}</small></div>

@@ -75,6 +75,7 @@ bun run package         # 打包当前平台桌面应用
 - [回复版本、执行时间线与上下文用量](doc/guides/chat-display.md)：回复版本切换、会话分叉、思考过程、工具时间线与 Token 用量展示。
 - [聊天中的 Markdown](doc/guides/markdown.md)：消息排版、原文编辑、链接与图片处理规则。
 - [模板宏](doc/guides/macros.md)：在会话右上角调整 `{{正文字数}}` 等自定义宏，以及名称、注释、骰子、随机选择、会话变量和嵌套参数。
+- [发送前处理与应答后处理](doc/guides/processing.md)：选择模型和输入，临时替换本轮材料，按条件核对、定稿并查看实际改动。可直接导入[纸上编辑室实体](examples/entities/纸上编辑室.chatsupi.entity.json)。
 - [正则处理](doc/guides/regex.md)：分别转换模型回复的显示和下次输入，支持捕获组、深度限制及酒馆规则导入。
 - [工具正文传输（实验）](doc/guides/output-carrier.md)：通过临时函数参数交付正文、检查实际请求与还原记录。
 - [新建与修改文本文件](doc/guides/limits.md#让助手新建或修改文本文件)：在聊天里核对文件路径、正文或差异，批准后写入会话工作目录。

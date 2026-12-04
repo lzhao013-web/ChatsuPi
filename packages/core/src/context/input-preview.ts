@@ -50,7 +50,7 @@ export function estimateInput(compiled: CompiledContext, tools: ToolInfo[], sele
 }
 
 const excludedReasons = {
-  'instance-disabled': '模块未启用', 'entry-disabled': '已排除上下文', empty: '正文为空', 'replacement-target': '将替换此回复，旧正文不参与',
+  processed: '已被发送前处理替换', 'instance-disabled': '模块未启用', 'entry-disabled': '已排除上下文', empty: '正文为空', 'replacement-target': '将替换此回复，旧正文不参与',
   'condition-unmet': '未命中世界书关键词', 'source-disabled': '世界书条目已停用', unsupported: '导入设置待处理',
 } as const
 
@@ -60,6 +60,7 @@ export function inputSourceIdentity(session: Session, entity: Entity, modules: M
   const instances = new Map(entity.instances.map((instance) => [instance.instanceId, instance]))
   const moduleNames = new Map(modules.map((module) => [module.moduleId, module.name]))
   return (item: ContextItem): Pick<InputSource, 'title' | 'origin' | 'activation'> => {
+    if (item.processedBy) return { title: item.label, origin: `发送前处理 · ${item.processedBy}` }
     if (item.entryId === 'scene-situation') return { title: item.label, origin: '本场设置 · 当前会话' }
     if (item.entryId === 'scene-public') return { title:item.label,origin:'场景公共资料' }
     if (item.source.kind === 'custom') return { title: item.label, origin: '手动添加 · 当前会话' }

@@ -1,3 +1,4 @@
+import type { ProcessingSummary, ProcessingAttempt, ProcessingTrial, ProcessingDetail } from './processing'
 import { z } from 'zod'
 import { entityFileSchema, type NativeExportRequest } from './exchange'
 import { isCustomMacroName } from '../context/macros'
@@ -110,7 +111,8 @@ export interface ContextItem {
   defaultMode: ModuleMode | null; issue: string | null
   template: boolean; defaultTemplate: boolean | null; templateText: string; expandedText: string | null
   position: { boundary: number; ordinaryCount: number; effectiveBefore: number; effectiveCount: number } | null
-  mode: ContextEntry['mode']; excluded: 'instance-disabled' | 'entry-disabled' | 'empty' | 'replacement-target' | 'condition-unmet' | 'source-disabled' | 'unsupported' | null
+  mode: ContextEntry['mode']; excluded: 'instance-disabled' | 'entry-disabled' | 'empty' | 'replacement-target' | 'condition-unmet' | 'source-disabled' | 'unsupported' | 'processed' | null
+  processedBy?: string
   memoryScope?: 'entity' | 'session'
   reference?: { bookId: string; entryName: string; activation?: 'constant' | { messageId: string; keyword: string } }
 }
@@ -125,6 +127,7 @@ export type ResultTarget = { kind: 'append' } | { kind: 'replace'; messageId: st
 export interface RunOperation { trigger: RunIntent['type']; result: ResultTarget; retriedRunId: string | null }
 export type ContextPreview = { ok: true; value: CompiledContext } | ({ ok: false; error: string } & ResolvedContext)
 export interface RunSummary extends RunOperation {
+  processing?: ProcessingSummary
   speakerId?: string
   id: string; sessionId: string; status: 'running' | 'succeeded' | 'failed' | 'cancelled' | 'interrupted'
   text: string; error: string | null; createdAt: string
@@ -152,8 +155,8 @@ export interface RequestSnapshot { sequence: number; payloadJson: string; source
 export interface RunRecord extends RunSummary {
   inputJson: string; requests: RequestSnapshot[]
 }
-export interface RunProgress { text: string; thinking: string; phase: 'waiting' | 'thinking' | 'output' | 'tools' | 'settling'; sequence: number }
-export interface ActiveRun extends RunOperation, RunProgress { speakerId: string; awaitingApproval: boolean; hasRunGrant: boolean; sessionId: string; runId: string; replyId: string; userMessageId: string | null; worldBooks: WorldBookActivity[]; regexRules: RuntimeRegexRule[] }
+export interface RunProgress { text: string; thinking: string; phase: 'waiting' | 'thinking' | 'output' | 'tools' | 'settling' | 'preparing' | 'finalizing' | 'attaching'; sequence: number }
+export interface ActiveRun extends RunOperation, RunProgress { speakerId: string; processingStep?: string; awaitingApproval: boolean; hasRunGrant: boolean; sessionId: string; runId: string; replyId: string; userMessageId: string | null; worldBooks: WorldBookActivity[]; regexRules: RuntimeRegexRule[] }
 export interface UnavailableEntity { id: string; name: string; issue: string }
 export type SceneTurnActivity = { id: string; phase: 'selecting' | 'replying' | 'stopping' } & (
   { kind: 'single' } | { kind: 'auto'; completed: number; limit: number }
@@ -211,6 +214,7 @@ export interface InputSource {
 }
 export type ChatInputPreview = { ok: false; error: string } | {
   ok: true; scope: 'draft' | 'saved' | 'replacement' | 'continuation'; window: ContextWindowInfo; modelName: string; total: number
+  processing?: string[]
   sources: InputSource[]; excluded: { id: string; title: string; reason: string }[]
   messages: Pick<InputMessage, 'role' | 'content'>[]
 }
@@ -272,6 +276,7 @@ export const chatCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('memory.delete'), ...sessionTarget, instanceId: id, revision: version, key: memoryKey }).strict(),
   z.object({ type: z.literal('memory.read-only'), ...sessionTarget, instanceId: id, readOnly: z.boolean() }).strict(),
   z.object({ type: z.literal('status.edit'), ...sessionTarget, instanceId: id, groupId: id, changes: statusChangesSchema }).strict(),
+  z.strictObject({ type: z.literal('processing.recover'), ...sessionTarget, runId: id, action: z.enum(['retry', 'adopt']) }),
   z.object({ type: z.literal('status.retry'), ...sessionTarget, runId: id }).strict(),
   z.object({ type: z.literal('status.skip'), ...sessionTarget, runId: id }).strict(),
   ...runCommands,
@@ -293,7 +298,7 @@ export type ChatEvent = ({ type: 'progress'; sessionId: string; runId: string } 
   | { type: 'tools'; sessionId: string; runId: string }
   | { type: 'tool.approval'; sessionId: string; runId: string; callId: string; pending: boolean }
   | { type: 'memory.notice' | 'session.fork.notice'; sessionId: string; message: string }
-  | { type: 'status.changed'; sessionId: string }
+  | { type: 'status.changed' | 'processing.changed'; sessionId: string }
   | { type: 'scene.turn.changed'; sessionId: string; notice?: string }
   | { type: 'session.title' | 'session.open' | 'history.changed'; sessionId: string }
   | { type: 'context.tokens' }
@@ -312,6 +317,9 @@ export interface ChatApi {
   storageUsage: () => Promise<StorageUsage>
   openStorageDirectory: (directory: StorageDirectory) => Promise<void>
   clearStorageCache: (kind: CacheKind) => Promise<void>
+  processingDetail: (sessionId: string, runId: string) => Promise<ProcessingDetail>
+  trialProcessor: (jobId: string, request: ProcessingTrial) => Promise<ProcessingAttempt>
+  cancelProcessorTrial: (jobId: string) => Promise<void>
   statusDesignCharacters: () => Promise<StatusDesignCharacter[]>
   designStatusPanel: (jobId: string, request: StatusDesignRequest) => Promise<StatusPanel>
   cancelStatusDesign: (jobId: string) => Promise<void>

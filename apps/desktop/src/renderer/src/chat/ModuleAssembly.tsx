@@ -1,3 +1,4 @@
+import { processingStepSchema } from '@chatsupi/core/processing'
 import { moduleFieldValues } from '@chatsupi/core/character'
 import { CharacterSource, type StoreCharacter } from './CharacterSource'
 import { OrderActions, ResourceItem } from '../components/ui/settings'
@@ -157,7 +158,12 @@ export function ModuleAssembly<T extends ModuleEntryItem>({
     ? '可添加指令、资料或工具，空白实体仍可以直接聊天。'
     : '可添加指令、资料或工具，也可以保存空白预设。'
 
-  const fields = selected?.compatible && selected.values && <ModuleForm global={global} installed={installedIds?.includes(selected.id)} descriptor={selected.compatible}
+  const peers = rows.map(({ id, item, compatible }) => {
+    const field = compatible?.fields.find(f => f.kind === 'processor')
+    const step = field && processingStepSchema.safeParse(item.config[field.key])
+    return { id, name: item.name, material: !!(compatible?.hasContextEntries || compatible?.resourceBinding), stage: field?.stage, outputs: step?.success ? step.data.outputs : undefined }
+  })
+  const fields = selected?.compatible && selected.values && <ModuleForm global={global} currentId={selected.id} peers={peers} installed={installedIds?.includes(selected.id)} descriptor={selected.compatible}
     config={selected.values} change={(config) => update(selected.id, { config })} bindings={bindings} readOnly={selected.values !== selected.item.config}
     fieldPreviews={selected.previews} mode={mode} books={books} manageBooks={manageBooks} manageVoices={manageVoices} manageStatusPanels={manageStatusPanels} />
 
