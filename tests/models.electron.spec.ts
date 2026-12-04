@@ -111,12 +111,12 @@ test('模型请求方式独立保存，非流式返回正文，接口忽略时�
 
   nonStreamingResponse = 'auth-error'
   await generate.click(); await idle()
-  await expect(page.getByText(/^本次尝试：失败。供应商返回错误/)).toBeVisible()
+  await expect(page.getByTestId('execution-message').getByText(/^供应商返回错误/).filter({ visible: true })).toBeVisible()
   await expect(page.getByText(/切回「流式」/)).toHaveCount(0)
 
   nonStreamingResponse = 'event-stream'
   await generate.click(); await idle()
-  await expect(page.getByText(/^本次尝试：失败。接口在非流式模式下仍返回了事件流/)).toBeVisible()
+  await expect(page.getByTestId('execution-message').getByText(/^接口在非流式模式下仍返回了事件流/).filter({ visible: true })).toBeVisible()
   await chooseSessionModel(alternateId)
   await generate.click(); await idle()
   await expect(page.getByText('test-model-b 的回复', { exact: true })).toBeVisible()

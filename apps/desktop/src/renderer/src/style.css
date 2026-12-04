@@ -1107,6 +1107,11 @@ button:disabled { cursor: default; opacity: .45; }
 .welcome-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; }
 .empty-conversation { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 40px 10px; color: var(--muted-foreground); font-size: 13px; }
 .empty-conversation h3 { font-size: 18px; color: var(--foreground); }
+.execution-message:has(> .execution-summary) { border-inline-start: 2px solid var(--divider-line); padding-inline-start: 14px; }
+.execution-summary-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 20px; }
+.execution-summary h3 { color: var(--foreground); font-size: 14px; font-weight: 600; line-height: 1.5; }
+.execution-summary:not(:last-child) { margin-bottom: 8px; }
+.execution-summary > .run-notice { margin-top: 6px; }
 .reply-activity { margin: 0 0 10px; min-width: 0; }
 .reply-activity:last-child { margin-bottom: 0; }
 .activity-header { display: flex; align-items: center; gap: 10px; }

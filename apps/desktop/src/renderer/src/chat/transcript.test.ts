@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import { conversationRows } from '@chatsupi/core/chat-contracts'
 import type { ChatMessage, RunStep, RunSummary, ToolCallRecord, ToolInfo } from '@chatsupi/core/chat-contracts'
-import { activitySummary, callSummary, conversationRows, replyOutput, replyThoughts, replyTimeline, toolCallSummary, toolResultText, type ReplyBlock } from './transcript'
+import { activitySummary, callSummary, replyOutput, replyThoughts, replyTimeline, toolCallSummary, toolResultText, type ReplyBlock } from './transcript'
 
 const message = (id: string, author: 'user' | 'model' = 'model', runId = 'run'): ChatMessage & { author: 'user' | 'model' } => ({ id, author, runId, text: id, edited: false, status: 'complete', createdAt: '2026-11-15' })
 const run = (changes: Partial<RunSummary> = {}): RunSummary => ({ id: 'run', sessionId: 'session', trigger: 'send', result: { kind: 'append' }, retriedRunId: null,

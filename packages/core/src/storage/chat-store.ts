@@ -149,6 +149,14 @@ export class ChatStore {
       .all(sessionId) as SummaryRow[]
     return rows.map(decodeSummary)
   }
+  dismissedRunIds(sessionId: string): string[] {
+    const rows = this.db.prepare('SELECT r.id FROM chat_runs r JOIN dismissed_execution_cards d ON d.run_id = r.id WHERE r.session_id = ?').all(sessionId) as { id: string }[]
+    return rows.map(({ id }) => id)
+  }
+  dismissRuns(runIds: string[]): void {
+    const insert = this.db.prepare('INSERT INTO dismissed_execution_cards (run_id) VALUES (?)')
+    this.db.transaction(() => { for (const id of runIds) insert.run(id) })()
+  }
   latestRun(sessionId: string): RunSummary | undefined {
     const row = this.db.prepare(`${runSummaries} ORDER BY rowid DESC LIMIT 1`).get(sessionId) as SummaryRow | undefined
     return row && decodeSummary(row)

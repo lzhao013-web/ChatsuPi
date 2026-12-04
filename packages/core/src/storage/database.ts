@@ -59,6 +59,7 @@ const migrations = [
   '',
   sceneTables,
   sessionSituationColumn,
+  `CREATE TABLE dismissed_execution_cards (run_id TEXT PRIMARY KEY REFERENCES chat_runs(id) ON DELETE CASCADE);`,
 ]
 
 export function openDatabase(filename: string): Database.Database {

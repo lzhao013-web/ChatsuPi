@@ -711,7 +711,7 @@ test('单次请求超时按全局配置执行并显示具体原因，清空后�
   const failed = (await load(id)).runs[0]
   expect(failed.error).toMatch(/^单次模型请求时间已达 [\d.]+\/1 秒/)
   expect(failed.requests).toHaveLength(1); expect(requests).toHaveLength(1)
-  await expect(page.getByText(/本次尝试：失败。单次模型请求时间已达/)).toBeVisible()
+  await expect(page.getByTestId('execution-message').getByText(/^单次模型请求时间已达/).filter({ visible: true })).toBeVisible()
   const next = (await load()).global; delete next.runBudget
   await command({ type: 'global.save', config: next }); responseDelay = 0
   const retry = await command({ type: 'retry', sessionId: id, version: (await load(id)).session!.version, runId: run.id }); if (retry.kind !== 'run') throw new Error('没有运行')

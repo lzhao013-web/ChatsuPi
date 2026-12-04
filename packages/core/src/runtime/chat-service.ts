@@ -9,6 +9,7 @@ import { resolveContextWindow } from '../pi/model-catalog'
 import { resolveThinkingCapability, thinkingIssue } from '../pi/models'
 import { isAbsolute, parse, resolve } from 'node:path'
 import type Database from 'better-sqlite3'
+import { conversationRows } from '../contracts/conversation-rows'
 import type { ChatCommand, ChatEvent, ChatInputPreview, ChatInputPreviewQuery, ChatResult, ChatState, Entity, MessageEntry, Session } from '../contracts/chat'
 import type { ModelSettings, ProviderSettings } from '../contracts/model'
 import { entriesFor, resolveContext } from '../context/compile'
@@ -143,7 +144,7 @@ export class ChatService {
       generation: { regenerate: target ? { messageId: target } : null, continue: continuation ? { messageId: continuation } : null,
         retry: latest && canRetry(latest) ? { runId: latest.id, result: latest.result } : null },
       worldBookPreview: preview.ok ? { ok: true, books: describeWorldBookActivity(preview.value, session, global.worldBooks ?? [], null) } : { ok: false, error: preview.error },
-      moduleIssues, replyRegex, tools, executions, statusPanel: panel?.view ?? null,
+      moduleIssues, replyRegex, tools, executions, dismissedRunIds: this.store.dismissedRunIds(session.id), statusPanel: panel?.view ?? null,
       memoryBooks: books.map(({ instanceId, scope, name, revision, entries, id }) => ({ instanceId, scope, name, revision, entries, lockedBy: this.runs.memoryOwner(id) })),
       illustrations: new IllustrationStore(this.store.db).list(session.id), toolCalls: this.tools.calls(session.id), toolGroups: groups,
       toolGrants: this.tools.grants(session.id), runSteps: this.tools.steps(session.id),
@@ -740,6 +741,14 @@ export class ChatService {
         this.messageEntry(session, command.messageId)
         selectInitialGreeting(session, command.messageId, command.index, this.store.executions(session.id).length > 0)
         this.store.saveSession(session); break
+      }
+      case 'execution.dismiss': {
+        const session = this.store.session(command.sessionId)
+        const rows = conversationRows(session.messages, this.store.executions(session.id), this.store.dismissedRunIds(session.id))
+        const card = rows.find((row) => !row.message && row.attempts.at(-1)?.id === command.runId)
+        if (!card || card.attempts.some((run) => run.status === 'running')) throw new Error('只能移除已结束且没有正文的执行卡片')
+        this.store.dismissRuns(card.attempts.map(({ id }) => id))
+        break
       }
       case 'message.delete': {
         const session = this.store.forMessage(this.session(command.sessionId, command.version),command.messageId)

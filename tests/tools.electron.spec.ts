@@ -794,7 +794,7 @@ test('无正文的直接生成取消保留执行卡片，重试复用身份且�
   const cancelled = await finish(id, call.runId)
   expect(cancelled.session!.messages).toHaveLength(0)
   const owner = page.locator(`[data-reply-id="${replyId}"]`)
-  await expect(owner).toContainText('未产生最终回答')
+  await expect(owner.getByRole('heading', { name: '生成已取消' })).toBeVisible()
   await expect(owner.getByTestId('tool-call')).toHaveCount(1)
   expect(cancelled.preview?.ok && cancelled.preview.value.messages.some((message) => message.role === 'assistant')).toBe(false)
   responsePlan = ['answer']
@@ -1071,7 +1071,7 @@ test('请求超限显示准确用量，运行期间修改预算只影响新运�
   expect(state.runs[0].requests).toHaveLength(1); expect(requests).toHaveLength(1)
   expect(JSON.parse(state.runs[0].inputJson).resolvedGlobal.runBudget).toEqual({ requests: 1 })
   expect(state.toolCalls[0].status).toBe('succeeded'); expect(state.toolCalls[0].result).toContain('TOKEN_E2E_42')
-  await expect(page.getByText('本次尝试：失败。模型请求已达 1/1 次，已停止。已发生的工具操作不会回滚。', { exact: true })).toBeVisible()
+  await expect(page.getByText(/模型请求已达 1\/1 次，已停止。已发生的工具操作不会回滚。$/).filter({ visible: true })).toBeVisible()
   const retry = await edit(id, { type: 'retry', runId: run.id }); if (retry.kind !== 'run') throw new Error('无运行')
   const next = await finish(id, retry.id)
   expect(next.runs[0].status).toBe('succeeded'); expect(next.toolCalls).toHaveLength(1)

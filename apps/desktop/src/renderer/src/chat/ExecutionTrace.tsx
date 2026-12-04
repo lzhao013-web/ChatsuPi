@@ -192,8 +192,8 @@ export function AttemptTrace({ run, adopted, state, send, busy, live }: TraceVie
   </div>
 }
 
-function ActivityDisclosure({ label, run, calls, thinking, children }: {
-  label: string; run: RunSummary; calls: ToolCallRecord[]; thinking: boolean; children: ReactNode
+function ActivityDisclosure({ label, run, calls, thinking, showRunStatus = true, children }: {
+  label: string; run: RunSummary; calls: ToolCallRecord[]; thinking: boolean; showRunStatus?: boolean; children: ReactNode
 }) {
   const [choice, setChoice] = useState<{ key: string; expanded: boolean } | null>(null)
   const id = useId()
@@ -203,8 +203,8 @@ function ActivityDisclosure({ label, run, calls, thinking, children }: {
   const expanded = choice?.key === disclosureKey ? choice.expanded : approvals.length > 0
   const issue = toolIssue(calls)
   const progress = approvals.length ? '等待授权' : active && calls.some((call) => call.status === 'executing') ? '执行中' : null
-  const status = issue ?? (!calls.length && run.status !== 'succeeded' && !active ? runStatusNames[run.status] : null)
-  return <section className={`reply-activity ${issue || (!calls.length && run.status === 'failed') ? 'has-issue' : approvals.length ? 'is-awaiting' : ''}`} data-testid="reply-activity" data-expanded={expanded}>
+  const status = issue ?? (showRunStatus && !calls.length && run.status !== 'succeeded' && !active ? runStatusNames[run.status] : null)
+  return <section className={`reply-activity ${issue || (showRunStatus && !calls.length && run.status === 'failed') ? 'has-issue' : approvals.length ? 'is-awaiting' : ''}`} data-testid="reply-activity" data-expanded={expanded}>
     <div className="activity-header">
       <ActivityToggle expanded={expanded} controls={id} toggle={() => setChoice({ key: disclosureKey, expanded: !expanded })}>
         <span>{label}</span>{progress && <span className="activity-status">{progress}</span>}{status && <span className="activity-status">{status}</span>}{thinking && <GenerationStatus phase="thinking" label="思考中" />}
@@ -256,7 +256,7 @@ export function ReplyActivity({ attempts, message, displayMode, state, send, bus
     const thoughtCount = runs.reduce((count, { run, steps }) => count + replyThoughts(steps, run === latest ? live : undefined).length, 0)
     if (!thoughtCount && !latest.error && attempts.length === 1) return children
     const label = `${thoughtCount ? `思考 ×${thoughtCount} · ` : ''}生成记录${attempts.length > 1 ? ` · ${attempts.length} 次尝试` : ''}`
-    return <><ActivityDisclosure key={latest.id} label={label} run={latest} calls={[]} thinking={live?.phase === 'thinking'}>
+    return <><ActivityDisclosure key={latest.id} label={label} run={latest} calls={[]} showRunStatus={!!message} thinking={live?.phase === 'thinking'}>
       {[...attempts].reverse().map((run, index) => index === 0 ? <AttemptTrace key={run.id} {...{ run, state, send, busy, live }} adopted={run.id === adoptedRunId} /> :
         <details className="previous-attempt" key={run.id}><summary>历史尝试 {attempts.length - index} · {triggerNames[run.trigger]} · {runStatusNames[run.status]}{run.id === adoptedRunId && ' · 当前正文来源'}</summary><AttemptTrace {...{ run, state, send, busy }} adopted={run.id === adoptedRunId} /></details>)}
     </ActivityDisclosure>{children}</>

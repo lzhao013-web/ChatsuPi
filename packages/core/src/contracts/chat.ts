@@ -13,6 +13,7 @@ import type { AvailableModel, ContextWindowInfo, ModelOutputLimits, ModelSetting
 import { globalConfigurationSchema, replyDisplayModeSchema, sessionSettingsSchema, type GlobalConfiguration, type ReplyDisplayMode, type SessionSettings } from './configuration'
 import type { Message } from '@earendil-works/pi-ai'
 import type { ToolCallRecord, ToolGrant, ToolGroup, ToolInfo, RunStep, SearchProvider } from './tools'
+export { conversationRows } from './conversation-rows'
 export type { ToolApprovalMemory, ToolCallRecord, ToolGrant, ToolGroup, ToolInfo, RunStep, SearchProvider } from './tools'
 
 import { worldBookIds, type WorldBook, type WorldBookActivity, type WorldBookPreview } from './world-books'
@@ -180,6 +181,7 @@ interface ChatView {
 }
 
 export type SessionChatState = ChatView & {
+  dismissedRunIds: string[]
   selection: 'session'; session: Session; currentEntity: Entity; messageEntries: Record<string, MessageEntry>; unavailableSessionEntityId: null
   sessionModel: ModelSettings; sessionThinking: SessionThinkingState; preview: ContextPreview; contextUsage: ContextWindowInfo & { estimatedInputTokens: number | null }
 }
@@ -255,6 +257,7 @@ export const chatCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('message.insert'), ...sessionTarget, text, role: z.enum(['user', 'assistant']) }).strict(),
   z.object({ type: z.literal('message.version'), ...sessionTarget, messageId: id, runId: id }).strict(),
   z.object({ type: z.literal('message.greeting'), ...sessionTarget, messageId: id, index: z.number().int().nonnegative() }).strict(),
+  z.strictObject({ type: z.literal('execution.dismiss'), sessionId: id, runId: id }),
   z.object({ type: z.literal('message.delete'), ...sessionTarget, messageId: id }).strict(),
   z.object({ type: z.literal('message.move'), ...sessionTarget, messageId: id, direction: z.enum(['up', 'down']) }).strict(),
   z.object({ type: z.literal('memory.save'), ...sessionTarget, instanceId: id, revision: version, entry: memoryEntrySchema, create: z.boolean() }).strict(),

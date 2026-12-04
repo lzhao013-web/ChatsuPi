@@ -1,12 +1,13 @@
 import { Fragment, useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { UsersRound, TriangleAlert, ArrowDown, ArrowUp, AudioLines, BookOpen, Check, ChevronRight, Copy, CornerDownRight, Ellipsis, Eye, EyeOff, History, Layers3, Menu, PanelLeftClose, PanelLeftOpen, PanelsTopLeft, MessageSquarePlus, Pencil, Pin, Plus, RotateCcw, Search, Send, Settings, Settings2, Sparkles, Square, Trash2, UserRound, X } from 'lucide-react'
-import { initialGreetings, replyVersions, type ActiveRun, type ChatCommand, type Scene, type ChatInputPreviewQuery, type RunIntent, type RunProgress, type ContextItem, type CustomEntry, type Entity, type ModuleEntry, type ModuleInstance, type ModuleMode, type Session, type SessionSummary, type UnavailableEntity, type VariableBinding, type RunSummary } from '@chatsupi/core/chat-contracts'
+import { conversationRows, initialGreetings, replyVersions, type ActiveRun, type ChatCommand, type Scene, type ChatInputPreviewQuery, type RunIntent, type RunProgress, type ContextItem, type CustomEntry, type Entity, type ModuleEntry, type ModuleInstance, type ModuleMode, type Session, type SessionSummary, type UnavailableEntity, type VariableBinding, type RunSummary } from '@chatsupi/core/chat-contracts'
 import { resolveReadingTypography } from '@chatsupi/core/appearance'
 import { speechConnection, activeSpeech, speechMessage, speechVersion, type SpeechTarget } from '@chatsupi/core/speech'
 import { SpeechAttachment, SpeechDialog, useReplySpeech } from './ReplySpeech'
 import { resolveReplyDisplayMode } from '@chatsupi/core/configuration'
 import type { SessionThinkingLevel } from '@chatsupi/core/model'
 import { Button } from '../components/ui/button'
+import { ResourceRemove } from '../components/ui/settings'
 import { useConfirm } from '../components/ui/confirm-dialog'
 import { useActionPopover } from '../components/ui/use-action-popover'
 import { useMediaQuery } from '../lib/use-media-query'
@@ -47,7 +48,7 @@ import { EntityAvatar, imageUrl, useBackgroundTone } from './Appearance'
 import { EntitySidecard } from './EntitySidecard'
 import { backgroundEffectStyle, formatDateDivider, localDateKey, resolveBackgroundEffects, resolveEffectiveTheme, resolveWorkspaceBackgroundTone, typographyStyleVariables } from './appearance-styles'
 import { paletteImageWash, paletteVariables } from '../../../shared/appearance-palette'
-import { conversationRows, runStatusNames as statusNames } from './transcript'
+import { runStatusNames as statusNames } from './transcript'
 
 import { SceneSpeakerPicker } from './SceneSpeakerPicker'
 import { SceneAvatar, SceneEditor, type SceneEdit } from './SceneEditor'
@@ -406,7 +407,7 @@ export function Workspace() {
     else setEditor({ kind: 'custom', session, entry: entry as CustomEntry, initialMode: (entry as CustomEntry).mode })
   }
   const latestRun = state.executions.at(-1)
-  const rows = session ? conversationRows(session.messages, state.executions) : []
+  const rows = state.selection === 'session' ? conversationRows(state.session.messages, state.executions, state.dismissedRunIds) : []
   const liveContent = (replyId: string, renderText: (text: string, streaming?: boolean) => ReactNode) => {
     if (active?.replyId !== replyId || !live) return null
     const saved = state.runSteps.find((step) => step.runId === active.runId && step.sequence === live.sequence)
@@ -427,13 +428,25 @@ export function Workspace() {
       {!saved?.toolCallIds.length && live.text && <Fragment key={live.sequence}>{renderText(combined, live.phase === 'output')}</Fragment>}
     </div>
   }
-  const outcome = (attempts: RunSummary[]) => {
+  const outcome = (attempts: RunSummary[], dismiss?: () => void) => {
     const latest = attempts.at(-1)
     const unfinished = latest && ['failed', 'cancelled', 'interrupted'].includes(latest.status)
     const unknown = state.toolCalls.some((call) => call.status === 'unknown' && attempts.some((run) => run.id === call.runId))
+    const warning = unknown && <p className="warning-box my-2">有工具结果未知，外部操作可能已经发生，请先核实。</p>
+    if (dismiss && latest && latest.status !== 'running') {
+      const heading = { succeeded: '未产生最终回答', failed: '生成失败', cancelled: '生成已取消', interrupted: '生成已中断' }[latest.status]
+      return <header className="execution-summary">
+        <div className="execution-summary-row">
+          <h3>{heading}</h3>
+          <ResourceRemove disabled={busy} title="只移除聊天中的卡片，历史请求仍保留" onClick={dismiss}>从聊天中移除</ResourceRemove>
+        </div>
+        {latest.error && <p className={`run-notice ${runStatusTones[latest.status]}`}>{latest.error}</p>}
+        {warning}
+      </header>
+    }
     return unfinished || unknown ? <div className="reply-outcome">
       {unfinished && <p className={`run-notice my-2 ${runStatusTones[latest.status]}`}>本次尝试：{statusNames[latest.status]}。{latest.error || '未完成输出默认不参与上下文。'}</p>}
-      {unknown && <p className="warning-box my-2">有工具结果未知，外部操作可能已经发生，请先核实。</p>}
+      {warning}
     </div> : null
   }
   const bindings = state.preview?.ok ? state.preview.value.bindings : state.preview?.bindings ?? []
@@ -658,10 +671,9 @@ export function Workspace() {
               if (!message) return <article key={id} className="message-card from-assistant execution-message" aria-label="助手执行记录" data-testid="execution-message" data-reply-id={id}>
                 {session.scene && <div className="message-meta"><strong>{author?.name}</strong></div>}
                 {detached && <div className="message-meta">原定位消息已删除</div>}
+                {outcome(attempts, generating ? undefined : () => send({ type: 'execution.dismiss', sessionId: session.id, runId: attempts.at(-1)!.id }))}
                 <ReplyActivity {...{ attempts, message, state, send, busy, renderText, displayMode }} live={generating ? live : undefined}>{liveContent(id, renderText)}</ReplyActivity>
                 {state.illustrations?.filter(p => p.messageId === id && attempts.some(a => a.id === p.runId)).map(p => <Picture key={p.id} picture={p} />)}
-                {!generating && <p className="hint my-2">未产生最终回答。执行记录已保留，不作为空消息发送给模型。</p>}
-                {outcome(attempts)}
               </article>
               const entry = state.messageEntries[message.id]
               const role = entry.mode.kind === 'system' ? 'system' : entry.mode.role
