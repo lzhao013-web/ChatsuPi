@@ -49,7 +49,7 @@ describe('模型能力而非统一上限', () => {
     expect(() => resolveChatModel({ ...settings, capabilities: { thinkingControl: 'chat-template' }, thinkingLevel: 'medium' })).toThrow('不支持当前所选思考强度')
     expect(() => resolveChatModel({ provider: { kind: 'openai-compatible', baseUrl: 'https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1', modelId: 'qwen3.8-max', authMode: 'none' }, maxTokens: 4096, temperature: null, thinkingLevel: 'off' })).toThrow('不支持关闭思考')
     expect(() => resolveChatModel({ provider: { kind: 'anthropic', modelId: 'claude-sonnet-4-6' }, maxTokens: 4096, temperature: 0.7, thinkingLevel: 'high' })).toThrow('Temperature')
-    expect(() => resolveChatModel({ provider: { kind: 'anthropic', modelId: 'claude-sonnet-4-5' }, maxTokens: 1024, temperature: null, capabilities: { maxOutputTokens: 1024 }, thinkingLevel: 'low' })).toThrow('2048')
+    expect(() => resolveChatModel({ provider: { kind: 'anthropic', modelId: 'claude-haiku-4-5' }, maxTokens: 1024, temperature: null, capabilities: { maxOutputTokens: 1024 }, thinkingLevel: 'low' })).toThrow('2048')
     expect(resolveChatModel({ provider: { kind: 'anthropic', modelId: 'claude-sonnet-4-6' }, maxTokens: 4096, temperature: 0.7, thinkingLevel: 'off' }).reasoning).toBeUndefined()
   })
 })

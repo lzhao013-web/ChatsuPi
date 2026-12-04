@@ -44,7 +44,7 @@ describe('使用连接和模型 ID 自动解析 Pi 目录，不增加目录关�
     expect(resolveContextWindow({ ...config, capabilities: { contextWindow: 262144 } })).toEqual({ contextWindow: 262144, source: 'manual' })
     expect(resolveContextWindow(config)).toEqual({ contextWindow: 400000, source: 'pi-endpoint' })
     expect(resolveContextWindow({ ...config, provider: { ...config.provider, modelId: 'future-model-not-in-catalog' } })).toEqual({ contextWindow: null, source: 'unknown' })
-    expect(resolveContextWindow({ ...config, provider: { kind: 'anthropic', modelId: 'claude-sonnet-4-5' } })).toEqual({ contextWindow: 200000, source: 'pi-endpoint' })
+    expect(resolveContextWindow({ ...config, provider: { kind: 'anthropic', modelId: 'claude-haiku-4-5' } })).toEqual({ contextWindow: 200000, source: 'pi-endpoint' })
   })
   it('按连接与模型 ID 自动识别 Anthropic、国内 Token Plan 与 OpenCode Go 的思考协议和档位', () => {
     expect(resolveThinkingCapability({ provider: { kind: 'anthropic', modelId: 'claude-sonnet-4-6' }, maxTokens: 8192, temperature: null })).toEqual({
@@ -53,7 +53,7 @@ describe('使用连接和模型 ID 自动解析 Pi 目录，不增加目录关�
     expect(resolveThinkingCapability({ provider: { kind: 'anthropic', modelId: 'claude-fable-5' }, maxTokens: 8192, temperature: null })).toEqual({
       supported: true, mode: 'levels', levels: ['low', 'medium', 'high', 'xhigh', 'max'], protocol: 'anthropic-adaptive', source: 'pi-endpoint',
     })
-    expect(resolveThinkingCapability({ provider: { kind: 'anthropic', modelId: 'claude-sonnet-4-5' }, maxTokens: 8192, temperature: null })).toEqual({
+    expect(resolveThinkingCapability({ provider: { kind: 'anthropic', modelId: 'claude-haiku-4-5' }, maxTokens: 8192, temperature: null })).toEqual({
       supported: true, mode: 'levels', levels: ['off', 'minimal', 'low', 'medium', 'high'], protocol: 'anthropic-budget', source: 'pi-endpoint',
     })
     expect(resolveThinkingCapability(settings('https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1', 'qwen3.8-max'))).toEqual({
@@ -65,8 +65,8 @@ describe('使用连接和模型 ID 自动解析 Pi 目录，不增加目录关�
     expect(resolveThinkingCapability(settings('https://open.bigmodel.cn/api/coding/paas/v4', 'glm-5.3'))).toEqual({
       supported: true, mode: 'levels', levels: ['low', 'high', 'max'], protocol: 'zai-effort', source: 'pi-endpoint',
     })
-    expect(resolveThinkingCapability(settings('https://open.bigmodel.cn/api/coding/paas/v4', 'glm-4.6v'))).toEqual({
-      supported: true, mode: 'toggle', levels: ['off', 'high'], protocol: 'zai', source: 'pi-endpoint',
+    expect(resolveThinkingCapability(settings('https://open.bigmodel.cn/api/coding/paas/v4', 'glm-5.4'))).toEqual({
+      supported: true, mode: 'levels', levels: ['low', 'high', 'max'], protocol: 'zai-effort', source: 'pi-endpoint',
     })
     expect(resolveThinkingCapability(settings('https://token-plan-cn.xiaomimimo.com/v1', 'mimo-v2.6-pro'))).toEqual({
       supported: true, mode: 'toggle', levels: ['off', 'high'], protocol: 'deepseek', source: 'pi-endpoint',
@@ -89,6 +89,15 @@ describe('使用连接和模型 ID 自动解析 Pi 目录，不增加目录关�
     expect(resolveThinkingCapability(settings('https://opencode.ai/inference/go/openai/v1', 'hy4'))).toEqual({
       supported: true, mode: 'levels', levels: ['off', 'high'], protocol: 'openai', source: 'pi-endpoint',
     })
+  })
+  it.each([
+    { kind: 'anthropic', modelId: 'claude-sonnet-4-5' },
+    { kind: 'google-vertex', modelId: 'gemini-2.5-flash', vertex: { mode: 'express' } },
+  ] as const)('官方目录不再包含 $modelId 时，不替换模型 ID 或忽略已选思考档位', (provider) => {
+    const config: ModelSettings = { provider, maxTokens: 4096, temperature: null }
+    expect(resolveContextWindow(config)).toEqual({ contextWindow: null, source: 'unknown' })
+    expect(resolveChatModel(config).model.id).toBe(provider.modelId)
+    expect(() => resolveChatModel({ ...config, thinkingLevel: 'low' })).toThrow('不支持思考控制')
   })
   it('新版百灵目录识别 Ling 3 的思考开关，不把旧模型改写为新 ID', () => {
     const endpoint = 'https://api.ant-ling.com/v1'

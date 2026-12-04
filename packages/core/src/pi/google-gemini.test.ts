@@ -85,10 +85,13 @@ it('Gemini 只提供已知可用的思考档位，未知模型仍可使用服务
   expect(() => resolveChatModel(select('models/gemini-2.5-flash'))).toThrow('短名称')
 })
 
-it('Gemini 原生工具调用经现有工具循环执行并回填结果，保留思考签名', async () => {
+it.each([
+  ['标准 Base64', '+/8='],
+  ['URL 安全 Base64', '-_8='],
+])('Gemini 原生工具调用回填结果时保留思考签名（%s）', async (_encoding, thoughtSignature) => {
   const perform = vi.fn(async () => ({ content: [{ type: 'text' as const, text: '42' }], details: {} }))
   const fetcher = vi.fn<typeof fetch>()
-    .mockResolvedValueOnce(sse(chunk([{ functionCall: { name: 'lookup', args: {} }, thoughtSignature: 'dGVzdC1zaWduYXR1cmU=' }], 'STOP')))
+    .mockResolvedValueOnce(sse(chunk([{ functionCall: { name: 'lookup', args: {} }, thoughtSignature }], 'STOP')))
     .mockResolvedValueOnce(sse(chunk([{ text: '结果是 42' }], 'STOP')))
   vi.stubGlobal('fetch', fetcher)
   const result = await executeOnce({ ...resolveChatModel({ ...settings, provider: { kind: 'google-gemini', modelId: 'gemini-3-flash-preview' } }),
@@ -101,7 +104,7 @@ it('Gemini 原生工具调用经现有工具循环执行并回填结果，保留
   const payload = (index: number) => JSON.parse(fetcher.mock.calls[index][1]!.body as string)
   expect(payload(0).tools[0].functionDeclarations[0].name).toBe('lookup')
   expect(payload(1).contents.slice(-2)).toMatchObject([
-    { role: 'model', parts: [{ functionCall: { name: 'lookup' }, thoughtSignature: 'dGVzdC1zaWduYXR1cmU=' }] },
+    { role: 'model', parts: [{ functionCall: { name: 'lookup' }, thoughtSignature }] },
     { role: 'user', parts: [{ functionResponse: { name: 'lookup', response: { output: '42' } } }] },
   ])
 })

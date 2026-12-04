@@ -134,7 +134,7 @@ it.each([
   expect(onFailure).toHaveBeenCalledWith(expect.objectContaining({ detail: expect.stringContaining(detail) }))
 })
 
-it.each([true, false])('完整的 reasoning_details 原样回放，包含公开思考：%s', async (publicThinking) => {
+it.each([true, false])('非流式思考记录保留分段和仅含签名的条目，包含公开思考：%s', async (publicThinking) => {
   const details = [
     { type: 'reasoning.text', id: 'segment-1', index: 0, text: 'first', signature: 'sig-one' },
     { type: 'reasoning.text', id: 'segment-2', index: 1, text: 'second', signature: 'sig-two' },
@@ -142,17 +142,19 @@ it.each([true, false])('完整的 reasoning_details 原样回放，包含公开�
     { type: 'reasoning.summary', id: 'summary-2', index: 3, summary: 'second summary' },
     { type: 'reasoning.encrypted', id: 'signed-3', index: 4, data: 'opaque' },
   ]
+  const signatureOnly = { type: 'reasoning.text', id: 'signed-4', index: 5, signature: 'sig-only' }
+  const replayDetails = [...details, { ...signatureOnly, text: '' }]
   let round = 0
   const onProviderStreamEvent = vi.fn()
   const onEvent = vi.fn()
   const transport = vi.fn<typeof fetch>(async (_input, init) => {
     if (++round === 1) return Response.json({ id: 'reply', extension: '不属于分块协议', choices: [{ index: 0, finish_reason: 'tool_calls',
-      message: { role: 'assistant', reasoning_details: details, ...(publicThinking ? { reasoning_content: '公开思考' } : {}),
+      message: { role: 'assistant', reasoning_details: [...details, signatureOnly], ...(publicThinking ? { reasoning_content: '公开思考' } : {}),
         extension: '不属于增量协议', tool_calls: [{ id: 'call-1', type: 'function', function: { name: 'lookup', arguments: '{}' } }],
       },
     }] })
     const body = JSON.parse(String(init?.body))
-    expect(body.messages.find((message: { tool_calls?: unknown[] }) => message.tool_calls)?.reasoning_details).toEqual(details)
+    expect(body.messages.find((message: { tool_calls?: unknown[] }) => message.tool_calls)?.reasoning_details).toEqual(replayDetails)
     return Response.json({ id: 'final', choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: '完成' } }] })
   })
   const result = await executeOnce({ ...resolveChatModel(settings()), messages: inputMessages(), signal: new AbortController().signal, onEvent,
@@ -165,7 +167,7 @@ it.each([true, false])('完整的 reasoning_details 原样回放，包含公开�
   expect(chunk.choices[0]).not.toHaveProperty('message')
   expect(chunk.choices[0].delta).not.toHaveProperty('extension')
   expect(onEvent).toHaveBeenCalledWith(expect.objectContaining({ type: 'message_end', message: expect.objectContaining({ content: expect.arrayContaining([
-    expect.objectContaining({ type: 'thinking', thinking: publicThinking ? '公开思考' : '', thinkingSignature: JSON.stringify(details) }),
+    expect.objectContaining({ type: 'thinking', thinking: publicThinking ? '公开思考' : '', thinkingSignature: JSON.stringify(replayDetails) }),
   ]) }) }), expect.any(Number))
 })
 

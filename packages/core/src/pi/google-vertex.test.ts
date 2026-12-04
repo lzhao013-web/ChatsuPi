@@ -8,7 +8,7 @@ import { executeOnce, type ExecuteInput } from './execute'
 import { requestFields } from './messages'
 import { resolveChatModel } from './models'
 
-const provider = { kind: 'google-vertex', modelId: 'gemini-2.5-flash', vertex: { mode: 'express' } } as const
+const provider = { kind: 'google-vertex', modelId: 'gemini-3.5-flash-lite', vertex: { mode: 'express' } } as const
 const settings: ModelSettings = { provider, maxTokens: 4096, temperature: null }
 const connection = { kind: 'google-vertex', name: 'Vertex', id: '30000000-0000-4000-8000-000000000001', vertex: provider.vertex } as const
 const sse = () => new Response(`data: ${JSON.stringify({ candidates: [{ content: { role: 'model', parts: [{ text: 'Vertex 回复' }] }, finishReason: 'STOP' }] })}\n\n`, {
@@ -35,7 +35,7 @@ it('Express 使用官方发布者模型路径和 API Key 头，不使用环境�
   expect(result).toEqual({ status: 'succeeded', text: 'Vertex 回复', stopReason: 'stop' })
   expect(fetcher).toHaveBeenCalledTimes(1)
   const [url, init] = fetcher.mock.calls[0]
-  expect(String(url)).toBe('https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:streamGenerateContent?alt=sse')
+  expect(String(url)).toBe('https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-3.5-flash-lite:streamGenerateContent?alt=sse')
   expect(new Headers(init?.headers).get('x-goog-api-key')).toBe('synthetic-vertex-key')
   expect(init?.redirect).toBe('error')
   expect(JSON.parse(snapshot)).toEqual(JSON.parse(init!.body as string))
@@ -61,12 +61,12 @@ it.each([
   expect(result).toMatchObject({ status: 'succeeded', text: 'Vertex 回复' })
   expect(adc).toHaveBeenCalledTimes(1)
   const [url, init] = fetcher.mock.calls[0]
-  expect(String(url)).toBe(`https://${host}/v1/projects/chatsupi-test/locations/${location}/publishers/google/models/gemini-2.5-flash:streamGenerateContent?alt=sse`)
+  expect(String(url)).toBe(`https://${host}/v1/projects/chatsupi-test/locations/${location}/publishers/google/models/gemini-3.5-flash-lite:streamGenerateContent?alt=sse`)
   const headers = new Headers(init?.headers)
   expect(headers.get('authorization')).toBe('Bearer synthetic-access-token')
   expect(headers.get('x-goog-api-key')).toBeNull()
   const payload = JSON.parse(init!.body as string)
-  expect(payload.generationConfig.thinkingConfig).toEqual({ includeThoughts: true, thinkingBudget: 2048 })
+  expect(payload.generationConfig.thinkingConfig).toEqual({ includeThoughts: true, thinkingLevel: 'LOW' })
   expect(payload.safetySettings).toHaveLength(4)
   expect(payload.safetySettings.every((setting: { threshold: string }) => setting.threshold === 'OFF')).toBe(true)
 })

@@ -1,6 +1,6 @@
 import type { Api, AssistantMessage, SimpleStreamOptions, ThinkingContent } from '@earendil-works/pi-ai'
 import type { StreamFn } from '@earendil-works/pi-agent-core'
-import { encodeThinkingSignature, isOpenAIReasoningDetail, OPENAI_COMPLETIONS_REASONING_FIELDS } from '@earendil-works/pi-ai/api/openai-completions-reasoning'
+import { encodeThinkingSignature, parseOpenAIReasoningDetail, OPENAI_COMPLETIONS_REASONING_FIELDS } from '@earendil-works/pi-ai/api/openai-completions-reasoning'
 import { AssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-stream'
 import { withCauseDetail } from '@earendil-works/pi-ai/utils/error-body'
 
@@ -38,9 +38,10 @@ function completions(body: JsonObject): AdaptedResponse | undefined {
     }
     delta.tool_calls = calls
   }
-  const details = Array.isArray(message.reasoning_details) ? message.reasoning_details.filter(isOpenAIReasoningDetail) : []
+  const details = Array.isArray(message.reasoning_details)
+    ? message.reasoning_details.map(parseOpenAIReasoningDetail).filter((detail) => detail !== undefined) : []
   if (message.role !== 'assistant' && Object.keys(delta).length === 0 && !details.length) return
-  // 完整响应里的条目已分段。交给流解析器会合并相邻同类条目，丢掉后续条目的标识和签名。
+  // 完整响应里的条目已分段，逐条校验后保存，不交给流解析器合并。
   const thinkingSignature = details.length ? encodeThinkingSignature({ kind: 'details', details }) : undefined
   // 已有结构化回放数据时，opaque 不需要进入 Pi 的流式签名计算。
   if (thinkingSignature !== undefined) delete delta.reasoning_opaque

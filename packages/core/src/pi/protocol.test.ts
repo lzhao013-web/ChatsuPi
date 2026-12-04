@@ -220,7 +220,7 @@ describe('真实协议序列化', () => {
     expect(claudeMax.body.thinking).toEqual({ type: 'adaptive', display: 'summarized' })
     expect(claudeMax.body.output_config).toEqual({ effort: 'max' })
     expect(claudeMax.snapshot.output_config).toEqual({ effort: 'max' })
-    const claudeBudget = await capture({ provider: { kind: 'anthropic', modelId: 'claude-sonnet-4-5' }, maxTokens: 4096, temperature: null, thinkingLevel: 'low' })
+    const claudeBudget = await capture({ provider: { kind: 'anthropic', modelId: 'claude-haiku-4-5' }, maxTokens: 4096, temperature: null, thinkingLevel: 'low' })
     expect(claudeBudget.body.thinking).toEqual({ type: 'enabled', budget_tokens: 2048, display: 'summarized' })
   })
 })

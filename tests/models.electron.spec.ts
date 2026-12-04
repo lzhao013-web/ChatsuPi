@@ -689,16 +689,17 @@ test('OpenCode Go 从官网获取模型，用一份 Key 发送，并在重启后
 })
 
 test('Vertex AI 可分别保存 Express 和 ADC 连接，Express 从内置模型开始聊天', async () => {
-  await app.evaluate(() => {
+  const modelId = 'gemini-3.5-flash-lite'
+  await app.evaluate((_electron, modelId) => {
     const fetch = globalThis.fetch
     globalThis.fetch = async (input, init) => {
       const url = new URL(String(input))
       if (url.hostname !== 'aiplatform.googleapis.com') return fetch(input, init)
-      if (url.pathname !== '/v1/publishers/google/models/gemini-2.5-flash:streamGenerateContent' || new Headers(init?.headers).get('x-goog-api-key') !== 'synthetic-vertex-key') return new Response(null, { status: 403 })
+      if (url.pathname !== `/v1/publishers/google/models/${modelId}:streamGenerateContent` || new Headers(init?.headers).get('x-goog-api-key') !== 'synthetic-vertex-key') return new Response(null, { status: 403 })
       const data = { candidates: [{ content: { role: 'model', parts: [{ text: 'Vertex AI 回复' }] }, finishReason: 'STOP' }] }
       return new Response(`data: ${JSON.stringify(data)}\n\n`, { headers: { 'content-type': 'text/event-stream' } })
     }
-  })
+  }, modelId)
   await openSettings()
   const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
   const addConnection = async (name: string) => {
@@ -731,13 +732,13 @@ test('Vertex AI 可分别保存 Express 和 ADC 连接，Express 从内置模型
   await settings.getByRole('button', { name: '保存并继续', exact: true }).click()
   await settings.getByRole('button', { name: '查看内置模型', exact: true }).click()
   const list = settings.getByRole('region', { name: '可用模型', exact: true })
-  await list.getByRole('checkbox', { name: /gemini-2\.5-flash$/ }).check()
+  await list.getByRole('checkbox', { name: /gemini-3\.5-flash-lite$/ }).check()
   await list.getByRole('button', { name: '添加所选模型 (1)', exact: true }).click()
   await settings.getByRole('button', { name: '保存全局设置', exact: true }).click()
   await expect(settings).toHaveCount(0)
   const { global } = await load()
   expect(JSON.stringify(global)).not.toContain('synthetic-vertex-key')
-  await chooseSessionModel(global.models.find((model) => model.modelId === 'gemini-2.5-flash')!.id)
+  await chooseSessionModel(global.models.find((model) => model.modelId === modelId)!.id)
   await page.getByLabel('输入消息', { exact: true }).fill('测试 Vertex')
   await page.getByRole('button', { name: '发送', exact: true }).click()
   await expect(page.getByTestId('chat-message').filter({ hasText: 'Vertex AI 回复' })).toBeVisible()
