@@ -5,6 +5,7 @@ const maxOperations = 10_000
 const maxCharacters = 4 * 1024 * 1024
 const arities: Record<string, [number, number]> = {
   char: [0, 0], user: [0, 0], roll: [1, 1], random: [1, 10_000],
+  'now.date': [0, 0], 'now.time': [0, 0], 'now.datetime': [0, 0],
   setvar: [2, 2], getvar: [1, 1], addvar: [2, 2], incvar: [1, 1], decvar: [1, 1], unsetvar: [1, 1],
 }
 
@@ -85,8 +86,13 @@ export class MacroRuntime {
   private values: Map<string, string>
   private operations = 0
   private characters = 0
-  constructor(variables: Record<string, string> = {}, private readonly random: (limit: number) => number = randomBelow) {
+  private readonly date: string
+  private readonly time: string
+  constructor(variables: Record<string, string> = {}, private readonly random: (limit: number) => number = randomBelow, now = new Date()) {
     this.values = new Map(Object.entries(variables))
+    const two = (value: number) => String(value).padStart(2, '0')
+    this.date = `${String(now.getFullYear()).padStart(4, '0')}-${two(now.getMonth() + 1)}-${two(now.getDate())}`
+    this.time = `${two(now.getHours())}:${two(now.getMinutes())}:${two(now.getSeconds())}`
   }
   snapshot(): Record<string, string> { return Object.fromEntries(this.values) }
 
@@ -118,6 +124,9 @@ export class MacroRuntime {
           const argument = (index: number) => evaluate(node.args[index])
           switch (node.name) {
             case 'char': case 'user': text = resolve(node.name); break
+            case 'now.date': text = this.date; break
+            case 'now.time': text = this.time; break
+            case 'now.datetime': text = `${this.date} ${this.time}`; break
             // 只求值被选中的分支，其他分支内的赋值与随机宏不执行。
             case 'random': text = argument(this.random(node.args.length)); break
             case 'roll': {

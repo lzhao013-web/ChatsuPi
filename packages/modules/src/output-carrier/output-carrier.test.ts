@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { ModuleRegistry } from '@chatsupi/core/modules'
 import { compileContext, entriesFor } from '@chatsupi/core/context'
@@ -35,6 +35,26 @@ it('普通上下文与传输字段共享一次宏状态，已展开的上下文�
   expect(carrier.messages).toEqual([{ role: 'user', content: `中文正文/参数/${carrier.tool.name}` }])
   expect(compiled.macroVariables).toEqual({ name: '中文正文', phase: '参数' })
   expect(session.context.macroVariables).toBeUndefined()
+})
+
+it('跨午夜时上下文和传输模块共用同一时刻，下次编译重新取时', async () => {
+  const { entity, session, registry } = fixture({ ...outputCarrier.defaultConfig,
+    messages: [{ role: 'user', content: '{{now.time}} / {{now.datetime}}', enabled: true }],
+  })
+  const entry = session.context.entries[0] as CustomEntry
+  entry.template = true; entry.text = '{{now.date}}'
+  vi.useFakeTimers({ toFake: ['Date'] })
+  try {
+    vi.setSystemTime(new Date(2026, 11, 31, 23, 59, 59))
+    const pending = compileContext(entity, session, registry)
+    vi.setSystemTime(new Date(2027, 0, 1, 0, 0, 5))
+    const beforeMidnight = await pending
+    expect(beforeMidnight.items[0].expandedText).toBe('2026-12-31')
+    expect(beforeMidnight.outputCarrier?.messages[0].content).toBe('23:59:59 / 2026-12-31 23:59:59')
+    const afterMidnight = await compileContext(entity, session, registry)
+    expect(afterMidnight.items[0].expandedText).toBe('2027-01-01')
+    expect(afterMidnight.outputCarrier?.messages[0].content).toBe('00:00:05 / 2027-01-01 00:00:05')
+  } finally { vi.useRealTimers() }
 })
 
 it('旧传输配置默认字面模式，显式开启后才解释宏', async () => {

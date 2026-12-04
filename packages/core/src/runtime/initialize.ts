@@ -12,8 +12,9 @@ export function initializeMessages(entity: Entity, session: Session, registry: M
   if (!initial.length) return
   const { bindings, variableErrors } = buildBindings(sources.map(({ instance, output }) => ({ instance, variables: output.variables })), session)
   if (variableErrors.length) throw new Error(variableErrors.join('\n'))
+  const now = new Date()
   const renderInitial = (text: string, template: boolean) => {
-    const runtime = new MacroRuntime(session.context.macroVariables)
+    const runtime = new MacroRuntime(session.context.macroVariables, undefined, now)
     return { text: template ? renderTemplate(text, bindings, runtime) : text, variables: runtime.snapshot() }
   }
   const commitVariables = (variables: Record<string, string>) => {

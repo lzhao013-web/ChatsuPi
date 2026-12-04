@@ -20,6 +20,16 @@ describe('通用宏', () => {
     expect(() => renderTemplate('{{toString}}', [], undefined, {})).toThrow('尚未填写')
   })
 
+  it('日期时间是无参数的内置宏，date 和 time 仍保留为自定义名称', () => {
+    const builtIns = '{{now.date}} {{now.time}} {{now.datetime}}'
+    expect(templateReferences(builtIns)).toEqual(new Set())
+    const custom = new Set<string>()
+    templateReferences(`${builtIns} {{date}} {{time}}`, custom)
+    expect([...custom]).toEqual(['date', 'time'])
+    expect(renderTemplate('{{date}} {{time}}', [], undefined, { date: '剧情第三天', time: '傍晚' })).toBe('剧情第三天 傍晚')
+    expect(() => templateReferences('{{now.date::UTC}}')).toThrow('宏 now.date 参数数量不正确')
+  })
+
   it('嵌套参数按显式语法求值，变量替换值不再作为宏执行', () => {
     const runtime = new MacroRuntime({ pointer: 'target', target: '{{incvar::counter}}' })
     expect(render('{{getvar::{{getvar::pointer}}}}', runtime)).toBe('{{incvar::counter}}')
