@@ -19,7 +19,9 @@ import { tokenizerAsset } from '../apps/desktop/src/main/tokenizer-assets'
 let profile: string, app: ElectronApplication, page: Page
 let server: ReturnType<typeof createServer>, endpoint: string
 let mode: 'success' | 'hold' | 'failure' | 'silent' | 'partial-failure'
-let requests: { body: { messages: { role: string; content: string }[] }; authorization: string | undefined }[]
+let requests: { body: { messages: { role: string; content: string }[]; tools?: unknown[] }; authorization: string | undefined }[]
+let speakerChoices: string[]
+const isSpeakerSelection = (body: { messages: { role: string; content: string }[] }) => body.messages.some(({ content }) => typeof content === 'string' && content.startsWith('你负责决定多人场景的下一位发言者'))
 let tokenizeRequests: { model: string; content: string }[]
 let held: Set<ServerResponse>, replyText: string, replyThinking: string, replyTokens: number | undefined
 const packet = (content: string, finish: string | null) => `data: ${JSON.stringify({ id: 'chat', object: 'chat.completion.chunk', created: 1, model: 'test-model', choices: [{ index: 0, delta: { role: 'assistant', content, ...(content && replyThinking ? { reasoning_content: replyThinking } : {}) }, finish_reason: finish }], ...(finish && replyTokens !== undefined ? { usage: { prompt_tokens: 10, completion_tokens: replyTokens, total_tokens: 10 + replyTokens } } : {}) })}\n\n`
@@ -82,7 +84,7 @@ async function sendAndWait(id: string, text: string) {
 }
 
 test.beforeEach(async () => {
-  profile = await mkdtemp(join(tmpdir(), 'chatsupi-chat-')); held = new Set(); requests = []; tokenizeRequests = []; mode = 'success'; replyText = '测试助手的回复'; replyThinking = ''; replyTokens = undefined
+  profile = await mkdtemp(join(tmpdir(), 'chatsupi-chat-')); held = new Set(); requests = []; speakerChoices = []; tokenizeRequests = []; mode = 'success'; replyText = '测试助手的回复'; replyThinking = ''; replyTokens = undefined
   server = createServer(async (request, response) => {
     const parts: Buffer[] = []; for await (const part of request) parts.push(Buffer.from(part))
     const body = JSON.parse(Buffer.concat(parts).toString())
@@ -95,7 +97,8 @@ test.beforeEach(async () => {
     requests.push({ body, authorization: request.headers.authorization })
     if (mode === 'failure') { response.writeHead(503, { 'content-type': 'application/json' }); response.end('{"error":{"message":"unavailable","type":"server_error"}}'); return }
     response.writeHead(200, { 'content-type': 'text/event-stream' }); response.flushHeaders()
-    if (mode !== 'silent') response.write(packet(replyText, null))
+    const responseText = isSpeakerSelection(body) ? speakerChoices.shift() ?? replyText : replyText
+    if (mode !== 'silent') response.write(packet(responseText, null))
     if (mode === 'hold' || mode === 'silent') { held.add(response); response.on('close', () => held.delete(response)) }
     else if (mode === 'partial-failure') response.end(`data: ${JSON.stringify({ id: 'chat', object: 'chat.completion.chunk', model: 'test-model', choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: 'call-1', type: 'function', function: { name: 'unsupported', arguments: '{}' } }] }, finish_reason: 'tool_calls' }] })}\n\ndata: [DONE]\n\n`)
     else response.end(packet('', 'stop') + 'data: [DONE]\n\n')
@@ -345,6 +348,128 @@ test('多人场景：点名只改变下一位，本场情况随会话而不随�
   expect(cleared.ok && cleared.messages[0].content).toContain(background)
   expect(JSON.stringify(cleared)).not.toContain(situation)
   expect((await load(first)).runs.at(-1)!.requests[0].payloadJson).toContain(situation)
+})
+
+async function openTurnScene() {
+  const { entity: first } = await setupAssistant()
+  first.instances.push({ instanceId: randomUUID(), moduleId: 'web-tools', configVersion: 1, name: '网页', enabled: true, config: { provider: 'tavily', search: false, fetch: true } },
+    { instanceId: randomUUID(), moduleId: 'regex-processing', configVersion: 1, name: '下次请求处理', enabled: true, config: { rules: [
+      { id: randomUUID(), name: '排除内部标记', enabled: true, pattern: ' PRIVATE_MARKER', flags: 'g', replacement: '', target: 'context', minDepth: null, maxDepth: null },
+    ] } })
+  await command({ type: 'entity.save', ...first, confirmedRemovedIds: [], confirmedSessionIds: [] })
+  const second = await command({ type: 'entity.create', name: '林', presetId: null })
+  if (second.kind !== 'entity') throw new Error('没有林')
+  const { global } = await load()
+  await command({ type: 'global.save', config: { ...global, chatPreferences: { ...global.chatPreferences, autoSessionTitle: false, downloadTokenizers: false } } })
+  const created = await command({ type: 'scene.create', name: '渡口值班', memberIds: [first.id, second.id], background: '轮流核对水位' })
+  if (created.kind !== 'session') throw new Error('没有场景会话')
+  await page.reload(); await openSession(page, '对话 1')
+  return { id: created.id, first: first.id, second: second.id }
+}
+
+test('多人场景接话：模型可选人，手动点名优先，自动接话到上限或等待', async () => {
+  const { id, first, second } = await openTurnScene()
+  const draft = page.getByRole('textbox', { name: '输入消息', exact: true })
+  const auto = page.getByRole('button', { name: '自动接话', exact: true })
+  await page.getByRole('button', { name: '本场成员与情况', exact: true }).click()
+  const limit = page.getByRole('spinbutton', { name: '每次自动接话上限' })
+  const saveSettings = page.getByRole('button', { name: '保存会话设置', exact: true })
+  await expect(limit).toHaveValue('3')
+  await page.getByRole('combobox', { name: '下一位发言者' }).selectOption('model')
+  for (const invalid of ['', '21', '1.5']) {
+    await limit.fill(invalid)
+    await expect(limit).toHaveAttribute('aria-invalid', 'true')
+    await expect(saveSettings).toBeDisabled()
+  }
+  await limit.fill('2')
+  await expect(saveSettings).toBeEnabled()
+  await captureWindow(app, test.info().outputPath('turn-settings.png'))
+  await saveSettings.click()
+  const pick = page.getByRole('button', { name: '下一位：由模型选择', exact: true })
+  await expect(pick).toBeVisible()
+  await captureWindow(app, test.info().outputPath('turn-ready.png'))
+
+  speakerChoices.push('2')
+  const run = await sendAndWait(id, '先听听林怎么看。')
+  expect(run.session?.messages.at(-1)?.speaker?.id).toBe(second)
+  expect(requests.map(({ body }) => isSpeakerSelection(body))).toEqual([true, false])
+  expect(JSON.stringify(requests[0].body)).toContain('先听听林怎么看。')
+  expect(JSON.stringify(requests[0].body)).not.toContain('RULE_ONE')
+  expect(JSON.stringify(requests[1].body)).not.toContain('RULE_ONE')
+  expect(JSON.parse(run.runs[0].inputJson).speakerSelection.speakerId).toBe(second)
+
+  await pick.click()
+  await page.getByRole('menuitemradio', { name: '技术助手', exact: true }).click()
+  await expect(page.getByRole('button', { name: '下一位：技术助手', exact: true })).toBeVisible()
+  replyText = '水位上升 PRIVATE_MARKER'
+  const manual = await startRun(id, { type: 'generate' })
+  expect((await waitRun(id, manual)).session?.messages.at(-1)).toMatchObject({ speaker: { id: first }, text: replyText })
+  expect(requests).toHaveLength(3)
+  expect(requests[2].body.tools?.length).toBeGreaterThan(0)
+  await expect(pick).toBeVisible()
+
+  await draft.fill('这是一份不发送的草稿')
+  replyText = '继续核对水位。'
+  speakerChoices.push('1', '2')
+  await auto.click()
+  await expect(page.getByRole('status').filter({ hasText: '自动接话已完成 2 条回复。' })).toBeVisible()
+  const chained = await load(id)
+  expect(chained.session?.messages.map(message => message.speaker?.id ?? message.author)).toEqual(['user', second, first, first, second])
+  expect(requests.slice(3).map(({ body }) => isSpeakerSelection(body))).toEqual([true, false, true, false])
+  for (const { body } of requests.slice(3)) {
+    expect(body.tools ?? []).toHaveLength(0)
+    expect(JSON.stringify(body)).not.toContain('这是一份不发送的草稿')
+    expect(JSON.stringify(body)).not.toContain('PRIVATE_MARKER')
+  }
+  await expect(draft).toHaveValue('这是一份不发送的草稿')
+  speakerChoices.push('WAIT')
+  await auto.click()
+  await expect(page.getByText('模型选择等待你发言。', { exact: true })).toBeVisible()
+  expect(requests).toHaveLength(8)
+  expect((await session(id)).messages).toEqual(chained.session?.messages)
+})
+
+test('多人场景接话：选人无效或被停止时不发言、不消耗草稿', async () => {
+  const { id } = await openTurnScene()
+  const current = await session(id)
+  await command({ type: 'session.settings', sessionId: id, version: current.version, settings: { ...current.settings, sceneSpeakerMode: 'model' } })
+  await page.reload(); await openSession(page, '对话 1')
+  const draft = page.getByRole('textbox', { name: '输入消息', exact: true })
+  await draft.fill('留在输入框')
+  speakerChoices.push('99')
+  await page.getByRole('button', { name: '发送', exact: true }).click()
+  await expect(page.getByRole('alert')).toContainText('没有返回本场成员的有效编号')
+  await expect(draft).toHaveValue('留在输入框')
+  expect((await session(id)).messages).toEqual([])
+  expect(requests).toHaveLength(1)
+
+  mode = 'silent'
+  await page.getByRole('button', { name: '自动接话', exact: true }).click()
+  await expect.poll(() => requests.length).toBe(2)
+  const stop = page.getByRole('button', { name: '停止接话', exact: true })
+  await expect(stop).toBeVisible()
+  await captureWindow(app, test.info().outputPath('turn-selecting.png'))
+  await stop.click()
+  await expect(page.getByRole('button', { name: '自动接话', exact: true })).toBeEnabled()
+  await expect(draft).toHaveValue('留在输入框')
+  const stopped = await load(id)
+  expect(stopped.sceneTurn).toBeNull()
+  expect(stopped.runs).toEqual([])
+  expect(requests).toHaveLength(2)
+
+  // 点名后的自动接话直接发言。停止正在输出的成员后，不再选下一位。
+  await page.getByRole('button', { name: '下一位：由模型选择', exact: true }).click()
+  await page.getByRole('menuitemradio', { name: '技术助手', exact: true }).click()
+  await expect(page.getByRole('button', { name: '下一位：技术助手', exact: true })).toBeVisible()
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(480, 640))
+  await captureWindow(app, test.info().outputPath('turn-narrow.png'))
+  mode = 'hold'; replyText = '正在说话的部分正文'
+  await page.getByRole('button', { name: '自动接话', exact: true }).click()
+  await expect(page.getByText(replyText, { exact: true })).toBeVisible()
+  await stop.click()
+  await expect(page.getByRole('button', { name: '自动接话', exact: true })).toBeEnabled()
+  expect((await load(id)).runs[0]).toMatchObject({ status: 'cancelled' })
+  expect(requests).toHaveLength(3)
 })
 
 test('多人场景：邀请保留原历史，按作者编译、重试和轮流发言', async () => {
@@ -1969,6 +2094,105 @@ test('四种入口在实际请求中重新解析深度与固定锚点，快照�
   expect(retried.session!.messages.filter((message) => message.text === 'U3')).toHaveLength(1)
   expect(retried.runs.find((run) => run.id === replaced.runs[0].id)).toEqual(replaced.runs[0])
   expect(retried.session!.context.entries.find((entry) => entry.id === anchor.id)).toEqual(anchor)
+})
+
+test('从历史消息分叉并打开独立会话，续聊只使用保留的前缀', async () => {
+  const { session: original } = await setupAssistant()
+  await command({ type: 'custom.create', sessionId: original.id, version: original.version, name: '会话计数', text: '计数={{incvar::回合}}', enabled: true, template: true, mode: { kind: 'system' } })
+  replyText = '保留的回答'
+  const first = await sendAndWait(original.id, '保留的问题')
+  const cut = first.session!.messages.at(-1)!
+  replyText = '仅原会话的后续回答'; mode = 'hold'
+  const pending = await startRun(original.id, { type: 'send', text: '仅原会话的后续问题' })
+  await expect.poll(() => held.size).toBe(1)
+  await expect(command({ type: 'session.fork', sessionId: original.id, version: (await session(original.id)).version, messageId: cut.id })).rejects.toThrow('等待当前生成')
+  for (const response of held) response.end(packet('', 'stop') + 'data: [DONE]\n\n')
+  const removed = (await waitRun(original.id, pending)).session!.messages.at(-1)!
+  mode = 'success'
+  const note = await custom(original.id, '后续资料', 'ANCHOR_MUST_NOT_LEAK', { kind: 'history', position: { kind: 'anchor', messageId: removed.id, side: 'after' }, role: 'user' })
+  const before = await load(original.id)
+  const forkCommand = { type: 'session.fork', sessionId: original.id, version: before.session!.version, messageId: cut.id } as const
+  await expect(command({ ...forkCommand, version: first.session!.version })).rejects.toThrow('会话已更新')
+  await expect(command({ ...forkCommand, messageId: randomUUID() })).rejects.toThrow('分叉点')
+  expect((await load()).sessions.map(({ id }) => id)).toEqual([original.id])
+  await page.reload(); await openSession(page, '会话 A')
+  const chat = page.getByRole('region', { name: '当前会话' })
+  const input = chat.getByRole('textbox', { name: '输入消息' })
+  await input.fill('保留在原会话的草稿')
+  const row = chat.locator(`[data-message-id="${cut.id}"]`)
+  await row.hover(); await row.getByRole('button', { name: '消息操作', exact: true }).click()
+  await row.getByRole('button', { name: '从这里分叉' }).click()
+  await expect(page.getByRole('navigation').getByRole('button', { name: '会话 A · 分叉', exact: true })).toHaveAttribute('aria-current', 'page')
+  await expect(chat.getByTestId('chat-message')).toHaveCount(2)
+  await expect(chat.getByRole('status').filter({ hasText: '部分资料的锚点不在新会话中' })).toBeVisible()
+  await expect(input).toHaveValue('')
+  await captureWindow(app, test.info().outputPath('session-fork.png'))
+  expect(requests).toHaveLength(2)
+  const fork = (await load()).sessions.find(({ id }) => id !== original.id)!
+  const branch = await load(fork.id)
+  expect(branch.session!.messages.map(({ id, runId, text }) => ({ id, runId, text }))).toEqual([
+    { id: first.session!.messages[0].id, runId: null, text: '保留的问题' }, { id: cut.id, runId: null, text: '保留的回答' },
+  ])
+  expect(branch.session!.context.entries.find(({ id }) => id === note.id)).toEqual({ ...note, enabled: false })
+  expect(branch.session!.context.macroVariables).toEqual({ 回合: '1' })
+  expect(branch.runs).toEqual([])
+  replyText = '分叉后的独立回答'
+  await input.fill('分叉后的新问题'); await chat.getByRole('button', { name: '发送', exact: true }).click()
+  await expect(chat.getByText(replyText, { exact: true })).toBeVisible()
+  const sent = JSON.stringify(requests[2].body.messages)
+  expect(sent).toContain('计数=2'); expect(sent).toContain('保留的回答'); expect(sent).toContain('分叉后的新问题')
+  expect(sent).not.toMatch(/仅原会话|原会话的草稿|ANCHOR_MUST_NOT_LEAK/u)
+  await openSession(page, '会话 A')
+  await expect(input).toHaveValue('保留在原会话的草稿')
+  await app.close(); await launch()
+  expect((await load(original.id)).session).toEqual(before.session)
+  expect((await load(original.id)).runs).toEqual(before.runs)
+  await openSession(page, '会话 A · 分叉')
+  const reopened = page.getByRole('region', { name: '当前会话' })
+  await expect(reopened.getByText(replyText, { exact: true })).toBeVisible()
+  await expect(reopened.getByText('仅原会话的后续回答', { exact: true })).toHaveCount(0)
+})
+
+test('多人分叉继承本场设置，成员的宏变量与世界书覆盖各自保留', async () => {
+  const { entity: a, session: original } = await setupAssistant()
+  const created = await command({ type: 'entity.create', name: '林', presetId: null })
+  if (created.kind !== 'entity') throw new Error('未创建成员')
+  const catalog = await load(), b = catalog.entities.find(({ id }) => id === created.id)!
+  const bookId = randomUUID(), instanceId = randomUUID(), descriptor = catalog.modules.find(({ moduleId }) => moduleId === 'world-books')!
+  await command({ type: 'global.save', config: { ...catalog.global, worldBooks: [{ id: bookId, name: '林的世界书', entries: [{
+    id: randomUUID(), name: '港口', content: 'DEFAULT_DOCK', enabled: true, constant: true, keys: [], secondaryKeys: [], logic: 'and-any',
+    caseSensitive: false, wholeWords: false, scanDepth: null, order: 0, position: 'before-character', depth: 0, template: false,
+  }] }] } })
+  await command({ type: 'entity.save', ...b, confirmedRemovedIds: [], confirmedSessionIds: [], instances: [{
+    instanceId, moduleId: descriptor.moduleId, name: descriptor.name, configVersion: descriptor.configVersion, config: { ...descriptor.defaultConfig, bookIds: [bookId] }, enabled: true,
+  }] })
+  const sessionId = original.id
+  const target = async () => ({ sessionId, version: (await session(sessionId)).version })
+  await command({ type: 'session.members', ...await target(), memberIds: [a.id, b.id], situation: '仅本场的情况' })
+  const reference = (await session(sessionId)).context.entries.find((entry): entry is ModuleEntry => entry.source.kind === 'module' && entry.source.instanceId === instanceId)!
+  await command({ type: 'entry.save', ...await target(), entryId: reference.id, override: 'B_DOCK_OVERRIDE', enabled: true, mode: reference.mode })
+  await command({ type: 'custom.create', ...await target(), name: '林的宏', text: 'B_COUNT={{incvar::回合}}', template: true, enabled: true, mode: { kind: 'system' } })
+  await command({ type: 'session.speaker', ...await target(), speakerId: a.id })
+  await command({ type: 'custom.create', ...await target(), name: '助手的宏', text: 'A_COUNT={{incvar::回合}}', template: true, enabled: true, mode: { kind: 'system' } })
+  replyText = '保留的首位发言'
+  const first = await sendAndWait(sessionId, '开始调查'), cut = first.session!.messages.at(-1)!
+  replyText = '只在原会话的第二位发言'
+  const tail = await waitRun(sessionId, await startRun(sessionId, { type: 'generate' }))
+  await command({ type: 'session.speaker', ...await target(), speakerId: b.id })
+  const result = await command({ type: 'session.fork', ...await target(), messageId: cut.id })
+  if (result.kind !== 'session') throw new Error('未创建分叉')
+  const branch = await load(result.id)
+  expect(branch.session!.scene).toMatchObject({ id: tail.session!.scene!.id, memberIds: [a.id, b.id], nextSpeakerId: b.id, situation: '仅本场的情况' })
+  expect(branch.memberViews?.[a.id].context.macroVariables).toEqual({ 回合: '1' })
+  expect(branch.session!.context.macroVariables).toEqual({})
+  const copiedReference = branch.session!.context.entries.find((entry): entry is ModuleEntry => entry.source.kind === 'module' && entry.source.instanceId === instanceId)
+  expect(copiedReference?.override).toBe('B_DOCK_OVERRIDE')
+  expect(copiedReference?.id).not.toBe(reference.id)
+  replyText = '分叉中的第二位发言'
+  await waitRun(result.id, await startRun(result.id, { type: 'generate' }))
+  const wire = JSON.stringify(requests[2].body)
+  expect(wire).toContain('B_DOCK_OVERRIDE'); expect(wire).toContain('B_COUNT=1'); expect(wire).toContain('保留的首位发言')
+  expect(wire).not.toMatch(/DEFAULT_DOCK|A_COUNT|只在原会话/u)
 })
 
 test('锚点失效保留可编辑内容，发送前报错不落入新用户消息，界面可停用和修复', async () => {

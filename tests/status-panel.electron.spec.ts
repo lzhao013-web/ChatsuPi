@@ -152,6 +152,28 @@ test('初始状态留在上下文，第一轮使用手动设定并将状态附�
   expect(requests[0].messages[0].content).toContain('"value":65')
 })
 
+test('分叉将切点的结算与手动修正折成新会话初始状态', async () => {
+  changes = [{ field: 'hp', delta: -18 }]
+  await command({ type: 'send', ...await target(), text: '第一回合' })
+  await settle()
+  const first = (await load()).statusPanel!
+  await command({ type: 'status.edit', ...await target(), instanceId: first.instanceId, groupId: first.groupId, changes: [{ field: 'objective', value: '切点的修正' }] })
+  changes = [{ field: 'hp', delta: -20 }, { field: 'objective', value: '后来才知道的任务' }]
+  await command({ type: 'send', ...await target(), text: '第二回合' })
+  await expect.poll(async () => (await load()).statusPanel?.values.hp).toBe(34)
+  const fork = await command({ type: 'session.fork', ...await target(), messageId: first.current!.messageId })
+  if (fork.kind !== 'session') throw new Error('未创建分叉')
+  const branch = await inspectChat(page, fork.id)
+  expect(branch.statusPanel).toMatchObject({ values: { hp: 54, objective: '切点的修正' }, current: null, turns: [] })
+  expect((await load()).statusPanel?.values).toMatchObject({ hp: 34, objective: '后来才知道的任务' })
+  const requestIndex = requests.length
+  changes = []
+  await command({ type: 'send', sessionId: fork.id, version: branch.session!.version, text: '从这里继续' })
+  await expect.poll(async () => (await inspectChat(page, fork.id)).statusPanel?.current?.state).toBe('applied')
+  expect(requests[requestIndex].messages[0].content).toContain('"value":54')
+  expect(requests[requestIndex].messages[0].content).toContain('切点的修正')
+})
+
 test('独立结算，重新生成不重复扣数，版本与手动更正随重启保留', async () => {
   changes = [{ field: 'hp', delta: -18 }, { field: 'scene', value: '战斗' }]
   await command({ type: 'send', ...await target(), text: '扣除 18 点体力，进入战斗。' })

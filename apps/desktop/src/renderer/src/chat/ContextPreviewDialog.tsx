@@ -104,7 +104,7 @@ function Details({ data, editSource }: { data: Ready; editSource?: (id: string) 
   </>
 }
 
-export function ContextPreviewDialog({ scene, query: intent, revision, tokenRevision, onClose, editSource }: { scene?:SceneSession; query: ChatInputPreviewQuery; revision: number; tokenRevision: number; onClose: () => void; editSource: (id: string) => void }) {
+export function ContextPreviewDialog({ scene, modelChooses, query: intent, revision, tokenRevision, onClose, editSource }: { scene?:SceneSession; modelChooses?: boolean; query: ChatInputPreviewQuery; revision: number; tokenRevision: number; onClose: () => void; editSource: (id: string) => void }) {
   const [speaker,setSpeaker]=useState(scene?.nextSpeakerId)
   const selectable=scene && (intent.type==='send' || intent.type==='generate')
   const query=useMemo(()=>selectable ? {...intent,speakerId:speaker} : intent,[intent,selectable,speaker])
@@ -120,6 +120,7 @@ export function ContextPreviewDialog({ scene, query: intent, revision, tokenRevi
     <p className="hint">发送前估算，不是接口用量。不含输出和后续工具调用。</p><Button type="button" variant="secondary" onClick={onClose}>关闭</Button>
   </div>}>
     {selectable && <label className="mb-3 block">发言视角<select value={speaker} onChange={e=>setSpeaker(e.target.value)}>{scene.memberIds.map(id=><option key={id} value={id}>{scene.names[id]}</option>)}</select></label>}
+    {selectable && modelChooses && !scene.speakerPinned && <p className="hint mb-3">此处只预览所选成员的输入。发送或生成时才由模型选人。</p>}
     {!data ? <p className="hint" role="status">正在估算本次请求的输入…</p> : data.ok ? <Details data={data} editSource={speaker===scene?.nextSpeakerId ? editSource : undefined} /> : <p className="error-box" role="alert"><strong>估算不可用。</strong>{data.error}</p>}
   </Dialog>
 }

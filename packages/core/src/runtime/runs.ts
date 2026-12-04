@@ -30,6 +30,7 @@ const failures = {
   'output-limit': '模型达到本次输出长度上限。若接口支持，请在全局模型配置中调高「最大输出 Token」。未自动重试。',
 }
 interface Running { memory: { id: string; write: boolean }[]; state: Omit<ActiveRun, 'awaitingApproval' | 'hasRunGrant'>; controller: AbortController; done: Promise<void>; tools: RunTools }
+export interface SpeakerSelection { speakerId: string; payloadJson?: string }
 
 export class RunService {
   private readonly active = new Map<string, Running>()
@@ -71,9 +72,10 @@ export class RunService {
     if (kind === 'replace') throw new Error('替换运行结束前不能插入消息使替换目标离开聊天末尾')
     if (kind === 'extend') throw new Error('续写运行结束前不能插入消息使续写目标离开聊天末尾')
   }
-  async start(entity: Entity, session: Session, intent: RunIntent): Promise<string> {
+  async start(entity: Entity, session: Session, intent: RunIntent, controller = new AbortController(), speakerSelection?: SpeakerSelection): Promise<string> {
     if (this.closing) throw new Error('应用正在退出')
     if (this.isActive(session.id)) throw new Error('本会话已有活动运行或状态结算')
+    controller.signal.throwIfAborted()
     const runId = randomUUID(), memoryStore = new MemoryStore(this.store.db), toolStore = new ToolStore(this.store.db)
     const input = prepareRunInput(this.store, this.registry, entity, session, intent, runId)
     const { operation, latest, resolved, global, memoryPlan, panel, books, user, registry, allowTools } = input
@@ -105,13 +107,15 @@ export class RunService {
     this.preparing.set(session.id, memory)
     let preview
     try { preview = await input.compile() } finally { this.preparing.delete(session.id) }
+    controller.signal.throwIfAborted()
     if (!preview.ok) throw new Error(preview.error)
     const compiled = preview.value
     if (this.closing) throw new Error('应用正在退出')
     if (this.store.session(session.id).version !== session.version || this.store.entity(entity.id).revision !== entity.revision
       || this.store.configs.global().revision !== global.revision) throw new Error('编译期间会话或设置已更新，请重新生成')
     const regexRules = resolveRegexRules(entity, session, registry)
-    const macroChanged = JSON.stringify(compiled.macroVariables) !== JSON.stringify(session.context.macroVariables ?? {})
+    const macroVariablesBefore = session.context.macroVariables ?? {}
+    const macroChanged = JSON.stringify(compiled.macroVariables) !== JSON.stringify(macroVariablesBefore)
     if (macroChanged) session.context.macroVariables = compiled.macroVariables
     const sessionChanged = user !== null || macroChanged
     const selectedWorldBooks = compiled.selectedResources?.flatMap(({ ids }) => ids.map((id) => {
@@ -127,16 +131,15 @@ export class RunService {
       for (const [bookId, entries] of memoryPlan.nextEntries) memoryStore.restore(bookId, entries)
       if (sessionChanged) this.store.saveSession(session)
       this.store.beginRun(runId, session.id, operation, {
-        ...operation, replyId, afterMessageId, entity, session: { ...session, version: session.version + (sessionChanged ? 1 : 0) },
+        ...operation, replyId, afterMessageId, macroVariablesBefore, entity, session: { ...session, version: session.version + (sessionChanged ? 1 : 0) },
         registeredModules: modules, resolvedGlobal: { revision: global.revision, model: resolved.model, userPersona: resolved.scope.userPersona, runBudget: global.runBudget,
           ...(selectedWorldBooks ? { worldBooks: selectedWorldBooks } : {}),
-        }, compiled, tools, allowTools,
+        }, compiled, tools, allowTools, speakerSelection,
       }, replyId, afterMessageId, entity.id)
     })
     this.emit({ type: 'history.changed', sessionId: session.id })
     const startNotice = formatMemoryNotice(operation.result.kind === 'replace' ? 'regenerate-start' : 'retry', memoryPlan)
     if (startNotice) this.emit({ type: 'memory.notice', sessionId: session.id, message: startNotice })
-    const controller = new AbortController()
     const runTools = new RunTools(toolStore, session.id, runId, resolvedTools,
       () => this.emit({ type: 'tools', sessionId: session.id, runId }),
       (callId, pending) => this.emit({ type: 'tool.approval', sessionId: session.id, runId, callId, pending }),
@@ -229,7 +232,8 @@ export class RunService {
           } else if (result.text || result.status === 'succeeded') {
             const reply = appendMessage(current, result.text, 'assistant', 'model', runId, result.status === 'succeeded' ? 'complete' : result.status, replyId)
             reply.speaker = {id:entity.id,name:entity.name}; answerId = reply.id
-            if (current.scene && result.status === 'succeeded') {
+            if (current.scene && result.status === 'succeeded' && !(current.scene.speakerPinned && operation.trigger === 'retry' && entity.id !== current.scene.nextSpeakerId)) {
+              delete current.scene.speakerPinned
               const ids = current.scene.memberIds
               this.store.scenes.advance(current.id,ids[(ids.indexOf(entity.id)+1)%ids.length])
             }
@@ -274,6 +278,7 @@ export class RunService {
     void done.catch(this.onFatal)
     return runId
   }
+  wait(sessionId: string): Promise<void> | undefined { return this.active.get(sessionId)?.done }
   retryStatus(session: Session, runId: string): void {
     if (this.isActive(session.id)) throw new Error('请等待当前生成或结算结束')
     const entity = this.store.entity(session.entityId)

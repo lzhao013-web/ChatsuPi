@@ -1,4 +1,5 @@
 import { Scenes, memberContext } from './scenes'
+import { SceneTurns, shouldChooseSpeaker } from './scene-turns'
 import { executeOnce } from '../pi/execute'
 import type { ImageContent, UserMessage } from '@earendil-works/pi-ai'
 import { randomUUID } from 'node:crypto'
@@ -33,6 +34,7 @@ import { canRetry, continuationTarget, replacementTarget } from './operations'
 import { initializeMessages } from './initialize'
 import { selectInitialGreeting, selectReplyVersion } from './reply-versions'
 import { SessionTitles } from './session-titles'
+import { forkSession } from './session-fork'
 import { MemoryStore, memoryBookId } from '../storage/memory-store'
 import { sessionMemory } from './memory'
 import { formatMemoryNotice, planMemorySync, runMemoryChanges } from './memory-sync'
@@ -67,6 +69,7 @@ function move<T>(items: T[], index: number, direction: 'up' | 'down'): void {
 
 export class ChatService {
   private readonly scenes: Scenes
+  private readonly sceneTurns: SceneTurns
   private readonly store: ChatStore
   private readonly runs: RunService
   private readonly memory: MemoryStore
@@ -84,6 +87,7 @@ export class ChatService {
     this.status = new StatusStore(db)
     this.titles = new SessionTitles(this.store, dependencies.prepare, dependencies.emit, dependencies.onFatal)
     this.runs = new RunService(this.store, dependencies.registry, dependencies.prepare, dependencies.emit, dependencies.onFatal, (id) => this.titles.afterReply(id))
+    this.sceneTurns = new SceneTurns(this.store, this.scenes, this.runs, dependencies.prepare, dependencies.emit)
   }
   private counter(scope: TokenCounterScope): Parameters<typeof estimateInput>[2] {
     const select = this.dependencies.selectTokenCounter
@@ -112,6 +116,7 @@ export class ChatService {
       entities: entities.map((item) => ({ ...item, instances: item.instances.map((instance) => scoped.normalize(instance)) })),
       presetIssues: Object.fromEntries(presets.map((preset) => [preset.id, scoped.issues(instantiatePreset(preset))])),
       pinnedEntityIds: this.store.pinnedEntityIds(), sessions: this.store.sessions(), active, generatingTitles: this.titles.generating(),
+      sceneTurn: sessionId === null ? null : this.sceneTurns.activity(sessionId),
       connectionCredentials: Object.fromEntries(global.connections.map((connection) => [connection.id, this.dependencies.credentials.has(connectionProvider(connection, 'credential'), connection.id)])),
       searchCredentials: { tavily: this.dependencies.searchCredentials.has('tavily'), exa: this.dependencies.searchCredentials.has('exa') },
     }
@@ -268,7 +273,8 @@ export class ChatService {
     if (session.version !== version) throw new Error('会话已更新，请重新加载后操作')
     return session
   }
-  private assertIdle(id: string): void { if (this.runs.isActive(id)) throw new Error('请先停止运行并等待结束，再删除') }
+  private isActive(id: string): boolean { return this.runs.isActive(id) || this.sceneTurns.activity(id) !== null }
+  private assertIdle(id: string): void { if (this.isActive(id)) throw new Error('请先停止运行并等待结束，再删除') }
   private assertMemoryIdle(bookIds: Iterable<string>, entity: Entity): void {
     for (const bookId of bookIds) {
       if (!this.runs.memoryOwner(bookId)) continue
@@ -381,6 +387,7 @@ export class ChatService {
   command(command: ChatCommand): ChatResult | Promise<ChatResult> {
     // 取消、拒绝和撤权不依赖配置文件可读或待发布写入成功。
     if (command.type === 'stop') { this.runs.stop(command.sessionId, command.runId); return { kind: 'done' } }
+    if (command.type === 'scene.stop-turn') { this.sceneTurns.stop(command.sessionId, command.activityId); return { kind: 'done' } }
     if (command.type === 'tool.approve') {
       this.store.session(command.sessionId)
       this.runs.approve(command.sessionId, command.runId, command.callId, command.allow, command.remember, command.textEdits)
@@ -389,7 +396,7 @@ export class ChatService {
     if (command.type === 'tool.revoke') {
       this.store.session(command.sessionId)
       if (command.grant) this.tools.revokeGrant(command.sessionId, command.grant.key, command.grant.scope)
-      else { this.tools.revoke(command.sessionId); this.runs.revoke(command.sessionId) }
+      else { this.tools.revoke(command.sessionId); this.runs.revoke(command.sessionId); this.sceneTurns.stop(command.sessionId) }
       return { kind: 'done' }
     }
     this.dependencies.configs.flush()
@@ -464,7 +471,7 @@ export class ChatService {
       }
       case 'session.members': case 'session.speaker': {
         const session = this.session(command.sessionId, command.version)
-        if (this.runs.isActive(session.id)) throw new Error('请等待本次发言结束后再调整本场设置或发言者')
+        if (this.isActive(session.id)) throw new Error('请等待本次发言结束后再调整本场设置或发言者')
         if (command.type === 'session.speaker') this.scenes.chooseSpeaker(session, command.speakerId)
         else this.scenes.members(session, command.memberIds, global, command.situation)
         break
@@ -474,6 +481,16 @@ export class ChatService {
         const session = this.newSession(entity, command.title ?? this.store.nextSessionTitle(entity.id), { modelProfileId: global.defaultModelProfileId, userPersonaId: global.defaultUserPersonaId, workspaceDirectory: null }, global)
         this.store.transaction(() => { this.store.insertSession(session, command.title === undefined); this.seedMemory(entity.instances, entity.id, session.id) })
         return { kind: 'session', id: session.id }
+      }
+      case 'session.fork': {
+        const fork = this.store.transaction(() => {
+          const session = this.session(command.sessionId, command.version)
+          if (this.isActive(session.id)) throw new Error('请等待当前生成或状态结算结束后再分叉')
+          return forkSession(this.store, this.dependencies.registry, global, session, command.messageId)
+        })
+        if (fork.notes) this.dependencies.emit({ type: 'session.fork.notice', sessionId: fork.id, message: fork.notes })
+        if (fork.memoryNotice) this.dependencies.emit({ type: 'memory.notice', sessionId: fork.id, message: fork.memoryNotice })
+        return { kind: 'session', id: fork.id }
       }
       case 'session.rename': this.titles.rename(command.sessionId, command.title); break
       case 'session.delete': {
@@ -563,6 +580,7 @@ export class ChatService {
       case 'session.model': case 'session.thinking': case 'session.settings': {
         const session = this.session(command.sessionId, command.version)
         const sceneEdit = command.type === 'session.settings' ? command.scene : undefined
+        if (command.type === 'session.settings' && !session.scene && (command.settings.sceneSpeakerMode !== undefined || command.settings.autoReplyLimit !== undefined)) throw new Error('发言方式和自动接话上限仅适用于多人会话')
         if (sceneEdit && !session.scene) throw new Error('请先邀请成员，再调整本场设置')
         if (command.type === 'session.settings' && !sceneEdit && command.settings.replyDisplayMode !== session.settings.replyDisplayMode
           && isDeepStrictEqual({ ...command.settings, replyDisplayMode: undefined }, { ...session.settings, replyDisplayMode: undefined })) {
@@ -570,7 +588,7 @@ export class ChatService {
           this.store.saveSession(session)
           break
         }
-        if (this.runs.isActive(session.id)) throw new Error('生成期间只能修改回复展示，请等本次生成结束后再修改其他会话设置')
+        if (this.isActive(session.id)) throw new Error('生成期间只能修改回复展示，请等本次生成结束后再修改其他会话设置')
         const validModelIds = new Set(global.models.map((item) => item.id))
         if (command.type === 'session.thinking' && command.modelProfileId !== session.settings.modelProfileId) throw new Error('会话选择的模型已改变，请重新选择思考强度')
         const settings = command.type === 'session.model' ? { ...session.settings, modelProfileId: command.modelProfileId }
@@ -600,6 +618,7 @@ export class ChatService {
             }
           }
           session.settings = nextSettings
+          if (session.scene && (nextSettings.sceneSpeakerMode !== 'model' || (sceneEdit && !sceneEdit.memberIds.includes(session.scene.nextSpeakerId)))) delete session.scene.speakerPinned
           this.store.saveSession(session)
           if (sceneEdit) this.scenes.members(session, sceneEdit.memberIds, global, sceneEdit.situation)
         })
@@ -714,7 +733,7 @@ export class ChatService {
       }
       case 'message.version': {
         const session = this.store.forMessage(this.session(command.sessionId, command.version),command.messageId)
-        if (this.runs.isActive(session.id)) throw new Error('生成结束后才能切换回复版本')
+        if (this.isActive(session.id)) throw new Error('生成结束后才能切换回复版本')
         this.messageEntry(session, command.messageId)
         const previousRunId = session.messages.find((item) => item.id === command.messageId)?.runId ?? null
         selectReplyVersion(session, command.messageId, command.runId, this.store.executions(session.id))
@@ -737,7 +756,7 @@ export class ChatService {
       }
       case 'message.greeting': {
         const session = this.session(command.sessionId, command.version)
-        if (this.runs.isActive(session.id)) throw new Error('生成结束后才能切换开场白')
+        if (this.isActive(session.id)) throw new Error('生成结束后才能切换开场白')
         this.messageEntry(session, command.messageId)
         selectInitialGreeting(session, command.messageId, command.index, this.store.executions(session.id).length > 0)
         this.store.saveSession(session); break
@@ -787,8 +806,8 @@ export class ChatService {
           const owner = command.type === 'status.edit' ? session.scene.memberIds.find(id=>this.store.scenes.context(session.id,id)?.includedInstances.includes(command.instanceId)) : this.store.executions(session.id).find(r=>r.id===command.runId)?.speakerId
           if (owner && owner !== session.entityId) Object.assign(session,this.store.session(session.id,owner))
         }
+        if (this.isActive(session.id)) throw new Error('请等待当前生成或结算结束')
         if (command.type === 'status.retry') { this.runs.retryStatus(session, command.runId); break }
-        if (this.runs.isActive(session.id)) throw new Error('请等待当前生成或结算结束')
         const entity = this.store.entity(session.entityId)
         const frame = sessionStatus(this.status, forSession(session), entity, session)
         if (!frame) throw new Error('当前会话未启用状态面板')
@@ -808,12 +827,20 @@ export class ChatService {
         }
         break
       }
+      case 'scene.auto-reply': {
+        this.sceneTurns.autoReply(this.session(command.sessionId, command.version))
+        break
+      }
       case 'send':
       case 'generate':
       case 'retry':
       case 'regenerate':
       case 'continue': {
         const session = this.session(command.sessionId, command.version)
+        if (this.isActive(session.id)) throw new Error('本会话已有活动发言或状态结算')
+        if ((command.type === 'send' || command.type === 'generate') && shouldChooseSpeaker(session)) {
+          return this.sceneTurns.start(session, command).then((id) => id ? { kind: 'run', id } : { kind: 'done' })
+        }
         const view=this.scenes.input(session,command)
         return this.runs.start(this.store.entity(view.entityId), view, command).then((id) => ({ kind: 'run', id }))
       }
@@ -849,6 +876,6 @@ export class ChatService {
     this.titles.shutdown()
     const jobs = [...this.statusDesigns.values()]
     for (const job of jobs) job.controller.abort()
-    await Promise.all([this.runs.shutdown(), Promise.allSettled(jobs.map(({ done }) => done))])
+    await Promise.all([this.sceneTurns.shutdown(), this.runs.shutdown(), Promise.allSettled(jobs.map(({ done }) => done))])
   }
 }

@@ -11,6 +11,9 @@ export function migrateMemory(db: Database.Database): void {
 export const memoryBookId = (instanceId: string, ownerId: string) => `${instanceId}:${ownerId}`
 export class MemoryStore {
   constructor(private readonly db: Database.Database) {}
+  sessionBooks(sessionId: string): { id: string; instanceId: string; entityId: string }[] {
+    return this.db.prepare('SELECT id, instance_id AS instanceId, entity_id AS entityId FROM memory_books WHERE session_id=?').all(sessionId) as { id: string; instanceId: string; entityId: string }[]
+  }
   create(instanceId: string, entityId: string, sessionId: string | null, initial: MemoryConfig['initial']): void {
     const id = memoryBookId(instanceId, sessionId ?? entityId)
     this.db.prepare('INSERT INTO memory_books(id,instance_id,entity_id,session_id) VALUES(?,?,?,?)').run(id, instanceId, entityId, sessionId)

@@ -15,6 +15,8 @@ export function useChat() {
   const [tokenRevision, updateTokenRevision] = useState(0)
   const [progress, setProgress] = useState<Record<string, RunProgress & { runId: string }>>({})
   const [memoryNotices, setMemoryNotices] = useState<Record<string, string>>({})
+  const [forkNotices, setForkNotices] = useState<Record<string, string>>({})
+  const [sceneNotices, setSceneNotices] = useState<Record<string, string | undefined>>({})
   const selected = useRef<string | null>(null)
   const request = useRef(0)
   const pendingSettings = useRef(new Map<string, PendingSettings>())
@@ -39,10 +41,12 @@ export function useChat() {
         if (!selected.current) return
         updateTokenRevision((revision) => revision + 1)
       }
-      if (event.type === 'memory.notice') {
-        setMemoryNotices((current) => ({ ...current, [event.sessionId]: event.message }))
+      if (event.type === 'memory.notice' || event.type === 'session.fork.notice') {
+        const setNotices = event.type === 'memory.notice' ? setMemoryNotices : setForkNotices
+        setNotices((current) => ({ ...current, [event.sessionId]: event.message }))
         return
       }
+      if (event.type === 'scene.turn.changed') setSceneNotices((current) => ({ ...current, [event.sessionId]: event.notice }))
       if (event.type === 'progress') setProgress((current) => ({ ...current, [event.sessionId]: { runId: event.runId, text: event.text, thinking: event.thinking, phase: event.phase, sequence: event.sequence } }))
       else {
         if (event.type === 'finished') setProgress((current) => {
@@ -57,12 +61,16 @@ export function useChat() {
   }, [refresh])
   const select = async (id: string | null): Promise<void> => { selected.current = id; setError(''); await refresh() }
   const execute = async (command: ChatCommand): Promise<ChatResult> => {
-    if (command.type === 'session.generate-title') { setError(''); return window.chatsupiChat.command(command) }
-    if (command.type === 'session.speaker' || command.type === 'send' || command.type === 'generate' || command.type === 'continue' || command.type === 'regenerate' || command.type === 'retry') {
+    if (command.type === 'session.generate-title' || command.type === 'scene.stop-turn') { setError(''); return window.chatsupiChat.command(command) }
+    if (command.type === 'session.fork' || command.type === 'session.speaker' || command.type === 'scene.auto-reply' || command.type === 'send' || command.type === 'generate' || command.type === 'continue' || command.type === 'regenerate' || command.type === 'retry') {
       command = { ...command, version: await afterSettings(command.version, pendingSettings.current.get(command.sessionId)) }
     }
     if ('sessionId' in command && ['send', 'generate', 'continue', 'regenerate', 'retry', 'message.version', 'message.delete', 'session.delete'].includes(command.type)) {
       dismissMemoryNotice(command.sessionId)
+    }
+    if (command.type === 'send' || command.type === 'generate' || command.type === 'scene.auto-reply') {
+      const { sessionId } = command
+      setSceneNotices((current) => ({ ...current, [sessionId]: undefined }))
     }
     setBusy(true); setError('')
     try {
@@ -89,5 +97,10 @@ export function useChat() {
     finally { if (pendingSettings.current.get(sessionId) === pending) pendingSettings.current.delete(sessionId) }
   }
   const send = (command: ChatCommand): void => { void execute(command).catch((error: unknown) => setError(error instanceof Error ? error.message : '操作失败')) }
-  return { state, error, setError, busy, tokenRevision, progress, memoryNotices, dismissMemoryNotice, select, execute, send, patchSessionSettings, refresh }
+  const dismissForkNotice = (id: string) => setForkNotices((current) => {
+    const next = { ...current }
+    delete next[id]
+    return next
+  })
+  return { state, error, setError, busy, tokenRevision, progress, memoryNotices, dismissMemoryNotice, forkNotices, dismissForkNotice, sceneNotices, select, execute, send, patchSessionSettings, refresh }
 }

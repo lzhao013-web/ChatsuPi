@@ -1,0 +1,151 @@
+import { randomUUID } from 'node:crypto'
+import { z } from 'zod'
+import { sessionTitleMaxLength, type ChatMessage, type Entity, type RunSummary, type Session } from '../contracts/chat'
+import { resolveSessionSettings, type GlobalConfiguration } from '../contracts/configuration'
+import { statusStateKey } from '../contracts/status-panel'
+import type { ToolCallRecord } from '../contracts/tools'
+import { referenceEntryId } from '../context/references'
+import type { ModuleRegistry } from '../modules/registry'
+import type { ChatStore } from '../storage/chat-store'
+import { IllustrationStore } from '../storage/illustrations'
+import { MemoryStore } from '../storage/memory-store'
+import { StatusStore } from '../storage/status-store'
+import { ToolStore } from '../storage/tool-store'
+import { planMemorySync, recordedMemoryChanges, summarizeMemoryTouches, type MemoryChange } from './memory-sync'
+import { sessionStatus } from './status-panel'
+
+type RunAtCut = { run: RunSummary; side: 'kept' | 'discarded' | 'unknown' }
+
+function runsAtCut(messages: ChatMessage[], end: number, runs: RunSummary[]): RunAtCut[] {
+  const positions = new Map(messages.map(({ id }, index) => [id, index]))
+  return runs.map((run) => {
+    const output = run.outputMessageId ?? (run.result.kind !== 'append' ? run.result.messageId : null)
+    const position = output === null ? undefined : positions.get(output)
+    if (position !== undefined) return { run, side: position <= end ? 'kept' : 'discarded' }
+    const anchor = run.afterMessageId === null ? undefined : positions.get(run.afterMessageId)
+    if (anchor !== undefined) return { run, side: anchor < end ? 'kept' : 'discarded' }
+    // 无正文且从空历史发起的运行在第一条消息之前。丢失锚点或消息归属的旧记录无法确认位置。
+    return { run, side: run.afterMessageId === null && run.replyId && output === null ? 'kept' : 'unknown' }
+  })
+}
+
+const macroValues = z.record(z.string(), z.string())
+const macroSnapshot = z.object({ macroVariablesBefore: macroValues.optional(), compiled: z.object({ macroVariables: macroValues.optional() }).optional() })
+
+function forkMacros(store: ChatStore, view: Session, runs: RunAtCut[], notes: Set<string>) {
+  const first = runs.findIndex(({ side }) => side !== 'kept')
+  if (first < 0) return view.context.macroVariables
+  const snapshot = (run: RunSummary) => {
+    const value = macroSnapshot.safeParse(store.runInput(view.id, run.id))
+    if (!value.success) throw new Error('历史运行的宏变量快照损坏，无法分叉')
+    return value.data
+  }
+  if (runs[first].side === 'unknown' || runs.slice(first + 1).some(({ side }) => side !== 'discarded')) {
+    notes.add('部分运行无法按当前消息顺序还原，宏变量以最早被截去或无法定位的运行之前为准。')
+  }
+  const before = snapshot(runs[first].run).macroVariablesBefore
+    ?? (first > 0 ? snapshot(runs[first - 1].run).compiled?.macroVariables : undefined)
+  if (before === undefined) notes.add('缺少分叉点的宏变量快照，未复制无法还原的变量。')
+  return before
+}
+
+function copySessionMemory(store: ChatStore, source: Session, id: string, runs: RunAtCut[], entities: Map<string, Entity>) {
+  const memory = new MemoryStore(store.db)
+  const books = memory.sessionBooks(source.id)
+  if (!books.length) return null
+  const byInstance = new Map(books.map(({ id: bookId, instanceId, entityId }) => [instanceId, {
+    bookId, instanceId, scope: 'session' as const, bookName: entities.get(entityId)?.instances.find((instance) => instance.instanceId === instanceId)?.name ?? '会话记忆本',
+  }]))
+  const adopted = new Set(source.messages.flatMap(({ author, runId }) => author === 'model' && runId ? [runId] : []))
+  const existing = new Set(source.messages.map(({ id }) => id))
+  const extended = new Set(runs.filter(({ run }) => run.result.kind === 'extend' && run.status === 'succeeded').map(({ run }) => run.replyId))
+  const retried = new Set(runs.map(({ run }) => run.retriedRunId))
+  const calls = new Map<string, ToolCallRecord[]>()
+  if (runs.some(({ side }) => side !== 'kept')) for (const call of new ToolStore(store.db).calls(source.id)) {
+    const group = calls.get(call.runId)
+    if (group) group.push(call)
+    else calls.set(call.runId, [call])
+  }
+  const changes: MemoryChange[] = [], uncertain: MemoryChange[] = []
+  for (const { run, side } of runs) {
+    if (side === 'kept' || retried.has(run.id)) continue
+    if (run.result.kind === 'replace' && (run.status === 'failed' || run.status === 'cancelled')) continue
+    const inUse = adopted.has(run.id) || (run.outputMessageId === null && run.status !== 'succeeded')
+    if (!inUse && run.replyId && existing.has(run.replyId) && !extended.has(run.replyId)) continue
+    // 切换版本会撤销普通旧版本的写入，但续写可能保留前一版的写入。无法定位或确认生效的写入不自动撤销。
+    const destination = inUse && side === 'discarded' ? changes : uncertain
+    destination.push(...recordedMemoryChanges(calls.get(run.id) ?? [], (instanceId) => byInstance.get(instanceId)))
+  }
+  const keyOf = ({ bookId, key }: MemoryChange) => `${bookId}\0${key}`
+  const uncertainKeys = new Set(uncertain.map(keyOf))
+  const plan = planMemorySync(memory, changes.filter((change) => !uncertainKeys.has(keyOf(change))), [])
+  for (const { id: bookId, entityId, instanceId } of books) {
+    const current = memory.load(bookId).entries
+    const settled = plan.nextEntries.get(bookId)
+    const skipped = new Set(plan.skipped.filter((touch) => touch.bookId === bookId).map(({ key }) => key))
+    // 多次倒放若中途出现冲突，整条笔记保留分叉前的当前值，不保存半截倒放的结果。
+    const entries = settled ? [...settled.filter(({ key }) => !skipped.has(key)), ...current.filter(({ key }) => skipped.has(key))] : current
+    memory.create(instanceId, entityId, id, entries)
+  }
+  const kept = summarizeMemoryTouches([...uncertain, ...plan.skipped])
+  return kept ? `以下会话记忆无法安全回滚，保留分叉时的内容：${kept}。` : null
+}
+
+export function forkSession(store: ChatStore, registry: ModuleRegistry, global: GlobalConfiguration, source: Session, messageId: string) {
+  const end = source.messages.findIndex(({ id }) => id === messageId)
+  if (end < 0) throw new Error('分叉点不属于当前会话或已删除')
+  const id = randomUUID(), notes = new Set<string>()
+  const prefix = source.messages.slice(0, end + 1)
+  const kept = new Map(prefix.map((message) => [message.id, message]))
+  const removed = new Set(source.messages.slice(end + 1).map(({ id }) => id))
+  const suffix = ' · 分叉'
+  const title = source.title.slice(0, sessionTitleMaxLength - suffix.length).replace(/[\uD800-\uDBFF]$/u, '').trimEnd() + suffix
+  const messages = prefix.map((message) => {
+    const copy = { ...message, runId: null }
+    delete copy.replyEdits
+    return copy
+  })
+  const base = { ...source, id, title, version: 1, forkBaseMessageId: messageId, messages }
+  if (source.forkBaseMessageId && !kept.has(source.forkBaseMessageId)) notes.add('保留的消息不含上次分叉点，已折叠的早期状态无法还原。')
+  const runs = runsAtCut(source.messages, end, store.executions(source.id))
+  const status = new StatusStore(store.db)
+  const entities = new Map<string, Entity>()
+  const views = (source.scene ? store.scenes.contextOwners(source.id) : [source.entityId]).map((owner) => {
+    const view = owner === source.entityId ? source : store.session(source.id, owner)
+    const entity = store.configs.readEntity(owner)
+    const scoped = registry.forSession(resolveSessionSettings(global, view.settings).scope)
+    const context = { ...view.context, entries: view.context.entries.flatMap((entry) => {
+      if (entry.source.kind === 'message') return kept.has(entry.source.messageId) ? [entry] : []
+      const { mode } = entry
+      const entryId = entry.source.kind === 'module' && entry.id === referenceEntryId(source.id, entry.source.instanceId, entry.source.contributionId)
+        ? referenceEntryId(id, entry.source.instanceId, entry.source.contributionId) : entry.id
+      const cutAnchor = mode.kind === 'history' && typeof mode.position === 'object' && mode.position.kind === 'anchor' && removed.has(mode.position.messageId)
+      if (cutAnchor && entry.enabled) notes.add('部分资料的锚点不在新会话中，已保留正文并停用。重新定位后可开启。')
+      return [{ ...entry, id: entryId, enabled: entry.enabled && !cutAnchor }]
+    }) }
+    const statusEdits = Object.fromEntries(Object.entries(view.context.statusEdits ?? {}).flatMap(([key, { initial }]) => initial ? [[key, { initial }]] : []))
+    if (!('issue' in entity)) {
+      entities.set(owner, entity)
+      const panel = sessionStatus(status, scoped, entity, { ...view, messages: prefix })?.view
+      if (panel) statusEdits[statusStateKey(panel.instanceId, panel.groupId)] = { initial: panel.values }
+    } else if (source.scene?.memberIds.includes(owner)) notes.add(`成员「${entity.name}」的配置不可用，未能还原其状态面板。`)
+    context.statusEdits = Object.keys(statusEdits).length ? statusEdits : undefined
+    context.macroVariables = forkMacros(store, view, runs.filter(({ run }) => (run.speakerId ?? source.entityId) === owner), notes)
+    return { ...base, entityId: owner, context, settings: view.settings }
+  })
+  store.insertSession(views.find(({ entityId }) => entityId === source.entityId)!, false)
+  if (source.scene) for (const view of views) {
+    store.scenes.saveContext(id, view.entityId, view.context, view.settings.speech)
+    const retired = store.scenes.retiredRules(source.id, view.entityId)
+    if (retired) store.scenes.retire(id, view.entityId, retired)
+  }
+  const illustrations = new IllustrationStore(store.db)
+  for (const image of illustrations.list(source.id)) {
+    const message = kept.get(image.messageId)
+    if (message && message.runId === image.runId && image.greetingIndex === (message.author === 'initial' ? message.greetingIndex ?? 0 : 0)) {
+      illustrations.save(id, { ...image, id: randomUUID(), runId: null })
+    }
+  }
+  const memoryNotice = copySessionMemory(store, source, id, runs, entities)
+  return { id, notes: [...notes].join(''), memoryNotice }
+}

@@ -40,24 +40,33 @@ function decodeMemoryWrite(result: string) {
   catch { throw new Error('历史中的记忆写入记录损坏，无法同步记忆。') }
 }
 
+type MemoryBookLabel = Omit<MemoryTouch, 'key'>
+
+export function recordedMemoryChanges(calls: readonly ToolCallRecord[], bookFor: (instanceId: string) => MemoryBookLabel | undefined): MemoryChange[] {
+  const merged = new Map<string, MemoryChange>()
+  for (const call of calls) {
+    if (call.status !== 'succeeded' || call.tool?.moduleId !== 'memory') continue
+    if (call.tool.toolId !== 'upsert' && call.tool.toolId !== 'delete') continue
+    const book = bookFor(call.tool.instanceId)
+    if (!book) continue
+    const { key, before, after } = decodeMemoryWrite(call.result)
+    const id = `${book.bookId}\0${key}`
+    const existing = merged.get(id)
+    if (existing) existing.after = after
+    else merged.set(id, { ...book, key, before, after })
+  }
+  return [...merged.values()].filter((item) => !isDeepStrictEqual(item.before, item.after))
+}
+
 export function runMemoryChanges(
   calls: readonly ToolCallRecord[], runId: string, entity: Entity, sessionId: string, registry: ModuleRegistry,
 ): MemoryChange[] {
-  const merged = new Map<string, MemoryChange>()
-  for (const call of calls) {
-    if (call.runId !== runId || call.status !== 'succeeded' || call.tool?.moduleId !== 'memory') continue
-    if (call.tool.toolId !== 'upsert' && call.tool.toolId !== 'delete') continue
-    const instance = entity.instances.find((item) => item.instanceId === call.tool!.instanceId)
+  return recordedMemoryChanges(calls.filter((call) => call.runId === runId), (instanceId) => {
+    const instance = entity.instances.find((item) => item.instanceId === instanceId)
     const config = instance && registry.memoryConfig(instance)
-    if (!instance || !config) continue
-    const { key, before, after } = decodeMemoryWrite(call.result)
-    const bookId = memoryBookId(instance.instanceId, config.scope === 'session' ? sessionId : entity.id)
-    const id = `${bookId}\0${key}`
-    const existing = merged.get(id)
-    if (existing) existing.after = after
-    else merged.set(id, { bookId, instanceId: instance.instanceId, bookName: instance.name, scope: config.scope, key, before, after })
-  }
-  return [...merged.values()].filter((item) => !isDeepStrictEqual(item.before, item.after))
+    if (!instance || !config) return undefined
+    return { bookId: memoryBookId(instanceId, config.scope === 'session' ? sessionId : entity.id), instanceId, bookName: instance.name, scope: config.scope }
+  })
 }
 
 export function planMemorySync(

@@ -49,6 +49,7 @@ function createTestDatabase(): Database.Database & { close: () => void } {
       text TEXT NOT NULL DEFAULT '', error TEXT, input_json TEXT NOT NULL, created_at TEXT NOT NULL,
       reply_id TEXT, output_message_id TEXT, after_message_id TEXT
     );
+    CREATE TABLE dismissed_execution_cards (run_id TEXT PRIMARY KEY REFERENCES chat_runs(id) ON DELETE CASCADE);
     CREATE TABLE request_snapshots (run_id TEXT NOT NULL REFERENCES chat_runs(id) ON DELETE CASCADE, sequence INTEGER NOT NULL, payload_json TEXT NOT NULL, sources_json TEXT, PRIMARY KEY (run_id, sequence));
     CREATE TABLE run_steps (run_id TEXT NOT NULL REFERENCES chat_runs(id) ON DELETE CASCADE, sequence INTEGER NOT NULL, json TEXT NOT NULL, PRIMARY KEY (run_id, sequence));
     CREATE TABLE tool_groups (id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE, json TEXT NOT NULL);
@@ -353,6 +354,55 @@ describe('记忆本回滚、版本切换、冲突保护与未完成恢复', () =
     expect(switchedWithManual.memoryBooks.find((b) => b.instanceId === localId)!.entries).toMatchObject([{ key: 'route', content: '北港路线' }])
     expect(switchedWithManual.memoryBooks.find((b) => b.instanceId === sharedId)!.entries).toMatchObject([{ key: 'pref', content: '用户手动修订偏好' }])
     expect(notices.at(-1)?.message).toBe('已随回复版本同步记忆：「会话状态本」（route）；保留后续已修改项：「实体记忆本 · 跨会话共享」（pref）。')
+  })
+
+  it('分叉只倒放已采用回复的会话记忆，保留人工冲突与共享记忆，不继承工具授权', async () => {
+    const { db, service, sessionId, localId, sharedId, notices, waitRun, planToolThenAnswer } = await createHarness()
+    const write = (id: string, book: string, key: string, content: string) => ({ id, args: { operation: 'upsert', book, key, content } })
+    const latest = async () => (await service.load(sessionId)).session!.version
+    const send = async (text: string) => {
+      const run = await service.command({ type: 'send', sessionId, version: await latest(), text })
+      if (run.kind !== 'run') throw new Error('未启动')
+      return waitRun(run.id)
+    }
+    planToolThenAnswer([write('initial', localId, 'route', '灰港')], '出发')
+    const cut = (await send('计划路线')).session!.messages.at(-1)!
+    planToolThenAnswer([
+      write('route-a', localId, 'route', '东门'), write('note-a', localId, 'note', '自动记录'), write('shared', sharedId, 'pref', '后续共享设定'),
+    ], '去东门')
+    const adopted = await send('选择下一站')
+    const tail = adopted.session!.messages.at(-1)!
+    planToolThenAnswer([write('route-b', localId, 'route', '北港')], '去北港')
+    const regenerated = await service.command({ type: 'regenerate', sessionId, version: await latest(), messageId: tail.id })
+    if (regenerated.kind !== 'run') throw new Error('未启动')
+    await waitRun(regenerated.id)
+    const setOriginalToolResult = db.prepare("UPDATE tool_calls SET json=json_set(json, '$.result', ?) WHERE run_id=? AND call_id='route-a'")
+    setOriginalToolResult.run('{', tail.runId)
+    const newerFork = await service.command({ type: 'session.fork', sessionId, version: await latest(), messageId: cut.id })
+    if (newerFork.kind !== 'session') throw new Error('未从已采用版本创建分叉')
+    expect((await service.load(newerFork.id)).memoryBooks.find(({ instanceId }) => instanceId === localId)!.entries).toMatchObject([{ key: 'route', content: '灰港' }])
+    setOriginalToolResult.run(adopted.toolCalls.find(({ callId }) => callId === 'route-a')!.result, tail.runId)
+    await service.command({ type: 'message.version', sessionId, version: await latest(), messageId: tail.id, runId: tail.runId! })
+    const book = (await service.load(sessionId)).memoryBooks.find(({ instanceId }) => instanceId === localId)!
+    await service.command({ type: 'memory.save', sessionId, version: await latest(), instanceId: localId, revision: book.revision, create: false,
+      entry: { ...book.entries.find(({ key }) => key === 'note')!, content: '手动补记' } })
+    const before = await service.load(sessionId)
+    const forkCommand = { type: 'session.fork', sessionId, version: before.session!.version, messageId: cut.id } as const
+    const fork = await service.command(forkCommand)
+    if (fork.kind !== 'session') throw new Error('未创建分叉')
+    const branch = await service.load(fork.id)
+    expect(branch.memoryBooks.find(({ instanceId }) => instanceId === localId)!.entries).toMatchObject([
+      { key: 'route', content: '灰港' }, { key: 'note', content: '手动补记' },
+    ])
+    expect(branch.memoryBooks.find(({ instanceId }) => instanceId === sharedId)!.entries).toMatchObject([{ key: 'pref', content: '后续共享设定' }])
+    expect(notices.at(-1)).toEqual({ sessionId: fork.id, message: expect.stringContaining('note') })
+    expect(before.toolGrants.length).toBeGreaterThan(0)
+    expect(branch.toolGrants).toEqual([]); expect(branch.toolGroups).toEqual([]); expect(branch.toolCalls).toEqual([])
+    expect((await service.load(sessionId)).memoryBooks).toEqual(before.memoryBooks)
+
+    setOriginalToolResult.run('{', tail.runId)
+    expect(() => service.command(forkCommand)).toThrow('记忆写入记录损坏')
+    expect((await service.load(null)).sessions.map(({ id }) => id)).toEqual([sessionId, newerFork.id, fork.id])
   })
 
   it('成功写入的历史记录损坏时仍可查看会话，但不删除回复或部分回滚记忆', async () => {

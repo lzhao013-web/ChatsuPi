@@ -6,7 +6,7 @@ function selectedResources(session: Session, instance: ModuleInstance, field: st
   return session.context.resourceSelections?.[instance.instanceId] ?? (instance.config[field] as string[])
 }
 
-function entryId(sessionId: string, instanceId: string, contributionId: string): string {
+export function referenceEntryId(sessionId: string, instanceId: string, contributionId: string): string {
   const hex = createHash('sha256').update(JSON.stringify([sessionId, instanceId, contributionId])).digest('hex')
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`
 }
@@ -34,7 +34,7 @@ export function projectReferences(entity: Entity, session: Session, registry: Mo
       continue
     }
     for (const contribution of contributions) {
-      const id = entryId(session.id, instance.instanceId, contribution.contributionId)
+      const id = referenceEntryId(session.id, instance.instanceId, contribution.contributionId)
       declarations.set(id, contribution)
       const saved = recorded.get(id) as ModuleEntry | undefined
       references.push(saved ? {

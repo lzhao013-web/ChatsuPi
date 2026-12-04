@@ -1,10 +1,10 @@
 import { Fragment, useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { UsersRound, TriangleAlert, ArrowDown, ArrowUp, AudioLines, BookOpen, Check, ChevronRight, Copy, CornerDownRight, Ellipsis, Eye, EyeOff, History, Layers3, Menu, PanelLeftClose, PanelLeftOpen, PanelsTopLeft, MessageSquarePlus, Pencil, Pin, Plus, RotateCcw, Search, Send, Settings, Settings2, Sparkles, Square, Trash2, UserRound, X } from 'lucide-react'
+import { UsersRound, TriangleAlert, ArrowDown, ArrowUp, AudioLines, BookOpen, Check, ChevronRight, Copy, CornerDownRight, Ellipsis, Eye, EyeOff, GitFork, History, Layers3, Menu, PanelLeftClose, PanelLeftOpen, PanelsTopLeft, MessageSquarePlus, Pencil, Pin, Play, Plus, RotateCcw, Search, Send, Settings, Settings2, Sparkles, Square, Trash2, UserRound, X } from 'lucide-react'
 import { conversationRows, initialGreetings, replyVersions, type ActiveRun, type ChatCommand, type Scene, type ChatInputPreviewQuery, type RunIntent, type RunProgress, type ContextItem, type CustomEntry, type Entity, type ModuleEntry, type ModuleInstance, type ModuleMode, type Session, type SessionSummary, type UnavailableEntity, type VariableBinding, type RunSummary } from '@chatsupi/core/chat-contracts'
 import { resolveReadingTypography } from '@chatsupi/core/appearance'
 import { speechConnection, activeSpeech, speechMessage, speechVersion, type SpeechTarget } from '@chatsupi/core/speech'
 import { SpeechAttachment, SpeechDialog, useReplySpeech } from './ReplySpeech'
-import { resolveReplyDisplayMode } from '@chatsupi/core/configuration'
+import { defaultAutoReplyLimit, resolveReplyDisplayMode } from '@chatsupi/core/configuration'
 import type { SessionThinkingLevel } from '@chatsupi/core/model'
 import { Button } from '../components/ui/button'
 import { ResourceRemove } from '../components/ui/settings'
@@ -83,7 +83,7 @@ function isEditableTarget(target: EventTarget | null): boolean {
 }
 
 export function Workspace() {
-  const { state, error, setError, busy, tokenRevision, progress, memoryNotices, dismissMemoryNotice, select, execute, send, patchSessionSettings, refresh } = useChat()
+  const { state, error, setError, busy, tokenRevision, progress, memoryNotices, dismissMemoryNotice, forkNotices, dismissForkNotice, sceneNotices, select, execute, send, patchSessionSettings, refresh } = useChat()
   const [editor, setEditor] = useState<Editor | null>(null)
   const [notificationSessionId, setNotificationSessionId] = useState<string | null>(null)
   const [entityId, setEntityId] = useState<string | null>(null)
@@ -229,7 +229,8 @@ export function Workspace() {
   const macroNames = useMemo(() => sessionMacroNames(state?.preview), [state?.preview])
   const missingMacros = macroNames.active.filter((name) => !Object.hasOwn(session?.context.customMacros ?? {}, name)).length
   const replySpeech = useReplySpeech(session?.id, setError)
-  const memoryNotice = session ? memoryNotices[session.id] ?? '' : ''
+  const memoryNotice = session ? memoryNotices[session.id] : undefined
+  const forkNotice = session ? forkNotices[session.id] : undefined
   const draft = session ? drafts[session.id] ?? '' : ''
   const hasDraft = !!draft.trim()
   const sessionId = session?.id, sessionVersion = session?.version
@@ -240,6 +241,9 @@ export function Workspace() {
   const worldBooks = session && state ? enabledWorldBookBinding(entity, state.modules, state.moduleIssues) : undefined
   const activeBySession = useMemo(() => new Map(state?.active.map((run) => [run.sessionId, run])), [state?.active])
   const active = session ? activeBySession.get(session.id) : undefined
+  const sceneTurn = state?.sceneTurn ?? null
+  const sceneNotice = session ? sceneNotices[session.id] : undefined
+  const modelChoosesSpeaker = !!session?.scene && session.scene.memberIds.length > 1 && session.settings.sceneSpeakerMode === 'model'
   const [statusViews, setStatusViews] = useState<Partial<Record<string, StatusReplyView>>>({})
   const currentStatusView = session ? {
     view: statusViews[session.id] ?? { section: 'panel' as const, expanded: true },
@@ -258,7 +262,7 @@ export function Workspace() {
   const lockedMessage = (id: string | undefined) => !!id && ((statusPending && statusPanel?.current?.messageId === id) || active?.userMessageId === id || ((active?.result.kind === 'replace' || active?.result.kind === 'extend') && active.result.messageId === id))
   const live = active && currentProgress(active, progress[active.sessionId])
   const activeInlineEdit = inlineEditId && session?.messages.some((item) => item.id === inlineEditId) && !lockedMessage(inlineEditId) ? inlineEditId : null
-  const generationBlocked = !!editor || !!activeInlineEdit
+  const generationBlocked = !!editor || !!activeInlineEdit || sceneTurn !== null
   useEffect(() => { setInlineEditId(null); setAtBottom(true) }, [sessionId])
   useEffect(() => {
     if (follow.current && scroll.current) {
@@ -333,10 +337,10 @@ export function Workspace() {
     openNotificationSession(notificationSessionId)
   }, [notificationSessionId, state, blockedByEditor, busy, activeInlineEdit])
   const submit = async () => {
-    if (!session || statusPending || statusFailed) return
+    if (!session || statusPending || statusFailed || sceneTurn) return
     try {
-      await execute({ ...composerIntent(), sessionId: session.id, version: session.version })
-      if (hasDraft) setDrafts((current) => ({ ...current, [session.id]: '' }))
+      const result = await execute({ ...composerIntent(), sessionId: session.id, version: session.version })
+      if (hasDraft && result.kind === 'run') setDrafts((current) => current[session.id] === draft ? { ...current, [session.id]: '' } : current)
       follow.current = true
     } catch (cause) { setError(cause instanceof Error ? cause.message : hasDraft ? '发送失败' : '生成失败') }
   }
@@ -364,7 +368,7 @@ export function Workspace() {
       if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && (event.key === '[' || event.key === ']')) {
         const last = session.messages.at(-1)
         if (!last) return
-        if (last.author === 'initial' && session.messages.length === 1 && state.executions.length === 0) {
+        if (last.author === 'initial' && !session.forkBaseMessageId && session.messages.length === 1 && state.executions.length === 0) {
           const greetings = initialGreetings(last)
           if (greetings.length > 1) {
             const currentGreeting = last.greetingIndex ?? 0
@@ -501,7 +505,7 @@ export function Workspace() {
     catch (error) { setError(error instanceof Error ? error.message : '删除语音失败。') }
   }
   const previewFromUsage = editor?.kind === 'input-preview' && editor.fromUsage
-  const inputPreview = previewQuery && <ContextPreviewDialog scene={session?.scene} query={previewQuery} revision={state.global.revision} tokenRevision={tokenRevision} onClose={() => setEditor(null)} editSource={(id) => {
+  const inputPreview = previewQuery && <ContextPreviewDialog scene={session?.scene} modelChooses={modelChoosesSpeaker} query={previewQuery} revision={state.global.revision} tokenRevision={tokenRevision} onClose={() => setEditor(null)} editSource={(id) => {
     const preview = state.preview
     const item = (preview?.ok ? preview.value.items : preview?.items)?.find((item) => item.entryId === id)
     if (id==='scene-public' && session?.scene) setEditor({kind:'scene-settings',scene:state.scenes.find(s=>s.id===session.scene!.id)!})
@@ -633,6 +637,10 @@ export function Workspace() {
           <div className="session-body">
           <section className="chat-panel" aria-label="当前会话" inert={activeDrawer === 'context' || activeDrawer === 'portrait'}>
           {error && <p role="alert" className="error-box mx-4 mt-3">{error}</p>}
+          {forkNotice && <div role="status" className="warning-box mx-4 mt-3 flex items-center justify-between gap-3">
+            <span>{forkNotice}</span>
+            <button type="button" className="icon-button" aria-label="关闭分叉提醒" onClick={() => dismissForkNotice(session.id)}><X size={14} aria-hidden="true" /></button>
+          </div>}
           {memoryNotice && <div role="status" aria-live="polite" data-testid="memory-rollback-notice" className="warning-box mx-4 mt-3 flex items-center justify-between gap-3">
             <span>{memoryNotice}</span>
             <div className="flex shrink-0 items-center gap-2">
@@ -728,6 +736,10 @@ export function Workspace() {
                     <button type="button" disabled={busy || locked || index === 0 || lockedMessage(session.messages[index - 1]?.id)} onClick={() => activate(() => send({ type: 'message.move', sessionId: session.id, version: session.version, messageId: message.id, direction: 'up' }))}><ArrowUp size={14} aria-hidden="true" />上移消息</button>
                     <button type="button" disabled={busy || locked || index === session.messages.length - 1 || lockedMessage(session.messages[index + 1]?.id)} onClick={() => activate(() => send({ type: 'message.move', sessionId: session.id, version: session.version, messageId: message.id, direction: 'down' }))}><ArrowDown size={14} aria-hidden="true" />下移消息</button>
                     {records}
+                    <button type="button" disabled={busy || !!active || statusPending || generationBlocked} onClick={() => activate(() => {
+                      follow.current = true
+                      send({ type: 'session.fork', sessionId: session.id, version: session.version, messageId: message.id })
+                    })}><GitFork size={14} aria-hidden="true" />从这里分叉</button>
                     {state.generation.continue?.messageId === message.id && <button type="button" aria-haspopup="dialog" onClick={() => activate(() => openPreview({ type: 'continue', messageId: message.id }))}><Layers3 size={14} aria-hidden="true" />预览续写的上下文</button>}
                     {state.generation.regenerate?.messageId === message.id && <button type="button" aria-haspopup="dialog" onClick={() => activate(() => openPreview({ type: 'regenerate', messageId: message.id }))}><Layers3 size={14} aria-hidden="true" />预览重新生成的上下文</button>}
                     {message.author === 'initial' && <details className="message-initialization">
@@ -765,6 +777,7 @@ export function Workspace() {
                 {active && <span className="activity-dot" aria-hidden="true" />}
               </button>
             </div>}
+            {sceneNotice && <p className="hint mb-2" role="status">{sceneNotice}</p>}
             <div className="composer-shell">
             <textarea ref={composerRef} aria-label="输入消息" aria-description={submitHint} title={submitHint} rows={1} placeholder={session.messages.length === 1 && session.messages[0].author === 'initial' && state.executions.length === 0 ? '输入回应，或留空点击右侧「生成回复」继续…' : '输入消息…'} value={draft}
               onChange={(event) => setDrafts({ ...drafts, [session.id]: event.target.value })}
@@ -801,19 +814,24 @@ export function Workspace() {
                   resetThinking={() => updateSessionThinking(undefined, session.settings.modelProfileId)}
                   openModelSettings={() => setEditor({ kind: 'global', showModelConnection: true })} />
               </div>
-              {session.scene && <SceneSpeakerPicker key={session.id} scene={session.scene} entities={state.entities} activeId={active?.speakerId} disabled={busy || generationBlocked} choose={speakerId => {
-                if (speakerId !== session.scene!.nextSpeakerId) send({ type: 'session.speaker', sessionId: session.id, version: session.version, speakerId })
+              {session.scene && <SceneSpeakerPicker key={session.id} scene={session.scene} entities={state.entities} activeId={active?.speakerId} activity={sceneTurn} modelChooses={modelChoosesSpeaker} disabled={busy || generationBlocked} choose={speakerId => {
+                const current = modelChoosesSpeaker && !session.scene!.speakerPinned ? null : session.scene!.nextSpeakerId
+                if (speakerId !== current) send({ type: 'session.speaker', sessionId: session.id, version: session.version, speakerId })
                 composerRef.current?.focus()
               }} />}
               <div className="composer-actions">
-                {!active && state.generation.retry && <><button type="button" className="icon-button composer-preview-entry" aria-label="预览重试的上下文" title="预览重试的上下文" aria-haspopup="dialog" onClick={() => openPreview({ type: 'retry', runId: state.generation.retry!.runId })}><Layers3 size={14} aria-hidden="true" /></button><Button className="secondary-button" disabled={busy || statusPending || (statusFailed && state.generation.retry.result.kind !== 'replace') || generationBlocked || !canSend} onClick={() => send({ type: 'retry', sessionId: session.id, version: session.version, runId: state.generation.retry!.runId })}><RotateCcw size={12} />重试</Button></>}
+                {!active && !sceneTurn && state.generation.retry && <><button type="button" className="icon-button composer-preview-entry" aria-label="预览重试的上下文" title="预览重试的上下文" aria-haspopup="dialog" onClick={() => openPreview({ type: 'retry', runId: state.generation.retry!.runId })}><Layers3 size={14} aria-hidden="true" /></button><Button className="secondary-button" disabled={busy || statusPending || (statusFailed && state.generation.retry.result.kind !== 'replace') || generationBlocked || !canSend} onClick={() => send({ type: 'retry', sessionId: session.id, version: session.version, runId: state.generation.retry!.runId })}><RotateCcw size={12} />重试</Button></>}
                 <ComposerModelPicker key={session.id} config={state.global} modelProfileId={session.settings.modelProfileId}
                   sessionThinkingLevels={session.settings.thinkingLevels}
                   modelThinking={state.modelThinking} thinking={state.sessionThinking} busy={busy} locked={generationBlocked || !!active || statusPending}
                   onChange={updateSessionModel}
                   onChangeThinking={updateSessionThinking} />
-                {active
-                  ? <Button disabled={busy} onClick={() => send({ type: 'stop', sessionId: session.id, runId: active.runId })}><Square size={12} />{active.hasRunGrant ? '收回授权并停止' : live?.phase === 'settling' ? '停止结算' : '停止生成'}</Button>
+                {!active && !sceneTurn && !!session.scene && session.scene.memberIds.length > 1 && <Button variant="secondary" className="secondary-button" disabled={busy || statusPending || statusFailed || generationBlocked || !canSend}
+                  title={`最多接话 ${session.settings.autoReplyLimit ?? defaultAutoReplyLimit} 条，不发送草稿`}
+                  onClick={() => send({ type: 'scene.auto-reply', sessionId: session.id, version: session.version })}><Play size={12} />自动接话</Button>}
+                {sceneTurn
+                  ? <Button disabled={sceneTurn.phase === 'stopping'} onClick={() => send({ type: 'scene.stop-turn', sessionId: session.id, activityId: sceneTurn.id })}><Square size={12} />{sceneTurn.kind === 'auto' ? '停止接话' : '停止生成'}</Button>
+                  : active ? <Button disabled={busy} onClick={() => send({ type: 'stop', sessionId: session.id, runId: active.runId })}><Square size={12} />{active.hasRunGrant ? '收回授权并停止' : live?.phase === 'settling' ? '停止结算' : '停止生成'}</Button>
                   : <Button disabled={busy || statusPending || statusFailed || generationBlocked || !canSend} title={statusFailed ? '请先重试或跳过状态结算' : activeInlineEdit ? '请先保存或取消正在编辑的消息' : submitHint} aria-describedby={!canSend ? modelBlockerId : undefined} onClick={() => void submit()}>{hasDraft ? <><Send size={12} />发送</> : <><Sparkles size={12} />生成回复</>}</Button>}
               </div>
             </div>

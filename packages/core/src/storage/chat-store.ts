@@ -12,10 +12,14 @@ function decodeSettings(json: string): SessionSettings {
 }
 
 interface SessionRow { scene_id: string; situation: string; members_json:string|null; id: string; entity_id: string; title: string; version: number; settings_json: string; context_json: string; messages_json: string }
-const decodeSession = (row: SessionRow): Session => ({
-  id: row.id, entityId: row.entity_id, title: row.title, version: row.version,
-  settings: decodeSettings(row.settings_json), context: JSON.parse(row.context_json), messages: JSON.parse(row.messages_json),
-})
+function storedSessionSettings(session: Session): string {
+  return JSON.stringify(session.scene ? { ...session.settings, speech: undefined } : session.settings)
+}
+
+function storedSessionContext(session: Session): string {
+  const context = session.scene ? { entries: session.context.entries.filter(({ source }) => source.kind === 'message') } : session.context
+  return JSON.stringify({ ...context, forkBaseMessageId: session.forkBaseMessageId, sceneSpeakerPinned: session.scene?.speakerPinned })
+}
 
 const summaryColumns = `speaker_id AS speakerId, id, session_id AS sessionId, status, trigger, result_json AS resultJson, retried_run_id AS retriedRunId,
   text, error, created_at AS createdAt, reply_id AS replyId, output_message_id AS outputMessageId, after_message_id AS afterMessageId`
@@ -82,12 +86,15 @@ export class ChatStore {
   session(id: string, speakerId?:string): Session {
     const row = this.db.prepare('SELECT * FROM sessions WHERE id = ?').get(id) as SessionRow | undefined
     if (!row) throw new Error('会话不存在')
-    const session = decodeSession(row)
+    const { forkBaseMessageId, sceneSpeakerPinned, ...context } = JSON.parse(row.context_json) as Session['context'] & Pick<Session, 'forkBaseMessageId'> & { sceneSpeakerPinned?: true }
+    const session: Session = { id: row.id, entityId: row.entity_id, title: row.title, version: row.version,
+      settings: decodeSettings(row.settings_json), context, messages: JSON.parse(row.messages_json), ...(forkBaseMessageId ? { forkBaseMessageId } : {}) }
     if (row.members_json) {
       const group = this.scenes.group(row.scene_id)
       const memberIds: string[] = JSON.parse(row.members_json)
       const names = Object.fromEntries(memberIds.map(id => [id,this.configs.readEntity(id).name]))
-      session.scene = {id:group.id,name:group.name,background:group.background,situation:row.situation,memberIds,nextSpeakerId:row.entity_id,names}
+      const pinned = session.settings.sceneSpeakerMode === 'model' && sceneSpeakerPinned
+      session.scene = {id:group.id,name:group.name,background:group.background,situation:row.situation,memberIds,nextSpeakerId:row.entity_id,names, ...(pinned ? { speakerPinned: true as const } : {})}
       session.entityId = speakerId ?? row.entity_id
       const context = this.scenes.context(id,session.entityId)
       if (!context) throw new Error('此成员没有参与过本场会话')
@@ -111,9 +118,11 @@ export class ChatStore {
     return `对话 ${count + 1}`
   }
   insertSession(session: Session, needsTitle: boolean): void {
-    this.scenes.direct(session.entityId)
-    this.db.prepare('INSERT INTO sessions (id, entity_id, title, version, settings_json, context_json, messages_json, needs_title,scene_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?,?)')
-      .run(session.id, session.entityId, session.title, session.version, JSON.stringify(session.settings), JSON.stringify(session.context), JSON.stringify(session.messages), Number(needsTitle),session.entityId)
+    const { scene } = session
+    if (!scene) this.scenes.direct(session.entityId)
+    this.db.prepare('INSERT INTO sessions (id, entity_id, title, version, settings_json, context_json, messages_json, needs_title, scene_id, members_json, situation) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(session.id, scene?.nextSpeakerId ?? session.entityId, session.title, session.version, storedSessionSettings(session), storedSessionContext(session),
+        JSON.stringify(session.messages), Number(needsTitle), scene?.id ?? session.entityId, scene ? JSON.stringify(scene.memberIds) : null, scene?.situation ?? '')
   }
   claimAutomaticTitle(id: string): boolean {
     return this.db.prepare('UPDATE sessions SET needs_title = 0 WHERE id = ? AND needs_title = 1').run(id).changes === 1
@@ -125,10 +134,8 @@ export class ChatStore {
   saveSession(session: Session): void {
     this.db.transaction(() => {
       if (session.scene) this.scenes.saveContext(session.id, session.entityId, session.context, session.settings.speech)
-      const settings = session.scene ? { ...session.settings, speech: undefined } : session.settings
-      const context = session.scene ? { entries: session.context.entries.filter(e => e.source.kind === 'message') } : session.context
       const result = this.db.prepare('UPDATE sessions SET version = version + 1, settings_json = ?, context_json = ?, messages_json = ? WHERE id = ? AND version = ?')
-        .run(JSON.stringify(settings), JSON.stringify(context), JSON.stringify(session.messages), session.id, session.version)
+        .run(storedSessionSettings(session), storedSessionContext(session), JSON.stringify(session.messages), session.id, session.version)
       if (result.changes !== 1) throw new Error('会话已被修改，请重新加载后编辑')
     })()
   }
@@ -160,6 +167,11 @@ export class ChatStore {
   latestRun(sessionId: string): RunSummary | undefined {
     const row = this.db.prepare(`${runSummaries} ORDER BY rowid DESC LIMIT 1`).get(sessionId) as SummaryRow | undefined
     return row && decodeSummary(row)
+  }
+  runInput(sessionId: string, runId: string): unknown {
+    const row = this.db.prepare('SELECT input_json AS json FROM chat_runs WHERE session_id=? AND id=?').get(sessionId, runId) as { json: string }
+    try { return JSON.parse(row.json) }
+    catch { throw new Error('历史运行的输入快照损坏，无法分叉') }
   }
   history(sessionId: string, before: string | null): RunPage {
     const cursor = before === null ? null : this.db.prepare('SELECT rowid AS position FROM chat_runs WHERE id = ? AND session_id = ?').get(before, sessionId) as { position: number } | undefined

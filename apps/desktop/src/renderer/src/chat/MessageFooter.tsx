@@ -25,7 +25,7 @@ export function MessageFooter({ message, attempts, state, send, busy, primary, m
   const paged = variants.length > 1 && index >= 0
   const greetings = initialGreetings(message)
   const greetingIndex = message.author === 'initial' ? (message.greetingIndex ?? 0) : 0
-  const isInitialUntouched = message.author === 'initial' && state.session.messages.length === 1 && state.executions.length === 0
+  const isInitialUntouched = message.author === 'initial' && !state.session.forkBaseMessageId && state.session.messages.length === 1 && state.executions.length === 0
   const canSwitchGreeting = !paged && greetings.length > 1 && isInitialUntouched
   const locked = busy || state.active.some((run) => run.sessionId === state.session.id)
   const select = (run: RunSummary) => send({ type: 'message.version', sessionId: state.session.id, version: state.session.version, messageId: message.id, runId: run.id })

@@ -16,6 +16,7 @@
 | 多人会话 | `session.members`、`session.settings`、`session.speaker` | 实际成员与顺序、下一位发言者、本场情况 | `sessions.members_json`、`sessions.entity_id`、`sessions.situation` |
 | 会话上下文 | SessionContext | 纳入集合、工具开关、世界书选择、贡献覆盖、名称覆盖、状态栏手动修正、注入与位置等 | 单聊使用 sessions.context_json，多人会话将公共消息引用保存在此处，成员私有覆盖保存在 member_contexts |
 | 会话消息 | ChatMessage | 可编辑消息与初始化来源 | sessions.messages_json |
+| 会话分叉 | `session.fork` | 独立的会话副本。分叉点消息 ID 用于识别再次分叉时已折叠的早期状态 | `sessions.context_json` 中的 `forkBaseMessageId` |
 | 角色语音 | SpeechReference、SpeechClip | 参考录音、按回复版本保存的音频及朗读台词 | speech_references、speech_clips |
 | 动态记忆 | 记忆本实例、会话或实体作用域 | 可编辑明文条目、整本修订号 | memory_books、memory_entries |
 | 状态栏结算 | 状态面板实例与字段组 | 按回复版本保存的起始值、结果和结算终态 | status_turns |
@@ -54,6 +55,10 @@
 「实验性」中的「隐藏实验性模块」默认开启，旧配置缺少 `hideExperimentalModules` 时也按开启处理，无需迁移。此设置只影响实体和预设的「添加模块」列表，已装配的模块仍可编辑和运行。
 
 人设仍以稳定 ID 被会话引用，凭据仍统一加密保存，预设不复制人设库或凭据。
+
+### 多人发言方式
+
+会话设置的 `sceneSpeakerMode` 选择按顺序轮流或由模型选人，`autoReplyLimit` 设置一次自动接话的回复数上限。旧会话缺少这两个字段时按顺序轮流，上限为 3 条。在模型选人模式下手动点名，使用 `sessions.entity_id` 记录被选成员，在公共 `context_json` 中记录点名是否生效。自动接话进度只保存在当前应用进程里，重启后不接续。见[让多人场景自动接话](guides/chat-display.md#让多人场景自动接话)。
 
 ### 回复展示
 

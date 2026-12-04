@@ -49,6 +49,9 @@ export class SceneStore {
   deleteGroup(id: string) {
     this.db.prepare("DELETE FROM scenes WHERE id=? AND kind='group'").run(id)
   }
+  contextOwners(sessionId: string): string[] {
+    return this.db.prepare('SELECT entity_id FROM member_contexts WHERE session_id=?').pluck().all(sessionId) as string[]
+  }
   context(sessionId: string, entityId: string): MemberContext | undefined {
     const row = this.db.prepare('SELECT context_json FROM member_contexts WHERE session_id=? AND entity_id=?').get(sessionId, entityId) as { context_json: string } | undefined
     return row && JSON.parse(row.context_json)

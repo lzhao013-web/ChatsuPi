@@ -1,12 +1,13 @@
 import { _electron as electron, expect, test } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { ChatCommand } from '@chatsupi/core/chat-contracts'
 import { configureModel } from './fixtures/global-config'
 import { openSession } from './fixtures/session-navigation'
+import { goCatalogEntry } from '../packages/core/test-fixtures/opencode-go'
 
 test('手动画面与角色插画共用本机预设，授权编辑不改写原请求，回复版本不串图', async () => {
   const profile = await mkdtemp(join(tmpdir(), 'chatsupi-drawing-')), prompts: string[] = [], chats: string[] = [], job = randomUUID()
@@ -21,6 +22,8 @@ test('手动画面与角色插画共用本机预设，授权编辑不改写原�
     else { chats.push(raw); const tool = wantsTool; wantsTool = false; const delta = tool ? { role: 'assistant', tool_calls: [{ index: 0, id: 'illustrate', type: 'function', function: { name: 'generate_image', arguments: JSON.stringify({ scene: '场景初稿', extras: [0], references: [refId] }) } }] } : { role: 'assistant', content: '雨夜的车站' }; res.writeHead(200, { 'Content-Type': 'text/event-stream' }); res.end(`data: ${JSON.stringify({ id: 'test', choices: [{ index: 0, delta, finish_reason: tool ? 'tool_calls' : 'stop' }] })}\n\ndata: [DONE]\n\n`) }
   })
   await new Promise<void>(done => server.listen(0,'127.0.0.1',done)); const address = server.address(); if (!address || typeof address === 'string') throw new Error('测试端口无效')
+  await mkdir(join(profile, 'state'))
+  await writeFile(join(profile, 'state', 'opencode-go-catalog.json'), JSON.stringify([goCatalogEntry('step-5-preview')]))
   const env: Record<string,string | undefined> = { ...process.env, CHATSUPI_USER_DATA: profile, CHATSUPI_TEST_BACKGROUND: '1' }; delete env.ELECTRON_RUN_AS_NODE
   const app = await electron.launch({ args: [resolve('apps/desktop')], env: Object.fromEntries(Object.entries(env).filter((e): e is [string,string] => e[1] !== undefined)) })
   try {
@@ -129,6 +132,16 @@ test('手动画面与角色插画共用本机预设，授权编辑不改写原�
     const call = (await load(id)).toolCalls[0]; const approval = page.getByTestId('tool-call').filter({ hasText: '需要你授权执行' }); await approval.getByText('查看或修改本次提示词').click(); await approval.getByLabel('提示词', { exact:true }).fill('仅本次修改'); await approval.getByRole('button', { name:'允许这次调用' }).click(); await expect.poll(async () => (await load(id)).executions.at(-1)!.status).toBe('succeeded'); expect(prompts[1]).toBe('仅本次修改')
     const done = await load(id); expect(uploads).toBe(1); expect(done.toolCalls[0].args).toMatchObject({ scene: '场景初稿', references: [refId] }); const messageId = done.session!.messages.at(-1)!.id; expect(done.illustrations?.at(-1)).toMatchObject({ source: 'tool', runId: call.runId, messageId }); const reply = page.locator(`[data-message-id="${messageId}"]`); await expect(reply.locator('figure > img')).toBeVisible()
     await command({ type: 'regenerate', sessionId: id, version: await version(), messageId, allowTools: false }); await expect.poll(async () => (await load(id)).session!.messages.at(-1)!.runId).not.toBe(call.runId); await expect(reply.locator('figure')).toHaveCount(0)
+    const fork = async () => {
+      const result = await command({ type: 'session.fork', sessionId: id, version: await version(), messageId })
+      if (result.kind !== 'session') throw new Error('未创建分叉')
+      return load(result.id)
+    }
+    expect((await fork()).illustrations?.map(({ messageId, runId }) => ({ messageId, runId }))).toEqual([{ messageId: messages.find(({ text }) => text === '月台场景')!.id, runId: null }])
     await command({ type:'message.version', sessionId:id, version: await version(), messageId, runId:call.runId }); await page.reload(); await openSession(page,'绘图测试会话'); await expect(reply.locator('figure > img')).toBeVisible()
+    const image = done.illustrations!.at(-1)!
+    const copied = (await fork()).illustrations!.find((record) => record.messageId === messageId)!
+    expect(copied).toEqual({ ...image, id: expect.any(String), runId: null })
+    expect(copied.id).not.toBe(image.id)
   } finally { await app.close(); server.closeAllConnections(); await new Promise<void>(done => server.close(() => done())); await rm(profile,{ recursive:true,force:true,maxRetries:5,retryDelay:100 }) }
 })

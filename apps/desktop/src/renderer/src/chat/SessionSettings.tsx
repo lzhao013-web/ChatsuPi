@@ -2,7 +2,7 @@ import { SettingsSection, SettingSwitch } from '../components/ui/settings'
 import { useId, useState } from 'react'
 import { AlertTriangle, ArrowUpRight, FolderOpen, X } from 'lucide-react'
 import type { ChatCommand, SessionChatState } from '@chatsupi/core/chat-contracts'
-import { resolveReplyDisplayMode, sessionThinkingOverride, withSessionThinkingOverride, type ReplyDisplayMode } from '@chatsupi/core/configuration'
+import { defaultAutoReplyLimit, maxAutoReplyLimit, resolveReplyDisplayMode, sessionThinkingOverride, withSessionThinkingOverride, type ReplyDisplayMode } from '@chatsupi/core/configuration'
 import type { SessionThinkingLevel } from '@chatsupi/core/model'
 import { speechConnection, activeSpeech, speechModuleConfig } from '@chatsupi/core/speech'
 import { Button } from '../components/ui/button'
@@ -24,6 +24,10 @@ export function SessionSettings({ state, save, close, openMembers }: { openMembe
   const [initialScene] = useState(session.scene)
   const [memberIds, setMemberIds] = useState(initialScene?.memberIds ?? [])
   const [situation, setSituation] = useState(initialScene?.situation ?? '')
+  const [autoReplyLimitText, setAutoReplyLimitText] = useState(() => String(session.settings.autoReplyLimit ?? defaultAutoReplyLimit))
+  const autoReplyLimit = Number(autoReplyLimitText)
+  const limitChanged = memberIds.length > 1 && autoReplyLimit !== (session.settings.autoReplyLimit ?? defaultAutoReplyLimit)
+  const limitInvalid = memberIds.length > 1 && (!Number.isInteger(autoReplyLimit) || autoReplyLimit < 1 || autoReplyLimit > maxAutoReplyLimit)
   const sceneChanged = !!initialScene && (JSON.stringify(memberIds) !== JSON.stringify(initialScene.memberIds) || situation !== initialScene.situation)
   const [draft, setSettings] = useState(structuredClone(session.settings)), [busy, setBusy] = useState(false), [picking, setPicking] = useState(false), [error, setError] = useState('')
   const settings = state.global.models.some((model) => model.id === draft.modelProfileId) ? draft : { ...draft, modelProfileId: session.settings.modelProfileId }
@@ -35,9 +39,10 @@ export function SessionSettings({ state, save, close, openMembers }: { openMembe
   const speechMode = settings.speech?.instanceId === speech?.instanceId && settings.speech?.baseUrl === speechService?.baseUrl && (settings.speech?.provider ?? 'local') === speechService?.provider ? settings.speech?.mode : undefined
   const bookSelection = useWorldBookSelection(session, worldBooks, save)
   const directoryId = useId()
+  const autoReplyLimitHelpId = useId()
   const { ask, confirmDialog } = useConfirm()
-  const active = state.active.some((run) => run.sessionId === session.id)
-  const dirty = JSON.stringify(settings) !== JSON.stringify(session.settings)
+  const active = state.sceneTurn !== null || state.active.some((run) => run.sessionId === session.id)
+  const dirty = limitChanged || JSON.stringify(settings) !== JSON.stringify(session.settings)
   const displayChanged = settings.replyDisplayMode !== session.settings.replyDisplayMode
   const selectedModel = state.global.models.find((item) => item.id === settings.modelProfileId)
   const selectedConnection = selectedModel ? state.global.connections.find((item) => item.id === selectedModel.connectionId) : undefined
@@ -75,14 +80,16 @@ export function SessionSettings({ state, save, close, openMembers }: { openMembe
     })) close()
   }
   const submit = async () => {
+    if (limitInvalid) return
     setBusy(true); setError('')
-    const onlyDisplay = displayChanged && JSON.stringify({ ...settings, replyDisplayMode: undefined }) === JSON.stringify({ ...session.settings, replyDisplayMode: undefined })
+    const onlyDisplay = !limitChanged && displayChanged && JSON.stringify({ ...settings, replyDisplayMode: undefined }) === JSON.stringify({ ...session.settings, replyDisplayMode: undefined })
     const target = { sessionId: session.id, version: session.version }
     try {
       if (sceneChanged && (JSON.stringify(initialScene.memberIds) !== JSON.stringify(session.scene?.memberIds) || initialScene.situation !== session.scene?.situation)) throw new Error('本场成员或情况已更新，请重新打开会话设置。')
       if (sceneChanged && !dirty) await save({ type: 'session.members', ...target, memberIds, situation })
       else if (onlyDisplay && !sceneChanged) await save({ type: 'session.display', ...target, mode: settings.replyDisplayMode ?? null })
-      else await save({ type: 'session.settings', ...target, settings, ...(sceneChanged ? { scene: { memberIds, situation } } : {}) })
+      else await save({ type: 'session.settings', ...target, settings: limitChanged ? { ...settings, autoReplyLimit } : settings,
+        ...(sceneChanged ? { scene: { memberIds, situation } } : {}) })
       close()
     } catch (cause) { setError(cause instanceof Error ? cause.message : '保存失败') } finally { setBusy(false) }
   }
@@ -92,7 +99,7 @@ export function SessionSettings({ state, save, close, openMembers }: { openMembe
       {error && <p role="alert" className="error-box">{error}</p>}
       <div className="app-dialog-actions">
         <Button type="button" variant="secondary" disabled={busy || picking || bookSelection.busy} onClick={() => void cancel()}>取消</Button>
-        <Button type="button" disabled={busy || picking || (active && (!displayChanged || sceneChanged)) || (!!session.scene && !memberIds.length) || bookSelection.dirty || bookSelection.busy} onClick={() => void submit()}>{busy ? '正在保存…' : '保存会话设置'}</Button>
+        <Button type="button" disabled={busy || picking || limitInvalid || (active && (!displayChanged || sceneChanged || limitChanged)) || (!!session.scene && !memberIds.length) || bookSelection.dirty || bookSelection.busy} onClick={() => void submit()}>{busy ? '正在保存…' : '保存会话设置'}</Button>
       </div>
     </>}>
     <p className="settings-description mb-5">仅作用于“{session.title}”。已有上下文覆盖仍优先生效，不因切换选择而清空。</p>
@@ -102,6 +109,23 @@ export function SessionSettings({ state, save, close, openMembers }: { openMembe
         <SettingsSection title="成员与发言顺序"><SceneMembers entities={state.entities} ids={memberIds} change={setMemberIds} />
           {memberIds.some(id => !initialScene?.memberIds.includes(id)) && <p className="hint">新成员能看到本会话中参与上下文的公共发言。</p>}
         </SettingsSection>
+        {memberIds.length > 1 && <SettingsSection title="发言方式">
+          <div className="settings-field-grid">
+            <label>下一位发言者<select className="settings-choice" value={settings.sceneSpeakerMode ?? 'round-robin'} onChange={event => setSettings({ ...settings, sceneSpeakerMode: event.target.value === 'model' ? 'model' : undefined })}>
+              <option value="round-robin">按顺序轮流</option>
+              <option value="model">由模型选择</option>
+            </select></label>
+            <div>
+              <label>每次自动接话上限<input type="number" inputMode="numeric" min={1} max={maxAutoReplyLimit} step={1} required
+                value={autoReplyLimitText} onChange={event => setAutoReplyLimitText(event.target.value)}
+                aria-describedby={autoReplyLimitHelpId} aria-invalid={limitInvalid || undefined} /></label>
+              <p id={autoReplyLimitHelpId} className="hint mt-1" role={limitInvalid ? 'alert' : undefined}>
+                {limitInvalid ? `请输入 1 到 ${maxAutoReplyLimit} 之间的整数。` : `1–${maxAutoReplyLimit} 条回复`}
+              </p>
+            </div>
+          </div>
+          {settings.sceneSpeakerMode === 'model' && <p className="hint">选人会额外请求一次会话模型，使用本场情况和近期公共对话。手动点名优先。</p>}
+        </SettingsSection>}
         <div><label>本场情况<textarea rows={3} value={situation} onChange={event => setSituation(event.target.value)} placeholder="例如：今晚在渡口核实水位。" aria-describedby="scene-situation-help" /></label>
           <p id="scene-situation-help" className="hint mt-1">只用于这段对话，所有在场成员都能看到。</p></div>
       </fieldset>

@@ -22,7 +22,7 @@ export function selectInitialGreeting(session: Session, messageId: string, index
   const message = session.messages.find((item) => item.id === messageId)
   if (!message) throw new Error('消息不存在')
   if (message.author !== 'initial') throw new Error('此消息不是开场白')
-  if (session.messages.length !== 1 || hasRuns) throw new Error('仅新会话且尚未开始对话时可切换开场白')
+  if (session.forkBaseMessageId || session.messages.length !== 1 || hasRuns) throw new Error('仅新会话且尚未开始对话时可切换开场白')
   const greetings = initialGreetings(message)
   if (greetings.length <= 1) throw new Error('当前开场白没有可切换的备选项')
   if (index < 0 || index >= greetings.length) throw new Error('备选开场白序号超出范围')

@@ -106,6 +106,9 @@ export type ReplyDisplayMode = z.infer<typeof replyDisplayModeSchema>
 export function resolveReplyDisplayMode(entityDefault?: ReplyDisplayMode, sessionOverride?: ReplyDisplayMode): ReplyDisplayMode {
   return sessionOverride ?? entityDefault ?? 'chronological'
 }
+export const sceneSpeakerModeSchema = z.enum(['round-robin', 'model'])
+export const defaultAutoReplyLimit = 3
+export const maxAutoReplyLimit = 20
 export interface SessionSettings {
   modelProfileId: string
   userPersonaId: string | null
@@ -114,6 +117,8 @@ export interface SessionSettings {
   replyDisplayMode?: ReplyDisplayMode
   speech?: SpeechMode
   speechDirectionModelProfileId?: string
+  sceneSpeakerMode?: z.infer<typeof sceneSpeakerModeSchema>
+  autoReplyLimit?: number
 }
 export function normalizeSessionSettings(raw: SessionSettings): SessionSettings {
   const levels = raw.thinkingLevels
@@ -125,6 +130,8 @@ export function normalizeSessionSettings(raw: SessionSettings): SessionSettings 
     ...(raw.speech === undefined ? {} : { speech: raw.speech }),
     ...(raw.speechDirectionModelProfileId === undefined ? {} : { speechDirectionModelProfileId: raw.speechDirectionModelProfileId }),
     ...(levels && Object.keys(levels).length > 0 ? { thinkingLevels: levels } : {}),
+    ...(raw.sceneSpeakerMode === undefined ? {} : { sceneSpeakerMode: raw.sceneSpeakerMode }),
+    ...(raw.autoReplyLimit === undefined ? {} : { autoReplyLimit: raw.autoReplyLimit }),
   }
 }
 export function sessionThinkingOverride(
@@ -150,6 +157,8 @@ export const sessionSettingsSchema = z.object({
   speech: speechModeSchema.optional(),
   speechDirectionModelProfileId: id.optional(),
   thinkingLevels: z.record(id, sessionThinkingLevelSchema).optional(),
+  sceneSpeakerMode: sceneSpeakerModeSchema.optional(),
+  autoReplyLimit: z.number().int().min(1).max(maxAutoReplyLimit).optional(),
 }).strict().transform(normalizeSessionSettings)
 export interface ModuleSessionScope { characterProfiles?: CharacterProfile[]; imageLibrary?: ImageLibrary; imagePresets?: ImagePreset[]; entityAppearance?: EntityAppearance; memoryText?: ReadonlyMap<string, string>; statusText?: ReadonlyMap<string, string>; statusPanels?: StatusPanelGroup[]; userPersona: GlobalUserPersona | null; workspaceDirectory: string | null; sessionId?: string; worldBooks?: WorldBook[] }
 export const emptyModuleScope: ModuleSessionScope = { userPersona: null, workspaceDirectory: null }

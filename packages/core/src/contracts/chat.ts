@@ -81,7 +81,7 @@ export interface SessionContext {
   resourceSelections?: Record<string, string[]>
 }
 export interface Scene { id: string; name: string; background: string; memberIds: string[]; revision: number }
-export interface SceneSession { id: string; name: string; background: string; situation: string; memberIds: string[]; nextSpeakerId: string; names: Record<string,string>; rulesBySpeaker?: Record<string, RuntimeRegexRule[]>; ruleIssues?: Record<string, string> }
+export interface SceneSession { id: string; name: string; background: string; situation: string; memberIds: string[]; nextSpeakerId: string; speakerPinned?: true; names: Record<string,string>; rulesBySpeaker?: Record<string, RuntimeRegexRule[]>; ruleIssues?: Record<string, string> }
 export type ChatMessage = {
   speaker?: { id: string; name: string }
   id: string; text: string; edited: boolean; status: 'complete' | 'failed' | 'cancelled'; runId: string | null; createdAt: string
@@ -100,6 +100,7 @@ export type ChatMessage = {
 export interface Session {
   id: string; entityId: string; title: string; version: number; settings: SessionSettings
   context: SessionContext; messages: ChatMessage[]; scene?: SceneSession
+  forkBaseMessageId?: string
 }
 export interface SessionSummary { sceneId: string; memberIds: string[]; contextOwnerIds: string[]; id: string; entityId: string; title: string; version: number; modelProfileId: string }
 export type InputMessage = { role: 'system' | 'user' | 'assistant'; content: string; native?: never; toolGroupId?: never }
@@ -119,7 +120,7 @@ export interface OutputCarrier {
   tool: ToolInfo; messages: InputMessage[]; ranges: { messageIndex: number; start: number; end: number }[]
 }
 export interface CompiledContext extends ResolvedContext { macroVariables: Record<string, string>; messages: InputMessage[]; mapping: LogicalMapping[]; replacedToolGroupIds: string[]; selectedResources?: { instanceId: string; ids: string[] }[]; outputCarrier?: OutputCarrier }
-export type RunIntent = { type: 'send'; text: string } | { type: 'generate' } | { type: 'retry'; runId: string; allowTools?: boolean } | { type: 'regenerate'; messageId: string; allowTools?: boolean } | { type: 'continue'; messageId: string; allowTools?: boolean }
+export type RunIntent = { type: 'send'; text: string } | { type: 'generate'; allowTools?: boolean } | { type: 'retry'; runId: string; allowTools?: boolean } | { type: 'regenerate'; messageId: string; allowTools?: boolean } | { type: 'continue'; messageId: string; allowTools?: boolean }
 export type ResultTarget = { kind: 'append' } | { kind: 'replace'; messageId: string } | { kind: 'extend'; messageId: string }
 export interface RunOperation { trigger: RunIntent['type']; result: ResultTarget; retriedRunId: string | null }
 export type ContextPreview = { ok: true; value: CompiledContext } | ({ ok: false; error: string } & ResolvedContext)
@@ -154,7 +155,11 @@ export interface RunRecord extends RunSummary {
 export interface RunProgress { text: string; thinking: string; phase: 'waiting' | 'thinking' | 'output' | 'tools' | 'settling'; sequence: number }
 export interface ActiveRun extends RunOperation, RunProgress { speakerId: string; awaitingApproval: boolean; hasRunGrant: boolean; sessionId: string; runId: string; replyId: string; userMessageId: string | null; worldBooks: WorldBookActivity[]; regexRules: RuntimeRegexRule[] }
 export interface UnavailableEntity { id: string; name: string; issue: string }
+export type SceneTurnActivity = { id: string; phase: 'selecting' | 'replying' | 'stopping' } & (
+  { kind: 'single' } | { kind: 'auto'; completed: number; limit: number }
+)
 interface ChatView {
+  sceneTurn: SceneTurnActivity | null
   unavailableEntities: (UnavailableEntity & { index: number })[]
   illustrations?: import('./illustration').Illustration[]
   memoryBooks: MemoryBookView[]
@@ -216,7 +221,9 @@ export const chatCommandSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('scene.delete'), id, revision: version, confirmedSessionIds: z.array(id).optional() }),
   z.strictObject({ type: z.literal('scene.session'), sceneId: id }),
   z.strictObject({ type: z.literal('session.members'), ...sessionTarget, memberIds, situation: text.optional() }),
-  z.strictObject({ type: z.literal('session.speaker'), ...sessionTarget, speakerId: id }),
+  z.strictObject({ type: z.literal('session.speaker'), ...sessionTarget, speakerId: id.nullable() }),
+  z.strictObject({ type: z.literal('scene.auto-reply'), ...sessionTarget }),
+  z.strictObject({ type: z.literal('scene.stop-turn'), sessionId: id, activityId: id }),
   z.object({ type: z.literal('entity.create'), name, presetId: presetIdSchema.nullable() }).strict(),
   z.object({ type: z.literal('entity.start'), name, preset: z.object({ id: presetIdSchema, revision: version }).strict().nullable(), modelProfileId: id, userPersonaId: id.nullable() }).strict(),
   z.strictObject({ type: z.literal('entity.import'), name, file: entityFileSchema, modelProfileId: id, userPersonaId: id.nullable() }),
@@ -229,6 +236,7 @@ export const chatCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('entity.pin'), id, pinned: z.boolean() }).strict(),
   z.object({ type: z.literal('entity.delete'), id, revision: version, confirmedSessionIds: z.array(id) }).strict(),
   z.object({ type: z.literal('session.create'), entityId: id, title: name.optional() }).strict(),
+  z.strictObject({ type: z.literal('session.fork'), ...sessionTarget, messageId: id }),
   z.object({ type: z.literal('session.rename'), sessionId: id, title: sessionTitleSchema }).strict(),
   z.object({ type: z.literal('session.generate-title'), sessionId: id }).strict(),
   z.object({ type: z.literal('session.delete'), ...sessionTarget }).strict(),
@@ -284,8 +292,9 @@ export type ChatEvent = ({ type: 'progress'; sessionId: string; runId: string } 
   | { type: 'finished'; sessionId: string; runId: string; replySaved: boolean }
   | { type: 'tools'; sessionId: string; runId: string }
   | { type: 'tool.approval'; sessionId: string; runId: string; callId: string; pending: boolean }
-  | { type: 'memory.notice'; sessionId: string; message: string }
+  | { type: 'memory.notice' | 'session.fork.notice'; sessionId: string; message: string }
   | { type: 'status.changed'; sessionId: string }
+  | { type: 'scene.turn.changed'; sessionId: string; notice?: string }
   | { type: 'session.title' | 'session.open' | 'history.changed'; sessionId: string }
   | { type: 'context.tokens' }
 export type StorageDirectory = 'config' | 'data' | 'state' | 'cache' | 'legacy'

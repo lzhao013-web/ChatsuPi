@@ -73,14 +73,29 @@ export class Scenes {
         this.store.scenes.create(scene)
         next = ids.find(id => id !== session.entityId)!
       }
+      if (session.scene?.speakerPinned && next !== session.scene.nextSpeakerId) {
+        delete session.scene.speakerPinned
+        this.store.saveSession(session)
+      }
       this.install(session, scene, ids, next, global, situation)
     })
   }
 
-  chooseSpeaker(session: Session, id: string) {
-    if (!session.scene?.memberIds.includes(id)) throw new Error('只能点名本场会话中的成员')
-    this.store.entity(id)
-    this.store.scenes.chooseSpeaker(session.id, id)
+  chooseSpeaker(session: Session, id: string | null) {
+    const scene = session.scene
+    if (!scene || (id !== null && !scene.memberIds.includes(id))) throw new Error('只能点名本场会话中的成员')
+    if (id !== null) this.store.entity(id)
+    if (session.settings.sceneSpeakerMode !== 'model') {
+      if (id === null) throw new Error('请先启用模型选择发言')
+      this.store.scenes.chooseSpeaker(session.id, id)
+      return
+    }
+    if (id === null) delete scene.speakerPinned
+    else scene.speakerPinned = true
+    this.store.transaction(() => {
+      if (id !== null) this.store.scenes.advance(session.id, id)
+      this.store.saveSession(session)
+    })
   }
 
   input(session: Session, intent: ChatInputPreviewQuery): Session {

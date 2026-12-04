@@ -1,5 +1,5 @@
 import { Worker } from 'node:worker_threads'
-import { regexRequestSchema, type RegexResult } from '../contracts/regex'
+import { regexRequestSchema, type RegexResult, type RuntimeRegexRule } from '../contracts/regex'
 
 // 只执行固定程序，外部数据经 JSON 传入，不允许动态代码生成。
 const program = String.raw`
@@ -86,6 +86,26 @@ try {
   parentPort.postMessage({ error: error && error.message || String(error), timedOut: error?.code === 'ERR_SCRIPT_EXECUTION_TIMEOUT' });
 }
 `
+
+interface ContextReply { id: string; text: string; depth: number; authorId: string }
+
+/** 发往模型的回复统一按作者应用该成员的上下文规则。 */
+export async function transformContextReplies(items: ContextReply[], rulesFor: (authorId: string) => RuntimeRegexRule[], issues: Record<string, string> | undefined, milliseconds?: number) {
+  const results = new Map<string, { text: string; error?: string }>()
+  for (const authorId of new Set(items.map(item => item.authorId))) {
+    const replies = items.filter(item => item.authorId === authorId)
+    const fail = (error: string) => { for (const { id, text } of replies) results.set(id, { text, error }) }
+    const issue = issues?.[authorId]
+    if (issue) { fail(issue); continue }
+    const rules = rulesFor(authorId).filter(rule => rule.enabled && rule.target !== 'display')
+    if (!rules.length) continue
+    try {
+      const batch = await processRegex({ rules, scope: 'context', items: replies.map(({ id, text, depth }) => ({ id, text, depth })) }, milliseconds)
+      for (const { id, text, error } of batch) results.set(id, { text, error })
+    } catch (error) { fail(error instanceof Error ? error.message : '正则处理失败') }
+  }
+  return results
+}
 
 type Outcome = { result: RegexResult[] } | { error: string; timedOut?: boolean }
 interface Job { start(): void; cancel(): void }
