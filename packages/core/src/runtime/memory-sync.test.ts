@@ -30,6 +30,7 @@ const testMemoryModule: ModuleDefinition<MemoryConfig> = {
   }],
 }
 
+import { guideTable } from '../storage/chat-store'
 import { sceneTables, sessionSituationColumn } from '../storage/scenes'
 
 function createTestDatabase(): Database.Database & { close: () => void } {
@@ -82,6 +83,7 @@ function createTestDatabase(): Database.Database & { close: () => void } {
       return typeof value === 'function' ? value.bind(target) : value
     },
   }) as unknown as Database.Database & { close: () => void }
+  raw.exec(guideTable)
   raw.exec(sceneTables)
   raw.exec(sessionSituationColumn)
   raw.exec(processingTables)
@@ -118,7 +120,7 @@ async function createHarness() {
   const events: ChatEvent[] = []
 
   const service = new ChatService(db, {
-    registry, presets: [], configs, catalog: [{ id: 'test-model', name: '测试模型' }],
+    registry, presets: [], guideModules: () => [], configs, catalog: [{ id: 'test-model', name: '测试模型' }],
     validateModel: () => {}, restoreEntityImages: () => {},
     credentials: { has: () => true, save: () => {} },
     searchCredentials: { has: () => false, save: () => {} },

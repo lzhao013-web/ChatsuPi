@@ -122,7 +122,7 @@ export interface OutputCarrier {
   tool: ToolInfo; messages: InputMessage[]; ranges: { messageIndex: number; start: number; end: number }[]
 }
 export interface CompiledContext extends ResolvedContext { macroVariables: Record<string, string>; messages: InputMessage[]; mapping: LogicalMapping[]; replacedToolGroupIds: string[]; selectedResources?: { instanceId: string; ids: string[] }[]; outputCarrier?: OutputCarrier }
-export type RunIntent = { type: 'send'; text: string } | { type: 'generate'; allowTools?: boolean } | { type: 'retry'; runId: string; allowTools?: boolean } | { type: 'regenerate'; messageId: string; allowTools?: boolean } | { type: 'continue'; messageId: string; allowTools?: boolean }
+export type RunIntent = { type: 'send'; text: string; localImageId?: string } | { type: 'generate'; allowTools?: boolean } | { type: 'retry'; runId: string; allowTools?: boolean } | { type: 'regenerate'; messageId: string; allowTools?: boolean } | { type: 'continue'; messageId: string; allowTools?: boolean }
 export type ResultTarget = { kind: 'append' } | { kind: 'replace'; messageId: string } | { kind: 'extend'; messageId: string }
 export interface RunOperation { trigger: RunIntent['type']; result: ResultTarget; retriedRunId: string | null }
 export type ContextPreview = { ok: true; value: CompiledContext } | ({ ok: false; error: string } & ResolvedContext)
@@ -162,6 +162,7 @@ export type SceneTurnActivity = { id: string; phase: 'selecting' | 'replying' | 
   { kind: 'single' } | { kind: 'auto'; completed: number; limit: number }
 )
 interface ChatView {
+  guideEntityId: string | null
   sceneTurn: SceneTurnActivity | null
   unavailableEntities: (UnavailableEntity & { index: number })[]
   illustrations?: import('./illustration').Illustration[]
@@ -200,7 +201,7 @@ export type ChatState = SessionChatState | (ChatView & {
 const customMacrosSchema = z.record(z.string().refine(isCustomMacroName, '自定义宏名称无效'), z.string().refine((value) => !!value.trim(), '自定义宏值不能为空')).refine((values) => Object.keys(values).length <= 1000 && Object.entries(values).reduce((size, [key, value]) => size + key.length + value.length, 0) <= 4 * 1024 * 1024, '自定义宏超过数量或长度限制')
 const sessionTarget = { sessionId: id, version }
 const runCommands = [
-  z.object({ type: z.literal('send'), ...sessionTarget, text: text.refine((value) => value.trim().length > 0, '发送内容不能为空') }).strict(),
+  z.object({ type: z.literal('send'), ...sessionTarget, localImageId: id.optional(), text: text.refine((value) => value.trim().length > 0, '发送内容不能为空') }).strict(),
   z.object({ type: z.literal('generate'), ...sessionTarget }).strict(),
   z.object({ type: z.literal('retry'), ...sessionTarget, runId: id, allowTools: z.boolean().optional() }).strict(),
   z.object({ type: z.literal('regenerate'), ...sessionTarget, messageId: id, allowTools: z.boolean().optional() }).strict(),
@@ -239,6 +240,7 @@ export const chatCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('entity.save'), id, revision: version, name, instances: z.array(instanceSchema), confirmedRemovedIds: z.array(id), confirmedSessionIds: z.array(id), imageLibrary: imageLibrarySchema.optional(), appearance: entityAppearanceSchema.optional(), replyDisplayMode: replyDisplayModeSchema.optional() }).strict(),
   z.object({ type: z.literal('entity.pin'), id, pinned: z.boolean() }).strict(),
   z.object({ type: z.literal('entity.delete'), id, revision: version, confirmedSessionIds: z.array(id) }).strict(),
+  z.strictObject({ type: z.literal('guide.open'), resumeSessionId: id.optional() }),
   z.object({ type: z.literal('session.create'), entityId: id, title: name.optional() }).strict(),
   z.strictObject({ type: z.literal('session.fork'), ...sessionTarget, messageId: id }),
   z.object({ type: z.literal('session.rename'), sessionId: id, title: sessionTitleSchema }).strict(),
@@ -281,7 +283,7 @@ export const chatCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('status.skip'), ...sessionTarget, runId: id }).strict(),
   ...runCommands,
   z.object({ type: z.literal('stop'), sessionId: id, runId: id }).strict(),
-  z.object({ type: z.literal('tool.approve'), sessionId: id, runId: id, callId: z.string().min(1).max(256), allow: z.boolean(), textEdits: z.record(z.string().max(120), z.string().max(100_000)).optional(), remember: z.union([z.boolean(), z.enum(['session', 'run'])]) }).strict(),
+  z.object({ type: z.literal('tool.approve'), sessionId: id, runId: id, callId: z.string().min(1).max(256), allow: z.boolean(), imageChoice: id.optional(), targetChoice: z.string().min(1).max(256).optional(), textEdits: z.record(z.string().max(120), z.string().max(100_000)).optional(), remember: z.union([z.boolean(), z.enum(['session', 'run'])]) }).strict(),
   z.object({ type: z.literal('tool.state'), ...sessionTarget, key: z.string().length(64), enabled: z.boolean() }).strict(),
   z.object({ type: z.literal('tool.revoke'), sessionId: id, grant: z.object({ key: z.string().length(64), scope: z.string().min(1).max(4096) }).strict().optional() }).strict(),
   z.object({ type: z.literal('tool.group'), ...sessionTarget, groupId: id, enabled: z.boolean(), beforeMessageId: id.nullable() }).strict(),

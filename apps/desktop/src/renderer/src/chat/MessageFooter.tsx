@@ -13,9 +13,9 @@ import './inspector-dialogs.css'
 const dateTimeFormat = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
 const rateFormat = new Intl.NumberFormat('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 
-export function MessageFooter({ message, attempts, state, send, busy, primary, menu }: {
+export function MessageFooter({ message, attempts, state, send, busy, primary, menu, links }: {
   message: ChatMessage; attempts: RunSummary[]; state: SessionChatState; send: (command: ChatCommand) => void; busy: boolean
-  primary: ReactNode; menu: (activate: (action: () => void) => void, records: ReactNode) => ReactNode
+  links?: ReactNode; primary: ReactNode; menu: (activate: (action: () => void) => void, records: ReactNode) => ReactNode
 }) {
   const [onlyAdopted, setOnlyAdopted] = useState(false)
   const processed = attempts.find(r => r.id === message.runId)?.processing
@@ -44,7 +44,7 @@ export function MessageFooter({ message, attempts, state, send, busy, primary, m
     <span aria-live="polite">{greetingIndex + 1} / {greetings.length}</span>
     <button type="button" className="icon-button" aria-label="下一个开场白" disabled={locked || greetingIndex >= greetings.length - 1} onClick={() => selectGreeting(greetingIndex + 1)}><ChevronRight size={14} aria-hidden="true" /></button>
   </div> : isInitialUntouched ? <span className="greeting-badge" data-testid="greeting-badge">开场白</span> : null
-  return <footer className="reply-footer">
+  return <footer className="reply-footer">{links}
     {processed && <button type="button" className="text-button inline-flex max-w-full items-center gap-1.5 text-left" aria-haspopup="dialog" onClick={() => { setOnlyAdopted(true); setRecordsOpen(true) }}>
       <History size={13} className="shrink-0" aria-hidden="true" /><span className="shrink-0">处理记录</span><span className="hint">{processingImpact(processed)}</span>
     </button>}

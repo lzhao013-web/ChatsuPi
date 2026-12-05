@@ -32,12 +32,15 @@ async function searchWeb(provider: 'tavily' | 'exa', key: string, args: z.infer<
 
 const output = (value: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(value) }], details: undefined })
 
+export const webToolDescriptor = { moduleId: 'web-tools', name: 'Web 工具', configVersion: 1,
+  defaultConfig: { provider: 'tavily', search: true, fetch: true } satisfies z.infer<typeof webConfig> }
+
 export function webTools(readKey: (provider: 'tavily' | 'exa') => string, hasKey: (provider: 'tavily' | 'exa') => boolean): ModuleDefinition<z.infer<typeof webConfig>> {
   const snapshots = new WebSnapshots()
   return {
-    moduleId: 'web-tools', name: 'Web 工具', version: '1.1.0', configVersion: 1, repeatable: false,
+    ...webToolDescriptor, version: '1.1.0', repeatable: false,
     globalSettings: { editor: 'search-credentials', label: '网络工具', description: '管理 Web 工具共用的搜索服务凭据。', saveMode: 'independent' },
-    configSchema: webConfig, defaultConfig: { provider: 'tavily', search: true, fetch: true },
+    configSchema: webConfig,
     editor: { description: '通过 Tavily 或 Exa 搜索，并读取公开静态网页。', category: 'tools', variables: [],
       hints: ['Key 在“全局设置 → 模块 → 网络工具”中配置。单次搜索只请求当前后端，不自动切换。网页读取不支持登录、脚本或内网。'], fields: [
         { key: 'provider', label: '搜索后端', kind: 'select', options: [{ value: 'tavily', label: 'Tavily' }, { value: 'exa', label: 'Exa' }] },

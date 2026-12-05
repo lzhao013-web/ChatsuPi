@@ -12,8 +12,8 @@ import { SceneDraftContext } from './SceneDraftContext'
 export function activeDrawing(entity: Entity, session: Session) {
   return entity.instances.find(i => i.moduleId === 'illustration' && session.context.includedInstances.includes(i.instanceId) && (session.context.instanceStates[i.instanceId] ?? i.enabled))
 }
-export function Picture({ picture }: { picture: Illustration }) {
-  return <figure className="my-3"><AssetImage id={picture.id} alt="本次对话生成的插画" className="max-h-96 max-w-full rounded-lg object-contain" /><details><summary className="hint">{picture.source === 'user' ? '手动绘图' : '角色绘图'} · {picture.model}</summary><p>{picture.service}{picture.ratio && ` · ${picture.ratio}`}</p><pre className="tool-data-surface">{picture.prompt}</pre>{picture.negative && <p>负面提示词：{picture.negative}</p>}<div className="flex gap-2">{picture.references.map((id,i) => <AssetImage key={i} id={id} alt={`参考图 ${i+1}`} className="size-12 object-contain" />)}</div></details></figure>
+export function Picture({ picture, onUseInGuide }: { picture: Illustration; onUseInGuide: () => void }) {
+  return <figure className="my-3"><AssetImage id={picture.id} alt="本次对话生成的插画" className="max-h-96 max-w-full rounded-lg object-contain" /><details><summary className="hint">{picture.source === 'user' ? '手动绘图' : '角色绘图'} · {picture.model}</summary><p>{picture.service}{picture.ratio && ` · ${picture.ratio}`}</p><pre className="tool-data-surface">{picture.prompt}</pre>{picture.negative && <p>负面提示词：{picture.negative}</p>}<div className="flex gap-2">{picture.references.map((id,i) => <AssetImage key={i} id={id} alt={`参考图 ${i+1}`} className="size-12 object-contain" />)}</div><button type="button" className="text-button mt-2" onClick={onUseInGuide}>让向导使用这张图</button></details></figure>
 }
 export function IllustrationDialog({ state, entity, instance, messageId, close, refresh }: { state: ChatState; entity: Entity; instance: ModuleInstance; messageId: string; close: () => void; refresh: () => Promise<unknown> }) {
   const [config] = useState(() => illustrationConfig.parse(instance.config))

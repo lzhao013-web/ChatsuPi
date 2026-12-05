@@ -13,6 +13,7 @@ import { useActionPopover } from '../components/ui/use-action-popover'
 import { DialogTheme } from '../components/ui/dialog-theme'
 import { useMediaQuery } from '../lib/use-media-query'
 import { useChat } from './useChat'
+import { configurationDestinations, referenceLabel, sessionReference, type GuideReference } from './ConfigurationGuide'
 import { WorkspaceWelcome } from './WorkspaceWelcome'
 import { EntityEditor } from './EntityEditor'
 import { NavigationActions } from './EntityActions'
@@ -47,7 +48,7 @@ import { activeDrawing, IllustrationDialog, Picture } from './IllustrationDialog
 import { DrawingPresets } from './IllustrationFields'
 import { VoiceLibraryOptions } from './VoicePicker'
 import { MessageFooter } from './MessageFooter'
-import { EntityAvatar, imageUrl, useBackgroundTone } from './Appearance'
+import { AssetImage, EntityAvatar, imageUrl, useBackgroundTone } from './Appearance'
 import { EntitySidecard } from './EntitySidecard'
 import { backgroundEffectStyle, formatDateDivider, localDateKey, resolveBackgroundEffects, resolveEffectiveTheme, resolveWorkspaceBackgroundTone, typographyStyleVariables } from './appearance-styles'
 import { paletteImageWash, paletteVariables } from '../../../shared/appearance-palette'
@@ -56,7 +57,7 @@ import { runStatusNames as statusNames } from './transcript'
 import { SceneSpeakerPicker } from './SceneSpeakerPicker'
 import { SceneAvatar, SceneEditor, type SceneEdit } from './SceneEditor'
 
-type Editor = SceneEdit | { kind: 'custom-macros'; session: Session; names: ReturnType<typeof sessionMacroNames> } | { kind: 'speech'; target: SpeechTarget } | { kind: 'illustration'; messageId: string; sessionId: string } | { kind: 'input-preview'; intent: RunIntent; fromUsage?: true } | { kind: 'create' } | { kind: 'presets' } | { kind: 'entity'; entity: Entity } | { kind: 'global'; initialPage?: SettingsPage; showModelConnection?: boolean } | { kind: 'session-settings'; openMembers?: true } | { kind: 'world-books'; sessionId: string } |
+type Editor = SceneEdit | { kind: 'custom-macros'; session: Session; names: ReturnType<typeof sessionMacroNames> } | { kind: 'speech'; target: SpeechTarget } | { kind: 'illustration'; messageId: string; sessionId: string } | { kind: 'input-preview'; intent: RunIntent; fromUsage?: true } | { kind: 'create' } | { kind: 'presets'; presetId?: string } | { kind: 'entity'; entity: Entity } | { kind: 'global'; initialPage?: SettingsPage; showModelConnection?: boolean } | { kind: 'session-settings'; openMembers?: true } | { kind: 'world-books'; sessionId: string } |
   { kind: 'message'; session: Session; target: EditableMessage | null } | { kind: 'entry'; session: Session; entry: ModuleEntry; item: ContextItem } | { kind: 'snapshots' } | { kind: 'tools' } | { kind: 'session-title'; session: SessionSummary } |
   { kind: 'custom'; session: Session; entry: CustomEntry | null; initialMode: ModuleMode } | { kind: 'include'; session: Session; instance: ModuleInstance } | { kind: 'variable'; session: Session; binding: VariableBinding } | { kind: 'delete'; target: DeleteTarget }
 
@@ -87,10 +88,13 @@ function isEditableTarget(target: EventTarget | null): boolean {
 
 export function Workspace() {
   const { state, error, setError, busy, tokenRevision, progress, memoryNotices, dismissMemoryNotice, forkNotices, dismissForkNotice, sceneNotices, select, execute, send, patchSessionSettings, refresh } = useChat()
+  const destinations = useMemo(() => state && configurationDestinations(state.toolCalls, state), [state])
   const [editor, setEditor] = useState<Editor | null>(null)
   const [notificationSessionId, setNotificationSessionId] = useState<string | null>(null)
   const [entityId, setEntityId] = useState<string | null>(null)
   const [drafts, setDrafts] = useState<Record<string, string>>({})
+  const [draftImages, setDraftImages] = useState<Record<string, string | undefined>>({})
+  const [draftRefs, setDraftRefs] = useState<Record<string, GuideReference[]>>({})
   const [contextOpen, setContextOpen] = useState(false)
   const [portraitOpen, setPortraitOpen] = useState(false)
   const [navigationOpen, setNavigationOpen] = useState(false)
@@ -237,11 +241,14 @@ export function Workspace() {
   const memoryNotice = session ? memoryNotices[session.id] : undefined
   const forkNotice = session ? forkNotices[session.id] : undefined
   const draft = session ? drafts[session.id] ?? '' : ''
+  const references = session ? draftRefs[session.id] ?? [] : []
+  const draftImage = session ? draftImages[session.id] : undefined
   const hasDraft = !!draft.trim()
+  const draftText = references.length ? `${references.map(r => `${referenceLabel(r)}（ID：${r.id}）`).join('\n')}\n\n${draft}` : draft
   const sessionId = session?.id, sessionVersion = session?.version
   const previewQuery = useMemo<ChatInputPreviewQuery | null>(() => editor?.kind === 'input-preview' && sessionId && sessionVersion
     ? { ...editor.intent, sessionId, version: sessionVersion } : null, [editor, sessionId, sessionVersion])
-  const composerIntent = (): RunIntent => hasDraft ? { type: 'send', text: draft } : { type: 'generate' }
+  const composerIntent = (): RunIntent => hasDraft ? { type: 'send', text: draftText, ...(draftImage && { localImageId: draftImage }) } : { type: 'generate' }
   const openPreview = (intent: RunIntent = composerIntent()) => setEditor({ kind: 'input-preview', intent })
   const worldBooks = session && state ? enabledWorldBookBinding(entity, state.modules, state.moduleIssues) : undefined
   const activeBySession = useMemo(() => new Map(state?.active.map((run) => [run.sessionId, run])), [state?.active])
@@ -321,7 +328,23 @@ export function Workspace() {
     }
     catch (cause) { await refresh(); throw cause }
   }
+  const openGuide = async ({ target, resumeSessionId, imageId }: { target?: GuideReference; resumeSessionId?: string; imageId?: string } = {}) => {
+    setEditor(null)
+    if (navigationOpen) closeDrawer('navigation')
+    follow.current = true
+    try {
+      const result = await execute({ type: 'guide.open', resumeSessionId })
+      if (result.kind !== 'session') throw new Error('未打开向导会话')
+      if (imageId) setDraftImages(current => ({ ...current, [result.id]: imageId }))
+      if (target) setDraftRefs(current => {
+        const refs = current[result.id] ?? []
+        return { ...current, [result.id]: [...refs.filter(r => r.id !== target.id || r.kind !== target.kind), target] }
+      })
+      requestAnimationFrame(() => composerRef.current?.focus())
+    } catch (cause) { setError(cause instanceof Error ? cause.message : '无法打开向导') }
+  }
   const choose = (id: string | null) => {
+    if (id && state?.guideEntityId && state.sessions.some(s => s.id === id && s.sceneId === state.guideEntityId)) { void openGuide({ resumeSessionId: id }); return }
     follow.current = true
     if (navigationOpen) closeDrawer('navigation')
     void select(id).catch((cause: unknown) => setError(cause instanceof Error ? cause.message : '读取失败'))
@@ -346,6 +369,8 @@ export function Workspace() {
     try {
       const result = await execute({ ...composerIntent(), sessionId: session.id, version: session.version })
       if (hasDraft && result.kind === 'run') setDrafts((current) => current[session.id] === draft ? { ...current, [session.id]: '' } : current)
+      if (hasDraft && result.kind === 'run' && draftImage) setDraftImages(current => current[session.id] === draftImage ? { ...current, [session.id]: undefined } : current)
+      if (hasDraft && result.kind === 'run' && references.length) setDraftRefs(current => ({ ...current, [session.id]: current[session.id].filter(r => !references.includes(r)) }))
       follow.current = true
     } catch (cause) { setError(cause instanceof Error ? cause.message : hasDraft ? '发送失败' : '生成失败') }
   }
@@ -460,6 +485,13 @@ export function Workspace() {
       {recovery}{warning}
     </div> : null
   }
+  const destinationLinks = (runs: RunSummary[]) => runs.flatMap(run => Array.from(destinations?.get(run.id) ?? [], ([key, ref]) => <button key={`${run.id}:${key}`} type="button" className="text-button" onClick={() => {
+    if (ref.kind === 'session') choose(ref.id)
+    else if (ref.kind === 'global') setEditor({ kind: 'global', initialPage: ref.page })
+    else if (ref.kind === 'scene') setEditor({ kind: 'scene-settings', scene: state.scenes.find(s => s.id === ref.id)! })
+    else if (ref.kind === 'preset') setEditor({ kind: 'presets', presetId: ref.id })
+    else setEditor({ kind: 'entity', entity: state.entities.find(e => e.id === ref.id)! })
+  }}>打开「{ref.label}」</button>))
   const bindings = state.preview?.ok ? state.preview.value.bindings : state.preview?.bindings ?? []
   const thinkingIssue = state.sessionThinking?.issue ?? null
   const updateSessionModel = (modelProfileId: string): Promise<void> => {
@@ -557,14 +589,18 @@ export function Workspace() {
           return <Fragment key={item.id}><section className="entity-group" data-pinned={pinned ? 'true' : undefined}>
           <div className={`entity-row ${selectedGroupId === item.id ? 'selected' : ''}`}>
             <button className="entity-button" aria-label={item.name} aria-description={pinned ? '已置顶' : undefined} onClick={() => {
-              setEntityId(item.id); choose(entitySessions[0]?.id ?? null)
+              setEntityId(item.id)
+              if (item.id === state.guideEntityId) void openGuide()
+              else choose(entitySessions[0]?.id ?? null)
             }} aria-pressed={selectedGroupId === item.id} aria-expanded={selectedGroupId === item.id} aria-controls={`entity-sessions-${item.id}`} title={pinned ? `${item.name}（已置顶）` : item.name}><ChevronRight className="entity-disclosure" size={12} aria-hidden="true" /><span className="entity-avatar-slot">{'scene' in item ? <SceneAvatar ids={item.scene.memberIds} entities={state.entities} /> : <EntityAvatar entity={item} />}{pinned && <span className="entity-pin-badge" aria-hidden="true"><Pin size={8} className="entity-pin-mark" /></span>}</span><span className="truncate">{item.name}</span>{selectedGroupId !== item.id && entityBusy && <span className="activity-dot" role="status" aria-label="有会话正在生成" title="有会话正在生成" />}</button>
             {selectedGroupId === item.id && <button className="icon-button" aria-label="新建会话" title={`为「${item.name}」新建会话`} disabled={busy} onClick={() => send('scene' in item ? {type:'scene.session',sceneId:item.id} : { type: 'session.create', entityId: item.id })}><Plus size={14} aria-hidden="true" /></button>}
             {'scene' in item ? <NavigationActions kind="scene" name={item.name} busy={busy} deleteDisabled={busy || entityBusy}
+              guide={() => void openGuide({ target: { kind: 'scene', id: item.id, label: item.name } })}
               edit={() => setEditor({ kind: 'scene-settings', scene: item.scene })}
               remove={() => void deleteScene(item.scene).catch(cause => setError(cause instanceof Error ? cause.message : '场景未删除'))} /> : <NavigationActions kind="entity" name={item.name} pinned={pinned} busy={busy} deleteDisabled={busy || entityBusy}
               edit={() => setEditor({ kind: 'entity', entity: item })}
               download={() => { void window.chatsupiChat.exportNative({ format: 'chatsupi.entity', entityId: item.id }).catch(cause => setError(cause instanceof Error ? cause.message : '导出实体失败')) }}
+              guide={() => void openGuide({ target: { kind: 'entity', id: item.id, label: item.name } })}
               togglePin={() => send({ type: 'entity.pin', id: item.id, pinned: !pinned })}
               remove={() => {
                 setEditor({ kind: 'delete', target: { kind: 'entity', entity: item, sessions: entitySessions } })
@@ -597,6 +633,7 @@ export function Workspace() {
         </div>
         </div>
         <footer className="navigation-footer">
+          <button type="button" aria-label="打开 ChatsuPi 向导" aria-current={session && !session.scene && session.entityId === state.guideEntityId ? 'page' : undefined} disabled={busy} className="navigation-action" onClick={() => void openGuide()}><Sparkles size={13} aria-hidden="true" />ChatsuPi 向导</button>
           <button className="navigation-action" aria-label="全局设置" title="全局设置" onClick={() => setEditor({ kind: 'global' })}><Settings2 size={12} aria-hidden="true" /><span>全局设置</span></button>
         </footer>
       </nav>
@@ -638,6 +675,7 @@ export function Workspace() {
                 <button type="button" aria-haspopup="dialog" disabled={busy || active?.result.kind === 'replace' || active?.result.kind === 'extend'} onClick={() => openFromMore({ kind: 'message', session, target: null })}><MessageSquarePlus size={14} aria-hidden="true" />手动插入消息</button>
                 <button type="button" aria-haspopup="dialog" onClick={() => openFromMore({ kind: 'custom-macros', session, names: macroNames })}><Settings2 size={14} aria-hidden="true" />自定义宏{missingMacros > 0 && <small className="macro-missing">{missingMacros} 项待填写</small>}</button>
                 <button type="button" aria-haspopup="dialog" onClick={() => openFromMore({ kind: 'snapshots' })}><History size={14} aria-hidden="true" />历史请求</button>
+                {(session.scene || session.entityId !== state.guideEntityId) && <button type="button" disabled={busy} onClick={() => more.activate(() => void openGuide({ target: sessionReference(state, state.sessions.find(s => s.id === session.id)!) }))}><Sparkles size={14} />让助手调整此会话</button>}
               </div>
             </div>
           </header>
@@ -688,7 +726,8 @@ export function Workspace() {
                 {detached && <div className="message-meta">原定位消息已删除</div>}
                 {outcome(attempts, generating ? undefined : () => send({ type: 'execution.dismiss', sessionId: session.id, runId: attempts.at(-1)!.id }))}
                 <ReplyActivity {...{ attempts, message, state, send, busy, renderText, displayMode }} live={generating ? live : undefined}>{liveContent(id, renderText)}</ReplyActivity>
-                {state.illustrations?.filter(p => p.messageId === id && attempts.some(a => a.id === p.runId)).map(p => <Picture key={p.id} picture={p} />)}
+                {!!destinations?.get(attempts.at(-1)?.id ?? '')?.size && <div className="reply-footer">{destinationLinks(attempts)}</div>}
+                {state.illustrations?.filter(p => p.messageId === id && attempts.some(a => a.id === p.runId)).map(p => <Picture key={p.id} picture={p} onUseInGuide={() => void openGuide({ imageId: p.id })} />)}
               </article>
               const entry = state.messageEntries[message.id]
               const role = entry.mode.kind === 'system' ? 'system' : entry.mode.role
@@ -720,7 +759,7 @@ export function Workspace() {
                 <article aria-label={authorLabel} data-testid="chat-message" data-message-id={message.id} data-reply-id={message.author === 'model' ? message.id : undefined} className={`message-card ${message.author === 'user' ? 'from-user' : 'from-assistant'} ${!entry.enabled ? 'is-excluded' : ''} ${isLatestReply ? 'is-latest-reply' : ''} ${isInlineEditing ? 'is-inline-editing' : ''}`}>
                 {session.scene && message.speaker && <div className="scene-author"><EntityAvatar entity={author ?? message.speaker} />{message.speaker.name}</div>}
                 {message.author === 'user' && !isInlineEditing ? <div className="user-message-bubble" data-testid="user-message-bubble">{content}</div> : content}
-                {state.illustrations?.filter(p => p.messageId === id && p.runId === message.runId && p.greetingIndex === (message.author === 'initial' ? message.greetingIndex ?? 0 : 0)).map(p => <Picture key={p.id} picture={p} />)}
+                {state.illustrations?.filter(p => p.messageId === id && p.runId === message.runId && p.greetingIndex === (message.author === 'initial' ? message.greetingIndex ?? 0 : 0)).map(p => <Picture key={p.id} picture={p} onUseInGuide={() => void openGuide({ imageId: p.id })} />)}
                 {active?.runId === message.runId && live?.phase === 'attaching' && attempts.find(r => r.id === message.runId) && <ProcessingLive run={attempts.find(r => r.id === message.runId)!} phase="attaching" step={active.processingStep} />}
                 {attempts.find(r => r.id === message.runId)?.processing?.attachments.map((a, i) => <ActivityFold key={`${message.runId}:${i}`} summary={`查看${a.label}`}><MarkdownContent text={a.text} /></ActivityFold>)}
                 {(clip || speechJob) && <SpeechAttachment key={`${id}:${voiceVersion}`} {...{ clip }} job={speechJob}
@@ -728,7 +767,7 @@ export function Workspace() {
                   consumed={replySpeech.consumed} remove={(clipId) => void removeSpeech(clipId, session.id)} report={setError} />}
                 {rowPanel && statusTurn && !isInlineEditing && <StatusReply key={statusTurn.runId} panel={rowPanel} turn={statusTurn} session={session} send={send}
                   locked={busy || !!active} currentView={rowPanel.current?.messageId === id ? currentStatusView : undefined} />}
-                {!isInlineEditing && <MessageFooter {...{ message, attempts, state, send }} busy={busy || statusPending}
+                {!isInlineEditing && <MessageFooter {...{ message, attempts, state, send }} busy={busy || statusPending} links={destinationLinks(shownAttempts)}
                   primary={<>
                     <button type="button" disabled={!message.text} className="icon-button" data-copied={copied || undefined} aria-label="复制" title={copied ? '已复制正文' : message.author === 'model' && state.replyRegex.rules.some((rule) => rule.enabled && rule.target !== 'context') ? '复制消息原文' : '复制消息'} onClick={() => void copyMessage(message.id, message.text)}>{copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}</button>
                     <button type="button" disabled={busy || locked} className="icon-button" aria-label="编辑" title="编辑消息" onClick={() => setInlineEditId(message.id)}><Pencil size={14} aria-hidden="true" /></button>
@@ -788,6 +827,8 @@ export function Workspace() {
             </div>}
             {sceneNotice && <p className="hint mb-2" role="status">{sceneNotice}</p>}
             <div className="composer-shell">
+            {draftImage && <div className="mx-3 mt-2 flex items-center gap-2 text-sm"><AssetImage id={draftImage} alt="已选配置图片" className="size-6 rounded object-contain" /><span title="图片只用于本机配置，不发送给模型">配置用图</span><button type="button" className="text-button" aria-label="移除配置图片" onClick={() => setDraftImages(current => ({ ...current, [session.id]: undefined }))}>移除</button></div>}
+            {references.map(ref => <div key={`${ref.kind}:${ref.id}`} className="mx-3 mt-2 flex items-center gap-2 text-sm"><span>{referenceLabel(ref)}</span><button type="button" className="text-button" aria-label={`移除草稿引用：${referenceLabel(ref)}`} onClick={() => setDraftRefs(current => ({ ...current, [session.id]: current[session.id].filter(r => r !== ref) }))}>移除</button></div>)}
             <textarea ref={composerRef} aria-label="输入消息" aria-description={submitHint} title={submitHint} rows={1} placeholder={session.messages.length === 1 && session.messages[0].author === 'initial' && state.executions.length === 0 ? '输入回应，或留空点击右侧「生成回复」继续…' : '输入消息…'} value={draft}
               onChange={(event) => setDrafts({ ...drafts, [session.id]: event.target.value })}
               onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }}
@@ -867,7 +908,7 @@ export function Workspace() {
               close={() => closeDrawer('portrait')} />
           </div>}
           </div>
-        </> : state.scenes.some(scene=>scene.id===selectedGroupId) ? <div className="welcome"><h2>{allEntities.find(item=>item.id===selectedGroupId)?.name}</h2><p>这个场景还没有会话。</p><Button disabled={busy} onClick={()=>send({type:'scene.session',sceneId:selectedGroupId!})}><Plus size={15}/>开始新会话</Button>{error && <p role="alert" className="error-box">{error}</p>}</div> : <WorkspaceWelcome selected={unavailable ?? entity} hasEntities={allEntities.length > 0} error={error} busy={busy} report={setError}
+        </> : state.scenes.some(scene=>scene.id===selectedGroupId) ? <div className="welcome"><h2>{allEntities.find(item=>item.id===selectedGroupId)?.name}</h2><p>这个场景还没有会话。</p><Button disabled={busy} onClick={()=>send({type:'scene.session',sceneId:selectedGroupId!})}><Plus size={15}/>开始新会话</Button>{error && <p role="alert" className="error-box">{error}</p>}</div> : <WorkspaceWelcome guide={() => void openGuide()} selected={unavailable ?? entity} hasEntities={allEntities.length > 0} error={error} busy={busy} report={setError}
           start={(item) => send({ type: 'session.create', entityId: item.id })} edit={(item) => setEditor({ kind: 'entity', entity: item })} create={() => setEditor({ kind: 'create' })} />}
       </main>
     </div>
@@ -881,7 +922,7 @@ export function Workspace() {
     {editor?.kind === 'delete' && <DeleteDialog target={editor.target} remove={remove} close={() => setEditor(null)} />}
     {editor?.kind === 'session-title' && <SessionTitleEditor session={editor.session} save={perform} close={() => setEditor(null)} />}
     {editor?.kind === 'create' && <CreateEditor state={state} close={() => setEditor(null)} create={perform} save={perform} />}
-    {editor?.kind === 'presets' && <PresetManager state={state} save={perform} close={() => setEditor(null)} />}
+    {editor?.kind === 'presets' && <PresetManager state={state} initialPresetId={editor.presetId} guide={p => void openGuide({ target: { kind: 'preset', id: p.id, label: p.name } })} save={perform} close={() => setEditor(null)} />}
     {editor?.kind === 'entity' && <EntityEditor entity={editor.entity} state={state} save={perform} close={() => setEditor(null)} />}
     {editor?.kind === 'global' && <GlobalSettings state={state} save={perform} close={() => setEditor(null)} initialPage={editor.initialPage} showModelConnection={editor.showModelConnection} />}
     {editor?.kind === 'custom-macros' && editor.session.id === session?.id && <CustomMacroPanel session={editor.session} names={editor.names} save={perform} close={() => setEditor(null)} />}

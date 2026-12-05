@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { cloneTemplates } from '@chatsupi/core/presets'
 import { portablePreset } from '@chatsupi/core/exchange'
 import { ImportNative } from './NativeFiles'
-import { Copy, Download, LayoutGrid, List, PanelsTopLeft, Plus, Search, Upload } from 'lucide-react'
+import { Copy, Download, LayoutGrid, List, PanelsTopLeft, Plus, Search, Sparkles, Upload } from 'lucide-react'
 import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
 import { presetImportLimit, type GlobalPreset, type PresetImportOptions, type PresetImportReview } from '@chatsupi/core/preset-contracts'
 import { ResourceRemove } from '../components/ui/settings'
@@ -16,10 +16,11 @@ const CARD_MODULE_LIMIT = 4
 type PresetFilter = 'all' | 'tools' | 'issues'
 type LibraryView = 'grid' | 'list'
 
-function PresetItemActions({ name, busy, copy, download, remove }: {
-  name: string; busy: boolean; copy: () => void; download: () => void; remove: () => void
+function PresetItemActions({ name, busy, guide, copy, download, remove }: {
+  name: string; busy: boolean; guide: () => void; copy: () => void; download: () => void; remove: () => void
 }) {
   return <div className="preset-item-actions">
+    <button type="button" className="icon-button" disabled={busy} aria-label={`让助手使用预设：${name}`} title="让助手使用此预设" onClick={guide}><Sparkles size={15} aria-hidden="true" /></button>
     <button type="button" className="icon-button" disabled={busy} aria-label={`导出预设：${name}`} title="导出预设" onClick={download}><Download size={15} aria-hidden="true" /></button>
     <button type="button" className="icon-button" disabled={busy} aria-label={`复制预设：${name}`} title="复制预设" onClick={copy}><Copy size={15} aria-hidden="true" /></button>
     <ResourceRemove disabled={busy} aria-label={`删除预设：${name}`} onClick={remove}>删除</ResourceRemove>
@@ -34,8 +35,8 @@ function matchesPreset(preset: GlobalPreset, query: string, moduleNames: Readonl
   return words.every((word) => haystack.includes(word))
 }
 
-export function PresetManager({ state, save, close }: { state: ChatState; save: (command: ChatCommand) => Promise<void>; close: () => void }) {
-  const [draft, setDraft] = useState<PresetDraft | null>(null), [baseline, setBaseline] = useState(''), [query, setQuery] = useState('')
+export function PresetManager({ state, initialPresetId, guide, save, close }: { state: ChatState; initialPresetId?: string; guide: (preset: GlobalPreset) => void; save: (command: ChatCommand) => Promise<void>; close: () => void }) {
+  const [draft, setDraft] = useState<PresetDraft | null>(() => state.presets.find(p => p.id === initialPresetId) ?? null), [baseline, setBaseline] = useState(() => JSON.stringify(draft)), [query, setQuery] = useState('')
   const [filter, setFilter] = useState<PresetFilter>('all')
   const [view, setView] = useState<LibraryView>('list')
   const [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false)
@@ -205,7 +206,7 @@ export function PresetManager({ state, save, close }: { state: ChatState; save: 
                     {description && <p className="preset-row-meta">{description}</p>}
                     {issues.map((issue, index) => <p className="error-box preset-card-issue" key={index}>{issue}</p>)}
                   </div>
-                  <PresetItemActions name={preset.name} busy={busy} download={() => void exportPreset(preset)} copy={() => copyPreset(preset)} remove={() => void removePreset(preset)} />
+                  <PresetItemActions guide={() => guide(preset)} name={preset.name} busy={busy} download={() => void exportPreset(preset)} copy={() => copyPreset(preset)} remove={() => void removePreset(preset)} />
                 </article>
               }
               return <article data-testid="preset-item" className={`preset-card ${issues.length ? 'has-issue' : ''}`} key={preset.id}>
@@ -214,7 +215,7 @@ export function PresetManager({ state, save, close }: { state: ChatState; save: 
                   <button type="button" className="preset-card-open" aria-label={`编辑预设：${preset.name}`} onClick={() => edit(preset)}>
                     <strong title={preset.name}>{preset.name}</strong>
                   </button>
-                  <PresetItemActions name={preset.name} busy={busy} download={() => void exportPreset(preset)} copy={() => copyPreset(preset)} remove={() => void removePreset(preset)} />
+                  <PresetItemActions guide={() => guide(preset)} name={preset.name} busy={busy} download={() => void exportPreset(preset)} copy={() => copyPreset(preset)} remove={() => void removePreset(preset)} />
                 </header>
                 {description && <p className="preset-card-description">{description}</p>}
                 {issues.map((issue, index) => <p className="error-box preset-card-issue" key={index}>{issue}</p>)}

@@ -31,12 +31,15 @@ import { mediaModelTarget } from '@chatsupi/core/media-models'
 import { listMediaModels, listConnectionModels, modelCatalog, modelOutputLimits, resolveAutomaticThinkingCapability, resolveChatModel, restoreOpenCodeGoCatalog } from '@chatsupi/core/pi'
 import { modelOutputLimit, providerSchema, unknownModelOutputTokens } from '@chatsupi/core/model'
 import { ModuleRegistry } from '@chatsupi/core/modules'
-import { chatCommandSchema, chatHistorySchema, chatInputPreviewSchema, chatLoadSchema, connectionModelsSchema, pickDirectorySchema, type ChatEvent } from '@chatsupi/core/chat-contracts'
+import { chatCommandSchema, chatHistorySchema, chatInputPreviewSchema, chatLoadSchema, connectionModelsSchema, pickDirectorySchema, type ChatCommand, type ChatEvent } from '@chatsupi/core/chat-contracts'
 import { chatChannels, mediaModelChannels, codeMenuChannel, imageChannels, drawingChannels, speechChannels } from '@chatsupi/core/channels'
+import { guideSettings } from './guide-settings'
 import { validateMediaReferences } from './media-references'
 import type { GlobalAppearance } from '@chatsupi/core/appearance'
 import { paletteWindowBackground } from '../shared/appearance-palette'
-import { migrateContextText, registerBuiltinModules, importSillyTavernWorldBook, importSillyTavernPreset } from '@chatsupi/modules'
+import { guideModules } from '../presets/guide'
+import { migrateContextText, publicDownload, registerBuiltinModules, importSillyTavernWorldBook, importSillyTavernPreset } from '@chatsupi/modules'
+import { importRemoteImage } from './remote-image'
 import { entityExportRequestSchema, entityFileLimit, nativeFileSchema } from '@chatsupi/core/exchange'
 import { exportEntityFile } from './entity-file'
 import { presetImportLimit, presetImportOptionsSchema } from '@chatsupi/core/preset-contracts'
@@ -121,7 +124,22 @@ async function bootstrap(): Promise<void> {
   const drawing = new DrawingService(new IllustrationStore(store.db), images, credentials, () => store.configs.global().operationTimeouts?.drawing)
   const speechStore = new SpeechStore(store.db), mediaChat = new ChatStore(store.db, store.configs)
 
-  registerBuiltinModules(registry, { readKey: (provider) => credentials.searchKey(provider), hasKey: (provider) => credentials.hasSearch(provider) }, drawing.tool.bind(drawing))
+  registerBuiltinModules(registry, { readKey: (provider) => credentials.searchKey(provider), hasKey: (provider) => credentials.hasSearch(provider) }, drawing.tool.bind(drawing), {
+    settings: guideSettings(mediaChat, registry, id => chat.settingsSession(id), id => chat.load(id), applyCommand),
+    resources: (kind, query) => chat.configurationResources(kind, query),
+    preset: id => chat.configurationPreset(id),
+    entity: id => chat.configurationEntity(id),
+    saveEntity: async (entity, patch) => {
+      const command = chatCommandSchema.parse({ type: 'entity.save', id: entity.id, revision: entity.revision, name: entity.name, instances: entity.instances,
+        ...patch, confirmedRemovedIds: [], confirmedSessionIds: [] })
+      await applyCommand(command)
+    },
+    savePreset: (entity, name) => chat.saveConfigurationPreset(entity, name),
+    create: (modelProfileId, name, modules, preset) => chat.startConfiguredEntity(name, modules, { modelProfileId, workspaceDirectory: null, userPersonaId: null }, preset),
+    target: id => chat.configurationTarget(id),
+    addRule: (id, version, name, text) => chat.addSessionInstruction(id, version, name, text),
+    attach: (id, version, revision, module) => chat.attachSessionModule(id, version, revision, module),
+  })
   const onFatal = (): void => {
     reportError('ChatsuPi 存储错误', '运行结果未能可靠提交，应用将退出。下次启动会标记未完成运行，不自动重试。')
     app.exit(1)
@@ -142,7 +160,8 @@ async function bootstrap(): Promise<void> {
   const chatOptions: ConstructorParameters<typeof ChatService>[1] = {
     selectTokenCounter: tokenizers.select,
     restoreEntityImages: (assets) => images.restoreEntityImages(assets),
-    registry, presets: [assistantPreset, rpPreset], configs: store.configs, catalog: modelCatalog,
+    fetchImage: (url, signal, onProgress) => importRemoteImage(url, signal ?? new AbortController().signal, { download: publicDownload, import: (bytes) => images.import(bytes) }, onProgress),
+    registry, guideModules, presets: [assistantPreset, rpPreset], configs: store.configs, catalog: modelCatalog,
     searchCredentials: { has: (provider) => credentials.hasSearch(provider), save: (provider, key) => credentials.saveSearch(provider, key) },
     credentials, validateModel: resolveChatModel,
     prepare: (settings, connection, sessionId) => {
@@ -436,6 +455,9 @@ async function bootstrap(): Promise<void> {
       const operation = action === 'login' ? chatGpt.login(connectionId, store.configs.global().operationTimeouts?.chatGptLogin) : chatGpt.disconnect(connectionId)
       return operation.then(() => ({ kind: 'done' }))
     }
+    return applyCommand(command)
+  })
+  function applyCommand(command: ChatCommand): ReturnType<ChatService['command']> {
     if (command.type === 'entity.save') command.instances = command.instances.map(migrateContextText)
     if (command.type === 'preset.save') command.content.modules = command.content.modules.map(migrateContextText)
     validateMediaReferences(command, mediaChat, images, speechStore)
@@ -452,7 +474,7 @@ async function bootstrap(): Promise<void> {
       if (removedSubscriptions.length) return Promise.all(removedSubscriptions.map(({ id }) => chatGpt.disconnect(id))).then(() => result)
     }
     return result
-  })
+  }
   window.webContents.setWindowOpenHandler(({ url }) => {
     const external = externalHttpUrl(url)
     if (external) void shell.openExternal(external).catch(() => {

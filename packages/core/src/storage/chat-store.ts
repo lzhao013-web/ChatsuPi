@@ -27,6 +27,11 @@ const runSummaries = `SELECT ${summaryColumns} FROM chat_runs WHERE session_id =
 type SummaryRow = Omit<RunSummary, 'result'> & { resultJson: string; processingJson: string | null }
 function decodeSummary({ resultJson, processingJson, ...row }: SummaryRow): RunSummary { return { ...row, result: JSON.parse(resultJson), ...(processingJson ? { processing: JSON.parse(processingJson) } : {}) } }
 
+export const guideTable = `CREATE TABLE builtin_guide (
+  slot INTEGER PRIMARY KEY CHECK(slot = 1), entity_id TEXT NOT NULL REFERENCES entity_refs(id) ON DELETE CASCADE,
+  session_id TEXT REFERENCES sessions(id) ON DELETE SET NULL
+);`
+
 export class ChatStore {
   readonly scenes: SceneStore
   constructor(readonly db: Database.Database, readonly configs: ConfigFiles) { this.scenes = new SceneStore(db) }
@@ -82,6 +87,33 @@ export class ChatStore {
       CASE WHEN members_json IS NULL THEN json_array(entity_id) ELSE (SELECT json_group_array(c.entity_id) FROM member_contexts c WHERE c.session_id=sessions.id) END AS owners,
       title, version, json_extract(settings_json, '$.modelProfileId') AS modelProfileId FROM sessions ORDER BY rowid`).all() as (Omit<SessionSummary, 'memberIds' | 'contextOwnerIds'> & { members: string; owners: string })[]
     return rows.map(({ members, owners, ...row }) => ({ ...row, memberIds: JSON.parse(members), contextOwnerIds: JSON.parse(owners) }))
+  }
+  guide() {
+    return this.db.prepare('SELECT entity_id AS entityId, session_id AS sessionId FROM builtin_guide WHERE slot=1').get() as { entityId: string; sessionId: string | null } | undefined
+  }
+  registerGuide(entityId: string, sessionId: string) {
+    this.db.prepare('INSERT INTO builtin_guide (slot,entity_id,session_id) VALUES (1,?,?)').run(entityId, sessionId)
+  }
+  rememberGuideSession(entityId: string, sessionId: string) {
+    this.db.prepare('UPDATE builtin_guide SET session_id=? WHERE entity_id=? AND session_id IS NOT ?').run(sessionId, entityId, sessionId)
+  }
+  resumeGuideSession(entityId: string, preferred: string | null, requested?: string) {
+    const id = this.db.prepare(`SELECT id FROM sessions WHERE entity_id=? AND members_json IS NULL
+      ORDER BY (id IS ?) DESC, rowid DESC LIMIT 1`).pluck().get(entityId, requested ?? preferred) as string | undefined
+    if (requested && requested !== id) throw new Error('这段对话不再是内置向导的单聊')
+    if (id && id !== preferred) this.rememberGuideSession(entityId, id)
+    return id
+  }
+  findDirectSessions(query: string) {
+    return this.db.prepare('SELECT id, entity_id AS entityId, title FROM sessions WHERE members_json IS NULL AND (id=? OR title=?) ORDER BY rowid').all(query, query) as { id: string; entityId: string; title: string }[]
+  }
+  /** 配置工具只需会话标识与模块状态，查询不载入消息、指令正文或工作目录。 */
+  configurationSummary(id: string) {
+    const row = this.db.prepare(`SELECT entity_id AS entityId, title, version, members_json IS NULL AS direct,
+      json_extract(context_json,'$.includedInstances') AS included, json_extract(context_json,'$.instanceStates') AS states
+      FROM sessions WHERE id=?`).get(id) as { entityId: string; title: string; version: number; direct: number; included: string; states: string } | undefined
+    if (!row?.direct) return null
+    return { entityId: row.entityId, title: row.title, version: row.version, included: JSON.parse(row.included) as string[], states: JSON.parse(row.states) as Record<string, boolean> }
   }
   session(id: string, speakerId?:string): Session {
     const row = this.db.prepare('SELECT * FROM sessions WHERE id = ?').get(id) as SessionRow | undefined

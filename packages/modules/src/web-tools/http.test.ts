@@ -5,7 +5,7 @@ vi.mock('undici', () => ({ fetch: boundary.fetch, Agent: class {
   constructor(config: typeof boundary.configs[number]) { boundary.configs.push(config) }
   close = boundary.close
 } }))
-import { publicRequest } from './http'
+import { publicDownload, publicRequest } from './http'
 beforeEach(() => {
   boundary.lookup.mockReset(); boundary.fetch.mockReset(); boundary.close.mockReset(); boundary.configs.length = 0
   boundary.lookup.mockResolvedValue([{ address: '93.184.215.14', family: 4 }]); boundary.close.mockResolvedValue(undefined)
@@ -57,6 +57,33 @@ describe('公共 HTTP 连接边界', () => {
     expect(boundary.close).toHaveBeenCalledTimes(1)
     boundary.fetch.mockClear(); const controller = new AbortController(); controller.abort()
     await expect(publicRequest({ url: 'https://example.com', signal: controller.signal })).rejects.toThrow()
+    expect(boundary.fetch).not.toHaveBeenCalled()
+  })
+})
+
+describe('从地址下载图片', () => {
+  const signal = new AbortController().signal
+  it.each([
+    'http://localhost/a.png', 'http://127.0.0.1/a.png', 'http://[::ffff:127.0.0.1]/a.png', 'http://192.168.1.20/a.png',
+    'https://key:secret@example.com/a.png', 'file:///tmp/a.png', 'data:image/png;base64,AAAA',
+  ])('拒绝 %s，且不发起请求', async (url) => {
+    await expect(publicDownload({ url, signal, maxBytes: 1024 })).rejects.toThrow('无凭据的公共 HTTP(S) 地址')
+    expect(boundary.fetch).not.toHaveBeenCalled()
+  })
+  it('按字节读取并上报进度，超过上限停止读取', async () => {
+    boundary.fetch.mockResolvedValue(new Response('0123456789', { headers: { 'content-type': 'image/png', 'content-length': '10' } }))
+    const progress: [number, number | null][] = []
+    const result = await publicDownload({ url: 'https://example.com/a.png', signal, maxBytes: 1024, onProgress: (loaded, total) => progress.push([loaded, total]) })
+    expect(result).toMatchObject({ status: 200, contentType: 'image/png' })
+    expect(Buffer.from(result.bytes).toString()).toBe('0123456789')
+    expect(progress[0]).toEqual([0, 10]); expect(progress.at(-1)).toEqual([10, 10])
+    boundary.fetch.mockResolvedValue(new Response('x'.repeat(2048)))
+    await expect(publicDownload({ url: 'https://example.com/a.png', signal, maxBytes: 1024 })).rejects.toThrow('停止读取')
+  })
+  it('取消后不发起请求', async () => {
+    const controller = new AbortController()
+    controller.abort()
+    await expect(publicDownload({ url: 'https://example.com/a.png', signal: controller.signal, maxBytes: 1024 })).rejects.toThrow()
     expect(boundary.fetch).not.toHaveBeenCalled()
   })
 })

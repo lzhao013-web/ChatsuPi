@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import {
-  globalConfigurationSchema, resolveReplyDisplayMode, resolveSessionSettings, sessionSettingsSchema,
+  globalConfigurationSchema, normalizeSessionSettings, resolveReplyDisplayMode, resolveSessionSettings, sessionSettingsSchema,
   sessionThinkingOverride, withSessionThinkingOverride, type GlobalConfiguration,
 } from './configuration'
 
@@ -13,6 +13,11 @@ function fixture() {
   return { global, settings: { modelProfileId: modelId, userPersonaId: personaId, workspaceDirectory: null } }
 }
 describe('全局资源与会话引用契约', () => {
+  it('读取旧的固定调整目标时不带入会话设置，新设置不再接受该字段', () => {
+    const { settings } = fixture(), old = { ...settings, configurationTargetId: randomUUID() }
+    expect(normalizeSessionSettings(old)).toEqual(settings)
+    expect(sessionSettingsSchema.safeParse(old).success).toBe(false)
+  })
   it('旧全局配置默认隐藏实验性模块，允许明确关闭', () => {
     const { global } = fixture()
     const legacy = { ...global, hideExperimentalModules: undefined }

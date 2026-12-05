@@ -26,6 +26,57 @@ function fixture(execute: AgentTool['execute'], timeout?: number) {
   return { tools, saved, steps, executeCall }
 }
 const success = { content: [{ type: 'text' as const, text: '完成' }], details: undefined }
+
+describe('从地址取图的确认与进度', () => {
+  function imageFixture(fetchImage: (url: string, signal?: AbortSignal, onProgress?: (loaded: number, total: number | null) => void) => Promise<string>) {
+    const saved = new Map<string, ToolCallRecord>()
+    const store = { saveCall: (call: ToolCallRecord) => saved.set(call.callId, structuredClone(call)), saveStep: () => {} } as unknown as ToolStore
+    let prepared: string | undefined
+    const resolved: ResolvedTool = { toolId: 'image', scope: async () => '仅修改头像',
+      tool: { name: 'image', label: '修改头像', description: '修改头像', parameters: { type: 'object', properties: {} },
+        imageInput: () => ({ label: '头像', shape: 'avatar', url: 'https://example.com/a.png' }),
+        prepareChange: async (_args, _signal, imageId) => { prepared = imageId; return { preview: { kind: 'configuration', title: '修改头像', text: '预览' }, apply: async () => success } } },
+      info: { enabled: true, issue: null, key: 'key', instanceId: 'instance', moduleId: 'module', moduleVersion: '1', configVersion: 1, toolId: 'image', name: 'image', label: '修改头像', description: '修改头像', parameters: {} } }
+    const tools = new RunTools(store, 'session', 'run', [resolved], () => {}, () => {}, undefined, undefined, fetchImage)
+    return { tools, saved, prepared: () => prepared }
+  }
+  const start = async (tools: RunTools, signal: AbortSignal) => {
+    await tools.event({ type: 'tool_execution_start', toolCallId: 'one', toolName: 'image', args: {} })
+    return tools.beforeToolCall({ toolCall: { id: 'one', name: 'image', arguments: {} }, args: {} } as unknown as Parameters<RunTools['beforeToolCall']>[0], signal)
+  }
+
+  it('允许下载后记录进行中的进度，完成后清除并把本机素材交给预览', async () => {
+    let release = () => {}
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    const { tools, saved, prepared } = imageFixture(async (_url, _signal, onProgress) => { onProgress?.(0, 2048); await gate; return 'asset-1' })
+    const signal = new AbortController().signal
+    const pending = start(tools, signal)
+    await vi.waitFor(() => expect(saved.get('one')?.imageRequest).toMatchObject({ url: 'https://example.com/a.png' }))
+    expect(saved.get('one')?.imageDownload).toBeUndefined()
+    tools.approve('one', true, false)
+    await vi.waitFor(() => expect(saved.get('one')?.imageDownload).toEqual({ loaded: 0, total: 2048 }))
+    release()
+    await vi.waitFor(() => expect(prepared()).toBe('asset-1'))
+    expect(saved.get('one')?.imageDownload).toBeUndefined(); expect(saved.get('one')?.imageRequest).toBeUndefined()
+    expect(saved.get('one')?.changePreview).toMatchObject({ kind: 'configuration' })
+    tools.approve('one', true, false)
+    await expect(pending).resolves.toBeUndefined()
+  })
+
+  it('拒绝下载不发起请求，本机图片不能代替地址确认', async () => {
+    const fetchImage = vi.fn(async () => 'asset-1')
+    const { tools, saved, prepared } = imageFixture(fetchImage)
+    const signal = new AbortController().signal
+    const pending = start(tools, signal)
+    await vi.waitFor(() => expect(saved.get('one')?.imageRequest).toBeTruthy())
+    expect(() => tools.approve('one', true, false, undefined, undefined, 'asset-1')).toThrow('等待下载图片')
+    tools.approve('one', false, false)
+    await expect(pending).resolves.toMatchObject({ block: true })
+    expect(fetchImage).not.toHaveBeenCalled(); expect(prepared()).toBeUndefined()
+    expect(saved.get('one')).toMatchObject({ status: 'denied', result: '未允许下载图片，本次调用未执行' })
+    expect(saved.get('one')?.imageRequest).toBeUndefined()
+  })
+})
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
 
 describe('工具步骤与可选执行超时', () => {

@@ -4,6 +4,7 @@ export type SearchProvider = 'tavily' | 'exa'
 export interface ToolInfo {
   enabled: boolean; issue: string | null; key: string; instanceId: string; moduleId: string; moduleVersion: string; configVersion: number
   toolId: string; name: string; label: string; description: string; parameters: object
+  acceptsLocalImage?: true
   issueAction?: 'session-settings' | 'module-settings'
   sessionGrant?: { scope: string; notice: string; exactLabel?: string }
   runGrant?: { label: string; notice: string }
@@ -13,11 +14,16 @@ export type ToolApprovalMemory = boolean | 'session' | 'run'
 export function toolPreferenceKey({ moduleId, instanceId, toolId }: Pick<ToolInfo, 'moduleId' | 'instanceId' | 'toolId'>): string {
   return JSON.stringify([moduleId, instanceId, toolId])
 }
-export interface ToolChangePreview { kind: 'create' | 'edit'; path: string; text: string }
+export interface ToolImageInput { label: string; shape: 'avatar' | 'portrait' | 'background'; url?: string }
+export type ToolChangePreview = { kind: 'create' | 'edit'; path: string; text: string } | { kind: 'configuration'; title: string; text: string; image?: ToolImageInput & { id: string } }
 export interface ToolCallRecord {
   runId: string; step: number | null; callId: string; tool: ToolInfo | null; name: string; args: unknown; scope: string
   status: 'awaiting' | 'executing' | 'succeeded' | 'failed' | 'denied' | 'cancelled' | 'unknown'
   proposedText?: Record<string, string>; approvedText?: Record<string, string>
+  targetChoices?: { id: string; label: string; hint?: string }[]
+  imageRequest?: ToolImageInput
+  /** 已允许下载，正在取图。total 为响应声明的字节数，未知时为 null。 */
+  imageDownload?: { loaded: number; total: number | null }
   changePreview?: ToolChangePreview
   approvedBy?: 'once' | 'run' | 'existing-run'
   result: string; createdAt: string

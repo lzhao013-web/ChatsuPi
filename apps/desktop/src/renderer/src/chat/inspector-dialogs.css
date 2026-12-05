@@ -110,6 +110,7 @@
 .file-change-preview .diff-add { color: var(--success); background: var(--success-soft); }
 .file-change-preview .diff-remove { color: var(--danger); background: var(--danger-soft); }
 .file-change-preview .diff-range { color: var(--muted-foreground); }
+.file-change-image { justify-self: start; max-width: min(100%, 9rem); max-height: 9rem; border: 1px solid var(--border); border-radius: 10px; object-fit: contain; }
 
 /* ── 生成记录弹窗与单次尝试头 ── */
 .records-overview { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 14px; }

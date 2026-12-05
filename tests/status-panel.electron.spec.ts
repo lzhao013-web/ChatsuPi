@@ -538,7 +538,7 @@ test('升级时迁移旧内嵌设计，保留实例、手动编辑和回复结�
   oldContext.statusEdits = { [instanceId]: oldContext.statusEdits![statusStateKey(instanceId, groupId)] }
   const db = new DatabaseSync(join(profile, 'data', 'conversations.sqlite'))
   try {
-    db.exec(`DROP TABLE processing_runs; DROP TABLE dismissed_execution_cards; ALTER TABLE sessions DROP COLUMN situation; DROP TABLE member_contexts; DROP INDEX sessions_scene; ALTER TABLE sessions DROP COLUMN scene_id; ALTER TABLE sessions DROP COLUMN members_json; ALTER TABLE chat_runs DROP COLUMN speaker_id; DROP TABLE scenes;
+    db.exec(`DROP TABLE builtin_guide; DROP TABLE processing_runs; DROP TABLE dismissed_execution_cards; ALTER TABLE sessions DROP COLUMN situation; DROP TABLE member_contexts; DROP INDEX sessions_scene; ALTER TABLE sessions DROP COLUMN scene_id; ALTER TABLE sessions DROP COLUMN members_json; ALTER TABLE chat_runs DROP COLUMN speaker_id; DROP TABLE scenes;
       PRAGMA user_version=19; DELETE FROM configuration_initializations WHERE name='status-panel-library-v1';
       UPDATE status_turns SET data_json=json_remove(data_json,'$.groupId');`)
     db.prepare('UPDATE sessions SET context_json=? WHERE id=?').run(JSON.stringify(oldContext), sessionId)

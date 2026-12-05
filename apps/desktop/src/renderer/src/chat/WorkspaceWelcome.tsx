@@ -3,9 +3,9 @@ import type { Entity, UnavailableEntity } from '@chatsupi/core/chat-contracts'
 import { Button } from '../components/ui/button'
 import { EntityAvatar } from './Appearance'
 
-export function WorkspaceWelcome({ selected, hasEntities, error, busy, report, start, edit, create }: {
+export function WorkspaceWelcome({ selected, hasEntities, error, busy, report, start, edit, create, guide }: {
   selected: Entity | UnavailableEntity | null; hasEntities: boolean; error: string; busy: boolean
-  report: (message: string) => void; start: (entity: Entity) => void; edit: (entity: Entity) => void; create: () => void
+  report: (message: string) => void; start: (entity: Entity) => void; edit: (entity: Entity) => void; create: () => void; guide: () => void
 }) {
   return <div className="chat-panel">
     {error && <p role="alert" className="error-box mx-4 mt-3">{error}</p>}
@@ -28,6 +28,7 @@ export function WorkspaceWelcome({ selected, hasEntities, error, busy, report, s
         <div className="welcome-actions"><Button type="button" onClick={create}><Plus size={16} aria-hidden="true" />创建新实体</Button></div></>
         : <><h2>你的对话，由你决定</h2><p>把指令、角色、人设和资料组合成自己的对话实体。<br />直接编辑消息与上下文，保留每一次真实请求。</p>
           <Button type="button" onClick={create}><Plus size={16} aria-hidden="true" />创建第一个实体</Button></>}
+      <Button type="button" variant="secondary" disabled={busy} onClick={guide}>问问 ChatsuPi 向导</Button>
     </div>}
   </div>
 }

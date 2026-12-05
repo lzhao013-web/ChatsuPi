@@ -5,9 +5,10 @@ import type { z } from 'zod'
 import type { ModuleDescriptor, ModuleEditor, ModuleGlobalSettings, WorldBookBinding } from '../contracts/presets'
 import { createHash } from 'node:crypto'
 import type { AgentTool } from '@earendil-works/pi-agent-core'
-import type { ToolChangePreview, ToolInfo } from '../contracts/tools'
+import type { ToolChangePreview, ToolImageInput, ToolInfo } from '../contracts/tools'
 import { emptyModuleScope, type ModuleSessionScope, type GlobalConfiguration } from '../contracts/configuration'
 
+export type { ToolImageInput } from '../contracts/tools'
 export class ToolError extends Error {}
 export interface PreparedToolChange {
   preview: ToolChangePreview
@@ -15,10 +16,14 @@ export interface PreparedToolChange {
   apply: (signal?: AbortSignal) => ReturnType<AgentTool['execute']>
 }
 export interface ReviewableTool extends Omit<AgentTool, 'execute'> {
-  prepareChange: (args: unknown, signal?: AbortSignal) => Promise<PreparedToolChange>
+  /** 图片由本地用户选择，不作为模型的工具参数。 */
+  imageInput?: (args: unknown) => ToolImageInput | undefined
+  prepareChange: (args: unknown, signal?: AbortSignal, localImageId?: string) => Promise<PreparedToolChange>
 }
 export interface ToolContribution<T extends AgentTool | ReviewableTool = AgentTool | ReviewableTool> {
   toolId: string; issue?: string; issueAction?: ToolInfo['issueAction']; scopeIdentity?: string | null; tool: T
+  /** 按本次调用解析对象。多项匹配由用户选择，授权和执行只使用选中项的参数。 */
+  resolveTargets?: (args: unknown) => { id: string; label: string; hint?: string; args: unknown }[] | undefined
   approvalText?: { fields: (args: unknown) => Record<string, string>; execute: (callId: string, args: unknown, fields: Record<string, string>, signal: AbortSignal) => ReturnType<AgentTool['execute']> }
   scope: (args: unknown) => Promise<string>
   // 会话级授权范围不能与单次调用的范围重合。
@@ -217,6 +222,7 @@ export class ModuleRegistry {
     if (new Set(tools.map((item) => item.toolId)).size !== tools.length) throw new Error('工具 ID 重复')
     return tools.map((item) => ({ ...item, info: {
       enabled: true, issue: item.issue ?? null,
+      ...('imageInput' in item.tool && item.tool.imageInput ? { acceptsLocalImage: true as const } : {}),
       ...(item.issueAction ? { issueAction: item.issueAction } : {}),
       ...(item.sessionGrant ? { sessionGrant: item.sessionGrant } : {}),
       ...(item.runGrant ? { runGrant: item.runGrant } : {}),

@@ -22,9 +22,36 @@ export function publicUrl(value: string): URL {
 export interface HttpInput { url: string; signal: AbortSignal; body?: string; headers?: Record<string, string>; redirects?: boolean }
 export interface HttpOutput { status: number; text: string; url: string; contentType: string }
 export type HttpRequest = (input: HttpInput) => Promise<HttpOutput>
+export interface DownloadInput { url: string; signal: AbortSignal; maxBytes: number; onProgress?: (loaded: number, total: number | null) => void }
+export interface DownloadOutput { status: number; url: string; contentType: string; bytes: Uint8Array }
+export type HttpDownload = (input: DownloadInput) => Promise<DownloadOutput>
+
+type FetchResponse = Awaited<ReturnType<typeof fetch>>
+async function collect(response: FetchResponse, maxBytes: number, onProgress?: (loaded: number, total: number | null) => void): Promise<Buffer> {
+  const declared = Number(response.headers.get('content-length'))
+  const total = Number.isFinite(declared) && declared > 0 ? declared : null
+  const reader = response.body?.getReader()
+  const parts: Uint8Array[] = []; let size = 0
+  onProgress?.(0, total)
+  if (reader) {
+    try {
+      while (true) {
+        const { value, done } = await reader.read()
+        if (done) break
+        size += value.length
+        if (size > maxBytes) throw new WebError(`响应超过 ${Math.round(maxBytes / 1024 / 1024)} MiB，已停止读取`)
+        parts.push(value)
+        onProgress?.(size, total)
+      }
+    } finally { await reader.cancel(); reader.releaseLock() }
+  }
+  return Buffer.concat(parts)
+}
+const readText = async (response: FetchResponse) => new TextDecoder().decode(await collect(response, 2 * 1024 * 1024))
+const readBytes = async (response: FetchResponse, maxBytes: number, onProgress?: (loaded: number, total: number | null) => void) => new Uint8Array(await collect(response, maxBytes, onProgress))
 
 /** 解析并固定连接地址，逐次验证重定向，避免检查与连接之间重新解析 DNS。 */
-export const publicRequest: HttpRequest = async (input) => {
+async function publicFetch<T>(input: HttpInput, read: (response: FetchResponse) => Promise<T>) {
   let url = publicUrl(input.url)
   try {
     for (let hop = 0; ; hop++) {
@@ -53,20 +80,7 @@ export const publicRequest: HttpRequest = async (input) => {
           url = next
           continue
         }
-        const reader = response.body?.getReader()
-        const parts: Uint8Array[] = []; let size = 0
-        if (reader) {
-          try {
-            while (true) {
-              const { value, done } = await reader.read()
-              if (done) break
-              size += value.length
-              if (size > 2 * 1024 * 1024) throw new WebError('响应超过 2 MiB，已停止读取')
-              parts.push(value)
-            }
-          } finally { await reader.cancel(); reader.releaseLock() }
-        }
-        return { status: response.status, text: new TextDecoder().decode(Buffer.concat(parts)), url: url.href, contentType: response.headers.get('content-type') ?? '' }
+        return { status: response.status, url: url.href, contentType: response.headers.get('content-type') ?? '', value: await read(response) }
       } finally { await dispatcher.close() }
     }
   } catch (error) {
@@ -74,6 +88,17 @@ export const publicRequest: HttpRequest = async (input) => {
     if (error instanceof WebError) throw error
     throw new WebError('网络请求失败，请检查网络与网址')
   }
+}
+
+export const publicRequest: HttpRequest = async (input) => {
+  const { value, ...rest } = await publicFetch(input, readText)
+  return { ...rest, text: value }
+}
+
+/** 与网页读取共用地址与跳转限制，按字节读取并由调用方限制大小。 */
+export const publicDownload: HttpDownload = async ({ url, signal, maxBytes, onProgress }) => {
+  const { value, ...rest } = await publicFetch({ url, signal, redirects: true }, (response) => readBytes(response, maxBytes, onProgress))
+  return { ...rest, bytes: value }
 }
 
 export function requireSuccess(status: number): void {
