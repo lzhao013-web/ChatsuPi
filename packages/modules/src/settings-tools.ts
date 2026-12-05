@@ -9,7 +9,7 @@ const edit = z.strictObject({ path: path.min(1), op: z.enum(['set', 'remove', 'a
   url: z.string().max(8192).optional().describe('image 操作的图片公开地址。给出时由应用下载并导入本机；省略时由用户在对话里选图。') })
 export type SettingsEdit = z.infer<typeof edit>
 const address = { target: z.string().trim().min(1).max(120).optional().describe('非全局对象的准确名称或 ID。') }
-const readArgs = z.strictObject({ scope: z.enum([...scopes.options, 'catalog']), ...address, path, mode: z.enum(['list', 'value', 'schema']), offset: z.number().int().nonnegative().optional().describe('大型结果中 JSON 文本的起点，按返回的 next 继续。') })
+const readArgs = z.strictObject({ scope: z.enum([...scopes.options, 'catalog']), ...address, path, mode: z.enum(['list', 'value', 'schema']) })
 const writeArgs = z.strictObject({ scope: scopes, ...address, edits: z.array(edit).min(1), replacementModelId: z.string().min(1).optional().describe('删除会话正在使用的模型时，指定替代模型配置 ID，或本提议中的 $new:别名。') })
 export const sessionSettingActions = ['session.rename', 'session.members', 'session.speaker', 'module.include', 'module.state', 'module.select-resources', 'variable.save', 'custom-macros.save', 'entry.save', 'entry.move', 'entry.state', 'entry.reset', 'custom.create', 'custom.save', 'custom.delete', 'memory.read-only', 'tool.state', 'tool.group'] as const
 const localPageArgs = z.strictObject({ page: z.enum(['models', 'search-credentials', 'image-presets', 'speech-service', 'local-data']) })
@@ -55,9 +55,8 @@ export function settingsTools(access: SettingsAccess): ToolContribution[] {
   }, resolveTargets: raw => { const a = readArgs.parse(raw); return targets(a.scope, a) }, tool: {
     name: 'inspect_app_settings', label: '查看指定的配置字段', description: '按需查询配置。list 列字段或数组成员 ID，value 仅读取指定路径，schema 列可编辑字段或解释一个顶层字段。catalog 下有 entity、session、scene、preset 和 modules（模块定义、默认配置及表单）。session 可查 context、tools、roster 和 actions。先查目录与结构，不猜字段或 ID，不读取消息和凭据。', parameters: z.toJSONSchema(readArgs),
     execute: async (_call, raw) => {
-      const a = readArgs.parse(raw), result = JSON.stringify(await access.read(a)), offset = a.offset ?? 0, end = offset + 16000
-      const text = result.length <= 16000 && offset === 0 ? result : JSON.stringify({ offset, next: end < result.length ? end : null, total: result.length, jsonText: result.slice(offset, end) })
-      return { content: [{ type: 'text', text }], details: undefined }
+      const value = await access.read(readArgs.parse(raw))
+      return { content: [{ type: 'text', text: JSON.stringify(value) ?? 'null' }], details: undefined }
     },
   } }, { toolId: 'edit-settings', scope: async raw => { const a = writeArgs.parse(raw), url = a.edits.find(e => e.op === 'image')?.url; return `${scopeNames[a.scope]}设置，仅应用预览中的修改${url ? `；从 ${publicUrl(url).origin} 下载图片到本机` : ''}` },
     resolveTargets: raw => { const a = writeArgs.parse(raw); return targets(a.scope, a) }, tool: {
