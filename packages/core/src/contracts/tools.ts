@@ -1,4 +1,5 @@
 import type { Message, ToolCall } from '@earendil-works/pi-ai'
+import type { StatusPanel, StatusValues } from './status-panel'
 
 export type SearchProvider = 'tavily' | 'exa'
 export interface ToolInfo {
@@ -15,7 +16,7 @@ export function toolPreferenceKey({ moduleId, instanceId, toolId }: Pick<ToolInf
   return JSON.stringify([moduleId, instanceId, toolId])
 }
 export interface ToolImageInput { label: string; shape: 'avatar' | 'portrait' | 'background'; url?: string }
-export type ToolChangePreview = { kind: 'create' | 'edit'; path: string; text: string } | { kind: 'configuration'; title: string; text: string; image?: ToolImageInput & { id: string } }
+export type ToolChangePreview = { kind: 'create' | 'edit'; path: string; text: string } | { kind: 'configuration'; title: string; text: string; image?: ToolImageInput & { id: string }; statusPanel?: { design: StatusPanel; values: StatusValues; name: string } }
 export interface ToolCallRecord {
   runId: string; step: number | null; callId: string; tool: ToolInfo | null; name: string; args: unknown; scope: string
   status: 'awaiting' | 'executing' | 'succeeded' | 'failed' | 'denied' | 'cancelled' | 'unknown'

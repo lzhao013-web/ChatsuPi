@@ -1,6 +1,6 @@
-import { useEffect, useId, useState, type CSSProperties } from 'react'
-import { matchesStatus, type StatusField, type StatusNode, type StatusPanel, type StatusStyle, type StatusValue, type StatusValues } from '@chatsupi/core/status-panel'
-import { StatusStyleFrame } from './StatusStyleFrame'
+import { useCallback, useEffect, useId, useState, type CSSProperties, type ReactNode } from 'react'
+import { matchesStatus, statusNumberMax, type StatusField, type StatusNode, type StatusPanel, type StatusStyle, type StatusValue, type StatusValues } from '@chatsupi/core/status-panel'
+import { StatusStyleFrame, type StatusChrome } from './StatusStyleFrame'
 import './status-panel.css'
 
 const tones: Record<string, string> = {
@@ -41,7 +41,15 @@ function StatusFold({ label, open, children }: { label: string; open: boolean; c
   </>
 }
 
-export function StatusPanelContent({ design, values, name }: { design: StatusPanel; values: StatusValues; name: string }) {
+export function StatusPanelContent({ design, values, name, historical = false, controls }: {
+  design: StatusPanel; values: StatusValues; name: string; historical?: boolean
+  controls?: { actions?: ReactNode; details?: ReactNode }
+}) {
+  const [chrome, setChrome] = useState<StatusChrome | null>(null)
+  const receiveChrome = useCallback((colors: StatusChrome | null) => setChrome(current =>
+    current?.background === colors?.background && current?.ink === colors?.ink && current?.border === colors?.border ? current : colors), [])
+  const joined = !!controls && !!design.actions?.length
+  const colors = joined && design.css && chrome
   const fieldMap = new Map(design.fields.map((field) => [field.id, field]))
   const render = (node: StatusNode, key: number) => {
     if (node.when && !matchesStatus(values, node.when)) return null
@@ -59,16 +67,19 @@ export function StatusPanelContent({ design, values, name }: { design: StatusPan
       return <div key={key} {...props} data-narrow={node.narrow ?? 'stack'}>{children}</div>
     }
     if ('field' in node) {
+      if (historical && (!Object.hasOwn(values, node.field))) return null
       const field = fieldMap.get(node.field)!
       const value = values[node.field] ?? field.initial
       const title = node.label ?? field.label
       const formatted = Array.isArray(value) ? value.join('、') : String(value)
       if (node.kind === 'meter' && field.kind === 'number') {
         const numeric = value as number
-        const percent = (numeric - field.min) / (field.max - field.min) * 100
+        const max = statusNumberMax(field, values)
+        const indicator = Math.max(field.min, Math.min(max, numeric))
+        const percent = (indicator - field.min) / (max - field.min) * 100
         return <div key={key} {...props} data-field={field.id}>
           {(title || node.showValue !== false) && <div className="status-meter-caption"><span>{title}</span>{node.showValue !== false && <span>{formatted}{node.suffix}</span>}</div>}
-          <div className="status-meter-track" role="meter" aria-label={title || field.label} aria-valuemin={field.min} aria-valuemax={field.max} aria-valuenow={numeric}>
+          <div className="status-meter-track" role="meter" aria-label={title || field.label} aria-valuemin={field.min} aria-valuemax={max} aria-valuenow={indicator} aria-valuetext={indicator !== numeric ? `${numeric}，不在当前范围内` : undefined}>
             <div className="status-meter-fill" style={{ width: `${percent}%` }} />
           </div>
         </div>
@@ -81,8 +92,14 @@ export function StatusPanelContent({ design, values, name }: { design: StatusPan
     if (node.kind === 'divider') return <div key={key} {...props} data-mark={node.mark ?? 'line'} aria-hidden="true" />
     return null
   }
-  const content = <section className="status-panel-content" aria-label={name} data-testid="status-panel">{render(design.layout, 0)}</section>
-  return design.css ? <StatusStyleFrame title={name} css={design.css}>{content}</StatusStyleFrame> : content
+  const content = <section className="status-panel-content" aria-label={name} data-testid="status-panel" data-joined={joined || undefined}>{render(design.layout, 0)}</section>
+  const surface = controls ? <div className="status-current-content" data-kind="status-panel" data-interactive={joined || undefined}
+    style={colors ? { '--status-chrome-bg': colors.background, '--status-chrome-ink': colors.ink, '--status-chrome-line': colors.border } as CSSProperties : undefined}>
+    {controls.actions && <div className="status-operation-strip" data-kind="actions">{controls.actions}</div>}
+    {content}
+    {controls.details && <div className="status-current-controls" data-kind="controls">{controls.details}</div>}
+  </div> : content
+  return design.css ? <StatusStyleFrame title={name} css={design.css} onChrome={joined ? receiveChrome : undefined}>{surface}</StatusStyleFrame> : surface
 }
 
 export function StatusValueControl({ field, value, change, preview = false }: { field: StatusField; value: StatusValue; change: (next: StatusValue) => void; preview?: boolean }) {

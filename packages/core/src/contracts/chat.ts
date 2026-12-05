@@ -5,7 +5,7 @@ import { isCustomMacroName } from '../context/macros'
 import { characterProfileSchema } from './character'
 import { imageLibrarySchema, type ImageLibrary } from './illustration'
 import { memoryEntrySchema, memoryKey, type MemoryBookView } from './memory'
-import { statusChangesSchema, type StatusDesignRequest, type StatusDesignCharacter, type StatusPanel, type StatusPanelView, type StatusValues } from './status-panel'
+import { statusActionIdSchema, statusChangesSchema, type StatusActionEntry, type StatusActionRecord, type StatusDesignRequest, type StatusDesignCharacter, type StatusPanel, type StatusPanelView, type StatusValues } from './status-panel'
 import type { RegexRequest, RegexResult, RuntimeRegexRule } from './regex'
 import { entityAppearanceSchema, type EntityAppearance } from './appearance'
 import { presetContentSchema, presetIdSchema, type GlobalPreset, type ModuleDescriptor, type PresetImportPreview, type PresetImportOptions } from './presets'
@@ -76,6 +76,8 @@ export interface SessionContext {
   includedInstances: string[]; disabledTools: string[]
   readOnlyMemory?: string[]
   statusEdits?: Record<string, Record<string, StatusValues>>
+  statusActions?: Record<string, Record<string, StatusActionRecord[]>>
+  statusActionJournal?: Record<string, StatusActionEntry[]>
   variableOverrides: Record<string, Partial<Record<VariableName, string>>>
   macroVariables?: Record<string, string>
   customMacros?: Record<string, string>
@@ -278,6 +280,7 @@ export const chatCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('memory.delete'), ...sessionTarget, instanceId: id, revision: version, key: memoryKey }).strict(),
   z.object({ type: z.literal('memory.read-only'), ...sessionTarget, instanceId: id, readOnly: z.boolean() }).strict(),
   z.object({ type: z.literal('status.edit'), ...sessionTarget, instanceId: id, groupId: id, changes: statusChangesSchema }).strict(),
+  z.strictObject({ type: z.literal('status.action'), ...sessionTarget, instanceId: id, groupId: id, actionId: statusActionIdSchema, globalRevision: version, entityRevision: version }),
   z.strictObject({ type: z.literal('processing.recover'), ...sessionTarget, runId: id, action: z.enum(['retry', 'adopt']) }),
   z.object({ type: z.literal('status.retry'), ...sessionTarget, runId: id }).strict(),
   z.object({ type: z.literal('status.skip'), ...sessionTarget, runId: id }).strict(),

@@ -1,17 +1,20 @@
 import type Database from 'better-sqlite3'
-import type { StatusField, StatusTurnView, StatusValues } from '../contracts/status-panel'
+import type { StatusActionRecord, StatusField, StatusTurnView, StatusValues } from '../contracts/status-panel'
 
 export const statusTables = `CREATE TABLE status_turns (
   run_id TEXT PRIMARY KEY REFERENCES chat_runs(id) ON DELETE CASCADE,
   data_json TEXT NOT NULL
 );`
 
-export interface StatusTurn extends Omit<StatusTurnView, 'runId' | 'messageId' | 'retryable'> {
+export interface StatusTurn extends Omit<StatusTurnView, 'runId' | 'messageId' | 'retryable' | 'actions'> {
   instanceId: string
   groupId: string
   origin: StatusValues
   fields: StatusField[]
   protectedFields: string[]
+  inputActions?: StatusActionRecord[]
+  actionCursor?: number
+  settlementActions?: StatusActionRecord[]
   material: { user: string | null; reply: string } | null
 }
 

@@ -1,14 +1,19 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { RotateCcw, Smartphone, Sparkles } from 'lucide-react'
-import { statusPanelSchema, statusValidationMessage, statusValues, validStatusValue, type StatusDesignCharacter, type StatusPanel, type StatusValues } from '@chatsupi/core/status-panel'
+import { statusContextText, statusFieldEvolution, statusPanelSchema, statusValidationMessage, statusValues, validStatusValue, type StatusActionRecord, type StatusDesignCharacter, type StatusPanel, type StatusValues } from '@chatsupi/core/status-panel'
 import type { GlobalConfiguration } from '@chatsupi/core/configuration'
 import { Button } from '../components/ui/button'
 import { ModelOptions } from './ModelOptions'
+import { StatusActionHistory, StatusActionList } from './StatusActions'
 import { StatusPanelContent, StatusValueControl, statusControlValue } from './StatusPanel'
+import travelSample from '../../../../../../examples/status-panels/旅行角色卡.json'
+import editingSample from '../../../../../../examples/status-panels/审稿工作台.json'
 
-export function StatusPanelField({ name, setName, design, change, lockedFields, global, setBusy }: {
+const examples = [{ name: '旅行角色卡', design: travelSample }, { name: '审稿工作台', design: editingSample }]
+
+export function StatusPanelField({ name, setName, design, change, lockedFields, lockedBehavior, global, setBusy }: {
   name: string; setName: (value: string) => void
-  design: StatusPanel | null; change: (config: StatusPanel) => void; lockedFields: boolean
+  design: StatusPanel | null; change: (config: StatusPanel) => void; lockedFields: boolean; lockedBehavior: boolean
   global: GlobalConfiguration; setBusy: (value: boolean) => void
 }) {
   const [prompt, setPrompt] = useState('')
@@ -23,6 +28,9 @@ export function StatusPanelField({ name, setName, design, change, lockedFields, 
   const [sample, setSample] = useState('initial')
   const [overrides, setOverrides] = useState<StatusValues>({})
   const [editFields, setEditFields] = useState(false)
+  const [editBehavior, setEditBehavior] = useState(false)
+  const [trial, setTrial] = useState<StatusActionRecord[]>([])
+  const resetTrial = () => { setTrial([]); setOverrides({}) }
   const [source, setSource] = useState<string | null>(null)
   const [previous, setPrevious] = useState<StatusPanel | null>(null)
   const [jobId, setJobId] = useState<string | null>(null)
@@ -64,10 +72,11 @@ export function StatusPanelField({ name, setName, design, change, lockedFields, 
     try {
       const options = { prompt, modelProfileId: model.id, structured: compatible && structured, ...(character ? { character: character.target } : {}) }
       const next = await window.chatsupiChat.designStatusPanel(job, fresh ? { ...options, mode: 'create' }
-        : { ...options, current: design!, mode: editFields && !lockedFields ? 'all' : 'layout' })
+        : { ...options, current: design!, mode: editFields && !lockedBehavior ? (lockedFields ? 'evolve' : 'all') : editBehavior && !lockedBehavior ? 'behavior' : 'layout' })
       if (applyDraft.current) {
         setPrevious(design)
         applyDraft.current(next)
+        resetTrial()
         setGenerated(true)
         setPrompt('')
         setSource(null)
@@ -83,30 +92,36 @@ export function StatusPanelField({ name, setName, design, change, lockedFields, 
     catch { setError('配置不是有效的 JSON。'); return }
     const result = statusPanelSchema.safeParse(raw)
     if (!result.success) { setError(statusValidationMessage(result.error)); return }
-    if (lockedFields && JSON.stringify(result.data.fields) !== JSON.stringify(design?.fields)) {
-      setError('不能在原组修改已保存的字段。请新建状态栏使用独立字段。'); return
+    if (lockedFields && design) {
+      const issue = lockedBehavior && JSON.stringify(result.data.fields) !== JSON.stringify(design.fields)
+        ? '另存样式只能修改外观，不能修改字段。' : statusFieldEvolution(design.fields, result.data.fields)
+      if (issue) { setError(issue); return }
+    }
+    if (lockedBehavior && (JSON.stringify(result.data.actions) !== JSON.stringify(design?.actions) || JSON.stringify(result.data.contextRules) !== JSON.stringify(design?.contextRules))) {
+      setError('另存样式只能修改外观，动作与对话联动由同组样式共用。'); return
     }
     setPrevious(design)
+    resetTrial()
     change(result.data)
     setSource(null)
   }
 
   return <div className="status-design" data-testid="status-panel-editor">
     <div className="settings-field-grid">
-      <label>状态栏名称<input maxLength={120} value={name} onChange={(event) => setName(event.target.value)} /></label>
+      <label>状态面板名称<input maxLength={120} value={name} onChange={(event) => setName(event.target.value)} /></label>
       <label>设计模型<select value={modelId} disabled={working} onChange={(event) => setModelId(event.target.value)}>
         <option value="">跟随全局默认模型</option><ModelOptions config={global} />
       </select></label>
     </div>
-    {lockedFields && <p className="hint">编辑或另存样式不会改动同组字段及会话值。要换字段，请新建状态栏。</p>}
+    {lockedFields && <p className="hint">{lockedBehavior ? '另存样式只修改外观。' : '动作和对话联动对同组所有样式生效。'}可追加字段和扩展范围，不会改写已有会话值。</p>}
     <div className="status-design-prompt">
-      <label>{generated ? '下一步想怎么改？' : '用 AI 设计面板'}<textarea value={prompt} maxLength={4000} rows={3} placeholder={design ? '描述想修改的地方' : '例如：用进度条显示体力，在旁边列出心情和当前地点。'} disabled={working}
+      <label>{generated ? '下一步想怎么改？' : '用 AI 设计面板'}<textarea value={prompt} maxLength={4000} rows={3} placeholder={design ? '描述想修改的地方' : '例如：显示体力和补给。短休消耗 1 份补给并恢复 2 点体力，补给不足时说明原因。'} disabled={working}
         onChange={(event) => setPrompt(event.target.value)} /></label>
       <div className="status-design-actions">
         {(!design && !lockedFields) && <Button type="button" disabled={working || !prompt.trim() || !model} onClick={() => void generate(true)}><Sparkles size={14} />从空白生成</Button>}
         {design && <Button type="button" disabled={working || !prompt.trim() || !model}
           onClick={() => void generate(false)}>{generated ? '继续修改当前草稿' : '基于当前面板修改'}</Button>}
-        {previous && <Button type="button" variant="secondary" disabled={working} onClick={() => { change(previous); setPrevious(design); setSource(null); setError('') }}><RotateCcw size={14} />切换前后草稿</Button>}
+        {previous && <Button type="button" variant="secondary" disabled={working} onClick={() => { change(previous); setPrevious(design); setSource(null); setError(''); resetTrial() }}><RotateCcw size={14} />切换前后草稿</Button>}
       </div>
       {jobId && <div className="status-design-actions">
         <p className="hint" role="status">正在生成设计。若校验失败，模型会尝试自行修正。</p>
@@ -114,7 +129,8 @@ export function StatusPanelField({ name, setName, design, change, lockedFields, 
           .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : '未能停止设计'))}>停止设计</Button>
       </div>}
       {generated && !working && <p className="hint" role="status">已更新预览草稿，保存后生效。</p>}
-      {design && !lockedFields && <label className="check-label"><input type="checkbox" checked={editFields} disabled={working} onChange={(event) => setEditFields(event.target.checked)} />继续修改时允许调整字段</label>}
+      {design && !lockedBehavior && <label className="check-label"><input type="checkbox" checked={editFields} disabled={working} onChange={(event) => setEditFields(event.target.checked)} />{lockedFields ? '继续修改时允许兼容扩展字段' : '继续修改时允许调整字段'}</label>}
+      {design && !lockedBehavior && !editFields && <label className="check-label"><input type="checkbox" checked={editBehavior} disabled={working} onChange={(event) => setEditBehavior(event.target.checked)} />继续修改时允许调整动作和对话联动</label>}
     </div>
     <details className="settings-disclosure">
       <summary>生成选项{character && <span className="status-character-note">将发送角色设定：{characterLabel(character)}</span>}</summary>
@@ -129,12 +145,17 @@ export function StatusPanelField({ name, setName, design, change, lockedFields, 
       </div>
     </details>
     {characterError && <p className="error-box" role="alert">{characterError}</p>}
+    {!design && <div className="status-design-actions" role="group" aria-label="试用示例">
+      {examples.map((example) => <Button key={example.name} type="button" variant="secondary" disabled={working} onClick={() => {
+        change(statusPanelSchema.parse(example.design)); setName(example.name); setSource(null); resetTrial(); setError('')
+      }}>试用{example.name}</Button>)}
+    </div>}
     {design && <div className="status-design-preview">
       <div className="status-preview-frame">
         <div className="status-preview-bar">
           <h3>样式预览</h3>
           <div className="status-preview-tools" role="group" aria-label="预览选项">
-            <label>样例<select value={sample} onChange={(event) => { setSample(event.target.value); setOverrides({}) }}>
+            <label>样例<select value={sample} onChange={(event) => { setSample(event.target.value); resetTrial() }}>
               <option value="initial">初始值</option><option value="low">最低数值</option><option value="high">最高数值</option><option value="alternate">其他场景选项</option>
             </select></label>
             <label>主题<select value={theme} onChange={(event) => setTheme(event.target.value)}><option value="app">跟随应用</option><option value="light">浅色</option><option value="dark">深色</option></select></label>
@@ -143,7 +164,16 @@ export function StatusPanelField({ name, setName, design, change, lockedFields, 
         </div>
         <div className={`status-preview-stage${theme === 'app' ? '' : ' palette-preview'}`} data-theme={theme}>
           <div className="status-preview-viewport" data-narrow={narrow}>
-            <StatusPanelContent design={design} values={values} name="面板预览" />
+            <StatusPanelContent design={design} values={values} name="面板预览" controls={design.actions?.length ? {
+              actions: <StatusActionList design={design} values={values} locked={working} perform={(action, changes) => {
+                setOverrides({ ...values, ...Object.fromEntries(changes.map(({ field, value }) => [field, value])) })
+                setTrial([...trial, { id: crypto.randomUUID(), label: action.label, event: action.event, changes }])
+              }} />,
+            } : undefined} />
+            {!!trial.length && <section className="status-action-log" aria-live="polite" aria-label="试用记录">
+              <div className="status-design-actions"><h4>试用记录</h4><button type="button" className="text-button" onClick={resetTrial}>重置试用</button></div>
+              <StatusActionHistory design={design} records={trial.slice(-5).reverse()} />
+            </section>}
           </div>
         </div>
       </div>
@@ -151,9 +181,13 @@ export function StatusPanelField({ name, setName, design, change, lockedFields, 
         <summary>调整预览数据</summary>
         <div className="status-control-grid">
           {design.fields.map((field) => <StatusValueControl key={field.id} field={field} value={overrides[field.id] ?? values[field.id]} preview
-            change={(value) => setOverrides((current) => ({ ...current, [field.id]: value }))} />)}
+            change={(value) => { setTrial([]); setOverrides((current) => ({ ...current, [field.id]: value })) }} />)}
         </div>
       </details>
+      {(!!design.actions?.length || !!design.contextRules?.length) && <details className="settings-disclosure">
+        <summary>查看试用状态如何进入对话</summary>
+        <pre className="status-character-source">{statusContextText(design, values, trial)}</pre>
+      </details>}
       {!lockedFields && <details className="settings-disclosure">
         <summary>设置模型可写字段</summary>
         <div className="status-design-options">
@@ -166,7 +200,7 @@ export function StatusPanelField({ name, setName, design, change, lockedFields, 
     <details className="settings-disclosure">
       <summary>手动编辑设计配置</summary>
       <div className="status-design-options">
-        <p className="hint">可编辑布局、CSS、字段和条件。应用到草稿后预览。已有字段的数据类型与范围保持不变。</p>
+        <p className="hint">可以编辑布局、CSS、字段、动作和对话联动。应用后可预览和试点。原组字段可以兼容扩展，删除或改变字段类型需另建字段组。</p>
         <label>设计 JSON<textarea className="status-config-source" value={source ?? (design ? JSON.stringify(design, null, 2) : '')} disabled={working} rows={12} onChange={(event) => setSource(event.target.value)} /></label>
         <Button type="button" disabled={source === null || working} variant="secondary" onClick={applySource}>应用到草稿</Button>
       </div>

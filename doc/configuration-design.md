@@ -6,7 +6,7 @@
 
 | 层级 | 类型与入口 | 内容 | 唯一存储 |
 | --- | --- | --- | --- |
-| 全局 | GlobalConfiguration，global.save | 全局连接、模型配置、多份用户人设、角色设定库、应用背景、世界书库、状态栏库、语音服务、聊天偏好、实验性模块显示偏好、默认选择、全局修订版本 | config/global/config.json |
+| 全局 | GlobalConfiguration，global.save | 全局连接、模型配置、多份用户人设、角色设定库、应用背景、世界书库、状态面板库、语音服务、聊天偏好、实验性模块显示偏好、默认选择、全局修订版本 | config/global/config.json |
 | 全局预设 | GlobalPreset、ModuleTemplate，preset.* | 创建实体时使用的模块组合，不参与运行时继承 | config/global/presets.json |
 | 模块目录 | ModuleDescriptor | 可信模块元数据与表单描述，不是用户配置副本 | 模块定义，启动时注册 |
 | 全局凭据 | connection.key、connection.chatgpt、search.key | 模型连接 Key、ChatGPT 登录凭据、Tavily/Exa Key | data/credentials/vault.sqlite，safeStorage 加密 |
@@ -14,13 +14,13 @@
 | 场景 | Scene，scene.* | 公共背景、默认成员和发言顺序 | scenes |
 | 会话 | SessionSettings，session.settings | modelProfileId、userPersonaId、workspaceDirectory、thinkingLevels、可选的 replyDisplayMode 与 speech | conversations.sqlite 的 sessions.settings_json |
 | 多人会话 | `session.members`、`session.settings`、`session.speaker` | 实际成员与顺序、下一位发言者、本场情况 | `sessions.members_json`、`sessions.entity_id`、`sessions.situation` |
-| 会话上下文 | SessionContext | 纳入集合、工具开关、世界书选择、贡献覆盖、名称覆盖、状态栏手动修正、注入与位置等 | 单聊使用 sessions.context_json，多人会话将公共消息引用保存在此处，成员私有覆盖保存在 member_contexts |
+| 会话上下文 | SessionContext | 纳入集合、工具开关、世界书选择、贡献覆盖、名称覆盖、状态面板手动修正与独立动作记录、注入与位置等 | 单聊使用 sessions.context_json，多人会话将公共消息引用保存在此处，成员私有覆盖保存在 member_contexts |
 | 会话消息 | ChatMessage | 可编辑消息与初始化来源 | sessions.messages_json |
 | 会话分叉 | `session.fork` | 独立的会话副本。分叉点消息 ID 用于识别再次分叉时已折叠的早期状态 | `sessions.context_json` 中的 `forkBaseMessageId` |
 | 角色语音 | SpeechReference、SpeechClip | 参考录音、按回复版本保存的音频及朗读台词 | speech_references、speech_clips |
 | 动态记忆 | 记忆本实例、会话或实体作用域 | 可编辑明文条目、整本修订号 | memory_books、memory_entries |
 | 发送前与应答后处理 | 按运行和回复版本保存实际步骤、材料、投递结果及未完成应答的补跑素材。实例指令和输出声明仍属实体配置 | processing_runs、request_snapshots |
-| 状态栏结算 | 状态面板实例与字段组 | 按回复版本保存的起始值、结果和结算终态 | status_turns |
+| 状态面板结算 | 状态面板实例与字段组 | 按回复版本保存的起始值、已读取的动作位置、本轮采用的面板动作、结果和结算终态 | status_turns |
 | 会话授权与工具历史 | ToolGrant、ToolGroup | 范围授权、调用组参与状态与位置 | tool_grants、tool_groups |
 | 运行 | RunRecord、RunStep、ToolCallRecord | 冻结输入、逐次请求、步骤正文与公开思考、接口用量、工具调用与终态 | chat_runs、request_snapshots、run_steps、tool_calls |
 
@@ -41,7 +41,7 @@
 “全局设置”使用分组导航：
 
 - **应用**：模型配置、聊天、运行预算、外观、本地数据、实验性。
-- **模块**：世界书库、角色设定库、语音合成、用户人设、网络工具、绘图预设、状态栏库。只有声明全局设置的模块才显示入口，不依赖当前实体是否装配该模块。
+- **模块**：世界书库、角色设定库、语音合成、用户人设、网络工具、绘图预设、状态面板库。只有声明全局设置的模块才显示入口，不依赖当前实体是否装配该模块。
 
 用户人设页管理人设库和新会话默认人设，左侧选择人设，右侧编辑称呼与背景。网络工具页独立保存 Tavily、Exa 凭据。搜索后端和能力开关仍属于实体的 Web 工具模块，关系说明仍属于实体的用户人设模块。会话继续选择模型、人设和工作目录。
 

@@ -1,0 +1,74 @@
+.status-current-content { min-width: 0; }
+:where(.status-current-content[data-interactive]) {
+  --status-card-bg: var(--status-chrome-bg, var(--surface));
+  --status-card-ink: var(--status-chrome-ink, var(--foreground));
+  --status-card-line: var(--status-chrome-line, var(--border));
+  --status-card-muted: color-mix(in srgb, var(--status-card-ink) 70%, var(--status-card-bg));
+  border: 1px solid var(--status-card-line);
+  border-radius: 12px;
+  overflow: clip;
+  background: var(--status-card-bg);
+  color: var(--status-card-ink);
+}
+:where(.status-current-content > .status-panel-content[data-joined] > [data-kind]) { padding: 12px; }
+:where(.status-operation-strip) {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  padding: 8px 12px;
+  border-block-end: 1px solid var(--status-card-line);
+  background: color-mix(in srgb, var(--status-card-bg) 97%, var(--status-card-ink));
+}
+:where(.status-operation-strip:has(.status-unavailable-actions[open])) { position: relative; }
+:where(.status-operation-strip .status-action-group) { display: flex; flex-wrap: wrap; align-items: center; gap: 7px 12px; }
+:where(.status-operation-strip .error-box) { margin-block-start: 8px; }
+:where(.status-action-list) { display: flex; flex-wrap: wrap; align-items: start; gap: 8px; }
+:where(.status-action-list > div) { display: grid; justify-items: start; gap: 4px; max-inline-size: 100%; }
+:where(.status-action-list :is(button, small)) { max-inline-size: 100%; white-space: normal; overflow-wrap: anywhere; }
+:where(.status-action-list[data-compact='true']) { gap: 6px; }
+:where(.status-action-button, .status-editor-buttons button) {
+  min-block-size: 34px;
+  padding: 4px 11px;
+  border: 1px solid var(--status-card-line, var(--border));
+  border-radius: 7px;
+  background: var(--status-card-bg, var(--surface));
+  color: var(--status-card-ink, var(--foreground));
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+}
+:where(.status-action-button[data-highlight='true'], .status-editor-buttons button:first-child) {
+  border-color: color-mix(in srgb, var(--status-card-line, var(--border)) 55%, var(--status-card-ink, var(--foreground)));
+  background: color-mix(in srgb, var(--status-card-bg, var(--surface)) 87%, var(--status-card-ink, var(--foreground)));
+  font-weight: 650;
+}
+:where(.status-action-button[aria-disabled='true'], .status-editor-buttons button:disabled) { opacity: .58; cursor: not-allowed; }
+:where(.status-action-button:not([aria-disabled='true']):hover, .status-editor-buttons button:not(:disabled):hover) { filter: brightness(.96); }
+:where(.status-action-button, .status-action-group, .status-editor-buttons button, .status-edit-trigger):focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+:where(.status-unavailable-actions) { margin-inline-start: auto; }
+:where(.status-unavailable-actions[open]) { flex: 1 1 100%; margin-inline-start: 0; }
+:where(.status-actions-empty, .status-unavailable-actions summary, .status-card-utilities) { color: var(--status-card-muted, var(--muted-foreground)); font-size: 12px; }
+:where(.status-unavailable-actions summary, .status-card-utilities summary) { cursor: pointer; }
+:where(.status-unavailable-actions summary span) { margin-inline-start: 6px; font-variant-numeric: tabular-nums; }
+:where(.status-unavailable-actions .status-action-list) { margin-block-start: 7px; }
+:where(.status-action-list .hint) { color: var(--status-card-muted, var(--muted-foreground)); font-size: 12px; }
+:where(.status-current-controls) { margin-block-start: 8px; }
+:where(.status-current-content[data-interactive] .status-current-controls) { margin: 0; padding: 0 14px 10px; }
+:where(.status-current-content[data-interactive] .status-current-controls:not(:has(.status-card-utilities, .status-control-grid))) { padding: 0; }
+:where(.status-card-utilities) { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 16px; }
+:where(.status-current-content[data-interactive] .status-card-utilities) { padding-block-start: 6px; border-block-start: 1px solid var(--status-card-line); }
+:where(.status-edit-trigger) { margin-inline-start: auto; font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+:where(.status-edit-trigger:hover:not(:disabled)) { color: var(--status-card-ink, var(--foreground)); text-decoration: underline; }
+:where(.status-edit-trigger:disabled) { opacity: .58; cursor: not-allowed; }
+:where(.status-card-utilities .status-action-log) { margin: 0; padding: 0; border: 0; min-width: 0; }
+.status-action-history { display: grid; gap: 6px; margin-block: 6px 0; padding: 0; list-style: none; font-size: 13px; overflow-wrap: anywhere; }
+.status-action-history li { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: baseline; }
+.status-action-history li span { color: var(--status-card-muted, var(--muted-foreground)); }
+:where(.status-control-grid) { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); gap: 8px 12px; align-items: end; margin-block: 8px; }
+:where(.status-current-controls .status-control-grid label) { display: grid; gap: 4px; min-width: 0; }
+:where(.status-current-controls .status-control-grid :is(input, select, textarea)) {
+  min-width: 0; box-sizing: border-box; padding: 6px 8px; font: inherit; color: inherit;
+  background: var(--status-card-bg, var(--surface)); border: 1px solid var(--status-card-line, var(--border)); border-radius: 6px;
+}
+:where(.status-editor-buttons) { display: flex; flex-wrap: wrap; gap: 8px; }
+:where(.status-current-content .error-box) { color: var(--destructive, var(--foreground)); }

@@ -1,34 +1,21 @@
 import { useId, useState } from 'react'
 import { ArrowRight, ChevronRight } from 'lucide-react'
 import type { ChatCommand, Session } from '@chatsupi/core/chat-contracts'
-import { validStatusValue, type StatusPanelView, type StatusTurnView, type StatusValues } from '@chatsupi/core/status-panel'
+import type { StatusPanelView, StatusTurnView, StatusValues } from '@chatsupi/core/status-panel'
 import { Button } from '../components/ui/button'
-import { StatusPanelContent, StatusValueControl, statusControlValue } from './StatusPanel'
+import { CurrentStatusContent, StatusActionHistory, StatusValueEditor, currentStatusId, type StatusPanelOperations } from './StatusActions'
+import { StatusPanelContent } from './StatusPanel'
 
-const format = (value: StatusValues[string]) => Array.isArray(value) ? value.join('、') || '—' : String(value) || '—'
+const format = (value: StatusValues[string] | undefined) => value === undefined ? '未记录' : Array.isArray(value) ? value.join('、') || '—' : String(value) || '—'
 
 export type StatusReplyView = { section: 'panel' | 'changes'; expanded: boolean }
 type StatusProps = { panel: StatusPanelView; session: Session; send: (command: ChatCommand) => void }
 
-function StatusValueEditor({ panel, session, send }: StatusProps) {
-  const [draft, setDraft] = useState<StatusValues | null>(null)
-  const { values, design: { fields } } = panel
-  if (!draft) return <button type="button" className="text-button" onClick={() => setDraft(values)}>编辑当前状态</button>
-  const changes = fields.flatMap((field) => {
-    const next = statusControlValue(field, draft[field.id] ?? values[field.id])
-    return JSON.stringify(next) === JSON.stringify(values[field.id]) ? [] : [{ field: field.id, value: next }]
-  })
-  const invalid = changes.some(({ field, value }) => !validStatusValue(fields.find(({ id }) => id === field)!, value))
-  return <>
-    <div className="status-control-grid">
-      {fields.map((field) => <StatusValueControl key={field.id} field={field} value={draft[field.id] ?? values[field.id]} change={(value) => setDraft({ ...draft, [field.id]: value })} />)}
-    </div>
-    {invalid && <p className="error-box" role="alert">请检查数值范围、列表项数或文字长度。</p>}
-    <div className="status-current-actions">
-      <Button type="button" disabled={invalid || !changes.length} onClick={() => { send({ type: 'status.edit', sessionId: session.id, version: session.version, instanceId: panel.instanceId, groupId: panel.groupId, changes }); setDraft(null) }}>保存状态</Button>
-      <Button type="button" variant="secondary" onClick={() => setDraft(null)}>取消</Button>
-    </div>
-  </>
+function StatusEditToggle({ panel, session, send }: StatusProps) {
+  const [open, setOpen] = useState(false)
+  if (!open) return <button type="button" className="text-button" onClick={() => setOpen(true)}>编辑当前状态</button>
+  return <StatusValueEditor panel={panel} close={() => setOpen(false)} save={(changes) => send({ type: 'status.edit', sessionId: session.id,
+    version: session.version, instanceId: panel.instanceId, groupId: panel.groupId, changes })} />
 }
 
 export function InitialStatus({ panel, session, send, locked }: StatusProps & { locked: boolean }) {
@@ -38,12 +25,12 @@ export function InitialStatus({ panel, session, send, locked }: StatusProps & { 
   }}>
     <summary>初始状态 · {panel.name}</summary>
     {open && <><StatusPanelContent design={panel.design} values={panel.values} name={panel.name} />
-      {!locked && <StatusValueEditor {...{ panel, session, send }} />}</>}
+      {!locked && <StatusEditToggle {...{ panel, session, send }} />}</>}
   </details>
 }
 
 export function StatusReply({ panel, turn, session, send, locked, currentView }: StatusProps & {
-  turn: StatusTurnView; locked: boolean; currentView?: { view: StatusReplyView; change: (view: StatusReplyView) => void }
+  turn: StatusTurnView; locked: boolean; currentView?: { view: StatusReplyView; change: (view: StatusReplyView) => void; operations: StatusPanelOperations }
 }) {
   const id = useId()
   const [historyView, setHistoryView] = useState<StatusReplyView>({ section: 'panel', expanded: false })
@@ -58,17 +45,18 @@ export function StatusReply({ panel, turn, session, send, locked, currentView }:
   const target = { sessionId: session.id, version: session.version }
   const actionable = current && !locked && turn.state !== 'pending'
   const sections: { key: StatusReplyView['section']; label: string }[] = [
-    { key: 'panel', label: `状态栏 · ${panel.name}` }, { key: 'changes', label: `状态变化${turn.state === 'applied' || diff.length ? ` · ${diff.length} 项` : ''}` },
+    { key: 'panel', label: `状态面板 · ${panel.name}` }, { key: 'changes', label: `状态变化${turn.state === 'applied' || diff.length ? ` · ${diff.length} 项` : ''}` },
   ]
   const section = view.section
-  const arrowLabel = view.expanded ? '收起状态栏与变化' : '展开状态栏与变化'
-  return <div className="status-reply-panel reading-disclosure">
+  const arrowLabel = view.expanded ? '收起状态面板与变化' : '展开状态面板与变化'
+  return <div className="status-reply-panel reading-disclosure" id={current ? currentStatusId(panel.instanceId) : undefined}
+    tabIndex={current ? -1 : undefined} role={current ? 'region' : undefined} aria-label={current ? `当前状态面板 · ${panel.name}` : undefined}>
     <div className="status-reply-switch">
       <button type="button" className="status-reply-arrow" aria-label={arrowLabel} title={arrowLabel} aria-expanded={view.expanded}
         aria-controls={`${id}-${section}`} onClick={() => changeView({ ...view, expanded: !view.expanded })}>
         <ChevronRight size={12} className={view.expanded ? 'is-expanded' : undefined} aria-hidden="true" />
       </button>
-      <div className="status-reply-tabs" role="tablist" aria-label="状态栏与变化" onKeyDown={(event) => {
+      <div className="status-reply-tabs" role="tablist" aria-label="状态面板与变化" onKeyDown={(event) => {
         if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
         const next = event.key === 'Home' ? 'panel' : event.key === 'End' ? 'changes' : section === 'panel' ? 'changes' : 'panel'
         event.preventDefault()
@@ -90,14 +78,18 @@ export function StatusReply({ panel, turn, session, send, locked, currentView }:
     </>}
     {turn.state === 'skipped' && <p className="hint status-current-notice">已跳过本轮结算</p>}
     <div id={`${id}-changes`} role="tabpanel" aria-labelledby={`${id}-changes-tab`} tabIndex={0} hidden={!view.expanded || section !== 'changes'} className="thinking-text">
+      {!!turn.actions?.length && <section className="status-action-log" aria-label="面板动作记录">
+        <h4>面板动作记录</h4>
+        <StatusActionHistory design={panel.design} records={turn.actions} />
+      </section>}
       {diff.length ? <dl className="status-change-list">{diff.map(({ id, label, before, after }) => <div key={id}>
         <dt>{label}</dt>{' '}
         <dd>{format(before)} <ArrowRight size={12} aria-hidden="true" /><span className="sr-only">改为</span> {format(after)}</dd>
       </div>)}</dl> : <p>{turn.state === 'applied' ? '本轮没有状态变化。' : '本轮没有已应用的状态变化。'}</p>}
     </div>
     <div id={`${id}-panel`} role="tabpanel" aria-labelledby={`${id}-panel-tab`} className="status-reply-body" hidden={!view.expanded || section !== 'panel'}>
-      {(!panel.design.css || (view.expanded && section === 'panel')) && <StatusPanelContent design={panel.design} values={values} name={panel.name} />}
-      {actionable && turn.state !== 'failed' && <StatusValueEditor {...{ panel, session, send }} />}
+      {currentView ? <CurrentStatusContent key={`${panel.instanceId}:${panel.groupId}`} panel={panel} operations={currentView.operations} locked={locked} /> :
+        (!panel.design.css || (view.expanded && section === 'panel')) && <StatusPanelContent design={panel.design} values={values} name={panel.name} historical />}
     </div>
   </div>
 }

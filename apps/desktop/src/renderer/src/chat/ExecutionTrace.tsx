@@ -1,5 +1,6 @@
 import { LocalImagePicker } from './LocalImagePicker'
 import { AssetImage } from './Appearance'
+import { StatusAssemblyTrial } from './StatusActions'
 import { ProcessingTrace } from './ProcessingTrace'
 import { Fragment, useId, useState, type ReactNode } from 'react'
 import { ChevronRight, ShieldAlert } from 'lucide-react'
@@ -53,8 +54,8 @@ function downloadLabel({ loaded, total }: { loaded: number; total: number | null
   if (!loaded) return '正在连接…'
   return total ? `已下载 ${Math.min(100, Math.round(loaded / total * 100))}%（${megabytes(loaded)} / ${megabytes(total)}）` : `已下载 ${megabytes(loaded)}`
 }
-function ChangePreview({ preview }: { preview: NonNullable<ToolCallRecord['changePreview']> }) {
-  if (preview.kind === 'configuration') return <figure className="file-change-preview"><figcaption>{preview.title}</figcaption><pre tabIndex={0}>{preview.text}</pre>{preview.image && <AssetImage id={preview.image.id} alt={`${preview.image.label}预览`} className="file-change-image" />}</figure>
+function ChangePreview({ preview, trial = false }: { preview: NonNullable<ToolCallRecord['changePreview']>; trial?: boolean }) {
+  if (preview.kind === 'configuration') return <figure className="file-change-preview"><figcaption>{preview.title}</figcaption><pre tabIndex={0}>{preview.text}</pre>{preview.image && <AssetImage id={preview.image.id} alt={`${preview.image.label}预览`} className="file-change-image" />}{trial && preview.statusPanel && <StatusAssemblyTrial {...preview.statusPanel} />}</figure>
   const title = preview.kind === 'create' ? '新文件内容' : '修改差异'
   return <figure className="file-change-preview"><figcaption>{title}</figcaption>
     {preview.kind === 'create' && !preview.text ? <p className="hint">空文件 · 0 字节</p> :
@@ -127,7 +128,7 @@ export function ToolCard({ call, state, send, busy, standalone = false }: TraceV
               {summary && <p>调用目标：<code>{summary}</code></p>}
               <p>访问范围：<code>{call.scope}</code></p></>}
           </div>}
-          {preview && <ChangePreview preview={preview} />}
+          {preview && <ChangePreview preview={preview} trial />}
           {runGrant ? <p className="hint">{runGrant.notice}</p> : sessionGrant ? <p className="hint">{sessionGrant.notice}</p> : !preview && <>
             <p className="hint">只批准此工具请求。停止不能撤销已发生的读取、传输或费用。</p>
             <label className="check-label tool-approval-remember"><input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} />记住本会话相同工具、配置与范围的授权</label>

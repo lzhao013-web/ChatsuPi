@@ -9,6 +9,8 @@ import { fileTools } from './file-tools'
 import { memory } from './memory'
 import { publicUrl } from './web-tools/http'
 import { settingsTools, type SettingsAccess } from './settings-tools'
+import { statusAssemblySchema, statusAssemblyTargetSchema, statusValidationMessage, type StatusAssembly, type StatusAssemblyTarget } from '@chatsupi/core/status-panel'
+import { statusPanel } from './status-panel'
 
 const kinds = z.enum(['entity', 'session', 'preset'])
 type Kind = z.infer<typeof kinds>
@@ -16,6 +18,8 @@ const labels = { entity: '实体', session: '会话', preset: '预设' }
 interface Target { id: string; label: string; version: number; revision: number; modules: { name: string; included: boolean; enabled: boolean }[] }
 export interface ConfigurationActions {
   settings: SettingsAccess
+  readStatusPanel: (args: StatusAssemblyTarget, moduleId: string) => unknown
+  proposeStatusPanel: (args: StatusAssembly, module: ModuleTemplate) => PreparedToolChange
   resources: (kind: Kind, query: string) => { id: string; label: string; hint?: string }[]
   preset: (id: string) => { id: string; revision: number; name: string; modules: string[] }
   entity: (id: string) => Entity
@@ -145,7 +149,33 @@ export function configurationTools(actions: ConfigurationActions): ModuleDefinit
           prepareChange: async raw => { const a = saveArgs.parse(raw), e = actions.entity(a.target)
             return change(`将「${e.name}」另存为预设「${a.name}」`, `复制模块：${e.instances.map(i => i.name).join('、') || '无'}。不复制会话消息、覆盖或授权。`, () => output(`已另存为预设「${a.name}」。`, { presetId: actions.savePreset(e, a.name) })) },
         } }]
-      return [...tools, ...settingsTools(actions.settings)]
+      return [...tools, ...settingsTools(actions.settings), {
+        toolId: 'inspect-status-panel', scope: async () => '读取目标的面板定义、实体基准值和修订号，不读聊天或会话当前值',
+        resolveTargets: raw => { const args = statusAssemblyTargetSchema.parse(raw); return targets(args.kind, args) },
+        tool: {
+          name: 'inspect_status_panel', label: '读取状态面板配置', description: '读取指定实体或单聊使用的状态面板配置、实体基准值和 basedOn 修订号。修改现有面板前先调用。没有面板时 design 为 null。',
+          parameters: parameters(statusAssemblyTargetSchema),
+          execute: async (_call, raw) => output(JSON.stringify(actions.readStatusPanel(statusAssemblyTargetSchema.parse(raw), statusPanel.moduleId))),
+        },
+      }, {
+        toolId: 'assemble-status-panel', scope: async () => '只提议状态面板装配，不操作当前属性。核对实体、已有会话和共享字段组的影响。',
+        resolveTargets: raw => {
+          const parsed = statusAssemblySchema.safeParse(raw)
+          if (!parsed.success) throw new ToolError(statusValidationMessage(parsed.error))
+          return targets(parsed.data.kind, parsed.data)
+        },
+        tool: {
+          name: 'assemble_status_panel', label: '试用并装配状态面板',
+          description: '用一份可点按的草稿创建或兼容扩展交互面板，批准后统一保存。传完整 design（fields、layout，及已有或所需的 actions、contextRules、css）。CSS 可通过 [data-kind=actions] 和 [data-action=动作ID] 美化操作区，不写脚本。修改已有面板必须先 inspect_status_panel，再传 basedOn、保留既有字段 ID 和类型。kind=entity 仅修改实体默认装配，kind=session 还会纳入明确指定的单聊。',
+          parameters: parameters(statusAssemblySchema),
+          prepareChange: async raw => {
+            const parsed = statusAssemblySchema.safeParse(raw)
+            if (!parsed.success) throw new ToolError(statusValidationMessage(parsed.error))
+            if (parsed.data.kind === 'session' && parsed.data.target === sessionId) throw new ToolError('不能在生成中修改当前会话。')
+            return actions.proposeStatusPanel(parsed.data, moduleTemplate(statusPanel, statusPanel.name, statusPanel.defaultConfig))
+          },
+        },
+      }]
     },
   }
 }

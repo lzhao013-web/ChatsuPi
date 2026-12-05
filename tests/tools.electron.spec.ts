@@ -455,6 +455,113 @@ test('通用设置：编辑实体实例、预设副本、场景与会话，按�
   expect(local.presets.find(p => p.id === preset.id)).toMatchObject({ description: '独立的模板描述' }); expect(local.presets.find(p => p.id === preset.id)!.modules[0].enabled).toBe(false)
 })
 
+test('配置向导：可审批装配交互审稿面板，配置与会话动作互不覆盖', async () => {
+  const { entity, id } = await setup(), guide = await command({ type: 'guide.open' })
+  if (guide.kind !== 'session') throw new Error('未打开向导')
+  const { layout, ...behavior } = JSON.parse(await readFile(resolve('examples/status-panels/审稿工作台.json'), 'utf8'))
+  await proposeSetting(guide.id, { scope: 'global', path: ['statusPanels'], mode: 'schema' }, 'inspect_app_settings')
+  expect((await decideSetting(guide.id, true)).toolCalls.at(-1)?.result).toContain('contextRules')
+  await proposeSetting(guide.id, { scope: 'global', edits: [{ op: 'append', path: ['statusPanels'], valueJson: JSON.stringify({
+    id: '$new:审稿字段组', ...behavior, styles: [{ id: '$new:审稿样式', name: '审稿工作台', layout }],
+  }) }] })
+  const style = (await decideSetting(guide.id, true)).global.statusPanels![0].styles[0]
+  const module = (await load()).modules.find(({ moduleId }) => moduleId === 'status-panel')!
+  await proposeSetting(guide.id, { scope: 'entity', target: entity.id, edits: [{ op: 'append', path: ['instances'], valueJson: JSON.stringify({
+    instanceId: '$new:审稿模块', moduleId: module.moduleId, configVersion: module.configVersion, name: module.name, enabled: true,
+    config: { styleId: style.id, initialValues: { draft: 3 } },
+  }) }] })
+  await decideSetting(guide.id, true)
+  const instanceId = (await load(id)).currentEntity!.instances.find(({ moduleId }) => moduleId === 'status-panel')!.instanceId
+  expect((await load(id)).statusPanel).toBeNull()
+  await proposeSetting(guide.id, { target: id, action: 'module.include', fieldsJson: JSON.stringify({ instanceId }) }, 'adjust_session_option')
+  await decideSetting(guide.id, true)
+  const before = (await load(id)).statusPanel!
+  expect(before.values).toMatchObject({ draft: 3, stage: '讨论结构' })
+  await page.reload(); await openSession(page, '工具验收会话')
+  const panel = page.getByRole('region', { name: '初始状态面板', exact: true })
+  await panel.getByRole('button', { name: '开始逐段润色', exact: true }).click()
+  await panel.getByText('最近动作 · 开始逐段润色', { exact: true }).click()
+  await expect(panel.getByText('审稿阶段：讨论结构 → 逐段润色', { exact: false })).toBeVisible()
+  const preview = await page.evaluate(async (id) => {
+    const { session } = await window.chatsupiChat.load(id)
+    return window.chatsupiChat.previewInput({ type: 'generate', sessionId: id, version: session!.version })
+  }, id)
+  expect(preview.ok && JSON.stringify(preview.messages)).toContain('只审阅用户当前给出的段落')
+  expect((await load(id)).statusPanel?.values).toMatchObject({ draft: 3, stage: '逐段润色' })
+  expect((await load(id)).currentEntity!.instances.find(i => i.instanceId === instanceId)?.config).toEqual({ styleId: style.id, initialValues: { draft: 3 } })
+})
+
+test('向导可在同一份可试用提案中装配面板，随后兼容扩展在用字段并保留会话值', async () => {
+  const { id } = await setup()
+  await page.reload(); await page.getByRole('button', { name: '打开 ChatsuPi 向导' }).click()
+  const initial = await load(id)
+  const guideId = initial.sessions.find(session => session.entityId === initial.guideEntityId)!.id
+  const firstDesign = {
+    fields: [{ id: 'checks', label: '检查项', kind: 'list', initial: ['电源'], model: false }],
+    layout: { kind: 'value', field: 'checks' },
+    actions: [{ id: 'schedule', label: '加入线缆检查', event: '把线缆纳入复核。', changes: [{ field: 'checks', append: '线缆' }] }],
+  }
+  const first = { kind: 'session', target: id, name: '设备交接单', design: firstDesign }
+  const propose = (args: object) => proposeSetting(guideId, args, 'assemble_status_panel')
+  const trial = () => page.getByRole('region', { name: '试用待装配面板', exact: true })
+  const clickAction = (title: string) => trial().getByRole('button', { name: title, exact: true }).click()
+  const verify = async (label: string, value: string) => {
+    await clickAction(label)
+    await expect(trial().getByRole('listitem')).toContainText(value)
+  }
+  await propose(first)
+  await verify('加入线缆检查', '电源、线缆')
+  expect((await load(id)).statusPanel).toBeNull()
+  await page.getByRole('button', { name: '拒绝调用', exact: true }).click()
+  const denied = await waitingAfterDecision(guideId)
+  expect(denied.toolCalls.at(-1)?.status).toBe('denied')
+  expect((await load(id)).global.revision).toBe(initial.global.revision)
+
+  await propose(first)
+  await verify('加入线缆检查', '电源、线缆')
+  await page.getByRole('button', { name: '应用本次修改', exact: true }).click()
+  await waitingAfterDecision(guideId)
+  const saved = await load(id)
+  const original = saved.statusPanel!
+  expect(original.values).toEqual({ checks: ['电源'] })
+  expect(saved.global.revision).toBe(initial.global.revision + 1)
+  await edit(id, { type: 'status.action', instanceId: original.instanceId, groupId: original.groupId, actionId: 'schedule',
+    entityRevision: original.entityRevision, globalRevision: saved.global.revision })
+  expect((await load(id)).statusPanel?.values).toEqual({ checks: ['电源', '线缆'] })
+  await openSession(page, '工具验收会话')
+  const live = page.getByRole('region', { name: '初始状态面板', exact: true })
+  await live.getByRole('button', { name: '编辑当前状态' }).click()
+  await live.getByRole('textbox', { name: '检查项' }).fill('电源\n线缆\n铭牌')
+  await live.getByRole('button', { name: '保存状态' }).click()
+  await expect(live.getByText('电源、线缆、铭牌', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '打开 ChatsuPi 向导' }).click()
+
+  await proposeSetting(guideId, { kind: 'session', target: id }, 'inspect_status_panel')
+  const read = await decideSetting(guideId, true)
+  const result = JSON.parse(read.toolCalls.at(-1)!.result) as { content: { text: string }[] }
+  const { basedOn } = JSON.parse(result.content[0].text)
+  const second = { ...first, basedOn, design: {
+    fields: [...firstDesign.fields, { id: 'handoff', label: '交接阶段', kind: 'choice', choices: ['待复核', '已复核'], initial: '待复核', model: false }],
+    layout: { kind: 'row', children: [firstDesign.layout, { kind: 'badge', field: 'handoff' }] },
+    actions: [...firstDesign.actions, { id: 'confirm', label: '确认复核', event: '实际复核完成。', changes: [{ field: 'handoff', value: '已复核' }] }],
+  } }
+  await propose(second)
+  await expect(trial().getByText('电源、线缆、铭牌', { exact: true })).toBeVisible()
+  await verify('确认复核', '待复核 → 已复核')
+  await page.getByRole('button', { name: '应用本次修改', exact: true }).click()
+  await waitingAfterDecision(guideId)
+  const after = await load(id)
+  expect(after.statusPanel).toMatchObject({ instanceId: original.instanceId, groupId: original.groupId,
+    values: { checks: ['电源', '线缆', '铭牌'], handoff: '待复核' } })
+  expect(after.global.statusPanels).toHaveLength(1)
+  await expect(page.getByRole('button', { name: '应用本次修改', exact: true })).toHaveCount(0)
+
+  async function waitingAfterDecision(guideId: string) {
+    await expect.poll(async () => (await load(guideId)).active.some(({ sessionId }) => sessionId === guideId)).toBe(false)
+    return load(guideId)
+  }
+})
+
 test('通用设置：按字段读取，不暴露其他内容，拒绝身份、凭据和授权命令', async () => {
   const { id: direct } = await setup(), guide = await command({ type: 'guide.open' }); if (guide.kind !== 'session') throw new Error('未打开向导')
   await edit(direct, { type: 'message.insert', role: 'user', text: '不属于配置的私有文本-4379' })

@@ -1,4 +1,5 @@
 @import './status-layout.css';
+@import './status-controls.css';
 
 .status-style-frame { display: block; width: 100%; height: 1px; max-height: 100vh; border: 0; }
 .status-design > * + * { margin-block-start: 18px; }
@@ -30,7 +31,6 @@
   .status-preview-bar { align-items: start; flex-direction: column; padding: 10px; }
   .status-preview-tools { width: 100%; justify-content: space-between; }
 }
-.status-control-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); gap: 8px 12px; align-items: end; margin-block: 8px; }
 .status-config-source { font-family: var(--font-mono); }
 .app-dialog.status-library-dialog { width: min(760px, calc(100vw - 32px)); }
 .status-character-source { max-height: 180px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin-block: 8px; }
@@ -53,3 +53,15 @@
 .status-change-list :is(dt, dd) { display: inline; }
 .status-change-list dt { font-weight: 600; }
 .status-change-list dd svg { display: inline; vertical-align: -.13em; }
+.status-start-panel { min-width: 0; margin-block: 16px 8px; }
+.status-start-header { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; margin-block-end: 8px; }
+.status-start-header h3 { min-width: 0; overflow-wrap: anywhere; font-size: 14px; font-weight: 600; }
+.status-start-header label { min-width: 0; font-size: 13px; }
+.status-start-header select { max-inline-size: 100%; }
+.status-start-panel, .status-reply-panel[tabindex] { scroll-margin-block-start: 8px; }
+.status-start-panel:focus-visible, .status-reply-panel[tabindex]:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
+.status-action-log { margin-block: 8px; padding-block-start: 8px; border-block-start: 1px solid var(--border); }
+.status-action-log h4 { font-size: 13px; font-weight: 600; }
+.status-assembly-trial { display: grid; gap: 8px; padding: 10px; min-width: 0; }
+.status-assembly-trial > button { justify-self: start; }
+.status-assembly-trial .status-action-list { margin-block: 0; }

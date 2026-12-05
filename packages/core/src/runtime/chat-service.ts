@@ -23,7 +23,7 @@ import { readSessionContext } from './session-view'
 import { describeWorldBookActivity } from '../context/world-book-activity'
 import type { WorldBookPreview } from '../contracts/world-books'
 import { updateContext } from '../context/edit'
-import { ToolError, type ModuleRegistry } from '../modules/registry'
+import { ToolError, type ModuleRegistry, type PreparedToolChange } from '../modules/registry'
 import type { GlobalPreset, ModuleTemplate } from '../contracts/presets'
 import { unpackEntityImages } from '../contracts/exchange'
 import { instantiatePreset } from '../modules/presets'
@@ -48,7 +48,7 @@ import { resolveSessionSettings, normalizeSessionSettings, connectionProvider, w
 import type { ConfigFiles } from '../storage/config-files'
 
 import { StatusStore } from '../storage/status-store'
-import { applyStatusChanges, statusStateKey, statusStyle, type StatusDesignRequest } from '../contracts/status-panel'
+import { applyStatusChanges, evaluateStatusAction, statusFieldEvolution, statusStateKey, statusStyle, statusValues, statusPanelBindingSchema, statusPanelLibrarySchema, statusValidationMessage, type StatusAssembly, type StatusAssemblyTarget, type StatusDesignRequest } from '../contracts/status-panel'
 import { sessionStatus } from './status-panel'
 import { designStatusPanel } from './status-design'
 import { statusDesignCharacter } from './status-design-characters'
@@ -240,7 +240,7 @@ export class ChatService {
     }))
   }
   designStatusPanel(jobId: string, input: StatusDesignRequest) {
-    if (this.statusDesigns.has(jobId)) throw new Error('此状态栏设计已启动。')
+    if (this.statusDesigns.has(jobId)) throw new Error('此状态面板设计已启动。')
     this.dependencies.configs.flush()
     const global = this.dependencies.configs.global()
     let material: string | undefined
@@ -354,7 +354,9 @@ export class ChatService {
           this.tools.revoke(session.id, id)
           delete session.context.instanceStates[id]
           delete session.context.variableOverrides[id]
-          for (const key of Object.keys(session.context.statusEdits ?? {})) if (key.startsWith(`${id}:`)) delete session.context.statusEdits![key]
+          for (const records of [session.context.statusEdits, session.context.statusActions, session.context.statusActionJournal]) {
+            for (const key of Object.keys(records ?? {})) if (key.startsWith(`${id}:`)) delete records![key]
+          }
           if (session.context.resourceSelections) delete session.context.resourceSelections[id]
         }
         this.store.saveSession(session)
@@ -371,17 +373,20 @@ export class ChatService {
   private validateStatusBindings(items: Pick<Entity['instances'][number], 'moduleId' | 'configVersion' | 'config'>[], global: GlobalConfiguration): void {
     for (const item of items) {
       const id = this.dependencies.registry.statusStyleId(item)
-      if (id && !statusStyle(global.statusPanels ?? [], id)) throw new Error('不能绑定或删除正在引用的状态栏，请先调整实体或预设的选择。')
+      if (id && !statusStyle(global.statusPanels ?? [], id)) throw new Error('不能绑定或删除正在引用的状态面板，请先调整实体或预设的选择。')
     }
   }
-  private validateStatusLibrary(previous: GlobalConfiguration, next: GlobalConfiguration): void {
+  private validateStatusLibrary(previous: GlobalConfiguration, next: GlobalConfiguration, replacement?: Entity): void {
     const current = next.statusPanels ?? []
     if (isDeepStrictEqual(previous.statusPanels ?? [], current)) return
     let removed = false
+    const evolved = new Set<string>()
     for (const group of previous.statusPanels ?? []) {
       const retained = current.find(({ id }) => id === group.id)
       if (retained && !isDeepStrictEqual(group.fields, retained.fields)) {
-        throw new Error('已保存状态栏的字段不能在原组修改。可新建状态栏使用一套独立字段。')
+        const issue = statusFieldEvolution(group.fields, retained.fields)
+        if (issue) throw new ToolError(issue)
+        for (const { id } of retained.styles) evolved.add(id)
       }
       for (const { id } of group.styles) {
         const found = statusStyle(current, id)
@@ -389,10 +394,22 @@ export class ChatService {
         else if (found.group.id !== group.id) throw new Error('不能将已有样式移到其他字段组，请另建样式。')
       }
     }
-    if (removed) {
-      for (const entity of this.store.entities()) this.validateStatusBindings(entity.instances, next)
-      for (const preset of this.store.configs.presets().presets) this.validateStatusBindings(preset.modules, next)
+    if (!removed && !evolved.size) return
+    const registry = this.dependencies.registry.forGlobal(next)
+    const validate = (owner: string, items: Pick<ModuleInstance, 'moduleId' | 'configVersion' | 'config'>[]) => {
+      if (removed) this.validateStatusBindings(items, next)
+      for (const item of items) {
+        const styleId = registry.statusStyleId(item)
+        if (!styleId || !evolved.has(styleId)) continue
+        const issue = registry.configurationIssue(item)
+        if (issue) throw new ToolError(`「${owner}」的状态面板：${issue}`)
+      }
     }
+    for (const entry of this.store.entities()) {
+      const entity = replacement?.id === entry.id ? replacement : entry
+      validate(entity.name, entity.instances)
+    }
+    for (const preset of this.store.configs.presets().presets) validate(preset.name, preset.modules)
   }
   private seedMemory(instances: Entity['instances'], entityId: string, sessionId: string | null): void {
     for (const instance of instances) {
@@ -478,6 +495,100 @@ export class ChatService {
     const entity = this.store.entity(session.entityId)
     return { id, version: session.version, revision: entity.revision, label: `${entity.name} / ${session.title}`,
       modules: entity.instances.map(i => ({ name: i.name, included: session.included.includes(i.instanceId), enabled: session.states[i.instanceId] ?? i.enabled })) }
+  }
+  private statusAssemblyTarget(args: StatusAssemblyTarget, moduleId: string) {
+    this.dependencies.configs.flush()
+    const session = args.kind === 'session' ? this.store.session(args.target) : null
+    if (session?.scene) throw new ToolError('请指定实体或单聊。多人会话中的成员面板跟随实体配置。')
+    const global = this.store.configs.global()
+    const entity = this.store.entity(session?.entityId ?? args.target)
+    const prior = entity.instances.find((instance) => instance.moduleId === moduleId)
+    const config = statusPanelBindingSchema.safeParse(prior?.config).data
+    const binding = config?.styleId ? statusStyle(global.statusPanels ?? [], config.styleId) : undefined
+    return { global, entity, prior, config, binding, session }
+  }
+  readStatusAssembly(args: StatusAssemblyTarget, moduleId: string) {
+    const { global, entity, binding, config } = this.statusAssemblyTarget(args, moduleId)
+    return { entity: entity.name, name: binding?.style.name, basedOn: { globalRevision: global.revision, entityRevision: entity.revision },
+      initialValues: config?.initialValues, design: binding ? {
+        fields: binding.group.fields, actions: binding.group.actions, contextRules: binding.group.contextRules,
+        layout: binding.style.layout, css: binding.style.css,
+      } : null }
+  }
+  prepareStatusAssembly(args: StatusAssembly, module: ModuleTemplate): PreparedToolChange {
+    const { global, entity, prior, config, binding, session } = this.statusAssemblyTarget(args, module.moduleId)
+    if ((binding && !args.basedOn) || (args.basedOn && (args.basedOn.globalRevision !== global.revision || args.basedOn.entityRevision !== entity.revision))) {
+      throw new ToolError('请先读取目标当前面板，再基于返回的修订号重新提出修改。')
+    }
+    if (session) this.configurationSession(session.id, session.version)
+    const { fields, actions = binding?.group.actions, contextRules = binding?.group.contextRules, layout, css = binding?.style.css } = args.design
+    const design = { fields, actions, contextRules, layout, css }
+    const style = { id: binding?.style.id ?? randomUUID(), name: args.name, layout, css }
+    const groupId = binding?.group.id ?? randomUUID()
+    const currentLibrary = global.statusPanels ?? []
+    const statusPanels = binding ? currentLibrary.map(group => group.id === groupId ? {
+      ...group, fields, actions, contextRules, styles: group.styles.map(item => item.id === style.id ? style : item),
+    } : group) : [...currentLibrary, { id: groupId, fields, actions, contextRules, styles: [style] }]
+    const checked = statusPanelLibrarySchema.safeParse(statusPanels)
+    if (!checked.success) throw new ToolError(statusValidationMessage(checked.error))
+    const nextGlobal = { ...global, statusPanels: checked.data, revision: global.revision + 1 }
+    const initialValues = { ...config?.initialValues, ...args.initialValues }
+    const instance: ModuleInstance = {
+      ...(prior ?? instantiatePreset({ modules: [module] })[0]), enabled: true,
+      config: { styleId: style.id, ...(Object.keys(initialValues).length ? { initialValues } : {}) },
+    }
+    const nextEntity = { ...entity, instances: prior ? entity.instances.map(i => i === prior ? instance : i) : [...entity.instances, instance] }
+    this.validateStatusLibrary(global, nextGlobal, nextEntity)
+    const registry = this.dependencies.registry.forGlobal(nextGlobal)
+    const issue = registry.configurationIssue(instance)
+    if (issue) throw new ToolError(issue)
+    const siblings = binding ? new Set(binding.group.styles.map(({ id }) => id)) : new Set<string>()
+    const references = (items: Pick<ModuleInstance, 'moduleId' | 'configVersion' | 'config'>[]) => items.some(item => {
+      const id = this.dependencies.registry.statusStyleId(item)
+      return id ? siblings.has(id) : false
+    })
+    const impact = () => ({
+      entities: this.store.entityCatalog().entities.filter(item => item.id !== entity.id && references(item.instances))
+        .map(({ id, name, revision }) => ({ id, name, revision })),
+      presets: this.store.configs.presets().presets.filter(item => references(item.modules)).map(({ id, name, revision }) => ({ id, name, revision })),
+    })
+    const affected = impact()
+    const added = fields.filter(field => !binding?.group.fields.some(item => item.id === field.id))
+    const text = [
+      `实体：${entity.name}${session ? ` · 会话：${session.title}` : '（已有会话的模块参与设置不变）'}`,
+      binding ? '更新已有字段组与当前样式，保留实例、字段 ID、会话值和历史请求。' : '新建状态面板并绑定实体。',
+      ...(added.length ? [`新增字段：${added.map(({ label }) => label).join('、')}`] : []),
+      ...(affected.entities.length ? [`同组实体：${affected.entities.map(({ name }) => name).join('、')}`] : []),
+      ...(affected.presets.length ? [`同组预设：${affected.presets.map(({ name }) => name).join('、')}`] : []),
+      ...(session ? ['同时在指定会话启用模块，不改写其他会话的参与设置。'] : []),
+    ].join('\n')
+    const draftSession = session && { ...session, context: { ...session.context,
+      includedInstances: [...new Set([...session.context.includedInstances, instance.instanceId])],
+      instanceStates: { ...session.context.instanceStates, [instance.instanceId]: true },
+    } }
+    const values = (draftSession && sessionStatus(this.status, registry, nextEntity, draftSession)?.view.values) ?? statusValues(fields, initialValues)
+    return {
+      preview: { kind: 'configuration', title: `装配「${style.name}」`, text, statusPanel: { name: style.name, design, values } },
+      apply: async (signal) => {
+        signal?.throwIfAborted()
+        this.dependencies.configs.flush()
+        if (this.store.configs.global().revision !== global.revision || this.store.entity(entity.id).revision !== entity.revision) {
+          throw new ToolError('实体或状态面板库已更新，请重新试用并确认。')
+        }
+        if (!isDeepStrictEqual(affected, impact())) throw new ToolError('共享面板的引用已变化，请重新试用并确认。')
+        const current = session && this.configurationSession(session.id, session.version)
+        this.store.transaction(() => {
+          this.dependencies.configs.saveGlobal(nextGlobal)
+          this.store.saveEntity(nextEntity)
+          if (current) {
+            current.context.instanceStates[instance.instanceId] = true
+            if (!current.context.includedInstances.includes(instance.instanceId)) this.includeModule(current, instance, registry)
+            else this.store.saveSession(current)
+          }
+        })
+        return { content: [{ type: 'text', text: `已为「${entity.name}」装配「${style.name}」。` }], details: session ? { sessionId: session.id } : { entityId: entity.id } }
+      },
+    }
   }
   private configurationSession(id: string, version: number) {
     const session = this.session(id, version)
@@ -881,7 +992,16 @@ export class ChatService {
         const session = this.store.forMessage(this.session(command.sessionId, command.version),command.messageId)
         this.runs.assertMessageEditable(session.id, command.messageId)
         this.messageEntry(session, command.messageId)
-        const target = session.messages.find((message) => message.id === command.messageId)
+        const position = session.messages.findIndex((message) => message.id === command.messageId)
+        const target = session.messages[position]
+        const previousMessageId = session.messages[position - 1]?.id ?? null
+        const reanchorActions = (context: Session['context']) => {
+          let changed = false
+          for (const journal of Object.values(context.statusActionJournal ?? {})) for (const action of journal) {
+            if (action.afterMessageId === command.messageId) { action.afterMessageId = previousMessageId; changed = true }
+          }
+          return changed
+        }
         const entity = this.store.historicalEntity(session.entityId)
         const changes = entity && target?.runId ? runMemoryChanges(this.tools.calls(session.id), target.runId, entity, session.id, this.dependencies.registry) : []
         const plan = planMemorySync(this.memory, changes, [])
@@ -891,6 +1011,14 @@ export class ChatService {
           this.tools.excludeForMessage(session.id, command.messageId)
           new SpeechStore(this.store.db).removeMessage(session.id, command.messageId)
           for (const edits of Object.values(session.context.statusEdits ?? {})) delete edits[command.messageId]
+          for (const actions of Object.values(session.context.statusActions ?? {})) delete actions[command.messageId]
+          reanchorActions(session.context)
+          if (session.scene) for (const id of this.store.scenes.contextOwners(session.id)) {
+            if (id === session.entityId) continue
+            const member = this.store.session(session.id, id)
+            if (reanchorActions(member.context)) this.store.scenes.saveContext(session.id, id,
+              { ...member.context, entries: member.context.entries.filter(entry => entry.source.kind !== 'message' || entry.source.messageId !== command.messageId) }, member.settings.speech)
+          }
           session.messages = session.messages.filter((message) => message.id !== command.messageId)
           session.context.entries = session.context.entries.filter((entry) => entry.source.kind !== 'message' || entry.source.messageId !== command.messageId)
           this.store.saveSession(session)
@@ -913,10 +1041,10 @@ export class ChatService {
         if (this.isActive(session.id)) throw new Error('请等待当前生成或结算结束')
         this.runs.recoverProcessing(session, command.runId, command.action); break
       }
-      case 'status.edit': case 'status.retry': case 'status.skip': {
+      case 'status.action': case 'status.edit': case 'status.retry': case 'status.skip': {
         const session = this.session(command.sessionId, command.version)
         if (session.scene) {
-          const owner = command.type === 'status.edit' ? session.scene.memberIds.find(id=>this.store.scenes.context(session.id,id)?.includedInstances.includes(command.instanceId)) : this.store.executions(session.id).find(r=>r.id===command.runId)?.speakerId
+          const owner = command.type === 'status.edit' || command.type === 'status.action' ? session.scene.memberIds.find(id=>this.store.scenes.context(session.id,id)?.includedInstances.includes(command.instanceId)) : this.store.executions(session.id).find(r=>r.id===command.runId)?.speakerId
           if (owner && owner !== session.entityId) Object.assign(session,this.store.session(session.id,owner))
         }
         if (this.isActive(session.id)) throw new Error('请等待当前生成或结算结束')
@@ -932,10 +1060,24 @@ export class ChatService {
         } else {
           if (view.instanceId !== command.instanceId || view.groupId !== command.groupId) throw new Error('状态面板已变更，请重新打开')
           if (view.current?.state === 'failed') throw new Error('请先跳过或重试未完成的结算')
-          const all = session.context.statusEdits ??= {}
-          const edits = all[statusStateKey(view.instanceId, view.groupId)] ??= {}
+          const key = statusStateKey(view.instanceId, view.groupId)
           const anchor = frame.editAnchor
-          edits[anchor] = applyStatusChanges(view.design.fields, edits[anchor] ?? {}, command.changes, () => true)
+          if (command.type === 'status.action') {
+            if (command.globalRevision !== global.revision || command.entityRevision !== entity.revision) throw new Error('状态面板配置已更新，请重新打开')
+            const action = view.design.actions?.find(({ id }) => id === command.actionId)
+            if (!action) throw new Error('此状态面板没有该动作')
+            const result = evaluateStatusAction(view.design.fields, view.values, action)
+            if (!result.ok) throw new Error(result.reason)
+            const journal = (session.context.statusActionJournal ??= {})[key] ??= []
+            journal.push({ id: randomUUID(), afterMessageId: session.messages.at(-1)?.id ?? null, label: action.label, event: action.event, changes: result.changes })
+            const previousEdit = session.context.statusEdits?.[key]?.[anchor]
+            if (previousEdit) for (const { field } of result.changes) delete previousEdit[field]
+          } else {
+            const next = applyStatusChanges(view.design.fields, view.values, command.changes, () => true)
+            const edits = (session.context.statusEdits ??= {})[key] ??= {}
+            const current = edits[anchor] ??= {}
+            for (const { field } of command.changes) current[field] = next[field]
+          }
           this.store.saveSession(session)
         }
         break

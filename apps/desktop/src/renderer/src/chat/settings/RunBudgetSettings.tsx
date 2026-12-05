@@ -10,7 +10,7 @@ const labels: Record<keyof RunBudget, string> = {
   requestMilliseconds: '单次模型请求超时', toolMilliseconds: '单工具执行超时',
 }
 const operationLabels: Record<keyof OperationTimeouts, string> = {
-  statusDesign: '状态栏设计总超时', sessionTitle: '会话标题拟写总超时', modelList: '获取模型列表超时',
+  statusDesign: '状态面板设计总超时', sessionTitle: '会话标题拟写总超时', modelList: '获取模型列表超时',
   tokenizerRequest: '分词服务计数超时', tokenizerDownload: '分词词表下载超时', drawing: '绘图超时',
   chatGptLogin: '等待 ChatGPT 授权超时', chatGptRefresh: 'ChatGPT 凭据刷新超时', regex: '单批正则处理超时',
 }
@@ -91,7 +91,7 @@ export function RunBudgetSettings({ config, change, focusRequest }: {
       <p className="hint">不设置超时可能一直等待，可手动停止。远端服务或网络仍可能自行断开连接。</p>
     </SettingsSection>
     <SettingsSection title="其他操作超时" aria-label="其他操作超时">
-      <p className="settings-description">各项默认不限时。状态栏结算使用本轮剩余预算，不另设固定超时。</p>
+      <p className="settings-description">各项默认不限时。状态面板结算使用本轮剩余预算，不另设固定超时。</p>
       <div className="settings-field-grid">{operations.map(renderField)}</div>
       <div className="settings-inline-actions"><Button type="button" variant="secondary" onClick={() => void window.chatsupiChat.stopRegexProcessing().then(
         () => setStopNotice('已停止正在处理和排队的正则批次。'), () => setStopNotice('未能停止正则处理。'),

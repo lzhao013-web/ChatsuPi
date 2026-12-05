@@ -1,6 +1,6 @@
 import { characterProfileId, moduleFieldValues } from '../contracts/character'
 import type { MemoryConfig } from '../contracts/memory'
-import { statusStyle } from '../contracts/status-panel'
+import { statusRangeIssue, statusStyle, statusValues, validStatusValue, type StatusPanelBinding } from '../contracts/status-panel'
 import type { z } from 'zod'
 import type { ModuleDescriptor, ModuleEditor, ModuleGlobalSettings, WorldBookBinding } from '../contracts/presets'
 import { createHash } from 'node:crypto'
@@ -65,7 +65,7 @@ export interface ModuleDefinition<T extends Record<string, unknown>> {
   resourceBinding?: WorldBookBinding & { field: keyof T & string }
   usesWorkspaceDirectory?: true
   memoryBook?: (config: T) => MemoryConfig
-  statusStyleId?: (config: T) => string | null
+  statusBinding?: (config: T) => StatusPanelBinding
   contributeContext?: (config: T, scope: ModuleSessionScope, instanceId: string) => Contribution[]
   contributeVariables?: (config: T, scope: ModuleSessionScope) => VariableContribution[]
   contributeInitialMessages?: (config: T) => InitialMessage[]
@@ -77,7 +77,7 @@ export interface ModuleDefinition<T extends Record<string, unknown>> {
 interface BoundConfig {
   config: Record<string, unknown>
   memoryConfig?: MemoryConfig
-  statusStyleId?: string | null
+  statusBinding?: StatusPanelBinding
   resolve: (scope: ModuleSessionScope, instanceId: string) => ModuleOutput
   initialMessages: () => InitialMessage[]
   tools: (scope: ModuleSessionScope) => ToolContribution[]
@@ -123,7 +123,7 @@ export class ModuleRegistry {
         const parsed = definition.configSchema.safeParse(values)
         if (!parsed.success) return { issue: '模块配置无效：' + parsed.error.issues.map((issue) => issue.path.length ? `${issue.path.join('.')}：${issue.message}` : issue.message).join('，') }
         const config = parsed.data
-        return { config, memoryConfig: definition.memoryBook?.(config), statusStyleId: definition.statusStyleId?.(config),
+        return { config, memoryConfig: definition.memoryBook?.(config), statusBinding: definition.statusBinding?.(config),
           resolve: (scope, id) => ({ contributions: definition.contributeContext?.(config, scope, id) ?? [], variables: definition.contributeVariables?.(config, scope) ?? [] }),
           initialMessages: () => definition.contributeInitialMessages?.(config) ?? [],
           tools: (scope) => definition.contributeTools?.(config, scope) ?? [],
@@ -176,11 +176,18 @@ export class ModuleRegistry {
     if ('issue' in binding) throw new Error(instance.name + '：' + binding.issue)
     return binding
   }
-  configurationIssue(instance: ModuleInstance): string | null {
+  configurationIssue(instance: ConfigSource): string | null {
     const binding = this.bind(instance)
     if ('issue' in binding) return binding.issue
-    const styleId = binding.statusStyleId
-    return styleId && this.scope.statusPanels && !statusStyle(this.scope.statusPanels, styleId) ? '引用的状态栏样式不存在' : null
+    const panel = binding.statusBinding
+    if (!panel?.styleId || !this.scope.statusPanels) return null
+    const resolved = statusStyle(this.scope.statusPanels, panel.styleId)
+    if (!resolved) return '引用的状态面板样式不存在'
+    for (const [id, value] of Object.entries(panel.initialValues ?? {})) {
+      const field = resolved.group.fields.find((item) => item.id === id)
+      if (!field || !validStatusValue(field, value)) return `「${field?.label ?? id}」的初始值不符合字段定义`
+    }
+    return statusRangeIssue(resolved.group.fields, statusValues(resolved.group.fields, panel.initialValues))
   }
   characterProfileId(instance: Pick<ModuleInstance, 'moduleId' | 'configVersion' | 'config'>) {
     const definition = this.definitions.get(instance.moduleId)
@@ -192,11 +199,13 @@ export class ModuleRegistry {
   }
   statusStyleId(instance: ConfigSource) {
     const bound = this.bind(instance)
-    return 'issue' in bound ? undefined : bound.statusStyleId
+    return 'issue' in bound ? undefined : bound.statusBinding?.styleId
   }
   statusPanel(instance: ModuleInstance) {
-    const id = this.statusStyleId(instance)
-    return id && this.scope.statusPanels ? statusStyle(this.scope.statusPanels, id) : undefined
+    const bound = this.bind(instance)
+    if ('issue' in bound || !bound.statusBinding?.styleId || !this.scope.statusPanels) return undefined
+    const panel = statusStyle(this.scope.statusPanels, bound.statusBinding.styleId)
+    return panel && { ...panel, initialValues: bound.statusBinding.initialValues }
   }
   resourceField(instance: Pick<ModuleInstance, 'moduleId' | 'configVersion'>): string | undefined {
     const definition = this.definitions.get(instance.moduleId)

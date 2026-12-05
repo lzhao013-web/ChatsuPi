@@ -3,7 +3,7 @@ import { statusBudget } from './status-panel'
 
 const used = { requests: 1, calls: 0, milliseconds: 10_000 }
 
-describe('状态栏结算预算', () => {
+describe('状态面板结算预算', () => {
   it('未配置时没有总时限或单次请求时限', () => {
     expect(statusBudget(undefined, used)).toMatchObject({ milliseconds: undefined, requestMilliseconds: undefined })
   })

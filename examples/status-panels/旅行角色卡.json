@@ -1,0 +1,41 @@
+{
+  "fields": [
+    { "id": "energy", "label": "体力", "kind": "number", "min": 0, "max": 20, "maxFrom": "energy_limit", "initial": 2, "model": true, "rule": "只结算本轮明确发生、尚未由面板执行的体力变化。" },
+    { "id": "energy_limit", "label": "体力上限", "kind": "number", "min": 1, "max": 20, "initial": 6, "model": false },
+    { "id": "supplies", "label": "补给", "kind": "number", "min": 0, "max": 6, "initial": 2, "model": false },
+    { "id": "position", "label": "所在位置", "kind": "choice", "choices": ["驿站", "山道"], "initial": "驿站", "model": false }
+  ],
+  "actions": [
+    {
+      "id": "rest", "label": "短休", "event": "在驿站消耗一份补给，完成短休。",
+      "requirements": [
+        { "when": { "field": "supplies", "op": "gte", "value": 1 }, "reason": "需要 1 份补给" },
+        { "when": { "field": "position", "op": "eq", "value": "驿站" }, "reason": "只能在驿站短休" },
+        { "when": { "field": "energy", "op": "lt", "value": { "field": "energy_limit" } }, "reason": "体力已经恢复" }
+      ],
+      "changes": [{ "field": "supplies", "delta": -1 }, { "field": "energy", "delta": 2, "clamp": true }]
+    },
+    {
+      "id": "travel", "label": "赶路", "event": "离开驿站，启程进入山道。",
+      "requirements": [
+        { "when": { "field": "energy", "op": "gte", "value": 3 }, "reason": "至少需要 3 点体力" },
+        { "when": { "field": "position", "op": "eq", "value": "驿站" }, "reason": "已在山道上" }
+      ],
+      "changes": [{ "field": "energy", "delta": -3 }, { "field": "position", "value": "山道" }]
+    }
+  ],
+  "contextRules": [
+    { "when": { "field": "energy", "op": "lt", "value": 3 }, "text": "角色目前容易疲劳，优先描写放慢脚步、寻找休息机会，不要把长途赶路描写成轻而易举。" }
+  ],
+  "layout": {
+    "kind": "column", "style": { "border": "solid", "borderColor": "line", "radius": 10, "padding": 14, "gap": 10 },
+    "children": [
+      { "kind": "row", "children": [
+        { "kind": "badge", "field": "position" },
+        { "kind": "text", "text": "疲惫", "when": { "field": "energy", "op": "lt", "value": 3 }, "style": { "color": "accent", "weight": "bold" } }
+      ] },
+      { "kind": "meter", "field": "energy" },
+      { "kind": "value", "field": "supplies", "suffix": "份" }
+    ]
+  }
+}

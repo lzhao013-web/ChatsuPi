@@ -17,7 +17,8 @@ import { MessageListField } from './MessageListField'
 import { RegexRulesField } from './RegexRulesField'
 import { VoicePicker } from './VoicePicker'
 import { SpeechCastField } from './SpeechCastField'
-import { statusStyle } from '@chatsupi/core/status-panel'
+import { statusPanelBindingSchema, statusStyle, validStatusValue } from '@chatsupi/core/status-panel'
+import { StatusValueControl, statusControlValue } from './StatusPanel'
 import type { SpeechSpeaker } from '@chatsupi/core/speech'
 
 export type ModuleFieldPreview = { kind: 'error' | 'session-macros'; message: string } | {
@@ -62,17 +63,39 @@ export function ModuleForm({ peers = [], currentId, descriptor, config, change, 
     if (field.kind === 'status-style') {
       const library = global.statusPanels ?? []
       const id = typeof value === 'string' ? value : ''
-      const missing = id !== '' && !statusStyle(library, id)
+      const panel = statusStyle(library, id)
+      const missing = id !== '' && !panel
+      const initialValues = statusPanelBindingSchema.safeParse(config).data?.initialValues ?? {}
       return <div key={field.key} className="mt-3">
-        <label>{field.label}<select className="settings-choice" value={id} onChange={(event) => change({ ...config, [field.key]: event.target.value || null })}>
-          <option value="">不使用状态栏</option>
+        <label>{field.label}<select className="settings-choice" value={id} onChange={(event) => {
+          const nextId = event.target.value
+          const group = statusStyle(library, nextId)?.group.id
+          change({ styleId: nextId || null, ...(group && group === panel?.group.id && config.initialValues ? { initialValues: config.initialValues } : {}) })
+        }}>
+          <option value="">不使用状态面板</option>
           {missing && <option value={id} disabled>所选样式不存在</option>}
           {library.map((group) => <optgroup key={group.id} label={`${group.styles[0].name} · ${group.fields.length} 个字段`}>
             {group.styles.map((style) => <option key={style.id} value={style.id}>{style.name}</option>)}
           </optgroup>)}
         </select></label>
         <p className="hint mt-2">同组样式共用会话状态，换到其他组使用独立状态。已纳入模块的会话沿用实体选择。</p>
-        {manageStatusPanels && <button type="button" className="text-button mt-2" onClick={manageStatusPanels}>打开状态栏库</button>}
+        {manageStatusPanels && <button type="button" className="text-button mt-2" onClick={manageStatusPanels}>打开状态面板库</button>}
+        {panel && <details className="settings-disclosure mt-2">
+          <summary>实体初始属性</summary>
+          <p className="hint">覆盖状态面板的初始值。已结算或手动调整的会话值不变。</p>
+          {panel.group.fields.map((field) => {
+            const value = initialValues[field.id]
+            return <div className="mt-2" key={field.id}>
+              <StatusValueControl field={field} value={value ?? field.initial} change={(next) =>
+                change({ ...config, initialValues: { ...initialValues, [field.id]: statusControlValue(field, next) } })} />
+              {value !== undefined && <button type="button" className="text-button" aria-label={`「${field.label}」恢复跟随面板`} onClick={() => {
+                const next = { ...initialValues }; delete next[field.id]
+                change({ styleId: id, ...(Object.keys(next).length ? { initialValues: next } : {}) })
+              }}>恢复跟随面板</button>}
+              {value !== undefined && !validStatusValue(field, value) && <p className="hint" role="alert">数值范围、文字长度或选项不符合字段定义。</p>}
+            </div>
+          })}
+        </details>}
       </div>
     }
     if (field.kind === 'image-preset') return <ImagePresetField key={field.key} value={String(value)} model={String(config[field.modelField] ?? '')} ratio={String(config[field.ratioField] ?? '')}

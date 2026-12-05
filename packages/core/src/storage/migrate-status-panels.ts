@@ -20,7 +20,7 @@ export function migrateStatusPanels(db: Database.Database, files: ConfigFiles): 
     if (!parsed.success) return item
     const groupId = randomUUID(), styleId = randomUUID()
     const { fields, layout } = parsed.data
-    library.push({ id: groupId, fields, styles: [{ id: styleId, name: `${owner} · 状态栏`.slice(0, 120), layout }] })
+    library.push({ id: groupId, fields, styles: [{ id: styleId, name: `${owner} · 状态面板`.slice(0, 120), layout }] })
     if (instanceId) migrated.set(instanceId, groupId)
     return { ...item, configVersion: statusPanelConfigVersion, config: statusPanelBindingSchema.parse({ styleId }) }
   }

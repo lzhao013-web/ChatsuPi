@@ -183,7 +183,7 @@ export function CreateEditor({ state, create, save, close }: {
               </div>}
             </section>
             {issues.map((issue, index) => <p key={index} className="error-box">{issue}</p>)}
-            {isFile && draft && <p className="create-resource-note">世界书、状态栏、绘图预设和音色只保留引用。请确认本机有对应资源。</p>}
+            {isFile && draft && <p className="create-resource-note">世界书、状态面板、绘图预设和音色只保留引用。请确认本机有对应资源。</p>}
             <section className="create-entity-fields" aria-label="名称与首个会话设置">
               <h3 className="create-step"><small>02</small>名称与首个会话</h3>
               <label>实体名称<input ref={nameInput} maxLength={120} value={name} disabled={isFile && !draft} placeholder="选择文件后可改名" onChange={(event) => (isFile ? setFileName : setRegularName)(event.target.value)} /></label>

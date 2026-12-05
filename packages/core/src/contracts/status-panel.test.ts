@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyStatusChanges, matchesStatus, statusPanelSchema, statusValues, type StatusPanel } from './status-panel'
+import { applyStatusChanges, evaluateStatusAction, matchesStatus, statusFieldEvolution, statusNumberMax, statusContextText, statusPanelSchema, statusValues, type StatusPanel } from './status-panel'
 
 const panel: StatusPanel = {
   fields: [
@@ -31,6 +31,67 @@ describe('状态面板配置与变更', () => {
     const result = statusPanelSchema.safeParse({ ...panel, layout })
     expect(result.success).toBe(false)
     if (!result.success) expect(result.error.issues[0].message).toContain('7 层')
+  })
+
+  it('动作和联动只能绑定兼容的字段，动作不能重复写入同一字段', () => {
+    const action = { id: 'walk', label: '赶路', event: '继续赶路', changes: [{ field: 'scene', delta: 1 }] }
+    expect(statusPanelSchema.safeParse({ ...panel, actions: [action] }).success).toBe(false)
+    expect(statusPanelSchema.safeParse({ ...panel, actions: [{ ...action, changes: [{ field: 'hp', delta: -2 }, { field: 'hp', value: 0 }] }] }).success).toBe(false)
+    expect(statusPanelSchema.safeParse({ ...panel, contextRules: [{ when: { field: 'unknown', op: 'eq', value: '开始' }, text: '开始' }] }).success).toBe(false)
+  })
+
+  it('先评估每项变更，后一次性应用，可选限幅不会重复记录无变化字段', () => {
+    const design = statusPanelSchema.parse({ ...panel, actions: [{
+      id: 'walk', label: '赶路', event: '继续赶路', changes: [{ field: 'scene', value: '战斗' }, { field: 'hp', delta: -80 }],
+      requirements: [{ when: { field: 'hp', op: 'gte', value: 70 }, reason: '先休息' }],
+    }] })
+    const action = design.actions![0]
+    const base = statusValues(design.fields)
+    expect(evaluateStatusAction(design.fields, { ...base, hp: 50 }, action)).toEqual({ ok: false, reason: '先休息' })
+    expect(evaluateStatusAction(design.fields, base, action)).toEqual({ ok: false, reason: '「体力」将超出允许范围' })
+    expect(base).toEqual({ hp: 72, scene: '日常' })
+    const result = evaluateStatusAction(design.fields, { ...base, scene: '战斗' }, { ...action, changes: [action.changes[0], { field: 'hp', delta: -80, clamp: true }] })
+    expect(result).toEqual({ ok: true, changes: [{ field: 'hp', before: 72, value: 0 }] })
+  })
+
+  it('列表操作不覆盖其他项，动作可以比较两个数值字段', () => {
+    const design = statusPanelSchema.parse({ ...panel, fields: [
+      { ...panel.fields[0], maxFrom: 'limit' }, panel.fields[1],
+      { id: 'limit', label: '体力上限', kind: 'number', min: 1, max: 100, initial: 80, model: false },
+      { id: 'tasks', label: '待办', kind: 'list', initial: ['未检查'], model: false },
+    ], actions: [{ id: 'check', label: '记一项检查', event: '记录检查。',
+      requirements: [{ when: { field: 'hp', op: 'lt', value: { field: 'limit' } }, reason: '已经满体力' }],
+      changes: [{ field: 'tasks', append: '复查' }, { field: 'hp', delta: 20, clamp: true }],
+    }] })
+    const values = statusValues(design.fields, { limit: 75 })
+    const result = evaluateStatusAction(design.fields, values, design.actions![0])
+    expect(result).toEqual({ ok: true, changes: [
+      { field: 'tasks', before: ['未检查'], value: ['未检查', '复查'] }, { field: 'hp', before: 72, value: 75 },
+    ] })
+    expect(matchesStatus({ tasks: ['未检查', '复查'] }, { field: 'tasks', op: 'contains', value: '复查' })).toBe(true)
+    const field = design.fields[0]
+    if (field.kind !== 'number') throw new Error('示例应为数值字段')
+    expect(statusNumberMax(field, values)).toBe(75)
+    expect(statusNumberMax(field, statusValues(design.fields, { limit: 90 }))).toBe(90)
+    expect(() => applyStatusChanges(design.fields, values, [{ field: 'hp', value: 76 }], () => true)).toThrow('超出当前属性上限')
+  })
+
+  it('字段组可兼容追加字段或放宽约束，但不可让存量字段值失效', () => {
+    const fields = statusPanelSchema.parse({ ...panel, fields: [...panel.fields, { id: 'memo', label: '备注', kind: 'text', initial: '', model: false }] }).fields
+    expect(statusFieldEvolution(panel.fields, fields)).toBeNull()
+    expect(statusFieldEvolution(panel.fields, fields.slice(1))).toContain('不能删除')
+    const narrowed = statusPanelSchema.parse({ ...panel, fields: [{ ...panel.fields[0], max: 90 }, panel.fields[1]] }).fields
+    expect(statusFieldEvolution(panel.fields, narrowed)).toContain('不能缩小')
+    expect(statusFieldEvolution(narrowed, panel.fields)).toBeNull()
+  })
+
+  it('动作作为已发生事件注入，行为约定只在属性条件满足时出现', () => {
+    const design = statusPanelSchema.parse({ ...panel, contextRules: [{ when: { field: 'hp', op: 'lte', value: 25 }, text: '动作放慢' }] })
+    const text = statusContextText(design, { hp: 15, scene: '日常' }, [{ id: '0', label: '赶路', event: '已到驿站', changes: [] }])
+    expect(text).toContain('已经生效，不要重复执行或结算')
+    expect(text).toContain('已到驿站')
+    expect(text).toContain('动作放慢')
+    expect(statusContextText(design, statusValues(design.fields))).not.toContain('动作放慢')
   })
 
   it('仅应用完整且获准的一批变化，预览条件根据新值即时计算', () => {

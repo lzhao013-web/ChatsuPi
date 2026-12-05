@@ -57,7 +57,7 @@ const migrations = [
   `ALTER TABLE speech_clips ADD COLUMN direction_fallback INTEGER NOT NULL DEFAULT 0;`,
   `ALTER TABLE speech_clips ADD COLUMN direction_failure_json TEXT;`,
   statusTables,
-  // v20 的状态栏库归属迁移需要已发布的实体和预设配置。
+  // v20 的状态面板库归属迁移需要已发布的实体和预设配置。
   '',
   sceneTables,
   sessionSituationColumn,

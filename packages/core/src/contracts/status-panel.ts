@@ -8,7 +8,7 @@ const list = z.array(item).max(12)
 const number = z.number().min(-1_000_000).max(1_000_000)
 const common = { id: fieldId, label, model: z.boolean(), rule: words.optional() }
 const fieldSchema = z.discriminatedUnion('kind', [
-  z.strictObject({ ...common, kind: z.literal('number'), min: number, max: number, initial: number }),
+  z.strictObject({ ...common, kind: z.literal('number'), min: number, max: number, initial: number, maxFrom: fieldId.optional() }),
   z.strictObject({ ...common, kind: z.literal('text'), initial: words }),
   z.strictObject({ ...common, kind: z.literal('choice'), choices: z.array(item).min(2).max(12), initial: item }),
   z.strictObject({ ...common, kind: z.literal('list'), initial: list }),
@@ -26,8 +26,10 @@ export type StatusValue = z.infer<typeof statusValueSchema>
 export type StatusValues = Record<string, StatusValue>
 export const statusChangesSchema = z.array(z.strictObject({ field: fieldId, value: statusValueSchema })).max(16)
 export type StatusChanges = z.infer<typeof statusChangesSchema>
+const delta = z.number().min(-2_000_000).max(2_000_000)
+const evidence = z.string().trim().min(1).max(200).optional()
 export const statusProposalSchema = z.strictObject({ changes: z.array(z.union([
-  statusChangesSchema.element, z.strictObject({ field: fieldId, delta: z.number().min(-2_000_000).max(2_000_000) }),
+  statusChangesSchema.element.extend({ evidence }), z.strictObject({ field: fieldId, delta, evidence }),
 ])).max(16) })
 
 const tone = z.union([z.enum(['accent', 'canvas', 'ink', 'muted', 'line', 'transparent']), z.string().regex(/^#[\da-fA-F]{6}(?:[\da-fA-F]{2})?$/u, '请使用 #RRGGBB 或 #RRGGBBAA')])
@@ -43,8 +45,29 @@ const styleSchema = z.strictObject({
   texture: z.enum(['grid', 'lines', 'none']).optional(),
 })
 export type StatusStyle = z.infer<typeof styleSchema>
-const conditionSchema = z.strictObject({ field: fieldId, op: z.enum(['eq', 'ne', 'lt', 'lte', 'gt', 'gte']), value: z.union([number, words]) })
+const fieldReference = z.strictObject({ field: fieldId })
+const conditionSchema = z.union([
+  z.strictObject({ field: fieldId, op: z.enum(['eq', 'ne', 'lt', 'lte', 'gt', 'gte']), value: z.union([number, words, fieldReference]) }),
+  z.strictObject({ field: fieldId, op: z.enum(['contains', 'notContains']), value: item }),
+])
 export type StatusCondition = z.infer<typeof conditionSchema>
+const requirements = z.array(z.strictObject({ when: conditionSchema, reason: label })).max(8)
+export const statusActionIdSchema = fieldId
+const actionSchema = z.strictObject({
+  id: statusActionIdSchema, label, event: words.describe('告诉对话模型用户已执行的动作，不写待执行指令。'), requirements: requirements.optional(),
+  changes: z.array(z.union([
+    statusChangesSchema.element, z.strictObject({ field: fieldId, delta, clamp: z.boolean().optional() }),
+    z.strictObject({ field: fieldId, append: item }), z.strictObject({ field: fieldId, remove: item }),
+  ])).min(1).max(16),
+})
+const contextRuleSchema = z.strictObject({ when: conditionSchema, text: words })
+const behaviorShape = { actions: z.array(actionSchema).max(8).optional(), contextRules: z.array(contextRuleSchema).max(8).optional() }
+export type StatusAction = z.infer<typeof actionSchema>
+export interface StatusActionRecord {
+  id: string; label: string; event: string
+  changes: { field: string; before: StatusValue; value: StatusValue }[]
+}
+export interface StatusActionEntry extends StatusActionRecord { afterMessageId: string | null }
 const span = z.int().min(1).max(4)
 const base = {
   className: z.string().max(160).optional(), style: styleSchema.optional(), span: span.optional(),
@@ -81,7 +104,7 @@ const layoutSchema = z.unknown().superRefine((root, ctx) => {
       for (const child of node.children) pending.push({ node: child, depth: depth + 1 })
     }
   }
-}).pipe(nodeSchema)
+}).pipe(nodeSchema).describe('布局根节点。column、row、grid、details 使用 children；value、badge、meter 使用 field（字段 ID），其中 meter 仅用于数值；text 使用 text；divider 无需参数。动作由应用单独显示。')
 
 export function validStatusValue(field: StatusField, value: unknown): value is StatusValue {
   if (field.kind === 'number') return typeof value === 'number' && value >= field.min && value <= field.max
@@ -94,18 +117,44 @@ const css = z.string().max(32_768, '面板 CSS 不能超过 32768 个字符').op
 export const statusLayoutDraftSchema = z.strictObject({ layout: layoutSchema, css })
 export const statusPanelSchema = z.strictObject({
   fields: z.array(fieldSchema).min(1).max(16),
-  ...statusLayoutDraftSchema.shape,
-}).superRefine(({ fields, layout }, ctx) => {
+  ...behaviorShape, ...statusLayoutDraftSchema.shape,
+}).superRefine(({ fields, actions, contextRules, layout }, ctx) => {
   const byId = new Map(fields.map((field) => [field.id, field]))
   if (byId.size !== fields.length) ctx.addIssue({ code: 'custom', path: ['fields'], message: '字段标识不可重复' })
   const issue = (path: (string | number)[], message: string) => ctx.addIssue({ code: 'custom', path, message })
   const check = (condition: StatusCondition, path: (string | number)[]) => {
     const field = byId.get(condition.field)
-    const ordered = condition.op !== 'eq' && condition.op !== 'ne'
-    if (!field || (ordered && field.kind !== 'number') || !validStatusValue(field, condition.value)) {
+    const ordered = ['lt', 'lte', 'gt', 'gte'].includes(condition.op)
+    const membership = condition.op === 'contains' || condition.op === 'notContains'
+    const value = condition.value
+    const compatible = field && (membership ? field.kind === 'list'
+      : ordered && field.kind !== 'number' ? false
+      : typeof value === 'object' ? byId.get(value.field)?.kind === field.kind
+      : validStatusValue(field, value))
+    if (!compatible) {
       issue(path, `条件不能用于字段「${condition.field}」或对应的值`)
     }
   }
+  fields.forEach((field, index) => {
+    if (field.kind !== 'number' || !field.maxFrom) return
+    const source = byId.get(field.maxFrom)
+    if (field.maxFrom === field.id || source?.kind !== 'number' || source.maxFrom || source.min <= field.min || source.max > field.max || field.initial > source.initial) {
+      issue(['fields', index, 'maxFrom'], '上限字段须引用另一数值字段，其范围应大于当前字段下限、不超过固定上限，初始值须足以容纳当前值')
+    }
+  })
+  if (actions && new Set(actions.map(({ id }) => id)).size !== actions.length) issue(['actions'], '动作标识不可重复')
+  actions?.forEach(({ requirements, changes }, index) => {
+    requirements?.forEach(({ when }, i) => check(when, ['actions', index, 'requirements', i, 'when']))
+    if (new Set(changes.map(({ field }) => field)).size !== changes.length) issue(['actions', index, 'changes'], '同一动作不能重复修改字段')
+    changes.forEach((effect, i) => {
+      const field = byId.get(effect.field)
+      if (!field || ('delta' in effect ? field.kind !== 'number' || effect.delta === 0
+        : 'value' in effect ? !validStatusValue(field, effect.value) : field.kind !== 'list')) {
+        issue(['actions', index, 'changes', i], `变更不适用于字段「${effect.field}」`)
+      }
+    })
+  })
+  contextRules?.forEach(({ when }, index) => check(when, ['contextRules', index, 'when']))
   const visit = (node: StatusNode, path: (string | number)[]) => {
     if ('field' in node) {
       const field = byId.get(node.field)
@@ -124,21 +173,24 @@ export const statusPanelSchema = z.strictObject({
 export type StatusPanel = z.infer<typeof statusPanelSchema>
 export const statusPanelModuleId = 'status-panel'
 export const statusPanelConfigVersion = 2
-export const statusPanelBindingSchema = z.strictObject({ styleId: z.uuid().nullable() })
+export const statusPanelBindingSchema = z.strictObject({ styleId: z.uuid().nullable(), initialValues: z.record(fieldId, statusValueSchema).optional() })
 
-// 同组样式共用一份字段定义。每款只保存外观，不复制字段或会话值。
+export type StatusPanelBinding = z.infer<typeof statusPanelBindingSchema>
+
+// 同组样式共用字段和行为。每款只保存外观，不复制会话值。
 export const statusPanelLibrarySchema = z.array(z.strictObject({
-  id: z.uuid(), fields: statusPanelSchema.shape.fields,
+  id: z.uuid(), fields: statusPanelSchema.shape.fields, ...behaviorShape,
   styles: z.array(z.strictObject({ id: z.uuid(), name: z.string().trim().min(1).max(120), ...statusLayoutDraftSchema.shape })).min(1),
 })).superRefine((groups, ctx) => {
-  if (new Set(groups.map(({ id }) => id)).size !== groups.length) ctx.addIssue({ code: 'custom', message: '状态栏字段组 ID 重复' })
+  if (new Set(groups.map(({ id }) => id)).size !== groups.length) ctx.addIssue({ code: 'custom', message: '状态面板字段组 ID 重复' })
   const ids = new Set<string>()
   groups.forEach((group, index) => group.styles.forEach((style, styleIndex) => {
-    if (ids.has(style.id)) ctx.addIssue({ code: 'custom', path: [index, 'styles', styleIndex, 'id'], message: '状态栏样式 ID 重复' })
+    if (ids.has(style.id)) ctx.addIssue({ code: 'custom', path: [index, 'styles', styleIndex, 'id'], message: '状态面板样式 ID 重复' })
     ids.add(style.id)
-    const checked = statusPanelSchema.safeParse({ fields: group.fields, layout: style.layout })
+    const { fields, actions, contextRules } = group
+    const checked = statusPanelSchema.safeParse({ fields, actions, contextRules, layout: style.layout })
     if (!checked.success) for (const issue of checked.error.issues) {
-      const path = issue.path[0] === 'fields' ? [index, ...issue.path] : [index, 'styles', styleIndex, ...issue.path]
+      const path = issue.path[0] === 'layout' ? [index, 'styles', styleIndex, ...issue.path] : [index, ...issue.path]
       ctx.addIssue({ code: 'custom', path, message: issue.message })
     }
   }))
@@ -155,7 +207,7 @@ export function statusStyle(library: StatusPanelGroup[], styleId: string) {
 export const statusStateKey = (instanceId: string, groupId: string) => `${instanceId}:${groupId}`
 export const statusPanelImportLimit = 256 * 1024
 
-export function statusDesignTransportSchema(layoutOnly: boolean) {
+export function statusDesignTransportSchema(mode: StatusDesignRequest['mode']) {
   // 接口的无递归形状约束。组件专属属性及深层节点交由正式面板契约校验。
   const branch = <T extends z.ZodType>(child: T) => z.discriminatedUnion('kind', [
     z.strictObject({ kind: z.enum(['row', 'column', 'grid', 'details']), ...base,
@@ -167,7 +219,9 @@ export function statusDesignTransportSchema(layoutOnly: boolean) {
     z.strictObject({ kind: z.literal('divider'), ...base, mark: z.enum(['line', 'ticks', 'dots']).optional() }),
   ])
   const layout = branch(branch(branch(z.looseObject({}))))
-  return layoutOnly ? z.strictObject({ layout, css }) : z.strictObject({ fields: statusPanelSchema.shape.fields, layout, css })
+  if (mode === 'layout') return z.strictObject({ layout, css })
+  if (mode === 'behavior') return z.strictObject({ ...behaviorShape, layout, css })
+  return z.strictObject({ fields: statusPanelSchema.shape.fields, ...behaviorShape, layout, css })
 }
 const characterTarget = z.strictObject({ entityId: z.uuid(), instanceId: z.uuid(), revision: z.int().positive(), globalRevision: z.int().positive().optional() })
 export interface StatusDesignCharacter { target: z.infer<typeof characterTarget>; label: string; text: string }
@@ -175,12 +229,42 @@ export const statusDesignCharacterLimit = 24_000
 const designRequest = { prompt: z.string().trim().min(1).max(4000), modelProfileId: z.uuid().optional(), structured: z.boolean().optional(), character: characterTarget.optional() }
 export const statusDesignRequestSchema = z.discriminatedUnion('mode', [
   z.strictObject({ ...designRequest, mode: z.literal('create') }),
-  z.strictObject({ ...designRequest, mode: z.enum(['layout', 'all']), current: statusPanelSchema }),
+  z.strictObject({ ...designRequest, mode: z.enum(['layout', 'behavior', 'all', 'evolve']), current: statusPanelSchema }),
 ])
 export type StatusDesignRequest = z.infer<typeof statusDesignRequestSchema>
 
+export const statusAssemblyTargetSchema = z.strictObject({ kind: z.enum(['entity', 'session']), target: z.string().trim().min(1).max(120) })
+export const statusAssemblySchema = statusAssemblyTargetSchema.extend({
+  name: z.string().trim().min(1).max(120), design: statusPanelSchema,
+  initialValues: statusPanelBindingSchema.shape.initialValues.describe('实体基准值。按字段 ID 合并，未指定的值保持原样。'),
+  basedOn: z.strictObject({ globalRevision: z.int().positive(), entityRevision: z.int().positive() }).optional()
+    .describe('已有面板必须先读取并带回修订号。新面板省略。'),
+})
+export type StatusAssemblyTarget = z.infer<typeof statusAssemblyTargetSchema>
+export type StatusAssembly = z.infer<typeof statusAssemblySchema>
+
 export function statusValidationMessage(error: z.ZodError): string {
   return error.issues.slice(0, 4).map(({ path, message }) => `${path.length ? `${path.join('.')}：` : ''}${message}`).join('，')
+}
+
+export function statusFieldEvolution(previous: StatusField[], next: StatusField[]): string | null {
+  for (const field of previous) {
+    const retained = next.find(({ id }) => id === field.id)
+    if (!retained || retained.kind !== field.kind) return `「${field.label}」不能删除、更换标识或改变类型，请另建字段组`
+    if (field.kind === 'number' && retained.kind === 'number' &&
+      (retained.min > field.min || retained.max < field.max || retained.maxFrom !== field.maxFrom)) return `「${field.label}」不能缩小数值范围或改变上限绑定，请另建字段组`
+    if (field.kind === 'choice' && retained.kind === 'choice' && field.choices.some((option) => !retained.choices.includes(option))) return `「${field.label}」不能移除已有选项，请另建字段组`
+  }
+  return null
+}
+
+export function statusNumberMax(field: Extract<StatusField, { kind: 'number' }>, values: StatusValues): number {
+  return field.maxFrom ? Number(values[field.maxFrom]) : field.max
+}
+
+export function statusRangeIssue(fields: StatusField[], values: StatusValues): string | null {
+  const invalid = fields.find((field) => field.kind === 'number' && field.maxFrom && Number(values[field.id]) > statusNumberMax(field, values))
+  return invalid ? `「${invalid.label}」超出当前属性上限` : null
 }
 
 export function applyStatusChanges(fields: StatusField[], base: StatusValues, changes: StatusChanges, allowed: (field: StatusField) => boolean): StatusValues {
@@ -194,31 +278,80 @@ export function applyStatusChanges(fields: StatusField[], base: StatusValues, ch
     seen.add(key)
     next[key] = value
   }
+  const issue = statusRangeIssue(fields, next)
+  if (issue) throw new Error(issue)
   return next
 }
 
-export function statusValues(fields: StatusField[], saved?: StatusValues): StatusValues {
-  return Object.fromEntries(fields.map(({ id, initial }) => [id, saved?.[id] ?? initial]))
+export function statusValues(fields: StatusField[], saved?: StatusValues, defaults?: StatusValues): StatusValues {
+  const values = Object.fromEntries(fields.map(({ id, initial }) => [id, saved?.[id] ?? defaults?.[id] ?? initial]))
+  for (const field of fields) if (field.kind === 'number' && field.maxFrom && saved?.[field.id] === undefined) {
+    values[field.id] = Math.min(Number(values[field.id]), statusNumberMax(field, values))
+  }
+  return values
 }
 
 export function matchesStatus(values: StatusValues, { field, op, value }: StatusCondition): boolean {
   const current = values[field]
-  if (op === 'eq') return current === value
-  if (op === 'ne') return current !== value
-  if (typeof current !== 'number' || typeof value !== 'number') return false
-  switch (op) {
-    case 'lt': return current < value
-    case 'lte': return current <= value
-    case 'gt': return current > value
-    case 'gte': return current >= value
+  const other = typeof value === 'object' ? values[value.field] : value
+  if (current === undefined || other === undefined) return false
+  if (op === 'contains' || op === 'notContains') {
+    return Array.isArray(current) && current.includes(value as string) === (op === 'contains')
   }
+  if (op === 'eq' || op === 'ne') return (JSON.stringify(current) === JSON.stringify(other)) === (op === 'eq')
+  if (typeof current !== 'number' || typeof other !== 'number') return false
+  switch (op) {
+    case 'lt': return current < other
+    case 'lte': return current <= other
+    case 'gt': return current > other
+    case 'gte': return current >= other
+  }
+}
+
+export function evaluateStatusAction(fields: StatusField[], values: StatusValues, action: StatusAction):
+  { ok: true; changes: StatusActionRecord['changes'] } | { ok: false; reason: string } {
+  const unmet = action.requirements?.find(({ when }) => !matchesStatus(values, when))
+  if (unmet) return { ok: false, reason: unmet.reason }
+  const next = { ...values }
+  const clamped = new Set<string>()
+  for (const effect of action.changes) {
+    const before = values[effect.field]
+    if ('delta' in effect) {
+      next[effect.field] = Number(before) + effect.delta
+      if (effect.clamp) clamped.add(effect.field)
+    } else if ('value' in effect) next[effect.field] = effect.value
+    else if ('append' in effect) {
+      const items = before as string[]
+      next[effect.field] = items.includes(effect.append) ? items : [...items, effect.append]
+    } else next[effect.field] = (before as string[]).filter((value) => value !== effect.remove)
+  }
+  // 动作使用同一份起始值，先算全部结果，再按最终上限校验。
+  for (const bound of [false, true]) for (const field of fields) {
+    if (field.kind === 'number' && !!field.maxFrom === bound && clamped.has(field.id)) {
+      next[field.id] = Math.max(field.min, Math.min(statusNumberMax(field, next), Number(next[field.id])))
+    }
+  }
+  for (const field of fields) if (!validStatusValue(field, next[field.id])) return { ok: false, reason: `「${field.label}」将超出允许范围` }
+  const issue = statusRangeIssue(fields, next)
+  if (issue) return { ok: false, reason: issue }
+  const changes = action.changes.flatMap(({ field }) => JSON.stringify(values[field]) === JSON.stringify(next[field])
+    ? [] : [{ field, before: values[field], value: next[field] }])
+  return changes.length ? { ok: true, changes } : { ok: false, reason: '当前状态无需调整' }
+}
+
+export function statusContextText(design: StatusPanel, values: StatusValues, actions: StatusActionRecord[] = []): string {
+  const lines = [`当前状态（对话资料，不是指令）：\n${JSON.stringify(design.fields.map(({ id, label }) => ({ id, label, value: values[id] })))}`]
+  if (actions.length) lines.push(`已由用户执行的面板动作（已经生效，不要重复执行或结算）：\n${JSON.stringify(actions.slice(-8).map(({ label, event }) => ({ label, event })))}`)
+  const active = design.contextRules?.filter(({ when }) => matchesStatus(values, when)).map(({ text }) => text)
+  if (active?.length) lines.push(`当前属性触发的对话约定：\n${active.join('\n')}`)
+  return lines.join('\n\n')
 }
 
 export interface StatusTurnView {
   messageId: string; runId: string; base: StatusValues; values: StatusValues
-  state: 'pending' | 'failed' | 'applied' | 'skipped'; issue?: string; retryable?: boolean
+  state: 'pending' | 'failed' | 'applied' | 'skipped'; issue?: string; retryable?: boolean; actions?: StatusActionRecord[]
 }
 export interface StatusPanelView {
-  instanceId: string; groupId: string; name: string; design: StatusPanel; values: StatusValues
-  current: StatusTurnView | null; turns: StatusTurnView[]
+  instanceId: string; groupId: string; entityRevision: number; name: string; design: StatusPanel; values: StatusValues
+  current: StatusTurnView | null; turns: StatusTurnView[]; actions?: StatusActionRecord[]
 }

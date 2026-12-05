@@ -126,6 +126,8 @@ async function bootstrap(): Promise<void> {
 
   registerBuiltinModules(registry, { readKey: (provider) => credentials.searchKey(provider), hasKey: (provider) => credentials.hasSearch(provider) }, drawing.tool.bind(drawing), {
     settings: guideSettings(mediaChat, registry, id => chat.settingsSession(id), id => chat.load(id), applyCommand),
+    readStatusPanel: (args, moduleId) => chat.readStatusAssembly(args, moduleId),
+    proposeStatusPanel: (args, module) => chat.prepareStatusAssembly(args, module),
     resources: (kind, query) => chat.configurationResources(kind, query),
     preset: id => chat.configurationPreset(id),
     entity: id => chat.configurationEntity(id),

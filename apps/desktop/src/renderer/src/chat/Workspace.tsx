@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { UsersRound, TriangleAlert, ArrowDown, ArrowUp, AudioLines, BookOpen, Check, ChevronRight, Copy, CornerDownRight, Ellipsis, Eye, EyeOff, GitFork, History, Layers3, Menu, PanelLeftClose, PanelLeftOpen, PanelsTopLeft, MessageSquarePlus, Pencil, Pin, Play, Plus, RotateCcw, Search, Send, Settings, Settings2, Sparkles, Square, Trash2, UserRound, X } from 'lucide-react'
+import { Activity, UsersRound, TriangleAlert, ArrowDown, ArrowUp, AudioLines, BookOpen, Check, ChevronRight, Copy, CornerDownRight, Ellipsis, Eye, EyeOff, GitFork, History, Layers3, Menu, PanelLeftClose, PanelLeftOpen, PanelsTopLeft, MessageSquarePlus, Pencil, Pin, Play, Plus, RotateCcw, Search, Send, Settings, Settings2, Sparkles, Square, Trash2, UserRound, X } from 'lucide-react'
 import { conversationRows, initialGreetings, replyVersions, type ActiveRun, type ChatCommand, type Scene, type ChatInputPreviewQuery, type RunIntent, type RunProgress, type ContextItem, type CustomEntry, type Entity, type ModuleEntry, type ModuleInstance, type ModuleMode, type Session, type SessionSummary, type UnavailableEntity, type VariableBinding, type RunSummary } from '@chatsupi/core/chat-contracts'
 import { resolveReadingTypography } from '@chatsupi/core/appearance'
 import { speechConnection, activeSpeech, speechMessage, speechVersion, type SpeechTarget } from '@chatsupi/core/speech'
@@ -44,6 +44,7 @@ import { useDraftWorldBookPreview } from './WorldBookActivity'
 import { MarkdownContent } from './MarkdownContent'
 import { RegexReply } from './RegexReply'
 import { StatusReply, type StatusReplyView } from './StatusReply'
+import { StartingStatusPanel, currentStatusId, initialStatusId, type StatusPanelOperations } from './StatusActions'
 import { activeDrawing, IllustrationDialog, Picture } from './IllustrationDialog'
 import { DrawingPresets } from './IllustrationFields'
 import { VoiceLibraryOptions } from './VoicePicker'
@@ -257,11 +258,18 @@ export function Workspace() {
   const sceneNotice = session ? sceneNotices[session.id] : undefined
   const modelChoosesSpeaker = !!session?.scene && session.scene.memberIds.length > 1 && session.settings.sceneSpeakerMode === 'model'
   const [statusViews, setStatusViews] = useState<Partial<Record<string, StatusReplyView>>>({})
-  const currentStatusView = session ? {
-    view: statusViews[session.id] ?? { section: 'panel' as const, expanded: true },
-    change: (view: StatusReplyView) => setStatusViews((current) => ({ ...current, [session.id]: view })),
-  } : undefined
+  const [startingStatusIds, setStartingStatusIds] = useState<Partial<Record<string, string>>>({})
+  const statusViewKey = (instanceId: string) => `${sessionId}:${instanceId}`
+  const changeStatusView = (instanceId: string, view: StatusReplyView) => setStatusViews((current) => ({ ...current, [statusViewKey(instanceId)]: view }))
   const statusPanel = state?.statusPanel
+  const actionPanels = session?.scene ? session.scene.memberIds.flatMap((id) => {
+    const panel = state?.memberViews?.[id]?.panel
+    return panel ? [{ panel, owner: session.scene!.names[id] }] : []
+  }) : statusPanel ? [{ panel: statusPanel, owner: null }] : []
+  const startingPanels = actionPanels.filter(({ panel }) => !panel.current)
+  const startingSelection = sessionId ? startingStatusIds[sessionId] : undefined
+  const showStartingStatus = !!startingPanels.length && (!!startingSelection || startingPanels.some(({ panel }) => panel.design.actions?.length))
+  const statusLocked = busy || !!active || !!sceneTurn
   const statusPending = statusPanel?.current?.state === 'pending'
   const statusFailed = statusPanel?.current?.state === 'failed'
   const statusTurns = useMemo(() => new Map(statusPanel?.turns.map((turn) => [turn.messageId, turn])), [statusPanel?.turns])
@@ -314,6 +322,29 @@ export function Workspace() {
     }
   }, [navigationCollapsed, contextOpen, portraitOpen])
   const perform = async (command: ChatCommand): Promise<void> => { await execute(command) }
+  const statusOperations: StatusPanelOperations | undefined = session && state ? {
+    edit: (panel, changes) => perform({ type: 'status.edit', sessionId: session.id, version: session.version,
+      instanceId: panel.instanceId, groupId: panel.groupId, changes }),
+    action: (panel, actionId) => perform({ type: 'status.action', sessionId: session.id, version: session.version,
+      instanceId: panel.instanceId, groupId: panel.groupId, entityRevision: panel.entityRevision, globalRevision: state.global.revision, actionId }),
+  } : undefined
+  const selectStartingStatus = (id: string) => {
+    if (sessionId) setStartingStatusIds((current) => ({ ...current, [sessionId]: id }))
+  }
+  const jumpToStatus = () => {
+    const preferred = actionPanels.find(({ panel }) => panel.instanceId === statusPanel?.instanceId) ?? actionPanels[0]
+    if (!preferred) return
+    const { panel } = preferred
+    if (panel.current) changeStatusView(panel.instanceId, { section: 'panel', expanded: true })
+    else selectStartingStatus(panel.instanceId)
+    requestAnimationFrame(() => {
+      const section = document.getElementById(panel.current ? currentStatusId(panel.instanceId) : initialStatusId)
+      if (!section) return
+      const focus = section.querySelector<HTMLElement>('[data-status-tab="panel"]') ?? section
+      focus.focus({ preventScroll: true })
+      section.scrollIntoView({ block: 'start' })
+    })
+  }
   const generateTitle = async (id: string) => {
     if (requestedTitles.includes(id)) return
     setRequestedTitles((current) => [...current, id])
@@ -663,6 +694,8 @@ export function Workspace() {
                 <BookOpen size={16} aria-hidden="true" />
                 {visibleBookCount !== null && visibleBookCount > 0 && <span className="world-book-activity-badge" aria-hidden="true">{visibleBookCount > 99 ? '99+' : visibleBookCount}</span>}
               </button>}
+              {!!actionPanels.length && <button type="button" className="icon-button" aria-label="定位当前状态面板" title="定位当前状态面板"
+                onClick={jumpToStatus}><Activity size={16} aria-hidden="true" /></button>}
               <button type="button" className="icon-button" aria-label="会话设置" title="会话设置" aria-haspopup="dialog" onClick={() => setEditor({ kind: 'session-settings' })}><Settings size={16} aria-hidden="true" /></button>
               <button ref={contextTrigger} type="button" className="icon-button" aria-label="上下文" title="上下文" aria-expanded={contextOpen} aria-controls={contextOpen ? 'workspace-context' : undefined} onClick={() => {
                 const next = !contextOpen
@@ -717,6 +750,7 @@ export function Workspace() {
               const rowDrawing=author && activeDrawing(author,rowSession)
               const rowPanel=memberView ? memberView.panel : statusPanel
               const statusTurn = memberView ? rowPanel?.turns.find(t=>t.messageId===id) : statusTurns.get(id)
+              const currentPanel = rowPanel?.current?.messageId === id && actionPanels.some(({ panel }) => panel.instanceId === rowPanel.instanceId) ? rowPanel : undefined
               const extending = generating && active.result.kind === 'extend'
               const renderText = (text: string, streaming = false) => <RegexReply text={text} streaming={streaming} className={streaming ? 'message-text chat-prose streaming-text' : 'message-text chat-prose'}
                 depth={index < 0 ? 0 : session.messages.length - index - 1} rules={generating ? (extending && message?.author !== 'model' ? [] : active.regexRules) : session.scene ? session.scene.rulesBySpeaker?.[authorId] ?? [] : state.replyRegex.rules}
@@ -765,8 +799,11 @@ export function Workspace() {
                 {(clip || speechJob) && <SpeechAttachment key={`${id}:${voiceVersion}`} {...{ clip }} job={speechJob}
                   stale={clip?.sourceText !== message.text} sessionId={session.id} autoPlay={!!clip && replySpeech.playId === clip.id && !generating}
                   consumed={replySpeech.consumed} remove={(clipId) => void removeSpeech(clipId, session.id)} report={setError} />}
-                {rowPanel && statusTurn && !isInlineEditing && <StatusReply key={statusTurn.runId} panel={rowPanel} turn={statusTurn} session={session} send={send}
-                  locked={busy || !!active} currentView={rowPanel.current?.messageId === id ? currentStatusView : undefined} />}
+                {rowPanel && statusTurn && <StatusReply key={statusTurn.runId} panel={rowPanel} turn={statusTurn} session={session} send={send}
+                  locked={statusLocked || isInlineEditing} currentView={currentPanel && statusOperations ? {
+                    view: statusViews[statusViewKey(currentPanel.instanceId)] ?? { section: 'panel', expanded: true },
+                    change: (view) => changeStatusView(currentPanel.instanceId, view), operations: statusOperations,
+                  } : undefined} />}
                 {!isInlineEditing && <MessageFooter {...{ message, attempts, state, send }} busy={busy || statusPending} links={destinationLinks(shownAttempts)}
                   primary={<>
                     <button type="button" disabled={!message.text} className="icon-button" data-copied={copied || undefined} aria-label="复制" title={copied ? '已复制正文' : message.author === 'model' && state.replyRegex.rules.some((rule) => rule.enabled && rule.target !== 'context') ? '复制消息原文' : '复制消息'} onClick={() => void copyMessage(message.id, message.text)}>{copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}</button>
@@ -816,6 +853,8 @@ export function Workspace() {
               </Fragment>
             })}
             {latestRun?.replyId === null && outcome([latestRun])}
+            {showStartingStatus && statusOperations && <StartingStatusPanel panels={startingPanels} operations={statusOperations}
+              selectedId={startingSelection ?? statusPanel?.instanceId} select={selectStartingStatus} locked={statusLocked} />}
           </div>
           </div>
           <footer className="composer">

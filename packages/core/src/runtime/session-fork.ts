@@ -124,12 +124,26 @@ export function forkSession(store: ChatStore, registry: ModuleRegistry, global: 
       return [{ ...entry, id: entryId, enabled: entry.enabled && !cutAnchor }]
     }) }
     const statusEdits = Object.fromEntries(Object.entries(view.context.statusEdits ?? {}).flatMap(([key, { initial }]) => initial ? [[key, { initial }]] : []))
+    const statusActions = Object.fromEntries(Object.entries(view.context.statusActions ?? {}).flatMap(([key, { initial }]) => initial ? [[key, { initial }]] : []))
+    const statusActionJournal = Object.fromEntries(Object.entries(view.context.statusActionJournal ?? {}).flatMap(([key, journal]) => {
+      const count = end === source.messages.length - 1 ? journal.length
+        : journal.findLastIndex(({ afterMessageId }) => afterMessageId === null || kept.has(afterMessageId)) + 1
+      return count ? [[key, journal.slice(0, count)]] : []
+    }))
     if (!('issue' in entity)) {
       entities.set(owner, entity)
-      const panel = sessionStatus(status, scoped, entity, { ...view, messages: prefix })?.view
-      if (panel) statusEdits[statusStateKey(panel.instanceId, panel.groupId)] = { initial: panel.values }
+      const frame = sessionStatus(status, scoped, entity, { ...view, messages: prefix, context: { ...view.context, statusActionJournal } })
+      if (frame) {
+        const key = statusStateKey(frame.view.instanceId, frame.view.groupId)
+        statusEdits[key] = { initial: frame.view.values }
+        if (frame.inputActions.length) statusActions[key] = { initial: frame.inputActions }
+        else delete statusActions[key]
+        delete statusActionJournal[key]
+      }
     } else if (source.scene?.memberIds.includes(owner)) notes.add(`成员「${entity.name}」的配置不可用，未能还原其状态面板。`)
     context.statusEdits = Object.keys(statusEdits).length ? statusEdits : undefined
+    context.statusActions = Object.keys(statusActions).length ? statusActions : undefined
+    context.statusActionJournal = Object.keys(statusActionJournal).length ? statusActionJournal : undefined
     context.macroVariables = forkMacros(store, view, runs.filter(({ run }) => (run.speakerId ?? source.entityId) === owner), notes)
     return { ...base, entityId: owner, context, settings: view.settings }
   })

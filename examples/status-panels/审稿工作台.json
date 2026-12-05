@@ -1,0 +1,30 @@
+{
+  "fields": [
+    { "id": "stage", "label": "审稿阶段", "kind": "choice", "choices": ["讨论结构", "逐段润色"], "initial": "讨论结构", "model": false },
+    { "id": "draft", "label": "当前稿次", "kind": "number", "min": 1, "max": 20, "initial": 1, "model": false },
+    { "id": "focus", "label": "当前重点", "kind": "text", "initial": "情节因果与章节节奏", "model": false }
+  ],
+  "actions": [
+    {
+      "id": "polish", "label": "开始逐段润色", "event": "用户已将审稿阶段切换为逐段润色。",
+      "requirements": [{ "when": { "field": "stage", "op": "eq", "value": "讨论结构" }, "reason": "当前已是逐段润色" }],
+      "changes": [{ "field": "stage", "value": "逐段润色" }, { "field": "focus", "value": "句子节奏、重复表达、视角一致" }]
+    },
+    {
+      "id": "new_draft", "label": "进入下一稿", "event": "用户开始审阅下一稿，先重新核对整体结构。",
+      "changes": [{ "field": "draft", "delta": 1 }, { "field": "stage", "value": "讨论结构" }, { "field": "focus", "value": "情节因果与章节节奏" }]
+    }
+  ],
+  "contextRules": [
+    { "when": { "field": "stage", "op": "eq", "value": "讨论结构" }, "text": "先检查情节因果、章节节奏和人物动机，不逐句改写。" },
+    { "when": { "field": "stage", "op": "eq", "value": "逐段润色" }, "text": "只审阅用户当前给出的段落，保留情节和人物声音，再给出小范围替换建议。" }
+  ],
+  "layout": {
+    "kind": "column", "style": { "border": "solid", "borderColor": "line", "radius": 10, "padding": 14, "gap": 10 },
+    "children": [
+      { "kind": "row", "children": [{ "kind": "badge", "field": "stage" }, { "kind": "value", "field": "draft" }] },
+      { "kind": "divider" },
+      { "kind": "value", "field": "focus" }
+    ]
+  }
+}
