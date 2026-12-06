@@ -63,10 +63,10 @@ export function settingsTools(access: SettingsAccess): ToolContribution[] {
     return targets(a.scope, a)
   }, tool: {
     name: 'inspect_app_settings', label: '查看指定的配置字段', description: '按需查询配置。list 列字段或数组成员 ID，value 仅读取指定路径，schema 列可编辑字段或解释一个顶层字段。固定字段结构和 session / actions 不需要指定具体对象。catalog 下有 entity、session、scene、preset 和 modules（模块定义、默认配置及表单）。session 可查 context、tools、roster 和 actions。交互状态面板查 global / statusPanels 的 schema；catalog / modules 可查 status-panel 的模块版本和默认配置。先查目录与结构，不猜字段或 ID，不读取消息和凭据。', parameters: z.toJSONSchema(readArgs),
-    approvalPolicy: (raw, targetLabel) => {
+    approvalPolicy: (raw, target) => {
       const a = readArgs.parse(raw)
       if (readsStructure(a)) return 'automatic'
-      const group = a.scope === 'global' && a.path.length ? `全局设置中的「${a.path[0]}」` : targetLabel
+      const group = target ? `${target.label}（${target.id.slice(-8)}）` : a.scope === 'global' && a.path.length ? `全局设置中的「${a.path[0]}」` : undefined
       if (group) return { sessionGrant: {
         scope: `读取${group}的全部可读配置`, exactLabel: '记住相同查询',
         notice: '读取结果会发送给本会话所选的模型。放行整个范围后，后续查询该范围内的其他字段也无需确认，换模型后仍有效。',

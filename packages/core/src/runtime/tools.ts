@@ -132,7 +132,7 @@ export class RunTools {
         if (!('prepareChange' in item.tool)) this.resolvedArgs.set(call.callId, args)
       }
       if ('execute' in item.tool) {
-        const policy = item.tool.approvalPolicy?.(args, target?.label)
+        const policy = item.tool.approvalPolicy?.(args, target)
         if (policy === 'automatic') automatic = true
         else if (policy) info = { ...info, sessionGrant: policy.sessionGrant }
       }

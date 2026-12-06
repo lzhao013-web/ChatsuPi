@@ -658,7 +658,7 @@ test('通用设置：记住实体的读取范围，重启后换字段不重审�
   const catalog = await load(), id = catalog.sessions.find(s => s.entityId === catalog.guideEntityId)!.id
   const query = (target: string, path: string[]) => proposeSetting(id, { scope: 'entity', target, path, mode: 'value' }, 'inspect_app_settings')
   const first = await query(entity.id, ['name'])
-  await page.getByRole('button', { name: `本会话允许读取实体：${entity.name}的全部可读配置`, exact: true }).click()
+  await page.getByRole('button', { name: `本会话允许读取实体：${entity.name}（${entity.id.slice(-8)}）的全部可读配置`, exact: true }).click()
   const approved = await finish(id, first)
   expect(approved.toolCalls.at(-1)?.status).toBe('succeeded')
   expect(approved.toolGrants).toHaveLength(1)
