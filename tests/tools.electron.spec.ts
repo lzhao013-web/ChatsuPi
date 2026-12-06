@@ -143,6 +143,25 @@ test('内置向导：首次并行打开只创建一次，保留旧实体，改�
   expect(requests).toEqual([])
 })
 
+test('内置向导：升级旧版默认工作指令，不改写自定义正文或其他实体', async () => {
+  const opened = await command({ type: 'guide.open' }); if (opened.kind !== 'session') throw new Error('未打开向导')
+  const guide = (await load(opened.id)).currentEntity!, original = guide.instances.find(i => i.name === '向导工作方式')!
+  const legacy = '你是 ChatsuPi 向导。用户问用法时给出简明步骤，明确要求动手时调用合适的配置工具。区分实体默认值和本会话的修改，每次操作按用户指明的对象名称或草稿引用的 ID 确定范围，不沿用其他操作的目标。同名时让工具显示候选项，不猜测 ID。不知道目标状态就先检查。只依据真实工具结果报告完成、拒绝或失败。不要索取凭据或声称已经取得文件授权。'
+  const working = { ...original, name: '我的工作规则', config: { ...original.config, text: legacy } }
+  const custom = { ...working, instanceId: randomUUID(), config: { ...working.config, text: `${legacy}先列出摘要。` } }
+  await command({ type: 'entity.save', ...guide, instances: [...guide.instances.map(i => i.instanceId === original.instanceId ? working : i), custom], confirmedRemovedIds: [], confirmedSessionIds: [] })
+  const other = await command({ type: 'entity.create', name: guide.name, presetId: null }); if (other.kind !== 'entity') throw new Error('未建同名实体')
+  const otherEntity = (await load()).entities.find(e => e.id === other.id)!
+  await command({ type: 'entity.save', ...otherEntity, instances: [{ ...working, instanceId: randomUUID() }], confirmedRemovedIds: [], confirmedSessionIds: [] })
+  const sessionBefore = (await load(opened.id)).session
+  await app.close(); await launch()
+  const upgraded = await load(opened.id)
+  expect(upgraded.session).toEqual(sessionBefore)
+  expect(upgraded.currentEntity!.instances.find(i => i.instanceId === original.instanceId)).toEqual({ ...working, config: original.config })
+  expect(upgraded.currentEntity!.instances.find(i => i.instanceId === custom.instanceId)).toEqual(custom)
+  expect(upgraded.entities.find(e => e.id === other.id)!.instances[0].config.text).toBe(legacy)
+})
+
 test('内置向导：资源入口保留草稿，默认联网和只读文件工具不继承来源权限', async () => {
   const { id: source } = await setup()
   const sourceState = await runWithApproval(source, true); expect(sourceState.toolGrants).toHaveLength(1)
@@ -230,6 +249,42 @@ test('配置向导：创建只读助手、拒绝与执行、作用范围和结�
   await approval(src, attach.call, true); await finish(src, attach.run)
   expect((await load(target)).memoryBooks.map(b => b.name)).toEqual(['剧情线索'])
   expect((await load(sibling.id)).memoryBooks).toEqual([])
+})
+
+for (const kind of ['entity', 'session'] as const) test(`配置向导：用创建结果的 ${kind} ID 给第五个同名实体装面板`, async () => {
+  const name = '同名审稿助手'
+  await configureModel(page, { provider: { kind: 'openai-compatible', baseUrl: endpoint, modelId: 'test-model', authMode: 'none' }, maxTokens: 256, temperature: null })
+  for (let i = 0; i < 4; i++) {
+    const e = await command({ type: 'entity.create', name, presetId: null }); if (e.kind !== 'entity') throw new Error('未建同名实体')
+    await command({ type: 'session.create', entityId: e.id, title: '对话 1' })
+  }
+  const previous = (await load()).entities
+  const guide = await command({ type: 'guide.open' }); if (guide.kind !== 'session') throw new Error('未打开向导')
+  responsePlan = ['tool', 'tool', 'answer']; toolNames = ['create_chat_entity']; toolArgs = () => ({ name, instructions: '', capabilities: [] })
+  await edit(guide.id, { type: 'send', text: `新建「${name}」，给${kind === 'session' ? '首个单聊' : '新实体'}装配面板。` })
+  const create = await waiting(guide.id)
+  expect(requests[0].tools?.find(t => t.function.name === 'assemble_status_panel')?.function).toMatchObject({ parameters: { properties: { design: { properties: { layout: { description: expect.stringMatching(/details[^。]*label/) } } } } } })
+  toolNames = ['assemble_status_panel']
+  const design = { fields: [], layout: { kind: 'details', label: '线索', children: [{ kind: 'resources', valueType: 'image', label: '现场图片' }] } }
+  toolArgs = () => {
+    // 模拟模型只从刚收到的工具消息取 ID，不从应用状态推断目标。
+    const result = requests.at(-1)?.messages.findLast(m => m.role === 'tool')?.content
+    const ids = typeof result === 'string' ? JSON.parse(result.slice(result.lastIndexOf('\n') + 1)) : {}
+    return { kind, target: ids[`${kind}Id`], name: '审稿台', design }
+  }
+  const approve = (call: typeof create) => command({ type: 'tool.approve', sessionId: guide.id, runId: call.runId, callId: call.callId, allow: true, remember: false })
+  await approve(create)
+  const proposal = await waiting(guide.id)
+  expect(proposal.targetChoices).toBeUndefined(); expect(proposal.changePreview).toMatchObject({ kind: 'configuration', title: '装配「审稿台」' })
+  const before = await load(), entity = before.entities.find(e => e.name === name && !previous.some(old => old.id === e.id))!
+  const session = before.sessions.find(s => s.entityId === entity.id)!
+  expect(proposal.args).toMatchObject({ kind, target: kind === 'entity' ? entity.id : session.id })
+  expect(entity.instances).toEqual([])
+  await approve(proposal); await finish(guide.id, create.runId)
+  const saved = await load(session.id)
+  expect(saved.currentEntity!.instances.map(i => i.moduleId)).toContain('status-panel')
+  expect(saved.statusPanel?.name).toBe(kind === 'session' ? '审稿台' : undefined)
+  for (const old of previous) expect(saved.entities.find(e => e.id === old.id)).toEqual(old)
 })
 
 test('配置向导：限定读取范围、过期提议不覆盖、本轮授权不能跨对象', async () => {

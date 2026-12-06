@@ -25,13 +25,13 @@ export interface ConfigurationActions {
   entity: (id: string) => Entity
   saveEntity: (entity: Entity, patch: EntityPatch) => Promise<void>
   savePreset: (entity: Entity, name: string) => string
-  create: (modelProfileId: string, name: string, modules: ModuleTemplate[], preset?: { id: string; revision: number }) => string
+  create: (modelProfileId: string, name: string, modules: ModuleTemplate[], preset?: { id: string; revision: number }) => { entityId: string; sessionId: string }
   target: (id: string) => Target
   addRule: (id: string, version: number, name: string, text: string) => Promise<void>
   attach: (id: string, version: number, revision: number, module: ModuleTemplate) => void
 }
 const name = z.string().trim().min(1).max(120)
-const target = name.describe('用户指明的准确名称，或消息中引用的 ID。不要猜测。')
+const target = name.describe('优先用用户引用或本任务工具结果中对应类型的 ID。没有 ID 时用用户指明的准确名称，不猜测。')
 const capability = z.enum(['read_files', 'session_memory', 'entity_memory'])
 const createArgs = z.strictObject({ name, preset: target.optional(), instructions: z.string().describe('新增的回答规则。完全沿用预设时可留空。'), capabilities: z.array(capability).describe('无需工具时传空数组。read_files 只装配只读文件工具。') })
 const inspectArgs = z.strictObject({ kind: kinds, target })
@@ -70,13 +70,13 @@ export function configurationTools(actions: ConfigurationActions): ModuleDefinit
       function targets(kind: Kind, args: { target: string }) { return matches(kind, args.target).map(r => ({ ...r, args: { ...args, target: r.id } })) }
       const tools: ToolContribution[] = [{ toolId: 'create', scope: async () => '新实体和首个会话，不修改已有实体',
         resolveTargets: raw => { const args = createArgs.parse(raw); return args.preset ? matches('preset', args.preset).map(r => ({ ...r, args: { ...args, preset: r.id } })) : undefined }, tool: {
-          name: 'create_chat_entity', label: '创建实体与会话', description: '创建独立的实体及首个会话。用户指定预设时复制其模块。不会选择工作目录或授予工具权限。', parameters: parameters(createArgs),
+          name: 'create_chat_entity', label: '创建实体与会话', description: '创建独立的实体及首个会话。成功后返回 entityId 和 sessionId。继续配置新实体时使用 entityId，配置首个单聊时使用 sessionId，不按名称重新查找。用户指定预设时复制其模块。不会选择工作目录或授予工具权限。', parameters: parameters(createArgs),
           prepareChange: async raw => {
             const { name, instructions, capabilities, preset } = createArgs.parse(raw), base = preset ? actions.preset(preset) : undefined
             const modules = capabilities.map(capabilityModule)
             if (instructions) modules.unshift(instructionModule(instructions))
             const summary = [...(base ? [`从预设「${base.name}」复制：${base.modules.join('、') || '无模块'}`] : []), `新增模块：${modules.map(m => m.name).join('、') || '无'}`, '沿用助手会话的模型配置。工作目录为空，不复制人设或授权。', ...(instructions ? [`\n回答规则：\n${instructions}`] : [])].join('\n')
-            return change(`新建「${name}」`, summary, () => output(`已创建「${name}」及首个会话。`, { sessionId: actions.create(modelProfileId, name, modules, base) }))
+            return change(`新建「${name}」`, summary, () => output(`已创建「${name}」及首个会话。`, actions.create(modelProfileId, name, modules, base)))
           },
         } }, { toolId: 'inspect', scope: async () => '只查看模块名称和状态', resolveTargets: raw => { const a = inspectArgs.parse(raw); return targets(a.kind, a) }, tool: {
           name: 'inspect_configuration_target', label: '查看模块状态', description: '查看指定实体、单聊或预设的模块名称和启停状态。不读取聊天、规则正文、笔记或凭据。', parameters: parameters(inspectArgs),

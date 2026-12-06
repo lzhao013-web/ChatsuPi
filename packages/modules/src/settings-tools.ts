@@ -8,7 +8,7 @@ const path = z.array(z.string().min(1).max(256)).max(32).describe('字段路径�
 const edit = z.strictObject({ path: path.min(1), op: z.enum(['set', 'remove', 'append', 'image']), valueJson: z.string().optional().describe('set 或 append 的 JSON 值。字符串需含 JSON 引号。新 ID 用 "$new:别名"，同一提议内复用。'),
   url: z.string().max(8192).optional().describe('image 操作的图片公开地址。给出时由应用下载并导入本机；省略时由用户在对话里选图。') })
 export type SettingsEdit = z.infer<typeof edit>
-const address = { target: z.string().trim().min(1).max(120).optional().describe('非全局对象的准确名称或 ID。') }
+const address = { target: z.string().trim().min(1).max(120).optional().describe('非全局对象优先用用户引用或本任务工具结果中对应类型的 ID。没有 ID 时用准确名称。') }
 const readArgs = z.strictObject({ scope: z.enum([...scopes.options, 'catalog']), ...address, path, mode: z.enum(['list', 'value', 'schema']) })
 const writeArgs = z.strictObject({ scope: scopes, ...address, edits: z.array(edit).min(1), replacementModelId: z.string().min(1).optional().describe('删除会话正在使用的模型时，指定替代模型配置 ID，或本提议中的 $new:别名。') })
 export const sessionSettingActions = ['session.rename', 'session.members', 'session.speaker', 'module.include', 'module.state', 'module.select-resources', 'variable.save', 'custom-macros.save', 'entry.save', 'entry.move', 'entry.state', 'entry.reset', 'custom.create', 'custom.save', 'custom.delete', 'memory.read-only', 'tool.state', 'tool.group'] as const
@@ -24,6 +24,11 @@ export interface SettingsAccess {
   sessionAction: (id: string, action: Action, fields: string) => Proposal
 }
 const scopeNames = { global: '全局', entity: '实体', scene: '场景', session: '会话', preset: '预设', catalog: '配置目录' }
+function readsStructure({ scope, path: [first], mode }: SettingsRead) {
+  // 目录中的资源名称和普通 list 可能包含用户数据，不按 mode 一概放行。
+  if (scope === 'catalog') return !first || first === 'modules'
+  return mode === 'schema' || (scope === 'session' && first === 'actions')
+}
 function selectedImage(edits: SettingsEdit[]) {
   const selection = edits.filter(e => e.op === 'image')
   if (!selection.length) return undefined
@@ -52,8 +57,21 @@ export function settingsTools(access: SettingsAccess): ToolContribution[] {
   }
   return [{ toolId: 'read-settings', scope: async raw => {
     const a = readArgs.parse(raw); return `向当前模型提供${scopeNames[a.scope]}设置：${a.mode} ${JSON.stringify(a.path)}`
-  }, resolveTargets: raw => { const a = readArgs.parse(raw); return targets(a.scope, a) }, tool: {
-    name: 'inspect_app_settings', label: '查看指定的配置字段', description: '按需查询配置。list 列字段或数组成员 ID，value 仅读取指定路径，schema 列可编辑字段或解释一个顶层字段。catalog 下有 entity、session、scene、preset 和 modules（模块定义、默认配置及表单）。session 可查 context、tools、roster 和 actions。交互状态面板查 global / statusPanels 的 schema；catalog / modules 可查 status-panel 的模块版本和默认配置。先查目录与结构，不猜字段或 ID，不读取消息和凭据。', parameters: z.toJSONSchema(readArgs),
+  }, resolveTargets: raw => {
+    const a = readArgs.parse(raw)
+    if (readsStructure(a) && a.scope !== 'global' && a.scope !== 'catalog') return undefined
+    return targets(a.scope, a)
+  }, tool: {
+    name: 'inspect_app_settings', label: '查看指定的配置字段', description: '按需查询配置。list 列字段或数组成员 ID，value 仅读取指定路径，schema 列可编辑字段或解释一个顶层字段。固定字段结构和 session / actions 不需要指定具体对象。catalog 下有 entity、session、scene、preset 和 modules（模块定义、默认配置及表单）。session 可查 context、tools、roster 和 actions。交互状态面板查 global / statusPanels 的 schema；catalog / modules 可查 status-panel 的模块版本和默认配置。先查目录与结构，不猜字段或 ID，不读取消息和凭据。', parameters: z.toJSONSchema(readArgs),
+    approvalPolicy: (raw, targetLabel) => {
+      const a = readArgs.parse(raw)
+      if (readsStructure(a)) return 'automatic'
+      const group = a.scope === 'global' && a.path.length ? `全局设置中的「${a.path[0]}」` : targetLabel
+      if (group) return { sessionGrant: {
+        scope: `读取${group}的全部可读配置`, exactLabel: '记住相同查询',
+        notice: '读取结果会发送给本会话所选的模型。放行整个范围后，后续查询该范围内的其他字段也无需确认，换模型后仍有效。',
+      } }
+    },
     execute: async (_call, raw) => {
       const value = await access.read(readArgs.parse(raw))
       return { content: [{ type: 'text', text: JSON.stringify(value) ?? 'null' }], details: undefined }
@@ -69,6 +87,7 @@ export function settingsTools(access: SettingsAccess): ToolContribution[] {
       prepareChange: async raw => { const a = actionArgs.parse(raw); return proposal('session', a.target, access.sessionAction(a.target, a.action, a.fieldsJson)) },
     } }, { toolId: 'local-settings-page', scope: async raw => `提供本机设置入口：${localPageArgs.parse(raw).page}`, tool: {
       name: 'show_local_settings', label: '提供本机设置入口', description: '用户需要填写 API Key、登录账号、导入参考录音或清理缓存时提供本机设置入口。不要让用户把密钥贴进聊天；此工具不读取或修改凭据，不执行清理。', parameters: z.toJSONSchema(localPageArgs),
+      approvalPolicy: () => 'automatic',
       execute: async (_call, raw) => ({ content: [{ type: 'text', text: '已提供本机设置入口。尚未填写凭据、登录或执行操作。' }], details: { localPage: localPageArgs.parse(raw).page } }),
     } }]
 }

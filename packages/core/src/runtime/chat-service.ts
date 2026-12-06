@@ -478,9 +478,11 @@ export class ChatService {
     return { id, revision, name, modules: modules.map(m => `${m.name}（${m.moduleId}${m.enabled ? '' : '，停用'}）`) }
   }
   /** 与手动创建共用初始消息、模块校验及实体和首个会话的提交边界。 */
-  startConfiguredEntity(name: string, modules: ModuleTemplate[], settings: SessionSettings, base?: { id: string; revision: number }): string {
+  startConfiguredEntity(name: string, modules: ModuleTemplate[], settings: SessionSettings, base?: { id: string; revision: number }) {
     const instances = base ? instantiatePreset(this.presets.get(base.id, base.revision)) : []
-    return this.startEntity({ id: randomUUID(), revision: 1, name, instances: [...instances, ...instantiatePreset({ modules })] }, settings)
+    const entityId = randomUUID()
+    const sessionId = this.startEntity({ id: entityId, revision: 1, name, instances: [...instances, ...instantiatePreset({ modules })] }, settings)
+    return { entityId, sessionId }
   }
   private startEntity(entity: Entity, settings: SessionSettings, images?: Record<string, string>): string {
     const global = this.store.configs.global()

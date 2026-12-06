@@ -38,7 +38,7 @@ import { guideSettings } from './guide-settings'
 import { validateMediaReferences } from './media-references'
 import type { GlobalAppearance } from '@chatsupi/core/appearance'
 import { paletteWindowBackground } from '../shared/appearance-palette'
-import { guideModules } from '../presets/guide'
+import { guideModules, upgradeGuideInstructions } from '../presets/guide'
 import { migrateContextText, publicDownload, registerBuiltinModules, importSillyTavernWorldBook, importSillyTavernPreset } from '@chatsupi/modules'
 import { importRemoteImage } from './remote-image'
 import { entityExportRequestSchema, entityFileLimit, nativeFileSchema } from '@chatsupi/core/exchange'
@@ -125,6 +125,7 @@ async function bootstrap(): Promise<void> {
   const drawing = new DrawingService(new ReplyResourceStore(store.db), images, credentials, () => store.configs.global().operationTimeouts?.drawing)
   const speechStore = new SpeechStore(store.db), mediaChat = new ChatStore(store.db, store.configs)
 
+  upgradeGuideInstructions(mediaChat)
   registerBuiltinModules(registry, { readKey: (provider) => credentials.searchKey(provider), hasKey: (provider) => credentials.hasSearch(provider) }, (preset, request, signal) => drawing.generate(preset, request, 'tool', signal), {
     settings: guideSettings(mediaChat, registry, id => chat.settingsSession(id), id => chat.load(id), applyCommand),
     readStatusPanel: (args, moduleId) => chat.readStatusAssembly(args, moduleId),
