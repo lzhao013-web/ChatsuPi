@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { load } from 'cheerio'
 import { endBoundary, OUTPUT_BYTES, startBoundary, textEnd } from '../text-window'
-import { publicRequest, publicUrl, requireSuccess, WebError } from './http'
+import { type HttpRequest, publicUrl, requireSuccess, WebError } from './http'
 import { WebSnapshots, type WebPage } from './snapshots'
 
 export const fetchArgs = z.object({
@@ -12,8 +12,8 @@ export const fetchArgs = z.object({
   find: z.string().min(1).optional().describe('Case-insensitive literal text. Returns matching excerpts with source offsets.'),
 }).strict()
 
-async function readPage(url: string, signal: AbortSignal): Promise<WebPage> {
-  const response = await publicRequest({ url, signal, redirects: true })
+async function readPage(request: HttpRequest, url: string, signal: AbortSignal): Promise<WebPage> {
+  const response = await request({ url, signal, redirects: true })
   requireSuccess(response.status)
   let title = '', text: string
   if (/text\/html|application\/xhtml\+xml/i.test(response.contentType)) {
@@ -50,11 +50,11 @@ function findPassages(text: string, query: string, offset: number, limit: number
   return { passages, nextOffset }
 }
 
-export async function fetchWeb(args: z.infer<typeof fetchArgs>, signal: AbortSignal, snapshots: WebSnapshots, scope: string) {
+export async function fetchWeb(request: HttpRequest, args: z.infer<typeof fetchArgs>, signal: AbortSignal, snapshots: WebSnapshots, scope: string) {
   signal.throwIfAborted()
   const requested = publicUrl(args.url).href, offset = args.offset ?? 0, limit = args.limit ?? 24000
   if (offset > 0 && !args.snapshot) throw new WebError('续读需要上次返回的 snapshot 和 offset，请直接复制 next 参数')
-  const page = args.snapshot ? snapshots.get(args.snapshot, scope, requested) : await readPage(requested, signal)
+  const page = args.snapshot ? snapshots.get(args.snapshot, scope, requested) : await readPage(request, requested, signal)
   signal.throwIfAborted()
   const snapshot = args.snapshot ?? snapshots.set(scope, requested, page)
   if (offset > page.text.length) throw new WebError('读取位置超出网页快照范围')

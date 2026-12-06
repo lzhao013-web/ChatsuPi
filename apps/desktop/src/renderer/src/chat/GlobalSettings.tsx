@@ -67,6 +67,7 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
       || JSON.stringify(config.operationTimeouts ?? null) !== JSON.stringify(state.global.operationTimeouts ?? null)
     if (id === 'appearance') return JSON.stringify(config.appearance ?? null) !== JSON.stringify(state.global.appearance ?? null)
     if (id === 'experimental') return config.hideExperimentalModules !== state.global.hideExperimentalModules
+    if (modulePages.find(item => item.id === id)?.editor === 'search-credentials') return (id === page && moduleDirty) || config.webProxyUrl !== state.global.webProxyUrl
     if (modulePages.find(item => item.id === id)?.editor === 'image-presets') return (id === page && moduleDirty) || JSON.stringify(config.imagePresets ?? []) !== JSON.stringify(state.global.imagePresets ?? [])
     if (modulePages.find(item => item.id === id)?.editor === 'speech-service') return JSON.stringify(config.speechService) !== JSON.stringify(state.global.speechService)
       || JSON.stringify(config.voiceLibrary ?? []) !== JSON.stringify(state.global.voiceLibrary ?? [])
@@ -253,7 +254,7 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
           {modulePage && <ModuleSettings definition={modulePage} state={state} config={config} change={setConfig} save={save} act={act} markDirty={setModuleDirty} />}
         </div>
         <footer className="settings-footer">
-          <p className="settings-save-state">{busy ? '正在处理…' : page === 'local-data' ? dirty ? '其他页面仍有未保存的修改' : '' : independent ? moduleDirty ? '凭据尚未保存' : '凭据独立保存' : dirty ? '有未保存的修改' : '修改后保存生效'}{independent && dirty && <span>其他页面仍有未保存的修改</span>}</p>
+          <p className="settings-save-state">{busy ? '正在处理…' : page === 'local-data' ? dirty ? '其他页面仍有未保存的修改' : '' : moduleDirty ? '凭据尚未保存' : independent ? '凭据独立保存' : dirty ? '有未保存的修改' : '修改后保存生效'}{independent && dirty && <span>其他页面仍有未保存的修改</span>}</p>
           <div className="settings-footer-actions">{independent || page === 'local-data' ? <Button type="button" variant="secondary" onClick={dismiss}>{returnLabel ? '返回' : '关闭'}</Button> : <>
             <Button type="button" variant="quiet" onClick={() => void submit(false)}>保存并继续</Button>
             <Button type="button" variant="secondary" onClick={dismiss}>取消</Button>

@@ -1,6 +1,6 @@
 import { lookup } from 'node:dns/promises'
 import type { LookupAddress } from 'node:dns'
-import { Agent, fetch } from 'undici'
+import { Agent, fetch, Pool, ProxyAgent } from 'undici'
 import ipaddr from 'ipaddr.js'
 import { ToolError } from '@chatsupi/core/modules'
 
@@ -19,7 +19,7 @@ export function publicUrl(value: string): URL {
     (ipaddr.isValid(host) && !publicAddress(host))) throw new WebError('只允许无凭据的公共 HTTP(S) 地址')
   return url
 }
-export interface HttpInput { url: string; signal: AbortSignal; body?: string; headers?: Record<string, string>; redirects?: boolean }
+export interface HttpInput { url: string; signal: AbortSignal; body?: string; headers?: Record<string, string>; redirects?: boolean; proxyUrl?: string }
 export interface HttpOutput { status: number; text: string; url: string; contentType: string }
 export type HttpRequest = (input: HttpInput) => Promise<HttpOutput>
 export interface DownloadInput { url: string; signal: AbortSignal; maxBytes: number; onProgress?: (loaded: number, total: number | null) => void }
@@ -50,6 +50,20 @@ async function collect(response: FetchResponse, maxBytes: number, onProgress?: (
 const readText = async (response: FetchResponse) => new TextDecoder().decode(await collect(response, 2 * 1024 * 1024))
 const readBytes = async (response: FetchResponse, maxBytes: number, onProgress?: (loaded: number, total: number | null) => void) => new Uint8Array(await collect(response, maxBytes, onProgress))
 
+function pinnedDispatcher(url: URL, records: LookupAddress[], proxyUrl?: string) {
+  if (!proxyUrl) return new Agent({ connect: { lookup: (_host, options, callback) => {
+    if (options.all) callback(null, records)
+    else callback(null, records[0].address, records[0].family)
+  } } })
+  const { address, family } = records[0]
+  const authority = `${family === 6 ? `[${address}]` : address}:${url.port || (url.protocol === 'https:' ? 443 : 80)}`
+  // 只改发给代理的 CONNECT 目标。隧道内的 Host、TLS 握手和证书校验仍使用原网址。
+  return new ProxyAgent({ uri: proxyUrl, proxyTunnel: true,
+    clientFactory: (origin, opts) => new Pool(origin, opts).compose(dispatch => (options, handler) =>
+      dispatch({ ...options, path: authority, headers: { host: authority } }, handler)),
+  })
+}
+
 /** 解析并固定连接地址，逐次验证重定向，避免检查与连接之间重新解析 DNS。 */
 async function publicFetch<T>(input: HttpInput, read: (response: FetchResponse) => Promise<T>) {
   let url = publicUrl(input.url)
@@ -65,10 +79,7 @@ async function publicFetch<T>(input: HttpInput, read: (response: FetchResponse) 
       })
       input.signal.throwIfAborted()
       if (!records.length || records.some((item) => !publicAddress(item.address))) throw new WebError('拒绝访问非公共网络地址')
-      const dispatcher = new Agent({ connect: { lookup: (_host, options, callback) => {
-        if (options.all) callback(null, records)
-        else callback(null, records[0].address, records[0].family)
-      } } })
+      const dispatcher = pinnedDispatcher(url, records, input.proxyUrl)
       try {
         const response = await fetch(url, { dispatcher, signal: input.signal, redirect: 'manual', method: input.body === undefined ? 'GET' : 'POST',
           headers: { 'User-Agent': 'ChatsuPi/0.6', ...input.headers }, ...(input.body === undefined ? {} : { body: input.body }) })
@@ -81,12 +92,16 @@ async function publicFetch<T>(input: HttpInput, read: (response: FetchResponse) 
           continue
         }
         return { status: response.status, url: url.href, contentType: response.headers.get('content-type') ?? '', value: await read(response) }
-      } finally { await dispatcher.close() }
+      } finally {
+        // 取消时不能等待代理回应尚未完成的 CONNECT。
+        if (input.signal.aborted) await dispatcher.destroy()
+        else await dispatcher.close()
+      }
     }
   } catch (error) {
     if (input.signal.aborted) throw new WebError('网络请求已取消或超时')
     if (error instanceof WebError) throw error
-    throw new WebError('网络请求失败，请检查网络与网址')
+    throw new WebError(input.proxyUrl ? '代理请求失败，请检查网页工具代理、网络与网址。未改走直连。' : '网络请求失败，请检查网络与网址')
   }
 }
 

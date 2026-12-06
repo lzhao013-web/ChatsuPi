@@ -115,6 +115,7 @@ export function guideSettings(store: ChatStore, registry: ModuleRegistry, sessio
           lines.push(`以下会话将改用模型 ${replacementModelId}：\n${affected.map(s => `${s.title}（${s.id}）`).join('\n')}`)
         } else if (replacementModelId) throw new ToolError('没有需要更换模型的会话。')
         if (['models','connections','defaultModelProfileId','speechService','imagePresets'].some(k => changed.has(k))) lines.push('模型、服务或代理设置会改变后续请求的目的地、发送的数据或费用。请核对连接、模型与地址。')
+        if (changed.has('webProxyUrl')) lines.push('此修改影响所有实体后续运行中的网页搜索和读取。请核对代理地址。')
         command = c
       } else if (scope === 'entity') {
         const { pinned, ...entity } = next

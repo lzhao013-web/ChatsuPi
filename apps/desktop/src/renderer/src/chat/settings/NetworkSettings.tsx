@@ -7,7 +7,7 @@ import type { ModuleSettingsProps } from './ModuleSettings'
 
 const providers = { tavily: 'Tavily', exa: 'Exa' } satisfies Record<SearchProvider, string>
 
-export function NetworkSettings({ state, save, act, markDirty }: ModuleSettingsProps) {
+export function NetworkSettings({ state, config, change, save, act, markDirty }: ModuleSettingsProps) {
   const [keys, setKeys] = useState({ tavily: '', exa: '' })
   const { ask, confirmDialog } = useConfirm()
   const update = (provider: SearchProvider, value: string) => {
@@ -23,6 +23,11 @@ export function NetworkSettings({ state, save, act, markDirty }: ModuleSettingsP
       impact: '删除后，使用该后端的网页搜索工具将不可用，直至重新配置。', confirmLabel: '删除 Key', destructiveIcon: true })) await submit(provider, '')
   }
   return <>
+    <SettingsSection title="网页搜索与读取">
+      <label>网页工具代理<input value={config.webProxyUrl ?? ''} spellCheck={false} autoComplete="off" placeholder="http://127.0.0.1:7890"
+        onChange={event => change({ ...config, webProxyUrl: event.target.value.trim() || undefined })} /></label>
+      <p className="hint">支持不带账号密码的 HTTP(S) 代理，留空时直连。保存全局设置后，从下次运行生效。代理失败不会改走直连，也不影响模型连接。</p>
+    </SettingsSection>
     <p className="settings-description">凭据按服务独立保存，供所有会话共用。实际使用的搜索后端在实体的 Web 工具模块中选择。</p>
     {(Object.keys(providers) as SearchProvider[]).map(id => <SettingsSection title={providers[id]} key={id}
       action={<span className="settings-tag">{state.searchCredentials[id] ? '已加密保存，不回传明文' : '尚未配置'}</span>}>

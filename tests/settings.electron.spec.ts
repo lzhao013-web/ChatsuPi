@@ -47,7 +47,7 @@ test('设置按应用与模块组织，没有实体也可配置模块，宽窄�
       await expect(trigger).toHaveAttribute('aria-current', 'page')
       await expect(settings.getByRole('heading', { name, exact: true })).toBeVisible()
       expect(await settings.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
-      await expect(settings.getByRole('button', { name: name === '网络工具' || name === '本地数据' ? '关闭' : '保存全局设置', exact: true })).toBeInViewport()
+      await expect(settings.getByRole('button', { name: name === '本地数据' ? '关闭' : '保存全局设置', exact: true })).toBeInViewport()
       await captureWindow(app, test.info().outputPath(`settings-${name}-${width}.png`))
       if (name === '聊天') {
         const notification = settings.getByRole('switch', { name: '后台回复完成', exact: true })
@@ -395,7 +395,7 @@ test('会话设置支持原生目录选择、缺凭据直达与人设预览，�
   await captureWindow(app, test.info().outputPath('global-network-polished.png'))
 
   // 放弃全局未保存修改并返回会话设置，草稿目录仍在
-  await globalDialog.getByRole('button', { name: '关闭', exact: true }).click()
+  await globalDialog.getByRole('button', { name: '取消', exact: true }).click()
   await page.getByRole('alertdialog', { name: '放弃未保存的修改？', exact: true }).getByRole('button', { name: '放弃修改', exact: true }).click()
   await expect(sessionDialog).toBeVisible()
   await expect(sessionDialog.getByLabel('本会话工作目录', { exact: true })).toHaveValue(profile)

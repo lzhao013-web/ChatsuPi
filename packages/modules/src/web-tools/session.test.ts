@@ -11,14 +11,14 @@ vi.mock('./http', async (original) => ({ ...await original<typeof import('./http
 const url = 'https://example.com/article'
 afterEach(() => { request.mockReset(); vi.useRealTimers() })
 
-function fixture(provider: 'tavily' | 'exa' = 'tavily', key = 'synthetic-key') {
+function fixture(provider: 'tavily' | 'exa' = 'tavily', key = 'synthetic-key', webProxyUrl?: string) {
   const registry = new ModuleRegistry()
   registry.register(webTools(() => {
     if (!key) throw new Error('搜索服务未配置 Key')
     return key
   }, () => Boolean(key)))
   const instance: ModuleInstance = { instanceId: 'web-instance', moduleId: 'web-tools', name: '网页', configVersion: 1, enabled: true, config: { provider, search: true, fetch: true } }
-  const tool = (toolId: string, sessionId = 'session-a') => registry.forSession({ workspaceDirectory: null, userPersona: null, sessionId })
+  const tool = (toolId: string, sessionId = 'session-a') => registry.forSession({ workspaceDirectory: null, userPersona: null, sessionId, webProxyUrl })
     .tools(instance).find((entry) => entry.toolId === toolId)!
   async function execute<T>(toolId: string, args: object, sessionId?: string, signal = new AbortController().signal): Promise<T> {
     const entry = tool(toolId, sessionId).tool
@@ -38,9 +38,11 @@ it.each(['tavily', 'exa'] as const)('%s 搜索只请求选定服务，凭据不�
     { title: '来源', url, ...(provider === 'tavily' ? { content: '正文摘要' } : { highlights: ['正文摘要'] }) },
     { title: '重复', url }, { url: 'http://127.0.0.1/private' },
   ] }) })
-  const result = await fixture(provider).search({ query: '问题' })
+  const proxyUrl = 'http://127.0.0.1:7890'
+  const result = await fixture(provider, 'synthetic-key', proxyUrl).search({ query: '问题' })
   expect(request).toHaveBeenCalledTimes(1)
   const [input] = request.mock.calls[0]
+  expect(input.proxyUrl).toBe(proxyUrl)
   expect(input.url).toBe(provider === 'tavily' ? 'https://api.tavily.com/search' : 'https://api.exa.ai/search')
   expect(input.headers).toMatchObject(provider === 'tavily' ? { Authorization: 'Bearer synthetic-key' } : { 'x-api-key': 'synthetic-key' })
   expect(JSON.parse(input.body!)).toMatchObject(provider === 'tavily' ? { query: '问题', max_results: 5 } : { query: '问题', numResults: 5 })
@@ -87,6 +89,17 @@ it('读取静态网页并用返回参数续读同一快照，不混入脚本或�
   }
   expect(combined).toBe(text)
   expect(request).toHaveBeenCalledTimes(1)
+})
+
+it('读取使用本次运行的网页代理，更换路由后不沿用原授权', async () => {
+  const proxyUrl = 'http://127.0.0.1:7890', direct = fixture(), proxied = fixture('tavily', 'synthetic-key', proxyUrl)
+  for (const id of ['fetch', 'search']) {
+    expect(proxied.tool(id).info.key).not.toBe(direct.tool(id).info.key)
+    expect(await proxied.tool(id).scope({ url })).toContain(proxyUrl)
+  }
+  request.mockResolvedValue({ status: 200, contentType: 'text/plain', url, text: '页面' })
+  await proxied.fetch({ url }); await direct.fetch({ url })
+  expect(request.mock.calls.map(([input]) => input.proxyUrl)).toEqual([proxyUrl, undefined])
 })
 
 it('网页查找返回原文坐标，下一个片段沿用同一快照', async () => {

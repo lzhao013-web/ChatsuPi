@@ -136,6 +136,16 @@ describe('全局资源与会话引用契约', () => {
       expect(globalConfigurationSchema.safeParse(global).success).toBe(false)
     }
   })
+  it('网页代理在所有实体共用的运行范围内生效，不继承或改写模型连接代理', () => {
+    const { global, settings } = fixture()
+    global.connections[0].proxyUrl = 'https://model-proxy.example'
+    expect(resolveSessionSettings(global, settings).scope.webProxyUrl).toBeUndefined()
+    const webProxyUrl = 'http://127.0.0.1:7890'
+    const { scope, connection } = resolveSessionSettings(globalConfigurationSchema.parse({ ...global, webProxyUrl }), settings)
+    expect(scope.webProxyUrl).toBe(webProxyUrl)
+    expect(connection.proxyUrl).toBe('https://model-proxy.example')
+    expect(globalConfigurationSchema.safeParse({ ...global, webProxyUrl: 'http://user:pass@proxy.example' }).success).toBe(false)
+  })
   it('思考强度按模型分别保存会话覆盖，切模型互不串味且兼容迁移旧单字段', () => {
     const { global, settings } = fixture()
     const secondModelId = randomUUID()
