@@ -514,8 +514,10 @@ test('配置向导：可审批装配交互审稿面板，配置与会话动作�
   const { entity, id } = await setup(), guide = await command({ type: 'guide.open' })
   if (guide.kind !== 'session') throw new Error('未打开向导')
   const { layout, ...behavior } = JSON.parse(await readFile(resolve('examples/status-panels/审稿工作台.json'), 'utf8'))
-  await proposeSetting(guide.id, { scope: 'global', path: ['statusPanels'], mode: 'schema' }, 'inspect_app_settings')
-  expect((await decideSetting(guide.id, true)).toolCalls.at(-1)?.result).toContain('contextRules')
+  const schemaRun = await proposeSetting(guide.id, { scope: 'global', path: ['statusPanels'], mode: 'schema' }, 'inspect_app_settings')
+  const schema = await finish(guide.id, schemaRun)
+  expect(schema.toolCalls.at(-1)).toMatchObject({ status: 'succeeded', result: expect.stringContaining('contextRules') })
+  expect(schema.toolGrants).toEqual([])
   await proposeSetting(guide.id, { scope: 'global', edits: [{ op: 'append', path: ['statusPanels'], valueJson: JSON.stringify({
     id: '$new:审稿字段组', ...behavior, styles: [{ id: '$new:审稿样式', name: '审稿工作台', layout }],
   }) }] })
@@ -640,13 +642,64 @@ test('通用设置：按字段读取，不暴露其他内容，拒绝身份、�
   await command({ type: 'global.save', config: { ...global, personas: [...global.personas, persona] } })
   await proposeSetting(guide.id, { scope: 'global', path: ['personas',persona.id,'name'], mode: 'value' }, 'inspect_app_settings')
   const read = await decideSetting(guide.id, true); expect(read.toolCalls.at(-1)?.result).toContain(persona.name); expect(JSON.stringify(requests)).not.toContain(persona.description)
-  await proposeSetting(guide.id, { scope: 'session', target: direct, path: ['actions','module.state'], mode: 'schema' }, 'inspect_app_settings')
-  const schema = await decideSetting(guide.id, true); expect(schema.toolCalls.at(-1)?.result).toContain('instanceId'); expect(JSON.stringify(requests)).not.toContain('不属于配置的私有文本-4379')
+  const schemaRun = await proposeSetting(guide.id, { scope: 'session', path: ['actions','module.state'], mode: 'schema' }, 'inspect_app_settings')
+  const schema = await finish(guide.id, schemaRun); expect(schema.toolCalls.at(-1)?.result).toContain('instanceId'); expect(JSON.stringify(requests)).not.toContain('不属于配置的私有文本-4379')
   for (const args of [{ scope: 'global', edits: [setField(['revision'], 99)] }, { scope: 'global', edits: [setField(['connections','0','key'], 'invalid')] }, { scope: 'session', target: direct, edits: [setField(['toolGrants'], [])] }]) {
     const run = await proposeSetting(guide.id, args), result = await finish(guide.id, run)
     expect(result.toolCalls.at(-1)?.status).toBe('failed'); expect(result.toolCalls.at(-1)?.changePreview).toBeUndefined()
   }
   expect((await load()).global.revision).toBe(global.revision + 1); expect((await load(direct)).toolGrants).toEqual([])
+})
+
+test('通用设置：记住实体的读取范围，重启后换字段不重审，换对象或写入仍需批准', async () => {
+  const { entity } = await setup(), duplicate = await command({ type: 'entity.create', name: entity.name, presetId: null })
+  if (duplicate.kind !== 'entity') throw new Error('未创建同名实体')
+  await page.reload(); await page.getByRole('button', { name: '打开 ChatsuPi 向导' }).click()
+  const catalog = await load(), id = catalog.sessions.find(s => s.entityId === catalog.guideEntityId)!.id
+  const query = (target: string, path: string[]) => proposeSetting(id, { scope: 'entity', target, path, mode: 'value' }, 'inspect_app_settings')
+  const first = await query(entity.id, ['name'])
+  await page.getByRole('button', { name: `本会话允许读取实体：${entity.name}的全部可读配置`, exact: true }).click()
+  const approved = await finish(id, first)
+  expect(approved.toolCalls.at(-1)?.status).toBe('succeeded')
+  expect(approved.toolGrants).toHaveLength(1)
+
+  await app.close(); await launch(); await page.getByRole('button', { name: '打开 ChatsuPi 向导' }).click()
+  const second = await query(entity.id, ['instances', entity.instances.at(-1)!.instanceId, 'name'])
+  expect((await finish(id, second)).toolCalls.at(-1)).toMatchObject({ status: 'succeeded', result: expect.stringContaining('测试文件工具') })
+  const other = await query(duplicate.id, ['name'])
+  expect(await waiting(id)).toMatchObject({ runId: other, args: { target: duplicate.id } })
+  expect((await decideSetting(id, false)).toolCalls.at(-1)?.status).toBe('denied')
+
+  const write = await proposeSetting(id, { scope: 'entity', target: entity.id, edits: [setField(['name'], '不应自动改名')] })
+  expect(await waiting(id)).toMatchObject({ runId: write, changePreview: { kind: 'configuration' } })
+  await decideSetting(id, false)
+  expect((await load()).entities.find(e => e.id === entity.id)?.name).toBe(entity.name)
+
+  const { key, scope } = approved.toolGrants[0]
+  await command({ type: 'tool.revoke', sessionId: id, grant: { key, scope } })
+  const afterRevoke = await query(entity.id, ['name'])
+  expect((await waiting(id)).runId).toBe(afterRevoke)
+  await decideSetting(id, false)
+})
+
+test('通用设置：全局读取授权只放行一个配置分组，列出单个字段仍会披露内容', async () => {
+  await setup(); const guide = await command({ type: 'guide.open' }); if (guide.kind !== 'session') throw new Error('未打开向导')
+  const id = guide.id, global = (await load()).global
+  const persona = { id: randomUUID(), name: '查询用人设', description: '列举模式也会返回的私有正文-9351' }
+  await command({ type: 'global.save', config: { ...global, personas: [...global.personas, persona] } })
+  const query = (path: string[], mode: 'list' | 'value') => proposeSetting(id, { scope: 'global', path, mode }, 'inspect_app_settings')
+  const first = await query(['personas', persona.id, 'description'], 'list'), call = await waiting(id)
+  expect(JSON.stringify(requests)).not.toContain(persona.description)
+  await command({ type: 'tool.approve', sessionId: id, runId: first, callId: call.callId, allow: true, remember: 'session' })
+  expect((await finish(id, first)).toolCalls.at(-1)?.result).toContain(persona.description)
+  const second = await query(['personas', persona.id, 'name'], 'value')
+  expect((await finish(id, second)).toolCalls.at(-1)).toMatchObject({ status: 'succeeded', result: expect.stringContaining(persona.name) })
+  const other = await query(['connections'], 'list')
+  expect(await waiting(id)).toMatchObject({ runId: other, tool: { sessionGrant: { scope: '读取全局设置中的「connections」的全部可读配置' } } })
+  await decideSetting(id, false)
+  const catalog = await proposeSetting(id, { scope: 'catalog', path: ['entity'], mode: 'list' }, 'inspect_app_settings')
+  expect((await waiting(id)).runId).toBe(catalog)
+  await decideSetting(id, false)
 })
 
 test('通用设置：删除模型绑定替代模型与受影响会话，范围变化后必须重新确认', async () => {
@@ -671,7 +724,8 @@ test('通用设置：新连接使用新身份，搜索密钥只提供本机输�
   const append = (newId: string) => ({ scope: 'global', edits: [{ op: 'append', path: ['connections'], valueJson: JSON.stringify({ id: newId, name: '新的未鉴权连接', kind: 'openai-compatible', baseUrl: endpoint, authMode: 'none' }) }] })
   const refused = await proposeSetting(id, append(randomUUID())); expect((await finish(id, refused)).toolCalls.at(-1)?.result).toContain('生成新 ID')
   await proposeSetting(id, append('$new:连接')); expect((await decideSetting(id,true)).global.connections.at(-1)?.name).toBe('新的未鉴权连接')
-  await proposeSetting(id, { page: 'search-credentials' }, 'show_local_settings'); await decideSetting(id,true)
+  const linkRun = await proposeSetting(id, { page: 'search-credentials' }, 'show_local_settings')
+  expect((await finish(id, linkRun)).toolCalls.at(-1)?.status).toBe('succeeded')
   await page.getByRole('button', { name: /打开「网络工具」/ }).click(); await expect(page.getByRole('dialog', { name: '全局设置' })).toContainText('Tavily')
   expect((await load()).searchCredentials).toEqual({ tavily: false, exa: false })
 })
