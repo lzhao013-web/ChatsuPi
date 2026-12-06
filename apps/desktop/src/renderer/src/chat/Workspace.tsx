@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Activity, UsersRound, TriangleAlert, ArrowDown, ArrowUp, AudioLines, BookOpen, Check, ChevronRight, Copy, CornerDownRight, Ellipsis, Eye, EyeOff, GitFork, History, Layers3, Menu, PanelLeftClose, PanelLeftOpen, PanelsTopLeft, MessageSquarePlus, Pencil, Pin, Play, Plus, RotateCcw, Search, Send, Settings, Settings2, Sparkles, Square, Trash2, UserRound, X } from 'lucide-react'
 import { conversationRows, initialGreetings, replyVersions, type ActiveRun, type ChatCommand, type Scene, type ChatInputPreviewQuery, type RunIntent, type RunProgress, type ContextItem, type CustomEntry, type Entity, type ModuleEntry, type ModuleInstance, type ModuleMode, type Session, type SessionSummary, type UnavailableEntity, type VariableBinding, type RunSummary } from '@chatsupi/core/chat-contracts'
+import { actionStartsReply, statusActionEffect } from '@chatsupi/core/status-panel'
 import { resolveReadingTypography } from '@chatsupi/core/appearance'
 import { speechConnection, activeSpeech, speechMessage, speechVersion, type SpeechTarget } from '@chatsupi/core/speech'
 import { SpeechAttachment, SpeechDialog, useReplySpeech } from './ReplySpeech'
@@ -269,7 +270,6 @@ export function Workspace() {
   const startingPanels = actionPanels.filter(({ panel }) => !panel.current)
   const startingSelection = sessionId ? startingStatusIds[sessionId] : undefined
   const showStartingStatus = !!startingPanels.length && (!!startingSelection || startingPanels.some(({ panel }) => panel.design.actions?.length))
-  const statusLocked = busy || !!active || !!sceneTurn
   const statusPending = statusPanel?.current?.state === 'pending'
   const statusFailed = statusPanel?.current?.state === 'failed'
   const statusTurns = useMemo(() => new Map(statusPanel?.turns.map((turn) => [turn.messageId, turn])), [statusPanel?.turns])
@@ -283,6 +283,7 @@ export function Workspace() {
   const live = active && currentProgress(active, progress[active.sessionId])
   const activeInlineEdit = inlineEditId && session?.messages.some((item) => item.id === inlineEditId) && !lockedMessage(inlineEditId) ? inlineEditId : null
   const generationBlocked = !!editor || !!activeInlineEdit || sceneTurn !== null
+  const statusLocked = busy || !!active || generationBlocked
   useEffect(() => { setInlineEditId(null); setAtBottom(true) }, [sessionId])
   useEffect(() => {
     if (follow.current && scroll.current) {
@@ -325,8 +326,18 @@ export function Workspace() {
   const statusOperations: StatusPanelOperations | undefined = session && state ? {
     edit: (panel, changes) => perform({ type: 'status.edit', sessionId: session.id, version: session.version,
       instanceId: panel.instanceId, groupId: panel.groupId, changes }),
-    action: (panel, actionId) => perform({ type: 'status.action', sessionId: session.id, version: session.version,
-      instanceId: panel.instanceId, groupId: panel.groupId, entityRevision: panel.entityRevision, globalRevision: state.global.revision, actionId }),
+    action: async (panel, action, runId) => {
+      const effect = statusActionEffect(action)
+      if (effect.kind === 'chat.draft' && (draft.length || draftImage || references.length || composing.current)) throw new Error('输入框已有草稿。请先处理它，再预填文字。')
+      if (actionStartsReply(effect)) follow.current = true
+      const result = await execute({ type: 'status.action', sessionId: session.id, version: session.version, runId,
+        instanceId: panel.instanceId, groupId: panel.groupId, entityRevision: panel.entityRevision, globalRevision: state.global.revision, actionId: action.id })
+      if (result.kind === 'status-action') throw new Error(result.replyIssue)
+      if (result.kind === 'draft') {
+        setDrafts(current => current[session.id] ? current : { ...current, [session.id]: result.text })
+        composerRef.current?.focus({ preventScroll: true })
+      }
+    },
   } : undefined
   const selectStartingStatus = (id: string) => {
     if (sessionId) setStartingStatusIds((current) => ({ ...current, [sessionId]: id }))

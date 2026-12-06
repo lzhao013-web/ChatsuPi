@@ -247,6 +247,7 @@ export class RunService {
         }
         let result = await main()
         runTools.settle()
+        const replyActions = panel && runTools.replyActions.get(panel.view.instanceId)
         let resume: ProcessingResume | undefined
         let extras: ProcessingResume['steps'] = []
         if (turn && result.status === 'succeeded') {
@@ -255,7 +256,7 @@ export class RunService {
           const phases = splitAfter(steps, operation.trigger)
           extras = phases.extras
           if (steps.length) {
-            const frozen: ProcessingResume = { steps, previous: previousFieldsUsed, trigger: operation.trigger, version: this.store.session(session.id).version, panel: panel ?? undefined, statusUser, allowTools, mainModel: resolved.model, mainConnection: resolved.connection }
+            const frozen: ProcessingResume = { steps, previous: previousFieldsUsed, trigger: operation.trigger, version: this.store.session(session.id).version, panel: panel ?? undefined, statusUser, allowTools, replyActions: replyActions ?? undefined, mainModel: resolved.model, mainConnection: resolved.connection }
             resume = frozen
             this.store.transaction(() => { turn.save(); turn.data.checkpoint(runId, frozen) })
             state.text = result.text; state.thinking = ''; state.phase = hold ? 'finalizing' : 'attaching'; publishProgress()
@@ -295,7 +296,7 @@ export class RunService {
             this.store.saveSession(current)
           }
           if (panel && answerId && result.status === 'succeeded' && current.messages.some((message) => message.id === answerId && message.runId === runId)) {
-            const status = statusTurn(panel, statusUser, result.text, allowTools)
+            const status = statusTurn(panel, statusUser, result.text, allowTools, replyActions ?? undefined)
             this.status.save(runId, status)
             if (status.state === 'pending') pendingStatus = status
           }
@@ -379,7 +380,7 @@ export class RunService {
             const saved = publishReply(this.store, current, entity, run.result, runId, replyId, text, run.trigger === 'retry')
             this.store.db.prepare("UPDATE chat_runs SET status='succeeded',text=?,error=NULL,output_message_id=? WHERE id=?").run(saved, replyId, runId)
             for (const group of toolStore.groups(session.id).filter(g => g.runId === runId)) toolStore.saveGroup(session.id, { ...group, beforeMessageId: replyId, textInReply: true })
-            if (resume.panel && current.messages.some(m => m.runId === runId)) { status = statusTurn(resume.panel, resume.statusUser, text, resume.allowTools); this.status.save(runId, status) }
+            if (resume.panel && current.messages.some(m => m.runId === runId)) { status = statusTurn(resume.panel, resume.statusUser, text, resume.allowTools, resume.replyActions); this.status.save(runId, status) }
             adopted = true
           }
           turn.save(failures.length ? 'extra' : undefined)
@@ -422,7 +423,7 @@ export class RunService {
     const prepared = this.prepare(model, connection, session.id)
     const budget = statusBudget(global.runBudget, { requests: 0, calls: 0, milliseconds: 0 })!
     const controller = new AbortController()
-    const pending = { ...turn, protectedFields, state: 'pending' as const, issue: undefined }
+    const pending: StatusTurn = { ...turn, protectedFields, state: 'pending', issue: undefined }
     this.status.save(runId, pending)
     const done = Promise.resolve().then(() => this.finishStatus(session.id, runId, pending, prepared, controller.signal, budget)).finally(() => {
       this.statusRetries.delete(session.id)

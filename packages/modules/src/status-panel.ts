@@ -1,5 +1,7 @@
-import type { ModuleDefinition } from '@chatsupi/core/modules'
-import { statusPanelBindingSchema, statusPanelConfigVersion, statusPanelModuleId, type StatusPanelBinding } from '@chatsupi/core/status-panel'
+import { z } from 'zod'
+import { ToolError, type ModuleDefinition } from '@chatsupi/core/modules'
+import { replyActionDeclarationSchema, statusActionEffectIssue, statusModelActions, statusStyle, statusValidationMessage,
+  statusPanelBindingSchema, statusPanelConfigVersion, statusPanelModuleId, type StatusPanelBinding } from '@chatsupi/core/status-panel'
 
 export const statusPanel: ModuleDefinition<StatusPanelBinding> = {
   moduleId: statusPanelModuleId, name: '状态面板', version: '2.0.0', configVersion: statusPanelConfigVersion, repeatable: false,
@@ -9,6 +11,32 @@ export const statusPanel: ModuleDefinition<StatusPanelBinding> = {
     fields: [{ key: 'styleId', label: '使用状态面板', kind: 'status-style' }], hints: [], variables: [],
   },
   globalSettings: { editor: 'status-panels', label: '状态面板库', description: '创建、导入和预览可供实体使用的状态面板。', saveMode: 'global' },
+  contributeTools: ({ styleId }, scope) => {
+    const binding = styleId && statusStyle(scope.statusPanels ?? [], styleId)
+    if (!binding) return []
+    const { group } = binding
+    const writable = group.fields.filter(({ model }) => model)
+    const allowed = statusModelActions(group).filter(kind => kind !== 'status.change' || writable.length > 0)
+    if (!allowed.length) return []
+    const schema = replyActionDeclarationSchema(allowed)
+    return [{
+      toolId: 'reply-actions', scope: async () => '为本轮回复声明按钮，不执行动作',
+      tool: {
+        name: 'declare_panel_actions', label: '声明状态面板按钮', parameters: z.toJSONSchema(schema, { io: 'input' }),
+        description: '可为这条回复声明最多四个状态面板按钮。写完必要的回复正文后调用一次，可设 end_turn:true。参数只供用户点击时使用，调用本工具不会发消息、填草稿或改变状态。chat.send 的 text 是点击后代表用户发送的原文。chat.draft 只预填草稿。chat.generate 直接生成。status.change 修改当前状态面板。若同时开放了 chat.generate，可用 generateReply:true 在保存变更后直接生成。' +
+          (allowed.includes('status.change') ? `可修改的字段 ID：${writable.map(({ id, label }) => `${id}（${label}）`).join('、')}。` : ''),
+        declareReplyActions: (args: unknown) => {
+          const parsed = schema.safeParse(args)
+          if (!parsed.success) throw new ToolError(statusValidationMessage(parsed.error))
+          for (const { effect } of parsed.data.actions) {
+            const problem = statusActionEffectIssue(group.fields, effect, true)
+            if (problem) throw new ToolError(problem)
+          }
+          return parsed.data.actions
+        },
+      },
+    }]
+  },
   contributeContext: ({ styleId }, scope, instanceId) => [{
     contributionId: 'current-status', name: '当前状态', mode: { kind: 'system' }, template: false,
     text: scope.statusText?.get(instanceId) ?? '',

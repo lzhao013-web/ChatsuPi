@@ -53,21 +53,74 @@ const conditionSchema = z.union([
 export type StatusCondition = z.infer<typeof conditionSchema>
 const requirements = z.array(z.strictObject({ when: conditionSchema, reason: label })).max(8)
 export const statusActionIdSchema = fieldId
-const actionSchema = z.strictObject({
-  id: statusActionIdSchema, label, event: words.describe('告诉对话模型用户已执行的动作，不写待执行指令。'), requirements: requirements.optional(),
-  changes: z.array(z.union([
-    statusChangesSchema.element, z.strictObject({ field: fieldId, delta, clamp: z.boolean().optional() }),
-    z.strictObject({ field: fieldId, append: item }), z.strictObject({ field: fieldId, remove: item }),
-  ])).min(1).max(16),
-})
+const actionIdentity = { id: statusActionIdSchema, label }
+const actionChanges = z.array(z.union([
+  statusChangesSchema.element, z.strictObject({ field: fieldId, delta, clamp: z.boolean().optional() }),
+  z.strictObject({ field: fieldId, append: item }), z.strictObject({ field: fieldId, remove: item }),
+])).max(16)
+const actionText = z.string().trim().min(1).max(4000)
+const actionEvent = words.describe('记录点击后实际发生的事，不写待执行指令。')
+const sendEffect = z.strictObject({ kind: z.literal('chat.send'), text: actionText })
+const draftEffect = z.strictObject({ kind: z.literal('chat.draft'), text: actionText })
+const generateEffect = z.strictObject({ kind: z.literal('chat.generate'), event: actionEvent.optional() })
+const changeEffect = z.strictObject({ kind: z.literal('status.change'), changes: actionChanges.min(1), event: actionEvent.optional(), generateReply: z.boolean().optional() })
+export const panelActionEffectSchema = z.discriminatedUnion('kind', [sendEffect, draftEffect, generateEffect, changeEffect])
+export type PanelActionEffect = z.infer<typeof panelActionEffectSchema>
+const effectKind = z.enum(['chat.send', 'chat.draft', 'chat.generate', 'status.change']) satisfies z.ZodType<PanelActionEffect['kind']>
+export const panelActionKinds = effectKind.options
+export type PanelActionKind = PanelActionEffect['kind']
+const declaredActionSchema = z.strictObject({ ...actionIdentity, effect: panelActionEffectSchema })
+export type DeclaredPanelAction = z.infer<typeof declaredActionSchema>
+const actionSchema = z.union([
+  declaredActionSchema.extend({ requirements: requirements.optional() }),
+  z.strictObject({ ...actionIdentity, requirements: requirements.optional(), event: actionEvent, generateReply: z.boolean().optional(), changes: actionChanges }),
+])
 const contextRuleSchema = z.strictObject({ when: conditionSchema, text: words })
-const behaviorShape = { actions: z.array(actionSchema).max(8).optional(), contextRules: z.array(contextRuleSchema).max(8).optional() }
+const behaviorShape = {
+  actions: z.array(actionSchema).max(8).optional(), contextRules: z.array(contextRuleSchema).max(8).optional(),
+  modelActions: z.array(effectKind).max(4).optional(),
+  // 旧版的自动提取配置仅沿用为声明「发送文字」按钮的许可。
+  replyChoices: z.boolean().optional(),
+}
 export type StatusAction = z.infer<typeof actionSchema>
+
+export function statusModelActions(panel: { modelActions?: PanelActionKind[]; replyChoices?: boolean }): PanelActionKind[] {
+  return panel.modelActions ?? (panel.replyChoices ? ['chat.send'] : [])
+}
+
+export function modelCanDeclareAction(allowed: PanelActionKind[], effect: PanelActionEffect): boolean {
+  return allowed.includes(effect.kind) && (effect.kind !== 'status.change' || !effect.generateReply || allowed.includes('chat.generate'))
+}
+
+export function replyActionDeclarationSchema(allowed: PanelActionKind[]) {
+  const change = allowed.includes('chat.generate') ? changeEffect.omit({ event: true }) : changeEffect.omit({ event: true, generateReply: true })
+  const [first, ...other] = [sendEffect, draftEffect, generateEffect.omit({ event: true }), change].filter(option => allowed.includes(option.shape.kind.value))
+  if (!first) throw new Error('声明按钮工具至少需要一种已开放的行为')
+  const effect = z.discriminatedUnion('kind', [first, ...other])
+  return z.strictObject({ actions: z.array(declaredActionSchema.extend({ effect })).max(4) }).superRefine(({ actions }, ctx) => {
+    if (new Set(actions.map(({ id }) => id)).size !== actions.length) ctx.addIssue({ code: 'custom', path: ['actions'], message: '按钮标识不可重复' })
+  })
+}
+
+export function statusActionEffect(action: StatusAction): PanelActionEffect {
+  if ('effect' in action) return action.effect
+  return action.changes.length ? { kind: 'status.change', changes: action.changes, event: action.event, generateReply: action.generateReply }
+    : { kind: 'chat.generate', event: action.event }
+}
+
+export function statusActionEvent(action: StatusAction): string {
+  const effect = statusActionEffect(action)
+  return ('event' in effect && effect.event) || `用户点击了「${action.label}」。`
+}
+
+export function actionStartsReply(effect: PanelActionEffect): boolean {
+  return effect.kind === 'chat.send' || effect.kind === 'chat.generate' || (effect.kind === 'status.change' && effect.generateReply === true)
+}
 export interface StatusActionRecord {
   id: string; label: string; event: string
   changes: { field: string; before: StatusValue; value: StatusValue }[]
 }
-export interface StatusActionEntry extends StatusActionRecord { afterMessageId: string | null }
+export interface StatusActionEntry extends StatusActionRecord { afterMessageId: string | null; startsReply?: true; replyAction?: { runId: string; id: string } }
 const span = z.int().min(1).max(4)
 const base = {
   className: z.string().max(160).optional(), style: styleSchema.optional(), span: span.optional(),
@@ -143,16 +196,14 @@ export const statusPanelSchema = z.strictObject({
     }
   })
   if (actions && new Set(actions.map(({ id }) => id)).size !== actions.length) issue(['actions'], '动作标识不可重复')
-  actions?.forEach(({ requirements, changes }, index) => {
-    requirements?.forEach(({ when }, i) => check(when, ['actions', index, 'requirements', i, 'when']))
-    if (new Set(changes.map(({ field }) => field)).size !== changes.length) issue(['actions', index, 'changes'], '同一动作不能重复修改字段')
-    changes.forEach((effect, i) => {
-      const field = byId.get(effect.field)
-      if (!field || ('delta' in effect ? field.kind !== 'number' || effect.delta === 0
-        : 'value' in effect ? !validStatusValue(field, effect.value) : field.kind !== 'list')) {
-        issue(['actions', index, 'changes', i], `变更不适用于字段「${effect.field}」`)
-      }
-    })
+  actions?.forEach((action, index) => {
+    if (!('effect' in action)) {
+      if (!action.generateReply && !action.changes.length) issue(['actions', index, 'changes'], '只更新状态的动作须包含属性变更')
+      if (action.generateReply && !action.event.trim()) issue(['actions', index, 'event'], '生成回复的动作须说明用户执行了什么或作出了什么选择')
+    }
+    action.requirements?.forEach(({ when }, i) => check(when, ['actions', index, 'requirements', i, 'when']))
+    const problem = statusActionEffectIssue(fields, statusActionEffect(action))
+    if (problem) issue(['actions', index, 'effect'], problem)
   })
   contextRules?.forEach(({ when }, index) => check(when, ['contextRules', index, 'when']))
   const visit = (node: StatusNode, path: (string | number)[]) => {
@@ -308,13 +359,30 @@ export function matchesStatus(values: StatusValues, { field, op, value }: Status
   }
 }
 
-export function evaluateStatusAction(fields: StatusField[], values: StatusValues, action: StatusAction):
+export function statusActionEffectIssue(fields: StatusField[], effect: PanelActionEffect, modelOnly = false): string | undefined {
+  if (effect.kind !== 'status.change') return undefined
+  if (new Set(effect.changes.map(({ field }) => field)).size !== effect.changes.length) return '同一动作不能重复修改字段'
+  for (const change of effect.changes) {
+    const field = fields.find(({ id }) => id === change.field)
+    if (!field || (modelOnly && !field.model)) return `不允许修改字段「${change.field}」`
+    if ('delta' in change ? field.kind !== 'number' || change.delta === 0 : 'value' in change ? !validStatusValue(field, change.value) : field.kind !== 'list') {
+      return `变更不适用于字段「${field.label}」`
+    }
+  }
+  return undefined
+}
+
+export function evaluateStatusAction(fields: StatusField[], values: StatusValues, action: StatusAction, modelOnly = false):
   { ok: true; changes: StatusActionRecord['changes'] } | { ok: false; reason: string } {
   const unmet = action.requirements?.find(({ when }) => !matchesStatus(values, when))
   if (unmet) return { ok: false, reason: unmet.reason }
+  const behavior = statusActionEffect(action)
+  if (behavior.kind !== 'status.change') return { ok: true, changes: [] }
+  const effectIssue = statusActionEffectIssue(fields, behavior, modelOnly)
+  if (effectIssue) return { ok: false, reason: effectIssue }
   const next = { ...values }
   const clamped = new Set<string>()
-  for (const effect of action.changes) {
+  for (const effect of behavior.changes) {
     const before = values[effect.field]
     if ('delta' in effect) {
       next[effect.field] = Number(before) + effect.delta
@@ -334,7 +402,7 @@ export function evaluateStatusAction(fields: StatusField[], values: StatusValues
   for (const field of fields) if (!validStatusValue(field, next[field.id])) return { ok: false, reason: `「${field.label}」将超出允许范围` }
   const issue = statusRangeIssue(fields, next)
   if (issue) return { ok: false, reason: issue }
-  const changes = action.changes.flatMap(({ field }) => JSON.stringify(values[field]) === JSON.stringify(next[field])
+  const changes = behavior.changes.flatMap(({ field }) => JSON.stringify(values[field]) === JSON.stringify(next[field])
     ? [] : [{ field, before: values[field], value: next[field] }])
   return changes.length ? { ok: true, changes } : { ok: false, reason: '当前状态无需调整' }
 }
@@ -353,5 +421,5 @@ export interface StatusTurnView {
 }
 export interface StatusPanelView {
   instanceId: string; groupId: string; entityRevision: number; name: string; design: StatusPanel; values: StatusValues
-  current: StatusTurnView | null; turns: StatusTurnView[]; actions?: StatusActionRecord[]
+  current: StatusTurnView | null; turns: StatusTurnView[]; actions?: StatusActionRecord[]; replyActions?: DeclaredPanelAction[]
 }

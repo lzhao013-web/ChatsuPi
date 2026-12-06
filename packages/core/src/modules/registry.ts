@@ -1,6 +1,6 @@
 import { characterProfileId, moduleFieldValues } from '../contracts/character'
 import type { MemoryConfig } from '../contracts/memory'
-import { statusRangeIssue, statusStyle, statusValues, validStatusValue, type StatusPanelBinding } from '../contracts/status-panel'
+import { statusRangeIssue, statusStyle, statusValues, validStatusValue, type StatusPanelBinding, type DeclaredPanelAction } from '../contracts/status-panel'
 import type { z } from 'zod'
 import type { ModuleDescriptor, ModuleEditor, ModuleGlobalSettings, WorldBookBinding } from '../contracts/presets'
 import { createHash } from 'node:crypto'
@@ -20,7 +20,11 @@ export interface ReviewableTool extends Omit<AgentTool, 'execute'> {
   imageInput?: (args: unknown) => ToolImageInput | undefined
   prepareChange: (args: unknown, signal?: AbortSignal, localImageId?: string) => Promise<PreparedToolChange>
 }
-export interface ToolContribution<T extends AgentTool | ReviewableTool = AgentTool | ReviewableTool> {
+/** 只声明界面数据。没有可执行回调，不能作为免授权的业务工具。 */
+export interface ReplyActionsTool extends Omit<AgentTool, 'execute'> {
+  declareReplyActions: (args: unknown) => DeclaredPanelAction[]
+}
+export interface ToolContribution<T extends AgentTool | ReviewableTool | ReplyActionsTool = AgentTool | ReviewableTool | ReplyActionsTool> {
   toolId: string; issue?: string; issueAction?: ToolInfo['issueAction']; scopeIdentity?: string | null; tool: T
   /** 按本次调用解析对象。多项匹配由用户选择，授权和执行只使用选中项的参数。 */
   resolveTargets?: (args: unknown) => { id: string; label: string; hint?: string; args: unknown }[] | undefined

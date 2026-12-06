@@ -1,4 +1,5 @@
 {
+  "modelActions": ["chat.send"],
   "fields": [
     { "id": "phase", "label": "行程阶段", "kind": "choice", "choices": ["候车厅", "副本中", "待领取", "待撤离", "已归档"], "initial": "候车厅", "model": true, "rule": "正文明确达成回收目标且到达有效出口时，才从「副本中」设为「待领取」。正文确认主动放弃、时限归零而未达成目标，或体力、清醒任一归零且未完成撤出时，才设为「待撤离」。不能同时成功与失败。其他阶段只由面板动作改变。不要结算动作已经改变的阶段。" },
     { "id": "cycle", "label": "轮次", "kind": "number", "min": 1, "max": 1000000, "initial": 1, "model": false },
@@ -17,9 +18,13 @@
   ],
   "actions": [
     {
-      "id": "board", "label": "验票入场", "event": "本轮车票已验讫，进入副本。车票上印有一条公共提示：确认回收物从哪个出口离开。尚未作出选择或消耗时限。",
+      "id": "board", "label": "验票入场",
       "requirements": [{ "when": { "field": "phase", "op": "eq", "value": "候车厅" }, "reason": "仅在候车厅可验票" }],
-      "changes": [{ "field": "phase", "value": "副本中" }, { "field": "place", "value": "换乘门另一侧" }, { "field": "objective", "value": "确认本幕的回收物与出口。" }, { "field": "clues", "append": "车票提示：回收物须经过本幕有效出口。" }]
+      "effect": {
+        "kind": "status.change", "generateReply": true,
+        "event": "本轮车票已验讫，进入副本。车票上印有一条公共提示：确认回收物从哪个出口离开。尚未作出选择或消耗时限。",
+        "changes": [{ "field": "phase", "value": "副本中" }, { "field": "place", "value": "换乘门另一侧" }, { "field": "objective", "value": "确认本幕的回收物与出口。" }, { "field": "clues", "append": "车票提示：回收物须经过本幕有效出口。" }]
+      }
     },
     {
       "id": "patch", "label": "使用应急包", "event": "玩家已使用一个应急包，体力立即恢复，结果已经计入面板。",
@@ -56,17 +61,17 @@
       "changes": [{ "field": "tactic", "value": "冒险" }]
     },
     {
-      "id": "receipt", "label": "领取回执（+3 券）", "event": "本幕成功归档。玩家已向归零站交回回收物并完成奖励签收，归零券以面板余额为准。",
+      "id": "receipt", "label": "领取回执（+3 券）", "generateReply": true, "event": "本幕成功归档。玩家已向归零站交回回收物并完成奖励签收，归零券以面板余额为准。",
       "requirements": [{ "when": { "field": "phase", "op": "eq", "value": "待领取" }, "reason": "需要完成回收并从有效出口离开" }],
       "changes": [{ "field": "phase", "value": "已归档" }, { "field": "place", "value": "归零站 · 档案柜" }, { "field": "credits", "delta": 3, "clamp": true }, { "field": "objective", "value": "回执已签收。可整理本幕记录或开启下一轮。" }]
     },
     {
-      "id": "retreat", "label": "确认撤离", "event": "玩家确认撤离，本幕未完成，不发放归零券。未消耗的资源及早已取得的余响保留。",
+      "id": "retreat", "label": "确认撤离", "generateReply": true, "event": "玩家确认撤离，本幕未完成，不发放归零券。未消耗的资源及早已取得的余响保留。",
       "requirements": [{ "when": { "field": "phase", "op": "eq", "value": "待撤离" }, "reason": "需在剧情中主动放弃，或由本幕规则触发撤离" }],
       "changes": [{ "field": "phase", "value": "已归档" }, { "field": "place", "value": "归零站 · 档案柜" }, { "field": "objective", "value": "失败已登记。可复盘或开启下一轮。" }]
     },
     {
-      "id": "next", "label": "开启下一轮", "event": "本幕记录已封存。玩家回到候车厅，体力和清醒恢复，时限重置。归零券、应急包和携行余响仍在。尚未验票进入下一幕。",
+      "id": "next", "label": "开启下一轮", "generateReply": true, "event": "本幕记录已封存。玩家回到候车厅，体力和清醒恢复，时限重置。归零券、应急包和携行余响仍在。尚未验票进入下一幕。",
       "requirements": [{ "when": { "field": "phase", "op": "eq", "value": "已归档" }, "reason": "请先领取回执或确认撤离" }],
       "changes": [{ "field": "phase", "value": "候车厅" }, { "field": "cycle", "delta": 1, "clamp": true }, { "field": "clock", "value": 6 }, { "field": "vigor", "delta": 20, "clamp": true }, { "field": "lucidity", "delta": 20, "clamp": true }, { "field": "tactic", "value": "稳妥" }, { "field": "clues", "value": [] }, { "field": "place", "value": "归零站 · 候车厅" }, { "field": "objective", "value": "可补给、休整，然后验票入场。" }]
     }

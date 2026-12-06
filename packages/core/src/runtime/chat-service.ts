@@ -48,7 +48,7 @@ import { resolveSessionSettings, normalizeSessionSettings, connectionProvider, w
 import type { ConfigFiles } from '../storage/config-files'
 
 import { StatusStore } from '../storage/status-store'
-import { applyStatusChanges, evaluateStatusAction, statusFieldEvolution, statusStateKey, statusStyle, statusValues, statusPanelBindingSchema, statusPanelLibrarySchema, statusValidationMessage, type StatusAssembly, type StatusAssemblyTarget, type StatusDesignRequest } from '../contracts/status-panel'
+import { actionStartsReply, applyStatusChanges, evaluateStatusAction, statusActionEffect, statusActionEvent, statusFieldEvolution, statusStateKey, statusStyle, statusValues, statusPanelBindingSchema, statusPanelLibrarySchema, statusValidationMessage, type StatusAssembly, type StatusAssemblyTarget, type StatusDesignRequest } from '../contracts/status-panel'
 import { sessionStatus } from './status-panel'
 import { designStatusPanel } from './status-design'
 import { statusDesignCharacter } from './status-design-characters'
@@ -135,9 +135,12 @@ export class ChatService {
     const panel = sessionStatus(this.status, scoped, entity, session, undefined, this.runs.settling(session.id))
     const { books, registry, shared } = sessionMemory(this.memory, scoped.withRuntimeContext({ ...panel?.scope }), entity, session)
     this.scenes.rules(session)
-    const memberViews:ChatState['memberViews'] = session.scene && Object.fromEntries(Object.keys(session.scene.rulesBySpeaker ?? {}).filter(id=>entities.some(e=>e.id===id)).map(id => {
-      const context=this.store.scenes.context(session.id,id)!, member=entities.find(e=>e.id===id)!
-      return [id,{context,rules:session.scene!.rulesBySpeaker![id],panel:sessionStatus(this.status,this.dependencies.registry.forSession(resolved.scope),member,{...session,entityId:id,context},undefined,this.runs.settling(session.id))?.view ?? null}]
+    const publicMessages = session.scene ? session.context.entries.filter(({ source }) => source.kind === 'message') : []
+    const memberViews: ChatState['memberViews'] = session.scene && Object.fromEntries(Object.keys(session.scene.rulesBySpeaker ?? {}).filter(id => entities.some(e => e.id === id)).map(id => {
+      const context = this.store.scenes.context(session.id, id)!, member = entities.find(e => e.id === id)!
+      const memberSession = { ...session, entityId: id, context: { ...context, entries: [...context.entries, ...publicMessages] } }
+      const memberPanel = id === session.entityId ? panel : sessionStatus(this.status, this.dependencies.registry.forSession(resolved.scope), member, memberSession, undefined, this.runs.settling(session.id))
+      return [id, { context, rules: session.scene!.rulesBySpeaker![id], panel: memberPanel?.view ?? null }]
     }))
     const groups = this.tools.contextGroups(session.id,session.scene && entity.id)
     const { moduleIssues, replyRegex, tools, entries, messageEntries, preview } = await readSessionContext(entity, session, registry, shared, groups, global.operationTimeouts?.regex)
@@ -511,7 +514,7 @@ export class ChatService {
     const { global, entity, binding, config } = this.statusAssemblyTarget(args, moduleId)
     return { entity: entity.name, name: binding?.style.name, basedOn: { globalRevision: global.revision, entityRevision: entity.revision },
       initialValues: config?.initialValues, design: binding ? {
-        fields: binding.group.fields, actions: binding.group.actions, contextRules: binding.group.contextRules,
+        fields: binding.group.fields, actions: binding.group.actions, contextRules: binding.group.contextRules, replyChoices: binding.group.replyChoices, modelActions: binding.group.modelActions,
         layout: binding.style.layout, css: binding.style.css,
       } : null }
   }
@@ -521,14 +524,15 @@ export class ChatService {
       throw new ToolError('请先读取目标当前面板，再基于返回的修订号重新提出修改。')
     }
     if (session) this.configurationSession(session.id, session.version)
-    const { fields, actions = binding?.group.actions, contextRules = binding?.group.contextRules, layout, css = binding?.style.css } = args.design
-    const design = { fields, actions, contextRules, layout, css }
+    const { fields, actions = binding?.group.actions, contextRules = binding?.group.contextRules,
+      replyChoices = binding?.group.replyChoices, modelActions = binding?.group.modelActions, layout, css = binding?.style.css } = args.design
+    const design = { fields, actions, contextRules, replyChoices, modelActions, layout, css }
     const style = { id: binding?.style.id ?? randomUUID(), name: args.name, layout, css }
     const groupId = binding?.group.id ?? randomUUID()
     const currentLibrary = global.statusPanels ?? []
     const statusPanels = binding ? currentLibrary.map(group => group.id === groupId ? {
-      ...group, fields, actions, contextRules, styles: group.styles.map(item => item.id === style.id ? style : item),
-    } : group) : [...currentLibrary, { id: groupId, fields, actions, contextRules, styles: [style] }]
+      ...group, fields, actions, contextRules, replyChoices, modelActions, styles: group.styles.map(item => item.id === style.id ? style : item),
+    } : group) : [...currentLibrary, { id: groupId, fields, actions, contextRules, replyChoices, modelActions, styles: [style] }]
     const checked = statusPanelLibrarySchema.safeParse(statusPanels)
     if (!checked.success) throw new ToolError(statusValidationMessage(checked.error))
     const nextGlobal = { ...global, statusPanels: checked.data, revision: global.revision + 1 }
@@ -1044,7 +1048,7 @@ export class ChatService {
       case 'status.action': case 'status.edit': case 'status.retry': case 'status.skip': {
         const session = this.session(command.sessionId, command.version)
         if (session.scene) {
-          const owner = command.type === 'status.edit' || command.type === 'status.action' ? session.scene.memberIds.find(id=>this.store.scenes.context(session.id,id)?.includedInstances.includes(command.instanceId)) : this.store.executions(session.id).find(r=>r.id===command.runId)?.speakerId
+          const owner = 'instanceId' in command ? session.scene.memberIds.find(id=>this.store.scenes.context(session.id,id)?.includedInstances.includes(command.instanceId)) : this.store.executions(session.id).find(r=>r.id===command.runId)?.speakerId
           if (owner && owner !== session.entityId) Object.assign(session,this.store.session(session.id,owner))
         }
         if (this.isActive(session.id)) throw new Error('请等待当前生成或结算结束')
@@ -1064,21 +1068,34 @@ export class ChatService {
           const anchor = frame.editAnchor
           if (command.type === 'status.action') {
             if (command.globalRevision !== global.revision || command.entityRevision !== entity.revision) throw new Error('状态面板配置已更新，请重新打开')
-            const action = view.design.actions?.find(({ id }) => id === command.actionId)
-            if (!action) throw new Error('此状态面板没有该动作')
-            const result = evaluateStatusAction(view.design.fields, view.values, action)
+            const candidates = command.runId ? (view.current?.runId === command.runId ? view.replyActions : undefined) : view.design.actions
+            const action = candidates?.find(({ id }) => id === command.actionId)
+            if (!action) throw new Error(command.runId ? '此回复按钮已不可用，请查看最新回复' : '此状态面板没有该动作')
+            const result = evaluateStatusAction(view.design.fields, view.values, action, !!command.runId)
             if (!result.ok) throw new Error(result.reason)
+            const effect = statusActionEffect(action)
+            if (effect.kind === 'chat.draft') return { kind: 'draft', text: effect.text }
+            if (effect.kind === 'chat.send') {
+              const intent = { type: 'send', text: effect.text, sessionId: session.id, version: session.version, speakerId: entity.id } as const
+              return this.runs.start(entity, this.scenes.input(session, intent), intent).then(id => ({ kind: 'run', id }))
+            }
+            const startsReply = actionStartsReply(effect)
             const journal = (session.context.statusActionJournal ??= {})[key] ??= []
-            journal.push({ id: randomUUID(), afterMessageId: session.messages.at(-1)?.id ?? null, label: action.label, event: action.event, changes: result.changes })
+            journal.push({ id: randomUUID(), afterMessageId: session.messages.at(-1)?.id ?? null, label: action.label,
+              event: statusActionEvent(action), changes: result.changes,
+              ...(startsReply && { startsReply: true as const }), ...(command.runId && { replyAction: { runId: command.runId, id: action.id } }),
+            })
             const previousEdit = session.context.statusEdits?.[key]?.[anchor]
             if (previousEdit) for (const { field } of result.changes) delete previousEdit[field]
+            this.store.saveSession(session)
+            if (startsReply) return this.generateForStatusAction(session.id, entity.id)
           } else {
             const next = applyStatusChanges(view.design.fields, view.values, command.changes, () => true)
             const edits = (session.context.statusEdits ??= {})[key] ??= {}
             const current = edits[anchor] ??= {}
             for (const { field } of command.changes) current[field] = next[field]
+            this.store.saveSession(session)
           }
-          this.store.saveSession(session)
         }
         break
       }
@@ -1126,6 +1143,19 @@ export class ChatService {
       case 'search.key': this.dependencies.searchCredentials.save(command.provider, command.key); break
     }
     return { kind: 'done' }
+  }
+  private async generateForStatusAction(sessionId: string, speakerId: string): Promise<ChatResult> {
+    try {
+      // 面板动作已经提交。使用该成员的新状态直接生成，不提交草稿，也不再选人。
+      const session = this.store.session(sessionId, speakerId)
+      const intent = { type: 'generate', sessionId, version: session.version, speakerId } as const
+      const view = this.scenes.input(session, intent)
+      const id = await this.runs.start(this.store.entity(view.entityId), view, intent)
+      return { kind: 'run', id }
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : '发生未知错误'
+      return { kind: 'status-action', replyIssue: `动作已执行，但未能开始生成：${reason}。处理后可以直接生成回复，无需再次执行动作。` }
+    }
   }
   async shutdown(): Promise<void> {
     this.titles.shutdown()

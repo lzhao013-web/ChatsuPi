@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyStatusChanges, evaluateStatusAction, matchesStatus, statusFieldEvolution, statusNumberMax, statusContextText, statusPanelSchema, statusValues, type StatusPanel } from './status-panel'
+import { applyStatusChanges, evaluateStatusAction, matchesStatus, replyActionDeclarationSchema, statusFieldEvolution, statusNumberMax, statusContextText, statusPanelSchema, statusValues, type StatusPanel } from './status-panel'
 
 const panel: StatusPanel = {
   fields: [
@@ -40,6 +40,25 @@ describe('状态面板配置与变更', () => {
     expect(statusPanelSchema.safeParse({ ...panel, contextRules: [{ when: { field: 'unknown', op: 'eq', value: '开始' }, text: '开始' }] }).success).toBe(false)
   })
 
+  it('模型只能声明已开放的行为，改状态不能隐带生成或自写事件', () => {
+    const parsed = (effect: object, allowed: Parameters<typeof replyActionDeclarationSchema>[0]) => replyActionDeclarationSchema(allowed).safeParse({ actions: [{ id: 'apply', label: '应用', effect }] }).success
+    expect(parsed({ kind: 'chat.send', text: '查看报告' }, ['chat.send'])).toBe(true)
+    expect(parsed({ kind: 'chat.draft', text: '查看报告' }, ['chat.send'])).toBe(false)
+    expect(parsed({ kind: 'app.command', type: 'session.delete' }, ['chat.send'])).toBe(false)
+    const changes = [{ field: 'hp', delta: 1 }]
+    expect(parsed({ kind: 'status.change', changes, event: '伪造记录' }, ['status.change'])).toBe(false)
+    expect(parsed({ kind: 'status.change', changes, generateReply: true }, ['status.change'])).toBe(false)
+    expect(parsed({ kind: 'status.change', changes, generateReply: true }, ['status.change', 'chat.generate'])).toBe(true)
+  })
+
+  it('仅生成回复的动作可不改属性，但须说明玩家的选择', () => {
+    const action = { id: 'inspect', label: '检查门缝', event: '玩家选择查看门缝。', changes: [] }
+    expect(statusPanelSchema.safeParse({ ...panel, actions: [action] }).success).toBe(false)
+    expect(statusPanelSchema.safeParse({ ...panel, actions: [{ ...action, generateReply: true, event: ' ' }] }).success).toBe(false)
+    const design = statusPanelSchema.parse({ ...panel, actions: [{ ...action, generateReply: true }] })
+    expect(evaluateStatusAction(design.fields, statusValues(design.fields), design.actions![0])).toEqual({ ok: true, changes: [] })
+  })
+
   it('先评估每项变更，后一次性应用，可选限幅不会重复记录无变化字段', () => {
     const design = statusPanelSchema.parse({ ...panel, actions: [{
       id: 'walk', label: '赶路', event: '继续赶路', changes: [{ field: 'scene', value: '战斗' }, { field: 'hp', delta: -80 }],
@@ -50,6 +69,7 @@ describe('状态面板配置与变更', () => {
     expect(evaluateStatusAction(design.fields, { ...base, hp: 50 }, action)).toEqual({ ok: false, reason: '先休息' })
     expect(evaluateStatusAction(design.fields, base, action)).toEqual({ ok: false, reason: '「体力」将超出允许范围' })
     expect(base).toEqual({ hp: 72, scene: '日常' })
+    if (!('changes' in action)) throw new Error('此用例使用旧版动作配置')
     const result = evaluateStatusAction(design.fields, { ...base, scene: '战斗' }, { ...action, changes: [action.changes[0], { field: 'hp', delta: -80, clamp: true }] })
     expect(result).toEqual({ ok: true, changes: [{ field: 'hp', before: 72, value: 0 }] })
   })

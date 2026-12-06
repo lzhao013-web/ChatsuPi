@@ -166,7 +166,7 @@ export function configurationTools(actions: ConfigurationActions): ModuleDefinit
         },
         tool: {
           name: 'assemble_status_panel', label: '试用并装配状态面板',
-          description: '用一份可点按的草稿创建或兼容扩展交互面板，批准后统一保存。传完整 design（fields、layout，及已有或所需的 actions、contextRules、css）。CSS 可通过 [data-kind=actions] 和 [data-action=动作ID] 美化操作区，不写脚本。修改已有面板必须先 inspect_status_panel，再传 basedOn、保留既有字段 ID 和类型。kind=entity 仅修改实体默认装配，kind=session 还会纳入明确指定的单聊。',
+          description: '用一份可点按的草稿创建或兼容扩展交互面板，批准后统一保存。传完整 design（fields、layout，及已有或所需的 actions、contextRules、modelActions、css）。固定按钮用 actions 的 effect 指定行为：chat.send 发送文字，chat.draft 预填草稿，chat.generate 直接生成，status.change 更新状态，可选 generateReply:true。给模型声明临时按钮时在 modelActions 中只开放用户所需的行为，不把每轮选项写死。CSS 可通过 [data-kind=actions] 和 [data-action=动作ID] 美化操作区，不写脚本。修改已有面板必须先 inspect_status_panel，再传 basedOn、保留既有字段 ID 和类型。kind=entity 仅修改实体默认装配，kind=session 还会纳入明确指定的单聊。',
           parameters: parameters(statusAssemblySchema),
           prepareChange: async raw => {
             const parsed = statusAssemblySchema.safeParse(raw)

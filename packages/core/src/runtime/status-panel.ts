@@ -1,9 +1,10 @@
 import { z } from 'zod'
 import type { Entity, ResultTarget, Session } from '../contracts/chat'
 import type { ModuleSessionScope, RunBudget } from '../contracts/configuration'
-import { applyStatusChanges, statusProposalSchema, statusValidationMessage, statusContextText, statusNumberMax, statusValues, statusStateKey,
-  type StatusActionRecord, type StatusPanelView, type StatusTurnView, type StatusValues } from '../contracts/status-panel'
+import { applyStatusChanges, statusProposalSchema, statusValidationMessage, statusContextText, statusNumberMax, statusValues, statusStateKey, statusModelActions, modelCanDeclareAction,
+  type DeclaredPanelAction, type StatusActionRecord, type StatusPanelView, type StatusTurnView, type StatusValues } from '../contracts/status-panel'
 import type { ModuleRegistry } from '../modules/registry'
+import { toolPreferenceKey } from '../contracts/tools'
 import { executeOnce, formatRunLimit, type ExecuteInput } from '../pi/execute'
 import type { StatusStore, StatusTurn } from '../storage/status-store'
 
@@ -32,8 +33,8 @@ export function sessionStatus(store: StatusStore, registry: ModuleRegistry, enti
     if (!session.context.includedInstances.includes(instanceId) || !(session.context.instanceStates[instanceId] ?? instance.enabled)) continue
     const binding = registry.statusPanel(instance)
     if (!binding) continue
-    const { group: { id: groupId, fields, actions, contextRules }, style, initialValues } = binding
-    const design = { fields, actions, contextRules, layout: style.layout, css: style.css }
+    const { group: { id: groupId, fields, actions, contextRules, replyChoices, modelActions }, style, initialValues } = binding
+    const design = { fields, actions, contextRules, replyChoices, modelActions, layout: style.layout, css: style.css }
     const key = statusStateKey(instanceId, groupId)
     const edits = session.context.statusEdits?.[key] ?? {}
     const history = session.context.statusActions?.[key] ?? {}
@@ -100,20 +101,30 @@ export function sessionStatus(store: StatusStore, registry: ModuleRegistry, enti
     const inputActions = [...new Map([...(targetActions ?? pendingActions), ...atTarget ?? unconsumed].map((action) => [action.id, action])).values()]
     const latestActions = [...recentActions, ...journal.slice(-5)].slice(-5)
     const text = statusContextText(design, base, inputActions)
+    const last = session.messages.at(-1)
+    const declared = current && last?.id === current.messageId && !last.edited && !unconsumed.some(({ startsReply }) => startsReply) &&
+      session.context.entries.some(({ source, enabled, mode }) => enabled && source.kind === 'message' && source.messageId === last.id && mode.kind === 'message' && mode.role === 'assistant')
+      ? records.get(current.runId)?.replyActions : undefined
+    const allowed = statusModelActions(design)
+    const enabled = declared?.length && allowed.length && registry.tools(instance).some(({ tool, info }) => 'declareReplyActions' in tool &&
+      !info.issue && !session.context.disabledTools.includes(toolPreferenceKey(info)))
+    const replyActions = enabled ? declared?.filter(({ id, effect }) => modelCanDeclareAction(allowed, effect) &&
+      !journal.some(({ replyAction }) => replyAction?.runId === current!.runId && replyAction?.id === id)) : undefined
     return { view: { instanceId, groupId, entityRevision: entity.revision, name: style.name, design, values, current, turns,
-      ...(latestActions.length ? { actions: latestActions } : {}) }, base, origin, protectedFields, inputActions,
+      ...(latestActions.length ? { actions: latestActions } : {}), ...(replyActions?.length ? { replyActions } : {}) }, base, origin, protectedFields, inputActions,
       originActions: [...priorActions, ...inputActions], actionCursor: journal.length, editAnchor,
       scope: { statusText: new Map([[instanceId, text]]) } }
   }
   return null
 }
 
-export function statusTurn(frame: Omit<StatusFrame, 'scope'>, user: string | null, reply: string, allowTools: boolean): StatusTurn {
+export function statusTurn(frame: Omit<StatusFrame, 'scope'>, user: string | null, reply: string, allowTools: boolean, replyActions?: DeclaredPanelAction[]): StatusTurn {
   const { view, origin, base, protectedFields, originActions, inputActions, actionCursor } = frame
   const fields = view.design.fields
   const turn: StatusTurn = { instanceId: view.instanceId, groupId: view.groupId, origin, base, values: base, protectedFields, fields, state: 'applied', material: null,
     ...(originActions?.length ? { inputActions: originActions } : {}),
-    ...(inputActions?.length ? { settlementActions: inputActions } : {}), ...(actionCursor ? { actionCursor } : {}) }
+    ...(inputActions?.length ? { settlementActions: inputActions } : {}), ...(actionCursor ? { actionCursor } : {}),
+    ...(replyActions?.length ? { replyActions } : {}) }
   if (!allowTools || !reply.trim() || !fields.some((field) => field.model && !protectedFields.includes(field.id))) return turn
   if (reply.length + (user?.length ?? 0) > 40_000) return { ...turn, state: 'failed', issue: '本轮素材超过结算长度上限，可跳过结算后手动调整。' }
   return { ...turn, state: 'pending', material: { user, reply } }

@@ -43,12 +43,12 @@ function StatusFold({ label, open, children }: { label: string; open: boolean; c
 
 export function StatusPanelContent({ design, values, name, historical = false, controls }: {
   design: StatusPanel; values: StatusValues; name: string; historical?: boolean
-  controls?: { actions?: ReactNode; details?: ReactNode }
+  controls?: { actions?: ReactNode; replyActions?: ReactNode; notice?: ReactNode; details?: ReactNode }
 }) {
   const [chrome, setChrome] = useState<StatusChrome | null>(null)
   const receiveChrome = useCallback((colors: StatusChrome | null) => setChrome(current =>
     current?.background === colors?.background && current?.ink === colors?.ink && current?.border === colors?.border ? current : colors), [])
-  const joined = !!controls && !!design.actions?.length
+  const joined = !!controls && (!!design.actions?.length || !!controls.replyActions)
   const colors = joined && design.css && chrome
   const fieldMap = new Map(design.fields.map((field) => [field.id, field]))
   const render = (node: StatusNode, key: number) => {
@@ -96,6 +96,8 @@ export function StatusPanelContent({ design, values, name, historical = false, c
   const surface = controls ? <div className="status-current-content" data-kind="status-panel" data-interactive={joined || undefined}
     style={colors ? { '--status-chrome-bg': colors.background, '--status-chrome-ink': colors.ink, '--status-chrome-line': colors.border } as CSSProperties : undefined}>
     {controls.actions && <div className="status-operation-strip" data-kind="actions">{controls.actions}</div>}
+    {controls.replyActions && <div className="status-reply-actions" data-kind="reply-actions">{controls.replyActions}</div>}
+    {controls.notice}
     {content}
     {controls.details && <div className="status-current-controls" data-kind="controls">{controls.details}</div>}
   </div> : content

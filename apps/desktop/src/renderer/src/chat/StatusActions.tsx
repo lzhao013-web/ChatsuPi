@@ -1,18 +1,22 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react'
-import { evaluateStatusAction, statusContextText, statusRangeIssue, validStatusValue, type StatusAction, type StatusActionRecord, type StatusChanges, type StatusPanel, type StatusPanelView, type StatusValue, type StatusValues } from '@chatsupi/core/status-panel'
+import { Sparkles } from 'lucide-react'
+import { actionStartsReply, evaluateStatusAction, statusActionEffect, statusActionEvent, statusContextText, statusModelActions, statusRangeIssue, validStatusValue,
+  type StatusAction, type StatusActionRecord, type StatusChanges, type StatusPanel, type StatusPanelView, type StatusValue, type StatusValues } from '@chatsupi/core/status-panel'
 import { Button } from '../components/ui/button'
 import { StatusPanelContent, StatusValueControl, statusControlValue } from './StatusPanel'
 
 const format = (value: StatusValue) => (Array.isArray(value) ? value.join('、') : String(value)) || '—'
 
-export function StatusActionList({ design, values, locked, perform, compact = false }: {
-  design: StatusPanel; values: StatusValues; locked: boolean; compact?: boolean
+export const panelActionNames = { 'chat.send': '发送文字', 'chat.draft': '预填草稿', 'chat.generate': '直接生成回复', 'status.change': '修改模型可写字段' }
+
+export function StatusActionList({ design, values, locked, perform, actions = design.actions ?? [], compact = false, preview = false, fromReply = false }: {
+  design: StatusPanel; values: StatusValues; locked: boolean; actions?: StatusAction[]; compact?: boolean; preview?: boolean; fromReply?: boolean
   perform: (action: StatusAction, changes: StatusActionRecord['changes']) => void
 }) {
   const id = useId()
   const group = useRef<HTMLDivElement>(null)
   const lastButton = useRef<HTMLButtonElement | null>(null)
-  const items = (design.actions ?? []).map(action => ({ action, result: evaluateStatusAction(design.fields, values, action) }))
+  const items = actions.map(action => ({ action, result: evaluateStatusAction(design.fields, values, action, fromReply) }))
   const ready = items.filter(({ result }) => result.ok)
   const unavailable = compact ? items.filter(({ result }) => !result.ok) : []
   useLayoutEffect(() => {
@@ -25,17 +29,29 @@ export function StatusActionList({ design, values, locked, perform, compact = fa
   if (!items.length) return null
   const button = ({ action, result }: (typeof items)[number]) => {
     const note = `${id}-${action.id}`
+    const effect = statusActionEffect(action)
+    const generates = actionStartsReply(effect)
+    const reply = generates ? preview ? '正式会话中会生成回复，试用不调用模型' : '执行后生成回复' : undefined
+    const changes = result.ok && effect.kind === 'status.change'
+      ? result.changes.map(({ field, before, value }) => `${design.fields.find(item => item.id === field)?.label ?? field}：${format(before)} → ${format(value)}`).join('、') : ''
+    const summary = result.ok && (effect.kind === 'chat.send' ? `发送：${effect.text}` : effect.kind === 'chat.draft' ? `预填：${effect.text}`
+      : fromReply ? changes || panelActionNames[effect.kind] : '')
+    const description = [result.ok ? '' : note, reply ? `${note}-reply` : '', summary ? `${note}-effect` : ''].filter(Boolean).join(' ')
     return <div key={action.id}>
-      <button className="status-action-button" type="button" data-action={action.id} aria-disabled={locked || !result.ok} aria-describedby={result.ok ? undefined : note}
+      <button className="status-action-button" type="button" data-action={action.id} data-action-source={fromReply ? 'reply' : 'fixed'}
+        data-action-kind={effect.kind} data-generate-reply={generates || undefined}
+        title={[reply, changes].filter(Boolean).join('\n') || undefined} aria-disabled={locked || !result.ok} aria-describedby={description || undefined}
         data-highlight={compact && result.ok && ready.length === 1 || undefined} onClick={(event) => {
           if (locked || !result.ok) return
           if (compact && event.currentTarget.ownerDocument.activeElement === event.currentTarget) lastButton.current = event.currentTarget
           perform(action, result.changes)
-        }}>{action.label}</button>
+        }}>{reply && <Sparkles size={12} aria-hidden="true" />}{action.label}</button>
+      {reply && <span id={`${note}-reply`} className="sr-only">{reply}</span>}
+      {summary && <small id={`${note}-effect`} className="status-action-effect">{summary}</small>}
       {!result.ok && <small id={note} className="hint">{result.reason}</small>}
     </div>
   }
-  return <div className="status-action-group" ref={group} tabIndex={compact ? -1 : undefined} role="group" aria-label="面板动作">
+  return <div className="status-action-group" ref={group} tabIndex={compact ? -1 : undefined} role="group" aria-label={fromReply ? '本轮按钮' : '面板动作'}>
     <div className="status-action-list" data-compact={compact || undefined}>
       {(compact ? ready : items).map(button)}
       {compact && !ready.length && <span className="status-actions-empty">暂无可用动作</span>}
@@ -47,10 +63,25 @@ export function StatusActionList({ design, values, locked, perform, compact = fa
   </div>
 }
 
+export function StatusReplyActionTrial({ design, values, locked = false }: { design: StatusPanel; values: StatusValues; locked?: boolean }) {
+  const [picked, setPicked] = useState('')
+  const allowed = statusModelActions(design)
+  const examples: StatusAction[] = [
+    { id: 'check_detail', label: '查看详情', effect: { kind: 'chat.send', text: '请介绍这项内容的细节。' } },
+    { id: 'draft_suggestion', label: '起草回复', effect: { kind: 'chat.draft', text: '我已看过这项内容，想再确认一下细节。' } },
+    { id: 'direct_reply', label: '继续说明', effect: { kind: 'chat.generate' } },
+  ]
+  const actions = examples.filter(action => allowed.includes(statusActionEffect(action).kind))
+  return <>
+    <StatusActionList design={design} values={values} actions={actions} locked={locked} fromReply preview perform={({ label }) => setPicked(label)} />
+    <p className="hint" role="status">{picked ? `试用点击：${picked}。未执行。` : `允许模型声明：${allowed.map(kind => panelActionNames[kind]).join('、')}。`}</p>
+  </>
+}
+
 export function StatusActionHistory({ design, records }: { design: StatusPanel; records: StatusActionRecord[] }) {
   return <ul className="status-action-history">
     {records.map(({ id, label, changes }) => <li key={id}><strong>{label}</strong>
-      <span>{changes.map(({ field, before, value }) => `${design.fields.find(({ id }) => id === field)?.label ?? field}：${format(before)} → ${format(value)}`).join('、')}</span>
+      {!!changes.length && <span>{changes.map(({ field, before, value }) => `${design.fields.find(({ id }) => id === field)?.label ?? field}：${format(before)} → ${format(value)}`).join('、')}</span>}
     </li>)}
   </ul>
 }
@@ -61,10 +92,11 @@ export function StatusAssemblyTrial({ design, values: initial, name }: { design:
   const issue = statusRangeIssue(design.fields, values)
   return <section aria-label="试用待装配面板" className="status-assembly-trial">
     <p className="hint">按钮和试用数值只影响此预览。应用时只保存面板定义和实体基准值。</p>
-    <StatusPanelContent design={design} name={name} values={values} controls={design.actions?.length ? {
-      actions: <StatusActionList design={design} values={values} locked={false} perform={(action, changes) => {
+    <StatusPanelContent design={design} name={name} values={values} controls={design.actions?.length || statusModelActions(design).length ? {
+      replyActions: !!statusModelActions(design).length && <StatusReplyActionTrial design={design} values={values} />,
+      actions: !!design.actions?.length && <StatusActionList design={design} values={values} locked={false} preview perform={(action, changes) => {
         setValues({ ...values, ...Object.fromEntries(changes.map(({ field, value }) => [field, value])) })
-        setTrial([...trial, { id: crypto.randomUUID(), label: action.label, event: action.event, changes }])
+        setTrial([...trial, { id: crypto.randomUUID(), label: action.label, event: statusActionEvent(action), changes }])
       }} />,
     } : undefined} />
     {!!trial.length && <div className="status-action-log" aria-live="polite"><StatusActionHistory design={design} records={trial.slice(-5).reverse()} /></div>}
@@ -116,7 +148,7 @@ export function StatusValueEditor({ panel, save, close, locked = false }: {
 }
 
 export interface StatusPanelOperations {
-  action: (panel: StatusPanelView, actionId: string) => Promise<void>
+  action: (panel: StatusPanelView, action: StatusAction, runId?: string) => Promise<void>
   edit: (panel: StatusPanelView, changes: StatusChanges) => Promise<void>
 }
 
@@ -127,15 +159,20 @@ export function CurrentStatusContent({ panel, locked, operations }: {
   const [editing, setEditing] = useState(false)
   const hasActions = !!panel.design.actions?.length
   const blocked = panel.current?.state === 'pending' || panel.current?.state === 'failed'
+  const runId = panel.current?.runId
+  const replyActions = runId && panel.replyActions?.length ? panel.replyActions : undefined
+  const perform = (action: StatusAction, declaredBy?: string) => {
+    setError('')
+    void operations.action(panel, action, declaredBy).catch((cause: unknown) => setError(cause instanceof Error ? cause.message : '面板动作未应用'))
+  }
   const lastAction = panel.actions?.at(-1)
   return <StatusPanelContent design={panel.design} values={panel.values} name={panel.name} controls={{
-    actions: hasActions && !editing && <>
-      <StatusActionList design={panel.design} values={panel.values} locked={locked || blocked} compact perform={({ id }) => {
-        setError('')
-        void operations.action(panel, id).catch((cause: unknown) => setError(cause instanceof Error ? cause.message : '面板动作未应用'))
-      }} />
-      {error && <p className="error-box" role="alert">{error}</p>}
+    actions: hasActions && !editing && <StatusActionList design={panel.design} values={panel.values} locked={locked || blocked} compact perform={(action) => perform(action)} />,
+    replyActions: !editing && replyActions && <>
+      <strong>本轮按钮</strong>
+      <StatusActionList design={panel.design} values={panel.values} actions={replyActions} locked={locked || blocked} fromReply perform={(action) => perform(action, runId)} />
     </>,
+    notice: !editing && error && <p className="error-box status-operation-error" role="alert">{error}</p>,
     details: <>
       {editing && !blocked && <StatusValueEditor panel={panel} locked={locked}
         save={(changes) => operations.edit(panel, changes)} close={() => setEditing(false)} />}

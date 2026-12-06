@@ -21,7 +21,11 @@
 }
 :where(.status-operation-strip:has(.status-unavailable-actions[open])) { position: relative; }
 :where(.status-operation-strip .status-action-group) { display: flex; flex-wrap: wrap; align-items: center; gap: 7px 12px; }
-:where(.status-operation-strip .error-box) { margin-block-start: 8px; }
+:where(.status-reply-actions) { display: grid; gap: 6px; padding: 8px 12px; border-block-end: 1px solid var(--status-card-line); }
+:where(.status-reply-actions > strong, .status-action-effect) { font-size: 12px; color: var(--status-card-muted, var(--muted-foreground)); }
+:where(.status-action-effect) { max-block-size: 6em; overflow: auto; white-space: pre-wrap; }
+:where(.status-reply-actions > p) { margin: 0; }
+:where(.status-operation-error) { margin: 8px 12px; }
 :where(.status-action-list) { display: flex; flex-wrap: wrap; align-items: start; gap: 8px; }
 :where(.status-action-list > div) { display: grid; justify-items: start; gap: 4px; max-inline-size: 100%; }
 :where(.status-action-list :is(button, small)) { max-inline-size: 100%; white-space: normal; overflow-wrap: anywhere; }
@@ -37,13 +41,15 @@
   font: inherit;
   font-size: 13px;
 }
+:where([data-action-source='reply']) { background: color-mix(in srgb, var(--status-card-bg) 91%, var(--status-card-ink)); }
+:where(.status-action-button > svg) { display: inline-block; vertical-align: -2px; margin-inline-end: 5px; }
 :where(.status-action-button[data-highlight='true'], .status-editor-buttons button:first-child) {
   border-color: color-mix(in srgb, var(--status-card-line, var(--border)) 55%, var(--status-card-ink, var(--foreground)));
   background: color-mix(in srgb, var(--status-card-bg, var(--surface)) 87%, var(--status-card-ink, var(--foreground)));
   font-weight: 650;
 }
 :where(.status-action-button[aria-disabled='true'], .status-editor-buttons button:disabled) { opacity: .58; cursor: not-allowed; }
-:where(.status-action-button:not([aria-disabled='true']):hover, .status-editor-buttons button:not(:disabled):hover) { filter: brightness(.96); }
+:where(.status-action-button:not([aria-disabled='true'], :disabled):hover, .status-editor-buttons button:not(:disabled):hover) { filter: brightness(.96); }
 :where(.status-action-button, .status-action-group, .status-editor-buttons button, .status-edit-trigger):focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 :where(.status-unavailable-actions) { margin-inline-start: auto; }
 :where(.status-unavailable-actions[open]) { flex: 1 1 100%; margin-inline-start: 0; }

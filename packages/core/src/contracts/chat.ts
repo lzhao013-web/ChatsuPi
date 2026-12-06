@@ -280,7 +280,7 @@ export const chatCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('memory.delete'), ...sessionTarget, instanceId: id, revision: version, key: memoryKey }).strict(),
   z.object({ type: z.literal('memory.read-only'), ...sessionTarget, instanceId: id, readOnly: z.boolean() }).strict(),
   z.object({ type: z.literal('status.edit'), ...sessionTarget, instanceId: id, groupId: id, changes: statusChangesSchema }).strict(),
-  z.strictObject({ type: z.literal('status.action'), ...sessionTarget, instanceId: id, groupId: id, actionId: statusActionIdSchema, globalRevision: version, entityRevision: version }),
+  z.strictObject({ type: z.literal('status.action'), ...sessionTarget, instanceId: id, groupId: id, actionId: statusActionIdSchema, runId: id.optional(), globalRevision: version, entityRevision: version }),
   z.strictObject({ type: z.literal('processing.recover'), ...sessionTarget, runId: id, action: z.enum(['retry', 'adopt']) }),
   z.object({ type: z.literal('status.retry'), ...sessionTarget, runId: id }).strict(),
   z.object({ type: z.literal('status.skip'), ...sessionTarget, runId: id }).strict(),
@@ -297,7 +297,8 @@ export const chatHistorySchema = z.object({ sessionId: id, before: id.nullable()
 export type ChatHistoryQuery = z.infer<typeof chatHistorySchema>
 export interface RunPage { runs: RunRecord[]; next: string | null }
 export type ChatCommand = z.infer<typeof chatCommandSchema>
-export type ChatResult = { kind: 'settings'; version: number } | { kind: 'entity' | 'session' | 'run' | 'preset'; id: string } | { kind: 'done' }
+export type ChatResult = { kind: 'settings'; version: number } | { kind: 'entity' | 'session' | 'run' | 'preset'; id: string }
+  | { kind: 'status-action'; replyIssue: string } | { kind: 'draft'; text: string } | { kind: 'done' }
 export type ChatEvent = ({ type: 'progress'; sessionId: string; runId: string } & RunProgress)
   | { type: 'finished'; sessionId: string; runId: string; replySaved: boolean }
   | { type: 'tools'; sessionId: string; runId: string }

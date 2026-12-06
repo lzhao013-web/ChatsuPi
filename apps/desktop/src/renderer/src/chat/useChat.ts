@@ -62,7 +62,7 @@ export function useChat() {
   const select = async (id: string | null): Promise<void> => { selected.current = id; setError(''); await refresh() }
   const execute = async (command: ChatCommand): Promise<ChatResult> => {
     if (command.type === 'session.generate-title' || command.type === 'scene.stop-turn') { setError(''); return window.chatsupiChat.command(command) }
-    if (command.type === 'session.fork' || command.type === 'session.speaker' || command.type === 'scene.auto-reply' || command.type === 'send' || command.type === 'generate' || command.type === 'continue' || command.type === 'regenerate' || command.type === 'retry') {
+    if (command.type === 'session.fork' || command.type === 'session.speaker' || command.type === 'scene.auto-reply' || command.type === 'status.action' || command.type === 'send' || command.type === 'generate' || command.type === 'continue' || command.type === 'regenerate' || command.type === 'retry') {
       command = { ...command, version: await afterSettings(command.version, pendingSettings.current.get(command.sessionId)) }
     }
     if ('sessionId' in command && ['send', 'generate', 'continue', 'regenerate', 'retry', 'message.version', 'message.delete', 'session.delete'].includes(command.type)) {

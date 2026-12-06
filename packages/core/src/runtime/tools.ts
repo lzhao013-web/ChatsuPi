@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type { AgentEvent, AgentLoopConfig, AgentTool } from '@earendil-works/pi-agent-core'
 import type { Entity, Session } from '../contracts/chat'
+import type { DeclaredPanelAction } from '../contracts/status-panel'
 import { toolPreferenceKey, type ToolApprovalMemory, type ToolCallRecord, type ToolGroup, type ToolInfo, type OutputCarrierResponse } from '../contracts/tools'
 import { ToolError, type ModuleRegistry, type PreparedToolChange, type ResolvedTool } from '../modules/registry'
 import { ToolStore } from '../storage/tool-store'
@@ -22,6 +23,7 @@ export function resolveTools(entity: Entity, session: Session, registry: ModuleR
 interface Approval { tool: ToolInfo; scope: string; resolve: (decision: boolean | string) => void }
 export class RunTools {
   readonly groups: ToolGroup[] = []
+  readonly replyActions = new Map<string, DeclaredPanelAction[]>()
   private sequence = 0
   private readonly calls = new Map<string, ToolCallRecord>()
   private readonly approvals = new Map<string, Approval>()
@@ -177,6 +179,7 @@ export class RunTools {
     }
     signal?.throwIfAborted()
     call.args = raw
+    if ('declareReplyActions' in item.tool) return undefined
     if (item.approvalText) call.proposedText = item.approvalText.fields(args)
     const granted = !selectedHere && (info.runGrant ? this.runGrants.has(info.key) : !change && this.store.grants(this.sessionId).some((grant) => grant.key === info.key &&
       (grant.scope === call.scope || grant.scope === info.sessionGrant?.scope)))
@@ -193,7 +196,7 @@ export class RunTools {
     return undefined
   }
   tools(): AgentTool[] {
-    return this.resolved.map(({ tool, approvalText }) => ({ ...tool, execute: async (id, args, signal, update) => {
+    return this.resolved.map(({ tool, approvalText, info }) => ({ ...tool, execute: async (id, args, signal, update) => {
       signal?.throwIfAborted()
       const call = this.calls.get(id)!
       call.status = 'executing'; this.save(call)
@@ -208,6 +211,10 @@ export class RunTools {
           if (!apply) throw new ToolError('没有已批准的修改，请重新提交')
           this.approvedChanges.delete(id)
           result = await apply(combined)
+        } else if ('declareReplyActions' in tool) {
+          const actions = tool.declareReplyActions(args)
+          this.replyActions.set(info.instanceId, actions)
+          result = { content: [{ type: 'text', text: '已为本轮回复登记按钮。未执行任何按钮动作。' }], details: undefined }
         } else {
           result = call.approvedText && approvalText ? await approvalText.execute(id, args, call.approvedText, combined!) : await tool.execute(id, args, combined, update)
         }

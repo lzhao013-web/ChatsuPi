@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { RotateCcw, Smartphone, Sparkles } from 'lucide-react'
-import { statusContextText, statusFieldEvolution, statusPanelSchema, statusValidationMessage, statusValues, validStatusValue, type StatusActionRecord, type StatusDesignCharacter, type StatusPanel, type StatusValues } from '@chatsupi/core/status-panel'
+import { actionStartsReply, panelActionKinds, statusActionEffect, statusActionEvent, statusContextText, statusFieldEvolution, statusModelActions, statusPanelSchema, statusValidationMessage, statusValues, validStatusValue, type StatusActionRecord, type StatusDesignCharacter, type StatusPanel, type StatusValues } from '@chatsupi/core/status-panel'
 import type { GlobalConfiguration } from '@chatsupi/core/configuration'
 import { Button } from '../components/ui/button'
 import { ModelOptions } from './ModelOptions'
-import { StatusActionHistory, StatusActionList } from './StatusActions'
+import { panelActionNames, StatusActionHistory, StatusActionList, StatusReplyActionTrial } from './StatusActions'
 import { StatusPanelContent, StatusValueControl, statusControlValue } from './StatusPanel'
 import travelSample from '../../../../../../examples/status-panels/旅行角色卡.json'
 import editingSample from '../../../../../../examples/status-panels/审稿工作台.json'
@@ -97,7 +97,7 @@ export function StatusPanelField({ name, setName, design, change, lockedFields, 
         ? '另存样式只能修改外观，不能修改字段。' : statusFieldEvolution(design.fields, result.data.fields)
       if (issue) { setError(issue); return }
     }
-    if (lockedBehavior && (JSON.stringify(result.data.actions) !== JSON.stringify(design?.actions) || JSON.stringify(result.data.contextRules) !== JSON.stringify(design?.contextRules))) {
+    if (lockedBehavior && (JSON.stringify(result.data.actions) !== JSON.stringify(design?.actions) || JSON.stringify(result.data.contextRules) !== JSON.stringify(design?.contextRules) || JSON.stringify(statusModelActions(result.data)) !== JSON.stringify(statusModelActions(design ?? {})))) {
       setError('另存样式只能修改外观，动作与对话联动由同组样式共用。'); return
     }
     setPrevious(design)
@@ -151,6 +151,17 @@ export function StatusPanelField({ name, setName, design, change, lockedFields, 
       }}>试用{example.name}</Button>)}
     </div>}
     {design && <div className="status-design-preview">
+      {!lockedBehavior && <details className="settings-disclosure">
+        <summary>允许模型声明按钮</summary>
+        <div className="status-design-options">
+          <p className="hint">模型只能声明已开放的行为。实际操作要等你点击，不会修改面板配置。</p>
+          {panelActionKinds.map(kind => <label key={kind} className="check-label">
+            <input type="checkbox" checked={statusModelActions(design).includes(kind)} disabled={working || source !== null}
+              onChange={(event) => change({ ...design, replyChoices: undefined, modelActions: panelActionKinds.filter(item => item === kind ? event.target.checked : statusModelActions(design).includes(item)) })} />
+            {panelActionNames[kind]}
+          </label>)}
+        </div>
+      </details>}
       <div className="status-preview-frame">
         <div className="status-preview-bar">
           <h3>样式预览</h3>
@@ -164,10 +175,11 @@ export function StatusPanelField({ name, setName, design, change, lockedFields, 
         </div>
         <div className={`status-preview-stage${theme === 'app' ? '' : ' palette-preview'}`} data-theme={theme}>
           <div className="status-preview-viewport" data-narrow={narrow}>
-            <StatusPanelContent design={design} values={values} name="面板预览" controls={design.actions?.length ? {
-              actions: <StatusActionList design={design} values={values} locked={working} perform={(action, changes) => {
+            <StatusPanelContent design={design} values={values} name="面板预览" controls={design.actions?.length || statusModelActions(design).length ? {
+              replyActions: !!statusModelActions(design).length && <StatusReplyActionTrial design={design} values={values} locked={working} />,
+              actions: !!design.actions?.length && <StatusActionList design={design} values={values} locked={working} preview perform={(action, changes) => {
                 setOverrides({ ...values, ...Object.fromEntries(changes.map(({ field, value }) => [field, value])) })
-                setTrial([...trial, { id: crypto.randomUUID(), label: action.label, event: action.event, changes }])
+                setTrial([...trial, { id: crypto.randomUUID(), label: action.label, event: statusActionEvent(action), changes }])
               }} />,
             } : undefined} />
             {!!trial.length && <section className="status-action-log" aria-live="polite" aria-label="试用记录">
@@ -177,6 +189,24 @@ export function StatusPanelField({ name, setName, design, change, lockedFields, 
           </div>
         </div>
       </div>
+      {!lockedBehavior && !!design.actions?.length && <details className="settings-disclosure">
+        <summary>点击后生成回复</summary>
+        <div className="status-design-options">
+          <p className="hint">{source === null ? '勾选的动作会在会话里立即生成一条回复，不发送输入框草稿。试用不请求模型。' : '请先应用手动编辑的配置，再修改这些选项。'}</p>
+          {design.actions.map((action) => {
+            const effect = statusActionEffect(action)
+            return <label className="check-label" key={action.id}>
+              <input type="checkbox" checked={actionStartsReply(effect)} disabled={working || source !== null || effect.kind !== 'status.change'}
+                onChange={(event) => {
+                  if (effect.kind !== 'status.change') return
+                  const next = { id: action.id, label: action.label, requirements: action.requirements, effect: { ...effect, generateReply: event.target.checked } }
+                  change({ ...design, actions: design.actions?.map(item => item.id === action.id ? next : item) })
+                }} />
+              {action.label}{effect.kind !== 'status.change' && <small className="hint">（由按钮行为决定）</small>}
+            </label>
+          })}
+        </div>
+      </details>}
       <details className="settings-disclosure">
         <summary>调整预览数据</summary>
         <div className="status-control-grid">

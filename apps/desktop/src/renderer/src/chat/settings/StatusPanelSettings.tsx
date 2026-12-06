@@ -23,7 +23,7 @@ export function StatusPanelSettings({ config, change }: ModuleSettingsProps) {
   const { ask, discard, confirmDialog } = useConfirm()
   const selected = statusStyle(library, selectedId)
   const design = selected && { fields: selected.group.fields, actions: selected.group.actions, contextRules: selected.group.contextRules,
-    layout: selected.style.layout, css: selected.style.css }
+    replyChoices: selected.group.replyChoices, modelActions: selected.group.modelActions, layout: selected.style.layout, css: selected.style.css }
 
   const open = (target: EditorTarget) => {
     setError(''); setName(target.name); setDraft(target.design); edit(target)
@@ -42,13 +42,13 @@ export function StatusPanelSettings({ config, change }: ModuleSettingsProps) {
   }
   const adopt = () => {
     if (!editor || !draft || !name.trim() || working) return
-    const { fields, actions, contextRules, ...appearance } = draft
+    const { fields, actions, contextRules, replyChoices, modelActions, ...appearance } = draft
     const style = { id: editor.styleId ?? crypto.randomUUID(), name: name.trim(), ...appearance }
     if (editor.groupId) {
       change({ ...config, statusPanels: library.map((group) => group.id !== editor.groupId ? group : {
-        ...group, ...(editor.styleId && { fields, actions, contextRules }), styles: editor.styleId ? group.styles.map((item) => item.id === style.id ? style : item) : [...group.styles, style],
+        ...group, ...(editor.styleId && { fields, actions, contextRules, replyChoices, modelActions }), styles: editor.styleId ? group.styles.map((item) => item.id === style.id ? style : item) : [...group.styles, style],
       }) })
-    } else change({ ...config, statusPanels: [...library, { id: crypto.randomUUID(), fields, actions, contextRules, styles: [style] }] })
+    } else change({ ...config, statusPanels: [...library, { id: crypto.randomUUID(), fields, actions, contextRules, replyChoices, modelActions, styles: [style] }] })
     select(style.id); edit(null)
   }
   const remove = async () => {

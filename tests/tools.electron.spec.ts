@@ -498,7 +498,7 @@ test('向导可在同一份可试用提案中装配面板，随后兼容扩展�
   const guideId = initial.sessions.find(session => session.entityId === initial.guideEntityId)!.id
   const firstDesign = {
     fields: [{ id: 'checks', label: '检查项', kind: 'list', initial: ['电源'], model: false }],
-    layout: { kind: 'value', field: 'checks' },
+    layout: { kind: 'value', field: 'checks' }, modelActions: ['chat.send'],
     actions: [{ id: 'schedule', label: '加入线缆检查', event: '把线缆纳入复核。', changes: [{ field: 'checks', append: '线缆' }] }],
   }
   const first = { kind: 'session', target: id, name: '设备交接单', design: firstDesign }
@@ -511,6 +511,8 @@ test('向导可在同一份可试用提案中装配面板，随后兼容扩展�
   }
   await propose(first)
   await verify('加入线缆检查', '电源、线缆')
+  await clickAction('查看详情')
+  await expect(trial().getByRole('status').filter({ hasText: '试用点击' })).toHaveText('试用点击：查看详情。未执行。')
   expect((await load(id)).statusPanel).toBeNull()
   await page.getByRole('button', { name: '拒绝调用', exact: true }).click()
   const denied = await waitingAfterDecision(guideId)
@@ -539,7 +541,8 @@ test('向导可在同一份可试用提案中装配面板，随后兼容扩展�
   await proposeSetting(guideId, { kind: 'session', target: id }, 'inspect_status_panel')
   const read = await decideSetting(guideId, true)
   const result = JSON.parse(read.toolCalls.at(-1)!.result) as { content: { text: string }[] }
-  const { basedOn } = JSON.parse(result.content[0].text)
+  const { basedOn, design } = JSON.parse(result.content[0].text)
+  expect(design.modelActions).toEqual(['chat.send'])
   const second = { ...first, basedOn, design: {
     fields: [...firstDesign.fields, { id: 'handoff', label: '交接阶段', kind: 'choice', choices: ['待复核', '已复核'], initial: '待复核', model: false }],
     layout: { kind: 'row', children: [firstDesign.layout, { kind: 'badge', field: 'handoff' }] },
@@ -552,7 +555,7 @@ test('向导可在同一份可试用提案中装配面板，随后兼容扩展�
   await waitingAfterDecision(guideId)
   const after = await load(id)
   expect(after.statusPanel).toMatchObject({ instanceId: original.instanceId, groupId: original.groupId,
-    values: { checks: ['电源', '线缆', '铭牌'], handoff: '待复核' } })
+    values: { checks: ['电源', '线缆', '铭牌'], handoff: '待复核' }, design: { modelActions: ['chat.send'] } })
   expect(after.global.statusPanels).toHaveLength(1)
   await expect(page.getByRole('button', { name: '应用本次修改', exact: true })).toHaveCount(0)
 

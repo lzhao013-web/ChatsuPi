@@ -7,11 +7,13 @@ import { ProcessingStore } from '../storage/processing-store'
 import { requestFields } from '../pi/messages'
 import { adoptedSteps, draftText, fieldId, hasDraft, projectFields, runStep, selectMaterial, summarize, usedBudget, type FrozenStep, type ProcessingIO, type StepMaterial, type Work } from './processing'
 import type { StatusFrame } from './status-panel'
+import type { DeclaredPanelAction } from '../contracts/status-panel'
 import type { PrepareModel } from './runs'
 
 export interface ProcessingResume {
   steps: { p: FrozenStep; material: StepMaterial }[]; previous: Record<string, FieldValue>; trigger: RunIntent['type']; version: number;
   panel?: Omit<StatusFrame, 'scope'>; statusUser: string | null; allowTools: boolean; mainModel: ModelSettings; mainConnection: GlobalConnection
+  replyActions?: DeclaredPanelAction[]
 }
 export function previousFields(store: ProcessingStore, plan: FrozenStep[], compiled: CompiledContext, session: Session, entity: Entity) {
   const previous: Record<string, FieldValue> = {}
