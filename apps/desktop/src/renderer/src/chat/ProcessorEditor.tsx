@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import type { GlobalConfiguration } from '@chatsupi/core/configuration'
 import { configSchemaFor, destinations, type FieldRef, type Output, type ProcessingAttempt, type ProcessingStage, type ProcessingStep } from '@chatsupi/core/processing'
+import { ProcessorContentPicker } from './EntityContentPicker'
+import type { ContentDraft } from '@chatsupi/core/entity-content'
 import { Button } from '../components/ui/button'
 import './processing.css'
 
@@ -12,7 +14,7 @@ const equalRef = (a: FieldRef | null, b: FieldRef) => a?.source.$instance === b.
 function Check({ label, value, change }: { label: string; value: boolean; change: (v: boolean) => void }) {
   return <label className="check-label"><input type="checkbox" checked={value} onChange={e => change(e.target.checked)} />{label}</label>
 }
-export function ProcessorEditor({ step, stage, peers, currentId, global, change }: { step: ProcessingStep; stage: ProcessingStage; peers: ProcessorPeer[]; currentId?: string; global: GlobalConfiguration; change: (s: ProcessingStep) => void }) {
+export function ProcessorEditor({ step, stage, peers, currentId, global, change, contentDraft }: { contentDraft?: ContentDraft; step: ProcessingStep; stage: ProcessingStage; peers: ProcessorPeer[]; currentId?: string; global: GlobalConfiguration; change: (s: ProcessingStep) => void }) {
   const [sample, setSample] = useState(''), [trialModel, setTrialModel] = useState(global.defaultModelProfileId)
   const [attempt, setAttempt] = useState<ProcessingAttempt | null>(null), [error, setError] = useState(''), [testing, setTesting] = useState(false)
   const job = useRef<string | null>(null)
@@ -51,6 +53,7 @@ export function ProcessorEditor({ step, stage, peers, currentId, global, change 
       {refs.map(({ ref, label }) => <Check key={JSON.stringify(ref)} label={label} value={step.fields.some(f => equalRef(f,ref))} change={on => patch({ fields: on ? [...step.fields,ref] : step.fields.filter(f => !equalRef(f,ref)) })} />)}
       {step.fields.filter(f => !refs.some(r => equalRef(f,r.ref))).map(f => <Check key={JSON.stringify(f)} label={`来源不可用 · ${f.key}（取消可移除）`} value change={() => patch({ fields: step.fields.filter(v => v !== f) })} />)}
       {step.modules.filter(m => !peers.some(p => p.id === m.$instance)).map(m => <Check key={m.$instance} label="资料实例不存在（取消可移除）" value change={() => patch({modules:step.modules.filter(v=>v!==m)})} />)}
+      {contentDraft && <ProcessorContentPicker draft={contentDraft} selected={step.contentInputs ?? []} change={contentInputs => patch({ contentInputs })} />}
       <label>处理器专用资料<textarea value={step.privateText} onChange={e => patch({ privateText: e.target.value })} /></label>
     </details>
     <fieldset className="processor-outputs"><legend>输出与去向</legend>{step.outputs.map((f, i) => <div key={i} className="processor-output">

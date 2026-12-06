@@ -14,6 +14,7 @@ import { ModuleRegistry, type ModuleDefinition } from '../modules/registry'
 import { assistant, responseStream, testModel } from '../../test-fixtures/pi'
 import { ConfigFiles } from '../storage/config-files'
 import { processingTables } from '../storage/processing-store'
+import { migrateReplyResources } from '../storage/reply-resources'
 import { illustrationTables } from '../storage/illustrations'
 import { speechTables } from '../storage/speech'
 import { migrateMemory } from '../storage/memory-store'
@@ -89,6 +90,7 @@ function createTestDatabase(): Database.Database & { close: () => void } {
   raw.exec(processingTables)
   raw.exec(illustrationTables)
   raw.exec(speechTables)
+  migrateReplyResources(proxy)
   migrateMemory(proxy)
   return proxy
 }

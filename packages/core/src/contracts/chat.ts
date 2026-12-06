@@ -167,6 +167,9 @@ interface ChatView {
   guideEntityId: string | null
   sceneTurn: SceneTurnActivity | null
   unavailableEntities: (UnavailableEntity & { index: number })[]
+  resourceSurfaces?: import('./entity-content').ResourceSurface[]
+  inlineResourceIds?: readonly string[]
+  replyResources?: readonly import('./entity-content').ReplyResource[]
   illustrations?: import('./illustration').Illustration[]
   memoryBooks: MemoryBookView[]
   statusPanel?: StatusPanelView | null
@@ -304,7 +307,7 @@ export type ChatEvent = ({ type: 'progress'; sessionId: string; runId: string } 
   | { type: 'tools'; sessionId: string; runId: string }
   | { type: 'tool.approval'; sessionId: string; runId: string; callId: string; pending: boolean }
   | { type: 'memory.notice' | 'session.fork.notice'; sessionId: string; message: string }
-  | { type: 'status.changed' | 'processing.changed'; sessionId: string }
+  | { type: 'status.changed' | 'processing.changed' | 'resources.changed'; sessionId: string }
   | { type: 'scene.turn.changed'; sessionId: string; notice?: string }
   | { type: 'session.title' | 'session.open' | 'history.changed'; sessionId: string }
   | { type: 'context.tokens' }
@@ -326,6 +329,7 @@ export interface ChatApi {
   processingDetail: (sessionId: string, runId: string) => Promise<ProcessingDetail>
   trialProcessor: (jobId: string, request: ProcessingTrial) => Promise<ProcessingAttempt>
   cancelProcessorTrial: (jobId: string) => Promise<void>
+  previewEntityContent: (draft: import('./entity-content').ContentDraft, refs: import('./entity-content').ContentRef[], kinds?: import('./entity-content').ContentKind[]) => Promise<import('./entity-content').ContentPreview>
   statusDesignCharacters: () => Promise<StatusDesignCharacter[]>
   designStatusPanel: (jobId: string, request: StatusDesignRequest) => Promise<StatusPanel>
   cancelStatusDesign: (jobId: string) => Promise<void>

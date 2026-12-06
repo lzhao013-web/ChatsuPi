@@ -50,6 +50,22 @@ describe('真实内置模块组合', () => {
     expect((await compile()).messages[1].content).toContain('A 的覆盖')
     expect((await compileContext(entity, other, registry)).messages[1].content).toContain('新版默认')
   })
+  it('公开正文来自绑定的实例，区分空覆盖、停用、未纳入与已删除', () => {
+    const { registry, entity, session } = setup()
+    const source = entity.instances[1], context = session.context
+    const ref = { source: { $instance: source.instanceId }, key: 'body' }
+    const read = () => registry.contentFor(entity, context).read(ref)
+    source.name = entity.instances[2].name; entity.instances.reverse()
+    expect(read()).toEqual({ kind: 'text', value: '资料 A' })
+    const entry = context.entries[1] as ModuleEntry
+    entry.override = ''; expect(read()).toEqual({ kind: 'text', value: '' })
+    entry.enabled = false; expect(read()).toHaveProperty('issue')
+    entry.enabled = true; source.enabled = false; expect(read()).toHaveProperty('issue')
+    context.instanceStates[source.instanceId] = true; expect(read()).toEqual({ kind: 'text', value: '' })
+    context.includedInstances = []; expect(read()).toHaveProperty('issue')
+    entity.instances = entity.instances.filter(i => i !== source)
+    expect(registry.contentFor(entity).read(ref)).toHaveProperty('issue')
+  })
   it('重命名及实体调序不改变会话顺序或覆盖身份', async () => {
     const { entity, session, compile } = setup()
     ;(session.context.entries[1] as ModuleEntry).override = '指定实例的覆盖'

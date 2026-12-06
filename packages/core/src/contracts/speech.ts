@@ -1,3 +1,4 @@
+import { resourceVersion, type ReplyResource } from './entity-content'
 import { z } from 'zod'
 import { remoteVoiceSchema, speechProvider, type CloudSpeechProvider, type SpeechServiceConfig, type RemoteVoice } from './speech-providers'
 export * from './speech-providers'
@@ -64,9 +65,7 @@ export function activeSpeech(entity: Entity, session: Session) {
   return entity.instances.find((instance) => instance.moduleId === speechModuleId &&
     session.context.includedInstances.includes(instance.instanceId) && (session.context.instanceStates[instance.instanceId] ?? instance.enabled))
 }
-export function speechVersion(message: ChatMessage): string {
-  return message.author === 'initial' ? `opening:${message.greetingIndex ?? 0}` : message.runId ?? 'manual'
-}
+export const speechVersion = resourceVersion
 export function speechMessage(message: ChatMessage): boolean {
   return message.status === 'complete' && (message.author === 'model' || message.author === 'initial') && !!message.text.trim()
 }
@@ -82,12 +81,13 @@ export interface SpeechDirectionWarning { phase: 'skipped'; reasons: string[]; r
 export type SpeechDirectionDiagnostic = SpeechDirectionFailure | SpeechDirectionWarning
 export type SpeechDirectionResult = ({ ok: true; text: string; warning?: SpeechDirectionWarning; speakerIds?: SpeechSpeakerIds } | { ok: false; failure: SpeechDirectionFailure })
 export interface SpeechClip {
+  owner?: NonNullable<ReplyResource['owner']>
   id: string; messageId: string; versionKey: string; sourceText: string; spokenText: string; directionFallback?: boolean; directionFailure?: SpeechDirectionDiagnostic
 }
 export type SpeechJob = Pick<SpeechClip, 'id' | 'messageId' | 'versionKey'> &
   ({ phase: 'queued' | 'directing' | 'generating' } | { phase: 'failed'; error: string; directionFailure?: SpeechDirectionDiagnostic })
 export interface SpeechState { clips: SpeechClip[]; jobs: SpeechJob[] }
-export interface SpeechEvent { sessionId: string; playId?: string }
+export interface SpeechEvent { sessionId: string; resultsChanged?: true; playId?: string }
 export interface SpeechApi {
   audition(id: string, service: SpeechServiceConfig, voice: RemoteVoice): Promise<Uint8Array<ArrayBuffer>>
   cancelAudition(id: string): Promise<void>

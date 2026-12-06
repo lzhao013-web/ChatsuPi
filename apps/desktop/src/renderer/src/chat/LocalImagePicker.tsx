@@ -13,7 +13,7 @@ function availableImages(state: ChatState) {
     for (const { id, name } of imageSources(entity.imageLibrary ?? [], entity.appearance)) images.set(id, `${entity.name} · ${name}`)
     if (entity.appearance?.background) images.set(entity.appearance.background, `${entity.name} · 氛围背景`)
   }
-  for (const picture of state.illustrations ?? []) images.set(picture.id, '本段对话的插画')
+  for (const r of state.replyResources ?? []) if (r.content.kind === 'image') images.set(r.content.value, r.label)
   for (const { changePreview } of state.toolCalls) {
     if (changePreview?.kind === 'configuration' && changePreview.image && !images.has(changePreview.image.id)) images.set(changePreview.image.id, `此前选过 · ${changePreview.image.label}`)
   }

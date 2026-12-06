@@ -18,7 +18,7 @@ import { synthesizeCloudTurns, synthesizeSpeechTurns, waveDuration } from './aud
 import { directorCast, planSpeakerTurns, speechCast } from './cast'
 
 type Target = { session: Session; entity: Entity; message: ChatMessage }
-type JobOwner = { sessionId: string; job: SpeechJob; sourceText: string }
+type JobOwner = { owner: { entityId: string; instanceId: string }; sessionId: string; job: SpeechJob; sourceText: string }
 type DirectionInput = { session: Pick<Session, 'id' | 'settings'>; global: GlobalConfiguration; material: Omit<SpeechDirectionMaterial, 'cast'> }
 type SpeechTurn = { voice: VoicePreset; text: string }
 type SynthesisRequest = { config: SpeechConnection; key: string; cast: ReturnType<typeof speechCast>; voices: VoicePreset[]; text: string; autoPlay: boolean; continuePerformance: boolean; direction?: DirectionInput; turns?: SpeechTurn[] }
@@ -142,7 +142,7 @@ export class SpeechService {
 
   remove(sessionId: string, clipId: string): void {
     this.store.remove(sessionId, clipId)
-    this.changed({ sessionId })
+    this.changed({ sessionId, resultsChanged: true })
   }
 
   async shutdown(): Promise<void> {
@@ -187,8 +187,8 @@ export class SpeechService {
     } }
   }
 
-  private newJob({ session, message }: Target): JobOwner {
-    return { sessionId: session.id, sourceText: message.text,
+  private newJob({ session, message, entity }: Target): JobOwner {
+    return { sessionId: session.id, owner: { entityId: entity.id, instanceId: activeSpeech(entity, session)!.instanceId }, sourceText: message.text,
       job: { id: randomUUID(), messageId: message.id, versionKey: speechVersion(message), phase: 'queued' } }
   }
 
@@ -273,12 +273,12 @@ export class SpeechService {
         }, signal, request.continuePerformance)
         signal.throwIfAborted()
         const saved = this.store.save(sessionId, {
-          id: job.id, messageId: job.messageId, versionKey: job.versionKey, sourceText, spokenText: text,
+          id: job.id, owner: item.owner, messageId: job.messageId, versionKey: job.versionKey, sourceText, spokenText: text,
           ...(directionFallback ? { directionFallback: true } : {}), ...(directionFailure ? { directionFailure } : {}),
         }, wav)
         this.jobs.delete(job.id)
         const play = saved && request.autoPlay && this.shouldPlay(sessionId, job, sourceText, request.config)
-        this.changed({ sessionId, ...(play ? { playId: job.id } : {}) })
+        this.changed({ sessionId, ...(saved && { resultsChanged: true }), ...(play ? { playId: job.id } : {}) })
       } catch (error) {
         if (!signal.aborted) this.fail(item, error, directionFailure)
       } finally { this.current = undefined }
@@ -294,11 +294,11 @@ export class SpeechService {
   }
 
   response(request: Request): Response {
-    const url = new URL(request.url), match = /^\/(reference|clip)\/([^/]+)\.wav$/.exec(url.pathname)
+    const url = new URL(request.url), match = /^\/(reference|clip|asset)\/([^/]+)\.wav$/.exec(url.pathname)
     if (request.method !== 'GET' || url.host !== 'local' || url.username || url.password || url.search || url.hash || !match || !z.uuid().safeParse(match[2]).success) {
       return new Response(null, { status: 404 })
     }
-    const wav = this.store.audio(match[1] === 'reference' ? 'reference' : 'clip', match[2])
+    const wav = this.store.audio(match[1] as 'asset' | 'reference' | 'clip', match[2])
     if (!wav) return new Response(null, { status: 404 })
     const headers = new Headers({ 'content-type': 'audio/wav', 'accept-ranges': 'bytes', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' })
     const range = request.headers.get('range')

@@ -6,7 +6,7 @@ import { Button } from '../components/ui/button'
 import { ModelOptions } from './ModelOptions'
 import { Dialog } from '../components/ui/dialog'
 import { useConfirm } from '../components/ui/confirm-dialog'
-import { SpeechAudio } from './SpeechAudio'
+
 import './speech.css'
 
 export function useReplySpeech(sessionId: string | undefined, report: (message: string) => void) {
@@ -49,9 +49,9 @@ function DirectionDetails({ diagnostic }: { diagnostic: SpeechDirectionDiagnosti
   </div>
 }
 
-export function SpeechAttachment({ clip, job, stale, sessionId, autoPlay, consumed, remove, report }: {
-  clip?: SpeechClip; job?: SpeechJob; stale: boolean; sessionId: string; autoPlay: boolean
-  consumed: (id: string) => void; remove: (clipId: string) => void; report: (error: string) => void
+export function SpeechAttachment({ clip, job, stale, sessionId, remove, report }: {
+  clip?: SpeechClip; job?: SpeechJob; stale: boolean; sessionId: string
+  remove: (clipId: string) => void; report: (error: string) => void
 }) {
   const [downloading, setDownloading] = useState(false)
   async function download(id: string) {
@@ -78,7 +78,7 @@ export function SpeechAttachment({ clip, job, stale, sessionId, autoPlay, consum
       {clip.directionFallback && <p className="hint">未能拟写表演指导，已用原台词合成。</p>}
       {clip.directionFailure && <DirectionDetails diagnostic={clip.directionFailure} />}
       {stale && <p className="hint">此音频与当前正文不一致，可以重新生成。</p>}
-      <SpeechAudio key={clip.id} kind="clip" id={clip.id} label="播放角色语音" autoPlay={autoPlay && !stale} consumed={consumed} />
+
       <details className="speech-spoken"><summary className="hint">本次朗读的台词</summary><p>{clip.spokenText}</p></details>
     </>}
   </div>

@@ -1,21 +1,26 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { contentKind, contentKindLabels, type ContentKind } from '@chatsupi/core/entity-content'
 import { RotateCcw, Smartphone, Sparkles } from 'lucide-react'
-import { actionStartsReply, panelActionKinds, statusActionEffect, statusActionEvent, statusContextText, statusFieldEvolution, statusModelActions, statusPanelSchema, statusValidationMessage, statusValues, validStatusValue, type StatusActionRecord, type StatusDesignCharacter, type StatusPanel, type StatusValues } from '@chatsupi/core/status-panel'
+import { actionStartsReply, panelActionKinds, statusActionEffect, statusActionEvent, statusContentSlots, statusContextText, statusFieldAllowsModelAction, statusFieldEvolution, statusModelActions, statusPanelSchema, statusValidationMessage, statusValues, validStatusValue, type StatusActionRecord, type StatusDesignCharacter, type StatusPanel, type StatusValues } from '@chatsupi/core/status-panel'
 import type { GlobalConfiguration } from '@chatsupi/core/configuration'
 import { Button } from '../components/ui/button'
 import { ModelOptions } from './ModelOptions'
-import { panelActionNames, StatusActionHistory, StatusActionList, StatusReplyActionTrial } from './StatusActions'
+import { panelActionNames, StatusActionHistory, StatusActionList, statusReplyActionTrial } from './StatusActions'
 import { StatusPanelContent, StatusValueControl, statusControlValue } from './StatusPanel'
 import travelSample from '../../../../../../examples/status-panels/旅行角色卡.json'
 import editingSample from '../../../../../../examples/status-panels/审稿工作台.json'
+import ticketSample from '../../../../../../examples/status-panels/零号候车票.json'
 
-const examples = [{ name: '旅行角色卡', design: travelSample }, { name: '审稿工作台', design: editingSample }]
+const examples = [{ name: '零号候车票', design: ticketSample }, { name: '旅行角色卡', design: travelSample }, { name: '审稿工作台', design: editingSample }]
 
 export function StatusPanelField({ name, setName, design, change, lockedFields, lockedBehavior, global, setBusy }: {
   name: string; setName: (value: string) => void
   design: StatusPanel | null; change: (config: StatusPanel) => void; lockedFields: boolean; lockedBehavior: boolean
   global: GlobalConfiguration; setBusy: (value: boolean) => void
 }) {
+  const [collection, setCollection] = useState(false)
+  const [slotLabel, setSlotLabel] = useState('')
+  const [slotType, setSlotType] = useState<ContentKind>('text')
   const [prompt, setPrompt] = useState('')
   const [modelId, setModelId] = useState('')
   const [structured, setStructured] = useState(false)
@@ -129,6 +134,7 @@ export function StatusPanelField({ name, setName, design, change, lockedFields, 
           .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : '未能停止设计'))}>停止设计</Button>
       </div>}
       {generated && !working && <p className="hint" role="status">已更新预览草稿，保存后生效。</p>}
+      {design && <p className="hint">只改排版或配色时，描述想要的外观即可。字段和按钮行为默认保留。</p>}
       {design && !lockedBehavior && <label className="check-label"><input type="checkbox" checked={editFields} disabled={working} onChange={(event) => setEditFields(event.target.checked)} />{lockedFields ? '继续修改时允许兼容扩展字段' : '继续修改时允许调整字段'}</label>}
       {design && !lockedBehavior && !editFields && <label className="check-label"><input type="checkbox" checked={editBehavior} disabled={working} onChange={(event) => setEditBehavior(event.target.checked)} />继续修改时允许调整动作和对话联动</label>}
     </div>
@@ -143,6 +149,21 @@ export function StatusPanelField({ name, setName, design, change, lockedFields, 
         {character && <details className="inspector-disclosure"><summary>查看将发送的角色素材</summary><pre className="status-character-source">{character.text}</pre></details>}
         {compatible && <label className="check-label"><input type="checkbox" checked={structured} disabled={working} onChange={(event) => setStructured(event.target.checked)} />使用 JSON Schema 约束输出（需接口支持）</label>}
       </div>
+    </details>
+    <details className="settings-disclosure"><summary>添加只读内容位置</summary>
+      <label>展示方式<select value={collection ? 'all' : 'one'} onChange={event => setCollection(event.target.value === 'all')}><option value="one">绑定一个来源</option><option value="all">接管这一类型的资源</option></select></label>
+      <p className="hint">{collection ? '自动展示本成员公开的同类内容。回复中的同类产出改在此处展示，无需逐个绑定。' : '装配到实体时选择具体来源。'}</p>
+      <label>位置名称<input value={slotLabel} maxLength={80} onChange={event => setSlotLabel(event.target.value)} placeholder="例如：立绘、项目要求" /></label>
+      <label>内容类型<select value={slotType} onChange={event => setSlotType(contentKind.parse(event.target.value))}>{contentKind.options.map(type => <option key={type} value={type}>{contentKindLabels[type]}</option>)}</select></label>
+      <Button type="button" variant="secondary" disabled={working || source !== null || !slotLabel.trim()} onClick={() => {
+        const used = new Set(design && statusContentSlots(design.layout).map(s => s.slot))
+        let n = 1; while (used.has(`source_${n}`)) n++
+        const node = collection ? { kind: 'resources' as const, label: slotLabel.trim(), valueType: slotType } : { kind: 'content' as const, slot: `source_${n}`, label: slotLabel.trim(), valueType: slotType }
+        const layout = design?.layout
+        const next = statusPanelSchema.safeParse({ fields: [], ...design, layout: layout && (layout.kind === 'group' || layout.kind === 'column') ? { ...layout, children: [...layout.children, node] } : { kind: 'group', children: layout ? [layout, node] : [node] } })
+        if (!next.success) { setError(statusValidationMessage(next.error)); return }
+        setPrevious(design); change(next.data); setSlotLabel(''); setError('')
+      }}>加入布局</Button>
     </details>
     {characterError && <p className="error-box" role="alert">{characterError}</p>}
     {!design && <div className="status-design-actions" role="group" aria-label="试用示例">
@@ -176,11 +197,11 @@ export function StatusPanelField({ name, setName, design, change, lockedFields, 
         <div className={`status-preview-stage${theme === 'app' ? '' : ' palette-preview'}`} data-theme={theme}>
           <div className="status-preview-viewport" data-narrow={narrow}>
             <StatusPanelContent design={design} values={values} name="面板预览" controls={design.actions?.length || statusModelActions(design).length ? {
-              replyActions: !!statusModelActions(design).length && <StatusReplyActionTrial design={design} values={values} locked={working} />,
-              actions: !!design.actions?.length && <StatusActionList design={design} values={values} locked={working} preview perform={(action, changes) => {
+              reply: statusReplyActionTrial(design, values, working),
+              fixed: design.actions && { actions: design.actions, render: actions => <StatusActionList design={design} values={values} actions={actions} locked={working} preview perform={(action, changes) => {
                 setOverrides({ ...values, ...Object.fromEntries(changes.map(({ field, value }) => [field, value])) })
                 setTrial([...trial, { id: crypto.randomUUID(), label: action.label, event: statusActionEvent(action), changes }])
-              }} />,
+              }} /> },
             } : undefined} />
             {!!trial.length && <section className="status-action-log" aria-live="polite" aria-label="试用记录">
               <div className="status-design-actions"><h4>试用记录</h4><button type="button" className="text-button" onClick={resetTrial}>重置试用</button></div>
@@ -218,12 +239,26 @@ export function StatusPanelField({ name, setName, design, change, lockedFields, 
         <summary>查看试用状态如何进入对话</summary>
         <pre className="status-character-source">{statusContextText(design, values, trial)}</pre>
       </details>}
-      {!lockedFields && <details className="settings-disclosure">
-        <summary>设置模型可写字段</summary>
+      {!lockedBehavior && <details className="settings-disclosure">
+        <summary>模型字段权限</summary>
         <div className="status-design-options">
-          <p className="hint">至少勾选一个字段时，正文完成后会额外请求模型结算。</p>
-          {design.fields.map((field) => <label className="check-label" key={field.id}><input type="checkbox" checked={field.model} disabled={working}
-            onChange={(event) => change({ ...design, fields: design.fields.map((item) => item.id === field.id ? { ...item, model: event.target.checked } : item) })} />{field.label}</label>)}
+          <p className="hint">自动结算会在回复后改值。仅勾选「点击后修改」时，模型只能提议，必须由你点按钮才生效。请同时在「允许模型声明按钮」中开启「提议修改字段」。</p>
+          <table className="status-field-permissions">
+            <thead><tr><th scope="col">字段</th><th scope="col">自动结算</th><th scope="col">点击后修改</th></tr></thead>
+            <tbody>{design.fields.map((field) => {
+              const allowsButton = statusFieldAllowsModelAction(field)
+              const setPermission = (model: boolean, modelAction: boolean) => change({ ...design,
+                fields: design.fields.map(item => item.id === field.id ? { ...item, model, modelAction } : item),
+              })
+              return <tr key={field.id}>
+                <th scope="row">{field.label}</th>
+                <td><input type="checkbox" aria-label={`${field.label}：自动结算`} checked={field.model} disabled={working || source !== null}
+                  onChange={event => setPermission(event.target.checked, allowsButton)} /></td>
+                <td><input type="checkbox" aria-label={`${field.label}：点击后修改`} checked={allowsButton} disabled={working || source !== null}
+                  onChange={event => setPermission(field.model, event.target.checked)} /></td>
+              </tr>
+            })}</tbody>
+          </table>
         </div>
       </details>}
     </div>}

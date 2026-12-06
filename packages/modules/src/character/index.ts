@@ -15,6 +15,12 @@ export const character: ModuleDefinition<CharacterConfig> = {
       { key: 'opening', label: '开场白（可留空）', kind: 'textarea', template: 'initial-message' },
       { key: 'alternateOpenings', label: '备选开场白（可选）', kind: 'textarea-list', itemLabel: '备选开场白', addLabel: '添加备选开场白', maxItems: 20, template: 'initial-message' },
     ] },
+  publishContent: config => [
+    { key: 'name', label: '角色称呼', kind: 'text', variable: 'char' },
+    { key: 'body', label: '角色设定正文', kind: 'text', contribution: 'body' },
+    { key: 'opening', label: '开场白模板', kind: 'text', value: config.opening },
+    { key: 'alternate_openings', label: '备选开场白模板', kind: 'list', value: config.alternateOpenings ?? [] },
+  ],
   contributeContext: (config) => [{ contributionId: 'body', name: '角色指令', characterDefinition: true, template: true, mode: { kind: 'system' },
     text: ['角色名称：{{char}}', config.description && `身份与人设：${config.description}`, config.personality && `性格：${config.personality}`, config.background && `角色背景：${config.background}`].filter(Boolean).join('\n') }],
   contributeVariables: (config) => [{ name: 'char', value: config.name }],

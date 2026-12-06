@@ -17,6 +17,7 @@
 | 会话上下文 | SessionContext | 纳入集合、工具开关、世界书选择、贡献覆盖、名称覆盖、状态面板手动修正与独立动作记录、注入与位置等 | 单聊使用 sessions.context_json，多人会话将公共消息引用保存在此处，成员私有覆盖保存在 member_contexts |
 | 会话消息 | ChatMessage | 可编辑消息与初始化来源 | sessions.messages_json |
 | 会话分叉 | `session.fork` | 独立的会话副本。分叉点消息 ID 用于识别再次分叉时已折叠的早期状态 | `sessions.context_json` 中的 `forkBaseMessageId` |
+| 回复资源 | 带类型的值、发布来源、消息及版本键、可选的生成详情 | `reply_resources`。语音和处理附文从各自的存储投影，不重复存储 |
 | 角色语音 | SpeechReference、SpeechClip | 参考录音、按回复版本保存的音频及朗读台词 | speech_references、speech_clips |
 | 动态记忆 | 记忆本实例、会话或实体作用域 | 可编辑明文条目、整本修订号 | memory_books、memory_entries |
 | 发送前与应答后处理 | 按运行和回复版本保存实际步骤、材料、投递结果及未完成应答的补跑素材。实例指令和输出声明仍属实体配置 | processing_runs、request_snapshots |
@@ -247,6 +248,8 @@ ConfigFiles 是文件边界，ChatStore 是会话事务边界。配置变更在�
 版本 22 为会话增加 `situation` 列。已有会话的本场情况为空，原公共背景和历史快照保持不变。
 
 版本 23 增加 `dismissed_execution_cards` 表，按运行 ID 保存用户从聊天区移除的无正文卡片。已有卡片默认保留，运行记录不变。
+
+版本 26 把 `illustrations` 的记录迁入 `reply_resources`，保留图片文件、提示词和消息版本。`speech_clips.owner_json` 为新音频记录来源实体和模块实例。旧记录缺少可靠的实例身份，仍在原消息展示，不猜测来源。分叉复制被保留的通用产出记录并复用素材 ID，不复制原会话的执行或语音记录。
 
 备份时需关闭程序并同时保留 config、data 及凭据所需的 state/electron。如需保留已获取的 OpenCode Go 模型目录，也请备份 state/opencode-go-catalog.json。SQLite 开启 WAL，运行时只拷贝主 sqlite 文件不是可靠备份。加密凭据可能绑定系统用户与平台，不承诺跨机器直接解密，跨平台迁移可能需要重新输入 Key。
 

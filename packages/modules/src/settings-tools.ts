@@ -60,7 +60,7 @@ export function settingsTools(access: SettingsAccess): ToolContribution[] {
     },
   } }, { toolId: 'edit-settings', scope: async raw => { const a = writeArgs.parse(raw), url = a.edits.find(e => e.op === 'image')?.url; return `${scopeNames[a.scope]}设置，仅应用预览中的修改${url ? `；从 ${publicUrl(url).origin} 下载图片到本机` : ''}` },
     resolveTargets: raw => { const a = writeArgs.parse(raw); return targets(a.scope, a) }, tool: {
-      name: 'update_app_settings', label: '修改应用设置', description: '修改指定对象的配置字段：全局应用及模块设置、实体和预设的模块装配与配置、会话设置、场景成员与背景。先用 inspect_app_settings 查 schema 和相关字段。要创建或修改实体的交互状态面板，优先使用 assemble_status_panel，它会生成可试用的装配提案。一次提议可原子修改多个字段，append 添加成员，remove 删除或恢复缺省，image 使用本机选择的素材，加入实体 imageLibrary 时 valueJson 填素材名称。不要提供密钥或执行命令。', parameters: z.toJSONSchema(writeArgs),
+      name: 'update_app_settings', label: '修改应用设置', description: '修改指定对象的配置字段：全局应用及模块设置、实体和预设的模块装配与配置、会话设置、场景成员与背景。先用 inspect_app_settings 查 schema 和相关字段。要创建或调整实体的面板装配，用 assemble_status_panel。仅改现有面板外观时，用 inspect_status_panel 返回的 cssPath，只 set 这款样式的 css。一次提议可原子修改多个字段，append 添加成员，remove 删除或恢复缺省，image 使用本机选择的素材，加入实体 imageLibrary 时 valueJson 填素材名称。不要提供密钥或执行命令。', parameters: z.toJSONSchema(writeArgs),
       imageInput: raw => selectedImage(writeArgs.parse(raw).edits),
       prepareChange: async (raw, _signal, imageId) => { const a = writeArgs.parse(raw), image = selectedImage(a.edits); return proposal(a.scope, a.target, access.propose(a, imageId), image && imageId ? { ...image, id: imageId } : undefined) },
     } }, { toolId: 'session-option', scope: async raw => `会话设置：${actionArgs.parse(raw).action}`,

@@ -1,3 +1,4 @@
+import { currentResources, contentRefKey, type ContentKind, type ContentDraft, type ContentPreview, type ContentRef } from '../contracts/entity-content'
 import { ProcessingStore } from '../storage/processing-store'
 import { configSchemaFor, type ProcessingAttempt, type ProcessingTrial } from '../contracts/processing'
 import { planLine, processingPlan, trialStep } from './processing'
@@ -28,6 +29,8 @@ import type { GlobalPreset, ModuleTemplate } from '../contracts/presets'
 import { unpackEntityImages } from '../contracts/exchange'
 import { instantiatePreset } from '../modules/presets'
 import { PresetStore } from '../storage/preset-store'
+import { replyPublications } from './reply-publications'
+import { resourceScope, SessionPresentation } from './resource-presentation'
 import { IllustrationStore } from '../storage/illustrations'
 import { ChatStore } from '../storage/chat-store'
 import { SpeechStore } from '../storage/speech'
@@ -39,17 +42,17 @@ import { selectInitialGreeting, selectReplyVersion } from './reply-versions'
 import { SessionTitles } from './session-titles'
 import { forkSession } from './session-fork'
 import { MemoryStore, memoryBookId } from '../storage/memory-store'
-import { sessionMemory } from './memory'
+import { sessionModules } from './session-modules'
 import { formatMemoryNotice, planMemorySync, runMemoryChanges } from './memory-sync'
 import { ToolStore } from '../storage/tool-store'
 import { resolveTools } from './tools'
 import { toolPreferenceKey, type SearchProvider } from '../contracts/tools'
-import { resolveSessionSettings, normalizeSessionSettings, connectionProvider, withSessionThinkingOverride, sessionThinkingOverride, type SessionSettings, type GlobalConfiguration } from '../contracts/configuration'
+import { emptyModuleScope, resolveSessionSettings, normalizeSessionSettings, connectionProvider, withSessionThinkingOverride, sessionThinkingOverride, type SessionSettings, type GlobalConfiguration } from '../contracts/configuration'
 import type { ConfigFiles } from '../storage/config-files'
 
 import { StatusStore } from '../storage/status-store'
-import { actionStartsReply, applyStatusChanges, evaluateStatusAction, statusActionEffect, statusActionEvent, statusFieldEvolution, statusStateKey, statusStyle, statusValues, statusPanelBindingSchema, statusPanelLibrarySchema, statusValidationMessage, type StatusAssembly, type StatusAssemblyTarget, type StatusDesignRequest } from '../contracts/status-panel'
-import { sessionStatus } from './status-panel'
+import { resourceKinds, resolvePanelContent, actionStartsReply, applyStatusChanges, evaluateStatusAction, preserveStatusActionPermissions, statusActionEffect, statusActionEvent, statusFieldEvolution, statusStateKey, statusStyle, statusValues, statusPanelBindingSchema, statusPanelLibrarySchema, statusValidationMessage, type StatusAssembly, type StatusAssemblyTarget, type StatusDesignRequest } from '../contracts/status-panel'
+import { panelResourceReceiver, sessionStatus } from './status-panel'
 import { designStatusPanel } from './status-design'
 import { statusDesignCharacter } from './status-design-characters'
 
@@ -132,19 +135,29 @@ export class ChatService {
       generation: { regenerate: null, continue: null, retry: null }, worldBookPreview: null, statusPanel: null, moduleIssues: {}, replyRegex: { rules: [], issue: null },
       illustrations: [], tools: [], toolCalls: [], toolGroups: [], toolGrants: [], executions: [], runSteps: [], memoryBooks: [],
     }
-    const panel = sessionStatus(this.status, scoped, entity, session, undefined, this.runs.settling(session.id))
-    const { books, registry, shared } = sessionMemory(this.memory, scoped.withRuntimeContext({ ...panel?.scope }), entity, session)
+    const executions = this.store.executions(session.id), latest = executions.at(-1)
+    const publications = replyPublications(this.store, session.id, executions)
+    const presentation = new SessionPresentation()
+    const scopeMember = (member: Entity, view: Session, base: ModuleRegistry) => {
+      const includes = resourceScope(member, view.context, view.messages)
+      const result = sessionModules(this.memory, this.status, base, member, view, { replies: publications.filter(includes), settling: this.runs.settling(view.id) })
+      if (!session.scene || session.scene.memberIds.includes(member.id)) {
+        const panel = result.panel?.view
+        presentation.addMember(member, view.context, result.registry, includes, panel && new Map([[panel.instanceId, panelResourceReceiver(panel)]]))
+      }
+      return result
+    }
+    const { books, registry, shared, panel } = scopeMember(entity, session, scoped)
     this.scenes.rules(session)
     const publicMessages = session.scene ? session.context.entries.filter(({ source }) => source.kind === 'message') : []
     const memberViews: ChatState['memberViews'] = session.scene && Object.fromEntries(Object.keys(session.scene.rulesBySpeaker ?? {}).filter(id => entities.some(e => e.id === id)).map(id => {
       const context = this.store.scenes.context(session.id, id)!, member = entities.find(e => e.id === id)!
       const memberSession = { ...session, entityId: id, context: { ...context, entries: [...context.entries, ...publicMessages] } }
-      const memberPanel = id === session.entityId ? panel : sessionStatus(this.status, this.dependencies.registry.forSession(resolved.scope), member, memberSession, undefined, this.runs.settling(session.id))
+      const memberPanel = id === session.entityId ? panel : scopeMember(member, memberSession, this.dependencies.registry.forSession(resolved.scope)).panel
       return [id, { context, rules: session.scene!.rulesBySpeaker![id], panel: memberPanel?.view ?? null }]
     }))
     const groups = this.tools.contextGroups(session.id,session.scene && entity.id)
     const { moduleIssues, replyRegex, tools, entries, messageEntries, preview } = await readSessionContext(entity, session, registry, shared, groups, global.operationTimeouts?.regex)
-    const executions = this.store.executions(session.id), latest = executions.at(-1)
     const target = replacementTarget(session), continuation = continuationTarget(session)
     const estimatedInputTokens = preview.ok ? estimateInput(preview.value, tools.filter((tool) => tool.enabled && !tool.issue), this.counter({
       modelId: resolved.model.provider.modelId, connection: resolved.connection, download: global.chatPreferences.downloadTokenizers !== false,
@@ -160,7 +173,7 @@ export class ChatService {
       worldBookPreview: preview.ok ? { ok: true, books: describeWorldBookActivity(preview.value, session, global.worldBooks ?? [], null) } : { ok: false, error: preview.error },
       moduleIssues, replyRegex, tools, executions, dismissedRunIds: this.store.dismissedRunIds(session.id), statusPanel: panel?.view ?? null,
       memoryBooks: books.map(({ instanceId, scope, name, revision, entries, id }) => ({ instanceId, scope, name, revision, entries, lockedBy: this.runs.memoryOwner(id) })),
-      illustrations: new IllustrationStore(this.store.db).list(session.id), toolCalls: this.tools.calls(session.id), toolGroups: groups,
+      ...presentation.distribute(publications), illustrations: new IllustrationStore(this.store.db).list(session.id), toolCalls: this.tools.calls(session.id), toolGroups: groups,
       toolGrants: this.tools.grants(session.id), runSteps: this.tools.steps(session.id),
     }
   }
@@ -234,6 +247,14 @@ export class ChatService {
     this.trials.set(jobId, { controller, done }); return done
   }
   cancelProcessorTrial(id: string) { this.trials.get(id)?.controller.abort() }
+  private entityContentDefaults(global: GlobalConfiguration, draft: ContentDraft) {
+    return this.dependencies.registry.forSession({ ...emptyModuleScope, worldBooks: global.worldBooks, statusPanels: global.statusPanels, characterProfiles: global.characterProfiles,
+      userPersona: global.personas.find(p => p.id === global.defaultUserPersonaId) ?? null }).contentFor(draft)
+  }
+  previewEntityContent(draft: ContentDraft, refs: ContentRef[], kinds: ContentKind[] = []): ContentPreview {
+    const reader = this.entityContentDefaults(this.store.configs.global(), draft)
+    return { items: reader.list(), resources: currentResources(reader, [...new Set(kinds)]), values: Object.fromEntries(refs.map(ref => [contentRefKey(ref), reader.read(ref)])) }
+  }
   statusDesignCharacters() {
     this.dependencies.configs.flush()
     const global = this.dependencies.configs.global(), registry = this.dependencies.registry.forGlobal(global)
@@ -511,8 +532,10 @@ export class ChatService {
     return { global, entity, prior, config, binding, session }
   }
   readStatusAssembly(args: StatusAssemblyTarget, moduleId: string) {
-    const { global, entity, binding, config } = this.statusAssemblyTarget(args, moduleId)
-    return { entity: entity.name, name: binding?.style.name, basedOn: { globalRevision: global.revision, entityRevision: entity.revision },
+    const { global, entity, binding, config, session } = this.statusAssemblyTarget(args, moduleId)
+    return { entity: entity.name, entityId: entity.id, ...(session && { sessionId: session.id }), name: binding?.style.name, basedOn: { globalRevision: global.revision, entityRevision: entity.revision },
+      ...(binding && { cssPath: ['statusPanels', binding.group.id, 'styles', binding.style.id, 'css'] }),
+      contentSources: this.entityContentDefaults(global, entity).list(), contentBindings: config?.contentBindings,
       initialValues: config?.initialValues, design: binding ? {
         fields: binding.group.fields, actions: binding.group.actions, contextRules: binding.group.contextRules, replyChoices: binding.group.replyChoices, modelActions: binding.group.modelActions,
         layout: binding.style.layout, css: binding.style.css,
@@ -524,8 +547,9 @@ export class ChatService {
       throw new ToolError('请先读取目标当前面板，再基于返回的修订号重新提出修改。')
     }
     if (session) this.configurationSession(session.id, session.version)
-    const { fields, actions = binding?.group.actions, contextRules = binding?.group.contextRules,
+    const { actions = binding?.group.actions, contextRules = binding?.group.contextRules,
       replyChoices = binding?.group.replyChoices, modelActions = binding?.group.modelActions, layout, css = binding?.style.css } = args.design
+    const fields = binding ? preserveStatusActionPermissions(args.design.fields, binding.group.fields) : args.design.fields
     const design = { fields, actions, contextRules, replyChoices, modelActions, layout, css }
     const style = { id: binding?.style.id ?? randomUUID(), name: args.name, layout, css }
     const groupId = binding?.group.id ?? randomUUID()
@@ -537,9 +561,10 @@ export class ChatService {
     if (!checked.success) throw new ToolError(statusValidationMessage(checked.error))
     const nextGlobal = { ...global, statusPanels: checked.data, revision: global.revision + 1 }
     const initialValues = { ...config?.initialValues, ...args.initialValues }
+    const contentBindings = { ...config?.contentBindings, ...args.contentBindings }
     const instance: ModuleInstance = {
       ...(prior ?? instantiatePreset({ modules: [module] })[0]), enabled: true,
-      config: { styleId: style.id, ...(Object.keys(initialValues).length ? { initialValues } : {}) },
+      config: { styleId: style.id, ...(Object.keys(contentBindings).length ? { contentBindings } : {}), ...(Object.keys(initialValues).length ? { initialValues } : {}) },
     }
     const nextEntity = { ...entity, instances: prior ? entity.instances.map(i => i === prior ? instance : i) : [...entity.instances, instance] }
     this.validateStatusLibrary(global, nextGlobal, nextEntity)
@@ -570,9 +595,13 @@ export class ChatService {
       includedInstances: [...new Set([...session.context.includedInstances, instance.instanceId])],
       instanceStates: { ...session.context.instanceStates, [instance.instanceId]: true },
     } }
-    const values = (draftSession && sessionStatus(this.status, registry, nextEntity, draftSession)?.view.values) ?? statusValues(fields, initialValues)
+    const view = draftSession && sessionModules(this.memory, this.status, this.dependencies.registry.forSession(resolveSessionSettings(nextGlobal, draftSession.settings).scope), nextEntity, draftSession).panel!.view
+    const values = view ? view.values : statusValues(fields, initialValues)
+    const reader = this.entityContentDefaults(nextGlobal, nextEntity)
+    const content = view ? view.content : resolvePanelContent(layout, contentBindings, reader)
+    const resources = view ? view.resources : currentResources(reader, resourceKinds(layout))
     return {
-      preview: { kind: 'configuration', title: `装配「${style.name}」`, text, statusPanel: { name: style.name, design, values } },
+      preview: { kind: 'configuration', title: `装配「${style.name}」`, text, statusPanel: { name: style.name, design, values, content, resources } },
       apply: async (signal) => {
         signal?.throwIfAborted()
         this.dependencies.configs.flush()
@@ -655,7 +684,7 @@ export class ChatService {
       case 'entity.import': case 'entity.start': {
         const source = command.type === 'entity.import' ? command.file.content : command.preset && this.presets.get(command.preset.id, command.preset.revision)
         const assets = command.type === 'entity.import' ? unpackEntityImages(command.file.content) : null
-        const entity: Entity = { id: randomUUID(), name: command.name, revision: 1, instances: source ? instantiatePreset(source) : [], ...assets?.settings,
+        const entity: Entity = { id: randomUUID(), name: command.name, revision: 1, instances: source ? instantiatePreset(source, assets?.ids) : [], ...assets?.settings,
           ...(command.type === 'entity.import' && command.file.content.replyDisplayMode && { replyDisplayMode: command.file.content.replyDisplayMode }),
         }
         return { kind: 'session', id: this.startEntity(entity, { modelProfileId: command.modelProfileId, userPersonaId: command.userPersonaId, workspaceDirectory: null }, assets?.images) }
@@ -1119,7 +1148,7 @@ export class ChatService {
       case 'tool.state': {
         const session = this.session(command.sessionId, command.version)
         const entity = this.store.entity(session.entityId)
-        const { registry, shared } = sessionMemory(this.memory, forSession(session).forInstances(entity.instances), entity, session)
+        const { registry, shared } = sessionModules(this.memory, this.status, forSession(session).forInstances(entity.instances), entity, session)
         const tool = resolveTools(entity, session, registry, shared).find((item) => item.info.key === command.key)
         if (!tool) throw new Error('工具不属于当前有效模块')
         const preference = toolPreferenceKey(tool.info)

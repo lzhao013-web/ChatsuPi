@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { ToolError, type ModuleDefinition } from '@chatsupi/core/modules'
-import { replyActionDeclarationSchema, statusActionEffectIssue, statusModelActions, statusStyle, statusValidationMessage,
+import { resourceKinds, statusValues, replyActionDeclarationSchema, statusActionEffectIssue, statusFieldAllowsModelAction, statusModelActions, statusStyle, statusValidationMessage,
   statusPanelBindingSchema, statusPanelConfigVersion, statusPanelModuleId, type StatusPanelBinding } from '@chatsupi/core/status-panel'
 
 export const statusPanel: ModuleDefinition<StatusPanelBinding> = {
@@ -11,11 +11,24 @@ export const statusPanel: ModuleDefinition<StatusPanelBinding> = {
     fields: [{ key: 'styleId', label: '使用状态面板', kind: 'status-style' }], hints: [], variables: [],
   },
   globalSettings: { editor: 'status-panels', label: '状态面板库', description: '创建、导入和预览可供实体使用的状态面板。', saveMode: 'global' },
+  presentContent: ({ styleId }, scope) => {
+    const panel = styleId && statusStyle(scope.statusPanels ?? [], styleId)
+    return panel ? resourceKinds(panel.style.layout) : []
+  },
+  publishContent: ({ styleId, initialValues }, scope, instanceId) => {
+    const group = styleId && statusStyle(scope.statusPanels ?? [], styleId)?.group
+    if (!group) return []
+    const values = scope.statusCurrent?.get(instanceId) ?? statusValues(group.fields, undefined, initialValues)
+    return group.fields.map(field => {
+      const id = { key: `${group.id}:${field.id}`, label: field.label }, value = values[field.id]
+      return typeof value === 'number' ? { ...id, kind: 'number', value } : typeof value === 'string' ? { ...id, kind: 'text', value } : { ...id, kind: 'list', value }
+    })
+  },
   contributeTools: ({ styleId }, scope) => {
     const binding = styleId && statusStyle(scope.statusPanels ?? [], styleId)
     if (!binding) return []
     const { group } = binding
-    const writable = group.fields.filter(({ model }) => model)
+    const writable = group.fields.filter(statusFieldAllowsModelAction)
     const allowed = statusModelActions(group).filter(kind => kind !== 'status.change' || writable.length > 0)
     if (!allowed.length) return []
     const schema = replyActionDeclarationSchema(allowed)

@@ -1,5 +1,5 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, protocol, shell, type MenuItemConstructorOptions, type WebContents } from 'electron'
-import { IllustrationStore } from '@chatsupi/core/illustration-store'
+import { ReplyResourceStore } from '@chatsupi/core/reply-resource-store'
 import { DrawingService } from './illustration/service'
 import { ChatStore } from '@chatsupi/core/chat-store'
 import { SpeechStore } from '@chatsupi/core/speech-store'
@@ -8,6 +8,7 @@ import { SpeechService } from './speech/service'
 import { createSpeechDirector } from './speech/direction'
 import { z } from 'zod'
 import { mediaCredentialScope, cloudService, drawingSchema, imageTarget, sceneDraftSchema } from '@chatsupi/core/illustration'
+import { contentDraftSchema, contentKind, contentRefSchema } from '@chatsupi/core/entity-content'
 import { ImageAssets } from './image-assets'
 import { createChatNotifier } from './chat-notifications'
 import { zhCN } from 'zod/locales'
@@ -121,10 +122,10 @@ async function bootstrap(): Promise<void> {
   const credentials = store.credentials
   const chatGpt = new ChatGptSubscription(credentials, join(electronState, 'chatgpt-device-id'), () => store.configs.global().operationTimeouts?.chatGptRefresh)
   const registry = new ModuleRegistry()
-  const drawing = new DrawingService(new IllustrationStore(store.db), images, credentials, () => store.configs.global().operationTimeouts?.drawing)
+  const drawing = new DrawingService(new ReplyResourceStore(store.db), images, credentials, () => store.configs.global().operationTimeouts?.drawing)
   const speechStore = new SpeechStore(store.db), mediaChat = new ChatStore(store.db, store.configs)
 
-  registerBuiltinModules(registry, { readKey: (provider) => credentials.searchKey(provider), hasKey: (provider) => credentials.hasSearch(provider) }, drawing.tool.bind(drawing), {
+  registerBuiltinModules(registry, { readKey: (provider) => credentials.searchKey(provider), hasKey: (provider) => credentials.hasSearch(provider) }, (preset, request, signal) => drawing.generate(preset, request, 'tool', signal), {
     settings: guideSettings(mediaChat, registry, id => chat.settingsSession(id), id => chat.load(id), applyCommand),
     readStatusPanel: (args, moduleId) => chat.readStatusAssembly(args, moduleId),
     proposeStatusPanel: (args, module) => chat.prepareStatusAssembly(args, module),
@@ -221,7 +222,9 @@ async function bootstrap(): Promise<void> {
     onFatal,
   }
   const speech = new SpeechService(speechStore, mediaChat, registry, createSpeechDirector(chatOptions.prepare), (event) => {
-    if (!quitting && !window.webContents.isDestroyed()) window.webContents.send(speechChannels.event, event)
+    if (quitting || window.webContents.isDestroyed()) return
+    window.webContents.send(speechChannels.event, event)
+    if (event.resultsChanged) window.webContents.send(chatChannels.event, { type: 'resources.changed', sessionId: event.sessionId } satisfies ChatEvent)
   }, c => credentials.mediaKey('speech', mediaCredentialScope(c.provider, c.baseUrl)))
   protocol.handle('chatsupi-audio', (request) => speech.response(request))
   const chat = new ChatService(store.db, chatOptions)
@@ -417,6 +420,10 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle(chatChannels.processingDetail, (event, sessionId, runId) => { assertSender(event); return chat.processingDetail(z.uuid().parse(sessionId), z.uuid().parse(runId)) })
   ipcMain.handle(chatChannels.trialProcessor, (event, id, request) => { assertSender(event); return chat.trialProcessor(z.uuid().parse(id), processingTrialSchema.parse(request)) })
   ipcMain.handle(chatChannels.cancelProcessorTrial, (event, id) => { assertSender(event); chat.cancelProcessorTrial(z.uuid().parse(id)) })
+  ipcMain.handle(chatChannels.previewEntityContent, (event, raw: unknown, refs: unknown, kinds: unknown) => {
+    assertSender(event)
+    return chat.previewEntityContent(contentDraftSchema.parse(raw), z.array(contentRefSchema).parse(refs), z.array(contentKind).max(contentKind.options.length).optional().parse(kinds))
+  })
   ipcMain.handle(chatChannels.statusDesignCharacters, (event) => {
     assertSender(event)
     return chat.statusDesignCharacters()

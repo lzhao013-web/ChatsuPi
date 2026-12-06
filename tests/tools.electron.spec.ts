@@ -488,7 +488,19 @@ test('配置向导：可审批装配交互审稿面板，配置与会话动作�
   }, id)
   expect(preview.ok && JSON.stringify(preview.messages)).toContain('只审阅用户当前给出的段落')
   expect((await load(id)).statusPanel?.values).toMatchObject({ draft: 3, stage: '逐段润色' })
-  expect((await load(id)).currentEntity!.instances.find(i => i.instanceId === instanceId)?.config).toEqual({ styleId: style.id, initialValues: { draft: 3 } })
+  const preStyle = await load(id)
+  expect(preStyle.currentEntity!.instances.find(i => i.instanceId === instanceId)?.config).toEqual({ styleId: style.id, initialValues: { draft: 3 } })
+  await proposeSetting(guide.id, { kind: 'session', target: id }, 'inspect_status_panel')
+  const result = (await decideSetting(guide.id, true)).toolCalls.at(-1)!.result
+  const { cssPath } = JSON.parse(JSON.parse(result).content[0].text)
+  const css = '[data-layout-root] { display: grid; gap: 12px }'
+  await proposeSetting(guide.id, { scope: 'global', edits: [setField(cssPath, css)] })
+  expect((await waiting(guide.id)).changePreview).toMatchObject({ text: expect.stringContaining('使用这款样式的所有面板') })
+  await decideSetting(guide.id, true)
+  const styled = await load(id)
+  expect(styled.statusPanel!.design).toEqual({ ...preStyle.statusPanel!.design, css })
+  expect(styled.currentEntity).toEqual(preStyle.currentEntity); expect(styled.session).toEqual(preStyle.session)
+  expect(styled.statusPanel!.values).toEqual(preStyle.statusPanel!.values)
 })
 
 test('向导可在同一份可试用提案中装配面板，随后兼容扩展在用字段并保留会话值', async () => {
@@ -498,7 +510,7 @@ test('向导可在同一份可试用提案中装配面板，随后兼容扩展�
   const guideId = initial.sessions.find(session => session.entityId === initial.guideEntityId)!.id
   const firstDesign = {
     fields: [{ id: 'checks', label: '检查项', kind: 'list', initial: ['电源'], model: false }],
-    layout: { kind: 'value', field: 'checks' }, modelActions: ['chat.send'],
+    layout: { kind: 'column', children: [{ kind: 'value', field: 'checks' }, { kind: 'actions', source: 'fixed', ids: ['schedule'] }] }, modelActions: ['chat.send'],
     actions: [{ id: 'schedule', label: '加入线缆检查', event: '把线缆纳入复核。', changes: [{ field: 'checks', append: '线缆' }] }],
   }
   const first = { kind: 'session', target: id, name: '设备交接单', design: firstDesign }
@@ -511,6 +523,7 @@ test('向导可在同一份可试用提案中装配面板，随后兼容扩展�
   }
   await propose(first)
   await verify('加入线缆检查', '电源、线缆')
+  await expect(trial().locator('[data-action-slot="fixed"]').getByRole('button', { name: '加入线缆检查' })).toBeVisible()
   await clickAction('查看详情')
   await expect(trial().getByRole('status').filter({ hasText: '试用点击' })).toHaveText('试用点击：查看详情。未执行。')
   expect((await load(id)).statusPanel).toBeNull()

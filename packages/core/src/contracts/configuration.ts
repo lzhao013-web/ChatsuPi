@@ -161,7 +161,14 @@ export const sessionSettingsSchema = z.object({
   sceneSpeakerMode: sceneSpeakerModeSchema.optional(),
   autoReplyLimit: z.number().int().min(1).max(maxAutoReplyLimit).optional(),
 }).strict().transform(normalizeSessionSettings)
-export interface ModuleSessionScope { webProxyUrl?: string; modelProfileId?: string; characterProfiles?: CharacterProfile[]; imageLibrary?: ImageLibrary; imagePresets?: ImagePreset[]; entityAppearance?: EntityAppearance; memoryText?: ReadonlyMap<string, string>; statusText?: ReadonlyMap<string, string>; statusPanels?: StatusPanelGroup[]; userPersona: GlobalUserPersona | null; workspaceDirectory: string | null; sessionId?: string; worldBooks?: WorldBook[] }
+export interface ModuleSessionScope {
+  webProxyUrl?: string
+  content?: import('./entity-content').EntityContentReader
+  statusCurrent?: ReadonlyMap<string, import('./status-panel').StatusValues>
+  modelProfileId?: string; characterProfiles?: CharacterProfile[]; imageLibrary?: ImageLibrary; imagePresets?: ImagePreset[]; entityAppearance?: EntityAppearance
+  memoryText?: ReadonlyMap<string, string>; statusText?: ReadonlyMap<string, string>; statusPanels?: StatusPanelGroup[]
+  userPersona: GlobalUserPersona | null; workspaceDirectory: string | null; sessionId?: string; worldBooks?: WorldBook[]
+}
 export const emptyModuleScope: ModuleSessionScope = { userPersona: null, workspaceDirectory: null }
 export function connectionProvider(connection: Pick<GlobalConnection, 'kind' | 'baseUrl' | 'authMode' | 'allowInsecureHttp' | 'vertex'>, modelId: string): ProviderSettings {
   if (connection.kind === 'google-vertex') {

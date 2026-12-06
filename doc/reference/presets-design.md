@@ -17,6 +17,29 @@
 
 预设不保存实体头像等外观、全局应用背景、会话模型选择、人设选择、目录、消息、覆盖、工具授权或凭据。实体另存只复制已保存的模块配置，不把会话的有效输入反向展开成模板。普通文本中用户自行写入的敏感内容不会自动识别或移除。
 
+### 模块如何向同一实体公开内容
+
+模块在 `ModuleDefinition.publishContent` 中声明可读项。每一项提供稳定的 `key`、显示名称 `label` 和类型 `kind`。可以直接提供 `value`，也可以返回 `contribution` 指向本实例的上下文正文，或用 `variable` 指向本实例的名称变量。后两种由核心应用会话覆盖。例如「上下文文本」公开 `{ key: 'body', label: '正文', kind: 'text', contribution: 'body' }`，正文只有一份。
+
+装配模块后，宿主按实体及会话成员构造只读目录，不另存一份内容。消费模块通过 `scope.content.list(kind)` 发现来源，用 `scope.content.read(ref)` 获得带类型的值或不可用原因。模块引用形如 `{ source: { $instance: 实例ID }, key: 'body' }`，实体头像使用 `{ source: 'entity', key: 'avatar' }`。复制预设或从预设创建实体会重映射模块实例 ID。实体文件导入还会重映射对本实体图片素材的显式引用。预设不复制图片。
+
+发布者读取自己的配置和宿主提供的作用域，不在发布回调中递归读取同伴。只有模块声明的项进入目录，不会自动公开完整配置、凭据、工具或文件内容。状态面板把选中的内容作为只读展示，发送前及应答后处理则只把用户明确勾选的内容作为本步骤的模型材料。使用方法见[显示所属实体和其他模块的内容](../guides/status-panel.md#显示所属实体和其他模块的内容)。
+
+### 发布回复产出与接管展示
+
+当前值用 `publishContent`，一次产出用 `ResourcePublication`。例如，工具可以返回以下结果。`content` 是正常工具答复，`resources` 仅交给本机展示宿主，不作为工具答复发给模型。
+
+```ts
+return {
+  content: [{ type: 'text', text: '检查完成。' }], details: undefined,
+  resources: [{ label: '检查清单', content: { kind: 'list', value: checks } }],
+} satisfies ModuleToolResult
+```
+
+宿主从实际运行确定会话、发言实体、工具实例、消息与版本键，并为每项产出分配独立 ID。工具不能通过 `resources` 指定其他成员或消息。来自手动操作的产出由业务服务校验目标后调用 `ReplyResourceStore.publish`。已有独立存储的回复产出也可以像语音和处理附文一样投影成 `ReplyResource`，不必再保存一份音频或正文。在运行内，用 `scope.content.replies(kind)` 读取本成员已启用来源在所选版本上的产出。媒体值是本机素材 ID，不是文件路径、可执行回调或远程 URL。
+
+展示模块实现 `presentContent(config, scope)` 并返回它接收的类型，例如 `['number', 'list']`。不提供自定义界面时，宿主以带模块名称的区域展示当前值和回复产出。多个模块声明同一类型时，以该成员已启用且已纳入会话的实例装配顺序为准，每种类型交给第一个声明者。显式读取或固定引用不占用默认展示位置。需要按回合排版的展示者可以提供 `ResourceReceiver`，状态面板就是这样接入的。新增使用已有类型的提供者无需修改面板、新增展示者也不必修改生图或语音模块。
+
 ## 2. 存储和初始化
 
 预设库唯一来源是 XDG 配置目录下的 global/presets.json，包含 schemaVersion、revision 和 presets。原有全局连接、模型、人设仍在 global/config.json，实体仍在 entities/<id>.json。

@@ -38,6 +38,7 @@ const chat: ChatApi = {
   processingDetail: (sessionId, runId) => invoke(chatChannels.processingDetail, sessionId, runId),
   trialProcessor: (id, request) => invoke(chatChannels.trialProcessor, id, request),
   cancelProcessorTrial: id => invoke(chatChannels.cancelProcessorTrial, id),
+  previewEntityContent: (draft, refs, kinds) => invoke(chatChannels.previewEntityContent, draft, refs, kinds),
   statusDesignCharacters: () => invoke(chatChannels.statusDesignCharacters),
   designStatusPanel: (jobId, request) => invoke(chatChannels.designStatusPanel, jobId, request),
   cancelStatusDesign: (jobId) => invoke(chatChannels.cancelStatusDesign, jobId),

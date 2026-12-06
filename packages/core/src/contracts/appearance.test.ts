@@ -1,10 +1,23 @@
 import { randomUUID } from 'node:crypto'
 import { expect, it } from 'vitest'
 import { appearanceImageIds, backgroundWashSchema, entityAppearanceSchema, globalAppearanceSchema, resolveReadingTypography } from './appearance'
+import { unpackEntityImages } from './exchange'
+import { instantiatePreset } from '../modules/presets'
 import { chatCommandSchema } from './chat'
 import { presetLibrarySchema } from './presets'
 
 const entitySave = { type: 'entity.save', id: randomUUID(), revision: 1, name: '普通助手', instances: [], confirmedRemovedIds: [], confirmedSessionIds: [] }
+
+it('导入实体时公开内容绑定引用新素材和新实例，普通文本中的相同 ID 不变', () => {
+  const image = randomUUID(), instance = randomUUID()
+  const modules = [{ templateId: instance, moduleId: 'status-panel', configVersion: 2, name: '资料', enabled: true,
+    config: { contentBindings: { art: { source: { $image: image }, key: 'image' }, text: { source: { $instance: instance }, key: image } } } }]
+  const assets = unpackEntityImages({ name: '资料卡', modules, imageLibrary: [{ id: image, name: '配色图' }], images: { [image]: 'png' } })
+  const [copy] = instantiatePreset({ modules }, assets.ids)
+  expect(copy.instanceId).not.toBe(instance)
+  expect(assets.settings.imageLibrary![0].id).not.toBe(image)
+  expect(copy.config.contentBindings).toEqual({ art: { source: { $image: assets.settings.imageLibrary![0].id }, key: 'image' }, text: { source: { $instance: copy.instanceId }, key: image } })
+})
 
 it('无模块实体可以保存外观，预设保存命令不接受外观', () => {
   const appearance = { avatar: randomUUID(), cover: randomUUID() }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyStatusChanges, evaluateStatusAction, matchesStatus, replyActionDeclarationSchema, statusFieldEvolution, statusNumberMax, statusContextText, statusPanelSchema, statusValues, type StatusPanel } from './status-panel'
+import { applyStatusChanges, evaluateStatusAction, matchesStatus, preserveStatusActionPermissions, replyActionDeclarationSchema, statusActionSlots, statusFieldAllowsModelAction, statusFieldEvolution, statusNumberMax, statusContextText, statusPanelSchema, statusValues, type StatusPanel } from './status-panel'
 
 const panel: StatusPanel = {
   fields: [
@@ -23,6 +23,40 @@ describe('状态面板配置与变更', () => {
     expect(statusPanelSchema.parse(design)).toEqual(design)
     expect(statusPanelSchema.parse(panel)).toEqual(panel)
     expect(statusPanelSchema.safeParse({ ...design, css: 'x'.repeat(32_769) }).success).toBe(false)
+  })
+
+  it('内容清单允许平铺超过 12 项，仍校验总规模、字段引用与动作来源', () => {
+    const nodes = Array.from({ length: 16 }, () => ({ kind: 'value', field: 'hp' }))
+    const parse = (kind: string, children: object[]) => statusPanelSchema.safeParse({ ...panel, layout: { kind, children } })
+    expect(parse('group', nodes).success).toBe(true)
+    expect(parse('column', nodes).success).toBe(false)
+    expect(parse('group', [...nodes, { kind: 'value', field: 'unknown' }]).success).toBe(false)
+    expect(parse('group', [...nodes, { kind: 'actions', source: 'fixed', ids: ['unknown'] }]).success).toBe(false)
+    expect(parse('group', [...nodes, ...nodes, ...nodes, ...nodes]).success).toBe(false)
+  })
+
+  it('布局可按来源放置按钮和其余按钮，拒绝无效引用和重复放置', () => {
+    const fixed = { kind: 'actions', source: 'fixed', ids: ['rest'] }
+    const reply = { kind: 'actions', source: 'reply', ids: ['rest'] }
+    const remaining = { kind: 'actions', source: 'reply' }
+    const design = { ...panel, actions: [{ id: 'rest', label: '短休', effect: { kind: 'chat.generate' } }] }
+    const parse = (children: object[]) => statusPanelSchema.safeParse({ ...design, layout: { kind: 'column', children } })
+    const valid = parse([panel.layout, fixed, reply, remaining])
+    expect(valid.success).toBe(true)
+    if (valid.success) expect(statusActionSlots(valid.data.layout)).toEqual([fixed, reply, remaining])
+    expect(parse([fixed, fixed]).error?.issues[0].message).toContain('只能放置一次')
+    expect(parse([remaining, remaining]).error?.issues[0].message).toContain('剩余按钮')
+    expect(parse([{ ...fixed, ids: ['unknown'] }]).error?.issues[0].message).toContain('不存在')
+  })
+
+  it('兼容旧的字段写权限，更新时省略按钮权限不会随自动结算开关改变', () => {
+    expect(panel.fields.map(statusFieldAllowsModelAction)).toEqual([true, false])
+    const changed = panel.fields.map(field => ({ ...field, model: !field.model }))
+    const [health, scene] = preserveStatusActionPermissions(changed, panel.fields)
+    expect(health).toMatchObject({ model: false, modelAction: true })
+    expect(scene).toMatchObject({ model: true, modelAction: false })
+    const edited = { ...health, modelAction: false }
+    expect(preserveStatusActionPermissions([edited], panel.fields)).toEqual([edited])
   })
 
   it('限制递归规模，布局错误不使用半份设计', () => {

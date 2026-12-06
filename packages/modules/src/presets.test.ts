@@ -88,7 +88,7 @@ describe('模块目录契约', () => {
     const persona = descriptors.find((item) => item.moduleId === 'user-persona')!
     const network = descriptors.find((item) => item.moduleId === 'web-tools')!
     expect(persona.globalSettings).toEqual({ editor: 'user-personas', label: '用户人设', description: '管理可供所有会话选择的人设，以及新会话的默认选择。', saveMode: 'global' })
-    expect(network.globalSettings).toEqual({ editor: 'search-credentials', label: '网络工具', description: '管理 Web 工具共用的搜索服务凭据。', saveMode: 'independent' })
+    expect(network.globalSettings).toEqual({ editor: 'search-credentials', label: '网络工具', description: '管理所有实体共用的网页工具代理和搜索服务凭据。', saveMode: 'global' })
     persona.globalSettings!.label = '不能修改模块声明'
     expect(modules.list().find((item) => item.moduleId === 'user-persona')!.globalSettings!.label).toBe('用户人设')
     expect(persona.defaultConfig).toEqual({ relationship: '' })

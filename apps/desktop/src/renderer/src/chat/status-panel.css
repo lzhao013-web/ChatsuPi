@@ -13,6 +13,11 @@
 .status-design-options { padding-block: 2px 14px; }
 .status-design-options > label > select { max-inline-size: 100%; }
 .status-design-options > button { justify-self: start; }
+.status-field-permissions { inline-size: 100%; border-collapse: collapse; font-size: 13px; }
+.status-field-permissions :is(td, th) { padding: 6px 8px; border-block-end: 1px solid var(--border); text-align: center; }
+.status-field-permissions :is(th, td):first-child { text-align: start; overflow-wrap: anywhere; }
+.status-field-permissions thead { color: var(--muted-foreground); }
+.status-field-permissions tbody th { font-weight: 500; }
 .status-design-actions, .status-current-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .status-preview-frame { container-type: inline-size; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-muted); }
 .status-preview-bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 16px; padding: 7px 12px; border-bottom: 1px solid var(--border); }

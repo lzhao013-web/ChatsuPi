@@ -60,8 +60,8 @@ export async function storageUsage(paths: StoragePaths, db: Database.Database, c
     for (const asset of entity.imageLibrary ?? []) reference(asset.id, `${entity.name} · ${asset.name}`)
     for (const [key, label] of [['avatar', '头像'], ['cover', '封面'], ['portrait', '立绘'], ['background', '背景']] as const) reference(entity.appearance?.[key], `${entity.name} · ${label}`)
   }
-  for (const row of db.prepare(`SELECT json_extract(i.json, '$.id') AS id, json_extract(i.json, '$.references') AS refs, s.title FROM illustrations i JOIN sessions s ON i.session_id=s.id`).iterate() as Iterable<{ id: string; refs: string; title: string }>) {
-    reference(row.id, `${row.title} · 对话插画`)
+  for (const row of db.prepare(`SELECT json_extract(i.resource_json, '$.content.value') AS id, coalesce(json_extract(i.detail_json, '$.references'),'[]') AS refs, s.title FROM reply_resources i JOIN sessions s ON i.session_id=s.id WHERE json_extract(i.resource_json,'$.content.kind')='image'`).iterate() as Iterable<{ id: string; refs: string; title: string }>) {
+    reference(row.id, `${row.title} · 回复图片`)
     for (const id of JSON.parse(row.refs) as string[]) reference(id, `${row.title} · 生图参考`)
   }
   // 迁移保留的旧库可能不在四个现行目录内，只检查旧库及其伴随文件。
@@ -94,7 +94,7 @@ export async function storageUsage(paths: StoragePaths, db: Database.Database, c
     dbItem('sessions', `${label} · ${row.title}`, row.bytes)
   }
   for (const [id, label, sql] of [
-    ['records', '插画记录', 'SELECT sum(octet_length(json)) FROM illustrations'],
+    ['records', '回复资源', 'SELECT sum(octet_length(resource_json)+coalesce(octet_length(detail_json),0)) FROM reply_resources'],
     ['records', '对话语音', 'SELECT sum(octet_length(wav) + octet_length(source_text) + octet_length(spoken_text) + coalesce(octet_length(direction_failure_json),0)) FROM speech_clips'],
     ['resources', '参考音频', 'SELECT sum(octet_length(wav)) FROM speech_references'],
     ['records', '历史请求快照', 'SELECT sum(octet_length(payload_json) + coalesce(octet_length(sources_json),0)) FROM request_snapshots'],

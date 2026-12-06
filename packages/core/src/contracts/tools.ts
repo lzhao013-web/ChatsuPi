@@ -16,7 +16,7 @@ export function toolPreferenceKey({ moduleId, instanceId, toolId }: Pick<ToolInf
   return JSON.stringify([moduleId, instanceId, toolId])
 }
 export interface ToolImageInput { label: string; shape: 'avatar' | 'portrait' | 'background'; url?: string }
-export type ToolChangePreview = { kind: 'create' | 'edit'; path: string; text: string } | { kind: 'configuration'; title: string; text: string; image?: ToolImageInput & { id: string }; statusPanel?: { design: StatusPanel; values: StatusValues; name: string } }
+export type ToolChangePreview = { kind: 'create' | 'edit'; path: string; text: string } | { kind: 'configuration'; title: string; text: string; image?: ToolImageInput & { id: string }; statusPanel?: { resources?: import('./entity-content').DisplayResource[]; content?: import('./entity-content').ContentSnapshot; design: StatusPanel; values: StatusValues; name: string } }
 export interface ToolCallRecord {
   runId: string; step: number | null; callId: string; tool: ToolInfo | null; name: string; args: unknown; scope: string
   status: 'awaiting' | 'executing' | 'succeeded' | 'failed' | 'denied' | 'cancelled' | 'unknown'

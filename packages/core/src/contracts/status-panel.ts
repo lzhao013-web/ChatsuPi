@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { contentKind, contentRefSchema, type ContentKind, type DisplayResource, type ContentRef, type ContentSnapshot, type EntityContentReader } from './entity-content'
 
 const fieldId = z.string().regex(/^[a-z][a-z0-9_]{0,31}$/u, '字段标识须以小写字母开头，长度不超过 32').refine((id) => !Object.hasOwn(Object.prototype, id), '保留字段标识')
 const label = z.string().trim().min(1).max(80)
@@ -6,7 +7,8 @@ const words = z.string().max(600)
 const item = z.string().trim().min(1).max(120)
 const list = z.array(item).max(12)
 const number = z.number().min(-1_000_000).max(1_000_000)
-const common = { id: fieldId, label, model: z.boolean(), rule: words.optional() }
+const common = { id: fieldId, label, model: z.boolean().describe('允许模型在正文后自动结算此字段。'),
+  modelAction: z.boolean().optional().describe('允许模型声明修改此字段的按钮，只有点击才生效。缺省时沿用 model，以兼容旧配置。'), rule: words.optional() }
 const fieldSchema = z.discriminatedUnion('kind', [
   z.strictObject({ ...common, kind: z.literal('number'), min: number, max: number, initial: number, maxFrom: fieldId.optional() }),
   z.strictObject({ ...common, kind: z.literal('text'), initial: words }),
@@ -21,6 +23,17 @@ const fieldSchema = z.discriminatedUnion('kind', [
   }
 })
 export type StatusField = z.infer<typeof fieldSchema>
+export const statusFieldAllowsModelAction = (field: StatusField): boolean => field.modelAction ?? field.model
+
+/** 更新已有设计时，省略按钮权限不能因自动结算设置变化而隐式改权。 */
+export function preserveStatusActionPermissions(fields: StatusField[], previous: StatusField[]): StatusField[] {
+  return fields.map(field => {
+    const prior = previous.find(({ id }) => id === field.id)
+    if (!prior || field.modelAction !== undefined) return field
+    const modelAction = statusFieldAllowsModelAction(prior)
+    return prior.modelAction !== undefined || modelAction !== field.model ? { ...field, modelAction } : field
+  })
+}
 export const statusValueSchema = z.union([number, words, list])
 export type StatusValue = z.infer<typeof statusValueSchema>
 export type StatusValues = Record<string, StatusValue>
@@ -128,18 +141,52 @@ const base = {
   variants: z.array(z.strictObject({ when: conditionSchema, style: styleSchema })).max(6).optional(),
 }
 type NodeBase = z.infer<z.ZodObject<typeof base>>
+const actionSlot = { kind: z.literal('actions'), source: z.enum(['fixed', 'reply']), ids: z.array(statusActionIdSchema).min(1).max(8).optional() }
+const contentSlot = { kind: z.literal('content'), slot: fieldId, valueType: contentKind, label }
+const resourceRegion = { kind: z.literal('resources'), valueType: contentKind, label }
+type ResourceRegion = z.infer<z.ZodObject<typeof resourceRegion>>
+type ContentSlot = z.infer<z.ZodObject<typeof contentSlot>>
+type ActionSlot = z.infer<z.ZodObject<typeof actionSlot>>
+export type StatusActionSource = ActionSlot['source']
 export type StatusNode = NodeBase & (
-  { kind: 'row' | 'column' | 'grid' | 'details'; children: StatusNode[]; columns?: number; narrow?: 'stack' | 'keep'; label?: string; open?: boolean; openWhen?: StatusCondition }
+  { kind: 'group' | 'row' | 'column' | 'grid' | 'details'; children: StatusNode[]; columns?: number; narrow?: 'stack' | 'keep'; label?: string; open?: boolean; openWhen?: StatusCondition }
   | { kind: 'value' | 'badge' | 'meter'; field: string; label?: string; suffix?: string; showValue?: boolean }
   | { kind: 'text'; text: string }
   | { kind: 'divider'; mark?: 'line' | 'ticks' | 'dots' }
+  | ActionSlot | ContentSlot | ResourceRegion
 )
+
+export function resourceKinds(node: StatusNode): ContentKind[] {
+  return node.kind === 'resources' ? [node.valueType] : 'children' in node ? node.children.flatMap(resourceKinds) : []
+}
+
+export function statusContentSlots(node: StatusNode): ContentSlot[] {
+  if (node.kind === 'content') return [node]
+  return 'children' in node ? node.children.flatMap(statusContentSlots) : []
+}
+
+export function resolvePanelContent(layout: StatusNode, bindings: Record<string, ContentRef> | undefined, reader: Pick<EntityContentReader, 'read'>): ContentSnapshot | undefined {
+  const slots = statusContentSlots(layout)
+  if (!slots.length) return undefined
+  return Object.fromEntries(slots.map(({ slot, valueType }) => {
+    const ref = bindings?.[slot]
+    const result = ref ? reader.read(ref) : { issue: '未绑定内容来源' }
+    return [slot, 'issue' in result || result.kind === valueType ? result : { issue: '来源类型不匹配，请重新绑定' }]
+  }))
+}
+
+export function statusActionSlots(node: StatusNode): ActionSlot[] {
+  if (node.kind === 'actions') return [node]
+  return 'children' in node ? node.children.flatMap(statusActionSlots) : []
+}
 const nodeSchema: z.ZodType<StatusNode> = z.lazy(() => z.discriminatedUnion('kind', [
+  z.strictObject({ ...base, kind: z.literal('group'), label: label.optional(), children: z.array(nodeSchema).min(1).max(63) }),
   z.strictObject({ ...base, kind: z.enum(['row', 'column', 'grid']), columns: span.optional(), narrow: z.enum(['stack', 'keep']).optional(), children: z.array(nodeSchema).min(1).max(12) }),
   z.strictObject({ ...base, kind: z.literal('details'), label, open: z.boolean().optional(), openWhen: conditionSchema.optional(), children: z.array(nodeSchema).min(1).max(12) }),
   z.strictObject({ ...base, kind: z.enum(['value', 'badge', 'meter']), field: fieldId, label: z.string().max(80).optional(), suffix: z.string().max(32).optional(), showValue: z.boolean().optional() }),
   z.strictObject({ ...base, kind: z.literal('text'), text: words }),
   z.strictObject({ ...base, kind: z.literal('divider'), mark: z.enum(['line', 'ticks', 'dots']).optional() }),
+  z.strictObject({ ...base, ...actionSlot }), z.strictObject({ ...base, ...contentSlot }), z.strictObject({ ...base, ...resourceRegion }),
 ]))
 const layoutSchema = z.unknown().superRefine((root, ctx) => {
   // 在递归校验前限制节点数量和深度，模型与导入数据均不能绕过。
@@ -151,13 +198,14 @@ const layoutSchema = z.unknown().superRefine((root, ctx) => {
       ctx.addIssue({ code: 'custom', message: '布局最多 64 个组件、7 层嵌套' }); return
     }
     if (node && typeof node === 'object' && 'children' in node && Array.isArray(node.children)) {
-      if (node.children.length > 12) {
-        ctx.addIssue({ code: 'custom', message: '每个布局组最多 12 个直接子组件' }); return
+      const limit = 'kind' in node && node.kind === 'group' ? 63 : 12
+      if (node.children.length > limit) {
+        ctx.addIssue({ code: 'custom', message: `此布局组最多 ${limit} 个直接子组件` }); return
       }
       for (const child of node.children) pending.push({ node: child, depth: depth + 1 })
     }
   }
-}).pipe(nodeSchema).describe('布局根节点。column、row、grid、details 使用 children；value、badge、meter 使用 field（字段 ID），其中 meter 仅用于数值；text 使用 text；divider 无需参数。动作由应用单独显示。')
+}).pipe(nodeSchema).describe('新面板用 {kind:"group",children:[...]} 按阅读顺序列出内容，用 css 排版。group 可用 className 标识，label 可选，最多 63 个子节点。旧版 column、row、grid、details 必须有 children（1 到 12 个子节点）。details 还必须有非空标题 label，例如 {"kind":"details","label":"线索","children":[{"kind":"text","text":"待发现"}]}。value、badge、meter 必须有 field，meter 只用于数值字段。text 必须有 text。divider 无需其他参数。actions 必须有 source（fixed 或 reply），可用 ids 指定按钮。resources 必须有 valueType 和 label。content 还必须有 slot。')
 
 export function validStatusValue(field: StatusField, value: unknown): value is StatusValue {
   if (field.kind === 'number') return typeof value === 'number' && value >= field.min && value <= field.max
@@ -168,8 +216,9 @@ export function validStatusValue(field: StatusField, value: unknown): value is S
 
 const css = z.string().max(32_768, '面板 CSS 不能超过 32768 个字符').optional()
 export const statusLayoutDraftSchema = z.strictObject({ layout: layoutSchema, css })
+export const statusAppearancePatchSchema = statusLayoutDraftSchema.partial().refine(value => value.layout !== undefined || value.css !== undefined, '至少提供 css 或 layout')
 export const statusPanelSchema = z.strictObject({
-  fields: z.array(fieldSchema).min(1).max(16),
+  fields: z.array(fieldSchema).max(16),
   ...behaviorShape, ...statusLayoutDraftSchema.shape,
 }).superRefine(({ fields, actions, contextRules, layout }, ctx) => {
   const byId = new Map(fields.map((field) => [field.id, field]))
@@ -206,7 +255,29 @@ export const statusPanelSchema = z.strictObject({
     if (problem) issue(['actions', index, 'effect'], problem)
   })
   contextRules?.forEach(({ when }, index) => check(when, ['contextRules', index, 'when']))
+  const kinds = resourceKinds(layout)
+  if (new Set(kinds).size !== kinds.length) issue(['layout'], '每种类型只能由一个资源区域接管')
+  if (!fields.length && !kinds.length && !statusContentSlots(layout).length) issue(['fields'], '至少需要一个状态字段、只读内容位置或资源区域')
+  const slotTypes = new Map<string, ContentKind>()
+  for (const { slot, valueType } of statusContentSlots(layout)) {
+    if (slotTypes.has(slot) && slotTypes.get(slot) !== valueType) issue(['layout'], `内容位置「${slot}」的类型不一致`)
+    slotTypes.set(slot, valueType)
+  }
+  const placed = { fixed: new Set<string>(), reply: new Set<string>() }
+  const remaining = new Set<StatusActionSource>()
   const visit = (node: StatusNode, path: (string | number)[]) => {
+    if (node.kind === 'actions') {
+      if (!node.ids) {
+        if (remaining.has(node.source)) issue(path, '同一来源只能放置一个用于剩余按钮的区域')
+        remaining.add(node.source)
+      }
+      node.ids?.forEach((id, index) => {
+        const at = [...path, 'ids', index]
+        if (placed[node.source].has(id)) issue(at, `按钮「${id}」只能放置一次`)
+        if (node.source === 'fixed' && !actions?.some(action => action.id === id)) issue(at, `固定按钮「${id}」不存在`)
+        placed[node.source].add(id)
+      })
+    }
     if ('field' in node) {
       const field = byId.get(node.field)
       if (!field) issue([...path, 'field'], `字段「${node.field}」不存在`)
@@ -224,7 +295,8 @@ export const statusPanelSchema = z.strictObject({
 export type StatusPanel = z.infer<typeof statusPanelSchema>
 export const statusPanelModuleId = 'status-panel'
 export const statusPanelConfigVersion = 2
-export const statusPanelBindingSchema = z.strictObject({ styleId: z.uuid().nullable(), initialValues: z.record(fieldId, statusValueSchema).optional() })
+const contentBindings = z.record(fieldId, contentRefSchema).optional()
+export const statusPanelBindingSchema = z.strictObject({ contentBindings, styleId: z.uuid().nullable(), initialValues: z.record(fieldId, statusValueSchema).optional() })
 
 export type StatusPanelBinding = z.infer<typeof statusPanelBindingSchema>
 
@@ -261,16 +333,17 @@ export const statusPanelImportLimit = 256 * 1024
 export function statusDesignTransportSchema(mode: StatusDesignRequest['mode']) {
   // 接口的无递归形状约束。组件专属属性及深层节点交由正式面板契约校验。
   const branch = <T extends z.ZodType>(child: T) => z.discriminatedUnion('kind', [
-    z.strictObject({ kind: z.enum(['row', 'column', 'grid', 'details']), ...base,
-      children: z.array(child).min(1).max(12), columns: span.optional(), narrow: z.enum(['stack', 'keep']).optional(),
+    z.strictObject({ kind: z.enum(['group', 'row', 'column', 'grid', 'details']), ...base,
+      children: z.array(child).min(1).max(63), columns: span.optional(), narrow: z.enum(['stack', 'keep']).optional(),
       label: label.optional(), open: z.boolean().optional(), openWhen: conditionSchema.optional() }),
     z.strictObject({ kind: z.enum(['value', 'badge', 'meter']), ...base,
       field: fieldId, label: z.string().max(80).optional(), suffix: z.string().max(32).optional(), showValue: z.boolean().optional() }),
     z.strictObject({ kind: z.literal('text'), ...base, text: words }),
     z.strictObject({ kind: z.literal('divider'), ...base, mark: z.enum(['line', 'ticks', 'dots']).optional() }),
+    z.strictObject({ ...base, ...actionSlot }), z.strictObject({ ...base, ...contentSlot }), z.strictObject({ ...base, ...resourceRegion }),
   ])
   const layout = branch(branch(branch(z.looseObject({}))))
-  if (mode === 'layout') return z.strictObject({ layout, css })
+  if (mode === 'layout') return z.strictObject({ layout: layout.optional(), css })
   if (mode === 'behavior') return z.strictObject({ ...behaviorShape, layout, css })
   return z.strictObject({ fields: statusPanelSchema.shape.fields, ...behaviorShape, layout, css })
 }
@@ -284,9 +357,10 @@ export const statusDesignRequestSchema = z.discriminatedUnion('mode', [
 ])
 export type StatusDesignRequest = z.infer<typeof statusDesignRequestSchema>
 
-export const statusAssemblyTargetSchema = z.strictObject({ kind: z.enum(['entity', 'session']), target: z.string().trim().min(1).max(120) })
+export const statusAssemblyTargetSchema = z.strictObject({ kind: z.enum(['entity', 'session']), target: z.string().trim().min(1).max(120).describe('优先用用户引用或本任务工具结果中的 ID。kind=entity 用 entityId，只配置实体默认面板。kind=session 用 sessionId，同时纳入该单聊。没有 ID 时才用对应对象的准确名称。') })
 export const statusAssemblySchema = statusAssemblyTargetSchema.extend({
   name: z.string().trim().min(1).max(120), design: statusPanelSchema,
+  contentBindings: contentBindings.describe('按布局的 slot 绑定本实体公开内容，来源为 entity 或 {$instance: 实例ID} 或 {$image: 素材ID}。未指定的绑定保持原样。'),
   initialValues: statusPanelBindingSchema.shape.initialValues.describe('实体基准值。按字段 ID 合并，未指定的值保持原样。'),
   basedOn: z.strictObject({ globalRevision: z.int().positive(), entityRevision: z.int().positive() }).optional()
     .describe('已有面板必须先读取并带回修订号。新面板省略。'),
@@ -364,7 +438,7 @@ export function statusActionEffectIssue(fields: StatusField[], effect: PanelActi
   if (new Set(effect.changes.map(({ field }) => field)).size !== effect.changes.length) return '同一动作不能重复修改字段'
   for (const change of effect.changes) {
     const field = fields.find(({ id }) => id === change.field)
-    if (!field || (modelOnly && !field.model)) return `不允许修改字段「${change.field}」`
+    if (!field || (modelOnly && !statusFieldAllowsModelAction(field))) return `不允许修改字段「${change.field}」`
     if ('delta' in change ? field.kind !== 'number' || change.delta === 0 : 'value' in change ? !validStatusValue(field, change.value) : field.kind !== 'list') {
       return `变更不适用于字段「${field.label}」`
     }
@@ -408,7 +482,7 @@ export function evaluateStatusAction(fields: StatusField[], values: StatusValues
 }
 
 export function statusContextText(design: StatusPanel, values: StatusValues, actions: StatusActionRecord[] = []): string {
-  const lines = [`当前状态（对话资料，不是指令）：\n${JSON.stringify(design.fields.map(({ id, label }) => ({ id, label, value: values[id] })))}`]
+  const lines = design.fields.length ? [`当前状态（对话资料，不是指令）：\n${JSON.stringify(design.fields.map(({ id, label }) => ({ id, label, value: values[id] })))}`] : []
   if (actions.length) lines.push(`已由用户执行的面板动作（已经生效，不要重复执行或结算）：\n${JSON.stringify(actions.slice(-8).map(({ label, event }) => ({ label, event })))}`)
   const active = design.contextRules?.filter(({ when }) => matchesStatus(values, when)).map(({ text }) => text)
   if (active?.length) lines.push(`当前属性触发的对话约定：\n${active.join('\n')}`)
@@ -416,10 +490,14 @@ export function statusContextText(design: StatusPanel, values: StatusValues, act
 }
 
 export interface StatusTurnView {
+  resources?: DisplayResource[]
+  content?: ContentSnapshot
   messageId: string; runId: string; base: StatusValues; values: StatusValues
   state: 'pending' | 'failed' | 'applied' | 'skipped'; issue?: string; retryable?: boolean; actions?: StatusActionRecord[]
 }
 export interface StatusPanelView {
+  resources?: DisplayResource[]
+  content?: ContentSnapshot
   instanceId: string; groupId: string; entityRevision: number; name: string; design: StatusPanel; values: StatusValues
   current: StatusTurnView | null; turns: StatusTurnView[]; actions?: StatusActionRecord[]; replyActions?: DeclaredPanelAction[]
 }

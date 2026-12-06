@@ -86,6 +86,11 @@ export async function runStep(p: FrozenStep, work: Work, material: StepMaterial,
     }
     if ((s.outputs.some(f => f.to === 'user') && !material.user) || (s.outputs.some(f => f.to === 'history') && !material.history.length)) return skip('没有可替换的输入，未发起请求')
     a.material = [...material.base]
+    for (const { label, result } of p.sources ?? []) {
+      if ('issue' in result) throw new Error(`无法读取「${label}」：${result.issue}`)
+      if (result.kind === 'image' || result.kind === 'audio') throw new Error(`处理步骤不接受媒体材料「${label}」`)
+      a.material.push({ label, value: result.kind === 'list' ? [...result.value] : result.value })
+    }
     if (s.raw && work.detail.raw !== undefined) a.material.push({ label: '模型原答', value: work.detail.raw })
     if (s.draft) a.material.push({ label: '当前稿', value: draft })
     if (work.target === 'extend') a.instruction += '\n本次操作是续写。模型原答与当前稿只含新增段落，修订正文时只交付新增部分。'
@@ -173,6 +178,6 @@ export function summarize(detail: ProcessingDetail, hold: boolean): ProcessingSu
   }
   return { hold, usage, adoptedRaw: detail.adoptedRaw, count: detail.attempts.length,
     inputChanged: done.some(a => a.stage === 'before' && a.changes.some(c => c.before !== c.after)), checked: done.some(a => a.stage === 'after'), revised: detail.final !== undefined && detail.raw !== detail.final,
-    attachments: done.flatMap(a => a.routes.filter(f => f.to === 'display' && a.outputs![f.key]).map(f => ({ label: f.key, text: String(a.outputs![f.key]) }))),
+    attachments: done.flatMap(a => a.routes.filter(f => f.to === 'display' && a.outputs![f.key]).map(f => ({ instanceId: a.instanceId, label: f.key, text: String(a.outputs![f.key]) }))),
     ...(failed.length && !detail.adoptedRaw ? { issue: (failedDraft ?? failed[0]).note } : {}) }
 }

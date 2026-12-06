@@ -15,8 +15,11 @@ it('工具只接受本实体的素材，不能指定文件路径、服务或模�
   expect(draw).not.toHaveBeenCalled()
   const input = { scene: '街景', extras: [1], references: [portrait,ref] }, signal = new AbortController().signal
   expect(tool.approvalText!.fields(input)['提示词']).toBe(`常驻词\n\n${config.extras[1]}\n\n街景`)
-  await tool.approvalText!.execute('call', input, { '提示词': '全部改写', '负面提示词': '' }, signal)
-  expect(draw).toHaveBeenCalledWith({ ...p, model: 'entity-image' }, { prompt: '全部改写', negative: '', references: [portrait,ref], ratio: '3:2' }, id, 'call', signal)
+  const image = { label: '图片', content: { kind: 'image', value: crypto.randomUUID() } }
+  draw.mockResolvedValue(image)
+  const result = await tool.approvalText!.execute('call', input, { '提示词': '全部改写', '负面提示词': '' }, signal)
+  expect(result.resources).toEqual([image])
+  expect(draw).toHaveBeenCalledWith({ ...p, model: 'entity-image' }, { prompt: '全部改写', negative: '', references: [portrait,ref], ratio: '3:2' }, signal)
   expect(config.permanent).toBe('常驻词'); expect(selectedPreset(config,[p]).service).toBe('google'); expect(() => selectedPreset(config,[])).toThrow('有效的全局绘图预设')
   const [updatedTool] = mod.contributeTools!(config, { ...scope, imagePresets: [{ ...p, draftPrompt: '仅给拟写模型的规则' }] })
   expect(updatedTool.scopeIdentity).toBe(tool.scopeIdentity)

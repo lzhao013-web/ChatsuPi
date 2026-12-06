@@ -407,6 +407,22 @@ test('角色语音导入参考音频，手动检查台词，自动生成和播�
     await library().getByRole('button', { name: '配角音色', exact: true }).click()
     await expect(library().getByText('实体「配音角色」 · 路人', { exact: true })).toBeVisible()
     await expect(library().getByRole('button', { name: '删除音色', exact: true })).toBeDisabled()
+
+    const configured = await load(sessionId), styleId = randomUUID(), instanceId = randomUUID()
+    await command({ type: 'global.save', config: { ...configured.global, statusPanels: [{ id: randomUUID(), fields: [], styles: [{ id: styleId, name: '会话音频', css: 'audio { width: 100% }', layout: { kind: 'resources', valueType: 'audio', label: '录音' } }] }] } })
+    const member = configured.currentEntity!, descriptor = modules.find(m => m.moduleId === 'status-panel')!
+    await command({ type: 'entity.save', ...member, instances: [...member.instances, { instanceId, name: '播放器', moduleId: descriptor.moduleId, configVersion: descriptor.configVersion, enabled: true, config: { styleId } }], confirmedRemovedIds: [], confirmedSessionIds: [] })
+    await command({ type: 'module.include', sessionId, version: await version(), instanceId })
+    await page.reload(); await openSession(page, '配音会话')
+    const routed = page.frameLocator('iframe[title="会话音频"]').getByLabel('播放角色语音')
+    await expect(routed).toHaveCount(1)
+    await routed.evaluate((el: HTMLAudioElement) => el.load())
+    await expect.poll(() => routed.evaluate((el: HTMLAudioElement) => el.duration)).toBeGreaterThan(0)
+    await expect(restored.locator('audio')).toHaveCount(0)
+    await restored.getByRole('button', { name: '删除语音', exact: true }).click()
+    await page.getByRole('alertdialog').getByRole('button', { name: '删除语音', exact: true }).click()
+    await expect(routed).toHaveCount(0)
+    expect(spoken).toHaveLength(14)
   } finally {
     await app.close()
     server.closeAllConnections()

@@ -9,7 +9,8 @@ import { assistant } from '../../test-fixtures/pi'
 function fixture(execute: AgentTool['execute'], timeout?: number) {
   const saved = new Map<string, ToolCallRecord>(), steps: RunStep[] = []
   // 存储为 I/O 边界，执行、计时和状态转换使用真实 RunTools。
-  const store = { saveCall: (call: ToolCallRecord) => saved.set(call.callId, structuredClone(call)), saveStep: (step: RunStep) => steps.push(structuredClone(step)) } as unknown as ToolStore
+  const publish = vi.fn()
+  const store = { publish, saveCall: (call: ToolCallRecord) => saved.set(call.callId, structuredClone(call)), saveStep: (step: RunStep) => steps.push(structuredClone(step)) } as unknown as ToolStore
   const resolved: ResolvedTool = { toolId: 'test', scope: async () => 'scope',
     tool: { name: 'test', label: 'test', description: 'test', parameters: { type: 'object', properties: {} }, execute },
     info: { enabled: true, issue: null, key: 'key', instanceId: 'instance', moduleId: 'module', moduleVersion: '1', configVersion: 1, toolId: 'test', name: 'test', label: 'test', description: 'test', parameters: {} } }
@@ -23,9 +24,21 @@ function fixture(execute: AgentTool['execute'], timeout?: number) {
     await tools.event({ type: 'tool_execution_end', toolCallId: id, toolName: 'test', result, isError: result.isError === true })
     return result
   }
-  return { tools, saved, steps, executeCall }
+  return { tools, saved, steps, executeCall, publish }
 }
 const success = { content: [{ type: 'text' as const, text: '完成' }], details: undefined }
+
+it('只有成功工具结果发布资源，模型和工具历史都不含本机展示材料', async () => {
+  const resources = [{ label: '读数', content: { kind: 'number', value: 42 } }]
+  for (const isError of [false, true]) {
+    const { executeCall, publish, saved } = fixture(async () => ({ ...success, isError, resources }))
+    const result = await executeCall('one', new AbortController().signal)
+    expect(result).toEqual({ ...success, isError })
+    expect(saved.get('one')?.result).not.toContain('读数')
+    if (isError) expect(publish).not.toHaveBeenCalled()
+    else expect(publish).toHaveBeenCalledWith('run', 'instance', resources)
+  }
+})
 
 describe('从地址取图的确认与进度', () => {
   function imageFixture(fetchImage: (url: string, signal?: AbortSignal, onProgress?: (loaded: number, total: number | null) => void) => Promise<string>) {

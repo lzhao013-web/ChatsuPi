@@ -7,7 +7,7 @@ import type { ToolCallRecord } from '../contracts/tools'
 import { referenceEntryId } from '../context/references'
 import type { ModuleRegistry } from '../modules/registry'
 import type { ChatStore } from '../storage/chat-store'
-import { IllustrationStore } from '../storage/illustrations'
+import { ReplyResourceStore } from '../storage/reply-resources'
 import { MemoryStore } from '../storage/memory-store'
 import { StatusStore } from '../storage/status-store'
 import { ToolStore } from '../storage/tool-store'
@@ -153,13 +153,7 @@ export function forkSession(store: ChatStore, registry: ModuleRegistry, global: 
     const retired = store.scenes.retiredRules(source.id, view.entityId)
     if (retired) store.scenes.retire(id, view.entityId, retired)
   }
-  const illustrations = new IllustrationStore(store.db)
-  for (const image of illustrations.list(source.id)) {
-    const message = kept.get(image.messageId)
-    if (message && message.runId === image.runId && image.greetingIndex === (message.author === 'initial' ? message.greetingIndex ?? 0 : 0)) {
-      illustrations.save(id, { ...image, id: randomUUID(), runId: null })
-    }
-  }
+  new ReplyResourceStore(store.db).fork(source.id, id, kept)
   const memoryNotice = copySessionMemory(store, source, id, runs, entities)
   return { id, notes: [...notes].join(''), memoryNotice }
 }

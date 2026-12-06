@@ -1,3 +1,4 @@
+import type { ContentDraft } from '@chatsupi/core/entity-content'
 import { processingStepSchema } from '@chatsupi/core/processing'
 import { moduleFieldValues } from '@chatsupi/core/character'
 import { CharacterSource, type StoreCharacter } from './CharacterSource'
@@ -98,7 +99,7 @@ export function ModuleAssembly<T extends ModuleEntryItem>({
   selectedId,
   select,
   openCatalog,
-  mode = 'preset', books, manageBooks, manageVoices, manageStatusPanels, installedIds, global, storeCharacter,
+  contentOwner, mode = 'preset', books, manageBooks, manageVoices, manageStatusPanels, installedIds, global, storeCharacter,
 }: {
   items: T[]
   identity: (item: T) => string
@@ -110,6 +111,7 @@ export function ModuleAssembly<T extends ModuleEntryItem>({
   selectedId: string | null
   select: (id: string | null) => void
   openCatalog: (trigger: HTMLButtonElement) => void
+  contentOwner?: Omit<ContentDraft, 'instances'>
   installedIds?: string[]; mode?: 'preset' | 'entity'; books?: WorldBook[]; manageBooks?: () => void; manageVoices?: () => void; manageStatusPanels?: () => void
 }) {
   const [ordering, setOrdering] = useState(false)
@@ -163,7 +165,7 @@ export function ModuleAssembly<T extends ModuleEntryItem>({
     const step = field && processingStepSchema.safeParse(item.config[field.key])
     return { id, name: item.name, material: !!(compatible?.hasContextEntries || compatible?.resourceBinding), stage: field?.stage, outputs: step?.success ? step.data.outputs : undefined }
   })
-  const fields = selected?.compatible && selected.values && <ModuleForm global={global} currentId={selected.id} peers={peers} installed={installedIds?.includes(selected.id)} descriptor={selected.compatible}
+  const fields = selected?.compatible && selected.values && <ModuleForm contentDraft={{ name: '', ...contentOwner, instances: rows.map(({ item, id }) => ({ moduleId: item.moduleId, name: item.name, enabled: item.enabled, configVersion: item.configVersion, config: item.config, instanceId: id })) }} global={global} currentId={selected.id} peers={peers} installed={installedIds?.includes(selected.id)} descriptor={selected.compatible}
     config={selected.values} change={(config) => update(selected.id, { config })} bindings={bindings} readOnly={selected.values !== selected.item.config}
     fieldPreviews={selected.previews} mode={mode} books={books} manageBooks={manageBooks} manageVoices={manageVoices} manageStatusPanels={manageStatusPanels} />
 

@@ -1,0 +1,57 @@
+import type { ModuleEntry, ModuleInstance, SessionContext, VariableName } from '../contracts/chat'
+import { contentRefKey, type ContentDraft, type ContentItem, type ContentKind, type ContentRef, type ContentResult, type ContentValue, type EntityContentReader, type ReplyResource } from '../contracts/entity-content'
+
+/** 贡献正文与名称引用由宿主应用会话覆盖。普通值来自模块显式声明的只读输出。 */
+export type PublishedContent = { key: string; label: string } & (ContentValue | { kind: ContentKind; issue: string } | { kind: 'text'; contribution: string } | { kind: 'text'; variable: VariableName })
+export interface ContentProvider {
+  items: PublishedContent[]
+  context: (key: string) => { text: string; sourceDisabled?: true } | undefined
+  variable: (name: VariableName) => string | undefined
+}
+
+export function entityContentReader(entity: ContentDraft, context: SessionContext | undefined, provider: (instance: ModuleInstance) => ContentProvider | undefined, replies: readonly ReplyResource[] = []): EntityContentReader {
+  type Entry = ContentItem & { get: () => ContentResult }
+  let index: Map<string, Entry> | undefined
+  function entries() {
+    if (index) return index
+    const result = new Map<string, Entry>()
+    const add = (ref: ContentRef, kind: ContentItem['kind'], label: string, get: Entry['get']) => {
+      const id = contentRefKey(ref)
+      if (result.has(id)) throw new Error(`重复的公开内容标识：${label} / ${ref.key}`)
+      result.set(id, { ref, kind, label, get })
+    }
+    add({ source: 'entity', key: 'name' }, 'text', '实体名称', () => ({ kind: 'text', value: entity.name }))
+    for (const [key, label] of [['avatar', '实体头像'], ['portrait', '实体立绘'], ['background', '实体氛围背景']] as const) {
+      const id = entity.appearance?.[key]
+      add({ source: 'entity', key }, 'image', label, () => id ? { kind: 'image', value: id } : { issue: `尚未设置${label}` })
+    }
+    for (const [id, name] of new Map(entity.imageLibrary?.map(item => [item.id, item.name]))) add({ source: { $image: id }, key: 'image' }, 'image', `实体素材 · ${name}`, () => ({ kind: 'image', value: id }))
+    for (const instance of entity.instances) {
+      const source = provider(instance)
+      if (!source) continue
+      const { instanceId } = instance
+      for (const item of source.items) add({ source: { $instance: instanceId }, key: item.key }, item.kind, `${instance.name} · ${item.label}`, () => {
+        if (context && !context.includedInstances.includes(instanceId)) return { issue: '来源模块未纳入此会话' }
+        if (!(context?.instanceStates[instanceId] ?? instance.enabled)) return { issue: '来源模块已停用' }
+        if ('issue' in item) return { issue: item.issue }
+        if ('contribution' in item) {
+          const entry = context?.entries.find((e): e is ModuleEntry => e.source.kind === 'module' && e.source.instanceId === instanceId && e.source.contributionId === item.contribution)
+          const body = source.context(item.contribution)
+          if (!body || body.sourceDisabled || (context && !entry?.enabled)) return { issue: '来源正文未参与此会话或不可用' }
+          return { kind: 'text', value: entry?.override ?? body.text }
+        }
+        if ('variable' in item) {
+          const original = source.variable(item.variable)
+          return original === undefined ? { issue: '来源未提供此名称' } : { kind: 'text', value: context?.variableOverrides[instanceId]?.[item.variable] ?? original }
+        }
+        return { kind: item.kind, value: item.value } as ContentValue
+      })
+    }
+    return index = result
+  }
+  return {
+    replies: kind => structuredClone(replies.filter(item => !kind || item.content.kind === kind)),
+    list: kind => Array.from(entries().values()).filter(item => !kind || item.kind === kind).map(({ ref, kind, label }) => ({ ref: structuredClone(ref), kind, label })),
+    read: ref => structuredClone(entries().get(contentRefKey(ref))?.get() ?? { issue: '来源已移除或不再提供此项内容' }),
+  }
+}

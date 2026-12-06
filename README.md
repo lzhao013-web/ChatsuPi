@@ -66,7 +66,7 @@ bun run package         # 打包当前平台桌面应用
 
 ### 功能与开发指南
 
-- [状态面板](doc/guides/status-panel.md)：用 AI 设计和预览布局，按回复版本维护会话状态。
+- [状态面板](doc/guides/status-panel.md)：设计和预览布局，按类型接管图片、音频或状态值，也可以固定引用一项实体资料。
 - [记忆本](doc/guides/memory.md)：手动或通过模型工具保存会话进度与跨会话约定，控制常驻注入和按需读取。
 - [世界书](doc/guides/world-books.md)：导入 SillyTavern 世界书、为实体绑定多本书、按会话切换与查看命中。
 

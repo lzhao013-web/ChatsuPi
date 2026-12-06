@@ -3,7 +3,7 @@ import type { AgentEvent, AgentLoopConfig, AgentTool } from '@earendil-works/pi-
 import type { Entity, Session } from '../contracts/chat'
 import type { DeclaredPanelAction } from '../contracts/status-panel'
 import { toolPreferenceKey, type ToolApprovalMemory, type ToolCallRecord, type ToolGroup, type ToolInfo, type OutputCarrierResponse } from '../contracts/tools'
-import { ToolError, type ModuleRegistry, type PreparedToolChange, type ResolvedTool } from '../modules/registry'
+import { ToolError, type ModuleToolResult, type ModuleRegistry, type PreparedToolChange, type ResolvedTool } from '../modules/registry'
 import { ToolStore } from '../storage/tool-store'
 import { assistantDisplay } from '../pi/messages'
 
@@ -107,6 +107,7 @@ export class RunTools {
     args = businessArguments(args)
     let info: ToolInfo
     let selectedHere = false
+    let automatic = false
     let change: PreparedToolChange | undefined
     try {
       const targets = item.resolveTargets?.(args)
@@ -129,6 +130,11 @@ export class RunTools {
       if (target) {
         info = { ...info, key: createHash('sha256').update(JSON.stringify([info.key, target.id])).digest('hex') }
         if (!('prepareChange' in item.tool)) this.resolvedArgs.set(call.callId, args)
+      }
+      if ('execute' in item.tool) {
+        const policy = item.tool.approvalPolicy?.(args, target?.label)
+        if (policy === 'automatic') automatic = true
+        else if (policy) info = { ...info, sessionGrant: policy.sessionGrant }
       }
       call.tool = info
       const impact = await item.scope(args)
@@ -179,7 +185,7 @@ export class RunTools {
     }
     signal?.throwIfAborted()
     call.args = raw
-    if ('declareReplyActions' in item.tool) return undefined
+    if (automatic || 'declareReplyActions' in item.tool) return undefined
     if (item.approvalText) call.proposedText = item.approvalText.fields(args)
     const granted = !selectedHere && (info.runGrant ? this.runGrants.has(info.key) : !change && this.store.grants(this.sessionId).some((grant) => grant.key === info.key &&
       (grant.scope === call.scope || grant.scope === info.sessionGrant?.scope)))
@@ -205,7 +211,7 @@ export class RunTools {
       const combined = timeoutController ? signal ? AbortSignal.any([signal, timeoutController.signal]) : timeoutController.signal : signal
       try {
         args = this.resolvedArgs.get(id) ?? businessArguments(args)
-        let result: Awaited<ReturnType<AgentTool['execute']>>
+        let result: ModuleToolResult
         if ('prepareChange' in tool) {
           const apply = this.approvedChanges.get(id)
           if (!apply) throw new ToolError('没有已批准的修改，请重新提交')
@@ -219,7 +225,9 @@ export class RunTools {
           result = call.approvedText && approvalText ? await approvalText.execute(id, args, call.approvedText, combined!) : await tool.execute(id, args, combined, update)
         }
         combined?.throwIfAborted()
-        return result
+        const { resources, ...modelResult } = result
+        if (resources?.length && !result.isError) this.store.publish(this.runId, info.instanceId, resources)
+        return modelResult
       } catch (error) {
         if (combined?.aborted) call.status = 'unknown'
         const interrupted = timeoutController?.signal.aborted && !signal?.aborted

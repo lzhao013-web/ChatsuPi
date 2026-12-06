@@ -1,3 +1,5 @@
+import { PanelContentBindings } from './PanelContentBindings'
+import type { ContentDraft } from '@chatsupi/core/entity-content'
 import { ProcessorEditor, type ProcessorPeer } from './ProcessorEditor'
 import { processingStepSchema, type ProcessingStep } from '@chatsupi/core/processing'
 import { useId, type ChangeEvent, type ReactNode } from 'react'
@@ -17,7 +19,7 @@ import { MessageListField } from './MessageListField'
 import { RegexRulesField } from './RegexRulesField'
 import { VoicePicker } from './VoicePicker'
 import { SpeechCastField } from './SpeechCastField'
-import { statusPanelBindingSchema, statusStyle, validStatusValue } from '@chatsupi/core/status-panel'
+import { statusPanelBindingSchema, statusStyle, resourceKinds, statusContentSlots, statusValues, validStatusValue } from '@chatsupi/core/status-panel'
 import { StatusValueControl, statusControlValue } from './StatusPanel'
 import type { SpeechSpeaker } from '@chatsupi/core/speech'
 
@@ -35,9 +37,9 @@ export function ModuleItemForm({ item, change, children }: {
   </>
 }
 
-export function ModuleForm({ peers = [], currentId, descriptor, config, change, bindings, readOnly = false, fieldPreviews, books = [], manageBooks, manageVoices, manageStatusPanels, mode = 'preset', installed, global }: {
+export function ModuleForm({ contentDraft, peers = [], currentId, descriptor, config, change, bindings, readOnly = false, fieldPreviews, books = [], manageBooks, manageVoices, manageStatusPanels, mode = 'preset', installed, global }: {
   descriptor: ModuleDescriptor; config: Record<string, unknown>; change: (config: Record<string, unknown>) => void; bindings: VariableBinding[]; readOnly?: boolean
-  peers?: ProcessorPeer[]; currentId?: string; global: GlobalConfiguration; installed?: boolean; fieldPreviews?: ReadonlyMap<string, ModuleFieldPreview>; books?: WorldBook[]; manageBooks?: () => void; manageVoices?: () => void; manageStatusPanels?: () => void; mode?: 'preset' | 'entity'
+  contentDraft?: ContentDraft; peers?: ProcessorPeer[]; currentId?: string; global: GlobalConfiguration; installed?: boolean; fieldPreviews?: ReadonlyMap<string, ModuleFieldPreview>; books?: WorldBook[]; manageBooks?: () => void; manageVoices?: () => void; manageStatusPanels?: () => void; mode?: 'preset' | 'entity'
 }) {
   const fieldPrefix = useId()
   const initialMessageHint = mode === 'entity' ? '新建会话时需要选择带名称的用户人设。' : '创建时需要选择带名称的用户人设。'
@@ -58,19 +60,21 @@ export function ModuleForm({ peers = [], currentId, descriptor, config, change, 
         <p>无法读取这一步的配置。可以恢复模块默认步骤后重新填写。</p><details><summary>查看原配置</summary><pre>{JSON.stringify(value, null, 2)}</pre></details>
         <button type="button" className="text-button" onClick={() => change({ ...config, [field.key]: structuredClone(descriptor.defaultConfig[field.key]) })}>恢复默认步骤</button>
       </div>
-      return <ProcessorEditor key={field.key} {...{ peers, currentId, global }} step={value as ProcessingStep} stage={field.stage} change={step => change({ ...config, [field.key]: step })} />
+      return <ProcessorEditor key={field.key} {...{ peers, currentId, global, contentDraft }} step={value as ProcessingStep} stage={field.stage} change={step => change({ ...config, [field.key]: step })} />
     }
     if (field.kind === 'status-style') {
       const library = global.statusPanels ?? []
       const id = typeof value === 'string' ? value : ''
       const panel = statusStyle(library, id)
       const missing = id !== '' && !panel
-      const initialValues = statusPanelBindingSchema.safeParse(config).data?.initialValues ?? {}
+      const binding = statusPanelBindingSchema.safeParse(config).data
+      const initialValues = binding?.initialValues ?? {}
+      const design = panel && { ...panel.style, fields: panel.group.fields, actions: panel.group.actions }
       return <div key={field.key} className="mt-3">
         <label>{field.label}<select className="settings-choice" value={id} onChange={(event) => {
           const nextId = event.target.value
           const group = statusStyle(library, nextId)?.group.id
-          change({ styleId: nextId || null, ...(group && group === panel?.group.id && config.initialValues ? { initialValues: config.initialValues } : {}) })
+          change({ ...(group && group === panel?.group.id ? config : {}), styleId: nextId || null })
         }}>
           <option value="">不使用状态面板</option>
           {missing && <option value={id} disabled>所选样式不存在</option>}
@@ -80,7 +84,8 @@ export function ModuleForm({ peers = [], currentId, descriptor, config, change, 
         </select></label>
         <p className="hint mt-2">同组样式共用会话状态，换到其他组使用独立状态。已纳入模块的会话沿用实体选择。</p>
         {manageStatusPanels && <button type="button" className="text-button mt-2" onClick={manageStatusPanels}>打开状态面板库</button>}
-        {panel && <details className="settings-disclosure mt-2">
+        {contentDraft && design && (statusContentSlots(design.layout).length > 0 || resourceKinds(design.layout).length > 0) && <PanelContentBindings draft={contentDraft} design={design} values={statusValues(design.fields, undefined, initialValues)} bindings={binding?.contentBindings ?? {}} change={contentBindings => change({ ...config, contentBindings })} />}
+        {!!panel?.group.fields.length && <details className="settings-disclosure mt-2">
           <summary>实体初始属性</summary>
           <p className="hint">覆盖状态面板的初始值。已结算或手动调整的会话值不变。</p>
           {panel.group.fields.map((field) => {
@@ -90,7 +95,7 @@ export function ModuleForm({ peers = [], currentId, descriptor, config, change, 
                 change({ ...config, initialValues: { ...initialValues, [field.id]: statusControlValue(field, next) } })} />
               {value !== undefined && <button type="button" className="text-button" aria-label={`「${field.label}」恢复跟随面板`} onClick={() => {
                 const next = { ...initialValues }; delete next[field.id]
-                change({ styleId: id, ...(Object.keys(next).length ? { initialValues: next } : {}) })
+                change({ ...config, initialValues: next })
               }}>恢复跟随面板</button>}
               {value !== undefined && !validStatusValue(field, value) && <p className="hint" role="alert">数值范围、文字长度或选项不符合字段定义。</p>}
             </div>

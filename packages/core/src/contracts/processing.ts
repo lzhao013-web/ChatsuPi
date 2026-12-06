@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { contentRefSchema, type ContentResult } from './entity-content'
 
 export type ProcessingStage = 'before' | 'after'
 const ref = z.strictObject({ $instance: z.uuid() })
@@ -8,6 +9,7 @@ export const outputSchema = z.strictObject({ key, type: z.enum(['text', 'boolean
 export const processingStepSchema = z.strictObject({
   instruction: z.string().trim().min(1, '请填写处理指令'), model: z.uuid().nullable(), privateText: z.string(),
   triggers: z.array(z.enum(['send', 'generate', 'regenerate', 'continue', 'retry'])).min(1), condition: fieldRefSchema.nullable(),
+  contentInputs: z.array(contentRefSchema).optional(),
   user: z.boolean(), history: z.number().int().nonnegative(), modules: z.array(ref), raw: z.boolean(), draft: z.boolean(), fields: z.array(fieldRefSchema),
   outputs: z.array(outputSchema).min(1),
 }).superRefine(({ outputs }, ctx) => {
@@ -30,7 +32,7 @@ export function configSchemaFor(stage: ProcessingStage) {
   })
 }
 export type FieldValue = string | boolean | number | string[]
-export interface ProcessingDefinition { stage: ProcessingStage; step: ProcessingStep }
+export interface ProcessingDefinition { sources?: { label: string; result: ContentResult }[]; stage: ProcessingStage; step: ProcessingStep }
 export interface PlannedStep extends ProcessingDefinition { id: string; name: string; profileId: string; modelName: string; connectionName: string }
 export interface Material { label: string; value: FieldValue; entryId?: string }
 export interface ProcessingAttempt {
@@ -39,6 +41,6 @@ export interface ProcessingAttempt {
   routes: Output[]; changes: { label: string; before: string; after: string }[]; milliseconds?: number; tokens?: { input: number; output: number; cacheRead: number }; request?: number
 }
 export interface ProcessingDetail { main?: { profile: string; connection: string }; requests?: import('./chat').RequestSnapshot[]; attempts: ProcessingAttempt[]; raw?: string; final?: string; mainRequests: number[]; adoptedRaw?: boolean }
-export interface ProcessingSummary { usage: { input: number; output: number; hits: number; reported: number; missing: number }; adoptedRaw?: boolean; inputChanged: boolean; revised: boolean; checked: boolean; hold: boolean; recovery?: 'draft' | 'extra'; issue?: string; attachments: { label: string; text: string }[]; count: number }
+export interface ProcessingSummary { usage: { input: number; output: number; hits: number; reported: number; missing: number }; adoptedRaw?: boolean; inputChanged: boolean; revised: boolean; checked: boolean; hold: boolean; recovery?: 'draft' | 'extra'; issue?: string; attachments: { instanceId?: string; label: string; text: string }[]; count: number }
 export const processingTrialSchema = z.strictObject({ stage: z.enum(['before', 'after']), step: processingStepSchema, modelId: z.uuid(), sample: z.string() })
 export type ProcessingTrial = z.infer<typeof processingTrialSchema>

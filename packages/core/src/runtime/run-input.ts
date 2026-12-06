@@ -1,3 +1,5 @@
+import { replyPublications } from './reply-publications'
+import { resourceScope } from './resource-presentation'
 import { randomUUID } from 'node:crypto'
 import type { ChatMessage, Entity, MessageEntry, RunIntent, Session } from '../contracts/chat'
 import { resolveSessionSettings } from '../contracts/configuration'
@@ -7,10 +9,9 @@ import type { ChatStore } from '../storage/chat-store'
 import { MemoryStore } from '../storage/memory-store'
 import { StatusStore } from '../storage/status-store'
 import { ToolStore } from '../storage/tool-store'
-import { sessionMemory } from './memory'
+import { sessionModules } from './session-modules'
 import { operationMemoryPlan } from './memory-sync'
 import { resolveOperation } from './operations'
-import { sessionStatus } from './status-panel'
 import { resolveTools } from './tools'
 
 export function appendMessage(session: Session, text: string, role: 'user' | 'assistant', author: Exclude<ChatMessage['author'], 'initial'>, runId: string | null, status: ChatMessage['status'] = 'complete', id: string = randomUUID()): ChatMessage {
@@ -29,8 +30,7 @@ export function prepareRunInput(store: ChatStore, base: ModuleRegistry, entity: 
   const tools = new ToolStore(store.db), memory = new MemoryStore(store.db)
   const calls = operation.result.kind === 'replace' || intent.type === 'retry' ? tools.calls(session.id) : []
   const memoryPlan = operationMemoryPlan(memory, calls, entity, session, scoped, operation, latest)
-  const panel = sessionStatus(new StatusStore(store.db), scoped, entity, session, operation.result)
-  const { registry, shared, books } = sessionMemory(memory, scoped.withRuntimeContext({ ...panel?.scope }), entity, session, memoryPlan.nextEntries)
+  const { panel, registry, shared, books } = sessionModules(memory, new StatusStore(store.db), scoped, entity, session, { replies: replyPublications(store, session.id).filter(resourceScope(entity, session.context, session.messages)), target: operation.result, memoryEntries: memoryPlan.nextEntries })
   const user = intent.type === 'send' ? appendMessage(session, intent.text, 'user', 'user', runId) : null
   const groups = tools.contextGroups(session.id,session.scene && entity.id), allowTools = !('allowTools' in intent) || intent.allowTools !== false
   return { latest, operation, global, resolved, memoryPlan, panel, registry, books, user, groups, allowTools,

@@ -116,6 +116,7 @@ export function guideSettings(store: ChatStore, registry: ModuleRegistry, sessio
         } else if (replacementModelId) throw new ToolError('没有需要更换模型的会话。')
         if (['models','connections','defaultModelProfileId','speechService','imagePresets'].some(k => changed.has(k))) lines.push('模型、服务或代理设置会改变后续请求的目的地、发送的数据或费用。请核对连接、模型与地址。')
         if (changed.has('webProxyUrl')) lines.push('此修改影响所有实体后续运行中的网页搜索和读取。请核对代理地址。')
+        if (edits.some(({ path }) => path.length === 5 && path[0] === 'statusPanels' && path[2] === 'styles' && path[4] === 'css')) lines.push('样式表的修改会影响使用这款样式的所有面板。')
         command = c
       } else if (scope === 'entity') {
         const { pinned, ...entity } = next

@@ -97,6 +97,7 @@
         { "kind": "value", "field": "place", "className": "block" },
         { "kind": "value", "field": "objective", "className": "block" }
       ] },
+      { "kind": "actions", "source": "reply", "className": "terminal-choices" },
       { "kind": "divider", "mark": "ticks" },
       { "kind": "grid", "columns": 2, "narrow": "keep", "children": [
         { "kind": "meter", "field": "vigor", "className": "block", "style": { "fill": "#ad5835" } },

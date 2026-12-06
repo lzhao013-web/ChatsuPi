@@ -34,7 +34,10 @@
         { "kind": "badge", "field": "position" },
         { "kind": "text", "text": "疲惫", "when": { "field": "energy", "op": "lt", "value": 3 }, "style": { "color": "accent", "weight": "bold" } }
       ] },
-      { "kind": "meter", "field": "energy" },
+      { "kind": "grid", "columns": 4, "children": [
+        { "kind": "meter", "field": "energy", "span": 3 },
+        { "kind": "actions", "source": "fixed", "ids": ["rest"], "when": { "field": "position", "op": "eq", "value": "驿站" } }
+      ] },
       { "kind": "value", "field": "supplies", "suffix": "份" }
     ]
   }

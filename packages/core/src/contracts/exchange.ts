@@ -31,6 +31,7 @@ export function unpackEntityImages({ appearance, imageLibrary, images }: EntityF
   const ids = new Map(Object.keys(images).map(id => [id, crypto.randomUUID()]))
   const remap = (id: string | null) => id === null ? null : ids.get(id)!
   return {
+    ids,
     settings: {
       ...(appearance && { appearance: { ...appearance, avatar: remap(appearance.avatar),
         ...(appearance.portrait && { portrait: remap(appearance.portrait) }), ...(appearance.background && { background: remap(appearance.background) }),

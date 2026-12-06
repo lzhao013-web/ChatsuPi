@@ -26,6 +26,10 @@ export const worldBooks: ModuleDefinition<z.infer<typeof configSchema>> = {
     { key: 'bookIds', label: '默认世界书', kind: 'world-book-picker' },
     { key: 'scanDepth', label: '默认扫描消息条数', kind: 'number', min: 0 },
   ] },
+  publishContent: (config, scope) => {
+    const names = new Map(scope.worldBooks?.map(book => [book.id, book.name]))
+    return [{ key: 'books', label: '所选世界书', kind: 'list', ...(config.bookIds.every(id => names.has(id)) ? { value: config.bookIds.map(id => names.get(id)!) } : { issue: '所选世界书不存在' }) }]
+  },
   contributeContext: (config, scope) => config.bookIds.flatMap((id) => {
     const book = scope.worldBooks?.find((item) => item.id === id)
     if (!scope.worldBooks) return []

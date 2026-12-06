@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useId, useState, type CSSProperties, type ReactNode } from 'react'
-import { matchesStatus, statusNumberMax, type StatusField, type StatusNode, type StatusPanel, type StatusStyle, type StatusValue, type StatusValues } from '@chatsupi/core/status-panel'
+import type { DisplayResource, ContentSnapshot } from '@chatsupi/core/entity-content'
+import { ResourceValue } from './ResourceValue'
+import { matchesStatus, statusActionSlots, statusNumberMax, type StatusAction, type StatusActionSource, type StatusField,
+  type StatusNode, type StatusPanel, type StatusStyle, type StatusValue, type StatusValues } from '@chatsupi/core/status-panel'
 import { StatusStyleFrame, type StatusChrome } from './StatusStyleFrame'
 import './status-panel.css'
 
@@ -41,25 +44,50 @@ function StatusFold({ label, open, children }: { label: string; open: boolean; c
   </>
 }
 
-export function StatusPanelContent({ design, values, name, historical = false, controls }: {
+export interface StatusPanelButtons {
+  actions: StatusAction[]
+  render: (actions: StatusAction[], placed: boolean) => ReactNode
+}
+
+
+export function StatusPanelContent({ design, values, name, historical = false, controls, sources, resources }: {
+  resources?: readonly DisplayResource[]
+  sources?: ContentSnapshot
   design: StatusPanel; values: StatusValues; name: string; historical?: boolean
-  controls?: { actions?: ReactNode; replyActions?: ReactNode; notice?: ReactNode; details?: ReactNode }
+  controls?: Partial<Record<StatusActionSource, StatusPanelButtons>> & { notice?: ReactNode; details?: ReactNode }
 }) {
   const [chrome, setChrome] = useState<StatusChrome | null>(null)
   const receiveChrome = useCallback((colors: StatusChrome | null) => setChrome(current =>
     current?.background === colors?.background && current?.ink === colors?.ink && current?.border === colors?.border ? current : colors), [])
-  const joined = !!controls && (!!design.actions?.length || !!controls.replyActions)
+  const joined = !historical && !!controls && !!(design.actions?.length || controls.reply?.actions.length)
   const colors = joined && design.css && chrome
   const fieldMap = new Map(design.fields.map((field) => [field.id, field]))
+  const slots = statusActionSlots(design.layout)
+  const assigned = { fixed: new Set<string>(), reply: new Set<string>() }
+  const hasRemainingSlot = new Set<StatusActionSource>()
+  // 布局条件只决定可见性。已分配的按钮不会在节点隐藏时跳到默认位置。
+  for (const { source, ids } of slots) {
+    if (ids) ids.forEach(id => assigned[source].add(id))
+    else hasRemainingSlot.add(source)
+  }
+  const renderButtons = (source: StatusActionSource, placed: boolean, ids?: string[]) => {
+    const group = controls?.[source]
+    if (!group || historical || (!placed && hasRemainingSlot.has(source))) return null
+    const actions = ids ? ids.flatMap(id => group.actions.filter(action => action.id === id))
+      : group.actions.filter(action => !assigned[source].has(action.id))
+    return actions.length ? group.render(actions, placed) : null
+  }
+  const fixed = renderButtons('fixed', false), reply = renderButtons('reply', false)
   const render = (node: StatusNode, key: number) => {
     if (node.when && !matchesStatus(values, node.when)) return null
     const styles = Object.assign({}, node.style, ...node.variants?.filter(({ when }) => matchesStatus(values, when)).map(({ style }) => style) ?? [])
     const props = {
-      style: elementStyle(styles, node), 'data-kind': node.kind,
+      style: elementStyle(styles, node), 'data-kind': node.kind, 'data-layout-root': node === design.layout ? '' : undefined,
       className: `status-layout-${node.kind}${design.css && node.className ? ` ${node.className}` : ''}`,
     }
     if ('children' in node) {
       const children = node.children.map(render)
+      if (node.kind === 'group') return <div key={key} {...props} role={node.label ? 'group' : undefined} aria-label={node.label}>{children}</div>
       if (node.kind === 'details') {
         const open = node.openWhen ? matchesStatus(values, node.openWhen) : node.open ?? false
         return <div key={key} {...props}><StatusFold label={node.label!} open={open}>{children}</StatusFold></div>
@@ -88,6 +116,22 @@ export function StatusPanelContent({ design, values, name, historical = false, c
         {title && <span className="status-value-label">{title}</span>}<span>{formatted || '—'}{node.suffix}</span>
       </div>
     }
+    if (node.kind === 'resources') {
+      const items = resources?.filter(r => r.content.kind === node.valueType) ?? []
+      return <section key={key} {...props} data-resource-type={node.valueType} aria-label={node.label}><strong>{node.label}</strong>
+        {items.length ? items.map(item => <figure key={item.id}><figcaption>{item.label}</figcaption><ResourceValue label={item.label} result={item.content} playback={'versionKey' in item} /></figure>) : <small className="hint">暂无此类资源</small>}
+      </section>
+    }
+    if (node.kind === 'content') {
+      const result = sources?.[node.slot]
+      if (historical && (!result || (!('issue' in result) && result.kind !== node.valueType))) return null
+      return <div key={key} {...props} data-slot={node.slot}><span className="status-value-label">{node.label}</span>
+        <ResourceValue result={result ?? { issue: '在实体装配时选择内容来源' }} label={node.label} /></div>
+    }
+    if (node.kind === 'actions') {
+      const buttons = renderButtons(node.source, true, node.ids)
+      return buttons && <div key={key} {...props} data-kind={node.source === 'fixed' ? 'actions' : 'reply-actions'} data-action-slot={node.source}>{buttons}</div>
+    }
     if (node.kind === 'text') return <div key={key} {...props}>{node.text}</div>
     if (node.kind === 'divider') return <div key={key} {...props} data-mark={node.mark ?? 'line'} aria-hidden="true" />
     return null
@@ -95,13 +139,13 @@ export function StatusPanelContent({ design, values, name, historical = false, c
   const content = <section className="status-panel-content" aria-label={name} data-testid="status-panel" data-joined={joined || undefined}>{render(design.layout, 0)}</section>
   const surface = controls ? <div className="status-current-content" data-kind="status-panel" data-interactive={joined || undefined}
     style={colors ? { '--status-chrome-bg': colors.background, '--status-chrome-ink': colors.ink, '--status-chrome-line': colors.border } as CSSProperties : undefined}>
-    {controls.actions && <div className="status-operation-strip" data-kind="actions">{controls.actions}</div>}
-    {controls.replyActions && <div className="status-reply-actions" data-kind="reply-actions">{controls.replyActions}</div>}
+    {fixed && <div className="status-operation-strip" data-kind="actions">{fixed}</div>}
+    {reply && <div className="status-reply-actions" data-kind="reply-actions">{reply}</div>}
     {controls.notice}
     {content}
     {controls.details && <div className="status-current-controls" data-kind="controls">{controls.details}</div>}
   </div> : content
-  return design.css ? <StatusStyleFrame title={name} css={design.css} onChrome={joined ? receiveChrome : undefined}>{surface}</StatusStyleFrame> : surface
+  return design.css ? <StatusStyleFrame title={name} css={design.css} sources={sources} resources={resources} onChrome={joined ? receiveChrome : undefined}>{surface}</StatusStyleFrame> : surface
 }
 
 export function StatusValueControl({ field, value, change, preview = false }: { field: StatusField; value: StatusValue; change: (next: StatusValue) => void; preview?: boolean }) {

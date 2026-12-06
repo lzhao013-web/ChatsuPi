@@ -5,6 +5,7 @@ import { migrateExecutions } from './migrate-executions'
 import { migrateEntityPinning } from './migrate-entity-pinning'
 
 import { guideTable } from './chat-store'
+import { migrateReplyResources } from './reply-resources'
 import { illustrationTables } from './illustrations'
 import { speechTables } from './speech'
 import { migrateMemory } from './memory-store'
@@ -64,6 +65,7 @@ const migrations = [
   `CREATE TABLE dismissed_execution_cards (run_id TEXT PRIMARY KEY REFERENCES chat_runs(id) ON DELETE CASCADE);`,
   processingTables,
   guideTable,
+  migrateReplyResources,
 ]
 
 export function openDatabase(filename: string): Database.Database {

@@ -129,6 +129,25 @@ test('导入成品，候选稿按需查看，定稿、字段与记录跟随版�
   expect(requests[8].body).toContain(final); expect(requests[8].body).not.toContain('留存值3')
 })
 
+test('处理步骤只把显式选择的公开内容交给本步模型，来源停用时不发送', async () => {
+  const initial = await state(), entity = initial.currentEntity!
+  const character = initial.modules.find(m => m.moduleId === 'character')!, id = randomUUID()
+  const pre = entity.instances[1].config.step as ProcessingStep
+  pre.contentInputs = [{ source: { $instance: id }, key: 'alternate_openings' }]
+  entity.instances.push({ name: '手册', moduleId: character.moduleId, configVersion: character.configVersion, instanceId: id, enabled: true,
+    config: { ...character.defaultConfig, alternateOpenings: ['只给编前看的备选文本'] } })
+  await saveEntity(entity)
+  await command({ type: 'module.include', sessionId, version: (await state()).session!.version, instanceId: id })
+  const run = await send('准备公告'); await idle()
+  expect(requests[0].body).toContain('只给编前看的备选文本')
+  expect(requests.slice(1).every(req => !req.body.includes('只给编前看的备选文本'))).toBe(true)
+  expect((await trace(run)).attempts[0].material).toContainEqual({ label: '手册 · 备选开场白模板', value: ['只给编前看的备选文本'] })
+  await command({ type: 'module.state', sessionId, version: (await state()).session!.version, instanceId: id, state: 'disabled' })
+  requests = []; const failed = await send('再次准备'); await idle()
+  expect((await trace(failed)).attempts[0].note).toContain('来源模块已停用')
+  expect(requests).toEqual([])
+})
+
 test('处理进度跟随当前步骤，减弱动态效果时保留状态', async () => {
   const { global } = await state()
   await command({ type: 'global.save', config: { ...global, appearance: { background: null, ...global.appearance, theme: 'system' } } })
@@ -228,7 +247,7 @@ test('临时替换只对本轮生效，附文失败不挡正文，设置可单�
   expect(JSON.parse(requests[2].body).model).toBe('proofreader'); expect(requests[2].body).toContain('请保留我的原话')
   expect(current.session!.messages.at(-1)!.text).toBe(raw); expect(current.executions.at(-1)?.processing?.recovery).toBe('extra')
   broken = null; await page.getByRole('button', { name: '重试附加处理' }).click(); await idle(); current = await state()
-  expect(current.executions.at(-1)?.processing?.attachments).toEqual([{ label: '校对札记', text: '日期已核对' }]); expect(kinds()).toEqual(['前', '主', '核', '核'])
+  expect(current.executions.at(-1)?.processing?.attachments).toEqual([{ instanceId: expect.any(String), label: '校对札记', text: '日期已核对' }]); expect(kinds()).toEqual(['前', '主', '核', '核'])
   expect(current.session!.messages.at(-1)!.runId).toBe(id)
   await openEntitySettings(page, '纸上编辑室'); await page.getByRole('tab', { name: '模块装配' }).click()
   await page.getByRole('button', { name: '配置编前提要' }).click(); await page.getByText('试跑此步', { exact: true }).first().click()

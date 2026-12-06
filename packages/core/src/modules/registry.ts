@@ -1,3 +1,6 @@
+import type { ContentDraft, ContentKind, ReplyResource, ResourcePublication } from '../contracts/entity-content'
+import type { SessionContext } from '../contracts/chat'
+import { entityContentReader, type PublishedContent } from './entity-content'
 import { characterProfileId, moduleFieldValues } from '../contracts/character'
 import type { MemoryConfig } from '../contracts/memory'
 import { statusRangeIssue, statusStyle, statusValues, validStatusValue, type StatusPanelBinding, type DeclaredPanelAction } from '../contracts/status-panel'
@@ -9,11 +12,17 @@ import type { ToolChangePreview, ToolImageInput, ToolInfo } from '../contracts/t
 import { emptyModuleScope, type ModuleSessionScope, type GlobalConfiguration } from '../contracts/configuration'
 
 export type { ToolImageInput } from '../contracts/tools'
+export type ModuleToolResult = Awaited<ReturnType<AgentTool['execute']>> & { resources?: ResourcePublication[] }
+interface ModuleTool extends Omit<AgentTool, 'execute'> {
+  execute: (...args: Parameters<AgentTool['execute']>) => Promise<ModuleToolResult>
+  /** 以解析后的参数声明授权范围。自动执行仅用于不披露用户数据、没有外部副作用的操作。 */
+  approvalPolicy?: (args: unknown, targetLabel?: string) => 'automatic' | { sessionGrant: NonNullable<ToolInfo['sessionGrant']> } | undefined
+}
 export class ToolError extends Error {}
 export interface PreparedToolChange {
   preview: ToolChangePreview
   /** 仅在本次提议获准后调用，不再从模型参数重建操作。 */
-  apply: (signal?: AbortSignal) => ReturnType<AgentTool['execute']>
+  apply: (signal?: AbortSignal) => Promise<ModuleToolResult>
 }
 export interface ReviewableTool extends Omit<AgentTool, 'execute'> {
   /** 图片由本地用户选择，不作为模型的工具参数。 */
@@ -24,11 +33,11 @@ export interface ReviewableTool extends Omit<AgentTool, 'execute'> {
 export interface ReplyActionsTool extends Omit<AgentTool, 'execute'> {
   declareReplyActions: (args: unknown) => DeclaredPanelAction[]
 }
-export interface ToolContribution<T extends AgentTool | ReviewableTool | ReplyActionsTool = AgentTool | ReviewableTool | ReplyActionsTool> {
+export interface ToolContribution<T extends ModuleTool | ReviewableTool | ReplyActionsTool = ModuleTool | ReviewableTool | ReplyActionsTool> {
   toolId: string; issue?: string; issueAction?: ToolInfo['issueAction']; scopeIdentity?: string | null; tool: T
   /** 按本次调用解析对象。多项匹配由用户选择，授权和执行只使用选中项的参数。 */
   resolveTargets?: (args: unknown) => { id: string; label: string; hint?: string; args: unknown }[] | undefined
-  approvalText?: { fields: (args: unknown) => Record<string, string>; execute: (callId: string, args: unknown, fields: Record<string, string>, signal: AbortSignal) => ReturnType<AgentTool['execute']> }
+  approvalText?: { fields: (args: unknown) => Record<string, string>; execute: (callId: string, args: unknown, fields: Record<string, string>, signal: AbortSignal) => Promise<ModuleToolResult> }
   scope: (args: unknown) => Promise<string>
   // 会话级授权范围不能与单次调用的范围重合。
   sessionGrant?: ToolInfo['sessionGrant']
@@ -70,12 +79,14 @@ export interface ModuleDefinition<T extends Record<string, unknown>> {
   usesWorkspaceDirectory?: true
   memoryBook?: (config: T) => MemoryConfig
   statusBinding?: (config: T) => StatusPanelBinding
+  presentContent?: (config: T, scope: ModuleSessionScope) => readonly ContentKind[]
+  publishContent?: (config: T, scope: Omit<ModuleSessionScope, 'content'>, instanceId: string) => PublishedContent[]
   contributeContext?: (config: T, scope: ModuleSessionScope, instanceId: string) => Contribution[]
   contributeVariables?: (config: T, scope: ModuleSessionScope) => VariableContribution[]
   contributeInitialMessages?: (config: T) => InitialMessage[]
   contributeTools?: (config: T, scope: ModuleSessionScope) => ToolContribution[]
   contributeOutputCarrier?: (config: T) => OutputCarrierDefinition
-  contributeProcessor?: (config: T) => ProcessingDefinition
+  contributeProcessor?: (config: T, scope: ModuleSessionScope) => ProcessingDefinition
   contributeRegexRules?: (config: T) => RegexRule[]
 }
 interface BoundConfig {
@@ -83,10 +94,12 @@ interface BoundConfig {
   memoryConfig?: MemoryConfig
   statusBinding?: StatusPanelBinding
   resolve: (scope: ModuleSessionScope, instanceId: string) => ModuleOutput
+  presentation?: (scope: ModuleSessionScope) => readonly ContentKind[]
+  published?: (scope: ModuleSessionScope, instanceId: string) => PublishedContent[]
   initialMessages: () => InitialMessage[]
   tools: (scope: ModuleSessionScope) => ToolContribution[]
   outputCarrier: () => OutputCarrierDefinition | undefined
-  processor?: ProcessingDefinition
+  processor?: (scope: ModuleSessionScope) => ProcessingDefinition
   regexRules: () => RegexRule[]
 }
 type Binding = BoundConfig | { issue: string }
@@ -101,8 +114,25 @@ export class ModuleRegistry {
   forInstances(instances: ModuleInstance[]) {
     return new ModuleRegistry(this.scope, this.definitions, new Map(instances.map((item) => [item, this.bind(item)])))
   }
-  withRuntimeContext(context: Pick<ModuleSessionScope, 'memoryText' | 'entityAppearance' | 'imageLibrary' | 'sessionId' | 'statusText'>) {
+  withRuntimeContext(context: Pick<ModuleSessionScope, 'memoryText' | 'entityAppearance' | 'imageLibrary' | 'sessionId' | 'statusText' | 'statusCurrent'>) {
     return new ModuleRegistry({ ...this.scope, ...context }, this.definitions, this.bindings)
+  }
+
+  contentFor(entity: ContentDraft, context?: SessionContext, replies?: readonly ReplyResource[]) {
+    // 发布者从自身配置和当前作用域产出叶子值，不递归读取其他模块。
+    const scope = { ...this.scope, entityAppearance: entity.appearance, imageLibrary: entity.imageLibrary, content: undefined }
+    return entityContentReader(entity, context, instance => {
+      const field = this.resourceField(instance), selected = context?.resourceSelections?.[instance.instanceId]
+      const bound = this.bind(field && selected ? { ...instance, config: { ...instance.config, [field]: selected } } : instance)
+      if ('issue' in bound || !bound.published) return undefined
+      const items = bound.published(scope, instance.instanceId)
+      let output: ModuleOutput | undefined
+      const resolve = () => output ??= bound.resolve(scope, instance.instanceId)
+      return { items, context: id => resolve().contributions.find(c => c.contributionId === id), variable: name => resolve().variables.find(v => v.name === name)?.value }
+    }, replies)
+  }
+  withEntityContent(entity: ContentDraft, context?: SessionContext, replies?: readonly ReplyResource[]) {
+    return new ModuleRegistry({ ...this.scope, content: this.contentFor(entity, context, replies) }, this.definitions, this.bindings)
   }
 
   forGlobal(global: GlobalConfiguration): ModuleRegistry {
@@ -128,10 +158,12 @@ export class ModuleRegistry {
         if (!parsed.success) return { issue: '模块配置无效：' + parsed.error.issues.map((issue) => issue.path.length ? `${issue.path.join('.')}：${issue.message}` : issue.message).join('，') }
         const config = parsed.data
         return { config, memoryConfig: definition.memoryBook?.(config), statusBinding: definition.statusBinding?.(config),
+          presentation: definition.presentContent?.bind(undefined, config),
+          published: definition.publishContent?.bind(undefined, config),
           resolve: (scope, id) => ({ contributions: definition.contributeContext?.(config, scope, id) ?? [], variables: definition.contributeVariables?.(config, scope) ?? [] }),
           initialMessages: () => definition.contributeInitialMessages?.(config) ?? [],
           tools: (scope) => definition.contributeTools?.(config, scope) ?? [],
-          processor: definition.contributeProcessor?.(config),
+          processor: definition.contributeProcessor?.bind(undefined, config),
           outputCarrier: () => definition.contributeOutputCarrier?.(config), regexRules: () => definition.contributeRegexRules?.(config) ?? [],
         }
       },
@@ -209,7 +241,11 @@ export class ModuleRegistry {
     const bound = this.bind(instance)
     if ('issue' in bound || !bound.statusBinding?.styleId || !this.scope.statusPanels) return undefined
     const panel = statusStyle(this.scope.statusPanels, bound.statusBinding.styleId)
-    return panel && { ...panel, initialValues: bound.statusBinding.initialValues }
+    return panel && { ...panel, initialValues: bound.statusBinding.initialValues, contentBindings: bound.statusBinding.contentBindings }
+  }
+  presentation(instance: ModuleInstance) {
+    const bound = this.bind(instance)
+    return 'issue' in bound ? [] : bound.presentation?.(this.scope) ?? []
   }
   resourceField(instance: Pick<ModuleInstance, 'moduleId' | 'configVersion'>): string | undefined {
     const definition = this.definitions.get(instance.moduleId)
@@ -249,7 +285,7 @@ export class ModuleRegistry {
     return this.required(instance).outputCarrier()
   }
 
-  processor(instance: ModuleInstance) { return this.required(instance).processor }
+  processor(instance: ModuleInstance) { return this.required(instance).processor?.(this.scope) }
 
   regexRules(instance: ModuleInstance): RegexRule[] {
     return this.required(instance).regexRules()

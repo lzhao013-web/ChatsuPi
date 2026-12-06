@@ -1,6 +1,7 @@
 import { nativeImage } from 'electron'
 import type { ImageContent } from '@earendil-works/pi-ai'
-import type { IllustrationStore } from '@chatsupi/core/illustration-store'
+import type { ReplyResourceStore } from '@chatsupi/core/reply-resource-store'
+import { randomUUID } from 'node:crypto'
 import type { ChatService } from '@chatsupi/core/chat'
 import { mediaCredentialScope, illustrationConfig, imageServices, selectedPreset, type Drawing, type ImagePreset, type ImageTarget, type Illustration } from '@chatsupi/core/illustration'
 import type { ImageAssets } from '../image-assets'
@@ -8,10 +9,12 @@ import type { Credentials } from '../credentials'
 import { comfyImage } from './comfy'
 import { cloudImage } from './cloud'
 
-type Owner = Pick<Illustration, 'messageId' | 'runId' | 'greetingIndex' | 'source'>
+import { resourceVersion, type ReplyResource, type ResourcePublication } from '@chatsupi/core/entity-content'
+
+type Owner = Pick<ReplyResource, 'messageId' | 'versionKey' | 'owner'>
 export class DrawingService {
   private jobs = new Map<string, AbortController>()
-  constructor(private store: IllustrationStore, private assets: ImageAssets, private credentials: Credentials, private drawingTimeout: () => number | undefined) {}
+  constructor(private store: ReplyResourceStore, private assets: ImageAssets, private credentials: Credentials, private drawingTimeout: () => number | undefined) {}
   async manual<T>(target: ImageTarget, chat: ChatService, work: (preset: ImagePreset, owner: Owner, signal: AbortSignal) => Promise<T>) {
     const state = await chat.load(target.sessionId), session = state.session
     if (!session) throw new Error('当前会话的实体配置无法读取，请先修复配置文件。')
@@ -26,14 +29,14 @@ export class DrawingService {
     if (this.jobs.has(session.id)) throw new Error('本会话已有手动绘图任务')
     const preset = selectedPreset(illustrationConfig.parse(instance.config), state.global.imagePresets ?? [])
     const controller = new AbortController(); this.jobs.set(session.id, controller)
-    try { return await work(preset, { messageId: message.id, runId: message.runId, greetingIndex: message.author === 'initial' ? message.greetingIndex ?? 0 : 0, source: 'user' }, controller.signal) }
+    try { return await work(preset, { messageId: message.id, versionKey: resourceVersion(message), owner: { entityId: entity.id, instanceId: instance.instanceId } }, controller.signal) }
     finally { this.jobs.delete(session.id) }
   }
   cancel(sessionId: string) { this.jobs.get(sessionId)?.abort() }
   stop() { for (const c of this.jobs.values()) c.abort() }
-  async tool(p: ImagePreset, d: Drawing, sessionId: string, callId: string, signal: AbortSignal) {
-    const owner = this.store.runningCall(sessionId, callId)
-    await this.draw(p, d, sessionId, { ...owner, source: 'tool', greetingIndex: 0 }, signal)
+  async draw(p: ImagePreset, d: Drawing, sessionId: string, origin: Owner, signal: AbortSignal) {
+    const { label, content, detail } = await this.generate(p, d, 'user', signal)
+    this.store.publish(sessionId, { id: randomUUID(), label, content, ...origin }, detail)
   }
   draftReferenceImage(id: string): ImageContent {
     this.assets.assertExists(id)
@@ -44,7 +47,7 @@ export class DrawingService {
     const preview = scale < 1 ? image.resize({ width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)), quality: 'best' }) : image
     return { type: 'image', mimeType: 'image/png', data: preview.toPNG().toString('base64') }
   }
-  async draw(p: ImagePreset, d: Drawing, sessionId: string, owner: Owner, signal: AbortSignal) {
+  async generate(p: ImagePreset, d: Drawing, source: Illustration['source'], signal: AbortSignal): Promise<ResourcePublication> {
     const milliseconds = this.drawingTimeout()
     const timeout = milliseconds === undefined ? undefined : AbortSignal.timeout(milliseconds)
     if (timeout) signal = AbortSignal.any([signal, timeout])
@@ -55,7 +58,8 @@ export class DrawingService {
       throw error
     })
     signal.throwIfAborted()
-    const record: Illustration = { ...owner, ...d, ratio: d.ratio ?? p.ratio, id: this.assets.import(result), service: imageServices[p.service], model: p.service === 'comfy' ? p.name : p.model }
-    this.store.save(sessionId, record)
+    return { label: '本次对话生成的插画', content: { kind: 'image', value: this.assets.import(result) }, detail: { kind: 'illustration', data: {
+      ...d, source, ratio: d.ratio ?? p.ratio, service: imageServices[p.service], model: p.service === 'comfy' ? p.name : p.model,
+    } } }
   }
 }

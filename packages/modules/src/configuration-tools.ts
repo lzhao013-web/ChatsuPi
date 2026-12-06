@@ -153,7 +153,7 @@ export function configurationTools(actions: ConfigurationActions): ModuleDefinit
         toolId: 'inspect-status-panel', scope: async () => '读取目标的面板定义、实体基准值和修订号，不读聊天或会话当前值',
         resolveTargets: raw => { const args = statusAssemblyTargetSchema.parse(raw); return targets(args.kind, args) },
         tool: {
-          name: 'inspect_status_panel', label: '读取状态面板配置', description: '读取指定实体或单聊使用的状态面板配置、实体基准值和 basedOn 修订号。修改现有面板前先调用。没有面板时 design 为 null。',
+          name: 'inspect_status_panel', label: '读取状态面板配置', description: '读取指定实体或单聊使用的状态面板配置、实体基准值、可绑定内容的目录（不含内容值）和 basedOn 修订号。返回 entityId，单聊另返回 sessionId。修改现有面板前先调用，后续装配沿用对应 ID。若只改排版或配色，用 update_app_settings 在 global 对 cssPath 执行一次 set，无需重交字段和动作。所有使用这款样式的面板共享外观。没有面板时 design 为 null。',
           parameters: parameters(statusAssemblyTargetSchema),
           execute: async (_call, raw) => output(JSON.stringify(actions.readStatusPanel(statusAssemblyTargetSchema.parse(raw), statusPanel.moduleId))),
         },
@@ -166,7 +166,7 @@ export function configurationTools(actions: ConfigurationActions): ModuleDefinit
         },
         tool: {
           name: 'assemble_status_panel', label: '试用并装配状态面板',
-          description: '用一份可点按的草稿创建或兼容扩展交互面板，批准后统一保存。传完整 design（fields、layout，及已有或所需的 actions、contextRules、modelActions、css）。固定按钮用 actions 的 effect 指定行为：chat.send 发送文字，chat.draft 预填草稿，chat.generate 直接生成，status.change 更新状态，可选 generateReply:true。给模型声明临时按钮时在 modelActions 中只开放用户所需的行为，不把每轮选项写死。CSS 可通过 [data-kind=actions] 和 [data-action=动作ID] 美化操作区，不写脚本。修改已有面板必须先 inspect_status_panel，再传 basedOn、保留既有字段 ID 和类型。kind=entity 仅修改实体默认装配，kind=session 还会纳入明确指定的单聊。',
+          description: '用一份可点按的草稿创建或兼容扩展交互面板，批准后统一保存。新建时传 design。以 {kind:"group",children:[...]} 按阅读顺序列出字段、资源和真实的动作组件，用 css 负责整块面板的 Grid/Flex 排版与窄屏适配。根节点是 [data-layout-root]，字段用 [data-field]，资源用 [data-resource-type]。只改已有面板的视觉排版时不要重新装配，用 inspect_status_panel 返回的 cssPath 修改样式表。固定按钮用 actions 的 effect 指定行为：chat.send 发送文字，chat.draft 预填草稿，chat.generate 直接生成，status.change 更新状态，可选 generateReply:true。给模型声明临时按钮时在 modelActions 中只开放所需行为。字段的 model 控制自动结算，modelAction 控制点击后改值的模型按钮，不要混为一项。布局可用 {kind:"actions",source:"fixed" 或 "reply",ids?} 放置按钮，固定按钮 ID 须在完整 actions 中声明。用 {kind:"content",slot,valueType,label} 放置只读内容，在 contentBindings 中按 slot 引用 inspect 返回的 contentSources.ref。CSS 可通过 [data-kind=actions] 和 [data-action=动作ID] 美化操作区，不写脚本。修改已有面板必须先 inspect_status_panel，再传 basedOn、保留既有字段 ID 和类型。kind=entity 仅修改实体默认装配，kind=session 还会纳入明确指定的单聊。',
           parameters: parameters(statusAssemblySchema),
           prepareChange: async raw => {
             const parsed = statusAssemblySchema.safeParse(raw)

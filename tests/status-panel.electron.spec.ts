@@ -159,6 +159,90 @@ test('初始状态留在上下文，第一轮使用手动设定并将状态附�
   expect(requests[0].messages[0].content).toContain('"value":65')
 })
 
+test('绑定实体公开内容：同款面板跟随所属成员，正文覆盖与回复快照独立', async () => {
+  const state = await load(), entity = state.currentEntity!, group = structuredClone(state.global.statusPanels![0])
+  group.id = randomUUID(); group.styles[0].id = randomUUID(); group.styles[0].name = '公开资料面板'; state.global.statusPanels!.push(group)
+  const img = await page.evaluate(async () => {
+    const canvas = document.createElement('canvas'); canvas.width = canvas.height = 8
+    return window.chatsupiImages.importImage(Uint8Array.from(atob(canvas.toDataURL().split(',')[1]), c => c.charCodeAt(0)))
+  })
+  group.styles[0].css = '[data-slot="portrait"] img { width: 40px }'
+  group.styles[0].layout = { kind: 'column', children: [
+    { kind: 'content', slot: 'owner', label: '所属实体', valueType: 'text' },
+    { kind: 'content', slot: 'brief', label: '项目说明', valueType: 'text' },
+    { kind: 'content', slot: 'portrait', label: '成员立绘', valueType: 'image' },
+  ] }
+  group.fields = []; state.global.chatPreferences.autoSessionTitle = false
+  await command({ type: 'global.save', config: state.global })
+  await command({ type: 'entity.save', ...entity, appearance: { avatar: null, cover: null, portrait: img }, confirmedRemovedIds: [], confirmedSessionIds: [] })
+  await page.reload(); await openSession(page, '面板会话'); await openEntitySettings(page, entity.name)
+  const settings = page.getByRole('dialog', { name: '实体设置' })
+  await settings.getByRole('button', { name: '配置状态面板', exact: true }).click()
+  await settings.getByLabel('使用状态面板').selectOption({ label: '公开资料面板' })
+  await settings.getByLabel('所属实体 · 文本').selectOption({ label: '实体名称' })
+  await settings.getByLabel('项目说明 · 文本').selectOption({ label: '上下文文本 · 正文' })
+  await settings.getByLabel('成员立绘 · 图片').selectOption({ label: '实体立绘' })
+  await settings.getByText('预览绑定结果').click()
+  const frame = settings.frameLocator('iframe[title="实体内容预览"]')
+  await expect(frame.getByText('OTHER_MODULE_NOT_FOR_DESIGN')).toBeVisible()
+  await expect.poll(() => frame.getByRole('img', { name: '成员立绘' }).evaluate(el => (el as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
+  await settings.getByRole('button', { name: '保存实体', exact: true }).click(); await expect(settings).not.toBeVisible()
+  const saved = (await load()).currentEntity!
+  const preset = await command({ type: 'preset.from-entity', entityId, entityRevision: saved.revision, name: '带资料绑定', description: '' })
+  if (preset.kind !== 'preset') throw new Error('未保存预设')
+  const second = await command({ type: 'entity.create', name: '审稿同事', presetId: preset.id })
+  if (second.kind !== 'entity') throw new Error('未创建第二个实体')
+  const other = (await load()).entities.find(e => e.id === second.id)!
+  other.instances.find(i => i.moduleId === 'context-text')!.config.text = '乙的资料'
+  await command({ type: 'entity.save', ...other, confirmedRemovedIds: [], confirmedSessionIds: [] })
+  const scene = await command({ type: 'scene.create', memberIds: [entityId, other.id], name: '同款不同内容', background: '' })
+  if (scene.kind !== 'session') throw new Error('未创建多人会话')
+  const members = (await inspectChat(page, scene.id)).memberViews!
+  expect(members[other.id].panel?.content).toMatchObject({ owner: { value: '审稿同事' }, brief: { value: '乙的资料' }, portrait: { issue: '尚未设置实体立绘' } })
+  expect(members[entityId].panel?.content).toMatchObject({ owner: { value: entity.name }, brief: { value: 'OTHER_MODULE_NOT_FOR_DESIGN' }, portrait: { value: img } })
+  const entry = (await load()).session!.context.entries.find(e => e.source.kind === 'module' && e.source.instanceId === saved.instances.find(i => i.moduleId === 'context-text')!.instanceId)!
+  if (!('override' in entry)) throw new Error('缺少资料来源')
+  await command({ type: 'entry.save', ...await target(), entryId: entry.id, mode: entry.mode, enabled: true, override: '甲的会话覆盖' })
+  await command({ type: 'send', ...await target(), text: '开始复核' }); await settle()
+  expect(requests).toHaveLength(1)
+  expect(JSON.stringify(requests)).not.toContain(img)
+  expect(requests[0].messages.filter(m => m.content.includes('甲的会话覆盖'))).toHaveLength(1)
+  await command({ type: 'entry.save', ...await target(), entryId: entry.id, mode: entry.mode, enabled: true, override: '' })
+  expect((await load()).statusPanel).toMatchObject({ content: { brief: { value: '' } }, current: { content: { brief: { value: '甲的会话覆盖' } } } })
+  expect((await inspectChat(page, scene.id)).memberViews![entityId].panel?.content?.brief).toMatchObject({ value: 'OTHER_MODULE_NOT_FOR_DESIGN' })
+})
+
+test('会话内容目录按现场状态、所选世界书和记忆目录读值，不展开按需正文', async () => {
+  const state = await load(), entity = state.currentEntity!, panel = state.statusPanel!, books = [
+    { id: randomUUID(), name: '通用手册', entries: [] }, { id: randomUUID(), name: '本场手册', entries: [] },
+  ]
+  const group = state.global.statusPanels![0]
+  group.styles[0].layout = { kind: 'column', children: [
+    { kind: 'content', slot: 'amount', valueType: 'number', label: '当前数值' },
+    { kind: 'content', slot: 'books', valueType: 'list', label: '选用手册' },
+    { kind: 'content', slot: 'notes', valueType: 'text', label: '本场笔记' },
+  ] }
+  await command({ type: 'global.save', config: { ...state.global, worldBooks: books } })
+  const install = (moduleId: string, config: Record<string, unknown>) => {
+    const mod = state.modules.find(m => m.moduleId === moduleId)!, instanceId = randomUUID()
+    entity.instances.push({ instanceId, moduleId, name: mod.name, enabled: true, configVersion: mod.configVersion, config: { ...mod.defaultConfig, ...config } })
+    return instanceId
+  }
+  const memory = install('memory', { initial: [{ key: 'todo', title: '目录条目', summary: '允许公开的摘要', content: '不应展示的按需全文', enabled: true, mode: 'on-demand' }] })
+  const library = install('world-books', { bookIds: [books[0].id] })
+  entity.instances.find(i => i.instanceId === panel.instanceId)!.config.contentBindings = {
+    amount: { source: { $instance: panel.instanceId }, key: `${group.id}:hp` }, notes: { source: { $instance: memory }, key: 'notes' }, books: { source: { $instance: library }, key: 'books' },
+  }
+  await command({ type: 'entity.save', ...entity, confirmedRemovedIds: [], confirmedSessionIds: [] })
+  for (const instanceId of [library, memory]) await command({ type: 'module.include', ...await target(), instanceId })
+  await command({ type: 'module.select-resources', ...await target(), instanceId: library, resourceIds: [books[1].id] })
+  await command({ type: 'status.edit', ...await target(), groupId: group.id, instanceId: panel.instanceId, changes: [{ field: 'hp', value: 17 }] })
+  const content = (await load()).statusPanel!.content!
+  expect(content).toMatchObject({ amount: { kind: 'number', value: 17 }, books: { kind: 'list', value: ['本场手册'] }, notes: { kind: 'text', value: expect.stringContaining('允许公开的摘要') } })
+  expect(JSON.stringify(content)).not.toContain('不应展示的按需全文')
+  expect(requests).toEqual([])
+})
+
 test('分叉将切点的结算与手动修正折成新会话初始状态', async () => {
   changes = [{ field: 'hp', delta: -18 }]
   await command({ type: 'send', ...await target(), text: '第一回合' })
@@ -372,6 +456,37 @@ test('设计超时留空可手动停止，填入配置后才会自动超时', as
   await expect(dialog.getByRole('button', { name: '应用到库草稿' })).toBeDisabled()
 })
 
+test('候车票用 CSS 切换单双栏，换肤不能改字段、扣票规则或执行权限', async () => {
+  const settings = await openLibrary()
+  await settings.getByRole('button', { name: '新建状态面板' }).click()
+  const dialog = page.getByRole('dialog', { name: '新建状态面板', exact: true })
+  await dialog.getByRole('button', { name: '试用零号候车票' }).click()
+  const frame = dialog.frameLocator('iframe'), root = frame.locator('[data-layout-root]')
+  await expect(root).toHaveCSS('grid-template-areas', /"station footage"/u)
+  const narrow = dialog.getByRole('button', { name: '窄窗口' })
+  await narrow.click(); await expect(root).toHaveCSS('grid-template-areas', /"station" "footage"/u)
+  await expect(root.locator('[data-resource-type="image"]')).toBeVisible()
+  await narrow.click()
+  const original = statusPanelSchema.parse(JSON.parse(await readFile(resolve('examples/status-panels/零号候车票.json'), 'utf8')))
+  const css = `${original.css}\n[data-layout-root] { grid-template-areas: 'brand brand' 'footage station' 'footage fare' 'footage gate'; }`
+  drafts.push({ css, fields: [] }, { css })
+  await dialog.getByLabel('用 AI 设计面板').fill('保留字段与检票规则，把站台影像放到左侧。')
+  await dialog.getByRole('button', { name: '基于当前面板修改' }).click()
+  await expect(root).toHaveCSS('grid-template-areas', /"footage station"/u)
+  expect(requests).toHaveLength(2)
+  expect(JSON.parse(requests[1].messages.at(-1)!.content).error).toContain('fields')
+  const meter = frame.getByRole('meter'), inspect = frame.getByRole('button', { name: '检票', exact: true })
+  await expect(inspect).toHaveAttribute('data-generate-reply', 'true')
+  for (const value of ['1', '0']) { await inspect.click(); await expect(meter).toHaveAttribute('aria-valuenow', value) }
+  await expect(inspect).toBeDisabled(); await expect(frame.getByText('票券已用完')).toBeVisible()
+  expect(requests).toHaveLength(2)
+  await dialog.getByRole('button', { name: '应用到库草稿' }).click()
+  await settings.getByRole('button', { name: '保存全局设置' }).click()
+  const group = (await load()).global.statusPanels!.find(g => g.styles.some(s => s.name === '零号候车票'))!
+  expect(group.fields).toEqual(original.fields); expect(group.actions).toEqual(original.actions)
+  expect(group.styles[0]).toMatchObject({ css, layout: original.layout })
+})
+
 test('库里从零生成和迭代，只在主动选择时发送已保存角色设定', async () => {
   const settings = await openLibrary()
   await settings.getByRole('button', { name: '新建状态面板' }).click()
@@ -532,7 +647,9 @@ test('交互面板：试用不会写入会话，正式动作保存属性并参�
   const travel = editor.getByRole('button', { name: '赶路', exact: true })
   await expect(travel).toBeDisabled()
   await expect(travel).toHaveAccessibleDescription('至少需要 3 点体力')
-  await editor.getByRole('button', { name: '短休', exact: true }).press('Enter')
+  const restSlot = editor.locator('[data-action-slot="fixed"]')
+  await expect(restSlot.locator('..').getByRole('meter', { name: '体力' })).toBeVisible()
+  await restSlot.getByRole('button', { name: '短休', exact: true }).press('Enter')
   await expect(travel).toBeEnabled()
   await expect(editor.getByRole('meter', { name: '体力' })).toHaveAttribute('aria-valuenow', '4')
   await editor.getByText('查看试用状态如何进入对话', { exact: true }).click()
@@ -556,7 +673,9 @@ test('交互面板：试用不会写入会话，正式动作保存属性并参�
   const panel = page.getByRole('region', { name: '初始状态面板', exact: true })
   const before = await load()
   const instance = before.statusPanel!
-  await expect(panel.getByRole('button', { name: '短休', exact: true })).toBeVisible()
+  await expect(panel.getByRole('button', { name: '短休', exact: true })).toHaveCount(1)
+  await expect(panel.locator('[data-action-slot="fixed"]').getByRole('button', { name: '短休', exact: true })).toBeVisible()
+  await expect(panel.locator('.status-operation-strip').getByRole('button', { name: '赶路', includeHidden: true })).toHaveCount(1)
   await expect(command({ type: 'status.action', ...await target(), instanceId: instance.instanceId, groupId: instance.groupId,
     entityRevision: instance.entityRevision, globalRevision: before.global.revision, actionId: 'travel' })).rejects.toThrow('至少需要 3 点体力')
   await panel.getByRole('button', { name: '短休', exact: true }).press('Enter')
@@ -605,6 +724,7 @@ test('交互面板：试用不会写入会话，正式动作保存属性并参�
   await latest.getByRole('button', { name: '赶路', exact: true }).click()
   await expect(latest.getByRole('meter', { name: '体力' })).toHaveAttribute('aria-valuenow', '0')
   expect((await load()).statusPanel?.values.position).toBe('山道')
+  await expect(latest.getByRole('button', { name: '短休', includeHidden: true })).toHaveCount(0)
   await app.close(); await launch()
   expect((await load()).statusPanel?.values).toMatchObject({ supplies: 2, energy: 0, position: '山道' })
 })
@@ -620,7 +740,7 @@ test('归零站：固定动作和本轮选项共用状态面板，选择直接�
   const editor = page.getByRole('dialog', { name: '新建状态面板', exact: true })
   const previewFrame = editor.frameLocator('iframe')
   const previewBoard = previewFrame.getByRole('button', { name: '验票入场' })
-  const previewButtons = previewFrame.getByRole('group', { name: '本轮按钮' })
+  const previewButtons = previewFrame.locator('[data-action-slot="reply"]').getByRole('group', { name: '本轮按钮' })
   await editor.getByText('允许模型声明按钮', { exact: true }).click()
   await expect(editor.getByRole('checkbox', { name: '发送文字' })).toBeChecked()
   await previewButtons.getByRole('button', { name: '查看详情' }).click()
@@ -698,7 +818,8 @@ test('归零站：固定动作和本轮选项共用状态面板，选择直接�
   await expect(frame.getByRole('meter', { name: '体力' })).toHaveAttribute('aria-valuenow', '8')
   expect((await load()).statusPanel?.values.supplies).toBe(1)
   expect(requests).toHaveLength(2)
-  const options = frame.getByRole('group', { name: '本轮按钮' })
+  const options = frame.locator('[data-action-slot="reply"]').getByRole('group', { name: '本轮按钮' })
+  await expect(frame.locator('.status-reply-actions')).toHaveCount(0)
   const inspectNotice = options.getByRole('button', { name: '查告示牌' })
   await expect(inspectNotice).toHaveCSS('border-radius', '2px')
   await expect(options.getByRole('button')).toHaveCount(3)
@@ -761,30 +882,51 @@ test('模型可声明预填与直接生成，不覆盖草稿，不沿用其他�
   expect(requests).toHaveLength(3)
 })
 
-test('模型声明改状态不立即执行，按钮显示真实变化并只消费一次', async () => {
+test('字段可只允许点击后修改或只允许自动结算，两种权限独立校验', async () => {
   const { global } = await load()
   global.chatPreferences.autoSessionTitle = false
   global.statusPanels![0].fields = global.statusPanels![0].fields.map(field => ({ ...field, model: field.id === 'hp' }))
   global.statusPanels![0].modelActions = ['status.change']
   await command({ type: 'global.save', config: global })
+  await page.reload(); await openSession(page, '面板会话')
+  const settings = await openLibrary()
+  await settings.getByRole('button', { name: '编辑状态面板', exact: true }).click()
+  const editor = page.getByRole('dialog', { name: '编辑状态面板', exact: true })
+  await editor.getByText('模型字段权限', { exact: true }).click()
+  await expect(editor.getByRole('checkbox', { name: '体力：点击后修改' })).toBeChecked()
+  await editor.getByRole('checkbox', { name: '体力：自动结算' }).uncheck()
+  await expect(editor.getByRole('checkbox', { name: '体力：点击后修改' })).toBeChecked()
+  await editor.getByRole('button', { name: '应用到库草稿' }).click()
+  await settings.getByRole('button', { name: '保存全局设置' }).click()
+  await expect(settings).not.toBeVisible()
   declaredActions = [{ id: 'rest', label: '恢复体力', effect: { kind: 'status.change', changes: [{ field: 'hp', delta: 3 }] } }]
   await command({ type: 'generate', ...await target() })
   await settle()
   const before = await load()
   expect(before.statusPanel?.values.hp).toBe(72)
+  expect(before.statusPanel?.design.fields.find(({ id }) => id === 'hp')).toMatchObject({ model: false, modelAction: true })
+  expect(requests).toHaveLength(1)
   const button = page.getByRole('group', { name: '本轮按钮' }).getByRole('button', { name: '恢复体力' })
   await expect(button).toHaveAccessibleDescription('体力：72 → 75')
   await button.click()
   await expect.poll(async () => (await load()).statusPanel?.values.hp).toBe(75)
   await expect(button).toHaveCount(0)
   expect((await load()).session!.messages).toEqual(before.session!.messages)
-  expect(requests).toHaveLength(2)
+  expect(requests).toHaveLength(1)
+  const changed = await load()
+  changed.global.statusPanels![0].fields = changed.global.statusPanels![0].fields.map(field => field.id === 'scene' ? { ...field, model: true, modelAction: false } : field)
+  await command({ type: 'global.save', config: changed.global })
+  reply = '场景已进入战斗。'
+  changes = [{ field: 'scene', value: '战斗' }]
   declaredActions = [{ id: 'forbidden', label: '悄悄切换场景', effect: { kind: 'status.change', changes: [{ field: 'scene', value: '战斗' }] } }]
   const next = await command({ type: 'generate', ...await target() })
   if (next.kind !== 'run') throw new Error('生成未启动')
   await expect.poll(async () => (await load()).statusPanel?.current).toMatchObject({ runId: next.id, state: 'applied' })
   const after = await load()
-  expect(after.statusPanel).toMatchObject({ values: { hp: 75, scene: '日常' } })
+  expect(after.statusPanel).toMatchObject({ values: { hp: 75, scene: '战斗' } })
+  expect(JSON.parse(requests.at(-1)!.messages.at(-1)!.content).fields).toEqual(expect.arrayContaining([
+    expect.objectContaining({ id: 'hp', model: false }), expect.objectContaining({ id: 'scene', model: true }),
+  ]))
   expect(after.statusPanel?.replyActions).toBeUndefined()
   expect(after.toolCalls).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'declare_panel_actions', status: 'failed', result: expect.stringContaining('不允许修改字段') })]))
 })
@@ -909,12 +1051,13 @@ test('AI 设计器可为既有字段装配动作和对话联动，且保留样�
   await settings.getByRole('button', { name: '编辑状态面板' }).click()
   const editor = page.getByRole('dialog', { name: '编辑状态面板', exact: true })
   await editor.getByLabel('继续修改时允许调整动作和对话联动').check()
-  await editor.getByLabel('用 AI 设计面板').fill('保留字段和外观，加一个进入警戒的按钮，让模型声明发送文字的按钮，并根据场景提醒角色。')
+  await editor.getByLabel('用 AI 设计面板').fill('保留字段，加一个进入警戒的按钮放在面板里，让模型声明发送文字的按钮，并根据场景提醒角色。')
   const action = { id: 'alarm', label: '进入警戒', event: '港口已进入警戒。', changes: [{ field: 'scene', value: '战斗' }] }
   const rule = { when: { field: 'scene', op: 'eq', value: '战斗' }, text: '用警戒时的语气说话。' }
-  drafts.push({ fields: sample.fields, layout: sample.layout }, { layout: sample.layout, actions: [action], contextRules: [rule], modelActions: ['chat.send'] })
+  const layout = { kind: 'column', children: [sample.layout, { kind: 'actions', source: 'fixed', ids: ['alarm'] }, { kind: 'actions', source: 'reply' }] }
+  drafts.push({ fields: sample.fields, layout: sample.layout }, { layout, actions: [action], contextRules: [rule], modelActions: ['chat.send'] })
   await editor.getByRole('button', { name: '基于当前面板修改' }).click()
-  await editor.getByRole('button', { name: '进入警戒', exact: true }).click()
+  await editor.locator('[data-action-slot="fixed"]').getByRole('button', { name: '进入警戒', exact: true }).click()
   await expect(editor.getByText('战斗警戒', { exact: true })).toBeVisible()
   await editor.getByText('允许模型声明按钮', { exact: true }).click()
   await expect(editor.getByRole('checkbox', { name: '发送文字' })).toBeChecked()
@@ -947,7 +1090,8 @@ test('升级时迁移旧内嵌设计，保留实例、手动编辑和回复结�
   oldContext.statusEdits = { [instanceId]: oldContext.statusEdits![statusStateKey(instanceId, groupId)] }
   const db = new DatabaseSync(join(profile, 'data', 'conversations.sqlite'))
   try {
-    db.exec(`DROP TABLE builtin_guide; DROP TABLE processing_runs; DROP TABLE dismissed_execution_cards; ALTER TABLE sessions DROP COLUMN situation; DROP TABLE member_contexts; DROP INDEX sessions_scene; ALTER TABLE sessions DROP COLUMN scene_id; ALTER TABLE sessions DROP COLUMN members_json; ALTER TABLE chat_runs DROP COLUMN speaker_id; DROP TABLE scenes;
+    db.exec(`DROP TABLE reply_resources; CREATE TABLE illustrations(session_id TEXT NOT NULL,json TEXT NOT NULL); ALTER TABLE speech_clips DROP COLUMN owner_json;
+      DROP TABLE builtin_guide; DROP TABLE processing_runs; DROP TABLE dismissed_execution_cards; ALTER TABLE sessions DROP COLUMN situation; DROP TABLE member_contexts; DROP INDEX sessions_scene; ALTER TABLE sessions DROP COLUMN scene_id; ALTER TABLE sessions DROP COLUMN members_json; ALTER TABLE chat_runs DROP COLUMN speaker_id; DROP TABLE scenes;
       PRAGMA user_version=19; DELETE FROM configuration_initializations WHERE name='status-panel-library-v1';
       UPDATE status_turns SET data_json=json_remove(data_json,'$.groupId');`)
     db.prepare('UPDATE sessions SET context_json=? WHERE id=?').run(JSON.stringify(oldContext), sessionId)

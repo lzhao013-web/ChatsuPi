@@ -1,0 +1,21 @@
+{
+  "fields": [
+    { "id": "station", "label": "当前站点", "kind": "text", "initial": "零号候车厅", "model": false },
+    { "id": "tickets", "label": "剩余票券", "kind": "number", "min": 0, "max": 2, "initial": 2, "model": false }
+  ],
+  "actions": [{
+    "id": "inspect_ticket", "label": "检票",
+    "requirements": [{ "when": { "field": "tickets", "op": "gte", "value": 1 }, "reason": "票券已用完" }],
+    "effect": { "kind": "status.change", "changes": [{ "field": "tickets", "delta": -1 }], "event": "乘客检去一张票券，等待站台回应。", "generateReply": true }
+  }],
+  "layout": {
+    "kind": "group", "className": "transit-pass", "children": [
+      { "kind": "text", "className": "imprint", "text": "夜行换乘局　/　TRANSIT AUTHORITY" },
+      { "kind": "value", "field": "station" },
+      { "kind": "resources", "valueType": "image", "label": "站台影像" },
+      { "kind": "meter", "field": "tickets", "suffix": " 张" },
+      { "kind": "actions", "source": "fixed", "ids": ["inspect_ticket"], "className": "gate" }
+    ]
+  },
+  "css": ".transit-pass { --paper: #fff5da; --print: #263b38; --stamp: #994524; --status-fill: var(--stamp); display: grid; grid-template: 'brand brand' auto 'station footage' auto 'fare footage' auto 'gate footage' auto / minmax(0, 3fr) minmax(0, 2fr); gap: .85rem 1.4rem; border: 1px solid var(--print); border-radius: .7rem; padding: 1.2rem; background: var(--paper); color: var(--print); }\n.transit-pass .imprint { grid-area: brand; padding-bottom: .6rem; border-bottom: 1px dashed currentColor; font: 600 .78rem/1.5 var(--font-mono); letter-spacing: .12em; }\n[data-field='station'] { grid-area: station; font: 700 1.65rem/1.2 var(--font-character); }\n[data-field='station'] .status-value-label { font: .78rem/1.5 var(--font-sans); }\n[data-field='tickets'] { grid-area: fare; align-self: end; }\n[data-resource-type='image'] { grid-area: footage; align-content: start; padding: .8rem; border: 1px dashed currentColor; background: color-mix(in srgb, var(--print) 6%, transparent); }\n.transit-pass .gate { grid-area: gate; }\n[data-action='inspect_ticket'] { background: var(--stamp); color: var(--paper); border: none; border-radius: .25rem; padding-inline: 1.4rem; }\nhtml[data-theme='dark'] .transit-pass { --paper: #233733; --print: #f7e8c0; --stamp: #ecaa77; }\n@container status-panel (max-width: 420px) { .transit-pass { grid-template: 'brand' auto 'station' auto 'footage' auto 'fare' auto 'gate' auto / minmax(0, 1fr); } }"
+}

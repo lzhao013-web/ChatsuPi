@@ -9,6 +9,7 @@ export const userPersona: ModuleDefinition<z.infer<typeof configSchema>> = {
     hints: ['人设库在“全局设置 → 模块 → 用户人设”中维护，由会话选择。此处只配置实体关系说明。'],
     variables: [{ name: 'user', source: { kind: 'persona-name' } }],
     fields: [{ key: 'relationship', label: '此实体的关系说明', kind: 'textarea', template: true }] },
+  publishContent: () => [{ key: 'name', label: '用户称呼', kind: 'text', variable: 'user' }, { key: 'body', label: '用户身份说明', kind: 'text', contribution: 'body' }],
   contributeContext: (config, scope) => [{ contributionId: 'body', name: '用户身份说明', template: true, mode: { kind: 'system' },
     text: scope.userPersona ? ['用户称呼：{{user}}', scope.userPersona.description && `身份与背景：${scope.userPersona.description}`, config.relationship && `关系说明：${config.relationship}`].filter(Boolean).join('\n') : '' }],
   contributeVariables: (_config, scope) => scope.userPersona ? [{ name: 'user', value: scope.userPersona.name }] : [],

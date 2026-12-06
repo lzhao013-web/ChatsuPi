@@ -141,7 +141,22 @@ test('手动画面与角色插画共用本机预设，授权编辑不改写原�
     await command({ type:'message.version', sessionId:id, version: await version(), messageId, runId:call.runId }); await page.reload(); await openSession(page,'绘图测试会话'); await expect(reply.locator('figure > img')).toBeVisible()
     const image = done.illustrations!.at(-1)!
     const copied = (await fork()).illustrations!.find((record) => record.messageId === messageId)!
-    expect(copied).toEqual({ ...image, id: expect.any(String), runId: null })
-    expect(copied.id).not.toBe(image.id)
+    expect(copied).toEqual({ ...image, runId: null })
+
+    const styleId = randomUUID(), groupId = randomUUID(), panelId = randomUUID()
+    const configured = await load(id)
+    await command({ type: 'global.save', config: { ...configured.global, statusPanels: [{ id: groupId, fields: [], styles: [{ id: styleId, name: '会话图集', css: 'figure { margin: 0 }', layout: { kind: 'resources', valueType: 'image', label: '图片' } }] }] } })
+    const artist = configured.currentEntity!, panelModule = modules.find(m => m.moduleId === 'status-panel')!
+    await command({ type: 'entity.save', ...artist, instances: [...artist.instances, { instanceId: panelId, name: '图集', moduleId: panelModule.moduleId, configVersion: panelModule.configVersion, config: { styleId }, enabled: true }], confirmedRemovedIds: [], confirmedSessionIds: [] })
+    await command({ type: 'module.include', sessionId: id, version: await version(), instanceId: panelId })
+    await page.reload(); await openSession(page,'绘图测试会话')
+    const gallery = page.frameLocator('iframe[title="会话图集"]')
+    await expect(gallery.getByRole('img', { name: '本次对话生成的插画' })).toHaveCount(2)
+    await expect(gallery.getByRole('img', { name: '实体立绘' })).toBeVisible()
+    await expect(reply.locator('figure > img')).toHaveCount(0)
+    await expect.poll(() => gallery.locator('img').evaluateAll(imgs => imgs.every(img => (img as HTMLImageElement).naturalWidth > 0))).toBe(true)
+    await command({ type: 'message.version', sessionId: id, version: await version(), messageId, runId: (await load(id)).executions.at(-1)!.id })
+    await page.reload(); await openSession(page,'绘图测试会话')
+    await expect(gallery.getByRole('img', { name: '本次对话生成的插画' })).toHaveCount(1)
   } finally { await app.close(); server.closeAllConnections(); await new Promise<void>(done => server.close(() => done())); await rm(profile,{ recursive:true,force:true,maxRetries:5,retryDelay:100 }) }
 })

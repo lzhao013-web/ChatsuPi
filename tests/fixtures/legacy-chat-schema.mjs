@@ -2,7 +2,7 @@
 export function restoreLegacySchema(db, version) {
   if (![7, 8, 11].includes(version)) throw new Error('不支持的测试库版本')
   db.exec(`DROP TABLE builtin_guide; DROP TABLE processing_runs; DROP TABLE dismissed_execution_cards; ALTER TABLE sessions DROP COLUMN situation; DROP TABLE member_contexts; DROP INDEX sessions_scene; ALTER TABLE sessions DROP COLUMN scene_id; ALTER TABLE sessions DROP COLUMN members_json; ALTER TABLE chat_runs DROP COLUMN speaker_id; DROP TABLE scenes;`)
-  db.exec(`DROP TABLE status_turns; DROP TABLE speech_clips; DROP TABLE speech_references; DROP TABLE illustrations;
+  db.exec(`DROP TABLE status_turns; DROP TABLE speech_clips; DROP TABLE speech_references; DROP TABLE reply_resources;
     DROP TABLE memory_entries; DROP TABLE memory_books; ALTER TABLE request_snapshots DROP COLUMN sources_json;
     DELETE FROM configuration_initializations WHERE name IN ('tool-preferences', 'voice-library-v1', 'status-panel-library-v1')`)
   if (version < 9) db.exec(`ALTER TABLE entity_refs DROP COLUMN pinned_at;

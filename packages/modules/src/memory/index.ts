@@ -15,6 +15,8 @@ export const memory: ModuleDefinition<MemoryConfig> = {
       { key: 'read', kind: 'boolean', label: '允许模型按需读取正文' }, { key: 'write', kind: 'boolean', label: '允许模型写入和删除条目' },
       { key: 'guidance', kind: 'textarea', template: false, label: '给模型的记录约定', maxLength: 2000 }, { key: 'initial', kind: 'memory-entries', label: '初始条目' },
     ] },
+  publishContent: (_config, scope, id) => [{ key: 'notes', label: '常驻笔记与按需目录', kind: 'text',
+    ...(scope.memoryText?.has(id) ? { contribution: 'notes' } : { issue: '打开会话后读取记忆本' }) }],
   contributeContext: (config, scope, instanceId) => [{ contributionId: 'notes', name: '记忆与目录', template: false, text: scope.memoryText?.get(instanceId) ?? '', memoryScope: config.scope,
     mode: config.role === 'system' ? { kind: 'system' } : { kind: 'history', role: config.role, position: config.position === 'depth' ? { kind: 'depth', depth: config.depth } : config.position } }],
 }

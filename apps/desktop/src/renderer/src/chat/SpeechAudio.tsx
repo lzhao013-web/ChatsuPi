@@ -30,7 +30,7 @@ export async function decodeSpeechReference(file: File): Promise<ArrayBuffer> {
 let playing: HTMLAudioElement | null = null
 
 export function SpeechAudio({ kind, id, label, autoPlay = false, consumed }: {
-  kind: 'reference' | 'clip'; id: string; label: string; autoPlay?: boolean; consumed?: (id: string) => void
+  kind: 'reference' | 'clip' | 'asset'; id: string; label: string; autoPlay?: boolean; consumed?: (id: string) => void
 }) {
   const player = useRef<HTMLAudioElement>(null)
   const [error, setError] = useState('')

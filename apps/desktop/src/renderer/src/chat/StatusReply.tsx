@@ -24,8 +24,8 @@ export function InitialStatus({ panel, session, send, locked }: StatusProps & { 
     if (event.target === event.currentTarget) setOpen(event.currentTarget.open)
   }}>
     <summary>初始状态 · {panel.name}</summary>
-    {open && <><StatusPanelContent design={panel.design} values={panel.values} name={panel.name} />
-      {!locked && <StatusEditToggle {...{ panel, session, send }} />}</>}
+    {open && <><StatusPanelContent design={panel.design} sources={panel.content} resources={panel.resources} values={panel.values} name={panel.name} />
+      {!!panel.design.fields.length && !locked && <StatusEditToggle {...{ panel, session, send }} />}</>}
   </details>
 }
 
@@ -89,7 +89,7 @@ export function StatusReply({ panel, turn, session, send, locked, currentView }:
     </div>
     <div id={`${id}-panel`} role="tabpanel" aria-labelledby={`${id}-panel-tab`} className="status-reply-body" hidden={!view.expanded || section !== 'panel'}>
       {currentView ? <CurrentStatusContent key={`${panel.instanceId}:${panel.groupId}`} panel={panel} operations={currentView.operations} locked={locked} /> :
-        (!panel.design.css || (view.expanded && section === 'panel')) && <StatusPanelContent design={panel.design} values={values} name={panel.name} historical />}
+        (!panel.design.css || (view.expanded && section === 'panel')) && <StatusPanelContent design={panel.design} sources={turn.content} resources={turn.resources} values={values} name={panel.name} historical />}
     </div>
   </div>
 }

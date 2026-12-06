@@ -46,9 +46,11 @@ import { MarkdownContent } from './MarkdownContent'
 import { RegexReply } from './RegexReply'
 import { StatusReply, type StatusReplyView } from './StatusReply'
 import { StartingStatusPanel, currentStatusId, initialStatusId, type StatusPanelOperations } from './StatusActions'
-import { activeDrawing, IllustrationDialog, Picture } from './IllustrationDialog'
+import { activeDrawing, IllustrationDialog, PictureDetails } from './IllustrationDialog'
 import { DrawingPresets } from './IllustrationFields'
 import { VoiceLibraryOptions } from './VoicePicker'
+import type { ReplyResource } from '@chatsupi/core/entity-content'
+import { MessageResources, ResourcePlayback } from './ResourceValue'
 import { MessageFooter } from './MessageFooter'
 import { AssetImage, EntityAvatar, imageUrl, useBackgroundTone } from './Appearance'
 import { EntitySidecard } from './EntitySidecard'
@@ -240,6 +242,18 @@ export function Workspace() {
   const macroNames = useMemo(() => sessionMacroNames(state?.preview), [state?.preview])
   const missingMacros = macroNames.active.filter((name) => !Object.hasOwn(session?.context.customMacros ?? {}, name)).length
   const replySpeech = useReplySpeech(session?.id, setError)
+  const inlineByMessage = useMemo(() => {
+    const ids = new Set(state?.inlineResourceIds)
+    const grouped = new Map<string, ReplyResource[]>()
+    for (const resource of state?.replyResources ?? []) if (ids.has(resource.id)) {
+      const items = grouped.get(resource.messageId)
+      if (items) items.push(resource)
+      else grouped.set(resource.messageId, [resource])
+    }
+    return grouped
+  }, [state?.replyResources, state?.inlineResourceIds])
+  const requestedClip = replySpeech.clips.find(c => c.id === replySpeech.playId)
+  const playingId = requestedClip && session?.messages.some(m => m.id === requestedClip.messageId && speechVersion(m) === requestedClip.versionKey && m.text === requestedClip.sourceText) ? requestedClip.id : undefined
   const memoryNotice = session ? memoryNotices[session.id] : undefined
   const forkNotice = session ? forkNotices[session.id] : undefined
   const draft = session ? drafts[session.id] ?? '' : ''
@@ -269,7 +283,7 @@ export function Workspace() {
   }) : statusPanel ? [{ panel: statusPanel, owner: null }] : []
   const startingPanels = actionPanels.filter(({ panel }) => !panel.current)
   const startingSelection = sessionId ? startingStatusIds[sessionId] : undefined
-  const showStartingStatus = !!startingPanels.length && (!!startingSelection || startingPanels.some(({ panel }) => panel.design.actions?.length))
+  const showStartingStatus = !!startingPanels.length && (!!startingSelection || startingPanels.some(({ panel }) => panel.design.actions?.length || panel.content || panel.resources))
   const statusPending = statusPanel?.current?.state === 'pending'
   const statusFailed = statusPanel?.current?.state === 'failed'
   const statusTurns = useMemo(() => new Map(statusPanel?.turns.map((turn) => [turn.messageId, turn])), [statusPanel?.turns])
@@ -743,7 +757,7 @@ export function Workspace() {
             follow.current = nearBottom
             setAtBottom(nearBottom)
           }}>
-          <div className="message-column">
+          <ResourcePlayback.Provider value={{ playId: playingId, consumed: replySpeech.consumed }}><div className="message-column">
             {!rows.length && <div className="empty-conversation"><Sparkles size={28} /><h3>开始这一段对话</h3><p>模块提供默认内容，你决定实际发送什么。</p><button className="text-button" onClick={() => setEditor({ kind: 'entity', entity: state.currentEntity })}>编辑指令与资料</button></div>}
             {rows.map(({ id, message, attempts, detached }, rowIndex) => {
               const previousMessage = rows.slice(0, rowIndex).reverse().find((row) => row.message)?.message
@@ -772,7 +786,8 @@ export function Workspace() {
                 {outcome(attempts, generating ? undefined : () => send({ type: 'execution.dismiss', sessionId: session.id, runId: attempts.at(-1)!.id }))}
                 <ReplyActivity {...{ attempts, message, state, send, busy, renderText, displayMode }} live={generating ? live : undefined}>{liveContent(id, renderText)}</ReplyActivity>
                 {!!destinations?.get(attempts.at(-1)?.id ?? '')?.size && <div className="reply-footer">{destinationLinks(attempts)}</div>}
-                {state.illustrations?.filter(p => p.messageId === id && attempts.some(a => a.id === p.runId)).map(p => <Picture key={p.id} picture={p} onUseInGuide={() => void openGuide({ imageId: p.id })} />)}
+                <MessageResources items={inlineByMessage.get(id)?.filter(r => attempts.some(a => a.id === r.versionKey)) ?? []} />
+                {state.illustrations?.filter(p => p.messageId === id && attempts.some(a => a.id === p.runId)).map(p => <PictureDetails key={p.id} picture={p} onUseInGuide={() => void openGuide({ imageId: p.id })} />)}
               </article>
               const entry = state.messageEntries[message.id]
               const role = entry.mode.kind === 'system' ? 'system' : entry.mode.role
@@ -804,12 +819,12 @@ export function Workspace() {
                 <article aria-label={authorLabel} data-testid="chat-message" data-message-id={message.id} data-reply-id={message.author === 'model' ? message.id : undefined} className={`message-card ${message.author === 'user' ? 'from-user' : 'from-assistant'} ${!entry.enabled ? 'is-excluded' : ''} ${isLatestReply ? 'is-latest-reply' : ''} ${isInlineEditing ? 'is-inline-editing' : ''}`}>
                 {session.scene && message.speaker && <div className="scene-author"><EntityAvatar entity={author ?? message.speaker} />{message.speaker.name}</div>}
                 {message.author === 'user' && !isInlineEditing ? <div className="user-message-bubble" data-testid="user-message-bubble">{content}</div> : content}
-                {state.illustrations?.filter(p => p.messageId === id && p.runId === message.runId && p.greetingIndex === (message.author === 'initial' ? message.greetingIndex ?? 0 : 0)).map(p => <Picture key={p.id} picture={p} onUseInGuide={() => void openGuide({ imageId: p.id })} />)}
+                <MessageResources items={inlineByMessage.get(id)?.filter(r => r.versionKey === voiceVersion) ?? []} />
+                {state.illustrations?.filter(p => p.messageId === id && p.runId === message.runId && p.greetingIndex === (message.author === 'initial' ? message.greetingIndex ?? 0 : 0)).map(p => <PictureDetails key={p.id} picture={p} onUseInGuide={() => void openGuide({ imageId: p.id })} />)}
                 {active?.runId === message.runId && live?.phase === 'attaching' && attempts.find(r => r.id === message.runId) && <ProcessingLive run={attempts.find(r => r.id === message.runId)!} phase="attaching" step={active.processingStep} />}
-                {attempts.find(r => r.id === message.runId)?.processing?.attachments.map((a, i) => <ActivityFold key={`${message.runId}:${i}`} summary={`查看${a.label}`}><MarkdownContent text={a.text} /></ActivityFold>)}
+
                 {(clip || speechJob) && <SpeechAttachment key={`${id}:${voiceVersion}`} {...{ clip }} job={speechJob}
-                  stale={clip?.sourceText !== message.text} sessionId={session.id} autoPlay={!!clip && replySpeech.playId === clip.id && !generating}
-                  consumed={replySpeech.consumed} remove={(clipId) => void removeSpeech(clipId, session.id)} report={setError} />}
+                  stale={clip?.sourceText !== message.text} sessionId={session.id} remove={(clipId) => void removeSpeech(clipId, session.id)} report={setError} />}
                 {rowPanel && statusTurn && <StatusReply key={statusTurn.runId} panel={rowPanel} turn={statusTurn} session={session} send={send}
                   locked={statusLocked || isInlineEditing} currentView={currentPanel && statusOperations ? {
                     view: statusViews[statusViewKey(currentPanel.instanceId)] ?? { section: 'panel', expanded: true },
@@ -864,9 +879,10 @@ export function Workspace() {
               </Fragment>
             })}
             {latestRun?.replyId === null && outcome([latestRun])}
+            {state.resourceSurfaces?.map(surface => <section key={surface.instanceId} aria-label={surface.label} className="status-start-panel"><h3>{surface.label}</h3><MessageResources items={surface.resources} /></section>)}
             {showStartingStatus && statusOperations && <StartingStatusPanel panels={startingPanels} operations={statusOperations}
               selectedId={startingSelection ?? statusPanel?.instanceId} select={selectStartingStatus} locked={statusLocked} />}
-          </div>
+          </div></ResourcePlayback.Provider>
           </div>
           <footer className="composer">
             {!atBottom && <div className="scroll-to-bottom-anchor">

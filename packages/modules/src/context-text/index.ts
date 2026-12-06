@@ -26,6 +26,7 @@ export const contextText: ModuleDefinition<Config> = {
       { key: 'position', label: '历史位置', kind: 'select', visibleWhen: [{ field: 'role', values: ['user', 'assistant'] }], options: [{ value: 'start', label: '历史之前' }, { value: 'end', label: '历史之后' }, { value: 'depth', label: '按历史深度' }] },
       { key: 'depth', label: '历史深度', kind: 'number', min: 0, visibleWhen: [{ field: 'role', values: ['user', 'assistant'] }, { field: 'position', values: ['depth'] }] },
     ] },
+  publishContent: () => [{ key: 'body', label: '正文', kind: 'text', contribution: 'body' }],
   contributeContext: ({ text, template, role, position, depth, legacyBodyName }) => [{ contributionId: 'body', name: legacyBodyName ?? '正文', text, template,
     mode: role === 'system' ? { kind: 'system' } : { kind: 'history', role, position: position === 'depth' ? { kind: 'depth', depth } : position } }],
 }
