@@ -40,7 +40,8 @@ export function ToolsEditor({ state, send, busy, close, openSessionSettings, ope
   const { ask, confirmDialog } = useConfirm()
   const ordinary = session.messages.filter((message) => session.context.entries.some((entry) => entry.source.kind === 'message' && entry.source.messageId === message.id && entry.mode.kind === 'message'))
   const invalidPosition = (beforeMessageId: string | null) => beforeMessageId !== null && !ordinary.some((message) => message.id === beforeMessageId)
-  const hasBlockingInvalidHistory = state.toolGroups.some((group) => group.enabled && invalidPosition(group.beforeMessageId))
+  const historyExcluded = session.settings.toolHistoryMode === 'none'
+  const hasBlockingInvalidHistory = !historyExcluded && state.toolGroups.some((group) => group.enabled && invalidPosition(group.beforeMessageId))
   const [tab, setTab] = useState<ToolsTab>(() => hasBlockingInvalidHistory ? 'history' : 'tools')
 
   const pendingApprovals = state.toolCalls.filter((call) => call.status === 'awaiting' && !!call.scope && state.active.some((run) => run.runId === call.runId))
@@ -217,11 +218,16 @@ export function ToolsEditor({ state, send, busy, close, openSessionSettings, ope
 
     {tab === 'history' && <div className="inspector-stack" role="tabpanel" aria-label="工具历史的上下文参与与位置">
       <p className="hint">每条历史包含一轮完整的调用与结果，不能拆开。删除后不再参与未来请求，原始执行记录和过去的请求快照仍保留，不会撤销工具已发生的操作。</p>
+      {historyExcluded && <div className="flex flex-wrap items-center gap-2">
+        <span className="hint">本会话不发送历史工具调用。逐条选择仍会保存。</span>
+        <button type="button" className="text-button" onClick={openSessionSettings}>打开会话设置</button>
+      </div>}
       {!state.toolGroups.length && <p className="inspector-empty">暂无工具上下文历史。</p>}
       {state.toolGroups.map((group) => {
         const invalid = invalidPosition(group.beforeMessageId)
+        const included = group.enabled && !historyExcluded
         const owner = state.executions.find((run) => run.id === group.runId)
-        return <article className={`inspector-card ${invalid && group.enabled ? 'has-issue' : !group.enabled ? 'is-excluded' : ''}`} key={group.id} data-testid="tool-history" data-group-id={group.id}>
+        return <article className={`inspector-card ${invalid && included ? 'has-issue' : !included ? 'is-excluded' : ''}`} key={group.id} data-testid="tool-history" data-group-id={group.id}>
           <div className="inspector-card-head">
             <label className="check-label">
               <input type="checkbox" checked={group.enabled} disabled={busy || active || (!group.enabled && invalid)}
@@ -229,8 +235,8 @@ export function ToolsEditor({ state, send, busy, close, openSessionSettings, ope
               <span className="font-medium">参与上下文 · {summarizeToolGroup(group, state)}</span>
             </label>
             <div className="flex items-center gap-2">
-              <span className={`ui-pill ${invalid && group.enabled ? 'is-danger' : group.enabled ? 'is-success' : 'is-muted'}`}>
-                {invalid && group.enabled ? '位置失效' : group.enabled ? '已参与' : '已排除'}
+              <span className={`ui-pill ${invalid && included ? 'is-danger' : included ? 'is-success' : 'is-muted'}`}>
+                {invalid && included ? '位置失效' : included ? '已参与' : '已排除'}
               </span>
               <Button type="button" variant="secondary" className="tool-history-delete" disabled={busy || active} onClick={() => void removeGroup(group.id)}>
                 <Trash2 size={13} aria-hidden="true" />删除这条工具历史
@@ -238,7 +244,7 @@ export function ToolsEditor({ state, send, busy, close, openSessionSettings, ope
             </div>
           </div>
           {owner && <p className="hint mt-1">{executionOwner(owner, state)}</p>}
-          {invalid && <p className={group.enabled ? 'error-box mt-2' : 'hint mt-2'}>{group.enabled ? '此历史阻止发送：' : '此历史已排除：'}原定位消息已删除或移入系统区。可删除此历史，或重新定位后参与上下文。</p>}
+          {invalid && <p className={included ? 'error-box mt-2' : 'hint mt-2'}>{included ? '此历史阻止发送：' : '此历史已排除：'}原定位消息已删除或移入系统区。可删除此历史，或重新定位后参与上下文。</p>}
           <label className="mt-3">上下文插入位置（不改变调用归属）<select value={group.beforeMessageId ?? ''} disabled={busy || active} onChange={(event) => send({ type: 'tool.group', sessionId: session.id, version: session.version, groupId: group.id, enabled: group.enabled, beforeMessageId: event.target.value || null })}>
             <option value="">对话结尾</option>{invalid && <option value={group.beforeMessageId!}>原位置失效，请修正</option>}
             {ordinary.map((message, i) => <option key={message.id} value={message.id}>消息 {i + 1} 之前：{message.text.slice(0, 30)}</option>)}

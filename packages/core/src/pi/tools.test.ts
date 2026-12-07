@@ -39,6 +39,32 @@ describe('pi 原生工具循环', () => {
     expect(entry.execute).toHaveBeenCalledTimes(denyFirst ? 1 : 2)
     expect(result).toEqual(denyFirst ? { status: 'succeeded', text: '第一项未获准。', stopReason: 'stop' } : { status: 'succeeded', text: '', stopReason: 'toolUse' })
   })
+  it.each(['补上的正文', ''])('要求正文时，空回答的工具收尾信号不能跳过正文：%j', async (reply) => {
+    const entry = tool(), first = call('first')
+    entry.parameters = turnParameters(entry.parameters)
+    if (first.content[0].type !== 'toolCall') throw new Error('测试响应缺少工具调用')
+    first.content[0].arguments.end_turn = true
+    first.content.unshift({ type: 'thinking', thinking: '思考不算正文' })
+    const stream = vi.fn<StreamFn>().mockReturnValueOnce(responseStream(first)).mockReturnValueOnce(responseStream(assistant(reply)))
+    const result = await executeOnce({ model: testModel, messages: inputMessages(), signal: new AbortController().signal, options: {},
+      streamFn: stream, tools: [entry], requireReplyText: true })
+    expect(stream).toHaveBeenCalledTimes(2)
+    expect(stream.mock.calls[1][1].messages).toContainEqual(expect.objectContaining({ role: 'toolResult', toolCallId: 'first', isError: false }))
+    expect(entry.execute).toHaveBeenCalledTimes(1)
+    expect(result).toEqual(reply ? { status: 'succeeded', text: reply, stopReason: 'stop' } : { status: 'failed', text: '', error: 'missing-reply' })
+  })
+  it('要求正文时，之前已交付的正文可以和最后一批工具一起收尾', async () => {
+    const entry = tool(), first = call('first'), last = call('last')
+    entry.parameters = turnParameters(entry.parameters)
+    if (last.content[0].type !== 'toolCall') throw new Error('测试响应缺少工具调用')
+    last.content[0].arguments.end_turn = true
+    first.content.unshift({ type: 'text', text: '先前已交付的正文' })
+    const stream = vi.fn<StreamFn>().mockReturnValueOnce(responseStream(first)).mockReturnValueOnce(responseStream(last))
+    const result = await executeOnce({ model: testModel, messages: [], signal: new AbortController().signal, options: {},
+      streamFn: stream, tools: [entry], requireReplyText: true })
+    expect(stream).toHaveBeenCalledTimes(2)
+    expect(result).toEqual({ status: 'succeeded', text: '先前已交付的正文', stopReason: 'toolUse' })
+  })
   it('长度触顶时不执行被截断的工具调用，也不发起下一轮请求', async () => {
     const entry = tool(), message = call('truncated')
     message.stopReason = 'length'

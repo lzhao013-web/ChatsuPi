@@ -1149,6 +1149,22 @@ test('模型可在多轮工具后无正文收尾，保留全部台词且下次�
   expect(payload.messages.filter((message: { role: string }) => message.role === 'tool')).toHaveLength(3)
 })
 
+test('工具先收尾但模型始终未给正文时，保留已执行结果并提示，不自动重跑', async () => {
+  const { id } = await setup()
+  responsePlan = ['tool', 'answer']; answerText = ''; toolThinking = '正文尚未写出。'
+  toolArgs = name => ({ ...fileArgs(name), end_turn: true })
+  const done = await runWithApproval(id)
+  const run = done.runs[0]
+  expect(run).toMatchObject({ status: 'failed', text: '', outputMessageId: null, error: expect.stringContaining('模型未输出正文') })
+  expect(run.requests).toHaveLength(2)
+  expect(done.session!.messages.map(({ author }) => author)).toEqual(['user'])
+  expect(done.toolCalls).toHaveLength(1)
+  expect(done.toolCalls[0].status).toBe('succeeded')
+  expect(JSON.parse(run.requests[1].payloadJson).messages).toContainEqual(expect.objectContaining({ role: 'tool', tool_call_id: done.toolCalls[0].callId }))
+  await page.reload(); await openSession(page, '工具验收会话')
+  await expect(page.getByTestId('execution-message')).toContainText('有工具已执行，但模型未输出正文。')
+})
+
 test('非流式工具结果回填后立即显示等待模型响应，直到完整回复到达', async () => {
   const { id } = await setup('assistant', 'non-streaming')
   responsePlan = ['tool', 'answer']; holdAfterTool = true; toolText = '我先检查。'
@@ -1525,6 +1541,44 @@ test('可单独删除完整工具历史，其他组和执行记录保留，取�
   expect(JSON.stringify(requests.at(-1))).not.toContain(firstCall.toolCallId)
 })
 
+test('会话可暂时关闭跨轮工具历史，保留逐组选择和本轮工具反馈', async () => {
+  const { id } = await setup()
+  toolThinking = '上轮工具的公开思考。'
+  const before = await runWithApproval(id, true)
+  const oldCall = before.toolCalls[0]
+  expect(before.toolGroups[0].enabled).toBe(true)
+  await page.reload(); await openSession(page, '工具验收会话')
+  const settings = page.getByRole('dialog', { name: '会话设置', exact: true })
+  const changeHistory = async (value: string) => {
+    await page.getByRole('button', { name: '会话设置', exact: true }).click()
+    await settings.getByLabel('跨轮工具历史').selectOption(value)
+    await settings.getByRole('button', { name: '保存会话设置', exact: true }).click()
+    await expect(settings).not.toBeVisible()
+  }
+  await changeHistory('none')
+  const excluded = await load(id)
+  expect(excluded.session!.settings.toolHistoryMode).toBe('none')
+  expect(excluded.runs).toEqual(before.runs)
+  expect(excluded.toolGroups).toEqual(before.toolGroups)
+  expect(excluded.preview?.ok && excluded.preview.value.messages.some(message => !!message.toolGroupId)).toBe(false)
+  const input = await page.evaluate(({ id, version }) => window.chatsupiChat.previewInput({ type: 'generate', sessionId: id, version }), excluded.session!)
+  expect(input.ok && input.excluded).toContainEqual(expect.objectContaining({ id: before.toolGroups[0].id, reason: '本会话设置为不带历史工具调用' }))
+  toolThinking = ''; responsePlan = ['tool', 'answer']
+  const sent = await edit(id, { type: 'send', text: '再检查一次文件' })
+  if (sent.kind !== 'run') throw new Error('没有运行')
+  const done = await finish(id, sent.id), next = done.runs[0], newCall = done.toolCalls.at(-1)!
+  expect(next.status).toBe('succeeded')
+  expect(next.requests).toHaveLength(2)
+  expect(next.requests[0].payloadJson).not.toContain(oldCall.callId)
+  expect(next.requests[0].payloadJson).not.toContain('上轮工具的公开思考')
+  expect(next.requests[0].payloadJson).toContain(before.runs[0].text)
+  expect(next.requests[1].payloadJson).toContain(newCall.callId)
+  await changeHistory('selected')
+  const restored = await load(id)
+  expect(restored.preview?.ok && restored.preview.value.messages.filter(message => message.role === 'toolResult')).toHaveLength(2)
+  expect(restored.toolGroups).toEqual(done.toolGroups)
+})
+
 test('已有失效位置直接显示并允许删除，恢复发送且不改写过去请求', async () => {
   const { id } = await setup(), before = await runWithApproval(id)
   await app.close()
@@ -1724,7 +1778,7 @@ test('请求超限显示准确用量，运行期间修改预算只影响新运�
   expect(next.runs[0].requests[0].payloadJson).toContain('模型请求已用 1/4 次（含本次请求）')
 })
 
-test('聊天授权卡片可操作，拒绝不会执行文件工具', async () => {
+test('聊天拒绝工具调用后，只在本轮回填拒绝结果', async () => {
   const { id } = await setup()
   await page.reload(); await openSession(page, '工具验收会话')
   await page.getByLabel('输入消息').fill('读取 note.txt'); await page.getByRole('button', { name: '发送', exact: true }).click()
@@ -1736,6 +1790,12 @@ test('聊天授权卡片可操作，拒绝不会执行文件工具', async () =>
   expect(result.toolCalls[0].status).toBe('denied')
   expect(result.toolCalls[0].result).not.toContain('合成工具资料')
   expect(JSON.stringify(requests[1])).toContain('用户未批准执行')
+  expect(result.toolGroups[0].enabled).toBe(false)
+  responsePlan = ['answer']
+  const sent = await edit(id, { type: 'send', text: '换个问题' })
+  if (sent.kind !== 'run') throw new Error('没有运行')
+  const next = await finish(id, sent.id)
+  expect(next.runs[0].requests[0].payloadJson).not.toContain(call.callId)
 })
 test('取消授权等待释放运行锁，撤销授权不影响其他会话', async () => {
   const { id, entity } = await setup()

@@ -4,7 +4,7 @@ const field = 'end_turn'
 export function turnParameters(schema: object): object {
   const properties = 'properties' in schema ? schema.properties as Record<string, unknown> : {}
   if (Object.hasOwn(properties, field)) throw new Error(`工具参数名 ${field} 已保留给回合控制`)
-  return { ...schema, properties: { ...properties, [field]: { type: 'boolean', description: '如果不再需要查看工具结果或继续回答，在本批最后一个调用中设为 true。整批成功后结束本次回复，之前的正文会保留。需要看结果时省略或设为 false。' } } }
+  return { ...schema, properties: { ...properties, [field]: { type: 'boolean', description: '如果不再需要查看工具结果或继续回答，在本批最后一个调用中设为 true。整批成功且满足本次输出要求时结束。普通聊天必须先写正文，工具结果和思考不算正文。需要看结果时省略或设为 false。' } } }
 }
 
 export function businessArguments(args: unknown): unknown {

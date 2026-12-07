@@ -107,6 +107,7 @@ export type ReplyDisplayMode = z.infer<typeof replyDisplayModeSchema>
 export function resolveReplyDisplayMode(entityDefault?: ReplyDisplayMode, sessionOverride?: ReplyDisplayMode): ReplyDisplayMode {
   return sessionOverride ?? entityDefault ?? 'chronological'
 }
+const toolHistoryModeSchema = z.enum(['selected', 'none'])
 export const sceneSpeakerModeSchema = z.enum(['round-robin', 'model'])
 export const defaultAutoReplyLimit = 3
 export const maxAutoReplyLimit = 20
@@ -116,6 +117,7 @@ export interface SessionSettings {
   workspaceDirectory: string | null
   thinkingLevels?: Record<string, SessionThinkingLevel>
   replyDisplayMode?: ReplyDisplayMode
+  toolHistoryMode?: z.infer<typeof toolHistoryModeSchema>
   speech?: SpeechMode
   speechDirectionModelProfileId?: string
   sceneSpeakerMode?: z.infer<typeof sceneSpeakerModeSchema>
@@ -128,6 +130,7 @@ export function normalizeSessionSettings(raw: SessionSettings): SessionSettings 
     userPersonaId: raw.userPersonaId,
     workspaceDirectory: raw.workspaceDirectory,
     ...(raw.replyDisplayMode === undefined ? {} : { replyDisplayMode: raw.replyDisplayMode }),
+    ...(raw.toolHistoryMode === 'none' ? { toolHistoryMode: raw.toolHistoryMode } : {}),
     ...(raw.speech === undefined ? {} : { speech: raw.speech }),
     ...(raw.speechDirectionModelProfileId === undefined ? {} : { speechDirectionModelProfileId: raw.speechDirectionModelProfileId }),
     ...(levels && Object.keys(levels).length > 0 ? { thinkingLevels: levels } : {}),
@@ -155,6 +158,7 @@ export const sessionSettingsSchema = z.object({
   modelProfileId: id, userPersonaId: id.nullable(),
   workspaceDirectory: z.string().trim().max(4096).nullable().transform((value) => value || null),
   replyDisplayMode: replyDisplayModeSchema.optional(),
+  toolHistoryMode: toolHistoryModeSchema.optional(),
   speech: speechModeSchema.optional(),
   speechDirectionModelProfileId: id.optional(),
   thinkingLevels: z.record(id, sessionThinkingLevelSchema).optional(),

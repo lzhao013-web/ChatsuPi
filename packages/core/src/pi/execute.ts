@@ -13,7 +13,7 @@ export interface RunLimit { kind: 'requests' | 'calls' | 'milliseconds' | 'reque
 export type ExecutionResult =
   | { status: 'succeeded'; text: string; stopReason: 'stop' | 'toolUse' }
   | { status: 'failed'; text: string; error: 'provider'; hint?: string }
-  | { status: 'failed'; text: string; error: 'unsupported-response' | 'execution' | 'output-limit' }
+  | { status: 'failed'; text: string; error: 'unsupported-response' | 'execution' | 'output-limit' | 'missing-reply' }
   | { status: 'failed'; text: string; error: 'limit'; limit: RunLimit }
   | { status: 'cancelled'; text: string }
 export interface ModelFailureDiagnostic {
@@ -32,6 +32,7 @@ export interface ExecuteInput {
   promptCacheSessionId?: string
   tools?: AgentTool[]; beforeToolCall?: AgentLoopConfig['beforeToolCall']
   terminalTool?: string
+  requireReplyText?: boolean
   priorUsage?: { requests: number; calls: number; milliseconds: number }
   onUsage?: (usage: { requests: number; calls: number; milliseconds: number }) => void
   onEvent?: (event: AgentEvent, requestDurationMs?: number) => ReturnType<AgentEventSink>
@@ -91,7 +92,8 @@ export async function executeOnce(input: ExecuteInput): Promise<ExecutionResult>
       finishTurn: ({ message, toolResults }) => {
         const lastCall = message.content.findLast((block) => block.type === 'toolCall')
         if (message.stopReason === 'length' || !tools.length || !lastCall) return { action: 'end' }
-        endedWithTools = (input.terminalTool === lastCall.name || requestsTurnEnd(lastCall.arguments)) && toolResults.length > 0 && toolResults.every((result) => !result.isError)
+        endedWithTools = (!input.requireReplyText || !!text.trim()) && (input.terminalTool === lastCall.name || requestsTurnEnd(lastCall.arguments))
+          && toolResults.length > 0 && toolResults.every((result) => !result.isError)
         if (endedWithTools) return { action: 'end' }
       },
       beforeToolCall: input.beforeToolCall, toolExecution: 'sequential',
@@ -162,6 +164,7 @@ export async function executeOnce(input: ExecuteInput): Promise<ExecutionResult>
     if (response.stopReason === 'length') return { status: 'failed', text, error: 'output-limit' }
     if (endedWithTools) return { status: 'succeeded', text, stopReason: 'toolUse' }
     if (response.content.some((block) => block.type === 'toolCall') || response.stopReason !== 'stop') return { status: 'failed', text, error: 'unsupported-response' }
+    if (input.requireReplyText && !text.trim()) return { status: 'failed', text: '', error: 'missing-reply' }
     return { status: 'succeeded', text, stopReason: response.stopReason }
   } catch (error) {
     if (input.signal.aborted) return { status: 'cancelled', text }

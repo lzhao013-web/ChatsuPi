@@ -242,7 +242,7 @@ export function StatusPanelField({ name, setName, design, change, lockedFields, 
       {!lockedBehavior && <details className="settings-disclosure">
         <summary>模型字段权限</summary>
         <div className="status-design-options">
-          <p className="hint">自动结算会在回复后改值。仅勾选「点击后修改」时，模型只能提议，必须由你点按钮才生效。请同时在「允许模型声明按钮」中开启「提议修改字段」。</p>
+          <p className="hint">「自动结算」在回复后记录已经发生的变化，不用点击。「点击后修改」用于由你决定是否执行的动作，点下按钮才改值。要让模型提议这类动作，还需开启「允许模型声明按钮 → 提议修改字段」。</p>
           <table className="status-field-permissions">
             <thead><tr><th scope="col">字段</th><th scope="col">自动结算</th><th scope="col">点击后修改</th></tr></thead>
             <tbody>{design.fields.map((field) => {

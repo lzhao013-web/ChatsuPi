@@ -12,7 +12,7 @@
 | 全局凭据 | connection.key、connection.chatgpt、search.key | 模型连接 Key、ChatGPT 登录凭据、Tavily/Exa Key | data/credentials/vault.sqlite，safeStorage 加密 |
 | 实体 | Entity、ModuleInstance，entity.save | 显示名、头像等外观引用、回复展示默认值、模块实例、默认开关、实体模块配置 | config/entities/<id>.json |
 | 场景 | Scene，scene.* | 公共背景、默认成员和发言顺序 | scenes |
-| 会话 | SessionSettings，session.settings | modelProfileId、userPersonaId、workspaceDirectory、thinkingLevels、可选的 replyDisplayMode 与 speech | conversations.sqlite 的 sessions.settings_json |
+| 会话 | SessionSettings，session.settings | modelProfileId、userPersonaId、workspaceDirectory、thinkingLevels、可选的 replyDisplayMode、toolHistoryMode 与 speech | conversations.sqlite 的 sessions.settings_json |
 | 多人会话 | `session.members`、`session.settings`、`session.speaker` | 实际成员与顺序、下一位发言者、本场情况 | `sessions.members_json`、`sessions.entity_id`、`sessions.situation` |
 | 会话上下文 | SessionContext | 纳入集合、工具开关、世界书选择、贡献覆盖、名称覆盖、状态面板手动修正与独立动作记录、注入与位置等 | 单聊使用 sessions.context_json，多人会话将公共消息引用保存在此处，成员私有覆盖保存在 member_contexts |
 | 会话消息 | ChatMessage | 可编辑消息与初始化来源 | sessions.messages_json |

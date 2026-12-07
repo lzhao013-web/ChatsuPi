@@ -33,6 +33,7 @@ const failures = {
   provider: '供应商返回错误，请检查模型、输入形态、容量或接口设置。未自动重试。',
   execution: '执行失败，请检查网络和接入配置。未自动重试。',
   'unsupported-response': '未收到有效的最终回答。工具执行情况请检查调用记录。',
+  'missing-reply': '模型未输出正文。',
   'output-limit': '模型达到本次输出长度上限。若接口支持，请在全局模型配置中调高「最大输出 Token」。未自动重试。',
 }
 interface Running { memory: { id: string; write: boolean }[]; state: Omit<ActiveRun, 'awaitingApproval' | 'hasRunGrant' | 'processingStep'>; controller: AbortController; done: Promise<void>; tools: RunTools; turn?: ProcessingTurn }
@@ -210,7 +211,7 @@ export class RunService {
           const messages = toPiMessages(compiled.outputCarrier?.messages ?? compiled.messages, prepared.model)
           const mapRequest = requestMapper(compiled, inputSourceIdentity(session, entity, modules, null), tools, !!global.runBudget && Object.values(global.runBudget).some(v => v !== undefined))
           return executeOnce({
-            ...prepared, messages, signal: controller.signal, budget: global.runBudget,
+            ...prepared, messages, signal: controller.signal, budget: global.runBudget, requireReplyText: true,
             priorUsage: turn?.usage, onUsage: panel || turn ? used => { usage = used; if (turn) turn.io.usage = used } : undefined,
             ...(resolved.connection.kind === 'chatgpt-subscription' ? { promptCacheSessionId: session.id } : {}),
             tools: runTools.tools(), beforeToolCall: runTools.beforeToolCall,
@@ -309,7 +310,10 @@ export class RunService {
           if (turn && result.status === 'succeeded') turn.save()
           this.store.finishRun(runId, result.status, savedRunText, processingError ?? (result.status === 'failed' ? result.error === 'limit' ? formatRunLimit(result.limit)
             : result.error === 'output-limit' && resolved.model.maxTokens === null ? '模型达到服务端的输出长度上限。可缩短请求内容后重试。'
-            : result.error === 'provider' ? result.hint ?? failures.provider : failures[result.error] : null), answerId)
+            : result.error === 'provider' ? result.hint ?? failures.provider
+            : result.error === 'missing-reply' && runTools.groups.some(group => group.messages.some(message => message.role === 'toolResult' && !message.isError))
+              ? '有工具已执行，但模型未输出正文。请查看调用记录。未自动重试。'
+            : failures[result.error] : null), answerId)
         })
         if (turn && resume && result.status === 'succeeded') {
           state.phase = 'attaching'; state.text = ''; publishProgress()

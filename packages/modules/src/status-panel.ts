@@ -36,7 +36,7 @@ export const statusPanel: ModuleDefinition<StatusPanelBinding> = {
       toolId: 'reply-actions', scope: async () => '为本轮回复声明按钮，不执行动作',
       tool: {
         name: 'declare_panel_actions', label: '声明状态面板按钮', parameters: z.toJSONSchema(schema, { io: 'input' }),
-        description: '可为这条回复声明最多四个状态面板按钮。写完必要的回复正文后调用一次，可设 end_turn:true。参数只供用户点击时使用，调用本工具不会发消息、填草稿或改变状态。chat.send 的 text 是点击后代表用户发送的原文。chat.draft 只预填草稿。chat.generate 直接生成。status.change 修改当前状态面板。若同时开放了 chat.generate，可用 generateReply:true 在保存变更后直接生成。' +
+        description: '可为这条回复声明最多四个状态面板按钮。写完必要的回复正文后调用一次，可设 end_turn:true。参数只供用户点击时使用，调用本工具不会发消息、填草稿或改变状态。chat.send 的 text 是点击后代表用户发送的原文。chat.draft 只预填草稿。chat.generate 直接生成。status.change 提议一个尚未发生、由用户决定是否执行的动作。不要用按钮补记正文中已发生的状态变化，允许自动结算的字段会在回复后另行结算。若同时开放了 chat.generate，可用 generateReply:true 在保存变更后直接生成。' +
           (allowed.includes('status.change') ? `可修改的字段 ID：${writable.map(({ id, label }) => `${id}（${label}）`).join('、')}。` : ''),
         declareReplyActions: (args: unknown) => {
           const parsed = schema.safeParse(args)

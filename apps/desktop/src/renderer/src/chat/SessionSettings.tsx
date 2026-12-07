@@ -139,8 +139,16 @@ export function SessionSettings({ state, save, close, openMembers }: { openMembe
           change={(replyDisplayMode: ReplyDisplayMode | undefined) => setSettings({ ...settings, replyDisplayMode })} />
       </fieldset>
     </SettingsSection>
-    {active && <p className="warning-box mt-4">请等本次生成结束后再修改模型、人设或工作目录。</p>}
+    {active && <p className="warning-box mt-4">生成期间只能修改回复展示。</p>}
     <fieldset disabled={busy || picking || bookSelection.busy || active} className="session-settings-content">
+      <SettingsSection title="上下文" aria-label="会话上下文">
+        <label>跨轮工具历史<select className="settings-choice" value={settings.toolHistoryMode ?? 'selected'}
+          onChange={(event) => setSettings({ ...settings, toolHistoryMode: event.target.value === 'none' ? 'none' : undefined })}>
+          <option value="selected">沿用逐条选择</option>
+          <option value="none">不带历史工具调用</option>
+        </select></label>
+        <p className="hint">只控制新一轮是否收到旧工具调用、结果及附带思考。不影响同一轮工具反馈、聊天正文或执行记录。</p>
+      </SettingsSection>
       {speech && <SettingsSection title="角色语音" aria-label="角色语音">
         <label>回复语音模式<select className="settings-choice" value={speechMode ?? 'manual'} onChange={(event) => {
           const mode = event.target.value

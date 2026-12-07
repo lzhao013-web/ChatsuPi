@@ -213,7 +213,7 @@ export async function previewContext(entity: Entity, session: Session, registry:
 export function assembleContext(entity: Entity, session: Session, registry: ModuleRegistry, target: ResultTarget, groups: ContextToolGroup[], allowTools: boolean, resolved: ResolvedContext, macros: MacroRuntime): ContextPreview {
   const replacedToolGroupIds: string[] = []
   const enabledGroups = groups.filter((group) => {
-    if (!group.enabled) return false
+    if (session.settings.toolHistoryMode === 'none' || !group.enabled) return false
     if (target.kind !== 'replace' || group.replyId !== target.messageId) return true
     replacedToolGroupIds.push(group.id)
     return false
