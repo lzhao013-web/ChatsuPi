@@ -32,6 +32,7 @@ const testMemoryModule: ModuleDefinition<MemoryConfig> = {
 }
 
 import { guideTable } from '../storage/chat-store'
+import { entityToolGrantsTable } from '../storage/migrate-tools'
 import { sceneTables, sessionSituationColumn } from '../storage/scenes'
 
 function createTestDatabase(): Database.Database & { close: () => void } {
@@ -85,6 +86,7 @@ function createTestDatabase(): Database.Database & { close: () => void } {
     },
   }) as unknown as Database.Database & { close: () => void }
   raw.exec(guideTable)
+  raw.exec(entityToolGrantsTable)
   raw.exec(sceneTables)
   raw.exec(sessionSituationColumn)
   raw.exec(processingTables)

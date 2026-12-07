@@ -9,9 +9,10 @@ export interface ToolInfo {
   acceptsLocalImage?: true
   issueAction?: 'session-settings' | 'module-settings'
   sessionGrant?: { scope: string; notice: string; exactLabel?: string }
+  entityGrant?: { key: string; scope: string; notice: string }
   runGrant?: { label: string; notice: string }
 }
-export type ToolApprovalMemory = boolean | 'session' | 'run'
+export type ToolApprovalMemory = boolean | 'session' | 'run' | 'entity'
 // 会话开关跟随工具实例，不使用包含版本、配置和资源范围的授权键。
 export function toolPreferenceKey({ moduleId, instanceId, toolId }: Pick<ToolInfo, 'moduleId' | 'instanceId' | 'toolId'>): string {
   return JSON.stringify([moduleId, instanceId, toolId])
@@ -39,7 +40,7 @@ export interface RunStep {
   /** 本次模型请求的实测耗时，包含等待响应与流式输出，不包含工具处理。旧记录没有此字段。 */
   requestDurationMs?: number
 }
-export interface ToolGrant { key: string; scope: string; instanceId: string }
+export interface ToolGrant { key: string; scope: string; instanceId: string; entityWide?: true }
 export interface ToolGroup {
   id: string; runId: string; textInReply?: true; messages: Message[]; enabled: boolean; beforeMessageId: string | null
 }

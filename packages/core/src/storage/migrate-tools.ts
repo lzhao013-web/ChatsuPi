@@ -1,4 +1,11 @@
 import type Database from 'better-sqlite3'
+
+export const entityToolGrantsTable = `CREATE TABLE entity_tool_grants (
+  entity_id TEXT NOT NULL REFERENCES entity_refs(id) ON DELETE CASCADE,
+  key TEXT NOT NULL, scope TEXT NOT NULL, instance_id TEXT NOT NULL,
+  PRIMARY KEY(entity_id, key, scope)
+);`
+
 export function migrateTools(db: Database.Database): void {
   db.exec(`CREATE TABLE tool_calls (run_id TEXT NOT NULL REFERENCES chat_runs(id) ON DELETE CASCADE, call_id TEXT NOT NULL, json TEXT NOT NULL, PRIMARY KEY(run_id, call_id));
     CREATE TABLE tool_groups (id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE, json TEXT NOT NULL);

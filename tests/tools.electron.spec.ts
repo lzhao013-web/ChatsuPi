@@ -336,6 +336,79 @@ test('配置向导：限定读取范围、过期提议不覆盖、本轮授权�
   expect(JSON.stringify((await load(other.id)).session!.context)).not.toContain('用短句点评')
 })
 
+test('内置向导：从查看模块状态的授权卡片长期放行所有单聊和实体，可跨向导单聊撤销', async () => {
+  const { id: target, entity } = await setup()
+  const guide = await command({ type: 'guide.open' })
+  if (guide.kind !== 'session') throw new Error('未打开向导')
+  const guideEntity = (await load(guide.id)).currentEntity!
+  await page.reload()
+  await page.getByRole('button', { name: '打开 ChatsuPi 向导' }).click()
+
+  const start = async (sessionId: string, name: string, args: object) => {
+    toolNames = [name]; toolArgs = () => args; responsePlan = ['tool', 'answer']
+    const result = await edit(sessionId, { type: 'send', text: '检查模块配置' })
+    if (result.kind !== 'run') throw new Error('运行创建失败')
+    return result.id
+  }
+  const inspect = (sessionId: string, kind: string, target: string) => start(sessionId, 'inspect_configuration_target', { kind, target })
+  const record = async (id: string, run: string) => (await finish(id, run)).toolCalls.find(call => call.runId === run)
+  const approvalButton = (name: string) => page.getByTestId('tool-call').getByRole('button', { name, exact: true })
+  const allowAll = '允许查看所有单聊和实体的模块状态'
+  const once = await inspect(guide.id, 'session', target)
+  await expect(approvalButton(allowAll)).toBeVisible()
+  await approvalButton('允许这次调用').click()
+  expect(await record(guide.id, once)).toMatchObject({ status: 'succeeded' })
+  expect((await load(guide.id)).toolGrants).toEqual([])
+
+  const approved = await inspect(guide.id, 'session', target)
+  await approvalButton(allowAll).click()
+  expect(await record(guide.id, approved)).toMatchObject({ status: 'succeeded' })
+  expect((await load(guide.id)).toolGrants).toEqual([expect.objectContaining({ entityWide: true, scope: '查看所有单聊和实体的模块状态' })])
+
+  await app.close(); await launch()
+  const anotherGuide = await command({ type: 'session.create', entityId: guideEntity.id, title: '另一段向导授权测试' })
+  const otherEntity = await command({ type: 'entity.create', presetId: null, name: '批准后新建的实体' })
+  if (anotherGuide.kind !== 'session' || otherEntity.kind !== 'entity') throw new Error('未创建测试对象')
+  const other = (await load()).entities.find(e => e.id === otherEntity.id)!
+  const independentTool = { ...guideEntity.instances.find(i => i.moduleId === 'configuration-tools')!, instanceId: randomUUID() }
+  await command({ type: 'entity.save', ...other, instances: [independentTool], confirmedRemovedIds: [], confirmedSessionIds: [] })
+  const otherSession = await command({ type: 'session.create', entityId: other.id, title: '独立配置工具测试' })
+  if (otherSession.kind !== 'session') throw new Error('未创建目标单聊')
+
+  const readEntity = await inspect(anotherGuide.id, 'entity', other.id)
+  expect(await record(anotherGuide.id, readEntity)).toMatchObject({ status: 'succeeded', result: expect.stringContaining(other.name) })
+  const readSession = await inspect(anotherGuide.id, 'session', otherSession.id)
+  expect(await record(anotherGuide.id, readSession)).toMatchObject({ status: 'succeeded', result: expect.stringContaining('独立配置工具测试') })
+
+  await page.reload(); await openSession(page, '另一段向导授权测试')
+  const refuse = async (sessionId: string, runId: string) => {
+    const call = await waiting(sessionId)
+    expect(call.runId).toBe(runId)
+    await command({ type: 'tool.approve', sessionId, runId, callId: call.callId, allow: false, remember: false })
+    expect(await record(sessionId, runId)).toMatchObject({ status: 'denied' })
+  }
+  const preset = (await load()).presets[0]
+  const readPreset = await inspect(anotherGuide.id, 'preset', preset.id)
+  await expect(approvalButton('允许这次调用')).toBeVisible()
+  await expect(approvalButton(allowAll)).toHaveCount(0)
+  await refuse(anotherGuide.id, readPreset)
+  const write = await start(anotherGuide.id, 'add_session_instruction', { target, name: '不能自动写入', text: '测试' })
+  expect((await waiting(anotherGuide.id)).changePreview?.kind).toBe('configuration')
+  await refuse(anotherGuide.id, write)
+
+  const independent = await inspect(otherSession.id, 'entity', entity.id)
+  const pending = await waiting(otherSession.id)
+  await expect(command({ type: 'tool.approve', sessionId: otherSession.id, runId: independent, callId: pending.callId, allow: true, remember: 'entity' })).rejects.toThrow('不支持跨会话授权')
+  await refuse(otherSession.id, independent)
+
+  await openContextTools()
+  const grant = page.getByRole('dialog', { name: '会话工具与记录', exact: true }).getByTestId('tool-grant').filter({ hasText: '跨会话' })
+  await grant.getByRole('button', { name: /^撤销授权：/ }).click()
+  await expect(grant).toHaveCount(0)
+  const revoked = await inspect(guide.id, 'entity', other.id)
+  await refuse(guide.id, revoked)
+})
+
 test('配置向导：不依赖会话修改实体，同名就地选择，再另存为预设', async () => {
   await configureModel(page, { provider: { kind: 'openai-compatible', baseUrl: endpoint, modelId: 'test-model', authMode: 'none' }, maxTokens: 256, temperature: null })
   const a = await command({ type: 'entity.create', name: '小说审稿', presetId: 'assistant' }), b = await command({ type: 'entity.create', name: '小说审稿', presetId: null })

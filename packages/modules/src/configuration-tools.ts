@@ -19,6 +19,7 @@ const labels = { entity: '实体', session: '会话', preset: '预设' }
 interface Target { id: string; label: string; version: number; revision: number; modules: { name: string; included: boolean; enabled: boolean }[] }
 export interface ConfigurationActions {
   settings: SettingsAccess
+  isGuideSession: (id: string) => boolean
   readStatusPanel: (args: StatusAssemblyTarget, moduleId: string) => unknown
   previewStatusPanel: (args: StatusPreviewRequest, moduleId: string, images: boolean, signal: AbortSignal) => Promise<StatusPreviewFeedback>
   proposeStatusPanel: (args: StatusAssembly, module: ModuleTemplate) => PreparedToolChange
@@ -87,6 +88,13 @@ export function configurationTools(actions: ConfigurationActions): ModuleDefinit
           },
         } }, { toolId: 'inspect', scope: async () => '只查看模块名称和状态', resolveTargets: raw => { const a = inspectArgs.parse(raw); return targets(a.kind, a) }, tool: {
           name: 'inspect_configuration_target', label: '查看模块状态', description: '查看指定实体、单聊或预设的模块名称和启停状态。不读取聊天、规则正文、笔记或凭据。', parameters: parameters(inspectArgs),
+          approvalPolicy: raw => {
+            if (!sessionId || inspectArgs.parse(raw).kind === 'preset' || !actions.isGuideSession(sessionId)) return undefined
+            return { entityGrant: {
+              scope: '查看所有单聊和实体的模块状态',
+              notice: '长期允许后，向导可在任意向导单聊查看现有和新建对象的模块名称及启停状态，并把结果发给当前模型。',
+            } }
+          },
           execute: async (_call, raw) => {
             const { kind, target } = inspectArgs.parse(raw)
             if (kind === 'session') { const { label, modules } = actions.target(target); return output(JSON.stringify({ id: target, label, modules })) }

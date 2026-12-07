@@ -75,7 +75,11 @@ export class RunTools {
         call.approvedBy = remember === 'run' ? 'run' : 'once'
       }
     } else if (remember === 'run') throw new Error('此工具不支持本轮授权')
-    else if (allow && remember) {
+    else if (remember === 'entity') {
+      const { entityGrant, instanceId } = pending.tool
+      if (!allow || !entityGrant) throw new Error('此工具请求不支持跨会话授权')
+      this.store.saveEntityGrant(this.runId, { key: entityGrant.key, scope: entityGrant.scope, instanceId })
+    } else if (allow && remember) {
       const { key, instanceId, sessionGrant } = pending.tool
       const scope = remember === 'session' ? sessionGrant?.scope : pending.scope
       if (scope === undefined) throw new Error('此工具不支持在本会话内放行所有资源')
@@ -135,6 +139,7 @@ export class RunTools {
       if ('execute' in item.tool) {
         const policy = item.tool.approvalPolicy?.(args, target)
         if (policy === 'automatic') automatic = true
+        else if (policy && 'entityGrant' in policy) info = { ...info, entityGrant: { ...policy.entityGrant, key: item.info.key } }
         else if (policy) info = { ...info, sessionGrant: policy.sessionGrant }
       }
       call.tool = info
@@ -188,8 +193,11 @@ export class RunTools {
     call.args = raw
     if (automatic) return undefined
     if (item.approvalText) call.proposedText = item.approvalText.fields(args)
-    const granted = !selectedHere && (info.runGrant ? this.runGrants.has(info.key) : !change && this.store.grants(this.sessionId).some((grant) => grant.key === info.key &&
-      (grant.scope === call.scope || grant.scope === info.sessionGrant?.scope)))
+    const entityGrant = info.entityGrant
+    const grantedAcrossSessions = entityGrant && this.store.hasEntityGrant(this.runId, entityGrant.key, entityGrant.scope)
+    const granted = grantedAcrossSessions || (!selectedHere && (info.runGrant ? this.runGrants.has(info.key)
+      : !change && this.store.grants(this.sessionId).some(grant => grant.key === info.key &&
+        (grant.scope === call.scope || grant.scope === info.sessionGrant?.scope))))
     if (granted && info.runGrant) call.approvedBy = 'existing-run'
     if (!granted) {
       const allowed = await this.wait(call, info, signal)

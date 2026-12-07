@@ -50,6 +50,7 @@ export function SessionSettings({ state, save, close, openMembers }: { openMembe
   const selectedPersona = settings.userPersonaId ? state.global.personas.find((item) => item.id === settings.userPersonaId) : undefined
   const usesWorkspace = (session.scene ? state.entities.filter(member => session.scene!.memberIds.includes(member.id)) : [entity]).some(member => member.instances.some(instance => state.modules.some(module => module.moduleId === instance.moduleId && module.usesWorkspaceDirectory)))
   const directoryChanged = (settings.workspaceDirectory ?? null) !== (session.settings.workspaceDirectory ?? null)
+  const sessionGrantCount = state.toolGrants.filter(grant => !grant.entityWide).length
   const capability = state.modelThinking[settings.modelProfileId]
   const thinkingMode = capability?.mode ?? 'levels'
   const modelDefault = selectedModel?.thinkingLevel ?? null
@@ -215,7 +216,7 @@ export function SessionSettings({ state, save, close, openMembers }: { openMembe
             </Button>}
           </div>
         </div>
-        {directoryChanged && state.toolGrants.length > 0 && <p className="warning-box">修改工作目录后保存，将撤销本会话受影响文件工具的已保存授权（当前会话共 {state.toolGrants.length} 项授权）。</p>}
+        {directoryChanged && sessionGrantCount > 0 && <p className="warning-box">修改工作目录后保存，将撤销本会话受影响文件工具的已保存授权（当前会话共 {sessionGrantCount} 项授权）。</p>}
         <p className="hint">文件工具在此目录内访问文件，命令行从此目录启动。选择目录不等于批准执行。{!usesWorkspace && ' 当前实体还没有使用工作目录的模块。'}</p>
       </SettingsSection>
     </fieldset>

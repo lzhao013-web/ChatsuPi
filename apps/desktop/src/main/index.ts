@@ -134,6 +134,10 @@ async function bootstrap(): Promise<void> {
   upgradeGuideDefaults(mediaChat)
   registerBuiltinModules(registry, { readKey: (provider) => credentials.searchKey(provider), hasKey: (provider) => credentials.hasSearch(provider) }, (preset, request, signal) => drawing.generate(preset, request, 'tool', signal), {
     settings: guideSettings(mediaChat, registry, id => chat.settingsSession(id), id => chat.load(id), applyCommand),
+    isGuideSession: id => {
+      const guide = mediaChat.guide()
+      return !!guide && mediaChat.configurationSummary(id)?.entityId === guide.entityId
+    },
     readStatusPanel: (args, moduleId) => chat.readStatusAssembly(args, moduleId),
     previewStatusPanel: (args, moduleId, images, signal) => {
       const design = chat.statusPreviewDesign(args.source, moduleId)

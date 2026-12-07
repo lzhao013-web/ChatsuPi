@@ -87,7 +87,7 @@ export function ToolCard({ call, state, send, busy, standalone = false }: TraceV
   const needsApproval = !!send && active && call.status === 'awaiting' && !!call.scope
   const expanded = choice?.approval === needsApproval ? choice.expanded : needsApproval
   const summary = callSummary(call)
-  const sessionGrant = call.tool?.sessionGrant, runGrant = call.tool?.runGrant, preview = call.changePreview
+  const sessionGrant = call.tool?.sessionGrant, runGrant = call.tool?.runGrant, entityGrant = call.tool?.entityGrant, preview = call.changePreview
   const command = call.name === 'run_command'
   const outcome = command && (call.status === 'succeeded' || call.status === 'failed') ? toolResultSummary(call.result) : undefined
   const decide = (allow: boolean, memory: ToolApprovalMemory, targetChoice?: string, imageChoice?: string) => {
@@ -131,12 +131,13 @@ export function ToolCard({ call, state, send, busy, standalone = false }: TraceV
           </div>}
           {preview && <ChangePreview preview={preview} trial />}
           {runGrant ? <p className="hint">{runGrant.notice}</p> : sessionGrant ? <p className="hint">{sessionGrant.notice}</p> : !preview && <>
-            <p className="hint">只批准此工具请求。停止不能撤销已发生的读取、传输或费用。</p>
+            <p className="hint">{entityGrant?.notice ?? '只批准此工具请求。停止不能撤销已发生的读取、传输或费用。'}</p>
             <label className="check-label tool-approval-remember"><input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} />记住本会话相同工具、配置与范围的授权</label>
           </>}
           {call.proposedText && <details><summary>查看或修改本次提示词</summary>{Object.entries(edits ?? call.proposedText).map(([key,value]) => <label key={key}>{key}<textarea aria-label={key} value={value} onChange={e => setEdits({ ...call.proposedText, ...edits, [key]: e.target.value })} /></label>)}</details>}
           <div className="tool-approval-actions">
             <Button type="button" disabled={busy} onClick={() => decide(true, !preview && !runGrant && !sessionGrant && remember)}>{preview ? (preview.kind === 'create' ? '创建文件' : '应用本次修改') : command ? '运行一次' : '允许这次调用'}</Button>
+            {!preview && entityGrant && <Button type="button" variant="secondary" disabled={busy} onClick={() => decide(true, 'entity')}>允许{entityGrant.scope}</Button>}
             {runGrant && <Button type="button" variant="secondary" disabled={busy} onClick={() => decide(true, 'run')}>{runGrant.label}</Button>}
             {!preview && sessionGrant && !edits && <>
               <Button type="button" variant="secondary" disabled={busy} onClick={() => decide(true, true)}>{sessionGrant.exactLabel ?? '记住此站点'}</Button>

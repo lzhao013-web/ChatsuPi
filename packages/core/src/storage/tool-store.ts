@@ -53,6 +53,24 @@ export class ToolStore {
   grant(sessionId: string, grant: ToolGrant): void {
     this.db.prepare('INSERT OR IGNORE INTO tool_grants VALUES (?, ?, ?, ?)').run(sessionId, grant.key, grant.scope, grant.instanceId)
   }
+  entityGrants(entityId: string): ToolGrant[] {
+    const rows = this.db.prepare('SELECT key, scope, instance_id AS instanceId FROM entity_tool_grants WHERE entity_id = ?').all(entityId) as ToolGrant[]
+    return rows.map(grant => ({ ...grant, entityWide: true }))
+  }
+  hasEntityGrant(runId: string, key: string, scope: string): boolean {
+    return !!this.db.prepare(`SELECT 1 FROM entity_tool_grants AS g JOIN chat_runs AS r ON r.speaker_id = g.entity_id
+      WHERE r.id = ? AND g.key = ? AND g.scope = ?`).get(runId, key, scope)
+  }
+  saveEntityGrant(runId: string, { key, scope, instanceId }: ToolGrant): void {
+    this.db.prepare(`INSERT OR IGNORE INTO entity_tool_grants (entity_id, key, scope, instance_id)
+      SELECT speaker_id, ?, ?, ? FROM chat_runs WHERE id = ?`).run(key, scope, instanceId, runId)
+  }
+  revokeEntityGrant(entityId: string, key: string, scope: string): void {
+    this.db.prepare('DELETE FROM entity_tool_grants WHERE entity_id = ? AND key = ? AND scope = ?').run(entityId, key, scope)
+  }
+  revokeEntityInstanceGrants(entityId: string, instanceId: string): void {
+    this.db.prepare('DELETE FROM entity_tool_grants WHERE entity_id = ? AND instance_id = ?').run(entityId, instanceId)
+  }
   revokeGrant(sessionId: string, key: string, scope: string): void {
     this.db.prepare('DELETE FROM tool_grants WHERE session_id = ? AND key = ? AND scope = ?').run(sessionId, key, scope)
   }

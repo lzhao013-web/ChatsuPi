@@ -1,6 +1,6 @@
 import Database from 'better-sqlite3'
 import { migrateTemplates } from './migrate-templates'
-import { migrateTools } from './migrate-tools'
+import { entityToolGrantsTable, migrateTools } from './migrate-tools'
 import { migrateExecutions } from './migrate-executions'
 import { migrateEntityPinning } from './migrate-entity-pinning'
 
@@ -66,6 +66,7 @@ const migrations = [
   processingTables,
   guideTable,
   migrateReplyResources,
+  entityToolGrantsTable,
 ]
 
 export function openDatabase(filename: string): Database.Database {

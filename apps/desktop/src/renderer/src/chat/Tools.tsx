@@ -49,10 +49,11 @@ export function ToolsEditor({ state, send, busy, close, openSessionSettings, ope
   const effectiveTools = state.tools.filter((tool) => tool.enabled && !tool.issue)
   const executionRuns = [...state.executions.filter((run) => state.toolCalls.some((call) => call.runId === run.id))].reverse()
   const hasCallIssue = state.toolCalls.some((call) => call.status === 'unknown' || call.status === 'failed')
+  const hasSessionGrants = state.toolGrants.some(grant => !grant.entityWide)
 
   const describeGrant = (grant: ChatState['toolGrants'][number]) => {
     const matchedTool = state.tools.find((tool) => tool.key === grant.key)
-      ?? state.toolCalls.find((call) => call.tool?.key === grant.key)?.tool
+      ?? state.toolCalls.find((call) => (grant.entityWide ? call.tool?.entityGrant?.key : call.tool?.key) === grant.key)?.tool
     const owner = state.entities.find(member => member.instances.some(item => item.instanceId === grant.instanceId))
     const instance = owner?.instances.find(item => item.instanceId === grant.instanceId)
     return {
@@ -117,7 +118,7 @@ export function ToolsEditor({ state, send, busy, close, openSessionSettings, ope
             <h3 className="flex items-center gap-1.5"><ShieldCheck size={15} aria-hidden="true" />已保存授权</h3>
             <span className="ui-pill">{state.toolGrants.length} 项</span>
           </div>
-          <Button type="button" variant="secondary" disabled={busy || (!active && state.toolGrants.length === 0)} onClick={() => send({ type: 'tool.revoke', sessionId: session.id })}>
+          <Button type="button" variant="secondary" disabled={busy || (!active && !hasSessionGrants)} onClick={() => send({ type: 'tool.revoke', sessionId: session.id })}>
             <ShieldOff size={13} aria-hidden="true" />撤销会话全部授权并停止
           </Button>
         </div>
@@ -125,17 +126,17 @@ export function ToolsEditor({ state, send, busy, close, openSessionSettings, ope
           : <ul className="tool-grant-list">
             {state.toolGrants.map((grant) => {
               const info = describeGrant(grant)
-              return <li key={`${grant.key}:${grant.scope}`} className="tool-grant-row" data-testid="tool-grant">
+              return <li key={JSON.stringify([grant.key, grant.scope, !!grant.entityWide])} className="tool-grant-row" data-testid="tool-grant">
                 <div className="tool-grant-info">
                   <div className="tool-grant-title">
                     <strong>{info.toolLabel}</strong>
                     <span className={`ui-pill ${info.activeTool ? '' : 'is-muted'}`}>{info.instanceName}</span>
                   </div>
-                  <p className="tool-grant-scope" title={grant.scope}>授权范围：{grant.scope}</p>
+                  <p className="tool-grant-scope" title={grant.scope}>授权范围：{grant.scope}{grant.entityWide && ' · 跨会话'}</p>
                 </div>
                 <Button type="button" variant="quiet" className="tool-grant-revoke" disabled={busy}
                   aria-label={`撤销授权：${info.toolLabel}（${grant.scope}）`}
-                  onClick={() => send({ type: 'tool.revoke', sessionId: session.id, grant: { key: grant.key, scope: grant.scope } })}>撤销此项</Button>
+                  onClick={() => send({ type: 'tool.revoke', sessionId: session.id, grant: { key: grant.key, scope: grant.scope, entityWide: grant.entityWide } })}>撤销此项</Button>
               </li>
             })}
           </ul>}

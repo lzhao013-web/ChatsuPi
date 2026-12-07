@@ -186,7 +186,7 @@ export class ChatService {
       moduleIssues, replyRegex, tools, executions, dismissedRunIds: this.store.dismissedRunIds(session.id), statusPanel: panel?.view ?? null,
       memoryBooks: books.map(({ instanceId, scope, name, revision, entries, id }) => ({ instanceId, scope, name, revision, entries, lockedBy: this.runs.memoryOwner(id) })),
       ...presentation.distribute(publications), illustrations: new IllustrationStore(this.store.db).list(session.id), toolCalls: this.tools.calls(session.id), toolGroups: groups,
-      toolGrants: this.tools.grants(session.id), runSteps: this.tools.steps(session.id),
+      toolGrants: [...this.tools.grants(session.id), ...(session.scene ? [] : this.tools.entityGrants(entity.id))], runSteps: this.tools.steps(session.id),
     }
   }
   private async compileInputPreview(query: ChatInputPreviewQuery) {
@@ -379,7 +379,10 @@ export class ChatService {
         ...(command.replyDisplayMode === undefined ? {} : { replyDisplayMode: command.replyDisplayMode }),
       })
       this.seedMemory(command.instances.filter((item) => !old.instances.some((prior) => prior.instanceId === item.instanceId)), old.id, null)
-      for (const id of removed) this.memory.removeInstance(id)
+      for (const id of removed) {
+        this.memory.removeInstance(id)
+        this.tools.revokeEntityInstanceGrants(old.id, id)
+      }
       if (!removed.length) return
       for (const summary of affected) {
         const session = this.store.session(summary.id,old.id)
@@ -691,8 +694,11 @@ export class ChatService {
       return { kind: 'done' }
     }
     if (command.type === 'tool.revoke') {
-      this.store.session(command.sessionId)
-      if (command.grant) this.tools.revokeGrant(command.sessionId, command.grant.key, command.grant.scope)
+      const session = this.store.session(command.sessionId)
+      if (command.grant?.entityWide) {
+        if (session.scene) throw new Error('请在该实体的单聊中撤销跨会话授权')
+        this.tools.revokeEntityGrant(session.entityId, command.grant.key, command.grant.scope)
+      } else if (command.grant) this.tools.revokeGrant(command.sessionId, command.grant.key, command.grant.scope)
       else { this.tools.revoke(command.sessionId); this.runs.revoke(command.sessionId); this.sceneTurns.stop(command.sessionId) }
       return { kind: 'done' }
     }
