@@ -214,7 +214,7 @@ export class RunService {
             ...prepared, messages, signal: controller.signal, budget: global.runBudget, requireReplyText: true,
             priorUsage: turn?.usage, onUsage: panel || turn ? used => { usage = used; if (turn) turn.io.usage = used } : undefined,
             ...(resolved.connection.kind === 'chatgpt-subscription' ? { promptCacheSessionId: session.id } : {}),
-            tools: runTools.tools(), beforeToolCall: runTools.beforeToolCall,
+            tools: runTools.tools({ modelAcceptsImages: prepared.model.input.includes('image') }), beforeToolCall: runTools.beforeToolCall,
             ...(compiled.outputCarrier && { outputCarrier: { tool: compiled.outputCarrier.tool, onResponse: (response: OutputCarrierResponse) => { carrierResponse = response } } }),
             onRequestStart: () => {
               state.sequence++; state.phase = 'waiting'; state.text = ''; state.thinking = ''

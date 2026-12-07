@@ -39,8 +39,8 @@ describe('提供者与展示者独立装配', () => {
     expect(show(['first', 'second']).inlineResourceIds).toEqual(replies.map(r => r.id))
   })
   it('同一种类型只允许一个面板区域，纯资源布局无需假字段', () => {
-    const area = { kind: 'resources', valueType: 'audio', label: '播放器' }
-    expect(statusPanelSchema.safeParse({ fields: [], layout: [area] }).success).toBe(true)
-    expect(statusPanelSchema.safeParse({ fields: [], layout: [area, area] }).success).toBe(false)
+    const area = `<panel-resources type="audio" label="播放器"></panel-resources>`
+    expect(statusPanelSchema.safeParse({ fields: [], html: area }).success).toBe(true)
+    expect(statusPanelSchema.safeParse({ fields: [], html: area.repeat(2) }).success).toBe(false)
   })
 })

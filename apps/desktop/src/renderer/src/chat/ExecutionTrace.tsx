@@ -7,7 +7,7 @@ import { ChevronRight, ShieldAlert } from 'lucide-react'
 import type { ReplyDisplayMode } from '@chatsupi/core/configuration'
 import type { ChatCommand, ChatMessage, ChatState, RunProgress, RunStep, RunSummary, ToolApprovalMemory, ToolCallRecord } from '@chatsupi/core/chat-contracts'
 import { Button } from '../components/ui/button'
-import { activitySummary, callSummary, replyThoughts, replyTimeline, runStatusNames, toolCallSummary, toolResultSummary, toolResultText, triggerNames, type ActivitySegment } from './transcript'
+import { activitySummary, callSummary, replyThoughts, replyTimeline, runStatusNames, toolCallSummary, toolResultImages, toolResultSummary, toolResultText, triggerNames, type ActivitySegment } from './transcript'
 import { GenerationStatus, ThinkingPanel } from './GenerationStatus'
 import { MarkdownContent } from './MarkdownContent'
 import { ActivityToggle } from './ActivityToggle'
@@ -74,6 +74,7 @@ function ToolDiagnostics({ call }: { call: ToolCallRecord }) {
   return <>{call.name === 'run_command' ? <><CommandProposal call={call} />{call.approvedBy && <p className="hint">{commandApprovals[call.approvedBy]}</p>}</>
     : <><h5>调用参数</h5><pre className="tool-data-surface">{JSON.stringify(call.args, null, 2)}</pre></>}
     <h5>执行结果</h5><pre className="tool-data-surface">{toolResultText(call.result)}</pre>
+    {toolResultImages(call.result).map((src, index) => <img key={index} src={src} alt={call.name === 'preview_status_panel' ? (index === 0 ? '宽面板预览' : '窄面板预览') : `工具结果图片 ${index + 1}`} className="mt-2 max-w-full" loading="lazy" />)}
     <details onToggle={e => setRaw(e.currentTarget.open)}><summary>原始记录 · 只读</summary>{raw && <pre className="tool-data-surface">{JSON.stringify(call, null, 2)}</pre>}</details></>
 }
 

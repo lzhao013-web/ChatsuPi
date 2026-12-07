@@ -1,7 +1,10 @@
 import { z } from 'zod'
-import { contentKind, contentRefSchema, type ContentKind, type DisplayResource, type ContentRef, type ContentSnapshot, type EntityContentReader } from './entity-content'
+import type { ImageContent } from '@earendil-works/pi-ai'
+import { contentRefSchema, type ContentKind, type DisplayResource, type ContentRef, type ContentSnapshot, type EntityContentReader } from './entity-content'
 
-const fieldId = z.string().regex(/^[a-z][a-z0-9_]{0,31}$/u, '字段标识须以小写字母开头，长度不超过 32').refine((id) => !Object.hasOwn(Object.prototype, id), '保留字段标识')
+import { parseStatusTemplate, statusConditionSchema as conditionSchema, statusContentSlots, statusIdentifier as fieldId, type StatusCondition } from './status-template'
+
+export { parseStatusTemplate, statusContentSlots, resourceKinds, statusContentTag, type StatusCondition, type StatusTemplateNode } from './status-template'
 const label = z.string().trim().min(1).max(80)
 const words = z.string().max(600)
 const item = z.string().trim().min(1).max(120)
@@ -44,12 +47,6 @@ export const statusProposalSchema = z.strictObject({ changes: z.array(z.union([
   statusChangesSchema.element.extend({ evidence }), z.strictObject({ field: fieldId, delta, evidence }),
 ])).max(16) })
 
-const fieldReference = z.strictObject({ field: fieldId })
-const conditionSchema = z.union([
-  z.strictObject({ field: fieldId, op: z.enum(['eq', 'ne', 'lt', 'lte', 'gt', 'gte']), value: z.union([number, words, fieldReference]) }),
-  z.strictObject({ field: fieldId, op: z.enum(['contains', 'notContains']), value: item }),
-])
-export type StatusCondition = z.infer<typeof conditionSchema>
 const requirements = z.array(z.strictObject({ when: conditionSchema, reason: label })).max(8)
 export const statusActionIdSchema = fieldId
 const actionIdentity = { id: statusActionIdSchema, label }
@@ -78,7 +75,7 @@ const actionSchema = z.union([
 const contextRuleSchema = z.strictObject({ when: conditionSchema, text: words })
 const behaviorShape = {
   actions: z.array(actionSchema).max(8).optional(), contextRules: z.array(contextRuleSchema).max(8).optional(),
-  modelActions: z.array(effectKind).max(4).optional(),
+  modelActions: z.array(effectKind).max(4).optional().describe('新设计只用 chat.send（开始下一轮）或 status.change（切换设置）。旧配置中的其他值不产生选项。'),
   // 旧版的自动提取配置仅沿用为声明「发送文字」按钮的许可。
   replyChoices: z.boolean().optional(),
 }
@@ -124,33 +121,13 @@ export interface StatusActionRecord {
   changes: { field: string; before: StatusValue; value: StatusValue }[]
 }
 export interface StatusActionEntry extends StatusActionRecord { afterMessageId: string | null; startsReply?: true; replyAction?: { runId: string; id: string } }
-const nodeBase = { className: z.string().max(160).optional(), when: conditionSchema.optional() }
-const nodeSchema = z.discriminatedUnion('kind', [
-  z.strictObject({ ...nodeBase, kind: z.enum(['value', 'badge', 'meter']), field: fieldId, label: z.string().max(80).optional(), suffix: z.string().max(32).optional(), showValue: z.boolean().optional() }),
-  z.strictObject({ ...nodeBase, kind: z.literal('text'), text: words }),
-  z.strictObject({ ...nodeBase, kind: z.literal('divider') }),
-  z.strictObject({ ...nodeBase, kind: z.literal('content'), slot: fieldId, valueType: contentKind, label }),
-  z.strictObject({ ...nodeBase, kind: z.literal('resources'), valueType: contentKind, label }),
-])
-const layoutSchema = z.array(nodeSchema, '不支持旧版状态面板布局。layout 必须是组件数组，外观由 CSS 控制。').max(64)
-  .describe('按阅读顺序列出组件，不包含按钮或布局容器。字段、资源与按钮的位置和尺寸由 CSS 控制。')
-export type StatusNode = z.infer<typeof nodeSchema>
-
-export function resourceKinds(layout: StatusNode[]): ContentKind[] {
-  return layout.flatMap(node => node.kind === 'resources' ? [node.valueType] : [])
-}
-
-export function statusContentSlots(layout: StatusNode[]) {
-  return layout.filter(node => node.kind === 'content')
-}
-
-export function resolvePanelContent(layout: StatusNode[], bindings: Record<string, ContentRef> | undefined, reader: Pick<EntityContentReader, 'read'>): ContentSnapshot | undefined {
-  const slots = statusContentSlots(layout)
+export function resolvePanelContent(html: string, bindings: Record<string, ContentRef> | undefined, reader: Pick<EntityContentReader, 'read'>): ContentSnapshot | undefined {
+  const slots = statusContentSlots(html)
   if (!slots.length) return undefined
-  return Object.fromEntries(slots.map(({ slot, valueType }) => {
+  return Object.fromEntries(slots.map(({ slot, type }) => {
     const ref = bindings?.[slot]
     const result = ref ? reader.read(ref) : { issue: '未绑定内容来源' }
-    return [slot, 'issue' in result || result.kind === valueType ? result : { issue: '来源类型不匹配，请重新绑定' }]
+    return [slot, 'issue' in result || result.kind === type ? result : { issue: '来源类型不匹配，请重新绑定' }]
   }))
 }
 
@@ -162,12 +139,15 @@ export function validStatusValue(field: StatusField, value: unknown): value is S
 }
 
 const css = z.string().max(32_768, '面板 CSS 不能超过 32768 个字符').optional()
-export const statusLayoutDraftSchema = z.strictObject({ layout: layoutSchema, css })
-export const statusAppearancePatchSchema = statusLayoutDraftSchema.partial().refine(value => value.layout !== undefined || value.css !== undefined, '至少提供 css 或 layout')
+const htmlSchema = z.string('不支持旧版状态面板布局。请移除 layout 并提供 html 模板。')
+  .trim().min(1, '请输入 HTML 模板').max(32_768, '面板 HTML 不能超过 32768 个字符')
+  .describe('HTML 片段，使用标准容器和 panel-* 标记绑定数据与动作，不使用旧版 layout。')
+const statusAppearanceSchema = z.strictObject({ html: htmlSchema, css })
+export const statusAppearancePatchSchema = statusAppearanceSchema.partial().refine(value => value.html !== undefined || value.css !== undefined, '至少提供 html 或 css')
 export const statusPanelSchema = z.strictObject({
   fields: z.array(fieldSchema).max(16),
-  ...behaviorShape, ...statusLayoutDraftSchema.shape,
-}).superRefine(({ fields, actions, contextRules, layout }, ctx) => {
+  ...behaviorShape, ...statusAppearanceSchema.shape,
+}).superRefine(({ fields, actions, contextRules, html }, ctx) => {
   const byId = new Map(fields.map((field) => [field.id, field]))
   if (byId.size !== fields.length) ctx.addIssue({ code: 'custom', path: ['fields'], message: '字段标识不可重复' })
   const issue = (path: (string | number)[], message: string) => ctx.addIssue({ code: 'custom', path, message })
@@ -202,25 +182,51 @@ export const statusPanelSchema = z.strictObject({
     if (problem) issue(['actions', index, 'effect'], problem)
   })
   contextRules?.forEach(({ when }, index) => check(when, ['contextRules', index, 'when']))
-  const kinds = resourceKinds(layout)
-  if (new Set(kinds).size !== kinds.length) issue(['layout'], '每种类型只能由一个资源区域接管')
-  if (!fields.length && !kinds.length && !statusContentSlots(layout).length) issue(['fields'], '至少需要一个状态字段、只读内容位置或资源区域')
+  const template = parseStatusTemplate(html)
+  for (const problem of template.issues) issue(['html'], problem)
+  if (template.issues.length) return
+  const kinds = new Set<ContentKind>()
   const slotTypes = new Map<string, ContentKind>()
-  for (const { slot, valueType } of statusContentSlots(layout)) {
-    if (slotTypes.has(slot) && slotTypes.get(slot) !== valueType) issue(['layout'], `内容位置「${slot}」的类型不一致`)
-    slotTypes.set(slot, valueType)
-  }
-  layout.forEach((node, index) => {
-    const path = ['layout', index]
-    if ('field' in node) {
-      const field = byId.get(node.field)
-      if (!field) issue([...path, 'field'], `字段「${node.field}」不存在`)
-      else if (node.kind === 'meter' && field.kind !== 'number') issue([...path, 'field'], '进度条只能绑定数值字段')
+  const actionSlots = new Set<string>()
+  for (const node of template.bindings) {
+    if (node.kind === 'panel-field') {
+      const { ref, view } = node.binding
+      const field = byId.get(ref)
+      if (!field) issue(['html'], `字段「${ref}」不存在`)
+      else if (view === 'meter' && field.kind !== 'number') issue(['html'], '进度条只能绑定数值字段')
+    } else if (node.kind === 'panel-content') {
+      const { slot, type } = node.binding
+      if (slotTypes.has(slot) && slotTypes.get(slot) !== type) issue(['html'], `内容位置「${slot}」的类型不一致`)
+      slotTypes.set(slot, type)
+    } else if (node.kind === 'panel-resources') {
+      if (kinds.has(node.binding.type)) issue(['html'], '每种类型只能由一个资源区域接管')
+      kinds.add(node.binding.type)
+    } else {
+      if (actionSlots.has(node.binding.source)) issue(['html'], '固定按钮和本轮按钮各只能有一个插槽')
+      actionSlots.add(node.binding.source)
     }
-    if (node.when) check(node.when, [...path, 'when'])
-  })
+  }
+  if (!fields.length && !kinds.size && !slotTypes.size) issue(['fields'], '至少需要一个状态字段、只读内容位置或资源区域')
+  for (const condition of template.conditions) check(condition, ['html', 'data-when'])
 })
 export type StatusPanel = z.infer<typeof statusPanelSchema>
+export const statusPanelAuthoringGuide = [
+  '把面板当作一个小网页来设计：html 写结构和阅读顺序，css 写排版、主题和响应式。用 section、header、div、标题、列表、表格、details/summary 等 HTML 标签自由嵌套。details 加 open 表示默认展开。只写 HTML 片段，不写 html/head/body、style 属性、脚本、表单、外链或外部资源。装饰图片可用 CSS 的 data: URL。',
+  '动态值用 <panel-field ref="字段ID"></panel-field>，可加 view="badge" 或 view="meter"（仅数值），label 覆盖标题，suffix 添加单位，hide-value 隐藏值文字。所有 panel-* 标记必须为空并显式闭合，支持 class。不要把样例值写成静态文本。',
+  '只读内容用 <panel-content slot="portrait" type="image" label="立绘"></panel-content>，在实体中选择来源。接管某类资源用 <panel-resources type="image" label="图片"></panel-resources>，每种类型最多一个。type 可为 text、image、audio、number、boolean、list。纯资料面板可用 fields:[]，但须有内容或资源标记。',
+  '固定按钮用 <panel-actions source="fixed"></panel-actions>，本轮选项用 <panel-actions source="reply"></panel-actions>，各最多一处。可放在任意容器内。省略标记的按钮区显示在模板末尾。用 CSS 设计按钮，不用普通 HTML 按钮伪造动作。固定按钮仍在 actions 里定义 id、label、effect，可附 requirements。',
+  `任何元素都可用 data-when 属性按当前字段值条件渲染，例如 data-when='{"field":"energy","op":"lte","value":2}'，CSS 可用 :has() 感知它是否出现。op 为 eq/ne/lt/lte/gt/gte（大小比较只用于数值），列表用 contains/notContains。value 可用常量或 {"field":"另一个字段ID"}。`,
+  'CSS 中 [data-layout-root] 是模板根节点，[data-field] 是字段（数值与选项可用 data-value），[data-slot] 是只读内容，[data-resource-type] 是资源区域，[data-kind="actions"] 和 [data-kind="reply-actions"] 是按钮区，[data-action="动作ID"] 是按钮。[aria-disabled="true"] 是不可用按钮。@container status-panel 可按面板宽度调整。默认主题变量有 --status-canvas、--status-ink、--status-muted、--status-line、--status-accent，html[data-theme] 可区分明暗。',
+  '固定动作的 chat.send 发送文字，chat.draft 预填草稿，chat.generate 直接生成，status.change 保存 changes，可加 generateReply:true。modelActions 只开放正文定稿后的 chat.send（把行动意图送入下一轮）或 status.change（切换设置）。已发生的行为不出确认按钮。',
+  '字段的 model 决定是否自动结算。modelAction 仅用于非剧情的 choice 设置字段，明确设为 true 才能切换，不继承 model。编辑已有字段时，省略 modelAction 保留原有授权。',
+].join('\n')
+
+export const statusPanelAuthoringExample = {
+  fields: [{ id: 'progress', label: '进度', kind: 'number', min: 0, max: 100, initial: 0, model: false }],
+  html: '<details open><summary>项目进度</summary><panel-field ref="progress" view="meter"></panel-field></details>\n<panel-actions source="fixed"></panel-actions>',
+  actions: [{ id: 'next_item', label: '查看下一项', effect: { kind: 'chat.send', text: '请介绍下一项。' } }],
+} satisfies StatusPanel
+
 export const statusPanelModuleId = 'status-panel'
 export const statusPanelConfigVersion = 2
 const contentBindings = z.record(fieldId, contentRefSchema).optional()
@@ -228,11 +234,17 @@ export const statusPanelBindingSchema = z.strictObject({ contentBindings, styleI
 
 export type StatusPanelBinding = z.infer<typeof statusPanelBindingSchema>
 
-// 同组样式共用字段和行为。每款只保存外观，不复制会话值。
-export const statusPanelLibrarySchema = z.array(z.strictObject({
-  id: z.uuid(), fields: statusPanelSchema.shape.fields, ...behaviorShape,
-  styles: z.array(z.strictObject({ id: z.uuid(), name: z.string().trim().min(1).max(120), layout: z.unknown(), css })).min(1),
-})).superRefine((groups, ctx) => {
+const styleIdentity = { id: z.uuid(), name: z.string().trim().min(1).max(120) }
+// 旧 layout 只作为待修复的原始数据留在磁盘，不进入运行时契约。
+const libraryStyle = z.strictObject({ ...styleIdentity, html: z.unknown().optional(), css, layout: z.unknown().optional() })
+const libraryGroup = z.strictObject({
+  id: z.uuid(), fields: statusPanelSchema.shape.fields, ...behaviorShape, styles: z.array(libraryStyle).min(1),
+})
+// 磁盘可以保留旧样式供修复，配置指南只展示允许写入的格式。
+export const statusPanelLibraryAuthoringSchema = z.array(libraryGroup.extend({
+  styles: z.array(z.strictObject({ ...styleIdentity, ...statusAppearanceSchema.shape })).min(1),
+}))
+export const statusPanelLibrarySchema = z.array(libraryGroup).superRefine((groups, ctx) => {
   if (new Set(groups.map(({ id }) => id)).size !== groups.length) ctx.addIssue({ code: 'custom', message: '状态面板字段组 ID 重复' })
   const ids = new Set<string>()
   for (const [index, group] of groups.entries()) for (const [styleIndex, style] of group.styles.entries()) {
@@ -251,45 +263,66 @@ export function statusStyleEntry(library: StatusPanelGroup[], styleId: string) {
   return undefined
 }
 
-export function inspectStatusStyle({ group, style }: NonNullable<ReturnType<typeof statusStyleEntry>>) {
-  return statusPanelSchema.safeParse({ fields: group.fields, actions: group.actions, contextRules: group.contextRules,
-    modelActions: group.modelActions, replyChoices: group.replyChoices, layout: style.layout, css: style.css })
+export function statusStyleSource({ group, style }: NonNullable<ReturnType<typeof statusStyleEntry>>) {
+  const appearance = Object.fromEntries(Object.entries(style).filter(([key]) => key !== 'id' && key !== 'name'))
+  return { fields: group.fields, actions: group.actions, contextRules: group.contextRules,
+    modelActions: group.modelActions, replyChoices: group.replyChoices, ...appearance }
+}
+
+export function inspectStatusStyle(entry: NonNullable<ReturnType<typeof statusStyleEntry>>) {
+  return statusPanelSchema.safeParse(statusStyleSource(entry))
 }
 
 export function statusStyle(library: StatusPanelGroup[], styleId: string) {
   const entry = statusStyleEntry(library, styleId)
   if (!entry) return undefined
   const result = inspectStatusStyle(entry)
-  return result.success ? { group: entry.group, style: { ...entry.style, layout: result.data.layout } } : undefined
+  return result.success ? { group: entry.group, style: { ...entry.style, html: result.data.html } } : undefined
 }
 export const statusStateKey = (instanceId: string, groupId: string) => `${instanceId}:${groupId}`
 export const statusPanelImportLimit = 256 * 1024
 
 export function statusDesignTransportSchema(mode: StatusDesignRequest['mode']) {
-  if (mode === 'layout') return z.strictObject({ layout: layoutSchema.optional(), css })
-  if (mode === 'behavior') return z.strictObject({ ...behaviorShape, layout: layoutSchema, css })
-  return z.strictObject({ fields: statusPanelSchema.shape.fields, ...behaviorShape, layout: layoutSchema, css })
+  if (mode === 'appearance') return statusAppearanceSchema.partial()
+  const appearance = mode === 'create' ? statusAppearanceSchema.shape : statusAppearanceSchema.partial().shape
+  if (mode === 'behavior') return z.strictObject({ ...behaviorShape, ...appearance })
+  return z.strictObject({ fields: statusPanelSchema.shape.fields, ...behaviorShape, ...appearance })
 }
 const characterTarget = z.strictObject({ entityId: z.uuid(), instanceId: z.uuid(), revision: z.int().positive(), globalRevision: z.int().positive().optional() })
 export interface StatusDesignCharacter { target: z.infer<typeof characterTarget>; label: string; text: string }
 export const statusDesignCharacterLimit = 24_000
-const designRequest = { prompt: z.string().trim().min(1).max(4000), modelProfileId: z.uuid().optional(), structured: z.boolean().optional(), character: characterTarget.optional() }
+export interface StatusPreviewSurface { width: number; height: number; visibleHeight: number; overflowPixels: number; x: number; y: number }
+export type StatusPreviewTheme = 'light' | 'dark'
+export interface StatusPreviewFeedback { surfaces: Omit<StatusPreviewSurface, 'x' | 'y'>[]; images: ImageContent[] }
+export type RenderStatusPreview = (design: StatusPanel, theme: StatusPreviewTheme, images: boolean, signal: AbortSignal) => Promise<StatusPreviewFeedback>
+const designRequest = { preview: z.strictObject({ theme: z.enum(['light', 'dark']), input: z.enum(['auto', 'metrics', 'images']) }).optional(), prompt: z.string().trim().min(1).max(4000), modelProfileId: z.uuid().optional(), structured: z.boolean().optional(), character: characterTarget.optional() }
 export const statusDesignRequestSchema = z.discriminatedUnion('mode', [
   z.strictObject({ ...designRequest, mode: z.literal('create') }),
-  z.strictObject({ ...designRequest, mode: z.enum(['layout', 'behavior', 'all', 'evolve']), current: statusPanelSchema }),
+  z.strictObject({ ...designRequest, mode: z.enum(['appearance', 'behavior', 'all', 'evolve']), current: statusPanelSchema }),
 ])
 export type StatusDesignRequest = z.infer<typeof statusDesignRequestSchema>
 
 export const statusAssemblyTargetSchema = z.strictObject({ kind: z.enum(['entity', 'session']), target: z.string().trim().min(1).max(120).describe('优先用用户引用或本任务工具结果中的 ID。kind=entity 用 entityId，只配置实体默认面板。kind=session 用 sessionId，同时纳入该单聊。没有 ID 时才用对应对象的准确名称。') })
 export const statusAssemblySchema = statusAssemblyTargetSchema.extend({
-  name: z.string().trim().min(1).max(120), design: statusPanelSchema,
-  contentBindings: contentBindings.describe('按布局的 slot 绑定本实体公开内容，来源为 entity 或 {$instance: 实例ID} 或 {$image: 素材ID}。未指定的绑定保持原样。'),
+  name: z.string().trim().min(1).max(120),
+  design: statusPanelSchema.describe(`${statusPanelAuthoringGuide}
+完整示例：${JSON.stringify(statusPanelAuthoringExample)}`),
+  contentBindings: contentBindings.describe('按 HTML 中 panel-content 的 slot 绑定本实体公开内容，来源为 entity 或 {$instance: 实例ID} 或 {$image: 素材ID}。未指定的绑定保持原样。'),
   initialValues: statusPanelBindingSchema.shape.initialValues.describe('实体基准值。按字段 ID 合并，未指定的值保持原样。'),
   basedOn: z.strictObject({ globalRevision: z.int().positive(), entityRevision: z.int().positive() }).optional()
     .describe('已有面板必须先读取并带回修订号。新面板省略。'),
 })
 export type StatusAssemblyTarget = z.infer<typeof statusAssemblyTargetSchema>
 export type StatusAssembly = z.infer<typeof statusAssemblySchema>
+
+export const statusPreviewSchema = z.strictObject({
+  source: z.discriminatedUnion('kind', [
+    z.strictObject({ kind: z.literal('draft'), design: statusPanelSchema.describe('完整草稿，字段格式与 assemble_status_panel 的 design 一致。') }),
+    statusAssemblyTargetSchema.extend({ target: statusAssemblyTargetSchema.shape.target.describe('用户指定的实体 ID 或单聊 ID。没有 ID 时使用准确名称。') }),
+  ]),
+  theme: z.enum(['light', 'dark']).optional().describe('预览主题，省略时使用当前应用主题。'),
+})
+export type StatusPreviewRequest = z.infer<typeof statusPreviewSchema>
 
 export function statusValidationMessage(error: z.ZodError): string {
   return error.issues.slice(0, 4).map(({ path, message }) => `${path.length ? `${path.join('.')}：` : ''}${message}`).join('，')

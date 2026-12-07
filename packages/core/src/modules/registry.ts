@@ -13,8 +13,9 @@ import { emptyModuleScope, type ModuleSessionScope, type GlobalConfiguration } f
 
 export type { ToolImageInput } from '../contracts/tools'
 export type ModuleToolResult = Awaited<ReturnType<AgentTool['execute']>> & { resources?: ResourcePublication[] }
+export interface ToolExecutionContext { modelAcceptsImages: boolean }
 interface ModuleTool extends Omit<AgentTool, 'execute'> {
-  execute: (...args: Parameters<AgentTool['execute']>) => Promise<ModuleToolResult>
+  execute: (...args: [...Parameters<AgentTool['execute']>, context?: ToolExecutionContext]) => Promise<ModuleToolResult>
   /** 以解析后的参数声明授权范围。自动执行仅用于不披露用户数据、没有外部副作用的操作。 */
   approvalPolicy?: (args: unknown, target?: { id: string; label: string }) => 'automatic' | { sessionGrant: NonNullable<ToolInfo['sessionGrant']> } | undefined
 }

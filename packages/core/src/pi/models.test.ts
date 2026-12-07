@@ -13,6 +13,14 @@ describe('模型能力而非统一上限', () => {
     expect(model.contextWindow).toBe(0)
     expect(model).not.toHaveProperty('capabilities')
   })
+  it('可显式声明兼容接口支持图片，也能关闭已识别模型的图片输入', () => {
+    expect(resolveChatModel(settings).model.input).toEqual(['text'])
+    expect(resolveChatModel({ ...settings, capabilities: { imageInput: true } }).model.input).toEqual(['text', 'image'])
+    const native = anthropicProvider().getModels().find(model => model.input.includes('image'))!
+    const known: ModelSettings = { provider: { kind: 'anthropic', modelId: native.id }, maxTokens: 256, temperature: null }
+    expect(resolveChatModel(known).model.input).toContain('image')
+    expect(resolveChatModel({ ...known, capabilities: { imageInput: false } }).model.input).toEqual(['text'])
+  })
   it('输出仍要求正安全整数，温度不接受 NaN 或无穷大', () => {
     for (const maxTokens of [0, -1, 1.5, Infinity, NaN, Number.MAX_SAFE_INTEGER + 1]) expect(modelSettingsSchema.safeParse({ ...settings, maxTokens }).success).toBe(false)
     for (const temperature of [NaN, Infinity, -Infinity]) expect(modelSettingsSchema.safeParse({ ...settings, temperature }).success).toBe(false)

@@ -19,11 +19,6 @@
     { "when": { "field": "stage", "op": "eq", "value": "讨论结构" }, "text": "先检查情节因果、章节节奏和人物动机，不逐句改写。" },
     { "when": { "field": "stage", "op": "eq", "value": "逐段润色" }, "text": "只审阅用户当前给出的段落，保留情节和人物声音，再给出小范围替换建议。" }
   ],
-  "layout": [
-    {"kind":"badge","field":"stage"},
-    {"kind":"value","field":"draft"},
-    {"kind":"divider"},
-    {"kind":"value","field":"focus"}
-  ],
+  "html": "<panel-field ref=\"stage\" view=\"badge\"></panel-field>\n<panel-field ref=\"draft\"></panel-field>\n<hr data-kind=\"divider\">\n<panel-field ref=\"focus\"></panel-field>\n<panel-actions source=\"fixed\"></panel-actions>",
   "css": "[data-layout-root] { grid-template-columns: minmax(0, 1fr) auto; gap: 10px; padding: 14px; border: 1px solid var(--status-line); border-radius: 10px; }\n[data-kind=\"divider\"], [data-field=\"focus\"], [data-kind=\"actions\"], [data-kind=\"controls\"] { grid-column: 1 / -1; }"
 }

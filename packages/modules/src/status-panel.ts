@@ -13,7 +13,7 @@ export const statusPanel: ModuleDefinition<StatusPanelBinding> = {
   globalSettings: { editor: 'status-panels', label: '状态面板库', description: '创建、导入和预览可供实体使用的状态面板。', saveMode: 'global' },
   presentContent: ({ styleId }, scope) => {
     const panel = styleId && statusStyle(scope.statusPanels ?? [], styleId)
-    return panel ? resourceKinds(panel.style.layout) : []
+    return panel ? resourceKinds(panel.style.html) : []
   },
   publishContent: ({ styleId, initialValues }, scope, instanceId) => {
     const group = styleId && statusStyle(scope.statusPanels ?? [], styleId)?.group

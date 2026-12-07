@@ -7,7 +7,7 @@ import { StatusPanelContent, StatusValueControl, statusControlValue } from './St
 
 const format = (value: StatusValue) => (Array.isArray(value) ? value.join('、') : String(value)) || '—'
 
-export const panelActionNames = { 'chat.send': '发送文字', 'chat.draft': '预填草稿', 'chat.generate': '直接生成回复', 'status.change': '提议修改字段' }
+export const panelActionNames = { 'chat.send': '发送文字', 'chat.draft': '预填草稿', 'chat.generate': '直接生成回复', 'status.change': '切换设置' }
 
 export function StatusActionList({ design, values, locked, perform, actions = design.actions ?? [], compact = false, preview = false, fromReply = false }: {
   design: StatusPanel; values: StatusValues; locked: boolean; actions?: StatusAction[]; compact?: boolean; preview?: boolean; fromReply?: boolean

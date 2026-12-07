@@ -52,7 +52,7 @@ export function sessionStatus(store: StatusStore, registry: ModuleRegistry, enti
     const binding = registry.statusPanel(instance)
     if (!binding) continue
     const { group: { id: groupId, fields, actions, contextRules, replyChoices, modelActions }, style, initialValues } = binding
-    const design = { fields, actions, contextRules, replyChoices, modelActions, layout: style.layout, css: style.css }
+    const design = { fields, actions, contextRules, replyChoices, modelActions, html: style.html, css: style.css }
     const key = statusStateKey(instanceId, groupId)
     const edits = session.context.statusEdits?.[key] ?? {}
     const history = session.context.statusActions?.[key] ?? {}
@@ -122,8 +122,8 @@ export function sessionStatus(store: StatusStore, registry: ModuleRegistry, enti
     const text = statusContextText(design, base, inputActions)
     const scope = { statusText: new Map([[instanceId, text]]), statusCurrent: new Map([[instanceId, base]]) }
     const reader = registry.withRuntimeContext(scope).contentFor(entity, session.context)
-    const content = resolvePanelContent(style.layout, binding.contentBindings, reader)
-    const kinds = resourceKinds(style.layout)
+    const content = resolvePanelContent(style.html, binding.contentBindings, reader)
+    const kinds = resourceKinds(style.html)
     const resources = kinds.length ? currentResources(reader, kinds) : undefined
     const last = session.messages.at(-1)
     const optionKinds = availableReplyActions(design)

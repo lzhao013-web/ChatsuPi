@@ -12,20 +12,20 @@
 
 来源包括实体名称、头像、立绘、氛围背景、实体图片素材，以及模块主动公开的文本、列表、数值等。模板正文按保存的文字展示，不执行宏。面板只负责显示，引用不会额外发送给模型，也不会变成可编辑、可结算字段。需要把资料交给处理模型时，请在[处理步骤](processing.md)里明确选择。
 
-手写 JSON 时，在 `layout` 中使用以下节点。`slot` 是位置的稳定标识，具体来源保存在实体的面板实例上，不保存在共享样式里：
+手写 JSON 时，在 `html` 中加入以下标记。`slot` 是位置的稳定标识，具体来源保存在实体的面板实例上，不保存在共享样式里：
 
-```json
-{ "kind": "content", "slot": "project_brief", "valueType": "text", "label": "项目说明" }
+```html
+<panel-content slot="project_brief" type="text" label="项目说明"></panel-content>
 ```
 
-`valueType` 支持 `text`、`image`、`audio`、`list`、`number`、`boolean`。用 `[data-slot="project_brief"]` 调整样式。要做纯资料卡，可使用空 `fields` 和至少一个 `content` 节点。
+`type` 支持 `text`、`image`、`audio`、`list`、`number`、`boolean`。用 `[data-slot="project_brief"]` 调整样式。要做纯资料卡，可使用空 `fields` 和至少一个 `panel-content` 标记。
 
 ### 接管一类资源，不逐项绑定
 
 在「添加只读内容位置」把展示方式改为「接管这一类型的资源」，选类型并给区域命名。例如，接管图片后，面板自动显示本成员的实体图片，以及已启用模块在此会话生成的图片。不需要在生图模块关闭消息插图。接管音频后，播放器移到面板，仍可在原回复下载、删除音频或查看生成失败的原因。接管本身不触发生成或自动播放。
 
-```json
-{ "kind": "resources", "valueType": "image", "label": "图片" }
+```html
+<panel-resources type="image" label="图片"></panel-resources>
 ```
 
 当前值和回复产出分别展示：实体换立绘后，当前面板跟随新图，旧回合仍使用已保存的立绘。一次回复生成多张图，会保留每张图。回复产出进入对应回合的面板，没有对应回合时进入该成员的当前面板。切换回复版本时，只展示所选版本的产出。来源不明的旧产出留在原消息。多人会话不混用成员的资料。
@@ -52,51 +52,46 @@
 
 ## 在库里创建或导入
 
-1. 打开「全局设置 → 模块 → 状态面板库」。点击「新建状态面板」，选择设计模型并描述需要的字段和外观，点击「从空白生成」。也可以导入不超过 256 KiB 的 UTF-8 JSON 文件。文件应包含 `fields` 和 `layout`，可以附带 `actions`、`contextRules` 和 `modelActions`。`layout` 必须是平铺的组件数组。旧版布局树不能导入，也不会自动转换。
+1. 打开「全局设置 → 模块 → 状态面板库」。点击「新建状态面板」，选择设计模型并描述需要的字段和外观，点击「从空白生成」。也可以导入不超过 256 KiB 的 UTF-8 JSON 文件。文件应包含 `fields` 和 `html`，可以附带 `css`、`actions`、`contextRules` 和 `modelActions`。旧格式不能导入，也不会自动转换。
 2. 如需参考角色，展开「生成选项」，在「角色设定素材」中选择某个实体已保存且启用的角色设定。默认不选。选中后可展开查看将发送的文字，收起「生成选项」仍能看到所选角色。只发送该角色的设定正文，不含聊天记录、开场白、会话覆盖或其他模块资料。除角色名外，模板宏原样保留，不在设计中执行。选择只用于当前设计编辑器，不会保存为实体或面板的运行时依赖。
 3. 预览可切换样例、浅深主题和窄窗口，不请求模型、不改会话。要迭代，填写新要求并点击「继续修改当前草稿」。每轮以当前草稿为起点，也可手动编辑 JSON。默认只调整外观。按需勾选允许修改动作和对话联动，或允许兼容扩展字段。编辑已有样式时，动作和联动的修改会影响同组样式。另存为样式不改这些规则。点击「应用到库草稿」后，再保存全局设置。
 
-设计默认不限时，可随时点「停止设计」。需要超时时，在「全局设置 → 应用 → 运行预算」填写状态面板设计总超时。应用校验模型返回的设计，不替模型补写字段、布局或样式。校验失败时最多将候选和错误退回给模型两次。仍不合格就保留原稿。如果设计模型使用支持 JSON Schema 的 OpenAI 兼容接口，可在「生成选项」中启用约束输出。
+设计默认不限时，可随时点「停止设计」。需要超时时，在「全局设置 → 应用 → 运行预算」填写状态面板设计总超时。应用校验模型返回的设计，不替模型补写字段、HTML 或 CSS。校验失败时最多将候选和错误退回给模型两次。仍不合格就保留原稿。如果设计模型使用支持 JSON Schema 的 OpenAI 兼容接口，可在「生成选项」中启用约束输出。
 
-### 把排版交给模型
+### 用 HTML 组织内容，用 CSS 设计外观
 
-在新建面板时点「试用零号候车票」，再切换「窄窗口」。宽面板把票券与站台影像排成两栏，窄面板改成单栏。两种排版用的是同一个检票按钮：有票才可点击，扣一张票后继续生成。编辑器里点击只试用，不会发起请求。可直接查看[完整面板 JSON](../../examples/status-panels/零号候车票.json)。
+可以直接对设计模型说「用复古手账的风格，把装备放进默认收起的章节，体力紧张时换成暖色渐变，窄窗口把操作放在标题下面」。分组、折叠和阅读顺序由 HTML 决定，尺寸、位置、颜色和响应式由 CSS 决定。只改外观不需要开启字段或行为的编辑权限。
 
-`layout` 只列出要展示的组件，并确定阅读顺序。例如：
+`html` 是 HTML 片段。普通标题、段落、列表、表格和折叠容器可以自由嵌套。应用的 `panel-*` 标记引用真实字段、资源和按钮，标记本身须为空并显式闭合。例如：
 
-```json
-"layout": [
-  { "kind": "value", "field": "objective" },
-  { "kind": "meter", "field": "energy" },
-  { "kind": "resources", "valueType": "image", "label": "插画" }
-]
+```html
+<section class="traveler">
+  <panel-field ref="energy" view="meter"></panel-field>
+  <details class="inventory">
+    <summary>✦ 装备与随身物品</summary>
+    <panel-field ref="inventory" label=""></panel-field>
+  </details>
+  <div class="low-energy" data-when='{"field":"energy","op":"lte","value":2}'>体力偏低</div>
+  <footer><panel-actions source="reply"></panel-actions></footer>
+</section>
 ```
 
-字段、资源、固定按钮区和本轮按钮区都在同一个 CSS 布局容器里。不在 `layout` 中写按钮节点，也不用指定行列。应用会根据现有动作和当轮回复提供对应的按钮区。没有自定义 CSS 时，面板按默认顺序单列展示。
+- `panel-field` 的 `ref` 是字段 ID。`view` 默认为 `value`，可改成 `badge` 或数值用的 `meter`。可用 `label` 覆盖标签、`suffix` 增加单位、`hide-value` 隐藏数值文字。
+- `panel-actions` 用 `source="fixed"` 放固定按钮，用 `source="reply"` 放本轮按钮。各最多一处。没写插槽的按钮区显示在模板末尾。固定动作定义仍在 `actions`，本轮按钮仍在正文定稿后拟定。
+- `<details open>` 默认展开，不加 `open` 则默认收起。点击标题或用键盘切换。折叠不影响状态、模型输入或按钮权限。
+- `data-when` 接受字段条件 JSON。条件不满足时不渲染该元素。CSS 可用 `.traveler:has(.low-energy)` 对满足阈值的面板换色。选项和数值字段也提供 `data-value`。
 
-### 用 CSS 摆放按钮和字段
+用 `[data-layout-root]` 选择模板根，`[data-field="字段ID"]` 选择字段，`[data-slot]` 选择绑定内容，`[data-resource-type]` 选择资源区域。`[data-kind="actions"]` 和 `[data-kind="reply-actions"]` 分别选择两类按钮区。`[data-action-item="按钮ID"]` 包含按钮和说明，`[data-action="按钮ID"]` 只选择按钮。用 `@container status-panel` 按面板真实宽度排版。视觉重排不会改变 HTML 中的阅读和键盘顺序。可试用[零号候车票](../../examples/status-panels/零号候车票.json)切换宽、窄预览，或打开[归零站终端](../../examples/status-panels/归零站·轮回终端.json)查看折叠、渐变和条件样式的组合。
 
-在设计器里说「把本轮按钮移到当前目标右边，窄窗口移到当前目标下面」。只改位置、尺寸、间距或配色时，设计模型可以只返回 `css`，不会改变字段或动作规则。
+HTML 和 CSS 各最多 32768 个字符。面板在隔离文档内渲染。模板允许展示用 HTML 和原生折叠，不执行脚本，也不接受表单、外链、内联样式或外部资源。背景图可用 `data:` 内嵌，实体和回复资源通过绑定呈现。
 
-手写样式时，把 `css` 字符串与 `fields`、`layout` 一起保存，最多 32768 个字符。用 `[data-layout-root]` 选择布局容器，`[data-field="字段ID"]` 选择字段，`[data-kind="actions"]` 选择固定按钮区，`[data-kind="reply-actions"]` 选择本轮按钮区。例如：
+在「生成选项」勾选「让模型复核宽窄预览」，应用会用同一面板组件渲染宽、窄样例，并发起额外的外观修改请求。复核可以发送两张截图和实际尺寸，也可以只发送尺寸与溢出情况。「自动」只向已识别为支持图片的模型发送截图。已确认接口能接收图片时，可手动选「同时发送截图」。预览只使用设计中的初始值和试用按钮，不读取当前聊天或实体绑定资料。
 
-```css
-[data-layout-root] { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-[data-field="objective"] { grid-area: 1 / 1; }
-[data-kind="reply-actions"] { grid-area: 1 / 2; }
-[data-field="energy"] { grid-column: 1 / -1; }
-@container status-panel (max-width: 420px) {
-  [data-layout-root] { grid-template-columns: minmax(0, 1fr); }
-  [data-kind="reply-actions"] { grid-area: 2 / 1; }
-}
-```
-
-`[data-action-item="按钮ID"]` 选择包含按钮和说明的项目，`[data-action="按钮ID"]` 只选择按钮。用 `[data-action-source="reply"]` 选择模型声明的按钮，用 `[aria-disabled="true"]` 区分不可用样式。`[data-kind="controls"]` 是底部控件区。宽窄屏位置由 CSS 决定，阅读和键盘焦点顺序不随视觉重排。背景图可用 `data:` 内嵌。样式表只在面板的隔离文档内生效，不执行 HTML 或脚本，也不加载外部资源。
+也可以直接让[配置向导](configuration-tools.md)调用 `preview_status_panel`。它能在同一段对话里核对未保存的草稿或已绑定的面板并修改外观，不必打开设计器。查看已绑定的面板使用读取授权，保存仍需单独审批。
 
 ### 手动修复旧布局
 
-旧版布局树、按钮插槽和节点内联样式不再支持。已有的旧样式保留原配置，并在状态面板库和引用它的会话里报错。到库里点「编辑状态面板」，把 `layout` 改成组件数组，将位置和外观写进 `css`，再保存。修复同一款样式不会改写会话状态、历史结算或已有动作记录。没修复前，可以先停用对应会话的状态面板模块。
-
+旧版 `layout` 无论是组件数组还是更早的布局树，都不再渲染，也不会转换。原配置留在库内，对应的库预览和会话面板会报错。打开「编辑状态面板 → 手动编辑设计配置」，删除 `layout`，填入 `html`，并按需调整 `css`。修复同一款样式不会改写会话值、历史结算或已有动作记录。
 
 ### 模型字段权限
 

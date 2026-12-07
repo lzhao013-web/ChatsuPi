@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { contentKind, contentKindLabels, type ContentKind } from '@chatsupi/core/entity-content'
 import { RotateCcw, Smartphone, Sparkles } from 'lucide-react'
-import { actionStartsReply, replyActionKinds, statusActionEffect, statusActionEvent, statusContentSlots, statusContextText, statusFieldAllowsModelAction, statusFieldEvolution, statusModelActions, statusPanelSchema, statusValidationMessage, statusValues, validStatusValue, type StatusActionRecord, type StatusDesignCharacter, type StatusPanel, type StatusValues } from '@chatsupi/core/status-panel'
+import { actionStartsReply, replyActionKinds, statusActionEffect, statusActionEvent, statusContentSlots, statusContentTag, statusContextText, statusFieldAllowsModelAction, statusFieldEvolution, statusModelActions, statusPanelSchema, statusValidationMessage, statusValues, validStatusValue, type StatusActionRecord, type StatusDesignCharacter, type StatusPanel, type StatusValues } from '@chatsupi/core/status-panel'
 import type { GlobalConfiguration } from '@chatsupi/core/configuration'
 import { Button } from '../components/ui/button'
 import { ModelOptions } from './ModelOptions'
@@ -24,6 +24,9 @@ export function StatusPanelField({ name, setName, design, change, lockedFields, 
   const [prompt, setPrompt] = useState('')
   const [modelId, setModelId] = useState('')
   const [structured, setStructured] = useState(false)
+  const [reviewPreview, setReviewPreview] = useState(false)
+  const [previewInput, setPreviewInput] = useState<'auto' | 'metrics' | 'images'>('auto')
+  const previewStage = useRef<HTMLDivElement>(null)
   const [generated, setGenerated] = useState(false)
   const [characterId, setCharacterId] = useState('')
   const [characters, setCharacters] = useState<StatusDesignCharacter[]>([])
@@ -75,9 +78,12 @@ export function StatusPanelField({ name, setName, design, change, lockedFields, 
     const job = crypto.randomUUID()
     setJobId(job); setBusy(true); setError('')
     try {
-      const options = { prompt, modelProfileId: model.id, structured: compatible && structured, ...(character ? { character: character.target } : {}) }
+      const colorScheme = getComputedStyle(previewStage.current ?? document.documentElement).colorScheme
+      const previewTheme: 'light' | 'dark' = theme === 'dark' || (theme === 'app' && colorScheme === 'dark') ? 'dark' : 'light'
+      const options = { prompt, modelProfileId: model.id, structured: compatible && structured,
+        ...(character && { character: character.target }), ...(reviewPreview && { preview: { theme: previewTheme, input: previewInput } }) }
       const next = await window.chatsupiChat.designStatusPanel(job, fresh ? { ...options, mode: 'create' }
-        : { ...options, current: design!, mode: editFields && !lockedBehavior ? (lockedFields ? 'evolve' : 'all') : editBehavior && !lockedBehavior ? 'behavior' : 'layout' })
+        : { ...options, current: design!, mode: editFields && !lockedBehavior ? (lockedFields ? 'evolve' : 'all') : editBehavior && !lockedBehavior ? 'behavior' : 'appearance' })
       if (applyDraft.current) {
         setPrevious(design)
         applyDraft.current(next)
@@ -147,6 +153,14 @@ export function StatusPanelField({ name, setName, design, change, lockedFields, 
         </select></label>
         <p className="hint">选中角色后才会向设计模型发送实体的角色设定，不包含聊天记录、开场白或会话覆盖。</p>
         {character && <details className="inspector-disclosure"><summary>查看将发送的角色素材</summary><pre className="status-character-source">{character.text}</pre></details>}
+        <label className="check-label"><input type="checkbox" checked={reviewPreview} disabled={working} onChange={event => setReviewPreview(event.target.checked)} />让模型复核宽窄预览</label>
+        {reviewPreview && <label>复核材料<select value={previewInput} disabled={working} onChange={event => {
+          const input = event.target.value
+          if (input === 'auto' || input === 'metrics' || input === 'images') setPreviewInput(input)
+        }}>
+          <option value="auto">自动 · 按已识别的模型能力</option><option value="metrics">只发送尺寸和溢出信息</option><option value="images">同时发送截图 · 需模型支持图片</option>
+        </select></label>}
+        <p className="hint">额外请求模型复核宽、窄样例的排版。不发送会话内容或实体绑定资料。</p>
         {compatible && <label className="check-label"><input type="checkbox" checked={structured} disabled={working} onChange={(event) => setStructured(event.target.checked)} />使用 JSON Schema 约束输出（需接口支持）</label>}
       </div>
     </details>
@@ -156,13 +170,13 @@ export function StatusPanelField({ name, setName, design, change, lockedFields, 
       <label>位置名称<input value={slotLabel} maxLength={80} onChange={event => setSlotLabel(event.target.value)} placeholder="例如：立绘、项目要求" /></label>
       <label>内容类型<select value={slotType} onChange={event => setSlotType(contentKind.parse(event.target.value))}>{contentKind.options.map(type => <option key={type} value={type}>{contentKindLabels[type]}</option>)}</select></label>
       <Button type="button" variant="secondary" disabled={working || source !== null || !slotLabel.trim()} onClick={() => {
-        const used = new Set(design && statusContentSlots(design.layout).map(s => s.slot))
+        const used = new Set(design && statusContentSlots(design.html).map(s => s.slot))
         let n = 1; while (used.has(`source_${n}`)) n++
-        const node = collection ? { kind: 'resources' as const, label: slotLabel.trim(), valueType: slotType } : { kind: 'content' as const, slot: `source_${n}`, label: slotLabel.trim(), valueType: slotType }
-        const next = statusPanelSchema.safeParse({ fields: [], ...design, layout: [...design?.layout ?? [], node] })
+        const tag = statusContentTag(slotType, slotLabel.trim(), collection ? undefined : `source_${n}`)
+        const next = statusPanelSchema.safeParse({ fields: [], ...design, html: design ? `${design.html}\n${tag}` : tag })
         if (!next.success) { setError(statusValidationMessage(next.error)); return }
         setPrevious(design); change(next.data); setSlotLabel(''); setError('')
-      }}>加入布局</Button>
+      }}>加入模板</Button>
     </details>
     {characterError && <p className="error-box" role="alert">{characterError}</p>}
     {!design && <div className="status-design-actions" role="group" aria-label="试用示例">
@@ -174,11 +188,11 @@ export function StatusPanelField({ name, setName, design, change, lockedFields, 
       {!lockedBehavior && <details className="settings-disclosure">
         <summary>允许模型声明按钮</summary>
         <div className="status-design-options">
-          <p className="hint">模型只能声明已开放的行为。实际操作要等你点击，不会修改面板配置。</p>
+          <p className="hint">模型根据定稿拟定下一步。发送文字开启新一轮，切换设置只更改授权字段，点下才生效。</p>
           {replyActionKinds.map(kind => <label key={kind} className="check-label">
             <input type="checkbox" checked={statusModelActions(design).includes(kind)} disabled={working || source !== null}
               onChange={(event) => change({ ...design, replyChoices: undefined, modelActions: replyActionKinds.filter(item => item === kind ? event.target.checked : statusModelActions(design).includes(item)) })} />
-            {kind === 'status.change' ? '切换设置' : panelActionNames[kind]}
+            {panelActionNames[kind]}
           </label>)}
         </div>
       </details>}
@@ -193,7 +207,7 @@ export function StatusPanelField({ name, setName, design, change, lockedFields, 
             <button type="button" aria-pressed={narrow} onClick={() => setNarrow(!narrow)}><Smartphone size={14} aria-hidden="true" />窄窗口</button>
           </div>
         </div>
-        <div className={`status-preview-stage${theme === 'app' ? '' : ' palette-preview'}`} data-theme={theme}>
+        <div ref={previewStage} className={`status-preview-stage${theme === 'app' ? '' : ' palette-preview'}`} data-theme={theme}>
           <div className="status-preview-viewport" data-narrow={narrow}>
             <StatusPanelContent design={design} values={values} name="面板预览" controls={design.actions?.length || statusModelActions(design).length ? {
               reply: statusReplyActionTrial(design, values, working),
@@ -264,7 +278,7 @@ export function StatusPanelField({ name, setName, design, change, lockedFields, 
     <details className="settings-disclosure" open={initialSource ? true : undefined}>
       <summary>手动编辑设计配置</summary>
       <div className="status-design-options">
-        <p className="hint">可以编辑布局、CSS、字段、动作和对话联动。应用后可预览和试点。原组字段可以兼容扩展，删除或改变字段类型需另建字段组。</p>
+        <p className="hint">可以编辑 HTML、CSS、字段、动作和对话联动。应用后可预览和试点。原组字段可以兼容扩展，删除或改变字段类型需另建字段组。</p>
         <label>设计 JSON<textarea className="status-config-source" value={source ?? (design ? JSON.stringify(design, null, 2) : '')} disabled={working} rows={12} onChange={(event) => setSource(event.target.value)} /></label>
         <Button type="button" disabled={source === null || working} variant="secondary" onClick={applySource}>应用到草稿</Button>
       </div>

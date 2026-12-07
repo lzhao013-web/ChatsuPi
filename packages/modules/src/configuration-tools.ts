@@ -9,7 +9,8 @@ import { fileTools } from './file-tools'
 import { memory } from './memory'
 import { publicUrl } from './web-tools/http'
 import { settingsTools, type SettingsAccess } from './settings-tools'
-import { statusAssemblySchema, statusAssemblyTargetSchema, statusValidationMessage, type StatusAssembly, type StatusAssemblyTarget } from '@chatsupi/core/status-panel'
+import { statusAssemblySchema, statusAssemblyTargetSchema, statusPreviewSchema, statusValidationMessage,
+  type StatusAssembly, type StatusAssemblyTarget, type StatusPreviewFeedback, type StatusPreviewRequest } from '@chatsupi/core/status-panel'
 import { statusPanel } from './status-panel'
 
 const kinds = z.enum(['entity', 'session', 'preset'])
@@ -19,6 +20,7 @@ interface Target { id: string; label: string; version: number; revision: number;
 export interface ConfigurationActions {
   settings: SettingsAccess
   readStatusPanel: (args: StatusAssemblyTarget, moduleId: string) => unknown
+  previewStatusPanel: (args: StatusPreviewRequest, moduleId: string, images: boolean, signal: AbortSignal) => Promise<StatusPreviewFeedback>
   proposeStatusPanel: (args: StatusAssembly, module: ModuleTemplate) => PreparedToolChange
   resources: (kind: Kind, query: string) => { id: string; label: string; hint?: string }[]
   preset: (id: string) => { id: string; revision: number; name: string; modules: string[] }
@@ -56,6 +58,11 @@ function capabilityModule(kind: z.infer<typeof capability>) {
 const output = (text: string, details?: { sessionId: string } | { entityId: string } | { presetId: string }) => ({ content: [{ type: 'text' as const, text: details ? `${text}\n${JSON.stringify(details)}` : text }], details })
 function change(title: string, text: string, apply: () => ReturnType<typeof output> | Promise<ReturnType<typeof output>>, image?: ToolImageInput & { id: string }): PreparedToolChange {
   return { preview: { kind: 'configuration', title, text, ...(image && { image }) }, apply: async signal => { signal?.throwIfAborted(); return apply() } }
+}
+function previewArgs(raw: unknown): StatusPreviewRequest {
+  const result = statusPreviewSchema.safeParse(raw)
+  if (!result.success) throw new ToolError(statusValidationMessage(result.error))
+  return result.data
 }
 function parameters(schema: z.ZodObject) { return z.toJSONSchema(schema, { io: 'input' }) }
 export const configurationToolDescriptor = { moduleId: 'configuration-tools', configVersion: 1, name: 'ChatsuPi 配置工具', defaultConfig: {} }
@@ -153,9 +160,31 @@ export function configurationTools(actions: ConfigurationActions): ModuleDefinit
         toolId: 'inspect-status-panel', scope: async () => '读取目标的面板定义、实体基准值和修订号，不读聊天或会话当前值',
         resolveTargets: raw => { const args = statusAssemblyTargetSchema.parse(raw); return targets(args.kind, args) },
         tool: {
-          name: 'inspect_status_panel', label: '读取状态面板配置', description: '读取指定实体或单聊使用的状态面板配置、实体基准值、可绑定内容的目录（不含内容值）和 basedOn 修订号。返回 entityId，单聊另返回 sessionId。修改现有面板前先调用，后续装配沿用对应 ID。若只改排版或配色，用 update_app_settings 在 global 对 cssPath 执行一次 set，无需重交字段和动作。所有使用这款样式的面板共享外观。没有面板时 design 为 null。',
+          name: 'inspect_status_panel', label: '读取状态面板配置', description: '读取实体或单聊的面板定义、已公开的可绑定内容目录和 basedOn 修订号。不读取内容值或会话数值。修改现有面板先读取，再沿用返回的 entityId 或 sessionId。只改正常面板外观时，用 update_app_settings 修改返回的 htmlPath 或 cssPath 指向的共享样式。design 为 null 时检查 issue：有 issue 先修复配置，不能当成未绑定面板。',
           parameters: parameters(statusAssemblyTargetSchema),
           execute: async (_call, raw) => output(JSON.stringify(actions.readStatusPanel(statusAssemblyTargetSchema.parse(raw), statusPanel.moduleId))),
+        },
+      }, {
+        toolId: 'preview-status-panel',
+        scope: async raw => previewArgs(raw).source.kind === 'draft' ? '渲染草稿的宽窄样例，不读取存档或保存配置'
+          : '读取已保存的面板并将初始样例用于预览，不读会话状态或绑定资料',
+        resolveTargets: raw => {
+          const input = previewArgs(raw)
+          if (input.source.kind === 'draft') return undefined
+          return targets(input.source.kind, input.source).map(match => ({ ...match, args: { ...input, source: match.args } }))
+        },
+        tool: {
+          name: 'preview_status_panel', label: '查看状态面板宽窄预览',
+          description: '在当前对话中渲染并检查样例的宽窄排版。预览未保存的设计用 source:{kind:"draft",design}，预览已绑定的面板用 source:{kind:"entity" 或 "session",target:对应 ID}。返回宽、窄尺寸和横向溢出信息，模型支持图片时另附同顺序的两张截图。只用字段初始值和试用按钮，不读会话状态、绑定资料或桌面屏幕，不执行动作，也不保存。改外观后可重新预览，在提交 assemble_status_panel 审批前核对效果。',
+          parameters: parameters(statusPreviewSchema),
+          approvalPolicy: raw => previewArgs(raw).source.kind === 'draft' ? 'automatic' : undefined,
+          execute: async (_call, raw, signal, _update, context) => {
+            const { surfaces, images } = await actions.previewStatusPanel(previewArgs(raw), statusPanel.moduleId, context?.modelAcceptsImages === true, signal!)
+            const note = images.length ? '已随工具结果附上宽、窄两张截图，顺序与 surfaces 一致。'
+              : '当前模型配置未声明支持图片输入，本次只返回布局诊断，没有发送截图。确认接口支持图片后，可在模型能力中开启「图片输入」。'
+            const text = JSON.stringify({ sample: '字段初始值和试用按钮', surfaces, imageCount: images.length, note })
+            return { content: [...output(text).content, ...images], details: undefined }
+          },
         },
       }, {
         toolId: 'assemble-status-panel', scope: async () => '只提议状态面板装配，不操作当前属性。核对实体、已有会话和共享字段组的影响。',
@@ -166,7 +195,7 @@ export function configurationTools(actions: ConfigurationActions): ModuleDefinit
         },
         tool: {
           name: 'assemble_status_panel', label: '试用并装配状态面板',
-          description: '用一份可点按的草稿创建或兼容扩展交互面板，批准后统一保存。新建时传 design。以 {kind:"group",children:[...]} 按阅读顺序列出字段、资源和真实的动作组件，用 css 负责整块面板的 Grid/Flex 排版与窄屏适配。根节点是 [data-layout-root]，字段用 [data-field]，资源用 [data-resource-type]。只改已有面板的视觉排版时不要重新装配，用 inspect_status_panel 返回的 cssPath 修改样式表。固定按钮用 actions 的 effect 指定行为：chat.send 发送文字，chat.draft 预填草稿，chat.generate 直接生成，status.change 更新状态，可选 generateReply:true。给模型声明临时按钮时在 modelActions 中只开放所需行为。字段的 model 控制自动结算，modelAction 控制点击后改值的模型按钮，不要混为一项。布局可用 {kind:"actions",source:"fixed" 或 "reply",ids?} 放置按钮，固定按钮 ID 须在完整 actions 中声明。用 {kind:"content",slot,valueType,label} 放置只读内容，在 contentBindings 中按 slot 引用 inspect 返回的 contentSources.ref。CSS 可通过 [data-kind=actions] 和 [data-action=动作ID] 美化操作区，不写脚本。修改已有面板必须先 inspect_status_panel，再传 basedOn、保留既有字段 ID 和类型。kind=entity 仅修改实体默认装配，kind=session 还会纳入明确指定的单聊。',
+          description: '用一份可点按的草稿创建或兼容扩展状态面板，批准后保存。涉及外观设计时，先用 preview_status_panel 检查草稿，用户看到的审批卡片不会把截图回传给模型。新建与修改都必须传 design，包含完整 fields 和 HTML 片段 design.html。用 panel-* 标签标记字段、资源与动作的插入位置，用 design.css 设计外观。固定按钮的行为写进 design.actions。修改已有面板前先调用 inspect_status_panel，保留现有字段 ID 和类型，并带回 basedOn。只改外观可用 inspect 返回的 htmlPath 或 cssPath 设置模板或样式表，无需重新装配。kind=entity 只改实体默认，kind=session 还会纳入指定的单聊。可选的 contentBindings 只能按 HTML 中 panel-content 标记的 slot 引用 inspect 返回的 contentSources.ref。校验失败按错误修正参数，重试时保持明确的原目标。',
           parameters: parameters(statusAssemblySchema),
           prepareChange: async raw => {
             const parsed = statusAssemblySchema.safeParse(raw)

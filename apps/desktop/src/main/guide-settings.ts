@@ -5,6 +5,8 @@ import { globalConfigurationSchema, sessionSettingsSchema } from '@chatsupi/core
 import { presetContentSchema } from '@chatsupi/core/preset-contracts'
 import type { ChatStore } from '@chatsupi/core/chat-store'
 import { ToolError, type ModuleRegistry } from '@chatsupi/core/modules'
+import { validateStatusPanelDesigns } from '@chatsupi/core/chat'
+import { statusPanelLibraryAuthoringSchema } from '@chatsupi/core/status-panel'
 import { sessionSettingActions, type SettingsAccess, type SettingsScope } from '@chatsupi/modules'
 import { fieldAt, jsonValue, listing, patchSettings, record } from './settings-path'
 
@@ -66,7 +68,7 @@ export function guideSettings(store: ChatStore, registry: ModuleRegistry, sessio
       } else if (mode === 'schema') {
         if (!first) return Object.keys(shapes[scope])
         if (!Object.hasOwn(shapes[scope], first) || rest.length) throw new ToolError('schema 只接受一个可编辑的顶层字段。')
-        return schemaOf(shapes[scope][first])
+        return schemaOf(scope === 'global' && first === 'statusPanels' ? statusPanelLibraryAuthoringSchema : shapes[scope][first])
       } else if (scope === 'session' && ['context', 'tools', 'roster', 'toolGroups'].includes(first)) {
         const view = await load(target!), s = view.session
         if (!s) throw new ToolError('会话不可用。')
@@ -104,7 +106,9 @@ export function guideSettings(store: ChatStore, registry: ModuleRegistry, sessio
       let command: ChatCommand
       if (scope === 'global') {
         const c = checked({ type: 'global.save', config: { ...next, revision: version, schemaVersion: 1 } })
-        const existing = new Set(store.configs.global().connections.map(c => c.id))
+        const previous = store.configs.global()
+        if (changed.has('statusPanels')) validateStatusPanelDesigns(previous.statusPanels ?? [], c.config.statusPanels ?? [])
+        const existing = new Set(previous.connections.map(c => c.id))
         const generated = new Set(ids.values())
         if (c.config.connections.some(c => !existing.has(c.id) && !generated.has(c.id))) throw new ToolError('新连接必须用 $new:别名 生成新 ID，不能接管既有凭据。')
         const remaining = new Set(c.config.models.map(m => m.id)), affected = store.sessions().filter(s => !remaining.has(s.modelProfileId))
@@ -116,7 +120,7 @@ export function guideSettings(store: ChatStore, registry: ModuleRegistry, sessio
         } else if (replacementModelId) throw new ToolError('没有需要更换模型的会话。')
         if (['models','connections','defaultModelProfileId','speechService','imagePresets'].some(k => changed.has(k))) lines.push('模型、服务或代理设置会改变后续请求的目的地、发送的数据或费用。请核对连接、模型与地址。')
         if (changed.has('webProxyUrl')) lines.push('此修改影响所有实体后续运行中的网页搜索和读取。请核对代理地址。')
-        if (edits.some(({ path }) => path.length === 5 && path[0] === 'statusPanels' && path[2] === 'styles' && path[4] === 'css')) lines.push('样式表的修改会影响使用这款样式的所有面板。')
+        if (edits.some(({ path }) => path.length === 5 && path[0] === 'statusPanels' && path[2] === 'styles' && ['html', 'css'].includes(path[4]))) lines.push('外观修改会影响使用这款样式的所有面板。')
         command = c
       } else if (scope === 'entity') {
         const { pinned, ...entity } = next

@@ -409,7 +409,7 @@ test('角色语音导入参考音频，手动检查台词，自动生成和播�
     await expect(library().getByRole('button', { name: '删除音色', exact: true })).toBeDisabled()
 
     const configured = await load(sessionId), styleId = randomUUID(), instanceId = randomUUID()
-    await command({ type: 'global.save', config: { ...configured.global, statusPanels: [{ id: randomUUID(), fields: [], styles: [{ id: styleId, name: '会话音频', css: 'audio { width: 100% }', layout: [{ kind: 'resources', valueType: 'audio', label: '录音' }] }] }] } })
+    await command({ type: 'global.save', config: { ...configured.global, statusPanels: [{ id: randomUUID(), fields: [], styles: [{ id: styleId, name: '会话音频', css: 'audio { width: 100% }', html: '<panel-resources type="audio" label="录音"></panel-resources>'  }] }] } })
     const member = configured.currentEntity!, descriptor = modules.find(m => m.moduleId === 'status-panel')!
     await command({ type: 'entity.save', ...member, instances: [...member.instances, { instanceId, name: '播放器', moduleId: descriptor.moduleId, configVersion: descriptor.configVersion, enabled: true, config: { styleId } }], confirmedRemovedIds: [], confirmedSessionIds: [] })
     await command({ type: 'module.include', sessionId, version: await version(), instanceId })

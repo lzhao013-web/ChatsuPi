@@ -123,5 +123,15 @@ export function toolResultText(result: string): string {
   const texts = value.content.flatMap((block: unknown) => typeof block === 'object' && block !== null && 'type' in block && block.type === 'text' && 'text' in block && typeof block.text === 'string' ? [block.text] : [])
   return texts.length ? texts.join('\n') : '无文本结果，请查看原始记录'
 }
+export function toolResultImages(result: string): string[] {
+  const content = storedToolResult(result)?.content
+  if (!Array.isArray(content)) return []
+  return content.flatMap((block: unknown) => {
+    if (typeof block !== 'object' || block === null || !('type' in block) || block.type !== 'image' ||
+      !('mimeType' in block) || (block.mimeType !== 'image/png' && block.mimeType !== 'image/jpeg') ||
+      !('data' in block) || typeof block.data !== 'string') return []
+    return [`data:${block.mimeType};base64,${block.data}`]
+  })
+}
 export const runStatusNames = { running: '运行中', succeeded: '成功', failed: '失败', cancelled: '已取消', interrupted: '异常中断' }
 export const triggerNames = { send: '发送', generate: '生成回复', retry: '重试', regenerate: '重新生成', continue: '续写' }

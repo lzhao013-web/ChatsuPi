@@ -15,6 +15,7 @@ export default defineConfig({
     },
   },
   renderer: {
+    build: { rollupOptions: { input: { index: resolve('src/renderer/index.html'), 'status-preview': resolve('src/renderer/status-preview.html') } } },
     resolve: { alias: { '@': resolve('src/renderer/src') } },
     plugins: [
       { name: 'chatsupi-bundled-fonts', configResolved: (config) => prepareFonts(config.publicDir) },

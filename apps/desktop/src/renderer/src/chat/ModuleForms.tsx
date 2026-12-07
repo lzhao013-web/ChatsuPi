@@ -85,7 +85,7 @@ export function ModuleForm({ contentDraft, peers = [], currentId, descriptor, co
         </select></label>
         <p className="hint mt-2">同组样式共用会话状态，换到其他组使用独立状态。已纳入模块的会话沿用实体选择。</p>
         {manageStatusPanels && <button type="button" className="text-button mt-2" onClick={manageStatusPanels}>打开状态面板库</button>}
-        {contentDraft && design && (statusContentSlots(design.layout).length > 0 || resourceKinds(design.layout).length > 0) && <PanelContentBindings draft={contentDraft} design={design} values={statusValues(design.fields, undefined, initialValues)} bindings={binding?.contentBindings ?? {}} change={contentBindings => change({ ...config, contentBindings })} />}
+        {contentDraft && design && (statusContentSlots(design.html).length > 0 || resourceKinds(design.html).length > 0) && <PanelContentBindings draft={contentDraft} design={design} values={statusValues(design.fields, undefined, initialValues)} bindings={binding?.contentBindings ?? {}} change={contentBindings => change({ ...config, contentBindings })} />}
         {!!panel?.group.fields.length && <details className="settings-disclosure mt-2">
           <summary>实体初始属性</summary>
           <p className="hint">覆盖状态面板的初始值。已结算或手动调整的会话值不变。</p>

@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { Upload } from 'lucide-react'
-import { inspectStatusStyle, statusPanelImportLimit, statusPanelSchema, statusStyleEntry, statusValidationMessage, statusValues, type StatusPanel } from '@chatsupi/core/status-panel'
+import { inspectStatusStyle, statusPanelImportLimit, statusPanelSchema, statusStyleEntry, statusStyleSource, statusValidationMessage, statusValues, type StatusPanel } from '@chatsupi/core/status-panel'
 import { Button } from '../../components/ui/button'
 import { Dialog } from '../../components/ui/dialog'
 import { ResourceAction, ResourceAdd, ResourceEditor, ResourceItem, ResourceRemove, SettingsSection } from '../../components/ui/settings'
@@ -87,8 +87,7 @@ export function StatusPanelSettings({ config, change }: ModuleSettingsProps) {
         <div className="settings-inline-actions mt-3">
           <Button type="button" variant="secondary" onClick={() => {
             const { group, style } = selected
-            const initialSource = design ? undefined : JSON.stringify({ fields: group.fields, actions: group.actions,
-              contextRules: group.contextRules, replyChoices: group.replyChoices, modelActions: group.modelActions, layout: style.layout, css: style.css }, null, 2)
+            const initialSource = design ? undefined : JSON.stringify(statusStyleSource(selected), null, 2)
             open({ groupId: group.id, styleId: style.id, name: style.name, design, initialSource })
           }}>编辑状态面板</Button>
           {design && <Button type="button" variant="secondary" onClick={() => open({ groupId: selected.group.id, name: `${selected.style.name} · 新样式`.slice(0, 120), design })}>另存为样式</Button>}

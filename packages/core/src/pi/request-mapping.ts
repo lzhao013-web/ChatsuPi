@@ -7,7 +7,8 @@ const object = (value: unknown): WireObject | undefined => value !== null && typ
 const objects = (value: unknown): WireObject[] => Array.isArray(value) && value.every((item) => object(item) !== undefined) ? value as WireObject[] : []
 
 type SourceIdentity = (item: ContextItem) => Pick<RequestSource, 'title' | 'origin' | 'activation'>
-type ToolTurn = { id: string; calls: { id: string; name: string }[]; results: string[] }
+type ToolTurn = { id: string; calls: { id: string; name: string }[]; results: { id: string; images: number }[] }
+const resultImages = (content: { type: string }[]) => content.filter(block => block.type === 'image').length
 
 export function requestMapper(compiled: CompiledContext, identity: SourceIdentity, tools: ToolInfo[], budgetNotice: boolean) {
   const editable = new Map<number, { source: RequestSource; start: number; end: number }[]>()
@@ -27,7 +28,7 @@ export function requestMapper(compiled: CompiledContext, identity: SourceIdentit
     if (native.role === 'assistant') historicalTurns.set(message.toolGroupId, {
       id: message.toolGroupId, calls: native.content.filter((block) => block.type === 'toolCall'), results: [],
     })
-    else if (native.role === 'toolResult') historicalTurns.get(message.toolGroupId)?.results.push(native.toolCallId)
+    else if (native.role === 'toolResult') historicalTurns.get(message.toolGroupId)?.results.push({ id: native.toolCallId, images: resultImages(native.content) })
   }
   return (payload: unknown, model: Model<Api>, currentGroups: ToolGroup[]): RequestSource[] => {
     const body = object(payload)!
@@ -70,7 +71,7 @@ export function requestMapper(compiled: CompiledContext, identity: SourceIdentit
         while (wireMessages[cursor]?.type === 'reasoning' || (wireMessages[cursor]?.type === 'message' && wireMessages[cursor].role === 'assistant')) {
           locations.push({ path: ['input', cursor++] })
         }
-        for (const id of turn.results) {
+        for (const { id } of turn.results) {
           const result = wireMessages[cursor]
           if (result?.type !== 'function_call_output' || !ids.has(id) || result.call_id !== ids.get(id)) return false
           locations.push({ path: ['input', cursor++] })
@@ -87,16 +88,25 @@ export function requestMapper(compiled: CompiledContext, identity: SourceIdentit
         })
         if (calls.length !== turn.calls.length || calls.some((call, index) => call.name !== turn.calls[index].name)) return false
         const locations: RequestLocation[] = [{ path: ['contents', cursor++] }]
-        const result = next()
-        const parts = objects(result?.parts)
-        if (result?.role !== 'user' || parts.length !== turn.results.length) return false
-        for (const [index, id] of turn.results.entries()) {
-          const callIndex = turn.calls.findIndex((call) => call.id === id)
-          const response = object(parts[index].functionResponse)
-          if (callIndex < 0 || !response || response.name !== calls[callIndex].name || response.id !== calls[callIndex].id) return false
-          locations.push({ path: ['contents', cursor, 'parts', index] })
+        // Gemini 3 可在函数结果内携带图片。其他 Gemini 会把图片拆成紧随结果的用户消息。
+        let resultIndex = 0
+        while (resultIndex < turn.results.length) {
+          const result = next(), parts = objects(result?.parts)
+          if (result?.role !== 'user' || !parts.length || resultIndex + parts.length > turn.results.length) return false
+          let images = 0
+          for (const [index, part] of parts.entries()) {
+            const expected = turn.results[resultIndex++]
+            const callIndex = turn.calls.findIndex((call) => call.id === expected.id)
+            const response = object(part.functionResponse)
+            if (callIndex < 0 || !response || response.name !== calls[callIndex].name || response.id !== calls[callIndex].id) return false
+            locations.push({ path: ['contents', cursor, 'parts', index] })
+            images += expected.images
+          }
+          cursor++
+          const attachment = next(), blocks = objects(attachment?.parts)
+          if (images && attachment?.role === 'user' && blocks[0]?.text === 'Tool result image:' &&
+            blocks.length === images + 1 && blocks.slice(1).every(block => object(block.inlineData))) locations.push({ path: ['contents', cursor++] })
         }
-        cursor++
         toolLocations.set(turn.id, locations)
         return true
       }
@@ -118,16 +128,28 @@ export function requestMapper(compiled: CompiledContext, identity: SourceIdentit
         if (result?.role !== 'user' || !Array.isArray(result.content)) return false
         const blocks = objects(result.content)
         if (blocks.length !== turn.results.length) return false
-        for (const [index, id] of turn.results.entries()) {
+        for (const [index, { id }] of turn.results.entries()) {
           if (blocks[index].type !== 'tool_result' || blocks[index].tool_use_id !== ids.get(id)) return false
           locations.push({ path: ['messages', cursor, 'content', index] })
         }
         cursor++
       } else {
-        for (const id of turn.results) {
+        for (const { id } of turn.results) {
           const result = next()
           if (result?.role !== 'tool' || result.tool_call_id !== ids.get(id)) return false
           locations.push({ path: ['messages', cursor++] })
+        }
+        // Chat Completions 通过紧随工具结果的一条用户消息发送图片。
+        const images = turn.results.reduce((total, result) => total + result.images, 0)
+        if (images) {
+          const leading = next()
+          const bridge = leading?.role === 'assistant' && leading.content === 'I have processed the tool results.' && leading.tool_calls === undefined
+          const attachment = wireMessages[cursor + (bridge ? 1 : 0)], blocks = objects(attachment?.content)
+          if (attachment?.role === 'user' && blocks[0]?.text === 'Attached image(s) from tool result:' &&
+            blocks.length === images + 1 && blocks.slice(1).every(block => block.type === 'image_url')) {
+            if (bridge) locations.push({ path: ['messages', cursor++] })
+            locations.push({ path: ['messages', cursor++] })
+          }
         }
       }
       toolLocations.set(turn.id, locations)
@@ -178,7 +200,7 @@ export function requestMapper(compiled: CompiledContext, identity: SourceIdentit
         const [head, ...results] = group.messages
         if (head?.role !== 'assistant' || !trackTurn({ id: group.id,
           calls: head.content.filter((block) => block.type === 'toolCall'),
-          results: results.flatMap((message) => message.role === 'toolResult' ? [message.toolCallId] : []),
+          results: results.flatMap((message) => message.role === 'toolResult' ? [{ id: message.toolCallId, images: resultImages(message.content) }] : []),
         })) break
       }
     }

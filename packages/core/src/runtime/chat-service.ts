@@ -51,7 +51,7 @@ import { emptyModuleScope, resolveSessionSettings, normalizeSessionSettings, con
 import type { ConfigFiles } from '../storage/config-files'
 
 import { StatusStore } from '../storage/status-store'
-import { resourceKinds, resolvePanelContent, actionStartsReply, applyStatusChanges, evaluateStatusAction, preserveStatusActionPermissions, statusActionEffect, statusActionEvent, statusFieldEvolution, statusStateKey, statusStyle, statusStyleEntry, inspectStatusStyle, statusValues, statusPanelBindingSchema, statusPanelLibrarySchema, statusValidationMessage, type StatusAssembly, type StatusAssemblyTarget, type StatusDesignRequest } from '../contracts/status-panel'
+import { resourceKinds, resolvePanelContent, actionStartsReply, applyStatusChanges, evaluateStatusAction, preserveStatusActionPermissions, statusActionEffect, statusActionEvent, statusFieldEvolution, statusStateKey, statusPanelConfigVersion, statusStyleEntry, inspectStatusStyle, statusValues, statusPanelBindingSchema, statusPanelLibrarySchema, statusValidationMessage, type StatusAssembly, type StatusAssemblyTarget, type StatusPanel, type StatusPanelGroup, type StatusDesignRequest, type StatusPreviewRequest, type RenderStatusPreview } from '../contracts/status-panel'
 import { panelResourceReceiver, sessionStatus } from './status-panel'
 import { designStatusPanel } from './status-design'
 import { statusDesignCharacter } from './status-design-characters'
@@ -72,6 +72,18 @@ function move<T>(items: T[], index: number, direction: 'up' | 'down'): void {
   const target = index + (direction === 'up' ? -1 : 1)
   if (index < 0 || target < 0 || target >= items.length) throw new Error('无法越过列表边界')
   ;[items[index], items[target]] = [items[target], items[index]]
+}
+
+export function validateStatusPanelDesigns(previous: StatusPanelGroup[], next: StatusPanelGroup[]): void {
+  for (const group of next) {
+    for (const style of group.styles) {
+      const entry = statusStyleEntry(previous, style.id)
+      // 旧样式不参与运行，但原样保留的设置不能阻止其他面板保存。
+      if (entry && isDeepStrictEqual(style, entry.style) && !inspectStatusStyle(entry).success) continue
+      const checked = inspectStatusStyle({ group, style })
+      if (!checked.success) throw new ToolError(`状态面板「${style.name}」：${statusValidationMessage(checked.error)}`)
+    }
+  }
 }
 
 export class ChatService {
@@ -263,7 +275,7 @@ export class ChatService {
       return source ? [source] : []
     }))
   }
-  designStatusPanel(jobId: string, input: StatusDesignRequest) {
+  designStatusPanel(jobId: string, input: StatusDesignRequest, renderPreview?: RenderStatusPreview) {
     if (this.statusDesigns.has(jobId)) throw new Error('此状态面板设计已启动。')
     this.dependencies.configs.flush()
     const global = this.dependencies.configs.global()
@@ -285,7 +297,7 @@ export class ChatService {
     const request = this.dependencies.prepare(model, connection, randomUUID())
     const controller = new AbortController(), milliseconds = global.operationTimeouts?.statusDesign
     const signal = milliseconds === undefined ? controller.signal : AbortSignal.any([controller.signal, AbortSignal.timeout(milliseconds)])
-    const done = designStatusPanel(input, { ...request, signal, budget: { requestMilliseconds: global.runBudget?.requestMilliseconds } }, material)
+    const done = designStatusPanel(input, { ...request, signal, budget: { requestMilliseconds: global.runBudget?.requestMilliseconds } }, material, renderPreview)
       .finally(() => { this.statusDesigns.delete(jobId) })
     this.statusDesigns.set(jobId, { controller, done })
     return done
@@ -418,17 +430,7 @@ export class ChatService {
         else if (found.group.id !== group.id) throw new Error('不能将已有样式移到其他字段组，请另建样式。')
       }
     }
-    for (const group of current) {
-      for (const style of group.styles) {
-        const entry = statusStyleEntry(previous.statusPanels ?? [], style.id)
-        if (entry && isDeepStrictEqual(style, entry.style)) {
-          // 保留已失效的旧样式。修改共享字段或行为只校验原先可用的样式。
-          if (!inspectStatusStyle(entry).success) continue
-        }
-        const checked = inspectStatusStyle({ group, style })
-        if (!checked.success) throw new ToolError(`状态面板「${style.name}」：${statusValidationMessage(checked.error)}`)
-      }
-    }
+    validateStatusPanelDesigns(previous.statusPanels ?? [], current)
     if (!removed && !evolved.size) return
     const registry = this.dependencies.registry.forGlobal(next)
     const validate = (owner: string, items: Pick<ModuleInstance, 'moduleId' | 'configVersion' | 'config'>[]) => {
@@ -541,30 +543,44 @@ export class ChatService {
     const entity = this.store.entity(session?.entityId ?? args.target)
     const prior = entity.instances.find((instance) => instance.moduleId === moduleId)
     const config = statusPanelBindingSchema.safeParse(prior?.config).data
-    const binding = config?.styleId ? statusStyle(global.statusPanels ?? [], config.styleId) : undefined
-    return { global, entity, prior, config, binding, session }
+    const entry = config?.styleId ? statusStyleEntry(global.statusPanels ?? [], config.styleId) : undefined
+    const design = entry && inspectStatusStyle(entry)
+    const binding = entry && design?.success ? { ...entry, design: design.data } : undefined
+    const issue = prior && prior.configVersion !== statusPanelConfigVersion ? '已有状态面板使用旧版模块配置。请先在实体设置中修复装配。'
+      : prior && !config ? '已有状态面板模块配置无效。请先在实体设置中修复装配。'
+      : config?.styleId && !entry ? '引用的状态面板样式不存在。请先在实体设置中重新选择样式。'
+      : entry && design && !design.success ? `状态面板「${entry.style.name}」无法使用：${statusValidationMessage(design.error)}。请先在状态面板库手动修复。`
+      : undefined
+    return { global, entity, prior, config, binding, issue, session }
+  }
+  statusPreviewDesign(source: StatusPreviewRequest['source'], moduleId: string): StatusPanel {
+    if (source.kind === 'draft') return source.design
+    const { binding, issue } = this.statusAssemblyTarget(source, moduleId)
+    if (issue || !binding) throw new ToolError(issue ?? '目标没有绑定状态面板。可以改为预览草稿。')
+    return binding.design
   }
   readStatusAssembly(args: StatusAssemblyTarget, moduleId: string) {
-    const { global, entity, binding, config, session } = this.statusAssemblyTarget(args, moduleId)
+    const { global, entity, binding, config, issue, session } = this.statusAssemblyTarget(args, moduleId)
     return { entity: entity.name, entityId: entity.id, ...(session && { sessionId: session.id }), name: binding?.style.name, basedOn: { globalRevision: global.revision, entityRevision: entity.revision },
-      ...(binding && { cssPath: ['statusPanels', binding.group.id, 'styles', binding.style.id, 'css'] }),
-      contentSources: this.entityContentDefaults(global, entity).list(), contentBindings: config?.contentBindings,
-      initialValues: config?.initialValues, design: binding ? {
-        fields: binding.group.fields, actions: binding.group.actions, contextRules: binding.group.contextRules, replyChoices: binding.group.replyChoices, modelActions: binding.group.modelActions,
-        layout: binding.style.layout, css: binding.style.css,
-      } : null }
+      ...(binding && !issue && {
+        htmlPath: ['statusPanels', binding.group.id, 'styles', binding.style.id, 'html'],
+        cssPath: ['statusPanels', binding.group.id, 'styles', binding.style.id, 'css'],
+      }),
+      ...(issue && { issue }), contentSources: this.entityContentDefaults(global, entity).list(), contentBindings: config?.contentBindings,
+      initialValues: config?.initialValues, design: issue ? null : binding?.design ?? null }
   }
   prepareStatusAssembly(args: StatusAssembly, module: ModuleTemplate): PreparedToolChange {
-    const { global, entity, prior, config, binding, session } = this.statusAssemblyTarget(args, module.moduleId)
+    const { global, entity, prior, config, binding, issue: targetIssue, session } = this.statusAssemblyTarget(args, module.moduleId)
+    if (targetIssue) throw new ToolError(targetIssue)
     if ((binding && !args.basedOn) || (args.basedOn && (args.basedOn.globalRevision !== global.revision || args.basedOn.entityRevision !== entity.revision))) {
       throw new ToolError('请先读取目标当前面板，再基于返回的修订号重新提出修改。')
     }
     if (session) this.configurationSession(session.id, session.version)
     const { actions = binding?.group.actions, contextRules = binding?.group.contextRules,
-      replyChoices = binding?.group.replyChoices, modelActions = binding?.group.modelActions, layout, css = binding?.style.css } = args.design
+      replyChoices = binding?.group.replyChoices, modelActions = binding?.group.modelActions, html, css = binding?.style.css } = args.design
     const fields = binding ? preserveStatusActionPermissions(args.design.fields, binding.group.fields) : args.design.fields
-    const design = { fields, actions, contextRules, replyChoices, modelActions, layout, css }
-    const style = { id: binding?.style.id ?? randomUUID(), name: args.name, layout, css }
+    const design = { fields, actions, contextRules, replyChoices, modelActions, html, css }
+    const style = { id: binding?.style.id ?? randomUUID(), name: args.name, html, css }
     const groupId = binding?.group.id ?? randomUUID()
     const currentLibrary = global.statusPanels ?? []
     const statusPanels = binding ? currentLibrary.map(group => group.id === groupId ? {
@@ -611,8 +627,8 @@ export class ChatService {
     const view = draftSession && sessionModules(this.memory, this.status, this.dependencies.registry.forSession(resolveSessionSettings(nextGlobal, draftSession.settings).scope), nextEntity, draftSession).panel!.view
     const values = view ? view.values : statusValues(fields, initialValues)
     const reader = this.entityContentDefaults(nextGlobal, nextEntity)
-    const content = view ? view.content : resolvePanelContent(layout, contentBindings, reader)
-    const resources = view ? view.resources : currentResources(reader, resourceKinds(layout))
+    const content = view ? view.content : resolvePanelContent(html, contentBindings, reader)
+    const resources = view ? view.resources : currentResources(reader, resourceKinds(html))
     return {
       preview: { kind: 'configuration', title: `装配「${style.name}」`, text, statusPanel: { name: style.name, design, values, content, resources } },
       apply: async (signal) => {

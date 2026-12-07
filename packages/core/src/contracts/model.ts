@@ -95,6 +95,7 @@ export function chatTemplateThinkingParams(template: ChatTemplateThinking, enabl
 }
 
 export const modelCapabilitiesSchema = z.object({
+  imageInput: z.boolean().optional().describe('是否支持图片输入。省略时使用已识别的模型能力。仅在确认接口支持图片时设为 true。'),
   contextWindow: z.number().int().positive().optional(),
   maxOutputTokens: z.number().int().positive().optional(),
   temperatureMin: z.number().optional(),

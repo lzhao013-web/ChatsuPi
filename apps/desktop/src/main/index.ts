@@ -31,14 +31,14 @@ import { connectionProvider } from '@chatsupi/core/configuration'
 import { mediaModelTarget } from '@chatsupi/core/media-models'
 import { listMediaModels, listConnectionModels, modelCatalog, modelOutputLimits, resolveAutomaticThinkingCapability, resolveChatModel, restoreOpenCodeGoCatalog } from '@chatsupi/core/pi'
 import { modelOutputLimit, providerSchema, unknownModelOutputTokens } from '@chatsupi/core/model'
-import { ModuleRegistry } from '@chatsupi/core/modules'
+import { ModuleRegistry, ToolError } from '@chatsupi/core/modules'
 import { chatCommandSchema, chatHistorySchema, chatInputPreviewSchema, chatLoadSchema, connectionModelsSchema, pickDirectorySchema, type ChatCommand, type ChatEvent } from '@chatsupi/core/chat-contracts'
 import { chatChannels, mediaModelChannels, codeMenuChannel, imageChannels, drawingChannels, speechChannels } from '@chatsupi/core/channels'
 import { guideSettings } from './guide-settings'
 import { validateMediaReferences } from './media-references'
 import type { GlobalAppearance } from '@chatsupi/core/appearance'
 import { paletteWindowBackground } from '../shared/appearance-palette'
-import { guideModules, upgradeGuideInstructions } from '../presets/guide'
+import { guideModules, upgradeGuideDefaults } from '../presets/guide'
 import { migrateContextText, publicDownload, registerBuiltinModules, importSillyTavernWorldBook, importSillyTavernPreset } from '@chatsupi/modules'
 import { importRemoteImage } from './remote-image'
 import { entityExportRequestSchema, entityFileLimit, nativeFileSchema } from '@chatsupi/core/exchange'
@@ -50,7 +50,8 @@ import { rpPreset } from '../presets/rp'
 import { externalHttpUrl } from '../shared/external-url'
 import { processRegex, stopRegexProcessing } from '@chatsupi/core/regex'
 import { processingTrialSchema } from '@chatsupi/core/processing'
-import { statusDesignRequestSchema } from '@chatsupi/core/status-panel'
+import { statusDesignRequestSchema, type RenderStatusPreview } from '@chatsupi/core/status-panel'
+import { renderStatusPreview } from './status-preview'
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'chatsupi-image', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
@@ -121,14 +122,24 @@ async function bootstrap(): Promise<void> {
   window.once('closed', () => nativeTheme.off('updated', updateWindowBackground))
   const credentials = store.credentials
   const chatGpt = new ChatGptSubscription(credentials, join(electronState, 'chatgpt-device-id'), () => store.configs.global().operationTimeouts?.chatGptRefresh)
+  const rendererUrl = new URL(!app.isPackaged && process.env.ELECTRON_RENDERER_URL
+    ? process.env.ELECTRON_RENDERER_URL
+    : pathToFileURL(join(directory, '../renderer/index.html')).href).href
+  const statusPreviewUrl = new URL('status-preview.html', rendererUrl).href
+  const renderPanel: RenderStatusPreview = (design, theme, images, signal) => renderStatusPreview(statusPreviewUrl, design, theme, images, signal)
   const registry = new ModuleRegistry()
   const drawing = new DrawingService(new ReplyResourceStore(store.db), images, credentials, () => store.configs.global().operationTimeouts?.drawing)
   const speechStore = new SpeechStore(store.db), mediaChat = new ChatStore(store.db, store.configs)
 
-  upgradeGuideInstructions(mediaChat)
+  upgradeGuideDefaults(mediaChat)
   registerBuiltinModules(registry, { readKey: (provider) => credentials.searchKey(provider), hasKey: (provider) => credentials.hasSearch(provider) }, (preset, request, signal) => drawing.generate(preset, request, 'tool', signal), {
     settings: guideSettings(mediaChat, registry, id => chat.settingsSession(id), id => chat.load(id), applyCommand),
     readStatusPanel: (args, moduleId) => chat.readStatusAssembly(args, moduleId),
+    previewStatusPanel: (args, moduleId, images, signal) => {
+      const design = chat.statusPreviewDesign(args.source, moduleId)
+      return renderPanel(design, args.theme ?? (nativeTheme.shouldUseDarkColors ? 'dark' : 'light'), images, signal)
+        .catch(cause => { throw new ToolError('未能生成宽窄预览，没有保存面板或执行动作。', { cause }) })
+    },
     proposeStatusPanel: (args, module) => chat.prepareStatusAssembly(args, module),
     resources: (kind, query) => chat.configurationResources(kind, query),
     preset: id => chat.configurationPreset(id),
@@ -230,9 +241,6 @@ async function bootstrap(): Promise<void> {
   protocol.handle('chatsupi-audio', (request) => speech.response(request))
   const chat = new ChatService(store.db, chatOptions)
   if (store.voiceLibraryComplete) speechStore.pruneReferences(new Set((store.configs.global().voiceLibrary ?? []).flatMap(({ reference }) => reference ? [reference.id] : [])))
-  const rendererUrl = new URL(!app.isPackaged && process.env.ELECTRON_RENDERER_URL
-    ? process.env.ELECTRON_RENDERER_URL
-    : pathToFileURL(join(directory, '../renderer/index.html')).href).href
 
   const assertSender = (event: Electron.IpcMainInvokeEvent): void => {
     if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame ||
@@ -437,7 +445,7 @@ async function bootstrap(): Promise<void> {
     assertSender(event)
     const parsed = statusDesignRequestSchema.safeParse(input, { error: zhCN().localeError })
     if (!parsed.success) throw invalidParameters('状态面板设计参数不合法', parsed.error.issues, '面板设计')
-    return chat.designStatusPanel(z.uuid().parse(jobId), parsed.data)
+    return chat.designStatusPanel(z.uuid().parse(jobId), parsed.data, renderPanel)
   })
   ipcMain.handle(chatChannels.previewInput, (event, input: unknown) => {
     assertSender(event)

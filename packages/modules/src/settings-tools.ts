@@ -62,7 +62,7 @@ export function settingsTools(access: SettingsAccess): ToolContribution[] {
     if (readsStructure(a) && a.scope !== 'global' && a.scope !== 'catalog') return undefined
     return targets(a.scope, a)
   }, tool: {
-    name: 'inspect_app_settings', label: '查看指定的配置字段', description: '按需查询配置。list 列字段或数组成员 ID，value 仅读取指定路径，schema 列可编辑字段或解释一个顶层字段。固定字段结构和 session / actions 不需要指定具体对象。catalog 下有 entity、session、scene、preset 和 modules（模块定义、默认配置及表单）。session 可查 context、tools、roster 和 actions。交互状态面板查 global / statusPanels 的 schema；catalog / modules 可查 status-panel 的模块版本和默认配置。先查目录与结构，不猜字段或 ID，不读取消息和凭据。', parameters: z.toJSONSchema(readArgs),
+    name: 'inspect_app_settings', label: '查看指定的配置字段', description: '按需查询配置。list 列字段或数组成员 ID，value 仅读取指定路径，schema 列可编辑字段或解释一个顶层字段。固定字段结构和 session / actions 不需要指定具体对象。catalog 下有 entity、session、scene、preset 和 modules（模块定义、默认配置及表单）。session 可查 context、tools、roster 和 actions。交互面板的可写结构查 global / statusPanels 的 schema，现有实体的面板和共享样式路径用 inspect_status_panel 读取。catalog / modules 可查 status-panel 的默认配置。先查目录与结构，不猜字段或 ID，不读取消息和凭据。', parameters: z.toJSONSchema(readArgs),
     approvalPolicy: (raw, target) => {
       const a = readArgs.parse(raw)
       if (readsStructure(a)) return 'automatic'
@@ -78,7 +78,7 @@ export function settingsTools(access: SettingsAccess): ToolContribution[] {
     },
   } }, { toolId: 'edit-settings', scope: async raw => { const a = writeArgs.parse(raw), url = a.edits.find(e => e.op === 'image')?.url; return `${scopeNames[a.scope]}设置，仅应用预览中的修改${url ? `；从 ${publicUrl(url).origin} 下载图片到本机` : ''}` },
     resolveTargets: raw => { const a = writeArgs.parse(raw); return targets(a.scope, a) }, tool: {
-      name: 'update_app_settings', label: '修改应用设置', description: '修改指定对象的配置字段：全局应用及模块设置、实体和预设的模块装配与配置、会话设置、场景成员与背景。先用 inspect_app_settings 查 schema 和相关字段。要创建或调整实体的面板装配，用 assemble_status_panel。仅改现有面板外观时，用 inspect_status_panel 返回的 cssPath，只 set 这款样式的 css。一次提议可原子修改多个字段，append 添加成员，remove 删除或恢复缺省，image 使用本机选择的素材，加入实体 imageLibrary 时 valueJson 填素材名称。不要提供密钥或执行命令。', parameters: z.toJSONSchema(writeArgs),
+      name: 'update_app_settings', label: '修改应用设置', description: '修改指定对象的配置字段：全局应用及模块设置、实体和预设的模块装配与配置、会话设置、场景成员与背景。先用 inspect_app_settings 查 schema 和相关字段。要创建或调整实体的面板装配，用 assemble_status_panel。仅改现有面板外观时，用 inspect_status_panel 返回的 htmlPath 或 cssPath，只 set 这款样式的 html 或 css。一次提议可原子修改多个字段，append 添加成员，remove 删除或恢复缺省，image 使用本机选择的素材，加入实体 imageLibrary 时 valueJson 填素材名称。不要提供密钥或执行命令。', parameters: z.toJSONSchema(writeArgs),
       imageInput: raw => selectedImage(writeArgs.parse(raw).edits),
       prepareChange: async (raw, _signal, imageId) => { const a = writeArgs.parse(raw), image = selectedImage(a.edits); return proposal(a.scope, a.target, access.propose(a, imageId), image && imageId ? { ...image, id: imageId } : undefined) },
     } }, { toolId: 'session-option', scope: async raw => `会话设置：${actionArgs.parse(raw).action}`,

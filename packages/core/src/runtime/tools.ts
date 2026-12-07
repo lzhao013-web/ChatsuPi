@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import type { AgentEvent, AgentLoopConfig, AgentTool } from '@earendil-works/pi-agent-core'
 import type { Entity, Session } from '../contracts/chat'
 import { toolPreferenceKey, type ToolApprovalMemory, type ToolCallRecord, type ToolGroup, type ToolInfo, type OutputCarrierResponse } from '../contracts/tools'
-import { ToolError, type ModuleToolResult, type ModuleRegistry, type PreparedToolChange, type ReplyActionsTool, type ResolvedTool } from '../modules/registry'
+import { ToolError, type ModuleToolResult, type ModuleRegistry, type PreparedToolChange, type ReplyActionsTool, type ResolvedTool, type ToolExecutionContext } from '../modules/registry'
 import { ToolStore } from '../storage/tool-store'
 import { assistantDisplay } from '../pi/messages'
 
@@ -202,7 +202,7 @@ export class RunTools {
     if (change) this.approvedChanges.set(toolCall.id, change.apply)
     return undefined
   }
-  tools(): AgentTool[] {
+  tools(context?: ToolExecutionContext): AgentTool[] {
     return this.resolved.map(({ tool, approvalText, info }) => ({ ...tool, execute: async (id, args, signal, update) => {
       signal?.throwIfAborted()
       const call = this.calls.get(id)!
@@ -219,7 +219,7 @@ export class RunTools {
           this.approvedChanges.delete(id)
           result = await apply(combined)
         } else {
-          result = call.approvedText && approvalText ? await approvalText.execute(id, args, call.approvedText, combined!) : await tool.execute(id, args, combined, update)
+          result = call.approvedText && approvalText ? await approvalText.execute(id, args, call.approvedText, combined!) : await tool.execute(id, args, combined, update, context)
         }
         combined?.throwIfAborted()
         const { resources, ...modelResult } = result

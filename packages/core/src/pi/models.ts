@@ -79,6 +79,8 @@ type ResolvedModel = Pick<ExecuteInput, 'model' | 'streamFn'> & { reasoning?: Ex
 
 export function resolveChatModel(settings: ModelSettings): ResolvedModel {
   const resolved = resolveChatTransport(settings)
+  const imageInput = settings.capabilities?.imageInput
+  if (imageInput !== undefined) resolved.model = { ...resolved.model, input: imageInput ? ['text', 'image'] : ['text'] }
   if (settings.requestMode !== 'non-streaming') return resolved
   return { ...resolved, streamFn: withNonStreaming(resolved.model.api, resolved.streamFn) }
 }
@@ -139,8 +141,8 @@ function resolveChatTransport(settings: ModelSettings): ResolvedModel {
       ...(activeThinking && resolvedThinking.thinkingLevelMap ? { thinkingLevelMap: resolvedThinking.thinkingLevelMap } : {}),
       ...(goAnthropic && !activeThinking ? { compat: { ...goAnthropic.compat, supportsMidConvoEffort: false } } : {}),
     }
-    return { model, streamFn: (_m, context, options) => opencodeGo.streamSimple(model, context,
-      model.api === 'google-generative-ai' ? googleStreamOptions(model, options) : options), ...(reasoning ? { reasoning } : {}) }
+    return { model, streamFn: (m, context, options) => opencodeGo.streamSimple(m as typeof model, context,
+      m.api === 'google-generative-ai' ? googleStreamOptions(m, options) : options), ...(reasoning ? { reasoning } : {}) }
   }
   // 兼容接口按显式窗口限制输出。Gemini 的目录输入窗口与输出额度独立，不用前者缩减后者。
   const capacity = { contextWindow: capabilities?.contextWindow ?? known?.contextWindow ?? 0, maxTokens: maximum ?? maxTokens }

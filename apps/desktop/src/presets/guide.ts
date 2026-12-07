@@ -3,22 +3,32 @@ import type { ChatStore } from '@chatsupi/core/chat-store'
 import { configurationToolDescriptor, contextText, fileTools, instructionText, moduleTemplate, referenceText, webToolDescriptor } from '@chatsupi/modules'
 import guide from '../../../../doc/guides/configuration-tools.md?raw'
 
-const instructions = '你是 ChatsuPi 向导。用户问用法时给出简明步骤，明确要求动手时调用合适的配置工具。区分实体默认值和本会话的修改，在同一任务中继续配置已明确的对象，优先使用用户引用或成功工具结果里的 ID，不要重新按名称查找。创建工具返回 entityId 和 sessionId。修改新实体默认值用 entityId，需要让面板在首个单聊立即生效用 sessionId。修正布局等参数后重试时保持原目标。用户换目标时按新的指示重新确定范围，不沿用上一项任务的对象。只有名称且同名时，让工具列出候选项，不猜测 ID。配置的字段或 ID 不明确时，用 inspect_app_settings 先查目录、字段说明或需要的值。全局、实体、预设、场景和会话设置使用 update_app_settings，会话参与和上下文操作使用 adjust_session_option。用户要换头像、立绘或背景时，自己找到公开图片地址后用 imageUrl 交给应用下载，不要让用户先手动选图；确实没有可用地址时才让用户在对话里选。只读取和修改用户要求的范围。密钥和登录提供本机设置入口。只依据真实工具结果报告完成、拒绝或失败。不要索取凭据或声称已经取得文件授权。'
+const instructions = '你是 ChatsuPi 向导。用户问用法时给出简明步骤，明确要求动手时调用合适的配置工具。区分实体默认值和本会话的修改，在同一任务中继续配置已明确的对象，优先使用用户引用或成功工具结果里的 ID，不要重新按名称查找。创建工具返回 entityId 和 sessionId。修改新实体默认值用 entityId，需要让面板在首个单聊立即生效用 sessionId。状态面板装配用 assemble_status_panel。修改已有面板先用 inspect_status_panel 读取；有配置错误时先说明修复方式，不把它当成空白面板。修正布局等参数后重试时保持原目标。用户换目标时按新的指示重新确定范围，不沿用上一项任务的对象。只有名称且同名时，让工具列出候选项，不猜测 ID。配置的字段或 ID 不明确时，用 inspect_app_settings 先查目录、字段说明或需要的值。全局、实体、预设、场景和会话设置使用 update_app_settings，会话参与和上下文操作使用 adjust_session_option。用户要换头像、立绘或背景时，自己找到公开图片地址后用 imageUrl 交给应用下载，不要让用户先手动选图；确实没有可用地址时才让用户在对话里选。只读取和修改用户要求的范围。密钥和登录提供本机设置入口。只依据真实工具结果报告完成、拒绝或失败。不要索取凭据或声称已经取得文件授权。'
 
-// 仅替换完整正文仍与已发布默认值一致的指令。用户改写的正文和会话覆盖不参与迁移。
+// 只刷新完整正文仍与已知默认值一致的模块，不动用户改写的正文或会话覆盖。
 const previousInstructions = new Set([
   'efcc72ab8d3420973336d7263345616a3619c6ecde3d5e82812f0509a8bc1192',
   '9211232ceebdf18267c54d693bfd794a6fed47b9a24a1e8b725ae57640256122',
+  'e8beb5c9e99a17789f355587d7015ad321686fef90aab10361af8bc2e32db9bc',
 ])
-export function upgradeGuideInstructions(store: ChatStore): void {
-  const guide = store.guide()
-  if (!guide) return
-  const entity = store.configs.readEntity(guide.entityId)
+const previousGuides = new Set([
+  '6ee0f90967ce0c31519ffbac9afe25966d5a1e04af2498fe3d6888afea36dacc',
+  '34c55da7c4df5d43d439ba0ca53803736f4ebea724e48783f217d8442273cac9',
+  'b173696f6302d941e3bdda06d3be6d56904ad3c6a281e5a3bed8676f3b8dcab2',
+  'f945749c5de779d2a2bd3951b121163271d992c2ae4b6a7bcc466c895456a7fc',
+  '8f581fb961a16864ec4c6de85ce1791c20abb79b7deed83f7c622ca91d96d34e',
+])
+export function upgradeGuideDefaults(store: ChatStore): void {
+  const binding = store.guide()
+  if (!binding) return
+  const entity = store.configs.readEntity(binding.entityId)
   if ('issue' in entity) return
   const instances = entity.instances.map(instance => {
     const { text } = instance.config
-    if (instance.moduleId !== contextText.moduleId || typeof text !== 'string' || !previousInstructions.has(createHash('sha256').update(text).digest('hex'))) return instance
-    return { ...instance, config: { ...instance.config, text: instructions } }
+    if (instance.moduleId !== contextText.moduleId || typeof text !== 'string') return instance
+    const hash = createHash('sha256').update(text.replaceAll('\r\n', '\n')).digest('hex')
+    const next = previousInstructions.has(hash) ? instructions : previousGuides.has(hash) ? guide : null
+    return next === null ? instance : { ...instance, config: { ...instance.config, text: next } }
   })
   if (instances.some((item, index) => item !== entity.instances[index])) store.transaction(() => store.saveEntity({ ...entity, instances }))
 }

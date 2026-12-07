@@ -27,11 +27,6 @@
   "contextRules": [
     { "when": { "field": "energy", "op": "lt", "value": 3 }, "text": "角色目前容易疲劳，优先描写放慢脚步、寻找休息机会，不要把长途赶路描写成轻而易举。" }
   ],
-  "layout": [
-    {"kind":"badge","field":"position"},
-    {"kind":"text","className":"fatigue","text":"疲惫","when":{"field":"energy","op":"lt","value":3}},
-    {"kind":"meter","field":"energy"},
-    {"kind":"value","field":"supplies","suffix":"份"}
-  ],
+  "html": "<panel-field ref=\"position\" view=\"badge\"></panel-field>\n<div class=\"fatigue\" data-when=\"{&quot;field&quot;:&quot;energy&quot;,&quot;op&quot;:&quot;lt&quot;,&quot;value&quot;:3}\">疲惫</div>\n<panel-field ref=\"energy\" view=\"meter\"></panel-field>\n<panel-field ref=\"supplies\" suffix=\"份\"></panel-field>\n<panel-actions source=\"fixed\"></panel-actions>",
   "css": "[data-layout-root] { grid-template-columns: minmax(0, 1fr) auto; gap: 10px; padding: 14px; border: 1px solid var(--status-line); border-radius: 10px; }\n.fatigue { color: var(--status-accent); font-weight: 700; }\n[data-field=\"energy\"] { grid-row: 2; }\n[data-field=\"supplies\"], [data-kind=\"controls\"] { grid-column: 1 / -1; }\n[data-kind=\"actions\"] { grid-area: 2 / 2; }\n@container status-panel (max-width: 360px) { [data-layout-root] { grid-template-columns: minmax(0, 1fr); } [data-field=\"energy\"], [data-kind=\"actions\"] { grid-area: auto; } }"
 }

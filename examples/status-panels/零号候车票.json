@@ -8,11 +8,6 @@
     "requirements": [{ "when": { "field": "tickets", "op": "gte", "value": 1 }, "reason": "票券已用完" }],
     "effect": { "kind": "status.change", "changes": [{ "field": "tickets", "delta": -1 }], "event": "乘客检去一张票券，等待站台回应。", "generateReply": true }
   }],
-  "layout": [
-    {"kind":"text","className":"imprint","text":"夜行换乘局　/　TRANSIT AUTHORITY"},
-    {"kind":"value","field":"station"},
-    {"kind":"resources","valueType":"image","label":"站台影像"},
-    {"kind":"meter","field":"tickets","suffix":" 张"}
-  ],
+  "html": "<div class=\"imprint\">夜行换乘局　/　TRANSIT AUTHORITY</div>\n<panel-field ref=\"station\"></panel-field>\n<panel-resources type=\"image\" label=\"站台影像\"></panel-resources>\n<panel-field ref=\"tickets\" view=\"meter\" suffix=\" 张\"></panel-field>\n<panel-actions source=\"fixed\"></panel-actions>",
   "css": "[data-layout-root] { --paper: #fff5da; --print: #263b38; --stamp: #994524; --status-fill: var(--stamp); display: grid; grid-template: 'brand brand' auto 'station footage' auto 'fare footage' auto 'gate footage' auto / minmax(0, 3fr) minmax(0, 2fr); gap: .85rem 1.4rem; border: 1px solid var(--print); border-radius: .7rem; padding: 1.2rem; background: var(--paper); color: var(--print); }\n.imprint { grid-area: brand; padding-bottom: .6rem; border-bottom: 1px dashed currentColor; font: 600 .78rem/1.5 var(--font-mono); letter-spacing: .12em; }\n[data-field='station'] { grid-area: station; font: 700 1.65rem/1.2 var(--font-character); }\n[data-field='station'] .status-value-label { font: .78rem/1.5 var(--font-sans); }\n[data-field='tickets'] { grid-area: fare; align-self: end; }\n[data-resource-type='image'] { grid-area: footage; align-content: start; padding: .8rem; border: 1px dashed currentColor; background: color-mix(in srgb, var(--print) 6%, transparent); }\n[data-kind=\"actions\"] { grid-area: gate; }\n[data-action='inspect_ticket'] { background: var(--stamp); color: var(--paper); border: none; border-radius: .25rem; padding-inline: 1.4rem; }\nhtml[data-theme='dark'] [data-layout-root] { --paper: #233733; --print: #f7e8c0; --stamp: #ecaa77; }\n@container status-panel (max-width: 420px) { [data-layout-root] { grid-template: 'brand' auto 'station' auto 'footage' auto 'fare' auto 'gate' auto / minmax(0, 1fr); } }"
 }

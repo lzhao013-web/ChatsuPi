@@ -6,27 +6,32 @@ const panel: StatusPanel = {
     { id: 'hp', kind: 'number', label: '体力', initial: 72, min: 0, max: 100, model: true },
     { id: 'scene', kind: 'choice', label: '场景', initial: '日常', choices: ['日常', '战斗'], model: false },
   ],
-  layout: [{ kind: 'meter', field: 'hp' }, { kind: 'badge', field: 'scene' }],
+  html: '<details><summary>属性</summary><panel-field view="meter" ref="hp"></panel-field><panel-field view="badge" ref="scene"></panel-field></details>',
 }
 
 describe('状态面板配置与变更', () => {
-  it('验证平铺清单的字段绑定与展示条件，拒绝旧布局容器、按钮插槽和内联样式', () => {
+  it('接受标准 HTML 分组与原生折叠，验证绑定、阈值与动作插槽', () => {
     expect(statusPanelSchema.parse(panel)).toEqual(panel)
-    const parse = (layout: unknown) => statusPanelSchema.safeParse({ ...panel, layout })
-    expect(parse({ kind: 'group', children: panel.layout }).error?.issues[0].message).toContain('不支持旧版状态面板布局')
-    expect(parse([{ kind: 'meter', field: 'scene' }]).success).toBe(false)
-    expect(parse([{ kind: 'value', field: 'unknown' }]).success).toBe(false)
-    expect(parse([{ kind: 'actions', source: 'reply' }]).success).toBe(false)
-    expect(parse([{ kind: 'text', text: '正文', style: { padding: 4 } }]).success).toBe(false)
-    expect(parse([{ kind: 'text', text: '正文', when: { field: 'scene', op: 'lt', value: '战斗' } }]).success).toBe(false)
-    const nodes = Array.from({ length: 64 }, () => ({ kind: 'value', field: 'hp' }))
-    expect(parse(nodes).success).toBe(true)
-    expect(parse([...nodes, nodes[0]]).success).toBe(false)
+    const parse = (html: string) => statusPanelSchema.safeParse({ ...panel, html })
+    expect(parse(`<section data-when='{"field":"hp","op":"lte","value":20}'>${panel.html}</section>`).success).toBe(true)
+    expect(parse('<panel-field view="meter" ref="scene"></panel-field>').error?.issues[0].message).toContain('进度条只能绑定数值字段')
+    expect(parse('<panel-field ref="unknown"></panel-field>').error?.issues[0].message).toContain('不存在')
+    expect(parse(`<span data-when='{"field":"scene","op":"lt","value":"战斗"}'></span>`).success).toBe(false)
+    expect(parse('<panel-actions source="reply"></panel-actions>'.repeat(2)).error?.issues[0].message).toContain('各只能有一个插槽')
+    expect(statusPanelSchema.safeParse({ ...panel, layout: [{ kind: 'meter', field: 'hp' }] }).success).toBe(false)
+  })
+
+  it.each([
+    '<script>console.log(1)</script>', '<a href="https://example.com">外链</a>', '<img src="https://example.com/img.png">',
+    '<section onclick="alert(1)"></section>', '<section style="color:red"></section>', '<form></form>',
+    '<panel-field ref="hp" />', '<panel-field ref="hp">伪造值</panel-field>',
+  ])('拒绝超出模板边界的 HTML：%s', html => {
+    expect(statusPanelSchema.safeParse({ ...panel, html }).success).toBe(false)
   })
 
   it('保留库中的不支持样式供修复，不影响同组有效样式读取', () => {
-    const old = { id: 'bd9d3c21-48cb-459d-94bb-21d48a5bb427', name: '旧样式', layout: { kind: 'row', children: panel.layout } }
-    const current = { id: 'b63af6de-94c3-4b69-82fc-a40c814e144a', name: '新样式', layout: panel.layout, css: '[data-layout-root] { display: flex }' }
+    const old = { id: 'bd9d3c21-48cb-459d-94bb-21d48a5bb427', name: '旧样式', layout: [{ kind: 'meter', field: 'hp' }] }
+    const current = { id: 'b63af6de-94c3-4b69-82fc-a40c814e144a', name: '新样式', html: panel.html, css: '[data-layout-root] { display: flex }' }
     const library = statusPanelLibrarySchema.parse([{ id: '06528233-0157-4be0-8541-5c1f39a3b46e', fields: panel.fields, styles: [old, current] }])
     expect(library[0].styles[0]).toEqual(old)
     expect(inspectStatusStyle({ group: library[0], style: old }).error?.issues[0].message).toContain('不支持旧版状态面板布局')

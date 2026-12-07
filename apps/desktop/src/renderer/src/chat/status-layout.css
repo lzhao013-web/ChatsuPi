@@ -17,11 +17,11 @@
 :where(.status-layout-resources figcaption) { color: var(--status-muted); font-size: .9em; }
 :where(.status-panel-content audio) { max-width: 100%; }
 :where(.status-content-image) { max-inline-size: 100%; max-block-size: 18rem; object-fit: contain; }
-:where(.status-content-text, .status-layout-text) { white-space: pre-wrap; }
+:where(.status-content-text) { white-space: pre-wrap; }
 :where(.status-layout-value) { display: grid; gap: 3px; white-space: pre-wrap; }
 :where(.status-value-label) { opacity: .76; font-size: .86em; }
 :where(.status-layout-badge) { display: inline-flex; width: fit-content; flex-wrap: wrap; gap: .4em; padding: 2px 7px; border-radius: 4px; background: var(--status-line); }
-:where(.status-layout-divider) { height: 1px; background-color: currentColor; }
+:where(.status-panel-layout hr) { width: 100%; border: 0; margin: 0; height: 1px; background-color: currentColor; }
 :where(.status-meter-caption) { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
 :where(.status-meter-track) { background: var(--status-line); height: 6px; border-radius: 6px; overflow: hidden; }
 :where(.status-meter-fill) { width: var(--status-meter-percent); height: 100%; border-radius: inherit; background: var(--status-fill, var(--status-accent)); }
