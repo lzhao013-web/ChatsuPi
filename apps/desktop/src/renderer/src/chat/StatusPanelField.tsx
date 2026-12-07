@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { contentKind, contentKindLabels, type ContentKind } from '@chatsupi/core/entity-content'
 import { RotateCcw, Smartphone, Sparkles } from 'lucide-react'
-import { actionStartsReply, panelActionKinds, statusActionEffect, statusActionEvent, statusContentSlots, statusContextText, statusFieldAllowsModelAction, statusFieldEvolution, statusModelActions, statusPanelSchema, statusValidationMessage, statusValues, validStatusValue, type StatusActionRecord, type StatusDesignCharacter, type StatusPanel, type StatusValues } from '@chatsupi/core/status-panel'
+import { actionStartsReply, replyActionKinds, statusActionEffect, statusActionEvent, statusContentSlots, statusContextText, statusFieldAllowsModelAction, statusFieldEvolution, statusModelActions, statusPanelSchema, statusValidationMessage, statusValues, validStatusValue, type StatusActionRecord, type StatusDesignCharacter, type StatusPanel, type StatusValues } from '@chatsupi/core/status-panel'
 import type { GlobalConfiguration } from '@chatsupi/core/configuration'
 import { Button } from '../components/ui/button'
 import { ModelOptions } from './ModelOptions'
@@ -13,10 +13,10 @@ import ticketSample from '../../../../../../examples/status-panels/零号候车�
 
 const examples = [{ name: '零号候车票', design: ticketSample }, { name: '旅行角色卡', design: travelSample }, { name: '审稿工作台', design: editingSample }]
 
-export function StatusPanelField({ name, setName, design, change, lockedFields, lockedBehavior, global, setBusy }: {
+export function StatusPanelField({ name, setName, design, change, lockedFields, lockedBehavior, global, setBusy, initialSource }: {
   name: string; setName: (value: string) => void
   design: StatusPanel | null; change: (config: StatusPanel) => void; lockedFields: boolean; lockedBehavior: boolean
-  global: GlobalConfiguration; setBusy: (value: boolean) => void
+  global: GlobalConfiguration; setBusy: (value: boolean) => void; initialSource?: string
 }) {
   const [collection, setCollection] = useState(false)
   const [slotLabel, setSlotLabel] = useState('')
@@ -36,7 +36,7 @@ export function StatusPanelField({ name, setName, design, change, lockedFields, 
   const [editBehavior, setEditBehavior] = useState(false)
   const [trial, setTrial] = useState<StatusActionRecord[]>([])
   const resetTrial = () => { setTrial([]); setOverrides({}) }
-  const [source, setSource] = useState<string | null>(null)
+  const [source, setSource] = useState<string | null>(initialSource ?? null)
   const [previous, setPrevious] = useState<StatusPanel | null>(null)
   const [jobId, setJobId] = useState<string | null>(null)
   const working = jobId !== null
@@ -159,8 +159,7 @@ export function StatusPanelField({ name, setName, design, change, lockedFields, 
         const used = new Set(design && statusContentSlots(design.layout).map(s => s.slot))
         let n = 1; while (used.has(`source_${n}`)) n++
         const node = collection ? { kind: 'resources' as const, label: slotLabel.trim(), valueType: slotType } : { kind: 'content' as const, slot: `source_${n}`, label: slotLabel.trim(), valueType: slotType }
-        const layout = design?.layout
-        const next = statusPanelSchema.safeParse({ fields: [], ...design, layout: layout && (layout.kind === 'group' || layout.kind === 'column') ? { ...layout, children: [...layout.children, node] } : { kind: 'group', children: layout ? [layout, node] : [node] } })
+        const next = statusPanelSchema.safeParse({ fields: [], ...design, layout: [...design?.layout ?? [], node] })
         if (!next.success) { setError(statusValidationMessage(next.error)); return }
         setPrevious(design); change(next.data); setSlotLabel(''); setError('')
       }}>加入布局</Button>
@@ -176,10 +175,10 @@ export function StatusPanelField({ name, setName, design, change, lockedFields, 
         <summary>允许模型声明按钮</summary>
         <div className="status-design-options">
           <p className="hint">模型只能声明已开放的行为。实际操作要等你点击，不会修改面板配置。</p>
-          {panelActionKinds.map(kind => <label key={kind} className="check-label">
+          {replyActionKinds.map(kind => <label key={kind} className="check-label">
             <input type="checkbox" checked={statusModelActions(design).includes(kind)} disabled={working || source !== null}
-              onChange={(event) => change({ ...design, replyChoices: undefined, modelActions: panelActionKinds.filter(item => item === kind ? event.target.checked : statusModelActions(design).includes(item)) })} />
-            {panelActionNames[kind]}
+              onChange={(event) => change({ ...design, replyChoices: undefined, modelActions: replyActionKinds.filter(item => item === kind ? event.target.checked : statusModelActions(design).includes(item)) })} />
+            {kind === 'status.change' ? '切换设置' : panelActionNames[kind]}
           </label>)}
         </div>
       </details>}
@@ -198,10 +197,10 @@ export function StatusPanelField({ name, setName, design, change, lockedFields, 
           <div className="status-preview-viewport" data-narrow={narrow}>
             <StatusPanelContent design={design} values={values} name="面板预览" controls={design.actions?.length || statusModelActions(design).length ? {
               reply: statusReplyActionTrial(design, values, working),
-              fixed: design.actions && { actions: design.actions, render: actions => <StatusActionList design={design} values={values} actions={actions} locked={working} preview perform={(action, changes) => {
+              fixed: !!design.actions?.length && <StatusActionList design={design} values={values} locked={working} preview perform={(action, changes) => {
                 setOverrides({ ...values, ...Object.fromEntries(changes.map(({ field, value }) => [field, value])) })
                 setTrial([...trial, { id: crypto.randomUUID(), label: action.label, event: statusActionEvent(action), changes }])
-              }} /> },
+              }} />,
             } : undefined} />
             {!!trial.length && <section className="status-action-log" aria-live="polite" aria-label="试用记录">
               <div className="status-design-actions"><h4>试用记录</h4><button type="button" className="text-button" onClick={resetTrial}>重置试用</button></div>
@@ -242,27 +241,27 @@ export function StatusPanelField({ name, setName, design, change, lockedFields, 
       {!lockedBehavior && <details className="settings-disclosure">
         <summary>模型字段权限</summary>
         <div className="status-design-options">
-          <p className="hint">「自动结算」在回复后记录已经发生的变化，不用点击。「点击后修改」用于由你决定是否执行的动作，点下按钮才改值。要让模型提议这类动作，还需开启「允许模型声明按钮 → 提议修改字段」。</p>
+          <p className="hint">「自动结算」在回复后记录已经发生的变化，不用点击。「允许切换」只适用于模式、偏好等选项字段，点下才改值。剧情行动和数值变化应通过下一轮对话处理。还需开启「允许模型声明按钮 → 切换设置」。</p>
           <table className="status-field-permissions">
-            <thead><tr><th scope="col">字段</th><th scope="col">自动结算</th><th scope="col">点击后修改</th></tr></thead>
+            <thead><tr><th scope="col">字段</th><th scope="col">自动结算</th><th scope="col">允许切换</th></tr></thead>
             <tbody>{design.fields.map((field) => {
               const allowsButton = statusFieldAllowsModelAction(field)
-              const setPermission = (model: boolean, modelAction: boolean) => change({ ...design,
+              const setPermission = (model: boolean, modelAction: boolean | undefined) => change({ ...design,
                 fields: design.fields.map(item => item.id === field.id ? { ...item, model, modelAction } : item),
               })
               return <tr key={field.id}>
                 <th scope="row">{field.label}</th>
                 <td><input type="checkbox" aria-label={`${field.label}：自动结算`} checked={field.model} disabled={working || source !== null}
-                  onChange={event => setPermission(event.target.checked, allowsButton)} /></td>
-                <td><input type="checkbox" aria-label={`${field.label}：点击后修改`} checked={allowsButton} disabled={working || source !== null}
-                  onChange={event => setPermission(field.model, event.target.checked)} /></td>
+                  onChange={event => setPermission(event.target.checked, field.modelAction)} /></td>
+                <td>{field.kind === 'choice' ? <input type="checkbox" aria-label={`${field.label}：允许切换`} checked={allowsButton} disabled={working || source !== null}
+                  onChange={event => setPermission(field.model, event.target.checked)} /> : '—'}</td>
               </tr>
             })}</tbody>
           </table>
         </div>
       </details>}
     </div>}
-    <details className="settings-disclosure">
+    <details className="settings-disclosure" open={initialSource ? true : undefined}>
       <summary>手动编辑设计配置</summary>
       <div className="status-design-options">
         <p className="hint">可以编辑布局、CSS、字段、动作和对话联动。应用后可预览和试点。原组字段可以兼容扩展，删除或改变字段类型需另建字段组。</p>

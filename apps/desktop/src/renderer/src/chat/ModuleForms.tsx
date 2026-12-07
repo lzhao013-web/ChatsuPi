@@ -19,7 +19,7 @@ import { MessageListField } from './MessageListField'
 import { RegexRulesField } from './RegexRulesField'
 import { VoicePicker } from './VoicePicker'
 import { SpeechCastField } from './SpeechCastField'
-import { statusPanelBindingSchema, statusStyle, resourceKinds, statusContentSlots, statusValues, validStatusValue } from '@chatsupi/core/status-panel'
+import { statusPanelBindingSchema, statusStyle, statusStyleEntry, resourceKinds, statusContentSlots, statusValues, validStatusValue } from '@chatsupi/core/status-panel'
 import { StatusValueControl, statusControlValue } from './StatusPanel'
 import type { SpeechSpeaker } from '@chatsupi/core/speech'
 
@@ -66,15 +66,16 @@ export function ModuleForm({ contentDraft, peers = [], currentId, descriptor, co
       const library = global.statusPanels ?? []
       const id = typeof value === 'string' ? value : ''
       const panel = statusStyle(library, id)
-      const missing = id !== '' && !panel
+      const entry = statusStyleEntry(library, id)
+      const missing = id !== '' && !entry
       const binding = statusPanelBindingSchema.safeParse(config).data
       const initialValues = binding?.initialValues ?? {}
       const design = panel && { ...panel.style, fields: panel.group.fields, actions: panel.group.actions }
       return <div key={field.key} className="mt-3">
         <label>{field.label}<select className="settings-choice" value={id} onChange={(event) => {
           const nextId = event.target.value
-          const group = statusStyle(library, nextId)?.group.id
-          change({ ...(group && group === panel?.group.id ? config : {}), styleId: nextId || null })
+          const group = statusStyleEntry(library, nextId)?.group.id
+          change({ ...(group && group === entry?.group.id ? config : {}), styleId: nextId || null })
         }}>
           <option value="">不使用状态面板</option>
           {missing && <option value={id} disabled>所选样式不存在</option>}

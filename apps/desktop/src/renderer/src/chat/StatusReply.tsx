@@ -68,7 +68,7 @@ export function StatusReply({ panel, turn, session, send, locked, currentView }:
           title={label} onClick={() => changeView({ ...view, section: key })}><span>{label}</span></button>)}
       </div>
     </div>
-    {turn.state === 'pending' && <div className="status-current-actions"><span role="status" className="hint">正在结算状态</span>{current && !locked && <Button type="button" variant="secondary" onClick={() => send({ type: 'stop', sessionId: session.id, runId: turn.runId })}>停止结算</Button>}</div>}
+    {turn.state === 'pending' && <div className="status-current-actions"><span role="status" className="hint">正在处理本轮状态与选项</span>{current && !locked && <Button type="button" variant="secondary" onClick={() => send({ type: 'stop', sessionId: session.id, runId: turn.runId })}>停止处理</Button>}</div>}
     {turn.state === 'failed' && <>
       <p className="warning-box status-current-notice" role={current ? 'alert' : undefined}>状态未结算：{turn.issue}</p>
       {actionable && <div className="status-current-actions">
@@ -76,6 +76,7 @@ export function StatusReply({ panel, turn, session, send, locked, currentView }:
         <Button type="button" variant="secondary" onClick={() => send({ type: 'status.skip', ...target, runId: turn.runId })}>跳过，保留原状态</Button>
       </div>}
     </>}
+    {turn.optionsIssue && <p className="hint status-current-notice" role={current ? 'status' : undefined}>{turn.optionsIssue}</p>}
     {turn.state === 'skipped' && <p className="hint status-current-notice">已跳过本轮结算</p>}
     <div id={`${id}-changes`} role="tabpanel" aria-labelledby={`${id}-changes-tab`} tabIndex={0} hidden={!view.expanded || section !== 'changes'} className="thinking-text">
       {!!turn.actions?.length && <section className="status-action-log" aria-label="面板动作记录">

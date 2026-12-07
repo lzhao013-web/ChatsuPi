@@ -91,7 +91,7 @@ export function RunBudgetSettings({ config, change, focusRequest }: {
       <p className="hint">不设置超时可能一直等待，可手动停止。远端服务或网络仍可能自行断开连接。</p>
     </SettingsSection>
     <SettingsSection title="其他操作超时" aria-label="其他操作超时">
-      <p className="settings-description">各项默认不限时。状态面板结算使用本轮剩余预算，不另设固定超时。</p>
+      <p className="settings-description">各项默认不限时。状态结算和本轮选项使用本轮剩余预算，不另设固定超时。</p>
       <div className="settings-field-grid">{operations.map(renderField)}</div>
       <div className="settings-inline-actions"><Button type="button" variant="secondary" onClick={() => void window.chatsupiChat.stopRegexProcessing().then(
         () => setStopNotice('已停止正在处理和排队的正则批次。'), () => setStopNotice('未能停止正则处理。'),

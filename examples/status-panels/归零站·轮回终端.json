@@ -86,39 +86,25 @@
     { "when": { "field": "keepsakes", "op": "contains", "value": "缺一角的七码票" }, "text": "玩家带着一张列车未抵达时签发的票。若遇到核对来历的人，可提示这张票可能有用，是否出示由玩家决定。不能用它凭空通过其他副本。" },
     { "when": { "field": "tactic", "op": "eq", "value": "冒险" }, "text": "若本轮确需检定，冒险方式的完全成功可额外发现一条有关线索或缩短一段路；失手时可损失至多 2 点体力或清醒，不能同时扣两项。" }
   ],
-  "layout": {
-    "kind": "column", "className": "terminal", "children": [
-      { "kind": "row", "narrow": "keep", "className": "terminal-head", "children": [
-        { "kind": "text", "text": "归零站｜轮回终端", "className": "terminal-brand" },
-        { "kind": "badge", "field": "cycle", "label": "轮次" },
-        { "kind": "badge", "field": "phase", "label": "", "className": "phase" }
-      ] },
-      { "kind": "grid", "columns": 2, "children": [
-        { "kind": "value", "field": "place", "className": "block" },
-        { "kind": "value", "field": "objective", "className": "block" }
-      ] },
-      { "kind": "actions", "source": "reply", "className": "terminal-choices" },
-      { "kind": "divider", "mark": "ticks" },
-      { "kind": "grid", "columns": 2, "narrow": "keep", "children": [
-        { "kind": "meter", "field": "vigor", "className": "block", "style": { "fill": "#ad5835" } },
-        { "kind": "meter", "field": "lucidity", "className": "block", "style": { "fill": "#526c99" } }
-      ] },
-      { "kind": "column", "when": { "field": "phase", "op": "eq", "value": "副本中" }, "children": [
-        { "kind": "meter", "field": "clock", "className": "block clock", "style": { "fill": "#ad8030" }, "variants": [{ "when": { "field": "clock", "op": "lte", "value": 2 }, "style": { "fill": "#cc5b48" } }] },
-        { "kind": "text", "text": "最后窗口｜优先确认出口", "className": "warning", "when": { "field": "clock", "op": "lte", "value": 2 } },
-        { "kind": "text", "text": "清醒偏低｜优先验证可以复查的线索", "className": "warning", "when": { "field": "lucidity", "op": "lte", "value": 2 } }
-      ] },
-      { "kind": "row", "narrow": "keep", "className": "resource-row", "children": [
-        { "kind": "badge", "field": "supplies", "suffix": " 个" },
-        { "kind": "badge", "field": "credits", "suffix": " 张" },
-        { "kind": "badge", "field": "tactic", "when": { "field": "phase", "op": "eq", "value": "副本中" } }
-      ] },
-      { "kind": "details", "label": "线索与行李", "className": "block", "openWhen": { "field": "phase", "op": "eq", "value": "副本中" }, "children": [
-        { "kind": "value", "field": "clues" },
-        { "kind": "value", "field": "keepsakes" },
-        { "kind": "row", "narrow": "keep", "children": [{ "kind": "badge", "field": "vigor_cap" }, { "kind": "badge", "field": "lucidity_cap" }] }
-      ] }
-    ]
-  },
-  "css": "html { color-scheme: light; } html[data-theme=dark] { color-scheme: dark; }\n.status-panel-content .terminal { --ticket-line:#cdbb9e; --ticket-ink:#332a26; --ticket-canvas:#f5ede1; --ticket-block:#fff8ee; --ticket-mark:#774323; border:1px solid var(--ticket-line); border-radius:12px; color:var(--ticket-ink); background:var(--ticket-canvas); padding:14px; gap:9px; }\nhtml[data-theme=dark] .status-panel-content .terminal { --ticket-line:#4c4136; --ticket-ink:#efe4d4; --ticket-canvas:#25211e; --ticket-block:#2f2a25; --ticket-mark:#e1ad75; }\n.terminal-head { gap:8px; padding-block-end:3px; } .terminal-brand { color:var(--ticket-mark); font-weight:700; letter-spacing:.06em; margin-inline-end:auto; }\n.terminal .block { padding:8px 10px; background:var(--ticket-block); border:1px solid var(--ticket-line); border-radius:6px; }\n.terminal .phase { font-weight:650; color:var(--ticket-mark); } .terminal .status-layout-badge,.terminal .status-meter-track { background:var(--ticket-line); }\n.terminal .status-layout-divider { color:var(--ticket-line); } .terminal .status-fold:focus-visible { outline:2px solid var(--ticket-mark); outline-offset:3px; }\n.terminal .status-meter-caption { font-variant-numeric:tabular-nums; } .terminal .warning { color:var(--ticket-mark); font-size:.92em; }\n[data-action=board]:not([aria-disabled=true]), [data-action=receipt]:not([aria-disabled=true]) { background:#754731; border-color:#754731; color:#fff7eb; }\nhtml[data-theme=dark] [data-action=board]:not([aria-disabled=true]), html[data-theme=dark] [data-action=receipt]:not([aria-disabled=true]) { background:#e1ad75; border-color:#e1ad75; color:#282017; }"
+  "layout": [
+    {"kind":"text","text":"归零站｜轮回终端","className":"terminal-brand"},
+    {"kind":"badge","field":"cycle","label":"轮次"},
+    {"kind":"badge","field":"phase","label":"","className":"phase"},
+    {"kind":"value","field":"place","className":"block"},
+    {"kind":"value","field":"objective","className":"block"},
+    {"kind":"divider"},
+    {"kind":"meter","field":"vigor","className":"block"},
+    {"kind":"meter","field":"lucidity","className":"block"},
+    {"kind":"meter","field":"clock","className":"block clock","when":{"field":"phase","op":"eq","value":"副本中"}},
+    {"kind":"text","text":"最后窗口｜优先确认出口","className":"warning last-window","when":{"field":"clock","op":"lte","value":2}},
+    {"kind":"text","text":"清醒偏低｜优先验证可以复查的线索","className":"warning low-lucidity","when":{"field":"lucidity","op":"lte","value":2}},
+    {"kind":"badge","field":"supplies","suffix":" 个"},
+    {"kind":"badge","field":"credits","suffix":" 张"},
+    {"kind":"badge","field":"tactic","when":{"field":"phase","op":"eq","value":"副本中"}},
+    {"kind":"value","field":"clues"},
+    {"kind":"value","field":"keepsakes"},
+    {"kind":"badge","field":"vigor_cap"},
+    {"kind":"badge","field":"lucidity_cap"}
+  ],
+  "css": "[data-layout-root] { --ticket-line: #cdbb9e; --ticket-ink: #332a26; --ticket-canvas: #f5ede1; --ticket-block: #fff8ee; --ticket-mark: #774323; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; padding: 14px; border: 1px solid var(--ticket-line); border-radius: 12px; color: var(--ticket-ink); background: var(--ticket-canvas); }\nhtml[data-theme=\"dark\"] [data-layout-root] { --ticket-line: #4c4136; --ticket-ink: #efe4d4; --ticket-canvas: #25211e; --ticket-block: #2f2a25; --ticket-mark: #e1ad75; }\n[data-layout-root] > :not(.block, [data-kind=\"badge\"]) { grid-column: 1 / -1; }\n.terminal-brand { font-weight: 650; color: var(--ticket-mark); }\n.block { padding: 8px 10px; background: var(--ticket-block); border: 1px solid var(--ticket-line); border-radius: 6px; }\n[data-field=\"vigor\"] { --status-fill: #ad5835; }\n[data-field=\"lucidity\"] { --status-fill: #526c99; }\n[data-field=\"clock\"] { grid-column: 1 / -1; --status-fill: #ad8030; }\n[data-layout-root]:has(.last-window) [data-field=\"clock\"] { --status-fill: #cc5b48; }\n[data-field=\"phase\"] { font-weight: 650; color: var(--ticket-mark); }\n[data-field=\"clues\"], [data-field=\"keepsakes\"] { grid-column: 1 / -1; }\n[data-kind=\"divider\"] { height: 4px; background: repeating-linear-gradient(90deg, var(--ticket-line) 0 1px, transparent 1px 8px); }\n[data-kind=\"reply-actions\"] { grid-row: 4; }\n.warning { color: var(--ticket-mark); font-size: .92em; }\n[data-layout-root]:not(:has([data-field=\"clock\"])) .warning { display: none; }\n[data-action=\"board\"]:not([aria-disabled=\"true\"]), [data-action=\"receipt\"]:not([aria-disabled=\"true\"]) { background: var(--ticket-mark); color: var(--ticket-canvas); }\n@container status-panel (max-width: 480px) { [data-layout-root] { grid-template-columns: minmax(0, 1fr); } [data-kind=\"actions\"] { grid-row: 2; } [data-kind=\"reply-actions\"] { grid-row: 3; } }"
 }

@@ -40,7 +40,7 @@ describe('提供者与展示者独立装配', () => {
   })
   it('同一种类型只允许一个面板区域，纯资源布局无需假字段', () => {
     const area = { kind: 'resources', valueType: 'audio', label: '播放器' }
-    expect(statusPanelSchema.safeParse({ fields: [], layout: area }).success).toBe(true)
-    expect(statusPanelSchema.safeParse({ fields: [], layout: { kind: 'column', children: [area, area] } }).success).toBe(false)
+    expect(statusPanelSchema.safeParse({ fields: [], layout: [area] }).success).toBe(true)
+    expect(statusPanelSchema.safeParse({ fields: [], layout: [area, area] }).success).toBe(false)
   })
 })

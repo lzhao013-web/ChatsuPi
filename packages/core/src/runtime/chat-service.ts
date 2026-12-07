@@ -51,7 +51,7 @@ import { emptyModuleScope, resolveSessionSettings, normalizeSessionSettings, con
 import type { ConfigFiles } from '../storage/config-files'
 
 import { StatusStore } from '../storage/status-store'
-import { resourceKinds, resolvePanelContent, actionStartsReply, applyStatusChanges, evaluateStatusAction, preserveStatusActionPermissions, statusActionEffect, statusActionEvent, statusFieldEvolution, statusStateKey, statusStyle, statusValues, statusPanelBindingSchema, statusPanelLibrarySchema, statusValidationMessage, type StatusAssembly, type StatusAssemblyTarget, type StatusDesignRequest } from '../contracts/status-panel'
+import { resourceKinds, resolvePanelContent, actionStartsReply, applyStatusChanges, evaluateStatusAction, preserveStatusActionPermissions, statusActionEffect, statusActionEvent, statusFieldEvolution, statusStateKey, statusStyle, statusStyleEntry, inspectStatusStyle, statusValues, statusPanelBindingSchema, statusPanelLibrarySchema, statusValidationMessage, type StatusAssembly, type StatusAssemblyTarget, type StatusDesignRequest } from '../contracts/status-panel'
 import { panelResourceReceiver, sessionStatus } from './status-panel'
 import { designStatusPanel } from './status-design'
 import { statusDesignCharacter } from './status-design-characters'
@@ -159,7 +159,7 @@ export class ChatService {
     const groups = this.tools.contextGroups(session.id,session.scene && entity.id)
     const { moduleIssues, replyRegex, tools, entries, messageEntries, preview } = await readSessionContext(entity, session, registry, shared, groups, global.operationTimeouts?.regex)
     const target = replacementTarget(session), continuation = continuationTarget(session)
-    const estimatedInputTokens = preview.ok ? estimateInput(preview.value, tools.filter((tool) => tool.enabled && !tool.issue), this.counter({
+    const estimatedInputTokens = preview.ok ? estimateInput(preview.value, tools.filter((tool) => tool.enabled && !tool.issue && !tool.afterReply), this.counter({
       modelId: resolved.model.provider.modelId, connection: resolved.connection, download: global.chatPreferences.downloadTokenizers !== false,
     })) : null
     return { ...catalog, memberViews, selection: 'session', unavailableSessionEntityId: null, messageEntries,
@@ -397,7 +397,7 @@ export class ChatService {
   private validateStatusBindings(items: Pick<Entity['instances'][number], 'moduleId' | 'configVersion' | 'config'>[], global: GlobalConfiguration): void {
     for (const item of items) {
       const id = this.dependencies.registry.statusStyleId(item)
-      if (id && !statusStyle(global.statusPanels ?? [], id)) throw new Error('不能绑定或删除正在引用的状态面板，请先调整实体或预设的选择。')
+      if (id && !statusStyleEntry(global.statusPanels ?? [], id)) throw new Error('不能绑定或删除正在引用的状态面板，请先调整实体或预设的选择。')
     }
   }
   private validateStatusLibrary(previous: GlobalConfiguration, next: GlobalConfiguration, replacement?: Entity): void {
@@ -413,9 +413,20 @@ export class ChatService {
         for (const { id } of retained.styles) evolved.add(id)
       }
       for (const { id } of group.styles) {
-        const found = statusStyle(current, id)
+        const found = statusStyleEntry(current, id)
         if (!found) removed = true
         else if (found.group.id !== group.id) throw new Error('不能将已有样式移到其他字段组，请另建样式。')
+      }
+    }
+    for (const group of current) {
+      for (const style of group.styles) {
+        const entry = statusStyleEntry(previous.statusPanels ?? [], style.id)
+        if (entry && isDeepStrictEqual(style, entry.style)) {
+          // 保留已失效的旧样式。修改共享字段或行为只校验原先可用的样式。
+          if (!inspectStatusStyle(entry).success) continue
+        }
+        const checked = inspectStatusStyle({ group, style })
+        if (!checked.success) throw new ToolError(`状态面板「${style.name}」：${statusValidationMessage(checked.error)}`)
       }
     }
     if (!removed && !evolved.size) return

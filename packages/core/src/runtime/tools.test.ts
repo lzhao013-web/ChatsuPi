@@ -1,9 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AgentTool } from '@earendil-works/pi-agent-core'
 import type { ToolCallRecord, RunStep } from '../contracts/tools'
-import type { ResolvedTool } from '../modules/registry'
 import type { ToolStore } from '../storage/tool-store'
-import { RunTools } from './tools'
+import { RunTools, type MainTool } from './tools'
 import { assistant } from '../../test-fixtures/pi'
 
 function fixture(execute: AgentTool['execute'], timeout?: number) {
@@ -11,7 +10,7 @@ function fixture(execute: AgentTool['execute'], timeout?: number) {
   // 存储为 I/O 边界，执行、计时和状态转换使用真实 RunTools。
   const publish = vi.fn()
   const store = { publish, saveCall: (call: ToolCallRecord) => saved.set(call.callId, structuredClone(call)), saveStep: (step: RunStep) => steps.push(structuredClone(step)) } as unknown as ToolStore
-  const resolved: ResolvedTool = { toolId: 'test', scope: async () => 'scope',
+  const resolved: MainTool = { toolId: 'test', scope: async () => 'scope',
     tool: { name: 'test', label: 'test', description: 'test', parameters: { type: 'object', properties: {} }, execute },
     info: { enabled: true, issue: null, key: 'key', instanceId: 'instance', moduleId: 'module', moduleVersion: '1', configVersion: 1, toolId: 'test', name: 'test', label: 'test', description: 'test', parameters: {} } }
   const tools = new RunTools(store, 'session', 'run', [resolved], () => {}, () => {}, timeout)
@@ -45,7 +44,7 @@ describe('从地址取图的确认与进度', () => {
     const saved = new Map<string, ToolCallRecord>()
     const store = { saveCall: (call: ToolCallRecord) => saved.set(call.callId, structuredClone(call)), saveStep: () => {} } as unknown as ToolStore
     let prepared: string | undefined
-    const resolved: ResolvedTool = { toolId: 'image', scope: async () => '仅修改头像',
+    const resolved: MainTool = { toolId: 'image', scope: async () => '仅修改头像',
       tool: { name: 'image', label: '修改头像', description: '修改头像', parameters: { type: 'object', properties: {} },
         imageInput: () => ({ label: '头像', shape: 'avatar', url: 'https://example.com/a.png' }),
         prepareChange: async (_args, _signal, imageId) => { prepared = imageId; return { preview: { kind: 'configuration', title: '修改头像', text: '预览' }, apply: async () => success } } },

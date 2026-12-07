@@ -13,35 +13,21 @@ const frameDocument = (images: string, audio: string) => `<!doctype html><html l
 </head><body></body></html>`
 const themeVariables = ['--dialogue-foreground', '--surface', '--foreground', '--muted-foreground', '--border', '--primary', '--destructive', '--font-sans', '--font-character', '--font-mono', '--reading-font-dialogue', '--reading-font-code']
 
-export type StatusChrome = { background: string; ink: string; border?: string }
-
-export function StatusStyleFrame({ title, css, sources, resources, children, onChrome }: {
+export function StatusStyleFrame({ title, css, sources, resources, children }: {
   resources?: readonly DisplayResource[]
   sources?: ContentSnapshot
-  title: string; css: string; children: ReactNode; onChrome?: (colors: StatusChrome | null) => void
+  title: string; css: string; children: ReactNode
 }) {
   const frame = useRef<HTMLIFrameElement>(null)
   const [doc, setDoc] = useState<Document | null>(null)
   useLayoutEffect(() => {
     const host = frame.current
     if (!doc || !host) return
-    const panel = onChrome ? doc.querySelector('.status-panel-content') : null
-    const syncChrome = () => {
-      if (!onChrome) return
-      const root = panel?.firstElementChild
-      if (!root) { onChrome(null); return }
-      // 未定义操作区配色的面板仍可沿用布局背景。
-      const { backgroundColor, color, borderTopColor, borderTopStyle } = doc.defaultView!.getComputedStyle(root)
-      onChrome(backgroundColor === 'rgba(0, 0, 0, 0)' ? null : {
-        background: backgroundColor, ink: color, border: borderTopStyle !== 'none' ? borderTopColor : undefined,
-      })
-    }
     const syncTheme = () => {
       const style = getComputedStyle(host)
       doc.documentElement.dataset.theme = style.colorScheme
       doc.documentElement.style.colorScheme = style.colorScheme
       for (const key of themeVariables) doc.documentElement.style.setProperty(key, style.getPropertyValue(key))
-      syncChrome()
     }
     syncTheme()
     const theme = new MutationObserver(syncTheme)
@@ -52,16 +38,11 @@ export function StatusStyleFrame({ title, css, sources, resources, children, onC
       const height = doc.body.getBoundingClientRect().height
       host.style.height = `${Math.ceil(height)}px`
       doc.documentElement.toggleAttribute('data-scroll', height > host.clientHeight + 1)
-      syncChrome()
     })
     resize.observe(doc.body)
     resize.observe(host)
-    const colors = panel ? new MutationObserver(records => {
-      if (records.some(({ target }) => target === panel || target === panel.firstElementChild)) syncChrome()
-    }) : null
-    if (panel) colors?.observe(panel, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] })
-    return () => { resize.disconnect(); theme.disconnect(); colors?.disconnect() }
-  }, [doc, css, onChrome])
+    return () => { resize.disconnect(); theme.disconnect() }
+  }, [doc])
   // 仅允许本面板已解析的图片，不向自定义 CSS 开放整个素材协议。
   const permitted = [...Object.values(sources ?? {}), ...resources?.map(r => r.content) ?? []]
   const audio = [...new Set(permitted.flatMap(item => 'kind' in item && item.kind === 'audio' && imageAssetIdSchema.safeParse(item.value).success ? [`chatsupi-audio://local/asset/${item.value}.wav`] : []))].sort().join(' ')

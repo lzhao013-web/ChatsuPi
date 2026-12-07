@@ -160,7 +160,7 @@ test('配置缺失或不是 JSON 时仍可启动，恢复后继续迁移并保�
   await rm(missingFile); await writeFile(malformedFile, '{')
   const filename = join(profile, 'data', 'conversations.sqlite')
   const db = new DatabaseSync(filename)
-  const migrations = "('voice-library-v1', 'status-panel-library-v1', 'tool-preferences')"
+  const migrations = "('voice-library-v1', 'tool-preferences')"
   try {
     db.exec(`DELETE FROM configuration_initializations WHERE name IN ${migrations}`)
     db.prepare("UPDATE sessions SET context_json=json_set(context_json, '$.disabledTools', json(?)) WHERE id=?").run('["unknown-legacy-key"]', missing.id)
@@ -188,7 +188,7 @@ test('配置缺失或不是 JSON 时仍可启动，恢复后继续迁移并保�
   expect(recovered.session?.context.disabledTools).toContain('unknown-legacy-key')
   const completed = new DatabaseSync(filename, { readOnly: true })
   try {
-    expect(completed.prepare(`SELECT name FROM configuration_initializations WHERE name IN ${migrations}`).all()).toHaveLength(3)
+    expect(completed.prepare(`SELECT name FROM configuration_initializations WHERE name IN ${migrations}`).all()).toHaveLength(2)
     expect(completed.prepare('SELECT id FROM speech_references WHERE id=?').get(reference.id)).toEqual({ id: reference.id })
   } finally { completed.close() }
 })

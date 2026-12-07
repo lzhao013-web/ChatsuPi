@@ -44,6 +44,7 @@ import { enabledWorldBookBinding, WorldBookQuickSwitch } from './SessionWorldBoo
 import { useDraftWorldBookPreview } from './WorldBookActivity'
 import { MarkdownContent } from './MarkdownContent'
 import { RegexReply } from './RegexReply'
+import { statusPanelModuleId } from '@chatsupi/core/status-panel'
 import { StatusReply, type StatusReplyView } from './StatusReply'
 import { StartingStatusPanel, currentStatusId, initialStatusId, type StatusPanelOperations } from './StatusActions'
 import { activeDrawing, IllustrationDialog, PictureDetails } from './IllustrationDialog'
@@ -880,6 +881,11 @@ export function Workspace() {
             })}
             {latestRun?.replyId === null && outcome([latestRun])}
             {state.resourceSurfaces?.map(surface => <section key={surface.instanceId} aria-label={surface.label} className="status-start-panel"><h3>{surface.label}</h3><MessageResources items={surface.resources} /></section>)}
+            {entity?.instances.filter(instance => instance.moduleId === statusPanelModuleId &&
+              session.context.includedInstances.includes(instance.instanceId) && (session.context.instanceStates[instance.instanceId] ?? instance.enabled) &&
+              state.moduleIssues[instance.instanceId]).map(instance => <p key={instance.instanceId} className="warning-box status-start-panel" role="alert">
+              状态面板不可用：{state.moduleIssues[instance.instanceId]}
+            </p>)}
             {showStartingStatus && statusOperations && <StartingStatusPanel panels={startingPanels} operations={statusOperations}
               selectedId={startingSelection ?? statusPanel?.instanceId} select={selectStartingStatus} locked={statusLocked} />}
           </div></ResourcePlayback.Provider>
@@ -947,7 +953,7 @@ export function Workspace() {
                   onClick={() => send({ type: 'scene.auto-reply', sessionId: session.id, version: session.version })}><Play size={12} />自动接话</Button>}
                 {sceneTurn
                   ? <Button disabled={sceneTurn.phase === 'stopping'} onClick={() => send({ type: 'scene.stop-turn', sessionId: session.id, activityId: sceneTurn.id })}><Square size={12} />{sceneTurn.kind === 'auto' ? '停止接话' : '停止生成'}</Button>
-                  : active ? <Button disabled={busy} onClick={() => send({ type: 'stop', sessionId: session.id, runId: active.runId })}><Square size={12} />{active.hasRunGrant ? '收回授权并停止' : live?.phase === 'settling' ? '停止结算' : '停止生成'}</Button>
+                  : active ? <Button disabled={busy} onClick={() => send({ type: 'stop', sessionId: session.id, runId: active.runId })}><Square size={12} />{active.hasRunGrant ? '收回授权并停止' : live?.phase === 'settling' ? '停止处理' : '停止生成'}</Button>
                   : <Button disabled={busy || statusPending || statusFailed || generationBlocked || !canSend} title={statusFailed ? '请先重试或跳过状态结算' : activeInlineEdit ? '请先保存或取消正在编辑的消息' : submitHint} aria-describedby={!canSend ? modelBlockerId : undefined} onClick={() => void submit()}>{hasDraft ? <><Send size={12} />发送</> : <><Sparkles size={12} />生成回复</>}</Button>}
               </div>
             </div>

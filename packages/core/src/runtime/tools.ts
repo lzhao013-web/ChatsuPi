@@ -1,9 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type { AgentEvent, AgentLoopConfig, AgentTool } from '@earendil-works/pi-agent-core'
 import type { Entity, Session } from '../contracts/chat'
-import type { DeclaredPanelAction } from '../contracts/status-panel'
 import { toolPreferenceKey, type ToolApprovalMemory, type ToolCallRecord, type ToolGroup, type ToolInfo, type OutputCarrierResponse } from '../contracts/tools'
-import { ToolError, type ModuleToolResult, type ModuleRegistry, type PreparedToolChange, type ResolvedTool } from '../modules/registry'
+import { ToolError, type ModuleToolResult, type ModuleRegistry, type PreparedToolChange, type ReplyActionsTool, type ResolvedTool } from '../modules/registry'
 import { ToolStore } from '../storage/tool-store'
 import { assistantDisplay } from '../pi/messages'
 
@@ -16,14 +15,16 @@ export function resolveTools(entity: Entity, session: Session, registry: ModuleR
   const names = tools.map((item) => item.tool.name)
   if (new Set(names).size !== names.length || names.some((name) => !/^[a-zA-Z0-9_-]{1,64}$/.test(name))) throw new Error('工具名称冲突或不符合接口约束')
   return tools.map((item) => {
-    const parameters = turnParameters(item.tool.parameters)
+    const parameters = 'afterReply' in item.tool ? item.tool.parameters : turnParameters(item.tool.parameters)
     return { ...item, tool: { ...item.tool, parameters }, info: { ...item.info, parameters, enabled: !session.context.disabledTools.includes(toolPreferenceKey(item.info)) } }
   })
 }
+export type MainTool = ResolvedTool & { tool: Exclude<ResolvedTool['tool'], ReplyActionsTool> }
+export const isMainTool = (item: ResolvedTool): item is MainTool => !('afterReply' in item.tool)
+
 interface Approval { tool: ToolInfo; scope: string; resolve: (decision: boolean | string) => void }
 export class RunTools {
   readonly groups: ToolGroup[] = []
-  readonly replyActions = new Map<string, DeclaredPanelAction[]>()
   private sequence = 0
   private readonly calls = new Map<string, ToolCallRecord>()
   private readonly approvals = new Map<string, Approval>()
@@ -31,7 +32,7 @@ export class RunTools {
   private readonly resolvedArgs = new Map<string, unknown>()
   private readonly approvedChanges = new Map<string, PreparedToolChange['apply']>()
   constructor(private readonly store: ToolStore, private readonly sessionId: string, private readonly runId: string,
-    private readonly resolved: ResolvedTool[], private readonly notify: () => void,
+    private readonly resolved: MainTool[], private readonly notify: () => void,
     private readonly notifyApproval: (callId: string, pending: boolean) => void, private readonly timeoutMilliseconds?: number,
     private readonly localImageId?: string,
     private readonly fetchImage?: (url: string, signal?: AbortSignal, onProgress?: (loaded: number, total: number | null) => void) => Promise<string>) {}
@@ -185,7 +186,7 @@ export class RunTools {
     }
     signal?.throwIfAborted()
     call.args = raw
-    if (automatic || 'declareReplyActions' in item.tool) return undefined
+    if (automatic) return undefined
     if (item.approvalText) call.proposedText = item.approvalText.fields(args)
     const granted = !selectedHere && (info.runGrant ? this.runGrants.has(info.key) : !change && this.store.grants(this.sessionId).some((grant) => grant.key === info.key &&
       (grant.scope === call.scope || grant.scope === info.sessionGrant?.scope)))
@@ -217,10 +218,6 @@ export class RunTools {
           if (!apply) throw new ToolError('没有已批准的修改，请重新提交')
           this.approvedChanges.delete(id)
           result = await apply(combined)
-        } else if ('declareReplyActions' in tool) {
-          const actions = tool.declareReplyActions(args)
-          this.replyActions.set(info.instanceId, actions)
-          result = { content: [{ type: 'text', text: '已为本轮回复登记按钮。未执行任何按钮动作。' }], details: undefined }
         } else {
           result = call.approvedText && approvalText ? await approvalText.execute(id, args, call.approvedText, combined!) : await tool.execute(id, args, combined, update)
         }

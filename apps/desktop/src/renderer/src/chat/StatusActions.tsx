@@ -1,9 +1,9 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { Sparkles } from 'lucide-react'
-import { actionStartsReply, evaluateStatusAction, statusActionEffect, statusActionEvent, statusActionSlots, statusContextText, statusFieldAllowsModelAction, statusModelActions, statusNumberMax, statusRangeIssue, validStatusValue,
-  type PanelActionEffect, type StatusAction, type StatusActionRecord, type StatusChanges, type StatusPanel, type StatusPanelView, type StatusValue, type StatusValues } from '@chatsupi/core/status-panel'
+import { actionStartsReply, availableReplyActions, evaluateStatusAction, statusActionEffect, statusActionEvent, statusContextText, statusFieldAllowsModelAction, statusModelActions, statusRangeIssue, validStatusValue,
+  type StatusAction, type StatusActionRecord, type StatusChanges, type StatusPanel, type StatusPanelView, type StatusValue, type StatusValues } from '@chatsupi/core/status-panel'
 import { Button } from '../components/ui/button'
-import { StatusPanelContent, StatusValueControl, statusControlValue, type StatusPanelButtons } from './StatusPanel'
+import { StatusPanelContent, StatusValueControl, statusControlValue } from './StatusPanel'
 
 const format = (value: StatusValue) => (Array.isArray(value) ? value.join('、') : String(value)) || '—'
 
@@ -37,7 +37,7 @@ export function StatusActionList({ design, values, locked, perform, actions = de
     const summary = result.ok && (effect.kind === 'chat.send' ? `发送：${effect.text}` : effect.kind === 'chat.draft' ? `预填：${effect.text}`
       : fromReply ? changes || panelActionNames[effect.kind] : '')
     const description = [result.ok ? '' : note, reply ? `${note}-reply` : '', summary ? `${note}-effect` : ''].filter(Boolean).join(' ')
-    return <div key={action.id}>
+    return <div key={action.id} data-action-item={action.id}>
       <button className="status-action-button" type="button" data-action={action.id} data-action-source={fromReply ? 'reply' : 'fixed'}
         data-action-kind={effect.kind} data-generate-reply={generates || undefined}
         title={[reply, changes].filter(Boolean).join('\n') || undefined} aria-disabled={locked || !result.ok} aria-describedby={description || undefined}
@@ -63,32 +63,18 @@ export function StatusActionList({ design, values, locked, perform, actions = de
   </div>
 }
 
-export function statusReplyActionTrial(design: StatusPanel, values: StatusValues, locked = false): StatusPanelButtons | undefined {
-  const allowed = statusModelActions(design)
+export function statusReplyActionTrial(design: StatusPanel, values: StatusValues, locked = false): React.ReactNode {
+  const allowed = availableReplyActions(design)
   const examples: StatusAction[] = [
     { id: 'check_detail', label: '查看详情', effect: { kind: 'chat.send', text: '请介绍这项内容的细节。' } },
-    { id: 'draft_suggestion', label: '起草回复', effect: { kind: 'chat.draft', text: '我已看过这项内容，想再确认一下细节。' } },
-    { id: 'direct_reply', label: '继续说明', effect: { kind: 'chat.generate' } },
   ]
-  if (allowed.includes('status.change')) {
-    const field = design.fields.find(statusFieldAllowsModelAction)
-    if (field) {
-      const current = values[field.id]
-      const change: Extract<PanelActionEffect, { kind: 'status.change' }>['changes'][number] = {
-        field: field.id,
-        value: field.kind === 'number' ? current === field.min ? statusNumberMax(field, values) : field.min
-          : field.kind === 'choice' ? field.choices.find(choice => choice !== current)!
-          : field.kind === 'text' ? current ? '' : '示例备注' : Array.isArray(current) && current.length ? [] : ['示例事项'],
-      }
-      examples.push({ id: 'change_preview', label: `调整${field.label}`, effect: { kind: 'status.change', changes: [change] } })
-    }
-  }
-  const available = examples.filter(action => allowed.includes(statusActionEffect(action).kind))
+  const field = design.fields.find(statusFieldAllowsModelAction)
+  const next = field?.choices.find(choice => choice !== values[field.id])
+  if (field && next !== undefined) examples.push({ id: 'change_preview', label: `切换${field.label}`,
+    effect: { kind: 'status.change', changes: [{ field: field.id, value: next }] } })
+  const available = examples.filter(action => allowed.some(kind => kind === statusActionEffect(action).kind))
   if (!available.length) return undefined
-  const ids = statusActionSlots(design.layout).filter(slot => slot.source === 'reply').flatMap(slot => slot.ids ?? []).slice(0, 4)
-  const placed = ids.map((id, index) => available.find(action => action.id === id) ?? { ...available[index % available.length], id, label: `示例 · ${id}` })
-  const actions = [...placed, ...available.filter(action => !ids.includes(action.id))].slice(0, 4)
-  return { actions, render: items => <StatusReplyActionTrial design={design} values={values} actions={items} locked={locked} /> }
+  return <StatusReplyActionTrial design={design} values={values} actions={available} locked={locked} />
 }
 
 function StatusReplyActionTrial({ design, values, actions, locked }: { design: StatusPanel; values: StatusValues; actions: StatusAction[]; locked: boolean }) {
@@ -115,10 +101,10 @@ export function StatusAssemblyTrial({ design, values: initial, name, content, re
     <p className="hint">按钮和试用数值只影响此预览。应用时只保存面板定义和实体基准值。</p>
     <StatusPanelContent design={design} sources={content} resources={resources} name={name} values={values} controls={design.actions?.length || statusModelActions(design).length ? {
       reply: statusReplyActionTrial(design, values),
-      fixed: design.actions && { actions: design.actions, render: actions => <StatusActionList design={design} values={values} actions={actions} locked={false} preview perform={(action, changes) => {
+      fixed: !!design.actions?.length && <StatusActionList design={design} values={values} locked={false} preview perform={(action, changes) => {
         setValues({ ...values, ...Object.fromEntries(changes.map(({ field, value }) => [field, value])) })
         setTrial([...trial, { id: crypto.randomUUID(), label: action.label, event: statusActionEvent(action), changes }])
-      }} /> },
+      }} />,
     } : undefined} />
     {!!trial.length && <div className="status-action-log" aria-live="polite"><StatusActionHistory design={design} records={trial.slice(-5).reverse()} /></div>}
     <details><summary>调整试用数据</summary><div className="status-control-grid">
@@ -187,13 +173,12 @@ export function CurrentStatusContent({ panel, locked, operations }: {
   }
   const lastAction = panel.actions?.at(-1)
   return <StatusPanelContent design={panel.design} sources={panel.content} resources={panel.resources} values={panel.values} name={panel.name} controls={{
-    fixed: !editing && panel.design.actions ? { actions: panel.design.actions,
-      render: (actions, placed) => <StatusActionList design={panel.design} values={panel.values} actions={actions} locked={locked || blocked} compact={!placed} perform={(action) => perform(action)} />,
-    } : undefined,
-    reply: !editing && replyActions ? { actions: replyActions, render: (actions, placed) => <>
-      {!placed && <strong>本轮按钮</strong>}
-      <StatusActionList design={panel.design} values={panel.values} actions={actions} locked={locked || blocked} fromReply perform={(action) => perform(action, runId)} />
-    </> } : undefined,
+    fixed: !editing && !!panel.design.actions?.length && <StatusActionList design={panel.design} values={panel.values}
+      locked={locked || blocked} compact perform={(action) => perform(action)} />,
+    reply: !editing && replyActions && <>
+      <strong>本轮按钮</strong>
+      <StatusActionList design={panel.design} values={panel.values} actions={replyActions} locked={locked || blocked} fromReply perform={(action) => perform(action, runId)} />
+    </>,
     notice: !editing && error && <p className="error-box status-operation-error" role="alert">{error}</p>,
     details: <>
       {editing && !blocked && <StatusValueEditor panel={panel} locked={locked}

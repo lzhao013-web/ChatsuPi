@@ -263,9 +263,9 @@ for (const kind of ['entity', 'session'] as const) test(`配置向导：用创�
   responsePlan = ['tool', 'tool', 'answer']; toolNames = ['create_chat_entity']; toolArgs = () => ({ name, instructions: '', capabilities: [] })
   await edit(guide.id, { type: 'send', text: `新建「${name}」，给${kind === 'session' ? '首个单聊' : '新实体'}装配面板。` })
   const create = await waiting(guide.id)
-  expect(requests[0].tools?.find(t => t.function.name === 'assemble_status_panel')?.function).toMatchObject({ parameters: { properties: { design: { properties: { layout: { description: expect.stringMatching(/details[^。]*label/) } } } } } })
+  expect(requests[0].tools?.find(t => t.function.name === 'assemble_status_panel')?.function).toMatchObject({ parameters: { properties: { design: { properties: { layout: { description: expect.stringContaining('组件') } } } } } })
   toolNames = ['assemble_status_panel']
-  const design = { fields: [], layout: { kind: 'details', label: '线索', children: [{ kind: 'resources', valueType: 'image', label: '现场图片' }] } }
+  const design = { fields: [], layout: [{ kind: 'resources', valueType: 'image', label: '现场图片' }] }
   toolArgs = () => {
     // 模拟模型只从刚收到的工具消息取 ID，不从应用状态推断目标。
     const result = requests.at(-1)?.messages.findLast(m => m.role === 'tool')?.content
@@ -513,13 +513,13 @@ test('通用设置：编辑实体实例、预设副本、场景与会话，按�
 test('配置向导：可审批装配交互审稿面板，配置与会话动作互不覆盖', async () => {
   const { entity, id } = await setup(), guide = await command({ type: 'guide.open' })
   if (guide.kind !== 'session') throw new Error('未打开向导')
-  const { layout, ...behavior } = JSON.parse(await readFile(resolve('examples/status-panels/审稿工作台.json'), 'utf8'))
+  const { layout, css: appearance, ...behavior } = JSON.parse(await readFile(resolve('examples/status-panels/审稿工作台.json'), 'utf8'))
   const schemaRun = await proposeSetting(guide.id, { scope: 'global', path: ['statusPanels'], mode: 'schema' }, 'inspect_app_settings')
   const schema = await finish(guide.id, schemaRun)
   expect(schema.toolCalls.at(-1)).toMatchObject({ status: 'succeeded', result: expect.stringContaining('contextRules') })
   expect(schema.toolGrants).toEqual([])
   await proposeSetting(guide.id, { scope: 'global', edits: [{ op: 'append', path: ['statusPanels'], valueJson: JSON.stringify({
-    id: '$new:审稿字段组', ...behavior, styles: [{ id: '$new:审稿样式', name: '审稿工作台', layout }],
+    id: '$new:审稿字段组', ...behavior, styles: [{ id: '$new:审稿样式', name: '审稿工作台', layout, css: appearance }],
   }) }] })
   const style = (await decideSetting(guide.id, true)).global.statusPanels![0].styles[0]
   const module = (await load()).modules.find(({ moduleId }) => moduleId === 'status-panel')!
@@ -535,7 +535,7 @@ test('配置向导：可审批装配交互审稿面板，配置与会话动作�
   const before = (await load(id)).statusPanel!
   expect(before.values).toMatchObject({ draft: 3, stage: '讨论结构' })
   await page.reload(); await openSession(page, '工具验收会话')
-  const panel = page.getByRole('region', { name: '初始状态面板', exact: true })
+  const panel = page.getByRole('region', { name: '初始状态面板', exact: true }).frameLocator('iframe')
   await panel.getByRole('button', { name: '开始逐段润色', exact: true }).click()
   await panel.getByText('最近动作 · 开始逐段润色', { exact: true }).click()
   await expect(panel.getByText('审稿阶段：讨论结构 → 逐段润色', { exact: false })).toBeVisible()
@@ -567,7 +567,7 @@ test('向导可在同一份可试用提案中装配面板，随后兼容扩展�
   const guideId = initial.sessions.find(session => session.entityId === initial.guideEntityId)!.id
   const firstDesign = {
     fields: [{ id: 'checks', label: '检查项', kind: 'list', initial: ['电源'], model: false }],
-    layout: { kind: 'column', children: [{ kind: 'value', field: 'checks' }, { kind: 'actions', source: 'fixed', ids: ['schedule'] }] }, modelActions: ['chat.send'],
+    layout: [{ kind: 'value', field: 'checks' }], modelActions: ['chat.send'],
     actions: [{ id: 'schedule', label: '加入线缆检查', event: '把线缆纳入复核。', changes: [{ field: 'checks', append: '线缆' }] }],
   }
   const first = { kind: 'session', target: id, name: '设备交接单', design: firstDesign }
@@ -580,7 +580,7 @@ test('向导可在同一份可试用提案中装配面板，随后兼容扩展�
   }
   await propose(first)
   await verify('加入线缆检查', '电源、线缆')
-  await expect(trial().locator('[data-action-slot="fixed"]').getByRole('button', { name: '加入线缆检查' })).toBeVisible()
+  await expect(trial().locator('[data-kind="actions"]').getByRole('button', { name: '加入线缆检查' })).toBeVisible()
   await clickAction('查看详情')
   await expect(trial().getByRole('status').filter({ hasText: '试用点击' })).toHaveText('试用点击：查看详情。未执行。')
   expect((await load(id)).statusPanel).toBeNull()
@@ -615,7 +615,7 @@ test('向导可在同一份可试用提案中装配面板，随后兼容扩展�
   expect(design.modelActions).toEqual(['chat.send'])
   const second = { ...first, basedOn, design: {
     fields: [...firstDesign.fields, { id: 'handoff', label: '交接阶段', kind: 'choice', choices: ['待复核', '已复核'], initial: '待复核', model: false }],
-    layout: { kind: 'row', children: [firstDesign.layout, { kind: 'badge', field: 'handoff' }] },
+    layout: [...firstDesign.layout, { kind: 'badge', field: 'handoff' }],
     actions: [...firstDesign.actions, { id: 'confirm', label: '确认复核', event: '实际复核完成。', changes: [{ field: 'handoff', value: '已复核' }] }],
   } }
   await propose(second)

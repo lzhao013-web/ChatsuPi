@@ -1,4 +1,4 @@
-.status-panel-content {
+:where(.status-panel-content) {
   --status-accent: var(--dialogue-foreground);
   --status-canvas: var(--surface);
   --status-ink: var(--foreground);
@@ -10,36 +10,18 @@
   font-size: 13px;
   overflow-wrap: anywhere;
 }
-.status-panel-content [class^='status-layout-'] { min-width: 0; box-sizing: border-box; }
-.status-panel-content[data-joined] > [data-kind]:not([data-kind='group']) { border-width: 0 !important; border-radius: 0 !important; }
-:where(.status-layout-group) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
-.status-layout-column, .status-layout-row, .status-layout-grid { display: grid; gap: 8px; }
-.status-layout-content { display: grid; gap: 4px; min-width: 0; }
-.status-layout-resources { display: grid; gap: .5rem; }
-.status-layout-resources figure { min-width: 0; margin: 0; }
-.status-layout-resources figcaption { color: var(--status-muted); font-size: .9em; }
-.status-panel-content audio { max-width: 100%; }
-.status-content-image { max-inline-size: 100%; max-block-size: 18rem; object-fit: contain; }
-.status-content-text { white-space: pre-wrap; overflow-wrap: anywhere; }
-.status-layout-row { display: flex; flex-wrap: wrap; align-items: center; }
-.status-layout-grid { grid-template-columns: repeat(var(--status-columns, 2), minmax(0, 1fr)); }
-.status-layout-grid > * { grid-column: span min(var(--status-columns, 2), var(--status-span, 1)); }
-@container status-panel (max-width: 400px) {
-  .status-layout-grid[data-narrow='stack'] { grid-template-columns: minmax(0, 1fr); }
-  .status-layout-grid[data-narrow='stack'] > * { grid-column: auto; }
-  .status-layout-row[data-narrow='stack'] { flex-direction: column; align-items: stretch; }
-}
-.status-layout-value { display: grid; gap: 3px; white-space: pre-wrap; }
-.status-value-label { color: inherit; opacity: .76; font-size: .86em; }
-.status-layout-badge { display: inline-flex; width: fit-content; flex-wrap: wrap; gap: .4em; padding: 2px 7px; border-radius: 4px; background: var(--status-line); }
-.status-layout-text { white-space: pre-wrap; }
-.status-layout-divider { height: 1px; color: var(--status-line); background-color: currentColor; }
-.status-layout-divider[data-mark='ticks'] { height: 4px; background: repeating-linear-gradient(90deg, currentColor 0 1px, transparent 1px 8px); }
-.status-layout-divider[data-mark='dots'] { height: 4px; background: radial-gradient(circle, currentColor 1px, transparent 1px) left / 8px 4px repeat-x; }
-.status-fold { display: block; width: 100%; color: inherit; text-align: start; font: inherit; cursor: pointer; }
-.status-fold::before { content: '▸'; display: inline-block; width: 1.25em; }
-.status-fold[aria-expanded='true']::before { content: '▾'; }
-.status-fold-content:not([hidden]) { display: grid; gap: 8px; margin-top: 8px; }
-.status-meter-caption { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
-.status-meter-track { background: var(--status-line); height: 6px; border-radius: 6px; overflow: hidden; }
-.status-meter-fill { height: 100%; border-radius: inherit; background: var(--status-fill, var(--status-accent)); }
+:where(.status-panel-layout) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+:where(.status-panel-layout > *) { min-width: 0; box-sizing: border-box; }
+:where(.status-layout-content, .status-layout-resources) { display: grid; gap: 4px; }
+:where(.status-layout-resources figure) { display: grid; gap: .5rem; min-width: 0; margin: 0; }
+:where(.status-layout-resources figcaption) { color: var(--status-muted); font-size: .9em; }
+:where(.status-panel-content audio) { max-width: 100%; }
+:where(.status-content-image) { max-inline-size: 100%; max-block-size: 18rem; object-fit: contain; }
+:where(.status-content-text, .status-layout-text) { white-space: pre-wrap; }
+:where(.status-layout-value) { display: grid; gap: 3px; white-space: pre-wrap; }
+:where(.status-value-label) { opacity: .76; font-size: .86em; }
+:where(.status-layout-badge) { display: inline-flex; width: fit-content; flex-wrap: wrap; gap: .4em; padding: 2px 7px; border-radius: 4px; background: var(--status-line); }
+:where(.status-layout-divider) { height: 1px; background-color: currentColor; }
+:where(.status-meter-caption) { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+:where(.status-meter-track) { background: var(--status-line); height: 6px; border-radius: 6px; overflow: hidden; }
+:where(.status-meter-fill) { width: var(--status-meter-percent); height: 100%; border-radius: inherit; background: var(--status-fill, var(--status-accent)); }

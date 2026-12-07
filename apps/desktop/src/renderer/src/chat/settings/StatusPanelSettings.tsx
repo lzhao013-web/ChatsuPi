@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { Upload } from 'lucide-react'
-import { statusPanelImportLimit, statusPanelSchema, statusStyle, statusValidationMessage, statusValues, type StatusPanel } from '@chatsupi/core/status-panel'
+import { inspectStatusStyle, statusPanelImportLimit, statusPanelSchema, statusStyleEntry, statusValidationMessage, statusValues, type StatusPanel } from '@chatsupi/core/status-panel'
 import { Button } from '../../components/ui/button'
 import { Dialog } from '../../components/ui/dialog'
 import { ResourceAction, ResourceAdd, ResourceEditor, ResourceItem, ResourceRemove, SettingsSection } from '../../components/ui/settings'
@@ -9,7 +9,7 @@ import { StatusPanelContent } from '../StatusPanel'
 import { StatusPanelField } from '../StatusPanelField'
 import type { ModuleSettingsProps } from './ModuleSettings'
 
-interface EditorTarget { groupId?: string; styleId?: string; name: string; design: StatusPanel | null }
+interface EditorTarget { groupId?: string; styleId?: string; name: string; design: StatusPanel | null; initialSource?: string }
 
 export function StatusPanelSettings({ config, change }: ModuleSettingsProps) {
   const library = config.statusPanels ?? []
@@ -21,9 +21,10 @@ export function StatusPanelSettings({ config, change }: ModuleSettingsProps) {
   const [error, setError] = useState('')
   const fileInput = useRef<HTMLInputElement>(null)
   const { ask, discard, confirmDialog } = useConfirm()
-  const selected = statusStyle(library, selectedId)
-  const design = selected && { fields: selected.group.fields, actions: selected.group.actions, contextRules: selected.group.contextRules,
-    replyChoices: selected.group.replyChoices, modelActions: selected.group.modelActions, layout: selected.style.layout, css: selected.style.css }
+  const selected = statusStyleEntry(library, selectedId)
+  const checked = selected && inspectStatusStyle(selected)
+  const design = checked?.data ?? null
+
 
   const open = (target: EditorTarget) => {
     setError(''); setName(target.name); setDraft(target.design); edit(target)
@@ -78,19 +79,26 @@ export function StatusPanelSettings({ config, change }: ModuleSettingsProps) {
         <ResourceAdd onClick={() => open({ name: '新状态面板', design: null })}>新建状态面板</ResourceAdd>
         <ResourceAction icon={<Upload size={14} aria-hidden="true" />} onClick={() => fileInput.current?.click()}>导入 JSON</ResourceAction>
       </>}>
-      {selected && design ? <SettingsSection title={selected.style.name} action={<ResourceRemove onClick={() => void remove()}>移除样式</ResourceRemove>}>
-        <StatusPanelContent design={design} values={statusValues(design.fields)} name={selected.style.name} />
-        <p className="hint mt-2">预览使用字段的初始值。实体引用此样式后，显示各自会话的状态。</p>
+      {selected ? <SettingsSection title={selected.style.name} action={<ResourceRemove onClick={() => void remove()}>移除样式</ResourceRemove>}>
+        {design ? <>
+          <StatusPanelContent design={design} values={statusValues(design.fields)} name={selected.style.name} />
+          <p className="hint mt-2">预览使用字段的初始值。实体引用此样式后，显示各自会话的状态。</p>
+        </> : checked?.error && <p className="error-box" role="alert">{statusValidationMessage(checked.error)}</p>}
         <div className="settings-inline-actions mt-3">
-          <Button type="button" variant="secondary" onClick={() => open({ groupId: selected.group.id, styleId: selected.style.id, name: selected.style.name, design })}>编辑状态面板</Button>
-          <Button type="button" variant="secondary" onClick={() => open({ groupId: selected.group.id, name: `${selected.style.name} · 新样式`.slice(0, 120), design })}>另存为样式</Button>
+          <Button type="button" variant="secondary" onClick={() => {
+            const { group, style } = selected
+            const initialSource = design ? undefined : JSON.stringify({ fields: group.fields, actions: group.actions,
+              contextRules: group.contextRules, replyChoices: group.replyChoices, modelActions: group.modelActions, layout: style.layout, css: style.css }, null, 2)
+            open({ groupId: group.id, styleId: style.id, name: style.name, design, initialSource })
+          }}>编辑状态面板</Button>
+          {design && <Button type="button" variant="secondary" onClick={() => open({ groupId: selected.group.id, name: `${selected.style.name} · 新样式`.slice(0, 120), design })}>另存为样式</Button>}
         </div>
       </SettingsSection> : <section className="settings-empty-state"><h4>还没有状态面板</h4><p>新建一款让 AI 设计，或从已有面板 JSON 导入。保存后可在实体里选择。</p></section>}
     </ResourceEditor>
     {editor && <Dialog title={editor.styleId ? '编辑状态面板' : editor.groupId ? '另存为样式' : '新建状态面板'} className="status-library-dialog" onClose={() => void close()}
       footer={<div className="app-dialog-actions"><Button type="button" variant="secondary" disabled={working} onClick={() => void close()}>取消</Button>
         <Button type="button" disabled={working || !name.trim() || !draft} onClick={adopt}>应用到库草稿</Button></div>}>
-      <StatusPanelField name={name} setName={setName} global={config} design={draft} change={setDraft} lockedFields={!!editor.groupId} lockedBehavior={!!editor.groupId && !editor.styleId} setBusy={setWorking} />
+      <StatusPanelField name={name} setName={setName} global={config} design={draft} change={setDraft} lockedFields={!!editor.groupId} lockedBehavior={!!editor.groupId && !editor.styleId} setBusy={setWorking} initialSource={editor.initialSource} />
     </Dialog>}
     {confirmDialog}
   </>

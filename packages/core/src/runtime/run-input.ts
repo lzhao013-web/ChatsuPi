@@ -12,7 +12,7 @@ import { ToolStore } from '../storage/tool-store'
 import { sessionModules } from './session-modules'
 import { operationMemoryPlan } from './memory-sync'
 import { resolveOperation } from './operations'
-import { resolveTools } from './tools'
+import { isMainTool, resolveTools } from './tools'
 
 export function appendMessage(session: Session, text: string, role: 'user' | 'assistant', author: Exclude<ChatMessage['author'], 'initial'>, runId: string | null, status: ChatMessage['status'] = 'complete', id: string = randomUUID()): ChatMessage {
   const message: ChatMessage = { id, text, author, edited: false, runId, status, createdAt: new Date().toISOString() }
@@ -34,7 +34,7 @@ export function prepareRunInput(store: ChatStore, base: ModuleRegistry, entity: 
   const user = intent.type === 'send' ? appendMessage(session, intent.text, 'user', 'user', runId) : null
   const groups = tools.contextGroups(session.id,session.scene && entity.id), allowTools = !('allowTools' in intent) || intent.allowTools !== false
   return { latest, operation, global, resolved, memoryPlan, panel, registry, books, user, groups, allowTools,
-    tools: () => allowTools ? resolveTools(entity, session, registry, shared).filter(({ info }) => info.enabled && !info.issue) : [],
+    tools: () => allowTools ? resolveTools(entity, session, registry, shared).filter(isMainTool).filter(({ info }) => info.enabled && !info.issue) : [],
     compile: (deferCarrier = false) => previewContext(entity, session, registry, operation.result, groups, allowTools, global.operationTimeouts?.regex, deferCarrier),
   }
 }

@@ -145,7 +145,7 @@ test('手动画面与角色插画共用本机预设，授权编辑不改写原�
 
     const styleId = randomUUID(), groupId = randomUUID(), panelId = randomUUID()
     const configured = await load(id)
-    await command({ type: 'global.save', config: { ...configured.global, statusPanels: [{ id: groupId, fields: [], styles: [{ id: styleId, name: '会话图集', css: 'figure { margin: 0 }', layout: { kind: 'resources', valueType: 'image', label: '图片' } }] }] } })
+    await command({ type: 'global.save', config: { ...configured.global, statusPanels: [{ id: groupId, fields: [], styles: [{ id: styleId, name: '会话图集', css: 'figure { margin: 0 }', layout: [{ kind: 'resources', valueType: 'image', label: '图片' }] }] }] } })
     const artist = configured.currentEntity!, panelModule = modules.find(m => m.moduleId === 'status-panel')!
     await command({ type: 'entity.save', ...artist, instances: [...artist.instances, { instanceId: panelId, name: '图集', moduleId: panelModule.moduleId, configVersion: panelModule.configVersion, config: { styleId }, enabled: true }], confirmedRemovedIds: [], confirmedSessionIds: [] })
     await command({ type: 'module.include', sessionId: id, version: await version(), instanceId: panelId })

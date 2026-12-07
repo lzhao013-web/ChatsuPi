@@ -5,6 +5,7 @@ export type SearchProvider = 'tavily' | 'exa'
 export interface ToolInfo {
   enabled: boolean; issue: string | null; key: string; instanceId: string; moduleId: string; moduleVersion: string; configVersion: number
   toolId: string; name: string; label: string; description: string; parameters: object
+  afterReply?: true
   acceptsLocalImage?: true
   issueAction?: 'session-settings' | 'module-settings'
   sessionGrant?: { scope: string; notice: string; exactLabel?: string }

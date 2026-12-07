@@ -13,7 +13,7 @@ import { assistantDisplay, requestFields, toPiMessages } from '../pi/messages'
 import { requestMapper } from '../pi/request-mapping'
 import type { ChatStore } from '../storage/chat-store'
 import { StatusStore, type StatusTurn } from '../storage/status-store'
-import { sessionStatus, settleStatus, statusBudget, statusTurn } from './status-panel'
+import { hasStatusSettlement, sessionStatus, settleStatus, statusBudget, statusFinishIssue, statusTurn } from './status-panel'
 import { publishReply } from './publish-reply'
 import { ProcessingTurn, previousFields, holdsDraft, splitAfter, emptyDetail, type ProcessingResume } from './processing-turn'
 import { processingPlan, selectMaterial } from './processing'
@@ -248,7 +248,6 @@ export class RunService {
         }
         let result = await main()
         runTools.settle()
-        const replyActions = panel && runTools.replyActions.get(panel.view.instanceId)
         let resume: ProcessingResume | undefined
         let extras: ProcessingResume['steps'] = []
         if (turn && result.status === 'succeeded') {
@@ -257,7 +256,7 @@ export class RunService {
           const phases = splitAfter(steps, operation.trigger)
           extras = phases.extras
           if (steps.length) {
-            const frozen: ProcessingResume = { steps, previous: previousFieldsUsed, trigger: operation.trigger, version: this.store.session(session.id).version, panel: panel ?? undefined, statusUser, allowTools, replyActions: replyActions ?? undefined, mainModel: resolved.model, mainConnection: resolved.connection }
+            const frozen: ProcessingResume = { steps, previous: previousFieldsUsed, trigger: operation.trigger, version: this.store.session(session.id).version, panel: panel ?? undefined, statusUser, allowTools, mainModel: resolved.model, mainConnection: resolved.connection }
             resume = frozen
             this.store.transaction(() => { turn.save(); turn.data.checkpoint(runId, frozen) })
             state.text = result.text; state.thinking = ''; state.phase = hold ? 'finalizing' : 'attaching'; publishProgress()
@@ -297,7 +296,7 @@ export class RunService {
             this.store.saveSession(current)
           }
           if (panel && answerId && result.status === 'succeeded' && current.messages.some((message) => message.id === answerId && message.runId === runId)) {
-            const status = statusTurn(panel, statusUser, result.text, allowTools, replyActions ?? undefined)
+            const status = statusTurn(panel, statusUser, result.text, allowTools, savedRunText)
             this.status.save(runId, status)
             if (status.state === 'pending') pendingStatus = status
           }
@@ -327,7 +326,7 @@ export class RunService {
             state.phase = 'settling'; publishProgress()
             this.emit({ type: 'status.changed', sessionId: session.id })
             await this.finishStatus(session.id, runId, pendingStatus, prepared, controller.signal, budget)
-          } else this.status.save(runId, { ...pendingStatus, state: 'failed', issue: '本轮运行预算不足，未发送状态结算请求。' })
+          } else this.status.save(runId, statusFinishIssue(pendingStatus, '本轮运行预算不足，未发送回复后处理请求。'))
         }
         this.active.delete(session.id)
         if (finishNotice) this.emit({ type: 'memory.notice', sessionId: session.id, message: finishNotice })
@@ -384,7 +383,7 @@ export class RunService {
             const saved = publishReply(this.store, current, entity, run.result, runId, replyId, text, run.trigger === 'retry')
             this.store.db.prepare("UPDATE chat_runs SET status='succeeded',text=?,error=NULL,output_message_id=? WHERE id=?").run(saved, replyId, runId)
             for (const group of toolStore.groups(session.id).filter(g => g.runId === runId)) toolStore.saveGroup(session.id, { ...group, beforeMessageId: replyId, textInReply: true })
-            if (resume.panel && current.messages.some(m => m.runId === runId)) { status = statusTurn(resume.panel, resume.statusUser, text, resume.allowTools, resume.replyActions); this.status.save(runId, status) }
+            if (resume.panel && current.messages.some(m => m.runId === runId)) { status = statusTurn(resume.panel, resume.statusUser, text, resume.allowTools, saved); this.status.save(runId, status) }
             adopted = true
           }
           turn.save(failures.length ? 'extra' : undefined)
@@ -399,14 +398,14 @@ export class RunService {
         if (status?.state === 'pending') {
           const budget = statusBudget(global.runBudget, turn.usage)
           if (budget) { state.phase = 'settling'; notify(); await this.finishStatus(session.id, runId, status, this.prepareRetained(resume.mainModel, resume.mainConnection, session.id), controller.signal, budget) }
-          else this.status.save(runId, { ...status, state: 'failed', issue: '运行预算不足，未发送状态结算请求。' })
+          else this.status.save(runId, statusFinishIssue(status, '运行预算不足，未发送回复后处理请求。'))
         }
       } catch (error) {
         const issue = error instanceof Error ? error.message : '无法采用处理结果'
         if (!adopted) turn.save(mode, issue)
         else if (state.phase === 'settling') {
           const pending = this.status.selected([runId]).get(runId)
-          if (pending) this.status.save(runId, { ...pending, state: 'failed', issue })
+          if (pending) this.status.save(runId, statusFinishIssue(pending, issue))
         } else turn.save('extra', issue)
       } finally { this.active.delete(session.id); this.emit({ type: 'finished', sessionId: session.id, runId, replySaved: adopted }); if (adopted) this.onReplySaved(session.id) }
     })
@@ -417,7 +416,8 @@ export class RunService {
     const entity = this.store.entity(session.entityId)
     const global = this.store.configs.global()
     const { model, connection, scope } = resolveSessionSettings(global, session.settings)
-    const current = sessionStatus(this.status, this.registry.forSession(scope), entity, session)?.view
+    const frame = sessionStatus(this.status, this.registry.forSession(scope), entity, session)
+    const current = frame?.view
     if (current?.current?.runId !== runId || current.current.state !== 'failed') throw new Error('只能重试当前回复未完成的结算')
     const turn = this.status.selected([runId]).get(runId)!
     if (!turn.material) throw new Error('本轮没有可重新结算的素材，请跳过后手动调整')
@@ -427,7 +427,8 @@ export class RunService {
     const prepared = this.prepare(model, connection, session.id)
     const budget = statusBudget(global.runBudget, { requests: 0, calls: 0, milliseconds: 0 })!
     const controller = new AbortController()
-    const pending: StatusTurn = { ...turn, protectedFields, state: 'pending', issue: undefined }
+    const optionKinds = turn.optionKinds?.filter(kind => frame?.optionKinds.includes(kind))
+    const pending: StatusTurn = { ...turn, protectedFields, optionKinds, state: 'pending', issue: undefined }
     this.status.save(runId, pending)
     const done = Promise.resolve().then(() => this.finishStatus(session.id, runId, pending, prepared, controller.signal, budget)).finally(() => {
       this.statusRetries.delete(session.id)
@@ -441,7 +442,7 @@ export class RunService {
     const finished = await settleStatus(turn, { ...prepared, signal, budget, options: { ...prepared.options, onPayload: (payload) => {
       const body = payload as Record<string, unknown>
       const locations = ['system', 'messages', 'systemInstruction', 'contents', 'input', 'tools'].filter((key) => key in body).map((key) => ({ path: [key] }))
-      this.store.snapshot(runId, ++sequence, requestFields(payload), [{ id: 'status-settlement', kind: 'system', title: '状态结算', origin: '状态面板', locations }])
+      this.store.snapshot(runId, ++sequence, requestFields(payload), [{ id: 'status-settlement', kind: 'system', title: hasStatusSettlement(turn) ? turn.optionKinds?.length ? '状态结算与本轮选项' : '状态结算' : '拟定本轮选项', origin: '状态面板', locations }])
       return undefined
     } } })
     // 单独重试或停止结算也不能让已失效的结算覆盖其他回复版本。

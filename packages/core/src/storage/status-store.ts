@@ -1,5 +1,5 @@
 import type Database from 'better-sqlite3'
-import type { DeclaredPanelAction, StatusActionRecord, StatusField, StatusTurnView, StatusValues } from '../contracts/status-panel'
+import type { DeclaredPanelAction, ReplyActionKind, StatusActionRecord, StatusField, StatusTurnView, StatusValues } from '../contracts/status-panel'
 
 export const statusTables = `CREATE TABLE status_turns (
   run_id TEXT PRIMARY KEY REFERENCES chat_runs(id) ON DELETE CASCADE,
@@ -15,8 +15,10 @@ export interface StatusTurn extends Omit<StatusTurnView, 'runId' | 'messageId' |
   inputActions?: StatusActionRecord[]
   actionCursor?: number
   settlementActions?: StatusActionRecord[]
-  replyActions?: DeclaredPanelAction[]
-  material: { user: string | null; reply: string } | null
+  nextActions?: DeclaredPanelAction[]
+  optionKinds?: ReplyActionKind[]
+  fixedActionLabels?: string[]
+  material: { user: string | null; reply: string; finalReply?: string } | null
 }
 
 export class StatusStore {

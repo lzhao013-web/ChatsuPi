@@ -3,7 +3,7 @@ import type { SessionContext } from '../contracts/chat'
 import { entityContentReader, type PublishedContent } from './entity-content'
 import { characterProfileId, moduleFieldValues } from '../contracts/character'
 import type { MemoryConfig } from '../contracts/memory'
-import { statusRangeIssue, statusStyle, statusValues, validStatusValue, type StatusPanelBinding, type DeclaredPanelAction } from '../contracts/status-panel'
+import { inspectStatusStyle, statusStyleEntry, statusValidationMessage, statusRangeIssue, statusStyle, statusValues, validStatusValue, type StatusPanelBinding } from '../contracts/status-panel'
 import type { z } from 'zod'
 import type { ModuleDescriptor, ModuleEditor, ModuleGlobalSettings, WorldBookBinding } from '../contracts/presets'
 import { createHash } from 'node:crypto'
@@ -31,7 +31,7 @@ export interface ReviewableTool extends Omit<AgentTool, 'execute'> {
 }
 /** 只声明界面数据。没有可执行回调，不能作为免授权的业务工具。 */
 export interface ReplyActionsTool extends Omit<AgentTool, 'execute'> {
-  declareReplyActions: (args: unknown) => DeclaredPanelAction[]
+  afterReply: true
 }
 export interface ToolContribution<T extends ModuleTool | ReviewableTool | ReplyActionsTool = ModuleTool | ReviewableTool | ReplyActionsTool> {
   toolId: string; issue?: string; issueAction?: ToolInfo['issueAction']; scopeIdentity?: string | null; tool: T
@@ -217,8 +217,10 @@ export class ModuleRegistry {
     if ('issue' in binding) return binding.issue
     const panel = binding.statusBinding
     if (!panel?.styleId || !this.scope.statusPanels) return null
-    const resolved = statusStyle(this.scope.statusPanels, panel.styleId)
+    const resolved = statusStyleEntry(this.scope.statusPanels, panel.styleId)
     if (!resolved) return '引用的状态面板样式不存在'
+    const checked = inspectStatusStyle(resolved)
+    if (!checked.success) return statusValidationMessage(checked.error)
     for (const [id, value] of Object.entries(panel.initialValues ?? {})) {
       const field = resolved.group.fields.find((item) => item.id === id)
       if (!field || !validStatusValue(field, value)) return `「${field?.label ?? id}」的初始值不符合字段定义`
@@ -271,6 +273,7 @@ export class ModuleRegistry {
     if (new Set(tools.map((item) => item.toolId)).size !== tools.length) throw new Error('工具 ID 重复')
     return tools.map((item) => ({ ...item, info: {
       enabled: true, issue: item.issue ?? null,
+      ...('afterReply' in item.tool ? { afterReply: true as const } : {}),
       ...('imageInput' in item.tool && item.tool.imageInput ? { acceptsLocalImage: true as const } : {}),
       ...(item.issueAction ? { issueAction: item.issueAction } : {}),
       ...(item.sessionGrant ? { sessionGrant: item.sessionGrant } : {}),
