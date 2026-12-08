@@ -162,7 +162,7 @@ test('删除场景：列出全部所属会话，确认后只清除该场景及�
   await expect(page.getByRole('button', { name: '场景操作：河港调查组' })).toHaveCount(0)
   await expect(page.getByRole('heading', { name: '选择实体，继续对话' })).toBeVisible()
   const retained = await load()
-  expect(retained.entities.map(e => e.id)).toEqual([a.id, b.id])
+  expect(retained.entities.map(e => e.id)).toEqual([retained.guideEntityId, a.id, b.id])
   expect(retained.scenes.map(s => s.id)).toEqual([keep.scene!.id])
   expect(retained.sessions.map(s => s.id)).toEqual([direct.id, keep.id])
   const db = new DatabaseSync(join(profile, 'data', 'conversations.sqlite'), { readOnly: true })
@@ -1128,7 +1128,7 @@ test('后加实例未纳入、显式纳入及移除只清理自身引用', async
   let current = await session(a.id)
   await command({ type: 'module.include', sessionId: a.id, version: current.version, instanceId: extra.instanceId })
   expect(JSON.stringify((await load(a.id)).preview)).toContain('LATER_REFERENCE')
-  const freshEntity = (await load()).entities[0]
+  const freshEntity = (await load(a.id)).currentEntity!
   const removed = freshEntity.instances[1].instanceId
   freshEntity.instances = freshEntity.instances.filter((item) => item.instanceId !== removed)
   await expect(command({ type: 'entity.save', ...freshEntity, confirmedRemovedIds: [], confirmedSessionIds: [] })).rejects.toThrow()
@@ -1138,7 +1138,7 @@ test('后加实例未纳入、显式纳入及移除只清理自身引用', async
   expect(JSON.stringify((await load(a.id)).preview)).toContain('REFERENCE_B')
   expect(JSON.stringify((await load(a.id)).preview)).toContain('LATER_REFERENCE')
   expect((await load(a.id)).runs.find((run) => run.id === old.id)).toEqual(old)
-  const changed = (await load()).entities[0]
+  const changed = (await load(a.id)).currentEntity!
   const replacement = { ...extra, instanceId: randomUUID(), name: '重新添加的同类资料', config: { ...extra.config, text: 'REPLACEMENT_REFERENCE' } }
   changed.instances.push(replacement)
   await command({ type: 'entity.save', ...changed, confirmedRemovedIds: [], confirmedSessionIds: [] })
@@ -1377,7 +1377,7 @@ test('实体菜单与会话选中分层，运行中禁删且确认只删除目�
   await expect(confirmation).toHaveCount(0)
   await expect(assistant).toHaveCount(0)
   const remaining = await load(keptSession.id)
-  expect(remaining.entities.map((item) => item.id)).toEqual([kept.id])
+  expect(remaining.entities.map((item) => item.id)).toEqual([remaining.guideEntityId, kept.id])
   expect(remaining.sessions.map((item) => item.id)).toEqual([keptSession.id])
   await keptEntity.click()
   await openEntityMenu(page, keptName)
@@ -1419,7 +1419,7 @@ test('会话删除使用应用内确认，取消保留快照且确认只删除�
   await expect(confirmation).toHaveCount(0)
   await expect(remove).toHaveCount(0)
   const remaining = await load(other.id)
-  expect(remaining.entities.map((item) => item.id)).toEqual([entity.id])
+  expect(remaining.entities.map((item) => item.id)).toEqual([remaining.guideEntityId, entity.id])
   expect(remaining.sessions.map((item) => item.id)).toEqual([other.id])
   await expect(page.getByRole('button', { name: '删除会话保留会话 B', exact: true })).toHaveCSS('opacity', '0')
   await page.getByRole('navigation').getByRole('button', { name: '技术助手', exact: true }).hover()
@@ -1443,7 +1443,7 @@ test('确认期间关联会话变化时拒绝删除，弹窗保留错误并要�
   await expect(confirmation.getByRole('alert')).toContainText('关联会话已变化，请重新确认删除')
   await expect(confirmation.getByRole('button', { name: '取消', exact: true })).toBeEnabled()
   const remaining = await load(a.id)
-  expect(remaining.entities.map((item) => item.id)).toEqual([entity.id])
+  expect(remaining.entities.map((item) => item.id)).toEqual([remaining.guideEntityId, entity.id])
   expect(remaining.sessions.map((item) => item.title)).toEqual(['会话 A', '确认期间新增的会话'])
   await captureWindow(app, test.info().outputPath('entity-delete-conflict.png'))
   await confirmation.getByRole('button', { name: '取消', exact: true }).click()
@@ -1453,7 +1453,7 @@ test('确认期间关联会话变化时拒绝删除，弹窗保留错误并要�
   await expect(confirmation.getByRole('alert')).toHaveCount(0)
   await confirmation.getByRole('button', { name: '删除实体', exact: true }).click()
   await expect(confirmation).toHaveCount(0)
-  expect((await load()).entities).toEqual([])
+  expect((await load()).entities.map(item => item.id)).toEqual([remaining.guideEntityId])
 })
 
 test('失败不自动重试，版本冲突与删除范围校验不丢数据', async () => {
@@ -1465,9 +1465,9 @@ test('失败不自动重试，版本冲突与删除范围校验不丢数据', as
   await expect(command({ type: 'message.insert', sessionId: a.id, version: a.version, text: '陈旧编辑', role: 'user' })).rejects.toThrow('会话已更新')
   await expect(command({ type: 'entity.delete', id: entity.id, revision: entity.revision, confirmedSessionIds: [] })).rejects.toThrow('重新确认')
   expect((await load(a.id)).runs).toHaveLength(1)
-  const newEntity = (await load()).entities[0]
+  const newEntity = (await load(a.id)).currentEntity!
   await command({ type: 'entity.delete', id: entity.id, revision: newEntity.revision, confirmedSessionIds: [a.id] })
-  const remaining = await load(); expect(remaining.entities).toHaveLength(0); expect(remaining.sessions).toHaveLength(0)
+  const remaining = await load(); expect(remaining.entities.map(item => item.id)).toEqual([failed.guideEntityId]); expect(remaining.sessions).toHaveLength(0)
 })
 
 test('直接生成支持空输入、系统输入和 assistant 结尾，每次仅追加一次回复', async () => {
@@ -2423,7 +2423,7 @@ test('v4 数据库升级保留字面占位符，显式启用模板后才展开�
   expect(JSON.stringify(requests[0].body)).toContain('V4_OVERRIDE_{{user}}')
   expect(JSON.stringify(requests[0].body)).toContain('V4_CUSTOM_{{char}}')
   expect(JSON.stringify(requests[0].body)).toContain('V4_MESSAGE_{{user}}')
-  const entity = (await load()).entities[0]
+  const entity = migrated.currentEntity!
   await changeDefaultPersona(page, '迁移用户', '')
   const persona = { instanceId: randomUUID(), moduleId: 'user-persona', name: '新用户人设', configVersion: 2, enabled: true, config: { relationship: '' } }
   entity.instances.push(persona)

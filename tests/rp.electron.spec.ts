@@ -317,7 +317,7 @@ test('酒馆世界书可导入、绑定并按会话切换，真实请求保留�
   await page.getByRole('button', { name: '创建实体与会话', exact: true }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   const initial = await load()
-  const id = initial.sessions.find((item) => item.entityId === initial.entities[0].id)!.id
+  const { id, entityId } = initial.sessions[0]
 
   const quickSwitch = page.getByRole('group', { name: '会话操作' }).getByRole('button', { name: '切换世界书', exact: true })
   await expect(quickSwitch).toHaveCount(0)
@@ -341,7 +341,7 @@ test('酒馆世界书可导入、绑定并按会话切换，真实请求保留�
   await page.getByRole('button', { name: '保存实体', exact: true }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   const bookIds = (await load()).global.worldBooks!.map((book) => book.id)
-  const savedEntity = await entity(initial.entities[0].id)
+  const savedEntity = await entity(entityId)
   const module = savedEntity.instances.find((instance) => instance.moduleId === 'world-books')!
   expect(module.config.bookIds).toEqual(bookIds)
   expect((await session(id)).context.includedInstances).not.toContain(module.instanceId)
@@ -694,7 +694,7 @@ test('预设选择共享角色，新建实体保留引用并检查共享开场�
   await page.getByRole('button', { name: '创建实体与会话' }).click()
   await expect(page.getByTestId('chat-message')).toContainText('早安。')
   const state = await load()
-  expect(state.entities[0].instances[0].config).toEqual({ profileId })
+  expect((await load(state.sessions[0].id)).currentEntity!.instances[0].config).toEqual({ profileId })
   expect(state.presetIssues.rp).toEqual([])
 })
 

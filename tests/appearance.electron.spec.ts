@@ -22,6 +22,7 @@ async function launch() {
   await expect(page.getByRole('heading', { name: 'ChatsuPi', exact: true })).toBeVisible()
 }
 const load = (id: string | null = null): Promise<ChatState> => page.evaluate((id) => window.chatsupiChat.load(id), id)
+const projectEntity = (state: ChatState) => state.entities.find(item => item.name === '项目助手')!
 const command = (value: ChatCommand) => page.evaluate((value) => window.chatsupiChat.command(value), value)
 async function noCover() {
   expect(await page.getByRole('group', { name: '实体封面', exact: true }).count()).toBe(0)
@@ -111,7 +112,7 @@ test('外观调色独立于明暗，浅深色实时预览，保存后覆盖工�
   await page.getByRole('button', { name: '发送', exact: true }).click()
   const reply = page.locator('.from-assistant[data-message-id] .markdown-body')
   await expect(reply.locator('.reply-font-color')).toHaveCSS('color', 'rgb(128, 104, 173)')
-  const { entities: [entity] } = await load()
+  const entity = projectEntity(await load())
   await command({ type: 'entity.pin', id: entity.id, pinned: true })
   await page.reload()
   await openSession(page, '对话 1')
@@ -317,7 +318,7 @@ test('无角色模块也能设置背景和头像，封面入口移除，图片�
   await expect(page.getByRole('button', { name: '生成回复', exact: true })).toBeEnabled()
   await expect(page.locator('.message-list .avatar, .message-list .message-meta')).toHaveCount(0)
   await expect(page.getByTestId('chat-message').last().locator('.markdown-body')).toHaveText('🐷 图片只用于界面，回复使用文本。')
-  let state = await load(), entity = state.entities[0]
+  let state = await load(), entity = projectEntity(state)
   const session = state.sessions.find((item) => item.entityId === entity.id)!
   expect(entity.instances).toEqual([])
   const appearance = entity.appearance!, background = state.global.appearance!.background!
@@ -332,12 +333,12 @@ test('无角色模块也能设置背景和头像，封面入口移除，图片�
   const character = state.modules.find((item) => item.moduleId === 'character')!
   const instance = { instanceId: randomUUID(), moduleId: character.moduleId, name: character.name, configVersion: character.configVersion, config: character.defaultConfig, enabled: true }
   await command({ type: 'entity.save', ...entity, instances: [instance], confirmedRemovedIds: [], confirmedSessionIds: [] })
-  entity = (await load()).entities[0]
+  entity = (await load(session.id)).currentEntity!
   const { appearance: ignored, ...legacyEntity } = entity; void ignored
   await command({ type: 'entity.save', ...legacyEntity, instances: [], confirmedRemovedIds: [instance.instanceId], confirmedSessionIds: [session.id] })
   const { appearance: ignoredGlobal, ...legacyGlobal } = (await load()).global; void ignoredGlobal
   await command({ type: 'global.save', config: legacyGlobal })
-  expect((await load()).entities[0].appearance).toEqual(appearance)
+  expect((await load(session.id)).currentEntity!.appearance).toEqual(appearance)
   expect((await load()).global.appearance?.background).toBe(background)
 
   await rm(sources, { recursive: true })
@@ -347,7 +348,7 @@ test('无角色模块也能设置背景和头像，封面入口移除，图片�
   await expect(page.locator('.message-list .avatar, .message-list .message-meta')).toHaveCount(0)
   await expect(page.locator('.workspace')).toHaveClass(/has-background/)
   state = await load()
-  expect(state.entities[0].appearance).toEqual(appearance)
+  expect(projectEntity(state).appearance).toEqual(appearance)
   await openEntitySettings(page)
   await page.getByRole('tab', { name: '基本信息', exact: true }).click()
   await noCover()
@@ -357,7 +358,7 @@ test('无角色模块也能设置背景和头像，封面入口移除，图片�
   await expect(discard.getByRole('button', { name: '继续编辑', exact: true })).toBeFocused()
   await discard.getByRole('button', { name: '放弃修改', exact: true }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  expect((await load()).entities[0].appearance).toEqual(appearance)
+  expect((await load(session.id)).currentEntity!.appearance).toEqual(appearance)
   for (const [width, height] of [[800, 720], [480, 640]]) {
     await app.evaluate(({ BrowserWindow }, [width, height]) => BrowserWindow.getAllWindows()[0].setSize(width, height), [width, height])
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
@@ -439,7 +440,7 @@ test('选择图片后可拖动、缩放和裁剪，取消重新选择时不写�
 })
 
 test('旧预设不再编辑、显示或复制外观，保留已有实体头像和图片文件', async () => {
-  const { entities: [entity], presets: [preset, other] } = await load()
+  const state = await load(), entity = projectEntity(state), [preset, other] = state.presets
   const appearance = { avatar: await importFile(files.avatar), cover: await importFile(files.cover) }
   await command({ type: 'entity.save', ...entity, appearance, confirmedRemovedIds: [], confirmedSessionIds: [] })
   await app.close()
@@ -493,7 +494,7 @@ test('图片导入拒绝伪造格式、超限和非法引用，受限协议不�
   await expect(page.evaluate(() => window.chatsupiImages.importImage(new TextEncoder().encode('<svg onload="alert(1)"/>')))).rejects.toThrow('仅支持')
   await expect(page.evaluate(() => window.chatsupiImages.importImage(new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])))).rejects.toThrow('无法解码')
   await expect(page.evaluate(() => window.chatsupiImages.importImage(new Uint8Array(16 * 1024 * 1024 + 1)))).rejects.toThrow('16 MiB')
-  const state = await load(), entity = state.entities[0]
+  const state = await load(), entity = projectEntity(state)
   await expect(command({ type: 'entity.save', ...entity, appearance: { avatar: randomUUID(), cover: null }, confirmedRemovedIds: [], confirmedSessionIds: [] })).rejects.toThrow('素材不存在')
   const id = await importFile(files.avatar)
   for (const url of [`chatsupi-image://local/not-an-image.png`, `chatsupi-image://other/${id}.png`, `chatsupi-image://local/%2e%2e%2fconfig.json`, `chatsupi-image://local/${id}.png?file=secret`, `chatsupi-image://local/${randomUUID()}.png`]) {
@@ -945,7 +946,7 @@ test('系统字体可搜索、分别应用到正文与对白，并在重启后�
 })
 
 test('实体侧卡预览长文、保留全文，并按所选正文定位同名条目', async () => {
-  const { entities: [entity], sessions: [session] } = await load()
+  const state = await load(), entity = projectEntity(state), [session] = state.sessions
   const portrait = await importFile(files.cover)
   await command({ type: 'entity.save', ...entity, appearance: { avatar: null, cover: null, portrait }, confirmedRemovedIds: [], confirmedSessionIds: [] })
   const persona = '阿遥替镇上的邮局送信。\n她记得每条街的旧名字。\n出门前先去桥边看水位。\n遇到涨水就绕道山口。\n信袋里一直放着一张手绘地图。'

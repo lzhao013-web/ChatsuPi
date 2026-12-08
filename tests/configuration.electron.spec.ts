@@ -168,7 +168,7 @@ test('配置缺失或不是 JSON 时仍可启动，恢复后继续迁移并保�
   } finally { db.close() }
   await launch()
   const blocked = await load()
-  expect(blocked.entities).toEqual([])
+  expect(blocked.entities.map(item => item.id)).toEqual([blocked.guideEntityId])
   expect(blocked.unavailableEntities.map((item) => item.issue)).toEqual(['找不到实体配置文件。', '配置文件不是有效的 JSON。'])
   await expect(page.getByRole('button', { name: /配置异常/ })).toHaveCount(2)
   await expect(page.getByRole('button', { name: '创建第一个实体' })).toHaveCount(0)

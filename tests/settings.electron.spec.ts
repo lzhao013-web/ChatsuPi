@@ -30,14 +30,15 @@ test.afterEach(async () => {
   await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
 })
 
-test('设置按应用与模块组织，没有实体也可配置模块，宽窄窗口保留导航和保存操作', async () => {
+test('设置按应用与模块组织，未创建自己的实体也可配置模块，宽窄窗口保留导航和保存操作', async () => {
   await page.getByRole('button', { name: '全局设置', exact: true }).click()
   const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
   const application = settings.getByRole('group', { name: '应用设置', exact: true })
   const modules = settings.getByRole('group', { name: '模块设置', exact: true })
   await expect(application.getByRole('button')).toHaveText(['模型配置', '聊天', '运行预算', '外观', '本地数据', '实验性'])
   await expect(modules.getByRole('button')).toHaveText(['状态面板库', '世界书库', '角色设定库', '语音合成', '用户人设', '网络工具', '绘图预设'])
-  expect((await load()).entities).toHaveLength(0)
+  const state = await load()
+  expect(state.entities.map(item => item.id)).toEqual([state.guideEntityId])
   for (const [width, height] of [[1280, 840], [480, 640]]) {
     await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(size.width, size.height), { width, height })
     await page.setViewportSize({ width, height })
@@ -120,7 +121,7 @@ test('本地数据按内容归账，共用图片只计一次，清理只删除�
   await command({ type: 'message.insert', role: 'user', sessionId: session.id, version: state.session!.version, text: '你好'.repeat(2000) })
   const image = await page.evaluate((bytes) => window.chatsupiImages.importImage(Uint8Array.from(bytes)), [...await readFile('apps/desktop/src/renderer/public/app-icon.png')])
   await command({ type: 'global.save', config: { ...state.global, appearance: { background: image } } })
-  await command({ type: 'entity.save', ...state.entities[0], appearance: { avatar: image, cover: null }, confirmedRemovedIds: [], confirmedSessionIds: [] })
+  await command({ type: 'entity.save', ...state.currentEntity!, appearance: { avatar: image, cover: null }, confirmedRemovedIds: [], confirmedSessionIds: [] })
   const directory = join(profile, 'cache/tokenizers'), file = join(directory, tokenizerAsset('qwen').cacheName)
   await mkdir(directory, { recursive: true }); await writeFile(file, Buffer.alloc(1024 * 1024)); await writeFile(join(directory, 'keep.txt'), 'keep')
   const report = await page.evaluate(() => window.chatsupiChat.storageUsage())

@@ -105,10 +105,13 @@ test.afterEach(async () => {
   await app.close(); server.closeAllConnections(); await new Promise<void>((done) => server.close(() => done()))
   await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
 })
-test('内置向导：首次并行打开只创建一次，保留旧实体，改名重启仍继续最近打开的单聊', async () => {
+test('内置向导：启动时已有唯一向导，首次并行打开只建一段单聊，改名重启仍续聊', async () => {
+  const initial = await load()
+  expect(initial.entities).toEqual([expect.objectContaining({ id: initial.guideEntityId, name: 'ChatsuPi 向导' })])
+  expect(initial.sessions).toEqual([])
   const legacy = await command({ type: 'entity.create', name: 'ChatsuPi 向导', presetId: 'assistant' })
   if (legacy.kind !== 'entity') throw new Error('未建旧向导')
-  const old = (await load()).entities[0]
+  const old = (await load()).entities.find(e => e.id === legacy.id)!
   await command({ type: 'entity.save', ...old, instances: [...old.instances, { instanceId: randomUUID(), moduleId: 'configuration-tools', configVersion: 1, name: '旧配置工具', config: {}, enabled: true }], confirmedRemovedIds: [], confirmedSessionIds: [] })
   const original = await command({ type: 'session.create', entityId: legacy.id, title: '旧向导聊天' })
   if (original.kind !== 'session') throw new Error('未建旧会话')
@@ -117,7 +120,7 @@ test('内置向导：首次并行打开只创建一次，保留旧实体，改�
   if (first.kind !== 'session') throw new Error('未打开内置向导')
   expect(repeated).toEqual(first)
   const firstView = await load(first.id), guide = firstView.currentEntity!
-  expect(firstView.guideEntityId).toBe(guide.id); expect(guide.id).not.toBe(legacy.id)
+  expect(guide.id).toBe(initial.guideEntityId); expect(firstView.guideEntityId).toBe(guide.id); expect(guide.id).not.toBe(legacy.id)
   expect(firstView.sessions.filter(s => s.entityId === guide.id)).toHaveLength(1)
   expect(firstView.entities.find(e => e.id === legacy.id)).toEqual(before.currentEntity)
   await expect(command({ type: 'guide.open', resumeSessionId: original.id })).rejects.toThrow('不再是内置向导的单聊')
@@ -143,6 +146,18 @@ test('内置向导：首次并行打开只创建一次，保留旧实体，改�
   expect(requests).toEqual([])
 })
 
+test('内置向导：删除后旧会话不能重新打开，重启只补建实体', async () => {
+  const opened = await command({ type: 'guide.open' }); if (opened.kind !== 'session') throw new Error('未打开向导')
+  const guide = (await load(opened.id)).currentEntity!
+  await command({ type: 'entity.delete', id: guide.id, revision: guide.revision, confirmedSessionIds: [opened.id] })
+  await expect(command({ type: 'guide.open', resumeSessionId: opened.id })).rejects.toThrow('内置向导已删除')
+  expect((await load()).guideEntityId).toBeNull()
+  await app.close(); await launch()
+  const fresh = await load()
+  expect(fresh.entities).toEqual([expect.objectContaining({ id: fresh.guideEntityId, name: 'ChatsuPi 向导' })])
+  expect(fresh.guideEntityId).not.toBe(guide.id); expect(fresh.sessions).toEqual([])
+})
+
 test('内置向导：升级默认工作指令与面板指南，不改写自定义正文或其他实体', async () => {
   const opened = await command({ type: 'guide.open' }); if (opened.kind !== 'session') throw new Error('未打开向导')
   const guide = (await load(opened.id)).currentEntity!, original = guide.instances.find(i => i.name === '向导工作方式')!
@@ -152,8 +167,9 @@ test('内置向导：升级默认工作指令与面板指南，不改写自定�
     '状态面板装配用 assemble_status_panel。修改已有面板先用 inspect_status_panel 读取；有配置错误时先说明修复方式，不把它当成空白面板。', '') } }
   const custom = { ...working, instanceId: randomUUID(), config: { ...working.config, text: `${legacy}先列出摘要。` } }
   const reference = guide.instances.find(i => i.name === '向导使用说明')!
-  const oldReference = { ...reference, config: { ...reference.config, text: String(reference.config.text).replace(
-    /^如果装配面板在出现试用卡片之前失败[\s\S]*?(?=^查看固定的字段结构)/mu, '') } }
+  const oldReference = { ...reference, config: { ...reference.config, text: String(reference.config.text)
+    .replace('每份本地数据默认都有一个内置向导，不用手动创建或指定。第一次打开向导时才创建单聊', '每份本地数据只有一个内置向导。第一次打开时自动创建向导和首个单聊')
+    .replace('下次启动应用或打开向导入口会创建新的向导', '下次主动打开入口才会创建新的向导') } }
   await command({ type: 'entity.save', ...guide, instances: [...guide.instances.map(i => i === original ? working : i === reference ? oldReference : i), recent, custom], confirmedRemovedIds: [], confirmedSessionIds: [] })
   const other = await command({ type: 'entity.create', name: guide.name, presetId: null }); if (other.kind !== 'entity') throw new Error('未建同名实体')
   const otherEntity = (await load()).entities.find(e => e.id === other.id)!

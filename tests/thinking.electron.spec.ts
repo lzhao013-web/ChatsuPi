@@ -353,7 +353,7 @@ test('流式正文隔开思考和工具，等待授权、完成和重开会话�
 
 test('回复展示从实体继承，生成中可单独覆盖，恢复跟随后历史原位重排', async () => {
   toolRounds = 1; toolText = '我先读取资料，再核对来源。'
-  const entity = (await load()).entities[0]
+  const entity = (await load()).currentEntity!
   const sibling = await command({ type: 'session.create', entityId: entity.id, title: '同实体的另一会话' })
   if (sibling.kind !== 'session') throw new Error('未创建会话')
   await openEntitySettings(page, entity.name)

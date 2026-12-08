@@ -285,7 +285,7 @@ test('实体置顶排序、分隔线、筛选协作、重启持久化且不改�
     await page.reload()
     const navigation = page.getByRole('navigation', { name: '实体和会话', exact: true })
     const entityNames = () => navigation.locator('.entity-group .entity-button .truncate').allTextContents()
-    await expect.poll(entityNames).toEqual(['日常笔记', '代码审阅', '旅途随记', '常用翻译', '灵感草稿', '深度研究'])
+    await expect.poll(entityNames).toEqual(['ChatsuPi 向导', '日常笔记', '代码审阅', '旅途随记', '常用翻译', '灵感草稿', '深度研究'])
     await expect(navigation.locator('.entity-pin-divider')).toHaveCount(0)
 
     const rawBefore = await readFile(join(profile, 'config', 'entities', `${createdIds['常用翻译']}.json`), 'utf8')
@@ -293,14 +293,14 @@ test('实体置顶排序、分隔线、筛选协作、重启持久化且不改�
     // 置顶「常用翻译」并展开其会话
     let menu = await openEntityMenu(page, '常用翻译')
     await menu.getByRole('menuitem', { name: '置顶实体', exact: true }).click()
-    await expect.poll(entityNames).toEqual(['常用翻译', '日常笔记', '代码审阅', '旅途随记', '灵感草稿', '深度研究'])
+    await expect.poll(entityNames).toEqual(['常用翻译', 'ChatsuPi 向导', '日常笔记', '代码审阅', '旅途随记', '灵感草稿', '深度研究'])
     await expect(navigation.locator('.entity-group[data-pinned="true"]')).toHaveCount(1)
     await expect(navigation.locator('.entity-pin-divider')).toHaveCount(1)
 
     // 再置顶「深度研究」，应排在「常用翻译」之前
     menu = await openEntityMenu(page, '深度研究')
     await menu.getByRole('menuitem', { name: '置顶实体', exact: true }).click()
-    await expect.poll(entityNames).toEqual(['深度研究', '常用翻译', '日常笔记', '代码审阅', '旅途随记', '灵感草稿'])
+    await expect.poll(entityNames).toEqual(['深度研究', '常用翻译', 'ChatsuPi 向导', '日常笔记', '代码审阅', '旅途随记', '灵感草稿'])
     await expect(navigation.locator('.entity-group[data-pinned="true"]')).toHaveCount(2)
     await expect(navigation.locator('.entity-pin-divider')).toHaveCount(1)
 
@@ -359,7 +359,7 @@ test('实体置顶排序、分隔线、筛选协作、重启持久化且不改�
     page = await launch()
     const reloadedNav = page.getByRole('navigation', { name: '实体和会话', exact: true })
     const reloadedNames = () => reloadedNav.locator('.entity-group .entity-button .truncate').allTextContents()
-    await expect.poll(reloadedNames).toEqual(['深度研究', '常用翻译', '日常笔记', '代码审阅', '旅途随记', '灵感草稿'])
+    await expect.poll(reloadedNames).toEqual(['深度研究', '常用翻译', 'ChatsuPi 向导', '日常笔记', '代码审阅', '旅途随记', '灵感草稿'])
     await expect(reloadedNav.locator('.entity-group[data-pinned="true"]')).toHaveCount(2)
     await expect(reloadedNav.locator('.entity-pin-divider')).toHaveCount(1)
 
@@ -367,11 +367,11 @@ test('实体置顶排序、分隔线、筛选协作、重启持久化且不改�
     menu = await openEntityMenu(page, '深度研究')
     await expect(menu.getByRole('menuitem', { name: '取消置顶', exact: true })).toBeVisible()
     await menu.getByRole('menuitem', { name: '取消置顶', exact: true }).click()
-    await expect.poll(reloadedNames).toEqual(['常用翻译', '日常笔记', '代码审阅', '旅途随记', '灵感草稿', '深度研究'])
+    await expect.poll(reloadedNames).toEqual(['常用翻译', 'ChatsuPi 向导', '日常笔记', '代码审阅', '旅途随记', '灵感草稿', '深度研究'])
 
     menu = await openEntityMenu(page, '常用翻译')
     await menu.getByRole('menuitem', { name: '取消置顶', exact: true }).click()
-    await expect.poll(reloadedNames).toEqual(['日常笔记', '代码审阅', '旅途随记', '常用翻译', '灵感草稿', '深度研究'])
+    await expect.poll(reloadedNames).toEqual(['ChatsuPi 向导', '日常笔记', '代码审阅', '旅途随记', '常用翻译', '灵感草稿', '深度研究'])
     await expect(reloadedNav.locator('.entity-group[data-pinned="true"]')).toHaveCount(0)
     await expect(reloadedNav.locator('.entity-pin-divider')).toHaveCount(0)
   } finally {

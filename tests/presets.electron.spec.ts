@@ -113,7 +113,7 @@ test('实体文件从新建入口预览、取消与同名导入，还原图片�
   await dialog.getByRole('button', { name: '取消', exact: true }).click()
   await page.getByRole('alertdialog', { name: '放弃未保存的修改？', exact: true }).getByRole('button', { name: '放弃修改', exact: true }).click()
   const assetDir = join(profile, 'data', 'assets', 'images')
-  expect(await readdir(assetDir)).toEqual([asset + '.png']); expect((await load()).entities).toHaveLength(1)
+  expect(await readdir(assetDir)).toEqual([asset + '.png']); expect((await load()).entities.map(item => item.id)).toEqual([state.guideEntityId, entity.id])
   await openImport()
   const bad = structuredClone(exported), badId = randomUUID()
   bad.content.images[badId] = 'invalid'; bad.content.imageLibrary!.push({ id: badId, name: '损坏素材' })
@@ -121,8 +121,8 @@ test('实体文件从新建入口预览、取消与同名导入，还原图片�
   await expect(dialog.getByRole('alert')).toContainText('PNG 素材')
   expect(await readdir(assetDir)).toEqual([asset + '.png']); expect((await load()).sessions).toHaveLength(1)
   await input.setInputFiles(path); await submit.click(); await expect(dialog).toHaveCount(0)
-  const catalog = await load(), copy = catalog.entities.find(item => item.id !== entity.id)!
-  expect(catalog.entities.map(item => item.name)).toEqual(['海岛向导', '海岛向导']); expect(catalog.sessions).toHaveLength(2)
+  const catalog = await load(), copy = catalog.entities.find(item => item.name === '海岛向导' && item.id !== entity.id)!
+  expect(catalog.entities.map(item => item.name)).toEqual(['ChatsuPi 向导', '海岛向导', '海岛向导']); expect(catalog.sessions).toHaveLength(2)
   expect(copy.replyDisplayMode).toBe('compact'); expect(copy.instances.map(item => item.enabled)).toEqual(instances.map(item => item.enabled))
   expect(copy.instances.every(item => !instances.some(old => old.instanceId === item.instanceId))).toBe(true)
   expect(copy.instances[0].config).toEqual(character); expect(copy.appearance?.avatar).not.toBe(asset)
@@ -141,7 +141,7 @@ test('预设库初始化一次，删除全部后重启不补回，仍能创建�
   await app.close(); await launch()
   expect((await load()).presets).toEqual([])
   const state = await start()
-  expect(state.entities[0].instances).toEqual([]); expect(state.session!.messages).toEqual([])
+  expect(state.currentEntity!.instances).toEqual([]); expect(state.session!.messages).toEqual([])
   expect(state.toolGrants).toEqual([]); expect(state.executions).toEqual([])
   expect((await readCatalog()).presets).toEqual([])
 })
@@ -233,7 +233,7 @@ test('通用用途转换保留来源、多角色调度和包装，保存复制�
   if (copied.kind !== 'preset') throw new Error('没有副本')
   expect((await readCatalog()).presets.find((item) => item.id === copied.id)?.importSource).toEqual(imported.importSource)
   const state = await start(imported.id)
-  expect(JSON.stringify(state.entities[0])).not.toContain('NEVER_EXECUTE')
+  expect(JSON.stringify(state.currentEntity!)).not.toContain('NEVER_EXECUTE')
   const session = state.session!
   const preview = await page.evaluate((query) => window.chatsupiChat.previewInput(query), { type: 'send' as const, sessionId: session.id, version: session.version, text: '当前输入' })
   if (!preview.ok) throw new Error(preview.error)
@@ -278,9 +278,9 @@ test('预设并发修订、重复模块、失效配置与非法范围均被核�
   await save({ ...preset, name: '更新的预设' })
   await expect(save(preset)).rejects.toThrow('预设已更新')
   await expect(command({ type: 'preset.delete', id: preset.id, revision: preset.revision })).rejects.toThrow('预设已更新')
-  const global = (await load()).global
+  const { global, entities } = await load()
   await expect(command({ type: 'entity.start', name: '过期创建', preset: { id: preset.id, revision: preset.revision }, modelProfileId: global.defaultModelProfileId, userPersonaId: global.defaultUserPersonaId })).rejects.toThrow('预设已更新')
-  expect((await load()).entities).toEqual([])
+  expect((await load()).entities).toEqual(entities)
   const current = (await load()).presets.find((item) => item.id === 'rp')!
   await expect(save({ ...current, modules: [...current.modules, { ...current.modules[0], templateId: randomUUID() }] })).rejects.toThrow('不允许重复')
   await expect(save({ ...current, modules: [{ ...current.modules[0], configVersion: 999 }] })).rejects.toThrow('版本不兼容')
@@ -320,7 +320,7 @@ test('只有备选开场白引用用户称呼时，创建前提示选择人设',
 })
 
 test('已保存实体另存只复制实体配置，不携带会话覆盖、目录或身份选择', async () => {
-  const state = await start('assistant'), session = state.session!, entity = state.entities[0]
+  const state = await start('assistant'), session = state.session!, entity = state.currentEntity!
   const entry = session.context.entries[0]
   await command({ type: 'entry.save', sessionId: session.id, version: session.version, entryId: entry.id, enabled: true, override: '不应进入预设的会话覆盖', mode: { kind: 'system' } })
   const changed = (await load(session.id)).session!
@@ -441,7 +441,7 @@ test('完整界面管理自建预设，列表搜索、多资料、排序、停�
   await page.getByRole('button', { name: '创建实体与会话' }).click(); await expect(page.getByRole('dialog')).toHaveCount(0)
   const state = await load(), current = await load(state.sessions[0].id)
   expect(current.session!.settings.userPersonaId).toBeNull(); expect(current.tools).toHaveLength(2); expect(current.toolGrants).toHaveLength(0)
-  expect(current.entities[0].instances[0].name).toBe('第二份资料')
+  expect(current.currentEntity!.instances[0].name).toBe('第二份资料')
 })
 test('界面复制预设和实体另存可用，不依赖原生输入弹窗', async () => {
   await page.getByRole('button', { name: '预设库', exact: true }).click()
@@ -689,7 +689,7 @@ test('多实体、多预设与多模块场景下保持防撑爆、无双滚、�
   await entitySearch.fill('完全匹配不到的实体')
   await expect(nav.getByText('没有匹配的实体。', { exact: false })).toBeVisible()
   await nav.getByRole('button', { name: '清空筛选', exact: true }).click()
-  await expect(nav.locator('.entity-group')).toHaveCount(9)
+  await expect(nav.locator('.entity-group')).toHaveCount(10)
 
   // 2. 预设库多预设与多模块：卡片截断、含工具筛选、切换列表视图
   await page.getByRole('button', { name: '预设库', exact: true }).click()
@@ -738,13 +738,15 @@ test('多实体、多预设与多模块场景下保持防撑爆、无双滚、�
   await page.getByRole('button', { name: '取消', exact: true }).click()
 })
 
-test('v7 升级只初始化预设库，旧实体、会话、配置和覆盖原样保留', async () => {
-  const state = await start('rp'), session = state.session!, entity = state.entities[0]
+test('v7 升级初始化预设库与内置向导，旧实体、会话、配置和覆盖原样保留', async () => {
+  const state = await start('rp'), session = state.session!, entity = state.currentEntity!
   await command({ type: 'variable.save', sessionId: session.id, version: session.version, instanceId: entity.instances[0].instanceId, name: 'char', value: '保留覆盖' })
   const before = await load(session.id)
   await app.close(); database('v7'); await rm(catalogPath()); await launch()
   const after = await load(session.id)
-  expect(after.entities).toEqual(before.entities); expect(after.session).toEqual(before.session); expect(after.global).toEqual(before.global)
+  expect(after.entities.filter(item => item.id !== after.guideEntityId)).toEqual(before.entities)
+  expect(after.entities.find(item => item.id === after.guideEntityId)?.name).toBe('ChatsuPi 向导')
+  expect(after.sessions).toEqual(before.sessions); expect(after.session).toEqual(before.session); expect(after.global).toEqual(before.global)
   expect(after.presets).toHaveLength(2)
 })
 test('配置发布中断后重启恢复预设，不重复初始化示例', async () => {
@@ -929,7 +931,7 @@ test('上下文文本从历史内指令起步，可在同一实例切换角色�
   await expand.uncheck(); await expect(page.getByTestId('template-error')).toBeHidden()
   await captureWindow(app, test.info().outputPath('context-text-form.png'))
   await page.getByRole('button', { name: '保存实体', exact: true }).click()
-  const state = await load(), entity = state.entities[0]
+  const entity = (await load()).entities.find(item => item.name === '预设验收实体')!
   expect(entity.instances).toHaveLength(3)
   expect(entity.instances[2]).toMatchObject({ moduleId: 'context-text', config: { text: '{{unknown}}', role: 'assistant', position: 'depth', depth: 2, template: false } })
   const created = await command({ type: 'session.create', entityId: entity.id, title: '字面深度提示' })
@@ -943,7 +945,7 @@ test('读取旧静态文本只转换配置，保存后原实例、模板与会�
   preset.modules.forEach((item, index) => { item.moduleId = index ? 'text-reference' : 'instructions'; item.config = { text: index ? '{{unknown}}' : '规则' } })
   preset.modules.push({ ...preset.modules[0], templateId: randomUUID(), moduleId: 'history-instruction', name: '提醒', config: { text: '结语', role: 'assistant', position: 'depth', depth: 0 } })
   await writeFile(catalogPath(), JSON.stringify(library))
-  const state = await start(preset.id), entity = state.entities[0], session = state.session!, entry = session.context.entries[1]
+  const state = await start(preset.id), entity = state.currentEntity!, session = state.session!, entry = session.context.entries[1]
   const messages = state.preview?.ok && state.preview.value.messages
   expect(messages).toEqual([{ role: 'system', content: '规则' }, { role: 'user', content: '[历史内注入：项目约定 · 资料正文]\n{{unknown}}\n[/历史内注入]' }, { role: 'assistant', content: '[历史内注入：提醒 · 指令正文]\n结语\n[/历史内注入]' }])
   await command({ type: 'entry.save', sessionId: session.id, version: session.version, entryId: entry.id, override: '', enabled: false, mode: { kind: 'system' }, template: true })
@@ -954,7 +956,7 @@ test('读取旧静态文本只转换配置，保存后原实例、模板与会�
   await writeFile(path, JSON.stringify(old)); await launch()
   const loaded = await load(session.id), migrated = loaded.presets.find((item) => item.id === preset.id)!
   expect(await readCatalog()).toEqual(library); expect(JSON.parse(await readFile(path, 'utf8'))).toEqual(old)
-  expect(loaded.entities[0]).toEqual(entity); expect(loaded.session!.context).toEqual(before)
+  expect(loaded.currentEntity).toEqual(entity); expect(loaded.session!.context).toEqual(before)
   expect(migrated.modules.map((item) => item.templateId)).toEqual(preset.modules.map((item) => item.templateId))
   await save(migrated); await command({ type: 'entity.save', ...entity, confirmedRemovedIds: [], confirmedSessionIds: [] })
   expect(JSON.parse(await readFile(path, 'utf8')).instances).toEqual(entity.instances)

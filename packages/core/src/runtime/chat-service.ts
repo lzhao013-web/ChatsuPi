@@ -108,6 +108,7 @@ export class ChatService {
     this.titles = new SessionTitles(this.store, dependencies.prepare, dependencies.emit, dependencies.onFatal)
     this.runs = new RunService(this.store, dependencies.registry, dependencies.prepare, dependencies.emit, dependencies.onFatal, (id) => this.titles.afterReply(id), dependencies.fetchImage)
     this.sceneTurns = new SceneTurns(this.store, this.scenes, this.runs, dependencies.prepare, dependencies.emit)
+    this.store.transaction(() => { if (!this.store.guide()) this.createGuide(dependencies.configs.global()) })
   }
   private counter(scope: TokenCounterScope): Parameters<typeof estimateInput>[2] {
     const select = this.dependencies.selectTokenCounter
@@ -513,6 +514,14 @@ export class ChatService {
     })
     return session.id
   }
+  private createGuide(global: GlobalConfiguration): Entity {
+    const entity: Entity = { id: randomUUID(), revision: 1, name: 'ChatsuPi 向导', instances: instantiatePreset({ modules: this.dependencies.guideModules() }) }
+    this.dependencies.registry.forGlobal(global).validate(entity.instances)
+    this.store.insertEntity(entity)
+    this.seedMemory(entity.instances, entity.id, null)
+    this.store.registerGuide(entity.id)
+    return entity
+  }
   private openGuide(global: GlobalConfiguration, requested?: string): string {
     return this.store.transaction(() => {
       const existing = this.store.guide()
@@ -522,13 +531,8 @@ export class ChatService {
         if (sessionId) return sessionId
       }
       const settings = { modelProfileId: global.defaultModelProfileId, userPersonaId: null, workspaceDirectory: null }
-      if (!existing) {
-        const entity: Entity = { id: randomUUID(), revision: 1, name: 'ChatsuPi 向导', instances: instantiatePreset({ modules: this.dependencies.guideModules() }) }
-        const id = this.startEntity(entity, settings)
-        this.store.registerGuide(entity.id, id)
-        return id
-      }
-      return this.startDirectSession(this.store.entity(existing.entityId), settings, global)
+      const entity = existing ? this.store.entity(existing.entityId) : this.createGuide(global)
+      return this.startDirectSession(entity, settings, global)
     })
   }
   configurationTarget(id: string) {

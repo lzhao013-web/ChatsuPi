@@ -91,8 +91,8 @@ export class ChatStore {
   guide() {
     return this.db.prepare('SELECT entity_id AS entityId, session_id AS sessionId FROM builtin_guide WHERE slot=1').get() as { entityId: string; sessionId: string | null } | undefined
   }
-  registerGuide(entityId: string, sessionId: string) {
-    this.db.prepare('INSERT INTO builtin_guide (slot,entity_id,session_id) VALUES (1,?,?)').run(entityId, sessionId)
+  registerGuide(entityId: string) {
+    this.db.prepare('INSERT INTO builtin_guide (slot,entity_id) VALUES (1,?)').run(entityId)
   }
   rememberGuideSession(entityId: string, sessionId: string) {
     this.db.prepare('UPDATE builtin_guide SET session_id=? WHERE entity_id=? AND session_id IS NOT ?').run(sessionId, entityId, sessionId)

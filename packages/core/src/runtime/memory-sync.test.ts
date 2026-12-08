@@ -149,7 +149,7 @@ async function createHarness() {
   const created = service.command({ type: 'entity.create', name: '测试实体', presetId: null })
   if (!('id' in created)) throw new Error('实体创建失败')
   const entity: Entity = {
-    ...(await service.load(null)).entities[0]!,
+    ...(await service.load(null)).entities.find(item => item.id === created.id)!,
     instances: [
       { instanceId: localId, moduleId: 'memory', name: '会话状态本', configVersion: 1, enabled: true, config: { scope: 'session', role: 'user', position: 'end', depth: 0, read: true, write: true, guidance: '', initial: [] } },
       { instanceId: sharedId, moduleId: 'memory', name: '实体记忆本', configVersion: 1, enabled: true, config: { scope: 'entity', role: 'system', position: 'end', depth: 0, read: true, write: true, guidance: '', initial: [{ key: 'pref', title: '偏好', content: '初始偏好', summary: '初始摘要', mode: 'pinned', enabled: true }] } },

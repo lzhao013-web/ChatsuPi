@@ -980,7 +980,7 @@ export function Workspace() {
               close={() => closeDrawer('portrait')} />
           </div>}
           </div>
-        </> : state.scenes.some(scene=>scene.id===selectedGroupId) ? <div className="welcome"><h2>{allEntities.find(item=>item.id===selectedGroupId)?.name}</h2><p>这个场景还没有会话。</p><Button disabled={busy} onClick={()=>send({type:'scene.session',sceneId:selectedGroupId!})}><Plus size={15}/>开始新会话</Button>{error && <p role="alert" className="error-box">{error}</p>}</div> : <WorkspaceWelcome guide={() => void openGuide()} selected={unavailable ?? entity} hasEntities={allEntities.length > 0} error={error} busy={busy} report={setError}
+        </> : state.scenes.some(scene=>scene.id===selectedGroupId) ? <div className="welcome"><h2>{allEntities.find(item=>item.id===selectedGroupId)?.name}</h2><p>这个场景还没有会话。</p><Button disabled={busy} onClick={()=>send({type:'scene.session',sceneId:selectedGroupId!})}><Plus size={15}/>开始新会话</Button>{error && <p role="alert" className="error-box">{error}</p>}</div> : <WorkspaceWelcome guide={() => void openGuide()} selected={unavailable ?? entity} hasEntities={allEntities.some(item => item.id !== state.guideEntityId)} error={error} busy={busy} report={setError}
           start={(item) => send({ type: 'session.create', entityId: item.id })} edit={(item) => setEditor({ kind: 'entity', entity: item })} create={() => setEditor({ kind: 'create' })} />}
       </main>
     </div>
