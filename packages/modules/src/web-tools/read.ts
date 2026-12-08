@@ -5,9 +5,9 @@ import { type HttpRequest, publicUrl, WebError } from './http'
 import { WebSnapshots, type WebPage } from './snapshots'
 
 export const fetchArgs = z.object({
-  url: z.string().min(1).max(8192),
+  url: z.string().min(1).max(8192).describe('Complete public URL starting with http:// or https://. Do not omit the scheme.'),
   snapshot: z.uuid().optional().describe('Snapshot ID returned by a previous call. Required for continuation.'),
-  offset: z.number().int().nonnegative().optional().describe('UTF-16 text offset. Copy next to continue the same snapshot.'),
+  offset: z.number().int().nonnegative().optional().describe('0-based UTF-16 text offset. Copy next to continue the same snapshot.'),
   limit: z.number().int().positive().optional().describe('Requested character count; default 24000. Output also has a 50 KiB page budget.'),
   find: z.string().min(1).optional().describe('Case-insensitive literal text. Returns matching excerpts with source offsets.'),
 }).strict()

@@ -9,6 +9,10 @@ it('工具只接受本实体的素材，不能指定文件路径、服务或模�
   const scope = { sessionId: id, userPersona: null, workspaceDirectory: null, imagePresets: [p], entityAppearance: { avatar: null, cover: null, portrait }, imageLibrary: [{ id: ref, name: '雨夜色调' }] }
   const [tool] = mod.contributeTools!(config, scope)
   expect(tool.tool.description).toContain('角色立绘'); expect(tool.tool.description).toContain('雨夜色调')
+  expect(tool.tool.parameters).toMatchObject({ properties: {
+    scene: { description: expect.stringContaining('场景描述') }, extras: { description: expect.stringContaining('编号') },
+    ratio: { description: expect.stringContaining('画幅') }, references: { description: expect.stringContaining('素材 ID') },
+  } })
   for (const input of [{ model: 'other' }, { service: 'openai' }, { references: [crypto.randomUUID()] }, { references: ['C:/other.png'] }, { extras: [99] }]) {
     await expect(tool.scope({ scene: '街景', ...input })).rejects.toThrow()
   }
@@ -44,6 +48,7 @@ it.each([
   const textPreset: ImagePreset = { id: preset.id, name: '纯文字', service: 'siliconflow', model: 'Qwen/Qwen-Image' }
   const [textOnly] = mod.contributeTools!(config, { ...scope, imagePresets: [textPreset] })
   expect(textOnly.issue).toBeUndefined()
+  expect(textOnly.tool.parameters).toMatchObject({ properties: { negative: { description: expect.stringContaining('不希望') } } })
   await expect(textOnly.scope({ scene: '雨夜' })).resolves.toContain('参考图：无')
 })
 

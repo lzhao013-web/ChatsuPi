@@ -60,6 +60,12 @@ it('缺少搜索凭据不发请求，但仍可读取网页', async () => {
   expect(request.mock.calls[0][0].headers).toBeUndefined()
 })
 
+it('搜索关键词去掉空白后为空时，在计算授权范围时指出无效字段', async () => {
+  const { tool } = fixture()
+  await expect(tool('search').scope({ query: '  ' })).rejects.toThrow('query：')
+  expect(request).not.toHaveBeenCalled()
+})
+
 it('搜索服务错误不会自动切换、重试或回显响应正文', async () => {
   const { search } = fixture()
   for (const [status, message] of [[401, '凭据无效'], [403, '凭据无效'], [402, '额度不足'], [429, '限流'], [503, 'HTTP 503']] as const) {
@@ -106,7 +112,7 @@ it('读取使用本次运行的网页代理，更换路由后不沿用原授权'
   const proxyUrl = 'http://127.0.0.1:7890', direct = fixture(), proxied = fixture('tavily', 'synthetic-key', proxyUrl)
   for (const id of ['fetch', 'search']) {
     expect(proxied.tool(id).info.key).not.toBe(direct.tool(id).info.key)
-    expect(await proxied.tool(id).scope({ url })).toContain(proxyUrl)
+    expect(await proxied.tool(id).scope(id === 'fetch' ? { url } : { query: '问题' })).toContain(proxyUrl)
   }
   request.mockResolvedValue({ status: 200, contentType: 'text/plain', url, text: '页面' })
   await proxied.fetch({ url }); await direct.fetch({ url })

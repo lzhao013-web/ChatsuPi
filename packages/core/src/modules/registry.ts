@@ -213,7 +213,7 @@ export class ModuleRegistry {
   }
   private required(instance: ModuleInstance): BoundConfig {
     const binding = this.bind(instance)
-    if ('issue' in binding) throw new Error(instance.name + '：' + binding.issue)
+    if ('issue' in binding) throw new ToolError(instance.name + '：' + binding.issue)
     return binding
   }
   configurationIssue(instance: ConfigSource): string | null {
@@ -298,16 +298,24 @@ export class ModuleRegistry {
     return this.required(instance).regexRules()
   }
 
+  validateModuleAssembly(moduleIds: readonly string[]): void {
+    const seen = new Set<string>()
+    for (const id of moduleIds) {
+      const definition = this.definitions.get(id)
+      if (seen.has(id) && definition && !definition.repeatable) {
+        throw new ToolError(`模块「${definition.name}」不允许重复装配。请移除提议中的重复能力，或检查已有模块的配置与启用状态。`)
+      }
+      seen.add(id)
+    }
+  }
+
   validate(instances: ModuleInstance[]): void {
     const ids = new Set<string>()
-    const counts = new Map<string, number>()
     for (const instance of instances) {
-      if (ids.has(instance.instanceId)) throw new Error('模块实例 ID 重复')
+      if (ids.has(instance.instanceId)) throw new ToolError(`模块「${instance.name}」的实例 ID 重复。新增实例时请使用新 ID。`)
       ids.add(instance.instanceId)
       this.resolve(instance)
-      const count = (counts.get(instance.moduleId) ?? 0) + 1
-      if (count > 1 && !this.definitions.get(instance.moduleId)!.repeatable) throw new Error('此模块不允许重复装配')
-      counts.set(instance.moduleId, count)
     }
+    this.validateModuleAssembly(instances.map(i => i.moduleId))
   }
 }

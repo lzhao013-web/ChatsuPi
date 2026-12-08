@@ -3,6 +3,7 @@ import { fetchArgs, fetchWeb } from './read'
 import { WebSnapshots } from './snapshots'
 import type { ModuleDefinition, ToolContribution } from '@chatsupi/core/modules'
 import { type HttpRequest, publicRequest, publicUrl, requireSuccess, WebError } from './http'
+import { parseToolArguments } from '../tool-arguments'
 
 export const webConfig = z.object({ provider: z.enum(['tavily', 'exa']), search: z.boolean(), fetch: z.boolean() }).strict()
 const searchArgs = z.object({ query: z.string().trim().min(1).max(2000), limit: z.number().int().min(1).max(10).default(5) }).strict()
@@ -51,12 +52,15 @@ export function webTools(readKey: (provider: 'tavily' | 'exa') => string, hasKey
       const request: HttpRequest = input => publicRequest({ ...input, proxyUrl })
       const route = proxyUrl ? `（经代理 ${proxyUrl}）` : ''
       const tools: ToolContribution[] = []
-      if (config.search) tools.push({ toolId: 'search', scopeIdentity: proxyUrl, ...(!hasKey(config.provider) ? { issue: `请在“全局设置 → 模块 → 网络工具”中配置 ${config.provider} API Key`, issueAction: 'module-settings' } : {}), scope: async () => `${config.provider} 搜索服务：查询发送至 ${endpoints[config.provider]}${route}，结果发送给当前模型，可能产生费用`,
+      if (config.search) tools.push({ toolId: 'search', scopeIdentity: proxyUrl, ...(!hasKey(config.provider) ? { issue: `请在“全局设置 → 模块 → 网络工具”中配置 ${config.provider} API Key`, issueAction: 'module-settings' } : {}), scope: async raw => {
+        parseToolArguments(searchArgs, raw)
+        return `${config.provider} 搜索服务：查询发送至 ${endpoints[config.provider]}${route}，结果发送给当前模型，可能产生费用`
+      },
         tool: { name: 'web_search', label: '网页搜索', description: `Search public web using ${config.provider}. Returns titles, URLs and snippets.`, parameters: z.toJSONSchema(searchArgs, { io: 'input' }),
           execute: async (_id, args, signal) => {
             let key: string
             try { key = readKey(config.provider) } catch { throw new WebError(`${config.provider} API Key 无法读取，请重新保存`) }
-            return output(await searchWeb(request, config.provider, key, searchArgs.parse(args), signal!))
+            return output(await searchWeb(request, config.provider, key, parseToolArguments(searchArgs, args), signal!))
           } } })
       if (config.fetch) tools.push({ toolId: 'fetch', scopeIdentity: proxyUrl,
         sessionGrant: { scope: '读取所有公开网页', notice: `应用会向目标网站发请求${route}，并把读取结果发送给当前模型。` },

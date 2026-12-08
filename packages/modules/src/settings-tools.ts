@@ -1,19 +1,20 @@
 import { z } from 'zod'
 import { ToolError, type ToolContribution } from '@chatsupi/core/modules'
 import { publicUrl } from './web-tools/http'
+import { parseToolArguments } from './tool-arguments'
 
 const scopes = z.enum(['global', 'entity', 'session', 'scene', 'preset'])
 export type SettingsScope = z.infer<typeof scopes>
 const path = z.array(z.string().min(1).max(256)).max(32).describe('字段路径。数组成员用其 ID 或从 0 开始的下标。')
-const edit = z.strictObject({ path: path.min(1), op: z.enum(['set', 'remove', 'append', 'image']), valueJson: z.string().optional().describe('set 或 append 的 JSON 值。字符串需含 JSON 引号。新 ID 用 "$new:别名"，同一提议内复用。'),
-  url: z.string().max(8192).optional().describe('image 操作的图片公开地址。只在没有本轮附图时提供。给出时由应用下载并导入本机。省略时使用本轮附图或请用户选图。') })
+const edit = z.strictObject({ path: path.min(1), op: z.enum(['set', 'remove', 'append', 'image']).describe('set 设置值，append 追加数组成员。remove 不接受 appearance 顶层，也不接受实体的 imageLibrary、replyDisplayMode 或 pinned 顶层。image 每份提议最多一次，仅支持全局 appearance.background、实体 appearance.avatar/portrait/background 和实体 imageLibrary。'), valueJson: z.string().optional().describe('set 或 append 的 JSON 值。字符串需含 JSON 引号。新增全局连接的 id 必须用 "$new:别名"，同一提议内可复用。用 image 加入实体 imageLibrary 时填素材名称的 JSON 字符串。'),
+  url: z.string().min(1).max(8192).optional().describe('image 操作的图片公开地址。只在没有本轮附图时提供。给出时由应用下载并导入本机。省略时使用本轮附图或请用户选图。') })
 export type SettingsEdit = z.infer<typeof edit>
 const address = { target: z.string().trim().min(1).max(120).optional().describe('非全局对象优先用用户引用或本任务工具结果中对应类型的 ID。没有 ID 时用准确名称。') }
 const memberId = z.uuid().optional().describe('多人会话中要读取或修改配置的成员 ID，先查 session / roster。单聊和整场操作省略。')
-const readArgs = z.strictObject({ scope: z.enum([...scopes.options, 'catalog']), ...address, memberId, path, mode: z.enum(['list', 'value', 'schema']) })
-const writeArgs = z.strictObject({ scope: scopes, ...address, edits: z.array(edit).min(1), replacementModelId: z.string().min(1).optional().describe('删除会话正在使用的模型时，指定替代模型配置 ID，或本提议中的 $new:别名。') })
+const readArgs = z.strictObject({ scope: z.enum([...scopes.options, 'catalog']), target: address.target.describe('global、catalog、固定字段结构和 session / actions 查询省略 target。其他查询优先使用用户引用或工具返回的同类型 ID，没有 ID 时用准确名称。'), memberId, path, mode: z.enum(['list', 'value', 'schema']).describe('list 列出内容下的键或成员，value 仅读指定的非空路径，不读取根对象。schema 列可编辑字段或解释一个顶层字段。') })
+const writeArgs = z.strictObject({ scope: scopes, ...address, edits: z.array(edit).min(1).describe('兼容的字段可放在同一提议中一起保存。entity.pinned 必须单独提议，不能与其他字段合并。'), replacementModelId: z.string().min(1).optional().describe('删除会话正在使用的模型时，指定替代模型配置 ID，或本提议中的 $new:别名。') })
 export const sessionSettingActions = ['session.rename', 'session.members', 'session.speaker', 'module.include', 'module.state', 'module.select-resources', 'variable.save', 'custom-macros.save', 'entry.save', 'entry.move', 'entry.state', 'entry.reset', 'custom.create', 'custom.save', 'custom.delete', 'memory.read-only', 'tool.state', 'tool.group'] as const
-const localPageArgs = z.strictObject({ page: z.enum(['models', 'search-credentials', 'image-presets', 'speech-service', 'local-data']) })
+const localPageArgs = z.strictObject({ page: z.enum(['models', 'search-credentials', 'image-presets', 'speech-service', 'local-data']).describe('models 模型连接、API Key 或登录。search-credentials 网络工具与 Tavily/Exa 凭据。image-presets 绘图预设与绘图服务凭据。speech-service 语音服务、音色和参考录音。local-data 数据占用与缓存清理。') })
 const actionArgs = z.strictObject({ target: address.target.unwrap(), memberId, action: z.enum(sessionSettingActions), fieldsJson: z.string().describe('此设置操作的参数对象，不含 type、sessionId、version 或 memberId。') })
 type Action = typeof sessionSettingActions[number]
 export type SettingsRead = z.infer<typeof readArgs>
@@ -31,16 +32,19 @@ function readsStructure({ scope, path: [first], mode }: SettingsRead) {
   if (scope === 'catalog') return !first || first === 'modules'
   return mode === 'schema' || (scope === 'session' && first === 'actions')
 }
-function selectedImage(edits: SettingsEdit[]) {
+function selectedImage({ scope, edits }: { scope: SettingsScope; edits: SettingsEdit[] }) {
   const misplacedUrl = edits.findIndex(e => e.op !== 'image' && e.url !== undefined)
   if (misplacedUrl !== -1) throw new ToolError(`edits.${misplacedUrl}.url：图片地址只能用于 image 操作。`)
   const selection = edits.filter(e => e.op === 'image')
   if (!selection.length) return undefined
   if (selection.length > 1) throw new ToolError('一次提议只为一个字段选图。')
-  const key = selection[0].path.at(-1), url = selection[0].url
-  if (key === 'imageLibrary') return { shape: 'portrait', label: '实体素材', ...(url && { url }) } as const
-  if (key !== 'background' && key !== 'portrait' && key !== 'avatar') throw new ToolError('请指定头像、立绘或背景字段。')
-  return { shape: key, label: { background: '背景', portrait: '立绘', avatar: '头像' }[key], ...(url && { url }) } as const
+  const { path, url } = selection[0], [first, field] = path
+  if (scope === 'entity' && path.length === 1 && first === 'imageLibrary') return { shape: 'portrait', label: '实体素材', ...(url && { url }) } as const
+  if (path.length === 2 && first === 'appearance' && (field === 'background' || field === 'portrait' || field === 'avatar') &&
+      (scope === 'entity' || (scope === 'global' && field === 'background'))) {
+    return { shape: field, label: { background: '背景', portrait: '立绘', avatar: '头像' }[field], ...(url && { url }) } as const
+  }
+  throw new ToolError(`edits.${edits.indexOf(selection[0])}.path：此设置路径不接受图片。请使用全局背景、实体头像/立绘/背景或实体素材库。`)
 }
 export function settingsTools(access: SettingsAccess): ToolContribution[] {
   function targets(scope: SettingsScope | 'catalog', args: { target?: string }) {
@@ -59,16 +63,17 @@ export function settingsTools(access: SettingsAccess): ToolContribution[] {
     } }
   }
   return [{ toolId: 'read-settings', scope: async raw => {
-    const a = readArgs.parse(raw), member = access.readMember(a)
+    const a = parseToolArguments(readArgs, raw), member = access.readMember(a)
     return `向当前模型提供${scopeNames[a.scope]}设置${member ? ` · 成员「${member}」（${a.memberId}）` : ''}：${a.mode} ${JSON.stringify(a.path)}`
   }, resolveTargets: raw => {
-    const a = readArgs.parse(raw)
+    const a = parseToolArguments(readArgs, raw)
+    if (a.mode === 'value' && !a.path.length) throw new ToolError('path：请提供要读取的非空配置路径，不读取整份配置。')
     if (readsStructure(a) && a.scope !== 'global' && a.scope !== 'catalog') return undefined
     return targets(a.scope, a)
   }, tool: {
-    name: 'inspect_app_settings', label: '查看指定的配置字段', description: '按需查询配置。list 列字段或数组成员 ID，value 仅读取指定路径，schema 列可编辑字段或解释一个顶层字段。固定字段结构和 session / actions 不需要指定具体对象。catalog 下有 entity、session、scene、preset 和 modules（模块定义、默认配置及表单）。session 可查 context、tools、toolGroups、roster 和 actions。以 value 模式查 roster 获取成员名称和 ID。多人会话查询 context、tools 或 toolGroups 必须提供 memberId。tools 返回 tool.state 所需的 key，toolGroups 返回 tool.group 所需的 groupId（结果中的 id）。交互面板的可写结构查 global / statusPanels 的 schema，现有实体的面板和共享样式路径用 inspect_status_panel 读取。catalog / modules 可查 status-panel 的默认配置。先查目录与结构，不猜字段或 ID，不读取消息和凭据。', parameters: z.toJSONSchema(readArgs),
+    name: 'inspect_app_settings', label: '查看指定的配置字段', description: '按需查询配置。list 列字段或数组成员 ID，value 仅读取指定路径，schema 列可编辑字段或解释一个顶层字段。固定字段结构和 session / actions 不需要指定具体对象。catalog 下有 entity、session、scene、preset 和 modules（模块定义、默认配置及表单）。catalog / session 的 kind 区分 direct（单聊）和 group（多人会话）。session 可查 context、tools、toolGroups、roster 和 actions。以 value 模式查 roster 获取成员名称和 ID。多人会话查询 context、tools 或 toolGroups 必须提供 memberId。tools 返回 tool.state 所需的 key，toolGroups 返回 tool.group 所需的 groupId（结果中的 id）。交互面板的可写结构查 global / statusPanels 的 schema，现有实体的面板和共享样式路径用 inspect_status_panel 读取。catalog / modules 可查 status-panel 的默认配置。先查目录与结构，不猜字段或 ID，不读取消息和凭据。', parameters: z.toJSONSchema(readArgs),
     approvalPolicy: (raw, target) => {
-      const a = readArgs.parse(raw)
+      const a = parseToolArguments(readArgs, raw)
       if (readsStructure(a)) return 'automatic'
       const group = target ? `${target.label}（${target.id.slice(-8)}）` : a.scope === 'global' && a.path.length ? `全局设置中的「${a.path[0]}」` : undefined
       if (group) return { sessionGrant: {
@@ -77,21 +82,21 @@ export function settingsTools(access: SettingsAccess): ToolContribution[] {
       } }
     },
     execute: async (_call, raw) => {
-      const value = await access.read(readArgs.parse(raw))
+      const value = await access.read(parseToolArguments(readArgs, raw))
       return { content: [{ type: 'text', text: JSON.stringify(value) ?? 'null' }], details: undefined }
     },
-  } }, { toolId: 'edit-settings', scope: async raw => { const a = writeArgs.parse(raw), url = a.edits.find(e => e.op === 'image')?.url; return `${scopeNames[a.scope]}设置，仅应用预览中的修改${url ? `；从 ${publicUrl(url).origin} 下载图片到本机` : ''}` },
-    resolveTargets: raw => { const a = writeArgs.parse(raw); return targets(a.scope, a) }, tool: {
-      name: 'update_app_settings', label: '修改应用设置', description: '修改指定对象的配置字段：全局应用及模块设置、实体和预设的模块装配与配置、会话设置、场景成员与背景。先用 inspect_app_settings 查 schema 和相关字段。要创建或调整实体的面板装配，用 assemble_status_panel。仅改现有面板外观时，用 inspect_status_panel 返回的 htmlPath 或 cssPath，只 set 这款样式的 html 或 css。一次提议可原子修改多个字段，append 添加成员，remove 删除或恢复缺省，image 可使用本轮附图、本机选图，或通过该编辑项的 url 下载公开图片。有附图时不要传 url。加入实体 imageLibrary 时 valueJson 填素材名称。不要提供密钥或执行命令。', parameters: z.toJSONSchema(writeArgs),
-      imageInput: raw => selectedImage(writeArgs.parse(raw).edits),
-      prepareChange: async (raw, _signal, imageId) => { const a = writeArgs.parse(raw), image = selectedImage(a.edits); return proposal(a.scope, a.target, access.propose(a, imageId), image && imageId ? { ...image, id: imageId } : undefined) },
-    } }, { toolId: 'session-option', scope: async raw => `会话设置：${actionArgs.parse(raw).action}`,
-    resolveTargets: raw => targets('session', actionArgs.parse(raw)), tool: {
+  } }, { toolId: 'edit-settings', scope: async raw => { const a = parseToolArguments(writeArgs, raw), url = a.edits.find(e => e.op === 'image')?.url; return `${scopeNames[a.scope]}设置，仅应用预览中的修改${url ? `；从 ${publicUrl(url).origin} 下载图片到本机` : ''}` },
+    resolveTargets: raw => { const a = parseToolArguments(writeArgs, raw); return targets(a.scope, a) }, tool: {
+      name: 'update_app_settings', label: '修改应用设置', description: '修改指定对象的配置字段：全局应用及模块设置、实体和预设的模块装配与配置、会话设置、场景成员与背景。先用 inspect_app_settings 查 schema 和相关字段。要创建或调整实体的面板装配，用 assemble_status_panel。仅改现有面板外观时，用 inspect_status_panel 返回的 htmlPath 或 cssPath，只 set 这款样式的 html 或 css。兼容的字段可在同一份提议中一起保存，置顶单独提议。append 添加成员，remove 仅用于允许删除的字段，image 每份提议最多一次，可使用本轮附图、本机选图，或通过该编辑项的 url 下载公开图片。有附图时不要传 url。加入实体 imageLibrary 时 valueJson 填素材名称。不要提供密钥或执行命令。', parameters: z.toJSONSchema(writeArgs),
+      imageInput: raw => selectedImage(parseToolArguments(writeArgs, raw)),
+      prepareChange: async (raw, _signal, imageId) => { const a = parseToolArguments(writeArgs, raw), image = selectedImage(a); return proposal(a.scope, a.target, access.propose(a, imageId), image && imageId ? { ...image, id: imageId } : undefined) },
+    } }, { toolId: 'session-option', scope: async raw => `会话设置：${parseToolArguments(actionArgs, raw).action}`,
+    resolveTargets: raw => targets('session', parseToolArguments(actionArgs, raw)), tool: {
       name: 'adjust_session_option', label: '调整会话与上下文', description: '调整本场成员、会话名、下一位发言者、上下文条目、模块纳入、工具开关或历史工具组。多人会话除 session.* 操作外必须提供 memberId，先查 session / roster。单聊和 session.* 操作省略 memberId。查 session / actions / 操作名获取 fieldsJson 格式。启用工具不授予执行权限。', parameters: z.toJSONSchema(actionArgs),
-      prepareChange: async raw => { const a = actionArgs.parse(raw); return proposal('session', a.target, access.sessionAction(a.target, a.action, a.fieldsJson, a.memberId)) },
-    } }, { toolId: 'local-settings-page', scope: async raw => `提供本机设置入口：${localPageArgs.parse(raw).page}`, tool: {
+      prepareChange: async raw => { const a = parseToolArguments(actionArgs, raw); return proposal('session', a.target, access.sessionAction(a.target, a.action, a.fieldsJson, a.memberId)) },
+    } }, { toolId: 'local-settings-page', scope: async raw => `提供本机设置入口：${parseToolArguments(localPageArgs, raw).page}`, tool: {
       name: 'show_local_settings', label: '提供本机设置入口', description: '用户需要填写 API Key、登录账号、导入参考录音或清理缓存时提供本机设置入口。不要让用户把密钥贴进聊天；此工具不读取或修改凭据，不执行清理。', parameters: z.toJSONSchema(localPageArgs),
       approvalPolicy: () => 'automatic',
-      execute: async (_call, raw) => ({ content: [{ type: 'text', text: '已提供本机设置入口。尚未填写凭据、登录或执行操作。' }], details: { localPage: localPageArgs.parse(raw).page } }),
+      execute: async (_call, raw) => ({ content: [{ type: 'text', text: '已提供本机设置入口。尚未填写凭据、登录或执行操作。' }], details: { localPage: parseToolArguments(localPageArgs, raw).page } }),
     } }]
 }

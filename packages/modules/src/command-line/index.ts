@@ -1,8 +1,8 @@
 import { z } from 'zod'
 import { ToolError, type ModuleDefinition } from '@chatsupi/core/modules'
-import { runCommand, shell, shellName } from './process'
+import { runCommand, shell, shellName, shellSyntax } from './process'
 
-const args = z.strictObject({ command: z.string().min(1).describe(`Complete command in ${shellName} syntax. Each call starts a fresh non-interactive shell.`) })
+const args = z.strictObject({ command: z.string().min(1).describe(`Complete command. ${shellSyntax} Each call starts a fresh non-interactive shell.`) })
 const config = z.strictObject({})
 export const commandLine: ModuleDefinition<z.infer<typeof config>> = {
   moduleId: 'command-line', name: '命令行', version: '1.0.0', configVersion: 1, repeatable: false,

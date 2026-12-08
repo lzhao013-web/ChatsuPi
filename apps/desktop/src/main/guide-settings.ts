@@ -26,12 +26,16 @@ function checked<T extends ChatCommand['type']>(input: { type: T } & Record<stri
 const schemaOf = (s: z.ZodType) => z.toJSONSchema(s, { io: 'input', unrepresentable: 'any' })
 
 export function guideSettings(store: ChatStore, registry: ModuleRegistry, session: (id: string, memberId?: string) => Session, load: (id: string, memberId?: string) => Promise<ChatState>, save: (c: ChatCommand) => Promise<unknown> | unknown): SettingsAccess {
+  const sceneNames = () => new Map(store.scenes.groups().map(s => [s.id, s.name || s.memberIds.map(id => store.configs.readEntity(id).name).join('、')]))
+  function sessionCatalogue() {
+    const scenes = sceneNames()
+    return store.sessions().map(s => ({ id: s.id, name: s.title, kind: s.kind, hint: scenes.get(s.sceneId) ?? store.configs.readEntity(s.entityId).name }))
+  }
   function catalogue(scope: Exclude<SettingsScope,'global'>) {
     if (scope === 'entity') return store.entityCatalog().entities.map(({ id, name }) => ({ id, name }))
     if (scope === 'preset') return store.configs.presets().presets.map(({ id, name }) => ({ id, name }))
-    const scenes = new Map(store.scenes.groups().map(s => [s.id, s.name || s.memberIds.map(id => store.configs.readEntity(id).name).join('、')]))
-    if (scope === 'scene') return Array.from(scenes, ([id, name]) => ({ id, name }))
-    return store.sessions().map(s => ({ id: s.id, name: s.title, hint: scenes.get(s.sceneId) ?? store.configs.readEntity(s.entityId).name }))
+    if (scope === 'scene') return Array.from(sceneNames(), ([id, name]) => ({ id, name }))
+    return sessionCatalogue()
   }
   function snapshot(scope: SettingsScope, id: string): { version: number; label: string; fields: Record<string,unknown> } {
     if (scope === 'global') { const global = store.configs.global(); return { version: global.revision, label: '全局设置', fields: without<unknown>(global, 'revision', 'schemaVersion') } }
@@ -74,12 +78,12 @@ export function guideSettings(store: ChatStore, registry: ModuleRegistry, sessio
     async read({ scope, target, path, mode, memberId }) {
       const [first, ...rest] = path
       let root: unknown
-      if (mode === 'value' && !path.length) throw new ToolError('请指定需要读取的配置字段，不读取整份配置。')
       if (scope === 'catalog') {
         const kinds = ['entity', 'session', 'scene', 'preset', 'modules'] as const
         if (!first) return kinds
         const kind = kinds.find(k => k === first)
         if (!kind) throw new ToolError('配置目录不存在。')
+        if (mode === 'list' && kind === 'session' && rest.length === 0) return sessionCatalogue().map(({ id, name, kind }, index) => ({ index, id, name, kind }))
         root = fieldAt(kind === 'modules' ? registry.list() : catalogue(kind), rest)
       } else if (scope === 'session' && first === 'actions') {
         if (!rest.length) return sessionSettingActions
@@ -111,7 +115,6 @@ export function guideSettings(store: ChatStore, registry: ModuleRegistry, sessio
       const libraryImage = edits.find(e => e.op === 'image' && e.path.length === 1 && e.path[0] === 'imageLibrary' && scope === 'entity')
       const operations = edits.map(e => e === libraryImage ? { op: 'append' as const, path: e.path, valueJson: JSON.stringify({ id: imageId, name: jsonValue(e.valueJson) }) } : e)
       for (const { path, op } of operations) {
-        if (op === 'image' && !(path.length === 2 && path[0] === 'appearance' && (scope === 'global' ? path[1] === 'background' : scope === 'entity' && ['avatar','portrait','background'].includes(path[1])))) throw new ToolError('此字段不接受配置用图。')
         if (path[0] === 'appearance' && path.length > 1 && !fields.appearance && op !== 'remove') fields.appearance = scope === 'entity' ? { avatar: null, cover: null } : { background: null }
         if (op === 'remove' && path.length === 1 && (path[0] === 'appearance' || scope === 'entity' && ['imageLibrary','replyDisplayMode','pinned'].includes(path[0]))) throw new ToolError('请设置明确的空素材列表、默认展示、取消置顶，或单独清空外观中的图片字段。')
       }

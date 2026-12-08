@@ -35,7 +35,7 @@ export const fileTools: ModuleDefinition<z.infer<typeof configSchema>> = {
       execute: async (_id, input, signal) => output(await listDirectory(access, listArgs.parse(input), signal)),
     } })
     if (config.search) tools.push({ toolId: 'search', scope, tool: {
-      name: 'search_files', label: '搜索目录内文本', description: 'Search literal text in a file or directory, optionally scoped by glob. Returns matching lines, columns and excerpts. Copy nextOffset to continue; read_file retrieves full source.',
+      name: 'search_files', label: '搜索目录内文本', description: 'Search literal text in a file or directory, optionally scoped by glob. Returns matching lines, columns and excerpts. Excludes links and protected names. No matches only describes the searched files. Copy nextOffset to continue; read_file retrieves full source.',
       parameters: z.toJSONSchema(searchArgs, { io: 'input' }),
       execute: async (_id, input, signal) => output(await searchFiles(access, searchArgs.parse(input), signal)),
     } })

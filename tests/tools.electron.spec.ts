@@ -169,8 +169,8 @@ test('内置向导：升级默认工作指令与面板指南，不改写自定�
       '用户要换头像、立绘或背景时，自己找到公开图片地址后用 imageUrl 交给应用下载，不要让用户先手动选图；确实没有可用地址时才让用户在对话里选。') } }
   const custom = { ...working, instanceId: randomUUID(), config: { ...working.config, text: `${legacy}先列出摘要。` } }
   const reference = guide.instances.find(i => i.name === '向导使用说明')!
-  const oldReference = { ...reference, config: { ...reference.config, text: String(reference.config.text)
-    .replace(/\r?\n\r?\n要调整多人会话中某位成员的模块[^\r\n]+/u, '') } }
+  const oldReference = { ...reference, config: { ...reference.config, text: await readFile('tests/fixtures/guide-before-tool-contracts.md', 'utf8') } }
+  expect(oldReference.config.text.replaceAll('\r\n', '\n')).not.toBe(String(reference.config.text).replaceAll('\r\n', '\n'))
   await command({ type: 'entity.save', ...guide, instances: [...guide.instances.map(i => i === original ? working : i === reference ? oldReference : i), recent, custom], confirmedRemovedIds: [], confirmedSessionIds: [] })
   const other = await command({ type: 'entity.create', name: guide.name, presetId: null }); if (other.kind !== 'entity') throw new Error('未建同名实体')
   const otherEntity = (await load()).entities.find(e => e.id === other.id)!
@@ -275,6 +275,54 @@ test('配置向导：创建只读助手、拒绝与执行、作用范围和结�
   expect((await load(sibling.id)).memoryBooks).toEqual([])
 })
 
+test('配置向导：预设或目标已有文件工具时，不为重复装配请求审批', async () => {
+  const { id, entity } = await setup()
+  const guide = await command({ type: 'guide.open' }); if (guide.kind !== 'session') throw new Error('未打开向导')
+  const current = (await load(id)).currentEntity!
+  const preset = await command({ type: 'preset.from-entity', entityId: entity.id, entityRevision: current.revision, name: '含文件工具的预设', description: '' })
+  if (preset.kind !== 'preset') throw new Error('未创建预设')
+  const cases = [
+    { name: 'create_chat_entity', args: { name: '重复装配', preset: preset.id, instructions: '', capabilities: ['read_files'] } },
+    ...[{ kind: 'entity', target: entity.id }, { kind: 'session', target: id }].map(target => ({
+      name: 'attach_entity_capability', args: { ...target, name: '另一个文件工具', capability: 'read_files' },
+    })),
+  ]
+  for (const { name, args } of cases) {
+    const run = await proposeSetting(guide.id, args, name)
+    const call = (await finish(guide.id, run)).toolCalls.at(-1)!
+    expect(call).toMatchObject({ name, status: 'failed', result: expect.stringContaining('模块「文件工具」不允许重复装配') })
+    expect(call.changePreview).toBeUndefined()
+  }
+  const after = await load(id)
+  expect(after.currentEntity).toEqual(current)
+  expect(after.entities.some(e => e.name === '重复装配')).toBe(false)
+})
+
+test('配置向导：会话目录区分类型，单聊快捷工具不把同名多人会话指向单聊', async () => {
+  const { id, entity } = await setup()
+  const guide = await command({ type: 'guide.open' }); if (guide.kind !== 'session') throw new Error('未打开向导')
+  const title = (await load(id)).session!.title
+  const partner = await command({ type: 'entity.create', name: '另一位成员', presetId: null }); if (partner.kind !== 'entity') throw new Error('未建成员')
+  const group = await command({ type: 'session.create', entityId: entity.id, title }); if (group.kind !== 'session') throw new Error('未建会话')
+  await edit(group.id, { type: 'session.members', memberIds: [entity.id, partner.id], situation: '' })
+  for (const mode of ['list', 'value']) {
+    await proposeSetting(guide.id, { scope: 'catalog', path: ['session'], mode }, 'inspect_app_settings')
+    const { content } = JSON.parse((await decideSetting(guide.id, true)).toolCalls.at(-1)!.result)
+    expect(JSON.parse(content[0].text)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id, name: title, kind: 'direct' }),
+      expect.objectContaining({ id: group.id, name: title, kind: 'group' }),
+    ]))
+  }
+  for (const [target, message] of [[title, '同名目标包含单聊和多人会话'], [group.id, '仅接受单聊']]) {
+    const run = await proposeSetting(guide.id, { target, name: '回答要求', text: '简明回答。' }, 'add_session_instruction')
+    expect((await finish(guide.id, run)).toolCalls.at(-1)).toMatchObject({ status: 'failed', result: expect.stringContaining(message) })
+  }
+  await proposeSetting(guide.id, { target: id, name: '回答要求', text: '简明回答。' }, 'add_session_instruction')
+  await decideSetting(guide.id, true)
+  expect((await load(id)).session!.context.entries).toContainEqual(expect.objectContaining({ name: '回答要求' }))
+  expect((await load(group.id)).session!.context.entries).not.toContainEqual(expect.objectContaining({ name: '回答要求' }))
+})
+
 for (const kind of ['entity', 'session'] as const) test(`配置向导：用创建结果的 ${kind} ID 给第五个同名实体装面板`, async () => {
   const name = '同名审稿助手'
   await configureModel(page, { provider: { kind: 'openai-compatible', baseUrl: endpoint, modelId: 'test-model', authMode: 'none' }, maxTokens: 256, temperature: null })
@@ -293,6 +341,8 @@ for (const kind of ['entity', 'session'] as const) test(`配置向导：用创�
   const parameters = tool?.parameters as { properties: { design: { description: string } } }
   const guidance = parameters.properties.design.description
   expect(guidance).toContain('不继承 model')
+  expect(guidance).toContain('省略 actions、contextRules、modelActions、replyChoices 或 css 会沿用当前值')
+  expect(guidance).toContain('两种标记都必须提供非空 label')
   const design: unknown = JSON.parse(guidance.split('完整示例：')[1])
   toolNames = ['assemble_status_panel']
   toolArgs = () => {
@@ -606,6 +656,24 @@ test('配置图片同时带附图和 URL 时拒绝，两种工具均不发起下
   expect((await finish(guide.id, bad)).toolCalls.at(-1)).toMatchObject({ status: 'failed', result: expect.stringContaining('edits.0.url') })
 })
 
+test('通用设置：非法图片路径、空白目标与整份配置读取在审批前给出修正位置', async () => {
+  const { entity } = await setup()
+  const guide = await command({ type: 'guide.open' }); if (guide.kind !== 'session') throw new Error('未打开向导')
+  const before = (await load()).global.appearance
+  const badImage = { scope: 'global', edits: [{ op: 'image', path: ['appearance', 'avatar'], url: 'https://example.test/image.png' }] }
+  const run = await proposeSetting(guide.id, badImage)
+  const failed = (await finish(guide.id, run)).toolCalls.at(-1)!
+  expect(failed).toMatchObject({ status: 'failed', result: expect.stringContaining('edits.0.path') })
+  expect(failed.imageRequest).toBeUndefined(); expect(failed.changePreview).toBeUndefined()
+  expect((await load()).global.appearance).toEqual(before)
+
+  const whitespace = await proposeSetting(guide.id, { target: '   ', name: '不会保存' }, 'update_entity_profile')
+  expect((await finish(guide.id, whitespace)).toolCalls.at(-1)).toMatchObject({ status: 'failed', result: expect.stringContaining('target：') })
+  expect((await load()).entities.find(e => e.id === entity.id)!.name).toBe(entity.name)
+  const root = await proposeSetting(guide.id, { scope: 'catalog', path: [], mode: 'value' }, 'inspect_app_settings')
+  expect((await finish(guide.id, root)).toolCalls.at(-1)).toMatchObject({ result: expect.stringContaining('非空配置路径') })
+})
+
 test('通用设置：全局多字段一次批准才生效，主题即时更新，拒绝与过期不写入', async () => {
   await setup(); await page.reload(); await page.getByRole('button', { name: '打开 ChatsuPi 向导' }).click()
   const initial = await load(), id = initial.sessions.find(s => s.entityId === initial.guideEntityId)!.id
@@ -822,10 +890,12 @@ test('向导可在同一份可试用提案中装配面板，随后兼容扩展�
   const guideId = initial.sessions.find(session => session.entityId === initial.guideEntityId)!.id
   const firstDesign = {
     fields: [{ id: 'checks', label: '检查项', kind: 'list', initial: ['电源'], model: false }],
-    html: '<panel-field ref="checks"></panel-field>', modelActions: ['chat.send'],
+    html: '<panel-field ref="checks"></panel-field><panel-content slot="owner" type="text" label="名称"></panel-content>',
+    css: '[data-slot="owner"] { opacity: 0.9; }', modelActions: ['chat.send'],
     actions: [{ id: 'schedule', label: '加入线缆检查', event: '把线缆纳入复核。', changes: [{ field: 'checks', append: '线缆' }] }],
   }
-  const first = { kind: 'session', target: id, name: '设备交接单', design: firstDesign }
+  const first = { kind: 'session', target: id, name: '设备交接单', design: firstDesign,
+    initialValues: { checks: ['电源'] }, contentBindings: { owner: { source: 'entity', key: 'name' } } }
   const propose = (args: object) => proposeSetting(guideId, args, 'assemble_status_panel')
   const trial = () => page.getByRole('region', { name: '试用待装配面板', exact: true })
   const clickAction = (title: string) => trial().frameLocator('iframe').getByRole('button', { name: title, exact: true }).click()
@@ -866,9 +936,10 @@ test('向导可在同一份可试用提案中装配面板，随后兼容扩展�
   await proposeSetting(guideId, { kind: 'session', target: id }, 'inspect_status_panel')
   const read = await decideSetting(guideId, true)
   const result = JSON.parse(read.toolCalls.at(-1)!.result) as { content: { text: string }[] }
-  const { basedOn, design } = JSON.parse(result.content[0].text)
+  const { basedOn, design, instanceId } = JSON.parse(result.content[0].text)
+  expect(instanceId).toBe(original.instanceId)
   expect(design.modelActions).toEqual(['chat.send'])
-  const second = { ...first, basedOn, design: {
+  const second = { ...first, basedOn, initialValues: {}, contentBindings: {}, design: {
     fields: [...firstDesign.fields, { id: 'handoff', label: '交接阶段', kind: 'choice', choices: ['待复核', '已复核'], initial: '待复核', model: false }],
     html: `${firstDesign.html}<panel-field ref="handoff" view="badge"></panel-field>`,
     actions: [...firstDesign.actions, { id: 'confirm', label: '确认复核', event: '实际复核完成。', changes: [{ field: 'handoff', value: '已复核' }] }],
@@ -882,7 +953,19 @@ test('向导可在同一份可试用提案中装配面板，随后兼容扩展�
   expect(after.statusPanel).toMatchObject({ instanceId: original.instanceId, groupId: original.groupId,
     values: { checks: ['电源', '线缆', '铭牌'], handoff: '待复核' }, design: { modelActions: ['chat.send'] } })
   expect(after.global.statusPanels).toHaveLength(1)
+  expect(after.statusPanel?.design.css).toBe(firstDesign.css)
+  expect(after.currentEntity!.instances.find(i => i.instanceId === instanceId)?.config).toMatchObject({ initialValues: first.initialValues, contentBindings: first.contentBindings })
   await expect(page.getByRole('button', { name: '应用本次修改', exact: true })).toHaveCount(0)
+
+  const clear = { ...second, basedOn: { globalRevision: after.global.revision, entityRevision: after.currentEntity!.revision }, design: { ...second.design, actions: [], modelActions: [], css: '' } }
+  await propose(clear); await decideSetting(guideId, true)
+  expect((await load(id)).statusPanel?.design).toMatchObject({ actions: [], modelActions: [], css: '' })
+  const remove = (field: string, key: string) => ({ op: 'remove', path: ['instances', instanceId, 'config', field, key] })
+  await proposeSetting(guideId, { scope: 'entity', target: after.currentEntity!.id, edits: [remove('contentBindings', 'owner'), remove('initialValues', 'checks')] })
+  await decideSetting(guideId, true)
+  const unbound = await load(id)
+  expect(unbound.currentEntity!.instances.find(i => i.instanceId === instanceId)?.config).toMatchObject({ initialValues: {}, contentBindings: {} })
+  expect(unbound.statusPanel?.values.checks).toEqual(['电源', '线缆', '铭牌'])
 
   async function waitingAfterDecision(guideId: string) {
     await expect.poll(async () => (await load(guideId)).active.some(({ sessionId }) => sessionId === guideId)).toBe(false)
@@ -1089,8 +1172,38 @@ test('记忆本：拒绝歧义目标，唯一目标自动路由，不允许覆�
   responsePlan = ['tool', 'answer']; const blocked = await edit(b, { type: 'send', text: '更新' }); if (blocked.kind !== 'run') throw new Error('未启动运行')
   const call = await waiting(b); expect(call.tool?.instanceId).toBe(local.instanceId)
   await command({ type: 'tool.approve', sessionId: b, runId: blocked.id, callId: call.callId, allow: true, remember: false }); const done = await finish(b, blocked.id)
-  expect(done.toolCalls[0]).toMatchObject({ status: 'failed' }); expect(done.memoryBooks.find((book) => book.scope === 'session')!.entries).toEqual([{ ...seed, enabled: false }])
+  expect(done.toolCalls[0]).toMatchObject({ status: 'failed', result: expect.stringContaining('已停用条目，不能覆盖') }); expect(done.memoryBooks.find((book) => book.scope === 'session')!.entries).toEqual([{ ...seed, enabled: false }])
   expect(done.runs[0].requests[0].sources?.some((source) => source.origin.includes('当前实体跨会话共享') && source.locations.length)).toBe(true)
+})
+
+test('记忆本：空本同轮写入后可指定 book 读取，省略 book 仍选择原先唯一的可读本', async () => {
+  const { a, local, shared, seed } = await memoryPair()
+  const old = (await load(a)).memoryBooks.find(book => book.instanceId === local)!
+  await edit(a, { type: 'memory.delete', instanceId: local, revision: old.revision, key: seed.key })
+  const content = '写入开始时为空的会话本'
+  toolNames = ['memory']; toolArgs = () => ({ operation: 'upsert', book: local, key: seed.key, content })
+  responsePlan = ['tool', 'tool', 'tool', 'answer']
+  const first = await edit(a, { type: 'send', text: '更新会话笔记并分别读取两本' }); if (first.kind !== 'run') throw new Error('未启动运行')
+  const approve = async (instanceId: string, operation: string) => {
+    const call = await waiting(a)
+    expect(call.tool).toMatchObject({ instanceId, toolId: operation })
+    await command({ type: 'tool.approve', sessionId: a, runId: first.id, callId: call.callId, allow: true, remember: false })
+  }
+  // 先等本次 upsert 确实由模型发出，再配置下一次模型调用。
+  await waiting(a)
+  const description = requests[0].tools?.find(t => t.function.name === 'memory')?.function.description
+  expect(description).toContain(`book: ${local}｜范围：仅当前会话｜可执行：read, upsert, delete｜read 须指定 book`)
+  expect(description).toContain('新条目按需注入，建议填写 summary')
+  toolArgs = () => ({ operation: 'read', book: local, key: seed.key }); await approve(local, 'upsert')
+  await waiting(a)
+  toolArgs = () => ({ operation: 'read', key: seed.key }); await approve(local, 'read')
+  await approve(shared, 'read')
+  const done = await finish(a, first.id)
+  expect(done.toolCalls.slice(-2)).toMatchObject([
+    { status: 'succeeded', result: expect.stringContaining(content) },
+    { status: 'succeeded', result: expect.stringContaining(seed.content) },
+  ])
+  expect(done.memoryBooks.find(book => book.instanceId === local)?.entries).toMatchObject([{ content, mode: 'pinned' }])
 })
 
 test('记忆本：侧栏直接编辑、明文来源、重启和移除重装', async () => {

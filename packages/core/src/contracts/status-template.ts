@@ -11,6 +11,7 @@ export const statusConditionSchema = z.union([
 export type StatusCondition = z.infer<typeof statusConditionSchema>
 
 const htmlTags = new Set('article aside b bdi blockquote br caption code dd details div dl dt em figcaption figure footer h1 h2 h3 h4 h5 h6 header hr i kbd li main mark ol p pre q rp rt ruby s samp section small span strong sub summary sup table tbody td th thead tfoot time tr u ul wbr'.split(' '))
+export const statusTemplateTagList = [...htmlTags].join('、')
 const htmlAttributes = new Set(['class', 'id', 'dir', 'lang', 'title', 'role'])
 const tagAttributes = new Map([
   ['details', ['name', 'open']], ['ol', ['start', 'reversed']], ['li', ['value']], ['time', ['datetime']],

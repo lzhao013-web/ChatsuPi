@@ -105,7 +105,7 @@ export interface Session {
   context: SessionContext; messages: ChatMessage[]; scene?: SceneSession
   forkBaseMessageId?: string
 }
-export interface SessionSummary { sceneId: string; memberIds: string[]; contextOwnerIds: string[]; id: string; entityId: string; title: string; version: number; modelProfileId: string }
+export interface SessionSummary { kind: 'direct' | 'group'; sceneId: string; memberIds: string[]; contextOwnerIds: string[]; id: string; entityId: string; title: string; version: number; modelProfileId: string }
 export type InputMessage = { role: 'system' | 'user' | 'assistant'; content: string; native?: never; toolGroupId?: never }
   | { role: Message['role']; content: string; native: Message; toolGroupId: string }
 export interface ContextItem {

@@ -32,8 +32,20 @@ describe('公共 HTTP 连接边界', () => {
   })
   it('公开网站跨源跳转也不越过授权范围', async () => {
     boundary.fetch.mockResolvedValue(new Response(null, { status: 302, headers: { location: 'https://other.example/path' } }))
-    await expect(publicRequest({ url: 'https://example.com', signal: new AbortController().signal, redirects: true })).rejects.toThrow('另行授权')
+    await expect(publicRequest({ url: 'https://example.com', signal: new AbortController().signal, redirects: true })).rejects.toThrow('目标：https://other.example/path。')
     expect(boundary.fetch).toHaveBeenCalledTimes(1)
+  })
+  it('跨源跳转不回显查询参数或片段，也不发出第二次请求', async () => {
+    boundary.fetch.mockResolvedValue(new Response(null, { status: 302, headers: { location: '//other.example/a/b?token=secret#private' } }))
+    await expect(publicRequest({ url: 'https://example.com', signal: new AbortController().signal, redirects: true }))
+      .rejects.toThrow(/^跨站跳转需要另行授权。目标：https:\/\/other\.example\/a\/b。已省略查询参数或片段，请用户提供可公开的最终直链，不要用此地址猜测重试。$/u)
+    expect(boundary.lookup).toHaveBeenCalledTimes(1)
+    expect(boundary.fetch).toHaveBeenCalledTimes(1)
+  })
+  it.each(['example.com', 'https:example.com', 'https://'])('给出完整地址的修正提示，不连接无效网址 %s', async url => {
+    await expect(publicRequest({ url, signal: new AbortController().signal })).rejects.toThrow('请提供完整的 http:// 或 https:// 地址')
+    expect(boundary.lookup).not.toHaveBeenCalled()
+    expect(boundary.fetch).not.toHaveBeenCalled()
   })
   it('DNS 等待中取消后立即结束，解析迟到也不会连接', async () => {
     let complete!: (value: { address: string; family: number }[]) => void

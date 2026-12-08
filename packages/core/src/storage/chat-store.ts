@@ -83,10 +83,10 @@ export class ChatStore {
   }
   deleteEntity(id: string): void { this.transaction(() => { this.db.prepare('DELETE FROM entity_refs WHERE id = ?').run(id); this.db.prepare("DELETE FROM scenes WHERE id=? AND kind='direct'").run(id); this.configs.deleteEntity(id) }) }
   sessions(): SessionSummary[] {
-    const rows = this.db.prepare(`SELECT id, scene_id AS sceneId, entity_id AS entityId, coalesce(members_json,json_array(entity_id)) AS members,
+    const rows = this.db.prepare(`SELECT id, scene_id AS sceneId, entity_id AS entityId, members_json IS NULL AS direct, coalesce(members_json,json_array(entity_id)) AS members,
       CASE WHEN members_json IS NULL THEN json_array(entity_id) ELSE (SELECT json_group_array(c.entity_id) FROM member_contexts c WHERE c.session_id=sessions.id) END AS owners,
-      title, version, json_extract(settings_json, '$.modelProfileId') AS modelProfileId FROM sessions ORDER BY rowid`).all() as (Omit<SessionSummary, 'memberIds' | 'contextOwnerIds'> & { members: string; owners: string })[]
-    return rows.map(({ members, owners, ...row }) => ({ ...row, memberIds: JSON.parse(members), contextOwnerIds: JSON.parse(owners) }))
+      title, version, json_extract(settings_json, '$.modelProfileId') AS modelProfileId FROM sessions ORDER BY rowid`).all() as (Omit<SessionSummary, 'kind' | 'memberIds' | 'contextOwnerIds'> & { direct: number; members: string; owners: string })[]
+    return rows.map(({ direct, members, owners, ...row }) => ({ ...row, kind: direct ? 'direct' : 'group', memberIds: JSON.parse(members), contextOwnerIds: JSON.parse(owners) }))
   }
   guide() {
     return this.db.prepare('SELECT entity_id AS entityId, session_id AS sessionId FROM builtin_guide WHERE slot=1').get() as { entityId: string; sessionId: string | null } | undefined
@@ -104,8 +104,8 @@ export class ChatStore {
     if (id && id !== preferred) this.rememberGuideSession(entityId, id)
     return id
   }
-  findDirectSessions(query: string) {
-    return this.db.prepare('SELECT id, entity_id AS entityId, title FROM sessions WHERE members_json IS NULL AND (id=? OR title=?) ORDER BY rowid').all(query, query) as { id: string; entityId: string; title: string }[]
+  findSessions(query: string) {
+    return this.db.prepare('SELECT id, entity_id AS entityId, title, members_json IS NULL AS direct FROM sessions WHERE id=? OR title=? ORDER BY rowid').all(query, query) as { id: string; entityId: string; title: string; direct: number }[]
   }
   /** 配置工具只需会话标识与模块状态，查询不载入消息、指令正文或工作目录。 */
   configurationSummary(id: string) {

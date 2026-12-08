@@ -147,6 +147,7 @@ async function bootstrap(): Promise<void> {
     proposeStatusPanel: (args, module) => chat.prepareStatusAssembly(args, module),
     resources: (kind, query) => chat.configurationResources(kind, query),
     preset: id => chat.configurationPreset(id),
+    validateModuleAssembly: moduleIds => registry.validateModuleAssembly(moduleIds),
     entity: id => chat.configurationEntity(id),
     saveEntity: async (entity, patch) => {
       const command = chatCommandSchema.parse({ type: 'entity.save', id: entity.id, revision: entity.revision, name: entity.name, instances: entity.instances,

@@ -480,12 +480,19 @@ export class ChatService {
     return session.id
   }
   configurationResources(kind: 'entity' | 'session' | 'preset', query: string) {
-    const resources = kind === 'session'
-      ? this.store.findDirectSessions(query).map(s => ({ id: s.id, name: s.title, label: `${this.store.configs.readEntity(s.entityId).name} / ${s.title}` }))
-      : (kind === 'entity' ? this.store.entityCatalog().entities : this.store.configs.presets().presets).filter(r => r.id === query || r.name === query).map(r => {
-          const modules = 'instances' in r ? r.instances : r.modules
-          return { id: r.id, name: r.name, label: r.name, hint: modules.length ? `${modules.length} 个模块：${modules.slice(0, 3).map(i => i.name).join('、')}` : '无模块' }
-        })
+    if (kind === 'session') {
+      const rows = this.store.findSessions(query), exact = rows.find(row => row.id === query)
+      const matches = exact ? [exact] : rows
+      if (matches.some(row => !row.direct)) {
+        if (matches.some(row => row.direct)) throw new ToolError('同名目标包含单聊和多人会话。请查阅会话目录并明确使用目标 ID。')
+        throw new ToolError('此工具的 session 仅接受单聊。多人会话请用通用设置工具，或为面板等实体配置指定成员的实体 ID。')
+      }
+      return matches.map(s => ({ id: s.id, label: `${this.store.configs.readEntity(s.entityId).name} / ${s.title}` }))
+    }
+    const resources = (kind === 'entity' ? this.store.entityCatalog().entities : this.store.configs.presets().presets).filter(r => r.id === query || r.name === query).map(r => {
+      const modules = 'instances' in r ? r.instances : r.modules
+      return { id: r.id, name: r.name, label: r.name, hint: modules.length ? `${modules.length} 个模块：${modules.slice(0, 3).map(i => i.name).join('、')}` : '无模块' }
+    })
     const exact = resources.find(r => r.id === query)
     return exact ? [exact] : resources.filter(r => r.name === query)
   }
@@ -496,7 +503,7 @@ export class ChatService {
   }
   configurationPreset(presetId: string) {
     const { id, revision, name, modules } = this.presets.get(presetId)
-    return { id, revision, name, modules: modules.map(m => `${m.name}（${m.moduleId}${m.enabled ? '' : '，停用'}）`) }
+    return { id, revision, name, moduleIds: modules.map(m => m.moduleId), modules: modules.map(m => `${m.name}（${m.moduleId}${m.enabled ? '' : '，停用'}）`) }
   }
   /** 与手动创建共用初始消息、模块校验及实体和首个会话的提交边界。 */
   startConfiguredEntity(name: string, modules: ModuleTemplate[], settings: SessionSettings, base?: { id: string; revision: number }) {
@@ -543,7 +550,7 @@ export class ChatService {
     const session = this.store.configurationSummary(id)
     if (!session) throw new ToolError('指定的单聊已删除或变为多人会话，请重新选择调整目标。')
     const entity = this.store.entity(session.entityId)
-    return { id, version: session.version, revision: entity.revision, label: `${entity.name} / ${session.title}`,
+    return { id, entityId: entity.id, version: session.version, revision: entity.revision, label: `${entity.name} / ${session.title}`,
       modules: entity.instances.map(i => ({ name: i.name, included: session.included.includes(i.instanceId), enabled: session.states[i.instanceId] ?? i.enabled })) }
   }
   private statusAssemblyTarget(args: StatusAssemblyTarget, moduleId: string) {
@@ -571,8 +578,8 @@ export class ChatService {
     return binding.design
   }
   readStatusAssembly(args: StatusAssemblyTarget, moduleId: string) {
-    const { global, entity, binding, config, issue, session } = this.statusAssemblyTarget(args, moduleId)
-    return { entity: entity.name, entityId: entity.id, ...(session && { sessionId: session.id }), name: binding?.style.name, basedOn: { globalRevision: global.revision, entityRevision: entity.revision },
+    const { global, entity, prior, binding, config, issue, session } = this.statusAssemblyTarget(args, moduleId)
+    return { entity: entity.name, entityId: entity.id, ...(session && { sessionId: session.id }), ...(prior && { instanceId: prior.instanceId }), name: binding?.style.name, basedOn: { globalRevision: global.revision, entityRevision: entity.revision },
       ...(binding && !issue && {
         htmlPath: ['statusPanels', binding.group.id, 'styles', binding.style.id, 'html'],
         cssPath: ['statusPanels', binding.group.id, 'styles', binding.style.id, 'css'],

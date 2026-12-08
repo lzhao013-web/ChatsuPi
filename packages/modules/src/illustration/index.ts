@@ -4,8 +4,14 @@ import type { ResourcePublication } from '@chatsupi/core/entity-content'
 import { ToolError, type ModuleToolResult, type ModuleDefinition } from '@chatsupi/core/modules'
 import { checkDrawingInputs, drawingLimits, referenceRange, type DrawingLimits, drawingSchema, imageRatio, illustrationConfig, imageSources, imageServices, promptText, selectedPreset, type Drawing, type ImagePreset, type IllustrationConfig } from '@chatsupi/core/illustration'
 
+import { parseToolArguments } from '../tool-arguments'
+
 export type DrawTool = (preset: ImagePreset, request: Drawing, signal: AbortSignal) => Promise<ResourcePublication>
-const args = z.strictObject({ ratio: imageRatio.optional(), scene: z.string().min(1), extras: z.array(z.int().nonnegative()).optional(), references: z.array(z.uuid()).max(8).optional(), negative: z.string().optional() })
+const scene = z.string().min(1).describe('要绘制的场景描述。常驻提示词由应用加入。使用参考图时，在这里说明各图用途。')
+const extras = z.array(z.int().nonnegative()).optional().describe('要加进提示词的附加词编号，按工具说明里的从 0 开始的编号选择。')
+const ratio = imageRatio.describe('画幅比例。可省略时沿用预设或服务默认值。')
+const negative = z.string().optional().describe('不希望出现在插画中的内容。')
+const args = z.strictObject({ ratio: ratio.optional(), scene, extras, references: z.array(z.uuid()).max(8).optional(), negative })
 export function illustration(draw: DrawTool): ModuleDefinition<IllustrationConfig> {
   return {
     moduleId: 'illustration', name: '对话插画', version: '1.0.0', configVersion: 1, repeatable: false,
@@ -24,13 +30,13 @@ export function illustration(draw: DrawTool): ModuleDefinition<IllustrationConfi
         if (limits.minRefs > 0 && sources.length === 0) issue = `此绘图预设需要参考图（${referenceRange(limits)}）。请先为实体添加头像、立绘或图片素材。`
       } catch (error) { issue = (error as Error).message }
       const negativeSupported = limits?.negative
-      const refs = z.array(z.uuid()).min(limits?.minRefs ?? 0).max(limits?.maxRefs ?? 0)
-      const parameters = z.strictObject({ scene: args.shape.scene, extras: args.shape.extras,
-        ...(limits?.ratio ? { ratio: preset?.service === 'comfy' && !preset.ratio ? imageRatio : imageRatio.optional() } : {}),
-        ...(limits?.maxRefs ? { references: limits.minRefs ? refs : refs.optional() } : {}), ...(negativeSupported ? { negative: args.shape.negative } : {}),
+      const refs = z.array(z.uuid()).min(limits?.minRefs ?? 0).max(limits?.maxRefs ?? 0).describe('按用途顺序填写工具说明列出的参考图素材 ID，不填网址或文件路径。')
+      const parameters = z.strictObject({ scene, extras,
+        ...(limits?.ratio ? { ratio: preset?.service === 'comfy' && !preset.ratio ? ratio : ratio.optional() } : {}),
+        ...(limits?.maxRefs ? { references: limits.minRefs ? refs : refs.optional() } : {}), ...(negativeSupported ? { negative } : {}),
       })
       const prepare = (input: unknown) => {
-        const a = args.parse(input)
+        const a = parseToolArguments(args, input)
         if (!limits || issue) throw new ToolError(issue ?? '绘图预设未就绪')
         try { checkDrawingInputs(limits, a.references?.length ?? 0, a.ratio ?? preset?.ratio, a.negative ?? '') } catch (error) { throw new ToolError((error as Error).message) }
         if (preset?.service === 'comfy' && limits.ratio && !(a.ratio ?? preset.ratio)) throw new ToolError('此工作流需要指定画幅')

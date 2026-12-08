@@ -4,13 +4,13 @@ import { FileAccess, FileAccessError } from './access'
 import { OUTPUT_BYTES } from '../text-window'
 
 export const readArgs = z.object({
-  path: z.string().min(1).max(4096),
+  path: z.string().min(1).max(4096).describe('Text file path, relative to the session workspace or absolute within it.'),
   offset: z.number().int().positive().optional().describe('1-based starting line.'),
   column: z.number().int().positive().optional().describe('1-based UTF-16 column on the starting line. Copy next to continue long lines.'),
   limit: z.number().int().positive().optional().describe('Requested line count; default 2000. Output also has a 50 KiB page budget.'),
 }).strict()
 export const listArgs = z.object({
-  path: z.string().max(4096).default('.'),
+  path: z.string().max(4096).default('.').describe('Directory path, relative to the session workspace or absolute within it. Default: workspace root.'),
   offset: z.number().int().nonnegative().optional().describe('0-based entry offset. Copy nextOffset to continue.'),
   limit: z.number().int().positive().optional().describe('Requested entry count; default 500. Output also has a 50 KiB page budget.'),
 }).strict()

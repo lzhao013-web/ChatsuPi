@@ -59,7 +59,7 @@ it('可从超过 2 MiB 的单行日志按列续读，也可直接读取行尾', 
 })
 
 it('目录按返回的位置续页，越界路径、受保护内容和目录链接不可读取', async () => {
-  const { folder, root, list, read } = await fixture()
+  const { folder, root, list, read, search } = await fixture()
   await writeFile(join(root, 'a.txt'), '普通文件')
   await writeFile(join(root, 'b.txt'), '另一文件')
   await writeFile(join(root, '.env'), '受保护内容')
@@ -77,6 +77,10 @@ it('目录按返回的位置续页，越界路径、受保护内容和目录链�
     await expect(read({ path })).rejects.toThrow('授权范围')
   }
   await expect(read({ path: 'linked/outside.txt' })).rejects.toThrow('链接')
+  expect(await search({ path: root, query: '文件' })).toMatchObject({
+    matches: [{ path: 'a.txt' }, { path: 'b.txt' }], skipped: 0, notice: expect.stringContaining('排除链接和受保护名称'),
+  })
+  expect(await search({ path: root, query: '受保护内容' })).toMatchObject({ matches: [], skipped: 0 })
 })
 
 it('选择受保护目录作为工作目录时也不能读取内容', async () => {

@@ -2,7 +2,7 @@ import { z } from 'zod'
 import type { ImageContent } from '@earendil-works/pi-ai'
 import { contentRefSchema, type ContentKind, type DisplayResource, type ContentRef, type ContentSnapshot, type EntityContentReader } from './entity-content'
 
-import { parseStatusTemplate, statusConditionSchema as conditionSchema, statusContentSlots, statusIdentifier as fieldId, type StatusCondition } from './status-template'
+import { parseStatusTemplate, statusConditionSchema as conditionSchema, statusContentSlots, statusIdentifier as fieldId, statusTemplateTagList, type StatusCondition } from './status-template'
 
 export { parseStatusTemplate, statusContentSlots, resourceKinds, statusContentTag, type StatusCondition, type StatusTemplateNode } from './status-template'
 const label = z.string().trim().min(1).max(80)
@@ -212,8 +212,9 @@ export const statusPanelSchema = z.strictObject({
 export type StatusPanel = z.infer<typeof statusPanelSchema>
 export const statusPanelAuthoringGuide = [
   '把面板当作一个小网页来设计：html 写结构和阅读顺序，css 写排版、主题和响应式。用 section、header、div、标题、列表、表格、details/summary 等 HTML 标签自由嵌套。details 加 open 表示默认展开。只写 HTML 片段，不写 html/head/body、style 属性、脚本、表单、外链或外部资源。装饰图片可用 CSS 的 data: URL。',
+  `除 panel-* 绑定标记外，只允许这些 HTML 标签：${statusTemplateTagList}。`,
   '动态值用 <panel-field ref="字段ID"></panel-field>，可加 view="badge" 或 view="meter"（仅数值），label 覆盖标题，suffix 添加单位，hide-value 隐藏值文字。所有 panel-* 标记必须为空并显式闭合，支持 class。不要把样例值写成静态文本。',
-  '只读内容用 <panel-content slot="portrait" type="image" label="立绘"></panel-content>，在实体中选择来源。接管某类资源用 <panel-resources type="image" label="图片"></panel-resources>，每种类型最多一个。type 可为 text、image、audio、number、boolean、list。纯资料面板可用 fields:[]，但须有内容或资源标记。',
+  '只读内容用 <panel-content slot="portrait" type="image" label="立绘"></panel-content>，在实体中选择来源。接管某类资源用 <panel-resources type="image" label="图片"></panel-resources>，每种类型最多一个。两种标记都必须提供非空 label（最多 80 字符）。slot 须符合 ^[a-z][a-z0-9_]{0,31}$，不得使用保留名称。type 可为 text、image、audio、number、boolean、list。纯资料面板可用 fields:[]，但须有内容或资源标记。',
   '固定按钮用 <panel-actions source="fixed"></panel-actions>，本轮选项用 <panel-actions source="reply"></panel-actions>，各最多一处。可放在任意容器内。省略标记的按钮区显示在模板末尾。用 CSS 设计按钮，不用普通 HTML 按钮伪造动作。固定按钮仍在 actions 里定义 id、label、effect，可附 requirements。',
   `任何元素都可用 data-when 属性按当前字段值条件渲染，例如 data-when='{"field":"energy","op":"lte","value":2}'，CSS 可用 :has() 感知它是否出现。op 为 eq/ne/lt/lte/gt/gte（大小比较只用于数值），列表用 contains/notContains。value 可用常量或 {"field":"另一个字段ID"}。`,
   'CSS 中 [data-layout-root] 是模板根节点，[data-field] 是字段（数值与选项可用 data-value），[data-slot] 是只读内容，[data-resource-type] 是资源区域，[data-kind="actions"] 和 [data-kind="reply-actions"] 是按钮区，[data-action="动作ID"] 是按钮。[aria-disabled="true"] 是不可用按钮。@container status-panel 可按面板宽度调整。默认主题变量有 --status-canvas、--status-ink、--status-muted、--status-line、--status-accent，html[data-theme] 可区分明暗。',
@@ -302,13 +303,14 @@ export const statusDesignRequestSchema = z.discriminatedUnion('mode', [
 ])
 export type StatusDesignRequest = z.infer<typeof statusDesignRequestSchema>
 
-export const statusAssemblyTargetSchema = z.strictObject({ kind: z.enum(['entity', 'session']), target: z.string().trim().min(1).max(120).describe('优先用用户引用或本任务工具结果中的 ID。kind=entity 用 entityId，只配置实体默认面板。kind=session 用 sessionId，同时纳入该单聊。没有 ID 时才用对应对象的准确名称。') })
+export const statusAssemblyTargetSchema = z.strictObject({ kind: z.enum(['entity', 'session']).describe('entity 指实体，session 仅指单聊。多人会话请使用目标成员的实体 ID。'), target: z.string().trim().min(1).max(120).describe('优先用用户引用或本任务工具结果中的 ID。kind=entity 用 entityId，只配置实体默认面板。kind=session 用 sessionId，同时纳入该单聊。没有 ID 时才用对应对象的准确名称。') })
 export const statusAssemblySchema = statusAssemblyTargetSchema.extend({
   name: z.string().trim().min(1).max(120),
-  design: statusPanelSchema.describe(`${statusPanelAuthoringGuide}
+  design: statusPanelSchema.describe(`新建与修改都须提供完整的 fields 和 html。修改时，省略 actions、contextRules、modelActions、replyChoices 或 css 会沿用当前值。传 [] 清空对应的动作或联动数组，传 css:"" 清空样式表。停用本轮选项传 modelActions:[]，同时覆盖旧版 replyChoices 的许可。
+${statusPanelAuthoringGuide}
 完整示例：${JSON.stringify(statusPanelAuthoringExample)}`),
-  contentBindings: contentBindings.describe('按 HTML 中 panel-content 的 slot 绑定本实体公开内容，来源为 entity 或 {$instance: 实例ID} 或 {$image: 素材ID}。未指定的绑定保持原样。'),
-  initialValues: statusPanelBindingSchema.shape.initialValues.describe('实体基准值。按字段 ID 合并，未指定的值保持原样。'),
+  contentBindings: contentBindings.describe('按 HTML 中 panel-content 的 slot 绑定本实体公开内容，来源为 entity 或 {$instance: 实例ID} 或 {$image: 素材ID}。按 slot 合并，省略或传 {} 不删除已有键。要解除绑定，用 inspect_status_panel 返回的 instanceId，通过 update_app_settings 移除 instances / instanceId / config / contentBindings / slot。'),
+  initialValues: statusPanelBindingSchema.shape.initialValues.describe('实体基准值。按字段 ID 合并，省略或传 {} 不删除已有键。要恢复字段定义的默认初值，用 inspect_status_panel 返回的 instanceId，通过 update_app_settings 移除 instances / instanceId / config / initialValues / 字段 ID。'),
   basedOn: z.strictObject({ globalRevision: z.int().positive(), entityRevision: z.int().positive() }).optional()
     .describe('已有面板必须先读取并带回修订号。新面板省略。'),
 })
@@ -317,7 +319,7 @@ export type StatusAssembly = z.infer<typeof statusAssemblySchema>
 
 export const statusPreviewSchema = z.strictObject({
   source: z.discriminatedUnion('kind', [
-    z.strictObject({ kind: z.literal('draft'), design: statusPanelSchema.describe('完整草稿，字段格式与 assemble_status_panel 的 design 一致。') }),
+    z.strictObject({ kind: z.literal('draft'), design: statusPanelSchema.describe('完整草稿，字段格式与 assemble_status_panel 的 design 一致。按提交内容渲染，不合并已保存的 CSS、动作或其他设置。修改已有面板时，请把预期沿用的配置放进草稿。') }),
     statusAssemblyTargetSchema.extend({ target: statusAssemblyTargetSchema.shape.target.describe('用户指定的实体 ID 或单聊 ID。没有 ID 时使用准确名称。') }),
   ]),
   theme: z.enum(['light', 'dark']).optional().describe('预览主题，省略时使用当前应用主题。'),

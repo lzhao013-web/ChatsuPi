@@ -20,6 +20,7 @@ const previousGuides = new Set([
   'b173696f6302d941e3bdda06d3be6d56904ad3c6a281e5a3bed8676f3b8dcab2',
   'f945749c5de779d2a2bd3951b121163271d992c2ae4b6a7bcc466c895456a7fc',
   '8f581fb961a16864ec4c6de85ce1791c20abb79b7deed83f7c622ca91d96d34e',
+  'cb289e6628434e1caca8508a3ec746568147814e984b394408c9516e04900a78',
 ])
 export function upgradeGuideDefaults(store: ChatStore): void {
   const binding = store.guide()

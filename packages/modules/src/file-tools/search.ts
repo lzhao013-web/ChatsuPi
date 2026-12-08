@@ -6,7 +6,7 @@ import { endBoundary, OUTPUT_BYTES, startBoundary } from '../text-window'
 
 export const searchArgs = z.object({
   query: z.string().min(1).describe('Case-sensitive literal text within a line.'),
-  path: z.string().max(4096).default('.').describe('File or directory inside the authorized root.'),
+  path: z.string().max(4096).default('.').describe('File or directory path, relative to the session workspace or absolute within it. Default: workspace root.'),
   glob: z.string().min(1).optional().describe('File glob relative to path; patterns without / match basenames.'),
   offset: z.number().int().nonnegative().optional().describe('0-based matching-line offset in the current files. Copy nextOffset to continue.'),
   limit: z.number().int().positive().default(30).describe('Requested result count. Output also has a 50 KiB page budget.'),
@@ -81,5 +81,5 @@ export async function searchFiles(access: FileAccess, args: z.infer<typeof searc
   }
   const nextOffset = hasMore ? offset + matches.length : null
   return { matches, examined, skipped, offset, nextOffset, truncated: hasMore || matches.some((match) => match.textTruncated),
-    notice: '按当前文件内容进行字面量行搜索，不限制目录深度或扫描总数。用 nextOffset 续页，或缩小 path/glob。长行片段保留命中列，可用 read_file 的 offset/column 读取原文。' }
+    notice: '字面量行搜索排除链接和受保护名称，排除项不计入 skipped。没有匹配仅代表实际搜索的范围。不限制目录深度或扫描总数。复制 nextOffset 续页，把命中的 line/column 用作 read_file 的 offset/column 可读取原文。' }
 }

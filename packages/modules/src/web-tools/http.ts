@@ -12,7 +12,10 @@ function publicAddress(address: string): boolean {
 }
 export function publicUrl(value: string): URL {
   if (value.length > 8192) throw new WebError('网址超过 8192 字符')
-  const url = new URL(value)
+  const url = URL.parse(value)
+  if (!url || (['http:', 'https:'].includes(url.protocol) && !/^https?:\/\//iu.test(value.trimStart()))) {
+    throw new WebError('请提供完整的 http:// 或 https:// 地址，包括网站域名。')
+  }
   const host = url.hostname.replace(/^\[|\]$/g, '')
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password ||
     host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') ||
@@ -86,8 +89,15 @@ async function publicFetch<T>(input: HttpInput, read: (response: FetchResponse) 
         if (response.status >= 300 && response.status < 400) {
           await response.body?.cancel()
           if (!input.redirects || hop === 3 || !response.headers.get('location')) throw new WebError('接口跳转被拒绝或网页跳转次数超限')
-          const next = publicUrl(new URL(response.headers.get('location')!, url).href)
-          if (next.origin !== url.origin) throw new WebError(`跨站跳转需要另行授权，请明确请求目标网站 ${next.origin}`)
+          const location = URL.parse(response.headers.get('location')!, url)
+          if (!location) throw new WebError('目标网站返回了无效的跳转地址。')
+          const next = publicUrl(location.href)
+          if (next.origin !== url.origin) {
+            const target = `${next.origin}${next.pathname}`
+            const instruction = next.href !== target ? '已省略查询参数或片段，请用户提供可公开的最终直链，不要用此地址猜测重试。'
+              : '如需读取，请对目标地址发起单独请求。'
+            throw new WebError(`跨站跳转需要另行授权。目标：${target}。${instruction}`)
+          }
           url = next
           continue
         }
