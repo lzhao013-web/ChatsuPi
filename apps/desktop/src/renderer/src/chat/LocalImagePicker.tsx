@@ -3,7 +3,7 @@ import { ImagePlus } from 'lucide-react'
 import type { ChatState } from '@chatsupi/core/chat-contracts'
 import { imageSources } from '@chatsupi/core/illustration'
 import { Dialog } from '../components/ui/dialog'
-import { Button } from '../components/ui/button'
+import { Button, type ButtonVariant } from '../components/ui/button'
 import { ResourceItem, SettingsSection } from '../components/ui/settings'
 import { AssetImage, ImagePicker } from './Appearance'
 
@@ -21,14 +21,14 @@ function availableImages(state: ChatState) {
 }
 
 /** 只在工具请求图片时出现。输入框工具栏没有常驻入口。 */
-export function LocalImagePicker({ state, choose, disabled = false, square = false }: {
-  state: ChatState; choose: (id: string) => void; disabled?: boolean; square?: boolean
+export function LocalImagePicker({ state, choose, disabled = false, square = false, variant = 'secondary' }: {
+  state: ChatState; choose: (id: string) => void; disabled?: boolean; square?: boolean; variant?: ButtonVariant
 }) {
   const [open, setOpen] = useState(false)
   const select = (id: string) => { setOpen(false); choose(id) }
   const images = open ? availableImages(state) : null
   return <>
-    <Button type="button" variant="secondary" disabled={disabled} aria-haspopup="dialog" onClick={() => setOpen(true)}><ImagePlus size={15} aria-hidden="true" />选择图片</Button>
+    <Button type="button" variant={variant} disabled={disabled} aria-haspopup="dialog" onClick={() => setOpen(true)}><ImagePlus size={15} aria-hidden="true" />选择图片</Button>
     {images && <Dialog title="选择配置用图片" onClose={() => setOpen(false)}>
       <div className="grid gap-3">
         <p className="hint">图片只用于本机配置，不发送给模型。选好后仍需确认修改。</p>

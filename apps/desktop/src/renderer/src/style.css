@@ -652,6 +652,15 @@ button:disabled { cursor: default; opacity: .45; }
     backdrop-filter: blur(18px) saturate(1.08);
     box-shadow: 0 8px 28px -4px rgb(var(--shadow-rgb) / .10), inset 0 1px 0 var(--surface-inset-highlight);
   }
+  .workspace.has-background .chat-panel .tool-approval {
+    background-color: var(--surface-panel);
+    border-color: color-mix(in srgb, var(--warning-border) 82%, transparent);
+    backdrop-filter: blur(18px) saturate(1.08);
+    box-shadow: 0 8px 28px -4px rgb(var(--shadow-rgb) / .10), inset 0 1px 0 var(--surface-inset-highlight);
+  }
+  .workspace.has-background .chat-panel .tool-approval :is(.command-proposal, .file-change-preview) {
+    background: color-mix(in srgb, var(--code-background) 82%, transparent);
+  }
   .workspace.has-background .inline-message-textarea {
     background: color-mix(in srgb, var(--surface) 78%, transparent);
   }
@@ -1125,6 +1134,8 @@ button:disabled { cursor: default; opacity: .45; }
 .reply-activity.is-awaiting .activity-toggle { border-color: var(--warning-border); background: var(--warning-soft); }
 .reply-activity.is-awaiting .activity-toggle > :is(.activity-status, .generation-status) { border-inline-start-color: var(--warning-border); }
 .reply-activity.is-awaiting .activity-toggle .activity-status, .tool-batch.is-awaiting .tool-batch-toggle .activity-status { color: var(--warning); }
+.tool-awaiting > .tool-disclosure > .tool-heading.activity-toggle { border-color: var(--warning-border); background: var(--warning-soft); }
+.tool-awaiting > .tool-disclosure > .tool-heading.activity-toggle .tool-status { border-inline-start-color: var(--warning-border); }
 .reply-activity.has-issue .activity-toggle { border-color: var(--danger-border); background: var(--danger-soft); }
 .reply-activity.has-issue .activity-toggle > :is(.activity-status, .generation-status) { border-inline-start-color: var(--danger-border); }
 .reply-activity.has-issue .activity-toggle .activity-status, .tool-batch.has-issue .tool-batch-toggle .activity-status { color: var(--danger); }
@@ -1268,13 +1279,14 @@ button:disabled { cursor: default; opacity: .45; }
   .message-list { padding-block: 20px 18px; }
   .activity-content, .thinking-text { margin-inline-start: 12px; padding-inline-start: 9px; }
   .tool-batch-calls, .step-content, :is(.activity-content, .attempt-trace) .thinking-text { margin-inline-start: 5px; padding-inline-start: 12px; }
+  .tool-disclosure > :is(.tool-details, .tool-approval) { margin-inline-start: 0; }
   .message-card { max-width: calc(100% - 24px); }
   .from-assistant { max-width: 100%; }
 }
 @media (prefers-reduced-transparency: reduce) {
   :root { --surface-panel: var(--surface); }
   .workspace::before { background: none; }
-  .navigation-panel, .chat-panel, .chat-header, .welcome-toolbar, .composer-shell, .context-panel, .portrait-panel { background: var(--surface); backdrop-filter: none; }
+  .navigation-panel, .chat-panel, .chat-header, .welcome-toolbar, .composer-shell, .context-panel, .portrait-panel, .tool-approval { background: var(--surface); backdrop-filter: none; }
   .navigation-create-button, .navigation-create > .navigation-action, .navigation-search > input[type='search'] { background: var(--surface); border-color: var(--border); }
   .greeting-badge { background: var(--surface-muted); border-color: var(--border); }
   .app-dialog::backdrop { backdrop-filter: none; }

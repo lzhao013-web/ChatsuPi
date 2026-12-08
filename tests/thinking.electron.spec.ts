@@ -490,9 +490,10 @@ test('背景图上展开思考或工具时共用正文柔焦，嵌套内容不�
   await content.getByText('参数与结果', { exact: true }).click()
   await expect(content.getByRole('heading', { name: '调用参数' })).toBeVisible()
   const args = pending.locator('.tool-details pre').first()
-  for (const property of ['background-color', 'background-image', 'border', 'border-radius', 'backdrop-filter', 'box-shadow', 'padding']) {
-    await expect(approval).toHaveCSS(property, await args.evaluate((el, key) => getComputedStyle(el).getPropertyValue(key), property))
-  }
+  await expect(approval).toHaveCSS('backdrop-filter', 'blur(18px) saturate(1.08)')
+  await expect(approval).toHaveCSS('border-radius', '14px')
+  await expect(approval).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  expect(await approval.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe(await args.evaluate((el) => getComputedStyle(el).backgroundColor))
   expect((await approval.boundingBox())!.x).toBeCloseTo((await args.boundingBox())!.x, 0)
   await captureWindow(app, test.info().outputPath('wallpaper-tools.png'))
   await activity.getByRole('button', { name: '允许这次调用' }).click()

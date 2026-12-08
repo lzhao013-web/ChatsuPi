@@ -89,28 +89,67 @@
 .tool-history-delete { min-height: 30px; padding: 4px 10px; font-size: 12px; gap: 5px; }
 
 /* ── 聊天内与弹窗内的实时工具审批卡 ── */
-.tool-approval { display: grid; gap: 8px; min-width: 0; margin-block: 8px 12px; }
-.tool-approval-head { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--warning); }
-.tool-approval-head > svg { flex: none; }
-.tool-approval-meta { display: grid; gap: 3px; min-width: 0; overflow-wrap: anywhere; font-size: 13px; line-height: 1.6; color: var(--foreground); }
-.tool-approval-meta code { font-family: var(--font-mono); font-size: .95em; }
-.tool-approval-remember { margin: 2px 0; font-size: 12.5px; }
-.tool-approval-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-.tool-approval-actions > button { max-width: 100%; min-height: 32px; padding: 4px 12px; font-size: 13px; line-height: 1.5; }
+.tool-approval { position: relative; display: grid; gap: 10px; min-width: 0; margin-block: 8px 12px; padding: 13px 15px 13px 17px; border: 1px solid var(--warning-border); border-radius: 14px; background: var(--surface); color: var(--foreground); box-shadow: 0 6px 20px -4px rgb(var(--shadow-rgb) / .08), 0 1px 3px rgb(var(--shadow-rgb) / .04), inset 0 1px 0 var(--surface-inset-highlight); }
+.tool-approval::before { content: ''; position: absolute; inset-inline-start: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 999px; background: var(--warning); pointer-events: none; }
+.inspector-alert-section .tool-disclosure > :is(.tool-details, .tool-approval) { margin-inline-start: 0; }
+.inspector-alert-section .tool-approval { margin-block: 6px 2px; box-shadow: 0 2px 10px rgb(var(--shadow-rgb) / .05), inset 0 1px 0 var(--surface-inset-highlight); }
 
-.command-proposal { display: grid; min-width: 0; gap: 6px; }
-.command-scope { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted-foreground); font: 12.5px/1.6 var(--font-mono); }
-.command-proposal pre { margin: 0; padding: 8px 10px; max-height: 32vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; border-inline-start: 3px solid var(--accent-border); background: var(--surface); font: 14px/1.6 var(--font-mono); }
+.tool-approval-head { display: flex; align-items: center; gap: 8px; padding-bottom: 9px; border-bottom: 1px solid color-mix(in srgb, var(--border) 78%, transparent); font-size: 13.5px; line-height: 1.45; color: var(--foreground); }
+.tool-approval-head > strong { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.tool-approval-badge { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border: 1px solid color-mix(in srgb, var(--warning-border) 72%, transparent); border-radius: 7px; background: var(--warning-soft); color: var(--warning); }
 
-.file-change-path { font: 600 14px/1.5 var(--font-mono); overflow-wrap: anywhere; }
-.file-change-preview { display: grid; gap: 4px; margin: 0; min-width: 0; }
-.file-change-preview figcaption { font-size: 12px; font-weight: 600; color: var(--muted-foreground); }
-.file-change-preview pre { margin: 0; max-height: min(32vh, 20rem); padding: 6px 10px; background: var(--surface); font-size: 13px; line-height: 1.6; white-space: pre; tab-size: 4; }
-.file-change-preview pre:focus-visible { outline: 2px solid var(--primary); }
+.tool-approval-meta { display: grid; gap: 6px; min-width: 0; background: transparent; backdrop-filter: none; font-size: 12.5px; line-height: 1.6; color: var(--foreground); }
+.tool-approval-field { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 2px 6px; min-width: 0; }
+.tool-approval-label { color: var(--muted-foreground); white-space: nowrap; }
+.tool-approval-value { min-width: 0; overflow-wrap: anywhere; }
+.tool-approval-code { display: inline-block; justify-self: start; width: fit-content; max-width: 100%; padding: 2px 6px; border-radius: 5px; background: var(--code-inline); color: var(--foreground); font-family: var(--font-mono); font-size: .92em; line-height: 1.5; overflow-wrap: anywhere; vertical-align: baseline; }
+.tool-approval-file-meta { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.tool-approval-file-dir { font-size: 12px; color: var(--muted-foreground); overflow-wrap: anywhere; }
+
+.tool-approval-notice { margin: 0; font-size: 12px; line-height: 1.65; color: var(--muted-foreground); overflow-wrap: anywhere; }
+.tool-approval-remember { margin: 0; font-size: 12.5px; color: var(--foreground); }
+.tool-approval-prompt-fields { display: grid; gap: 10px; margin-top: 8px; }
+.tool-approval-prompt-fields > label { font-size: 12.5px; font-weight: 500; gap: 5px; }
+.tool-approval-prompt-fields textarea { min-height: 76px; background: var(--surface); font-size: 13px; }
+
+.tool-approval-choices { display: flex; flex-wrap: wrap; gap: 6px; }
+.tool-approval-choice { max-width: 100%; min-height: 32px; padding: 5px 11px; border: 1px solid var(--accent-border); border-radius: 9px; font-size: 13px; line-height: 1.45; text-align: left; }
+.tool-approval-choice-id { color: var(--muted-foreground); font-family: var(--font-mono); font-size: 11.5px; font-weight: 400; }
+
+.tool-approval-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 10px; border-top: 1px solid color-mix(in srgb, var(--border) 75%, transparent); }
+.tool-approval-actions > [data-ui-button] { max-width: 100%; min-height: 32px; padding: 5px 12px; border-radius: 9px; font-size: 13px; line-height: 1.45; }
+.tool-approval-scope-btn { border: 1px solid color-mix(in srgb, var(--accent-border) 78%, transparent); }
+.tool-approval-deny { margin-inline-start: auto; border: 1px solid var(--border); background: transparent; color: var(--muted-foreground); }
+.tool-approval-deny:hover:not(:disabled) { border-color: var(--danger-border); background: var(--danger-soft); color: var(--danger); }
+.tool-approval-deny:focus-visible { outline-color: var(--danger); border-color: var(--danger-border); color: var(--danger); }
+
+.tool-approval-params > summary { display: inline-flex; align-items: center; gap: 6px; padding: 3px 2px; font-size: 12px; font-weight: 500; color: var(--muted-foreground); list-style: none; }
+.tool-approval-params > summary::-webkit-details-marker { display: none; }
+.tool-approval-params > summary::before { content: ''; display: inline-block; flex: none; width: 13px; height: 13px; background-color: var(--muted-foreground); -webkit-mask: var(--disclosure-chevron-mask) center / contain no-repeat; mask: var(--disclosure-chevron-mask) center / contain no-repeat; transition: transform .16s ease; }
+.tool-approval-params[open] > summary::before { transform: rotate(90deg); }
+.tool-approval-params > summary:hover { color: var(--foreground); }
+
+.command-proposal { display: grid; min-width: 0; border: 1px solid var(--border); border-radius: 10px; background: var(--code-background); overflow: hidden; }
+.command-proposal-bar { padding: 6px 10px; border-bottom: 1px solid var(--border); background: var(--surface-muted); }
+.command-scope { display: block; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted-foreground); font: 11.5px/1.5 var(--font-mono); }
+.command-proposal pre { margin: 0; padding: 10px 12px; max-height: 32vh; overflow: auto; border: 0; border-radius: 0; background: transparent; white-space: pre-wrap; overflow-wrap: anywhere; font: 13.5px/1.6 var(--font-mono); }
+
+.file-change-path { font: 600 13.5px/1.5 var(--font-mono); overflow-wrap: anywhere; color: var(--foreground); }
+.file-change-preview { display: grid; margin: 0; min-width: 0; border: 1px solid var(--border); border-radius: 10px; background: var(--code-background); overflow: hidden; }
+.file-change-preview figcaption { padding: 6px 10px; border-bottom: 1px solid var(--border); background: var(--surface-muted); font-size: 11.5px; font-weight: 600; color: var(--muted-foreground); }
+.file-change-preview > .hint { margin: 0; padding: 10px 12px; }
+.file-change-preview pre { margin: 0; max-height: min(32vh, 20rem); padding: 8px 12px; border: 0; border-radius: 0; background: transparent; font-size: 13px; line-height: 1.65; white-space: pre; tab-size: 4; }
+.file-change-preview pre:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.file-change-preview pre.file-change-diff { padding: 6px 0; }
+.file-change-preview .diff-code { display: block; min-width: 100%; width: max-content; }
+.file-change-preview .diff-line { display: block; padding: 0 12px; }
+.file-change-preview .diff-line:empty::before { content: ' '; }
 .file-change-preview .diff-add { color: var(--success); background: var(--success-soft); }
 .file-change-preview .diff-remove { color: var(--danger); background: var(--danger-soft); }
-.file-change-preview .diff-range { color: var(--muted-foreground); }
-.file-change-image { justify-self: start; max-width: min(100%, 9rem); max-height: 9rem; border: 1px solid var(--border); border-radius: 10px; object-fit: contain; }
+.file-change-preview .diff-range { color: var(--muted-foreground); background: color-mix(in srgb, var(--surface-muted) 75%, transparent); }
+.file-change-media { padding: 10px 12px; border-top: 1px solid var(--border); background: var(--surface); }
+.file-change-image { display: block; max-width: min(100%, 9rem); max-height: 9rem; border: 1px solid var(--border); border-radius: 10px; object-fit: contain; }
+.file-change-preview .status-assembly-trial { border-top: 1px solid var(--border); background: var(--surface); }
 
 /* ── 生成记录弹窗与单次尝试头 ── */
 .records-overview { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 14px; }
@@ -124,10 +163,12 @@
 @media (max-width: 600px) {
   .tool-module-state { width: 100%; justify-content: space-between; }
   .tool-module-state > select { flex: 1; min-width: 0; }
+  .tool-approval { padding: 11px 12px 11px 14px; }
+  .tool-approval-field { grid-template-columns: minmax(0, 1fr); gap: 2px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .inspector-tab, .inspector-disclosure > summary::before { transition: none; }
+  .inspector-tab, .inspector-disclosure > summary::before, .tool-approval-params > summary::before { transition: none; }
 }
 @media (forced-colors: active) {
-  .inspector-disclosure > summary::before { background-color: CanvasText; }
+  .inspector-disclosure > summary::before, .tool-approval-params > summary::before { background-color: CanvasText; }
 }
