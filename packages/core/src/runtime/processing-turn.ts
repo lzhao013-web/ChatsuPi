@@ -1,4 +1,4 @@
-import type { CompiledContext, Entity, RunIntent, Session } from '../contracts/chat'
+import type { CompiledContext, Entity, Session } from '../contracts/chat'
 import type { GlobalConnection, RunBudget } from '../contracts/configuration'
 import type { ModelSettings } from '../contracts/model'
 import type { FieldValue, ProcessingDetail, ProcessingSummary } from '../contracts/processing'
@@ -10,7 +10,7 @@ import type { StatusFrame } from './status-panel'
 import type { PrepareModel } from './runs'
 
 export interface ProcessingResume {
-  steps: { p: FrozenStep; material: StepMaterial }[]; previous: Record<string, FieldValue>; trigger: RunIntent['type']; version: number;
+  steps: { p: FrozenStep; material: StepMaterial }[]; previous: Record<string, FieldValue>; trigger: Work['trigger']; version: number;
   panel?: Omit<StatusFrame, 'scope'>; statusUser: string | null; allowTools: boolean; mainModel: ModelSettings; mainConnection: GlobalConnection
 }
 export function previousFields(store: ProcessingStore, plan: FrozenStep[], compiled: CompiledContext, session: Session, entity: Entity) {
@@ -70,9 +70,9 @@ export class ProcessingTurn {
     return this.detail.final
   }
 }
-export function splitAfter(steps: ProcessingResume['steps'], trigger: RunIntent['type']) {
+export function splitAfter(steps: ProcessingResume['steps'], trigger: Work['trigger']) {
   const boundary = steps.findLastIndex(({ p }) => hasDraft(p) && p.step.triggers.includes(trigger)) + 1
   return { drafting: steps.slice(0, boundary), extras: steps.slice(boundary) }
 }
-export const holdsDraft = (plan: FrozenStep[], trigger: RunIntent['type']) => plan.some(p => hasDraft(p) && p.step.triggers.includes(trigger))
+export const holdsDraft = (plan: FrozenStep[], trigger: Work['trigger']) => plan.some(p => hasDraft(p) && p.step.triggers.includes(trigger))
 export const emptyDetail = (): ProcessingDetail => ({ attempts: [], mainRequests: [] })

@@ -16,7 +16,7 @@ import { StatusStore, type StatusTurn } from '../storage/status-store'
 import { hasStatusSettlement, sessionStatus, settleStatus, statusBudget, statusFinishIssue, statusTurn } from './status-panel'
 import { publishReply } from './publish-reply'
 import { ProcessingTurn, previousFields, holdsDraft, splitAfter, emptyDetail, type ProcessingResume } from './processing-turn'
-import { processingPlan, selectMaterial } from './processing'
+import { selectMaterial } from './processing'
 import { ProcessingStore } from '../storage/processing-store'
 import { assembleContext } from '../context/compile'
 import { MacroRuntime } from '../context/templates'
@@ -24,7 +24,9 @@ import type { ExecutionResult } from '../pi/execute'
 import { formatMemoryNotice, formatRestoreNotice, planMemorySync, runMemoryChanges } from './memory-sync'
 import { MemoryStore } from '../storage/memory-store'
 import { ToolStore } from '../storage/tool-store'
+import { ReplyResourceStore } from '../storage/reply-resources'
 import { RunTools } from './tools'
+import { resumedRunIds } from './checkpoint'
 import { resolveRegexRules } from '../regex/rules'
 import { resolveSessionSettings, type GlobalConnection } from '../contracts/configuration'
 
@@ -36,7 +38,7 @@ const failures = {
   'missing-reply': '模型未输出正文。',
   'output-limit': '模型达到本次输出长度上限。若接口支持，请在全局模型配置中调高「最大输出 Token」。未自动重试。',
 }
-interface Running { memory: { id: string; write: boolean }[]; state: Omit<ActiveRun, 'awaitingApproval' | 'hasRunGrant' | 'processingStep'>; controller: AbortController; done: Promise<void>; tools: RunTools; turn?: ProcessingTurn }
+interface Running { resumePartialId?: string | null; memory: { id: string; write: boolean }[]; state: Omit<ActiveRun, 'awaitingApproval' | 'hasRunGrant' | 'processingStep'>; controller: AbortController; done: Promise<void>; tools: RunTools; turn?: ProcessingTurn }
 export interface SpeakerSelection { speakerId: string; payloadJson?: string }
 
 export class RunService {
@@ -83,12 +85,15 @@ export class RunService {
     if (statusRunId && this.store.session(sessionId).messages.some((message) => message.id === messageId && message.runId === statusRunId)) {
       throw new Error('请等待状态结算结束后再修改此回复')
     }
+    if (this.active.get(sessionId)?.resumePartialId === messageId) throw new Error('断点续跑期间不能修改未完成的回复')
     if (state?.userMessageId === messageId) throw new Error('本次发送的用户消息在运行结束前不能修改、删除或调序')
     if (state?.result.kind === 'replace' && state.result.messageId === messageId) throw new Error('替换目标及其上下文引用在运行结束前不能修改、删除或调序')
     if (state?.result.kind === 'extend' && state.result.messageId === messageId) throw new Error('续写目标及其上下文引用在运行结束前不能修改、删除或调序')
   }
   assertCanInsert(sessionId: string): void {
-    const kind = this.active.get(sessionId)?.state.result.kind
+    const active = this.active.get(sessionId)
+    if (active?.resumePartialId) throw new Error('断点续跑期间不能在未完成的回复后插入消息')
+    const kind = active?.state.result.kind
     if (kind === 'replace') throw new Error('替换运行结束前不能插入消息使替换目标离开聊天末尾')
     if (kind === 'extend') throw new Error('续写运行结束前不能插入消息使续写目标离开聊天末尾')
   }
@@ -98,14 +103,14 @@ export class RunService {
     controller.signal.throwIfAborted()
     const runId = randomUUID(), memoryStore = new MemoryStore(this.store.db), toolStore = new ToolStore(this.store.db)
     const input = prepareRunInput(this.store, this.registry, entity, session, intent, runId)
-    const { operation, latest, resolved, global, memoryPlan, panel, books, user, registry, allowTools } = input
+    const { operation, latest, resolved, global, memoryPlan, panel, books, user, registry, allowTools, retained, plan, processingTrigger, processingUserId } = input
     if (panel?.view.current?.state === 'failed' && operation.result.kind !== 'replace') {
       throw new Error('请先重试或跳过上一条回复的状态结算')
     }
     const targetId = operation.result.kind === 'replace' || operation.result.kind === 'extend' ? operation.result.messageId : null
-    const replyId = targetId ?? (intent.type === 'retry' && latest?.replyId && latest.outputMessageId === null ? latest.replyId : randomUUID())
-    const afterMessageId = session.messages.at(-1)?.id ?? null
-    const previous = session.messages.at(operation.result.kind === 'replace' ? -2 : -1)
+    const replyId = targetId ?? retained?.partialId ?? (latest?.replyId && latest.outputMessageId === null && !session.messages.some(message => message.id === latest.replyId) ? latest.replyId : randomUUID())
+    const afterMessageId = retained ? retained.anchor : session.messages.at(-1)?.id ?? null
+    const previous = session.messages.at(input.compileTarget.kind === 'replace' ? -2 : -1)
     const statusUser = panel && operation.result.kind !== 'extend' && previous?.author === 'user' && session.context.entries.some((entry) =>
       entry.source.kind === 'message' && entry.source.messageId === previous.id && entry.enabled && entry.mode.kind === 'message' && entry.mode.role === 'user')
       ? previous.text : null
@@ -126,9 +131,8 @@ export class RunService {
     }
     const restoreEntries = new Map(operation.result.kind === 'replace' ? [...writers].map((id) =>
       [id, memoryPlan.interruptedBaseline.get(id) ?? memoryStore.load(id).entries] as const) : [])
-    const plan = processingPlan(entity, session, registry, global)
-    const hasPre = plan.some(p => p.stage === 'before')
-    const hold = holdsDraft(plan, operation.trigger)
+    const hasPre = !retained && plan.some(p => p.stage === 'before')
+    const hold = holdsDraft(plan, processingTrigger)
     this.preparing.set(session.id, memory)
     let preview
     try { preview = await input.compile(hasPre) } finally { this.preparing.delete(session.id) }
@@ -150,26 +154,24 @@ export class RunService {
     const prepared = this.prepare(resolved.model, resolved.connection, session.id)
     const data = new ProcessingStore(this.store.db)
     const previousFieldsUsed = previousFields(data, plan, compiled, session, entity)
-    const priorInput = plan.length && operation.retriedRunId ? this.store.runInput(session.id, operation.retriedRunId) as { processingUserId?: string | null } : undefined
-    const processingUserId = user?.id ?? priorInput?.processingUserId ?? (operation.retriedRunId ? session.messages.find(m => m.author === 'user' && m.runId === operation.retriedRunId)?.id : null) ?? null
     const modules = this.registry.list()
     const tools = resolvedTools.map((item) => item.info)
     const turn = plan.length ? new ProcessingTurn(this.store, runId, hold, {
-      trigger: operation.trigger, target: operation.result.kind, previous: previousFieldsUsed,
-      detail: { ...emptyDetail(), main: { profile: `${resolved.profile.name} · ${resolved.profile.modelId}`, connection: resolved.connection.name } },
+      trigger: processingTrigger, target: operation.result.kind, previous: previousFieldsUsed,
+      detail: { ...emptyDetail(), attempts: input.before.map(step => ({ ...step, request: undefined, tokens: undefined })), main: { profile: `${resolved.profile.name} · ${resolved.profile.modelId}`, connection: resolved.connection.name } },
     }, this.prepareRetained, controller.signal, session.id, global.runBudget, () => this.emit({ type: 'processing.changed', sessionId: session.id })) : undefined
     this.store.transaction(() => {
       for (const [bookId, entries] of memoryPlan.nextEntries) memoryStore.restore(bookId, entries)
       if (sessionChanged) this.store.saveSession(session)
       this.store.beginRun(runId, session.id, operation, {
         ...operation, replyId, afterMessageId, macroVariablesBefore, entity, session: { ...session, version: session.version + (sessionChanged ? 1 : 0) },
-        ...(turn && { processingUserId }), registeredModules: modules, resolvedGlobal: { revision: global.revision, model: resolved.model, userPersona: resolved.scope.userPersona, runBudget: global.runBudget,
+        ...(turn && { processingUserId }), ...(retained && { resumePartialId: retained.partialId, continuedGroups: retained.groups.map(group => group.id) }), registeredModules: modules, resolvedGlobal: { revision: global.revision, model: resolved.model, userPersona: resolved.scope.userPersona, runBudget: global.runBudget,
           ...(selectedWorldBooks ? { worldBooks: selectedWorldBooks } : {}),
         }, compiled, tools, allowTools, speakerSelection,
       }, replyId, afterMessageId, entity.id)
     })
     this.emit({ type: 'history.changed', sessionId: session.id })
-    const startNotice = formatMemoryNotice(operation.result.kind === 'replace' ? 'regenerate-start' : 'retry', memoryPlan)
+    const startNotice = retained ? null : formatMemoryNotice(operation.result.kind === 'replace' ? 'regenerate-start' : 'retry', memoryPlan)
     if (startNotice) this.emit({ type: 'memory.notice', sessionId: session.id, message: startNotice })
     const runTools = new RunTools(toolStore, session.id, runId, resolvedTools,
       () => this.emit({ type: 'tools', sessionId: session.id, runId }),
@@ -192,7 +194,7 @@ export class RunService {
             try {
               await turn.before(plan, compiled, session, processingUserId)
               controller.signal.throwIfAborted()
-              const packed = assembleContext(entity, session, registry, operation.result, input.groups, allowTools, compiled, new MacroRuntime(compiled.macroVariables))
+              const packed = assembleContext(entity, session, registry, input.compileTarget, input.groups, allowTools, compiled, new MacroRuntime(compiled.macroVariables), input.attempt)
               if (!packed.ok) throw new Error(packed.error)
               this.store.transaction(() => {
                 if (!isDeepStrictEqual(compiled.macroVariables, packed.value.macroVariables)) {
@@ -211,7 +213,7 @@ export class RunService {
           const messages = toPiMessages(compiled.outputCarrier?.messages ?? compiled.messages, prepared.model)
           const mapRequest = requestMapper(compiled, inputSourceIdentity(session, entity, modules, null), tools, !!global.runBudget && Object.values(global.runBudget).some(v => v !== undefined))
           return executeOnce({
-            ...prepared, messages, signal: controller.signal, budget: global.runBudget, requireReplyText: true,
+            ...prepared, messages, signal: controller.signal, budget: global.runBudget, requireReplyText: true, completedText: retained?.text,
             priorUsage: turn?.usage, onUsage: panel || turn ? used => { usage = used; if (turn) turn.io.usage = used } : undefined,
             ...(resolved.connection.kind === 'chatgpt-subscription' ? { promptCacheSessionId: session.id } : {}),
             tools: runTools.tools({ modelAcceptsImages: prepared.model.input.includes('image') }), beforeToolCall: runTools.beforeToolCall,
@@ -253,10 +255,10 @@ export class RunService {
         if (turn && result.status === 'succeeded') {
           turn.detail.raw = result.text
           const steps = plan.filter(p => p.stage === 'after').map(p => ({ p, material: selectMaterial(p.step, compiled, session, processingUserId) }))
-          const phases = splitAfter(steps, operation.trigger)
+          const phases = splitAfter(steps, processingTrigger)
           extras = phases.extras
           if (steps.length) {
-            const frozen: ProcessingResume = { steps, previous: previousFieldsUsed, trigger: operation.trigger, version: this.store.session(session.id).version, panel: panel ?? undefined, statusUser, allowTools, mainModel: resolved.model, mainConnection: resolved.connection }
+            const frozen: ProcessingResume = { steps, previous: previousFieldsUsed, trigger: processingTrigger, version: this.store.session(session.id).version, panel: panel ?? undefined, statusUser, allowTools, mainModel: resolved.model, mainConnection: resolved.connection }
             resume = frozen
             this.store.transaction(() => { turn.save(); turn.data.checkpoint(runId, frozen) })
             state.text = result.text; state.thinking = ''; state.phase = hold ? 'finalizing' : 'attaching'; publishProgress()
@@ -280,7 +282,11 @@ export class RunService {
           let savedRunText = result.text
           if (result.status === 'succeeded' && (operation.result.kind !== 'extend' || result.text.length > 0 || result.stopReason === 'toolUse')) {
             answerId = replyId
-            savedRunText = publishReply(this.store, current, entity, operation.result, runId, replyId, result.text, operation.trigger === 'retry')
+            savedRunText = publishReply(this.store, current, entity, operation.result, runId, replyId, result.text, !!latest, retained?.partialId)
+            if (retained) {
+              for (const group of retained.groups) toolStore.saveGroup(session.id, { ...group, beforeMessageId: replyId, textInReply: true })
+              new ReplyResourceStore(this.store.db).inherit(session.id, new Set(retained.chain.map(run => run.id)), replyId, runId)
+            }
             if (operation.result.kind === 'replace') finishNotice = formatMemoryNotice('regenerate-done', memoryPlan)
           } else if (result.status !== 'succeeded' && operation.result.kind === 'replace') {
             const restored: { bookName: string; scope: 'session' | 'entity' }[] = []
@@ -290,7 +296,7 @@ export class RunService {
               restored.push(label(bookId))
             }
             if (restored.length) finishNotice = formatRestoreNotice(restored)
-          } else if (result.status !== 'succeeded' && operation.result.kind === 'append' && result.text && !hold) {
+          } else if (result.status !== 'succeeded' && operation.result.kind === 'append' && result.text && !hold && !retained?.partialId) {
             const reply = appendMessage(current, result.text, 'assistant', 'model', runId, result.status, replyId)
             reply.speaker = {id:entity.id,name:entity.name}; answerId = reply.id
             this.store.saveSession(current)
@@ -338,7 +344,7 @@ export class RunService {
         this.active.delete(session.id)
       }
     })
-    this.active.set(session.id, { state, controller, done, tools: runTools, memory, turn })
+    this.active.set(session.id, { state, controller, done, tools: runTools, memory, turn, resumePartialId: retained?.partialId })
     void done.catch(this.onFatal)
     return runId
   }
@@ -349,6 +355,7 @@ export class RunService {
     if (!run?.replyId || !mode || (action === 'adopt' && mode !== 'draft')) throw new Error('这次应答没有对应的恢复操作')
     const data = new ProcessingStore(this.store.db), resume = data.resume(session.id, runId), detail = data.detail(session.id, runId)
     const speaker = this.store.session(session.id, run.speakerId), entity = this.store.entity(speaker.entityId), replyId = run.replyId
+    const { resumePartialId, continuedGroups } = run.trigger === 'resume' ? this.store.runInput(session.id, runId) as { resumePartialId: string | null; continuedGroups: string[] } : {}
     const checkTarget = () => {
       const current = this.store.session(session.id, entity.id)
       if (mode === 'draft' ? current.version !== resume.version || this.store.latestRun(session.id)?.id !== runId : !current.messages.some(m => m.id === replyId && m.runId === runId)) throw new Error('会话或采用的版本已经改变，不能将这次处理覆盖到当前回复。原答仍可在生成记录查看。')
@@ -374,15 +381,20 @@ export class RunService {
           if (mode === 'draft') {
             if (run.result.kind === 'replace') {
               const target = current.messages.find(m => m.id === replyId)!, memory = new MemoryStore(this.store.db), calls = toolStore.calls(session.id)
-              const changes = (id: string) => runMemoryChanges(calls, id, entity, session.id, this.registry)
+              const runs = this.store.executions(session.id)
+              const changes = (id: string) => runMemoryChanges(calls, resumedRunIds(runs, id), entity, session.id, this.registry)
               const sync = planMemorySync(memory, target.runId ? changes(target.runId) : [], changes(runId))
               for (const [id, entries] of sync.nextEntries) { if (this.memoryOwner(id)) throw new Error('记忆本正在其他会话使用，请稍后采用'); memory.restore(id, entries) }
               const notice = formatMemoryNotice('version', sync); if (notice) this.emit({ type: 'memory.notice', sessionId: session.id, message: notice })
             }
             const text = turn.finalize(action === 'adopt')
-            const saved = publishReply(this.store, current, entity, run.result, runId, replyId, text, run.trigger === 'retry')
+            const saved = publishReply(this.store, current, entity, run.result, runId, replyId, text, !!run.retriedRunId, resumePartialId)
             this.store.db.prepare("UPDATE chat_runs SET status='succeeded',text=?,error=NULL,output_message_id=? WHERE id=?").run(saved, replyId, runId)
-            for (const group of toolStore.groups(session.id).filter(g => g.runId === runId)) toolStore.saveGroup(session.id, { ...group, beforeMessageId: replyId, textInReply: true })
+            for (const group of toolStore.groups(session.id).filter(g => g.runId === runId || continuedGroups?.includes(g.id))) toolStore.saveGroup(session.id, { ...group, beforeMessageId: replyId, textInReply: true })
+            if (run.trigger === 'resume' && run.retriedRunId) {
+              const prior = resumedRunIds(this.store.executions(session.id), run.retriedRunId)
+              new ReplyResourceStore(this.store.db).inherit(session.id, typeof prior === 'string' ? new Set([prior]) : prior, replyId, runId)
+            }
             if (resume.panel && current.messages.some(m => m.runId === runId)) { status = statusTurn(resume.panel, resume.statusUser, text, resume.allowTools, saved); this.status.save(runId, status) }
             adopted = true
           }

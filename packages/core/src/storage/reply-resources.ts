@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import type Database from 'better-sqlite3'
 import { contentValueSchema, resourceVersion, type ReplyResource, type ResourcePlacement } from '../contracts/entity-content'
 import type { Illustration } from '../contracts/illustration'
@@ -20,6 +21,16 @@ export class ReplyResourceStore {
   list(sessionId: string): ReplyResource[] {
     const rows = this.db.prepare('SELECT resource_json AS json FROM reply_resources WHERE session_id=? ORDER BY rowid').all(sessionId) as { json: string }[]
     return rows.map(({ json }) => JSON.parse(json) as ReplyResource)
+  }
+  inherit(sessionId: string, sources: ReadonlySet<string>, replyId: string, runId: string) {
+    const insert = this.db.prepare('INSERT INTO reply_resources VALUES(?,?,?,?,?)')
+    const rows = this.db.prepare('SELECT resource_json,detail_kind,detail_json FROM reply_resources WHERE session_id=? ORDER BY rowid').all(sessionId) as { resource_json: string; detail_kind: string | null; detail_json: string | null }[]
+    for (const row of rows) {
+      const resource = JSON.parse(row.resource_json) as ReplyResource
+      if (!sources.has(resource.versionKey)) continue
+      const adopted = { ...resource, id: randomUUID(), messageId: replyId, versionKey: runId }
+      insert.run(sessionId, adopted.id, JSON.stringify(adopted), row.detail_kind, row.detail_json)
+    }
   }
   fork(source: string, destination: string, kept: ReadonlyMap<string, Parameters<typeof resourceVersion>[0]>) {
     const insert = this.db.prepare('INSERT INTO reply_resources VALUES(?,?,?,?,?)')

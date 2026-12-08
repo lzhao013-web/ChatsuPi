@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { CompiledContext, ContextItem, Entity, ResultTarget, RunIntent, Session } from '../contracts/chat'
+import type { CompiledContext, ContextItem, Entity, ResultTarget, Session } from '../contracts/chat'
 import { resolveSessionSettings, type GlobalConfiguration, type RunBudget, type GlobalConnection } from '../contracts/configuration'
 import type { ModelSettings } from '../contracts/model'
 import { destinations, type FieldRef, type FieldValue, type Material, type PlannedStep, type ProcessingAttempt, type ProcessingDetail, type ProcessingStep, type ProcessingSummary } from '../contracts/processing'
@@ -9,7 +9,7 @@ import type { PrepareModel } from './runs'
 
 export interface FrozenStep extends PlannedStep { model: ModelSettings; connection: GlobalConnection }
 export type Usage = { requests: number; calls: number; milliseconds: number }
-export interface Work { detail: ProcessingDetail; previous: Record<string, FieldValue>; trigger: RunIntent['type']; target: ResultTarget['kind'] }
+export interface Work { detail: ProcessingDetail; previous: Record<string, FieldValue>; trigger: ProcessingStep['triggers'][number]; target: ResultTarget['kind'] }
 export interface ProcessingIO {
   signal: AbortSignal; budget?: RunBudget; startedAt: number; usage: Usage; prepare: PrepareModel; sessionId: string
   snapshot?: (payload: unknown, attempt: ProcessingAttempt) => number; changed: () => void
@@ -31,7 +31,7 @@ export function processingPlan(entity: Entity, session: Session, registry: Modul
 }
 export const fieldId = (ref: FieldRef) => JSON.stringify([ref.source.$instance, ref.key])
 export const hasDraft = (p: PlannedStep) => p.step.outputs.some(f => f.to === 'draft')
-export function planLine(p: PlannedStep, trigger: RunIntent['type']) {
+export function planLine(p: PlannedStep, trigger: ProcessingStep['triggers'][number]) {
   const phase = p.stage === 'before' ? '发送前' : '应答后'
   const destinationsUsed = [...new Set(p.step.outputs.map(f => destinations[f.to]))].join('、')
   return `${phase} · ${p.name} · ${p.step.triggers.includes(trigger) ? `${p.connectionName} / ${p.modelName} → ${destinationsUsed}${p.step.condition ? '（按字段条件）' : ''}` : '此次操作不运行'}`

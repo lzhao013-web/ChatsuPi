@@ -103,7 +103,7 @@ export class Scenes {
       if ('speakerId' in intent && intent.speakerId && intent.speakerId !== session.entityId) throw new Error('发言者不属于本场会话')
       return session
     }
-    const id = intent.type === 'retry' ? this.store.latestRun(session.id)?.speakerId
+    const id = (intent.type === 'retry' || intent.type === 'resume') ? this.store.latestRun(session.id)?.speakerId
       : 'messageId' in intent ? session.messages.find(m => m.id === intent.messageId)?.speaker?.id
       : 'speakerId' in intent ? intent.speakerId : undefined
     if (id && !session.scene.memberIds.includes(id)) throw new Error('发言者不在本场会话，请先邀请该成员')

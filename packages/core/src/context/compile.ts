@@ -3,7 +3,7 @@ import type { CompiledContext, ContextItem, ContextPreview, CustomEntry, Entity,
 import type { ModuleRegistry, VariableContribution } from '../modules/registry'
 import { buildBindings, renderTemplate, MacroRuntime } from './templates'
 import { compileOutputCarrier } from './output-carrier'
-import type { ContextToolGroup } from '../contracts/tools'
+import type { ContextToolGroup, ToolGroup } from '../contracts/tools'
 import { matchKeywords, projectReferences } from './references'
 import { resolveRegexRules } from '../regex/rules'
 import { transformContextReplies } from '../regex/execute'
@@ -196,7 +196,9 @@ export async function resolveContext(entity: Entity, session: Session, registry:
   return { items, order, ...variables, macroVariables: macros.snapshot(), ...(projected.errors.length ? { resourceErrors: projected.errors } : {}), ...(projected.selections.length ? { selectedResources: projected.selections } : {}) }
 }
 
-export async function previewContext(entity: Entity, session: Session, registry: ModuleRegistry, target: ResultTarget = { kind: 'append' }, groups: ContextToolGroup[] = [], allowTools = true, regexMilliseconds?: number, deferCarrier = false): Promise<ContextPreview> {
+export interface AttemptContext { excludedRuns: ReadonlySet<string>; checkpoint?: readonly ToolGroup[] }
+
+export async function previewContext(entity: Entity, session: Session, registry: ModuleRegistry, target: ResultTarget = { kind: 'append' }, groups: ContextToolGroup[] = [], allowTools = true, regexMilliseconds?: number, deferCarrier = false, attempt?: AttemptContext): Promise<ContextPreview> {
   const moduleErrors = entity.instances.flatMap((instance) => {
     if (!session.context.includedInstances.includes(instance.instanceId) || !(session.context.instanceStates[instance.instanceId] ?? instance.enabled)) return []
     const issue = registry.configurationIssue(instance)
@@ -207,26 +209,27 @@ export async function previewContext(entity: Entity, session: Session, registry:
   const resolved = await resolveContext(entity, session, registry, target, macros, regexMilliseconds)
   const invalid = resolved.items.filter((item) => item.issue && !['instance-disabled', 'entry-disabled', 'replacement-target', 'condition-unmet', 'source-disabled', 'unsupported'].includes(item.excluded ?? ''))
   if (invalid.length || resolved.variableErrors.length || resolved.resourceErrors?.length) return { ok: false, ...resolved, error: [...resolved.variableErrors, ...resolved.resourceErrors ?? [], ...invalid.map((item) => `${item.label}：${item.issue}`)].join('\n') }
-  return assembleContext(entity, session, registry, target, groups, allowTools && !deferCarrier, resolved, macros)
+  return assembleContext(entity, session, registry, target, groups, allowTools && !deferCarrier, resolved, macros, attempt)
 }
 
-export function assembleContext(entity: Entity, session: Session, registry: ModuleRegistry, target: ResultTarget, groups: ContextToolGroup[], allowTools: boolean, resolved: ResolvedContext, macros: MacroRuntime): ContextPreview {
-  const replacedToolGroupIds: string[] = []
+export function assembleContext(entity: Entity, session: Session, registry: ModuleRegistry, target: ResultTarget, groups: ContextToolGroup[], allowTools: boolean, resolved: ResolvedContext, macros: MacroRuntime, attempt?: AttemptContext): ContextPreview {
+  const replacedToolGroupIds: string[] = [], retriedToolGroupIds: string[] = []
   const enabledGroups = groups.filter((group) => {
-    if (session.settings.toolHistoryMode === 'none' || !group.enabled) return false
-    if (target.kind !== 'replace' || group.replyId !== target.messageId) return true
-    replacedToolGroupIds.push(group.id)
-    return false
+    if (attempt?.checkpoint?.some(item => item.id === group.id)) return false
+    if (target.kind === 'replace' && group.replyId === target.messageId) { replacedToolGroupIds.push(group.id); return false }
+    if (attempt?.excludedRuns.has(group.runId)) { retriedToolGroupIds.push(group.id); return false }
+    return session.settings.toolHistoryMode !== 'none' && group.enabled
   })
   if (enabledGroups.some((group) => group.beforeMessageId !== null && !resolved.items.some((item) => item.source.kind === 'message' && item.source.messageId === group.beforeMessageId && item.mode.kind === 'message'))) return { ok: false, ...resolved, error: '工具历史的位置失效，请在工具记录中重新定位或排除' }
-  const result: CompiledContext = { ...resolved, macroVariables: macros.snapshot(), messages: [], mapping: [], replacedToolGroupIds }
+  const result: CompiledContext = { ...resolved, macroVariables: macros.snapshot(), messages: [], mapping: [], replacedToolGroupIds, ...(retriedToolGroupIds.length ? { retriedToolGroupIds } : {}) }
+  const nativeMessages = (group: ToolGroup, keepText: boolean) => group.messages.map(message => {
+    const native = structuredClone(message)
+    // 跨轮历史的台词由可编辑回复提供。断点续跑仍需要本轮原有的台词。
+    if (!keepText && group.textInReply && native.role === 'assistant') native.content = native.content.filter(block => block.type !== 'text')
+    return { role: native.role, content: JSON.stringify(native.content), native, toolGroupId: group.id }
+  })
   const addGroups = (before: string | null) => {
-    for (const group of enabledGroups.filter((item) => item.beforeMessageId === before)) for (const message of group.messages) {
-      const native = structuredClone(message)
-      // 新运行的台词由可编辑回复提供；旧工具历史仍保留原有的中间文字。
-      if (group.textInReply && native.role === 'assistant') native.content = native.content.filter((block) => block.type !== 'text')
-      result.messages.push({ role: native.role, content: JSON.stringify(native.content), native, toolGroupId: group.id })
-    }
+    for (const group of enabledGroups) if (group.beforeMessageId === before) result.messages.push(...nativeMessages(group, false))
   }
   const itemsById = new Map(resolved.items.map((item) => [item.entryId, item]))
   const system = resolved.order.map((id) => itemsById.get(id)!).filter((item) => item.mode.kind === 'system' && item.excluded === null)
@@ -256,6 +259,11 @@ export function assembleContext(entity: Entity, session: Session, registry: Modu
     } catch (error) {
       return { ok: false, ...resolved, error: error instanceof Error ? error.message : '正文传输模块编译失败' }
     }
+  }
+  for (const group of attempt?.checkpoint ?? []) {
+    const messages = nativeMessages(group, true)
+    result.messages.push(...messages)
+    result.outputCarrier?.messages.push(...messages)
   }
   return { ok: true, value: result }
 }

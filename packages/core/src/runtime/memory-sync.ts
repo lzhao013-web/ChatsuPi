@@ -59,9 +59,9 @@ export function recordedMemoryChanges(calls: readonly ToolCallRecord[], bookFor:
 }
 
 export function runMemoryChanges(
-  calls: readonly ToolCallRecord[], runId: string, entity: Entity, sessionId: string, registry: ModuleRegistry,
+  calls: readonly ToolCallRecord[], runId: string | ReadonlySet<string>, entity: Entity, sessionId: string, registry: ModuleRegistry,
 ): MemoryChange[] {
-  return recordedMemoryChanges(calls.filter((call) => call.runId === runId), (instanceId) => {
+  return recordedMemoryChanges(calls.filter((call) => typeof runId === 'string' ? call.runId === runId : runId.has(call.runId)), (instanceId) => {
     const instance = entity.instances.find((item) => item.instanceId === instanceId)
     const config = instance && registry.memoryConfig(instance)
     if (!instance || !config) return undefined
@@ -129,21 +129,21 @@ export function operationMemoryPlan(
   registry: ModuleRegistry,
   operation: RunOperation,
   latest?: Pick<RunSummary, 'id' | 'status'>,
+  lineage: (id: string) => string | ReadonlySet<string> = id => id,
 ): MemorySyncPlan & { interruptedBaseline: Map<string, MemoryEntry[]>; labels: Map<string, MemoryTouch> } {
   if (operation.result.kind === 'replace') {
     const targetId = operation.result.messageId
     const target = session.messages.find((message) => message.id === targetId)
-    const unrecoveredId = operation.trigger === 'retry' && latest?.id === operation.retriedRunId && latest.status === 'interrupted'
-      ? operation.retriedRunId : null
-    const targetChanges = target?.runId ? runMemoryChanges(calls, target.runId, entity, session.id, registry) : []
-    const interruptedChanges = unrecoveredId ? runMemoryChanges(calls, unrecoveredId, entity, session.id, registry) : []
+    const prior = operation.retriedRunId ? runMemoryChanges(calls, lineage(operation.retriedRunId), entity, session.id, registry) : []
+    const targetChanges = target?.runId ? runMemoryChanges(calls, lineage(target.runId), entity, session.id, registry) : []
+    const interruptedChanges = latest?.status === 'interrupted' ? prior : []
     // 按时间正序组合，planMemorySync 逆序回退时会先撤销后发生的中断运行，再撤销原回复版本。
-    const plan = planMemorySync(store, [...targetChanges, ...interruptedChanges], [])
+    const plan = planMemorySync(store, [...targetChanges, ...interruptedChanges], operation.trigger === 'resume' ? prior : [])
     const interruptedBaseline = interruptedChanges.length ? planMemorySync(store, interruptedChanges, []).nextEntries : new Map<string, MemoryEntry[]>()
-    return { ...plan, interruptedBaseline, labels: new Map([...targetChanges, ...interruptedChanges].map((change) => [change.bookId, change])) }
+    return { ...plan, interruptedBaseline, labels: new Map([...targetChanges, ...prior].map((change) => [change.bookId, change])) }
   }
   if (operation.trigger === 'retry' && operation.retriedRunId) {
-    const changes = runMemoryChanges(calls, operation.retriedRunId, entity, session.id, registry)
+    const changes = runMemoryChanges(calls, lineage(operation.retriedRunId), entity, session.id, registry)
     return { ...planMemorySync(store, changes, []), labels: new Map(changes.map((change) => [change.bookId, change])), interruptedBaseline: new Map() }
   }
   return { changed: [], skipped: [], nextEntries: new Map(), labels: new Map(), interruptedBaseline: new Map() }

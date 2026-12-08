@@ -1,9 +1,14 @@
 import { replyPublications } from './reply-publications'
 import { resourceScope } from './resource-presentation'
 import { randomUUID } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import type { ChatMessage, Entity, MessageEntry, RunIntent, Session } from '../contracts/chat'
 import { resolveSessionSettings } from '../contracts/configuration'
-import { previewContext } from '../context/compile'
+import { assembleContext, previewContext, type AttemptContext } from '../context/compile'
+import { MacroRuntime } from '../context/templates'
+import { ProcessingStore } from '../storage/processing-store'
+import { checkpoint, resumedRunIds, runChain } from './checkpoint'
+import { processingPlan, projectFields, selectMaterial } from './processing'
 import type { ModuleRegistry } from '../modules/registry'
 import type { ChatStore } from '../storage/chat-store'
 import { MemoryStore } from '../storage/memory-store'
@@ -23,18 +28,45 @@ export function appendMessage(session: Session, text: string, role: 'user' | 'as
 
 /** session 是本次读取的独立副本。预览和运行准备均不提交草稿或记忆变更。 */
 export function prepareRunInput(store: ChatStore, base: ModuleRegistry, entity: Entity, session: Session, intent: RunIntent, runId: string | null) {
-  const latest = intent.type === 'retry' ? store.latestRun(session.id) : undefined
+  const runs = store.executions(session.id)
+  const latest = intent.type === 'retry' || intent.type === 'resume' ? runs.at(-1) : undefined
   const operation = resolveOperation(session, intent, latest)
   const global = store.configs.global(), resolved = resolveSessionSettings(global, session.settings)
   const scoped = base.forSession(resolved.scope).forInstances(entity.instances)
   const tools = new ToolStore(store.db), memory = new MemoryStore(store.db)
-  const calls = operation.result.kind === 'replace' || intent.type === 'retry' ? tools.calls(session.id) : []
-  const memoryPlan = operationMemoryPlan(memory, calls, entity, session, scoped, operation, latest)
-  const { panel, registry, shared, books } = sessionModules(memory, new StatusStore(store.db), scoped, entity, session, { replies: replyPublications(store, session.id).filter(resourceScope(entity, session.context, session.messages)), target: operation.result, memoryEntries: memoryPlan.nextEntries })
+  const calls = operation.result.kind === 'replace' || latest ? tools.calls(session.id) : []
+  const groups = tools.contextGroups(session.id, session.scene && entity.id)
+  const retained = intent.type === 'resume' && latest ? checkpoint(session, runs, latest, groups, calls) : null
+  if (intent.type === 'resume' && (!retained || retained.issue)) throw new Error(retained?.issue ?? '这次运行没有可继续的完整工具批次，请使用重试。')
+  const attempt = latest ? { excludedRuns: new Set(runChain(runs, latest, 'retry').map(run => run.id)), checkpoint: retained?.groups } satisfies AttemptContext : undefined
+  const compileTarget = retained?.partialId ? { kind: 'replace' as const, messageId: retained.partialId } : operation.result
+  const memoryPlan = operationMemoryPlan(memory, calls, entity, session, scoped, operation, latest, id => resumedRunIds(runs, id))
+  const { panel, registry, shared, books } = sessionModules(memory, new StatusStore(store.db), scoped, entity, session, { replies: replyPublications(store, session.id, runs).filter(resourceScope(entity, session.context, session.messages)), target: compileTarget, memoryEntries: memoryPlan.nextEntries })
   const user = intent.type === 'send' ? appendMessage(session, intent.text, 'user', 'user', runId) : null
-  const groups = tools.contextGroups(session.id,session.scene && entity.id), allowTools = !('allowTools' in intent) || intent.allowTools !== false
-  return { latest, operation, global, resolved, memoryPlan, panel, registry, books, user, groups, allowTools,
+  const origin = retained?.chain[0] ?? latest
+  const plan = processingPlan(entity, session, registry, global)
+  const processingTrigger = retained ? retained.chain[0].trigger : operation.trigger
+  if (processingTrigger === 'resume') throw new Error('断点的原始运行已失效')
+  const allowTools = !('allowTools' in intent) || intent.allowTools !== false
+  const processingUserId = user?.id ?? (plan.length && origin ? (store.runInput(session.id, origin.id) as { processingUserId?: string | null }).processingUserId
+    ?? session.messages.find(m => m.author === 'user' && m.runId === origin.id)?.id : null) ?? null
+  const before = retained && origin?.processing ? new ProcessingStore(store.db).detail(session.id, origin.id).attempts.filter(a => a.stage === 'before') : []
+  return { latest, operation, global, resolved, memoryPlan, panel, registry, books, user, groups, allowTools, attempt, retained, compileTarget, plan, processingTrigger, processingUserId, before,
     tools: () => allowTools ? resolveTools(entity, session, registry, shared).filter(isMainTool).filter(({ info }) => info.enabled && !info.issue) : [],
-    compile: (deferCarrier = false) => previewContext(entity, session, registry, operation.result, groups, allowTools, global.operationTimeouts?.regex, deferCarrier),
+    compile: async (deferCarrier = false) => {
+      const preview = await previewContext(entity, session, registry, compileTarget, groups, allowTools, global.operationTimeouts?.regex, deferCarrier || before.length > 0, attempt)
+      if (!preview.ok || !before.length) return preview
+      for (const step of before) {
+        if (step.state !== 'done' || !step.outputs) continue
+        const p = plan.find(p => p.stage === 'before' && p.id === step.instanceId)
+        const material = p && selectMaterial(p.step, preview.value, session, processingUserId)
+        if (!p || !material || !isDeepStrictEqual(p.step.outputs, step.routes) || step.routes.some(f => f.to === 'user' && !material.user || f.to === 'history' && !material.history.length)) {
+          return { ok: false as const, error: '发送前处理的输出或位置已改变，不能从断点继续。请使用重试。' }
+        }
+        // 只复用已完成的处理结果，不在断点续跑时重新请求处理模型。
+        projectFields(preview.value, p, material, { ...step, changes: [] }, step.outputs)
+      }
+      return assembleContext(entity, session, registry, compileTarget, groups, allowTools, preview.value, new MacroRuntime(preview.value.macroVariables), attempt)
+    },
   }
 }

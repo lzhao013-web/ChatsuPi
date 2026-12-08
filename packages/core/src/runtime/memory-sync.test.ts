@@ -436,6 +436,31 @@ describe('记忆本回滚、版本切换、冲突保护与未完成恢复', () =
     expect(after.memoryBooks).toEqual(before.memoryBooks)
   })
 
+  it('断点继续替换回复时复用已执行的记忆结果，新版本仍可撤销对应写入', async () => {
+    const { service, sessionId, localId, waitRun, planToolThenAnswer, setStream, capturedInputs } = await createHarness()
+    const keys = (value: Awaited<ReturnType<typeof waitRun>>) => value.memoryBooks.find(book => book.instanceId === localId)!.entries.map(entry => entry.key)
+    planToolThenAnswer([{ id: 'old-write', args: { operation: 'upsert', book: localId, key: 'old', content: '原回复' } }], '旧答')
+    const original = await service.command({ type: 'send', sessionId, version: (await service.load(sessionId)).session!.version, text: '开始' })
+    if (original.kind !== 'run') throw new Error('未启动')
+    const initial = await waitRun(original.id), reply = initial.session!.messages.at(-1)!
+    planToolThenAnswer([{ id: 'retained-write', args: { operation: 'upsert', book: localId, key: 'new', content: '断点前写入' } }], 'error')
+    const replacement = await service.command({ type: 'regenerate', sessionId, version: initial.session!.version, messageId: reply.id })
+    if (replacement.kind !== 'run') throw new Error('未启动替换')
+    const failed = await waitRun(replacement.id)
+    expect(keys(failed)).toEqual(['old'])
+    setStream(() => responseStream(assistant('新答')))
+    const resumed = await service.command({ type: 'resume', sessionId, version: failed.session!.version, runId: replacement.id })
+    if (resumed.kind !== 'run') throw new Error('未启动续跑')
+    const done = await waitRun(resumed.id)
+    expect(done.session!.messages.at(-1)).toMatchObject({ id: reply.id, text: '新答', runId: resumed.id })
+    expect(keys(done)).toEqual(['new'])
+    expect(capturedInputs.at(-1)).toContain('retained-write')
+    expect(capturedInputs.at(-1)).not.toContain('old-write')
+    expect(done.toolCalls).toEqual(failed.toolCalls)
+    await service.command({ type: 'message.delete', sessionId, version: done.session!.version, messageId: reply.id })
+    expect(keys(await service.load(sessionId))).toEqual([])
+  })
+
   it('未完成运行点击重试与删除回复消息均回滚对应记忆，并保留只读执行记录', async () => {
     const { service, sessionId, localId, notices, waitRun, planToolThenAnswer, setStream } = await createHarness()
     planToolThenAnswer([

@@ -13,6 +13,7 @@ import { StatusStore } from '../storage/status-store'
 import { ToolStore } from '../storage/tool-store'
 import { planMemorySync, recordedMemoryChanges, summarizeMemoryTouches, type MemoryChange } from './memory-sync'
 import { sessionStatus } from './status-panel'
+import { runChain } from './checkpoint'
 
 type RunAtCut = { run: RunSummary; side: 'kept' | 'discarded' | 'unknown' }
 
@@ -59,7 +60,8 @@ function copySessionMemory(store: ChatStore, source: Session, id: string, runs: 
   const adopted = new Set(source.messages.flatMap(({ author, runId }) => author === 'model' && runId ? [runId] : []))
   const existing = new Set(source.messages.map(({ id }) => id))
   const extended = new Set(runs.filter(({ run }) => run.result.kind === 'extend' && run.status === 'succeeded').map(({ run }) => run.replyId))
-  const retried = new Set(runs.map(({ run }) => run.retriedRunId))
+  const summaries = runs.map(({ run }) => run)
+  const replaced = new Set(summaries.map(run => run.retriedRunId))
   const calls = new Map<string, ToolCallRecord[]>()
   if (runs.some(({ side }) => side !== 'kept')) for (const call of new ToolStore(store.db).calls(source.id)) {
     const group = calls.get(call.runId)
@@ -68,13 +70,14 @@ function copySessionMemory(store: ChatStore, source: Session, id: string, runs: 
   }
   const changes: MemoryChange[] = [], uncertain: MemoryChange[] = []
   for (const { run, side } of runs) {
-    if (side === 'kept' || retried.has(run.id)) continue
+    if (side === 'kept' || replaced.has(run.id)) continue
     if (run.result.kind === 'replace' && (run.status === 'failed' || run.status === 'cancelled')) continue
     const inUse = adopted.has(run.id) || (run.outputMessageId === null && run.status !== 'succeeded')
     if (!inUse && run.replyId && existing.has(run.replyId) && !extended.has(run.replyId)) continue
     // 切换版本会撤销普通旧版本的写入，但续写可能保留前一版的写入。无法定位或确认生效的写入不自动撤销。
     const destination = inUse && side === 'discarded' ? changes : uncertain
-    destination.push(...recordedMemoryChanges(calls.get(run.id) ?? [], (instanceId) => byInstance.get(instanceId)))
+    const history = runChain(summaries, run, 'resume').flatMap(attempt => calls.get(attempt.id) ?? [])
+    destination.push(...recordedMemoryChanges(history, instanceId => byInstance.get(instanceId)))
   }
   const keyOf = ({ bookId, key }: MemoryChange) => `${bookId}\0${key}`
   const uncertainKeys = new Set(uncertain.map(keyOf))

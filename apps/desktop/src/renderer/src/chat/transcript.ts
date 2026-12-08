@@ -49,7 +49,7 @@ export function replyTimeline(run: RunSummary, steps: RunStep[], calls: ToolCall
   const ordered = steps.filter((step) => step.runId === run.id).sort((a, b) => a.sequence - b.sequence)
   // 成功批次的文字可进入可编辑正文。未编辑时按步骤还原，编辑或续写后以整条正文为准。
   const merged = run.outputMessageId !== null && ordered.some((step) => step.textInReply && step.text)
-  const split = merged && !run.processing?.hold && !edited && run.result.kind !== 'extend'
+  const split = merged && !run.processing?.hold && !edited && run.result.kind !== 'extend' && run.trigger !== 'resume'
   const prefix = split ? ordered.filter((step) => step.textInReply && step.text).map((step) => step.text).join('\n\n') : ''
   const tail = split ? run.text.slice(prefix.length + 2) : run.text
   const lastToolText = !run.processing?.hold && compact && run.status !== 'running' && !edited && !tail.trim()
@@ -134,4 +134,4 @@ export function toolResultImages(result: string): string[] {
   })
 }
 export const runStatusNames = { running: '运行中', succeeded: '成功', failed: '失败', cancelled: '已取消', interrupted: '异常中断' }
-export const triggerNames = { send: '发送', generate: '生成回复', retry: '重试', regenerate: '重新生成', continue: '续写' }
+export const triggerNames = { send: '发送', generate: '生成回复', retry: '重试', resume: '从断点继续', regenerate: '重新生成', continue: '续写' }

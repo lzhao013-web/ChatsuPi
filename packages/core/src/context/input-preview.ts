@@ -148,9 +148,12 @@ export function describeInput(compiled: CompiledContext, session: Session, entit
   })
   for (const item of compiled.items) if (item.excluded) excluded.push({ id: item.entryId, title: identity(item).title, reason: excludedReasons[item.excluded] })
   const replacedGroups = new Set(compiled.replacedToolGroupIds)
+  const retriedGroups = new Set(compiled.retriedToolGroupIds)
+  const includedGroups = new Set(compiled.messages.map(message => message.toolGroupId))
   for (const group of groups) {
-    const reason = session.settings.toolHistoryMode === 'none' ? '本会话设置为不带历史工具调用'
-      : !group.enabled ? '已排除工具历史' : replacedGroups.has(group.id) ? '将替换此回复，旧工具调用及结果不参与' : null
+    const reason = includedGroups.has(group.id) ? null : replacedGroups.has(group.id) ? '将替换此回复，旧工具调用及结果不参与'
+      : retriedGroups.has(group.id) ? '本轮从头重试，旧工具调用及结果不参与'
+        : session.settings.toolHistoryMode === 'none' ? '本会话设置为不带历史工具调用' : !group.enabled ? '已排除工具历史' : null
     if (reason) excluded.push({ id: group.id, title: groupNames.get(group.id)!, reason })
   }
   return { total: count.total, sources, excluded, messages: (compiled.outputCarrier?.messages ?? compiled.messages).map(({ role, content }) => ({ role, content })) }

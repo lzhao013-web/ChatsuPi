@@ -123,8 +123,8 @@ export interface ResolvedContext { items: ContextItem[]; order: string[]; bindin
 export interface OutputCarrier {
   tool: ToolInfo; messages: InputMessage[]; ranges: { messageIndex: number; start: number; end: number }[]
 }
-export interface CompiledContext extends ResolvedContext { macroVariables: Record<string, string>; messages: InputMessage[]; mapping: LogicalMapping[]; replacedToolGroupIds: string[]; selectedResources?: { instanceId: string; ids: string[] }[]; outputCarrier?: OutputCarrier }
-export type RunIntent = { type: 'send'; text: string; localImageId?: string } | { type: 'generate'; allowTools?: boolean } | { type: 'retry'; runId: string; allowTools?: boolean } | { type: 'regenerate'; messageId: string; allowTools?: boolean } | { type: 'continue'; messageId: string; allowTools?: boolean }
+export interface CompiledContext extends ResolvedContext { macroVariables: Record<string, string>; messages: InputMessage[]; mapping: LogicalMapping[]; replacedToolGroupIds: string[]; retriedToolGroupIds?: string[]; selectedResources?: { instanceId: string; ids: string[] }[]; outputCarrier?: OutputCarrier }
+export type RunIntent = { type: 'send'; text: string; localImageId?: string } | { type: 'generate'; allowTools?: boolean } | { type: 'retry' | 'resume'; runId: string; allowTools?: boolean } | { type: 'regenerate'; messageId: string; allowTools?: boolean } | { type: 'continue'; messageId: string; allowTools?: boolean }
 export type ResultTarget = { kind: 'append' } | { kind: 'replace'; messageId: string } | { kind: 'extend'; messageId: string }
 export interface RunOperation { trigger: RunIntent['type']; result: ResultTarget; retriedRunId: string | null }
 export type ContextPreview = { ok: true; value: CompiledContext } | ({ ok: false; error: string } & ResolvedContext)
@@ -191,6 +191,7 @@ interface ChatView {
     regenerate: { messageId: string } | null
     continue: { messageId: string } | null
     retry: { runId: string; result: ResultTarget } | null
+    resume: { runId: string; result: ResultTarget; issue: string | null } | null
   }
 }
 
@@ -212,8 +213,9 @@ const runCommands = [
   z.object({ type: z.literal('retry'), ...sessionTarget, runId: id, allowTools: z.boolean().optional() }).strict(),
   z.object({ type: z.literal('regenerate'), ...sessionTarget, messageId: id, allowTools: z.boolean().optional() }).strict(),
   z.object({ type: z.literal('continue'), ...sessionTarget, messageId: id, allowTools: z.boolean().optional() }).strict(),
+  z.object({ type: z.literal('resume'), ...sessionTarget, runId: id, allowTools: z.boolean().optional() }).strict(),
 ] as const
-export const chatInputPreviewSchema = z.discriminatedUnion('type', [runCommands[0].extend({ speakerId: id.optional() }), runCommands[1].extend({ speakerId: id.optional() }), runCommands[2], runCommands[3], runCommands[4]])
+export const chatInputPreviewSchema = z.discriminatedUnion('type', [runCommands[0].extend({ speakerId: id.optional() }), runCommands[1].extend({ speakerId: id.optional() }), runCommands[2], runCommands[3], runCommands[4], runCommands[5]])
 export type ChatInputPreviewQuery = z.infer<typeof chatInputPreviewSchema>
 export type InputSourceKind = 'history' | 'reference' | 'system' | 'tools' | 'draft'
 export interface InputSource {

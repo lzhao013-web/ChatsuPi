@@ -21,7 +21,7 @@ let requests: { tools?: { function: { name: string; description?: string; parame
 const fileArgs = (name: string): object => name === 'search_files' ? { path: '.', query: 'TOKEN_E2E_42' } : { path: name === 'list_directory' ? '.' : 'note.txt' }
 let toolArgs: (name: string) => object
 let toolThinking: string
-let holdAfterTool: boolean, releaseModelResponse: (() => void) | undefined
+let holdAfterTool: boolean | string, releaseModelResponse: (() => void) | undefined
 const packet = (delta: object, finish: string | null) => `data: ${JSON.stringify({ id: 'tools', object: 'chat.completion.chunk', created: 1, model: 'test-model', choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`
 async function launch() {
   const env: Record<string, string> = { ...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined)), CHATSUPI_USER_DATA: profile, CHATSUPI_TEST_BACKGROUND: '1' }; delete env.ELECTRON_RUN_AS_NODE
@@ -75,10 +75,16 @@ test.beforeEach(async () => {
     const body = JSON.parse(Buffer.concat(chunks).toString()); requests.push(body)
     const hasResult = body.messages.some((message: { role: string }) => message.role === 'tool')
     const planned = responsePlan.shift()
-    if (holdAfterTool && hasResult) await new Promise<void>((release) => { releaseModelResponse = release; response.once('close', release) })
+    if (holdAfterTool && hasResult) {
+      if (typeof holdAfterTool === 'string') {
+        response.writeHead(200, { 'content-type': 'text/event-stream' })
+        response.write(packet({ role: 'assistant', reasoning_content: holdAfterTool }, null))
+      }
+      await new Promise<void>((release) => { releaseModelResponse = release; response.once('close', release) })
+    }
     if (response.destroyed) return
     if (planned === 'failure' || (failure && hasResult)) { response.writeHead(503, { 'content-type': 'application/json' }); response.end('{"error":{"message":"synthetic error"}}'); return }
-    if (body.stream !== false) response.writeHead(200, { 'content-type': 'text/event-stream' })
+    if (body.stream !== false && !response.headersSent) response.writeHead(200, { 'content-type': 'text/event-stream' })
     const send = (message: object, finish_reason: string) => {
       if (body.stream === false) {
         response.writeHead(200, { 'content-type': 'application/json' })
@@ -2193,8 +2199,8 @@ test('请求超限显示准确用量，运行期间修改预算只影响新运�
   expect(JSON.parse(state.runs[0].inputJson).resolvedGlobal.runBudget).toEqual({ requests: 1 })
   expect(state.toolCalls[0].status).toBe('succeeded'); expect(state.toolCalls[0].result).toContain('TOKEN_E2E_42')
   await expect(page.getByText(/模型请求已达 1\/1 次，已停止。已发生的工具操作不会回滚。$/).filter({ visible: true })).toBeVisible()
-  const retry = await edit(id, { type: 'retry', runId: run.id }); if (retry.kind !== 'run') throw new Error('无运行')
-  const next = await finish(id, retry.id)
+  const resume = await edit(id, { type: 'resume', runId: run.id }); if (resume.kind !== 'run') throw new Error('无运行')
+  const next = await finish(id, resume.id)
   expect(next.runs[0].status).toBe('succeeded'); expect(next.toolCalls).toHaveLength(1)
   expect(next.runs[0].requests[0].payloadJson).toContain('模型请求已用 1/4 次（含本次请求）')
 })
@@ -2237,22 +2243,99 @@ test('取消授权等待释放运行锁，撤销授权不影响其他会话', as
   expect((await load(other.id)).toolGrants).toHaveLength(0)
   await expect(command({ type: 'tool.approve', sessionId: other.id, runId: call.runId, callId: call.callId, allow: true, remember: true })).rejects.toThrow()
 })
-test('最终模型失败不丢工具结果，连续重试可复用结果且仍提供工具', async () => {
-  const { id } = await setup(); failure = true
-  let result = await runWithApproval(id)
-  expect(result.runs[0].status).toBe('failed'); expect(result.toolCalls[0].status).toBe('succeeded')
-  const group = result.toolGroups[0]
-  await edit(id, { type: 'tool.group', groupId: group.id, enabled: true, beforeMessageId: null })
-  for (let index = 0; index < 2; index++) {
-    const run = await edit(id, { type: 'retry', runId: result.runs[0].id }); if (run.kind !== 'run') throw new Error('无运行')
-    result = await finish(id, run.id)
-    expect(result.runs[0].status).toBe('failed'); expect(result.toolCalls).toHaveLength(1)
-    expect(requests.at(-1)?.tools).toHaveLength(3)
-  }
-  failure = false
-  const run = await edit(id, { type: 'retry', runId: result.runs[0].id }); if (run.kind !== 'run') throw new Error('无运行')
-  expect((await finish(id, run.id)).runs[0].status).toBe('succeeded')
+test('重试不发送被重试轮次各次尝试的工具结果，但保留更早历史', async () => {
+  const { id } = await setup()
+  const earlier = await runWithApproval(id, true)
+  responsePlan = ['tool', 'failure']
+  const original = await edit(id, { type: 'send', text: '重试问题' }); if (original.kind !== 'run') throw new Error('无运行')
+  let result = await finish(id, original.id)
+  const firstCall = result.toolCalls.at(-1)!
+  responsePlan = ['tool', 'failure']
+  const retry = await edit(id, { type: 'retry', runId: original.id }); if (retry.kind !== 'run') throw new Error('无运行')
+  result = await finish(id, retry.id)
+  const secondCall = result.toolCalls.at(-1)!
+  const priorRequest = result.runs[0].requests[0].payloadJson
+  expect(priorRequest).toContain(earlier.toolCalls[0].callId)
+  expect(priorRequest).not.toContain(firstCall.callId)
+  responsePlan = ['answer']
+  const next = await edit(id, { type: 'retry', runId: retry.id }); if (next.kind !== 'run') throw new Error('无运行')
+  result = await finish(id, next.id)
+  const payload = result.runs[0].requests[0].payloadJson
+  expect(payload).toContain('重试问题')
+  expect(payload).toContain(earlier.toolCalls[0].callId)
+  expect(payload).not.toContain(firstCall.callId)
+  expect(payload).not.toContain(secondCall.callId)
+  expect(result.toolCalls).toHaveLength(3)
+  expect(result.runs[0].status).toBe('succeeded')
 })
+test('报错后可反复从断点继续，保留同批成功和拒绝的结果，不重复执行', async () => {
+  const { id } = await setup(), session = (await load(id)).session!
+  await edit(id, { type: 'session.settings', settings: { ...session.settings, toolHistoryMode: 'none' } })
+  responsePlan = ['tool', 'failure']; batchSize = 2; toolNames = ['read_file', 'list_directory']
+  const original = await edit(id, { type: 'send', text: '检查工作区' }); if (original.kind !== 'run') throw new Error('无运行')
+  const allow = await waiting(id)
+  await command({ type: 'tool.approve', sessionId: id, runId: original.id, callId: allow.callId, allow: true, remember: false })
+  const deny = await waiting(id)
+  await command({ type: 'tool.approve', sessionId: id, runId: original.id, callId: deny.callId, allow: false, remember: false })
+  const failed = await finish(id, original.id)
+  expect(failed.runs[0].status).toBe('failed')
+  expect(failed.toolGroups[0].enabled).toBe(false)
+  expect(failed.generation.resume).toMatchObject({ runId: original.id, issue: null })
+  responsePlan = ['tool', 'failure']; batchSize = 1
+  const first = await edit(id, { type: 'resume', runId: original.id }); if (first.kind !== 'run') throw new Error('无续跑')
+  const fresh = await waiting(id)
+  expect(fresh.runId).toBe(first.id)
+  await command({ type: 'tool.approve', sessionId: id, runId: first.id, callId: fresh.callId, allow: true, remember: false })
+  const failedAgain = await finish(id, first.id)
+  expect(failedAgain.runs[0].status).toBe('failed')
+  await page.reload(); await openSession(page, '工具验收会话')
+  await page.getByLabel('输入消息').fill('保留输入框草稿')
+  await page.getByRole('button', { name: '预览断点续跑的上下文', exact: true }).click()
+  const preview = page.getByRole('dialog', { name: '上下文预览', exact: true })
+  await preview.getByRole('button', { name: /工具定义与历史/ }).click()
+  await expect(preview.getByText('第 1 组工具记录')).toBeVisible()
+  await page.keyboard.press('Escape')
+  responsePlan = ['answer']
+  await page.getByRole('button', { name: '从断点继续', exact: true }).click()
+  await expect.poll(async () => (await load(id)).runs[0].status).toBe('succeeded')
+  const state = await load(id)
+  expect(state.runs[0]).toMatchObject({ trigger: 'resume', retriedRunId: first.id, replyId: failed.runs[0].replyId })
+  expect(state.runs[0].requests).toHaveLength(1)
+  const priorPayload = failedAgain.runs[0].requests[0].payloadJson
+  const payload = state.runs[0].requests[0].payloadJson
+  for (const input of [priorPayload, payload]) {
+    expect(input).toContain(allow.callId); expect(input).toContain(deny.callId)
+    expect(input).toContain('用户未批准执行'); expect(input).not.toContain('保留输入框草稿')
+  }
+  expect(priorPayload).not.toContain(fresh.callId)
+  expect(payload).toContain(fresh.callId)
+  expect(state.toolCalls).toEqual(failedAgain.toolCalls)
+  expect(state.toolCalls.slice(0, 2)).toEqual(failed.toolCalls)
+  expect(state.runs.find(run => run.id === original.id)?.requests).toEqual(failed.runs[0].requests)
+  await expect(page.getByLabel('输入消息')).toHaveValue('保留输入框草稿')
+})
+
+test('主动停止后从工具断点继续，采用已完成的文字且不追加重复回复', async () => {
+  const { id } = await setup()
+  responsePlan = ['tool', 'answer']; holdAfterTool = '没完成的思考片段'; toolText = '先检查工作区。'
+  const start = await edit(id, { type: 'send', text: '检查工作区' }); if (start.kind !== 'run') throw new Error('无运行')
+  const call = await waiting(id)
+  await command({ type: 'tool.approve', sessionId: id, runId: start.id, callId: call.callId, allow: true, remember: false })
+  await expect.poll(async () => (await load(id)).active[0]?.phase).toBe('thinking')
+  await command({ type: 'stop', sessionId: id, runId: start.id })
+  const stopped = await finish(id, start.id), partial = stopped.session!.messages.at(-1)!
+  expect(partial).toMatchObject({ text: toolText, status: 'cancelled' })
+  holdAfterTool = false; responsePlan = ['answer']
+  const resumed = await edit(id, { type: 'resume', runId: start.id }); if (resumed.kind !== 'run') throw new Error('无续跑')
+  const final = await finish(id, resumed.id)
+  expect(final.session!.messages).toHaveLength(stopped.session!.messages.length)
+  expect(final.session!.messages.at(-1)).toMatchObject({ id: partial.id, text: `${toolText}\n\n${answerText}`, status: 'complete' })
+  expect(final.toolCalls).toEqual(stopped.toolCalls)
+  expect(final.runs[0].requests[0].payloadJson).toContain(call.callId)
+  expect(final.runs[0].requests[0].payloadJson).not.toContain('没完成的思考片段')
+  expect(final.toolGroups[0].beforeMessageId).toBe(partial.id)
+})
+
 test('纯工具实例独立纳入、逐项停用、移除后保留记录与入口但撤销授权', async () => {
   const { id } = await setup(); let state = await runWithApproval(id, true)
   for (const tool of state.tools) await edit(id, { type: 'tool.state', key: tool.key, enabled: false })
@@ -2393,6 +2476,8 @@ test('执行中断记录标为未知且不自动重放', async () => {
   await app.close(); mutate('unknown', state.runs[0].id); await launch()
   expect((await load(id)).toolCalls[0].status).toBe('unknown'); expect(requests).toHaveLength(2)
   expect((await load(id)).runs[0].status).toBe('interrupted')
+  expect((await load(id)).generation.resume?.issue).toContain('有工具结果未知')
+  await expect(edit(id, { type: 'resume', runId: state.runs[0].id })).rejects.toThrow('有工具结果未知')
   expect((await load(id)).session!.messages).toEqual(state.session!.messages)
   expect((await load(id)).tools).toHaveLength(3)
   expect(requests).toHaveLength(2)

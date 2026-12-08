@@ -271,6 +271,7 @@ export function Workspace() {
   const activeBySession = useMemo(() => new Map(state?.active.map((run) => [run.sessionId, run])), [state?.active])
   const active = session ? activeBySession.get(session.id) : undefined
   const sceneTurn = state?.sceneTurn ?? null
+  const resume = !active && !sceneTurn ? state?.generation.resume : null
   const sceneNotice = session ? sceneNotices[session.id] : undefined
   const modelChoosesSpeaker = !!session?.scene && session.scene.memberIds.length > 1 && session.settings.sceneSpeakerMode === 'model'
   const [statusViews, setStatusViews] = useState<Partial<Record<string, StatusReplyView>>>({})
@@ -935,6 +936,7 @@ export function Workspace() {
                   blockerId={modelBlockerId} tools={state.tools}
                   resetThinking={() => updateSessionThinking(undefined, session.settings.modelProfileId)}
                   openModelSettings={() => setEditor({ kind: 'global', showModelConnection: true })} />
+                {resume?.issue && <span className="hint" role="status">{resume.issue}</span>}
               </div>
               {session.scene && <SceneSpeakerPicker key={session.id} scene={session.scene} entities={state.entities} activeId={active?.speakerId} activity={sceneTurn} modelChooses={modelChoosesSpeaker} disabled={busy || generationBlocked} choose={speakerId => {
                 const current = modelChoosesSpeaker && !session.scene!.speakerPinned ? null : session.scene!.nextSpeakerId
@@ -942,6 +944,10 @@ export function Workspace() {
                 composerRef.current?.focus()
               }} />}
               <div className="composer-actions">
+                {resume && !resume.issue && <>
+                  <button type="button" className="icon-button composer-preview-entry" aria-label="预览断点续跑的上下文" title="预览断点续跑的上下文" aria-haspopup="dialog" onClick={() => openPreview({ type: 'resume', runId: resume.runId })}><Layers3 size={14} aria-hidden="true" /></button>
+                  <Button variant="secondary" className="secondary-button" disabled={busy || statusPending || (statusFailed && resume.result.kind !== 'replace') || generationBlocked || !canSend} onClick={() => send({ type: 'resume', sessionId: session.id, version: session.version, runId: resume.runId })}><Play size={12} />从断点继续</Button>
+                </>}
                 {!active && !sceneTurn && state.generation.retry && <><button type="button" className="icon-button composer-preview-entry" aria-label="预览重试的上下文" title="预览重试的上下文" aria-haspopup="dialog" onClick={() => openPreview({ type: 'retry', runId: state.generation.retry!.runId })}><Layers3 size={14} aria-hidden="true" /></button><Button className="secondary-button" disabled={busy || statusPending || (statusFailed && state.generation.retry.result.kind !== 'replace') || generationBlocked || !canSend} onClick={() => send({ type: 'retry', sessionId: session.id, version: session.version, runId: state.generation.retry!.runId })}><RotateCcw size={12} />重试</Button></>}
                 <ComposerModelPicker key={session.id} config={state.global} modelProfileId={session.settings.modelProfileId}
                   sessionThinkingLevels={session.settings.thinkingLevels}

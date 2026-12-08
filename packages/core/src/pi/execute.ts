@@ -33,6 +33,7 @@ export interface ExecuteInput {
   tools?: AgentTool[]; beforeToolCall?: AgentLoopConfig['beforeToolCall']
   terminalTool?: string
   requireReplyText?: boolean
+  completedText?: string
   priorUsage?: { requests: number; calls: number; milliseconds: number }
   onUsage?: (usage: { requests: number; calls: number; milliseconds: number }) => void
   onEvent?: (event: AgentEvent, requestDurationMs?: number) => ReturnType<AgentEventSink>
@@ -65,7 +66,7 @@ function budgetNotice(budget: RunBudget, requests: number, calls: number, millis
 
 /** 每次调用只有一份初始上下文，后续工具循环由 pi 调度。 */
 export async function executeOnce(input: ExecuteInput): Promise<ExecutionResult> {
-  let text = '', previousText = '', endedWithTools = false, requests = input.priorUsage?.requests ?? 0, calls = input.priorUsage?.calls ?? 0, limited: RunLimit | undefined
+  let text = input.completedText ?? '', previousText = '', endedWithTools = false, requests = input.priorUsage?.requests ?? 0, calls = input.priorUsage?.calls ?? 0, limited: RunLimit | undefined
   if (input.signal.aborted) return { status: 'cancelled', text }
   const budget = { ...input.budget }
   const hasBudget = Object.values(budget).some((value) => value !== undefined)

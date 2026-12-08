@@ -1,7 +1,7 @@
 import { currentResources, contentRefKey, type ContentKind, type ContentDraft, type ContentPreview, type ContentRef } from '../contracts/entity-content'
 import { ProcessingStore } from '../storage/processing-store'
 import { configSchemaFor, type ProcessingAttempt, type ProcessingTrial } from '../contracts/processing'
-import { planLine, processingPlan, trialStep } from './processing'
+import { planLine, trialStep } from './processing'
 import { Scenes, memberContext } from './scenes'
 import { SceneTurns, shouldChooseSpeaker } from './scene-turns'
 import { executeOnce } from '../pi/execute'
@@ -37,6 +37,7 @@ import { SpeechStore } from '../storage/speech'
 import { RunService, type PrepareModel } from './runs'
 import { appendMessage, prepareRunInput } from './run-input'
 import { canRetry, continuationTarget, replacementTarget } from './operations'
+import { checkpoint, resumedRunIds } from './checkpoint'
 import { initializeMessages } from './initialize'
 import { selectInitialGreeting, selectReplyVersion } from './reply-versions'
 import { SessionTitles } from './session-titles'
@@ -145,7 +146,7 @@ export class ChatService {
     if (!session || !entity || !resolved) return { ...catalog,
       ...(session ? { selection: 'unavailable', unavailableSessionEntityId: session.entityId } as const : { selection: 'none', unavailableSessionEntityId: null } as const),
       session: null, currentEntity: null, sessionModel: null, sessionThinking: null, hasCredential: false, contextUsage: null, preview: null,
-      generation: { regenerate: null, continue: null, retry: null }, worldBookPreview: null, statusPanel: null, moduleIssues: {}, replyRegex: { rules: [], issue: null },
+      generation: { regenerate: null, continue: null, retry: null, resume: null }, worldBookPreview: null, statusPanel: null, moduleIssues: {}, replyRegex: { rules: [], issue: null },
       illustrations: [], tools: [], toolCalls: [], toolGroups: [], toolGrants: [], executions: [], runSteps: [], memoryBooks: [],
     }
     const executions = this.store.executions(session.id), latest = executions.at(-1)
@@ -172,6 +173,9 @@ export class ChatService {
     const groups = this.tools.contextGroups(session.id,session.scene && entity.id)
     const { moduleIssues, replyRegex, tools, entries, messageEntries, preview } = await readSessionContext(entity, session, registry, shared, groups, global.operationTimeouts?.regex)
     const target = replacementTarget(session), continuation = continuationTarget(session)
+    const toolCalls = this.tools.calls(session.id)
+    const retained = latest && canRetry(latest) ? checkpoint(session, executions, latest,
+      session.scene && latest.speakerId !== entity.id ? this.tools.groups(session.id) : groups, toolCalls) : null
     const estimatedInputTokens = preview.ok ? estimateInput(preview.value, tools.filter((tool) => tool.enabled && !tool.issue && !tool.afterReply), this.counter({
       modelId: resolved.model.provider.modelId, connection: resolved.connection, download: global.chatPreferences.downloadTokenizers !== false,
     })) : null
@@ -182,11 +186,12 @@ export class ChatService {
         sessionOverride: sessionThinkingOverride(session.settings) ?? null, effective: resolved.model.thinkingLevel ?? null, issue: thinkingIssue(resolved.model) },
       preview, contextUsage: { ...resolveContextWindow(resolved.model), estimatedInputTokens },
       generation: { regenerate: target ? { messageId: target } : null, continue: continuation ? { messageId: continuation } : null,
-        retry: latest && canRetry(latest) ? { runId: latest.id, result: latest.result } : null },
+        retry: latest && canRetry(latest) ? { runId: latest.id, result: latest.result } : null,
+        resume: latest && retained ? { runId: latest.id, result: latest.result, issue: retained.issue } : null },
       worldBookPreview: preview.ok ? { ok: true, books: describeWorldBookActivity(preview.value, session, global.worldBooks ?? [], null) } : { ok: false, error: preview.error },
       moduleIssues, replyRegex, tools, executions, dismissedRunIds: this.store.dismissedRunIds(session.id), statusPanel: panel?.view ?? null,
       memoryBooks: books.map(({ instanceId, scope, name, revision, entries, id }) => ({ instanceId, scope, name, revision, entries, lockedBy: this.runs.memoryOwner(id) })),
-      ...presentation.distribute(publications), illustrations: new IllustrationStore(this.store.db).list(session.id), toolCalls: this.tools.calls(session.id), toolGroups: groups,
+      ...presentation.distribute(publications), illustrations: new IllustrationStore(this.store.db).list(session.id), toolCalls, toolGroups: groups,
       toolGrants: [...this.tools.grants(session.id), ...(session.scene ? [] : this.tools.entityGrants(entity.id))], runSteps: this.tools.steps(session.id),
     }
   }
@@ -311,13 +316,13 @@ export class ChatService {
       : { ok: false, error: compiled.error }
   }
   async previewInput(query: ChatInputPreviewQuery): Promise<ChatInputPreview> {
-    const { session, operation, resolved, registry, entity, groups, draftId, compiled, tools: enabledTools, global } = await this.compileInputPreview(query)
+    const { session, operation, resolved, registry, entity, groups, draftId, compiled, tools: enabledTools, plan, retained, processingTrigger, global } = await this.compileInputPreview(query)
     if (!compiled.ok) return { ok: false, error: compiled.error }
     const tools = enabledTools().map((tool) => tool.info)
     return {
       ok: true,
       scope: draftId ? 'draft' : operation.result.kind === 'replace' ? 'replacement' : operation.result.kind === 'extend' ? 'continuation' : 'saved',
-      processing: processingPlan(entity, session, registry, global).map(p => planLine(p, operation.trigger)),
+      processing: plan.map(p => retained && p.stage === 'before' ? `发送前 · ${p.name} · 不重新执行` : planLine(p, processingTrigger)),
       window: resolveContextWindow(resolved.model), modelName: resolved.profile.name,
       ...describeInput(compiled.value, session, entity, registry.list(), tools, groups, draftId, this.counter({
         modelId: resolved.model.provider.modelId, connection: resolved.connection, download: global.chatPreferences.downloadTokenizers !== false,
@@ -1041,14 +1046,15 @@ export class ChatService {
         if (this.isActive(session.id)) throw new Error('生成结束后才能切换回复版本')
         this.messageEntry(session, command.messageId)
         const previousRunId = session.messages.find((item) => item.id === command.messageId)?.runId ?? null
-        selectReplyVersion(session, command.messageId, command.runId, this.store.executions(session.id))
+        const runs = this.store.executions(session.id)
+        selectReplyVersion(session, command.messageId, command.runId, runs)
         if (previousRunId === command.runId) {
           this.store.saveSession(session); break
         }
         const entity = this.store.historicalEntity(session.entityId)
         const calls = this.tools.calls(session.id)
-        const revertChanges = entity && previousRunId ? runMemoryChanges(calls, previousRunId, entity, session.id, this.dependencies.registry) : []
-        const applyChanges = entity ? runMemoryChanges(calls, command.runId, entity, session.id, this.dependencies.registry) : []
+        const revertChanges = entity && previousRunId ? runMemoryChanges(calls, resumedRunIds(runs, previousRunId), entity, session.id, this.dependencies.registry) : []
+        const applyChanges = entity ? runMemoryChanges(calls, resumedRunIds(runs, command.runId), entity, session.id, this.dependencies.registry) : []
         const plan = planMemorySync(this.memory, revertChanges, applyChanges)
         if (entity) this.assertMemoryIdle(plan.nextEntries.keys(), entity)
         this.store.transaction(() => {
@@ -1089,7 +1095,7 @@ export class ChatService {
           return changed
         }
         const entity = this.store.historicalEntity(session.entityId)
-        const changes = entity && target?.runId ? runMemoryChanges(this.tools.calls(session.id), target.runId, entity, session.id, this.dependencies.registry) : []
+        const changes = entity && target?.runId ? runMemoryChanges(this.tools.calls(session.id), resumedRunIds(this.store.executions(session.id), target.runId), entity, session.id, this.dependencies.registry) : []
         const plan = planMemorySync(this.memory, changes, [])
         if (entity) this.assertMemoryIdle(plan.nextEntries.keys(), entity)
         this.store.transaction(() => {
@@ -1188,6 +1194,7 @@ export class ChatService {
       case 'send':
       case 'generate':
       case 'retry':
+      case 'resume':
       case 'regenerate':
       case 'continue': {
         const session = this.session(command.sessionId, command.version)

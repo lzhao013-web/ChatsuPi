@@ -299,6 +299,26 @@ test('授权在定稿前可见，补跑不重发工具，定稿替代整次主�
   expect((await trace(id)).mainRequests).toEqual([2, 3])
 })
 
+test('从主模型的工具断点继续时复用发送前结果，仍按原触发条件定稿', async () => {
+  const s = await state(), entity = s.currentEntity!, def = s.modules.find(m => m.moduleId === 'file-tools')!, instanceId = randomUUID()
+  const folder = join(profile, 'checkpoint'); await mkdir(folder); await writeFile(join(folder, 'notice.txt'), '断点材料')
+  entity.instances.push({ instanceId, moduleId: def.moduleId, configVersion: def.configVersion, name: '读公告原文', enabled: true, config: def.defaultConfig })
+  await saveEntity(entity); await command({ type: 'module.include', sessionId, version: (await state()).session!.version, instanceId })
+  const session = (await state()).session!; await command({ type: 'session.settings', sessionId, version: session.version, settings: { ...session.settings, workspaceDirectory: folder } })
+  pause = '主'; const id = await send('按资料写通知')
+  await page.getByRole('button', { name: '允许这次调用', exact: true }).click()
+  await expect.poll(kinds).toEqual(['前', '主', '主'])
+  await command({ type: 'stop', sessionId, runId: id }); await idle()
+  pause = null
+  await page.getByRole('button', { name: '从断点继续', exact: true }).click(); await idle()
+  const done = await state()
+  expect(kinds()).toEqual(['前', '主', '主', '主', '核', '改'])
+  expect(requests[3].body).toContain('保留报名日期')
+  expect(requests[3].body).toContain('断点材料')
+  expect(done.toolCalls).toHaveLength(1)
+  expect(done.session!.messages.at(-1)!.text).toBe(final)
+})
+
 test('历史替换保留聊天原文，续写只定稿新增部分', async () => {
   await send('最初的用户原文'); await idle()
   const s = await state(), entity = s.currentEntity!, pre = entity.instances[1].config.step as ProcessingStep

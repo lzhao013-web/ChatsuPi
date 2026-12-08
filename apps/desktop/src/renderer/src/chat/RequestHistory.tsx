@@ -93,7 +93,7 @@ export function RequestHistory({ state, close }: { state: SessionChatState; clos
               <span className={`ui-pill ${runStatusTones[run.status]}`}>{runStatusNames[run.status]}</span>
               <strong>{triggerNames[run.trigger]}</strong>
               <span className="ui-pill">{run.result.kind === 'replace' ? '替换既有回复' : run.result.kind === 'extend' ? '续写末尾回复' : '追加回复'}</span>
-              {run.retriedRunId && <span className="ui-pill" title={`重试来源运行：${run.retriedRunId}`}>重试运行</span>}
+              {run.retriedRunId && <span className="ui-pill" title={`来源运行：${run.retriedRunId}`}>{run.trigger === 'resume' ? '断点续跑' : '重试运行'}</span>}
             </div>
             <time className="hint" dateTime={run.createdAt}>{dateTimeFormat.format(new Date(run.createdAt))}</time>
           </div>
