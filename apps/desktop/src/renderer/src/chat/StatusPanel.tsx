@@ -1,5 +1,5 @@
 import { createElement, useMemo, type CSSProperties, type ReactNode } from 'react'
-import type { DisplayResource, ContentSnapshot } from '@chatsupi/core/entity-content'
+import type { SlottedResource, ContentSnapshot } from '@chatsupi/core/entity-content'
 import { ResourceValue } from './ResourceValue'
 import { matchesStatus, parseStatusTemplate, statusNumberMax, type StatusField, type StatusPanel,
   type StatusTemplateNode, type StatusValue, type StatusValues } from '@chatsupi/core/status-panel'
@@ -7,7 +7,7 @@ import { StatusStyleFrame } from './StatusStyleFrame'
 import './status-panel.css'
 
 export function StatusPanelContent({ design, values, name, historical = false, controls, sources, resources }: {
-  resources?: readonly DisplayResource[]
+  resources?: readonly SlottedResource[]
   sources?: ContentSnapshot
   design: StatusPanel; values: StatusValues; name: string; historical?: boolean
   controls?: { fixed?: ReactNode; reply?: ReactNode; notice?: ReactNode; details?: ReactNode }
@@ -56,10 +56,10 @@ export function StatusPanelContent({ design, values, name, historical = false, c
       </div>
     }
     if (node.kind === 'panel-resources') {
-      const { type, label } = node.binding
-      const items = resources?.filter(r => r.content.kind === type) ?? []
-      return <section key={key} {...node.props} className={`status-layout-resources ${node.props.className ?? ''}`} data-kind="resources" data-resource-type={type} aria-label={label}><strong>{label}</strong>
-        {items.length ? items.map(item => <figure key={item.id}><figcaption>{item.label}</figcaption><ResourceValue label={item.label} result={item.content} playback={'versionKey' in item} /></figure>) : <small className="hint">暂无此类资源</small>}
+      const { type, label, slot } = node.binding
+      const items = resources?.filter(r => r.content.kind === type && r.slot === slot) ?? []
+      return <section key={key} {...node.props} className={`status-layout-resources ${node.props.className ?? ''}`} data-kind="resources" data-resource-type={type} data-resource-slot={slot} aria-label={label}><strong>{label}</strong>
+        {items.length ? items.map(item => <figure key={item.id}>{item.label !== label && <figcaption>{item.label}</figcaption>}<ResourceValue label={item.label} result={item.content} playback={'versionKey' in item} /></figure>) : <small className="hint">{slot === undefined ? '暂无此类资源' : '暂无投递内容'}</small>}
       </section>
     }
     const { slot, type, label } = node.binding

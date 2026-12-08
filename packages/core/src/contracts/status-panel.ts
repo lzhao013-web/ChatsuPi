@@ -1,10 +1,10 @@
 import { z } from 'zod'
 import type { ImageContent } from '@earendil-works/pi-ai'
-import { contentRefSchema, type ContentKind, type DisplayResource, type ContentRef, type ContentSnapshot, type EntityContentReader } from './entity-content'
+import { contentRefSchema, type ContentKind, type SlottedResource, type ContentRef, type ContentSnapshot, type EntityContentReader } from './entity-content'
 
 import { parseStatusTemplate, statusConditionSchema as conditionSchema, statusContentSlots, statusIdentifier as fieldId, statusTemplateTagList, type StatusCondition } from './status-template'
 
-export { parseStatusTemplate, statusContentSlots, resourceKinds, statusContentTag, type StatusCondition, type StatusTemplateNode } from './status-template'
+export { parseStatusTemplate, statusContentSlots, statusResourceAreas, statusResourcePresentation, resourceKinds, statusContentTag, type StatusCondition, type StatusTemplateNode } from './status-template'
 const label = z.string().trim().min(1).max(80)
 const words = z.string().max(600)
 const item = z.string().trim().min(1).max(120)
@@ -187,6 +187,7 @@ export const statusPanelSchema = z.strictObject({
   if (template.issues.length) return
   const kinds = new Set<ContentKind>()
   const slotTypes = new Map<string, ContentKind>()
+  const placements = new Set<string>()
   const actionSlots = new Set<string>()
   for (const node of template.bindings) {
     if (node.kind === 'panel-field') {
@@ -199,14 +200,20 @@ export const statusPanelSchema = z.strictObject({
       if (slotTypes.has(slot) && slotTypes.get(slot) !== type) issue(['html'], `内容位置「${slot}」的类型不一致`)
       slotTypes.set(slot, type)
     } else if (node.kind === 'panel-resources') {
-      if (kinds.has(node.binding.type)) issue(['html'], '每种类型只能由一个资源区域接管')
-      kinds.add(node.binding.type)
+      const { slot, type } = node.binding
+      if (slot !== undefined) {
+        if (placements.has(slot)) issue(['html'], `投递位置「${slot}」不可重复`)
+        placements.add(slot)
+      } else {
+        if (kinds.has(type)) issue(['html'], '每种类型只能由一个资源区域接管')
+        kinds.add(type)
+      }
     } else {
       if (actionSlots.has(node.binding.source)) issue(['html'], '固定按钮和本轮按钮各只能有一个插槽')
       actionSlots.add(node.binding.source)
     }
   }
-  if (!fields.length && !kinds.size && !slotTypes.size) issue(['fields'], '至少需要一个状态字段、只读内容位置或资源区域')
+  if (!fields.length && !kinds.size && !slotTypes.size && !placements.size) issue(['fields'], '至少需要一个状态字段、只读内容位置或资源区域')
   for (const condition of template.conditions) check(condition, ['html', 'data-when'])
 })
 export type StatusPanel = z.infer<typeof statusPanelSchema>
@@ -214,10 +221,10 @@ export const statusPanelAuthoringGuide = [
   '把面板当作一个小网页来设计：html 写结构和阅读顺序，css 写排版、主题和响应式。用 section、header、div、标题、列表、表格、details/summary 等 HTML 标签自由嵌套。details 加 open 表示默认展开。只写 HTML 片段，不写 html/head/body、style 属性、脚本、表单、外链或外部资源。装饰图片可用 CSS 的 data: URL。',
   `除 panel-* 绑定标记外，只允许这些 HTML 标签：${statusTemplateTagList}。`,
   '动态值用 <panel-field ref="字段ID"></panel-field>，可加 view="badge" 或 view="meter"（仅数值），label 覆盖标题，suffix 添加单位，hide-value 隐藏值文字。所有 panel-* 标记必须为空并显式闭合，支持 class。不要把样例值写成静态文本。',
-  '只读内容用 <panel-content slot="portrait" type="image" label="立绘"></panel-content>，在实体中选择来源。接管某类资源用 <panel-resources type="image" label="图片"></panel-resources>，每种类型最多一个。两种标记都必须提供非空 label（最多 80 字符）。slot 须符合 ^[a-z][a-z0-9_]{0,31}$，不得使用保留名称。type 可为 text、image、audio、number、boolean、list。纯资料面板可用 fields:[]，但须有内容或资源标记。',
+  '只读内容用 <panel-content slot="portrait" type="image" label="立绘"></panel-content>，在实体中选择来源。接管某类资源用 <panel-resources type="image" label="图片"></panel-resources>，每种类型最多一个。要让正文模型只投递选定的产出，使用 <panel-resources slot="scene_art" type="image" label="场景图"></panel-resources>。有 slot 的区域不自动接管同类资源，可以有多个同类型的位置，投递位置 ID 在面板内不能重复。两种标记都必须提供非空 label（最多 80 字符）。slot 须符合 ^[a-z][a-z0-9_]{0,31}$，不得使用保留名称。type 可为 text、image、audio、number、boolean、list。纯资料面板可用 fields:[]，但须有内容或资源标记。',
   '固定按钮用 <panel-actions source="fixed"></panel-actions>，本轮选项用 <panel-actions source="reply"></panel-actions>，各最多一处。可放在任意容器内。省略标记的按钮区显示在模板末尾。用 CSS 设计按钮，不用普通 HTML 按钮伪造动作。固定按钮仍在 actions 里定义 id、label、effect，可附 requirements。',
   `任何元素都可用 data-when 属性按当前字段值条件渲染，例如 data-when='{"field":"energy","op":"lte","value":2}'，CSS 可用 :has() 感知它是否出现。op 为 eq/ne/lt/lte/gt/gte（大小比较只用于数值），列表用 contains/notContains。value 可用常量或 {"field":"另一个字段ID"}。`,
-  'CSS 中 [data-layout-root] 是模板根节点，[data-field] 是字段（数值与选项可用 data-value），[data-slot] 是只读内容，[data-resource-type] 是资源区域，[data-kind="actions"] 和 [data-kind="reply-actions"] 是按钮区，[data-action="动作ID"] 是按钮。[aria-disabled="true"] 是不可用按钮。@container status-panel 可按面板宽度调整。默认主题变量有 --status-canvas、--status-ink、--status-muted、--status-line、--status-accent，html[data-theme] 可区分明暗。',
+  'CSS 中 [data-layout-root] 是模板根节点，[data-field] 是字段（数值与选项可用 data-value），[data-slot] 是只读内容，[data-resource-type] 是资源区域，[data-resource-slot] 是指定投递位置，[data-kind="actions"] 和 [data-kind="reply-actions"] 是按钮区，[data-action="动作ID"] 是按钮。[aria-disabled="true"] 是不可用按钮。@container status-panel 可按面板宽度调整。默认主题变量有 --status-canvas、--status-ink、--status-muted、--status-line、--status-accent，html[data-theme] 可区分明暗。',
   '固定动作的 chat.send 发送文字，chat.draft 预填草稿，chat.generate 直接生成，status.change 保存 changes，可加 generateReply:true。modelActions 只开放正文定稿后的 chat.send（把行动意图送入下一轮）或 status.change（切换设置）。已发生的行为不出确认按钮。',
   '字段的 model 决定是否自动结算。modelAction 仅用于非剧情的 choice 设置字段，明确设为 true 才能切换，不继承 model。编辑已有字段时，省略 modelAction 保留原有授权。',
 ].join('\n')
@@ -452,13 +459,13 @@ export function statusContextText(design: StatusPanel, values: StatusValues, act
 }
 
 export interface StatusTurnView {
-  resources?: DisplayResource[]
+  resources?: SlottedResource[]
   content?: ContentSnapshot
   messageId: string; runId: string; base: StatusValues; values: StatusValues
   state: 'pending' | 'failed' | 'applied' | 'skipped'; issue?: string; retryable?: boolean; actions?: StatusActionRecord[]; optionsIssue?: string
 }
 export interface StatusPanelView {
-  resources?: DisplayResource[]
+  resources?: SlottedResource[]
   content?: ContentSnapshot
   instanceId: string; groupId: string; entityRevision: number; name: string; design: StatusPanel; values: StatusValues
   current: StatusTurnView | null; turns: StatusTurnView[]; actions?: StatusActionRecord[]; replyActions?: DeclaredPanelAction[]

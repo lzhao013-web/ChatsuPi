@@ -18,7 +18,7 @@ export function StatusPanelField({ name, setName, design, change, lockedFields, 
   design: StatusPanel | null; change: (config: StatusPanel) => void; lockedFields: boolean; lockedBehavior: boolean
   global: GlobalConfiguration; setBusy: (value: boolean) => void; initialSource?: string
 }) {
-  const [collection, setCollection] = useState(false)
+  const [displayMode, setDisplayMode] = useState<'source' | 'all' | 'placement'>('source')
   const [slotLabel, setSlotLabel] = useState('')
   const [slotType, setSlotType] = useState<ContentKind>('text')
   const [prompt, setPrompt] = useState('')
@@ -165,14 +165,21 @@ export function StatusPanelField({ name, setName, design, change, lockedFields, 
       </div>
     </details>
     <details className="settings-disclosure"><summary>添加只读内容位置</summary>
-      <label>展示方式<select value={collection ? 'all' : 'one'} onChange={event => setCollection(event.target.value === 'all')}><option value="one">绑定一个来源</option><option value="all">接管这一类型的资源</option></select></label>
-      <p className="hint">{collection ? '自动展示本成员公开的同类内容。回复中的同类产出改在此处展示，无需逐个绑定。' : '装配到实体时选择具体来源。'}</p>
+      <label>展示方式<select value={displayMode} onChange={event => {
+        const value = event.target.value
+        if (value === 'source' || value === 'all' || value === 'placement') setDisplayMode(value)
+      }}><option value="source">绑定一个来源</option><option value="all">接管这一类型的资源</option><option value="placement">接收模型指定的资源</option></select></label>
+      <p className="hint">{displayMode === 'source' ? '装配到实体时选择具体来源。' : displayMode === 'all'
+        ? '自动展示本成员公开的同类内容。回复中的同类产出改在此处展示，无需逐个绑定。'
+        : '模型可以把本轮选中的资源放到这里，不在消息下方重复展示。没有投递的同类资源不受影响。'}</p>
       <label>位置名称<input value={slotLabel} maxLength={80} onChange={event => setSlotLabel(event.target.value)} placeholder="例如：立绘、项目要求" /></label>
       <label>内容类型<select value={slotType} onChange={event => setSlotType(contentKind.parse(event.target.value))}>{contentKind.options.map(type => <option key={type} value={type}>{contentKindLabels[type]}</option>)}</select></label>
       <Button type="button" variant="secondary" disabled={working || source !== null || !slotLabel.trim()} onClick={() => {
         const used = new Set(design && statusContentSlots(design.html).map(s => s.slot))
         let n = 1; while (used.has(`source_${n}`)) n++
-        const tag = statusContentTag(slotType, slotLabel.trim(), collection ? undefined : `source_${n}`)
+        const target = displayMode === 'all' ? undefined : { mode: displayMode,
+          slot: displayMode === 'source' ? `source_${n}` : `target_${crypto.randomUUID().replaceAll('-', '').slice(0, 20)}` }
+        const tag = statusContentTag(slotType, slotLabel.trim(), target)
         const next = statusPanelSchema.safeParse({ fields: [], ...design, html: design ? `${design.html}\n${tag}` : tag })
         if (!next.success) { setError(statusValidationMessage(next.error)); return }
         setPrevious(design); change(next.data); setSlotLabel(''); setError('')

@@ -1204,6 +1204,7 @@ export class ChatService {
         const { registry, shared } = sessionModules(this.memory, this.status, forSession(session).forInstances(entity.instances), entity, session)
         const tool = resolveTools(entity, session, registry, shared).find((item) => item.info.key === command.key)
         if (!tool) throw new Error('工具不属于当前有效模块')
+        if (tool.info.moduleManaged) throw new ToolError('此工具随所属模块启用，无需单独设置。')
         const preference = toolPreferenceKey(tool.info)
         session.context.disabledTools = session.context.disabledTools.filter((key) => key !== preference)
         if (!command.enabled) session.context.disabledTools.push(preference)

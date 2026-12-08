@@ -2,8 +2,8 @@ import { currentResources } from '../contracts/entity-content'
 import { z } from 'zod'
 import type { Entity, ResultTarget, Session } from '../contracts/chat'
 import type { ModuleSessionScope, RunBudget } from '../contracts/configuration'
-import { resourceKinds, resolvePanelContent, applyStatusChanges, statusProposalSchema, statusValidationMessage, statusContextText, statusNumberMax, statusValues, statusStateKey, availableReplyActions, evaluateStatusAction, replyActionDeclarationSchema, statusFieldAllowsModelAction,
-  type DeclaredPanelAction, type ReplyActionKind, type StatusActionRecord, type StatusPanelView, type StatusTurnView, type StatusValues } from '../contracts/status-panel'
+import { statusResourcePresentation, resolvePanelContent, applyStatusChanges, statusProposalSchema, statusValidationMessage, statusContextText, statusNumberMax, statusValues, statusStateKey, availableReplyActions, evaluateStatusAction, replyActionDeclarationSchema, statusFieldAllowsModelAction,
+  matchesStatus, parseStatusTemplate, type DeclaredPanelAction, type ReplyActionKind, type StatusActionRecord, type StatusPanelView, type StatusTemplateNode, type StatusTurnView, type StatusValues } from '../contracts/status-panel'
 import type { ModuleRegistry } from '../modules/registry'
 import { toolPreferenceKey } from '../contracts/tools'
 import { executeOnce, formatRunLimit, type ExecuteInput } from '../pi/execute'
@@ -11,16 +11,23 @@ import type { StatusStore, StatusTurn } from '../storage/status-store'
 
 import type { ResourceReceiver } from './resource-presentation'
 
+function showsResourceSlot(nodes: StatusTemplateNode[], slot: string, values: StatusValues): boolean {
+  return nodes.some(node => typeof node !== 'string' && (!node.when || matchesStatus(values, node.when)) &&
+    (node.kind === 'element' ? showsResourceSlot(node.children, slot, values) : node.kind === 'panel-resources' && node.binding.slot === slot))
+}
+
 export function panelResourceReceiver(panel: StatusPanelView): ResourceReceiver {
   const turns = new Map(panel.turns.map(turn => [turn.messageId, turn]))
+  let nodes: StatusTemplateNode[] | undefined
   return accepts => {
     // 历史当前值来自冻结快照。回复产出按版本投递，不写回快照。
     for (const target of [panel, ...panel.turns]) if (target.resources) target.resources = target.resources.filter(r => accepts.includes(r.content.kind))
-    return resource => {
+    return (resource, slot) => {
       const turn = turns.get(resource.messageId)
       const target = turn && turn !== panel.current ? turn : panel
+      if (slot !== undefined && !showsResourceSlot(nodes ??= parseStatusTemplate(panel.design.html).nodes, slot, target.values)) return false
       const values = target.resources ??= []
-      values.push(resource)
+      values.push(slot === undefined ? resource : { ...resource, slot })
     }
   }
 }
@@ -123,8 +130,8 @@ export function sessionStatus(store: StatusStore, registry: ModuleRegistry, enti
     const scope = { statusText: new Map([[instanceId, text]]), statusCurrent: new Map([[instanceId, base]]) }
     const reader = registry.withRuntimeContext(scope).contentFor(entity, session.context)
     const content = resolvePanelContent(style.html, binding.contentBindings, reader)
-    const kinds = resourceKinds(style.html)
-    const resources = kinds.length ? currentResources(reader, kinds) : undefined
+    const { automatic, slots } = statusResourcePresentation(style.html)
+    const resources = automatic.length || slots.length ? currentResources(reader, automatic) : undefined
     const last = session.messages.at(-1)
     const optionKinds = availableReplyActions(design)
     const enabledOptions = optionKinds.length > 0 && registry.tools(instance).some(({ tool, info }) => 'afterReply' in tool &&

@@ -1,6 +1,6 @@
 import { parseFragment, type DefaultTreeAdapterTypes } from 'parse5'
 import { z } from 'zod'
-import { contentKind, type ContentKind } from './entity-content'
+import { contentKind, type ContentKind, type ResourcePresentation } from './entity-content'
 
 export const statusIdentifier = z.string().regex(/^[a-z][a-z0-9_]{0,31}$/u, '标识须以小写字母开头，只用英文、数字和下划线且不超过 32 字符').refine(id => !Object.hasOwn(Object.prototype, id), '保留标识')
 const fieldReference = z.strictObject({ field: statusIdentifier })
@@ -22,7 +22,7 @@ const placeholderLabel = z.string().trim().min(1).max(80)
 const fieldBinding = z.strictObject({ ref: statusIdentifier, view: z.enum(['value', 'badge', 'meter']).default('value'),
   label: z.string().max(80).optional(), suffix: z.string().max(32).optional(), 'hide-value': z.string().optional() })
 const contentBinding = z.strictObject({ slot: statusIdentifier, type: contentKind, label: placeholderLabel })
-const resourceBinding = z.strictObject({ type: contentKind, label: placeholderLabel })
+const resourceBinding = z.strictObject({ type: contentKind, label: placeholderLabel, slot: statusIdentifier.optional() })
 const actionBinding = z.strictObject({ source: z.enum(['fixed', 'reply']) })
 const bindingSchemas = { 'panel-field': fieldBinding, 'panel-content': contentBinding, 'panel-resources': resourceBinding, 'panel-actions': actionBinding } as const
 
@@ -116,12 +116,22 @@ export function statusContentSlots(html: string) {
   return parseStatusTemplate(html).bindings.flatMap(node => node.kind === 'panel-content' ? [node.binding] : [])
 }
 
-export function resourceKinds(html: string): ContentKind[] {
-  return parseStatusTemplate(html).bindings.flatMap(node => node.kind === 'panel-resources' ? [node.binding.type] : [])
+export function statusResourceAreas(html: string) {
+  return parseStatusTemplate(html).bindings.flatMap(node => node.kind === 'panel-resources' ? [node.binding] : [])
 }
 
-export function statusContentTag(type: ContentKind, label: string, slot?: string): string {
+export function statusResourcePresentation(html: string): ResourcePresentation {
+  const areas = statusResourceAreas(html)
+  return { automatic: areas.flatMap(({ type, slot }) => slot === undefined ? [type] : []),
+    slots: areas.flatMap(area => area.slot === undefined ? [] : [{ ...area, slot: area.slot }]) }
+}
+
+export function resourceKinds(html: string): ContentKind[] {
+  return [...statusResourcePresentation(html).automatic]
+}
+
+export function statusContentTag(type: ContentKind, label: string, target?: { mode: 'source' | 'placement'; slot: string }): string {
   const escaped = label.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;')
-  return slot ? `<panel-content slot="${slot}" type="${type}" label="${escaped}"></panel-content>`
-    : `<panel-resources type="${type}" label="${escaped}"></panel-resources>`
+  const tag = target?.mode === 'source' ? 'panel-content' : 'panel-resources'
+  return `<${tag}${target ? ` slot="${target.slot}"` : ''} type="${type}" label="${escaped}"></${tag}>`
 }

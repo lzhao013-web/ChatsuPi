@@ -9,17 +9,44 @@ import { configureModel } from './fixtures/global-config'
 import { openSession } from './fixtures/session-navigation'
 import { goCatalogEntry } from '../packages/core/test-fixtures/opencode-go'
 
-test('手动画面与角色插画共用本机预设，授权编辑不改写原请求，回复版本不串图', async () => {
+test('手动与角色绘图共用预设，授权编辑、回复版本和指定资源投递各自独立', async () => {
   const profile = await mkdtemp(join(tmpdir(), 'chatsupi-drawing-')), prompts: string[] = [], chats: string[] = [], job = randomUUID()
   const png = await readFile('apps/desktop/src/renderer/public/app-icon.png')
   let wantsTool = false, refId = '', uploads = 0
+  let placementPhase: 'off' | 'draw' | 'place' | 'reply' = 'off', previousResourceId = ''
   const server = createServer(async (req,res) => {
     const chunks: Buffer[] = []; for await (const chunk of req) chunks.push(Buffer.from(chunk)); const raw = Buffer.concat(chunks).toString()
     if (req.url === '/upload/image') { uploads++; res.end(JSON.stringify({ name: 'selected.png', subfolder: '' })); return }
     if (req.url === '/prompt') { prompts.push(JSON.parse(raw).prompt['6'].inputs.text); res.end(JSON.stringify({ prompt_id: job })) }
     else if (req.url === `/history/${job}`) res.end(JSON.stringify({ [job]: { outputs: { '9': { images: [{ filename: 'out.png', subfolder: '', type: 'output' }] } } } }))
     else if (req.url?.startsWith('/view?')) res.end(png)
-    else { chats.push(raw); const tool = wantsTool; wantsTool = false; const delta = tool ? { role: 'assistant', tool_calls: [{ index: 0, id: 'illustrate', type: 'function', function: { name: 'generate_image', arguments: JSON.stringify({ scene: '场景初稿', extras: [0], references: [refId] }) } }] } : { role: 'assistant', content: '雨夜的车站' }; res.writeHead(200, { 'Content-Type': 'text/event-stream' }); res.end(`data: ${JSON.stringify({ id: 'test', choices: [{ index: 0, delta, finish_reason: tool ? 'tool_calls' : 'stop' }] })}\n\ndata: [DONE]\n\n`) }
+    else {
+      chats.push(raw)
+      const calls: { id: string; function: { name: string; arguments: string } }[] = []
+      const submit = (id: string, name: string, args: object) => calls.push({ id, function: { name, arguments: JSON.stringify(args) } })
+      let text = '雨夜的车站'
+      if (wantsTool || placementPhase === 'draw') {
+        submit('illustrate', 'generate_image', { scene: '场景初稿', extras: [0], references: [refId] })
+        wantsTool = false
+        if (placementPhase === 'draw') placementPhase = 'place'
+      } else if (placementPhase === 'place') {
+        const body = JSON.parse(raw) as { messages: { role: string; content: string; tool_call_id?: string }[] }
+        const drawing = body.messages.findLast(m => m.role === 'tool' && m.tool_call_id === 'illustrate')?.content ?? ''
+        const start = drawing.indexOf('[{"id":')
+        const [resource] = start < 0 ? [] : JSON.parse(drawing.slice(start)) as { id: string }[]
+        submit('wrong-slot', 'place_resource', { slot: 'tasks', resourceId: resource?.id })
+        submit('old-resource', 'place_resource', { slot: 'scene_art', resourceId: previousResourceId })
+        submit('place-art', 'place_resource', { slot: 'scene_art', resourceId: resource?.id })
+        submit('place-tasks', 'place_resource', { slot: 'tasks', content: { kind: 'list', value: ['换上斗篷', '核对行囊'] } })
+        placementPhase = 'reply'
+      } else if (placementPhase === 'reply') {
+        text = '场景图和清单已就位。'
+        placementPhase = 'off'
+      }
+      const delta = { role: 'assistant', ...(calls.length ? { tool_calls: calls.map((call, index) => ({ index, type: 'function', ...call })) } : { content: text }) }
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' })
+      res.end(`data: ${JSON.stringify({ id: 'test', choices: [{ index: 0, delta, finish_reason: calls.length ? 'tool_calls' : 'stop' }] })}\n\ndata: [DONE]\n\n`)
+    }
   })
   await new Promise<void>(done => server.listen(0,'127.0.0.1',done)); const address = server.address(); if (!address || typeof address === 'string') throw new Error('测试端口无效')
   await mkdir(join(profile, 'state'))
@@ -158,5 +185,81 @@ test('手动画面与角色插画共用本机预设，授权编辑不改写原�
     await command({ type: 'message.version', sessionId: id, version: await version(), messageId, runId: (await load(id)).executions.at(-1)!.id })
     await page.reload(); await openSession(page,'绘图测试会话')
     await expect(gallery.getByRole('img', { name: '本次对话生成的插画' })).toHaveCount(1)
+
+    const named = (await load(id)).global
+    named.statusPanels![0].fields = [{ id: 'view', label: '视图', kind: 'choice', choices: ['展示', '收起'], initial: '展示', model: false }]
+    named.statusPanels![0].styles[0].html = `<section data-when='{"field":"view","op":"eq","value":"展示"}'>
+<panel-resources slot="scene_art" type="image" label="场景图"></panel-resources></section>
+<panel-resources slot="tasks" type="list" label="待办清单"></panel-resources>`
+    await command({ type: 'global.save', config: named })
+    await page.reload(); await openSession(page,'绘图测试会话')
+    await page.getByRole('button', { name: '上下文', exact: true }).click()
+    const context = page.getByRole('complementary', { name: '会话上下文' })
+    await context.getByRole('button', { name: '工具与授权', exact: true }).click()
+    const tools = page.getByRole('dialog', { name: '会话工具与记录' })
+    await tools.getByRole('tab', { name: /工具与授权/u }).click()
+    const placement = tools.locator('.tool-toggle-row').filter({ hasText: '投递面板资源' })
+    await expect(placement.getByText('随模块启用', { exact: true })).toBeVisible()
+    await expect(placement.getByRole('checkbox')).toHaveCount(0)
+    await expect(tools.getByRole('checkbox', { name: '生成插画', exact: true })).toBeVisible()
+    const placementTool = (await load(id)).tools.find(tool => tool.name === 'place_resource')!
+    await expect(command({ type: 'tool.state', sessionId: id, version: await version(), key: placementTool.key, enabled: false }))
+      .rejects.toThrow('此工具随所属模块启用')
+    await tools.getByRole('button', { name: '关闭会话工具与记录' }).click()
+    await context.getByRole('button', { name: '关闭上下文' }).click()
+    previousResourceId = done.replyResources!.find(resource => resource.messageId === messageId)!.id
+    placementPhase = 'draw'
+    const placed = await command({ type: 'send', sessionId: id, version: await version(), text: '画场景图并和换装清单一起放到面板。' })
+    if (placed.kind !== 'run') throw new Error('未启动投递测试')
+    const drawingApproval = page.getByTestId('tool-call').filter({ hasText: '需要你授权执行' })
+    await drawingApproval.getByRole('button', { name: '允许这次调用' }).click()
+    await expect.poll(async () => (await load(id)).executions.find(run => run.id === placed.id)?.status).toBe('succeeded')
+    const latest = await load(id), placedMessage = latest.session!.messages.at(-1)!
+    expect(latest.toolCalls.filter(call => call.runId === placed.id).map(call => [call.callId, call.status])).toEqual([
+      ['illustrate', 'succeeded'], ['wrong-slot', 'failed'], ['old-resource', 'failed'], ['place-art', 'succeeded'], ['place-tasks', 'succeeded'],
+    ])
+    const placedResources = latest.replyResources!.filter(resource => resource.messageId === placedMessage.id)
+    expect(placedResources.map(resource => [resource.content.kind, resource.placement?.slot])).toEqual([['image', 'scene_art'], ['list', 'tasks']])
+    expect(placedResources.every(resource => !latest.inlineResourceIds!.includes(resource.id))).toBe(true)
+    expect(chats.at(-2)).toContain(placedResources[0].id)
+    expect(chats.at(-2)).not.toContain(placedResources[0].content.value)
+    const newReply = page.locator(`[data-message-id="${placedMessage.id}"]`)
+    const frame = newReply.frameLocator('iframe[title="会话图集"]')
+    await expect(frame.getByRole('region', { name: '场景图' }).getByRole('img')).toBeVisible()
+    await expect(frame.getByRole('region', { name: '待办清单' }).getByText('核对行囊', { exact: true })).toBeVisible()
+    await expect(newReply.locator('figure > img')).toHaveCount(0)
+    await expect(newReply.getByText('核对行囊', { exact: true })).toHaveCount(0)
+    await expect(card.locator('figure > img')).toBeVisible()
+    await newReply.getByRole('button', { name: '收起状态面板与变化' }).click()
+    await expect(frame.getByRole('img')).not.toBeVisible()
+    await expect(newReply.locator('figure > img')).toHaveCount(0)
+    await newReply.getByRole('button', { name: '展开状态面板与变化' }).click()
+
+    const setView = async (value: string) => {
+      await command({ type: 'status.edit', sessionId: id, version: await version(), instanceId: panelId, groupId, changes: [{ field: 'view', value }] })
+      await page.reload(); await openSession(page,'绘图测试会话')
+    }
+    await setView('收起')
+    await expect(frame.getByRole('region', { name: '场景图' })).toHaveCount(0)
+    await expect(newReply.locator('figure > img')).toBeVisible()
+    await expect(frame.getByText('核对行囊', { exact: true })).toBeVisible()
+    await setView('展示')
+    await expect(frame.getByRole('img')).toBeVisible()
+    await expect(newReply.locator('figure > img')).toHaveCount(0)
+
+    await command({ type: 'regenerate', sessionId: id, version: await version(), messageId: placedMessage.id, allowTools: false })
+    await expect.poll(async () => (await load(id)).session!.messages.at(-1)!.runId).not.toBe(placed.id)
+    await expect(frame.getByRole('img')).toHaveCount(0)
+    await expect(frame.getByText('核对行囊', { exact: true })).toHaveCount(0)
+    await command({ type: 'message.version', sessionId: id, version: await version(), messageId: placedMessage.id, runId: placed.id })
+    await page.reload(); await openSession(page,'绘图测试会话')
+    await expect(frame.getByRole('img')).toBeVisible()
+    await expect(frame.getByText('核对行囊', { exact: true })).toBeVisible()
+
+    await command({ type: 'module.state', sessionId: id, version: await version(), instanceId: panelId, state: 'disabled' })
+    expect((await load(id)).tools.some(tool => tool.name === 'place_resource')).toBe(false)
+    await page.reload(); await openSession(page,'绘图测试会话')
+    await expect(newReply.locator('figure > img')).toBeVisible()
+    await expect(newReply.getByText('核对行囊', { exact: true })).toBeVisible()
   } finally { await app.close(); server.closeAllConnections(); await new Promise<void>(done => server.close(() => done())); await rm(profile,{ recursive:true,force:true,maxRetries:5,retryDelay:100 }) }
 })

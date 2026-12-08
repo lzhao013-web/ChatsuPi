@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { ReplyResourceStore } from './reply-resources'
-import type { ResourcePublication } from '../contracts/entity-content'
+import type { ReplyResource, ResourcePlacement, ResourcePublication } from '../contracts/entity-content'
 import type Database from 'better-sqlite3'
 import type { ContextToolGroup, ToolCallRecord, ToolGrant, ToolGroup, RunStep } from '../contracts/tools'
 const decode = <T>(rows: { json: string }[]): T[] => rows.map((row) => JSON.parse(row.json) as T)
@@ -12,9 +12,15 @@ export class ToolStore {
   publish(runId: string, instanceId: string, items: ResourcePublication[]) {
     const { sessionId, entityId, messageId } = this.db.prepare('SELECT session_id AS sessionId,speaker_id AS entityId,reply_id AS messageId FROM chat_runs WHERE id=?').get(runId) as { sessionId: string; entityId: string; messageId: string }
     const store = new ReplyResourceStore(this.db)
-    this.db.transaction(() => {
-      for (const { label, content, detail } of items) store.publish(sessionId, { id: randomUUID(), label, content, owner: { entityId, instanceId }, messageId, versionKey: runId }, detail)
-    })()
+    return this.db.transaction(() => items.map(({ label, content, detail, slot }): ReplyResource => {
+      const resource = { id: randomUUID(), label, content, owner: { entityId, instanceId }, messageId, versionKey: runId,
+        ...(slot === undefined ? {} : { placement: { instanceId, slot } }) }
+      store.publish(sessionId, resource, detail)
+      return resource
+    }))()
+  }
+  placeResource(sessionId: string, id: string, placement: ResourcePlacement): void {
+    new ReplyResourceStore(this.db).place(sessionId, id, placement)
   }
   saveCall(call: ToolCallRecord): void {
     this.db.prepare('INSERT INTO tool_calls VALUES (?, ?, ?) ON CONFLICT(run_id, call_id) DO UPDATE SET json = excluded.json').run(call.runId, call.callId, JSON.stringify(call))

@@ -1,5 +1,5 @@
 import type Database from 'better-sqlite3'
-import { contentValueSchema, resourceVersion, type ReplyResource } from '../contracts/entity-content'
+import { contentValueSchema, resourceVersion, type ReplyResource, type ResourcePlacement } from '../contracts/entity-content'
 import type { Illustration } from '../contracts/illustration'
 
 export const replyResourceTable = `CREATE TABLE reply_resources (
@@ -12,6 +12,10 @@ export class ReplyResourceStore {
   publish(sessionId: string, resource: ReplyResource, detail?: { kind: string; data: unknown }) {
     contentValueSchema.parse(resource.content)
     this.db.prepare('INSERT INTO reply_resources VALUES(?,?,?,?,?)').run(sessionId, resource.id, JSON.stringify(resource), detail?.kind ?? null, detail ? JSON.stringify(detail.data) : null)
+  }
+  place(sessionId: string, id: string, placement: ResourcePlacement): void {
+    this.db.prepare(`UPDATE reply_resources SET resource_json=json_set(resource_json, '$.placement', json(?)) WHERE session_id=? AND id=?`)
+      .run(JSON.stringify(placement), sessionId, id)
   }
   list(sessionId: string): ReplyResource[] {
     const rows = this.db.prepare('SELECT resource_json AS json FROM reply_resources WHERE session_id=? ORDER BY rowid').all(sessionId) as { json: string }[]

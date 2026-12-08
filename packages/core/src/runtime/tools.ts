@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type { AgentEvent, AgentLoopConfig, AgentTool } from '@earendil-works/pi-agent-core'
 import type { Entity, Session } from '../contracts/chat'
+import type { ReplyResource } from '../contracts/entity-content'
 import { toolPreferenceKey, type ToolApprovalMemory, type ToolCallRecord, type ToolGroup, type ToolInfo, type RunStep, type OutputCarrierResponse } from '../contracts/tools'
 import { ToolError, type ModuleToolResult, type ModuleRegistry, type PreparedToolChange, type ReplyActionsTool, type ResolvedTool, type ToolExecutionContext } from '../modules/registry'
 import { ToolStore } from '../storage/tool-store'
@@ -16,7 +17,8 @@ export function resolveTools(entity: Entity, session: Session, registry: ModuleR
   if (new Set(names).size !== names.length || names.some((name) => !/^[a-zA-Z0-9_-]{1,64}$/.test(name))) throw new Error('工具名称冲突或不符合接口约束')
   return tools.map((item) => {
     const parameters = 'afterReply' in item.tool ? item.tool.parameters : turnParameters(item.tool.parameters)
-    return { ...item, tool: { ...item.tool, parameters }, info: { ...item.info, parameters, enabled: !session.context.disabledTools.includes(toolPreferenceKey(item.info)) } }
+    const enabled = item.info.moduleManaged || !session.context.disabledTools.includes(toolPreferenceKey(item.info))
+    return { ...item, tool: { ...item.tool, parameters }, info: { ...item.info, parameters, enabled } }
   })
 }
 export type MainTool = ResolvedTool & { tool: Exclude<ResolvedTool['tool'], ReplyActionsTool> }
@@ -32,6 +34,7 @@ export class RunTools {
   private readonly runGrants = new Set<string>()
   private readonly resolvedArgs = new Map<string, unknown>()
   private readonly approvedChanges = new Map<string, PreparedToolChange['apply']>()
+  private readonly produced = new Map<string, ReplyResource>()
   constructor(private readonly store: ToolStore, private readonly sessionId: string, private readonly runId: string,
     private readonly resolved: MainTool[], private readonly notify: () => void,
     private readonly notifyApproval: (callId: string, pending: boolean) => void, private readonly timeoutMilliseconds?: number,
@@ -212,8 +215,9 @@ export class RunTools {
     if (change) this.approvedChanges.set(toolCall.id, change.apply)
     return undefined
   }
-  tools(context?: ToolExecutionContext): AgentTool[] {
-    return this.resolved.map(({ tool, approvalText, info }) => ({ ...tool, execute: async (id, args, signal, update) => {
+  tools(context: Pick<ToolExecutionContext, 'modelAcceptsImages'> = { modelAcceptsImages: false }): AgentTool[] {
+    const placeable = new Set(this.resolved.flatMap(({ resourceSlots }) => resourceSlots?.map(({ type }) => type) ?? []))
+    return this.resolved.map(({ tool, approvalText, info, resourceSlots }) => ({ ...tool, execute: async (id, args, signal, update) => {
       signal?.throwIfAborted()
       const call = this.calls.get(id)!
       call.status = 'executing'; this.save(call)
@@ -229,11 +233,32 @@ export class RunTools {
           this.approvedChanges.delete(id)
           result = await apply(combined)
         } else {
-          result = call.approvedText && approvalText ? await approvalText.execute(id, args, call.approvedText, combined!) : await tool.execute(id, args, combined, update, context)
+          const toolContext = resourceSlots ? { ...context, placeResource: (resourceId: string, slot: string) => {
+            const resource = this.produced.get(resourceId)
+            if (!resource) throw new ToolError('只能投递本轮工具结果提供的资源 ID。')
+            if (!resourceSlots.some(target => target.slot === slot && target.type === resource.content.kind)) {
+              throw new ToolError('投递位置不存在，或不接收这种资源。资源仍按默认方式展示。')
+            }
+            combined?.throwIfAborted()
+            this.store.placeResource(this.sessionId, resourceId, { instanceId: info.instanceId, slot })
+          } } : context
+          result = call.approvedText && approvalText ? await approvalText.execute(id, args, call.approvedText, combined!) : await tool.execute(id, args, combined, update, toolContext)
         }
         combined?.throwIfAborted()
         const { resources, ...modelResult } = result
-        if (resources?.length && !result.isError) this.store.publish(this.runId, info.instanceId, resources)
+        if (resources?.length && !result.isError) {
+          for (const resource of resources) if (resource.slot !== undefined &&
+            !resourceSlots?.some(target => target.slot === resource.slot && target.type === resource.content.kind)) {
+            throw new ToolError('投递位置不存在，或不接收这种资源。')
+          }
+          const published = this.store.publish(this.runId, info.instanceId, resources)
+          if (placeable.size) {
+            const references = published.filter(resource => placeable.has(resource.content.kind) && !resource.placement)
+            for (const resource of references) this.produced.set(resource.id, resource)
+            if (references.length) return { ...modelResult, content: [...modelResult.content, { type: 'text',
+              text: `本轮可投递的资源（仅用于展示）：${JSON.stringify(references.map(({ id, label, content }) => ({ id, label, type: content.kind })))}` }] }
+          }
+        }
         return modelResult
       } catch (error) {
         if (combined?.aborted) call.status = 'unknown'

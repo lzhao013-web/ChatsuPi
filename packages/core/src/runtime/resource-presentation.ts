@@ -8,18 +8,27 @@ export function resourceScope(entity: Entity, context: SessionContext, messages:
   return (r: ReplyResource) => r.owner?.entityId === entity.id && active.has(r.owner.instanceId) && versions.get(r.messageId) === r.versionKey
 }
 
-/** 宿主把每个结果交给一个展示位置。折叠、可见性和提供者的实现不参与匹配。 */
-export type ResourceReceiver = (granted: readonly ContentKind[]) => (resource: ReplyResource) => void
-export interface ResourceOutlet {
-  accepts: readonly ContentKind[]
+type DeliverResource = (resource: ReplyResource, slot?: string) => boolean | void
+/** 指定位置可因状态条件拒收。收起整个面板不影响投递。 */
+export type ResourceReceiver = (granted: readonly ContentKind[]) => DeliverResource
+interface ResourceOutlet {
+  automatic: readonly ContentKind[]
+  slots: ReadonlyMap<string, ContentKind>
+  instanceId: string
   includes: (r: ReplyResource) => boolean
-  deliver: (r: ReplyResource) => void
+  deliver: DeliverResource
 }
-export function routeResources(resources: readonly ReplyResource[], outlets: readonly ResourceOutlet[]) {
-  return resources.filter(r => {
-    const outlet = outlets.find(o => o.accepts.includes(r.content.kind) && o.includes(r))
+function routeResources(resources: readonly ReplyResource[], outlets: readonly ResourceOutlet[]) {
+  return resources.filter(resource => {
+    const { placement, content: { kind } } = resource
+    if (placement) {
+      const target = outlets.find(outlet => outlet.instanceId === placement.instanceId &&
+        outlet.slots.get(placement.slot) === kind && outlet.includes(resource))
+      if (target && target.deliver(resource, placement.slot) !== false) return false
+    }
+    const outlet = outlets.find(target => target.automatic.includes(kind) && target.includes(resource))
     if (!outlet) return true
-    outlet.deliver(r)
+    outlet.deliver(resource)
     return false
   })
 }
@@ -34,15 +43,19 @@ export class SessionPresentation {
     const reader = registry.contentFor(entity, context)
     for (const instance of entity.instances) {
       if (!context.includedInstances.includes(instance.instanceId) || !(context.instanceStates[instance.instanceId] ?? instance.enabled)) continue
-      const accepts = [...new Set(registry.presentation(instance))].filter(kind => !claimed.has(kind))
-      accepts.forEach(kind => claimed.add(kind))
-      const receive = receivers.get(instance.instanceId)
+      const presentation = registry.presentation(instance)
+      if (!presentation) continue
+      const { instanceId } = instance
+      const automatic = [...new Set(presentation.automatic)].filter(kind => !claimed.has(kind))
+      automatic.forEach(kind => claimed.add(kind))
+      const receive = receivers.get(instanceId)
       if (receive) {
-        this.outlets.push({ includes, accepts, deliver: receive(accepts) })
-      } else if (accepts.length) {
-        const surface = { instanceId: instance.instanceId, label: `${entity.name} · ${instance.name}`, resources: currentResources(reader, accepts) }
+        const slots = new Map(presentation.slots.map(({ slot, type }) => [slot, type]))
+        this.outlets.push({ includes, automatic, slots, instanceId, deliver: receive(automatic) })
+      } else if (automatic.length) {
+        const surface = { instanceId, label: `${entity.name} · ${instance.name}`, resources: currentResources(reader, automatic) }
         this.surfaces.push(surface)
-        this.outlets.push({ includes, accepts, deliver: r => { surface.resources.push(r) } })
+        this.outlets.push({ includes, automatic, slots: new Map(), instanceId, deliver: r => { surface.resources.push(r) } })
       }
     }
   }

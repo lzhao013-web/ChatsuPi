@@ -198,19 +198,22 @@ export function ToolsEditor({ state, send, busy, close, openSessionSettings, ope
             {!included ? <p className="hint">此实例尚未纳入当前会话；纳入后可按需启用工具并单独控制授权。</p>
               : state.memoryBooks.some((book) => book.instanceId === instance.instanceId) ? <p className="hint">通过统一记忆工具访问。可在上下文侧栏查看条目并限制本会话写入。</p> : instanceTools.length === 0 ? <p className="hint">当前实例未提供可调用工具（本会话或实体默认已停用，或模块内所有工具均关闭）。</p>
                 : <div className="tool-toggle-list">
-                  {instanceTools.map((tool) => <div key={tool.key} className={`tool-toggle-row ${tool.issue ? 'has-issue' : !tool.enabled ? 'is-disabled' : ''}`}>
-                    <label className="check-label tool-toggle-check">
-                      <input type="checkbox" checked={tool.enabled} disabled={busy} onChange={(event) => send({ type: 'tool.state', sessionId: session.id, version: session.version, key: tool.key, enabled: event.target.checked })} />
-                      <span className="tool-toggle-copy">
-                        <strong>{tool.label}</strong>
-                        {tool.issue && <span className="tool-toggle-issue"> · 未配置：{tool.issue}</span>}
+                  {instanceTools.map((tool) => {
+                    const Heading = tool.moduleManaged ? 'div' : 'label'
+                    return <div key={tool.key} className={`tool-toggle-row ${tool.issue ? 'has-issue' : !tool.enabled ? 'is-disabled' : ''}`}>
+                      <Heading className="check-label tool-toggle-check">
+                        {!tool.moduleManaged && <input type="checkbox" checked={tool.enabled} disabled={busy} onChange={(event) => send({ type: 'tool.state', sessionId: session.id, version: session.version, key: tool.key, enabled: event.target.checked })} />}
+                        <span className="tool-toggle-copy">
+                          <strong>{tool.label}</strong>
+                          {tool.issue && <span className="tool-toggle-issue"> · 未配置：{tool.issue}</span>}
+                        </span>
+                      </Heading>
+                      <span className={`ui-pill ${tool.issue ? 'is-warning' : tool.enabled ? 'is-success' : 'is-muted'}`}>
+                        {tool.issue ? '未就绪' : tool.moduleManaged ? '随模块启用' : tool.enabled ? '已启用' : '已停用'}
                       </span>
-                    </label>
-                    <span className={`ui-pill ${tool.issue ? 'is-warning' : tool.enabled ? 'is-success' : 'is-muted'}`}>
-                      {tool.issue ? '未就绪' : tool.enabled ? '已启用' : '已停用'}
-                    </span>
-                    {tool.description && <p className="tool-toggle-desc">{tool.description}</p>}
-                  </div>)}
+                      {tool.description && <p className="tool-toggle-desc">{tool.description}</p>}
+                    </div>
+                  })}
                 </div>}
           </section>
         })}

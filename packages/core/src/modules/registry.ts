@@ -1,4 +1,4 @@
-import type { ContentDraft, ContentKind, ReplyResource, ResourcePublication } from '../contracts/entity-content'
+import type { ContentDraft, ReplyResource, ResourcePresentation, ResourcePublication, ResourceSlot } from '../contracts/entity-content'
 import type { SessionContext } from '../contracts/chat'
 import { entityContentReader, type PublishedContent } from './entity-content'
 import { characterProfileId, moduleFieldValues } from '../contracts/character'
@@ -13,7 +13,10 @@ import { emptyModuleScope, type ModuleSessionScope, type GlobalConfiguration } f
 
 export type { ToolImageInput } from '../contracts/tools'
 export type ModuleToolResult = Awaited<ReturnType<AgentTool['execute']>> & { resources?: ResourcePublication[] }
-export interface ToolExecutionContext { modelAcceptsImages: boolean }
+export interface ToolExecutionContext {
+  modelAcceptsImages: boolean
+  placeResource?: (resourceId: string, slot: string) => void
+}
 interface ModuleTool extends Omit<AgentTool, 'execute'> {
   execute: (...args: [...Parameters<AgentTool['execute']>, context?: ToolExecutionContext]) => Promise<ModuleToolResult>
   /** 以解析后的参数声明授权范围。自动执行仅用于不披露用户数据、没有外部副作用的操作。 */
@@ -39,6 +42,9 @@ export interface ReplyActionsTool extends Omit<AgentTool, 'execute'> {
 }
 export interface ToolContribution<T extends ModuleTool | ReviewableTool | ReplyActionsTool = ModuleTool | ReviewableTool | ReplyActionsTool> {
   toolId: string; issue?: string; issueAction?: ToolInfo['issueAction']; scopeIdentity?: string | null; tool: T
+  /** 可接收本轮已发布资源的位置。执行时只可投递到这些位置。 */
+  resourceSlots?: readonly ResourceSlot[]
+  moduleManaged?: ToolInfo['moduleManaged']
   /** 按本次调用解析对象。多项匹配由用户选择，授权和执行只使用选中项的参数。 */
   resolveTargets?: (args: unknown) => { id: string; label: string; hint?: string; args: unknown }[] | undefined
   approvalText?: { fields: (args: unknown) => Record<string, string>; execute: (callId: string, args: unknown, fields: Record<string, string>, signal: AbortSignal) => Promise<ModuleToolResult> }
@@ -83,7 +89,7 @@ export interface ModuleDefinition<T extends Record<string, unknown>> {
   usesWorkspaceDirectory?: true
   memoryBook?: (config: T) => MemoryConfig
   statusBinding?: (config: T) => StatusPanelBinding
-  presentContent?: (config: T, scope: ModuleSessionScope) => readonly ContentKind[]
+  presentContent?: (config: T, scope: ModuleSessionScope) => ResourcePresentation | undefined
   publishContent?: (config: T, scope: Omit<ModuleSessionScope, 'content'>, instanceId: string) => PublishedContent[]
   contributeContext?: (config: T, scope: ModuleSessionScope, instanceId: string) => Contribution[]
   contributeVariables?: (config: T, scope: ModuleSessionScope) => VariableContribution[]
@@ -98,7 +104,7 @@ interface BoundConfig {
   memoryConfig?: MemoryConfig
   statusBinding?: StatusPanelBinding
   resolve: (scope: ModuleSessionScope, instanceId: string) => ModuleOutput
-  presentation?: (scope: ModuleSessionScope) => readonly ContentKind[]
+  presentation?: (scope: ModuleSessionScope) => ResourcePresentation | undefined
   published?: (scope: ModuleSessionScope, instanceId: string) => PublishedContent[]
   initialMessages: () => InitialMessage[]
   tools: (scope: ModuleSessionScope) => ToolContribution[]
@@ -251,7 +257,7 @@ export class ModuleRegistry {
   }
   presentation(instance: ModuleInstance) {
     const bound = this.bind(instance)
-    return 'issue' in bound ? [] : bound.presentation?.(this.scope) ?? []
+    return 'issue' in bound ? undefined : bound.presentation?.(this.scope)
   }
   resourceField(instance: Pick<ModuleInstance, 'moduleId' | 'configVersion'>): string | undefined {
     const definition = this.definitions.get(instance.moduleId)
@@ -280,6 +286,7 @@ export class ModuleRegistry {
       ...('afterReply' in item.tool ? { afterReply: true as const } : {}),
       ...('imageInput' in item.tool && item.tool.imageInput ? { acceptsLocalImage: true as const } : {}),
       ...(item.issueAction ? { issueAction: item.issueAction } : {}),
+      ...(item.moduleManaged ? { moduleManaged: item.moduleManaged } : {}),
       ...(item.sessionGrant ? { sessionGrant: item.sessionGrant } : {}),
       ...(item.runGrant ? { runGrant: item.runGrant } : {}),
       key: createHash('sha256').update(JSON.stringify([instance.instanceId, instance.moduleId, definition.version, instance.configVersion, instance.config, item.toolId, ...(item.scopeIdentity === undefined ? [] : [item.scopeIdentity])])).digest('hex'),

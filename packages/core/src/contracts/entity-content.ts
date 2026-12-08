@@ -26,12 +26,17 @@ export interface EntityContentReader {
 export function contentRefKey({ source, key }: ContentRef): string {
   return JSON.stringify([source === 'entity' ? source : '$instance' in source ? `module:${source.$instance}` : `image:${source.$image}`, key])
 }
-export type ResourcePublication = Omit<DisplayResource, 'id'> & { detail?: { kind: string; data: unknown } }
+export type ResourcePublication = Omit<DisplayResource, 'id'> & { slot?: string; detail?: { kind: string; data: unknown } }
 export interface ResourceSurface { instanceId: string; label: string; resources: DisplayResource[] }
 export interface DisplayResource { id: string; label: string; content: ContentValue }
+export interface SlottedResource extends DisplayResource { slot?: string }
+export interface ResourceSlot { slot: string; type: ContentKind; label: string }
+export interface ResourcePresentation { automatic: readonly ContentKind[]; slots: readonly ResourceSlot[] }
+export interface ResourcePlacement { instanceId: string; slot: string }
 /** 当前值通过 ContentRef 读取。一次产出则有独立身份，版本键不随消息编辑改变。 */
 export interface ReplyResource extends DisplayResource {
   messageId: string; versionKey: string
+  placement?: ResourcePlacement
   /** 早期记录没有保存提供者，仍可在原消息查看，但不交给其他实体。 */
   owner: { entityId: string; instanceId: string } | null
 }
