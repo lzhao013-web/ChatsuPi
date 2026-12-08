@@ -38,10 +38,14 @@ export function StatusStyleFrame({ title, css, sources, resources, children }: {
       const height = doc.body.getBoundingClientRect().height
       host.style.height = `${Math.ceil(height)}px`
       doc.documentElement.toggleAttribute('data-scroll', height > host.clientHeight + 1)
+      host.toggleAttribute('data-frame-sized', true)
     })
     resize.observe(doc.body)
     resize.observe(host)
-    return () => { resize.disconnect(); theme.disconnect() }
+    return () => {
+      resize.disconnect(); theme.disconnect()
+      host.removeAttribute('data-frame-sized')
+    }
   }, [doc])
   // 仅允许本面板已解析的图片，不向自定义 CSS 开放整个素材协议。
   const permitted = [...Object.values(sources ?? {}), ...resources?.map(r => r.content) ?? []]

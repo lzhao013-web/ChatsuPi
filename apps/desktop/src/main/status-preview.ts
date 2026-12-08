@@ -12,18 +12,27 @@ export async function renderStatusPreview(url: string, design: StatusPanel, them
   try {
     await preview.loadURL(url)
     // 参数经 JSON 编码交给受信任的预览页，不将模板插入文档或脚本源。
-    const rendered: StatusPreviewSurface[] = await preview.webContents.executeJavaScript(`window.previewStatusPanel(${JSON.stringify(design)}, ${JSON.stringify(theme)})`)
-    const images: ImageContent[] = []
-    const surfaces = []
-    for (const { x, y, width, height: panelHeight, visibleHeight, overflowPixels } of rendered) {
-      const clipHeight = Math.max(1, Math.min(Math.ceil(visibleHeight), height - Math.ceil(y)))
-      surfaces.push({ width, height: panelHeight, visibleHeight: Math.min(clipHeight, panelHeight), overflowPixels })
-      if (useImages) {
-        const image = await preview.webContents.capturePage({ x: Math.floor(x), y: Math.floor(y), width, height: clipHeight }, { stayHidden: true })
-        if (image.isEmpty()) throw new Error('预览截图为空')
-        images.push({ type: 'image', mimeType: 'image/png', data: image.toPNG().toString('base64') })
-      }
-    }
+    const { surfaces: rendered, viewport }: { surfaces: StatusPreviewSurface[]; viewport: Electron.Size } =
+      await preview.webContents.executeJavaScript(`window.previewStatusPanel(${JSON.stringify(design)}, ${JSON.stringify(theme)}, ${useImages})`)
+    const regions = rendered.map(({ x, y, width, height, visibleHeight, overflowPixels }) => {
+      const clipHeight = Math.max(1, Math.min(Math.ceil(visibleHeight), viewport.height - Math.ceil(y)))
+      return { clip: { x, y, width, height: clipHeight }, surface: { width, height, visibleHeight: Math.min(clipHeight, height), overflowPixels } }
+    })
+    const surfaces = regions.map(({ surface }) => surface)
+    if (!useImages) return { surfaces, images: [] }
+
+    const frame = await preview.webContents.capturePage(undefined, { stayHidden: true })
+    if (frame.isEmpty()) throw new Error('预览截图为空')
+    // 宽窄图共用同一帧。裁切使用位图像素，不能直接使用页面的 CSS 像素。
+    const bitmap = frame.getSize()
+    const scaleX = bitmap.width / viewport.width, scaleY = bitmap.height / viewport.height
+    const images: ImageContent[] = regions.map(({ clip: { x, y, width, height } }) => {
+      const left = Math.floor(x * scaleX), top = Math.floor(y * scaleY)
+      const right = Math.ceil((x + width) * scaleX), bottom = Math.ceil((y + height) * scaleY)
+      const image = frame.crop({ x: left, y: top, width: right - left, height: bottom - top })
+      if (image.isEmpty()) throw new Error('未能裁出面板截图')
+      return { type: 'image', mimeType: 'image/png', data: image.toPNG().toString('base64') }
+    })
     return { surfaces, images }
   } catch (cause) {
     if (signal.aborted) throw new Error(signal.reason instanceof DOMException && signal.reason.name === 'TimeoutError'

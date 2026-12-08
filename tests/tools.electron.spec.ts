@@ -777,11 +777,16 @@ test('配置向导：未保存的面板草稿能直接预览，PNG 图片真的�
   const design = {
     fields: [{ id: 'progress', kind: 'number', label: '进度', min: 0, max: 10, initial: 3, model: false }],
     html: '<details open><summary>宽窄测试</summary><div class="fit"><panel-field ref="progress"></panel-field></div></details>',
-    css: '.fit { min-width: 500px }',
+    css: `.fit { min-height: 48px; background: #eb173d }
+@container status-panel (max-width: 420px) { .fit { background: #2581d2 } }`,
   }
   let candidate = 0
   toolNames = ['preview_status_panel']
-  toolArgs = () => ({ source: { kind: 'draft', design: candidate++ ? { ...design, css: '' } : design }, theme: 'light' })
+  toolArgs = () => {
+    const overflowing = candidate++ === 0
+    return { source: { kind: 'draft', design: overflowing ? { ...design, css: `${design.css} .fit { min-width: 500px }` } : design },
+      theme: overflowing ? 'dark' : 'light' }
+  }
   responsePlan = ['tool', 'tool', 'answer']
   const started = await edit(guide.id, { type: 'send', text: '先预览面板，再修正窄窗口的溢出' })
   if (started.kind !== 'run') throw new Error('未开始预览')
@@ -791,22 +796,39 @@ test('配置向导：未保存的面板草稿能直接预览，PNG 图片真的�
   const calls = after.toolCalls.filter(call => call.runId === run)
   expect(calls).toMatchObject(Array.from({ length: 2 }, () => ({ name: 'preview_status_panel', status: 'succeeded' })))
   expect(calls.every(call => call.changePreview === undefined)).toBe(true)
-  const next = requests.find(request => request.messages.some(message => message.role === 'tool' && String(message.content).includes('surfaces')))!
-  const result = JSON.parse(String(next.messages.find(message => message.role === 'tool')!.content))
-  expect(result).toMatchObject({ imageCount: 2, surfaces: [{ width: 640, overflowPixels: 0 }, { width: 320, overflowPixels: 180 }] })
-  const attachment = next.messages.find(message => Array.isArray(message.content) && message.content.some(part => part.type === 'image_url'))!
-  const images = (attachment.content as { type: string; image_url?: { url: string } }[]).filter(part => part.type === 'image_url')
-  expect(images).toHaveLength(2)
-  const widths = images.map(({ image_url }) => {
-    expect(image_url?.url).toMatch(/^data:image\/png;base64,/u)
-    const png = Buffer.from(image_url!.url.split(',')[1], 'base64')
-    expect(png.toString('ascii', 1, 4)).toBe('PNG')
-    return png.readUInt32BE(16)
-  })
-  expect(widths[0]).toBe(widths[1] * 2)
-  const last = requests.filter(request => request.messages.some(message => message.role === 'tool')).at(-1)!
-  const lastResult = JSON.parse(String(last.messages.filter(message => message.role === 'tool').at(-1)!.content))
-  expect(lastResult).toMatchObject({ imageCount: 2, surfaces: [{ width: 640, overflowPixels: 0 }, { width: 320, overflowPixels: 0 }] })
+  const followups = requests.filter(request => request.messages.some(message => message.role === 'tool'))
+  expect(followups).toHaveLength(2)
+  for (const [round, { messages }] of followups.entries()) {
+    const result = JSON.parse(String(messages.filter(message => message.role === 'tool').at(-1)!.content))
+    expect(result).toMatchObject({ imageCount: 2, surfaces: [{ width: 640, overflowPixels: 0 }, { width: 320, overflowPixels: round === 0 ? 180 : 0 }] })
+    const attachment = messages.filter(message => Array.isArray(message.content) && message.content.some(part => part.type === 'image_url')).at(-1)!
+    const images = (attachment.content as { type: string; image_url?: { url: string } }[]).filter(part => part.type === 'image_url')
+    expect(images).toHaveLength(2)
+    const urls = images.map(({ image_url }) => {
+      expect(image_url?.url).toMatch(/^data:image\/png;base64,/u)
+      return image_url!.url
+    })
+    const screenshots = await app.evaluate(({ nativeImage }, urls) => urls.map(url => {
+      const image = nativeImage.createFromDataURL(url)
+      const bitmap = image.toBitmap()
+      let red = 0, blue = 0
+      for (let i = 0; i < bitmap.length; i += 4) {
+        if (bitmap[i + 3] !== 255) continue
+        if (bitmap[i + 2] > 200 && bitmap[i + 1] < 50 && bitmap[i] < 100) red++
+        if (bitmap[i + 2] < 80 && bitmap[i + 1] > 100 && bitmap[i + 1] < 160 && bitmap[i] > 180) blue++
+      }
+      return { ...image.getSize(), red, blue }
+    }), urls)
+    expect(screenshots[0].width).toBe(screenshots[1].width * 2)
+    for (const [index, screenshot] of screenshots.entries()) {
+      const { width, visibleHeight } = result.surfaces[index]
+      expect(screenshot.height * width / screenshot.width, `${width}px 预览的截图高度`).toBeGreaterThanOrEqual(48)
+      const marker = index === 0 ? 'red' : 'blue'
+      expect(screenshot[marker], `${width}px 预览包含对应布局的标记色`).toBeGreaterThan(100)
+      expect(visibleHeight).toBeGreaterThanOrEqual(48)
+    }
+  }
+  const last = followups.at(-1)!
   const screenshotPositions = last.messages.flatMap(({ content }, index) => Array.isArray(content) && content.some(part => part.type === 'image_url') ? [index] : [])
   expect(screenshotPositions).toHaveLength(2)
   const sources = after.runs.find(row => row.id === run)?.requests.at(-1)?.sources
