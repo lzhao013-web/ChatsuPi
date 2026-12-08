@@ -45,7 +45,7 @@ const saveArgs = z.strictObject({ target, name })
 type EntityPatch = Partial<Pick<Entity, 'name' | 'appearance' | 'instances' | 'replyDisplayMode'>>
 const imageLabels = { avatar: '头像', portrait: '立绘', background: '氛围背景' }
 const displayLabels = { chronological: '按顺序显示', compact: '集中收起' }
-const profileArgs = z.strictObject({ target, imageUrl: z.string().max(8192).optional().describe('图片的公开 HTTP(S) 地址。给出地址时由应用下载并导入本机，不需要用户手选；没有地址时省略。'), name: name.optional().describe('仅在用户要求改名时提供新名称'), replyDisplayMode: replyDisplayModeSchema.optional(),
+const profileArgs = z.strictObject({ target, imageUrl: z.string().max(8192).optional().describe('图片的公开 HTTP(S) 地址。给出地址时由应用下载并导入本机。使用本轮附图时必须省略。'), name: name.optional().describe('仅在用户要求改名时提供新名称'), replyDisplayMode: replyDisplayModeSchema.optional(),
   imageField: z.enum(['avatar', 'portrait', 'background']).optional().describe('将用户在本机选定的图片设为头像、立绘或氛围背景。要更换的头像、立绘或背景。') })
 export function moduleTemplate(definition: Pick<ModuleTemplate, 'moduleId' | 'configVersion'>, name: string, config: Record<string, unknown>): ModuleTemplate {
   return { templateId: crypto.randomUUID(), moduleId: definition.moduleId, configVersion: definition.configVersion, name, config, enabled: true }
@@ -138,7 +138,7 @@ export function configurationTools(actions: ConfigurationActions): ModuleDefinit
             return change(`修改实体并纳入「${t.label}」`, `${impact}其他已有会话保持不变。`, () => { actions.attach(t.id, t.version, t.revision, module); return output(`已装配「${a.name}」并纳入「${t.label}」。`, { sessionId: t.id }) })
           },
         } }, { toolId: 'profile', scope: async raw => { const { imageUrl } = profileArgs.parse(raw); return `仅修改目标实体的基本信息，不改变模块或会话覆盖${imageUrl ? `；从 ${publicUrl(imageUrl).origin} 下载图片到本机` : ''}` }, resolveTargets: raw => targets('entity', profileArgs.parse(raw)), tool: {
-          name: 'update_entity_profile', label: '修改实体基本信息', description: '修改指定实体的名称、默认回复展示方式、头像、立绘或背景。只传用户要求修改的字段。已有图片地址时用 imageUrl，应用下载后先显示预览；没有地址时直接调用，由用户在对话里选图。', parameters: parameters(profileArgs),
+          name: 'update_entity_profile', label: '修改实体基本信息', description: '修改指定实体的名称、默认回复展示方式、头像、立绘或背景。只传用户要求修改的字段。使用本轮附图时省略 imageUrl。没有附图时可用 imageUrl 下载并预览，或省略它请用户在对话里选图。', parameters: parameters(profileArgs),
           imageInput: raw => { const { imageField, imageUrl } = profileArgs.parse(raw); return imageField && { label: imageLabels[imageField], shape: imageField, ...(imageUrl && { url: imageUrl }) } },
           prepareChange: async (raw, _signal, imageId) => {
             const { target, name, replyDisplayMode, imageField, imageUrl } = profileArgs.parse(raw), entity = actions.entity(target)

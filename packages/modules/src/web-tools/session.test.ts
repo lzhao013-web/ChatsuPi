@@ -62,7 +62,7 @@ it('缺少搜索凭据不发请求，但仍可读取网页', async () => {
 
 it('搜索服务错误不会自动切换、重试或回显响应正文', async () => {
   const { search } = fixture()
-  for (const [status, message] of [[401, '凭据无效'], [402, '额度不足'], [429, '限流'], [503, 'HTTP 503']] as const) {
+  for (const [status, message] of [[401, '凭据无效'], [403, '凭据无效'], [402, '额度不足'], [429, '限流'], [503, 'HTTP 503']] as const) {
     request.mockClear().mockResolvedValue({ status, text: '不应回显的服务响应', contentType: 'application/json', url })
     await expect(search({ query: '问题' })).rejects.toThrow(new RegExp(`^(?!.*不应回显).*${message}`))
     expect(request).toHaveBeenCalledTimes(1)
@@ -70,6 +70,17 @@ it('搜索服务错误不会自动切换、重试或回显响应正文', async (
   }
   request.mockResolvedValue({ status: 200, text: '{}', contentType: 'application/json', url })
   await expect(search({ query: '问题' })).rejects.toThrow('不支持的数据格式')
+})
+
+it.each([
+  [401, '目标网站要求身份验证（HTTP 401），网页读取不支持登录'],
+  [403, '目标网站拒绝访问（HTTP 403）'], [402, '目标网站要求付费（HTTP 402）'],
+  [404, '目标网站返回 HTTP 404'], [500, '目标网站返回 HTTP 500'],
+])('网页 HTTP %d 只报告目标网站的错误', async (status, message) => {
+  const { fetch } = fixture('exa', '')
+  request.mockResolvedValue({ status, text: '不应回显的响应正文', contentType: 'text/plain', url })
+  await expect(fetch({ url })).rejects.toHaveProperty('message', message)
+  expect(request).toHaveBeenCalledTimes(1)
 })
 
 it('读取静态网页并用返回参数续读同一快照，不混入脚本或更新内容', async () => {

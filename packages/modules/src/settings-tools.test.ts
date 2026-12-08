@@ -8,6 +8,7 @@ it.each([
 ])('一次返回$name的完整 JSON', async ({ path, value }) => {
   const access: SettingsAccess = {
     targets: () => [], read: () => value,
+    readMember: () => undefined,
     propose: () => { throw new Error('只读查询不应修改配置') },
     sessionAction: () => { throw new Error('只读查询不应修改会话') },
   }

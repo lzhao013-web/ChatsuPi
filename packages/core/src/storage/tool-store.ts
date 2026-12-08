@@ -23,7 +23,7 @@ export class ToolStore {
     return decode(this.db.prepare('SELECT s.json FROM run_steps s JOIN chat_runs r ON r.id=s.run_id WHERE r.session_id=? ORDER BY r.rowid, s.sequence').all(sessionId) as { json: string }[])
   }
   saveStep(step: RunStep): void {
-    this.db.prepare('INSERT INTO run_steps VALUES (?, ?, ?)').run(step.runId, step.sequence, JSON.stringify(step))
+    this.db.prepare('INSERT INTO run_steps VALUES (?, ?, ?) ON CONFLICT(run_id, sequence) DO UPDATE SET json = excluded.json').run(step.runId, step.sequence, JSON.stringify(step))
   }
   groups(sessionId: string): ToolGroup[] {
     return decode(this.db.prepare('SELECT json FROM tool_groups WHERE session_id = ? ORDER BY rowid').all(sessionId) as { json: string }[])

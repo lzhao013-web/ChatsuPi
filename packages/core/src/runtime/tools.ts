@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type { AgentEvent, AgentLoopConfig, AgentTool } from '@earendil-works/pi-agent-core'
 import type { Entity, Session } from '../contracts/chat'
-import { toolPreferenceKey, type ToolApprovalMemory, type ToolCallRecord, type ToolGroup, type ToolInfo, type OutputCarrierResponse } from '../contracts/tools'
+import { toolPreferenceKey, type ToolApprovalMemory, type ToolCallRecord, type ToolGroup, type ToolInfo, type RunStep, type OutputCarrierResponse } from '../contracts/tools'
 import { ToolError, type ModuleToolResult, type ModuleRegistry, type PreparedToolChange, type ReplyActionsTool, type ResolvedTool, type ToolExecutionContext } from '../modules/registry'
 import { ToolStore } from '../storage/tool-store'
 import { assistantDisplay } from '../pi/messages'
@@ -26,6 +26,7 @@ interface Approval { tool: ToolInfo; scope: string; resolve: (decision: boolean 
 export class RunTools {
   readonly groups: ToolGroup[] = []
   private sequence = 0
+  private pendingStep?: RunStep
   private readonly calls = new Map<string, ToolCallRecord>()
   private readonly approvals = new Map<string, Approval>()
   private readonly runGrants = new Set<string>()
@@ -143,10 +144,11 @@ export class RunTools {
         else if (policy) info = { ...info, sessionGrant: policy.sessionGrant }
       }
       call.tool = info
+      const imageInput = 'prepareChange' in item.tool ? item.tool.imageInput?.(args) : undefined
+      if (imageInput?.url && this.localImageId) throw new ToolError('本轮已有附图，不能同时指定远程图片地址。要使用附图，请省略图片地址后重新提议。')
       const impact = await item.scope(args)
       const scope = target ? `${target.label}${selectedHere ? ` · ${target.id.slice(-8)}` : ''} — ${impact}` : impact
       if ('prepareChange' in item.tool) {
-        const imageInput = item.tool.imageInput?.(args)
         let imageId = imageInput ? this.localImageId : undefined
         if (imageInput && !imageId) {
           call.scope = scope
@@ -245,11 +247,13 @@ export class RunTools {
   async event(event: AgentEvent, requestDurationMs?: number, cacheReadReported = false, outputCarrier?: OutputCarrierResponse): Promise<void> {
     if (event.type === 'message_end' && event.message.role === 'assistant') {
       const { input, output, cacheRead, cacheWrite, totalTokens, reasoning } = event.message.usage
-      this.store.saveStep({ runId: this.runId, sequence: ++this.sequence,
+      const step: RunStep = { runId: this.runId, sequence: ++this.sequence,
         ...assistantDisplay(event.message), ...(event.message.content.some((block) => block.type === 'toolCall') ? { textInReply: true as const } : {}), ...(outputCarrier ? { outputCarrier } : {}),
         ...(requestDurationMs === undefined ? {} : { requestDurationMs }),
         ...(input + output + cacheRead + cacheWrite > 0 ? { usage: { input, output, cacheRead, cacheWrite, totalTokens, ...(cacheReadReported ? { cacheReadReported: true as const } : {}), ...(reasoning === undefined ? {} : { reasoning }) } } : {}),
-        toolCallIds: event.message.content.filter((block) => block.type === 'toolCall').map((block) => block.id) })
+        toolCallIds: event.message.content.filter((block) => block.type === 'toolCall').map((block) => block.id) }
+      this.pendingStep = step.toolCallIds.length && event.message.stopReason !== 'length' ? step : undefined
+      this.store.saveStep(step)
       this.notify()
     } else if (event.type === 'tool_execution_start') {
       if (this.calls.has(event.toolCallId)) throw new Error('同一次运行重复使用工具调用 ID')
@@ -261,7 +265,10 @@ export class RunTools {
       const call = this.calls.get(event.toolCallId)!
       if (!['denied', 'cancelled', 'unknown'].includes(call.status)) call.status = event.isError ? 'failed' : 'succeeded'
       call.result = JSON.stringify(event.result); this.save(call)
-    } else if (event.type === 'turn_end' && event.message.role === 'assistant' && event.toolResults.length) {
+    } else if (event.type === 'turn_end' && event.message.role === 'assistant') {
+      if (!event.toolResults.length || event.toolResults.some(result => result.isError)) this.omitPendingText()
+      else this.pendingStep = undefined
+      if (!event.toolResults.length) return
       const calls = event.message.content.filter((block) => block.type === 'toolCall')
       if (calls.length !== event.toolResults.length || calls.some((call) => !event.toolResults.some((result) => result.toolCallId === call.id))) return
       const group: ToolGroup = { id: randomUUID(), runId: this.runId, beforeMessageId: null,
@@ -269,7 +276,16 @@ export class RunTools {
       this.groups.push(group); this.store.saveGroup(this.sessionId, group)
     }
   }
+  private omitPendingText(): void {
+    const step = this.pendingStep
+    this.pendingStep = undefined
+    if (!step?.text) return
+    delete step.textInReply
+    this.store.saveStep({ ...step, toolTextOmitted: true })
+    this.notify()
+  }
   settle(): void {
+    this.omitPendingText()
     this.runGrants.clear()
     this.approvedChanges.clear()
     this.resolvedArgs.clear()

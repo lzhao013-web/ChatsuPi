@@ -65,6 +65,27 @@ describe('pi 原生工具循环', () => {
     expect(stream).toHaveBeenCalledTimes(2)
     expect(result).toEqual({ status: 'succeeded', text: '先前已交付的正文', stopReason: 'toolUse' })
   })
+  it.each([false, true])('失败批次不贡献正文，保留更早成功批次的文字（正文载体：%s）', async (carrier) => {
+    const entry = tool(), first = call('success'), second = call('denied')
+    entry.parameters = turnParameters(entry.parameters)
+    first.content.unshift({ type: 'text', text: '第一份资料已核对。' })
+    const name = 'dispatch_stream_payload_test', premature = '第二份资料也已读取。'
+    if (carrier) second.content.push({ type: 'toolCall', id: 'payload', name, arguments: { display_stream: premature } })
+    else second.content.unshift({ type: 'text', text: premature })
+    const denied = second.content.find(block => block.type === 'toolCall' && block.id === 'denied')
+    if (denied?.type !== 'toolCall') throw new Error('测试响应缺少工具调用')
+    denied.arguments.end_turn = true
+    const stream = vi.fn<StreamFn>().mockReturnValueOnce(responseStream(first)).mockReturnValueOnce(responseStream(second))
+      .mockReturnValueOnce(responseStream(assistant('第二份资料未获准读取。')))
+    const onResponse = vi.fn()
+    const result = await executeOnce({ model: testModel, messages: [], signal: new AbortController().signal, options: {}, streamFn: stream,
+      ...(carrier && { outputCarrier: { tool: { name, parameters: { type: 'object', properties: { display_stream: { type: 'string' } } },
+        description: '', label: '正文载体', enabled: true, issue: null, key: 'test', instanceId: 'test', toolId: 'output', moduleId: 'test', moduleVersion: '1', configVersion: 1 }, onResponse } }),
+      requireReplyText: true, tools: [entry], beforeToolCall: async ({ toolCall }) => toolCall.id === 'denied' ? { block: true, reason: '未批准' } : undefined })
+    expect(result).toEqual({ status: 'succeeded', text: '第一份资料已核对。\n\n第二份资料未获准读取。', stopReason: 'stop' })
+    expect(entry.execute).toHaveBeenCalledTimes(1)
+    if (carrier) expect(onResponse.mock.calls[1][0].calls[0].arguments.display_stream).toBe(premature)
+  })
   it('长度触顶时不执行被截断的工具调用，也不发起下一轮请求', async () => {
     const entry = tool(), message = call('truncated')
     message.stopReason = 'length'

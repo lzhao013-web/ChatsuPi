@@ -114,13 +114,13 @@ export class ChatService {
     const select = this.dependencies.selectTokenCounter
     return select ? (input) => select(input, scope) : () => ({ countText: builtinTextCounter(scope.modelId) })
   }
-  async load(sessionId: string | null): Promise<ChatState> {
+  async load(sessionId: string | null, memberId?: string): Promise<ChatState> {
     this.dependencies.configs.flush()
     const global = this.dependencies.configs.global()
     const presets = this.dependencies.configs.presets().presets.map((preset) => ({ ...preset, modules: preset.modules.map((item) => this.dependencies.registry.normalize(item)) }))
     const { entities, unavailableEntities } = this.store.entityCatalog()
     const active = this.runs.list()
-    const session = sessionId ? this.store.session(sessionId, active.find(run => run.sessionId === sessionId)?.speakerId) : null
+    const session = sessionId ? this.settingsSession(sessionId, memberId) : null
     const entity = session && entities.find((item) => item.id === session.entityId)
     const resolved = entity && session ? resolveSessionSettings(global, session.settings) : null
     const scoped = entity && resolved ? this.dependencies.registry.forSession(resolved.scope).forInstances(entity.instances) : this.dependencies.registry.forGlobal(global)
@@ -328,9 +328,13 @@ export class ChatService {
     this.store.session(sessionId)
     return this.store.history(sessionId, before)
   }
-  settingsSession(id: string): Session { return this.store.session(id, this.runs.list().find(run => run.sessionId === id)?.speakerId) }
-  private session(id: string, version: number): Session {
-    const session = this.settingsSession(id)
+  settingsSession(id: string, memberId?: string): Session {
+    const session = this.store.session(id, memberId ?? this.runs.list().find(run => run.sessionId === id)?.speakerId)
+    if (memberId && !session.scene?.memberIds.includes(memberId)) throw new ToolError('指定成员不在这段多人会话中，请重新查询成员名单。')
+    return session
+  }
+  private session(id: string, version: number, memberId?: string): Session {
+    const session = this.settingsSession(id, memberId)
     if (session.version !== version) throw new ToolError('会话已更新，请重新加载后操作')
     return session
   }
@@ -925,13 +929,13 @@ export class ChatService {
         break
       }
       case 'module.include': {
-        const session = this.session(command.sessionId, command.version)
+        const session = this.session(command.sessionId, command.version, command.memberId)
         const instance = this.store.entity(session.entityId).instances.find((item) => item.instanceId === command.instanceId)
         if (!instance) throw new Error('实例不属于当前实体')
         this.includeModule(session, instance, forSession(session), command.mode); break
       }
       case 'module.select-resources': {
-        const session = this.session(command.sessionId, command.version)
+        const session = this.session(command.sessionId, command.version, command.memberId)
         const instance = this.store.entity(session.entityId).instances.find((item) => item.instanceId === command.instanceId)
         if (!instance?.enabled || !this.dependencies.registry.resourceField(instance)) throw new Error('请先在实体中启用世界书模块')
         if (command.resourceIds?.some((id) => !global.worldBooks?.some((book) => book.id === id))) throw new Error('选中的世界书已不存在')
@@ -947,7 +951,7 @@ export class ChatService {
         break
       }
       case 'memory.save': case 'memory.delete': case 'memory.read-only': {
-        const session = this.session(command.sessionId, command.version)
+        const session = this.session(command.sessionId, command.version, 'memberId' in command ? command.memberId : undefined)
         const instance = this.store.entity(session.entityId).instances.find((item) => item.instanceId === command.instanceId)
         const config = instance && this.dependencies.registry.memoryConfig(instance)
         if (!config || !session.context.includedInstances.includes(command.instanceId)) throw new Error('记忆本不属于当前会话')
@@ -962,14 +966,14 @@ export class ChatService {
         this.memory.change(id, command.type === 'memory.delete' ? command.key : command.entry, command.revision); break
       }
       case 'module.state': {
-        const session = this.session(command.sessionId, command.version)
+        const session = this.session(command.sessionId, command.version, command.memberId)
         if (!session.context.includedInstances.includes(command.instanceId)) throw new Error('请先纳入该实例')
         if (command.state === 'default') delete session.context.instanceStates[command.instanceId]
         else session.context.instanceStates[command.instanceId] = command.state === 'enabled'
         this.store.saveSession(session); break
       }
       case 'variable.save': {
-        const session = this.session(command.sessionId, command.version)
+        const session = this.session(command.sessionId, command.version, command.memberId)
         const instance = this.store.entity(session.entityId).instances.find((item) => item.instanceId === command.instanceId)
         if (!instance || !session.context.includedInstances.includes(instance.instanceId)) throw new Error('名称绑定只属于当前会话已纳入的实例')
         if (!forSession(session).resolve(instance).variables.some((variable) => variable.name === command.name)) throw new Error('该实例不提供此名称变量')
@@ -986,7 +990,7 @@ export class ChatService {
         this.store.saveSession(session); break
       }
       case 'custom-macros.save': {
-        const session = this.session(command.sessionId, command.version)
+        const session = this.session(command.sessionId, command.version, command.memberId)
         session.context.customMacros = command.values
         this.store.saveSession(session); break
       }
@@ -997,8 +1001,11 @@ export class ChatService {
       case 'custom.create':
       case 'custom.save':
       case 'custom.delete': {
-        const session = this.session(command.sessionId, command.version)
-        return updateContext(session, this.store.entity(session.entityId), forSession(session), command, (id) => this.runs.assertMessageEditable(session.id, id), global.operationTimeouts?.regex)
+        const session = this.session(command.sessionId, command.version, command.memberId)
+        return updateContext(session, this.store.entity(session.entityId), forSession(session), command, (id) => {
+          if (command.memberId) throw new ToolError('公共消息不能按成员修改，请在聊天区操作。')
+          this.runs.assertMessageEditable(session.id, id)
+        }, global.operationTimeouts?.regex)
           .then(() => {
             if ('customMacros' in command && command.customMacros) session.context.customMacros = command.customMacros
             this.store.saveSession(session); return { kind: 'done' }
@@ -1185,7 +1192,7 @@ export class ChatService {
         return this.runs.start(this.store.entity(view.entityId), view, command).then((id) => ({ kind: 'run', id }))
       }
       case 'tool.state': {
-        const session = this.session(command.sessionId, command.version)
+        const session = this.session(command.sessionId, command.version, command.memberId)
         const entity = this.store.entity(session.entityId)
         const { registry, shared } = sessionModules(this.memory, this.status, forSession(session).forInstances(entity.instances), entity, session)
         const tool = resolveTools(entity, session, registry, shared).find((item) => item.info.key === command.key)
@@ -1196,10 +1203,11 @@ export class ChatService {
         this.store.saveSession(session); break
       }
       case 'tool.group': {
-        const session = this.session(command.sessionId, command.version)
+        const session = this.session(command.sessionId, command.version, command.memberId)
         this.assertIdle(session.id)
+        if (command.memberId && !this.tools.contextGroups(session.id, command.memberId).some(item => item.id === command.groupId)) throw new ToolError('工具历史不属于选定成员')
         const group = this.tools.groups(session.id).find((item) => item.id === command.groupId)
-        if (!group) throw new Error('工具历史不属于此会话')
+        if (!group) throw new ToolError('工具历史不属于此会话')
         if (command.enabled && command.beforeMessageId !== null && !session.context.entries.some((entry) => entry.source.kind === 'message' && entry.source.messageId === command.beforeMessageId && entry.mode.kind === 'message')) throw new Error('位置需要是本会话普通消息之前')
         this.store.transaction(() => { this.tools.saveGroup(session.id, { ...group, enabled: command.enabled, beforeMessageId: command.beforeMessageId }); this.store.saveSession(session) }); break
       }

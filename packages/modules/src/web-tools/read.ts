@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { load } from 'cheerio'
 import { endBoundary, OUTPUT_BYTES, startBoundary, textEnd } from '../text-window'
-import { type HttpRequest, publicUrl, requireSuccess, WebError } from './http'
+import { type HttpRequest, publicUrl, WebError } from './http'
 import { WebSnapshots, type WebPage } from './snapshots'
 
 export const fetchArgs = z.object({
@@ -14,7 +14,12 @@ export const fetchArgs = z.object({
 
 async function readPage(request: HttpRequest, url: string, signal: AbortSignal): Promise<WebPage> {
   const response = await request({ url, signal, redirects: true })
-  requireSuccess(response.status)
+  const { status } = response
+  if (status === 401) throw new WebError('目标网站要求身份验证（HTTP 401），网页读取不支持登录')
+  if (status === 403) throw new WebError('目标网站拒绝访问（HTTP 403）')
+  if (status === 402) throw new WebError('目标网站要求付费（HTTP 402）')
+  if (status === 429) throw new WebError('目标网站限制了请求频率（HTTP 429），请稍后重试')
+  if (status < 200 || status >= 300) throw new WebError(`目标网站返回 HTTP ${status}`)
   let title = '', text: string
   if (/text\/html|application\/xhtml\+xml/i.test(response.contentType)) {
     const $ = load(response.text)

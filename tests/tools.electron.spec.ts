@@ -163,13 +163,14 @@ test('内置向导：升级默认工作指令与面板指南，不改写自定�
   const guide = (await load(opened.id)).currentEntity!, original = guide.instances.find(i => i.name === '向导工作方式')!
   const legacy = '你是 ChatsuPi 向导。用户问用法时给出简明步骤，明确要求动手时调用合适的配置工具。区分实体默认值和本会话的修改，每次操作按用户指明的对象名称或草稿引用的 ID 确定范围，不沿用其他操作的目标。同名时让工具显示候选项，不猜测 ID。不知道目标状态就先检查。只依据真实工具结果报告完成、拒绝或失败。不要索取凭据或声称已经取得文件授权。'
   const working = { ...original, name: '我的工作规则', config: { ...original.config, text: legacy } }
-  const recent = { ...original, instanceId: randomUUID(), config: { ...original.config, text: String(original.config.text).replace(
-    '状态面板装配用 assemble_status_panel。修改已有面板先用 inspect_status_panel 读取；有配置错误时先说明修复方式，不把它当成空白面板。', '') } }
+  const recent = { ...original, instanceId: randomUUID(), config: { ...original.config, text: String(original.config.text)
+    .replace('多人会话要操作某个成员的配置时，先查 session / roster，再用 memberId 指定成员，不切换下一位发言者。', '')
+    .replace('使用本轮附图时省略远程地址。需要应用下载公开图片时，update_entity_profile 用 imageUrl，update_app_settings 用 image 编辑项的 edits[].url。没有附图或可用地址时，可在对话里选图。',
+      '用户要换头像、立绘或背景时，自己找到公开图片地址后用 imageUrl 交给应用下载，不要让用户先手动选图；确实没有可用地址时才让用户在对话里选。') } }
   const custom = { ...working, instanceId: randomUUID(), config: { ...working.config, text: `${legacy}先列出摘要。` } }
   const reference = guide.instances.find(i => i.name === '向导使用说明')!
   const oldReference = { ...reference, config: { ...reference.config, text: String(reference.config.text)
-    .replace('每份本地数据默认都有一个内置向导，不用手动创建或指定。第一次打开向导时才创建单聊', '每份本地数据只有一个内置向导。第一次打开时自动创建向导和首个单聊')
-    .replace('下次启动应用或打开向导入口会创建新的向导', '下次主动打开入口才会创建新的向导') } }
+    .replace(/\r?\n\r?\n要调整多人会话中某位成员的模块[^\r\n]+/u, '') } }
   await command({ type: 'entity.save', ...guide, instances: [...guide.instances.map(i => i === original ? working : i === reference ? oldReference : i), recent, custom], confirmedRemovedIds: [], confirmedSessionIds: [] })
   const other = await command({ type: 'entity.create', name: guide.name, presetId: null }); if (other.kind !== 'entity') throw new Error('未建同名实体')
   const otherEntity = (await load()).entities.find(e => e.id === other.id)!
@@ -578,6 +579,33 @@ async function decideSetting(id: string, allow: boolean) {
 }
 const setField = (path: string[], value: unknown) => ({ op: 'set', path, valueJson: JSON.stringify(value) })
 
+test('配置图片同时带附图和 URL 时拒绝，两种工具均不发起下载或修改审批', async () => {
+  const { entity } = await setup(), guide = await command({ type: 'guide.open' })
+  if (guide.kind !== 'session') throw new Error('未打开向导')
+  const asset = await page.evaluate(() => {
+    const png = document.createElement('canvas').toDataURL().split(',')[1]
+    return window.chatsupiImages.importImage(Uint8Array.from(atob(png), c => c.charCodeAt(0)))
+  })
+  const before = (await load()).entities.find(e => e.id === entity.id)
+  const url = 'https://example.invalid/avatar.png'
+  for (const [name, args] of [
+    ['update_entity_profile', { target: entity.id, imageField: 'avatar', imageUrl: url }],
+    ['update_app_settings', { scope: 'entity', target: entity.id, edits: [{ op: 'image', path: ['appearance', 'avatar'], url }] }],
+  ] as const) {
+    toolNames = [name]; toolArgs = () => args; responsePlan = ['tool', 'answer']
+    const run = await edit(guide.id, { type: 'send', text: '用本轮附图换头像', localImageId: asset })
+    if (run.kind !== 'run') throw new Error('未开始运行')
+    const done = await finish(guide.id, run.id), call = done.toolCalls.find(c => c.runId === run.id)!
+    expect(call).toMatchObject({ status: 'failed', result: expect.stringContaining('本轮已有附图') })
+    expect(call.scope).not.toContain('下载')
+    expect(call.imageRequest).toBeUndefined()
+    expect(call.changePreview).toBeUndefined()
+    expect(done.entities.find(e => e.id === entity.id)).toEqual(before)
+  }
+  const bad = await proposeSetting(guide.id, { scope: 'entity', target: entity.id, edits: [{ ...setField(['name'], '不应保存'), url }] })
+  expect((await finish(guide.id, bad)).toolCalls.at(-1)).toMatchObject({ status: 'failed', result: expect.stringContaining('edits.0.url') })
+})
+
 test('通用设置：全局多字段一次批准才生效，主题即时更新，拒绝与过期不写入', async () => {
   await setup(); await page.reload(); await page.getByRole('button', { name: '打开 ChatsuPi 向导' }).click()
   const initial = await load(), id = initial.sessions.find(s => s.entityId === initial.guideEntityId)!.id
@@ -609,6 +637,67 @@ test('通用设置：编辑实体实例、预设副本、场景与会话，按�
   expect(local.session!.settings.autoReplyLimit).toBeUndefined(); expect(local.session!.context.instanceStates[instance.instanceId]).toBe(false); expect(local.toolGrants).toEqual([])
   expect(local.currentEntity!.instances.find(i => i.instanceId === instance.instanceId)!.config.edit).toBe(true)
   expect(local.presets.find(p => p.id === preset.id)).toMatchObject({ description: '独立的模板描述' }); expect(local.presets.find(p => p.id === preset.id)!.modules[0].enabled).toBe(false)
+})
+
+test('多人配置：读写非当前发言者的工具，成员授权和发言顺序互不影响', async () => {
+  const { entity: a } = await setup(), b = await command({ type: 'entity.create', name: '乙', presetId: null })
+  const guide = await command({ type: 'guide.open' })
+  if (b.kind !== 'entity' || guide.kind !== 'session') throw new Error('未创建目标')
+  const other = (await load()).entities.find(e => e.id === b.id)!
+  const file = a.instances.find(i => i.moduleId === 'file-tools')!
+  const bFile = { ...file, instanceId: randomUUID() }
+  await command({ type: 'entity.save', ...other, instances: [bFile], confirmedRemovedIds: [], confirmedSessionIds: [] })
+  const room = await command({ type: 'scene.create', memberIds: [b.id, a.id], name: '成员独立设置', background: '' })
+  if (room.kind !== 'session') throw new Error('未创建多人会话')
+  const settings = (await load(room.id)).session!.settings
+  await edit(room.id, { type: 'session.settings', settings: { ...settings, workspaceDirectory: directory } })
+  const history = await runWithApproval(room.id)
+  expect(history.runs[0].speakerId).toBe(b.id)
+  await edit(room.id, { type: 'session.speaker', speakerId: b.id })
+  const groupId = (await load(room.id)).toolGroups[0].id
+  const approve = (call: Awaited<ReturnType<typeof waiting>>, remember: false | 'session' = false) => command({ type: 'tool.approve', sessionId: guide.id, runId: call.runId, callId: call.callId, allow: true, remember })
+  const query = (path: string, memberId?: string, mode = 'value') => proposeSetting(guide.id, { scope: 'session', target: room.id, path: [path], mode, memberId }, 'inspect_app_settings')
+  const resultOf = async (run: string) => {
+    const view = await finish(guide.id, run)
+    const call = view.toolCalls.find(c => c.runId === run)!
+    return JSON.parse(call.result).content[0].text as string
+  }
+  const roster = await query('roster'); await approve(await waiting(guide.id))
+  expect(JSON.parse(await resultOf(roster))).toMatchObject({ nextSpeakerId: b.id, members: [{ id: b.id, name: '乙' }, { id: a.id, name: a.name }] })
+  const missing = await query('tools')
+  expect(await resultOf(missing)).toContain('memberId')
+  const tools = await query('tools', a.id, 'list'), pending = await waiting(guide.id)
+  expect(pending.scope).toContain(a.name)
+  await approve(pending, 'session')
+  const key = (JSON.parse(await resultOf(tools)) as { name: string; key: string }[]).find(row => row.name === 'read_file')!.key
+  expect(key).toHaveLength(64)
+  const otherTools = await query('tools', b.id), otherPending = await waiting(guide.id)
+  expect(otherPending.scope).toContain('成员「乙」')
+  await approve(otherPending)
+  const bTools = JSON.parse(await resultOf(otherTools)) as { key: string; name: string; enabled: boolean }[]
+  const operation = (toolKey: string, memberId?: string) => proposeSetting(guide.id, { target: room.id, memberId, action: 'tool.state', fieldsJson: JSON.stringify({ key: toolKey, enabled: false }) }, 'adjust_session_option')
+  const missingWrite = await operation(key)
+  expect(await resultOf(missingWrite)).toContain('memberId')
+  const wrong = await operation(bTools.find(row => row.name === 'read_file')!.key, a.id)
+  await approve(await waiting(guide.id))
+  expect((await finish(guide.id, wrong)).toolCalls.at(-1)?.status).toBe('failed')
+  const change = await operation(key, a.id), proposal = await waiting(guide.id)
+  expect(proposal.changePreview).toMatchObject({ text: expect.stringContaining(`成员「${a.name}」`) })
+  await approve(proposal)
+  expect((await finish(guide.id, change)).toolCalls.at(-1)?.status).toBe('succeeded')
+  const after = await load(room.id)
+  expect(after.session!.scene!.nextSpeakerId).toBe(b.id)
+  expect(after.tools.find(t => t.name === 'read_file')?.enabled).toBe(true)
+  expect(after.memberViews?.[a.id].context.disabledTools).toHaveLength(1)
+  expect(after.memberViews?.[b.id].context.disabledTools).toEqual([])
+  const preserved = await query('tools', a.id)
+  expect(JSON.parse(await resultOf(preserved))).toContainEqual(expect.objectContaining({ name: 'read_file', key, enabled: false }))
+  const groups = await query('toolGroups', b.id); await approve(await waiting(guide.id))
+  expect(JSON.parse(await resultOf(groups))).toMatchObject([{ id: groupId, enabled: true }])
+  const wrongGroup = await proposeSetting(guide.id, { target: room.id, memberId: a.id, action: 'tool.group', fieldsJson: JSON.stringify({ groupId, enabled: false, beforeMessageId: null }) }, 'adjust_session_option')
+  await approve(await waiting(guide.id))
+  expect(await resultOf(wrongGroup)).toContain('工具历史不属于选定成员')
+  expect((await load(room.id)).toolGroups).toMatchObject([{ id: groupId, enabled: true }])
 })
 
 test('配置向导：未保存的面板草稿能直接预览，PNG 图片真的随工具结果发给模型', async () => {
@@ -1975,8 +2064,10 @@ test('请求超限显示准确用量，运行期间修改预算只影响新运�
   expect(next.runs[0].requests[0].payloadJson).toContain('模型请求已用 1/4 次（含本次请求）')
 })
 
-test('聊天拒绝工具调用后，只在本轮回填拒绝结果', async () => {
+test('聊天拒绝工具调用后，提前断言仅留生成记录，拒绝结果只回填本轮', async () => {
   const { id } = await setup()
+  toolText = '已读取文件。'; answerText = '你未批准，文件没有被读取。'
+  toolArgs = name => ({ ...fileArgs(name), end_turn: true })
   await page.reload(); await openSession(page, '工具验收会话')
   await page.getByLabel('输入消息').fill('读取 note.txt'); await page.getByRole('button', { name: '发送', exact: true }).click()
   const call = await waiting(id)
@@ -1988,6 +2079,12 @@ test('聊天拒绝工具调用后，只在本轮回填拒绝结果', async () =>
   expect(result.toolCalls[0].result).not.toContain('合成工具资料')
   expect(JSON.stringify(requests[1])).toContain('用户未批准执行')
   expect(result.toolGroups[0].enabled).toBe(false)
+  const reply = result.session!.messages.at(-1)!
+  expect(reply.text).toBe(answerText)
+  expect(result.runSteps).toContainEqual(expect.objectContaining({ text: toolText, toolTextOmitted: true }))
+  const owner = page.locator(`[data-message-id="${reply.id}"]`)
+  await expect(owner.getByText(answerText)).toBeVisible()
+  await expect(owner.getByText(toolText, { exact: true })).toHaveCount(0)
   responsePlan = ['answer']
   const sent = await edit(id, { type: 'send', text: '换个问题' })
   if (sent.kind !== 'run') throw new Error('没有运行')

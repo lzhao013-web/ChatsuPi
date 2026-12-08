@@ -25,7 +25,7 @@ function checked<T extends ChatCommand['type']>(input: { type: T } & Record<stri
 }
 const schemaOf = (s: z.ZodType) => z.toJSONSchema(s, { io: 'input', unrepresentable: 'any' })
 
-export function guideSettings(store: ChatStore, registry: ModuleRegistry, session: (id: string) => Session, load: (id: string) => Promise<ChatState>, save: (c: ChatCommand) => Promise<unknown> | unknown): SettingsAccess {
+export function guideSettings(store: ChatStore, registry: ModuleRegistry, session: (id: string, memberId?: string) => Session, load: (id: string, memberId?: string) => Promise<ChatState>, save: (c: ChatCommand) => Promise<unknown> | unknown): SettingsAccess {
   function catalogue(scope: Exclude<SettingsScope,'global'>) {
     if (scope === 'entity') return store.entityCatalog().entities.map(({ id, name }) => ({ id, name }))
     if (scope === 'preset') return store.configs.presets().presets.map(({ id, name }) => ({ id, name }))
@@ -45,13 +45,33 @@ export function guideSettings(store: ChatStore, registry: ModuleRegistry, sessio
   function prepared(command: ChatCommand, text: string, guard?: () => void) {
     return { text, apply: async () => { guard?.(); await save(command) } }
   }
+  const memberPaths = ['context', 'tools', 'toolGroups']
+  function memberTarget(s: Session, memberScoped: boolean, memberId?: string): string | undefined {
+    if (memberId !== undefined && (!memberScoped || !s.scene)) throw new ToolError('这项查询或操作不接受 memberId。单聊和整场设置请省略此字段。')
+    if (!memberScoped || !s.scene) return undefined
+    if (!memberId) throw new ToolError('请先查询 session / roster，再指定要操作的成员 memberId。')
+    if (!s.scene.memberIds.includes(memberId)) throw new ToolError('指定成员不在这段多人会话中，请重新查询成员名单。')
+    return memberId
+  }
+  function actionSession(id: string, memberScoped: boolean, memberId?: string): Session {
+    const current = session(id), member = memberTarget(current, memberScoped, memberId)
+    return member && member !== current.entityId ? session(id, member) : current
+  }
   return {
+    readMember({ scope, mode, target, path: [first], memberId }) {
+      const memberScoped = scope === 'session' && mode !== 'schema' && memberPaths.includes(first)
+      if (memberScoped) {
+        const member = memberTarget(session(target!), true, memberId)
+        return member ? store.entity(member).name : undefined
+      }
+      if (memberId) throw new ToolError('只有多人会话的 context、tools 和 toolGroups 查询接受 memberId。')
+    },
     targets(scope, query) {
       if (scope === 'global') return []
       const rows = catalogue(scope), found = rows.find(row => row.id === query)
       return (found ? [found] : rows.filter(row => row.name === query)).map(row => ({ id: row.id, label: `${scopeNames[scope]}：${row.name}`, hint: 'hint' in row ? String(row.hint) : undefined }))
     },
-    async read({ scope, target, path, mode }) {
+    async read({ scope, target, path, mode, memberId }) {
       const [first, ...rest] = path
       let root: unknown
       if (mode === 'value' && !path.length) throw new ToolError('请指定需要读取的配置字段，不读取整份配置。')
@@ -64,22 +84,24 @@ export function guideSettings(store: ChatStore, registry: ModuleRegistry, sessio
       } else if (scope === 'session' && first === 'actions') {
         if (!rest.length) return sessionSettingActions
         const action = sessionSettingActions.find(a => a === rest[0]); if (!action || rest.length !== 1) throw new ToolError('没有这项会话设置操作。')
-        return schemaOf(z.strictObject(without(commandShape(action), 'type', 'sessionId', 'version')))
+        return schemaOf(z.strictObject(without(commandShape(action), 'type', 'sessionId', 'version', 'memberId')))
       } else if (mode === 'schema') {
         if (!first) return Object.keys(shapes[scope])
         if (!Object.hasOwn(shapes[scope], first) || rest.length) throw new ToolError('schema 只接受一个可编辑的顶层字段。')
         return schemaOf(scope === 'global' && first === 'statusPanels' ? statusPanelLibraryAuthoringSchema : shapes[scope][first])
-      } else if (scope === 'session' && ['context', 'tools', 'roster', 'toolGroups'].includes(first)) {
-        const view = await load(target!), s = view.session
+      } else if (scope === 'session' && (first === 'roster' || memberPaths.includes(first))) {
+        const view = await load(target!, memberId), s = view.session
         if (!s) throw new ToolError('会话不可用。')
-        root = fieldAt(first === 'tools' ? view.tools.map(({ key, name, enabled, instanceId }) => ({ id: key, name, enabled, instanceId }))
+        if (memberPaths.includes(first)) memberTarget(s, true, memberId)
+        root = fieldAt(first === 'tools' ? view.tools.map(({ key, name, enabled, instanceId }) => ({ id: key, key, name, enabled, instanceId }))
           : first === 'toolGroups' ? view.toolGroups.map(({ id, enabled, beforeMessageId }) => ({ id, enabled, beforeMessageId }))
-          : first === 'roster' ? { entityId: s.entityId, memberIds: s.scene?.memberIds ?? [s.entityId], nextSpeakerId: s.scene?.nextSpeakerId, situation: s.scene?.situation }
+          : first === 'roster' ? { entityId: s.entityId, memberIds: s.scene?.memberIds ?? [s.entityId], members: (s.scene?.memberIds ?? [s.entityId]).map(id => ({ id, name: store.entity(id).name })), nextSpeakerId: s.scene?.nextSpeakerId, situation: s.scene?.situation }
           : { entries: s.context.entries, includedInstances: s.context.includedInstances, instanceStates: s.context.instanceStates, readOnlyMemory: s.context.readOnlyMemory, customMacros: s.context.customMacros, variableOverrides: s.context.variableOverrides, resourceSelections: s.context.resourceSelections }, rest)
       } else {
         if (first && !Object.hasOwn(shapes[scope], first)) throw new ToolError('不是可读取的配置字段。')
         root = fieldAt(snapshot(scope, target ?? '').fields, path)
       }
+      if (mode === 'list' && scope === 'session' && first === 'tools' && !rest.length && Array.isArray(root)) return root.map(({ key, name }, index) => ({ index, id: key, key, name }))
       return mode === 'list' ? listing(root) : root === undefined ? { unset: true } : root
     },
     propose({ scope, target = '', edits, replacementModelId }, imageId) {
@@ -153,19 +175,20 @@ export function guideSettings(store: ChatStore, registry: ModuleRegistry, sessio
         if (snapshot(scope, target).version !== version || (owner && session(target).entityId !== owner)) throw new ToolError('目标配置已更新，请按当前设置重新预览。')
       })
     },
-    sessionAction(id, action, fieldsJson) {
-      const s = session(id), fields = jsonValue(fieldsJson)
-      if (!sessionSettingActions.includes(action) || !record(fields) || ['type','version','sessionId'].some(k => Object.hasOwn(fields,k))) throw new ToolError('请选择会话设置操作，只提供该操作的业务字段。')
-      const command = checked({ ...fields, type: action, sessionId: id, ...(action === 'session.rename' ? {} : { version: s.version }) })
+    sessionAction(id, action, fieldsJson, memberId) {
+      const memberScoped = !action.startsWith('session.')
+      const s = actionSession(id, memberScoped, memberId), fields = jsonValue(fieldsJson)
+      if (!sessionSettingActions.includes(action) || !record(fields) || ['type','version','sessionId','memberId'].some(k => Object.hasOwn(fields,k))) throw new ToolError('请选择会话设置操作，只提供该操作的业务字段。')
+      const command = checked({ ...fields, type: action, sessionId: id, ...(memberId && { memberId }), ...(action === 'session.rename' ? {} : { version: s.version }) })
       const entity = store.entity(s.entityId), globalVersion = store.configs.global().revision
       const entry = typeof fields.entryId === 'string' ? s.context.entries.find(e => e.id === fields.entryId) : undefined
       const previous = action === 'session.members' || action === 'session.speaker' ? `当前成员：${(s.scene?.memberIds ?? [s.entityId]).map(i => store.configs.readEntity(i).name).join('、')}。`
         : typeof fields.instanceId === 'string' ? `模块：${entity.instances.find(i => i.instanceId === fields.instanceId)?.name ?? fields.instanceId}。`
         : entry && 'name' in entry ? `条目：${entry.name}。` : ''
       const impact = action === 'session.members' ? '调整本场成员可能让新成员看到公共对话，离场成员的授权会撤销。' : action === 'tool.group' ? '改变历史工具材料是否参与后续请求，不改原始记录。' : '此操作不授予工具权限。'
-      return prepared(command, `会话「${s.title}」 · 成员「${entity.name}」\n${previous}\n${action}\n${JSON.stringify(fields, null, 2)}\n${impact}`, () => {
-        const now = session(id)
-        if (now.version !== s.version || now.title !== s.title || now.entityId !== s.entityId || store.entity(entity.id).revision !== entity.revision || store.configs.global().revision !== globalVersion) throw new ToolError('会话或设置已变化，请重新确认。')
+      return prepared(command, `会话「${s.title}」${memberScoped ? ` · 成员「${entity.name}」${memberId ? `（${memberId}）` : ''}` : ''}\n${previous}\n${action}\n${JSON.stringify(fields, null, 2)}\n${impact}`, () => {
+        const now = actionSession(id, memberScoped, memberId)
+        if (now.version !== s.version || now.title !== s.title || (memberScoped && (now.entityId !== s.entityId || store.entity(entity.id).revision !== entity.revision)) || store.configs.global().revision !== globalVersion) throw new ToolError('会话或设置已变化，请重新确认。')
       })
     },
   }

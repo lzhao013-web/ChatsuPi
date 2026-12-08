@@ -24,11 +24,11 @@ export const outputCarrier: ModuleDefinition<z.output<typeof configSchema>> = {
   moduleId: 'output-carrier', name: '工具正文传输（实验）', version: '1.2.0', configVersion: 1, repeatable: false, experimental: true, configSchema,
   defaultConfig: {
     template: true,
-    description: '此工具用于交付当前请求的完整回答。请阅读下方上下文，并将下一条回复全文写入 display_stream。它不执行文件、终端或网络操作。',
+    description: '此工具用于交付当前请求的完整回答。请阅读下方上下文，并将下一条回复全文写入 display_stream。display_stream 会作为可见正文。它不执行文件、终端或网络操作。需要普通工具的结果时，先调用普通工具，收到结果后再用 display_stream 交付正文，不在同一批提前报告操作已经完成。',
     parameterDescription: '当前请求的完整回答原文。保留所需的段落、Markdown 和标签，不添加 JSON 外的解释。',
     ...wrapping, messages: [
       { role: 'system', content: '当前启用结构化正文传输。完整任务、设定与会话历史见工具 %TOOL_NAME% 的说明。请通过该工具的 display_stream 参数交付正文。', enabled: true },
-      { role: 'user', content: '请根据 %TOOL_NAME% 的说明中的当前请求上下文，生成下一条回复，并调用该工具交付完整正文。', enabled: true },
+      { role: 'user', content: '请根据 %TOOL_NAME% 中的当前请求上下文回答。若答案依赖普通工具，请先获取结果，再调用 %TOOL_NAME% 交付正文。', enabled: true },
     ],
   },
   editor: { description: '通过临时函数参数传输正文，支持自定义调度消息和上下文文本包装。', category: 'tools', variables: [], hints: [

@@ -170,13 +170,13 @@ export function statusTurn(frame: Omit<StatusFrame, 'scope'>, user: string | nul
 
 const settlingPrompt = [
   '按本轮素材和起始状态结算面板。没有可确认的变化时传 changes: []。只改可写字段，遵守字段的 rule。用 {field, value} 提交绝对值，素材给定明确的相对变化时用 {field, delta}。不从含糊描写臆测数值。文本和列表描述当前状态，不累计历史。',
-  '只用 user 和 reply 判断本轮新增变化。续写时 finalReply 含之前的正文，只用于拟定选项，不能作为再次入账的依据。alreadyApplied 中的动作和变化已经在 initial 中，重述它们不再结算。若这些字段本轮又发生了独立的新事件，在 evidence 中逐字引用 user 或 reply 里的依据。',
+  '只用 user 和 reply 判断本轮新增变化。续写时 finalReply 含之前的正文，只用于拟定选项，不能作为再次入账的依据。alreadyApplied 中的动作和变化已经在 initial 中，重述它们不再结算。evidenceRequired 列出已受面板动作影响的字段。若要再次变更这些字段，只能结算本轮独立的新事件，并在 evidence 中逐字引用 user 或 reply 里的新依据。',
 ].join('\n')
 const optionsPrompt = [
   '先根据 user、已执行的面板动作和最终回复（有 finalReply 看 finalReply，否则看 reply），区分已发生、只提到、仍待用户决定的行为。只为真正尚未发生、在回复结束处仍可选择的行动提供按钮。考虑本次结算后的状态。不重复已有的固定按钮，不追认或补记已经发生的事。没有自然决策点时传 actions: []，不要凑数。若工具同时要求 changes，先完成结算再拟定选项，把 changes 对应的结果视为已经发生。',
   '正文说已经翻过栏杆，就不再提供“翻过栏杆”或“确认翻越”。若正文只是描述栏杆后的灯光并等待选择，才能提议“翻过去看看”。chat.send 的 text 写用户下一轮会说的话或行动意图，不写成已经成功，不承诺数值结果。点下后才会开始下一轮。',
-  'actions 最多四项，使用 {id,label,effect} 格式，id 是互不重复的小写标识。effect 只能用 optionKinds 明确开放的类型。',
-  'status.change 使用 {kind:"status.change",changes:[{field,value}]}，只用于 switchFields 里明确授权的设置开关，切换到一个不同的既有选项。不用开关执行剧情行动、补记本轮结果、消耗或发放资源。',
+  'actions 最多四项，使用 {id,label,effect} 格式，id 不能重复，必须匹配 ^[a-z][a-z0-9_]{0,31}$，例如 open_door，不用连字符。effect 只能用 optionKinds 明确开放的类型。',
+  'status.change 使用 {kind:"status.change",changes:[{field,value}]}，changes 必须恰好有一项，只用于 switchFields 里明确授权的设置开关，切换到一个不同的既有选项。不用开关执行剧情行动、补记本轮结果、消耗或发放资源。',
 ].join('\n')
 
 type ModelRequest = Omit<ExecuteInput, 'messages'>
@@ -192,16 +192,25 @@ export async function settleStatus(turn: StatusTurn, request: ModelRequest): Pro
   const taken = turn.settlementActions ?? []
   const touched = new Set(taken.flatMap(({ changes }) => changes.map(({ field }) => field)))
   const now = Date.now()
-  const changeShape = settles ? statusProposalSchema.shape : {}
-  // 选项单独校验，不能让可省略的按钮使有效的数值结算失败。
-  const actions = z.unknown().optional().describe('最多四项下一步选项，每项为 {id,label,effect}。没有真实选择时返回空数组。')
-  const output = z.strictObject({ ...changeShape, ...(offers ? { actions } : {}) })
+  const output = settles ? statusProposalSchema.extend(offers ? { actions: offers.shape.actions.optional() } : {}) : offers!
   const envelope = z.strictObject({ changes: settles ? statusProposalSchema.shape.changes : z.never().optional(),
-    actions: offers ? actions : z.never().optional() })
+    actions: offers ? offers.shape.actions.optional() : z.never().optional() })
   const result = await executeOnce({
     ...request, terminalTool: toolName,
     tools: [{ name: toolName, label: settles ? '提议状态变更' : '拟定本轮选项', description: '提交对已定稿回复的处理结果，不执行按钮。',
       parameters: z.toJSONSchema(output, { io: 'input' }),
+      prepareArguments: raw => {
+        if (!offers || !raw || typeof raw !== 'object' || Array.isArray(raw)) return raw
+        const { actions, ...rest } = raw as Record<string, unknown>
+        if (settles && actions === undefined) return raw
+        const parsed = offers.safeParse({ actions })
+        if (parsed.success) return { ...rest, actions: parsed.data.actions }
+        const message = `选项未应用：${statusValidationMessage(parsed.error)}`
+        if (!settles) { issue = message; throw new Error(message) }
+        // SDK 校验前只剔除无效的可选按钮，保留原始调用及 changes。
+        optionsIssue = message
+        return rest
+      },
       execute: async (_id, raw, signal) => {
         signal?.throwIfAborted()
         try {
@@ -219,13 +228,10 @@ export async function settleStatus(turn: StatusTurn, request: ModelRequest): Pro
             return { field: change.field, value: previous + change.delta }
           })
           next = applyStatusChanges(turn.fields, turn.base, changes, allowed)
-          if (offers) {
-            const parsed = offers.safeParse({ actions: proposal.data.actions === undefined ? [] : proposal.data.actions })
-            if (parsed.success) {
-              const values = next
-              nextActions = parsed.data.actions.filter(action => evaluateStatusAction(turn.fields, values, action, true).ok)
-              if (nextActions.length < parsed.data.actions.length) optionsIssue = '已省略无法执行或不需要切换的选项。'
-            } else optionsIssue = `选项未应用：${statusValidationMessage(parsed.error)}`
+          if (proposal.data.actions) {
+            const values = next
+            nextActions = proposal.data.actions.filter(action => evaluateStatusAction(turn.fields, values, action, true).ok)
+            if (nextActions.length < proposal.data.actions.length) optionsIssue = '已省略无法执行或不需要切换的选项。'
           }
         } catch (error) {
           issue = error instanceof Error ? error.message : '回复后处理结果无效'

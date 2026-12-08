@@ -133,7 +133,7 @@ async function bootstrap(): Promise<void> {
 
   upgradeGuideDefaults(mediaChat)
   registerBuiltinModules(registry, { readKey: (provider) => credentials.searchKey(provider), hasKey: (provider) => credentials.hasSearch(provider) }, (preset, request, signal) => drawing.generate(preset, request, 'tool', signal), {
-    settings: guideSettings(mediaChat, registry, id => chat.settingsSession(id), id => chat.load(id), applyCommand),
+    settings: guideSettings(mediaChat, registry, (id, memberId) => chat.settingsSession(id, memberId), (id, memberId) => chat.load(id, memberId), applyCommand),
     isGuideSession: id => {
       const guide = mediaChat.guide()
       return !!guide && mediaChat.configurationSummary(id)?.entityId === guide.entityId

@@ -47,13 +47,13 @@ export function replyTimeline(run: RunSummary, steps: RunStep[], calls: ToolCall
   const { live, displayMode, edited } = options
   const compact = displayMode === 'compact'
   const ordered = steps.filter((step) => step.runId === run.id).sort((a, b) => a.sequence - b.sequence)
-  // 新记录的工具轮文字已进入可编辑正文。未编辑时按步骤还原，编辑或续写后以整条正文为准。
+  // 成功批次的文字可进入可编辑正文。未编辑时按步骤还原，编辑或续写后以整条正文为准。
   const merged = run.outputMessageId !== null && ordered.some((step) => step.textInReply && step.text)
   const split = merged && !run.processing?.hold && !edited && run.result.kind !== 'extend'
   const prefix = split ? ordered.filter((step) => step.textInReply && step.text).map((step) => step.text).join('\n\n') : ''
   const tail = split ? run.text.slice(prefix.length + 2) : run.text
   const lastToolText = !run.processing?.hold && compact && run.status !== 'running' && !edited && !tail.trim()
-    ? ordered.findLast((step) => step.toolCallIds.length && step.text.trim()) : undefined
+    ? ordered.findLast((step) => !step.toolTextOmitted && step.toolCallIds.length && step.text.trim()) : undefined
   const blocks: ReplyBlock[] = []
   const addActivity = (segment: ActivitySegment) => {
     const last = blocks.at(-1)
@@ -64,7 +64,7 @@ export function replyTimeline(run: RunSummary, steps: RunStep[], calls: ToolCall
   const appendStepsThrough = (sequence: number) => {
     while (next < ordered.length && ordered[next].sequence <= sequence) {
       const step = ordered[next++]
-      const text = !run.processing?.hold && step.toolCallIds.length && step.text.trim() && (!merged || split) ? step.text : ''
+      const text = !run.processing?.hold && !step.toolTextOmitted && step.toolCallIds.length && step.text.trim() && (!merged || split) ? step.text : ''
       // 停在工具轮时，同一步的文字可能已经保存为可编辑的未完成消息。
       const isAnswer = !merged && next === ordered.length && run.outputMessageId !== null && run.text === text
       const foldedText = compact && !isAnswer && step !== lastToolText ? text : ''

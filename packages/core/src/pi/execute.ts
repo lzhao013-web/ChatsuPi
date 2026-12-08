@@ -57,7 +57,7 @@ function budgetNotice(budget: RunBudget, requests: number, calls: number, millis
     `单工具执行超时：${budget.toolMilliseconds === undefined ? '未设置' : `${budget.toolMilliseconds / 1000} 秒`}。每次执行单独计时，不包含等待授权。当前没有正在执行的工具。`,
     '请根据剩余预算安排操作，预留最终回答的机会。执行器会强制停止超限操作，已发生的工具操作不会回滚。',
     ...(requests === budget.requests ? [terminalTool ? `这是唯一一次请求。请调用 ${terminalTool} 提交结果。不会再有模型请求。`
-      : '这是最后一次模型请求。请直接完成回答。如果最后一步仍需工具，在本批最后一个调用中设 end_turn 为 true。不会再有模型请求。'] : []),
+      : '这是最后一次模型请求。请直接完成回答。只在所需正文已交付且不依赖本批结果时，才用 end_turn 收尾。如果来不及等工具结果，不要提前声称操作已完成。不会再有模型请求。'] : []),
     ...(calls === budget.calls ? ['工具调用预算已用完。请直接给出最终回答，不要再调用工具。'] : []),
     '[/本次运行预算]',
   ].join('\n')
@@ -92,8 +92,12 @@ export async function executeOnce(input: ExecuteInput): Promise<ExecutionResult>
       finishTurn: ({ message, toolResults }) => {
         const lastCall = message.content.findLast((block) => block.type === 'toolCall')
         if (message.stopReason === 'length' || !tools.length || !lastCall) return { action: 'end' }
-        endedWithTools = (!input.requireReplyText || !!text.trim()) && (input.terminalTool === lastCall.name || requestsTurnEnd(lastCall.arguments))
-          && toolResults.length > 0 && toolResults.every((result) => !result.isError)
+        const succeeded = toolResults.length > 0 && toolResults.every(result => !result.isError)
+        if (succeeded && !signal.aborted) {
+          const part = assistantDisplay(message).text
+          text = [previousText, part].filter(Boolean).join('\n\n')
+        }
+        endedWithTools = succeeded && (!input.requireReplyText || !!text.trim()) && (input.terminalTool === lastCall.name || requestsTurnEnd(lastCall.arguments))
         if (endedWithTools) return { action: 'end' }
       },
       beforeToolCall: input.beforeToolCall, toolExecution: 'sequential',
@@ -120,8 +124,10 @@ export async function executeOnce(input: ExecuteInput): Promise<ExecutionResult>
       }
       if (event.type === 'message_start' && event.message.role === 'assistant') previousText = text
       if (!signal.aborted && (event.type === 'message_update' || event.type === 'message_end') && event.message.role === 'assistant') {
-        const part = assistantDisplay(event.message).text
-        text = previousText && part ? `${previousText}\n\n${part}` : previousText || part
+        // 工具轮的文字先保留在执行记录，确认整批成功后才纳入回复。
+        const pendingTools = event.type === 'message_end' && event.message.stopReason !== 'length' && event.message.content.some(block => block.type === 'toolCall')
+        const part = pendingTools ? '' : assistantDisplay(event.message).text
+        text = [previousText, part].filter(Boolean).join('\n\n')
       }
       await input.onEvent?.(event, requestDurationMs)
     }, signal, (model, context, options) => {
