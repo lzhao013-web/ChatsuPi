@@ -4,7 +4,7 @@ import { contentRefSchema, type ContentKind, type SlottedResource, type ContentR
 
 import { parseStatusTemplate, statusConditionSchema as conditionSchema, statusContentSlots, statusIdentifier as fieldId, statusTemplateTagList, type StatusCondition } from './status-template'
 
-export { parseStatusTemplate, statusContentSlots, statusResourceAreas, statusResourcePresentation, resourceKinds, statusContentTag, type StatusCondition, type StatusTemplateNode } from './status-template'
+export { describeStatusAutomaticResources, parseStatusTemplate, statusContentSlots, statusResourceAreas, statusResourcePresentation, resourceKinds, statusContentTag, type StatusCondition, type StatusTemplateNode } from './status-template'
 const label = z.string().trim().min(1).max(80)
 const words = z.string().max(600)
 const item = z.string().trim().min(1).max(120)
@@ -221,7 +221,8 @@ export const statusPanelAuthoringGuide = [
   '把面板当作一个小网页来设计：html 写结构和阅读顺序，css 写排版、主题和响应式。用 section、header、div、标题、列表、表格、details/summary 等 HTML 标签自由嵌套。details 加 open 表示默认展开。只写 HTML 片段，不写 html/head/body、style 属性、脚本、表单、外链或外部资源。装饰图片可用 CSS 的 data: URL。',
   `除 panel-* 绑定标记外，只允许这些 HTML 标签：${statusTemplateTagList}。`,
   '动态值用 <panel-field ref="字段ID"></panel-field>，可加 view="badge" 或 view="meter"（仅数值），label 覆盖标题，suffix 添加单位，hide-value 隐藏值文字。所有 panel-* 标记必须为空并显式闭合，支持 class。不要把样例值写成静态文本。',
-  '只读内容用 <panel-content slot="portrait" type="image" label="立绘"></panel-content>，在实体中选择来源。接管某类资源用 <panel-resources type="image" label="图片"></panel-resources>，每种类型最多一个。要让正文模型只投递选定的产出，使用 <panel-resources slot="scene_art" type="image" label="场景图"></panel-resources>。有 slot 的区域不自动接管同类资源，可以有多个同类型的位置，投递位置 ID 在面板内不能重复。两种标记都必须提供非空 label（最多 80 字符）。slot 须符合 ^[a-z][a-z0-9_]{0,31}$，不得使用保留名称。type 可为 text、image、audio、number、boolean、list。纯资料面板可用 fields:[]，但须有内容或资源标记。',
+  '根据面板用途决定收纳哪些来源。自动接管用 <panel-resources type="image" label="会话插画" sources="reply"></panel-resources>，每种类型最多一处。sources 是空格分隔的来源列表：reply 是会话产出，module 是模块公开内容，avatar、portrait、background、library 分别是实体头像、立绘、氛围背景、图片素材（仅 image），name 是实体名称（仅 text）。例如 sources="portrait reply" 收立绘和会话插画，不收头像或背景。只有需要全部同类来源时才写 sources="all"。旧标记省略 sources 等同于 all。只调整外观时保留原有接管范围。不要用 CSS 隐藏不想接管的资源，未接管的产出留在原消息。',
+  '绑定单个来源用 <panel-content slot="portrait" type="image" label="立绘"></panel-content>，在实体中选择来源。让正文模型逐项决定是否投递时，用 <panel-resources slot="scene_art" type="image" label="场景图"></panel-resources>。有 slot 的资源区域不允许 sources，可以有多个同类型的位置，投递位置 ID 在面板内不能重复。两种标记都必须提供非空 label（最多 80 字符）。slot 须符合 ^[a-z][a-z0-9_]{0,31}$，不得使用保留名称。type 可为 text、image、audio、number、boolean、list。纯资料面板可用 fields:[]，但须有内容或资源标记。',
   '固定按钮用 <panel-actions source="fixed"></panel-actions>，本轮选项用 <panel-actions source="reply"></panel-actions>，各最多一处。可放在任意容器内。省略标记的按钮区显示在模板末尾。用 CSS 设计按钮，不用普通 HTML 按钮伪造动作。固定按钮仍在 actions 里定义 id、label、effect，可附 requirements。',
   `任何元素都可用 data-when 属性按当前字段值条件渲染，例如 data-when='{"field":"energy","op":"lte","value":2}'，CSS 可用 :has() 感知它是否出现。op 为 eq/ne/lt/lte/gt/gte（大小比较只用于数值），列表用 contains/notContains。value 可用常量或 {"field":"另一个字段ID"}。`,
   'CSS 中 [data-layout-root] 是模板根节点，[data-field] 是字段（数值与选项可用 data-value），[data-slot] 是只读内容，[data-resource-type] 是资源区域，[data-resource-slot] 是指定投递位置，[data-kind="actions"] 和 [data-kind="reply-actions"] 是按钮区，[data-action="动作ID"] 是按钮。[aria-disabled="true"] 是不可用按钮。@container status-panel 可按面板宽度调整。默认主题变量有 --status-canvas、--status-ink、--status-muted、--status-line、--status-accent，html[data-theme] 可区分明暗。',

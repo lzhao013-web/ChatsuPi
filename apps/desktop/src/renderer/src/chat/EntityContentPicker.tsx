@@ -1,17 +1,17 @@
 import { useEffect, useState } from 'react'
-import { contentKindLabels, contentRefKey, type ContentKind, type ContentDraft, type ContentPreview, type ContentRef } from '@chatsupi/core/entity-content'
+import { contentKindLabels, contentRefKey, type AutomaticResource, type ContentDraft, type ContentPreview, type ContentRef } from '@chatsupi/core/entity-content'
 
-export function useEntityContentPreview(draft: ContentDraft, bindings?: Record<string, ContentRef>, kinds?: ContentKind[]) {
-  const [loaded, setLoaded] = useState<{ draft: ContentDraft; bindings?: Record<string, ContentRef>; preview: ContentPreview } | null>(null)
+export function useEntityContentPreview(draft: ContentDraft, bindings?: Record<string, ContentRef>, selections?: readonly AutomaticResource[]) {
+  const [loaded, setLoaded] = useState<{ draft: ContentDraft; bindings?: Record<string, ContentRef>; selections?: readonly AutomaticResource[]; preview: ContentPreview } | null>(null)
   const [error, setError] = useState('')
   useEffect(() => {
     let active = true
     setError('')
-    void window.chatsupiChat.previewEntityContent(draft, Object.values(bindings ?? {}), kinds).then(preview => { if (active) setLoaded({ draft, bindings, preview }) })
+    void window.chatsupiChat.previewEntityContent(draft, Object.values(bindings ?? {}), selections).then(preview => { if (active) setLoaded({ draft, bindings, selections, preview }) })
       .catch((cause: unknown) => { if (active) setError(cause instanceof Error ? cause.message : '内容来源读取失败') })
     return () => { active = false }
-  }, [draft, bindings, kinds])
-  return { preview: loaded?.draft === draft && loaded.bindings === bindings ? loaded.preview : null, error }
+  }, [draft, bindings, selections])
+  return { preview: loaded?.draft === draft && loaded.bindings === bindings && loaded.selections === selections ? loaded.preview : null, error }
 }
 
 export function ProcessorContentPicker({ draft, selected, change }: { draft: ContentDraft; selected: ContentRef[]; change: (refs: ContentRef[]) => void }) {

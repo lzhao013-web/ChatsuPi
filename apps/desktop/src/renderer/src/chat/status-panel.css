@@ -22,6 +22,7 @@
 .status-preview-frame { container-type: inline-size; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-muted); }
 .status-preview-bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 16px; padding: 7px 12px; border-bottom: 1px solid var(--border); }
 .status-preview-bar h3 { font-size: 14px; font-weight: 600; }
+.status-preview-scopes { padding: 6px 12px; border-block-end: 1px solid var(--border); overflow-wrap: anywhere; }
 .status-preview-tools, .status-preview-tools label, .status-preview-tools button { display: flex; align-items: center; gap: 6px; }
 .status-preview-tools { flex-wrap: wrap; gap: 4px 12px; }
 .status-preview-tools label { flex-direction: row; font-size: 12px; color: var(--muted-foreground); }

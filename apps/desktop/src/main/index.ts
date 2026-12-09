@@ -8,7 +8,7 @@ import { SpeechService } from './speech/service'
 import { createSpeechDirector } from './speech/direction'
 import { z } from 'zod'
 import { mediaCredentialScope, cloudService, drawingSchema, imageTarget, sceneDraftSchema } from '@chatsupi/core/illustration'
-import { contentDraftSchema, contentKind, contentRefSchema } from '@chatsupi/core/entity-content'
+import { automaticResourceSchema, contentDraftSchema, contentKind, contentRefSchema } from '@chatsupi/core/entity-content'
 import { ImageAssets } from './image-assets'
 import { createChatNotifier } from './chat-notifications'
 import { zhCN } from 'zod/locales'
@@ -434,9 +434,9 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle(chatChannels.processingDetail, (event, sessionId, runId) => { assertSender(event); return chat.processingDetail(z.uuid().parse(sessionId), z.uuid().parse(runId)) })
   ipcMain.handle(chatChannels.trialProcessor, (event, id, request) => { assertSender(event); return chat.trialProcessor(z.uuid().parse(id), processingTrialSchema.parse(request)) })
   ipcMain.handle(chatChannels.cancelProcessorTrial, (event, id) => { assertSender(event); chat.cancelProcessorTrial(z.uuid().parse(id)) })
-  ipcMain.handle(chatChannels.previewEntityContent, (event, raw: unknown, refs: unknown, kinds: unknown) => {
+  ipcMain.handle(chatChannels.previewEntityContent, (event, raw: unknown, refs: unknown, selections: unknown) => {
     assertSender(event)
-    return chat.previewEntityContent(contentDraftSchema.parse(raw), z.array(contentRefSchema).parse(refs), z.array(contentKind).max(contentKind.options.length).optional().parse(kinds))
+    return chat.previewEntityContent(contentDraftSchema.parse(raw), z.array(contentRefSchema).parse(refs), z.array(automaticResourceSchema).max(contentKind.options.length).optional().parse(selections))
   })
   ipcMain.handle(chatChannels.statusDesignCharacters, (event) => {
     assertSender(event)

@@ -1,4 +1,4 @@
-import { currentResources } from '../contracts/entity-content'
+import { acceptsCurrentResource, currentResources } from '../contracts/entity-content'
 import { z } from 'zod'
 import type { Entity, ResultTarget, Session } from '../contracts/chat'
 import type { ModuleSessionScope, RunBudget } from '../contracts/configuration'
@@ -21,7 +21,7 @@ export function panelResourceReceiver(panel: StatusPanelView): ResourceReceiver 
   let nodes: StatusTemplateNode[] | undefined
   return accepts => {
     // 历史当前值来自冻结快照。回复产出按版本投递，不写回快照。
-    for (const target of [panel, ...panel.turns]) if (target.resources) target.resources = target.resources.filter(r => accepts.includes(r.content.kind))
+    for (const target of [panel, ...panel.turns]) if (target.resources) target.resources = target.resources.filter(r => accepts.some(selection => acceptsCurrentResource(selection, r.content.kind, r.id)))
     return (resource, slot) => {
       const turn = turns.get(resource.messageId)
       const target = turn && turn !== panel.current ? turn : panel

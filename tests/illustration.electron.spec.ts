@@ -69,7 +69,7 @@ test('手动与角色绘图共用预设，授权编辑、回复版本和指定�
     const importImage = (bytes: number[]) => page.evaluate(data => window.chatsupiImages.importImage(new Uint8Array(data)), bytes)
     const avatar = await importImage(avatarBytes), portrait = await importImage(portraitBytes)
     refId = await importImage([...png])
-    await command({ type: 'entity.save', ...entity, appearance: { avatar, portrait, cover: null }, imageLibrary: [{ id: refId, name: '配色卡' }], instances: [{ instanceId, name: mod.name, moduleId: mod.moduleId, configVersion: 1, config: { ...mod.defaultConfig, permanent: '常驻水彩', presetId: preset.id }, enabled: true }], confirmedRemovedIds: [], confirmedSessionIds: [] })
+    await command({ type: 'entity.save', ...entity, appearance: { avatar, portrait, background: avatar, cover: null }, imageLibrary: [{ id: refId, name: '配色卡' }], instances: [{ instanceId, name: mod.name, moduleId: mod.moduleId, configVersion: 1, config: { ...mod.defaultConfig, permanent: '常驻水彩', presetId: preset.id }, enabled: true }], confirmedRemovedIds: [], confirmedSessionIds: [] })
     const s = await command({ type: 'session.create', entityId: entity.id, title: '绘图测试会话' }); if (s.kind !== 'session') throw new Error('未创建会话')
     const id = s.id, version = async () => (await load(id)).session!.version
     await app.evaluate((_electron, { id, port }) => {
@@ -186,11 +186,25 @@ test('手动与角色绘图共用预设，授权编辑、回复版本和指定�
     await page.reload(); await openSession(page,'绘图测试会话')
     await expect(gallery.getByRole('img', { name: '本次对话生成的插画' })).toHaveCount(1)
 
+    const bindingPreview = await page.evaluate(({ name, instances, appearance, imageLibrary }) =>
+      window.chatsupiChat.previewEntityContent({ name, instances, appearance, imageLibrary }, [], [{ kind: 'image', sources: ['portrait', 'reply'] }]), artist)
+    expect(bindingPreview.resources.map(({ label }) => label)).toEqual(['实体立绘'])
+
+    const scoped = (await load(id)).global
+    scoped.statusPanels![0].styles[0].html = '<panel-resources type="image" sources="portrait reply" label="图片"></panel-resources>'
+    await command({ type: 'global.save', config: scoped })
+    await page.reload(); await openSession(page,'绘图测试会话')
+    await expect(gallery.getByRole('img', { name: '本次对话生成的插画' })).toHaveCount(1)
+    await expect(gallery.getByRole('img', { name: '实体立绘' })).toBeVisible()
+    await expect(gallery.getByRole('img', { name: /实体头像|实体氛围背景|实体素材/u })).toHaveCount(0)
+    await expect(card.locator('figure > img')).toHaveCount(0)
+
     const named = (await load(id)).global
     named.statusPanels![0].fields = [{ id: 'view', label: '视图', kind: 'choice', choices: ['展示', '收起'], initial: '展示', model: false }]
     named.statusPanels![0].styles[0].html = `<section data-when='{"field":"view","op":"eq","value":"展示"}'>
 <panel-resources slot="scene_art" type="image" label="场景图"></panel-resources></section>
-<panel-resources slot="tasks" type="list" label="待办清单"></panel-resources>`
+<panel-resources slot="tasks" type="list" label="待办清单"></panel-resources>
+<panel-resources type="image" sources="portrait" label="常驻立绘"></panel-resources>`
     await command({ type: 'global.save', config: named })
     await page.reload(); await openSession(page,'绘图测试会话')
     await page.getByRole('button', { name: '上下文', exact: true }).click()
@@ -244,16 +258,16 @@ test('手动与角色绘图共用预设，授权编辑、回复版本和指定�
     await expect(newReply.locator('figure > img')).toBeVisible()
     await expect(frame.getByText('核对行囊', { exact: true })).toBeVisible()
     await setView('展示')
-    await expect(frame.getByRole('img')).toBeVisible()
+    await expect(frame.getByRole('region', { name: '场景图' }).getByRole('img')).toBeVisible()
     await expect(newReply.locator('figure > img')).toHaveCount(0)
 
     await command({ type: 'regenerate', sessionId: id, version: await version(), messageId: placedMessage.id, allowTools: false })
     await expect.poll(async () => (await load(id)).session!.messages.at(-1)!.runId).not.toBe(placed.id)
-    await expect(frame.getByRole('img')).toHaveCount(0)
+    await expect(frame.getByRole('region', { name: '场景图' }).getByRole('img')).toHaveCount(0)
     await expect(frame.getByText('核对行囊', { exact: true })).toHaveCount(0)
     await command({ type: 'message.version', sessionId: id, version: await version(), messageId: placedMessage.id, runId: placed.id })
     await page.reload(); await openSession(page,'绘图测试会话')
-    await expect(frame.getByRole('img')).toBeVisible()
+    await expect(frame.getByRole('region', { name: '场景图' }).getByRole('img')).toBeVisible()
     await expect(frame.getByText('核对行囊', { exact: true })).toBeVisible()
 
     await command({ type: 'module.state', sessionId: id, version: await version(), instanceId: panelId, state: 'disabled' })

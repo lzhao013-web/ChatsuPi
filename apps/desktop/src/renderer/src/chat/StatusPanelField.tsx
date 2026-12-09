@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { contentKind, contentKindLabels, type ContentKind } from '@chatsupi/core/entity-content'
+import { contentKind, contentKindLabels, resourceSourceLabels, resourceSourcesFor, type ContentKind, type ResourceSource } from '@chatsupi/core/entity-content'
 import { RotateCcw, Smartphone, Sparkles } from 'lucide-react'
-import { actionStartsReply, replyActionKinds, statusActionEffect, statusActionEvent, statusContentSlots, statusContentTag, statusContextText, statusFieldAllowsModelAction, statusFieldEvolution, statusModelActions, statusPanelSchema, statusValidationMessage, statusValues, validStatusValue, type StatusActionRecord, type StatusDesignCharacter, type StatusPanel, type StatusValues } from '@chatsupi/core/status-panel'
+import { actionStartsReply, describeStatusAutomaticResources, replyActionKinds, statusActionEffect, statusActionEvent, statusContentSlots, statusContentTag, statusContextText, statusFieldAllowsModelAction, statusFieldEvolution, statusModelActions, statusPanelSchema, statusValidationMessage, statusValues, validStatusValue, type StatusActionRecord, type StatusDesignCharacter, type StatusPanel, type StatusValues } from '@chatsupi/core/status-panel'
 import type { GlobalConfiguration } from '@chatsupi/core/configuration'
 import { Button } from '../components/ui/button'
 import { ModelOptions } from './ModelOptions'
@@ -18,9 +18,12 @@ export function StatusPanelField({ name, setName, design, change, lockedFields, 
   design: StatusPanel | null; change: (config: StatusPanel) => void; lockedFields: boolean; lockedBehavior: boolean
   global: GlobalConfiguration; setBusy: (value: boolean) => void; initialSource?: string
 }) {
-  const [displayMode, setDisplayMode] = useState<'source' | 'all' | 'placement'>('source')
+  const [displayMode, setDisplayMode] = useState<'source' | 'automatic' | 'placement'>('source')
   const [slotLabel, setSlotLabel] = useState('')
   const [slotType, setSlotType] = useState<ContentKind>('text')
+  const [resourceSources, setResourceSources] = useState<ResourceSource[] | 'all'>([])
+  const availableSources = resourceSourcesFor(slotType)
+  const selectedSources: ResourceSource[] | 'all' = resourceSources === 'all' ? 'all' : resourceSources.filter(source => availableSources.includes(source))
   const [prompt, setPrompt] = useState('')
   const [modelId, setModelId] = useState('')
   const [structured, setStructured] = useState(false)
@@ -64,6 +67,7 @@ export function StatusPanelField({ name, setName, design, change, lockedFields, 
   const model = global.models.find(({ id }) => id === (modelId || global.defaultModelProfileId))
   const compatible = global.connections.some(({ id, kind }) => id === model?.connectionId && kind === 'openai-compatible')
   const values = design ? statusValues(design.fields) : {}
+  const resourceScopes = design ? describeStatusAutomaticResources(design.html) : []
   for (const field of design?.fields ?? []) {
     if (sample === 'low' && field.kind === 'number') values[field.id] = field.min
     if (sample === 'high' && field.kind === 'number') values[field.id] = field.max
@@ -167,17 +171,24 @@ export function StatusPanelField({ name, setName, design, change, lockedFields, 
     <details className="settings-disclosure"><summary>添加只读内容位置</summary>
       <label>展示方式<select value={displayMode} onChange={event => {
         const value = event.target.value
-        if (value === 'source' || value === 'all' || value === 'placement') setDisplayMode(value)
-      }}><option value="source">绑定一个来源</option><option value="all">接管这一类型的资源</option><option value="placement">接收模型指定的资源</option></select></label>
-      <p className="hint">{displayMode === 'source' ? '装配到实体时选择具体来源。' : displayMode === 'all'
-        ? '自动展示本成员公开的同类内容。回复中的同类产出改在此处展示，无需逐个绑定。'
+        if (value === 'source' || value === 'automatic' || value === 'placement') setDisplayMode(value)
+      }}><option value="source">绑定一个来源</option><option value="automatic">接管这一类型的资源</option><option value="placement">接收模型指定的资源</option></select></label>
+      <p className="hint">{displayMode === 'source' ? '装配到实体时选择具体来源。' : displayMode === 'automatic'
+        ? '选择接管哪些来源。没有接管的会话产出仍随原消息展示。'
         : '模型可以把本轮选中的资源放到这里，不在消息下方重复展示。没有投递的同类资源不受影响。'}</p>
       <label>位置名称<input value={slotLabel} maxLength={80} onChange={event => setSlotLabel(event.target.value)} placeholder="例如：立绘、项目要求" /></label>
       <label>内容类型<select value={slotType} onChange={event => setSlotType(contentKind.parse(event.target.value))}>{contentKind.options.map(type => <option key={type} value={type}>{contentKindLabels[type]}</option>)}</select></label>
-      <Button type="button" variant="secondary" disabled={working || source !== null || !slotLabel.trim()} onClick={() => {
+      {displayMode === 'automatic' && <fieldset className="status-design-options">
+        <legend>接管范围</legend>
+        <label className="check-label"><input type="checkbox" checked={selectedSources === 'all'} onChange={event => setResourceSources(event.target.checked ? 'all' : [])} />全部同类来源</label>
+        {selectedSources !== 'all' && availableSources.map(item => <label className="check-label" key={item}>
+          <input type="checkbox" checked={selectedSources.includes(item)} onChange={event => setResourceSources(event.target.checked ? [...selectedSources, item] : selectedSources.filter(value => value !== item))} />{resourceSourceLabels[item]}
+        </label>)}
+      </fieldset>}
+      <Button type="button" variant="secondary" disabled={working || source !== null || !slotLabel.trim() || (displayMode === 'automatic' && !selectedSources.length)} onClick={() => {
         const used = new Set(design && statusContentSlots(design.html).map(s => s.slot))
         let n = 1; while (used.has(`source_${n}`)) n++
-        const target = displayMode === 'all' ? undefined : { mode: displayMode,
+        const target = displayMode === 'automatic' ? { mode: 'automatic' as const, sources: selectedSources } : { mode: displayMode,
           slot: displayMode === 'source' ? `source_${n}` : `target_${crypto.randomUUID().replaceAll('-', '').slice(0, 20)}` }
         const tag = statusContentTag(slotType, slotLabel.trim(), target)
         const next = statusPanelSchema.safeParse({ fields: [], ...design, html: design ? `${design.html}\n${tag}` : tag })
@@ -214,6 +225,9 @@ export function StatusPanelField({ name, setName, design, change, lockedFields, 
             <button type="button" aria-pressed={narrow} onClick={() => setNarrow(!narrow)}><Smartphone size={14} aria-hidden="true" />窄窗口</button>
           </div>
         </div>
+        {!!resourceScopes.length && <div className="status-preview-scopes">
+          {resourceScopes.map(scope => <p className="hint" key={scope}>自动接管 · {scope}</p>)}
+        </div>}
         <div ref={previewStage} className={`status-preview-stage${theme === 'app' ? '' : ' palette-preview'}`} data-theme={theme}>
           <div className="status-preview-viewport" data-narrow={narrow}>
             <StatusPanelContent design={design} values={values} name="面板预览" controls={design.actions?.length || statusModelActions(design).length ? {

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import type { ChatMessage, Entity, ModuleInstance, SessionContext } from '../contracts/chat'
 import type { ReplyResource } from '../contracts/entity-content'
-import { statusPanelSchema } from '../contracts/status-panel'
+import { statusPanelSchema, statusResourcePresentation } from '../contracts/status-panel'
 import { ModuleRegistry, type ModuleDefinition } from '../modules/registry'
 import { resourceScope, SessionPresentation } from './resource-presentation'
 
@@ -60,6 +60,37 @@ describe('提供者与展示者独立装配', () => {
       expect(result.inlineResourceIds).toEqual(['old', 'other'])
       expect(result.replyResources).toEqual(replies)
     })
+  it('按来源接管，不抢占未选择的来源，也不接管其回复产出', () => {
+    const area = (sources: string) => `<panel-resources type="image" sources="${sources}" label="图集"></panel-resources>`
+    const registry = new ModuleRegistry()
+    registry.register(definition)
+    registry.register({ ...definition, moduleId: 'portrait', publishContent: undefined, presentContent: () => statusResourcePresentation(area('portrait')) })
+    registry.register({ ...definition, moduleId: 'gallery', publishContent: undefined, presentContent: () => statusResourcePresentation(area('portrait library reply')) })
+    const speaker = { ...entity, instances: [entity.instances[0], instance('portrait', 'first'), instance('gallery', 'second')],
+      appearance: { avatar: '头像图', portrait: '立绘图', background: '背景图', cover: null }, imageLibrary: [{ id: '素材图', name: '色卡' }] }
+    const reply = { ...resource, content: { kind: 'image' as const, value: '会话图' } }
+    const show = (ctx: SessionContext) => {
+      const host = new SessionPresentation()
+      host.addMember(speaker, ctx, registry, resourceScope(speaker, ctx, [message]))
+      return host.distribute([reply])
+    }
+    const { resourceSurfaces, inlineResourceIds } = show(context)
+    expect(resourceSurfaces.map(surface => surface.resources.map(r => r.content.value))).toEqual([['立绘图'], ['素材图', '会话图']])
+    expect(inlineResourceIds).toEqual([])
+    const withoutGallery = show({ ...context, instanceStates: { second: false } })
+    expect(withoutGallery.resourceSurfaces[0].resources.map(r => r.content.value)).toEqual(['立绘图'])
+    expect(withoutGallery.inlineResourceIds).toEqual([reply.id])
+  })
+  it('校验自动接管来源，省略时仍接管全部同类来源', () => {
+    const area = (attrs: string) => `<panel-resources type="image" ${attrs} label="图集"></panel-resources>`
+    const parse = (attrs: string) => statusPanelSchema.safeParse({ fields: [], html: area(attrs) })
+    expect(statusResourcePresentation(area('')).automatic).toEqual(['image'])
+    expect(statusResourcePresentation(area('sources="all"')).automatic).toEqual(['image'])
+    expect(parse('sources="portrait reply"').success).toBe(true)
+    for (const attrs of ['sources=""', 'sources="all reply"', 'sources="reply reply"', 'sources="name"', 'slot="art" sources="reply"']) {
+      expect(parse(attrs).success, attrs).toBe(false)
+    }
+  })
   it('同一种类型只允许一个面板区域接管，纯资源布局无需假字段', () => {
     const area = `<panel-resources type="audio" label="播放器"></panel-resources>`
     expect(statusPanelSchema.safeParse({ fields: [], html: area }).success).toBe(true)

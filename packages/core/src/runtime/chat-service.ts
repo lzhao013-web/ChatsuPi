@@ -1,4 +1,4 @@
-import { currentResources, contentRefKey, type ContentKind, type ContentDraft, type ContentPreview, type ContentRef } from '../contracts/entity-content'
+import { currentResources, contentRefKey, type AutomaticResource, type ContentDraft, type ContentPreview, type ContentRef } from '../contracts/entity-content'
 import { ProcessingStore } from '../storage/processing-store'
 import { configSchemaFor, type ProcessingAttempt, type ProcessingTrial } from '../contracts/processing'
 import { planLine, trialStep } from './processing'
@@ -52,7 +52,7 @@ import { emptyModuleScope, resolveSessionSettings, normalizeSessionSettings, con
 import type { ConfigFiles } from '../storage/config-files'
 
 import { StatusStore } from '../storage/status-store'
-import { resourceKinds, resolvePanelContent, actionStartsReply, applyStatusChanges, evaluateStatusAction, preserveStatusActionPermissions, statusActionEffect, statusActionEvent, statusFieldEvolution, statusStateKey, statusPanelConfigVersion, statusStyleEntry, inspectStatusStyle, statusValues, statusPanelBindingSchema, statusPanelLibrarySchema, statusValidationMessage, type StatusAssembly, type StatusAssemblyTarget, type StatusPanel, type StatusPanelGroup, type StatusDesignRequest, type StatusPreviewRequest, type RenderStatusPreview } from '../contracts/status-panel'
+import { describeStatusAutomaticResources, statusResourcePresentation, resolvePanelContent, actionStartsReply, applyStatusChanges, evaluateStatusAction, preserveStatusActionPermissions, statusActionEffect, statusActionEvent, statusFieldEvolution, statusStateKey, statusPanelConfigVersion, statusStyleEntry, inspectStatusStyle, statusValues, statusPanelBindingSchema, statusPanelLibrarySchema, statusValidationMessage, type StatusAssembly, type StatusAssemblyTarget, type StatusPanel, type StatusPanelGroup, type StatusDesignRequest, type StatusPreviewRequest, type RenderStatusPreview } from '../contracts/status-panel'
 import { panelResourceReceiver, sessionStatus } from './status-panel'
 import { designStatusPanel } from './status-design'
 import { statusDesignCharacter } from './status-design-characters'
@@ -269,9 +269,9 @@ export class ChatService {
     return this.dependencies.registry.forSession({ ...emptyModuleScope, worldBooks: global.worldBooks, statusPanels: global.statusPanels, characterProfiles: global.characterProfiles,
       userPersona: global.personas.find(p => p.id === global.defaultUserPersonaId) ?? null }).contentFor(draft)
   }
-  previewEntityContent(draft: ContentDraft, refs: ContentRef[], kinds: ContentKind[] = []): ContentPreview {
+  previewEntityContent(draft: ContentDraft, refs: ContentRef[], selections: readonly AutomaticResource[] = []): ContentPreview {
     const reader = this.entityContentDefaults(this.store.configs.global(), draft)
-    return { items: reader.list(), resources: currentResources(reader, [...new Set(kinds)]), values: Object.fromEntries(refs.map(ref => [contentRefKey(ref), reader.read(ref)])) }
+    return { items: reader.list(), resources: currentResources(reader, selections), values: Object.fromEntries(refs.map(ref => [contentRefKey(ref), reader.read(ref)])) }
   }
   statusDesignCharacters() {
     this.dependencies.configs.flush()
@@ -635,10 +635,13 @@ export class ChatService {
     })
     const affected = impact()
     const added = fields.filter(field => !binding?.group.fields.some(item => item.id === field.id))
+    const resourceScopes = describeStatusAutomaticResources(html)
     const text = [
       `实体：${entity.name}${session ? ` · 会话：${session.title}` : '（已有会话的模块参与设置不变）'}`,
       binding ? '更新已有字段组与当前样式，保留实例、字段 ID、会话值和历史请求。' : '新建状态面板并绑定实体。',
       ...(added.length ? [`新增字段：${added.map(({ label }) => label).join('、')}`] : []),
+      ...resourceScopes.map(scope => `自动接管 · ${scope}`),
+      ...(!resourceScopes.length && binding && statusResourcePresentation(binding.design.html).automatic.length ? ['不再自动接管资源。'] : []),
       ...(affected.entities.length ? [`同组实体：${affected.entities.map(({ name }) => name).join('、')}`] : []),
       ...(affected.presets.length ? [`同组预设：${affected.presets.map(({ name }) => name).join('、')}`] : []),
       ...(session ? ['同时在指定会话启用模块，不改写其他会话的参与设置。'] : []),
@@ -651,7 +654,7 @@ export class ChatService {
     const values = view ? view.values : statusValues(fields, initialValues)
     const reader = this.entityContentDefaults(nextGlobal, nextEntity)
     const content = view ? view.content : resolvePanelContent(html, contentBindings, reader)
-    const resources = view ? view.resources : currentResources(reader, resourceKinds(html))
+    const resources = view ? view.resources : currentResources(reader, statusResourcePresentation(html).automatic)
     return {
       preview: { kind: 'configuration', title: `装配「${style.name}」`, text, statusPanel: { name: style.name, design, values, content, resources } },
       apply: async (signal) => {

@@ -1,5 +1,5 @@
 import type { ModuleRegistry } from '../modules/registry'
-import { currentResources, resourceVersion, type ContentKind, type ResourceSurface, type ReplyResource } from '../contracts/entity-content'
+import { automaticResourceKind, automaticResourceSources, currentResources, resourceVersion, type AutomaticResource, type ContentKind, type ResourceSource, type ResourceSurface, type ReplyResource } from '../contracts/entity-content'
 import type { ChatMessage, Entity, SessionContext } from '../contracts/chat'
 
 export function resourceScope(entity: Entity, context: SessionContext, messages: readonly ChatMessage[]) {
@@ -10,9 +10,9 @@ export function resourceScope(entity: Entity, context: SessionContext, messages:
 
 type DeliverResource = (resource: ReplyResource, slot?: string) => boolean | void
 /** 指定位置可因状态条件拒收。收起整个面板不影响投递。 */
-export type ResourceReceiver = (granted: readonly ContentKind[]) => DeliverResource
+export type ResourceReceiver = (granted: readonly AutomaticResource[]) => DeliverResource
 interface ResourceOutlet {
-  automatic: readonly ContentKind[]
+  automatic: ReadonlySet<ContentKind>
   slots: ReadonlyMap<string, ContentKind>
   instanceId: string
   includes: (r: ReplyResource) => boolean
@@ -26,7 +26,7 @@ function routeResources(resources: readonly ReplyResource[], outlets: readonly R
         outlet.slots.get(placement.slot) === kind && outlet.includes(resource))
       if (target && target.deliver(resource, placement.slot) !== false) return false
     }
-    const outlet = outlets.find(target => target.automatic.includes(kind) && target.includes(resource))
+    const outlet = outlets.find(target => target.automatic.has(kind) && target.includes(resource))
     if (!outlet) return true
     outlet.deliver(resource)
     return false
@@ -39,21 +39,30 @@ export class SessionPresentation {
   private surfaces: ResourceSurface[] = []
 
   addMember(entity: Entity, context: SessionContext, registry: ModuleRegistry, includes: ResourceOutlet['includes'], receivers: ReadonlyMap<string, ResourceReceiver> = new Map()) {
-    const claimed = new Set<ContentKind>()
+    const claimed = new Map<ContentKind, Set<ResourceSource>>()
     const reader = registry.contentFor(entity, context)
     for (const instance of entity.instances) {
       if (!context.includedInstances.includes(instance.instanceId) || !(context.instanceStates[instance.instanceId] ?? instance.enabled)) continue
       const presentation = registry.presentation(instance)
       if (!presentation) continue
       const { instanceId } = instance
-      const automatic = [...new Set(presentation.automatic)].filter(kind => !claimed.has(kind))
-      automatic.forEach(kind => claimed.add(kind))
+      const granted = presentation.automatic.flatMap((selection): AutomaticResource[] => {
+        const kind = automaticResourceKind(selection)
+        const prior = claimed.get(kind) ?? new Set<ResourceSource>()
+        const requested = automaticResourceSources(selection)
+        const sources = requested.filter(source => !prior.has(source))
+        if (!sources.length) return []
+        sources.forEach(source => prior.add(source))
+        claimed.set(kind, prior)
+        return [sources.length === requested.length ? selection : { kind, sources }]
+      })
+      const automatic = new Set(granted.filter(selection => automaticResourceSources(selection).includes('reply')).map(automaticResourceKind))
       const receive = receivers.get(instanceId)
       if (receive) {
         const slots = new Map(presentation.slots.map(({ slot, type }) => [slot, type]))
-        this.outlets.push({ includes, automatic, slots, instanceId, deliver: receive(automatic) })
-      } else if (automatic.length) {
-        const surface = { instanceId, label: `${entity.name} · ${instance.name}`, resources: currentResources(reader, automatic) }
+        this.outlets.push({ includes, automatic, slots, instanceId, deliver: receive(granted) })
+      } else if (granted.length) {
+        const surface = { instanceId, label: `${entity.name} · ${instance.name}`, resources: currentResources(reader, granted) }
         this.surfaces.push(surface)
         this.outlets.push({ includes, automatic, slots: new Map(), instanceId, deliver: r => { surface.resources.push(r) } })
       }

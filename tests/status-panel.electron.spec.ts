@@ -495,7 +495,7 @@ test('库里从零生成和迭代，只在主动选择时发送已保存角色�
   await options.press('Enter')
   await expect(editor.getByLabel('角色设定素材')).toHaveValue('')
   const invalid = { fields: sample.fields, layout: [{ kind: 'meter', field: 'hp' }] }
-  const revised = { html: '<header>馆长的批注</header><panel-field ref="objective"></panel-field>' }
+  const revised = { html: '<header>馆长的批注</header><panel-field ref="objective"></panel-field><panel-resources type="image" label="会话图集" sources="portrait reply"></panel-resources>' }
   const css = `[data-layout-root] { padding: 12px; background: radial-gradient(at left top, var(--status-line), transparent); }
     [data-field="hp"] { border-inline-start: 3px solid var(--status-accent); }
     button { letter-spacing: 3px; } html[data-theme="dark"] [data-layout-root] { padding: 16px; }`
@@ -521,6 +521,7 @@ test('库里从零生成和迭代，只在主动选择时发送已保存角色�
   expect(requests[0].response_format?.type).toBe('json_schema')
   const guidance = requests[0].messages.find(({ role }) => role === 'system')!.content
   expect(guidance).toContain('不继承 model')
+  expect(guidance).toContain('sources="portrait reply"')
   expect(statusPanelSchema.safeParse(JSON.parse(guidance.split('完整示例：')[1])).success).toBe(true)
   expect(input(0)).not.toHaveProperty('current')
   expect(input(0)).not.toHaveProperty('character')
@@ -543,11 +544,15 @@ test('库里从零生成和迭代，只在主动选择时发送已保存角色�
   await options.click()
   await expect(editor.getByLabel('角色设定素材')).toBeHidden()
   await expect(options.getByText('将发送角色设定：面板实体 · 馆长')).toBeVisible()
-  await editor.getByLabel('下一步想怎么改？').fill('只显示馆长的批注和任务。')
+  await editor.getByLabel('下一步想怎么改？').fill('显示馆长的批注和任务。图集只收立绘和会话插画，不收头像或背景。')
   await editor.getByRole('button', { name: '继续修改当前草稿' }).click()
   await expect(frame.getByText('馆长的批注', { exact: true })).toBeVisible()
   await expect(frame.getByRole('meter')).toHaveCount(0)
   await expect(frame.getByText(sample.fields[1].initial as string)).toBeVisible()
+  const scopePreview = editor.getByText('自动接管 · 会话图集（图片）：实体立绘、会话产出')
+  await expect(scopePreview).toBeVisible()
+  await editor.locator('.status-style-frame').scrollIntoViewIfNeeded()
+  await captureWindow(app, test.info().outputPath('resource-scope-preview.png'))
   expect(input(2).current).toEqual(styled)
   expect(input(2).character).toContain('CHARACTER_MATERIAL')
   expect(input(2).character).not.toMatch(/OPENING_NOT_FOR_DESIGN|OTHER_MODULE_NOT_FOR_DESIGN/u)
@@ -577,7 +582,7 @@ test('库里从零生成和迭代，只在主动选择时发送已保存角色�
   await chooseStyle('馆长的批注')
   await openInitialStatus('馆长的批注')
   await expect(page.frameLocator('iframe[title="馆长的批注"]').getByText('馆长的批注', { exact: true })).toBeVisible()
-  expect((await load()).statusPanel?.design.fields).toEqual(sample.fields)
+  expect((await load()).statusPanel?.design).toMatchObject({ fields: sample.fields, html: revised.html })
 })
 
 for (const mode of ['metrics', 'images'] as const) test(`设计器用宽窄样例复核外观（${mode}）`, async () => {

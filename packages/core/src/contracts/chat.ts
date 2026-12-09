@@ -332,7 +332,7 @@ export interface ChatApi {
   processingDetail: (sessionId: string, runId: string) => Promise<ProcessingDetail>
   trialProcessor: (jobId: string, request: ProcessingTrial) => Promise<ProcessingAttempt>
   cancelProcessorTrial: (jobId: string) => Promise<void>
-  previewEntityContent: (draft: import('./entity-content').ContentDraft, refs: import('./entity-content').ContentRef[], kinds?: import('./entity-content').ContentKind[]) => Promise<import('./entity-content').ContentPreview>
+  previewEntityContent: (draft: import('./entity-content').ContentDraft, refs: import('./entity-content').ContentRef[], selections?: readonly import('./entity-content').AutomaticResource[]) => Promise<import('./entity-content').ContentPreview>
   statusDesignCharacters: () => Promise<StatusDesignCharacter[]>
   designStatusPanel: (jobId: string, request: StatusDesignRequest) => Promise<StatusPanel>
   cancelStatusDesign: (jobId: string) => Promise<void>

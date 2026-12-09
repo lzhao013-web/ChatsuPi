@@ -31,7 +31,41 @@ export interface ResourceSurface { instanceId: string; label: string; resources:
 export interface DisplayResource { id: string; label: string; content: ContentValue }
 export interface SlottedResource extends DisplayResource { slot?: string }
 export interface ResourceSlot { slot: string; type: ContentKind; label: string }
-export interface ResourcePresentation { automatic: readonly ContentKind[]; slots: readonly ResourceSlot[] }
+export const resourceSource = z.enum(['name', 'avatar', 'portrait', 'background', 'library', 'module', 'reply'])
+export type ResourceSource = z.infer<typeof resourceSource>
+export const resourceSourceLabels: Record<ResourceSource, string> = {
+  name: '实体名称', avatar: '实体头像', portrait: '实体立绘', background: '实体氛围背景', library: '实体图片素材', module: '模块公开内容', reply: '会话产出',
+}
+export function resourceSourcesFor(kind: ContentKind): readonly ResourceSource[] {
+  if (kind === 'image') return ['avatar', 'portrait', 'background', 'library', 'module', 'reply']
+  return kind === 'text' ? ['name', 'module', 'reply'] : ['module', 'reply']
+}
+export const resourceSourceList = z.array(resourceSource).min(1).max(resourceSource.options.length).refine(items => new Set(items).size === items.length, '资源来源不可重复')
+export const automaticResourceSchema = z.union([contentKind, z.strictObject({ kind: contentKind, sources: resourceSourceList }).refine(
+  ({ kind, sources }) => sources.every(source => resourceSourcesFor(kind).includes(source)), '所选来源与内容类型不匹配',
+)])
+export type AutomaticResource = ContentKind | { kind: ContentKind; sources: readonly ResourceSource[] }
+export interface ResourcePresentation { automatic: readonly AutomaticResource[]; slots: readonly ResourceSlot[] }
+
+export function automaticResourceKind(selection: AutomaticResource): ContentKind {
+  return typeof selection === 'string' ? selection : selection.kind
+}
+export function automaticResourceSources(selection: AutomaticResource): readonly ResourceSource[] {
+  return typeof selection === 'string' ? resourceSourcesFor(selection) : selection.sources
+}
+
+// 当前资源和已有回合快照都沿用内容引用的稳定 ID，不从今天的实体配置推断历史来源。
+const entityResourceIds = new Map((['name', 'avatar', 'portrait', 'background'] as const).map(key => [contentRefKey({ source: 'entity', key }), key]))
+function currentResourceSource(id: string): ResourceSource | undefined {
+  if (id.startsWith('["module:')) return 'module'
+  if (id.startsWith('["image:')) return 'library'
+  return entityResourceIds.get(id)
+}
+export function acceptsCurrentResource(selection: AutomaticResource, kind: ContentKind, id: string): boolean {
+  if (typeof selection === 'string') return selection === kind
+  const source = currentResourceSource(id)
+  return selection.kind === kind && source !== undefined && selection.sources.includes(source)
+}
 export interface ResourcePlacement { instanceId: string; slot: string }
 /** 当前值通过 ContentRef 读取。一次产出则有独立身份，版本键不随消息编辑改变。 */
 export interface ReplyResource extends DisplayResource {
@@ -43,10 +77,13 @@ export interface ReplyResource extends DisplayResource {
 export function resourceVersion(message: { author: string; runId: string | null; greetingIndex?: number }): string {
   return message.author === 'initial' ? `opening:${message.greetingIndex ?? 0}` : message.runId ?? 'manual'
 }
-export function currentResources(reader: EntityContentReader, kinds: readonly ContentKind[]): DisplayResource[] {
-  return kinds.flatMap(kind => reader.list(kind).flatMap(({ ref, label }) => {
+export function currentResources(reader: EntityContentReader, selections: readonly AutomaticResource[]): DisplayResource[] {
+  const kinds = new Set(selections.map(automaticResourceKind))
+  return [...kinds].flatMap(kind => reader.list(kind).flatMap(({ ref, label }) => {
+    const id = contentRefKey(ref)
+    if (!selections.some(selection => acceptsCurrentResource(selection, kind, id))) return []
     const content = reader.read(ref)
-    return 'issue' in content ? [] : [{ id: contentRefKey(ref), label, content }]
+    return 'issue' in content ? [] : [{ id, label, content }]
   }))
 }
 export type ContentSnapshot = Record<string, ContentResult>

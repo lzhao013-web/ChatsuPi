@@ -1,6 +1,6 @@
 import { parseFragment, type DefaultTreeAdapterTypes } from 'parse5'
 import { z } from 'zod'
-import { contentKind, type ContentKind, type ResourcePresentation } from './entity-content'
+import { automaticResourceKind, contentKind, contentKindLabels, resourceSourceLabels, resourceSourceList, resourceSourcesFor, type ContentKind, type ResourcePresentation, type ResourceSource } from './entity-content'
 
 export const statusIdentifier = z.string().regex(/^[a-z][a-z0-9_]{0,31}$/u, '标识须以小写字母开头，只用英文、数字和下划线且不超过 32 字符').refine(id => !Object.hasOwn(Object.prototype, id), '保留标识')
 const fieldReference = z.strictObject({ field: statusIdentifier })
@@ -22,7 +22,12 @@ const placeholderLabel = z.string().trim().min(1).max(80)
 const fieldBinding = z.strictObject({ ref: statusIdentifier, view: z.enum(['value', 'badge', 'meter']).default('value'),
   label: z.string().max(80).optional(), suffix: z.string().max(32).optional(), 'hide-value': z.string().optional() })
 const contentBinding = z.strictObject({ slot: statusIdentifier, type: contentKind, label: placeholderLabel })
-const resourceBinding = z.strictObject({ type: contentKind, label: placeholderLabel, slot: statusIdentifier.optional() })
+const resourceSources = z.union([
+  z.literal('all'), z.string().trim().transform(value => value.split(/\s+/u)).pipe(resourceSourceList),
+])
+const resourceBinding = z.strictObject({ type: contentKind, label: placeholderLabel, slot: statusIdentifier.optional(), sources: resourceSources.optional() })
+  .refine(({ slot, sources }) => slot === undefined || sources === undefined, { path: ['sources'], message: '指定投递位置不能设置自动接管来源' })
+  .refine(({ type, sources }) => !Array.isArray(sources) || sources.every(source => resourceSourcesFor(type).includes(source)), { path: ['sources'], message: '所选来源与内容类型不匹配' })
 const actionBinding = z.strictObject({ source: z.enum(['fixed', 'reply']) })
 const bindingSchemas = { 'panel-field': fieldBinding, 'panel-content': contentBinding, 'panel-resources': resourceBinding, 'panel-actions': actionBinding } as const
 
@@ -122,16 +127,23 @@ export function statusResourceAreas(html: string) {
 
 export function statusResourcePresentation(html: string): ResourcePresentation {
   const areas = statusResourceAreas(html)
-  return { automatic: areas.flatMap(({ type, slot }) => slot === undefined ? [type] : []),
-    slots: areas.flatMap(area => area.slot === undefined ? [] : [{ ...area, slot: area.slot }]) }
+  const automatic: ResourcePresentation['automatic'] = areas.filter(({ slot }) => slot === undefined).map(({ type, sources }) =>
+    Array.isArray(sources) ? { kind: type, sources } : type)
+  return { automatic, slots: areas.flatMap(({ slot, type, label }) => slot === undefined ? [] : [{ slot, type, label }]) }
 }
 
 export function resourceKinds(html: string): ContentKind[] {
-  return [...statusResourcePresentation(html).automatic]
+  return statusResourcePresentation(html).automatic.map(automaticResourceKind)
 }
 
-export function statusContentTag(type: ContentKind, label: string, target?: { mode: 'source' | 'placement'; slot: string }): string {
+export function describeStatusAutomaticResources(html: string): string[] {
+  return statusResourceAreas(html).filter(({ slot }) => slot === undefined).map(({ label, type, sources }) =>
+    `${label}（${contentKindLabels[type]}）：${Array.isArray(sources) ? sources.map(source => resourceSourceLabels[source]).join('、') : '全部同类来源'}`)
+}
+
+export function statusContentTag(type: ContentKind, label: string, target?: { mode: 'source' | 'placement'; slot: string } | { mode: 'automatic'; sources: readonly ResourceSource[] | 'all' }): string {
   const escaped = label.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;')
   const tag = target?.mode === 'source' ? 'panel-content' : 'panel-resources'
-  return `<${tag}${target ? ` slot="${target.slot}"` : ''} type="${type}" label="${escaped}"></${tag}>`
+  const selector = !target ? '' : target.mode === 'automatic' ? ` sources="${target.sources === 'all' ? 'all' : target.sources.join(' ')}"` : ` slot="${target.slot}"`
+  return `<${tag}${selector} type="${type}" label="${escaped}"></${tag}>`
 }
