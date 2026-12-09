@@ -32,8 +32,8 @@ export interface PreparedToolChange {
   apply: (signal?: AbortSignal) => Promise<ModuleToolResult>
 }
 export interface ReviewableTool extends Omit<AgentTool, 'execute'> {
-  /** 图片由本地用户选择，不作为模型的工具参数。 */
-  imageInput?: (args: unknown) => ToolImageInput | undefined
+  /** 声明预览所需的图片。resourceId 引用本轮工具产出，不是本机素材 ID。 */
+  imageInput?: (args: unknown) => (ToolImageInput & { resourceId?: string }) | undefined
   prepareChange: (args: unknown, signal?: AbortSignal, localImageId?: string) => Promise<PreparedToolChange>
 }
 /** 只声明界面数据。没有可执行回调，不能作为免授权的业务工具。 */

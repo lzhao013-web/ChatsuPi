@@ -35,6 +35,7 @@ export class RunTools {
   private readonly resolvedArgs = new Map<string, unknown>()
   private readonly approvedChanges = new Map<string, PreparedToolChange['apply']>()
   private readonly produced = new Map<string, ReplyResource>()
+  private readonly imageResources = new Map<string, string>()
   constructor(private readonly store: ToolStore, private readonly sessionId: string, private readonly runId: string,
     private readonly resolved: MainTool[], private readonly notify: () => void,
     private readonly notifyApproval: (callId: string, pending: boolean) => void, private readonly timeoutMilliseconds?: number,
@@ -148,11 +149,16 @@ export class RunTools {
       }
       call.tool = info
       const imageInput = 'prepareChange' in item.tool ? item.tool.imageInput?.(args) : undefined
+      if (imageInput?.resourceId && imageInput.url) throw new ToolError('配置图片不能同时指定资源 ID 和远程地址。')
       if (imageInput?.url && this.localImageId) throw new ToolError('本轮已有附图，不能同时指定远程图片地址。要使用附图，请省略图片地址后重新提议。')
       const impact = await item.scope(args)
       const scope = target ? `${target.label}${selectedHere ? ` · ${target.id.slice(-8)}` : ''} — ${impact}` : impact
       if ('prepareChange' in item.tool) {
-        let imageId = imageInput ? this.localImageId : undefined
+        let imageId: string | undefined
+        if (imageInput?.resourceId) {
+          imageId = this.imageResources.get(imageInput.resourceId)
+          if (!imageId) throw new ToolError('只能引用本轮工具结果提供的图片资源 ID。请核对引用，或省略资源 ID 让用户选图。')
+        } else if (imageInput) imageId = this.localImageId
         if (imageInput && !imageId) {
           call.scope = scope
           call.imageRequest = imageInput
@@ -217,6 +223,7 @@ export class RunTools {
   }
   tools(context: Pick<ToolExecutionContext, 'modelAcceptsImages'> = { modelAcceptsImages: false }): AgentTool[] {
     const placeable = new Set(this.resolved.flatMap(({ resourceSlots }) => resourceSlots?.map(({ type }) => type) ?? []))
+    const acceptsImageResource = this.resolved.some(({ tool }) => 'imageInput' in tool && tool.imageInput)
     return this.resolved.map(({ tool, approvalText, info, resourceSlots }) => ({ ...tool, execute: async (id, args, signal, update) => {
       signal?.throwIfAborted()
       const call = this.calls.get(id)!
@@ -252,12 +259,21 @@ export class RunTools {
             throw new ToolError('投递位置不存在，或不接收这种资源。')
           }
           const published = this.store.publish(this.runId, info.instanceId, resources)
+          const notes: string[] = []
+          if (acceptsImageResource) {
+            const images: { id: string; label: string }[] = []
+            for (const { id, label, content } of published) if (content.kind === 'image') {
+              this.imageResources.set(id, content.value)
+              images.push({ id, label })
+            }
+            if (images.length) notes.push(`本轮可用于配置图片预览的资源：${JSON.stringify(images)}`)
+          }
           if (placeable.size) {
             const references = published.filter(resource => placeable.has(resource.content.kind) && !resource.placement)
             for (const resource of references) this.produced.set(resource.id, resource)
-            if (references.length) return { ...modelResult, content: [...modelResult.content, { type: 'text',
-              text: `本轮可投递的资源（仅用于展示）：${JSON.stringify(references.map(({ id, label, content }) => ({ id, label, type: content.kind })))}` }] }
+            if (references.length) notes.push(`本轮可投递的资源（仅用于展示）：${JSON.stringify(references.map(({ id, label, content }) => ({ id, label, type: content.kind })))}`)
           }
+          if (notes.length) return { ...modelResult, content: [...modelResult.content, ...notes.map(text => ({ type: 'text' as const, text }))] }
         }
         return modelResult
       } catch (error) {

@@ -47,7 +47,7 @@ const saveArgs = z.strictObject({ target, name })
 type EntityPatch = Partial<Pick<Entity, 'name' | 'appearance' | 'instances' | 'replyDisplayMode'>>
 const imageLabels = { avatar: '头像', portrait: '立绘', background: '氛围背景' }
 const displayLabels = { chronological: '按顺序显示', compact: '集中收起' }
-const profileArgs = z.strictObject({ target, imageUrl: z.string().max(8192).optional().describe('图片的公开 HTTP(S) 地址。给出地址时由应用下载并导入本机。使用本轮附图时必须省略。'), name: name.optional().describe('仅在用户要求改名时提供新名称'), replyDisplayMode: replyDisplayModeSchema.optional().describe('默认回复展示：chronological 按顺序显示生成过程，compact 集中收起生成过程。已有会话覆盖不变。'),
+const profileArgs = z.strictObject({ target, resourceId: z.uuid().optional().describe('本轮工具结果中的图片资源 ID，不填本机素材 ID。必须同时指定 imageField，且不传 imageUrl。'), imageUrl: z.string().max(8192).optional().describe('图片的公开 HTTP(S) 地址。没有适用的图片资源或本轮附图时才提供。经确认后由应用下载。'), name: name.optional().describe('仅在用户要求改名时提供新名称'), replyDisplayMode: replyDisplayModeSchema.optional().describe('默认回复展示：chronological 按顺序显示生成过程，compact 集中收起生成过程。已有会话覆盖不变。'),
   imageField: z.enum(['avatar', 'portrait', 'background']).optional().describe('要更换的图片位置：avatar 头像，portrait 立绘，background 氛围背景。不换图时省略。') })
 export function moduleTemplate(definition: Pick<ModuleTemplate, 'moduleId' | 'configVersion'>, name: string, config: Record<string, unknown>): ModuleTemplate {
   return { templateId: crypto.randomUUID(), moduleId: definition.moduleId, configVersion: definition.configVersion, name, config, enabled: true }
@@ -146,11 +146,11 @@ export function configurationTools(actions: ConfigurationActions): ModuleDefinit
             return change(`修改实体并纳入「${t.label}」`, `${impact}其他已有会话保持不变。`, () => { actions.attach(t.id, t.version, t.revision, module); return output(`已装配「${a.name}」并纳入「${t.label}」。`, { sessionId: t.id }) })
           },
         } }, { toolId: 'profile', scope: async raw => { const { imageUrl } = parseToolArguments(profileArgs, raw); return `仅修改目标实体的基本信息，不改变模块或会话覆盖${imageUrl ? `；从 ${publicUrl(imageUrl).origin} 下载图片到本机` : ''}` }, resolveTargets: raw => targets('entity', parseToolArguments(profileArgs, raw)), tool: {
-          name: 'update_entity_profile', label: '修改实体基本信息', description: '修改指定实体的名称、默认回复展示方式、头像、立绘或背景。只传用户要求修改的字段。使用本轮附图时省略 imageUrl。没有附图时可用 imageUrl 下载并预览，或省略它请用户在对话里选图。', parameters: parameters(profileArgs),
-          imageInput: raw => { const { imageField, imageUrl } = parseToolArguments(profileArgs, raw); return imageField && { label: imageLabels[imageField], shape: imageField, ...(imageUrl && { url: imageUrl }) } },
+          name: 'update_entity_profile', label: '修改实体基本信息', description: '修改指定实体的名称、默认回复展示方式、头像、立绘或背景。只传用户要求修改的字段。要使用本轮刚生成的图片时，传入工具结果中的 resourceId，直接请求预览，不让用户重新选图。使用本轮附图时省略 resourceId 和 imageUrl。没有附图时可用 imageUrl 下载公开图片。没有可明确使用的图片时，省略两者让用户选图。', parameters: parameters(profileArgs),
+          imageInput: raw => { const { imageField, imageUrl, resourceId } = parseToolArguments(profileArgs, raw); return imageField && { label: imageLabels[imageField], shape: imageField, ...(imageUrl && { url: imageUrl }), resourceId } },
           prepareChange: async (raw, _signal, imageId) => {
-            const { target, name, replyDisplayMode, imageField, imageUrl } = parseToolArguments(profileArgs, raw), entity = actions.entity(target)
-            if (imageUrl && !imageField) throw new ToolError('给出图片地址时，请同时指定要更换的头像、立绘或背景。')
+            const { target, name, replyDisplayMode, imageField, imageUrl, resourceId } = parseToolArguments(profileArgs, raw), entity = actions.entity(target)
+            if ((imageUrl || resourceId) && !imageField) throw new ToolError('指定图片来源时，请同时指定要更换的头像、立绘或背景。')
             const patch: EntityPatch = {}, summary: string[] = []
             if (name) { patch.name = name; summary.push(`名称：${entity.name} → ${name}`) }
             if (replyDisplayMode) {

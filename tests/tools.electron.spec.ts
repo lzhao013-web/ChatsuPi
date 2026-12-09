@@ -15,7 +15,7 @@ import { openSession } from './fixtures/session-navigation'
 import { openEntitySettings } from './fixtures/entity-actions'
 
 let profile: string, directory: string, app: ElectronApplication, page: Page, endpoint: string
-let server: ReturnType<typeof createServer>, failure = false
+let server: ReturnType<typeof createServer>, failure = false, generatedPng: Buffer | undefined
 let responsePlan: ('tool' | 'answer' | 'failure')[], batchSize: number, toolText: string, toolNames: string[], answerText: string
 let requests: { tools?: { function: { name: string; description?: string; parameters?: unknown } }[]; messages: { role: string; content: unknown }[] }[]
 const fileArgs = (name: string): object => name === 'search_files' ? { path: '.', query: 'TOKEN_E2E_42' } : { path: name === 'list_directory' ? '.' : 'note.txt' }
@@ -69,9 +69,14 @@ test.beforeEach(async () => {
   profile = await mkdtemp(join(tmpdir(), 'chatsupi-tool-e2e-')); directory = join(profile, 'authorized'); await mkdir(directory)
   await writeFile(join(directory, 'note.txt'), '合成工具资料 TOKEN_E2E_42')
   holdAfterTool = false; releaseModelResponse = undefined
-  requests = []; failure = false; responsePlan = []; batchSize = 1; toolText = ''; toolThinking = ''; toolNames = ['read_file']; toolArgs = fileArgs; answerText = '已根据工具结果回答 TOKEN_E2E_42'
+  requests = []; failure = false; generatedPng = undefined; responsePlan = []; batchSize = 1; toolText = ''; toolThinking = ''; toolNames = ['read_file']; toolArgs = fileArgs; answerText = '已根据工具结果回答 TOKEN_E2E_42'
   server = createServer(async (request, response) => {
     const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(Buffer.from(chunk))
+    if (generatedPng && request.url === '/v1/images/generations') {
+      response.writeHead(200, { 'content-type': 'application/json' })
+      response.end(JSON.stringify({ data: [{ b64_json: generatedPng.toString('base64') }] }))
+      return
+    }
     const body = JSON.parse(Buffer.concat(chunks).toString()); requests.push(body)
     const hasResult = body.messages.some((message: { role: string }) => message.role === 'tool')
     const planned = responsePlan.shift()
@@ -171,7 +176,7 @@ test('内置向导：升级默认工作指令与面板指南，不改写自定�
   const working = { ...original, name: '我的工作规则', config: { ...original.config, text: legacy } }
   const recent = { ...original, instanceId: randomUUID(), config: { ...original.config, text: String(original.config.text)
     .replace('多人会话要操作某个成员的配置时，先查 session / roster，再用 memberId 指定成员，不切换下一位发言者。', '')
-    .replace('使用本轮附图时省略远程地址。需要应用下载公开图片时，update_entity_profile 用 imageUrl，update_app_settings 用 image 编辑项的 edits[].url。没有附图或可用地址时，可在对话里选图。',
+    .replace('明确要用本轮工具生成的图片时，用工具结果里的图片资源 ID 直接提议预览，不要让用户重选。使用本轮附图时不传资源 ID 或远程地址。需要应用下载公开图片时，update_entity_profile 用 imageUrl，update_app_settings 用 image 编辑项的 edits[].url。没有明确的图片来源时，可在对话里选图。',
       '用户要换头像、立绘或背景时，自己找到公开图片地址后用 imageUrl 交给应用下载，不要让用户先手动选图；确实没有可用地址时才让用户在对话里选。') } }
   const custom = { ...working, instanceId: randomUUID(), config: { ...working.config, text: `${legacy}先列出摘要。` } }
   const reference = guide.instances.find(i => i.name === '向导使用说明')!
@@ -513,6 +518,71 @@ test('配置向导：不依赖会话修改实体，同名就地选择，再另�
   expect(preset.modules[0].config.text).toBe('逐章点评，不改写。'); expect(preset.modules[0].templateId).not.toBe(entity.instances[0].instanceId)
   await page.getByRole('button', { name: '打开「逐章编辑」' }).click()
   await expect(page.getByRole('dialog')).toContainText('逐章编辑')
+})
+
+test('配置工具：直接预览并保存本轮生成的插画，拒绝时不入库', async () => {
+  const { entity } = await setup(), opened = await command({ type: 'guide.open' })
+  if (opened.kind !== 'session') throw new Error('未打开向导')
+  const id = opened.id, initial = await load(id), guide = initial.currentEntity!
+  generatedPng = await readFile('apps/desktop/src/renderer/public/app-icon.png')
+  const preset = { id: randomUUID(), name: '测试画室', service: 'compatible' as const, baseUrl: endpoint, model: 'image-test', edits: false }
+  await command({ type: 'global.save', config: { ...initial.global, imagePresets: [preset], chatPreferences: { ...initial.global.chatPreferences, autoSessionTitle: false } } })
+  const illustration = initial.modules.find(m => m.moduleId === 'illustration')!
+  const instanceId = randomUUID()
+  await command({ type: 'entity.save', ...guide, confirmedRemovedIds: [], confirmedSessionIds: [], instances: [...guide.instances, {
+    instanceId, moduleId: illustration.moduleId, configVersion: illustration.configVersion, name: illustration.name,
+    enabled: true, config: { ...illustration.defaultConfig, presetId: preset.id },
+  }] })
+  await edit(id, { type: 'module.include', instanceId })
+  await page.reload(); await page.getByRole('button', { name: '打开 ChatsuPi 向导' }).click()
+  const before = (await load()).entities.find(e => e.id === entity.id)!
+  const imageEdit = (resourceId: string) => ({ scope: 'entity', target: entity.id,
+    edits: [{ op: 'image', path: ['imageLibrary'], valueJson: JSON.stringify('情绪插画'), resourceId }] })
+  const prefix = '本轮可用于配置图片预览的资源：'
+  let resourceId = ''
+  toolNames = ['generate_image']; responsePlan = ['tool', 'tool', 'tool', 'answer']
+  toolArgs = name => {
+    if (name === 'generate_image') return { scene: '初始情绪图' }
+    const output = requests.at(-1)!.messages.find(m => m.role === 'tool' && String(m.content).includes(prefix))?.content
+    const json = String(output).split(prefix)[1]?.split('\n')[0]
+    resourceId = json ? (JSON.parse(json) as { id: string }[])[0].id : ''
+    return imageEdit(resourceId)
+  }
+  const run = await edit(id, { type: 'send', text: '画一张初始情绪图，把它加入实体素材库，命名为情绪插画' })
+  if (run.kind !== 'run') throw new Error('未启动运行')
+  await waiting(id)
+  toolNames = ['update_app_settings']
+  await page.getByRole('button', { name: '允许这次调用' }).click()
+  const approval = page.getByTestId('tool-call').filter({ has: page.getByRole('button', { name: '应用本次修改' }) })
+  const preview = async () => {
+    const image = approval.getByAltText('实体素材预览')
+    await expect(image).toBeVisible()
+    await expect.poll(() => image.evaluate(node => (node as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
+    await expect(approval).toContainText('情绪插画')
+    await expect(page.getByRole('group', { name: '等待选择配置图片' })).toHaveCount(0)
+    const call = (await load(id)).toolCalls.find(c => c.name === 'update_app_settings' && c.status === 'awaiting')!
+    if (call.changePreview?.kind !== 'configuration' || !call.changePreview.image) throw new Error('未直接预览插画')
+    expect((await load()).entities.find(e => e.id === entity.id)).toEqual(before)
+    return call.changePreview.image.id
+  }
+  const assetId = await preview()
+  await approval.getByRole('button', { name: '拒绝调用' }).click()
+  expect(await preview()).toBe(assetId)
+  await approval.getByRole('button', { name: '应用本次修改' }).click()
+  const done = await finish(id, run.id)
+  expect(done.toolCalls.filter(c => c.name === 'update_app_settings').map(c => c.status)).toEqual(['denied', 'succeeded'])
+  expect(done.entities.find(e => e.id === entity.id)?.imageLibrary).toEqual([{ id: assetId, name: '情绪插画' }])
+  expect(done.illustrations?.at(-1)?.id).toBe(assetId)
+  expect(resourceId).not.toBe(assetId)
+  expect(JSON.stringify(requests)).not.toContain(assetId)
+
+  for (const ref of [resourceId, assetId]) {
+    const stale = await proposeSetting(id, imageEdit(ref))
+    const refused = (await finish(id, stale)).toolCalls.at(-1)
+    expect(refused).toMatchObject({ status: 'failed', result: expect.stringContaining('本轮') })
+    expect(refused?.imageRequest).toBeUndefined(); expect(refused?.changePreview).toBeUndefined()
+  }
+  expect((await load()).entities.find(e => e.id === entity.id)?.imageLibrary).toEqual([{ id: assetId, name: '情绪插画' }])
 })
 
 test('配置向导：复用草稿中的图片，同名先选实体，确认后只替换头像', async () => {

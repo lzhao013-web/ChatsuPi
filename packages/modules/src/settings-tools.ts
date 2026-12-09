@@ -7,7 +7,8 @@ const scopes = z.enum(['global', 'entity', 'session', 'scene', 'preset'])
 export type SettingsScope = z.infer<typeof scopes>
 const path = z.array(z.string().min(1).max(256)).max(32).describe('字段路径。数组成员用其 ID 或从 0 开始的下标。')
 const edit = z.strictObject({ path: path.min(1), op: z.enum(['set', 'remove', 'append', 'image']).describe('set 设置值，append 追加数组成员。remove 不接受 appearance 顶层，也不接受实体的 imageLibrary、replyDisplayMode 或 pinned 顶层。image 每份提议最多一次，仅支持全局 appearance.background、实体 appearance.avatar/portrait/background 和实体 imageLibrary。'), valueJson: z.string().optional().describe('set 或 append 的 JSON 值。字符串需含 JSON 引号。新增全局连接的 id 必须用 "$new:别名"，同一提议内可复用。用 image 加入实体 imageLibrary 时填素材名称的 JSON 字符串。'),
-  url: z.string().min(1).max(8192).optional().describe('image 操作的图片公开地址。只在没有本轮附图时提供。给出时由应用下载并导入本机。省略时使用本轮附图或请用户选图。') })
+  resourceId: z.uuid().optional().describe('image 操作使用的图片资源 ID。只填本轮工具结果中明确要使用的图片资源 ID，不填本机素材 ID。指定时省略 url。'),
+  url: z.string().min(1).max(8192).optional().describe('image 操作的图片公开地址。没有适用的图片资源或本轮附图时才提供。经确认后由应用下载。') })
 export type SettingsEdit = z.infer<typeof edit>
 const address = { target: z.string().trim().min(1).max(120).optional().describe('非全局对象优先用用户引用或本任务工具结果中对应类型的 ID。没有 ID 时用准确名称。') }
 const memberId = z.uuid().optional().describe('多人会话中要读取或修改配置的成员 ID，先查 session / roster。单聊和整场操作省略。')
@@ -35,14 +36,16 @@ function readsStructure({ scope, path: [first], mode }: SettingsRead) {
 function selectedImage({ scope, edits }: { scope: SettingsScope; edits: SettingsEdit[] }) {
   const misplacedUrl = edits.findIndex(e => e.op !== 'image' && e.url !== undefined)
   if (misplacedUrl !== -1) throw new ToolError(`edits.${misplacedUrl}.url：图片地址只能用于 image 操作。`)
+  const misplacedResource = edits.findIndex(e => e.op !== 'image' && e.resourceId !== undefined)
+  if (misplacedResource !== -1) throw new ToolError(`edits.${misplacedResource}.resourceId：图片资源只能用于 image 操作。`)
   const selection = edits.filter(e => e.op === 'image')
   if (!selection.length) return undefined
   if (selection.length > 1) throw new ToolError('一次提议只为一个字段选图。')
-  const { path, url } = selection[0], [first, field] = path
-  if (scope === 'entity' && path.length === 1 && first === 'imageLibrary') return { shape: 'portrait', label: '实体素材', ...(url && { url }) } as const
+  const { path, url, resourceId } = selection[0], [first, field] = path
+  if (scope === 'entity' && path.length === 1 && first === 'imageLibrary') return { shape: 'portrait', label: '实体素材', url, resourceId } as const
   if (path.length === 2 && first === 'appearance' && (field === 'background' || field === 'portrait' || field === 'avatar') &&
       (scope === 'entity' || (scope === 'global' && field === 'background'))) {
-    return { shape: field, label: { background: '背景', portrait: '立绘', avatar: '头像' }[field], ...(url && { url }) } as const
+    return { shape: field, label: { background: '背景', portrait: '立绘', avatar: '头像' }[field], url, resourceId } as const
   }
   throw new ToolError(`edits.${edits.indexOf(selection[0])}.path：此设置路径不接受图片。请使用全局背景、实体头像/立绘/背景或实体素材库。`)
 }
@@ -87,9 +90,9 @@ export function settingsTools(access: SettingsAccess): ToolContribution[] {
     },
   } }, { toolId: 'edit-settings', scope: async raw => { const a = parseToolArguments(writeArgs, raw), url = a.edits.find(e => e.op === 'image')?.url; return `${scopeNames[a.scope]}设置，仅应用预览中的修改${url ? `；从 ${publicUrl(url).origin} 下载图片到本机` : ''}` },
     resolveTargets: raw => { const a = parseToolArguments(writeArgs, raw); return targets(a.scope, a) }, tool: {
-      name: 'update_app_settings', label: '修改应用设置', description: '修改指定对象的配置字段：全局应用及模块设置、实体和预设的模块装配与配置、会话设置、场景成员与背景。先用 inspect_app_settings 查 schema 和相关字段。要创建或调整实体的面板装配，用 assemble_status_panel。仅改现有面板外观时，用 inspect_status_panel 返回的 htmlPath 或 cssPath，只 set 这款样式的 html 或 css。兼容的字段可在同一份提议中一起保存，置顶单独提议。append 添加成员，remove 仅用于允许删除的字段，image 每份提议最多一次，可使用本轮附图、本机选图，或通过该编辑项的 url 下载公开图片。有附图时不要传 url。加入实体 imageLibrary 时 valueJson 填素材名称。不要提供密钥或执行命令。', parameters: z.toJSONSchema(writeArgs),
+      name: 'update_app_settings', label: '修改应用设置', description: '修改指定对象的配置字段：全局应用及模块设置、实体和预设的模块装配与配置、会话设置、场景成员与背景。先用 inspect_app_settings 查 schema 和相关字段。要创建或调整实体的面板装配，用 assemble_status_panel。仅改现有面板外观时，用 inspect_status_panel 返回的 htmlPath 或 cssPath，只 set 这款样式的 html 或 css。兼容的字段可在同一份提议中一起保存，置顶单独提议。append 添加成员，remove 仅用于允许删除的字段，image 每份提议最多一次。要使用本轮刚生成的图片时，把工具结果中的图片资源 ID 填入该编辑项的 resourceId，直接请求预览，不让用户重新选图。也可使用本轮附图，或在没有附图时用 url 下载公开图片。没有可明确使用的图片时，省略 resourceId 和 url 让用户选图。加入实体 imageLibrary 时 valueJson 填素材名称。不要提供密钥或执行命令。', parameters: z.toJSONSchema(writeArgs),
       imageInput: raw => selectedImage(parseToolArguments(writeArgs, raw)),
-      prepareChange: async (raw, _signal, imageId) => { const a = parseToolArguments(writeArgs, raw), image = selectedImage(a); return proposal(a.scope, a.target, access.propose(a, imageId), image && imageId ? { ...image, id: imageId } : undefined) },
+      prepareChange: async (raw, _signal, imageId) => { const a = parseToolArguments(writeArgs, raw), image = selectedImage(a); return proposal(a.scope, a.target, access.propose(a, imageId), image && imageId ? { id: imageId, shape: image.shape, label: image.label, ...(image.url && { url: image.url }) } : undefined) },
     } }, { toolId: 'session-option', scope: async raw => `会话设置：${parseToolArguments(actionArgs, raw).action}`,
     resolveTargets: raw => targets('session', parseToolArguments(actionArgs, raw)), tool: {
       name: 'adjust_session_option', label: '调整会话与上下文', description: '调整本场成员、会话名、下一位发言者、上下文条目、模块纳入、工具开关或历史工具组。多人会话除 session.* 操作外必须提供 memberId，先查 session / roster。单聊和 session.* 操作省略 memberId。查 session / actions / 操作名获取 fieldsJson 格式。启用工具不授予执行权限。', parameters: z.toJSONSchema(actionArgs),
