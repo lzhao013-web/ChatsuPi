@@ -84,7 +84,7 @@ function ToolDiagnostics({ call }: { call: ToolCallRecord }) {
     : <><h5>调用参数</h5><pre className="tool-data-surface">{JSON.stringify(call.args, null, 2)}</pre></>}
     <h5>执行结果</h5><pre className="tool-data-surface">{toolResultText(call.result)}</pre>
     {toolResultImages(call.result).map((src, index) => <img key={index} src={src} alt={call.name === 'preview_status_panel' ? (index === 0 ? '宽面板预览' : '窄面板预览') : `工具结果图片 ${index + 1}`} className="mt-2 max-w-full" loading="lazy" />)}
-    <details onToggle={e => setRaw(e.currentTarget.open)}><summary>原始记录 · 只读</summary>{raw && <pre className="tool-data-surface">{JSON.stringify(call, null, 2)}</pre>}</details></>
+    <details className="chat-sub-disclosure" onToggle={e => setRaw(e.currentTarget.open)}><summary>原始记录 · 只读</summary>{raw && <pre className="tool-data-surface">{JSON.stringify(call, null, 2)}</pre>}</details></>
 }
 
 export function ToolCard({ call, state, send, busy, standalone = false }: TraceView & { call: ToolCallRecord; standalone?: boolean }) {
@@ -240,7 +240,7 @@ export function AttemptTrace({ run, adopted, state, send, busy, live, showProces
       <pre tabIndex={0}>{JSON.stringify(step.outputCarrier, null, 2)}</pre>
     </details>)}
     {!calls.length && <p className="hint my-2">本次没有工具执行记录。</p>}
-    {run.status !== 'running' && run.text && !(showProcessing && run.processing && run.status === 'succeeded' && run.result.kind !== 'extend') && !steps.some((step) => step.text === run.text) && <details className="tool-details inspector-disclosure"><summary>这次尝试的输出 · 只读</summary><MarkdownContent text={run.text} /></details>}
+    {run.status !== 'running' && run.text && !(showProcessing && run.processing && run.status === 'succeeded' && run.result.kind !== 'extend') && !steps.some((step) => step.text === run.text) && <details className="tool-details inspector-disclosure"><summary>这次尝试的输出 · 只读</summary><MarkdownContent text={run.text} className="activity-markdown" /></details>}
   </div>
 }
 
@@ -310,7 +310,7 @@ export function ReplyActivity({ attempts, message, displayMode, state, send, bus
     const label = `${thoughtCount ? `思考 ×${thoughtCount} · ` : ''}生成记录${attempts.length > 1 ? ` · ${attempts.length} 次尝试` : ''}`
     return <><ActivityDisclosure key={latest.id} label={label} run={latest} calls={[]} showRunStatus={!!message} thinking={live?.phase === 'thinking'}>
       {[...attempts].reverse().map((run, index) => index === 0 ? <AttemptTrace key={run.id} {...{ run, state, send, busy, live }} adopted={run.id === adoptedRunId} /> :
-        <details className="previous-attempt" key={run.id}><summary>历史尝试 {attempts.length - index} · {triggerNames[run.trigger]} · {runStatusNames[run.status]}{run.id === adoptedRunId && ' · 当前正文来源'}</summary><AttemptTrace {...{ run, state, send, busy }} adopted={run.id === adoptedRunId} /></details>)}
+        <details className="previous-attempt chat-sub-disclosure" key={run.id}><summary>历史尝试 {attempts.length - index} · {triggerNames[run.trigger]} · {runStatusNames[run.status]}{run.id === adoptedRunId && ' · 当前正文来源'}</summary><AttemptTrace {...{ run, state, send, busy }} adopted={run.id === adoptedRunId} /></details>)}
     </ActivityDisclosure>{children}</>
   }
   return runs.map(({ run, steps, calls }, index) => {

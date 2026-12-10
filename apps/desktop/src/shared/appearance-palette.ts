@@ -157,6 +157,8 @@ export function paletteVariables(palette: AppearancePalette | undefined, mode: P
     const dialogueOnImageSeed = mix(seed, dark ? mix('#ffffff', accentVivid, .52) : readingInk, dark ? .54 : .38)
     const dialogueOnImage = readable(dialogueOnImageSeed, liftTarget, readingSurfaces, 7.0, ink)
     const dialogueOnImageEmphasis = readable(mix(dialogueOnImage, ink, .22), ink, readingSurfaces, 7.5, ink)
+    const quoteStart = mix(surface, fill, quoteTint)
+    const quoteEnd = mix(background, fill, quoteTint * .5)
     Object.assign(result, {
       '--brand-accent': fill,
       '--accent-strong': selectedText,
@@ -182,7 +184,7 @@ export function paletteVariables(palette: AppearancePalette | undefined, mode: P
       '--dialogue-on-image-foreground': dialogueOnImage,
       '--dialogue-on-image-emphasis-foreground': dialogueOnImageEmphasis,
       '--dialogue-on-image-emphasis-underline': alpha(dialogueOnImageEmphasis, dark ? .56 : .48),
-      '--blockquote-background': alpha(fill, quoteTint),
+      '--blockquote-background': `linear-gradient(135deg, ${alpha(quoteStart, dark ? .86 : .82)}, ${alpha(quoteEnd, dark ? .78 : .68)})`,
       '--blockquote-border': softBorder,
       '--blockquote-ring': alpha(softBorder, .32),
       '--divider-accent': selectedText,

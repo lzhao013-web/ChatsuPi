@@ -2,7 +2,6 @@ import { useId, useState } from 'react'
 import { ArrowRight, ChevronRight } from 'lucide-react'
 import type { ChatCommand, Session } from '@chatsupi/core/chat-contracts'
 import type { StatusPanelView, StatusTurnView, StatusValues } from '@chatsupi/core/status-panel'
-import { Button } from '../components/ui/button'
 import { CurrentStatusContent, StatusActionHistory, StatusValueEditor, currentStatusId, type StatusPanelOperations } from './StatusActions'
 import { StatusPanelContent } from './StatusPanel'
 
@@ -68,12 +67,12 @@ export function StatusReply({ panel, turn, session, send, locked, currentView }:
           title={label} onClick={() => changeView({ ...view, section: key })}><span>{label}</span></button>)}
       </div>
     </div>
-    {turn.state === 'pending' && <div className="status-current-actions"><span role="status" className="hint">正在处理本轮状态与选项</span>{current && !locked && <Button type="button" variant="secondary" onClick={() => send({ type: 'stop', sessionId: session.id, runId: turn.runId })}>停止处理</Button>}</div>}
+    {turn.state === 'pending' && <div className="status-current-actions"><span role="status" className="hint">正在处理本轮状态与选项</span>{current && !locked && <button type="button" className="chat-inline-button" onClick={() => send({ type: 'stop', sessionId: session.id, runId: turn.runId })}>停止处理</button>}</div>}
     {turn.state === 'failed' && <>
       <p className="warning-box status-current-notice" role={current ? 'alert' : undefined}>状态未结算：{turn.issue}</p>
       {actionable && <div className="status-current-actions">
-        {turn.retryable && <Button type="button" variant="secondary" onClick={() => send({ type: 'status.retry', ...target, runId: turn.runId })}>只重试结算</Button>}
-        <Button type="button" variant="secondary" onClick={() => send({ type: 'status.skip', ...target, runId: turn.runId })}>跳过，保留原状态</Button>
+        {turn.retryable && <button type="button" className="chat-inline-button" onClick={() => send({ type: 'status.retry', ...target, runId: turn.runId })}>只重试结算</button>}
+        <button type="button" className="chat-inline-button" onClick={() => send({ type: 'status.skip', ...target, runId: turn.runId })}>跳过，保留原状态</button>
       </div>}
     </>}
     {turn.optionsIssue && <p className="hint status-current-notice" role={current ? 'status' : undefined}>{turn.optionsIssue}</p>}

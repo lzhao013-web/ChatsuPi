@@ -107,14 +107,14 @@ export function StatusAssemblyTrial({ design, values: initial, name, content, re
       }} />,
     } : undefined} />
     {!!trial.length && <div className="status-action-log" aria-live="polite"><StatusActionHistory design={design} records={trial.slice(-5).reverse()} /></div>}
-    <details><summary>调整试用数据</summary><div className="status-control-grid">
+    <details className="chat-sub-disclosure"><summary>调整试用数据</summary><div className="status-control-grid">
       {design.fields.map((field) => <StatusValueControl key={field.id} field={field} value={values[field.id]} preview change={(raw) => {
         const value = statusControlValue(field, raw)
         if (validStatusValue(field, value)) { setValues({ ...values, [field.id]: value }); setTrial([]) }
       }} />)}
     </div></details>
     {issue && <p className="hint" role="status">{issue}</p>}
-    <details><summary>查看试用状态如何进入对话</summary><pre tabIndex={0}>{statusContextText(design, values, trial)}</pre></details>
+    <details className="chat-sub-disclosure"><summary>查看试用状态如何进入对话</summary><pre tabIndex={0}>{statusContextText(design, values, trial)}</pre></details>
     <Button type="button" variant="secondary" onClick={() => { setValues(initial); setTrial([]) }}>重置试用</Button>
   </section>
 }

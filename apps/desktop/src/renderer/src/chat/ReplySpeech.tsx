@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { AudioLines, Download, Trash2 } from 'lucide-react'
 import { isDrama3Model, speechInputLimit, type SpeechCastMember, type SpeechClip, type SpeechDirectionDiagnostic, type SpeechJob, type SpeechSpeakerIds, type SpeechState, type SpeechTarget } from '@chatsupi/core/speech'
 import type { GlobalConfiguration, SessionSettings } from '@chatsupi/core/configuration'
@@ -42,15 +42,15 @@ function DirectionDetails({ diagnostic }: { diagnostic: SpeechDirectionDiagnosti
       <strong>已跳过 {diagnostic.reasons.length} 条无法插入的表演指导</strong>
       <ul className="list-disc pl-5">{diagnostic.reasons.map((reason) => <li key={reason}>{reason}</li>)}</ul>
     </div> : <p className="warning-box" role="alert"><strong>{diagnostic.phase === 'insertion' ? '表演指导插入失败' : '表演指导生成失败'}：</strong>{diagnostic.message}</p>}
-    <details className="speech-spoken">
-      <summary className="hint">查看指导模型的回复原文</summary>
-      {diagnostic.rawReply ? <textarea aria-label="指导模型的回复原文" readOnly rows={6} wrap="soft" value={diagnostic.rawReply} /> : <p className="hint">模型未返回文本。</p>}
+    <details className="chat-sub-disclosure speech-spoken">
+      <summary>查看指导模型的回复原文</summary>
+      {diagnostic.rawReply ? <textarea aria-label="指导模型的回复原文" className="speech-raw-reply" readOnly rows={6} wrap="soft" value={diagnostic.rawReply} /> : <p className="hint">模型未返回文本。</p>}
     </details>
   </div>
 }
 
-export function SpeechAttachment({ clip, job, stale, sessionId, remove, report }: {
-  clip?: SpeechClip; job?: SpeechJob; stale: boolean; sessionId: string
+export function SpeechAttachment({ clip, job, stale, sessionId, audio, remove, report }: {
+  clip?: SpeechClip; job?: SpeechJob; stale: boolean; sessionId: string; audio?: ReactNode
   remove: (clipId: string) => void; report: (error: string) => void
 }) {
   const [downloading, setDownloading] = useState(false)
@@ -61,10 +61,10 @@ export function SpeechAttachment({ clip, job, stale, sessionId, remove, report }
     finally { setDownloading(false) }
   }
   return <div className="speech-attachment" data-testid="speech-attachment">
-    <div className="speech-attachment-heading"><strong><AudioLines size={15} aria-hidden="true" />角色语音</strong>
+    <div className="speech-attachment-heading"><strong><AudioLines size={14} aria-hidden="true" />角色语音</strong>
       {clip && <div className="flex items-center gap-1">
-        <button type="button" className="icon-button" aria-label="下载语音" title="下载语音" disabled={downloading} onClick={() => void download(clip.id)}><Download size={15} aria-hidden="true" /></button>
-        <button type="button" className="icon-button" aria-label="删除语音" title="删除语音" onClick={() => remove(clip.id)}><Trash2 size={15} aria-hidden="true" /></button>
+        <button type="button" className="icon-button" aria-label="下载语音" title="下载语音" disabled={downloading} onClick={() => void download(clip.id)}><Download size={14} aria-hidden="true" /></button>
+        <button type="button" className="icon-button" aria-label="删除语音" title="删除语音" onClick={() => remove(clip.id)}><Trash2 size={14} aria-hidden="true" /></button>
       </div>}
     </div>
     {job?.phase === 'failed' ? <>
@@ -72,14 +72,15 @@ export function SpeechAttachment({ clip, job, stale, sessionId, remove, report }
       {job.directionFailure && <DirectionDetails diagnostic={job.directionFailure} />}
     </> : job && <div className="speech-job">
       <span className="hint" role="status">{job.phase === 'queued' ? '语音已排队…' : job.phase === 'directing' ? '正在拟写表演指导…' : '正在合成语音…'}</span>
-      <button type="button" className="text-button" onClick={() => void window.chatsupiSpeech.cancel(sessionId, job.id).catch((error: Error) => report(error.message))}>取消生成语音</button>
+      <button type="button" className="chat-inline-button" onClick={() => void window.chatsupiSpeech.cancel(sessionId, job.id).catch((error: Error) => report(error.message))}>取消生成语音</button>
     </div>}
+    {audio}
     {clip && <>
       {clip.directionFallback && <p className="hint">未能拟写表演指导，已用原台词合成。</p>}
       {clip.directionFailure && <DirectionDetails diagnostic={clip.directionFailure} />}
       {stale && <p className="hint">此音频与当前正文不一致，可以重新生成。</p>}
 
-      <details className="speech-spoken"><summary className="hint">本次朗读的台词</summary><p>{clip.spokenText}</p></details>
+      <details className="chat-sub-disclosure speech-spoken"><summary>本次朗读的台词</summary><p>{clip.spokenText}</p></details>
     </>}
   </div>
 }

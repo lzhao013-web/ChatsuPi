@@ -1,5 +1,6 @@
-.regex-original { max-height: 280px; overflow: auto; padding: 10px; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.6 var(--font-mono); }
-.regex-original-details { margin-top: 8px; color: var(--muted-foreground); font-size: 12px; }
+.regex-original { margin-top: 0; max-height: 280px; overflow: auto; padding: 10px 12px; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.65 var(--font-mono); }
+.regex-original-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .regex-reply { min-width: 0; }
+.regex-reply > .reply-activity { margin-top: 8px; margin-bottom: 0; }
 .module-list-item[aria-label^='规则'] { display: grid; gap: 8px; min-width: 0; }
 .module-list-item[aria-label^='规则'] label { min-width: 0; }

@@ -105,7 +105,7 @@ export function ProcessingLive({ run, phase, step, label, draft, showStatus = tr
       <ProcessingTrace run={run} phase={phase} />
     </ActivityFold>
     {draft && <ActivityFold key={`${run.id}:draft`} summary="查看未定稿" expandedSummary="收起未定稿">
-      <MarkdownContent className="message-text processor-draft" text={draft} />
+      <MarkdownContent className="message-text chat-prose processor-draft" text={draft} />
     </ActivityFold>}
   </>
 }
@@ -114,5 +114,5 @@ export function Recovery({ run, state, send }: { run: RunSummary; state: Session
   if (!mode || state.active.some(r => r.sessionId === state.session.id)) return null
   const canApply = mode === 'draft' ? state.executions.at(-1)?.id === run.id : state.session.messages.some(m => m.runId === run.id)
   const command = (action: 'adopt' | 'retry') => send({type:'processing.recover', action, sessionId:state.session.id, version:state.session.version, runId:run.id})
-  return <div className="processor-recovery" role="status"><strong>{mode === 'draft' ? '原答已保留，尚未采用' : '正文已完成，附加处理未完成'}</strong><span>{run.processing?.issue}</span>{canApply && <div><button type="button" className="text-button" onClick={() => command('retry')}>{mode === 'draft' ? '只重试定稿' : '重试附加处理'}</button>{mode === 'draft' && <button type="button" className="text-button" onClick={() => command('adopt')}>采用原答</button>}</div>}</div>
+  return <div className="processor-recovery" role="status"><strong>{mode === 'draft' ? '原答已保留，尚未采用' : '正文已完成，附加处理未完成'}</strong>{run.processing?.issue && <span>{run.processing.issue}</span>}{canApply && <div className="processor-recovery-actions"><button type="button" className="chat-inline-button" onClick={() => command('retry')}>{mode === 'draft' ? '只重试定稿' : '重试附加处理'}</button>{mode === 'draft' && <button type="button" className="chat-inline-button" onClick={() => command('adopt')}>采用原答</button>}</div>}</div>
 }

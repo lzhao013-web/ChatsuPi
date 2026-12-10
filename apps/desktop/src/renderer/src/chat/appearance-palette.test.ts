@@ -41,6 +41,9 @@ it('浅深色、暗图和极端选色仍有可读的表单、正文、对白、�
       expect(colors).not.toHaveProperty('--warning')
       expect(colors).not.toHaveProperty('--danger')
       expect(colors).not.toHaveProperty('--success')
+      const quoteAlphas = Array.from(colors['--blockquote-background'].matchAll(/\/\s*([\d.]+)\)/g), (match) => Number(match[1]))
+      expect(quoteAlphas).toHaveLength(2)
+      for (const value of quoteAlphas) expect(value).toBeGreaterThanOrEqual(.68)
     }
   }
   for (const accent of samples) {

@@ -8,7 +8,7 @@ export function WorkspaceWelcome({ selected, hasEntities, error, busy, report, s
   report: (message: string) => void; start: (entity: Entity) => void; edit: (entity: Entity) => void; create: () => void; guide: () => void
 }) {
   return <div className="chat-panel">
-    {error && <p role="alert" className="error-box mx-4 mt-3">{error}</p>}
+    {error && <div className="chat-notices"><p role="alert" className="error-box">{error}</p></div>}
     {selected && 'issue' in selected ? <section className="welcome" aria-label="实体配置异常">
       <TriangleAlert size={32} className="text-warning" aria-hidden="true" />
       <h2 className="max-w-full wrap-anywhere">无法打开「{selected.name}」</h2>

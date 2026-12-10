@@ -5,6 +5,7 @@ import { Dialog } from '../components/ui/dialog'
 import { useConfirm } from '../components/ui/confirm-dialog'
 import { Button } from '../components/ui/button'
 import { AssetImage } from './Appearance'
+import { ActivityFold } from './ActivityToggle'
 import { ModelOptions } from './ModelOptions'
 import { ReferenceUpload } from './IllustrationFields'
 import { SceneDraftContext } from './SceneDraftContext'
@@ -13,7 +14,27 @@ export function activeDrawing(entity: Entity, session: Session) {
   return entity.instances.find(i => i.moduleId === 'illustration' && session.context.includedInstances.includes(i.instanceId) && (session.context.instanceStates[i.instanceId] ?? i.enabled))
 }
 export function PictureDetails({ picture, onUseInGuide }: { picture: Illustration; onUseInGuide: () => void }) {
-  return <details><summary className="hint">{picture.source === 'user' ? '手动绘图' : '角色绘图'} · {picture.model}</summary><p>{picture.service}{picture.ratio && ` · ${picture.ratio}`}</p><pre className="tool-data-surface">{picture.prompt}</pre>{picture.negative && <p>负面提示词：{picture.negative}</p>}<div className="flex gap-2">{picture.references.map((id,i) => <AssetImage key={i} id={id} alt={`参考图 ${i+1}`} className="size-12 object-contain" />)}</div><button type="button" className="text-button mt-2" onClick={onUseInGuide}>让向导使用这张图</button></details>
+  const title = `${picture.source === 'user' ? '手动绘图' : '角色绘图'} · ${picture.model}`
+  return <ActivityFold summary={<span>{title}</span>}>
+    <div className="picture-details">
+      <p className="picture-details-meta">{picture.service}{picture.ratio && ` · ${picture.ratio}`}</p>
+      <div className="picture-details-block">
+        <h5>提示词</h5>
+        <div className="picture-details-prompt tool-data-surface">{picture.prompt}</div>
+      </div>
+      {picture.negative && <div className="picture-details-block">
+        <h5>负面提示词</h5>
+        <p className="picture-details-text">{picture.negative}</p>
+      </div>}
+      {picture.references.length > 0 && <div className="picture-details-block">
+        <h5>参考图</h5>
+        <div className="picture-details-refs">{picture.references.map((id, i) => <AssetImage key={i} id={id} alt={`参考图 ${i + 1}`} className="picture-details-ref" />)}</div>
+      </div>}
+      <div className="picture-details-actions">
+        <button type="button" className="chat-inline-button" onClick={onUseInGuide}>让向导使用这张图</button>
+      </div>
+    </div>
+  </ActivityFold>
 }
 export function IllustrationDialog({ state, entity, instance, messageId, close, refresh }: { state: ChatState; entity: Entity; instance: ModuleInstance; messageId: string; close: () => void; refresh: () => Promise<unknown> }) {
   const [config] = useState(() => illustrationConfig.parse(instance.config))

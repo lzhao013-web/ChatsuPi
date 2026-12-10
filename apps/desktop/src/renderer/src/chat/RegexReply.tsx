@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { RegexResult, RuntimeRegexRule } from '@chatsupi/core/regex-contracts'
+import { ActivityFold } from './ActivityToggle'
 import { MarkdownContent } from './MarkdownContent'
 import './regex.css'
 
@@ -41,9 +42,9 @@ export function RegexReply({ text, rules, depth, streaming = false, issue, class
     {error && <p role="alert" className="warning-box">正则未生效，当前显示原文：{error}</p>}
     {shown === undefined ? <p className="hint" role="status">正则处理中…</p>
       : shown ? <MarkdownContent text={shown} streaming={streaming} className={className} allowFontColor /> : <p className="hint">正则处理后为空，原文仍保留。</p>}
-    <details className="inspector-disclosure regex-original-details"><summary>正则处理 · 查看原文</summary>
-      <pre className="regex-original">{text}</pre>
-      {shown !== undefined && copy && <button type="button" className="text-button" onClick={() => copy(shown)}>复制处理后文本</button>}
-    </details>
+    <ActivityFold summary={<span>正则处理 · 查看原文</span>}>
+      <pre className="regex-original tool-data-surface">{text}</pre>
+      {shown !== undefined && copy && <div className="regex-original-actions"><button type="button" className="chat-inline-button" onClick={() => copy(shown)}>复制处理后文本</button></div>}
+    </ActivityFold>
   </div>
 }

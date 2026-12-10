@@ -21,6 +21,9 @@ export function ResourceValue({ result, label, playback = false }: { result: Con
 
 /** 默认展示位置只看资源类型。任务进度、授权和生成详情仍属于原操作。 */
 export function MessageResources({ items }: { items: readonly DisplayResource[] }) {
-  return items.map(({ id, label, content }) => content.kind === 'text' ? <ActivityFold key={id} summary={`查看${label}`}><MarkdownContent text={content.value} /></ActivityFold>
-    : <figure className="my-3" key={id}>{content.kind !== 'image' && content.kind !== 'audio' && <figcaption>{label}</figcaption>}<ResourceValue result={content} label={label} playback /></figure>)
+  return items.map(({ id, label, content }) => content.kind === 'text'
+    ? <ActivityFold key={id} summary={<span>查看{label}</span>}><MarkdownContent text={content.value} className="activity-markdown" /></ActivityFold>
+    : content.kind === 'image' || content.kind === 'audio'
+      ? <figure className={`message-resource message-resource-${content.kind}`} key={id}><ResourceValue result={content} label={label} playback /></figure>
+      : <figure className="message-resource message-resource-card" key={id}><figcaption>{label}</figcaption><ResourceValue result={content} label={label} playback /></figure>)
 }

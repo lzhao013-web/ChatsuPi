@@ -11,7 +11,7 @@ const frameDocument = (images: string, audio: string) => `<!doctype html><html l
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data: ${images}; media-src ${audio || "'none'"}; base-uri 'none'; form-action 'none'">
 <style>html { overflow: hidden; } html[data-scroll] { overflow: auto; } body { margin: 0; display: flow-root; font: 13px/1.5 var(--font-sans); color: var(--foreground); } :where(button) { border: 0; background: none; padding: 0; } .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } ${layoutCss}\r\n${controlsCss}</style>
 </head><body></body></html>`
-const themeVariables = ['--dialogue-foreground', '--surface', '--foreground', '--muted-foreground', '--border', '--primary', '--destructive', '--font-sans', '--font-character', '--font-mono', '--reading-font-dialogue', '--reading-font-code']
+const themeVariables = ['--dialogue-foreground', '--surface', '--foreground', '--muted-foreground', '--border', '--primary', '--danger', '--font-sans', '--font-character', '--font-mono', '--reading-font-dialogue', '--reading-font-code']
 
 export function StatusStyleFrame({ title, css, sources, resources, children }: {
   resources?: readonly DisplayResource[]
@@ -51,10 +51,10 @@ export function StatusStyleFrame({ title, css, sources, resources, children }: {
   const permitted = [...Object.values(sources ?? {}), ...resources?.map(r => r.content) ?? []]
   const audio = [...new Set(permitted.flatMap(item => 'kind' in item && item.kind === 'audio' && imageAssetIdSchema.safeParse(item.value).success ? [`chatsupi-audio://local/asset/${item.value}.wav`] : []))].sort().join(' ')
   const images = [...new Set(permitted.flatMap(item => 'kind' in item && item.kind === 'image' && imageAssetIdSchema.safeParse(item.value).success ? [imageUrl(item.value)] : []))].sort().join(' ')
-  return <>
+  return <div className={css.trim() ? 'status-style-shell' : 'status-style-shell is-default-surface'}>
     <iframe className="status-style-frame" title={title} ref={frame} sandbox="allow-same-origin" srcDoc={frameDocument(images, audio)}
       onLoad={(event) => setDoc(event.currentTarget.contentDocument)} />
     {doc && createPortal(<style>{css}</style>, doc.head)}
     {doc && createPortal(children, doc.body)}
-  </>
+  </div>
 }

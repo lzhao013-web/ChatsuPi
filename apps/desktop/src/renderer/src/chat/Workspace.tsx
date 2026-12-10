@@ -8,7 +8,6 @@ import { SpeechAttachment, SpeechDialog, useReplySpeech } from './ReplySpeech'
 import { defaultAutoReplyLimit, resolveReplyDisplayMode } from '@chatsupi/core/configuration'
 import type { SessionThinkingLevel } from '@chatsupi/core/model'
 import { Button } from '../components/ui/button'
-import { ResourceRemove } from '../components/ui/settings'
 import { useConfirm } from '../components/ui/confirm-dialog'
 import { useActionPopover } from '../components/ui/use-action-popover'
 import { DialogTheme } from '../components/ui/dialog-theme'
@@ -51,7 +50,7 @@ import { activeDrawing, IllustrationDialog, PictureDetails } from './Illustratio
 import { DrawingPresets } from './IllustrationFields'
 import { VoiceLibraryOptions } from './VoicePicker'
 import type { ReplyResource } from '@chatsupi/core/entity-content'
-import { MessageResources, ResourcePlayback } from './ResourceValue'
+import { MessageResources, ResourcePlayback, ResourceValue } from './ResourceValue'
 import { MessageFooter } from './MessageFooter'
 import { AssetImage, EntityAvatar, imageUrl, useBackgroundTone } from './Appearance'
 import { EntitySidecard } from './EntitySidecard'
@@ -532,7 +531,7 @@ export function Workspace() {
       return <header className="execution-summary">
         <div className="execution-summary-row">
           <h3>{heading}</h3>
-          <ResourceRemove disabled={busy} title="只移除聊天中的卡片，历史请求仍保留" onClick={dismiss}>从聊天中移除</ResourceRemove>
+          <button type="button" className="chat-inline-button is-danger" disabled={busy} title="只移除聊天中的卡片，历史请求仍保留" onClick={dismiss}><Trash2 size={13} aria-hidden="true" />从聊天中移除</button>
         </div>
         {latest.error && <p className={`run-notice ${runStatusTones[latest.status]}`}>{latest.error}</p>}
         {recovery}{warning}
@@ -741,17 +740,19 @@ export function Workspace() {
           </header>
           <div className="session-body">
           <section className="chat-panel" aria-label="当前会话" inert={activeDrawer === 'context' || activeDrawer === 'portrait'}>
-          {error && <p role="alert" className="error-box mx-4 mt-3">{error}</p>}
-          {forkNotice && <div role="status" className="warning-box mx-4 mt-3 flex items-center justify-between gap-3">
-            <span>{forkNotice}</span>
-            <button type="button" className="icon-button" aria-label="关闭分叉提醒" onClick={() => dismissForkNotice(session.id)}><X size={14} aria-hidden="true" /></button>
-          </div>}
-          {memoryNotice && <div role="status" aria-live="polite" data-testid="memory-rollback-notice" className="warning-box mx-4 mt-3 flex items-center justify-between gap-3">
-            <span>{memoryNotice}</span>
-            <div className="flex shrink-0 items-center gap-2">
-              <button type="button" className="text-button" onClick={() => { setContextOpen(true); setPortraitOpen(false) }}>查看记忆本</button>
-              <button type="button" className="icon-button" aria-label="关闭记忆提醒" title="关闭记忆提醒" onClick={() => dismissMemoryNotice(session.id)}><X size={14} aria-hidden="true" /></button>
-            </div>
+          {(error || forkNotice || memoryNotice) && <div className="chat-notices">
+            {error && <p role="alert" className="error-box">{error}</p>}
+            {forkNotice && <div role="status" className="warning-box flex items-center justify-between gap-3">
+              <span>{forkNotice}</span>
+              <button type="button" className="icon-button" aria-label="关闭分叉提醒" onClick={() => dismissForkNotice(session.id)}><X size={14} aria-hidden="true" /></button>
+            </div>}
+            {memoryNotice && <div role="status" aria-live="polite" data-testid="memory-rollback-notice" className="warning-box flex items-center justify-between gap-3">
+              <span>{memoryNotice}</span>
+              <div className="flex shrink-0 items-center gap-2">
+                <button type="button" className="text-button" onClick={() => { setContextOpen(true); setPortraitOpen(false) }}>查看记忆本</button>
+                <button type="button" className="icon-button" aria-label="关闭记忆提醒" title="关闭记忆提醒" onClick={() => dismissMemoryNotice(session.id)}><X size={14} aria-hidden="true" /></button>
+              </div>
+            </div>}
           </div>}
           <div ref={scroll} className="message-list" onScroll={() => {
             const el = scroll.current!
@@ -805,6 +806,9 @@ export function Workspace() {
               const voiceVersion = speechVersion(message)
               const clip = replySpeech.clips.find((clip) => clip.messageId === id && clip.versionKey === voiceVersion)
               const speechJob = replySpeech.jobs.find((job) => job.messageId === id && job.versionKey === voiceVersion)
+              const messageInlineResources = inlineByMessage.get(id)?.filter(r => r.versionKey === voiceVersion) ?? []
+              const speechAudioResource = clip ? messageInlineResources.find(r => r.content.kind === 'audio' && r.content.value === clip.id) : undefined
+              const remainingInlineResources = speechAudioResource ? messageInlineResources.filter(r => r !== speechAudioResource) : messageInlineResources
               const shownAttempts = attempts.filter((run) => run.id === (generating ? active.runId : message.runId))
               const content = isInlineEditing
                 ? <InlineMessageEditor key={message.id} session={session} message={message} entry={entry} save={perform} close={() => closeInlineEdit(message.id)} />
@@ -821,11 +825,12 @@ export function Workspace() {
                 <article aria-label={authorLabel} data-testid="chat-message" data-message-id={message.id} data-reply-id={message.author === 'model' ? message.id : undefined} className={`message-card ${message.author === 'user' ? 'from-user' : 'from-assistant'} ${!entry.enabled ? 'is-excluded' : ''} ${isLatestReply ? 'is-latest-reply' : ''} ${isInlineEditing ? 'is-inline-editing' : ''}`}>
                 {session.scene && message.speaker && <div className="scene-author"><EntityAvatar entity={author ?? message.speaker} />{message.speaker.name}</div>}
                 {message.author === 'user' && !isInlineEditing ? <div className="user-message-bubble" data-testid="user-message-bubble">{content}</div> : content}
-                <MessageResources items={inlineByMessage.get(id)?.filter(r => r.versionKey === voiceVersion) ?? []} />
+                <MessageResources items={remainingInlineResources} />
                 {state.illustrations?.filter(p => p.messageId === id && p.runId === message.runId && p.greetingIndex === (message.author === 'initial' ? message.greetingIndex ?? 0 : 0)).map(p => <PictureDetails key={p.id} picture={p} onUseInGuide={() => void openGuide({ imageId: p.id })} />)}
                 {active?.runId === message.runId && live?.phase === 'attaching' && attempts.find(r => r.id === message.runId) && <ProcessingLive run={attempts.find(r => r.id === message.runId)!} phase="attaching" step={active.processingStep} />}
 
                 {(clip || speechJob) && <SpeechAttachment key={`${id}:${voiceVersion}`} {...{ clip }} job={speechJob}
+                  audio={speechAudioResource ? <ResourceValue result={speechAudioResource.content} label={speechAudioResource.label} playback /> : undefined}
                   stale={clip?.sourceText !== message.text} sessionId={session.id} remove={(clipId) => void removeSpeech(clipId, session.id)} report={setError} />}
                 {rowPanel && statusTurn && <StatusReply key={statusTurn.runId} panel={rowPanel} turn={statusTurn} session={session} send={send}
                   locked={statusLocked || isInlineEditing} currentView={currentPanel && statusOperations ? {
@@ -881,7 +886,7 @@ export function Workspace() {
               </Fragment>
             })}
             {latestRun?.replyId === null && outcome([latestRun])}
-            {state.resourceSurfaces?.map(surface => <section key={surface.instanceId} aria-label={surface.label} className="status-start-panel"><h3>{surface.label}</h3><MessageResources items={surface.resources} /></section>)}
+            {state.resourceSurfaces?.map(surface => <section key={surface.instanceId} aria-label={surface.label} className="status-start-panel"><div className="status-start-header"><h3>{surface.label}</h3></div><MessageResources items={surface.resources} /></section>)}
             {entity?.instances.filter(instance => instance.moduleId === statusPanelModuleId &&
               session.context.includedInstances.includes(instance.instanceId) && (session.context.instanceStates[instance.instanceId] ?? instance.enabled) &&
               state.moduleIssues[instance.instanceId]).map(instance => <p key={instance.instanceId} className="warning-box status-start-panel" role="alert">
@@ -898,10 +903,12 @@ export function Workspace() {
                 {active && <span className="activity-dot" aria-hidden="true" />}
               </button>
             </div>}
-            {sceneNotice && <p className="hint mb-2" role="status">{sceneNotice}</p>}
+            {sceneNotice && <p className="hint composer-scene-notice" role="status">{sceneNotice}</p>}
             <div className="composer-shell">
-            {draftImage && <div className="mx-3 mt-2 flex items-center gap-2 text-sm"><AssetImage id={draftImage} alt="已选配置图片" className="size-6 rounded object-contain" /><span title="图片只用于本机配置，不发送给模型">配置用图</span><button type="button" className="text-button" aria-label="移除配置图片" onClick={() => setDraftImages(current => ({ ...current, [session.id]: undefined }))}>移除</button></div>}
-            {references.map(ref => <div key={`${ref.kind}:${ref.id}`} className="mx-3 mt-2 flex items-center gap-2 text-sm"><span>{referenceLabel(ref)}</span><button type="button" className="text-button" aria-label={`移除草稿引用：${referenceLabel(ref)}`} onClick={() => setDraftRefs(current => ({ ...current, [session.id]: current[session.id].filter(r => r !== ref) }))}>移除</button></div>)}
+            {(draftImage || references.length > 0) && <div className="composer-attachments">
+              {draftImage && <div className="composer-attachment-chip"><AssetImage id={draftImage} alt="已选配置图片" className="composer-attachment-thumb" /><span title="图片只用于本机配置，不发送给模型">配置用图</span><button type="button" className="text-button" aria-label="移除配置图片" onClick={() => setDraftImages(current => ({ ...current, [session.id]: undefined }))}>移除</button></div>}
+              {references.map(ref => <div key={`${ref.kind}:${ref.id}`} className="composer-attachment-chip"><span>{referenceLabel(ref)}</span><button type="button" className="text-button" aria-label={`移除草稿引用：${referenceLabel(ref)}`} onClick={() => setDraftRefs(current => ({ ...current, [session.id]: current[session.id].filter(r => r !== ref) }))}>移除</button></div>)}
+            </div>}
             <textarea ref={composerRef} aria-label="输入消息" aria-description={submitHint} title={submitHint} rows={1} placeholder={session.messages.length === 1 && session.messages[0].author === 'initial' && state.executions.length === 0 ? '输入回应，或留空点击右侧「生成回复」继续…' : '输入消息…'} value={draft}
               onChange={(event) => setDrafts({ ...drafts, [session.id]: event.target.value })}
               onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }}
@@ -948,7 +955,7 @@ export function Workspace() {
                   <button type="button" className="icon-button composer-preview-entry" aria-label="预览断点续跑的上下文" title="预览断点续跑的上下文" aria-haspopup="dialog" onClick={() => openPreview({ type: 'resume', runId: resume.runId })}><Layers3 size={14} aria-hidden="true" /></button>
                   <Button variant="secondary" className="secondary-button" disabled={busy || statusPending || (statusFailed && resume.result.kind !== 'replace') || generationBlocked || !canSend} onClick={() => send({ type: 'resume', sessionId: session.id, version: session.version, runId: resume.runId })}><Play size={12} />从断点继续</Button>
                 </>}
-                {!active && !sceneTurn && state.generation.retry && <><button type="button" className="icon-button composer-preview-entry" aria-label="预览重试的上下文" title="预览重试的上下文" aria-haspopup="dialog" onClick={() => openPreview({ type: 'retry', runId: state.generation.retry!.runId })}><Layers3 size={14} aria-hidden="true" /></button><Button className="secondary-button" disabled={busy || statusPending || (statusFailed && state.generation.retry.result.kind !== 'replace') || generationBlocked || !canSend} onClick={() => send({ type: 'retry', sessionId: session.id, version: session.version, runId: state.generation.retry!.runId })}><RotateCcw size={12} />重试</Button></>}
+                {!active && !sceneTurn && state.generation.retry && <><button type="button" className="icon-button composer-preview-entry" aria-label="预览重试的上下文" title="预览重试的上下文" aria-haspopup="dialog" onClick={() => openPreview({ type: 'retry', runId: state.generation.retry!.runId })}><Layers3 size={14} aria-hidden="true" /></button><Button variant="secondary" className="secondary-button" disabled={busy || statusPending || (statusFailed && state.generation.retry.result.kind !== 'replace') || generationBlocked || !canSend} onClick={() => send({ type: 'retry', sessionId: session.id, version: session.version, runId: state.generation.retry!.runId })}><RotateCcw size={12} />重试</Button></>}
                 <ComposerModelPicker key={session.id} config={state.global} modelProfileId={session.settings.modelProfileId}
                   sessionThinkingLevels={session.settings.thinkingLevels}
                   modelThinking={state.modelThinking} thinking={state.sessionThinking} busy={busy} locked={generationBlocked || !!active || statusPending}
