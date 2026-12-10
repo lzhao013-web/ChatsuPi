@@ -5,7 +5,7 @@ import { migrateExecutions } from './migrate-executions'
 import { migrateEntityPinning } from './migrate-entity-pinning'
 
 import { guideTable } from './chat-store'
-import { migrateReplyResources } from './reply-resources'
+import { migrateReplyResources, replyAudioTable } from './reply-resources'
 import { illustrationTables } from './illustrations'
 import { speechTables } from './speech'
 import { migrateMemory } from './memory-store'
@@ -67,6 +67,7 @@ const migrations = [
   guideTable,
   migrateReplyResources,
   entityToolGrantsTable,
+  replyAudioTable,
 ]
 
 export function openDatabase(filename: string): Database.Database {

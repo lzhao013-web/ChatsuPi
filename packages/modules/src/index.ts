@@ -5,7 +5,7 @@ import type { ModuleRegistry } from '@chatsupi/core/modules'
 import { illustration, type DrawTool } from './illustration'
 import { memory } from './memory'
 import { statusPanel } from './status-panel'
-import { characterSpeech } from './character-speech'
+import { characterSpeech, type SynthesizeSpeech } from './character-speech'
 import { contextText } from './context-text'
 export { contextText, instructionText, referenceText, migrateContextText } from './context-text'
 import { outputCarrier } from './output-carrier'
@@ -23,14 +23,14 @@ export { character, userPersona, fileTools, webTools }
 export { webToolDescriptor } from './web-tools'
 export { publicDownload, publicUrl, type DownloadInput, type DownloadOutput, type HttpDownload } from './web-tools/http'
 
-export function registerBuiltinModules(registry: ModuleRegistry, search: { readKey: (provider: 'tavily' | 'exa') => string; hasKey: (provider: 'tavily' | 'exa') => boolean }, draw?: DrawTool, configuration?: ConfigurationActions): void {
+export function registerBuiltinModules(registry: ModuleRegistry, search: { readKey: (provider: 'tavily' | 'exa') => string; hasKey: (provider: 'tavily' | 'exa') => boolean }, draw?: DrawTool, configuration?: ConfigurationActions, synthesizeSpeech?: SynthesizeSpeech): void {
   if (configuration) registry.register(configurationTools(configuration))
   registry.register(contextText)
   registry.register(memory)
   registry.register(statusPanel)
   registry.register(worldBooks)
   registry.register(character)
-  registry.register(characterSpeech)
+  registry.register(characterSpeech(synthesizeSpeech))
   registry.register(userPersona)
   registry.register(fileTools)
   registry.register(commandLine)

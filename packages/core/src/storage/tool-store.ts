@@ -12,10 +12,10 @@ export class ToolStore {
   publish(runId: string, instanceId: string, items: ResourcePublication[]) {
     const { sessionId, entityId, messageId } = this.db.prepare('SELECT session_id AS sessionId,speaker_id AS entityId,reply_id AS messageId FROM chat_runs WHERE id=?').get(runId) as { sessionId: string; entityId: string; messageId: string }
     const store = new ReplyResourceStore(this.db)
-    return this.db.transaction(() => items.map(({ label, content, detail, slot }): ReplyResource => {
+    return this.db.transaction(() => items.map(({ label, content, detail, slot, audioWav }): ReplyResource => {
       const resource = { id: randomUUID(), label, content, owner: { entityId, instanceId }, messageId, versionKey: runId,
         ...(slot === undefined ? {} : { placement: { instanceId, slot } }) }
-      store.publish(sessionId, resource, detail)
+      store.publish(sessionId, resource, detail, audioWav)
       return resource
     }))()
   }

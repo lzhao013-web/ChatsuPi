@@ -1,18 +1,91 @@
-import type { ModuleDefinition } from '@chatsupi/core/modules'
-import { speechConfigVersion, speechModuleConfig, speechModuleId, type SpeechModuleConfig } from '@chatsupi/core/speech'
+import { createHash, randomUUID } from 'node:crypto'
+import { z } from 'zod'
+import type { ModuleSessionScope } from '@chatsupi/core/configuration'
+import { ToolError, type ModuleDefinition, type ModuleToolResult, type ToolContribution } from '@chatsupi/core/modules'
+import { isDrama3Model, speechConfigVersion, speechConnection, speechModuleConfig, speechModuleId, speechProviders, speechTextSchema, voiceMatches,
+  type SpeechConnection, type SpeechModuleConfig, type VoicePreset } from '@chatsupi/core/speech'
+import { parseToolArguments } from '../tool-arguments'
 
-export const characterSpeech: ModuleDefinition<SpeechModuleConfig> = {
-  moduleId: speechModuleId, name: '角色语音', version: '1.1.0', configVersion: speechConfigVersion, repeatable: false,
-  configSchema: speechModuleConfig, defaultConfig: { voiceId: null, primaryAliases: '', speakers: [] },
-  globalSettings: { editor: 'speech-service', label: '语音合成', description: '选择语音服务，管理角色音色。', saveMode: 'global' },
-  publishContent: config => [{ key: 'aliases', label: '主音色别名', kind: 'text', value: config.primaryAliases }],
-  editor: {
-    category: 'content', description: '用所选音色朗读角色台词。', variables: [],
-    hints: ['云端音色按服务选用。本地克隆使用参考录音和逐字稿，请只导入有权克隆的声音。'],
-    fields: [
-      { key: 'voiceId', kind: 'speech-voice', label: '主音色' },
-      { key: 'primaryAliases', kind: 'text', label: '主音色别名（可选）', maxLength: 240, template: false },
-      { key: 'speakers', kind: 'speech-cast', label: '其他说话人' },
-    ],
-  },
+export type SynthesizeSpeech = (connection: SpeechConnection, voice: VoicePreset, text: string, signal: AbortSignal) => Promise<Uint8Array>
+const textField = '待朗读台词'
+
+function performanceTagHint(connection: SpeechConnection | undefined): string {
+  if (connection) {
+    const { provider, model } = connection
+    let example: string | undefined
+    if ((provider === 'local' || provider === 'compatible') && isDrama3Model(model)) example = '[压低声音]别惊动他。'
+    if ((provider === 'elevenlabs' || provider === 'compatible') && ['eleven_v3', 'eleven_v4', 'eleven_v4_turbo'].includes(model)) example = '[whispers] 别惊动他。'
+    if (example) return `当前语音模型支持英文半角方括号表演标签，如「${example}」。需要改变语气、情绪、音量或节奏时，在对应台词前放一条简短标签。同一语气不逐句重复标注，自然朗读即可时不加标签。标签只写在 text，不要写进聊天正文。`
+  }
+  return '未确认当前语音模型支持方括号表演标签，不要添加这类标签。'
+}
+
+function toolVoice(config: SpeechModuleConfig, scope: ModuleSessionScope) {
+  const connection = speechConnection(scope.speechService)
+  if (!connection) return { issue: '请在全局设置的「语音合成」中配置服务。' } as const
+  const voice = scope.voiceLibrary?.find(({ id }) => id === config.voiceId)
+  if (!voice) return { issue: '请在实体的「角色语音」中选择主音色。' } as const
+  if (!voiceMatches(voice.remote, connection)) return { issue: '主音色不属于当前语音服务，请更换音色或服务。' } as const
+  if (!voice.remote && (!voice.reference || !voice.transcript)) return { issue: '主音色缺少参考音频或逐字稿，请在音色库补齐。' } as const
+  return { connection, voice } as const
+}
+
+function speechTool(config: SpeechModuleConfig, scope: ModuleSessionScope, synthesize: SynthesizeSpeech): ToolContribution {
+  const target = toolVoice(config, scope)
+  const args = z.strictObject({
+    text: speechTextSchema.describe(`要朗读的台词，不包含 Markdown 或说话人标记。${performanceTagHint(target.connection)}`),
+  })
+  const execute = async (text: string, signal: AbortSignal): Promise<ModuleToolResult> => {
+    if (target.issue) throw new ToolError(target.issue)
+    const audioWav = await synthesize(target.connection, target.voice, text, signal)
+    return {
+      content: [{ type: 'text', text: '语音已生成并保存为本条回复的音频。要放进状态面板的指定音频位置，请用本轮返回的资源 ID 调用 place_resource。不要在正文中另写音频链接。' }],
+      details: undefined,
+      resources: [{ label: '播放生成的语音', content: { kind: 'audio', value: randomUUID() }, audioWav }],
+    }
+  }
+  return {
+    toolId: 'synthesize', issue: target.issue,
+    scopeIdentity: target.issue ? null : JSON.stringify([target.connection, target.voice.remote, target.voice.reference?.id, target.voice.transcript]),
+    scope: async input => {
+      const { text } = parseToolArguments(args, input)
+      if (target.issue) throw new ToolError(target.issue)
+      const { connection, voice } = target
+      const data = connection.provider === 'local' ? '台词、参考音频和逐字稿' : '台词和音色 ID（可能产生费用）'
+      return `${speechProviders[connection.provider]} · ${connection.baseUrl} · ${connection.model} · ${voice.name}。发送${data}。请求标识：${createHash('sha256').update(text).digest('hex')}`
+    },
+    approvalText: {
+      fields: input => ({ [textField]: parseToolArguments(args, input).text }),
+      execute: (_id, _input, fields, signal) => execute(parseToolArguments(args, { text: fields[textField] }).text, signal),
+    },
+    sessionGrant: {
+      scope: '使用此语音服务和主音色',
+      notice: '允许发送待朗读的台词。云端还会收到音色 ID，可能产生费用。本地克隆服务还会收到主音色的参考音频和逐字稿。',
+      exactLabel: '记住相同语音请求',
+    },
+    tool: {
+      name: 'generate_speech', label: '合成角色语音', parameters: z.toJSONSchema(args),
+      description: '用当前实体的主音色朗读指定台词，生成可播放的音频。不改写回复正文。需要放入面板时，先合成，再把本轮返回的资源 ID 交给 place_resource。',
+      execute: (_id, input, signal) => execute(parseToolArguments(args, input).text, signal!),
+    },
+  }
+}
+
+export function characterSpeech(synthesize?: SynthesizeSpeech): ModuleDefinition<SpeechModuleConfig> {
+  return {
+    moduleId: speechModuleId, name: '角色语音', version: '1.2.0', configVersion: speechConfigVersion, repeatable: false,
+    configSchema: speechModuleConfig, defaultConfig: { voiceId: null, primaryAliases: '', speakers: [] },
+    globalSettings: { editor: 'speech-service', label: '语音合成', description: '选择语音服务，管理角色音色。', saveMode: 'global' },
+    publishContent: config => [{ key: 'aliases', label: '主音色别名', kind: 'text', value: config.primaryAliases }],
+    ...(synthesize && { contributeTools: (config, scope) => [speechTool(config, scope, synthesize)] }),
+    editor: {
+      category: 'content', description: '用所选音色朗读角色台词，也可按工具授权让模型主动合成语音。', variables: [],
+      hints: ['云端音色按服务选用。本地克隆使用参考录音和逐字稿，请只导入有权克隆的声音。'],
+      fields: [
+        { key: 'voiceId', kind: 'speech-voice', label: '主音色' },
+        { key: 'primaryAliases', kind: 'text', label: '主音色别名（可选）', maxLength: 240, template: false },
+        { key: 'speakers', kind: 'speech-cast', label: '其他说话人' },
+      ],
+    },
+  }
 }

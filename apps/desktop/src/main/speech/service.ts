@@ -91,6 +91,11 @@ export class SpeechService {
     this.enqueue(this.checkedTarget(target), text, options)
   }
 
+  synthesizeForTool(config: SpeechConnection, voice: VoicePreset, text: string, signal: AbortSignal) {
+    const key = config.provider === 'local' ? '' : this.serviceKey(config)
+    return this.synthesize(config, key, [{ voice, text }], AbortSignal.any([signal, this.stopping.signal]))
+  }
+
   async afterReply(sessionId: string, runId: string): Promise<void> {
     const selected = this.chat.session(sessionId)
     const reply = selected.messages.find(m => m.runId === runId && speechMessage(m))
@@ -208,6 +213,17 @@ export class SpeechService {
     })
   }
 
+  private synthesize(config: SpeechConnection, key: string, turns: SpeechTurn[], signal: AbortSignal, continuePerformance = false) {
+    if (config.provider !== 'local') {
+      return synthesizeCloudTurns(config, turns.map(({ voice, text }) => ({ voiceId: voice.remote!.voiceId, text })), key, signal)
+    }
+    return synthesizeSpeechTurns(config, turns.map(({ voice, text }) => ({ referenceId: voice.reference!.id, transcript: voice.transcript, text })), (id) => {
+      const reference = this.store.reference(id)
+      if (!reference) throw new Error('参考音频不存在，请重新选择。')
+      return reference
+    }, signal, continuePerformance)
+  }
+
   private enqueue(owner: Target, text: string, { automatic, autoPlay = false, direction, speakerIds, continuePerformance = false }: {
     automatic?: true; autoPlay?: boolean; direction?: DirectionInput; speakerIds?: SpeechSpeakerIds; continuePerformance?: boolean
   }): void {
@@ -264,13 +280,7 @@ export class SpeechService {
         item.job = { ...job, phase: 'generating' }
         this.changed({ sessionId })
         const turns = request.turns ?? this.turns(request.config, request.cast, request.voices, text, speakerIds)
-        const wav = request.config.provider !== 'local'
-          ? await synthesizeCloudTurns(request.config, turns.map(t => ({ voiceId: t.voice.remote!.voiceId, text: t.text })), request.key, signal)
-          : await synthesizeSpeechTurns(request.config, turns.map(t => ({ referenceId: t.voice.reference!.id, transcript: t.voice.transcript, text: t.text })), (id) => {
-          const reference = this.store.reference(id)
-          if (!reference) throw new Error('参考音频不存在，请重新选择。')
-          return reference
-        }, signal, request.continuePerformance)
+        const wav = await this.synthesize(request.config, request.key, turns, signal, request.continuePerformance)
         signal.throwIfAborted()
         const saved = this.store.save(sessionId, {
           id: job.id, owner: item.owner, messageId: job.messageId, versionKey: job.versionKey, sourceText, spokenText: text,

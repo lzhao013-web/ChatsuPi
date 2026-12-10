@@ -17,7 +17,7 @@
 | 会话上下文 | SessionContext | 纳入集合、工具开关、世界书选择、贡献覆盖、名称覆盖、状态面板手动修正与独立动作记录、注入与位置等 | 单聊使用 sessions.context_json，多人会话将公共消息引用保存在此处，成员私有覆盖保存在 member_contexts |
 | 会话消息 | ChatMessage | 可编辑消息与初始化来源 | sessions.messages_json |
 | 会话分叉 | `session.fork` | 独立的会话副本。分叉点消息 ID 用于识别再次分叉时已折叠的早期状态 | `sessions.context_json` 中的 `forkBaseMessageId` |
-| 回复资源 | 带类型的值、发布来源、消息及版本键、可选的生成详情 | `reply_resources`。语音和处理附文从各自的存储投影，不重复存储 |
+| 回复资源 | 带类型的值、发布来源、消息及版本键、可选的生成详情 | `reply_resources`。工具合成的音频数据保存在 `reply_resource_audio`。手动或自动配音、处理附文从各自的存储投影 |
 | 角色语音 | SpeechReference、SpeechClip | 参考录音、按回复版本保存的音频及朗读台词 | speech_references、speech_clips |
 | 动态记忆 | 记忆本实例、会话或实体作用域 | 可编辑明文条目、整本修订号 | memory_books、memory_entries |
 | 发送前与应答后处理 | 按运行和回复版本保存实际步骤、材料、投递结果及未完成应答的补跑素材。实例指令和输出声明仍属实体配置 | processing_runs、request_snapshots |

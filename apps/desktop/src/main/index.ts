@@ -159,7 +159,7 @@ async function bootstrap(): Promise<void> {
     target: id => chat.configurationTarget(id),
     addRule: (id, version, name, text) => chat.addSessionInstruction(id, version, name, text),
     attach: (id, version, revision, module) => chat.attachSessionModule(id, version, revision, module),
-  })
+  }, (config, voice, text, signal) => speech.synthesizeForTool(config, voice, text, signal))
   const onFatal = (): void => {
     reportError('ChatsuPi 存储错误', '运行结果未能可靠提交，应用将退出。下次启动会标记未完成运行，不自动重试。')
     app.exit(1)

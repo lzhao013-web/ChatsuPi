@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { speechModeSchema, speechServiceSchema, voicePresetSchema, type SpeechMode } from './speech'
+import { speechModeSchema, speechServiceSchema, voicePresetSchema, type SpeechMode, type SpeechServiceConfig, type VoicePreset } from './speech'
 import { parse as parseIp } from 'ipaddr.js'
 import { imagePresetSchema, type ImageLibrary, type ImagePreset } from './illustration'
 import { globalAppearanceSchema, type EntityAppearance } from './appearance'
@@ -173,6 +173,7 @@ export interface ModuleSessionScope {
   content?: import('./entity-content').EntityContentReader
   statusCurrent?: ReadonlyMap<string, import('./status-panel').StatusValues>
   modelProfileId?: string; characterProfiles?: CharacterProfile[]; imageLibrary?: ImageLibrary; imagePresets?: ImagePreset[]; entityAppearance?: EntityAppearance
+  speechService?: SpeechServiceConfig; voiceLibrary?: VoicePreset[]
   memoryText?: ReadonlyMap<string, string>; statusText?: ReadonlyMap<string, string>; statusPanels?: StatusPanelGroup[]
   userPersona: GlobalUserPersona | null; workspaceDirectory: string | null; sessionId?: string; worldBooks?: WorldBook[]
 }
@@ -204,6 +205,6 @@ export function resolveSessionSettings(global: GlobalConfiguration, settings: Se
       ...(model.capabilities ? { capabilities: model.capabilities } : {}),
     },
     profile: model, connection,
-    scope: { webProxyUrl: global.webProxyUrl, modelProfileId: model.id, characterProfiles: global.characterProfiles, imagePresets: global.imagePresets, statusPanels: global.statusPanels ?? [], userPersona: persona, workspaceDirectory: settings.workspaceDirectory, worldBooks: global.worldBooks ?? [] },
+    scope: { webProxyUrl: global.webProxyUrl, modelProfileId: model.id, characterProfiles: global.characterProfiles, imagePresets: global.imagePresets, speechService: global.speechService, voiceLibrary: global.voiceLibrary, statusPanels: global.statusPanels ?? [], userPersona: persona, workspaceDirectory: settings.workspaceDirectory, worldBooks: global.worldBooks ?? [] },
   }
 }

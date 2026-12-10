@@ -18,6 +18,121 @@ function audio(period = 50) {
   return wav
 }
 
+test('模型获授权后合成语音，再把本轮音频投递到指定面板位置', async () => {
+  const profile = await mkdtemp(join(tmpdir(), 'chatsupi-speech-tool-'))
+  const spoken: unknown[] = [], wav = audio()
+  let phase: 'synthesize' | 'place' | 'reply' = 'synthesize'
+  let resourceId: string | undefined
+  const server = createServer(async (req, res) => {
+    const chunks: Buffer[] = []
+    for await (const chunk of req) chunks.push(Buffer.from(chunk))
+    const request = JSON.parse(Buffer.concat(chunks).toString())
+    if (req.url === '/tts/audio/speech') {
+      spoken.push(request)
+      res.writeHead(200, { 'content-type': 'audio/wav' }).end(wav)
+      return
+    }
+    if (req.url !== '/v1/chat/completions') { res.writeHead(404).end(); return }
+    const call = (id: string, name: string, args: object) => ({ index: 0, id, type: 'function', function: { name, arguments: JSON.stringify(args) } })
+    let toolCall: ReturnType<typeof call> | undefined
+    if (phase === 'synthesize') {
+      phase = 'place'
+      toolCall = call('speak', 'generate_speech', { text: '列车即将进站。' })
+    } else if (phase === 'place') {
+      phase = 'reply'
+      const result = (request.messages as { role: string; content: string; tool_call_id?: string }[])
+        .findLast(m => m.role === 'tool' && m.tool_call_id === 'speak')?.content ?? ''
+      const note = result.indexOf('[{"id":')
+      if (note >= 0) {
+        const [resource] = JSON.parse(result.slice(note)) as { id: string; type: string }[]
+        resourceId = resource.type === 'audio' ? resource.id : undefined
+        toolCall = call('deliver', 'place_resource', { slot: 'announcement', resourceId })
+      }
+    }
+    const delta = { role: 'assistant', ...(toolCall ? { tool_calls: [toolCall] } : { content: '广播流程结束。' }) }
+    res.writeHead(200, { 'content-type': 'text/event-stream' })
+      .end(`data: ${JSON.stringify({ id: 'speech-tool', choices: [{ index: 0, delta, finish_reason: toolCall ? 'tool_calls' : 'stop' }] })}\n\ndata: [DONE]\n\n`)
+  })
+  await new Promise<void>(done => server.listen(0, '127.0.0.1', done))
+  const address = server.address()
+  if (!address || typeof address === 'string') throw new Error('测试端口无效')
+  const baseUrl = `http://127.0.0.1:${address.port}`
+  const env = { ...process.env, CHATSUPI_USER_DATA: profile, CHATSUPI_TEST_BACKGROUND: '1' } as NodeJS.ProcessEnv
+  delete env.ELECTRON_RUN_AS_NODE
+  const app = await electron.launch({ args: [resolve('apps/desktop')], env: Object.fromEntries(Object.entries(env).filter((pair): pair is [string, string] => pair[1] !== undefined)) })
+  try {
+    const page = await app.firstWindow()
+    const command = (c: ChatCommand) => page.evaluate(c => window.chatsupiChat.command(c), c)
+    const load = (id: string | null) => page.evaluate(id => window.chatsupiChat.load(id), id)
+    await configureModel(page, { provider: { kind: 'openai-compatible', baseUrl: `${baseUrl}/v1`, modelId: 'chat', authMode: 'none' }, maxTokens: 512, temperature: null })
+    const { global, modules } = await load(null), voiceId = randomUUID(), styleId = randomUUID(), panelId = randomUUID(), serviceUrl = `${baseUrl}/tts`
+    await command({ type: 'global.save', config: { ...global, chatPreferences: { ...global.chatPreferences, autoSessionTitle: false },
+      speechService: { baseUrl: '', model: '', active: 'compatible', compatible: { baseUrl: serviceUrl, model: 'broadcast-tts' } },
+      voiceLibrary: [{ id: voiceId, name: '广播音色', note: '', transcript: '', reference: null, remote: { provider: 'compatible', baseUrl: serviceUrl, voiceId: 'announcer' } }],
+      statusPanels: [{ id: randomUUID(), fields: [], styles: [{ id: styleId, name: '广播面板', html: '<panel-resources slot="announcement" type="audio" label="站内广播"></panel-resources>' }] }],
+    } })
+    const created = await command({ type: 'entity.create', name: '站务员', presetId: null })
+    if (created.kind !== 'entity') throw new Error('未创建实体')
+    const entity = (await load(null)).entities.find(({ id }) => id === created.id)!
+    const instances = ['character-speech', 'status-panel'].map(moduleId => {
+      const descriptor = modules.find(m => m.moduleId === moduleId)!
+      return { moduleId, instanceId: moduleId === 'status-panel' ? panelId : randomUUID(), name: descriptor.name, configVersion: descriptor.configVersion,
+        enabled: true, config: moduleId === 'status-panel' ? { styleId } : { ...descriptor.defaultConfig, voiceId } }
+    })
+    await command({ type: 'entity.save', ...entity, instances, confirmedRemovedIds: [], confirmedSessionIds: [] })
+    const session = await command({ type: 'session.create', entityId: entity.id, title: '车站广播' })
+    if (session.kind !== 'session') throw new Error('未创建会话')
+    const sessionId = session.id, state = () => load(sessionId), version = async () => (await state()).session!.version
+    await page.reload(); await openSession(page, '车站广播')
+    const approval = page.getByRole('group', { name: '需要你授权执行：合成角色语音' })
+    const send = async (text: string) => {
+      phase = 'synthesize'
+      await command({ type: 'send', sessionId, version: await version(), text })
+      await expect(approval).toBeVisible()
+    }
+    await send('请先试一下广播。')
+    expect(spoken).toHaveLength(0)
+    await approval.getByRole('button', { name: '拒绝调用' }).click()
+    await expect.poll(async () => (await state()).executions.at(-1)?.status).toBe('succeeded')
+    expect(spoken).toHaveLength(0)
+    expect((await state()).replyResources).toHaveLength(0)
+
+    await send('请朗读列车即将进站，再把语音放到面板的站内广播。')
+    await expect(approval).toContainText(serviceUrl)
+    await approval.getByText('查看或修改本次提示词').click()
+    const script = approval.getByLabel('待朗读台词')
+    await expect(script).toHaveValue('列车即将进站。')
+    await script.fill('一号站台，列车即将进站。')
+    await approval.getByRole('button', { name: '允许这次调用' }).click()
+    await expect.poll(async () => (await state()).executions.at(-1)?.status).toBe('succeeded')
+    expect(spoken).toEqual([{ model: 'broadcast-tts', input: '一号站台，列车即将进站。', voice: 'announcer', response_format: 'wav' }])
+    const after = await state(), reply = after.session!.messages.at(-1)!
+    const [resource] = after.replyResources!
+    expect(resource).toMatchObject({ id: expect.any(String), versionKey: reply.runId, messageId: reply.id, content: { kind: 'audio' }, placement: { instanceId: panelId, slot: 'announcement' } })
+    expect(resourceId).toBe(resource.id)
+    expect(after.inlineResourceIds).not.toContain(resource.id)
+    expect(after.toolCalls.filter(c => c.runId === reply.runId).map(c => [c.name, c.status])).toEqual([['generate_speech', 'succeeded'], ['place_resource', 'succeeded']])
+    const player = page.frameLocator('iframe[title="广播面板"]').locator('[data-resource-slot="announcement"] audio')
+    await expect(player).toHaveCount(1)
+    await player.evaluate((element: HTMLAudioElement) => element.load())
+    await expect.poll(() => player.evaluate((element: HTMLAudioElement) => element.duration)).toBe(0.5)
+    await expect(page.locator(`[data-message-id="${reply.id}"] audio`)).toHaveCount(0)
+
+    await page.reload(); await openSession(page, '车站广播')
+    await expect(player).toHaveCount(1)
+    await command({ type: 'module.state', sessionId, version: await version(), instanceId: panelId, state: 'disabled' })
+    expect((await state()).inlineResourceIds).toContain(resource.id)
+    await page.reload(); await openSession(page, '车站广播')
+    await expect(player).toHaveCount(0)
+    await expect(page.locator(`[data-message-id="${reply.id}"] audio`)).toHaveCount(1)
+  } finally {
+    await app.close()
+    server.closeAllConnections()
+    await new Promise<void>(done => server.close(() => done()))
+    await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
+})
+
 test('角色语音导入参考音频，手动检查台词，自动生成和播放，按版本下载', async () => {
   test.setTimeout(75_000)
   const profile = await mkdtemp(join(tmpdir(), 'chatsupi-speech-'))

@@ -7,11 +7,27 @@ export const replyResourceTable = `CREATE TABLE reply_resources (
   session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE, id TEXT NOT NULL,
   resource_json TEXT NOT NULL, detail_kind TEXT, detail_json TEXT, PRIMARY KEY(session_id,id));`
 
+export const replyAudioTable = `CREATE TABLE reply_resource_audio(id TEXT PRIMARY KEY, wav BLOB NOT NULL);
+CREATE INDEX reply_audio_refs ON reply_resources(json_extract(resource_json, '$.content.value'))
+  WHERE json_extract(resource_json, '$.content.kind') = 'audio';
+CREATE TRIGGER reply_audio_release AFTER DELETE ON reply_resources
+WHEN json_extract(OLD.resource_json, '$.content.kind') = 'audio'
+BEGIN
+  DELETE FROM reply_resource_audio WHERE id = json_extract(OLD.resource_json, '$.content.value') AND NOT EXISTS (
+    SELECT 1 FROM reply_resources WHERE json_extract(resource_json, '$.content.kind') = 'audio'
+      AND json_extract(resource_json, '$.content.value') = reply_resource_audio.id
+  );
+END;`
+
 /** 资源值是展示契约。提供者可另存生成详情，宿主不解释详情。 */
 export class ReplyResourceStore {
   constructor(private readonly db: Database.Database) {}
-  publish(sessionId: string, resource: ReplyResource, detail?: { kind: string; data: unknown }) {
+  publish(sessionId: string, resource: ReplyResource, detail?: { kind: string; data: unknown }, audioWav?: Uint8Array) {
     contentValueSchema.parse(resource.content)
+    if (audioWav) {
+      if (resource.content.kind !== 'audio') throw new Error('只有音频资源可以保存 WAV。')
+      this.db.prepare('INSERT INTO reply_resource_audio VALUES(?,?)').run(resource.content.value, audioWav)
+    }
     this.db.prepare('INSERT INTO reply_resources VALUES(?,?,?,?,?)').run(sessionId, resource.id, JSON.stringify(resource), detail?.kind ?? null, detail ? JSON.stringify(detail.data) : null)
   }
   place(sessionId: string, id: string, placement: ResourcePlacement): void {

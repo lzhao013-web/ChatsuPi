@@ -59,7 +59,8 @@ export class SpeechStore {
     this.db.prepare('DELETE FROM speech_clips WHERE session_id = ? AND message_id = ?').run(sessionId, messageId)
   }
   audio(kind: 'reference' | 'clip' | 'asset', id: string): Buffer | undefined {
-    if (kind === 'asset') return this.db.prepare('SELECT wav FROM speech_clips WHERE id=? UNION ALL SELECT wav FROM speech_references WHERE id=? LIMIT 1').pluck().get(id, id) as Buffer | undefined
+    if (kind === 'asset') return this.db.prepare(`SELECT wav FROM speech_clips WHERE id=? UNION ALL
+      SELECT wav FROM speech_references WHERE id=? UNION ALL SELECT wav FROM reply_resource_audio WHERE id=? LIMIT 1`).pluck().get(id, id, id) as Buffer | undefined
     return kind === 'reference' ? this.reference(id)
       : this.db.prepare('SELECT wav FROM speech_clips WHERE id = ?').pluck().get(id) as Buffer | undefined
   }

@@ -26,7 +26,11 @@ export interface EntityContentReader {
 export function contentRefKey({ source, key }: ContentRef): string {
   return JSON.stringify([source === 'entity' ? source : '$instance' in source ? `module:${source.$instance}` : `image:${source.$image}`, key])
 }
-export type ResourcePublication = Omit<DisplayResource, 'id'> & { slot?: string; detail?: { kind: string; data: unknown } }
+export type ResourcePublication = Omit<DisplayResource, 'id'> & {
+  slot?: string; detail?: { kind: string; data: unknown }
+  /** 仅在发布本轮生成的音频时传入，与资源引用一起保存，不发送给模型。 */
+  audioWav?: Uint8Array
+}
 export interface ResourceSurface { instanceId: string; label: string; resources: DisplayResource[] }
 export interface DisplayResource { id: string; label: string; content: ContentValue }
 export interface SlottedResource extends DisplayResource { slot?: string }
