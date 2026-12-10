@@ -1,4 +1,4 @@
-import type { ContentDraft, ReplyResource, ResourcePresentation, ResourcePublication, ResourceSlot } from '../contracts/entity-content'
+import type { ContentDraft, DisplayResource, ReplyResource, ResourcePresentation, ResourcePublication, ResourceSlot } from '../contracts/entity-content'
 import type { SessionContext } from '../contracts/chat'
 import { entityContentReader, type PublishedContent } from './entity-content'
 import { characterProfileId, moduleFieldValues } from '../contracts/character'
@@ -44,6 +44,8 @@ export interface ToolContribution<T extends ModuleTool | ReviewableTool | ReplyA
   toolId: string; issue?: string; issueAction?: ToolInfo['issueAction']; scopeIdentity?: string | null; tool: T
   /** 可接收本轮已发布资源的位置。执行时只可投递到这些位置。 */
   resourceSlots?: readonly ResourceSlot[]
+  /** 本轮当前工具的产出保存后调用，可追加供模型在后续调用中使用的说明。 */
+  onResourcesPublished?: (resources: readonly DisplayResource[]) => string | undefined
   moduleManaged?: ToolInfo['moduleManaged']
   /** 按本次调用解析对象。多项匹配由用户选择，授权和执行只使用选中项的参数。 */
   resolveTargets?: (args: unknown) => { id: string; label: string; hint?: string; args: unknown }[] | undefined
@@ -124,7 +126,7 @@ export class ModuleRegistry {
   forInstances(instances: ModuleInstance[]) {
     return new ModuleRegistry(this.scope, this.definitions, new Map(instances.map((item) => [item, this.bind(item)])))
   }
-  withRuntimeContext(context: Pick<ModuleSessionScope, 'memoryText' | 'messageImages' | 'entityAppearance' | 'imageLibrary' | 'sessionId' | 'statusText' | 'statusCurrent'>) {
+  withRuntimeContext(context: Pick<ModuleSessionScope, 'memoryText' | 'messageImages' | 'sessionIllustrations' | 'entityAppearance' | 'imageLibrary' | 'sessionId' | 'statusText' | 'statusCurrent'>) {
     return new ModuleRegistry({ ...this.scope, ...context }, this.definitions, this.bindings)
   }
 

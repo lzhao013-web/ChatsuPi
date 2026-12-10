@@ -230,7 +230,7 @@ export class RunTools {
   tools(context: Pick<ToolExecutionContext, 'modelAcceptsImages'> = { modelAcceptsImages: false }): AgentTool[] {
     const placeable = new Set(this.resolved.flatMap(({ resourceSlots }) => resourceSlots?.map(({ type }) => type) ?? []))
     const acceptsImageResource = this.resolved.some(({ tool }) => 'imageInput' in tool && tool.imageInput)
-    return this.resolved.map(({ tool, approvalText, info, resourceSlots }) => ({ ...tool, execute: async (id, args, signal, update) => {
+    return this.resolved.map(({ tool, approvalText, info, resourceSlots, onResourcesPublished }) => ({ ...tool, execute: async (id, args, signal, update) => {
       signal?.throwIfAborted()
       const call = this.calls.get(id)!
       call.status = 'executing'; this.save(call)
@@ -274,6 +274,8 @@ export class RunTools {
           }
           const published = this.store.publish(this.runId, info.instanceId, resources)
           const notes: string[] = []
+          const ownResourceNote = onResourcesPublished?.(published)
+          if (ownResourceNote) notes.push(ownResourceNote)
           if (acceptsImageResource) {
             const images: { id: string; label: string }[] = []
             for (const { id, label, content } of published) if (content.kind === 'image') {

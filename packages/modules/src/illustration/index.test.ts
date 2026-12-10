@@ -50,6 +50,12 @@ it.each([
   expect(withMessage.issue).toBeUndefined()
   await expect(withMessage.scope({ scene: '保留原图服装', references: [ref] })).rejects.toThrow('参考图')
   await expect(withMessage.scope({ scene: '保留原图服装', references: [attachment.resourceId] })).resolves.toContain('消息附图 1')
+  const previous = { resourceId: crypto.randomUUID(), assetId: crypto.randomUUID(), name: '会话插画 · 第 2 条消息 · 图 1' }
+  const [withIllustration] = mod.contributeTools!(config, { ...scope, sessionIllustrations: [previous] })
+  expect(withIllustration.issue).toBeUndefined()
+  expect(withIllustration.tool.description).toContain(previous.resourceId)
+  expect(withIllustration.tool.description).not.toContain(previous.assetId)
+  await expect(withIllustration.scope({ scene: '保留原图服装', references: [previous.resourceId] })).resolves.toContain(previous.name)
   const textPreset: ImagePreset = { id: preset.id, name: '纯文字', service: 'siliconflow', model: 'Qwen/Qwen-Image' }
   const [textOnly] = mod.contributeTools!(config, { ...scope, imagePresets: [textPreset] })
   expect(textOnly.issue).toBeUndefined()

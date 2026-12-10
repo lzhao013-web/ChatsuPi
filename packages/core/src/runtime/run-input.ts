@@ -7,6 +7,7 @@ import { resolveSessionSettings } from '../contracts/configuration'
 import { assembleContext, previewContext, type AttemptContext } from '../context/compile'
 import { MacroRuntime } from '../context/templates'
 import { ProcessingStore } from '../storage/processing-store'
+import { IllustrationStore } from '../storage/illustrations'
 import { checkpoint, resumedRunIds, runChain } from './checkpoint'
 import { processingPlan, projectFields, selectMaterial } from './processing'
 import type { ModuleRegistry } from '../modules/registry'
@@ -43,7 +44,10 @@ export function prepareRunInput(store: ChatStore, base: ModuleRegistry, entity: 
   const memoryPlan = operationMemoryPlan(memory, calls, entity, session, scoped, operation, latest, id => resumedRunIds(runs, id))
   const user = intent.type === 'send' ? appendMessage(session, intent.text, 'user', 'user', runId) : null
   if (user && intent.type === 'send' && intent.imageIds?.length) user.images = intent.imageIds.map(assetId => ({ assetId, resourceId: randomUUID() }))
-  const { panel, registry, shared, books } = sessionModules(memory, new StatusStore(store.db), scoped, entity, session, { replies: replyPublications(store, session.id, runs).filter(resourceScope(entity, session.context, session.messages)), target: compileTarget, memoryEntries: memoryPlan.nextEntries })
+  const { panel, registry, shared, books } = sessionModules(memory, new StatusStore(store.db), scoped, entity, session, {
+    replies: replyPublications(store, session.id, runs).filter(resourceScope(entity, session.context, session.messages)),
+    illustrations: new IllustrationStore(store.db).resources(session.id), target: compileTarget, memoryEntries: memoryPlan.nextEntries,
+  })
   const origin = retained?.chain[0] ?? latest
   const plan = processingPlan(entity, session, registry, global)
   const processingTrigger = retained ? retained.chain[0].trigger : operation.trigger

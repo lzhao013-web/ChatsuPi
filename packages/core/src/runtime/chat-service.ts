@@ -153,10 +153,11 @@ export class ChatService {
     }
     const executions = this.store.executions(session.id), latest = executions.at(-1)
     const publications = replyPublications(this.store, session.id, executions)
+    const illustrations = new IllustrationStore(this.store.db), illustrationResources = illustrations.resources(session.id)
     const presentation = new SessionPresentation()
     const scopeMember = (member: Entity, view: Session, base: ModuleRegistry) => {
       const includes = resourceScope(member, view.context, view.messages)
-      const result = sessionModules(this.memory, this.status, base, member, view, { replies: publications.filter(includes), settling: this.runs.settling(view.id) })
+      const result = sessionModules(this.memory, this.status, base, member, view, { replies: publications.filter(includes), illustrations: illustrationResources, settling: this.runs.settling(view.id) })
       if (!session.scene || session.scene.memberIds.includes(member.id)) {
         const panel = result.panel?.view
         presentation.addMember(member, view.context, result.registry, includes, panel && new Map([[panel.instanceId, panelResourceReceiver(panel)]]))
@@ -193,7 +194,7 @@ export class ChatService {
       worldBookPreview: preview.ok ? { ok: true, books: describeWorldBookActivity(preview.value, session, global.worldBooks ?? [], null) } : { ok: false, error: preview.error },
       moduleIssues, replyRegex, tools, executions, dismissedRunIds: this.store.dismissedRunIds(session.id), statusPanel: panel?.view ?? null,
       memoryBooks: books.map(({ instanceId, scope, name, revision, entries, id }) => ({ instanceId, scope, name, revision, entries, lockedBy: this.runs.memoryOwner(id) })),
-      ...presentation.distribute(publications), illustrations: new IllustrationStore(this.store.db).list(session.id), toolCalls, toolGroups: groups,
+      ...presentation.distribute(publications), illustrations: illustrations.list(session.id), toolCalls, toolGroups: groups,
       toolGrants: [...this.tools.grants(session.id), ...(session.scene ? [] : this.tools.entityGrants(entity.id))], runSteps: this.tools.steps(session.id),
     }
   }

@@ -8,6 +8,10 @@ export const illustrationTables = `CREATE TABLE illustrations (session_id TEXT N
 
 export class IllustrationStore {
   constructor(private db: Database.Database) {}
+  resources(sessionId: string): ReplyResource[] {
+    const rows = this.db.prepare("SELECT resource_json FROM reply_resources WHERE session_id=? AND detail_kind='illustration' ORDER BY rowid").all(sessionId) as { resource_json: string }[]
+    return rows.map(row => JSON.parse(row.resource_json) as ReplyResource)
+  }
   list(sessionId: string): Illustration[] {
     const rows = this.db.prepare("SELECT resource_json,detail_json FROM reply_resources WHERE session_id=? AND detail_kind='illustration' ORDER BY rowid").all(sessionId) as { resource_json: string; detail_json: string }[]
     return rows.map(row => {
