@@ -12,5 +12,7 @@ export function sessionModules(memory: MemoryStore, status: StatusStore, base: M
   options: { replies?: readonly ReplyResource[]; target?: ResultTarget; settling?: string; memoryEntries?: ReadonlyMap<string, MemoryEntry[]> } = {}) {
   const { registry: scoped, books, shared } = sessionMemory(memory, base, entity, session, options.memoryEntries)
   const panel = sessionStatus(status, scoped, entity, session, options.target, options.settling)
-  return { books, shared, panel, registry: scoped.withRuntimeContext({ ...panel?.scope }).withEntityContent(entity, session.context, options.replies) }
+  const included = new Set(session.context.entries.flatMap(e => e.enabled && e.source.kind === 'message' && e.mode.kind === 'message' && e.mode.role === 'user' ? [e.source.messageId] : []))
+  const messageImages = session.messages.flatMap(m => included.has(m.id) ? m.images ?? [] : [])
+  return { books, shared, panel, registry: scoped.withRuntimeContext({ ...panel?.scope, messageImages }).withEntityContent(entity, session.context, options.replies) }
 }

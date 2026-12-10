@@ -47,6 +47,7 @@ import { statusPanelModuleId } from '@chatsupi/core/status-panel'
 import { StatusReply, type StatusReplyView } from './StatusReply'
 import { StartingStatusPanel, currentStatusId, initialStatusId, type StatusPanelOperations } from './StatusActions'
 import { activeDrawing, IllustrationDialog, PictureDetails } from './IllustrationDialog'
+import { AttachImageButton, AttachToChat } from './ChatImages'
 import { DrawingPresets } from './IllustrationFields'
 import { VoiceLibraryOptions } from './VoicePicker'
 import type { ReplyResource } from '@chatsupi/core/entity-content'
@@ -61,7 +62,7 @@ import { runStatusNames as statusNames } from './transcript'
 import { SceneSpeakerPicker } from './SceneSpeakerPicker'
 import { SceneAvatar, SceneEditor, type SceneEdit } from './SceneEditor'
 
-type Editor = SceneEdit | { kind: 'custom-macros'; session: Session; names: ReturnType<typeof sessionMacroNames> } | { kind: 'speech'; target: SpeechTarget } | { kind: 'illustration'; messageId: string; sessionId: string } | { kind: 'input-preview'; intent: RunIntent; fromUsage?: true } | { kind: 'create' } | { kind: 'presets'; presetId?: string } | { kind: 'entity'; entity: Entity } | { kind: 'global'; initialPage?: SettingsPage; showModelConnection?: boolean } | { kind: 'session-settings'; openMembers?: true } | { kind: 'world-books'; sessionId: string } |
+type Editor = SceneEdit | { kind: 'attach-image'; imageId: string } | { kind: 'custom-macros'; session: Session; names: ReturnType<typeof sessionMacroNames> } | { kind: 'speech'; target: SpeechTarget } | { kind: 'illustration'; messageId: string; sessionId: string } | { kind: 'input-preview'; intent: RunIntent; fromUsage?: true } | { kind: 'create' } | { kind: 'presets'; presetId?: string } | { kind: 'entity'; entity: Entity } | { kind: 'global'; initialPage?: SettingsPage; showModelConnection?: boolean } | { kind: 'session-settings'; openMembers?: true } | { kind: 'world-books'; sessionId: string } |
   { kind: 'message'; session: Session; target: EditableMessage | null } | { kind: 'entry'; session: Session; entry: ModuleEntry; item: ContextItem } | { kind: 'snapshots' } | { kind: 'tools' } | { kind: 'session-title'; session: SessionSummary } |
   { kind: 'custom'; session: Session; entry: CustomEntry | null; initialMode: ModuleMode } | { kind: 'include'; session: Session; instance: ModuleInstance } | { kind: 'variable'; session: Session; binding: VariableBinding } | { kind: 'delete'; target: DeleteTarget }
 
@@ -97,7 +98,9 @@ export function Workspace() {
   const [notificationSessionId, setNotificationSessionId] = useState<string | null>(null)
   const [entityId, setEntityId] = useState<string | null>(null)
   const [drafts, setDrafts] = useState<Record<string, string>>({})
-  const [draftImages, setDraftImages] = useState<Record<string, string | undefined>>({})
+  const [draftImages, setDraftImages] = useState<Record<string, string[]>>({})
+  const [importingImages, setImportingImages] = useState(false)
+  const attachImages = (id: string, images: string[]) => setDraftImages(current => ({ ...current, [id]: [...new Set([...(current[id] ?? []), ...images])] }))
   const [draftRefs, setDraftRefs] = useState<Record<string, GuideReference[]>>({})
   const [contextOpen, setContextOpen] = useState(false)
   const [portraitOpen, setPortraitOpen] = useState(false)
@@ -258,13 +261,13 @@ export function Workspace() {
   const forkNotice = session ? forkNotices[session.id] : undefined
   const draft = session ? drafts[session.id] ?? '' : ''
   const references = session ? draftRefs[session.id] ?? [] : []
-  const draftImage = session ? draftImages[session.id] : undefined
-  const hasDraft = !!draft.trim()
+  const images = session ? draftImages[session.id] ?? [] : []
+  const hasDraft = !!draft.trim() || images.length > 0
   const draftText = references.length ? `${references.map(r => `${referenceLabel(r)}（ID：${r.id}）`).join('\n')}\n\n${draft}` : draft
   const sessionId = session?.id, sessionVersion = session?.version
   const previewQuery = useMemo<ChatInputPreviewQuery | null>(() => editor?.kind === 'input-preview' && sessionId && sessionVersion
     ? { ...editor.intent, sessionId, version: sessionVersion } : null, [editor, sessionId, sessionVersion])
-  const composerIntent = (): RunIntent => hasDraft ? { type: 'send', text: draftText, ...(draftImage && { localImageId: draftImage }) } : { type: 'generate' }
+  const composerIntent = (): RunIntent => hasDraft ? { type: 'send', text: draftText, ...(images.length > 0 && { imageIds: images }) } : { type: 'generate' }
   const openPreview = (intent: RunIntent = composerIntent()) => setEditor({ kind: 'input-preview', intent })
   const worldBooks = session && state ? enabledWorldBookBinding(entity, state.modules, state.moduleIssues) : undefined
   const activeBySession = useMemo(() => new Map(state?.active.map((run) => [run.sessionId, run])), [state?.active])
@@ -343,7 +346,7 @@ export function Workspace() {
       instanceId: panel.instanceId, groupId: panel.groupId, changes }),
     action: async (panel, action, runId) => {
       const effect = statusActionEffect(action)
-      if (effect.kind === 'chat.draft' && (draft.length || draftImage || references.length || composing.current)) throw new Error('输入框已有草稿。请先处理它，再预填文字。')
+      if (effect.kind === 'chat.draft' && (draft.length || images.length || references.length || composing.current)) throw new Error('输入框已有草稿。请先处理它，再预填文字。')
       if (actionStartsReply(effect)) follow.current = true
       const result = await execute({ type: 'status.action', sessionId: session.id, version: session.version, runId,
         instanceId: panel.instanceId, groupId: panel.groupId, entityRevision: panel.entityRevision, globalRevision: state.global.revision, actionId: action.id })
@@ -392,7 +395,7 @@ export function Workspace() {
     try {
       const result = await execute({ type: 'guide.open', resumeSessionId })
       if (result.kind !== 'session') throw new Error('未打开向导会话')
-      if (imageId) setDraftImages(current => ({ ...current, [result.id]: imageId }))
+      if (imageId) attachImages(result.id, [imageId])
       if (target) setDraftRefs(current => {
         const refs = current[result.id] ?? []
         return { ...current, [result.id]: [...refs.filter(r => r.id !== target.id || r.kind !== target.kind), target] }
@@ -426,7 +429,7 @@ export function Workspace() {
     try {
       const result = await execute({ ...composerIntent(), sessionId: session.id, version: session.version })
       if (hasDraft && result.kind === 'run') setDrafts((current) => current[session.id] === draft ? { ...current, [session.id]: '' } : current)
-      if (hasDraft && result.kind === 'run' && draftImage) setDraftImages(current => current[session.id] === draftImage ? { ...current, [session.id]: undefined } : current)
+      if (result.kind === 'run' && images.length) setDraftImages(current => ({ ...current, [session.id]: current[session.id].filter(id => !images.includes(id)) }))
       if (hasDraft && result.kind === 'run' && references.length) setDraftRefs(current => ({ ...current, [session.id]: current[session.id].filter(r => !references.includes(r)) }))
       follow.current = true
     } catch (cause) { setError(cause instanceof Error ? cause.message : hasDraft ? '发送失败' : '生成失败') }
@@ -790,7 +793,7 @@ export function Workspace() {
                 <ReplyActivity {...{ attempts, message, state, send, busy, renderText, displayMode }} live={generating ? live : undefined}>{liveContent(id, renderText)}</ReplyActivity>
                 {!!destinations?.get(attempts.at(-1)?.id ?? '')?.size && <div className="reply-footer">{destinationLinks(attempts)}</div>}
                 <MessageResources items={inlineByMessage.get(id)?.filter(r => attempts.some(a => a.id === r.versionKey)) ?? []} />
-                {state.illustrations?.filter(p => p.messageId === id && attempts.some(a => a.id === p.runId)).map(p => <PictureDetails key={p.id} picture={p} onUseInGuide={() => void openGuide({ imageId: p.id })} />)}
+                {state.illustrations?.filter(p => p.messageId === id && attempts.some(a => a.id === p.runId)).map(p => <PictureDetails key={p.id} picture={p} onAttach={() => setEditor({ kind: 'attach-image', imageId: p.id })} />)}
               </article>
               const entry = state.messageEntries[message.id]
               const role = entry.mode.kind === 'system' ? 'system' : entry.mode.role
@@ -813,6 +816,7 @@ export function Workspace() {
               const content = isInlineEditing
                 ? <InlineMessageEditor key={message.id} session={session} message={message} entry={entry} save={perform} close={() => closeInlineEdit(message.id)} />
                 : <>
+                  {message.images?.length && <div className="message-image-strip">{message.images.map(({ assetId, resourceId }, i) => <AssetImage key={resourceId} id={assetId} alt={`消息附图 ${i + 1}`} className="message-image" />)}</div>}
                   {showMeta && <div className="message-meta">{message.author === 'manual' && <strong>手动消息</strong>}{roleLabel && <span>{roleLabel}</span>}{message.edited && <span>已编辑</span>}{!entry.enabled && <span>已排除</span>}{message.status !== 'complete' && <span>未完成 · {message.status === 'cancelled' ? '取消' : '失败'}</span>}</div>}
                   <ReplyActivity {...{ message, state, send, busy, renderText, displayMode }} attempts={shownAttempts} live={generating ? live : undefined}>
                     {generating ? <>{((extending && message.author !== 'model') || shownAttempts.some(r => r.processing?.hold)) && message.text && (message.author === 'model' ? renderText(message.text) : <MarkdownContent text={message.text} className="message-text chat-prose" />)}{liveContent(id, renderText)}</>
@@ -826,7 +830,7 @@ export function Workspace() {
                 {session.scene && message.speaker && <div className="scene-author"><EntityAvatar entity={author ?? message.speaker} />{message.speaker.name}</div>}
                 {message.author === 'user' && !isInlineEditing ? <div className="user-message-bubble" data-testid="user-message-bubble">{content}</div> : content}
                 <MessageResources items={remainingInlineResources} />
-                {state.illustrations?.filter(p => p.messageId === id && p.runId === message.runId && p.greetingIndex === (message.author === 'initial' ? message.greetingIndex ?? 0 : 0)).map(p => <PictureDetails key={p.id} picture={p} onUseInGuide={() => void openGuide({ imageId: p.id })} />)}
+                {state.illustrations?.filter(p => p.messageId === id && p.runId === message.runId && p.greetingIndex === (message.author === 'initial' ? message.greetingIndex ?? 0 : 0)).map(p => <PictureDetails key={p.id} picture={p} onAttach={() => setEditor({ kind: 'attach-image', imageId: p.id })} />)}
                 {active?.runId === message.runId && live?.phase === 'attaching' && attempts.find(r => r.id === message.runId) && <ProcessingLive run={attempts.find(r => r.id === message.runId)!} phase="attaching" step={active.processingStep} />}
 
                 {(clip || speechJob) && <SpeechAttachment key={`${id}:${voiceVersion}`} {...{ clip }} job={speechJob}
@@ -905,8 +909,8 @@ export function Workspace() {
             </div>}
             {sceneNotice && <p className="hint composer-scene-notice" role="status">{sceneNotice}</p>}
             <div className="composer-shell">
-            {(draftImage || references.length > 0) && <div className="composer-attachments">
-              {draftImage && <div className="composer-attachment-chip"><AssetImage id={draftImage} alt="已选配置图片" className="composer-attachment-thumb" /><span title="图片只用于本机配置，不发送给模型">配置用图</span><button type="button" className="text-button" aria-label="移除配置图片" onClick={() => setDraftImages(current => ({ ...current, [session.id]: undefined }))}>移除</button></div>}
+            {(images.length > 0 || references.length > 0) && <div className="composer-attachments">
+              {images.map((id, i) => <div key={id} className="composer-image"><AssetImage id={id} alt={`待发送图片 ${i + 1}`} className="composer-image-thumb" /><button type="button" aria-label={`移除图片 ${i + 1}`} onClick={() => setDraftImages(current => ({ ...current, [session.id]: current[session.id].filter(image => image !== id) }))}><X size={13} /></button></div>)}
               {references.map(ref => <div key={`${ref.kind}:${ref.id}`} className="composer-attachment-chip"><span>{referenceLabel(ref)}</span><button type="button" className="text-button" aria-label={`移除草稿引用：${referenceLabel(ref)}`} onClick={() => setDraftRefs(current => ({ ...current, [session.id]: current[session.id].filter(r => r !== ref) }))}>移除</button></div>)}
             </div>}
             <textarea ref={composerRef} aria-label="输入消息" aria-description={submitHint} title={submitHint} rows={1} placeholder={session.messages.length === 1 && session.messages[0].author === 'initial' && state.executions.length === 0 ? '输入回应，或留空点击右侧「生成回复」继续…' : '输入消息…'} value={draft}
@@ -930,11 +934,12 @@ export function Workspace() {
                   }
                 }
                 if (event.key === 'Enter' && !event.shiftKey && (!modifierToSubmit || (!event.altKey && (event.ctrlKey || event.metaKey)))) {
-                  event.preventDefault(); if (!busy && !active && !generationBlocked && canSend) void submit()
+                  event.preventDefault(); if (!busy && !active && !importingImages && !generationBlocked && canSend) void submit()
                 }
               }} />
             <div className="composer-toolbar">
               <div className="composer-status">
+                <AttachImageButton add={ids => attachImages(session.id, ids)} report={setError} pending={setImportingImages} />
                 <ContextUsage key={`usage-${session.id}`} state={state} hasDraft={hasDraft}
                   openPreview={() => setEditor({ kind: 'input-preview', intent: composerIntent(), fromUsage: true })}
                   preview={previewFromUsage ? inputPreview : undefined} />
@@ -967,7 +972,7 @@ export function Workspace() {
                 {sceneTurn
                   ? <Button disabled={sceneTurn.phase === 'stopping'} onClick={() => send({ type: 'scene.stop-turn', sessionId: session.id, activityId: sceneTurn.id })}><Square size={12} />{sceneTurn.kind === 'auto' ? '停止接话' : '停止生成'}</Button>
                   : active ? <Button disabled={busy} onClick={() => send({ type: 'stop', sessionId: session.id, runId: active.runId })}><Square size={12} />{active.hasRunGrant ? '收回授权并停止' : live?.phase === 'settling' ? '停止处理' : '停止生成'}</Button>
-                  : <Button disabled={busy || statusPending || statusFailed || generationBlocked || !canSend} title={statusFailed ? '请先重试或跳过状态结算' : activeInlineEdit ? '请先保存或取消正在编辑的消息' : submitHint} aria-describedby={!canSend ? modelBlockerId : undefined} onClick={() => void submit()}>{hasDraft ? <><Send size={12} />发送</> : <><Sparkles size={12} />生成回复</>}</Button>}
+                  : <Button disabled={busy || importingImages || statusPending || statusFailed || generationBlocked || !canSend} title={statusFailed ? '请先重试或跳过状态结算' : activeInlineEdit ? '请先保存或取消正在编辑的消息' : submitHint} aria-describedby={!canSend ? modelBlockerId : undefined} onClick={() => void submit()}>{hasDraft ? <><Send size={12} />发送</> : <><Sparkles size={12} />生成回复</>}</Button>}
               </div>
             </div>
             </div>
@@ -998,6 +1003,12 @@ export function Workspace() {
       </main>
     </div>
     <span className="sr-only" role="status" aria-live="polite">{copiedMessageId ? '已复制消息正文' : ''}</span>
+    {editor?.kind === 'attach-image' && state.selection === 'session' && <AttachToChat state={state} image={editor.imageId} close={() => setEditor(null)} attach={target => {
+      if (target === 'guide') { void openGuide({ imageId: editor.imageId }); return }
+      attachImages(target, [editor.imageId]); setEditor(null)
+      if (target !== session?.id) choose(target)
+      requestAnimationFrame(() => composerRef.current?.focus())
+    }} />}
     {editor?.kind === 'speech' && session?.id === editor.target.sessionId && <SpeechDialog target={editor.target} destination={speechDestination} config={state.global} settings={session.settings}
       replacing={replySpeech.clips.some((clip) => clip.messageId === editor.target.messageId && session.messages.some((message) => message.id === clip.messageId && speechVersion(message) === clip.versionKey))}
       close={() => setEditor(null)} />}

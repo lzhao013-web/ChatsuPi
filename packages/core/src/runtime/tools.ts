@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type { AgentEvent, AgentLoopConfig, AgentTool } from '@earendil-works/pi-agent-core'
-import type { Entity, Session } from '../contracts/chat'
+import type { Entity, MessageImage, Session } from '../contracts/chat'
 import type { ReplyResource } from '../contracts/entity-content'
 import { toolPreferenceKey, type ToolApprovalMemory, type ToolCallRecord, type ToolGroup, type ToolInfo, type RunStep, type OutputCarrierResponse } from '../contracts/tools'
 import { ToolError, type ModuleToolResult, type ModuleRegistry, type PreparedToolChange, type ReplyActionsTool, type ResolvedTool, type ToolExecutionContext } from '../modules/registry'
@@ -39,8 +39,10 @@ export class RunTools {
   constructor(private readonly store: ToolStore, private readonly sessionId: string, private readonly runId: string,
     private readonly resolved: MainTool[], private readonly notify: () => void,
     private readonly notifyApproval: (callId: string, pending: boolean) => void, private readonly timeoutMilliseconds?: number,
-    private readonly localImageId?: string,
-    private readonly fetchImage?: (url: string, signal?: AbortSignal, onProgress?: (loaded: number, total: number | null) => void) => Promise<string>) {}
+    private readonly attachments: readonly MessageImage[] = [],
+    private readonly fetchImage?: (url: string, signal?: AbortSignal, onProgress?: (loaded: number, total: number | null) => void) => Promise<string>, private readonly submittedImages: readonly MessageImage[] = []) {
+    for (const { assetId, resourceId } of attachments) this.imageResources.set(resourceId, assetId)
+  }
   get awaitingApproval(): boolean { return this.approvals.size > 0 }
   get hasRunGrant(): boolean { return this.runGrants.size > 0 }
   private save(call: ToolCallRecord): void { this.store.saveCall(call); this.notify() }
@@ -150,15 +152,19 @@ export class RunTools {
       call.tool = info
       const imageInput = 'prepareChange' in item.tool ? item.tool.imageInput?.(args) : undefined
       if (imageInput?.resourceId && imageInput.url) throw new ToolError('配置图片不能同时指定资源 ID 和远程地址。')
-      if (imageInput?.url && this.localImageId) throw new ToolError('本轮已有附图，不能同时指定远程图片地址。要使用附图，请省略图片地址后重新提议。')
+      if (imageInput?.url && this.submittedImages.length) throw new ToolError('本轮已有附图，不能同时指定远程图片地址。要使用附图，请省略图片地址后重新提议。')
       const impact = await item.scope(args)
       const scope = target ? `${target.label}${selectedHere ? ` · ${target.id.slice(-8)}` : ''} — ${impact}` : impact
       if ('prepareChange' in item.tool) {
         let imageId: string | undefined
         if (imageInput?.resourceId) {
           imageId = this.imageResources.get(imageInput.resourceId)
-          if (!imageId) throw new ToolError('只能引用本轮工具结果提供的图片资源 ID。请核对引用，或省略资源 ID 让用户选图。')
-        } else if (imageInput) imageId = this.localImageId
+          if (!imageId) throw new ToolError('只能引用当前上下文附图或本轮工具结果提供的图片资源 ID。请核对 resourceId。')
+        } else if (imageInput && !imageInput.url) {
+          const candidates = this.submittedImages.length ? this.submittedImages : this.attachments
+          if (candidates.length > 1) throw new ToolError('有多张可用的消息附图，请按用户要求填写对应图片的 resourceId。')
+          imageId = candidates[0]?.assetId
+        }
         if (imageInput && !imageId) {
           call.scope = scope
           call.imageRequest = imageInput
@@ -242,7 +248,15 @@ export class RunTools {
         } else {
           const toolContext = resourceSlots ? { ...context, placeResource: (resourceId: string, slot: string) => {
             const resource = this.produced.get(resourceId)
-            if (!resource) throw new ToolError('只能投递本轮工具结果提供的资源 ID。')
+            if (!resource) {
+              const image = this.attachments.find(i => i.resourceId === resourceId)
+              if (!image) throw new ToolError('只能投递消息附图或本轮工具结果提供的资源 ID。')
+              const target = resourceSlots.find(s => s.slot === slot && s.type === 'image')
+              if (!target) throw new ToolError('投递位置不存在，或不接收图片。')
+              combined?.throwIfAborted()
+              this.store.publish(this.runId, info.instanceId, [{ label: target.label, slot, content: { kind: 'image', value: image.assetId } }])
+              return
+            }
             if (!resourceSlots.some(target => target.slot === slot && target.type === resource.content.kind)) {
               throw new ToolError('投递位置不存在，或不接收这种资源。资源仍按默认方式展示。')
             }

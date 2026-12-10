@@ -166,6 +166,7 @@ export const sessionSettingsSchema = z.object({
   autoReplyLimit: z.number().int().min(1).max(maxAutoReplyLimit).optional(),
 }).strict().transform(normalizeSessionSettings)
 export interface ModuleSessionScope {
+  messageImages?: readonly import('./chat').MessageImage[]
   webProxyUrl?: string
   content?: import('./entity-content').EntityContentReader
   statusCurrent?: ReadonlyMap<string, import('./status-panel').StatusValues>

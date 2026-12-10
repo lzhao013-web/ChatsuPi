@@ -32,7 +32,7 @@ export interface PreparedToolChange {
   apply: (signal?: AbortSignal) => Promise<ModuleToolResult>
 }
 export interface ReviewableTool extends Omit<AgentTool, 'execute'> {
-  /** 声明预览所需的图片。resourceId 引用本轮工具产出，不是本机素材 ID。 */
+  /** 声明预览所需的图片。resourceId 引用参与上下文的消息附图或本轮工具产出，不是本机素材 ID。 */
   imageInput?: (args: unknown) => (ToolImageInput & { resourceId?: string }) | undefined
   prepareChange: (args: unknown, signal?: AbortSignal, localImageId?: string) => Promise<PreparedToolChange>
 }
@@ -124,7 +124,7 @@ export class ModuleRegistry {
   forInstances(instances: ModuleInstance[]) {
     return new ModuleRegistry(this.scope, this.definitions, new Map(instances.map((item) => [item, this.bind(item)])))
   }
-  withRuntimeContext(context: Pick<ModuleSessionScope, 'memoryText' | 'entityAppearance' | 'imageLibrary' | 'sessionId' | 'statusText' | 'statusCurrent'>) {
+  withRuntimeContext(context: Pick<ModuleSessionScope, 'memoryText' | 'messageImages' | 'entityAppearance' | 'imageLibrary' | 'sessionId' | 'statusText' | 'statusCurrent'>) {
     return new ModuleRegistry({ ...this.scope, ...context }, this.definitions, this.bindings)
   }
 
@@ -284,7 +284,6 @@ export class ModuleRegistry {
     return tools.map((item) => ({ ...item, info: {
       enabled: true, issue: item.issue ?? null,
       ...('afterReply' in item.tool ? { afterReply: true as const } : {}),
-      ...('imageInput' in item.tool && item.tool.imageInput ? { acceptsLocalImage: true as const } : {}),
       ...(item.issueAction ? { issueAction: item.issueAction } : {}),
       ...(item.moduleManaged ? { moduleManaged: item.moduleManaged } : {}),
       ...(item.sessionGrant ? { sessionGrant: item.sessionGrant } : {}),

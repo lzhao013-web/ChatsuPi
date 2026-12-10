@@ -6,7 +6,7 @@ import { speechVoiceBindings } from '@chatsupi/core/speech'
 import type { ImageAssets } from './image-assets'
 
 export function validateMediaReferences(command: ChatCommand, chat: ChatStore, images: ImageAssets, speechStore: SpeechStore): void {
-  if (command.type === 'send' && command.localImageId) images.assertExists(command.localImageId)
+  if (command.type === 'send') for (const id of command.imageIds ?? []) images.assertExists(id)
   if (command.type === 'tool.approve' && command.imageChoice) images.assertExists(command.imageChoice)
   const appearance = command.type === 'global.save' ? command.config.appearance : command.type === 'entity.save' ? command.appearance : undefined
   if (command.type === 'entity.save') for (const asset of command.imageLibrary ?? []) images.assertExists(asset.id)

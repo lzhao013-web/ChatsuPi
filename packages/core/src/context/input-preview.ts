@@ -1,13 +1,15 @@
+import { attachmentLabel } from '../pi/messages'
 import { memoryScopeLabel } from '../contracts/memory'
 import { countDefault, type TokenCountSelection, type TokenInput } from './token-count'
 import type { ChatInputPreview, CompiledContext, ContextItem, Entity, InputSource, Session, ToolGroup, ToolInfo } from '../contracts/chat'
 import type { ModuleDescriptor } from '../contracts/presets'
 
+const previewText = (text: string, count?: number) => count ? [text, `附图 ${count} 张`].filter(Boolean).join('\n') : text
 const toolDeclaration = ({ name, description, parameters }: ToolInfo) => ({ name, description, parameters })
 
 export function prepareInputTokens(compiled: CompiledContext, tools: ToolInfo[]) {
-  const messages = (compiled.outputCarrier?.messages ?? compiled.messages).map(({ native, content }) => {
-    if (!native) return { text: content, images: 0 }
+  const messages = (compiled.outputCarrier?.messages ?? compiled.messages).map(({ native, content, images: attachments }) => {
+    if (!native) return { text: [content, ...(attachments ?? []).map((image, i) => attachmentLabel(i, image.resourceId))].join('\n'), images: attachments?.length ?? 0 }
     let images = 0
     const parts = (typeof native.content === 'string' ? [{ type: 'text' as const, text: native.content }] : native.content).flatMap((part) => {
       if (part.type === 'image') { images++; return [] }
@@ -126,9 +128,9 @@ export function describeInput(compiled: CompiledContext, session: Session, entit
       const item = items.get(entryId)!
       const isDraft = item.source.kind === 'message' && item.source.messageId === draftId
       // 同一合并消息只估算一次，按正文边界分摊，保留分隔符和取整开销。
-      const upTo = message.content.length ? Math.round(count.messages[index]! * end / message.content.length) : 0
+      const upTo = message.content.length ? Math.round(count.messages[index]! * end / message.content.length) : count.messages[index]!
       sources.push({
-        id: entryId, ...identity(item), tokens: upTo - allocated, content: item.text,
+        id: entryId, ...identity(item), tokens: upTo - allocated, content: previewText(item.text, item.images?.length),
         kind: isDraft ? 'draft' : item.mode.kind === 'message' ? 'history' : item.mode.kind === 'history' ? 'reference' : 'system',
         position: item.mode.kind === 'system' ? `合并后的系统指令，第 ${partIndex + 1} 段`
           : item.mode.kind === 'history' ? `模型输入第 ${index + 1} 段，以${item.mode.role === 'user' ? '用户' : '助手'}消息角色插入`
@@ -156,5 +158,5 @@ export function describeInput(compiled: CompiledContext, session: Session, entit
         : session.settings.toolHistoryMode === 'none' ? '本会话设置为不带历史工具调用' : !group.enabled ? '已排除工具历史' : null
     if (reason) excluded.push({ id: group.id, title: groupNames.get(group.id)!, reason })
   }
-  return { total: count.total, sources, excluded, messages: (compiled.outputCarrier?.messages ?? compiled.messages).map(({ role, content }) => ({ role, content })) }
+  return { total: count.total, sources, excluded, messages: (compiled.outputCarrier?.messages ?? compiled.messages).map(({ role, content, images }) => ({ role, content: previewText(content, images?.length) })) }
 }

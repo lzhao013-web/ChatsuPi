@@ -1,3 +1,4 @@
+import { attachmentLabel } from './messages'
 import { sanitizeSurrogates } from '@earendil-works/pi-ai/utils/sanitize-unicode'
 import type { Model, Api } from '@earendil-works/pi-ai'
 import type { CompiledContext, ContextItem, RequestLocation, RequestSource, ToolGroup, ToolInfo } from '../contracts/chat'
@@ -39,6 +40,7 @@ export function requestMapper(compiled: CompiledContext, identity: SourceIdentit
     const conversationKey = gemini ? 'contents' : responses ? 'input' : 'messages'
     const wireMessages = objects(body[conversationKey])
     const messageLocations = new Map<number, RequestLocation>()
+    const imageLocations = new Map<number, RequestLocation[]>()
     const toolLocations = new Map<string, RequestLocation[]>()
     const firstSystem = wireMessages[0]?.role === 'system' || wireMessages[0]?.role === 'developer'
     const systemBlock = anthropic ? objects(body.system)[0] : undefined
@@ -171,11 +173,23 @@ export function requestMapper(compiled: CompiledContext, identity: SourceIdentit
           continue
         }
         // Anthropic 忽略空白用户正文，两种协议都忽略空白助手正文。
-        if (!responses && !logical.content.trim() && (anthropic || logical.role === 'assistant')) continue
+        if (!logical.images?.length && !responses && !logical.content.trim() && (anthropic || logical.role === 'assistant')) continue
         const actual = next()
         const expectedRole = gemini && logical.role === 'assistant' ? 'model' : logical.role
         if (actual?.role !== expectedRole || actual.tool_calls !== undefined) break conversation
         const text = sanitizeSurrogates(logical.content)
+        if (logical.images?.length) {
+          const blocks = objects(gemini ? actual.parts : actual.content), offset = text.trim() ? 1 : 0
+          if (blocks.length !== offset + logical.images.length * 2 || offset && blocks[0].text !== text) break conversation
+          if (!logical.images.every(({ resourceId }, i) => {
+            const label = blocks[offset + i * 2], image = blocks[offset + i * 2 + 1]
+            return label.text === attachmentLabel(i, resourceId) && (gemini ? !!image.inlineData : image.type === (responses ? 'input_image' : anthropic ? 'image' : 'image_url'))
+          })) break conversation
+          const path = [conversationKey, cursor++, gemini ? 'parts' : 'content']
+          if (offset) messageLocations.set(index, { path: [...path, 0, 'text'] })
+          imageLocations.set(index, logical.images.map((_, i) => ({ path: [...path, offset + i * 2 + 1] })))
+          continue
+        }
         if (gemini) {
           const parts = objects(actual.parts)
           if (parts.length !== 1 || parts[0].text !== text || parts[0].thought === true) break conversation
@@ -232,7 +246,7 @@ export function requestMapper(compiled: CompiledContext, identity: SourceIdentit
         const archiveEnd = archiveRange ? sanitizeSurrogates(carrier!.tool.description.slice(0, archiveRange.start + end)).length : 0
         sources.push({ ...source, locations: carrier
           ? descriptionPath && archiveRange && archiveStart < archiveEnd ? [{ path: descriptionPath, range: { start: archiveStart, end: archiveEnd } }] : []
-          : location && range.start < range.end ? [{ ...location, range }] : [] })
+          : [...(location && range.start < range.end ? [{ ...location, range }] : []), ...(imageLocations.get(index) ?? [])] })
       }
     }
     for (const [index, group] of [...historicalTurns.values(), ...currentGroups].entries()) sources.push({

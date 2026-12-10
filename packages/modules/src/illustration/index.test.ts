@@ -45,6 +45,11 @@ it.each([
   expect(available.tool.description).toContain('必须提供 1 张参考图')
   expect(available.tool.parameters).toMatchObject({ required: expect.arrayContaining(['references']), properties: { references: { minItems: 1, maxItems: 1 } } })
   await expect(available.scope({ scene: '保留人物的服装', references: [ref] })).resolves.toContain('可用素材')
+  const attachment = { assetId: ref, resourceId: crypto.randomUUID() }
+  const [withMessage] = mod.contributeTools!(config, { ...scope, messageImages: [attachment] })
+  expect(withMessage.issue).toBeUndefined()
+  await expect(withMessage.scope({ scene: '保留原图服装', references: [ref] })).rejects.toThrow('参考图')
+  await expect(withMessage.scope({ scene: '保留原图服装', references: [attachment.resourceId] })).resolves.toContain('消息附图 1')
   const textPreset: ImagePreset = { id: preset.id, name: '纯文字', service: 'siliconflow', model: 'Qwen/Qwen-Image' }
   const [textOnly] = mod.contributeTools!(config, { ...scope, imagePresets: [textPreset] })
   expect(textOnly.issue).toBeUndefined()

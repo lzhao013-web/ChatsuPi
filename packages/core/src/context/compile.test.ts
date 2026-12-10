@@ -42,6 +42,22 @@ function setup() {
 }
 const texts = (compiled: Awaited<ReturnType<typeof compileContext>>) => compiled.messages.map((message) => message.content.startsWith('[历史内注入：') ? message.content.split('\n')[1] : message.content)
 
+it('纯图片消息参与预览，改成助手角色时报错，排除后不再发送图片', async () => {
+  const { addMessage, compile, session, entity, target } = setup()
+  addMessage(''); const images = [{ resourceId: randomUUID(), assetId: randomUUID() }]
+  session.messages[0].images = images
+  expect(chatCommandSchema.safeParse({ ...target, type: 'send', text: '', imageIds: [images[0].assetId] }).success).toBe(true)
+  expect(chatCommandSchema.safeParse({ ...target, type: 'send', text: '' }).success).toBe(false)
+  const compiled = await compile()
+  expect(compiled.messages).toEqual([{ role: 'user', content: '', images }])
+  const preview = describeInput(compiled, session, entity, [], [], [], null)
+  expect(preview.sources[0]).toMatchObject({ tokens: preview.total, content: '附图 1 张' }); expect(preview.total).toBeGreaterThan(0)
+  session.context.entries[0].mode = { kind: 'message', role: 'assistant' }
+  await expect(compile()).rejects.toThrow('普通用户消息')
+  session.context.entries[0].enabled = false
+  expect((await compile()).messages).toEqual([])
+})
+
 describe('表演指导的角色设定', () => {
   it('只读取参与的角色设定，使用正文与名称覆盖，不执行其他条目的模板', () => {
     const { entity, session, registry, addCustom, addMessage, addModule } = setup()

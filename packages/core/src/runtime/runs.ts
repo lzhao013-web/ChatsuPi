@@ -9,7 +9,7 @@ import { describeWorldBookActivity } from '../context/world-book-activity'
 import type { ModuleRegistry } from '../modules/registry'
 import { executeOnce, formatRunLimit, type ExecuteInput } from '../pi/execute'
 import { reportedCacheRead } from '../pi/cache-read'
-import { assistantDisplay, requestFields, toPiMessages } from '../pi/messages'
+import { assistantDisplay, imageInputIssue, requestFields, toPiMessages } from '../pi/messages'
 import { requestMapper } from '../pi/request-mapping'
 import type { ChatStore } from '../storage/chat-store'
 import { StatusStore, type StatusTurn } from '../storage/status-store'
@@ -54,7 +54,8 @@ export class RunService {
     private readonly emit: (event: ChatEvent) => void,
     private readonly onFatal: () => void,
     private readonly onReplySaved: (sessionId: string) => void,
-  private readonly fetchImage?: (url: string, signal?: AbortSignal, onProgress?: (loaded: number, total: number | null) => void) => Promise<string>,
+    private readonly readMessageImage: (id: string) => import('@earendil-works/pi-ai').ImageContent,
+    private readonly fetchImage?: (url: string, signal?: AbortSignal, onProgress?: (loaded: number, total: number | null) => void) => Promise<string>,
   ) { this.status = new StatusStore(store.db) }
   private readonly prepareRetained: PrepareModel = (model, connection, sessionId) => {
     const current = this.store.configs.global().connections.find(c => c.id === connection.id)
@@ -115,8 +116,6 @@ export class RunService {
       entry.source.kind === 'message' && entry.source.messageId === previous.id && entry.enabled && entry.mode.kind === 'message' && entry.mode.role === 'user')
       ? previous.text : null
     const resolvedTools = input.tools()
-    const localImageId = intent.type === 'send' ? intent.localImageId : undefined
-    if (localImageId && !resolvedTools.some(({ info }) => info.acceptsLocalImage)) throw new Error('当前发言者没有可用的配置图片工具，请启用工具或移除图片。')
     const writeTool = resolvedTools.some((tool) => tool.info.instanceId === 'memory-router')
     const writers = new Set([...memoryPlan.nextEntries.keys(), ...memoryPlan.interruptedBaseline.keys(),
       ...books.filter((book) => writeTool && book.writable).map((book) => book.id)])
@@ -152,6 +151,9 @@ export class RunService {
       return { id, name: book.name }
     }))
     const prepared = this.prepare(resolved.model, resolved.connection, session.id)
+    const attachments = compiled.messages.flatMap(m => m.images ?? [])
+    if (attachments.length && !prepared.model.input.includes('image')) throw new Error(imageInputIssue)
+    const imageData = new Map([...new Set(attachments.map(i => i.assetId))].map(id => [id, this.readMessageImage(id)]))
     const data = new ProcessingStore(this.store.db)
     const previousFieldsUsed = previousFields(data, plan, compiled, session, entity)
     const modules = this.registry.list()
@@ -176,7 +178,7 @@ export class RunService {
     const runTools = new RunTools(toolStore, session.id, runId, resolvedTools,
       () => this.emit({ type: 'tools', sessionId: session.id, runId }),
       (callId, pending) => this.emit({ type: 'tool.approval', sessionId: session.id, runId, callId, pending }),
-      global.runBudget?.toolMilliseconds, localImageId, this.fetchImage)
+      global.runBudget?.toolMilliseconds, attachments, this.fetchImage, user?.images)
     const state: Running['state'] = {
       ...operation, speakerId: entity.id, regexRules, runId, replyId, sessionId: session.id, userMessageId: user?.id ?? null, text: '', thinking: '', phase: 'waiting', sequence: 0,
       worldBooks: describeWorldBookActivity(compiled, session, global.worldBooks ?? [], null),
@@ -210,7 +212,7 @@ export class RunService {
               return controller.signal.aborted ? { status: 'cancelled', text: '' } : { status: 'failed', error: 'execution', text: '' }
             }
           }
-          const messages = toPiMessages(compiled.outputCarrier?.messages ?? compiled.messages, prepared.model)
+          const messages = toPiMessages(compiled.outputCarrier?.messages ?? compiled.messages, prepared.model, id => imageData.get(id)!)
           const mapRequest = requestMapper(compiled, inputSourceIdentity(session, entity, modules, null), tools, !!global.runBudget && Object.values(global.runBudget).some(v => v !== undefined))
           return executeOnce({
             ...prepared, messages, signal: controller.signal, budget: global.runBudget, requireReplyText: true, completedText: retained?.text,

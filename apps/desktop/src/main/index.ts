@@ -179,6 +179,7 @@ async function bootstrap(): Promise<void> {
   })
   const chatOptions: ConstructorParameters<typeof ChatService>[1] = {
     selectTokenCounter: tokenizers.select,
+    readMessageImage: id => ({ type: 'image', mimeType: 'image/png', data: images.read(id).toString('base64') }),
     restoreEntityImages: (assets) => images.restoreEntityImages(assets),
     fetchImage: (url, signal, onProgress) => importRemoteImage(url, signal ?? new AbortController().signal, { download: publicDownload, import: (bytes) => images.import(bytes) }, onProgress),
     registry, guideModules, presets: [assistantPreset, rpPreset], configs: store.configs, catalog: modelCatalog,

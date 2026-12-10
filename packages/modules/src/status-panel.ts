@@ -16,14 +16,14 @@ function placementTool(slots: readonly ResourceSlot[]): ToolContribution {
   const acceptsInline = slots.some(({ type }) => type !== 'image' && type !== 'audio')
   const args = z.strictObject({
     slot: z.enum(slots.map(({ slot }) => slot)).describe('面板投递位置 ID，资源类型必须与位置匹配。'),
-    resourceId: z.uuid().optional().describe('本轮工具结果返回的资源 ID，不填文件路径、网址或历史资源 ID。'),
+    resourceId: z.uuid().optional().describe('消息附图标注的 resourceId，或本轮工具结果返回的资源 ID。'),
     content: inlineContent.optional().describe('仅用于短文、数值、是/否和列表位置。与 resourceId 二选一，不改变状态字段。'),
   })
   return {
     toolId: 'place-resource', resourceSlots: slots, moduleManaged: true, scope: async () => '只调整本成员本轮资源的展示位置',
     tool: {
       name: 'place_resource', label: '投递面板资源', approvalPolicy: () => 'automatic',
-      description: `把本轮资源放到本成员状态面板指定位置，不在消息下方重复展示。只投递确实适合该位置的资源。可用位置：${slots.map(({ slot, type, label }) => `${slot}（${label}，${contentKindLabels[type]}）`).join('、')}。${acceptsInline ? '短文、数值、是/否和列表也可用 content 直接交给匹配的位置。' : '使用工具结果中的 resourceId。'}`,
+      description: `把本轮资源放到本成员状态面板指定位置，不在消息下方重复展示。只投递确实适合该位置的资源。可用位置：${slots.map(({ slot, type, label }) => `${slot}（${label}，${contentKindLabels[type]}）`).join('、')}。${acceptsInline ? '短文、数值、是/否和列表也可用 content 直接交给匹配的位置。' : '使用消息附图或本轮工具结果中的 resourceId。'}`,
       parameters: z.toJSONSchema(args, { io: 'input' }),
       execute: async (_id, raw, _signal, _update, context) => {
         const { slot, resourceId, content } = parseToolArguments(args, raw)

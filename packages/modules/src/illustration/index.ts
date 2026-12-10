@@ -23,14 +23,16 @@ export function illustration(draw: DrawTool): ModuleDefinition<IllustrationConfi
     publishContent: config => [{ key: 'permanent', label: '常驻提示词', kind: 'text', value: config.permanent }, { key: 'extras', label: '可选附加词', kind: 'list', value: config.extras }],
     contributeTools(config, scope) {
       const sources = imageSources(scope.imageLibrary ?? [], scope.entityAppearance)
+      const attached = scope.messageImages ?? []
+      const assetFor = (ref: string) => attached.find(i => i.resourceId === ref)?.assetId ?? sources.find(s => s.id === ref)?.id
       let preset: ImagePreset | undefined, limits: DrawingLimits | undefined, issue: string | undefined
       try {
         preset = selectedPreset(config, scope.imagePresets ?? []); limits = drawingLimits(preset)
         if (preset.ratio && !limits.ratio) throw new Error('此绘图预设不接受画幅设置，请清空预设和实体的画幅覆盖。')
-        if (limits.minRefs > 0 && sources.length === 0) issue = `此绘图预设需要参考图（${referenceRange(limits)}）。请先为实体添加头像、立绘或图片素材。`
+        if (limits.minRefs > 0 && !sources.length && !attached.length) issue = `此绘图预设需要参考图（${referenceRange(limits)}）。请附图发送，或为实体添加图片素材。`
       } catch (error) { issue = (error as Error).message }
       const negativeSupported = limits?.negative
-      const refs = z.array(z.uuid()).min(limits?.minRefs ?? 0).max(limits?.maxRefs ?? 0).describe('按用途顺序填写工具说明列出的参考图素材 ID，不填网址或文件路径。')
+      const refs = z.array(z.uuid()).min(limits?.minRefs ?? 0).max(limits?.maxRefs ?? 0).describe('按用途顺序填写消息附图的 resourceId 或工具说明列出的实体素材 ID。')
       const parameters = z.strictObject({ scene, extras,
         ...(limits?.ratio ? { ratio: preset?.service === 'comfy' && !preset.ratio ? ratio : ratio.optional() } : {}),
         ...(limits?.maxRefs ? { references: limits.minRefs ? refs : refs.optional() } : {}), ...(negativeSupported ? { negative } : {}),
@@ -41,8 +43,8 @@ export function illustration(draw: DrawTool): ModuleDefinition<IllustrationConfi
         try { checkDrawingInputs(limits, a.references?.length ?? 0, a.ratio ?? preset?.ratio, a.negative ?? '') } catch (error) { throw new ToolError((error as Error).message) }
         if (preset?.service === 'comfy' && limits.ratio && !(a.ratio ?? preset.ratio)) throw new ToolError('此工作流需要指定画幅')
         const extras = (a.extras ?? []).map(i => { if (i >= config.extras.length) throw new ToolError('附加词编号无效'); return config.extras[i] })
-        if (a.references?.some(id => !sources.some(s => s.id === id))) throw new ToolError('参考图不在该实体允许使用的素材中')
-        return drawingSchema.parse({ ratio: a.ratio ?? preset?.ratio, prompt: promptText(config.permanent, extras, a.scene), negative: a.negative ?? '', references: a.references ?? [] })
+        if (a.references?.some(id => !assetFor(id))) throw new ToolError('参考图不在该实体允许使用的素材中')
+        return drawingSchema.parse({ ratio: a.ratio ?? preset?.ratio, prompt: promptText(config.permanent, extras, a.scene), negative: a.negative ?? '', references: a.references?.map(id => assetFor(id)!) ?? [] })
       }
       const target = preset ? `${imageServices[preset.service]} · ${preset.name} · ${preset.service === 'comfy' ? `127.0.0.1:${preset.port}` : preset.service === 'compatible' ? `${preset.baseUrl} · ${preset.model}` : preset.model}` : '未配置'
       const execute = async (d: Drawing, signal: AbortSignal): Promise<ModuleToolResult> => {
@@ -55,9 +57,9 @@ export function illustration(draw: DrawTool): ModuleDefinition<IllustrationConfi
       return [{ toolId: 'draw', approvalText: {
         fields: input => { const d = prepare(input); const fields: Record<string,string> = { '提示词': d.prompt }; if (negativeSupported) fields['负面提示词'] = d.negative; return fields },
         execute: (_id, input, fields, signal) => execute(drawingSchema.parse({ ...prepare(input), prompt: fields['提示词'], negative: fields['负面提示词'] ?? '' }), signal),
-      }, issue, scopeIdentity: JSON.stringify([toolPreset, sources]), scope: async input => { const d = prepare(input); return `${target}，可能产生费用。参考图：${d.references.map(id => sources.find(s => s.id === id)!.name).join('、') || '无'}。请求标识：${createHash('sha256').update(JSON.stringify(d)).digest('hex')}` },
-        sessionGrant: { scope: '使用此绘图配置和实体素材', notice: '允许角色在本会话按需发送绘图描述和所选素材，可能产生费用。', exactLabel: '记住相同绘图请求' },
-        tool: { name: 'generate_image', label: '生成插画', parameters: z.toJSONSchema(parameters), description: `根据本轮对话拟写 scene 并画一张图。常驻词自动加入。extras 可选编号：${JSON.stringify(config.extras.map((text, i) => [i, text]))}。${limits?.maxRefs ? `${limits.minRefs > 0 ? '必须提供' : '可提供'} ${referenceRange(limits)}参考图，references 按顺序填写素材 ID：${JSON.stringify(sources)}。在 scene 中说明各图用途。` : '不接受参考图。'}`, execute: (_callId, input, signal) => execute(prepare(input), signal!) } }]
+      }, issue, scopeIdentity: JSON.stringify([toolPreset, sources, ...(limits?.maxRefs && attached.length ? [attached] : [])]), scope: async input => { const d = prepare(input); return `${target}，可能产生费用。参考图：${d.references.map(id => sources.find(s => s.id === id)?.name ?? `消息附图 ${attached.findIndex(i => i.assetId === id) + 1}`).join('、') || '无'}。请求标识：${createHash('sha256').update(JSON.stringify(d)).digest('hex')}` },
+        sessionGrant: { scope: attached.length && limits?.maxRefs ? '使用此绘图配置、实体素材和当前消息附图' : '使用此绘图配置和实体素材', notice: '允许角色在本会话按需发送绘图描述和所选素材，可能产生费用。', exactLabel: '记住相同绘图请求' },
+        tool: { name: 'generate_image', label: '生成插画', parameters: z.toJSONSchema(parameters), description: `根据本轮对话拟写 scene 并画一张图。常驻词自动加入。extras 可选编号：${JSON.stringify(config.extras.map((text, i) => [i, text]))}。${limits?.maxRefs ? `${limits.minRefs > 0 ? '必须提供' : '可提供'} ${referenceRange(limits)}参考图，references 按顺序填写消息附图的 resourceId 或实体素材 ID。实体素材：${JSON.stringify(sources)}。在 scene 中说明各图用途。` : '不接受参考图。'}`, execute: (_callId, input, signal) => execute(prepare(input), signal!) } }]
     },
   }
 }

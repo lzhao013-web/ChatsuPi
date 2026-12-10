@@ -85,7 +85,9 @@ export interface SessionContext {
 }
 export interface Scene { id: string; name: string; background: string; memberIds: string[]; revision: number }
 export interface SceneSession { id: string; name: string; background: string; situation: string; memberIds: string[]; nextSpeakerId: string; speakerPinned?: true; names: Record<string,string>; rulesBySpeaker?: Record<string, RuntimeRegexRule[]>; ruleIssues?: Record<string, string> }
+export interface MessageImage { assetId: string; resourceId: string }
 export type ChatMessage = {
+  images?: MessageImage[]
   speaker?: { id: string; name: string }
   id: string; text: string; edited: boolean; status: 'complete' | 'failed' | 'cancelled'; runId: string | null; createdAt: string
   /** 切换或重新生成前保留的手动编辑，按运行 ID 索引。 */
@@ -106,9 +108,10 @@ export interface Session {
   forkBaseMessageId?: string
 }
 export interface SessionSummary { kind: 'direct' | 'group'; sceneId: string; memberIds: string[]; contextOwnerIds: string[]; id: string; entityId: string; title: string; version: number; modelProfileId: string }
-export type InputMessage = { role: 'system' | 'user' | 'assistant'; content: string; native?: never; toolGroupId?: never }
-  | { role: Message['role']; content: string; native: Message; toolGroupId: string }
+export type InputMessage = { role: 'system' | 'user' | 'assistant'; content: string; images?: MessageImage[]; native?: never; toolGroupId?: never }
+  | { role: Message['role']; content: string; images?: never; native: Message; toolGroupId: string }
 export interface ContextItem {
+  images?: MessageImage[]
   entryId: string; label: string; source: ContextEntry['source']; text: string; defaultText: string | null
   defaultMode: ModuleMode | null; issue: string | null
   template: boolean; defaultTemplate: boolean | null; templateText: string; expandedText: string | null
@@ -124,7 +127,7 @@ export interface OutputCarrier {
   tool: ToolInfo; messages: InputMessage[]; ranges: { messageIndex: number; start: number; end: number }[]
 }
 export interface CompiledContext extends ResolvedContext { macroVariables: Record<string, string>; messages: InputMessage[]; mapping: LogicalMapping[]; replacedToolGroupIds: string[]; retriedToolGroupIds?: string[]; selectedResources?: { instanceId: string; ids: string[] }[]; outputCarrier?: OutputCarrier }
-export type RunIntent = { type: 'send'; text: string; localImageId?: string } | { type: 'generate'; allowTools?: boolean } | { type: 'retry' | 'resume'; runId: string; allowTools?: boolean } | { type: 'regenerate'; messageId: string; allowTools?: boolean } | { type: 'continue'; messageId: string; allowTools?: boolean }
+export type RunIntent = { type: 'send'; text: string; imageIds?: string[] } | { type: 'generate'; allowTools?: boolean } | { type: 'retry' | 'resume'; runId: string; allowTools?: boolean } | { type: 'regenerate'; messageId: string; allowTools?: boolean } | { type: 'continue'; messageId: string; allowTools?: boolean }
 export type ResultTarget = { kind: 'append' } | { kind: 'replace'; messageId: string } | { kind: 'extend'; messageId: string }
 export interface RunOperation { trigger: RunIntent['type']; result: ResultTarget; retriedRunId: string | null }
 export type ContextPreview = { ok: true; value: CompiledContext } | ({ ok: false; error: string } & ResolvedContext)
@@ -208,14 +211,14 @@ const customMacrosSchema = z.record(z.string().refine(isCustomMacroName, '自定
 const sessionTarget = { sessionId: id, version }
 const memberTarget = { ...sessionTarget, memberId: id.optional() }
 const runCommands = [
-  z.object({ type: z.literal('send'), ...sessionTarget, localImageId: id.optional(), text: text.refine((value) => value.trim().length > 0, '发送内容不能为空') }).strict(),
+  z.strictObject({ type: z.literal('send'), ...sessionTarget, imageIds: z.array(id).min(1).optional(), text }).refine(v => !!v.text.trim() || !!v.imageIds?.length, '发送内容不能为空'),
   z.object({ type: z.literal('generate'), ...sessionTarget }).strict(),
   z.object({ type: z.literal('retry'), ...sessionTarget, runId: id, allowTools: z.boolean().optional() }).strict(),
   z.object({ type: z.literal('regenerate'), ...sessionTarget, messageId: id, allowTools: z.boolean().optional() }).strict(),
   z.object({ type: z.literal('continue'), ...sessionTarget, messageId: id, allowTools: z.boolean().optional() }).strict(),
   z.object({ type: z.literal('resume'), ...sessionTarget, runId: id, allowTools: z.boolean().optional() }).strict(),
 ] as const
-export const chatInputPreviewSchema = z.discriminatedUnion('type', [runCommands[0].extend({ speakerId: id.optional() }), runCommands[1].extend({ speakerId: id.optional() }), runCommands[2], runCommands[3], runCommands[4], runCommands[5]])
+export const chatInputPreviewSchema = z.discriminatedUnion('type', [runCommands[0].safeExtend({ speakerId: id.optional() }), runCommands[1].extend({ speakerId: id.optional() }), runCommands[2], runCommands[3], runCommands[4], runCommands[5]])
 export type ChatInputPreviewQuery = z.infer<typeof chatInputPreviewSchema>
 export type InputSourceKind = 'history' | 'reference' | 'system' | 'tools' | 'draft'
 export interface InputSource {

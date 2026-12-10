@@ -11,7 +11,8 @@ import { isDeepStrictEqual } from 'node:util'
 import { describeInput, estimateInput } from '../context/input-preview'
 import { builtinTextCounter, type SelectTokenCounter, type TokenCounterScope } from '../context/token-count'
 import { resolveContextWindow } from '../pi/model-catalog'
-import { resolveThinkingCapability, thinkingIssue } from '../pi/models'
+import { imageInputIssue } from '../pi/messages'
+import { resolveChatModel, resolveThinkingCapability, thinkingIssue } from '../pi/models'
 import { isAbsolute, parse, resolve } from 'node:path'
 import type Database from 'better-sqlite3'
 import { conversationRows } from '../contracts/conversation-rows'
@@ -61,6 +62,7 @@ interface Dependencies {
   registry: ModuleRegistry; presets: GlobalPreset[]; guideModules: () => ModuleTemplate[]; configs: ConfigFiles
   catalog: { id: string; name: string }[]; prepare: PrepareModel
   validateModel: (settings: ModelSettings) => void
+  readMessageImage: (id: string) => ImageContent
   restoreEntityImages: (images: Record<string, string>) => void
   fetchImage?: (url: string, signal?: AbortSignal, onProgress?: (loaded: number, total: number | null) => void) => Promise<string>
   selectTokenCounter?: SelectTokenCounter
@@ -107,7 +109,7 @@ export class ChatService {
     this.tools = new ToolStore(db)
     this.status = new StatusStore(db)
     this.titles = new SessionTitles(this.store, dependencies.prepare, dependencies.emit, dependencies.onFatal)
-    this.runs = new RunService(this.store, dependencies.registry, dependencies.prepare, dependencies.emit, dependencies.onFatal, (id) => this.titles.afterReply(id), dependencies.fetchImage)
+    this.runs = new RunService(this.store, dependencies.registry, dependencies.prepare, dependencies.emit, dependencies.onFatal, (id) => this.titles.afterReply(id), dependencies.readMessageImage, dependencies.fetchImage)
     this.sceneTurns = new SceneTurns(this.store, this.scenes, this.runs, dependencies.prepare, dependencies.emit)
     this.store.transaction(() => { if (!this.store.guide()) this.createGuide(dependencies.configs.global()) })
   }
@@ -318,6 +320,7 @@ export class ChatService {
   async previewInput(query: ChatInputPreviewQuery): Promise<ChatInputPreview> {
     const { session, operation, resolved, registry, entity, groups, draftId, compiled, tools: enabledTools, plan, retained, processingTrigger, global } = await this.compileInputPreview(query)
     if (!compiled.ok) return { ok: false, error: compiled.error }
+    if (compiled.value.messages.some(m => m.images?.length) && !resolveChatModel(resolved.model).model.input.includes('image')) return { ok: false, error: imageInputIssue }
     const tools = enabledTools().map((tool) => tool.info)
     return {
       ok: true,

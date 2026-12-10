@@ -13,7 +13,7 @@ import { SceneDraftContext } from './SceneDraftContext'
 export function activeDrawing(entity: Entity, session: Session) {
   return entity.instances.find(i => i.moduleId === 'illustration' && session.context.includedInstances.includes(i.instanceId) && (session.context.instanceStates[i.instanceId] ?? i.enabled))
 }
-export function PictureDetails({ picture, onUseInGuide }: { picture: Illustration; onUseInGuide: () => void }) {
+export function PictureDetails({ picture, onAttach }: { picture: Illustration; onAttach: () => void }) {
   const title = `${picture.source === 'user' ? '手动绘图' : '角色绘图'} · ${picture.model}`
   return <ActivityFold summary={<span>{title}</span>}>
     <div className="picture-details">
@@ -31,7 +31,7 @@ export function PictureDetails({ picture, onUseInGuide }: { picture: Illustratio
         <div className="picture-details-refs">{picture.references.map((id, i) => <AssetImage key={i} id={id} alt={`参考图 ${i + 1}`} className="picture-details-ref" />)}</div>
       </div>}
       <div className="picture-details-actions">
-        <button type="button" className="chat-inline-button" onClick={onUseInGuide}>让向导使用这张图</button>
+        <button type="button" className="chat-inline-button" onClick={onAttach}>附到对话…</button>
       </div>
     </div>
   </ActivityFold>

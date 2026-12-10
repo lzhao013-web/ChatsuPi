@@ -51,6 +51,10 @@ async function setup(presetId = 'assistant', requestMode?: ModelSettings['reques
   await command({ type: 'session.settings', sessionId: current.id, version: current.version, settings: { ...current.settings, workspaceDirectory: directory } })
   return { id: session.id, entity }
 }
+async function enableImageInput(id: string) {
+  const state = await load(id), profile = state.session!.settings.modelProfileId
+  await command({ type: 'global.save', config: { ...state.global, chatPreferences: { ...state.global.chatPreferences, autoSessionTitle: false }, models: state.global.models.map(m => m.id === profile ? { ...m, capabilities: { ...m.capabilities, imageInput: true } } : m) } })
+}
 async function waiting(id: string) {
   await expect.poll(async () => (await load(id)).toolCalls.find((call) => call.status === 'awaiting' && call.scope)?.callId).toBeTruthy()
   return (await load(id)).toolCalls.find((call) => call.status === 'awaiting' && call.scope)!
@@ -176,7 +180,7 @@ test('内置向导：升级默认工作指令与面板指南，不改写自定�
   const working = { ...original, name: '我的工作规则', config: { ...original.config, text: legacy } }
   const recent = { ...original, instanceId: randomUUID(), config: { ...original.config, text: String(original.config.text)
     .replace('多人会话要操作某个成员的配置时，先查 session / roster，再用 memberId 指定成员，不切换下一位发言者。', '')
-    .replace('明确要用本轮工具生成的图片时，用工具结果里的图片资源 ID 直接提议预览，不要让用户重选。使用本轮附图时不传资源 ID 或远程地址。需要应用下载公开图片时，update_entity_profile 用 imageUrl，update_app_settings 用 image 编辑项的 edits[].url。没有明确的图片来源时，可在对话里选图。',
+    .replace('明确要用本轮工具生成的图片时，用工具结果里的图片资源 ID 直接提议预览，不要让用户重选。使用对话中的附图时，传入对应图片标注的 resourceId，不传远程地址。需要应用下载公开图片时，update_entity_profile 用 imageUrl，update_app_settings 用 image 编辑项的 edits[].url。没有明确的图片来源时，可在对话里选图。',
       '用户要换头像、立绘或背景时，自己找到公开图片地址后用 imageUrl 交给应用下载，不要让用户先手动选图；确实没有可用地址时才让用户在对话里选。') } }
   const custom = { ...working, instanceId: randomUUID(), config: { ...working.config, text: `${legacy}先列出摘要。` } }
   const reference = guide.instances.find(i => i.name === '向导使用说明')!
@@ -598,28 +602,54 @@ test('配置向导：复用草稿中的图片，同名先选实体，确认后�
   const before = (await load()).entities.find(e => e.id === entity.id)!
   await page.reload(); await page.getByRole('button', { name: '打开 ChatsuPi 向导', exact: true }).click()
   const catalog = await load(), guide = catalog.sessions.find(s => s.entityId === catalog.guideEntityId)!.id
-  await expect(page.getByRole('button', { name: '选择配置用图片' })).toHaveCount(0)
-  toolNames = ['update_entity_profile']; toolArgs = () => ({ target: name, imageField: 'avatar' }); responsePlan = ['tool', 'answer']
-  const started = await edit(guide, { type: 'send', text: `把这张图设为${name}的头像`, localImageId: asset }); if (started.kind !== 'run') throw new Error('未开始运行')
+  const local = page.getByLabel('选择本地图片')
+  const png = await readFile('apps/desktop/src/renderer/public/app-icon.png')
+  const second = await page.evaluate(() => {
+    const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d')!
+    ctx.fillStyle = '#295866'; ctx.fillRect(0, 0, 300, 150); ctx.fillStyle = '#f3bd65'; ctx.beginPath(); ctx.arc(210, 52, 23, 0, Math.PI * 2); ctx.fill()
+    return canvas.toDataURL().split(',')[1]
+  })
+  await local.setInputFiles([{ name: '图标.png', mimeType: 'image/png', buffer: png }, { name: '本机私有素材名.png', mimeType: 'image/png', buffer: Buffer.from(second, 'base64') }])
+  await expect(page.getByAltText('待发送图片 2')).toBeVisible()
+  await captureWindow(app, test.info().outputPath('chat-image-draft.png'))
+  const submit = page.getByRole('button', { name: '发送', exact: true })
+  await submit.click(); await expect(page.getByRole('alert')).toContainText('支持图片输入')
+  await expect(page.getByAltText('待发送图片 2')).toBeVisible(); expect(requests).toHaveLength(0)
+  await enableImageInput(guide); responsePlan = ['answer']
+  await submit.click(); await expect(page.getByAltText('消息附图 2')).toBeVisible()
+  await expect(page.getByAltText('待发送图片 1')).toHaveCount(0)
+  await expect.poll(async () => (await load(guide)).runs.at(-1)?.status).toBe('succeeded')
+  const sent = (await load(guide)).session!.messages.find(m => m.images?.length)!
+  expect(sent.text).toBe('')
+  const images = sent.images!, used = images[1]
+  const parts = requests[0].messages.findLast(m => m.role === 'user')!.content as { type: string; text?: string; image_url?: {url: string} }[]
+  expect(parts.map(p => p.type)).toEqual(['text', 'image_url', 'text', 'image_url'])
+  expect(parts[2].text).toContain(used.resourceId); expect(parts[3].image_url?.url).toMatch(/^data:image\/png;base64,/u)
+  expect(parts[1].image_url?.url).not.toBe(parts[3].image_url?.url)
+  await captureWindow(app, test.info().outputPath('chat-image-message.png'))
+  toolNames = ['update_entity_profile']; toolArgs = () => ({ target: name, imageField: 'avatar', resourceId: used.resourceId }); responsePlan = ['tool', 'answer']
+  const started = await edit(guide, { type: 'send', text: `把刚才第二张图设为${name}的头像` }); if (started.kind !== 'run') throw new Error('未开始运行')
   const run = started.id
   await waiting(guide)
   await page.getByRole('group', { name: '选择本次操作的对象' }).getByRole('button', { name: new RegExp(entity.id.slice(-8)) }).click()
-  await expect(page.getByAltText('新头像预览')).toHaveAttribute('src', `chatsupi-image://local/${asset}.png`)
+  await expect(page.getByAltText('新头像预览')).toHaveAttribute('src', `chatsupi-image://local/${used.assetId}.png`)
   expect((await load()).entities.find(e => e.id === entity.id)).toEqual(before)
   await page.getByRole('button', { name: '应用本次修改' }).click(); await finish(guide, run)
   const after = await load()
-  expect(after.entities.find(e => e.id === entity.id)).toEqual({ ...before, revision: before.revision + 1, appearance: { ...appearance, avatar: asset } })
+  expect(after.entities.find(e => e.id === entity.id)).toEqual({ ...before, revision: before.revision + 1, appearance: { ...appearance, avatar: used.assetId } })
   expect(after.entities.find(e => e.id === duplicate.id)!.appearance?.avatar).toBeFalsy()
-  await expect(page.getByRole('button', { name, exact: true }).locator(`img[src="chatsupi-image://local/${asset}.png"]`)).toHaveCount(1)
-  expect(JSON.stringify(requests)).not.toMatch(new RegExp(`${asset}|本机私有素材名|chatsupi-image:|image_url|iVBORw0KGgo`))
+  await expect(page.getByRole('button', { name, exact: true }).locator(`img[src="chatsupi-image://local/${used.assetId}.png"]`)).toHaveCount(1)
+  expect(JSON.stringify(requests)).not.toMatch(new RegExp(`${asset}|${used.assetId}|本机私有素材名|chatsupi-image:`))
+  expect(requests.at(-1)!.messages.find(m => Array.isArray(m.content))?.content).toEqual(parts)
 })
 
 test('配置向导：没附图时就地选图，拒绝或过期的预览不保存', async () => {
   const { entity } = await setup(); await page.reload(); await page.getByRole('button', { name: '打开 ChatsuPi 向导', exact: true }).click()
   const catalog = await load(), guide = catalog.sessions.find(s => s.entityId === catalog.guideEntityId)!.id
-  const request = async (localImageId?: string) => {
+  await enableImageInput(guide)
+  const request = async (imageId?: string) => {
     toolNames = ['update_entity_profile']; toolArgs = () => ({ target: entity.id, imageField: 'avatar' }); responsePlan = ['tool', 'answer']
-    await edit(guide, { type: 'send', text: '更新头像', localImageId }); return waiting(guide)
+    await edit(guide, { type: 'send', text: '更新头像', imageIds: imageId ? [imageId] : undefined }); return waiting(guide)
   }
   const pending = await request()
   const approve = { type: 'tool.approve' as const, sessionId: guide, runId: pending.runId, callId: pending.callId, allow: true, remember: false }
@@ -712,6 +742,7 @@ test('配置图片同时带附图和 URL 时拒绝，两种工具均不发起下
     const png = document.createElement('canvas').toDataURL().split(',')[1]
     return window.chatsupiImages.importImage(Uint8Array.from(atob(png), c => c.charCodeAt(0)))
   })
+  await enableImageInput(guide.id)
   const before = (await load()).entities.find(e => e.id === entity.id)
   const url = 'https://example.invalid/avatar.png'
   for (const [name, args] of [
@@ -719,7 +750,7 @@ test('配置图片同时带附图和 URL 时拒绝，两种工具均不发起下
     ['update_app_settings', { scope: 'entity', target: entity.id, edits: [{ op: 'image', path: ['appearance', 'avatar'], url }] }],
   ] as const) {
     toolNames = [name]; toolArgs = () => args; responsePlan = ['tool', 'answer']
-    const run = await edit(guide.id, { type: 'send', text: '用本轮附图换头像', localImageId: asset })
+    const run = await edit(guide.id, { type: 'send', text: '用本轮附图换头像', imageIds: [asset] })
     if (run.kind !== 'run') throw new Error('未开始运行')
     const done = await finish(guide.id, run.id), call = done.toolCalls.find(c => c.runId === run.id)!
     expect(call).toMatchObject({ status: 'failed', result: expect.stringContaining('本轮已有附图') })

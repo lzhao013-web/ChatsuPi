@@ -41,8 +41,9 @@ export function prepareRunInput(store: ChatStore, base: ModuleRegistry, entity: 
   const attempt = latest ? { excludedRuns: new Set(runChain(runs, latest, 'retry').map(run => run.id)), checkpoint: retained?.groups } satisfies AttemptContext : undefined
   const compileTarget = retained?.partialId ? { kind: 'replace' as const, messageId: retained.partialId } : operation.result
   const memoryPlan = operationMemoryPlan(memory, calls, entity, session, scoped, operation, latest, id => resumedRunIds(runs, id))
-  const { panel, registry, shared, books } = sessionModules(memory, new StatusStore(store.db), scoped, entity, session, { replies: replyPublications(store, session.id, runs).filter(resourceScope(entity, session.context, session.messages)), target: compileTarget, memoryEntries: memoryPlan.nextEntries })
   const user = intent.type === 'send' ? appendMessage(session, intent.text, 'user', 'user', runId) : null
+  if (user && intent.type === 'send' && intent.imageIds?.length) user.images = intent.imageIds.map(assetId => ({ assetId, resourceId: randomUUID() }))
+  const { panel, registry, shared, books } = sessionModules(memory, new StatusStore(store.db), scoped, entity, session, { replies: replyPublications(store, session.id, runs).filter(resourceScope(entity, session.context, session.messages)), target: compileTarget, memoryEntries: memoryPlan.nextEntries })
   const origin = retained?.chain[0] ?? latest
   const plan = processingPlan(entity, session, registry, global)
   const processingTrigger = retained ? retained.chain[0].trigger : operation.trigger

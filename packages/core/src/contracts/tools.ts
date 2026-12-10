@@ -8,7 +8,6 @@ export interface ToolInfo {
   afterReply?: true
   /** 启停随所属模块，不保存独立的会话工具偏好。 */
   moduleManaged?: true
-  acceptsLocalImage?: true
   issueAction?: 'session-settings' | 'module-settings'
   sessionGrant?: { scope: string; notice: string; exactLabel?: string }
   entityGrant?: { key: string; scope: string; notice: string }

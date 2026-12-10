@@ -1110,7 +1110,13 @@ button:disabled { cursor: default; opacity: .45; }
 .composer-attachments { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 12px 2px; }
 .composer-attachment-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 28px; padding: 3px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-muted); color: var(--foreground); font-size: 12px; line-height: 1.4; }
 .composer-attachment-chip > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.composer-attachment-thumb { width: 20px; height: 20px; flex: none; border-radius: 4px; object-fit: contain; }
+.composer-image { position: relative; }
+.composer-image-thumb { width: 60px; height: 54px; border-radius: 8px; background: var(--surface-muted); object-fit: contain; }
+.composer-image > button { position: absolute; top: -4px; right: -4px; display: grid; place-items: center; width: 22px; height: 22px; border: 1px solid var(--border); border-radius: 50%; background: var(--surface); color: var(--foreground); }
+.message-image-strip { display: flex; flex-wrap: wrap; gap: 6px; }
+.message-image { display: block; max-width: min(100%, 280px); max-height: 220px; border-radius: 8px; object-fit: contain; }
+.message-image-strip + .message-text { margin-top: 6px; }
+.attach-dialog-image { display: block; margin: 0 auto 16px; max-width: 100%; max-height: 30vh; border-radius: 8px; object-fit: contain; }
 .composer-attachment-chip > .text-button { flex: none; padding: 0 2px; color: var(--muted-foreground); }
 .composer-attachment-chip > .text-button:hover:not(:disabled) { color: var(--danger); }
 .composer-shell:hover { border-color: var(--composer-border-hover); }

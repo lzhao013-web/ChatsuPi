@@ -64,6 +64,7 @@ export async function storageUsage(paths: StoragePaths, db: Database.Database, c
     reference(row.id, `${row.title} · 回复图片`)
     for (const id of JSON.parse(row.refs) as string[]) reference(id, `${row.title} · 生图参考`)
   }
+  for (const row of db.prepare(`SELECT DISTINCT s.id, s.title, json_extract(i.value,'$.assetId') AS asset FROM sessions s, json_each(s.messages_json) m, json_each(m.value,'$.images') i`).iterate() as Iterable<{ title: string; asset: string }>) reference(row.asset, `${row.title} · 消息附图`)
   // 迁移保留的旧库可能不在四个现行目录内，只检查旧库及其伴随文件。
   let legacy = 0
   for (const suffix of ['', '-wal', '-shm']) {

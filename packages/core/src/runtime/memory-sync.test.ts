@@ -125,7 +125,7 @@ async function createHarness() {
 
   const service = new ChatService(db, {
     registry, presets: [], guideModules: () => [], configs, catalog: [{ id: 'test-model', name: '测试模型' }],
-    validateModel: () => {}, restoreEntityImages: () => {},
+    validateModel: () => {}, readMessageImage: () => { throw new Error('没有测试图片') }, restoreEntityImages: () => {},
     credentials: { has: () => true, save: () => {} },
     searchCredentials: { has: () => false, save: () => {} },
     prepare: () => ({

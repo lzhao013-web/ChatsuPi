@@ -1,4 +1,4 @@
-import type { Api, AssistantMessage, Message, Model } from '@earendil-works/pi-ai'
+import type { Api, AssistantMessage, ImageContent, Message, Model } from '@earendil-works/pi-ai'
 import type { InputMessage } from '../contracts/chat'
 
 export function assistantDisplay(message: AssistantMessage): { text: string; thinking: string } {
@@ -8,9 +8,20 @@ export function assistantDisplay(message: AssistantMessage): { text: string; thi
   }
 }
 
-export function toPiMessages(messages: InputMessage[], model: Model<Api>): Message[] {
+export const imageInputIssue = '当前模型未声明支持图片输入。请选择支持图片的模型，或移除草稿图片、排除历史附图消息。'
+export const attachmentLabel = (index: number, resourceId: string) => `图 ${index + 1} · resourceId: ${resourceId}`
+
+export function toPiMessages(messages: InputMessage[], model: Model<Api>, readImage?: (id: string) => ImageContent): Message[] {
   return messages.map((message): Message => {
     if (message.native) return structuredClone(message.native)
+    if (message.images?.length) {
+      if (!model.input.includes('image')) throw new Error(imageInputIssue)
+      if (!readImage) throw new Error('无法读取消息附图。')
+      return { role: 'user', timestamp: Date.now(), content: [
+        ...(message.content.trim() ? [{ type: 'text' as const, text: message.content }] : []),
+        ...message.images.flatMap(({ assetId, resourceId }, i) => [{ type: 'text' as const, text: attachmentLabel(i, resourceId) }, readImage(assetId)]),
+      ] }
+    }
     return message.role === 'assistant' ? {
     role: 'assistant', content: [{ type: 'text', text: message.content }],
     api: model.api, provider: model.provider, model: model.id, timestamp: Date.now(), stopReason: 'stop',

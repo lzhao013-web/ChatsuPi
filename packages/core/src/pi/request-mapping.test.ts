@@ -50,8 +50,9 @@ it.each(['anthropic', 'openai-compatible', 'google-gemini', 'chatgpt-subscriptio
     ? resolveChatModel({ provider: { kind: 'google-gemini', modelId: 'gemini-2.5-flash' }, maxTokens: 64, temperature: null }) : undefined
   const responses = provider === 'chatgpt-subscription'
     ? resolveChatModel({ provider: { kind: provider, modelId: 'gpt-5.5' }, maxTokens: null, temperature: null }) : undefined
-  const model = responses?.model ?? gemini?.model ?? (isAnthropic ? anthropicProvider().getModels()[0] : testModel)
+  const model = { ...(responses?.model ?? gemini?.model ?? (isAnthropic ? anthropicProvider().getModels()[0] : testModel)), input: ['text', 'image'] as ('text' | 'image')[] }
   const compiled = fixture()
+  compiled.messages[1] = { role: 'user', content: 'USER', images: [{ resourceId: 'photo-1', assetId: 'local-1' }] }
   const map = requestMapper(compiled, identity, [], true)
   let sources: RequestSource[] = []
   const bodies: Record<string, unknown>[] = []
@@ -59,10 +60,12 @@ it.each(['anthropic', 'openai-compatible', 'google-gemini', 'chatgpt-subscriptio
     bodies.push(JSON.parse(init!.body as string))
     return new Response(JSON.stringify({ type: 'error', error: { type: 'overloaded_error', message: 'test' } }), { status: 503, headers: { 'content-type': 'application/json' } })
   }))
-  await executeOnce({ model, messages: toPiMessages(compiled.messages, model), signal: new AbortController().signal, budget: { calls: 5 },
+  await executeOnce({ model, messages: toPiMessages(compiled.messages, model, () => ({ type: 'image', mimeType: 'image/png', data: 'AQID' })), signal: new AbortController().signal, budget: { calls: 5 },
     options: { apiKey: 'test-not-real', maxTokens: 64, onPayload: (payload, model) => { sources = map(payload, model, []) } },
     streamFn: responses?.streamFn ?? gemini?.streamFn ?? ((m, ctx, opts) => isAnthropic ? anthropicStream(m as Model<'anthropic-messages'>, ctx, opts) : compatibleStream(m as Model<'openai-completions'>, ctx, opts)) })
   expect(bodies).toHaveLength(1)
+  const photo = sources.find(source => source.id === '问题')!.locations[1].path.reduce<unknown>((v, k) => (v as Record<string | number, unknown>)[k], bodies[0])
+  expect(JSON.stringify(photo)).toContain('AQID'); expect(JSON.stringify(bodies[0])).not.toContain('local-1')
   const systemPath = gemini ? ['systemInstruction', 'parts', 0, 'text'] : isAnthropic ? ['system', 0, 'text'] : [responses ? 'input' : 'messages', 0, 'content']
   expect(sources.filter((source) => source.kind === 'system').map((source) => source.locations)).toEqual([
     [{ path: systemPath, range: { start: 0, end: 4 } }], [{ path: systemPath, range: { start: 6, end: 10 } }],

@@ -66,6 +66,7 @@ export async function resolveContext(entity: Entity, session: Session, registry:
   const providers = new Map<string, { instance: ModuleInstance; variables: VariableContribution[] }>()
   const items: ContextItem[] = projected.entries.map((entry) => {
     let text = '', defaultText: string | null = null, label = '', defaultMode: ContextItem['defaultMode'] = null
+    let images: ContextItem['images']
     let memoryScope: ContextItem['memoryScope']
     let instanceDisabled = false, sourceDisabled = false, issue: string | null = null, template = false, defaultTemplate: boolean | null = null
     if (entry.source.kind === 'module') {
@@ -93,14 +94,15 @@ export async function resolveContext(entity: Entity, session: Session, registry:
     } else {
       const source = entry.source
       const message = session.messages.find((item) => item.id === source.messageId)
-      if (message) { text = message.text; defaultText = text; label = message.author === 'model' ? '模型回复' : message.author === 'initial' ? '配置的开场白' : '会话消息' }
+      if (message) { images = message.images; text = message.text; defaultText = text; label = message.author === 'model' ? '模型回复' : message.author === 'initial' ? '配置的开场白' : '会话消息' }
       else { label = '无法解析的会话消息'; issue = '上下文引用的消息不存在' }
     }
+    if (images?.length && (entry.mode.kind !== 'message' || entry.mode.role !== 'user')) issue = '附图需要使用普通用户消息角色。请调整位置或排除这条消息。'
     return {
-      ...(memoryScope ? { memoryScope } : {}), entryId: entry.id, source: entry.source, label, text, defaultText, defaultMode, mode: entry.mode, issue, position: null,
+      ...(images && { images }), ...(memoryScope ? { memoryScope } : {}), entryId: entry.id, source: entry.source, label, text, defaultText, defaultMode, mode: entry.mode, issue, position: null,
       template, defaultTemplate, templateText: text, expandedText: null,
       excluded: target.kind === 'replace' && entry.source.kind === 'message' && entry.source.messageId === target.messageId
-        ? 'replacement-target' : instanceDisabled ? 'instance-disabled' : !entry.enabled ? 'entry-disabled' : sourceDisabled ? 'source-disabled' : !text ? 'empty' : null,
+        ? 'replacement-target' : instanceDisabled ? 'instance-disabled' : !entry.enabled ? 'entry-disabled' : sourceDisabled ? 'source-disabled' : !text && !images?.length ? 'empty' : null,
     }
   })
   const modelMessages = new Map(session.messages.flatMap((message, index) => message.author === 'model'
@@ -114,7 +116,7 @@ export async function resolveContext(entity: Entity, session: Session, registry:
   for (const item of items) {
     const result = transformed.get(item.entryId)
     if (result?.error) item.issue = result.error
-    else if (result) { item.text = result.text; if (!item.text) item.excluded = 'empty' }
+    else if (result) { item.text = result.text; if (!item.text && !item.images?.length) item.excluded = 'empty' }
   }
   const authors = new Map(session.messages.map(m => [m.id,m.speaker]))
   const ordinaryById = new Map(items.flatMap((item) => item.source.kind === 'message' && item.mode.kind === 'message' ? [[item.source.messageId, item] as const] : []))
@@ -190,7 +192,7 @@ export async function resolveContext(entity: Entity, session: Session, registry:
     try {
       item.expandedText = item.template ? renderTemplate(item.templateText, variables.bindings, macros, session.context.customMacros ?? {}) : item.text
       item.text = item.expandedText
-      if (!item.text) item.excluded = 'empty'
+      if (!item.text && !item.images?.length) item.excluded = 'empty'
     } catch (error) { item.issue = error instanceof Error ? error.message : '模板展开失败' }
   }
   return { items, order, ...variables, macroVariables: macros.snapshot(), ...(projected.errors.length ? { resourceErrors: projected.errors } : {}), ...(projected.selections.length ? { selectedResources: projected.selections } : {}) }
@@ -249,7 +251,7 @@ export function assembleContext(entity: Entity, session: Session, registry: Modu
     if (item.excluded !== null || item.mode.kind === 'system') continue
     const content = item.mode.kind === 'history' && !item.reference ? `[历史内注入：${item.label}]\n${item.text}\n[/历史内注入]` : item.text
     result.mapping.push({ entryId: item.entryId, messageIndex: result.messages.length, start: 0, end: content.length })
-    result.messages.push({ role: item.mode.role, content })
+    result.messages.push({ role: item.mode.role, content, ...(item.images && { images: item.images }) })
   }
   addGroups(null)
   if (allowTools) {

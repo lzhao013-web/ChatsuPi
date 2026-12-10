@@ -26,7 +26,8 @@ test('手动与角色绘图共用预设，授权编辑、回复版本和指定�
       const submit = (id: string, name: string, args: object) => calls.push({ id, function: { name, arguments: JSON.stringify(args) } })
       let text = '雨夜的车站'
       if (wantsTool || placementPhase === 'draw') {
-        submit('illustrate', 'generate_image', { scene: '场景初稿', extras: [0], references: [refId] })
+        const label = wantsTool ? (JSON.parse(raw).messages.at(-1).content as { text?: string }[]).find(part => part.text?.startsWith('图 1 · resourceId: '))?.text : undefined
+        submit('illustrate', 'generate_image', { scene: '场景初稿', extras: [0], references: [wantsTool ? label?.split(': ')[1] : refId] })
         wantsTool = false
         if (placementPhase === 'draw') placementPhase = 'place'
       } else if (placementPhase === 'place') {
@@ -55,7 +56,7 @@ test('手动与角色绘图共用预设，授权编辑、回复版本和指定�
   const app = await electron.launch({ args: [resolve('apps/desktop')], env: Object.fromEntries(Object.entries(env).filter((e): e is [string,string] => e[1] !== undefined)) })
   try {
     const page = await app.firstWindow(), load = (id: string | null = null) => page.evaluate(id => window.chatsupiChat.load(id), id), command = (c: ChatCommand) => page.evaluate(c => window.chatsupiChat.command(c),c)
-    const chatModelId = await configureModel(page, { provider: { kind: 'openai-compatible', baseUrl: `http://127.0.0.1:${address.port}/v1`, modelId: 'test-model', authMode: 'none' }, maxTokens: 256, temperature: null })
+    const chatModelId = await configureModel(page, { provider: { kind: 'openai-compatible', baseUrl: `http://127.0.0.1:${address.port}/v1`, modelId: 'test-model', authMode: 'none' }, maxTokens: 256, temperature: null, capabilities: { imageInput: true } })
     const { global, modules } = await load(), preset = { id: randomUUID(), service: 'comfy' as const, name: '测试画室', port: address.port, outputNode: '9', workflow: JSON.stringify({ '6': { class_type: 'CLIPTextEncode', inputs: { text: '%prompt%', image: '%image1?%', image2: '%image2?%' } }, '9': { class_type: 'SaveImage', inputs: {} } }) }
     const go = { id: randomUUID(), name: '拟写连接', kind: 'opencode-go' as const }
     const draftModel = { ...global.models.find(m => m.id === chatModelId)!, connectionId: go.id, id: randomUUID(), modelId: 'step-5-preview', name: '插画拟写模型' }
@@ -158,16 +159,27 @@ test('手动与角色绘图共用预设，授权编辑、回复版本和指定�
     await expect(card.locator('.picture-details-meta')).toHaveCSS('font-size', '12px')
     await expect(card.locator('.picture-details-prompt')).toHaveCSS('font-size', '13px')
     await expect(card.locator('.picture-details-prompt')).toContainText('常驻水彩')
-    await expect(card.getByRole('button', { name: '让向导使用这张图', exact: true })).toHaveClass(/\bchat-inline-button\b/)
-    await pictureToggle.click()
+    const composer = page.getByRole('textbox', { name: '输入消息', exact: true })
+    await composer.fill('保留我的草稿')
+    await card.getByRole('button', { name: '附到对话…' }).click()
+    await page.getByRole('dialog', { name: '附到对话' }).getByRole('button', { name: '加入草稿' }).click()
+    await expect(page.getByAltText('待发送图片 1')).toHaveAttribute('src', await card.locator('figure img').getAttribute('src') as string)
+    await expect(composer).toHaveValue('保留我的草稿')
+    await card.getByRole('button', { name: '附到对话…' }).click()
+    const destination = page.getByRole('dialog', { name: '附到对话' })
+    await destination.getByLabel('目标对话').selectOption({ label: 'ChatsuPi 向导' }); await destination.getByRole('button', { name: '加入草稿' }).click()
+    await expect(page.getByAltText('待发送图片 1')).toBeVisible(); await expect(composer).toHaveValue('')
+    await page.getByRole('button', { name: '移除图片 1' }).click()
+    await openSession(page, '绘图测试会话'); await expect(composer).toHaveValue('保留我的草稿')
+    await expect(page.getByAltText('待发送图片 1')).toBeVisible()
     expect(prompts[0]).toBe('常驻水彩\n\n雨夜的车站\n逆光')
     expect(chats).toHaveLength(3); expect(uploads).toBe(0)
     const afterDrawing = await load(id); expect(afterDrawing.session!.settings.modelProfileId).toBe(chatModelId); expect(afterDrawing.global.imagePresets![0].draftModelProfileId).toBe(draftModel.id)
     const withRefs = JSON.parse(preset.workflow); withRefs['10'] = { class_type: 'LoadImage', inputs: { image: '%ref1%' } }
     await command({ type: 'global.save', config: { ...(await load()).global, imagePresets: [{ ...preset, workflow: JSON.stringify(withRefs) }] } })
-    wantsTool = true; await command({ type: 'send', sessionId: id, version: await version(), text: '继续' }); await expect.poll(async () => (await load(id)).toolCalls[0]?.proposedText?.['提示词']).toContain('场景初稿')
+    wantsTool = true; await composer.fill('按这张图重新画'); await page.getByRole('button', { name: '发送', exact: true }).click(); await expect.poll(async () => (await load(id)).toolCalls[0]?.proposedText?.['提示词']).toContain('场景初稿')
     const call = (await load(id)).toolCalls[0]; const approval = page.getByTestId('tool-call').filter({ hasText: '需要你授权执行' }); await approval.getByText('查看或修改本次提示词').click(); await approval.getByLabel('提示词', { exact:true }).fill('仅本次修改'); await approval.getByRole('button', { name:'允许这次调用' }).click(); await expect.poll(async () => (await load(id)).executions.at(-1)!.status).toBe('succeeded'); expect(prompts[1]).toBe('仅本次修改')
-    const done = await load(id); expect(uploads).toBe(1); expect(done.toolCalls[0].args).toMatchObject({ scene: '场景初稿', references: [refId] }); const messageId = done.session!.messages.at(-1)!.id; expect(done.illustrations?.at(-1)).toMatchObject({ source: 'tool', runId: call.runId, messageId }); const reply = page.locator(`[data-message-id="${messageId}"]`); await expect(reply.locator('figure > img')).toBeVisible()
+    const done = await load(id); expect(uploads).toBe(1); const attached = done.session!.messages.find(m => m.text === '按这张图重新画')!.images![0]; expect(done.toolCalls[0].args).toMatchObject({ scene: '场景初稿', references: [attached.resourceId] }); expect(done.illustrations?.at(-1)?.references).toEqual([attached.assetId]); const messageId = done.session!.messages.at(-1)!.id; expect(done.illustrations?.at(-1)).toMatchObject({ source: 'tool', runId: call.runId, messageId }); const reply = page.locator(`[data-message-id="${messageId}"]`); await expect(reply.locator('figure > img')).toBeVisible()
     await command({ type: 'regenerate', sessionId: id, version: await version(), messageId, allowTools: false }); await expect.poll(async () => (await load(id)).session!.messages.at(-1)!.runId).not.toBe(call.runId); await expect(reply.locator('figure')).toHaveCount(0)
     const fork = async () => {
       const result = await command({ type: 'session.fork', sessionId: id, version: await version(), messageId })

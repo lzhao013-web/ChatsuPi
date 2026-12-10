@@ -147,7 +147,10 @@ export function projectFields(context: CompiledContext, p: PlannedStep, material
       const targets = f.to === 'user' ? [material.user!] : material.history
       const sources = targets.map(id => context.items.find(i => i.entryId === id)!)
       a.changes.push({ label: `${destinations[f.to]} · ${sources.length} 条`, before: sources.map(i => i.text).join('\n\n'), after: value })
-      for (const i of sources.slice(0, -1)) i.excluded = 'processed'
+      for (const i of sources.slice(0, -1)) {
+        if (i.images?.length) i.text = ''
+        else i.excluded = 'processed'
+      }
       Object.assign(sources.at(-1)!, { text: value, processedBy: p.name, label })
     } else if (value) {
       const entryId = `${p.id}:${f.key}`
