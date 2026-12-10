@@ -1,0 +1,10 @@
+{
+  "fields": [
+    { "id": "practice", "label": "面板练习", "kind": "choice", "choices": ["未完成", "已完成"], "initial": "未完成", "model": false }
+  ],
+  "actions": [
+    { "id": "finish", "label": "标为已完成", "requirements": [{ "when": { "field": "practice", "op": "eq", "value": "未完成" }, "reason": "已经完成" }], "effect": { "kind": "status.change", "changes": [{ "field": "practice", "value": "已完成" }] } },
+    { "id": "reset", "label": "恢复未完成", "requirements": [{ "when": { "field": "practice", "op": "eq", "value": "已完成" }, "reason": "已经是未完成" }], "effect": { "kind": "status.change", "changes": [{ "field": "practice", "value": "未完成" }] } }
+  ],
+  "html": "<panel-field ref=\"practice\" view=\"badge\"></panel-field><panel-actions source=\"fixed\"></panel-actions>"
+}

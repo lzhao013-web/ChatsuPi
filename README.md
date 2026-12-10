@@ -36,6 +36,8 @@ bun run dev
 2. 点击 **新建实体**，从空白、实体文件或预设创建，在实体设置里挂载需要的模块。
 3. 进入会话选好模型即可开始聊天。输入框留空时点击 **生成回复**，会直接根据当前上下文让模型继续往下说。
 
+第一次用 ChatsuPi？点 **新建实体 → 从文件导入**，选择 [ChatsuPi 操作向导](examples/entities/ChatsuPi操作向导.chatsupi.entity.json)，再点 **创建实体与会话**。在底部输入框打「你好」，点「发送」。向导从这条消息开始，带你切换回复版本、另开会话，再练习上下文、记忆和工具授权。[进阶练习用的文件](examples/entities/操作向导练习/)等向导提到时再用。
+
 配置与数据默认保存在系统标准目录（遵循 XDG 规范），API Key 和 ChatGPT 登录凭据通过 Electron `safeStorage` 加密存储，其余配置和聊天记录以 JSON / SQLite 保存在本地。备份与迁移说明见 [配置与存储分层](doc/configuration-design.md#3-持久化与迁移)。
 
 ## 常用命令
