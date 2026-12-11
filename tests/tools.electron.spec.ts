@@ -2442,12 +2442,16 @@ test('聊天拒绝工具调用后，提前断言仅留生成记录，拒绝结�
   await page.getByLabel('输入消息').fill('读取 note.txt'); await page.getByRole('button', { name: '发送', exact: true }).click()
   const call = await waiting(id)
   expect(call.result).toBe('')
+  const reason = '请只用对话里已有的资料。'
+  await page.getByRole('textbox', { name: '拒绝理由（选填）' }).fill(`  ${reason}  `)
   await expect(page.getByRole('button', { name: '允许这次调用', exact: true })).toBeVisible()
   await page.getByRole('button', { name: '拒绝调用', exact: true }).click()
   const result = await finish(id, call.runId)
   expect(result.toolCalls[0].status).toBe('denied')
   expect(result.toolCalls[0].result).not.toContain('合成工具资料')
-  expect(JSON.stringify(requests[1])).toContain('用户未批准执行')
+  const denial = `用户未批准执行\n用户拒绝理由：${reason}`
+  expect(JSON.parse(result.toolCalls[0].result).content).toContainEqual({ type: 'text', text: denial })
+  expect(requests[1].messages).toContainEqual(expect.objectContaining({ role: 'tool', content: denial }))
   expect(result.toolGroups[0].enabled).toBe(false)
   const reply = result.session!.messages.at(-1)!
   expect(reply.text).toBe(answerText)
@@ -2460,6 +2464,7 @@ test('聊天拒绝工具调用后，提前断言仅留生成记录，拒绝结�
   if (sent.kind !== 'run') throw new Error('没有运行')
   const next = await finish(id, sent.id)
   expect(next.runs[0].requests[0].payloadJson).not.toContain(call.callId)
+  expect(next.runs[0].requests[0].payloadJson).not.toContain(reason)
 })
 test('取消授权等待释放运行锁，撤销授权不影响其他会话', async () => {
   const { id, entity } = await setup()

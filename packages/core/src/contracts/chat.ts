@@ -295,7 +295,7 @@ export const chatCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('status.skip'), ...sessionTarget, runId: id }).strict(),
   ...runCommands,
   z.object({ type: z.literal('stop'), sessionId: id, runId: id }).strict(),
-  z.object({ type: z.literal('tool.approve'), sessionId: id, runId: id, callId: z.string().min(1).max(256), allow: z.boolean(), imageChoice: id.optional(), targetChoice: z.string().min(1).max(256).optional(), textEdits: z.record(z.string().max(120), z.string().max(100_000)).optional(), remember: z.union([z.boolean(), z.enum(['session', 'run', 'entity'])]) }).strict(),
+  z.object({ type: z.literal('tool.approve'), sessionId: id, runId: id, callId: z.string().min(1).max(256), allow: z.boolean(), denialReason: z.string().trim().optional(), imageChoice: id.optional(), targetChoice: z.string().min(1).max(256).optional(), textEdits: z.record(z.string().max(120), z.string().max(100_000)).optional(), remember: z.union([z.boolean(), z.enum(['session', 'run', 'entity'])]) }).strict().refine(command => !command.allow || command.denialReason === undefined, '只有拒绝调用时才能附上理由'),
   z.object({ type: z.literal('tool.state'), ...memberTarget, key: z.string().length(64), enabled: z.boolean() }).strict(),
   z.object({ type: z.literal('tool.revoke'), sessionId: id, grant: z.object({ key: z.string().length(64), scope: z.string().min(1).max(4096), entityWide: z.literal(true).optional() }).strict().optional() }).strict(),
   z.object({ type: z.literal('tool.group'), ...memberTarget, groupId: id, enabled: z.boolean(), beforeMessageId: id.nullable() }).strict(),
@@ -306,6 +306,7 @@ export const chatHistorySchema = z.object({ sessionId: id, before: id.nullable()
 export type ChatHistoryQuery = z.infer<typeof chatHistorySchema>
 export interface RunPage { runs: RunRecord[]; next: string | null }
 export type ChatCommand = z.infer<typeof chatCommandSchema>
+export type ToolApprovalCommand = Extract<ChatCommand, { type: 'tool.approve' }>
 export type ChatResult = { kind: 'settings'; version: number } | { kind: 'entity' | 'session' | 'run' | 'preset'; id: string }
   | { kind: 'status-action'; replyIssue: string } | { kind: 'draft'; text: string } | { kind: 'done' }
 export type ChatEvent = ({ type: 'progress'; sessionId: string; runId: string } & RunProgress)

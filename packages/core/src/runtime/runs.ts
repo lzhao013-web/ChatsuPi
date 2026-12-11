@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
-import type { ActiveRun, ChatEvent, Entity, RunIntent, Session } from '../contracts/chat'
+import type { ActiveRun, ChatEvent, Entity, RunIntent, Session, ToolApprovalCommand } from '../contracts/chat'
 import type { ModelSettings } from '../contracts/model'
-import type { OutputCarrierResponse, ToolApprovalMemory } from '../contracts/tools'
+import type { OutputCarrierResponse } from '../contracts/tools'
 import { appendMessage, prepareRunInput } from './run-input'
 import { inputSourceIdentity } from '../context/input-preview'
 import { describeWorldBookActivity } from '../context/world-book-activity'
@@ -462,10 +462,10 @@ export class RunService {
     // 单独重试或停止结算也不能让已失效的结算覆盖其他回复版本。
     if (this.store.session(sessionId).messages.some((message) => message.runId === runId)) this.status.save(runId, finished)
   }
-  approve(sessionId: string, runId: string, callId: string, allow: boolean, remember: ToolApprovalMemory, textEdits?: Record<string,string>, targetChoice?: string, imageChoice?: string): void {
-    const run = this.active.get(sessionId)
-    if (!run || run.state.runId !== runId || run.controller.signal.aborted) throw new Error('此运行不再接受授权')
-    run.tools.approve(callId, allow, remember, textEdits, targetChoice, imageChoice)
+  approve(command: ToolApprovalCommand): void {
+    const run = this.active.get(command.sessionId)
+    if (!run || run.state.runId !== command.runId || run.controller.signal.aborted) throw new Error('此运行不再接受授权')
+    run.tools.approve(command)
   }
   revoke(sessionId: string): void { this.active.get(sessionId)?.controller.abort() }
   stop(sessionId: string, runId: string): void {
