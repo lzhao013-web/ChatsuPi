@@ -74,7 +74,7 @@ const actionSchema = z.union([
 ])
 const contextRuleSchema = z.strictObject({ when: conditionSchema, text: words })
 const behaviorShape = {
-  actions: z.array(actionSchema).max(8).optional(), contextRules: z.array(contextRuleSchema).max(8).optional(),
+  actions: z.array(actionSchema).optional(), contextRules: z.array(contextRuleSchema).max(8).optional(),
   modelActions: z.array(effectKind).max(4).optional().describe('新设计只用 chat.send（开始下一轮）或 status.change（切换设置）。旧配置中的其他值不产生选项。'),
   // 旧版的自动提取配置仅沿用为声明「发送文字」按钮的许可。
   replyChoices: z.boolean().optional(),

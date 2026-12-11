@@ -674,6 +674,43 @@ test('导入和另存样式可在实体选择，会话沿用且同组不改状�
   await expect(command({ type: 'global.save', config: { ...global, statusPanels: [] } })).rejects.toThrow('正在引用的状态面板')
 })
 
+test('超过八个固定按钮可以导入、继续设计、手动编辑并保存到会话使用', async () => {
+  const action = (n: number) => ({ id: `route_${n}`, label: `航线 ${n}`, effect: { kind: 'chat.draft' as const, text: `查看航线 ${n}。` } })
+  const imported = Array.from({ length: 9 }, (_, i) => action(i + 1))
+  const settings = await openLibrary()
+  await settings.getByLabel('选择状态面板 JSON 文件').setInputFiles({ name: '航线图.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ ...sample, actions: imported })) })
+  const editor = page.getByRole('dialog', { name: '新建状态面板', exact: true })
+  const buttons = editor.frameLocator('iframe').getByRole('group', { name: '面板动作' }).getByRole('button')
+  await expect(buttons).toHaveCount(9)
+
+  const generated = [...imported, action(10)]
+  drafts.push({ actions: generated })
+  await editor.getByLabel('继续修改时允许调整动作和对话联动').check()
+  await editor.getByText('生成选项', { exact: true }).click()
+  await editor.getByLabel('使用 JSON Schema 约束输出（需接口支持）').check()
+  await editor.getByLabel('用 AI 设计面板').fill('保留原来的九条航线，加上第十条。')
+  await editor.getByRole('button', { name: '基于当前面板修改' }).click()
+  await expect(buttons).toHaveCount(10)
+  const format = requests[0].response_format
+  expect(format).toMatchObject({ type: 'json_schema', json_schema: { schema: { properties: { actions: { type: 'array' } } } } })
+  expect(format).not.toHaveProperty('json_schema.schema.properties.actions.maxItems')
+  expect(JSON.parse(requests[0].messages.at(-1)!.content).current.actions).toEqual(imported)
+  expect(requests[0].messages[0].content).not.toContain('actions 最多 8 项')
+
+  const edited = [...imported, { ...action(10), label: '夜航' }]
+  await editor.getByText('手动编辑设计配置').click()
+  await editor.getByLabel('设计 JSON').fill(JSON.stringify({ ...sample, actions: edited }))
+  await editor.getByRole('button', { name: '应用到草稿', exact: true }).click()
+  await editor.getByRole('button', { name: '应用到库草稿', exact: true }).click()
+  await settings.getByRole('button', { name: '保存全局设置' }).click()
+  await expect(settings).not.toBeVisible()
+  await chooseStyle('航线图')
+  await app.close(); await launch(); await openSession(page, '面板会话')
+  expect((await load()).statusPanel?.design.actions).toEqual(edited)
+  await page.getByRole('region', { name: '初始状态面板' }).frameLocator('iframe').getByRole('button', { name: '夜航' }).click()
+  await expect(page.getByRole('textbox', { name: '输入消息' })).toHaveValue('查看航线 10。')
+})
+
 test('交互面板：试用不会写入会话，正式动作保存属性并参与下一次生成', async () => {
   const settings = await openLibrary()
   await settings.getByRole('button', { name: '新建状态面板' }).click()

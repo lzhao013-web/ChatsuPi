@@ -123,7 +123,7 @@ HTML 和 CSS 各最多 32768 个字符。面板在隔离文档内渲染。模板
 
 ### 交互配置
 
-- `actions` 定义固定按钮，每项包含 `id`、`label` 和 `effect`。`effect.kind` 可为 `chat.send`、`chat.draft`、`chat.generate` 或 `status.change`。前两种使用 `text`，`status.change` 使用 `changes`。`requirements` 中每项包含一个 `when` 条件和不可用时显示的 `reason`。`changes` 绑定字段 ID，使用 `value` 设置值，`delta` 增减数值，或 `append` / `remove` 增删指定列表项。超出范围会拒绝整个动作。恢复类数值可以显式设置 `clamp: true`，把结果限制在字段范围内，包括 `maxFrom` 绑定的实际最大值。
+- `actions` 定义固定按钮，数量不限，每项包含唯一的 `id`、按钮文字 `label` 和点击行为 `effect`。`effect.kind` 可为 `chat.send`、`chat.draft`、`chat.generate` 或 `status.change`。前两种使用 `text`，`status.change` 使用 `changes`。`requirements` 中每项包含一个 `when` 条件和不可用时显示的 `reason`。`changes` 绑定字段 ID，使用 `value` 设置值，`delta` 增减数值，或 `append` / `remove` 增删指定列表项。超出范围会拒绝整个动作。恢复类数值可以显式设置 `clamp: true`，把结果限制在字段范围内，包括 `maxFrom` 绑定的实际最大值。
 - `modelActions` 开放定稿后的选项类型。`chat.send` 发送下一轮的行动意图，`status.change` 仅切换明确授权的设置。不配置时不拟定选项。旧版 `replyChoices: true` 仍表示允许发送文字选项。旧配置里的 `chat.draft` 和 `chat.generate` 不再用于模型选项，固定按钮仍可使用。`contextRules` 定义根据当前属性触发的对话约定，每项包含 `when` 和 `text`。条件可与固定值或 `{ "field": "另一个字段ID" }` 比较，列表支持 `contains` 和 `notContains`。CSS 不会改变动作规则。
 - 也可以对 ChatsuPi 向导说「给这段单聊装一块交接面板，保留已有检查项，加一个‘确认复核’按钮」。同一份提案会列出目标与共享范围，显示可以试点的面板。确认后一起保存定义、实体配置和明确指定的会话参与状态。试用数值不会写回真实会话。
 
