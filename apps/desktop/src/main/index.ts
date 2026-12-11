@@ -36,7 +36,7 @@ import { chatCommandSchema, chatHistorySchema, chatInputPreviewSchema, chatLoadS
 import { chatChannels, mediaModelChannels, codeMenuChannel, imageChannels, drawingChannels, speechChannels } from '@chatsupi/core/channels'
 import { guideSettings } from './guide-settings'
 import { validateMediaReferences } from './media-references'
-import type { GlobalAppearance } from '@chatsupi/core/appearance'
+import { imageAssetIdSchema, type GlobalAppearance } from '@chatsupi/core/appearance'
 import { paletteWindowBackground } from '../shared/appearance-palette'
 import { guideModules, upgradeGuideDefaults } from '../presets/guide'
 import { migrateContextText, publicDownload, registerBuiltinModules, importSillyTavernWorldBook, importSillyTavernPreset } from '@chatsupi/modules'
@@ -351,6 +351,20 @@ async function bootstrap(): Promise<void> {
     return drawing.manual(target, chat, (preset, owner, signal) => drawing.draw(preset, d, target.sessionId, owner, signal))
   })
   ipcMain.handle(imageChannels.import, (event, bytes: unknown) => { assertSender(event); return images.import(bytes) })
+  ipcMain.handle(imageChannels.saveAs, async (event, input: unknown) => {
+    assertSender(event)
+    const parsed = imageAssetIdSchema.safeParse(input)
+    if (!parsed.success) throw new Error('图片素材 ID 无效。')
+    const id = parsed.data
+    images.assertExists(id)
+    const { canceled, filePath } = await dialog.showSaveDialog(window, {
+      title: '图片另存为', defaultPath: join(app.getPath('downloads'), `图片-${id.slice(0, 8)}.png`),
+      filters: [{ name: 'PNG 图片', extensions: ['png'] }],
+    })
+    if (canceled) return false
+    await images.copyTo(id, filePath)
+    return true
+  })
   ipcMain.handle(chatChannels.processRegex, (event, input: unknown) => {
     assertSender(event); return processRegex(input, store.configs.global().operationTimeouts?.regex)
   })

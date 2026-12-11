@@ -859,7 +859,7 @@ export function Workspace() {
               const content = isInlineEditing
                 ? <InlineMessageEditor key={message.id} session={session} message={message} entry={entry} save={perform} close={() => closeInlineEdit(message.id)} />
                 : <>
-                  {message.images?.length && <div className="message-image-strip">{message.images.map(({ assetId, resourceId }, i) => <AssetImage key={resourceId} id={assetId} alt={`消息附图 ${i + 1}`} className="message-image" />)}</div>}
+                  {message.images?.length && <div className="message-image-strip">{message.images.map(({ assetId, resourceId }, i) => <AssetImage zoomable key={resourceId} id={assetId} alt={`消息附图 ${i + 1}`} className="message-image" />)}</div>}
                   {showMeta && <div className="message-meta">{message.author === 'manual' && <strong>手动消息</strong>}{roleLabel && <span>{roleLabel}</span>}{message.edited && <span>已编辑</span>}{!entry.enabled && <span>已排除</span>}{message.status !== 'complete' && <span>未完成 · {message.status === 'cancelled' ? '取消' : '失败'}</span>}</div>}
                   <ReplyActivity {...{ message, state, send, busy, renderText, displayMode }} attempts={shownAttempts} live={generating ? live : undefined}>
                     {generating ? <>{((extending && message.author !== 'model') || shownAttempts.some(r => r.processing?.hold)) && message.text && (message.author === 'model' ? renderText(message.text) : <MarkdownContent text={message.text} className="message-text chat-prose" />)}{liveContent(id, renderText)}</>

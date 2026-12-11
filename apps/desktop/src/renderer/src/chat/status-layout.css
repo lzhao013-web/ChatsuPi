@@ -16,6 +16,9 @@
 :where(.status-layout-resources figure) { display: grid; gap: .5rem; min-width: 0; margin: 0; }
 :where(.status-layout-resources figcaption) { color: var(--status-muted); font-size: .9em; }
 :where(.status-panel-content audio) { max-width: 100%; }
+:where(.image-viewer-trigger) { display: block; width: fit-content; max-width: 100%; padding: 0; border: 0; border-radius: 8px; background: none; cursor: zoom-in; }
+:where(.image-viewer-trigger:focus-visible) { outline: 2px solid var(--primary); outline-offset: 2px; }
+:where(.image-viewer-trigger > img) { display: block; }
 :where(.status-content-image) { max-inline-size: 100%; max-block-size: 18rem; object-fit: contain; }
 :where(.status-content-text) { white-space: pre-wrap; }
 :where(.status-layout-value) { display: grid; gap: 3px; white-space: pre-wrap; }

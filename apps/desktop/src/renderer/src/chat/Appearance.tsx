@@ -18,6 +18,7 @@ import type { Entity } from '@chatsupi/core/chat-contracts'
 import { Button } from '../components/ui/button'
 import { useMediaQuery } from '../lib/use-media-query'
 import { ImageCropDialog } from './ImageCropDialog'
+import { ImageViewerTrigger } from './ImageViewer'
 import { MarkdownContent } from './MarkdownContent'
 import { paletteImageWash } from '../../../shared/appearance-palette'
 import { backgroundEffectStyle, classifyBackgroundLuminance, resolveBackgroundEffects, resolveEffectiveTheme, resolveWorkspaceBackgroundTone, typographyStyleVariables, type BackgroundEffects, type BackgroundTone } from './appearance-styles'
@@ -61,11 +62,12 @@ export function useBackgroundTone(backgroundId: string | null): BackgroundTone |
   return resolved?.id === backgroundId ? resolved.tone : null
 }
 
-export function AssetImage({ id, alt, className = '', fallback = '图片不可用' }: { id: string; alt: string; className?: string; fallback?: string }) {
+export function AssetImage({ id, alt, className = '', fallback = '图片不可用', zoomable = false }: { id: string; alt: string; className?: string; fallback?: string; zoomable?: boolean }) {
   const [failed, setFailed] = useState<string | null>(null)
-  return failed === id
-    ? <span className={`image-unavailable ${className}`} role="img" aria-label={`${alt}读取失败`} title="图片素材不可用，请重新选择或移除引用。">{fallback}</span>
-    : <img className={className} src={imageUrl(id)} alt={alt} loading="lazy" decoding="async" onError={() => setFailed(id)} />
+  if (failed === id) return <span className={`image-unavailable ${className}`} role="img" aria-label={`${alt}读取失败`} title="图片素材不可用，请重新选择或移除引用。">{fallback}</span>
+  const src = imageUrl(id)
+  const image = <img className={className} src={src} alt={alt} loading="lazy" decoding="async" onError={() => setFailed(id)} />
+  return zoomable ? <ImageViewerTrigger key={id} assetId={id} src={src} label={alt}>{image}</ImageViewerTrigger> : image
 }
 
 function avatarTone(name: string): number {

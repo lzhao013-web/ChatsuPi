@@ -73,7 +73,10 @@ const mediaModels: import('@chatsupi/core/media-models').MediaModelsApi = {
   cancel: id => invoke(mediaModelChannels.cancel, id),
 }
 contextBridge.exposeInMainWorld('chatsupiMediaModels', mediaModels)
-const images: ImageAssetApi = { importImage: (bytes) => invoke(imageChannels.import, bytes) }
+const images: ImageAssetApi = {
+  importImage: (bytes) => invoke(imageChannels.import, bytes),
+  saveImageAs: (id) => invoke(imageChannels.saveAs, id),
+}
 contextBridge.exposeInMainWorld('chatsupiImages', images)
 
 const speech: SpeechApi = {

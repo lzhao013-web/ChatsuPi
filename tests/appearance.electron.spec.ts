@@ -490,6 +490,15 @@ test('旧预设不再编辑、显示或复制外观，保留已有实体头像�
   expect((await load()).entities.find((item) => item.id === entity.id)!.appearance).toEqual({ ...appearance, avatar: null })
 })
 
+test('图片另存为拒绝路径、缺失素材和写入失败', async () => {
+  const destination = join(sources, '不存在的目录', '图片.png')
+  await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath }) }, destination)
+  const save = (id: string) => page.evaluate(id => window.chatsupiImages.saveImageAs(id), id)
+  await expect(save(files.avatar)).rejects.toThrow('图片素材 ID 无效')
+  await expect(save(randomUUID())).rejects.toThrow('图片素材不存在')
+  await expect(save(await importFile(files.avatar))).rejects.toThrow('ENOENT')
+})
+
 test('图片导入拒绝伪造格式、超限和非法引用，受限协议不提供任意文件读取', async () => {
   await expect(page.evaluate(() => window.chatsupiImages.importImage(new TextEncoder().encode('<svg onload="alert(1)"/>')))).rejects.toThrow('仅支持')
   await expect(page.evaluate(() => window.chatsupiImages.importImage(new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])))).rejects.toThrow('无法解码')

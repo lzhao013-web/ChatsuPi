@@ -44,9 +44,10 @@
     "remark-gfm": "4.0.1",
     "remark-parse": "11.0.0",
     "remark-rehype": "11.1.2",
-    "unified": "11.0.5",
     "tailwind-merge": "3.7.0",
     "tailwindcss": "4.3.5",
-    "vite": "7.3.8"
+    "unified": "11.0.5",
+    "vite": "7.3.8",
+    "yet-another-react-lightbox": "3.33.1"
   }
 }

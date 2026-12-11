@@ -64,7 +64,10 @@ export const globalAppearanceSchema = z.object({
 
 export type EntityAppearance = z.infer<typeof entityAppearanceSchema>
 export type GlobalAppearance = z.infer<typeof globalAppearanceSchema>
-export interface ImageAssetApi { importImage: (bytes: Uint8Array) => Promise<string> }
+export interface ImageAssetApi {
+  importImage: (bytes: Uint8Array) => Promise<string>
+  saveImageAs: (id: string) => Promise<boolean>
+}
 export const maxImageImportBytes = 16 * 1024 * 1024
 
 export const defaultReadingTypography: Required<ReadingTypography> = {

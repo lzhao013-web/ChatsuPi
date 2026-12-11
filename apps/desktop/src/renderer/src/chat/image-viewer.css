@@ -1,0 +1,29 @@
+.app-dialog.image-viewer-dialog {
+  width: calc(100vw - 32px);
+  height: calc(100dvh - 32px);
+  max-height: none;
+  --yarl__color_backdrop: var(--surface-muted);
+  --yarl__color_button: var(--action-foreground);
+  --yarl__color_button_active: var(--foreground);
+  --yarl__color_button_disabled: color-mix(in srgb, var(--foreground) 35%, transparent);
+  --yarl__button_filter: none;
+  --yarl__button_padding: 8px;
+  --yarl__icon_size: 24px;
+}
+.image-viewer-dialog .yarl__toolbar {
+  inset: auto 12px 12px auto;
+  padding: 2px;
+  background: var(--surface-overlay);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.image-viewer-save {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 104px;
+  padding: 0 12px; border-inline-start: 1px solid var(--border); color: var(--foreground); font-size: 13px; cursor: pointer;
+}
+.image-viewer-save:not(:disabled):hover { color: var(--dialogue-foreground); }
+.image-viewer-save:disabled { color: var(--muted-foreground); cursor: wait; }
+.image-viewer-error { position: absolute; right: 0; bottom: calc(100% + 8px); width: max-content; max-width: min(32rem, 80vw); overflow-wrap: anywhere; }
+.image-viewer-dialog .yarl__button { border-radius: 9px; }
+.image-viewer-dialog .yarl__button:not(:disabled):hover { background: var(--surface-muted); }
+.image-viewer-dialog .yarl__button:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }

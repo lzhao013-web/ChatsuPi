@@ -33,7 +33,9 @@ export function Dialog({
   const ref = useRef<HTMLDialogElement>(null)
   const titleId = useId()
   useLayoutEffect(() => {
-    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const active = document.activeElement
+    const previous = active instanceof HTMLIFrameElement ? active.contentDocument?.querySelector<HTMLElement>(':focus') ?? active
+      : active instanceof HTMLElement ? active : null
     const dialog = ref.current!
     dialog.showModal()
     return () => {
