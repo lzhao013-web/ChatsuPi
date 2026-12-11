@@ -892,6 +892,23 @@ test('通用设置：非法图片路径、空白目标与整份配置读取在�
   expect((await finish(guide.id, root)).toolCalls.at(-1)).toMatchObject({ result: expect.stringContaining('非空配置路径') })
 })
 
+test('通用设置：把设置页 ID 当作字段会失败，提示的字段名可用于重试', async () => {
+  await setup()
+  const guide = await command({ type: 'guide.open' }); if (guide.kind !== 'session') throw new Error('未打开向导')
+  const inspect = (path: string[], mode: 'schema' | 'list') => proposeSetting(guide.id, { scope: 'global', path, mode }, 'inspect_app_settings')
+  await inspect(['image-presets'], 'list')
+  const failed = (await decideSetting(guide.id, true)).toolCalls.at(-1)!
+  expect(failed.status).toBe('failed')
+  expect(failed.result).toContain('全局设置没有名为「image-presets」的可读顶层字段')
+  expect(failed.result).toContain('请改用「imagePresets」')
+  const schemaRun = await inspect([], 'schema')
+  const schema = (await finish(guide.id, schemaRun)).toolCalls.at(-1)!
+  expect(JSON.parse(JSON.parse(schema.result).content[0].text)).toContain('imagePresets')
+  await inspect(['imagePresets'], 'list')
+  const retried = (await decideSetting(guide.id, true)).toolCalls.at(-1)!
+  expect(retried.status).toBe('succeeded')
+})
+
 test('通用设置：全局多字段一次批准才生效，主题即时更新，拒绝与过期不写入', async () => {
   await setup(); await page.reload(); await page.getByRole('button', { name: '打开 ChatsuPi 向导' }).click()
   const initial = await load(), id = initial.sessions.find(s => s.entityId === initial.guideEntityId)!.id

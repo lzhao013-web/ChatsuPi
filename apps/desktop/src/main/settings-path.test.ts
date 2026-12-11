@@ -15,9 +15,11 @@ describe('向导的设置字段修改', () => {
   })
   it('不会按未找到的 ID、越界下标或保留字段写入', () => {
     const base = { rules: [{ id: 'one' }] }
-    for (const key of ['two','2','constructor','prototype','__proto__']) expect(() => fieldAt(base,['rules',key])).toThrow()
-    expect(() => patchSettings(base, [{ op: 'set', path: ['rules','one','__proto__','x'], valueJson: 'true' }], ['rules'])).toThrow('可编辑')
+    for (const key of ['two','2']) expect(() => fieldAt(base,['rules',key])).toThrow(`「${key}」的成员。请用 mode: "list"`)
+    for (const key of ['constructor','prototype','__proto__']) expect(() => fieldAt(base,['rules',key])).toThrow(`「${key}」是保留字段`)
+    expect(() => patchSettings(base, [{ op: 'set', path: ['rules','one','__proto__','x'], valueJson: 'true' }], ['rules'])).toThrow('保留字段「__proto__」')
     expect(() => patchSettings(base, [{ op: 'append', path: ['rules'], valueJson: '{"config":{"__proto__":{}}}' }], ['rules'])).toThrow('保留字段')
-    expect(() => patchSettings(base, [{ op: 'set', path: ['revision'], valueJson: '3' }], ['rules'])).toThrow('可编辑')
+    expect(() => patchSettings(base, [{ op: 'set', path: ['revision'], valueJson: '3' }], ['rules'])).toThrow(/\["revision"\].*mode: "schema"、path: \[\]/)
+    expect(() => patchSettings({}, [{ op: 'append', path: ['image-presets'], valueJson: '{}' }], ['imagePresets'])).toThrow('请改用「imagePresets」')
   })
 })

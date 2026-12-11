@@ -8,7 +8,7 @@ import { ToolError, type ModuleRegistry } from '@chatsupi/core/modules'
 import { validateStatusPanelDesigns } from '@chatsupi/core/chat'
 import { statusPanelLibraryAuthoringSchema } from '@chatsupi/core/status-panel'
 import { sessionSettingActions, type SettingsAccess, type SettingsScope } from '@chatsupi/modules'
-import { fieldAt, jsonValue, listing, patchSettings, record } from './settings-path'
+import { fieldAt, fieldLookupHint, jsonValue, listing, patchSettings, record } from './settings-path'
 
 const scopeNames = { global: '全局', entity: '实体', scene: '场景', session: '会话', preset: '预设' }
 function without<T>(shape: Record<string,T>, ...keys: string[]) { return Object.fromEntries(Object.entries(shape).filter(([k]) => !keys.includes(k))) }
@@ -82,16 +82,18 @@ export function guideSettings(store: ChatStore, registry: ModuleRegistry, sessio
         const kinds = ['entity', 'session', 'scene', 'preset', 'modules'] as const
         if (!first) return kinds
         const kind = kinds.find(k => k === first)
-        if (!kind) throw new ToolError('配置目录不存在。')
+        if (!kind) throw new ToolError(`没有名为「${first}」的配置目录。path 的第一项应为 ${kinds.join('、')} 之一。`)
         if (mode === 'list' && kind === 'session' && rest.length === 0) return sessionCatalogue().map(({ id, name, kind }, index) => ({ index, id, name, kind }))
         root = fieldAt(kind === 'modules' ? registry.list() : catalogue(kind), rest)
       } else if (scope === 'session' && first === 'actions') {
         if (!rest.length) return sessionSettingActions
-        const action = sessionSettingActions.find(a => a === rest[0]); if (!action || rest.length !== 1) throw new ToolError('没有这项会话设置操作。')
+        const action = sessionSettingActions.find(a => a === rest[0]); if (!action) throw new ToolError(`没有名为「${rest[0]}」的会话设置操作。用 mode: "schema"、path: ["actions"] 可列出操作名。`)
+        if (rest.length !== 1) throw new ToolError(`要查看「${action}」的参数，请用 mode: "schema"、path: ${JSON.stringify(['actions', action])}。`)
         return schemaOf(z.strictObject(without(commandShape(action), 'type', 'sessionId', 'version', 'memberId')))
       } else if (mode === 'schema') {
         if (!first) return Object.keys(shapes[scope])
-        if (!Object.hasOwn(shapes[scope], first) || rest.length) throw new ToolError('schema 只接受一个可编辑的顶层字段。')
+        if (!Object.hasOwn(shapes[scope], first)) throw new ToolError(`${scopeNames[scope]}设置没有名为「${first}」的可编辑顶层字段。${fieldLookupHint(first, Object.keys(shapes[scope]))}`)
+        if (rest.length) throw new ToolError(`schema 只接受顶层字段。请用 path: ${JSON.stringify([first])} 查看「${first}」及其子字段的结构。`)
         return schemaOf(scope === 'global' && first === 'statusPanels' ? statusPanelLibraryAuthoringSchema : shapes[scope][first])
       } else if (scope === 'session' && (first === 'roster' || memberPaths.includes(first))) {
         const view = await load(target!, memberId), s = view.session
@@ -102,7 +104,7 @@ export function guideSettings(store: ChatStore, registry: ModuleRegistry, sessio
           : first === 'roster' ? { entityId: s.entityId, memberIds: s.scene?.memberIds ?? [s.entityId], members: (s.scene?.memberIds ?? [s.entityId]).map(id => ({ id, name: store.entity(id).name })), nextSpeakerId: s.scene?.nextSpeakerId, situation: s.scene?.situation }
           : { entries: s.context.entries, includedInstances: s.context.includedInstances, instanceStates: s.context.instanceStates, readOnlyMemory: s.context.readOnlyMemory, customMacros: s.context.customMacros, variableOverrides: s.context.variableOverrides, resourceSelections: s.context.resourceSelections }, rest)
       } else {
-        if (first && !Object.hasOwn(shapes[scope], first)) throw new ToolError('不是可读取的配置字段。')
+        if (first && !Object.hasOwn(shapes[scope], first)) throw new ToolError(`${scopeNames[scope]}设置没有名为「${first}」的可读顶层字段。${fieldLookupHint(first, Object.keys(shapes[scope]))}`)
         root = fieldAt(snapshot(scope, target ?? '').fields, path)
       }
       if (mode === 'list' && scope === 'session' && first === 'tools' && !rest.length && Array.isArray(root)) return root.map(({ key, name }, index) => ({ index, id: key, key, name }))

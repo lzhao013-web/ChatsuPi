@@ -70,7 +70,9 @@ export function settingsTools(access: SettingsAccess): ToolContribution[] {
     return `向当前模型提供${scopeNames[a.scope]}设置${member ? ` · 成员「${member}」（${a.memberId}）` : ''}：${a.mode} ${JSON.stringify(a.path)}`
   }, resolveTargets: raw => {
     const a = parseToolArguments(readArgs, raw)
-    if (a.mode === 'value' && !a.path.length) throw new ToolError('path：请提供要读取的非空配置路径，不读取整份配置。')
+    if (a.mode === 'value' && !a.path.length) throw new ToolError(a.scope === 'catalog'
+      ? 'path：value 需要非空配置路径。要列出配置目录，请用 mode: "list"、path: []。'
+      : 'path：value 需要非空配置路径。请先用 mode: "schema"、path: [] 列出顶层字段，再指定要读取的路径。')
     if (readsStructure(a) && a.scope !== 'global' && a.scope !== 'catalog') return undefined
     return targets(a.scope, a)
   }, tool: {
