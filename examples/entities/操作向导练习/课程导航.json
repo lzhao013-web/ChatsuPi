@@ -1,0 +1,2287 @@
+{
+  "fields": [
+    {
+      "id": "lesson",
+      "label": "当前课号（0 表示第一门未完成课）",
+      "kind": "number",
+      "min": 0,
+      "max": 13,
+      "initial": 0,
+      "model": false
+    },
+    {
+      "id": "p11",
+      "label": "1. 发送第一条消息",
+      "kind": "choice",
+      "choices": [
+        "待练习",
+        "已完成",
+        "重练 · 从头开始"
+      ],
+      "initial": "待练习",
+      "model": false
+    },
+    {
+      "id": "p12",
+      "label": "2. 切换回复版本",
+      "kind": "choice",
+      "choices": [
+        "待练习",
+        "看到两个版本",
+        "已完成",
+        "重练 · 从头开始",
+        "重练 · 看到两个版本"
+      ],
+      "initial": "待练习",
+      "model": false
+    },
+    {
+      "id": "p13",
+      "label": "3. 不发消息也能生成",
+      "kind": "choice",
+      "choices": [
+        "待练习",
+        "已完成",
+        "重练 · 从头开始"
+      ],
+      "initial": "待练习",
+      "model": false
+    },
+    {
+      "id": "p14",
+      "label": "4. 从这里分叉",
+      "kind": "choice",
+      "choices": [
+        "待练习",
+        "已完成",
+        "重练 · 从头开始"
+      ],
+      "initial": "待练习",
+      "model": false
+    },
+    {
+      "id": "p21",
+      "label": "5. 改本会话的练习编号",
+      "kind": "choice",
+      "choices": [
+        "待练习",
+        "找到了编号来源",
+        "看到本会话已改",
+        "已完成",
+        "重练 · 从头开始",
+        "重练 · 找到了编号来源",
+        "重练 · 看到本会话已改"
+      ],
+      "initial": "待练习",
+      "model": false
+    },
+    {
+      "id": "p22",
+      "label": "6. 记下一条学习笔记",
+      "kind": "choice",
+      "choices": [
+        "待练习",
+        "看到了保存提示",
+        "已完成",
+        "重练 · 从头开始",
+        "重练 · 看到了保存提示"
+      ],
+      "initial": "待练习",
+      "model": false
+    },
+    {
+      "id": "p23",
+      "label": "7. 看关键词怎样命中",
+      "kind": "choice",
+      "choices": [
+        "待练习",
+        "库里有按钮帮助",
+        "选书已保存",
+        "已完成",
+        "重练 · 从头开始",
+        "重练 · 库里有按钮帮助",
+        "重练 · 选书已保存"
+      ],
+      "initial": "待练习",
+      "model": false
+    },
+    {
+      "id": "p31",
+      "label": "8. 给回答附一张操作清单",
+      "kind": "choice",
+      "choices": [
+        "待练习",
+        "本会话已启用",
+        "已完成",
+        "重练 · 从头开始",
+        "重练 · 本会话已启用"
+      ],
+      "initial": "待练习",
+      "model": false
+    },
+    {
+      "id": "p32",
+      "label": "9. 只授权读取一个文件",
+      "kind": "choice",
+      "choices": [
+        "待练习",
+        "工作目录已选好",
+        "只读模块已启用",
+        "已完成",
+        "重练 · 从头开始",
+        "重练 · 工作目录已选好",
+        "重练 · 只读模块已启用"
+      ],
+      "initial": "待练习",
+      "model": false
+    },
+    {
+      "id": "p33",
+      "label": "10. 对照显示文字和原文",
+      "kind": "choice",
+      "choices": [
+        "待练习",
+        "显示规则已启用",
+        "已完成",
+        "重练 · 从头开始",
+        "重练 · 显示规则已启用"
+      ],
+      "initial": "待练习",
+      "model": false
+    },
+    {
+      "id": "p41",
+      "label": "11. 发送一张截图",
+      "kind": "choice",
+      "choices": [
+        "待练习",
+        "看到了缩略图",
+        "已完成",
+        "重练 · 从头开始",
+        "重练 · 看到了缩略图"
+      ],
+      "initial": "待练习",
+      "model": false
+    },
+    {
+      "id": "p42",
+      "label": "12. 给回复配一幅插画",
+      "kind": "choice",
+      "choices": [
+        "待练习",
+        "绘图预设已绑定",
+        "已完成",
+        "重练 · 从头开始",
+        "重练 · 绘图预设已绑定"
+      ],
+      "initial": "待练习",
+      "model": false
+    },
+    {
+      "id": "p43",
+      "label": "13. 把一条回答读出来",
+      "kind": "choice",
+      "choices": [
+        "待练习",
+        "主音色已绑定",
+        "已完成",
+        "重练 · 从头开始",
+        "重练 · 主音色已绑定"
+      ],
+      "initial": "待练习",
+      "model": false
+    }
+  ],
+  "actions": [
+    {
+      "id": "pick_p11",
+      "label": "发送第一条消息",
+      "requirements": [
+        {
+          "when": {
+            "field": "p11",
+            "op": "ne",
+            "value": "已完成"
+          },
+          "reason": "这门课可以重练"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "lesson",
+            "value": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "again_p11",
+      "label": "发送第一条消息",
+      "requirements": [
+        {
+          "when": {
+            "field": "p11",
+            "op": "eq",
+            "value": "已完成"
+          },
+          "reason": "这门课还没有结课"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "lesson",
+            "value": 1
+          },
+          {
+            "field": "p11",
+            "value": "重练 · 从头开始"
+          }
+        ]
+      }
+    },
+    {
+      "id": "p11_s0",
+      "label": "看到回复了",
+      "requirements": [
+        {
+          "when": {
+            "field": "p11",
+            "op": "eq",
+            "value": "待练习"
+          },
+          "reason": "不在这一步"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "p11",
+            "value": "已完成"
+          },
+          {
+            "field": "lesson",
+            "value": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "p11_r0",
+      "label": "看到回复了",
+      "requirements": [
+        {
+          "when": {
+            "field": "p11",
+            "op": "eq",
+            "value": "重练 · 从头开始"
+          },
+          "reason": "不在这一步"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "p11",
+            "value": "已完成"
+          },
+          {
+            "field": "lesson",
+            "value": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "pick_p12",
+      "label": "切换回复版本",
+      "requirements": [
+        {
+          "when": {
+            "field": "p12",
+            "op": "ne",
+            "value": "已完成"
+          },
+          "reason": "这门课可以重练"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "lesson",
+            "value": 2
+          }
+        ]
+      }
+    },
+    {
+      "id": "again_p12",
+      "label": "切换回复版本",
+      "requirements": [
+        {
+          "when": {
+            "field": "p12",
+            "op": "eq",
+            "value": "已完成"
+          },
+          "reason": "这门课还没有结课"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "lesson",
+            "value": 2
+          },
+          {
+            "field": "p12",
+            "value": "重练 · 从头开始"
+          }
+        ]
+      }
+    },
+    {
+      "id": "p12_s0",
+      "label": "看到两个版本",
+      "requirements": [
+        {
+          "when": {
+            "field": "p12",
+            "op": "eq",
+            "value": "待练习"
+          },
+          "reason": "不在这一步"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "p12",
+            "value": "看到两个版本"
+          },
+          {
+            "field": "lesson",
+            "value": 2
+          }
+        ]
+      }
+    },
+    {
+      "id": "p12_r0",
+      "label": "看到两个版本",
+      "requirements": [
+        {
+          "when": {
+            "field": "p12",
+            "op": "eq",
+            "value": "重练 · 从头开始"
+          },
+          "reason": "不在这一步"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "p12",
+            "value": "重练 · 看到两个版本"
+          },
+          {
+            "field": "lesson",
+            "value": 2
+          }
+        ]
+      }
+    },
+    {
+      "id": "p12_s1",
+      "label": "切回了第一版",
+      "requirements": [
+        {
+          "when": {
+            "field": "p12",
+            "op": "eq",
+            "value": "看到两个版本"
+          },
+          "reason": "不在这一步"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "p12",
+            "value": "已完成"
+          },
+          {
+            "field": "lesson",
+            "value": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "p12_r1",
+      "label": "切回了第一版",
+      "requirements": [
+        {
+          "when": {
+            "field": "p12",
+            "op": "eq",
+            "value": "重练 · 看到两个版本"
+          },
+          "reason": "不在这一步"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "p12",
+            "value": "已完成"
+          },
+          {
+            "field": "lesson",
+            "value": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "pick_p13",
+      "label": "不发消息也能生成",
+      "requirements": [
+        {
+          "when": {
+            "field": "p13",
+            "op": "ne",
+            "value": "已完成"
+          },
+          "reason": "这门课可以重练"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "lesson",
+            "value": 3
+          }
+        ]
+      }
+    },
+    {
+      "id": "again_p13",
+      "label": "不发消息也能生成",
+      "requirements": [
+        {
+          "when": {
+            "field": "p13",
+            "op": "eq",
+            "value": "已完成"
+          },
+          "reason": "这门课还没有结课"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "lesson",
+            "value": 3
+          },
+          {
+            "field": "p13",
+            "value": "重练 · 从头开始"
+          }
+        ]
+      }
+    },
+    {
+      "id": "p13_s0",
+      "label": "只多了一条回答",
+      "requirements": [
+        {
+          "when": {
+            "field": "p13",
+            "op": "eq",
+            "value": "待练习"
+          },
+          "reason": "不在这一步"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "p13",
+            "value": "已完成"
+          },
+          {
+            "field": "lesson",
+            "value": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "p13_r0",
+      "label": "只多了一条回答",
+      "requirements": [
+        {
+          "when": {
+            "field": "p13",
+            "op": "eq",
+            "value": "重练 · 从头开始"
+          },
+          "reason": "不在这一步"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "p13",
+            "value": "已完成"
+          },
+          {
+            "field": "lesson",
+            "value": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "pick_p14",
+      "label": "从这里分叉",
+      "requirements": [
+        {
+          "when": {
+            "field": "p14",
+            "op": "ne",
+            "value": "已完成"
+          },
+          "reason": "这门课可以重练"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "lesson",
+            "value": 4
+          }
+        ]
+      }
+    },
+    {
+      "id": "again_p14",
+      "label": "从这里分叉",
+      "requirements": [
+        {
+          "when": {
+            "field": "p14",
+            "op": "eq",
+            "value": "已完成"
+          },
+          "reason": "这门课还没有结课"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "lesson",
+            "value": 4
+          },
+          {
+            "field": "p14",
+            "value": "重练 · 从头开始"
+          }
+        ]
+      }
+    },
+    {
+      "id": "p14_s0",
+      "label": "看到了两段对话",
+      "requirements": [
+        {
+          "when": {
+            "field": "p14",
+            "op": "eq",
+            "value": "待练习"
+          },
+          "reason": "不在这一步"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "p14",
+            "value": "已完成"
+          },
+          {
+            "field": "lesson",
+            "value": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "p14_r0",
+      "label": "看到了两段对话",
+      "requirements": [
+        {
+          "when": {
+            "field": "p14",
+            "op": "eq",
+            "value": "重练 · 从头开始"
+          },
+          "reason": "不在这一步"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "p14",
+            "value": "已完成"
+          },
+          {
+            "field": "lesson",
+            "value": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "pick_p21",
+      "label": "改本会话的练习编号",
+      "requirements": [
+        {
+          "when": {
+            "field": "p21",
+            "op": "ne",
+            "value": "已完成"
+          },
+          "reason": "这门课可以重练"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "lesson",
+            "value": 5
+          }
+        ]
+      }
+    },
+    {
+      "id": "again_p21",
+      "label": "改本会话的练习编号",
+      "requirements": [
+        {
+          "when": {
+            "field": "p21",
+            "op": "eq",
+            "value": "已完成"
+          },
+          "reason": "这门课还没有结课"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "lesson",
+            "value": 5
+          },
+          {
+            "field": "p21",
+            "value": "重练 · 从头开始"
+          }
+        ]
+      }
+    },
+    {
+      "id": "p21_s0",
+      "label": "找到了编号来源",
+      "requirements": [
+        {
+          "when": {
+            "field": "p21",
+            "op": "eq",
+            "value": "待练习"
+          },
+          "reason": "不在这一步"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "p21",
+            "value": "找到了编号来源"
+          },
+          {
+            "field": "lesson",
+            "value": 5
+          }
+        ]
+      }
+    },
+    {
+      "id": "p21_r0",
+      "label": "找到了编号来源",
+      "requirements": [
+        {
+          "when": {
+            "field": "p21",
+            "op": "eq",
+            "value": "重练 · 从头开始"
+          },
+          "reason": "不在这一步"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "p21",
+            "value": "重练 · 找到了编号来源"
+          },
+          {
+            "field": "lesson",
+            "value": 5
+          }
+        ]
+      }
+    },
+    {
+      "id": "p21_s1",
+      "label": "看到本会话已改",
+      "requirements": [
+        {
+          "when": {
+            "field": "p21",
+            "op": "eq",
+            "value": "找到了编号来源"
+          },
+          "reason": "不在这一步"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "p21",
+            "value": "看到本会话已改"
+          },
+          {
+            "field": "lesson",
+            "value": 5
+          }
+        ]
+      }
+    },
+    {
+      "id": "p21_r1",
+      "label": "看到本会话已改",
+      "requirements": [
+        {
+          "when": {
+            "field": "p21",
+            "op": "eq",
+            "value": "重练 · 找到了编号来源"
+          },
+          "reason": "不在这一步"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "p21",
+            "value": "重练 · 看到本会话已改"
+          },
+          {
+            "field": "lesson",
+            "value": 5
+          }
+        ]
+      }
+    },
+    {
+      "id": "p21_s2",
+      "label": "答案与新编号一致",
+      "requirements": [
+        {
+          "when": {
+            "field": "p21",
+            "op": "eq",
+            "value": "看到本会话已改"
+          },
+          "reason": "不在这一步"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "p21",
+            "value": "已完成"
+          },
+          {
+            "field": "lesson",
+            "value": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "p21_r2",
+      "label": "答案与新编号一致",
+      "requirements": [
+        {
+          "when": {
+            "field": "p21",
+            "op": "eq",
+            "value": "重练 · 看到本会话已改"
+          },
+          "reason": "不在这一步"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "p21",
+            "value": "已完成"
+          },
+          {
+            "field": "lesson",
+            "value": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "pick_p22",
+      "label": "记下一条学习笔记",
+      "requirements": [
+        {
+          "when": {
+            "field": "p22",
+            "op": "ne",
+            "value": "已完成"
+          },
+          "reason": "这门课可以重练"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "lesson",
+            "value": 6
+          }
+        ]
+      }
+    },
+    {
+      "id": "again_p22",
+      "label": "记下一条学习笔记",
+      "requirements": [
+        {
+          "when": {
+            "field": "p22",
+            "op": "eq",
+            "value": "已完成"
+          },
+          "reason": "这门课还没有结课"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "lesson",
+            "value": 6
+          },
+          {
+            "field": "p22",
+            "value": "重练 · 从头开始"
+          }
+        ]
+      }
+    },
+    {
+      "id": "p22_s0",
+      "label": "看到了保存提示",
+      "requirements": [
+        {
+          "when": {
+            "field": "p22",
+            "op": "eq",
+            "value": "待练习"
+          },
+          "reason": "不在这一步"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "p22",
+            "value": "看到了保存提示"
+          },
+          {
+            "field": "lesson",
+            "value": 6
+          }
+        ]
+      }
+    },
+    {
+      "id": "p22_r0",
+      "label": "看到了保存提示",
+      "requirements": [
+        {
+          "when": {
+            "field": "p22",
+            "op": "eq",
+            "value": "重练 · 从头开始"
+          },
+          "reason": "不在这一步"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "p22",
+            "value": "重练 · 看到了保存提示"
+          },
+          {
+            "field": "lesson",
+            "value": 6
+          }
+        ]
+      }
+    },
+    {
+      "id": "p22_s1",
+      "label": "重新打开仍能读到",
+      "requirements": [
+        {
+          "when": {
+            "field": "p22",
+            "op": "eq",
+            "value": "看到了保存提示"
+          },
+          "reason": "不在这一步"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "p22",
+            "value": "已完成"
+          },
+          {
+            "field": "lesson",
+            "value": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "p22_r1",
+      "label": "重新打开仍能读到",
+      "requirements": [
+        {
+          "when": {
+            "field": "p22",
+            "op": "eq",
+            "value": "重练 · 看到了保存提示"
+          },
+          "reason": "不在这一步"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "p22",
+            "value": "已完成"
+          },
+          {
+            "field": "lesson",
+            "value": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "pick_p23",
+      "label": "看关键词怎样命中",
+      "requirements": [
+        {
+          "when": {
+            "field": "p23",
+            "op": "ne",
+            "value": "已完成"
+          },
+          "reason": "这门课可以重练"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "lesson",
+            "value": 7
+          }
+        ]
+      }
+    },
+    {
+      "id": "again_p23",
+      "label": "看关键词怎样命中",
+      "requirements": [
+        {
+          "when": {
+            "field": "p23",
+            "op": "eq",
+            "value": "已完成"
+          },
+          "reason": "这门课还没有结课"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "lesson",
+            "value": 7
+          },
+          {
+            "field": "p23",
+            "value": "重练 · 从头开始"
+          }
+        ]
+      }
+    },
+    {
+      "id": "p23_s0",
+      "label": "库里有按钮帮助",
+      "requirements": [
+        {
+          "when": {
+            "field": "p23",
+            "op": "eq",
+            "value": "待练习"
+          },
+          "reason": "不在这一步"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "p23",
+            "value": "库里有按钮帮助"
+          },
+          {
+            "field": "lesson",
+            "value": 7
+          }
+        ]
+      }
+    },
+    {
+      "id": "p23_r0",
+      "label": "库里有按钮帮助",
+      "requirements": [
+        {
+          "when": {
+            "field": "p23",
+            "op": "eq",
+            "value": "重练 · 从头开始"
+          },
+          "reason": "不在这一步"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "p23",
+            "value": "重练 · 库里有按钮帮助"
+          },
+          {
+            "field": "lesson",
+            "value": 7
+          }
+        ]
+      }
+    },
+    {
+      "id": "p23_s1",
+      "label": "选书已保存",
+      "requirements": [
+        {
+          "when": {
+            "field": "p23",
+            "op": "eq",
+            "value": "库里有按钮帮助"
+          },
+          "reason": "不在这一步"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "p23",
+            "value": "选书已保存"
+          },
+          {
+            "field": "lesson",
+            "value": 7
+          }
+        ]
+      }
+    },
+    {
+      "id": "p23_r1",
+      "label": "选书已保存",
+      "requirements": [
+        {
+          "when": {
+            "field": "p23",
+            "op": "eq",
+            "value": "重练 · 库里有按钮帮助"
+          },
+          "reason": "不在这一步"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "p23",
+            "value": "重练 · 选书已保存"
+          },
+          {
+            "field": "lesson",
+            "value": 7
+          }
+        ]
+      }
+    },
+    {
+      "id": "p23_s2",
+      "label": "看到了命中条目",
+      "requirements": [
+        {
+          "when": {
+            "field": "p23",
+            "op": "eq",
+            "value": "选书已保存"
+          },
+          "reason": "不在这一步"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "p23",
+            "value": "已完成"
+          },
+          {
+            "field": "lesson",
+            "value": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "p23_r2",
+      "label": "看到了命中条目",
+      "requirements": [
+        {
+          "when": {
+            "field": "p23",
+            "op": "eq",
+            "value": "重练 · 选书已保存"
+          },
+          "reason": "不在这一步"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "p23",
+            "value": "已完成"
+          },
+          {
+            "field": "lesson",
+            "value": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "pick_p31",
+      "label": "给回答附一张操作清单",
+      "requirements": [
+        {
+          "when": {
+            "field": "p31",
+            "op": "ne",
+            "value": "已完成"
+          },
+          "reason": "这门课可以重练"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "lesson",
+            "value": 8
+          }
+        ]
+      }
+    },
+    {
+      "id": "again_p31",
+      "label": "给回答附一张操作清单",
+      "requirements": [
+        {
+          "when": {
+            "field": "p31",
+            "op": "eq",
+            "value": "已完成"
+          },
+          "reason": "这门课还没有结课"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "lesson",
+            "value": 8
+          },
+          {
+            "field": "p31",
+            "value": "重练 · 从头开始"
+          }
+        ]
+      }
+    },
+    {
+      "id": "p31_s0",
+      "label": "本会话已启用",
+      "requirements": [
+        {
+          "when": {
+            "field": "p31",
+            "op": "eq",
+            "value": "待练习"
+          },
+          "reason": "不在这一步"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "p31",
+            "value": "本会话已启用"
+          },
+          {
+            "field": "lesson",
+            "value": 8
+          }
+        ]
+      }
+    },
+    {
+      "id": "p31_r0",
+      "label": "本会话已启用",
+      "requirements": [
+        {
+          "when": {
+            "field": "p31",
+            "op": "eq",
+            "value": "重练 · 从头开始"
+          },
+          "reason": "不在这一步"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "p31",
+            "value": "重练 · 本会话已启用"
+          },
+          {
+            "field": "lesson",
+            "value": 8
+          }
+        ]
+      }
+    },
+    {
+      "id": "p31_s1",
+      "label": "看到了单独的清单",
+      "requirements": [
+        {
+          "when": {
+            "field": "p31",
+            "op": "eq",
+            "value": "本会话已启用"
+          },
+          "reason": "不在这一步"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "p31",
+            "value": "已完成"
+          },
+          {
+            "field": "lesson",
+            "value": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "p31_r1",
+      "label": "看到了单独的清单",
+      "requirements": [
+        {
+          "when": {
+            "field": "p31",
+            "op": "eq",
+            "value": "重练 · 本会话已启用"
+          },
+          "reason": "不在这一步"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "p31",
+            "value": "已完成"
+          },
+          {
+            "field": "lesson",
+            "value": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "pick_p32",
+      "label": "只授权读取一个文件",
+      "requirements": [
+        {
+          "when": {
+            "field": "p32",
+            "op": "ne",
+            "value": "已完成"
+          },
+          "reason": "这门课可以重练"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "lesson",
+            "value": 9
+          }
+        ]
+      }
+    },
+    {
+      "id": "again_p32",
+      "label": "只授权读取一个文件",
+      "requirements": [
+        {
+          "when": {
+            "field": "p32",
+            "op": "eq",
+            "value": "已完成"
+          },
+          "reason": "这门课还没有结课"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "lesson",
+            "value": 9
+          },
+          {
+            "field": "p32",
+            "value": "重练 · 从头开始"
+          }
+        ]
+      }
+    },
+    {
+      "id": "p32_s0",
+      "label": "工作目录已选好",
+      "requirements": [
+        {
+          "when": {
+            "field": "p32",
+            "op": "eq",
+            "value": "待练习"
+          },
+          "reason": "不在这一步"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "p32",
+            "value": "工作目录已选好"
+          },
+          {
+            "field": "lesson",
+            "value": 9
+          }
+        ]
+      }
+    },
+    {
+      "id": "p32_r0",
+      "label": "工作目录已选好",
+      "requirements": [
+        {
+          "when": {
+            "field": "p32",
+            "op": "eq",
+            "value": "重练 · 从头开始"
+          },
+          "reason": "不在这一步"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "p32",
+            "value": "重练 · 工作目录已选好"
+          },
+          {
+            "field": "lesson",
+            "value": 9
+          }
+        ]
+      }
+    },
+    {
+      "id": "p32_s1",
+      "label": "只读模块已启用",
+      "requirements": [
+        {
+          "when": {
+            "field": "p32",
+            "op": "eq",
+            "value": "工作目录已选好"
+          },
+          "reason": "不在这一步"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "p32",
+            "value": "只读模块已启用"
+          },
+          {
+            "field": "lesson",
+            "value": 9
+          }
+        ]
+      }
+    },
+    {
+      "id": "p32_r1",
+      "label": "只读模块已启用",
+      "requirements": [
+        {
+          "when": {
+            "field": "p32",
+            "op": "eq",
+            "value": "重练 · 工作目录已选好"
+          },
+          "reason": "不在这一步"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "p32",
+            "value": "重练 · 只读模块已启用"
+          },
+          {
+            "field": "lesson",
+            "value": 9
+          }
+        ]
+      }
+    },
+    {
+      "id": "p32_s2",
+      "label": "校验词与文件一致",
+      "requirements": [
+        {
+          "when": {
+            "field": "p32",
+            "op": "eq",
+            "value": "只读模块已启用"
+          },
+          "reason": "不在这一步"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "p32",
+            "value": "已完成"
+          },
+          {
+            "field": "lesson",
+            "value": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "p32_r2",
+      "label": "校验词与文件一致",
+      "requirements": [
+        {
+          "when": {
+            "field": "p32",
+            "op": "eq",
+            "value": "重练 · 只读模块已启用"
+          },
+          "reason": "不在这一步"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "p32",
+            "value": "已完成"
+          },
+          {
+            "field": "lesson",
+            "value": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "pick_p33",
+      "label": "对照显示文字和原文",
+      "requirements": [
+        {
+          "when": {
+            "field": "p33",
+            "op": "ne",
+            "value": "已完成"
+          },
+          "reason": "这门课可以重练"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "lesson",
+            "value": 10
+          }
+        ]
+      }
+    },
+    {
+      "id": "again_p33",
+      "label": "对照显示文字和原文",
+      "requirements": [
+        {
+          "when": {
+            "field": "p33",
+            "op": "eq",
+            "value": "已完成"
+          },
+          "reason": "这门课还没有结课"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "lesson",
+            "value": 10
+          },
+          {
+            "field": "p33",
+            "value": "重练 · 从头开始"
+          }
+        ]
+      }
+    },
+    {
+      "id": "p33_s0",
+      "label": "显示规则已启用",
+      "requirements": [
+        {
+          "when": {
+            "field": "p33",
+            "op": "eq",
+            "value": "待练习"
+          },
+          "reason": "不在这一步"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "p33",
+            "value": "显示规则已启用"
+          },
+          {
+            "field": "lesson",
+            "value": 10
+          }
+        ]
+      }
+    },
+    {
+      "id": "p33_r0",
+      "label": "显示规则已启用",
+      "requirements": [
+        {
+          "when": {
+            "field": "p33",
+            "op": "eq",
+            "value": "重练 · 从头开始"
+          },
+          "reason": "不在这一步"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "p33",
+            "value": "重练 · 显示规则已启用"
+          },
+          {
+            "field": "lesson",
+            "value": 10
+          }
+        ]
+      }
+    },
+    {
+      "id": "p33_s1",
+      "label": "看到了替换前后的差别",
+      "requirements": [
+        {
+          "when": {
+            "field": "p33",
+            "op": "eq",
+            "value": "显示规则已启用"
+          },
+          "reason": "不在这一步"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "p33",
+            "value": "已完成"
+          },
+          {
+            "field": "lesson",
+            "value": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "p33_r1",
+      "label": "看到了替换前后的差别",
+      "requirements": [
+        {
+          "when": {
+            "field": "p33",
+            "op": "eq",
+            "value": "重练 · 显示规则已启用"
+          },
+          "reason": "不在这一步"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "p33",
+            "value": "已完成"
+          },
+          {
+            "field": "lesson",
+            "value": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "pick_p41",
+      "label": "发送一张截图",
+      "requirements": [
+        {
+          "when": {
+            "field": "p41",
+            "op": "ne",
+            "value": "已完成"
+          },
+          "reason": "这门课可以重练"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "lesson",
+            "value": 11
+          }
+        ]
+      }
+    },
+    {
+      "id": "again_p41",
+      "label": "发送一张截图",
+      "requirements": [
+        {
+          "when": {
+            "field": "p41",
+            "op": "eq",
+            "value": "已完成"
+          },
+          "reason": "这门课还没有结课"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "lesson",
+            "value": 11
+          },
+          {
+            "field": "p41",
+            "value": "重练 · 从头开始"
+          }
+        ]
+      }
+    },
+    {
+      "id": "p41_s0",
+      "label": "看到了缩略图",
+      "requirements": [
+        {
+          "when": {
+            "field": "p41",
+            "op": "eq",
+            "value": "待练习"
+          },
+          "reason": "不在这一步"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "p41",
+            "value": "看到了缩略图"
+          },
+          {
+            "field": "lesson",
+            "value": 11
+          }
+        ]
+      }
+    },
+    {
+      "id": "p41_r0",
+      "label": "看到了缩略图",
+      "requirements": [
+        {
+          "when": {
+            "field": "p41",
+            "op": "eq",
+            "value": "重练 · 从头开始"
+          },
+          "reason": "不在这一步"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "p41",
+            "value": "重练 · 看到了缩略图"
+          },
+          {
+            "field": "lesson",
+            "value": 11
+          }
+        ]
+      }
+    },
+    {
+      "id": "p41_s1",
+      "label": "已核对截图和回答",
+      "requirements": [
+        {
+          "when": {
+            "field": "p41",
+            "op": "eq",
+            "value": "看到了缩略图"
+          },
+          "reason": "不在这一步"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "p41",
+            "value": "已完成"
+          },
+          {
+            "field": "lesson",
+            "value": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "p41_r1",
+      "label": "已核对截图和回答",
+      "requirements": [
+        {
+          "when": {
+            "field": "p41",
+            "op": "eq",
+            "value": "重练 · 看到了缩略图"
+          },
+          "reason": "不在这一步"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "p41",
+            "value": "已完成"
+          },
+          {
+            "field": "lesson",
+            "value": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "pick_p42",
+      "label": "给回复配一幅插画",
+      "requirements": [
+        {
+          "when": {
+            "field": "p42",
+            "op": "ne",
+            "value": "已完成"
+          },
+          "reason": "这门课可以重练"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "lesson",
+            "value": 12
+          }
+        ]
+      }
+    },
+    {
+      "id": "again_p42",
+      "label": "给回复配一幅插画",
+      "requirements": [
+        {
+          "when": {
+            "field": "p42",
+            "op": "eq",
+            "value": "已完成"
+          },
+          "reason": "这门课还没有结课"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "lesson",
+            "value": 12
+          },
+          {
+            "field": "p42",
+            "value": "重练 · 从头开始"
+          }
+        ]
+      }
+    },
+    {
+      "id": "p42_s0",
+      "label": "绘图预设已绑定",
+      "requirements": [
+        {
+          "when": {
+            "field": "p42",
+            "op": "eq",
+            "value": "待练习"
+          },
+          "reason": "不在这一步"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "p42",
+            "value": "绘图预设已绑定"
+          },
+          {
+            "field": "lesson",
+            "value": 12
+          }
+        ]
+      }
+    },
+    {
+      "id": "p42_r0",
+      "label": "绘图预设已绑定",
+      "requirements": [
+        {
+          "when": {
+            "field": "p42",
+            "op": "eq",
+            "value": "重练 · 从头开始"
+          },
+          "reason": "不在这一步"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "p42",
+            "value": "重练 · 绘图预设已绑定"
+          },
+          {
+            "field": "lesson",
+            "value": 12
+          }
+        ]
+      }
+    },
+    {
+      "id": "p42_s1",
+      "label": "看到了生成的插画",
+      "requirements": [
+        {
+          "when": {
+            "field": "p42",
+            "op": "eq",
+            "value": "绘图预设已绑定"
+          },
+          "reason": "不在这一步"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "p42",
+            "value": "已完成"
+          },
+          {
+            "field": "lesson",
+            "value": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "p42_r1",
+      "label": "看到了生成的插画",
+      "requirements": [
+        {
+          "when": {
+            "field": "p42",
+            "op": "eq",
+            "value": "重练 · 绘图预设已绑定"
+          },
+          "reason": "不在这一步"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "p42",
+            "value": "已完成"
+          },
+          {
+            "field": "lesson",
+            "value": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "pick_p43",
+      "label": "把一条回答读出来",
+      "requirements": [
+        {
+          "when": {
+            "field": "p43",
+            "op": "ne",
+            "value": "已完成"
+          },
+          "reason": "这门课可以重练"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "lesson",
+            "value": 13
+          }
+        ]
+      }
+    },
+    {
+      "id": "again_p43",
+      "label": "把一条回答读出来",
+      "requirements": [
+        {
+          "when": {
+            "field": "p43",
+            "op": "eq",
+            "value": "已完成"
+          },
+          "reason": "这门课还没有结课"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "lesson",
+            "value": 13
+          },
+          {
+            "field": "p43",
+            "value": "重练 · 从头开始"
+          }
+        ]
+      }
+    },
+    {
+      "id": "p43_s0",
+      "label": "主音色已绑定",
+      "requirements": [
+        {
+          "when": {
+            "field": "p43",
+            "op": "eq",
+            "value": "待练习"
+          },
+          "reason": "不在这一步"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "p43",
+            "value": "主音色已绑定"
+          },
+          {
+            "field": "lesson",
+            "value": 13
+          }
+        ]
+      }
+    },
+    {
+      "id": "p43_r0",
+      "label": "主音色已绑定",
+      "requirements": [
+        {
+          "when": {
+            "field": "p43",
+            "op": "eq",
+            "value": "重练 · 从头开始"
+          },
+          "reason": "不在这一步"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "p43",
+            "value": "重练 · 主音色已绑定"
+          },
+          {
+            "field": "lesson",
+            "value": 13
+          }
+        ]
+      }
+    },
+    {
+      "id": "p43_s1",
+      "label": "听到了这条回答",
+      "requirements": [
+        {
+          "when": {
+            "field": "p43",
+            "op": "eq",
+            "value": "主音色已绑定"
+          },
+          "reason": "不在这一步"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "p43",
+            "value": "已完成"
+          },
+          {
+            "field": "lesson",
+            "value": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "p43_r1",
+      "label": "听到了这条回答",
+      "requirements": [
+        {
+          "when": {
+            "field": "p43",
+            "op": "eq",
+            "value": "重练 · 主音色已绑定"
+          },
+          "reason": "不在这一步"
+        }
+      ],
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "p43",
+            "value": "已完成"
+          },
+          {
+            "field": "lesson",
+            "value": 0
+          }
+        ]
+      }
+    }
+  ],
+  "contextRules": [
+    {
+      "when": {
+        "field": "lesson",
+        "op": "gte",
+        "value": 0
+      },
+      "text": "聊天入门：第1课「发送第一条消息」读字段p11，各步的确认结果：看到回复了。第2课「切换回复版本」读字段p12，各步的确认结果：看到两个版本、切回了第一版。第3课「不发消息也能生成」读字段p13，各步的确认结果：只多了一条回答。第4课「从这里分叉」读字段p14，各步的确认结果：看到了两段对话。"
+    },
+    {
+      "when": {
+        "field": "lesson",
+        "op": "gte",
+        "value": 0
+      },
+      "text": "对话资料：第5课「改本会话的练习编号」读字段p21，各步的确认结果：找到了编号来源、看到本会话已改、答案与新编号一致。第6课「记下一条学习笔记」读字段p22，各步的确认结果：看到了保存提示、重新打开仍能读到。第7课「看关键词怎样命中」读字段p23，各步的确认结果：库里有按钮帮助、选书已保存、看到了命中条目。"
+    },
+    {
+      "when": {
+        "field": "lesson",
+        "op": "gte",
+        "value": 0
+      },
+      "text": "模块与工具：第8课「给回答附一张操作清单」读字段p31，各步的确认结果：本会话已启用、看到了单独的清单。第9课「只授权读取一个文件」读字段p32，各步的确认结果：工作目录已选好、只读模块已启用、校验词与文件一致。第10课「对照显示文字和原文」读字段p33，各步的确认结果：显示规则已启用、看到了替换前后的差别。"
+    },
+    {
+      "when": {
+        "field": "lesson",
+        "op": "gte",
+        "value": 0
+      },
+      "text": "图片与声音：第11课「发送一张截图」读字段p41，各步的确认结果：看到了缩略图、已核对截图和回答。第12课「给回复配一幅插画」读字段p42，各步的确认结果：绘图预设已绑定、看到了生成的插画。第13课「把一条回答读出来」读字段p43，各步的确认结果：主音色已绑定、听到了这条回答。"
+    }
+  ],
+  "html": "<div class=\"candidates\" aria-hidden=\"true\"><i class=\"p11\" data-when='{\"field\":\"p11\",\"op\":\"eq\",\"value\":\"待练习\"}'></i><i class=\"p12\" data-when='{\"field\":\"p12\",\"op\":\"eq\",\"value\":\"待练习\"}'></i><i class=\"p12\" data-when='{\"field\":\"p12\",\"op\":\"eq\",\"value\":\"看到两个版本\"}'></i><i class=\"p13\" data-when='{\"field\":\"p13\",\"op\":\"eq\",\"value\":\"待练习\"}'></i><i class=\"p14\" data-when='{\"field\":\"p14\",\"op\":\"eq\",\"value\":\"待练习\"}'></i><i class=\"p21\" data-when='{\"field\":\"p21\",\"op\":\"eq\",\"value\":\"待练习\"}'></i><i class=\"p21\" data-when='{\"field\":\"p21\",\"op\":\"eq\",\"value\":\"找到了编号来源\"}'></i><i class=\"p21\" data-when='{\"field\":\"p21\",\"op\":\"eq\",\"value\":\"看到本会话已改\"}'></i><i class=\"p22\" data-when='{\"field\":\"p22\",\"op\":\"eq\",\"value\":\"待练习\"}'></i><i class=\"p22\" data-when='{\"field\":\"p22\",\"op\":\"eq\",\"value\":\"看到了保存提示\"}'></i><i class=\"p23\" data-when='{\"field\":\"p23\",\"op\":\"eq\",\"value\":\"待练习\"}'></i><i class=\"p23\" data-when='{\"field\":\"p23\",\"op\":\"eq\",\"value\":\"库里有按钮帮助\"}'></i><i class=\"p23\" data-when='{\"field\":\"p23\",\"op\":\"eq\",\"value\":\"选书已保存\"}'></i><i class=\"p31\" data-when='{\"field\":\"p31\",\"op\":\"eq\",\"value\":\"待练习\"}'></i><i class=\"p31\" data-when='{\"field\":\"p31\",\"op\":\"eq\",\"value\":\"本会话已启用\"}'></i><i class=\"p32\" data-when='{\"field\":\"p32\",\"op\":\"eq\",\"value\":\"待练习\"}'></i><i class=\"p32\" data-when='{\"field\":\"p32\",\"op\":\"eq\",\"value\":\"工作目录已选好\"}'></i><i class=\"p32\" data-when='{\"field\":\"p32\",\"op\":\"eq\",\"value\":\"只读模块已启用\"}'></i><i class=\"p33\" data-when='{\"field\":\"p33\",\"op\":\"eq\",\"value\":\"待练习\"}'></i><i class=\"p33\" data-when='{\"field\":\"p33\",\"op\":\"eq\",\"value\":\"显示规则已启用\"}'></i><i class=\"p41\" data-when='{\"field\":\"p41\",\"op\":\"eq\",\"value\":\"待练习\"}'></i><i class=\"p41\" data-when='{\"field\":\"p41\",\"op\":\"eq\",\"value\":\"看到了缩略图\"}'></i><i class=\"p42\" data-when='{\"field\":\"p42\",\"op\":\"eq\",\"value\":\"待练习\"}'></i><i class=\"p42\" data-when='{\"field\":\"p42\",\"op\":\"eq\",\"value\":\"绘图预设已绑定\"}'></i><i class=\"p43\" data-when='{\"field\":\"p43\",\"op\":\"eq\",\"value\":\"待练习\"}'></i><i class=\"p43\" data-when='{\"field\":\"p43\",\"op\":\"eq\",\"value\":\"主音色已绑定\"}'></i></div><div class=\"index\" aria-hidden=\"true\"><span class=\"pin p11\"><panel-field ref=\"p11\" label=\"\" hide-value=\"\"></panel-field></span><span class=\"pin p12\"><panel-field ref=\"p12\" label=\"\" hide-value=\"\"></panel-field></span><span class=\"pin p13\"><panel-field ref=\"p13\" label=\"\" hide-value=\"\"></panel-field></span><span class=\"pin p14\"><panel-field ref=\"p14\" label=\"\" hide-value=\"\"></panel-field></span><span class=\"pin p21\"><panel-field ref=\"p21\" label=\"\" hide-value=\"\"></panel-field></span><span class=\"pin p22\"><panel-field ref=\"p22\" label=\"\" hide-value=\"\"></panel-field></span><span class=\"pin p23\"><panel-field ref=\"p23\" label=\"\" hide-value=\"\"></panel-field></span><span class=\"pin p31\"><panel-field ref=\"p31\" label=\"\" hide-value=\"\"></panel-field></span><span class=\"pin p32\"><panel-field ref=\"p32\" label=\"\" hide-value=\"\"></panel-field></span><span class=\"pin p33\"><panel-field ref=\"p33\" label=\"\" hide-value=\"\"></panel-field></span><span class=\"pin p41\"><panel-field ref=\"p41\" label=\"\" hide-value=\"\"></panel-field></span><span class=\"pin p42\"><panel-field ref=\"p42\" label=\"\" hide-value=\"\"></panel-field></span><span class=\"pin p43\"><panel-field ref=\"p43\" label=\"\" hide-value=\"\"></panel-field></span></div><panel-field ref=\"lesson\" class=\"cursor\" label=\"\" hide-value=\"\"></panel-field><details class=\"current lesson p11\" open><summary><span><small>聊天入门　/　01</small><b>发送第一条消息</b></span></summary><article><section class=\"step\" data-step=\"p11_0\"><small>第 1 / 1 步</small><p>在底部输入框输入「你好」，点右下角「发送」。你的消息在右边，向导的回答在左边。</p><details class=\"help\"><summary>找不到？</summary><p>输入框空着时，按钮叫「生成回复」。打字后才变成「发送」。如果报错，先检查发送键旁选的模型。</p></details></section></article></details><details class=\"current lesson p12\" open><summary><span><small>聊天入门　/　02</small><b>切换回复版本</b></span></summary><article><section class=\"step\" data-step=\"p12_0\"><small>第 1 / 2 步</small><p>把鼠标移到最新回答的右下角，点「重新生成」。等同一位置出现 2 / 2。</p><details class=\"help\"><summary>找不到？</summary><p>要选向导生成的回答，不是开场白。如果没有回答，先发「你好」。</p></details></section><section class=\"step\" data-step=\"p12_1\"><small>第 2 / 2 步</small><p>点页码左边的箭头。变成 1 / 2，就是切回了第一版。</p><details class=\"help\"><summary>找不到？</summary><p>两版文字可能相似，看页码比看正文更可靠。点右箭头可以换回来。</p></details></section></article></details><details class=\"current lesson p13\" open><summary><span><small>聊天入门　/　03</small><b>不发消息也能生成</b></span></summary><article><section class=\"step\" data-step=\"p13_0\"><small>第 1 / 1 步</small><p>让输入框保持空白，点右下角「生成回复」。向导会再说一条，右边不会多出你的消息。</p><details class=\"help\"><summary>找不到？</summary><p>有没写完的草稿就先复制留存，不用为换课清空它。等你愿意做这个练习时再留空。</p></details></section></article></details><details class=\"current lesson p14\" open><summary><span><small>聊天入门　/　04</small><b>从这里分叉</b></span></summary><article><section class=\"step\" data-step=\"p14_0\"><small>第 1 / 1 步</small><p>在想保留到这里的消息右下角点「⋯ → 从这里分叉」。看左栏：多了一段名称带「分叉」的对话，原对话还在。</p><details class=\"help\"><summary>找不到？</summary><p>点的是消息旁的菜单，不是窗口顶栏的菜单。分叉和原会话各自保存后续进度，在想继续学习的那一段确认。</p></details></section></article></details><details class=\"current lesson p21\" open><summary><span><small>对话资料　/　05</small><b>改本会话的练习编号</b></span></summary><article><section class=\"step\" data-step=\"p21_0\"><small>第 1 / 3 步</small><p>发「这次的练习编号是多少？」。把答案和右上「上下文 → 会话资料与历史注释 → 练习编号 · 正文」里的数值对照。</p><details class=\"help\"><summary>找不到？</summary><p>点条目文字看正文，不要关掉旁边的开关。新导入的向导默认是 101。</p></details></section><section class=\"step\" data-step=\"p21_1\"><small>第 2 / 3 步</small><p>在这个条目点「编辑贡献 → 启用覆盖并编辑」，把「贡献正文」改成「练习编号：205」，点「保存贡献」。</p><details class=\"help\"><summary>找不到？</summary><p>这次改的是会话覆盖，不是实体默认值。若已经是 205，就选一个不同的编号。</p></details></section><section class=\"step\" data-step=\"p21_2\"><small>第 3 / 3 步</small><p>关闭上下文，再发同一个问题。核对新答案和刚保存的数值，先前的消息仍保留原文。</p><details class=\"help\"><summary>找不到？</summary><p>若不同，先查这条资料是否启用，再看「上下文预览」。练完可在原条目点「恢复默认」下的「正文」。</p></details></section></article></details><details class=\"current lesson p22\" open><summary><span><small>对话资料　/　06</small><b>记下一条学习笔记</b></span></summary><article><section class=\"step\" data-step=\"p22_0\"><small>第 1 / 2 步</small><p>在右上「上下文 → 记忆本 → 查看与编辑条目」打开「我的学习进度」。在「记忆正文」写「已经会切换回复版本」，点「保存条目」。</p><details class=\"help\"><summary>找不到？</summary><p>这是留给你手动编辑的会话记忆。它不会替课程目录打勾。</p></details></section><section class=\"step\" data-step=\"p22_1\"><small>第 2 / 2 步</small><p>关闭记忆本，再点「查看与编辑条目」，核对刚写的那句话。</p><details class=\"help\"><summary>找不到？</summary><p>在同一段对话核对。新建普通会话会有自己的记忆本。</p></details></section></article></details><details class=\"current lesson p23\" open><summary><span><small>对话资料　/　07</small><b>看关键词怎样命中</b></span></summary><article><section class=\"step\" data-step=\"p23_0\"><small>第 1 / 3 步</small><p>在「全局设置 → 模块 → 世界书库」导入配套的「按钮帮助.json」，保存全局设置。</p><details class=\"help\"><summary>找不到？</summary><p>这节用的是世界书。课程导航.json 是状态面板，两个文件不能互换。</p></details></section><section class=\"step\" data-step=\"p23_1\"><small>第 2 / 3 步</small><p>在聊天顶栏的书本按钮「切换世界书」选「自定义」，勾「按钮帮助」后点「保存选书」。</p><details class=\"help\"><summary>找不到？</summary><p>这里只改当前会话的选书。</p></details></section><section class=\"step\" data-step=\"p23_2\"><small>第 3 / 3 步</small><p>在输入框打「从这里分叉」，先别发送。再次打开书本，查看命中的「分叉按钮」和命中来源。</p><details class=\"help\"><summary>找不到？</summary><p>不要覆盖已有草稿，可以在草稿末尾追加这几个字。最近的有效消息也可能命中。</p></details></section></article></details><details class=\"current lesson p31\" open><summary><span><small>模块与工具　/　08</small><b>给回答附一张操作清单</b></span></summary><article><section class=\"step\" data-step=\"p31_0\"><small>第 1 / 2 步</small><p>在右上「上下文 → 模块参与」把「回复后列操作清单」设为「本会话启用」。</p><details class=\"help\"><summary>找不到？</summary><p>如果尚未纳入，先点「纳入当前会话」。这是应答后的处理，会额外请求一次会话模型。</p></details></section><section class=\"step\" data-step=\"p31_1\"><small>第 2 / 2 步</small><p>关闭上下文，发「怎么新开一段会话？」。等回复完成，点它下方的「查看操作清单」。</p><details class=\"help\"><summary>找不到？</summary><p>没出现时先查这条回复的「处理记录」。练完可把模块设回「跟随实体」。</p></details></section></article></details><details class=\"current lesson p32\" open><summary><span><small>模块与工具　/　09</small><b>只授权读取一个文件</b></span></summary><article><section class=\"step\" data-step=\"p32_0\"><small>第 1 / 3 步</small><p>打开右上「会话设置」，把工作目录选为配套的「操作向导练习」文件夹，保存。</p><details class=\"help\"><summary>找不到？</summary><p>也可以用空目录自建「练习.txt」，写一个校验词。不要选含私人资料的目录。</p></details></section><section class=\"step\" data-step=\"p32_1\"><small>第 2 / 3 步</small><p>在「上下文 → 模块参与」把「只读练习文件」设为「本会话启用」。</p><details class=\"help\"><summary>找不到？</summary><p>需要支持工具调用的模型。如果尚未纳入，先点「纳入当前会话」。</p></details></section><section class=\"step\" data-step=\"p32_2\"><small>第 3 / 3 步</small><p>发「请读练习.txt，告诉我里面的校验词」。核对授权卡的文件名和目录。符合预期才点「允许这次调用」，再把回答与文件对照。</p><details class=\"help\"><summary>找不到？</summary><p>选目录不等于授权读取。读到的内容可能发给当前模型。授权范围不符可以拒绝，不把猜测当读取结果。</p></details></section></article></details><details class=\"current lesson p33\" open><summary><span><small>模块与工具　/　10</small><b>对照显示文字和原文</b></span></summary><article><section class=\"step\" data-step=\"p33_0\"><small>第 1 / 2 步</small><p>在「上下文 → 模块参与」将「替换回复标记」设为「本会话启用」。</p><details class=\"help\"><summary>找不到？</summary><p>这条规则只改聊天里看到的文字。</p></details></section><section class=\"step\" data-step=\"p33_1\"><small>第 2 / 2 步</small><p>发「请只回复这一行：按钮名称：发送」。如果显示「按钮：发送」，点这条回答下的「正则处理 · 查看原文」对照。</p><details class=\"help\"><summary>找不到？</summary><p>原文必须有「按钮名称：」才匹配。若模型写了其他文字，就不会出现这次替换。练完恢复「跟随实体」。</p></details></section></article></details><details class=\"current lesson p41\" open><summary><span><small>图片与声音　/　11</small><b>发送一张截图</b></span></summary><article><section class=\"step\" data-step=\"p41_0\"><small>第 1 / 2 步</small><p>点输入框下的「添加图片」，选配套的「聊天窗口.png」。看到缩略图说明图片已附上。</p><details class=\"help\"><summary>找不到？</summary><p>也可以选不含隐私的截图。还没发送，不想发时可以先移除。</p></details></section><section class=\"step\" data-step=\"p41_1\"><small>第 2 / 2 步</small><p>选支持图片的模型，输入「截图右下角的按钮上写着什么？」并发送。把回答与截图核对。</p><details class=\"help\"><summary>找不到？</summary><p>用的是能看图的聊天模型，不是绘图服务。没有合适的模型，可以先换课。</p></details></section></article></details><details class=\"current lesson p42\" open><summary><span><small>图片与声音　/　12</small><b>给回复配一幅插画</b></span></summary><article><section class=\"step\" data-step=\"p42_0\"><small>第 1 / 2 步</small><p>已有自己的绘图服务和绘图预设时，在「实体设置 → 模块装配 → 对话插画」选择预设，启用并保存实体。</p><details class=\"help\"><summary>找不到？</summary><p>预设在「全局设置 → 模块 → 绘图预设」管理。云服务可能计费。没配好就先练别课，不用把密钥发给向导。</p></details></section><section class=\"step\" data-step=\"p42_1\"><small>第 2 / 2 步</small><p>打开向导一条回答旁的「⋯ → 画一张」，填「桌面上的一盏台灯」，点「生成插画」。等图片出现在对应回复。</p><details class=\"help\"><summary>找不到？</summary><p>这是实际绘图请求。若看到服务错误就先核对预设，不要重复点击产生费用。</p></details></section></article></details><details class=\"current lesson p43\" open><summary><span><small>图片与声音　/　13</small><b>把一条回答读出来</b></span></summary><article><section class=\"step\" data-step=\"p43_0\"><small>第 1 / 2 步</small><p>已有可用的语音合成服务和音色时，在「实体设置 → 模块装配 → 角色语音」选主音色，启用并保存实体。</p><details class=\"help\"><summary>找不到？</summary><p>服务和音色在全局「语音合成」中管理。云服务可能计费。没有音色可先跳过。</p></details></section><section class=\"step\" data-step=\"p43_1\"><small>第 2 / 2 步</small><p>在一条回答的「⋯ → 生成语音」核对朗读内容，再开始合成。用回复下的播放器听一遍。</p><details class=\"help\"><summary>找不到？</summary><p>先核对朗读的是哪条回复。遇到错误看服务提示，不要连续重试。</p></details></section></article></details><details class=\"graduated lesson\" open><summary><b>全部课程已完成</b></summary><p>想再做一遍？打开课程目录，点一门已完成的课。</p></details><details class=\"catalog\" data-when='{\"field\":\"lesson\",\"op\":\"eq\",\"value\":0}'><summary>课程目录 <small class=\"score\"></small></summary></details><details class=\"catalog\" data-when='{\"field\":\"lesson\",\"op\":\"eq\",\"value\":1}'><summary>课程目录 <small class=\"score\"></small></summary></details><details class=\"catalog\" data-when='{\"field\":\"lesson\",\"op\":\"eq\",\"value\":2}'><summary>课程目录 <small class=\"score\"></small></summary></details><details class=\"catalog\" data-when='{\"field\":\"lesson\",\"op\":\"eq\",\"value\":3}'><summary>课程目录 <small class=\"score\"></small></summary></details><details class=\"catalog\" data-when='{\"field\":\"lesson\",\"op\":\"eq\",\"value\":4}'><summary>课程目录 <small class=\"score\"></small></summary></details><details class=\"catalog\" data-when='{\"field\":\"lesson\",\"op\":\"eq\",\"value\":5}'><summary>课程目录 <small class=\"score\"></small></summary></details><details class=\"catalog\" data-when='{\"field\":\"lesson\",\"op\":\"eq\",\"value\":6}'><summary>课程目录 <small class=\"score\"></small></summary></details><details class=\"catalog\" data-when='{\"field\":\"lesson\",\"op\":\"eq\",\"value\":7}'><summary>课程目录 <small class=\"score\"></small></summary></details><details class=\"catalog\" data-when='{\"field\":\"lesson\",\"op\":\"eq\",\"value\":8}'><summary>课程目录 <small class=\"score\"></small></summary></details><details class=\"catalog\" data-when='{\"field\":\"lesson\",\"op\":\"eq\",\"value\":9}'><summary>课程目录 <small class=\"score\"></small></summary></details><details class=\"catalog\" data-when='{\"field\":\"lesson\",\"op\":\"eq\",\"value\":10}'><summary>课程目录 <small class=\"score\"></small></summary></details><details class=\"catalog\" data-when='{\"field\":\"lesson\",\"op\":\"eq\",\"value\":11}'><summary>课程目录 <small class=\"score\"></small></summary></details><details class=\"catalog\" data-when='{\"field\":\"lesson\",\"op\":\"eq\",\"value\":12}'><summary>课程目录 <small class=\"score\"></small></summary></details><details class=\"catalog\" data-when='{\"field\":\"lesson\",\"op\":\"eq\",\"value\":13}'><summary>课程目录 <small class=\"score\"></small></summary></details><div class=\"current-strip\"><div class=\"current current-row p11\"><b>发送第一条消息</b><span>当前课</span></div><div class=\"current current-row p12\"><b>切换回复版本</b><span>当前课</span></div><div class=\"current current-row p13\"><b>不发消息也能生成</b><span>当前课</span></div><div class=\"current current-row p14\"><b>从这里分叉</b><span>当前课</span></div><div class=\"current current-row p21\"><b>改本会话的练习编号</b><span>当前课</span></div><div class=\"current current-row p22\"><b>记下一条学习笔记</b><span>当前课</span></div><div class=\"current current-row p23\"><b>看关键词怎样命中</b><span>当前课</span></div><div class=\"current current-row p31\"><b>给回答附一张操作清单</b><span>当前课</span></div><div class=\"current current-row p32\"><b>只授权读取一个文件</b><span>当前课</span></div><div class=\"current current-row p33\"><b>对照显示文字和原文</b><span>当前课</span></div><div class=\"current current-row p41\"><b>发送一张截图</b><span>当前课</span></div><div class=\"current current-row p42\"><b>给回复配一幅插画</b><span>当前课</span></div><div class=\"current current-row p43\"><b>把一条回答读出来</b><span>当前课</span></div></div><panel-actions source=\"fixed\"></panel-actions>",
+  "css": "[data-layout-root]{--inkglass:#255d54;--pale:#dceee8;--shine:rgba(255,255,255,.9);--tint:rgba(190,227,214,.65);--paper:color-mix(in srgb,var(--status-canvas) 92%,transparent);counter-reset:passed;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px 16px;padding:14px 18px 9px;border:1px solid color-mix(in srgb,var(--inkglass) 24%,var(--status-line));border-radius:17px;background:radial-gradient(ellipse at 100% 0%,var(--tint),transparent 65%),linear-gradient(160deg,var(--shine),transparent 36%),var(--paper);box-shadow:inset 0 1px 1px var(--shine);backdrop-filter:blur(14px);color:var(--status-ink)}html[data-theme=dark] [data-layout-root]{--inkglass:#a2ddca;--pale:#233e36;--shine:rgba(209,250,237,.12);--tint:rgba(48,96,80,.55)}.candidates,.index,.cursor,.step,.current,.graduated,[data-action-item],[data-kind=unavailable-actions],.status-actions-empty{display:none}.index{display:contents}.pin{display:block;position:absolute;width:0;height:0;overflow:hidden}.pin:has(:is([data-value=\"已完成\"],[data-value^=\"重练 · \"])){counter-increment:passed}.score:before{content:'已完成 ' counter(passed) ' / 13';color:var(--status-muted);padding-left:8px;font-size:12px;font-weight:400}.lesson,.catalog[open],[data-kind=controls]{grid-column:1/-1}.lesson>summary{display:flex;align-items:center;justify-content:space-between}.lesson>summary:after{content:'⌄';font:18px/1 var(--font-sans);color:var(--inkglass)}.lesson[open]>summary:after{content:'⌃'}.lesson summary small{display:block;font-size:12px;letter-spacing:.06em;color:var(--inkglass)}.lesson summary b{font-size:19px;line-height:1.6;font-weight:650}.step>small{float:right;margin:5px 0 3px 12px;font-size:12px;color:var(--status-muted)}.step>p,.lesson>p{margin:4px 0;font-size:14px;line-height:1.65}.help p{margin:5px 0;padding:8px 12px;border-radius:8px;background:var(--pale)}summary{cursor:pointer}.help summary,.catalog>summary{width:fit-content;font-weight:550;color:var(--inkglass);padding:4px 0}.help summary{font-size:13px}.status-action-button{font:600 13px/1.5 var(--font-sans);color:white;background:var(--inkglass);border:1px solid var(--inkglass);border-radius:9px;min-height:32px;padding:5px 14px;cursor:pointer}html[data-theme=dark] .status-action-button{color:#152c25}.status-action-button:hover{filter:brightness(1.06)}summary:focus-visible,button:focus-visible{outline:2px solid var(--inkglass);outline-offset:2px}[data-kind=actions]{justify-self:end;min-width:0}.catalog[open]~[data-kind=actions]{grid-column:1/-1;justify-self:stretch}.catalog[open]~[data-kind=actions] .status-action-group{display:block}.catalog[open]~[data-kind=actions] .status-action-list{display:grid;gap:3px;max-height:19rem;overflow-y:auto;overscroll-behavior:contain;padding:3px 5px 4px 2px;scrollbar-width:thin}.catalog[open]~[data-kind=actions] :is([data-action-item^=pick_],[data-action-item^=again_]){display:grid;justify-items:stretch;gap:2px}.catalog[open]~[data-kind=actions] .status-action-button{display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left;color:var(--status-ink);background:var(--paper);border:1px solid var(--status-line);font-weight:500}.catalog[open]~[data-kind=actions] .status-action-button:after{color:var(--inkglass);font-size:12px;white-space:nowrap}.catalog[open]~[data-kind=actions] [data-action-item]:before{font-size:12px;font-weight:650;color:var(--inkglass);padding:5px 3px 1px}.status-card-utilities{margin:1px 0 0}.status-edit-trigger{display:none}.status-action-log{color:var(--status-muted)}[data-layout-root]:not(:has([data-kind=actions])) .catalog{display:none}@container status-panel (max-width:440px){[data-layout-root]{padding:11px;gap:6px 8px}.lesson summary b{font-size:17px}.step>small{float:none;margin:0}.status-action-button{padding-inline:9px}.score:before{padding-left:4px}.catalog>summary{font-size:13px}}@container status-panel (max-width:310px){[data-layout-root]{grid-template-columns:1fr}[data-kind=actions]{justify-self:stretch;grid-column:1}.status-action-button{width:100%}}@media(prefers-reduced-transparency:reduce){[data-layout-root]{background:var(--status-canvas);backdrop-filter:none;box-shadow:none}}:root:has(.cursor[data-value=\"0\"]):not(:has(.candidates>i)) .graduated{display:block}:root:has(.cursor[data-value=\"1\"]),:root:has(.cursor[data-value=\"0\"]):has(.candidates>.p11:first-child){--p11:block;--tag-p11:'当前课'} .current.p11{display:var(--p11,none)}.catalog:not([open])~[data-kind=actions] [data-action-item^=\"p11_\"]{display:var(--p11,none)}.lesson.p11:not([open])~.catalog:not([open])~[data-kind=actions] [data-action-item^=\"p11_\"]{display:none}:root:has(.p11 [data-value^=\"重练 · \"]) :is(.current-row.p11 span,.lesson.p11 summary small):after{content:'　✓ 重练中'}:root:has(.p11 :is([data-value=\"待练习\"],[data-value=\"重练 · 从头开始\"])) [data-step=\"p11_0\"]{display:block}:root:has(.p11 [data-value=\"已完成\"]){--state-p11:'✓ 已完成 · 重练'}:root:has(.p11 [data-value^=\"重练 · \"]){--state-p11:'✓ 重练中'}:root:has(.p11 [data-value]:not([data-value=\"已完成\"]):not([data-value=\"待练习\"]):not([data-value^=\"重练 · \"])){--state-p11:'接着学'}[data-action=pick_p11]:after,[data-action=again_p11]:after{content:var(--tag-p11,var(--state-p11,'开始')) '　›'}:root:has(.cursor[data-value=\"2\"]),:root:has(.cursor[data-value=\"0\"]):has(.candidates>.p12:first-child){--p12:block;--tag-p12:'当前课'} .current.p12{display:var(--p12,none)}.catalog:not([open])~[data-kind=actions] [data-action-item^=\"p12_\"]{display:var(--p12,none)}.lesson.p12:not([open])~.catalog:not([open])~[data-kind=actions] [data-action-item^=\"p12_\"]{display:none}:root:has(.p12 [data-value^=\"重练 · \"]) :is(.current-row.p12 span,.lesson.p12 summary small):after{content:'　✓ 重练中'}:root:has(.p12 :is([data-value=\"待练习\"],[data-value=\"重练 · 从头开始\"])) [data-step=\"p12_0\"]{display:block}:root:has(.p12 :is([data-value=\"看到两个版本\"],[data-value=\"重练 · 看到两个版本\"])) [data-step=\"p12_1\"]{display:block}:root:has(.p12 [data-value=\"已完成\"]){--state-p12:'✓ 已完成 · 重练'}:root:has(.p12 [data-value^=\"重练 · \"]){--state-p12:'✓ 重练中'}:root:has(.p12 [data-value]:not([data-value=\"已完成\"]):not([data-value=\"待练习\"]):not([data-value^=\"重练 · \"])){--state-p12:'接着学'}[data-action=pick_p12]:after,[data-action=again_p12]:after{content:var(--tag-p12,var(--state-p12,'开始')) '　›'}:root:has(.cursor[data-value=\"3\"]),:root:has(.cursor[data-value=\"0\"]):has(.candidates>.p13:first-child){--p13:block;--tag-p13:'当前课'} .current.p13{display:var(--p13,none)}.catalog:not([open])~[data-kind=actions] [data-action-item^=\"p13_\"]{display:var(--p13,none)}.lesson.p13:not([open])~.catalog:not([open])~[data-kind=actions] [data-action-item^=\"p13_\"]{display:none}:root:has(.p13 [data-value^=\"重练 · \"]) :is(.current-row.p13 span,.lesson.p13 summary small):after{content:'　✓ 重练中'}:root:has(.p13 :is([data-value=\"待练习\"],[data-value=\"重练 · 从头开始\"])) [data-step=\"p13_0\"]{display:block}:root:has(.p13 [data-value=\"已完成\"]){--state-p13:'✓ 已完成 · 重练'}:root:has(.p13 [data-value^=\"重练 · \"]){--state-p13:'✓ 重练中'}:root:has(.p13 [data-value]:not([data-value=\"已完成\"]):not([data-value=\"待练习\"]):not([data-value^=\"重练 · \"])){--state-p13:'接着学'}[data-action=pick_p13]:after,[data-action=again_p13]:after{content:var(--tag-p13,var(--state-p13,'开始')) '　›'}:root:has(.cursor[data-value=\"4\"]),:root:has(.cursor[data-value=\"0\"]):has(.candidates>.p14:first-child){--p14:block;--tag-p14:'当前课'} .current.p14{display:var(--p14,none)}.catalog:not([open])~[data-kind=actions] [data-action-item^=\"p14_\"]{display:var(--p14,none)}.lesson.p14:not([open])~.catalog:not([open])~[data-kind=actions] [data-action-item^=\"p14_\"]{display:none}:root:has(.p14 [data-value^=\"重练 · \"]) :is(.current-row.p14 span,.lesson.p14 summary small):after{content:'　✓ 重练中'}:root:has(.p14 :is([data-value=\"待练习\"],[data-value=\"重练 · 从头开始\"])) [data-step=\"p14_0\"]{display:block}:root:has(.p14 [data-value=\"已完成\"]){--state-p14:'✓ 已完成 · 重练'}:root:has(.p14 [data-value^=\"重练 · \"]){--state-p14:'✓ 重练中'}:root:has(.p14 [data-value]:not([data-value=\"已完成\"]):not([data-value=\"待练习\"]):not([data-value^=\"重练 · \"])){--state-p14:'接着学'}[data-action=pick_p14]:after,[data-action=again_p14]:after{content:var(--tag-p14,var(--state-p14,'开始')) '　›'}:root:has(.cursor[data-value=\"5\"]),:root:has(.cursor[data-value=\"0\"]):has(.candidates>.p21:first-child){--p21:block;--tag-p21:'当前课'} .current.p21{display:var(--p21,none)}.catalog:not([open])~[data-kind=actions] [data-action-item^=\"p21_\"]{display:var(--p21,none)}.lesson.p21:not([open])~.catalog:not([open])~[data-kind=actions] [data-action-item^=\"p21_\"]{display:none}:root:has(.p21 [data-value^=\"重练 · \"]) :is(.current-row.p21 span,.lesson.p21 summary small):after{content:'　✓ 重练中'}:root:has(.p21 :is([data-value=\"待练习\"],[data-value=\"重练 · 从头开始\"])) [data-step=\"p21_0\"]{display:block}:root:has(.p21 :is([data-value=\"找到了编号来源\"],[data-value=\"重练 · 找到了编号来源\"])) [data-step=\"p21_1\"]{display:block}:root:has(.p21 :is([data-value=\"看到本会话已改\"],[data-value=\"重练 · 看到本会话已改\"])) [data-step=\"p21_2\"]{display:block}:root:has(.p21 [data-value=\"已完成\"]){--state-p21:'✓ 已完成 · 重练'}:root:has(.p21 [data-value^=\"重练 · \"]){--state-p21:'✓ 重练中'}:root:has(.p21 [data-value]:not([data-value=\"已完成\"]):not([data-value=\"待练习\"]):not([data-value^=\"重练 · \"])){--state-p21:'接着学'}[data-action=pick_p21]:after,[data-action=again_p21]:after{content:var(--tag-p21,var(--state-p21,'开始')) '　›'}:root:has(.cursor[data-value=\"6\"]),:root:has(.cursor[data-value=\"0\"]):has(.candidates>.p22:first-child){--p22:block;--tag-p22:'当前课'} .current.p22{display:var(--p22,none)}.catalog:not([open])~[data-kind=actions] [data-action-item^=\"p22_\"]{display:var(--p22,none)}.lesson.p22:not([open])~.catalog:not([open])~[data-kind=actions] [data-action-item^=\"p22_\"]{display:none}:root:has(.p22 [data-value^=\"重练 · \"]) :is(.current-row.p22 span,.lesson.p22 summary small):after{content:'　✓ 重练中'}:root:has(.p22 :is([data-value=\"待练习\"],[data-value=\"重练 · 从头开始\"])) [data-step=\"p22_0\"]{display:block}:root:has(.p22 :is([data-value=\"看到了保存提示\"],[data-value=\"重练 · 看到了保存提示\"])) [data-step=\"p22_1\"]{display:block}:root:has(.p22 [data-value=\"已完成\"]){--state-p22:'✓ 已完成 · 重练'}:root:has(.p22 [data-value^=\"重练 · \"]){--state-p22:'✓ 重练中'}:root:has(.p22 [data-value]:not([data-value=\"已完成\"]):not([data-value=\"待练习\"]):not([data-value^=\"重练 · \"])){--state-p22:'接着学'}[data-action=pick_p22]:after,[data-action=again_p22]:after{content:var(--tag-p22,var(--state-p22,'开始')) '　›'}:root:has(.cursor[data-value=\"7\"]),:root:has(.cursor[data-value=\"0\"]):has(.candidates>.p23:first-child){--p23:block;--tag-p23:'当前课'} .current.p23{display:var(--p23,none)}.catalog:not([open])~[data-kind=actions] [data-action-item^=\"p23_\"]{display:var(--p23,none)}.lesson.p23:not([open])~.catalog:not([open])~[data-kind=actions] [data-action-item^=\"p23_\"]{display:none}:root:has(.p23 [data-value^=\"重练 · \"]) :is(.current-row.p23 span,.lesson.p23 summary small):after{content:'　✓ 重练中'}:root:has(.p23 :is([data-value=\"待练习\"],[data-value=\"重练 · 从头开始\"])) [data-step=\"p23_0\"]{display:block}:root:has(.p23 :is([data-value=\"库里有按钮帮助\"],[data-value=\"重练 · 库里有按钮帮助\"])) [data-step=\"p23_1\"]{display:block}:root:has(.p23 :is([data-value=\"选书已保存\"],[data-value=\"重练 · 选书已保存\"])) [data-step=\"p23_2\"]{display:block}:root:has(.p23 [data-value=\"已完成\"]){--state-p23:'✓ 已完成 · 重练'}:root:has(.p23 [data-value^=\"重练 · \"]){--state-p23:'✓ 重练中'}:root:has(.p23 [data-value]:not([data-value=\"已完成\"]):not([data-value=\"待练习\"]):not([data-value^=\"重练 · \"])){--state-p23:'接着学'}[data-action=pick_p23]:after,[data-action=again_p23]:after{content:var(--tag-p23,var(--state-p23,'开始')) '　›'}:root:has(.cursor[data-value=\"8\"]),:root:has(.cursor[data-value=\"0\"]):has(.candidates>.p31:first-child){--p31:block;--tag-p31:'当前课'} .current.p31{display:var(--p31,none)}.catalog:not([open])~[data-kind=actions] [data-action-item^=\"p31_\"]{display:var(--p31,none)}.lesson.p31:not([open])~.catalog:not([open])~[data-kind=actions] [data-action-item^=\"p31_\"]{display:none}:root:has(.p31 [data-value^=\"重练 · \"]) :is(.current-row.p31 span,.lesson.p31 summary small):after{content:'　✓ 重练中'}:root:has(.p31 :is([data-value=\"待练习\"],[data-value=\"重练 · 从头开始\"])) [data-step=\"p31_0\"]{display:block}:root:has(.p31 :is([data-value=\"本会话已启用\"],[data-value=\"重练 · 本会话已启用\"])) [data-step=\"p31_1\"]{display:block}:root:has(.p31 [data-value=\"已完成\"]){--state-p31:'✓ 已完成 · 重练'}:root:has(.p31 [data-value^=\"重练 · \"]){--state-p31:'✓ 重练中'}:root:has(.p31 [data-value]:not([data-value=\"已完成\"]):not([data-value=\"待练习\"]):not([data-value^=\"重练 · \"])){--state-p31:'接着学'}[data-action=pick_p31]:after,[data-action=again_p31]:after{content:var(--tag-p31,var(--state-p31,'开始')) '　›'}:root:has(.cursor[data-value=\"9\"]),:root:has(.cursor[data-value=\"0\"]):has(.candidates>.p32:first-child){--p32:block;--tag-p32:'当前课'} .current.p32{display:var(--p32,none)}.catalog:not([open])~[data-kind=actions] [data-action-item^=\"p32_\"]{display:var(--p32,none)}.lesson.p32:not([open])~.catalog:not([open])~[data-kind=actions] [data-action-item^=\"p32_\"]{display:none}:root:has(.p32 [data-value^=\"重练 · \"]) :is(.current-row.p32 span,.lesson.p32 summary small):after{content:'　✓ 重练中'}:root:has(.p32 :is([data-value=\"待练习\"],[data-value=\"重练 · 从头开始\"])) [data-step=\"p32_0\"]{display:block}:root:has(.p32 :is([data-value=\"工作目录已选好\"],[data-value=\"重练 · 工作目录已选好\"])) [data-step=\"p32_1\"]{display:block}:root:has(.p32 :is([data-value=\"只读模块已启用\"],[data-value=\"重练 · 只读模块已启用\"])) [data-step=\"p32_2\"]{display:block}:root:has(.p32 [data-value=\"已完成\"]){--state-p32:'✓ 已完成 · 重练'}:root:has(.p32 [data-value^=\"重练 · \"]){--state-p32:'✓ 重练中'}:root:has(.p32 [data-value]:not([data-value=\"已完成\"]):not([data-value=\"待练习\"]):not([data-value^=\"重练 · \"])){--state-p32:'接着学'}[data-action=pick_p32]:after,[data-action=again_p32]:after{content:var(--tag-p32,var(--state-p32,'开始')) '　›'}:root:has(.cursor[data-value=\"10\"]),:root:has(.cursor[data-value=\"0\"]):has(.candidates>.p33:first-child){--p33:block;--tag-p33:'当前课'} .current.p33{display:var(--p33,none)}.catalog:not([open])~[data-kind=actions] [data-action-item^=\"p33_\"]{display:var(--p33,none)}.lesson.p33:not([open])~.catalog:not([open])~[data-kind=actions] [data-action-item^=\"p33_\"]{display:none}:root:has(.p33 [data-value^=\"重练 · \"]) :is(.current-row.p33 span,.lesson.p33 summary small):after{content:'　✓ 重练中'}:root:has(.p33 :is([data-value=\"待练习\"],[data-value=\"重练 · 从头开始\"])) [data-step=\"p33_0\"]{display:block}:root:has(.p33 :is([data-value=\"显示规则已启用\"],[data-value=\"重练 · 显示规则已启用\"])) [data-step=\"p33_1\"]{display:block}:root:has(.p33 [data-value=\"已完成\"]){--state-p33:'✓ 已完成 · 重练'}:root:has(.p33 [data-value^=\"重练 · \"]){--state-p33:'✓ 重练中'}:root:has(.p33 [data-value]:not([data-value=\"已完成\"]):not([data-value=\"待练习\"]):not([data-value^=\"重练 · \"])){--state-p33:'接着学'}[data-action=pick_p33]:after,[data-action=again_p33]:after{content:var(--tag-p33,var(--state-p33,'开始')) '　›'}:root:has(.cursor[data-value=\"11\"]),:root:has(.cursor[data-value=\"0\"]):has(.candidates>.p41:first-child){--p41:block;--tag-p41:'当前课'} .current.p41{display:var(--p41,none)}.catalog:not([open])~[data-kind=actions] [data-action-item^=\"p41_\"]{display:var(--p41,none)}.lesson.p41:not([open])~.catalog:not([open])~[data-kind=actions] [data-action-item^=\"p41_\"]{display:none}:root:has(.p41 [data-value^=\"重练 · \"]) :is(.current-row.p41 span,.lesson.p41 summary small):after{content:'　✓ 重练中'}:root:has(.p41 :is([data-value=\"待练习\"],[data-value=\"重练 · 从头开始\"])) [data-step=\"p41_0\"]{display:block}:root:has(.p41 :is([data-value=\"看到了缩略图\"],[data-value=\"重练 · 看到了缩略图\"])) [data-step=\"p41_1\"]{display:block}:root:has(.p41 [data-value=\"已完成\"]){--state-p41:'✓ 已完成 · 重练'}:root:has(.p41 [data-value^=\"重练 · \"]){--state-p41:'✓ 重练中'}:root:has(.p41 [data-value]:not([data-value=\"已完成\"]):not([data-value=\"待练习\"]):not([data-value^=\"重练 · \"])){--state-p41:'接着学'}[data-action=pick_p41]:after,[data-action=again_p41]:after{content:var(--tag-p41,var(--state-p41,'开始')) '　›'}:root:has(.cursor[data-value=\"12\"]),:root:has(.cursor[data-value=\"0\"]):has(.candidates>.p42:first-child){--p42:block;--tag-p42:'当前课'} .current.p42{display:var(--p42,none)}.catalog:not([open])~[data-kind=actions] [data-action-item^=\"p42_\"]{display:var(--p42,none)}.lesson.p42:not([open])~.catalog:not([open])~[data-kind=actions] [data-action-item^=\"p42_\"]{display:none}:root:has(.p42 [data-value^=\"重练 · \"]) :is(.current-row.p42 span,.lesson.p42 summary small):after{content:'　✓ 重练中'}:root:has(.p42 :is([data-value=\"待练习\"],[data-value=\"重练 · 从头开始\"])) [data-step=\"p42_0\"]{display:block}:root:has(.p42 :is([data-value=\"绘图预设已绑定\"],[data-value=\"重练 · 绘图预设已绑定\"])) [data-step=\"p42_1\"]{display:block}:root:has(.p42 [data-value=\"已完成\"]){--state-p42:'✓ 已完成 · 重练'}:root:has(.p42 [data-value^=\"重练 · \"]){--state-p42:'✓ 重练中'}:root:has(.p42 [data-value]:not([data-value=\"已完成\"]):not([data-value=\"待练习\"]):not([data-value^=\"重练 · \"])){--state-p42:'接着学'}[data-action=pick_p42]:after,[data-action=again_p42]:after{content:var(--tag-p42,var(--state-p42,'开始')) '　›'}:root:has(.cursor[data-value=\"13\"]),:root:has(.cursor[data-value=\"0\"]):has(.candidates>.p43:first-child){--p43:block;--tag-p43:'当前课'} .current.p43{display:var(--p43,none)}.catalog:not([open])~[data-kind=actions] [data-action-item^=\"p43_\"]{display:var(--p43,none)}.lesson.p43:not([open])~.catalog:not([open])~[data-kind=actions] [data-action-item^=\"p43_\"]{display:none}:root:has(.p43 [data-value^=\"重练 · \"]) :is(.current-row.p43 span,.lesson.p43 summary small):after{content:'　✓ 重练中'}:root:has(.p43 :is([data-value=\"待练习\"],[data-value=\"重练 · 从头开始\"])) [data-step=\"p43_0\"]{display:block}:root:has(.p43 :is([data-value=\"主音色已绑定\"],[data-value=\"重练 · 主音色已绑定\"])) [data-step=\"p43_1\"]{display:block}:root:has(.p43 [data-value=\"已完成\"]){--state-p43:'✓ 已完成 · 重练'}:root:has(.p43 [data-value^=\"重练 · \"]){--state-p43:'✓ 重练中'}:root:has(.p43 [data-value]:not([data-value=\"已完成\"]):not([data-value=\"待练习\"]):not([data-value^=\"重练 · \"])){--state-p43:'接着学'}[data-action=pick_p43]:after,[data-action=again_p43]:after{content:var(--tag-p43,var(--state-p43,'开始')) '　›'}.catalog[open]~[data-kind=actions] :is([data-action-item^=pick_p1],[data-action-item^=again_p1]):nth-child(1 of :is([data-action-item^=pick_p1],[data-action-item^=again_p1])):before{content:'聊天入门'}.catalog[open]~[data-kind=actions] :is([data-action-item^=pick_p2],[data-action-item^=again_p2]):nth-child(1 of :is([data-action-item^=pick_p2],[data-action-item^=again_p2])):before{content:'对话资料'}.catalog[open]~[data-kind=actions] :is([data-action-item^=pick_p3],[data-action-item^=again_p3]):nth-child(1 of :is([data-action-item^=pick_p3],[data-action-item^=again_p3])):before{content:'模块与工具'}.catalog[open]~[data-kind=actions] :is([data-action-item^=pick_p4],[data-action-item^=again_p4]):nth-child(1 of :is([data-action-item^=pick_p4],[data-action-item^=again_p4])):before{content:'图片与声音'}.current-strip{display:none}.catalog[open]~.current-strip{display:block;grid-column:1/-1}.current-row{padding:5px 11px;background:var(--pale);border-inline-start:3px solid var(--inkglass);font-size:13px}.current-row span{float:right;color:var(--inkglass)}:root:has(.cursor[data-value=\"0\"]) .current-strip{display:none}"
+}
