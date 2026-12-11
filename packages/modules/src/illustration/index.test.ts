@@ -55,7 +55,12 @@ it.each([
   expect(withIllustration.issue).toBeUndefined()
   expect(withIllustration.tool.description).toContain(previous.resourceId)
   expect(withIllustration.tool.description).not.toContain(previous.assetId)
-  await expect(withIllustration.scope({ scene: '保留原图服装', references: [previous.resourceId] })).resolves.toContain(previous.name)
+  const reuse = { scene: '保留原图服装', references: [previous.resourceId] }
+  const remembered = await withIllustration.scope(reuse)
+  if (typeof remembered === 'string') throw new Error('插画引用缺少精确授权范围')
+  expect(remembered.description).toContain(previous.name)
+  const [renumbered] = mod.contributeTools!(config, { ...scope, sessionIllustrations: [{ ...previous, name: '本轮插画 1' }] })
+  expect(await renumbered.scope(reuse)).toEqual({ exactScope: remembered.exactScope, description: expect.stringContaining('本轮插画 1') })
   const textPreset: ImagePreset = { id: preset.id, name: '纯文字', service: 'siliconflow', model: 'Qwen/Qwen-Image' }
   const [textOnly] = mod.contributeTools!(config, { ...scope, imagePresets: [textPreset] })
   expect(textOnly.issue).toBeUndefined()

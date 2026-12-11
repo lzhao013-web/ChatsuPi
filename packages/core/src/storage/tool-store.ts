@@ -56,8 +56,9 @@ export class ToolStore {
   grants(sessionId: string): ToolGrant[] {
     return this.db.prepare('SELECT key, scope, instance_id AS instanceId FROM tool_grants WHERE session_id = ?').all(sessionId) as ToolGrant[]
   }
-  grant(sessionId: string, grant: ToolGrant): void {
-    this.db.prepare('INSERT OR IGNORE INTO tool_grants VALUES (?, ?, ?, ?)').run(sessionId, grant.key, grant.scope, grant.instanceId)
+  grant(sessionId: string, ...grants: ToolGrant[]): void {
+    const rows = grants.map(() => '(?, ?, ?, ?)').join(', ')
+    this.db.prepare(`INSERT OR IGNORE INTO tool_grants VALUES ${rows}`).run(...grants.flatMap(({ key, scope, instanceId }) => [sessionId, key, scope, instanceId]))
   }
   entityGrants(entityId: string): ToolGrant[] {
     const rows = this.db.prepare('SELECT key, scope, instance_id AS instanceId FROM entity_tool_grants WHERE entity_id = ?').all(entityId) as ToolGrant[]

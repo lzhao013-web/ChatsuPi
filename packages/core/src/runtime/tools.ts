@@ -47,11 +47,13 @@ export class RunTools {
   get awaitingApproval(): boolean { return this.approvals.size > 0 }
   get hasRunGrant(): boolean { return this.runGrants.size > 0 }
   private save(call: ToolCallRecord): void { this.store.saveCall(call); this.notify() }
-  approve({ callId, allow, remember, textEdits: edits, targetChoice, imageChoice, denialReason }: Omit<ToolApprovalCommand, 'type' | 'sessionId' | 'runId'>): void {
+  approve({ callId, allow, remember, rememberResource, textEdits: edits, targetChoice, imageChoice, denialReason }: Omit<ToolApprovalCommand, 'type' | 'sessionId' | 'runId'>): void {
     const pending = this.approvals.get(callId)
     if (!pending) throw new Error('此调用已经结束或未在等待授权')
     const call = this.calls.get(callId)!
     const decision: ApprovalDecision = allow ? { allow, choice: imageChoice ?? targetChoice } : { allow, reason: denialReason }
+    const resourceGrant = pending.tool.resourceGrant
+    if (rememberResource && (!allow || !resourceGrant || call.imageRequest || call.targetChoices)) throw new Error('当前决定不能保存素材授权')
     if (call.imageRequest) {
       if (remember || edits || targetChoice) throw new Error('请先处理图片请求，或拒绝调用')
       if (call.imageRequest.url) {
@@ -88,13 +90,23 @@ export class RunTools {
       const { entityGrant, instanceId } = pending.tool
       if (!allow || !entityGrant) throw new Error('此工具请求不支持跨会话授权')
       this.store.saveEntityGrant(this.runId, { key: entityGrant.key, scope: entityGrant.scope, instanceId })
-    } else if (allow && remember) {
-      const { key, instanceId, sessionGrant } = pending.tool
-      const scope = remember === 'session' ? sessionGrant?.scope : pending.scope
-      if (scope === undefined) throw new Error('此工具不支持在本会话内放行所有资源')
-      this.store.grant(this.sessionId, { key, scope, instanceId })
+    } else if (allow && (remember || rememberResource)) {
+      const { key, instanceId, sessionGrant, autoGrant } = pending.tool
+      const scopes: string[] = []
+      if (remember) {
+        const scope = remember === 'auto' ? autoGrant?.scope : remember === 'session' ? sessionGrant?.scope : pending.scope
+        if (scope === undefined) throw new Error('此工具不支持这项会话授权')
+        scopes.push(scope)
+      }
+      if (rememberResource && resourceGrant) scopes.push(resourceGrant.scope)
+      this.store.grant(this.sessionId, ...scopes.map(scope => ({ key, scope, instanceId })))
     }
     this.resolveApproval(callId, decision)
+  }
+  private sessionAllows(tool: ToolInfo, scope: string, exactScope?: string): boolean {
+    const scopes = new Set(this.store.grants(this.sessionId).filter(grant => grant.key === tool.key).map(grant => grant.scope))
+    if (scopes.has(scope) || (exactScope !== undefined && scopes.has(exactScope)) || (tool.sessionGrant && scopes.has(tool.sessionGrant.scope))) return true
+    return !!tool.autoGrant && scopes.has(tool.autoGrant.scope) && (!tool.resourceGrant?.required || scopes.has(tool.resourceGrant.scope))
   }
   private resolveApproval(callId: string, decision: ApprovalDecision): void {
     const approval = this.approvals.get(callId)
@@ -103,10 +115,10 @@ export class RunTools {
     approval.resolve(decision)
     this.notifyApproval(callId, false)
   }
-  private wait(call: ToolCallRecord, tool: ToolInfo, signal?: AbortSignal): Promise<ApprovalDecision> {
+  private wait(call: ToolCallRecord, tool: ToolInfo, signal?: AbortSignal, exactScope = call.scope): Promise<ApprovalDecision> {
     return new Promise(resolve => {
       const abort = () => this.resolveApproval(call.callId, { allow: false })
-      const pending: Approval = { tool, scope: call.scope, resolve: decision => { signal?.removeEventListener('abort', abort); resolve(decision) } }
+      const pending: Approval = { tool, scope: exactScope, resolve: decision => { signal?.removeEventListener('abort', abort); resolve(decision) } }
       this.approvals.set(call.callId, pending)
       signal?.addEventListener('abort', abort, { once: true })
       this.save(call)
@@ -126,6 +138,7 @@ export class RunTools {
     const raw = args
     args = businessArguments(args)
     let info: ToolInfo
+    let exactScope: string | undefined
     let selectedHere = false
     let automatic = false
     let change: PreparedToolChange | undefined
@@ -152,6 +165,7 @@ export class RunTools {
         const policy = item.tool.approvalPolicy?.(args, target)
         if (policy === 'automatic') automatic = true
         else if (policy && 'entityGrant' in policy) info = { ...info, entityGrant: { ...policy.entityGrant, key: item.info.key } }
+        else if (policy && 'autoGrant' in policy) info = { ...info, ...policy, sessionGrant: policy.resourceGrant?.required ? undefined : info.sessionGrant }
         else if (policy) info = { ...info, sessionGrant: policy.sessionGrant }
       }
       call.tool = info
@@ -159,7 +173,9 @@ export class RunTools {
       if (imageInput?.resourceId && imageInput.url) throw new ToolError('配置图片不能同时指定资源 ID 和远程地址。')
       if (imageInput?.url && this.submittedImages.length) throw new ToolError('本轮已有附图，不能同时指定远程图片地址。要使用附图，请省略图片地址后重新提议。')
       const impact = await item.scope(args)
-      const scope = target ? `${target.label}${selectedHere ? ` · ${target.id.slice(-8)}` : ''} — ${impact}` : impact
+      const description = typeof impact === 'string' ? impact : impact.description
+      if (typeof impact !== 'string') exactScope = impact.exactScope
+      const scope = target ? `${target.label}${selectedHere ? ` · ${target.id.slice(-8)}` : ''} — ${description}` : description
       if ('prepareChange' in item.tool) {
         let imageId: string | undefined
         if (imageInput?.resourceId) {
@@ -215,11 +231,10 @@ export class RunTools {
     const entityGrant = info.entityGrant
     const grantedAcrossSessions = entityGrant && this.store.hasEntityGrant(this.runId, entityGrant.key, entityGrant.scope)
     const granted = grantedAcrossSessions || (!selectedHere && (info.runGrant ? this.runGrants.has(info.key)
-      : !change && this.store.grants(this.sessionId).some(grant => grant.key === info.key &&
-        (grant.scope === call.scope || grant.scope === info.sessionGrant?.scope))))
+      : !change && this.sessionAllows(info, call.scope, exactScope)))
     if (granted && info.runGrant) call.approvedBy = 'existing-run'
     if (!granted) {
-      const decision = await this.wait(call, info, signal)
+      const decision = await this.wait(call, info, signal, exactScope)
       if (!decision.allow) return this.blockApproval(call, '用户未批准执行', decision.reason, signal)
     }
     signal?.throwIfAborted()

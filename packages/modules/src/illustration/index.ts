@@ -62,10 +62,11 @@ export function illustration(draw: DrawTool): ModuleDefinition<IllustrationConfi
       // 拟写提示词只影响手动拟写，不应使已授予的角色绘图权限失效。
       const toolPreset = preset && { ...preset, draftPrompt: undefined }
       const sessionGrant = { scope: attached.length && limits?.maxRefs ? '使用此绘图配置、实体素材和当前消息附图' : '使用此绘图配置和实体素材', notice: '允许角色在本会话按需发送绘图描述和所选素材，可能产生费用。', exactLabel: '记住相同绘图请求' }
-      const illustrationGrant = {
-        ...sessionGrant, scope: '将生成的插画用作参考图',
-        notice: '允许角色向绘图服务发送绘图描述和所选参考图，包括本会话以后生成的插画。可能产生费用。',
+      const autoGrant = {
+        scope: '本会话自动绘图', label: '本会话自动绘图', exactLabel: sessionGrant.exactLabel, allowLabel: '允许这次绘图', enableLabel: '开启自动绘图',
+        notice: `此角色可用当前配置${limits?.maxRefs ? `和${attached.length ? '实体素材、当前消息附图' : '实体素材'}` : ''}连续绘图，不再逐张确认。每次绘图都可能产生费用。`,
       }
+      const illustrationGrant = { scope: '将生成的插画用作参考图', label: '允许使用本会话已生成和之后生成的插画作参考图' }
       const referenceGuide = limits?.maxRefs
         ? `${limits.minRefs > 0 ? '必须提供' : '可提供'} ${referenceRange(limits)}参考图。references 按顺序填写消息附图或会话插画的 resourceId，或实体素材 ID。实体素材：${JSON.stringify(sources)}。会话插画（最新生成的在前）：${JSON.stringify(Array.from(illustrations.values(), ({ resourceId, name }) => ({ resourceId, name })))}。同一轮要先出图再参考它绘图时，等上一批出图成功，再在下次调用的 references 填入结果里注明可用作绘图参考图的 resourceId。在 scene 中说明各图用途。`
         : '不接受参考图。'
@@ -96,13 +97,17 @@ export function illustration(draw: DrawTool): ModuleDefinition<IllustrationConfi
           const selectedIllustrations = referenceIds.filter(id => illustrations.has(id))
           const request = selectedIllustrations.length ? { drawing, selectedIllustrations } : drawing
           const hash = createHash('sha256').update(JSON.stringify(request)).digest('hex')
-          return `${target}，可能产生费用。参考图：${names.join('、') || '无'}。请求标识：${hash}`
+          const description = `${target}，可能产生费用。参考图：${names.join('、') || '无'}。请求标识：${hash}`
+          if (!selectedIllustrations.length) return description
+          // 旧的精确授权按完整描述匹配。新增授权绑定有序的资源 ID，不受插画编号或显示名影响。
+          const identity = createHash('sha256').update(JSON.stringify([drawing, referenceIds])).digest('hex')
+          return { description, exactScope: `绘图请求「${drawing.prompt.slice(0, 48)}」 · ${identity}` }
         },
         tool: {
           name: 'generate_image', label: '生成插画', parameters: z.toJSONSchema(parameters),
           description: `根据本轮对话拟写 scene 并画一张图。常驻词自动加入。extras 可选编号：${JSON.stringify(config.extras.map((text, i) => [i, text]))}。${referenceGuide}`,
-          approvalPolicy: input => parseToolArguments(args, input).references?.some(id => illustrations.has(id))
-            ? { sessionGrant: illustrationGrant } : undefined,
+          approvalPolicy: input => ({ autoGrant, resourceGrant: limits?.maxRefs
+            ? { ...illustrationGrant, required: (parseToolArguments(args, input).references ?? []).some(id => illustrations.has(id)) } : undefined }),
           execute: (_callId, input, signal) => execute(prepare(input).drawing, signal!),
         },
       }]

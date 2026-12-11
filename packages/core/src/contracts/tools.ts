@@ -10,10 +10,14 @@ export interface ToolInfo {
   moduleManaged?: true
   issueAction?: 'session-settings' | 'module-settings'
   sessionGrant?: { scope: string; notice: string; exactLabel?: string }
+  /** 素材授权只允许使用素材，不代替本次请求的执行授权。 */
+  resourceGrant?: { scope: string; label: string; required: boolean }
+  /** 用户显式开启后按当前配置执行。涉及额外素材时还需要对应的素材授权。 */
+  autoGrant?: { scope: string; label: string; notice: string; exactLabel: string; allowLabel: string; enableLabel: string }
   entityGrant?: { key: string; scope: string; notice: string }
   runGrant?: { label: string; notice: string }
 }
-export type ToolApprovalMemory = boolean | 'session' | 'run' | 'entity'
+export type ToolApprovalMemory = boolean | 'session' | 'run' | 'entity' | 'auto'
 // 会话开关跟随工具实例，不使用包含版本、配置和资源范围的授权键。
 export function toolPreferenceKey({ moduleId, instanceId, toolId }: Pick<ToolInfo, 'moduleId' | 'instanceId' | 'toolId'>): string {
   return JSON.stringify([moduleId, instanceId, toolId])

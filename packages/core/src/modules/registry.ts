@@ -22,6 +22,7 @@ interface ModuleTool extends Omit<AgentTool, 'execute'> {
   /** 以解析后的参数声明授权范围。自动执行仅用于不披露用户数据、没有外部副作用的操作。 */
   approvalPolicy?: (args: unknown, target?: { id: string; label: string }) => 'automatic'
     | { sessionGrant: NonNullable<ToolInfo['sessionGrant']> }
+    | { autoGrant: NonNullable<ToolInfo['autoGrant']>; resourceGrant?: ToolInfo['resourceGrant'] }
     | { entityGrant: Omit<NonNullable<ToolInfo['entityGrant']>, 'key'> }
     | undefined
 }
@@ -50,7 +51,8 @@ export interface ToolContribution<T extends ModuleTool | ReviewableTool | ReplyA
   /** 按本次调用解析对象。多项匹配由用户选择，授权和执行只使用选中项的参数。 */
   resolveTargets?: (args: unknown) => { id: string; label: string; hint?: string; args: unknown }[] | undefined
   approvalText?: { fields: (args: unknown) => Record<string, string>; execute: (callId: string, args: unknown, fields: Record<string, string>, signal: AbortSignal) => Promise<ModuleToolResult> }
-  scope: (args: unknown) => Promise<string>
+  /** 展示名称会变化时，以 exactScope 记住请求，description 仍用于本次确认。 */
+  scope: (args: unknown) => Promise<string | { description: string; exactScope: string }>
   // 会话级授权范围不能与单次调用的范围重合。
   sessionGrant?: ToolInfo['sessionGrant']
   /** 声明后只接受单次或本轮授权，不读取或保存会话授权。 */

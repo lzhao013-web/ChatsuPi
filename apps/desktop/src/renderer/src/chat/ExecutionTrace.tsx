@@ -5,7 +5,7 @@ import { ProcessingTrace } from './ProcessingTrace'
 import { Fragment, useId, useState, type ReactNode } from 'react'
 import { ChevronRight, Download, ImagePlus, List, ShieldAlert } from 'lucide-react'
 import type { ReplyDisplayMode } from '@chatsupi/core/configuration'
-import type { ChatCommand, ChatMessage, ChatState, RunProgress, RunStep, RunSummary, ToolApprovalCommand, ToolApprovalMemory, ToolCallRecord } from '@chatsupi/core/chat-contracts'
+import type { ChatCommand, ChatMessage, ChatState, RunProgress, RunStep, RunSummary, ToolApprovalCommand, ToolApprovalMemory, ToolCallRecord, ToolInfo } from '@chatsupi/core/chat-contracts'
 import { Button } from '../components/ui/button'
 import { activitySummary, callSummary, replyThoughts, replyTimeline, runStatusNames, toolCallSummary, toolResultImages, toolResultSummary, toolResultText, triggerNames, type ActivitySegment } from './transcript'
 import { GenerationStatus, ThinkingPanel } from './GenerationStatus'
@@ -94,8 +94,26 @@ function ToolDiagnostics({ call }: { call: ToolCallRecord }) {
     <details className="chat-sub-disclosure" onToggle={e => setRaw(e.currentTarget.open)}><summary>原始记录 · 只读</summary>{raw && <pre className="tool-data-surface">{JSON.stringify(call, null, 2)}</pre>}</details></>
 }
 
+type DrawingMemory = boolean | 'auto'
+function DrawingApprovalModes({ grant, memory, choose, busy, edited }: {
+  grant: NonNullable<ToolInfo['autoGrant']>; memory: DrawingMemory; choose: (value: DrawingMemory) => void; busy?: boolean; edited: boolean
+}) {
+  const name = useId(), noticeId = `${name}-notice`
+  return <>
+    <fieldset className="tool-approval-modes" role="radiogroup" disabled={busy}>
+      <legend>绘图授权</legend>
+      {([[false, '仅这次'], [true, grant.exactLabel], ['auto', grant.label]] as const).map(([value, label]) => <label key={String(value)} className="check-label tool-approval-remember">
+        <input type="radio" name={name} checked={memory === value} disabled={edited && value !== false} aria-describedby={value === 'auto' && memory === 'auto' ? noticeId : undefined} onChange={() => choose(value)} />{label}
+      </label>)}
+    </fieldset>
+    {memory === 'auto' && <p className="tool-approval-notice" id={noticeId}>{grant.notice}</p>}
+  </>
+}
+
 export function ToolCard({ call, state, send, busy, standalone = false }: TraceView & { call: ToolCallRecord; standalone?: boolean }) {
   const [remember, setRemember] = useState(false)
+  const [drawingMemory, setDrawingMemory] = useState<DrawingMemory>(false)
+  const [rememberResource, setRememberResource] = useState(false)
   const [showParameters, setShowParameters] = useState(false)
   const [choice, setChoice] = useState<{ approval: boolean; expanded: boolean } | null>(null)
   const [edits, setEdits] = useState<Record<string,string> | null>(null)
@@ -103,16 +121,23 @@ export function ToolCard({ call, state, send, busy, standalone = false }: TraceV
   const needsApproval = !!send && active && call.status === 'awaiting' && !!call.scope
   const expanded = choice?.approval === needsApproval ? choice.expanded : needsApproval
   const summary = callSummary(call)
-  const sessionGrant = call.tool?.sessionGrant, runGrant = call.tool?.runGrant, entityGrant = call.tool?.entityGrant, preview = call.changePreview
+  const autoGrant = call.tool?.autoGrant, resourceGrant = call.tool?.resourceGrant
+  const sessionGrant = autoGrant ? undefined : call.tool?.sessionGrant, runGrant = call.tool?.runGrant, entityGrant = call.tool?.entityGrant, preview = call.changePreview
+  const hasSessionGrant = (scope: string) => state.toolGrants.some(grant => !grant.entityWide && grant.key === call.tool?.key && grant.scope === scope)
+  const autoAllowed = autoGrant && hasSessionGrant(autoGrant.scope)
+  const resourceAllowed = !!resourceGrant && hasSessionGrant(resourceGrant.scope)
+  const primaryMemory = autoGrant ? !autoAllowed && !edits && drawingMemory : !preview && !runGrant && !sessionGrant && !edits && remember
   const command = call.name === 'run_command'
+  const primaryLabel = autoGrant ? (primaryMemory === 'auto' ? autoGrant.enableLabel : autoGrant.allowLabel)
+    : preview ? (preview.kind === 'create' ? '创建文件' : '应用本次修改') : command ? '运行一次' : '允许这次调用'
   const outcome = command && (call.status === 'succeeded' || call.status === 'failed') ? toolResultSummary(call.result) : undefined
   const heading = preview?.kind === 'configuration'
     ? '应用配置修改？'
     : preview ? (preview.kind === 'create' ? '确认新建文件' : '确认修改文件')
       : command ? '运行这条本机命令？'
         : `需要你授权执行：${call.tool?.label ?? call.name}`
-  const decide = (allow: boolean, memory: ToolApprovalMemory, options?: Pick<ToolApprovalCommand, 'targetChoice' | 'imageChoice' | 'denialReason'>) => {
-    send?.({ type: 'tool.approve', sessionId: state.session!.id, runId: call.runId, callId: call.callId, allow, remember: memory, ...options, ...(allow && edits ? { textEdits: edits } : {}) })
+  const decide = (allow: boolean, remember: ToolApprovalMemory, options?: Pick<ToolApprovalCommand, 'targetChoice' | 'imageChoice' | 'denialReason'>) => {
+    send?.({ type: 'tool.approve', sessionId: state.session!.id, runId: call.runId, callId: call.callId, allow, remember, ...(allow && rememberResource && resourceGrant && !resourceAllowed ? { rememberResource: true } : {}), ...options, ...(allow && edits ? { textEdits: edits } : {}) })
   }
   const denial = <DenyApproval key={`${call.callId}:${call.targetChoices ? 'target' : call.imageRequest ? 'image' : 'execute'}`} label={command ? '拒绝' : '拒绝调用'} disabled={busy} deny={denialReason => decide(false, false, { denialReason })} />
   return <article className={`tool-call tool-${call.status}`} data-testid="tool-call" data-call-id={call.callId} data-run-id={call.runId}>
@@ -154,13 +179,22 @@ export function ToolCard({ call, state, send, busy, standalone = false }: TraceV
                 </>}
           </div>}
           {preview && <ChangePreview preview={preview} trial />}
-          {runGrant ? <p className="tool-approval-notice">{runGrant.notice}</p> : sessionGrant ? <p className="tool-approval-notice">{sessionGrant.notice}</p> : !preview && <>
+          {runGrant ? <p className="tool-approval-notice">{runGrant.notice}</p> : sessionGrant ? <p className="tool-approval-notice">{sessionGrant.notice}</p> : !autoGrant && !preview && <>
             <p className="tool-approval-notice">{entityGrant?.notice ?? '只批准此工具请求。停止不能撤销已发生的读取、传输或费用。'}</p>
             <label className="check-label tool-approval-remember"><input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} />记住本会话相同工具、配置与范围的授权</label>
           </>}
           {call.proposedText && <details className="inspector-disclosure tool-approval-disclosure"><summary>查看或修改本次提示词</summary><div className="tool-approval-prompt-fields">{Object.entries(edits ?? call.proposedText).map(([key,value]) => <label key={key}>{key}<textarea aria-label={key} value={value} onChange={e => setEdits({ ...call.proposedText, ...edits, [key]: e.target.value })} /></label>)}</div></details>}
+          {autoGrant && <div className="tool-approval-options">
+            {autoAllowed ? <p className="tool-approval-notice"><strong>{autoGrant.label}已启用</strong>{resourceGrant?.required && !resourceAllowed && '。不勾选下方选项时，批准仅允许这次使用参考图。'}</p>
+              : <DrawingApprovalModes grant={autoGrant} memory={primaryMemory} choose={setDrawingMemory} busy={busy} edited={!!edits} />}
+            {edits && <p className="tool-approval-notice">修改后的提示词仅用于这次绘图。</p>}
+          </div>}
+          {resourceGrant && <label className="check-label tool-approval-remember">
+            <input type="checkbox" disabled={busy || resourceAllowed} checked={resourceAllowed || rememberResource} onChange={event => setRememberResource(event.target.checked)} />
+            <span>{resourceGrant.label}</span>{resourceAllowed && <span className="ui-pill is-success" aria-hidden="true">已允许</span>}
+          </label>}
           <div className="tool-approval-actions">
-            <Button type="button" disabled={busy} onClick={() => decide(true, !preview && !runGrant && !sessionGrant && remember)}>{preview ? (preview.kind === 'create' ? '创建文件' : '应用本次修改') : command ? '运行一次' : '允许这次调用'}</Button>
+            <Button type="button" disabled={busy} onClick={() => decide(true, primaryMemory)}>{primaryLabel}</Button>
             {!preview && entityGrant && <Button type="button" variant="secondary" className="tool-approval-scope-btn" disabled={busy} onClick={() => decide(true, 'entity')}>允许{entityGrant.scope}</Button>}
             {runGrant && <Button type="button" variant="secondary" className="tool-approval-scope-btn" disabled={busy} onClick={() => decide(true, 'run')}>{runGrant.label}</Button>}
             {!preview && sessionGrant && !edits && <>
@@ -279,7 +313,7 @@ function ActivityGroup({ segments, run, thinkingStep, displayMode, renderText, s
 }) {
   const calls = segments.flatMap((segment) => segment.calls)
   const renderCalls = (items: ToolCallRecord[], standalone = false) => {
-    if (items.length === 1) return <ToolCard call={items[0]} {...{ standalone, state, send, busy }} />
+    if (items.length === 1) return <ToolCard key={items[0].callId} call={items[0]} {...{ standalone, state, send, busy }} />
     if (!standalone) return <ToolCallBatch calls={items} {...{ state, send, busy }} />
     return <ActivityDisclosure label={toolCallSummary(items)} run={run} calls={items} thinking={false}>
       {items.map((call) => <ToolCard key={call.callId} {...{ call, state, send, busy }} />)}

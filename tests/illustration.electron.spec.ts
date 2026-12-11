@@ -178,7 +178,7 @@ test('手动与角色绘图共用预设，授权编辑、回复版本和指定�
     const withRefs = JSON.parse(preset.workflow); withRefs['10'] = { class_type: 'LoadImage', inputs: { image: '%ref1%' } }
     await command({ type: 'global.save', config: { ...(await load()).global, imagePresets: [{ ...preset, workflow: JSON.stringify(withRefs) }] } })
     wantsTool = true; await composer.fill('按这张图重新画'); await page.getByRole('button', { name: '发送', exact: true }).click(); await expect.poll(async () => (await load(id)).toolCalls[0]?.proposedText?.['提示词']).toContain('场景初稿')
-    const call = (await load(id)).toolCalls[0]; const approval = page.getByTestId('tool-call').filter({ hasText: '需要你授权执行' }); await approval.getByText('查看或修改本次提示词').click(); await approval.getByLabel('提示词', { exact:true }).fill('仅本次修改'); await approval.getByRole('button', { name:'允许这次调用' }).click(); await expect.poll(async () => (await load(id)).executions.at(-1)!.status).toBe('succeeded'); expect(prompts[1]).toBe('仅本次修改')
+    const call = (await load(id)).toolCalls[0]; const approval = page.getByTestId('tool-call').filter({ hasText: '需要你授权执行' }); await approval.getByText('查看或修改本次提示词').click(); await approval.getByLabel('提示词', { exact:true }).fill('仅本次修改'); await approval.getByRole('button', { name:'允许这次绘图', exact: true }).click(); await expect.poll(async () => (await load(id)).executions.at(-1)!.status).toBe('succeeded'); expect(prompts[1]).toBe('仅本次修改')
     const done = await load(id); expect(uploads).toBe(1); const attached = done.session!.messages.find(m => m.text === '按这张图重新画')!.images![0]; expect(done.toolCalls[0].args).toMatchObject({ scene: '场景初稿', references: [attached.resourceId] }); expect(done.illustrations?.at(-1)?.references).toEqual([attached.assetId]); const messageId = done.session!.messages.at(-1)!.id; expect(done.illustrations?.at(-1)).toMatchObject({ source: 'tool', runId: call.runId, messageId }); const reply = page.locator(`[data-message-id="${messageId}"]`); await expect(reply.locator('figure > img')).toBeVisible()
     await command({ type: 'regenerate', sessionId: id, version: await version(), messageId, allowTools: false }); await expect.poll(async () => (await load(id)).session!.messages.at(-1)!.runId).not.toBe(call.runId); await expect(reply.locator('figure')).toHaveCount(0)
     const fork = async () => {
@@ -248,7 +248,7 @@ test('手动与角色绘图共用预设，授权编辑、回复版本和指定�
     const placed = await command({ type: 'send', sessionId: id, version: await version(), text: '画场景图并和换装清单一起放到面板。' })
     if (placed.kind !== 'run') throw new Error('未启动投递测试')
     const drawingApproval = page.getByTestId('tool-call').filter({ hasText: '需要你授权执行' })
-    await drawingApproval.getByRole('button', { name: '允许这次调用' }).click()
+    await drawingApproval.getByRole('button', { name: '允许这次绘图', exact: true }).click()
     await expect.poll(async () => (await load(id)).executions.find(run => run.id === placed.id)?.status).toBe('succeeded')
     const latest = await load(id), placedMessage = latest.session!.messages.at(-1)!
     expect(latest.toolCalls.filter(call => call.runId === placed.id).map(call => [call.callId, call.status])).toEqual([
