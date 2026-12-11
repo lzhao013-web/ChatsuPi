@@ -59,7 +59,7 @@ test('宽窄窗口均使用单行图标顶栏，会话设置和操作保持可�
       return { initialProfileId: model.id, initialModelId: model.modelId, longProfileId: long.id, longModelId: long.modelId, firstPersonaId: firstPersona.id, secondPersonaId: secondPersona.id }
     })
     await page.reload()
-    await page.getByRole('button', { name: '创建第一个实体' }).click()
+    await page.getByRole('button', { name: '空白实体', exact: true }).click()
     await page.locator('[role="radio"][data-preset-id="assistant"]').click()
     await page.getByLabel('实体名称').fill('旅行规划与行程整理助手')
     await page.getByRole('button', { name: '创建实体与会话', exact: true }).click()

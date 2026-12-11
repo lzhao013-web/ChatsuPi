@@ -160,7 +160,7 @@ test('删除场景：列出全部所属会话，确认后只清除该场景及�
   await remove.click()
   await confirm.getByRole('button', { name: '删除场景和会话' }).click()
   await expect(page.getByRole('button', { name: '场景操作：河港调查组' })).toHaveCount(0)
-  await expect(page.getByRole('heading', { name: '选择实体，继续对话' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '你的对话，由你组合' })).toBeVisible()
   const retained = await load()
   expect(retained.entities.map(e => e.id)).toEqual([retained.guideEntityId, a.id, b.id])
   expect(retained.scenes.map(s => s.id)).toEqual([keep.scene!.id])
@@ -543,7 +543,7 @@ test('多人场景：邀请保留原历史，按作者编译、重试和轮流�
 test('完整界面：创建助手、多资料、模型设置、发送和编辑消息', async () => {
   const { global } = await load()
   await command({ type: 'global.save', config: { ...global, chatPreferences: { ...global.chatPreferences, autoSessionTitle: false } } })
-  await page.getByRole('button', { name: '创建第一个实体' }).click()
+  await page.getByRole('button', { name: '空白实体', exact: true }).click()
   await page.locator('[role="radio"][data-preset-id="assistant"]').click()
   await page.getByLabel('实体名称').fill('界面验收助手')
   await page.getByRole('button', { name: '创建实体与会话', exact: true }).click()

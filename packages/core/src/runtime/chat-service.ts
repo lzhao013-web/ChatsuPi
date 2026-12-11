@@ -542,13 +542,15 @@ export class ChatService {
     this.store.registerGuide(entity.id)
     return entity
   }
-  private openGuide(global: GlobalConfiguration, requested?: string): string {
+  private openGuide(global: GlobalConfiguration, requested?: string, fresh?: true): string {
     return this.store.transaction(() => {
       const existing = this.store.guide()
       if (requested && !existing) throw new Error('内置向导已删除，请重新打开')
       if (existing) {
         const sessionId = this.store.resumeGuideSession(existing.entityId, existing.sessionId, requested)
-        if (sessionId) return sessionId
+        if (sessionId && (!fresh || (this.store.session(sessionId).messages.length === 0 && this.store.executions(sessionId).length === 0))) {
+          return sessionId
+        }
       }
       const settings = { modelProfileId: global.defaultModelProfileId, userPersonaId: null, workspaceDirectory: null }
       const entity = existing ? this.store.entity(existing.entityId) : this.createGuide(global)
@@ -742,7 +744,7 @@ export class ChatService {
         const id = this.presets.command(command)
         return id === null ? { kind: 'done' } : { kind: 'preset', id }
       }
-      case 'guide.open': return { kind: 'session', id: this.openGuide(global, command.resumeSessionId) }
+      case 'guide.open': return { kind: 'session', id: this.openGuide(global, command.resumeSessionId, command.fresh) }
       case 'entity.import': case 'entity.start': {
         const source = command.type === 'entity.import' ? command.file.content : command.preset && this.presets.get(command.preset.id, command.preset.revision)
         const assets = command.type === 'entity.import' ? unpackEntityImages(command.file.content) : null

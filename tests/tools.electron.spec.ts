@@ -2602,7 +2602,7 @@ test('纯工具实例独立纳入、逐项停用、移除后保留记录与入�
 test('界面装配两个工具模块、独立纳入、逐项开关及批准调用', async () => {
   await configureModel(page, { provider: { kind: 'openai-compatible', baseUrl: endpoint, modelId: 'test-model', authMode: 'none' }, maxTokens: 256, temperature: null })
   await page.reload()
-  await page.getByRole('button', { name: '创建第一个实体' }).click()
+  await page.getByRole('button', { name: '空白实体', exact: true }).click()
   await page.locator('[role="radio"][data-preset-id="assistant"]').click()
   await page.getByRole('button', { name: '创建实体与会话', exact: true }).click()
   await openEntitySettings(page)

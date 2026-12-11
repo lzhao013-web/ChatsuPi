@@ -35,14 +35,20 @@ function requiresUserName(items: ModuleTemplate[], modules: ModuleDescriptor[], 
   })
 }
 
-type Source = { kind: 'blank' | 'file' } | { kind: 'preset'; id: string }
-export function CreateEditor({ state, create, save, close }: {
+export type CreateSource = { kind: 'blank' | 'file' } | { kind: 'preset'; id: string }
+export function CreateEditor({ state, initialSource, create, save, close }: {
   state: ChatState
+  initialSource?: CreateSource
   create: (command: Extract<ChatCommand, { type: 'entity.start' | 'entity.import' }>) => Promise<void>
   save: (command: ChatCommand) => Promise<void>
   close: () => void
 }) {
-  const [source, setSource] = useState<Source>({ kind: 'blank' })
+  const [initial] = useState<CreateSource>(() =>
+    initialSource && (initialSource.kind !== 'preset' || state.presets.some((item) => item.id === initialSource.id))
+      ? initialSource
+      : { kind: 'blank' },
+  )
+  const [source, setSource] = useState<CreateSource>(initial)
   const [presetQuery, setPresetQuery] = useState('')
   const [modulesExpanded, setModulesExpanded] = useState(false)
   const [regularName, setRegularName] = useState('新实体'), [fileName, setFileName] = useState('')
@@ -56,12 +62,15 @@ export function CreateEditor({ state, create, save, close }: {
   const { discard, confirmDialog } = useConfirm()
   const formId = useId(), modelFieldId = useId(), personaFieldId = useId()
   const personaHintId = `${personaFieldId}-required`
-  const fileInput = useRef<HTMLInputElement>(null), nameInput = useRef<HTMLInputElement>(null), personaInput = useRef<HTMLSelectElement>(null)
+  const fileInput = useRef<HTMLInputElement>(null), fileTrigger = useRef<HTMLButtonElement>(null), nameInput = useRef<HTMLInputElement>(null), personaInput = useRef<HTMLSelectElement>(null)
   useLayoutEffect(() => {
-    if (!manage) { nameInput.current?.focus(); nameInput.current?.select() }
+    if (!manage) {
+      if (source.kind === 'file' && !draft) fileTrigger.current?.focus()
+      else { nameInput.current?.focus(); nameInput.current?.select() }
+    }
   }, [manage])
 
-  const choose = (next: Source) => { setSource(next); setModulesExpanded(false); setError('') }
+  const choose = (next: CreateSource) => { setSource(next); setModulesExpanded(false); setError('') }
   const isFile = source.kind === 'file'
   const name = isFile ? fileName : regularName
   const preset = source.kind === 'preset' ? state.presets.find(item => item.id === source.id) : undefined
@@ -101,7 +110,8 @@ export function CreateEditor({ state, create, save, close }: {
     } catch (cause) { setError(cause instanceof Error ? cause.message : '读取实体文件失败') }
     finally { setReading(false) }
   }
-  const dirty = source.kind === 'preset' || draft !== null || regularName !== '新实体' || modelId !== defaults.model || personaId !== defaults.persona
+  const sameSource = source.kind === initial.kind && (source.kind !== 'preset' || initial.kind !== 'preset' || source.id === initial.id)
+  const dirty = !sameSource || draft !== null || regularName !== '新实体' || modelId !== defaults.model || personaId !== defaults.persona
   const cancel = async () => {
     if (!busy && (!dirty || await discard('关闭后不会保留本次新建实体的设置。'))) close()
   }
@@ -169,7 +179,7 @@ export function CreateEditor({ state, create, save, close }: {
                 <input type="file" ref={fileInput} hidden aria-label="导入实体 JSON 文件" accept=".json,application/json" onChange={(event) => {
                   const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; if (file) void readFile(file)
                 }} />
-                <button type="button" className="create-file-picker" onClick={() => fileInput.current?.click()}><FolderOpen size={16} />{reading ? '正在读取…' : draft ? '更换文件' : '选择实体文件'}<span>JSON</span></button>
+                <button ref={fileTrigger} type="button" className="create-file-picker" onClick={() => fileInput.current?.click()}><FolderOpen size={16} />{reading ? '正在读取…' : draft ? '更换文件' : '选择实体文件'}<span>JSON</span></button>
               </>}
               {content && <div className="create-module-preview">
                 <p>{items.length} 个初始模块{isFile && draft && ` · ${Object.keys(draft.file.content.images).length} 张图片素材`}</p>

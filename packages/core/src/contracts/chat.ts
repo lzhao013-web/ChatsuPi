@@ -251,7 +251,8 @@ export const chatCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('entity.save'), id, revision: version, name, instances: z.array(instanceSchema), confirmedRemovedIds: z.array(id), confirmedSessionIds: z.array(id), imageLibrary: imageLibrarySchema.optional(), appearance: entityAppearanceSchema.optional(), replyDisplayMode: replyDisplayModeSchema.optional() }).strict(),
   z.object({ type: z.literal('entity.pin'), id, pinned: z.boolean() }).strict(),
   z.object({ type: z.literal('entity.delete'), id, revision: version, confirmedSessionIds: z.array(id) }).strict(),
-  z.strictObject({ type: z.literal('guide.open'), resumeSessionId: id.optional() }),
+  z.strictObject({ type: z.literal('guide.open'), resumeSessionId: id.optional(), fresh: z.literal(true).optional() })
+    .refine((value) => !(value.resumeSessionId && value.fresh), '指定恢复会话时不能同时请求新建空白会话'),
   z.object({ type: z.literal('session.create'), entityId: id, title: name.optional() }).strict(),
   z.strictObject({ type: z.literal('session.fork'), ...sessionTarget, messageId: id }),
   z.object({ type: z.literal('session.rename'), sessionId: id, title: sessionTitleSchema }).strict(),

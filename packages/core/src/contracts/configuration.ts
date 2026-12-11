@@ -72,6 +72,7 @@ export const chatPreferencesSchema = z.object({
   notifyReplyCompleted: z.boolean().default(true),
   notifyToolApproval: z.boolean().default(true),
   downloadTokenizers: z.boolean().optional(),
+  hideHomeGuide: z.boolean().optional(),
 }).strict().prefault({})
 export const globalConfigurationSchema = z.object({
   schemaVersion: z.literal(1), revision: z.number().int().positive(),

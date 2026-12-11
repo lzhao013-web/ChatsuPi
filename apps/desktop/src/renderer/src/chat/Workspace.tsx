@@ -18,7 +18,8 @@ import { WorkspaceWelcome } from './WorkspaceWelcome'
 import { EntityEditor } from './EntityEditor'
 import { NavigationActions } from './EntityActions'
 import { DeleteDialog, type DeleteTarget } from './DeleteDialog'
-import { CreateEditor } from './CreateEditor'
+import { CreateEditor, type CreateSource } from './CreateEditor'
+import { openPracticeGuide, PRACTICE_ENTITY_NAME } from './practice-guide'
 import { PresetManager } from './PresetManager'
 import { GlobalSettings, type SettingsPage } from './GlobalSettings'
 import { SessionSettings } from './SessionSettings'
@@ -62,7 +63,7 @@ import { runStatusNames as statusNames } from './transcript'
 import { SceneSpeakerPicker } from './SceneSpeakerPicker'
 import { SceneAvatar, SceneEditor, type SceneEdit } from './SceneEditor'
 
-type Editor = SceneEdit | { kind: 'attach-image'; imageId: string } | { kind: 'custom-macros'; session: Session; names: ReturnType<typeof sessionMacroNames> } | { kind: 'speech'; target: SpeechTarget } | { kind: 'illustration'; messageId: string; sessionId: string } | { kind: 'input-preview'; intent: RunIntent; fromUsage?: true } | { kind: 'create' } | { kind: 'presets'; presetId?: string } | { kind: 'entity'; entity: Entity } | { kind: 'global'; initialPage?: SettingsPage; showModelConnection?: boolean } | { kind: 'session-settings'; openMembers?: true } | { kind: 'world-books'; sessionId: string } |
+type Editor = SceneEdit | { kind: 'attach-image'; imageId: string } | { kind: 'custom-macros'; session: Session; names: ReturnType<typeof sessionMacroNames> } | { kind: 'speech'; target: SpeechTarget } | { kind: 'illustration'; messageId: string; sessionId: string } | { kind: 'input-preview'; intent: RunIntent; fromUsage?: true } | { kind: 'create'; initialSource?: CreateSource } | { kind: 'presets'; presetId?: string } | { kind: 'entity'; entity: Entity } | { kind: 'global'; initialPage?: SettingsPage; showModelConnection?: boolean } | { kind: 'session-settings'; openMembers?: true } | { kind: 'world-books'; sessionId: string } |
   { kind: 'message'; session: Session; target: EditableMessage | null } | { kind: 'entry'; session: Session; entry: ModuleEntry; item: ContextItem } | { kind: 'snapshots' } | { kind: 'tools' } | { kind: 'session-title'; session: SessionSummary } |
   { kind: 'custom'; session: Session; entry: CustomEntry | null; initialMode: ModuleMode } | { kind: 'include'; session: Session; instance: ModuleInstance } | { kind: 'variable'; session: Session; binding: VariableBinding } | { kind: 'delete'; target: DeleteTarget }
 
@@ -388,20 +389,39 @@ export function Workspace() {
     }
     catch (cause) { await refresh(); throw cause }
   }
-  const openGuide = async ({ target, resumeSessionId, imageId }: { target?: GuideReference; resumeSessionId?: string; imageId?: string } = {}) => {
+  const openGuide = async ({ target, resumeSessionId, imageId, prompt }: { target?: GuideReference; resumeSessionId?: string; imageId?: string; prompt?: string } = {}) => {
     setEditor(null)
     if (navigationOpen) closeDrawer('navigation')
     follow.current = true
     try {
-      const result = await execute({ type: 'guide.open', resumeSessionId })
+      const result = await execute({ type: 'guide.open', ...(prompt ? { fresh: true } : { resumeSessionId }) })
       if (result.kind !== 'session') throw new Error('未打开向导会话')
       if (imageId) attachImages(result.id, [imageId])
+      if (prompt) {
+        setDrafts(current => ({ ...current, [result.id]: prompt }))
+        setDraftRefs(current => {
+          if (!current[result.id]?.length) return current
+          const next = { ...current }
+          delete next[result.id]
+          return next
+        })
+      }
       if (target) setDraftRefs(current => {
         const refs = current[result.id] ?? []
         return { ...current, [result.id]: [...refs.filter(r => r.id !== target.id || r.kind !== target.kind), target] }
       })
       requestAnimationFrame(() => composerRef.current?.focus())
     } catch (cause) { setError(cause instanceof Error ? cause.message : '无法打开向导') }
+  }
+  const openPractice = async () => {
+    if (!state) return
+    setEditor(null)
+    if (navigationOpen) closeDrawer('navigation')
+    follow.current = true
+    try {
+      await openPracticeGuide(state, { select: async (id) => { await select(id) }, execute })
+      requestAnimationFrame(() => composerRef.current?.focus())
+    } catch (cause) { setError(cause instanceof Error ? cause.message : '无法开启操作向导') }
   }
   const choose = (id: string | null) => {
     if (id && state?.guideEntityId && state.sessions.some(s => s.id === id && s.sceneId === state.guideEntityId)) { void openGuide({ resumeSessionId: id }); return }
@@ -587,6 +607,29 @@ export function Workspace() {
     await remove({ type: 'scene.delete', id: scene.id, revision: scene.revision, confirmedSessionIds: sessions.map(item => item.id) })
     return true
   }
+  const isHome = state.selection === 'none' && !selectedGroupId
+  const goHome = () => {
+    setEntityId(null)
+    if (navigationOpen) closeDrawer('navigation')
+    if (state.selection !== 'none') void select(null).catch((cause: unknown) => setError(cause instanceof Error ? cause.message : '读取失败'))
+    else setError('')
+  }
+  const renderBrand = (inNavDrawer = false) => <div className="workspace-brand">
+    <img className="logo-mark" src="./app-icon.png" alt="ChatsuPi 图标" />
+    <h1><button type="button" className="workspace-brand-link" tabIndex={inNavDrawer && activeDrawer === 'navigation' ? -1 : undefined} aria-current={isHome ? 'page' : undefined} title={isHome ? '当前在主页' : '回到主页'} onClick={goHome}>ChatsuPi</button></h1>
+  </div>
+  const setHomeGuideHidden = (hidden: boolean) => {
+    send({
+      type: 'global.save',
+      config: {
+        ...state.global,
+        chatPreferences: {
+          ...state.global.chatPreferences,
+          hideHomeGuide: hidden ? true : undefined,
+        },
+      },
+    })
+  }
   const showEntitySearch = allEntities.length >= 6 || entityQuery.length > 0
   const workspaceStyle = background
     ? ({
@@ -619,7 +662,7 @@ export function Workspace() {
         role={activeDrawer === 'navigation' ? 'dialog' : undefined} aria-modal={activeDrawer === 'navigation' || undefined} aria-label={activeDrawer === 'navigation' ? '导航' : undefined}>
       <nav id="workspace-navigation" className={`navigation-panel ${navigationOpen ? 'is-open' : ''} ${navigationCollapsed ? 'is-collapsed' : ''}`} aria-label="实体和会话">
         <header className="navigation-header">
-          <div className="workspace-brand"><img className="logo-mark" src="./app-icon.png" alt="ChatsuPi 图标" /><h1>ChatsuPi</h1></div>
+          {renderBrand(true)}
           <button ref={desktopNavClose} type="button" className="icon-button desktop-navigation-toggle" aria-label="收起导航" title="收起导航（Ctrl+\ 切换专注模式）" aria-expanded={!navigationCollapsed} aria-controls="workspace-navigation" onClick={collapseNavigation}><PanelLeftClose size={16} aria-hidden="true" /></button>
           <button type="button" className="icon-button mobile-navigation" aria-label="关闭导航" onClick={() => closeDrawer('navigation')}><X size={16} aria-hidden="true" /></button>
         </header>
@@ -702,7 +745,7 @@ export function Workspace() {
         {!session && <header className={`welcome-toolbar ${navigationCollapsed ? 'is-desktop-visible' : ''}`}>
           <button ref={mobileNavTrigger} type="button" className="icon-button mobile-navigation" aria-label="打开导航" aria-expanded={navigationOpen} aria-controls="workspace-navigation" onClick={() => setNavigationOpen(!navigationOpen)}><Menu size={16} aria-hidden="true" /></button>
           {navigationCollapsed && <button ref={desktopNavOpen} type="button" className="icon-button desktop-navigation-open" aria-label="展开导航" title="展开导航" aria-expanded={false} aria-controls="workspace-navigation" onClick={expandNavigation}><PanelLeftOpen size={16} aria-hidden="true" /></button>}
-          <div className="workspace-brand"><img className="logo-mark" src="./app-icon.png" alt="ChatsuPi 图标" /><h1>ChatsuPi</h1></div>
+          {renderBrand()}
         </header>}
         {state.selection === 'session' && session ? <>
           <header className="chat-header" inert={activeDrawer === 'context' || activeDrawer === 'portrait'}>
@@ -998,8 +1041,37 @@ export function Workspace() {
               close={() => closeDrawer('portrait')} />
           </div>}
           </div>
-        </> : state.scenes.some(scene=>scene.id===selectedGroupId) ? <div className="welcome"><h2>{allEntities.find(item=>item.id===selectedGroupId)?.name}</h2><p>这个场景还没有会话。</p><Button disabled={busy} onClick={()=>send({type:'scene.session',sceneId:selectedGroupId!})}><Plus size={15}/>开始新会话</Button>{error && <p role="alert" className="error-box">{error}</p>}</div> : <WorkspaceWelcome guide={() => void openGuide()} selected={unavailable ?? entity} hasEntities={allEntities.some(item => item.id !== state.guideEntityId)} error={error} busy={busy} report={setError}
-          start={(item) => send({ type: 'session.create', entityId: item.id })} edit={(item) => setEditor({ kind: 'entity', entity: item })} create={() => setEditor({ kind: 'create' })} />}
+        </> : state.scenes.some(scene=>scene.id===selectedGroupId) ? <div className="welcome"><h2>{allEntities.find(item=>item.id===selectedGroupId)?.name}</h2><p>这个场景还没有会话。</p><Button disabled={busy} onClick={()=>send({type:'scene.session',sceneId:selectedGroupId!})}><Plus size={15}/>开始新会话</Button>{error && <p role="alert" className="error-box">{error}</p>}</div> : (() => {
+          const defaultModel = state.global.models.find((item) => item.id === state.global.defaultModelProfileId)
+          const defaultConnection = defaultModel && state.global.connections.find((item) => item.id === defaultModel.connectionId)
+          const modelReady = !!defaultConnection && (
+            state.connectionCredentials[defaultConnection.id] === true
+            || (defaultConnection.kind === 'openai-compatible' && defaultConnection.authMode === 'none')
+          )
+          const activePersona = state.global.personas.find((item) => item.id === state.global.defaultUserPersonaId && item.name.trim())
+            ?? state.global.personas.find((item) => item.name.trim())
+          const hasPracticeEntity = state.entities.some((item) => item.id !== state.guideEntityId && item.name === PRACTICE_ENTITY_NAME)
+          return <WorkspaceWelcome
+            selected={unavailable ?? entity}
+            presets={state.presets}
+            modelReady={modelReady}
+            defaultModelName={defaultModel?.name ?? '已配置模型'}
+            personaName={activePersona?.name.trim() ?? null}
+            hasPracticeEntity={hasPracticeEntity}
+            guideHidden={state.global.chatPreferences.hideHomeGuide === true}
+            error={error}
+            busy={busy}
+            report={setError}
+            start={(item) => send({ type: 'session.create', entityId: item.id })}
+            edit={(item) => setEditor({ kind: 'entity', entity: item })}
+            create={(initialSource) => setEditor({ kind: 'create', initialSource })}
+            openModelSettings={() => setEditor({ kind: 'global', initialPage: 'models', showModelConnection: true })}
+            openPersonaSettings={() => setEditor({ kind: 'global', initialPage: 'module:user-persona' })}
+            openPractice={() => void openPractice()}
+            setGuideHidden={setHomeGuideHidden}
+            guide={(prompt) => void openGuide({ prompt })}
+          />
+        })()}
       </main>
     </div>
     <span className="sr-only" role="status" aria-live="polite">{copiedMessageId ? '已复制消息正文' : ''}</span>
@@ -1017,7 +1089,7 @@ export function Workspace() {
     {confirmDialog}
     {editor?.kind === 'delete' && <DeleteDialog target={editor.target} remove={remove} close={() => setEditor(null)} />}
     {editor?.kind === 'session-title' && <SessionTitleEditor session={editor.session} save={perform} close={() => setEditor(null)} />}
-    {editor?.kind === 'create' && <CreateEditor state={state} close={() => setEditor(null)} create={perform} save={perform} />}
+    {editor?.kind === 'create' && <CreateEditor state={state} initialSource={editor.initialSource} close={() => setEditor(null)} create={perform} save={perform} />}
     {editor?.kind === 'presets' && <PresetManager state={state} initialPresetId={editor.presetId} guide={p => void openGuide({ target: { kind: 'preset', id: p.id, label: p.name } })} save={perform} close={() => setEditor(null)} />}
     {editor?.kind === 'entity' && <EntityEditor entity={editor.entity} state={state} save={perform} close={() => setEditor(null)} />}
     {editor?.kind === 'global' && <GlobalSettings state={state} save={perform} close={() => setEditor(null)} initialPage={editor.initialPage} showModelConnection={editor.showModelConnection} />}

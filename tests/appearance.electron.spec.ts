@@ -90,7 +90,7 @@ test.beforeEach(async () => {
   files = { avatar: join(sources, 'avatar.png'), cover: join(sources, 'cover.png'), background: join(sources, 'background.png') }
   for (const key of ['avatar', 'cover', 'background'] as const) await writeFile(files[key], Buffer.from(images[key], 'base64'))
   await page.reload()
-  await page.getByRole('button', { name: '创建第一个实体', exact: true }).click()
+  await page.getByRole('button', { name: '空白实体', exact: true }).click()
   await page.getByLabel('实体名称', { exact: true }).fill('项目助手')
   await page.getByRole('button', { name: '创建实体与会话', exact: true }).click()
   await expect(page.getByLabel('输入消息')).toBeVisible()

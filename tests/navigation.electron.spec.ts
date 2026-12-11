@@ -80,7 +80,7 @@ test('只展开选中实体的会话，切换保留草稿，空实体可新建�
     await expect(page.getByLabel('输入消息')).toHaveCount(0)
     await expect(page.getByRole('heading', { name: '空实体', exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: '开始新会话', exact: true })).toBeVisible()
-    await expect(page.getByRole('button', { name: '创建第一个实体', exact: true })).toHaveCount(0)
+    await expect(page.getByRole('heading', { name: '你的对话，由你组合', exact: true })).toHaveCount(0)
     await expect(expanded).toHaveCount(1)
     await expect(expanded.locator('.session-row')).toHaveCount(0)
     await page.getByRole('button', { name: '开始新会话', exact: true }).click()

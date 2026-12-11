@@ -33,6 +33,8 @@ describe('全局资源与会话引用契约', () => {
       .toEqual({ sendShortcut: 'modifier-enter', autoSessionTitle: false, notifyReplyCompleted: true, notifyToolApproval: true })
     expect(globalConfigurationSchema.parse({ ...global, chatPreferences: { notifyReplyCompleted: false, notifyToolApproval: false } }).chatPreferences)
       .toMatchObject({ notifyReplyCompleted: false, notifyToolApproval: false })
+    expect(globalConfigurationSchema.parse({ ...global, chatPreferences: { hideHomeGuide: true } }).chatPreferences.hideHomeGuide).toBe(true)
+    expect(globalConfigurationSchema.safeParse({ ...global, chatPreferences: { hideHomeGuide: 'true' } }).success).toBe(false)
     expect(globalConfigurationSchema.safeParse({ ...global, chatPreferences: { sendShortcut: 'shift-enter' } }).success).toBe(false)
   })
   it('快捷列表允许使用部分模型 ID 排序和折叠，拒绝重复或不存在的引用', () => {
