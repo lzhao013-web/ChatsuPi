@@ -5,7 +5,7 @@ import { ProcessingTrace } from './ProcessingTrace'
 import { Fragment, useId, useState, type ReactNode } from 'react'
 import { ChevronRight, Download, ImagePlus, List, ShieldAlert } from 'lucide-react'
 import type { ReplyDisplayMode } from '@chatsupi/core/configuration'
-import type { ChatCommand, ChatMessage, ChatState, RunProgress, RunStep, RunSummary, ToolApprovalMemory, ToolCallRecord } from '@chatsupi/core/chat-contracts'
+import type { ChatCommand, ChatMessage, ChatState, RunProgress, RunStep, RunSummary, ToolApprovalCommand, ToolApprovalMemory, ToolCallRecord } from '@chatsupi/core/chat-contracts'
 import { Button } from '../components/ui/button'
 import { activitySummary, callSummary, replyThoughts, replyTimeline, runStatusNames, toolCallSummary, toolResultImages, toolResultSummary, toolResultText, triggerNames, type ActivitySegment } from './transcript'
 import { GenerationStatus, ThinkingPanel } from './GenerationStatus'
@@ -78,6 +78,13 @@ function ApprovalHead({ icon, title }: { icon: ReactNode; title: ReactNode }) {
     <strong>{title}</strong>
   </div>
 }
+function DenyApproval({ label, disabled, deny }: { label: string; disabled?: boolean; deny: (reason: string) => void }) {
+  const [reason, setReason] = useState('')
+  return <div className="tool-approval-denial">
+    <input type="text" aria-label="拒绝理由（选填）" placeholder="拒绝理由（选填）" disabled={disabled} value={reason} onChange={event => setReason(event.target.value)} />
+    <Button type="button" variant="quiet" className="tool-approval-deny" disabled={disabled} onClick={() => deny(reason)}>{label}</Button>
+  </div>
+}
 function ToolDiagnostics({ call }: { call: ToolCallRecord }) {
   const [raw, setRaw] = useState(false)
   return <>{call.name === 'run_command' ? <><CommandProposal call={call} />{call.approvedBy && <p className="hint">{commandApprovals[call.approvedBy]}</p>}</>
@@ -104,9 +111,10 @@ export function ToolCard({ call, state, send, busy, standalone = false }: TraceV
     : preview ? (preview.kind === 'create' ? '确认新建文件' : '确认修改文件')
       : command ? '运行这条本机命令？'
         : `需要你授权执行：${call.tool?.label ?? call.name}`
-  const decide = (allow: boolean, memory: ToolApprovalMemory, targetChoice?: string, imageChoice?: string) => {
-    send?.({ type: 'tool.approve', sessionId: state.session!.id, runId: call.runId, callId: call.callId, allow, remember: memory, targetChoice, imageChoice, ...(allow && edits ? { textEdits: edits } : {}) })
+  const decide = (allow: boolean, memory: ToolApprovalMemory, options?: Pick<ToolApprovalCommand, 'targetChoice' | 'imageChoice' | 'denialReason'>) => {
+    send?.({ type: 'tool.approve', sessionId: state.session!.id, runId: call.runId, callId: call.callId, allow, remember: memory, ...options, ...(allow && edits ? { textEdits: edits } : {}) })
   }
+  const denial = <DenyApproval key={`${call.callId}:${call.targetChoices ? 'target' : call.imageRequest ? 'image' : 'execute'}`} label={command ? '拒绝' : '拒绝调用'} disabled={busy} deny={denialReason => decide(false, false, { denialReason })} />
   return <article className={`tool-call tool-${call.status}`} data-testid="tool-call" data-call-id={call.callId} data-run-id={call.runId}>
     <details className="tool-disclosure" open={expanded}>
       <summary className={standalone ? 'tool-heading activity-toggle' : 'tool-heading'} aria-expanded={expanded} onClick={(event) => { event.preventDefault(); setChoice({ approval: needsApproval, expanded: !expanded }) }}><ChevronRight size={12} aria-hidden="true" /><strong>{call.tool?.label ?? call.name}</strong>
@@ -114,8 +122,8 @@ export function ToolCard({ call, state, send, busy, standalone = false }: TraceV
       {needsApproval && call.targetChoices ? <div className="tool-approval" role="group" aria-label="选择本次操作的对象">
         <ApprovalHead icon={<List size={14} />} title="你指的是哪一个？" />
         <p className="tool-approval-notice">点选后会显示作用范围，这一步不会执行工具。</p>
-        <div className="tool-approval-choices">{call.targetChoices.map(option => <Button key={option.id} type="button" variant="secondary" className="tool-approval-choice" disabled={busy} onClick={() => decide(true, false, option.id)}><span>{option.label}{option.hint && ` · ${option.hint}`}</span><span className="tool-approval-choice-id">{` · ${option.id.slice(-8)}`}</span></Button>)}</div>
-        <div className="tool-approval-actions"><Button type="button" variant="quiet" className="tool-approval-deny" disabled={busy} onClick={() => decide(false, false)}>拒绝调用</Button></div>
+        <div className="tool-approval-choices">{call.targetChoices.map(option => <Button key={option.id} type="button" variant="secondary" className="tool-approval-choice" disabled={busy} onClick={() => decide(true, false, { targetChoice: option.id })}><span>{option.label}{option.hint && ` · ${option.hint}`}</span><span className="tool-approval-choice-id">{` · ${option.id.slice(-8)}`}</span></Button>)}</div>
+        <div className="tool-approval-actions">{denial}</div>
       </div> : needsApproval && call.imageRequest && call.imageDownload ? <div className="tool-approval" role="group" aria-label="正在下载配置图片">
         <ApprovalHead icon={<Download size={14} />} title={`正在下载${call.imageRequest.label}`} />
         <GenerationStatus phase="waiting" label={downloadLabel(call.imageDownload)} />
@@ -126,13 +134,13 @@ export function ToolCard({ call, state, send, busy, standalone = false }: TraceV
           <p className="tool-approval-notice">应用会向 <code className="tool-approval-code">{hostOf(call.imageRequest.url)}</code> 请求图片并保存到本机，下载后会先显示预览。</p>
           <div className="tool-approval-actions">
             <Button type="button" disabled={busy} onClick={() => decide(true, false)}>下载并预览</Button>
-            <Button type="button" variant="quiet" className="tool-approval-deny" disabled={busy} onClick={() => decide(false, false)}>拒绝调用</Button>
+            {denial}
           </div>
         </> : <>
           <ApprovalHead icon={<ImagePlus size={14} />} title={`为${call.imageRequest.label}选择图片`} />
           <p className="tool-approval-notice">{call.scope}</p>
-          <div className="tool-approval-actions"><LocalImagePicker state={state} variant="primary" disabled={busy} square={call.imageRequest.shape === 'avatar'} choose={id => decide(true, false, undefined, id)} />
-            <Button type="button" variant="quiet" className="tool-approval-deny" disabled={busy} onClick={() => decide(false, false)}>拒绝调用</Button></div>
+          <div className="tool-approval-actions"><LocalImagePicker state={state} variant="primary" disabled={busy} square={call.imageRequest.shape === 'avatar'} choose={id => decide(true, false, { imageChoice: id })} />
+            {denial}</div>
         </>}
       </div> : needsApproval ? <>
         <div className="tool-approval" role="group" aria-label={heading}>
@@ -159,7 +167,7 @@ export function ToolCard({ call, state, send, busy, standalone = false }: TraceV
               <Button type="button" variant="secondary" className="tool-approval-scope-btn" disabled={busy} onClick={() => decide(true, true)}>{sessionGrant.exactLabel ?? '记住此站点'}</Button>
               <Button type="button" variant="secondary" className="tool-approval-scope-btn" disabled={busy} onClick={() => decide(true, 'session')}>本会话允许{sessionGrant.scope}</Button>
             </>}
-            <Button type="button" variant="quiet" className="tool-approval-deny" disabled={busy} onClick={() => decide(false, false)}>{command ? '拒绝' : '拒绝调用'}</Button>
+            {denial}
           </div>
         </div>
         {!command && <details className="tool-details tool-approval-params" onToggle={e => setShowParameters(e.currentTarget.open)}><summary>参数与结果</summary>{expanded && showParameters && <ToolDiagnostics call={call} />}</details>}

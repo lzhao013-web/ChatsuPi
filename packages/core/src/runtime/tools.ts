@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type { AgentEvent, AgentLoopConfig, AgentTool } from '@earendil-works/pi-agent-core'
-import type { Entity, MessageImage, Session } from '../contracts/chat'
+import type { Entity, MessageImage, Session, ToolApprovalCommand } from '../contracts/chat'
 import type { ReplyResource } from '../contracts/entity-content'
-import { toolPreferenceKey, type ToolApprovalMemory, type ToolCallRecord, type ToolGroup, type ToolInfo, type RunStep, type OutputCarrierResponse } from '../contracts/tools'
+import { toolPreferenceKey, type ToolCallRecord, type ToolGroup, type ToolInfo, type RunStep, type OutputCarrierResponse } from '../contracts/tools'
 import { ToolError, type ModuleToolResult, type ModuleRegistry, type PreparedToolChange, type ReplyActionsTool, type ResolvedTool, type ToolExecutionContext } from '../modules/registry'
 import { ToolStore } from '../storage/tool-store'
 import { assistantDisplay } from '../pi/messages'
@@ -24,7 +24,8 @@ export function resolveTools(entity: Entity, session: Session, registry: ModuleR
 export type MainTool = ResolvedTool & { tool: Exclude<ResolvedTool['tool'], ReplyActionsTool> }
 export const isMainTool = (item: ResolvedTool): item is MainTool => !('afterReply' in item.tool)
 
-interface Approval { tool: ToolInfo; scope: string; resolve: (decision: boolean | string) => void }
+type ApprovalDecision = { allow: true; choice?: string } | { allow: false; reason?: string }
+interface Approval { tool: ToolInfo; scope: string; resolve: (decision: ApprovalDecision) => void }
 export class RunTools {
   readonly groups: ToolGroup[] = []
   private sequence = 0
@@ -46,25 +47,26 @@ export class RunTools {
   get awaitingApproval(): boolean { return this.approvals.size > 0 }
   get hasRunGrant(): boolean { return this.runGrants.size > 0 }
   private save(call: ToolCallRecord): void { this.store.saveCall(call); this.notify() }
-  approve(callId: string, allow: boolean, remember: ToolApprovalMemory, edits?: Record<string,string>, targetChoice?: string, imageChoice?: string): void {
+  approve({ callId, allow, remember, textEdits: edits, targetChoice, imageChoice, denialReason }: Omit<ToolApprovalCommand, 'type' | 'sessionId' | 'runId'>): void {
     const pending = this.approvals.get(callId)
     if (!pending) throw new Error('此调用已经结束或未在等待授权')
     const call = this.calls.get(callId)!
+    const decision: ApprovalDecision = allow ? { allow, choice: imageChoice ?? targetChoice } : { allow, reason: denialReason }
     if (call.imageRequest) {
       if (remember || edits || targetChoice) throw new Error('请先处理图片请求，或拒绝调用')
       if (call.imageRequest.url) {
         if (imageChoice !== undefined) throw new Error('本次调用等待下载图片，不接受本机图片')
-        this.resolveApproval(callId, allow)
+        this.resolveApproval(callId, decision)
         return
       }
       if (allow ? !imageChoice : imageChoice !== undefined) throw new Error('请选择本机图片以预览，或拒绝调用')
-      this.resolveApproval(callId, allow ? imageChoice! : false)
+      this.resolveApproval(callId, decision)
       return
     }
     if (imageChoice !== undefined) throw new Error('本次调用不在等待选择图片')
     if (call.targetChoices) {
       if (remember || edits || (allow ? !call.targetChoices.some(c => c.id === targetChoice) : targetChoice !== undefined)) throw new Error('请选择本次操作中的一个对象，或拒绝调用')
-      this.resolveApproval(callId, allow ? targetChoice! : false)
+      this.resolveApproval(callId, decision)
       return
     }
     if (targetChoice !== undefined) throw new Error('本次调用不在等待选择对象')
@@ -92,18 +94,18 @@ export class RunTools {
       if (scope === undefined) throw new Error('此工具不支持在本会话内放行所有资源')
       this.store.grant(this.sessionId, { key, scope, instanceId })
     }
-    this.resolveApproval(callId, allow)
+    this.resolveApproval(callId, decision)
   }
-  private resolveApproval(callId: string, decision: boolean | string): void {
+  private resolveApproval(callId: string, decision: ApprovalDecision): void {
     const approval = this.approvals.get(callId)
     if (!approval) return
     this.approvals.delete(callId)
     approval.resolve(decision)
     this.notifyApproval(callId, false)
   }
-  private wait(call: ToolCallRecord, tool: ToolInfo, signal?: AbortSignal): Promise<boolean | string> {
+  private wait(call: ToolCallRecord, tool: ToolInfo, signal?: AbortSignal): Promise<ApprovalDecision> {
     return new Promise(resolve => {
-      const abort = () => this.resolveApproval(call.callId, false)
+      const abort = () => this.resolveApproval(call.callId, { allow: false })
       const pending: Approval = { tool, scope: call.scope, resolve: decision => { signal?.removeEventListener('abort', abort); resolve(decision) } }
       this.approvals.set(call.callId, pending)
       signal?.addEventListener('abort', abort, { once: true })
@@ -111,6 +113,12 @@ export class RunTools {
       if (signal?.aborted) abort()
       else this.notifyApproval(call.callId, true)
     })
+  }
+  private blockApproval(call: ToolCallRecord, message: string, reason?: string, signal?: AbortSignal) {
+    call.status = signal?.aborted ? 'cancelled' : 'denied'
+    call.result = reason && call.status === 'denied' ? `${message}\n用户拒绝理由：${reason}` : message
+    this.save(call)
+    return { block: true, reason: call.result }
   }
   beforeToolCall: NonNullable<AgentLoopConfig['beforeToolCall']> = async ({ toolCall, args }, signal) => {
     const item = this.resolved.find((item) => item.tool.name === toolCall.name)!
@@ -128,13 +136,10 @@ export class RunTools {
       if (targets && targets.length > 1) {
         call.scope = '选择本次操作的对象'
         call.targetChoices = targets.map(({ id, label, hint }) => ({ id, label, hint }))
-        const choice = await this.wait(call, item.info, signal)
+        const decision = await this.wait(call, item.info, signal)
         delete call.targetChoices
-        if (!choice) {
-          call.status = signal?.aborted ? 'cancelled' : 'denied'; call.result = '未选择对象，本次调用未执行'; this.save(call)
-          return { block: true, reason: call.result }
-        }
-        target = targets.find(t => t.id === choice)!
+        if (!decision.allow) return this.blockApproval(call, '未选择对象，本次调用未执行', decision.reason, signal)
+        target = targets.find(t => t.id === decision.choice)!
         selectedHere = true
       }
       if (target) args = target.args
@@ -168,8 +173,12 @@ export class RunTools {
         if (imageInput && !imageId) {
           call.scope = scope
           call.imageRequest = imageInput
-          const choice = await this.wait(call, info, signal)
-          if (imageInput.url && choice === true) {
+          const decision = await this.wait(call, info, signal)
+          if (!decision.allow) {
+            delete call.imageRequest
+            return this.blockApproval(call, imageInput.url ? '未允许下载图片，本次调用未执行' : '未选择图片，本次调用未执行', decision.reason, signal)
+          }
+          if (imageInput.url) {
             if (!this.fetchImage) throw new ToolError('当前环境不能从地址导入图片，请从本机选择。')
             let reported = 0
             call.imageDownload = { loaded: 0, total: null }
@@ -186,14 +195,7 @@ export class RunTools {
               delete call.imageDownload
               this.save(call)
             }
-          } else if (!imageInput.url && typeof choice === 'string') imageId = choice
-          else {
-            delete call.imageRequest
-            call.status = signal?.aborted ? 'cancelled' : 'denied'
-            call.result = imageInput.url ? '未允许下载图片，本次调用未执行' : '未选择图片，本次调用未执行'
-            this.save(call)
-            return { block: true, reason: call.result }
-          }
+          } else imageId = decision.choice
           delete call.imageRequest
           this.save(call)
         }
@@ -217,11 +219,8 @@ export class RunTools {
         (grant.scope === call.scope || grant.scope === info.sessionGrant?.scope))))
     if (granted && info.runGrant) call.approvedBy = 'existing-run'
     if (!granted) {
-      const allowed = await this.wait(call, info, signal)
-      if (!allowed) {
-        call.status = signal?.aborted ? 'cancelled' : 'denied'; call.result = '用户未批准执行'; this.save(call)
-        return { block: true, reason: call.result }
-      }
+      const decision = await this.wait(call, info, signal)
+      if (!decision.allow) return this.blockApproval(call, '用户未批准执行', decision.reason, signal)
     }
     signal?.throwIfAborted()
     if (change) this.approvedChanges.set(toolCall.id, change.apply)
@@ -346,7 +345,7 @@ export class RunTools {
     this.runGrants.clear()
     this.approvedChanges.clear()
     this.resolvedArgs.clear()
-    for (const callId of this.approvals.keys()) this.resolveApproval(callId, false)
+    for (const callId of this.approvals.keys()) this.resolveApproval(callId, { allow: false })
     for (const call of this.calls.values()) if (call.status === 'executing' || call.status === 'awaiting') {
       call.status = call.status === 'executing' ? 'unknown' : 'cancelled'; this.save(call)
     }

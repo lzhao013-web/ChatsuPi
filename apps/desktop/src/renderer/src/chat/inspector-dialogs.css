@@ -117,9 +117,11 @@
 .tool-approval-choice-id { color: var(--muted-foreground); font-family: var(--font-mono); font-size: 11.5px; font-weight: 400; }
 
 .tool-approval-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 10px; border-top: 1px solid color-mix(in srgb, var(--border) 75%, transparent); }
-.tool-approval-actions > [data-ui-button] { max-width: 100%; min-height: 32px; padding: 5px 12px; border-radius: 9px; font-size: 13px; line-height: 1.45; }
+.tool-approval-actions > [data-ui-button], .tool-approval-denial > [data-ui-button] { max-width: 100%; min-height: 32px; padding: 5px 12px; border-radius: 9px; font-size: 13px; line-height: 1.45; }
 .tool-approval-scope-btn { border: 1px solid color-mix(in srgb, var(--accent-border) 78%, transparent); }
-.tool-approval-deny { margin-inline-start: auto; border: 1px solid var(--border); background: transparent; color: var(--muted-foreground); }
+.tool-approval-denial { display: flex; align-items: center; gap: 6px; flex: 1 1 220px; min-width: 0; max-width: 340px; margin-inline-start: auto; }
+.tool-approval-denial > input { flex: 1; min-width: 0; height: 32px; font-size: 13px; }
+.tool-approval-deny { flex: none; border: 1px solid var(--border); background: transparent; color: var(--muted-foreground); }
 .tool-approval-deny:hover:not(:disabled) { border-color: var(--danger-border); background: var(--danger-soft); color: var(--danger); }
 .tool-approval-deny:focus-visible { outline-color: var(--danger); border-color: var(--danger-border); color: var(--danger); }
 

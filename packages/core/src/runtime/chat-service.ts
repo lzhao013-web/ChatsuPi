@@ -717,7 +717,7 @@ export class ChatService {
     if (command.type === 'scene.stop-turn') { this.sceneTurns.stop(command.sessionId, command.activityId); return { kind: 'done' } }
     if (command.type === 'tool.approve') {
       this.store.session(command.sessionId)
-      this.runs.approve(command.sessionId, command.runId, command.callId, command.allow, command.remember, command.textEdits, command.targetChoice, command.imageChoice)
+      this.runs.approve(command)
       return { kind: 'done' }
     }
     if (command.type === 'tool.revoke') {
