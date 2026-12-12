@@ -1,0 +1,94 @@
+diff --git a/dist/auth/helpers.js b/dist/auth/helpers.js
+index 920e9a22eb8feca51f34fff5d7bfd0d53792c0ff..79465ba8945ae2a27cc0cebf14229329e2b582b4 100644
+--- a/dist/auth/helpers.js
++++ b/dist/auth/helpers.js
+@@ -47,7 +47,7 @@ export function lazyOAuth(input) {
+         loginLabel: input.loginLabel,
+         signedInLabel: input.signedInLabel,
+         login: async (interaction, options) => (await loaded()).login(interaction, options),
+-        refresh: async (credential, signal) => (await loaded()).refresh(credential, signal),
++        refresh: async (...args) => (await loaded()).refresh(...args),
+         toAuth: async (credential) => (await loaded()).toAuth(credential),
+     };
+ }
+diff --git a/dist/auth/oauth/openai-chatgpt.js b/dist/auth/oauth/openai-chatgpt.js
+index 332f8c11b609fe08662af24d5d427760da7f6431..aaf828e7264c6416234dfd4ddb77dd4ff841b840 100644
+--- a/dist/auth/oauth/openai-chatgpt.js
++++ b/dist/auth/oauth/openai-chatgpt.js
+@@ -107,8 +107,8 @@ function startCallbackServer(expectedState) {
+         });
+     });
+ }
+-async function requestToken(body, signal) {
+-    const response = await fetch(TOKEN_URL, {
++async function requestToken(body, signal, fetchImpl = fetch) {
++    const response = await fetchImpl(TOKEN_URL, {
+         method: "POST",
+         headers: {
+             accept: "application/json",
+@@ -153,7 +153,7 @@ function credentialFromTokenResponse(token, clientId) {
+         scopes,
+     };
+ }
+-async function exchangeAuthorizationCode(code, verifier, clientId, signal) {
++async function exchangeAuthorizationCode(code, verifier, clientId, signal, fetchImpl) {
+     const token = await requestToken(new URLSearchParams({
+         grant_type: "authorization_code",
+         client_id: clientId,
+@@ -161,7 +161,7 @@ async function exchangeAuthorizationCode(code, verifier, clientId, signal) {
+         code_verifier: verifier,
+         redirect_uri: REDIRECT_URI,
+         resource: RESOURCE,
+-    }), signal);
++    }), signal, fetchImpl);
+     // Pi does not use the ID token to identify the user or read profile data.
+     // Keep the presence check as part of the token-response contract.
+     if (typeof token.id_token !== "string" || token.id_token.trim().length === 0) {
+@@ -169,7 +169,7 @@ async function exchangeAuthorizationCode(code, verifier, clientId, signal) {
+     }
+     return credentialFromTokenResponse(token, clientId);
+ }
+-async function refreshAccessToken(credential, signal) {
++async function refreshAccessToken(credential, signal, fetchImpl) {
+     const clientId = credential.clientId;
+     if (typeof clientId !== "string" || clientId.trim().length === 0) {
+         throw new Error("Stored OpenAI OAuth credential does not contain an issued client ID; reconnect ChatGPT");
+@@ -179,7 +179,7 @@ async function refreshAccessToken(credential, signal) {
+         client_id: clientId,
+         refresh_token: credential.refresh,
+         resource: RESOURCE,
+-    }), signal);
++    }), signal, fetchImpl);
+     return credentialFromTokenResponse(token, clientId);
+ }
+ /** OpenAI identifies each installation ("agent host") by a stable URI such as `urn:uuid:<uuid>`. */
+@@ -232,7 +232,7 @@ async function loginOpenAIChatGPT(interaction, options) {
+     try {
+         const result = await Promise.race([callback.result, manualCode]);
+         interaction.notify({ type: "progress", message: "Exchanging authorization code for tokens..." });
+-        return await exchangeAuthorizationCode(result.code, verifier, result.clientId, interaction.signal);
++        return await exchangeAuthorizationCode(result.code, verifier, result.clientId, interaction.signal, options?.fetch);
+     }
+     catch (error) {
+         if (interaction.signal.aborted)
+diff --git a/dist/auth/types.d.ts b/dist/auth/types.d.ts
+index 43d80167d99804c71b9384184f20f99f0c9a0617..a1393924543602a552ff7533b3267518a70d575b 100644
+--- a/dist/auth/types.d.ts
++++ b/dist/auth/types.d.ts
+@@ -200,6 +200,7 @@ export interface ApiKeyAuth {
+ }
+ /** App-supplied context for `Models.login`. */
+ export interface LoginOptions {
++    fetch?: typeof globalThis.fetch;
+     /**
+      * Returns the stable ID of this app installation, e.g. sent to OpenAI as its
+      * agent host ID. Called only by login flows that need it, so apps can create
+@@ -231,7 +232,7 @@ export interface OAuthAuth {
+      * Exchange the refresh token. Network call; throws on failure
+      * (invalid_grant etc.). `Models` runs this under the store lock.
+      */
+-    refresh(credential: OAuthCredential, signal: AbortSignal): Promise<OAuthCredential>;
++    refresh(credential: OAuthCredential, signal: AbortSignal, fetch?: typeof globalThis.fetch): Promise<OAuthCredential>;
+     /**
+      * Side-effect-free derivation of request auth from a valid credential.
+      * Covers per-credential baseUrl (GitHub Copilot). Async so lazy wrappers

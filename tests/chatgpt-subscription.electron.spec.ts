@@ -1,6 +1,7 @@
 import { inspectChat } from './fixtures/inspect-chat'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { ChatCommand } from '@chatsupi/core/chat-contracts'
@@ -9,16 +10,23 @@ import { captureWindow } from './fixtures/capture-window'
 interface MockOpenAI {
   loginUrls: string[]
   grants: string[]
+  useLocalProxy: boolean
+  routes: { proxy: boolean; redirect?: RequestRedirect }[]
   requests: { bearer: string | null; body: Record<string, unknown> }[]
 }
 
 async function mockOpenAI(app: ElectronApplication, failure?: 'network' | 'http' | 'scope' | 'invalid') {
   await app.evaluate(({ app, shell }, failure) => {
-    const mock: MockOpenAI = { loginUrls: [], grants: [], requests: [] }
+    const mock: MockOpenAI = { loginUrls: [], grants: [], requests: [], useLocalProxy: false, routes: [] }
+    const transport = globalThis.fetch
     Object.assign(app, { chatGptTest: mock })
     shell.openExternal = async (url) => { mock.loginUrls.push(url) }
     globalThis.fetch = async (input, init) => {
       const url = String(input)
+      const proxy = !!init && 'dispatcher' in init && !!init.dispatcher
+      mock.routes.push({ proxy, redirect: init?.redirect })
+      // 只允许带代理的请求建立本机 CONNECT，直连始终由测试响应。
+      if (mock.useLocalProxy && proxy) return transport(input, init)
       if (url === 'https://auth.openai.com/api/accounts/oauth/token') {
         const params = new URLSearchParams(String(init?.body))
         const grant = params.get('grant_type')
@@ -71,6 +79,15 @@ async function addSubscription(page: Page) {
   return { settings, login }
 }
 
+async function authorize(loginUrl: string) {
+  const auth = new URL(loginUrl)
+  const callback = new URL(auth.searchParams.get('redirect_uri')!)
+  expect(callback.origin).toBe('http://127.0.0.1:1455')
+  callback.search = new URLSearchParams({ code: 'synthetic-code', client_id: 'synthetic-issued-client', state: auth.searchParams.get('state')! }).toString()
+  const response = await fetch(callback)
+  expect(await response.text()).toContain('Authentication successful')
+}
+
 test('ChatGPT 订阅：浏览器回调成功后区分令牌错误，不显示敏感信息或保存凭据', async () => {
   const profile = await mkdtemp(join(tmpdir(), 'chatsupi-chatgpt-'))
   let app: ElectronApplication | undefined
@@ -83,12 +100,7 @@ test('ChatGPT 订阅：浏览器回调成功后区分令牌错误，不显示敏
       await mockOpenAI(app, failure)
       await login.click()
       await expect.poll(async () => (await traffic(app!)).loginUrls.length).toBe(1)
-      const auth = new URL((await traffic(app)).loginUrls[0])
-      const callback = new URL(auth.searchParams.get('redirect_uri')!)
-      expect(callback.origin).toBe('http://127.0.0.1:1455')
-      callback.search = new URLSearchParams({ code: 'synthetic-code', client_id: 'synthetic-issued-client', state: auth.searchParams.get('state')! }).toString()
-      const response = await fetch(callback)
-      expect(await response.text()).toContain('Authentication successful')
+      await authorize((await traffic(app)).loginUrls[0])
       const alert = settings.getByRole('alert')
       await expect(alert).toBeVisible()
       const message = await alert.innerText()
@@ -98,6 +110,85 @@ test('ChatGPT 订阅：浏览器回调成功后区分令牌错误，不显示敏
     }
   } finally {
     await app?.close().catch(() => {})
+    await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
+})
+
+test('ChatGPT 订阅：换取令牌、刷新和生成共用连接代理，代理拒绝时不回退直连', async () => {
+  const targets: string[] = []
+  const proxy = createServer()
+  proxy.on('connect', (request, socket) => {
+    targets.push(request.url!)
+    socket.end('HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n')
+  })
+  const profile = await mkdtemp(join(tmpdir(), 'chatsupi-chatgpt-'))
+  let app: ElectronApplication | undefined
+  try {
+    await new Promise<void>((done) => proxy.listen(0, '127.0.0.1', done))
+    const address = proxy.address(); if (!address || typeof address === 'string') throw new Error('代理测试没有端口')
+    app = await launchSubscription(profile)
+    const page = await app.firstWindow()
+    const command = (input: ChatCommand) => page.evaluate((input) => window.chatsupiChat.command(input), input)
+    await mockOpenAI(app)
+    const useLocalProxy = (enabled: boolean) => app!.evaluate(({ app }, value) => {
+      (app as typeof app & { chatGptTest: MockOpenAI }).chatGptTest.useLocalProxy = value
+    }, enabled)
+    const { settings, login } = await addSubscription(page)
+    await settings.getByText('高级连接设置', { exact: true }).click()
+    await settings.getByLabel('请求代理', { exact: true }).fill(`http://127.0.0.1:${address.port}`)
+    await expect(login).toBeDisabled()
+    await settings.getByRole('button', { name: '保存并继续' }).click()
+    await expect(login).toBeEnabled()
+    await expect(settings.getByRole('button', { name: '查看内置模型' })).toBeEnabled()
+    await useLocalProxy(true)
+    await login.click()
+    await expect.poll(async () => (await traffic(app!)).loginUrls.length).toBe(1)
+    await authorize((await traffic(app)).loginUrls[0])
+    await expect(settings.getByRole('alert')).toContainText('请求代理')
+    expect(targets).toEqual(['auth.openai.com:443'])
+    expect((await traffic(app)).grants).toEqual([])
+
+    await useLocalProxy(false)
+    await login.click()
+    await expect.poll(async () => (await traffic(app!)).loginUrls.length).toBe(2)
+    await authorize((await traffic(app)).loginUrls[1])
+    await expect(settings.getByText('ChatGPT 已连接', { exact: true })).toBeVisible()
+    const config = (await inspectChat(page, null)).global
+    const connection = config.connections.find(item => item.kind === 'chatgpt-subscription')!
+    const modelProfileId = crypto.randomUUID()
+    config.chatPreferences.autoSessionTitle = false
+    config.models.push({ id: modelProfileId, connectionId: connection.id, name: '订阅模型', modelId: 'gpt-5.5', maxTokens: null, temperature: null })
+    await command({ type: 'global.save', config })
+    const session = await command({ type: 'entity.start', modelProfileId, userPersonaId: null, name: '代理测试', preset: null })
+    if (session.kind !== 'session') throw new Error('未创建测试会话')
+    const send = async (status: 'failed' | 'succeeded') => {
+      const run = await command({ type: 'send', sessionId: session.id, version: (await inspectChat(page, session.id)).session!.version, text: '测试代理' })
+      if (run.kind !== 'run') throw new Error('未开始请求')
+      await expect.poll(async () => (await inspectChat(page, session.id)).runs.find(item => item.id === run.id)?.status).toBe(status)
+    }
+    let stderr = ''
+    app.process().stderr!.on('data', (chunk: Buffer) => { stderr += chunk.toString() })
+    await useLocalProxy(true)
+    await send('failed')
+    expect(targets).toEqual(['auth.openai.com:443', 'auth.openai.com:443'])
+    expect((await traffic(app)).requests).toEqual([])
+    await expect.poll(() => stderr).toContain('刷新 ChatGPT 凭据时网络连接失败')
+    expect(stderr).toContain('"network":"proxy"')
+    expect(stderr).not.toContain('synthetic')
+
+    await useLocalProxy(false)
+    await send('succeeded')
+    await useLocalProxy(true)
+    await send('failed')
+    expect(targets).toEqual(['auth.openai.com:443', 'auth.openai.com:443', 'api.openai.com:443'])
+    const sent = await traffic(app)
+    expect(sent.grants).toEqual(['authorization_code', 'refresh_token'])
+    expect(sent.requests).toHaveLength(1)
+    expect(sent.routes.every(route => route.proxy && route.redirect === 'error')).toBe(true)
+  } finally {
+    await app?.close().catch(() => {})
+    proxy.closeAllConnections()
+    await new Promise<void>((done) => proxy.close(() => done()))
     await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
   }
 })
@@ -175,6 +266,7 @@ test('ChatGPT 订阅：设置、取消、回调、重启后刷新并聊天，以
     }
     const sent = await traffic(app)
     expect(sent.grants).toEqual(['refresh_token'])
+    expect(sent.routes.every(route => !route.proxy)).toBe(true)
     expect(sent.requests).toHaveLength(2)
     for (const request of sent.requests) expect(request).toMatchObject({ bearer: 'Bearer synthetic-refresh_token-access', body: { model: 'gpt-5.5', input: [{ role: 'user', content: [{ type: 'input_text', text: '从订阅发送' }] }] } })
     expect(sent.requests[0].body).not.toHaveProperty('max_output_tokens')

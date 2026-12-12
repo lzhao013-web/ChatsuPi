@@ -65,6 +65,7 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
   const vertex = connection?.vertex
   const usesAdc = vertex?.mode === 'adc'
   const subscription = connection?.kind === 'chatgpt-subscription'
+  const loginNeedsSave = !saved || saved.proxyUrl !== connection?.proxyUrl?.trim()
   const signedIn = state.connectionCredentials[selected] === true
   const go = connection?.kind === 'opencode-go'
   const localCatalog = subscription || !!vertex
@@ -194,14 +195,14 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
           </>}
           {subscription && <>
             <div className="flex flex-wrap gap-2">
-              <Button type="button" variant={signedIn ? 'secondary' : 'primary'} disabled={!saved} onClick={() => loginChatGpt(selected)}>{signedIn ? '重新登录 ChatGPT' : '登录 ChatGPT'}</Button>
+              <Button type="button" variant={signedIn ? 'secondary' : 'primary'} disabled={loginNeedsSave} onClick={() => loginChatGpt(selected)}>{signedIn ? '重新登录 ChatGPT' : '登录 ChatGPT'}</Button>
               {signedIn && <Button type="button" variant="secondary" onClick={() => void (async () => {
                 if (await ask({ title: '断开 ChatGPT 连接？', description: '将删除这条连接的本机登录凭据，模型配置和聊天记录会保留。', confirmLabel: '断开连接' })) {
                   await act(() => save({ type: 'connection.chatgpt', connectionId: selected, action: 'disconnect' }))
                 }
               })()}>断开连接</Button>}
             </div>
-            <p className="hint">{!saved ? '先点击“保存并继续”，再登录 ChatGPT。' : '在系统浏览器中授权。此连接使用账户的 ChatGPT 订阅额度，本机加密保存登录凭据。'}</p>
+            <p className="hint">{loginNeedsSave ? '先点击“保存并继续”，再登录 ChatGPT。' : '在系统浏览器中授权。此连接使用账户的 ChatGPT 订阅额度，本机加密保存登录凭据。'}</p>
           </>}
           {usesApiKey && <>
             <label>API Key<input type="password" autoComplete="off" value={keys[selected] ?? ''} onChange={(event) => changeKey(selected, event.target.value)} /></label>
@@ -223,7 +224,7 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
             <summary><span>高级连接设置</span><small>{[connection.proxyUrl && '已设置代理', tokenizerAvailable && connection.tokenizeWithService && '服务端计数'].filter(Boolean).join(' · ')}</small></summary>
             <div className="grid gap-1">
               <label>请求代理<input value={connection.proxyUrl ?? ''} spellCheck={false} autoComplete="off" placeholder="http://127.0.0.1:7890" onChange={(event) => updateConnection({ proxyUrl: event.target.value || undefined })} /></label>
-              <p className="hint">留空使用默认网络。仅支持无账号密码的 HTTP(S) 代理。{usesAdc ? '此设置不影响 ADC 获取或刷新令牌。' : subscription ? '此设置只用于模型请求，不用于 ChatGPT 登录或刷新凭据。' : ''}</p>
+              <p className="hint">留空使用默认网络。仅支持无账号密码的 HTTP(S) 代理。{usesAdc ? '此设置不影响 ADC 获取或刷新令牌。' : subscription ? '登录时换取令牌、自动刷新凭据和模型请求共用此代理。浏览器授权使用浏览器的网络设置。' : ''}</p>
             </div>
             {tokenizerAvailable && <div className="grid gap-1">
               <label className="check-label"><input type="checkbox" checked={connection.tokenizeWithService === true} aria-describedby="service-tokenizer-description" onChange={(event) => updateConnection({ tokenizeWithService: event.target.checked || undefined })} />使用该服务估算上下文</label>

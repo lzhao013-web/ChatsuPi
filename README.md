@@ -94,7 +94,7 @@ bun run package         # 打包当前平台桌面应用
 ### 实现参考
 
 - [用户预设与模块目录](doc/reference/presets-design.md)：预设生命周期、模板实例化与模块表单契约。
-- [模型 SDK 超时补丁](patches/README.md)：对锁定依赖默认超时的调整说明与维护注意事项。
+- [模型 SDK 补丁](patches/README.md)：ChatGPT 订阅代理和模型请求超时的调整说明与维护注意事项。
 
 ### 历史归档
 

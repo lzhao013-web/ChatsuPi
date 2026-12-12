@@ -26,7 +26,7 @@ import { logModelFailure } from './provider'
 import { modelProxyFetch } from './model-proxy'
 import { ModelImageInputs } from './model-image-inputs'
 import { ContextTokenizers } from './context-tokenizers'
-import { ChatGptSubscription } from './chatgpt-subscription'
+import { chatGptFetch, ChatGptSubscription } from './chatgpt-subscription'
 import { ChatService } from '@chatsupi/core/chat'
 import { connectionProvider } from '@chatsupi/core/configuration'
 import { mediaModelTarget } from '@chatsupi/core/media-models'
@@ -189,26 +189,27 @@ async function bootstrap(): Promise<void> {
     credentials, validateModel: resolveChatModel, reportedImageInput: imageInputs.get,
     prepare: (settings, connection, sessionId) => {
       const { model, streamFn, reasoning } = resolveChatModel(settings, imageInputs.get(connection.id, settings.provider.modelId))
-      const transport = connection.proxyUrl ? modelProxyFetch(connection.proxyUrl) : undefined
       if (connection.kind === 'chatgpt-subscription') {
         if (!credentials.has(settings.provider, connection.id)) throw new Error('请先在全局模型配置中登录 ChatGPT 订阅连接')
+        const request = chatGptFetch(connection.proxyUrl)
         let accessToken: string | undefined
         return {
           model,
           streamFn: async (m, context, options) => {
-            const token = await chatGpt.accessToken(connection.id, options?.signal)
+            const token = await chatGpt.accessToken(connection.id, request, options?.signal)
             options?.signal?.throwIfAborted()
             accessToken = token
             return streamFn(m, context, { ...options, apiKey: token })
           },
-          onFailure: (diagnostic) => logModelFailure(settings.provider, diagnostic, !!transport),
+          onFailure: (diagnostic) => logModelFailure(settings.provider, diagnostic, !!connection.proxyUrl),
           diagnosticKey: () => accessToken,
           options: {
-            fetch: (input, init) => (transport ?? fetch)(input, { ...init, redirect: 'error' }),
+            fetch: request,
             ...(reasoning === undefined ? {} : { reasoning }),
           },
         }
       }
+      const transport = connection.proxyUrl ? modelProxyFetch(connection.proxyUrl) : undefined
       return {
         model, streamFn,
         onFailure: (diagnostic) => logModelFailure(settings.provider, diagnostic, !!connection.proxyUrl),
@@ -494,11 +495,11 @@ async function bootstrap(): Promise<void> {
     const command = parsed.data
     if (command.type === 'connection.chatgpt') {
       const { connectionId, action } = command
-      if (!store.configs.global().connections.some((connection) => connection.id === connectionId && connection.kind === 'chatgpt-subscription')) {
-        throw new Error('请先保存 ChatGPT 订阅连接')
-      }
+      const global = store.configs.global()
+      const connection = global.connections.find(item => item.id === connectionId)
+      if (connection?.kind !== 'chatgpt-subscription') throw new Error('请先保存 ChatGPT 订阅连接')
       if (action === 'cancel') { chatGpt.cancel(connectionId); return { kind: 'done' } }
-      const operation = action === 'login' ? chatGpt.login(connectionId, store.configs.global().operationTimeouts?.chatGptLogin) : chatGpt.disconnect(connectionId)
+      const operation = action === 'login' ? chatGpt.login(connection, global.operationTimeouts?.chatGptLogin) : chatGpt.disconnect(connectionId)
       return operation.then(() => ({ kind: 'done' }))
     }
     return applyCommand(command)
