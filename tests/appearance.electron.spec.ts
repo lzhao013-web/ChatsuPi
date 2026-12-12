@@ -361,6 +361,8 @@ test('无角色模块也能设置背景和头像，封面入口移除，图片�
   expect((await load(session.id)).currentEntity!.appearance).toEqual(appearance)
   for (const [width, height] of [[800, 720], [480, 640]]) {
     await app.evaluate(({ BrowserWindow }, [width, height]) => BrowserWindow.getAllWindows()[0].setSize(width, height), [width, height])
+    await page.setViewportSize({ width, height })
+    await expect.poll(() => page.evaluate(() => innerWidth)).toBe(width)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     await captureWindow(app, test.info().outputPath(`appearance-${width}.png`))
   }
@@ -371,6 +373,7 @@ test('无角色模块也能设置背景和头像，封面入口移除，图片�
   await captureWindow(app, test.info().outputPath('appearance-editor-480.png'))
   await page.getByRole('button', { name: '取消', exact: true }).click()
   await page.getByRole('button', { name: '全局设置', exact: true }).click()
+  await page.getByRole('button', { name: '设置分类', exact: true }).click()
   await page.getByRole('button', { name: '外观', exact: true }).click()
   await page.getByRole('button', { name: '移除应用背景', exact: true }).click()
   await page.getByRole('button', { name: '保存全局设置', exact: true }).click()

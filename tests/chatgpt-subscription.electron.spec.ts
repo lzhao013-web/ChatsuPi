@@ -121,7 +121,10 @@ test('ChatGPT 订阅：设置、取消、回调、重启后刷新并聊天，以
     await settings.getByRole('searchbox', { name: '筛选可用模型' }).fill('gpt-5.5')
     await settings.getByRole('checkbox', { name: 'GPT-5.5 gpt-5.5', exact: true }).check()
     await settings.getByRole('button', { name: '添加所选模型 (1)' }).click()
-    await expect(settings.getByText('输出上限与 Temperature 由服务端决定')).toBeVisible()
+    const profileRow = settings.getByRole('region', { name: '模型配置 GPT-5.5', exact: true })
+    await expect(profileRow).toContainText('服务端决定输出')
+    await profileRow.getByRole('button', { expanded: false }).click()
+    await expect(profileRow.getByText('输出上限与 Temperature 由服务端决定')).toBeVisible()
     await settings.getByRole('button', { name: '保存并继续' }).click()
     await expect.poll(async () => (await load()).global.models.find((item) => item.connectionId === connection.id)?.maxTokens).toBe(null)
 

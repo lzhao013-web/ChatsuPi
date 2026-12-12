@@ -29,6 +29,11 @@
 .settings-disclosure > summary::before { content: ''; flex: none; width: 14px; height: 14px; background: var(--muted-foreground); mask: var(--disclosure-chevron-mask) center / contain no-repeat; }
 .settings-disclosure[open] > summary::before { transform: rotate(90deg); }
 @media (forced-colors: active) { .settings-disclosure > summary::before { background: CanvasText; forced-color-adjust: none; } }
+.settings-fold { border-top: 1px solid var(--border); padding-block: 5px; }
+.settings-fold[open] { padding-bottom: 16px; }
+.settings-fold > summary { font-size: var(--ui-body); padding-inline: 0; }
+.settings-fold > summary:hover { color: var(--primary); background: var(--surface-muted); }
+.settings-fold > summary small { margin-left: auto; min-width: 0; max-width: 60%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 400; font-size: var(--ui-meta); color: var(--muted-foreground); }
 .settings-inline-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 20px; }
 
 .settings-switch-row { display: flex; align-items: center; justify-content: space-between; gap: var(--gap-fields); padding: 4px 0; }

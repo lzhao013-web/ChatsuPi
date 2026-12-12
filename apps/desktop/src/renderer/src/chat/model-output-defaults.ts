@@ -43,6 +43,7 @@ export function useModelOutputDefaults(config: GlobalConfiguration, setConfig: (
       })
       setAutomatic(ids)
       apply({ ...config, models: [...config.models, ...added] }, ids, limits)
+      return added
     },
     setMaxTokens: (id: string, maxTokens: number) => {
       setAutomatic((ids) => new Set([...ids].filter((item) => item !== id)))

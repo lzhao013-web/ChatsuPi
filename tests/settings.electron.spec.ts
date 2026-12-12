@@ -43,10 +43,16 @@ test('设置按应用与模块组织，未创建自己的实体也可配置模�
     await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(size.width, size.height), { width, height })
     await page.setViewportSize({ width, height })
     for (const name of ['模型配置', '世界书库', '角色设定库', '语音合成', '用户人设', '网络工具', '绘图预设', '聊天', '运行预算', '外观', '本地数据', '实验性']) {
+      if (width === 480 && name === '世界书库') await settings.getByRole('button', { name: '设置分类', exact: true }).press('Enter')
       const trigger = settings.getByRole('button', { name, exact: true })
       await trigger.focus(); await trigger.press('Enter')
-      await expect(trigger).toHaveAttribute('aria-current', 'page')
-      await expect(settings.getByRole('heading', { name, exact: true })).toBeVisible()
+      if (width === 480 && name === '模型配置') {
+        await expect(settings.getByRole('button', { name: '设置分类' })).toHaveText(name)
+        await expect(settings.getByRole('combobox', { name: '选择连接' })).toBeVisible()
+      } else {
+        await expect(trigger).toHaveAttribute('aria-current', 'page')
+        await expect(settings.getByRole('heading', { name, exact: true })).toBeVisible()
+      }
       expect(await settings.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
       await expect(settings.getByRole('button', { name: name === '本地数据' ? '关闭' : '保存全局设置', exact: true })).toBeInViewport()
       await captureWindow(app, test.info().outputPath(`settings-${name}-${width}.png`))
@@ -69,6 +75,7 @@ test('窄窗口用键盘创建和删除共享角色，切换设置页保留草�
   const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(480, 720))
   await page.setViewportSize({ width: 480, height: 720 })
+  await settings.getByRole('button', { name: '设置分类', exact: true }).press('Enter')
   const library = settings.getByRole('button', { name: '角色设定库', exact: true })
   await library.press('Enter')
   await settings.getByRole('button', { name: '添加角色设定' }).press('Enter')
@@ -101,6 +108,7 @@ test('窄窗口打开已有世界书时，正文已进入首屏，改名和删�
   await page.getByRole('button', { name: '打开导航', exact: true }).click()
   await page.getByRole('button', { name: '全局设置', exact: true }).click()
   const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
+  await settings.getByRole('button', { name: '设置分类', exact: true }).press('Enter')
   await settings.getByRole('button', { name: '世界书库', exact: true }).click()
   await expect(settings.getByRole('textbox', { name: '正文', exact: true })).toBeInViewport()
   await expect(settings.getByRole('button', { name: '删除世界书', exact: true })).toBeHidden()
@@ -244,6 +252,7 @@ test('从其他全局设置页保存时回到首个无效预算字段，并保�
   const timeout = settings.getByLabel('单工具执行超时（秒）', { exact: true })
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(480, 640))
   await page.setViewportSize({ width: 480, height: 640 })
+  await settings.getByRole('button', { name: '设置分类', exact: true }).press('Enter')
   await navigate('运行预算')
   await requests.fill('0')
   await timeout.fill('-1')
@@ -364,7 +373,7 @@ test('会话设置支持原生目录选择、缺凭据直达与人设预览，�
   const globalDialog = page.getByRole('dialog', { name: '全局设置', exact: true })
   await expect(globalDialog.getByRole('heading', { name: '未配密钥网关', exact: true })).toBeVisible()
   await expect(globalDialog.getByLabel('API Key', { exact: true })).toBeVisible()
-  await expect(globalDialog.getByRole('region', { name: '模型配置 待配密钥模型', exact: true })).toContainText('4096 Token · Temp 0.6')
+  await expect(globalDialog.getByRole('region', { name: '模型配置 待配密钥模型', exact: true })).toContainText('4K 输出 · 温度 0.6')
   await captureWindow(app, test.info().outputPath('global-models-polished.png'))
 
   await globalDialog.getByRole('button', { name: '删除连接', exact: true }).click()

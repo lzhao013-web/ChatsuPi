@@ -25,6 +25,11 @@ export function vertexEndpoint(vertex: z.infer<typeof vertexConnectionSchema>): 
 }
 export const googleGeminiModelId = z.string().trim().max(200).regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/, 'Gemini 模型 ID 请填写不含 models/ 前缀的短名称')
 
+export function requiresHttpConsent(baseUrl: string): boolean {
+  const url = URL.parse(baseUrl)
+  return url?.protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+}
+
 export const providerSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('anthropic'), modelId: z.string().trim().min(1).max(200) }).strict(),
   z.object({ kind: z.literal('opencode-go'), modelId: z.string().trim().min(1).max(200) }).strict(),
@@ -42,8 +47,7 @@ export const providerSchema = z.discriminatedUnion('kind', [
   if (provider.kind !== 'openai-compatible') return
   const parsed = endpoint.safeParse(provider.baseUrl)
   if (!parsed.success) return
-  const url = new URL(parsed.data)
-  if (url.protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) && !provider.allowInsecureHttp) {
+  if (requiresHttpConsent(parsed.data) && !provider.allowInsecureHttp) {
     context.addIssue({ code: 'custom', path: ['baseUrl'], message: '远程 HTTP 未加密，须明确允许后才能保存' })
   }
 })

@@ -45,22 +45,6 @@
   .model-shortcut-name { flex: 1 1 130px; }
 }
 
-/* ── 模型提供方与模型参数摘要 ── */
-
-.provider-connection > summary.provider-connection-summary { display: flex; align-items: center; justify-content: space-between; gap: var(--gap-controls); list-style: none; cursor: pointer; }
-.provider-connection > summary.provider-connection-summary::-webkit-details-marker { display: none; }
-.provider-connection > summary.provider-connection-summary > span:first-child { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; color: var(--foreground); }
-.provider-connection > summary.provider-connection-summary > span:first-child::before { content: ''; display: inline-block; flex: none; width: 14px; height: 14px; background-color: var(--muted-foreground); -webkit-mask: var(--disclosure-chevron-mask) center / contain no-repeat; mask: var(--disclosure-chevron-mask) center / contain no-repeat; transition: transform .16s ease; }
-.provider-connection[open] > summary.provider-connection-summary > span:first-child::before { transform: rotate(90deg); }
-.provider-connection > summary.provider-connection-summary > .ui-pill { float: none; }
-
-.model-parameters > summary.model-parameters-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; list-style: none; cursor: pointer; }
-.model-parameters > summary.model-parameters-head::-webkit-details-marker { display: none; }
-.model-parameters > summary.model-parameters-head > span:first-child { display: inline-flex; align-items: center; gap: 6px; color: var(--primary); font-weight: 500; }
-.model-parameters > summary.model-parameters-head > span:first-child::before { content: ''; display: inline-block; flex: none; width: 14px; height: 14px; background-color: var(--muted-foreground); -webkit-mask: var(--disclosure-chevron-mask) center / contain no-repeat; mask: var(--disclosure-chevron-mask) center / contain no-repeat; transition: transform .16s ease; }
-.model-parameters[open] > summary.model-parameters-head > span:first-child::before { transform: rotate(90deg); }
-.model-parameters-summary { font-size: var(--ui-meta); color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
-
 .thinking-settings { display: grid; gap: 12px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-item); background: var(--surface-muted); }
 .thinking-settings h4, .thinking-template :is(h5, h6) { color: var(--foreground); font-size: var(--ui-small); font-weight: 600; }
 .thinking-settings-result { margin-top: 3px; overflow-wrap: anywhere; }

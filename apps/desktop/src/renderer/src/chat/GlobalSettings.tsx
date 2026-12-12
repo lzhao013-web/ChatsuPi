@@ -1,6 +1,6 @@
 import { SettingsSection, SettingSwitch } from '../components/ui/settings'
 import { useState } from 'react'
-import { Boxes, FlaskConical, Gauge, HardDrive, Image, MessageSquare, Package } from 'lucide-react'
+import { Boxes, ChevronDown, FlaskConical, Gauge, HardDrive, Image, MessageSquare, Package } from 'lucide-react'
 import { globalAppearanceSchema, type GlobalAppearance } from '@chatsupi/core/appearance'
 import type { ChatCommand, ChatState, SessionSummary } from '@chatsupi/core/chat-contracts'
 import { modelRemovalImpact } from '@chatsupi/core/configuration-impact'
@@ -38,6 +38,7 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
   const [replacementModelId, setReplacementModelId] = useState('')
   const modelOutputs = useModelOutputDefaults(config, setConfig)
   const [page, setPage] = useState<SettingsPage>(initialPage)
+  const [showCategories, setShowCategories] = useState(false)
   const [showModelPicker, setShowModelPicker] = useState(false)
   const [budgetFocus, setBudgetFocus] = useState<{ field: BudgetField } | null>(null)
   const [keys, setKeys] = useState<Record<string, string>>({})
@@ -51,6 +52,9 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
   const independent = modulePage?.saveMode === 'independent'
   const { ask, discard, confirmDialog } = useConfirm()
   const dirty = JSON.stringify(config) !== JSON.stringify(state.global) || Object.values(keys).some(Boolean)
+  const addingConnection = config.connections.some(connection =>
+    !state.global.connections.some(item => item.id === connection.id) && !config.models.some(model => model.connectionId === connection.id))
+  const configuringConnection = page === 'models' && !showModelPicker && (addingConnection || Object.values(keys).some(key => key.trim()))
   const pageDirty = (id: SettingsPage): boolean => {
     if (id === 'models') {
       return JSON.stringify(config.connections) !== JSON.stringify(state.global.connections)
@@ -87,6 +91,7 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
     if ((!dirty && !moduleDirty) || await discard('离开全局设置后不会保留其中的未保存修改。')) close()
   }
   const navigate = async (next: SettingsPage) => {
+    setShowCategories(false)
     if (next === page) return
     if (moduleDirty && !await ask({
       title: '放弃未保存的凭据？',
@@ -139,8 +144,10 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
   }
   const dismiss = () => void cancel()
   return <><Dialog title="全局设置" bare className="global-settings-dialog"
+    headerContent={page === 'models' && <button type="button" className="settings-category-toggle" disabled={busy}
+      aria-label="设置分类" aria-expanded={showCategories} onClick={() => setShowCategories(!showCategories)}>模型配置<ChevronDown size={14} /></button>}
     {...(returnLabel ? { back: { label: returnLabel, action: dismiss } } : { onClose: dismiss })}>
-    <div className="settings-layout">
+    <div className="settings-layout" data-compact-nav={page === 'models' && !showCategories || undefined}>
       <nav className="settings-navigation" aria-label="设置分类">
         <div className="settings-nav-group" role="group" aria-label="应用设置">
           <h3>应用</h3>
@@ -158,18 +165,22 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
         </div>}
       </nav>
       <fieldset disabled={busy} className="settings-workspace" aria-busy={busy}>
-        <header className="settings-page-header"><div><h3>{current.label}</h3><p>{current.description}</p></div><span className="settings-tag">全局</span></header>
+        {page === 'models' ? <header className="settings-page-header model-settings-heading">
+          <h3>{current.label}</h3>
+          <div className="ui-segments" role="group" aria-label="模型配置视图">
+            <button type="button" aria-pressed={!showModelPicker} onClick={() => setShowModelPicker(false)}>连接与模型</button>
+            <button type="button" aria-pressed={showModelPicker} onClick={() => setShowModelPicker(true)}>快捷列表</button>
+          </div>
+          {!showModelPicker && <label title="只用于新会话，不切换已有会话的模型">新会话默认模型
+            <select value={config.defaultModelProfileId} onChange={(event) => setConfig({ ...config, defaultModelProfileId: event.target.value })}><ModelOptions config={config} /></select>
+          </label>}
+        </header> : <header className="settings-page-header"><div><h3>{current.label}</h3><p>{current.description}</p></div><span className="settings-tag">全局</span></header>}
         {error && <p role="alert" className="error-box settings-feedback">{error}</p>}
         {notice && <p role="status" className="settings-notice settings-feedback">{notice}</p>}
         <div className="settings-content" key={page}>
           {page === 'models' && <>
-            <div className="ui-segments" role="group" aria-label="模型配置视图">
-              <button type="button" aria-pressed={!showModelPicker} onClick={() => setShowModelPicker(false)}>连接与模型</button>
-              <button type="button" aria-pressed={showModelPicker} onClick={() => setShowModelPicker(true)}>快捷列表</button>
-            </div>
             <div className="model-settings-connections" hidden={showModelPicker}>
               <ProviderModels state={state} config={config} outputs={modelOutputs} keys={keys} changeKey={changeKey} save={save} act={act} loginChatGpt={loginChatGpt} showConnection={showModelConnection} initialConnectionId={initialConnectionId} />
-              <p className="hint">默认选择只用于新会话。修改已引用的模型会影响后续请求，不改写历史消息和请求快照。删除会话正在使用的模型时，需要为受影响的会话选择替代模型。</p>
             </div>
             {showModelPicker && <ModelPickerSettings config={config} change={setConfig} />}
           </>}
@@ -254,11 +265,11 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
           {modulePage && <ModuleSettings definition={modulePage} state={state} config={config} change={setConfig} save={save} act={act} markDirty={setModuleDirty} />}
         </div>
         <footer className="settings-footer">
-          <p className="settings-save-state">{busy ? '正在处理…' : page === 'local-data' ? dirty ? '其他页面仍有未保存的修改' : '' : moduleDirty ? '凭据尚未保存' : independent ? '凭据独立保存' : dirty ? '有未保存的修改' : '修改后保存生效'}{independent && dirty && <span>其他页面仍有未保存的修改</span>}</p>
+          <p className="settings-save-state">{busy ? '正在处理…' : configuringConnection ? '保存所有全局修改，留在此页继续配置' : page === 'local-data' ? dirty ? '其他页面仍有未保存的修改' : '' : moduleDirty ? '凭据尚未保存' : independent ? '凭据独立保存' : dirty ? '有未保存的修改' : '修改后保存生效'}{independent && dirty && <span>其他页面仍有未保存的修改</span>}</p>
           <div className="settings-footer-actions">{independent || page === 'local-data' ? <Button type="button" variant="secondary" onClick={dismiss}>{returnLabel ? '返回' : '关闭'}</Button> : <>
-            <Button type="button" variant="quiet" onClick={() => void submit(false)}>保存并继续</Button>
+            {!configuringConnection && <Button type="button" variant="quiet" onClick={() => void submit(false)}>保存并继续</Button>}
             <Button type="button" variant="secondary" onClick={dismiss}>取消</Button>
-            <Button type="button" onClick={() => void submit()}>保存全局设置</Button>
+            <Button type="button" onClick={() => void submit(!configuringConnection)}>{configuringConnection ? '保存并继续' : '保存全局设置'}</Button>
           </>}</div>
         </footer>
       </fieldset>

@@ -45,7 +45,9 @@ async function inspect(): Promise<{ tables: string[]; rows: { settings_json: str
 async function editModel(model: GlobalModelProfile) {
   const connection = (await load()).global.connections.find((item) => item.id === model.connectionId)!
   await page.getByRole('complementary', { name: '模型提供方', exact: true }).getByRole('button').filter({ has: page.getByText(connection.name, { exact: true }) }).click()
-  await page.getByRole('region', { name: `模型配置 ${model.name}`, exact: true }).getByText('生成参数与模型能力', { exact: true }).click()
+  const profile = page.getByRole('region', { name: `模型配置 ${model.name}`, exact: true })
+  await profile.getByRole('button', { expanded: false }).click()
+  await profile.getByText('生成参数', { exact: true }).click()
 }
 test.beforeEach(async () => {
   profile = await mkdtemp(join(tmpdir(), 'chatsupi-scope-')); requests = []; responseDelay = 0; replyText = '分层回复'
@@ -244,6 +246,7 @@ test('删除被使用的模型需要确认替代配置，批量切换且保留�
   await page.reload(); await openSession(page, '分层会话')
   await page.getByRole('button', { name: '全局设置', exact: true }).click()
   const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
+  await settings.getByRole('region', { name: `模型配置 ${original.name}`, exact: true }).getByRole('button', { expanded: false }).click()
   await settings.getByRole('region', { name: `模型配置 ${original.name}`, exact: true }).getByRole('button', { name: '删除模型配置' }).click()
   await settings.getByRole('button', { name: '保存全局设置', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: '为受影响的会话选择替代模型' })
@@ -356,6 +359,7 @@ test('大输出和兼容温度原样发送，可选能力通过界面配置并�
   await page.getByRole('button', { name: '全局设置', exact: true }).click()
   await editModel(config.models[index])
   await expect(page.getByLabel('最大输出 Token', { exact: true }).first()).toHaveValue('65536')
+  await page.getByText('模型能力与思考', { exact: true }).click()
   await page.getByText('模型能力（可选）', { exact: true }).first().click()
   await page.getByLabel('上下文窗口 Token', { exact: true }).first().fill('262144')
   await page.getByLabel('模型输出能力上限 Token', { exact: true }).first().fill('65536')
@@ -403,6 +407,7 @@ test('现有模型 ID 自动带入 Pi 上下文窗口，手动覆盖与清空生
   for (const [window, expected, source] of [['262144', '262,144 Token', '手动配置'], ['', '128,000 Token', 'Pi 模型目录参考']] as const) {
     await page.getByRole('button', { name: '全局设置', exact: true }).click()
     await editModel(initial.models[index])
+    await page.getByText('模型能力与思考', { exact: true }).click()
     await page.getByText('模型能力（可选）', { exact: true }).first().click()
     await page.getByLabel('上下文窗口 Token', { exact: true }).first().fill(window)
     await page.getByRole('button', { name: '保存全局设置', exact: true }).click()
@@ -755,16 +760,19 @@ test('整条删除连接移除全部模型与快捷项，明确替换默认、�
   await page.reload(); await openSession(page, '分层会话')
   await page.getByRole('button', { name: '全局设置', exact: true }).click()
   const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
+  const edit = settings.getByRole('button', { name: '连接与凭据', exact: true })
+  await edit.click()
   const remove = settings.getByRole('button', { name: '删除连接', exact: true })
-  await expect(remove).toBeInViewport(); await captureWindow(app, test.info().outputPath('connection-remove-action.png'))
+  await remove.scrollIntoViewIfNeeded(); await expect(remove).toBeInViewport(); await captureWindow(app, test.info().outputPath('connection-remove-action.png'))
   await remove.click()
   const confirm = page.getByRole('alertdialog', { name: '删除模型连接？' })
   await expect(confirm.getByRole('listitem')).toHaveText([first.name, second.name]); await expect(confirm).toContainText(drawing.name)
   await expect(confirm.getByRole('button', { name: '删除连接', exact: true })).toBeDisabled()
-  await confirm.getByRole('button', { name: '取消' }).click(); await expect(settings.getByLabel('模型配置名称')).toHaveCount(2)
+  await confirm.getByRole('button', { name: '取消' }).click(); await expect(settings.getByRole('region', { name: /^模型配置 / })).toHaveCount(2)
   await remove.click(); await confirm.getByLabel('替代模型').selectOption(keep.id)
   await captureWindow(app, test.info().outputPath('connection-remove-confirm.png'))
   await confirm.getByRole('button', { name: '删除连接', exact: true }).click()
+  if (await edit.getAttribute('aria-expanded') === 'false') await edit.click()
   await expect(remove).toBeDisabled(); expect((await load()).global.connections).toEqual(config.connections)
   await settings.getByRole('button', { name: '保存全局设置', exact: true }).click()
   const sessions = page.getByRole('dialog', { name: '为受影响的会话选择替代模型' })
