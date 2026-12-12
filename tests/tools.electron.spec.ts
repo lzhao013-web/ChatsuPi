@@ -1071,6 +1071,46 @@ test('通用设置：全局多字段一次批准才生效，主题即时更新�
   await page.getByRole('button', { name: '打开「全局设置」' }).click(); await expect(page.getByRole('dialog', { name: '全局设置' })).toBeVisible()
 })
 
+test('视觉联动：向导查询、处理模型与设计合并试演，批准后可继续修改', async () => {
+  const { entity, id } = await setup(null), guide = await command({ type: 'guide.open' })
+  if (guide.kind !== 'session') throw new Error('未打开向导')
+  const schemaRun = await proposeSetting(guide.id, { scope: 'entity', path: ['visualLink'], mode: 'schema' }, 'inspect_app_settings')
+  expect((await finish(guide.id, schemaRun)).toolCalls.at(-1)).toMatchObject({ status: 'succeeded', result: expect.stringContaining('scenes') })
+  const read = { scope: 'entity', target: entity.id, path: ['visualLink'], mode: 'value' }
+  await proposeSetting(guide.id, read, 'inspect_app_settings')
+  const result = await decideSetting(guide.id, true)
+  const data = JSON.parse(JSON.parse(result.toolCalls.at(-1)!.result).content[0].text)
+  expect(data.existing).toBeNull(); expect(data.fields[0].label).toBe('实体名称')
+  data.optionalExtractor.config.step.model = result.global.defaultModelProfileId
+  data.append.config.design = data.example
+  const append = (value: unknown) => ({ op: 'append', path: data.path, valueJson: JSON.stringify(value) })
+  const invalid = await proposeSetting(guide.id, { scope: 'entity', target: entity.id, edits: [append(data.append)] })
+  expect((await finish(guide.id, invalid)).toolCalls.at(-1)).toMatchObject({ status: 'failed', result: expect.stringContaining('未公开或条件类型不符') })
+  const propose = { scope: 'entity', target: entity.id, edits: [append(data.optionalExtractor), append(data.append)] }
+  await proposeSetting(guide.id, propose)
+  const preview = (await waiting(guide.id)).changePreview
+  expect(preview).toMatchObject({ kind: 'configuration', text: expect.stringContaining('额外请求'), visualTrial: { fields: [expect.objectContaining({ kind: 'text' })] } })
+  await decideSetting(guide.id, false)
+  expect((await load(id)).currentEntity!.instances).toHaveLength(entity.instances.length)
+  await page.reload(); await openSession(page, (await load(guide.id)).session!.title)
+  await proposeSetting(guide.id, propose)
+  const trial = page.getByRole('region', { name: '试演视觉联动' })
+  await trial.getByRole('button', { name: '试演「微笑时靠近」' }).click()
+  await expect(trial).toContainText('立绘表现：微笑时靠近')
+  await expect(trial).toContainText('测试模型')
+  await expect(trial).toContainText('表情 等于 微笑')
+  await captureWindow(app, test.info().outputPath('guide-visual-trial.png'))
+  await decideSetting(guide.id, true)
+  const saved = (await load(id)).currentEntity!, link = saved.instances.find(i => i.moduleId === 'visual-link')!
+  const source = saved.instances.find(i => i.moduleId === 'after-response')!
+  expect(link.config.design).toMatchObject({ rules: [{ when: [{ ref: { source: { $instance: source.instanceId } } }] }] })
+  const path = ['instances', link.instanceId, 'config', 'design', 'rules', '0', 'set', 'motion']
+  await proposeSetting(guide.id, { scope: 'entity', target: entity.id, edits: [setField(path, 'float')] })
+  expect((await waiting(guide.id)).changePreview).toMatchObject({ visualTrial: { design: { rules: [{ set: { motion: 'float' } }] } } })
+  await decideSetting(guide.id, true)
+  expect((await load(id)).currentEntity!.instances.find(i => i.moduleId === 'visual-link')!.config.design).toMatchObject({ rules: [{ set: { motion: 'float' } }] })
+})
+
 test('通用设置：编辑实体实例、预设副本、场景与会话，按作用范围独立保存', async () => {
   const { entity, id: direct } = await setup(), guide = await command({ type: 'guide.open' })
   if (guide.kind !== 'session') throw new Error('未打开向导')

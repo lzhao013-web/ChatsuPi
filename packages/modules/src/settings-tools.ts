@@ -19,7 +19,7 @@ const localPageArgs = z.strictObject({ page: z.enum(['models', 'search-credentia
 const actionArgs = z.strictObject({ target: address.target.unwrap(), memberId, action: z.enum(sessionSettingActions), fieldsJson: z.string().describe('此设置操作的参数对象，不含 type、sessionId、version 或 memberId。') })
 type Action = typeof sessionSettingActions[number]
 export type SettingsRead = z.infer<typeof readArgs>
-type Proposal = { text: string; apply: () => Promise<void> }
+type Proposal = { visualTrial?: import('@chatsupi/core/visuals').VisualTrialData; text: string; apply: () => Promise<void> }
 export interface SettingsAccess {
   targets: (scope: SettingsScope, query: string) => { id: string; label: string; hint?: string }[]
   read: (args: SettingsRead) => unknown
@@ -59,7 +59,7 @@ export function settingsTools(access: SettingsAccess): ToolContribution[] {
     return access.targets(scope, args.target).map(t => ({ ...t, args: { ...args, target: t.id } }))
   }
   function proposal(scope: SettingsScope, id: string | undefined, prepared: Proposal, image?: { id: string; shape: 'portrait' | 'avatar' | 'background'; label: string }) {
-    return { preview: { kind: 'configuration' as const, title: `${scopeNames[scope]}设置修改`, text: prepared.text, ...(image && { image }) }, apply: async (signal?: AbortSignal) => {
+    return { preview: { kind: 'configuration' as const, title: `${scopeNames[scope]}设置修改`, text: prepared.text, ...(prepared.visualTrial && { visualTrial: prepared.visualTrial }), ...(image && { image }) }, apply: async (signal?: AbortSignal) => {
       signal?.throwIfAborted(); await prepared.apply()
       const details = scope === 'global' ? { globalSettings: true } : { [`${scope}Id`]: id }
       return { content: [{ type: 'text' as const, text: `已保存${scopeNames[scope]}设置。` }], details }
@@ -76,7 +76,7 @@ export function settingsTools(access: SettingsAccess): ToolContribution[] {
     if (readsStructure(a) && a.scope !== 'global' && a.scope !== 'catalog') return undefined
     return targets(a.scope, a)
   }, tool: {
-    name: 'inspect_app_settings', label: '查看指定的配置字段', description: '按需查询配置。list 列字段或数组成员 ID，value 仅读取指定路径，schema 列可编辑字段或解释一个顶层字段。固定字段结构和 session / actions 不需要指定具体对象。catalog 下有 entity、session、scene、preset 和 modules（模块定义、默认配置及表单）。catalog / session 的 kind 区分 direct（单聊）和 group（多人会话）。session 可查 context、tools、toolGroups、roster 和 actions。以 value 模式查 roster 获取成员名称和 ID。多人会话查询 context、tools 或 toolGroups 必须提供 memberId。tools 返回 tool.state 所需的 key，toolGroups 返回 tool.group 所需的 groupId（结果中的 id）。交互面板的可写结构查 global / statusPanels 的 schema，现有实体的面板和共享样式路径用 inspect_status_panel 读取。catalog / modules 可查 status-panel 的默认配置。先查目录与结构，不猜字段或 ID，不读取消息和凭据。', parameters: z.toJSONSchema(readArgs),
+    name: 'inspect_app_settings', label: '查看指定的配置字段', description: '按需查询配置。视觉联动先查 entity / visualLink：value 返回可用字段、图片目录、现有设计和可复制的新实例示例，schema 返回设计结构。list 列字段或数组成员 ID，value 仅读取指定路径，schema 列可编辑字段或解释一个顶层字段。固定字段结构和 session / actions 不需要指定具体对象。catalog 下有 entity、session、scene、preset 和 modules（模块定义、默认配置及表单）。catalog / session 的 kind 区分 direct（单聊）和 group（多人会话）。session 可查 context、tools、toolGroups、roster 和 actions。以 value 模式查 roster 获取成员名称和 ID。多人会话查询 context、tools 或 toolGroups 必须提供 memberId。tools 返回 tool.state 所需的 key，toolGroups 返回 tool.group 所需的 groupId（结果中的 id）。交互面板的可写结构查 global / statusPanels 的 schema，现有实体的面板和共享样式路径用 inspect_status_panel 读取。catalog / modules 可查 status-panel 的默认配置。先查目录与结构，不猜字段或 ID，不读取消息和凭据。', parameters: z.toJSONSchema(readArgs),
     approvalPolicy: (raw, target) => {
       const a = parseToolArguments(readArgs, raw)
       if (readsStructure(a)) return 'automatic'
@@ -94,7 +94,7 @@ export function settingsTools(access: SettingsAccess): ToolContribution[] {
     },
   } }, { toolId: 'edit-settings', scope: async raw => { const a = parseToolArguments(writeArgs, raw), url = a.edits.find(e => e.op === 'image')?.url; return `${scopeNames[a.scope]}设置，仅应用预览中的修改${url ? `；从 ${publicUrl(url).origin} 下载图片到本机` : ''}` },
     resolveTargets: raw => { const a = parseToolArguments(writeArgs, raw); return targets(a.scope, a) }, tool: {
-      name: 'update_app_settings', label: '修改应用设置', description: '修改指定对象的配置字段：全局应用及模块设置、实体和预设的模块装配与配置、会话设置、场景成员与背景。先用 inspect_app_settings 查 schema 和相关字段。要创建或调整实体的面板装配，用 assemble_status_panel。仅改现有面板外观时，用 inspect_status_panel 返回的 htmlPath 或 cssPath，只 set 这款样式的 html 或 css。兼容的字段可在同一份提议中一起保存，置顶单独提议。append 添加成员，remove 仅用于允许删除的字段，image 每份提议最多一次。要使用本轮刚生成的图片时，把工具结果中的图片资源 ID 填入该编辑项的 resourceId，直接请求预览，不让用户重新选图。使用消息附图时填写该图标注的 resourceId。也可用 url 请求下载公开图片。没有可明确使用的图片时，省略 resourceId 和 url 让用户选图。加入实体 imageLibrary 时 valueJson 填素材名称。不要提供密钥或执行命令。', parameters: z.toJSONSchema(writeArgs),
+      name: 'update_app_settings', label: '修改应用设置', description: '修改指定对象的配置字段：全局应用及模块设置、实体和预设的模块装配与配置、会话设置、场景成员与背景。先用 inspect_app_settings 查 schema 和相关字段。视觉联动按 entity / visualLink 返回的 path 修改 instances，可在同一提议用 $new:别名 引用新处理器。预览可试演。要创建或调整实体的面板装配，用 assemble_status_panel。仅改现有面板外观时，用 inspect_status_panel 返回的 htmlPath 或 cssPath，只 set 这款样式的 html 或 css。兼容的字段可在同一份提议中一起保存，置顶单独提议。append 添加成员，remove 仅用于允许删除的字段，image 每份提议最多一次。要使用本轮刚生成的图片时，把工具结果中的图片资源 ID 填入该编辑项的 resourceId，直接请求预览，不让用户重新选图。使用消息附图时填写该图标注的 resourceId。也可用 url 请求下载公开图片。没有可明确使用的图片时，省略 resourceId 和 url 让用户选图。加入实体 imageLibrary 时 valueJson 填素材名称。不要提供密钥或执行命令。', parameters: z.toJSONSchema(writeArgs),
       imageInput: raw => selectedImage(parseToolArguments(writeArgs, raw)),
       prepareChange: async (raw, _signal, imageId) => { const a = parseToolArguments(writeArgs, raw), image = selectedImage(a); return proposal(a.scope, a.target, access.propose(a, imageId), image && imageId ? { id: imageId, shape: image.shape, label: image.label, ...(image.url && { url: image.url }) } : undefined) },
     } }, { toolId: 'session-option', scope: async raw => `会话设置：${parseToolArguments(actionArgs, raw).action}`,

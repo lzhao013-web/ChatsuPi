@@ -80,6 +80,7 @@ bun run package         # 打包当前平台桌面应用
 - [对话插画](doc/guides/illustrations.md)：选择本机 ComfyUI、内置云供应商或 OpenAI Images 兼容服务，手动绘图或向角色开放生图工具。
 - [角色语音](doc/guides/character-speech.md)：使用本地参考录音、云端预置音色或私有音色，手动或自动为对话台词配音。
 - [实体外观与阅读布局](doc/guides/appearance.md)：设置单聊配色和排版、常驻或融合立绘、复用图片素材，切换连续阅读与沉浸阅读。
+- [单聊视觉联动](doc/guides/visual-link.md)：按状态或回复表情切换立绘、背景、配色和动效，试演向导提议，临时替换或固定会话画面。
 - [回复版本、执行时间线与上下文用量](doc/guides/chat-display.md)：回复版本切换、会话分叉、思考过程、工具时间线与 Token 用量展示。
 - [聊天中的 Markdown](doc/guides/markdown.md)：消息排版、原文编辑、链接与图片处理规则。
 - [模板宏](doc/guides/macros.md)：在会话右上角调整 `{{正文字数}}` 等自定义宏，以及名称、注释、骰子、随机选择、会话变量和嵌套参数。

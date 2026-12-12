@@ -1,4 +1,6 @@
 import { z } from 'zod'
+import { visualDesignShape, type VisualTrialData } from '@chatsupi/core/visuals'
+import { inspectVisualLink, prepareVisualLink } from './guide-visuals'
 import { zhCN } from 'zod/locales'
 import { modelRemovalImpact, moduleRemovalImpact } from '@chatsupi/core/configuration-impact'
 import { chatCommandSchema, type ChatCommand, type Session } from '@chatsupi/core/chat-contracts'
@@ -97,6 +99,9 @@ export function guideSettings(store: ChatStore, registry: ModuleRegistry,
         const action = sessionSettingActions.find(a => a === rest[0]); if (!action) throw new ToolError(`没有名为「${rest[0]}」的会话设置操作。用 mode: "schema"、path: ["actions"] 可列出操作名。`)
         if (rest.length !== 1) throw new ToolError(`要查看「${action}」的参数，请用 mode: "schema"、path: ${JSON.stringify(['actions', action])}。`)
         return schemaOf(z.strictObject(without(commandShape(action), 'type', 'sessionId', 'version', 'memberId')))
+      } else if (scope === 'entity' && first === 'visualLink') {
+        if (mode === 'schema') return schemaOf(visualDesignShape)
+        root = fieldAt(inspectVisualLink(registry.forGlobal(store.configs.global()), store.entity(target!)), rest)
       } else if (mode === 'schema') {
         if (!first) return Object.keys(shapes[scope])
         if (!Object.hasOwn(shapes[scope], first)) throw new ToolError(`${scopeNames[scope]}设置没有名为「${first}」的可编辑顶层字段。${fieldLookupHint(first, Object.keys(shapes[scope]))}`)
@@ -136,6 +141,8 @@ export function guideSettings(store: ChatStore, registry: ModuleRegistry,
         }
       }
       let command: ChatCommand
+      let visualTrial: VisualTrialData | undefined
+      let trialRevision: number | undefined
       if (scope === 'global') {
         const c = checked({ type: 'global.save', config: { ...next, revision: version, schemaVersion: 1 } })
         const previous = store.configs.global()
@@ -163,7 +170,13 @@ export function guideSettings(store: ChatStore, registry: ModuleRegistry,
           })
         }
         const c = checked({ type: 'entity.save', id: target, revision: version, ...entity, confirmedRemovedIds: [], confirmedSessionIds: [] })
-        const { removed, affected } = moduleRemovalImpact(store.entity(target), c.instances, store.sessions())
+        const old = store.entity(target)
+        if (changed.has('instances') || changed.has('imageLibrary')) {
+          const global = store.configs.global()
+          visualTrial = prepareVisualLink(registry, global, old, c, lines)
+          if (visualTrial) trialRevision = global.revision
+        }
+        const { removed, affected } = moduleRemovalImpact(old, c.instances, store.sessions())
         if (removed.length) {
           c.confirmedRemovedIds = removed.map(i => i.instanceId)
           c.confirmedSessionIds = affected.map(s => s.id)
@@ -182,9 +195,10 @@ export function guideSettings(store: ChatStore, registry: ModuleRegistry,
         command = checked({ type: 'preset.save', id: target, revision: version, content: { ...next, ...(source && { importSource: source }) } }); lines.push('只修改预设，不回写已创建的实体。')
       }
       const owner = scope === 'session' ? session(target).entityId : undefined
-      return prepared(command, `${label} · 修订 ${version}\n\n${lines.join('\n\n')}`, () => {
+      return { visualTrial, ...prepared(command, `${label} · 修订 ${version}\n\n${lines.join('\n\n')}`, () => {
+        if (trialRevision !== undefined && store.configs.global().revision !== trialRevision) throw new ToolError('全局模型或字段配置可能已变化，请重新预览联动。')
         if (snapshot(scope, target).version !== version || (owner && session(target).entityId !== owner)) throw new ToolError('目标配置已更新，请按当前设置重新预览。')
-      })
+      }) }
     },
     sessionAction(id, action, fieldsJson, memberId) {
       const memberScoped = !action.startsWith('session.')

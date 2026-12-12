@@ -1,3 +1,4 @@
+import { VisualTrial } from './VisualTrial'
 import { LocalImagePicker } from './LocalImagePicker'
 import { AssetImage } from './Appearance'
 import { StatusAssemblyTrial } from './StatusActions'
@@ -55,7 +56,7 @@ function downloadLabel({ loaded, total }: { loaded: number; total: number | null
   return total ? `已下载 ${Math.min(100, Math.round(loaded / total * 100))}%（${megabytes(loaded)} / ${megabytes(total)}）` : `已下载 ${megabytes(loaded)}`
 }
 function ChangePreview({ preview, trial = false }: { preview: NonNullable<ToolCallRecord['changePreview']>; trial?: boolean }) {
-  if (preview.kind === 'configuration') return <figure className="file-change-preview"><figcaption>{preview.title}</figcaption><pre tabIndex={0}>{preview.text}</pre>{preview.image && <div className="file-change-media"><AssetImage id={preview.image.id} alt={`${preview.image.label}预览`} className="file-change-image" /></div>}{trial && preview.statusPanel && <StatusAssemblyTrial {...preview.statusPanel} />}</figure>
+  if (preview.kind === 'configuration') return <figure className="file-change-preview"><figcaption>{preview.title}</figcaption><pre tabIndex={0}>{preview.text}</pre>{preview.image && <div className="file-change-media"><AssetImage id={preview.image.id} alt={`${preview.image.label}预览`} className="file-change-image" /></div>}{trial && preview.visualTrial && <VisualTrial {...preview.visualTrial} />}{trial && preview.statusPanel && <StatusAssemblyTrial {...preview.statusPanel} />}</figure>
   const title = preview.kind === 'create' ? '新文件内容' : '修改差异'
   return <figure className="file-change-preview"><figcaption>{title}</figcaption>
     {preview.kind === 'create' && !preview.text ? <p className="hint">空文件 · 0 字节</p> :
