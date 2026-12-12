@@ -1,11 +1,11 @@
-import type { ProcessingSummary, ProcessingAttempt, ProcessingTrial, ProcessingDetail } from './processing'
+import type { ProcessingAttempt, ProcessingTrial, ProcessingDetail } from './processing'
 import { z } from 'zod'
 import { entityFileSchema, type NativeExportRequest } from './exchange'
 import { isCustomMacroName } from '../context/macros'
 import { characterProfileSchema } from './character'
 import { imageLibrarySchema, type ImageLibrary } from './illustration'
 import { memoryEntrySchema, memoryKey, type MemoryBookView } from './memory'
-import { statusActionIdSchema, statusChangesSchema, type StatusActionEntry, type StatusActionRecord, type StatusDesignRequest, type StatusDesignCharacter, type StatusPanel, type StatusPanelView, type StatusValues } from './status-panel'
+import { statusActionIdSchema, statusChangesSchema, type StatusDesignRequest, type StatusDesignCharacter, type StatusPanel, type StatusPanelView } from './status-panel'
 import type { RegexRequest, RegexResult, RuntimeRegexRule } from './regex'
 import { entityAppearanceSchema, type EntityAppearance } from './appearance'
 import { presetContentSchema, presetIdSchema, type GlobalPreset, type ModuleDescriptor, type PresetImportPreview, type PresetImportOptions } from './presets'
@@ -14,10 +14,19 @@ import type { AvailableModel, ContextWindowInfo, ModelOutputLimits, ModelSetting
 import { globalConfigurationSchema, replyDisplayModeSchema, sessionSettingsSchema, type GlobalConfiguration, type ReplyDisplayMode, type SessionSettings } from './configuration'
 import type { Message } from '@earendil-works/pi-ai'
 import type { ToolCallRecord, ToolGrant, ToolGroup, ToolInfo, RunStep, SearchProvider } from './tools'
+import {
+  instanceSchema, moduleModeSchema, variableNameSchema, type ModuleInstance, type ModuleMode, type VariableBinding,
+  type MessageEntry, type ContextEntry, type SessionContext, type Scene, type SceneSession, type MessageImage, type ChatMessage,
+  type ResultTarget, type RunSummary, type RunRecord, type RunProgress, type ActiveRun,
+} from './conversation'
+import type { InputSource } from './request-snapshot'
+
+export * from './conversation'
+export type * from './request-snapshot'
 export { conversationRows } from './conversation-rows'
 export type { ToolApprovalMemory, ToolCallRecord, ToolGrant, ToolGroup, ToolInfo, RunStep, SearchProvider } from './tools'
 
-import { worldBookIds, type WorldBook, type WorldBookActivity, type WorldBookPreview } from './world-books'
+import { worldBookIds, type WorldBook, type WorldBookPreview } from './world-books'
 
 const id = z.uuid()
 const name = z.string().trim().min(1).max(120)
@@ -25,83 +34,8 @@ export const sessionTitleMaxLength = 120
 export const sessionTitleSchema = z.string().trim().min(1).max(sessionTitleMaxLength).regex(/^[^\r\n]+$/u)
 const text = z.string()
 const version = z.number().int().positive()
-export const instanceSchema = z.object({
-  instanceId: id, moduleId: z.string().min(1).max(80), name,
-  configVersion: version, config: z.record(z.string(), z.unknown()), enabled: z.boolean(),
-}).strict()
-export type ModuleInstance = z.infer<typeof instanceSchema>
 export interface Entity { imageLibrary?: ImageLibrary; id: string; name: string; revision: number; instances: ModuleInstance[]; appearance?: EntityAppearance; replyDisplayMode?: ReplyDisplayMode }
 
-export const historyPositionSchema = z.union([
-  z.enum(['start', 'end']),
-  z.object({ kind: z.literal('anchor'), messageId: id, side: z.enum(['before', 'after']) }).strict(),
-  z.object({ kind: z.literal('depth'), depth: z.number().int().nonnegative() }).strict(),
-])
-export type HistoryPosition = z.infer<typeof historyPositionSchema>
-export const moduleModeSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('system') }).strict(),
-  z.object({ kind: z.literal('history'), position: historyPositionSchema, role: z.enum(['user', 'assistant']) }).strict(),
-])
-export type ModuleMode = z.infer<typeof moduleModeSchema>
-export const variableNameSchema = z.enum(['char', 'user'])
-export type VariableName = z.infer<typeof variableNameSchema>
-export interface VariableBinding {
-  name: VariableName; instanceId: string; moduleId: string; label: string
-  defaultValue: string; value: string; overridden: boolean; active: boolean
-}
-export interface InitialAlternative {
-  id: string; template: string; templateEnabled: boolean; renderedText: string
-}
-export interface InitialSource {
-  instanceId: string; moduleId: string; moduleVersion: string; configVersion: number; config: Record<string, unknown>
-  initialMessageId: string; template: string; templateEnabled: boolean; bindings: VariableBinding[]; renderedText: string
-  alternatives?: InitialAlternative[]
-}
-export interface ModuleEntry {
-  id: string; source: { kind: 'module'; instanceId: string; contributionId: string }
-  enabled: boolean; override: string | null; mode: ModuleMode; template: boolean
-  followPlacement?: true
-  referenceOverrides?: { mode?: true; template?: true }
-}
-export interface MessageEntry {
-  id: string; source: { kind: 'message'; messageId: string }; explicitRole?: true; enabled: boolean
-  mode: { kind: 'system' } | { kind: 'message'; role: 'user' | 'assistant' }
-}
-export interface CustomEntry {
-  id: string; source: { kind: 'custom' }; name: string; text: string; enabled: boolean; mode: ModuleMode; template: boolean
-}
-export type ContextEntry = ModuleEntry | MessageEntry | CustomEntry
-export interface SessionContext {
-  entries: ContextEntry[]; instanceStates: Record<string, boolean>
-  includedInstances: string[]; disabledTools: string[]
-  readOnlyMemory?: string[]
-  statusEdits?: Record<string, Record<string, StatusValues>>
-  statusActions?: Record<string, Record<string, StatusActionRecord[]>>
-  statusActionJournal?: Record<string, StatusActionEntry[]>
-  variableOverrides: Record<string, Partial<Record<VariableName, string>>>
-  macroVariables?: Record<string, string>
-  customMacros?: Record<string, string>
-  resourceSelections?: Record<string, string[]>
-}
-export interface Scene { id: string; name: string; background: string; memberIds: string[]; revision: number }
-export interface SceneSession { id: string; name: string; background: string; situation: string; memberIds: string[]; nextSpeakerId: string; speakerPinned?: true; names: Record<string,string>; rulesBySpeaker?: Record<string, RuntimeRegexRule[]>; ruleIssues?: Record<string, string> }
-export interface MessageImage { assetId: string; resourceId: string }
-export type ChatMessage = {
-  images?: MessageImage[]
-  speaker?: { id: string; name: string }
-  id: string; text: string; edited: boolean; status: 'complete' | 'failed' | 'cancelled'; runId: string | null; createdAt: string
-  /** 切换或重新生成前保留的手动编辑，按运行 ID 索引。 */
-  replyEdits?: Record<string, string>
-} & (
-  { author: 'user' | 'manual' | 'model' } |
-  {
-    author: 'initial'; runId: null; status: 'complete'; initialization: InitialSource
-    /** 多开场白时当前选中的索引（默认 0）。仅存在多个备选开场白时写入。 */
-    greetingIndex?: number
-    /** 切换备选开场白前保留的手动编辑，按备选开场白 ID 索引。 */
-    greetingEdits?: Record<string, string>
-  }
-)
 export interface Session {
   id: string; entityId: string; title: string; version: number; settings: SessionSettings
   context: SessionContext; messages: ChatMessage[]; scene?: SceneSession
@@ -127,41 +61,7 @@ export interface OutputCarrier {
   tool: ToolInfo; messages: InputMessage[]; ranges: { messageIndex: number; start: number; end: number }[]
 }
 export interface CompiledContext extends ResolvedContext { macroVariables: Record<string, string>; messages: InputMessage[]; mapping: LogicalMapping[]; replacedToolGroupIds: string[]; retriedToolGroupIds?: string[]; selectedResources?: { instanceId: string; ids: string[] }[]; outputCarrier?: OutputCarrier }
-export type RunIntent = { type: 'send'; text: string; imageIds?: string[] } | { type: 'generate'; allowTools?: boolean } | { type: 'retry' | 'resume'; runId: string; allowTools?: boolean } | { type: 'regenerate'; messageId: string; allowTools?: boolean } | { type: 'continue'; messageId: string; allowTools?: boolean }
-export type ResultTarget = { kind: 'append' } | { kind: 'replace'; messageId: string } | { kind: 'extend'; messageId: string }
-export interface RunOperation { trigger: RunIntent['type']; result: ResultTarget; retriedRunId: string | null }
 export type ContextPreview = { ok: true; value: CompiledContext } | ({ ok: false; error: string } & ResolvedContext)
-export interface RunSummary extends RunOperation {
-  processing?: ProcessingSummary
-  speakerId?: string
-  id: string; sessionId: string; status: 'running' | 'succeeded' | 'failed' | 'cancelled' | 'interrupted'
-  text: string; error: string | null; createdAt: string
-  /** 预留或既有的助手回复身份。仅无法恢复归属的旧运行允许为 null。 */
-  replyId: string | null
-  /** 本次实际写入的消息。删除消息或重新生成不改写此历史事实。 */
-  outputMessageId: string | null
-  /** 无正文卡片的初始显示位置，不用于判断归属或编译模型上下文。 */
-  afterMessageId: string | null
-}
-export function replyVersions(message: ChatMessage, runs: RunSummary[]): RunSummary[] {
-  return message.author === 'model' ? runs.filter((run) => run.status === 'succeeded' && run.replyId === message.id && run.outputMessageId === message.id) : []
-}
-export function initialGreetings(message: ChatMessage): InitialAlternative[] {
-  return message.author === 'initial' && message.initialization.alternatives && message.initialization.alternatives.length > 1
-    ? message.initialization.alternatives
-    : []
-}
-export type RequestLocation = {
-  path: (string | number)[]
-  range?: { start: number; end: number }
-}
-export type RequestSource = Pick<InputSource, 'id' | 'title' | 'origin' | 'activation'> & { kind: Exclude<InputSourceKind, 'draft'>; locations: RequestLocation[] }
-export interface RequestSnapshot { sequence: number; payloadJson: string; sources: RequestSource[] | null }
-export interface RunRecord extends RunSummary {
-  inputJson: string; requests: RequestSnapshot[]
-}
-export interface RunProgress { text: string; thinking: string; phase: 'waiting' | 'thinking' | 'output' | 'tools' | 'settling' | 'preparing' | 'finalizing' | 'attaching'; sequence: number }
-export interface ActiveRun extends RunOperation, RunProgress { speakerId: string; processingStep?: string; awaitingApproval: boolean; hasRunGrant: boolean; sessionId: string; runId: string; replyId: string; userMessageId: string | null; worldBooks: WorldBookActivity[]; regexRules: RuntimeRegexRule[] }
 export interface UnavailableEntity { id: string; name: string; issue: string }
 export type SceneTurnActivity = { id: string; phase: 'selecting' | 'replying' | 'stopping' } & (
   { kind: 'single' } | { kind: 'auto'; completed: number; limit: number }
@@ -210,20 +110,25 @@ export type ChatState = SessionChatState | (ChatView & {
 const customMacrosSchema = z.record(z.string().refine(isCustomMacroName, '自定义宏名称无效'), z.string().refine((value) => !!value.trim(), '自定义宏值不能为空')).refine((values) => Object.keys(values).length <= 1000 && Object.entries(values).reduce((size, [key, value]) => size + key.length + value.length, 0) <= 4 * 1024 * 1024, '自定义宏超过数量或长度限制')
 const sessionTarget = { sessionId: id, version }
 const memberTarget = { ...sessionTarget, memberId: id.optional() }
-const runCommands = [
-  z.strictObject({ type: z.literal('send'), ...sessionTarget, imageIds: z.array(id).min(1).optional(), text }).refine(v => !!v.text.trim() || !!v.imageIds?.length, '发送内容不能为空'),
-  z.object({ type: z.literal('generate'), ...sessionTarget }).strict(),
+const send = z.strictObject({ type: z.literal('send'), ...sessionTarget, imageIds: z.array(id).min(1).optional(), text })
+  .refine(v => !!v.text.trim() || !!v.imageIds?.length, '发送内容不能为空')
+const generate = z.strictObject({ type: z.literal('generate'), ...sessionTarget })
+const followUpCommands = [
   z.object({ type: z.literal('retry'), ...sessionTarget, runId: id, allowTools: z.boolean().optional() }).strict(),
   z.object({ type: z.literal('regenerate'), ...sessionTarget, messageId: id, allowTools: z.boolean().optional() }).strict(),
   z.object({ type: z.literal('continue'), ...sessionTarget, messageId: id, allowTools: z.boolean().optional() }).strict(),
   z.object({ type: z.literal('resume'), ...sessionTarget, runId: id, allowTools: z.boolean().optional() }).strict(),
 ] as const
-export const chatInputPreviewSchema = z.discriminatedUnion('type', [runCommands[0].safeExtend({ speakerId: id.optional() }), runCommands[1].extend({ speakerId: id.optional() }), runCommands[2], runCommands[3], runCommands[4], runCommands[5]])
-export type ChatInputPreviewQuery = z.infer<typeof chatInputPreviewSchema>
-export type InputSourceKind = 'history' | 'reference' | 'system' | 'tools' | 'draft'
-export interface InputSource {
-  id: string; kind: InputSourceKind; title: string; origin: string; position: string; tokens: number; content: string; toolDefinition?: true; activation?: string
+const runCommands = [send, generate, ...followUpCommands] as const
+type RunCommand = z.infer<(typeof runCommands)[number]>
+const runCommandTypes = new Set<string>(runCommands.map(schema => schema.shape.type.value))
+export function isRunCommand(command: ChatCommand): command is RunCommand {
+  return runCommandTypes.has(command.type)
 }
+export const chatInputPreviewSchema = z.discriminatedUnion('type', [
+  send.safeExtend({ speakerId: id.optional() }), generate.extend({ speakerId: id.optional() }), ...followUpCommands,
+])
+export type ChatInputPreviewQuery = z.infer<typeof chatInputPreviewSchema>
 export type ChatInputPreview = { ok: false; error: string } | {
   ok: true; scope: 'draft' | 'saved' | 'replacement' | 'continuation'; window: ContextWindowInfo; modelName: string; total: number
   processing?: string[]

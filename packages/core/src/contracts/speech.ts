@@ -2,7 +2,7 @@ import { resourceVersion, type ReplyResource } from './entity-content'
 import { z } from 'zod'
 import { remoteVoiceSchema, speechProvider, type CloudSpeechProvider, type SpeechServiceConfig, type RemoteVoice } from './speech-providers'
 export * from './speech-providers'
-import type { ChatMessage, Entity, Session } from './chat'
+import type { ChatMessage, ModuleInstance, SessionContext } from './conversation'
 
 export const speechModuleId = 'character-speech'
 export const speechInputLimit = 4000
@@ -45,7 +45,7 @@ export type SpeechSpeakerIds = z.infer<typeof speechSpeakerIdsSchema>
 export const speechGenerateOptionsSchema = z.strictObject({ speakerIds: speechSpeakerIdsSchema.optional(), continuePerformance: z.boolean() })
 export type SpeechGenerateOptions = z.infer<typeof speechGenerateOptionsSchema>
 export type SpeechModuleConfig = z.infer<typeof speechModuleConfig>
-export function speechVoiceBindings(instances: Pick<Entity['instances'][number], 'moduleId' | 'configVersion' | 'config'>[], owner: string) {
+export function speechVoiceBindings(instances: Pick<ModuleInstance, 'moduleId' | 'configVersion' | 'config'>[], owner: string) {
   return instances.flatMap((instance) => {
     if (instance.moduleId !== speechModuleId || instance.configVersion !== speechConfigVersion) return []
     const parsed = speechModuleConfig.safeParse(instance.config)
@@ -61,7 +61,7 @@ export function speechVoiceBindings(instances: Pick<Entity['instances'][number],
 export const speechModeSchema = z.strictObject({ instanceId: z.uuid(), baseUrl: serviceBaseUrl, provider: speechProvider.optional(), mode: z.enum(['generate', 'play']), direct: z.literal(true).optional() })
 export type SpeechMode = z.infer<typeof speechModeSchema>
 
-export function activeSpeech(entity: Entity, session: Session) {
+export function activeSpeech(entity: { instances: ModuleInstance[] }, session: { context: Pick<SessionContext, 'includedInstances' | 'instanceStates'> }) {
   return entity.instances.find((instance) => instance.moduleId === speechModuleId &&
     session.context.includedInstances.includes(instance.instanceId) && (session.context.instanceStates[instance.instanceId] ?? instance.enabled))
 }

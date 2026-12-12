@@ -167,9 +167,9 @@ export const sessionSettingsSchema = z.object({
   autoReplyLimit: z.number().int().min(1).max(maxAutoReplyLimit).optional(),
 }).strict().transform(normalizeSessionSettings)
 export interface ModuleSessionScope {
-  messageImages?: readonly import('./chat').MessageImage[]
+  messageImages?: readonly import('./conversation').MessageImage[]
   /** 当前会话参与上下文的回复版本上已保存的插画，不是聊天模型的图片输入。 */
-  sessionIllustrations?: readonly (import('./chat').MessageImage & { name: string })[]
+  sessionIllustrations?: readonly (import('./conversation').MessageImage & { name: string })[]
   webProxyUrl?: string
   content?: import('./entity-content').EntityContentReader
   statusCurrent?: ReadonlyMap<string, import('./status-panel').StatusValues>

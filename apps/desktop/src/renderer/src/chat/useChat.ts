@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { ChatCommand, ChatResult, ChatState, RunProgress } from '@chatsupi/core/chat-contracts'
+import { isRunCommand, type ChatCommand, type ChatResult, type ChatState, type RunProgress } from '@chatsupi/core/chat-contracts'
 
 type QuickSetting = Extract<ChatCommand, { type: 'session.model' | 'session.thinking' }>
 interface PendingSettings { from: number; committed: Promise<number> }
@@ -62,10 +62,10 @@ export function useChat() {
   const select = async (id: string | null): Promise<void> => { selected.current = id; setError(''); await refresh() }
   const execute = async (command: ChatCommand): Promise<ChatResult> => {
     if (command.type === 'session.generate-title' || command.type === 'scene.stop-turn') { setError(''); return window.chatsupiChat.command(command) }
-    if (command.type === 'session.fork' || command.type === 'session.speaker' || command.type === 'scene.auto-reply' || command.type === 'status.action' || command.type === 'send' || command.type === 'generate' || command.type === 'continue' || command.type === 'regenerate' || command.type === 'retry') {
+    if (isRunCommand(command) || command.type === 'session.fork' || command.type === 'session.speaker' || command.type === 'scene.auto-reply' || command.type === 'status.action') {
       command = { ...command, version: await afterSettings(command.version, pendingSettings.current.get(command.sessionId)) }
     }
-    if ('sessionId' in command && ['send', 'generate', 'continue', 'regenerate', 'retry', 'message.version', 'message.delete', 'session.delete'].includes(command.type)) {
+    if (isRunCommand(command) || command.type === 'message.version' || command.type === 'message.delete' || command.type === 'session.delete') {
       dismissMemoryNotice(command.sessionId)
     }
     if (command.type === 'send' || command.type === 'generate' || command.type === 'scene.auto-reply') {

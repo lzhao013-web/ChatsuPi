@@ -1,4 +1,4 @@
-import type { ChatMessage, RunSummary } from './chat'
+import type { ChatMessage, RunSummary } from './conversation'
 
 interface ReplyRow { id: string; message: ChatMessage | null; attempts: RunSummary[]; detached: boolean }
 
