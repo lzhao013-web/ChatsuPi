@@ -10,6 +10,18 @@
   --yarl__button_padding: 8px;
   --yarl__icon_size: 24px;
 }
+.image-viewer-dialog .app-dialog-header > h2 { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.image-viewer-count {
+  flex: none; margin-inline-start: auto; font-size: var(--ui-small); color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+.image-viewer-dialog :is(.yarl__navigation_prev, .yarl__navigation_next) {
+  --yarl__navigation_button_padding: 10px;
+  margin-inline: 12px;
+  background: var(--surface-overlay);
+  border: 1px solid var(--border);
+  box-shadow: 0 2px 8px rgb(var(--shadow-rgb) / .1);
+}
 .image-viewer-dialog .yarl__toolbar {
   inset: auto 12px 12px auto;
   padding: 2px;

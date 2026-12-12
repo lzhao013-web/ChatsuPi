@@ -28,7 +28,7 @@ export function PictureDetails({ picture, onAttach }: { picture: Illustration; o
       </div>}
       {picture.references.length > 0 && <div className="picture-details-block">
         <h5>参考图</h5>
-        <div className="picture-details-refs">{picture.references.map((id, i) => <AssetImage zoomable key={i} id={id} alt={`参考图 ${i + 1}`} className="picture-details-ref" />)}</div>
+        <div className="picture-details-refs" data-image-gallery>{picture.references.map((id, i) => <AssetImage zoomable key={i} id={id} alt={`参考图 ${i + 1}`} className="picture-details-ref" />)}</div>
       </div>}
       <div className="picture-details-actions">
         <button type="button" className="chat-inline-button" onClick={onAttach}>附到对话…</button>

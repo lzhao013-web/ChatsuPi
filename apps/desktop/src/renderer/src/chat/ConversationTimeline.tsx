@@ -141,7 +141,7 @@ export function ConversationTimeline({ state, actions: { busy, send, setError },
     catch (error) { setError(error instanceof Error ? error.message : '删除语音失败。') }
   }
   return <>
-    <ResourcePlayback.Provider value={{ playId: playingId, consumed: replySpeech.consumed }}><div className="message-column">
+    <ResourcePlayback.Provider value={{ playId: playingId, consumed: replySpeech.consumed }}><div className="message-column" data-image-gallery>
       {!rows.length && <div className="empty-conversation"><Sparkles size={28} /><h3>开始这一段对话</h3><p>模块提供默认内容，你决定实际发送什么。</p><button className="text-button" onClick={() => setEditor({ kind: 'entity', entity: state.currentEntity })}>编辑指令与资料</button></div>}
       {rows.map(({ id, message, attempts, detached }, rowIndex) => {
         const previousMessage = rows.slice(0, rowIndex).reverse().find((row) => row.message)?.message
@@ -266,7 +266,7 @@ export function ConversationTimeline({ state, actions: { busy, send, setError },
         </Fragment>
       })}
       {latestRun?.replyId === null && outcome([latestRun])}
-      {state.resourceSurfaces?.map(surface => <section key={surface.instanceId} aria-label={surface.label} className="status-start-panel"><div className="status-start-header"><h3>{surface.label}</h3></div><MessageResources items={surface.resources} /></section>)}
+      {state.resourceSurfaces?.map(surface => <section key={surface.instanceId} aria-label={surface.label} className="status-start-panel" data-image-gallery><div className="status-start-header"><h3>{surface.label}</h3></div><MessageResources items={surface.resources} /></section>)}
       {entity?.instances.filter(instance => instance.moduleId === statusPanelModuleId &&
         session.context.includedInstances.includes(instance.instanceId) && (session.context.instanceStates[instance.instanceId] ?? instance.enabled) &&
         state.moduleIssues[instance.instanceId]).map(instance => <p key={instance.instanceId} className="warning-box status-start-panel" role="alert">

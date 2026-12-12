@@ -71,7 +71,7 @@ export function StatusPanelContent({ design, values, name, historical = false, c
   return <>
     <StatusStyleFrame title={name} css={design.css ?? ''} sources={sources} resources={resources}>
       <section className="status-panel-content" data-kind="status-panel" aria-label={name} data-testid="status-panel">
-        <div className="status-panel-layout" data-layout-root="">
+        <div className="status-panel-layout" data-layout-root="" data-image-gallery>
           {template.nodes.map(render)}
           {!actionSources.has('fixed') && actions('fixed')}
           {!actionSources.has('reply') && actions('reply')}

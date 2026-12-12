@@ -65,9 +65,8 @@ export function useBackgroundTone(backgroundId: string | null): BackgroundTone |
 export function AssetImage({ id, alt, className = '', fallback = '图片不可用', zoomable = false }: { id: string; alt: string; className?: string; fallback?: string; zoomable?: boolean }) {
   const [failed, setFailed] = useState<string | null>(null)
   if (failed === id) return <span className={`image-unavailable ${className}`} role="img" aria-label={`${alt}读取失败`} title="图片素材不可用，请重新选择或移除引用。">{fallback}</span>
-  const src = imageUrl(id)
-  const image = <img className={className} src={src} alt={alt} loading="lazy" decoding="async" onError={() => setFailed(id)} />
-  return zoomable ? <ImageViewerTrigger key={id} assetId={id} src={src} label={alt}>{image}</ImageViewerTrigger> : image
+  const image = { className, src: imageUrl(id), alt, loading: 'lazy', decoding: 'async', onError: () => setFailed(id) } as const
+  return zoomable ? <ImageViewerTrigger key={id} assetId={id} {...image} /> : <img {...image} />
 }
 
 function avatarTone(name: string): number {
