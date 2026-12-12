@@ -10,7 +10,7 @@ import { AssetImage, ImagePicker } from './Appearance'
 function availableImages(state: ChatState) {
   const images = new Map<string, string>()
   for (const entity of state.entities) {
-    for (const { id, name } of imageSources(entity.imageLibrary ?? [], entity.appearance)) images.set(id, `${entity.name} · ${name}`)
+    for (const { id, name } of [...imageSources([], entity.appearance), ...entity.imageLibrary ?? []]) images.set(id, `${entity.name} · ${name}`)
     if (entity.appearance?.background) images.set(entity.appearance.background, `${entity.name} · 氛围背景`)
   }
   for (const r of state.replyResources ?? []) if (r.content.kind === 'image') images.set(r.content.value, r.label)

@@ -26,6 +26,7 @@
     "./chat-store": "./src/storage/chat-store.ts",
     "./regex-rules": "./src/regex/rules.ts",
     "./appearance": "./src/contracts/appearance.ts",
+    "./visuals": "./src/contracts/visuals.ts",
     "./preset-contracts": "./src/contracts/presets.ts",
     "./presets": "./src/modules/presets.ts",
     "./config-files": "./src/storage/config-files.ts",

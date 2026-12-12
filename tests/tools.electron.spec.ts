@@ -589,7 +589,7 @@ test('配置工具：直接预览并保存本轮生成的插画，拒绝时不�
   const done = await finish(id, run.id)
   expect(done.toolCalls.find(c => c.name === 'generate_image')?.result).not.toContain('本轮可用作绘图参考图：')
   expect(done.toolCalls.filter(c => c.name === 'update_app_settings').map(c => c.status)).toEqual(['denied', 'succeeded'])
-  expect(done.entities.find(e => e.id === entity.id)?.imageLibrary).toEqual([{ id: assetId, name: '情绪插画' }])
+  expect(done.entities.find(e => e.id === entity.id)?.imageLibrary).toEqual([{ id: assetId, name: '情绪插画', uses: ['visual'] }])
   expect(done.illustrations?.at(-1)?.id).toBe(assetId)
   expect(resourceId).not.toBe(assetId)
   expect(JSON.stringify(requests)).not.toContain(assetId)
@@ -600,7 +600,7 @@ test('配置工具：直接预览并保存本轮生成的插画，拒绝时不�
     expect(refused).toMatchObject({ status: 'failed', result: expect.stringContaining('本轮') })
     expect(refused?.imageRequest).toBeUndefined(); expect(refused?.changePreview).toBeUndefined()
   }
-  expect((await load()).entities.find(e => e.id === entity.id)?.imageLibrary).toEqual([{ id: assetId, name: '情绪插画' }])
+  expect((await load()).entities.find(e => e.id === entity.id)?.imageLibrary).toEqual([{ id: assetId, name: '情绪插画', uses: ['visual'] }])
 })
 
 const drawingAutoScope = '本会话自动绘图'

@@ -37,8 +37,15 @@ export function drawingLimits(p: ImagePreset): DrawingLimits {
   if (p.service === 'compatible') return { minRefs: 0, maxRefs: p.edits ? 8 : 0, ratio: true, negative: false }
   return p.service === 'comfy' ? inspectWorkflow(p.workflow, p.outputNode).limits : { minRefs: 0, maxRefs: 8, ratio: true, negative: p.service === 'qwen' }
 }
-export const imageLibrarySchema = z.array(z.strictObject({ id: z.uuid(), name }))
+export const imageUseSchema = z.enum(['visual', 'drawing', 'gallery'])
+export type ImageUse = z.infer<typeof imageUseSchema>
+export const imageLibrarySchema = z.array(z.strictObject({
+  id: z.uuid(), name, group: name.optional(), tags: z.array(name).optional(), uses: z.array(imageUseSchema).optional(),
+}))
 export type ImageLibrary = z.infer<typeof imageLibrarySchema>
+export function allowsImage(asset: ImageLibrary[number], use: ImageUse) {
+  return !asset.uses || asset.uses.includes(use)
+}
 export const illustrationConfig = z.strictObject({ presetId: z.union([z.uuid(), z.literal('')]), ratio: z.union([z.literal(''), imageRatio]).default(''), model: z.union([z.literal(''), imageModelId]), permanent: z.string(), extras: z.array(z.string()) })
 export type IllustrationConfig = z.infer<typeof illustrationConfig>
 export function selectedPreset(config: IllustrationConfig, presets: ImagePreset[]) {
@@ -49,7 +56,12 @@ export function selectedPreset(config: IllustrationConfig, presets: ImagePreset[
   return config.ratio ? { ...preset, ratio: config.ratio } : preset
 }
 export function imageSources(assets: ImageLibrary, appearance?: EntityAppearance) {
-  return [...(appearance?.avatar ? [{ id: appearance.avatar, name: '角色头像' }] : []), ...(appearance?.portrait ? [{ id: appearance.portrait, name: '角色立绘' }] : []), ...assets]
+  const excluded = new Set(assets.filter(item => !allowsImage(item, 'drawing')).map(item => item.id))
+  const sources = new Map<string, string>()
+  if (appearance?.avatar) sources.set(appearance.avatar, '角色头像')
+  if (appearance?.portrait) sources.set(appearance.portrait, '角色立绘')
+  for (const { id, name } of assets) if (!sources.has(id)) sources.set(id, name)
+  return Array.from(sources, ([id, name]) => ({ id, name })).filter(item => !excluded.has(item.id))
 }
 const maxDrawingReferences = 8
 export const drawingSchema = z.strictObject({ ratio: imageRatio.optional(), prompt: z.string().trim().min(1).max(100_000), negative: z.string().max(10000), references: z.array(z.uuid()).max(maxDrawingReferences) })

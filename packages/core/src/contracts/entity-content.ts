@@ -16,7 +16,7 @@ export const contentValueSchema = z.discriminatedUnion('kind', [
 ])
 export type ContentValue = z.infer<typeof contentValueSchema>
 export type ContentResult = ContentValue | { issue: string }
-export interface ContentItem { ref: ContentRef; kind: ContentKind; label: string }
+export interface ContentItem { ref: ContentRef; kind: ContentKind; label: string; automatic?: false }
 export interface EntityContentReader {
   /** 当前成员已启用的来源在所选回复版本上的产出。 */
   replies(kind?: ContentKind): readonly ReplyResource[]
@@ -83,7 +83,8 @@ export function resourceVersion(message: { author: string; runId: string | null;
 }
 export function currentResources(reader: EntityContentReader, selections: readonly AutomaticResource[]): DisplayResource[] {
   const kinds = new Set(selections.map(automaticResourceKind))
-  return [...kinds].flatMap(kind => reader.list(kind).flatMap(({ ref, label }) => {
+  return [...kinds].flatMap(kind => reader.list(kind).flatMap(({ ref, label, automatic }) => {
+    if (automatic === false) return []
     const id = contentRefKey(ref)
     if (!selections.some(selection => acceptsCurrentResource(selection, kind, id))) return []
     const content = reader.read(ref)

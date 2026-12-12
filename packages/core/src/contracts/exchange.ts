@@ -36,7 +36,7 @@ export function unpackEntityImages({ appearance, imageLibrary, images }: EntityF
       ...(appearance && { appearance: { ...appearance, avatar: remap(appearance.avatar),
         ...(appearance.portrait && { portrait: remap(appearance.portrait) }), ...(appearance.background && { background: remap(appearance.background) }),
       } }),
-      ...(imageLibrary && { imageLibrary: imageLibrary.map(({ id, name }) => ({ id: ids.get(id)!, name })) }),
+      ...(imageLibrary && { imageLibrary: imageLibrary.map(item => ({ ...item, id: ids.get(item.id)! })) }),
     },
     images: Object.fromEntries([...ids].map(([oldId, newId]) => [newId, images[oldId]])),
   }

@@ -120,7 +120,7 @@ export function guideSettings(store: ChatStore, registry: ModuleRegistry,
       const changed = new Set(edits.map(e => e.path[0]))
       if (replacementModelId && scope !== 'global') throw new ToolError('只有全局模型变更可以指定替代模型。')
       const libraryImage = edits.find(e => e.op === 'image' && e.path.length === 1 && e.path[0] === 'imageLibrary' && scope === 'entity')
-      const operations = edits.map(e => e === libraryImage ? { op: 'append' as const, path: e.path, valueJson: JSON.stringify({ id: imageId, name: jsonValue(e.valueJson) }) } : e)
+      const operations = edits.map(e => e === libraryImage ? { op: 'append' as const, path: e.path, valueJson: JSON.stringify({ id: imageId, name: jsonValue(e.valueJson), uses: ['visual'] }) } : e)
       for (const { path, op } of operations) {
         if (path[0] === 'appearance' && path.length > 1 && !fields.appearance && op !== 'remove') fields.appearance = scope === 'entity' ? { avatar: null, cover: null } : { background: null }
         if (op === 'remove' && path.length === 1 && (path[0] === 'appearance' || scope === 'entity' && ['imageLibrary','replyDisplayMode','pinned'].includes(path[0]))) throw new ToolError('请设置明确的空素材列表、默认展示、取消置顶，或单独清空外观中的图片字段。')
