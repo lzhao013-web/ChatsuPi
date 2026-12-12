@@ -179,7 +179,15 @@ describe('真实协议序列化', () => {
     expect((await capture(custom)).body.chat_template_kwargs).toBeUndefined()
 
     // 3. 通义 Token Plan CN：分档与开关
-    const qwenEffort = await capture({ provider: { kind: 'openai-compatible', baseUrl: 'https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1', modelId: 'qwen3.8-max' }, maxTokens: 1024, temperature: null, thinkingLevel: 'xhigh' })
+    const qwenMax: ModelSettings = { provider: { kind: 'openai-compatible', baseUrl: 'https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1', modelId: 'qwen3.8-max' }, maxTokens: 1024, temperature: null }
+    const qwenDefault = await capture(qwenMax)
+    expect(qwenDefault.body.enable_thinking).toBeUndefined()
+    expect(qwenDefault.body.reasoning_effort).toBeUndefined()
+    const qwenOff = await capture({ ...qwenMax, thinkingLevel: 'off' })
+    expect(qwenOff.body.enable_thinking).toBe(false)
+    expect(qwenOff.body.reasoning_effort).toBeUndefined()
+    expect(qwenOff.snapshot.enable_thinking).toBe(false)
+    const qwenEffort = await capture({ ...qwenMax, thinkingLevel: 'xhigh' })
     expect(qwenEffort.body.enable_thinking).toBe(true)
     expect(qwenEffort.body.reasoning_effort).toBe('xhigh')
     expect(qwenEffort.snapshot.enable_thinking).toBe(true)

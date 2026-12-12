@@ -57,7 +57,7 @@ describe('使用连接和模型 ID 自动解析 Pi 目录，不增加目录关�
       supported: true, mode: 'levels', levels: ['off', 'minimal', 'low', 'medium', 'high'], protocol: 'anthropic-budget', source: 'pi-endpoint',
     })
     expect(resolveThinkingCapability(settings('https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1', 'qwen3.8-max'))).toEqual({
-      supported: true, mode: 'levels', levels: ['low', 'medium', 'xhigh'], protocol: 'qwen-effort', source: 'pi-endpoint',
+      supported: true, mode: 'levels', levels: ['off', 'low', 'medium', 'xhigh'], protocol: 'qwen-effort', source: 'pi-endpoint',
     })
     expect(resolveThinkingCapability(settings('https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1', 'qwen3.6-plus'))).toEqual({
       supported: true, mode: 'toggle', levels: ['off', 'high'], protocol: 'qwen', source: 'pi-endpoint',
@@ -83,12 +83,14 @@ describe('使用连接和模型 ID 自动解析 Pi 目录，不增加目录关�
     expect(resolveThinkingCapability(settings('https://opencode.ai/inference/go/openai/v1', 'deepseek-v4-pro'))).toEqual({
       supported: true, mode: 'levels', levels: ['off', 'high', 'max'], protocol: 'deepseek-effort', source: 'pi-endpoint',
     })
-    expect(resolveThinkingCapability(settings('https://opencode.ai/inference/go/openai/v1', 'hy3'))).toEqual({
-      supported: true, mode: 'levels', levels: ['off', 'low', 'high'], protocol: 'openai', source: 'pi-endpoint',
-    })
     expect(resolveThinkingCapability(settings('https://opencode.ai/inference/go/openai/v1', 'hy4'))).toEqual({
       supported: true, mode: 'levels', levels: ['off', 'high'], protocol: 'openai', source: 'pi-endpoint',
     })
+  })
+  it('OpenCode Go 目录移除 hy3 后，兼容连接保留模型 ID 并使用通用思考协议', () => {
+    const config = settings('https://opencode.ai/inference/go/openai/v1', 'hy3')
+    expect(resolveThinkingCapability(config)).toMatchObject({ supported: true, mode: 'levels', protocol: 'auto-openai', source: 'custom' })
+    expect(resolveChatModel(config).model.id).toBe('hy3')
   })
   it.each([
     { kind: 'anthropic', modelId: 'claude-sonnet-4-5' },
@@ -115,7 +117,7 @@ describe('使用连接和模型 ID 自动解析 Pi 目录，不增加目录关�
     for (const host of [legacy, current]) {
       const url = `https://${host}/compatible-mode/v1`
       const config = settings(url, 'qwen3.8-max')
-      expect(resolveThinkingCapability(config)).toMatchObject({ protocol: 'qwen-effort', source: 'pi-endpoint', levels: ['low', 'medium', 'xhigh'] })
+      expect(resolveThinkingCapability(config)).toMatchObject({ protocol: 'qwen-effort', source: 'pi-endpoint', levels: ['off', 'low', 'medium', 'xhigh'] })
       expect(resolveContextWindow(config)).toEqual({ contextWindow: 1000000, source: 'pi-endpoint' })
       expect(modelOutputLimit(modelOutputLimits, config.provider)).toBe(131072)
       expect(resolveChatModel(config).model.baseUrl).toBe(url)
