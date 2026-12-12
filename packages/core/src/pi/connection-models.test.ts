@@ -22,6 +22,28 @@ describe('连接模型列表', () => {
     expect(options.redirect).toBe('error')
     expect(options.signal).toBeUndefined()
   })
+  it('只读取明确的图片输入声明，忽略输出、名称和畸形字段，合并重复 ID 的冲突', async () => {
+    mockFetch({ data: [
+      { id: 'MiniMax-M4', architecture: { input_modalities: ['text', 'image'] }, private: '不透传' },
+      { id: 'text', modalities: { input_modalities: ['text'], output_modalities: ['image'] } },
+      { id: 'mime', modalities: { input: ['text', 'image/png'] } },
+      { id: 'vision', input_modalities: [123], capabilities: { vision: 'true' }, output_modalities: ['image'] },
+      { id: 'conflict', input_modalities: ['image'] }, { id: 'conflict', input_modalities: ['text'] },
+      { id: 'conflict', input_modalities: ['image'] }, { id: 'empty', input_modalities: [] },
+      { id: 'flag', capabilities: { vision: false } }, { id: 'flag' },
+    ] })
+    const result = await listConnectionModels(connection, { apiKey: 'key' })
+    expect(Object.fromEntries(result.map(m => [m.id, m.imageInput === undefined ? 'missing' : m.imageInput]))).toEqual({
+      'MiniMax-M4': true, text: false, mime: true, vision: 'missing', conflict: null, empty: 'missing', flag: false,
+    })
+    expect(result.find(m => m.id === 'MiniMax-M4')).toEqual({ id: 'MiniMax-M4', name: 'MiniMax-M4', imageInput: true })
+  })
+  it('Anthropic 和 Google 模型列表可报告图片输入，不从 generateContent 猜测', async () => {
+    mockFetch({ data: [{ id: 'claude', capabilities: { image_input: { supported: false } } }] },
+      { models: [{ name: 'models/flash', supportedGenerationMethods: ['generateContent'], inputModalities: ['TEXT', 'IMAGE'] }] })
+    expect(await listConnectionModels({ id: connection.id, name: 'Claude', kind: 'anthropic' }, { apiKey: 'key' })).toEqual([{ id: 'claude', name: 'claude', imageInput: false }])
+    expect(await listConnectionModels({ id: connection.id, name: 'Gemini', kind: 'google-gemini' }, { apiKey: 'key' })).toEqual([{ id: 'flash', name: 'flash', imageInput: true }])
+  })
   it('只在显式配置后为获取模型列表设置超时，并报告上限', async () => {
     const fetcher: typeof fetch = async (_url, init) => {
       const signal = init?.signal

@@ -1,10 +1,9 @@
-import { useEffect, useState } from 'react'
 import { chatTemplateThinkingSchema, isThinkingControlForProvider, providerSchema, thinkingCapabilityForControl, thinkingControlsForProvider, type ModelCapabilities, type ProviderSettings, type ThinkingCapabilityInfo, type ThinkingControl, type ThinkingLevel } from '@chatsupi/core/model'
 import { useConfirm } from '../components/ui/confirm-dialog'
 import { ChatTemplateEditor } from './ChatTemplateEditor'
 import { thinkingCapabilitySummary, thinkingControlLabels, thinkingLevelLabel } from './thinking'
 
-export function ThinkingProtocolField({ kind, value, change }: {
+function ThinkingProtocolField({ kind, value, change }: {
   kind: ProviderSettings['kind']; value: ModelCapabilities | undefined; change: (value: ModelCapabilities | undefined) => void
 }) {
   const controls = thinkingControlsForProvider(kind)
@@ -27,34 +26,12 @@ export function ThinkingProtocolField({ kind, value, change }: {
   </select></label>{confirmDialog}</>
 }
 
-function useAutomaticThinking(provider: ProviderSettings, enabled: boolean) {
-  const key = JSON.stringify(provider)
-  const [result, setResult] = useState<{ key: string; info: ThinkingCapabilityInfo | null }>()
-  useEffect(() => {
-    if (!enabled) return
-    const parsed = providerSchema.safeParse(JSON.parse(key))
-    if (!parsed.success) return
-    let current = true
-    const lookup = async () => {
-      try {
-        const info = await window.chatsupiChat.thinkingCapability(parsed.data)
-        if (current) setResult({ key, info })
-      } catch {
-        if (current) setResult({ key, info: null })
-      }
-    }
-    const timer = window.setTimeout(() => void lookup(), 150)
-    return () => { current = false; window.clearTimeout(timer) }
-  }, [enabled, key])
-  return result?.key === key ? result.info : undefined
-}
-
-export function ModelThinkingSettings({ provider, capabilities, level, temperature, changeCapabilities, changeLevel }: {
+export function ModelThinkingSettings({ provider, automatic, capabilities, level, temperature, changeCapabilities, changeLevel }: {
+  automatic: ThinkingCapabilityInfo | null | undefined
   provider: ProviderSettings; capabilities: ModelCapabilities | undefined; level: ThinkingLevel | undefined; temperature: number | null
   changeCapabilities: (value: ModelCapabilities | undefined) => void; changeLevel: (level: ThinkingLevel | undefined) => void
 }) {
   const control = capabilities?.thinkingControl
-  const automatic = useAutomaticThinking(provider, control === undefined)
   const mismatch = control !== undefined && !isThinkingControlForProvider(control, provider.kind)
   const info = control === undefined ? automatic : mismatch ? null : thinkingCapabilityForControl(control)
   const mode = info?.mode ?? 'levels'

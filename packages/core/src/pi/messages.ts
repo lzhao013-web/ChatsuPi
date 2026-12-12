@@ -8,7 +8,7 @@ export function assistantDisplay(message: AssistantMessage): { text: string; thi
   }
 }
 
-export const imageInputIssue = '当前模型未声明支持图片输入。请选择支持图片的模型，或移除草稿图片、排除历史附图消息。'
+export const imageInputIssue = '当前模型未声明支持图片输入。请在「模型配置 → 生成参数与模型能力」检查「图片输入」，或切换模型、移除草稿图片、排除历史附图消息。'
 export const attachmentLabel = (index: number, resourceId: string) => `图 ${index + 1} · resourceId: ${resourceId}`
 
 export function toPiMessages(messages: InputMessage[], model: Model<Api>, readImage?: (id: string) => ImageContent): Message[] {

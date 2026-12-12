@@ -24,12 +24,13 @@ import { dirname } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { logModelFailure } from './provider'
 import { modelProxyFetch } from './model-proxy'
+import { ModelImageInputs } from './model-image-inputs'
 import { ContextTokenizers } from './context-tokenizers'
 import { ChatGptSubscription } from './chatgpt-subscription'
 import { ChatService } from '@chatsupi/core/chat'
 import { connectionProvider } from '@chatsupi/core/configuration'
 import { mediaModelTarget } from '@chatsupi/core/media-models'
-import { listMediaModels, listConnectionModels, modelCatalog, modelOutputLimits, resolveAutomaticThinkingCapability, resolveChatModel, restoreOpenCodeGoCatalog } from '@chatsupi/core/pi'
+import { listMediaModels, listConnectionModels, modelCatalog, modelOutputLimits, resolveAutomaticImageInput, resolveAutomaticThinkingCapability, resolveChatModel, restoreOpenCodeGoCatalog } from '@chatsupi/core/pi'
 import { modelOutputLimit, providerSchema, unknownModelOutputTokens } from '@chatsupi/core/model'
 import { ModuleRegistry, ToolError } from '@chatsupi/core/modules'
 import { chatCommandSchema, chatHistorySchema, chatInputPreviewSchema, chatLoadSchema, connectionModelsSchema, pickDirectorySchema, type ChatCommand, type ChatEvent } from '@chatsupi/core/chat-contracts'
@@ -93,6 +94,7 @@ async function bootstrap(): Promise<void> {
   const provider = { kind: 'anthropic', modelId: modelCatalog[0].id } as const
   const maxTokens = modelOutputLimit(modelOutputLimits, provider) ?? unknownModelOutputTokens
   const store = await openStorage(paths, { provider, maxTokens, temperature: null })
+  const imageInputs = new ModelImageInputs(paths.state)
   const goCatalogFile = join(paths.state, 'opencode-go-catalog.json')
   if (existsSync(goCatalogFile)) {
     try {
@@ -184,9 +186,9 @@ async function bootstrap(): Promise<void> {
     fetchImage: (url, signal, onProgress) => importRemoteImage(url, signal ?? new AbortController().signal, { download: publicDownload, import: (bytes) => images.import(bytes) }, onProgress),
     registry, guideModules, presets: [assistantPreset, rpPreset], configs: store.configs, catalog: modelCatalog,
     searchCredentials: { has: (provider) => credentials.hasSearch(provider), save: (provider, key) => credentials.saveSearch(provider, key) },
-    credentials, validateModel: resolveChatModel,
+    credentials, validateModel: resolveChatModel, reportedImageInput: imageInputs.get,
     prepare: (settings, connection, sessionId) => {
-      const { model, streamFn, reasoning } = resolveChatModel(settings)
+      const { model, streamFn, reasoning } = resolveChatModel(settings, imageInputs.get(connection.id, settings.provider.modelId))
       const transport = connection.proxyUrl ? modelProxyFetch(connection.proxyUrl) : undefined
       if (connection.kind === 'chatgpt-subscription') {
         if (!credentials.has(settings.provider, connection.id)) throw new Error('请先在全局模型配置中登录 ChatGPT 订阅连接')
@@ -373,7 +375,7 @@ async function bootstrap(): Promise<void> {
     assertSender(event)
     return chat.load(chatLoadSchema.parse(sessionId))
   })
-  ipcMain.handle(chatChannels.connectionModels, (event, input: unknown) => {
+  ipcMain.handle(chatChannels.connectionModels, async (event, input: unknown) => {
     assertSender(event)
     const id = connectionModelsSchema.parse(input)
     const global = store.configs.global()
@@ -392,12 +394,18 @@ async function bootstrap(): Promise<void> {
         renameSync(temporary, goCatalogFile)
       },
     })
-    return listConnectionModels(connection, { ...options, ...credentials.requestOptions(connectionProvider(connection, 'models'), id) })
+    const models = await listConnectionModels(connection, { ...options, ...credentials.requestOptions(connectionProvider(connection, 'models'), id) })
+    imageInputs.replace(id, models)
+    return models
   })
   ipcMain.handle(chatChannels.modelOutputLimits, (event) => { assertSender(event); return modelOutputLimits })
-  ipcMain.handle(chatChannels.thinkingCapability, (event, input: unknown) => {
+  ipcMain.handle(chatChannels.modelCapabilities, (event, connectionId: unknown, input: unknown) => {
     assertSender(event)
-    return resolveAutomaticThinkingCapability(providerSchema.parse(input))
+    const id = connectionModelsSchema.parse(connectionId), provider = providerSchema.parse(input)
+    return {
+      thinking: resolveAutomaticThinkingCapability(provider),
+      imageInput: resolveAutomaticImageInput(provider, imageInputs.get(id, provider.modelId)),
+    }
   })
   ipcMain.handle(chatChannels.pickDirectory, async (event, input: unknown) => {
     assertSender(event)

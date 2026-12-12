@@ -49,6 +49,7 @@ it('查询公开目录不发送凭据，只导入支持的聊天模型和官方�
   const id = 'new-go-chat'
   const entry = goCatalogEntry(id, { context: 120_000, output: 12_000, effort: ['none', 'high'] })
   const gemini = goCatalogEntry('gemini-4-argon', { protocol: 'generate-content' })
+  gemini.modalities.input = ['text', 'image']
   const fetcher = vi.fn<typeof fetch>(async () => Response.json({ data: [entry,
     { ...gemini, recommended_api: 'interactions', api: { ...gemini.api, interactions: {} } },
     goCatalogEntry('unsupported', { protocol: 'interactions' }), { ...entry, id: 'embedding', type: 'embedding' }, { id: 'incomplete' },
@@ -62,7 +63,8 @@ it('查询公开目录不发送凭据，只导入支持的聊天模型和官方�
   expect(modelOutputLimit(modelOutputLimits, config.provider)).toBe(12_000)
   expect(() => resolveChatModel({ ...config, maxTokens: 12_001 })).toThrow('12000')
   expect(resolveThinkingCapability(config).levels).toEqual(['off', 'high'])
-  expect(resolveChatModel(settings(gemini.id)).model.api).toBe('google-generative-ai')
+  expect(resolveChatModel(config).model.input).toContain('image')
+  expect(resolveChatModel(settings(gemini.id)).model).toMatchObject({ api: 'google-generative-ai', input: ['text', 'image'] })
 })
 
 it('目录刷新失败不替换已获取的容量，移出的模型不再列出但仍可解析', async () => {

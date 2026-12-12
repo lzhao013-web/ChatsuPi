@@ -101,7 +101,7 @@ export class ChatService {
     let content: UserMessage['content'] = payload
     if (sendReferenceImages && references.length) {
       if (!prepared.model.input.includes('image')) {
-        // 兼容接口和 Gemini 的模型描述目前声明为纯文本。用户本次主动选择图片输入时，交由目标接口验证模型能力。
+        // 用户在拟写时主动勾选了发送参考图，允许这些接口仅在本次请求中尝试图片输入。
         if (connection.kind !== 'openai-compatible' && connection.kind !== 'google-gemini' && connection.kind !== 'google-vertex') {
           throw new Error(`「${profile.name}」未声明支持图片输入。请选择其他描述模型，或取消同时发送图片。`)
         }

@@ -134,7 +134,12 @@ export const modelSettingsSchema = z.object({
   thinkingLevel: thinkingLevelSchema.optional(),
   capabilities: modelCapabilitiesSchema.optional(),
 }).strict()
-export interface AvailableModel { id: string; name: string }
+export type ImageInputInfo =
+  | { supported: boolean; source: 'remote' | 'pi-endpoint' | 'pi-model-id' | 'opencode-go' }
+  | { supported: null; source: 'unknown' | 'ambiguous' }
+export interface AutomaticModelCapabilities { thinking: ThinkingCapabilityInfo; imageInput: ImageInputInfo }
+/** imageInput 缺省表示未声明，null 表示同一模型的声明相互冲突。 */
+export interface AvailableModel { id: string; name: string; imageInput?: boolean | null }
 export type ModelSettings = z.infer<typeof modelSettingsSchema>
 export type ProviderSettings = z.infer<typeof providerSchema>
 

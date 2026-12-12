@@ -58,7 +58,7 @@ function toModel(entry: CatalogEntry): GoModel | undefined {
   const model: Model<GoModel['api']> = {
     ...native, ...endpoint, provider: 'opencode-go', id: entry.id, name: entry.name.slice(0, 120),
     reasoning: native?.reasoning ?? reasoning?.supported ?? false,
-    input: entry.modalities.input.some((value) => value.startsWith('image/')) ? ['text', 'image'] : ['text'],
+    input: entry.modalities.input.some((value) => /^image(?:\/.+)?$/i.test(value)) ? ['text', 'image'] : ['text'],
     contextWindow: entry.limit.context, maxTokens: entry.limit.output,
     cost: { ...native?.cost, input: input.price, output: output.price, cacheRead: input.cache?.read ?? 0,
       cacheWrite: typeof write === 'number' ? write : write?.['5m'] ?? write?.['30m'] ?? 0 },

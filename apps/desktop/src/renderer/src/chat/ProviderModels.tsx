@@ -11,7 +11,6 @@ import { RemoveConnectionDialog } from './RemoveConnectionDialog'
 import { ModelOptions } from './ModelOptions'
 import { outputTokenPresets, type useModelOutputDefaults } from './model-output-defaults'
 import { thinkingLevelLabel } from './thinking'
-import { ModelThinkingSettings } from './ModelThinkingSettings'
 
 function withConnectionKind(connection: GlobalConnection, kind: GlobalConnection['kind']): GlobalConnection {
   const { id, name, proxyUrl } = connection
@@ -285,10 +284,8 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
               {!savedModel && model.maxTokens !== null && outputs.isUnknown(model) && <label>最大输出 Token 快选<select className="settings-choice" value={outputTokenPresets.includes(model.maxTokens) ? model.maxTokens : ''} onChange={(event) => outputs.setMaxTokens(model.id, Number(event.target.value))}>
                 <option value="" disabled>自定义</option>{outputOptions}
               </select></label>}
-              {openParameters[model.id] && <ModelThinkingSettings provider={connectionProvider(connection, model.modelId)}
-                capabilities={model.capabilities} level={model.thinkingLevel} temperature={model.temperature}
-                changeCapabilities={(capabilities) => updateModel(model.id, { capabilities })} changeLevel={updateThinking} />}
-              <ModelCapabilitiesEditor contextWindowOnly={subscription} value={model.capabilities} change={(capabilities) => updateModel(model.id, { capabilities })} />
+              {openParameters[model.id] && <ModelCapabilitiesEditor provider={connectionProvider(connection, model.modelId)}
+                model={model} catalog={available} change={(capabilities) => updateModel(model.id, { capabilities })} changeLevel={updateThinking} />}
               <label>使用连接<select value={model.connectionId} onChange={(event) => updateModel(model.id, { connectionId: event.target.value })}>{config.connections.map((item) => <option key={item.id} value={item.id} disabled={(item.kind === 'chatgpt-subscription') !== subscription}>{item.name}</option>)}</select></label>
               {config.connections.some((item) => (item.kind === 'chatgpt-subscription') !== subscription) && <p className="hint">在 ChatGPT 订阅和 API 接口之间切换时，请在目标连接下新建模型配置。</p>}
             </div>

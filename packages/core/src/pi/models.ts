@@ -8,9 +8,9 @@ import type { Model } from '@earendil-works/pi-ai'
 import { googleGeminiEndpoint, googleGeminiModelId, chatTemplateThinkingParams, isThinkingControlForProvider, presetChatTemplateThinking, vertexEndpoint, type ModelSettings, type ThinkingLevel } from '../contracts/model'
 import type { ExecuteInput } from './execute'
 import { withNonStreaming } from './non-streaming'
-import { chatGptEndpoint, chatGptModel, googleGeminiModel, googleVertexModel, resolveThinkingCatalog, type ResolvedThinking } from './model-catalog'
+import { chatGptEndpoint, chatGptModel, googleGeminiModel, googleVertexModel, resolveAutomaticImageInput, resolveThinkingCatalog, type ResolvedThinking } from './model-catalog'
 import { opencodeGo, opencodeGoModel } from './opencode-go-catalog'
-export { modelOutputLimits, resolveAutomaticThinkingCapability, resolveContextWindow, resolveThinkingCapability } from './model-catalog'
+export { modelOutputLimits, resolveAutomaticImageInput, resolveAutomaticThinkingCapability, resolveContextWindow, resolveThinkingCapability } from './model-catalog'
 
 const anthropic = getBuiltinModels('anthropic')
 export const modelCatalog = anthropic.map(({ id, name }) => ({ id, name }))
@@ -77,10 +77,10 @@ function vertexAdcThinking(modelId: string, level: ThinkingLevel | undefined): G
 
 type ResolvedModel = Pick<ExecuteInput, 'model' | 'streamFn'> & { reasoning?: Exclude<ThinkingLevel, 'off'> }
 
-export function resolveChatModel(settings: ModelSettings): ResolvedModel {
+export function resolveChatModel(settings: ModelSettings, reportedImageInput?: boolean | null): ResolvedModel {
   const resolved = resolveChatTransport(settings)
-  const imageInput = settings.capabilities?.imageInput
-  if (imageInput !== undefined) resolved.model = { ...resolved.model, input: imageInput ? ['text', 'image'] : ['text'] }
+  const imageInput = settings.capabilities?.imageInput ?? resolveAutomaticImageInput(settings.provider, reportedImageInput).supported
+  resolved.model.input = imageInput ? ['text', 'image'] : ['text']
   if (settings.requestMode !== 'non-streaming') return resolved
   return { ...resolved, streamFn: withNonStreaming(resolved.model.api, resolved.streamFn) }
 }
@@ -162,7 +162,7 @@ function resolveChatTransport(settings: ModelSettings): ResolvedModel {
   if (provider.kind === 'google-gemini') {
     const model: Model<'google-generative-ai'> = {
       ...common, ...gemini, ...capacity, api: 'google-generative-ai', provider: 'google', baseUrl: googleGeminiEndpoint,
-      input: ['text'], reasoning: activeThinking,
+      reasoning: activeThinking,
     }
     const aliasLevels = { low: 'LOW', medium: 'MEDIUM', high: 'HIGH' } as const
     const aliasLevel = model.id === 'gemini-pro-latest' && (thinkingLevel === 'low' || thinkingLevel === 'medium' || thinkingLevel === 'high')
@@ -179,7 +179,7 @@ function resolveChatTransport(settings: ModelSettings): ResolvedModel {
     const { vertex } = provider
     const model: Model<'google-vertex'> = {
       ...common, ...vertexModel, ...capacity, api: 'google-vertex', provider: 'google-vertex', baseUrl: vertexEndpoint(vertex),
-      input: ['text'], reasoning: activeThinking,
+      reasoning: activeThinking,
     }
     const streamFn: ExecuteInput['streamFn'] = (m, context, options) => {
       const googleOptions = googleStreamOptions(m, options)

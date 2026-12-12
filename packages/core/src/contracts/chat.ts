@@ -10,7 +10,7 @@ import type { RegexRequest, RegexResult, RuntimeRegexRule } from './regex'
 import { entityAppearanceSchema, type EntityAppearance } from './appearance'
 import { presetContentSchema, presetIdSchema, type GlobalPreset, type ModuleDescriptor, type PresetImportPreview, type PresetImportOptions } from './presets'
 import { sessionThinkingLevelSchema } from './model'
-import type { AvailableModel, ContextWindowInfo, ModelOutputLimits, ModelSettings, ProviderSettings, SessionThinkingState, ThinkingCapabilityInfo } from './model'
+import type { AutomaticModelCapabilities, AvailableModel, ContextWindowInfo, ModelOutputLimits, ModelSettings, ProviderSettings, SessionThinkingState, ThinkingCapabilityInfo } from './model'
 import { globalConfigurationSchema, replyDisplayModeSchema, sessionSettingsSchema, type GlobalConfiguration, type ReplyDisplayMode, type SessionSettings } from './configuration'
 import type { Message } from '@earendil-works/pi-ai'
 import type { ToolCallRecord, ToolGrant, ToolGroup, ToolInfo, RunStep, SearchProvider } from './tools'
@@ -259,7 +259,7 @@ export interface ChatApi {
   previewWorldBooks: (query: ChatInputPreviewQuery) => Promise<WorldBookPreview>
   connectionModels: (connectionId: string) => Promise<AvailableModel[]>
   modelOutputLimits: () => Promise<ModelOutputLimits>
-  thinkingCapability: (provider: ProviderSettings) => Promise<ThinkingCapabilityInfo>
+  modelCapabilities: (connectionId: string, provider: ProviderSettings) => Promise<AutomaticModelCapabilities>
   pickDirectory: (currentPath?: string | null) => Promise<string | null>
   subscribe: (callback: (event: ChatEvent) => void) => () => void
 }

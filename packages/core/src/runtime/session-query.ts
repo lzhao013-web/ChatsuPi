@@ -37,7 +37,7 @@ export class SessionQuery {
   private readonly tools: ToolStore
   constructor(private readonly store: ChatStore, private readonly scenes: Scenes,
     private readonly runs: RunService, private readonly sceneTurns: SceneTurns, private readonly titles: SessionTitles,
-    private readonly dependencies: Pick<ChatDependencies, 'registry' | 'catalog' | 'credentials' | 'searchCredentials' | 'selectTokenCounter'>) {
+    private readonly dependencies: Pick<ChatDependencies, 'registry' | 'catalog' | 'credentials' | 'searchCredentials' | 'selectTokenCounter' | 'reportedImageInput'>) {
     this.memory = new MemoryStore(store.db)
     this.status = new StatusStore(store.db)
     this.tools = new ToolStore(store.db)
@@ -163,7 +163,10 @@ export class SessionQuery {
   async previewInput(query: ChatInputPreviewQuery): Promise<ChatInputPreview> {
     const { session, operation, resolved, registry, entity, groups, draftId, compiled, tools: enabledTools, plan, retained, processingTrigger, global } = await this.compileInputPreview(query)
     if (!compiled.ok) return { ok: false, error: compiled.error }
-    if (compiled.value.messages.some(m => m.images?.length) && !resolveChatModel(resolved.model).model.input.includes('image')) return { ok: false, error: imageInputIssue }
+    if (compiled.value.messages.some(m => m.images?.length)) {
+      const reported = this.dependencies.reportedImageInput?.(resolved.connection.id, resolved.model.provider.modelId)
+      if (!resolveChatModel(resolved.model, reported).model.input.includes('image')) return { ok: false, error: imageInputIssue }
+    }
     const tools = enabledTools().map((tool) => tool.info)
     return {
       ok: true,

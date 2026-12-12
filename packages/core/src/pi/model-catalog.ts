@@ -2,7 +2,7 @@ import { getBuiltinModels, getBuiltinProviders } from '@earendil-works/pi-ai/pro
 import { getSupportedThinkingLevels, type AnthropicMessagesCompat, type Api, type Model, type OpenAICompletionsCompat, type ThinkingLevelMap } from '@earendil-works/pi-ai'
 import {
   modelOutputEndpoint, thinkingCapabilityForControl, thinkingLevels, type ModelOutputLimits,
-  type ContextWindowInfo, type ModelSettings, type ProviderSettings, type ThinkingCapabilityInfo, type ThinkingControl, type ThinkingLevel,
+  type ContextWindowInfo, type ImageInputInfo, type ModelSettings, type ProviderSettings, type ThinkingCapabilityInfo, type ThinkingControl, type ThinkingLevel,
 } from '../contracts/model'
 import { opencodeGoModel, opencodeGoOutputLimits } from './opencode-go-catalog'
 
@@ -110,18 +110,37 @@ function endpointProviders(provider: Exclude<ProviderSettings, { kind: 'opencode
   return providers
 }
 
+function catalogMatches(provider: Exclude<ProviderSettings, { kind: 'opencode-go' }>) {
+  const providers = endpointProviders(provider)
+  const matches = (byId.get(provider.modelId) ?? []).filter((model) => !providers.size || providers.has(model.provider))
+  return { matches, source: providers.size ? 'pi-endpoint' as const : 'pi-model-id' as const }
+}
+
+export function resolveAutomaticImageInput(provider: ProviderSettings, reported?: boolean | null): ImageInputInfo {
+  if (reported === null) return { supported: null, source: 'ambiguous' }
+  if (reported !== undefined) return { supported: reported, source: 'remote' }
+  if (provider.kind === 'opencode-go') {
+    const model = opencodeGoModel(provider.modelId)
+    return model ? { supported: model.input.includes('image'), source: 'opencode-go' } : { supported: null, source: 'unknown' }
+  }
+  const { matches, source } = catalogMatches(provider)
+  if (!matches.length) return { supported: null, source: 'unknown' }
+  const supported = matches[0].input.includes('image')
+  if (matches.some(model => model.input.includes('image') !== supported)) return { supported: null, source: 'ambiguous' }
+  return { supported, source }
+}
+
 export function resolveContextWindow(settings: ModelSettings): ContextWindowInfo {
   if (settings.capabilities?.contextWindow !== undefined) return { contextWindow: settings.capabilities.contextWindow, source: 'manual' }
   if (settings.provider.kind === 'opencode-go') {
     const model = opencodeGoModel(settings.provider.modelId)
     return model ? { contextWindow: model.contextWindow, source: 'opencode-go' } : { contextWindow: null, source: 'unknown' }
   }
-  const providers = endpointProviders(settings.provider)
-  const matches = (byId.get(settings.provider.modelId) ?? []).filter((model) => !providers.size || providers.has(model.provider))
+  const { matches, source } = catalogMatches(settings.provider)
   const windows = new Set(matches.map((model) => model.contextWindow))
   if (!windows.size) return { contextWindow: null, source: 'unknown' }
   if (windows.size > 1) return { contextWindow: null, source: 'ambiguous' }
-  return { contextWindow: matches[0].contextWindow, source: providers.size ? 'pi-endpoint' : 'pi-model-id' }
+  return { contextWindow: matches[0].contextWindow, source }
 }
 
 function detectCompatibleFormat(model: Model<'openai-completions'>): { thinkingFormat: NonNullable<OpenAICompletionsCompat['thinkingFormat']>; supportsReasoningEffort: boolean } {

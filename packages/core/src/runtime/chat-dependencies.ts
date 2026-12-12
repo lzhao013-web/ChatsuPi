@@ -15,6 +15,7 @@ export interface ChatDependencies {
   registry: ModuleRegistry; presets: GlobalPreset[]; guideModules: () => ModuleTemplate[]; configs: ConfigFiles
   catalog: { id: string; name: string }[]; prepare: PrepareModel
   validateModel: (settings: ModelSettings) => void
+  reportedImageInput?: (connectionId: string, modelId: string) => boolean | null | undefined
   readMessageImage: (id: string) => ImageContent
   restoreEntityImages: (images: Record<string, string>) => void
   fetchImage?: (url: string, signal?: AbortSignal, onProgress?: (loaded: number, total: number | null) => void) => Promise<string>

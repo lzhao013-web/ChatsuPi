@@ -45,7 +45,7 @@ test.beforeEach(async () => {
       if (listMode === 'denied') { response.writeHead(401); response.end('synthetic-provider-private-key'); return }
       if (listMode === 'invalid') { response.end('synthetic-provider-private-key'); return }
       response.setHeader('content-type', 'application/json')
-      response.end(JSON.stringify({ data: listMode === 'empty' ? [] : [{ id: 'test-model', name: '现有模型' }, { id: 'model-b', name: '推理模型' }, { id: 'model-c', name: '快速模型' }, { id: 'gpt-4o', name: '中转同名模型' }, { id: 'model-b' }] })); return
+      response.end(JSON.stringify({ data: listMode === 'empty' ? [] : [{ id: 'test-model', name: '现有模型', architecture: { input_modalities: ['text', 'image'] } }, { id: 'model-b', name: '推理模型' }, { id: 'model-c', name: '快速模型' }, { id: 'gpt-4o', name: '中转同名模型' }, { id: 'model-b' }] })); return
     }
     const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(Buffer.from(chunk))
     const input = JSON.parse(Buffer.concat(chunks).toString())
@@ -467,6 +467,50 @@ test('会话设置可统一保存模型、人设和目录，下一次请求使�
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await captureWindow(app, test.info().outputPath('session-model-settings-480.png'))
   await reopened.getByRole('button', { name: '取消', exact: true }).click(); await expect(reopened).toHaveCount(0)
+})
+
+test('图片输入随连接目录刷新，重启后预览和发送一致，不覆盖配置或串到同名模型', async () => {
+  const primary = (await load()).global.models.find(m => m.id === primaryId)!
+  await openSettings()
+  const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
+  const editor = settings.getByRole('region', { name: '模型配置 日常模型', exact: true })
+  await editor.getByText('生成参数与模型能力', { exact: true }).click()
+  await editor.getByText('模型能力（可选）', { exact: true }).click()
+  await expect(editor.getByText(/图片输入能力未知，按仅文本处理/)).toBeVisible()
+  expect(lists).toHaveLength(0)
+  await settings.getByRole('button', { name: '获取模型列表', exact: true }).click()
+  await expect(editor.getByText(/自动识别：支持图片（连接返回的模型列表）/)).toBeVisible()
+  await expect(editor.getByRole('combobox', { name: '图片输入', exact: true })).toHaveValue('auto')
+  const modelId = editor.getByLabel('供应商模型 ID', { exact: true })
+  await modelId.fill('gpt-4o')
+  await expect(editor.getByText(/自动识别：支持图片（Pi 目录 · 按模型 ID 匹配）/)).toBeVisible()
+  await modelId.fill(primary.modelId)
+  await expect(editor.getByText(/自动识别：支持图片（连接返回的模型列表）/)).toBeVisible()
+  await settings.getByRole('button', { name: '保存全局设置', exact: true }).click()
+  await expect(settings).toHaveCount(0)
+  await app.close(); await launch(); await openSession(page, '当前会话')
+  expect((await load()).global.models.find(m => m.id === primaryId)).toEqual(primary)
+  await page.getByLabel('选择本地图片').setInputFiles('apps/desktop/src/renderer/public/app-icon.png')
+  await expect(page.getByAltText('待发送图片 1')).toBeVisible()
+  await page.getByRole('button', { name: '发送', exact: true }).click()
+  await expect(page.getByAltText('消息附图 1')).toBeVisible(); await idle()
+  expect((await load()).runs[0].requests[0].payloadJson).toContain('image_url')
+  const preview = () => page.evaluate(async (sessionId) => {
+    const { session } = await window.chatsupiChat.load(sessionId)
+    return window.chatsupiChat.previewInput({ type: 'generate', sessionId, version: session!.version })
+  }, sessionId)
+  expect((await preview()).ok).toBe(true)
+  await chooseSessionModel(backupId)
+  expect(await preview()).toMatchObject({ ok: false, error: expect.stringContaining('支持图片输入') })
+  await chooseSessionModel(primaryId)
+  expect(lists).toHaveLength(1)
+  listMode = 'denied'
+  const refresh = () => page.evaluate(id => window.chatsupiChat.connectionModels(id), primary.connectionId)
+  await expect(refresh()).rejects.toThrow('HTTP 401')
+  expect((await preview()).ok).toBe(true)
+  listMode = 'empty'
+  await refresh()
+  expect(await preview()).toMatchObject({ ok: false, error: expect.stringContaining('支持图片输入') })
 })
 
 test('同一连接批量添加、手填和复制模型配置，生成参数可独立调整并持久化', async () => {

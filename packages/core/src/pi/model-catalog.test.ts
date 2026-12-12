@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { modelOutputLimits, resolveContextWindow, resolveThinkingCapability } from './model-catalog'
+import { modelOutputLimits, resolveAutomaticImageInput, resolveContextWindow, resolveThinkingCapability } from './model-catalog'
 import { modelOutputLimit } from '../contracts/model'
 import { resolveChatModel } from './models'
 import type { ModelSettings } from '../contracts/model'
@@ -19,6 +19,36 @@ describe('使用连接和模型 ID 自动解析 Pi 目录，不增加目录关�
     expect(modelOutputLimit(modelOutputLimits, settings('https://api.openai.com/v1', 'my-gpt-4o').provider)).toBeUndefined()
   })
 
+  it('兼容接口优先匹配 Pi 地址，中转只接受精确 ID 一致的图片声明', () => {
+    const official = settings('https://api.openai.com/v1/', 'gpt-4o')
+    expect(resolveChatModel(official).model.input).toEqual(['text', 'image'])
+    expect(resolveAutomaticImageInput(official.provider)).toEqual({ supported: true, source: 'pi-endpoint' })
+    const proxy = (id: string) => settings('https://proxy.example/v1', id)
+    expect(resolveAutomaticImageInput(proxy('MiniMax-M3').provider)).toEqual({ supported: true, source: 'pi-model-id' })
+    expect(resolveAutomaticImageInput(proxy('MiniMax-M2.7').provider)).toEqual({ supported: false, source: 'pi-model-id' })
+    expect(resolveAutomaticImageInput(proxy('zai-org/GLM-5.3').provider)).toEqual({ supported: null, source: 'ambiguous' })
+    expect(resolveAutomaticImageInput(proxy('my-gpt-4o').provider)).toEqual({ supported: null, source: 'unknown' })
+    expect(resolveChatModel(proxy('zai-org/GLM-5.3')).model.input).toEqual(['text'])
+    expect(resolveChatModel(proxy('MiniMax-M3')).model).toMatchObject({ input: ['text', 'image'], api: 'openai-completions', baseUrl: 'https://proxy.example/v1' })
+  })
+  it('Google 原生连接沿用 Pi 声明的图片能力，手动仅文本仍生效', () => {
+    for (const provider of [
+      { kind: 'google-gemini', modelId: 'gemini-2.5-flash' },
+      { kind: 'google-vertex', modelId: 'gemini-3-flash-preview', vertex: { mode: 'express' } },
+    ] as const) {
+      const config = { provider, maxTokens: 256, temperature: null }
+      expect(resolveChatModel(config).model.input).toContain('image')
+      expect(resolveChatModel({ ...config, capabilities: { imageInput: false } }).model.input).toEqual(['text'])
+    }
+  })
+  it('手动覆盖优先于服务声明，服务明确的仅文本或冲突不能被 Pi 同名模型覆盖', () => {
+    const config = settings('https://proxy.example/v1', 'gpt-4o')
+    expect(resolveChatModel(config, false).model.input).toEqual(['text'])
+    expect(resolveChatModel(config, null).model.input).toEqual(['text'])
+    expect(resolveChatModel({ ...config, capabilities: { imageInput: true } }, false).model.input).toContain('image')
+    expect(resolveChatModel({ ...config, capabilities: { imageInput: false } }, true).model.input).toEqual(['text'])
+    expect(resolveChatModel(settings('https://proxy.example/v1', 'new-model'), true).model.input).toContain('image')
+  })
   it('按接口确定平台，同一个 GPT-5 ID 使用该平台的窗口', () => {
     expect(resolveContextWindow(settings('https://api.openai.com/v1/', 'gpt-5'))).toEqual({ contextWindow: 400000, source: 'pi-endpoint' })
     expect(resolveContextWindow(settings('https://openrouter.ai/api/v1/', 'anthropic/claude-sonnet-4.5'))).toEqual({ contextWindow: 1000000, source: 'pi-endpoint' })
