@@ -2,6 +2,8 @@ import { BrowserWindow } from 'electron'
 import type { ImageContent } from '@earendil-works/pi-ai'
 import type { StatusPanel, StatusPreviewSurface, StatusPreviewTheme } from '@chatsupi/core/status-panel'
 
+const maxPreviewAspectRatio = 200
+
 export async function renderStatusPreview(url: string, design: StatusPanel, theme: StatusPreviewTheme, useImages: boolean, signal: AbortSignal) {
   signal.throwIfAborted()
   const width = 1000, height = 820
@@ -29,7 +31,10 @@ export async function renderStatusPreview(url: string, design: StatusPanel, them
     const images: ImageContent[] = regions.map(({ clip: { x, y, width, height } }) => {
       const left = Math.floor(x * scaleX), top = Math.floor(y * scaleY)
       const right = Math.ceil((x + width) * scaleX), bottom = Math.ceil((y + height) * scaleY)
-      const image = frame.crop({ x: left, y: top, width: right - left, height: bottom - top })
+      const pixelWidth = right - left, pixelHeight = bottom - top
+      // 用预览页已有的背景留白补足短边，避免超过 200:1。不缩放面板，也不改变上报的布局尺寸。
+      const minSide = Math.ceil(Math.max(pixelWidth, pixelHeight) / maxPreviewAspectRatio)
+      const image = frame.crop({ x: left, y: top, width: Math.max(pixelWidth, minSide), height: Math.max(pixelHeight, minSide) })
       if (image.isEmpty()) throw new Error('未能裁出面板截图')
       return { type: 'image', mimeType: 'image/png', data: image.toPNG().toString('base64') }
     })

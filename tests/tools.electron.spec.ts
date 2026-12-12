@@ -1236,6 +1236,44 @@ test('配置向导：未保存的面板草稿能直接预览，PNG 图片真的�
     locations: expect.arrayContaining([{ path: ['messages', index] }]) }))
 })
 
+test('配置向导：极扁的面板截图补足短边，保留原始高度诊断和可见内容', async () => {
+  await configureModel(page, { provider: { kind: 'openai-compatible', baseUrl: endpoint, modelId: 'test-model', authMode: 'none' },
+    maxTokens: 256, temperature: null, capabilities: { imageInput: true } })
+  const guide = await command({ type: 'guide.open' })
+  if (guide.kind !== 'session') throw new Error('未打开向导')
+  toolNames = ['preview_status_panel']
+  toolArgs = () => ({ source: { kind: 'draft', design: {
+    fields: [{ id: 'progress', kind: 'number', label: '进度', min: 0, max: 10, initial: 3, model: false }],
+    html: '<div class="line"></div>', css: '.line { height: 1px; background: #eb173d }',
+  } } })
+  responsePlan = ['tool', 'answer']
+  const started = await edit(guide.id, { type: 'send', text: '预览只有一条细线的面板' })
+  if (started.kind !== 'run') throw new Error('未开始预览')
+  await finish(guide.id, started.id)
+  const messages = requests.find(request => request.messages.some(m => m.role === 'tool'))!.messages
+  const result = JSON.parse(String(messages.find(m => m.role === 'tool')!.content))
+  expect(result.surfaces).toMatchObject([640, 320].map(width => ({ width, height: 1, visibleHeight: 1, overflowPixels: 0 })))
+  const parts = messages.at(-1)!.content as { image_url?: { url: string } }[]
+  const urls = parts.flatMap(part => part.image_url ? [part.image_url.url] : [])
+  expect(urls).toHaveLength(2)
+  const screenshots = await app.evaluate(({ nativeImage }, urls) => urls.map(url => {
+    const image = nativeImage.createFromDataURL(url), { width, height } = image.getSize()
+    const pixels = image.toBitmap()
+    let redRows = 0
+    for (let y = 0; y < height; y++) {
+      const i = (y * width + Math.floor(width / 2)) * 4
+      if (pixels[i + 2] > 200 && pixels[i + 1] < 50 && pixels[i] < 100) redRows++
+    }
+    return { width, height, redRows }
+  }), urls)
+  expect(screenshots[0].width).toBe(screenshots[1].width * 2)
+  for (const { width, height, redRows } of screenshots) {
+    expect(height, `${width} 像素宽的预览图不能超过 200:1`).toBe(Math.ceil(width / 200))
+    expect(redRows).toBeGreaterThan(0)
+    expect(redRows).toBeLessThan(height)
+  }
+})
+
 test('配置向导：可审批装配交互审稿面板，配置与会话动作互不覆盖', async () => {
   const { entity, id } = await setup(), guide = await command({ type: 'guide.open' })
   if (guide.kind !== 'session') throw new Error('未打开向导')
