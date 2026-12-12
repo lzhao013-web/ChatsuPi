@@ -172,6 +172,7 @@ export interface ModuleSessionScope {
   sessionIllustrations?: readonly (import('./conversation').MessageImage & { name: string })[]
   webProxyUrl?: string
   content?: import('./entity-content').EntityContentReader
+  publicField?: (instanceId: string, key: string) => import('./processing').FieldValue | undefined
   statusCurrent?: ReadonlyMap<string, import('./status-panel').StatusValues>
   modelProfileId?: string; characterProfiles?: CharacterProfile[]; imageLibrary?: ImageLibrary; imagePresets?: ImagePreset[]; entityAppearance?: EntityAppearance
   speechService?: SpeechServiceConfig; voiceLibrary?: VoicePreset[]

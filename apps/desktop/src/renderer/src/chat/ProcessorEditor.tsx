@@ -59,7 +59,9 @@ export function ProcessorEditor({ step, stage, peers, currentId, global, change,
     <fieldset className="processor-outputs"><legend>输出与去向</legend>{step.outputs.map((f, i) => <div key={i} className="processor-output">
       <label>字段名<input value={f.key} onChange={e => output(i, { key: e.target.value })} /></label><label>类型<select value={f.type} onChange={e => { const type = e.target.value as Output['type']; output(i, { type, ...(type !== 'text' && { to: 'field' }) }) }}>{Object.entries(types).map(([id,label]) => <option value={id} key={id}>{label}</option>)}</select></label>
       <label>去向<select value={f.to} onChange={e => output(i, { to: e.target.value as Output['to'] })}>{dest(stage).filter(k => f.type === 'text' || k === 'field').map(k => <option value={k} key={k}>{destinations[k]}</option>)}</select></label>
-      <Check label="供以后回合引用" value={f.retain} change={retain => output(i, { retain })} /><button type="button" className="text-button" disabled={step.outputs.length === 1} onClick={() => patch({ outputs: step.outputs.filter((_,n) => n !== i) })}>移除字段</button>
+      <Check label="供以后回合引用" value={f.retain} change={retain => output(i, { retain })} />
+      {stage === 'after' && <Check label="公开给视觉联动等模块" value={!!f.publish} change={publish => output(i, { publish })} />}
+      <button type="button" className="text-button" disabled={step.outputs.length === 1} onClick={() => patch({ outputs: step.outputs.filter((_,n) => n !== i) })}>移除字段</button>
     </div>)}<button type="button" className="text-button" onClick={() => patch({ outputs: [...step.outputs,{ key: `字段${step.outputs.length + 1}`, type: 'text', to: 'field', retain: false }] })}>＋ 添加输出字段</button></fieldset>
     {!check.success && <p className="error-box">{check.error.issues.map(i => i.message).join('、')}</p>}
     <details className="inspector-disclosure"><summary>试跑此步</summary><p className="hint">用手填素材代替会话和上游字段，不执行触发条件，不保存或投递结果。点击试跑才会请求模型。</p>

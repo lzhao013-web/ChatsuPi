@@ -1,3 +1,4 @@
+import { ProcessingStore } from '../storage/processing-store'
 import { currentResources, contentRefKey, type AutomaticResource, type ContentDraft, type ContentPreview, type ContentRef } from '../contracts/entity-content'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
@@ -123,7 +124,7 @@ export class StatusAssemblyService {
       includedInstances: [...new Set([...session.context.includedInstances, instance.instanceId])],
       instanceStates: { ...session.context.instanceStates, [instance.instanceId]: true },
     } }
-    const view = draftSession && sessionModules(this.memory, this.status, this.registry.forSession(resolveSessionSettings(nextGlobal, draftSession.settings).scope), nextEntity, draftSession).panel!.view
+    const view = draftSession && sessionModules(this.memory, this.status, this.registry.forSession(resolveSessionSettings(nextGlobal, draftSession.settings).scope), nextEntity, draftSession, { processing: new ProcessingStore(this.store.db) }).panel!.view
     const values = view ? view.values : statusValues(fields, initialValues)
     const reader = this.entityContentDefaults(nextGlobal, nextEntity)
     const content = view ? view.content : resolvePanelContent(html, contentBindings, reader)

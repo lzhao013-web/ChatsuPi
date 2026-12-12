@@ -8,7 +8,13 @@ export class ProcessingStore {
   constructor(private readonly db: Database.Database) {}
   save(id: string, summary: ProcessingSummary, detail: ProcessingDetail) {
     const retained: Record<string, FieldValue> = {}
-    if (detail.final !== undefined) for (const a of detail.attempts) if (a.state === 'done' && a.outputs && !(detail.adoptedRaw && a.stage === 'after')) for (const f of a.routes) if (f.retain) retained[JSON.stringify([a.instanceId, f.key])] = a.outputs[f.key]
+    if (detail.final !== undefined) for (const a of detail.attempts) {
+      if (a.state !== 'done' || !a.outputs || (detail.adoptedRaw && a.stage === 'after')) continue
+      for (const f of a.routes) {
+        if (f.retain) retained[JSON.stringify([a.instanceId, f.key])] = a.outputs[f.key]
+        if (a.stage === 'after' && f.publish) retained[JSON.stringify([a.instanceId, f.key, 'public'])] = a.outputs[f.key]
+      }
+    }
     this.db.prepare('INSERT INTO processing_runs(run_id,summary_json,detail_json,retained_json) VALUES(?,?,?,?) ON CONFLICT(run_id) DO UPDATE SET summary_json=excluded.summary_json,detail_json=excluded.detail_json,retained_json=excluded.retained_json').run(id, JSON.stringify(summary), JSON.stringify(detail), JSON.stringify(retained))
   }
   checkpoint(id: string, resume: ProcessingResume | null) { this.db.prepare('UPDATE processing_runs SET resume_json=? WHERE run_id=?').run(resume && JSON.stringify(resume), id) }

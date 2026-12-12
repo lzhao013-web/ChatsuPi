@@ -5,7 +5,7 @@ export type ProcessingStage = 'before' | 'after'
 const ref = z.strictObject({ $instance: z.uuid() })
 const key = z.string().trim().min(1).max(80).refine(s => !['__proto__', 'constructor', 'prototype'].includes(s), '字段名不可用')
 export const fieldRefSchema = z.strictObject({ source: ref, key, previous: z.boolean() })
-export const outputSchema = z.strictObject({ key, type: z.enum(['text', 'boolean', 'number', 'list']), to: z.enum(['field', 'system', 'tail', 'user', 'history', 'draft', 'display']), retain: z.boolean() })
+export const outputSchema = z.strictObject({ key, type: z.enum(['text', 'boolean', 'number', 'list']), to: z.enum(['field', 'system', 'tail', 'user', 'history', 'draft', 'display']), retain: z.boolean(), publish: z.boolean().optional() })
 export const processingStepSchema = z.strictObject({
   instruction: z.string().trim().min(1, '请填写处理指令'), model: z.uuid().nullable(), privateText: z.string(),
   triggers: z.array(z.enum(['send', 'generate', 'regenerate', 'continue', 'retry'])).min(1), condition: fieldRefSchema.nullable(),
@@ -23,6 +23,7 @@ export const destinations: Record<Output['to'], string> = { field: '仅处理器
 export function configSchemaFor(stage: ProcessingStage) {
   return z.strictObject({ step: processingStepSchema }).superRefine(({ step }, ctx) => {
     for (const f of step.outputs) {
+      if (f.publish && stage !== 'after') ctx.addIssue({ code: 'custom', message: '只有应答后处理可以公开字段' })
       const allowed = stage === 'before' ? ['field', 'system', 'tail', 'user', 'history'] : ['field', 'display', 'draft']
       if (!allowed.includes(f.to)) ctx.addIssue({ code: 'custom', message: '此阶段不能使用这个结果去向' })
       if (f.to === 'user' && !step.user || f.to === 'history' && !step.history) ctx.addIssue({ code: 'custom', message: '替换前请先选择对应的输入来源' })

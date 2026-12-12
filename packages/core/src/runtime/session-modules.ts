@@ -2,6 +2,7 @@ import { resourceVersion, type ReplyResource } from '../contracts/entity-content
 import type { Entity, ResultTarget, Session } from '../contracts/chat'
 import type { MemoryEntry } from '../contracts/memory'
 import type { ModuleRegistry } from '../modules/registry'
+import type { ProcessingStore } from '../storage/processing-store'
 import type { MemoryStore } from '../storage/memory-store'
 import type { StatusStore } from '../storage/status-store'
 import { sessionMemory } from './memory'
@@ -9,13 +10,21 @@ import { sessionStatus } from './status-panel'
 
 /** 先解析来源自己的会话值，再把同一成员的只读目录交给模块。 */
 export function sessionModules(memory: MemoryStore, status: StatusStore, base: ModuleRegistry, entity: Entity, session: Session,
-  options: { replies?: readonly ReplyResource[]; illustrations?: readonly ReplyResource[]; target?: ResultTarget; settling?: string; memoryEntries?: ReadonlyMap<string, MemoryEntry[]> } = {}) {
-  const { registry: scoped, books, shared } = sessionMemory(memory, base, entity, session, options.memoryEntries)
+  options: { processing: ProcessingStore; replies?: readonly ReplyResource[]; illustrations?: readonly ReplyResource[]; target?: ResultTarget; settling?: string; memoryEntries?: ReadonlyMap<string, MemoryEntry[]> }) {
+  const target = options.target?.kind === 'replace' ? options.target.messageId : undefined
+  const enabled = new Set(session.context.entries.flatMap(e => e.enabled && e.source.kind === 'message' ? [e.source.messageId] : []))
+  // 只读最近一条已采用的本成员回复；缺值时不拼接更早版本的字段。
+  const latest = session.messages.findLast(m => m.id !== target && m.runId && m.status === 'complete' && m.author === 'model' && enabled.has(m.id) && (m.speaker?.id ?? entity.id) === entity.id)
+  let fields: ReturnType<ProcessingStore['retained']> | undefined
+  const publicField = (id: string, key: string) => {
+    if (!latest?.runId) return undefined
+    fields ??= options.processing.retained(latest.runId)
+    return fields[JSON.stringify([id, key, 'public'])]
+  }
+  const { registry: scoped, books, shared } = sessionMemory(memory, base.withRuntimeContext({ publicField }), entity, session, options.memoryEntries)
   const panel = sessionStatus(status, scoped, entity, session, options.target, options.settling)
   const included = new Set(session.context.entries.flatMap(e => e.enabled && e.source.kind === 'message' && e.mode.kind === 'message' && e.mode.role === 'user' ? [e.source.messageId] : []))
   const messageImages = session.messages.flatMap(m => included.has(m.id) ? m.images ?? [] : [])
-  const enabled = new Set(session.context.entries.flatMap(e => e.enabled && e.source.kind === 'message' ? [e.source.messageId] : []))
-  const target = options.target?.kind === 'replace' ? options.target.messageId : undefined
   const messages = new Map(session.messages.map((m, index) => [m.id, { number: index + 1, version: resourceVersion(m), count: 0 }]))
   const sessionIllustrations = options.illustrations?.flatMap(({ id, messageId, versionKey, content }) => {
     const message = messages.get(messageId)

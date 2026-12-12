@@ -485,7 +485,7 @@ export class ChatService {
       case 'tool.state': {
         const session = this.query.session(command.sessionId, command.version, command.memberId)
         const entity = this.store.entity(session.entityId)
-        const { registry, shared } = sessionModules(this.memory, this.status, forSession(session).forInstances(entity.instances), entity, session)
+        const { registry, shared } = sessionModules(this.memory, this.status, forSession(session).forInstances(entity.instances), entity, session, { processing: new ProcessingStore(this.store.db) })
         const tool = resolveTools(entity, session, registry, shared).find((item) => item.info.key === command.key)
         if (!tool) throw new Error('工具不属于当前有效模块')
         if (tool.info.moduleManaged) throw new ToolError('此工具随所属模块启用，无需单独设置。')

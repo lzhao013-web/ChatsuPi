@@ -21,6 +21,7 @@ import { prepareRunInput } from './run-input'
 import { canRetry, continuationTarget, replacementTarget } from './operations'
 import { checkpoint } from './checkpoint'
 import type { SessionTitles } from './session-titles'
+import { ProcessingStore } from '../storage/processing-store'
 import { MemoryStore } from '../storage/memory-store'
 import { sessionModules } from './session-modules'
 import { memoryWriteMessageIds } from './memory-sync'
@@ -58,7 +59,7 @@ export class SessionQuery {
     }
     const includes = resourceScope(entity, session.context, session.messages)
     const { registry, shared } = sessionModules(this.memory, this.status, base, entity, session, {
-      replies: replyPublications(this.store, session.id, this.store.executions(session.id)).filter(includes),
+      processing: new ProcessingStore(this.store.db), replies: replyPublications(this.store, session.id, this.store.executions(session.id)).filter(includes),
       illustrations: new IllustrationStore(this.store.db).resources(session.id), settling: this.runs.settling(session.id),
     })
     return availableSessionTools(entity, session, registry, shared).tools.map(({ key, name, enabled, instanceId }) => ({ id: key, key, name, enabled, instanceId }))
@@ -108,7 +109,7 @@ export class SessionQuery {
     const presentation = new SessionPresentation()
     const scopeMember = (member: Entity, view: Session, base: ModuleRegistry) => {
       const includes = resourceScope(member, view.context, view.messages)
-      const result = sessionModules(this.memory, this.status, base, member, view, { replies: publications.filter(includes), illustrations: illustrationResources, settling: this.runs.settling(view.id) })
+      const result = sessionModules(this.memory, this.status, base, member, view, { processing: new ProcessingStore(this.store.db), replies: publications.filter(includes), illustrations: illustrationResources, settling: this.runs.settling(view.id) })
       if (!session.scene || session.scene.memberIds.includes(member.id)) {
         const panel = result.panel?.view
         presentation.addMember(member, view.context, result.registry, includes, panel && new Map([[panel.instanceId, panelResourceReceiver(panel)]]))
