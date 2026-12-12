@@ -457,8 +457,24 @@ describe('记忆本回滚、版本切换、冲突保护与未完成恢复', () =
     expect(capturedInputs.at(-1)).toContain('retained-write')
     expect(capturedInputs.at(-1)).not.toContain('old-write')
     expect(done.toolCalls).toEqual(failed.toolCalls)
+    expect(done.memoryWriteMessageIds).toContain(reply.id)
     await service.command({ type: 'message.delete', sessionId, version: done.session!.version, messageId: reply.id })
     expect(keys(await service.load(sessionId))).toEqual([])
+  })
+
+  it('从头重试不继承失败尝试的写入提示', async () => {
+    const { service, sessionId, localId, waitRun, planToolThenAnswer, setStream } = await createHarness()
+    planToolThenAnswer([{ id: 'discarded', args: { operation: 'upsert', book: localId, key: 'note', content: '旧尝试' } }], 'error')
+    const first = await service.command({ type: 'generate', sessionId, version: (await service.load(sessionId)).session!.version })
+    if (first.kind !== 'run') throw new Error('未启动')
+    const failed = await waitRun(first.id)
+    setStream(() => responseStream(assistant('没有写入的新答')))
+    const retry = await service.command({ type: 'retry', sessionId, version: failed.session!.version, runId: first.id })
+    if (retry.kind !== 'run') throw new Error('未启动重试')
+    const done = await waitRun(retry.id)
+    expect(done.session!.messages.at(-1)).toMatchObject({ runId: retry.id, text: '没有写入的新答' })
+    expect(done.toolCalls).toEqual(failed.toolCalls)
+    expect(done.memoryWriteMessageIds).toEqual([])
   })
 
   it('未完成运行点击重试与删除回复消息均回滚对应记忆，并保留只读执行记录', async () => {

@@ -22,6 +22,7 @@ import { assembleContext } from '../context/compile'
 import { MacroRuntime } from '../context/templates'
 import type { ExecutionResult } from '../pi/execute'
 import { formatMemoryNotice, formatRestoreNotice, planMemorySync, runMemoryChanges } from './memory-sync'
+import { writableMemoryBooks } from './memory'
 import { MemoryStore } from '../storage/memory-store'
 import { ToolStore } from '../storage/tool-store'
 import { ReplyResourceStore } from '../storage/reply-resources'
@@ -116,9 +117,7 @@ export class RunService {
       entry.source.kind === 'message' && entry.source.messageId === previous.id && entry.enabled && entry.mode.kind === 'message' && entry.mode.role === 'user')
       ? previous.text : null
     const resolvedTools = input.tools()
-    const writeTool = resolvedTools.some((tool) => tool.info.instanceId === 'memory-router')
-    const writers = new Set([...memoryPlan.nextEntries.keys(), ...memoryPlan.interruptedBaseline.keys(),
-      ...books.filter((book) => writeTool && book.writable).map((book) => book.id)])
+    const writers = new Set([...memoryPlan.nextEntries.keys(), ...memoryPlan.interruptedBaseline.keys(), ...writableMemoryBooks(books, resolvedTools)])
     const memory = [...new Set([...books.filter((book) => book.active).map((book) => book.id), ...writers])].map((id) => ({ id, write: writers.has(id) }))
     const label = (id: string) => {
       const book = books.find((book) => book.id === id)
@@ -384,7 +383,7 @@ export class RunService {
             if (run.result.kind === 'replace') {
               const target = current.messages.find(m => m.id === replyId)!, memory = new MemoryStore(this.store.db), calls = toolStore.calls(session.id)
               const runs = this.store.executions(session.id)
-              const changes = (id: string) => runMemoryChanges(calls, resumedRunIds(runs, id), entity, session.id, this.registry)
+              const changes = (id: string) => runMemoryChanges(calls, runs, id, entity, session.id, this.registry)
               const sync = planMemorySync(memory, target.runId ? changes(target.runId) : [], changes(runId))
               for (const [id, entries] of sync.nextEntries) { if (this.memoryOwner(id)) throw new Error('记忆本正在其他会话使用，请稍后采用'); memory.restore(id, entries) }
               const notice = formatMemoryNotice('version', sync); if (notice) this.emit({ type: 'memory.notice', sessionId: session.id, message: notice })
@@ -395,7 +394,7 @@ export class RunService {
             for (const group of toolStore.groups(session.id).filter(g => g.runId === runId || continuedGroups?.includes(g.id))) toolStore.saveGroup(session.id, { ...group, beforeMessageId: replyId, textInReply: true })
             if (run.trigger === 'resume' && run.retriedRunId) {
               const prior = resumedRunIds(this.store.executions(session.id), run.retriedRunId)
-              new ReplyResourceStore(this.store.db).inherit(session.id, typeof prior === 'string' ? new Set([prior]) : prior, replyId, runId)
+              new ReplyResourceStore(this.store.db).inherit(session.id, prior, replyId, runId)
             }
             if (resume.panel && current.messages.some(m => m.runId === runId)) { status = statusTurn(resume.panel, resume.statusUser, text, resume.allowTools, saved); this.status.save(runId, status) }
             adopted = true

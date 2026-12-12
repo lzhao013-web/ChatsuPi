@@ -913,9 +913,7 @@ export function Workspace() {
                     </details>}
                     <div className="message-more-divider" role="separator" />
                     <button type="button" className="danger-button" disabled={busy || locked} onClick={() => activate(() => void (async () => {
-                      const hasMemoryWrites = message.runId !== null && state.toolCalls.some((call) =>
-                        call.runId === message.runId && call.status === 'succeeded' && call.tool?.moduleId === 'memory'
-                        && (call.tool.toolId === 'upsert' || call.tool.toolId === 'delete'))
+                      const hasMemoryWrites = state.memoryWriteMessageIds.includes(message.id)
                       if (await ask({
                         title: '删除消息？',
                         description: '确定删除这条消息吗？',

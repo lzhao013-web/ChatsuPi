@@ -38,14 +38,14 @@ import { SpeechStore } from '../storage/speech'
 import { RunService, type PrepareModel } from './runs'
 import { appendMessage, prepareRunInput } from './run-input'
 import { canRetry, continuationTarget, replacementTarget } from './operations'
-import { checkpoint, resumedRunIds } from './checkpoint'
+import { checkpoint } from './checkpoint'
 import { initializeMessages } from './initialize'
 import { selectInitialGreeting, selectReplyVersion } from './reply-versions'
 import { SessionTitles } from './session-titles'
 import { forkSession } from './session-fork'
 import { MemoryStore, memoryBookId } from '../storage/memory-store'
 import { sessionModules } from './session-modules'
-import { formatMemoryNotice, planMemorySync, runMemoryChanges } from './memory-sync'
+import { formatMemoryNotice, planMemorySync, runMemoryChanges, memoryWriteMessageIds } from './memory-sync'
 import { ToolStore } from '../storage/tool-store'
 import { resolveTools } from './tools'
 import { toolPreferenceKey, type SearchProvider } from '../contracts/tools'
@@ -149,7 +149,7 @@ export class ChatService {
       ...(session ? { selection: 'unavailable', unavailableSessionEntityId: session.entityId } as const : { selection: 'none', unavailableSessionEntityId: null } as const),
       session: null, currentEntity: null, sessionModel: null, sessionThinking: null, hasCredential: false, contextUsage: null, preview: null,
       generation: { regenerate: null, continue: null, retry: null, resume: null }, worldBookPreview: null, statusPanel: null, moduleIssues: {}, replyRegex: { rules: [], issue: null },
-      illustrations: [], tools: [], toolCalls: [], toolGroups: [], toolGrants: [], executions: [], runSteps: [], memoryBooks: [],
+      illustrations: [], tools: [], toolCalls: [], toolGroups: [], toolGrants: [], executions: [], runSteps: [], memoryBooks: [], memoryWriteMessageIds: [],
     }
     const executions = this.store.executions(session.id), latest = executions.at(-1)
     const publications = replyPublications(this.store, session.id, executions)
@@ -193,7 +193,7 @@ export class ChatService {
         resume: latest && retained ? { runId: latest.id, result: latest.result, issue: retained.issue } : null },
       worldBookPreview: preview.ok ? { ok: true, books: describeWorldBookActivity(preview.value, session, global.worldBooks ?? [], null) } : { ok: false, error: preview.error },
       moduleIssues, replyRegex, tools, executions, dismissedRunIds: this.store.dismissedRunIds(session.id), statusPanel: panel?.view ?? null,
-      memoryBooks: books.map(({ instanceId, scope, name, revision, entries, id }) => ({ instanceId, scope, name, revision, entries, lockedBy: this.runs.memoryOwner(id) })),
+      memoryWriteMessageIds: memoryWriteMessageIds(session, executions, toolCalls), memoryBooks: books.map(({ instanceId, scope, name, revision, entries, id }) => ({ instanceId, scope, name, revision, entries, lockedBy: this.runs.memoryOwner(id) })),
       ...presentation.distribute(publications), illustrations: illustrations.list(session.id), toolCalls, toolGroups: groups,
       toolGrants: [...this.tools.grants(session.id), ...(session.scene ? [] : this.tools.entityGrants(entity.id))], runSteps: this.tools.steps(session.id),
     }
@@ -1062,8 +1062,8 @@ export class ChatService {
         }
         const entity = this.store.historicalEntity(session.entityId)
         const calls = this.tools.calls(session.id)
-        const revertChanges = entity && previousRunId ? runMemoryChanges(calls, resumedRunIds(runs, previousRunId), entity, session.id, this.dependencies.registry) : []
-        const applyChanges = entity ? runMemoryChanges(calls, resumedRunIds(runs, command.runId), entity, session.id, this.dependencies.registry) : []
+        const revertChanges = entity && previousRunId ? runMemoryChanges(calls, runs, previousRunId, entity, session.id, this.dependencies.registry) : []
+        const applyChanges = entity ? runMemoryChanges(calls, runs, command.runId, entity, session.id, this.dependencies.registry) : []
         const plan = planMemorySync(this.memory, revertChanges, applyChanges)
         if (entity) this.assertMemoryIdle(plan.nextEntries.keys(), entity)
         this.store.transaction(() => {
@@ -1104,7 +1104,7 @@ export class ChatService {
           return changed
         }
         const entity = this.store.historicalEntity(session.entityId)
-        const changes = entity && target?.runId ? runMemoryChanges(this.tools.calls(session.id), resumedRunIds(this.store.executions(session.id), target.runId), entity, session.id, this.dependencies.registry) : []
+        const changes = entity && target?.runId ? runMemoryChanges(this.tools.calls(session.id), this.store.executions(session.id), target.runId, entity, session.id, this.dependencies.registry) : []
         const plan = planMemorySync(this.memory, changes, [])
         if (entity) this.assertMemoryIdle(plan.nextEntries.keys(), entity)
         this.store.transaction(() => {

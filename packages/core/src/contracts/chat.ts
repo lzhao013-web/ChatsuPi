@@ -75,6 +75,8 @@ interface ChatView {
   replyResources?: readonly import('./entity-content').ReplyResource[]
   illustrations?: import('./illustration').Illustration[]
   memoryBooks: MemoryBookView[]
+  /** 删除时可能回滚记忆的消息，包含断点前已完成的写入。 */
+  memoryWriteMessageIds: string[]
   statusPanel?: StatusPanelView | null
   scenes: Scene[]; memberViews?: Record<string, {context: SessionContext; rules: RuntimeRegexRule[]; panel: StatusPanelView | null}>;
   entities: Entity[]; pinnedEntityIds: string[]; sessions: SessionSummary[]

@@ -3,13 +3,20 @@ import type { ToolCallRecord, ToolGroup } from '../contracts/tools'
 import { assistantDisplay } from '../pi/messages'
 import { canRetry, continuationTarget, replacementTarget } from './operations'
 
+/** 只有断点续跑才继承前一次尝试的工具结果和写入。 */
+export function resumeParent(run: RunSummary): string | null {
+  return run.trigger === 'resume' ? run.retriedRunId : null
+}
+
 /** 重试链用于排除整个失败轮次。断点链在最近一次从头生成处截止。 */
 export function runChain(runs: readonly RunSummary[], latest: RunSummary, kind: 'retry' | 'resume'): RunSummary[] {
   const chain = [latest]
   const byId = new Map(runs.map(run => [run.id, run]))
   let current = latest
-  while (current.retriedRunId && (kind === 'retry' || current.trigger === 'resume')) {
-    const parent = byId.get(current.retriedRunId)
+  while (true) {
+    const parentId = kind === 'retry' ? current.retriedRunId : resumeParent(current)
+    if (!parentId) break
+    const parent = byId.get(parentId)
     if (!parent || parent === latest) break
     byId.delete(parent.id)
     chain.push(parent)
@@ -18,9 +25,9 @@ export function runChain(runs: readonly RunSummary[], latest: RunSummary, kind: 
   return chain.reverse()
 }
 
-export function resumedRunIds(runs: readonly RunSummary[], id: string): string | ReadonlySet<string> {
+export function resumedRunIds(runs: readonly RunSummary[], id: string): ReadonlySet<string> {
   const run = runs.find(item => item.id === id)
-  return run?.trigger === 'resume' ? new Set(runChain(runs, run, 'resume').map(item => item.id)) : id
+  return new Set(run && resumeParent(run) ? runChain(runs, run, 'resume').map(item => item.id) : [id])
 }
 
 export function checkpoint(session: Session, runs: readonly RunSummary[], latest: RunSummary, groups: readonly ToolGroup[], calls: readonly ToolCallRecord[]) {

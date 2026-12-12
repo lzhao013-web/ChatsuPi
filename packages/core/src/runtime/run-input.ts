@@ -8,7 +8,7 @@ import { assembleContext, previewContext, type AttemptContext } from '../context
 import { MacroRuntime } from '../context/templates'
 import { ProcessingStore } from '../storage/processing-store'
 import { IllustrationStore } from '../storage/illustrations'
-import { checkpoint, resumedRunIds, runChain } from './checkpoint'
+import { checkpoint, runChain } from './checkpoint'
 import { processingPlan, projectFields, selectMaterial } from './processing'
 import type { ModuleRegistry } from '../modules/registry'
 import type { ChatStore } from '../storage/chat-store'
@@ -41,7 +41,7 @@ export function prepareRunInput(store: ChatStore, base: ModuleRegistry, entity: 
   if (intent.type === 'resume' && (!retained || retained.issue)) throw new Error(retained?.issue ?? '这次运行没有可继续的完整工具批次，请使用重试。')
   const attempt = latest ? { excludedRuns: new Set(runChain(runs, latest, 'retry').map(run => run.id)), checkpoint: retained?.groups } satisfies AttemptContext : undefined
   const compileTarget = retained?.partialId ? { kind: 'replace' as const, messageId: retained.partialId } : operation.result
-  const memoryPlan = operationMemoryPlan(memory, calls, entity, session, scoped, operation, latest, id => resumedRunIds(runs, id))
+  const memoryPlan = operationMemoryPlan(memory, calls, entity, session, scoped, operation, runs)
   const user = intent.type === 'send' ? appendMessage(session, intent.text, 'user', 'user', runId) : null
   if (user && intent.type === 'send' && intent.imageIds?.length) user.images = intent.imageIds.map(assetId => ({ assetId, resourceId: randomUUID() }))
   const { panel, registry, shared, books } = sessionModules(memory, new StatusStore(store.db), scoped, entity, session, {

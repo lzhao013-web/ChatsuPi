@@ -1,12 +1,21 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import type { Entity, Session } from '../contracts/chat'
-import { memoryEntrySchema, memoryKey, memoryScopeLabel, type MemoryEntry, type MemoryConfig, type MemoryBookView } from '../contracts/memory'
-import type { ToolInfo } from '../contracts/tools'
+import { memoryIdentity, memoryEntrySchema, memoryKey, memoryScopeLabel, type MemoryEntry, type MemoryConfig, type MemoryBookView } from '../contracts/memory'
+import type { ToolCallRecord, ToolInfo } from '../contracts/tools'
 import { ToolError, type ModuleRegistry, type ResolvedTool } from '../modules/registry'
 import { memoryBookId, type MemoryStore } from '../storage/memory-store'
 
 interface Book extends Omit<MemoryBookView, 'lockedBy'> { id: string; config: MemoryConfig; active: boolean; writable: boolean }
+const routerId = 'memory-router'
+export function writableMemoryBooks(books: Book[], tools: readonly ResolvedTool[]): string[] {
+  return tools.some(tool => tool.info.instanceId === routerId) ? books.filter(book => book.writable).map(book => book.id) : []
+}
+
+export function isMemoryWrite(call: ToolCallRecord): call is ToolCallRecord & { tool: ToolInfo } {
+  return call.status === 'succeeded' && call.tool?.moduleId === memoryIdentity.moduleId && (call.tool.toolId === 'upsert' || call.tool.toolId === 'delete')
+}
+
 const operations = { read: '读取', upsert: '写入', delete: '删除' } as const
 const argsSchema = z.object({
   operation: z.enum(['read', 'upsert', 'delete']).describe('操作类型：read 读取条目的完整正文，upsert 新增或按 key 覆盖更新条目，delete 删除条目。'),
