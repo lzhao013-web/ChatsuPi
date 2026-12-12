@@ -3,6 +3,7 @@ import { _electron as electron, expect, test, type ElectronApplication, type Pag
 import { createServer } from 'node:http'
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
+import { DatabaseSync } from 'node:sqlite'
 import { join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
@@ -2347,6 +2348,101 @@ test('删除工具历史定位的消息后自动排除历史，保留执行记�
   expect(requests.at(-1)?.messages.some((message) => message.role === 'tool')).toBe(false)
   await app.close(); await launch()
   expect((await load(id)).toolGroups[0].enabled).toBe(false)
+})
+
+test('移除无正文卡片同时排除多次尝试的工具历史，直接生成不再带回结果', async () => {
+  const { id } = await setup()
+  const kept = await runWithApproval(id, true)
+  responsePlan = ['tool', 'tool', 'failure']
+  const first = await edit(id, { type: 'generate' })
+  if (first.kind !== 'run') throw new Error('未开始生成')
+  const failed = await finish(id, first.id)
+  expect(failed.generation.resume).toMatchObject({ runId: first.id, issue: null })
+  responsePlan = ['tool', 'failure']
+  const resumed = await edit(id, { type: 'resume', runId: first.id })
+  if (resumed.kind !== 'run') throw new Error('未从断点继续')
+  await finish(id, resumed.id)
+  await edit(id, { type: 'tool.group', groupId: failed.toolGroups[1].id, enabled: true, beforeMessageId: kept.session!.messages.at(-1)!.id })
+  const before = await load(id)
+  expect(before.toolGroups.map(g => g.enabled)).toEqual([true, true, true, true])
+  await page.reload(); await openSession(page, '工具验收会话')
+  const card = page.getByTestId('execution-message')
+  await card.getByRole('button', { name: '从聊天中移除', exact: true }).click()
+  await expect(card).toHaveCount(0)
+  const after = await load(id)
+  expect(after.toolGroups).toEqual([...kept.toolGroups, ...before.toolGroups.slice(1).map(group => ({ ...group, enabled: false }))])
+  expect(after.session!.version).toBe(before.session!.version + 1)
+  expect(after.session!.messages).toEqual(before.session!.messages)
+  expect(after.runs).toEqual(before.runs); expect(after.toolCalls).toEqual(before.toolCalls); expect(after.runSteps).toEqual(before.runSteps)
+  expect(after.preview?.ok && after.preview.value.messages.filter(m => m.role === 'toolResult').map(m => m.toolGroupId)).toEqual([kept.toolGroups[0].id])
+  expect(after.generation.retry?.runId).toBe(resumed.id)
+  expect(after.generation.resume).toBeNull()
+  await expect(edit(id, { type: 'resume', runId: resumed.id })).rejects.toThrow('请使用重试')
+  responsePlan = ['answer']
+  const next = await edit(id, { type: 'generate' })
+  if (next.kind !== 'run') throw new Error('没有运行')
+  const done = await finish(id, next.id)
+  const payload = done.runs[0].requests[0].payloadJson
+  expect(payload).toContain(kept.toolCalls[0].callId)
+  for (const call of before.toolCalls.slice(1)) expect(payload).not.toContain(call.callId)
+})
+
+test('删除原提问时只排除随卡片消失的工具历史，不影响已有正文的回复', async () => {
+  const { id } = await setup()
+  const kept = await runWithApproval(id, true)
+  await edit(id, { type: 'message.delete', messageId: kept.session!.messages[0].id })
+  responsePlan = ['tool', 'failure']
+  const started = await edit(id, { type: 'send', text: '检查另一个问题' })
+  if (started.kind !== 'run') throw new Error('未开始生成')
+  const before = await finish(id, started.id), last = before.toolGroups.at(-1)!
+  expect(last).toMatchObject({ runId: started.id, enabled: true, beforeMessageId: null })
+  await edit(id, { type: 'message.delete', messageId: before.session!.messages.at(-1)!.id })
+  const after = await load(id)
+  expect(after.toolGroups).toEqual([...kept.toolGroups, { ...last, enabled: false }])
+  expect(after.generation.resume).toBeNull()
+  expect(after.runs).toEqual(before.runs)
+})
+
+test('直接生成期间删除定位消息，停止后无正文卡片的工具结果不参与后续请求', async () => {
+  const { id } = await setup()
+  await edit(id, { type: 'message.insert', role: 'user', text: '待删除的问题' })
+  const anchor = (await load(id)).session!.messages[0]
+  holdAfterTool = '尚未完成的思考'
+  const started = await edit(id, { type: 'generate' })
+  if (started.kind !== 'run') throw new Error('未开始生成')
+  const call = await waiting(id)
+  await command({ type: 'tool.approve', sessionId: id, runId: started.id, callId: call.callId, approvalId: call.approval!.id, decision: 'once' })
+  await expect.poll(async () => (await load(id)).active[0]?.phase).toBe('thinking')
+  await edit(id, { type: 'message.delete', messageId: anchor.id })
+  await command({ type: 'stop', sessionId: id, runId: started.id })
+  const stopped = await finish(id, started.id)
+  expect(stopped.toolGroups[0]).toMatchObject({ runId: started.id, enabled: false })
+  expect(stopped.generation.resume).toBeNull()
+  expect(stopped.preview?.ok && stopped.preview.value.messages.some(message => message.role === 'toolResult')).toBe(false)
+})
+
+test('v29 已移除卡片遗留的工具历史只排除一次，不覆盖升级后的手动恢复', async () => {
+  const { id } = await setup()
+  const kept = await runWithApproval(id, true)
+  responsePlan = ['tool', 'failure']
+  const started = await edit(id, { type: 'generate' })
+  if (started.kind !== 'run') throw new Error('未开始生成')
+  const before = await finish(id, started.id), last = before.toolGroups.at(-1)!
+  expect(last).toMatchObject({ runId: started.id, enabled: true, beforeMessageId: null })
+  await app.close()
+  const db = new DatabaseSync(join(profile, 'data', 'conversations.sqlite'))
+  try {
+    db.prepare('INSERT INTO dismissed_execution_cards (run_id) VALUES (?)').run(started.id)
+    db.exec('PRAGMA user_version = 29')
+  } finally { db.close() }
+  await launch()
+  const migrated = await load(id)
+  expect(migrated.toolGroups).toEqual([...kept.toolGroups, { ...last, enabled: false }])
+  expect(migrated.toolCalls).toEqual(before.toolCalls); expect(migrated.runs).toEqual(before.runs)
+  expect(migrated.generation.resume).toBeNull()
+  await edit(id, { type: 'tool.group', groupId: last.id, enabled: true, beforeMessageId: null })
+  await app.close(); await launch()
+  expect((await load(id)).toolGroups).toEqual(before.toolGroups)
 })
 
 test('可单独删除完整工具历史，其他组和执行记录保留，取消删除不改动数据', async () => {

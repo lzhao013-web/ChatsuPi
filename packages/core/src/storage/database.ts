@@ -69,6 +69,11 @@ const migrations = [
   entityToolGrantsTable,
   replyAudioTable,
   structuredToolGrants,
+  // v30 只处理升级前已移除的卡片，之后用户仍可逐组恢复工具历史。
+  `UPDATE tool_groups SET json = json_set(json, '$.enabled', json('false'))
+    WHERE (session_id, json_extract(json, '$.runId')) IN (
+      SELECT r.session_id, d.run_id FROM dismissed_execution_cards d JOIN chat_runs r ON r.id = d.run_id
+    ) AND json_extract(json, '$.enabled') = 1;`,
 ]
 
 export function openDatabase(filename: string): Database.Database {

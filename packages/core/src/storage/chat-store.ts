@@ -203,8 +203,7 @@ export class ChatStore {
     return rows.map(({ id }) => id)
   }
   dismissRuns(runIds: string[]): void {
-    const insert = this.db.prepare('INSERT INTO dismissed_execution_cards (run_id) VALUES (?)')
-    this.db.transaction(() => { for (const id of runIds) insert.run(id) })()
+    this.db.prepare('INSERT INTO dismissed_execution_cards (run_id) SELECT value FROM json_each(?)').run(JSON.stringify(runIds))
   }
   latestRun(sessionId: string): RunSummary | undefined {
     const row = this.db.prepare(`${runSummaries} ORDER BY rowid DESC LIMIT 1`).get(sessionId) as SummaryRow | undefined

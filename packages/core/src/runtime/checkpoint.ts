@@ -30,10 +30,12 @@ export function resumedRunIds(runs: readonly RunSummary[], id: string): Readonly
   return new Set(run && resumeParent(run) ? runChain(runs, run, 'resume').map(item => item.id) : [id])
 }
 
-export function checkpoint(session: Session, runs: readonly RunSummary[], latest: RunSummary, groups: readonly ToolGroup[], calls: readonly ToolCallRecord[]) {
+export function checkpoint(session: Session, runs: readonly RunSummary[], latest: RunSummary, groups: readonly ToolGroup[], calls: readonly ToolCallRecord[], dismissedRunIds: readonly string[]) {
   if (!canRetry(latest)) return null
   const chain = runChain(runs, latest, 'resume')
   const ids = new Set(chain.map(run => run.id))
+  // 断点会复用整批结果，不受跨轮工具历史开关控制。已移除的卡片不能再经断点带回。
+  if (dismissedRunIds.some(id => ids.has(id))) return null
   const saved = groups.filter(group => ids.has(group.runId))
   const retained = saved.filter(group => {
     const head = group.messages[0]

@@ -43,6 +43,11 @@ export class ToolStore {
   saveGroup(sessionId: string, group: ToolGroup): void {
     this.db.prepare('INSERT INTO tool_groups VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET json = excluded.json').run(group.id, sessionId, JSON.stringify(group))
   }
+  excludeForRuns(sessionId: string, runIds: string[]): void {
+    this.db.prepare(`UPDATE tool_groups SET json = json_set(json, '$.enabled', json('false'))
+      WHERE session_id = ? AND json_extract(json, '$.enabled') = 1
+        AND json_extract(json, '$.runId') IN (SELECT value FROM json_each(?))`).run(sessionId, JSON.stringify(runIds))
+  }
   excludeForMessage(sessionId: string, messageId: string): void {
     this.db.prepare(`UPDATE tool_groups SET json = json_set(json, '$.enabled', json('false'))
       WHERE session_id = ? AND (json_extract(json, '$.beforeMessageId') = ? OR json_extract(json, '$.runId') IN (

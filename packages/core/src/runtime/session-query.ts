@@ -129,7 +129,7 @@ export class SessionQuery {
     const target = replacementTarget(session), continuation = continuationTarget(session)
     const toolCalls = this.tools.calls(session.id), dismissedRunIds = this.store.dismissedRunIds(session.id)
     const retained = latest && canRetry(latest) ? checkpoint(session, executions, latest,
-      session.scene && latest.speakerId !== entity.id ? this.tools.groups(session.id) : groups, toolCalls) : null
+      session.scene && latest.speakerId !== entity.id ? this.tools.groups(session.id) : groups, toolCalls, dismissedRunIds) : null
     const estimatedInputTokens = preview.ok ? estimateInput(preview.value, tools.filter((tool) => tool.enabled && !tool.issue && !tool.afterReply), this.counter({
       modelId: resolved.model.provider.modelId, connection: resolved.connection, download: global.chatPreferences.downloadTokenizers !== false,
     })) : null

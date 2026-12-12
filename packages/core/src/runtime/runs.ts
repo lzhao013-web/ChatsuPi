@@ -317,10 +317,14 @@ export class RunService {
             this.status.save(runId, status)
             if (status.state === 'pending') pendingStatus = status
           }
+          // 生成中删除定位消息时，等运行结束后才能判断卡片是否随之消失。
+          const detached = operation.result.kind === 'append' && !answerId && !retained?.partialId
+            && afterMessageId !== null && !current.messages.some(message => message.id === afterMessageId)
+          if (detached) this.store.dismissRuns([runId])
           for (const group of runTools.groups) {
             group.beforeMessageId = answerId
             if (answerId || turn?.detail.raw !== undefined) group.textInReply = true
-            group.enabled = group.messages.every((message) => message.role !== 'toolResult' || !message.isError)
+            group.enabled = !detached && group.messages.every((message) => message.role !== 'toolResult' || !message.isError)
             toolStore.saveGroup(session.id, group)
           }
           if (turn && result.status === 'succeeded') turn.save()

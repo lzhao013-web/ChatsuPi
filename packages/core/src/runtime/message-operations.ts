@@ -33,6 +33,11 @@ export class MessageOperations {
       throw new Error(`「${name}」正在使用，请等待运行结束后再操作`)
     }
   }
+  private dismissAttempts(sessionId: string, runIds: string[]): void {
+    if (!runIds.length) return
+    this.store.dismissRuns(runIds)
+    this.tools.excludeForRuns(sessionId, runIds)
+  }
   private messageEntry(session: Session, messageId: string): MessageEntry {
     const entry = session.context.entries.find((item) => item.source.kind === 'message' && item.source.messageId === messageId)
     if (!entry || entry.source.kind !== 'message') throw new Error('消息上下文引用不存在')
@@ -91,7 +96,10 @@ export class MessageOperations {
         const rows = conversationRows(session.messages, this.store.executions(session.id), this.store.dismissedRunIds(session.id))
         const card = rows.find((row) => !row.message && row.attempts.at(-1)?.id === command.runId)
         if (!card || card.attempts.some((run) => run.status === 'running')) throw new Error('只能移除已结束且没有正文的执行卡片')
-        this.store.dismissRuns(card.attempts.map(({ id }) => id))
+        this.store.transaction(() => {
+          this.dismissAttempts(session.id, card.attempts.map(run => run.id))
+          this.store.saveSession(session)
+        })
         break
       }
       case 'message.delete': {
@@ -110,11 +118,15 @@ export class MessageOperations {
         }
         const entity = this.store.historicalEntity(session.entityId)
         const runs = this.store.executions(session.id)
+        const cards = conversationRows(session.messages, runs, this.store.dismissedRunIds(session.id))
+        const removedAttempts = cards.flatMap(row => row.message ? [] : row.attempts
+          .filter(run => run.afterMessageId === command.messageId && run.status !== 'running').map(run => run.id))
         const changes = entity && target?.runId ? runMemoryChanges(this.tools.calls(session.id), runs, target.runId, entity, session.id, this.registry) : []
         const plan = planMemorySync(this.memory, changes, [])
         if (entity) this.assertMemoryIdle(plan.nextEntries.keys(), entity)
         this.store.transaction(() => {
           for (const [bookId, entries] of plan.nextEntries) this.memory.restore(bookId, entries)
+          this.dismissAttempts(session.id, removedAttempts)
           this.tools.excludeForMessage(session.id, command.messageId)
           new SpeechStore(this.store.db).removeMessage(session.id, command.messageId)
           for (const edits of Object.values(session.context.statusEdits ?? {})) delete edits[command.messageId]
