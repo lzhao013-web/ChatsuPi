@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { Activity, UsersRound, BookOpen, Ellipsis, History, Layers3, Menu, PanelLeftOpen, MessageSquarePlus, Plus, Settings, Settings2, Sparkles, UserRound, X } from 'lucide-react'
+import { Activity, Maximize, UsersRound, BookOpen, Ellipsis, History, Layers3, Menu, PanelLeftOpen, MessageSquarePlus, Plus, Settings, Settings2, Sparkles, UserRound, X } from 'lucide-react'
 import { initialGreetings, replyVersions, type ChatCommand, type Scene, type ChatInputPreviewQuery, type RunIntent, type ContextItem, type CustomEntry, type ModuleEntry, type SessionSummary } from '@chatsupi/core/chat-contracts'
-import { resolveReadingTypography } from '@chatsupi/core/appearance'
+import { defaultPortraitLayout, resolveReadingTypography } from '@chatsupi/core/appearance'
 import { speechConnection } from '@chatsupi/core/speech'
 import { useReplySpeech } from './ReplySpeech'
 import { Button } from '../components/ui/button'
@@ -23,7 +23,8 @@ import { DrawingPresets } from './IllustrationFields'
 import { VoiceLibraryOptions } from './VoicePicker'
 import { EntityAvatar, imageUrl, useBackgroundTone } from './Appearance'
 import { EntitySidecard } from './EntitySidecard'
-import { backgroundEffectStyle, resolveBackgroundEffects, resolveEffectiveTheme, resolveWorkspaceBackgroundTone, typographyStyleVariables } from './appearance-styles'
+import { PortraitLayer } from './PortraitLayer'
+import { backgroundEffectStyle, resolveBackgroundEffects, resolveEffectiveTheme, resolveEntityPalette, resolveWorkspaceBackgroundTone, typographyStyleVariables } from './appearance-styles'
 import { paletteImageWash, paletteVariables } from '../../../shared/appearance-palette'
 import { SceneAvatar } from './SceneEditor'
 import { useWorkspaceDrawers } from './useWorkspaceDrawers'
@@ -47,6 +48,8 @@ export function Workspace() {
   const [notificationSessionId, setNotificationSessionId] = useState<string | null>(null)
   const [entityId, setEntityId] = useState<string | null>(null)
   const [homeGuideOpen, setHomeGuideOpen] = useState(false)
+  const [immersiveSession, setImmersiveSession] = useState<string | null>(null)
+  const immersive = !!immersiveSession && immersiveSession === state?.session?.id
   const [inlineEditId, setInlineEditId] = useState<string | null>(null)
   const [atBottom, setAtBottom] = useState(true)
   const prefersDark = useMediaQuery('(prefers-color-scheme: dark)')
@@ -63,16 +66,21 @@ export function Workspace() {
   const selectedEntityId = state?.session?.entityId ?? state?.unavailableSessionEntityId ?? entityId
   const entity = state?.currentEntity ?? state?.entities.find((item) => item.id === selectedEntityId) ?? null
   const unavailable = state?.unavailableEntities.find((item) => item.id === selectedEntityId)
-  const activeBackground = (!state?.session?.scene && entity?.appearance?.background || state?.global.appearance?.background) ?? null
+  const appearance = state?.session?.scene ? undefined : entity?.appearance
+  const chatPalette = useMemo(() => resolveEntityPalette(palette, appearance?.palette), [palette, appearance?.palette])
+  const activeBackground = appearance?.background ?? state?.global.appearance?.background ?? null
   const detectedBackgroundTone = useBackgroundTone(activeBackground)
   const backgroundTone = resolveWorkspaceBackgroundTone(effectiveTheme, detectedBackgroundTone)
   const workspaceTheme = activeBackground && allowImageEffects ? backgroundTone : effectiveTheme
   const dialogTheme = useMemo(() => ({ mode: workspaceTheme, style: paletteVariables(palette, workspaceTheme) }), [palette, workspaceTheme])
   const imagePaletteStyle = useMemo(() => activeBackground && backgroundTone === 'dark' && allowImageEffects && palette
     ? paletteVariables(palette, 'dark', true) as CSSProperties : undefined, [activeBackground, backgroundTone, allowImageEffects, palette])
+  const chatColors = useMemo(() => appearance?.palette
+    ? paletteVariables(chatPalette, workspaceTheme, !!activeBackground && allowImageEffects && workspaceTheme === 'dark') : undefined,
+  [appearance?.palette, chatPalette, workspaceTheme, activeBackground, allowImageEffects])
   const entityPortrait = entity?.appearance?.portrait ?? null
   const blockedByEditor = editor !== null
-  const drawers = useWorkspaceDrawers(!!state?.session, !!entityPortrait, blockedByEditor)
+  const drawers = useWorkspaceDrawers(!!state?.session, !!entityPortrait, blockedByEditor, immersive)
   const { contextOpen, setContextOpen, portraitOpen, setPortraitOpen, showingPortrait, navigationOpen,
     setNavigationOpen, navigationCollapsed, activeDrawer, closeDrawer, mobileNavTrigger, desktopNavOpen,
     navigationDrawer, contextDrawer, portraitDrawer, contextTrigger, portraitTrigger, contextJump,
@@ -92,6 +100,15 @@ export function Workspace() {
   const sessionId = session?.id, sessionVersion = session?.version
   const draftState = useComposerDraft(sessionId)
   const { text: draft, hasDraft, composerRef, attachImages, intent: composerIntent } = draftState
+  const toggleImmersive = useCallback(() => {
+    setImmersiveSession(immersive ? null : sessionId ?? null)
+    requestAnimationFrame(() => composerRef.current?.focus({ preventScroll: true }))
+  }, [composerRef, immersive, sessionId])
+  const openPortrait = () => {
+    setImmersiveSession(null)
+    setContextOpen(false)
+    setPortraitOpen(true)
+  }
   const previewQuery = useMemo<ChatInputPreviewQuery | null>(() => editor?.kind === 'input-preview' && sessionId && sessionVersion
     ? { ...editor.intent, sessionId, version: sessionVersion } : null, [editor, sessionId, sessionVersion])
   const openPreview = (intent: RunIntent = composerIntent()) => setEditor({ kind: 'input-preview', intent })
@@ -114,13 +131,13 @@ export function Workspace() {
   const live = active && currentProgress(active, progress[active.sessionId])
   const activeInlineEdit = inlineEditId && session?.messages.some((item) => item.id === inlineEditId) && !lockedMessage(inlineEditId) ? inlineEditId : null
   const generationBlocked = !!editor || !!activeInlineEdit || sceneTurn !== null
-  useEffect(() => { setInlineEditId(null); setAtBottom(true) }, [sessionId])
+  useEffect(() => { setInlineEditId(null); setImmersiveSession(null); setAtBottom(true) }, [sessionId])
   useEffect(() => {
     if (follow.current && scroll.current) {
       scroll.current.scrollTop = scroll.current.scrollHeight
       setAtBottom(true)
     }
-  }, [session?.messages.length, live?.text, live?.thinking, live?.phase, session?.id, state?.toolCalls, state?.runSteps, state?.executions])
+  }, [immersive, session?.settings.readingLayout, appearance?.readingLayout, session?.messages.length, live?.text, live?.thinking, live?.phase, session?.id, state?.toolCalls, state?.runSteps, state?.executions])
   const scrollToBottom = useCallback((smooth = true) => {
     const el = scroll.current
     if (!el) return
@@ -195,7 +212,15 @@ export function Workspace() {
   useEffect(() => {
     const onShortcut = (event: KeyboardEvent) => {
       if (event.defaultPrevented || document.querySelector('dialog[open]')) return
-      if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key === '\\') {
+      if (session && !activeDrawer && !event.isComposing && !document.querySelector(':popover-open') && (
+        (immersive && event.key === 'Escape' && !activeInlineEdit) ||
+        ((event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey && event.key.toLowerCase() === 'l')
+      )) {
+        event.preventDefault()
+        if (!event.repeat) toggleImmersive()
+        return
+      }
+      if (!immersive && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key === '\\') {
         event.preventDefault()
         toggleZenMode()
         return
@@ -232,7 +257,7 @@ export function Workspace() {
     }
     window.addEventListener('keydown', onShortcut)
     return () => window.removeEventListener('keydown', onShortcut)
-  }, [active, busy, canSend, generationBlocked, send, session, state, statusPending, toggleZenMode])
+  }, [active, activeDrawer, activeInlineEdit, busy, canSend, generationBlocked, immersive, send, session, state, statusPending, toggleImmersive, toggleZenMode])
   if (!state) return <main className="p-8" role="status">{error || '正在打开本地会话…'}</main>
   const editContext = (item: ContextItem) => {
     if (!session || state.selection !== 'session') return
@@ -245,9 +270,10 @@ export function Workspace() {
     else setEditor({ kind: 'custom', session, entry: entry as CustomEntry, initialMode: (entry as CustomEntry).mode })
   }
   const background = activeBackground
-  const backgroundEffects = resolveBackgroundEffects(state.global.appearance, session?.scene ? undefined : entity?.appearance)
-  const resolvedTypography = resolveReadingTypography(state.global.appearance?.typography)
-  const typographyStyle = typographyStyleVariables(state.global.appearance?.typography)
+  const backgroundEffects = resolveBackgroundEffects(state.global.appearance, appearance)
+  const resolvedTypography = resolveReadingTypography({ ...state.global.appearance?.typography, ...appearance?.typography })
+  const typographyStyle = typographyStyleVariables(resolvedTypography)
+  const readingLayout = session?.settings.readingLayout ?? appearance?.readingLayout ?? 'chat'
   const allEntities: NavigationItem[] = [...state.entities, ...state.scenes.map(scene => ({
     scene, id: scene.id, name: scene.name || scene.memberIds.map(id => state.entities.find(item => item.id === id)?.name ?? '配置异常').join('、'),
   }))]
@@ -293,7 +319,7 @@ export function Workspace() {
   const workspaceStyle = background
     ? ({
         '--workspace-image': `url("${imageUrl(background)}")`,
-        ...backgroundEffectStyle(backgroundEffects, paletteImageWash(palette, backgroundTone)),
+        ...backgroundEffectStyle(backgroundEffects, paletteImageWash(chatPalette, backgroundTone)),
       } as CSSProperties)
     : undefined
   const previewFromUsage = editor?.kind === 'input-preview' && editor.fromUsage
@@ -305,7 +331,7 @@ export function Workspace() {
     else if (item) editContext(item)
   }} />
   return <DialogTheme.Provider value={dialogTheme}><DrawingPresets.Provider value={state.global.imagePresets ?? []}><VoiceLibraryOptions.Provider value={{ voices: state.global.voiceLibrary ?? [], connection: speechConnection(state.global.speechService) }}><div className={`workspace ${background ? 'has-background' : ''}`} data-bg-tone={background ? backgroundTone : undefined} style={workspaceStyle}>
-    <div className="workspace-body" data-theme={workspaceTheme} style={imagePaletteStyle}>
+    <div className="workspace-body" data-theme={workspaceTheme} data-immersive={immersive || undefined} style={imagePaletteStyle}>
       {activeDrawer === 'navigation' && <div className="drawer-backdrop navigation-backdrop" aria-hidden="true" onClick={() => closeDrawer('navigation')} />}
       {(activeDrawer === 'context' || activeDrawer === 'portrait') && <div className="drawer-backdrop context-backdrop" aria-hidden="true" onClick={() => closeDrawer(activeDrawer)} />}
       <div ref={navigationDrawer} className="contents" inert={activeDrawer === 'context' || activeDrawer === 'portrait'}
@@ -313,7 +339,9 @@ export function Workspace() {
         <WorkspaceNavigation brand={renderBrand(true)} {...{ state, actions, drawers, selectedGroupId, sessionsByEntity, activeBySession,
           allEntities, setEntityId, choose, setEditor, openGuide, deleteScene }} />
       </div>
-      <main className="session-workspace" inert={activeDrawer === 'navigation'} style={typographyStyle} data-emphasis={resolvedTypography.emphasisStyle} data-reading-width={resolvedTypography.readingWidth}>
+      <main className="session-workspace" inert={activeDrawer === 'navigation'} style={{ ...typographyStyle, ...chatColors }}
+        data-entity-palette={chatColors ? workspaceTheme : undefined} data-reading-layout={readingLayout}
+        data-emphasis={resolvedTypography.emphasisStyle} data-reading-width={resolvedTypography.readingWidth}>
         {!session && <header className={`welcome-toolbar ${navigationCollapsed ? 'is-desktop-visible' : ''}`}>
           <button ref={mobileNavTrigger} type="button" className="icon-button mobile-navigation" aria-label="打开导航" aria-expanded={navigationOpen} aria-controls="workspace-navigation" onClick={() => setNavigationOpen(!navigationOpen)}><Menu size={16} aria-hidden="true" /></button>
           {navigationCollapsed && <button ref={desktopNavOpen} type="button" className="icon-button desktop-navigation-open" aria-label="展开导航" title="展开导航" aria-expanded={false} aria-controls="workspace-navigation" onClick={expandNavigation}><PanelLeftOpen size={16} aria-hidden="true" /></button>}
@@ -329,9 +357,8 @@ export function Workspace() {
             </div>
             <div className="chat-header-actions" role="group" aria-label="会话操作">
               {entityPortrait && <button ref={portraitTrigger} type="button" className="icon-button" aria-label="实体侧卡" title="实体侧卡" aria-expanded={showingPortrait} aria-controls={showingPortrait ? 'workspace-portrait' : undefined} onClick={() => {
-                const next = !portraitOpen
-                setPortraitOpen(next)
-                if (next) setContextOpen(false)
+                if (portraitOpen) setPortraitOpen(false)
+                else openPortrait()
               }}><UserRound size={16} aria-hidden="true" /></button>}
               {worldBooks && <button type="button" className="icon-button world-book-activity-trigger" aria-label="切换世界书" aria-description={bookStatus} title={`切换世界书 · ${bookStatus}`} aria-haspopup="dialog" disabled={busy}
                 onClick={() => setEditor({ kind: 'world-books', sessionId: session.id })}>
@@ -352,11 +379,13 @@ export function Workspace() {
                 <button type="button" aria-haspopup="dialog" disabled={busy || active?.result.kind === 'replace' || active?.result.kind === 'extend'} onClick={() => openFromMore({ kind: 'message', session, target: null })}><MessageSquarePlus size={14} aria-hidden="true" />手动插入消息</button>
                 <button type="button" aria-haspopup="dialog" onClick={() => openFromMore({ kind: 'custom-macros', session, names: macroNames })}><Settings2 size={14} aria-hidden="true" />自定义宏{missingMacros > 0 && <small className="macro-missing">{missingMacros} 项待填写</small>}</button>
                 <button type="button" aria-haspopup="dialog" onClick={() => openFromMore({ kind: 'snapshots' })}><History size={14} aria-hidden="true" />历史请求</button>
+                <button type="button" title="沉浸阅读（Ctrl/Cmd+Shift+L）" onClick={() => more.activate(toggleImmersive)}><Maximize size={14} aria-hidden="true" />沉浸阅读</button>
                 {(session.scene || session.entityId !== state.guideEntityId) && <button type="button" disabled={busy} onClick={() => more.activate(() => void openGuide({ target: sessionReference(state, state.sessions.find(s => s.id === session.id)!) }))}><Sparkles size={14} />让助手调整此会话</button>}
               </div>
             </div>
           </header>
           <div className="session-body">
+          {appearance?.portrait && (immersive || (!showingPortrait && !contextOpen)) && <PortraitLayer id={appearance.portrait} layout={appearance.portraitLayout ?? defaultPortraitLayout} open={openPortrait} />}
           <section className="chat-panel" aria-label="当前会话" inert={activeDrawer === 'context' || activeDrawer === 'portrait'}>
           {(error || forkNotice || memoryNotice) && <div className="chat-notices">
             {error && <p role="alert" className="error-box">{error}</p>}
@@ -367,7 +396,7 @@ export function Workspace() {
             {memoryNotice && <div role="status" aria-live="polite" data-testid="memory-rollback-notice" className="warning-box flex items-center justify-between gap-3">
               <span>{memoryNotice}</span>
               <div className="flex shrink-0 items-center gap-2">
-                <button type="button" className="text-button" onClick={() => { setContextOpen(true); setPortraitOpen(false) }}>查看记忆本</button>
+                <button type="button" className="text-button" onClick={() => { setImmersiveSession(null); setContextOpen(true); setPortraitOpen(false) }}>查看记忆本</button>
                 <button type="button" className="icon-button" aria-label="关闭记忆提醒" title="关闭记忆提醒" onClick={() => dismissMemoryNotice(session.id)}><X size={14} aria-hidden="true" /></button>
               </div>
             </div>}
@@ -378,10 +407,11 @@ export function Workspace() {
             follow.current = nearBottom
             setAtBottom(nearBottom)
           }}>
-            <ConversationTimeline {...{ state, actions, generation, panels, replySpeech, perform, activeInlineEdit,
+            <ConversationTimeline {...{ state, actions, generation, panels, replySpeech, perform, activeInlineEdit, readingLayout,
               setInlineEditId, lockedMessage, setEditor, choose, follow }} />
           </div>
           <Composer {...{ state, actions, draftState, generation, setEditor, atBottom, scrollToBottom, follow }} editing={!!activeInlineEdit}
+            exitImmersive={immersive ? toggleImmersive : undefined}
             inputPreview={previewFromUsage ? inputPreview : undefined} />
           </section>
           {contextOpen && <div id="workspace-context" ref={contextDrawer} className="contents"

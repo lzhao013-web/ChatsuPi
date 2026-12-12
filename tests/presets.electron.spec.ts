@@ -87,8 +87,10 @@ test('实体文件从新建入口预览、取消与同名导入，还原图片�
   })
   const instances = entity.instances
   instances[0].config = { profileId }; instances[2].enabled = false
+  const style = { readingLayout: 'continuous', typography: { readingWidth: 'compact' }, palette: { accent: '#224466' },
+    portraitLayout: { mode: 'pinned', side: 'right', width: 28, opacity: 85 } } as const
   await command({ type: 'entity.save', id: entity.id, revision: entity.revision, name: '海岛向导', instances, replyDisplayMode: 'compact',
-    appearance: { avatar: asset, portrait: asset, cover: null }, imageLibrary: [{ id: asset, name: '海岛参考图' }], confirmedRemovedIds: [], confirmedSessionIds: [session.id] })
+    appearance: { ...style, avatar: asset, portrait: asset, cover: null }, imageLibrary: [{ id: asset, name: '海岛参考图', group: '海岛', tags: ['晴天'], uses: ['visual'] }], confirmedRemovedIds: [], confirmedSessionIds: [session.id] })
   await page.reload()
   const path = join(profile, '向导.json')
   await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath }) }, path)
@@ -126,7 +128,8 @@ test('实体文件从新建入口预览、取消与同名导入，还原图片�
   expect(copy.replyDisplayMode).toBe('compact'); expect(copy.instances.map(item => item.enabled)).toEqual(instances.map(item => item.enabled))
   expect(copy.instances.every(item => !instances.some(old => old.instanceId === item.instanceId))).toBe(true)
   expect(copy.instances[0].config).toEqual(character); expect(copy.appearance?.avatar).not.toBe(asset)
-  expect(copy.appearance?.portrait).toBe(copy.appearance?.avatar); expect(copy.imageLibrary).toEqual([{ name: '海岛参考图', id: copy.appearance?.avatar }])
+  expect(copy.appearance).toMatchObject(style)
+  expect(copy.appearance?.portrait).toBe(copy.appearance?.avatar); expect(copy.imageLibrary).toEqual([{ name: '海岛参考图', id: copy.appearance?.avatar, group: '海岛', tags: ['晴天'], uses: ['visual'] }])
   expect(await readFile(join(assetDir, copy.appearance!.avatar! + '.png'))).toEqual(await readFile(join(assetDir, asset + '.png')))
   const current = await load(catalog.sessions.find(item => item.entityId === copy.id)!.id)
   expect(current.session!.messages).toHaveLength(1); expect(current.session!.settings.workspaceDirectory).toBeNull()
@@ -518,6 +521,9 @@ test('实体设置共用双栏模块装配、独立模块选择器、基本信�
   await expect(page.getByTestId('module-instance').first()).toContainText('模板有问题')
   await opening.fill('你好，今天想聊些什么？')
   await modules.press('ArrowLeft')
+  const appearance = dialog.getByRole('tab', { name: '外观', exact: true })
+  await expect(appearance).toBeFocused()
+  await appearance.press('ArrowLeft')
   await expect(basic).toBeFocused()
   const basicPanel = dialog.getByRole('tabpanel', { name: '基本信息', exact: true })
   const nameBox = basicPanel.getByRole('textbox', { name: '实体名称', exact: true })

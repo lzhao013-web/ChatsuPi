@@ -131,7 +131,7 @@ export function IllustrationDialog({ state, entity, instance, messageId, close, 
         <label className="check-label"><input type="checkbox" checked={sendReferenceImages} onChange={e => setSendReferenceImages(e.target.checked)} />同时发送图片给拟写模型</label>
         <p className="hint">开启后，拟写时会将缩小后的图片发给「{draftModel?.name}」。如果它是云端模型，即使在本地出图，图片也会发到云端。</p>
       </>}
-      <p className="hint">本次导入不加入实体素材库。常用参考图可在「实体设置 → 基本信息」中添加。</p>
+      <p className="hint">本次导入不加入实体素材库。常用参考图可在「实体设置 → 外观 → 图片素材」中添加。</p>
       <fieldset disabled={references.length >= limits.maxRefs}><ReferenceUpload add={source => {
         setReferenceState(current => ({
           sources: [...current.sources, source],

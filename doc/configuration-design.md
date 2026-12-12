@@ -12,7 +12,7 @@
 | 全局凭据 | connection.key、connection.chatgpt、search.key | 模型连接 Key、ChatGPT 登录凭据、Tavily/Exa Key | data/credentials/vault.sqlite，safeStorage 加密 |
 | 实体 | Entity、ModuleInstance，entity.save | 显示名、头像等外观引用、回复展示默认值、模块实例、默认开关、实体模块配置 | config/entities/<id>.json |
 | 场景 | Scene，scene.* | 公共背景、默认成员和发言顺序 | scenes |
-| 会话 | SessionSettings，session.settings | modelProfileId、userPersonaId、workspaceDirectory、thinkingLevels、可选的 replyDisplayMode、toolHistoryMode 与 speech | conversations.sqlite 的 sessions.settings_json |
+| 会话 | SessionSettings，session.settings | modelProfileId、userPersonaId、workspaceDirectory、thinkingLevels、可选的 replyDisplayMode、readingLayout、toolHistoryMode 与 speech | conversations.sqlite 的 sessions.settings_json |
 | 多人会话 | `session.members`、`session.settings`、`session.speaker` | 实际成员与顺序、下一位发言者、本场情况 | `sessions.members_json`、`sessions.entity_id`、`sessions.situation` |
 | 会话上下文 | SessionContext | 纳入集合、工具开关、世界书选择、贡献覆盖、名称覆盖、状态面板手动修正与独立动作记录、注入与位置等 | 单聊使用 sessions.context_json，多人会话将公共消息引用保存在此处，成员私有覆盖保存在 member_contexts |
 | 会话消息 | ChatMessage | 可编辑消息与初始化来源 | sessions.messages_json |
@@ -30,7 +30,7 @@
 
 ### 界面入口与作用范围
 
-左侧顶部提供点击回到主页的「ChatsuPi」品牌入口，固定“新建实体”和“预设库”，底部固定全局设置，只有中间的实体与会话列表独立滚动。当前实体行保留新建会话的“＋”，实体设置、导出实体与删除实体收进“⋯”更多菜单。点击「新建实体」或主页起点卡片可从空白、文件或预设创建实体。实体设置用「基本信息」和「模块装配」标签分别编辑名称、头像和模块。切换标签保留草稿，底栏提供统一的保存与另存为预设入口。更多菜单支持键盘操作，删除仍需确认并检查活动运行及关联会话。
+左侧顶部提供点击回到主页的「ChatsuPi」品牌入口，固定“新建实体”和“预设库”，底部固定全局设置，只有中间的实体与会话列表独立滚动。当前实体行保留新建会话的“＋”，实体设置、导出实体与删除实体收进“⋯”更多菜单。点击「新建实体」或主页起点卡片可从空白、文件或预设创建实体。实体设置的「基本信息」编辑名称、头像和回复展示方式。「外观」编辑单聊样式和图片素材。「模块装配」管理模块实例。切换标签保留草稿，底栏提供统一的保存与另存为预设入口。更多菜单支持键盘操作，删除仍需确认并检查活动运行及关联会话。
 
 实体和预设的「模块装配」都可以在列表中直接切换每个模块的默认启用状态。停用不移除模块，也不清除配置。切换在保存实体或预设后生效，不覆盖会话中单独设置的启停状态。
 
@@ -69,9 +69,11 @@
 
 ### 界面与图片外观
 
-界面配色保存在全局 `appearance.palette` 中，保存可选的 `accent`（强调色）与 `base`（底色基调）。`appearance.theme` 独立决定浅色、深色或跟随系统。旧配置缺少调色盘字段时继续使用暖金，无需迁移。配色预设将颜色写入同一配置，不另存预设引用。
+全局 `appearance.palette` 保存可选的 `accent`（强调色）与 `base`（底色基调）。`appearance.theme` 独立决定浅色、深色或跟随系统。旧配置缺少调色盘字段时继续使用暖金，无需迁移。配色预设将颜色写入同一配置，不另存预设引用。
 
-全局 `appearance.background` 保存应用背景图片 ID，实体的 `appearance.avatar` 保存头像引用。预设及会话不保存外观。实体的旧 `appearance.cover` 引用及素材继续保留，界面不再提供封面编辑和展示。图片外观与角色设定模块无关。素材保存到 XDG 数据目录的 `assets/images`，不写入模型请求。选择、移除和省略外观字段时的规则见 [图片外观说明](guides/appearance.md)。
+全局 `appearance.background` 保存应用背景图片 ID，实体的 `appearance.avatar` 保存头像引用。预设不保存外观，会话不复制实体图片。实体的旧 `appearance.cover` 引用及素材继续保留，界面不再提供封面编辑和展示。图片外观与角色设定模块无关。素材保存到 XDG 数据目录的 `assets/images`，不写入模型请求。选择、移除和省略外观字段时的规则见 [图片外观说明](guides/appearance.md)。
+
+实体的 `appearance.palette` 和 `appearance.typography` 按字段覆盖全局颜色和排版。`appearance.portraitLayout` 保存立绘展示方式、方向、宽度和不透明度，省略时只在侧卡显示。`appearance.readingLayout` 决定单聊默认布局，`chat` 表示标准对话，`continuous` 表示连续阅读。`SessionSettings.readingLayout` 只保存显式选择。没有会话覆盖时，单聊跟随实体，多人会话使用标准对话。沉浸阅读是临时界面状态，不写入配置。
 
 ### 全局模型
 

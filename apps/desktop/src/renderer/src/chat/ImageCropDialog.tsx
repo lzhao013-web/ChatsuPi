@@ -38,6 +38,27 @@ async function exportImage({ image, format }: SourceImage, area: Area) {
   return blob.arrayBuffer()
 }
 
+async function decodeImage(url: string) {
+  const image = new Image()
+  image.src = url
+  await image.decode().catch(() => { throw new Error('图片无法解码，请选择完整的 PNG、JPEG 或 WebP。') })
+  const { naturalWidth: width, naturalHeight: height } = image
+  if (width > 8192 || height > 8192 || width * height > 32_000_000) {
+    throw new Error('图片尺寸过大，请使用边长不超过 8192 像素、总计不超过 3200 万像素的图片。')
+  }
+  return image
+}
+
+export async function importOriginal(file: File) {
+  const format = await imageFormat(file)
+  if (format !== 'image/webp') return window.chatsupiImages.importImage(new Uint8Array(await file.arrayBuffer()))
+  const url = URL.createObjectURL(file.slice(0, file.size, format))
+  try {
+    const bytes = await exportImage({ image: await decodeImage(url), format }, fullImage)
+    return await window.chatsupiImages.importImage(new Uint8Array(bytes))
+  } finally { URL.revokeObjectURL(url) }
+}
+
 export function ImageCropDialog({ label, file, square, apply, close }: {
   label: string; file: File; square: boolean; apply: (id: string) => void; close: () => void
 }) {
@@ -57,14 +78,8 @@ export function ImageCropDialog({ label, file, square, apply, close }: {
         const format = await imageFormat(file)
         if (cancelled) return
         url = URL.createObjectURL(file.slice(0, file.size, format))
-        const image = new Image()
-        image.src = url
-        await image.decode().catch(() => { throw new Error('图片无法解码，请选择完整的 PNG、JPEG 或 WebP。') })
+        const image = await decodeImage(url)
         if (cancelled) return
-        const { naturalWidth: width, naturalHeight: height } = image
-        if (width > 8192 || height > 8192 || width * height > 32_000_000) {
-          throw new Error('图片尺寸过大，请使用边长不超过 8192 像素、总计不超过 3200 万像素的图片。')
-        }
         setSource({ image, format })
       } catch (cause) {
         if (!cancelled) setError(cause instanceof Error ? cause.message : '图片读取失败。')

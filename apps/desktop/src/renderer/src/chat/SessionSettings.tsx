@@ -10,7 +10,7 @@ import { useConfirm } from '../components/ui/confirm-dialog'
 import { Dialog } from '../components/ui/dialog'
 import { SceneMembers } from './SceneMembers'
 import { ModelOptions } from './ModelOptions'
-import { ReplyDisplayField } from './ReplyDisplayField'
+import { ReadingLayoutField, ReplyDisplayField } from './ReplyDisplayField'
 import { enabledWorldBookBinding, useWorldBookSelection, WorldBookSelectionFields } from './SessionWorldBooks'
 import { GlobalSettings, type SettingsPage } from './GlobalSettings'
 import { thinkingCapabilitySummary, thinkingDefaultSummary, thinkingLevelLabel } from './thinking'
@@ -43,7 +43,7 @@ export function SessionSettings({ state, save, close, openMembers }: { openMembe
   const { discard, confirmDialog } = useConfirm()
   const active = state.sceneTurn !== null || state.active.some((run) => run.sessionId === session.id)
   const dirty = limitChanged || JSON.stringify(settings) !== JSON.stringify(session.settings)
-  const displayChanged = settings.replyDisplayMode !== session.settings.replyDisplayMode
+  const displayChanged = settings.replyDisplayMode !== session.settings.replyDisplayMode || settings.readingLayout !== session.settings.readingLayout
   const selectedModel = state.global.models.find((item) => item.id === settings.modelProfileId)
   const selectedConnection = selectedModel ? state.global.connections.find((item) => item.id === selectedModel.connectionId) : undefined
   const missingCredential = !!selectedConnection && selectedConnection.authMode !== 'none' && !state.connectionCredentials[selectedConnection.id]
@@ -78,12 +78,12 @@ export function SessionSettings({ state, save, close, openMembers }: { openMembe
   const submit = async () => {
     if (limitInvalid) return
     setBusy(true); setError('')
-    const onlyDisplay = !limitChanged && displayChanged && JSON.stringify({ ...settings, replyDisplayMode: undefined }) === JSON.stringify({ ...session.settings, replyDisplayMode: undefined })
+    const onlyDisplay = !limitChanged && displayChanged && JSON.stringify({ ...settings, replyDisplayMode: undefined, readingLayout: undefined }) === JSON.stringify({ ...session.settings, replyDisplayMode: undefined, readingLayout: undefined })
     const target = { sessionId: session.id, version: session.version }
     try {
       if (sceneChanged && (JSON.stringify(initialScene.memberIds) !== JSON.stringify(session.scene?.memberIds) || initialScene.situation !== session.scene?.situation)) throw new Error('本场成员或情况已更新，请重新打开会话设置。')
       if (sceneChanged && !dirty) await save({ type: 'session.members', ...target, memberIds, situation })
-      else if (onlyDisplay && !sceneChanged) await save({ type: 'session.display', ...target, mode: settings.replyDisplayMode ?? null })
+      else if (onlyDisplay && !sceneChanged) await save({ type: 'session.display', ...target, mode: settings.replyDisplayMode ?? null, readingLayout: settings.readingLayout ?? null })
       else await save({ type: 'session.settings', ...target, settings: limitChanged ? { ...settings, autoReplyLimit } : settings,
         ...(sceneChanged ? { scene: { memberIds, situation } } : {}) })
       close()
@@ -135,12 +135,14 @@ export function SessionSettings({ state, save, close, openMembers }: { openMembe
       </div>
     </fieldset>}
     <SettingsSection title="对话显示">
-      <fieldset disabled={busy || picking || bookSelection.busy}>
+      <fieldset disabled={busy || picking || bookSelection.busy} className="settings-field-grid">
+        <ReadingLayoutField value={settings.readingLayout} change={readingLayout => setSettings({ ...settings, readingLayout })}
+          inherit={session.scene ? '默认（标准对话）' : `跟随实体（当前：${entity.appearance?.readingLayout === 'continuous' ? '连续阅读' : '标准对话'}）`} />
         <ReplyDisplayField value={settings.replyDisplayMode} entityDefault={resolveReplyDisplayMode(entity?.replyDisplayMode)}
           change={(replyDisplayMode: ReplyDisplayMode | undefined) => setSettings({ ...settings, replyDisplayMode })} />
       </fieldset>
     </SettingsSection>
-    {active && <p className="warning-box mt-4">生成期间只能修改回复展示。</p>}
+    {active && <p className="warning-box mt-4">生成期间只能修改回复展示和阅读布局。</p>}
     <fieldset disabled={busy || picking || bookSelection.busy || active} className="session-settings-content">
       <SettingsSection title="上下文" aria-label="会话上下文">
         <label>跨轮工具历史<select className="settings-choice" value={settings.toolHistoryMode ?? 'selected'}

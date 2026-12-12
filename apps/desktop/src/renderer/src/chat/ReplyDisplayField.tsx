@@ -1,5 +1,18 @@
 import { useId } from 'react'
+import { readingLayoutSchema, type ReadingLayout } from '@chatsupi/core/appearance'
 import { replyDisplayModeSchema, type ReplyDisplayMode } from '@chatsupi/core/configuration'
+
+const layouts: Record<ReadingLayout, string> = { chat: '标准对话', continuous: '连续阅读' }
+
+export function ReadingLayoutField({ value, inherit, change }: {
+  value?: ReadingLayout; inherit?: string; change: (layout: ReadingLayout | undefined) => void
+}) {
+  return <label>阅读布局<select className="settings-choice" value={value ?? (inherit ? '' : 'chat')}
+    onChange={event => change(event.target.value ? readingLayoutSchema.parse(event.target.value) : undefined)}>
+    {inherit && <option value="">{inherit}</option>}
+    {readingLayoutSchema.options.map(layout => <option key={layout} value={layout}>{layouts[layout]}</option>)}
+  </select></label>
+}
 
 const labels: Record<ReplyDisplayMode, string> = { chronological: '按顺序显示', compact: '集中收起' }
 

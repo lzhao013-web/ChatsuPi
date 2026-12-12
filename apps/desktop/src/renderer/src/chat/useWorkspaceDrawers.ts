@@ -9,7 +9,7 @@ function drawerTabStops(panel: HTMLElement): HTMLElement[] {
   )
 }
 
-export function useWorkspaceDrawers(hasSession: boolean, hasPortrait: boolean, blockedByEditor: boolean) {
+export function useWorkspaceDrawers(hasSession: boolean, hasPortrait: boolean, blockedByEditor: boolean, immersive: boolean) {
   const [contextOpen, setContextOpen] = useState(false)
   const [portraitOpen, setPortraitOpen] = useState(false)
   const [navigationOpen, setNavigationOpen] = useState(false)
@@ -18,7 +18,7 @@ export function useWorkspaceDrawers(hasSession: boolean, hasPortrait: boolean, b
   const narrowNavigation = useMediaQuery('(max-width: 759px)')
   const narrowContext = useMediaQuery('(max-width: 1199px)')
   const showingPortrait = portraitOpen && hasPortrait && hasSession
-  const activeDrawer: Drawer | null = narrowNavigation && navigationOpen
+  const activeDrawer: Drawer | null = immersive ? null : narrowNavigation && navigationOpen
     ? 'navigation'
     : narrowContext && contextOpen && hasSession
       ? 'context'

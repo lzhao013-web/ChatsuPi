@@ -281,7 +281,10 @@ export class ChatService {
       }
       case 'session.display': {
         const session = this.query.session(command.sessionId, command.version)
-        session.settings = normalizeSessionSettings({ ...session.settings, replyDisplayMode: command.mode ?? undefined })
+        session.settings = normalizeSessionSettings({
+          ...session.settings, replyDisplayMode: command.mode ?? undefined,
+          ...(command.readingLayout !== undefined && { readingLayout: command.readingLayout ?? undefined }),
+        })
         this.store.saveSession(session)
         break
       }
@@ -290,13 +293,14 @@ export class ChatService {
         const sceneEdit = command.type === 'session.settings' ? command.scene : undefined
         if (command.type === 'session.settings' && !session.scene && (command.settings.sceneSpeakerMode !== undefined || command.settings.autoReplyLimit !== undefined)) throw new Error('发言方式和自动接话上限仅适用于多人会话')
         if (sceneEdit && !session.scene) throw new Error('请先邀请成员，再调整本场设置')
-        if (command.type === 'session.settings' && !sceneEdit && command.settings.replyDisplayMode !== session.settings.replyDisplayMode
-          && isDeepStrictEqual({ ...command.settings, replyDisplayMode: undefined }, { ...session.settings, replyDisplayMode: undefined })) {
+        if (command.type === 'session.settings' && !sceneEdit
+          && (command.settings.replyDisplayMode !== session.settings.replyDisplayMode || command.settings.readingLayout !== session.settings.readingLayout)
+          && isDeepStrictEqual({ ...command.settings, replyDisplayMode: undefined, readingLayout: undefined }, { ...session.settings, replyDisplayMode: undefined, readingLayout: undefined })) {
           session.settings = command.settings
           this.store.saveSession(session)
           break
         }
-        if (this.isActive(session.id)) throw new Error('生成期间只能修改回复展示，请等本次生成结束后再修改其他会话设置')
+        if (this.isActive(session.id)) throw new Error('生成期间只能修改回复展示和阅读布局，请等本次生成结束后再修改其他会话设置')
         const validModelIds = new Set(global.models.map((item) => item.id))
         if (command.type === 'session.thinking' && command.modelProfileId !== session.settings.modelProfileId) throw new Error('会话选择的模型已改变，请重新选择思考强度')
         const settings = command.type === 'session.model' ? { ...session.settings, modelProfileId: command.modelProfileId }

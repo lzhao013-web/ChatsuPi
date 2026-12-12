@@ -1,0 +1,29 @@
+.portrait-layer {
+  display: grid; place-items: center; flex: none; position: relative; min-width: 0; min-height: 0;
+  padding: 0; border: 0; background: transparent; overflow: hidden;
+}
+.portrait-layer[data-side='right'] { order: 1; }
+.portrait-layer img {
+  position: absolute; inset: 0; margin-block: auto; width: 100%; height: auto; max-height: 100%; object-fit: contain;
+  mask-image: linear-gradient(black 86%, transparent 100%); pointer-events: none;
+}
+.portrait-layer[data-mode='blend'] {
+  position: absolute; inset-block: 0; left: 0; pointer-events: none;
+  mask-image: linear-gradient(to var(--fade-toward, right), #0008, #0004 40%, transparent);
+}
+.portrait-layer[data-mode='blend'][data-side='right'] {
+  left: auto; right: 0; --fade-toward: left;
+}
+.session-body:has(> .portrait-layer) { container: session / inline-size; }
+.session-body > .portrait-layer + .chat-panel { position: relative; }
+@container session (width >= 820px) {
+  .session-body:has(> .portrait-layer[data-mode='pinned']) > .chat-panel { background: transparent; }
+}
+@container session (width < 820px) {
+  .session-body > .portrait-layer { display: none; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .session-body > .portrait-layer[data-mode='blend'] { display: none; }
+  .session-body > .portrait-layer[data-mode='pinned'] { opacity: 1 !important; }
+  .session-body > .portrait-layer img { mask-image: none; }
+}

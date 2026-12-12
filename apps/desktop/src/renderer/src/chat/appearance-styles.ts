@@ -1,6 +1,8 @@
 import type { CSSProperties } from 'react'
+import { defaultPaletteSeeds } from '../../../shared/appearance-palette'
 import {
   resolveReadingTypography,
+  type AppearancePalette,
   type BodyFont,
   type CodeFont,
   type DialogueFont,
@@ -16,6 +18,15 @@ export type BackgroundEffects = { wash: number; blur: number }
 
 export const backgroundDarkLuminanceThreshold = 138
 export const defaultBackgroundWash = 0.64
+
+export function resolveEntityPalette(global?: AppearancePalette, overrides?: AppearancePalette): AppearancePalette | undefined {
+  if (!overrides) return global
+  const palette = { ...global, ...overrides }
+  // 暖金的默认值表示显式选择内置颜色，省略字段才表示继续跟随全局。
+  if (overrides.accent === defaultPaletteSeeds.accent) delete palette.accent
+  if (overrides.base === defaultPaletteSeeds.base) delete palette.base
+  return palette.accent || palette.base ? palette : undefined
+}
 
 export function resolveBackgroundEffects(global?: GlobalAppearance, entity?: EntityAppearance): BackgroundEffects {
   const override = entity?.background ? entity : undefined

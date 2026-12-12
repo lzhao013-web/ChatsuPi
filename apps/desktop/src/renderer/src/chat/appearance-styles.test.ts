@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { classifyBackgroundLuminance, resolveWorkspaceBackgroundTone } from './appearance-styles'
+import { defaultPaletteSeeds } from '../../../shared/appearance-palette'
+import { classifyBackgroundLuminance, resolveEntityPalette, resolveWorkspaceBackgroundTone } from './appearance-styles'
+
+it('单聊只覆盖选中的颜色，显式选暖金和跟随全局不同', () => {
+  const global = { accent: '#655687', base: '#dad5e8' }
+  expect(resolveEntityPalette(global, { base: '#cfe0da' })).toEqual({ accent: global.accent, base: '#cfe0da' })
+  expect(resolveEntityPalette(global, { accent: defaultPaletteSeeds.accent })).toEqual({ base: global.base })
+  expect(resolveEntityPalette(global, defaultPaletteSeeds)).toBeUndefined()
+  expect(resolveEntityPalette(global)).toEqual({ accent: '#655687', base: '#dad5e8' })
+})
 
 function solidImage(width: number, height: number, r: number, g: number, b: number, a = 255) {
   const data = new Uint8ClampedArray(width * height * 4)

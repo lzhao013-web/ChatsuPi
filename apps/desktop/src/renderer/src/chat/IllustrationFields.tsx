@@ -1,8 +1,7 @@
 import { createContext, useContext, useState } from 'react'
 import { maxImageImportBytes } from '@chatsupi/core/appearance'
-import { drawingLimits, imageModels, imageRatio, type ImagePreset, type ImageLibrary as Library } from '@chatsupi/core/illustration'
+import { drawingLimits, imageModels, imageRatio, type ImagePreset } from '@chatsupi/core/illustration'
 import { DrawingModelDiscovery } from './settings/MediaModelDiscovery'
-import { AssetImage } from './Appearance'
 import { FileInputButton } from '../components/ui/file-input-button'
 
 export const DrawingPresets = createContext<ImagePreset[]>([])
@@ -37,7 +36,4 @@ export function ReferenceUpload({ add }: { add: (image: { id: string; name: stri
     <FileInputButton label="导入参考图" buttonLabel={busy ? '正在导入…' : '导入参考图'} accept="image/png,image/jpeg" disabled={busy} onFile={(file) => void importFile(file)} />
     {error && <p className="error-box" role="alert">{error}</p>}
   </div>
-}
-export function ImageLibrary({ assets, change }: { assets: Library; change: (a: Library) => void }) {
-  return <fieldset className="grid gap-2 mt-3"><legend>实体素材库</legend>{assets.map((a, i) => <div key={a.id} className="flex items-center gap-2"><AssetImage id={a.id} alt={a.name} className="size-12 object-contain" /><label>素材名称<input maxLength={120} value={a.name} onChange={e => change(assets.map((s,j) => j === i ? { ...s, name: e.target.value } : s))} /></label><button type="button" className="text-button" onClick={() => change(assets.filter(s => s.id !== a.id))}>移除</button></div>)}<ReferenceUpload add={a => change([...assets, a])} /></fieldset>
 }

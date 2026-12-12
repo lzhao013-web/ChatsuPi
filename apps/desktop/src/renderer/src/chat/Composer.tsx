@@ -1,5 +1,5 @@
 import { useId, useState, type RefObject, type ReactNode } from 'react'
-import { ArrowDown, Layers3, Play, RotateCcw, Send, Sparkles, Square, X } from 'lucide-react'
+import { ArrowDown, Layers3, Minimize, Play, RotateCcw, Send, Sparkles, Square, X } from 'lucide-react'
 import type { SessionChatState, RunIntent } from '@chatsupi/core/chat-contracts'
 import { defaultAutoReplyLimit } from '@chatsupi/core/configuration'
 import type { SessionThinkingLevel } from '@chatsupi/core/model'
@@ -35,9 +35,10 @@ interface Props {
   scrollToBottom: (smooth: boolean) => void
   follow: RefObject<boolean>
   inputPreview: ReactNode
+  exitImmersive?: () => void
 }
 
-export function Composer({ state, actions, draftState, generation, setEditor, editing, atBottom, scrollToBottom, follow, inputPreview }: Props) {
+export function Composer({ state, actions, draftState, generation, setEditor, editing, atBottom, scrollToBottom, follow, inputPreview, exitImmersive }: Props) {
   const { session, sceneTurn } = state
   const { busy, execute, send, setError, patchSessionSettings, sceneNotices } = actions
   const { active, live, generationBlocked, canSend, canConnect, statusPending, statusFailed, modelChoosesSpeaker } = generation
@@ -104,9 +105,11 @@ export function Composer({ state, actions, draftState, generation, setEditor, ed
     <div className="composer-toolbar">
       <div className="composer-status">
         <AttachImageButton add={ids => attachImages(session.id, ids)} report={setError} pending={setImportingImages} />
-        <ContextUsage key={`usage-${session.id}`} state={state} hasDraft={hasDraft}
+        {exitImmersive ? <button type="button" className="text-button exit-immersive" title="退出沉浸阅读（Esc）" onClick={exitImmersive}>
+          <Minimize size={14} aria-hidden="true" />退出沉浸阅读
+        </button> : <ContextUsage key={`usage-${session.id}`} state={state} hasDraft={hasDraft}
           openPreview={() => setEditor({ kind: 'input-preview', intent: composerIntent(), fromUsage: true })}
-          preview={inputPreview} />
+          preview={inputPreview} />}
         <ComposerNotices key={`notices-${session.id}`} modelBlocked={!canConnect} chatGptSubscription={state.sessionModel?.provider.kind === 'chatgpt-subscription'} thinkingIssue={thinkingIssue}
           canResetThinking={state.sessionThinking?.sessionOverride !== null && state.sessionThinking?.sessionOverride !== undefined}
           blockerId={modelBlockerId} tools={state.tools}
@@ -125,11 +128,11 @@ export function Composer({ state, actions, draftState, generation, setEditor, ed
           <Button variant="secondary" className="secondary-button" disabled={busy || statusPending || (statusFailed && resume.result.kind !== 'replace') || generationBlocked || !canSend} onClick={() => send({ type: 'resume', sessionId: session.id, version: session.version, runId: resume.runId })}><Play size={12} />从断点继续</Button>
         </>}
         {!active && !sceneTurn && state.generation.retry && <><button type="button" className="icon-button composer-preview-entry" aria-label="预览重试的上下文" title="预览重试的上下文" aria-haspopup="dialog" onClick={() => openPreview({ type: 'retry', runId: state.generation.retry!.runId })}><Layers3 size={14} aria-hidden="true" /></button><Button variant="secondary" className="secondary-button" disabled={busy || statusPending || (statusFailed && state.generation.retry.result.kind !== 'replace') || generationBlocked || !canSend} onClick={() => send({ type: 'retry', sessionId: session.id, version: session.version, runId: state.generation.retry!.runId })}><RotateCcw size={12} />重试</Button></>}
-        <ComposerModelPicker key={session.id} config={state.global} showToolNotice={state.toolGrants.length > 0 || state.toolGroups.some(group => group.enabled)} modelProfileId={session.settings.modelProfileId}
+        {!exitImmersive && <ComposerModelPicker key={session.id} config={state.global} showToolNotice={state.toolGrants.length > 0 || state.toolGroups.some(group => group.enabled)} modelProfileId={session.settings.modelProfileId}
           sessionThinkingLevels={session.settings.thinkingLevels}
           modelThinking={state.modelThinking} thinking={state.sessionThinking} busy={busy} locked={generationBlocked || !!active || statusPending}
           onChange={updateSessionModel}
-          onChangeThinking={updateSessionThinking} />
+          onChangeThinking={updateSessionThinking} />}
         {!active && !sceneTurn && !!session.scene && session.scene.memberIds.length > 1 && <Button variant="secondary" className="secondary-button" disabled={busy || statusPending || statusFailed || generationBlocked || !canSend}
           title={`最多接话 ${session.settings.autoReplyLimit ?? defaultAutoReplyLimit} 条，不发送草稿`}
           onClick={() => send({ type: 'scene.auto-reply', sessionId: session.id, version: session.version })}><Play size={12} />自动接话</Button>}

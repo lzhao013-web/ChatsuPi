@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, AudioLines, Check, ChevronRight, Copy, CornerDownRi
 import { conversationRows, type SessionChatState, type ChatCommand, type RunIntent, type RunSummary } from '@chatsupi/core/chat-contracts'
 import { activeSpeech, speechMessage, speechVersion } from '@chatsupi/core/speech'
 import { SpeechAttachment, type useReplySpeech } from './ReplySpeech'
+import type { ReadingLayout } from '@chatsupi/core/appearance'
 import { resolveReplyDisplayMode } from '@chatsupi/core/configuration'
 import { useConfirm } from '../components/ui/confirm-dialog'
 import type { useChat } from './useChat'
@@ -30,6 +31,7 @@ import type { GenerationControls } from './session-controls'
 
 interface Props {
   state: SessionChatState
+  readingLayout: ReadingLayout
   actions: Pick<ReturnType<typeof useChat>, 'busy' | 'send' | 'setError'>
   generation: GenerationControls
   panels: ReturnType<typeof useSessionPanels>
@@ -43,7 +45,7 @@ interface Props {
   follow: RefObject<boolean>
 }
 
-export function ConversationTimeline({ state, actions: { busy, send, setError }, generation, panels, replySpeech, perform,
+export function ConversationTimeline({ state, readingLayout, actions: { busy, send, setError }, generation, panels, replySpeech, perform,
   activeInlineEdit, setInlineEditId, lockedMessage, setEditor, choose, follow }: Props) {
   const { currentEntity: entity, session } = state
   const { active, live, canSend, generationBlocked, statusPending, statusFailed } = generation
@@ -206,7 +208,9 @@ export function ConversationTimeline({ state, actions: { busy, send, setError },
           {showDateDivider && <div className="message-date-divider" role="separator" aria-label={dateLabel}><span>{dateLabel}</span></div>}
           <article aria-label={authorLabel} data-testid="chat-message" data-message-id={message.id} data-reply-id={message.author === 'model' ? message.id : undefined} className={`message-card ${message.author === 'user' ? 'from-user' : 'from-assistant'} ${!entry.enabled ? 'is-excluded' : ''} ${isLatestReply ? 'is-latest-reply' : ''} ${isInlineEditing ? 'is-inline-editing' : ''}`}>
           {session.scene && message.speaker && <div className="scene-author"><EntityAvatar entity={author ?? message.speaker} />{message.speaker.name}</div>}
-          {message.author === 'user' && !isInlineEditing ? <div className="user-message-bubble" data-testid="user-message-bubble">{content}</div> : content}
+          {message.author === 'user' && !isInlineEditing
+            ? readingLayout === 'continuous' ? <div className="reading-user-text">{content}</div> : <div className="user-message-bubble" data-testid="user-message-bubble">{content}</div>
+            : content}
           <MessageResources items={remainingInlineResources} />
           {state.illustrations?.filter(p => p.messageId === id && p.runId === message.runId && p.greetingIndex === (message.author === 'initial' ? message.greetingIndex ?? 0 : 0)).map(p => <PictureDetails key={p.id} picture={p} onAttach={() => setEditor({ kind: 'attach-image', imageId: p.id })} />)}
           {active?.runId === message.runId && live?.phase === 'attaching' && attempts.find(r => r.id === message.runId) && <ProcessingLive run={attempts.find(r => r.id === message.runId)!} phase="attaching" step={active.processingStep} />}

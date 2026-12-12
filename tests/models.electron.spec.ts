@@ -458,10 +458,10 @@ test('会话设置可统一保存模型、人设和目录，下一次请求使�
   await expect(settings.getByRole('combobox', { name: '使用用户人设', exact: true })).toBeDisabled()
   await expect(settings.getByLabel('本会话工作目录', { exact: true })).toBeDisabled()
   await expect(settings.getByRole('button', { name: '保存会话设置', exact: true })).toBeDisabled()
-  await expect(settings).toContainText('请先结束当前运行')
+  await expect(settings).toContainText('生成期间只能修改回复展示')
   await settings.getByRole('button', { name: '关闭编辑器', exact: true }).click()
   const current = (await load()).session!
-  await expect(command({ type: 'session.settings', sessionId, version: current.version, settings: { ...current.settings, modelProfileId: primaryId } })).rejects.toThrow('运行')
+  await expect(command({ type: 'session.settings', sessionId, version: current.version, settings: { ...current.settings, modelProfileId: primaryId } })).rejects.toThrow('生成期间只能修改回复展示')
   expect(requests[2]).toMatchObject({ path: '/other/v1/chat/completions', model: 'test-model', max_tokens: 512 })
   expect(requests[2].headers.authorization).toBe('Bearer synthetic-provider-private-key')
   hold = false; release!(); await idle()

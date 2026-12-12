@@ -6,11 +6,9 @@ import {
   maxBackgroundBlur,
   resolveReadingTypography,
   type AppearancePalette,
-  type EmphasisStyle,
-  type EntityAppearance,
-  type GlobalAppearance,
+  emphasisStyleSchema,
   type ReadingTypography,
-  type ReadingWidth,
+  readingWidthSchema,
   type SystemFont,
   type ThemeMode,
 } from '@chatsupi/core/appearance'
@@ -21,7 +19,7 @@ import { ImageCropDialog } from './ImageCropDialog'
 import { ImageViewerTrigger } from './ImageViewer'
 import { MarkdownContent } from './MarkdownContent'
 import { paletteImageWash } from '../../../shared/appearance-palette'
-import { backgroundEffectStyle, classifyBackgroundLuminance, resolveBackgroundEffects, resolveEffectiveTheme, resolveWorkspaceBackgroundTone, typographyStyleVariables, type BackgroundEffects, type BackgroundTone } from './appearance-styles'
+import { backgroundEffectStyle, classifyBackgroundLuminance, resolveEffectiveTheme, resolveWorkspaceBackgroundTone, typographyStyleVariables, type BackgroundEffects, type BackgroundTone } from './appearance-styles'
 
 export const imageUrl = (id: string) => `chatsupi-image://local/${id}.png`
 
@@ -131,85 +129,30 @@ export function BackgroundBlurSlider({ label, value, mode, change }: {
   </label>
 }
 
-export function EntityAppearanceEditor({ value, saved, globalAppearance, change }: {
-  value: EntityAppearance; saved?: EntityAppearance; globalAppearance?: GlobalAppearance; change: (value: EntityAppearance) => void
-}) {
-  const patchOptional = <K extends 'portrait' | 'background' | 'backgroundWash'>(key: K, nextValue: EntityAppearance[K]) => {
-    const next: EntityAppearance = { ...value }
-    if (nextValue === null && saved?.[key] === undefined) delete next[key]
-    else next[key] = nextValue
-    change(next)
-  }
-  const hasEntityBackground = !!value.background
-  const effects = resolveBackgroundEffects(globalAppearance, value)
-  const washPercent = Math.round(effects.wash * 100)
-  const changeBlur = (backgroundBlur: number | undefined) => {
-    const next = { ...value, backgroundBlur }
-    if (backgroundBlur === undefined) delete next.backgroundBlur
-    change(next)
-  }
-  return <SettingsSection className="entity-appearance" aria-label="实体外观">
-    <ImagePicker label="实体头像" shape="avatar" value={value.avatar} change={(avatar) => change({ ...value, avatar })} />
-    <div className="entity-appearance-divider" role="separator" />
-    <div className="entity-appearance-group">
-      <ImagePicker label="实体立绘" shape="portrait" value={value.portrait ?? null} change={(portrait) => patchOptional('portrait', portrait)} />
-      <p className="hint">用于右侧可折叠的实体侧卡展示（仅界面展示，不写入模型上下文）；未设置时顶栏不显示侧卡入口。</p>
-    </div>
-    <div className="entity-appearance-divider" role="separator" />
-    <div className="entity-appearance-group">
-      <ImagePicker label="实体氛围背景" shape="background" value={value.background ?? null}
-        preview={<BackgroundPreview id={value.background ?? globalAppearance?.background ?? null} label="实体氛围背景预览" effects={effects} theme={globalAppearance?.theme} palette={globalAppearance?.palette} />}
-        change={(background) => {
-          const next: EntityAppearance = { ...value }
-          if (background === null && saved?.background === undefined) delete next.background
-          else next.background = background
-          if (background === null) {
-            delete next.backgroundBlur
-            if (saved?.backgroundWash === undefined) delete next.backgroundWash
-            else next.backgroundWash = null
-          }
-          change(next)
-        }} />
-      <p className="hint">{!hasEntityBackground && globalAppearance?.background
-        ? '正在预览继承的全局应用背景。' : '仅作用于此实体的会话，未设置时跟随全局应用背景。'}</p>
-      {hasEntityBackground && <>
-        <label className="typography-range-field mt-1">
-          <span className="typography-range-head">
-            <span>此实体背景遮罩浓度</span>
-            <output>{value.backgroundWash != null ? `${washPercent}%` : '跟随全局'}</output>
-          </span>
-          <input type="range" min={0} max={100} step={1} value={washPercent}
-            onChange={(event) => patchOptional('backgroundWash', Number(event.target.value) / 100)} />
-        </label>
-        {value.backgroundWash != null && <button type="button" className="text-button self-start" onClick={() => patchOptional('backgroundWash', null)}>恢复跟随全局遮罩</button>}
-        <BackgroundBlurSlider label="此实体背景模糊强度" value={effects.blur} mode={value.backgroundBlur === undefined ? '跟随全局' : undefined} change={changeBlur} />
-        {value.backgroundBlur !== undefined && <button type="button" className="text-button self-start" onClick={() => changeBlur(undefined)}>恢复跟随全局模糊</button>}
-      </>}
-    </div>
-    <p className="hint">外观与模块无关，预设不保存外观。支持 PNG、JPEG、WebP，最大 16 MiB，导入副本最长边不超过 4096 像素。只用于界面，不发送给模型。</p>
-  </SettingsSection>
-}
-
 const typographySample = '晚风吹动石桌上的旧地图，*他垂下眼帘轻轻按住纸角*。\n\n“坐会儿吧，”他声音放轻了些，“你……*真的*想一起往北走吗？”\n\n路线编号为 `O1`。\n\n```js\nif (route === "O1") {\n  go(10) // 向北十步\n}\n```'
 
 const systemFontOption = (family: string) => `system:${family}`
 
-function FontSelect<Preset extends string>({ label, value, presets, fontFamilies, matchingFonts, change }: {
+function FontSelect<Preset extends string>({ label, value, inherited, presets, fontFamilies, matchingFonts, change }: {
   label: string
-  value: Preset | SystemFont
+  value: Preset | SystemFont | undefined
+  inherited?: Preset | SystemFont
   presets: readonly (readonly [Preset, string])[]
   fontFamilies: readonly string[] | null
   matchingFonts: readonly string[]
-  change: (value: Preset | SystemFont) => void
+  change: (value: Preset | SystemFont | undefined) => void
 }) {
-  const retainedFamily = typeof value !== 'string' && !matchingFonts.includes(value.family) ? value.family : null
+  const inheritedName = typeof inherited === 'string' ? presets.find(([id]) => id === inherited)?.[1] : inherited?.family
+  const retainedFamily = value && typeof value !== 'string' && !matchingFonts.includes(value.family) ? value.family : null
   return <label>{label}
-    <select value={typeof value === 'string' ? value : systemFontOption(value.family)} onChange={(event) => {
+    <select value={!value ? '' : typeof value === 'string' ? value : systemFontOption(value.family)} onChange={(event) => {
       const selected = event.target.value
       const preset = presets.find(([id]) => id === selected)
-      if (preset) change(preset[0])
+      if (!selected) change(undefined)
+      else if (preset) change(preset[0])
       else change({ family: selected.slice('system:'.length) })
     }}>
+      {inherited && <option value="">跟随全局 · {inheritedName}</option>}
       {presets.map(([id, text]) => <option key={id} value={id}>{text}</option>)}
       {(retainedFamily || matchingFonts.length > 0) && <optgroup label="系统字体">
         {retainedFamily && <option value={systemFontOption(retainedFamily)}>{retainedFamily}{fontFamilies && !fontFamilies.includes(retainedFamily) ? '（本机未找到）' : ''}</option>}
@@ -219,8 +162,9 @@ function FontSelect<Preset extends string>({ label, value, presets, fontFamilies
   </label>
 }
 
-export function ReadingTypographyEditor({ value, change }: {
+export function ReadingTypographyEditor({ value, inherited, change }: {
   value?: ReadingTypography
+  inherited?: Required<ReadingTypography>
   change: (value: ReadingTypography | undefined) => void
 }) {
   const [fontFamilies, setFontFamilies] = useState<string[] | null>(null)
@@ -250,17 +194,22 @@ export function ReadingTypographyEditor({ value, change }: {
     }
   }
 
-  const resolved = resolveReadingTypography(value)
-  const isDefault = (settings: Required<ReadingTypography>) =>
+  const resolved = resolveReadingTypography({ ...inherited, ...value })
+  const fields = inherited ? value : resolved
+  const isDefault = (settings: ReadingTypography) =>
     (Object.keys(defaultReadingTypography) as (keyof ReadingTypography)[])
-      .every((key) => settings[key] === defaultReadingTypography[key])
+      .every(key => settings[key] === undefined || settings[key] === defaultReadingTypography[key])
 
   const update = (patch: Partial<ReadingTypography>) => {
-    const next = { ...resolved, ...patch }
-    change(isDefault(next) ? undefined : next)
+    const next = { ...fields, ...patch }
+    for (const key of Object.keys(patch) as (keyof ReadingTypography)[]) {
+      if (patch[key] === undefined) delete next[key]
+    }
+    const reset = inherited ? !Object.keys(next).length : isDefault(next)
+    change(reset ? undefined : next)
   }
 
-  return <SettingsSection title="阅读排版" action={!isDefault(resolved) && <button type="button" className="text-button settings-manage-link" onClick={() => change(undefined)}><RotateCcw size={12} aria-hidden="true" />恢复默认排版</button>}>
+  return <SettingsSection title="阅读排版" action={(inherited ? !!value : !isDefault(resolved)) && <button type="button" className="text-button settings-manage-link" onClick={() => change(undefined)}><RotateCcw size={12} aria-hidden="true" />{inherited ? '全部跟随全局排版' : '恢复默认排版'}</button>}>
     <p className="settings-description">调整聊天正文的列宽、字号、字体和动作描写质感。仅作用于界面展示，不改变发送给模型的原文。</p>
     {fontFamilies ? <>
       <label className="ui-search settings-inline-search">
@@ -274,42 +223,46 @@ export function ReadingTypographyEditor({ value, change }: {
     </div>}
     <div className="settings-field-grid">
       <label>阅读列宽
-        <select className="settings-choice" value={resolved.readingWidth} onChange={(event) => update({ readingWidth: event.target.value as ReadingWidth })}>
+        <select className="settings-choice" value={fields?.readingWidth ?? ''} onChange={(event) => update({ readingWidth: event.target.value ? readingWidthSchema.parse(event.target.value) : undefined })}>
+          {inherited && <option value="">跟随全局 · {({ wide: '宽列', balanced: '均衡', compact: '故事列' })[inherited.readingWidth]}</option>}
           <option value="wide">宽列 · 880px（默认）</option>
           <option value="balanced">均衡 · 760px</option>
           <option value="compact">故事列 · 640px</option>
         </select>
       </label>
       <label>动作与心声（*斜体*）
-        <select className="settings-choice" value={resolved.emphasisStyle} onChange={(event) => update({ emphasisStyle: event.target.value as EmphasisStyle })}>
+        <select className="settings-choice" value={fields?.emphasisStyle ?? ''} onChange={(event) => update({ emphasisStyle: event.target.value ? emphasisStyleSchema.parse(event.target.value) : undefined })}>
+          {inherited && <option value="">跟随全局 · {({ 'soft-roman': '柔灰正体', 'soft-kai': '柔灰轻楷', italic: '柔灰斜体' })[inherited.emphasisStyle]}</option>}
           <option value="soft-roman">柔灰正体（默认，去伪斜切）</option>
           <option value="soft-kai">柔灰轻楷</option>
           <option value="italic">柔灰斜体</option>
         </select>
       </label>
-      <FontSelect label="正文字体" value={resolved.bodyFont}
+      <FontSelect label="正文字体" value={fields?.bodyFont} inherited={inherited?.bodyFont}
         presets={[
           ['default', 'MiSans（默认）'], ['system-sans', '系统无衬线'], ['serif', '书卷宋体'],
         ]}
         fontFamilies={fontFamilies} matchingFonts={matchingFonts} change={(bodyFont) => update({ bodyFont })} />
-      <FontSelect label="对白字体" value={resolved.dialogueFont}
+      <FontSelect label="对白字体" value={fields?.dialogueFont} inherited={inherited?.dialogueFont}
         presets={[
           ['wenkai', '霞鹜文楷（默认）'], ['serif', '书卷宋体'], ['match-body', '跟随正文字体'],
         ]}
         fontFamilies={fontFamilies} matchingFonts={matchingFonts} change={(dialogueFont) => update({ dialogueFont })} />
-      <FontSelect label="代码字体" value={resolved.codeFont}
+      <FontSelect label="代码字体" value={fields?.codeFont} inherited={inherited?.codeFont}
         presets={[
           ['jetbrains-mono', 'JetBrains Mono（默认）'], ['system-mono', '系统等宽字体'],
         ]}
         fontFamilies={fontFamilies} matchingFonts={matchingFonts} change={(codeFont) => update({ codeFont })} />
       <label className="typography-range-field" style={{ gridColumnStart: 1 }}>
-        <span className="typography-range-head"><span>正文字号</span><output>{resolved.fontSize.toFixed(1)} px</output></span>
+        <span className="typography-range-head"><span>正文字号</span><output>{fields?.fontSize === undefined && '跟随全局 · '}{resolved.fontSize.toFixed(1)} px</output></span>
         <input type="range" min={14} max={18.5} step={0.5} value={resolved.fontSize} onChange={(event) => update({ fontSize: Number(event.target.value) })} />
       </label>
       <label className="typography-range-field">
-        <span className="typography-range-head"><span>行高</span><output>{resolved.lineHeight.toFixed(2)}</output></span>
+        <span className="typography-range-head"><span>行高</span><output>{fields?.lineHeight === undefined && '跟随全局 · '}{resolved.lineHeight.toFixed(2)}</output></span>
         <input type="range" min={1.7} max={2.15} step={0.04} value={resolved.lineHeight} onChange={(event) => update({ lineHeight: Number(event.target.value) })} />
       </label>
+      {inherited && value?.fontSize !== undefined && <button type="button" className="text-button justify-self-start" onClick={() => update({ fontSize: undefined })}>字号跟随全局</button>}
+      {inherited && value?.lineHeight !== undefined && <button type="button" className="text-button justify-self-start" onClick={() => update({ lineHeight: undefined })}>行高跟随全局</button>}
     </div>
     <div className="typography-preview from-assistant" style={typographyStyleVariables(resolved)} data-emphasis={resolved.emphasisStyle} aria-label="阅读排版预览">
       <MarkdownContent text={typographySample} className="message-text chat-prose" />

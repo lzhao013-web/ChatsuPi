@@ -7,17 +7,17 @@ import type { ModuleStart, ModuleDescriptor } from '@chatsupi/core/preset-contra
 import { Button } from '../components/ui/button'
 import { useConfirm } from '../components/ui/confirm-dialog'
 import { Dialog } from '../components/ui/dialog'
-import { ImageLibrary } from './IllustrationFields'
-import { EntityAppearanceEditor } from './Appearance'
+import { ImagePicker } from './Appearance'
+import { EntityAppearanceEditor } from './EntityAppearanceEditor'
 import { ReplyDisplayField } from './ReplyDisplayField'
 import type { StoreCharacter } from './CharacterSource'
 import { ModuleAssembly } from './ModuleAssembly'
 import { GlobalSettings } from './GlobalSettings'
 import { ModulePicker } from './ModuleCatalog'
-import { ModuleEditorTabs, type ModuleEditorTab } from './ModuleEditorTabs'
+import { ModuleEditorTabs, type EntityEditorTab } from './ModuleEditorTabs'
 import './module-editor.css'
 
-type View = ModuleEditorTab | 'catalog' | 'save-preset'
+type View = EntityEditorTab | 'catalog' | 'save-preset'
 
 export function EntityEditor({ entity, state, save, close }: {
   entity: Entity; state: ChatState; save: (command: ChatCommand) => Promise<void>; close: () => void
@@ -31,13 +31,14 @@ export function EntityEditor({ entity, state, save, close }: {
   const [instances, setInstances] = useState<ModuleInstance[]>(structuredClone(entity.instances))
   const [imageLibrary, setLibrary] = useState(entity.imageLibrary ?? [])
   const libraryChanged = JSON.stringify(imageLibrary) !== JSON.stringify(entity.imageLibrary ?? [])
+  const missingAssetName = imageLibrary.some(item => !item.name.trim())
   const [appearance, setAppearance] = useState(entity.appearance ?? { avatar: null, cover: null })
   const [presetName, setPresetName] = useState(entity.name)
   const [presetDescription, setPresetDescription] = useState('')
   const [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false)
   const returnFocus = useRef<HTMLButtonElement | 'save-preset' | null>(null)
   const savePresetTrigger = useRef<HTMLButtonElement>(null)
-  const presetReturnTab = useRef<ModuleEditorTab>('modules')
+  const presetReturnTab = useRef<EntityEditorTab>('modules')
   const nameInput = useRef<HTMLInputElement>(null)
   const presetNameInput = useRef<HTMLInputElement>(null)
   const focusNameOnOpen = useRef(false)
@@ -53,7 +54,7 @@ export function EntityEditor({ entity, state, save, close }: {
   const impact = removedModules ? '保存前将列出移除模块的影响。' : addedModules ? '已有会话需手动纳入新增模块。' : '修改默认值，保留会话中的单独设置。'
   const disabled = busy
   const nameInvalid = validateName && !name.trim()
-  const editing = view === 'basic' || view === 'modules'
+  const editing = view === 'basic' || view === 'appearance' || view === 'modules'
 
   useLayoutEffect(() => {
     if (view === 'save-preset') {
@@ -77,7 +78,7 @@ export function EntityEditor({ entity, state, save, close }: {
     setError('')
     setView('catalog')
   }
-  const openSavePreset = (tab: ModuleEditorTab) => {
+  const openSavePreset = (tab: EntityEditorTab) => {
     returnFocus.current = 'save-preset'
     presetReturnTab.current = tab
     setError(''); setNotice('')
@@ -168,7 +169,7 @@ export function EntityEditor({ entity, state, save, close }: {
 
   return <>
     <Dialog title={title} bare className={`module-editor-dialog${view === 'save-preset' ? ' module-editor-compact' : ''}`} descriptionId={editing ? `${editorId}-scope` : undefined}
-      headerContent={editing && <fieldset className="module-editor-top" disabled={busy}><ModuleEditorTabs editorId={editorId} label="实体设置内容" tab={view} change={setView} nameErrorId={nameInvalid ? nameErrorId : undefined} /></fieldset>}
+      headerContent={editing && <fieldset className="module-editor-top" disabled={busy}><ModuleEditorTabs entity editorId={editorId} label="实体设置内容" tab={view} change={setView} nameErrorId={nameInvalid ? nameErrorId : undefined} /></fieldset>}
       {...(view === 'catalog' ? { back: { label: '返回模块装配', action: backToModules } }
         : view === 'save-preset' ? { back: { label: '返回实体设置', action: () => void leaveSavePreset() } }
           : { onClose: () => void cancel() })}>
@@ -190,22 +191,22 @@ export function EntityEditor({ entity, state, save, close }: {
             <ReplyDisplayField value={replyDisplayMode} change={setReplyDisplayMode} />
           </SettingsSection>
           <SettingsSection>
-            <details className="settings-disclosure">
-              <summary>绘图参考素材 · {imageLibrary.length} 张</summary>
-              <ImageLibrary assets={imageLibrary} change={setLibrary} />
-            </details>
+            <ImagePicker label="实体头像" shape="avatar" value={appearance.avatar} change={avatar => setAppearance({ ...appearance, avatar })} />
           </SettingsSection>
-          <EntityAppearanceEditor value={appearance} saved={entity.appearance} globalAppearance={state.global.appearance}
-            change={setAppearance} />
+        </section>
+        <section className="module-editor-basic module-editor-tab-panel entity-appearance-page" role="tabpanel" id={`${editorId}-appearance`} aria-labelledby={`${editorId}-appearance-tab`} hidden={view !== 'appearance'}>
+          {view === 'appearance' && <EntityAppearanceEditor value={appearance} saved={entity.appearance} globalAppearance={state.global.appearance}
+            change={setAppearance} assets={imageLibrary} changeAssets={setLibrary} />}
         </section>
         {view === 'save-preset' && <section className="module-editor-basic" aria-label="另存为预设">
-          <p className="hint mb-4">只复制已保存的模块组合与配置，不包含头像、会话设置、消息、上下文覆盖或工具授权。</p>
+          <p className="hint mb-4">只复制已保存的模块组合与配置，不包含头像、其他外观设置、图片素材、会话设置、消息、上下文覆盖或工具授权。</p>
           <SettingsSection className="module-editor-identity">
             <label>另存预设名称<input ref={presetNameInput} maxLength={120} value={presetName} onChange={(event) => setPresetName(event.target.value)} /></label>
             <label>预设说明（可选）<textarea maxLength={2000} placeholder="简要说明此预设的适用场景" value={presetDescription} onChange={(event) => setPresetDescription(event.target.value)} /></label>
           </SettingsSection>
         </section>}
         {view !== 'catalog' && <footer className="module-editor-footer">
+          {editing && missingAssetName && <p role="alert" className="error-box">请在「外观 → 图片素材」中填写空缺的素材名称。</p>}
           {error && <p role="alert" className="error-box">{error}</p>}
           {editing && notice && <p role="status" className="settings-notice">{notice}</p>}
           <div className="module-editor-footer-bar">
@@ -219,7 +220,7 @@ export function EntityEditor({ entity, state, save, close }: {
                 </div>
                 <div className="module-editor-footer-group">
                   <Button type="button" variant="secondary" onClick={() => void cancel()}>取消</Button>
-                  <Button type="button" onClick={() => void submit()}>{busy ? '正在保存…' : '保存实体'}</Button>
+                  <Button type="button" disabled={missingAssetName} onClick={() => void submit()}>{busy ? '正在保存…' : '保存实体'}</Button>
                 </div>
               </>}
           </div>

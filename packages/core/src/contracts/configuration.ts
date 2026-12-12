@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { speechModeSchema, speechServiceSchema, voicePresetSchema, type SpeechMode, type SpeechServiceConfig, type VoicePreset } from './speech'
 import { parse as parseIp } from 'ipaddr.js'
 import { imagePresetSchema, type ImageLibrary, type ImagePreset } from './illustration'
-import { globalAppearanceSchema, type EntityAppearance } from './appearance'
+import { globalAppearanceSchema, readingLayoutSchema, type EntityAppearance, type ReadingLayout } from './appearance'
 import { modelSettingsSchema, providerSchema, sessionThinkingLevelSchema, vertexConnectionSchema, type ModelSettings, type ProviderSettings, type SessionThinkingLevel } from './model'
 
 import { characterProfileSchema, type CharacterProfile } from './character'
@@ -118,6 +118,7 @@ export interface SessionSettings {
   workspaceDirectory: string | null
   thinkingLevels?: Record<string, SessionThinkingLevel>
   replyDisplayMode?: ReplyDisplayMode
+  readingLayout?: ReadingLayout
   toolHistoryMode?: z.infer<typeof toolHistoryModeSchema>
   speech?: SpeechMode
   speechDirectionModelProfileId?: string
@@ -131,6 +132,7 @@ export function normalizeSessionSettings(raw: SessionSettings): SessionSettings 
     userPersonaId: raw.userPersonaId,
     workspaceDirectory: raw.workspaceDirectory,
     ...(raw.replyDisplayMode === undefined ? {} : { replyDisplayMode: raw.replyDisplayMode }),
+    ...(raw.readingLayout === undefined ? {} : { readingLayout: raw.readingLayout }),
     ...(raw.toolHistoryMode === 'none' ? { toolHistoryMode: raw.toolHistoryMode } : {}),
     ...(raw.speech === undefined ? {} : { speech: raw.speech }),
     ...(raw.speechDirectionModelProfileId === undefined ? {} : { speechDirectionModelProfileId: raw.speechDirectionModelProfileId }),
@@ -159,6 +161,7 @@ export const sessionSettingsSchema = z.object({
   modelProfileId: id, userPersonaId: id.nullable(),
   workspaceDirectory: z.string().trim().max(4096).nullable().transform((value) => value || null),
   replyDisplayMode: replyDisplayModeSchema.optional(),
+  readingLayout: readingLayoutSchema.optional(),
   toolHistoryMode: toolHistoryModeSchema.optional(),
   speech: speechModeSchema.optional(),
   speechDirectionModelProfileId: id.optional(),

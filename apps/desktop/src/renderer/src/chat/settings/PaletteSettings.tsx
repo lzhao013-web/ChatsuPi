@@ -3,6 +3,7 @@ import type { CSSProperties } from 'react'
 import { Check, Moon, Pipette, RotateCcw, Sun } from 'lucide-react'
 import type { AppearancePalette, ThemeMode } from '@chatsupi/core/appearance'
 import { defaultPaletteSeeds, isSamePalette, palettePresets, paletteVariables, type PaletteMode } from '../../../../shared/appearance-palette'
+import { resolveEntityPalette } from '../appearance-styles'
 import { MarkdownContent } from '../MarkdownContent'
 import './palette-settings.css'
 
@@ -33,35 +34,38 @@ function PaletteColor({ name, description, color, change }: {
   </label>
 }
 
-export function PaletteSettings({ palette, theme, setPalette, setTheme }: {
-  palette?: AppearancePalette; theme?: ThemeMode
-  setPalette: (palette: AppearancePalette | undefined) => void; setTheme: (mode: ThemeMode) => void
-}) {
+type PaletteProps = { palette?: AppearancePalette; setPalette: (palette: AppearancePalette | undefined) => void } & (
+  | { inherited?: never; theme?: ThemeMode; setTheme: (mode: ThemeMode) => void }
+  | { inherited?: AppearancePalette; theme?: never; setTheme?: never }
+)
+
+export function PaletteSettings({ palette: value, inherited, theme, setPalette, setTheme }: PaletteProps) {
+  const palette = setTheme ? value : resolveEntityPalette(inherited, value)
   const selected = palettePresets.find(({ palette: preset }) => isSamePalette(palette, preset))
-  const setColor = (key: keyof AppearancePalette, value: string | undefined) => {
-    const next = { ...palette }
-    if (value === undefined || value === defaultPaletteSeeds[key]) delete next[key]
-    else next[key] = value
+  const setColor = (key: keyof AppearancePalette, color: string | undefined) => {
+    const next = { ...value }
+    if (color === undefined || (setTheme && color === defaultPaletteSeeds[key])) delete next[key]
+    else next[key] = color
     setPalette(next.accent || next.base ? next : undefined)
   }
 
   return <SettingsSection className="palette-settings" aria-label="界面配色">
     <div className="palette-settings-heading">
-      <div><h4>界面配色</h4><p className="settings-description">从一套配色开始，按喜好微调。浅色和深色共用你的选色。</p></div>
-      <label className="palette-mode-label">界面主题
+      <div><h4>界面配色</h4><p className="settings-description">{setTheme ? '从一套配色开始，按喜好微调。浅色和深色共用你的选色。' : '未单独设置的颜色跟随全局。明暗仍由全局主题和背景决定。'}</p></div>
+      {setTheme && <label className="palette-mode-label">界面主题
         <select className="settings-choice" value={theme ?? 'light'} onChange={(event) => setTheme(event.currentTarget.value as ThemeMode)}>
           <option value="light">浅色（默认）</option>
           <option value="dark">深色</option>
           <option value="system">跟随系统</option>
         </select>
-      </label>
+      </label>}
     </div>
     <div className="palette-workbench">
       <div className="palette-controls">
         <div className="palette-group-title"><h5>配色预设</h5>{!selected && <span>自定义</span>}</div>
         <div className="palette-presets" role="group" aria-label="配色预设">
           {palettePresets.map((preset) => <button type="button" key={preset.id} aria-pressed={preset === selected} className="palette-preset"
-            onClick={() => setPalette(preset.palette)}>
+            onClick={() => setPalette(setTheme ? preset.palette : preset.palette ?? defaultPaletteSeeds)}>
             <span className="palette-preview palette-preset-swatches" data-theme="light" aria-hidden="true"
               style={paletteVariables(preset.palette, 'light') as CSSProperties}><i /><i /><i /></span>
             <span className="palette-preset-caption">{preset.name}{preset === selected && <Check size={12} aria-hidden="true" />}</span>
@@ -71,7 +75,11 @@ export function PaletteSettings({ palette, theme, setPalette, setTheme }: {
           <PaletteColor name="强调色" description="按钮、选中、焦点、对白" color={palette?.accent ?? defaultPaletteSeeds.accent} change={(value) => setColor('accent', value)} />
           <PaletteColor name="底色基调" description="画布和面板的色调，可选" color={palette?.base ?? defaultPaletteSeeds.base} change={(value) => setColor('base', value)} />
         </div>
-        {palette?.base && <button type="button" className="text-button palette-base-reset" onClick={() => setColor('base', undefined)}><RotateCcw size={12} aria-hidden="true" />恢复暖色底色</button>}
+        {!setTheme && <div className="flex flex-wrap gap-3">
+          {value?.accent && <button type="button" className="text-button" onClick={() => setColor('accent', undefined)}>强调色跟随全局</button>}
+          {value?.base && <button type="button" className="text-button" onClick={() => setColor('base', undefined)}>底色跟随全局</button>}
+        </div>}
+        {setTheme && palette?.base && <button type="button" className="text-button palette-base-reset" onClick={() => setColor('base', undefined)}><RotateCcw size={12} aria-hidden="true" />恢复暖色底色</button>}
       </div>
       <figure className="palette-proof">
         <figcaption className="palette-group-title"><strong>实时预览</strong><span>保存后应用</span></figcaption>

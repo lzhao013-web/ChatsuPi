@@ -7,7 +7,7 @@ import { imageLibrarySchema, type ImageLibrary } from './illustration'
 import { memoryEntrySchema, memoryKey, type MemoryBookView } from './memory'
 import { statusActionIdSchema, statusChangesSchema, type StatusDesignRequest, type StatusDesignCharacter, type StatusPanel, type StatusPanelView } from './status-panel'
 import type { RegexRequest, RegexResult, RuntimeRegexRule } from './regex'
-import { entityAppearanceSchema, type EntityAppearance } from './appearance'
+import { entityAppearanceSchema, readingLayoutSchema, type EntityAppearance } from './appearance'
 import { presetContentSchema, presetIdSchema, type GlobalPreset, type ModuleDescriptor, type PresetImportPreview, type PresetImportOptions } from './presets'
 import { sessionThinkingLevelSchema } from './model'
 import type { AutomaticModelCapabilities, AvailableModel, ContextWindowInfo, ModelOutputLimits, ModelSettings, ProviderSettings, SessionThinkingState, ThinkingCapabilityInfo } from './model'
@@ -174,7 +174,7 @@ export const chatCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('connection.chatgpt'), connectionId: id, action: z.enum(['login', 'cancel', 'disconnect']) }).strict(),
   z.strictObject({ type: z.literal('session.model'), ...sessionTarget, modelProfileId: id }),
   z.strictObject({ type: z.literal('session.thinking'), ...sessionTarget, modelProfileId: id, level: sessionThinkingLevelSchema.nullable() }),
-  z.strictObject({ type: z.literal('session.display'), ...sessionTarget, mode: replyDisplayModeSchema.nullable() }),
+  z.strictObject({ type: z.literal('session.display'), ...sessionTarget, mode: replyDisplayModeSchema.nullable(), readingLayout: readingLayoutSchema.nullable().optional() }),
   z.object({ type: z.literal('session.settings'), ...sessionTarget, settings: sessionSettingsSchema, scene: z.strictObject({ memberIds, situation: text }).optional() }).strict(),
   z.object({ type: z.literal('module.include'), ...memberTarget, instanceId: id, mode: moduleModeSchema.optional() }).strict(),
   z.object({ type: z.literal('module.state'), ...memberTarget, instanceId: id, state: z.enum(['default', 'enabled', 'disabled']) }).strict(),

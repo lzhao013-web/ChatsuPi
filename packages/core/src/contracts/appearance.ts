@@ -44,10 +44,27 @@ export const backgroundWashSchema = z.number().min(0).max(1)
 export const maxBackgroundBlur = 20
 const backgroundBlurSchema = z.number().min(0).max(maxBackgroundBlur)
 
+export const readingLayoutSchema = z.enum(['chat', 'continuous'])
+export type ReadingLayout = z.infer<typeof readingLayoutSchema>
+
+export const portraitWidthLimits = { min: 18, max: 40 }
+const portraitLayoutSchema = z.strictObject({
+  mode: z.enum(['sidecard', 'pinned', 'blend']),
+  side: z.enum(['left', 'right']),
+  width: z.number().int().min(portraitWidthLimits.min).max(portraitWidthLimits.max),
+  opacity: z.number().int().min(10).max(100),
+})
+export type PortraitLayout = z.infer<typeof portraitLayoutSchema>
+export const defaultPortraitLayout: PortraitLayout = { mode: 'sidecard', side: 'right', width: 28, opacity: 90 }
+
 export const entityAppearanceSchema = z.object({
   avatar: imageAssetIdSchema.nullable(),
   cover: imageAssetIdSchema.nullable(),
   portrait: imageAssetIdSchema.nullable().optional(),
+  portraitLayout: portraitLayoutSchema.optional(),
+  palette: appearancePaletteSchema.optional(),
+  typography: readingTypographySchema.optional(),
+  readingLayout: readingLayoutSchema.optional(),
   background: imageAssetIdSchema.nullable().optional(),
   backgroundWash: backgroundWashSchema.nullable().optional(),
   backgroundBlur: backgroundBlurSchema.optional(),

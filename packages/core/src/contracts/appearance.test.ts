@@ -72,14 +72,39 @@ it('背景遮罩浓度支持 0% 和 100%，拒绝超出范围的值', () => {
   expect(backgroundWashSchema.safeParse(1.01).success).toBe(false)
 })
 
-it('全局调色只保存合法的两个颜色，实体不接受独立调色盘', () => {
+it('全局和实体配色都只接受合法的强调色与底色', () => {
   const appearance = { background: null, theme: 'system', palette: { accent: '#3E826A', base: '#82998a' } }
   expect(globalAppearanceSchema.parse(appearance)).toEqual({ ...appearance, palette: { accent: '#3e826a', base: '#82998a' } })
   expect(globalAppearanceSchema.parse({ background: null, palette: { accent: '#ffffff' } }).palette).toEqual({ accent: '#ffffff' })
   for (const palette of [{ accent: 'red' }, { base: '#aaa' }, { base: '#112233ff' }, { accent: '#ffffff', warning: '#ffffff' }]) {
     expect(globalAppearanceSchema.safeParse({ background: null, palette }).success).toBe(false)
   }
-  expect(entityAppearanceSchema.safeParse({ avatar: null, cover: null, palette: appearance.palette }).success).toBe(false)
+  const entity = { avatar: null, cover: null }
+  expect(entityAppearanceSchema.parse({ ...entity, palette: appearance.palette }).palette).toEqual({ accent: '#3e826a', base: '#82998a' })
+  expect(entityAppearanceSchema.safeParse({ ...entity, palette: { accent: 'red' } }).success).toBe(false)
+})
+
+it('实体外观只保存显式选择，导入时保留排版、立绘布局并让素材和立绘共用新引用', () => {
+  const portrait = randomUUID()
+  const appearance = { avatar: null, cover: null, portrait, typography: { readingWidth: 'compact' }, readingLayout: 'continuous',
+    portraitLayout: { mode: 'pinned', side: 'left', width: 30, opacity: 85 } } as const
+  expect(chatCommandSchema.parse({ ...entitySave, appearance })).toMatchObject({ appearance })
+  expect(entityAppearanceSchema.parse({ avatar: null, cover: null })).toEqual({ avatar: null, cover: null })
+  for (const invalid of [{ width: 120 }, { opacity: -1 }, { side: 'up' }, { mode: 'unknown' }]) {
+    expect(entityAppearanceSchema.safeParse({ ...appearance, portraitLayout: { ...appearance.portraitLayout, ...invalid } }).success).toBe(false)
+  }
+  const imported = unpackEntityImages({ name: '旅人', modules: [], appearance, imageLibrary: [{ id: portrait, name: '冬装' }], images: { [portrait]: 'png' } })
+  const id = imported.settings.imageLibrary![0].id
+  expect(id).not.toBe(portrait)
+  expect(imported.settings.appearance).toEqual({ ...appearance, portrait: id })
+})
+
+it('会话阅读布局可以单独覆盖或清空，不替换回复展示', () => {
+  const target = { sessionId: randomUUID(), version: 1 }
+  const settings = { modelProfileId: randomUUID(), userPersonaId: null, workspaceDirectory: null, replyDisplayMode: 'compact', readingLayout: 'chat' }
+  expect(chatCommandSchema.parse({ type: 'session.settings', ...target, settings })).toMatchObject({ settings })
+  expect(chatCommandSchema.safeParse({ type: 'session.settings', ...target, settings: { ...settings, readingLayout: 'compact' } }).success).toBe(false)
+  expect(chatCommandSchema.safeParse({ type: 'session.display', ...target, mode: 'compact', readingLayout: null }).success).toBe(true)
 })
 
 it('全局和实体可省略背景模糊设置，或保存 0 到 20 像素之间的数值', () => {
