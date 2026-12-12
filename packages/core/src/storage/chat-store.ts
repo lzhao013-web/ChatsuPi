@@ -186,6 +186,13 @@ export class ChatStore {
     const result = this.db.prepare("UPDATE chat_runs SET status = ?, text = ?, error = ?, output_message_id = ? WHERE id = ? AND status = 'running'").run(status, text, error, outputMessageId, id)
     if (result.changes !== 1) throw new Error('运行终态重复提交或运行不存在')
   }
+  /** 采用保留的应答不是重新完成一次活动运行。仅允许恢复尚未发布正文的终态。 */
+  adoptProcessedReply(sessionId: string, runId: string, text: string, messageId: string): void {
+    const result = this.db.prepare(`UPDATE chat_runs SET status='succeeded', text=?, error=NULL, output_message_id=?
+      WHERE session_id=? AND id=? AND status IN ('failed','cancelled','interrupted') AND output_message_id IS NULL`)
+      .run(text, messageId, sessionId, runId)
+    if (result.changes !== 1) throw new Error('运行状态已变化，不能采用保留的应答')
+  }
   executions(sessionId: string): RunSummary[] {
     const rows = this.db.prepare(`${runSummaries} ORDER BY rowid`)
       .all(sessionId) as SummaryRow[]

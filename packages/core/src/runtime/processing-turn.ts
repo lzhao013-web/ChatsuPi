@@ -1,18 +1,13 @@
 import type { CompiledContext, Entity, Session } from '../contracts/chat'
-import type { GlobalConnection, RunBudget } from '../contracts/configuration'
-import type { ModelSettings } from '../contracts/model'
+import type { RunBudget } from '../contracts/configuration'
+import type { FrozenStep, ProcessingResume } from '../contracts/processing-resume'
 import type { FieldValue, ProcessingDetail, ProcessingSummary } from '../contracts/processing'
 import type { ChatStore } from '../storage/chat-store'
 import { ProcessingStore } from '../storage/processing-store'
 import { requestFields } from '../pi/messages'
-import { adoptedSteps, draftText, fieldId, hasDraft, projectFields, runStep, selectMaterial, summarize, usedBudget, type FrozenStep, type ProcessingIO, type StepMaterial, type Work } from './processing'
-import type { StatusFrame } from './status-panel'
-import type { PrepareModel } from './runs'
+import { adoptedSteps, draftText, fieldId, hasDraft, projectFields, runStep, selectMaterial, summarize, usedBudget, type ProcessingIO, type Work } from './processing'
+import type { PrepareModel } from './chat-dependencies'
 
-export interface ProcessingResume {
-  steps: { p: FrozenStep; material: StepMaterial }[]; previous: Record<string, FieldValue>; trigger: Work['trigger']; version: number;
-  panel?: Omit<StatusFrame, 'scope'>; statusUser: string | null; allowTools: boolean; mainModel: ModelSettings; mainConnection: GlobalConnection
-}
 export function previousFields(store: ProcessingStore, plan: FrozenStep[], compiled: CompiledContext, session: Session, entity: Entity) {
   const previous: Record<string, FieldValue> = {}
   const requested = plan.flatMap(p => [...p.step.fields, ...(p.step.condition ? [p.step.condition] : [])]).filter(f => f.previous && entity.instances.some(i => i.instanceId === f.source.$instance))

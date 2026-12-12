@@ -150,7 +150,7 @@ export class ModuleRegistry {
   }
 
   forGlobal(global: GlobalConfiguration): ModuleRegistry {
-    return this.forSession({ ...emptyModuleScope, characterProfiles: global.characterProfiles, statusPanels: global.statusPanels ?? [] })
+    return this.forSession({ ...emptyModuleScope, characterProfiles: global.characterProfiles, statusPanels: global.statusPanels ?? [], worldBooks: global.worldBooks ?? [] })
   }
 
   register<T extends Record<string, unknown>>(definition: ModuleDefinition<T>): void {
@@ -163,6 +163,7 @@ export class ModuleRegistry {
       ...(definition.experimental ? { experimental: true } : {}),
       hasContextEntries: !!definition.contributeContext && !definition.resourceBinding,
       hasTools: !!definition.contributeTools || !!definition.memoryBook,
+      ...(definition.memoryBook ? { memoryBook: true as const } : {}),
       ...(definition.resourceBinding ? { resourceBinding: structuredClone(definition.resourceBinding) } : {}),
       ...(definition.usesWorkspaceDirectory ? { usesWorkspaceDirectory: true } : {}),
       moduleId: definition.moduleId, name: definition.name, version: definition.version,
@@ -185,9 +186,9 @@ export class ModuleRegistry {
   }
 
   list(): ModuleDescriptor[] {
-    return [...this.definitions.values()].map(({ moduleId, name, version, configVersion, repeatable, hasContextEntries, hasTools, usesWorkspaceDirectory, resourceBinding, defaultConfig, description, category, fields, hints, variables, starts, globalSettings, experimental, configLibrary }) =>
+    return [...this.definitions.values()].map(({ moduleId, name, version, configVersion, repeatable, hasContextEntries, hasTools, memoryBook, usesWorkspaceDirectory, resourceBinding, defaultConfig, description, category, fields, hints, variables, starts, globalSettings, experimental, configLibrary }) =>
       structuredClone({ moduleId, name, version, configVersion, repeatable, hasContextEntries, hasTools, defaultConfig, description, category, fields, hints, variables,
-        ...(configLibrary ? { configLibrary } : {}), ...(starts ? { starts } : {}), ...(usesWorkspaceDirectory ? { usesWorkspaceDirectory } : {}), ...(resourceBinding ? { resourceBinding } : {}),
+        ...(memoryBook ? { memoryBook } : {}), ...(configLibrary ? { configLibrary } : {}), ...(starts ? { starts } : {}), ...(usesWorkspaceDirectory ? { usesWorkspaceDirectory } : {}), ...(resourceBinding ? { resourceBinding } : {}),
         ...(globalSettings ? { globalSettings } : {}), ...(experimental ? { experimental } : {}) }))
   }
 
@@ -319,12 +320,26 @@ export class ModuleRegistry {
     }
   }
 
+  validateBookBindings(items: readonly ConfigSource[], books: readonly { id: string }[]): void {
+    const known = new Set(books.map(book => book.id))
+    for (const item of items) {
+      const field = this.resourceField(item)
+      if (field && Array.isArray(item.config[field]) && item.config[field].some(id => !known.has(id))) {
+        throw new ToolError('不能绑定或删除正在引用的世界书，请先调整实体、会话或预设的选书')
+      }
+    }
+  }
+
   validate(instances: ModuleInstance[]): void {
+    if (this.scope.worldBooks) this.validateBookBindings(instances, this.scope.worldBooks)
+    const registry = this.forInstances(instances)
     const ids = new Set<string>()
     for (const instance of instances) {
       if (ids.has(instance.instanceId)) throw new ToolError(`模块「${instance.name}」的实例 ID 重复。新增实例时请使用新 ID。`)
       ids.add(instance.instanceId)
-      this.resolve(instance)
+      const issue = registry.configurationIssue(instance)
+      if (issue) throw new ToolError(`${instance.name}：${issue}`)
+      registry.resolve(instance)
     }
     this.validateModuleAssembly(instances.map(i => i.moduleId))
   }

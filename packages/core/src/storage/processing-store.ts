@@ -1,6 +1,6 @@
 import type Database from 'better-sqlite3'
 import type { FieldValue, ProcessingDetail, ProcessingSummary } from '../contracts/processing'
-import type { ProcessingResume } from '../runtime/processing-turn'
+import type { ProcessingResume } from '../contracts/processing-resume'
 
 export const processingTables = `CREATE TABLE processing_runs (run_id TEXT PRIMARY KEY REFERENCES chat_runs(id) ON DELETE CASCADE, summary_json TEXT NOT NULL, detail_json TEXT NOT NULL, retained_json TEXT NOT NULL, resume_json TEXT);`
 

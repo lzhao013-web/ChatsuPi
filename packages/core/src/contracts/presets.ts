@@ -59,7 +59,7 @@ export interface ModuleGlobalSettings {
 export interface WorldBookBinding { kind: 'world-books'; field: string }
 export interface ModuleDescriptor extends ModuleEditor {
   moduleId: string; name: string; version: string; configVersion: number; repeatable: boolean
-  hasContextEntries: boolean; hasTools: boolean; usesWorkspaceDirectory?: true; resourceBinding?: WorldBookBinding
+  hasContextEntries: boolean; hasTools: boolean; memoryBook?: true; usesWorkspaceDirectory?: true; resourceBinding?: WorldBookBinding
   defaultConfig: Record<string, unknown>
   globalSettings?: ModuleGlobalSettings
   experimental?: true

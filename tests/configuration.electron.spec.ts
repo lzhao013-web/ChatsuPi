@@ -236,7 +236,9 @@ test('删除被使用的模型需要确认替代配置，批量切换且保留�
   const current = (await load()).global
   const removal = { ...current, models: current.models.filter((model) => model.id !== original.id) }
   await expect(command({ type: 'global.save', config: removal })).rejects.toThrow('请选择替代模型')
-  await expect(command({ type: 'global.save', config: removal, modelReassignment: { modelProfileId: replacement.id, sessionIds: [id] } })).rejects.toThrow('重新确认删除')
+  for (const sessionIds of [[id], [id, id]]) {
+    await expect(command({ type: 'global.save', config: removal, modelReassignment: { modelProfileId: replacement.id, sessionIds } })).rejects.toThrow('重新确认删除')
+  }
   expect((await load()).global).toEqual(current)
 
   await page.reload(); await openSession(page, '分层会话')

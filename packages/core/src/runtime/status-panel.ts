@@ -3,12 +3,13 @@ import { z } from 'zod'
 import type { Entity, ResultTarget, Session } from '../contracts/chat'
 import type { ModuleSessionScope, RunBudget } from '../contracts/configuration'
 import { statusResourcePresentation, resolvePanelContent, applyStatusChanges, statusProposalSchema, statusValidationMessage, statusContextText, statusNumberMax, statusValues, statusStateKey, availableReplyActions, evaluateStatusAction, replyActionDeclarationSchema, statusFieldAllowsModelAction,
-  matchesStatus, parseStatusTemplate, type DeclaredPanelAction, type ReplyActionKind, type StatusActionRecord, type StatusPanelView, type StatusTemplateNode, type StatusTurnView, type StatusValues } from '../contracts/status-panel'
+  matchesStatus, parseStatusTemplate, type DeclaredPanelAction, type StatusActionRecord, type StatusPanelView, type StatusTemplateNode, type StatusTurnView, type StatusValues } from '../contracts/status-panel'
 import type { ModuleRegistry } from '../modules/registry'
 import { toolPreferenceKey } from '../contracts/tools'
 import { executeOnce, formatRunLimit, type ExecuteInput } from '../pi/execute'
 import type { StatusStore, StatusTurn } from '../storage/status-store'
 
+import type { SettlementInput } from '../contracts/processing-resume'
 import type { ResourceReceiver } from './resource-presentation'
 
 function showsResourceSlot(nodes: StatusTemplateNode[], slot: string, values: StatusValues): boolean {
@@ -32,17 +33,17 @@ export function panelResourceReceiver(panel: StatusPanelView): ResourceReceiver 
   }
 }
 
-export interface StatusFrame {
+export interface StatusFrame extends SettlementInput {
   view: StatusPanelView
   scope: Pick<ModuleSessionScope, 'statusText' | 'statusCurrent'>
-  origin: StatusValues
-  base: StatusValues
-  protectedFields: string[]
-  inputActions: StatusActionRecord[]
-  originActions: StatusActionRecord[]
-  actionCursor: number
   editAnchor: string
-  optionKinds: ReplyActionKind[]
+}
+
+export function settlementInput(frame: StatusFrame): SettlementInput {
+  const { view, origin, base, protectedFields, inputActions, originActions, actionCursor, optionKinds } = frame
+  const { instanceId, groupId, resources, content, design: { fields, actions } } = view
+  return { view: { instanceId, groupId, resources, content, design: { fields, actions } },
+    origin, base, protectedFields, inputActions, originActions, actionCursor, optionKinds }
 }
 
 function actionValues(base: StatusValues, actions: StatusActionRecord[]): StatusValues {
@@ -158,7 +159,7 @@ export function statusFinishIssue(turn: StatusTurn, issue: string): StatusTurn {
   return { ...turn, state: 'applied', material: null, optionsIssue: issue }
 }
 
-export function statusTurn(frame: Omit<StatusFrame, 'scope'>, user: string | null, reply: string, allowTools: boolean, finalReply = reply): StatusTurn {
+export function statusTurn(frame: SettlementInput, user: string | null, reply: string, allowTools: boolean, finalReply = reply): StatusTurn {
   const { view, origin, base, protectedFields, originActions, inputActions, actionCursor, optionKinds } = frame
   const fields = view.design.fields
   const turn: StatusTurn = { resources: view.resources, content: view.content, instanceId: view.instanceId, groupId: view.groupId, origin, base, values: base, protectedFields, fields, state: 'applied', material: null,

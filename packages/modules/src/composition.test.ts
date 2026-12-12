@@ -4,6 +4,9 @@ import { ModuleRegistry } from '@chatsupi/core/modules'
 import { compileContext, entriesFor } from '@chatsupi/core/context'
 import type { Entity, ModuleEntry, ModuleInstance, Session } from '@chatsupi/core/chat-contracts'
 import { contextText, migrateContextText } from './index'
+import { statusPanel } from './status-panel'
+import { statusPanelAuthoringExample } from '@chatsupi/core/status-panel'
+import { emptyModuleScope } from '@chatsupi/core/configuration'
 
 function setup() {
   const registry = new ModuleRegistry(); registry.register(contextText)
@@ -16,6 +19,20 @@ function setup() {
 }
 
 describe('真实内置模块组合', () => {
+  it('装配校验和会话编译都拒绝越界的面板初始值', async () => {
+    const { registry, entity, session } = setup()
+    registry.register(statusPanel)
+    const styleId = randomUUID(), { fields, html } = statusPanelAuthoringExample
+    const scoped = registry.forSession({ ...emptyModuleScope, statusPanels: [{ id: randomUUID(), fields, styles: [{ id: styleId, name: '项目', html }] }] })
+    const item = { instanceId: randomUUID(), moduleId: statusPanel.moduleId, name: '面板', enabled: true,
+      configVersion: statusPanel.configVersion, config: { styleId, initialValues: { progress: 101 } } }
+    entity.instances.push(item)
+    session.context.includedInstances.push(item.instanceId)
+    await expect(compileContext(entity, session, scoped)).rejects.toThrow('初始值不符合字段定义')
+    expect(() => scoped.validate(entity.instances)).toThrow('初始值不符合字段定义')
+    item.config.initialValues.progress = 100
+    expect(() => scoped.validate(entity.instances)).not.toThrow()
+  })
   it('一份指令与两份同类资料分别进入系统区和对话区', async () => {
     const { compile } = setup(); const result = await compile()
     expect(result.messages.map((message) => message.role)).toEqual(['system', 'user', 'user'])

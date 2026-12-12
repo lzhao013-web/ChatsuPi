@@ -5,7 +5,8 @@ import { executeOnce, formatRunLimit } from '../pi/execute'
 import { requestFields } from '../pi/messages'
 import { transformContextReplies } from '../regex/execute'
 import type { ChatStore } from '../storage/chat-store'
-import type { PrepareModel, RunService, SpeakerSelection } from './runs'
+import type { PrepareModel } from './chat-dependencies'
+import type { RunService, SpeakerSelection } from './runs'
 import type { Scenes } from './scenes'
 
 type NewTurn = Extract<RunIntent, { type: 'send' | 'generate' }>

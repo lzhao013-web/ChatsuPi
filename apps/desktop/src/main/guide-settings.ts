@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { zhCN } from 'zod/locales'
-import { chatCommandSchema, type ChatCommand, type ChatState, type Session } from '@chatsupi/core/chat-contracts'
+import { modelRemovalImpact, moduleRemovalImpact } from '@chatsupi/core/configuration-impact'
+import { chatCommandSchema, type ChatCommand, type Session } from '@chatsupi/core/chat-contracts'
 import { globalConfigurationSchema, sessionSettingsSchema } from '@chatsupi/core/configuration'
 import { presetContentSchema } from '@chatsupi/core/preset-contracts'
 import type { ChatStore } from '@chatsupi/core/chat-store'
@@ -25,7 +26,14 @@ function checked<T extends ChatCommand['type']>(input: { type: T } & Record<stri
 }
 const schemaOf = (s: z.ZodType) => z.toJSONSchema(s, { io: 'input', unrepresentable: 'any' })
 
-export function guideSettings(store: ChatStore, registry: ModuleRegistry, session: (id: string, memberId?: string) => Session, load: (id: string, memberId?: string) => Promise<ChatState>, save: (c: ChatCommand) => Promise<unknown> | unknown): SettingsAccess {
+const memberPaths = ['context', 'tools', 'toolGroups'] as const
+type MemberPath = typeof memberPaths[number]
+const isMemberPath = (path: string): path is MemberPath => memberPaths.some(field => field === path)
+
+export function guideSettings(store: ChatStore, registry: ModuleRegistry,
+  session: (id: string, memberId?: string) => Session,
+  readMemberSettings: (session: Session, field: MemberPath) => unknown,
+  save: (c: ChatCommand) => Promise<unknown> | unknown): SettingsAccess {
   const sceneNames = () => new Map(store.scenes.groups().map(s => [s.id, s.name || s.memberIds.map(id => store.configs.readEntity(id).name).join('、')]))
   function sessionCatalogue() {
     const scenes = sceneNames()
@@ -49,7 +57,6 @@ export function guideSettings(store: ChatStore, registry: ModuleRegistry, sessio
   function prepared(command: ChatCommand, text: string, guard?: () => void) {
     return { text, apply: async () => { guard?.(); await save(command) } }
   }
-  const memberPaths = ['context', 'tools', 'toolGroups']
   function memberTarget(s: Session, memberScoped: boolean, memberId?: string): string | undefined {
     if (memberId !== undefined && (!memberScoped || !s.scene)) throw new ToolError('这项查询或操作不接受 memberId。单聊和整场设置请省略此字段。')
     if (!memberScoped || !s.scene) return undefined
@@ -63,7 +70,7 @@ export function guideSettings(store: ChatStore, registry: ModuleRegistry, sessio
   }
   return {
     readMember({ scope, mode, target, path: [first], memberId }) {
-      const memberScoped = scope === 'session' && mode !== 'schema' && memberPaths.includes(first)
+      const memberScoped = scope === 'session' && mode !== 'schema' && isMemberPath(first)
       if (memberScoped) {
         const member = memberTarget(session(target!), true, memberId)
         return member ? store.entity(member).name : undefined
@@ -95,14 +102,12 @@ export function guideSettings(store: ChatStore, registry: ModuleRegistry, sessio
         if (!Object.hasOwn(shapes[scope], first)) throw new ToolError(`${scopeNames[scope]}设置没有名为「${first}」的可编辑顶层字段。${fieldLookupHint(first, Object.keys(shapes[scope]))}`)
         if (rest.length) throw new ToolError(`schema 只接受顶层字段。请用 path: ${JSON.stringify([first])} 查看「${first}」及其子字段的结构。`)
         return schemaOf(scope === 'global' && first === 'statusPanels' ? statusPanelLibraryAuthoringSchema : shapes[scope][first])
-      } else if (scope === 'session' && (first === 'roster' || memberPaths.includes(first))) {
-        const view = await load(target!, memberId), s = view.session
-        if (!s) throw new ToolError('会话不可用。')
-        if (memberPaths.includes(first)) memberTarget(s, true, memberId)
-        root = fieldAt(first === 'tools' ? view.tools.map(({ key, name, enabled, instanceId }) => ({ id: key, key, name, enabled, instanceId }))
-          : first === 'toolGroups' ? view.toolGroups.map(({ id, enabled, beforeMessageId }) => ({ id, enabled, beforeMessageId }))
-          : first === 'roster' ? { entityId: s.entityId, memberIds: s.scene?.memberIds ?? [s.entityId], members: (s.scene?.memberIds ?? [s.entityId]).map(id => ({ id, name: store.entity(id).name })), nextSpeakerId: s.scene?.nextSpeakerId, situation: s.scene?.situation }
-          : { entries: s.context.entries, includedInstances: s.context.includedInstances, instanceStates: s.context.instanceStates, readOnlyMemory: s.context.readOnlyMemory, customMacros: s.context.customMacros, variableOverrides: s.context.variableOverrides, resourceSelections: s.context.resourceSelections }, rest)
+      } else if (scope === 'session' && (first === 'roster' || isMemberPath(first))) {
+        const s = actionSession(target!, first !== 'roster', memberId)
+        const memberIds = s.scene?.memberIds ?? [s.entityId]
+        root = fieldAt(first === 'roster'
+          ? { entityId: s.entityId, memberIds, members: memberIds.map(id => ({ id, name: store.entity(id).name })), nextSpeakerId: s.scene?.nextSpeakerId, situation: s.scene?.situation }
+          : readMemberSettings(s, first), rest)
       } else {
         if (first && !Object.hasOwn(shapes[scope], first)) throw new ToolError(`${scopeNames[scope]}设置没有名为「${first}」的可读顶层字段。${fieldLookupHint(first, Object.keys(shapes[scope]))}`)
         root = fieldAt(snapshot(scope, target ?? '').fields, path)
@@ -138,7 +143,7 @@ export function guideSettings(store: ChatStore, registry: ModuleRegistry, sessio
         const existing = new Set(previous.connections.map(c => c.id))
         const generated = new Set(ids.values())
         if (c.config.connections.some(c => !existing.has(c.id) && !generated.has(c.id))) throw new ToolError('新连接必须用 $new:别名 生成新 ID，不能接管既有凭据。')
-        const remaining = new Set(c.config.models.map(m => m.id)), affected = store.sessions().filter(s => !remaining.has(s.modelProfileId))
+        const { remaining, affected } = modelRemovalImpact(c.config.models, store.sessions())
         if (affected.length) {
           replacementModelId = replacementModelId && (ids.get(replacementModelId) ?? replacementModelId)
           if (!replacementModelId || !remaining.has(replacementModelId)) throw new ToolError('有会话正在使用待删除的模型，请指定有效的替代模型配置。')
@@ -158,9 +163,10 @@ export function guideSettings(store: ChatStore, registry: ModuleRegistry, sessio
           })
         }
         const c = checked({ type: 'entity.save', id: target, revision: version, ...entity, confirmedRemovedIds: [], confirmedSessionIds: [] })
-        const removed = store.entity(target).instances.filter(i => !c.instances.some(n => n.instanceId === i.instanceId))
+        const { removed, affected } = moduleRemovalImpact(store.entity(target), c.instances, store.sessions())
         if (removed.length) {
-          const affected = store.sessions().filter(s => s.contextOwnerIds.includes(target)); c.confirmedRemovedIds = removed.map(i => i.instanceId); c.confirmedSessionIds = affected.map(s => s.id)
+          c.confirmedRemovedIds = removed.map(i => i.instanceId)
+          c.confirmedSessionIds = affected.map(s => s.id)
           lines.push(`移除模块「${removed.map(i => i.name).join('、')}」会清理关联覆盖、授权及该实例的动态记忆。受影响会话：${affected.map(s => `${s.title}（${s.id}）`).join('、') || '无'}。`)
         }
         if (changed.has('instances')) lines.push('修改实体的默认装配与配置，不授予任何工具执行权限。')

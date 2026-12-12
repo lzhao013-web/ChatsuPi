@@ -53,6 +53,8 @@
 
 这种分层让全局复用和局部调整并存，也让界面能够说明修改影响哪些后续运行。运行使用冻结版本，历史消息与快照不会被配置更新反向改写。
 
+[配置向导](../apps/desktop/src/main/guide-settings.ts)按指定成员和字段查询会话设置。读取成员名单不需要编译聊天上下文。读取工具列表时，[`SessionQuery`](../packages/core/src/runtime/session-query.ts) 与聊天界面共用有效工具的解析规则。移除模块或模型时，界面、向导和核心共用[影响范围计算](../packages/core/src/contracts/configuration-impact.ts)。提交时核心按最新会话目录复核，范围变化后需要重新确认。
+
 完整归属和存储边界见 [配置与存储分层](configuration-design.md)。
 
 ## 3. 实体功能模块化：组合能力，而不是切换产品模式

@@ -4,7 +4,7 @@ import type { ModelSettings } from '../contracts/model'
 import { executeOnce, formatRunLimit } from '../pi/execute'
 import { resolveThinkingCapability } from '../pi/models'
 import type { ChatStore } from '../storage/chat-store'
-import type { PrepareModel } from './runs'
+import type { PrepareModel } from './chat-dependencies'
 
 function titleModelSettings(model: ModelSettings): ModelSettings {
   const capability = resolveThinkingCapability(model)

@@ -1,6 +1,7 @@
 import { SettingsSection } from '../components/ui/settings'
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import type { ChatCommand, ChatState, Entity, ModuleInstance } from '@chatsupi/core/chat-contracts'
+import { moduleRemovalImpact } from '@chatsupi/core/configuration-impact'
 import { resolveReplyDisplayMode } from '@chatsupi/core/configuration'
 import type { ModuleStart, ModuleDescriptor } from '@chatsupi/core/preset-contracts'
 import { Button } from '../components/ui/button'
@@ -107,13 +108,12 @@ export function EntityEditor({ entity, state, save, close }: {
       else { focusNameOnOpen.current = true; setView('basic') }
       return
     }
-    const removed = entity.instances.filter((item) => !instances.some((next) => next.instanceId === item.instanceId))
-    const affected = state.sessions.filter((session) => session.contextOwnerIds.includes(entity.id))
+    const { removed, affected } = moduleRemovalImpact(entity, instances, state.sessions)
     if (removed.length && !await ask({
       title: '确认移除模块实例？',
       description: `将移除：${removed.map((item) => item.name).join('、')}。`,
       impact: affected.length ? `将清理该实例在以下 ${affected.length} 个会话中的引用、覆盖与工具授权：` : '此实体当前没有关联会话。',
-      ...(removed.some((item) => state.modules.find((module) => module.moduleId === item.moduleId)?.fields.some((field) => field.kind === 'memory-entries')) ? { warning: '这些记忆本的动态条目（包括跨会话共享条目）将被删除，重新装配不会恢复。' } : {}),
+      ...(removed.some((item) => state.modules.find((module) => module.moduleId === item.moduleId)?.memoryBook) ? { warning: '这些记忆本的动态条目（包括跨会话共享条目）将被删除，重新装配不会恢复。' } : {}),
       impactListLabel: '受影响会话',
       impactItems: affected.map((item) => item.title),
       impactFooter: affected.length ? '会话内的消息、执行记录和历史请求仍保留。' : undefined,

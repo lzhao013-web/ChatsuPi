@@ -9,6 +9,7 @@
     "./channels": "./src/contracts/channels.ts",
     "./model": "./src/contracts/model.ts",
     "./media-models": "./src/contracts/media-models.ts",
+    "./configuration-impact": "./src/contracts/configuration-impact.ts",
     "./configuration": "./src/contracts/configuration.ts",
     "./processing": "./src/contracts/processing.ts",
     "./exchange": "./src/contracts/exchange.ts",

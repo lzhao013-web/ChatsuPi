@@ -28,21 +28,16 @@ export class PresetStore {
   }
   command(command: Extract<ChatCommand, { type: `preset.${string}` }>): string | null {
     const library = this.store.configs.presets()
-    let result: string | null = null
+    let saved: GlobalPreset | null = null
     switch (command.type) {
       case 'preset.save': {
         const old = command.id === null ? null : this.get(command.id, command.revision)
         if (old === null && command.revision !== 0) throw new Error('新预设修订必须为 0')
-        const preset: GlobalPreset = { ...command.content, id: old?.id ?? randomUUID(), revision: (old?.revision ?? 0) + 1 }
-        this.registry.forGlobal(this.store.configs.global()).validate(instantiatePreset(preset))
-        if (old) library.presets = library.presets.map((item) => item.id === old.id ? preset : item)
-        else library.presets.push(preset)
-        result = preset.id
+        saved = { ...command.content, id: old?.id ?? randomUUID(), revision: (old?.revision ?? 0) + 1 }
         break
       }
       case 'preset.copy': {
-        const copy = clonePreset(this.get(command.id, command.revision), command.name)
-        library.presets.push(copy); result = copy.id
+        saved = clonePreset(this.get(command.id, command.revision), command.name)
         break
       }
       case 'preset.delete': {
@@ -53,12 +48,17 @@ export class PresetStore {
       case 'preset.from-entity': {
         const entity = this.store.entity(command.entityId)
         if (entity.revision !== command.entityRevision) throw new Error('实体已更新，请重新加载后另存')
-        const preset: GlobalPreset = { id: randomUUID(), revision: 1, name: command.name, description: command.description, modules: templatesFromInstances(entity.instances) }
-        library.presets.push(preset); result = preset.id
+        saved = { id: randomUUID(), revision: 1, name: command.name, description: command.description, modules: templatesFromInstances(entity.instances) }
         break
       }
     }
+    if (saved) {
+      this.registry.forGlobal(this.store.configs.global()).validate(instantiatePreset(saved))
+      const index = library.presets.findIndex(item => item.id === saved.id)
+      if (index < 0) library.presets.push(saved)
+      else library.presets[index] = saved
+    }
     this.store.transaction(() => this.store.configs.savePresets({ ...library, revision: library.revision + 1 }))
-    return result
+    return saved?.id ?? null
   }
 }

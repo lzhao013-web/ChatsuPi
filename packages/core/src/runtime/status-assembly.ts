@@ -1,0 +1,154 @@
+import { currentResources, contentRefKey, type AutomaticResource, type ContentDraft, type ContentPreview, type ContentRef } from '../contracts/entity-content'
+import { randomUUID } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
+import type { ModuleInstance, Session } from '../contracts/chat'
+import { ToolError, type ModuleRegistry, type PreparedToolChange } from '../modules/registry'
+import type { ModuleTemplate } from '../contracts/presets'
+import { instantiatePreset } from '../modules/presets'
+import type { ChatStore } from '../storage/chat-store'
+import { MemoryStore } from '../storage/memory-store'
+import { sessionModules } from './session-modules'
+import { emptyModuleScope, resolveSessionSettings, type GlobalConfiguration } from '../contracts/configuration'
+import { StatusStore } from '../storage/status-store'
+import { describeStatusAutomaticResources, statusResourcePresentation, resolvePanelContent, preserveStatusActionPermissions, statusPanelConfigVersion, statusStyleEntry, inspectStatusStyle, statusValues, statusPanelBindingSchema, statusPanelLibrarySchema, statusValidationMessage, type StatusAssembly, type StatusAssemblyTarget, type StatusPanel, type StatusPreviewRequest } from '../contracts/status-panel'
+import type { EntityManagement } from './entity-management'
+import type { GlobalSettings } from './global-settings'
+
+export class StatusAssemblyService {
+  private readonly memory: MemoryStore
+  private readonly status: StatusStore
+  constructor(private readonly store: ChatStore, private readonly registry: ModuleRegistry,
+    private readonly settings: GlobalSettings, private readonly entities: EntityManagement,
+    private readonly configurationSession: (id: string, version: number) => Session) {
+    this.memory = new MemoryStore(store.db)
+    this.status = new StatusStore(store.db)
+  }
+
+  private entityContentDefaults(global: GlobalConfiguration, draft: ContentDraft) {
+    return this.registry.forSession({ ...emptyModuleScope, worldBooks: global.worldBooks, statusPanels: global.statusPanels, characterProfiles: global.characterProfiles,
+      userPersona: global.personas.find(p => p.id === global.defaultUserPersonaId) ?? null }).contentFor(draft)
+  }
+  previewEntityContent(draft: ContentDraft, refs: ContentRef[], selections: readonly AutomaticResource[] = []): ContentPreview {
+    const reader = this.entityContentDefaults(this.store.configs.global(), draft)
+    return { items: reader.list(), resources: currentResources(reader, selections), values: Object.fromEntries(refs.map(ref => [contentRefKey(ref), reader.read(ref)])) }
+  }
+  private statusAssemblyTarget(args: StatusAssemblyTarget, moduleId: string) {
+    this.store.configs.flush()
+    const session = args.kind === 'session' ? this.store.session(args.target) : null
+    if (session?.scene) throw new ToolError('请指定实体或单聊。多人会话中的成员面板跟随实体配置。')
+    const global = this.store.configs.global()
+    const entity = this.store.entity(session?.entityId ?? args.target)
+    const prior = entity.instances.find((instance) => instance.moduleId === moduleId)
+    const config = statusPanelBindingSchema.safeParse(prior?.config).data
+    const entry = config?.styleId ? statusStyleEntry(global.statusPanels ?? [], config.styleId) : undefined
+    const design = entry && inspectStatusStyle(entry)
+    const binding = entry && design?.success ? { ...entry, design: design.data } : undefined
+    const issue = prior && prior.configVersion !== statusPanelConfigVersion ? '已有状态面板使用旧版模块配置。请先在实体设置中修复装配。'
+      : prior && !config ? '已有状态面板模块配置无效。请先在实体设置中修复装配。'
+      : config?.styleId && !entry ? '引用的状态面板样式不存在。请先在实体设置中重新选择样式。'
+      : entry && design && !design.success ? `状态面板「${entry.style.name}」无法使用：${statusValidationMessage(design.error)}。请先在状态面板库手动修复。`
+      : undefined
+    return { global, entity, prior, config, binding, issue, session }
+  }
+  statusPreviewDesign(source: StatusPreviewRequest['source'], moduleId: string): StatusPanel {
+    if (source.kind === 'draft') return source.design
+    const { binding, issue } = this.statusAssemblyTarget(source, moduleId)
+    if (issue || !binding) throw new ToolError(issue ?? '目标没有绑定状态面板。可以改为预览草稿。')
+    return binding.design
+  }
+  readStatusAssembly(args: StatusAssemblyTarget, moduleId: string) {
+    const { global, entity, prior, binding, config, issue, session } = this.statusAssemblyTarget(args, moduleId)
+    return { entity: entity.name, entityId: entity.id, ...(session && { sessionId: session.id }), ...(prior && { instanceId: prior.instanceId }), name: binding?.style.name, basedOn: { globalRevision: global.revision, entityRevision: entity.revision },
+      ...(binding && !issue && {
+        htmlPath: ['statusPanels', binding.group.id, 'styles', binding.style.id, 'html'],
+        cssPath: ['statusPanels', binding.group.id, 'styles', binding.style.id, 'css'],
+      }),
+      ...(issue && { issue }), contentSources: this.entityContentDefaults(global, entity).list(), contentBindings: config?.contentBindings,
+      initialValues: config?.initialValues, design: issue ? null : binding?.design ?? null }
+  }
+  prepareStatusAssembly(args: StatusAssembly, module: ModuleTemplate): PreparedToolChange {
+    const { global, entity, prior, config, binding, issue: targetIssue, session } = this.statusAssemblyTarget(args, module.moduleId)
+    if (targetIssue) throw new ToolError(targetIssue)
+    if ((binding && !args.basedOn) || (args.basedOn && (args.basedOn.globalRevision !== global.revision || args.basedOn.entityRevision !== entity.revision))) {
+      throw new ToolError('请先读取目标当前面板，再基于返回的修订号重新提出修改。')
+    }
+    if (session) this.configurationSession(session.id, session.version)
+    const { actions = binding?.group.actions, contextRules = binding?.group.contextRules,
+      replyChoices = binding?.group.replyChoices, modelActions = binding?.group.modelActions, html, css = binding?.style.css } = args.design
+    const fields = binding ? preserveStatusActionPermissions(args.design.fields, binding.group.fields) : args.design.fields
+    const design = { fields, actions, contextRules, replyChoices, modelActions, html, css }
+    const style = { id: binding?.style.id ?? randomUUID(), name: args.name, html, css }
+    const groupId = binding?.group.id ?? randomUUID()
+    const currentLibrary = global.statusPanels ?? []
+    const statusPanels = binding ? currentLibrary.map(group => group.id === groupId ? {
+      ...group, fields, actions, contextRules, replyChoices, modelActions, styles: group.styles.map(item => item.id === style.id ? style : item),
+    } : group) : [...currentLibrary, { id: groupId, fields, actions, contextRules, replyChoices, modelActions, styles: [style] }]
+    const checked = statusPanelLibrarySchema.safeParse(statusPanels)
+    if (!checked.success) throw new ToolError(statusValidationMessage(checked.error))
+    const nextGlobal = { ...global, statusPanels: checked.data, revision: global.revision + 1 }
+    const initialValues = { ...config?.initialValues, ...args.initialValues }
+    const contentBindings = { ...config?.contentBindings, ...args.contentBindings }
+    const instance: ModuleInstance = {
+      ...(prior ?? instantiatePreset({ modules: [module] })[0]), enabled: true,
+      config: { styleId: style.id, ...(Object.keys(contentBindings).length ? { contentBindings } : {}), ...(Object.keys(initialValues).length ? { initialValues } : {}) },
+    }
+    const nextEntity = { ...entity, instances: prior ? entity.instances.map(i => i === prior ? instance : i) : [...entity.instances, instance] }
+    this.settings.validateStatusLibrary(global, nextGlobal, nextEntity)
+    const registry = this.registry.forGlobal(nextGlobal)
+    registry.validate([instance])
+    const siblings = binding ? new Set(binding.group.styles.map(({ id }) => id)) : new Set<string>()
+    const references = (items: Pick<ModuleInstance, 'moduleId' | 'configVersion' | 'config'>[]) => items.some(item => {
+      const id = this.registry.statusStyleId(item)
+      return id ? siblings.has(id) : false
+    })
+    const impact = () => ({
+      entities: this.store.entityCatalog().entities.filter(item => item.id !== entity.id && references(item.instances))
+        .map(({ id, name, revision }) => ({ id, name, revision })),
+      presets: this.store.configs.presets().presets.filter(item => references(item.modules)).map(({ id, name, revision }) => ({ id, name, revision })),
+    })
+    const affected = impact()
+    const added = fields.filter(field => !binding?.group.fields.some(item => item.id === field.id))
+    const resourceScopes = describeStatusAutomaticResources(html)
+    const text = [
+      `实体：${entity.name}${session ? ` · 会话：${session.title}` : '（已有会话的模块参与设置不变）'}`,
+      binding ? '更新已有字段组与当前样式，保留实例、字段 ID、会话值和历史请求。' : '新建状态面板并绑定实体。',
+      ...(added.length ? [`新增字段：${added.map(({ label }) => label).join('、')}`] : []),
+      ...resourceScopes.map(scope => `自动接管 · ${scope}`),
+      ...(!resourceScopes.length && binding && statusResourcePresentation(binding.design.html).automatic.length ? ['不再自动接管资源。'] : []),
+      ...(affected.entities.length ? [`同组实体：${affected.entities.map(({ name }) => name).join('、')}`] : []),
+      ...(affected.presets.length ? [`同组预设：${affected.presets.map(({ name }) => name).join('、')}`] : []),
+      ...(session ? ['同时在指定会话启用模块，不改写其他会话的参与设置。'] : []),
+    ].join('\n')
+    const draftSession = session && { ...session, context: { ...session.context,
+      includedInstances: [...new Set([...session.context.includedInstances, instance.instanceId])],
+      instanceStates: { ...session.context.instanceStates, [instance.instanceId]: true },
+    } }
+    const view = draftSession && sessionModules(this.memory, this.status, this.registry.forSession(resolveSessionSettings(nextGlobal, draftSession.settings).scope), nextEntity, draftSession).panel!.view
+    const values = view ? view.values : statusValues(fields, initialValues)
+    const reader = this.entityContentDefaults(nextGlobal, nextEntity)
+    const content = view ? view.content : resolvePanelContent(html, contentBindings, reader)
+    const resources = view ? view.resources : currentResources(reader, statusResourcePresentation(html).automatic)
+    return {
+      preview: { kind: 'configuration', title: `装配「${style.name}」`, text, statusPanel: { name: style.name, design, values, content, resources } },
+      apply: async (signal) => {
+        signal?.throwIfAborted()
+        this.store.configs.flush()
+        if (this.store.configs.global().revision !== global.revision || this.store.entity(entity.id).revision !== entity.revision) {
+          throw new ToolError('实体或状态面板库已更新，请重新试用并确认。')
+        }
+        if (!isDeepStrictEqual(affected, impact())) throw new ToolError('共享面板的引用已变化，请重新试用并确认。')
+        const current = session && this.configurationSession(session.id, session.version)
+        this.store.transaction(() => {
+          this.store.configs.saveGlobal(nextGlobal)
+          this.store.saveEntity(nextEntity)
+          if (current) {
+            current.context.instanceStates[instance.instanceId] = true
+            if (!current.context.includedInstances.includes(instance.instanceId)) this.entities.includeModule(current, instance, registry)
+            else this.store.saveSession(current)
+          }
+        })
+        return { content: [{ type: 'text', text: `已为「${entity.name}」装配「${style.name}」。` }], details: session ? { sessionId: session.id } : { entityId: entity.id } }
+      },
+    }
+  }
+}

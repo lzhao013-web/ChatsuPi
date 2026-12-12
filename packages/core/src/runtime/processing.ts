@@ -1,13 +1,12 @@
 import { z } from 'zod'
 import type { CompiledContext, ContextItem, Entity, ResultTarget, Session } from '../contracts/chat'
-import { resolveSessionSettings, type GlobalConfiguration, type RunBudget, type GlobalConnection } from '../contracts/configuration'
-import type { ModelSettings } from '../contracts/model'
+import { resolveSessionSettings, type GlobalConfiguration, type RunBudget } from '../contracts/configuration'
+import type { FrozenStep, StepMaterial } from '../contracts/processing-resume'
 import { destinations, type FieldRef, type FieldValue, type Material, type PlannedStep, type ProcessingAttempt, type ProcessingDetail, type ProcessingStep, type ProcessingSummary } from '../contracts/processing'
 import type { ModuleRegistry } from '../modules/registry'
 import { executeOnce, formatRunLimit, type ExecuteInput } from '../pi/execute'
-import type { PrepareModel } from './runs'
+import type { PrepareModel } from './chat-dependencies'
 
-export interface FrozenStep extends PlannedStep { model: ModelSettings; connection: GlobalConnection }
 export type Usage = { requests: number; calls: number; milliseconds: number }
 export interface Work { detail: ProcessingDetail; previous: Record<string, FieldValue>; trigger: ProcessingStep['triggers'][number]; target: ResultTarget['kind'] }
 export interface ProcessingIO {
@@ -15,7 +14,6 @@ export interface ProcessingIO {
   snapshot?: (payload: unknown, attempt: ProcessingAttempt) => number; changed: () => void
 }
 export const usedBudget = (io: ProcessingIO): Usage => ({ ...io.usage, milliseconds: Math.floor(performance.now() - io.startedAt) })
-export interface StepMaterial { base: Material[]; history: string[]; user?: string }
 type Apply = (a: ProcessingAttempt, fields: Record<string, FieldValue>) => void
 
 export function processingPlan(entity: Entity, session: Session, registry: ModuleRegistry, global: GlobalConfiguration): FrozenStep[] {

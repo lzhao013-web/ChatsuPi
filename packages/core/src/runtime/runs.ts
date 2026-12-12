@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import type { ActiveRun, ChatEvent, Entity, RunIntent, Session, ToolApprovalCommand } from '../contracts/chat'
-import type { ModelSettings } from '../contracts/model'
+import type { PrepareModel } from './chat-dependencies'
+import type { ProcessingResume } from '../contracts/processing-resume'
 import type { OutputCarrierResponse } from '../contracts/tools'
 import { appendMessage, prepareRunInput } from './run-input'
 import { inputSourceIdentity } from '../context/input-preview'
@@ -13,9 +14,9 @@ import { assistantDisplay, imageInputIssue, requestFields, toPiMessages } from '
 import { requestMapper } from '../pi/request-mapping'
 import type { ChatStore } from '../storage/chat-store'
 import { StatusStore, type StatusTurn } from '../storage/status-store'
-import { hasStatusSettlement, sessionStatus, settleStatus, statusBudget, statusFinishIssue, statusTurn } from './status-panel'
+import { hasStatusSettlement, sessionStatus, settlementInput, settleStatus, statusBudget, statusFinishIssue, statusTurn } from './status-panel'
 import { publishReply } from './publish-reply'
-import { ProcessingTurn, previousFields, holdsDraft, splitAfter, emptyDetail, type ProcessingResume } from './processing-turn'
+import { ProcessingTurn, previousFields, holdsDraft, splitAfter, emptyDetail } from './processing-turn'
 import { selectMaterial } from './processing'
 import { ProcessingStore } from '../storage/processing-store'
 import { assembleContext } from '../context/compile'
@@ -31,7 +32,6 @@ import { resumedRunIds } from './checkpoint'
 import { resolveRegexRules } from '../regex/rules'
 import { resolveSessionSettings, type GlobalConnection } from '../contracts/configuration'
 
-export type PrepareModel = (settings: ModelSettings, connection: GlobalConnection, sessionId: string) => Pick<ExecuteInput, 'model' | 'streamFn' | 'options' | 'onFailure' | 'diagnosticKey'>
 const failures = {
   provider: '供应商返回错误，请检查模型、输入形态、容量或接口设置。未自动重试。',
   execution: '执行失败，请检查网络和接入配置。未自动重试。',
@@ -259,7 +259,7 @@ export class RunService {
           const phases = splitAfter(steps, processingTrigger)
           extras = phases.extras
           if (steps.length) {
-            const frozen: ProcessingResume = { steps, previous: previousFieldsUsed, trigger: processingTrigger, version: this.store.session(session.id).version, panel: panel ?? undefined, statusUser, allowTools, mainModel: resolved.model, mainConnection: resolved.connection }
+            const frozen: ProcessingResume = { steps, previous: previousFieldsUsed, trigger: processingTrigger, version: this.store.session(session.id).version, panel: panel ? settlementInput(panel) : undefined, statusUser, allowTools, mainModel: resolved.model, mainConnection: resolved.connection }
             resume = frozen
             this.store.transaction(() => { turn.save(); turn.data.checkpoint(runId, frozen) })
             state.text = result.text; state.thinking = ''; state.phase = hold ? 'finalizing' : 'attaching'; publishProgress()
@@ -390,7 +390,7 @@ export class RunService {
             }
             const text = turn.finalize(action === 'adopt')
             const saved = publishReply(this.store, current, entity, run.result, runId, replyId, text, !!run.retriedRunId, resumePartialId)
-            this.store.db.prepare("UPDATE chat_runs SET status='succeeded',text=?,error=NULL,output_message_id=? WHERE id=?").run(saved, replyId, runId)
+            this.store.adoptProcessedReply(session.id, runId, saved, replyId)
             for (const group of toolStore.groups(session.id).filter(g => g.runId === runId || continuedGroups?.includes(g.id))) toolStore.saveGroup(session.id, { ...group, beforeMessageId: replyId, textInReply: true })
             if (run.trigger === 'resume' && run.retriedRunId) {
               const prior = resumedRunIds(this.store.executions(session.id), run.retriedRunId)

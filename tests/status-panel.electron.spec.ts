@@ -133,6 +133,20 @@ test.afterEach(async () => {
   await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
 })
 
+test('实体保存拒绝越界的面板初始值，不改写修订号或会话预览', async () => {
+  const before = await load(), entity = before.currentEntity!
+  const panel = entity.instances.find(item => item.moduleId === 'status-panel')!
+  const save = (hp: number) => command({ type: 'entity.save', ...entity, confirmedRemovedIds: [], confirmedSessionIds: [],
+    instances: entity.instances.map(item => item === panel ? { ...panel, config: { ...panel.config, initialValues: { hp } } } : item) })
+  await expect(save(101)).rejects.toThrow('「体力」的初始值不符合字段定义')
+  const rejected = await load()
+  expect(rejected.currentEntity).toEqual(entity)
+  expect(rejected.preview?.ok).toBe(true)
+  expect(rejected.statusPanel?.values.hp).toBe(72)
+  await save(100)
+  expect((await load()).statusPanel?.values.hp).toBe(100)
+})
+
 test('初始状态留在上下文，第一轮使用手动设定并将状态附在回复下', async () => {
   const chat = page.getByRole('region', { name: '当前会话' })
   await expect(chat.getByText('OPENING_NOT_FOR_DESIGN', { exact: true })).toBeVisible()

@@ -1,0 +1,248 @@
+import { memberContext } from './scenes'
+import { randomUUID } from 'node:crypto'
+import type { ModuleInstance, ModuleMode, ChatCommand, ChatResult, Entity, Session } from '../contracts/chat'
+import { entriesFor } from '../context/compile'
+import { ToolError, type ModuleRegistry } from '../modules/registry'
+import type { ModuleTemplate } from '../contracts/presets'
+import { unpackEntityImages } from '../contracts/exchange'
+import { instantiatePreset } from '../modules/presets'
+import { PresetStore } from '../storage/preset-store'
+import type { ChatStore } from '../storage/chat-store'
+import { initializeMessages } from './initialize'
+import { MemoryStore } from '../storage/memory-store'
+import { ToolStore } from '../storage/tool-store'
+import { resolveSessionSettings, type SessionSettings, type GlobalConfiguration } from '../contracts/configuration'
+import { moduleRemovalImpact, sameIds } from '../contracts/configuration-impact'
+import type { ChatDependencies } from './chat-dependencies'
+
+type EntityCommand = Extract<ChatCommand, { type: `entity.${string}` | `preset.${string}` | 'guide.open' | 'session.create' }>
+
+export class EntityManagement {
+  private readonly memory: MemoryStore
+  private readonly tools: ToolStore
+  private readonly presets: PresetStore
+  constructor(private readonly store: ChatStore,
+    private readonly dependencies: Pick<ChatDependencies, 'registry' | 'guideModules' | 'restoreEntityImages' | 'presets'>,
+    private readonly assertIdle: (id: string) => void, private readonly cancelTitle: (id: string) => void) {
+    this.memory = new MemoryStore(store.db)
+    this.tools = new ToolStore(store.db)
+    this.presets = new PresetStore(store, dependencies.registry, store.db, dependencies.presets)
+    store.transaction(() => { if (!store.guide()) this.createGuide(store.configs.global()) })
+  }
+
+  command(command: EntityCommand, global: GlobalConfiguration): ChatResult {
+    switch (command.type) {
+      case 'preset.save': case 'preset.copy': case 'preset.delete': case 'preset.from-entity': {
+        const id = this.presets.command(command)
+        return id === null ? { kind: 'done' } : { kind: 'preset', id }
+      }
+      case 'guide.open': return { kind: 'session', id: this.openGuide(global, command.resumeSessionId, command.fresh) }
+      case 'entity.import': case 'entity.start': {
+        const source = command.type === 'entity.import' ? command.file.content : command.preset && this.presets.get(command.preset.id, command.preset.revision)
+        const assets = command.type === 'entity.import' ? unpackEntityImages(command.file.content) : null
+        const entity: Entity = { id: randomUUID(), name: command.name, revision: 1, instances: source ? instantiatePreset(source, assets?.ids) : [], ...assets?.settings,
+          ...(command.type === 'entity.import' && command.file.content.replyDisplayMode && { replyDisplayMode: command.file.content.replyDisplayMode }),
+        }
+        return { kind: 'session', id: this.startEntity(entity, { modelProfileId: command.modelProfileId, userPersonaId: command.userPersonaId, workspaceDirectory: null }, assets?.images) }
+      }
+      case 'entity.create': {
+        const preset = command.presetId === null ? null : this.presets.get(command.presetId)
+        const entity: Entity = { id: randomUUID(), name: command.name, revision: 1, instances: preset ? instantiatePreset(preset) : [] }
+        this.dependencies.registry.forGlobal(global).validate(entity.instances)
+        this.store.transaction(() => { this.store.insertEntity(entity); this.seedMemory(entity.instances, entity.id, null) })
+        return { kind: 'entity', id: entity.id }
+      }
+      case 'entity.save': this.saveEntity(command); break
+      case 'entity.pin': this.store.pinEntity(command.id, command.pinned); break
+      case 'entity.delete': {
+        const entity = this.store.entity(command.id)
+        if (entity.revision !== command.revision) throw new Error('实体已更新，请重新确认删除')
+        if (this.store.scenes.groups().some(s=>s.memberIds.includes(entity.id)) || this.store.sessions().some(s=>s.sceneId!==entity.id && s.memberIds.includes(entity.id))) throw new Error('此实体仍被多人场景或会话使用，请先移除成员引用')
+        const sessions = this.store.sessions().filter((session) => session.sceneId === entity.id)
+        if (!sameIds(sessions.map((session) => session.id), command.confirmedSessionIds)) throw new Error('关联会话已变化，请重新确认删除')
+        sessions.forEach((session) => this.assertIdle(session.id))
+        this.store.deleteEntity(entity.id)
+        sessions.forEach((session) => this.cancelTitle(session.id))
+        break
+      }
+      case 'session.create': {
+        const entity = this.store.entity(command.entityId)
+        return { kind: 'session', id: this.startDirectSession(entity, { modelProfileId: global.defaultModelProfileId, userPersonaId: global.defaultUserPersonaId, workspaceDirectory: null }, global, command.title) }
+      }
+    }
+    return { kind: 'done' }
+  }
+
+  private saveEntity(command: Extract<ChatCommand, { type: 'entity.save' }>): void {
+    const old = this.store.entity(command.id)
+    if (old.revision !== command.revision) throw new ToolError('实体已更新，请重新加载后编辑')
+    const global = this.store.configs.global()
+    this.dependencies.registry.forGlobal(global).validate(command.instances)
+    if (command.instances.length) {
+      const { entities, unavailableEntities } = this.store.entityCatalog()
+      const ids = new Set(command.instances.map((item) => item.instanceId))
+      if (entities.some((entity) => entity.id !== old.id && entity.instances.some((item) => ids.has(item.instanceId)))) throw new Error('实例 ID 属于其他实体')
+      if (unavailableEntities.length && command.instances.some((item) => !old.instances.some((prior) => prior.instanceId === item.instanceId))) {
+        throw new Error(`无法核实新增实例的 ID，请先修复实体「${unavailableEntities[0].name}」的配置。`)
+      }
+    }
+    for (const instance of command.instances) {
+      const previous = old.instances.find((item) => item.instanceId === instance.instanceId)
+      if (previous && this.dependencies.registry.memoryConfig(instance)?.scope !== this.dependencies.registry.memoryConfig(previous)?.scope) throw new Error('不能改变既有记忆本的作用域，请添加新的记忆本')
+      if (previous && previous.moduleId !== instance.moduleId) throw new Error('不能改变既有实例的模块类型')
+    }
+    const impact = moduleRemovalImpact(old, command.instances, this.store.sessions())
+    const removed = impact.removed.map(item => item.instanceId), affected = impact.affected
+    if (!sameIds(removed, command.confirmedRemovedIds)) throw new Error('请确认移除模块实例及其会话覆盖的影响范围')
+    if (removed.length && !sameIds(affected.map((session) => session.id), command.confirmedSessionIds)) throw new Error('受影响会话已变化，请重新确认')
+    if (removed.length) affected.forEach((session) => this.assertIdle(session.id))
+    this.store.transaction(() => {
+      this.store.saveEntity({ ...old, name: command.name, instances: command.instances,
+        ...(command.imageLibrary === undefined ? {} : { imageLibrary: command.imageLibrary }),
+        ...(command.appearance === undefined ? {} : { appearance: command.appearance }),
+        ...(command.replyDisplayMode === undefined ? {} : { replyDisplayMode: command.replyDisplayMode }),
+      })
+      this.seedMemory(command.instances.filter((item) => !old.instances.some((prior) => prior.instanceId === item.instanceId)), old.id, null)
+      for (const id of removed) {
+        this.memory.removeInstance(id)
+        this.tools.revokeEntityInstanceGrants(old.id, id)
+      }
+      if (!removed.length) return
+      for (const summary of affected) {
+        const session = this.store.session(summary.id,old.id)
+        session.context.entries = session.context.entries.filter((entry) => entry.source.kind !== 'module' || !removed.includes(entry.source.instanceId))
+        session.context.includedInstances = session.context.includedInstances.filter((id) => !removed.includes(id))
+        if (session.context.readOnlyMemory) session.context.readOnlyMemory = session.context.readOnlyMemory.filter((id) => !removed.includes(id))
+        for (const id of removed) {
+          this.tools.revoke(session.id, id)
+          delete session.context.instanceStates[id]
+          delete session.context.variableOverrides[id]
+          for (const records of [session.context.statusEdits, session.context.statusActions, session.context.statusActionJournal]) {
+            for (const key of Object.keys(records ?? {})) if (key.startsWith(`${id}:`)) delete records![key]
+          }
+          if (session.context.resourceSelections) delete session.context.resourceSelections[id]
+        }
+        this.store.saveSession(session)
+      }
+    })
+  }
+
+  seedMemory(instances: Entity['instances'], entityId: string, sessionId: string | null): void {
+    for (const instance of instances) {
+      const config = this.dependencies.registry.memoryConfig(instance)
+      if (config && (config.scope === 'session') === (sessionId !== null)) this.memory.create(instance.instanceId, entityId, sessionId, config.initial)
+    }
+  }
+  private newSession(entity: Entity, title: string, settings: SessionSettings, global: GlobalConfiguration): Session {
+    const registry = this.dependencies.registry.forSession(resolveSessionSettings(global, settings).scope)
+    const session: Session = { id: randomUUID(), entityId: entity.id, title, version: 1, settings,
+      context: memberContext(entity,registry), messages: [] }
+    initializeMessages(entity, session, registry)
+    for (const m of session.messages) m.speaker = {id:entity.id,name:entity.name}
+    return session
+  }
+  private startDirectSession(entity: Entity, settings: SessionSettings, global: GlobalConfiguration, title?: string) {
+    const session = this.newSession(entity, title ?? this.store.nextSessionTitle(entity.id), settings, global)
+    this.store.transaction(() => {
+      this.store.insertSession(session, title === undefined)
+      this.seedMemory(entity.instances, entity.id, session.id)
+      this.store.rememberGuideSession(entity.id, session.id)
+    })
+    return session.id
+  }
+  configurationResources(kind: 'entity' | 'session' | 'preset', query: string) {
+    if (kind === 'session') {
+      const rows = this.store.findSessions(query), exact = rows.find(row => row.id === query)
+      const matches = exact ? [exact] : rows
+      if (matches.some(row => !row.direct)) {
+        if (matches.some(row => row.direct)) throw new ToolError('同名目标包含单聊和多人会话。请查阅会话目录并明确使用目标 ID。')
+        throw new ToolError('此工具的 session 仅接受单聊。多人会话请用通用设置工具，或为面板等实体配置指定成员的实体 ID。')
+      }
+      return matches.map(s => ({ id: s.id, label: `${this.store.configs.readEntity(s.entityId).name} / ${s.title}` }))
+    }
+    const resources = (kind === 'entity' ? this.store.entityCatalog().entities : this.store.configs.presets().presets).filter(r => r.id === query || r.name === query).map(r => {
+      const modules = 'instances' in r ? r.instances : r.modules
+      return { id: r.id, name: r.name, label: r.name, hint: modules.length ? `${modules.length} 个模块：${modules.slice(0, 3).map(i => i.name).join('、')}` : '无模块' }
+    })
+    const exact = resources.find(r => r.id === query)
+    return exact ? [exact] : resources.filter(r => r.name === query)
+  }
+  configurationEntity(id: string) { return this.store.entity(id) }
+  saveConfigurationPreset(entity: Entity, name: string) {
+    if (this.store.entity(entity.id).revision !== entity.revision) throw new ToolError('实体已更新，请重新确认另存的内容。')
+    return this.presets.command({ type: 'preset.from-entity', entityId: entity.id, entityRevision: entity.revision, name, description: '' })!
+  }
+  configurationPreset(presetId: string) {
+    const { id, revision, name, modules } = this.presets.get(presetId)
+    return { id, revision, name, moduleIds: modules.map(m => m.moduleId), modules: modules.map(m => `${m.name}（${m.moduleId}${m.enabled ? '' : '，停用'}）`) }
+  }
+  /** 与手动创建共用初始消息、模块校验及实体和首个会话的提交边界。 */
+  startConfiguredEntity(name: string, modules: ModuleTemplate[], settings: SessionSettings, base?: { id: string; revision: number }) {
+    const instances = base ? instantiatePreset(this.presets.get(base.id, base.revision)) : []
+    const entityId = randomUUID()
+    const sessionId = this.startEntity({ id: entityId, revision: 1, name, instances: [...instances, ...instantiatePreset({ modules })] }, settings)
+    return { entityId, sessionId }
+  }
+  private startEntity(entity: Entity, settings: SessionSettings, images?: Record<string, string>): string {
+    const global = this.store.configs.global()
+    this.dependencies.registry.forGlobal(global).validate(entity.instances)
+    const session = this.newSession(entity, '对话 1', settings, global)
+    this.store.transaction(() => {
+      this.store.insertEntity(entity); this.seedMemory(entity.instances, entity.id, null)
+      this.store.insertSession(session, true); this.seedMemory(entity.instances, entity.id, session.id)
+      if (images) this.dependencies.restoreEntityImages(images)
+    })
+    return session.id
+  }
+  private createGuide(global: GlobalConfiguration): Entity {
+    const entity: Entity = { id: randomUUID(), revision: 1, name: 'ChatsuPi 向导', instances: instantiatePreset({ modules: this.dependencies.guideModules() }) }
+    this.dependencies.registry.forGlobal(global).validate(entity.instances)
+    this.store.insertEntity(entity)
+    this.seedMemory(entity.instances, entity.id, null)
+    this.store.registerGuide(entity.id)
+    return entity
+  }
+  private openGuide(global: GlobalConfiguration, requested?: string, fresh?: true): string {
+    return this.store.transaction(() => {
+      const existing = this.store.guide()
+      if (requested && !existing) throw new Error('内置向导已删除，请重新打开')
+      if (existing) {
+        const sessionId = this.store.resumeGuideSession(existing.entityId, existing.sessionId, requested)
+        if (sessionId && (!fresh || (this.store.session(sessionId).messages.length === 0 && this.store.executions(sessionId).length === 0))) {
+          return sessionId
+        }
+      }
+      const settings = { modelProfileId: global.defaultModelProfileId, userPersonaId: null, workspaceDirectory: null }
+      const entity = existing ? this.store.entity(existing.entityId) : this.createGuide(global)
+      return this.startDirectSession(entity, settings, global)
+    })
+  }
+  configurationTarget(id: string) {
+    const session = this.store.configurationSummary(id)
+    if (!session) throw new ToolError('指定的单聊已删除或变为多人会话，请重新选择调整目标。')
+    const entity = this.store.entity(session.entityId)
+    return { id, entityId: entity.id, version: session.version, revision: entity.revision, label: `${entity.name} / ${session.title}`,
+      modules: entity.instances.map(i => ({ name: i.name, included: session.included.includes(i.instanceId), enabled: session.states[i.instanceId] ?? i.enabled })) }
+  }
+
+  attachSessionModule(session: Session, revision: number, module: ModuleTemplate) {
+    const entity = this.store.entity(session.entityId)
+    const [instance] = instantiatePreset({ modules: [module] })
+    const registry = this.dependencies.registry.forSession(resolveSessionSettings(this.store.configs.global(), session.settings).scope)
+    this.store.transaction(() => {
+      this.saveEntity({ type: 'entity.save', id: entity.id, revision, name: entity.name, instances: [...entity.instances, instance], confirmedRemovedIds: [], confirmedSessionIds: [] })
+      this.includeModule(session, instance, registry)
+    })
+  }
+  includeModule(session: Session, instance: ModuleInstance, registry: ModuleRegistry, mode?: ModuleMode) {
+    if (session.context.includedInstances.includes(instance.instanceId)) throw new Error('此实例已纳入')
+    const entries = entriesFor(instance, registry)
+    if (mode) for (const entry of entries) {
+      if (JSON.stringify(entry.mode) !== JSON.stringify(mode)) delete entry.followPlacement
+      entry.mode = structuredClone(mode)
+    }
+    session.context.includedInstances.push(instance.instanceId)
+    session.context.entries.push(...entries)
+    this.store.transaction(() => { this.store.saveSession(session); this.seedMemory([instance], session.entityId, session.id) })
+  }
+}

@@ -133,30 +133,30 @@ async function bootstrap(): Promise<void> {
 
   upgradeGuideDefaults(mediaChat)
   registerBuiltinModules(registry, { readKey: (provider) => credentials.searchKey(provider), hasKey: (provider) => credentials.hasSearch(provider) }, (preset, request, signal) => drawing.generate(preset, request, 'tool', signal), {
-    settings: guideSettings(mediaChat, registry, (id, memberId) => chat.settingsSession(id, memberId), (id, memberId) => chat.load(id, memberId), applyCommand),
+    settings: guideSettings(mediaChat, registry, (id, memberId) => chat.query.settingsSession(id, memberId), (session, field) => chat.query.readMemberSettings(session, field), applyCommand),
     isGuideSession: id => {
       const guide = mediaChat.guide()
       return !!guide && mediaChat.configurationSummary(id)?.entityId === guide.entityId
     },
-    readStatusPanel: (args, moduleId) => chat.readStatusAssembly(args, moduleId),
+    readStatusPanel: (args, moduleId) => chat.panels.readStatusAssembly(args, moduleId),
     previewStatusPanel: (args, moduleId, images, signal) => {
-      const design = chat.statusPreviewDesign(args.source, moduleId)
+      const design = chat.panels.statusPreviewDesign(args.source, moduleId)
       return renderPanel(design, args.theme ?? (nativeTheme.shouldUseDarkColors ? 'dark' : 'light'), images, signal)
         .catch(cause => { throw new ToolError('未能生成宽窄预览，没有保存面板或执行动作。', { cause }) })
     },
-    proposeStatusPanel: (args, module) => chat.prepareStatusAssembly(args, module),
-    resources: (kind, query) => chat.configurationResources(kind, query),
-    preset: id => chat.configurationPreset(id),
+    proposeStatusPanel: (args, module) => chat.panels.prepareStatusAssembly(args, module),
+    resources: (kind, query) => chat.entities.configurationResources(kind, query),
+    preset: id => chat.entities.configurationPreset(id),
     validateModuleAssembly: moduleIds => registry.validateModuleAssembly(moduleIds),
-    entity: id => chat.configurationEntity(id),
+    entity: id => chat.entities.configurationEntity(id),
     saveEntity: async (entity, patch) => {
       const command = chatCommandSchema.parse({ type: 'entity.save', id: entity.id, revision: entity.revision, name: entity.name, instances: entity.instances,
         ...patch, confirmedRemovedIds: [], confirmedSessionIds: [] })
       await applyCommand(command)
     },
-    savePreset: (entity, name) => chat.saveConfigurationPreset(entity, name),
-    create: (modelProfileId, name, modules, preset) => chat.startConfiguredEntity(name, modules, { modelProfileId, workspaceDirectory: null, userPersonaId: null }, preset),
-    target: id => chat.configurationTarget(id),
+    savePreset: (entity, name) => chat.entities.saveConfigurationPreset(entity, name),
+    create: (modelProfileId, name, modules, preset) => chat.entities.startConfiguredEntity(name, modules, { modelProfileId, workspaceDirectory: null, userPersonaId: null }, preset),
+    target: id => chat.entities.configurationTarget(id),
     addRule: (id, version, name, text) => chat.addSessionInstruction(id, version, name, text),
     attach: (id, version, revision, module) => chat.attachSessionModule(id, version, revision, module),
   }, (config, voice, text, signal) => speech.synthesizeForTool(config, voice, text, signal))
@@ -444,14 +444,14 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle(chatChannels.history, (event, input: unknown) => {
     assertSender(event)
     const query = chatHistorySchema.parse(input)
-    return chat.history(query.sessionId, query.before)
+    return chat.query.history(query.sessionId, query.before)
   })
   ipcMain.handle(chatChannels.processingDetail, (event, sessionId, runId) => { assertSender(event); return chat.processingDetail(z.uuid().parse(sessionId), z.uuid().parse(runId)) })
   ipcMain.handle(chatChannels.trialProcessor, (event, id, request) => { assertSender(event); return chat.trialProcessor(z.uuid().parse(id), processingTrialSchema.parse(request)) })
   ipcMain.handle(chatChannels.cancelProcessorTrial, (event, id) => { assertSender(event); chat.cancelProcessorTrial(z.uuid().parse(id)) })
   ipcMain.handle(chatChannels.previewEntityContent, (event, raw: unknown, refs: unknown, selections: unknown) => {
     assertSender(event)
-    return chat.previewEntityContent(contentDraftSchema.parse(raw), z.array(contentRefSchema).parse(refs), z.array(automaticResourceSchema).max(contentKind.options.length).optional().parse(selections))
+    return chat.panels.previewEntityContent(contentDraftSchema.parse(raw), z.array(contentRefSchema).parse(refs), z.array(automaticResourceSchema).max(contentKind.options.length).optional().parse(selections))
   })
   ipcMain.handle(chatChannels.statusDesignCharacters, (event) => {
     assertSender(event)
@@ -477,7 +477,7 @@ async function bootstrap(): Promise<void> {
     assertSender(event)
     const parsed = chatInputPreviewSchema.safeParse(input, { error: zhCN().localeError })
     if (!parsed.success) throw invalidParameters('预览参数不合法', parsed.error.issues, '世界书预览')
-    return chat.previewWorldBooks(parsed.data)
+    return chat.query.previewWorldBooks(parsed.data)
   })
   ipcMain.handle(chatChannels.command, (event, input: unknown) => {
     assertSender(event)

@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { Boxes, FlaskConical, Gauge, HardDrive, Image, MessageSquare, Package } from 'lucide-react'
 import { globalAppearanceSchema, type GlobalAppearance } from '@chatsupi/core/appearance'
 import type { ChatCommand, ChatState, SessionSummary } from '@chatsupi/core/chat-contracts'
+import { modelRemovalImpact } from '@chatsupi/core/configuration-impact'
 import type { GlobalConfiguration } from '@chatsupi/core/configuration'
 import { Button } from '../components/ui/button'
 import { useConfirm } from '../components/ui/confirm-dialog'
@@ -115,8 +116,7 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
       setError(''); setNotice(''); setPage('budget'); setBudgetFocus({ field })
       return
     }
-    const remainingIds = new Set(config.models.map((model) => model.id))
-    const affected = state.sessions.filter((session) => !remainingIds.has(session.modelProfileId))
+    const { affected } = modelRemovalImpact(config.models, state.sessions)
     if (affected.length) {
       setReplacementModelId('')
       setModelRemoval({ sessions: affected, closeAfter })
