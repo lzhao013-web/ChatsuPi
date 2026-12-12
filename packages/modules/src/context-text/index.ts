@@ -19,9 +19,10 @@ export const contextText: ModuleDefinition<Config> = {
   defaultConfig: instructionText,
   editor: { category: 'content', description: '写回答规则、贴参考资料，或在指定历史位置插入提示。', hints: [], variables: [],
     starts: [{ name: '通用指令', config: instructionText }, { name: '文本资料', config: referenceText }, { name: '历史内指令', config: historyText }],
+    groups: [{ label: '上下文设置', fields: ['role', 'position', 'depth', 'template'], inline: true }],
     fields: [
-      { key: 'text', label: '正文', kind: 'textarea', template: { field: 'template' } },
-      { key: 'template', label: '展开模板', kind: 'boolean' },
+      { key: 'text', label: '正文', kind: 'textarea', size: 'long', template: { field: 'template' } },
+      { key: 'template', label: '展开模板', kind: 'boolean', offLabel: '普通文本' },
       { key: 'role', label: '消息角色', kind: 'select', options: [{ value: 'system', label: '系统指令' }, { value: 'user', label: '用户' }, { value: 'assistant', label: '助手' }] },
       { key: 'position', label: '历史位置', kind: 'select', visibleWhen: [{ field: 'role', values: ['user', 'assistant'] }], options: [{ value: 'start', label: '历史之前' }, { value: 'end', label: '历史之后' }, { value: 'depth', label: '按历史深度' }] },
       { key: 'depth', label: '历史深度', kind: 'number', min: 0, visibleWhen: [{ field: 'role', values: ['user', 'assistant'] }, { field: 'position', values: ['depth'] }] },

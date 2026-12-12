@@ -2,10 +2,10 @@ import { PanelContentBindings } from './PanelContentBindings'
 import type { ContentDraft } from '@chatsupi/core/entity-content'
 import { ProcessorEditor, type ProcessorPeer } from './ProcessorEditor'
 import { processingStepSchema, type ProcessingStep } from '@chatsupi/core/processing'
-import { useId, type ChangeEvent, type ReactNode } from 'react'
+import { useId, useLayoutEffect, useRef, type ChangeEvent, type ReactNode } from 'react'
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react'
 import type { VariableBinding } from '@chatsupi/core/chat-contracts'
-import type { ModuleDescriptor } from '@chatsupi/core/preset-contracts'
+import type { ModuleDescriptor, ModuleField } from '@chatsupi/core/preset-contracts'
 import type { GlobalConfiguration } from '@chatsupi/core/configuration'
 import { Button } from '../components/ui/button'
 import type { WorldBook } from '@chatsupi/core/world-books'
@@ -14,7 +14,7 @@ import { ImagePresetField } from './IllustrationFields'
 import { InitialNotes } from './MemoryEditor'
 import type { MemoryEntry } from '@chatsupi/core/memory'
 import { WorldBookPicker } from './WorldBookPicker'
-import { TemplateExpansion } from './TemplatePreview'
+import { TemplateExpansion, TemplateNotes } from './TemplatePreview'
 import { MessageListField } from './MessageListField'
 import { RegexRulesField } from './RegexRulesField'
 import { VoicePicker } from './VoicePicker'
@@ -27,14 +27,31 @@ export type ModuleFieldPreview = { kind: 'error' | 'session-macros'; message: st
   kind: 'ready'; requirement: 'initial-message' | 'context' | null; expanded: string | null
 }
 
-export function ModuleItemForm({ item, change, children }: {
-  item: { name: string; enabled: boolean }; change: (patch: { name: string } | { enabled: boolean }) => void; children: ReactNode
+function ModuleFieldGroup({ label, summary, needsAttention, children }: {
+  label: string; summary: string; needsAttention: boolean; children: ReactNode
 }) {
-  return <>
-    <label>实例名称<input maxLength={120} value={item.name} onChange={(event) => change({ name: event.target.value })} /></label>
+  const group = useRef<HTMLDetailsElement>(null)
+  useLayoutEffect(() => {
+    if (needsAttention && group.current) group.current.open = true
+  }, [needsAttention])
+  return <details ref={group} className="settings-disclosure settings-fold">
+    <summary><span>{label}</span><small>{summary}</small></summary>
     {children}
-    <label className="check-label mt-3"><input type="checkbox" checked={item.enabled} onChange={(event) => change({ enabled: event.target.checked })} />默认启用</label>
-  </>
+  </details>
+}
+
+function fieldSummary(field: ModuleField, value: unknown) {
+  switch (field.kind) {
+    case 'select': return field.options.find(option => option.value === value)?.label
+    case 'number': return Number.isFinite(value) ? String(value) : '待填写'
+    case 'boolean': return value ? field.label : field.offLabel
+    case 'textarea-list': return Array.isArray(value) && value.length ? value.length + ' 条' + field.itemLabel : null
+    case 'textarea': case 'text': {
+      const text = String(value ?? '').trim()
+      if (!text) return '未填写'
+      return field.template === 'initial-message' ? '已填写' : text.slice(0, 100)
+    }
+  }
 }
 
 export function ModuleForm({ contentDraft, peers = [], currentId, descriptor, config, change, bindings, readOnly = false, fieldPreviews, books = [], manageBooks, manageVoices, manageStatusPanels, mode = 'preset', installed, global }: {
@@ -48,11 +65,10 @@ export function ModuleForm({ contentDraft, peers = [], currentId, descriptor, co
     {preview?.kind === 'session-macros' && <p id={noticeId} className="hint">{preview.message}</p>}
     {preview?.kind === 'ready' && <>
       {preview.requirement && <p id={noticeId} className="warning-box">{preview.requirement === 'initial-message' ? initialMessageHint : '展开此内容时需要带名称的用户人设。'}{preview.expanded === null && ' 当前没有可用于预览的全局默认人设。'}</p>}
-      {preview.expanded !== null && <TemplateExpansion expanded={preview.expanded} bindings={bindings} />}
+      {!descriptor.groups && preview.expanded !== null && <TemplateExpansion expanded={preview.expanded} bindings={bindings} />}
     </>}
   </>
-  return <>{descriptor.fields.map((field) => {
-    if (field.visibleWhen?.some(({ field, values }) => !values.includes(String(config[field])))) return null
+  const renderField = (field: ModuleField, groupLabel?: string) => {
     const value = config[field.key]
     if (field.kind === 'processor') {
       const parsed = processingStepSchema.safeParse(value)
@@ -179,9 +195,47 @@ export function ModuleForm({ contentDraft, peers = [], currentId, descriptor, co
     const noticeId = preview && (preview.kind !== 'ready' || preview.requirement) ? `${fieldPrefix}-${field.key}` : undefined
     const textInput = { readOnly, value: String(value), maxLength: field.maxLength, 'aria-invalid': preview?.kind === 'error' || undefined, 'aria-describedby': noticeId,
       onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => change({ ...config, [field.key]: event.target.value }) }
-    return <div key={field.key} className="mt-3"><label>{field.label}{field.kind === 'text' ? <input {...textInput} /> : <textarea {...textInput} />}</label>
+    return <div key={field.key} className="mt-3 module-text-field" data-size={field.size}><label>{field.label === groupLabel ? <span className="sr-only">{field.label}</span> : field.label}{field.kind === 'text' ? <input {...textInput} /> : <textarea {...textInput} />}</label>
       {renderPreview(preview, noticeId)}</div>
-  })}{descriptor.hints.map((hint) => <p className="hint mt-3" key={hint}>{hint}</p>)}</>
+  }
+  const fields = descriptor.fields.filter(field => !field.visibleWhen?.some(rule => !rule.values.includes(String(config[rule.field]))))
+  const hints = descriptor.hints.map(hint => <p className="hint mt-3" key={hint}>{hint}</p>)
+  if (!descriptor.groups) return <>{fields.map(field => renderField(field))}{hints}</>
+
+  const grouped = new Set(descriptor.groups.flatMap(group => group.fields))
+  const previews = Array.from(fieldPreviews ?? [], ([key, preview]) => {
+    const [name, index] = key.split(':')
+    const field = fields.find(item => item.key === name)
+    const label = field?.kind === 'textarea-list' ? field.itemLabel + ' #' + (Number(index) + 1) : field?.label
+    return { key, name, label, preview }
+  })
+  const expanded = previews.flatMap(({ key, label, preview }) => preview.kind === 'ready' && preview.expanded !== null
+    ? [{ key, label, text: preview.expanded }] : [])
+  return <div className="module-field-groups">
+    {fields.filter(field => !grouped.has(field.key)).map(field => renderField(field))}
+    {descriptor.groups.map(group => {
+      const members = group.fields.flatMap(key => fields.filter(field => field.key === key))
+      if (!members.length) return null
+      const summary = members.map(field => fieldSummary(field, config[field.key])).filter(Boolean).join(' · ')
+      const needsAttention = previews.some(({ name, preview }) => group.fields.includes(name) && (preview.kind !== 'ready' || preview.requirement !== null))
+      return <ModuleFieldGroup key={group.label} label={group.label} summary={summary} needsAttention={needsAttention}>
+        <div className={group.inline ? 'module-inline-fields' : undefined}>{members.map(field => renderField(field, group.label))}</div>
+        {group.hint && <p className="hint mt-3">{group.hint}</p>}
+      </ModuleFieldGroup>
+    })}
+    {hints}
+    {!!expanded.length && <details className="settings-disclosure settings-fold">
+      <summary><span>模板预览</span><small>{bindings.filter(binding => binding.active).map(binding => '{{' + binding.name + '}}').join('  ')}</small></summary>
+      <div className="template-expansion-body">
+        {expanded.map(({ key, label, text }) => <div key={key}>
+          {expanded.length > 1 && <p className="hint">{label}</p>}
+          <pre data-testid="template-preview">{text || '（空内容）'}</pre>
+        </div>)}
+        <p className="hint">模板预览使用全局默认用户人设。实际展开以会话选择及覆盖为准。</p>
+        <TemplateNotes bindings={bindings} />
+      </div>
+    </details>}
+  </div>
 }
 
 export function assemblyBindings(items: { id: string; moduleId: string; name: string; config: Record<string, unknown>; enabled: boolean }[], modules: ModuleDescriptor[], persona?: { name: string }): VariableBinding[] {

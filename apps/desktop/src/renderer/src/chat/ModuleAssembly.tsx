@@ -4,14 +4,14 @@ import { moduleFieldValues } from '@chatsupi/core/character'
 import { CharacterSource, type StoreCharacter } from './CharacterSource'
 import { OrderActions, ResourceItem } from '../components/ui/settings'
 import { useId, useLayoutEffect, useRef, useState } from 'react'
-import { Ellipsis, Plus, Search, Trash2 } from 'lucide-react'
+import { Ellipsis, Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import { renderTemplate, templateReferences } from '@chatsupi/core/templates'
 import type { WorldBook } from '@chatsupi/core/world-books'
 import type { ModuleDescriptor } from '@chatsupi/core/preset-contracts'
 import type { GlobalConfiguration } from '@chatsupi/core/configuration'
 import { Button } from '../components/ui/button'
 import { useActionPopover } from '../components/ui/use-action-popover'
-import { assemblyBindings, ModuleForm, ModuleItemForm, type ModuleFieldPreview } from './ModuleForms'
+import { assemblyBindings, ModuleForm, type ModuleFieldPreview } from './ModuleForms'
 import { templateFields } from './module-template-fields'
 
 export type ModuleEntryItem = {
@@ -20,6 +20,30 @@ export type ModuleEntryItem = {
   configVersion: number
   config: Record<string, unknown>
   enabled: boolean
+}
+
+function InstanceName({ name, change }: { name: string; change: (name: string) => void }) {
+  const [original, setOriginal] = useState<string | null>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const restoreFocus = useRef(false)
+  useLayoutEffect(() => {
+    if (original === null && restoreFocus.current) {
+      restoreFocus.current = false
+      trigger.current?.focus()
+    }
+  }, [original])
+  if (original === null) return <button type="button" className="module-rename" ref={trigger} title="修改实例名称"
+    aria-label="修改实例名称" onClick={() => setOriginal(name)}>
+    <span>{name || '未命名模块'}</span><Pencil size={14} aria-hidden="true" />
+  </button>
+  return <input aria-label="实例名称" maxLength={120} value={name} autoFocus onFocus={event => event.target.select()}
+    onChange={event => change(event.target.value)} onBlur={() => setOriginal(null)} onKeyDown={event => {
+      if (event.nativeEvent.isComposing || (event.key !== 'Enter' && event.key !== 'Escape')) return
+      event.preventDefault()
+      if (event.key === 'Escape') change(original)
+      restoreFocus.current = true
+      setOriginal(null)
+    }} />
 }
 
 function ModuleActions({ remove }: { remove: () => void }) {
@@ -129,7 +153,8 @@ export function ModuleAssembly<T extends ModuleEntryItem>({
     const occurrence = (occurrences.get(entry.item.name) ?? 0) + 1
     occurrences.set(entry.item.name, occurrence)
     const duplicate = totals.get(entry.item.name)! > 1
-    const label = duplicate ? `${entry.item.name} #${occurrence}` : entry.item.name
+    const name = entry.item.name || '未命名模块'
+    const label = duplicate ? `${name} #${occurrence}` : name
     return { ...entry, index, occurrence, duplicate, label }
   })
   const visibleRows = filterWords.length
@@ -199,7 +224,7 @@ export function ModuleAssembly<T extends ModuleEntryItem>({
                   if (selectedId === id) configHeading.current?.focus()
                   else select(id)
                 }}>
-                <span className="module-workbench-label"><strong>{item.name}</strong>{duplicate && <small>#{occurrence}</small>}</span>
+                <span className="module-workbench-label"><strong>{item.name || '未命名模块'}</strong>{duplicate && <small>#{occurrence}</small>}</span>
                 {status && <span id={statusId} className={`module-workbench-status ${!compatible || !values || hasError ? 'is-error' : needsPersonaAtCreation ? 'is-warning' : ''}`}>{status}</span>}
               </ResourceItem>
               <label className="module-workbench-toggle" title="默认启用">
@@ -215,16 +240,20 @@ export function ModuleAssembly<T extends ModuleEntryItem>({
       </nav>
       {selected && <section key={selected.id} id={panelId} aria-labelledby={headingId} className="module-workbench-config">
         <div className="module-workbench-config-header">
-          <h4 id={headingId} tabIndex={-1} ref={configHeading}>配置：{selected.item.name}</h4>
+          <h4 id={headingId} tabIndex={-1} ref={configHeading} aria-label={`配置：${selected.item.name || '未命名模块'}`}>
+            <InstanceName name={selected.item.name} change={name => update(selected.id, { name })} />
+          </h4>
+          {!selected.item.enabled && <span className="hint">默认停用</span>}
           <ModuleActions remove={() => remove(selected.id)} />
         </div>
-        <ModuleItemForm item={selected.item} change={(patch) => update(selected.id, patch)}>
+        <div className="module-instance-form">
           {selected.compatible?.configLibrary ? <CharacterSource descriptor={selected.compatible} config={selected.item.config} library={global.characterProfiles ?? []} mode={mode}
             store={storeCharacter} change={(config) => update(selected.id, { config })} hasError={selected.hasError}>{fields}</CharacterSource> : selected.compatible ? fields : <>
             <p className="error-box mt-3">{incompatibleModuleMessage(selected.descriptor)}</p><pre>{JSON.stringify(selected.item.config, null, 2)}</pre>
           </>}
-        </ModuleItemForm>
-        {selected.previews.size > 0 && <p className="hint mt-3">模板预览使用全局默认用户人设。实际展开以会话选择及覆盖为准。</p>}
+        </div>
+        {selected.compatible?.hasTools && <p className="hint mt-4">启用模块不会授予工具执行权限。实际调用时仍会检查授权。</p>}
+        {!selected.compatible?.groups && selected.previews.size > 0 && <p className="hint mt-3">模板预览使用全局默认用户人设。实际展开以会话选择及覆盖为准。</p>}
       </section>}
     </div>}
   </section>

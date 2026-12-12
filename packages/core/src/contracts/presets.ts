@@ -41,15 +41,16 @@ export const presetLibrarySchema = z.object({ schemaVersion: z.literal(1), revis
 export type PresetLibrary = z.infer<typeof presetLibrarySchema>
 
 export type ModuleField = { key: string; label: string; visibleWhen?: { field: string; values: string[] }[] } & (
-  { kind: 'text' | 'textarea'; maxLength?: number; template: boolean | 'initial-message' | { field: string } } |
+  { kind: 'text' | 'textarea'; size?: 'short' | 'long'; maxLength?: number; template: boolean | 'initial-message' | { field: string } } |
   { kind: 'textarea-list'; itemLabel: string; addLabel: string; maxItems?: number; maxLength?: number; template: boolean | 'initial-message' } |
-  { kind: 'boolean' } | { kind: 'select'; fixedAfterInstall?: true; options: { value: string; label: string }[] } |
+  { kind: 'boolean'; offLabel?: string } | { kind: 'select'; fixedAfterInstall?: true; options: { value: string; label: string }[] } |
   { kind: 'image-preset'; modelField: string; ratioField: string } | { kind: 'speech-voice' } | { kind: 'speech-cast' } | { kind: 'world-book-picker' } | { kind: 'number'; min: number } | { kind: 'message-list' } | { kind: 'memory-entries' } | { kind: 'regex-rules' } | { kind: 'processor'; stage: 'before' | 'after' } | { kind: 'status-style' }
 )
 export interface ModuleStart { name: string; config: Record<string, unknown> }
 export interface ModuleEditor {
   configLibrary?: 'characterProfiles'
   starts?: ModuleStart[]
+  groups?: { label: string; fields: string[]; inline?: boolean; hint?: string }[]
   description: string; category: 'content' | 'tools'; fields: ModuleField[]; hints: string[]
   variables: { name: 'char' | 'user'; source: { kind: 'config'; field: string } | { kind: 'persona-name' } }[]
 }

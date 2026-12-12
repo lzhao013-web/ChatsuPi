@@ -70,12 +70,10 @@ export function PresetEditor({ draft, state, change, busy, error, importReview, 
     : `${importReview ? '导入酒馆预设' : draft.id === null ? '新建全局预设' : '编辑全局预设'}：${trimmedName || '未命名预设'}`
 
   return <Dialog title={title} bare className={`module-editor-dialog${view === 'basic' && !draft.importSource ? ' module-editor-compact' : ''}`} descriptionId={inCatalog ? undefined : `${editorId}-scope`}
+    headerContent={!inCatalog && <fieldset className="module-editor-top" disabled={busy}><ModuleEditorTabs editorId={editorId} label="预设编辑内容" tab={view} change={setView} nameErrorId={nameInvalid ? nameErrorId : undefined} /></fieldset>}
     {...(inCatalog ? { back: { label: '返回模块装配', action: backToModules } } : { onClose: close })}>
     <fieldset disabled={busy} className="module-editor-form">
-      {!inCatalog && <div className="module-editor-top">
-        <p id={`${editorId}-scope`} className="hint">只影响之后从此预设创建的实体。已有实体和会话不变。</p>
-        <ModuleEditorTabs editorId={editorId} label="预设编辑内容" tab={view} change={setView} nameErrorId={nameInvalid ? nameErrorId : undefined} />
-      </div>}
+      {!inCatalog && <p id={`${editorId}-scope`} className="sr-only">只影响之后从此预设创建的实体。已有实体和会话不变。</p>}
       <div className="module-editor-main" role="tabpanel" id={`${editorId}-modules`} aria-labelledby={`${editorId}-modules-tab`} hidden={view !== 'modules'}>
         <ModuleAssembly storeCharacter={storeCharacter} global={state.global} items={draft.modules} identity={(item) => item.templateId} modules={state.modules} books={state.global.worldBooks} selectedId={selectedId} select={setSelectedId}
           change={(modules) => change({ ...draft, modules })} openCatalog={openCatalog}
@@ -103,6 +101,7 @@ export function PresetEditor({ draft, state, change, busy, error, importReview, 
         {error && <p role="alert" className="error-box">{error}</p>}
         <div className="module-editor-footer-bar">
           <Button type="button" variant="quiet" onClick={back}>返回预设列表</Button>
+          {draft.id !== null && <span className="hint module-change">已有实体和会话不受影响。</span>}
           <Button type="button" onClick={saveDraft}>保存预设</Button>
         </div>
       </footer>}

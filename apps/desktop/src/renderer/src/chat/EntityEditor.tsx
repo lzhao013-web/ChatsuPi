@@ -48,6 +48,9 @@ export function EntityEditor({ entity, state, save, close }: {
 
   const appearanceChanged = JSON.stringify(appearance) !== JSON.stringify(entity.appearance ?? { avatar: null, cover: null })
   const dirty = libraryChanged || replyDisplayMode !== savedDisplayMode || name !== entity.name || JSON.stringify(instances) !== JSON.stringify(entity.instances) || appearanceChanged
+  const addedModules = instances.some(item => !entity.instances.some(saved => saved.instanceId === item.instanceId))
+  const removedModules = entity.instances.some(saved => !instances.some(item => item.instanceId === saved.instanceId))
+  const impact = removedModules ? '保存前将列出移除模块的影响。' : addedModules ? '已有会话需手动纳入新增模块。' : '修改默认值，保留会话中的单独设置。'
   const disabled = busy
   const nameInvalid = validateName && !name.trim()
   const editing = view === 'basic' || view === 'modules'
@@ -165,14 +168,12 @@ export function EntityEditor({ entity, state, save, close }: {
 
   return <>
     <Dialog title={title} bare className={`module-editor-dialog${view === 'save-preset' ? ' module-editor-compact' : ''}`} descriptionId={editing ? `${editorId}-scope` : undefined}
+      headerContent={editing && <fieldset className="module-editor-top" disabled={busy}><ModuleEditorTabs editorId={editorId} label="实体设置内容" tab={view} change={setView} nameErrorId={nameInvalid ? nameErrorId : undefined} /></fieldset>}
       {...(view === 'catalog' ? { back: { label: '返回模块装配', action: backToModules } }
         : view === 'save-preset' ? { back: { label: '返回实体设置', action: () => void leaveSavePreset() } }
           : { onClose: () => void cancel() })}>
       <fieldset disabled={disabled} className="module-editor-form">
-        {editing && <div className="module-editor-top">
-          <p id={`${editorId}-scope`} className="hint">修改默认值不会改写已有会话的覆盖与排序。新增模块须在已有会话中手动纳入。</p>
-          <ModuleEditorTabs editorId={editorId} label="实体设置内容" tab={view} change={setView} nameErrorId={nameInvalid ? nameErrorId : undefined} />
-        </div>}
+        {editing && <p id={`${editorId}-scope`} className="sr-only">修改默认值不会改写已有会话的覆盖与排序。新增模块须在已有会话中手动纳入。</p>}
         <div className="module-editor-main" role="tabpanel" id={`${editorId}-modules`} aria-labelledby={`${editorId}-modules-tab`} hidden={view !== 'modules'}>
           <ModuleAssembly contentOwner={{ name, appearance, imageLibrary }} storeCharacter={storeCharacter} global={state.global} items={instances} installedIds={entity.instances.map((instance) => instance.instanceId)} identity={(item) => item.instanceId} modules={state.modules} selectedId={selectedId} select={setSelectedId}
             change={setInstances} openCatalog={openCatalog} books={state.global.worldBooks} manageBooks={() => setManage('module:world-books')} manageVoices={() => setManage('module:character-speech')} manageStatusPanels={() => setManage('module:status-panel')}
@@ -214,7 +215,7 @@ export function EntityEditor({ entity, state, save, close }: {
               </> : <>
                 <div className="module-editor-footer-group">
                   <Button ref={savePresetTrigger} type="button" variant="quiet" disabled={dirty} title={dirty ? '另存为预设前请先保存实体' : '将已保存的模块配置另存为全局预设'} onClick={() => openSavePreset(view)}>另存为预设</Button>
-                  {dirty && <span className="hint">保存实体后可另存</span>}
+                  {dirty && <span className="hint module-change" role="status">{impact}</span>}
                 </div>
                 <div className="module-editor-footer-group">
                   <Button type="button" variant="secondary" onClick={() => void cancel()}>取消</Button>

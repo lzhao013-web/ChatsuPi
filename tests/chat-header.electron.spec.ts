@@ -128,7 +128,7 @@ test('宽窄窗口均使用单行图标顶栏，会话设置和操作保持可�
     await page.getByRole('button', { name: '添加文件工具', exact: true }).click()
     const fileModule = page.getByTestId('module-instance').filter({ has: page.getByRole('button', { name: '配置文件工具', exact: true }) })
     await expect(fileModule).toBeVisible()
-    await page.getByLabel('默认启用', { exact: true }).uncheck()
+    await fileModule.getByRole('switch', { name: '默认启用：文件工具' }).uncheck()
     await page.getByRole('button', { name: '保存实体', exact: true }).click()
     await expect(page.getByRole('dialog')).toHaveCount(0)
     expect(await settings.count()).toBe(1)

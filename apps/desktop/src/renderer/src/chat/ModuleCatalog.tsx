@@ -32,7 +32,7 @@ export function ModulePicker({ items, modules, hideExperimentalModules, add }: {
         <input ref={search} type="search" aria-label="搜索模块" placeholder="按名称或用途搜索" value={query} onChange={(event) => setQuery(event.target.value)} />
       </label>
       <div className="module-picker-filter">
-        <div className="module-picker-categories" role="group" aria-label="模块分类">
+        <div className="ui-segments" role="group" aria-label="模块分类">
           {categories.map(([id, label]) => <button key={id} type="button" aria-pressed={category === id} onClick={() => setCategory(id)}>{label}</button>)}
         </div>
         <p className="hint" role="status">{visible.length} 个模块</p>

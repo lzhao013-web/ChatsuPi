@@ -557,6 +557,7 @@ test('完整界面：创建助手、多资料、模型设置、发送和编辑�
   await page.getByRole('textbox', { name: '正文' }).fill('REFERENCE_UI_A')
   await page.getByRole('button', { name: '添加模块', exact: true }).click()
   await page.getByRole('button', { name: '添加文本资料' }).click()
+  await page.getByRole('button', { name: '修改实例名称', exact: true }).click()
   await page.getByRole('textbox', { name: '实例名称' }).fill('第二份资料')
   await page.getByRole('textbox', { name: '正文' }).fill('REFERENCE_UI_B')
   await page.getByRole('button', { name: '保存实体', exact: true }).click()
