@@ -1311,6 +1311,8 @@ test('实体菜单与会话选中分层，运行中禁删且确认只删除目�
   await page.keyboard.press('ArrowDown')
   await expect(page.getByRole('menuitem', { name: '导出实体', exact: true })).toBeFocused()
   await page.keyboard.press('ArrowDown')
+  await expect(page.getByRole('menuitem', { name: '让助手调整此实体', exact: true })).toBeFocused()
+  await page.keyboard.press('ArrowDown')
   await expect(keptRemove).toBeFocused(); await expect(keptRemove).toBeEnabled()
   await expect(keptRemove).toHaveCSS('color', 'rgb(160, 53, 46)')
   await page.keyboard.press('Escape'); await expect(keptActions).toBeFocused()

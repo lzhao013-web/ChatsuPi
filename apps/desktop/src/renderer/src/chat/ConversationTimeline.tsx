@@ -1,0 +1,281 @@
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type RefObject, type ReactNode } from 'react'
+import { ArrowDown, ArrowUp, AudioLines, Check, ChevronRight, Copy, CornerDownRight, Eye, EyeOff, GitFork, Layers3, Pencil, RotateCcw, Sparkles, Trash2 } from 'lucide-react'
+import { conversationRows, type SessionChatState, type ChatCommand, type RunIntent, type RunSummary } from '@chatsupi/core/chat-contracts'
+import { activeSpeech, speechMessage, speechVersion } from '@chatsupi/core/speech'
+import { SpeechAttachment, type useReplySpeech } from './ReplySpeech'
+import { resolveReplyDisplayMode } from '@chatsupi/core/configuration'
+import { useConfirm } from '../components/ui/confirm-dialog'
+import type { useChat } from './useChat'
+import { configurationDestinations } from './ConfigurationGuide'
+import { InlineMessageEditor } from './ContentEditors'
+import { ReplyActivity, runStatusTones } from './ExecutionTrace'
+import { ActivityFold } from './ActivityToggle'
+import { ProcessingLive, ProcessingTrace, Recovery } from './ProcessingTrace'
+import { GenerationStatus } from './GenerationStatus'
+import { MarkdownContent } from './MarkdownContent'
+import { RegexReply } from './RegexReply'
+import { statusPanelModuleId } from '@chatsupi/core/status-panel'
+import { StatusReply } from './StatusReply'
+import { StartingStatusPanel } from './StatusActions'
+import { activeDrawing, PictureDetails } from './IllustrationDialog'
+import type { ReplyResource } from '@chatsupi/core/entity-content'
+import { MessageResources, ResourcePlayback, ResourceValue } from './ResourceValue'
+import { MessageFooter } from './MessageFooter'
+import { AssetImage, EntityAvatar } from './Appearance'
+import { formatDateDivider, localDateKey } from './appearance-styles'
+import { runStatusNames as statusNames } from './transcript'
+import type { useSessionPanels } from './useSessionPanels'
+import type { Editor } from './WorkspaceDialogs'
+import type { GenerationControls } from './session-controls'
+
+interface Props {
+  state: SessionChatState
+  actions: Pick<ReturnType<typeof useChat>, 'busy' | 'send' | 'setError'>
+  generation: GenerationControls
+  panels: ReturnType<typeof useSessionPanels>
+  replySpeech: ReturnType<typeof useReplySpeech>
+  perform: (command: ChatCommand) => Promise<void>
+  activeInlineEdit: string | null
+  setInlineEditId: (id: string | null) => void
+  lockedMessage: (id: string | undefined) => boolean
+  setEditor: (editor: Editor) => void
+  choose: (id: string) => void
+  follow: RefObject<boolean>
+}
+
+export function ConversationTimeline({ state, actions: { busy, send, setError }, generation, panels, replySpeech, perform,
+  activeInlineEdit, setInlineEditId, lockedMessage, setEditor, choose, follow }: Props) {
+  const { currentEntity: entity, session } = state
+  const { active, live, canSend, generationBlocked, statusPending, statusFailed } = generation
+  const { statusPanel, statusTurns, statusOperations, actionPanels, statusViews, statusViewKey, changeStatusView,
+    startingPanels, startingSelection, showStartingStatus, selectStartingStatus } = panels
+  const openPreview = (intent: RunIntent) => setEditor({ kind: 'input-preview', intent })
+  const destinations = useMemo(() => configurationDestinations(state.toolCalls, state), [state])
+  const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null)
+  const { ask, confirmDialog } = useConfirm()
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => () => { if (copyTimer.current) clearTimeout(copyTimer.current) }, [])
+  const copyMessage = async (messageId: string, text: string) => {
+    if (!text) return
+    try {
+      await window.chatsupiChat.copyText(text)
+      setCopiedMessageId(messageId)
+      if (copyTimer.current) clearTimeout(copyTimer.current)
+      copyTimer.current = setTimeout(() => setCopiedMessageId((current) => current === messageId ? null : current), 1600)
+    } catch { setError('无法写入系统剪贴板，请重试。') }
+  }
+  const inlineByMessage = useMemo(() => {
+    const ids = new Set(state?.inlineResourceIds)
+    const grouped = new Map<string, ReplyResource[]>()
+    for (const resource of state?.replyResources ?? []) if (ids.has(resource.id)) {
+      const items = grouped.get(resource.messageId)
+      if (items) items.push(resource)
+      else grouped.set(resource.messageId, [resource])
+    }
+    return grouped
+  }, [state?.replyResources, state?.inlineResourceIds])
+  const requestedClip = replySpeech.clips.find(c => c.id === replySpeech.playId)
+  const playingId = requestedClip && session?.messages.some(m => m.id === requestedClip.messageId && speechVersion(m) === requestedClip.versionKey && m.text === requestedClip.sourceText) ? requestedClip.id : undefined
+  const statusLocked = busy || !!active || generationBlocked
+  const closeInlineEdit = useCallback((messageId: string) => {
+    setInlineEditId(null)
+    requestAnimationFrame(() => {
+      document.querySelector<HTMLButtonElement>(`[data-message-id="${messageId}"] button[aria-label="编辑"]`)?.focus({ preventScroll: true })
+    })
+  }, [setInlineEditId])
+  const latestRun = state.executions.at(-1)
+  const rows = conversationRows(session.messages, state.executions, state.dismissedRunIds)
+  const liveContent = (replyId: string, renderText: (text: string, streaming?: boolean) => ReactNode) => {
+    if (active?.replyId !== replyId || !live) return null
+    const run = state.executions.find(r => r.id === active.runId)
+    const hold = run?.processing?.hold
+    const saved = state.runSteps.find((step) => step.runId === active.runId && step.sequence === live.sequence)
+    const extensionId = active.result.kind === 'extend' ? active.result.messageId : null
+    const extension = extensionId ? session?.messages.find((message) => message.id === extensionId) : undefined
+    const combined = extension?.author === 'model' ? extension.text + live.text : live.text
+    const statusInActivity = live.phase === 'thinking' || (live.phase === 'tools' && state.toolCalls.some(call => call.runId === active.runId))
+    const label = live.phase === 'output' && hold ? '正在生成回复'
+      : live.phase === 'tools' ? '等待模型继续回答'
+      : live.phase === 'waiting' && active.result.kind === 'replace' ? '正在重新生成'
+      : live.phase === 'waiting' && active.result.kind === 'extend' ? '正在续写' : undefined
+    return <div className="live-output" data-testid="streaming-message" aria-busy="true">
+      {run?.processing
+        ? <ProcessingLive run={run} phase={live.phase} step={active.phase === live.phase ? active.processingStep : undefined}
+          showStatus={!statusInActivity} label={label} draft={hold ? live.text : undefined} />
+        : !statusInActivity && <GenerationStatus phase={live.phase} label={label} />}
+      {!hold && !saved?.toolCallIds.length && live.text && <Fragment key={live.sequence}>{renderText(combined, live.phase === 'output')}</Fragment>}
+    </div>
+  }
+  const outcome = (attempts: RunSummary[], dismiss?: () => void) => {
+    const latest = attempts.at(-1)
+    const unfinished = latest && ['failed', 'cancelled', 'interrupted'].includes(latest.status)
+    const unknown = state.toolCalls.some((call) => call.status === 'unknown' && attempts.some((run) => run.id === call.runId))
+    const recovery = latest?.processing && <><Recovery run={latest} state={state} send={send} />{unfinished && <ActivityFold key={latest.id} summary="查看这次处理记录"><ProcessingTrace run={latest} /></ActivityFold>}</>
+    const warning = unknown && <p className="warning-box my-2">有工具结果未知，外部操作可能已经发生，请先核实。</p>
+    if (dismiss && latest && latest.status !== 'running') {
+      const heading = { succeeded: '未产生最终回答', failed: '生成失败', cancelled: '生成已取消', interrupted: '生成已中断' }[latest.status]
+      return <header className="execution-summary">
+        <div className="execution-summary-row">
+          <h3>{heading}</h3>
+          <button type="button" className="chat-inline-button is-danger" disabled={busy} title="移除卡片并排除本轮工具历史，不再从断点继续。执行记录和历史请求仍保留。" onClick={dismiss}><Trash2 size={13} aria-hidden="true" />从聊天中移除</button>
+        </div>
+        {latest.error && <p className={`run-notice ${runStatusTones[latest.status]}`}>{latest.error}</p>}
+        {recovery}{warning}
+      </header>
+    }
+    return unfinished || unknown || latest?.processing?.recovery ? <div className="reply-outcome">
+      {unfinished && <p className={`run-notice my-2 ${runStatusTones[latest.status]}`}>本次尝试：{statusNames[latest.status]}。{latest.error || '未完成输出默认不参与上下文。'}</p>}
+      {recovery}{warning}
+    </div> : null
+  }
+  const destinationLinks = (runs: RunSummary[]) => runs.flatMap(run => Array.from(destinations?.get(run.id) ?? [], ([key, ref]) => <button key={`${run.id}:${key}`} type="button" className="text-button" onClick={() => {
+    if (ref.kind === 'session') choose(ref.id)
+    else if (ref.kind === 'global') setEditor({ kind: 'global', initialPage: ref.page })
+    else if (ref.kind === 'scene') setEditor({ kind: 'scene-settings', scene: state.scenes.find(s => s.id === ref.id)! })
+    else if (ref.kind === 'preset') setEditor({ kind: 'presets', presetId: ref.id })
+    else setEditor({ kind: 'entity', entity: state.entities.find(e => e.id === ref.id)! })
+  }}>打开「{ref.label}」</button>))
+  async function removeSpeech(clipId: string, sessionId: string) {
+    if (!await ask({ title: '删除语音？', description: '只删除这段音频，消息和参考音频保留。', confirmLabel: '删除语音', cancelLabel: '取消', tone: 'danger' })) return
+    try { await window.chatsupiSpeech.remove(sessionId, clipId) }
+    catch (error) { setError(error instanceof Error ? error.message : '删除语音失败。') }
+  }
+  return <>
+    <ResourcePlayback.Provider value={{ playId: playingId, consumed: replySpeech.consumed }}><div className="message-column">
+      {!rows.length && <div className="empty-conversation"><Sparkles size={28} /><h3>开始这一段对话</h3><p>模块提供默认内容，你决定实际发送什么。</p><button className="text-button" onClick={() => setEditor({ kind: 'entity', entity: state.currentEntity })}>编辑指令与资料</button></div>}
+      {rows.map(({ id, message, attempts, detached }, rowIndex) => {
+        const previousMessage = rows.slice(0, rowIndex).reverse().find((row) => row.message)?.message
+        const dateKey = message ? localDateKey(message.createdAt) : ''
+        const showDateDivider = !!message && !!dateKey && dateKey !== (previousMessage ? localDateKey(previousMessage.createdAt) : '')
+        const dateLabel = showDateDivider ? formatDateDivider(message.createdAt) : ''
+        const index = message ? session.messages.indexOf(message) : -1
+        const generating = active?.replyId === id && !((live?.phase === 'settling' || live?.phase === 'attaching') && message?.runId === active.runId)
+        const authorId=message?.speaker?.id ?? attempts.at(-1)?.speakerId ?? session.entityId
+        const author=state.entities.find(e=>e.id===authorId)
+        const displayMode = resolveReplyDisplayMode(author?.replyDisplayMode, session.settings.replyDisplayMode)
+        const memberView=state.memberViews?.[authorId]
+        const rowSession=memberView ? {...session,entityId:authorId,context:memberView.context} : session
+        const rowVoice=author && activeSpeech(author,rowSession)
+        const rowDrawing=author && activeDrawing(author,rowSession)
+        const rowPanel=memberView ? memberView.panel : statusPanel
+        const statusTurn = memberView ? rowPanel?.turns.find(t=>t.messageId===id) : statusTurns.get(id)
+        const currentPanel = rowPanel?.current?.messageId === id && actionPanels.some(({ panel }) => panel.instanceId === rowPanel.instanceId) ? rowPanel : undefined
+        const extending = generating && active.result.kind === 'extend'
+        const renderText = (text: string, streaming = false) => <RegexReply text={text} streaming={streaming} className={streaming ? 'message-text chat-prose streaming-text' : 'message-text chat-prose'}
+          depth={index < 0 ? 0 : session.messages.length - index - 1} rules={generating ? (extending && message?.author !== 'model' ? [] : active.regexRules) : session.scene ? session.scene.rulesBySpeaker?.[authorId] ?? [] : state.replyRegex.rules}
+          issue={generating ? undefined : session.scene ? session.scene.ruleIssues?.[authorId] ?? null : state.replyRegex.issue} copy={message && !generating ? (shown) => void copyMessage(id, shown) : undefined} />
+        if (!message) return <article key={id} className="message-card from-assistant execution-message" aria-label="助手执行记录" data-testid="execution-message" data-reply-id={id}>
+          {session.scene && <div className="message-meta"><strong>{author?.name}</strong></div>}
+          {detached && <div className="message-meta">原定位消息已删除</div>}
+          {outcome(attempts, generating ? undefined : () => send({ type: 'execution.dismiss', sessionId: session.id, runId: attempts.at(-1)!.id }))}
+          <ReplyActivity {...{ attempts, message, state, send, busy, renderText, displayMode }} live={generating ? live : undefined}>{liveContent(id, renderText)}</ReplyActivity>
+          {!!destinations?.get(attempts.at(-1)?.id ?? '')?.size && <div className="reply-footer">{destinationLinks(attempts)}</div>}
+          <MessageResources items={inlineByMessage.get(id)?.filter(r => attempts.some(a => a.id === r.versionKey)) ?? []} />
+          {state.illustrations?.filter(p => p.messageId === id && attempts.some(a => a.id === p.runId)).map(p => <PictureDetails key={p.id} picture={p} onAttach={() => setEditor({ kind: 'attach-image', imageId: p.id })} />)}
+        </article>
+        const entry = state.messageEntries[message.id]
+        const role = entry.mode.kind === 'system' ? 'system' : entry.mode.role
+        const roleLabel = role === 'system' ? '已移入系统区'
+          : message.author === 'manual' || role !== (message.author === 'user' ? 'user' : 'assistant')
+            ? role === 'user' ? '作为用户消息' : '作为助手消息' : null
+        const showMeta = !!roleLabel || message.edited || !entry.enabled || message.status !== 'complete'
+        const authorLabel = message.author === 'user' ? '你的消息' : message.author === 'manual' ? '手动消息' : `${message.speaker?.name ?? entity?.name}的回复`
+        const locked = lockedMessage(message.id)
+        const isInlineEditing = activeInlineEdit === message.id
+        const isLatestReply = rowIndex === rows.length - 1 && message.author !== 'user' && !generating
+        const copied = copiedMessageId === message.id
+        const voiceVersion = speechVersion(message)
+        const clip = replySpeech.clips.find((clip) => clip.messageId === id && clip.versionKey === voiceVersion)
+        const speechJob = replySpeech.jobs.find((job) => job.messageId === id && job.versionKey === voiceVersion)
+        const messageInlineResources = inlineByMessage.get(id)?.filter(r => r.versionKey === voiceVersion) ?? []
+        const speechAudioResource = clip ? messageInlineResources.find(r => r.content.kind === 'audio' && r.content.value === clip.id) : undefined
+        const remainingInlineResources = speechAudioResource ? messageInlineResources.filter(r => r !== speechAudioResource) : messageInlineResources
+        const shownAttempts = attempts.filter((run) => run.id === (generating ? active.runId : message.runId))
+        const content = isInlineEditing
+          ? <InlineMessageEditor key={message.id} session={session} message={message} entry={entry} save={perform} close={() => closeInlineEdit(message.id)} />
+          : <>
+            {message.images?.length && <div className="message-image-strip">{message.images.map(({ assetId, resourceId }, i) => <AssetImage zoomable key={resourceId} id={assetId} alt={`消息附图 ${i + 1}`} className="message-image" />)}</div>}
+            {showMeta && <div className="message-meta">{message.author === 'manual' && <strong>手动消息</strong>}{roleLabel && <span>{roleLabel}</span>}{message.edited && <span>已编辑</span>}{!entry.enabled && <span>已排除</span>}{message.status !== 'complete' && <span>未完成 · {message.status === 'cancelled' ? '取消' : '失败'}</span>}</div>}
+            <ReplyActivity {...{ message, state, send, busy, renderText, displayMode }} attempts={shownAttempts} live={generating ? live : undefined}>
+              {generating ? <>{((extending && message.author !== 'model') || shownAttempts.some(r => r.processing?.hold)) && message.text && (message.author === 'model' ? renderText(message.text) : <MarkdownContent text={message.text} className="message-text chat-prose" />)}{liveContent(id, renderText)}</>
+                : message.text && (message.author === 'model' ? renderText(message.text) : <MarkdownContent text={message.text} className="message-text chat-prose" />)}
+            </ReplyActivity>
+            {outcome(attempts)}
+          </>
+        return <Fragment key={id}>
+          {showDateDivider && <div className="message-date-divider" role="separator" aria-label={dateLabel}><span>{dateLabel}</span></div>}
+          <article aria-label={authorLabel} data-testid="chat-message" data-message-id={message.id} data-reply-id={message.author === 'model' ? message.id : undefined} className={`message-card ${message.author === 'user' ? 'from-user' : 'from-assistant'} ${!entry.enabled ? 'is-excluded' : ''} ${isLatestReply ? 'is-latest-reply' : ''} ${isInlineEditing ? 'is-inline-editing' : ''}`}>
+          {session.scene && message.speaker && <div className="scene-author"><EntityAvatar entity={author ?? message.speaker} />{message.speaker.name}</div>}
+          {message.author === 'user' && !isInlineEditing ? <div className="user-message-bubble" data-testid="user-message-bubble">{content}</div> : content}
+          <MessageResources items={remainingInlineResources} />
+          {state.illustrations?.filter(p => p.messageId === id && p.runId === message.runId && p.greetingIndex === (message.author === 'initial' ? message.greetingIndex ?? 0 : 0)).map(p => <PictureDetails key={p.id} picture={p} onAttach={() => setEditor({ kind: 'attach-image', imageId: p.id })} />)}
+          {active?.runId === message.runId && live?.phase === 'attaching' && attempts.find(r => r.id === message.runId) && <ProcessingLive run={attempts.find(r => r.id === message.runId)!} phase="attaching" step={active.processingStep} />}
+
+          {(clip || speechJob) && <SpeechAttachment key={`${id}:${voiceVersion}`} {...{ clip }} job={speechJob}
+            audio={speechAudioResource ? <ResourceValue result={speechAudioResource.content} label={speechAudioResource.label} playback /> : undefined}
+            stale={clip?.sourceText !== message.text} sessionId={session.id} remove={(clipId) => void removeSpeech(clipId, session.id)} report={setError} />}
+          {rowPanel && statusTurn && <StatusReply key={statusTurn.runId} panel={rowPanel} turn={statusTurn} session={session} send={send}
+            locked={statusLocked || isInlineEditing} currentView={currentPanel && statusOperations ? {
+              view: statusViews[statusViewKey(currentPanel.instanceId)] ?? { section: 'panel', expanded: true },
+              change: (view) => changeStatusView(currentPanel.instanceId, view), operations: statusOperations,
+            } : undefined} />}
+          {!isInlineEditing && <MessageFooter {...{ message, attempts, state, send }} busy={busy || statusPending} links={destinationLinks(shownAttempts)}
+            primary={<>
+              <button type="button" disabled={!message.text} className="icon-button" data-copied={copied || undefined} aria-label="复制" title={copied ? '已复制正文' : message.author === 'model' && state.replyRegex.rules.some((rule) => rule.enabled && rule.target !== 'context') ? '复制消息原文' : '复制消息'} onClick={() => void copyMessage(message.id, message.text)}>{copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}</button>
+              <button type="button" disabled={busy || locked} className="icon-button" aria-label="编辑" title="编辑消息" onClick={() => setInlineEditId(message.id)}><Pencil size={14} aria-hidden="true" /></button>
+              <button type="button" disabled={busy || locked} className="icon-button" aria-label="参与上下文" aria-pressed={entry.enabled} title={entry.enabled ? '模型可见，点击排除上下文' : '模型不可见，点击参与上下文'} onClick={() => send({ type: 'message.save', sessionId: session.id, version: session.version, messageId: message.id, text: message.text, role, enabled: !entry.enabled })}>{entry.enabled ? <Eye size={14} aria-hidden="true" /> : <EyeOff size={14} aria-hidden="true" />}</button>
+              {state.generation.regenerate?.messageId === message.id && <button type="button" className="icon-button" aria-label="重新生成" title="重新生成回复" disabled={busy || !!active || statusPending || generationBlocked || !canSend} onClick={() => send({ type: 'regenerate', sessionId: session.id, version: session.version, messageId: message.id })}><RotateCcw size={14} aria-hidden="true" /></button>}
+              {state.generation.continue?.messageId === message.id && <button type="button" className="icon-button" aria-label="续写" title="续写末尾回复" disabled={busy || !!active || statusPending || statusFailed || generationBlocked || !canSend} onClick={() => send({ type: 'continue', sessionId: session.id, version: session.version, messageId: message.id })}><CornerDownRight size={14} aria-hidden="true" /></button>}
+            </>}
+            menu={(activate, records) => <>
+              {rowVoice && author && speechMessage(message) && <button type="button" disabled={generating || (speechJob !== undefined && speechJob.phase !== 'failed')}
+                onClick={() => activate(() => setEditor({ kind: 'speech', target: { sessionId: session.id, messageId: id, instanceId: rowVoice.instanceId,
+                  version: session.version, entityRevision: author.revision, globalRevision: state.global.revision } }))}>
+                <AudioLines size={14} aria-hidden="true" />{clip ? '重新生成语音' : '生成语音'}</button>}
+              {rowDrawing && !state.moduleIssues[rowDrawing.instanceId] && <button type="button" disabled={busy || !!active} onClick={() => activate(() => setEditor({ kind: 'illustration', messageId: id, sessionId: session.id }))}><Sparkles size={14} />画一张</button>}
+              <button type="button" disabled={busy || locked || index === 0 || lockedMessage(session.messages[index - 1]?.id)} onClick={() => activate(() => send({ type: 'message.move', sessionId: session.id, version: session.version, messageId: message.id, direction: 'up' }))}><ArrowUp size={14} aria-hidden="true" />上移消息</button>
+              <button type="button" disabled={busy || locked || index === session.messages.length - 1 || lockedMessage(session.messages[index + 1]?.id)} onClick={() => activate(() => send({ type: 'message.move', sessionId: session.id, version: session.version, messageId: message.id, direction: 'down' }))}><ArrowDown size={14} aria-hidden="true" />下移消息</button>
+              {records}
+              <button type="button" disabled={busy || !!active || statusPending || generationBlocked} onClick={() => activate(() => {
+                follow.current = true
+                send({ type: 'session.fork', sessionId: session.id, version: session.version, messageId: message.id })
+              })}><GitFork size={14} aria-hidden="true" />从这里分叉</button>
+              {state.generation.continue?.messageId === message.id && <button type="button" aria-haspopup="dialog" onClick={() => activate(() => openPreview({ type: 'continue', messageId: message.id }))}><Layers3 size={14} aria-hidden="true" />预览续写的上下文</button>}
+              {state.generation.regenerate?.messageId === message.id && <button type="button" aria-haspopup="dialog" onClick={() => activate(() => openPreview({ type: 'regenerate', messageId: message.id }))}><Layers3 size={14} aria-hidden="true" />预览重新生成的上下文</button>}
+              {message.author === 'initial' && <details className="message-initialization">
+                <summary><ChevronRight size={14} aria-hidden="true" />开场白初始化来源 · 只读</summary>
+                <pre>{JSON.stringify(message.initialization, null, 2)}</pre>
+              </details>}
+              <div className="message-more-divider" role="separator" />
+              <button type="button" className="danger-button" disabled={busy || locked} onClick={() => activate(() => void (async () => {
+                const hasMemoryWrites = state.memoryWriteMessageIds.includes(message.id)
+                if (await ask({
+                  title: '删除消息？',
+                  description: '确定删除这条消息吗？',
+                  impact: hasMemoryWrites
+                    ? '对应工具历史将自动排除上下文，此回复写入且未被后续修改的记忆条目也将一并回滚；原始执行记录和过去的请求快照仍保留。'
+                    : '对应工具历史将自动排除上下文，原始执行记录和过去的请求快照仍保留。',
+                  warning: '此操作无法撤销。',
+                  confirmLabel: '删除消息',
+                  destructiveIcon: true,
+                })) send({ type: 'message.delete', sessionId: session.id, version: session.version, messageId: message.id })
+              })())}><Trash2 size={14} aria-hidden="true" />删除消息</button>
+            </>}
+          />}
+        </article>
+        </Fragment>
+      })}
+      {latestRun?.replyId === null && outcome([latestRun])}
+      {state.resourceSurfaces?.map(surface => <section key={surface.instanceId} aria-label={surface.label} className="status-start-panel"><div className="status-start-header"><h3>{surface.label}</h3></div><MessageResources items={surface.resources} /></section>)}
+      {entity?.instances.filter(instance => instance.moduleId === statusPanelModuleId &&
+        session.context.includedInstances.includes(instance.instanceId) && (session.context.instanceStates[instance.instanceId] ?? instance.enabled) &&
+        state.moduleIssues[instance.instanceId]).map(instance => <p key={instance.instanceId} className="warning-box status-start-panel" role="alert">
+        状态面板不可用：{state.moduleIssues[instance.instanceId]}
+      </p>)}
+      {showStartingStatus && statusOperations && <StartingStatusPanel panels={startingPanels} operations={statusOperations}
+        selectedId={startingSelection ?? statusPanel?.instanceId} select={selectStartingStatus} locked={statusLocked} />}
+    </div></ResourcePlayback.Provider>
+    <span className="sr-only" role="status" aria-live="polite">{copiedMessageId ? '已复制消息正文' : ''}</span>
+    {confirmDialog}
+  </>
+}

@@ -1,0 +1,144 @@
+import { useId, useState, type RefObject, type ReactNode } from 'react'
+import { ArrowDown, Layers3, Play, RotateCcw, Send, Sparkles, Square, X } from 'lucide-react'
+import type { SessionChatState, RunIntent } from '@chatsupi/core/chat-contracts'
+import { defaultAutoReplyLimit } from '@chatsupi/core/configuration'
+import type { SessionThinkingLevel } from '@chatsupi/core/model'
+import { Button } from '../components/ui/button'
+import type { useChat } from './useChat'
+import { referenceLabel } from './ConfigurationGuide'
+import { ContextUsage } from './ContextUsage'
+import { ComposerModelPicker } from './ComposerModelPicker'
+import { ComposerNotices } from './ComposerNotices'
+import { AttachImageButton } from './ChatImages'
+import { AssetImage } from './Appearance'
+import { SceneSpeakerPicker } from './SceneSpeakerPicker'
+import type { useComposerDraft } from './useComposerDraft'
+import type { Editor } from './WorkspaceDialogs'
+import type { GenerationControls } from './session-controls'
+
+const wrapPairs: Record<string, [string, string]> = {
+  '"': ['"', '"'],
+  '“': ['“', '”'],
+  '「': ['「', '」'],
+  '『': ['『', '』'],
+  '*': ['*', '*'],
+}
+
+interface Props {
+  state: SessionChatState
+  actions: Pick<ReturnType<typeof useChat>, 'busy' | 'execute' | 'send' | 'setError' | 'patchSessionSettings' | 'sceneNotices'>
+  draftState: ReturnType<typeof useComposerDraft>
+  generation: GenerationControls
+  setEditor: (editor: Editor) => void
+  editing: boolean
+  atBottom: boolean
+  scrollToBottom: (smooth: boolean) => void
+  follow: RefObject<boolean>
+  inputPreview: ReactNode
+}
+
+export function Composer({ state, actions, draftState, generation, setEditor, editing, atBottom, scrollToBottom, follow, inputPreview }: Props) {
+  const { session, sceneTurn } = state
+  const { busy, execute, send, setError, patchSessionSettings, sceneNotices } = actions
+  const { active, live, generationBlocked, canSend, canConnect, statusPending, statusFailed, modelChoosesSpeaker } = generation
+  const { images, references, text: draft, hasDraft, intent: composerIntent, composing, composerRef, attachImages } = draftState
+  const [importingImages, setImportingImages] = useState(false)
+  const modelBlockerId = useId()
+  const openPreview = (intent: RunIntent = composerIntent()) => setEditor({ kind: 'input-preview', intent })
+  const resume = !active && !sceneTurn ? state.generation.resume : null
+  const sceneNotice = sceneNotices[session.id]
+  const submit = async () => {
+    if (statusPending || statusFailed || sceneTurn) return
+    try {
+      const result = await execute({ ...composerIntent(), sessionId: session.id, version: session.version })
+      if (result.kind === 'run') draftState.sent(session.id)
+      follow.current = true
+    } catch (cause) { setError(cause instanceof Error ? cause.message : hasDraft ? '发送失败' : '生成失败') }
+  }
+  const modifierToSubmit = state.global.chatPreferences.sendShortcut === 'modifier-enter'
+  const submitHint = modifierToSubmit ? 'Ctrl/Cmd+Enter 提交，Enter 换行' : 'Enter 提交，Shift+Enter 换行'
+  const thinkingIssue = state.sessionThinking?.issue ?? null
+  const updateSessionModel = (modelProfileId: string): Promise<void> => {
+    return patchSessionSettings({ type: 'session.model', sessionId: session.id, version: session.version, modelProfileId })
+  }
+  const updateSessionThinking = (thinkingLevel: SessionThinkingLevel | undefined, modelProfileId: string): Promise<void> => {
+    return patchSessionSettings({ type: 'session.thinking', sessionId: session.id, version: session.version, modelProfileId, level: thinkingLevel ?? null })
+  }
+  return <footer className="composer">
+    {!atBottom && <div className="scroll-to-bottom-anchor">
+      <button type="button" className={`scroll-to-bottom ${active ? 'is-streaming' : ''}`} aria-label="回到底部" title="回到底部" onClick={() => scrollToBottom(true)}>
+        <ArrowDown size={15} aria-hidden="true" />
+        {active && <span className="activity-dot" aria-hidden="true" />}
+      </button>
+    </div>}
+    {sceneNotice && <p className="hint composer-scene-notice" role="status">{sceneNotice}</p>}
+    <div className="composer-shell">
+    {(images.length > 0 || references.length > 0) && <div className="composer-attachments">
+      {images.map((id, i) => <div key={id} className="composer-image"><AssetImage id={id} alt={`待发送图片 ${i + 1}`} className="composer-image-thumb" /><button type="button" aria-label={`移除图片 ${i + 1}`} onClick={() => draftState.removeImage(session.id, id)}><X size={13} /></button></div>)}
+      {references.map(ref => <div key={`${ref.kind}:${ref.id}`} className="composer-attachment-chip"><span>{referenceLabel(ref)}</span><button type="button" className="text-button" aria-label={`移除草稿引用：${referenceLabel(ref)}`} onClick={() => draftState.removeReference(session.id, ref)}>移除</button></div>)}
+    </div>}
+    <textarea ref={composerRef} aria-label="输入消息" aria-description={submitHint} title={submitHint} rows={1} placeholder={session.messages.length === 1 && session.messages[0].author === 'initial' && state.executions.length === 0 ? '输入回应，或留空点击右侧「生成回复」继续…' : '输入消息…'} value={draft}
+      onChange={(event) => draftState.setText(session.id, event.target.value)}
+      onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }}
+      onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing || composing.current) return
+        if (!event.ctrlKey && !event.metaKey && !event.altKey) {
+          const pair = wrapPairs[event.key]
+          const area = event.currentTarget
+          if (pair && area.selectionStart !== area.selectionEnd) {
+            event.preventDefault()
+            const start = area.selectionStart
+            const end = area.selectionEnd
+            const next = `${draft.slice(0, start)}${pair[0]}${draft.slice(start, end)}${pair[1]}${draft.slice(end)}`
+            draftState.setText(session.id, next)
+            requestAnimationFrame(() => {
+              composerRef.current?.setSelectionRange(start + pair[0].length, end + pair[0].length)
+            })
+            return
+          }
+        }
+        if (event.key === 'Enter' && !event.shiftKey && (!modifierToSubmit || (!event.altKey && (event.ctrlKey || event.metaKey)))) {
+          event.preventDefault(); if (!busy && !active && !importingImages && !generationBlocked && canSend) void submit()
+        }
+      }} />
+    <div className="composer-toolbar">
+      <div className="composer-status">
+        <AttachImageButton add={ids => attachImages(session.id, ids)} report={setError} pending={setImportingImages} />
+        <ContextUsage key={`usage-${session.id}`} state={state} hasDraft={hasDraft}
+          openPreview={() => setEditor({ kind: 'input-preview', intent: composerIntent(), fromUsage: true })}
+          preview={inputPreview} />
+        <ComposerNotices key={`notices-${session.id}`} modelBlocked={!canConnect} chatGptSubscription={state.sessionModel?.provider.kind === 'chatgpt-subscription'} thinkingIssue={thinkingIssue}
+          canResetThinking={state.sessionThinking?.sessionOverride !== null && state.sessionThinking?.sessionOverride !== undefined}
+          blockerId={modelBlockerId} tools={state.tools}
+          resetThinking={() => updateSessionThinking(undefined, session.settings.modelProfileId)}
+          openModelSettings={() => setEditor({ kind: 'global', showModelConnection: true })} />
+        {resume?.issue && <span className="hint" role="status">{resume.issue}</span>}
+      </div>
+      {session.scene && <SceneSpeakerPicker key={session.id} scene={session.scene} entities={state.entities} activeId={active?.speakerId} activity={sceneTurn} modelChooses={modelChoosesSpeaker} disabled={busy || generationBlocked} choose={speakerId => {
+        const current = modelChoosesSpeaker && !session.scene!.speakerPinned ? null : session.scene!.nextSpeakerId
+        if (speakerId !== current) send({ type: 'session.speaker', sessionId: session.id, version: session.version, speakerId })
+        composerRef.current?.focus()
+      }} />}
+      <div className="composer-actions">
+        {resume && !resume.issue && <>
+          <button type="button" className="icon-button composer-preview-entry" aria-label="预览断点续跑的上下文" title="预览断点续跑的上下文" aria-haspopup="dialog" onClick={() => openPreview({ type: 'resume', runId: resume.runId })}><Layers3 size={14} aria-hidden="true" /></button>
+          <Button variant="secondary" className="secondary-button" disabled={busy || statusPending || (statusFailed && resume.result.kind !== 'replace') || generationBlocked || !canSend} onClick={() => send({ type: 'resume', sessionId: session.id, version: session.version, runId: resume.runId })}><Play size={12} />从断点继续</Button>
+        </>}
+        {!active && !sceneTurn && state.generation.retry && <><button type="button" className="icon-button composer-preview-entry" aria-label="预览重试的上下文" title="预览重试的上下文" aria-haspopup="dialog" onClick={() => openPreview({ type: 'retry', runId: state.generation.retry!.runId })}><Layers3 size={14} aria-hidden="true" /></button><Button variant="secondary" className="secondary-button" disabled={busy || statusPending || (statusFailed && state.generation.retry.result.kind !== 'replace') || generationBlocked || !canSend} onClick={() => send({ type: 'retry', sessionId: session.id, version: session.version, runId: state.generation.retry!.runId })}><RotateCcw size={12} />重试</Button></>}
+        <ComposerModelPicker key={session.id} config={state.global} showToolNotice={state.toolGrants.length > 0 || state.toolGroups.some(group => group.enabled)} modelProfileId={session.settings.modelProfileId}
+          sessionThinkingLevels={session.settings.thinkingLevels}
+          modelThinking={state.modelThinking} thinking={state.sessionThinking} busy={busy} locked={generationBlocked || !!active || statusPending}
+          onChange={updateSessionModel}
+          onChangeThinking={updateSessionThinking} />
+        {!active && !sceneTurn && !!session.scene && session.scene.memberIds.length > 1 && <Button variant="secondary" className="secondary-button" disabled={busy || statusPending || statusFailed || generationBlocked || !canSend}
+          title={`最多接话 ${session.settings.autoReplyLimit ?? defaultAutoReplyLimit} 条，不发送草稿`}
+          onClick={() => send({ type: 'scene.auto-reply', sessionId: session.id, version: session.version })}><Play size={12} />自动接话</Button>}
+        {sceneTurn
+          ? <Button disabled={sceneTurn.phase === 'stopping'} onClick={() => send({ type: 'scene.stop-turn', sessionId: session.id, activityId: sceneTurn.id })}><Square size={12} />{sceneTurn.kind === 'auto' ? '停止接话' : '停止生成'}</Button>
+          : active ? <Button disabled={busy} onClick={() => send({ type: 'stop', sessionId: session.id, runId: active.runId })}><Square size={12} />{active.hasRunGrant ? '收回授权并停止' : live?.phase === 'settling' ? '停止处理' : '停止生成'}</Button>
+          : <Button disabled={busy || importingImages || statusPending || statusFailed || generationBlocked || !canSend} title={statusFailed ? '请先重试或跳过状态结算' : editing ? '请先保存或取消正在编辑的消息' : submitHint} aria-describedby={!canSend ? modelBlockerId : undefined} onClick={() => void submit()}>{hasDraft ? <><Send size={12} />发送</> : <><Sparkles size={12} />生成回复</>}</Button>}
+      </div>
+    </div>
+    </div>
+  </footer>
+}
