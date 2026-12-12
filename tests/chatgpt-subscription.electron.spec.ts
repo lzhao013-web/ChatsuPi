@@ -1,5 +1,5 @@
 import { inspectChat } from './fixtures/inspect-chat'
-import { _electron as electron, expect, test, type ElectronApplication } from '@playwright/test'
+import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -12,8 +12,8 @@ interface MockOpenAI {
   requests: { bearer: string | null; body: Record<string, unknown> }[]
 }
 
-async function mockOpenAI(app: ElectronApplication) {
-  await app.evaluate(({ app, shell }) => {
+async function mockOpenAI(app: ElectronApplication, failure?: 'network' | 'http' | 'scope' | 'invalid') {
+  await app.evaluate(({ app, shell }, failure) => {
     const mock: MockOpenAI = { loginUrls: [], grants: [], requests: [] }
     Object.assign(app, { chatGptTest: mock })
     shell.openExternal = async (url) => { mock.loginUrls.push(url) }
@@ -27,8 +27,11 @@ async function mockOpenAI(app: ElectronApplication) {
         if (grant === 'refresh_token' && params.get('refresh_token') !== 'synthetic-refresh-secret') throw new Error('未使用已保存的刷新凭据')
         if (grant !== 'authorization_code' && grant !== 'refresh_token') throw new Error('不支持的授权方式')
         mock.grants.push(grant)
+        if (failure === 'network') throw new TypeError('fetch failed', { cause: Object.assign(new Error('synthetic-secret'), { code: 'ECONNRESET' }) })
+        if (failure === 'http') return Response.json({ error: 'synthetic-secret' }, { status: 403 })
+        if (failure === 'invalid') return new Response('synthetic-secret')
         return Response.json({ access_token: `synthetic-${grant}-access`, refresh_token: grant === 'authorization_code' ? 'synthetic-refresh-secret' : 'synthetic-rotated-secret',
-          expires_in: grant === 'authorization_code' ? 240 : 3600, scope: 'chatgpt.tokens.use.direct', id_token: 'synthetic-id' })
+          expires_in: grant === 'authorization_code' ? 240 : 3600, scope: failure === 'scope' ? 'openid' : 'chatgpt.tokens.use.direct', id_token: 'synthetic-id' })
       }
       if (url !== 'https://api.openai.com/v1/responses') throw new Error('测试未允许此网络地址')
       mock.requests.push({ bearer: new Headers(init?.headers).get('authorization'), body: JSON.parse(String(init?.body)) })
@@ -42,33 +45,73 @@ async function mockOpenAI(app: ElectronApplication) {
         + event('response.completed', { response: { id: 'resp_test', status: 'completed', output: [item], usage } }),
       { headers: { 'content-type': 'text/event-stream' } })
     }
-  })
+  }, failure)
 }
 const traffic = (app: ElectronApplication) => app.evaluate(({ app }) => (app as typeof app & { chatGptTest: MockOpenAI }).chatGptTest)
 
-test('ChatGPT 订阅：设置、取消、回调、重启后刷新并聊天，以及本机断开', async () => {
-  const profile = await mkdtemp(join(tmpdir(), 'chatsupi-chatgpt-'))
+function launchSubscription(profile: string) {
   const env: Record<string, string> = { ...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined)),
     CHATSUPI_USER_DATA: profile, CHATSUPI_TEST_BACKGROUND: '1', OPENAI_API_KEY: 'sk-synthetic-ambient', PI_CACHE_RETENTION: 'long' }
   delete env.ELECTRON_RUN_AS_NODE
   delete env.PI_OAUTH_CALLBACK_HOST
-  const launch = () => electron.launch({ args: [resolve('apps/desktop')], env })
+  return electron.launch({ args: [resolve('apps/desktop')], env })
+}
+
+async function addSubscription(page: Page) {
+  await page.getByRole('button', { name: '全局设置', exact: true }).click()
+  const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
+  await settings.getByRole('button', { name: '添加连接' }).click()
+  await settings.getByLabel('连接名称').fill('我的订阅')
+  await settings.getByLabel('接入方式').selectOption('chatgpt-subscription')
+  await expect(settings.getByLabel('API Key', { exact: true })).toHaveCount(0)
+  const login = settings.getByRole('button', { name: '登录 ChatGPT', exact: true })
+  await expect(login).toBeDisabled()
+  await settings.getByRole('button', { name: '保存并继续' }).click()
+  await expect(login).toBeEnabled()
+  return { settings, login }
+}
+
+test('ChatGPT 订阅：浏览器回调成功后区分令牌错误，不显示敏感信息或保存凭据', async () => {
+  const profile = await mkdtemp(join(tmpdir(), 'chatsupi-chatgpt-'))
   let app: ElectronApplication | undefined
   try {
-    app = await launch()
+    app = await launchSubscription(profile)
+    const page = await app.firstWindow()
+    const { settings, login } = await addSubscription(page)
+    const connection = (await inspectChat(page, null)).global.connections.find(item => item.kind === 'chatgpt-subscription')!
+    for (const [failure, expected] of [['network', 'ECONNRESET'], ['http', 'HTTP 403'], ['scope', '未授予'], ['invalid', '令牌响应无效']] as const) {
+      await mockOpenAI(app, failure)
+      await login.click()
+      await expect.poll(async () => (await traffic(app!)).loginUrls.length).toBe(1)
+      const auth = new URL((await traffic(app)).loginUrls[0])
+      const callback = new URL(auth.searchParams.get('redirect_uri')!)
+      expect(callback.origin).toBe('http://127.0.0.1:1455')
+      callback.search = new URLSearchParams({ code: 'synthetic-code', client_id: 'synthetic-issued-client', state: auth.searchParams.get('state')! }).toString()
+      const response = await fetch(callback)
+      expect(await response.text()).toContain('Authentication successful')
+      const alert = settings.getByRole('alert')
+      await expect(alert).toBeVisible()
+      const message = await alert.innerText()
+      expect.soft(message, failure).toContain(expected)
+      expect(message).not.toContain('synthetic')
+      expect((await inspectChat(page, null)).connectionCredentials[connection.id]).toBe(false)
+    }
+  } finally {
+    await app?.close().catch(() => {})
+    await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
+})
+
+test('ChatGPT 订阅：设置、取消、回调、重启后刷新并聊天，以及本机断开', async () => {
+  const profile = await mkdtemp(join(tmpdir(), 'chatsupi-chatgpt-'))
+  let app: ElectronApplication | undefined
+  try {
+    app = await launchSubscription(profile)
     let page = await app.firstWindow()
     const command = (input: ChatCommand) => page.evaluate((input) => window.chatsupiChat.command(input), input)
     const load = (id: string | null = null) => inspectChat(page, id)
     await mockOpenAI(app)
-    await page.getByRole('button', { name: '全局设置', exact: true }).click()
-    const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
-    await settings.getByRole('button', { name: '添加连接' }).click()
-    await settings.getByLabel('连接名称').fill('我的订阅')
-    await settings.getByLabel('接入方式').selectOption('chatgpt-subscription')
-    await expect(settings.getByLabel('API Key', { exact: true })).toHaveCount(0)
-    await expect(settings.getByRole('button', { name: '登录 ChatGPT', exact: true })).toBeDisabled()
-    await settings.getByRole('button', { name: '保存并继续' }).click()
-    await expect(settings.getByRole('button', { name: '登录 ChatGPT', exact: true })).toBeEnabled()
+    const { settings, login } = await addSubscription(page)
     await captureWindow(app, test.info().outputPath('chatgpt-subscription-settings.png'))
     const config = (await load()).global
     const connection = config.connections.find((item) => item.kind === 'chatgpt-subscription')!
@@ -82,7 +125,6 @@ test('ChatGPT 订阅：设置、取消、回调、重启后刷新并聊天，以
     await settings.getByRole('button', { name: '保存并继续' }).click()
     await expect.poll(async () => (await load()).global.models.find((item) => item.connectionId === connection.id)?.maxTokens).toBe(null)
 
-    const login = settings.getByRole('button', { name: '登录 ChatGPT', exact: true })
     await login.click()
     const approval = page.getByRole('dialog', { name: '登录 ChatGPT', exact: true })
     await expect(approval.getByText('请在系统浏览器中完成授权。', { exact: false })).toBeVisible()
@@ -112,7 +154,7 @@ test('ChatGPT 订阅：设置、取消、回调、重启后刷新并聊天，以
     await app.close()
     expect((await readFile(join(profile, 'data', 'credentials', 'vault.sqlite'))).includes('synthetic-refresh-secret')).toBe(false)
 
-    app = await launch()
+    app = await launchSubscription(profile)
     page = await app.firstWindow()
     await mockOpenAI(app)
     const current = (await load()).global

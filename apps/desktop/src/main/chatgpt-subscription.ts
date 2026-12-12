@@ -6,6 +6,31 @@ import { openaiProvider } from '@earendil-works/pi-ai/providers/openai'
 import type { Credentials } from './credentials'
 
 const openai = openaiProvider()
+const networkCodes = new Set([
+  'ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'ENETUNREACH', 'EHOSTUNREACH',
+  'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT', 'UND_ERR_SOCKET',
+  'CERT_HAS_EXPIRED', 'ERR_TLS_CERT_ALTNAME_INVALID', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
+  'UNABLE_TO_GET_ISSUER_CERT_LOCALLY', 'DEPTH_ZERO_SELF_SIGNED_CERT', 'SELF_SIGNED_CERT_IN_CHAIN',
+])
+
+function tokenExchangeMessage(error: unknown): string {
+  // Pi 的异常可能包含完整响应体。只提取状态码和已知网络错误码，不把异常原文传给 IPC。
+  const message = error instanceof Error ? error.message : ''
+  const status = /^OpenAI OAuth token request failed \(([1-5]\d{2})\):/.exec(message)?.[1]
+  if (status) return `浏览器授权已完成，但获取 ChatGPT 登录令牌失败（HTTP ${status}）。请重新登录。`
+  if (message === 'OpenAI OAuth grant did not include chatgpt.tokens.use.direct') {
+    return 'OpenAI 未授予直接使用 ChatGPT 订阅的权限。请确认所选账户支持此授权。'
+  }
+  if (error instanceof SyntaxError || message.startsWith('OpenAI OAuth token response ')) {
+    return 'OpenAI 返回的 ChatGPT 令牌响应无效。请重新登录。'
+  }
+  const cause = error instanceof Error ? error.cause : undefined
+  const code = cause && typeof cause === 'object' && 'code' in cause && typeof cause.code === 'string' && networkCodes.has(cause.code) ? cause.code : undefined
+  if (code || message === 'fetch failed') {
+    return `浏览器授权已完成，但 ChatsuPi 获取登录令牌时网络连接失败${code ? `（${code}）` : ''}。请检查应用能否访问 auth.openai.com。登录不使用连接的「请求代理」。`
+  }
+  return '浏览器授权已完成，但 ChatsuPi 未能获取 ChatGPT 登录令牌。请重新登录。'
+}
 
 export class ChatGptSubscription {
   private active?: { connectionId: string; controller: AbortController; done: Promise<void> }
@@ -41,6 +66,7 @@ export class ChatGptSubscription {
     const controller = new AbortController()
     const timeout = timeoutMilliseconds === undefined ? undefined : AbortSignal.timeout(timeoutMilliseconds)
     const signal = timeout ? AbortSignal.any([controller.signal, timeout]) : controller.signal
+    let exchangingToken = false
     const done = this.models(connectionId).login(openai.id, 'oauth', {
       signal,
       // 桌面端只接收本机回调，回调 URL 和授权码都不经过渲染进程。
@@ -49,6 +75,8 @@ export class ChatGptSubscription {
         else promptSignal.addEventListener('abort', () => reject(promptSignal.reason), { once: true })
       }),
       notify: (event) => {
+        // Pi 在本机回调页显示成功后才报告换取令牌的进度。
+        if (event.type === 'progress') { exchangingToken = true; return }
         if (event.type !== 'auth_url' || signal.aborted) return
         const url = new URL(event.url)
         if (url.origin !== 'https://auth.openai.com' || url.username || url.password) {
@@ -60,6 +88,7 @@ export class ChatGptSubscription {
       controller.signal.throwIfAborted()
       if (timeout?.aborted) throw new Error(`等待 ChatGPT 授权达到 ${timeoutMilliseconds! / 1000} 秒超时上限，请重新登录`)
       if (error instanceof ModelsError && error.code === 'auth') throw new Error('无法保存 ChatGPT 凭据，请检查系统凭据保护。若已有损坏的凭据，请先断开再登录')
+      if (exchangingToken) throw new Error(tokenExchangeMessage(error))
       if (error instanceof Error && error.message.startsWith('Port 1455 is in use')) throw new Error('登录端口 1455 已被占用。请关闭其他正在登录的 Pi 或 Codex 客户端，再试一次')
       throw new Error('ChatGPT 登录未完成，请检查系统浏览器、网络及账户授权后重试')
     }).finally(() => { this.active = undefined })
