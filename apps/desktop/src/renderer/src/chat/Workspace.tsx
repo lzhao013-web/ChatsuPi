@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { Activity, Maximize, UsersRound, BookOpen, Ellipsis, History, Layers3, Menu, PanelLeftOpen, MessageSquarePlus, Plus, Settings, Settings2, Sparkles, UserRound, X } from 'lucide-react'
+import { PreviousBackground, SessionVisuals, useSessionVisuals } from './SessionVisuals'
+import { VisualEffect } from './VisualLook'
+import { Activity, Palette, Maximize, UsersRound, BookOpen, Ellipsis, History, Layers3, Menu, PanelLeftOpen, MessageSquarePlus, Plus, Settings, Settings2, Sparkles, UserRound, X } from 'lucide-react'
 import { initialGreetings, replyVersions, type ChatCommand, type Scene, type ChatInputPreviewQuery, type RunIntent, type ContextItem, type CustomEntry, type ModuleEntry, type SessionSummary } from '@chatsupi/core/chat-contracts'
 import { defaultPortraitLayout, resolveReadingTypography } from '@chatsupi/core/appearance'
 import { speechConnection } from '@chatsupi/core/speech'
@@ -66,7 +68,13 @@ export function Workspace() {
   const selectedEntityId = state?.session?.entityId ?? state?.unavailableSessionEntityId ?? entityId
   const entity = state?.currentEntity ?? state?.entities.find((item) => item.id === selectedEntityId) ?? null
   const unavailable = state?.unavailableEntities.find((item) => item.id === selectedEntityId)
-  const appearance = state?.session?.scene ? undefined : entity?.appearance
+  const { look, temp, replace } = useSessionVisuals(state)
+  const defaults = state?.session?.scene ? undefined : entity?.appearance
+  const appearance = look.portrait || look.background || look.palette ? {
+    ...defaults, avatar: defaults?.avatar ?? null, cover: defaults?.cover ?? null,
+    portrait: look.portrait?.$image ?? defaults?.portrait, background: look.background?.$image ?? defaults?.background,
+    palette: look.palette ? { ...defaults?.palette, ...look.palette } : defaults?.palette,
+  } : defaults
   const chatPalette = useMemo(() => resolveEntityPalette(palette, appearance?.palette), [palette, appearance?.palette])
   const activeBackground = appearance?.background ?? state?.global.appearance?.background ?? null
   const detectedBackgroundTone = useBackgroundTone(activeBackground)
@@ -78,7 +86,7 @@ export function Workspace() {
   const chatColors = useMemo(() => appearance?.palette
     ? paletteVariables(chatPalette, workspaceTheme, !!activeBackground && allowImageEffects && workspaceTheme === 'dark') : undefined,
   [appearance?.palette, chatPalette, workspaceTheme, activeBackground, allowImageEffects])
-  const entityPortrait = entity?.appearance?.portrait ?? null
+  const entityPortrait = look.portrait?.$image ?? entity?.appearance?.portrait ?? null
   const blockedByEditor = editor !== null
   const drawers = useWorkspaceDrawers(!!state?.session, !!entityPortrait, blockedByEditor, immersive)
   const { contextOpen, setContextOpen, portraitOpen, setPortraitOpen, showingPortrait, navigationOpen,
@@ -330,7 +338,8 @@ export function Workspace() {
     else if (id === 'scene-situation' && session?.scene) setEditor({ kind: 'session-settings', openMembers: true })
     else if (item) editContext(item)
   }} />
-  return <DialogTheme.Provider value={dialogTheme}><DrawingPresets.Provider value={state.global.imagePresets ?? []}><VoiceLibraryOptions.Provider value={{ voices: state.global.voiceLibrary ?? [], connection: speechConnection(state.global.speechService) }}><div className={`workspace ${background ? 'has-background' : ''}`} data-bg-tone={background ? backgroundTone : undefined} style={workspaceStyle}>
+  return <DialogTheme.Provider value={dialogTheme}><DrawingPresets.Provider value={state.global.imagePresets ?? []}><VoiceLibraryOptions.Provider value={{ voices: state.global.voiceLibrary ?? [], connection: speechConnection(state.global.speechService) }}><div className={`workspace ${background ? 'has-background' : ''}`} data-bg-tone={background ? backgroundTone : undefined} style={workspaceStyle} data-transition={look.transition ?? 'fade'}>
+    {session && !session.scene && allowImageEffects && <PreviousBackground key={session.id} id={background} />}
     <div className="workspace-body" data-theme={workspaceTheme} data-immersive={immersive || undefined} style={imagePaletteStyle}>
       {activeDrawer === 'navigation' && <div className="drawer-backdrop navigation-backdrop" aria-hidden="true" onClick={() => closeDrawer('navigation')} />}
       {(activeDrawer === 'context' || activeDrawer === 'portrait') && <div className="drawer-backdrop context-backdrop" aria-hidden="true" onClick={() => closeDrawer(activeDrawer)} />}
@@ -379,13 +388,15 @@ export function Workspace() {
                 <button type="button" aria-haspopup="dialog" disabled={busy || active?.result.kind === 'replace' || active?.result.kind === 'extend'} onClick={() => openFromMore({ kind: 'message', session, target: null })}><MessageSquarePlus size={14} aria-hidden="true" />手动插入消息</button>
                 <button type="button" aria-haspopup="dialog" onClick={() => openFromMore({ kind: 'custom-macros', session, names: macroNames })}><Settings2 size={14} aria-hidden="true" />自定义宏{missingMacros > 0 && <small className="macro-missing">{missingMacros} 项待填写</small>}</button>
                 <button type="button" aria-haspopup="dialog" onClick={() => openFromMore({ kind: 'snapshots' })}><History size={14} aria-hidden="true" />历史请求</button>
+                {!session.scene && <button type="button" aria-haspopup="dialog" onClick={() => openFromMore({ kind: 'visuals', sessionId: session.id })}><Palette size={14} aria-hidden="true" />会话画面</button>}
                 <button type="button" title="沉浸阅读（Ctrl/Cmd+Shift+L）" onClick={() => more.activate(toggleImmersive)}><Maximize size={14} aria-hidden="true" />沉浸阅读</button>
                 {(session.scene || session.entityId !== state.guideEntityId) && <button type="button" disabled={busy} onClick={() => more.activate(() => void openGuide({ target: sessionReference(state, state.sessions.find(s => s.id === session.id)!) }))}><Sparkles size={14} />让助手调整此会话</button>}
               </div>
             </div>
           </header>
-          <div className="session-body">
-          {appearance?.portrait && (immersive || (!showingPortrait && !contextOpen)) && <PortraitLayer id={appearance.portrait} layout={appearance.portraitLayout ?? defaultPortraitLayout} open={openPortrait} />}
+          <div className="session-body" data-visual-motion={look.motion}>
+          <VisualEffect effect={look.effect} />
+          {appearance?.portrait && (immersive || (!showingPortrait && !contextOpen)) && <PortraitLayer motion={look.motion} id={appearance.portrait} layout={appearance.portraitLayout ?? defaultPortraitLayout} open={openPortrait} />}
           <section className="chat-panel" aria-label="当前会话" inert={activeDrawer === 'context' || activeDrawer === 'portrait'}>
           {(error || forkNotice || memoryNotice) && <div className="chat-notices">
             {error && <p role="alert" className="error-box">{error}</p>}
@@ -424,7 +435,7 @@ export function Workspace() {
           </div>}
           {showingPortrait && entity && entityPortrait && <div id="workspace-portrait" ref={portraitDrawer} className="contents"
             role={activeDrawer === 'portrait' ? 'dialog' : undefined} aria-modal={activeDrawer === 'portrait' || undefined} aria-label={activeDrawer === 'portrait' ? '实体侧卡' : undefined}>
-            <EntitySidecard key={`${session.id}:${entity.id}`} portraitId={entityPortrait} state={state} disabled={busy}
+            <EntitySidecard key={`${session.id}:${entity.id}`} portraitId={entityPortrait} motion={look.motion} state={state} disabled={busy}
               openEntitySettings={() => setEditor({ kind: 'entity', entity })}
               openContext={(entryId) => {
                 contextJump.current = { entryId }
@@ -459,7 +470,9 @@ export function Workspace() {
     </div>
     {confirmDialog}
     {!previewFromUsage && inputPreview}
-    {editor && <WorkspaceDialogs {...{ state, editor, setEditor, actions, perform, remove, choose, deleteScene,
+    {editor?.kind === 'visuals' && state.selection === 'session' && editor.sessionId === state.session.id && !state.session.scene &&
+      <SessionVisuals state={state} temp={temp} replace={replace} save={perform} close={() => setEditor(null)} />}
+    {editor && editor.kind !== 'visuals' && <WorkspaceDialogs {...{ state, editor, setEditor, actions, perform, remove, choose, deleteScene,
       openGuide, replySpeech, draftState, worldBooks, nextBooks, active }} />}
   </div></VoiceLibraryOptions.Provider></DrawingPresets.Provider></DialogTheme.Provider>
 }

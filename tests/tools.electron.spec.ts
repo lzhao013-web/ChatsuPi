@@ -1289,6 +1289,14 @@ test('配置向导：可审批装配交互审稿面板，配置与会话动作�
   await decideSetting(guide.id, true)
   const before = (await load(id)).statusPanel!
   expect(before.values).toMatchObject({ draft: 3, stage: '讨论结构' })
+  const linked = (await load(id)).currentEntity!, visualId = randomUUID()
+  const ref = { source: { $instance: instanceId }, key: `${before.groupId}:stage` }
+  linked.instances.push({ instanceId: visualId, name: '工作阶段', moduleId: 'visual-link', configVersion: 1, enabled: true, config: {
+    design: { scenes: [], rules: [{ name: '润色', when: [{ ref, op: 'eq', value: '逐段润色' }], set: { effect: 'snow', palette: { accent: '#356e92' } } }] },
+  } })
+  await command({ type: 'entity.save', ...linked, confirmedRemovedIds: [], confirmedSessionIds: [] })
+  await edit(id, { type: 'module.include', instanceId: visualId })
+  expect((await load(id)).visuals?.look).toEqual({})
   await page.reload(); await openSession(page, '工具验收会话')
   const panel = page.getByRole('region', { name: '初始状态面板', exact: true }).frameLocator('iframe')
   await panel.getByRole('button', { name: '开始逐段润色', exact: true }).click()
@@ -1301,6 +1309,8 @@ test('配置向导：可审批装配交互审稿面板，配置与会话动作�
   expect(preview.ok && JSON.stringify(preview.messages)).toContain('只审阅用户当前给出的段落')
   expect((await load(id)).statusPanel?.values).toMatchObject({ draft: 3, stage: '逐段润色' })
   const preStyle = await load(id)
+  expect(preStyle.visuals?.look).toEqual({ effect: 'snow', palette: { accent: '#356e92' } })
+  await expect(page.locator('.session-body > .visual-effect')).toHaveAttribute('data-effect', 'snow')
   expect(preStyle.currentEntity!.instances.find(i => i.instanceId === instanceId)?.config).toEqual({ styleId: style.id, initialValues: { draft: 3 } })
   await proposeSetting(guide.id, { source: { kind: 'session', target: id } }, 'preview_status_panel')
   const readPreview = await waiting(guide.id)

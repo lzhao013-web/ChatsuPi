@@ -35,6 +35,7 @@ export type Editor =
   | { kind: 'entity'; entity: Entity }
   | { kind: 'global'; initialPage?: SettingsPage; showModelConnection?: boolean }
   | { kind: 'session-settings'; openMembers?: true }
+  | { kind: 'visuals'; sessionId: string }
   | { kind: 'world-books'; sessionId: string }
   | { kind: 'message'; session: Session; target: EditableMessage | null }
   | { kind: 'entry'; session: Session; entry: ModuleEntry; item: ContextItem }

@@ -117,6 +117,8 @@ export class SessionQuery {
       return result
     }
     const { books, registry, shared, panel } = scopeMember(entity, session, scoped)
+    const visuals = !session.scene && entity.instances.filter(i => session.context.includedInstances.includes(i.instanceId) && (session.context.instanceStates[i.instanceId] ?? i.enabled))
+      .map(i => registry.visuals(i)).find(Boolean)
     this.scenes.rules(session)
     const publicMessages = session.scene ? session.context.entries.filter(({ source }) => source.kind === 'message') : []
     const memberViews: ChatState['memberViews'] = session.scene && Object.fromEntries(Object.keys(session.scene.rulesBySpeaker ?? {}).filter(id => entities.some(e => e.id === id)).map(id => {
@@ -146,7 +148,7 @@ export class SessionQuery {
       worldBookPreview: preview.ok ? { ok: true, books: describeWorldBookActivity(preview.value, session, global.worldBooks ?? [], null) } : { ok: false, error: preview.error },
       moduleIssues, replyRegex, tools, executions, dismissedRunIds, statusPanel: panel?.view ?? null,
       memoryWriteMessageIds: memoryWriteMessageIds(session, executions, toolCalls), memoryBooks: books.map(({ instanceId, scope, name, revision, entries, id }) => ({ instanceId, scope, name, revision, entries, lockedBy: this.runs.memoryOwner(id) })),
-      ...presentation.distribute(publications), illustrations: illustrations.list(session.id), toolCalls, toolGroups: groups,
+      ...(visuals && { visuals }), ...presentation.distribute(publications), illustrations: illustrations.list(session.id), toolCalls, toolGroups: groups,
       toolConnectionKey: toolConnectionKey(resolved.connection),
       toolGrants: [...this.runs.rules(session.id), ...this.tools.grants(session.id, session.scene ? undefined : entity.id)], runSteps: this.tools.steps(session.id),
     }

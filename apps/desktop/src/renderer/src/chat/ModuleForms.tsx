@@ -1,3 +1,4 @@
+import { VisualEditor } from './VisualEditor'
 import { PanelContentBindings } from './PanelContentBindings'
 import type { ContentDraft } from '@chatsupi/core/entity-content'
 import { ProcessorEditor, type ProcessorPeer } from './ProcessorEditor'
@@ -70,6 +71,8 @@ export function ModuleForm({ contentDraft, peers = [], currentId, descriptor, co
   </>
   const renderField = (field: ModuleField, groupLabel?: string) => {
     const value = config[field.key]
+    if (field.kind === 'visual-design') return contentDraft && <VisualEditor key={field.key} draft={contentDraft} value={value}
+      change={design => change({ ...config, [field.key]: design })} reset={() => change(structuredClone(descriptor.defaultConfig))} />
     if (field.kind === 'processor') {
       const parsed = processingStepSchema.safeParse(value)
       if (!parsed.success && parsed.error.issues.some(i => i.code === 'invalid_type' || i.code === 'invalid_value')) return <div className="error-box" key={field.key}>

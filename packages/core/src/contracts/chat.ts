@@ -71,6 +71,7 @@ interface ChatView {
   sceneTurn: SceneTurnActivity | null
   unavailableEntities: (UnavailableEntity & { index: number })[]
   resourceSurfaces?: import('./entity-content').ResourceSurface[]
+  visuals?: import('./visuals').VisualResult
   inlineResourceIds?: readonly string[]
   replyResources?: readonly import('./entity-content').ReplyResource[]
   illustrations?: import('./illustration').Illustration[]

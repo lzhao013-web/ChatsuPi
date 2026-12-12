@@ -87,6 +87,10 @@ test('实体文件从新建入口预览、取消与同名导入，还原图片�
   })
   const instances = entity.instances
   instances[0].config = { profileId }; instances[2].enabled = false
+  const ref = { source: { $instance: instances[0].instanceId }, key: 'name' }
+  instances.push({ instanceId: randomUUID(), moduleId: 'visual-link', configVersion: 1, enabled: true, name: '海岛气氛', config: {
+    design: { scenes: [], rules: [{ name: '迎接', when: [{ ref, op: 'eq', value: '岚' }], set: { portrait: { $image: asset }, motion: 'float' } }] },
+  } })
   const style = { readingLayout: 'continuous', typography: { readingWidth: 'compact' }, palette: { accent: '#224466' },
     portraitLayout: { mode: 'pinned', side: 'right', width: 28, opacity: 85 } } as const
   await command({ type: 'entity.save', id: entity.id, revision: entity.revision, name: '海岛向导', instances, replyDisplayMode: 'compact',
@@ -110,7 +114,7 @@ test('实体文件从新建入口预览、取消与同名导入，还原图片�
   await input.setInputFiles({ name: '损坏.json', mimeType: 'application/json', buffer: Buffer.from('{') })
   await expect(dialog.getByRole('alert')).toContainText('有效的 UTF-8 JSON'); await expect(submit).toBeDisabled()
   await input.setInputFiles(path); await expect(dialog.getByLabel('实体名称')).toHaveValue('海岛向导')
-  await expect(dialog).toContainText('4 个初始模块 · 1 张图片素材')
+  await expect(dialog).toContainText('5 个初始模块 · 1 张图片素材')
   await captureWindow(app, test.info().outputPath('import-entity-preview.png'))
   await dialog.getByRole('button', { name: '取消', exact: true }).click()
   await page.getByRole('alertdialog', { name: '放弃未保存的修改？', exact: true }).getByRole('button', { name: '放弃修改', exact: true }).click()
@@ -132,6 +136,7 @@ test('实体文件从新建入口预览、取消与同名导入，还原图片�
   expect(copy.appearance?.portrait).toBe(copy.appearance?.avatar); expect(copy.imageLibrary).toEqual([{ name: '海岛参考图', id: copy.appearance?.avatar, group: '海岛', tags: ['晴天'], uses: ['visual'] }])
   expect(await readFile(join(assetDir, copy.appearance!.avatar! + '.png'))).toEqual(await readFile(join(assetDir, asset + '.png')))
   const current = await load(catalog.sessions.find(item => item.entityId === copy.id)!.id)
+  expect(current.visuals?.look).toEqual({ portrait: { $image: copy.appearance?.avatar }, motion: 'float' })
   expect(current.session!.messages).toHaveLength(1); expect(current.session!.settings.workspaceDirectory).toBeNull()
   expect(current.executions).toEqual([]); expect(current.toolGrants).toEqual([])
 })

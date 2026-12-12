@@ -90,6 +90,39 @@ test.afterEach(async () => {
   await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
 })
 
+test('视觉联动：独立选取处理模型，已公开字段随采用版本切换，不单独发请求', async () => {
+  const { currentEntity, global } = await state(), entity = currentEntity!
+  const extract = { ...global.models.find(m => m.modelId === 'test-model')!, id: randomUUID(), name: '校对专用', modelId: 'visual-extractor' }
+  await command({ type: 'global.save', config: { ...global, models: [...global.models, extract] } })
+  const producer = entity.instances.find(i => i.moduleId === 'after-response')!, step = producer.config.step as ProcessingStep
+  step.model = extract.id
+  const field = step.outputs.find(f => f.key === '需修订')!
+  field.publish = true; field.retain = false
+  const instanceId = randomUUID(), ref = { source: { $instance: producer.instanceId }, key: field.key }
+  entity.instances.push({ instanceId, name: '校对气氛', moduleId: 'visual-link', enabled: true, configVersion: 1, config: { design: { scenes: [], rules: [
+    { name: '有误', when: [{ ref, op: 'eq', value: true }], set: { effect: 'rain' } },
+    { name: '确认', when: [{ ref, op: 'eq', value: false }], set: { effect: 'lights' } },
+  ] } } })
+  await saveEntity(entity)
+  await command({ type: 'module.include', sessionId, version: (await state()).session!.version, instanceId })
+  expect((await state()).visuals?.look).toEqual({})
+  const id = await send('准备公告'); await idle()
+  const saved = await state(), messageId = saved.session!.messages.at(-1)!.id
+  expect(saved.visuals?.look).toEqual({ effect: 'rain' })
+  expect(requests.map(r => JSON.parse(r.body).model)).toEqual(['test-model', 'test-model', 'visual-extractor', 'test-model'])
+  revise = false; pause = '核'
+  await command({ type: 'regenerate', sessionId, version: saved.session!.version, messageId })
+  await expect.poll(kinds).toHaveLength(7)
+  expect((await state()).visuals?.look).toEqual({ effect: 'rain' })
+  release?.(); await idle()
+  expect((await state()).visuals?.look).toEqual({ effect: 'lights' })
+  await page.locator(`[data-message-id="${messageId}"]`).getByRole('button', { name: '上一个回复版本' }).click()
+  await expect.poll(async () => (await state()).session!.messages.at(-1)?.runId).toBe(id)
+  expect((await state()).visuals?.look).toEqual({ effect: 'rain' }); expect(requests).toHaveLength(7)
+  await command({ type: 'module.state', sessionId, version: (await state()).session!.version, instanceId: producer.instanceId, state: 'disabled' })
+  expect((await state()).visuals?.look).toEqual({})
+})
+
 test('导入成品，候选稿按需查看，定稿、字段与记录跟随版本', async () => {
   const first = await state(), query = { type: 'send' as const, text: '为读者写一句报名通知，周六截止。', sessionId, version: first.session!.version }
   const preview = await page.evaluate(q => window.chatsupiChat.previewInput(q), query)

@@ -1,3 +1,4 @@
+import type { VisualResult } from '../contracts/visuals'
 import type { ContentDraft, DisplayResource, ReplyResource, ResourcePresentation, ResourcePublication, ResourceSlot } from '../contracts/entity-content'
 import type { SessionContext } from '../contracts/chat'
 import { entityContentReader, type PublishedContent } from './entity-content'
@@ -104,6 +105,7 @@ export interface ModuleDefinition<T extends Record<string, unknown>> {
   memoryBook?: (config: T) => MemoryConfig
   statusBinding?: (config: T) => StatusPanelBinding
   presentContent?: (config: T, scope: ModuleSessionScope) => ResourcePresentation | undefined
+  contributeVisuals?: (config: T, scope: ModuleSessionScope) => VisualResult | undefined
   publishContent?: (config: T, scope: Omit<ModuleSessionScope, 'content'>, instanceId: string) => PublishedContent[]
   contributeContext?: (config: T, scope: ModuleSessionScope, instanceId: string) => Contribution[]
   contributeVariables?: (config: T, scope: ModuleSessionScope) => VariableContribution[]
@@ -119,6 +121,7 @@ interface BoundConfig {
   statusBinding?: StatusPanelBinding
   resolve: (scope: ModuleSessionScope, instanceId: string) => ModuleOutput
   presentation?: (scope: ModuleSessionScope) => ResourcePresentation | undefined
+  visuals?: (scope: ModuleSessionScope) => VisualResult | undefined
   published?: (scope: ModuleSessionScope, instanceId: string) => PublishedContent[]
   initialMessages: () => InitialMessage[]
   tools: (scope: ModuleSessionScope) => ToolContribution[]
@@ -184,6 +187,7 @@ export class ModuleRegistry {
         const config = parsed.data
         return { config, memoryConfig: definition.memoryBook?.(config), statusBinding: definition.statusBinding?.(config),
           presentation: definition.presentContent?.bind(undefined, config),
+          visuals: definition.contributeVisuals?.bind(undefined, config),
           published: definition.publishContent?.bind(undefined, config),
           resolve: (scope, id) => ({ contributions: definition.contributeContext?.(config, scope, id) ?? [], variables: definition.contributeVariables?.(config, scope) ?? [] }),
           initialMessages: () => definition.contributeInitialMessages?.(config) ?? [],
@@ -269,6 +273,10 @@ export class ModuleRegistry {
     if ('issue' in bound || !bound.statusBinding?.styleId || !this.scope.statusPanels) return undefined
     const panel = statusStyle(this.scope.statusPanels, bound.statusBinding.styleId)
     return panel && { ...panel, initialValues: bound.statusBinding.initialValues, contentBindings: bound.statusBinding.contentBindings }
+  }
+  visuals(instance: ModuleInstance) {
+    const bound = this.bind(instance)
+    return 'issue' in bound ? undefined : bound.visuals?.(this.scope)
   }
   presentation(instance: ModuleInstance) {
     const bound = this.bind(instance)

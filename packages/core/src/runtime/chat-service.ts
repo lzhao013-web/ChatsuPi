@@ -1,3 +1,4 @@
+import { visualAssets } from '../contracts/visuals'
 import { ProcessingStore } from '../storage/processing-store'
 import { configSchemaFor, type ProcessingAttempt, type ProcessingTrial } from '../contracts/processing'
 import { trialStep } from './processing'
@@ -293,9 +294,18 @@ export class ChatService {
         const sceneEdit = command.type === 'session.settings' ? command.scene : undefined
         if (command.type === 'session.settings' && !session.scene && (command.settings.sceneSpeakerMode !== undefined || command.settings.autoReplyLimit !== undefined)) throw new Error('发言方式和自动接话上限仅适用于多人会话')
         if (sceneEdit && !session.scene) throw new Error('请先邀请成员，再调整本场设置')
+        const pinsChanged = command.type === 'session.settings' && !isDeepStrictEqual(command.settings.visualPins, session.settings.visualPins)
+        if (command.type === 'session.settings' && pinsChanged && command.settings.visualPins) {
+          if (session.scene) throw new Error('会话外观仅适用于单聊')
+          const assets = visualAssets(this.store.entity(session.entityId).imageLibrary ?? [])
+          for (const key of ['portrait', 'background'] as const) {
+            const image = command.settings.visualPins[key]
+            if (image && !assets.some(a => a.id === image.$image)) throw new Error('请重新选择此实体可用于视觉联动的素材')
+          }
+        }
         if (command.type === 'session.settings' && !sceneEdit
-          && (command.settings.replyDisplayMode !== session.settings.replyDisplayMode || command.settings.readingLayout !== session.settings.readingLayout)
-          && isDeepStrictEqual({ ...command.settings, replyDisplayMode: undefined, readingLayout: undefined }, { ...session.settings, replyDisplayMode: undefined, readingLayout: undefined })) {
+          && (pinsChanged || command.settings.replyDisplayMode !== session.settings.replyDisplayMode || command.settings.readingLayout !== session.settings.readingLayout)
+          && isDeepStrictEqual({ ...command.settings, replyDisplayMode: undefined, readingLayout: undefined, visualPins: undefined }, { ...session.settings, replyDisplayMode: undefined, readingLayout: undefined, visualPins: undefined })) {
           session.settings = command.settings
           this.store.saveSession(session)
           break

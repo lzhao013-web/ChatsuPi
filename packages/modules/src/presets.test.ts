@@ -72,8 +72,8 @@ describe('全局预设模板', () => {
 describe('模块目录契约', () => {
   it('模块拥有唯一默认配置和可序列化表单描述，列表改动不改变注册内容', () => {
     const modules = registry(), first = modules.list()
-    expect(first.map(item => item.moduleId)).toEqual(expect.arrayContaining(['before-generation', 'after-response']))
-    expect(first).toHaveLength(14)
+    expect(first.map(item => item.moduleId)).toEqual(expect.arrayContaining(['before-generation', 'after-response', 'visual-link']))
+    expect(first).toHaveLength(15)
     for (const item of first) {
       expect(Object.keys(item.defaultConfig).sort()).toEqual(item.fields.map((field) => field.key).sort())
       expect(JSON.parse(JSON.stringify(item))).toEqual(item)

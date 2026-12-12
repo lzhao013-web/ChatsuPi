@@ -73,6 +73,10 @@
 
 全局 `appearance.background` 保存应用背景图片 ID，实体的 `appearance.avatar` 保存头像引用。预设不保存外观，会话不复制实体图片。实体的旧 `appearance.cover` 引用及素材继续保留，界面不再提供封面编辑和展示。图片外观与角色设定模块无关。素材保存到 XDG 数据目录的 `assets/images`，不写入模型请求。选择、移除和省略外观字段时的规则见 [图片外观说明](guides/appearance.md)。
 
+实体图片素材的 `group`、`tags` 和 `uses` 分别保存分组、标签与用途。省略 `uses` 时兼容旧素材，允许视觉展示、绘图参考和面板自动收集。新导入的素材默认只有 `visual`。视觉联动实例的 `design` 保存方案和规则，分别用 `{ $instance }` 和 `{ $image }` 引用来源和图片。实体文件导入时随实例及素材一起重映射，预设不携带图片文件。
+
+单聊按属性合并手动选择、模块贡献与默认外观。`SessionSettings.visualPins` 仅保存会话固定项，临时替换留在界面。运行时读取参与上下文的已采用回复版本，`processing_runs.retained_json` 中的公开输出与供后续步骤引用的值使用不同的键。未勾选公开的输出不会作为公开字段提供。切换版本重新计算画面，不写独立的视觉历史。详见[单聊视觉联动](guides/visual-link.md)。
+
 实体的 `appearance.palette` 和 `appearance.typography` 按字段覆盖全局颜色和排版。`appearance.portraitLayout` 保存立绘展示方式、方向、宽度和不透明度，省略时只在侧卡显示。`appearance.readingLayout` 决定单聊默认布局，`chat` 表示标准对话，`continuous` 表示连续阅读。`SessionSettings.readingLayout` 只保存显式选择。没有会话覆盖时，单聊跟随实体，多人会话使用标准对话。沉浸阅读是临时界面状态，不写入配置。
 
 ### 全局模型

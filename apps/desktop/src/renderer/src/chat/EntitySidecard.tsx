@@ -29,7 +29,8 @@ function SidecardText({ title, text, children }: { title: string; text: string; 
   </>
 }
 
-export function EntitySidecard({ state, portraitId, disabled, openEntitySettings, openContext, close }: {
+export function EntitySidecard({ state, portraitId, motion, disabled, openEntitySettings, openContext, close }: {
+  motion?: import('@chatsupi/core/visuals').VisualLook['motion']
   state: SessionChatState
   portraitId: string
   disabled: boolean
@@ -69,8 +70,8 @@ export function EntitySidecard({ state, portraitId, disabled, openEntitySettings
 
       <div className="portrait-panel-body">
         <div className="sidecard-identity">
-          <button type="button" className="portrait-frame-button" aria-label={`查看大图：${entity.name}`} title="放大立绘" onClick={() => setZoomOpen(true)}>
-            <AssetImage id={portraitId} alt={`${entity.name}的立绘`} className="portrait-frame-image" />
+          <button type="button" className="portrait-frame-button" data-motion={motion} aria-label={`查看大图：${entity.name}`} title="放大立绘" onClick={() => setZoomOpen(true)}>
+            <AssetImage key={portraitId} id={portraitId} alt={`${entity.name}的立绘`} className="portrait-frame-image" />
             <span className="portrait-zoom-icon"><Maximize2 size={15} aria-hidden="true" /></span>
           </button>
           <h3>{entity.name}</h3>

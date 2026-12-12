@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { visualLookSchema, type VisualLook } from './visuals'
 import { speechModeSchema, speechServiceSchema, voicePresetSchema, type SpeechMode, type SpeechServiceConfig, type VoicePreset } from './speech'
 import { parse as parseIp } from 'ipaddr.js'
 import { imagePresetSchema, type ImageLibrary, type ImagePreset } from './illustration'
@@ -119,6 +120,7 @@ export interface SessionSettings {
   thinkingLevels?: Record<string, SessionThinkingLevel>
   replyDisplayMode?: ReplyDisplayMode
   readingLayout?: ReadingLayout
+  visualPins?: VisualLook
   toolHistoryMode?: z.infer<typeof toolHistoryModeSchema>
   speech?: SpeechMode
   speechDirectionModelProfileId?: string
@@ -133,6 +135,7 @@ export function normalizeSessionSettings(raw: SessionSettings): SessionSettings 
     workspaceDirectory: raw.workspaceDirectory,
     ...(raw.replyDisplayMode === undefined ? {} : { replyDisplayMode: raw.replyDisplayMode }),
     ...(raw.readingLayout === undefined ? {} : { readingLayout: raw.readingLayout }),
+    ...(raw.visualPins && Object.keys(raw.visualPins).length ? { visualPins: raw.visualPins } : {}),
     ...(raw.toolHistoryMode === 'none' ? { toolHistoryMode: raw.toolHistoryMode } : {}),
     ...(raw.speech === undefined ? {} : { speech: raw.speech }),
     ...(raw.speechDirectionModelProfileId === undefined ? {} : { speechDirectionModelProfileId: raw.speechDirectionModelProfileId }),
@@ -162,6 +165,7 @@ export const sessionSettingsSchema = z.object({
   workspaceDirectory: z.string().trim().max(4096).nullable().transform((value) => value || null),
   replyDisplayMode: replyDisplayModeSchema.optional(),
   readingLayout: readingLayoutSchema.optional(),
+  visualPins: visualLookSchema.optional(),
   toolHistoryMode: toolHistoryModeSchema.optional(),
   speech: speechModeSchema.optional(),
   speechDirectionModelProfileId: id.optional(),
