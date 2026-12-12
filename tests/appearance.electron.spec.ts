@@ -732,6 +732,14 @@ test('暗色背景在浅色主题下自动切换暗幕与亮字，正文柔晕�
     const style = getComputedStyle(el, '::before')
     return { image: style.backgroundImage, blur: style.backdropFilter }
   })
+  const bubble = page.getByTestId('user-message-bubble').first()
+  const expectPlainBubble = async () => {
+    await expect(bubble).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    await expect(bubble).toHaveCSS('background-image', 'none')
+    await expect(bubble).toHaveCSS('box-shadow', 'none')
+    await expect(bubble).toHaveCSS('border-top-width', '0px')
+  }
+  await expectPlainBubble()
   await expect.poll(messageScrim).toEqual({ image: 'none', blur: 'none' })
   await expect(copyIcon).toHaveCSS('filter', 'none')
   await expect(replyActions).toHaveCSS('opacity', '0.72')
@@ -759,7 +767,10 @@ test('暗色背景在浅色主题下自动切换暗幕与亮字，正文柔晕�
   await expect(assistant.locator('.message-text')).toHaveCSS('color', 'rgb(239, 232, 220)')
   await expect(assistant.locator('.message-text')).toHaveCSS('text-shadow', /rgba\(14, 12, 11,/)
   await expect(assistant.locator('.dialogue-text').first()).toHaveCSS('color', 'rgb(246, 216, 156)')
-  await expect(page.getByTestId('user-message-bubble').first()).toHaveCSS('backdrop-filter', 'blur(14px) saturate(1.1)')
+  await expect(bubble).toHaveCSS('backdrop-filter', 'blur(14px) saturate(1.1)')
+  await expect(bubble).toHaveCSS('background-image', /linear-gradient/)
+  await expect(bubble).toHaveCSS('border-top-width', '1px')
+  await expect(bubble).not.toHaveCSS('box-shadow', 'none')
   await expect(page.locator('.message-date-divider > span').first()).toHaveCSS('backdrop-filter', /^blur\(/)
   for (const toolbar of [headerActions, replyActions]) {
     await expect(toolbar).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
@@ -815,6 +826,7 @@ test('暗色背景在浅色主题下自动切换暗幕与亮字，正文柔晕�
   const media = await page.context().newCDPSession(page)
   await media.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }] })
   await expect(settings).toHaveCSS('background-color', 'rgb(255, 254, 252)')
+  await expectPlainBubble()
   await media.send('Emulation.setEmulatedMedia', { features: [] })
   await media.detach()
   await expect(settings).toHaveCSS('background-color', 'rgb(36, 32, 27)')

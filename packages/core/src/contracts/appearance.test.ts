@@ -49,8 +49,8 @@ it('全局与实体外观支持阅读排版、主题、遮罩与立绘字段，�
     typography: { readingWidth: 'compact', fontSize: 16.5, lineHeight: 2, bodyFont: 'serif', dialogueFont: 'wenkai', emphasisStyle: 'soft-kai' },
   })
   expect(appearanceImageIds(global)).toEqual([bg])
-  expect(resolveReadingTypography(global.typography)).toMatchObject({ readingWidth: 'compact', codeFont: 'jetbrains-mono' })
-  expect(resolveReadingTypography(undefined).readingWidth).toBe('wide')
+  expect(resolveReadingTypography(global.typography)).toMatchObject({ readingWidth: 'compact', fontSize: 16.5, lineHeight: 2, codeFont: 'jetbrains-mono' })
+  expect(resolveReadingTypography()).toMatchObject({ readingWidth: 'wide', fontSize: 15.5, lineHeight: 1.82 })
   const entity = { avatar, cover: null, portrait, background: bg, backgroundWash: 0.7 }
   expect(chatCommandSchema.safeParse({ ...entitySave, appearance: entity }).success).toBe(true)
   expect(appearanceImageIds(entity)).toEqual([avatar, portrait, bg])

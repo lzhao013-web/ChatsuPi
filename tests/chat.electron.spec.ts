@@ -781,7 +781,7 @@ test('最新助手回复操作栏柔和常驻并支持复制，历史消息操�
   await expect(trigger).toHaveAttribute('aria-expanded', 'false')
   await expect(popover).toBeHidden()
   await trigger.click()
-  await page.getByLabel('输入消息').click()
+  await page.getByLabel('输入消息').click({ position: { x: 24, y: 24 } })
   await expect(trigger).toHaveAttribute('aria-expanded', 'false')
   await expect(popover).toBeHidden()
   await expect(time).toBeHidden()
@@ -797,7 +797,8 @@ test('最新助手回复操作栏柔和常驻并支持复制，历史消息操�
   expect(userMenu.x).toBeGreaterThanOrEqual(0)
   expect(userMenu.x + userMenu.width).toBeLessThanOrEqual(480)
   await captureWindow(app, test.info().outputPath('message-time-user-touch.png'))
-  await page.getByLabel('输入消息').click()
+  await page.getByLabel('输入消息').click({ position: { x: 24, y: 24 } })
+  await expect(userPopover).toBeHidden()
   await touch.send('Emulation.setTouchEmulationEnabled', { enabled: false }); await touch.detach()
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1280, 800))
   await page.getByRole('textbox', { name: '输入消息' }).fill('继续下一轮')
@@ -825,7 +826,7 @@ test('紧凑对话保留思考顺序，输入框随草稿增高且会话切换�
   await expect(page.getByTestId('greeting-badge')).toHaveText('开场白')
   await expect(input).toHaveAttribute('title', 'Enter 提交，Shift+Enter 换行')
   const emptyHeight = (await input.boundingBox())!.height
-  expect(emptyHeight).toBeLessThanOrEqual(40)
+  expect(emptyHeight).toBe(48)
   replyThinking = '根据当前对话继续回应。'; replyTokens = 86
   for (const [question, answer] of [
     ['你想去哪里呢', '望着远处的山路：“想去北边那个湖边小镇。听说日落很漂亮……不过，你去哪儿，我就去哪儿。”'],
@@ -854,6 +855,7 @@ test('紧凑对话保留思考顺序，输入框随草稿增高且会话切换�
   await input.blur()
   await captureWindow(app, test.info().outputPath('compact-rp-workspace.png'))
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(480, 640))
+  await page.setViewportSize({ width: 480, height: 640 })
   await expect.poll(() => page.evaluate(() => innerWidth)).toBe(480)
   const firstReply = page.locator('.from-assistant:has(.thinking-panel)').first()
   await firstReply.hover()
@@ -863,6 +865,7 @@ test('紧凑对话保留思考顺序，输入框随草稿增高且会话切换�
   expect(footer.y + footer.height).toBeLessThanOrEqual(next.y)
   await captureWindow(app, test.info().outputPath('compact-rp-workspace-480.png'))
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1280, 840))
+  await page.setViewportSize({ width: 1280, height: 840 })
   await expect.poll(() => page.evaluate(() => innerWidth)).toBe(1280)
   const draft = Array.from({ length: 20 }, (_, index) => `第 ${index + 1} 行草稿`).join('\n')
   await input.fill(draft)
@@ -1742,6 +1745,7 @@ test('输入区主按钮按正文和空白切换，点击与回车一致且生�
   const sendButton = page.getByRole('button', { name: '发送', exact: true })
   await expect(generate).toBeEnabled()
   await expect(sendButton).toHaveCount(0)
+  const primaryBox = await generate.boundingBox()
   await captureWindow(app, test.info().outputPath('composer-empty.png'))
 
   await draft.fill(' \n\t ')
@@ -1759,6 +1763,7 @@ test('输入区主按钮按正文和空白切换，点击与回车一致且生�
   await draft.fill('合并按钮问题')
   await expect(sendButton).toBeEnabled()
   await expect(generate).toHaveCount(0)
+  expect(await sendButton.boundingBox()).toEqual(primaryBox)
   await captureWindow(app, test.info().outputPath('composer-with-text.png'))
   await draft.press('Shift+Enter')
   await expect(draft).toHaveValue('合并按钮问题\n')
@@ -1787,6 +1792,7 @@ test('输入区主按钮按正文和空白切换，点击与回车一致且生�
   await expect(stop).toBeEnabled()
   await expect(generate).toHaveCount(0)
   await expect(sendButton).toHaveCount(0)
+  expect(await stop.boundingBox()).toEqual(primaryBox)
   await draft.fill('运行中的草稿'); await draft.press('Enter')
   expect((await load(a.id)).runs).toHaveLength(4)
   await expect.poll(() => requests.length).toBe(4)

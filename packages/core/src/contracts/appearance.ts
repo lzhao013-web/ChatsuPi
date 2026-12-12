@@ -73,7 +73,7 @@ export const maxImageImportBytes = 16 * 1024 * 1024
 export const defaultReadingTypography: Required<ReadingTypography> = {
   readingWidth: 'wide',
   fontSize: 15.5,
-  lineHeight: 1.92,
+  lineHeight: 1.82,
   bodyFont: 'default',
   dialogueFont: 'wenkai',
   codeFont: 'jetbrains-mono',

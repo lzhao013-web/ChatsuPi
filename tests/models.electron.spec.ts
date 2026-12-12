@@ -167,6 +167,9 @@ test('发送旁可直接切换本会话模型，保留草稿且不自动发送',
   await expect(trigger).toHaveText('日常模型')
   const picker = page.getByRole('group', { name: '选择会话模型', exact: true })
   await input.press('Tab')
+  await expect(page.getByRole('button', { name: '添加图片', exact: true })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(page.getByTestId('context-usage').getByRole('button').first()).toBeFocused()
   await page.keyboard.press('Tab')
   await expect(trigger).toBeFocused()
   await trigger.press('Enter')
@@ -208,7 +211,7 @@ test('发送旁可直接切换本会话模型，保留草稿且不自动发送',
   expect(requests).toHaveLength(1)
   const submit = page.getByRole('button', { name: '发送', exact: true })
   const [modelBox, submitBox] = await Promise.all([selected.boundingBox(), submit.boundingBox()])
-  expect(modelBox!.x + modelBox!.width + 6).toBeCloseTo(submitBox!.x)
+  expect(modelBox!.x + modelBox!.width + 10).toBeCloseTo(submitBox!.x)
   expect(modelBox!.y + modelBox!.height / 2).toBeCloseTo(submitBox!.y + submitBox!.height / 2)
   await captureWindow(app, test.info().outputPath('composer-model-selected-480.png'))
   hold = true

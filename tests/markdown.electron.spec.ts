@@ -150,17 +150,16 @@ test('消息列与输入框在聊天区内居中，宽窄窗口均不溢出', as
     await expect(userCard.getByTestId('user-message-bubble').locator('.message-info, .message-action-menu')).toHaveCount(0)
     expect(Math.abs(a.x - bounds.left)).toBeLessThanOrEqual(1)
     const gutter = bounds.viewportWidth >= 1200 ? 32 : bounds.viewportWidth >= 760 ? 20 : 12
-    const width = Math.min(1000, bounds.panelWidth - 2 * gutter)
+    const width = Math.min(880, bounds.panelWidth - 2 * gutter)
     const left = bounds.panelLeft + (bounds.panelWidth - width) / 2
     expect(bounds.left).toBeCloseTo(left, 0)
     expect(bounds.width).toBeCloseTo(width, 0)
     expect(bounds.composerLeft).toBeCloseTo(left, 0)
     expect(bounds.composerWidth).toBeCloseTo(width, 0)
     expect(Math.abs(u.x + u.width - bounds.right)).toBeLessThanOrEqual(1)
-    expect(a.width).toBeCloseTo(Math.min(bounds.width, 800), 0)
+    expect(a.width).toBeCloseTo(bounds.width, 0)
     expect(u.x - bounds.left).toBeGreaterThanOrEqual(23)
-    expect(a.width).toBeLessThanOrEqual(801)
-    expect(u.width).toBeLessThanOrEqual(721)
+    expect(u.width).toBeLessThanOrEqual(720)
     expect(bounds.overflow).toBe(false)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     for (const card of [userCard, assistantCard]) await expect(card.locator('.markdown-body').last()).toHaveCSS('text-align', 'left')
@@ -172,7 +171,7 @@ test('消息列与输入框在聊天区内居中，宽窄窗口均不溢出', as
     await resize(width)
     const { u, bounds } = await alignment()
     expect(u.width).toBeLessThan(bounds.width * .85)
-    if (width >= 1280) expect(bounds.width).toBeGreaterThan(800)
+    if (width >= 1280) expect(bounds.width).toBe(880)
     await captureWindow(app, test.info().outputPath(`message-layout-short-${width}.png`))
   }
 
@@ -194,8 +193,8 @@ test('消息列与输入框在聊天区内居中，宽窄窗口均不溢出', as
     await resize(width)
     const { a, u } = await alignment()
     if (width === 1280) {
-      expect(a.width).toBeGreaterThanOrEqual(799)
-      expect(u.width).toBeGreaterThanOrEqual(719)
+      expect(a.width).toBe(880)
+      expect(u.width).toBeCloseTo(880 * .76, 0)
     }
     for (const card of [userCard, assistantCard]) {
       expect(await card.locator('pre').evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true)
