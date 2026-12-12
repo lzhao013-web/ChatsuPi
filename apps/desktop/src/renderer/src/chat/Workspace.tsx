@@ -297,7 +297,7 @@ export function Workspace() {
       } as CSSProperties)
     : undefined
   const previewFromUsage = editor?.kind === 'input-preview' && editor.fromUsage
-  const inputPreview = previewQuery && <ContextPreviewDialog scene={session?.scene} modelChooses={modelChoosesSpeaker} query={previewQuery} revision={state.global.revision} tokenRevision={tokenRevision} onClose={() => setEditor(null)} editSource={(id) => {
+  const inputPreview = previewQuery && state.selection === 'session' && <ContextPreviewDialog state={state} modelChooses={modelChoosesSpeaker} query={previewQuery} tokenRevision={tokenRevision} onClose={() => setEditor(null)} editSource={(id) => {
     const preview = state.preview
     const item = (preview?.ok ? preview.value.items : preview?.items)?.find((item) => item.entryId === id)
     if (id==='scene-public' && session?.scene) setEditor({kind:'scene-settings',scene:state.scenes.find(s=>s.id===session.scene!.id)!})
@@ -386,7 +386,7 @@ export function Workspace() {
           </section>
           {contextOpen && <div id="workspace-context" ref={contextDrawer} className="contents"
             role={activeDrawer === 'context' ? 'dialog' : undefined} aria-modal={activeDrawer === 'context' || undefined} aria-label={activeDrawer === 'context' ? '会话上下文' : undefined}>
-            <ContextPanel state={state} send={send} save={perform} edit={editContext} close={() => closeDrawer('context')} disabled={busy}
+            <ContextPanel state={state} hasDraft={hasDraft} send={send} save={perform} edit={editContext} close={() => closeDrawer('context')} disabled={busy}
               openPreview={() => openPreview()} openTools={() => setEditor({ kind: 'tools' })} openEntitySettings={(current) => setEditor({ kind: 'entity', entity: current })}
               create={(mode) => setEditor({ kind: 'custom', session, entry: null, initialMode: mode })}
               include={(instance) => state.modules.find((module) => module.moduleId === instance.moduleId)?.hasContextEntries ? setEditor({ kind: 'include', session, instance }) : send({ type: 'module.include', sessionId: session.id, version: session.version, instanceId: instance.instanceId })}

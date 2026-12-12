@@ -103,7 +103,7 @@ interface ChatView {
 export type SessionChatState = ChatView & {
   dismissedRunIds: string[]
   selection: 'session'; session: Session; currentEntity: Entity; messageEntries: Record<string, MessageEntry>; unavailableSessionEntityId: null
-  sessionModel: ModelSettings; sessionThinking: SessionThinkingState; preview: ContextPreview; contextUsage: ContextWindowInfo & { estimatedInputTokens: number | null }
+  sessionModel: ModelSettings; sessionThinking: SessionThinkingState; preview: ContextPreview; contextUsage: ContextWindowInfo & { estimatedInputTokens: number | null; tokensBySource: Record<string, number> }
 }
 export type ChatState = SessionChatState | (ChatView & {
   session: null; currentEntity: null; sessionModel: null; sessionThinking: null; preview: null; contextUsage: null
@@ -132,7 +132,7 @@ export const chatInputPreviewSchema = z.discriminatedUnion('type', [
 ])
 export type ChatInputPreviewQuery = z.infer<typeof chatInputPreviewSchema>
 export type ChatInputPreview = { ok: false; error: string } | {
-  ok: true; scope: 'draft' | 'saved' | 'replacement' | 'continuation'; window: ContextWindowInfo; modelName: string; total: number
+  ok: true; speakerId: string; scope: 'draft' | 'saved' | 'replacement' | 'continuation'; window: ContextWindowInfo; modelName: string; total: number
   processing?: string[]
   sources: InputSource[]; excluded: { id: string; title: string; reason: string }[]
   messages: Pick<InputMessage, 'role' | 'content'>[]

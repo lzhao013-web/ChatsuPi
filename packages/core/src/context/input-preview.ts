@@ -46,9 +46,49 @@ function costs({ messages, toolText }: TokenInput, { countText, serviceTokens }:
 type SelectCounter = (input: TokenInput) => TokenCountSelection
 const defaultCounter: SelectCounter = () => ({ countText: countDefault })
 
-export function estimateInput(compiled: CompiledContext, tools: ToolInfo[], select: SelectCounter = defaultCounter): number {
-  const { input } = prepareInputTokens(compiled, tools)
-  return costs(input, select(input)).total
+function measureInput(compiled: CompiledContext, tools: ToolInfo[], select: SelectCounter) {
+  const { input, allTools, definitions } = prepareInputTokens(compiled, tools)
+  const count = costs(input, select(input))
+  const messages = compiled.outputCarrier?.messages ?? compiled.messages
+  const tokensBySource: Record<string, number> = {}
+  const ranges = new Map<number, typeof compiled.mapping>()
+  for (const mapping of compiled.mapping) {
+    const mapped = ranges.get(mapping.messageIndex)
+    if (mapped) mapped.push(mapping)
+    else ranges.set(mapping.messageIndex, [mapping])
+  }
+  messages.forEach((message, index) => {
+    const id = message.toolGroupId
+    if (id !== undefined) {
+      tokensBySource[id] = (tokensBySource[id] ?? 0) + count.messages[index]
+    } else if (compiled.outputCarrier) {
+      tokensBySource[`carrier-guidance-${index}`] = count.messages[index]
+    } else {
+      // 合并消息只估算一次，按正文边界分摊，保留分隔符和取整开销。
+      let allocated = 0
+      for (const { entryId, end } of ranges.get(index)!) {
+        const upTo = message.content.length ? Math.round(count.messages[index] * end / message.content.length) : count.messages[index]
+        tokensBySource[entryId] = upTo - allocated
+        allocated = upTo
+      }
+    }
+  })
+  if (compiled.outputCarrier) {
+    for (const item of compiled.items) if (item.excluded === null) tokensBySource[item.entryId] = 0
+  }
+  let allocated = 0, length = 1
+  allTools.forEach((tool, index) => {
+    length += JSON.stringify(definitions[index]).length + 1 // 逗号或末尾括号
+    const upTo = Math.round(count.toolsCost * length / input.toolText.length)
+    tokensBySource[tool.key] = upTo - allocated
+    allocated = upTo
+  })
+  return { total: count.total, tokensBySource, ranges, messages, allTools, definitions }
+}
+
+export function estimateInput(compiled: CompiledContext, tools: ToolInfo[], select: SelectCounter = defaultCounter) {
+  const { total, tokensBySource } = measureInput(compiled, tools, select)
+  return { total, tokensBySource }
 }
 
 const excludedReasons = {
@@ -84,69 +124,66 @@ export function inputSourceIdentity(session: Session, entity: Entity, modules: M
 }
 
 export function describeInput(compiled: CompiledContext, session: Session, entity: Entity, modules: ModuleDescriptor[], tools: ToolInfo[], groups: ToolGroup[], draftId: string | null, select: SelectCounter = defaultCounter): Pick<Extract<ChatInputPreview, { ok: true }>, 'total' | 'sources' | 'excluded' | 'messages'> {
-  const { input, allTools, definitions } = prepareInputTokens(compiled, tools)
-  const count = costs(input, select(input))
+  const { total, tokensBySource, ranges, messages, allTools, definitions } = measureInput(compiled, tools, select)
   const sources: InputSource[] = []
   const excluded: Extract<ChatInputPreview, { ok: true }>['excluded'] = []
   const identity = inputSourceIdentity(session, entity, modules, draftId)
   const instances = new Map(entity.instances.map((instance) => [instance.instanceId, instance]))
   const items = new Map(compiled.items.map((item) => [item.entryId, item]))
-  const ranges = new Map<number, typeof compiled.mapping>()
-  for (const mapping of compiled.mapping) {
-    const mapped = ranges.get(mapping.messageIndex)
-    if (mapped) mapped.push(mapping)
-    else ranges.set(mapping.messageIndex, [mapping])
+  const messageEntries = new Map(compiled.items.flatMap(item => item.source.kind === 'message' && !item.excluded ? [[item.source.messageId, item.entryId] as const] : []))
+  const addItem = (item: ContextItem, position: string, embedded = false) => {
+    const trigger = item.reference?.activation
+    const draft = item.source.kind === 'message' && item.source.messageId === draftId
+    sources.push({
+      id: item.entryId, ...identity(item), tokens: tokensBySource[item.entryId], position,
+      content: previewText(item.text, item.images?.length),
+      kind: draft ? 'draft' : item.mode.kind === 'message' ? 'history' : item.mode.kind === 'history' ? 'reference' : 'system',
+      role: item.mode.kind === 'system' ? 'system' : item.mode.role,
+      ...(embedded && { transport: 'embedded' }),
+      ...(trigger && trigger !== 'constant' && { triggerId: messageEntries.get(trigger.messageId) }),
+      ...(item.template && item.templateText !== item.text && { templateText: item.templateText }),
+    })
   }
   const grouped = new Map<string, InputSource>()
   const groupNames = new Map(groups.map((group, index) => [group.id, `第 ${index + 1} 组工具记录`]))
-  if (compiled.outputCarrier) {
-    compiled.outputCarrier.messages.forEach((message, index) => sources.push({
-      id: `carrier-guidance-${index}`, kind: message.role === 'system' ? 'system' : 'reference', title: '正文传输调度', origin: compiled.outputCarrier!.tool.label,
-      position: `模型输入第 ${index + 1} 段`, tokens: count.messages[index]!, content: message.content,
-    }))
-    for (const item of compiled.items) if (item.excluded === null) sources.push({
-      id: item.entryId, ...identity(item), kind: item.mode.kind === 'system' ? 'system' : item.mode.kind === 'message' ? 'history' : 'reference',
-      position: '已移入临时工具说明，Token 计入该工具定义', tokens: 0, content: item.text,
-    })
-  } else compiled.messages.forEach((message, index) => {
+  messages.forEach((message, index) => {
     const id = message.toolGroupId
     if (id !== undefined) {
       const existing = grouped.get(id)
       const names = message.native?.role === 'assistant' ? message.native.content.filter((part) => part.type === 'toolCall').map((part) => part.name) : []
       if (existing) {
-        existing.tokens += count.messages[index]!
         existing.content += `\n\n${message.content}`
       } else {
-        const entry: InputSource = { id, kind: 'tools', title: groupNames.get(id)!, origin: names.length ? `历史调用与结果 · ${[...new Set(names)].join('、')}` : '历史调用与结果', position: `从模型输入第 ${index + 1} 段开始`, tokens: count.messages[index]!, content: message.content }
+        const entry: InputSource = { id, kind: 'tools', title: groupNames.get(id)!, origin: names.length ? `历史调用与结果 · ${[...new Set(names)].join('、')}` : '历史调用与结果', position: `从模型输入第 ${index + 1} 段开始`, tokens: tokensBySource[id], content: message.content }
         grouped.set(id, entry)
         sources.push(entry)
       }
       return
     }
-    let allocated = 0
-    for (const [partIndex, { entryId, end }] of ranges.get(index)!.entries()) {
-      const item = items.get(entryId)!
-      const isDraft = item.source.kind === 'message' && item.source.messageId === draftId
-      // 同一合并消息只估算一次，按正文边界分摊，保留分隔符和取整开销。
-      const upTo = message.content.length ? Math.round(count.messages[index]! * end / message.content.length) : count.messages[index]!
+    if (compiled.outputCarrier) {
+      const key = `carrier-guidance-${index}`
       sources.push({
-        id: entryId, ...identity(item), tokens: upTo - allocated, content: previewText(item.text, item.images?.length),
-        kind: isDraft ? 'draft' : item.mode.kind === 'message' ? 'history' : item.mode.kind === 'history' ? 'reference' : 'system',
-        position: item.mode.kind === 'system' ? `合并后的系统指令，第 ${partIndex + 1} 段`
-          : item.mode.kind === 'history' ? `模型输入第 ${index + 1} 段，以${item.mode.role === 'user' ? '用户' : '助手'}消息角色插入`
-            : `模型输入第 ${index + 1} 段，${item.mode.role === 'user' ? '用户' : '助手'}消息`,
+        id: key, transport: 'dispatch', role: message.role, kind: message.role === 'system' ? 'system' : 'reference',
+        title: '正文传输调度', origin: compiled.outputCarrier.tool.label, position: `模型输入第 ${index + 1} 段`,
+        tokens: tokensBySource[key], content: message.content,
       })
-      allocated = upTo
+      return
+    }
+    for (const [partIndex, { entryId }] of ranges.get(index)!.entries()) {
+      const item = items.get(entryId)!
+      addItem(item, item.mode.kind === 'system' ? `合并后的系统指令，第 ${partIndex + 1} 段`
+        : item.mode.kind === 'history' ? `模型输入第 ${index + 1} 段，以${item.mode.role === 'user' ? '用户' : '助手'}消息角色插入`
+          : `模型输入第 ${index + 1} 段，${item.mode.role === 'user' ? '用户' : '助手'}消息`)
     }
   })
-  let allocated = 0
-  let length = 1
-  const definitionsLength = input.toolText.length
+  if (compiled.outputCarrier) {
+    for (const id of compiled.order) {
+      const item = items.get(id)!
+      if (item.excluded === null) addItem(item, '已移入临时工具说明，Token 计入该工具定义', true)
+    }
+  }
   allTools.forEach((tool, index) => {
-    length += JSON.stringify(definitions[index]).length + 1 // 逗号或末尾括号
-    const upTo = Math.round(count.toolsCost * length / definitionsLength)
-    sources.push({ id: tool.key, kind: 'tools', title: tool.label, origin: `${instances.get(tool.instanceId)?.name ?? '工具模块'} · ${compiled.outputCarrier?.tool.name === tool.name ? '正文传输定义，包含完整上下文' : '本次工具定义'}`, position: '随请求单独发送，不是对话消息', toolDefinition: true, tokens: upTo - allocated, content: JSON.stringify(definitions[index], null, 2) })
-    allocated = upTo
+    sources.push({ id: tool.key, kind: 'tools', title: tool.label, origin: `${instances.get(tool.instanceId)?.name ?? '工具模块'} · ${compiled.outputCarrier?.tool.name === tool.name ? '正文传输定义，包含完整上下文' : '本次工具定义'}`, position: '随请求单独发送，不是对话消息', toolDefinition: true, tokens: tokensBySource[tool.key], content: JSON.stringify(definitions[index], null, 2) })
   })
   for (const item of compiled.items) if (item.excluded) excluded.push({ id: item.entryId, title: identity(item).title, reason: excludedReasons[item.excluded] })
   const replacedGroups = new Set(compiled.replacedToolGroupIds)
@@ -158,5 +195,5 @@ export function describeInput(compiled: CompiledContext, session: Session, entit
         : session.settings.toolHistoryMode === 'none' ? '本会话设置为不带历史工具调用' : !group.enabled ? '已排除工具历史' : null
     if (reason) excluded.push({ id: group.id, title: groupNames.get(group.id)!, reason })
   }
-  return { total: count.total, sources, excluded, messages: (compiled.outputCarrier?.messages ?? compiled.messages).map(({ role, content, images }) => ({ role, content: previewText(content, images?.length) })) }
+  return { total, sources, excluded, messages: messages.map(({ role, content, images }) => ({ role, content: previewText(content, images?.length) })) }
 }

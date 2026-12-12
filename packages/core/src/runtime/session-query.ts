@@ -130,7 +130,7 @@ export class SessionQuery {
     const toolCalls = this.tools.calls(session.id), dismissedRunIds = this.store.dismissedRunIds(session.id)
     const retained = latest && canRetry(latest) ? checkpoint(session, executions, latest,
       session.scene && latest.speakerId !== entity.id ? this.tools.groups(session.id) : groups, toolCalls, dismissedRunIds) : null
-    const estimatedInputTokens = preview.ok ? estimateInput(preview.value, tools.filter((tool) => tool.enabled && !tool.issue && !tool.afterReply), this.counter({
+    const estimate = preview.ok ? estimateInput(preview.value, tools.filter((tool) => tool.enabled && !tool.issue && !tool.afterReply), this.counter({
       modelId: resolved.model.provider.modelId, connection: resolved.connection, download: global.chatPreferences.downloadTokenizers !== false,
     })) : null
     return { ...catalog, memberViews, selection: 'session', unavailableSessionEntityId: null, messageEntries,
@@ -138,7 +138,7 @@ export class SessionQuery {
       sessionModel: resolved.model, hasCredential: this.dependencies.credentials.has(resolved.model.provider, resolved.connection.id),
       sessionThinking: { capability: modelThinking[resolved.profile.id], modelDefault: resolved.profile.thinkingLevel ?? null,
         sessionOverride: sessionThinkingOverride(session.settings) ?? null, effective: resolved.model.thinkingLevel ?? null, issue: thinkingIssue(resolved.model) },
-      preview, contextUsage: { ...resolveContextWindow(resolved.model), estimatedInputTokens },
+      preview, contextUsage: { ...resolveContextWindow(resolved.model), estimatedInputTokens: estimate?.total ?? null, tokensBySource: estimate?.tokensBySource ?? {} },
       generation: { regenerate: target ? { messageId: target } : null, continue: continuation ? { messageId: continuation } : null,
         retry: latest && canRetry(latest) ? { runId: latest.id, result: latest.result } : null,
         resume: latest && retained ? { runId: latest.id, result: latest.result, issue: retained.issue } : null },
@@ -172,6 +172,7 @@ export class SessionQuery {
     const tools = enabledTools().map((tool) => tool.info)
     return {
       ok: true,
+      speakerId: entity.id,
       scope: draftId ? 'draft' : operation.result.kind === 'replace' ? 'replacement' : operation.result.kind === 'extend' ? 'continuation' : 'saved',
       processing: plan.map(p => retained && p.stage === 'before' ? `发送前 · ${p.name} · 不重新执行` : planLine(p, processingTrigger)),
       window: resolveContextWindow(resolved.model), modelName: resolved.profile.name,

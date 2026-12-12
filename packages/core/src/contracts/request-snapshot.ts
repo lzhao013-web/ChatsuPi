@@ -1,6 +1,10 @@
 export type InputSourceKind = 'history' | 'reference' | 'system' | 'tools' | 'draft'
 export interface InputSource {
   id: string; kind: InputSourceKind; title: string; origin: string; position: string; tokens: number; content: string; toolDefinition?: true; activation?: string
+  role?: 'user' | 'assistant' | 'system'
+  triggerId?: string
+  templateText?: string
+  transport?: 'dispatch' | 'embedded'
 }
 
 export type RequestLocation = {

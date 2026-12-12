@@ -19,7 +19,8 @@ function PanelGroup({ title, count, children, issues }: { title: string; count: 
   </section>
 }
 
-export function ContextPanel({ state, send, save, edit, create, include, editVariable, openTools, openPreview, openEntitySettings, close, disabled }: {
+export function ContextPanel({ state, send, save, edit, create, include, editVariable, openTools, openPreview, openEntitySettings, close, disabled, hasDraft }: {
+  hasDraft: boolean
   save: (command: ChatCommand) => Promise<void>; state: SessionChatState; send: (command: ChatCommand) => void; edit: (item: ContextItem) => void
   create: (mode: ModuleMode) => void; include: (instance: ModuleInstance) => void; editVariable: (binding: VariableBinding) => void; openTools: () => void; openPreview: () => void; openEntitySettings: (entity: Entity) => void; close: () => void; disabled: boolean
 }) {
@@ -48,6 +49,14 @@ export function ContextPanel({ state, send, save, edit, create, include, editVar
   const dialogue = ordered.filter((item) => item.mode.kind !== 'system')
   const historyItems = dialogue.filter((item) => item.source.kind !== 'message' && !item.reference)
   const ordinaryItems = dialogue.filter((item) => item.source.kind === 'message')
+  const { estimatedInputTokens, tokensBySource, contextWindow } = state.contextUsage
+  const inlineEstimates = estimatedInputTokens !== null && state.preview.ok && !state.preview.value.outputCarrier
+  const excludedMessages = ordinaryItems.filter(item => item.excluded).length
+  const messageCount = [
+    `${ordinaryItems.length} 条`,
+    excludedMessages > 0 && `${excludedMessages} 条已排除`,
+    inlineEstimates && `约 ${ordinaryItems.reduce((sum, item) => sum + (tokensBySource[item.entryId] ?? 0), 0).toLocaleString('zh-CN')} Token`,
+  ].filter(Boolean).join(' · ')
 
   const entries = (members: ContextItem[]) => members.map((item) => {
       const entry = session.context.entries.find((entry) => entry.id === item.entryId)!
@@ -81,6 +90,9 @@ export function ContextPanel({ state, send, save, edit, create, include, editVar
             <span className={`context-entry-name ${item.excluded ? 'is-muted' : ''}`} title={title}>{title}</span>
             {(overridden || placementChanged || templateChanged) && <small className="is-changed">本会话已改</small>}
             {(item.excluded || item.reference?.activation) && <small>{statusText}</small>}
+            {inlineEstimates && !item.excluded && <small className="context-entry-cost" data-source={item.mode.kind === 'message' ? 'history' : item.mode.kind === 'system' ? 'system' : 'reference'}>
+              ≈ {tokensBySource[item.entryId].toLocaleString('zh-CN')}<span className="sr-only"> Token</span>
+            </small>}
             <ChevronRight size={14} aria-hidden="true" />
           </span>
           {item.issue && <span className="context-issue">{item.issue}</span>}
@@ -150,10 +162,14 @@ export function ContextPanel({ state, send, save, edit, create, include, editVar
         <button type="button" className="icon-button" aria-label="关闭上下文" onClick={close}><X size={17} aria-hidden="true" /></button>
       </div>
       <p className="hint mt-1 truncate" title={`只影响「${session.title}」，不修改实体默认配置。`}>{session.scene ? `正在查看${entity.name}的上下文。` : `注入设置仅影响「${session.title}」。`}</p>
+      <div className="context-saved-usage">
+        <span>已保存输入</span>
+        <strong>{estimatedInputTokens === null ? '估算不可用' : `≈ ${estimatedInputTokens.toLocaleString('zh-CN')}${contextWindow === null ? '' : ` / ${contextWindow.toLocaleString('zh-CN')}`} Token`}</strong>
+      </div>
       <div className="context-shortcuts">
         <button type="button" className="context-tools-bar" aria-haspopup="dialog" onClick={openPreview}>
           <Eye size={15} aria-hidden="true" /><span>上下文预览</span>
-          <small>{state.contextUsage?.estimatedInputTokens == null ? '估算不可用' : `已保存约 ${state.contextUsage.estimatedInputTokens.toLocaleString('zh-CN')} Token`}</small>
+          {hasDraft && <small>含草稿</small>}
         </button>
         {showTools && <button type="button" className={`context-tools-bar ${awaitingTools ? 'is-awaiting' : ''}`} aria-label="工具与授权" aria-description={awaitingTools ? '有工具等待授权' : `${enabledToolCount} 个可用`} aria-haspopup="dialog" onClick={openTools}>
           <Wrench size={15} aria-hidden="true" /><span>工具与授权</span>
@@ -170,7 +186,7 @@ export function ContextPanel({ state, send, save, edit, create, include, editVar
         {books.map(({ book, entries: members }) => <PanelGroup key={book.id} title={book.name}
           count={`命中 ${members.filter(item => !item.excluded && item.reference?.activation !== 'constant').length} · 常驻 ${members.filter(item => !item.excluded && item.reference?.activation === 'constant').length}`}
           issues={groupedIssues(members)}>{entries(members)}</PanelGroup>)}
-        {ordinaryItems.length > 0 && <PanelGroup title="普通消息" count={`${ordinaryItems.length} 条`} issues={groupedIssues(ordinaryItems)}>
+        {ordinaryItems.length > 0 && <PanelGroup title="普通消息" count={messageCount} issues={groupedIssues(ordinaryItems)}>
           {entries(ordinaryItems)}<p className="hint">普通消息顺序在聊天区调整。</p>
         </PanelGroup>}
       </section>
