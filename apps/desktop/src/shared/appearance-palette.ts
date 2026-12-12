@@ -1,7 +1,7 @@
 import type { AppearancePalette } from '@chatsupi/core/appearance'
 
 export type PaletteMode = 'light' | 'dark'
-export const defaultPaletteSeeds = { accent: '#f0b849', base: '#d8bc8d' }
+export const defaultPaletteSeeds = { accent: '#eab34b', base: '#d8bc8d' }
 
 export const palettePresets: readonly { id: string; name: string; palette?: AppearancePalette }[] = [
   { id: 'amber', name: '暖金' },
@@ -67,7 +67,7 @@ function neutralSurfaces(base: string, mode: PaletteMode) {
 }
 
 export function paletteWindowBackground(palette: AppearancePalette | undefined, mode: PaletteMode): string {
-  return palette?.base ? neutralSurfaces(palette.base, mode).background : mode === 'dark' ? '#181512' : '#fbf8f1'
+  return palette?.base ? neutralSurfaces(palette.base, mode).background : mode === 'dark' ? '#181512' : '#faf9f6'
 }
 
 export function paletteImageWash(palette: AppearancePalette | undefined, mode: PaletteMode): string | undefined {
@@ -78,9 +78,9 @@ export function paletteVariables(palette: AppearancePalette | undefined, mode: P
   const dark = mode === 'dark'
   const base = palette?.base
   const neutral = base ? neutralSurfaces(base, mode) : undefined
-  const surface = neutral?.surface ?? (onDarkImage ? '#231f1b' : dark ? '#221e1a' : '#fffdf9')
-  const muted = neutral?.muted ?? (onDarkImage ? '#2c2620' : dark ? '#29241f' : '#f4efe4')
-  const overlay = neutral?.overlay ?? (dark ? '#24201b' : '#fffdf7')
+  const surface = neutral?.surface ?? (onDarkImage ? '#231f1b' : dark ? '#221e1a' : '#fffefc')
+  const muted = neutral?.muted ?? (onDarkImage ? '#2c2620' : dark ? '#302b25' : '#f3f1eb')
+  const overlay = neutral?.overlay ?? (dark ? '#24201b' : '#fffefc')
   const background = neutral?.background ?? paletteWindowBackground(undefined, mode)
   const ink = dark ? '#fcfcfc' : '#131313'
   const edgeSurfaces = [background, surface, muted, overlay]
@@ -118,8 +118,6 @@ export function paletteVariables(palette: AppearancePalette | undefined, mode: P
       '--glass-highlight': glint,
       '--code-background': muted,
       '--code-inline': mix(muted, text, .065),
-      '--background-tint': mix(background, baseTone, dark ? .06 : .08),
-      '--background-shade': alpha(mix(background, baseTone, .16), .58),
       '--shadow-rgb': channels(mix('#000000', baseTone, dark ? .05 : .28)).join(' '),
       '--backdrop': alpha(mix('#080808', baseTone, .10), dark ? .62 : .3),
       '--scrollbar-thumb': inputEdge,
@@ -140,7 +138,7 @@ export function paletteVariables(palette: AppearancePalette | undefined, mode: P
     const buttonSeed = mix(seed, '#ffffff', dark ? .08 : .02)
     const whiteText = paletteContrast(buttonSeed, '#fffdf9') > paletteContrast(buttonSeed, '#17151a')
     const buttonInk = whiteText ? '#fffdf9' : '#17151a'
-    // 选与用户原色更搭的前景，并为高光和悬停留出对比度余量。
+    // 选与用户原色更搭的前景，并为悬停和按下状态留出对比度余量。
     const fill = readable(buttonSeed, whiteText ? '#000000' : '#ffffff', [buttonInk], 5.8)
     const softTint = dark ? mix(seed, accentVivid, .25) : mix('#ffffff', accentVivid, .44)
     const selected = dark ? mix(muted, softTint, .24) : mix(surface, softTint, .25)
@@ -150,7 +148,7 @@ export function paletteVariables(palette: AppearancePalette | undefined, mode: P
     const softBorder = mix(muted, selectedText, dark ? .34 : .26)
     const quoteTint = dark ? .08 : .09
     const readingSurfaces = [...edgeSurfaces, ...edgeSurfaces.map((color) => mix(color, fill, quoteTint))]
-    const readingInk = neutral ? result['--foreground'] : onDarkImage ? '#efe8dc' : dark ? '#e7dfd3' : '#362f28'
+    const readingInk = neutral ? result['--foreground'] : onDarkImage ? '#efe8dc' : dark ? '#e7dfd3' : '#302d28'
     const dialogueSeed = mix(seed, dark ? mix('#ffffff', accentVivid, .36) : readingInk, dark ? .40 : .15)
     const dialogue = readable(dialogueSeed, liftTarget, readingSurfaces, 5.0, ink)
     const dialogueEmphasis = readable(mix(dialogue, ink, .20), ink, readingSurfaces, 5.2)
@@ -163,11 +161,6 @@ export function paletteVariables(palette: AppearancePalette | undefined, mode: P
       '--brand-accent': fill,
       '--accent-strong': selectedText,
       '--primary-foreground': buttonInk,
-      '--primary-button-highlight': alpha('#ffffff', whiteText ? .10 : .22),
-      '--primary-button-glint': alpha('#ffffff', whiteText ? .18 : .42),
-      '--primary-button-shade': alpha(mix(fill, '#000000', .58), .09),
-      '--primary-button-shadow': alpha(mix(fill, '#000000', .22), dark ? .24 : .20),
-      '--primary-button-edge': whiteText ? alpha(mix(fill, '#000000', .35), dark ? .32 : .18) : 'transparent',
       '--primary': selectedText,
       '--primary-hover': mix(selectedText, ink, .19),
       '--primary-soft': selected,
@@ -189,8 +182,7 @@ export function paletteVariables(palette: AppearancePalette | undefined, mode: P
       '--blockquote-ring': alpha(softBorder, .32),
       '--divider-accent': selectedText,
       '--divider-line': softBorder,
-      '--background-glow': alpha(fill, dark ? .09 : .12),
-      '--background-glow-top': alpha(fill, dark ? .10 : .13),
+      '--background-glow-top': alpha(fill, dark ? .05 : .06),
       '--pill-border': softBorder,
       '--pill-divider': softBorder,
       '--pill-bg': alpha(selected, .72),

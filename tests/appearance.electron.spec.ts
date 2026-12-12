@@ -118,7 +118,7 @@ test('外观调色独立于明暗，浅深色实时预览，保存后覆盖工�
   await openSession(page, '对话 1')
   let settings = await open()
   let root = page.locator('html')
-  const defaultAccent = 'rgb(240, 184, 73)'
+  const defaultAccent = 'rgb(234, 179, 75)'
   const lightPreview = () => settings.locator('.palette-previews [data-theme="light"]')
   const darkPreview = () => settings.locator('.palette-previews [data-theme="dark"]')
   const buttonFill = (target: ReturnType<typeof lightPreview>) => target.locator('.palette-sample-submit').evaluate((element) => getComputedStyle(element).backgroundColor)
@@ -147,7 +147,7 @@ test('外观调色独立于明暗，浅深色实时预览，保存后覆盖工�
     expect(celadon.underline).not.toBe(warm.underline)
   }
   expect(celadonLightFill).not.toBe(defaultAccent)
-  await expect(lightPreview()).not.toHaveCSS('background-color', 'rgb(251, 248, 241)')
+  await expect(lightPreview()).not.toHaveCSS('background-color', 'rgb(250, 249, 246)')
   await expect(darkPreview()).not.toHaveCSS('background-color', 'rgb(24, 21, 18)')
   await captureWindow(app, test.info().outputPath('palette-celadon.png'))
 
@@ -162,11 +162,11 @@ test('外观调色独立于明暗，浅深色实时预览，保存后覆盖工�
   await expect(settings.getByLabel('底色基调', { exact: true })).toHaveValue('#cfe0da')
   const previewBase = await lightPreview().evaluate((element) => getComputedStyle(element).backgroundColor)
   await settings.getByRole('button', { name: '恢复暖色底色', exact: true }).click()
-  await expect(lightPreview()).toHaveCSS('background-color', 'rgb(251, 248, 241)')
+  await expect(lightPreview()).toHaveCSS('background-color', 'rgb(250, 249, 246)')
   await expect(settings.getByLabel('强调色', { exact: true })).toHaveValue('#8b4e90')
   await settings.getByLabel('底色基调', { exact: true }).fill('#cfe0da')
   await expect(lightPreview()).toHaveCSS('background-color', previewBase)
-  await expect(root).toHaveCSS('background-color', 'rgb(251, 248, 241)')
+  await expect(root).toHaveCSS('background-color', 'rgb(250, 249, 246)')
   expect((await load()).global.appearance?.palette).toBeUndefined()
 
   await settings.getByRole('button', { name: '聊天', exact: true }).click()
@@ -603,7 +603,7 @@ test('背景随遮罩浓度呈现磨砂渐变，实体可覆盖或恢复跟随�
   }))
   expect(decorations).toEqual([['none', 'none'], ['none', 'none']])
   expect(await page.locator('.workspace-body').evaluate((el) => getComputedStyle(el, '::before').backgroundImage)).toBe('none')
-  await expect(page.locator('.composer-shell')).toHaveCSS('background-color', 'rgb(255, 253, 249)')
+  await expect(page.locator('.composer-shell')).toHaveCSS('background-color', 'rgb(255, 254, 252)')
   await cdp.detach()
 })
 
@@ -811,7 +811,7 @@ test('暗色背景在浅色主题下自动切换暗幕与亮字，正文柔晕�
   expect(await settings.getByRole('button', { name: '保存全局设置', exact: true }).evaluate(buttonSize)).toEqual(sessionButtonSize)
   const media = await page.context().newCDPSession(page)
   await media.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }] })
-  await expect(settings).toHaveCSS('background-color', 'rgb(255, 253, 247)')
+  await expect(settings).toHaveCSS('background-color', 'rgb(255, 254, 252)')
   await media.send('Emulation.setEmulatedMedia', { features: [] })
   await media.detach()
   await expect(settings).toHaveCSS('background-color', 'rgb(36, 32, 27)')
@@ -822,7 +822,7 @@ test('暗色背景在浅色主题下自动切换暗幕与亮字，正文柔晕�
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(workspace).toHaveAttribute('data-bg-tone', 'light')
   await expect.poll(async () => (await messageScrim()).image).toContain('rgba(253, 249, 240,')
-  await expect(copy).toHaveCSS('color', 'rgb(54, 47, 40)')
+  await expect(copy).toHaveCSS('color', 'rgb(48, 45, 40)')
   for (const icon of [headerIcon, copyIcon]) await expect(icon).toHaveCSS('filter', /^drop-shadow\(rgba\(253, 249, 240,/)
   await captureWindow(app, test.info().outputPath('light-background-actions.png'))
 
@@ -837,7 +837,7 @@ test('暗色背景在浅色主题下自动切换暗幕与亮字，正文柔晕�
   await expect(participation).toHaveAttribute('aria-pressed', 'true')
 
   await copy.hover()
-  await expect(copy).toHaveCSS('background-color', 'rgb(251, 242, 218)')
+  await expect(copy).toHaveCSS('background-color', 'rgb(247, 238, 217)')
   await copy.press('Tab')
   const edit = replyActions.getByRole('button', { name: '编辑', exact: true })
   await expect(edit).toBeFocused()

@@ -15,7 +15,7 @@ export function ModuleEditorTabs({ editorId, label, tab, change, nameErrorId }: 
     event.currentTarget.querySelectorAll('button')[next === 'basic' ? 0 : 1]?.focus()
   }
 
-  return <div className="preset-view-switch module-editor-tabs" role="tablist" aria-label={label} onKeyDown={navigate}>
+  return <div className="ui-segments" role="tablist" aria-label={label} onKeyDown={navigate}>
     {tabs.map(({ id, label }) => <button key={id} type="button" role="tab" id={`${editorId}-${id}-tab`} aria-controls={`${editorId}-${id}`}
       aria-selected={tab === id} tabIndex={tab === id ? 0 : -1} onClick={() => change(id)}
       aria-describedby={id === 'basic' ? nameErrorId : undefined}>

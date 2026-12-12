@@ -179,6 +179,41 @@ test('主页快速上手跟随配置状态联动，支持收起持久化、起�
   }
 })
 
+test('从主页进入模型配置和新建实体，表单与弹窗操作保持同一规格', async () => {
+  const profile = await mkdtemp(join(tmpdir(), 'chatsupi-controls-'))
+  let app: ElectronApplication | undefined
+  try {
+    const launched = await launchApp(profile)
+    app = launched.app
+    const { page } = launched
+    await page.setViewportSize({ width: 1280, height: 840 })
+    const shape = (element: HTMLElement) => {
+      const { fontSize, borderRadius } = getComputedStyle(element)
+      return { fontSize, borderRadius, height: element.offsetHeight }
+    }
+    const configure = page.getByRole('button', { name: '去配置', exact: true })
+    const compact = await configure.evaluate(shape)
+    await configure.click()
+    const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
+    const field = await settings.getByRole('combobox', { name: '新会话默认模型', exact: true }).evaluate(shape)
+    const action = await settings.getByRole('button', { name: '保存全局设置', exact: true }).evaluate(shape)
+    expect(compact.height).toBeLessThan(field.height)
+    expect(field.height).toBeLessThan(action.height)
+    await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: '基础助手', exact: true }).click()
+    const create = page.getByRole('dialog', { name: '新建实体', exact: true })
+    for (const name of ['实体名称', '首个会话使用模型']) {
+      expect(await create.getByLabel(name, { exact: true }).evaluate(shape)).toEqual(field)
+    }
+    for (const name of ['取消', '创建实体与会话']) {
+      expect(await create.getByRole('button', { name, exact: true }).evaluate(shape)).toEqual(action)
+    }
+  } finally {
+    await app?.close()
+    await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
+})
+
 test('主页一键开启 ChatsuPi 操作向导练习课并绑定课程导航面板，重复开启复用原会话', async () => {
   const profile = await mkdtemp(join(tmpdir(), 'chatsupi-home-practice-'))
   let app: ElectronApplication | undefined

@@ -1327,7 +1327,7 @@ test('实体菜单与会话选中分层，运行中禁删且确认只删除目�
   await sessionB.hover(); await expect(removeB).toBeEnabled(); await expect(removeB).toHaveCSS('opacity', '1')
   await expect(sessionB.locator('..')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
   await sessionB.click()
-  await expect(sessionB.locator('..')).toHaveCSS('background-color', 'rgb(251, 242, 218)')
+  await expect(sessionB.locator('..')).toHaveCSS('background-color', 'rgb(247, 238, 217)')
   await expect(sessionB).toHaveAttribute('aria-current', 'page'); await expect(sessionB.locator('svg')).toHaveCount(0)
   await page.getByLabel('输入消息').focus(); await heading.hover()
   for (const action of await navigation.locator('.navigation-delete').all()) {

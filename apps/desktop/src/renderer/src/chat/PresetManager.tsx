@@ -157,7 +157,7 @@ export function PresetManager({ state, initialPresetId, guide, save, close }: { 
               </p>
               {(query.trim() || activeFilter !== 'all') && <button type="button" className="text-button" onClick={() => { setQuery(''); setFilter('all') }}>重置筛选</button>}
             </div>
-            {state.presets.length > 0 && <div className="preset-view-switch" role="group" aria-label="切换展示方式">
+            {state.presets.length > 0 && <div className="ui-segments" role="group" aria-label="切换展示方式">
               <button type="button" className="icon-button" aria-label="卡片视图" title="卡片视图" aria-pressed={view === 'grid'} onClick={() => setView('grid')}><LayoutGrid size={15} aria-hidden="true" /></button>
               <button type="button" className="icon-button" aria-label="列表视图" title="列表视图" aria-pressed={view === 'list'} onClick={() => setView('list')}><List size={15} aria-hidden="true" /></button>
             </div>}

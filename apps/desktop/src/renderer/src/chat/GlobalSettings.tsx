@@ -163,7 +163,7 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
         {notice && <p role="status" className="settings-notice settings-feedback">{notice}</p>}
         <div className="settings-content" key={page}>
           {page === 'models' && <>
-            <div className="model-settings-views" role="group" aria-label="模型配置视图">
+            <div className="ui-segments" role="group" aria-label="模型配置视图">
               <button type="button" aria-pressed={!showModelPicker} onClick={() => setShowModelPicker(false)}>连接与模型</button>
               <button type="button" aria-pressed={showModelPicker} onClick={() => setShowModelPicker(true)}>快捷列表</button>
             </div>

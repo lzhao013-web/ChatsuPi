@@ -115,7 +115,7 @@ export function WorkspaceWelcome({
               </div>
               {modelReady
                 ? <button type="button" className="home-step-done" disabled={busy} title="管理模型连接" onClick={openModelSettings}><Check size={13} aria-hidden="true" /><span>已就绪</span></button>
-                : <button type="button" className="home-step-action is-primary" disabled={busy} onClick={openModelSettings}>去配置</button>}
+                : <Button type="button" className="home-step-action" disabled={busy} onClick={openModelSettings}>去配置</Button>}
             </div>
 
             <div className="home-step-row">
@@ -126,7 +126,7 @@ export function WorkspaceWelcome({
               </div>
               {personaName
                 ? <button type="button" className="home-step-done" disabled={busy} title="管理用户人设" onClick={openPersonaSettings}><Check size={13} aria-hidden="true" /><span>{personaName}</span></button>
-                : <button type="button" className="home-step-action is-soft" disabled={busy} onClick={openPersonaSettings}>设人设</button>}
+                : <Button type="button" variant="secondary" className="home-step-action" disabled={busy} onClick={openPersonaSettings}>设人设</Button>}
             </div>
 
             <div className="home-step-row">
@@ -135,9 +135,9 @@ export function WorkspaceWelcome({
                 <span className="home-step-title">实操练习</span>
                 <span className="home-step-note">跟着「操作向导」边聊边练 13 项功能</span>
               </div>
-              <button type="button" className="home-step-action is-soft" disabled={busy} onClick={openPractice}>
+              <Button type="button" variant="secondary" className="home-step-action" disabled={busy} onClick={openPractice}>
                 {hasPracticeEntity ? '继续练习 →' : '开始练习 →'}
-              </button>
+              </Button>
             </div>
           </div>
         </section>}
