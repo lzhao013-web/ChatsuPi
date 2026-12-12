@@ -23,12 +23,17 @@ test('模型获授权后合成语音，再把本轮音频投递到指定面板�
   const spoken: unknown[] = [], wav = audio()
   let phase: 'synthesize' | 'place' | 'reply' = 'synthesize'
   let resourceId: string | undefined
+  let failSpeech = false, speechResult = ''
   const server = createServer(async (req, res) => {
     const chunks: Buffer[] = []
     for await (const chunk of req) chunks.push(Buffer.from(chunk))
     const request = JSON.parse(Buffer.concat(chunks).toString())
     if (req.url === '/tts/audio/speech') {
       spoken.push(request)
+      if (failSpeech) {
+        res.writeHead(422, { 'content-type': 'application/json' }).end(JSON.stringify({ detail: { message: '该音色不支持中文', input: 'private-input' } }))
+        return
+      }
       res.writeHead(200, { 'content-type': 'audio/wav' }).end(wav)
       return
     }
@@ -40,11 +45,11 @@ test('模型获授权后合成语音，再把本轮音频投递到指定面板�
       toolCall = call('speak', 'generate_speech', { text: '列车即将进站。' })
     } else if (phase === 'place') {
       phase = 'reply'
-      const result = (request.messages as { role: string; content: string; tool_call_id?: string }[])
+      speechResult = (request.messages as { role: string; content: string; tool_call_id?: string }[])
         .findLast(m => m.role === 'tool' && m.tool_call_id === 'speak')?.content ?? ''
-      const note = result.indexOf('[{"id":')
+      const note = speechResult.indexOf('[{"id":')
       if (note >= 0) {
-        const [resource] = JSON.parse(result.slice(note)) as { id: string; type: string }[]
+        const [resource] = JSON.parse(speechResult.slice(note)) as { id: string; type: string }[]
         resourceId = resource.type === 'audio' ? resource.id : undefined
         toolCall = call('deliver', 'place_resource', { slot: 'announcement', resourceId })
       }
@@ -125,6 +130,14 @@ test('模型获授权后合成语音，再把本轮音频投递到指定面板�
     await page.reload(); await openSession(page, '车站广播')
     await expect(player).toHaveCount(0)
     await expect(page.locator(`[data-message-id="${reply.id}"] audio`)).toHaveCount(1)
+
+    failSpeech = true
+    await send('再播报一次。')
+    await approval.getByRole('button', { name: '允许这次调用' }).click()
+    await expect.poll(async () => (await state()).executions.at(-1)?.status).toBe('succeeded')
+    expect(speechResult).toMatch(/HTTP 422.*该音色不支持中文/)
+    expect(speechResult).not.toContain('private-input')
+    expect((await state()).replyResources).toHaveLength(1)
   } finally {
     await app.close()
     server.closeAllConnections()

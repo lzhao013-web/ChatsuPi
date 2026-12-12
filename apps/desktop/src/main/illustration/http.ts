@@ -1,6 +1,11 @@
-export async function request(url: string | URL, signal: AbortSignal, init: RequestInit = {}) {
+import { readMediaError } from '../media-error'
+
+export async function request(url: string | URL, signal: AbortSignal, init: RequestInit = {}, key?: string) {
   const r = await fetch(url, { ...init, signal, redirect: 'error' })
-  if (!r.ok) { await r.body?.cancel(); throw new Error(`绘图服务返回 HTTP ${r.status}，请检查模型、凭据与服务状态。`) }
+  if (!r.ok) {
+    const detail = await readMediaError(r, signal, key)
+    throw new Error(`绘图服务返回 HTTP ${r.status}${detail ? `：${detail}` : '，请检查模型、凭据与服务状态。'}`)
+  }
   return r
 }
 export async function bytes(response: Response, limit: number) {

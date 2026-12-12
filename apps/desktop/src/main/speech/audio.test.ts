@@ -57,14 +57,21 @@ describe('分段合成请求', () => {
   })
 
   it('不会因为普通 HTTP 400 重拆，其他模型保持原有单请求', async () => {
-    const attempts = fakeSpeech(() => Response.json({ error: { message: 'other' } }, { status: 400 }))
-    await expect(synthesizeSpeech(config, reference, transcript, text, signal())).rejects.toThrow('HTTP 400')
+    const attempts = fakeSpeech(() => Response.json({ error: { message: '不支持当前采样率' } }, { status: 400 }))
+    await expect(synthesizeSpeech(config, reference, transcript, text, signal())).rejects.toThrow(/HTTP 400.*不支持当前采样率/)
     expect(attempts).toHaveLength(1)
     const other = fakeSpeech(() => playerResponse())
     await synthesizeSpeech({ ...config, model: 'other' }, reference, transcript, text, signal())
     expect(other).toHaveLength(1)
     expect(other[0].input).toBe(text)
     expect(other[0].max_tokens).toBeUndefined()
+  })
+
+  it('本机服务返回参数校验错误时不把逐字稿和参考音频传回模型', async () => {
+    fakeSpeech(body => Response.json({ detail: [{ msg: '音频格式不支持', input: body.reference_text, ctx: body.voice_ref }] }, { status: 422 }))
+    const result = synthesizeSpeech({ ...config, model: 'other' }, Buffer.from('audio'), transcript, text, signal())
+    await expect(result).rejects.toThrow(/HTTP 422.*音频格式不支持/)
+    await expect(result).rejects.not.toThrow(/逐字稿|YXVkaW8=/)
   })
 
   it('续接时由 Drama 3 在一个说话人轮次内切分，换人仍分开请求', async () => {

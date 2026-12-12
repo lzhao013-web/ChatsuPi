@@ -1,13 +1,14 @@
 import { randomUUID } from 'node:crypto'
 import type { AgentEvent, AgentLoopConfig, AgentTool } from '@earendil-works/pi-agent-core'
+import { withCauseDetail } from '@earendil-works/pi-ai/utils/error-body'
 import type { Entity, MessageImage, Session } from '../contracts/chat'
 import type { ReplyResource } from '../contracts/entity-content'
 import { toolPreferenceKey, type ToolCallRecord, type ToolGroup, type ToolInfo, type RunStep, type OutputCarrierResponse } from '../contracts/tools'
 import { ToolPermissions, type PermissionContext } from './tool-permissions'
 import { LocalPreviewError, ToolError, type ToolPolicy, type ModuleToolResult, type ModuleRegistry, type PreparedToolChange, type ReplyActionsTool, type ResolvedTool, type ToolExecutionContext } from '../modules/registry'
 import { ToolStore } from '../storage/tool-store'
+import { sanitizeFailureDetail } from '../pi/failure-diagnostic'
 import { assistantDisplay } from '../pi/messages'
-
 import { businessArguments, turnParameters } from '../pi/tool-turn'
 
 export function resolveTools(entity: Entity, session: Session, registry: ModuleRegistry, shared: ResolvedTool[] = []): ResolvedTool[] {
@@ -24,6 +25,18 @@ export function resolveTools(entity: Entity, session: Session, registry: ModuleR
 }
 export type MainTool = ResolvedTool & { tool: Exclude<ResolvedTool['tool'], ReplyActionsTool> }
 export const isMainTool = (item: ResolvedTool): item is MainTool => !('afterReply' in item.tool)
+
+function toolFailureMessage(error: unknown, preview: ToolCallRecord['changePreview']): string {
+  if (error instanceof ToolError) return error.message
+  if (preview?.kind === 'configuration') return '配置操作失败，请核对目标、预设和模块是否可用或重复装配。'
+  const message = '工具执行失败，请检查文件、网络、API Key 或服务额度'
+  let reason: string | undefined
+  if (error instanceof Error) {
+    reason = 'path' in error && 'code' in error && typeof error.code === 'string' ? error.code : withCauseDetail(error)
+  } else if (typeof error === 'string') reason = error
+  const detail = sanitizeFailureDetail(reason, undefined)
+  return detail ? `${message}。\n具体原因：${detail}` : message
+}
 
 export class RunTools {
   readonly groups: ToolGroup[] = []
@@ -217,7 +230,8 @@ export class RunTools {
         const interrupted = timeoutController?.signal.aborted && !signal?.aborted
           ? `工具执行达到 ${this.timeoutMilliseconds! / 1000} 秒超时上限，结果未知，不能据此认定外部操作未发生`
           : '工具已取消，结果未知，不能据此认定外部操作未发生'
-        return { content: [{ type: 'text', text: combined?.aborted ? interrupted : error instanceof ToolError ? error.message : call.changePreview?.kind === 'configuration' ? '配置操作失败，请核对目标、预设和模块是否可用或重复装配。' : '工具执行失败，请检查文件、网络、API Key 或服务额度' }], details: undefined, isError: true }
+        const text = combined?.aborted ? interrupted : toolFailureMessage(error, call.changePreview)
+        return { content: [{ type: 'text', text }], details: undefined, isError: true }
       } finally { clearTimeout(timer) }
     } }))
   }

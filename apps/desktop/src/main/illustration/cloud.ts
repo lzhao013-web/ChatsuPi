@@ -12,7 +12,7 @@ export async function cloudImage(preset: Exclude<ImagePreset, { service: 'comfy'
   const ratio = drawing.ratio ?? preset.ratio, size = ratio && imageSizes[ratio]
   const limits = drawingLimits(preset)
   checkDrawingInputs(limits, refs.length, ratio, negative)
-  const post = (url: string, value: unknown, auth: Record<string, string>) => request(url, signal, { ...jsonBody(value), headers: { 'Content-Type': 'application/json', ...auth } }).then(json)
+  const post = (url: string, value: unknown, auth: Record<string, string>) => request(url, signal, { ...jsonBody(value), headers: { 'Content-Type': 'application/json', ...auth } }, key).then(json)
   const bearer: Record<string,string> = key ? { Authorization: `Bearer ${key}` } : {}
   const inline = () => refs.map(data => `data:image/png;base64,${data.toString('base64')}`)
   const download = async (address: string | undefined, allowed: (url: URL) => boolean) => {
@@ -40,7 +40,7 @@ export async function cloudImage(preset: Exclude<ImagePreset, { service: 'comfy'
     else {
       const form = new FormData(); form.set('model', model); form.set('prompt', prompt); if (size) form.set('size', size.join('x'))
       refs.forEach((data, i) => form.append('image[]', new Blob([new Uint8Array(data)], { type: 'image/png' }), `ref-${i+1}.png`))
-      result = await json(await request(`${root}/images/edits`, signal, { method: 'POST', headers: bearer, body: form }))
+      result = await json(await request(`${root}/images/edits`, signal, { method: 'POST', headers: bearer, body: form }, key))
     }
     if (service === 'compatible') {
       const item = z.object({ data: z.array(z.object({ b64_json: text.optional(), url: text.optional() })).length(1) }).parse(result).data[0]

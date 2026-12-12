@@ -1,16 +1,18 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { AgentTool } from '@earendil-works/pi-agent-core'
+import type { AgentTool, StreamFn } from '@earendil-works/pi-agent-core'
 import type { ToolCallRecord, RunStep } from '../contracts/tools'
 import type { ToolStore } from '../storage/tool-store'
 import { RunTools, type MainTool } from './tools'
-import { assistant } from '../../test-fixtures/pi'
+import { ToolError } from '../modules/registry'
+import { executeOnce } from '../pi/execute'
+import { assistant, inputMessages, responseStream, testModel } from '../../test-fixtures/pi'
 
 const context = { actor: '实体', actorId: 'owner', direct: true, connection: '测试', connectionKey: 'connection' }
 function fixture(execute: AgentTool['execute'], timeout?: number) {
   const saved = new Map<string, ToolCallRecord>(), steps: RunStep[] = []
   // 存储为 I/O 边界，执行、计时和状态转换使用真实 RunTools。
   const publish = vi.fn()
-  const store = { publish, saveCall: (call: ToolCallRecord) => saved.set(call.callId, structuredClone(call)), saveStep: (step: RunStep) => steps.push(structuredClone(step)) } as unknown as ToolStore
+  const store = { publish, saveGroup: vi.fn(), saveCall: (call: ToolCallRecord) => saved.set(call.callId, structuredClone(call)), saveStep: (step: RunStep) => steps.push(structuredClone(step)) } as unknown as ToolStore
   const resolved: MainTool = { toolId: 'test', scope: async () => 'scope',
     tool: { name: 'test', label: 'test', description: 'test', parameters: { type: 'object', properties: {} }, approvalPolicy: () => 'automatic', execute },
     info: { enabled: true, issue: null, key: 'key', instanceId: 'instance', moduleId: 'module', moduleVersion: '1', configVersion: 1, toolId: 'test', name: 'test', label: 'test', description: 'test', parameters: {} } }
@@ -55,6 +57,40 @@ it('只有成功工具结果发布资源，模型和工具历史都不含本机�
     if (isError) expect(publish).not.toHaveBeenCalled()
     else expect(publish).toHaveBeenCalledWith('run', 'instance', resources)
   }
+})
+
+describe('工具执行失败', () => {
+  it('下一次模型请求和执行记录都包含脱敏后的具体原因', async () => {
+    const { tools, saved } = fixture(async () => {
+      throw new Error('绘图服务返回 HTTP 429', { cause: new Error('当日额度已用完，Bearer private-token') })
+    })
+    const call = assistant('')
+    call.content = [{ type: 'toolCall', id: 'one', name: 'test', arguments: {} }]
+    call.stopReason = 'toolUse'
+    const streamFn = vi.fn<StreamFn>().mockReturnValueOnce(responseStream(call)).mockReturnValueOnce(responseStream(assistant('额度已用完')))
+    await executeOnce({ model: testModel, messages: inputMessages(), signal: new AbortController().signal, options: {}, streamFn,
+      tools: tools.tools(), beforeToolCall: tools.beforeToolCall, onEvent: event => tools.event(event) })
+    const result = streamFn.mock.calls[1][1].messages.find(message => message.role === 'toolResult')
+    expect(result).toMatchObject({ toolCallId: 'one', isError: true, content: [{ type: 'text', text: expect.stringContaining('HTTP 429: 当日额度已用完') }] })
+    expect(saved.get('one')).toMatchObject({ status: 'failed', result: expect.stringContaining('HTTP 429: 当日额度已用完') })
+    expect(JSON.stringify([result, saved.get('one')])).not.toContain('private-token')
+  })
+
+  it('文件系统错误保留错误码，不回传本机绝对路径', async () => {
+    const path = 'C:\\private\\work\\draft.txt'
+    const { executeCall } = fixture(async () => { throw Object.assign(new Error(`EACCES: permission denied, open '${path}'`), { code: 'EACCES', path }) })
+    const result = await executeCall('one', new AbortController().signal)
+    expect(result.content).toEqual([{ type: 'text', text: expect.stringContaining('EACCES') }])
+    expect(JSON.stringify(result)).not.toContain('private')
+  })
+
+  it.each([
+    [new Error('  '), '工具执行失败，请检查文件、网络、API Key 或服务额度'],
+    [new ToolError('请重新选择参考图', { cause: new Error('内部细节') }), '请重新选择参考图'],
+  ] as const)('没有原因时使用原提示，工具明确给出的提示保持原样：%s', async (error, text) => {
+    const { executeCall } = fixture(async () => { throw error })
+    expect(await executeCall('one', new AbortController().signal)).toMatchObject({ isError: true, content: [{ type: 'text', text }] })
+  })
 })
 
 describe('从地址取图的确认与进度', () => {

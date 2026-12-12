@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { speechAudioLimit, type CloudSpeechConnection } from '@chatsupi/core/speech'
+import { mediaErrorDetail, readMediaError } from '../media-error'
 
 async function readBody(response: Response, limit: number) {
   const reader = response.body?.getReader()
@@ -17,7 +18,7 @@ async function readBody(response: Response, limit: number) {
   return Buffer.concat(chunks, size)
 }
 
-const miniResult = z.object({ base_resp: z.object({ status_code: z.number() }), data: z.object({ audio: z.string().optional(), status: z.number() }).nullish() })
+const miniResult = z.object({ base_resp: z.object({ status_code: z.number(), status_msg: z.string().nullish() }), data: z.object({ audio: z.string().optional(), status: z.number() }).nullish() })
 
 /** 除兼容接口直接返回 WAV 外，统一请求 24 kHz、16 位单声道 PCM。 */
 export async function cloudSpeech(c: CloudSpeechConnection, voice: string, text: string, key: string, signal: AbortSignal) {
@@ -43,10 +44,16 @@ export async function cloudSpeech(c: CloudSpeechConnection, voice: string, text:
       break
   }
   const response = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), redirect: 'error', signal })
-  if (!response.ok) { await response.body?.cancel(); throw new Error(`语音服务返回 HTTP ${response.status}，请检查凭据、模型和音色。`) }
+  if (!response.ok) {
+    const detail = await readMediaError(response, signal, key)
+    throw new Error(`语音服务返回 HTTP ${response.status}${detail ? `：${detail}` : '，请检查凭据、模型和音色。'}`)
+  }
   if (c.provider === 'minimax') {
     const result = miniResult.parse(JSON.parse((await readBody(response, speechAudioLimit * 2 + 65536)).toString('utf8')))
-    if (result.base_resp.status_code !== 0) throw new Error(`MiniMax 合成失败（${result.base_resp.status_code}），请检查音色和账户。`)
+    if (result.base_resp.status_code !== 0) {
+      const detail = mediaErrorDetail(result.base_resp.status_msg ?? undefined, key)
+      throw new Error(`MiniMax 合成失败（${result.base_resp.status_code}）${detail ? `：${detail}` : '，请检查音色和账户。'}`)
+    }
     const hex = result.data?.audio
     if (result.data?.status !== 2 || !hex || hex.length % 4 || !/^[\da-f]+$/i.test(hex)) throw new Error('MiniMax 未返回完整的 PCM 音频。')
     return { pcm: Buffer.from(hex, 'hex') }

@@ -78,7 +78,12 @@ test.beforeEach(async () => {
   requests = []; failure = false; generatedPng = undefined; imageEdits = []; responsePlan = []; batchSize = 1; toolText = ''; toolThinking = ''; toolNames = ['read_file']; toolArgs = fileArgs; answerText = '已根据工具结果回答 TOKEN_E2E_42'
   server = createServer(async (request, response) => {
     const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(Buffer.from(chunk))
-    if (generatedPng && (request.url === '/v1/images/generations' || request.url === '/v1/images/edits')) {
+    if (request.url === '/v1/images/generations' || request.url === '/v1/images/edits') {
+      if (!generatedPng) {
+        response.writeHead(429, { 'content-type': 'application/json' })
+        response.end(JSON.stringify({ error: { message: `今日绘图额度已耗尽 ${request.headers.authorization?.slice(7)}` }, debug: 'private-debug-data' }))
+        return
+      }
       if (request.url === '/v1/images/edits') imageEdits.push(Buffer.concat(chunks))
       response.writeHead(200, { 'content-type': 'application/json' })
       response.end(JSON.stringify({ data: [{ b64_json: generatedPng.toString('base64') }] }))
@@ -697,6 +702,22 @@ function drawingApproval() {
     auto: card.getByRole('radio', { name: drawingAutoScope, exact: true }),
   }
 }
+
+test('绘图服务拒绝请求时模型收到具体原因，密钥和原始响应不进入工具记录', async () => {
+  const { id } = await setup(null)
+  await setupDrawing(id, false)
+  await page.evaluate(url => window.drawing.saveKey('compatible', 'synthetic-drawing-secret', url), endpoint)
+  generatedPng = undefined
+  const runId = await requestDrawing(id, '画一座灯塔')
+  const call = await waiting(id)
+  await command({ type: 'tool.approve', sessionId: id, runId, callId: call.callId, approvalId: call.approval!.id, decision: 'once' })
+  const saved = await finish(id, runId)
+  const result = requests[1].messages.find(message => message.role === 'tool')?.content
+  expect(result).toMatch(/HTTP 429.*今日绘图额度已耗尽.*已隐藏/)
+  expect(saved.toolCalls.find(c => c.runId === runId)).toMatchObject({ status: 'failed', result: expect.stringContaining('今日绘图额度已耗尽') })
+  expect(JSON.stringify([requests, saved.toolCalls])).not.toMatch(/synthetic-drawing-secret|private-debug-data/)
+  expect(saved.illustrations).toHaveLength(0)
+})
 
 test('角色自动绘图可直接选用先前会话插画，撤销自动绘图后恢复确认', async () => {
   const { id } = await setup(null)

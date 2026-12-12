@@ -1,4 +1,5 @@
 import { cloudSpeech } from './cloud'
+import { readMediaError } from '../media-error'
 import { type CloudSpeechConnection, localSpeechRoot, isDrama3Model, speechAudioLimit, speechRate, speechReferenceLimit, speechReferenceSeconds, type SpeechServiceConfig } from '@chatsupi/core/speech'
 import { planDramaSpeech, splitDramaPart, type DramaPart } from './drama3'
 
@@ -89,23 +90,7 @@ export function speechEndpoint(baseUrl: string): URL {
 }
 
 class DramaContextError extends Error {
-  constructor() { super('Drama 3 的语音上下文不足。请缩短参考音频并使用对应逐字稿，或提高服务端的 fish_drama3.context_length。') }
-}
-
-async function isDramaContextError(response: Response): Promise<boolean> {
-  const reader = response.body?.getReader()
-  if (!reader) return false
-  const decoder = new TextDecoder()
-  let bytes = 0, text = ''
-  try {
-    while (true) {
-      const { value, done } = await reader.read()
-      if (done) return text.includes('Drama 3 prompt plus max_tokens exceeds fish_drama3.context_length')
-      bytes += value.length
-      if (bytes > 4096) return false
-      text += decoder.decode(value, { stream: true })
-    }
-  } finally { await reader.cancel() }
+  constructor(detail: string) { super(`Drama 3 的语音上下文不足。请缩短参考音频并使用对应逐字稿，或提高服务端的 fish_drama3.context_length。HTTP 400：${detail}`) }
 }
 
 async function fetchSpeech(config: SpeechServiceConfig, reference: string, transcript: string, text: string, signal: AbortSignal,
@@ -123,11 +108,16 @@ async function fetchSpeech(config: SpeechServiceConfig, reference: string, trans
     signal.throwIfAborted()
     throw new Error('无法连接语音服务，请检查地址与服务状态。')
   }
-  if (!response.ok || !response.headers.get('content-type')?.split(';')[0].trim().match(/^audio\/(?:x-)?wav$/i)) {
-    if (maxTokens !== undefined && response.status === 400) {
-      if (await isDramaContextError(response)) throw new DramaContextError()
-    } else await response.body?.cancel()
-    throw new Error(response.ok ? '语音服务未返回 WAV 音频。' : `语音服务请求失败（HTTP ${response.status}）。`)
+  if (!response.ok) {
+    const detail = await readMediaError(response, signal)
+    if (maxTokens !== undefined && response.status === 400 && detail?.includes('Drama 3 prompt plus max_tokens exceeds fish_drama3.context_length')) {
+      throw new DramaContextError(detail)
+    }
+    throw new Error(`语音服务请求失败（HTTP ${response.status}）${detail ? `：${detail}` : '。'}`)
+  }
+  if (!response.headers.get('content-type')?.split(';')[0].trim().match(/^audio\/(?:x-)?wav$/i)) {
+    await response.body?.cancel()
+    throw new Error('语音服务未返回 WAV 音频。')
   }
   const reader = response.body?.getReader()
   if (!reader) throw new Error('语音服务返回了空音频。')

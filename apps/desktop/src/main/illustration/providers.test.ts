@@ -15,6 +15,26 @@ it('OpenAI 对无图与参考图分别调用生成和编辑接口', async () => 
   await expect(cloudImage({ ...base, service: 'openai' }, { ...request, negative: '不要文字' }, [], 'example', sig)).rejects.toThrow('负面提示词')
   expect(mock).toHaveBeenCalledTimes(2)
 })
+it.each([false, true])('绘图请求保留 HTTP 状态和错误原因，不返回密钥、签名参数或其他响应字段（编辑：%s）', async edit => {
+  const key = 'synthetic-drawing-secret'
+  vi.stubGlobal('fetch', async () => Response.json({
+    error: { code: 'invalid_size', message: `不支持这个尺寸 ${key} https://example.test/a?signature=private-signature`, debug: 'private-debug' },
+    request: 'private-request',
+  }, { status: 400 }))
+  const result = cloudImage({ ...base, service: 'openai' }, request, edit ? [ref] : [], key, sig)
+  await expect(result).rejects.toThrow(/HTTP 400.*invalid_size.*不支持这个尺寸/)
+  await expect(result).rejects.not.toThrow(/synthetic-drawing-secret|private-/)
+})
+it.each([
+  new Response('<html>private-page</html>', { status: 502, headers: { 'content-type': 'text/html' } }),
+  Response.json({ input: 'private-prompt' }, { status: 502 }),
+  Response.json({ message: 'private-content'.repeat(10000) }, { status: 502 }),
+  new Response('{"error":"private-broken', { status: 502 }),
+])('不是可用的错误说明时保留 HTTP 提示，不转发响应正文（%#）', async response => {
+  vi.stubGlobal('fetch', async () => response)
+  await expect(cloudImage({ ...base, service: 'google' }, request, [], 'example', sig))
+    .rejects.toThrow(/^绘图服务返回 HTTP 502，请检查模型、凭据与服务状态。$/)
+})
 it('Gemini 传入原图与提示词并从混合响应提取图片', async () => {
   const mock = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(async () => Response.json({ candidates: [{ content: { parts: [{ text: '说明' }, { inlineData: { data: 'AQID' } }] } }] })); vi.stubGlobal('fetch', mock)
   expect(await cloudImage({ ...base, service: 'google' }, request, [ref], 'example', sig)).toEqual(ref)

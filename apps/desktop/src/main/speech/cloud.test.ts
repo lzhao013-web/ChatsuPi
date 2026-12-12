@@ -46,9 +46,24 @@ it('兼容服务使用自己的根地址，接受 PCM WAV，拒绝把其他编�
   result = Buffer.from('ID3')
   await expect(synthesizeCloudTurns(config, turns.slice(0, 1), '', signal)).rejects.toThrow('PCM WAV')
 })
-it('MiniMax 的 HTTP 成功但业务失败时不保存部分声音', async () => {
-  vi.stubGlobal('fetch', async () => Response.json({ base_resp: { status_code: 1004 }, data: null }))
-  await expect(synthesizeCloudTurns(cloudConnection({ ...base, active: 'minimax' }), turns, 'stub', signal)).rejects.toThrow('1004')
+it('兼容服务返回纯文本错误时只取首行，响应中途断开时仍有 HTTP 状态', async () => {
+  const config = cloudConnection({ ...base, active: 'compatible', compatible: { model: 'my-tts', baseUrl: 'http://localhost:8123/v1' } })
+  vi.stubGlobal('fetch', async () => new Response('模型尚未加载\nprivate-debug', { status: 503 }))
+  await expect(synthesizeCloudTurns(config, turns, '', signal)).rejects.toThrow(/HTTP 503.*模型尚未加载$/)
+  vi.stubGlobal('fetch', async () => new Response(new ReadableStream({ start(controller) { controller.error(new Error('private-error')) } }), { status: 503 }))
+  await expect(synthesizeCloudTurns(config, turns, '', signal)).rejects.toThrow(/^语音服务返回 HTTP 503，请检查凭据、模型和音色。$/)
+})
+it('ElevenLabs 失败时保留音色错误，剔除密钥和请求信息', async () => {
+  vi.stubGlobal('fetch', async () => Response.json({ detail: { status: 'voice_not_found', message: '该音色不可用 synthetic-speech-key', input: 'private-text' } }, { status: 404 }))
+  const result = synthesizeCloudTurns(cloudConnection({ ...base, active: 'elevenlabs' }), turns, 'synthetic-speech-key', signal)
+  await expect(result).rejects.toThrow(/HTTP 404.*该音色不可用/)
+  await expect(result).rejects.not.toThrow(/synthetic-speech-key|private-text/)
+})
+it('MiniMax 的 HTTP 成功但业务失败时返回脱敏原因，不保存部分声音', async () => {
+  vi.stubGlobal('fetch', async () => Response.json({ base_resp: { status_code: 1004, status_msg: '账户无权访问 synthetic-speech-key' }, data: null }))
+  const result = synthesizeCloudTurns(cloudConnection({ ...base, active: 'minimax' }), turns, 'synthetic-speech-key', signal)
+  await expect(result).rejects.toThrow(/1004.*账户无权访问/)
+  await expect(result).rejects.not.toThrow('synthetic-speech-key')
 })
 it('兼容音色和密钥按完整根地址隔离，内置与本地服务不能借用', () => {
   const cfg: SpeechServiceConfig = { ...base, active:'compatible', compatible:{ baseUrl:'https://example.test/team-a/v1/', model:'test' } }
