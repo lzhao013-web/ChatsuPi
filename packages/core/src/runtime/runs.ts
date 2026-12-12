@@ -31,6 +31,15 @@ import { RunTools } from './tools'
 import { resumedRunIds } from './checkpoint'
 import { resolveRegexRules } from '../regex/rules'
 import { resolveSessionSettings, type GlobalConnection } from '../contracts/configuration'
+import { toolConnectionKey } from './tool-permissions'
+import { vertexEndpoint } from '../contracts/model'
+
+function permissionContext(entity: Entity, session: Session, connection: GlobalConnection) {
+  const address = connection.vertex ? vertexEndpoint(connection.vertex) : connection.baseUrl ?? connection.kind
+  const route = connection.proxyUrl ? `（经代理 ${connection.proxyUrl}）` : ''
+  return { actorId: entity.id, actor: entity.name, direct: !session.scene,
+    connection: `${connection.name} · ${address}${route}`, connectionKey: toolConnectionKey(connection) }
+}
 
 const failures = {
   provider: '供应商返回错误，请检查模型、输入形态、容量或接口设置。未自动重试。',
@@ -67,7 +76,7 @@ export class RunService {
     return [...this.active.values()].map(({ state, tools, controller, turn }) => {
       const step = turn?.detail.attempts.at(-1)
       return { ...state, processingStep: step?.state === 'running' ? step.name : undefined,
-        awaitingApproval: tools.awaitingApproval, hasRunGrant: tools.hasRunGrant && !controller.signal.aborted }
+        awaitingApproval: tools.permissions.awaiting, hasRunGrant: tools.permissions.rules.some(rule => rule.effect === 'allow') && !controller.signal.aborted }
     })
   }
   memoryOwner(id: string, writersOnly = false): string | null {
@@ -176,7 +185,8 @@ export class RunService {
     if (startNotice) this.emit({ type: 'memory.notice', sessionId: session.id, message: startNotice })
     const runTools = new RunTools(toolStore, session.id, runId, resolvedTools,
       () => this.emit({ type: 'tools', sessionId: session.id, runId }),
-      (callId, pending) => this.emit({ type: 'tool.approval', sessionId: session.id, runId, callId, pending }),
+      (callId, pending, approvalId) => this.emit({ type: 'tool.approval', sessionId: session.id, runId, callId, approvalId, pending }),
+      permissionContext(entity, session, resolved.connection),
       global.runBudget?.toolMilliseconds, attachments, this.fetchImage, user?.images)
     const state: Running['state'] = {
       ...operation, speakerId: entity.id, regexRules, runId, replyId, sessionId: session.id, userMessageId: user?.id ?? null, text: '', thinking: '', phase: 'waiting', sequence: 0,
@@ -367,7 +377,7 @@ export class RunService {
     const notify = () => this.emit({ type: 'processing.changed', sessionId: session.id })
     const turn = new ProcessingTurn(this.store, runId, run.processing!.hold, { detail, previous: resume.previous, trigger: resume.trigger, target: run.result.kind }, this.prepareRetained, controller.signal, session.id, global.runBudget, notify)
     const state: Running['state'] = { ...run, speakerId: entity.id, regexRules: [], runId, replyId, userMessageId: null, text: detail.raw ?? '', thinking: '', sequence: 0, phase: mode === 'draft' ? 'finalizing' : 'attaching', worldBooks: [] }
-    const tools = new RunTools(toolStore, session.id, runId, [], notify, notify)
+    const tools = new RunTools(toolStore, session.id, runId, [], notify, notify, permissionContext(entity, session, resolveSessionSettings(global, session.settings).connection))
     const done = Promise.resolve().then(async () => {
       let adopted = false
       try {
@@ -464,8 +474,10 @@ export class RunService {
   approve(command: ToolApprovalCommand): void {
     const run = this.active.get(command.sessionId)
     if (!run || run.state.runId !== command.runId || run.controller.signal.aborted) throw new Error('此运行不再接受授权')
-    run.tools.approve(command)
+    run.tools.permissions.approve(command)
   }
+  rules(sessionId: string) { return this.active.get(sessionId)?.tools.permissions.rules ?? [] }
+  revokeRule(sessionId: string, id: string) { return this.active.get(sessionId)?.tools.permissions.revoke(id) ?? false }
   revoke(sessionId: string): void { this.active.get(sessionId)?.controller.abort() }
   stop(sessionId: string, runId: string): void {
     const running = this.active.get(sessionId)

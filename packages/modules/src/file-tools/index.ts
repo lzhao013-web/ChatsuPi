@@ -1,6 +1,6 @@
 import { z } from 'zod'
-import type { ModuleDefinition, ToolContribution } from '@chatsupi/core/modules'
-import { FileAccess } from './access'
+import { LocalPreviewError, type ModuleDefinition, type ToolContribution, type ToolPolicy } from '@chatsupi/core/modules'
+import { FileAccess, FileAccessError } from './access'
 import { listArgs, listDirectory, readArgs, readFileRange } from './read'
 import { searchArgs, searchFiles } from './search'
 import { writeTools } from './write'
@@ -18,23 +18,33 @@ export const fileTools: ModuleDefinition<z.infer<typeof configSchema>> = {
   usesWorkspaceDirectory: true,
   contributeTools: (config, session) => {
     const access = new FileAccess(session.workspaceDirectory ?? '')
-    const scope = async (args: unknown) => {
-      const path = z.object({ path: z.string().optional() }).parse(args).path ?? '.'
-      await access.path(path)
-      return `只读目录 ${await access.root()}，结果会发送给当前模型。排除链接及已知敏感名称，不是操作系统沙箱。`
+    const scope = async () => `工作目录 ${await access.root()}，结果会发送给当前模型。排除链接及已知敏感名称，不是操作系统沙箱。`
+    const pathPolicy = (specific: string, broad: string) => async (args: unknown): Promise<ToolPolicy> => {
+      const { path } = z.object({ path: z.string().default('.') }).parse(args)
+      const root = await access.root()
+      const target = await access.path(path).catch(error => {
+        throw new LocalPreviewError(error instanceof FileAccessError ? error.message : '请核对路径是否存在、是否可访问。')
+      })
+      return { rules: [
+        { range: 'resource', durations: ['run', 'session'], identity: [target], action: specific, scope: `${specific} · ${target}` },
+        { range: 'all', durations: ['run', 'session'], identity: [root], action: broad, scope: `${broad} · ${root}` },
+      ], notice: '按路径授权可重复访问该路径，包括后续变更。工作目录授权覆盖所有子目录。不同文件操作分别批准。' }
     }
     const tools: ToolContribution[] = []
     if (config.read) tools.push({ toolId: 'read', scope, tool: {
+      approvalPolicy: pathPolicy('读取此文件', '读取整个工作目录内的文本文件'),
       name: 'read_file', label: '读取文本文件', description: 'Read a UTF-8 text range inside the authorized directory. Copy next offset/column to continue, including long lines. No binary, links or protected files.',
       parameters: z.toJSONSchema(readArgs, { io: 'input' }),
       execute: async (_id, input, signal) => output(await readFileRange(access, readArgs.parse(input), signal)),
     } })
     if (config.list) tools.push({ toolId: 'list', scope, tool: {
+      approvalPolicy: pathPolicy('列出此目录', '列出工作目录及子目录'),
       name: 'list_directory', label: '列出目录', description: 'List authorized directory entries. Copy nextOffset to continue. Excludes links and protected names.',
       parameters: z.toJSONSchema(listArgs, { io: 'input' }),
       execute: async (_id, input, signal) => output(await listDirectory(access, listArgs.parse(input), signal)),
     } })
     if (config.search) tools.push({ toolId: 'search', scope, tool: {
+      approvalPolicy: pathPolicy('在此路径下搜索任意文本', '在整个工作目录搜索任意文本'),
       name: 'search_files', label: '搜索目录内文本', description: 'Search literal text in a file or directory, optionally scoped by glob. Returns matching lines, columns and excerpts. Excludes links and protected names. No matches only describes the searched files. Copy nextOffset to continue; read_file retrieves full source.',
       parameters: z.toJSONSchema(searchArgs, { io: 'input' }),
       execute: async (_id, input, signal) => output(await searchFiles(access, searchArgs.parse(input), signal)),

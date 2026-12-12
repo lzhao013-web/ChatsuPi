@@ -52,20 +52,33 @@ export function webTools(readKey: (provider: 'tavily' | 'exa') => string, hasKey
       const request: HttpRequest = input => publicRequest({ ...input, proxyUrl })
       const route = proxyUrl ? `（经代理 ${proxyUrl}）` : ''
       const tools: ToolContribution[] = []
-      if (config.search) tools.push({ toolId: 'search', scopeIdentity: proxyUrl, ...(!hasKey(config.provider) ? { issue: `请在“全局设置 → 模块 → 网络工具”中配置 ${config.provider} API Key`, issueAction: 'module-settings' } : {}), scope: async raw => {
+      if (config.search) tools.push({ toolId: 'search', scopeIdentity: JSON.stringify([config.provider, proxyUrl]), ...(!hasKey(config.provider) ? { issue: `请在“全局设置 → 模块 → 网络工具”中配置 ${config.provider} API Key`, issueAction: 'module-settings' } : {}), scope: async raw => {
         parseToolArguments(searchArgs, raw)
         return `${config.provider} 搜索服务：查询发送至 ${endpoints[config.provider]}${route}，结果发送给当前模型，可能产生费用`
       },
         tool: { name: 'web_search', label: '网页搜索', description: `Search public web using ${config.provider}. Returns titles, URLs and snippets.`, parameters: z.toJSONSchema(searchArgs, { io: 'input' }),
+          approvalPolicy: raw => {
+            const { query } = parseToolArguments(searchArgs, raw)
+            return { rules: [
+              { range: 'resource', durations: ['run', 'session'], identity: [query], action: '搜索相同关键词', scope: `使用 ${config.provider} 搜索「${query}」` },
+              { range: 'all', durations: ['run', 'session'], identity: [], scope: `使用 ${config.provider} 搜索任意关键词` },
+            ] }
+          },
           execute: async (_id, args, signal) => {
             let key: string
             try { key = readKey(config.provider) } catch { throw new WebError(`${config.provider} API Key 无法读取，请重新保存`) }
             return output(await searchWeb(request, config.provider, key, parseToolArguments(searchArgs, args), signal!))
           } } })
-      if (config.fetch) tools.push({ toolId: 'fetch', scopeIdentity: proxyUrl,
-        sessionGrant: { scope: '读取所有公开网页', notice: `应用会向目标网站发请求${route}，并把读取结果发送给当前模型。` },
+      if (config.fetch) tools.push({ toolId: 'fetch', scopeIdentity: proxyUrl ?? null,
         scope: async (args) => `读取公开网站 ${publicUrl(fetchArgs.parse(args).url).origin}${route}，正文发送给当前模型`,
         tool: { name: 'web_fetch', label: '读取网页', description: 'Read static public HTML or plain text. Copy next to continue the same snapshot, or use find for excerpts. No login, scripts, attachments or private network.', parameters: z.toJSONSchema(fetchArgs, { io: 'input' }),
+          approvalPolicy: args => {
+            const origin = publicUrl(fetchArgs.parse(args).url).origin
+            return { notice: `应用会向目标网站发请求${route}，并把读取结果发送给当前模型。`, rules: [
+              { range: 'resource', durations: ['run', 'session'], identity: [origin], scope: `读取本站 ${origin}` },
+              { range: 'all', durations: ['run', 'session'], identity: [], scope: '读取所有公开网页' },
+            ] }
+          },
           execute: async (_id, args, signal) => output(await fetchWeb(request, fetchArgs.parse(args), signal!, snapshots, session.sessionId ?? '')) } })
       return tools
     },

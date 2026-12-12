@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { createTwoFilesPatch, OMIT_HEADERS } from 'diff'
 import { z } from 'zod'
-import type { PreparedToolChange, ReviewableTool, ToolContribution } from '@chatsupi/core/modules'
+import { LocalPreviewError, type PreparedToolChange, type ReviewableTool, type ToolContribution } from '@chatsupi/core/modules'
 import { FileAccess, FileAccessError } from './access'
 
 const pathArg = z.string().min(1).max(4096).describe('Relative file path under the session workspace. The parent directory must already exist.')
@@ -140,15 +140,20 @@ async function prepareEdit(access: FileAccess, { path, edits }: z.infer<typeof e
 }
 const committing = new Set<string>()
 
+// 预览可以在本机读取原文，但不能借由错误结果向模型披露文件状态或匹配情况。
+function localPreviewError(error: unknown): never {
+  throw new LocalPreviewError(error instanceof FileAccessError ? error.message : '无法准备文件预览，请检查文件和目录权限。')
+}
+
 export function writeTools(access: FileAccess, config: { create?: boolean; edit?: boolean }): ToolContribution<ReviewableTool>[] {
   const scope = () => access.root(), tools: ToolContribution<ReviewableTool>[] = []
   if (config.create) tools.push({ toolId: 'create', scope, tool: {
     name: 'create_file', label: '新建文本文件', description: 'Create a new UTF-8 text file in an existing workspace directory. Never overwrites. The user reviews its content before creation.',
-    parameters: z.toJSONSchema(createArgs), prepareChange: raw => prepareCreate(access, createArgs.parse(raw)),
+    parameters: z.toJSONSchema(createArgs), prepareChange: raw => prepareCreate(access, createArgs.parse(raw)).catch(localPreviewError),
   } })
   if (config.edit) tools.push({ toolId: 'edit', scope, tool: {
     name: 'edit_file', label: '修改文本文件', description: 'Propose one or more exact, unique, non-overlapping replacements in one existing UTF-8 file. All oldText values match the same original. LF and CRLF are equivalent for matching. The user reviews the diff before writing.',
-    parameters: z.toJSONSchema(editArgs), prepareChange: (raw, signal) => prepareEdit(access, editArgs.parse(raw), signal),
+    parameters: z.toJSONSchema(editArgs), prepareChange: (raw, signal) => prepareEdit(access, editArgs.parse(raw), signal).catch(localPreviewError),
   } })
   return tools
 }

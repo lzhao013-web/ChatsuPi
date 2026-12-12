@@ -8,7 +8,7 @@ import type { z } from 'zod'
 import type { ModuleDescriptor, ModuleEditor, ModuleGlobalSettings, WorldBookBinding } from '../contracts/presets'
 import { createHash } from 'node:crypto'
 import type { AgentTool } from '@earendil-works/pi-agent-core'
-import type { ToolChangePreview, ToolImageInput, ToolInfo } from '../contracts/tools'
+import type { GrantDuration, GrantRange, ToolChangePreview, ToolImageInput, ToolInfo } from '../contracts/tools'
 import { emptyModuleScope, type ModuleSessionScope, type GlobalConfiguration } from '../contracts/configuration'
 
 export type { ToolImageInput } from '../contracts/tools'
@@ -17,16 +17,26 @@ export interface ToolExecutionContext {
   modelAcceptsImages: boolean
   placeResource?: (resourceId: string, slot: string) => void
 }
+export interface ToolRule {
+  range: GrantRange
+  durations: readonly GrantDuration[]
+  /** 同一工具内的稳定资源身份。目标 ID 由核心另行绑定。 */
+  identity: readonly (string | number | null)[]
+  scope: string
+  action?: string
+  label?: string
+  notice?: string
+  confirmLabel?: string
+}
+export interface ToolPolicy { rules: ToolRule[]; notice?: string; onceLabel?: string }
 interface ModuleTool extends Omit<AgentTool, 'execute'> {
   execute: (...args: [...Parameters<AgentTool['execute']>, context?: ToolExecutionContext]) => Promise<ModuleToolResult>
   /** 以解析后的参数声明授权范围。自动执行仅用于不披露用户数据、没有外部副作用的操作。 */
-  approvalPolicy?: (args: unknown, target?: { id: string; label: string }) => 'automatic'
-    | { sessionGrant: NonNullable<ToolInfo['sessionGrant']> }
-    | { autoGrant: NonNullable<ToolInfo['autoGrant']>; resourceGrant?: ToolInfo['resourceGrant'] }
-    | { entityGrant: Omit<NonNullable<ToolInfo['entityGrant']>, 'key'> }
-    | undefined
+  approvalPolicy?: (args: unknown, target?: { id: string; label: string }) => 'automatic' | ToolPolicy | Promise<ToolPolicy>
 }
 export class ToolError extends Error {}
+/** 只供本机核对，不把预览中的资源信息作为错误发给模型。 */
+export class LocalPreviewError extends ToolError {}
 export interface PreparedToolChange {
   preview: ToolChangePreview
   /** 仅在本次提议获准后调用，不再从模型参数重建操作。 */
@@ -42,7 +52,9 @@ export interface ReplyActionsTool extends Omit<AgentTool, 'execute'> {
   afterReply: true
 }
 export interface ToolContribution<T extends ModuleTool | ReviewableTool | ReplyActionsTool = ModuleTool | ReviewableTool | ReplyActionsTool> {
-  toolId: string; issue?: string; issueAction?: ToolInfo['issueAction']; scopeIdentity?: string | null; tool: T
+  toolId: string; issue?: string; issueAction?: ToolInfo['issueAction']; tool: T
+  /** 显式声明时替代整份实例配置，应包含所有会改变执行边界的配置和服务标识。 */
+  scopeIdentity?: string | null
   /** 可接收本轮已发布资源的位置。执行时只可投递到这些位置。 */
   resourceSlots?: readonly ResourceSlot[]
   /** 本轮当前工具的产出保存后调用，可追加供模型在后续调用中使用的说明。 */
@@ -51,12 +63,10 @@ export interface ToolContribution<T extends ModuleTool | ReviewableTool | ReplyA
   /** 按本次调用解析对象。多项匹配由用户选择，授权和执行只使用选中项的参数。 */
   resolveTargets?: (args: unknown) => { id: string; label: string; hint?: string; args: unknown }[] | undefined
   approvalText?: { fields: (args: unknown) => Record<string, string>; execute: (callId: string, args: unknown, fields: Record<string, string>, signal: AbortSignal) => Promise<ModuleToolResult> }
-  /** 展示名称会变化时，以 exactScope 记住请求，description 仍用于本次确认。 */
-  scope: (args: unknown) => Promise<string | { description: string; exactScope: string }>
-  // 会话级授权范围不能与单次调用的范围重合。
-  sessionGrant?: ToolInfo['sessionGrant']
-  /** 声明后只接受单次或本轮授权，不读取或保存会话授权。 */
-  runGrant?: ToolInfo['runGrant']
+  /** 仅用于本次预览和记录，不作为授权标识。 */
+  scope: (args: unknown) => Promise<string>
+  /** 只有明确声明且目标已解析的修改，才能在本轮对同一目标复用。 */
+  repeatForTarget?: { label: string; notice: string }
 }
 export interface ResolvedTool extends ToolContribution { info: ToolInfo; targetInfo?: (args: unknown) => ToolInfo }
 import type { ModuleInstance, ModuleMode, VariableName } from '../contracts/chat'
@@ -291,9 +301,8 @@ export class ModuleRegistry {
       ...('afterReply' in item.tool ? { afterReply: true as const } : {}),
       ...(item.issueAction ? { issueAction: item.issueAction } : {}),
       ...(item.moduleManaged ? { moduleManaged: item.moduleManaged } : {}),
-      ...(item.sessionGrant ? { sessionGrant: item.sessionGrant } : {}),
-      ...(item.runGrant ? { runGrant: item.runGrant } : {}),
-      key: createHash('sha256').update(JSON.stringify([instance.instanceId, instance.moduleId, definition.version, instance.configVersion, instance.config, item.toolId, ...(item.scopeIdentity === undefined ? [] : [item.scopeIdentity])])).digest('hex'),
+      key: createHash('sha256').update(JSON.stringify([instance.instanceId, instance.moduleId, definition.version, instance.configVersion, item.toolId,
+        item.scopeIdentity === undefined ? instance.config : item.scopeIdentity])).digest('hex'),
       instanceId: instance.instanceId, moduleId: instance.moduleId, moduleVersion: definition.version, configVersion: instance.configVersion,
       toolId: item.toolId, name: item.tool.name, label: item.tool.label, description: item.tool.description, parameters: item.tool.parameters,
     } }))

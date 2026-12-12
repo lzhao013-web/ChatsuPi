@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { ToolError, type ToolContribution } from '@chatsupi/core/modules'
+import { ToolError, type ToolContribution, type ToolRule } from '@chatsupi/core/modules'
 import { publicUrl } from './web-tools/http'
 import { parseToolArguments } from './tool-arguments'
 
@@ -81,10 +81,12 @@ export function settingsTools(access: SettingsAccess): ToolContribution[] {
       const a = parseToolArguments(readArgs, raw)
       if (readsStructure(a)) return 'automatic'
       const group = target ? `${target.label}（${target.id.slice(-8)}）` : a.scope === 'global' && a.path.length ? `全局设置中的「${a.path[0]}」` : undefined
-      if (group) return { sessionGrant: {
-        scope: a.memberId ? `读取${group}中成员 ${a.memberId} 的配置` : `读取${group}的全部可读配置`, exactLabel: '记住相同查询',
-        notice: '读取结果会发送给本会话所选的模型。放行整个范围后，后续查询该范围内的其他字段也无需确认，换模型后仍有效。',
-      } }
+      const owner = [a.scope, a.memberId ?? null]
+      const rules: ToolRule[] = [{ range: 'resource', durations: ['run', 'session'], identity: [...owner, a.mode, ...a.path],
+        scope: `查询${group ?? scopeNames[a.scope]} ${a.mode} ${JSON.stringify(a.path)}${a.memberId ? ` · 成员 ${a.memberId}` : ''}`, action: '相同查询' }]
+      if (group) rules.push({ range: 'all', durations: ['run', 'session'], identity: [...owner, a.scope === 'global' ? a.path[0] : null],
+        scope: a.memberId ? `读取${group}中成员 ${a.memberId} 的配置` : `读取${group}的全部可读配置` })
+      return { rules, notice: '读取结果会发送给本会话所选的模型。相同查询按路径匹配，按下标查询时内容可能随排序变化。放行整个范围后，其他可读字段也无需确认。' }
     },
     execute: async (_call, raw) => {
       const value = await access.read(parseToolArguments(readArgs, raw))

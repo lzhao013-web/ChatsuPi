@@ -24,7 +24,7 @@ import type { InputSource } from './request-snapshot'
 export * from './conversation'
 export type * from './request-snapshot'
 export { conversationRows } from './conversation-rows'
-export type { ToolApprovalMemory, ToolCallRecord, ToolGrant, ToolGroup, ToolInfo, RunStep, SearchProvider } from './tools'
+export type { GrantChoice, ToolApproval, ToolApprovalOption, ToolAuthorization, ToolCallRecord, ToolGrant, ToolGroup, ToolInfo, RunStep, SearchProvider } from './tools'
 
 import { worldBookIds, type WorldBook, type WorldBookPreview } from './world-books'
 
@@ -88,7 +88,7 @@ interface ChatView {
   presets: GlobalPreset[]; presetIssues: Record<string, string[]>; active: ActiveRun[]
   generatingTitles: string[]
   replyRegex: { rules: RuntimeRegexRule[]; issue: string | null }
-  tools: ToolInfo[]; toolCalls: ToolCallRecord[]; toolGroups: ToolGroup[]; toolGrants: ToolGrant[]
+  tools: ToolInfo[]; toolCalls: ToolCallRecord[]; toolGroups: ToolGroup[]; toolGrants: ToolGrant[]; toolConnectionKey: string | null
   executions: RunSummary[]; runSteps: RunStep[]
   searchCredentials: Record<SearchProvider, boolean>
   worldBookPreview: WorldBookPreview | null
@@ -203,9 +203,13 @@ export const chatCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('status.skip'), ...sessionTarget, runId: id }).strict(),
   ...runCommands,
   z.object({ type: z.literal('stop'), sessionId: id, runId: id }).strict(),
-  z.object({ type: z.literal('tool.approve'), sessionId: id, runId: id, callId: z.string().min(1).max(256), allow: z.boolean(), rememberResource: z.literal(true).optional(), denialReason: z.string().trim().optional(), imageChoice: id.optional(), targetChoice: z.string().min(1).max(256).optional(), textEdits: z.record(z.string().max(120), z.string().max(100_000)).optional(), remember: z.union([z.boolean(), z.enum(['session', 'run', 'entity', 'auto'])]) }).strict().refine(command => !command.allow || command.denialReason === undefined, '只有拒绝调用时才能附上理由'),
+  z.strictObject({ type: z.literal('tool.approve'), sessionId: id, runId: id, callId: z.string().min(1).max(256), approvalId: id,
+    decision: z.union([z.enum(['once', 'deny', 'deny-run']), z.strictObject({ duration: z.enum(['run', 'session', 'entity']), range: z.enum(['resource', 'all']) })]),
+    denialReason: z.string().trim().optional(), imageChoice: id.optional(), targetChoice: z.string().min(1).max(256).optional(),
+    textEdits: z.record(z.string().max(120), z.string().max(100_000)).optional(),
+  }),
   z.object({ type: z.literal('tool.state'), ...memberTarget, key: z.string().length(64), enabled: z.boolean() }).strict(),
-  z.object({ type: z.literal('tool.revoke'), sessionId: id, grant: z.object({ key: z.string().length(64), scope: z.string().min(1).max(4096), entityWide: z.literal(true).optional() }).strict().optional() }).strict(),
+  z.object({ type: z.literal('tool.revoke'), sessionId: id, grantId: id.optional() }).strict(),
   z.object({ type: z.literal('tool.group'), ...memberTarget, groupId: id, enabled: z.boolean(), beforeMessageId: id.nullable() }).strict(),
   z.object({ type: z.literal('tool.group.delete'), ...sessionTarget, groupId: id }).strict(),
   z.object({ type: z.literal('search.key'), provider: z.enum(['tavily', 'exa']), key: z.string().trim().max(4096) }).strict(),
@@ -220,7 +224,7 @@ export type ChatResult = { kind: 'settings'; version: number } | { kind: 'entity
 export type ChatEvent = ({ type: 'progress'; sessionId: string; runId: string } & RunProgress)
   | { type: 'finished'; sessionId: string; runId: string; replySaved: boolean }
   | { type: 'tools'; sessionId: string; runId: string }
-  | { type: 'tool.approval'; sessionId: string; runId: string; callId: string; pending: boolean }
+  | { type: 'tool.approval'; sessionId: string; runId: string; callId: string; approvalId: string; pending: boolean }
   | { type: 'memory.notice' | 'session.fork.notice'; sessionId: string; message: string }
   | { type: 'status.changed' | 'processing.changed' | 'resources.changed'; sessionId: string }
   | { type: 'scene.turn.changed'; sessionId: string; notice?: string }

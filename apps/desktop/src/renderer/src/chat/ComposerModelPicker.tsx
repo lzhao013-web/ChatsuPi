@@ -10,8 +10,9 @@ import {
 
 type ThumbState = { left: number; width: number; visible: boolean; animated: boolean }
 
-export function ComposerModelPicker({ config, modelProfileId, sessionThinkingLevels, modelThinking, thinking, busy, locked, onChange, onChangeThinking }: {
+export function ComposerModelPicker({ config, showToolNotice, modelProfileId, sessionThinkingLevels, modelThinking, thinking, busy, locked, onChange, onChangeThinking }: {
   config: GlobalConfiguration
+  showToolNotice: boolean
   modelProfileId: string
   sessionThinkingLevels: SessionSettings['thinkingLevels']
   modelThinking: Record<string, ThinkingCapabilityInfo>
@@ -200,6 +201,7 @@ export function ComposerModelPicker({ config, modelProfileId, sessionThinkingLev
           setThumb((prev) => (prev.animated ? { ...prev, animated: false } : prev))
         }
       }}>
+      {showToolNotice && <p className="hint px-3 py-2">授权按连接隔离。切换连接不会排除参与上下文的工具历史。</p>}
       <div className="composer-model-list" onKeyDown={(event) => {
         if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
         event.preventDefault()

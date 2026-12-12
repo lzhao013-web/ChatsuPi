@@ -32,7 +32,7 @@ export function ContextPanel({ state, send, save, edit, create, include, editVar
     (active?.userMessageId === item.source.messageId || ((active?.result.kind === 'replace' || active?.result.kind === 'extend') && active.result.messageId === item.source.messageId))
   const entity = state.currentEntity
   const showTools = entity.instances.some((instance) => state.modules.some((module) => module.moduleId === instance.moduleId && module.hasTools))
-    || state.toolGroups.length > 0 || state.toolCalls.length > 0
+    || state.toolGroups.length > 0 || state.toolCalls.length > 0 || state.toolGrants.length > 0
   const awaitingTools = state.toolCalls.some((call) => call.status === 'awaiting')
   const enabledToolCount = state.tools.filter((tool) => tool.enabled && !tool.issue).length
   const includedCount = entity.instances.filter((instance) => session.context.includedInstances.includes(instance.instanceId)).length

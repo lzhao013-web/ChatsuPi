@@ -12,7 +12,7 @@ import { goCatalogEntry } from '../packages/core/test-fixtures/opencode-go'
 test('手动与角色绘图共用预设，授权编辑、回复版本和指定资源投递各自独立', async () => {
   const profile = await mkdtemp(join(tmpdir(), 'chatsupi-drawing-')), prompts: string[] = [], chats: string[] = [], job = randomUUID()
   const png = await readFile('apps/desktop/src/renderer/public/app-icon.png')
-  let wantsTool = false, refId = '', uploads = 0
+  let wantsTool = false, manualReferenceId = '', uploads = 0
   let placementPhase: 'off' | 'draw' | 'place' | 'reply' = 'off', previousResourceId = ''
   const server = createServer(async (req,res) => {
     const chunks: Buffer[] = []; for await (const chunk of req) chunks.push(Buffer.from(chunk)); const raw = Buffer.concat(chunks).toString()
@@ -27,7 +27,7 @@ test('手动与角色绘图共用预设，授权编辑、回复版本和指定�
       let text = '雨夜的车站'
       if (wantsTool || placementPhase === 'draw') {
         const label = wantsTool ? (JSON.parse(raw).messages.at(-1).content as { text?: string }[]).find(part => part.text?.startsWith('图 1 · resourceId: '))?.text : undefined
-        submit('illustrate', 'generate_image', { scene: '场景初稿', extras: [0], references: [wantsTool ? label?.split(': ')[1] : refId] })
+        submit('illustrate', 'generate_image', { scene: '场景初稿', extras: [0], references: [wantsTool ? label?.split(': ')[1] : manualReferenceId] })
         wantsTool = false
         if (placementPhase === 'draw') placementPhase = 'place'
       } else if (placementPhase === 'place') {
@@ -69,7 +69,7 @@ test('手动与角色绘图共用预设，授权编辑、回复版本和指定�
       [...nativeImage.createFromBitmap(Buffer.alloc(width * height * 4, 255), { width, height }).toPNG()]))
     const importImage = (bytes: number[]) => page.evaluate(data => window.chatsupiImages.importImage(new Uint8Array(data)), bytes)
     const avatar = await importImage(avatarBytes), portrait = await importImage(portraitBytes)
-    refId = await importImage([...png])
+    const refId = await importImage([...png])
     await command({ type: 'entity.save', ...entity, appearance: { avatar, portrait, background: avatar, cover: null }, imageLibrary: [{ id: refId, name: '配色卡' }], instances: [{ instanceId, name: mod.name, moduleId: mod.moduleId, configVersion: 1, config: { ...mod.defaultConfig, permanent: '常驻水彩', presetId: preset.id }, enabled: true }], confirmedRemovedIds: [], confirmedSessionIds: [] })
     const s = await command({ type: 'session.create', entityId: entity.id, title: '绘图测试会话' }); if (s.kind !== 'session') throw new Error('未创建会话')
     const id = s.id, version = async () => (await load(id)).session!.version
@@ -205,6 +205,7 @@ test('手动与角色绘图共用预设，授权编辑、回复版本和指定�
     expect(prompts[0]).toBe('常驻水彩\n\n雨夜的车站\n逆光')
     expect(chats).toHaveLength(3); expect(uploads).toBe(0)
     const afterDrawing = await load(id); expect(afterDrawing.session!.settings.modelProfileId).toBe(chatModelId); expect(afterDrawing.global.imagePresets![0].draftModelProfileId).toBe(draftModel.id)
+    manualReferenceId = afterDrawing.replyResources!.find(resource => resource.content.kind === 'image')!.id
     const withRefs = JSON.parse(preset.workflow); withRefs['10'] = { class_type: 'LoadImage', inputs: { image: '%ref1%' } }
     await command({ type: 'global.save', config: { ...(await load()).global, imagePresets: [{ ...preset, workflow: JSON.stringify(withRefs) }] } })
     wantsTool = true; await composer.fill('按这张图重新画'); await page.getByRole('button', { name: '发送', exact: true }).click(); await expect.poll(async () => (await load(id)).toolCalls[0]?.proposedText?.['提示词']).toContain('场景初稿')
@@ -283,9 +284,11 @@ test('手动与角色绘图共用预设，授权编辑、回复版本和指定�
     const placed = await command({ type: 'send', sessionId: id, version: await version(), text: '画场景图并和换装清单一起放到面板。' })
     if (placed.kind !== 'run') throw new Error('未启动投递测试')
     const drawingApproval = page.getByTestId('tool-call').filter({ hasText: '需要你授权执行' })
+    await expect(drawingApproval).toContainText('参考图：会话插画')
     await drawingApproval.getByRole('button', { name: '允许这次绘图', exact: true }).click()
     await expect.poll(async () => (await load(id)).executions.find(run => run.id === placed.id)?.status).toBe('succeeded')
     const latest = await load(id), placedMessage = latest.session!.messages.at(-1)!
+    expect(latest.illustrations?.find(picture => picture.runId === placed.id)?.references).toEqual([afterDrawing.illustrations![0].id])
     expect(latest.toolCalls.filter(call => call.runId === placed.id).map(call => [call.callId, call.status])).toEqual([
       ['illustrate', 'succeeded'], ['wrong-slot', 'failed'], ['old-resource', 'failed'], ['place-art', 'succeeded'], ['place-tasks', 'succeeded'],
     ])

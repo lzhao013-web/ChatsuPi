@@ -1002,7 +1002,7 @@ export function Workspace() {
                   <Button variant="secondary" className="secondary-button" disabled={busy || statusPending || (statusFailed && resume.result.kind !== 'replace') || generationBlocked || !canSend} onClick={() => send({ type: 'resume', sessionId: session.id, version: session.version, runId: resume.runId })}><Play size={12} />从断点继续</Button>
                 </>}
                 {!active && !sceneTurn && state.generation.retry && <><button type="button" className="icon-button composer-preview-entry" aria-label="预览重试的上下文" title="预览重试的上下文" aria-haspopup="dialog" onClick={() => openPreview({ type: 'retry', runId: state.generation.retry!.runId })}><Layers3 size={14} aria-hidden="true" /></button><Button variant="secondary" className="secondary-button" disabled={busy || statusPending || (statusFailed && state.generation.retry.result.kind !== 'replace') || generationBlocked || !canSend} onClick={() => send({ type: 'retry', sessionId: session.id, version: session.version, runId: state.generation.retry!.runId })}><RotateCcw size={12} />重试</Button></>}
-                <ComposerModelPicker key={session.id} config={state.global} modelProfileId={session.settings.modelProfileId}
+                <ComposerModelPicker key={session.id} config={state.global} showToolNotice={state.toolGrants.length > 0 || state.toolGroups.some(group => group.enabled)} modelProfileId={session.settings.modelProfileId}
                   sessionThinkingLevels={session.settings.thinkingLevels}
                   modelThinking={state.modelThinking} thinking={state.sessionThinking} busy={busy} locked={generationBlocked || !!active || statusPending}
                   onChange={updateSessionModel}

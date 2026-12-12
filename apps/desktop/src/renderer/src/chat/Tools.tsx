@@ -44,23 +44,19 @@ export function ToolsEditor({ state, send, busy, close, openSessionSettings, ope
   const hasBlockingInvalidHistory = !historyExcluded && state.toolGroups.some((group) => group.enabled && invalidPosition(group.beforeMessageId))
   const [tab, setTab] = useState<ToolsTab>(() => hasBlockingInvalidHistory ? 'history' : 'tools')
 
-  const pendingApprovals = state.toolCalls.filter((call) => call.status === 'awaiting' && !!call.scope && state.active.some((run) => run.runId === call.runId))
+  const pendingApprovals = state.toolCalls.filter((call) => !!call.approval && state.active.some((run) => run.runId === call.runId))
   const toolInstances = entity.instances.filter((instance) => state.modules.find((module) => module.moduleId === instance.moduleId)?.hasTools)
   const effectiveTools = state.tools.filter((tool) => tool.enabled && !tool.issue)
   const executionRuns = [...state.executions.filter((run) => state.toolCalls.some((call) => call.runId === run.id))].reverse()
   const hasCallIssue = state.toolCalls.some((call) => call.status === 'unknown' || call.status === 'failed')
-  const hasSessionGrants = state.toolGrants.some(grant => !grant.entityWide)
-
+  const hasSessionGrants = state.toolGrants.some(grant => grant.duration === 'session')
   const describeGrant = (grant: ChatState['toolGrants'][number]) => {
-    const matchedTool = state.tools.find((tool) => tool.key === grant.key)
-      ?? state.toolCalls.find((call) => (grant.entityWide ? call.tool?.entityGrant?.key : call.tool?.key) === grant.key)?.tool
-    const owner = state.entities.find(member => member.instances.some(item => item.instanceId === grant.instanceId))
+    const owner = state.entities.find(member => member.id === grant.actorId)
     const instance = owner?.instances.find(item => item.instanceId === grant.instanceId)
-    return {
-      toolLabel: matchedTool?.label ?? '已变更或已停用的工具',
-      instanceName: instance && owner ? session.scene ? `${owner.name} · ${instance.name}` : instance.name : '已移除的模块实例',
-      activeTool: !!matchedTool,
-    }
+    const tool = state.tools.find(t => t.key === grant.toolKey || t.operationKeys?.includes(grant.toolKey))
+    const status = grant.duration === 'run' ? '本轮' : grant.connectionKey !== state.toolConnectionKey ? '其他连接'
+      : grant.actorId !== entity.id ? '其他成员' : !tool ? '配置已变更或停用' : tool.issue || !tool.enabled ? '当前不可用' : '按范围生效'
+    return { status, instanceName: instance && owner ? session.scene ? `${owner.name} · ${instance.name}` : instance.name : '已移除的模块实例' }
   }
 
   const removeGroup = async (groupId: string) => {
@@ -77,30 +73,30 @@ export function ToolsEditor({ state, send, busy, close, openSessionSettings, ope
 
   return <><Dialog title="会话工具与记录" className="inspector-dialog tools-dialog" closeLabel="关闭会话工具与记录" onClose={close}
     footer={<div className="inspector-dialog-footer">
-      <span className="hint">{effectiveTools.length} 个有效工具 · {state.toolGrants.length} 项已保存授权</span>
+      <span className="hint">{effectiveTools.length} 个有效工具 · {state.toolGrants.length} 项授权与拒绝规则</span>
       <Button type="button" variant="secondary" onClick={close}>关闭</Button>
     </div>}>
-    <div className="inspector-tabs" role="tablist" aria-label="工具与记录视图">
-      <button type="button" role="tab" aria-selected={tab === 'tools'} className={`inspector-tab ${tab === 'tools' ? 'is-active' : ''}`} onClick={() => setTab('tools')}>
+    <div className="ui-segments inspector-tabs" role="tablist" aria-label="工具与记录视图">
+      <button type="button" role="tab" aria-selected={tab === 'tools'} onClick={() => setTab('tools')}>
         <span>工具与授权</span>
         {pendingApprovals.length > 0
           ? <span className="ui-pill is-warning">待授权 {pendingApprovals.length}</span>
           : state.toolGrants.length > 0 && <span className="inspector-tab-count">{state.toolGrants.length}</span>}
       </button>
-      <button type="button" role="tab" aria-selected={tab === 'history'} className={`inspector-tab ${tab === 'history' ? 'is-active' : ''}`} onClick={() => setTab('history')}>
+      <button type="button" role="tab" aria-selected={tab === 'history'} onClick={() => setTab('history')}>
         <span>工具历史的上下文参与与位置</span>
         {hasBlockingInvalidHistory
           ? <span className="ui-pill is-danger">位置失效</span>
           : <span className="inspector-tab-count">{state.toolGroups.length}</span>}
       </button>
-      <button type="button" role="tab" aria-selected={tab === 'executions'} className={`inspector-tab ${tab === 'executions' ? 'is-active' : ''}`} onClick={() => setTab('executions')}>
+      <button type="button" role="tab" aria-selected={tab === 'executions'} onClick={() => setTab('executions')}>
         <span>{`全部执行记录 · ${state.toolCalls.length} 次调用`}</span>
         {hasCallIssue && <span className="ui-pill is-danger">需关注</span>}
       </button>
     </div>
 
     {tab === 'tools' && <div className="inspector-stack" role="tabpanel" aria-label="工具与授权">
-      <p className="hint">模块在对应实体的“⋯ → 实体设置”中添加。这里的启停只影响本会话后续运行。授权与启用分开，撤销全部授权会同时停止当前运行。</p>
+      <p className="hint">模块在对应实体的“⋯ → 实体设置”中添加。这里的启停只影响本会话后续运行。本轮规则在回复结束时清除。</p>
 
       {pendingApprovals.length > 0 && <section className="inspector-alert-section" aria-label="等待授权的工具请求">
         <div className="inspector-section-head">
@@ -112,31 +108,34 @@ export function ToolsEditor({ state, send, busy, close, openSessionSettings, ope
         </div>
       </section>}
 
-      <section className="inspector-section" aria-label="已保存授权">
+      <section className="inspector-section" aria-label="授权与拒绝规则">
         <div className="inspector-section-head">
           <div className="flex items-center gap-2">
-            <h3 className="flex items-center gap-1.5"><ShieldCheck size={15} aria-hidden="true" />已保存授权</h3>
+            <h3 className="flex items-center gap-1.5"><ShieldCheck size={15} aria-hidden="true" />授权与拒绝规则</h3>
             <span className="ui-pill">{state.toolGrants.length} 项</span>
           </div>
           <Button type="button" variant="secondary" disabled={busy || (!active && !hasSessionGrants)} onClick={() => send({ type: 'tool.revoke', sessionId: session.id })}>
             <ShieldOff size={13} aria-hidden="true" />撤销会话全部授权并停止
           </Button>
         </div>
-        {state.toolGrants.length === 0 ? <p className="inspector-empty">当前会话没有已保存的授权。</p>
+        <p className="tool-approval-notice">单项撤销只影响后续调用。全部撤销会停止当前运行，但保留跨会话授权。撤销不会排除已参与上下文的工具历史。</p>
+        {state.toolGrants.length === 0 ? <p className="inspector-empty">没有授权或拒绝规则。</p>
           : <ul className="tool-grant-list">
             {state.toolGrants.map((grant) => {
               const info = describeGrant(grant)
-              return <li key={JSON.stringify([grant.key, grant.scope, !!grant.entityWide])} className="tool-grant-row" data-testid="tool-grant">
+              return <li key={grant.id} className="tool-grant-row" data-testid="tool-grant">
                 <div className="tool-grant-info">
                   <div className="tool-grant-title">
-                    <strong>{info.toolLabel}</strong>
-                    <span className={`ui-pill ${info.activeTool ? '' : 'is-muted'}`}>{info.instanceName}</span>
+                    <strong>{grant.toolLabel}</strong>
+                    <span className={`ui-pill ${grant.effect === 'deny' ? 'is-danger' : 'is-accent'}`}>{grant.duration === 'entity' ? '跨会话' : grant.duration === 'session' ? '本会话' : '本轮'}{grant.effect === 'deny' ? '拒绝' : '允许'}</span>
+                    <span className={`ui-pill ${info.status === '按范围生效' ? '' : 'is-muted'}`}>{info.instanceName}</span>
                   </div>
-                  <p className="tool-grant-scope" title={grant.scope}>授权范围：{grant.scope}{grant.entityWide && ' · 跨会话'}</p>
+                  <p className="tool-grant-scope" title={grant.scope}>范围：{grant.scope}</p>
+                  <span className="tool-approval-notice">{info.status} · {grant.connection} · {new Date(grant.createdAt).toLocaleString()}</span>
                 </div>
                 <Button type="button" variant="quiet" className="tool-grant-revoke" disabled={busy}
-                  aria-label={`撤销授权：${info.toolLabel}（${grant.scope}）`}
-                  onClick={() => send({ type: 'tool.revoke', sessionId: session.id, grant: { key: grant.key, scope: grant.scope, entityWide: grant.entityWide } })}>撤销此项</Button>
+                  aria-label={`撤销${grant.effect === 'deny' ? '拒绝规则' : '授权'}：${grant.toolLabel}（${grant.scope}）`}
+                  onClick={() => send({ type: 'tool.revoke', sessionId: session.id, grantId: grant.id })}>撤销此项</Button>
               </li>
             })}
           </ul>}
@@ -148,10 +147,10 @@ export function ToolsEditor({ state, send, busy, close, openSessionSettings, ope
         </div>
         <p className="tools-effective-summary">有效工具：{effectiveTools.map((tool) => tool.label).join('、') || '无'}</p>
         {toolInstances.length === 0 && <p className="inspector-empty">当前实体尚未装配工具模块，可在「实体设置」中添加。</p>}
-        {state.tools.filter((tool) => tool.instanceId === 'memory-router').map((tool) => <div key={tool.key} className={`tool-toggle-row ${tool.enabled ? '' : 'is-disabled'}`}>
+        {state.tools.filter((tool) => tool.shared).map((tool) => <div key={tool.key} className={`tool-toggle-row ${tool.enabled ? '' : 'is-disabled'}`}>
           <label className="check-label tool-toggle-check">
             <input type="checkbox" disabled={busy} checked={tool.enabled} onChange={(event) => send({ type: 'tool.state', sessionId: session.id, version: session.version, key: tool.key, enabled: event.target.checked })} />
-            <strong>启用统一记忆工具</strong>
+            <strong>启用统一{tool.label}工具</strong>
           </label>
           <span className={`ui-pill ${tool.enabled ? 'is-success' : 'is-muted'}`}>{tool.enabled ? '已启用' : '已停用'}</span>
         </div>)}

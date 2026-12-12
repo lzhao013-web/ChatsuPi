@@ -50,7 +50,7 @@ export function SessionSettings({ state, save, close, openMembers }: { openMembe
   const selectedPersona = settings.userPersonaId ? state.global.personas.find((item) => item.id === settings.userPersonaId) : undefined
   const usesWorkspace = (session.scene ? state.entities.filter(member => session.scene!.memberIds.includes(member.id)) : [entity]).some(member => member.instances.some(instance => state.modules.some(module => module.moduleId === instance.moduleId && module.usesWorkspaceDirectory)))
   const directoryChanged = (settings.workspaceDirectory ?? null) !== (session.settings.workspaceDirectory ?? null)
-  const sessionGrantCount = state.toolGrants.filter(grant => !grant.entityWide).length
+  const sessionGrantCount = state.toolGrants.filter(grant => grant.duration === 'session').length
   const capability = state.modelThinking[settings.modelProfileId]
   const thinkingMode = capability?.mode ?? 'levels'
   const modelDefault = selectedModel?.thinkingLevel ?? null
@@ -185,6 +185,7 @@ export function SessionSettings({ state, save, close, openMembers }: { openMembe
             {availableLevels.map((level) => <option key={level} value={level}>{thinkingLevelLabel(level, thinkingMode)}</option>)}
           </select></label>
         </div>
+        {selectedConnection?.id !== state.global.models.find(m => m.id === session.settings.modelProfileId)?.connectionId && (state.toolGrants.length > 0 || state.toolGroups.length > 0) && <p className="warning-box">切换连接后只使用目标连接的授权。参与上下文的工具历史仍可能发给新模型，可在「跨轮工具历史」中排除。</p>}
         {missingCredential && <div className="settings-inline-alert" role="status">
           <div className="settings-inline-alert-copy">
             <AlertTriangle size={14} aria-hidden="true" />

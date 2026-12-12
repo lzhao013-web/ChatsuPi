@@ -1,6 +1,6 @@
 import Database from 'better-sqlite3'
 import { migrateTemplates } from './migrate-templates'
-import { entityToolGrantsTable, migrateTools } from './migrate-tools'
+import { entityToolGrantsTable, migrateTools, structuredToolGrants } from './migrate-tools'
 import { migrateExecutions } from './migrate-executions'
 import { migrateEntityPinning } from './migrate-entity-pinning'
 
@@ -68,6 +68,7 @@ const migrations = [
   migrateReplyResources,
   entityToolGrantsTable,
   replyAudioTable,
+  structuredToolGrants,
 ]
 
 export function openDatabase(filename: string): Database.Database {
@@ -89,7 +90,8 @@ export function openDatabase(filename: string): Database.Database {
       const calls = db.prepare('SELECT run_id, call_id, json FROM tool_calls').all() as { run_id: string; call_id: string; json: string }[]
       for (const row of calls) {
         const call = JSON.parse(row.json)
-        if (call.status === 'awaiting' || call.status === 'executing') {
+        if (call.status === 'preparing' || call.status === 'awaiting' || call.status === 'executing') {
+          delete call.approval
           call.status = call.status === 'executing' ? 'unknown' : 'cancelled'
           call.result = '上次运行异常中断，未自动重放工具。执行中断的结果需要核实。'
           db.prepare('UPDATE tool_calls SET json = ? WHERE run_id = ? AND call_id = ?').run(JSON.stringify(call), row.run_id, row.call_id)

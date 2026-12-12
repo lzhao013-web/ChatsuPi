@@ -12,14 +12,17 @@ export const commandLine: ModuleDefinition<z.infer<typeof config>> = {
   contributeTools: (_config, { workspaceDirectory: cwd }) => {
     const issue = '请在会话设置中选择工作目录'
     return [{ toolId: 'run', scopeIdentity: cwd, ...(!cwd ? { issue, issueAction: 'session-settings' as const } : {}),
-      runGrant: { label: '允许本轮命令', notice: '命令以当前系统用户权限运行，可读写工作目录外的文件或联网。输出会发给当前模型。允许本轮后，后续命令不再询问，直到本次回复结束或停止。' },
+
       scope: async raw => {
         if (!cwd) throw new ToolError(issue)
         const { command } = args.parse(raw)
         if (!command.trim() || command.includes('\0')) throw new ToolError('命令不能只有空白或含有空字符')
         return `Shell：${shell}\n工作目录：${cwd}`
       },
-      tool: { name: 'run_command', label: '运行命令', description: `Run a foreground command using ${shellName} from the session workspace. No interactive input, persistent shell or background jobs. Returns exit code, elapsed time, stdout and stderr; long output keeps the head and tail.`, parameters: z.toJSONSchema(args),
+      tool: { approvalPolicy: () => ({
+        rules: [{ range: 'all', durations: ['run'], identity: [], scope: '运行任意本机命令', label: '允许本轮命令' }],
+        notice: '命令以当前系统用户权限运行，可读写工作目录外的文件或联网。输出会发给当前模型。允许本轮后，任意后续命令都不再询问，直到本次回复结束或停止。',
+      }), name: 'run_command', label: '运行命令', description: `Run a foreground command using ${shellName} from the session workspace. No interactive input, persistent shell or background jobs. Returns exit code, elapsed time, stdout and stderr; long output keeps the head and tail.`, parameters: z.toJSONSchema(args),
         execute: async (_id, raw, signal) => {
           const { command } = args.parse(raw)
           const result = await runCommand(command, cwd!, signal)

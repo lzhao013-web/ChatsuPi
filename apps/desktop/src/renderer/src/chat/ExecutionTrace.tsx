@@ -5,7 +5,7 @@ import { ProcessingTrace } from './ProcessingTrace'
 import { Fragment, useId, useState, type ReactNode } from 'react'
 import { ChevronRight, Download, ImagePlus, List, ShieldAlert } from 'lucide-react'
 import type { ReplyDisplayMode } from '@chatsupi/core/configuration'
-import type { ChatCommand, ChatMessage, ChatState, RunProgress, RunStep, RunSummary, ToolApprovalCommand, ToolApprovalMemory, ToolCallRecord, ToolInfo } from '@chatsupi/core/chat-contracts'
+import type { ChatCommand, ChatMessage, ChatState, RunProgress, RunStep, RunSummary, ToolApprovalCommand, ToolApprovalOption, ToolCallRecord, ToolAuthorization } from '@chatsupi/core/chat-contracts'
 import { Button } from '../components/ui/button'
 import { activitySummary, callSummary, replyThoughts, replyTimeline, runStatusNames, toolCallSummary, toolResultImages, toolResultSummary, toolResultText, triggerNames, type ActivitySegment } from './transcript'
 import { GenerationStatus, ThinkingPanel } from './GenerationStatus'
@@ -15,7 +15,7 @@ import './inspector-dialogs.css'
 
 type TraceView = { state: ChatState; send?: (command: ChatCommand) => void; busy?: boolean }
 type Actions = Required<TraceView>
-const statuses = { awaiting: '等待授权', executing: '执行中', succeeded: '成功', failed: '失败', denied: '已拒绝', cancelled: '已取消', unknown: '结果未知，需核实' }
+const statuses = { preparing: '准备中', awaiting: '等待授权', executing: '执行中', succeeded: '成功', failed: '失败', denied: '已拒绝', cancelled: '已取消', unknown: '结果未知，需核实' }
 export const runStatusTones: Record<RunSummary['status'], string> = {
   running: 'is-accent',
   succeeded: 'is-success',
@@ -65,7 +65,15 @@ function ChangePreview({ preview, trial = false }: { preview: NonNullable<ToolCa
   </figure>
 }
 
-const commandApprovals = { once: '已批准运行一次', run: '已允许本轮命令', 'existing-run': '沿用本轮授权' }
+function authorizationSummary(auth: ToolAuthorization): string {
+  if (auth.source === 'automatic') return '模块声明的免审批操作'
+  if (auth.source === 'once') return '仅批准本次调用'
+  if (auth.source === 'denied') return '用户拒绝本次调用'
+  const { grant } = auth
+  const duration = { run: '本轮', session: '本会话', entity: '跨会话' }[grant.duration]
+  const action = auth.source === 'blocked' ? '已拦截' : auth.source === 'reused' ? '沿用' : '新建'
+  return `${action}${duration}${grant.effect === 'deny' ? '拒绝规则' : '授权'} · ${grant.scope} · ${grant.connection}`
+}
 function CommandProposal({ call }: { call: ToolCallRecord }) {
   return <div className="command-proposal">
     <div className="command-proposal-bar"><code className="command-scope">{call.scope}</code></div>
@@ -78,76 +86,72 @@ function ApprovalHead({ icon, title }: { icon: ReactNode; title: ReactNode }) {
     <strong>{title}</strong>
   </div>
 }
-function DenyApproval({ label, disabled, deny }: { label: string; disabled?: boolean; deny: (reason: string) => void }) {
+function DenyApproval({ label, disabled, deny, toolLabel }: { label: string; disabled?: boolean; deny: (reason: string, duration: 'deny' | 'deny-run') => void; toolLabel?: string }) {
   const [reason, setReason] = useState('')
   return <div className="tool-approval-denial">
-    <input type="text" aria-label="拒绝理由（选填）" placeholder="拒绝理由（选填）" disabled={disabled} value={reason} onChange={event => setReason(event.target.value)} />
-    <Button type="button" variant="quiet" className="tool-approval-deny" disabled={disabled} onClick={() => deny(reason)}>{label}</Button>
+    <input type="text" aria-label="拒绝理由（选填）" placeholder="拒绝理由（选填，发给模型）" disabled={disabled} value={reason} onChange={event => setReason(event.target.value)} />
+    <Button type="button" variant="quiet" className="tool-approval-deny" disabled={disabled} onClick={() => deny(reason, 'deny')}>{label}</Button>
+    {toolLabel && <Button type="button" variant="quiet" className="tool-approval-deny" disabled={disabled} title={`同时拒绝本轮后续所有「${toolLabel}」调用`} onClick={() => deny(reason, 'deny-run')}>本轮拒绝此工具</Button>}
   </div>
 }
 function ToolDiagnostics({ call }: { call: ToolCallRecord }) {
   const [raw, setRaw] = useState(false)
-  return <>{call.name === 'run_command' ? <><CommandProposal call={call} />{call.approvedBy && <p className="hint">{commandApprovals[call.approvedBy]}</p>}</>
+  return <>{call.authorization && <p className="tool-approval-notice">{authorizationSummary(call.authorization)}</p>}
+    {call.name === 'run_command' ? <CommandProposal call={call} />
     : <><h5>调用参数</h5><pre className="tool-data-surface">{JSON.stringify(call.args, null, 2)}</pre></>}
     <h5>执行结果</h5><pre className="tool-data-surface">{toolResultText(call.result)}</pre>
     {toolResultImages(call.result).map((src, index) => <img key={index} src={src} alt={call.name === 'preview_status_panel' ? (index === 0 ? '宽面板预览' : '窄面板预览') : `工具结果图片 ${index + 1}`} className="mt-2 max-w-full" loading="lazy" />)}
     <details className="chat-sub-disclosure" onToggle={e => setRaw(e.currentTarget.open)}><summary>原始记录 · 只读</summary>{raw && <pre className="tool-data-surface">{JSON.stringify(call, null, 2)}</pre>}</details></>
 }
 
-type DrawingMemory = boolean | 'auto'
-function DrawingApprovalModes({ grant, memory, choose, busy, edited }: {
-  grant: NonNullable<ToolInfo['autoGrant']>; memory: DrawingMemory; choose: (value: DrawingMemory) => void; busy?: boolean; edited: boolean
+function ApprovalModes({ options, selected, choose, busy, edited }: {
+  options: ToolApprovalOption[]; selected?: ToolApprovalOption; choose: (value?: ToolApprovalOption) => void; busy?: boolean; edited: boolean
 }) {
-  const name = useId(), noticeId = `${name}-notice`
-  return <>
-    <fieldset className="tool-approval-modes" role="radiogroup" disabled={busy}>
-      <legend>绘图授权</legend>
-      {([[false, '仅这次'], [true, grant.exactLabel], ['auto', grant.label]] as const).map(([value, label]) => <label key={String(value)} className="check-label tool-approval-remember">
-        <input type="radio" name={name} checked={memory === value} disabled={edited && value !== false} aria-describedby={value === 'auto' && memory === 'auto' ? noticeId : undefined} onChange={() => choose(value)} />{label}
-      </label>)}
-    </fieldset>
-    {memory === 'auto' && <p className="tool-approval-notice" id={noticeId}>{grant.notice}</p>}
-  </>
+  const name = useId()
+  return <fieldset className="tool-approval-modes" role="radiogroup" disabled={busy}>
+    <legend>授权范围</legend>
+    <label className="check-label tool-approval-remember"><input type="radio" name={name} checked={!selected} onChange={() => choose()} />仅这次</label>
+    {options.map(option => <label key={`${option.duration}:${option.range}`} className="check-label tool-approval-remember">
+      <input type="radio" name={name} checked={selected === option} disabled={edited} onChange={() => choose(option)} />{option.label}
+    </label>)}
+  </fieldset>
 }
 
 export function ToolCard({ call, state, send, busy, standalone = false }: TraceView & { call: ToolCallRecord; standalone?: boolean }) {
-  const [remember, setRemember] = useState(false)
-  const [drawingMemory, setDrawingMemory] = useState<DrawingMemory>(false)
-  const [rememberResource, setRememberResource] = useState(false)
+  const [selectedOption, setSelectedOption] = useState<ToolApprovalOption>()
   const [showParameters, setShowParameters] = useState(false)
   const [choice, setChoice] = useState<{ approval: boolean; expanded: boolean } | null>(null)
   const [edits, setEdits] = useState<Record<string,string> | null>(null)
   const active = state.active.some((run) => run.runId === call.runId)
-  const needsApproval = !!send && active && call.status === 'awaiting' && !!call.scope
+  const approval = call.approval
+  const needsApproval = !!send && active && (!!approval || !!call.imageDownload)
   const expanded = choice?.approval === needsApproval ? choice.expanded : needsApproval
   const summary = callSummary(call)
-  const autoGrant = call.tool?.autoGrant, resourceGrant = call.tool?.resourceGrant
-  const sessionGrant = autoGrant ? undefined : call.tool?.sessionGrant, runGrant = call.tool?.runGrant, entityGrant = call.tool?.entityGrant, preview = call.changePreview
-  const hasSessionGrant = (scope: string) => state.toolGrants.some(grant => !grant.entityWide && grant.key === call.tool?.key && grant.scope === scope)
-  const autoAllowed = autoGrant && hasSessionGrant(autoGrant.scope)
-  const resourceAllowed = !!resourceGrant && hasSessionGrant(resourceGrant.scope)
-  const primaryMemory = autoGrant ? !autoAllowed && !edits && drawingMemory : !preview && !runGrant && !sessionGrant && !edits && remember
+  const preview = call.changePreview
   const command = call.name === 'run_command'
-  const primaryLabel = autoGrant ? (primaryMemory === 'auto' ? autoGrant.enableLabel : autoGrant.allowLabel)
-    : preview ? (preview.kind === 'create' ? '创建文件' : '应用本次修改') : command ? '运行一次' : '允许这次调用'
+  const choices = approval?.options ?? []
+  const selected = edits ? undefined : choices.find(option => option.duration === selectedOption?.duration && option.range === selectedOption.range)
+  const primaryLabel = selected ? selected.confirmLabel ?? '按所选范围允许' : approval?.onceLabel ?? (preview ? (preview.kind === 'create' ? '创建文件' : '应用本次修改') : command ? '运行一次' : '允许这次调用')
   const outcome = command && (call.status === 'succeeded' || call.status === 'failed') ? toolResultSummary(call.result) : undefined
   const heading = preview?.kind === 'configuration'
     ? '应用配置修改？'
     : preview ? (preview.kind === 'create' ? '确认新建文件' : '确认修改文件')
       : command ? '运行这条本机命令？'
         : `需要你授权执行：${call.tool?.label ?? call.name}`
-  const decide = (allow: boolean, remember: ToolApprovalMemory, options?: Pick<ToolApprovalCommand, 'targetChoice' | 'imageChoice' | 'denialReason'>) => {
-    send?.({ type: 'tool.approve', sessionId: state.session!.id, runId: call.runId, callId: call.callId, allow, remember, ...(allow && rememberResource && resourceGrant && !resourceAllowed ? { rememberResource: true } : {}), ...options, ...(allow && edits ? { textEdits: edits } : {}) })
+  const decide = (decision: ToolApprovalCommand['decision'], options?: Pick<ToolApprovalCommand, 'targetChoice' | 'imageChoice' | 'denialReason'>) => {
+    if (!approval) return
+    send?.({ type: 'tool.approve', sessionId: state.session!.id, runId: call.runId, callId: call.callId, approvalId: approval.id, decision, ...options, ...(decision === 'once' && edits ? { textEdits: edits } : {}) })
   }
-  const denial = <DenyApproval key={`${call.callId}:${call.targetChoices ? 'target' : call.imageRequest ? 'image' : 'execute'}`} label={command ? '拒绝' : '拒绝调用'} disabled={busy} deny={denialReason => decide(false, false, { denialReason })} />
+  const grant = ({ duration, range }: ToolApprovalOption) => decide({ duration, range })
+  const denial = <DenyApproval key={approval?.id} label={command ? '拒绝' : '拒绝调用'} disabled={busy} toolLabel={call.targetChoices || call.imageRequest ? undefined : call.tool?.label} deny={(denialReason, decision) => decide(decision, { denialReason })} />
   return <article className={`tool-call tool-${call.status}`} data-testid="tool-call" data-call-id={call.callId} data-run-id={call.runId}>
     <details className="tool-disclosure" open={expanded}>
       <summary className={standalone ? 'tool-heading activity-toggle' : 'tool-heading'} aria-expanded={expanded} onClick={(event) => { event.preventDefault(); setChoice({ approval: needsApproval, expanded: !expanded }) }}><ChevronRight size={12} aria-hidden="true" /><strong>{call.tool?.label ?? call.name}</strong>
         {summary && <span className="tool-target" title={summary}>{summary}</span>}<span className="tool-status">{outcome || statuses[call.status]}</span></summary>
       {needsApproval && call.targetChoices ? <div className="tool-approval" role="group" aria-label="选择本次操作的对象">
         <ApprovalHead icon={<List size={14} />} title="你指的是哪一个？" />
-        <p className="tool-approval-notice">点选后会显示作用范围，这一步不会执行工具。</p>
-        <div className="tool-approval-choices">{call.targetChoices.map(option => <Button key={option.id} type="button" variant="secondary" className="tool-approval-choice" disabled={busy} onClick={() => decide(true, false, { targetChoice: option.id })}><span>{option.label}{option.hint && ` · ${option.hint}`}</span><span className="tool-approval-choice-id">{` · ${option.id.slice(-8)}`}</span></Button>)}</div>
+        <p className="tool-approval-notice">选择只确定目标。若已有匹配授权，将沿用该授权。</p>
+        <div className="tool-approval-choices">{call.targetChoices.map(option => <Button key={option.id} type="button" variant="secondary" className="tool-approval-choice" disabled={busy} onClick={() => decide('once', { targetChoice: option.id })}><span>{option.label}{option.hint && ` · ${option.hint}`}</span><span className="tool-approval-choice-id">{` · ${option.id.slice(-8)}`}</span></Button>)}</div>
         <div className="tool-approval-actions">{denial}</div>
       </div> : needsApproval && call.imageRequest && call.imageDownload ? <div className="tool-approval" role="group" aria-label="正在下载配置图片">
         <ApprovalHead icon={<Download size={14} />} title={`正在下载${call.imageRequest.label}`} />
@@ -158,16 +162,16 @@ export function ToolCard({ call, state, send, busy, standalone = false }: TraceV
           <ApprovalHead icon={<Download size={14} />} title={`从该地址下载${call.imageRequest.label}？`} />
           <p className="tool-approval-notice">应用会向 <code className="tool-approval-code">{hostOf(call.imageRequest.url)}</code> 请求图片并保存到本机，下载后会先显示预览。</p>
           <div className="tool-approval-actions">
-            <Button type="button" disabled={busy} onClick={() => decide(true, false)}>下载并预览</Button>
+            <Button type="button" disabled={busy} onClick={() => decide('once')}>下载并预览</Button>
             {denial}
           </div>
         </> : <>
           <ApprovalHead icon={<ImagePlus size={14} />} title={`为${call.imageRequest.label}选择图片`} />
           <p className="tool-approval-notice">{call.scope}</p>
-          <div className="tool-approval-actions"><LocalImagePicker state={state} variant="primary" disabled={busy} square={call.imageRequest.shape === 'avatar'} choose={id => decide(true, false, { imageChoice: id })} />
+          <div className="tool-approval-actions"><LocalImagePicker state={state} variant="primary" disabled={busy} square={call.imageRequest.shape === 'avatar'} choose={id => decide('once', { imageChoice: id })} />
             {denial}</div>
         </>}
-      </div> : needsApproval ? <>
+      </div> : needsApproval && approval ? <>
         <div className="tool-approval" role="group" aria-label={heading}>
           <ApprovalHead icon={<ShieldAlert size={14} />} title={heading} />
           {command ? <CommandProposal call={call} /> : <div className="tool-approval-meta">
@@ -179,35 +183,25 @@ export function ToolCard({ call, state, send, busy, standalone = false }: TraceV
                 </>}
           </div>}
           {preview && <ChangePreview preview={preview} trial />}
-          {runGrant ? <p className="tool-approval-notice">{runGrant.notice}</p> : sessionGrant ? <p className="tool-approval-notice">{sessionGrant.notice}</p> : !autoGrant && !preview && <>
-            <p className="tool-approval-notice">{entityGrant?.notice ?? '只批准此工具请求。停止不能撤销已发生的读取、传输或费用。'}</p>
-            <label className="check-label tool-approval-remember"><input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} />记住本会话相同工具、配置与范围的授权</label>
-          </>}
+          <p className="tool-approval-notice">发起者：{approval.actor} · 聊天连接：{approval.connection}</p>
+          {approval.notice && <p className="tool-approval-notice">{approval.notice}</p>}
           {call.proposedText && <details className="inspector-disclosure tool-approval-disclosure"><summary>查看或修改本次提示词</summary><div className="tool-approval-prompt-fields">{Object.entries(edits ?? call.proposedText).map(([key,value]) => <label key={key}>{key}<textarea aria-label={key} value={value} onChange={e => setEdits({ ...call.proposedText, ...edits, [key]: e.target.value })} /></label>)}</div></details>}
-          {autoGrant && <div className="tool-approval-options">
-            {autoAllowed ? <p className="tool-approval-notice"><strong>{autoGrant.label}已启用</strong>{resourceGrant?.required && !resourceAllowed && '。不勾选下方选项时，批准仅允许这次使用参考图。'}</p>
-              : <DrawingApprovalModes grant={autoGrant} memory={primaryMemory} choose={setDrawingMemory} busy={busy} edited={!!edits} />}
-            {edits && <p className="tool-approval-notice">修改后的提示词仅用于这次绘图。</p>}
+          {call.proposedText && !!choices.length && <div className="tool-approval-options">
+            <ApprovalModes options={choices} selected={selected} choose={setSelectedOption} busy={busy} edited={!!edits} />
+            {selected?.notice && <p className="tool-approval-notice">{selected.notice}</p>}
+            {edits && <p className="tool-approval-notice">修改后的文本仅用于本次调用。</p>}
           </div>}
-          {resourceGrant && <label className="check-label tool-approval-remember">
-            <input type="checkbox" disabled={busy || resourceAllowed} checked={resourceAllowed || rememberResource} onChange={event => setRememberResource(event.target.checked)} />
-            <span>{resourceGrant.label}</span>{resourceAllowed && <span className="ui-pill is-success" aria-hidden="true">已允许</span>}
-          </label>}
           <div className="tool-approval-actions">
-            <Button type="button" disabled={busy} onClick={() => decide(true, primaryMemory)}>{primaryLabel}</Button>
-            {!preview && entityGrant && <Button type="button" variant="secondary" className="tool-approval-scope-btn" disabled={busy} onClick={() => decide(true, 'entity')}>允许{entityGrant.scope}</Button>}
-            {runGrant && <Button type="button" variant="secondary" className="tool-approval-scope-btn" disabled={busy} onClick={() => decide(true, 'run')}>{runGrant.label}</Button>}
-            {!preview && sessionGrant && !edits && <>
-              <Button type="button" variant="secondary" className="tool-approval-scope-btn" disabled={busy} onClick={() => decide(true, true)}>{sessionGrant.exactLabel ?? '记住此站点'}</Button>
-              <Button type="button" variant="secondary" className="tool-approval-scope-btn" disabled={busy} onClick={() => decide(true, 'session')}>本会话允许{sessionGrant.scope}</Button>
-            </>}
+            <Button type="button" disabled={busy} onClick={() => selected ? grant(selected) : decide('once')}>{primaryLabel}</Button>
+            {!call.proposedText && choices.map(option => <Button key={`${option.duration}:${option.range}`} type="button" variant="secondary" className="tool-approval-scope-btn" disabled={busy} onClick={() => grant(option)}>{option.label}</Button>)}
             {denial}
           </div>
         </div>
         {!command && <details className="tool-details tool-approval-params" onToggle={e => setShowParameters(e.currentTarget.open)}><summary>参数与结果</summary>{expanded && showParameters && <ToolDiagnostics call={call} />}</details>}
       </> : <div className="tool-details">{expanded && <>{preview && <ChangePreview preview={preview} />}<ToolDiagnostics call={call} /></>}</div>}
     </details>
-    {preview && call.status === 'failed' && <p className="error-box mt-2">{toolResultText(call.result)}</p>}
+    {call.localError && <p className="error-box mt-2">仅本机可见：{call.localError}</p>}
+    {preview && !call.localError && call.status === 'failed' && <p className="error-box mt-2">{toolResultText(call.result)}</p>}
     {call.status === 'unknown' && <p className="warning-box mt-2">外部操作可能已经发生，请先核实，不要直接重做。</p>}
   </article>
 }
@@ -215,9 +209,9 @@ export function ToolCard({ call, state, send, busy, standalone = false }: TraceV
 function ToolCallBatch({ calls, state, send, busy }: Actions & { calls: ToolCallRecord[] }) {
   const [choice, setChoice] = useState<{ key: string; expanded: boolean } | null>(null)
   const id = useId()
-  const approvals = calls.filter((call) => call.status === 'awaiting' && call.scope && state.active.some((run) => run.runId === call.runId))
+  const approvals = calls.filter((call) => (call.approval || call.imageDownload) && state.active.some((run) => run.runId === call.runId))
   const issue = toolIssue(calls)
-  const disclosureKey = JSON.stringify([approvals.map((call) => call.callId), issue])
+  const disclosureKey = JSON.stringify([approvals.map((call) => call.approval?.id ?? call.callId), issue])
   const expanded = choice?.key === disclosureKey ? choice.expanded : approvals.length > 0 || calls.some((call) => call.status === 'unknown' || call.status === 'failed')
   const status = approvals.length ? '等待授权' : issue
   return <section className={`tool-batch ${issue ? 'has-issue' : approvals.length ? 'is-awaiting' : ''}`} data-testid="tool-batch" data-expanded={expanded}>
@@ -232,8 +226,8 @@ function ExecutionStep({ step, calls, state, send, busy }: TraceView & { step: R
   const [choice, setChoice] = useState<{ key: string; expanded: boolean } | null>(null)
   const id = useId()
   const active = !!send && state.active.some((run) => run.runId === step.runId)
-  const approvals = active ? calls.filter((call) => call.status === 'awaiting' && call.scope) : []
-  const disclosureKey = approvals.map((call) => call.callId).join(',')
+  const approvals = active ? calls.filter((call) => (call.approval || call.imageDownload)) : []
+  const disclosureKey = approvals.map((call) => call.approval?.id ?? call.callId).join(',')
   const expanded = choice?.key === disclosureKey ? choice.expanded : approvals.length > 0
   const issue = toolIssue(calls)
   const status = approvals.length ? '等待授权' : issue
@@ -292,8 +286,8 @@ function ActivityDisclosure({ label, run, calls, thinking, showRunStatus = true,
   const [choice, setChoice] = useState<{ key: string; expanded: boolean } | null>(null)
   const id = useId()
   const active = run.status === 'running'
-  const approvals = active ? calls.filter((call) => call.status === 'awaiting' && call.scope) : []
-  const disclosureKey = JSON.stringify(approvals.map((call) => call.callId))
+  const approvals = active ? calls.filter((call) => (call.approval || call.imageDownload)) : []
+  const disclosureKey = JSON.stringify(approvals.map((call) => call.approval?.id ?? call.callId))
   const expanded = choice?.key === disclosureKey ? choice.expanded : approvals.length > 0
   const issue = toolIssue(calls)
   const progress = approvals.length ? '等待授权' : active && calls.some((call) => call.status === 'executing') ? '执行中' : null

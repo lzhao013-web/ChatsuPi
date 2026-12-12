@@ -6,6 +6,19 @@ export const entityToolGrantsTable = `CREATE TABLE entity_tool_grants (
   PRIMARY KEY(entity_id, key, scope)
 );`
 
+// 旧授权只记录展示文案，没有接收方或资源身份，不能推断为新授权。
+export const structuredToolGrants = `
+  DROP TABLE entity_tool_grants;
+  DROP TABLE tool_grants;
+  CREATE TABLE tool_grants (
+    id TEXT PRIMARY KEY,
+    session_id TEXT REFERENCES sessions(id) ON DELETE CASCADE,
+    entity_id TEXT REFERENCES entity_refs(id) ON DELETE CASCADE,
+    instance_id TEXT NOT NULL, key TEXT NOT NULL, json TEXT NOT NULL,
+    CHECK ((session_id IS NULL) <> (entity_id IS NULL)),
+    UNIQUE(session_id, key), UNIQUE(entity_id, key)
+  );`
+
 export function migrateTools(db: Database.Database): void {
   db.exec(`CREATE TABLE tool_calls (run_id TEXT NOT NULL REFERENCES chat_runs(id) ON DELETE CASCADE, call_id TEXT NOT NULL, json TEXT NOT NULL, PRIMARY KEY(run_id, call_id));
     CREATE TABLE tool_groups (id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE, json TEXT NOT NULL);

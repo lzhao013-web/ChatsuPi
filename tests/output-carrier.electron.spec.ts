@@ -130,9 +130,9 @@ test('同次运行的真实工具循环不重复执行宏或重新掷骰子', as
   const session = (await load()).session!
   await command({ type: 'session.settings', sessionId, version: session.version, settings: { ...session.settings, workspaceDirectory: profile } })
   await send()
-  await expect.poll(async () => (await load()).toolCalls.find((call) => call.status === 'awaiting' && call.scope)?.callId).toBe('real-file')
+  await expect.poll(async () => (await load()).toolCalls.find((call) => call.approval)?.callId).toBe('real-file')
   const call = (await load()).toolCalls[0]
-  await command({ type: 'tool.approve', sessionId, runId: call.runId, callId: call.callId, allow: true, remember: false })
+  await command({ type: 'tool.approve', sessionId, runId: call.runId, callId: call.callId, approvalId: call.approval!.id, decision: 'once' })
   await idle()
   expect(requests).toHaveLength(2)
   const descriptions = requests.map((request) => request.tools!.find((tool) => tool.function.name.startsWith('dispatch_stream_payload_'))!.function.description)
@@ -223,10 +223,10 @@ test('普通工具调用仍等待授权并回填，正文载体不占用执行�
   const session = (await load()).session!
   await command({ type: 'session.settings', sessionId, version: session.version, settings: { ...session.settings, workspaceDirectory: profile } })
   await send()
-  await expect.poll(async () => (await load()).toolCalls.find((call) => call.status === 'awaiting' && call.scope)?.callId).toBe('real-file')
+  await expect.poll(async () => (await load()).toolCalls.find((call) => call.approval)?.callId).toBe('real-file')
   const call = (await load()).toolCalls[0]
   expect(requests).toHaveLength(1)
-  await command({ type: 'tool.approve', sessionId, runId: call.runId, callId: call.callId, allow: true, remember: false })
+  await command({ type: 'tool.approve', sessionId, runId: call.runId, callId: call.callId, approvalId: call.approval!.id, decision: 'once' })
   await idle()
   const after = await load()
   expect(after.runs[0]).toMatchObject({ status: 'succeeded', text: answer })

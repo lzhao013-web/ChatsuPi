@@ -200,11 +200,9 @@ export class ChatService {
     }
     if (command.type === 'tool.revoke') {
       const session = this.store.session(command.sessionId)
-      if (command.grant?.entityWide) {
-        if (session.scene) throw new Error('请在该实体的单聊中撤销跨会话授权')
-        this.tools.revokeEntityGrant(session.entityId, command.grant.key, command.grant.scope)
-      } else if (command.grant) this.tools.revokeGrant(command.sessionId, command.grant.key, command.grant.scope)
-      else { this.tools.revoke(command.sessionId); this.runs.revoke(command.sessionId); this.sceneTurns.stop(command.sessionId) }
+      if (command.grantId) {
+        if (!this.runs.revokeRule(session.id, command.grantId) && !this.tools.revokeGrant(session.id, command.grantId, session.scene ? undefined : session.entityId)) throw new Error('授权已失效或不属于此会话')
+      } else { this.tools.revoke(command.sessionId); this.runs.revoke(command.sessionId); this.sceneTurns.stop(command.sessionId) }
       return { kind: 'done' }
     }
     this.dependencies.configs.flush()

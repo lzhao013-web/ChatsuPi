@@ -51,7 +51,7 @@ it('回复通知只在后台且设置开启时显示，点击恢复窗口并打�
 it('授权通知仅能处理所属的待授权调用，关闭后不能拒绝下一次调用', () => {
   const { notifier, shown, openSession, minimize } = workspace()
   minimize()
-  const first = { type: 'tool.approval', sessionId: '会话 A', runId: '运行 A', callId: '调用 A', pending: true } as const
+  const first = { type: 'tool.approval', sessionId: '会话 A', runId: '运行 A', callId: '调用 A', approvalId: '审批 A', pending: true } as const
   const denyFirst = vi.fn(), denySecond = vi.fn()
   notifier.approval(first, denyFirst)
   const old = shown[0].notification
@@ -62,7 +62,8 @@ it('授权通知仅能处理所属的待授权调用，关闭后不能拒绝下�
   notifier.approval({ ...first, pending: false }, denyFirst)
 
   minimize()
-  notifier.approval({ ...first, runId: '运行 B' }, denySecond)
+  notifier.approval({ ...first, approvalId: '审批 B' }, denySecond)
+  notifier.approval({ ...first, pending: false }, denyFirst)
   old.emit('action', { actionIndex: 1 })
   expect(denyFirst).toHaveBeenCalledTimes(1)
   expect(denySecond).not.toHaveBeenCalled()

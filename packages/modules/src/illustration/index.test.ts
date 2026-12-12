@@ -26,7 +26,7 @@ it('工具只接受本实体的素材，不能指定文件路径、服务或模�
   expect(result.content[0]).toMatchObject({ type: 'text', text: expect.stringContaining('不要在正文中另写图片链接') })
   expect(draw).toHaveBeenCalledWith({ ...p, model: 'entity-image' }, { prompt: '全部改写', negative: '', references: [portrait,ref], ratio: '3:2' }, signal)
   expect(config.permanent).toBe('常驻词'); expect(selectedPreset(config,[p]).service).toBe('google'); expect(() => selectedPreset(config,[])).toThrow('有效的全局绘图预设')
-  const [updatedTool] = mod.contributeTools!(config, { ...scope, imagePresets: [{ ...p, draftPrompt: '仅给拟写模型的规则' }] })
+  const [updatedTool] = mod.contributeTools!(config, { ...scope, imageLibrary: [{ id: ref, name: '素材新名称' }], imagePresets: [{ ...p, name: '画室新名称', draftPrompt: '仅给拟写模型的规则' }] })
   expect(updatedTool.scopeIdentity).toBe(tool.scopeIdentity)
   expect(updatedTool.approvalText!.fields(input)).toEqual(tool.approvalText!.fields(input))
 })
@@ -56,11 +56,15 @@ it.each([
   expect(withIllustration.tool.description).toContain(previous.resourceId)
   expect(withIllustration.tool.description).not.toContain(previous.assetId)
   const reuse = { scene: '保留原图服装', references: [previous.resourceId] }
-  const remembered = await withIllustration.scope(reuse)
-  if (typeof remembered === 'string') throw new Error('插画引用缺少精确授权范围')
-  expect(remembered.description).toContain(previous.name)
+  expect(await withIllustration.scope(reuse)).toContain(previous.name)
+  const exact = async (item: typeof withIllustration) => {
+    const policy = 'execute' in item.tool && await item.tool.approvalPolicy?.(reuse)
+    if (!policy || policy === 'automatic') throw new Error('插画引用缺少精确授权范围')
+    return policy.rules.find(rule => rule.range === 'resource')!.identity
+  }
   const [renumbered] = mod.contributeTools!(config, { ...scope, sessionIllustrations: [{ ...previous, name: '本轮插画 1' }] })
-  expect(await renumbered.scope(reuse)).toEqual({ exactScope: remembered.exactScope, description: expect.stringContaining('本轮插画 1') })
+  expect(await renumbered.scope(reuse)).toContain('本轮插画 1')
+  expect(await exact(renumbered)).toEqual(await exact(withIllustration))
   const textPreset: ImagePreset = { id: preset.id, name: '纯文字', service: 'siliconflow', model: 'Qwen/Qwen-Image' }
   const [textOnly] = mod.contributeTools!(config, { ...scope, imagePresets: [textPreset] })
   expect(textOnly.issue).toBeUndefined()

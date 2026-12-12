@@ -32,7 +32,7 @@ const testMemoryModule: ModuleDefinition<MemoryConfig> = {
 }
 
 import { guideTable } from '../storage/chat-store'
-import { entityToolGrantsTable } from '../storage/migrate-tools'
+import { entityToolGrantsTable, structuredToolGrants } from '../storage/migrate-tools'
 import { sceneTables, sessionSituationColumn } from '../storage/scenes'
 
 function createTestDatabase(): Database.Database & { close: () => void } {
@@ -87,6 +87,7 @@ function createTestDatabase(): Database.Database & { close: () => void } {
   }) as unknown as Database.Database & { close: () => void }
   raw.exec(guideTable)
   raw.exec(entityToolGrantsTable)
+  raw.exec(structuredToolGrants)
   raw.exec(sceneTables)
   raw.exec(sessionSituationColumn)
   raw.exec(processingTables)
@@ -163,8 +164,8 @@ async function createHarness() {
   const waitRun = async (runId: string, owner = sessionId) => {
     for (let i = 0; i < 200; i++) {
       const state = await service.load(owner)
-      const pending = state.toolCalls.find((call) => call.runId === runId && call.status === 'awaiting' && call.scope)
-      if (pending) service.command({ type: 'tool.approve', sessionId: owner, runId, callId: pending.callId, allow: true, remember: 'session' })
+      const pending = state.toolCalls.find((call) => call.runId === runId && call.approval)
+      if (pending) service.command({ type: 'tool.approve', sessionId: owner, runId, callId: pending.callId, approvalId: pending.approval!.id, decision: { duration: 'session', range: 'all' } })
       if (!state.active.some((run) => run.runId === runId)) return state
       await new Promise((resolve) => setTimeout(resolve, 5))
     }
@@ -217,7 +218,7 @@ describe('场景中的记忆与工具授权', () => {
     const b = await service.command({type:'generate',sessionId,version:next.version})
     if (b.kind !== 'run') throw new Error('未启动成员运行')
     const afterB = await waitRun(b.id)
-    expect(events).toContainEqual({type:'tool.approval',sessionId,runId:b.id,callId:'read-b',pending:true})
+    expect(events).toContainEqual({type:'tool.approval',sessionId,runId:b.id,callId:'read-b',approvalId:expect.any(String),pending:true})
     expect(afterB.toolGrants.map(g=>g.instanceId)).toEqual(expect.arrayContaining([sharedId,bookId]))
     expect(afterB.session!.scene!.nextSpeakerId).toBe(first.entityId)
   })

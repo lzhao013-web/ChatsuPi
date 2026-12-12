@@ -52,8 +52,7 @@ export function createChatNotifier(window: NotificationWindow, backend: ChatNoti
       show(notification, release)
       if (replies.size > 32) replies.delete(replies.values().next().value!)
     },
-    approval({ pending, sessionId, runId, callId }: ApprovalEvent, deny: () => void) {
-      const key = JSON.stringify([runId, callId])
+    approval({ pending, sessionId, approvalId: key }: ApprovalEvent, deny: () => void) {
       if (!pending) {
         const notification = approvals.get(key)
         approvals.delete(key)

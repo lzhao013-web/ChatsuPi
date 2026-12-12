@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import type { ModuleSessionScope } from '@chatsupi/core/configuration'
 import { ToolError, type ModuleDefinition, type ModuleToolResult, type ToolContribution } from '@chatsupi/core/modules'
@@ -46,24 +46,27 @@ function speechTool(config: SpeechModuleConfig, scope: ModuleSessionScope, synth
   }
   return {
     toolId: 'synthesize', issue: target.issue,
-    scopeIdentity: target.issue ? null : JSON.stringify([target.connection, target.voice.remote, target.voice.reference?.id, target.voice.transcript]),
+    scopeIdentity: target.issue ? null : JSON.stringify([target.connection, config.voiceId, target.voice.remote, target.voice.reference?.id, target.voice.transcript]),
     scope: async input => {
-      const { text } = parseToolArguments(args, input)
+      parseToolArguments(args, input)
       if (target.issue) throw new ToolError(target.issue)
       const { connection, voice } = target
       const data = connection.provider === 'local' ? '台词、参考音频和逐字稿' : '台词和音色 ID（可能产生费用）'
-      return `${speechProviders[connection.provider]} · ${connection.baseUrl} · ${connection.model} · ${voice.name}。发送${data}。请求标识：${createHash('sha256').update(text).digest('hex')}`
+      return `${speechProviders[connection.provider]} · ${connection.baseUrl} · ${connection.model} · ${voice.name}。发送${data}。`
     },
     approvalText: {
       fields: input => ({ [textField]: parseToolArguments(args, input).text }),
       execute: (_id, _input, fields, signal) => execute(parseToolArguments(args, { text: fields[textField] }).text, signal),
     },
-    sessionGrant: {
-      scope: '使用此语音服务和主音色',
-      notice: '允许发送待朗读的台词。云端还会收到音色 ID，可能产生费用。本地克隆服务还会收到主音色的参考音频和逐字稿。',
-      exactLabel: '记住相同语音请求',
-    },
     tool: {
+      approvalPolicy: raw => {
+        const { text } = parseToolArguments(args, raw)
+        const voice = `${target.voice?.name} · ${target.connection?.model} · ${target.connection?.baseUrl}`
+        return { rules: [
+          { range: 'resource', durations: ['session'], identity: [text], scope: `相同语音请求「${text.slice(0, 40)}」 · ${voice}`, label: '本会话记住相同语音请求' },
+          { range: 'all', durations: ['run', 'session'], identity: [], action: '合成任意台词', scope: `合成任意台词 · ${voice}` },
+        ] }
+      },
       name: 'generate_speech', label: '合成角色语音', parameters: z.toJSONSchema(args),
       description: '用当前实体的主音色朗读指定台词，生成可播放的音频。不改写回复正文。需要放入面板时，先合成，再把本轮返回的资源 ID 交给 place_resource。',
       execute: (_id, input, signal) => execute(parseToolArguments(args, input).text, signal!),

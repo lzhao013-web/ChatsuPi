@@ -5,20 +5,23 @@ import type { ToolStore } from '../storage/tool-store'
 import { RunTools, type MainTool } from './tools'
 import { assistant } from '../../test-fixtures/pi'
 
+const context = { actor: '实体', actorId: 'owner', direct: true, connection: '测试', connectionKey: 'connection' }
 function fixture(execute: AgentTool['execute'], timeout?: number) {
   const saved = new Map<string, ToolCallRecord>(), steps: RunStep[] = []
   // 存储为 I/O 边界，执行、计时和状态转换使用真实 RunTools。
   const publish = vi.fn()
   const store = { publish, saveCall: (call: ToolCallRecord) => saved.set(call.callId, structuredClone(call)), saveStep: (step: RunStep) => steps.push(structuredClone(step)) } as unknown as ToolStore
   const resolved: MainTool = { toolId: 'test', scope: async () => 'scope',
-    tool: { name: 'test', label: 'test', description: 'test', parameters: { type: 'object', properties: {} }, execute },
+    tool: { name: 'test', label: 'test', description: 'test', parameters: { type: 'object', properties: {} }, approvalPolicy: () => 'automatic', execute },
     info: { enabled: true, issue: null, key: 'key', instanceId: 'instance', moduleId: 'module', moduleVersion: '1', configVersion: 1, toolId: 'test', name: 'test', label: 'test', description: 'test', parameters: {} } }
-  const tools = new RunTools(store, 'session', 'run', [resolved], () => {}, () => {}, timeout)
+  const tools = new RunTools(store, 'session', 'run', [resolved], () => {}, () => {}, context, timeout)
   const executeCall = async (id: string, signal: AbortSignal) => {
     const message = assistant('准备调用工具')
     message.content.push({ type: 'toolCall', id, name: 'test', arguments: {} })
     await tools.event({ type: 'message_end', message })
     await tools.event({ type: 'tool_execution_start', toolCallId: id, toolName: 'test', args: {} })
+    const input = { toolCall: { id, name: 'test', arguments: {} }, args: {} } as unknown as Parameters<RunTools['beforeToolCall']>[0]
+    await tools.beforeToolCall(input, signal)
     const result = await tools.tools()[0].execute(id, {}, signal)
     await tools.event({ type: 'tool_execution_end', toolCallId: id, toolName: 'test', result, isError: result.isError === true })
     return result
@@ -26,6 +29,21 @@ function fixture(execute: AgentTool['execute'], timeout?: number) {
   return { tools, saved, steps, executeCall, publish }
 }
 const success = { content: [{ type: 'text' as const, text: '完成' }], details: undefined }
+
+it('执行入口只消费一次本次审批确定的工具和参数，不能绕过审批或重复执行', async () => {
+  const execute = vi.fn(async () => success)
+  const { tools } = fixture(execute)
+  const tool = tools.tools()[0], signal = new AbortController().signal
+  const args = { path: '已批准', end_turn: true }
+  await tools.event({ type: 'tool_execution_start', toolCallId: 'one', toolName: 'test', args })
+  await expect(tool.execute('one', args, signal)).rejects.toThrow('未获准')
+  const input = { toolCall: { id: 'one', name: 'test', arguments: args }, args } as unknown as Parameters<RunTools['beforeToolCall']>[0]
+  await tools.beforeToolCall(input, signal)
+  await tool.execute('one', { path: '不可替换' }, signal)
+  await expect(tool.execute('one', args, signal)).rejects.toThrow('未获准')
+  expect(execute).toHaveBeenCalledTimes(1)
+  expect(execute).toHaveBeenCalledWith('one', { path: '已批准' }, signal, undefined, { modelAcceptsImages: false })
+})
 
 it('只有成功工具结果发布资源，模型和工具历史都不含本机展示材料', async () => {
   const resources = [{ label: '读数', content: { kind: 'number', value: 42 } }]
@@ -49,7 +67,7 @@ describe('从地址取图的确认与进度', () => {
         imageInput: () => ({ label: '头像', shape: 'avatar', url: 'https://example.com/a.png' }),
         prepareChange: async (_args, _signal, imageId) => { prepared = imageId; return { preview: { kind: 'configuration', title: '修改头像', text: '预览' }, apply: async () => success } } },
       info: { enabled: true, issue: null, key: 'key', instanceId: 'instance', moduleId: 'module', moduleVersion: '1', configVersion: 1, toolId: 'image', name: 'image', label: '修改头像', description: '修改头像', parameters: {} } }
-    const tools = new RunTools(store, 'session', 'run', [resolved], () => {}, () => {}, undefined, undefined, fetchImage)
+    const tools = new RunTools(store, 'session', 'run', [resolved], () => {}, () => {}, context, undefined, undefined, fetchImage)
     return { tools, saved, prepared: () => prepared }
   }
   const start = async (tools: RunTools, signal: AbortSignal) => {
@@ -65,13 +83,15 @@ describe('从地址取图的确认与进度', () => {
     const pending = start(tools, signal)
     await vi.waitFor(() => expect(saved.get('one')?.imageRequest).toMatchObject({ url: 'https://example.com/a.png' }))
     expect(saved.get('one')?.imageDownload).toBeUndefined()
-    tools.approve({ callId: 'one', allow: true, remember: false })
+    const download = { callId: 'one', approvalId: saved.get('one')!.approval!.id, decision: 'once' as const }
+    tools.permissions.approve(download)
     await vi.waitFor(() => expect(saved.get('one')?.imageDownload).toEqual({ loaded: 0, total: 2048 }))
     release()
     await vi.waitFor(() => expect(prepared()).toBe('asset-1'))
     expect(saved.get('one')?.imageDownload).toBeUndefined(); expect(saved.get('one')?.imageRequest).toBeUndefined()
     expect(saved.get('one')?.changePreview).toMatchObject({ kind: 'configuration' })
-    tools.approve({ callId: 'one', allow: true, remember: false })
+    expect(() => tools.permissions.approve(download)).toThrow('请求已变化')
+    tools.permissions.approve({ callId: 'one', approvalId: saved.get('one')!.approval!.id, decision: 'once' })
     await expect(pending).resolves.toBeUndefined()
   })
 
@@ -81,8 +101,8 @@ describe('从地址取图的确认与进度', () => {
     const signal = new AbortController().signal
     const pending = start(tools, signal)
     await vi.waitFor(() => expect(saved.get('one')?.imageRequest).toBeTruthy())
-    expect(() => tools.approve({ callId: 'one', allow: true, remember: false, imageChoice: 'asset-1' })).toThrow('等待下载图片')
-    tools.approve({ callId: 'one', allow: false, remember: false, denialReason })
+    expect(() => tools.permissions.approve({ callId: 'one', approvalId: saved.get('one')!.approval!.id, decision: 'once', imageChoice: 'asset-1' })).toThrow('等待下载图片')
+    tools.permissions.approve({ callId: 'one', approvalId: saved.get('one')!.approval!.id, decision: 'deny', denialReason })
     const result = denialReason ? '未允许下载图片，本次调用未执行\n用户拒绝理由：请使用本机图片' : '未允许下载图片，本次调用未执行'
     await expect(pending).resolves.toEqual({ block: true, reason: result })
     expect(fetchImage).not.toHaveBeenCalled(); expect(prepared()).toBeUndefined()

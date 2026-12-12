@@ -50,9 +50,9 @@ try {
   const approved = new Set()
   await expect.poll(async () => {
     const current = await load(id)
-    for (const call of current.toolCalls.filter((item) => item.runId === started.id && item.status === 'awaiting' && item.scope && !approved.has(item.callId))) {
-      approved.add(call.callId)
-      await command({ type: 'tool.approve', sessionId: id, runId: call.runId, callId: call.callId, allow: call.name === 'read_file' && call.args.path === 'note.txt', remember: false })
+    for (const call of current.toolCalls.filter((item) => item.runId === started.id && item.approval && !approved.has(item.approval.id))) {
+      approved.add(call.approval.id)
+      await command({ type: 'tool.approve', sessionId: id, runId: call.runId, callId: call.callId, approvalId: call.approval.id, decision: call.name === 'read_file' && call.args.path === 'note.txt' ? 'once' : 'deny' })
     }
     return current.runs[0].status
   }, { timeout: 200_000, intervals: [150, 350, 500] }).not.toBe('running')

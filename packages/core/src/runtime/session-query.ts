@@ -25,6 +25,7 @@ import { MemoryStore } from '../storage/memory-store'
 import { sessionModules } from './session-modules'
 import { memoryWriteMessageIds } from './memory-sync'
 import { ToolStore } from '../storage/tool-store'
+import { toolConnectionKey } from './tool-permissions'
 import { resolveSessionSettings, connectionProvider, sessionThinkingOverride } from '../contracts/configuration'
 import { StatusStore } from '../storage/status-store'
 import { panelResourceReceiver } from './status-panel'
@@ -99,7 +100,7 @@ export class SessionQuery {
       ...(session ? { selection: 'unavailable', unavailableSessionEntityId: session.entityId } as const : { selection: 'none', unavailableSessionEntityId: null } as const),
       session: null, currentEntity: null, sessionModel: null, sessionThinking: null, hasCredential: false, contextUsage: null, preview: null,
       generation: { regenerate: null, continue: null, retry: null, resume: null }, worldBookPreview: null, statusPanel: null, moduleIssues: {}, replyRegex: { rules: [], issue: null },
-      illustrations: [], tools: [], toolCalls: [], toolGroups: [], toolGrants: [], executions: [], runSteps: [], memoryBooks: [], memoryWriteMessageIds: [],
+      illustrations: [], tools: [], toolCalls: [], toolGroups: [], toolGrants: [], toolConnectionKey: null, executions: [], runSteps: [], memoryBooks: [], memoryWriteMessageIds: [],
     }
     const executions = this.store.executions(session.id), latest = executions.at(-1)
     const publications = replyPublications(this.store, session.id, executions)
@@ -145,7 +146,8 @@ export class SessionQuery {
       moduleIssues, replyRegex, tools, executions, dismissedRunIds, statusPanel: panel?.view ?? null,
       memoryWriteMessageIds: memoryWriteMessageIds(session, executions, toolCalls), memoryBooks: books.map(({ instanceId, scope, name, revision, entries, id }) => ({ instanceId, scope, name, revision, entries, lockedBy: this.runs.memoryOwner(id) })),
       ...presentation.distribute(publications), illustrations: illustrations.list(session.id), toolCalls, toolGroups: groups,
-      toolGrants: [...this.tools.grants(session.id), ...(session.scene ? [] : this.tools.entityGrants(entity.id))], runSteps: this.tools.steps(session.id),
+      toolConnectionKey: toolConnectionKey(resolved.connection),
+      toolGrants: [...this.runs.rules(session.id), ...this.tools.grants(session.id, session.scene ? undefined : entity.id)], runSteps: this.tools.steps(session.id),
     }
   }
   private async compileInputPreview(query: ChatInputPreviewQuery) {

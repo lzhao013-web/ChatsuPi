@@ -50,6 +50,23 @@ it.each(['tavily', 'exa'] as const)('%s 搜索只请求选定服务，凭据不�
   expect(JSON.stringify(result)).not.toContain('synthetic-key')
 })
 
+it('相同关键词授权忽略首尾空白，不会放行其他查询；放行所有关键词需要单独选择', async () => {
+  const { tool } = fixture()
+  const search = tool('search').tool
+  if (!('execute' in search)) throw new Error('缺少搜索工具')
+  const rules = async (query: string) => {
+    const policy = await search.approvalPolicy?.({ query })
+    if (!policy || policy === 'automatic') throw new Error('搜索需要明确批准')
+    return policy.rules
+  }
+  const original = await rules(' 目录 '), other = await rules('天气')
+  expect(original).toMatchObject([{ range: 'resource' }, { range: 'all' }])
+  expect(original).toEqual(await rules('目录'))
+  expect(original[0].identity).not.toEqual(other[0].identity)
+  expect(original[1].identity).toEqual(other[1].identity)
+  expect(request).not.toHaveBeenCalled()
+})
+
 it('缺少搜索凭据不发请求，但仍可读取网页', async () => {
   const { tool, fetch } = fixture('exa', '')
   expect(tool('search').info.issue).toContain('exa API Key')

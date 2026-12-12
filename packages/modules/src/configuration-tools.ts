@@ -91,12 +91,14 @@ export function configurationTools(actions: ConfigurationActions): ModuleDefinit
           },
         } }, { toolId: 'inspect', scope: async () => '只查看模块名称和状态', resolveTargets: raw => { const a = parseToolArguments(inspectArgs, raw); return targets(a.kind, a) }, tool: {
           name: 'inspect_configuration_target', label: '查看模块状态', description: '查看指定实体、单聊或预设的模块名称和启停状态。不读取聊天、规则正文、笔记或凭据。', parameters: parameters(inspectArgs),
-          approvalPolicy: raw => {
-            if (!sessionId || parseToolArguments(inspectArgs, raw).kind === 'preset' || !actions.isGuideSession(sessionId)) return undefined
-            return { entityGrant: {
-              scope: '查看所有单聊和实体的模块状态',
-              notice: '长期允许后，向导可在任意向导单聊查看现有和新建对象的模块名称及启停状态，并把结果发给当前模型。',
-            } }
+          approvalPolicy: (raw, target) => {
+            const { kind } = parseToolArguments(inspectArgs, raw)
+            const guide = sessionId && kind !== 'preset' && actions.isGuideSession(sessionId)
+            const scope = '查看所有单聊和实体的模块状态'
+            return { rules: [
+              { range: 'resource', durations: ['run', 'session'], identity: [kind], scope: `查看${target!.label}（${target!.id.slice(-8)}）的模块状态` },
+              ...(guide ? [{ range: 'all' as const, durations: ['entity' as const], identity: ['direct-and-entity'], scope }] : []),
+            ], notice: guide ? '跨会话允许后，向导可在使用此连接的任意向导单聊查看现有和新建对象的模块名称及启停状态，并把结果发给当前模型。' : undefined }
           },
           execute: async (_call, raw) => {
             const { kind, target } = parseToolArguments(inspectArgs, raw)
@@ -108,7 +110,7 @@ export function configurationTools(actions: ConfigurationActions): ModuleDefinit
             const e = actions.entity(target); return output(JSON.stringify({ id: e.id, name: e.name, modules: e.instances.map(({ name, enabled }) => ({ name, enabled })) }))
           },
         } }, { toolId: 'rule', scope: async () => '仅修改目标会话的系统区', resolveTargets: raw => targets('session', parseToolArguments(ruleArgs, raw)),
-        runGrant: { label: '本轮允许向此会话添加要求', notice: '只允许在本次运行中向同一会话添加指令。切换会话需要重新批准。' }, tool: {
+        repeatForTarget: { label: '本轮允许向此会话添加要求', notice: '只允许在本次运行中向同一会话添加指令。切换会话需要重新批准。' }, tool: {
           name: 'add_session_instruction', label: '添加会话指令', description: '只在指定单聊的系统区添加回答要求，不修改实体默认规则。', parameters: parameters(ruleArgs),
           prepareChange: async raw => { const { target, name, text } = parseToolArguments(ruleArgs, raw), t = actions.target(target)
             if (t.id === sessionId) throw new ToolError('不能在生成中修改当前会话。')
@@ -178,6 +180,7 @@ export function configurationTools(actions: ConfigurationActions): ModuleDefinit
         tool: {
           name: 'inspect_status_panel', label: '读取状态面板配置', description: '读取实体或单聊的面板定义、已公开的可绑定内容目录和 basedOn 修订号。已装配时返回 instanceId。不读取内容值或会话数值。修改现有面板先读取，再沿用返回的 entityId 或 sessionId。只改正常面板外观时，用 update_app_settings 修改返回的 htmlPath 或 cssPath 指向的共享样式。design 为 null 时检查 issue：有 issue 先修复配置，不能当成未绑定面板。',
           parameters: parameters(statusAssemblyTargetSchema),
+          approvalPolicy: (raw, target) => ({ rules: [{ range: 'resource', durations: ['run', 'session'], identity: [parseToolArguments(statusAssemblyTargetSchema, raw).kind], scope: `读取${target!.label}（${target!.id.slice(-8)}）的面板配置` }] }),
           execute: async (_call, raw) => output(JSON.stringify(actions.readStatusPanel(parseToolArguments(statusAssemblyTargetSchema, raw), statusPanel.moduleId))),
         },
       }, {
@@ -193,7 +196,7 @@ export function configurationTools(actions: ConfigurationActions): ModuleDefinit
           name: 'preview_status_panel', label: '查看状态面板宽窄预览',
           description: '在当前对话中渲染并检查样例的宽窄排版。预览未保存的设计用 source:{kind:"draft",design}，预览已绑定的面板用 source:{kind:"entity" 或 "session",target:对应实体或单聊 ID}。返回宽、窄尺寸和横向溢出信息，模型支持图片时另附同顺序的两张截图。只用字段初始值和试用按钮，不读会话状态、绑定资料或桌面屏幕，不执行动作，也不保存。改外观后可重新预览，在提交 assemble_status_panel 审批前核对效果。',
           parameters: parameters(statusPreviewSchema),
-          approvalPolicy: raw => previewArgs(raw).source.kind === 'draft' ? 'automatic' : undefined,
+          approvalPolicy: (raw, target) => previewArgs(raw).source.kind === 'draft' ? 'automatic' : { rules: [{ range: 'resource', durations: ['run', 'session'], identity: [previewArgs(raw).source.kind], scope: `预览${target!.label}（${target!.id.slice(-8)}）的面板` }] },
           execute: async (_call, raw, signal, _update, context) => {
             const { surfaces, images } = await actions.previewStatusPanel(previewArgs(raw), statusPanel.moduleId, context?.modelAcceptsImages === true, signal!)
             const note = images.length ? '已随工具结果附上宽、窄两张截图，顺序与 surfaces 一致。'

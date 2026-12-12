@@ -57,8 +57,8 @@ async function enableImageInput(id: string) {
   await command({ type: 'global.save', config: { ...state.global, chatPreferences: { ...state.global.chatPreferences, autoSessionTitle: false }, models: state.global.models.map(m => m.id === profile ? { ...m, capabilities: { ...m.capabilities, imageInput: true } } : m) } })
 }
 async function waiting(id: string) {
-  await expect.poll(async () => (await load(id)).toolCalls.find((call) => call.status === 'awaiting' && call.scope)?.callId).toBeTruthy()
-  return (await load(id)).toolCalls.find((call) => call.status === 'awaiting' && call.scope)!
+  await expect.poll(async () => (await load(id)).toolCalls.find((call) => call.approval)?.callId).toBeTruthy()
+  return (await load(id)).toolCalls.find((call) => call.approval)!
 }
 async function finish(id: string, runId: string) {
   await expect.poll(async () => (await load(id)).runs.find((run) => run.id === runId)?.status).not.toBe('running')
@@ -67,7 +67,7 @@ async function finish(id: string, runId: string) {
 async function runWithApproval(id: string, remember = false) {
   const result = await edit(id, { type: 'send', text: '读取 note.txt' }); if (result.kind !== 'run') throw new Error('运行创建失败')
   const call = await waiting(id)
-  await command({ type: 'tool.approve', sessionId: id, runId: call.runId, callId: call.callId, allow: true, remember })
+  await command({ type: 'tool.approve', sessionId: id, runId: call.runId, callId: call.callId, approvalId: call.approval!.id, decision: remember ? { duration: 'session', range: 'resource' } : 'once' })
   return finish(id, result.id)
 }
 test.beforeEach(async () => {
@@ -233,7 +233,7 @@ test('内置向导：资源入口保留草稿，默认联网和只读文件工�
   const advertised = requests[count].tools!.map(t => t.function.name)
   expect(advertised).toContain('web_fetch')
   for (const name of ['web_search', 'read_file', 'list_directory', 'search_files', 'create_file', 'edit_file']) expect(advertised).not.toContain(name)
-  expect(web.scope).toContain('example.org'); await command({ type: 'tool.approve', sessionId: id, runId: web.runId, callId: web.callId, allow: false, remember: false }); await finish(id, web.runId)
+  expect(web.scope).toContain('example.org'); await command({ type: 'tool.approve', sessionId: id, runId: web.runId, callId: web.callId, approvalId: web.approval!.id, decision: 'deny' }); await finish(id, web.runId)
   await edit(id, { type: 'session.settings', settings: { ...first.session!.settings, workspaceDirectory: directory } })
   toolNames = ['read_file']; toolArgs = fileArgs; responsePlan = ['tool', 'answer']
   const read = await runWithApproval(id)
@@ -252,7 +252,7 @@ test('配置向导：创建只读助手、拒绝与执行、作用范围和结�
     if (result.kind !== 'run') throw new Error('未启动运行')
     return { run: result.id, call: await waiting(id) }
   }
-  const approval = (id: string, call: { runId: string; callId: string }, allow: boolean) => command({ type: 'tool.approve', sessionId: id, runId: call.runId, callId: call.callId, allow, remember: false })
+  const approval = (id: string, call: Awaited<ReturnType<typeof waiting>>, allow: boolean) => command({ type: 'tool.approve', sessionId: id, runId: call.runId, callId: call.callId, approvalId: call.approval!.id, decision: allow ? 'once' : 'deny' })
   const blueprint = { name: '小说审稿', preset: '基础助手', instructions: '指出前后矛盾，不改写原文。', capabilities: ['read_files'] }
   const first = await run(guide, 'create_chat_entity', blueprint)
   await approval(guide, first.call, false); await finish(guide, first.run)
@@ -368,7 +368,7 @@ for (const kind of ['entity', 'session'] as const) test(`配置向导：用创�
     const ids = typeof result === 'string' ? JSON.parse(result.slice(result.lastIndexOf('\n') + 1)) : {}
     return { kind, target: ids[`${kind}Id`], name: '审稿台', design }
   }
-  const approve = (call: typeof create) => command({ type: 'tool.approve', sessionId: guide.id, runId: call.runId, callId: call.callId, allow: true, remember: false })
+  const approve = (call: typeof create) => command({ type: 'tool.approve', sessionId: guide.id, runId: call.runId, callId: call.callId, approvalId: call.approval!.id, decision: 'once' })
   await approve(create)
   const proposal = await waiting(guide.id)
   expect(proposal.targetChoices).toBeUndefined(); expect(proposal.changePreview).toMatchObject({ kind: 'configuration', title: '装配「审稿台」' })
@@ -389,7 +389,7 @@ test('配置向导：限定读取范围、过期提议不覆盖、本轮授权�
   const guide = await command({ type: 'guide.open' }); if (guide.kind !== 'session') throw new Error('未建向导')
   const id = guide.id
   const generate = async () => { const result = await edit(id, { type: 'send', text: '处理指定目标' }); if (result.kind !== 'run') throw new Error('未启动运行'); return result.id }
-  const approve = async (remember: false | true | 'run') => { const c = await waiting(id); await command({ type: 'tool.approve', sessionId: id, runId: c.runId, callId: c.callId, allow: true, remember }) }
+  const approve = async (remember: false | true | 'run') => { const c = await waiting(id); await command({ type: 'tool.approve', sessionId: id, runId: c.runId, callId: c.callId, approvalId: c.approval!.id, decision: remember ? { duration: remember === 'run' ? 'run' : 'session', range: 'resource' } : 'once' }) }
   toolNames = ['inspect_configuration_target']; toolArgs = () => ({ kind: 'session', target }); responsePlan = ['tool', 'answer']
   const inspect = await generate(); await approve(true)
   const inspected = await finish(id, inspect)
@@ -407,16 +407,16 @@ test('配置向导：限定读取范围、过期提议不覆盖、本轮授权�
   const other = await command({ type: 'session.create', entityId: entity.id }); if (other.kind !== 'session') throw new Error('未建会话')
   toolNames = ['inspect_configuration_target']; toolArgs = () => ({ kind: 'session', target: other.id }); responsePlan = ['tool', 'answer']
   const readOther = await generate(), otherRead = await waiting(id)
-  expect(otherRead.tool?.key).not.toBe(inspected.toolGrants[0].key)
-  await command({ type: 'tool.approve', sessionId: id, runId: readOther, callId: otherRead.callId, allow: false, remember: false }); await finish(id, readOther)
+  expect(otherRead.args).toMatchObject({ target: other.id }); expect(otherRead.approval).toBeDefined()
+  await command({ type: 'tool.approve', sessionId: id, runId: readOther, callId: otherRead.callId, approvalId: otherRead.approval!.id, decision: 'deny' }); await finish(id, readOther)
   let index = 0
   toolNames = ['add_session_instruction']; toolArgs = () => ({ target: ++index < 3 ? target : other.id, name: `要求 ${index}`, text: '用短句点评' }); responsePlan = ['tool', 'tool', 'tool', 'answer']
   const authorized = await generate(); await approve('run')
   const switched = await waiting(id)
   expect(switched.args).toMatchObject({ target: other.id })
-  await command({ type: 'tool.approve', sessionId: id, runId: authorized, callId: switched.callId, allow: false, remember: false })
+  await command({ type: 'tool.approve', sessionId: id, runId: authorized, callId: switched.callId, approvalId: switched.approval!.id, decision: 'deny' })
   const last = (await finish(id, authorized)).toolCalls.slice(-3)
-  expect(last.slice(0, 2).map(c => c.approvedBy)).toEqual(['run', 'existing-run']); expect(last[2].status).toBe('denied')
+  expect(last.slice(0, 2).map(c => c.authorization)).toMatchObject([{ source: 'granted', grant: { duration: 'run' } }, { source: 'reused', grant: { duration: 'run' } }]); expect(last[2].status).toBe('denied')
   expect(JSON.stringify((await load(other.id)).session!.context)).not.toContain('用短句点评')
 })
 
@@ -437,7 +437,7 @@ test('内置向导：从查看模块状态的授权卡片长期放行所有单�
   const inspect = (sessionId: string, kind: string, target: string) => start(sessionId, 'inspect_configuration_target', { kind, target })
   const record = async (id: string, run: string) => (await finish(id, run)).toolCalls.find(call => call.runId === run)
   const approvalButton = (name: string) => page.getByTestId('tool-call').getByRole('button', { name, exact: true })
-  const allowAll = '允许查看所有单聊和实体的模块状态'
+  const allowAll = '跨会话允许查看所有单聊和实体的模块状态'
   const once = await inspect(guide.id, 'session', target)
   await expect(approvalButton(allowAll)).toBeVisible()
   await approvalButton('允许这次调用').click()
@@ -447,7 +447,7 @@ test('内置向导：从查看模块状态的授权卡片长期放行所有单�
   const approved = await inspect(guide.id, 'session', target)
   await approvalButton(allowAll).click()
   expect(await record(guide.id, approved)).toMatchObject({ status: 'succeeded' })
-  expect((await load(guide.id)).toolGrants).toEqual([expect.objectContaining({ entityWide: true, scope: '查看所有单聊和实体的模块状态' })])
+  expect((await load(guide.id)).toolGrants).toEqual([expect.objectContaining({ duration: 'entity', scope: '查看所有单聊和实体的模块状态' })])
 
   await app.close(); await launch()
   const anotherGuide = await command({ type: 'session.create', entityId: guideEntity.id, title: '另一段向导授权测试' })
@@ -468,7 +468,7 @@ test('内置向导：从查看模块状态的授权卡片长期放行所有单�
   const refuse = async (sessionId: string, runId: string) => {
     const call = await waiting(sessionId)
     expect(call.runId).toBe(runId)
-    await command({ type: 'tool.approve', sessionId, runId, callId: call.callId, allow: false, remember: false })
+    await command({ type: 'tool.approve', sessionId, runId, callId: call.callId, approvalId: call.approval!.id, decision: 'deny' })
     expect(await record(sessionId, runId)).toMatchObject({ status: 'denied' })
   }
   const preset = (await load()).presets[0]
@@ -482,7 +482,7 @@ test('内置向导：从查看模块状态的授权卡片长期放行所有单�
 
   const independent = await inspect(otherSession.id, 'entity', entity.id)
   const pending = await waiting(otherSession.id)
-  await expect(command({ type: 'tool.approve', sessionId: otherSession.id, runId: independent, callId: pending.callId, allow: true, remember: 'entity' })).rejects.toThrow('不支持跨会话授权')
+  await expect(command({ type: 'tool.approve', sessionId: otherSession.id, runId: independent, callId: pending.callId, approvalId: pending.approval!.id, decision: { duration: 'entity', range: 'all' } })).rejects.toThrow('不支持所选授权范围')
   await refuse(otherSession.id, independent)
 
   await openContextTools()
@@ -597,10 +597,9 @@ test('配置工具：直接预览并保存本轮生成的插画，拒绝时不�
   expect((await load()).entities.find(e => e.id === entity.id)?.imageLibrary).toEqual([{ id: assetId, name: '情绪插画' }])
 })
 
-const illustrationResourceScope = '将生成的插画用作参考图'
 const drawingAutoScope = '本会话自动绘图'
 
-for (const auto of [false, true]) test(`同一轮内生成的插画用作下一批绘图参考图：${auto ? '首张开启自动绘图和素材，无需再确认，换绘图模型或会话须重审' : '旧会话许可仍需单次授权'}`, async () => {
+for (const auto of [false, true]) test(`同一轮内生成的插画用作下一批绘图参考图：${auto ? '开启自动绘图后无需再确认，换绘图模型或会话须重审' : '未开启自动绘图时仍需确认本次绘图'}`, async () => {
   const { id, entity } = await setup(null)
   await setupDrawing(id, true)
   if (auto) { await page.reload(); await openSession(page, '工具验收会话') }
@@ -620,31 +619,28 @@ for (const auto of [false, true]) test(`同一轮内生成的插画用作下一�
   const first = await waiting(id)
   const approval = drawingApproval()
   if (auto) {
-    expect(first.tool).toMatchObject({ autoGrant: { scope: drawingAutoScope, notice: expect.stringMatching(/费用|计费/u) }, resourceGrant: { scope: illustrationResourceScope } })
+    const autoOption = first.approval!.options.find(o => o.duration === 'session' && o.range === 'all')!
+    expect(autoOption).toMatchObject({ label: drawingAutoScope, notice: expect.stringContaining('选用的会话插画') })
     await expect(approval.once).toBeChecked(); await expect(approval.allow).toBeVisible()
     await expect(approval.exact).not.toBeChecked(); await expect(approval.auto).not.toBeChecked()
-    await expect(approval.resource).not.toBeChecked()
-    await approval.exact.check(); await expect(approval.allow).toBeVisible(); await expect(approval.once).not.toBeChecked()
-    await approval.auto.check(); await expect(approval.exact).not.toBeChecked(); await expect(approval.resource).not.toBeChecked()
-    await approval.resource.check(); await expect(approval.auto).toBeChecked()
+    await expect(approval.card.getByRole('checkbox')).toHaveCount(0)
+    await approval.exact.check(); await expect(approval.remember).toBeVisible(); await expect(approval.once).not.toBeChecked()
+    await approval.auto.check(); await expect(approval.exact).not.toBeChecked()
     await approval.enable.scrollIntoViewIfNeeded()
-    await expect(approval.auto).toBeInViewport(); await expect(approval.resource).toBeInViewport()
-    await expect(approval.card.getByText(first.tool!.autoGrant!.notice, { exact: true })).toBeInViewport()
+    await expect(approval.auto).toBeInViewport()
+    await expect(approval.card.getByText(autoOption.notice!, { exact: true })).toBeInViewport()
     await captureWindow(app, test.info().outputPath('drawing-auto-approval.png'))
     await approval.enable.click()
   } else {
-    await command({ type: 'tool.approve', sessionId: id, runId: run.id, callId: first.callId, allow: true, remember: 'session' })
-    await expect.poll(async () => {
-      const next = (await load(id)).toolCalls.find(c => c.runId === run.id && c.callId !== first.callId)
-      return next?.scope || next?.result
-    }).toContain('参考图：本轮插画 1')
+    await command({ type: 'tool.approve', sessionId: id, runId: run.id, callId: first.callId, approvalId: first.approval!.id, decision: 'once' })
+    await expect.poll(async () => (await load(id)).toolCalls.find(c => c.runId === run.id && c.callId !== first.callId)?.scope).toContain('参考图：本轮插画 1')
     const next = await waiting(id)
     expect(next.runId).toBe(run.id)
-    expect(next.tool).toMatchObject({ resourceGrant: { scope: illustrationResourceScope } })
-    expect(next.tool?.sessionGrant).toBeUndefined()
-    await expect(command({ type: 'tool.approve', sessionId: id, runId: run.id, callId: next.callId, allow: true, remember: 'session' })).rejects.toThrow()
     expect(imageEdits).toHaveLength(0)
-    await command({ type: 'tool.approve', sessionId: id, runId: run.id, callId: next.callId, allow: true, remember: false, textEdits: { '提示词': '小屋的雪景' } })
+    const edited = { type: 'tool.approve' as const, sessionId: id, runId: run.id, callId: next.callId, approvalId: next.approval!.id, textEdits: { '提示词': '小屋的雪景' } }
+    await expect(command({ ...edited, decision: { duration: 'session', range: 'all' } })).rejects.toThrow('只允许单次修改')
+    await expect(command({ ...edited, decision: 'once', textEdits: { '替换字段': '不应生效' } })).rejects.toThrow('只允许单次修改')
+    await command({ ...edited, decision: 'once' })
   }
   const saved = await finish(id, run.id)
   const toolResult = requests[1].messages.find(m => m.role === 'tool')?.content
@@ -661,7 +657,7 @@ for (const auto of [false, true]) test(`同一轮内生成的插画用作下一�
   expect(JSON.stringify(requests[1])).not.toMatch(/image_url|data:image/u)
 
   if (auto) {
-    expect(saved.toolGrants.map(g => g.scope).sort()).toEqual([drawingAutoScope, illustrationResourceScope].sort())
+    expect(saved.toolGrants.map(g => g.scope)).toEqual([expect.stringContaining(drawingAutoScope)])
     const other = await command({ type: 'session.create', entityId: entity.id, title: '独立画室' })
     if (other.kind !== 'session') throw new Error('未创建会话')
     const drawElsewhere = await requestDrawing(other.id, '海边小屋')
@@ -674,7 +670,7 @@ for (const auto of [false, true]) test(`同一轮内生成的插画用作下一�
     const switched = await requestDrawing(id, '海边小屋')
     const switchedCall = await waiting(id)
     expect(switchedCall).toMatchObject({ runId: switched, scope: expect.stringContaining('another-image-model') })
-    await expect(approval.resource).toBeVisible(); await expect(approval.resource).not.toBeChecked()
+    await expect(approval.once).toBeChecked()
     await denyDrawing(id, switchedCall)
   }
 })
@@ -686,97 +682,78 @@ async function requestDrawing(sessionId: string, scene: string, references: stri
   if (run.kind !== 'run') throw new Error('未启动绘图')
   return run.id
 }
-async function denyDrawing(sessionId: string, { runId, callId }: { runId: string; callId: string }) {
-  await command({ type: 'tool.approve', sessionId, runId, callId, allow: false, remember: false })
+async function denyDrawing(sessionId: string, { runId, callId, approval }: Awaited<ReturnType<typeof waiting>>) {
+  await command({ type: 'tool.approve', sessionId, runId, callId, approvalId: approval!.id, decision: 'deny' })
   expect((await finish(sessionId, runId)).toolCalls.find(c => c.callId === callId)?.status).toBe('denied')
 }
 function drawingApproval() {
-  const card = page.getByTestId('tool-call').filter({ has: page.getByRole('button', { name: /^(允许这次绘图|开启自动绘图)$/u }) })
+  const card = page.getByTestId('tool-call').filter({ has: page.getByRole('button', { name: /^(允许这次绘图|按所选范围允许|开启自动绘图)$/u }) })
   return {
-    card, allow: card.getByRole('button', { name: '允许这次绘图', exact: true }), enable: card.getByRole('button', { name: '开启自动绘图', exact: true }),
+    card, allow: card.getByRole('button', { name: '允许这次绘图', exact: true }), remember: card.getByRole('button', { name: '按所选范围允许' }), enable: card.getByRole('button', { name: '开启自动绘图', exact: true }),
     deny: card.getByRole('button', { name: '拒绝调用', exact: true }),
-    resourceAllowed: card.getByText(/已允许|已授权/u),
     once: card.getByRole('radio', { name: '仅这次', exact: true }),
-    exact: card.getByRole('radio', { name: '记住相同绘图请求', exact: true }),
+    exact: card.getByRole('radio', { name: '本会话记住相同绘图请求', exact: true }),
     auto: card.getByRole('radio', { name: drawingAutoScope, exact: true }),
-    resource: card.getByRole('checkbox', { name: '允许使用本会话已生成和之后生成的插画作参考图', exact: true }),
   }
 }
 
-test('角色绘图只开自动时可换提示词，执行和插画素材的许可可逐项撤销', async () => {
+test('角色自动绘图可直接选用先前会话插画，撤销自动绘图后恢复确认', async () => {
   const { id } = await setup(null)
   await setupDrawing(id, true)
-  const approve = async (runId: string, memory: { remember: 'auto' | false; rememberResource?: true }, previousUploads: number) => {
-    const pending = await waiting(id)
-    expect(pending.runId).toBe(runId); expect(imageEdits).toHaveLength(previousUploads)
-    await command({ type: 'tool.approve', sessionId: id, runId, callId: pending.callId, allow: true, ...memory })
-    return finish(id, runId)
-  }
   const seed = await requestDrawing(id, '海边的小屋')
-  const saved = await approve(seed, { remember: 'auto' }, 0)
-  expect(saved.toolGrants.map(g => g.scope)).toEqual([drawingAutoScope])
+  const first = await waiting(id)
+  await command({ type: 'tool.approve', sessionId: id, runId: seed, callId: first.callId, approvalId: first.approval!.id, decision: { duration: 'session', range: 'all' } })
+  const saved = await finish(id, seed)
+  expect(saved.toolGrants.map(g => g.scope)).toEqual([expect.stringContaining(drawingAutoScope)])
   const original = saved.replyResources!.find(r => r.versionKey === seed && r.content.kind === 'image')!
   const changed = await requestDrawing(id, '山顶的灯塔')
   expect((await finish(id, changed)).illustrations?.at(-1)).toMatchObject({ runId: changed, prompt: '山顶的灯塔', references: [] })
+  expect(imageEdits).toHaveLength(0)
+
   const reuse = () => requestDrawing(id, '保留小屋，换成雾天', [original.id])
   const referenced = await reuse()
-  const both = await approve(referenced, { remember: false, rememberResource: true }, 0)
+  const after = await finish(id, referenced)
+  expect(after.illustrations?.at(-1)).toMatchObject({ runId: referenced, references: [original.content.value] })
+  expect(after.toolGrants.map(g => g.scope)).toEqual([expect.stringContaining(drawingAutoScope)])
   expect(imageEdits).toHaveLength(1)
-  expect(both.illustrations?.at(-1)).toMatchObject({ runId: referenced, references: [original.content.value] })
-  expect(both.toolGrants.map(g => g.scope).sort()).toEqual([drawingAutoScope, illustrationResourceScope].sort())
-  const revoke = async (scope: string, remaining: string) => {
-    const { key } = both.toolGrants.find(g => g.scope === scope)!
-    await command({ type: 'tool.revoke', sessionId: id, grant: { key, scope } })
-    expect((await load(id)).toolGrants.map(g => g.scope)).toEqual([remaining])
-  }
 
-  await revoke(drawingAutoScope, illustrationResourceScope)
-  // 素材仍获准，但相同请求也须重审；只重新开启执行，不必重新授予素材许可。
-  const restored = await approve(await reuse(), { remember: 'auto' }, 1)
-  expect(restored.toolGrants.map(g => g.scope).sort()).toEqual([drawingAutoScope, illustrationResourceScope].sort())
-  expect(imageEdits).toHaveLength(2)
-  await revoke(illustrationResourceScope, drawingAutoScope)
+  const [{ id: grantId }] = after.toolGrants
+  await command({ type: 'tool.revoke', sessionId: id, grantId })
+  expect((await load(id)).toolGrants).toEqual([])
   const stopped = await reuse(), pending = await waiting(id)
-  expect(pending.runId).toBe(stopped); expect(imageEdits).toHaveLength(2)
+  expect(pending.runId).toBe(stopped)
   await denyDrawing(id, pending)
-  expect(imageEdits).toHaveLength(2)
+  expect(imageEdits).toHaveLength(1)
 })
 
-test('角色绘图只记素材仍需批准绘图，不发送聊天图片，也不引用被替换的版本或其他会话', async () => {
+test('角色绘图可直接选用会话插画，不向聊天模型发图，也不引用被替换的版本或其他会话', async () => {
   const { id, entity } = await setup(null)
   await setupDrawing(id, true)
   answerText = '海边小屋的插画已生成。'
   const first = await requestDrawing(id, '画一张海边小屋')
   const firstCall = await waiting(id)
-  await command({ type: 'tool.approve', sessionId: id, runId: first, callId: firstCall.callId, allow: true, remember: 'session' })
+  await command({ type: 'tool.approve', sessionId: id, runId: first, callId: firstCall.callId, approvalId: firstCall.approval!.id, decision: 'once' })
   const saved = await finish(id, first)
-  expect(saved.toolGrants.map(g => g.scope)).toEqual(['使用此绘图配置和实体素材'])
   const original = saved.replyResources!.find(resource => resource.content.kind === 'image')!
   expect(saved.toolCalls.find(c => c.runId === first)?.result).toContain('本轮可用作绘图参考图：')
   await page.reload(); await openSession(page, '工具验收会话')
   const requestStart = requests.length, scene = '沿用上次画的小屋，把天气换成雪天'
   const next = await requestDrawing(id, scene, [original.id])
-  await expect.poll(async () => {
-    const call = (await load(id)).toolCalls.find(call => call.runId === next)
-    return call?.scope || call?.result
-  }).toContain('参考图：会话插画')
-  const pending = await waiting(id)
-  expect(pending.tool).toMatchObject({ resourceGrant: { scope: illustrationResourceScope } })
-  expect(pending.tool?.sessionGrant).toBeUndefined()
+  expect(await waiting(id)).toMatchObject({ runId: next, scope: expect.stringContaining('参考图：会话插画') })
   expect(requests[requestStart].tools?.find(t => t.function.name === 'generate_image')?.function.description).toContain(original.id)
   expect(JSON.stringify(requests[requestStart])).not.toMatch(/image_url|data:image/u)
   expect(JSON.stringify(requests[requestStart])).not.toContain(original.content.value as string)
   const approval = drawingApproval()
-  await expect(approval.exact).not.toBeChecked(); await expect(approval.resource).not.toBeChecked()
-  await approval.resource.check(); await expect(approval.exact).not.toBeChecked()
+  await expect(approval.once).toBeChecked()
+  await expect(approval.card.getByRole('checkbox')).toHaveCount(0)
   await approval.allow.scrollIntoViewIfNeeded()
-  await expect(approval.exact).toBeInViewport(); await expect(approval.resource).toBeInViewport()
+  await expect(approval.exact).toBeInViewport()
   const testInfo = test.info()
   await captureWindow(app, testInfo.outputPath('drawing-approval.png'))
   expect(imageEdits).toHaveLength(0)
   await approval.allow.click()
   const changed = await finish(id, next)
-  expect(changed.toolGrants.map(g => g.scope).sort()).toEqual([...saved.toolGrants.map(g => g.scope), illustrationResourceScope].sort())
+  expect(changed.toolGrants).toEqual([])
   expect(changed.illustrations?.at(-1)?.references).toEqual([original.content.value])
   expect(imageEdits).toHaveLength(1)
   const stored = await readFile(join(profile, 'data', 'assets', 'images', `${original.content.value}.png`))
@@ -792,16 +769,9 @@ test('角色绘图只记素材仍需批准绘图，不发送聊天图片，也�
   await denied(id, secondImage.id, { type: 'regenerate', messageId: secondImage.messageId })
   await denied(id, secondImage.id)
   await edit(id, { type: 'message.version', messageId: secondImage.messageId, runId: next })
-  // 即使请求完全相同，只记住素材的那次批准也不能代替本次绘图决定。
-  const repeated = await requestDrawing(id, scene, [original.id])
-  await expect(approval.resourceAllowed).toBeVisible()
-  expect(imageEdits).toHaveLength(1)
-  await approval.deny.click()
-  expect((await finish(id, repeated)).toolCalls.find(c => c.runId === repeated)?.status).toBe('denied')
-
-  // 第二张图是在保存素材授权后生成的。无需再勾选素材，但必须批准绘图。
+  // 切回原版本后，它的插画又可选作参考图，但仍须批准绘图。
   const reuse = await requestDrawing(id, scene, [secondImage.id])
-  await expect(approval.resourceAllowed).toBeVisible()
+  expect(await waiting(id)).toMatchObject({ runId: reuse, scope: expect.stringContaining('参考图：会话插画') })
   expect(imageEdits).toHaveLength(1)
   await approval.allow.click()
   expect((await finish(id, reuse)).illustrations?.at(-1)).toMatchObject({ runId: reuse, references: [secondImage.content.value] })
@@ -811,13 +781,9 @@ test('角色绘图只记素材仍需批准绘图，不发送聊天图片，也�
   if (other.kind !== 'session') throw new Error('未创建会话')
   await denied(other.id, secondImage.id)
   expect(imageEdits).toHaveLength(2)
-
-  // 新插画的出现不改变原有纯文字绘图的会话授权。
-  const ordinary = await requestDrawing(id, '改画山顶的灯塔')
-  expect((await finish(id, ordinary)).toolCalls.find(call => call.runId === ordinary)?.status).toBe('succeeded')
 })
 
-test('角色绘图可同时记住请求与素材；拒绝不保存，允许后只自动执行相同提示词和参考图', async () => {
+test('角色绘图只记住相同提示词和参考图的请求，拒绝不保存授权', async () => {
   const { id } = await setup(null)
   await setupDrawing(id, true)
   await page.reload(); await openSession(page, '工具验收会话')
@@ -826,26 +792,21 @@ test('角色绘图可同时记住请求与素材；拒绝不保存，允许后�
   const original = (await finish(id, seed)).replyResources!.find(r => r.versionKey === seed && r.content.kind === 'image')!
   const approval = drawingApproval(), scene = '保留灯塔，让海面起雾'
   const repeat = () => requestDrawing(id, scene, [original.id])
-  const checkBoth = async () => {
-    await expect(approval.exact).not.toBeChecked(); await expect(approval.resource).not.toBeChecked()
-    await approval.exact.check(); await approval.resource.check()
-    await expect(approval.exact).toBeChecked(); await expect(approval.resource).toBeChecked()
-  }
-
   const denied = await repeat()
-  await checkBoth(); await approval.deny.click()
+  await approval.exact.check(); await approval.deny.click()
   const refused = await finish(id, denied)
   expect(refused.toolCalls.find(c => c.runId === denied)?.status).toBe('denied')
   expect(refused.toolGrants).toEqual([]); expect(imageEdits).toHaveLength(0)
 
   const accepted = await repeat()
-  await checkBoth()
+  await expect(approval.once).toBeChecked()
+  await approval.exact.check()
   // 模拟服务这次返回不同的图片，后续能单独换参考图而保持提示词不变。
   generatedPng = Buffer.from(await page.evaluate(() => document.createElement('canvas').toDataURL().split(',')[1]), 'base64')
   expect(imageEdits).toHaveLength(0)
-  await approval.allow.click()
+  await approval.remember.click()
   const saved = await finish(id, accepted)
-  expect(saved.toolGrants.map(g => g.scope)).toContain(illustrationResourceScope)
+  expect(saved.toolGrants.map(g => g.scope)).toEqual([expect.stringContaining('绘图请求')])
   expect(saved.illustrations?.at(-1)).toMatchObject({ runId: accepted, prompt: scene, references: [original.content.value] })
   expect(imageEdits).toHaveLength(1)
   const second = saved.replyResources!.find(r => r.versionKey === accepted && r.content.kind === 'image')!
@@ -857,7 +818,7 @@ test('角色绘图可同时记住请求与素材；拒绝不保存，允许后�
     const run = await requestDrawing(id, prompt, [ref])
     const call = await waiting(id)
     expect(call).toMatchObject({ runId: run, args: { scene: prompt, references: [ref] } })
-    await expect(approval.resourceAllowed).toBeVisible()
+    await expect(approval.once).toBeChecked()
     expect(imageEdits).toHaveLength(2)
     await approval.deny.click()
     expect((await finish(id, run)).toolCalls.find(c => c.runId === run)?.status).toBe('denied')
@@ -928,7 +889,7 @@ test('配置向导：没附图时就地选图，拒绝或过期的预览不保�
     await edit(guide, { type: 'send', text: '更新头像', imageIds: imageId ? [imageId] : undefined }); return waiting(guide)
   }
   const pending = await request()
-  const approve = { type: 'tool.approve' as const, sessionId: guide, runId: pending.runId, callId: pending.callId, allow: true, remember: false }
+  const approve = { type: 'tool.approve' as const, sessionId: guide, runId: pending.runId, callId: pending.callId, approvalId: pending.approval!.id, decision: 'once' as const }
   await expect(command(approve)).rejects.toThrow('请选择本机图片')
   await expect(command({ ...approve, imageChoice: randomUUID() })).rejects.toThrow('图片素材不存在')
   await page.getByRole('group', { name: '等待选择配置图片' }).getByRole('button', { name: '选择图片' }).click()
@@ -969,9 +930,9 @@ test('配置向导：给出图片地址时改为确认下载，不再要求手�
   expect(pending.imageRequest).toMatchObject({ label: '头像', url: remote })
   const card = page.getByRole('group', { name: '等待选择配置图片' })
   await expect(card).toContainText('下载并预览'); await expect(card.getByRole('button', { name: '选择图片' })).toHaveCount(0)
-  const approve = { type: 'tool.approve' as const, sessionId: guide, runId: pending.runId, callId: pending.callId, allow: true, remember: false }
+  const approve = { type: 'tool.approve' as const, sessionId: guide, runId: pending.runId, callId: pending.callId, approvalId: pending.approval!.id, decision: 'once' as const }
   await expect(command({ ...approve, imageChoice: randomUUID() })).rejects.toThrow()
-  await command({ ...approve, allow: false }); await finish(guide, run)
+  await command({ ...approve, decision: 'deny' }); await finish(guide, run)
   expect((await load()).entities.find(e => e.id === entity.id)?.appearance?.avatar).toBeFalsy()
   const second = await request(remote); await waiting(guide)
   await page.getByRole('button', { name: '下载并预览' }).click()
@@ -993,7 +954,7 @@ test('配置向导：改名和默认展示不要求选图，不改变会话的�
   await edit(guide.id, { type: 'send', text: '改名为青林，默认集中收起回复过程' })
   const call = await waiting(guide.id)
   expect(call.changePreview).toMatchObject({ kind: 'configuration', text: expect.stringContaining('集中收起') })
-  await command({ type: 'tool.approve', sessionId: guide.id, runId: call.runId, callId: call.callId, allow: true, remember: false }); await finish(guide.id, call.runId)
+  await command({ type: 'tool.approve', sessionId: guide.id, runId: call.runId, callId: call.callId, approvalId: call.approval!.id, decision: 'once' }); await finish(guide.id, call.runId)
   const after = await load(id)
   expect(after.currentEntity).toEqual({ ...entity, name: '青林', revision: entity.revision + 1, replyDisplayMode: 'compact' })
   expect(after.session!.settings).toEqual(settings)
@@ -1006,7 +967,7 @@ async function proposeSetting(id: string, args: object, name = 'update_app_setti
 }
 async function decideSetting(id: string, allow: boolean) {
   const call = await waiting(id)
-  await command({ type: 'tool.approve', sessionId: id, runId: call.runId, callId: call.callId, allow, remember: false })
+  await command({ type: 'tool.approve', sessionId: id, runId: call.runId, callId: call.callId, approvalId: call.approval!.id, decision: allow ? 'once' : 'deny' })
   return finish(id, call.runId)
 }
 const setField = (path: string[], value: unknown) => ({ op: 'set', path, valueJson: JSON.stringify(value) })
@@ -1123,7 +1084,7 @@ test('多人配置：读写非当前发言者的工具，成员授权和发言�
   expect(history.runs[0].speakerId).toBe(b.id)
   await edit(room.id, { type: 'session.speaker', speakerId: b.id })
   const groupId = (await load(room.id)).toolGroups[0].id
-  const approve = (call: Awaited<ReturnType<typeof waiting>>, remember: false | 'session' = false) => command({ type: 'tool.approve', sessionId: guide.id, runId: call.runId, callId: call.callId, allow: true, remember })
+  const approve = (call: Awaited<ReturnType<typeof waiting>>, remember: false | 'session' = false) => command({ type: 'tool.approve', sessionId: guide.id, runId: call.runId, callId: call.callId, approvalId: call.approval!.id, decision: remember ? { duration: 'session', range: 'all' } : 'once' })
   const query = (path: string, memberId?: string, mode = 'value') => proposeSetting(guide.id, { scope: 'session', target: room.id, path: [path], mode, memberId }, 'inspect_app_settings')
   const resultOf = async (run: string) => {
     const view = await finish(guide.id, run)
@@ -1486,13 +1447,18 @@ test('通用设置：记住实体的读取范围，重启后换字段不重审�
   await page.reload(); await page.getByRole('button', { name: '打开 ChatsuPi 向导' }).click()
   const catalog = await load(), id = catalog.sessions.find(s => s.entityId === catalog.guideEntityId)!.id
   const query = (target: string, path: string[]) => proposeSetting(id, { scope: 'entity', target, path, mode: 'value' }, 'inspect_app_settings')
-  const first = await query(entity.id, ['name'])
+  const first = await query(entity.name, ['name'])
+  const select = await waiting(id)
+  expect(select.targetChoices?.map(t => t.id)).toEqual(expect.arrayContaining([entity.id, duplicate.id]))
+  await command({ type: 'tool.approve', sessionId: id, runId: first, callId: select.callId, approvalId: select.approval!.id, targetChoice: entity.id, decision: 'once' })
   await page.getByRole('button', { name: `本会话允许读取实体：${entity.name}（${entity.id.slice(-8)}）的全部可读配置`, exact: true }).click()
   const approved = await finish(id, first)
   expect(approved.toolCalls.at(-1)?.status).toBe('succeeded')
   expect(approved.toolGrants).toHaveLength(1)
 
   await app.close(); await launch(); await page.getByRole('button', { name: '打开 ChatsuPi 向导' }).click()
+  const renamed = '改名后仍为同一实体'
+  await command({ type: 'entity.save', ...approved.entities.find(e => e.id === entity.id)!, name: renamed, confirmedRemovedIds: [], confirmedSessionIds: [] })
   const second = await query(entity.id, ['instances', entity.instances.at(-1)!.instanceId, 'name'])
   expect((await finish(id, second)).toolCalls.at(-1)).toMatchObject({ status: 'succeeded', result: expect.stringContaining('测试文件工具') })
   const other = await query(duplicate.id, ['name'])
@@ -1502,10 +1468,10 @@ test('通用设置：记住实体的读取范围，重启后换字段不重审�
   const write = await proposeSetting(id, { scope: 'entity', target: entity.id, edits: [setField(['name'], '不应自动改名')] })
   expect(await waiting(id)).toMatchObject({ runId: write, changePreview: { kind: 'configuration' } })
   await decideSetting(id, false)
-  expect((await load()).entities.find(e => e.id === entity.id)?.name).toBe(entity.name)
+  expect((await load()).entities.find(e => e.id === entity.id)?.name).toBe(renamed)
 
-  const { key, scope } = approved.toolGrants[0]
-  await command({ type: 'tool.revoke', sessionId: id, grant: { key, scope } })
+  const { id: grantId } = approved.toolGrants[0]
+  await command({ type: 'tool.revoke', sessionId: id, grantId })
   const afterRevoke = await query(entity.id, ['name'])
   expect((await waiting(id)).runId).toBe(afterRevoke)
   await decideSetting(id, false)
@@ -1519,12 +1485,12 @@ test('通用设置：全局读取授权只放行一个配置分组，列出单�
   const query = (path: string[], mode: 'list' | 'value') => proposeSetting(id, { scope: 'global', path, mode }, 'inspect_app_settings')
   const first = await query(['personas', persona.id, 'description'], 'list'), call = await waiting(id)
   expect(JSON.stringify(requests)).not.toContain(persona.description)
-  await command({ type: 'tool.approve', sessionId: id, runId: first, callId: call.callId, allow: true, remember: 'session' })
+  await command({ type: 'tool.approve', sessionId: id, runId: first, callId: call.callId, approvalId: call.approval!.id, decision: { duration: 'session', range: 'all' } })
   expect((await finish(id, first)).toolCalls.at(-1)?.result).toContain(persona.description)
   const second = await query(['personas', persona.id, 'name'], 'value')
   expect((await finish(id, second)).toolCalls.at(-1)).toMatchObject({ status: 'succeeded', result: expect.stringContaining(persona.name) })
   const other = await query(['connections'], 'list')
-  expect(await waiting(id)).toMatchObject({ runId: other, tool: { sessionGrant: { scope: '读取全局设置中的「connections」的全部可读配置' } } })
+  expect(await waiting(id)).toMatchObject({ runId: other, approval: { options: expect.arrayContaining([expect.objectContaining({ label: '本会话允许读取全局设置中的「connections」的全部可读配置' })]) } })
   await decideSetting(id, false)
   const catalog = await proposeSetting(id, { scope: 'catalog', path: ['entity'], mode: 'list' }, 'inspect_app_settings')
   expect((await waiting(id)).runId).toBe(catalog)
@@ -1569,7 +1535,7 @@ test('配置向导：已有会话跟随实体默认规则，显式会话覆盖�
   await edit(guide.id, { type: 'send', text: '改默认规则' })
   const c = await waiting(guide.id)
   expect(c.targetChoices).toBeUndefined()
-  await command({ type: 'tool.approve', sessionId: guide.id, runId: c.runId, callId: c.callId, allow: true, remember: false }); await finish(guide.id, c.runId)
+  await command({ type: 'tool.approve', sessionId: guide.id, runId: c.runId, callId: c.callId, approvalId: c.approval!.id, decision: 'once' }); await finish(guide.id, c.runId)
   const compiled = async (id: string) => page.evaluate(async id => {
     const { session } = await window.chatsupiChat.load(id)
     const input = await window.chatsupiChat.previewInput({ type: 'send', text: '开始', sessionId: id, version: session!.version })
@@ -1606,7 +1572,7 @@ test('记忆本：单工具路由、范围授权、跨会话运行互斥和只�
   await edit(b, { type: 'memory.delete', instanceId: local, revision: 1, key: seed.key })
   await edit(b, { type: 'memory.read-only', instanceId: shared, readOnly: true })
   await finish(b, await run(b))
-  await command({ type: 'tool.approve', sessionId: a, runId: runA, callId: call.callId, allow: true, remember: 'session' })
+  await command({ type: 'tool.approve', sessionId: a, runId: runA, callId: call.callId, approvalId: call.approval!.id, decision: { duration: 'session', range: 'all' } })
   const done = await finish(a, runA)
   expect(done.toolGrants).toMatchObject([{ instanceId: shared }]); expect(done.memoryBooks.find((book) => book.instanceId === local)!.entries).toEqual([seed]); expect(done.toolCalls[0].result).toContain('新约定')
   const other = await load(b); expect(other.memoryBooks.find((book) => book.instanceId === shared)!.entries[0]).toEqual({ ...seed, content: '新约定' }); expect(other.memoryBooks.find((book) => book.instanceId === local)!.entries).toEqual([])
@@ -1617,7 +1583,7 @@ test('记忆本：单工具路由、范围授权、跨会话运行互斥和只�
   await expect(edit(b, { type: 'memory.delete', instanceId: shared, revision: 1, key: seed.key })).rejects.toThrow('记忆本已更新')
   responsePlan = ['tool', 'answer']; toolArgs = () => ({ operation: 'read', book: shared, keys: [seed.key] })
   const readRun = await run(a), readCall = await waiting(a); expect(readCall.tool?.toolId).toBe('read')
-  await command({ type: 'tool.approve', sessionId: a, runId: readRun, callId: readCall.callId, allow: true, remember: false }); const readState = await finish(a, readRun)
+  await command({ type: 'tool.approve', sessionId: a, runId: readRun, callId: readCall.callId, approvalId: readCall.approval!.id, decision: 'once' }); const readState = await finish(a, readRun)
   expect(readState.runs[0].requests.at(-1)!.payloadJson).toContain('新约定'); expect(readState.toolGroups.some((group) => group.messages.some((m) => m.role === 'toolResult' && m.toolCallId === readCall.callId) && group.enabled)).toBe(true)
 })
 
@@ -1631,7 +1597,7 @@ test('记忆本：拒绝歧义目标，唯一目标自动路由，不允许覆�
   await edit(b, { type: 'memory.save', instanceId: local.instanceId, revision: local.revision, create: false, entry: { ...seed, enabled: false } })
   responsePlan = ['tool', 'answer']; const blocked = await edit(b, { type: 'send', text: '更新' }); if (blocked.kind !== 'run') throw new Error('未启动运行')
   const call = await waiting(b); expect(call.tool?.instanceId).toBe(local.instanceId)
-  await command({ type: 'tool.approve', sessionId: b, runId: blocked.id, callId: call.callId, allow: true, remember: false }); const done = await finish(b, blocked.id)
+  await command({ type: 'tool.approve', sessionId: b, runId: blocked.id, callId: call.callId, approvalId: call.approval!.id, decision: 'once' }); const done = await finish(b, blocked.id)
   expect(done.toolCalls[0]).toMatchObject({ status: 'failed', result: expect.stringContaining('已停用条目，不能覆盖') }); expect(done.memoryBooks.find((book) => book.scope === 'session')!.entries).toEqual([{ ...seed, enabled: false }])
   expect(done.runs[0].requests[0].sources?.some((source) => source.origin.includes('当前实体跨会话共享') && source.locations.length)).toBe(true)
 })
@@ -1647,7 +1613,7 @@ test('记忆本：空本同轮写入后可指定 book 读取，省略 book 仍�
   const approve = async (instanceId: string, operation: string) => {
     const call = await waiting(a)
     expect(call.tool).toMatchObject({ instanceId, toolId: operation })
-    await command({ type: 'tool.approve', sessionId: a, runId: first.id, callId: call.callId, allow: true, remember: false })
+    await command({ type: 'tool.approve', sessionId: a, runId: first.id, callId: call.callId, approvalId: call.approval!.id, decision: 'once' })
   }
   // 先等本次 upsert 确实由模型发出，再配置下一次模型调用。
   await waiting(a)
@@ -1729,7 +1695,7 @@ test('文件写入：从只读实例开启两项能力，在聊天中逐次批�
   await expect(creation.card.getByLabel('新文件内容')).toHaveText(content)
   await expect(creation.card.getByRole('checkbox')).toHaveCount(0)
   await expect(readFile(target)).rejects.toMatchObject({ code: 'ENOENT' })
-  await expect(command({ type: 'tool.approve', sessionId: id, runId: creation.call.runId, callId: creation.call.callId, allow: true, remember: true })).rejects.toThrow('逐次批准')
+  await expect(command({ type: 'tool.approve', sessionId: id, runId: creation.call.runId, callId: creation.call.callId, approvalId: creation.call.approval!.id, decision: { duration: 'session', range: 'resource' } })).rejects.toThrow('逐次批准')
   await creation.card.getByRole('button', { name: '创建文件', exact: true }).click()
   const created = await finish(id, creation.call.runId)
   expect(created.toolCalls.at(-1)?.status).toBe('succeeded'); expect(await readFile(target, 'utf8')).toBe(content)
@@ -1749,6 +1715,22 @@ test('文件写入：从只读实例开启两项能力，在聊天中逐次批�
   const denied = await pending('edit_file', { path, edits: [{ oldText: '灯塔', newText: '森林' }] }, '再考虑一下改去森林。')
   await denied.card.getByRole('button', { name: '拒绝调用' }).click()
   expect((await finish(id, denied.call.runId)).toolCalls.at(-1)?.status).toBe('denied'); expect(await readFile(target, 'utf8')).toContain('下一站：灯塔。')
+})
+
+test('文件写入：预览失败的具体原因只在本机展示，不发给模型', async () => {
+  const { id } = await setup()
+  const entity = (await load(id)).currentEntity!
+  entity.instances.find(i => i.moduleId === 'file-tools')!.config.edit = true
+  await command({ type: 'entity.save', ...entity, confirmedRemovedIds: [], confirmedSessionIds: [] })
+  toolNames = ['edit_file']; toolArgs = () => ({ path: 'note.txt', edits: [{ oldText: '不存在的片段', newText: '替换' }] })
+  responsePlan = ['tool', 'answer']
+  const run = await edit(id, { type: 'send', text: '修改笔记' })
+  if (run.kind !== 'run') throw new Error('未开始运行')
+  const done = await finish(id, run.id)
+  expect(done.toolCalls[0]).toMatchObject({ status: 'failed', localError: expect.stringContaining('原文未匹配') })
+  expect(JSON.stringify(requests.at(-1)?.messages)).toContain('请用户在本机核对')
+  expect(JSON.stringify(requests)).not.toMatch(/原文未匹配|合成工具资料/)
+  expect(await readFile(join(directory, 'note.txt'), 'utf8')).toBe('合成工具资料 TOKEN_E2E_42')
 })
 
 test('文件写入：预览后外部修改则保留磁盘版本，差异记录不随文件变化，也不发给模型', async () => {
@@ -1806,7 +1788,7 @@ test('命令行：运行一次、按轮连续执行、独立工具仍须授权�
   await expect(card.getByLabel('完整命令')).toHaveText(scripts[0]); await expect(card).toContainText(directory)
   await expect(card).toContainText(process.platform === 'win32' ? 'powershell.exe' : '/bin/sh')
   await expect(card).toContainText('当前系统用户权限'); await expect(card.getByRole('checkbox')).toHaveCount(0)
-  for (const remember of [true, 'session'] as const) await expect(command({ type: 'tool.approve', sessionId: id, runId: first.runId, callId: first.callId, allow: true, remember })).rejects.toThrow('不能保存会话授权')
+  for (const range of ['resource', 'all'] as const) await expect(command({ type: 'tool.approve', sessionId: id, runId: first.runId, callId: first.callId, approvalId: first.approval!.id, decision: { duration: 'session', range } })).rejects.toThrow('不支持所选授权范围')
   await expect(readFile(audit)).rejects.toMatchObject({ code: 'ENOENT' })
   await captureWindow(app, test.info().outputPath('command-approval.png'))
   await card.getByRole('button', { name: '运行一次' }).click()
@@ -1817,10 +1799,10 @@ test('命令行：运行一次、按轮连续执行、独立工具仍须授权�
   await expect(stop).toBeVisible()
   await expect(page.getByText('需要你授权执行：读取文本文件', { exact: true })).toBeVisible()
   const read = await waiting(id); expect(read.name).toBe('read_file')
-  await expect(command({ type: 'tool.approve', sessionId: id, runId: first.runId, callId: read.callId, allow: true, remember: 'run' })).rejects.toThrow('此工具不支持本轮授权')
+  await expect(command({ type: 'tool.approve', sessionId: id, runId: first.runId, callId: read.callId, approvalId: read.approval!.id, decision: { duration: 'entity', range: 'all' } })).rejects.toThrow('此工具不支持所选授权范围')
   await page.getByRole('button', { name: '拒绝调用', exact: true }).click()
   const done = await finish(id, first.runId)
-  expect(done.toolCalls.map(call => [call.status, call.approvedBy])).toEqual([['failed', 'once'], ['succeeded', 'run'], ['succeeded', 'existing-run'], ['denied', undefined]])
+  expect(done.toolCalls.map(call => [call.status, call.authorization?.source])).toEqual([['failed', 'once'], ['succeeded', 'granted'], ['succeeded', 'reused'], ['denied', 'denied']])
   expect(done.toolGrants).toEqual([]); await expect(stop).toHaveCount(0)
   expect(JSON.stringify(requests[1].messages.filter(message => message.role === 'tool'))).toContain('缺少类型标注')
   const recorded = page.locator(`[data-run-id="${first.runId}"][data-call-id="${first.callId}"]`)
@@ -2031,7 +2013,7 @@ test('非流式工具结果回填后立即显示等待模型响应，直到完�
   const result = await edit(id, { type: 'send', text: '读取 note.txt' })
   if (result.kind !== 'run') throw new Error('运行创建失败')
   const call = await waiting(id)
-  await command({ type: 'tool.approve', sessionId: id, runId: call.runId, callId: call.callId, allow: true, remember: false })
+  await command({ type: 'tool.approve', sessionId: id, runId: call.runId, callId: call.callId, approvalId: call.approval!.id, decision: 'once' })
   await expect.poll(() => releaseModelResponse !== undefined).toBe(true)
   const held = await load(id)
   expect(held.active[0]).toMatchObject({ phase: 'waiting', sequence: 2, text: '', thinking: '' })
@@ -2098,8 +2080,7 @@ test('工具区间合成一项，展开严格保留交错调用的时间顺序',
   for (const label of ['列出目录', '读取文本文件', '搜索目录内文本']) {
     const pending = page.getByTestId('tool-call').filter({ has: page.getByRole('button', { name: '允许这次调用', exact: true }) })
     await expect(pending.locator('.tool-heading strong')).toHaveText(label)
-    await pending.getByRole('checkbox', { name: '记住本会话相同工具、配置与范围的授权' }).check()
-    await pending.getByRole('button', { name: '允许这次调用', exact: true }).click()
+    await pending.getByRole('button', { name: /^本会话允许(列出此目录|读取此文件|在此路径下搜索任意文本)$/u }).click()
   }
   const state = await finish(id, call.runId)
   expect(state.runs[0].status).toBe('succeeded')
@@ -2131,8 +2112,7 @@ test('188 次文件调用收拢成一个计数项，展开保留原始调用顺�
   for (const label of ['列出目录', '读取文本文件', '搜索目录内文本']) {
     const pending = page.getByTestId('tool-call').filter({ has: page.getByRole('button', { name: '允许这次调用', exact: true }) })
     await expect(pending.locator('.tool-heading strong')).toHaveText(label)
-    await pending.getByRole('checkbox', { name: '记住本会话相同工具、配置与范围的授权' }).check()
-    await pending.getByRole('button', { name: '允许这次调用', exact: true }).click()
+    await pending.getByRole('button', { name: /^本会话允许(列出此目录|读取此文件|在此路径下搜索任意文本)$/u }).click()
   }
   const state = await finish(id, call.runId)
   expect(state.runs[0].status).toBe('succeeded')
@@ -2273,7 +2253,7 @@ test('重新生成失败和重试保留同一回复身份，旧调用按历史�
   responsePlan = ['tool', 'failure']
   const result = await edit(id, { type: 'regenerate', messageId: message.id }); if (result.kind !== 'run') throw new Error('没有运行')
   const call = await waiting(id)
-  await command({ type: 'tool.approve', sessionId: id, runId: result.id, callId: call.callId, allow: true, remember: false })
+  await command({ type: 'tool.approve', sessionId: id, runId: result.id, callId: call.callId, approvalId: call.approval!.id, decision: 'once' })
   const failed = await finish(id, result.id)
   expect(failed.session!.messages.at(-1)).toEqual(message)
   expect(failed.executions.every((run) => run.replyId === message.id)).toBe(true)
@@ -2623,7 +2603,7 @@ test('请求超限显示准确用量，运行期间修改预算只影响新运�
   const run = await edit(id, { type: 'send', text: '读取 note.txt' }); if (run.kind !== 'run') throw new Error('无运行')
   const call = await waiting(id)
   await command({ type: 'global.save', config: { ...(await load()).global, runBudget: { requests: 4 } } })
-  await command({ type: 'tool.approve', sessionId: id, runId: run.id, callId: call.callId, allow: true, remember: false })
+  await command({ type: 'tool.approve', sessionId: id, runId: run.id, callId: call.callId, approvalId: call.approval!.id, decision: 'once' })
   const state = await finish(id, run.id)
   expect(state.runs[0].status).toBe('failed')
   expect(state.runs[0].error).toBe('模型请求已达 1/1 次，已停止。已发生的工具操作不会回滚。')
@@ -2678,7 +2658,7 @@ test('取消授权等待释放运行锁，撤销授权不影响其他会话', as
   expect(result.toolCalls[0].status).toBe('cancelled'); expect(requests).toHaveLength(1)
   const other = await command({ type: 'session.create', entityId: entity.id, title: '其他会话' }); if (other.kind !== 'session') throw new Error('缺少会话')
   expect((await load(other.id)).toolGrants).toHaveLength(0)
-  await expect(command({ type: 'tool.approve', sessionId: other.id, runId: call.runId, callId: call.callId, allow: true, remember: true })).rejects.toThrow()
+  await expect(command({ type: 'tool.approve', sessionId: other.id, runId: call.runId, callId: call.callId, approvalId: call.approval!.id, decision: { duration: 'session', range: 'resource' } })).rejects.toThrow()
 })
 test('重试不发送被重试轮次各次尝试的工具结果，但保留更早历史', async () => {
   const { id } = await setup()
@@ -2711,9 +2691,9 @@ test('报错后可反复从断点继续，保留同批成功和拒绝的结果�
   responsePlan = ['tool', 'failure']; batchSize = 2; toolNames = ['read_file', 'list_directory']
   const original = await edit(id, { type: 'send', text: '检查工作区' }); if (original.kind !== 'run') throw new Error('无运行')
   const allow = await waiting(id)
-  await command({ type: 'tool.approve', sessionId: id, runId: original.id, callId: allow.callId, allow: true, remember: false })
+  await command({ type: 'tool.approve', sessionId: id, runId: original.id, callId: allow.callId, approvalId: allow.approval!.id, decision: 'once' })
   const deny = await waiting(id)
-  await command({ type: 'tool.approve', sessionId: id, runId: original.id, callId: deny.callId, allow: false, remember: false })
+  await command({ type: 'tool.approve', sessionId: id, runId: original.id, callId: deny.callId, approvalId: deny.approval!.id, decision: 'deny' })
   const failed = await finish(id, original.id)
   expect(failed.runs[0].status).toBe('failed')
   expect(failed.toolGroups[0].enabled).toBe(false)
@@ -2722,7 +2702,7 @@ test('报错后可反复从断点继续，保留同批成功和拒绝的结果�
   const first = await edit(id, { type: 'resume', runId: original.id }); if (first.kind !== 'run') throw new Error('无续跑')
   const fresh = await waiting(id)
   expect(fresh.runId).toBe(first.id)
-  await command({ type: 'tool.approve', sessionId: id, runId: first.id, callId: fresh.callId, allow: true, remember: false })
+  await command({ type: 'tool.approve', sessionId: id, runId: first.id, callId: fresh.callId, approvalId: fresh.approval!.id, decision: 'once' })
   const failedAgain = await finish(id, first.id)
   expect(failedAgain.runs[0].status).toBe('failed')
   await page.reload(); await openSession(page, '工具验收会话')
@@ -2757,7 +2737,7 @@ test('主动停止后从工具断点继续，采用已完成的文字且不追�
   responsePlan = ['tool', 'answer']; holdAfterTool = '没完成的思考片段'; toolText = '先检查工作区。'
   const start = await edit(id, { type: 'send', text: '检查工作区' }); if (start.kind !== 'run') throw new Error('无运行')
   const call = await waiting(id)
-  await command({ type: 'tool.approve', sessionId: id, runId: start.id, callId: call.callId, allow: true, remember: false })
+  await command({ type: 'tool.approve', sessionId: id, runId: start.id, callId: call.callId, approvalId: call.approval!.id, decision: 'once' })
   await expect.poll(async () => (await load(id)).active[0]?.phase).toBe('thinking')
   await command({ type: 'stop', sessionId: id, runId: start.id })
   const stopped = await finish(id, start.id), partial = stopped.session!.messages.at(-1)!
@@ -2832,8 +2812,7 @@ test('界面装配两个工具模块、独立纳入、逐项开关及批准调�
   await page.getByRole('button', { name: '关闭会话工具与记录', exact: true }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await page.getByLabel('输入消息').fill('读取 note.txt'); await page.getByRole('button', { name: '发送', exact: true }).click()
-  await page.getByLabel('记住本会话相同工具、配置与范围的授权', { exact: true }).check()
-  await page.getByRole('button', { name: '允许这次调用', exact: true }).click()
+  await page.getByRole('button', { name: '本会话允许读取整个工作目录内的文本文件' }).click()
   await expect(page.getByTestId('chat-message').last()).toContainText('TOKEN_E2E_42')
   const id = (await load()).sessions[0].id
   const state = await load(id)
@@ -2926,6 +2905,82 @@ test('执行中断记录标为未知且不自动重放', async () => {
   await captureWindow(app, test.info().outputPath('execution-unknown-warning.png'))
 })
 
+test('运行中撤销本轮规则后，同批后续调用重新询问，已执行的记录不变', async () => {
+  const { id } = await setup()
+  await page.reload(); await openSession(page, '工具验收会话')
+  batchSize = 3; toolNames = ['read_file', 'list_directory', 'read_file']
+  await edit(id, { type: 'send', text: '查阅、列目录再查阅' })
+  const first = await waiting(id)
+  await page.getByRole('button', { name: '本轮允许读取此文件', exact: true }).click()
+  const list = await waiting(id)
+  expect(list.name).toBe('list_directory')
+  const before = await load(id), grant = before.toolGrants[0]
+  expect(grant).toMatchObject({ duration: 'run', effect: 'allow' })
+  await command({ type: 'tool.revoke', sessionId: id, grantId: grant.id })
+  await expect(command({ type: 'tool.revoke', sessionId: id, grantId: grant.id })).rejects.toThrow('授权已失效')
+  await command({ type: 'tool.approve', sessionId: id, runId: list.runId, callId: list.callId, approvalId: list.approval!.id, decision: 'once' })
+  const last = await waiting(id)
+  expect(last).toMatchObject({ runId: first.runId, name: 'read_file' })
+  await page.getByRole('button', { name: '本轮拒绝此工具', exact: true }).click()
+  const done = await finish(id, first.runId)
+  expect(done.toolGrants).toEqual([])
+  expect(done.toolCalls[0]).toEqual(before.toolCalls[0])
+  expect(done.toolCalls.at(-1)).toMatchObject({ status: 'denied', authorization: { grant: { effect: 'deny', duration: 'run' } } })
+})
+
+test('文件授权限定路径，本轮拒绝优先于已保存授权且不影响下一轮', async () => {
+  const { id } = await setup()
+  const saved = await runWithApproval(id, true)
+  const grant = saved.toolGrants[0]
+  expect(grant.scope).toContain('note.txt')
+  await writeFile(join(directory, 'other.txt'), '未放行的内容')
+  let index = 0
+  batchSize = 3; toolNames = ['read_file', 'read_file', 'list_directory']
+  toolArgs = name => index++ === 0 ? { path: 'other.txt' } : fileArgs(name)
+  responsePlan = ['tool', 'answer']
+  await edit(id, { type: 'send', text: '检查剩余资料' })
+  const other = await waiting(id)
+  expect(other.args).toMatchObject({ path: 'other.txt' })
+  await command({ type: 'tool.approve', sessionId: id, runId: other.runId, callId: other.callId, approvalId: other.approval!.id, decision: 'deny-run' })
+  const list = await waiting(id)
+  expect(list.name).toBe('list_directory')
+  const rule = (await load(id)).toolGrants.find(g => g.effect === 'deny')!
+  expect(rule.duration).toBe('run')
+  await command({ type: 'tool.approve', sessionId: id, runId: list.runId, callId: list.callId, approvalId: list.approval!.id, decision: 'once' })
+  const done = await finish(id, list.runId)
+  expect(done.toolGrants).toEqual([grant])
+  expect(done.toolCalls.slice(-3)).toMatchObject([
+    { status: 'denied', authorization: { source: 'granted', grant: rule } },
+    { status: 'denied', authorization: { source: 'blocked', grant: rule } },
+    { status: 'succeeded', authorization: { source: 'once' } },
+  ])
+  expect(JSON.stringify(requests)).not.toContain('未放行的内容')
+  batchSize = 1; responsePlan = ['tool', 'answer']
+  const next = await edit(id, { type: 'send', text: '重新读原来的资料' })
+  if (next.kind !== 'run') throw new Error('未开始运行')
+  expect((await finish(id, next.id)).toolCalls.at(-1)).toMatchObject({ status: 'succeeded', authorization: { source: 'reused', grant } })
+})
+
+test('同一聊天连接切换模型可复用授权，同地址的另一连接仍须批准，历史结果单独管理', async () => {
+  const { id } = await setup(), saved = await runWithApproval(id, true)
+  const config = saved.global, model = config.models.find(m => m.id === saved.session!.settings.modelProfileId)!
+  const sibling = { ...model, id: randomUUID(), name: '同连接其他模型', modelId: 'other-model' }
+  await command({ type: 'global.save', config: { ...config, models: [...config.models, sibling] } })
+  await edit(id, { type: 'session.settings', settings: { ...saved.session!.settings, modelProfileId: sibling.id } })
+  responsePlan = ['tool', 'answer']
+  const run = await edit(id, { type: 'send', text: '继续查阅' })
+  if (run.kind !== 'run') throw new Error('未开始运行')
+  expect((await finish(id, run.id)).toolCalls.at(-1)?.authorization).toMatchObject({ source: 'reused', grant: saved.toolGrants[0] })
+  await configureModel(page, { provider: { kind: 'openai-compatible', baseUrl: endpoint, modelId: 'test-model', authMode: 'none' }, maxTokens: 256, temperature: null }, id)
+  responsePlan = ['tool', 'answer']
+  await edit(id, { type: 'send', text: '换连接继续' })
+  const call = await waiting(id)
+  expect((await load(id)).toolConnectionKey).not.toBe(saved.toolGrants[0].connectionKey)
+  expect(JSON.stringify(requests.at(-1)?.messages.filter(m => m.role === 'tool'))).toContain('合成工具资料')
+  await command({ type: 'tool.approve', sessionId: id, runId: call.runId, callId: call.callId, approvalId: call.approval!.id, decision: 'deny' })
+  expect((await finish(id, call.runId)).toolGrants).toEqual(saved.toolGrants)
+})
+
 test('改变会话目录撤销文件授权，其他会话不继承目录或授权', async () => {
   const { id, entity } = await setup()
   const original = await runWithApproval(id, true)
@@ -2954,7 +3009,7 @@ for (const action of ['stop', 'revoke', 'deny'] as const) test(`配置文件损�
   try {
     if (action === 'stop') await command({ type: 'stop', sessionId: id, runId: started.id })
     else if (action === 'revoke') await command({ type: 'tool.revoke', sessionId: id })
-    else await command({ type: 'tool.approve', sessionId: id, runId: started.id, callId: call.callId, allow: false, remember: false })
+    else await command({ type: 'tool.approve', sessionId: id, runId: started.id, callId: call.callId, approvalId: call.approval!.id, decision: 'deny' })
   } finally { await writeFile(file, original) }
   const state = await finish(id, started.id)
   expect(state.toolCalls[0].status).toBe(action === 'deny' ? 'denied' : 'cancelled')
@@ -2987,7 +3042,7 @@ test('网页读取可显式放行当前会话的所有公开站点，重启保�
   const siteRun = await readPage('https://first.example/article')
   await waiting(id)
   await expect(approvalButton('允许这次调用')).toBeVisible()
-  await approvalButton('记住此站点').click()
+  await approvalButton('本会话允许读取本站 https://first.example').click()
   expect(await callAfterFinish(id, siteRun)).toMatchObject({ status: 'failed', result: expect.stringContaining('续读需要') })
   expect((await load(id)).toolGrants).toHaveLength(1)
 
@@ -3010,7 +3065,9 @@ test('网页读取可显式放行当前会话的所有公开站点，重启保�
   expect(searchCall).toMatchObject({ runId: search, name: 'web_search' })
   await expect(approvalButton('允许这次调用')).toBeVisible()
   await expect(approvalButton(allSites)).toHaveCount(0)
-  await expect(command({ type: 'tool.approve', sessionId: id, runId: search, callId: searchCall.callId, allow: true, remember: 'session' })).rejects.toThrow('此工具不支持')
+  await expect(approvalButton('本会话允许搜索相同关键词')).toBeVisible()
+  await expect(approvalButton('本会话允许使用 tavily 搜索任意关键词')).toBeVisible()
+  await expect(command({ type: 'tool.approve', sessionId: id, runId: search, callId: searchCall.callId, approvalId: searchCall.approval!.id, decision: { duration: 'entity', range: 'all' } })).rejects.toThrow('此工具不支持')
   await approvalButton('拒绝调用').click()
   await finish(id, search)
 
@@ -3019,7 +3076,7 @@ test('网页读取可显式放行当前会话的所有公开站点，重启保�
   const otherRun = await readPage(thirdUrl, other.id)
   const otherCall = await waiting(other.id)
   expect(otherCall.runId).toBe(otherRun)
-  await command({ type: 'tool.approve', sessionId: other.id, runId: otherRun, callId: otherCall.callId, allow: false, remember: false })
+  await command({ type: 'tool.approve', sessionId: other.id, runId: otherRun, callId: otherCall.callId, approvalId: otherCall.approval!.id, decision: 'deny' })
   await finish(other.id, otherRun)
 
   await openSession(page, '工具验收会话')
@@ -3045,7 +3102,7 @@ test('工具与授权弹窗支持明细展示、单条撤销、待授权直审�
   await command({ type: 'entity.save', ...entity, instances: [...entity.instances, webInstance], confirmedRemovedIds: [], confirmedSessionIds: [] })
   await edit(id, { type: 'module.include', instanceId: webInstance.instanceId })
 
-  // 先产生两次不同的已记住授权（读取 + 列出目录）
+  // 先保存一条仅限 note.txt 的读取授权。
   responsePlan = ['tool', 'answer']
   const first = await runWithApproval(id, true)
   expect(first.toolGrants).toHaveLength(1)
@@ -3124,4 +3181,33 @@ test('工具与授权弹窗支持明细展示、单条撤销、待授权直审�
   await finish(id, rerun.id)
   await expect(approvalDialog.getByRole('region', { name: '等待授权的工具请求', exact: true })).toHaveCount(0)
   await approvalDialog.getByRole('button', { name: '关闭', exact: true }).click()
+})
+
+test('删除断点续跑的回复前提示记忆回滚，确认后恢复断点前写入的条目', async () => {
+  const { a, local, seed } = await memoryPair()
+  toolNames = ['memory']
+  toolArgs = () => ({ operation: 'upsert', book: local, key: seed.key, content: '断点前的更新' })
+  responsePlan = ['tool', 'failure']
+  const first = await edit(a, { type: 'send', text: '更新约定' })
+  if (first.kind !== 'run') throw new Error('未启动运行')
+  const call = await waiting(a)
+  await command({ type: 'tool.approve', sessionId: a, runId: first.id, callId: call.callId, approvalId: call.approval!.id, decision: 'once' })
+  const failed = await finish(a, first.id)
+  expect(failed.generation.resume).toMatchObject({ runId: first.id, issue: null })
+  responsePlan = ['answer']
+  const next = await edit(a, { type: 'resume', runId: first.id })
+  if (next.kind !== 'run') throw new Error('未启动续跑')
+  const done = await finish(a, next.id)
+  expect(done.toolCalls).toEqual(failed.toolCalls)
+  const entries = async () => (await load(a)).memoryBooks.find(book => book.instanceId === local)!.entries
+  await page.reload(); await openSession(page, '工具验收会话')
+  const reply = page.locator(`[data-message-id="${done.session!.messages.at(-1)!.id}"]`)
+  await reply.hover()
+  await reply.getByRole('button', { name: '消息操作', exact: true }).click()
+  await reply.getByRole('button', { name: '删除消息', exact: true }).click()
+  const dialog = page.getByRole('alertdialog', { name: '删除消息？' })
+  await expect(dialog).toContainText('记忆条目也将一并回滚')
+  expect(await entries()).toMatchObject([{ content: '断点前的更新' }])
+  await dialog.getByRole('button', { name: '删除消息', exact: true }).click()
+  await expect.poll(entries).toEqual([seed])
 })

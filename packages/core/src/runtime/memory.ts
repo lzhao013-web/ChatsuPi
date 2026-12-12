@@ -74,7 +74,9 @@ function memoryTool(books: Book[], store: MemoryStore): ResolvedTool[] {
     ...catalog,
   ].join('\n')
   const parameters = z.toJSONSchema(argsSchema, { io: 'input' })
-  const info: ToolInfo = { moduleId: 'memory', moduleVersion: '1.0.0', configVersion: 1, instanceId: 'memory-router', name: 'memory', label: '记忆', description, parameters, enabled: true, issue: null, toolId: 'memory', key: hash(['memory-router', 1]) }
+  const operationKey = (book: Book, op: Args['operation']) => hash([book.id, memoryIdentity.version, op])
+  const operationKeys = books.flatMap(book => (Object.keys(operations) as Args['operation'][]).filter(op => supports(book, op, true)).map(op => operationKey(book, op)))
+  const info: ToolInfo = { operationKeys, moduleId: memoryIdentity.moduleId, moduleVersion: memoryIdentity.version, configVersion: memoryIdentity.configVersion, instanceId: routerId, shared: true, name: 'memory', label: '记忆', description, parameters, enabled: true, issue: null, toolId: 'memory', key: hash([routerId, memoryIdentity.configVersion]) }
   function resolve(raw: unknown) {
     const parsed = argsSchema.safeParse(raw)
     if (!parsed.success) throw new ToolError('记忆参数无效，请检查操作、条目标识与正文长度')
@@ -87,12 +89,19 @@ function memoryTool(books: Book[], store: MemoryStore): ResolvedTool[] {
   }
   return [{ info, toolId: info.toolId, targetInfo: (args) => {
     const { book, a } = resolve(args)
-    const label = `${operations[a.operation]}「${book.name}」`, impact = memoryScopeLabel(book.scope)
-    return { ...info, instanceId: book.instanceId, toolId: a.operation, label, key: hash([book.id, info.moduleVersion, book.config, a.operation]), sessionGrant: { scope: `${operations[a.operation]}本记忆本的所有条目`, exactLabel: '记住这些条目的授权', notice: `数据范围：${impact}。记住的许可只在本会话对这本记忆的${operations[a.operation]}操作有效。` } }
+    const label = `${operations[a.operation]}「${book.name}」`
+    return { ...info, instanceId: book.instanceId, toolId: a.operation, label, key: operationKey(book, a.operation) }
   }, scope: async (raw) => {
     const { book, a, keys } = resolve(raw)
     return `${operations[a.operation]} · ${memoryScopeLabel(book.scope)} · ${book.instanceId} · ${JSON.stringify(keys)}`
-  }, tool: { name: info.name, label: info.label, description, parameters, execute: async (_id, raw, signal) => {
+  }, tool: { name: info.name, label: info.label, description, parameters, approvalPolicy: raw => {
+    const { book, a, keys } = resolve(raw), op = operations[a.operation]
+    return { notice: `数据范围：${memoryScopeLabel(book.scope)}。授权仅限这本记忆的${op}操作。${a.operation === 'upsert' ? '后续写入可覆盖同一条目的正文。' : ''}`,
+      rules: [
+        { range: 'resource', durations: ['run', 'session'], identity: keys, scope: `${op}条目 ${JSON.stringify(keys)}` },
+        { range: 'all', durations: ['session'], identity: [], scope: `${op}本记忆本的所有条目` },
+      ] }
+  }, execute: async (_id, raw, signal) => {
     signal?.throwIfAborted()
     const { book, a, keys } = resolve(raw)
     const old = keys.map((key) => store.entry(book.id, key))

@@ -232,7 +232,7 @@ async function bootstrap(): Promise<void> {
           notifications.approval(event, () => {
             if (quitting) return
             try {
-              chat.command({ type: 'tool.approve', sessionId: event.sessionId, runId: event.runId, callId: event.callId, allow: false, remember: false })
+              chat.command({ type: 'tool.approve', sessionId: event.sessionId, runId: event.runId, callId: event.callId, approvalId: event.approvalId, decision: 'deny' })
             } catch { console.warn('无法从系统通知拒绝工具调用，请在会话中查看当前状态') }
           })
         }
