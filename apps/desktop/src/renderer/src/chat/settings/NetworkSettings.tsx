@@ -3,7 +3,7 @@ import type { SearchProvider } from '@chatsupi/core/chat-contracts'
 import { Button } from '../../components/ui/button'
 import { useConfirm } from '../../components/ui/confirm-dialog'
 import { SettingsSection } from '../../components/ui/settings'
-import type { ModuleSettingsProps } from './ModuleSettings'
+import type { ModuleSettingsProps } from './module-settings-props'
 
 const providers = { tavily: 'Tavily', exa: 'Exa' } satisfies Record<SearchProvider, string>
 

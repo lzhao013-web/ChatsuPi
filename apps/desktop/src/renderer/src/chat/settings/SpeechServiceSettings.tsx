@@ -4,7 +4,7 @@ import { SettingsSection } from '../../components/ui/settings'
 import { VoiceLibrarySettings } from './VoiceLibrarySettings'
 import { MediaModelDiscovery } from './MediaModelDiscovery'
 import { MediaCredential } from './MediaCredential'
-import type { ModuleSettingsProps } from './ModuleSettings'
+import type { ModuleSettingsProps } from './module-settings-props'
 
 export function SpeechServiceSettings({ state, config, change, act, markDirty }: ModuleSettingsProps) {
   const current = config.speechService ?? { baseUrl: '', model: '' }

@@ -6,7 +6,7 @@ import { useConfirm } from '../../components/ui/confirm-dialog'
 import { ExportCharacter, ImportNative } from '../NativeFiles'
 import { ModuleForm } from '../ModuleForms'
 import { profileLabel } from '../CharacterSource'
-import type { ModuleSettingsProps } from './ModuleSettings'
+import type { ModuleSettingsProps } from './module-settings-props'
 
 export function CharacterSettings({ state, config, change }: ModuleSettingsProps) {
   const library = config.characterProfiles ?? []

@@ -3,7 +3,7 @@ import { speechServiceSchema, speechConnection, voiceMatches, speechProviders, s
 import { ResourceAdd, ResourceEditor, ResourceItem, ResourceRemove, SettingsSection } from '../../components/ui/settings'
 import { VoiceAudition } from './VoiceAudition'
 import { SpeechReferenceField } from '../SpeechReferenceField'
-import type { ModuleSettingsProps } from './ModuleSettings'
+import type { ModuleSettingsProps } from './module-settings-props'
 
 export function VoiceLibrarySettings({ state, config, change }: Pick<ModuleSettingsProps, 'state' | 'config' | 'change'>) {
   const voices = config.voiceLibrary ?? []

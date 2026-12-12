@@ -7,7 +7,7 @@ import { ResourceAction, ResourceAdd, ResourceEditor, ResourceItem, ResourceRemo
 import { useConfirm } from '../../components/ui/confirm-dialog'
 import { StatusPanelContent } from '../StatusPanel'
 import { StatusPanelField } from '../StatusPanelField'
-import type { ModuleSettingsProps } from './ModuleSettings'
+import type { ModuleSettingsProps } from './module-settings-props'
 
 interface EditorTarget { groupId?: string; styleId?: string; name: string; design: StatusPanel | null; initialSource?: string }
 

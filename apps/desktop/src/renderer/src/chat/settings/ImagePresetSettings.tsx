@@ -8,7 +8,7 @@ import { Dialog } from '../../components/ui/dialog'
 
 import { ResourceAdd, ResourceEditor, ResourceItem, ResourceRemove, SettingsSection } from '../../components/ui/settings'
 import { ModelOptions } from '../ModelOptions'
-import type { ModuleSettingsProps } from './ModuleSettings'
+import type { ModuleSettingsProps } from './module-settings-props'
 import './image-preset-settings.css'
 
 function newPreset(service: ImagePreset['service']): ImagePreset {

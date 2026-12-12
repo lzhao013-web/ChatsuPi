@@ -7,7 +7,7 @@ import {
 import { defaultWorldBookEntry, keywordLogics, worldBookImportLimit, worldBookPositions, type WorldBookEntry } from '@chatsupi/core/world-books'
 import { Button } from '../../components/ui/button'
 import { useConfirm } from '../../components/ui/confirm-dialog'
-import type { ModuleSettingsProps } from './ModuleSettings'
+import type { ModuleSettingsProps } from './module-settings-props'
 import { logics, positions, reviewWorldBookEntry, WorldBookImportReview, WorldBookPendingEntries } from './WorldBookImportReview'
 import '../world-books.css'
 

@@ -4,7 +4,7 @@ import { Check, Search } from 'lucide-react'
 import type { GlobalUserPersona } from '@chatsupi/core/configuration'
 import { Button } from '../../components/ui/button'
 import { useConfirm } from '../../components/ui/confirm-dialog'
-import type { ModuleSettingsProps } from './ModuleSettings'
+import type { ModuleSettingsProps } from './module-settings-props'
 
 export function PersonaSettings({ state, config, change }: ModuleSettingsProps) {
   const [selected, setSelected] = useState(state.session?.settings.userPersonaId ?? config.defaultUserPersonaId ?? config.personas[0]?.id ?? null)

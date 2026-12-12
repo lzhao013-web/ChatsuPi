@@ -1,7 +1,7 @@
 import { Button } from '../../components/ui/button'
 import { SettingsSection } from '../../components/ui/settings'
 import { useConfirm } from '../../components/ui/confirm-dialog'
-import type { ModuleSettingsProps } from './ModuleSettings'
+import type { ModuleSettingsProps } from './module-settings-props'
 
 export function MediaCredential({ kind, name, address, value, update, save, act }: {
   kind: '语音' | '绘图'; name: string; address?: string; value: string; update: (s: string) => void; save: (s: string) => Promise<void>; act: ModuleSettingsProps['act']
