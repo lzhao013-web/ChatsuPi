@@ -2454,7 +2454,7 @@ test('v29 已移除卡片遗留的工具历史只排除一次，不覆盖升级�
   const db = new DatabaseSync(join(profile, 'data', 'conversations.sqlite'))
   try {
     db.prepare('INSERT INTO dismissed_execution_cards (run_id) VALUES (?)').run(started.id)
-    db.exec('PRAGMA user_version = 29')
+    db.exec('DROP TABLE session_visits; PRAGMA user_version = 29')
   } finally { db.close() }
   await launch()
   const migrated = await load(id)

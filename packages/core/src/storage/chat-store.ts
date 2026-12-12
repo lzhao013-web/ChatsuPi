@@ -82,10 +82,16 @@ export class ChatStore {
     this.configs.saveEntity({ ...entity, revision: entity.revision + 1 })
   }
   deleteEntity(id: string): void { this.transaction(() => { this.db.prepare('DELETE FROM entity_refs WHERE id = ?').run(id); this.db.prepare("DELETE FROM scenes WHERE id=? AND kind='direct'").run(id); this.configs.deleteEntity(id) }) }
+  recordVisit(sessionId: string): void {
+    this.db.prepare(`INSERT INTO session_visits (session_id, opened_at)
+      SELECT id, ? FROM sessions WHERE id = ?
+      ON CONFLICT(session_id) DO UPDATE SET opened_at = excluded.opened_at`).run(Date.now(), sessionId)
+  }
   sessions(): SessionSummary[] {
     const rows = this.db.prepare(`SELECT id, scene_id AS sceneId, entity_id AS entityId, members_json IS NULL AS direct, coalesce(members_json,json_array(entity_id)) AS members,
       CASE WHEN members_json IS NULL THEN json_array(entity_id) ELSE (SELECT json_group_array(c.entity_id) FROM member_contexts c WHERE c.session_id=sessions.id) END AS owners,
-      title, version, json_extract(settings_json, '$.modelProfileId') AS modelProfileId FROM sessions ORDER BY rowid`).all() as (Omit<SessionSummary, 'kind' | 'memberIds' | 'contextOwnerIds'> & { direct: number; members: string; owners: string })[]
+      title, version, json_extract(settings_json, '$.modelProfileId') AS modelProfileId, opened_at AS lastOpenedAt
+      FROM sessions LEFT JOIN session_visits ON session_visits.session_id = sessions.id ORDER BY sessions.rowid`).all() as (Omit<SessionSummary, 'kind' | 'memberIds' | 'contextOwnerIds'> & { direct: number; members: string; owners: string })[]
     return rows.map(({ direct, members, owners, ...row }) => ({ ...row, kind: direct ? 'direct' : 'group', memberIds: JSON.parse(members), contextOwnerIds: JSON.parse(owners) }))
   }
   guide() {

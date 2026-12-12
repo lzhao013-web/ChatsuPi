@@ -29,7 +29,7 @@ async function noCover() {
   await expect(page.locator('.entity-cover, img[alt="实体封面"], img[alt="预设封面"]')).toHaveCount(0)
 }
 async function create(name: string, preset = '') {
-  await page.getByRole('button', { name: '新建实体', exact: true }).click()
+  await page.getByRole('navigation', { name: '实体和会话' }).getByRole('button', { name: '新建实体', exact: true }).click()
   await page.locator(`[role="radio"][data-preset-id="${preset}"]`).click()
   if (preset) await expect(page.getByRole('dialog', { name: '新建实体', exact: true }).getByTestId('create-preset-preview').locator('strong')).toBeVisible()
   await noCover()

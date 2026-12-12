@@ -12,7 +12,7 @@ import { useMediaQuery } from '../lib/use-media-query'
 import { useChat } from './useChat'
 import { sessionReference } from './ConfigurationGuide'
 import { WorkspaceWelcome } from './WorkspaceWelcome'
-import { openPracticeGuide, PRACTICE_ENTITY_NAME } from './practice-guide'
+import { openPracticeGuide } from './practice-guide'
 import { SessionTitleLabel, SessionTitleStatus } from './SessionTitleMotion'
 import { ContextPanel } from './ContextPanel'
 import { sessionMacroNames } from './CustomMacros'
@@ -46,6 +46,7 @@ export function Workspace() {
   const [editor, setEditor] = useState<Editor | null>(null)
   const [notificationSessionId, setNotificationSessionId] = useState<string | null>(null)
   const [entityId, setEntityId] = useState<string | null>(null)
+  const [homeGuideOpen, setHomeGuideOpen] = useState(false)
   const [inlineEditId, setInlineEditId] = useState<string | null>(null)
   const [atBottom, setAtBottom] = useState(true)
   const prefersDark = useMediaQuery('(prefers-color-scheme: dark)')
@@ -267,6 +268,7 @@ export function Workspace() {
   }
   const isHome = state.selection === 'none' && !selectedGroupId
   const goHome = () => {
+    setHomeGuideOpen(false)
     setEntityId(null)
     if (navigationOpen) closeDrawer('navigation')
     if (state.selection !== 'none') void select(null).catch((cause: unknown) => setError(cause instanceof Error ? cause.message : '读取失败'))
@@ -402,24 +404,15 @@ export function Workspace() {
               close={() => closeDrawer('portrait')} />
           </div>}
           </div>
-        </> : state.scenes.some(scene=>scene.id===selectedGroupId) ? <div className="welcome"><h2>{allEntities.find(item=>item.id===selectedGroupId)?.name}</h2><p>这个场景还没有会话。</p><Button disabled={busy} onClick={()=>send({type:'scene.session',sceneId:selectedGroupId!})}><Plus size={15}/>开始新会话</Button>{error && <p role="alert" className="error-box">{error}</p>}</div> : (() => {
-          const defaultModel = state.global.models.find((item) => item.id === state.global.defaultModelProfileId)
-          const defaultConnection = defaultModel && state.global.connections.find((item) => item.id === defaultModel.connectionId)
-          const modelReady = !!defaultConnection && (
-            state.connectionCredentials[defaultConnection.id] === true
-            || (defaultConnection.kind === 'openai-compatible' && defaultConnection.authMode === 'none')
-          )
-          const activePersona = state.global.personas.find((item) => item.id === state.global.defaultUserPersonaId && item.name.trim())
-            ?? state.global.personas.find((item) => item.name.trim())
-          const hasPracticeEntity = state.entities.some((item) => item.id !== state.guideEntityId && item.name === PRACTICE_ENTITY_NAME)
-          return <WorkspaceWelcome
+        </> : state.scenes.some(scene=>scene.id===selectedGroupId) ? <div className="welcome"><h2>{allEntities.find(item=>item.id===selectedGroupId)?.name}</h2><p>这个场景还没有会话。</p><Button disabled={busy} onClick={()=>send({type:'scene.session',sceneId:selectedGroupId!})}><Plus size={15}/>开始新会话</Button>{error && <p role="alert" className="error-box">{error}</p>}</div> :
+          <WorkspaceWelcome
             selected={unavailable ?? entity}
-            presets={state.presets}
-            modelReady={modelReady}
-            defaultModelName={defaultModel?.name ?? '已配置模型'}
-            personaName={activePersona?.name.trim() ?? null}
-            hasPracticeEntity={hasPracticeEntity}
-            guideHidden={state.global.chatPreferences.hideHomeGuide === true}
+            state={state}
+            allEntities={allEntities}
+            openSession={choose}
+            newScene={() => setEditor({ kind: 'new-scene' })}
+            guideOpen={homeGuideOpen}
+            setGuideOpen={setHomeGuideOpen}
             error={error}
             busy={busy}
             report={setError}
@@ -431,8 +424,7 @@ export function Workspace() {
             openPractice={() => void openPractice()}
             setGuideHidden={setHomeGuideHidden}
             guide={(prompt) => void openGuide({ prompt })}
-          />
-        })()}
+          />}
       </main>
     </div>
     {confirmDialog}

@@ -32,6 +32,10 @@ function findReusableCourseStyleId(library: readonly StatusPanelGroup[], expecte
   return null
 }
 
+export function findPracticeEntity(state: Pick<ChatState, 'entities' | 'guideEntityId'>) {
+  return state.entities.find(entity => entity.id !== state.guideEntityId && entity.name === PRACTICE_ENTITY_NAME)
+}
+
 export async function openPracticeGuide(
   state: Pick<ChatState, 'entities' | 'sessions' | 'guideEntityId' | 'global'>,
   operations: {
@@ -39,7 +43,7 @@ export async function openPracticeGuide(
     execute: (command: ChatCommand) => Promise<ChatResult>
   },
 ): Promise<string> {
-  const existing = state.entities.find((entity) => entity.id !== state.guideEntityId && entity.name === PRACTICE_ENTITY_NAME)
+  const existing = findPracticeEntity(state)
   if (existing) {
     const directSession = state.sessions.findLast((item) => item.kind === 'direct' && item.sceneId === existing.id)
     if (directSession) {

@@ -83,7 +83,7 @@ describe('openPracticeGuide', () => {
     const global = createBaseGlobal()
     const practiceEntity: Entity = { id: randomUUID(), name: PRACTICE_ENTITY_NAME, revision: 1, instances: [] }
     const firstSession: SessionSummary = {
-      id: randomUUID(), kind: 'direct', sceneId: practiceEntity.id, entityId: practiceEntity.id,
+      id: randomUUID(), kind: 'direct', sceneId: practiceEntity.id, entityId: practiceEntity.id, lastOpenedAt: null,
       memberIds: [practiceEntity.id], contextOwnerIds: [practiceEntity.id], title: '对话 1', version: 1, modelProfileId: global.defaultModelProfileId,
     }
     const secondSession: SessionSummary = { ...firstSession, id: randomUUID(), title: '对话 2' }

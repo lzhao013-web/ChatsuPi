@@ -74,6 +74,10 @@ const migrations = [
     WHERE (session_id, json_extract(json, '$.runId')) IN (
       SELECT r.session_id, d.run_id FROM dismissed_execution_cards d JOIN chat_runs r ON r.id = d.run_id
     ) AND json_extract(json, '$.enabled') = 1;`,
+  `CREATE TABLE session_visits (
+     session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+     opened_at INTEGER NOT NULL
+   );`,
 ]
 
 export function openDatabase(filename: string): Database.Database {

@@ -179,6 +179,118 @@ test('主页快速上手跟随配置状态联动，支持收起持久化、起�
   }
 })
 
+test('工作空间按实际访问续聊，区分多人场景与单聊，重启后仍可找回完整指引', async () => {
+  const profile = await mkdtemp(join(tmpdir(), 'chatsupi-workspace-'))
+  let app: ElectronApplication | undefined
+  try {
+    const launched = await launchApp(profile)
+    app = launched.app
+    let page = launched.page
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    const main = () => page.getByRole('main')
+    const home = () => button('ChatsuPi').click()
+    await button('收起').click()
+    await expect(button('入门指引')).toBeVisible()
+    const ids = await page.evaluate(async () => {
+      const { command } = window.chatsupiChat
+      const a = await command({ type: 'entity.create', name: '林间旅人', presetId: 'assistant' })
+      const b = await command({ type: 'entity.create', name: '审稿助手', presetId: 'assistant' })
+      if (a.kind !== 'entity' || b.kind !== 'entity') throw new Error('未创建实体')
+      await command({ type: 'entity.pin', id: b.id, pinned: true })
+      const first = await command({ type: 'session.create', entityId: a.id, title: '湖畔来信' })
+      const group = await command({ type: 'scene.create', memberIds: [a.id, b.id], name: '雾都剧场', background: '' })
+      if (first.kind !== 'session' || group.kind !== 'session') throw new Error('未创建会话')
+      await command({ type: 'session.rename', sessionId: group.id, title: '旧站台' })
+      return { first: first.id, group: group.id }
+    })
+    await page.reload()
+    await expect(main().getByRole('heading', { name: '我的工作空间' })).toBeVisible()
+    await expect(main().getByRole('heading', { name: '旧站台' })).toBeVisible()
+    await expect(main().getByText('最近创建')).toBeVisible()
+    await button('继续对话').click()
+    await expect(button('本场成员与情况')).toBeVisible()
+    await home()
+    await main().getByRole('button', { name: /湖畔来信/ }).press('Enter')
+    await expect(page.getByRole('heading', { name: '湖畔来信' })).toBeVisible()
+    await page.getByLabel('输入消息').fill('保留在草稿里')
+    await home()
+    await expect(main().getByRole('heading', { name: '湖畔来信' })).toBeVisible()
+    await expect(main().getByRole('region', { name: '最近会话' }).getByRole('button')).toHaveCount(1)
+    await button('继续对话').click()
+    await expect(page.getByLabel('输入消息')).toHaveValue('保留在草稿里')
+    await home()
+    const before = await page.evaluate(async (id) => (await window.chatsupiChat.load(id)).sessions, ids.group)
+    expect(before.find(s => s.id === ids.first)?.version).toBe(1)
+    await app.close()
+    const restarted = await launchApp(profile)
+    app = restarted.app
+    page = restarted.page
+    await expect(main().getByRole('heading', { name: '湖畔来信' })).toBeVisible()
+    expect(await page.evaluate(async () => (await window.chatsupiChat.load(null)).sessions)).toEqual(before)
+    await button('入门指引').click()
+    await expect(page.getByRole('region', { name: '快速上手' })).toBeVisible()
+    await button('去配置').click()
+    await expect(page.getByRole('dialog', { name: '全局设置' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(button('基础助手')).toBeVisible()
+    await expect(button('建一个审稿助手')).toBeVisible()
+    await button('返回工作空间').click()
+    await expect(button('尚未配置模型 · 去设置 →')).toBeVisible()
+    const quick = main().getByRole('region', { name: '发起新对话' })
+    await expect(quick.getByRole('button', { name: /新建会话/ }).first()).toContainText('审稿助手')
+    await quick.getByRole('button', { name: /林间旅人/ }).click()
+    await expect(page.getByRole('heading', { name: '对话 2' })).toBeVisible()
+    const after = await page.evaluate(() => window.chatsupiChat.load(null))
+    expect(after.sessions).toHaveLength(3)
+    expect(after.active).toEqual([])
+    expect(after.global.chatPreferences.hideHomeGuide).toBe(true)
+  } finally {
+    await app?.close()
+    await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
+})
+
+test('窄窗口的工作空间限制最近会话数量，长标题不挤出创建和指引入口', async () => {
+  const profile = await mkdtemp(join(tmpdir(), 'chatsupi-home-narrow-'))
+  let app: ElectronApplication | undefined
+  try {
+    const launched = await launchApp(profile)
+    app = launched.app
+    const { page } = launched
+    await page.evaluate(async () => {
+      const { command } = window.chatsupiChat
+      const entity = await command({ type: 'entity.create', name: '旅行笔记'.repeat(20), presetId: 'assistant' })
+      if (entity.kind !== 'entity') throw new Error('未创建实体')
+      for (let i = 1; i <= 6; i++) await command({ type: 'session.create', entityId: entity.id, title: `第 ${i} 章 ${'沿着湖岸走向车站'.repeat(12)}` })
+    })
+    await page.setViewportSize({ width: 480, height: 600 })
+    await page.reload()
+    const main = page.getByRole('main')
+    await expect(main.getByRole('heading', { name: /^第 6 章/ })).toBeVisible()
+    const recents = main.getByRole('region', { name: '最近会话' })
+    await expect(recents.getByRole('button')).toHaveCount(4)
+    await expect(recents.getByRole('button').first()).toContainText('第 5 章')
+    await expect(main.getByRole('region', { name: '发起新对话' }).getByRole('button', { name: /新建会话/ })).toHaveCount(1)
+    expect(await page.locator('.home-scroll').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await main.getByRole('button', { name: '从文件导入' }).click()
+    await expect(page.getByRole('radio', { name: /从文件导入/ })).toHaveAttribute('aria-checked', 'true')
+    await page.keyboard.press('Escape')
+    await main.getByRole('button', { name: '新建实体' }).click()
+    await expect(page.getByRole('dialog', { name: '新建实体' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await main.getByRole('button', { name: '多人会话' }).click()
+    await expect(page.getByRole('dialog', { name: '新建多人会话' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await main.getByRole('button', { name: '入门指引' }).click()
+    await expect(main.getByRole('region', { name: '快速上手' })).toBeInViewport()
+    await main.getByRole('button', { name: '返回工作空间' }).click()
+    await expect(main.getByRole('button', { name: '继续对话' })).toBeInViewport()
+  } finally {
+    await app?.close()
+    await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
+})
+
 test('从主页进入模型配置和新建实体，表单与弹窗操作保持同一规格', async () => {
   const profile = await mkdtemp(join(tmpdir(), 'chatsupi-controls-'))
   let app: ElectronApplication | undefined

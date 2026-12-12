@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { ChatCommand, Entity, ModuleEntry, RunIntent } from '@chatsupi/core/chat-contracts'
 import { captureWindow } from './fixtures/capture-window'
+import { openSession } from './fixtures/session-navigation'
 import { openEntitySettings } from './fixtures/entity-actions'
 import { configureModel, changeDefaultPersona } from './fixtures/global-config'
 
@@ -237,7 +238,7 @@ test('消息可见性图标控制实际上下文，低频操作与开场白来�
   const opening = (await session(id)).messages[0]
   if (opening.author !== 'initial') throw new Error('没有开场白')
   await page.reload()
-  await page.getByRole('navigation').getByRole('button', { name: '林', exact: true }).click()
+  await openSession(page, 'RP 会话')
   const card = page.locator(`[data-message-id="${opening.id}"]`)
   const visibility = card.getByRole('button', { name: '参与上下文', exact: true })
   const more = card.getByRole('button', { name: '消息操作', exact: true })
@@ -271,7 +272,7 @@ test('消息可见性图标控制实际上下文，低频操作与开场白来�
   await expect(source).toBeHidden()
   await expect(more).toBeFocused()
   await more.click()
-  await page.getByRole('heading', { name: 'ChatsuPi', exact: true }).click()
+  await page.getByLabel('输入消息', { exact: true }).click()
   await expect(source).toBeHidden()
 
   await card.hover()
@@ -619,7 +620,7 @@ test('角色设定就地入库，跟随更新后可复制到本地独立编辑',
   const { entity: original, id } = await setupRP()
   const originalOpening = (await session(id)).messages[0]
   await page.reload()
-  await page.locator('.entity-button').click()
+  await openSession(page, 'RP 会话')
   await openEntitySettings(page)
   await page.getByLabel('角色名称', { exact: true }).fill('闻溪')
   await page.getByLabel('身份与人设').fill('管理山间气象站。')

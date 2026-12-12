@@ -47,6 +47,10 @@ function createTestDatabase(): Database.Database & { close: () => void } {
       title TEXT NOT NULL, version INTEGER NOT NULL, settings_json TEXT NOT NULL,
       context_json TEXT NOT NULL, messages_json TEXT NOT NULL, needs_title INTEGER NOT NULL DEFAULT 0
     );
+    CREATE TABLE session_visits (
+      session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+      opened_at INTEGER NOT NULL
+    );
     CREATE TABLE chat_runs (
       id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
       status TEXT NOT NULL, trigger TEXT NOT NULL, result_json TEXT NOT NULL, retried_run_id TEXT,

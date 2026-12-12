@@ -16,6 +16,7 @@
 | 多人会话 | `session.members`、`session.settings`、`session.speaker` | 实际成员与顺序、下一位发言者、本场情况 | `sessions.members_json`、`sessions.entity_id`、`sessions.situation` |
 | 会话上下文 | SessionContext | 纳入集合、工具开关、世界书选择、贡献覆盖、名称覆盖、状态面板手动修正与独立动作记录、注入与位置等 | 单聊使用 sessions.context_json，多人会话将公共消息引用保存在此处，成员私有覆盖保存在 member_contexts |
 | 会话消息 | ChatMessage | 可编辑消息与初始化来源 | sessions.messages_json |
+| 会话访问 | `session.visit` | 每个会话最后一次在界面打开的时间 | session_visits |
 | 会话分叉 | `session.fork` | 独立的会话副本。分叉点消息 ID 用于识别再次分叉时已折叠的早期状态 | `sessions.context_json` 中的 `forkBaseMessageId` |
 | 回复资源 | 带类型的值、发布来源、消息及版本键、可选的生成详情 | `reply_resources`。工具合成的音频数据保存在 `reply_resource_audio`。手动或自动配音、处理附文从各自的存储投影 |
 | 角色语音 | SpeechReference、SpeechClip | 参考录音、按回复版本保存的音频及朗读台词 | speech_references、speech_clips |
@@ -267,6 +268,8 @@ ConfigFiles 是文件边界，ChatStore 是会话事务边界。配置变更在�
 版本 29 将会话和跨会话授权统一存入 `tool_grants`。旧规则缺少聊天连接和稳定资源标识，迁移时全部失效，不按展示文案推断权限。聊天消息、工具开关、工具历史、调用记录和请求快照保留。
 
 版本 30 按会话和运行 ID 一次性排除已移除执行卡片关联的工具历史，不删除工具调用记录或请求快照。升级后手动重新启用的工具历史会保留，不会在下次启动时再次排除。
+
+版本 31 新增 `session_visits`。界面成功切换到会话时，按会话 ID 更新 `opened_at`，不改动会话版本。后台读取、生成和刷新不会改变访问顺序。删除会话时一并删除访问记录。升级前的会话不补写访问时间，在工作空间中排在已访问会话之后，按创建顺序从新到旧排列。侧栏顺序不变。
 
 备份时需关闭程序并同时保留 config、data 及凭据所需的 state/electron。如需保留已获取的 OpenCode Go 模型目录，也请备份 state/opencode-go-catalog.json。SQLite 开启 WAL，运行时只拷贝主 sqlite 文件不是可靠备份。加密凭据可能绑定系统用户与平台，不承诺跨机器直接解密，跨平台迁移可能需要重新输入 Key。
 

@@ -100,7 +100,7 @@ test('实体文件从新建入口预览、取消与同名导入，还原图片�
   expect(Object.keys(exported.content.images)).toEqual([asset])
   const dialog = page.getByRole('dialog', { name: '新建实体', exact: true })
   const openImport = async () => {
-    await page.getByRole('button', { name: '新建实体', exact: true }).click()
+    await page.getByRole('navigation', { name: '实体和会话' }).getByRole('button', { name: '新建实体', exact: true }).click()
     await dialog.getByRole('radio', { name: /从文件导入/ }).click()
   }
   const input = dialog.getByLabel('导入实体 JSON 文件'), submit = dialog.getByRole('button', { name: '创建实体与会话' })
@@ -706,7 +706,7 @@ test('多实体、多预设与多模块场景下保持防撑爆、无双滚、�
   await library.getByRole('button', { name: '关闭', exact: true }).click()
 
   // 3. 新建实体双栏：无外层滚动打架、选 14 模块预设不挤出名称/模型表单、支持展开收起与筛选提示
-  await page.getByRole('button', { name: '新建实体', exact: true }).click()
+  await nav.getByRole('button', { name: '新建实体', exact: true }).click()
   const createDialog = page.getByRole('dialog', { name: '新建实体', exact: true })
   const presetFilter = createDialog.getByRole('searchbox', { name: '筛选预设', exact: true })
   await expect(presetFilter).toBeVisible()

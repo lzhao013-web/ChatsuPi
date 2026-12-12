@@ -41,7 +41,7 @@ export interface Session {
   context: SessionContext; messages: ChatMessage[]; scene?: SceneSession
   forkBaseMessageId?: string
 }
-export interface SessionSummary { kind: 'direct' | 'group'; sceneId: string; memberIds: string[]; contextOwnerIds: string[]; id: string; entityId: string; title: string; version: number; modelProfileId: string }
+export interface SessionSummary { kind: 'direct' | 'group'; sceneId: string; memberIds: string[]; contextOwnerIds: string[]; id: string; entityId: string; title: string; version: number; modelProfileId: string; lastOpenedAt: number | null }
 export type InputMessage = { role: 'system' | 'user' | 'assistant'; content: string; images?: MessageImage[]; native?: never; toolGroupId?: never }
   | { role: Message['role']; content: string; images?: never; native: Message; toolGroupId: string }
 export interface ContextItem {
@@ -164,6 +164,7 @@ export const chatCommandSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('session.fork'), ...sessionTarget, messageId: id }),
   z.object({ type: z.literal('session.rename'), sessionId: id, title: sessionTitleSchema }).strict(),
   z.object({ type: z.literal('session.generate-title'), sessionId: id }).strict(),
+  z.strictObject({ type: z.literal('session.visit'), sessionId: id }),
   z.object({ type: z.literal('session.delete'), ...sessionTarget }).strict(),
   z.strictObject({ type: z.literal('character-profile.add'), profile: characterProfileSchema }),
   z.object({ type: z.literal('global.save'), config: globalConfigurationSchema,

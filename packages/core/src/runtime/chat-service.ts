@@ -190,6 +190,7 @@ export class ChatService {
     this.entities.attachSessionModule(this.configurationSession(id, version), revision, module)
   }
   command(command: ChatCommand): ChatResult | Promise<ChatResult> {
+    if (command.type === 'session.visit') { this.store.recordVisit(command.sessionId); return { kind: 'done' } }
     // 取消、拒绝和撤权不依赖配置文件可读或待发布写入成功。
     if (command.type === 'stop') { this.runs.stop(command.sessionId, command.runId); return { kind: 'done' } }
     if (command.type === 'scene.stop-turn') { this.sceneTurns.stop(command.sessionId, command.activityId); return { kind: 'done' } }

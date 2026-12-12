@@ -59,6 +59,13 @@ export function useChat() {
     })
     return () => { request.current++; unsubscribe() }
   }, [refresh])
+  // 只记录界面实际打开的会话。后台刷新和预览也会读取会话，但不应改变访问顺序。
+  const openedSessionId = state?.session?.id
+  useEffect(() => {
+    if (!openedSessionId) return
+    void window.chatsupiChat.command({ type: 'session.visit', sessionId: openedSessionId })
+      .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : '无法记录会话访问时间'))
+  }, [openedSessionId])
   const select = async (id: string | null): Promise<void> => { selected.current = id; setError(''); await refresh() }
   const execute = async (command: ChatCommand): Promise<ChatResult> => {
     if (command.type === 'session.generate-title' || command.type === 'scene.stop-turn') { setError(''); return window.chatsupiChat.command(command) }
