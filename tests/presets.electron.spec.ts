@@ -496,7 +496,7 @@ test('实体设置共用双栏模块装配、独立模块选择器、基本信�
   const search = picker.getByRole('searchbox', { name: '搜索模块', exact: true })
   await expect(search).toBeFocused()
   await picker.getByRole('button', { name: '工具', exact: true }).click()
-  await expect(picker.getByTestId('module-catalog-item').locator('summary')).toHaveText(['文件工具', '命令行', 'Web 工具', '对话插画'])
+  await expect(picker.getByTestId('module-catalog-item').locator('summary')).toHaveText(['ChatsuPi 配置工具', '文件工具', '命令行', 'Web 工具', '对话插画'])
   await picker.getByRole('button', { name: '添加文件工具', exact: true }).click()
   await expect(page.getByRole('heading', { name: '配置：文件工具', exact: true })).toBeFocused()
   await expect(page.getByRole('button', { name: '另存为预设', exact: true })).toBeDisabled()
@@ -724,6 +724,8 @@ test('多实体、多预设与多模块场景下保持防撑爆、无双滚、�
   await expect(createDialog).toContainText('当前已选：大型多模块预设（已筛选隐藏）')
   await createDialog.getByRole('button', { name: '显示全部', exact: true }).click()
   await createDialog.getByRole('button', { name: '取消', exact: true }).click()
+  await page.getByRole('alertdialog', { name: '放弃未保存的修改？', exact: true }).getByRole('button', { name: '放弃修改', exact: true }).click()
+  await expect(createDialog).toHaveCount(0)
 
   // 4. 实体设置多模块：左侧模块清单自动提供筛选框
   await openEntitySettings(page, '多模块目标实体')
