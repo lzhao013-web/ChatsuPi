@@ -13,6 +13,7 @@ it('OpenAI 对无图与参考图分别调用生成和编辑接口', async () => 
   expect(mock.mock.calls[0][0]).toMatch(/\/images\/generations$/); expect(mock.mock.calls[1][0]).toMatch(/\/images\/edits$/)
   expect((mock.mock.calls[1][1].body as FormData).getAll('image[]')).toHaveLength(1)
   await expect(cloudImage({ ...base, service: 'openai' }, { ...request, negative: '不要文字' }, [], 'example', sig)).rejects.toThrow('负面提示词')
+  await expect(cloudImage({ ...base, service: 'openai' }, { ...request, size: { width: 2048, height: 2048 } }, [], 'example', sig)).rejects.toThrow('不接受自定义宽高')
   expect(mock).toHaveBeenCalledTimes(2)
 })
 it.each([false, true])('绘图请求保留 HTTP 状态和错误原因，不返回密钥、签名参数或其他响应字段（编辑：%s）', async edit => {
@@ -64,6 +65,27 @@ it('兼容图像只向所配地址发请求，未启用编辑时不发送参考�
   const fetch = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(async () => Response.json({ data:[{b64_json:'AQID'}] })); vi.stubGlobal('fetch',fetch)
   await expect(cloudImage(p,request,[ref],'',sig)).rejects.toThrow('参考图数量'); expect(fetch).not.toHaveBeenCalled()
   expect(await cloudImage(p,request,[],'',sig)).toEqual(ref); expect(fetch.mock.calls[0][0]).toBe('http://127.0.0.1:8090/team/v1/images/generations'); expect(new Headers(fetch.mock.calls[0][1].headers).has('Authorization')).toBe(false)
+})
+it('可变尺寸工作流未指定时传入零值，指定像素时覆盖默认画幅，参考图仍按顺序连接', () => {
+  const workflow = (width: string, height: string) => JSON.stringify({
+    1: { class_type: 'LoadImage', inputs: { image: '%ref1%' } },
+    2: { class_type: 'CodecOPSDImageConditioning', inputs: { prompt: '%prompt%', width, height, 'images.image_1': ['1', 0], 'images.image_2': '%image2?%' } },
+    9: { class_type: 'SaveImage', inputs: {} },
+  })
+  const p: Extract<ImagePreset, { service: 'comfy' }> = { id, name: '本机', port: 8189, service: 'comfy', outputNode: '9', workflow: workflow('%width?%', '%height?%') }
+  const input = { ...request, references: [id] }
+  const { wf, slots } = prepareWorkflow(p, input)
+  expect(wf['2'].inputs).toEqual({ prompt: request.prompt, width: 0, height: 0, 'images.image_1': ['1', 0] })
+  expect(slots[0].index).toBe(0)
+  const size = { width: 2048, height: 1536 }
+  const custom = prepareWorkflow({ ...p, ratio: '3:2' }, { ...input, references: [id, crypto.randomUUID()], size })
+  expect(custom.wf['2'].inputs).toMatchObject({ ...size, 'images.image_2': ['chatsupi_ref_2', 0] })
+  expect(prepareWorkflow({ ...p, ratio: '3:2' }, input).wf['2'].inputs).toMatchObject({ width: 2496, height: 1664 })
+  expect(() => prepareWorkflow(p, { ...input, ratio: '3:2', size })).toThrow('不能同时')
+  for (const height of ['%height%', '0']) expect(() => prepareWorkflow({ ...p, workflow: workflow('%width?%', height) }, input)).toThrow('成对使用')
+  const legacy = { ...p, workflow: workflow('%width%', '%height%') }
+  expect(() => prepareWorkflow(legacy, input)).toThrow('指定画幅')
+  expect(() => prepareWorkflow(legacy, { ...input, size })).toThrow('不接受自定义宽高')
 })
 it('工作流只替换输入值，不解释提示词为节点；不静默丢弃参考图或负面词', () => {
   const p: Extract<ImagePreset, { service: 'comfy' }> = { id, name: '本机', port: 8188, service: 'comfy', outputNode: '9', workflow: JSON.stringify({ '6': { class_type: 'CLIPTextEncode', inputs: { text: '%prompt%' } }, '9': { class_type: 'SaveImage', inputs: {} } }) }

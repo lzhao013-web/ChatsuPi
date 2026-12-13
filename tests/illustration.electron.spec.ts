@@ -12,12 +12,16 @@ import { goCatalogEntry } from '../packages/core/test-fixtures/opencode-go'
 test('手动与角色绘图共用预设，授权编辑、回复版本和指定资源投递各自独立', async () => {
   const profile = await mkdtemp(join(tmpdir(), 'chatsupi-drawing-')), prompts: string[] = [], chats: string[] = [], job = randomUUID()
   const png = await readFile('apps/desktop/src/renderer/public/app-icon.png')
+  const canvases: number[][] = []
   let wantsTool = false, manualReferenceId = '', uploads = 0
   let placementPhase: 'off' | 'draw' | 'place' | 'reply' = 'off', previousResourceId = ''
   const server = createServer(async (req,res) => {
     const chunks: Buffer[] = []; for await (const chunk of req) chunks.push(Buffer.from(chunk)); const raw = Buffer.concat(chunks).toString()
     if (req.url === '/upload/image') { uploads++; res.end(JSON.stringify({ name: 'selected.png', subfolder: '' })); return }
-    if (req.url === '/prompt') { prompts.push(JSON.parse(raw).prompt['6'].inputs.text); res.end(JSON.stringify({ prompt_id: job })) }
+    if (req.url === '/prompt') {
+      const { text, width, height } = JSON.parse(raw).prompt['6'].inputs
+      prompts.push(text); canvases.push([width, height]); res.end(JSON.stringify({ prompt_id: job }))
+    }
     else if (req.url === `/history/${job}`) res.end(JSON.stringify({ [job]: { outputs: { '9': { images: [{ filename: 'out.png', subfolder: '', type: 'output' }] } } } }))
     else if (req.url?.startsWith('/view?')) res.end(png)
     else {
@@ -27,7 +31,7 @@ test('手动与角色绘图共用预设，授权编辑、回复版本和指定�
       let text = '雨夜的车站'
       if (wantsTool || placementPhase === 'draw') {
         const label = wantsTool ? (JSON.parse(raw).messages.at(-1).content as { text?: string }[]).find(part => part.text?.startsWith('图 1 · resourceId: '))?.text : undefined
-        submit('illustrate', 'generate_image', { scene: '场景初稿', extras: [0], references: [wantsTool ? label?.split(': ')[1] : manualReferenceId] })
+        submit('illustrate', 'generate_image', { scene: '场景初稿', ...(wantsTool && { ratio: '16:9' }), extras: [0], references: [wantsTool ? label?.split(': ')[1] : manualReferenceId] })
         wantsTool = false
         if (placementPhase === 'draw') placementPhase = 'place'
       } else if (placementPhase === 'place') {
@@ -57,7 +61,7 @@ test('手动与角色绘图共用预设，授权编辑、回复版本和指定�
   try {
     const page = await app.firstWindow(), load = (id: string | null = null) => page.evaluate(id => window.chatsupiChat.load(id), id), command = (c: ChatCommand) => page.evaluate(c => window.chatsupiChat.command(c),c)
     const chatModelId = await configureModel(page, { provider: { kind: 'openai-compatible', baseUrl: `http://127.0.0.1:${address.port}/v1`, modelId: 'test-model', authMode: 'none' }, maxTokens: 256, temperature: null, capabilities: { imageInput: true } })
-    const { global, modules } = await load(), preset = { id: randomUUID(), service: 'comfy' as const, name: '测试画室', port: address.port, outputNode: '9', workflow: JSON.stringify({ '6': { class_type: 'CLIPTextEncode', inputs: { text: '%prompt%', image: '%image1?%', image2: '%image2?%' } }, '9': { class_type: 'SaveImage', inputs: {} } }) }
+    const { global, modules } = await load(), preset = { id: randomUUID(), service: 'comfy' as const, name: '测试画室', port: address.port, outputNode: '9', workflow: JSON.stringify({ '6': { class_type: 'CLIPTextEncode', inputs: { text: '%prompt%', width: '%width?%', height: '%height?%', image: '%image1?%', image2: '%image2?%' } }, '9': { class_type: 'SaveImage', inputs: {} } }) }
     const go = { id: randomUUID(), name: '拟写连接', kind: 'opencode-go' as const }
     const draftModel = { ...global.models.find(m => m.id === chatModelId)!, connectionId: go.id, id: randomUUID(), modelId: 'step-5-preview', name: '插画拟写模型' }
     const draftPrompt = '用英文写成图描述，交代人物、动作和取景。'
@@ -149,6 +153,12 @@ test('手动与角色绘图共用预设，授权编辑、回复版本和指定�
     await dialog.getByRole('checkbox', { name: '角色立绘 · 图 1' }).uncheck()
     await dialog.getByRole('button', { name: '移除第 2 条对话' }).click()
     await expect(preview).not.toContainText('宴会里的首饰')
+    const dimensions = dialog.getByLabel('本次尺寸')
+    await dimensions.fill('1920 × 1080')
+    await expect(dialog.getByRole('button', { name: '生成插画' })).toBeDisabled()
+    await dimensions.fill('9:16')
+    await expect(dialog).toContainText('1536 × 2720 像素')
+    await dimensions.fill('2048 × 1536')
     await dialog.getByRole('button', { name: '生成插画' }).click()
     const thumbnail = card.getByRole('button', { name: '查看大图：本次对话生成的插画' })
     const viewer = page.getByRole('dialog', { name: '本次对话生成的插画' })
@@ -205,13 +215,25 @@ test('手动与角色绘图共用预设，授权编辑、回复版本和指定�
     await expect(page.getByAltText('待发送图片 1')).toBeVisible()
     expect(prompts[0]).toBe('常驻水彩\n\n雨夜的车站\n逆光')
     expect(chats).toHaveLength(3); expect(uploads).toBe(0)
+    expect(canvases[0]).toEqual([2048, 1536])
     const afterDrawing = await load(id); expect(afterDrawing.session!.settings.modelProfileId).toBe(chatModelId); expect(afterDrawing.global.imagePresets![0].draftModelProfileId).toBe(draftModel.id)
     manualReferenceId = afterDrawing.replyResources!.find(resource => resource.content.kind === 'image')!.id
     const withRefs = JSON.parse(preset.workflow); withRefs['10'] = { class_type: 'LoadImage', inputs: { image: '%ref1%' } }
-    await command({ type: 'global.save', config: { ...(await load()).global, imagePresets: [{ ...preset, workflow: JSON.stringify(withRefs) }] } })
+    await command({ type: 'global.save', config: { ...(await load()).global, imagePresets: [{ ...preset, draftPrompt, workflow: JSON.stringify(withRefs) }] } })
+    const drawingPreview = await page.evaluate(query => window.chatsupiChat.previewInput(query), { type: 'generate' as const, sessionId: id, version: await version() })
+    if (!drawingPreview.ok) throw new Error(drawingPreview.error)
+    const drawingRules = drawingPreview.sources.find(source => source.kind === 'system' && source.origin.includes('generate_image'))!
+    expect(drawingRules.content).toContain(draftPrompt)
+    expect(drawingRules.tokens).toBeGreaterThan(0)
     wantsTool = true; await composer.fill('按这张图重新画'); await page.getByRole('button', { name: '发送', exact: true }).click(); await expect.poll(async () => (await load(id)).toolCalls[0]?.proposedText?.['提示词']).toContain('场景初稿')
+    const drawingTools = JSON.parse(chats[3]).tools as { function: { name: string; description: string } }[]
+    expect(drawingTools.find(tool => tool.function.name === 'generate_image')?.function.description).not.toContain(draftPrompt)
+    expect(message(3, 'system')).toBe(`禁止外发的素材\n\n${drawingRules.content}`)
     const call = (await load(id)).toolCalls[0]; const approval = page.getByTestId('tool-call').filter({ hasText: '需要你授权执行' }); await approval.getByText('查看或修改本次提示词').click(); await approval.getByLabel('提示词', { exact:true }).fill('仅本次修改'); await approval.getByRole('button', { name:'允许这次绘图', exact: true }).click(); await expect.poll(async () => (await load(id)).executions.at(-1)!.status).toBe('succeeded'); expect(prompts[1]).toBe('仅本次修改')
-    const done = await load(id); expect(uploads).toBe(1); const attached = done.session!.messages.find(m => m.text === '按这张图重新画')!.images![0]; expect(done.toolCalls[0].args).toMatchObject({ scene: '场景初稿', references: [attached.resourceId] }); expect(done.illustrations?.at(-1)?.references).toEqual([attached.assetId]); const messageId = done.session!.messages.at(-1)!.id; expect(done.illustrations?.at(-1)).toMatchObject({ source: 'tool', runId: call.runId, messageId }); const reply = page.locator(`[data-message-id="${messageId}"]`); await expect(reply.locator('figure img')).toBeVisible()
+    expect(canvases[1]).toEqual([2720, 1536])
+    const done = await load(id)
+    expect(done.illustrations?.at(-1)?.size).toEqual({ width: 2720, height: 1536 })
+    expect(uploads).toBe(1); const attached = done.session!.messages.find(m => m.text === '按这张图重新画')!.images![0]; expect(done.toolCalls[0].args).toMatchObject({ scene: '场景初稿', references: [attached.resourceId] }); expect(done.illustrations?.at(-1)?.references).toEqual([attached.assetId]); const messageId = done.session!.messages.at(-1)!.id; expect(done.illustrations?.at(-1)).toMatchObject({ source: 'tool', runId: call.runId, messageId }); const reply = page.locator(`[data-message-id="${messageId}"]`); await expect(reply.locator('figure img')).toBeVisible()
     await test.step('从重复使用的消息附图打开，按会话顺序切换前后两张插画', async () => {
       const attachment = page.getByRole('button', { name: '查看大图：消息附图 1' })
       await attachment.press('Enter')
@@ -260,6 +282,7 @@ test('手动与角色绘图共用预设，授权编辑、回复版本和指定�
       await page.keyboard.press('Escape')
     })
     await command({ type: 'regenerate', sessionId: id, version: await version(), messageId, allowTools: false }); await expect.poll(async () => (await load(id)).session!.messages.at(-1)!.runId).not.toBe(call.runId); await expect(reply.locator('figure')).toHaveCount(0)
+    expect(message(chats.length - 1, 'system')).toBe('禁止外发的素材')
     const fork = async () => {
       const result = await command({ type: 'session.fork', sessionId: id, version: await version(), messageId })
       if (result.kind !== 'session') throw new Error('未创建分叉')

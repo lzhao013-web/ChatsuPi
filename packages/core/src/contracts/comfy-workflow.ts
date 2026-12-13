@@ -21,7 +21,7 @@ export function comfyModelSlots(workflow: string) {
   }))
 }
 
-export interface DrawingLimits { minRefs: number; maxRefs: number; ratio: boolean; negative: boolean }
+export interface DrawingLimits { minRefs: number; maxRefs: number; ratio: boolean; flexibleSize?: boolean; negative: boolean }
 export function referenceSlot(value: unknown) {
   if (typeof value !== 'string') return null
   const match = /^%(ref|image)(\d+)(\?)?%$/.exec(value)
@@ -34,23 +34,29 @@ export function referenceSlot(value: unknown) {
 export function inspectWorkflow(workflow: string, outputNode: string) {
   const wf = graph.parse(JSON.parse(workflow))
   if (wf[outputNode]?.class_type !== 'SaveImage') throw new Error('请指定工作流中的 SaveImage 输出节点 ID')
-  let minRefs = 0, prompt = false, negative = false, width = false, height = false
+  let minRefs = 0, prompt = false, negative = false
+  const dimensions = new Set<string>()
   const refs = new Set<number>()
   for (const node of Object.values(wf)) for (const value of Object.values(node.inputs)) {
     const slot = referenceSlot(value)
     if (slot) { refs.add(slot.index); if (!slot.optional) minRefs = Math.max(minRefs, slot.index + 1) }
     prompt ||= value === '%prompt%'; negative ||= value === '%negative%'
-    width ||= value === '%width%'; height ||= value === '%height%'
+    if (typeof value === 'string' && /^%(width|height)\??%$/.test(value)) dimensions.add(value)
   }
   if (!prompt) throw new Error('工作流缺少 %prompt% 输入')
-  if (width !== height) throw new Error('工作流需同时包含 %width% 和 %height% 输入')
+  const flexibleSize = dimensions.has('%width?%') || dimensions.has('%height?%')
+  if (flexibleSize) {
+    if (dimensions.size !== 2 || !dimensions.has('%width?%') || !dimensions.has('%height?%')) throw new Error('可变尺寸需成对使用 %width?% 和 %height?%，不能与固定画幅占位符混用。')
+  } else if (dimensions.size === 1) throw new Error('工作流需同时包含 %width% 和 %height% 输入')
   if ([...refs].some(i => i >= refs.size)) throw new Error('参考图占位符必须从 1 开始连续编号')
-  return { wf, limits: { minRefs, maxRefs: refs.size, ratio: width, negative } satisfies DrawingLimits }
+  return { wf, limits: { minRefs, maxRefs: refs.size, ratio: dimensions.size > 0, flexibleSize, negative } satisfies DrawingLimits }
 }
 export function referenceRange({ minRefs, maxRefs }: DrawingLimits) {
   return minRefs === maxRefs ? `${minRefs} 张` : `${minRefs}–${maxRefs} 张`
 }
-export function checkDrawingInputs(limits: DrawingLimits, count: number, ratio: string | undefined, negative: string) {
+export function checkDrawingInputs(limits: DrawingLimits, count: number, ratio: string | undefined, negative: string, size?: { width: number; height: number }) {
+  if (size && !limits.flexibleSize) throw new Error('此预设不接受自定义宽高。')
+  if (size && ratio) throw new Error('不能同时指定宽高和画幅比例。')
   if (count < limits.minRefs || count > limits.maxRefs) throw new Error(`参考图数量不符：此预设接受 ${referenceRange(limits)}，本次选择了 ${count} 张。`)
   if (ratio && !limits.ratio) throw new Error('此预设不接受画幅设置，请取消画幅覆盖。')
   if (negative && !limits.negative) throw new Error('此预设不支持独立负面提示词，ComfyUI 工作流需要 %negative% 输入。')

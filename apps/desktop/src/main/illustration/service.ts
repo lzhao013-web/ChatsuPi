@@ -59,7 +59,7 @@ export class DrawingService {
     })
     signal.throwIfAborted()
     return { label: '本次对话生成的插画', content: { kind: 'image', value: this.assets.import(result) }, detail: { kind: 'illustration', data: {
-      ...d, source, ratio: d.ratio ?? p.ratio, service: imageServices[p.service], model: p.service === 'comfy' ? p.name : p.model,
+      ...d, source, ratio: d.size ? undefined : d.ratio ?? p.ratio, service: imageServices[p.service], model: p.service === 'comfy' ? p.name : p.model,
     } } }
   }
 }

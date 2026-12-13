@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import type { ResourcePublication } from '@chatsupi/core/entity-content'
 import { ToolError, type ModuleToolResult, type ModuleDefinition } from '@chatsupi/core/modules'
-import { checkDrawingInputs, drawingLimits, referenceRange, type DrawingLimits, drawingSchema, imageRatio, illustrationConfig, imageSources, imageServices, promptText, selectedPreset, type Drawing, type ImagePreset, type IllustrationConfig } from '@chatsupi/core/illustration'
+import { aspectRatio, pixelSize, resolvePixels, checkDrawingInputs, drawingLimits, referenceRange, type DrawingLimits, drawingSchema, imageRatio, illustrationConfig, imageSources, imageServices, promptText, selectedPreset, type Drawing, type ImagePreset, type IllustrationConfig } from '@chatsupi/core/illustration'
 
 import { parseToolArguments } from '../tool-arguments'
 
@@ -11,6 +11,12 @@ const extras = z.array(z.int().nonnegative()).optional().describe('要加进提�
 const ratio = imageRatio.describe('画幅比例。可省略时沿用预设或服务默认值。')
 const negative = z.string().optional().describe('不希望出现在插画中的内容。')
 const args = z.strictObject({ ratio: ratio.optional(), scene, extras, references: z.array(z.uuid()).max(8).optional(), negative })
+const flexibleFields = {
+  ratio: aspectRatio.describe('宽高比，如 16:9 或 9:16。按约 2048 × 2048 的像素总量计算，两边对齐到 32。不能与 width、height 同传。').optional(),
+  width: pixelSize.shape.width.describe('指定宽度（像素），与 height 同传，两边均为 32 的倍数。').optional(),
+  height: pixelSize.shape.height.describe('指定高度（像素），与 width 同传。').optional(),
+}
+const flexibleArgs = args.extend(flexibleFields)
 export function illustration(draw: DrawTool): ModuleDefinition<IllustrationConfig> {
   return {
     moduleId: 'illustration', name: '对话插画', version: '1.0.0', configVersion: 1, repeatable: false,
@@ -35,14 +41,18 @@ export function illustration(draw: DrawTool): ModuleDefinition<IllustrationConfi
       const negativeSupported = limits?.negative
       const refs = z.array(z.uuid()).min(limits?.minRefs ?? 0).max(limits?.maxRefs ?? 0).describe('按用途顺序填写消息附图或会话插画的 resourceId，或工具说明列出的实体素材 ID。')
       const parameters = z.strictObject({ scene, extras,
-        ...(limits?.ratio ? { ratio: preset?.service === 'comfy' && !preset.ratio ? ratio : ratio.optional() } : {}),
+        ...(limits?.flexibleSize ? flexibleFields : limits?.ratio ? { ratio: preset?.service === 'comfy' && !preset.ratio ? ratio : ratio.optional() } : {}),
         ...(limits?.maxRefs ? { references: limits.minRefs ? refs : refs.optional() } : {}), ...(negativeSupported ? { negative } : {}),
       })
       const prepare = (input: unknown) => {
-        const a = parseToolArguments(args, input)
         if (!limits || issue) throw new ToolError(issue ?? '绘图预设未就绪')
-        try { checkDrawingInputs(limits, a.references?.length ?? 0, a.ratio ?? preset?.ratio, a.negative ?? '') } catch (error) { throw new ToolError((error as Error).message) }
-        if (preset?.service === 'comfy' && limits.ratio && !(a.ratio ?? preset.ratio)) throw new ToolError('此工作流需要指定画幅')
+        const a = limits.flexibleSize ? parseToolArguments(flexibleArgs, input) : parseToolArguments(args, input)
+        let size: Drawing['size']
+        try {
+          if (limits.flexibleSize) size = resolvePixels(a) ?? resolvePixels({ ratio: preset?.ratio })
+          checkDrawingInputs(limits, a.references?.length ?? 0, size ? undefined : a.ratio ?? preset?.ratio, a.negative ?? '', size)
+        } catch (error) { throw new ToolError((error as Error).message) }
+        if (preset?.service === 'comfy' && limits.ratio && !limits.flexibleSize && !(a.ratio ?? preset.ratio)) throw new ToolError('此工作流需要指定画幅')
         const extras = (a.extras ?? []).map(i => { if (i >= config.extras.length) throw new ToolError('附加词编号无效'); return config.extras[i] })
         const referenceIds = a.references ?? []
         const references = referenceIds.map(id => {
@@ -50,7 +60,7 @@ export function illustration(draw: DrawTool): ModuleDefinition<IllustrationConfi
           if (!assetId) throw new ToolError('参考图不可用，请选用当前会话的插画、消息附图或实体素材。')
           return assetId
         })
-        return { referenceIds, drawing: drawingSchema.parse({ ratio: a.ratio ?? preset?.ratio, prompt: promptText(config.permanent, extras, a.scene), negative: a.negative ?? '', references }) }
+        return { referenceIds, drawing: drawingSchema.parse({ ...(size ? { size } : { ratio: a.ratio ?? preset?.ratio }), prompt: promptText(config.permanent, extras, a.scene), negative: a.negative ?? '', references }) }
       }
       const target = preset ? `${imageServices[preset.service]} · ${preset.name} · ${preset.service === 'comfy' ? `127.0.0.1:${preset.port}` : preset.service === 'compatible' ? `${preset.baseUrl} · ${preset.model}` : preset.model}` : '未配置'
       const execute = async (d: Drawing, signal: AbortSignal): Promise<ModuleToolResult> => {
@@ -58,18 +68,27 @@ export function illustration(draw: DrawTool): ModuleDefinition<IllustrationConfi
         const resource = await draw(preset, d, signal)
         return { content: [{ type: 'text' as const, text: '插画已作为本条回复的资源保存，由应用展示。不要在正文中另写图片链接。' }], details: undefined, resources: [resource] }
       }
-      // 拟写提示词只影响手动拟写，不应使已授予的角色绘图权限失效。
+      // 拟写要求只指导模型填写 scene，不改变绘图授权范围。
       const toolPreset = preset && { ...preset, name: undefined, draftPrompt: undefined, draftModelProfileId: undefined }
       const automatic = {
         range: 'all' as const, durations: ['session' as const], identity: [],
         scope: `本会话自动绘图 · ${target}`, label: '本会话自动绘图', confirmLabel: '开启自动绘图',
         notice: `此角色可用当前配置连续绘图，不再逐张确认。${limits?.maxRefs ? `选用的会话插画、实体素材${attached.length ? '和当前消息附图' : ''}会作为参考图发送给绘图服务。` : ''}每次绘图都可能产生费用。`,
       }
+      const sizeGuide = limits?.flexibleSize ? `用户指定比例时传 ratio，指定像素时传 width 和 height。未指定时省略三项，${preset?.ratio ? `沿用 ${preset.ratio}` : '由工作流自动决定尺寸'}。` : ''
+      const draftPrompt = preset?.draftPrompt?.trim()
       const referenceGuide = limits?.maxRefs
         ? `${limits.minRefs > 0 ? '必须提供' : '可提供'} ${referenceRange(limits)}参考图。references 按顺序填写消息附图或会话插画的 resourceId，或实体素材 ID。实体素材：${JSON.stringify(sources)}。会话插画（最新生成的在前）：${JSON.stringify(Array.from(illustrations.values(), ({ resourceId, name }) => ({ resourceId, name })))}。同一轮要先出图再参考它绘图时，等上一批出图成功，再在下次调用的 references 填入结果里注明可用作绘图参考图的 resourceId。在 scene 中说明各图用途。`
         : '不接受参考图。'
       return [{
         toolId: 'draw', issue,
+        systemInstruction: draftPrompt ? [
+          '<image_generation_rules>',
+          '以下规则只适用于 generate_image 的 scene 参数，不适用于普通回复，也不要求你调用绘图工具。',
+          '调用 generate_image 时，必须按以下要求拟写 scene：',
+          draftPrompt,
+          '</image_generation_rules>',
+        ].join('\n') : undefined,
         onResourcesPublished: limits?.maxRefs ? resources => {
           const references = resources.flatMap(({ id, content }) => {
             if (content.kind !== 'image') return []
@@ -92,11 +111,12 @@ export function illustration(draw: DrawTool): ModuleDefinition<IllustrationConfi
           const { drawing, referenceIds } = prepare(input)
           const names = drawing.references.map((assetId, i) => illustrations.get(referenceIds[i])?.name
             ?? sources.find(s => s.id === assetId)?.name ?? `消息附图 ${attached.findIndex(image => image.assetId === assetId) + 1}`)
-          return `${target}，可能产生费用。画幅：${drawing.ratio ?? '服务默认'}。参考图：${names.join('、') || '无'}。`
+          const frame = drawing.size ? `${drawing.size.width} × ${drawing.size.height} 像素` : drawing.ratio ?? (limits?.flexibleSize ? '工作流自动' : '服务默认')
+          return `${target}，可能产生费用。画幅：${frame}。参考图：${names.join('、') || '无'}。`
         },
         tool: {
           name: 'generate_image', label: '生成插画', parameters: z.toJSONSchema(parameters),
-          description: `根据本轮对话拟写 scene 并画一张图。常驻词自动加入。extras 可选编号：${JSON.stringify(config.extras.map((text, i) => [i, text]))}。${referenceGuide}`,
+          description: `根据本轮对话拟写 scene 并画一张图。常驻词自动加入。extras 可选编号：${JSON.stringify(config.extras.map((text, i) => [i, text]))}。${sizeGuide}${referenceGuide}`,
           approvalPolicy: input => {
             const { drawing, referenceIds } = prepare(input)
             return { onceLabel: '允许这次绘图', rules: [

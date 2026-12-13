@@ -11,7 +11,7 @@ export async function cloudImage(preset: Exclude<ImagePreset, { service: 'comfy'
   const { model, service } = preset, { prompt, negative } = drawing
   const ratio = drawing.ratio ?? preset.ratio, size = ratio && imageSizes[ratio]
   const limits = drawingLimits(preset)
-  checkDrawingInputs(limits, refs.length, ratio, negative)
+  checkDrawingInputs(limits, refs.length, ratio, negative, drawing.size)
   const post = (url: string, value: unknown, auth: Record<string, string>) => request(url, signal, { ...jsonBody(value), headers: { 'Content-Type': 'application/json', ...auth } }, key).then(json)
   const bearer: Record<string,string> = key ? { Authorization: `Bearer ${key}` } : {}
   const inline = () => refs.map(data => `data:image/png;base64,${data.toString('base64')}`)

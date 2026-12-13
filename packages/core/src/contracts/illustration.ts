@@ -1,4 +1,6 @@
 import { z } from 'zod'
+import { pixelSize } from './drawing-size'
+export { aspectRatio, pixelSize, resolvePixels } from './drawing-size'
 import { inspectWorkflow, type DrawingLimits } from './comfy-workflow'
 export { comfyModelSlots, inspectWorkflow, referenceSlot, referenceRange, checkDrawingInputs, type DrawingLimits } from './comfy-workflow'
 import type { EntityAppearance } from './appearance'
@@ -64,7 +66,7 @@ export function imageSources(assets: ImageLibrary, appearance?: EntityAppearance
   return Array.from(sources, ([id, name]) => ({ id, name })).filter(item => !excluded.has(item.id))
 }
 const maxDrawingReferences = 8
-export const drawingSchema = z.strictObject({ ratio: imageRatio.optional(), prompt: z.string().trim().min(1).max(100_000), negative: z.string().max(10000), references: z.array(z.uuid()).max(maxDrawingReferences) })
+export const drawingSchema = z.strictObject({ ratio: imageRatio.optional(), size: pixelSize.optional(), prompt: z.string().trim().min(1).max(100_000), negative: z.string().max(10000), references: z.array(z.uuid()).max(maxDrawingReferences) })
 export type Drawing = z.infer<typeof drawingSchema>
 export function promptText(permanent: string, extras: string[], scene: string) { return [permanent, ...extras, scene].filter(t => t.trim()).join('\n\n') }
 export const imageTarget = z.strictObject({ sessionId: z.uuid(), version: z.int().positive(), messageId: z.uuid(), instanceId: z.uuid(), entityRevision: z.int().positive(), globalRevision: z.int().positive() })

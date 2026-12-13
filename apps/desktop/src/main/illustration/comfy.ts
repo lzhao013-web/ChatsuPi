@@ -1,23 +1,27 @@
 import { randomUUID, randomInt } from 'node:crypto'
 import { setTimeout } from 'node:timers/promises'
 import { z } from 'zod'
-import { checkDrawingInputs, inspectWorkflow, referenceSlot, imageSizes, type Drawing, type ImagePreset } from '@chatsupi/core/illustration'
+import { checkDrawingInputs, inspectWorkflow, referenceSlot, imageSizes, resolvePixels, type Drawing, type ImagePreset } from '@chatsupi/core/illustration'
 import { bytes, json, jsonBody, request } from './http'
 
 const history = z.record(z.string(), z.object({ status: z.object({ status_str: z.string() }).optional(), outputs: z.record(z.string(), z.unknown()) }))
 const savedImages = z.object({ images: z.array(z.object({ filename: z.string(), subfolder: z.string(), type: z.literal('output') })).min(1) })
 export function prepareWorkflow(preset: Extract<ImagePreset, { service: 'comfy' }>, d: Drawing) {
   const { wf, limits } = inspectWorkflow(preset.workflow, preset.outputNode)
-  const ratio = d.ratio ?? preset.ratio, size = ratio && imageSizes[ratio]
-  checkDrawingInputs(limits, d.references.length, ratio, d.negative)
+  const ratio = d.ratio ?? (d.size ? undefined : preset.ratio)
+  checkDrawingInputs(limits, d.references.length, ratio, d.negative, d.size)
+  const pixels = limits.flexibleSize ? d.size ?? resolvePixels({ ratio }) : undefined
   const loaders = new Map<number, string>()
   const slots: { inputs: Record<string, unknown>; key: string; index: number }[] = []
   for (const { inputs } of Object.values(wf)) for (const [key, value] of Object.entries(inputs)) {
     if (value === '%prompt%') inputs[key] = d.prompt
     else if (value === '%negative%') inputs[key] = d.negative
+    else if (value === '%width?%' || value === '%height?%') {
+      inputs[key] = (value === '%width?%' ? pixels?.width : pixels?.height) ?? 0
+    }
     else if (value === '%width%' || value === '%height%') {
-      if (!size) throw new Error('工作流使用画幅占位符，请指定画幅。')
-      inputs[key] = size[value === '%width%' ? 0 : 1]
+      if (!ratio) throw new Error('工作流使用画幅占位符，请指定画幅。')
+      inputs[key] = imageSizes[ratio][value === '%width%' ? 0 : 1]
     }
     else if (value === '%seed%') inputs[key] = randomInt(2 ** 32)
     else {

@@ -26,7 +26,7 @@ it('工具只接受本实体的素材，不能指定文件路径、服务或模�
   expect(result.content[0]).toMatchObject({ type: 'text', text: expect.stringContaining('不要在正文中另写图片链接') })
   expect(draw).toHaveBeenCalledWith({ ...p, model: 'entity-image' }, { prompt: '全部改写', negative: '', references: [portrait,ref], ratio: '3:2' }, signal)
   expect(config.permanent).toBe('常驻词'); expect(selectedPreset(config,[p]).service).toBe('google'); expect(() => selectedPreset(config,[])).toThrow('有效的全局绘图预设')
-  const [updatedTool] = mod.contributeTools!(config, { ...scope, imageLibrary: [{ id: ref, name: '素材新名称' }], imagePresets: [{ ...p, name: '画室新名称', draftPrompt: '仅给拟写模型的规则' }] })
+  const [updatedTool] = mod.contributeTools!(config, { ...scope, imageLibrary: [{ id: ref, name: '素材新名称' }], imagePresets: [{ ...p, name: '画室新名称' }] })
   expect(updatedTool.scopeIdentity).toBe(tool.scopeIdentity)
   expect(updatedTool.approvalText!.fields(input)).toEqual(tool.approvalText!.fields(input))
 })
@@ -70,6 +70,25 @@ it.each([
   expect(textOnly.issue).toBeUndefined()
   expect(textOnly.tool.parameters).toMatchObject({ properties: { negative: { description: expect.stringContaining('不希望') } } })
   await expect(textOnly.scope({ scene: '雨夜' })).resolves.toContain('参考图：无')
+})
+
+it('所选预设的拟写要求只用于系统指令，不改变工具描述、绘图提示词和授权范围', () => {
+  const mod = illustration(vi.fn())
+  const preset: ImagePreset = { id: crypto.randomUUID(), service: 'google', name: '画室', model: 'image' }
+  const other = { ...preset, id: crypto.randomUUID(), draftPrompt: '其他预设的要求' }
+  const config = { ...mod.defaultConfig, presetId: preset.id, permanent: '水彩' }
+  const scope = { sessionId: crypto.randomUUID(), userPersona: null, workspaceDirectory: null }
+  const toolFor = (draftPrompt?: string) => mod.contributeTools!(config, { ...scope, imagePresets: [other, { ...preset, draftPrompt }] })[0]
+  const standard = toolFor(), custom = toolFor('  用英文描述\n突出光线  ')
+  expect(standard.systemInstruction).toBeUndefined()
+  expect(toolFor(' \n ').systemInstruction).toBeUndefined()
+  expect(custom.tool.description).toBe(standard.tool.description)
+  expect(custom.systemInstruction).toContain('generate_image')
+  expect(custom.systemInstruction).toContain('必须按以下要求拟写 scene：\n用英文描述\n突出光线')
+  expect(custom.systemInstruction).not.toContain(other.draftPrompt)
+  expect(custom.systemInstruction).not.toContain(sceneDraftSystemPrompt())
+  expect(custom.approvalText!.fields({ scene: '街景' })['提示词']).toBe('水彩\n\n街景')
+  expect(custom.scopeIdentity).toBe(standard.scopeIdentity)
 })
 
 it('空白拟写提示词回到内置规则，自定义要求不替换素材边界', () => {

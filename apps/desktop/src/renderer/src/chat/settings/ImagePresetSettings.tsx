@@ -63,14 +63,14 @@ export function ImagePresetSettings({ config, change, act, markDirty }: ModuleSe
             </div>
             <label>API 格式工作流<textarea rows={7} value={preset.workflow} onChange={e => save({ ...preset, workflow: e.target.value })} /></label>
             <ComfyWorkflowModels port={preset.port} workflow={preset.workflow} change={workflow => save({ ...preset, workflow })} />
-            <p className="hint">从 ComfyUI 导出 API 格式 JSON。用 %prompt% 替换正向文本，可选 %negative%、%seed%。LoadImage 的图片名可替换为 %ref1%、%ref2% 等，使用时须按顺序选足参考图。要支持可变张数，可在节点的可选 IMAGE 输入写 %image1?%、%image2?% 等。</p>
+            <p className="hint">从 ComfyUI 导出 API 格式 JSON。用 %prompt% 替换正向文本，可选 %negative%、%seed%。若节点用 0 自动确定尺寸，可成对使用 %width?% 和 %height?% 支持自定义宽高。LoadImage 的图片名可替换为 %ref1%、%ref2% 等，使用时须按顺序选足参考图。要支持可变张数，可在节点的可选 IMAGE 输入写 %image1?%、%image2?% 等。</p>
           </>}
         </SettingsSection>
         <SettingsSection title="画面描述拟写">
           <label>拟写提示词<textarea rows={4} value={preset.draftPrompt ?? ''} maxLength={sceneDraftPromptLimit}
             onChange={e => save({ ...preset, draftPrompt: e.target.value || undefined })}
             placeholder="例如：用英文描述成图，交代主体、动作、镜头和光线。" /></label>
-          <p className="hint">仅在使用此预设拟写画面描述时生效。填写后追加到内置拟写指令，留空只用内置指令。不会作为常驻提示词发送给绘图服务。</p>
+          <p className="hint">手动拟写时，这段提示词会追加到内置指令。本轮角色可用绘图工具时，它也会作为画面描述的拟写规则加入系统指令，即使不绘图也会占用上下文。应用不会把它直接加到绘图提示词里。</p>
         </SettingsSection>
         {preset.service !== 'comfy' && <MediaCredential kind="绘图" name={imageServices[preset.service]} address={preset.service === 'compatible' ? preset.baseUrl : undefined} value={key} update={updateKey} act={act} save={value => window.drawing.saveKey(preset.service, value, preset.service === 'compatible' ? preset.baseUrl : undefined)} />}
       </div> : <section className="settings-empty-state"><h4>{presets.length ? '选择绘图预设' : '还没有绘图预设'}</h4><p>{presets.length ? '从列表选择一份预设进行编辑。' : '新建一份绘图预设后，可供多个实体使用。'}</p></section>}
