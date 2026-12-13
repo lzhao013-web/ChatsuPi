@@ -2878,6 +2878,50 @@ test('v29 已移除卡片遗留的工具历史只排除一次，不覆盖升级�
   expect((await load(id)).toolGroups).toEqual(before.toolGroups)
 })
 
+test('多人会话从此条后删除会排除其他成员被删回复的工具历史', async () => {
+  const { id, entity } = await setup()
+  const before = await runWithApproval(id)
+  const guest = await command({ type: 'entity.create', name: '访客', presetId: null })
+  if (guest.kind !== 'entity') throw new Error('未创建第二位成员')
+  await edit(id, { type: 'session.members', memberIds: [entity.id, guest.id] })
+  const invited = await load(id)
+  expect(invited.session!.entityId).toBe(guest.id)
+  expect(invited.toolGroups).toHaveLength(0)
+  await edit(id, { type: 'message.deleteAfter', messageId: before.session!.messages[0].id })
+  await edit(id, { type: 'session.speaker', speakerId: entity.id })
+  const after = await load(id)
+  expect(after.session!.messages).toEqual(invited.session!.messages.slice(0, 1))
+  expect(after.preview?.ok).toBe(true)
+  expect(after.toolGroups).toEqual(before.toolGroups.map(group => ({ ...group, enabled: false })))
+  expect(after.toolCalls).toEqual(before.toolCalls)
+})
+
+test('批量整理按完整工具批次排除、恢复，保留聊天消息、历史位置和运行记录', async () => {
+  const { id } = await setup()
+  responsePlan = ['tool', 'tool', 'answer']; batchSize = 2
+  const before = await runWithApproval(id, true)
+  await page.reload(); await openSession(page, '工具验收会话')
+  await page.getByRole('button', { name: '上下文', exact: true }).click()
+  await page.getByRole('button', { name: /^上下文预览/ }).click()
+  await page.getByRole('button', { name: '批量整理' }).click()
+  const batch = page.getByRole('dialog', { name: '批量整理', exact: true })
+  await batch.getByLabel('筛选来源').selectOption({ label: '工具历史' })
+  await expect(batch.getByRole('checkbox')).toHaveCount(2)
+  await batch.getByRole('button', { name: '全选当前结果' }).click()
+  await batch.getByRole('button', { name: '排除上下文' }).click()
+  await expect(batch.getByText('已排除', { exact: true })).toHaveCount(2)
+  const excluded = await load(id)
+  expect(excluded.session!.messages).toEqual(before.session!.messages)
+  expect(excluded.toolGroups).toEqual(before.toolGroups.map(group => ({ ...group, enabled: false })))
+  expect(excluded.preview?.ok && excluded.preview.value.messages.some(message => message.toolGroupId)).toBe(false)
+  await batch.getByRole('button', { name: '撤销上次排除（2 项）' }).click()
+  await expect(batch.getByText('已排除', { exact: true })).toHaveCount(0)
+  const restored = await load(id)
+  expect(restored.toolGroups).toEqual(before.toolGroups)
+  expect(restored.runs).toEqual(before.runs)
+  expect(restored.toolCalls).toEqual(before.toolCalls)
+})
+
 test('可单独删除完整工具历史，其他组和执行记录保留，取消删除不改动数据', async () => {
   const { id } = await setup(); responsePlan = ['tool', 'tool', 'answer']; batchSize = 2
   const before = await runWithApproval(id, true), [first, second] = before.toolGroups

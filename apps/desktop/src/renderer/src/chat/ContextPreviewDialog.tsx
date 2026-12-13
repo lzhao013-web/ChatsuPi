@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ChevronDown, Code, Info } from 'lucide-react'
-import type { ChatInputPreview, ChatInputPreviewQuery, SessionChatState } from '@chatsupi/core/chat-contracts'
+import { ChevronDown, Code, Info, ListChecks } from 'lucide-react'
+import type { ChatCommand, ChatInputPreview, ChatInputPreviewQuery, SessionChatState } from '@chatsupi/core/chat-contracts'
 import { Button } from '../components/ui/button'
 import { Dialog } from '../components/ui/dialog'
 import { contextWindowSources } from './ContextUsage'
 import { ContextInputReader } from './ContextInputReader'
+import { ContextBatchDialog } from './ContextBatchDialog'
 import { inputCategories, type InputCategory, type ReadyPreview } from './context-reader'
 import './context-preview.css'
 
@@ -61,13 +62,14 @@ function Inspection({ data }: { data: ReadyPreview }) {
   </>
 }
 
-export function ContextPreviewDialog({ state, modelChooses, query: intent, tokenRevision, onClose, editSource }: {
+export function ContextPreviewDialog({ state, modelChooses, query: intent, tokenRevision, onClose, editSource, busy, save }: {
   state: SessionChatState; modelChooses: boolean; query: ChatInputPreviewQuery; tokenRevision: number
-  onClose: () => void; editSource: (id: string) => void
+  onClose: () => void; editSource: (id: string) => void; busy: boolean; save: (command: ChatCommand) => Promise<void>
 }) {
   const { scene } = state.session
   const revision = state.global.revision
   const [speaker, setSpeaker] = useState(scene?.nextSpeakerId)
+  const [organizing, setOrganizing] = useState(false)
   const selectable = !!scene && (intent.type === 'send' || intent.type === 'generate')
   const query = useMemo(() => selectable ? { ...intent, speakerId: speaker } : intent, [intent, selectable, speaker])
   const [result, setResult] = useState<{ query: ChatInputPreviewQuery; revision: number; data: ChatInputPreview } | null>(null)
@@ -82,7 +84,11 @@ export function ContextPreviewDialog({ state, modelChooses, query: intent, token
   const currentMember = data?.ok && data.speakerId === state.session.entityId
   const items = state.preview.ok ? state.preview.value.items : state.preview.items
   const editableIds = new Set(currentMember ? items.filter(item => item.source.kind !== 'tool').map(item => item.entryId) : [])
-  return <Dialog title="上下文预览" className="input-preview-dialog" closeOnBackdrop closeLabel="关闭上下文预览" onClose={onClose} footer={<div className="input-preview-footer">
+  const canOrganize = currentMember || (data && !data.ok && (!scene || (selectable && speaker === state.session.entityId)))
+  if (organizing) return <ContextBatchDialog key={state.session.id} state={state} data={data} busy={busy} save={save} back={() => setOrganizing(false)} />
+  return <Dialog title="上下文预览" className="input-preview-dialog" closeOnBackdrop closeLabel="关闭上下文预览" onClose={onClose}
+    headerContent={canOrganize && <Button type="button" variant="secondary" className="ml-auto" disabled={busy} onClick={() => setOrganizing(true)}><ListChecks size={16} aria-hidden="true" />批量整理</Button>}
+    footer={<div className="input-preview-footer">
     <p className="hint">发送前估算，不是接口用量。不含输出和后续工具调用。</p><Button type="button" variant="secondary" onClick={onClose}>关闭</Button>
   </div>}>
     {selectable && <label className="mb-3 block">发言视角<select value={speaker} onChange={event => setSpeaker(event.target.value)}>{scene.memberIds.map(id => <option key={id} value={id}>{scene.names[id]}</option>)}</select></label>}

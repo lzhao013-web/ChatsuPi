@@ -72,7 +72,7 @@ export function useChat() {
     if (isRunCommand(command) || command.type === 'session.fork' || command.type === 'session.speaker' || command.type === 'scene.auto-reply' || command.type === 'status.action') {
       command = { ...command, version: await afterSettings(command.version, pendingSettings.current.get(command.sessionId)) }
     }
-    if (isRunCommand(command) || command.type === 'message.version' || command.type === 'message.delete' || command.type === 'session.delete') {
+    if (isRunCommand(command) || command.type === 'message.version' || command.type === 'message.delete' || command.type === 'message.deleteAfter' || command.type === 'session.delete') {
       dismissMemoryNotice(command.sessionId)
     }
     if (command.type === 'send' || command.type === 'generate' || command.type === 'scene.auto-reply') {

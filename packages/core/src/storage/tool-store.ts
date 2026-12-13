@@ -47,16 +47,21 @@ export class ToolStore {
   saveGroup(sessionId: string, group: ToolGroup): void {
     this.db.prepare('INSERT INTO tool_groups VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET json = excluded.json').run(group.id, sessionId, JSON.stringify(group))
   }
+  setGroupParticipation(sessionId: string, ids: string[], enabled: boolean): void {
+    this.db.prepare(`UPDATE tool_groups SET json = json_set(json, '$.enabled', json(?))
+      WHERE session_id = ? AND id IN (SELECT value FROM json_each(?))`).run(JSON.stringify(enabled), sessionId, JSON.stringify(ids))
+  }
   excludeForRuns(sessionId: string, runIds: string[]): void {
     this.db.prepare(`UPDATE tool_groups SET json = json_set(json, '$.enabled', json('false'))
       WHERE session_id = ? AND json_extract(json, '$.enabled') = 1
         AND json_extract(json, '$.runId') IN (SELECT value FROM json_each(?))`).run(sessionId, JSON.stringify(runIds))
   }
-  excludeForMessage(sessionId: string, messageId: string): void {
-    this.db.prepare(`UPDATE tool_groups SET json = json_set(json, '$.enabled', json('false'))
-      WHERE session_id = ? AND (json_extract(json, '$.beforeMessageId') = ? OR json_extract(json, '$.runId') IN (
-        SELECT id FROM chat_runs WHERE session_id = ? AND reply_id = ?
-      ))`).run(sessionId, messageId, sessionId, messageId)
+  excludeForMessages(sessionId: string, messageIds: string[]): void {
+    this.db.prepare(`WITH removed AS (SELECT value FROM json_each(?))
+      UPDATE tool_groups SET json = json_set(json, '$.enabled', json('false'))
+      WHERE session_id = ? AND (json_extract(json, '$.beforeMessageId') IN removed OR json_extract(json, '$.runId') IN (
+        SELECT id FROM chat_runs WHERE session_id = ? AND reply_id IN removed
+      ))`).run(JSON.stringify(messageIds), sessionId, sessionId)
   }
   deleteGroup(sessionId: string, groupId: string): void {
     const result = this.db.prepare('DELETE FROM tool_groups WHERE session_id = ? AND id = ?').run(sessionId, groupId)

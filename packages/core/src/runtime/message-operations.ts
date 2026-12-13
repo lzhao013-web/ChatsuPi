@@ -8,7 +8,7 @@ import type { RunService } from './runs'
 import { appendMessage } from './run-input'
 import { selectInitialGreeting, selectReplyVersion } from './reply-versions'
 import { MemoryStore } from '../storage/memory-store'
-import { formatMemoryNotice, planMemorySync, runMemoryChanges } from './memory-sync'
+import { formatMemoryNotice, memoryWriteMessageIds, planMemorySync, runMemoryChanges } from './memory-sync'
 import { ToolStore } from '../storage/tool-store'
 import type { ChatDependencies } from './chat-dependencies'
 
@@ -27,8 +27,8 @@ export class MessageOperations {
     this.tools = new ToolStore(store.db)
   }
 
-  private author(session: Session) {
-    const entity = this.store.historicalEntity(session.entityId)
+  private author(session: Session, id = session.entityId) {
+    const entity = this.store.historicalEntity(id)
     return entity && sceneMember(entity, session.scene?.options)
   }
   private assertMemoryIdle(bookIds: Iterable<string>, entity: Entity): void {
@@ -47,6 +47,75 @@ export class MessageOperations {
     const entry = session.context.entries.find((item) => item.source.kind === 'message' && item.source.messageId === messageId)
     if (!entry || entry.source.kind !== 'message') throw new Error('消息上下文引用不存在')
     return entry as MessageEntry
+  }
+
+  private deleteMessages(session: Session, messageId: string, after: boolean) {
+    if (after && this.isActive(session.id)) throw new Error('请等待生成结束后再删除后续消息')
+    const index = session.messages.findIndex(message => message.id === messageId)
+    if (index < 0) throw new Error('消息不属于当前会话或已删除')
+    const targets = after ? session.messages.slice(index + 1) : [session.messages[index]]
+    if (!targets.length) throw new Error('此条之后没有消息')
+    const ids = targets.map(message => message.id)
+    const removed = new Set(ids)
+    const previousMessageId = after ? messageId : session.messages[index - 1]?.id ?? null
+    const references = new Map(session.context.entries.flatMap(entry => entry.source.kind === 'message' && removed.has(entry.source.messageId)
+      ? [[entry.source.messageId, entry.id] as const] : []))
+    for (const id of ids) {
+      this.runs.assertMessageEditable(session.id, id)
+      if (!references.has(id)) throw new Error('消息上下文引用不存在')
+    }
+    const runs = this.store.executions(session.id)
+    const rows = conversationRows(session.messages, runs, this.store.dismissedRunIds(session.id))
+    const attempts = after ? rows.slice(rows.findIndex(row => row.id === messageId) + 1) : rows
+    const dismissed = attempts.flatMap(row => row.message ? [] : row.attempts
+      .filter(run => run.status !== 'running' && (after || run.afterMessageId === messageId)).map(run => run.id))
+
+    // 消息可以被调序。按实际运行顺序收集各作者当前版本的写入，交给记忆同步逆序回滚。
+    const calls = targets.some(message => message.runId) ? this.tools.calls(session.id) : []
+    const writes = new Set(memoryWriteMessageIds(session, runs, calls))
+    const authors = new Map(targets.flatMap(message => message.runId && writes.has(message.id)
+      ? [[message.runId, message.speaker?.id ?? session.entityId] as const] : []))
+    const entities = new Map([...new Set(authors.values())].map(id => [id, this.author(session, id)]))
+    const changes = runs.flatMap(run => {
+      const owner = authors.get(run.id)
+      const entity = owner && entities.get(owner)
+      return entity ? runMemoryChanges(calls, runs, run.id, entity, session.id, this.registry) : []
+    })
+    const plan = planMemorySync(this.memory, changes, [])
+    for (const entity of entities.values()) if (entity) this.assertMemoryIdle(plan.nextEntries.keys(), entity)
+
+    const clean = (context: Session['context']) => {
+      context.entries = context.entries.filter(entry => entry.source.kind !== 'message' || !removed.has(entry.source.messageId))
+      for (const key of ['hiddenMessages', 'knownAtDeparture'] as const) {
+        if (context[key]) context[key] = context[key].filter(id => !removed.has(id))
+      }
+      for (const edits of Object.values(context.statusEdits ?? {})) for (const id of ids) delete edits[id]
+      for (const actions of Object.values(context.statusActions ?? {})) for (const id of ids) delete actions[id]
+      for (const journal of Object.values(context.statusActionJournal ?? {})) for (const action of journal) {
+        if (action.afterMessageId && removed.has(action.afterMessageId)) action.afterMessageId = previousMessageId
+      }
+    }
+    this.store.transaction(() => {
+      for (const [bookId, entries] of plan.nextEntries) this.memory.restore(bookId, entries)
+      this.dismissAttempts(session.id, dismissed)
+      this.tools.excludeForMessages(session.id, ids)
+      new SpeechStore(this.store.db).removeMessages(session.id, ids)
+      if (session.scene) {
+        const entryIds = new Set(references.values())
+        for (const id of this.store.scenes.contextOwners(session.id)) {
+          if (id === session.entityId) continue
+          const member = this.store.scenes.context(session.id, id)!
+          clean(member)
+          if (member.systemOrder) member.systemOrder = member.systemOrder.filter(entryId => !entryIds.has(entryId))
+          this.store.scenes.saveContext(session.id, id, member, member.speech)
+        }
+      }
+      clean(session.context)
+      session.messages = session.messages.filter(message => !removed.has(message.id))
+      this.store.saveSession(session)
+    })
+    const notice = formatMemoryNotice('delete', plan)
+    if (notice) this.emit({ type: 'memory.notice', sessionId: session.id, message: notice })
   }
 
   apply(session: Session, command: Extract<ChatCommand, { type: `message.${string}` | 'execution.dismiss' }>) {
@@ -107,55 +176,10 @@ export class MessageOperations {
         })
         break
       }
-      case 'message.delete': {
-        session = this.store.forMessage(session, command.messageId)
-        this.runs.assertMessageEditable(session.id, command.messageId)
-        this.messageEntry(session, command.messageId)
-        const position = session.messages.findIndex((message) => message.id === command.messageId)
-        const target = session.messages[position]
-        const previousMessageId = session.messages[position - 1]?.id ?? null
-        const removeMessageReferences = (context: Session['context']) => {
-          let changed = false
-          for (const key of ['hiddenMessages', 'knownAtDeparture'] as const) {
-            if (!context[key]?.includes(command.messageId)) continue
-            context[key] = context[key].filter(id => id !== command.messageId)
-            changed = true
-          }
-          for (const journal of Object.values(context.statusActionJournal ?? {})) for (const action of journal) {
-            if (action.afterMessageId === command.messageId) { action.afterMessageId = previousMessageId; changed = true }
-          }
-          return changed
-        }
-        const entity = this.author(session)
-        const runs = this.store.executions(session.id)
-        const cards = conversationRows(session.messages, runs, this.store.dismissedRunIds(session.id))
-        const removedAttempts = cards.flatMap(row => row.message ? [] : row.attempts
-          .filter(run => run.afterMessageId === command.messageId && run.status !== 'running').map(run => run.id))
-        const changes = entity && target?.runId ? runMemoryChanges(this.tools.calls(session.id), runs, target.runId, entity, session.id, this.registry) : []
-        const plan = planMemorySync(this.memory, changes, [])
-        if (entity) this.assertMemoryIdle(plan.nextEntries.keys(), entity)
-        this.store.transaction(() => {
-          for (const [bookId, entries] of plan.nextEntries) this.memory.restore(bookId, entries)
-          this.dismissAttempts(session.id, removedAttempts)
-          this.tools.excludeForMessage(session.id, command.messageId)
-          new SpeechStore(this.store.db).removeMessage(session.id, command.messageId)
-          for (const edits of Object.values(session.context.statusEdits ?? {})) delete edits[command.messageId]
-          for (const actions of Object.values(session.context.statusActions ?? {})) delete actions[command.messageId]
-          removeMessageReferences(session.context)
-          if (session.scene) for (const id of this.store.scenes.contextOwners(session.id)) {
-            if (id === session.entityId) continue
-            const member = this.store.session(session.id, id)
-            if (removeMessageReferences(member.context)) this.store.scenes.saveContext(session.id, id,
-              { ...member.context, entries: member.context.entries.filter(entry => entry.source.kind !== 'message' || entry.source.messageId !== command.messageId) }, member.settings.speech)
-          }
-          session.messages = session.messages.filter((message) => message.id !== command.messageId)
-          session.context.entries = session.context.entries.filter((entry) => entry.source.kind !== 'message' || entry.source.messageId !== command.messageId)
-          this.store.saveSession(session)
-        })
-        const notice = formatMemoryNotice('delete', plan)
-        if (notice) this.emit({ type: 'memory.notice', sessionId: session.id, message: notice })
+      case 'message.delete':
+      case 'message.deleteAfter':
+        this.deleteMessages(session, command.messageId, command.type === 'message.deleteAfter')
         break
-      }
       case 'message.move': {
         this.runs.assertMessageEditable(session.id, command.messageId)
         const index = session.messages.findIndex((message) => message.id === command.messageId)

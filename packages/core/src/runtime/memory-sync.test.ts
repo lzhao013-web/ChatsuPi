@@ -221,6 +221,10 @@ describe('场景中的记忆与工具授权', () => {
     const content = JSON.stringify(view.messages)
     expect(content).toContain('只分享公开结论'); expect(content).toContain('第二位的笔记')
     expect(content).not.toContain('初始偏好'); expect(content).not.toContain('read-a')
+    const batch = { type: 'context.participation' as const, sessionId, version: next.version, enabled: false,
+      messageIds: [next.messages.at(-1)!.id], groupIds: [afterA.toolGroups[0].id] }
+    expect(() => service.command(batch)).toThrow('工具历史')
+    expect((await service.load(sessionId)).session).toEqual(next)
     planToolThenAnswer([{id:'read-b',args:{operation:'read',book:bookId,key:'pref'}}], '另一份公开结论')
     const b = await service.command({type:'generate',sessionId,version:next.version})
     if (b.kind !== 'run') throw new Error('未启动成员运行')
@@ -228,6 +232,13 @@ describe('场景中的记忆与工具授权', () => {
     expect(events).toContainEqual({type:'tool.approval',sessionId,runId:b.id,callId:'read-b',approvalId:expect.any(String),pending:true})
     expect(afterB.toolGrants.map(g=>g.instanceId)).toEqual(expect.arrayContaining([sharedId,bookId]))
     expect(afterB.session!.scene!.nextSpeakerId).toBe(first.entityId)
+    await service.command({ ...batch, version: afterB.session!.version })
+    const organized = await service.load(sessionId)
+    expect(organized.toolGroups[0]).toEqual({ ...afterA.toolGroups[0], enabled: false })
+    const other = await service.previewInput({ type: 'generate', sessionId, version: organized.session!.version, speakerId: member.id })
+    if (!other.ok) throw new Error(other.error)
+    expect(JSON.stringify(other.messages)).not.toContain('只分享公开结论')
+    expect(JSON.stringify(other.messages)).toContain('read-b')
   })
 })
 
@@ -421,6 +432,43 @@ describe('记忆本回滚、版本切换、冲突保护与未完成恢复', () =
     expect((await service.load(null)).sessions.map(({ id }) => id)).toEqual([sessionId, newerFork.id, fork.id])
   })
 
+  it('批量调整消息和工具历史只改参与状态，删除后续消息按写入顺序回滚记忆并保留执行记录', async () => {
+    const { service, sessionId, localId, waitRun, planToolThenAnswer } = await createHarness()
+    const send = async (id: string, content: string) => {
+      planToolThenAnswer([{ id, args: { operation: 'upsert', book: localId, key: 'route', content } }], content)
+      const run = await service.command({ type: 'send', sessionId, version: (await service.load(sessionId)).session!.version, text: `去${content}` })
+      if (run.kind !== 'run') throw new Error('未启动')
+      return waitRun(run.id)
+    }
+    const kept = await send('first', '东门')
+    const anchor = kept.session!.messages.at(-1)!
+    const middle = await send('second', '北港')
+    const before = await send('third', '南站')
+    const batch = { type: 'context.participation' as const, sessionId, version: before.session!.version, enabled: false,
+      messageIds: [anchor.id, middle.session!.messages.at(-1)!.id], groupIds: [before.toolGroups.at(-1)!.id] }
+    expect(() => service.command({ ...batch, groupIds: [...batch.groupIds, randomUUID()] })).toThrow('工具历史')
+    expect((await service.load(sessionId)).session).toEqual(before.session)
+    await service.command(batch)
+    const excluded = await service.load(sessionId)
+    expect(excluded.session!.version).toBe(batch.version + 1)
+    expect(excluded.session!.messages).toEqual(before.session!.messages)
+    expect(excluded.session!.context.entries.filter(entry => entry.source.kind === 'message' && !entry.enabled)).toHaveLength(2)
+    expect(excluded.toolGroups.map(group => group.enabled)).toEqual([true, true, false])
+    expect(excluded.memoryBooks).toEqual(before.memoryBooks)
+    const cut = { type: 'message.deleteAfter', sessionId, messageId: anchor.id, version: excluded.session!.version } as const
+    expect(() => service.command({ ...cut, version: before.session!.version })).toThrow()
+    expect(() => service.command({ ...cut, messageId: randomUUID() })).toThrow()
+    await service.command(cut)
+    const after = await service.load(sessionId)
+    expect(after.session!.version).toBe(cut.version + 1)
+    expect(after.session!.messages).toEqual(kept.session!.messages)
+    expect(after.session!.context.entries.filter(item => item.source.kind === 'message')).toHaveLength(kept.session!.messages.length)
+    expect(after.toolGroups.map(group => group.enabled)).toEqual([true, false, false])
+    expect(after.toolCalls).toEqual(before.toolCalls)
+    expect(after.executions).toEqual(before.executions)
+    expect(after.memoryBooks.find(book => book.instanceId === localId)!.entries).toMatchObject([{ key: 'route', content: '东门' }])
+  })
+
   it('成功写入的历史记录损坏时仍可查看会话，但不删除回复或部分回滚记忆', async () => {
     const { db, service, sessionId, localId, waitRun, planToolThenAnswer } = await createHarness()
     planToolThenAnswer([
@@ -437,6 +485,8 @@ describe('记忆本回滚、版本切换、冲突保护与未完成恢复', () =
       .run('{', run.id, 'damaged-write')
     const damaged = await service.load(sessionId)
     await expect(service.previewInput({ type: 'regenerate', sessionId, version: damaged.session!.version, messageId: reply.id })).rejects.toThrow('记忆写入记录损坏')
+    expect(() => service.command({ type: 'message.deleteAfter', sessionId, version: damaged.session!.version, messageId: damaged.session!.messages[0].id }))
+      .toThrow('记忆写入记录损坏')
     expect(() => service.command({ type: 'message.delete', sessionId, version: damaged.session!.version, messageId: reply.id }))
       .toThrow('记忆写入记录损坏')
     const after = await service.load(sessionId)

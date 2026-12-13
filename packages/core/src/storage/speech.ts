@@ -55,8 +55,9 @@ export class SpeechStore {
   remove(sessionId: string, id: string): void {
     this.db.prepare('DELETE FROM speech_clips WHERE session_id = ? AND id = ?').run(sessionId, id)
   }
-  removeMessage(sessionId: string, messageId: string): void {
-    this.db.prepare('DELETE FROM speech_clips WHERE session_id = ? AND message_id = ?').run(sessionId, messageId)
+  removeMessages(sessionId: string, messageIds: string[]): void {
+    this.db.prepare('DELETE FROM speech_clips WHERE session_id = ? AND message_id IN (SELECT value FROM json_each(?))')
+      .run(sessionId, JSON.stringify(messageIds))
   }
   audio(kind: 'reference' | 'clip' | 'asset', id: string): Buffer | undefined {
     if (kind === 'asset') return this.db.prepare(`SELECT wav FROM speech_clips WHERE id=? UNION ALL

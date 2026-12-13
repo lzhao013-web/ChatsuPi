@@ -138,6 +138,18 @@ export function ConversationTimeline({ state, readingLayout, actions: { busy, se
     else if (ref.kind === 'preset') setEditor({ kind: 'presets', presetId: ref.id })
     else setEditor({ kind: 'entity', entity: state.entities.find(e => e.id === ref.id)! })
   }}>打开「{ref.label}」</button>))
+  async function deleteAfter(index: number, rowIndex: number) {
+    const count = session.messages.length - index - 1
+    const cards = rows.length - rowIndex - 1 - count
+    const writes = new Set(state.memoryWriteMessageIds)
+    const rollback = session.messages.slice(index + 1).some(item => writes.has(item.id))
+    if (await ask({
+      title: '删除后续消息？',
+      description: `保留第 ${index + 1} 条消息及之前的内容，删除后面的 ${count} 条消息${cards ? `并移除 ${cards} 张执行卡片` : ''}。`,
+      impact: `对应语音将删除，关联工具历史将从上下文排除。${rollback ? '这些回复写入且未被后续修改的记忆也会回滚。' : ''}原始执行记录和历史请求仍保留。`,
+      warning: '此操作无法撤销。', confirmLabel: '删除后续消息', tone: 'danger', destructiveIcon: true,
+    })) send({ type: 'message.deleteAfter', sessionId: session.id, version: session.version, messageId: session.messages[index].id })
+  }
   async function removeSpeech(clipId: string, sessionId: string) {
     if (!await ask({ title: '删除语音？', description: '只删除这段音频，消息和参考音频保留。', confirmLabel: '删除语音', cancelLabel: '取消', tone: 'danger' })) return
     try { await window.chatsupiSpeech.remove(sessionId, clipId) }
@@ -254,6 +266,8 @@ export function ConversationTimeline({ state, readingLayout, actions: { busy, se
                 <pre>{JSON.stringify(message.initialization, null, 2)}</pre>
               </details>}
               <div className="message-more-divider" role="separator" />
+              {index < session.messages.length - 1 && <button type="button" className="danger-button" disabled={statusLocked || statusPending}
+                onClick={() => activate(() => void deleteAfter(index, rowIndex))}><Trash2 size={14} aria-hidden="true" />从此条后删除</button>}
               <button type="button" className="danger-button" disabled={busy || locked} onClick={() => activate(() => void (async () => {
                 const hasMemoryWrites = state.memoryWriteMessageIds.includes(message.id)
                 if (await ask({

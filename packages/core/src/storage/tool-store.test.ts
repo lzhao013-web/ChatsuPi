@@ -43,7 +43,7 @@ describe('工具上下文历史的排除和删除', () => {
       const unrelated = add('unrelated', 'other-reply', 'other-reply')
       const otherSession = add('other-session', 'another-reply', 'another-reply', 'other')
       const calls = store.calls('session')
-      store.excludeForMessage('session', 'reply')
+      store.excludeForMessages('session', ['reply'])
       expect(store.groups('session')).toEqual([...[original, replacement, anchored, legacy].map((group) => ({ ...group, enabled: false })), unrelated])
       expect(store.groups('other')).toEqual([otherSession])
       expect(store.calls('session')).toEqual(calls)
@@ -54,7 +54,7 @@ describe('工具上下文历史的排除和删除', () => {
     const { db, store, add } = fixture()
     try {
       const group = add('run', 'reply', 'user')
-      store.excludeForMessage('session', 'user')
+      store.excludeForMessages('session', ['user'])
       expect(store.groups('session')).toEqual([{ ...group, enabled: false }])
     } finally { db.close() }
   })

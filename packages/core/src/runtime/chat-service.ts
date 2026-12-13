@@ -438,9 +438,36 @@ export class ChatService {
             this.store.saveSession(session); return { kind: 'done' }
           })
       }
+      case 'context.participation': {
+        const session = this.query.session(command.sessionId, command.version)
+        if (this.isActive(session.id)) throw new Error('请等待生成结束后再整理上下文')
+        const pending = new Set(command.messageIds)
+        const anchors = new Set<string>()
+        for (const entry of session.context.entries) {
+          if (entry.source.kind !== 'message') continue
+          if (entry.mode.kind === 'message') anchors.add(entry.source.messageId)
+          if (pending.delete(entry.source.messageId)) entry.enabled = command.enabled
+        }
+        if (pending.size) throw new Error('所选消息不属于当前会话或已删除')
+        if (command.groupIds.length) {
+          const groups = new Set(command.groupIds)
+          for (const group of this.tools.contextGroups(session.id, session.scene && session.entityId)) {
+            if (!groups.delete(group.id)) continue
+            if (command.enabled && group.beforeMessageId !== null && !anchors.has(group.beforeMessageId)) {
+              throw new Error('工具历史的位置失效，请先在「工具与授权」中重新定位')
+            }
+          }
+          if (groups.size) throw new Error('所选工具历史不属于当前会话或成员，或已删除')
+        }
+        this.store.transaction(() => {
+          if (command.groupIds.length) this.tools.setGroupParticipation(session.id, command.groupIds, command.enabled)
+          this.store.saveSession(session)
+        })
+        break
+      }
       case 'execution.dismiss': this.messages.apply(this.store.session(command.sessionId), command); break
       case 'message.insert': case 'message.save': case 'message.version': case 'message.greeting':
-      case 'message.delete': case 'message.move': this.messages.apply(this.query.session(command.sessionId, command.version), command); break
+      case 'message.delete': case 'message.deleteAfter': case 'message.move': this.messages.apply(this.query.session(command.sessionId, command.version), command); break
       case 'processing.recover': {
         const session = this.query.session(command.sessionId, command.version)
         if (this.isActive(session.id)) throw new Error('请等待当前生成或结算结束')

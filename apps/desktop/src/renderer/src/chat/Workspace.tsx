@@ -335,7 +335,7 @@ export function Workspace() {
       } as CSSProperties)
     : undefined
   const previewFromUsage = editor?.kind === 'input-preview' && editor.fromUsage
-  const inputPreview = previewQuery && state.selection === 'session' && <ContextPreviewDialog state={state} modelChooses={modelChoosesSpeaker} query={previewQuery} tokenRevision={tokenRevision} onClose={() => setEditor(null)} editSource={(id) => {
+  const inputPreview = previewQuery && state.selection === 'session' && <ContextPreviewDialog state={state} save={perform} busy={busy || !!active || !!sceneTurn || statusPending || !!activeInlineEdit} modelChooses={modelChoosesSpeaker} query={previewQuery} tokenRevision={tokenRevision} onClose={() => setEditor(null)} editSource={(id) => {
     const preview = state.preview
     const item = (preview?.ok ? preview.value.items : preview?.items)?.find((item) => item.entryId === id)
     if (id==='scene-public' && session?.scene) setEditor({kind:'scene-settings',scene:state.scenes.find(s=>s.id===session.scene!.id)!})

@@ -90,6 +90,32 @@
 .input-preview-footer > p { flex: 1; }
 .input-preview-footer > button { flex: none; }
 .composer-preview-entry { min-width: 24px; min-height: 24px; padding: 4px; }
+.input-batch-dialog { height: min(760px, calc(100dvh - 48px)); }
+.input-batch-dialog .app-dialog-body { padding-block: 0 12px; scroll-padding-block-start: 100px; }
+.input-batch-toolbar { position: sticky; top: 0; z-index: 1; background: var(--surface-overlay); padding-block: 12px 8px; border-bottom: 1px solid var(--border); }
+.input-batch-filters { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; align-items: center; margin-bottom: 8px; }
+.input-batch-filters select { font-size: var(--ui-small); margin: 0; }
+.input-batch-item { border-bottom: 1px solid var(--border); }
+.input-batch-item[data-selected] { background: color-mix(in srgb, var(--primary) 9%, transparent); }
+.input-batch-row { display: flex; align-items: center; gap: 4px; padding-inline: 5px; }
+.input-batch-row:hover { background: var(--surface-muted); }
+.input-batch-row > label { cursor: pointer; display: grid; grid-template-columns: auto 8.5em minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 38px; min-width: 0; flex: 1; user-select: none; font-size: var(--ui-small); font-weight: 400; }
+.input-batch-role, .input-batch-usage, .input-batch-count { color: var(--muted-foreground); font-size: var(--ui-meta); font-variant-numeric: tabular-nums; }
+.input-batch-role { color: var(--segment); }
+.input-batch-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.input-batch-row button[aria-expanded='true'] svg { transform: rotate(90deg); }
+.input-batch-count { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.input-batch-count button { display: inline-flex; gap: 4px; align-items: center; }
+.input-batch-dialog .app-dialog-actions { margin-left: auto; }
+@media (max-width: 600px) {
+  .input-batch-dialog .app-dialog-body { scroll-padding-block-start: 164px; }
+  .input-batch-filters { grid-template-columns: 1fr 1fr; }
+  .input-batch-filters .ui-search { grid-column: 1 / -1; }
+  .input-batch-row > label { gap: 0 7px; grid-template-columns: auto minmax(0, 1fr) auto; padding-block: 5px; }
+  .input-batch-row input { grid-row: span 2; }
+  .input-batch-text { grid-area: 2 / 2 / 3 / 4; }
+  .input-batch-usage { grid-area: 1 / 3; }
+}
 @media (max-width: 560px) {
   .input-reader-toolbar { position: static; }
   .input-preview-dialog .app-dialog-body { scroll-padding-block-start: 8px; }

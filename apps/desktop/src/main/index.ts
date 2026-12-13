@@ -531,6 +531,7 @@ async function bootstrap(): Promise<void> {
       connection.kind === 'chatgpt-subscription' && !command.config.connections.some(({ id }) => id === connection.id)) : []
     const result = chat.command(command)
     if (command.type === 'message.delete') speech.discard(command.sessionId, command.messageId)
+    if (command.type === 'message.deleteAfter') speech.discardMissing(command.sessionId)
     const deletedSessions = command.type === 'session.delete' ? [command.sessionId]
       : command.type === 'entity.delete' || command.type === 'scene.delete' ? command.confirmedSessionIds ?? [] : []
     for (const id of deletedSessions) { speech.discard(id); drawing.cancel(id) }

@@ -137,6 +137,14 @@ export class SpeechService {
     this.changed({ sessionId })
   }
 
+  discardMissing(sessionId: string): void {
+    if (!this.jobs.size) return
+    const remaining = new Set(this.chat.session(sessionId).messages.map(message => message.id))
+    for (const { sessionId: ownerId, job } of this.jobs.values()) {
+      if (ownerId === sessionId && !remaining.has(job.messageId)) this.cancel(sessionId, job.id)
+    }
+  }
+
   discard(sessionId: string, messageId?: string): void {
     if (messageId === undefined) {
       for (const direction of this.manualDirections.values()) if (direction.sessionId === sessionId) direction.controller.abort()
