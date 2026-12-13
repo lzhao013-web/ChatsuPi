@@ -42,8 +42,8 @@ import { paletteWindowBackground } from '../shared/appearance-palette'
 import { guideModules, upgradeGuideDefaults } from '../presets/guide'
 import { migrateContextText, publicDownload, registerBuiltinModules, importSillyTavernWorldBook, importSillyTavernPreset } from '@chatsupi/modules'
 import { importRemoteImage } from './remote-image'
-import { entityBatchExportSchema, entityExportRequestSchema, entityFileLimit, nativeFileSchema, type EntityFile, type NativeFile } from '@chatsupi/core/exchange'
-import { exportEntityFile } from './entity-file'
+import { sceneExportRequestSchema, type SceneFile, entityBatchExportSchema, entityExportRequestSchema, entityFileLimit, nativeFileSchema, type EntityFile, type NativeFile } from '@chatsupi/core/exchange'
+import { exportEntityFile, exportSceneFile } from './entity-file'
 import { presetImportLimit, presetImportOptionsSchema } from '@chatsupi/core/preset-contracts'
 import { worldBookImportLimit } from '@chatsupi/core/world-books'
 import { assistantPreset } from '../presets/assistant'
@@ -431,9 +431,9 @@ async function bootstrap(): Promise<void> {
   })
   ipcMain.handle(chatChannels.exportNative, async (event, input: unknown) => {
     assertSender(event)
-    const prepare = (file: NativeFile | EntityFile) => {
+    const prepare = (file: NativeFile | EntityFile | SceneFile) => {
       const json = JSON.stringify(file, null, 2) + '\n'
-      if (file.format === 'chatsupi.entity' && Buffer.byteLength(json) > entityFileLimit) throw new Error('实体文件超过 128 MiB，请减少内容后再导出。')
+      if ('images' in file.content && Buffer.byteLength(json) > entityFileLimit) throw new Error('分享文件超过 128 MiB，请减少内容后再导出。')
       const name = Array.from(file.content.name).filter(c => c.charCodeAt(0) >= 32 && !'<>:"/\\|?*'.includes(c)).slice(0, 64).join('').trim() || '未命名'
       return { json, name }
     }
@@ -454,10 +454,12 @@ async function bootstrap(): Promise<void> {
       return true
     }
     const request = entityExportRequestSchema.safeParse(input)
-    const file = request.success ? entityFile(request.data.entityId) : nativeFileSchema.parse(input)
-    const kind = file.format === 'chatsupi.character' ? '角色设定' : file.format === 'chatsupi.entity' ? '实体' : '预设'
+    const scene = sceneExportRequestSchema.safeParse(input)
+    const file = scene.success ? exportSceneFile(mediaChat.scenes.group(scene.data.sceneId), id => mediaChat.entity(id), registry.list(), store.configs.global().characterProfiles ?? [], images)
+      : request.success ? entityFile(request.data.entityId) : nativeFileSchema.parse(input)
+    const kind = file.format === 'chatsupi.scene' ? '场景' : file.format === 'chatsupi.character' ? '角色设定' : file.format === 'chatsupi.entity' ? '实体' : '预设'
     const { json, name } = prepare(file)
-    const result = await dialog.showSaveDialog(window, { title: `导出${kind}`, defaultPath: join(app.getPath('downloads'), `${kind}-${name}.json`), filters: [{ name: 'ChatsuPi JSON', extensions: ['json'] }] })
+    const result = await dialog.showSaveDialog(window, { title: `导出${kind}`, defaultPath: join(app.getPath('downloads'), file.format === 'chatsupi.scene' ? `${name}.chatsupi.scene.json` : `${kind}-${name}.json`), filters: [{ name: 'ChatsuPi JSON', extensions: ['json'] }] })
     if (result.canceled || !result.filePath) return false
     await writeFile(result.filePath, json, 'utf8')
     return true

@@ -1,3 +1,4 @@
+import { sceneFileInstances } from '@chatsupi/core/exchange'
 import type { ChatCommand } from '@chatsupi/core/chat-contracts'
 import type { ChatStore } from '@chatsupi/core/chat-store'
 import type { SpeechStore } from '@chatsupi/core/speech-store'
@@ -23,7 +24,7 @@ export function validateMediaReferences(command: ChatCommand, chat: ChatStore, i
   if (command.type === 'entity.save') for (const asset of command.imageLibrary ?? []) images.assertExists(asset.id)
   for (const id of appearanceImageIds(appearance)) images.assertExists(id)
   const input = command.type === 'entity.scene' ? command.source : command
-  const voiceModules = 'file' in input ? input.file.content.modules : command.type === 'entity.save' ? command.instances : command.type === 'preset.save' ? command.content.modules : undefined
+  const voiceModules = 'type' in input && input.type === 'scene.import' ? sceneFileInstances(input.file.content) : 'file' in input ? input.file.content.modules : command.type === 'entity.save' ? command.instances : command.type === 'preset.save' ? command.content.modules : undefined
   if (voiceModules) {
     const voices = new Set(chat.configs.global().voiceLibrary?.map(({ id }) => id))
     if (speechVoiceBindings(voiceModules, '').some(({ voiceId }) => !voices.has(voiceId))) throw new Error('所选音色已不存在，请重新选择。')

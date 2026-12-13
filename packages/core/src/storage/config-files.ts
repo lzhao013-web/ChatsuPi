@@ -30,6 +30,12 @@ export class ConfigFiles {
     catch (error) {
       if (error instanceof SyntaxError) return unavailable('配置文件不是有效的 JSON。')
       const code = (error as NodeJS.ErrnoException).code
+      if (code === 'ENOENT' && this.db.inTransaction) {
+        // 同一事务内新建的场景成员尚未发布到磁盘。只读取首次创建的配置，不掩盖已有文件丢失。
+        const pending = this.db.prepare('SELECT content FROM config_publications WHERE path = ? AND previous_hash IS NULL ORDER BY id DESC LIMIT 1')
+          .get(`entities/${id}.json`) as { content: string | null } | undefined
+        if (pending?.content) return entitySchema.parse(JSON.parse(pending.content))
+      }
       if (code === 'ENOENT') return unavailable('找不到实体配置文件。')
       if (code === 'EACCES' || code === 'EPERM' || code === 'EISDIR') return unavailable(`无法读取实体配置文件（${code}）。`)
       throw error

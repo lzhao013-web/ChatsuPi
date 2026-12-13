@@ -71,7 +71,7 @@ export function WorkspaceNavigation({ state, actions: { busy, send, execute, set
         <button className="navigation-action" onClick={() => setEditor({ kind: 'library' })}><BookUser size={15} aria-hidden="true" />实体库</button>
         <button className="navigation-action preset-library-link" onClick={() => setEditor({ kind: 'presets' })}><PanelsTopLeft size={15} aria-hidden="true" /><span>预设库</span><ChevronRight size={13} aria-hidden="true" /></button>
       </div>
-      <div className="flex items-center justify-between pr-2"><p className="hint navigation-label">你的对话</p>{state.entities.length>0 && <button className="icon-button" title="新建多人会话" aria-label="新建多人会话" onClick={()=>setEditor({kind:'new-scene'})}><UsersRound size={15}/></button>}</div>
+      <div className="flex items-center justify-between pr-2"><p className="hint navigation-label">你的对话</p><button className="icon-button" title="新建多人会话" aria-label="新建多人会话" onClick={()=>setEditor({kind:'new-scene'})}><UsersRound size={15}/></button></div>
       {showEntitySearch && <label className="ui-search navigation-search">
         <Search size={14} aria-hidden="true" />
         <input type="search" aria-label={navFilterLabel} placeholder={`${navFilterLabel}…`} value={entityQuery} onChange={(event) => setEntityQuery(event.target.value)} />
@@ -99,6 +99,7 @@ export function WorkspaceNavigation({ state, actions: { busy, send, execute, set
               {selectedGroupId === item.id && <button className="icon-button" aria-label="新建会话" title={`为「${item.name}」新建会话`} disabled={busy} onClick={() => send('scene' in item ? {type:'scene.session',sceneId:item.id} : { type: 'session.create', entityId: item.id })}><Plus size={14} aria-hidden="true" /></button>}
               {'scene' in item ? <NavigationActions kind="scene" name={item.name} busy={busy} deleteDisabled={busy || entityBusy}
                 guide={() => void openGuide({ target: { kind: 'scene', id: item.id, label: item.name } })}
+                download={() => { void window.chatsupiChat.exportNative({ format: 'chatsupi.scene', sceneId: item.id }).catch(cause => setError(cause instanceof Error ? cause.message : '导出场景失败')) }}
                 edit={() => setEditor({ kind: 'scene-settings', scene: item.scene })}
                 remove={() => void deleteScene(item.scene).catch(cause => setError(cause instanceof Error ? cause.message : '场景未删除'))} /> : <NavigationActions kind="entity" name={item.name} pinned={pinned} busy={busy} deleteDisabled={busy || entityBusy}
                 edit={() => setEditor({ kind: 'entity', entity: item })}

@@ -67,7 +67,7 @@ export interface SessionContext {
 }
 export const historyAccessSchema = z.enum(['all', 'present'])
 export type HistoryAccess = z.infer<typeof historyAccessSchema>
-const memberProfileSchema = z.strictObject({
+export const memberProfileSchema = z.strictObject({
   group: z.string().trim().min(1).max(60).optional(),
   name: z.string().trim().min(1).max(120).optional(), role: z.string().optional(),
   avatar: id.nullable().optional(), portrait: id.nullable().optional(),

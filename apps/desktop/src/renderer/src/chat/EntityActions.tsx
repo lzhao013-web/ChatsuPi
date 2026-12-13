@@ -1,7 +1,7 @@
 import { Download, Ellipsis, Pin, PinOff, Sparkles, Settings2, Trash2 } from 'lucide-react'
 import { useActionPopover } from '../components/ui/use-action-popover'
 
-type Actions = { kind: 'scene' } | { kind: 'entity'; pinned: boolean; download: () => void; togglePin: () => void }
+type Actions = { kind: 'scene'; download: () => void } | { kind: 'entity'; pinned: boolean; download: () => void; togglePin: () => void }
 
 export function NavigationActions({ name, busy, deleteDisabled, edit, remove, ...actions }: Actions & {
   name: string; busy: boolean; deleteDisabled: boolean; guide: () => void; edit: () => void; remove: () => void
@@ -15,8 +15,8 @@ export function NavigationActions({ name, busy, deleteDisabled, edit, remove, ..
       <button type="button" role="menuitem" disabled={busy} onClick={() => activate(edit)}><Settings2 size={14} aria-hidden="true" />{label}设置</button>
       {actions.kind === 'entity' && <>
         <button type="button" role="menuitem" disabled={busy} onClick={() => activate(actions.togglePin)}>{actions.pinned ? <PinOff size={14} aria-hidden="true" /> : <Pin size={14} aria-hidden="true" />}{actions.pinned ? '取消置顶' : '置顶实体'}</button>
-        <button type="button" role="menuitem" disabled={busy} onClick={() => activate(actions.download)}><Download size={14} aria-hidden="true" />导出实体</button>
       </>}
+      <button type="button" role="menuitem" disabled={busy} onClick={() => activate(actions.download)}><Download size={14} aria-hidden="true" />导出{label}</button>
       <button type="button" role="menuitem" disabled={busy} onClick={() => activate(actions.guide)}><Sparkles size={14} aria-hidden="true" />让助手调整此{label}</button>
       <div className="entity-actions-divider" role="separator" />
       <button type="button" role="menuitem" aria-label={`删除${label}${name}`} className="danger-button" disabled={deleteDisabled} onClick={() => activate(remove)}><Trash2 size={14} aria-hidden="true" />删除{label}</button>

@@ -8,7 +8,7 @@ import { createRequire } from 'node:module'
 import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
 import type { GlobalPreset, PresetLibrary } from '@chatsupi/core/preset-contracts'
 import { captureWindow } from './fixtures/capture-window'
-import type { EntityFile } from '@chatsupi/core/exchange'
+import type { EntityFile, SceneFile } from '@chatsupi/core/exchange'
 import { openEntityMenu, openEntitySettings } from './fixtures/entity-actions'
 
 let profile: string, app: ElectronApplication, page: Page
@@ -39,6 +39,56 @@ function database(action: string) {
 }
 test.beforeEach(async () => { profile = await mkdtemp(join(tmpdir(), 'chatsupi-presets-')); await launch() })
 test.afterEach(async () => { await app.close(); await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }) })
+
+test('场景分享往返创建独立成员，素材损坏时回滚', async () => {
+  const state = await start('rp'), entity = state.currentEntity!
+  const other = await command({ type: 'entity.create', name: '小林', presetId: null })
+  if (other.kind !== 'entity') throw new Error('未创建成员')
+  const asset = await page.evaluate(() => {
+    const canvas = document.createElement('canvas'); canvas.width = canvas.height = 8
+    return window.chatsupiImages.importImage(Uint8Array.from(atob(canvas.toDataURL().split(',')[1]), c => c.charCodeAt(0)))
+  })
+  const modelProfileId = state.global.defaultModelProfileId
+  const created = await command({ type: 'scene.create', name: '山房', background: '每周选书', memberIds: [entity.id, other.id], options: {
+    modelProfileId, history: 'present', appearance: { background: asset, avatar: null, cover: null },
+    members: { [other.id]: { name: '馆长', group: '员工', instances: [], modelProfileId, avatar: asset } },
+  } })
+  if (created.kind !== 'session') throw new Error('未创建场景')
+  await command({ type: 'message.insert', sessionId: created.id, version: (await load(created.id)).session!.version, role: 'user', text: '不分享的对话' })
+  await page.reload()
+  const path = join(profile, '山房.chatsupi.scene.json')
+  await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath }) }, path)
+  await page.locator('.entity-row').filter({ has: page.getByRole('button', { name: '山房', exact: true }) }).hover()
+  await page.getByRole('button', { name: '场景操作：山房' }).click()
+  await page.getByRole('menuitem', { name: '导出场景' }).click()
+  await expect.poll(async () => (await readdir(profile)).includes('山房.chatsupi.scene.json')).toBe(true)
+  const json = await readFile(path, 'utf8'), file: SceneFile = JSON.parse(json)
+  expect(json).not.toContain('不分享的对话')
+  expect(json).not.toContain(modelProfileId)
+  expect(Object.keys(file.content.images)).toEqual([asset])
+  const before = await load()
+  file.content.images[asset] = 'broken'
+  await expect(command({ type: 'scene.import', file })).rejects.toThrow('PNG')
+  const after = await load()
+  expect(after.scenes).toEqual(before.scenes)
+  expect(after.entities).toEqual(before.entities)
+  expect(after.sessions).toEqual(before.sessions)
+  await page.getByRole('button', { name: '新建多人会话', exact: true }).click()
+  await page.getByLabel('场景 JSON 文件').setInputFiles(path)
+  await expect(page.getByRole('alertdialog')).toContainText('馆长')
+  await page.getByRole('button', { name: '确认导入' }).click()
+  await expect(page.getByRole('dialog', { name: '新建多人会话' })).toHaveCount(0)
+  const result = await load(), copy = result.scenes.find(s => s.id !== created.sceneId)!
+  expect(copy).toMatchObject({ name: '山房', background: '每周选书', options: { history: 'present' } })
+  const [a, b] = copy.memberIds
+  for (const id of [a, b]) expect(result.entityLibrary[id].sceneId).toBe(copy.id)
+  expect(result.entities.find(e => e.id === a)!.instances[0].instanceId).not.toBe(entity.instances[0].instanceId)
+  const background = copy.options!.appearance!.background
+  expect(background).toBeTruthy(); expect(background).not.toBe(asset)
+  expect(copy.options!.members![b]).toEqual({ name: '馆长', group: '员工', instances: [], avatar: background })
+  const session = result.sessions.find(s => s.sceneId === copy.id)!
+  expect((await load(session.id)).session!.messages).toEqual([])
+})
 
 test('原生导出往返保留共享角色正文与预设装配，导入创建独立副本', async () => {
   const state = await load(), preset = state.presets.find((p) => p.id === 'rp')!

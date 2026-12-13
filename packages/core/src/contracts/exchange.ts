@@ -1,3 +1,4 @@
+import { instanceSchema, memberProfileSchema, sceneOptionsSchema } from './conversation'
 import { z } from 'zod'
 import { appearanceImageIds, entityAppearanceSchema } from './appearance'
 import { characterConfigSchema, moduleFieldValues, type CharacterProfile } from './character'
@@ -41,11 +42,46 @@ export function unpackEntityImages({ appearance, imageLibrary, images }: EntityF
     images: Object.fromEntries([...ids].map(([oldId, newId]) => [newId, images[oldId]])),
   }
 }
+const sharedMemberSchema = z.strictObject({
+  id: z.uuid(), name: z.string().trim().min(1).max(120), instances: z.array(instanceSchema),
+  appearance: entityAppearanceSchema.optional(), imageLibrary: imageLibrarySchema.optional(), replyDisplayMode: replyDisplayModeSchema.optional(),
+  profile: memberProfileSchema.omit({ modelProfileId: true }).optional(),
+})
+const sceneContentSchema = z.strictObject({
+  name: z.string().trim().max(120), background: z.string(), members: z.array(sharedMemberSchema).min(1),
+  options: sceneOptionsSchema.omit({ members: true, modelProfileId: true }), images: z.record(z.uuid(), z.string().min(1)),
+})
+type SceneContent = z.infer<typeof sceneContentSchema>
+export function sceneImageIds({ members, options }: Omit<SceneContent, 'images'>) {
+  const ids = new Set<string>()
+  for (const owner of [options, ...members]) {
+    for (const id of appearanceImageIds(owner.appearance)) ids.add(id)
+    for (const asset of owner.imageLibrary ?? []) ids.add(asset.id)
+  }
+  for (const { profile } of members) {
+    if (profile?.avatar) ids.add(profile.avatar)
+    if (profile?.portrait) ids.add(profile.portrait)
+  }
+  return ids
+}
+export function sceneFileInstances({ members, options }: SceneContent) {
+  return [...options.instances ?? [], ...members.flatMap(m => [...m.instances, ...m.profile?.instances ?? []])]
+}
+export const sceneFileSchema = z.strictObject({ format: z.literal('chatsupi.scene'), version, content: sceneContentSchema }).superRefine(({ content }, ctx) => {
+  const refs = sceneImageIds(content), images = Object.entries(content.images)
+  if (images.length !== refs.size || images.some(([id]) => !refs.has(id))) ctx.addIssue({ code: 'custom', message: '图片素材与场景引用不一致。' })
+  if (images.reduce((size, [, data]) => size + data.length, 0) > entityFileLimit) ctx.addIssue({ code: 'custom', message: '场景文件不能超过 128 MiB。' })
+  const instances = sceneFileInstances(content)
+  if (new Set(instances.map(i => i.instanceId)).size !== instances.length) ctx.addIssue({ code: 'custom', message: '场景文件中的模块实例 ID 重复。' })
+  if (new Set(content.members.map(m => m.id)).size !== content.members.length) ctx.addIssue({ code: 'custom', message: '场景成员不能重复。' })
+})
+export type SceneFile = z.infer<typeof sceneFileSchema>
+export const sceneExportRequestSchema = z.strictObject({ format: z.literal('chatsupi.scene'), sceneId: z.uuid() })
 export const entityExportRequestSchema = z.strictObject({ format: z.literal('chatsupi.entity'), entityId: z.uuid() })
 export const entityBatchExportSchema = z.strictObject({ format: z.literal('chatsupi.entities'), entityIds: z.array(z.uuid()).min(1).refine(ids => new Set(ids).size === ids.length) })
-export type NativeExportRequest = NativeFile | z.infer<typeof entityExportRequestSchema> | z.infer<typeof entityBatchExportSchema>
+export type NativeExportRequest = NativeFile | z.infer<typeof sceneExportRequestSchema> | z.infer<typeof entityExportRequestSchema> | z.infer<typeof entityBatchExportSchema>
 
-export function portableModules(modules: ModuleTemplate[], catalog: ModuleDescriptor[], profiles: CharacterProfile[]): ModuleTemplate[] {
+export function portableModules<T extends Omit<ModuleTemplate, 'templateId'>>(modules: T[], catalog: ModuleDescriptor[], profiles: CharacterProfile[]): T[] {
   return modules.map((item) => {
     const descriptor = catalog.find((entry) => entry.moduleId === item.moduleId && entry.configVersion === item.configVersion)
     const config = moduleFieldValues(descriptor, item.config, profiles)

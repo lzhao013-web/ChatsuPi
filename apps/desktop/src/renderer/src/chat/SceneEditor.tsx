@@ -1,4 +1,5 @@
-import { useId, useState } from 'react'
+import { entityFileLimit, sceneFileSchema } from '@chatsupi/core/exchange'
+import { useId, useRef, useState } from 'react'
 import { sceneMember, type ChatCommand, type ChatState, type Entity, type Scene, type Session, type SceneOptions, type ModuleInstance, type MemberProfile, type HistoryAccess } from '@chatsupi/core/chat-contracts'
 import { useConfirm } from '../components/ui/confirm-dialog'
 import { Dialog } from '../components/ui/dialog'
@@ -61,6 +62,32 @@ export function SceneEditor({ editor, state, save, deleteScene, close }: {
   const cancel = async () => {
     if (busy) return
     if (!dirty || await discard('关闭后不会保留本次修改。')) close()
+  }
+  const sceneInput = useRef<HTMLInputElement>(null)
+  const importScene = async (file: File) => {
+    setBusy(true); setError('')
+    try {
+      if (file.size > entityFileLimit) throw new Error('场景文件不能超过 128 MiB。')
+      let json: unknown
+      try { json = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer())) }
+      catch { throw new Error('无法读取场景，请选择 UTF-8 编码的 JSON 文件。') }
+      const parsed = sceneFileSchema.safeParse(json)
+      if (!parsed.success) {
+        const issue = parsed.error.issues[0]
+        throw new Error(issue.code === 'custom' ? issue.message : '请选择 ChatsuPi 导出的场景文件（版本 1）。')
+      }
+      const { name, members, background } = parsed.data.content
+      if (!await ask({ title: '导入场景', tone: 'primary', confirmLabel: '确认导入',
+        description: '将创建「' + (name || '未命名场景') + '」和一个空白会话，使用本机默认模型。不会覆盖已有实体。',
+        impact: '新建 ' + members.length + ' 位场景专属成员，按以下顺序发言：', impactListLabel: '场景成员',
+        impactItems: members.map(m => m.profile?.name || m.name),
+        impactFooter: background ? '公共背景：' + background.slice(0, 160) + (background.length > 160 ? '…' : '') : undefined,
+        warning: dirty ? '导入成功后会放弃当前未保存的场景草稿。' : undefined,
+      })) return
+      await save({ type: 'scene.import', file: parsed.data })
+      close()
+    } catch (cause) { setError(cause instanceof Error ? cause.message : '导入场景失败') }
+    finally { setBusy(false) }
   }
   const submit = async () => {
     setError('')
@@ -143,6 +170,14 @@ export function SceneEditor({ editor, state, save, deleteScene, close }: {
         {error && <p role="alert" className="error-box">{error}</p>}
         <div className="module-editor-footer-bar">
           {back ? <><span className="hint">返回保留草稿，保存场景后一并生效。</span><Button onClick={back.action}>完成</Button></> : <>
+            {!scene && !batch && <>
+              <input hidden ref={sceneInput} type="file" accept=".json,application/json" aria-label="场景 JSON 文件" onChange={event => {
+                const file = event.currentTarget.files?.[0]
+                event.currentTarget.value = ''
+                if (file) void importScene(file)
+              }} />
+              <Button variant="secondary" onClick={() => sceneInput.current?.click()}>从文件导入场景</Button>
+            </>}
             {batch ? <span className="hint">请在基本信息中应用或取消分组操作。</span> : scene && <button type="button" className="text-button danger-button" onClick={() => void remove(scene)}>删除场景</button>}
             <div className="module-editor-footer-group"><Button variant="secondary" onClick={() => void cancel()}>取消</Button>{submitButton}</div>
           </>}

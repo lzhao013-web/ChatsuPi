@@ -1,4 +1,6 @@
 import { sceneMember, type HistoryAccess } from '../contracts/chat'
+import { unpackScene } from './scene-import'
+import type { SceneFile } from '../contracts/exchange'
 import { configureScene } from './scene-configuration'
 import { speaker } from './scene-profile'
 import { randomUUID } from 'node:crypto'
@@ -21,7 +23,7 @@ export function sceneSessionMemberIds(scene: Scene, requested?: string[]) {
 }
 
 export class Scenes {
-  constructor(private readonly store: ChatStore, private readonly registry: ModuleRegistry, private readonly seed: (entity: Entity, sessionId: string) => void) {}
+  constructor(private readonly store: ChatStore, private readonly registry: ModuleRegistry, private readonly seed: (entity: Entity, sessionId: string | null) => void) {}
 
   speaker(session: Session) { return speaker(this.store, this.registry, session) }
 
@@ -71,6 +73,22 @@ export class Scenes {
       if (!saved) this.seedMember(entity, scene, session.id)
     }
     this.store.scenes.roster(session.id, scene.id, ids, next, situation)
+  }
+
+  importFile(file: SceneFile, global: GlobalConfiguration, restoreImages: (assets: Record<string, string>) => void) {
+    const { entities, scene, images } = unpackScene(file)
+    const registry = this.registry.forGlobal(global)
+    return this.store.transaction(() => {
+      for (const entity of entities) {
+        registry.validate(entity.instances)
+        this.store.insertEntity(entity)
+        this.seed(entity, null)
+      }
+      const result = this.create({ type: 'scene.create', ...scene }, global)
+      for (const id of scene.memberIds) this.store.library.addExclusive(id, result.sceneId)
+      restoreImages(images)
+      return result
+    })
   }
 
   create(command: Extract<ChatCommand, { type: 'scene.create' | 'scene.session' }>, global: GlobalConfiguration) {
