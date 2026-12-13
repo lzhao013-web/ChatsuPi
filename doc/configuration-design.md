@@ -11,7 +11,9 @@
 | 模块目录 | ModuleDescriptor | 可信模块元数据与表单描述，不是用户配置副本 | 模块定义，启动时注册 |
 | 全局凭据 | connection.key、connection.chatgpt、search.key | 模型连接 Key、ChatGPT 登录凭据、Tavily/Exa Key | data/credentials/vault.sqlite，safeStorage 加密 |
 | 实体 | Entity、ModuleInstance，entity.save | 显示名、头像等外观引用、回复展示默认值、模块实例、默认开关、实体模块配置 | config/entities/<id>.json |
-| 场景 | Scene，scene.* | 公共背景、默认成员和发言顺序 | scenes |
+| 实体库 | `entity.organize`、`entity.scene` | 文件夹、标签、侧栏显示偏好与专属场景 ID。未设归属的实体为通用实体 | `entity_library`，置顶顺序仍在 `entity_refs.pinned_at` |
+| 场景 | `Scene`、`scene.*` | 公共背景、默认阵容、成员分组、成员覆盖、模型、外观、历史策略和场景模块 | `scenes`，扩展配置在 `options_json` |
+| 场景持续数据 | 场景状态面板、场景记忆本 | 公共字段、每位成员的独立字段、共享笔记 | `scene_status`、`memory_books`、`memory_entries` |
 | 会话 | SessionSettings，session.settings | modelProfileId、userPersonaId、workspaceDirectory、thinkingLevels、可选的 replyDisplayMode、readingLayout、toolHistoryMode 与 speech | conversations.sqlite 的 sessions.settings_json |
 | 多人会话 | `session.members`、`session.settings`、`session.speaker` | 实际成员与顺序、下一位发言者、本场情况 | `sessions.members_json`、`sessions.entity_id`、`sessions.situation` |
 | 会话上下文 | SessionContext | 纳入集合、工具开关、世界书选择、贡献覆盖、名称覆盖、状态面板手动修正与独立动作记录、注入与位置等 | 单聊使用 sessions.context_json，多人会话将公共消息引用保存在此处，成员私有覆盖保存在 member_contexts |
@@ -36,7 +38,7 @@
 
 会话顶栏始终保持单行。单聊显示实体头像、实体名和会话名。多人会话显示组合头像、场景名和会话名。「会话设置 → 本场成员与情况」可以调整成员、发言顺序和本场情况。点击组合头像直接展开这一组，和其他会话设置一起保存。情况与公共背景一起提供给本会话的每位发言者，清空情况会保留公共背景。点击输入框工具栏的「下一位」可以点名，不改成员顺序。场景设置里的默认阵容用于新会话，公共背景对该场景下的后续请求生效。右侧的“会话设置”统一管理模型、用户人设和工作目录，“上下文”打开侧栏，“更多会话操作”提供自定义宏快捷设置、手动插入消息和历史请求。自定义宏值保存在当前会话上下文的 `customMacros` 中。上下文侧栏从顶栏下方展开，先展示模块参与，再展示内容与覆盖。存在工具模块或工具记录时，侧栏提供“工具与授权”入口。“正文 · 跟随实体”和“正文 · 本会话覆盖”只描述正文来源，注入位置、模板模式和参与状态仍可分别恢复。
 
-侧栏场景行的「⋯」提供「场景设置」与「删除场景」。从菜单或场景设置底部删除时，确认框都会列出此场景下的会话。确认后，场景、列出的会话及其消息和运行记录一起删除，成员实体和其他会话保留。场景内有会话正在生成时，须先停止或等待生成结束。
+点侧栏场景名进入[场景主页](guides/scenes.md)，可选择本场成员开始会话。侧栏场景行的「⋯」提供场景设置、向导和删除操作。从菜单或场景设置底部删除时，确认框都会列出此场景下的会话。确认后，场景、列出的会话及其消息和运行记录一起删除，成员实体和其他会话保留。场景内有会话正在生成时，须先停止或等待生成结束。
 
 ### 设置按归属分组，作用范围保持独立
 
@@ -58,6 +60,12 @@
 「实验性」中的「隐藏实验性模块」默认开启，旧配置缺少 `hideExperimentalModules` 时也按开启处理，无需迁移。此设置只影响实体和预设的「添加模块」列表，已装配的模块仍可编辑和运行。
 
 人设仍以稳定 ID 被会话引用，凭据仍统一加密保存，预设不复制人设库或凭据。
+
+### 场景装配和发言视角
+
+`Scene.options.members` 按实体 ID 保存场景内覆盖。未设置 `instances` 时使用原实体的模块，空数组表示独立装配且不使用个人模块。场景的 `instances` 与个人模块使用不同的实例 ID。模块未声明 `scenePolicy` 时仅适用于实体。`combine` 表示与个人配置叠加，`replace` 表示生效时接管个人同类模块，`separate` 表示分别控制环境和个人表现，`only` 表示仅适用于场景。场景设置按修订号保存，和现有成员上下文的更新在一个事务里提交。
+
+新会话复制场景默认模型，省略时使用全局默认。发言、预览和跟随发言模型的处理步骤按实际成员解析模型。`history` 默认为 `all`。选择 `present` 时，成员上下文用 `knownAtDeparture` 记录离场前已知的消息 ID，重新加入时生成 `hiddenMessages`。选人和标题请求只从当前在场成员共同可见的消息取材。
 
 ### 多人发言方式
 
@@ -278,6 +286,10 @@ ConfigFiles 是文件边界，ChatStore 是会话事务边界。配置变更在�
 版本 31 新增 `session_visits`。界面成功切换到会话时，按会话 ID 更新 `opened_at`，不改动会话版本。后台读取、生成和刷新不会改变访问顺序。删除会话时一并删除访问记录。升级前的会话不补写访问时间，在工作空间中排在已访问会话之后，按创建顺序从新到旧排列。侧栏顺序不变。
 
 备份时需关闭程序并同时保留 config、data 及凭据所需的 state/electron。如需保留已获取的 OpenCode Go 模型目录，也请备份 state/opencode-go-catalog.json。SQLite 开启 WAL，运行时只拷贝主 sqlite 文件不是可靠备份。加密凭据可能绑定系统用户与平台，不承诺跨机器直接解密，跨平台迁移可能需要重新输入 Key。
+
+版本 32 为 `scenes` 增加可空的 `options_json`。旧场景保持原配置和全部公共历史。`memory_books` 保留原条目、归属和修订号，新增 `scene_id` 以保存场景记忆。`scene_status` 按场景、实例与字段组、成员保存值，公共字段的成员键为空。场景状态独立于每轮结算记录，分叉和版本切换不回滚已保存的场景值。
+
+版本 33 新增 `entity_library`。已有实体均为通用实体，保留原置顶顺序。整理文件夹、标签和侧栏不改写实体配置或会话。专属实体沿用相同的实体文件，用 `scene_id` 限制可参与的场景。移出名册不改变归属，删除场景时清空归属。场景成员的分组保存在 `options.members[实体 ID].group`，不用于上下文编译或模型选人。
 
 ## 4. 平台差异
 
