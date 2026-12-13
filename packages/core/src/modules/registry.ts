@@ -145,7 +145,7 @@ export class ModuleRegistry {
   forInstances(instances: ModuleInstance[]) {
     return new ModuleRegistry(this.scope, this.definitions, new Map(instances.map((item) => [item, this.bind(item)])))
   }
-  withRuntimeContext(context: Pick<ModuleSessionScope, 'memoryText' | 'messageImages' | 'sessionIllustrations' | 'otherEntityImages' | 'entityAppearance' | 'imageLibrary' | 'sessionId' | 'statusText' | 'statusCurrent' | 'publicField'>) {
+  withRuntimeContext(context: Pick<ModuleSessionScope, 'memoryText' | 'messageImages' | 'sessionIllustrations' | 'otherEntityImages' | 'entityAppearance' | 'imageLibrary' | 'sessionId' | 'sceneId' | 'statusText' | 'statusCurrent' | 'publicField'>) {
     return new ModuleRegistry({ ...this.scope, ...context }, this.definitions, this.bindings)
   }
 

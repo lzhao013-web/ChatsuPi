@@ -188,6 +188,7 @@ export interface ModuleSessionScope {
   speechService?: SpeechServiceConfig; voiceLibrary?: VoicePreset[]
   memoryText?: ReadonlyMap<string, string>; statusText?: ReadonlyMap<string, string>; statusPanels?: StatusPanelGroup[]
   userPersona: GlobalUserPersona | null; workspaceDirectory: string | null; sessionId?: string; worldBooks?: WorldBook[]
+  sceneId?: string
 }
 export const emptyModuleScope: ModuleSessionScope = { userPersona: null, workspaceDirectory: null }
 export function connectionProvider(connection: Pick<GlobalConnection, 'kind' | 'baseUrl' | 'authMode' | 'allowInsecureHttp' | 'vertex'>, modelId: string): ProviderSettings {

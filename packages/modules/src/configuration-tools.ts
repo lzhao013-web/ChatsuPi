@@ -1,12 +1,13 @@
 import { z } from 'zod'
-import { ToolError, type ModuleDefinition, type PreparedToolChange, type ToolImageInput, type ToolContribution } from '@chatsupi/core/modules'
+import { ToolError, type ModuleDefinition, type PreparedToolChange, type ToolContribution } from '@chatsupi/core/modules'
 import { replyDisplayModeSchema } from '@chatsupi/core/configuration'
 import type { Entity } from '@chatsupi/core/chat-contracts'
 import { instantiatePreset } from '@chatsupi/core/presets'
 import type { ModuleTemplate } from '@chatsupi/core/preset-contracts'
-import { contextText, instructionText } from './context-text'
-import { fileTools } from './file-tools'
-import { memory } from './memory'
+import { contextText } from './context-text'
+import type { SceneMemberActions } from '@chatsupi/core/chat'
+import { capabilityModule, change, instructionModule, moduleTemplate, output, prepareEntityCreation } from './configuration-changes'
+import { sessionMemberTool } from './scene-member-tools'
 import { publicUrl } from './web-tools/http'
 import { parseToolArguments } from './tool-arguments'
 import { settingsTools, type SettingsAccess } from './settings-tools'
@@ -20,6 +21,7 @@ const labels = { entity: '实体', session: '会话', preset: '预设' }
 interface Target { id: string; entityId: string; label: string; version: number; revision: number; modules: { name: string; included: boolean; enabled: boolean }[] }
 export interface ConfigurationActions {
   settings: SettingsAccess
+  members: Pick<SceneMemberActions, 'list' | 'prepare' | 'prepareProfile'>
   isGuideSession: (id: string) => boolean
   readStatusPanel: (args: StatusAssemblyTarget, moduleId: string) => unknown
   previewStatusPanel: (args: StatusPreviewRequest, moduleId: string, images: boolean, signal: AbortSignal) => Promise<StatusPreviewFeedback>
@@ -31,7 +33,7 @@ export interface ConfigurationActions {
   saveEntity: (entity: Entity, patch: EntityPatch) => Promise<void>
   savePreset: (entity: Entity, name: string) => string
   scene: (id: string) => { sceneId: string; name: string; revision: number }
-  create: (name: string, modules: ModuleTemplate[], target: { modelProfileId: string } | { sceneId: string; revision: number }, preset?: { id: string; revision: number }) =>
+  create: (name: string, modules: ModuleTemplate[], target: { modelProfileId: string } | { sceneId: string; revision: number }, preset?: { id: string; revision: number }, sourceSessionId?: string) =>
     { entityId: string; sessionId: string } | { entityId: string; sceneId: string }
   target: (id: string) => Target
   addRule: (id: string, version: number, name: string, text: string) => Promise<void>
@@ -56,19 +58,6 @@ const imageLabels = { avatar: '头像', portrait: '立绘', background: '氛围�
 const displayLabels = { chronological: '按顺序显示', compact: '集中收起' }
 const profileArgs = z.strictObject({ target, resourceId: z.uuid().optional().describe('消息附图标注的 resourceId 或本会话工具结果中的图片资源 ID，不填本机素材 ID。必须同时指定 imageField，且不传 imageUrl。'), imageUrl: z.string().max(8192).optional().describe('图片的公开 HTTP(S) 地址。没有适用的图片资源或本轮附图时才提供。经确认后由应用下载。'), name: name.optional().describe('仅在用户要求改名时提供新名称'), replyDisplayMode: replyDisplayModeSchema.optional().describe('默认回复展示：chronological 按顺序显示生成过程，compact 集中收起生成过程。已有会话覆盖不变。'),
   imageField: z.enum(['avatar', 'portrait', 'background']).optional().describe('要更换的图片位置：avatar 头像，portrait 立绘，background 氛围背景。不换图时省略。') })
-export function moduleTemplate(definition: Pick<ModuleTemplate, 'moduleId' | 'configVersion'>, name: string, config: Record<string, unknown>): ModuleTemplate {
-  return { templateId: crypto.randomUUID(), moduleId: definition.moduleId, configVersion: definition.configVersion, name, config, enabled: true }
-}
-function instructionModule(text: string) { return moduleTemplate(contextText, '回答规则', { ...instructionText, template: false, text }) }
-function capabilityModule(kind: z.infer<typeof capability>) {
-  if (kind === 'read_files') return moduleTemplate(fileTools, '只读文件工具', { ...fileTools.defaultConfig, create: false, edit: false })
-  const start = memory.editor.starts!.find(s => s.config.scope === (kind === 'entity_memory' ? 'entity' : 'session'))!
-  return moduleTemplate(memory, start.name, start.config)
-}
-const output = (text: string, details?: { sessionId: string } | { entityId: string } | { presetId: string }) => ({ content: [{ type: 'text' as const, text: details ? `${text}\n${JSON.stringify(details)}` : text }], details })
-function change(title: string, text: string, apply: () => ReturnType<typeof output> | Promise<ReturnType<typeof output>>, image?: ToolImageInput & { id: string }): PreparedToolChange {
-  return { preview: { kind: 'configuration', title, text, ...(image && { image }) }, apply: async signal => { signal?.throwIfAborted(); return apply() } }
-}
 function previewArgs(raw: unknown): StatusPreviewRequest {
   const result = statusPreviewSchema.safeParse(raw)
   if (!result.success) throw new ToolError(statusValidationMessage(result.error))
@@ -94,19 +83,8 @@ export function configurationTools(actions: ConfigurationActions): ModuleDefinit
             const base = preset ? actions.preset(preset) : undefined
             const scene = sceneId ? actions.scene(sceneId) : undefined
             const modules = capabilities.map(capabilityModule)
-            actions.validateModuleAssembly([...(base?.moduleIds ?? []), ...modules.map(m => m.moduleId)])
             if (instructions) modules.unshift(instructionModule(instructions))
-            const summary = [
-              scene ? `归属：「${scene.name}」专属（场景 ID：${scene.sceneId}）。加入默认名册，不创建单聊，也不加入已有会话。`
-                : '归属：通用实体。创建首个单聊，沿用当前会话的模型配置。工作目录为空，不复制人设或授权。',
-              ...(base ? [`从预设「${base.name}」复制：${base.modules.join('、') || '无模块'}`] : []),
-              `新增模块：${modules.map(m => m.name).join('、') || '无'}`,
-              ...(instructions ? [`\n回答规则：\n${instructions}`] : []),
-            ].join('\n')
-            return change(`新建「${name}」`, summary, () => {
-              const result = actions.create(name, modules, scene ?? { modelProfileId }, base)
-              return output(scene ? `已创建场景专属实体「${name}」并加入默认名册。未创建单聊。` : `已创建通用实体「${name}」及首个单聊。`, result)
-            })
+            return prepareEntityCreation(actions, sessionId, name, scene ?? { modelProfileId }, modules, instructions ? `回答规则：\n${instructions}` : '', base)
           },
         } }, { toolId: 'inspect', scope: async () => '只查看模块名称和状态', resolveTargets: raw => { const a = parseToolArguments(inspectArgs, raw); return targets(a.kind, a) }, tool: {
           name: 'inspect_configuration_target', label: '查看模块状态', description: '查看指定实体、单聊或预设的模块名称和启停状态。不读取聊天、规则正文、笔记或凭据。', parameters: parameters(inspectArgs),
@@ -193,6 +171,7 @@ export function configurationTools(actions: ConfigurationActions): ModuleDefinit
           prepareChange: async raw => { const a = parseToolArguments(saveArgs, raw), e = actions.entity(a.target)
             return change(`将「${e.name}」另存为预设「${a.name}」`, `复制模块：${e.instances.map(i => i.name).join('、') || '无'}。不复制会话消息、覆盖或授权。`, () => output(`已另存为预设「${a.name}」。`, { presetId: actions.savePreset(e, a.name) })) },
         } }]
+      if (sessionId) tools.push(sessionMemberTool(actions.members, { sessionId, inviteScope: 'all' }, 'invite'))
       return [...tools, ...settingsTools(actions.settings), {
         toolId: 'inspect-status-panel', scope: async () => '读取目标的面板定义、实体基准值和修订号，不读聊天或会话当前值',
         resolveTargets: raw => { const args = parseToolArguments(statusAssemblyTargetSchema, raw); return targets(args.kind, args) },

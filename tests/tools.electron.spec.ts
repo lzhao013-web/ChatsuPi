@@ -1056,6 +1056,196 @@ async function decideSetting(id: string, allow: boolean) {
 }
 const setField = (path: string[], value: unknown) => ({ op: 'set', path, valueJson: JSON.stringify(value) })
 
+async function managementRoom(overrides: Record<string, unknown> = {}) {
+  await configureModel(page, { provider: { kind: 'openai-compatible', baseUrl: endpoint, modelId: 'test-model', authMode: 'none' }, maxTokens: 256, temperature: null })
+  const entity = await command({ type: 'entity.create', name: '星遥', presetId: null })
+  if (entity.kind !== 'entity') throw new Error('未创建管理员')
+  const state = await load(), module = state.modules.find(m => m.moduleId === 'scene-member-management')
+  expect(module?.name).toBe('场景成员管理')
+  const manager = state.entities.find(e => e.id === entity.id)!
+  manager.instances = [{ instanceId: randomUUID(), moduleId: module!.moduleId, configVersion: module!.configVersion, name: module!.name, enabled: true, config: { ...module!.defaultConfig, ...overrides } }]
+  await command({ type: 'entity.save', ...manager, confirmedRemovedIds: [], confirmedSessionIds: [] })
+  const single = await command({ type: 'session.create', entityId: manager.id })
+  if (single.kind !== 'session') throw new Error('未创建单聊')
+  const direct = single.id
+  const peer = await command({ type: 'entity.create', name: '林清', presetId: null })
+  const guest = await command({ type: 'entity.create', name: '名册外通用成员', presetId: null })
+  if (peer.kind !== 'entity' || guest.kind !== 'entity') throw new Error('未创建成员')
+  const first = await command({ type: 'scene.create', name: '集团', memberIds: [manager.id, peer.id], background: '', options: { history: 'present' } })
+  if (first.kind !== 'session' || !first.sceneId) throw new Error('未创建场景')
+  const room = await command({ type: 'scene.session', sceneId: first.sceneId, memberIds: [manager.id], title: '会议' })
+  const other = await command({ type: 'scene.create', name: '外部', memberIds: [peer.id], background: '' })
+  if (room.kind !== 'session' || other.kind !== 'session') throw new Error('未创建会话')
+  return { id: room.id, sceneId: first.sceneId, first: first.id, other: other.id, direct, manager, peer: peer.id, guest: guest.id }
+}
+
+test('场景成员管理：默认只在名册内邀请，批准后到发言结束才入场', async () => {
+  const { id, sceneId, manager, peer, guest, other, direct } = await managementRoom()
+  const state = await load(id)
+  expect(state.tools.map(t => t.name)).toContain('invite_scene_member')
+  expect(state.tools.map(t => t.name)).not.toContain('update_app_settings')
+  await proposeSetting(id, {}, 'list_scene_members')
+  const listed = await decideSetting(id, true)
+  const result = listed.toolCalls.at(-1)!.result
+  expect(result).toContain(peer)
+  for (const hidden of [guest, other, direct]) expect(result).not.toContain(hidden)
+  for (const args of [{ entityId: guest }, { entityId: peer, sessionId: other }, { entityId: peer, sessionId: direct }, { entityId: manager.id }]) {
+    const run = await proposeSetting(id, args, 'invite_scene_member')
+    expect((await finish(id, run)).toolCalls.at(-1)!.status).toBe('failed')
+  }
+  await proposeSetting(id, { entityId: peer }, 'invite_scene_member')
+  const pending = await waiting(id)
+  for (const label of ['集团', '会议', '林清', '仅在场期间']) expect(pending.changePreview?.text).toContain(label)
+  expect((await decideSetting(id, false)).session!.scene!.memberIds).toEqual([manager.id])
+  const runId = await proposeSetting(id, { entityId: peer }, 'invite_scene_member')
+  const call = await waiting(id)
+  holdAfterTool = true
+  await command({ type: 'tool.approve', sessionId: id, runId, callId: call.callId, approvalId: call.approval!.id, decision: 'once' })
+  await expect.poll(() => !!releaseModelResponse).toBe(true)
+  expect((await load(id)).session!.scene!.memberIds).toEqual([manager.id])
+  releaseModelResponse!()
+  const after = await finish(id, runId)
+  expect(after.session!.scene).toMatchObject({ memberIds: [manager.id, peer], nextSpeakerId: peer })
+  expect(after.memberViews![peer].context.hiddenMessages).toContain(after.session!.messages[0].id)
+  expect(after.scenes.find(s => s.id === sceneId)).toEqual(state.scenes.find(s => s.id === sceneId))
+  expect(after.session!.messages.at(-1)?.speaker?.id).toBe(manager.id)
+})
+
+test('场景成员管理：提交前复核受邀实体，停止发言不撤销已批准的安排', async () => {
+  const { id, peer, manager } = await managementRoom()
+  const schedule = async () => {
+    const runId = await proposeSetting(id, { entityId: peer }, 'invite_scene_member')
+    const call = await waiting(id)
+    holdAfterTool = true
+    await command({ type: 'tool.approve', sessionId: id, runId, callId: call.callId, approvalId: call.approval!.id, decision: 'once' })
+    await expect.poll(() => !!releaseModelResponse).toBe(true)
+    return runId
+  }
+  const first = await schedule()
+  const entity = (await load()).entities.find(e => e.id === peer)!
+  await command({ type: 'entity.save', ...entity, name: '审批后更名', confirmedRemovedIds: [], confirmedSessionIds: [] })
+  holdAfterTool = false; releaseModelResponse!(); releaseModelResponse = undefined
+  const stale = await finish(id, first)
+  expect(stale.session!.scene!.memberIds).toEqual([manager.id])
+  expect(stale.session!.messages.at(-1)?.speaker?.id).toBe(manager.id)
+  const second = await schedule()
+  await command({ type: 'stop', sessionId: id, runId: second })
+  const stopped = await finish(id, second)
+  expect(stopped.runs.find(r => r.id === second)?.status).toBe('cancelled')
+  expect(stopped.session!.scene).toMatchObject({ memberIds: [manager.id, peer], nextSpeakerId: manager.id })
+})
+
+test('场景成员管理：可选通用实体，只能邀请到本场景，其他操作可独立关闭', async () => {
+  const { id, sceneId, manager, peer, guest, first, other, direct } = await managementRoom()
+  await page.reload()
+  await page.getByRole('button', { name: '集团', exact: true }).click()
+  await page.getByRole('region', { name: '场景主页' }).getByRole('button', { name: '场景设置' }).click()
+  await page.getByRole('button', { name: '设置成员：星遥' }).click()
+  await page.getByRole('button', { name: '单独配置成员模块' }).click()
+  const scope = page.getByRole('combobox', { name: '可邀请范围', exact: true })
+  await expect(scope).toHaveValue('roster')
+  await scope.selectOption({ label: '本场景名册及通用实体' })
+  for (const name of ['安排成员离场', '指定下一位发言者', '创建场景专属实体', '修改场景内身份与角色设定', '装配上下文文本或记忆本']) {
+    await page.getByRole('checkbox', { name, exact: true }).uncheck()
+  }
+  await page.getByRole('button', { name: '完成', exact: true }).click()
+  await page.getByRole('button', { name: '完成', exact: true }).click()
+  await page.getByRole('button', { name: '保存场景' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  const state = await load(id)
+  expect(state.entities.find(e => e.id === manager.id)!.instances[0].config.inviteScope).toBe('roster')
+  expect(state.tools.map(t => t.name).sort()).toEqual(['invite_scene_member', 'list_scene_members'])
+  expect((await load(direct)).tools).toHaveLength(0)
+  const outside = state.scenes.find(s => s.id === state.sessions.find(s => s.id === other)!.sceneId)!
+  const exclusive = await command({ type: 'entity.scene', name: '外场专属', sceneId: outside.id, revision: outside.revision, source: { preset: null } })
+  if (exclusive.kind !== 'entity') throw new Error('未创建外场专属实体')
+  await proposeSetting(id, {}, 'list_scene_members')
+  const listed = (await decideSetting(id, true)).toolCalls.at(-1)!.result
+  expect(listed).toContain(guest)
+  expect(listed).not.toContain(exclusive.id)
+  for (const [sessionId, entityId] of [[id, exclusive.id], [other, guest]]) {
+    const run = await proposeSetting(id, { sessionId, entityId }, 'invite_scene_member')
+    expect((await finish(id, run)).toolCalls.at(-1)!.status).toBe('failed')
+  }
+  await proposeSetting(id, { sessionId: first, entityId: guest, history: 'all' }, 'invite_scene_member')
+  expect((await waiting(id)).changePreview?.text).toContain('全部参与上下文')
+  const after = await decideSetting(id, true)
+  expect(after.scenes.find(s => s.id === sceneId)!.memberIds).toEqual([manager.id, peer])
+  expect(after.session!.scene!.memberIds).toEqual([manager.id])
+  expect((await load(first)).session!.scene!.memberIds).toEqual([manager.id, peer, guest])
+})
+
+test('场景成员管理：一轮内创建、配置、邀请、点名，原实体与其他会话阵容不变', async () => {
+  const { id, sceneId, manager, first } = await managementRoom()
+  const before = await load(id)
+  responsePlan = ['tool', 'tool', 'tool', 'tool', 'tool', 'answer']
+  toolNames = ['create_scene_member']
+  let entityId = ''
+  toolArgs = name => {
+    if (name === 'create_scene_member') return { name: '小林', description: '分析员', personality: '开朗' }
+    if (!entityId) entityId = JSON.parse(String(requests.at(-1)!.messages.findLast(m => m.role === 'tool')!.content).split('\n').at(-1)!).entityId
+    if (name === 'edit_scene_member') return { entityId, name: '林博士', role: '研究员', personality: '严谨' }
+    if (name === 'attach_scene_member_module') return { entityId, name: '会议规则', capability: 'context_text', text: '先列出实验结果。' }
+    return { entityId }
+  }
+  const run = await edit(id, { type: 'send', text: '找一位新研究员来开会，让她先发言' })
+  if (run.kind !== 'run') throw new Error('未开始生成')
+  for (const next of ['edit_scene_member', 'attach_scene_member_module', 'invite_scene_member', 'set_scene_speaker', '']) {
+    const call = await waiting(id)
+    expect(call.name).toBe(toolNames[0])
+    expect(call.changePreview?.kind).toBe('configuration')
+    toolNames = [next]
+    await command({ type: 'tool.approve', sessionId: id, runId: run.id, callId: call.callId, approvalId: call.approval!.id, decision: 'once' })
+  }
+  const after = await finish(id, run.id)
+  expect(after.sessions).toHaveLength(before.sessions.length)
+  expect(after.entityLibrary[entityId].sceneId).toBe(sceneId)
+  expect(after.entities.find(e => e.id === entityId)).toMatchObject({ name: '小林', instances: [{ moduleId: 'character', config: { personality: '开朗' } }] })
+  expect(after.currentEntity).toMatchObject({ id: entityId, name: '林博士', instances: [
+    { moduleId: 'character', config: { personality: '严谨', description: '分析员' } }, { moduleId: 'context-text', config: { text: '先列出实验结果。' } },
+  ] })
+  expect(after.session!.scene).toMatchObject({ memberIds: [manager.id, entityId], nextSpeakerId: entityId })
+  expect((await load(first)).session!.scene!.memberIds).toEqual(before.sessions.find(s => s.id === first)!.memberIds)
+  await edit(id, { type: 'session.speaker', speakerId: manager.id })
+  await proposeSetting(id, { entityId }, 'dismiss_scene_member')
+  const left = await decideSetting(id, true)
+  expect(left.session!.scene!.memberIds).toEqual([manager.id])
+  expect(left.scenes.find(s => s.id === sceneId)!.memberIds).toContain(entityId)
+})
+
+test('场景成员管理：不能装配管理工具、通过预设提权或修改名册外的实体', async () => {
+  const { id, guest, peer, sceneId } = await managementRoom({ inviteScope: 'general' })
+  const initial = await load(id)
+  for (const [tool, args] of [
+    ['attach_scene_member_module', { entityId: peer, name: '越权', capability: 'configuration-tools' }],
+    ['create_scene_member', { name: '越权', preset: 'assistant' }],
+    ['edit_scene_member', { entityId: guest, role: '名册外实体' }],
+    ['edit_scene_member', { entityId: peer, instances: [] }],
+    ['dismiss_scene_member', { entityId: initial.session!.entityId }],
+  ] as const) {
+    const run = await proposeSetting(id, args, tool)
+    const state = await finish(id, run)
+    expect(state.toolCalls.find(c => c.runId === run)?.status).toBe('failed')
+    expect(state.scenes.find(s => s.id === sceneId)).toEqual(initial.scenes.find(s => s.id === sceneId))
+    expect(state.entities).toEqual(initial.entities)
+  }
+})
+
+test('配置向导：邀请已有实体到指定场景会话，目标变化时不覆盖新阵容', async () => {
+  const { id, peer, guest, direct, manager } = await managementRoom()
+  const guide = await command({ type: 'guide.open' })
+  if (guide.kind !== 'session') throw new Error('未打开向导')
+  const invite = (sessionId: string) => proposeSetting(guide.id, { sessionId, entityId: peer }, 'invite_session_member')
+  const invalid = await invite(direct)
+  expect((await finish(guide.id, invalid)).toolCalls.at(-1)?.status).toBe('failed')
+  await invite(id); await waiting(guide.id)
+  await edit(id, { type: 'session.members', memberIds: [manager.id, guest], situation: '会议进行中' })
+  expect((await decideSetting(guide.id, true)).toolCalls.at(-1)?.status).toBe('failed')
+  expect((await load(id)).session!.scene!.memberIds).toEqual([manager.id, guest])
+  await invite(id); await decideSetting(guide.id, true)
+  expect((await load(id)).session!.scene).toMatchObject({ memberIds: [manager.id, guest, peer], situation: '会议进行中' })
+})
+
 test('配置图片同时带附图和 URL 时拒绝，两种工具均不发起下载或修改审批', async () => {
   const { entity } = await setup(), guide = await command({ type: 'guide.open' })
   if (guide.kind !== 'session') throw new Error('未打开向导')

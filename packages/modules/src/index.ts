@@ -1,6 +1,8 @@
 export { sessionSettingActions, type SettingsAccess, type SettingsEdit, type SettingsRead, type SettingsScope } from './settings-tools'
 import { configurationTools, type ConfigurationActions } from './configuration-tools'
-export { configurationToolDescriptor, moduleTemplate } from './configuration-tools'
+export { configurationToolDescriptor } from './configuration-tools'
+export { moduleTemplate } from './configuration-changes'
+import { sceneMemberManagement } from './scene-member-tools'
 import type { ModuleRegistry } from '@chatsupi/core/modules'
 import { illustration, type DrawTool } from './illustration'
 import { memory } from './memory'
@@ -25,7 +27,10 @@ export { webToolDescriptor } from './web-tools'
 export { publicDownload, publicUrl, type DownloadInput, type DownloadOutput, type HttpDownload } from './web-tools/http'
 
 export function registerBuiltinModules(registry: ModuleRegistry, search: { readKey: (provider: 'tavily' | 'exa') => string; hasKey: (provider: 'tavily' | 'exa') => boolean }, draw?: DrawTool, configuration?: ConfigurationActions, synthesizeSpeech?: SynthesizeSpeech): void {
-  if (configuration) registry.register(configurationTools(configuration))
+  if (configuration) {
+    registry.register(configurationTools(configuration))
+    registry.register(sceneMemberManagement(configuration))
+  }
   registry.register(contextText)
   registry.register(memory)
   registry.register(statusPanel)

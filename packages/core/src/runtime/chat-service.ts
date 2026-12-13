@@ -4,6 +4,7 @@ import { ProcessingStore } from '../storage/processing-store'
 import { configSchemaFor, type ProcessingAttempt, type ProcessingTrial } from '../contracts/processing'
 import { trialStep } from './processing'
 import { Scenes } from './scenes'
+import { SceneMemberActions } from './scene-member-actions'
 import { SceneTurns, shouldChooseSpeaker } from './scene-turns'
 import { executeOnce } from '../pi/execute'
 import type { ImageContent, UserMessage } from '@earendil-works/pi-ai'
@@ -46,6 +47,7 @@ import { SessionQuery } from './session-query'
 export { validateStatusPanelDesigns } from './global-settings'
 export { validateSceneOptions } from './scene-configuration'
 export { sceneSessionMemberIds } from './scenes'
+export type { SceneMemberActions, MemberSource } from './scene-member-actions'
 
 export class ChatService {
   private readonly scenes: Scenes
@@ -60,6 +62,7 @@ export class ChatService {
   private readonly statusDesigns = new Map<string, { controller: AbortController; done: Promise<import('../contracts/status-panel').StatusPanel> }>()
   readonly query: SessionQuery
   readonly entities: EntityManagement
+  readonly memberActions: SceneMemberActions
   readonly panels: StatusAssemblyService
   private readonly messages: MessageOperations
   private readonly settings: GlobalSettings
@@ -70,7 +73,8 @@ export class ChatService {
     this.tools = new ToolStore(db)
     this.status = new StatusStore(db)
     this.titles = new SessionTitles(this.store, dependencies.prepare, dependencies.emit, dependencies.onFatal)
-    this.runs = new RunService(this.store, dependencies.registry, dependencies.prepare, dependencies.emit, dependencies.onFatal, (id) => this.titles.afterReply(id), dependencies.readMessageImage, dependencies.fetchImage)
+    this.memberActions = new SceneMemberActions(this.store, this.scenes, dependencies.registry, id => this.isActive(id))
+    this.runs = new RunService(this.store, dependencies.registry, dependencies.prepare, dependencies.emit, dependencies.onFatal, (id) => this.titles.afterReply(id), this.memberActions, dependencies.readMessageImage, dependencies.fetchImage)
     this.sceneTurns = new SceneTurns(this.store, this.scenes, this.runs, dependencies.prepare, dependencies.emit)
     this.query = new SessionQuery(this.store, this.scenes, this.runs, this.sceneTurns, this.titles, dependencies)
     this.settings = new GlobalSettings(this.store, dependencies.registry, dependencies.validateModel)

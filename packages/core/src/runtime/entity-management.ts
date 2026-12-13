@@ -210,22 +210,23 @@ export class EntityManagement {
     if (!scene) throw new ToolError('目标场景不存在，请核对 catalog / scene 中的场景 ID。')
     return { sceneId, name: scene.name || '未命名场景', revision: scene.revision }
   }
-  startConfiguredEntity(name: string, modules: ModuleTemplate[], target: { modelProfileId: string } | SceneTarget, base?: { id: string; revision: number }) {
+  startConfiguredEntity(name: string, modules: ModuleTemplate[], target: { modelProfileId: string } | SceneTarget, base?: { id: string; revision: number }, sourceSessionId?: string) {
     const instances = base ? instantiatePreset(this.presets.get(base.id, base.revision)) : []
     const entity: Entity = { id: randomUUID(), revision: 1, name, instances: [...instances, ...instantiatePreset({ modules })] }
     if ('sceneId' in target) {
-      this.createSceneEntity(entity, target, this.store.configs.global())
+      this.createSceneEntity(entity, target, this.store.configs.global(), undefined, sourceSessionId)
       return { entityId: entity.id, sceneId: target.sceneId }
     }
     const sessionId = this.startEntity(entity, { modelProfileId: target.modelProfileId, workspaceDirectory: null, userPersonaId: null })
     return { entityId: entity.id, sessionId }
   }
-  private createSceneEntity(entity: Entity, target: SceneTarget, global: GlobalConfiguration, images?: Record<string, string>) {
+  private createSceneEntity(entity: Entity, target: SceneTarget, global: GlobalConfiguration, images?: Record<string, string>, sourceSessionId?: string) {
     this.dependencies.registry.forGlobal(global).validate(entity.instances)
     this.store.transaction(() => {
       const scene = this.store.scenes.group(target.sceneId)
       if (scene.revision !== target.revision) throw new ToolError('场景已变化，请重新确认。')
-      this.store.scenes.sessionIds(scene.id).forEach(this.assertIdle)
+      // 专属实体只追加到默认名册。工具可以立即取得新 ID，本场登场仍需单独邀请。
+      for (const id of this.store.scenes.sessionIds(scene.id)) if (id !== sourceSessionId) this.assertIdle(id)
       this.store.scenes.update({ ...scene, memberIds: [...scene.memberIds, entity.id] })
       this.store.insertEntity(entity)
       this.store.library.addExclusive(entity.id, scene.id)

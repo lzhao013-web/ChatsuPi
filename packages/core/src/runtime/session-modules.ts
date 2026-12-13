@@ -23,7 +23,7 @@ export function sessionModules(memory: MemoryStore, status: StatusStore, base: M
     fields ??= options.processing.retained(latest.runId)
     return fields[JSON.stringify([id, key, 'public'])]
   }
-  const { registry: scoped, books, shared } = sessionMemory(memory, base.withRuntimeContext({ publicField }), entity, session, options.memoryEntries)
+  const { registry: scoped, books, shared } = sessionMemory(memory, base.withRuntimeContext({ publicField, sceneId: session.scene?.id }), entity, session, options.memoryEntries)
   const panel = sessionStatus(status, scoped, entity, session, options.target, options.settling)
   const included = new Set(session.context.entries.flatMap(e => e.enabled && e.source.kind === 'message' && e.mode.kind === 'message' && e.mode.role === 'user' && !hidden.has(e.source.messageId) ? [e.source.messageId] : []))
   const messageImages = session.messages.flatMap(m => included.has(m.id) ? m.images ?? [] : [])

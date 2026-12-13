@@ -17,6 +17,7 @@ import type { ChatStore } from '../storage/chat-store'
 import { StatusStore, type StatusTurn } from '../storage/status-store'
 import { hasStatusSettlement, sessionStatus, settlementInput, settleStatus, statusBudget, statusFinishIssue, statusTurn } from './status-panel'
 import { publishReply } from './publish-reply'
+import type { SceneMemberActions } from './scene-member-actions'
 import { ProcessingTurn, previousFields, holdsDraft, splitAfter, emptyDetail } from './processing-turn'
 import { selectMaterial } from './processing'
 import { ProcessingStore } from '../storage/processing-store'
@@ -65,6 +66,7 @@ export class RunService {
     private readonly emit: (event: ChatEvent) => void,
     private readonly onFatal: () => void,
     private readonly onReplySaved: (sessionId: string) => void,
+    private readonly memberActions: SceneMemberActions,
     private readonly readMessageImage: (id: string) => import('@earendil-works/pi-ai').ImageContent,
     private readonly fetchImage?: (url: string, signal?: AbortSignal, onProgress?: (loaded: number, total: number | null) => void) => Promise<string>,
   ) { this.status = new StatusStore(store.db) }
@@ -286,6 +288,7 @@ export class RunService {
           turn.detail.raw = result.text; turn.save()
         }
         let finishNotice: string | null = null
+        let advancedBy: string | undefined
         let pendingStatus: StatusTurn | undefined
         this.store.transaction(() => {
           // 重新读取当前业务状态，保留流式期间用户对其他消息和设置的编辑。
@@ -295,6 +298,7 @@ export class RunService {
           if (result.status === 'succeeded' && (operation.result.kind !== 'extend' || result.text.length > 0 || result.stopReason === 'toolUse')) {
             answerId = replyId
             savedRunText = publishReply(this.store, current, entity, operation.result, runId, replyId, result.text, !!latest, retained?.partialId)
+            if (operation.result.kind === 'append' && current.scene && !current.scene.speakerPinned) advancedBy = entity.id
             if (retained) {
               for (const group of retained.groups) toolStore.saveGroup(session.id, { ...group, beforeMessageId: replyId, textInReply: true })
               new ReplyResourceStore(this.store.db).inherit(session.id, new Set(retained.chain.map(run => run.id)), replyId, runId)
@@ -351,6 +355,10 @@ export class RunService {
           } else this.status.save(runId, statusFinishIssue(pendingStatus, '本轮运行预算不足，未发送回复后处理请求。'))
         }
         this.active.delete(session.id)
+        try { this.memberActions.finish(session.id, advancedBy) }
+        catch (error) {
+          this.emit({ type: 'scene.turn.changed', sessionId: session.id, notice: `已批准的本场成员变更未生效：${error instanceof Error ? error.message : '请核对成员设置。'}` })
+        }
         if (finishNotice) this.emit({ type: 'memory.notice', sessionId: session.id, message: finishNotice })
         const replySaved = result.status === 'succeeded' && !!result.text.trim()
         this.emit({ type: 'finished', sessionId: session.id, runId, replySaved })
