@@ -3,6 +3,7 @@ import type { CompiledContext, ContextItem, ContextPreview, CustomEntry, Entity,
 import type { ModuleRegistry, VariableContribution } from '../modules/registry'
 import { buildBindings, renderTemplate, MacroRuntime } from './templates'
 import { compileOutputCarrier } from './output-carrier'
+import { isEnabledMainTool, resolveTools, type MainTool } from './tools'
 import type { ContextToolGroup, ToolGroup } from '../contracts/tools'
 import { matchKeywords, projectReferences } from './references'
 import { resolveRegexRules } from '../regex/rules'
@@ -54,11 +55,15 @@ export function resolveCharacterDefinition(entity: Entity, session: Session, reg
 }
 
 /** 解析可编辑条目。位置或来源失效仍返回原条目，供界面修正，不生成可发送的替代内容。 */
-export async function resolveContext(entity: Entity, session: Session, registry: ModuleRegistry, target: ResultTarget = { kind: 'append' }, macros = new MacroRuntime(session.context.macroVariables), regexMilliseconds?: number): Promise<ResolvedContext> {
+export async function resolveContext(entity: Entity, session: Session, registry: ModuleRegistry, target: ResultTarget = { kind: 'append' }, macros = new MacroRuntime(session.context.macroVariables), regexMilliseconds?: number, mainTools: readonly MainTool[] = []): Promise<ResolvedContext> {
   const projected = projectReferences(entity, session, registry)
+  const hidden = new Set(session.context.hiddenMessages)
   if (session.scene) {
     const scene = session.scene
-    const text = [`在场成员：${scene.memberIds.map(id => scene.names[id]).join('、')}。本轮由${entity.name}发言。其他成员署名的话是对话记录。`,scene.background].filter(Boolean).join('\n\n')
+    const text = [`在场成员：${scene.memberIds.map(id => scene.names[id]).join('、')}。本轮由${entity.name}发言。其他成员署名的话是对话记录。`, scene.background, ...scene.memberIds.flatMap(id => {
+      const role = scene.options?.members?.[id]?.role
+      return role ? [`${scene.names[id]}：${role}`] : []
+    })].filter(Boolean).join('\n\n')
     if (scene.situation) projected.entries.unshift({ id: 'scene-situation', source: { kind: 'custom' }, name: '本场情况', mode: { kind: 'system' }, template: false, enabled: true, text: `本场情况：\n${scene.situation}` })
     projected.entries.unshift({id:'scene-public',source:{kind:'custom'},name:'场景与发言者',mode:{kind:'system'},template:false,enabled:true,text})
   }
@@ -81,7 +86,7 @@ export async function resolveContext(entity: Entity, session: Session, registry:
         const { contribution, instance: source, variables } = declared
           ? { contribution: declared, instance: instance!, variables: [] }
           : contributionFor(entity, moduleEntry, registry)
-        memoryScope = contribution.memoryScope
+        memoryScope = contribution.memoryScope && session.scene?.options?.instances?.some(i => i.instanceId === source.instanceId) ? 'scene' : contribution.memoryScope
         sourceDisabled = contribution.sourceDisabled === true
         if (contribution.characterDefinition) characterEntries.add(entry.id)
         providers.set(source.instanceId, { instance: source, variables })
@@ -93,6 +98,10 @@ export async function resolveContext(entity: Entity, session: Session, registry:
       text = custom.text; label = custom.name; template = custom.template
     } else {
       const source = entry.source
+      if (hidden.has(source.messageId)) return {
+        entryId: entry.id, source, label: '不在场期间的消息', text: '', defaultText: null, defaultMode, mode: entry.mode,
+        issue: null, position: null, template: false, defaultTemplate, templateText: '', expandedText: null, excluded: 'entry-disabled',
+      }
       const message = session.messages.find((item) => item.id === source.messageId)
       if (message) { images = message.images; text = message.text; defaultText = text; label = message.author === 'model' ? '模型回复' : message.author === 'initial' ? '配置的开场白' : '会话消息' }
       else { label = '无法解析的会话消息'; issue = '上下文引用的消息不存在' }
@@ -178,6 +187,17 @@ export async function resolveContext(entity: Entity, session: Session, registry:
   const characterAt = system.findIndex((id) => characterEntries.has(id) && items.some((item) => item.entryId === id && item.excluded === null && !item.issue))
   const order = characterAt === -1 ? [...before, ...system, ...after]
     : [...system.slice(0, characterAt), ...before, system[characterAt]!, ...after, ...system.slice(characterAt + 1)]
+  for (const { info, systemInstruction } of mainTools) {
+    const text = systemInstruction?.trim()
+    if (!text) continue
+    const entryId = `tool-instruction:${info.instanceId}:${info.name}`
+    items.push({
+      entryId, label: `${info.label} · 使用规则`, source: { kind: 'tool', instanceId: info.instanceId, name: info.name },
+      mode: { kind: 'system' }, text, templateText: text, template: false, expandedText: null,
+      defaultText: null, defaultMode: null, defaultTemplate: null, position: null, excluded: null, issue: null,
+    })
+    order.push(entryId)
+  }
   for (let boundary = 0; boundary <= ordinary.length; boundary++) {
     for (const entryId of historyByBoundary.get(boundary) ?? []) order.push(entryId)
     if (boundary < ordinary.length) order.push(ordinary[boundary].entryId)
@@ -200,7 +220,13 @@ export async function resolveContext(entity: Entity, session: Session, registry:
 
 export interface AttemptContext { excludedRuns: ReadonlySet<string>; checkpoint?: readonly ToolGroup[] }
 
-export async function previewContext(entity: Entity, session: Session, registry: ModuleRegistry, target: ResultTarget = { kind: 'append' }, groups: ContextToolGroup[] = [], allowTools = true, regexMilliseconds?: number, deferCarrier = false, attempt?: AttemptContext): Promise<ContextPreview> {
+interface PreviewOptions {
+  mainTools?: () => MainTool[]
+  deferCarrier?: boolean
+  attempt?: AttemptContext
+}
+
+export async function previewContext(entity: Entity, session: Session, registry: ModuleRegistry, target: ResultTarget = { kind: 'append' }, groups: ContextToolGroup[] = [], allowTools = true, regexMilliseconds?: number, options: PreviewOptions = {}): Promise<ContextPreview> {
   const moduleErrors = entity.instances.flatMap((instance) => {
     if (!session.context.includedInstances.includes(instance.instanceId) || !(session.context.instanceStates[instance.instanceId] ?? instance.enabled)) return []
     const issue = registry.configurationIssue(instance)
@@ -208,10 +234,11 @@ export async function previewContext(entity: Entity, session: Session, registry:
   })
   if (moduleErrors.length) return { ok: false, error: moduleErrors.join('\n'), items: [], order: [], bindings: [], variableErrors: [] }
   const macros = new MacroRuntime(session.context.macroVariables)
-  const resolved = await resolveContext(entity, session, registry, target, macros, regexMilliseconds)
+  const mainTools = allowTools ? options.mainTools?.() ?? resolveTools(entity, session, registry).filter(isEnabledMainTool) : []
+  const resolved = await resolveContext(entity, session, registry, target, macros, regexMilliseconds, mainTools)
   const invalid = resolved.items.filter((item) => item.issue && !['instance-disabled', 'entry-disabled', 'replacement-target', 'condition-unmet', 'source-disabled', 'unsupported'].includes(item.excluded ?? ''))
   if (invalid.length || resolved.variableErrors.length || resolved.resourceErrors?.length) return { ok: false, ...resolved, error: [...resolved.variableErrors, ...resolved.resourceErrors ?? [], ...invalid.map((item) => `${item.label}：${item.issue}`)].join('\n') }
-  return assembleContext(entity, session, registry, target, groups, allowTools && !deferCarrier, resolved, macros, attempt)
+  return assembleContext(entity, session, registry, target, groups, allowTools && !options.deferCarrier, resolved, macros, options.attempt)
 }
 
 export function assembleContext(entity: Entity, session: Session, registry: ModuleRegistry, target: ResultTarget, groups: ContextToolGroup[], allowTools: boolean, resolved: ResolvedContext, macros: MacroRuntime, attempt?: AttemptContext): ContextPreview {
@@ -236,6 +263,8 @@ export function assembleContext(entity: Entity, session: Session, registry: Modu
   const itemsById = new Map(resolved.items.map((item) => [item.entryId, item]))
   const system = resolved.order.map((id) => itemsById.get(id)!).filter((item) => item.mode.kind === 'system' && item.excluded === null)
   if (system.length) {
+    // 发送前处理可能追加系统条目，重新装配时仍把工具规则放在系统区末尾。
+    system.sort((a, b) => Number(a.source.kind === 'tool') - Number(b.source.kind === 'tool'))
     let combined = ''
     for (const item of system) {
       if (combined) combined += '\n\n'

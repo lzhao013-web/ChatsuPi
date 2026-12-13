@@ -6,8 +6,8 @@ import { paletteVariables } from '../../../shared/appearance-palette'
 import { AssetImage } from './Appearance'
 import './visuals.css'
 
-export function LookFields({ value, library, change, extra }: {
-  value: VisualLook; library: ImageLibrary; change: (look: VisualLook) => void; extra?: (key: keyof VisualLook) => ReactNode
+export function LookFields({ value, library, change, extra, environment }: {
+  environment?: boolean; value: VisualLook; library: ImageLibrary; change: (look: VisualLook) => void; extra?: (key: keyof VisualLook) => ReactNode
 }) {
   const available = visualAssets(library)
   const patch = <K extends keyof VisualLook>(key: K, field: VisualLook[K]) => {
@@ -17,6 +17,7 @@ export function LookFields({ value, library, change, extra }: {
     change(next)
   }
   return <div className="look-fields">{visualKeys.map(key => {
+    if (environment && (key === 'portrait' || key === 'motion')) return null
     const title = visualLabels[key]
     let input: ReactNode
     if (key === 'portrait' || key === 'background') {

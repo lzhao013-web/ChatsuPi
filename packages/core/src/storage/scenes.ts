@@ -17,9 +17,9 @@ export const sceneTables = `
 
 export const sessionSituationColumn = "ALTER TABLE sessions ADD COLUMN situation TEXT NOT NULL DEFAULT ''"
 
-type SceneRow = Omit<Scene, 'memberIds'> & { members_json: string }
-const decode = ({ members_json, ...row }: SceneRow): Scene => ({ ...row, memberIds: JSON.parse(members_json) })
-const groupRows = "SELECT id, name, background, members_json, revision FROM scenes WHERE kind='group'"
+type SceneRow = Omit<Scene, 'memberIds'> & { members_json: string; options_json: string | null }
+const decode = ({ members_json, options_json, ...row }: SceneRow): Scene => ({ ...row, memberIds: JSON.parse(members_json), ...(options_json && { options: JSON.parse(options_json) }) })
+const groupRows = "SELECT id, name, background, members_json, options_json, revision FROM scenes WHERE kind='group'"
 type MemberContext = SessionContext & { systemOrder?: string[]; speech?: SessionSettings['speech'] }
 
 export class SceneStore {
@@ -34,12 +34,12 @@ export class SceneStore {
     this.db.prepare("INSERT OR IGNORE INTO scenes(id,kind,name,background,members_json) VALUES (?, 'direct','','',json_array(?))").run(id, id)
   }
   create(scene: Scene) {
-    this.db.prepare("INSERT INTO scenes(id,kind,name,background,members_json) VALUES (?, 'group',?,?,?)")
-      .run(scene.id, scene.name, scene.background, JSON.stringify(scene.memberIds))
+    this.db.prepare("INSERT INTO scenes(id,kind,name,background,members_json,options_json) VALUES (?, 'group',?,?,?,?)")
+      .run(scene.id, scene.name, scene.background, JSON.stringify(scene.memberIds), JSON.stringify(scene.options) ?? null)
   }
   update(scene: Scene) {
-    const result = this.db.prepare("UPDATE scenes SET name=?, background=?, members_json=?, revision=revision+1 WHERE id=? AND kind='group' AND revision=?")
-      .run(scene.name, scene.background, JSON.stringify(scene.memberIds), scene.id, scene.revision)
+    const result = this.db.prepare("UPDATE scenes SET name=?, background=?, members_json=?, options_json=?, revision=revision+1 WHERE id=? AND kind='group' AND revision=?")
+      .run(scene.name, scene.background, JSON.stringify(scene.memberIds), JSON.stringify(scene.options) ?? null, scene.id, scene.revision)
     if (!result.changes) throw new Error('场景已变化，请重新打开设置')
     this.db.prepare('UPDATE sessions SET version=version+1 WHERE scene_id=?').run(scene.id)
   }
@@ -58,8 +58,9 @@ export class SceneStore {
   }
   saveContext(sessionId: string, entityId: string, context: SessionContext, speech?: SessionSettings['speech']) {
     // 公共消息只有一份。移入系统区的公共消息可以和私人贡献交错，只记位置而不复制正文。
-    const systemOrder = context.entries.some(e => e.source.kind === 'message' && e.mode.kind === 'system')
-      ? context.entries.filter(e => e.mode.kind === 'system').map(e => e.id) : undefined
+    const systemOrder = 'systemOrder' in context ? (context as MemberContext).systemOrder
+      : context.entries.some(e => e.source.kind === 'message' && e.mode.kind === 'system')
+        ? context.entries.filter(e => e.mode.kind === 'system').map(e => e.id) : undefined
     const privateContext: MemberContext = { ...context, entries: context.entries.filter(e => e.source.kind !== 'message'), speech, systemOrder }
     this.db.prepare(`INSERT INTO member_contexts(session_id,entity_id,context_json) VALUES (?,?,?)
       ON CONFLICT(session_id,entity_id) DO UPDATE SET context_json=excluded.context_json`).run(sessionId, entityId, JSON.stringify(privateContext))

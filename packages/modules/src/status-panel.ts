@@ -45,7 +45,7 @@ function placementTool(slots: readonly ResourceSlot[]): ToolContribution {
 }
 
 export const statusPanel: ModuleDefinition<StatusPanelBinding> = {
-  moduleId: statusPanelModuleId, name: '状态面板', version: '2.0.0', configVersion: statusPanelConfigVersion, repeatable: false,
+  moduleId: statusPanelModuleId, name: '状态面板', version: '2.0.0', configVersion: statusPanelConfigVersion, scenePolicy: 'replace', repeatable: false,
   configSchema: statusPanelBindingSchema, defaultConfig: { styleId: null }, statusBinding: (config) => config,
   editor: {
     category: 'content', description: '引用状态面板库中的面板，为实体设置初始值，在会话中操作和结算状态。',
@@ -60,7 +60,7 @@ export const statusPanel: ModuleDefinition<StatusPanelBinding> = {
     const group = styleId && statusStyle(scope.statusPanels ?? [], styleId)?.group
     if (!group) return []
     const values = scope.statusCurrent?.get(instanceId) ?? statusValues(group.fields, undefined, initialValues)
-    return group.fields.map(field => {
+    return group.fields.filter(field => Object.hasOwn(values, field.id)).map(field => {
       const id = { key: `${group.id}:${field.id}`, label: field.label }, value = values[field.id]
       return typeof value === 'number' ? { ...id, kind: 'number', value } : typeof value === 'string' ? { ...id, kind: 'text', value } : { ...id, kind: 'list', value }
     })

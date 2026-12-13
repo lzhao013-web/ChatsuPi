@@ -28,7 +28,8 @@ export interface MemorySyncPlan {
 }
 
 export function memoryWriteMessageIds(session: Session, runs: readonly RunSummary[], calls: readonly ToolCallRecord[]): string[] {
-  const writes = new Set(calls.filter(isMemoryWrite).map(call => call.runId))
+  const shared = new Set(session.scene?.options?.instances?.map(i => i.instanceId))
+  const writes = new Set(calls.filter(isMemoryWrite).filter(call => !shared.has(call.tool.instanceId)).map(call => call.runId))
   if (!writes.size) return []
   // 运行按创建顺序读取，一次遍历即可覆盖多次续跑。
   for (const run of runs) {
@@ -39,7 +40,7 @@ export function memoryWriteMessageIds(session: Session, runs: readonly RunSummar
 }
 
 const memoryWriteResult = z.object({ details: z.object({
-  key: memoryKey, before: memoryEntrySchema.nullable(), after: memoryEntrySchema.nullable(),
+  scope: z.string().optional(), key: memoryKey, before: memoryEntrySchema.nullable(), after: memoryEntrySchema.nullable(),
 }).refine(({ key, before, after }) => (!before || before.key === key) && (!after || after.key === key)) })
 
 function decodeMemoryWrite(result: string) {
@@ -55,7 +56,9 @@ export function recordedMemoryChanges(calls: readonly ToolCallRecord[], bookFor:
     if (!isMemoryWrite(call)) continue
     const book = bookFor(call.tool.instanceId)
     if (!book) continue
-    const { key, before, after } = decodeMemoryWrite(call.result)
+    // 场景笔记可能已在别的会话中使用，不参与单条回复的版本回滚。
+    const { key, before, after, scope } = decodeMemoryWrite(call.result)
+    if (scope === 'scene') continue
     const id = `${book.bookId}\0${key}`
     const existing = merged.get(id)
     if (existing) existing.after = after
@@ -195,7 +198,7 @@ export function formatMemoryNotice(
   return `已随删除回复回滚记忆：${summary}${skippedSuffix}。`
 }
 
-export function formatRestoreNotice(books: readonly { bookName: string; scope: MemoryConfig['scope'] }[]): string {
+export function formatRestoreNotice(books: readonly { bookName: string; scope: MemoryConfig['scope'] | 'scene' }[]): string {
   const names = books.map(({ bookName, scope }) => `「${scope === 'entity' ? `${bookName} · 跨会话共享` : bookName}」`).join('、')
   return `重新生成未完成，已恢复原回复的记忆状态：${names}。`
 }

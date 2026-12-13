@@ -466,6 +466,7 @@ export interface StatusTurnView {
   state: 'pending' | 'failed' | 'applied' | 'skipped'; issue?: string; retryable?: boolean; actions?: StatusActionRecord[]; optionsIssue?: string
 }
 export interface StatusPanelView {
+  memberId?: string
   resources?: SlottedResource[]
   content?: ContentSnapshot
   instanceId: string; groupId: string; entityRevision: number; name: string; design: StatusPanel; values: StatusValues

@@ -118,16 +118,22 @@ function memoryTool(books: Book[], store: MemoryStore): ResolvedTool[] {
   } } }]
 }
 
+export function memoryTarget(session: Session, instanceId: string, config: MemoryConfig) {
+  const scene = session.scene
+  if (scene?.options?.instances?.some(i => i.instanceId === instanceId)) return { id: memoryBookId(instanceId, scene.id), scope: 'scene' as const }
+  return { id: memoryBookId(instanceId, config.scope === 'session' ? session.id : session.entityId), scope: config.scope }
+}
+
 export function sessionMemory(store: MemoryStore, base: ModuleRegistry, entity: Entity, session: Session, overrides?: ReadonlyMap<string, MemoryEntry[]>) {
   const books: Book[] = entity.instances.flatMap((instance) => {
     if (!session.context.includedInstances.includes(instance.instanceId)) return []
     const config = base.memoryConfig(instance)
     if (!config) return []
     const active = session.context.instanceStates[instance.instanceId] ?? instance.enabled
-    const id = memoryBookId(instance.instanceId, config.scope === 'session' ? session.id : entity.id)
+    const { id, scope } = memoryTarget(session, instance.instanceId, config)
     const loaded = store.load(id)
     const entries = overrides?.get(id) ?? loaded.entries
-    return [{ ...loaded, entries, id, config, scope: config.scope, name: instance.name, instanceId: instance.instanceId, active, writable: active && config.write && !session.context.readOnlyMemory?.includes(instance.instanceId) }]
+    return [{ ...loaded, entries, id, config, scope, name: instance.name, instanceId: instance.instanceId, active, writable: active && config.write && !session.context.readOnlyMemory?.includes(instance.instanceId) }]
   })
   const registry = base.withRuntimeContext({ entityAppearance: entity.appearance, imageLibrary: entity.imageLibrary, sessionId: session.id, memoryText: new Map(books.map((book) => [book.instanceId, render(book)])) })
   return { books, registry, shared: memoryTool(books, store) }

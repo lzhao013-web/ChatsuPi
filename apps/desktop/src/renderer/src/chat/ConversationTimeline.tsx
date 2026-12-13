@@ -1,3 +1,4 @@
+import { panelKey } from './StatusActions'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type RefObject, type ReactNode } from 'react'
 import { ArrowDown, ArrowUp, AudioLines, Check, ChevronRight, Copy, CornerDownRight, Eye, EyeOff, GitFork, Layers3, Pencil, RotateCcw, Sparkles, Trash2 } from 'lucide-react'
 import { conversationRows, type SessionChatState, type ChatCommand, type RunIntent, type RunSummary } from '@chatsupi/core/chat-contracts'
@@ -144,7 +145,9 @@ export function ConversationTimeline({ state, readingLayout, actions: { busy, se
   }
   return <>
     <ResourcePlayback.Provider value={{ playId: playingId, consumed: replySpeech.consumed }}><div className="message-column" data-image-gallery>
-      {!rows.length && <div className="empty-conversation"><Sparkles size={28} /><h3>开始这一段对话</h3><p>模块提供默认内容，你决定实际发送什么。</p><button className="text-button" onClick={() => setEditor({ kind: 'entity', entity: state.currentEntity })}>编辑指令与资料</button></div>}
+      {!rows.length && <div className="empty-conversation"><Sparkles size={28} /><h3>开始这一段对话</h3><p>模块提供默认内容，你决定实际发送什么。</p><button className="text-button" onClick={() => setEditor(session.scene
+        ? { kind: 'scene-settings', scene: state.scenes.find(s => s.id === session.scene!.id)! }
+        : { kind: 'entity', entity: state.currentEntity })}>{session.scene ? '编辑场景与成员' : '编辑指令与资料'}</button></div>}
       {rows.map(({ id, message, attempts, detached }, rowIndex) => {
         const previousMessage = rows.slice(0, rowIndex).reverse().find((row) => row.message)?.message
         const dateKey = message ? localDateKey(message.createdAt) : ''
@@ -153,7 +156,7 @@ export function ConversationTimeline({ state, readingLayout, actions: { busy, se
         const index = message ? session.messages.indexOf(message) : -1
         const generating = active?.replyId === id && !((live?.phase === 'settling' || live?.phase === 'attaching') && message?.runId === active.runId)
         const authorId=message?.speaker?.id ?? attempts.at(-1)?.speakerId ?? session.entityId
-        const author=state.entities.find(e=>e.id===authorId)
+        const author=state.memberViews?.[authorId]?.entity ?? state.entities.find(e=>e.id===authorId)
         const displayMode = resolveReplyDisplayMode(author?.replyDisplayMode, session.settings.replyDisplayMode)
         const memberView=state.memberViews?.[authorId]
         const rowSession=memberView ? {...session,entityId:authorId,context:memberView.context} : session
@@ -161,7 +164,7 @@ export function ConversationTimeline({ state, readingLayout, actions: { busy, se
         const rowDrawing=author && activeDrawing(author,rowSession)
         const rowPanel=memberView ? memberView.panel : statusPanel
         const statusTurn = memberView ? rowPanel?.turns.find(t=>t.messageId===id) : statusTurns.get(id)
-        const currentPanel = rowPanel?.current?.messageId === id && actionPanels.some(({ panel }) => panel.instanceId === rowPanel.instanceId) ? rowPanel : undefined
+        const currentPanel = rowPanel?.current?.messageId === id && actionPanels.some(({ panel }) => panel === rowPanel) ? rowPanel : undefined
         const extending = generating && active.result.kind === 'extend'
         const renderText = (text: string, streaming = false) => <RegexReply text={text} streaming={streaming} className={streaming ? 'message-text chat-prose streaming-text' : 'message-text chat-prose'}
           depth={index < 0 ? 0 : session.messages.length - index - 1} rules={generating ? (extending && message?.author !== 'model' ? [] : active.regexRules) : session.scene ? session.scene.rulesBySpeaker?.[authorId] ?? [] : state.replyRegex.rules}
@@ -220,8 +223,8 @@ export function ConversationTimeline({ state, readingLayout, actions: { busy, se
             stale={clip?.sourceText !== message.text} sessionId={session.id} remove={(clipId) => void removeSpeech(clipId, session.id)} report={setError} />}
           {rowPanel && statusTurn && <StatusReply key={statusTurn.runId} panel={rowPanel} turn={statusTurn} session={session} send={send}
             locked={statusLocked || isInlineEditing} currentView={currentPanel && statusOperations ? {
-              view: statusViews[statusViewKey(currentPanel.instanceId)] ?? { section: 'panel', expanded: true },
-              change: (view) => changeStatusView(currentPanel.instanceId, view), operations: statusOperations,
+              view: statusViews[statusViewKey(panelKey(currentPanel))] ?? { section: 'panel', expanded: true },
+              change: (view) => changeStatusView(panelKey(currentPanel), view), operations: statusOperations,
             } : undefined} />}
           {!isInlineEditing && <MessageFooter {...{ message, attempts, state, send }} busy={busy || statusPending} links={destinationLinks(shownAttempts)}
             primary={<>
@@ -277,7 +280,7 @@ export function ConversationTimeline({ state, readingLayout, actions: { busy, se
         状态面板不可用：{state.moduleIssues[instance.instanceId]}
       </p>)}
       {showStartingStatus && statusOperations && <StartingStatusPanel panels={startingPanels} operations={statusOperations}
-        selectedId={startingSelection ?? statusPanel?.instanceId} select={selectStartingStatus} locked={statusLocked} />}
+        selectedId={startingSelection ?? (statusPanel ? panelKey(statusPanel) : undefined)} select={selectStartingStatus} locked={statusLocked} />}
     </div></ResourcePlayback.Provider>
     <span className="sr-only" role="status" aria-live="polite">{copiedMessageId ? '已复制消息正文' : ''}</span>
     {confirmDialog}

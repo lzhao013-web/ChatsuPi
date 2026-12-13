@@ -2,7 +2,7 @@ import { useId, useState } from 'react'
 import { ArrowRight, ChevronRight } from 'lucide-react'
 import type { ChatCommand, Session } from '@chatsupi/core/chat-contracts'
 import type { StatusPanelView, StatusTurnView, StatusValues } from '@chatsupi/core/status-panel'
-import { CurrentStatusContent, StatusActionHistory, StatusValueEditor, currentStatusId, type StatusPanelOperations } from './StatusActions'
+import { panelKey, CurrentStatusContent, StatusActionHistory, StatusValueEditor, currentStatusId, type StatusPanelOperations } from './StatusActions'
 import { StatusPanelContent } from './StatusPanel'
 
 const format = (value: StatusValues[string] | undefined) => value === undefined ? '未记录' : Array.isArray(value) ? value.join('、') || '—' : String(value) || '—'
@@ -14,7 +14,7 @@ function StatusEditToggle({ panel, session, send }: StatusProps) {
   const [open, setOpen] = useState(false)
   if (!open) return <button type="button" className="text-button" onClick={() => setOpen(true)}>编辑当前状态</button>
   return <StatusValueEditor panel={panel} close={() => setOpen(false)} save={(changes) => send({ type: 'status.edit', sessionId: session.id,
-    version: session.version, instanceId: panel.instanceId, groupId: panel.groupId, changes })} />
+    version: session.version, memberId: panel.memberId, instanceId: panel.instanceId, groupId: panel.groupId, changes })} />
 }
 
 export function InitialStatus({ panel, session, send, locked }: StatusProps & { locked: boolean }) {
@@ -48,7 +48,7 @@ export function StatusReply({ panel, turn, session, send, locked, currentView }:
   ]
   const section = view.section
   const arrowLabel = view.expanded ? '收起状态面板与变化' : '展开状态面板与变化'
-  return <div className="status-reply-panel reading-disclosure" id={current ? currentStatusId(panel.instanceId) : undefined}
+  return <div className="status-reply-panel reading-disclosure" id={current ? currentStatusId(panelKey(panel)) : undefined}
     tabIndex={current ? -1 : undefined} role={current ? 'region' : undefined} aria-label={current ? `当前状态面板 · ${panel.name}` : undefined}>
     <div className="status-reply-switch">
       <button type="button" className="status-reply-arrow" aria-label={arrowLabel} title={arrowLabel} aria-expanded={view.expanded}

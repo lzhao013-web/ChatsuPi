@@ -1,3 +1,4 @@
+import { sceneInstances } from './scene-profile'
 import { memberContext } from './scenes'
 import { randomUUID } from 'node:crypto'
 import type { ModuleInstance, ModuleMode, ChatCommand, ChatResult, Entity, Session } from '../contracts/chat'
@@ -37,11 +38,25 @@ export class EntityManagement {
         return id === null ? { kind: 'done' } : { kind: 'preset', id }
       }
       case 'guide.open': return { kind: 'session', id: this.openGuide(global, command.resumeSessionId, command.fresh) }
-      case 'entity.import': case 'entity.start': {
-        const source = command.type === 'entity.import' ? command.file.content : command.preset && this.presets.get(command.preset.id, command.preset.revision)
-        const assets = command.type === 'entity.import' ? unpackEntityImages(command.file.content) : null
+      case 'entity.scene': case 'entity.import': case 'entity.start': {
+        const input = command.type === 'entity.scene' ? command.source : command
+        const source = 'file' in input ? input.file.content : input.preset && this.presets.get(input.preset.id, input.preset.revision)
+        const assets = 'file' in input ? unpackEntityImages(input.file.content) : null
         const entity: Entity = { id: randomUUID(), name: command.name, revision: 1, instances: source ? instantiatePreset(source, assets?.ids) : [], ...assets?.settings,
-          ...(command.type === 'entity.import' && command.file.content.replyDisplayMode && { replyDisplayMode: command.file.content.replyDisplayMode }),
+          ...('file' in input && input.file.content.replyDisplayMode && { replyDisplayMode: input.file.content.replyDisplayMode }),
+        }
+        if (command.type === 'entity.scene') {
+          this.dependencies.registry.forGlobal(global).validate(entity.instances)
+          this.store.transaction(() => {
+            const scene = this.store.scenes.group(command.sceneId)
+            this.store.scenes.sessionIds(scene.id).forEach(this.assertIdle)
+            this.store.scenes.update({ ...scene, revision: command.revision, memberIds: [...scene.memberIds, entity.id] })
+            this.store.insertEntity(entity)
+            this.store.library.addExclusive(entity.id, scene.id)
+            this.seedMemory(entity.instances, entity.id, null)
+            if (assets) this.dependencies.restoreEntityImages(assets.images)
+          })
+          return { kind: 'entity', id: entity.id }
         }
         return { kind: 'session', id: this.startEntity(entity, { modelProfileId: command.modelProfileId, userPersonaId: command.userPersonaId, workspaceDirectory: null }, assets?.images) }
       }
@@ -53,7 +68,16 @@ export class EntityManagement {
         return { kind: 'entity', id: entity.id }
       }
       case 'entity.save': this.saveEntity(command); break
-      case 'entity.pin': this.store.pinEntity(command.id, command.pinned); break
+      case 'entity.organize':
+        this.store.transaction(() => {
+          for (const id of command.ids) this.store.entity(id)
+          this.store.library.organize(command.ids, command.action)
+        })
+        break
+      case 'entity.pin':
+        this.store.library.assertScope([command.id])
+        this.store.pinEntity(command.id, command.pinned)
+        break
       case 'entity.delete': {
         const entity = this.store.entity(command.id)
         if (entity.revision !== command.revision) throw new Error('实体已更新，请重新确认删除')
@@ -66,6 +90,7 @@ export class EntityManagement {
         break
       }
       case 'session.create': {
+        this.store.library.assertScope([command.entityId])
         const entity = this.store.entity(command.entityId)
         return { kind: 'session', id: this.startDirectSession(entity, { modelProfileId: global.defaultModelProfileId, userPersonaId: global.defaultUserPersonaId, workspaceDirectory: null }, global, command.title) }
       }
@@ -81,6 +106,7 @@ export class EntityManagement {
     if (command.instances.length) {
       const { entities, unavailableEntities } = this.store.entityCatalog()
       const ids = new Set(command.instances.map((item) => item.instanceId))
+      if (this.store.scenes.groups().some(scene => sceneInstances(scene.options).some(i => ids.has(i.instanceId)))) throw new Error('实例 ID 属于场景')
       if (entities.some((entity) => entity.id !== old.id && entity.instances.some((item) => ids.has(item.instanceId)))) throw new Error('实例 ID 属于其他实体')
       if (unavailableEntities.length && command.instances.some((item) => !old.instances.some((prior) => prior.instanceId === item.instanceId))) {
         throw new Error(`无法核实新增实例的 ID，请先修复实体「${unavailableEntities[0].name}」的配置。`)

@@ -54,6 +54,8 @@ export interface ReplyActionsTool extends Omit<AgentTool, 'execute'> {
 }
 export interface ToolContribution<T extends ModuleTool | ReviewableTool | ReplyActionsTool = ModuleTool | ReviewableTool | ReplyActionsTool> {
   toolId: string; issue?: string; issueAction?: ToolInfo['issueAction']; tool: T
+  /** 仅在本轮向主模型提供此工具时，将使用规则作为普通文本追加到系统区。 */
+  systemInstruction?: string
   /** 显式声明时替代整份实例配置，应包含所有会改变执行边界的配置和服务标识。 */
   scopeIdentity?: string | null
   /** 可接收本轮已发布资源的位置。执行时只可投递到这些位置。 */
@@ -98,6 +100,7 @@ export interface OutputCarrierDefinition {
 }
 interface ModuleOutput { contributions: Contribution[]; variables: VariableContribution[] }
 export interface ModuleDefinition<T extends Record<string, unknown>> {
+  scenePolicy?: ModuleDescriptor['scenePolicy']
   moduleId: string; name: string; version: string; configVersion: number; repeatable: boolean
   configSchema: z.ZodType<T>; defaultConfig: T; editor: ModuleEditor; globalSettings?: ModuleGlobalSettings; experimental?: true
   resourceBinding?: WorldBookBinding & { field: keyof T & string }
@@ -171,7 +174,7 @@ export class ModuleRegistry {
     for (const start of definition.editor.starts ?? []) definition.configSchema.parse(start.config)
     const defaultConfig = definition.configSchema.parse(definition.defaultConfig)
     this.definitions.set(definition.moduleId, {
-      ...structuredClone(definition.editor), defaultConfig: structuredClone(defaultConfig),
+      ...structuredClone(definition.editor), scenePolicy: definition.scenePolicy, defaultConfig: structuredClone(defaultConfig),
       ...(definition.globalSettings ? { globalSettings: structuredClone(definition.globalSettings) } : {}),
       ...(definition.experimental ? { experimental: true } : {}),
       hasContextEntries: !!definition.contributeContext && !definition.resourceBinding,
@@ -199,9 +202,10 @@ export class ModuleRegistry {
     })
   }
 
+  scenePolicy(instance: ModuleInstance) { return this.definitions.get(instance.moduleId)?.scenePolicy }
   list(): ModuleDescriptor[] {
-    return [...this.definitions.values()].map(({ moduleId, name, version, configVersion, repeatable, hasContextEntries, hasTools, memoryBook, usesWorkspaceDirectory, resourceBinding, defaultConfig, description, category, fields, hints, variables, starts, groups, globalSettings, experimental, configLibrary }) =>
-      structuredClone({ moduleId, name, version, configVersion, repeatable, hasContextEntries, hasTools, defaultConfig, description, category, fields, hints, variables,
+    return [...this.definitions.values()].map(({ scenePolicy, moduleId, name, version, configVersion, repeatable, hasContextEntries, hasTools, memoryBook, usesWorkspaceDirectory, resourceBinding, defaultConfig, description, category, fields, hints, variables, starts, groups, globalSettings, experimental, configLibrary }) =>
+      structuredClone({ ...(scenePolicy && { scenePolicy }), moduleId, name, version, configVersion, repeatable, hasContextEntries, hasTools, defaultConfig, description, category, fields, hints, variables,
         ...(memoryBook ? { memoryBook } : {}), ...(configLibrary ? { configLibrary } : {}), ...(starts ? { starts } : {}), ...(usesWorkspaceDirectory ? { usesWorkspaceDirectory } : {}), ...(resourceBinding ? { resourceBinding } : {}),
         ...(groups ? { groups } : {}), ...(globalSettings ? { globalSettings } : {}), ...(experimental ? { experimental } : {}) }))
   }
@@ -326,10 +330,12 @@ export class ModuleRegistry {
     return this.required(instance).regexRules()
   }
 
-  validateModuleAssembly(moduleIds: readonly string[]): void {
+  validateModuleAssembly(moduleIds: readonly string[], target: 'entity' | 'scene' = 'entity'): void {
     const seen = new Set<string>()
     for (const id of moduleIds) {
       const definition = this.definitions.get(id)
+      if (target === 'scene' && !definition?.scenePolicy) throw new ToolError(`「${definition?.name ?? id}」不支持场景装配`)
+      if (target === 'entity' && definition?.scenePolicy === 'only') throw new ToolError(`「${definition.name}」只能装配到场景`)
       if (seen.has(id) && definition && !definition.repeatable) {
         throw new ToolError(`模块「${definition.name}」不允许重复装配。请移除提议中的重复能力，或检查已有模块的配置与启用状态。`)
       }
@@ -347,7 +353,7 @@ export class ModuleRegistry {
     }
   }
 
-  validate(instances: ModuleInstance[]): void {
+  validate(instances: ModuleInstance[], target: 'entity' | 'scene' = 'entity'): void {
     if (this.scope.worldBooks) this.validateBookBindings(instances, this.scope.worldBooks)
     const registry = this.forInstances(instances)
     const ids = new Set<string>()
@@ -358,6 +364,6 @@ export class ModuleRegistry {
       if (issue) throw new ToolError(`${instance.name}：${issue}`)
       registry.resolve(instance)
     }
-    this.validateModuleAssembly(instances.map(i => i.moduleId))
+    this.validateModuleAssembly(instances.map(i => i.moduleId), target)
   }
 }

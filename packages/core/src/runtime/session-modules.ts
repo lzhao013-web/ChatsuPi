@@ -12,7 +12,8 @@ import { sessionStatus } from './status-panel'
 export function sessionModules(memory: MemoryStore, status: StatusStore, base: ModuleRegistry, entity: Entity, session: Session,
   options: { processing: ProcessingStore; replies?: readonly ReplyResource[]; illustrations?: readonly ReplyResource[]; target?: ResultTarget; settling?: string; memoryEntries?: ReadonlyMap<string, MemoryEntry[]> }) {
   const target = options.target?.kind === 'replace' ? options.target.messageId : undefined
-  const enabled = new Set(session.context.entries.flatMap(e => e.enabled && e.source.kind === 'message' ? [e.source.messageId] : []))
+  const hidden = new Set(session.context.hiddenMessages)
+  const enabled = new Set(session.context.entries.flatMap(e => e.enabled && e.source.kind === 'message' && !hidden.has(e.source.messageId) ? [e.source.messageId] : []))
   // 只读最近一条已采用的本成员回复；缺值时不拼接更早版本的字段。
   const latest = session.messages.findLast(m => m.id !== target && m.runId && m.status === 'complete' && m.author === 'model' && enabled.has(m.id) && (m.speaker?.id ?? entity.id) === entity.id)
   let fields: ReturnType<ProcessingStore['retained']> | undefined
@@ -23,7 +24,7 @@ export function sessionModules(memory: MemoryStore, status: StatusStore, base: M
   }
   const { registry: scoped, books, shared } = sessionMemory(memory, base.withRuntimeContext({ publicField }), entity, session, options.memoryEntries)
   const panel = sessionStatus(status, scoped, entity, session, options.target, options.settling)
-  const included = new Set(session.context.entries.flatMap(e => e.enabled && e.source.kind === 'message' && e.mode.kind === 'message' && e.mode.role === 'user' ? [e.source.messageId] : []))
+  const included = new Set(session.context.entries.flatMap(e => e.enabled && e.source.kind === 'message' && e.mode.kind === 'message' && e.mode.role === 'user' && !hidden.has(e.source.messageId) ? [e.source.messageId] : []))
   const messageImages = session.messages.flatMap(m => included.has(m.id) ? m.images ?? [] : [])
   const messages = new Map(session.messages.map((m, index) => [m.id, { number: index + 1, version: resourceVersion(m), count: 0 }]))
   const sessionIllustrations = options.illustrations?.flatMap(({ id, messageId, versionKey, content }) => {

@@ -62,6 +62,7 @@ export function sessionStatus(store: StatusStore, registry: ModuleRegistry, enti
     const { group: { id: groupId, fields, actions, contextRules, replyChoices, modelActions }, style, initialValues } = binding
     const design = { fields, actions, contextRules, replyChoices, modelActions, html: style.html, css: style.css }
     const key = statusStateKey(instanceId, groupId)
+    const scene = session.scene?.options?.instances?.some(i => i.instanceId === instanceId) ? session.scene : undefined
     const edits = session.context.statusEdits?.[key] ?? {}
     const history = session.context.statusActions?.[key] ?? {}
     const journal = session.context.statusActionJournal?.[key] ?? []
@@ -72,7 +73,7 @@ export function sessionStatus(store: StatusStore, registry: ModuleRegistry, enti
       return next
     }
     const initial = resolved(edits.initial ?? {})
-    const selected = session.messages.flatMap(({ id, status, runId, author }) => status === 'complete' && author === 'model' && runId ? [{ id, runId }] : [])
+    const selected = session.messages.flatMap(({ id, status, runId, author, speaker }) => (!scene || speaker?.id === entity.id) && status === 'complete' && author === 'model' && runId ? [{ id, runId }] : [])
     const records = store.selected(selected.map(({ runId }) => runId))
     const turns: StatusTurnView[] = []
     let values = initial
@@ -123,6 +124,12 @@ export function sessionStatus(store: StatusStore, registry: ModuleRegistry, enti
     const current = turns.at(-1) ?? null
     const unconsumed = journal.slice(cursor)
     values = resolved({ ...actionValues(values, unconsumed), ...edits[editAnchor] })
+    if (scene) {
+      values = resolved(store.sceneValues(scene.id, instanceId, groupId, entity.id, fields, initialValues, scene.options?.memberFields))
+      origin = base = values
+      // 已正式应用的变化不因重写同一条回复再次入账。
+      if (target?.kind === 'replace') protectedFields = fields.map(f => f.id)
+    }
     base ??= values
     origin ??= base
     const inputActions = [...new Map([...(targetActions ?? pendingActions), ...atTarget ?? unconsumed].map((action) => [action.id, action])).values()]
@@ -143,7 +150,7 @@ export function sessionStatus(store: StatusStore, registry: ModuleRegistry, enti
     const replyActions = declared?.filter(action => enabledOptions.some(kind => kind === action.effect.kind) &&
       evaluateStatusAction(fields, values, action, true).ok &&
       !journal.some(({ replyAction }) => replyAction?.runId === current!.runId && replyAction?.id === action.id))
-    return { view: { resources, content, instanceId, groupId, entityRevision: entity.revision, name: style.name, design, values, current, turns,
+    return { view: { ...(scene && { memberId: entity.id }), resources, content, instanceId, groupId, entityRevision: entity.revision, name: style.name, design, values, current, turns,
       ...(latestActions.length ? { actions: latestActions } : {}), ...(replyActions?.length ? { replyActions } : {}) }, base, origin, protectedFields, inputActions,
       originActions: [...priorActions, ...inputActions], actionCursor: journal.length, editAnchor, optionKinds: enabledOptions,
       scope }

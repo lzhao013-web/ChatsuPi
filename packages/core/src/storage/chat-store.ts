@@ -1,3 +1,4 @@
+import { EntityLibraryStore } from './entity-library'
 import { SceneStore } from './scenes'
 import type Database from 'better-sqlite3'
 import type { CompiledContext, Entity, UnavailableEntity, RequestSnapshot, RequestSource, RunOperation, RunSummary, RunPage, Session, SessionSummary } from '../contracts/chat'
@@ -34,7 +35,11 @@ export const guideTable = `CREATE TABLE builtin_guide (
 
 export class ChatStore {
   readonly scenes: SceneStore
-  constructor(readonly db: Database.Database, readonly configs: ConfigFiles) { this.scenes = new SceneStore(db) }
+  readonly library: EntityLibraryStore
+  constructor(readonly db: Database.Database, readonly configs: ConfigFiles) {
+    this.scenes = new SceneStore(db)
+    this.library = new EntityLibraryStore(db)
+  }
   transaction<T>(action: () => T): T {
     const outer = !this.db.inTransaction
     if (outer) this.configs.flush()
@@ -130,9 +135,9 @@ export class ChatStore {
     if (row.members_json) {
       const group = this.scenes.group(row.scene_id)
       const memberIds: string[] = JSON.parse(row.members_json)
-      const names = Object.fromEntries(memberIds.map(id => [id,this.configs.readEntity(id).name]))
+      const names = Object.fromEntries(memberIds.map(id => [id,group.options?.members?.[id]?.name ?? this.configs.readEntity(id).name]))
       const pinned = session.settings.sceneSpeakerMode === 'model' && sceneSpeakerPinned
-      session.scene = {id:group.id,name:group.name,background:group.background,situation:row.situation,memberIds,nextSpeakerId:row.entity_id,names, ...(pinned ? { speakerPinned: true as const } : {})}
+      session.scene = {options:group.options,id:group.id,name:group.name,background:group.background,situation:row.situation,memberIds,nextSpeakerId:row.entity_id,names, ...(pinned ? { speakerPinned: true as const } : {})}
       session.entityId = speakerId ?? row.entity_id
       const context = this.scenes.context(id,session.entityId)
       if (!context) throw new Error('此成员没有参与过本场会话')

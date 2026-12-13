@@ -123,7 +123,7 @@ export function ModuleAssembly<T extends ModuleEntryItem>({
   selectedId,
   select,
   openCatalog,
-  contentOwner, mode = 'preset', books, manageBooks, manageVoices, manageStatusPanels, installedIds, global, storeCharacter,
+  contentOwner, sceneMemberFields, mode = 'preset', books, manageBooks, manageVoices, manageStatusPanels, installedIds, global, storeCharacter,
 }: {
   items: T[]
   identity: (item: T) => string
@@ -135,6 +135,7 @@ export function ModuleAssembly<T extends ModuleEntryItem>({
   selectedId: string | null
   select: (id: string | null) => void
   openCatalog: (trigger: HTMLButtonElement) => void
+  sceneMemberFields?: string[]
   contentOwner?: Omit<ContentDraft, 'instances'>
   installedIds?: string[]; mode?: 'preset' | 'entity'; books?: WorldBook[]; manageBooks?: () => void; manageVoices?: () => void; manageStatusPanels?: () => void
 }) {
@@ -181,7 +182,7 @@ export function ModuleAssembly<T extends ModuleEntryItem>({
   }
 
   const personaConditionLabel = mode === 'entity' ? '新建会话时需要用户人设' : '创建时需要用户人设'
-  const emptyHint = mode === 'entity'
+  const emptyHint = sceneMemberFields ? '可添加公共资料、世界书、记忆本、状态面板或视觉联动。' : mode === 'entity'
     ? '可添加指令、资料或工具，空白实体仍可以直接聊天。'
     : '可添加指令、资料或工具，也可以保存空白预设。'
 
@@ -190,7 +191,7 @@ export function ModuleAssembly<T extends ModuleEntryItem>({
     const step = field && processingStepSchema.safeParse(item.config[field.key])
     return { id, name: item.name, material: !!(compatible?.hasContextEntries || compatible?.resourceBinding), stage: field?.stage, outputs: step?.success ? step.data.outputs : undefined }
   })
-  const fields = selected?.compatible && selected.values && <ModuleForm contentDraft={{ name: '', ...contentOwner, instances: rows.map(({ item, id }) => ({ moduleId: item.moduleId, name: item.name, enabled: item.enabled, configVersion: item.configVersion, config: item.config, instanceId: id })) }} global={global} currentId={selected.id} peers={peers} installed={installedIds?.includes(selected.id)} descriptor={selected.compatible}
+  const fields = selected?.compatible && selected.values && <ModuleForm sceneMemberFields={sceneMemberFields} contentDraft={{ name: '', ...contentOwner, instances: rows.map(({ item, id }) => ({ moduleId: item.moduleId, name: item.name, enabled: item.enabled, configVersion: item.configVersion, config: item.config, instanceId: id })) }} global={global} currentId={selected.id} peers={peers} installed={installedIds?.includes(selected.id)} descriptor={selected.compatible}
     config={selected.values} change={(config) => update(selected.id, { config })} bindings={bindings} readOnly={selected.values !== selected.item.config}
     fieldPreviews={selected.previews} mode={mode} books={books} manageBooks={manageBooks} manageVoices={manageVoices} manageStatusPanels={manageStatusPanels} />
 

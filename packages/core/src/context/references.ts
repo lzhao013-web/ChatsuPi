@@ -48,7 +48,9 @@ export function projectReferences(entity: Entity, session: Session, registry: Mo
     }
   }
   references.sort((a, b) => (declarations.get(a.id)?.reference?.order ?? 0) - (declarations.get(b.id)?.reference?.order ?? 0))
-  const ordinary = session.context.entries.filter((entry) => entry.source.kind !== 'module' || !sourceIds.has(entry.source.instanceId)).map((entry) => {
+  const available = session.scene?.options && new Set(entity.instances.map(i => i.instanceId))
+  const ordinary = session.context.entries.filter(({ source }) => source.kind !== 'module' ||
+    ((!available || available.has(source.instanceId)) && !sourceIds.has(source.instanceId))).map((entry) => {
     if (!('followPlacement' in entry) || !entry.followPlacement) return entry
     const instance = entity.instances.find((item) => item.instanceId === entry.source.instanceId)
     if (!instance || registry.configurationIssue(instance)) return entry // 保留无法解析的来源供用户修正。

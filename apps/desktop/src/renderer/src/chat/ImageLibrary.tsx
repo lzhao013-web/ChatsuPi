@@ -28,7 +28,7 @@ function Metadata({ items, change }: { items: Assets; change: (edit: (item: Asse
   </div>
 }
 
-export function ImageLibrary({ assets, change, apply }: { assets: Assets; change: (next: Assets) => void; apply: (target: 'portrait' | 'background', id: string) => void }) {
+export function ImageLibrary({ assets, change, apply, scene }: { scene?: boolean; assets: Assets; change: (next: Assets) => void; apply: (target: 'portrait' | 'background', id: string) => void }) {
   const [file, setFile] = useState<File | null>(null)
   const [progress, setProgress] = useState(''), [errors, setErrors] = useState<string[]>([])
   const [query, search] = useState(''), [selected, select] = useState<string[]>([])
@@ -63,7 +63,7 @@ export function ImageLibrary({ assets, change, apply }: { assets: Assets; change
         <label className="min-w-0 flex-1">素材名称<input maxLength={120} required aria-invalid={!item.name.trim()} value={item.name}
           onChange={event => change(assets.map(a => a === item ? { ...a, name: event.target.value } : a))} /></label></div>
       <div className="flex flex-wrap gap-3">
-        <button type="button" className="text-button" onClick={() => apply('portrait', item.id)}>用作立绘</button>
+        <button type="button" className="text-button" onClick={() => apply('portrait', item.id)}>{scene ? '用作封面' : '用作立绘'}</button>
         <button type="button" className="text-button" onClick={() => apply('background', item.id)}>用作背景</button>
         <button type="button" className="text-button" onClick={() => change(assets.filter(a => a !== item))}>移除素材</button>
       </div>

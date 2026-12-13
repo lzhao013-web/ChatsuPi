@@ -58,6 +58,7 @@ export function Composer({ state, actions, draftState, generation, setEditor, ed
   }
   const modifierToSubmit = state.global.chatPreferences.sendShortcut === 'modifier-enter'
   const submitHint = modifierToSubmit ? 'Ctrl/Cmd+Enter 提交，Enter 换行' : 'Enter 提交，Shift+Enter 换行'
+  const memberModel = session.scene?.options?.members?.[session.entityId]?.modelProfileId
   const thinkingIssue = state.sessionThinking?.issue ?? null
   const updateSessionModel = (modelProfileId: string): Promise<void> => {
     return patchSessionSettings({ type: 'session.model', sessionId: session.id, version: session.version, modelProfileId })
@@ -113,7 +114,7 @@ export function Composer({ state, actions, draftState, generation, setEditor, ed
         <ComposerNotices key={`notices-${session.id}`} modelBlocked={!canConnect} chatGptSubscription={state.sessionModel?.provider.kind === 'chatgpt-subscription'} thinkingIssue={thinkingIssue}
           canResetThinking={state.sessionThinking?.sessionOverride !== null && state.sessionThinking?.sessionOverride !== undefined}
           blockerId={modelBlockerId} tools={state.tools}
-          resetThinking={() => updateSessionThinking(undefined, session.settings.modelProfileId)}
+          resetThinking={() => updateSessionThinking(undefined, memberModel ?? session.settings.modelProfileId)}
           openModelSettings={() => setEditor({ kind: 'global', showModelConnection: true })} />
         {resume?.issue && <span className="hint" role="status">{resume.issue}</span>}
       </div>
@@ -128,7 +129,8 @@ export function Composer({ state, actions, draftState, generation, setEditor, ed
           <Button variant="secondary" className="secondary-button" disabled={busy || statusPending || (statusFailed && resume.result.kind !== 'replace') || generationBlocked || !canSend} onClick={() => send({ type: 'resume', sessionId: session.id, version: session.version, runId: resume.runId })}><Play size={12} />从断点继续</Button>
         </>}
         {!active && !sceneTurn && state.generation.retry && <><button type="button" className="icon-button composer-preview-entry" aria-label="预览重试的上下文" title="预览重试的上下文" aria-haspopup="dialog" onClick={() => openPreview({ type: 'retry', runId: state.generation.retry!.runId })}><Layers3 size={14} aria-hidden="true" /></button><Button variant="secondary" className="secondary-button" disabled={busy || statusPending || (statusFailed && state.generation.retry.result.kind !== 'replace') || generationBlocked || !canSend} onClick={() => send({ type: 'retry', sessionId: session.id, version: session.version, runId: state.generation.retry!.runId })}><RotateCcw size={12} />重试</Button></>}
-        {!exitImmersive && <ComposerModelPicker key={session.id} config={state.global} showToolNotice={state.toolGrants.length > 0 || state.toolGroups.some(group => group.enabled)} modelProfileId={session.settings.modelProfileId}
+        {!exitImmersive && memberModel && <button type="button" className="composer-choice truncate" onClick={() => setEditor({ kind: 'session-settings' })} title="成员模型由场景设置指定。会话模型用于选人以及没有独立指定模型的成员。">{session.scene?.names[session.entityId]} · {state.global.models.find(m => m.id === memberModel)?.name}</button>}
+        {!exitImmersive && !memberModel && <ComposerModelPicker key={session.id} config={state.global} showToolNotice={state.toolGrants.length > 0 || state.toolGroups.some(group => group.enabled)} modelProfileId={session.settings.modelProfileId}
           sessionThinkingLevels={session.settings.thinkingLevels}
           modelThinking={state.modelThinking} thinking={state.sessionThinking} busy={busy} locked={generationBlocked || !!active || statusPending}
           onChange={updateSessionModel}

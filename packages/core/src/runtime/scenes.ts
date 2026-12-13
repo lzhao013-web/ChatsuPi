@@ -1,3 +1,6 @@
+import { sceneMember, type HistoryAccess } from '../contracts/chat'
+import { configureScene } from './scene-configuration'
+import { speaker } from './scene-profile'
 import { randomUUID } from 'node:crypto'
 import type { ChatCommand, ChatInputPreviewQuery, Entity, Scene, Session, SessionContext } from '../contracts/chat'
 import { resolveSessionSettings, type GlobalConfiguration } from '../contracts/configuration'
@@ -14,7 +17,30 @@ export function memberContext(entity: Entity, registry: ModuleRegistry): Session
 export class Scenes {
   constructor(private readonly store: ChatStore, private readonly registry: ModuleRegistry, private readonly seed: (entity: Entity, sessionId: string) => void) {}
 
-  private install(session: Session, scene: Scene, ids: string[], next: string, global: GlobalConfiguration, situation: string) {
+  speaker(session: Session) { return speaker(this.store, this.registry, session) }
+
+  save(command: Extract<ChatCommand, { type: 'scene.save' }>, global: GlobalConfiguration, assertIdle: (id: string) => void) {
+    this.store.transaction(() => {
+      const previous = this.store.scenes.group(command.id)
+      const scene = { ...command, options: command.options ?? previous.options }
+      this.store.scenes.sessionIds(scene.id).forEach(assertIdle)
+      this.store.scenes.update(scene)
+      configureScene(this.store, this.registry, global, scene, previous)
+    })
+  }
+
+  private initialContext(entity: Entity, scene: Scene, registry: ModuleRegistry) {
+    const instances = [...scene.options?.instances ?? [], ...scene.options?.members?.[entity.id]?.instances ?? [], ...entity.instances]
+    return memberContext({ ...entity, instances }, registry)
+  }
+
+  private seedMember(entity: Entity, scene: Scene, sessionId: string) {
+    this.seed({ ...entity, instances: [...entity.instances, ...scene.options?.members?.[entity.id]?.instances ?? []] }, sessionId)
+  }
+
+  private install(session: Session, scene: Scene, ids: string[], next: string, global: GlobalConfiguration, situation: string, history = scene.options?.history) {
+    this.store.library.assertScope(ids, scene.id)
+    const previous = session.scene?.memberIds ?? [session.entityId]
     const registry = this.registry.forSession(resolveSessionSettings(global, session.settings).scope)
     if (!session.scene) {
       const entity = this.store.entity(session.entityId)
@@ -25,10 +51,17 @@ export class Scenes {
       this.store.saveSession(session)
     }
     for (const id of ids) {
+      if (previous.includes(id)) continue
       const entity = this.store.entity(id)
-      if (this.store.scenes.context(session.id, id)) continue
-      this.store.scenes.saveContext(session.id, id, memberContext(entity, registry))
-      this.seed(entity, session.id)
+      const saved = this.store.scenes.context(session.id, id)
+      const context = saved ?? this.initialContext(entity, scene, registry)
+      if (history === 'present') {
+        const known = new Set(context.knownAtDeparture)
+        context.hiddenMessages = session.messages.map(m => m.id).filter(mid => !known.has(mid))
+      } else delete context.hiddenMessages
+      delete context.knownAtDeparture
+      this.store.scenes.saveContext(session.id, id, context, saved?.speech)
+      if (!saved) this.seedMember(entity, scene, session.id)
     }
     this.store.scenes.roster(session.id, scene.id, ids, next, situation)
   }
@@ -36,22 +69,24 @@ export class Scenes {
   create(command: Extract<ChatCommand, { type: 'scene.create' | 'scene.session' }>, global: GlobalConfiguration) {
     return this.store.transaction(() => {
       const scene: Scene = command.type === 'scene.session' ? this.store.scenes.group(command.sceneId)
-        : { id: randomUUID(), revision: 1, name: command.name, background: command.background, memberIds: command.memberIds }
+        : { id: randomUUID(), revision: 1, name: command.name, background: command.background, memberIds: command.memberIds, options: command.options }
       if (command.type === 'scene.create') {
-        if (scene.memberIds.length < 2) throw new Error('新建多人会话至少需要两位成员')
         this.store.scenes.create(scene)
+        configureScene(this.store, this.registry, global, scene)
       }
-      const entity = this.store.entity(scene.memberIds[0])
-      const settings = { modelProfileId: global.defaultModelProfileId, userPersonaId: global.defaultUserPersonaId, workspaceDirectory: null }
-      const context = memberContext(entity, this.registry.forSession(resolveSessionSettings(global, settings).scope))
+      const ids = command.memberIds ?? scene.memberIds
+      if (ids.some(id => !scene.memberIds.includes(id))) throw new Error('请从场景名册中选择新会话成员')
+      const entity = this.store.entity(ids[0])
+      const settings = { modelProfileId: scene.options?.modelProfileId ?? global.defaultModelProfileId, userPersonaId: global.defaultUserPersonaId, workspaceDirectory: null }
+      const context = this.initialContext(entity, scene, this.registry.forSession(resolveSessionSettings(global, settings).scope))
       const session: Session = { id: randomUUID(), entityId: entity.id, title: this.store.nextSessionTitle(scene.id), version: 1, settings, messages: [], context }
-      this.store.insertSession(session, true); this.seed(entity, session.id)
-      this.install(session, scene, scene.memberIds, entity.id, global, '')
-      return { kind: 'session' as const, id: session.id }
+      this.store.insertSession(session, true); this.seedMember(entity, scene, session.id)
+      this.install(session, scene, ids, entity.id, global, '')
+      return { kind: 'session' as const, id: session.id, sceneId: scene.id }
     })
   }
 
-  members(session: Session, ids: string[], global: GlobalConfiguration, situation = session.scene?.situation ?? '') {
+  members(session: Session, ids: string[], global: GlobalConfiguration, situation = session.scene?.situation ?? '', history?: HistoryAccess) {
     this.store.transaction(() => {
       let scene: Scene, next: string
       if (session.scene) {
@@ -61,9 +96,12 @@ export class Scenes {
           this.rules(session)
           for (const id of leaving) {
             if (session.scene.ruleIssues?.[id]) throw new Error(session.scene.ruleIssues[id])
+            const { speech, ...context } = this.store.scenes.context(session.id, id)!
+            const hidden = new Set(context.hiddenMessages)
+            context.knownAtDeparture = session.messages.map(m => m.id).filter(mid => !hidden.has(mid))
+            this.store.scenes.saveContext(session.id, id, context, speech)
             this.store.scenes.retire(session.id, id, session.scene.rulesBySpeaker![id])
-            const tools = new ToolStore(this.store.db)
-            for (const instance of this.store.entity(id).instances) tools.revoke(session.id, instance.instanceId)
+            new ToolStore(this.store.db).revokeActor(session.id, id)
           }
         }
         next = ids.includes(session.scene.nextSpeakerId) ? session.scene.nextSpeakerId : ids[0]
@@ -77,7 +115,7 @@ export class Scenes {
         delete session.scene.speakerPinned
         this.store.saveSession(session)
       }
-      this.install(session, scene, ids, next, global, situation)
+      this.install(session, scene, ids, next, global, situation, history)
     })
   }
 
@@ -127,7 +165,7 @@ export class Scenes {
       const entity = this.store.configs.readEntity(id)
       if ('issue' in entity) { scene.ruleIssues[id] = entity.issue; continue }
       const context = id === session.entityId ? session.context : this.store.scenes.context(session.id, id)!
-      try { scene.rulesBySpeaker[id] = resolveRegexRules(entity, { ...session, entityId: id, context }, registry) }
+      try { scene.rulesBySpeaker[id] = resolveRegexRules(sceneMember(entity, scene.options), { ...session, entityId: id, context }, registry) }
       catch (error) { scene.ruleIssues[id] = error instanceof Error ? error.message : '无法解析此成员的正则规则' }
     }
   }

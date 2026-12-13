@@ -34,6 +34,7 @@ const testMemoryModule: ModuleDefinition<MemoryConfig> = {
 import { guideTable } from '../storage/chat-store'
 import { entityToolGrantsTable, structuredToolGrants } from '../storage/migrate-tools'
 import { sceneTables, sessionSituationColumn } from '../storage/scenes'
+import { entityLibraryTable } from '../storage/entity-library'
 
 function createTestDatabase(): Database.Database & { close: () => void } {
   const raw = new DatabaseSync(':memory:')
@@ -93,6 +94,8 @@ function createTestDatabase(): Database.Database & { close: () => void } {
   raw.exec(entityToolGrantsTable)
   raw.exec(structuredToolGrants)
   raw.exec(sceneTables)
+  raw.exec(entityLibraryTable)
+  raw.exec('ALTER TABLE scenes ADD COLUMN options_json TEXT')
   raw.exec(sessionSituationColumn)
   raw.exec(processingTables)
   raw.exec(illustrationTables)

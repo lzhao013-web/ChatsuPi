@@ -1,3 +1,4 @@
+import { speakerSettings } from './scene-profile'
 import { z } from 'zod'
 import type { CompiledContext, ContextItem, Entity, ResultTarget, Session } from '../contracts/chat'
 import { resolveSessionSettings, type GlobalConfiguration, type RunBudget } from '../contracts/configuration'
@@ -21,7 +22,7 @@ export function processingPlan(entity: Entity, session: Session, registry: Modul
     if (!session.context.includedInstances.includes(instance.instanceId) || !(session.context.instanceStates[instance.instanceId] ?? instance.enabled)) return []
     const definition = registry.processor(instance)
     if (!definition) return []
-    const modelProfileId = definition.step.model ?? session.settings.modelProfileId
+    const modelProfileId = definition.step.model ?? speakerSettings(session).modelProfileId
     if (!global.models.some(m => m.id === modelProfileId)) throw new Error(`「${instance.name}」引用的模型配置已不存在，请重新选择处理模型。`)
     const { model, connection, profile } = resolveSessionSettings(global, { ...session.settings, modelProfileId })
     return [{ ...definition, id: instance.instanceId, name: instance.name, profileId: profile.id, modelName: `${profile.name} · ${profile.modelId}`, connectionName: connection.name, model, connection }]

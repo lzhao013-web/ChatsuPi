@@ -19,7 +19,7 @@ import { storagePaths } from '@chatsupi/core/paths'
 import { openStorage } from './storage'
 import { clearTokenizerFiles, storageDirectories, storageUsage } from './storage-usage'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
-import { writeFile } from 'node:fs/promises'
+import { mkdtemp, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { logModelFailure } from './provider'
@@ -42,7 +42,7 @@ import { paletteWindowBackground } from '../shared/appearance-palette'
 import { guideModules, upgradeGuideDefaults } from '../presets/guide'
 import { migrateContextText, publicDownload, registerBuiltinModules, importSillyTavernWorldBook, importSillyTavernPreset } from '@chatsupi/modules'
 import { importRemoteImage } from './remote-image'
-import { entityExportRequestSchema, entityFileLimit, nativeFileSchema } from '@chatsupi/core/exchange'
+import { entityBatchExportSchema, entityExportRequestSchema, entityFileLimit, nativeFileSchema, type EntityFile, type NativeFile } from '@chatsupi/core/exchange'
 import { exportEntityFile } from './entity-file'
 import { presetImportLimit, presetImportOptionsSchema } from '@chatsupi/core/preset-contracts'
 import { worldBookImportLimit } from '@chatsupi/core/world-books'
@@ -429,14 +429,32 @@ async function bootstrap(): Promise<void> {
   })
   ipcMain.handle(chatChannels.exportNative, async (event, input: unknown) => {
     assertSender(event)
+    const prepare = (file: NativeFile | EntityFile) => {
+      const json = JSON.stringify(file, null, 2) + '\n'
+      if (file.format === 'chatsupi.entity' && Buffer.byteLength(json) > entityFileLimit) throw new Error('实体文件超过 128 MiB，请减少内容后再导出。')
+      const name = Array.from(file.content.name).filter(c => c.charCodeAt(0) >= 32 && !'<>:"/\\|?*'.includes(c)).slice(0, 64).join('').trim() || '未命名'
+      return { json, name }
+    }
+    const entityFile = (id: string) => exportEntityFile(mediaChat.entity(id), registry.list(), store.configs.global().characterProfiles ?? [], images)
+    const batch = entityBatchExportSchema.safeParse(input)
+    if (batch.success) {
+      const destination = await dialog.showOpenDialog(window, { title: '选择导出位置，将新建实体文件夹', properties: ['openDirectory', 'createDirectory'] })
+      if (destination.canceled || !destination.filePaths[0]) return false
+      const folder = await mkdtemp(join(destination.filePaths[0], 'ChatsuPi-实体-'))
+      for (const [index, id] of batch.data.entityIds.entries()) {
+        try {
+          const { json, name } = prepare(entityFile(id))
+          await writeFile(join(folder, `${String(index + 1).padStart(3, '0')}-${name}.json`), json, { flag: 'wx' })
+        } catch (error) {
+          throw new Error(`已导出 ${index} 个实体到 ${folder}。第 ${index + 1} 个导出失败：${error instanceof Error ? error.message : String(error)}`)
+        }
+      }
+      return true
+    }
     const request = entityExportRequestSchema.safeParse(input)
-    const file = request.success
-      ? exportEntityFile(mediaChat.entity(request.data.entityId), registry.list(), store.configs.global().characterProfiles ?? [], images)
-      : nativeFileSchema.parse(input)
+    const file = request.success ? entityFile(request.data.entityId) : nativeFileSchema.parse(input)
     const kind = file.format === 'chatsupi.character' ? '角色设定' : file.format === 'chatsupi.entity' ? '实体' : '预设'
-    const json = JSON.stringify(file, null, 2) + '\n'
-    if (file.format === 'chatsupi.entity' && Buffer.byteLength(json) > entityFileLimit) throw new Error('实体文件超过 128 MiB，请减少内容后再导出。')
-    const name = Array.from(file.content.name).filter((c) => c.charCodeAt(0) >= 32 && !'<>:"/\\|?*'.includes(c)).join('').slice(0, 64).trim() || '未命名'
+    const { json, name } = prepare(file)
     const result = await dialog.showSaveDialog(window, { title: `导出${kind}`, defaultPath: join(app.getPath('downloads'), `${kind}-${name}.json`), filters: [{ name: 'ChatsuPi JSON', extensions: ['json'] }] })
     if (result.canceled || !result.filePath) return false
     await writeFile(result.filePath, json, 'utf8')

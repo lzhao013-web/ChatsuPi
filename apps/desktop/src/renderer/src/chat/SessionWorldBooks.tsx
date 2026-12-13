@@ -12,12 +12,13 @@ import { WorldBookActivitySection } from './WorldBookActivity'
 import './world-books.css'
 
 export function enabledWorldBookBinding(entity: Entity | null | undefined, modules: ModuleDescriptor[], moduleIssues: Record<string, string>) {
-  for (const instance of entity?.instances ?? []) {
-    if (!instance.enabled || moduleIssues[instance.instanceId]) continue
-    const descriptor = modules.find((module) => module.moduleId === instance.moduleId && module.configVersion === instance.configVersion)
+  const bindings = (entity?.instances ?? []).flatMap(instance => {
+    if (!instance.enabled || moduleIssues[instance.instanceId]) return []
+    const descriptor = modules.find(module => module.moduleId === instance.moduleId && module.configVersion === instance.configVersion)
     const binding = descriptor?.resourceBinding
-    if (binding) return { instanceId: instance.instanceId, moduleId: instance.moduleId, defaults: instance.config[binding.field] as string[] }
-  }
+    return binding ? [{ instanceId: instance.instanceId, moduleId: instance.moduleId, defaults: instance.config[binding.field] as string[] }] : []
+  })
+  return bindings.length ? { ...bindings[0], bindings } : undefined
 }
 
 type WorldBookBinding = NonNullable<ReturnType<typeof enabledWorldBookBinding>>
@@ -29,7 +30,10 @@ const modeOptions: { value: BookMode; label: string }[] = [
   { value: 'none', label: '本会话不使用' },
 ]
 
-export function useWorldBookSelection(session: Session, binding: WorldBookBinding | undefined, save: (command: ChatCommand) => Promise<void>) {
+export function useWorldBookSelection(session: Session, group: WorldBookBinding | undefined, save: (command: ChatCommand) => Promise<void>) {
+  const [chosen, choose] = useState<string>()
+  const binding = group?.bindings.find(b => b.instanceId === chosen) ?? group
+  const shared = (id: string) => !!session.scene?.options?.instances?.some(i => i.instanceId === id)
   const saved = binding ? session.context.resourceSelections?.[binding.instanceId] ?? null : null
   const [mode, setMode] = useState(() => modeFor(saved))
   const [ids, setIds] = useState<string[]>(() => saved ?? [])
@@ -53,18 +57,31 @@ export function useWorldBookSelection(session: Session, binding: WorldBookBindin
     } catch (cause) { setError(cause instanceof Error ? cause.message : '保存世界书失败'); return false }
     finally { setBusy(false) }
   }
-  return { mode, ids, setIds, changeMode, included, dirty, canSave, busy, error, submit }
+  const select = (id: string) => {
+    const saved = session.context.resourceSelections?.[id] ?? null
+    choose(id); setMode(modeFor(saved)); setIds(saved ?? []); setError('')
+  }
+  return { mode, ids, setIds, changeMode, included, dirty, canSave, busy, error, submit, select, binding, shared, member: session.scene?.names[session.entityId] }
+
 }
 
-export function WorldBookSelectionFields({ binding, books, selection, showModeLabel = true }: {
+export function WorldBookSelectionFields({ binding: group, books, selection, showModeLabel = true }: {
   binding: WorldBookBinding; books: WorldBook[]; selection: ReturnType<typeof useWorldBookSelection>; showModeLabel?: boolean
 }) {
+  const binding = selection.binding ?? group
+  const shared = selection.shared(binding.instanceId)
   const modeLabelId = useId()
   const byId = new Map(books.map((book, index) => [book.id, { book, index }]))
   const names = new Map<string, number>()
   for (const book of books) names.set(book.name, (names.get(book.name) ?? 0) + 1)
 
   return <div className="wb-selection-fields">
+    {selection.member && <>
+      {group.bindings.length > 1 && <label>选书来源<select value={binding.instanceId} disabled={selection.dirty || selection.busy} onChange={e => selection.select(e.target.value)}>
+        {group.bindings.map(b => <option key={b.instanceId} value={b.instanceId}>{selection.shared(b.instanceId) ? '场景' : '成员'}世界书</option>)}
+      </select></label>}
+      <p className="hint">只调整「{selection.member}」在本会话中使用的{shared ? '场景' : '成员'}世界书。</p>
+    </>}
     <div className="wb-mode-field">
       {showModeLabel && <span className="wb-field-label" id={modeLabelId}>选书方式</span>}
       <div className="wb-mode-switch" role="radiogroup" aria-label={showModeLabel ? undefined : '选书方式'} aria-labelledby={showModeLabel ? modeLabelId : undefined} onKeyDown={(event) => {
@@ -91,18 +108,18 @@ export function WorldBookSelectionFields({ binding, books, selection, showModeLa
             disabled={disabled}
             className={`wb-mode-option ${active ? 'is-active' : ''}`}
             onClick={() => selection.changeMode(option.value)}
-          >{option.label}</button>
+          >{shared && option.value === 'default' ? '跟随场景默认' : option.label}</button>
         })}
       </div>
     </div>
 
     {selection.mode === 'default' && <div className="wb-default-card">
       <div className="wb-default-head">
-        <span>实体默认世界书</span>
+        <span>{shared ? '场景' : '实体'}默认世界书</span>
         <span className="ui-pill is-mono">{binding.defaults.length ? `${binding.defaults.length} 本` : '未绑定'}</span>
       </div>
       {binding.defaults.length === 0
-        ? <p className="wb-inline-empty">当前实体尚未绑定默认世界书。可在实体设置中配置，或切换到「自定义」。</p>
+        ? <p className="wb-inline-empty">{shared ? '当前场景尚未绑定默认世界书。可在场景设置中配置，或切换到「自定义」。' : '当前实体尚未绑定默认世界书。可在实体设置中配置，或切换到「自定义」。'}</p>
         : <ul className="wb-default-list">
           {binding.defaults.map((id) => {
             const found = byId.get(id)
@@ -129,7 +146,7 @@ export function WorldBookSelectionFields({ binding, books, selection, showModeLa
     {selection.mode === 'none' && <div className="wb-none-card">
       <Ban size={15} aria-hidden="true" />
       <div>
-        <strong>本会话不注入世界书</strong>
+        <strong>{selection.member ? '当前成员不使用这个来源的世界书' : '本会话不注入世界书'}</strong>
         <p>仅作用于当前会话的下一次生成，不影响实体默认配置与其他会话。</p>
       </div>
     </div>}

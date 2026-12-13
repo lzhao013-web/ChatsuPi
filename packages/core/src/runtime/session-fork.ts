@@ -1,3 +1,4 @@
+import { participatingEntity } from './scene-profile'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { sessionTitleMaxLength, type ChatMessage, type Entity, type RunSummary, type Session } from '../contracts/chat'
@@ -126,6 +127,8 @@ export function forkSession(store: ChatStore, registry: ModuleRegistry, global: 
       if (cutAnchor && entry.enabled) notes.add('部分资料的锚点不在新会话中，已保留正文并停用。重新定位后可开启。')
       return [{ ...entry, id: entryId, enabled: entry.enabled && !cutAnchor }]
     }) }
+    if (context.hiddenMessages) context.hiddenMessages = context.hiddenMessages.filter(mid => kept.has(mid))
+    if (context.knownAtDeparture) context.knownAtDeparture = context.knownAtDeparture.filter(mid => kept.has(mid))
     const statusEdits = Object.fromEntries(Object.entries(view.context.statusEdits ?? {}).flatMap(([key, { initial }]) => initial ? [[key, { initial }]] : []))
     const statusActions = Object.fromEntries(Object.entries(view.context.statusActions ?? {}).flatMap(([key, { initial }]) => initial ? [[key, { initial }]] : []))
     const statusActionJournal = Object.fromEntries(Object.entries(view.context.statusActionJournal ?? {}).flatMap(([key, journal]) => {
@@ -134,9 +137,10 @@ export function forkSession(store: ChatStore, registry: ModuleRegistry, global: 
       return count ? [[key, journal.slice(0, count)]] : []
     }))
     if (!('issue' in entity)) {
-      entities.set(owner, entity)
-      const frame = sessionStatus(status, scoped, entity, { ...view, messages: prefix, context: { ...view.context, statusActionJournal } })
-      if (frame) {
+      const member = participatingEntity(entity, view.scene?.options, scoped, view.context)
+      entities.set(owner, member)
+      const frame = sessionStatus(status, scoped, member, { ...view, messages: prefix, context: { ...view.context, statusActionJournal } })
+      if (frame && !frame.view.memberId) {
         const key = statusStateKey(frame.view.instanceId, frame.view.groupId)
         statusEdits[key] = { initial: frame.view.values }
         if (frame.inputActions.length) statusActions[key] = { initial: frame.inputActions }

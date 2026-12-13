@@ -13,13 +13,13 @@ export function searchModules(modules: ModuleDescriptor[], query: string): Modul
 
 const categories = [['all', '全部'], ['content', '内容'], ['tools', '工具']] as const
 
-export function ModulePicker({ items, modules, hideExperimentalModules, add }: {
-  items: { moduleId: string }[]; modules: ModuleDescriptor[]; hideExperimentalModules: boolean; add: (module: ModuleDescriptor, start?: ModuleStart) => void
+export function ModulePicker({ scene, items, modules, hideExperimentalModules, add }: {
+  scene?: boolean; items: { moduleId: string }[]; modules: ModuleDescriptor[]; hideExperimentalModules: boolean; add: (module: ModuleDescriptor, start?: ModuleStart) => void
 }) {
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState<(typeof categories)[number][0]>('all')
   const search = useRef<HTMLInputElement>(null), results = useRef<HTMLDivElement>(null)
-  const visible = searchModules(modules, query).filter((module) =>
+  const visible = searchModules(scene ? modules : modules.filter(m => m.scenePolicy !== 'only'), query).filter((module) =>
     (!hideExperimentalModules || !module.experimental) && (category === 'all' || module.category === category))
   const counts = new Map<string, number>()
   for (const { moduleId } of items) counts.set(moduleId, (counts.get(moduleId) ?? 0) + 1)

@@ -4,6 +4,7 @@ import { SpeechDialog, type useReplySpeech } from './ReplySpeech'
 import type { useChat } from './useChat'
 import type { GuideReference } from './ConfigurationGuide'
 import { EntityEditor } from './EntityEditor'
+import { EntityLibrary } from './EntityLibrary'
 import { DeleteDialog, type DeleteTarget } from './DeleteDialog'
 import { CreateEditor, type CreateSource } from './CreateEditor'
 import { PresetManager } from './PresetManager'
@@ -30,7 +31,8 @@ export type Editor =
   | { kind: 'speech'; target: SpeechTarget }
   | { kind: 'illustration'; messageId: string; sessionId: string }
   | { kind: 'input-preview'; intent: RunIntent; fromUsage?: true }
-  | { kind: 'create'; initialSource?: CreateSource }
+  | { kind: 'create'; initialSource?: CreateSource; scene?: Scene }
+  | { kind: 'library'; sceneId?: string }
   | { kind: 'presets'; presetId?: string }
   | { kind: 'entity'; entity: Entity }
   | { kind: 'global'; initialPage?: SettingsPage; showModelConnection?: boolean }
@@ -57,6 +59,7 @@ interface Props {
   perform: (command: ChatCommand) => Promise<void>
   remove: (command: ChatCommand) => Promise<void>
   choose: (id: string) => void
+  openScene: (id: string) => void
   deleteScene: (scene: Scene) => Promise<boolean>
   openGuide: OpenGuide
   replySpeech: Pick<ReturnType<typeof useReplySpeech>, 'clips'>
@@ -67,12 +70,12 @@ interface Props {
 }
 
 export function WorkspaceDialogs({ state, editor, setEditor, actions: { busy, send, refresh }, perform, remove,
-  choose, deleteScene, openGuide, replySpeech, draftState, worldBooks, nextBooks, active }: Props) {
+  choose, openScene, deleteScene, openGuide, replySpeech, draftState, worldBooks, nextBooks, active }: Props) {
   const { session, currentEntity: entity } = state
   const { attachImages, composerRef, hasDraft } = draftState
   const bindings = state.preview?.ok ? state.preview.value.bindings : state.preview?.bindings ?? []
   const drawingAuthorId = editor.kind === 'illustration' ? session?.messages.find(m=>m.id===editor.messageId)?.speaker?.id : undefined
-  const drawingAuthor = drawingAuthorId ? state.entities.find(e=>e.id===drawingAuthorId) : entity
+  const drawingAuthor = drawingAuthorId ? state.memberViews?.[drawingAuthorId]?.entity ?? state.entities.find(e=>e.id===drawingAuthorId) : entity
   const drawing = drawingAuthor && session ? activeDrawing(drawingAuthor,{...session,context:state.memberViews?.[drawingAuthor.id]?.context ?? session.context}) : undefined
   const speechDestination = speechConnection(state.global.speechService)?.baseUrl
   return <>
@@ -89,7 +92,9 @@ export function WorkspaceDialogs({ state, editor, setEditor, actions: { busy, se
     {(editor.kind==='invite' || editor.kind==='scene-settings' || editor.kind==='new-scene') && <SceneEditor editor={editor} state={state} save={perform} deleteScene={deleteScene} close={()=>setEditor(null)}/>}
     {editor.kind === 'delete' && <DeleteDialog target={editor.target} remove={remove} close={() => setEditor(null)} />}
     {editor.kind === 'session-title' && <SessionTitleEditor session={editor.session} save={perform} close={() => setEditor(null)} />}
-    {editor.kind === 'create' && <CreateEditor state={state} initialSource={editor.initialSource} close={() => setEditor(null)} create={perform} save={perform} />}
+    {editor.kind === 'library' && <EntityLibrary state={state} initialScene={editor.sceneId} save={perform} remove={remove} close={() => setEditor(null)} openScene={openScene}
+      openSession={id => { setEditor(null); choose(id) }} guide={openGuide} />}
+    {editor.kind === 'create' && <CreateEditor scene={editor.scene} state={state} initialSource={editor.initialSource} close={() => setEditor(null)} create={perform} save={perform} />}
     {editor.kind === 'presets' && <PresetManager state={state} initialPresetId={editor.presetId} guide={p => void openGuide({ target: { kind: 'preset', id: p.id, label: p.name } })} save={perform} close={() => setEditor(null)} />}
     {editor.kind === 'entity' && <EntityEditor entity={editor.entity} state={state} save={perform} close={() => setEditor(null)} />}
     {editor.kind === 'global' && <GlobalSettings state={state} save={perform} close={() => setEditor(null)} initialPage={editor.initialPage} showModelConnection={editor.showModelConnection} />}

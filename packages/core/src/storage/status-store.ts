@@ -1,3 +1,6 @@
+import { isDeepStrictEqual } from 'node:util'
+import type { Session } from '../contracts/chat'
+import { statusStateKey, statusValues } from '../contracts/status-panel'
 import type Database from 'better-sqlite3'
 import type { DeclaredPanelAction, ReplyActionKind, StatusActionRecord, StatusField, StatusTurnView, StatusValues } from '../contracts/status-panel'
 
@@ -23,6 +26,44 @@ export interface StatusTurn extends Omit<StatusTurnView, 'runId' | 'messageId' |
 
 export class StatusStore {
   constructor(private readonly db: Database.Database) {}
+
+  sceneValues(sceneId: string, instanceId: string, groupId: string, memberId: string, fields: StatusField[], initial?: StatusValues, memberFields: string[] = []) {
+    const saved: StatusValues = {}
+    const rows = this.db.prepare("SELECT owner, values_json FROM scene_status WHERE scene_id=? AND binding=? AND owner IN ('',?)").all(sceneId, statusStateKey(instanceId, groupId), memberId) as { owner: string; values_json: string }[]
+    for (const row of rows) {
+      const values: StatusValues = JSON.parse(row.values_json)
+      for (const [id, value] of Object.entries(values)) if (memberFields.includes(id) === !!row.owner) saved[id] = value
+    }
+    return statusValues(fields, saved, initial)
+  }
+
+  /** 公共状态不属于任何回复版本。过期的跨会话结算不能覆盖后来写入的值。 */
+  saveSceneValues(session: Session, instanceId: string, groupId: string, base: StatusValues, values: StatusValues): boolean {
+    const scene = session.scene
+    if (!scene?.options?.instances?.some(i => i.instanceId === instanceId)) return true
+    const personal = new Set(scene.options.memberFields)
+    const binding = statusStateKey(instanceId, groupId)
+    return this.db.transaction(() => {
+      const read = this.db.prepare('SELECT values_json FROM scene_status WHERE scene_id=? AND binding=? AND owner=?').pluck()
+      const changes: [string, StatusValues][] = []
+      for (const owner of ['', session.entityId]) {
+        const raw = read.get(scene.id, binding, owner) as string | undefined
+        const saved: StatusValues = raw ? JSON.parse(raw) : {}
+        let changed = false
+        for (const [key, next] of Object.entries(values)) {
+          if (personal.has(key) !== !!owner || isDeepStrictEqual(next, base[key])) continue
+          if (Object.hasOwn(saved, key) && !isDeepStrictEqual(saved[key], base[key])) return false
+          saved[key] = next
+          changed = true
+        }
+        if (changed) changes.push([owner, saved])
+      }
+      for (const [owner, next] of changes) this.db.prepare(`INSERT INTO scene_status VALUES(?,?,?,?)
+        ON CONFLICT(scene_id,binding,owner) DO UPDATE SET values_json=excluded.values_json`).run(scene.id, binding, owner, JSON.stringify(next))
+      if (changes.length) this.db.prepare('UPDATE sessions SET version=version+1 WHERE scene_id=? AND id<>?').run(scene.id, session.id)
+      return true
+    })()
+  }
 
   selected(runIds: string[]): Map<string, StatusTurn> {
     const rows = this.db.prepare('SELECT run_id, data_json FROM status_turns WHERE run_id IN (SELECT value FROM json_each(?))')

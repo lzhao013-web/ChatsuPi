@@ -26,7 +26,10 @@ export function useSessionVisuals(state?: ChatState | null) {
   const active = local && temporary && temporary.revision === revision()
   if (temporary && !active) set(undefined)
   const temp = active ? available(entity, temporary.values) : {}
-  const look: VisualLook = local ? { ...state?.visuals?.look, ...temp, ...available(entity, session.settings.visualPins) } : {}
+  const look: VisualLook = local ? { ...state?.visuals?.look, ...temp, ...available(entity, session.settings.visualPins) } : {
+    background: state?.visuals?.look.background, palette: state?.visuals?.look.palette,
+    effect: state?.visuals?.look.effect, transition: state?.visuals?.look.transition,
+  }
   return { look, temp, replace: (values: VisualLook) => set(Object.keys(values).length ? { revision: revision(), values } : undefined) }
 }
 

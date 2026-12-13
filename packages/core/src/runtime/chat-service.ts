@@ -1,3 +1,4 @@
+import { speakerSettings } from './scene-profile'
 import { visualAssets } from '../contracts/visuals'
 import { ProcessingStore } from '../storage/processing-store'
 import { configSchemaFor, type ProcessingAttempt, type ProcessingTrial } from '../contracts/processing'
@@ -22,10 +23,11 @@ import { ChatStore } from '../storage/chat-store'
 import { RunService } from './runs'
 import { SessionTitles } from './session-titles'
 import { forkSession } from './session-fork'
-import { MemoryStore, memoryBookId } from '../storage/memory-store'
+import { memoryTarget } from './memory'
+import { MemoryStore } from '../storage/memory-store'
 import { sessionModules } from './session-modules'
 import { ToolStore } from '../storage/tool-store'
-import { resolveTools } from './tools'
+import { resolveTools } from '../context/tools'
 import { toolPreferenceKey } from '../contracts/tools'
 import { resolveSessionSettings, normalizeSessionSettings, connectionProvider, withSessionThinkingOverride, sessionThinkingOverride } from '../contracts/configuration'
 import { StatusStore } from '../storage/status-store'
@@ -42,6 +44,7 @@ import { MessageOperations } from './message-operations'
 import { SessionQuery } from './session-query'
 
 export { validateStatusPanelDesigns } from './global-settings'
+export { validateSceneOptions } from './scene-configuration'
 
 export class ChatService {
   private readonly scenes: Scenes
@@ -79,7 +82,7 @@ export class ChatService {
   async sceneDraftSources(target: ImageTarget): Promise<SceneDraftSources> {
     const session = this.store.forMessage(this.query.session(target.sessionId, target.version),target.messageId)
     this.scenes.rules(session)
-    const entity = this.store.entity(session.entityId), global = this.store.configs.global()
+    const entity = this.scenes.speaker(session), global = this.store.configs.global()
     if (entity.revision !== target.entityRevision || global.revision !== target.globalRevision) throw new Error('设置已变化，请重新打开绘图面板。')
     const end = session.messages.findIndex(message => message.id === target.messageId)
     if (end < 0) throw new Error('所选消息已删除')
@@ -210,7 +213,7 @@ export class ChatService {
     this.dependencies.configs.flush()
     if (command.type === 'session.generate-title') return this.titles.generate(this.store.session(command.sessionId)).then(() => ({ kind: 'done' }))
     const global = this.dependencies.configs.global()
-    const forSession = (session: Session) => this.dependencies.registry.forSession({ ...resolveSessionSettings(global, session.settings).scope, sessionId: session.id })
+    const forSession = (session: Session) => this.dependencies.registry.forSession({ ...resolveSessionSettings(global, speakerSettings(session)).scope, sessionId: session.id })
     if (isRunCommand(command)) {
       const session = this.query.session(command.sessionId, command.version)
       if (this.isActive(session.id)) throw new Error('本会话已有活动发言或状态结算')
@@ -218,11 +221,12 @@ export class ChatService {
         return this.sceneTurns.start(session, command).then((id) => id ? { kind: 'run', id } : { kind: 'done' })
       }
       const view = this.scenes.input(session, command)
-      return this.runs.start(this.store.entity(view.entityId), view, command).then((id) => ({ kind: 'run', id }))
+      return this.runs.start(this.scenes.speaker(view), view, command).then((id) => ({ kind: 'run', id }))
     }
     switch (command.type) {
       case 'preset.save': case 'preset.copy': case 'preset.delete': case 'preset.from-entity':
       case 'guide.open': case 'entity.import': case 'entity.start': case 'entity.create': case 'entity.save':
+      case 'entity.organize': case 'entity.scene':
       case 'entity.pin': case 'entity.delete': case 'session.create': return this.entities.command(command, global)
       case 'scene.create': case 'scene.session': return this.scenes.create(command,global)
       case 'scene.delete': {
@@ -233,21 +237,21 @@ export class ChatService {
           if (!sameIds(ids, command.confirmedSessionIds ?? [])) throw new Error('场景中的会话已变化，请重新确认删除')
           ids.forEach(id => this.assertIdle(id))
           ids.forEach(id => this.store.deleteSession(id))
+          for (const profile of Object.values(scene.options?.members ?? {})) {
+            for (const instance of profile.instances ?? []) this.memory.removeInstance(instance.instanceId)
+          }
           this.store.scenes.deleteGroup(scene.id)
           return ids
         })
         removed.forEach(id => this.titles.cancel(id))
         break
       }
-      case 'scene.save': {
-        command.memberIds.forEach(id=>this.store.entity(id))
-        this.store.transaction(()=>this.store.scenes.update(command)); break
-      }
+      case 'scene.save': this.scenes.save(command, global, id => this.assertIdle(id)); break
       case 'session.members': case 'session.speaker': {
         const session = this.query.session(command.sessionId, command.version)
         if (this.isActive(session.id)) throw new Error('请等待本次发言结束后再调整本场设置或发言者')
         if (command.type === 'session.speaker') this.scenes.chooseSpeaker(session, command.speakerId)
-        else this.scenes.members(session, command.memberIds, global, command.situation)
+        else this.scenes.members(session, command.memberIds, global, command.situation, command.history)
         break
       }
       case 'session.fork': {
@@ -297,7 +301,7 @@ export class ChatService {
         const pinsChanged = command.type === 'session.settings' && !isDeepStrictEqual(command.settings.visualPins, session.settings.visualPins)
         if (command.type === 'session.settings' && pinsChanged && command.settings.visualPins) {
           if (session.scene) throw new Error('会话外观仅适用于单聊')
-          const assets = visualAssets(this.store.entity(session.entityId).imageLibrary ?? [])
+          const assets = visualAssets(this.scenes.speaker(session).imageLibrary ?? [])
           for (const key of ['portrait', 'background'] as const) {
             const image = command.settings.visualPins[key]
             if (image && !assets.some(a => a.id === image.$image)) throw new Error('请重新选择此实体可用于视觉联动的素材')
@@ -312,16 +316,17 @@ export class ChatService {
         }
         if (this.isActive(session.id)) throw new Error('生成期间只能修改回复展示和阅读布局，请等本次生成结束后再修改其他会话设置')
         const validModelIds = new Set(global.models.map((item) => item.id))
-        if (command.type === 'session.thinking' && command.modelProfileId !== session.settings.modelProfileId) throw new Error('会话选择的模型已改变，请重新选择思考强度')
+        if (command.type === 'session.thinking' && command.modelProfileId !== session.settings.modelProfileId && command.modelProfileId !== session.scene?.options?.members?.[session.entityId]?.modelProfileId) throw new Error('会话选择的模型已改变，请重新选择思考强度')
         const settings = command.type === 'session.model' ? { ...session.settings, modelProfileId: command.modelProfileId }
-          : command.type === 'session.thinking' ? withSessionThinkingOverride(session.settings, command.level ?? undefined) : command.settings
+          : command.type === 'session.thinking' ? withSessionThinkingOverride(session.settings, command.level ?? undefined, command.modelProfileId) : command.settings
         const filteredLevels = settings.thinkingLevels
           ? Object.fromEntries(Object.entries(settings.thinkingLevels).filter(([modelId]) => validModelIds.has(modelId)))
           : undefined
         const nextSettings = normalizeSessionSettings({ ...settings, thinkingLevels: filteredLevels })
-        const resolved = resolveSessionSettings(global, nextSettings)
-        const prevOverride = sessionThinkingOverride(session.settings, nextSettings.modelProfileId)
-        const nextOverride = sessionThinkingOverride(nextSettings)
+        const subject = command.type === 'session.thinking' ? { ...nextSettings, modelProfileId: command.modelProfileId } : nextSettings
+        const resolved = resolveSessionSettings(global, subject)
+        const prevOverride = sessionThinkingOverride(session.settings, subject.modelProfileId)
+        const nextOverride = sessionThinkingOverride(subject)
         const changedThinking = nextOverride !== prevOverride
         const sameModel = nextSettings.modelProfileId === session.settings.modelProfileId
         if ((sameModel || changedThinking) && nextOverride !== undefined) {
@@ -333,7 +338,7 @@ export class ChatService {
         this.store.transaction(() => {
           if (session.settings.workspaceDirectory !== nextSettings.workspaceDirectory) {
             const before = forSession(session), after = forSession({ ...session, settings: nextSettings })
-            for (const instance of (session.scene?.memberIds ?? [session.entityId]).flatMap(id=>this.store.entity(id).instances)) {
+            for (const instance of (session.scene?.memberIds ?? [session.entityId]).flatMap(id => this.scenes.speaker(this.store.session(session.id, id)).instances)) {
               const oldKeys = before.tools(instance).map((tool) => tool.info.key)
               const newKeys = after.tools(instance).map((tool) => tool.info.key)
               if (!sameIds(oldKeys, newKeys)) this.tools.revoke(session.id, instance.instanceId)
@@ -342,20 +347,20 @@ export class ChatService {
           session.settings = nextSettings
           if (session.scene && (nextSettings.sceneSpeakerMode !== 'model' || (sceneEdit && !sceneEdit.memberIds.includes(session.scene.nextSpeakerId)))) delete session.scene.speakerPinned
           this.store.saveSession(session)
-          if (sceneEdit) this.scenes.members(session, sceneEdit.memberIds, global, sceneEdit.situation)
+          if (sceneEdit) this.scenes.members(session, sceneEdit.memberIds, global, sceneEdit.situation, sceneEdit.history)
         })
         if (command.type !== 'session.settings') return { kind: 'settings', version: session.version + 1 }
         break
       }
       case 'module.include': {
         const session = this.query.session(command.sessionId, command.version, command.memberId)
-        const instance = this.store.entity(session.entityId).instances.find((item) => item.instanceId === command.instanceId)
+        const instance = this.scenes.speaker(session).instances.find((item) => item.instanceId === command.instanceId)
         if (!instance) throw new Error('实例不属于当前实体')
         this.entities.includeModule(session, instance, forSession(session), command.mode); break
       }
       case 'module.select-resources': {
         const session = this.query.session(command.sessionId, command.version, command.memberId)
-        const instance = this.store.entity(session.entityId).instances.find((item) => item.instanceId === command.instanceId)
+        const instance = this.scenes.speaker(session).instances.find((item) => item.instanceId === command.instanceId)
         if (!instance?.enabled || !this.dependencies.registry.resourceField(instance)) throw new Error('请先在实体中启用世界书模块')
         if (command.resourceIds?.some((id) => !global.worldBooks?.some((book) => book.id === id))) throw new Error('选中的世界书已不存在')
         if (!session.context.includedInstances.includes(instance.instanceId)) session.context.includedInstances.push(instance.instanceId)
@@ -371,7 +376,7 @@ export class ChatService {
       }
       case 'memory.save': case 'memory.delete': case 'memory.read-only': {
         const session = this.query.session(command.sessionId, command.version, 'memberId' in command ? command.memberId : undefined)
-        const instance = this.store.entity(session.entityId).instances.find((item) => item.instanceId === command.instanceId)
+        const instance = this.scenes.speaker(session).instances.find((item) => item.instanceId === command.instanceId)
         const config = instance && this.dependencies.registry.memoryConfig(instance)
         if (!config || !session.context.includedInstances.includes(command.instanceId)) throw new Error('记忆本不属于当前会话')
         if (command.type === 'memory.read-only') {
@@ -379,7 +384,7 @@ export class ChatService {
           session.context.readOnlyMemory = command.readOnly ? [...rest, command.instanceId] : rest
           this.store.saveSession(session); break
         }
-        const id = memoryBookId(command.instanceId, config.scope === 'session' ? session.id : session.entityId)
+        const id = memoryTarget(session, command.instanceId, config).id
         if (this.runs.memoryOwner(id)) throw new Error('记忆本正在使用，请等待运行结束后再编辑')
         if (command.type === 'memory.save' && !!this.memory.entry(id, command.entry.key) === command.create) throw new Error(command.create ? '条目标识已存在' : '条目已不存在，请重新打开记忆本')
         this.memory.change(id, command.type === 'memory.delete' ? command.key : command.entry, command.revision); break
@@ -387,13 +392,15 @@ export class ChatService {
       case 'module.state': {
         const session = this.query.session(command.sessionId, command.version, command.memberId)
         if (!session.context.includedInstances.includes(command.instanceId)) throw new Error('请先纳入该实例')
+        const shared = session.scene?.options?.instances?.find(i => i.instanceId === command.instanceId)
+        if (shared && this.dependencies.registry.scenePolicy(shared) === 'separate') throw new Error('公共画面请在场景设置中调整')
         if (command.state === 'default') delete session.context.instanceStates[command.instanceId]
         else session.context.instanceStates[command.instanceId] = command.state === 'enabled'
         this.store.saveSession(session); break
       }
       case 'variable.save': {
         const session = this.query.session(command.sessionId, command.version, command.memberId)
-        const instance = this.store.entity(session.entityId).instances.find((item) => item.instanceId === command.instanceId)
+        const instance = this.scenes.speaker(session).instances.find((item) => item.instanceId === command.instanceId)
         if (!instance || !session.context.includedInstances.includes(instance.instanceId)) throw new Error('名称绑定只属于当前会话已纳入的实例')
         if (!forSession(session).resolve(instance).variables.some((variable) => variable.name === command.name)) throw new Error('该实例不提供此名称变量')
         if (command.value === null) {
@@ -421,7 +428,7 @@ export class ChatService {
       case 'custom.save':
       case 'custom.delete': {
         const session = this.query.session(command.sessionId, command.version, command.memberId)
-        return updateContext(session, this.store.entity(session.entityId), forSession(session), command, (id) => {
+        return updateContext(session, this.scenes.speaker(session), forSession(session), command, (id) => {
           if (command.memberId) throw new ToolError('公共消息不能按成员修改，请在聊天区操作。')
           this.runs.assertMessageEditable(session.id, id)
         }, global.operationTimeouts?.regex)
@@ -441,12 +448,16 @@ export class ChatService {
       case 'status.action': case 'status.edit': case 'status.retry': case 'status.skip': {
         const session = this.query.session(command.sessionId, command.version)
         if (session.scene) {
-          const owner = 'instanceId' in command ? session.scene.memberIds.find(id=>this.store.scenes.context(session.id,id)?.includedInstances.includes(command.instanceId)) : this.store.executions(session.id).find(r=>r.id===command.runId)?.speakerId
+          const owner = 'instanceId' in command
+            ? command.memberId ?? (session.scene.options?.instances?.some(i => i.instanceId === command.instanceId)
+              ? session.entityId : session.scene.memberIds.find(id => this.store.scenes.context(session.id, id)?.includedInstances.includes(command.instanceId)))
+            : this.store.executions(session.id).find(r => r.id === command.runId)?.speakerId
+          if (owner && !session.scene.memberIds.includes(owner)) throw new Error('状态面板所属成员不在场')
           if (owner && owner !== session.entityId) Object.assign(session,this.store.session(session.id,owner))
         }
         if (this.isActive(session.id)) throw new Error('请等待当前生成或结算结束')
         if (command.type === 'status.retry') { this.runs.retryStatus(session, command.runId); break }
-        const entity = this.store.entity(session.entityId)
+        const entity = this.scenes.speaker(session)
         const frame = sessionStatus(this.status, forSession(session), entity, session)
         if (!frame) throw new Error('当前会话未启用状态面板')
         const { view } = frame
@@ -473,6 +484,7 @@ export class ChatService {
               return this.runs.start(entity, this.scenes.input(session, intent), intent).then(id => ({ kind: 'run', id }))
             }
             const startsReply = actionStartsReply(effect)
+            const next = applyStatusChanges(view.design.fields, view.values, result.changes, () => true)
             const journal = (session.context.statusActionJournal ??= {})[key] ??= []
             journal.push({ id: randomUUID(), afterMessageId: session.messages.at(-1)?.id ?? null, label: action.label,
               event: statusActionEvent(action), changes: result.changes,
@@ -480,14 +492,20 @@ export class ChatService {
             })
             const previousEdit = session.context.statusEdits?.[key]?.[anchor]
             if (previousEdit) for (const { field } of result.changes) delete previousEdit[field]
-            this.store.saveSession(session)
+            this.store.transaction(() => {
+              if (!this.status.saveSceneValues(session, view.instanceId, view.groupId, view.values, next)) throw new Error('场景状态已变化，请刷新后再试')
+              this.store.saveSession(session)
+            })
             if (startsReply) return this.generateForStatusAction(session.id, entity.id)
           } else {
             const next = applyStatusChanges(view.design.fields, view.values, command.changes, () => true)
             const edits = (session.context.statusEdits ??= {})[key] ??= {}
             const current = edits[anchor] ??= {}
             for (const { field } of command.changes) current[field] = next[field]
-            this.store.saveSession(session)
+            this.store.transaction(() => {
+              if (!this.status.saveSceneValues(session, view.instanceId, view.groupId, view.values, next)) throw new Error('场景状态已变化，请刷新后再试')
+              this.store.saveSession(session)
+            })
           }
         }
         break
@@ -498,7 +516,7 @@ export class ChatService {
       }
       case 'tool.state': {
         const session = this.query.session(command.sessionId, command.version, command.memberId)
-        const entity = this.store.entity(session.entityId)
+        const entity = this.scenes.speaker(session)
         const { registry, shared } = sessionModules(this.memory, this.status, forSession(session).forInstances(entity.instances), entity, session, { processing: new ProcessingStore(this.store.db) })
         const tool = resolveTools(entity, session, registry, shared).find((item) => item.info.key === command.key)
         if (!tool) throw new Error('工具不属于当前有效模块')
@@ -532,7 +550,7 @@ export class ChatService {
       const session = this.store.session(sessionId, speakerId)
       const intent = { type: 'generate', sessionId, version: session.version, speakerId } as const
       const view = this.scenes.input(session, intent)
-      const id = await this.runs.start(this.store.entity(view.entityId), view, intent)
+      const id = await this.runs.start(this.scenes.speaker(view), view, intent)
       return { kind: 'run', id }
     } catch (error) {
       const reason = error instanceof Error ? error.message : '发生未知错误'

@@ -1,3 +1,4 @@
+import { speaker as sceneSpeaker, speakerSettings } from './scene-profile'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import type { ActiveRun, ChatEvent, Entity, RunIntent, Session, ToolApprovalCommand } from '../contracts/chat'
@@ -122,7 +123,7 @@ export class RunService {
     const replyId = targetId ?? retained?.partialId ?? (latest?.replyId && latest.outputMessageId === null && !session.messages.some(message => message.id === latest.replyId) ? latest.replyId : randomUUID())
     const afterMessageId = retained ? retained.anchor : session.messages.at(-1)?.id ?? null
     const previous = session.messages.at(input.compileTarget.kind === 'replace' ? -2 : -1)
-    const statusUser = panel && operation.result.kind !== 'extend' && previous?.author === 'user' && session.context.entries.some((entry) =>
+    const statusUser = panel && operation.result.kind !== 'extend' && previous?.author === 'user' && !session.context.hiddenMessages?.includes(previous.id) && session.context.entries.some((entry) =>
       entry.source.kind === 'message' && entry.source.messageId === previous.id && entry.enabled && entry.mode.kind === 'message' && entry.mode.role === 'user')
       ? previous.text : null
     const resolvedTools = input.tools()
@@ -300,7 +301,7 @@ export class RunService {
             }
             if (operation.result.kind === 'replace') finishNotice = formatMemoryNotice('regenerate-done', memoryPlan)
           } else if (result.status !== 'succeeded' && operation.result.kind === 'replace') {
-            const restored: { bookName: string; scope: 'session' | 'entity' }[] = []
+            const restored: { bookName: string; scope: 'session' | 'entity' | 'scene' }[] = []
             for (const [bookId, baseline] of restoreEntries) {
               if (!memoryStore.has(bookId) || isDeepStrictEqual(memoryStore.load(bookId).entries, baseline)) continue
               memoryStore.restore(bookId, baseline)
@@ -369,7 +370,7 @@ export class RunService {
     const run = this.store.executions(session.id).find(r => r.id === runId), mode = run?.processing?.recovery
     if (!run?.replyId || !mode || (action === 'adopt' && mode !== 'draft')) throw new Error('这次应答没有对应的恢复操作')
     const data = new ProcessingStore(this.store.db), resume = data.resume(session.id, runId), detail = data.detail(session.id, runId)
-    const speaker = this.store.session(session.id, run.speakerId), entity = this.store.entity(speaker.entityId), replyId = run.replyId
+    const speaker = this.store.session(session.id, run.speakerId), entity = sceneSpeaker(this.store, this.registry, speaker), replyId = run.replyId
     const { resumePartialId, continuedGroups } = run.trigger === 'resume' ? this.store.runInput(session.id, runId) as { resumePartialId: string | null; continuedGroups: string[] } : {}
     const checkTarget = () => {
       const current = this.store.session(session.id, entity.id)
@@ -381,7 +382,7 @@ export class RunService {
     const notify = () => this.emit({ type: 'processing.changed', sessionId: session.id })
     const turn = new ProcessingTurn(this.store, runId, run.processing!.hold, { detail, previous: resume.previous, trigger: resume.trigger, target: run.result.kind }, this.prepareRetained, controller.signal, session.id, global.runBudget, notify)
     const state: Running['state'] = { ...run, speakerId: entity.id, regexRules: [], runId, replyId, userMessageId: null, text: detail.raw ?? '', thinking: '', sequence: 0, phase: mode === 'draft' ? 'finalizing' : 'attaching', worldBooks: [] }
-    const tools = new RunTools(toolStore, session.id, runId, [], notify, notify, permissionContext(entity, session, resolveSessionSettings(global, session.settings).connection))
+    const tools = new RunTools(toolStore, session.id, runId, [], notify, notify, permissionContext(entity, speaker, resolveSessionSettings(global, speakerSettings(speaker)).connection))
     const done = Promise.resolve().then(async () => {
       let adopted = false
       try {
@@ -440,9 +441,9 @@ export class RunService {
   }
   retryStatus(session: Session, runId: string): void {
     if (this.isActive(session.id)) throw new Error('请等待当前生成或结算结束')
-    const entity = this.store.entity(session.entityId)
+    const entity = sceneSpeaker(this.store, this.registry, session)
     const global = this.store.configs.global()
-    const { model, connection, scope } = resolveSessionSettings(global, session.settings)
+    const { model, connection, scope } = resolveSessionSettings(global, speakerSettings(session))
     const frame = sessionStatus(this.status, this.registry.forSession(scope), entity, session)
     const current = frame?.view
     if (current?.current?.runId !== runId || current.current.state !== 'failed') throw new Error('只能重试当前回复未完成的结算')
@@ -473,7 +474,14 @@ export class RunService {
       return undefined
     } } })
     // 单独重试或停止结算也不能让已失效的结算覆盖其他回复版本。
-    if (this.store.session(sessionId).messages.some((message) => message.runId === runId)) this.status.save(runId, finished)
+    this.store.transaction(() => {
+      const current = this.store.session(sessionId)
+      const reply = current.messages.find(message => message.runId === runId)
+      if (!reply) return
+      const view = current.scene && reply.speaker ? this.store.session(sessionId, reply.speaker.id) : current
+      const conflict = finished.state === 'applied' && !this.status.saveSceneValues(view, finished.instanceId, finished.groupId, finished.base, finished.values)
+      this.status.save(runId, conflict ? statusFinishIssue(turn, '其他会话已修改同一场景字段，本次结算未写入。请跳过并核对当前状态。') : finished)
+    })
   }
   approve(command: ToolApprovalCommand): void {
     const run = this.active.get(command.sessionId)

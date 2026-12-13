@@ -81,7 +81,7 @@ export function ContextPreviewDialog({ state, modelChooses, query: intent, token
   const categories = data?.ok ? inputCategories(data.sources) : []
   const currentMember = data?.ok && data.speakerId === state.session.entityId
   const items = state.preview.ok ? state.preview.value.items : state.preview.items
-  const editableIds = new Set(currentMember ? items.map(item => item.entryId) : [])
+  const editableIds = new Set(currentMember ? items.filter(item => item.source.kind !== 'tool').map(item => item.entryId) : [])
   return <Dialog title="上下文预览" className="input-preview-dialog" closeOnBackdrop closeLabel="关闭上下文预览" onClose={onClose} footer={<div className="input-preview-footer">
     <p className="hint">发送前估算，不是接口用量。不含输出和后续工具调用。</p><Button type="button" variant="secondary" onClick={onClose}>关闭</Button>
   </div>}>

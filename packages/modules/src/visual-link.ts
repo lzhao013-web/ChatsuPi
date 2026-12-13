@@ -3,7 +3,7 @@ import type { ModuleDefinition } from '@chatsupi/core/modules'
 import { evaluateVisuals, visualDesignSchema, type VisualDesign } from '@chatsupi/core/visuals'
 
 export const visualLink: ModuleDefinition<{ design: VisualDesign }> = {
-  moduleId: 'visual-link', name: '视觉联动', version: '1.0.0', configVersion: 1, repeatable: false,
+  moduleId: 'visual-link', name: '视觉联动', version: '1.0.0', configVersion: 1, scenePolicy: 'separate', repeatable: false,
   defaultConfig: { design: { scenes: [], rules: [] } },
   configSchema: z.strictObject({ design: visualDesignSchema }),
   editor: {

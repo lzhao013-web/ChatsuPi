@@ -1,5 +1,5 @@
 import { Check, ChevronDown } from 'lucide-react'
-import type { Entity, SceneSession, SceneTurnActivity } from '@chatsupi/core/chat-contracts'
+import { sceneMember, type Entity, type SceneSession, type SceneTurnActivity } from '@chatsupi/core/chat-contracts'
 import { useActionPopover } from '../components/ui/use-action-popover'
 import { EntityAvatar } from './Appearance'
 
@@ -26,7 +26,7 @@ export function SceneSpeakerPicker({ scene, entities, activeId, activity, modelC
         const member = entities.find(entity => entity.id === id), selected = !modelNext && id === scene.nextSpeakerId
         return <button key={id} type="button" role="menuitemradio" aria-label={scene.names[id]} aria-checked={selected} disabled={!member || disabled}
           onClick={() => menu.activate(() => choose(id))}>
-          {member && <EntityAvatar entity={member} />}<span className="truncate">{scene.names[id]}</span>
+          {member && <EntityAvatar entity={sceneMember(member, scene.options)} />}<span className="truncate">{scene.names[id]}</span>
           {selected && <Check size={14} className="ml-auto shrink-0" aria-hidden="true" />}
         </button>
       })}

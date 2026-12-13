@@ -15,7 +15,7 @@ import { globalConfigurationSchema, replyDisplayModeSchema, sessionSettingsSchem
 import type { Message } from '@earendil-works/pi-ai'
 import type { ToolCallRecord, ToolGrant, ToolGroup, ToolInfo, RunStep, SearchProvider } from './tools'
 import {
-  instanceSchema, moduleModeSchema, variableNameSchema, type ModuleInstance, type ModuleMode, type VariableBinding,
+  historyAccessSchema, sceneOptionsSchema, type SceneOptions, instanceSchema, moduleModeSchema, variableNameSchema, type ModuleInstance, type ModuleMode, type VariableBinding,
   type MessageEntry, type ContextEntry, type SessionContext, type Scene, type SceneSession, type MessageImage, type ChatMessage,
   type ResultTarget, type RunSummary, type RunRecord, type RunProgress, type ActiveRun,
 } from './conversation'
@@ -36,6 +36,21 @@ const text = z.string()
 const version = z.number().int().positive()
 export interface Entity { imageLibrary?: ImageLibrary; id: string; name: string; revision: number; instances: ModuleInstance[]; appearance?: EntityAppearance; replyDisplayMode?: ReplyDisplayMode }
 
+export interface EntityPlacement {
+  sceneId: string | null
+  folder: string
+  tags: string[]
+  sidebar: 'auto' | 'show' | 'hide'
+}
+
+export function sceneMember(entity: Entity, options: SceneOptions | undefined): Entity {
+  const profile = options?.members?.[entity.id]
+  if (!profile) return entity
+  const { avatar, portrait } = profile
+  return { ...entity, name: profile.name ?? entity.name, instances: profile.instances ?? entity.instances,
+    appearance: { avatar: null, cover: null, ...entity.appearance, ...(avatar !== undefined && { avatar }), ...(portrait !== undefined && { portrait }) } }
+}
+
 export interface Session {
   id: string; entityId: string; title: string; version: number; settings: SessionSettings
   context: SessionContext; messages: ChatMessage[]; scene?: SceneSession
@@ -46,13 +61,13 @@ export type InputMessage = { role: 'system' | 'user' | 'assistant'; content: str
   | { role: Message['role']; content: string; images?: never; native: Message; toolGroupId: string }
 export interface ContextItem {
   images?: MessageImage[]
-  entryId: string; label: string; source: ContextEntry['source']; text: string; defaultText: string | null
+  entryId: string; label: string; source: ContextEntry['source'] | { kind: 'tool'; instanceId: string; name: string }; text: string; defaultText: string | null
   defaultMode: ModuleMode | null; issue: string | null
   template: boolean; defaultTemplate: boolean | null; templateText: string; expandedText: string | null
   position: { boundary: number; ordinaryCount: number; effectiveBefore: number; effectiveCount: number } | null
   mode: ContextEntry['mode']; excluded: 'instance-disabled' | 'entry-disabled' | 'empty' | 'replacement-target' | 'condition-unmet' | 'source-disabled' | 'unsupported' | 'processed' | null
   processedBy?: string
-  memoryScope?: 'entity' | 'session'
+  memoryScope?: 'entity' | 'session' | 'scene'
   reference?: { bookId: string; entryName: string; activation?: 'constant' | { messageId: string; keyword: string } }
 }
 export interface LogicalMapping { entryId: string; messageIndex: number; start: number; end: number }
@@ -79,8 +94,10 @@ interface ChatView {
   /** 删除时可能回滚记忆的消息，包含断点前已完成的写入。 */
   memoryWriteMessageIds: string[]
   statusPanel?: StatusPanelView | null
-  scenes: Scene[]; memberViews?: Record<string, {context: SessionContext; rules: RuntimeRegexRule[]; panel: StatusPanelView | null}>;
+  sceneStatus?: Record<string, import('./status-panel').StatusValues>
+  scenes: Scene[]; memberViews?: Record<string, {entity?: Entity; look?: import('./visuals').VisualLook; context: SessionContext; rules: RuntimeRegexRule[]; panel: StatusPanelView | null}>;
   entities: Entity[]; pinnedEntityIds: string[]; sessions: SessionSummary[]
+  entityLibrary: Record<string, EntityPlacement>
   global: GlobalConfiguration; hasCredential: boolean
   connectionCredentials: Record<string, boolean>
   modelThinking: Record<string, ThinkingCapabilityInfo>
@@ -139,17 +156,30 @@ export type ChatInputPreview = { ok: false; error: string } | {
   messages: Pick<InputMessage, 'role' | 'content'>[]
 }
 const memberIds = z.array(id).min(1).refine(ids => new Set(ids).size === ids.length, '成员不能重复')
+const presetRef = z.strictObject({ id: presetIdSchema, revision: version }).nullable()
+const libraryTags = z.array(z.string().trim().min(1).max(40)).min(1)
+const libraryAction = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('folder'), name: z.string().trim().max(80) }),
+  z.strictObject({ kind: z.literal('addTags'), tags: libraryTags }),
+  z.strictObject({ kind: z.literal('removeTags'), tags: libraryTags }),
+  z.strictObject({ kind: z.literal('sidebar'), value: z.enum(['auto', 'show', 'hide']) }),
+  z.strictObject({ kind: z.literal('makeGeneral'), sceneId: id }),
+])
+export type LibraryAction = z.infer<typeof libraryAction>
 export const chatCommandSchema = z.discriminatedUnion('type', [
-  z.strictObject({ type: z.literal('scene.create'), memberIds, name: z.string().trim().max(120), background: text }),
-  z.strictObject({ type: z.literal('scene.save'), id, revision: version, memberIds, name: z.string().trim().max(120), background: text }),
+  z.strictObject({ type: z.literal('entity.organize'), ids: memberIds, action: libraryAction }),
+  z.strictObject({ type: z.literal('entity.scene'), name, sceneId: id, revision: version,
+    source: z.union([z.strictObject({ preset: presetRef }), z.strictObject({ file: entityFileSchema })]) }),
+  z.strictObject({ type: z.literal('scene.create'), memberIds, name: z.string().trim().max(120), background: text, options: sceneOptionsSchema.optional() }),
+  z.strictObject({ type: z.literal('scene.save'), id, revision: version, memberIds, name: z.string().trim().max(120), background: text, options: sceneOptionsSchema.optional() }),
   z.strictObject({ type: z.literal('scene.delete'), id, revision: version, confirmedSessionIds: z.array(id).optional() }),
-  z.strictObject({ type: z.literal('scene.session'), sceneId: id }),
-  z.strictObject({ type: z.literal('session.members'), ...sessionTarget, memberIds, situation: text.optional() }),
+  z.strictObject({ type: z.literal('scene.session'), sceneId: id, memberIds: memberIds.optional() }),
+  z.strictObject({ type: z.literal('session.members'), ...sessionTarget, memberIds, history: historyAccessSchema.optional(), situation: text.optional() }),
   z.strictObject({ type: z.literal('session.speaker'), ...sessionTarget, speakerId: id.nullable() }),
   z.strictObject({ type: z.literal('scene.auto-reply'), ...sessionTarget }),
   z.strictObject({ type: z.literal('scene.stop-turn'), sessionId: id, activityId: id }),
   z.object({ type: z.literal('entity.create'), name, presetId: presetIdSchema.nullable() }).strict(),
-  z.object({ type: z.literal('entity.start'), name, preset: z.object({ id: presetIdSchema, revision: version }).strict().nullable(), modelProfileId: id, userPersonaId: id.nullable() }).strict(),
+  z.object({ type: z.literal('entity.start'), name, preset: presetRef, modelProfileId: id, userPersonaId: id.nullable() }).strict(),
   z.strictObject({ type: z.literal('entity.import'), name, file: entityFileSchema, modelProfileId: id, userPersonaId: id.nullable() }),
   z.object({ type: z.literal('module.select-resources'), ...memberTarget, instanceId: id, resourceIds: worldBookIds.nullable() }).strict(),
   z.object({ type: z.literal('preset.save'), id: presetIdSchema.nullable(), revision: z.number().int().nonnegative(), content: presetContentSchema }).strict(),
@@ -176,7 +206,7 @@ export const chatCommandSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('session.model'), ...sessionTarget, modelProfileId: id }),
   z.strictObject({ type: z.literal('session.thinking'), ...sessionTarget, modelProfileId: id, level: sessionThinkingLevelSchema.nullable() }),
   z.strictObject({ type: z.literal('session.display'), ...sessionTarget, mode: replyDisplayModeSchema.nullable(), readingLayout: readingLayoutSchema.nullable().optional() }),
-  z.object({ type: z.literal('session.settings'), ...sessionTarget, settings: sessionSettingsSchema, scene: z.strictObject({ memberIds, situation: text }).optional() }).strict(),
+  z.object({ type: z.literal('session.settings'), ...sessionTarget, settings: sessionSettingsSchema, scene: z.strictObject({ memberIds, situation: text, history: historyAccessSchema.optional() }).optional() }).strict(),
   z.object({ type: z.literal('module.include'), ...memberTarget, instanceId: id, mode: moduleModeSchema.optional() }).strict(),
   z.object({ type: z.literal('module.state'), ...memberTarget, instanceId: id, state: z.enum(['default', 'enabled', 'disabled']) }).strict(),
   z.strictObject({ type: z.literal('custom-macros.save'), ...memberTarget, values: customMacrosSchema }),
@@ -198,8 +228,8 @@ export const chatCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('memory.save'), ...sessionTarget, instanceId: id, revision: version, entry: memoryEntrySchema, create: z.boolean() }).strict(),
   z.object({ type: z.literal('memory.delete'), ...sessionTarget, instanceId: id, revision: version, key: memoryKey }).strict(),
   z.object({ type: z.literal('memory.read-only'), ...memberTarget, instanceId: id, readOnly: z.boolean() }).strict(),
-  z.object({ type: z.literal('status.edit'), ...sessionTarget, instanceId: id, groupId: id, changes: statusChangesSchema }).strict(),
-  z.strictObject({ type: z.literal('status.action'), ...sessionTarget, instanceId: id, groupId: id, actionId: statusActionIdSchema, runId: id.optional(), globalRevision: version, entityRevision: version }),
+  z.object({ type: z.literal('status.edit'), ...memberTarget, instanceId: id, groupId: id, changes: statusChangesSchema }).strict(),
+  z.strictObject({ type: z.literal('status.action'), ...memberTarget, instanceId: id, groupId: id, actionId: statusActionIdSchema, runId: id.optional(), globalRevision: version, entityRevision: version }),
   z.strictObject({ type: z.literal('processing.recover'), ...sessionTarget, runId: id, action: z.enum(['retry', 'adopt']) }),
   z.object({ type: z.literal('status.retry'), ...sessionTarget, runId: id }).strict(),
   z.object({ type: z.literal('status.skip'), ...sessionTarget, runId: id }).strict(),
@@ -221,7 +251,8 @@ export type ChatHistoryQuery = z.infer<typeof chatHistorySchema>
 export interface RunPage { runs: RunRecord[]; next: string | null }
 export type ChatCommand = z.infer<typeof chatCommandSchema>
 export type ToolApprovalCommand = Extract<ChatCommand, { type: 'tool.approve' }>
-export type ChatResult = { kind: 'settings'; version: number } | { kind: 'entity' | 'session' | 'run' | 'preset'; id: string }
+export type ChatResult = { kind: 'settings'; version: number } | { kind: 'entity' | 'run' | 'preset'; id: string }
+  | { kind: 'session'; id: string; sceneId?: string }
   | { kind: 'status-action'; replyIssue: string } | { kind: 'draft'; text: string } | { kind: 'done' }
 export type ChatEvent = ({ type: 'progress'; sessionId: string; runId: string } & RunProgress)
   | { type: 'finished'; sessionId: string; runId: string; replySaved: boolean }

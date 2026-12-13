@@ -35,10 +35,11 @@ function titleInstruction(entityName: string): string {
 
 class TitleGenerationError extends Error {}
 
-function titleExcerpt(session: Session) {
+function titleExcerpt(store: ChatStore, session: Session) {
   const enabled = new Map(session.context.entries.flatMap(({ source, enabled, mode }) =>
     source.kind === 'message' && enabled && mode.kind === 'message' ? [[source.messageId, mode.role] as const] : []))
-  return session.messages.filter(({ id, status, text }) => enabled.has(id) && status === 'complete' && text.trim())
+  const hidden = new Set(session.scene?.memberIds.flatMap(id => store.scenes.context(session.id, id)?.hiddenMessages ?? []))
+  return session.messages.filter(({ id, status, text }) => !hidden.has(id) && enabled.has(id) && status === 'complete' && text.trim())
     .slice(-8).map(({ id, text, speaker }) => ({ role: enabled.get(id)!, ...(session.scene && speaker ? {name:speaker.name} : {}), text: text.trim().slice(0, 1000) }))
 }
 
@@ -69,7 +70,7 @@ export class SessionTitles {
   }
 
   async generate(session: Session): Promise<void> {
-    const excerpt = titleExcerpt(session)
+    const excerpt = titleExcerpt(this.store, session)
     if (!excerpt.length) throw new TitleGenerationError('没有可用于生成标题的对话正文。')
     const entity = this.store.entity(session.entityId)
     const global = this.store.configs.global()

@@ -105,6 +105,7 @@ export function inputSourceIdentity(session: Session, entity: Entity, modules: M
     if (item.processedBy) return { title: item.label, origin: `发送前处理 · ${item.processedBy}` }
     if (item.entryId === 'scene-situation') return { title: item.label, origin: '本场设置 · 当前会话' }
     if (item.entryId === 'scene-public') return { title:item.label,origin:'场景公共资料' }
+    if (item.source.kind === 'tool') return { title: item.label, origin: `${instances.get(item.source.instanceId)?.name ?? '工具模块'} · ${item.source.name}` }
     if (item.source.kind === 'custom') return { title: item.label, origin: '手动添加 · 当前会话' }
     if (item.source.kind === 'module') {
       const instance = instances.get(item.source.instanceId)

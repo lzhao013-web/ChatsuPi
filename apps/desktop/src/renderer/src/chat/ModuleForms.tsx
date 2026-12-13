@@ -55,9 +55,9 @@ function fieldSummary(field: ModuleField, value: unknown) {
   }
 }
 
-export function ModuleForm({ contentDraft, peers = [], currentId, descriptor, config, change, bindings, readOnly = false, fieldPreviews, books = [], manageBooks, manageVoices, manageStatusPanels, mode = 'preset', installed, global }: {
+export function ModuleForm({ sceneMemberFields, contentDraft, peers = [], currentId, descriptor, config, change, bindings, readOnly = false, fieldPreviews, books = [], manageBooks, manageVoices, manageStatusPanels, mode = 'preset', installed, global }: {
   descriptor: ModuleDescriptor; config: Record<string, unknown>; change: (config: Record<string, unknown>) => void; bindings: VariableBinding[]; readOnly?: boolean
-  contentDraft?: ContentDraft; peers?: ProcessorPeer[]; currentId?: string; global: GlobalConfiguration; installed?: boolean; fieldPreviews?: ReadonlyMap<string, ModuleFieldPreview>; books?: WorldBook[]; manageBooks?: () => void; manageVoices?: () => void; manageStatusPanels?: () => void; mode?: 'preset' | 'entity'
+  sceneMemberFields?: string[]; contentDraft?: ContentDraft; peers?: ProcessorPeer[]; currentId?: string; global: GlobalConfiguration; installed?: boolean; fieldPreviews?: ReadonlyMap<string, ModuleFieldPreview>; books?: WorldBook[]; manageBooks?: () => void; manageVoices?: () => void; manageStatusPanels?: () => void; mode?: 'preset' | 'entity'
 }) {
   const fieldPrefix = useId()
   const initialMessageHint = mode === 'entity' ? '新建会话时需要选择带名称的用户人设。' : '创建时需要选择带名称的用户人设。'
@@ -71,7 +71,7 @@ export function ModuleForm({ contentDraft, peers = [], currentId, descriptor, co
   </>
   const renderField = (field: ModuleField, groupLabel?: string) => {
     const value = config[field.key]
-    if (field.kind === 'visual-design') return contentDraft && <VisualEditor key={field.key} draft={contentDraft} value={value}
+    if (field.kind === 'visual-design') return contentDraft && <VisualEditor sceneMemberFields={sceneMemberFields} key={field.key} draft={contentDraft} value={value}
       change={design => change({ ...config, [field.key]: design })} reset={() => change(structuredClone(descriptor.defaultConfig))} />
     if (field.kind === 'processor') {
       const parsed = processingStepSchema.safeParse(value)

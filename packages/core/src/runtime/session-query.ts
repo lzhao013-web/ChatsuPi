@@ -1,3 +1,4 @@
+import { participatingEntity, speakerSettings, activeInstance } from './scene-profile'
 import { planLine } from './processing'
 import type { Scenes } from './scenes'
 import type { SceneTurns } from './scene-turns'
@@ -49,8 +50,8 @@ export class SessionQuery {
     if (field === 'toolGroups') {
       return this.tools.contextGroups(session.id, session.scene && session.entityId).map(({ id, enabled, beforeMessageId }) => ({ id, enabled, beforeMessageId }))
     }
-    const entity = this.store.entity(session.entityId)
-    const { scope } = resolveSessionSettings(this.store.configs.global(), session.settings)
+    const entity = this.scenes.speaker(session)
+    const { scope } = resolveSessionSettings(this.store.configs.global(), speakerSettings(session))
     const base = this.dependencies.registry.forSession(scope).forInstances(entity.instances)
     if (field === 'context') {
       const { includedInstances, instanceStates, readOnlyMemory, customMacros, variableOverrides, resourceSelections } = session.context
@@ -76,8 +77,9 @@ export class SessionQuery {
     const { entities, unavailableEntities } = this.store.entityCatalog()
     const active = this.runs.list()
     const session = sessionId ? this.settingsSession(sessionId) : null
-    const entity = session && entities.find((item) => item.id === session.entityId)
-    const resolved = entity && session ? resolveSessionSettings(global, session.settings) : null
+    const original = session && entities.find(item => item.id === session.entityId)
+    const entity = session && original && participatingEntity(original, session.scene?.options, this.dependencies.registry, session.context)
+    const resolved = entity && session ? resolveSessionSettings(global, speakerSettings(session)) : null
     const scoped = entity && resolved ? this.dependencies.registry.forSession(resolved.scope).forInstances(entity.instances) : this.dependencies.registry.forGlobal(global)
     const modelThinking = Object.fromEntries(global.models.map((item) => {
       const connection = global.connections.find((entry) => entry.id === item.connectionId)!
@@ -87,12 +89,23 @@ export class SessionQuery {
         ...(item.capabilities ? { capabilities: item.capabilities } : {}),
       })]
     }))
+    const scenes = this.store.scenes.groups()
+    const sceneStatus: NonNullable<ChatState['sceneStatus']> = {}
+    for (const scene of scenes) {
+      for (const i of scene.options?.instances ?? []) {
+        const binding = i.enabled && scoped.statusPanel(i)
+        if (!binding) continue
+        const { group, initialValues } = binding
+        const values = this.status.sceneValues(scene.id, i.instanceId, group.id, '', group.fields, initialValues, scene.options?.memberFields)
+        sceneStatus[scene.id] = Object.fromEntries(Object.entries(values).filter(([id]) => !scene.options?.memberFields?.includes(id)))
+      }
+    }
     const catalog = {
       guideEntityId: this.store.guide()?.entityId ?? null,
-      scenes:this.store.scenes.groups(),global, presets, unavailableEntities, modelThinking, models: this.dependencies.catalog, modules: scoped.list(),
+      scenes, sceneStatus, global, presets, unavailableEntities, modelThinking, models: this.dependencies.catalog, modules: scoped.list(),
       entities: entities.map((item) => ({ ...item, instances: item.instances.map((instance) => scoped.normalize(instance)) })),
       presetIssues: Object.fromEntries(presets.map((preset) => [preset.id, scoped.issues(instantiatePreset(preset))])),
-      pinnedEntityIds: this.store.pinnedEntityIds(), sessions: this.store.sessions(), active, generatingTitles: this.titles.generating(),
+      entityLibrary: this.store.library.entries(), pinnedEntityIds: this.store.pinnedEntityIds(), sessions: this.store.sessions(), active, generatingTitles: this.titles.generating(),
       sceneTurn: sessionId === null ? null : this.sceneTurns.activity(sessionId),
       connectionCredentials: Object.fromEntries(global.connections.map((connection) => [connection.id, this.dependencies.credentials.has(connectionProvider(connection, 'credential'), connection.id)])),
       searchCredentials: { tavily: this.dependencies.searchCredentials.has('tavily'), exa: this.dependencies.searchCredentials.has('exa') },
@@ -117,15 +130,25 @@ export class SessionQuery {
       return result
     }
     const { books, registry, shared, panel } = scopeMember(entity, session, scoped)
-    const visuals = !session.scene && entity.instances.filter(i => session.context.includedInstances.includes(i.instanceId) && (session.context.instanceStates[i.instanceId] ?? i.enabled))
-      .map(i => registry.visuals(i)).find(Boolean)
+    const options = session.scene?.options
+    const environment = options?.instances ?? []
+    // 环境只读公共字段和场景默认配置，切换下一位不应切换公共画面。
+    const sceneRegistry = session.scene && registry.withRuntimeContext({
+      imageLibrary: options?.imageLibrary, entityAppearance: options?.appearance, publicField: undefined,
+      statusCurrent: new Map(environment.map(i => [i.instanceId, sceneStatus[session.scene!.id] ?? {}])),
+    }).withEntityContent({ name: session.scene.name, appearance: options?.appearance, imageLibrary: options?.imageLibrary, instances: environment })
+    const visuals = sceneRegistry
+      ? environment.filter(i => i.enabled).map(i => sceneRegistry.visuals(i)).find(Boolean)
+      : entity.instances.filter(i => activeInstance(session.context, i)).map(i => registry.visuals(i)).find(Boolean)
     this.scenes.rules(session)
     const publicMessages = session.scene ? session.context.entries.filter(({ source }) => source.kind === 'message') : []
     const memberViews: ChatState['memberViews'] = session.scene && Object.fromEntries(Object.keys(session.scene.rulesBySpeaker ?? {}).filter(id => entities.some(e => e.id === id)).map(id => {
-      const context = this.store.scenes.context(session.id, id)!, member = entities.find(e => e.id === id)!
+      const context = this.store.scenes.context(session.id, id)!
+      const member = participatingEntity(entities.find(e => e.id === id)!, options, scoped, context)
       const memberSession = { ...session, entityId: id, context: { ...context, entries: [...context.entries, ...publicMessages] } }
-      const memberPanel = id === session.entityId ? panel : scopeMember(member, memberSession, this.dependencies.registry.forSession(resolved.scope)).panel
-      return [id, { context, rules: session.scene!.rulesBySpeaker![id], panel: memberPanel?.view ?? null }]
+      const scopedMember = id === session.entityId ? { panel, registry } : scopeMember(member, memberSession, this.dependencies.registry.forSession(resolveSessionSettings(global, speakerSettings(memberSession)).scope))
+      const look = member.instances.filter(i => !environment.includes(i) && activeInstance(context, i)).map(i => scopedMember.registry.visuals(i)).find(Boolean)?.look
+      return [id, { entity: member, look, context, rules: session.scene!.rulesBySpeaker![id], panel: scopedMember.panel?.view ?? null }]
     }))
     const groups = this.tools.contextGroups(session.id,session.scene && entity.id)
     const { moduleIssues, replyRegex, tools, entries, messageEntries, preview } = await readSessionContext(entity, session, registry, shared, groups, global.operationTimeouts?.regex)
@@ -137,10 +160,10 @@ export class SessionQuery {
       modelId: resolved.model.provider.modelId, connection: resolved.connection, download: global.chatPreferences.downloadTokenizers !== false,
     })) : null
     return { ...catalog, memberViews, selection: 'session', unavailableSessionEntityId: null, messageEntries,
-      session: { ...session, context: { ...session.context, entries } }, currentEntity: catalog.entities.find((item) => item.id === entity.id)!,
+      session: { ...session, context: { ...session.context, entries } }, currentEntity: { ...entity, instances: entity.instances.map(i => scoped.normalize(i)) },
       sessionModel: resolved.model, hasCredential: this.dependencies.credentials.has(resolved.model.provider, resolved.connection.id),
       sessionThinking: { capability: modelThinking[resolved.profile.id], modelDefault: resolved.profile.thinkingLevel ?? null,
-        sessionOverride: sessionThinkingOverride(session.settings) ?? null, effective: resolved.model.thinkingLevel ?? null, issue: thinkingIssue(resolved.model) },
+        sessionOverride: sessionThinkingOverride(speakerSettings(session)) ?? null, effective: resolved.model.thinkingLevel ?? null, issue: thinkingIssue(resolved.model) },
       preview, contextUsage: { ...resolveContextWindow(resolved.model), estimatedInputTokens: estimate?.total ?? null, tokensBySource: estimate?.tokensBySource ?? {} },
       generation: { regenerate: target ? { messageId: target } : null, continue: continuation ? { messageId: continuation } : null,
         retry: latest && canRetry(latest) ? { runId: latest.id, result: latest.result } : null,
@@ -155,7 +178,7 @@ export class SessionQuery {
   }
   private async compileInputPreview(query: ChatInputPreviewQuery) {
     const session = this.scenes.input(this.session(query.sessionId, query.version),query)
-    const entity = this.store.entity(session.entityId)
+    const entity = this.scenes.speaker(session)
     const input = prepareRunInput(this.store, this.dependencies.registry, entity, session, query, null)
     return { ...input, entity, session, draftId: input.user?.id ?? null, compiled: await input.compile() }
   }

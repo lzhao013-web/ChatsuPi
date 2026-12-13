@@ -26,20 +26,22 @@ function Condition({ test, fields, change, remove }: { test: VisualCondition; fi
   </div>
 }
 
-export function VisualEditor({ draft, value, change, reset }: { draft: ContentDraft; value: unknown; change: (v: VisualDesign) => void; reset: () => void }) {
+export function VisualEditor({ sceneMemberFields, draft, value, change, reset }: { sceneMemberFields?: string[]; draft: ContentDraft; value: unknown; change: (v: VisualDesign) => void; reset: () => void }) {
   const { preview, error } = useEntityContentPreview(draft)
   const shape = visualDesignShape.safeParse(value)
   if (!shape.success && shape.error.issues.some(i => i.code !== 'too_small')) return <div className="error-box">无法读取联动方案。<button type="button" className="text-button" onClick={reset}>恢复默认配置</button></div>
   const design = value as VisualDesign, { scenes, rules } = design, library = draft.imageLibrary ?? []
-  const fields = preview?.items.filter(item => item.kind !== 'image' && item.kind !== 'audio') ?? []
+  const fields = preview?.items.filter(item => item.kind !== 'image' && item.kind !== 'audio' && !sceneMemberFields?.some(id => item.ref.key.endsWith(`:${id}`))) ?? []
   const checked = visualDesignSchema.safeParse(value)
   const update = (index: number, patch: Partial<Rule>) => change({ scenes, rules: rules.map((r, i) => i === index ? { ...r, ...patch } : r) })
   const move = (from: number, to: number) => {
     const next = [...rules]; next.splice(to, 0, ...next.splice(from, 1)); change({ scenes, rules: next })
   }
   return <div className="visual-editor">
-    <p className="hint">单聊中按从上到下的顺序，立绘、背景等各取首个命中值。可直接设规则，也可先做可复用的方案。图片来自「外观 → 图片素材」。</p>
-    <p className="hint">需要从回复判断表情？添加「应答后处理」，选择模型，将输出字段公开。也可让向导按一句描述配置。</p>
+    {sceneMemberFields ? <p className="hint">公共画面使用场景默认配置和公共状态，不随点名切换。立绘和动作由成员的视觉联动控制。</p> : <>
+      <p className="hint">单聊中按从上到下的顺序，立绘、背景等各取首个命中值。可直接设规则，也可先做可复用的方案。图片来自「外观 → 图片素材」。</p>
+      <p className="hint">需要从回复判断表情？添加「应答后处理」，选择模型，将输出字段公开。也可让向导按一句描述配置。</p>
+    </>}
     {error && <p className="error-box">{error}</p>}
     <div className="flex justify-between"><strong>视觉方案 · {scenes.length}</strong><button type="button" className="text-button" onClick={() => {
       let i = scenes.length + 1
@@ -51,7 +53,7 @@ export function VisualEditor({ draft, value, change, reset }: { draft: ContentDr
         const name = e.target.value
         change({ scenes: scenes.map(s => s === scene ? { ...s, name } : s), rules: rules.map(rule => rule.scene === scene.name ? { ...rule, scene: name } : rule) })
       }} /></label><button type="button" className="text-button" disabled={rules.some(r => r.scene === scene.name)} onClick={() => change({ rules, scenes: scenes.filter(s => s !== scene) })}>删除方案</button></div>
-      <LookFields library={library} value={scene.set} change={set => change({ rules, scenes: scenes.map(s => s === scene ? { ...s, set } : s) })} />
+      <LookFields environment={!!sceneMemberFields} library={library} value={scene.set} change={set => change({ rules, scenes: scenes.map(s => s === scene ? { ...s, set } : s) })} />
     </section>)}
     <div className="flex justify-between"><strong>联动规则 · {rules.length}</strong><button type="button" className="text-button" onClick={() => change({ scenes, rules: [...rules, { name: `规则 ${rules.length + 1}`, when: [], set: {} }] })}>添加规则</button></div>
     {rules.map((rule, i) => <section className="visual-block" key={i}>
@@ -68,7 +70,7 @@ export function VisualEditor({ draft, value, change, reset }: { draft: ContentDr
         <option value="">不套用</option>{scenes.map((s, j) => <option key={j} value={s.name}>{s.name}</option>)}
       </select></label>}
       {rule.scene && <p className="hint">下方指定的项目会覆盖方案中的同一项。</p>}
-      <LookFields value={rule.set} library={library} change={set => update(i, { set })} />
+      <LookFields environment={!!sceneMemberFields} value={rule.set} library={library} change={set => update(i, { set })} />
     </section>)}
     {!checked.success && <p className="warning-box">{checked.error.issues[0].code === 'too_small' ? '请填写名称' : checked.error.issues[0].message}</p>}
     {!!rules.length && <VisualTrial {...{ design, fields, library, appearance: draft.appearance }} />}

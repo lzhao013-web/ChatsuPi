@@ -3,6 +3,7 @@ import type { ChatState, Entity, SessionSummary } from '@chatsupi/core/chat-cont
 import { Button } from '../components/ui/button'
 import { EntityAvatar, imageUrl } from './Appearance'
 import { SceneAvatar } from './SceneEditor'
+import { availableMembers, sidebarEntities } from './entity-library'
 import type { NavigationItem } from './WorkspaceNavigation'
 import type { CreateSource } from './CreateEditor'
 
@@ -12,10 +13,11 @@ interface HomeSession { session: SessionSummary; group: Group }
 export function resolvePersonalWorkspace(state: ChatState, items: NavigationItem[], practiceId: string | undefined) {
   const groups = new Map(items.filter((item): item is Group => !('issue' in item)).map(item => [item.id, item]))
   const personal = (id: string) => id !== state.guideEntityId && id !== practiceId
+  const sidebar = sidebarEntities(state)
   const sessions: HomeSession[] = []
   for (const session of state.sessions) {
     const group = groups.get(session.sceneId)
-    if (!group || !personal(group.id) || !session.memberIds.every(id => groups.has(id))) continue
+    if (!group || (session.kind === 'direct' && !sidebar.has(group.id)) || !personal(group.id) || !session.memberIds.every(id => groups.has(id))) continue
     sessions.push({ session, group })
   }
   if (!sessions.length) return null
@@ -24,7 +26,7 @@ export function resolvePersonalWorkspace(state: ChatState, items: NavigationItem
   const shortcuts = new Map<string, Entity>()
   const add = (id: string) => {
     const entity = groups.get(id)
-    if (entity && !('scene' in entity) && personal(id) && shortcuts.size < 4) shortcuts.set(id, entity)
+    if (entity && !('scene' in entity) && personal(id) && sidebar.has(id) && shortcuts.size < 4) shortcuts.set(id, entity)
   }
   state.pinnedEntityIds.forEach(add)
   for (const { session } of sessions) {
@@ -101,7 +103,7 @@ export function PersonalWorkspace({ home, state, busy, modelAlert, open, start, 
     {shortcuts.length > 0 && <section className="home-section" aria-label="发起新对话">
       <div className="home-header">
         <h3>发起新对话</h3>
-        {state.entities.length > 1 && <button type="button" className="home-link" disabled={busy} onClick={newScene}><UsersRound size={15} />多人会话</button>}
+        {availableMembers(state).length > 1 && <button type="button" className="home-link" disabled={busy} onClick={newScene}><UsersRound size={15} />多人会话</button>}
       </div>
       <div className="home-shortcuts">
         {shortcuts.map(entity => <button type="button" key={entity.id} disabled={busy} aria-label={`为「${entity.name}」新建会话`}

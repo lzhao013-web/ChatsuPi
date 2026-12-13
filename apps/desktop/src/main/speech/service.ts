@@ -1,3 +1,4 @@
+import { sceneMember } from '@chatsupi/core/chat-contracts'
 import { randomUUID } from 'node:crypto'
 import { basename } from 'node:path'
 import { z } from 'zod'
@@ -107,7 +108,7 @@ export class SpeechService {
     if (!connection || connection.baseUrl !== mode.baseUrl || connection.provider !== (mode.provider ?? 'local')) return
     const message = session.messages.find((item) => item.runId === runId && speechMessage(item))
     if (!message) return
-    const entity = this.chat.entity(session.entityId)
+    const entity = sceneMember(this.chat.entity(session.entityId), session.scene?.options)
     if (activeSpeech(entity, session)?.instanceId !== mode.instanceId) return
     const owner = { session, entity, message }
     try {
@@ -158,7 +159,7 @@ export class SpeechService {
   }
 
   private checkedTarget(target: SpeechTarget): Target {
-    const session = this.chat.forMessage(this.chat.session(target.sessionId),target.messageId), entity = this.chat.entity(session.entityId)
+    const session = this.chat.forMessage(this.chat.session(target.sessionId),target.messageId), entity = sceneMember(this.chat.entity(session.entityId), session.scene?.options)
     const message = session.messages.find(({ id }) => target.messageId === id)
     if (session.version !== target.version || entity.revision !== target.entityRevision || this.chat.configs.global().revision !== target.globalRevision) {
       throw new Error('消息或语音设置已变化，请重新打开语音面板。')
@@ -299,7 +300,7 @@ export class SpeechService {
     const session = this.chat.forMessage(this.chat.session(sessionId),job.messageId), mode = session.settings.speech
     const selected = speechConnection(this.chat.configs.global().speechService)
     if (mode?.mode !== 'play' || mode.baseUrl !== config.baseUrl || (mode.provider ?? 'local') !== config.provider || selected?.baseUrl !== config.baseUrl || selected.provider !== config.provider) return false
-    if (activeSpeech(this.chat.entity(session.entityId), session)?.instanceId !== mode.instanceId) return false
+    if (activeSpeech(sceneMember(this.chat.entity(session.entityId), session.scene?.options), session)?.instanceId !== mode.instanceId) return false
     return session.messages.some((message) => message.id === job.messageId && message.text === sourceText && speechVersion(message) === job.versionKey)
   }
 

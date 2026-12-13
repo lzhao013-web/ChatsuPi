@@ -41,7 +41,7 @@ export function ContextPanel({ state, send, save, edit, create, include, editVar
   const items = resolved.items
   const byId = new Map(items.map((item) => [item.entryId, item]))
   const ordered = resolved.order.map((id) => byId.get(id)!)
-  const system = ordered.filter((item) => item.mode.kind === 'system' && !item.reference && item.entryId !== 'scene-public' && item.entryId !== 'scene-situation')
+  const system = ordered.filter((item) => item.mode.kind === 'system' && !item.reference && item.source.kind !== 'tool' && item.entryId !== 'scene-public' && item.entryId !== 'scene-situation')
   const books = (state.global.worldBooks ?? []).flatMap((book) => {
     const entries = ordered.filter((item) => item.reference?.bookId === book.id)
     return entries.length ? [{ book, entries }] : []
@@ -100,7 +100,7 @@ export function ContextPanel({ state, send, save, edit, create, include, editVar
         <div className="context-entry-body">
         <div className="context-badges">
           <span className={`ui-pill ${overridden ? 'is-accent' : ''}`}>
-            {item.memoryScope ? memoryScopeLabel(item.memoryScope) : module ? overridden ? '本会话覆盖' : '跟随实体' : entry.source.kind === 'custom' ? '本会话自定义' : '引用会话消息'}
+            {item.memoryScope ? memoryScopeLabel(item.memoryScope) : module ? overridden ? '本会话覆盖' : session.scene?.options?.instances?.some(i => i.instanceId === module.source.instanceId) ? '跟随场景' : '跟随实体' : entry.source.kind === 'custom' ? '本会话自定义' : '引用会话消息'}
           </span>
           <span className={`ui-pill ${item.excluded ? 'is-muted' : ''}`}>{statusText}</span>
           {item.template && !item.excluded && <span className={`ui-pill ${item.expandedText === null ? 'is-danger' : 'is-template'}`}>{item.expandedText === null ? '模板异常' : '模板'}</span>}
@@ -199,15 +199,18 @@ export function ContextPanel({ state, send, save, edit, create, include, editVar
           const included = session.context.includedInstances.includes(instance.instanceId)
           const descriptor = state.modules.find((module) => module.moduleId === instance.moduleId)
           const issue = state.moduleIssues[instance.instanceId]
+          const shared = session.scene?.options?.instances?.some(i => i.instanceId === instance.instanceId)
+          const owner = shared ? '场景' : '实体'
+          const environment = shared && descriptor?.scenePolicy === 'separate'
           const usesBooks = descriptor?.resourceBinding?.kind === 'world-books' && !issue
           return <div className={`context-instance-row ${included ? '' : 'is-unincluded'}`} key={instance.instanceId} data-testid="session-instance">
             <div className="context-instance-meta">
               <strong className="block truncate font-medium" title={instance.name}>{instance.name}</strong>
-              <span className="hint block truncate">{descriptor?.name ?? instance.moduleId}</span>
+              <span className="hint block truncate">{shared && '场景 · '}{descriptor?.name ?? instance.moduleId}</span>
             </div>
-            {usesBooks ? <span className="hint">{!instance.enabled ? '实体已停用' : included ? '在会话设置中选书' : '保存选书后纳入'}</span> : included ? <select aria-label={`${instance.name}的会话参与状态`} disabled={disabled} value={session.context.instanceStates[instance.instanceId] === undefined ? 'default' : session.context.instanceStates[instance.instanceId] ? 'enabled' : 'disabled'}
+            {environment ? <span className="hint">场景{instance.enabled ? '已启用' : '已停用'}</span> : usesBooks ? <span className="hint">{!instance.enabled ? `${owner}已停用` : included ? '在会话设置中选书' : '保存选书后纳入'}</span> : included ? <select aria-label={`${instance.name}的会话参与状态`} disabled={disabled} value={session.context.instanceStates[instance.instanceId] === undefined ? 'default' : session.context.instanceStates[instance.instanceId] ? 'enabled' : 'disabled'}
               onChange={(event) => send({ type: 'module.state', sessionId: session.id, version: session.version, instanceId: instance.instanceId, state: event.target.value as 'default' | 'enabled' | 'disabled' })}>
-              <option value="default">跟随实体（{instance.enabled ? '启用' : '停用'}）</option><option value="enabled">本会话启用</option><option value="disabled">本会话停用</option>
+              <option value="default">跟随{owner}（{instance.enabled ? '启用' : '停用'}）</option><option value="enabled">本会话启用</option><option value="disabled">本会话停用</option>
             </select> : <Button type="button" variant="secondary" className="context-include-button" disabled={disabled || !!issue} onClick={() => include(instance)}>未纳入 · 纳入当前会话</Button>}
             {state.statusPanel?.instanceId === instance.instanceId && !state.statusPanel.current && <InitialStatus key={`${session.id}:${state.statusPanel.groupId}`} panel={state.statusPanel} session={session} send={send} locked={disabled || !!active} />}
           </div>
@@ -227,7 +230,7 @@ export function ContextPanel({ state, send, save, edit, create, include, editVar
             <strong className="context-card-title"><code className="context-var-code">{`{{${binding.name}}}`}</code> = {binding.value || '（空名称）'}</strong>
           </div>
           <div className="context-badges">
-            <span className={`ui-pill ${binding.overridden ? 'is-accent' : ''}`}>{binding.overridden ? '本会话覆盖' : '跟随实体'}</span>
+            <span className={`ui-pill ${binding.overridden ? 'is-accent' : ''}`}>{binding.overridden ? '本会话覆盖' : session.scene?.options?.instances?.some(i => i.instanceId === binding.instanceId) ? '跟随场景' : '跟随实体'}</span>
             <span className={`ui-pill ${binding.active ? '' : 'is-muted'}`}>{binding.active ? '参与模板' : '实例停用，不参与模板'}</span>
           </div>
           <p className="hint mt-1.5">{binding.label}</p>

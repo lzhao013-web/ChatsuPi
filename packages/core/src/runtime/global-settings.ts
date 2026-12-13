@@ -1,3 +1,4 @@
+import { sceneInstances } from './scene-profile'
 import { isDeepStrictEqual } from 'node:util'
 import type { ModuleInstance, ChatCommand, Entity, Session } from '../contracts/chat'
 import { ToolError, type ModuleRegistry } from '../modules/registry'
@@ -31,10 +32,15 @@ export class GlobalSettings {
       ...(model.thinkingLevel === undefined ? {} : { thinkingLevel: model.thinkingLevel }),
       capabilities: model.capabilities,
     })
+    const sceneOwners = this.store.scenes.groups().map(scene => {
+      const references = [scene.options?.modelProfileId, ...Object.values(scene.options?.members ?? {}).map(m => m.modelProfileId)]
+      if (references.some(id => id && !command.config.models.some(m => m.id === id))) throw new Error(`请先更换场景「${scene.name}」或其成员使用的模型`)
+      return { label: `场景「${scene.name}」`, items: sceneInstances(scene.options) }
+    })
     const retainedProfiles = new Set(command.config.characterProfiles?.map(({ id }) => id))
     const removedProfiles = new Set(global.characterProfiles?.map(({ id }) => id).filter((id) => !retainedProfiles.has(id)))
     if (removedProfiles.size) {
-      const owners = [
+      const owners = [...sceneOwners,
         ...this.store.entities().map(({ name, instances }) => ({ label: `实体「${name}」`, items: instances })),
         ...this.store.configs.presets().presets.map(({ name, modules }) => ({ label: `预设「${name}」`, items: modules })),
       ].filter(({ items }) => items.some((item) => {
@@ -46,6 +52,7 @@ export class GlobalSettings {
     this.validateStatusLibrary(global, command.config)
     const removedBooks = (global.worldBooks ?? []).filter((book) => !command.config.worldBooks?.some((next) => next.id === book.id))
     if (removedBooks.length) {
+      for (const owner of sceneOwners) this.registry.validateBookBindings(owner.items, command.config.worldBooks ?? [])
       for (const entity of this.store.entities()) this.registry.validateBookBindings(entity.instances, command.config.worldBooks ?? [])
       for (const preset of this.store.configs.presets().presets) this.registry.validateBookBindings(preset.modules, command.config.worldBooks ?? [])
     }
@@ -121,6 +128,7 @@ export class GlobalSettings {
         if (issue) throw new ToolError(`「${owner}」的状态面板：${issue}`)
       }
     }
+    for (const scene of this.store.scenes.groups()) validate(scene.name, sceneInstances(scene.options))
     for (const entry of this.store.entities()) {
       const entity = replacement?.id === entry.id ? replacement : entry
       validate(entity.name, entity.instances)

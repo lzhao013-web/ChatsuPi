@@ -1,3 +1,5 @@
+import { entityAppearanceSchema } from './appearance'
+import { imageLibrarySchema } from './illustration'
 import { z } from 'zod'
 import type { ProcessingSummary } from './processing'
 import type { RuntimeRegexRule } from './regex'
@@ -50,6 +52,8 @@ export interface CustomEntry {
 }
 export type ContextEntry = ModuleEntry | MessageEntry | CustomEntry
 export interface SessionContext {
+  hiddenMessages?: string[]
+  knownAtDeparture?: string[]
   entries: ContextEntry[]; instanceStates: Record<string, boolean>
   includedInstances: string[]; disabledTools: string[]
   readOnlyMemory?: string[]
@@ -61,8 +65,25 @@ export interface SessionContext {
   customMacros?: Record<string, string>
   resourceSelections?: Record<string, string[]>
 }
-export interface Scene { id: string; name: string; background: string; memberIds: string[]; revision: number }
-export interface SceneSession { id: string; name: string; background: string; situation: string; memberIds: string[]; nextSpeakerId: string; speakerPinned?: true; names: Record<string,string>; rulesBySpeaker?: Record<string, RuntimeRegexRule[]>; ruleIssues?: Record<string, string> }
+export const historyAccessSchema = z.enum(['all', 'present'])
+export type HistoryAccess = z.infer<typeof historyAccessSchema>
+const memberProfileSchema = z.strictObject({
+  group: z.string().trim().min(1).max(60).optional(),
+  name: z.string().trim().min(1).max(120).optional(), role: z.string().optional(),
+  avatar: id.nullable().optional(), portrait: id.nullable().optional(),
+  modelProfileId: id.optional(), instances: z.array(instanceSchema).optional(),
+})
+export type MemberProfile = z.infer<typeof memberProfileSchema>
+export const sceneOptionsSchema = z.strictObject({
+  modelProfileId: id.optional(), history: historyAccessSchema.optional(), members: z.record(id, memberProfileSchema).optional(),
+  instances: z.array(instanceSchema).optional(), memberFields: z.array(z.string().min(1)).optional(),
+  appearance: entityAppearanceSchema.pick({ cover: true, background: true, palette: true }).extend({ avatar: z.null().default(null) }).optional(),
+  imageLibrary: imageLibrarySchema.optional(),
+  stage: z.enum(['off', 'sides', 'focus']).optional(),
+})
+export type SceneOptions = z.infer<typeof sceneOptionsSchema>
+export interface Scene { options?: SceneOptions; id: string; name: string; background: string; memberIds: string[]; revision: number }
+export interface SceneSession { options?: SceneOptions; id: string; name: string; background: string; situation: string; memberIds: string[]; nextSpeakerId: string; speakerPinned?: true; names: Record<string,string>; rulesBySpeaker?: Record<string, RuntimeRegexRule[]>; ruleIssues?: Record<string, string> }
 export interface MessageImage { assetId: string; resourceId: string }
 export type ChatMessage = {
   images?: MessageImage[]

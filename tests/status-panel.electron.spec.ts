@@ -276,6 +276,41 @@ test('分叉将切点的结算与手动修正折成新会话初始状态', async
   expect(requests[requestIndex].messages[0].content).toContain('切点的修正')
 })
 
+test('持续场景：重新生成和切换版本不重复结算，冲突时不覆盖其他会话的修改', async () => {
+  const direct = await load()
+  const panel = direct.currentEntity!.instances.find(i => i.moduleId === 'status-panel')!
+  const instance = { ...panel, instanceId: randomUUID() }
+  const first = await command({ type: 'scene.create', name: '港口', background: '', memberIds: [entityId], options: { instances: [instance] } })
+  if (first.kind !== 'session') throw new Error('未创建场景')
+  sessionId = first.id
+  const sibling = await command({ type: 'scene.session', sceneId: (await load()).session!.scene!.id })
+  if (sibling.kind !== 'session') throw new Error('未创建会话')
+  changes = [{ field: 'hp', delta: -10 }]
+  await command({ type: 'send', ...await target(), text: '扣除 10 点体力。' })
+  await settle()
+  const original = (await load()).statusPanel!.current!
+  expect((await inspectChat(page, sibling.id)).statusPanel?.values.hp).toBe(62)
+  await command({ type: 'regenerate', ...await target(), messageId: original.messageId })
+  await expect.poll(async () => (await load()).active).toHaveLength(0)
+  expect((await load()).statusPanel?.current?.runId).not.toBe(original.runId)
+  expect((await load()).statusPanel?.values.hp).toBe(62)
+  await command({ type: 'message.version', ...await target(), messageId: original.messageId, runId: original.runId })
+  expect(requests.filter(r => r.tools?.some(t => t.function.name === 'propose_status_update'))).toHaveLength(1)
+  holdSettlement = true
+  changes = [{ field: 'hp', delta: -8 }, { field: 'scene', value: '战斗' }]
+  await command({ type: 'send', ...await target(), text: '扣除 8 点体力，进入战斗。' })
+  await expect.poll(() => !!release).toBe(true)
+  const other = await inspectChat(page, sibling.id)
+  await command({ type: 'status.edit', sessionId: sibling.id, version: other.session!.version, instanceId: instance.instanceId, groupId: other.statusPanel!.groupId, changes: [{ field: 'hp', value: 81 }] })
+  release!()
+  await expect.poll(current).toBe('failed')
+  expect((await load()).statusPanel?.current?.issue).toContain('其他会话')
+  expect((await load()).statusPanel?.values).toMatchObject({ hp: 81, scene: '日常' })
+  await app.close(); await launch()
+  expect((await load()).statusPanel?.values.hp).toBe(81)
+  expect((await inspectChat(page, direct.session!.id)).statusPanel?.values.hp).toBe(72)
+})
+
 test('独立结算，重新生成不重复扣数，版本与手动更正随重启保留', async () => {
   changes = [{ field: 'hp', delta: -18 }, { field: 'scene', value: '战斗' }]
   await command({ type: 'send', ...await target(), text: '扣除 18 点体力，进入战斗。' })

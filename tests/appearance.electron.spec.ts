@@ -509,6 +509,23 @@ test('多人会话不随发言者套用单聊外观，阅读布局只覆盖本�
   await expectSharedStyle()
   await expect(workspace).toHaveAttribute('data-reading-layout', 'continuous')
   expect((await load()).entities.find(item => item.id === other.id)?.appearance?.readingLayout).toBeUndefined()
+  const group = (await load()).scenes[0]
+  const second = await importFile(files.cover)
+  await command({ type: 'scene.save', ...group, options: { stage: 'sides', members: { [other.id]: { portrait: second } },
+    appearance: { avatar: null, cover: null, palette: { accent: '#825500' }, background: await importFile(files.background) } } })
+  await page.reload()
+  await button(`${entity.name}、同行者`).click()
+  await page.getByRole('region', { name: '场景主页' }).locator('.scene-history').click()
+  const wings = workspace.locator('.scene-wing')
+  await expect(wings).toHaveCount(2)
+  await expect(wings.first()).toBeVisible()
+  await expect(wings.first().locator('.portrait-layer')).toHaveCSS('opacity', '1')
+  await expect(wings.last().locator('.portrait-layer')).toHaveCSS('opacity', '0.65')
+  await expect(page.locator('.workspace')).toHaveClass(/has-background/)
+  await captureWindow(app, test.info().outputPath('scene-stage.png'))
+  await button('上下文').click()
+  await expect(wings).toHaveCount(0)
+  expect((await load()).entities.find(item => item.id === other.id)?.appearance?.portrait).toBeFalsy()
 })
 
 test('连续阅读与生成过程展示独立，沉浸阅读保留草稿和可操作的对话并恢复侧栏', async () => {

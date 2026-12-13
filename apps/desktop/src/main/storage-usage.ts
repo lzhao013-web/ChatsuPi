@@ -1,3 +1,5 @@
+import { ChatStore } from '@chatsupi/core/chat-store'
+import { appearanceImageIds } from '@chatsupi/core/appearance'
 import { lstat, readdir } from 'node:fs/promises'
 import { lstatSync, unlinkSync } from 'node:fs'
 import { basename, dirname, join, resolve, sep } from 'node:path'
@@ -52,6 +54,15 @@ export async function storageUsage(paths: StoragePaths, db: Database.Database, c
     if (id) imageLabels.set(id.toLowerCase(), [...imageLabels.get(id.toLowerCase()) ?? [], label])
   }
   reference(global.appearance?.background, '应用背景')
+  for (const scene of new ChatStore(db, configs).scenes.groups()) {
+    const label = scene.name || '多人场景'
+    for (const id of appearanceImageIds(scene.options?.appearance)) reference(id, `${label} · 场景外观`)
+    for (const asset of scene.options?.imageLibrary ?? []) reference(asset.id, `${label} · ${asset.name}`)
+    for (const member of Object.values(scene.options?.members ?? {})) {
+      reference(member.avatar, `${label} · 成员头像`)
+      reference(member.portrait, `${label} · 成员立绘`)
+    }
+  }
   let incompleteImageReferences = false
   for (const { id } of db.prepare('SELECT id FROM entity_refs').all() as { id: string }[]) {
     const entity = configs.readEntity(id)

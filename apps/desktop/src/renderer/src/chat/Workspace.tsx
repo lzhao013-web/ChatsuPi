@@ -1,12 +1,14 @@
+import { availableMembers, sceneLabel } from './entity-library'
+import { SceneHome, SceneStage } from './SceneHome'
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { PreviousBackground, SessionVisuals, useSessionVisuals } from './SessionVisuals'
 import { VisualEffect } from './VisualLook'
-import { Activity, Palette, Maximize, UsersRound, BookOpen, Ellipsis, History, Layers3, Menu, PanelLeftOpen, MessageSquarePlus, Plus, Settings, Settings2, Sparkles, UserRound, X } from 'lucide-react'
+import { Activity, Palette, Maximize, UsersRound, BookOpen, Ellipsis, History, Layers3, Menu, PanelLeftOpen, MessageSquarePlus, Settings, Settings2, Sparkles, UserRound, X } from 'lucide-react'
 import { initialGreetings, replyVersions, type ChatCommand, type Scene, type ChatInputPreviewQuery, type RunIntent, type ContextItem, type CustomEntry, type ModuleEntry, type SessionSummary } from '@chatsupi/core/chat-contracts'
-import { defaultPortraitLayout, resolveReadingTypography } from '@chatsupi/core/appearance'
+import { defaultPortraitLayout, resolveReadingTypography, type EntityAppearance } from '@chatsupi/core/appearance'
 import { speechConnection } from '@chatsupi/core/speech'
 import { useReplySpeech } from './ReplySpeech'
-import { Button } from '../components/ui/button'
+
 import { useConfirm } from '../components/ui/confirm-dialog'
 import { useActionPopover } from '../components/ui/use-action-popover'
 import { DialogTheme } from '../components/ui/dialog-theme'
@@ -69,8 +71,9 @@ export function Workspace() {
   const entity = state?.currentEntity ?? state?.entities.find((item) => item.id === selectedEntityId) ?? null
   const unavailable = state?.unavailableEntities.find((item) => item.id === selectedEntityId)
   const { look, temp, replace } = useSessionVisuals(state)
-  const defaults = state?.session?.scene ? undefined : entity?.appearance
-  const appearance = look.portrait || look.background || look.palette ? {
+  const selectedScene = state?.scenes.find(s => s.id === (state?.session?.scene?.id ?? selectedEntityId))
+  const defaults: EntityAppearance | undefined = selectedScene ? selectedScene.options?.appearance : entity?.appearance
+  const appearance: EntityAppearance | undefined = look.portrait || look.background || look.palette ? {
     ...defaults, avatar: defaults?.avatar ?? null, cover: defaults?.cover ?? null,
     portrait: look.portrait?.$image ?? defaults?.portrait, background: look.background?.$image ?? defaults?.background,
     palette: look.palette ? { ...defaults?.palette, ...look.palette } : defaults?.palette,
@@ -282,16 +285,17 @@ export function Workspace() {
   const resolvedTypography = resolveReadingTypography({ ...state.global.appearance?.typography, ...appearance?.typography })
   const typographyStyle = typographyStyleVariables(resolvedTypography)
   const readingLayout = session?.settings.readingLayout ?? appearance?.readingLayout ?? 'chat'
+  const names = new Map(state.entities.map(item => [item.id, item.name]))
   const allEntities: NavigationItem[] = [...state.entities, ...state.scenes.map(scene => ({
-    scene, id: scene.id, name: scene.name || scene.memberIds.map(id => state.entities.find(item => item.id === id)?.name ?? '配置异常').join('、'),
+    scene, id: scene.id, name: sceneLabel(scene, names),
   }))]
   for (const item of state.unavailableEntities) allEntities.splice(item.index, 0, item)
   const deleteScene = async (scene: Scene) => {
     const sessions = sessionsByEntity.get(scene.id) ?? []
     const running = sessions.find(item => activeBySession.has(item.id))
     if (running) throw new Error(`请先停止「${running.title}」的生成，再删除场景。`)
-    const name = scene.name || scene.memberIds.map(id => allEntities.find(item => item.id === id)?.name).join('、')
-    if (!await ask({ title: '删除场景？', description: `将删除「${name}」。成员实体和其他会话保留。`,
+    const name = sceneLabel(scene, names)
+    if (!await ask({ title: '删除场景？', description: `将删除「${name}」及其场景状态和共享记忆。成员实体和其他会话保留。${Object.values(state.entityLibrary).some(item => item.sceneId === scene.id) ? '场景专属实体将转为通用实体。' : ''}`,
       impact: sessions.length ? `以下 ${sessions.length} 个会话也将删除：` : '这个场景没有会话。',
       impactListLabel: '将删除的会话', impactItems: sessions.map(item => item.title),
       impactFooter: sessions.length ? '会话中的消息、运行记录和请求快照将一并删除。' : undefined,
@@ -339,7 +343,7 @@ export function Workspace() {
     else if (item) editContext(item)
   }} />
   return <DialogTheme.Provider value={dialogTheme}><DrawingPresets.Provider value={state.global.imagePresets ?? []}><VoiceLibraryOptions.Provider value={{ voices: state.global.voiceLibrary ?? [], connection: speechConnection(state.global.speechService) }}><div className={`workspace ${background ? 'has-background' : ''}`} data-bg-tone={background ? backgroundTone : undefined} style={workspaceStyle} data-transition={look.transition ?? 'fade'}>
-    {session && !session.scene && allowImageEffects && <PreviousBackground key={session.id} id={background} />}
+    {session && allowImageEffects && <PreviousBackground key={session.id} id={background} />}
     <div className="workspace-body" data-theme={workspaceTheme} data-immersive={immersive || undefined} style={imagePaletteStyle}>
       {activeDrawer === 'navigation' && <div className="drawer-backdrop navigation-backdrop" aria-hidden="true" onClick={() => closeDrawer('navigation')} />}
       {(activeDrawer === 'context' || activeDrawer === 'portrait') && <div className="drawer-backdrop context-backdrop" aria-hidden="true" onClick={() => closeDrawer(activeDrawer)} />}
@@ -361,7 +365,7 @@ export function Workspace() {
             <div className="chat-title-group" data-navigation-collapsed={navigationCollapsed || undefined}>
               <button ref={mobileNavTrigger} type="button" className="icon-button mobile-navigation" aria-label="打开导航" title="打开导航" aria-expanded={navigationOpen} aria-controls="workspace-navigation" onClick={() => setNavigationOpen(!navigationOpen)}><Menu size={16} aria-hidden="true" /></button>
               {navigationCollapsed && <button ref={desktopNavOpen} type="button" className="icon-button desktop-navigation-open" aria-label="展开导航" title="展开导航" aria-expanded={false} aria-controls="workspace-navigation" onClick={expandNavigation}><PanelLeftOpen size={16} aria-hidden="true" /></button>}
-              <div className="chat-identity">{session.scene ? <button className="scene-member-trigger" aria-label="本场成员与情况" aria-haspopup="dialog" title={`本场成员与情况 · ${session.scene.memberIds.map(id => session.scene!.names[id]).join('、')}`} onClick={() => setEditor({ kind: 'session-settings', openMembers: true })}><SceneAvatar ids={session.scene.memberIds} entities={state.entities} /></button> : <EntityAvatar entity={state.currentEntity} className="header-avatar" />}<span className="chat-entity-name truncate">{session.scene ? allEntities.find(e=>e.id===session.scene!.id)?.name : state.currentEntity.name}</span><span className="chat-title-separator" aria-hidden="true">/</span><h2 className="truncate font-semibold" title={session.title}><SessionTitleLabel title={session.title} generating={state.generatingTitles.includes(session.id)} key={session.id} /></h2></div>
+              <div className="chat-identity">{session.scene ? <button className="scene-member-trigger" aria-label="本场成员与情况" aria-haspopup="dialog" title={`本场成员与情况 · ${session.scene.memberIds.map(id => session.scene!.names[id]).join('、')}`} onClick={() => setEditor({ kind: 'session-settings', openMembers: true })}><SceneAvatar options={session.scene.options} ids={session.scene.memberIds} entities={state.entities} /></button> : <EntityAvatar entity={state.currentEntity} className="header-avatar" />}<span className="chat-entity-name truncate">{session.scene ? allEntities.find(e=>e.id===session.scene!.id)?.name : state.currentEntity.name}</span><span className="chat-title-separator" aria-hidden="true">/</span><h2 className="truncate font-semibold" title={session.title}><SessionTitleLabel title={session.title} generating={state.generatingTitles.includes(session.id)} key={session.id} /></h2></div>
               {!navigationOpen && state.generatingTitles.includes(session.id) && <SessionTitleStatus />}
             </div>
             <div className="chat-header-actions" role="group" aria-label="会话操作">
@@ -384,7 +388,7 @@ export function Workspace() {
               }}><Layers3 size={16} aria-hidden="true" /></button>
               <button type="button" {...more.triggerProps} className="icon-button session-more-trigger" aria-label="更多会话操作" aria-description={missingMacros ? `${missingMacros} 个自定义宏待填写` : undefined} title={missingMacros ? `更多会话操作 · ${missingMacros} 个宏待填写` : '更多会话操作'}><Ellipsis size={16} aria-hidden="true" />{missingMacros > 0 && <span className="macro-alert-badge" aria-hidden="true">!</span>}</button>
               <div {...more.panelProps} className="session-more-popover" role="group" aria-label="更多会话操作">
-                {!session.scene && state.entities.length>1 && <button type="button" disabled={busy || !!active} onClick={()=>openFromMore({ kind: 'invite', session })}><UsersRound size={14}/>邀请成员</button>}
+                {!session.scene && availableMembers(state).length>1 && <button type="button" disabled={busy || !!active} onClick={()=>openFromMore({ kind: 'invite', session })}><UsersRound size={14}/>邀请成员</button>}
                 <button type="button" aria-haspopup="dialog" disabled={busy || active?.result.kind === 'replace' || active?.result.kind === 'extend'} onClick={() => openFromMore({ kind: 'message', session, target: null })}><MessageSquarePlus size={14} aria-hidden="true" />手动插入消息</button>
                 <button type="button" aria-haspopup="dialog" onClick={() => openFromMore({ kind: 'custom-macros', session, names: macroNames })}><Settings2 size={14} aria-hidden="true" />自定义宏{missingMacros > 0 && <small className="macro-missing">{missingMacros} 项待填写</small>}</button>
                 <button type="button" aria-haspopup="dialog" onClick={() => openFromMore({ kind: 'snapshots' })}><History size={14} aria-hidden="true" />历史请求</button>
@@ -396,7 +400,8 @@ export function Workspace() {
           </header>
           <div className="session-body" data-visual-motion={look.motion}>
           <VisualEffect effect={look.effect} />
-          {appearance?.portrait && (immersive || (!showingPortrait && !contextOpen)) && <PortraitLayer motion={look.motion} id={appearance.portrait} layout={appearance.portraitLayout ?? defaultPortraitLayout} open={openPortrait} />}
+          {session.scene && (immersive || (!showingPortrait && !contextOpen)) && <SceneStage state={state} speaking={active?.speakerId} />}
+          {!session.scene && appearance?.portrait && (immersive || (!showingPortrait && !contextOpen)) && <PortraitLayer motion={look.motion} id={appearance.portrait} layout={appearance.portraitLayout ?? defaultPortraitLayout} open={openPortrait} />}
           <section className="chat-panel" aria-label="当前会话" inert={activeDrawer === 'context' || activeDrawer === 'portrait'}>
           {(error || forkNotice || memoryNotice) && <div className="chat-notices">
             {error && <p role="alert" className="error-box">{error}</p>}
@@ -428,7 +433,7 @@ export function Workspace() {
           {contextOpen && <div id="workspace-context" ref={contextDrawer} className="contents"
             role={activeDrawer === 'context' ? 'dialog' : undefined} aria-modal={activeDrawer === 'context' || undefined} aria-label={activeDrawer === 'context' ? '会话上下文' : undefined}>
             <ContextPanel state={state} hasDraft={hasDraft} send={send} save={perform} edit={editContext} close={() => closeDrawer('context')} disabled={busy}
-              openPreview={() => openPreview()} openTools={() => setEditor({ kind: 'tools' })} openEntitySettings={(current) => setEditor({ kind: 'entity', entity: current })}
+              openPreview={() => openPreview()} openTools={() => setEditor({ kind: 'tools' })} openEntitySettings={(current) => selectedScene ? setEditor({ kind: 'scene-settings', scene: selectedScene }) : setEditor({ kind: 'entity', entity: current })}
               create={(mode) => setEditor({ kind: 'custom', session, entry: null, initialMode: mode })}
               include={(instance) => state.modules.find((module) => module.moduleId === instance.moduleId)?.hasContextEntries ? setEditor({ kind: 'include', session, instance }) : send({ type: 'module.include', sessionId: session.id, version: session.version, instanceId: instance.instanceId })}
               editVariable={(binding) => setEditor({ kind: 'variable', session, binding })} />
@@ -436,7 +441,7 @@ export function Workspace() {
           {showingPortrait && entity && entityPortrait && <div id="workspace-portrait" ref={portraitDrawer} className="contents"
             role={activeDrawer === 'portrait' ? 'dialog' : undefined} aria-modal={activeDrawer === 'portrait' || undefined} aria-label={activeDrawer === 'portrait' ? '实体侧卡' : undefined}>
             <EntitySidecard key={`${session.id}:${entity.id}`} portraitId={entityPortrait} motion={look.motion} state={state} disabled={busy}
-              openEntitySettings={() => setEditor({ kind: 'entity', entity })}
+              openEntitySettings={() => selectedScene ? setEditor({ kind: 'scene-settings', scene: selectedScene }) : setEditor({ kind: 'entity', entity })}
               openContext={(entryId) => {
                 contextJump.current = { entryId }
                 setContextOpen(true)
@@ -445,7 +450,9 @@ export function Workspace() {
               close={() => closeDrawer('portrait')} />
           </div>}
           </div>
-        </> : state.scenes.some(scene=>scene.id===selectedGroupId) ? <div className="welcome"><h2>{allEntities.find(item=>item.id===selectedGroupId)?.name}</h2><p>这个场景还没有会话。</p><Button disabled={busy} onClick={()=>send({type:'scene.session',sceneId:selectedGroupId!})}><Plus size={15}/>开始新会话</Button>{error && <p role="alert" className="error-box">{error}</p>}</div> :
+        </> : selectedScene ? <SceneHome key={selectedScene.id} scene={selectedScene} state={state} error={error} busy={busy} open={choose}
+          create={() => setEditor({ kind: 'create', scene: selectedScene })} library={() => setEditor({ kind: 'library', sceneId: selectedScene.id })}
+          settings={() => setEditor({ kind: 'scene-settings', scene: selectedScene })} start={memberIds => send({ type: 'scene.session', sceneId: selectedScene.id, memberIds })} /> :
           <WorkspaceWelcome
             selected={unavailable ?? entity}
             state={state}
@@ -472,7 +479,7 @@ export function Workspace() {
     {!previewFromUsage && inputPreview}
     {editor?.kind === 'visuals' && state.selection === 'session' && editor.sessionId === state.session.id && !state.session.scene &&
       <SessionVisuals state={state} temp={temp} replace={replace} save={perform} close={() => setEditor(null)} />}
-    {editor && editor.kind !== 'visuals' && <WorkspaceDialogs {...{ state, editor, setEditor, actions, perform, remove, choose, deleteScene,
+    {editor && editor.kind !== 'visuals' && <WorkspaceDialogs openScene={id => { setEditor(null); setEntityId(id); choose(null) }} {...{ state, editor, setEditor, actions, perform, remove, choose, deleteScene,
       openGuide, replySpeech, draftState, worldBooks, nextBooks, active }} />}
   </div></VoiceLibraryOptions.Provider></DrawingPresets.Provider></DialogTheme.Provider>
 }

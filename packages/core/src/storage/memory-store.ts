@@ -19,6 +19,11 @@ export class MemoryStore {
     this.db.prepare('INSERT INTO memory_books(id,instance_id,entity_id,session_id) VALUES(?,?,?,?)').run(id, instanceId, entityId, sessionId)
     for (const entry of initial) this.put(id, entry)
   }
+  createScene(instanceId: string, sceneId: string, initial: MemoryEntry[]) {
+    const id = memoryBookId(instanceId, sceneId)
+    this.db.prepare('INSERT INTO memory_books(id,instance_id,scene_id) VALUES(?,?,?)').run(id, instanceId, sceneId)
+    for (const entry of initial) this.put(id, entry)
+  }
   removeInstance(instanceId: string): void { this.db.prepare('DELETE FROM memory_books WHERE instance_id=?').run(instanceId) }
   has(id: string): boolean { return !!this.db.prepare('SELECT 1 FROM memory_books WHERE id=?').get(id) }
   load(id: string): { revision: number; entries: MemoryEntry[] } {

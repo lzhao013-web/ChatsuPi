@@ -1,3 +1,4 @@
+import { sceneMember } from '../contracts/chat'
 import { conversationRows } from '../contracts/conversation-rows'
 import type { ChatCommand, Entity, MessageEntry, Session } from '../contracts/chat'
 import type { ModuleRegistry } from '../modules/registry'
@@ -26,6 +27,10 @@ export class MessageOperations {
     this.tools = new ToolStore(store.db)
   }
 
+  private author(session: Session) {
+    const entity = this.store.historicalEntity(session.entityId)
+    return entity && sceneMember(entity, session.scene?.options)
+  }
   private assertMemoryIdle(bookIds: Iterable<string>, entity: Entity): void {
     for (const bookId of bookIds) {
       if (!this.runs.memoryOwner(bookId)) continue
@@ -72,7 +77,7 @@ export class MessageOperations {
         if (previousRunId === command.runId) {
           this.store.saveSession(session); break
         }
-        const entity = this.store.historicalEntity(session.entityId)
+        const entity = this.author(session)
         const calls = this.tools.calls(session.id)
         const revertChanges = entity && previousRunId ? runMemoryChanges(calls, runs, previousRunId, entity, session.id, this.registry) : []
         const applyChanges = entity ? runMemoryChanges(calls, runs, command.runId, entity, session.id, this.registry) : []
@@ -109,14 +114,19 @@ export class MessageOperations {
         const position = session.messages.findIndex((message) => message.id === command.messageId)
         const target = session.messages[position]
         const previousMessageId = session.messages[position - 1]?.id ?? null
-        const reanchorActions = (context: Session['context']) => {
+        const removeMessageReferences = (context: Session['context']) => {
           let changed = false
+          for (const key of ['hiddenMessages', 'knownAtDeparture'] as const) {
+            if (!context[key]?.includes(command.messageId)) continue
+            context[key] = context[key].filter(id => id !== command.messageId)
+            changed = true
+          }
           for (const journal of Object.values(context.statusActionJournal ?? {})) for (const action of journal) {
             if (action.afterMessageId === command.messageId) { action.afterMessageId = previousMessageId; changed = true }
           }
           return changed
         }
-        const entity = this.store.historicalEntity(session.entityId)
+        const entity = this.author(session)
         const runs = this.store.executions(session.id)
         const cards = conversationRows(session.messages, runs, this.store.dismissedRunIds(session.id))
         const removedAttempts = cards.flatMap(row => row.message ? [] : row.attempts
@@ -131,11 +141,11 @@ export class MessageOperations {
           new SpeechStore(this.store.db).removeMessage(session.id, command.messageId)
           for (const edits of Object.values(session.context.statusEdits ?? {})) delete edits[command.messageId]
           for (const actions of Object.values(session.context.statusActions ?? {})) delete actions[command.messageId]
-          reanchorActions(session.context)
+          removeMessageReferences(session.context)
           if (session.scene) for (const id of this.store.scenes.contextOwners(session.id)) {
             if (id === session.entityId) continue
             const member = this.store.session(session.id, id)
-            if (reanchorActions(member.context)) this.store.scenes.saveContext(session.id, id,
+            if (removeMessageReferences(member.context)) this.store.scenes.saveContext(session.id, id,
               { ...member.context, entries: member.context.entries.filter(entry => entry.source.kind !== 'message' || entry.source.messageId !== command.messageId) }, member.settings.speech)
           }
           session.messages = session.messages.filter((message) => message.id !== command.messageId)

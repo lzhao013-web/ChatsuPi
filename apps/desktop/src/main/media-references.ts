@@ -6,13 +6,25 @@ import { speechVoiceBindings } from '@chatsupi/core/speech'
 import type { ImageAssets } from './image-assets'
 
 export function validateMediaReferences(command: ChatCommand, chat: ChatStore, images: ImageAssets, speechStore: SpeechStore): void {
+  if (command.type === 'scene.create' || command.type === 'scene.save') {
+    const options = command.options
+    for (const id of appearanceImageIds(options?.appearance)) images.assertExists(id)
+    for (const asset of options?.imageLibrary ?? []) images.assertExists(asset.id)
+    const voices = chat.configs.global().voiceLibrary ?? []
+    for (const profile of Object.values(options?.members ?? {})) {
+      if (profile.avatar) images.assertExists(profile.avatar)
+      if (profile.portrait) images.assertExists(profile.portrait)
+      if (speechVoiceBindings(profile.instances ?? [], '').some(b => !voices.some(v => v.id === b.voiceId))) throw new Error('成员使用的音色已不存在，请重新选择。')
+    }
+  }
   if (command.type === 'send') for (const id of command.imageIds ?? []) images.assertExists(id)
   if (command.type === 'tool.approve' && command.imageChoice) images.assertExists(command.imageChoice)
   const appearance = command.type === 'global.save' ? command.config.appearance : command.type === 'entity.save' ? command.appearance : undefined
   if (command.type === 'entity.save') for (const asset of command.imageLibrary ?? []) images.assertExists(asset.id)
   for (const id of appearanceImageIds(appearance)) images.assertExists(id)
-  if (command.type === 'entity.save' || command.type === 'preset.save' || command.type === 'entity.import') {
-    const voiceModules = command.type === 'entity.save' ? command.instances : command.type === 'entity.import' ? command.file.content.modules : command.content.modules
+  const input = command.type === 'entity.scene' ? command.source : command
+  const voiceModules = 'file' in input ? input.file.content.modules : command.type === 'entity.save' ? command.instances : command.type === 'preset.save' ? command.content.modules : undefined
+  if (voiceModules) {
     const voices = new Set(chat.configs.global().voiceLibrary?.map(({ id }) => id))
     if (speechVoiceBindings(voiceModules, '').some(({ voiceId }) => !voices.has(voiceId))) throw new Error('所选音色已不存在，请重新选择。')
   }
@@ -21,6 +33,7 @@ export function validateMediaReferences(command: ChatCommand, chat: ChatStore, i
     const removedVoices = new Set(previous.filter(({ id }) => !next.some((voice) => voice.id === id)).map(({ id }) => id))
     if (removedVoices.size) {
       const uses = [
+        ...chat.scenes.groups().flatMap(s => Object.values(s.options?.members ?? {}).flatMap(m => speechVoiceBindings(m.instances ?? [], `场景「${s.name}」`))),
         ...chat.entities().flatMap(({ name, instances }) => speechVoiceBindings(instances, `实体「${name}」`)),
         ...chat.configs.presets().presets.flatMap(({ name, modules }) => speechVoiceBindings(modules, `预设「${name}」`)),
       ].filter(({ voiceId }) => removedVoices.has(voiceId))

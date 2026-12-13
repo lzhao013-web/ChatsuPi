@@ -1,30 +1,16 @@
 import { randomUUID } from 'node:crypto'
 import type { AgentEvent, AgentLoopConfig, AgentTool } from '@earendil-works/pi-agent-core'
 import { withCauseDetail } from '@earendil-works/pi-ai/utils/error-body'
-import type { Entity, MessageImage, Session } from '../contracts/chat'
+import type { MessageImage } from '../contracts/chat'
+import type { MainTool } from '../context/tools'
 import type { ReplyResource } from '../contracts/entity-content'
-import { toolPreferenceKey, type ToolCallRecord, type ToolGroup, type ToolInfo, type RunStep, type OutputCarrierResponse } from '../contracts/tools'
+import type { ToolCallRecord, ToolGroup, ToolInfo, RunStep, OutputCarrierResponse } from '../contracts/tools'
 import { ToolPermissions, type PermissionContext } from './tool-permissions'
-import { LocalPreviewError, ToolError, type ToolPolicy, type ModuleToolResult, type ModuleRegistry, type PreparedToolChange, type ReplyActionsTool, type ResolvedTool, type ToolExecutionContext } from '../modules/registry'
+import { LocalPreviewError, ToolError, type ToolPolicy, type ModuleToolResult, type PreparedToolChange, type ToolExecutionContext } from '../modules/registry'
 import { ToolStore } from '../storage/tool-store'
 import { sanitizeFailureDetail } from '../pi/failure-diagnostic'
 import { assistantDisplay } from '../pi/messages'
-import { businessArguments, turnParameters } from '../pi/tool-turn'
-
-export function resolveTools(entity: Entity, session: Session, registry: ModuleRegistry, shared: ResolvedTool[] = []): ResolvedTool[] {
-  const tools = entity.instances.filter((instance) => session.context.includedInstances.includes(instance.instanceId) &&
-    (session.context.instanceStates[instance.instanceId] ?? instance.enabled)).flatMap((instance) => registry.tools(instance))
-  tools.push(...shared)
-  const names = tools.map((item) => item.tool.name)
-  if (new Set(names).size !== names.length || names.some((name) => !/^[a-zA-Z0-9_-]{1,64}$/.test(name))) throw new Error('工具名称冲突或不符合接口约束')
-  return tools.map((item) => {
-    const parameters = 'afterReply' in item.tool ? item.tool.parameters : turnParameters(item.tool.parameters)
-    const enabled = item.info.moduleManaged || !session.context.disabledTools.includes(toolPreferenceKey(item.info))
-    return { ...item, tool: { ...item.tool, parameters }, info: { ...item.info, parameters, enabled } }
-  })
-}
-export type MainTool = ResolvedTool & { tool: Exclude<ResolvedTool['tool'], ReplyActionsTool> }
-export const isMainTool = (item: ResolvedTool): item is MainTool => !('afterReply' in item.tool)
+import { businessArguments } from '../pi/tool-turn'
 
 function toolFailureMessage(error: unknown, preview: ToolCallRecord['changePreview']): string {
   if (error instanceof ToolError) return error.message

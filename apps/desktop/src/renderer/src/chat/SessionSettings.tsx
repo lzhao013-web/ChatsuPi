@@ -8,7 +8,7 @@ import { speechConnection, activeSpeech, speechModuleConfig } from '@chatsupi/co
 import { Button } from '../components/ui/button'
 import { useConfirm } from '../components/ui/confirm-dialog'
 import { Dialog } from '../components/ui/dialog'
-import { SceneMembers } from './SceneMembers'
+import { SceneMembers, HistoryChoice } from './SceneMembers'
 import { ModelOptions } from './ModelOptions'
 import { ReadingLayoutField, ReplyDisplayField } from './ReplyDisplayField'
 import { enabledWorldBookBinding, useWorldBookSelection, WorldBookSelectionFields } from './SessionWorldBooks'
@@ -22,6 +22,7 @@ export function SessionSettings({ state, save, close, openMembers }: { openMembe
   const session = state.session
   const entity = state.currentEntity
   const [initialScene] = useState(session.scene)
+  const [history, setHistory] = useState(initialScene?.options?.history ?? 'all')
   const [memberIds, setMemberIds] = useState(initialScene?.memberIds ?? [])
   const [situation, setSituation] = useState(initialScene?.situation ?? '')
   const [autoReplyLimitText, setAutoReplyLimitText] = useState(() => String(session.settings.autoReplyLimit ?? defaultAutoReplyLimit))
@@ -48,7 +49,7 @@ export function SessionSettings({ state, save, close, openMembers }: { openMembe
   const selectedConnection = selectedModel ? state.global.connections.find((item) => item.id === selectedModel.connectionId) : undefined
   const missingCredential = !!selectedConnection && selectedConnection.authMode !== 'none' && !state.connectionCredentials[selectedConnection.id]
   const selectedPersona = settings.userPersonaId ? state.global.personas.find((item) => item.id === settings.userPersonaId) : undefined
-  const usesWorkspace = (session.scene ? state.entities.filter(member => session.scene!.memberIds.includes(member.id)) : [entity]).some(member => member.instances.some(instance => state.modules.some(module => module.moduleId === instance.moduleId && module.usesWorkspaceDirectory)))
+  const usesWorkspace = (session.scene ? session.scene.memberIds.flatMap(id => state.memberViews?.[id]?.entity ?? []) : [entity]).some(member => member.instances.some(instance => state.modules.some(module => module.moduleId === instance.moduleId && module.usesWorkspaceDirectory)))
   const directoryChanged = (settings.workspaceDirectory ?? null) !== (session.settings.workspaceDirectory ?? null)
   const sessionGrantCount = state.toolGrants.filter(grant => grant.duration === 'session').length
   const capability = state.modelThinking[settings.modelProfileId]
@@ -82,10 +83,10 @@ export function SessionSettings({ state, save, close, openMembers }: { openMembe
     const target = { sessionId: session.id, version: session.version }
     try {
       if (sceneChanged && (JSON.stringify(initialScene.memberIds) !== JSON.stringify(session.scene?.memberIds) || initialScene.situation !== session.scene?.situation)) throw new Error('本场成员或情况已更新，请重新打开会话设置。')
-      if (sceneChanged && !dirty) await save({ type: 'session.members', ...target, memberIds, situation })
+      if (sceneChanged && !dirty) await save({ type: 'session.members', ...target, memberIds, situation, history })
       else if (onlyDisplay && !sceneChanged) await save({ type: 'session.display', ...target, mode: settings.replyDisplayMode ?? null, readingLayout: settings.readingLayout ?? null })
       else await save({ type: 'session.settings', ...target, settings: limitChanged ? { ...settings, autoReplyLimit } : settings,
-        ...(sceneChanged ? { scene: { memberIds, situation } } : {}) })
+        ...(sceneChanged ? { scene: { memberIds, situation, history } } : {}) })
       close()
     } catch (cause) { setError(cause instanceof Error ? cause.message : '保存失败') } finally { setBusy(false) }
   }
@@ -102,8 +103,8 @@ export function SessionSettings({ state, save, close, openMembers }: { openMembe
     {session.scene && <details className="settings-disclosure scene-session-section" open={openMembers || undefined}>
       <summary>本场成员与情况<span className="hint ml-auto">{memberIds.length} 位成员</span></summary>
       <fieldset className="grid gap-4 py-3" disabled={busy || active || picking || bookSelection.busy}>
-        <SettingsSection title="成员与发言顺序"><SceneMembers entities={state.entities} ids={memberIds} change={setMemberIds} />
-          {memberIds.some(id => !initialScene?.memberIds.includes(id)) && <p className="hint">新成员能看到本会话中参与上下文的公共发言。</p>}
+        <SettingsSection title="成员与发言顺序"><SceneMembers options={initialScene?.options} state={state} sceneId={initialScene?.id} ids={memberIds} change={setMemberIds} />
+          {memberIds.some(id => !initialScene?.memberIds.includes(id)) && <HistoryChoice value={history} change={setHistory} />}
         </SettingsSection>
         {memberIds.length > 1 && <SettingsSection title="发言方式">
           <div className="settings-field-grid">

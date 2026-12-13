@@ -1,8 +1,9 @@
 import { Fragment, useMemo, useState, type ReactNode } from 'react'
-import { UsersRound, TriangleAlert, ChevronRight, PanelLeftClose, PanelsTopLeft, Pencil, Pin, Plus, Search, Settings2, Sparkles, Trash2, X } from 'lucide-react'
+import { BookUser, UsersRound, TriangleAlert, ChevronRight, PanelLeftClose, PanelsTopLeft, Pencil, Pin, Plus, Search, Settings2, Sparkles, Trash2, X } from 'lucide-react'
 import type { ChatState, ActiveRun, Scene, Entity, SessionSummary, UnavailableEntity } from '@chatsupi/core/chat-contracts'
 import type { useChat } from './useChat'
 import { NavigationActions } from './EntityActions'
+import { sidebarEntities } from './entity-library'
 import { SessionTitleLabel, SessionTitleStatus } from './SessionTitleMotion'
 import { phaseLabels, SessionRunIndicator } from './GenerationStatus'
 import { EntityAvatar } from './Appearance'
@@ -44,9 +45,19 @@ export function WorkspaceNavigation({ state, actions: { busy, send, execute, set
   }
   const pinnedEntityIds = useMemo(() => new Set(state.pinnedEntityIds), [state.pinnedEntityIds])
   const entityFilterWords = entityQuery.toLowerCase().trim().split(/\s+/).filter(Boolean)
-  const visibleEntities = entityFilterWords.length
-    ? allEntities.filter((item) => entityFilterWords.every((word) => item.name.toLowerCase().includes(word)))
-    : allEntities
+  const sidebar = useMemo(() => sidebarEntities(state), [state])
+  const entries = allEntities.filter(item => 'issue' in item || 'scene' in item || sidebar.has(item.id) || sessionsByEntity.get(item.id)?.some(s => activeBySession.has(s.id)))
+  const names = useMemo(() => new Map(state.entities.map(e => [e.id, e.name])), [state.entities])
+  const visibleEntities = entityFilterWords.length ? entries.filter(item => {
+    const terms = [item.name]
+    if ('scene' in item) for (const id of item.scene.memberIds) {
+      const alias = item.scene.options?.members?.[id]?.name
+      const name = names.get(id)
+      if (alias) terms.push(alias)
+      if (name) terms.push(name)
+    }
+    return entityFilterWords.every(word => terms.some(term => term.toLowerCase().includes(word)))
+  }) : entries
   const navFilterLabel = state.scenes.length ? '筛选实体或场景' : '筛选实体'
   const showEntitySearch = allEntities.length >= 6 || entityQuery.length > 0
   return <nav id="workspace-navigation" className={`navigation-panel ${navigationOpen ? 'is-open' : ''} ${navigationCollapsed ? 'is-collapsed' : ''}`} aria-label="实体和会话">
@@ -58,9 +69,10 @@ export function WorkspaceNavigation({ state, actions: { busy, send, execute, set
     <div className="navigation-content">
       <div className="navigation-create">
         <button className="navigation-create-button" onClick={() => setEditor({ kind: 'create' })}><Plus size={13} aria-hidden="true" />新建实体</button>
+        <button className="navigation-action" onClick={() => setEditor({ kind: 'library' })}><BookUser size={15} aria-hidden="true" />实体库</button>
         <button className="navigation-action preset-library-link" onClick={() => setEditor({ kind: 'presets' })}><PanelsTopLeft size={15} aria-hidden="true" /><span>预设库</span><ChevronRight size={13} aria-hidden="true" /></button>
       </div>
-      <div className="flex items-center justify-between pr-2"><p className="hint navigation-label">你的对话</p>{state.entities.length>1 && <button className="icon-button" title="新建多人会话" aria-label="新建多人会话" onClick={()=>setEditor({kind:'new-scene'})}><UsersRound size={15}/></button>}</div>
+      <div className="flex items-center justify-between pr-2"><p className="hint navigation-label">你的对话</p>{state.entities.length>0 && <button className="icon-button" title="新建多人会话" aria-label="新建多人会话" onClick={()=>setEditor({kind:'new-scene'})}><UsersRound size={15}/></button>}</div>
       {showEntitySearch && <label className="ui-search navigation-search">
         <Search size={14} aria-hidden="true" />
         <input type="search" aria-label={navFilterLabel} placeholder={`${navFilterLabel}…`} value={entityQuery} onChange={(event) => setEntityQuery(event.target.value)} />
@@ -83,8 +95,8 @@ export function WorkspaceNavigation({ state, actions: { busy, send, execute, set
               <button className="entity-button" aria-label={item.name} aria-description={pinned ? '已置顶' : undefined} onClick={() => {
                 setEntityId(item.id)
                 if (item.id === state.guideEntityId) void openGuide()
-                else choose(entitySessions[0]?.id ?? null)
-              }} aria-pressed={selectedGroupId === item.id} aria-expanded={selectedGroupId === item.id} aria-controls={`entity-sessions-${item.id}`} title={pinned ? `${item.name}（已置顶）` : item.name}><ChevronRight className="entity-disclosure" size={12} aria-hidden="true" /><span className="entity-avatar-slot">{'scene' in item ? <SceneAvatar ids={item.scene.memberIds} entities={state.entities} /> : <EntityAvatar entity={item} />}{pinned && <span className="entity-pin-badge" aria-hidden="true"><Pin size={8} className="entity-pin-mark" /></span>}</span><span className="truncate">{item.name}</span>{selectedGroupId !== item.id && entityBusy && <span className="activity-dot" role="status" aria-label="有会话正在生成" title="有会话正在生成" />}</button>
+                else choose('scene' in item ? null : entitySessions[0]?.id ?? null)
+              }} aria-pressed={selectedGroupId === item.id} aria-expanded={selectedGroupId === item.id} aria-controls={`entity-sessions-${item.id}`} title={pinned ? `${item.name}（已置顶）` : item.name}><ChevronRight className="entity-disclosure" size={12} aria-hidden="true" /><span className="entity-avatar-slot">{'scene' in item ? <SceneAvatar options={item.scene.options} ids={item.scene.memberIds} entities={state.entities} /> : <EntityAvatar entity={item} />}{pinned && <span className="entity-pin-badge" aria-hidden="true"><Pin size={8} className="entity-pin-mark" /></span>}</span><span className="truncate">{item.name}</span>{selectedGroupId !== item.id && entityBusy && <span className="activity-dot" role="status" aria-label="有会话正在生成" title="有会话正在生成" />}</button>
               {selectedGroupId === item.id && <button className="icon-button" aria-label="新建会话" title={`为「${item.name}」新建会话`} disabled={busy} onClick={() => send('scene' in item ? {type:'scene.session',sceneId:item.id} : { type: 'session.create', entityId: item.id })}><Plus size={14} aria-hidden="true" /></button>}
               {'scene' in item ? <NavigationActions kind="scene" name={item.name} busy={busy} deleteDisabled={busy || entityBusy}
                 guide={() => void openGuide({ target: { kind: 'scene', id: item.id, label: item.name } })}
@@ -121,7 +133,8 @@ export function WorkspaceNavigation({ state, actions: { busy, send, execute, set
           </section>{divider}</Fragment>
         })}
         {!allEntities.length && <p className="hint mt-4">从预设创建后，指令与资料都可以继续增删和独立配置。</p>}
-        {allEntities.length > 0 && visibleEntities.length === 0 && <p className="hint mt-3 px-2">{state.scenes.length ? '没有匹配的实体或场景。' : '没有匹配的实体。'}<button type="button" className="text-button ml-1" onClick={() => setEntityQuery('')}>清空筛选</button></p>}
+        {!!allEntities.length && !entries.length && <p className="hint mt-3 px-2">实体已收起，可在实体库中重新显示。</p>}
+        {entries.length > 0 && visibleEntities.length === 0 && <p className="hint mt-3 px-2">{state.scenes.length ? '没有匹配的实体或场景。' : '没有匹配的实体。'}<button type="button" className="text-button ml-1" onClick={() => setEntityQuery('')}>清空筛选</button></p>}
       </div>
     </div>
     <footer className="navigation-footer">

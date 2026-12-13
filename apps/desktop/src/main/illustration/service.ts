@@ -19,7 +19,7 @@ export class DrawingService {
     const state = await chat.load(target.sessionId), session = state.session
     if (!session) throw new Error('当前会话的实体配置无法读取，请先修复配置文件。')
     const author = session.messages.find(m=>m.id===target.messageId)?.speaker?.id ?? session.entityId
-    const entity = state.entities.find(e => e.id === author)
+    const entity = state.memberViews?.[author]?.entity ?? state.entities.find(e => e.id === author)
     if (!entity) throw new Error('此消息的作者已被删除。')
     const context = state.memberViews?.[author]?.context ?? session.context
     const instance = entity.instances.find(i => i.instanceId === target.instanceId && i.moduleId === 'illustration')

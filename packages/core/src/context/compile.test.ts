@@ -10,6 +10,7 @@ import { sceneDraftLineLimit, sceneDraftSchema, sceneDraftTargetLimit } from '..
 import { describeInput, estimateInput } from './input-preview'
 import { assistant } from '../../test-fixtures/pi'
 import type { ToolGroup, ToolInfo } from '../contracts/chat'
+import { toolPreferenceKey } from '../contracts/tools'
 
 function setup() {
   const registry = new ModuleRegistry()
@@ -318,6 +319,38 @@ describe('跨来源顺序、独立恢复和命令边界', () => {
     expect(chatCommandSchema.safeParse({ ...base, mode: { kind: 'system', position: { kind: 'depth', depth: 3 } } }).success).toBe(false)
     expect(chatCommandSchema.safeParse({ ...base, mode: { kind: 'history', position: { kind: 'depth', depth: 0 }, role: 'assistant' } }).success).toBe(true)
   })
+})
+
+it('只有本轮向主模型开放的工具追加系统规则，按原文发送且不写入会话条目', async () => {
+  const { registry, entity, session, addMessage, compile } = setup()
+  const moduleId = 'drawing', instanceId = randomUUID()
+  const tool = (name: string) => ({ name, label: name, description: '工具说明', parameters: { type: 'object', properties: {} } })
+  const draw = { ...tool('draw'), execute: async () => ({ content: [], details: undefined }) }
+  const scope = async () => '本轮'
+  registry.register({
+    moduleId, name: '画室', version: '1', configVersion: 1, repeatable: false, defaultConfig: {}, configSchema: z.object({}),
+    editor: { description: '测试', category: 'tools', fields: [], hints: [], variables: [] },
+    contributeTools: () => [
+      { toolId: 'draw', tool: draw, scope, systemInstruction: '原样保留 {{user}}' },
+      { toolId: 'edit', tool: { ...draw, name: 'edit' }, scope, systemInstruction: '不可用', issue: '缺少素材' },
+      { toolId: 'actions', tool: { ...tool('actions'), afterReply: true }, scope, systemInstruction: '仅应答后' },
+    ],
+  })
+  entity.instances.push({ moduleId, instanceId, name: '我的画室', configVersion: 1, config: {}, enabled: true })
+  addMessage('画一张')
+  const dialogue = [{ role: 'user', content: '画一张' }]
+  expect((await compile()).messages).toEqual(dialogue)
+  session.context.includedInstances.push(instanceId)
+  const saved = structuredClone(session.context)
+  const result = await compile()
+  expect(result.messages).toEqual([{ role: 'system', content: '原样保留 {{user}}' }, ...dialogue])
+  expect(session.context).toEqual(saved)
+  expect((await compileContext(entity, session, registry, { kind: 'append' }, [], false)).messages).toEqual(dialogue)
+  session.context.disabledTools.push(toolPreferenceKey({ moduleId, instanceId, toolId: 'draw' }))
+  expect((await compile()).messages).toEqual(dialogue)
+  session.context.disabledTools = []
+  session.context.instanceStates[instanceId] = false
+  expect((await compile()).messages).toEqual(dialogue)
 })
 
 it('按编译映射分摊合并指令与工具用量，来源不包含界面专用工具结果', async () => {

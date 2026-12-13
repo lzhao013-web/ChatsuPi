@@ -18,7 +18,7 @@ function modeFor(entry: WorldBookEntry): ModuleMode {
 }
 
 export const worldBooks: ModuleDefinition<z.infer<typeof configSchema>> = {
-  moduleId: 'world-books', name: '世界书', version: '1.0.0', configVersion: 1, repeatable: false, configSchema,
+  moduleId: 'world-books', name: '世界书', version: '1.0.0', configVersion: 1, scenePolicy: 'combine', repeatable: false, configSchema,
   defaultConfig: { bookIds: [], scanDepth: 2 },
   resourceBinding: { kind: 'world-books', field: 'bookIds' },
   globalSettings: { editor: 'world-books', label: '世界书库', description: '导入和维护可供多个实体使用的世界书。', saveMode: 'global' },

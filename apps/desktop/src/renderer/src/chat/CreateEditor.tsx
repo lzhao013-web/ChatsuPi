@@ -2,7 +2,7 @@ import { moduleFieldValues, type CharacterProfile } from '@chatsupi/core/charact
 import { entityFileLimit, entityFileSchema, type EntityFile } from '@chatsupi/core/exchange'
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowUpRight, Check, FileInput, FolderOpen, Layers3, PanelsTopLeft, Search, Sparkles } from 'lucide-react'
-import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
+import type { ChatCommand, ChatState, Scene } from '@chatsupi/core/chat-contracts'
 import type { ModuleTemplate, ModuleDescriptor } from '@chatsupi/core/preset-contracts'
 import { templateReferences } from '@chatsupi/core/templates'
 import { Button } from '../components/ui/button'
@@ -36,10 +36,11 @@ function requiresUserName(items: ModuleTemplate[], modules: ModuleDescriptor[], 
 }
 
 export type CreateSource = { kind: 'blank' | 'file' } | { kind: 'preset'; id: string }
-export function CreateEditor({ state, initialSource, create, save, close }: {
+export function CreateEditor({ state, initialSource, scene, create, save, close }: {
+  scene?: Scene
   state: ChatState
   initialSource?: CreateSource
-  create: (command: Extract<ChatCommand, { type: 'entity.start' | 'entity.import' }>) => Promise<void>
+  create: (command: Extract<ChatCommand, { type: 'entity.start' | 'entity.import' | 'entity.scene' }>) => Promise<void>
   save: (command: ChatCommand) => Promise<void>
   close: () => void
 }) {
@@ -83,7 +84,7 @@ export function CreateEditor({ state, initialSource, create, save, close }: {
   const effectiveModelId = state.global.models.some((item) => item.id === modelId) ? modelId : state.global.defaultModelProfileId
   const effectivePersonaId = personaId && state.global.personas.some((item) => item.id === personaId) ? personaId : ''
   const selectedPersona = state.global.personas.find((item) => item.id === effectivePersonaId)
-  const requiresPersona = issues.length === 0 && requiresUserName(items, state.modules, state.global.characterProfiles)
+  const requiresPersona = !scene && issues.length === 0 && requiresUserName(items, state.modules, state.global.characterProfiles)
   const needsPersona = requiresPersona && !selectedPersona?.name.trim()
   const canCreate = !!name.trim() && (!isFile || !!draft) && issues.length === 0 && !needsPersona && !busy
   const words = presetQuery.toLowerCase().trim().split(/\s+/).filter(Boolean)
@@ -120,14 +121,16 @@ export function CreateEditor({ state, initialSource, create, save, close }: {
     setSubmitting(true); setError('')
     try {
       const settings = { name, modelProfileId: effectiveModelId, userPersonaId: effectivePersonaId || null }
-      if (isFile && draft) await create({ type: 'entity.import', ...settings, file: draft.file })
-      else await create({ type: 'entity.start', ...settings, preset: preset ? { id: preset.id, revision: preset.revision } : null })
+      const ref = preset ? { id: preset.id, revision: preset.revision } : null
+      if (scene) await create({ type: 'entity.scene', name, sceneId: scene.id, revision: scene.revision, source: isFile && draft ? { file: draft.file } : { preset: ref } })
+      else if (isFile && draft) await create({ type: 'entity.import', ...settings, file: draft.file })
+      else await create({ type: 'entity.start', ...settings, preset: ref })
       close()
     } catch (cause) { setError(cause instanceof Error ? cause.message : '创建失败') }
     finally { setSubmitting(false) }
   }
   if (manage) return <GlobalSettings state={state} save={save} initialPage={manage} returnLabel="返回新建实体" close={() => setManage(null)} />
-  return <><Dialog title="新建实体" bare className="module-editor-dialog create-entity-dialog" onClose={() => void cancel()}>
+  return <><Dialog title={scene ? '新建场景专属实体' : '新建实体'} bare className="module-editor-dialog create-entity-dialog" onClose={() => void cancel()}>
     <form id={formId} className="module-editor-form" onSubmit={(event) => { event.preventDefault(); void submit() }}>
       <fieldset disabled={busy} className="module-editor-form">
         <div className="create-workbench">
@@ -194,11 +197,11 @@ export function CreateEditor({ state, initialSource, create, save, close }: {
             </section>
             {issues.map((issue, index) => <p key={index} className="error-box">{issue}</p>)}
             {isFile && draft && <p className="create-resource-note">世界书、状态面板、绘图预设和音色只保留引用。请确认本机有对应资源。</p>}
-            <section className="create-entity-fields" aria-label="名称与首个会话设置">
-              <h3 className="create-step"><small>02</small>名称与首个会话</h3>
+            <section className="create-entity-fields" aria-label={scene ? '专属实体名称' : '名称与首个会话设置'}>
+              <h3 className="create-step"><small>02</small>{scene ? '加入场景名册' : '名称与首个会话'}</h3>
               <label>实体名称<input ref={nameInput} maxLength={120} value={name} disabled={isFile && !draft} placeholder="选择文件后可改名" onChange={(event) => (isFile ? setFileName : setRegularName)(event.target.value)} /></label>
               {!name.trim() && (!isFile || draft) && <p className="hint">请填写实体名称后再创建。</p>}
-              <div className="settings-field-grid">
+              {scene ? <p className="hint">仅在{scene.name ? `「${scene.name}」` : '当前场景'}使用，不新建单聊，也不加入已有会话。之后可在实体库编辑或转为通用实体。</p> : <div className="settings-field-grid">
                 <div className="create-field-group"><div className="create-field-header">
                   <label htmlFor={modelFieldId}>首个会话使用模型</label><button type="button" className="text-button settings-manage-link" onClick={() => setManage('models')}>管理模型<ArrowUpRight size={13} aria-hidden="true" /></button>
                 </div><select id={modelFieldId} value={effectiveModelId} onChange={(event) => setModelId(event.target.value)}><ModelOptions config={state.global} /></select></div>
@@ -207,7 +210,7 @@ export function CreateEditor({ state, initialSource, create, save, close }: {
                 </div><select ref={personaInput} id={personaFieldId} aria-required={requiresPersona || undefined} aria-describedby={needsPersona ? personaHintId : undefined} value={effectivePersonaId} onChange={(event) => setPersonaId(event.target.value)}>
                   <option value="">不选择人设</option>{state.global.personas.map((persona) => <option value={persona.id} key={persona.id}>{persona.name || '未命名人设'}</option>)}
                 </select>{needsPersona && <p id={personaHintId} className="warning-box">{isFile ? '此实体' : '此预设'}的开场白需要用户称呼。请选择一份填写了称呼的用户人设。</p>}</div>
-              </div>
+              </div>}
               <p className="hint">{isFile ? '导入创建独立实体，不覆盖同名实体，也不复制聊天记录或工具授权。' : '新实体不继承工具授权。创建时不会调用模型或工具。'}</p>
             </section>
           </div>
@@ -217,7 +220,7 @@ export function CreateEditor({ state, initialSource, create, save, close }: {
           {needsPersona && <button type="button" className="text-button justify-self-start" onClick={() => { personaInput.current?.scrollIntoView({ block: 'center' }); personaInput.current?.focus({ preventScroll: true }) }}>去选择用户人设</button>}
           <div className="module-editor-footer-bar"><div className="module-editor-footer-group">
             <Button type="button" variant="secondary" disabled={busy} onClick={() => void cancel()}>取消</Button>
-            <Button type="submit" form={formId} disabled={!canCreate}>{submitting ? '正在创建…' : '创建实体与会话'}</Button>
+            <Button type="submit" form={formId} disabled={!canCreate}>{submitting ? '正在创建…' : scene ? '创建并加入名册' : '创建实体与会话'}</Button>
           </div></div>
         </footer>
       </fieldset>

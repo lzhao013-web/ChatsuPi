@@ -42,7 +42,8 @@ export function unpackEntityImages({ appearance, imageLibrary, images }: EntityF
   }
 }
 export const entityExportRequestSchema = z.strictObject({ format: z.literal('chatsupi.entity'), entityId: z.uuid() })
-export type NativeExportRequest = NativeFile | z.infer<typeof entityExportRequestSchema>
+export const entityBatchExportSchema = z.strictObject({ format: z.literal('chatsupi.entities'), entityIds: z.array(z.uuid()).min(1).refine(ids => new Set(ids).size === ids.length) })
+export type NativeExportRequest = NativeFile | z.infer<typeof entityExportRequestSchema> | z.infer<typeof entityBatchExportSchema>
 
 export function portableModules(modules: ModuleTemplate[], catalog: ModuleDescriptor[], profiles: CharacterProfile[]): ModuleTemplate[] {
   return modules.map((item) => {

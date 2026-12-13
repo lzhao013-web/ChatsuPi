@@ -36,7 +36,7 @@ export class StatusAssemblyService {
   private statusAssemblyTarget(args: StatusAssemblyTarget, moduleId: string) {
     this.store.configs.flush()
     const session = args.kind === 'session' ? this.store.session(args.target) : null
-    if (session?.scene) throw new ToolError('请指定实体或单聊。多人会话中的成员面板跟随实体配置。')
+    if (session?.scene) throw new ToolError('请指定实体或单聊。配置公共面板请用场景的 options.instances。')
     const global = this.store.configs.global()
     const entity = this.store.entity(session?.entityId ?? args.target)
     const prior = entity.instances.find((instance) => instance.moduleId === moduleId)

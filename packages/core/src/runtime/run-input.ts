@@ -1,3 +1,4 @@
+import { speakerSettings } from './scene-profile'
 import { replyPublications } from './reply-publications'
 import { resourceScope } from './resource-presentation'
 import { randomUUID } from 'node:crypto'
@@ -18,7 +19,7 @@ import { ToolStore } from '../storage/tool-store'
 import { sessionModules } from './session-modules'
 import { operationMemoryPlan } from './memory-sync'
 import { resolveOperation } from './operations'
-import { isMainTool, resolveTools } from './tools'
+import { isEnabledMainTool, resolveTools, type MainTool } from '../context/tools'
 
 export function appendMessage(session: Session, text: string, role: 'user' | 'assistant', author: Exclude<ChatMessage['author'], 'initial'>, runId: string | null, status: ChatMessage['status'] = 'complete', id: string = randomUUID()): ChatMessage {
   const message: ChatMessage = { id, text, author, edited: false, runId, status, createdAt: new Date().toISOString() }
@@ -32,7 +33,7 @@ export function prepareRunInput(store: ChatStore, base: ModuleRegistry, entity: 
   const runs = store.executions(session.id)
   const latest = intent.type === 'retry' || intent.type === 'resume' ? runs.at(-1) : undefined
   const operation = resolveOperation(session, intent, latest)
-  const global = store.configs.global(), resolved = resolveSessionSettings(global, session.settings)
+  const global = store.configs.global(), resolved = resolveSessionSettings(global, speakerSettings(session))
   const scoped = base.forSession(resolved.scope).forInstances(entity.instances)
   const tools = new ToolStore(store.db), memory = new MemoryStore(store.db)
   const calls = operation.result.kind === 'replace' || latest ? tools.calls(session.id) : []
@@ -56,10 +57,15 @@ export function prepareRunInput(store: ChatStore, base: ModuleRegistry, entity: 
   const processingUserId = user?.id ?? (plan.length && origin ? (store.runInput(session.id, origin.id) as { processingUserId?: string | null }).processingUserId
     ?? session.messages.find(m => m.author === 'user' && m.runId === origin.id)?.id : null) ?? null
   const before = retained && origin?.processing ? new ProcessingStore(store.db).detail(session.id, origin.id).attempts.filter(a => a.stage === 'before') : []
+  // 编译系统指令、预览工具定义和执行调用共用本轮的同一组工具。
+  let enabledTools: MainTool[] | undefined
+  const mainTools = () => enabledTools ??= allowTools ? resolveTools(entity, session, registry, shared).filter(isEnabledMainTool) : []
   return { latest, operation, global, resolved, memoryPlan, panel, registry, books, user, groups, allowTools, attempt, retained, compileTarget, plan, processingTrigger, processingUserId, before,
-    tools: () => allowTools ? resolveTools(entity, session, registry, shared).filter(isMainTool).filter(({ info }) => info.enabled && !info.issue) : [],
+    tools: mainTools,
     compile: async (deferCarrier = false) => {
-      const preview = await previewContext(entity, session, registry, compileTarget, groups, allowTools, global.operationTimeouts?.regex, deferCarrier || before.length > 0, attempt)
+      const preview = await previewContext(entity, session, registry, compileTarget, groups, allowTools, global.operationTimeouts?.regex, {
+        mainTools, deferCarrier: deferCarrier || before.length > 0, attempt,
+      })
       if (!preview.ok || !before.length) return preview
       for (const step of before) {
         if (step.state !== 'done' || !step.outputs) continue

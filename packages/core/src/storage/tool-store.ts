@@ -78,6 +78,9 @@ export class ToolStore {
   revokeEntityInstanceGrants(entityId: string, instanceId: string): void {
     this.db.prepare('DELETE FROM tool_grants WHERE entity_id = ? AND instance_id = ?').run(entityId, instanceId)
   }
+  revokeActor(sessionId: string, actorId: string): void {
+    this.db.prepare("DELETE FROM tool_grants WHERE session_id=? AND json_extract(json, '$.actorId')=?").run(sessionId, actorId)
+  }
   revoke(sessionId: string, instanceId?: string): void {
     if (instanceId) this.db.prepare('DELETE FROM tool_grants WHERE session_id = ? AND instance_id = ?').run(sessionId, instanceId)
     else this.db.prepare('DELETE FROM tool_grants WHERE session_id = ?').run(sessionId)

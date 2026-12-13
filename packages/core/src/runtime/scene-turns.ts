@@ -16,20 +16,24 @@ export function shouldChooseSpeaker(session: Session): boolean {
   return !!session.scene && session.scene.memberIds.length > 1 && session.settings.sceneSpeakerMode === 'model' && !session.scene.speakerPinned
 }
 
-async function selectionMaterial(session: Session, intent: NewTurn, regexMilliseconds?: number) {
+async function selectionMaterial(store: ChatStore, session: Session, intent: NewTurn, regexMilliseconds?: number) {
   const scene = session.scene!
+  const hidden = new Set(scene.memberIds.flatMap(id => store.scenes.context(session.id, id)?.hiddenMessages ?? []))
   const roles = new Map(session.context.entries.flatMap(({ source, mode, enabled }) =>
     source.kind === 'message' && mode.kind === 'message' && enabled ? [[source.messageId, mode.role] as const] : []))
   const recent = session.messages.flatMap((message, index) => {
     const role = roles.get(message.id)
-    return role && message.status === 'complete' && message.text.trim()
+    return role && !hidden.has(message.id) && message.status === 'complete' && message.text.trim()
       ? [{ message, role, depth: session.messages.length - index - (intent.type === 'send' ? 0 : 1) }] : []
   }).slice(-12)
   const replies = recent.flatMap(({ message, depth }) => message.author === 'model'
     ? [{ id: message.id, text: message.text, depth, authorId: message.speaker?.id ?? session.entityId }] : [])
   const transformed = await transformContextReplies(replies, authorId => scene.rulesBySpeaker?.[authorId] ?? [], scene.ruleIssues, regexMilliseconds)
   return {
-    members: scene.memberIds.map((id, index) => ({ number: index + 1, name: scene.names[id] })),
+    members: scene.memberIds.map((id, index) => {
+      const role = scene.options?.members?.[id]?.role
+      return { number: index + 1, name: scene.names[id], ...(role && { role }) }
+    }),
     scene: scene.name,
     background: scene.background.slice(0, 4000),
     situation: scene.situation.slice(0, 4000),
@@ -135,7 +139,7 @@ export class SceneTurns {
         if (this.store.session(session.id).version !== session.version || this.store.configs.global().revision !== global.revision) throw new Error('选人期间会话或设置已更新，请重新生成。')
       }
       this.scenes.rules(session)
-      const material = await selectionMaterial(session, intent, global.operationTimeouts?.regex)
+      const material = await selectionMaterial(this.store, session, intent, global.operationTimeouts?.regex)
       ensureCurrent()
       const { model, connection } = resolveSessionSettings(global, session.settings)
       const prepared = this.prepare(model, connection, session.id)
@@ -160,7 +164,7 @@ export class SceneTurns {
     job.activity.phase = 'replying'
     this.emit({ type: 'scene.turn.changed', sessionId: session.id })
     const view = this.scenes.input(session, { ...intent, sessionId: session.id, version: session.version, speakerId: chosen?.speakerId })
-    const runId = await this.runs.start(this.store.entity(view.entityId), view, intent, job.controller, chosen)
+    const runId = await this.runs.start(this.scenes.speaker(view), view, intent, job.controller, chosen)
     if (job.activity.kind === 'auto') this.emit({ type: 'scene.turn.changed', sessionId: session.id })
     return runId
   }

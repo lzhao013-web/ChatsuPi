@@ -15,7 +15,7 @@ export const referenceText: Config = { ...instructionText, template: false, role
 const historyText: Config = { ...instructionText, role: 'user' }
 
 export const contextText: ModuleDefinition<Config> = {
-  moduleId: 'context-text', name: '上下文文本', version: '1.0.0', configVersion: 1, repeatable: true, configSchema,
+  moduleId: 'context-text', name: '上下文文本', version: '1.0.0', configVersion: 1, scenePolicy: 'combine', repeatable: true, configSchema,
   defaultConfig: instructionText,
   editor: { category: 'content', description: '写回答规则、贴参考资料，或在指定历史位置插入提示。', hints: [], variables: [],
     starts: [{ name: '通用指令', config: instructionText }, { name: '文本资料', config: referenceText }, { name: '历史内指令', config: historyText }],
