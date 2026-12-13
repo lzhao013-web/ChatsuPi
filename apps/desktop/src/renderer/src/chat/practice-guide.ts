@@ -32,12 +32,12 @@ function findReusableCourseStyleId(library: readonly StatusPanelGroup[], expecte
   return null
 }
 
-export function findPracticeEntity(state: Pick<ChatState, 'entities' | 'guideEntityId'>) {
-  return state.entities.find(entity => entity.id !== state.guideEntityId && entity.name === PRACTICE_ENTITY_NAME)
+export function findPracticeEntity(state: Pick<ChatState, 'entities' | 'entityLibrary' | 'guideEntityId'>) {
+  return state.entities.find(entity => !state.entityLibrary[entity.id]?.sceneId && entity.id !== state.guideEntityId && entity.name === PRACTICE_ENTITY_NAME)
 }
 
 export async function openPracticeGuide(
-  state: Pick<ChatState, 'entities' | 'sessions' | 'guideEntityId' | 'global'>,
+  state: Pick<ChatState, 'entities' | 'entityLibrary' | 'sessions' | 'guideEntityId' | 'global'>,
   operations: {
     select: (sessionId: string) => Promise<void>
     execute: (command: ChatCommand) => Promise<ChatResult>

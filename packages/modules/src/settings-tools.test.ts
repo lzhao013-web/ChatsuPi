@@ -9,6 +9,7 @@ it.each([
   const access: SettingsAccess = {
     targets: () => [], read: () => value,
     readMember: () => undefined,
+    createScene: () => { throw new Error('只读查询不应新建场景') },
     propose: () => { throw new Error('只读查询不应修改配置') },
     sessionAction: () => { throw new Error('只读查询不应修改会话') },
   }

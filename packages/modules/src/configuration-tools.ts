@@ -71,7 +71,7 @@ function parameters(schema: z.ZodObject) { return z.toJSONSchema(schema, { io: '
 export const configurationToolDescriptor = { moduleId: 'configuration-tools', configVersion: 1, name: 'ChatsuPi 配置工具', defaultConfig: {} }
 export function configurationTools(actions: ConfigurationActions): ModuleDefinition<Record<string, never>> {
   return { ...configurationToolDescriptor, version: '2.1.0', repeatable: false, configSchema: z.strictObject({}),
-    editor: { category: 'tools', description: '修改全局设置、实体与预设的模块配置、场景和会话设置。支持在对话里选图、预览并保存。', fields: [], variables: [], hints: ['选择对象或图片不会授予执行权限。'] },
+    editor: { category: 'tools', description: '创建实体与场景，修改全局设置、实体与预设的模块配置、场景和会话设置。支持在对话里选图、预览并保存。', fields: [], variables: [], hints: ['选择对象或图片不会授予执行权限。'] },
     contributeTools: (_config, { modelProfileId, sessionId }) => {
       if (!modelProfileId) return []
       function matches(kind: Kind, query: string) {

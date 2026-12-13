@@ -187,6 +187,8 @@ test('内置向导：升级默认工作指令与面板指南，不改写自定�
   const legacy = '你是 ChatsuPi 向导。用户问用法时给出简明步骤，明确要求动手时调用合适的配置工具。区分实体默认值和本会话的修改，每次操作按用户指明的对象名称或草稿引用的 ID 确定范围，不沿用其他操作的目标。同名时让工具显示候选项，不猜测 ID。不知道目标状态就先检查。只依据真实工具结果报告完成、拒绝或失败。不要索取凭据或声称已经取得文件授权。'
   const working = { ...original, name: '我的工作规则', config: { ...original.config, text: legacy } }
   const recent = { ...original, instanceId: randomUUID(), config: { ...original.config, text: String(original.config.text)
+    .replace('创建实体用 create_chat_entity，返回 entityId 和 sessionId。', '创建工具返回 entityId 和 sessionId。')
+    .replace('明确要求新建场景时用 create_scene，不给新场景查找 target。按顺序提供通用实体 ID，不确定时先查 catalog / entity。创建后用返回的 sceneId 配置场景，用 sessionId 调整首个会话。修改已有对象找不到匹配时核对目标，不擅自新建。全局、实体、预设、已有场景和会话设置使用 update_app_settings，', '全局、实体、预设、场景和会话设置使用 update_app_settings，')
     .replace('多人会话要操作某个成员的配置时，先查 session / roster，再用 memberId 指定成员，不切换下一位发言者。', '')
     .replace('明确要用本轮工具生成的图片时，用工具结果里的图片资源 ID 直接提议预览，不要让用户重选。使用对话中的附图时，传入对应图片标注的 resourceId，不传远程地址。需要应用下载公开图片时，update_entity_profile 用 imageUrl，update_app_settings 用 image 编辑项的 edits[].url。没有明确的图片来源时，可在对话里选图。',
       '用户要换头像、立绘或背景时，自己找到公开图片地址后用 imageUrl 交给应用下载，不要让用户先手动选图；确实没有可用地址时才让用户在对话里选。') } }
@@ -1111,6 +1113,106 @@ test('视觉联动：向导查询、处理模型与设计合并试演，批准�
   expect((await load(id)).currentEntity!.instances.find(i => i.moduleId === 'visual-link')!.config.design).toMatchObject({ rules: [{ set: { motion: 'float' } }] })
 })
 
+test('配置向导：新建场景经批准后返回两个 ID，同名场景继续配置不串场', async () => {
+  const { entity, id: direct } = await setup()
+  const peer = await command({ type: 'entity.create', name: '乔', presetId: null })
+  if (peer.kind !== 'entity') throw new Error('未创建成员')
+  const name = '山房', bookId = randomUUID()
+  const { global } = await load()
+  await command({ type: 'global.save', config: { ...global, worldBooks: [{ id: bookId, name: '山房资料', entries: [{
+    id: randomUUID(), name: '馆藏', content: '书房只收录旧版地图', enabled: true, constant: true, keys: [], secondaryKeys: [], logic: 'and-any',
+    caseSensitive: false, wholeWords: false, scanDepth: null, order: 0, position: 'before-character', depth: 0, template: false,
+  }] }] } })
+  await command({ type: 'scene.create', memberIds: [entity.id], name, background: '原场景' })
+  await page.reload()
+  await page.getByRole('button', { name: '打开 ChatsuPi 向导' }).click()
+  const before = await load(), id = before.sessions.find(s => s.entityId === before.guideEntityId)!.id
+  expect((await load(id)).tools.map(t => t.name)).toContain('create_scene')
+  const memory = before.modules.find(m => m.memoryBook)!, books = before.modules.find(m => m.moduleId === 'world-books')!
+  const args = { name, memberIds: [peer.id, entity.id], background: '每周选书', optionsJson: JSON.stringify({ history: 'present',
+    members: { [peer.id]: { name: '领读者', group: '轮值' } }, instances: [{ instanceId: '$new:会议记录', moduleId: memory.moduleId,
+      config: memory.defaultConfig, configVersion: memory.configVersion, name: '会议记录', enabled: true },
+    { instanceId: '$new:公共世界书', moduleId: books.moduleId, configVersion: books.configVersion, name: '公共世界书', enabled: true,
+      config: { ...books.defaultConfig, bookIds: [bookId] } }] }) }
+  await proposeSetting(id, args, 'create_scene')
+  const proposal = await waiting(id)
+  expect(proposal.targetChoices).toBeUndefined()
+  expect(proposal.changePreview).toMatchObject({ kind: 'configuration', title: '新建场景「山房」' })
+  for (const value of ['乔', '领读者', '同名', '每周选书', '会议记录', '首个会话']) expect(proposal.changePreview?.text).toContain(value)
+  await decideSetting(id, false)
+  expect((await load()).scenes).toEqual(before.scenes)
+  expect((await load()).sessions.map(s => s.id)).toEqual(before.sessions.map(s => s.id))
+  toolNames = ['create_scene']; toolArgs = () => args; responsePlan = ['tool', 'tool', 'answer']
+  const run = await edit(id, { type: 'send', text: '新建山房，再把公共背景改为周末读书。' })
+  if (run.kind !== 'run') throw new Error('未启动运行')
+  const create = await waiting(id)
+  toolNames = ['update_app_settings']
+  toolArgs = () => {
+    const result = requests.at(-1)?.messages.findLast(m => m.role === 'tool')?.content
+    const ids = typeof result === 'string' ? JSON.parse(result.slice(result.lastIndexOf('\n') + 1)) : {}
+    return { scope: 'scene', target: ids.sceneId, edits: [setField(['background'], '周末读书')] }
+  }
+  await command({ type: 'tool.approve', sessionId: id, runId: run.id, callId: create.callId, approvalId: create.approval!.id, decision: 'once' })
+  const update = await waiting(id)
+  expect(update.targetChoices).toBeUndefined()
+  const catalog = await load(), added = catalog.scenes.find(s => s.id !== before.scenes[0].id)!
+  const first = catalog.sessions.find(s => s.sceneId === added.id)!
+  expect(update.args).toMatchObject({ target: added.id })
+  expect(first.memberIds).toEqual(args.memberIds)
+  expect(added).toMatchObject({ background: args.background, memberIds: args.memberIds, options: { history: 'present' } })
+  const done = await decideSetting(id, true)
+  const createdCall = done.toolCalls.find(c => c.runId === run.id && c.name === 'create_scene')!
+  const ids = { sceneId: added.id, sessionId: first.id }
+  expect(JSON.parse(createdCall.result).details).toEqual(ids)
+  expect(JSON.parse(createdCall.result).content[0].text).toContain(JSON.stringify(ids))
+  const view = await load(first.id)
+  expect(view.session!.scene).toMatchObject({ background: '周末读书', nextSpeakerId: peer.id })
+  expect(view.currentEntity?.name).toBe('领读者')
+  expect(JSON.stringify(view.preview)).toContain('书房只收录旧版地图')
+  expect(JSON.stringify(requests)).not.toContain('书房只收录旧版地图')
+  expect(view.memoryBooks.some(book => book.scope === 'scene')).toBe(true)
+  expect(view.toolGrants).toEqual([])
+  expect(view.session!.messages).toEqual([])
+  expect(view.scenes[0]).toEqual(before.scenes[0])
+  expect((await load(direct)).session!.scene).toBeUndefined()
+  await expect(page.getByRole('button', { name: '打开「山房」', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '打开「山房 / 对话 1」', exact: true }).click()
+  await expect(page.getByText('下一位：领读者', { exact: true })).toBeVisible()
+})
+
+test('配置向导：场景修改找不到对象不自动创建，专属成员、非法图片和过期提案均不写入', async () => {
+  const { entity } = await setup(), opened = await command({ type: 'guide.open' })
+  if (opened.kind !== 'session') throw new Error('未打开向导')
+  const { id } = opened
+  const noTarget = await proposeSetting(id, { scope: 'scene', target: '尚不存在', edits: [setField(['background'], '新背景')] })
+  expect((await finish(id, noTarget)).toolCalls.at(-1)?.result).toContain('create_scene')
+  expect((await load()).scenes).toHaveLength(0)
+  await command({ type: 'scene.create', name: '已有', memberIds: [entity.id], background: '' })
+  const scene = (await load()).scenes[0]
+  const local = await command({ type: 'entity.scene', name: '专属', sceneId: scene.id, revision: scene.revision, source: { preset: null } })
+  if (local.kind !== 'entity') throw new Error('未创建专属实体')
+  const before = await load()
+  await proposeSetting(id, { scope: 'catalog', mode: 'list', path: ['entity'] }, 'inspect_app_settings')
+  const catalog = await decideSetting(id, true)
+  const rows = JSON.parse(JSON.parse(catalog.toolCalls.at(-1)!.result).content[0].text)
+  expect(rows).toContainEqual(expect.objectContaining({ id: local.id, sceneId: scene.id }))
+  for (const bad of [{ memberIds: [local.id] }, { memberIds: [randomUUID()] }, { memberIds: [entity.id, entity.id] },
+    { memberIds: [entity.id], optionsJson: JSON.stringify({ members: { [entity.id]: { avatar: randomUUID() } } }) }]) {
+    const run = await proposeSetting(id, { name: '新场景', ...bad }, 'create_scene')
+    const call = (await finish(id, run)).toolCalls.at(-1)!
+    expect(call.status).toBe('failed')
+    expect(call.changePreview).toBeUndefined()
+  }
+  await proposeSetting(id, { name: '新场景', memberIds: [entity.id] }, 'create_scene')
+  await waiting(id)
+  const original = before.entities.find(e => e.id === entity.id)!
+  await command({ type: 'entity.save', ...original, name: '新名称', confirmedRemovedIds: [], confirmedSessionIds: [] })
+  const stale = await decideSetting(id, true)
+  expect(stale.toolCalls.at(-1)).toMatchObject({ status: 'failed', result: expect.stringContaining('重新预览') })
+  expect(stale.scenes).toEqual(before.scenes)
+  expect(stale.sessions.map(s => s.id)).toEqual(before.sessions.map(s => s.id))
+})
+
 test('通用设置：编辑实体实例、预设副本、场景与会话，按作用范围独立保存', async () => {
   const { entity, id: direct } = await setup(), guide = await command({ type: 'guide.open' })
   if (guide.kind !== 'session') throw new Error('未打开向导')
@@ -1120,11 +1222,27 @@ test('通用设置：编辑实体实例、预设副本、场景与会话，按�
   await apply({ scope: 'preset', target: preset.id, edits: [setField(['description'], '独立的模板描述'), setField(['modules',preset.modules[0].templateId,'enabled'], false)] })
   const instance = entity.instances.find(i => i.moduleId === 'file-tools')!
   await apply({ scope: 'entity', target: entity.name, edits: [setField(['instances',instance.instanceId,'config','edit'], true)] })
-  await apply({ scope: 'scene', target: '山房', edits: [setField(['background'], '各成员都知道的背景'), setField(['memberIds'], [guideId, entity.id])] })
+  const memory = global.modules.find(m => m.memoryBook)!
+  await apply({ scope: 'scene', target: '山房', edits: [setField(['background'], '各成员都知道的背景'), setField(['memberIds'], [guideId, entity.id]),
+    setField(['options', 'members', entity.id, 'name'], '来访者'), setField(['options', 'history'], 'present'),
+    { op: 'append', path: ['options', 'instances'], valueJson: JSON.stringify({ name: memory.name, moduleId: memory.moduleId, config: memory.defaultConfig, configVersion: memory.configVersion, enabled: true, instanceId: '$new:会议记录' }) }] })
   await apply({ scope: 'session', target: group.id, edits: [setField(['autoReplyLimit'], 7), setField(['replyDisplayMode'], 'compact')] })
   await apply({ target: direct, action: 'module.state', fieldsJson: JSON.stringify({ instanceId: instance.instanceId, state: 'disabled' }) }, 'adjust_session_option')
   const groupState = await load(group.id), local = await load(direct)
   expect(groupState.session!.scene).toMatchObject({ background: '各成员都知道的背景', memberIds: [entity.id, guideId] }); expect(groupState.session!.settings.autoReplyLimit).toBe(7)
+  await proposeSetting(guide.id, { scope: 'scene', target: '山房', path: ['visualLink'], mode: 'value' }, 'inspect_app_settings')
+  const inspected = await decideSetting(guide.id, true)
+  const design = JSON.parse(JSON.parse(inspected.toolCalls.at(-1)!.result).content[0].text)
+  expect(design.path).toEqual(['options', 'instances'])
+  expect(design.optionalExtractor).toBeUndefined()
+  design.append.config.design = design.example
+  await proposeSetting(guide.id, { scope: 'scene', target: '山房', edits: [{ op: 'append', path: design.path, valueJson: JSON.stringify(design.append) }] })
+  expect((await waiting(guide.id)).changePreview).toMatchObject({ visualTrial: { design: design.example } })
+  await decideSetting(guide.id, true)
+  expect((await load(group.id)).visuals?.look.effect).toBe('lights')
+  expect(groupState.currentEntity?.name).toBe('来访者')
+  expect(groupState.memoryBooks.some(book => book.scope === 'scene')).toBe(true)
+  expect(local.currentEntity?.name).toBe(entity.name)
   expect(local.session!.settings.autoReplyLimit).toBeUndefined(); expect(local.session!.context.instanceStates[instance.instanceId]).toBe(false); expect(local.toolGrants).toEqual([])
   expect(local.currentEntity!.instances.find(i => i.instanceId === instance.instanceId)!.config.edit).toBe(true)
   expect(local.presets.find(p => p.id === preset.id)).toMatchObject({ description: '独立的模板描述' }); expect(local.presets.find(p => p.id === preset.id)!.modules[0].enabled).toBe(false)
@@ -2504,7 +2622,12 @@ test('v29 已移除卡片遗留的工具历史只排除一次，不覆盖升级�
   const db = new DatabaseSync(join(profile, 'data', 'conversations.sqlite'))
   try {
     db.prepare('INSERT INTO dismissed_execution_cards (run_id) VALUES (?)').run(started.id)
-    db.exec('DROP TABLE session_visits; PRAGMA user_version = 29')
+    db.exec(`DROP TABLE entity_library; DROP TABLE scene_status; ALTER TABLE scenes DROP COLUMN options_json;
+      DROP TABLE memory_entries; DROP TABLE memory_books;
+      CREATE TABLE memory_books (id TEXT PRIMARY KEY, instance_id TEXT NOT NULL, entity_id TEXT NOT NULL REFERENCES entity_refs(id) ON DELETE CASCADE,
+        session_id TEXT REFERENCES sessions(id) ON DELETE CASCADE, revision INTEGER NOT NULL DEFAULT 1);
+      CREATE TABLE memory_entries (book_id TEXT NOT NULL REFERENCES memory_books(id) ON DELETE CASCADE, key TEXT NOT NULL, entry_json TEXT NOT NULL, PRIMARY KEY(book_id,key));
+      DROP TABLE session_visits; PRAGMA user_version = 29`)
   } finally { db.close() }
   await launch()
   const migrated = await load(id)

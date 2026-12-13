@@ -17,20 +17,23 @@ export function configurationDestinations(calls: ToolCallRecord[], state: ChatSt
     if (call.status !== 'succeeded' || call.tool?.moduleId !== 'configuration-tools') continue
     if (call.changePreview?.kind !== 'configuration' && call.tool.toolId !== 'local-settings-page') continue
     const { details } = JSON.parse(call.result) as { details?: { sessionId?: string; entityId?: string; presetId?: string; sceneId?: string; globalSettings?: boolean; localPage?: string } }
+    const links = results.get(call.runId) ?? new Map<string, GuideReference>()
+    if (details?.sceneId) {
+      const scene = state.scenes.find(s => s.id === details.sceneId)
+      if (scene) links.set(`scene:${scene.id}`, { kind: 'scene', id: scene.id, label: scene.name || '场景设置' })
+    }
     let ref: GuideReference | undefined
     if (details?.sessionId) { const s = state.sessions.find(s => s.id === details.sessionId); if (s) ref = sessionReference(state, s) }
     else if (details?.entityId) { const e = state.entities.find(e => e.id === details.entityId); if (e) ref = { kind: 'entity', id: e.id, label: e.name } }
     else if (details?.presetId) { const p = state.presets.find(p => p.id === details.presetId); if (p) ref = { kind: 'preset', id: p.id, label: p.name } }
-    else if (details?.sceneId) { const s = state.scenes.find(s => s.id === details.sceneId); if (s) ref = { kind: 'scene', id: s.id, label: s.name || '场景设置' } }
     else if (details?.globalSettings) ref = { kind: 'global', id: 'global', label: '全局设置' }
     else if (details?.localPage) {
       const local = details.localPage, module = state.modules.find(m => m.globalSettings?.editor === local)
       const page = local === 'models' || local === 'local-data' ? local : module ? `module:${module.moduleId}` as const : null
       if (page) ref = { kind: 'global', id: page, page, label: module?.globalSettings?.label ?? (page === 'models' ? '模型配置' : '本地数据') }
     }
-    if (!ref) continue
-    const links = results.get(call.runId) ?? new Map<string, GuideReference>()
-    links.set(`${ref.kind}:${ref.id}`, ref); results.set(call.runId, links)
+    if (ref) links.set(`${ref.kind}:${ref.id}`, ref)
+    if (links.size) results.set(call.runId, links)
   }
   return results
 }

@@ -3,12 +3,12 @@ import { visualDesignShape, type VisualTrialData } from '@chatsupi/core/visuals'
 import { inspectVisualLink, prepareVisualLink } from './guide-visuals'
 import { zhCN } from 'zod/locales'
 import { modelRemovalImpact, moduleRemovalImpact } from '@chatsupi/core/configuration-impact'
-import { chatCommandSchema, type ChatCommand, type Session } from '@chatsupi/core/chat-contracts'
+import { chatCommandSchema, sceneMember, type ChatCommand, type ChatResult, type Session, type Scene, type SceneOptions } from '@chatsupi/core/chat-contracts'
 import { globalConfigurationSchema, sessionSettingsSchema } from '@chatsupi/core/configuration'
 import { presetContentSchema } from '@chatsupi/core/preset-contracts'
 import type { ChatStore } from '@chatsupi/core/chat-store'
 import { ToolError, type ModuleRegistry } from '@chatsupi/core/modules'
-import { validateStatusPanelDesigns } from '@chatsupi/core/chat'
+import { validateSceneOptions, validateStatusPanelDesigns } from '@chatsupi/core/chat'
 import { statusPanelLibraryAuthoringSchema } from '@chatsupi/core/status-panel'
 import { sessionSettingActions, type SettingsAccess, type SettingsScope } from '@chatsupi/modules'
 import { fieldAt, fieldLookupHint, jsonValue, listing, patchSettings, record } from './settings-path'
@@ -32,17 +32,40 @@ const memberPaths = ['context', 'tools', 'toolGroups'] as const
 type MemberPath = typeof memberPaths[number]
 const isMemberPath = (path: string): path is MemberPath => memberPaths.some(field => field === path)
 
+function environment({ name, options }: Pick<Scene, 'name' | 'options'>) {
+  return { name, appearance: options?.appearance, imageLibrary: options?.imageLibrary, instances: options?.instances ?? [] }
+}
+
+function checkSceneImages(before: SceneOptions, after: SceneOptions, imageId?: string, selected?: string[]) {
+  const check = (path: string[], old: string | null | undefined, next: string | null | undefined) => {
+    const picked = selected?.length === path.length && path.every((key, index) => selected[index] === key)
+    if (picked ? next !== imageId : next != null && next !== old) {
+      throw new ToolError('更换场景或成员图片请使用 image 操作，并保留本机选择的素材以供预览。')
+    }
+  }
+  for (const key of ['cover', 'background'] as const) check(['options', 'appearance', key], before.appearance?.[key], after.appearance?.[key])
+  for (const [memberId, profile] of Object.entries(after.members ?? {})) {
+    for (const key of ['avatar', 'portrait'] as const) check(['options', 'members', memberId, key], before.members?.[memberId]?.[key], profile[key])
+  }
+  const added = selected?.[1] === 'imageLibrary' ? imageId : undefined
+  if (after.imageLibrary?.some(a => a.id !== added && !before.imageLibrary?.some(b => b.id === a.id))) throw new ToolError('添加场景素材请使用 image 操作。')
+  if (selected && (added ? !after.imageLibrary?.some(a => a.id === added) : fieldAt(after, selected.slice(1)) !== imageId)) throw new ToolError('请保留预览中的场景图片。')
+}
+
 export function guideSettings(store: ChatStore, registry: ModuleRegistry,
   session: (id: string, memberId?: string) => Session,
   readMemberSettings: (session: Session, field: MemberPath) => unknown,
-  save: (c: ChatCommand) => Promise<unknown> | unknown): SettingsAccess {
-  const sceneNames = () => new Map(store.scenes.groups().map(s => [s.id, s.name || s.memberIds.map(id => store.configs.readEntity(id).name).join('、')]))
+  save: (c: ChatCommand) => Promise<ChatResult> | ChatResult): SettingsAccess {
+  const sceneNames = () => new Map(store.scenes.groups().map(s => [s.id, s.name || s.memberIds.map(id => s.options?.members?.[id]?.name ?? store.configs.readEntity(id).name).join('、')]))
   function sessionCatalogue() {
     const scenes = sceneNames()
     return store.sessions().map(s => ({ id: s.id, name: s.title, kind: s.kind, hint: scenes.get(s.sceneId) ?? store.configs.readEntity(s.entityId).name }))
   }
   function catalogue(scope: Exclude<SettingsScope,'global'>) {
-    if (scope === 'entity') return store.entityCatalog().entities.map(({ id, name }) => ({ id, name }))
+    if (scope === 'entity') {
+      const library = store.library.entries()
+      return store.entityCatalog().entities.map(({ id, name }) => ({ id, name, ...(library[id]?.sceneId && { sceneId: library[id].sceneId }) }))
+    }
     if (scope === 'preset') return store.configs.presets().presets.map(({ id, name }) => ({ id, name }))
     if (scope === 'scene') return Array.from(sceneNames(), ([id, name]) => ({ id, name }))
     return sessionCatalogue()
@@ -50,7 +73,7 @@ export function guideSettings(store: ChatStore, registry: ModuleRegistry,
   function snapshot(scope: SettingsScope, id: string): { version: number; label: string; fields: Record<string,unknown> } {
     if (scope === 'global') { const global = store.configs.global(); return { version: global.revision, label: '全局设置', fields: without<unknown>(global, 'revision', 'schemaVersion') } }
     if (scope === 'session') { const s = session(id); return { version: s.version, label: `会话「${s.title}」`, fields: { ...s.settings } } }
-    if (scope === 'scene') { const { revision, name, background, memberIds } = store.scenes.group(id); return { version: revision, label: `场景「${name || memberIds.map(i => store.configs.readEntity(i).name).join('、')}」`, fields: { name, background, memberIds } } }
+    if (scope === 'scene') { const { revision, name, background, memberIds, options } = store.scenes.group(id); return { version: revision, label: `场景「${name || memberIds.map(i => store.configs.readEntity(i).name).join('、')}」`, fields: { name, background, memberIds, options: options ?? {} } } }
     if (scope === 'entity') { const e = store.entity(id); return { version: e.revision, label: `实体「${e.name}」`, fields: { ...without<unknown>({ ...e }, 'revision', 'id'), pinned: store.pinnedEntityIds().includes(id) } } }
     const preset = store.configs.presets().presets.find(p => p.id === id)
     if (!preset) throw new ToolError('预设不存在。')
@@ -71,11 +94,47 @@ export function guideSettings(store: ChatStore, registry: ModuleRegistry,
     return member && member !== current.entityId ? session(id, member) : current
   }
   return {
+    createScene({ name, memberIds, background = '', optionsJson }) {
+      const command = checked({ type: 'scene.create', name, memberIds, background,
+        options: optionsJson === undefined ? undefined : jsonValue(optionsJson, new Map()) })
+      const options = command.options ?? {}, global = store.configs.global()
+      const catalog = new Map(store.entityCatalog().entities.map(e => [e.id, e]))
+      const library = store.library.entries()
+      const members = memberIds.map((id, i) => {
+        const entity = catalog.get(id)
+        if (!entity || library[id]?.sceneId) throw new ToolError(`memberIds.${i}：请从 catalog / entity 中选择可用的通用实体，不能使用其他场景的专属实体。`)
+        return entity
+      })
+      checkSceneImages({}, options)
+      validateSceneOptions(registry.forGlobal(global), command, global)
+      const modelLabel = (id: string) => {
+        const model = global.models.find(m => m.id === id)!
+        return `${global.connections.find(c => c.id === model.connectionId)?.name} / ${model.name}`
+      }
+      const lines = ['新建独立场景及首个会话。不会转换已有单聊、复制聊天记录或授予工具权限。']
+      if ([...sceneNames().values()].includes(name)) lines.push('已有同名场景。本次将另建一个，不覆盖原场景。')
+      lines.push('默认阵容与首个会话的发言顺序：', ...members.map(({ id, name }, index) => {
+        const member = options.members?.[id]
+        return `${index + 1}. ${name}（${id}）${member?.name ? ` → ${member.name}` : ''}${member?.modelProfileId ? ` · 指定模型：${modelLabel(member.modelProfileId)}` : ''}`
+      }))
+      lines.push(`首个会话模型：${modelLabel(options.modelProfileId ?? global.defaultModelProfileId)}。发言时会将上下文发送给所选服务，可能产生费用。`,
+        `公共背景：\n${background || '（空）'}`)
+      if (command.options) lines.push(`初始场景设置：\n${JSON.stringify(options, null, 2)}`)
+      const visualTrial = prepareVisualLink(registry, global, environment({ name }), environment(command), lines, options.memberFields ?? [])
+      return { text: lines.join('\n'), visualTrial, apply: async () => {
+        if (global.revision !== store.configs.global().revision || members.some(e => store.historicalEntity(e.id)?.revision !== e.revision)) {
+          throw new ToolError('成员或全局设置已变化，请重新预览。')
+        }
+        const result = await save(command)
+        if (result.kind !== 'session' || !result.sceneId) throw new ToolError('未收到新场景和会话的 ID，请查询目录核对结果。')
+        return { sceneId: result.sceneId, sessionId: result.id }
+      } }
+    },
     readMember({ scope, mode, target, path: [first], memberId }) {
       const memberScoped = scope === 'session' && mode !== 'schema' && isMemberPath(first)
       if (memberScoped) {
         const member = memberTarget(session(target!), true, memberId)
-        return member ? store.entity(member).name : undefined
+        return member ? session(target!).scene?.names[member] ?? store.entity(member).name : undefined
       }
       if (memberId) throw new ToolError('只有多人会话的 context、tools 和 toolGroups 查询接受 memberId。')
     },
@@ -92,6 +151,7 @@ export function guideSettings(store: ChatStore, registry: ModuleRegistry,
         if (!first) return kinds
         const kind = kinds.find(k => k === first)
         if (!kind) throw new ToolError(`没有名为「${first}」的配置目录。path 的第一项应为 ${kinds.join('、')} 之一。`)
+        if (mode === 'list' && kind === 'entity' && rest.length === 0) return catalogue('entity').map((item, index) => ({ index, ...item }))
         if (mode === 'list' && kind === 'session' && rest.length === 0) return sessionCatalogue().map(({ id, name, kind }, index) => ({ index, id, name, kind }))
         root = fieldAt(kind === 'modules' ? registry.list() : catalogue(kind), rest)
       } else if (scope === 'session' && first === 'actions') {
@@ -99,6 +159,10 @@ export function guideSettings(store: ChatStore, registry: ModuleRegistry,
         const action = sessionSettingActions.find(a => a === rest[0]); if (!action) throw new ToolError(`没有名为「${rest[0]}」的会话设置操作。用 mode: "schema"、path: ["actions"] 可列出操作名。`)
         if (rest.length !== 1) throw new ToolError(`要查看「${action}」的参数，请用 mode: "schema"、path: ${JSON.stringify(['actions', action])}。`)
         return schemaOf(z.strictObject(without(commandShape(action), 'type', 'sessionId', 'version', 'memberId')))
+      } else if (scope === 'scene' && first === 'visualLink') {
+        if (mode === 'schema') return schemaOf(visualDesignShape)
+        const scene = store.scenes.group(target!)
+        root = fieldAt(inspectVisualLink(registry.forGlobal(store.configs.global()), environment(scene), scene.options?.memberFields ?? []), rest)
       } else if (scope === 'entity' && first === 'visualLink') {
         if (mode === 'schema') return schemaOf(visualDesignShape)
         root = fieldAt(inspectVisualLink(registry.forGlobal(store.configs.global()), store.entity(target!)), rest)
@@ -111,7 +175,7 @@ export function guideSettings(store: ChatStore, registry: ModuleRegistry,
         const s = actionSession(target!, first !== 'roster', memberId)
         const memberIds = s.scene?.memberIds ?? [s.entityId]
         root = fieldAt(first === 'roster'
-          ? { entityId: s.entityId, memberIds, members: memberIds.map(id => ({ id, name: store.entity(id).name })), nextSpeakerId: s.scene?.nextSpeakerId, situation: s.scene?.situation }
+          ? { entityId: s.entityId, memberIds, members: memberIds.map(id => ({ id, name: s.scene?.names[id] ?? store.entity(id).name })), nextSpeakerId: s.scene?.nextSpeakerId, situation: s.scene?.situation }
           : readMemberSettings(s, first), rest)
       } else {
         if (first && !Object.hasOwn(shapes[scope], first)) throw new ToolError(`${scopeNames[scope]}设置没有名为「${first}」的可读顶层字段。${fieldLookupHint(first, Object.keys(shapes[scope]))}`)
@@ -124,14 +188,18 @@ export function guideSettings(store: ChatStore, registry: ModuleRegistry,
       const { fields, label, version } = snapshot(scope, target)
       const changed = new Set(edits.map(e => e.path[0]))
       if (replacementModelId && scope !== 'global') throw new ToolError('只有全局模型变更可以指定替代模型。')
-      const libraryImage = edits.find(e => e.op === 'image' && e.path.length === 1 && e.path[0] === 'imageLibrary' && scope === 'entity')
+      const libraryImage = edits.find(e => e.op === 'image' && e.path.at(-1) === 'imageLibrary' && (scope === 'entity' || scope === 'scene'))
       const operations = edits.map(e => e === libraryImage ? { op: 'append' as const, path: e.path, valueJson: JSON.stringify({ id: imageId, name: jsonValue(e.valueJson), uses: ['visual'] }) } : e)
       for (const { path, op } of operations) {
+        if (scope === 'scene' && path[0] === 'options') {
+          if (path.length === 1 && op === 'remove') throw new ToolError('请明确指定要移除的场景设置。')
+          if (path[1] === 'appearance' && path.length > 2 && op !== 'remove' && record(fields.options)) fields.options.appearance ??= { avatar: null, cover: null }
+        }
         if (path[0] === 'appearance' && path.length > 1 && !fields.appearance && op !== 'remove') fields.appearance = scope === 'entity' ? { avatar: null, cover: null } : { background: null }
         if (op === 'remove' && path.length === 1 && (path[0] === 'appearance' || scope === 'entity' && ['imageLibrary','replyDisplayMode','pinned'].includes(path[0]))) throw new ToolError('请设置明确的空素材列表、默认展示、取消置顶，或单独清空外观中的图片字段。')
       }
       const { next, lines, ids } = patchSettings(fields, operations, Object.keys(shapes[scope]), imageId)
-      if (libraryImage && (!Array.isArray(next.imageLibrary) || !next.imageLibrary.some(item => record(item) && item.id === imageId))) throw new ToolError('请保留预览中的实体素材。')
+      if (scope === 'entity' && libraryImage && (!Array.isArray(next.imageLibrary) || !next.imageLibrary.some(item => record(item) && item.id === imageId))) throw new ToolError('请保留预览中的实体素材。')
       if ((scope === 'global' || scope === 'entity') && changed.has('appearance')) {
         const before = record(fields.appearance) ? fields.appearance : {}, after = record(next.appearance) ? next.appearance : {}
         if (scope === 'entity' && (after.cover ?? null) !== (before.cover ?? null)) throw new ToolError('旧版封面不在外观设置中，请保留原值。')
@@ -189,14 +257,32 @@ export function guideSettings(store: ChatStore, registry: ModuleRegistry,
         if (changed.has('workspaceDirectory')) lines.push('工作目录变更会调整文件访问范围，不代表已授权执行。')
         if (changed.has('speech') || changed.has('modelProfileId')) lines.push('后续对话或自动朗读可能将内容发送给所选服务。')
       } else if (scope === 'scene') {
-        command = checked({ type: 'scene.save', id: target, revision: version, ...next }); lines.push('默认成员用于新会话，公共背景影响此场景下的会话。')
+        const c = checked({ type: 'scene.save', id: target, revision: version, ...next })
+        const previous = store.scenes.group(target), global = store.configs.global()
+        const options = c.options ?? {}
+        checkSceneImages(previous.options ?? {}, options, imageId, edits.find(e => e.op === 'image')?.path)
+        validateSceneOptions(registry.forGlobal(global), c, global)
+        visualTrial = prepareVisualLink(registry, global, environment(previous), environment(c), lines, options.memberFields ?? [])
+        const instances = (o?: SceneOptions) => [...o?.instances ?? [], ...Object.values(o?.members ?? {}).flatMap(m => m.instances ?? [])]
+        const retained = new Set(instances(options).map(i => i.instanceId))
+        const removed = instances(previous.options).filter(i => !retained.has(i.instanceId))
+        if (removed.length) lines.push(`移除「${removed.map(i => i.name).join('、')}」会清除对应的动态记忆、状态和授权。`)
+        lines.push('默认阵容和默认模型用于新会话。公共背景、成员覆盖与场景模块影响已有会话。成员独立装配替代原装配，不会改写原实体或授予工具权限。')
+        for (const [id, member] of Object.entries(options.members ?? {})) {
+          if (!member.modelProfileId || member.modelProfileId === previous.options?.members?.[id]?.modelProfileId) continue
+          const model = global.models.find(m => m.id === member.modelProfileId)
+          if (!model) throw new ToolError('成员引用的模型不存在。')
+          lines.push(`「${member.name ?? store.entity(id).name}」发言时将向「${global.connections.find(c => c.id === model.connectionId)?.name}」的「${model.name}」发送上下文，可能产生费用。`)
+        }
+        trialRevision = global.revision
+        command = c
       } else {
         const source = store.configs.presets().presets.find(p => p.id === target)?.importSource
         command = checked({ type: 'preset.save', id: target, revision: version, content: { ...next, ...(source && { importSource: source }) } }); lines.push('只修改预设，不回写已创建的实体。')
       }
       const owner = scope === 'session' ? session(target).entityId : undefined
       return { visualTrial, ...prepared(command, `${label} · 修订 ${version}\n\n${lines.join('\n\n')}`, () => {
-        if (trialRevision !== undefined && store.configs.global().revision !== trialRevision) throw new ToolError('全局模型或字段配置可能已变化，请重新预览联动。')
+        if (trialRevision !== undefined && store.configs.global().revision !== trialRevision) throw new ToolError('全局模型或字段配置可能已变化，请重新预览。')
         if (snapshot(scope, target).version !== version || (owner && session(target).entityId !== owner)) throw new ToolError('目标配置已更新，请按当前设置重新预览。')
       }) }
     },
@@ -205,10 +291,10 @@ export function guideSettings(store: ChatStore, registry: ModuleRegistry,
       const s = actionSession(id, memberScoped, memberId), fields = jsonValue(fieldsJson)
       if (!sessionSettingActions.includes(action) || !record(fields) || ['type','version','sessionId','memberId'].some(k => Object.hasOwn(fields,k))) throw new ToolError('请选择会话设置操作，只提供该操作的业务字段。')
       const command = checked({ ...fields, type: action, sessionId: id, ...(memberId && { memberId }), ...(action === 'session.rename' ? {} : { version: s.version }) })
-      const entity = store.entity(s.entityId), globalVersion = store.configs.global().revision
+      const entity = sceneMember(store.entity(s.entityId), s.scene?.options), globalVersion = store.configs.global().revision
       const entry = typeof fields.entryId === 'string' ? s.context.entries.find(e => e.id === fields.entryId) : undefined
-      const previous = action === 'session.members' || action === 'session.speaker' ? `当前成员：${(s.scene?.memberIds ?? [s.entityId]).map(i => store.configs.readEntity(i).name).join('、')}。`
-        : typeof fields.instanceId === 'string' ? `模块：${entity.instances.find(i => i.instanceId === fields.instanceId)?.name ?? fields.instanceId}。`
+      const previous = action === 'session.members' || action === 'session.speaker' ? `当前成员：${(s.scene?.memberIds ?? [s.entityId]).map(i => s.scene?.names[i] ?? store.configs.readEntity(i).name).join('、')}。`
+        : typeof fields.instanceId === 'string' ? `模块：${[...s.scene?.options?.instances ?? [], ...entity.instances].find(i => i.instanceId === fields.instanceId)?.name ?? fields.instanceId}。`
         : entry && 'name' in entry ? `条目：${entry.name}。` : ''
       const impact = action === 'session.members' ? '调整本场成员可能让新成员看到公共对话，离场成员的授权会撤销。' : action === 'tool.group' ? '改变历史工具材料是否参与后续请求，不改原始记录。' : '此操作不授予工具权限。'
       return prepared(command, `会话「${s.title}」${memberScoped ? ` · 成员「${entity.name}」${memberId ? `（${memberId}）` : ''}` : ''}\n${previous}\n${action}\n${JSON.stringify(fields, null, 2)}\n${impact}`, () => {

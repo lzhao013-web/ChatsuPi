@@ -32,7 +32,7 @@ describe('openPracticeGuide', () => {
     })
 
     const opened = await openPracticeGuide(
-      { entities: [], sessions: [], guideEntityId: randomUUID(), global },
+      { entityLibrary: {}, entities: [], sessions: [], guideEntityId: randomUUID(), global },
       { select, execute },
     )
 
@@ -54,7 +54,7 @@ describe('openPracticeGuide', () => {
     const firstGlobal = createBaseGlobal()
     let savedConfig = firstGlobal
     await openPracticeGuide(
-      { entities: [], sessions: [], guideEntityId: null, global: firstGlobal },
+      { entityLibrary: {}, entities: [], sessions: [], guideEntityId: null, global: firstGlobal },
       {
         select: async () => {},
         execute: async (command) => {
@@ -66,7 +66,7 @@ describe('openPracticeGuide', () => {
 
     const secondCommands: ChatCommand[] = []
     await openPracticeGuide(
-      { entities: [], sessions: [], guideEntityId: null, global: savedConfig },
+      { entityLibrary: {}, entities: [], sessions: [], guideEntityId: null, global: savedConfig },
       {
         select: async () => {},
         execute: async (command) => {
@@ -90,8 +90,9 @@ describe('openPracticeGuide', () => {
     const select = vi.fn(async () => {})
     const execute = vi.fn(async (): Promise<ChatResult> => ({ kind: 'session', id: randomUUID() }))
 
+    const exclusive = { ...practiceEntity, id: randomUUID() }
     const resumed = await openPracticeGuide(
-      { entities: [practiceEntity], sessions: [firstSession, secondSession], guideEntityId: null, global },
+      { entityLibrary: { [exclusive.id]: { sceneId: randomUUID(), sidebar: 'auto', folder: '', tags: [] } }, entities: [exclusive, practiceEntity], sessions: [firstSession, secondSession], guideEntityId: null, global },
       { select, execute },
     )
     expect(resumed).toBe(secondSession.id)
@@ -100,7 +101,7 @@ describe('openPracticeGuide', () => {
 
     const createdId = randomUUID()
     const created = await openPracticeGuide(
-      { entities: [practiceEntity], sessions: [], guideEntityId: null, global },
+      { entityLibrary: {}, entities: [practiceEntity], sessions: [], guideEntityId: null, global },
       { select, execute: async (cmd) => { expect(cmd).toEqual({ type: 'session.create', entityId: practiceEntity.id }); return { kind: 'session', id: createdId } } },
     )
     expect(created).toBe(createdId)
