@@ -7,13 +7,13 @@ const scopes = z.enum(['global', 'entity', 'session', 'scene', 'preset'])
 export type SettingsScope = z.infer<typeof scopes>
 const path = z.array(z.string().min(1).max(256)).max(32).describe('字段路径。数组成员用其 ID 或从 0 开始的下标。')
 const edit = z.strictObject({ path: path.min(1), op: z.enum(['set', 'remove', 'append', 'image']).describe('set 设置值，append 追加数组成员。remove 不接受 appearance 顶层，也不接受实体的 imageLibrary、replyDisplayMode 或 pinned 顶层。image 每份提议最多一次，仅支持全局 appearance.background、实体 appearance.avatar/portrait/background 和实体 imageLibrary，以及场景 options.appearance.cover/background、options.imageLibrary、options.members.成员ID.avatar/portrait。'), valueJson: z.string().optional().describe('set 或 append 的 JSON 值。字符串需含 JSON 引号。新增全局连接的 id 必须用 "$new:别名"，同一提议内可复用。用 image 加入素材库 时填素材名称的 JSON 字符串。'),
-  resourceId: z.uuid().optional().describe('image 操作使用的图片资源 ID。填写消息附图标注的 resourceId 或本轮工具结果中的图片资源 ID，不填本机素材 ID。指定时省略 url。'),
+  resourceId: z.uuid().optional().describe('image 操作使用的图片资源 ID。填写消息附图标注的 resourceId 或本会话工具结果中的图片资源 ID，不填本机素材 ID。指定时省略 url。'),
   url: z.string().min(1).max(8192).optional().describe('image 操作的图片公开地址。没有适用的图片资源或本轮附图时才提供。经确认后由应用下载。') })
 export type SettingsEdit = z.infer<typeof edit>
 const address = { target: z.string().trim().min(1).max(120).optional().describe('非全局对象优先用用户引用或本任务工具结果中对应类型的 ID。没有 ID 时用准确名称。') }
 const memberId = z.uuid().optional().describe('多人会话中要读取或修改配置的成员 ID，先查 session / roster。单聊和整场操作省略。')
 const readArgs = z.strictObject({ scope: z.enum([...scopes.options, 'catalog']), target: address.target.describe('global、catalog、固定字段结构和 session / actions 查询省略 target。其他查询优先使用用户引用或工具返回的同类型 ID，没有 ID 时用准确名称。'), memberId, path, mode: z.enum(['list', 'value', 'schema']).describe('list 列出内容下的键或成员，value 仅读指定的非空路径，不读取根对象。schema 列可编辑字段或解释一个顶层字段。') })
-const writeArgs = z.strictObject({ scope: scopes, ...address, edits: z.array(edit).min(1).describe('兼容的字段可放在同一提议中一起保存。entity.pinned 必须单独提议，不能与其他字段合并。'), replacementModelId: z.string().min(1).optional().describe('删除会话正在使用的模型时，指定替代模型配置 ID，或本提议中的 $new:别名。') })
+const writeArgs = z.strictObject({ scope: scopes, ...address, edits: z.array(edit).min(1).describe('兼容的字段可放在同一提议中一起保存。entity.pinned 和 entity.sceneId 各自单独提议，不能与其他字段合并。'), replacementModelId: z.string().min(1).optional().describe('删除会话正在使用的模型时，指定替代模型配置 ID，或本提议中的 $new:别名。') })
 const createSceneArgs = z.strictObject({
   name: z.string().trim().min(1).max(120).describe('要新建的场景名称，不是已有对象的 target。'),
   memberIds: z.array(z.uuid()).min(1).describe('按发言顺序填写已有通用实体 ID。用用户引用、创建实体结果或 catalog / entity 查询结果，不猜 ID。'),
@@ -95,7 +95,14 @@ export function settingsTools(access: SettingsAccess): ToolContribution[] {
     if (readsStructure(a) && a.scope !== 'global' && a.scope !== 'catalog') return undefined
     return targets(a.scope, a)
   }, tool: {
-    name: 'inspect_app_settings', label: '查看指定的配置字段', description: '按需查询配置。视觉联动先查 entity / visualLink 或 scene / visualLink：value 返回可用字段、图片目录、现有设计和可复制的新实例示例，schema 返回设计结构。list 列字段或数组成员 ID，value 仅读取指定路径，schema 列可编辑字段或解释一个顶层字段。固定字段结构和 session / actions 不需要指定具体对象。catalog 下有 entity、session、scene、preset 和 modules（模块定义、默认配置及表单）。catalog / entity 列出的 sceneId 表示场景专属实体，不能用于新建场景。catalog / session 的 kind 区分 direct（单聊）和 group（多人会话）。session 可查 context、tools、toolGroups、roster 和 actions。以 value 模式查 roster 获取成员名称和 ID。多人会话查询 context、tools 或 toolGroups 必须提供 memberId。tools 返回 tool.state 所需的 key，toolGroups 返回 tool.group 所需的 groupId（结果中的 id）。交互面板的可写结构查 global / statusPanels 的 schema，现有实体的面板和共享样式路径用 inspect_status_panel 读取。catalog / modules 可查 status-panel 的默认配置。先查目录与结构，不猜字段或 ID，不读取消息和凭据。', parameters: z.toJSONSchema(readArgs),
+    name: 'inspect_app_settings', label: '查看指定的配置字段', description: [
+      '按需查询配置，不读取消息和凭据。先查目录与结构，不猜字段或 ID。list 列字段或数组成员 ID，value 仅读指定路径，schema 列可编辑字段或解释一个顶层字段。固定字段结构和 session / actions 不需要指定具体对象。',
+      '目录：catalog 下有 entity、session、scene、preset 和 modules（模块定义、默认配置及表单）。catalog / session 的 kind 区分 direct（单聊）和 group（多人会话）。',
+      '实体归属：查 entity / sceneId，null 为通用。catalog / entity 列出 sceneId 的是场景专属实体，不能用于新建场景。',
+      '会话：session 可查 context、tools、toolGroups、roster 和 actions。以 value 模式查 roster 获取成员名称和 ID。多人会话查询 context、tools 或 toolGroups 必须提供 memberId。tools 返回 tool.state 所需的 key，toolGroups 返回 tool.group 所需的 groupId（结果中的 id）。',
+      '视觉联动：先查 entity / visualLink 或 scene / visualLink。value 返回可用字段、图片目录、现有设计和可复制的新实例示例，schema 返回设计结构。',
+      '状态面板：可写结构查 global / statusPanels 的 schema，默认配置查 catalog / modules 中的 status-panel。现有实体的面板和共享样式路径用 inspect_status_panel 读取。',
+    ].join('\n'), parameters: z.toJSONSchema(readArgs),
     approvalPolicy: (raw, target) => {
       const a = parseToolArguments(readArgs, raw)
       if (readsStructure(a)) return 'automatic'
@@ -124,7 +131,15 @@ export function settingsTools(access: SettingsAccess): ToolContribution[] {
     },
   } }, { toolId: 'edit-settings', scope: async raw => { const a = parseToolArguments(writeArgs, raw), url = a.edits.find(e => e.op === 'image')?.url; return `${scopeNames[a.scope]}设置，仅应用预览中的修改${url ? `；从 ${publicUrl(url).origin} 下载图片到本机` : ''}` },
     resolveTargets: raw => { const a = parseToolArguments(writeArgs, raw); return targets(a.scope, a) }, tool: {
-      name: 'update_app_settings', label: '修改应用设置', description: '只修改已有对象，新建场景请用 create_scene。修改指定对象的配置字段：全局应用及模块设置、实体和预设的模块装配与配置、会话设置、场景设置与成员覆盖。场景公共模块追加到 scene / options / instances，仅用 catalog / modules 中声明 scenePolicy 的模块。场景成员覆盖用 options / members / 实体ID，instances 替代整套实体装配，不要直接复用实例编号。先用 inspect_app_settings 查 schema 和相关字段。视觉联动按 entity / visualLink 返回的 path 修改 instances，可在同一提议用 $new:别名 引用新处理器。预览可试演。要创建或调整实体的面板装配，用 assemble_status_panel。仅改现有面板外观时，用 inspect_status_panel 返回的 htmlPath 或 cssPath，只 set 这款样式的 html 或 css。兼容的字段可在同一份提议中一起保存，置顶单独提议。append 添加成员，remove 仅用于允许删除的字段，image 每份提议最多一次。要使用本轮刚生成的图片时，把工具结果中的图片资源 ID 填入该编辑项的 resourceId，直接请求预览，不让用户重新选图。使用消息附图时填写该图标注的 resourceId。也可用 url 请求下载公开图片。没有可明确使用的图片时，省略 resourceId 和 url 让用户选图。加入素材库时 valueJson 填素材名称。不要提供密钥或执行命令。', parameters: z.toJSONSchema(writeArgs),
+      name: 'update_app_settings', label: '修改应用设置', description: [
+        '只修改已有对象：全局应用及模块设置、实体和预设的模块装配与配置、会话设置、场景设置与成员覆盖。先用 inspect_app_settings 查 schema 和相关字段。不要提供密钥或执行命令。',
+        '提交：兼容字段可一起保存，置顶单独提议。append 添加成员，remove 仅用于允许删除的字段，image 每份提议最多一次。',
+        '实体归属：scope=entity，单独 set 路径 ["sceneId"]。填 catalog / scene 中的场景 ID 转为专属并加入默认名册，填 null 转为通用。其他场景的名册有冲突时先询问用户，不擅自移除。',
+        '场景：新建用 create_scene。公共模块追加到 scene / options / instances，仅用 catalog / modules 中声明 scenePolicy 的模块。成员覆盖用 options / members / 实体ID，instances 替代整套实体装配，不要直接复用实例编号。',
+        '视觉联动：按 entity / visualLink 返回的 path 修改 instances，可在同一提议用 $new:别名 引用新处理器。预览可试演。',
+        '状态面板：创建或调整装配用 assemble_status_panel。仅改现有面板外观时，用 inspect_status_panel 返回的 htmlPath 或 cssPath，只 set 这款样式的 html 或 css。',
+        '图片：将本会话工具结果的图片资源 ID 或消息附图标注的 resourceId 填入编辑项的 resourceId，直接请求预览，不让用户重新选图。也可用 url 请求下载公开图片。没有明确来源时省略两者让用户选图。加入素材库时 valueJson 填素材名称。',
+      ].join('\n'), parameters: z.toJSONSchema(writeArgs),
       imageInput: raw => selectedImage(parseToolArguments(writeArgs, raw)),
       prepareChange: async (raw, _signal, imageId) => { const a = parseToolArguments(writeArgs, raw), image = selectedImage(a); return proposal(a.scope, a.target, access.propose(a, imageId), image && imageId ? { id: imageId, shape: image.shape, label: image.label, ...(image.url && { url: image.url }) } : undefined) },
     } }, { toolId: 'session-option', scope: async raw => `会话设置：${parseToolArguments(actionArgs, raw).action}`,

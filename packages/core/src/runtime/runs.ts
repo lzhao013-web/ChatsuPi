@@ -188,7 +188,7 @@ export class RunService {
       () => this.emit({ type: 'tools', sessionId: session.id, runId }),
       (callId, pending, approvalId) => this.emit({ type: 'tool.approval', sessionId: session.id, runId, callId, approvalId, pending }),
       permissionContext(entity, session, resolved.connection),
-      global.runBudget?.toolMilliseconds, attachments, this.fetchImage, user?.images)
+      global.runBudget?.toolMilliseconds, attachments, this.fetchImage, user?.images, session.context.hiddenMessages)
     const state: Running['state'] = {
       ...operation, speakerId: entity.id, regexRules, runId, replyId, sessionId: session.id, userMessageId: user?.id ?? null, text: '', thinking: '', phase: 'waiting', sequence: 0,
       worldBooks: describeWorldBookActivity(compiled, session, global.worldBooks ?? [], null),

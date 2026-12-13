@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest'
 import { illustration } from './index'
 import { sceneDraftSystemPrompt, selectedPreset, type ImagePreset } from '@chatsupi/core/illustration'
 
-it('工具只接受本实体的素材，不能指定文件路径、服务或模型', async () => {
+it('工具拒绝未知素材、文件路径以及指定服务或模型的请求', async () => {
   const draw = vi.fn(), mod = illustration(draw), id = crypto.randomUUID(), portrait = crypto.randomUUID(), ref = crypto.randomUUID()
   const p: ImagePreset = { id, service: 'google', name: '实体画室', model: 'image', ratio: '3:2' }
   const config = { ...mod.defaultConfig, presetId: id, model: 'entity-image', permanent: '常驻词' }
@@ -70,6 +70,22 @@ it.each([
   expect(textOnly.issue).toBeUndefined()
   expect(textOnly.tool.parameters).toMatchObject({ properties: { negative: { description: expect.stringContaining('不希望') } } })
   await expect(textOnly.scope({ scene: '雨夜' })).resolves.toContain('参考图：无')
+})
+
+it('必填参考图的预设可使用其他实体的已知素材 ID，不公开目录或复用自动绘图授权', async () => {
+  const mod = illustration(vi.fn())
+  const preset: ImagePreset = { id: crypto.randomUUID(), service: 'siliconflow', model: 'Qwen/Qwen-Image-Edit', name: '换装' }
+  const image = { id: crypto.randomUUID(), name: '冬装', entityId: crypto.randomUUID(), entityName: '林' }
+  const scope = { sessionId: crypto.randomUUID(), userPersona: null, workspaceDirectory: null, imagePresets: [preset], otherEntityImages: () => [image] }
+  const [tool] = mod.contributeTools!({ ...mod.defaultConfig, presetId: preset.id }, scope)
+  expect(tool.issue).toBeUndefined()
+  expect(tool.tool.description).toContain('其他实体')
+  expect(tool.tool.description).not.toContain(image.id)
+  expect(tool.tool.description).not.toContain(image.name)
+  const input = { scene: '换成冬装', references: [image.id] }
+  expect(await tool.scope(input)).toMatch(/林.*冬装/u)
+  expect('execute' in tool.tool && await tool.tool.approvalPolicy?.(input)).toMatchObject({ rules: [] })
+  await expect(tool.scope({ ...input, references: [crypto.randomUUID()] })).rejects.toThrow('参考图不可用')
 })
 
 it('所选预设的拟写要求只用于系统指令，不改变工具描述、绘图提示词和授权范围', () => {

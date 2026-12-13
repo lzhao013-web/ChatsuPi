@@ -3,7 +3,6 @@ import type { AgentEvent, AgentLoopConfig, AgentTool } from '@earendil-works/pi-
 import { withCauseDetail } from '@earendil-works/pi-ai/utils/error-body'
 import type { MessageImage } from '../contracts/chat'
 import type { MainTool } from '../context/tools'
-import type { ReplyResource } from '../contracts/entity-content'
 import type { ToolCallRecord, ToolGroup, ToolInfo, RunStep, OutputCarrierResponse } from '../contracts/tools'
 import { ToolPermissions, type PermissionContext } from './tool-permissions'
 import { LocalPreviewError, ToolError, type ToolPolicy, type ModuleToolResult, type PreparedToolChange, type ToolExecutionContext } from '../modules/registry'
@@ -31,15 +30,17 @@ export class RunTools {
   private readonly calls = new Map<string, ToolCallRecord>()
   readonly permissions: ToolPermissions
   private readonly approved = new Map<string, { name: string; args: unknown; apply?: PreparedToolChange['apply'] }>()
-  private readonly produced = new Map<string, ReplyResource>()
-  private readonly imageResources = new Map<string, string>()
   constructor(private readonly store: ToolStore, private readonly sessionId: string, private readonly runId: string,
     private readonly resolved: MainTool[], private readonly notify: () => void,
     notifyApproval: (callId: string, pending: boolean, approvalId: string) => void, context: PermissionContext, private readonly timeoutMilliseconds?: number,
     private readonly attachments: readonly MessageImage[] = [],
-    private readonly fetchImage?: (url: string, signal?: AbortSignal, onProgress?: (loaded: number, total: number | null) => void) => Promise<string>, private readonly submittedImages: readonly MessageImage[] = []) {
+    private readonly fetchImage?: (url: string, signal?: AbortSignal, onProgress?: (loaded: number, total: number | null) => void) => Promise<string>, private readonly submittedImages: readonly MessageImage[] = [],
+    private readonly hiddenMessages: readonly string[] = []) {
     this.permissions = new ToolPermissions(store, sessionId, context, call => this.save(call), notifyApproval)
-    for (const { assetId, resourceId } of attachments) this.imageResources.set(resourceId, assetId)
+  }
+  private resource(id: string) {
+    const resource = this.store.resource(this.sessionId, id)
+    return resource && !this.hiddenMessages.includes(resource.messageId) ? resource : undefined
   }
   private save(call: ToolCallRecord): void { this.store.saveCall(call); this.notify() }
   private blockApproval(call: ToolCallRecord, message: string, reason?: string, signal?: AbortSignal) {
@@ -89,8 +90,9 @@ export class RunTools {
       if ('prepareChange' in item.tool) {
         let imageId: string | undefined
         if (imageInput?.resourceId) {
-          imageId = this.imageResources.get(imageInput.resourceId)
-          if (!imageId) throw new ToolError('只能引用当前上下文附图或本轮工具结果提供的图片资源 ID。请核对 resourceId。')
+          const content = this.resource(imageInput.resourceId)?.content
+          imageId = content?.kind === 'image' ? content.value : this.attachments.find(i => i.resourceId === imageInput.resourceId)?.assetId
+          if (!imageId) throw new ToolError('请使用当前上下文附图或本会话工具结果中的图片资源 ID。请核对 resourceId。')
         } else if (imageInput && !imageInput.url) {
           const candidates = this.submittedImages.length ? this.submittedImages : this.attachments
           if (candidates.length > 1) throw new ToolError('有多张可用的消息附图，请按用户要求填写对应图片的 resourceId。')
@@ -166,10 +168,10 @@ export class RunTools {
           result = await approved.apply(combined)
         } else {
           const toolContext = resourceSlots ? { ...context, placeResource: (resourceId: string, slot: string) => {
-            const resource = this.produced.get(resourceId)
+            const resource = this.resource(resourceId)
             if (!resource) {
               const image = this.attachments.find(i => i.resourceId === resourceId)
-              if (!image) throw new ToolError('只能投递消息附图或本轮工具结果提供的资源 ID。')
+              if (!image) throw new ToolError('请使用当前上下文附图或本会话工具结果中的资源 ID。')
               const target = resourceSlots.find(s => s.slot === slot && s.type === 'image')
               if (!target) throw new ToolError('投递位置不存在，或不接收图片。')
               combined?.throwIfAborted()
@@ -180,7 +182,8 @@ export class RunTools {
               throw new ToolError('投递位置不存在，或不接收这种资源。资源仍按默认方式展示。')
             }
             combined?.throwIfAborted()
-            this.store.placeResource(this.sessionId, resourceId, { instanceId: info.instanceId, slot })
+            if (resource.versionKey === this.runId) this.store.placeResource(this.sessionId, resourceId, { instanceId: info.instanceId, slot })
+            else this.store.publish(this.runId, info.instanceId, [{ label: resource.label, slot, content: resource.content }])
           } } : context
           result = call.approvedText && approvalText ? await approvalText.execute(id, args, call.approvedText, combined!) : await tool.execute(id, args, combined, update, toolContext)
         }
@@ -198,15 +201,13 @@ export class RunTools {
           if (acceptsImageResource) {
             const images: { id: string; label: string }[] = []
             for (const { id, label, content } of published) if (content.kind === 'image') {
-              this.imageResources.set(id, content.value)
               images.push({ id, label })
             }
-            if (images.length) notes.push(`本轮可用于配置图片预览的资源：${JSON.stringify(images)}`)
+            if (images.length) notes.push(`本会话可用于配置图片预览的资源：${JSON.stringify(images)}`)
           }
           if (placeable.size) {
             const references = published.filter(resource => placeable.has(resource.content.kind) && !resource.placement)
-            for (const resource of references) this.produced.set(resource.id, resource)
-            if (references.length) notes.push(`本轮可投递的资源（仅用于展示）：${JSON.stringify(references.map(({ id, label, content }) => ({ id, label, type: content.kind })))}`)
+            if (references.length) notes.push(`本会话可投递的资源（仅用于展示）：${JSON.stringify(references.map(({ id, label, content }) => ({ id, label, type: content.kind })))}`)
           }
           if (notes.length) return { ...modelResult, content: [...modelResult.content, ...notes.map(text => ({ type: 'text' as const, text }))] }
         }

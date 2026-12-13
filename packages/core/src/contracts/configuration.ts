@@ -175,8 +175,10 @@ export const sessionSettingsSchema = z.object({
 }).strict().transform(normalizeSessionSettings)
 export interface ModuleSessionScope {
   messageImages?: readonly import('./conversation').MessageImage[]
-  /** 当前会话参与上下文的回复版本上已保存的插画，不是聊天模型的图片输入。 */
-  sessionIllustrations?: readonly (import('./conversation').MessageImage & { name: string })[]
+  /** 本会话已保存的插画。未列出的插画仅供按已知资源 ID 引用。 */
+  sessionIllustrations?: readonly (import('./conversation').MessageImage & { name: string; unlisted?: boolean })[]
+  /** 仅供按已知 ID 核对跨实体绘图来源，不向模型列出目录。 */
+  otherEntityImages?: () => readonly { id: string; name: string; entityId: string; entityName: string }[]
   webProxyUrl?: string
   content?: import('./entity-content').EntityContentReader
   publicField?: (instanceId: string, key: string) => import('./processing').FieldValue | undefined

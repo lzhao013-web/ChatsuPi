@@ -157,7 +157,8 @@ async function bootstrap(): Promise<void> {
       await applyCommand(command)
     },
     savePreset: (entity, name) => chat.entities.saveConfigurationPreset(entity, name),
-    create: (modelProfileId, name, modules, preset) => chat.entities.startConfiguredEntity(name, modules, { modelProfileId, workspaceDirectory: null, userPersonaId: null }, preset),
+    scene: id => chat.entities.configurationScene(id),
+    create: (name, modules, target, preset) => chat.entities.startConfiguredEntity(name, modules, target, preset),
     target: id => chat.entities.configurationTarget(id),
     addRule: (id, version, name, text) => chat.addSessionInstruction(id, version, name, text),
     attach: (id, version, revision, module) => chat.attachSessionModule(id, version, revision, module),

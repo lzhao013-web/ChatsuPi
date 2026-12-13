@@ -164,6 +164,7 @@ const libraryAction = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('removeTags'), tags: libraryTags }),
   z.strictObject({ kind: z.literal('sidebar'), value: z.enum(['auto', 'show', 'hide']) }),
   z.strictObject({ kind: z.literal('makeGeneral'), sceneId: id }),
+  z.strictObject({ kind: z.literal('makeExclusive'), sceneId: id, revision: version, previousSceneId: id.nullable() }),
 ])
 export type LibraryAction = z.infer<typeof libraryAction>
 export const chatCommandSchema = z.discriminatedUnion('type', [

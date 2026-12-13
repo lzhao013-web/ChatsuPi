@@ -47,7 +47,8 @@ export function prepareRunInput(store: ChatStore, base: ModuleRegistry, entity: 
   if (user && intent.type === 'send' && intent.imageIds?.length) user.images = intent.imageIds.map(assetId => ({ assetId, resourceId: randomUUID() }))
   const { panel, registry, shared, books } = sessionModules(memory, new StatusStore(store.db), scoped, entity, session, {
     processing: new ProcessingStore(store.db), replies: replyPublications(store, session.id, runs).filter(resourceScope(entity, session.context, session.messages)),
-    illustrations: new IllustrationStore(store.db).resources(session.id), target: compileTarget, memoryEntries: memoryPlan.nextEntries,
+    illustrations: new IllustrationStore(store.db).resources(session.id), entities: () => store.entityCatalog().entities,
+    target: compileTarget, memoryEntries: memoryPlan.nextEntries,
   })
   const origin = retained?.chain[0] ?? latest
   const plan = processingPlan(entity, session, registry, global)

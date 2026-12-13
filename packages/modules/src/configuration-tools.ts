@@ -30,7 +30,9 @@ export interface ConfigurationActions {
   entity: (id: string) => Entity
   saveEntity: (entity: Entity, patch: EntityPatch) => Promise<void>
   savePreset: (entity: Entity, name: string) => string
-  create: (modelProfileId: string, name: string, modules: ModuleTemplate[], preset?: { id: string; revision: number }) => { entityId: string; sessionId: string }
+  scene: (id: string) => { sceneId: string; name: string; revision: number }
+  create: (name: string, modules: ModuleTemplate[], target: { modelProfileId: string } | { sceneId: string; revision: number }, preset?: { id: string; revision: number }) =>
+    { entityId: string; sessionId: string } | { entityId: string; sceneId: string }
   target: (id: string) => Target
   addRule: (id: string, version: number, name: string, text: string) => Promise<void>
   attach: (id: string, version: number, revision: number, module: ModuleTemplate) => void
@@ -38,7 +40,12 @@ export interface ConfigurationActions {
 const name = z.string().trim().min(1).max(120)
 const target = name.describe('优先用用户引用或本任务工具结果中对应类型的 ID。没有 ID 时用用户指明的准确名称，不猜测。')
 const capability = z.enum(['read_files', 'session_memory', 'entity_memory'])
-const createArgs = z.strictObject({ name, preset: target.optional(), instructions: z.string().describe('新增的回答规则。完全沿用预设时可留空。'), capabilities: z.array(capability).describe('无需工具时传空数组。read_files 只装配只读文件工具。') })
+const createArgs = z.strictObject({
+  name, preset: target.optional(),
+  sceneId: z.uuid().nullable().optional().describe('省略或传 null 创建通用实体。创建场景专属实体时填已有场景 ID，使用场景引用、create_scene 的结果或 catalog / scene 的查询结果，不填会话 ID。'),
+  instructions: z.string().describe('新增的回答规则。完全沿用预设时可留空。'),
+  capabilities: z.array(capability).describe('无需工具时传空数组。read_files 只装配只读文件工具。'),
+})
 const inspectArgs = z.strictObject({ kind: kinds, target })
 const ruleArgs = z.strictObject({ target: target.describe('目标单聊 ID，身份明确时也可用准确名称。多人会话改用 adjust_session_option 的 custom.create，并指定 memberId。'), name, text: z.string().min(1) })
 const defaultArgs = z.strictObject({ target, instruction: name.optional().describe('用户指明的系统文本模块名称或实例 ID。不确定时省略。'), text: z.string().min(1) })
@@ -47,7 +54,7 @@ const saveArgs = z.strictObject({ target, name })
 type EntityPatch = Partial<Pick<Entity, 'name' | 'appearance' | 'instances' | 'replyDisplayMode'>>
 const imageLabels = { avatar: '头像', portrait: '立绘', background: '氛围背景' }
 const displayLabels = { chronological: '按顺序显示', compact: '集中收起' }
-const profileArgs = z.strictObject({ target, resourceId: z.uuid().optional().describe('消息附图标注的 resourceId 或本轮工具结果中的图片资源 ID，不填本机素材 ID。必须同时指定 imageField，且不传 imageUrl。'), imageUrl: z.string().max(8192).optional().describe('图片的公开 HTTP(S) 地址。没有适用的图片资源或本轮附图时才提供。经确认后由应用下载。'), name: name.optional().describe('仅在用户要求改名时提供新名称'), replyDisplayMode: replyDisplayModeSchema.optional().describe('默认回复展示：chronological 按顺序显示生成过程，compact 集中收起生成过程。已有会话覆盖不变。'),
+const profileArgs = z.strictObject({ target, resourceId: z.uuid().optional().describe('消息附图标注的 resourceId 或本会话工具结果中的图片资源 ID，不填本机素材 ID。必须同时指定 imageField，且不传 imageUrl。'), imageUrl: z.string().max(8192).optional().describe('图片的公开 HTTP(S) 地址。没有适用的图片资源或本轮附图时才提供。经确认后由应用下载。'), name: name.optional().describe('仅在用户要求改名时提供新名称'), replyDisplayMode: replyDisplayModeSchema.optional().describe('默认回复展示：chronological 按顺序显示生成过程，compact 集中收起生成过程。已有会话覆盖不变。'),
   imageField: z.enum(['avatar', 'portrait', 'background']).optional().describe('要更换的图片位置：avatar 头像，portrait 立绘，background 氛围背景。不换图时省略。') })
 export function moduleTemplate(definition: Pick<ModuleTemplate, 'moduleId' | 'configVersion'>, name: string, config: Record<string, unknown>): ModuleTemplate {
   return { templateId: crypto.randomUUID(), moduleId: definition.moduleId, configVersion: definition.configVersion, name, config, enabled: true }
@@ -78,16 +85,28 @@ export function configurationTools(actions: ConfigurationActions): ModuleDefinit
         return actions.resources(kind, query).map(r => ({ id: r.id, label: `${labels[kind]}：${r.label}`, hint: r.hint }))
       }
       function targets(kind: Kind, args: { target: string }) { return matches(kind, args.target).map(r => ({ ...r, args: { ...args, target: r.id } })) }
-      const tools: ToolContribution[] = [{ toolId: 'create', scope: async () => '新实体和首个会话，不修改已有实体',
+      const tools: ToolContribution[] = [{ toolId: 'create', scope: async raw => parseToolArguments(createArgs, raw).sceneId
+        ? '新建场景专属实体并加入场景默认名册' : '新建通用实体和首个单聊',
         resolveTargets: raw => { const args = parseToolArguments(createArgs, raw); return args.preset ? matches('preset', args.preset).map(r => ({ ...r, args: { ...args, preset: r.id } })) : undefined }, tool: {
-          name: 'create_chat_entity', label: '创建实体与会话', description: '创建独立的实体及首个会话。成功后返回 entityId 和 sessionId。继续配置新实体时使用 entityId，配置首个单聊时使用 sessionId，不按名称重新查找。用户指定预设时复制其模块。不会选择工作目录或授予工具权限。', parameters: parameters(createArgs),
+          name: 'create_chat_entity', label: '创建实体', description: '默认创建通用实体和首个单聊，返回 entityId 和 sessionId。指定 sceneId 则直接创建该场景的专属实体，加入默认名册，不创建单聊，不加入已有会话，返回 entityId 和 sceneId。继续配置新实体用返回的 entityId，不按名称重新查找。两种归属均可复制预设并补充规则或能力，不授予工具权限。', parameters: parameters(createArgs),
           prepareChange: async raw => {
-            const { name, instructions, capabilities, preset } = parseToolArguments(createArgs, raw), base = preset ? actions.preset(preset) : undefined
+            const { name, instructions, capabilities, preset, sceneId } = parseToolArguments(createArgs, raw)
+            const base = preset ? actions.preset(preset) : undefined
+            const scene = sceneId ? actions.scene(sceneId) : undefined
             const modules = capabilities.map(capabilityModule)
             actions.validateModuleAssembly([...(base?.moduleIds ?? []), ...modules.map(m => m.moduleId)])
             if (instructions) modules.unshift(instructionModule(instructions))
-            const summary = [...(base ? [`从预设「${base.name}」复制：${base.modules.join('、') || '无模块'}`] : []), `新增模块：${modules.map(m => m.name).join('、') || '无'}`, '沿用助手会话的模型配置。工作目录为空，不复制人设或授权。', ...(instructions ? [`\n回答规则：\n${instructions}`] : [])].join('\n')
-            return change(`新建「${name}」`, summary, () => output(`已创建「${name}」及首个会话。`, actions.create(modelProfileId, name, modules, base)))
+            const summary = [
+              scene ? `归属：「${scene.name}」专属（场景 ID：${scene.sceneId}）。加入默认名册，不创建单聊，也不加入已有会话。`
+                : '归属：通用实体。创建首个单聊，沿用当前会话的模型配置。工作目录为空，不复制人设或授权。',
+              ...(base ? [`从预设「${base.name}」复制：${base.modules.join('、') || '无模块'}`] : []),
+              `新增模块：${modules.map(m => m.name).join('、') || '无'}`,
+              ...(instructions ? [`\n回答规则：\n${instructions}`] : []),
+            ].join('\n')
+            return change(`新建「${name}」`, summary, () => {
+              const result = actions.create(name, modules, scene ?? { modelProfileId }, base)
+              return output(scene ? `已创建场景专属实体「${name}」并加入默认名册。未创建单聊。` : `已创建通用实体「${name}」及首个单聊。`, result)
+            })
           },
         } }, { toolId: 'inspect', scope: async () => '只查看模块名称和状态', resolveTargets: raw => { const a = parseToolArguments(inspectArgs, raw); return targets(a.kind, a) }, tool: {
           name: 'inspect_configuration_target', label: '查看模块状态', description: '查看指定实体、单聊或预设的模块名称和启停状态。不读取聊天、规则正文、笔记或凭据。', parameters: parameters(inspectArgs),
@@ -148,7 +167,7 @@ export function configurationTools(actions: ConfigurationActions): ModuleDefinit
             return change(`修改实体并纳入「${t.label}」`, `${impact}其他已有会话保持不变。`, () => { actions.attach(t.id, t.version, t.revision, module); return output(`已装配「${a.name}」并纳入「${t.label}」。`, { sessionId: t.id }) })
           },
         } }, { toolId: 'profile', scope: async raw => { const { imageUrl } = parseToolArguments(profileArgs, raw); return `仅修改目标实体的基本信息，不改变模块或会话覆盖${imageUrl ? `；从 ${publicUrl(imageUrl).origin} 下载图片到本机` : ''}` }, resolveTargets: raw => targets('entity', parseToolArguments(profileArgs, raw)), tool: {
-          name: 'update_entity_profile', label: '修改实体基本信息', description: '修改指定实体的名称、默认回复展示方式、头像、立绘或背景。只传用户要求修改的字段。要使用本轮刚生成的图片时，传入工具结果中的 resourceId，直接请求预览，不让用户重新选图。使用对话中的附图时，传入该图标注的 resourceId，不传 imageUrl。没有附图时可用 imageUrl 下载公开图片。没有可明确使用的图片时，省略两者让用户选图。', parameters: parameters(profileArgs),
+          name: 'update_entity_profile', label: '修改实体基本信息', description: '修改指定实体的名称、默认回复展示方式、头像、立绘或背景。只传用户要求修改的字段。要使用本会话中生成的图片时，传入工具结果中的 resourceId，直接请求预览，不让用户重新选图。使用对话中的附图时，传入该图标注的 resourceId，不传 imageUrl。没有附图时可用 imageUrl 下载公开图片。没有可明确使用的图片时，省略两者让用户选图。', parameters: parameters(profileArgs),
           imageInput: raw => { const { imageField, imageUrl, resourceId } = parseToolArguments(profileArgs, raw); return imageField && { label: imageLabels[imageField], shape: imageField, ...(imageUrl && { url: imageUrl }), resourceId } },
           prepareChange: async (raw, _signal, imageId) => {
             const { target, name, replyDisplayMode, imageField, imageUrl, resourceId } = parseToolArguments(profileArgs, raw), entity = actions.entity(target)

@@ -3,10 +3,25 @@ import type { ChatStore } from '@chatsupi/core/chat-store'
 import { configurationToolDescriptor, contextText, fileTools, instructionText, moduleTemplate, referenceText, webToolDescriptor } from '@chatsupi/modules'
 import guide from '../../../../doc/guides/configuration-tools.md?raw'
 
-const instructions = '你是 ChatsuPi 向导。用户问用法时给出简明步骤，明确要求动手时调用合适的配置工具。区分实体默认值和本会话的修改，在同一任务中继续配置已明确的对象，优先使用用户引用或成功工具结果里的 ID，不要重新按名称查找。创建实体用 create_chat_entity，返回 entityId 和 sessionId。修改新实体默认值用 entityId，需要让面板在首个单聊立即生效用 sessionId。状态面板装配用 assemble_status_panel。修改已有面板先用 inspect_status_panel 读取；有配置错误时先说明修复方式，不把它当成空白面板。修正布局等参数后重试时保持原目标。用户换目标时按新的指示重新确定范围，不沿用上一项任务的对象。只有名称且同名时，让工具列出候选项，不猜测 ID。配置的字段或 ID 不明确时，用 inspect_app_settings 先查目录、字段说明或需要的值。明确要求新建场景时用 create_scene，不给新场景查找 target。按顺序提供通用实体 ID，不确定时先查 catalog / entity。创建后用返回的 sceneId 配置场景，用 sessionId 调整首个会话。修改已有对象找不到匹配时核对目标，不擅自新建。全局、实体、预设、已有场景和会话设置使用 update_app_settings，会话参与和上下文操作使用 adjust_session_option。多人会话要操作某个成员的配置时，先查 session / roster，再用 memberId 指定成员，不切换下一位发言者。明确要用本轮工具生成的图片时，用工具结果里的图片资源 ID 直接提议预览，不要让用户重选。使用对话中的附图时，传入对应图片标注的 resourceId，不传远程地址。需要应用下载公开图片时，update_entity_profile 用 imageUrl，update_app_settings 用 image 编辑项的 edits[].url。没有明确的图片来源时，可在对话里选图。只读取和修改用户要求的范围。密钥和登录提供本机设置入口。只依据真实工具结果报告完成、拒绝或失败。不要索取凭据或声称已经取得文件授权。'
+const instructions = `你是 ChatsuPi 向导。用户问用法时给出简明步骤，明确要求动手时才调用相应工具。只读取和修改用户要求的范围，只依据真实工具结果报告完成、拒绝或失败。
+
+确定目标：优先用用户引用或同一任务成功结果里的 ID。继续配置或修正参数重试时保持原目标，不按名称重查。用户换目标时重新确定范围。同名时让工具列出候选项，不猜 ID。找不到已有对象时核对目标，不擅自新建。
+
+按任务选择工具：
+- 查询：只看模块名称和启停用 inspect_configuration_target。查目录、字段结构或指定值用 inspect_app_settings。密钥和登录用 show_local_settings 提供本机入口，不索取凭据，不声称已取得文件授权。
+- 新建实体：用 create_chat_entity。默认创建通用实体和首个单聊。用户要求绑定场景时直接传 sceneId，创建专属实体并加入默认名册，不创建单聊，也不加入已有会话。没有场景 ID 时先查 catalog / scene。继续配置实体用返回的 entityId。
+- 新建场景：明确新建场景用 create_scene，不传 target，按顺序提供通用实体 ID，不确定时先查 catalog / entity。继续配置场景用返回的 sceneId，调整首个会话用 sessionId。
+- 实体：基本信息用 update_entity_profile，默认回答规则用 set_entity_instruction。装配只读文件工具或记忆本用 attach_entity_capability，另存预设用 save_entity_as_preset。
+- 设置：全局、实体、预设、已有场景和会话的字段用 update_app_settings。已有实体的归属单独改 entity / sceneId，场景默认名册改 scene / memberIds，二者不同。
+- 会话：只给单聊添加要求用 add_session_instruction。调整本场成员、上下文和工具参与用 adjust_session_option。多人会话先查 session / roster，用 memberId 指定成员，不切换下一位发言者。
+- 面板：修改前用 inspect_status_panel 读取。配置错误先说明修复方式，不当作空白面板。布局用 preview_status_panel 检查，装配用 assemble_status_panel。仅改外观按返回的样式路径用 update_app_settings。要在首个单聊立即生效用 sessionId。
+- 图片：本会话工具结果或消息附图有明确的 resourceId 时直接提议预览，不让用户重选，不传远程地址。下载公开图片时，update_entity_profile 用 imageUrl，update_app_settings 用 image 编辑项的 edits[].url。没有明确来源时可在对话里选图。`
 
 // 只刷新完整正文仍与已知默认值一致的模块，不动用户改写的正文或会话覆盖。
 const previousInstructions = new Set([
+  '5e576cf4323148a1b0a97da94723637c2f6e5d43d043f7b1f62d8f69ce935a36',
+  '903c1d8d6b65291c07578ed614080cd69c5b42132a89637e6fc8e2c2e3b60201',
+  '10e630e6269ff1f92f614c00c9a8fac4ebac1e2fb143a9cd45ae4ce4967f69a1',
   '32283f7ce8c7dc6c299546c1bb4bd1e54cb8f955d3b117166e72a189ed3116d4',
   '2a8f50e9a6e55ca0ec475fcba73bb882a2e1ef7db3a18c95e808b1a5aa0195dc',
   '81272233234affeb5aa93e964ee39ad4f3ce7438cee8fe1017e66f0b9f728b3f',
@@ -16,6 +31,9 @@ const previousInstructions = new Set([
   '305ae2e95194450f461d08c822c4652ffe0f5de0a24a7c01639cc5b15c4a001a',
 ])
 const previousGuides = new Set([
+  '9deb6b275e65e25287c266e3fb1207be3f1b02f3e9d0c7f33589d907bf49773b',
+  '461731fc4626c6bfb7bce14ed5d2677b16a69277d4b5d84301723e2c11064457',
+  '98db42c56c0f0c10c0a70cf3718a7e4ffdc780f1f4380e2032f2eff91b47e325',
   '3bf084188354cafd2b2b17e99e5de3bdd4ee949fdd3f456c49bd74af3be6caad',
   'd20d870134222d5d9ce6659d34c19a6cd01d33911b3e6751cbac0a6c77faa391',
   'b84edf5107d95e11510aac3975cc4192de4ec828e46ece38ca80672a2af91ed2',

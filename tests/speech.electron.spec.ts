@@ -18,10 +18,10 @@ function audio(period = 50) {
   return wav
 }
 
-test('模型获授权后合成语音，再把本轮音频投递到指定面板位置', async () => {
+test('模型获授权后合成语音，本轮与后续回复均可投递同一音频', async () => {
   const profile = await mkdtemp(join(tmpdir(), 'chatsupi-speech-tool-'))
   const spoken: unknown[] = [], wav = audio()
-  let phase: 'synthesize' | 'place' | 'reply' = 'synthesize'
+  let phase: 'synthesize' | 'place' | 'reuse' | 'reply' = 'synthesize'
   let resourceId: string | undefined
   let failSpeech = false, speechResult = ''
   const server = createServer(async (req, res) => {
@@ -43,6 +43,9 @@ test('模型获授权后合成语音，再把本轮音频投递到指定面板�
     if (phase === 'synthesize') {
       phase = 'place'
       toolCall = call('speak', 'generate_speech', { text: '列车即将进站。' })
+    } else if (phase === 'reuse') {
+      phase = 'reply'
+      toolCall = call('repeat', 'place_resource', { slot: 'announcement', resourceId })
     } else if (phase === 'place') {
       phase = 'reply'
       speechResult = (request.messages as { role: string; content: string; tool_call_id?: string }[])
@@ -125,6 +128,14 @@ test('模型获授权后合成语音，再把本轮音频投递到指定面板�
 
     await page.reload(); await openSession(page, '车站广播')
     await expect(player).toHaveCount(1)
+    phase = 'reuse'
+    await command({ type: 'send', sessionId, version: await version(), text: '再次投递上次的广播。' })
+    await expect.poll(async () => (await state()).executions.at(-1)?.status).toBe('succeeded')
+    expect((await state()).replyResources).toHaveLength(2)
+    const reused = await state()
+    expect(reused.replyResources).toContainEqual(resource)
+    expect(reused.replyResources!.find(r => r.id !== resource.id)).toMatchObject({ content: resource.content, placement: resource.placement, versionKey: reused.executions.at(-1)!.id })
+    expect(spoken).toHaveLength(1)
     await command({ type: 'module.state', sessionId, version: await version(), instanceId: panelId, state: 'disabled' })
     expect((await state()).inlineResourceIds).toContain(resource.id)
     await page.reload(); await openSession(page, '车站广播')
@@ -137,7 +148,7 @@ test('模型获授权后合成语音，再把本轮音频投递到指定面板�
     await expect.poll(async () => (await state()).executions.at(-1)?.status).toBe('succeeded')
     expect(speechResult).toMatch(/HTTP 422.*该音色不支持中文/)
     expect(speechResult).not.toContain('private-input')
-    expect((await state()).replyResources).toHaveLength(1)
+    expect((await state()).replyResources).toHaveLength(2)
   } finally {
     await app.close()
     server.closeAllConnections()

@@ -16,9 +16,10 @@ import { fieldAt, fieldLookupHint, jsonValue, listing, patchSettings, record } f
 const scopeNames = { global: '全局', entity: '实体', scene: '场景', session: '会话', preset: '预设' }
 function without<T>(shape: Record<string,T>, ...keys: string[]) { return Object.fromEntries(Object.entries(shape).filter(([k]) => !keys.includes(k))) }
 function commandShape(type: ChatCommand['type']): Record<string,z.ZodType> { return chatCommandSchema.options.find(s => s.shape.type.value === type)!.shape }
+const entitySceneId = z.uuid().nullable().describe('所属场景 ID，null 表示通用实体。单独用 set 修改，设为专属时加入目标默认名册，不改变已有会话。')
 const shapes: Record<SettingsScope, Record<string,z.ZodType>> = {
   global: without(globalConfigurationSchema.shape, 'revision', 'schemaVersion'),
-  entity: { ...without(commandShape('entity.save'), 'id', 'type', 'revision', 'confirmedRemovedIds', 'confirmedSessionIds'), pinned: z.boolean() },
+  entity: { ...without(commandShape('entity.save'), 'id', 'type', 'revision', 'confirmedRemovedIds', 'confirmedSessionIds'), pinned: z.boolean(), sceneId: entitySceneId },
   scene: without(commandShape('scene.save'), 'type', 'revision', 'id'), preset: without(presetContentSchema.shape, 'importSource'), session: sessionSettingsSchema.in.shape,
 }
 function checked<T extends ChatCommand['type']>(input: { type: T } & Record<string,unknown>): Extract<ChatCommand, { type: T }> {
@@ -74,7 +75,7 @@ export function guideSettings(store: ChatStore, registry: ModuleRegistry,
     if (scope === 'global') { const global = store.configs.global(); return { version: global.revision, label: '全局设置', fields: without<unknown>(global, 'revision', 'schemaVersion') } }
     if (scope === 'session') { const s = session(id); return { version: s.version, label: `会话「${s.title}」`, fields: { ...s.settings } } }
     if (scope === 'scene') { const { revision, name, background, memberIds, options } = store.scenes.group(id); return { version: revision, label: `场景「${name || memberIds.map(i => store.configs.readEntity(i).name).join('、')}」`, fields: { name, background, memberIds, options: options ?? {} } } }
-    if (scope === 'entity') { const e = store.entity(id); return { version: e.revision, label: `实体「${e.name}」`, fields: { ...without<unknown>({ ...e }, 'revision', 'id'), pinned: store.pinnedEntityIds().includes(id) } } }
+    if (scope === 'entity') { const e = store.entity(id); return { version: e.revision, label: `实体「${e.name}」`, fields: { ...without<unknown>({ ...e }, 'revision', 'id'), pinned: store.pinnedEntityIds().includes(id), sceneId: store.library.entries()[id]?.sceneId ?? null } } }
     const preset = store.configs.presets().presets.find(p => p.id === id)
     if (!preset) throw new ToolError('预设不存在。')
     return { version: preset.revision, label: `预设「${preset.name}」`, fields: { name: preset.name, description: preset.description, modules: preset.modules } }
@@ -230,7 +231,28 @@ export function guideSettings(store: ChatStore, registry: ModuleRegistry,
         if (edits.some(({ path }) => path.length === 5 && path[0] === 'statusPanels' && path[2] === 'styles' && ['html', 'css'].includes(path[4]))) lines.push('外观修改会影响使用这款样式的所有面板。')
         command = c
       } else if (scope === 'entity') {
-        const { pinned, ...entity } = next
+        const { pinned, sceneId, ...entity } = next
+        if (changed.has('sceneId')) {
+          if (edits.length !== 1 || edits[0].op !== 'set' || edits[0].path.length !== 1) throw new ToolError('归属请单独用 set 修改 sceneId。指定场景 ID 转为专属，设为 null 转为通用。')
+          const previousSceneId = entitySceneId.parse(fields.sceneId)
+          const parsed = entitySceneId.safeParse(sceneId)
+          if (!parsed.success) throw new ToolError('请填写 catalog / scene 中的场景 ID，或用 null 转为通用实体。')
+          if (parsed.data === previousSceneId) throw new ToolError('实体已是指定归属，无需修改。')
+          const names = sceneNames()
+          const from = previousSceneId ? `「${names.get(previousSceneId)}」专属` : '通用实体'
+          if (parsed.data) {
+            const { scene, issue } = store.exclusiveTarget([target], parsed.data)
+            if (!scene) throw new ToolError(issue)
+            command = { type: 'entity.organize', ids: [target], action: { kind: 'makeExclusive', previousSceneId, sceneId: scene.id, revision: scene.revision } }
+            lines.push(`${from} → 「${names.get(scene.id)}」专属。${scene.memberIds.includes(target) ? '保留名册位置。' : '加入目标场景的默认名册。'}只能在所属场景新建会话。已有会话、配置和记忆保留。${pinned ? '同时取消置顶。' : ''}`)
+          } else {
+            command = { type: 'entity.organize', ids: [target], action: { kind: 'makeGeneral', sceneId: previousSceneId! } }
+            lines.push(`${from} → 通用实体。可新建单聊或加入其他场景。原场景名册和已有会话不变。`)
+          }
+          return prepared(command, `${label}\n${lines.join('\n')}`, () => {
+            if (store.entity(target).revision !== version || store.pinnedEntityIds().includes(target) !== fields.pinned) throw new ToolError('实体或置顶状态已变化，请重新确认。')
+          })
+        }
         if (changed.has('pinned')) {
           if (changed.size !== 1) throw new ToolError('置顶请单独提出修改。')
           return prepared(checked({ type: 'entity.pin', id: target, pinned }), `${label}\n${lines.join('\n')}`, () => {

@@ -23,9 +23,20 @@ export function projectReferences(entity: Entity, session: Session, registry: Mo
   const selections: { instanceId: string; ids: string[] }[] = []
   const references: ModuleEntry[] = []
   const errors: string[] = []
+  const shared = new Set(session.scene?.options?.instances?.map(i => i.instanceId))
+  const owner = new Map<string, string>()
+  const active: { instance: ModuleInstance; ids: string[] }[] = []
+  // 先确定每本书的来源，实体优先，不改变其他书的注入顺序。
   for (const { instance, field } of fields) {
     if (!instance.enabled || session.context.instanceStates[instance.instanceId] === false || !session.context.includedInstances.includes(instance.instanceId)) continue
     const ids = selectedResources(session, instance, field)
+    active.push({ instance, ids })
+    for (const id of ids) {
+      if (!owner.has(id) || !shared.has(instance.instanceId)) owner.set(id, instance.instanceId)
+    }
+  }
+  for (const { instance, ids: selected } of active) {
+    const ids = selected.filter(id => owner.get(id) === instance.instanceId)
     selections.push({ instanceId: instance.instanceId, ids })
     let contributions: Contribution[]
     try { ({ contributions } = registry.resolve(instance, ids)) }

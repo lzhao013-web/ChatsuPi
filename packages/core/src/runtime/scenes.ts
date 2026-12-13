@@ -39,7 +39,8 @@ export class Scenes {
   }
 
   private install(session: Session, scene: Scene, ids: string[], next: string, global: GlobalConfiguration, situation: string, history = scene.options?.history) {
-    this.store.library.assertScope(ids, scene.id)
+    // 归属变更不妨碍已有会话调整顺序或移除成员，只校验新加入的成员。
+    this.store.library.assertScope(ids.filter(id => !session.scene?.memberIds.includes(id)), scene.id)
     const previous = session.scene?.memberIds ?? [session.entityId]
     const registry = this.registry.forSession(resolveSessionSettings(global, session.settings).scope)
     if (!session.scene) {

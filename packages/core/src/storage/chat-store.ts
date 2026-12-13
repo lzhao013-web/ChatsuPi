@@ -47,6 +47,16 @@ export class ChatStore {
     if (outer) this.configs.flush()
     return result
   }
+  exclusiveTarget(ids: string[], sceneId: string) {
+    const guide = this.guide()
+    if (guide && ids.includes(guide.entityId)) return { issue: '内置向导必须保留单聊入口，不能转为场景专属实体。' }
+    const groups = this.scenes.groups()
+    const scene = groups.find(s => s.id === sceneId)
+    if (!scene) return { issue: '目标场景不存在，请核对场景 ID。' }
+    const conflicts = groups.filter(s => s.id !== sceneId && s.memberIds.some(id => ids.includes(id)))
+    if (conflicts.length) return { issue: `请先从以下场景的默认名册中移除所选实体：${conflicts.map(s => `「${s.name || s.id}」`).join('、')}。已有会话不受影响。` }
+    return { scene }
+  }
   private entityIds() { return this.db.prepare('SELECT id FROM entity_refs ORDER BY pinned_at IS NULL, pinned_at DESC, rowid').all() as { id: string }[] }
   entities(): Entity[] { return this.entityIds().map(({ id }) => this.configs.entity(id)) }
   entityCatalog() {

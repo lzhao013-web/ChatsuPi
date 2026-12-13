@@ -19,6 +19,10 @@ export class ToolStore {
       return resource
     }))()
   }
+  resource(sessionId: string, id: string): ReplyResource | undefined {
+    const row = this.db.prepare('SELECT resource_json FROM reply_resources WHERE session_id=? AND id=?').get(sessionId, id) as { resource_json: string } | undefined
+    return row && JSON.parse(row.resource_json) as ReplyResource
+  }
   placeResource(sessionId: string, id: string, placement: ResourcePlacement): void {
     new ReplyResourceStore(this.db).place(sessionId, id, placement)
   }

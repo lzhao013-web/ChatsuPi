@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { ModuleSessionScope } from '@chatsupi/core/configuration'
 import type { ResourcePublication } from '@chatsupi/core/entity-content'
 import { ToolError, type ModuleToolResult, type ModuleDefinition } from '@chatsupi/core/modules'
 import { aspectRatio, pixelSize, resolvePixels, checkDrawingInputs, drawingLimits, referenceRange, type DrawingLimits, drawingSchema, imageRatio, illustrationConfig, imageSources, imageServices, promptText, selectedPreset, type Drawing, type ImagePreset, type IllustrationConfig } from '@chatsupi/core/illustration'
@@ -17,6 +18,38 @@ const flexibleFields = {
   height: pixelSize.shape.height.describe('指定高度（像素），与 width 同传。').optional(),
 }
 const flexibleArgs = args.extend(flexibleFields)
+
+function drawingReferences(scope: ModuleSessionScope) {
+  const sources = imageSources(scope.imageLibrary ?? [], scope.entityAppearance)
+  const attached = scope.messageImages ?? [], illustrations = scope.sessionIllustrations ?? []
+  const local = new Map<string, { assetId: string; name: string }>()
+  for (const { id, name } of sources) local.set(id, { assetId: id, name })
+  attached.forEach(({ resourceId, assetId }, index) => local.set(resourceId, { assetId, name: `消息附图 ${index + 1}` }))
+  for (const image of illustrations) local.set(image.resourceId, image)
+
+  // 仅在需要跨实体查找时读取目录，审批和执行共用同一份来源信息。
+  let otherNames: Map<string, string> | undefined
+  const otherImages = () => {
+    if (otherNames) return otherNames
+    const names = new Map<string, string>()
+    for (const { id, name, entityId, entityName } of scope.otherEntityImages?.() ?? []) {
+      const label = `实体「${entityName}」（${entityId.slice(-8)}）· ${name}`
+      const previous = names.get(id)
+      names.set(id, previous ? `${previous} / ${label}` : label)
+    }
+    otherNames = names
+    return names
+  }
+  const resolve = (id: string) => {
+    const image = local.get(id)
+    if (image) return { ...image, crossEntity: false }
+    const name = otherImages().get(id)
+    if (!name) throw new ToolError('参考图不可用，请核对本会话的插画或附图资源 ID，或确认实体素材 ID 和「绘图参考」用途。')
+    return { assetId: id, name, crossEntity: true }
+  }
+  return { sources, attached, illustrations, local, resolve, available: () => local.size > 0 || otherImages().size > 0 }
+}
+
 export function illustration(draw: DrawTool): ModuleDefinition<IllustrationConfig> {
   return {
     moduleId: 'illustration', name: '对话插画', version: '1.0.0', configVersion: 1, repeatable: false,
@@ -27,19 +60,17 @@ export function illustration(draw: DrawTool): ModuleDefinition<IllustrationConfi
       { key: 'permanent', kind: 'textarea', template: false, label: '常驻提示词' }, { key: 'extras', kind: 'textarea-list', template: false, label: '可选附加词', itemLabel: '附加词', addLabel: '添加附加词' }] },
     publishContent: config => [{ key: 'permanent', label: '常驻提示词', kind: 'text', value: config.permanent }, { key: 'extras', label: '可选附加词', kind: 'list', value: config.extras }],
     contributeTools(config, scope) {
-      const sources = imageSources(scope.imageLibrary ?? [], scope.entityAppearance)
-      const attached = scope.messageImages ?? []
-      const illustrations = new Map(scope.sessionIllustrations?.map(i => [i.resourceId, i]))
+      const images = drawingReferences(scope)
+      const { sources, attached, illustrations } = images
       let runIllustrationCount = 0
-      const assetFor = (ref: string) => illustrations.get(ref)?.assetId ?? attached.find(i => i.resourceId === ref)?.assetId ?? sources.find(s => s.id === ref)?.id
       let preset: ImagePreset | undefined, limits: DrawingLimits | undefined, issue: string | undefined
       try {
         preset = selectedPreset(config, scope.imagePresets ?? []); limits = drawingLimits(preset)
         if (preset.ratio && !limits.ratio) throw new Error('此绘图预设不接受画幅设置，请清空预设和实体的画幅覆盖。')
-        if (limits.minRefs > 0 && !sources.length && !attached.length && !illustrations.size) issue = `此绘图预设需要参考图（${referenceRange(limits)}）。请附图发送，或为实体添加图片素材。`
+        if (limits.minRefs > 0 && !images.available()) issue = `此绘图预设需要参考图（${referenceRange(limits)}）。请附图发送，或为实体添加图片素材。`
       } catch (error) { issue = (error as Error).message }
       const negativeSupported = limits?.negative
-      const refs = z.array(z.uuid()).min(limits?.minRefs ?? 0).max(limits?.maxRefs ?? 0).describe('按用途顺序填写消息附图或会话插画的 resourceId，或工具说明列出的实体素材 ID。')
+      const refs = z.array(z.uuid()).min(limits?.minRefs ?? 0).max(limits?.maxRefs ?? 0).describe('按用途顺序填写消息附图或会话插画的 resourceId，或已知的实体素材 ID。引用其他实体的图片需逐次批准。')
       const parameters = z.strictObject({ scene, extras,
         ...(limits?.flexibleSize ? flexibleFields : limits?.ratio ? { ratio: preset?.service === 'comfy' && !preset.ratio ? ratio : ratio.optional() } : {}),
         ...(limits?.maxRefs ? { references: limits.minRefs ? refs : refs.optional() } : {}), ...(negativeSupported ? { negative } : {}),
@@ -55,12 +86,9 @@ export function illustration(draw: DrawTool): ModuleDefinition<IllustrationConfi
         if (preset?.service === 'comfy' && limits.ratio && !limits.flexibleSize && !(a.ratio ?? preset.ratio)) throw new ToolError('此工作流需要指定画幅')
         const extras = (a.extras ?? []).map(i => { if (i >= config.extras.length) throw new ToolError('附加词编号无效'); return config.extras[i] })
         const referenceIds = a.references ?? []
-        const references = referenceIds.map(id => {
-          const assetId = assetFor(id)
-          if (!assetId) throw new ToolError('参考图不可用，请选用当前会话的插画、消息附图或实体素材。')
-          return assetId
-        })
-        return { referenceIds, drawing: drawingSchema.parse({ ...(size ? { size } : { ratio: a.ratio ?? preset?.ratio }), prompt: promptText(config.permanent, extras, a.scene), negative: a.negative ?? '', references }) }
+        const references = referenceIds.map(images.resolve)
+        const drawing = drawingSchema.parse({ ...(size ? { size } : { ratio: a.ratio ?? preset?.ratio }), prompt: promptText(config.permanent, extras, a.scene), negative: a.negative ?? '', references: references.map(image => image.assetId) })
+        return { referenceIds, references, drawing }
       }
       const target = preset ? `${imageServices[preset.service]} · ${preset.name} · ${preset.service === 'comfy' ? `127.0.0.1:${preset.port}` : preset.service === 'compatible' ? `${preset.baseUrl} · ${preset.model}` : preset.model}` : '未配置'
       const execute = async (d: Drawing, signal: AbortSignal): Promise<ModuleToolResult> => {
@@ -73,12 +101,12 @@ export function illustration(draw: DrawTool): ModuleDefinition<IllustrationConfi
       const automatic = {
         range: 'all' as const, durations: ['session' as const], identity: [],
         scope: `本会话自动绘图 · ${target}`, label: '本会话自动绘图', confirmLabel: '开启自动绘图',
-        notice: `此角色可用当前配置连续绘图，不再逐张确认。${limits?.maxRefs ? `选用的会话插画、实体素材${attached.length ? '和当前消息附图' : ''}会作为参考图发送给绘图服务。` : ''}每次绘图都可能产生费用。`,
+        notice: `此角色可用当前配置连续绘图，不再逐张确认。${limits?.maxRefs ? `选用的会话插画、本实体素材${attached.length ? '和当前消息附图' : ''}会作为参考图发送给绘图服务。引用其他实体的图片仍需逐次批准。` : ''}每次绘图都可能产生费用。`,
       }
       const sizeGuide = limits?.flexibleSize ? `用户指定比例时传 ratio，指定像素时传 width 和 height。未指定时省略三项，${preset?.ratio ? `沿用 ${preset.ratio}` : '由工作流自动决定尺寸'}。` : ''
       const draftPrompt = preset?.draftPrompt?.trim()
       const referenceGuide = limits?.maxRefs
-        ? `${limits.minRefs > 0 ? '必须提供' : '可提供'} ${referenceRange(limits)}参考图。references 按顺序填写消息附图或会话插画的 resourceId，或实体素材 ID。实体素材：${JSON.stringify(sources)}。会话插画（最新生成的在前）：${JSON.stringify(Array.from(illustrations.values(), ({ resourceId, name }) => ({ resourceId, name })))}。同一轮要先出图再参考它绘图时，等上一批出图成功，再在下次调用的 references 填入结果里注明可用作绘图参考图的 resourceId。在 scene 中说明各图用途。`
+        ? `${limits.minRefs > 0 ? '必须提供' : '可提供'} ${referenceRange(limits)}参考图。references 按顺序填写消息附图或会话插画的 resourceId，或实体素材 ID。本实体素材：${JSON.stringify(sources)}。也可用其他实体的头像、立绘或绘图素材 ID，每次须用户批准。若有 inspect_app_settings 工具，可查询来源实体的 appearance 或 imageLibrary。不要猜测 ID。会话插画（最新生成的在前）：${JSON.stringify(illustrations.filter(i => !i.unlisted).map(({ resourceId, name }) => ({ resourceId, name })))}。也可直接引用本会话之前工具结果中的插画 resourceId。同一轮要先出图再参考它绘图时，等上一批出图成功，再在下次调用的 references 填入结果里注明可用作绘图参考图的 resourceId。在 scene 中说明各图用途。`
         : '不接受参考图。'
       return [{
         toolId: 'draw', issue,
@@ -93,10 +121,10 @@ export function illustration(draw: DrawTool): ModuleDefinition<IllustrationConfi
           const references = resources.flatMap(({ id, content }) => {
             if (content.kind !== 'image') return []
             const name = `本轮插画 ${++runIllustrationCount}`
-            illustrations.set(id, { resourceId: id, assetId: content.value, name })
+            images.local.set(id, { assetId: content.value, name })
             return [{ resourceId: id, name }]
           })
-          if (references.length) return `本轮可用作绘图参考图：${JSON.stringify(references)}`
+          if (references.length) return `本会话可用作绘图参考图：${JSON.stringify(references)}`
         } : undefined,
         // 会话插画可直接引用。新增插画不改变绘图授权的工具标识。
         scopeIdentity: JSON.stringify([config.permanent, config.extras, toolPreset, sources.map(s => s.id).sort(), ...(limits?.maxRefs && attached.length ? [attached] : [])]),
@@ -108,9 +136,8 @@ export function illustration(draw: DrawTool): ModuleDefinition<IllustrationConfi
           execute: (_id, input, fields, signal) => execute(drawingSchema.parse({ ...prepare(input).drawing, prompt: fields['提示词'], negative: fields['负面提示词'] ?? '' }), signal),
         },
         scope: async input => {
-          const { drawing, referenceIds } = prepare(input)
-          const names = drawing.references.map((assetId, i) => illustrations.get(referenceIds[i])?.name
-            ?? sources.find(s => s.id === assetId)?.name ?? `消息附图 ${attached.findIndex(image => image.assetId === assetId) + 1}`)
+          const { drawing, references } = prepare(input)
+          const names = references.map(image => image.name)
           const frame = drawing.size ? `${drawing.size.width} × ${drawing.size.height} 像素` : drawing.ratio ?? (limits?.flexibleSize ? '工作流自动' : '服务默认')
           return `${target}，可能产生费用。画幅：${frame}。参考图：${names.join('、') || '无'}。`
         },
@@ -118,7 +145,10 @@ export function illustration(draw: DrawTool): ModuleDefinition<IllustrationConfi
           name: 'generate_image', label: '生成插画', parameters: z.toJSONSchema(parameters),
           description: `根据本轮对话拟写 scene 并画一张图。常驻词自动加入。extras 可选编号：${JSON.stringify(config.extras.map((text, i) => [i, text]))}。${sizeGuide}${referenceGuide}`,
           approvalPolicy: input => {
-            const { drawing, referenceIds } = prepare(input)
+            const { drawing, referenceIds, references } = prepare(input)
+            if (references.some(image => image.crossEntity)) return {
+              onceLabel: '允许这次绘图', rules: [], notice: '本次绘图会将其他实体的图片发送给上述绘图服务。跨实体引用仅限本次，自动绘图授权不适用。',
+            }
             return { onceLabel: '允许这次绘图', rules: [
               { range: 'resource', durations: ['session'], identity: [JSON.stringify(drawing), ...referenceIds], scope: `绘图请求「${drawing.prompt.slice(0, 48)}」 · ${target}`, label: '本会话记住相同绘图请求' },
               { ...automatic, durations: ['run'], scope: `本轮自动绘图 · ${target}`, label: '本轮自动绘图', confirmLabel: '开启本轮自动绘图' }, automatic,

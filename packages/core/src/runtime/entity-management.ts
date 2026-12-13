@@ -17,6 +17,7 @@ import { moduleRemovalImpact, sameIds } from '../contracts/configuration-impact'
 import type { ChatDependencies } from './chat-dependencies'
 
 type EntityCommand = Extract<ChatCommand, { type: `entity.${string}` | `preset.${string}` | 'guide.open' | 'session.create' }>
+type SceneTarget = { sceneId: string; revision: number }
 
 export class EntityManagement {
   private readonly memory: MemoryStore
@@ -46,16 +47,7 @@ export class EntityManagement {
           ...('file' in input && input.file.content.replyDisplayMode && { replyDisplayMode: input.file.content.replyDisplayMode }),
         }
         if (command.type === 'entity.scene') {
-          this.dependencies.registry.forGlobal(global).validate(entity.instances)
-          this.store.transaction(() => {
-            const scene = this.store.scenes.group(command.sceneId)
-            this.store.scenes.sessionIds(scene.id).forEach(this.assertIdle)
-            this.store.scenes.update({ ...scene, revision: command.revision, memberIds: [...scene.memberIds, entity.id] })
-            this.store.insertEntity(entity)
-            this.store.library.addExclusive(entity.id, scene.id)
-            this.seedMemory(entity.instances, entity.id, null)
-            if (assets) this.dependencies.restoreEntityImages(assets.images)
-          })
+          this.createSceneEntity(entity, command, global, assets?.images)
           return { kind: 'entity', id: entity.id }
         }
         return { kind: 'session', id: this.startEntity(entity, { modelProfileId: command.modelProfileId, userPersonaId: command.userPersonaId, workspaceDirectory: null }, assets?.images) }
@@ -71,7 +63,18 @@ export class EntityManagement {
       case 'entity.organize':
         this.store.transaction(() => {
           for (const id of command.ids) this.store.entity(id)
-          this.store.library.organize(command.ids, command.action)
+          const { ids, action } = command
+          if (action.kind === 'makeExclusive') {
+            const { scene, issue } = this.store.exclusiveTarget(ids, action.sceneId)
+            if (!scene) throw new Error(issue)
+            if (scene.revision !== action.revision) throw new Error('场景已变化，请重新选择。')
+            const added = ids.filter(id => !scene.memberIds.includes(id))
+            if (added.length) {
+              this.store.scenes.sessionIds(scene.id).forEach(this.assertIdle)
+              this.store.scenes.update({ ...scene, memberIds: [...scene.memberIds, ...added] })
+            }
+          }
+          this.store.library.organize(ids, action)
         })
         break
       case 'entity.pin':
@@ -202,12 +205,33 @@ export class EntityManagement {
     const { id, revision, name, modules } = this.presets.get(presetId)
     return { id, revision, name, moduleIds: modules.map(m => m.moduleId), modules: modules.map(m => `${m.name}（${m.moduleId}${m.enabled ? '' : '，停用'}）`) }
   }
-  /** 与手动创建共用初始消息、模块校验及实体和首个会话的提交边界。 */
-  startConfiguredEntity(name: string, modules: ModuleTemplate[], settings: SessionSettings, base?: { id: string; revision: number }) {
+  configurationScene(sceneId: string) {
+    const scene = this.store.scenes.groups().find(s => s.id === sceneId)
+    if (!scene) throw new ToolError('目标场景不存在，请核对 catalog / scene 中的场景 ID。')
+    return { sceneId, name: scene.name || '未命名场景', revision: scene.revision }
+  }
+  startConfiguredEntity(name: string, modules: ModuleTemplate[], target: { modelProfileId: string } | SceneTarget, base?: { id: string; revision: number }) {
     const instances = base ? instantiatePreset(this.presets.get(base.id, base.revision)) : []
-    const entityId = randomUUID()
-    const sessionId = this.startEntity({ id: entityId, revision: 1, name, instances: [...instances, ...instantiatePreset({ modules })] }, settings)
-    return { entityId, sessionId }
+    const entity: Entity = { id: randomUUID(), revision: 1, name, instances: [...instances, ...instantiatePreset({ modules })] }
+    if ('sceneId' in target) {
+      this.createSceneEntity(entity, target, this.store.configs.global())
+      return { entityId: entity.id, sceneId: target.sceneId }
+    }
+    const sessionId = this.startEntity(entity, { modelProfileId: target.modelProfileId, workspaceDirectory: null, userPersonaId: null })
+    return { entityId: entity.id, sessionId }
+  }
+  private createSceneEntity(entity: Entity, target: SceneTarget, global: GlobalConfiguration, images?: Record<string, string>) {
+    this.dependencies.registry.forGlobal(global).validate(entity.instances)
+    this.store.transaction(() => {
+      const scene = this.store.scenes.group(target.sceneId)
+      if (scene.revision !== target.revision) throw new ToolError('场景已变化，请重新确认。')
+      this.store.scenes.sessionIds(scene.id).forEach(this.assertIdle)
+      this.store.scenes.update({ ...scene, memberIds: [...scene.memberIds, entity.id] })
+      this.store.insertEntity(entity)
+      this.store.library.addExclusive(entity.id, scene.id)
+      this.seedMemory(entity.instances, entity.id, null)
+      if (images) this.dependencies.restoreEntityImages(images)
+    })
   }
   private startEntity(entity: Entity, settings: SessionSettings, images?: Record<string, string>): string {
     const global = this.store.configs.global()

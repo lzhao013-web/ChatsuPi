@@ -5,6 +5,7 @@ import type { Entity, ModuleInstance, Session } from '@chatsupi/core/chat-contra
 import { compileContext, entriesFor } from '@chatsupi/core/context'
 import { ModuleRegistry } from '@chatsupi/core/modules'
 import { defaultWorldBookEntry } from '@chatsupi/core/world-books'
+import { participatingEntity } from '../../../core/src/runtime/scene-profile'
 import { appendMessage } from '../../../core/src/runtime/run-input'
 import { updateContext } from '../../../core/src/context/edit'
 import { character } from '../character'
@@ -40,6 +41,27 @@ describe('酒馆独立世界书', () => {
     expect(() => importSillyTavernWorldBook('坏书.json', '{"entries":{"3":{"content":12}}}')).toThrow('entries.3.content')
     expect(() => importSillyTavernWorldBook('坏书.json', '{')).toThrow('有效的 JSON')
     expect(importSillyTavernWorldBook('灰港.json', fixture).id).not.toBe(book.id)
+  })
+
+  it('实体与场景重复选书时优先使用实体，取消选择或停用后使用场景配置', async () => {
+    const { book, other, entity, instance, session, registry } = setup()
+    const shared = { ...instance, instanceId: randomUUID(), config: { bookIds: [book.id, other.id], scanDepth: 0 } }
+    session.scene = { id: randomUUID(), name: '港口', background: '', situation: '', memberIds: [entity.id],
+      nextSpeakerId: entity.id, names: { [entity.id]: entity.name }, options: { instances: [shared] } }
+    session.context.includedInstances.push(shared.instanceId)
+    session.context.resourceSelections = { [instance.instanceId]: [other.id] }
+    const speaker = participatingEntity(entity, session.scene.options, registry, session.context)
+    const compile = () => compileContext(speaker, session, registry)
+    const first = await compile()
+    expect(first.selectedResources?.flatMap(s => s.ids)).toEqual([book.id, other.id])
+    expect(first.items.filter(item => item.reference?.bookId === other.id).map(item => item.source))
+      .toEqual([expect.objectContaining({ instanceId: instance.instanceId })])
+    expect(first.messages[0].content.match(/北境终年有雪。/g)).toHaveLength(1)
+    session.context.resourceSelections[instance.instanceId] = []
+    expect((await compile()).items.find(item => item.reference?.bookId === other.id)?.source).toMatchObject({ instanceId: shared.instanceId })
+    delete session.context.resourceSelections[instance.instanceId]
+    session.context.instanceStates[instance.instanceId] = false
+    expect((await compile()).selectedResources).toEqual([{ instanceId: shared.instanceId, ids: [book.id, other.id] }])
   })
 
   it('世界书导入与上下文共用宏解析，只有已激活条目才读写变量', async () => {

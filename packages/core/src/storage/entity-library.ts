@@ -37,6 +37,11 @@ export class EntityLibraryStore {
         case 'folder': item.folder = action.name; break
         case 'addTags': item.tags = [...new Set([...item.tags, ...action.tags])]; break
         case 'removeTags': item.tags = item.tags.filter(tag => !action.tags.includes(tag)); break
+        case 'makeExclusive':
+          if (item.sceneId !== action.previousSceneId) throw new Error('实体归属已变化，请重新选择。')
+          item.sceneId = action.sceneId
+          this.db.prepare('UPDATE entity_refs SET pinned_at=NULL WHERE id=?').run(id)
+          break
         case 'makeGeneral':
           if (item.sceneId !== action.sceneId) throw new Error('实体归属已变化，请重新选择。')
           item.sceneId = null

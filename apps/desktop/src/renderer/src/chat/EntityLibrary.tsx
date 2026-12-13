@@ -67,7 +67,8 @@ export function EntityLibrary({ state, initialScene, close, save, remove, openSe
   const selection = results.filter(i => checkedIds.has(i.entity.id))
   const ids = selection.map(i => i.entity.id)
   const general = selection.every(i => !i.sceneId)
-  const owner = selection[0]?.sceneId
+  const owner = selection[0]?.sceneId ?? null
+  const sameOwner = selection.every(i => (i.sceneId ?? null) === owner)
   const all = !!ids.length && ids.length === results.length
   const pinned = ids.some(id => state.pinnedEntityIds.includes(id))
   const clear = () => { setChosen([]); setTask(undefined); setValue(''); setError(''); setNotice('') }
@@ -84,11 +85,18 @@ export function EntityLibrary({ state, initialScene, close, save, remove, openSe
     if (action.kind === 'folder') setFolder('')
     if (action.kind === 'removeTags') setTag('')
     const message = `已更新 ${ids.length} 个实体。`
-    if (action.kind === 'sidebar' || action.kind === 'makeGeneral') return message
+    if (action.kind === 'sidebar' || action.kind === 'makeGeneral' || action.kind === 'makeExclusive') return message
     setTask(undefined); setValue(''); setNotice(message)
   })
   const promote = async (sceneId: string) => {
-    if (await ask({ title: '转为通用实体？', description: `所选 ${ids.length} 个实体将可以单聊、加入其他场景。原场景的名册和会话不变。此操作不能撤销。`, confirmLabel: '转为通用实体', tone: 'primary' })) await organize({ kind: 'makeGeneral', sceneId })
+    if (await ask({ title: '转为通用实体？', description: `所选 ${ids.length} 个实体将可以单聊、加入其他场景。原场景的名册和会话不变。`, confirmLabel: '转为通用实体', tone: 'primary' })) await organize({ kind: 'makeGeneral', sceneId })
+  }
+  const assign = async (sceneId: string) => {
+    const target = state.scenes.find(s => s.id === sceneId)!
+    const label = scenes.find(s => s.id === sceneId)!.label
+    if (await ask({ title: `设为「${label}」专属实体？`, description: `所选 ${ids.length} 个实体将加入该场景的默认名册，只能在这里新建会话。已有会话和配置保留。${pinned ? '同时取消置顶。' : ''}不会自动移出其他场景的名册。`, confirmLabel: '确认归属', tone: 'primary' })) {
+      await organize({ kind: 'makeExclusive', previousSceneId: owner, sceneId, revision: target.revision })
+    }
   }
   const download = () => run(async () => {
     if (await window.chatsupiChat.exportNative({ format: 'chatsupi.entities', entityIds: ids })) return `已在所选位置新建文件夹，导出 ${ids.length} 个实体文件。`
@@ -119,7 +127,11 @@ export function EntityLibrary({ state, initialScene, close, save, remove, openSe
               {general && <select aria-label="调整侧栏" value="" onChange={e => { const v = e.target.value; if (v === 'show' || v === 'hide' || v === 'auto') void organize({ kind: 'sidebar', value: v }) }}>
                 <option value="" disabled>调整侧栏</option><option value="show">显示在侧栏</option><option value="hide">从侧栏收起{pinned && '并取消置顶'}</option><option value="auto">恢复自动显示</option>
               </select>}
-              {owner && selection.every(i => i.sceneId === owner) && <Button variant="secondary" onClick={() => void promote(owner)}>转为通用实体</Button>}
+              {sameOwner && !ids.includes(state.guideEntityId ?? '') && scenes.some(s => s.id !== owner) && <select aria-label="设置所属场景" value="" onChange={e => void assign(e.target.value)}>
+                <option disabled value="">{owner ? '更换所属场景' : '转为场景专属'}</option>
+                {scenes.filter(s => s.id !== owner).map(s => <option key={s.id} value={s.id}>{s.label}</option>)}
+              </select>}
+              {owner && sameOwner && <Button variant="secondary" onClick={() => void promote(owner)}>转为通用实体</Button>}
               <Button variant="secondary" onClick={() => void download()}><Download size={15} />导出</Button>
               <button type="button" className="text-button" onClick={clear}>清空选择</button>
             </>}
@@ -158,6 +170,10 @@ export function EntityLibrary({ state, initialScene, close, save, remove, openSe
               {related.map(s => <button key={s.id} className="library-scene truncate" title={s.label} onClick={() => openScene(s.id)}>{s.label}{s.profiles?.[id]?.name && ` · ${s.profiles[id].name}`}</button>)}
             </div>
             <div className="library-actions">
+              {sceneId && sessions.length > 0 && <select aria-label={`打开历史单聊：${name}`} value="" onChange={e => openSession(e.target.value)}>
+                <option disabled value="">历史单聊</option>
+                {sessions.map(s => <option key={s.id} value={s.id}>{s.title}</option>)}
+              </select>}
               {!sceneId && <button className="text-button" type="button" onClick={open}><MessageCircle size={13} />{latest ? '继续对话' : '开始单聊'}</button>}
               <button className="icon-button" title="实体设置" aria-label={`实体设置：${name}`} onClick={() => edit(entity)}><Settings2 size={15} /></button>
               <button className="icon-button" title="让助手调整此实体" aria-label={`让助手调整实体：${name}`} onClick={() => void guide({ target: { kind: 'entity', id, label: name } })}><Sparkles size={15} /></button>

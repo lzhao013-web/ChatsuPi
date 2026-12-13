@@ -96,6 +96,7 @@ function copySessionMemory(store: ChatStore, source: Session, id: string, runs: 
 }
 
 export function forkSession(store: ChatStore, registry: ModuleRegistry, global: GlobalConfiguration, source: Session, messageId: string) {
+  store.library.assertScope(source.scene?.memberIds ?? [source.entityId], source.scene?.id)
   const end = source.messages.findIndex(({ id }) => id === messageId)
   if (end < 0) throw new Error('分叉点不属于当前会话或已删除')
   const id = randomUUID(), notes = new Set<string>()

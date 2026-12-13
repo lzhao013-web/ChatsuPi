@@ -14,7 +14,7 @@ test('手动与角色绘图共用预设，授权编辑、回复版本和指定�
   const png = await readFile('apps/desktop/src/renderer/public/app-icon.png')
   const canvases: number[][] = []
   let wantsTool = false, manualReferenceId = '', uploads = 0
-  let placementPhase: 'off' | 'draw' | 'place' | 'reply' = 'off', previousResourceId = ''
+  let placementPhase: 'off' | 'draw' | 'place' | 'reply' = 'off'
   const server = createServer(async (req,res) => {
     const chunks: Buffer[] = []; for await (const chunk of req) chunks.push(Buffer.from(chunk)); const raw = Buffer.concat(chunks).toString()
     if (req.url === '/upload/image') { uploads++; res.end(JSON.stringify({ name: 'selected.png', subfolder: '' })); return }
@@ -40,7 +40,7 @@ test('手动与角色绘图共用预设，授权编辑、回复版本和指定�
         const start = drawing.indexOf('[{"id":')
         const [resource] = start < 0 ? [] : JSON.parse(drawing.slice(start)) as { id: string }[]
         submit('wrong-slot', 'place_resource', { slot: 'tasks', resourceId: resource?.id })
-        submit('old-resource', 'place_resource', { slot: 'scene_art', resourceId: previousResourceId })
+        submit('unknown-resource', 'place_resource', { slot: 'scene_art', resourceId: randomUUID() })
         submit('place-art', 'place_resource', { slot: 'scene_art', resourceId: resource?.id })
         submit('place-tasks', 'place_resource', { slot: 'tasks', content: { kind: 'list', value: ['换上斗篷', '核对行囊'] } })
         placementPhase = 'reply'
@@ -371,7 +371,6 @@ test('手动与角色绘图共用预设，授权编辑、回复版本和指定�
       .rejects.toThrow('此工具随所属模块启用')
     await tools.getByRole('button', { name: '关闭会话工具与记录' }).click()
     await context.getByRole('button', { name: '关闭上下文' }).click()
-    previousResourceId = done.replyResources!.find(resource => resource.messageId === messageId)!.id
     placementPhase = 'draw'
     const placed = await command({ type: 'send', sessionId: id, version: await version(), text: '画场景图并和换装清单一起放到面板。' })
     if (placed.kind !== 'run') throw new Error('未启动投递测试')
@@ -382,7 +381,7 @@ test('手动与角色绘图共用预设，授权编辑、回复版本和指定�
     const latest = await load(id), placedMessage = latest.session!.messages.at(-1)!
     expect(latest.illustrations?.find(picture => picture.runId === placed.id)?.references).toEqual([afterDrawing.illustrations![0].id])
     expect(latest.toolCalls.filter(call => call.runId === placed.id).map(call => [call.callId, call.status])).toEqual([
-      ['illustrate', 'succeeded'], ['wrong-slot', 'failed'], ['old-resource', 'failed'], ['place-art', 'succeeded'], ['place-tasks', 'succeeded'],
+      ['illustrate', 'succeeded'], ['wrong-slot', 'failed'], ['unknown-resource', 'failed'], ['place-art', 'succeeded'], ['place-tasks', 'succeeded'],
     ])
     const placedResources = latest.replyResources!.filter(resource => resource.messageId === placedMessage.id)
     expect(placedResources.map(resource => [resource.content.kind, resource.placement?.slot])).toEqual([['image', 'scene_art'], ['list', 'tasks']])
