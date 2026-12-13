@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Check, Copy } from 'lucide-react'
-import type { RunPage, RunSummary, SessionChatState } from '@chatsupi/core/chat-contracts'
+import type { HistoryIndex, RunSummary, SessionChatState } from '@chatsupi/core/chat-contracts'
 import { Dialog } from '../components/ui/dialog'
 import { Button } from '../components/ui/button'
 import { AttemptTrace, runStatusTones } from './ExecutionTrace'
@@ -18,9 +18,35 @@ function HistoryTrace({ run, state }: { run: RunSummary; state: SessionChatState
   </details>
 }
 
+function FrozenInput({ run, copied, copy }: { run: RunSummary; copied: boolean; copy: (json: string) => void }) {
+  const [open, setOpen] = useState(false)
+  const [json, setJson] = useState<string>()
+  const [error, setError] = useState('')
+  useEffect(() => {
+    if (!open) return
+    let current = true
+    setError('')
+    void window.chatsupiChat.historyInput(run.sessionId, run.id).then(value => {
+      if (current) setJson(value)
+    }, cause => { if (current) setError(cause instanceof Error ? cause.message : '读取冻结输入失败') })
+    return () => { current = false; setJson(undefined) }
+  }, [open, run.id, run.sessionId, run.status])
+  return <details className="inspector-disclosure mt-2" onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary><span>当时的冻结输入与逻辑来源</span></summary>
+    {open && (error ? <p role="alert" className="error-box">{error}</p> : json === undefined ? <p role="status">正在读取…</p> : <>
+      <div className="inspector-code-toolbar">
+        <Button type="button" variant="quiet" className="inspector-copy-button" onClick={() => copy(json)}>
+          {copied ? <><Check size={12} aria-hidden="true" />已复制</> : <><Copy size={12} aria-hidden="true" />复制 JSON</>}
+        </Button>
+      </div>
+      <pre>{json}</pre>
+    </>)}
+  </details>
+}
+
 export function RequestHistory({ state, close }: { state: SessionChatState; close: () => void }) {
   const sessionId = state.session.id
-  const [page, setPage] = useState<RunPage | null>(null)
+  const [page, setPage] = useState<HistoryIndex | null>(null)
   const [busy, setBusy] = useState(false), [error, setError] = useState('')
   const [filter, setFilter] = useState<'all' | 'issues'>('all')
   const [copiedKey, setCopiedKey] = useState<string | null>(null)
@@ -41,7 +67,7 @@ export function RequestHistory({ state, close }: { state: SessionChatState; clos
   const load = useCallback(async (before: string | null) => {
     setBusy(true); setError('')
     try {
-      const value = await window.chatsupiChat.history({ sessionId, before })
+      const value = await window.chatsupiChat.historyIndex({ sessionId, before })
       setPage((current) => {
         if (!current) return value
         if (before !== null) return current.next === before ? { runs: [...current.runs, ...value.runs], next: value.next } : current
@@ -98,7 +124,7 @@ export function RequestHistory({ state, close }: { state: SessionChatState; clos
             <time className="hint" dateTime={run.createdAt}>{dateTimeFormat.format(new Date(run.createdAt))}</time>
           </div>
           <p className="hint mt-1.5" title={run.result.kind === 'replace' || run.result.kind === 'extend' ? `目标消息 ID：${run.result.messageId}` : undefined}>
-            {run.requests.length} 次模型请求 · 输出 {run.text.length} 字
+            {run.sequences.length} 次模型请求 · 输出 {run.text.length} 字
           </p>
           {run.error && <p className="error-box mt-2">{run.error}</p>}
           {run.processing?.recovery === 'extra' && <p className="warning-box mt-2">正文已完成，附加处理未完成：{run.processing.issue}</p>}
@@ -110,23 +136,12 @@ export function RequestHistory({ state, close }: { state: SessionChatState; clos
               <pre>{run.text || '（没有保存的输出）'}</pre>
             </details>}
 
-          <details className="inspector-disclosure mt-2">
-            <summary>
-              <span>当时的冻结输入与逻辑来源</span>
-            </summary>
-            <div className="inspector-code-toolbar">
-              <Button type="button" variant="quiet" className="inspector-copy-button" onClick={() => void copyText(inputKey, run.inputJson)}>
-                {copiedKey === inputKey ? <><Check size={12} aria-hidden="true" />已复制</> : <><Copy size={12} aria-hidden="true" />复制 JSON</>}
-              </Button>
-            </div>
-            <pre>{run.inputJson}</pre>
-          </details>
-
-          {run.requests.map((request) => {
-            const key = `${run.id}:req:${request.sequence}`
-            return <RequestDetails key={key} request={request} copied={copiedKey === key} copy={(text) => void copyText(key, text)} />
+          <FrozenInput run={run} copied={copiedKey === inputKey} copy={text => void copyText(inputKey, text)} />
+          {run.sequences.map(sequence => {
+            const key = `${run.id}:req:${sequence}`
+            return <RequestDetails key={key} request={{ sessionId, runId: run.id, sequence }} copied={copiedKey === key} copy={(text) => void copyText(key, text)} />
           })}
-          {!run.requests.length && <p className="hint mt-2">没有捕获请求字段，不代表已发送到模型。</p>}
+          {!run.sequences.length && <p className="hint mt-2">没有捕获请求字段，不代表已发送到模型。</p>}
         </article>
       })}
     </div>

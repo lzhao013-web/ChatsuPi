@@ -19,7 +19,7 @@ import {
   type MessageEntry, type ContextEntry, type SessionContext, type Scene, type SceneSession, type MessageImage, type ChatMessage,
   type ResultTarget, type RunSummary, type RunRecord, type RunProgress, type ActiveRun,
 } from './conversation'
-import type { InputSource } from './request-snapshot'
+import type { InputSource, RequestSnapshot } from './request-snapshot'
 
 export * from './conversation'
 export type * from './request-snapshot'
@@ -253,6 +253,7 @@ export const chatCommandSchema = z.discriminatedUnion('type', [
 export const chatHistorySchema = z.object({ sessionId: id, before: id.nullable() }).strict()
 export type ChatHistoryQuery = z.infer<typeof chatHistorySchema>
 export interface RunPage { runs: RunRecord[]; next: string | null }
+export interface HistoryIndex { runs: (RunSummary & { sequences: number[] })[]; next: string | null }
 export type ChatCommand = z.infer<typeof chatCommandSchema>
 export type ToolApprovalCommand = Extract<ChatCommand, { type: 'tool.approve' }>
 export type ChatResult = { kind: 'settings'; version: number } | { kind: 'entity' | 'run' | 'preset'; id: string }
@@ -296,6 +297,9 @@ export interface ChatApi {
   load: (sessionId: string | null) => Promise<ChatState>
   command: (command: ChatCommand) => Promise<ChatResult>
   history: (query: ChatHistoryQuery) => Promise<RunPage>
+  historyIndex: (query: ChatHistoryQuery) => Promise<HistoryIndex>
+  historyInput: (sessionId: string, runId: string) => Promise<string>
+  historyRequest: (sessionId: string, runId: string, sequence: number) => Promise<RequestSnapshot>
   previewInput: (query: ChatInputPreviewQuery) => Promise<ChatInputPreview>
   previewWorldBooks: (query: ChatInputPreviewQuery) => Promise<WorldBookPreview>
   connectionModels: (connectionId: string) => Promise<AvailableModel[]>

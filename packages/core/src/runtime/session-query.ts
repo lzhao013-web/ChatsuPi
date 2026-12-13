@@ -207,6 +207,12 @@ export class SessionQuery {
       })),
     }
   }
+  historyIndex(sessionId: string, before: string | null) {
+    this.store.session(sessionId)
+    return this.store.historyIndex(sessionId, before)
+  }
+  historyInput(sessionId: string, runId: string) { return this.store.inputJson(sessionId, runId) }
+  historyRequest(sessionId: string, runId: string, sequence: number) { return this.store.request(sessionId, runId, sequence) }
   history(sessionId: string, before: string | null) {
     this.store.session(sessionId)
     return this.store.history(sessionId, before)

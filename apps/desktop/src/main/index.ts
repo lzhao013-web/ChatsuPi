@@ -469,6 +469,19 @@ async function bootstrap(): Promise<void> {
     try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes) } catch { throw new Error('预设文件须使用 UTF-8 编码') }
     return importSillyTavernPreset(name, text, options === undefined ? undefined : presetImportOptionsSchema.parse(options))
   })
+  ipcMain.handle(chatChannels.historyIndex, (event, input: unknown) => {
+    assertSender(event)
+    const query = chatHistorySchema.parse(input)
+    return chat.query.historyIndex(query.sessionId, query.before)
+  })
+  ipcMain.handle(chatChannels.historyInput, (event, sessionId, runId) => {
+    assertSender(event)
+    return chat.query.historyInput(z.uuid().parse(sessionId), z.uuid().parse(runId))
+  })
+  ipcMain.handle(chatChannels.historyRequest, (event, sessionId, runId, sequence) => {
+    assertSender(event)
+    return chat.query.historyRequest(z.uuid().parse(sessionId), z.uuid().parse(runId), z.int().nonnegative().parse(sequence))
+  })
   ipcMain.handle(chatChannels.history, (event, input: unknown) => {
     assertSender(event)
     const query = chatHistorySchema.parse(input)

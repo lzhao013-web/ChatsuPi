@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Check, Copy } from 'lucide-react'
 import type { RequestLocation, RequestSnapshot, RequestSource } from '@chatsupi/core/chat-contracts'
 import { Button } from '../components/ui/button'
@@ -38,12 +38,29 @@ function Field({ payload, location }: { payload: Record<string, unknown>; locati
   </div>
 }
 
-export function RequestDetails({ request, copied, copy }: { request: RequestSnapshot; copied: boolean; copy: (text: string) => void }) {
+type RequestRef = { sessionId: string; runId: string; sequence: number }
+
+export function RequestDetails({ request, copied, copy }: { request: RequestSnapshot | RequestRef; copied: boolean; copy: (text: string) => void }) {
   const [expanded, setExpanded] = useState(false)
+  const [raw, setRaw] = useState(false)
+  const [loaded, setLoaded] = useState<RequestSnapshot>()
+  const [error, setError] = useState('')
+  const { sessionId, runId } = 'runId' in request ? request : { sessionId: null, runId: null }
+  const { sequence } = request
+  useEffect(() => {
+    if (!expanded || !sessionId || !runId) return
+    let current = true
+    setError('')
+    void window.chatsupiChat.historyRequest(sessionId, runId, sequence).then(value => {
+      if (current) setLoaded(value)
+    }, cause => { if (current) setError(cause instanceof Error ? cause.message : '读取请求失败') })
+    return () => { current = false; setLoaded(undefined) }
+  }, [expanded, sessionId, runId, sequence])
+  const snapshot = 'payloadJson' in request ? request : loaded
   const [sourceId, setSourceId] = useState('')
   const outputId = useId()
-  const payload = parsePayload(request.payloadJson)
-  const sources = request.sources
+  const payload = useMemo(() => snapshot && parsePayload(snapshot.payloadJson), [snapshot])
+  const sources = snapshot?.sources
   const initial = sources?.find((item) => item.locations.length > 0) ?? sources?.[0]
   const source = sources?.find((item) => item.id === sourceId) ?? initial
   const messages = payload?.contents ?? payload?.messages
@@ -55,7 +72,8 @@ export function RequestDetails({ request, copied, copy }: { request: RequestSnap
     toolCount > 0 ? `${toolCount} 个工具` : null].filter(Boolean).join(' · ')
   return <details className="inspector-disclosure request-details mt-2" onToggle={(event) => setExpanded(event.currentTarget.open)}>
     <summary><span>实际请求字段 #{request.sequence}</span>{meta && <span className="inspector-summary-meta">{meta}</span>}</summary>
-    {expanded && <>
+    {expanded && !snapshot && (error ? <p role="alert" className="error-box">{error}</p> : <p role="status">正在读取…</p>)}
+    {expanded && snapshot && <>
       {sources && source && payload ? <div className="request-source">
         <label>请求来源
           <select value={source.id} onChange={(event) => setSourceId(event.target.value)} aria-controls={outputId}>
@@ -71,14 +89,14 @@ export function RequestDetails({ request, copied, copy }: { request: RequestSnap
           {source.locations.length > 0 ? source.locations.map((location) => <Field key={pathLabel(location.path)} payload={payload} location={location} />) : <p className="hint">未定位到请求字段</p>}
         </div>
       </div> : sources === null ? <p className="hint mt-2">旧请求没有来源映射。</p> : null}
-      <details className="inspector-disclosure mt-2">
+      <details className="inspector-disclosure mt-2" onToggle={event => setRaw(event.currentTarget.open)}>
         <summary>原始请求 JSON</summary>
         <div className="inspector-code-toolbar">
-          <Button type="button" variant="quiet" className="inspector-copy-button" onClick={() => copy(request.payloadJson)}>
+          <Button type="button" variant="quiet" className="inspector-copy-button" onClick={() => copy(snapshot.payloadJson)}>
             {copied ? <><Check size={12} aria-hidden="true" />已复制</> : <><Copy size={12} aria-hidden="true" />复制 JSON</>}
           </Button>
         </div>
-        <pre tabIndex={0}>{request.payloadJson}</pre>
+        {raw && <pre tabIndex={0}>{snapshot.payloadJson}</pre>}
       </details>
     </>}
   </details>
