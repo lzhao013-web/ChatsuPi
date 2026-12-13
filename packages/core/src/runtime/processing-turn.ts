@@ -24,7 +24,7 @@ export function previousFields(store: ProcessingStore, plan: FrozenStep[], compi
 export class ProcessingTurn {
   readonly io: ProcessingIO
   readonly data: ProcessingStore
-  constructor(readonly store: ChatStore, readonly runId: string, readonly hold: boolean, readonly work: Work, prepare: PrepareModel, signal: AbortSignal, sessionId: string, budget: RunBudget | undefined, readonly notify: () => void) {
+  constructor(readonly store: ChatStore, readonly runId: string, readonly hold: boolean, readonly work: Work, prepare: PrepareModel, signal: AbortSignal, sessionId: string, budget: RunBudget | undefined, readonly notify: (detailOnly: boolean) => void) {
     this.data = new ProcessingStore(store.db)
     this.io = { prepare, signal, sessionId, budget, startedAt: performance.now(), usage: { requests: 0, calls: 0, milliseconds: 0 }, changed: () => this.save(), snapshot: (payload, a) => {
       const n = this.data.nextRequest(runId), body = JSON.parse(requestFields(payload)) as Record<string, unknown>
@@ -33,11 +33,21 @@ export class ProcessingTurn {
   }
   get detail() { return this.work.detail }
   get usage() { return usedBudget(this.io) }
+  recordMainRequest(sequence: number) {
+    this.detail.mainRequests.push(sequence)
+    this.persist()
+    // 首次请求前可能还写入了宏变量。工具循环内的后续请求只改变展开后的处理详情。
+    this.notify(this.detail.mainRequests.length > 1)
+  }
   save(recovery?: ProcessingSummary['recovery'], issue?: string) {
+    this.persist(recovery, issue)
+    this.notify(false)
+  }
+  private persist(recovery?: ProcessingSummary['recovery'], issue?: string) {
     const summary = summarize(this.detail, this.hold)
     if (recovery) summary.recovery = recovery
     if (issue) summary.issue = issue
-    this.data.save(this.runId, summary, this.detail); this.notify()
+    this.data.save(this.runId, summary, this.detail)
   }
   async before(plan: FrozenStep[], compiled: CompiledContext, session: Session, userId: string | null) {
     for (const p of plan.filter(p => p.stage === 'before')) {

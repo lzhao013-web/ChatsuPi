@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { applyToolEvent, type ToolEvent } from './chat-updates'
+import { createRunStream } from './session-controls'
 import { isRunCommand, type ChatCommand, type ChatResult, type ChatState, type RunProgress } from '@chatsupi/core/chat-contracts'
 
 type QuickSetting = Extract<ChatCommand, { type: 'session.model' | 'session.thinking' }>
@@ -9,16 +11,20 @@ async function afterSettings(version: number, pending?: PendingSettings) {
 }
 
 export function useChat() {
-  const [state, setState] = useState<ChatState | null>(null)
+  const [view, setView] = useState<{ snapshot: ChatState; state: ChatState } | null>(null)
+  const state = view?.state ?? null
+  const historyState = view?.snapshot.selection === 'session' ? view.snapshot : null
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [tokenRevision, updateTokenRevision] = useState(0)
-  const [progress, setProgress] = useState<Record<string, RunProgress & { runId: string }>>({})
+  const [stream] = useState(createRunStream)
+  const [phases, setPhases] = useState<Record<string, RunProgress['phase']>>({})
   const [memoryNotices, setMemoryNotices] = useState<Record<string, string>>({})
   const [forkNotices, setForkNotices] = useState<Record<string, string>>({})
   const [sceneNotices, setSceneNotices] = useState<Record<string, string | undefined>>({})
   const selected = useRef<string | null>(null)
-  const request = useRef(0)
+  const loading = useRef<ToolEvent[] | null>(null)
+  const finished = useRef(new Set<string>())
   const pendingSettings = useRef(new Map<string, PendingSettings>())
   const dismissMemoryNotice = useCallback((sessionId: string) => {
     setMemoryNotices((current) => {
@@ -29,13 +35,28 @@ export function useChat() {
     })
   }, [])
   const refresh = useCallback(async () => {
-    const sequence = ++request.current
-    const value = await window.chatsupiChat.load(selected.current)
-    if (sequence === request.current) setState(value)
-  }, [])
+    // 只接受最后发起的读取。读取期间的增量也要重放到快照，避免恢复已结束的审批。
+    const updates: ToolEvent[] = []
+    const completed = [...finished.current]
+    loading.current = updates
+    try {
+      const snapshot = await window.chatsupiChat.load(selected.current)
+      if (loading.current !== updates) return
+      setView({ snapshot, state: updates.reduce(applyToolEvent, snapshot) })
+      // 最终消息读回来之前保留流式正文，避免长会话在收尾时闪回空白。
+      if (completed.length) {
+        for (const id of completed) { finished.current.delete(id); stream.finish(id) }
+        setPhases(current => {
+          const next = { ...current }
+          for (const id of completed) delete next[id]
+          return next
+        })
+      }
+    } finally { if (loading.current === updates) loading.current = null }
+  }, [stream])
   useEffect(() => {
     void refresh().catch((error: unknown) => setError(error instanceof Error ? error.message : '读取失败'))
-    // 工具批次会连续通知。读取期间只排队一次，最后一次通知后仍会取到最新状态。
+    // 配置、资源和运行终态等需要重读的通知，在读取期间只排队一次。
     let pending = false, reading = false, subscribed = true
     const refreshEvents = async () => {
       pending = true
@@ -49,7 +70,7 @@ export function useChat() {
       reading = false
     }
     const unsubscribe = window.chatsupiChat.subscribe((event) => {
-      if (event.type === 'session.open' || event.type === 'history.changed') return
+      if (event.type === 'session.open' || event.type === 'history.changed' || (event.type === 'processing.changed' && event.detailOnly)) return
       if (event.type === 'context.tokens') {
         if (!selected.current) return
         updateTokenRevision((revision) => revision + 1)
@@ -60,18 +81,24 @@ export function useChat() {
         return
       }
       if (event.type === 'scene.turn.changed') setSceneNotices((current) => ({ ...current, [event.sessionId]: event.notice }))
-      if (event.type === 'progress') setProgress((current) => ({ ...current, [event.sessionId]: { runId: event.runId, text: event.text, thinking: event.thinking, phase: event.phase, sequence: event.sequence } }))
-      else {
-        if (event.type === 'finished') setProgress((current) => {
-          const next = { ...current }
-          if (next[event.sessionId]?.runId === event.runId) delete next[event.sessionId]
-          return next
-        })
-        void refreshEvents()
+      if (event.type === 'progress') {
+        if (stream.publish(event)) setPhases(current => ({ ...current, [event.runId]: event.phase }))
+        return
       }
+      if (event.type === 'tools') {
+        loading.current?.push(event)
+        setView(current => {
+          if (!current) return current
+          const state = applyToolEvent(current.state, event)
+          return state === current.state ? current : { ...current, state }
+        })
+        if (event.update.kind !== 'call' || !event.update.refresh) return
+      }
+      if (event.type === 'finished') finished.current.add(event.runId)
+      void refreshEvents()
     })
-    return () => { subscribed = false; request.current++; unsubscribe() }
-  }, [refresh])
+    return () => { subscribed = false; loading.current = null; unsubscribe() }
+  }, [refresh, stream])
   // 只记录界面实际打开的会话。后台刷新和预览也会读取会话，但不应改变访问顺序。
   const openedSessionId = state?.session?.id
   useEffect(() => {
@@ -95,6 +122,7 @@ export function useChat() {
     setBusy(true); setError('')
     try {
       const result = await window.chatsupiChat.command(command)
+      if (command.type === 'tool.approve' || command.type === 'stop') return result
       if (result.kind === 'session') selected.current = result.id
       if (command.type === 'session.delete' && command.sessionId === selected.current) selected.current = null
       if ((command.type === 'entity.delete' || command.type === 'scene.delete') && selected.current && command.confirmedSessionIds?.includes(selected.current)) selected.current = null
@@ -122,5 +150,5 @@ export function useChat() {
     delete next[id]
     return next
   })
-  return { state, error, setError, busy, tokenRevision, progress, memoryNotices, dismissMemoryNotice, forkNotices, dismissForkNotice, sceneNotices, select, execute, send, patchSessionSettings, refresh }
+  return { state, historyState, error, setError, busy, tokenRevision, stream, phases, memoryNotices, dismissMemoryNotice, forkNotices, dismissForkNotice, sceneNotices, select, execute, send, patchSessionSettings, refresh }
 }

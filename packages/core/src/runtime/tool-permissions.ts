@@ -27,9 +27,11 @@ export class ToolPermissions {
   private readonly temporary = new Map<string, ToolGrant>()
   private readonly pending = new Map<string, Pending>()
   constructor(private readonly store: ToolStore, private readonly sessionId: string, private readonly context: PermissionContext,
-    private readonly save: (call: ToolCallRecord) => void, private readonly notify: (callId: string, pending: boolean, approvalId: string) => void) {}
+    private readonly save: (call: ToolCallRecord, grant?: ToolGrant) => void, private readonly notify: (callId: string, pending: boolean, approvalId: string) => void) {}
 
-  get awaiting() { return this.pending.size > 0 }
+  activity(signal: AbortSignal) {
+    return { awaitingApproval: this.pending.size > 0, hasRunGrant: !signal.aborted && this.rules.some(rule => rule.effect === 'allow') }
+  }
   get rules() { return [...this.temporary.values()] }
   revoke(id: string) { return this.temporary.delete(id) }
   blocked(call: ToolCallRecord, info: ToolInfo): boolean {
@@ -103,6 +105,8 @@ export class ToolPermissions {
     call.status = 'preparing'
     pending.resolve(decision)
     this.notify(callId, false, id)
+    // 选择对象后可能还要异步准备预览，不能让已结束的审批留在界面上。
+    this.save(call, call.authorization?.source === 'granted' ? call.authorization.grant : undefined)
   }
   private issue(info: ToolInfo, candidate?: Candidate): ToolGrant {
     const { actorId, connectionKey, connection } = this.context

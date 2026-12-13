@@ -1,7 +1,7 @@
 import { panelKey } from './StatusActions'
-import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type RefObject, type ReactNode } from 'react'
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject, type ReactNode } from 'react'
 import { ArrowDown, ArrowUp, AudioLines, Check, ChevronRight, Copy, CornerDownRight, Eye, EyeOff, GitFork, Layers3, Pencil, RotateCcw, Sparkles, Trash2 } from 'lucide-react'
-import { conversationRows, type SessionChatState, type ChatCommand, type RunIntent, type RunSummary } from '@chatsupi/core/chat-contracts'
+import { conversationRows, type SessionChatState, type ChatCommand, type RunIntent, type RunProgress, type RunSummary } from '@chatsupi/core/chat-contracts'
 import { activeSpeech, speechMessage, speechVersion } from '@chatsupi/core/speech'
 import { SpeechAttachment, type useReplySpeech } from './ReplySpeech'
 import type { ReadingLayout } from '@chatsupi/core/appearance'
@@ -33,7 +33,8 @@ import type { GenerationControls } from './session-controls'
 interface Props {
   state: SessionChatState
   readingLayout: ReadingLayout
-  actions: Pick<ReturnType<typeof useChat>, 'busy' | 'send' | 'setError'>
+  actions: Pick<ReturnType<typeof useChat>, 'busy' | 'send' | 'setError' | 'historyState' | 'stream'>
+  followBottom: () => void
   generation: GenerationControls
   panels: ReturnType<typeof useSessionPanels>
   replySpeech: ReturnType<typeof useReplySpeech>
@@ -46,13 +47,23 @@ interface Props {
   follow: RefObject<boolean>
 }
 
-export function ConversationTimeline({ state, readingLayout, actions: { busy, send, setError }, generation, panels, replySpeech, perform,
+export function ConversationTimeline({ state, readingLayout, actions: { busy, send, setError, historyState, stream }, generation, panels, replySpeech, perform, followBottom,
   activeInlineEdit, setInlineEditId, lockedMessage, setEditor, choose, follow }: Props) {
   const { currentEntity: entity, session } = state
-  const { active, live, canSend, generationBlocked, statusPending, statusFailed } = generation
+  const { canSend, generationBlocked, statusPending, statusFailed } = generation
+  // 增量只改变本次运行，其他行继续使用上一次完整读取的引用。
+  const history = historyState ?? state
+  const active = history.active.find(run => run.sessionId === session.id)
+  const live = useSyncExternalStore(stream.subscribe, () => active && stream.current(active))
+  useEffect(followBottom, [followBottom, live?.text, live?.thinking, live?.phase])
   const { statusPanel, statusTurns, statusOperations, actionPanels,
     startingPanels, startingSelection, showStartingStatus, selectStartingStatus } = panels
-  const destinations = useMemo(() => configurationDestinations(state.toolCalls, state), [state])
+  const destinations = useMemo(() => configurationDestinations(history.toolCalls, history), [history])
+  const liveDestinations = useMemo(() => {
+    if (!active || state.toolCalls === history.toolCalls) return destinations
+    const links = configurationDestinations(state.toolCalls.filter(call => call.runId === active.runId), history)
+    return links.size ? new Map([...destinations, ...links]) : destinations
+  }, [state.toolCalls, active, history, destinations])
   const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null)
   const { ask, confirmDialog } = useConfirm()
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -96,7 +107,7 @@ export function ConversationTimeline({ state, readingLayout, actions: { busy, se
       return { ...row, index: message ? ++index : -1, dateLabel, rowIndex }
     })
   }, [session.messages, state.executions, state.dismissedRunIds])
-  const outcome = useCallback((attempts: RunSummary[], dismiss?: () => void) => {
+  const outcome = useCallback((state: SessionChatState, attempts: RunSummary[], dismiss?: () => void) => {
     const latest = attempts.at(-1)
     const unfinished = latest && ['failed', 'cancelled', 'interrupted'].includes(latest.status)
     const unknown = state.toolCalls.some((call) => call.status === 'unknown' && attempts.some((run) => run.id === call.runId))
@@ -117,7 +128,7 @@ export function ConversationTimeline({ state, readingLayout, actions: { busy, se
       {unfinished && <p className={`run-notice my-2 ${runStatusTones[latest.status]}`}>本次尝试：{statusNames[latest.status]}。{latest.error || '未完成输出默认不参与上下文。'}</p>}
       {recovery}{warning}
     </div> : null
-  }, [state, send, busy])
+  }, [send, busy])
   const playback = useMemo(() => ({ playId: playingId, consumed: replySpeech.consumed }), [playingId, replySpeech.consumed])
   return <>
     <ResourcePlayback.Provider value={playback}><div className="message-column" data-image-gallery>
@@ -125,12 +136,13 @@ export function ConversationTimeline({ state, readingLayout, actions: { busy, se
         ? { kind: 'scene-settings', scene: state.scenes.find(s => s.id === session.scene!.id)! }
         : { kind: 'entity', entity: state.currentEntity })}>{session.scene ? '编辑场景与成员' : '编辑指令与资料'}</button></div>}
       {rows.map(row => <TimelineRow key={row.id} row={row} rowCount={rows.length}
+        state={active?.replyId === row.id ? state : history} destinations={active?.replyId === row.id ? liveDestinations : destinations}
         live={active?.replyId === row.id ? live : undefined} copied={copiedMessageId === row.id}
         current={actionPanels.some(({ panel }) => panel.current?.messageId === row.id) ? panels : undefined}
-        {...{ state, busy, send, setError, readingLayout, replySpeech, perform, activeInlineEdit, setInlineEditId, lockedMessage,
+        {...{ busy, send, setError, readingLayout, replySpeech, perform, activeInlineEdit, setInlineEditId, lockedMessage,
           setEditor, choose, follow, active, canSend, generationBlocked, statusPending, statusFailed, statusTurns,
-          destinations, inlineByMessage, closeInlineEdit, copyMessage, outcome, ask }} />)}
-      {latestRun?.replyId === null && outcome([latestRun])}
+          inlineByMessage, closeInlineEdit, copyMessage, outcome, ask }} />)}
+      {latestRun?.replyId === null && outcome(state, [latestRun])}
       {state.resourceSurfaces?.map(surface => <section key={surface.instanceId} aria-label={surface.label} className="status-start-panel" data-image-gallery><div className="status-start-header"><h3>{surface.label}</h3></div><MessageResources items={surface.resources} /></section>)}
       {entity?.instances.filter(instance => instance.moduleId === statusPanelModuleId &&
         session.context.includedInstances.includes(instance.instanceId) && (session.context.instanceStates[instance.instanceId] ?? instance.enabled) &&
@@ -145,8 +157,9 @@ export function ConversationTimeline({ state, readingLayout, actions: { busy, se
   </>
 }
 
-type RowProps = Omit<Props, 'generation' | 'actions' | 'panels'> & Props['actions'] &
-  Pick<GenerationControls, 'active' | 'live' | 'canSend' | 'generationBlocked' | 'statusPending' | 'statusFailed'> & {
+type RowProps = Omit<Props, 'generation' | 'actions' | 'panels' | 'followBottom'> & Pick<Props['actions'], 'busy' | 'send' | 'setError'> &
+  Pick<GenerationControls, 'active' | 'canSend' | 'generationBlocked' | 'statusPending' | 'statusFailed'> & {
+    live?: RunProgress
     row: ReturnType<typeof conversationRows>[number] & { index: number; rowIndex: number; dateLabel: string }
     rowCount: number
     copied: boolean
@@ -156,7 +169,7 @@ type RowProps = Omit<Props, 'generation' | 'actions' | 'panels'> & Props['action
     inlineByMessage: Map<string, ReplyResource[]>
     closeInlineEdit: (id: string) => void
     copyMessage: (id: string, text: string) => Promise<void>
-    outcome: (attempts: RunSummary[], dismiss?: () => void) => ReactNode
+    outcome: (state: SessionChatState, attempts: RunSummary[], dismiss?: () => void) => ReactNode
     ask: ReturnType<typeof useConfirm>['ask']
   }
 
@@ -231,7 +244,7 @@ const TimelineRow = memo(function TimelineRow({ row, rowCount, live, copied, cur
   if (!message) return <article key={id} className="message-card from-assistant execution-message" aria-label="助手执行记录" data-testid="execution-message" data-reply-id={id}>
     {session.scene && <div className="message-meta"><strong>{author?.name}</strong></div>}
     {detached && <div className="message-meta">原定位消息已删除</div>}
-    {outcome(attempts, generating ? undefined : () => send({ type: 'execution.dismiss', sessionId: session.id, runId: attempts.at(-1)!.id }))}
+    {outcome(state, attempts, generating ? undefined : () => send({ type: 'execution.dismiss', sessionId: session.id, runId: attempts.at(-1)!.id }))}
     <ReplyActivity {...{ attempts, message, state, send, busy, renderText, displayMode }} live={generating ? live : undefined}>{liveContent(id, renderText)}</ReplyActivity>
     {!!destinations?.get(attempts.at(-1)?.id ?? '')?.size && <div className="reply-footer">{destinationLinks(attempts)}</div>}
     <MessageResources items={inlineByMessage.get(id)?.filter(r => attempts.some(a => a.id === r.versionKey)) ?? []} />
@@ -263,7 +276,7 @@ const TimelineRow = memo(function TimelineRow({ row, rowCount, live, copied, cur
         {generating ? <>{((extending && message.author !== 'model') || shownAttempts.some(r => r.processing?.hold)) && message.text && (message.author === 'model' ? renderText(message.text) : <MarkdownContent text={message.text} className="message-text chat-prose" />)}{liveContent(id, renderText)}</>
           : message.text && (message.author === 'model' ? renderText(message.text) : <MarkdownContent text={message.text} className="message-text chat-prose" />)}
       </ReplyActivity>
-      {outcome(attempts)}
+      {outcome(state, attempts)}
     </>
   return <Fragment key={id}>
     {dateLabel && <div className="message-date-divider" role="separator" aria-label={dateLabel}><span>{dateLabel}</span></div>}

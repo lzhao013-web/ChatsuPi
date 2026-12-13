@@ -38,7 +38,7 @@ import { WorkspaceDialogs, type Editor, type OpenGuide } from './WorkspaceDialog
 import { WorkspaceNavigation, type NavigationItem } from './WorkspaceNavigation'
 import { ConversationTimeline } from './ConversationTimeline'
 import { Composer } from './Composer'
-import { currentProgress, type GenerationControls } from './session-controls'
+import type { GenerationControls } from './session-controls'
 
 function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
@@ -47,7 +47,7 @@ function isEditableTarget(target: EventTarget | null): boolean {
 
 export function Workspace() {
   const actions = useChat()
-  const { state, error, setError, busy, tokenRevision, progress, memoryNotices, dismissMemoryNotice, forkNotices, dismissForkNotice, select, execute, send, refresh } = actions
+  const { state, error, setError, busy, tokenRevision, phases, memoryNotices, dismissMemoryNotice, forkNotices, dismissForkNotice, select, execute, send, refresh } = actions
   const [editor, setEditor] = useState<Editor | null>(null)
   const [notificationSessionId, setNotificationSessionId] = useState<string | null>(null)
   const [entityId, setEntityId] = useState<string | null>(null)
@@ -138,17 +138,19 @@ export function Workspace() {
   const visibleBookCount = active ? active.worldBooks.length : nextBooks?.ok ? nextBooks.books.length : null
   const bookStatus = visibleBookCount === null ? nextBooks?.ok === false ? '世界书预览不可用' : '正在检查世界书'
     : `${active ? '本次生成' : '下一次预计'}有 ${visibleBookCount} 本世界书参与`
-  const lockedMessage = useCallback((id: string | undefined) => !!id && ((statusPending && statusPanel?.current?.messageId === id) || active?.userMessageId === id || ((active?.result.kind === 'replace' || active?.result.kind === 'extend') && active.result.messageId === id)), [statusPending, statusPanel, active])
-  const live = active && currentProgress(active, progress[active.sessionId])
+  const userMessageId = active?.userMessageId, targetId = active && active.result.kind !== 'append' ? active.result.messageId : null
+  const lockedMessage = useCallback((id: string | undefined) => !!id && ((statusPending && statusPanel?.current?.messageId === id) || userMessageId === id || targetId === id), [statusPending, statusPanel, userMessageId, targetId])
+  const phase = active && (phases[active.runId] ?? active.phase)
   const activeInlineEdit = inlineEditId && session?.messages.some((item) => item.id === inlineEditId) && !lockedMessage(inlineEditId) ? inlineEditId : null
   const generationBlocked = !!editor || !!activeInlineEdit || sceneTurn !== null
   useEffect(() => { setInlineEditId(null); setImmersiveSession(null); setAtBottom(true) }, [sessionId])
-  useEffect(() => {
+  const followBottom = useCallback(() => {
     if (follow.current && scroll.current) {
       scroll.current.scrollTop = scroll.current.scrollHeight
       setAtBottom(true)
     }
-  }, [immersive, session?.settings.readingLayout, appearance?.readingLayout, session?.messages.length, live?.text, live?.thinking, live?.phase, session?.id, state?.toolCalls, state?.runSteps, state?.executions])
+  }, [])
+  useEffect(followBottom, [followBottom, immersive, session?.settings.readingLayout, appearance?.readingLayout, session?.messages.length, session?.id, state?.toolCalls, state?.runSteps, state?.executions])
   const scrollToBottom = useCallback((smooth = true) => {
     const el = scroll.current
     if (!el) return
@@ -187,12 +189,13 @@ export function Workspace() {
       requestAnimationFrame(() => composerRef.current?.focus())
     } catch (cause) { setError(cause instanceof Error ? cause.message : '无法开启操作向导') }
   }
+  const guideEntityId = state?.guideEntityId, sessions = state?.sessions
   const choose = useCallback((id: string | null) => {
-    if (id && state?.guideEntityId && state.sessions.some(s => s.id === id && s.sceneId === state.guideEntityId)) { void openGuide({ resumeSessionId: id }); return }
+    if (id && guideEntityId && sessions?.some(s => s.id === id && s.sceneId === guideEntityId)) { void openGuide({ resumeSessionId: id }); return }
     follow.current = true
     if (navigationOpen) closeDrawer('navigation')
     void select(id).catch((cause: unknown) => setError(cause instanceof Error ? cause.message : '读取失败'))
-  }, [state, openGuide, navigationOpen, closeDrawer, select, setError])
+  }, [guideEntityId, sessions, openGuide, navigationOpen, closeDrawer, select, setError])
   const openNotificationSession = useEffectEvent((id: string) => {
     const target = state?.sessions.find((item) => item.id === id)
     if (!target) return
@@ -219,7 +222,7 @@ export function Workspace() {
   }, [state?.sessions])
   const canConnect = !!session && !!(state?.hasCredential || (state?.sessionModel?.provider.kind === 'openai-compatible' && state?.sessionModel.provider.authMode === 'none'))
   const canSend = canConnect && !(state?.sessionThinking?.issue)
-  const generation: GenerationControls = { active, live, generationBlocked, canConnect, canSend, statusPending, statusFailed, modelChoosesSpeaker }
+  const generation: GenerationControls = { active, phase, generationBlocked, canConnect, canSend, statusPending, statusFailed, modelChoosesSpeaker }
   useEffect(() => {
     const onShortcut = (event: KeyboardEvent) => {
       if (event.defaultPrevented || document.querySelector('dialog[open]')) return
@@ -424,7 +427,7 @@ export function Workspace() {
             setAtBottom(nearBottom)
           }}>
             <ConversationTimeline {...{ state, actions, generation, panels, replySpeech, perform, activeInlineEdit, readingLayout,
-              setInlineEditId, lockedMessage, setEditor, choose, follow }} />
+              setInlineEditId, lockedMessage, setEditor, choose, follow, followBottom }} />
           </div>
           <Composer {...{ state, actions, draftState, generation, setEditor, atBottom, scrollToBottom, follow }} editing={!!activeInlineEdit}
             exitImmersive={immersive ? toggleImmersive : undefined}

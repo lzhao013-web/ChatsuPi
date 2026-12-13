@@ -204,6 +204,33 @@ async function createHarness() {
 }
 
 describe('场景中的记忆与工具授权', () => {
+  it('读取记忆只推送调用、审批、步骤和历史增量，写入记忆才要求重读会话', async () => {
+    const { service, sessionId, sharedId, waitRun, planToolThenAnswer, events } = await createHarness()
+    planToolThenAnswer([
+      { id: 'read', args: { operation: 'read', book: sharedId, key: 'pref' } },
+      { id: 'write', args: { operation: 'upsert', book: sharedId, key: 'pref', content: '新偏好' } },
+    ], '已记下')
+    const { session } = await service.load(sessionId)
+    const result = await service.command({ type: 'send', sessionId, version: session!.version, text: '查看并修改偏好' })
+    if (result.kind !== 'run') throw new Error('未启动运行')
+    const state = await waitRun(result.id)
+    const changes = events.filter(event => event.type === 'tools')
+    const calls = changes.flatMap(event => event.update.kind === 'call' ? [event.update] : [])
+    expect(calls.filter(update => update.refresh).map(update => update.call.callId)).toEqual(['write'])
+    expect(changes.some(event => event.awaitingApproval && event.update.kind === 'call' && event.update.call.approval)).toBe(true)
+    expect(calls.flatMap(update => update.grant ? [update.grant] : [])).toEqual(state.toolGrants)
+    for (const call of state.toolCalls) {
+      const last = calls.findLast(update => update.call.callId === call.callId)
+      expect(last?.call).toEqual(call)
+      expect(last?.call.approval).toBeUndefined()
+    }
+    expect(changes.flatMap(({ update }) => update.kind === 'step' ? [update.step] : [])).toEqual(state.runSteps)
+    expect(changes.flatMap(({ update }) => update.kind === 'group' ? [update.group] : [])).toMatchObject([
+      { id: state.toolGroups[0].id, enabled: false, messages: state.toolGroups[0].messages },
+    ])
+    expect(state.toolGroups[0].enabled).toBe(true)
+  })
+
   it('公共回复随会话移动，但两个成员各自读取并授权自己的记忆本', async () => {
     const { service, sessionId, sharedId, waitRun, planToolThenAnswer, events } = await createHarness()
     const first = (await service.load(sessionId)).session!

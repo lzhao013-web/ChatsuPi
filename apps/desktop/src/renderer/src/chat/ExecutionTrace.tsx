@@ -3,7 +3,7 @@ import { LocalImagePicker } from './LocalImagePicker'
 import { AssetImage } from './Appearance'
 import { StatusAssemblyTrial } from './StatusActions'
 import { ProcessingTrace } from './ProcessingTrace'
-import { Fragment, useId, useState, type ReactNode } from 'react'
+import { Fragment, memo, useId, useState, type ReactNode } from 'react'
 import { ChevronRight, Download, ImagePlus, List, ShieldAlert } from 'lucide-react'
 import type { ReplyDisplayMode } from '@chatsupi/core/configuration'
 import type { ChatCommand, ChatMessage, ChatState, RunProgress, RunStep, RunSummary, ToolApprovalCommand, ToolApprovalOption, ToolCallRecord, ToolAuthorization } from '@chatsupi/core/chat-contracts'
@@ -119,12 +119,18 @@ function ApprovalModes({ options, selected, choose, busy, edited }: {
   </fieldset>
 }
 
-export function ToolCard({ call, state, send, busy, standalone = false }: TraceView & { call: ToolCallRecord; standalone?: boolean }) {
+type ToolCardProps = TraceView & { call: ToolCallRecord; standalone?: boolean }
+export function ToolCard({ state, ...props }: ToolCardProps) {
+  const active = state.active.some(run => run.runId === props.call.runId)
+  return <ToolCardContent {...props} active={active} sessionId={state.session?.id} imageState={props.call.imageRequest ? state : undefined} />
+}
+
+const ToolCardContent = memo(function ToolCardContent({ call, active, sessionId, imageState, send, busy, standalone = false }:
+  Omit<ToolCardProps, 'state'> & { active: boolean; sessionId?: string; imageState?: ChatState }) {
   const [selectedOption, setSelectedOption] = useState<ToolApprovalOption>()
   const [showParameters, setShowParameters] = useState(false)
   const [choice, setChoice] = useState<{ approval: boolean; expanded: boolean } | null>(null)
   const [edits, setEdits] = useState<Record<string,string> | null>(null)
-  const active = state.active.some((run) => run.runId === call.runId)
   const approval = call.approval
   const needsApproval = !!send && active && (!!approval || !!call.imageDownload)
   const expanded = choice?.approval === needsApproval ? choice.expanded : needsApproval
@@ -141,8 +147,8 @@ export function ToolCard({ call, state, send, busy, standalone = false }: TraceV
       : command ? '运行这条本机命令？'
         : `需要你授权执行：${call.tool?.label ?? call.name}`
   const decide = (decision: ToolApprovalCommand['decision'], options?: Pick<ToolApprovalCommand, 'targetChoice' | 'imageChoice' | 'denialReason'>) => {
-    if (!approval) return
-    send?.({ type: 'tool.approve', sessionId: state.session!.id, runId: call.runId, callId: call.callId, approvalId: approval.id, decision, ...options, ...(decision === 'once' && edits ? { textEdits: edits } : {}) })
+    if (!approval || !sessionId) return
+    send?.({ type: 'tool.approve', sessionId, runId: call.runId, callId: call.callId, approvalId: approval.id, decision, ...options, ...(decision === 'once' && edits ? { textEdits: edits } : {}) })
   }
   const grant = ({ duration, range }: ToolApprovalOption) => decide({ duration, range })
   const denial = <DenyApproval key={approval?.id} label={command ? '拒绝' : '拒绝调用'} disabled={busy} toolLabel={call.targetChoices || call.imageRequest ? undefined : call.tool?.label} deny={(denialReason, decision) => decide(decision, { denialReason })} />
@@ -171,7 +177,7 @@ export function ToolCard({ call, state, send, busy, standalone = false }: TraceV
           <ApprovalHead icon={<ImagePlus size={14} />} title={`为${call.imageRequest.label}选择图片`} />
           <p className="tool-approval-notice">{call.scope}</p>
           {approval?.notice && <p className="tool-approval-notice">{approval.notice}</p>}
-          <div className="tool-approval-actions"><LocalImagePicker state={state} variant="primary" disabled={busy} square={call.imageRequest.shape === 'avatar'} choose={id => decide('once', { imageChoice: id })} />
+          <div className="tool-approval-actions"><LocalImagePicker state={imageState!} variant="primary" disabled={busy} square={call.imageRequest.shape === 'avatar'} choose={id => decide('once', { imageChoice: id })} />
             {denial}</div>
         </>}
       </div> : needsApproval && approval ? <>
@@ -207,7 +213,7 @@ export function ToolCard({ call, state, send, busy, standalone = false }: TraceV
     {preview && !call.localError && call.status === 'failed' && <p className="error-box mt-2">{toolResultText(call.result)}</p>}
     {call.status === 'unknown' && <p className="warning-box mt-2">外部操作可能已经发生，请先核实，不要直接重做。</p>}
   </article>
-}
+})
 
 function approvalStatus(calls: ToolCallRecord[]) {
   if (calls.some(call => call.approval)) return '等待授权'

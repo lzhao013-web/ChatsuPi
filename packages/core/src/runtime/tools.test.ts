@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AgentTool, StreamFn } from '@earendil-works/pi-agent-core'
-import type { ToolCallRecord, RunStep } from '../contracts/tools'
+import type { ToolCallRecord, RunStep, ToolUpdate } from '../contracts/chat'
 import type { ToolStore } from '../storage/tool-store'
 import type { MainTool } from '../context/tools'
 import { RunTools } from './tools'
@@ -17,7 +17,8 @@ function fixture(execute: AgentTool['execute'], timeout?: number) {
   const resolved: MainTool = { toolId: 'test', scope: async () => 'scope',
     tool: { name: 'test', label: 'test', description: 'test', parameters: { type: 'object', properties: {} }, approvalPolicy: () => 'automatic', execute },
     info: { enabled: true, issue: null, key: 'key', instanceId: 'instance', moduleId: 'module', moduleVersion: '1', configVersion: 1, toolId: 'test', name: 'test', label: 'test', description: 'test', parameters: {} } }
-  const tools = new RunTools(store, 'session', 'run', [resolved], () => {}, () => {}, context, timeout)
+  const updates: ToolUpdate[] = []
+  const tools = new RunTools(store, 'session', 'run', [resolved], update => updates.push(update), () => {}, context, timeout)
   const executeCall = async (id: string, signal: AbortSignal) => {
     const message = assistant('准备调用工具')
     message.content.push({ type: 'toolCall', id, name: 'test', arguments: {} })
@@ -29,7 +30,7 @@ function fixture(execute: AgentTool['execute'], timeout?: number) {
     await tools.event({ type: 'tool_execution_end', toolCallId: id, toolName: 'test', result, isError: result.isError === true })
     return result
   }
-  return { tools, saved, steps, executeCall, publish }
+  return { tools, saved, steps, executeCall, publish, updates }
 }
 const success = { content: [{ type: 'text' as const, text: '完成' }], details: undefined }
 
@@ -51,10 +52,11 @@ it('执行入口只消费一次本次审批确定的工具和参数，不能绕�
 it('只有成功工具结果发布资源，模型和工具历史都不含本机展示材料', async () => {
   const resources = [{ label: '读数', content: { kind: 'number', value: 42 } }]
   for (const isError of [false, true]) {
-    const { executeCall, publish, saved } = fixture(async () => ({ ...success, isError, resources }))
+    const { executeCall, publish, saved, updates } = fixture(async () => ({ ...success, isError, resources }))
     const result = await executeCall('one', new AbortController().signal)
     expect(result).toEqual({ ...success, isError })
     expect(saved.get('one')?.result).not.toContain('读数')
+    expect(updates.filter(update => update.kind === 'call' && update.refresh)).toHaveLength(isError ? 0 : 1)
     if (isError) expect(publish).not.toHaveBeenCalled()
     else expect(publish).toHaveBeenCalledWith('run', 'instance', resources)
   }
@@ -62,7 +64,7 @@ it('只有成功工具结果发布资源，模型和工具历史都不含本机�
 
 describe('工具执行失败', () => {
   it('下一次模型请求和执行记录都包含脱敏后的具体原因', async () => {
-    const { tools, saved } = fixture(async () => {
+    const { tools, saved, updates } = fixture(async () => {
       throw new Error('绘图服务返回 HTTP 429', { cause: new Error('当日额度已用完，Bearer private-token') })
     })
     const call = assistant('')
@@ -74,7 +76,10 @@ describe('工具执行失败', () => {
     const result = streamFn.mock.calls[1][1].messages.find(message => message.role === 'toolResult')
     expect(result).toMatchObject({ toolCallId: 'one', isError: true, content: [{ type: 'text', text: expect.stringContaining('HTTP 429: 当日额度已用完') }] })
     expect(saved.get('one')).toMatchObject({ status: 'failed', result: expect.stringContaining('HTTP 429: 当日额度已用完') })
-    expect(JSON.stringify([result, saved.get('one')])).not.toContain('private-token')
+    const calls = updates.flatMap(update => update.kind === 'call' ? [update.call] : [])
+    expect(calls.map(call => call.status)).toEqual(['preparing', 'executing', 'failed'])
+    expect(calls.at(-1)).toEqual(saved.get('one'))
+    expect(JSON.stringify([result, saved.get('one'), updates])).not.toContain('private-token')
   })
 
   it('文件系统错误保留错误码，不回传本机绝对路径', async () => {

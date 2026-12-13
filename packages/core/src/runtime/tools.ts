@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import type { AgentEvent, AgentLoopConfig, AgentTool } from '@earendil-works/pi-agent-core'
 import { withCauseDetail } from '@earendil-works/pi-ai/utils/error-body'
-import type { MessageImage } from '../contracts/chat'
+import type { MessageImage, ToolGrant, ToolUpdate } from '../contracts/chat'
+import { isMemoryWrite } from './memory'
 import type { MainTool } from '../context/tools'
 import type { ToolCallRecord, ToolGroup, ToolInfo, RunStep, OutputCarrierResponse } from '../contracts/tools'
 import { ToolPermissions, type PermissionContext } from './tool-permissions'
@@ -28,21 +29,30 @@ export class RunTools {
   private sequence = 0
   private pendingStep?: RunStep
   private readonly calls = new Map<string, ToolCallRecord>()
+  private readonly callsNeedingRefresh = new Set<string>()
   readonly permissions: ToolPermissions
   private readonly approved = new Map<string, { name: string; args: unknown; apply?: PreparedToolChange['apply'] }>()
   constructor(private readonly store: ToolStore, private readonly sessionId: string, private readonly runId: string,
-    private readonly resolved: MainTool[], private readonly notify: () => void,
+    private readonly resolved: MainTool[], private readonly notify: (update: ToolUpdate) => void,
     notifyApproval: (callId: string, pending: boolean, approvalId: string) => void, context: PermissionContext, private readonly timeoutMilliseconds?: number,
     private readonly attachments: readonly MessageImage[] = [],
     private readonly fetchImage?: (url: string, signal?: AbortSignal, onProgress?: (loaded: number, total: number | null) => void) => Promise<string>, private readonly submittedImages: readonly MessageImage[] = [],
     private readonly hiddenMessages: readonly string[] = []) {
-    this.permissions = new ToolPermissions(store, sessionId, context, call => this.save(call), notifyApproval)
+    this.permissions = new ToolPermissions(store, sessionId, context, (call, grant) => this.save(call, grant), notifyApproval)
   }
   private resource(id: string) {
     const resource = this.store.resource(this.sessionId, id)
     return resource && !this.hiddenMessages.includes(resource.messageId) ? resource : undefined
   }
-  private save(call: ToolCallRecord): void { this.store.saveCall(call); this.notify() }
+  private save(call: ToolCallRecord, grant?: ToolGrant): void {
+    this.store.saveCall(call)
+    const refresh = this.callsNeedingRefresh.delete(call.callId) || isMemoryWrite(call)
+    this.notify({ kind: 'call', call: { ...call }, grant, ...(refresh && { refresh: true as const }) })
+  }
+  private saveStep(step: RunStep): void {
+    this.store.saveStep(step)
+    this.notify({ kind: 'step', step })
+  }
   private blockApproval(call: ToolCallRecord, message: string, reason?: string, signal?: AbortSignal) {
     call.status = signal?.aborted ? 'cancelled' : 'denied'
     call.result = reason && call.status === 'denied' ? `${message}\n用户拒绝理由：${reason}` : message
@@ -165,6 +175,7 @@ export class RunTools {
         let result: ModuleToolResult
         if ('prepareChange' in tool) {
           if (!approved.apply) throw new ToolError('没有已批准的修改，请重新提交')
+          if (call.changePreview?.kind === 'configuration') this.callsNeedingRefresh.add(id)
           result = await approved.apply(combined)
         } else {
           const toolContext = resourceSlots ? { ...context, placeResource: (resourceId: string, slot: string) => {
@@ -176,6 +187,7 @@ export class RunTools {
               if (!target) throw new ToolError('投递位置不存在，或不接收图片。')
               combined?.throwIfAborted()
               this.store.publish(this.runId, info.instanceId, [{ label: target.label, slot, content: { kind: 'image', value: image.assetId } }])
+              this.callsNeedingRefresh.add(id)
               return
             }
             if (!resourceSlots.some(target => target.slot === slot && target.type === resource.content.kind)) {
@@ -184,6 +196,7 @@ export class RunTools {
             combined?.throwIfAborted()
             if (resource.versionKey === this.runId) this.store.placeResource(this.sessionId, resourceId, { instanceId: info.instanceId, slot })
             else this.store.publish(this.runId, info.instanceId, [{ label: resource.label, slot, content: resource.content }])
+            this.callsNeedingRefresh.add(id)
           } } : context
           result = call.approvedText && approvalText ? await approvalText.execute(id, args, call.approvedText, combined!) : await tool.execute(id, args, combined, update, toolContext)
         }
@@ -195,6 +208,7 @@ export class RunTools {
             throw new ToolError('投递位置不存在，或不接收这种资源。')
           }
           const published = this.store.publish(this.runId, info.instanceId, resources)
+          this.callsNeedingRefresh.add(id)
           const notes: string[] = []
           const ownResourceNote = onResourcesPublished?.(published)
           if (ownResourceNote) notes.push(ownResourceNote)
@@ -231,8 +245,7 @@ export class RunTools {
         ...(input + output + cacheRead + cacheWrite > 0 ? { usage: { input, output, cacheRead, cacheWrite, totalTokens, ...(cacheReadReported ? { cacheReadReported: true as const } : {}), ...(reasoning === undefined ? {} : { reasoning }) } } : {}),
         toolCallIds: event.message.content.filter((block) => block.type === 'toolCall').map((block) => block.id) }
       this.pendingStep = step.toolCallIds.length && event.message.stopReason !== 'length' ? step : undefined
-      this.store.saveStep(step)
-      this.notify()
+      this.saveStep(step)
     } else if (event.type === 'tool_execution_start') {
       if (this.calls.has(event.toolCallId)) throw new Error('同一次运行重复使用工具调用 ID')
       const call: ToolCallRecord = { runId: this.runId, step: this.sequence, callId: event.toolCallId, name: event.toolName,
@@ -252,15 +265,16 @@ export class RunTools {
       const group: ToolGroup = { id: randomUUID(), runId: this.runId, beforeMessageId: null,
         messages: structuredClone([event.message, ...event.toolResults]), enabled: false }
       this.groups.push(group); this.store.saveGroup(this.sessionId, group)
+      this.notify({ kind: 'group', group: { ...group } })
     }
   }
   private omitPendingText(): void {
     const step = this.pendingStep
     this.pendingStep = undefined
     if (!step?.text) return
-    delete step.textInReply
-    this.store.saveStep({ ...step, toolTextOmitted: true })
-    this.notify()
+    const omitted = { ...step, toolTextOmitted: true as const }
+    delete omitted.textInReply
+    this.saveStep(omitted)
   }
   settle(): void {
     this.omitPendingText()

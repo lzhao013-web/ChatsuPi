@@ -41,7 +41,7 @@ interface Props {
 export function Composer({ state, actions, draftState, generation, setEditor, editing, atBottom, scrollToBottom, follow, inputPreview, exitImmersive }: Props) {
   const { session, sceneTurn } = state
   const { busy, execute, send, setError, patchSessionSettings, sceneNotices } = actions
-  const { active, live, generationBlocked, canSend, canConnect, statusPending, statusFailed, modelChoosesSpeaker } = generation
+  const { active, phase, generationBlocked, canSend, canConnect, statusPending, statusFailed, modelChoosesSpeaker } = generation
   const { images, references, text: draft, hasDraft, intent: composerIntent, composing, composerRef, attachImages } = draftState
   const [importingImages, setImportingImages] = useState(false)
   const modelBlockerId = useId()
@@ -140,7 +140,7 @@ export function Composer({ state, actions, draftState, generation, setEditor, ed
           onClick={() => send({ type: 'scene.auto-reply', sessionId: session.id, version: session.version })}><Play size={12} />自动接话</Button>}
         {sceneTurn
           ? <Button className="composer-primary" disabled={sceneTurn.phase === 'stopping'} onClick={() => send({ type: 'scene.stop-turn', sessionId: session.id, activityId: sceneTurn.id })}><Square size={15} />{sceneTurn.kind === 'auto' ? '停止接话' : '停止生成'}</Button>
-          : active ? <Button className="composer-primary" disabled={busy} onClick={() => send({ type: 'stop', sessionId: session.id, runId: active.runId })}><Square size={15} />{active.hasRunGrant ? '收回授权并停止' : live?.phase === 'settling' ? '停止处理' : '停止生成'}</Button>
+          : active ? <Button className="composer-primary" disabled={busy} onClick={() => send({ type: 'stop', sessionId: session.id, runId: active.runId })}><Square size={15} />{active.hasRunGrant ? '收回授权并停止' : phase === 'settling' ? '停止处理' : '停止生成'}</Button>
           : <Button className="composer-primary" disabled={busy || importingImages || statusPending || statusFailed || generationBlocked || !canSend} title={statusFailed ? '请先重试或跳过状态结算' : editing ? '请先保存或取消正在编辑的消息' : submitHint} aria-describedby={!canSend ? modelBlockerId : undefined} onClick={() => void submit()}>{hasDraft ? <><Send size={15} />发送</> : <><Sparkles size={15} />生成回复</>}</Button>}
       </div>
     </div>

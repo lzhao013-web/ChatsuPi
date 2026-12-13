@@ -259,12 +259,17 @@ export type ToolApprovalCommand = Extract<ChatCommand, { type: 'tool.approve' }>
 export type ChatResult = { kind: 'settings'; version: number } | { kind: 'entity' | 'run' | 'preset'; id: string }
   | { kind: 'session'; id: string; sceneId?: string }
   | { kind: 'status-action'; replyIssue: string } | { kind: 'draft'; text: string } | { kind: 'done' }
+export type ToolUpdate =
+  | { kind: 'call'; call: ToolCallRecord; grant?: ToolGrant; refresh?: true }
+  | { kind: 'step'; step: RunStep }
+  | { kind: 'group'; group: ToolGroup }
 export type ChatEvent = ({ type: 'progress'; sessionId: string; runId: string } & RunProgress)
   | { type: 'finished'; sessionId: string; runId: string; replySaved: boolean }
-  | { type: 'tools'; sessionId: string; runId: string }
+  | { type: 'tools'; sessionId: string; runId: string; awaitingApproval: boolean; hasRunGrant: boolean; update: ToolUpdate }
   | { type: 'tool.approval'; sessionId: string; runId: string; callId: string; approvalId: string; pending: boolean }
   | { type: 'memory.notice' | 'session.fork.notice'; sessionId: string; message: string }
-  | { type: 'status.changed' | 'processing.changed' | 'resources.changed'; sessionId: string }
+  | { type: 'status.changed' | 'resources.changed'; sessionId: string }
+  | { type: 'processing.changed'; sessionId: string; detailOnly?: boolean }
   | { type: 'scene.turn.changed'; sessionId: string; notice?: string }
   | { type: 'session.title' | 'session.open' | 'history.changed'; sessionId: string }
   | { type: 'context.tokens' }

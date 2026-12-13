@@ -10,13 +10,12 @@ import { EntityAvatar } from './Appearance'
 import { SceneAvatar } from './SceneEditor'
 import type { useWorkspaceDrawers } from './useWorkspaceDrawers'
 import type { Editor, OpenGuide } from './WorkspaceDialogs'
-import { currentProgress } from './session-controls'
 
 export type NavigationItem = Entity | UnavailableEntity | { scene: Scene; id: string; name: string }
 
 interface Props {
   state: ChatState
-  actions: Pick<ReturnType<typeof useChat>, 'busy' | 'send' | 'execute' | 'setError' | 'progress'>
+  actions: Pick<ReturnType<typeof useChat>, 'busy' | 'send' | 'execute' | 'setError' | 'phases'>
   drawers: Pick<ReturnType<typeof useWorkspaceDrawers>, 'navigationOpen' | 'navigationCollapsed' | 'closeDrawer' | 'collapseNavigation' | 'desktopNavClose'>
   brand: ReactNode
   selectedGroupId: string | null
@@ -30,7 +29,7 @@ interface Props {
   deleteScene: (scene: Scene) => Promise<boolean>
 }
 
-export function WorkspaceNavigation({ state, actions: { busy, send, execute, setError, progress }, drawers, brand, selectedGroupId,
+export function WorkspaceNavigation({ state, actions: { busy, send, execute, setError, phases }, drawers, brand, selectedGroupId,
   sessionsByEntity, activeBySession, allEntities, setEntityId, choose, setEditor, openGuide, deleteScene }: Props) {
   const { navigationOpen, navigationCollapsed, closeDrawer, collapseNavigation, desktopNavClose } = drawers
   const { session } = state
@@ -112,7 +111,7 @@ export function WorkspaceNavigation({ state, actions: { busy, send, execute, set
             </div>
             <div id={`entity-sessions-${item.id}`} className="session-list" hidden={selectedGroupId !== item.id}>{entitySessions.map((summary) => {
               const run = activeBySession.get(summary.id)
-              const phase = run && (run.awaitingApproval ? 'approval' : currentProgress(run, progress[summary.id]).phase)
+              const phase = run && (run.awaitingApproval ? 'approval' : phases[run.runId] ?? run.phase)
               return <div className={`session-row ${session?.id === summary.id ? 'selected' : ''}`} key={summary.id}>
                 <button className="session-link" title={summary.title} aria-description={phase && phaseLabels[phase]} aria-current={session?.id === summary.id ? 'page' : undefined} onClick={() => { setEntityId(item.id); choose(summary.id) }}>
                   <SessionTitleLabel title={summary.title} generating={state.generatingTitles.includes(summary.id)} />

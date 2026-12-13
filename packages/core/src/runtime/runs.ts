@@ -1,7 +1,7 @@
 import { speaker as sceneSpeaker, speakerSettings } from './scene-profile'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
-import type { ActiveRun, ChatEvent, Entity, RunIntent, Session, ToolApprovalCommand } from '../contracts/chat'
+import type { ActiveRun, ChatEvent, Entity, RunIntent, RunProgress, Session, ToolApprovalCommand } from '../contracts/chat'
 import type { PrepareModel } from './chat-dependencies'
 import type { ProcessingResume } from '../contracts/processing-resume'
 import type { OutputCarrierResponse } from '../contracts/tools'
@@ -79,7 +79,7 @@ export class RunService {
     return [...this.active.values()].map(({ state, tools, controller, turn }) => {
       const step = turn?.detail.attempts.at(-1)
       return { ...state, processingStep: step?.state === 'running' ? step.name : undefined,
-        awaitingApproval: tools.permissions.awaiting, hasRunGrant: tools.permissions.rules.some(rule => rule.effect === 'allow') && !controller.signal.aborted }
+        ...tools.permissions.activity(controller.signal) }
     })
   }
   memoryOwner(id: string, writersOnly = false): string | null {
@@ -172,7 +172,7 @@ export class RunService {
     const turn = plan.length ? new ProcessingTurn(this.store, runId, hold, {
       trigger: processingTrigger, target: operation.result.kind, previous: previousFieldsUsed,
       detail: { ...emptyDetail(), attempts: input.before.map(step => ({ ...step, request: undefined, tokens: undefined })), main: { profile: `${resolved.profile.name} · ${resolved.profile.modelId}`, connection: resolved.connection.name } },
-    }, this.prepareRetained, controller.signal, session.id, global.runBudget, () => this.emit({ type: 'processing.changed', sessionId: session.id })) : undefined
+    }, this.prepareRetained, controller.signal, session.id, global.runBudget, detailOnly => this.emit({ type: 'processing.changed', sessionId: session.id, detailOnly })) : undefined
     this.store.transaction(() => {
       for (const [bookId, entries] of memoryPlan.nextEntries) memoryStore.restore(bookId, entries)
       if (sessionChanged) this.store.saveSession(session)
@@ -186,8 +186,8 @@ export class RunService {
     this.emit({ type: 'history.changed', sessionId: session.id })
     const startNotice = retained ? null : formatMemoryNotice(operation.result.kind === 'replace' ? 'regenerate-start' : 'retry', memoryPlan)
     if (startNotice) this.emit({ type: 'memory.notice', sessionId: session.id, message: startNotice })
-    const runTools = new RunTools(toolStore, session.id, runId, resolvedTools,
-      () => this.emit({ type: 'tools', sessionId: session.id, runId }),
+    const runTools: RunTools = new RunTools(toolStore, session.id, runId, resolvedTools,
+      update => this.emit({ type: 'tools', sessionId: session.id, runId, update, ...runTools.permissions.activity(controller.signal) }),
       (callId, pending, approvalId) => this.emit({ type: 'tool.approval', sessionId: session.id, runId, callId, approvalId, pending }),
       permissionContext(entity, session, resolved.connection, global.autoApproveAllTools),
       global.runBudget?.toolMilliseconds, attachments, this.fetchImage, user?.images, session.context.hiddenMessages)
@@ -201,7 +201,13 @@ export class RunService {
         let sequence = 0, cacheReadReported = false
         let usage = { requests: 0, calls: 0, milliseconds: 0 }
         let carrierResponse: OutputCarrierResponse | undefined
-        const publishProgress = () => this.emit({ type: 'progress', sessionId: session.id, runId, text: state.text, thinking: state.thinking, phase: state.phase, sequence: state.sequence })
+        let lastProgress: RunProgress | undefined
+        const publishProgress = () => {
+          const { text, thinking, phase, sequence } = state
+          if (lastProgress?.sequence === sequence && lastProgress.phase === phase && lastProgress.text === text && lastProgress.thinking === thinking) return
+          lastProgress = { text, thinking, phase, sequence }
+          this.emit({ type: 'progress', sessionId: session.id, runId, ...lastProgress })
+        }
         let processingError: string | null = null
         const main = async (): Promise<ExecutionResult> => {
           if (turn && hasPre) {
@@ -257,7 +263,7 @@ export class RunService {
               cacheReadReported = false
               const n = turn ? data.nextRequest(runId) : ++sequence
               this.store.snapshot(runId, n, requestFields(payload), mapRequest(payload, model, runTools.groups))
-              if (turn) { turn.detail.mainRequests.push(n); turn.save() }
+              turn?.recordMainRequest(n)
               this.emit({ type: 'history.changed', sessionId: session.id })
             } },
           })
