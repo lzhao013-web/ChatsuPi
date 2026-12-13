@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import type { RunIntent } from '@chatsupi/core/chat-contracts'
 import { referenceLabel, type GuideReference } from './ConfigurationGuide'
 
@@ -12,15 +12,15 @@ export function useComposerDraft(sessionId: string | undefined) {
   const composing = useRef(false)
   const { text, images, references } = sessionId ? drafts[sessionId] ?? empty : empty
   const hasDraft = !!text.trim() || images.length > 0
-  const update = (id: string, change: (previous: Draft) => Draft) => {
+  const update = useCallback((id: string, change: (previous: Draft) => Draft) => {
     setDrafts(current => ({ ...current, [id]: change(current[id] ?? empty) }))
-  }
-  const attachImages = (id: string, ids: string[]) => update(id, previous => ({ ...previous, images: [...new Set([...previous.images, ...ids])] }))
-  const guideDraft = (id: string, target?: GuideReference, prompt?: string) => update(id, previous => {
+  }, [])
+  const attachImages = useCallback((id: string, ids: string[]) => update(id, previous => ({ ...previous, images: [...new Set([...previous.images, ...ids])] })), [update])
+  const guideDraft = useCallback((id: string, target?: GuideReference, prompt?: string) => update(id, previous => {
     const refs = prompt ? [] : previous.references
     return { ...previous, text: prompt || previous.text,
       references: target ? [...refs.filter(r => r.id !== target.id || r.kind !== target.kind), target] : refs }
-  })
+  }), [update])
   const intent = (): RunIntent => {
     if (!hasDraft) return { type: 'generate' }
     const content = references.length ? `${references.map(r => `${referenceLabel(r)}（ID：${r.id}）`).join('\n')}\n\n${text}` : text

@@ -110,7 +110,7 @@ export function Workspace() {
   const forkNotice = session ? forkNotices[session.id] : undefined
   const sessionId = session?.id, sessionVersion = session?.version
   const draftState = useComposerDraft(sessionId)
-  const { text: draft, hasDraft, composerRef, attachImages, intent: composerIntent } = draftState
+  const { text: draft, hasDraft, composerRef, attachImages, guideDraft, intent: composerIntent } = draftState
   const toggleImmersive = useCallback(() => {
     setImmersiveSession(immersive ? null : sessionId ?? null)
     requestAnimationFrame(() => composerRef.current?.focus({ preventScroll: true }))
@@ -138,7 +138,7 @@ export function Workspace() {
   const visibleBookCount = active ? active.worldBooks.length : nextBooks?.ok ? nextBooks.books.length : null
   const bookStatus = visibleBookCount === null ? nextBooks?.ok === false ? '世界书预览不可用' : '正在检查世界书'
     : `${active ? '本次生成' : '下一次预计'}有 ${visibleBookCount} 本世界书参与`
-  const lockedMessage = (id: string | undefined) => !!id && ((statusPending && statusPanel?.current?.messageId === id) || active?.userMessageId === id || ((active?.result.kind === 'replace' || active?.result.kind === 'extend') && active.result.messageId === id))
+  const lockedMessage = useCallback((id: string | undefined) => !!id && ((statusPending && statusPanel?.current?.messageId === id) || active?.userMessageId === id || ((active?.result.kind === 'replace' || active?.result.kind === 'extend') && active.result.messageId === id)), [statusPending, statusPanel, active])
   const live = active && currentProgress(active, progress[active.sessionId])
   const activeInlineEdit = inlineEditId && session?.messages.some((item) => item.id === inlineEditId) && !lockedMessage(inlineEditId) ? inlineEditId : null
   const generationBlocked = !!editor || !!activeInlineEdit || sceneTurn !== null
@@ -157,7 +157,7 @@ export function Workspace() {
     const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
     el.scrollTo({ top: el.scrollHeight, behavior: smooth && !reduced ? 'smooth' : 'auto' })
   }, [])
-  const perform = async (command: ChatCommand): Promise<void> => { await execute(command) }
+  const perform = useCallback(async (command: ChatCommand): Promise<void> => { await execute(command) }, [execute])
   const remove = async (command: ChatCommand): Promise<void> => {
     try {
       await execute(command)
@@ -165,7 +165,7 @@ export function Workspace() {
     }
     catch (cause) { await refresh(); throw cause }
   }
-  const openGuide: OpenGuide = async ({ target, resumeSessionId, imageId, prompt } = {}) => {
+  const openGuide: OpenGuide = useCallback<OpenGuide>(async ({ target, resumeSessionId, imageId, prompt } = {}) => {
     setEditor(null)
     if (navigationOpen) closeDrawer('navigation')
     follow.current = true
@@ -173,10 +173,10 @@ export function Workspace() {
       const result = await execute({ type: 'guide.open', ...(prompt ? { fresh: true } : { resumeSessionId }) })
       if (result.kind !== 'session') throw new Error('未打开向导会话')
       if (imageId) attachImages(result.id, [imageId])
-      if (prompt || target) draftState.guideDraft(result.id, target, prompt)
+      if (prompt || target) guideDraft(result.id, target, prompt)
       requestAnimationFrame(() => composerRef.current?.focus())
     } catch (cause) { setError(cause instanceof Error ? cause.message : '无法打开向导') }
-  }
+  }, [navigationOpen, closeDrawer, execute, attachImages, guideDraft, composerRef, setError])
   const openPractice = async () => {
     if (!state) return
     setEditor(null)
@@ -187,12 +187,12 @@ export function Workspace() {
       requestAnimationFrame(() => composerRef.current?.focus())
     } catch (cause) { setError(cause instanceof Error ? cause.message : '无法开启操作向导') }
   }
-  const choose = (id: string | null) => {
+  const choose = useCallback((id: string | null) => {
     if (id && state?.guideEntityId && state.sessions.some(s => s.id === id && s.sceneId === state.guideEntityId)) { void openGuide({ resumeSessionId: id }); return }
     follow.current = true
     if (navigationOpen) closeDrawer('navigation')
     void select(id).catch((cause: unknown) => setError(cause instanceof Error ? cause.message : '读取失败'))
-  }
+  }, [state, openGuide, navigationOpen, closeDrawer, select, setError])
   const openNotificationSession = useEffectEvent((id: string) => {
     const target = state?.sessions.find((item) => item.id === id)
     if (!target) return

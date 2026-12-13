@@ -35,6 +35,19 @@ export function useChat() {
   }, [])
   useEffect(() => {
     void refresh().catch((error: unknown) => setError(error instanceof Error ? error.message : '读取失败'))
+    // 工具批次会连续通知。读取期间只排队一次，最后一次通知后仍会取到最新状态。
+    let pending = false, reading = false, subscribed = true
+    const refreshEvents = async () => {
+      pending = true
+      if (reading) return
+      reading = true
+      while (pending && subscribed) {
+        pending = false
+        try { await refresh() }
+        catch (cause) { setError(cause instanceof Error ? cause.message : '读取失败') }
+      }
+      reading = false
+    }
     const unsubscribe = window.chatsupiChat.subscribe((event) => {
       if (event.type === 'session.open' || event.type === 'history.changed') return
       if (event.type === 'context.tokens') {
@@ -54,10 +67,10 @@ export function useChat() {
           if (next[event.sessionId]?.runId === event.runId) delete next[event.sessionId]
           return next
         })
-        void refresh().catch((error: unknown) => setError(error instanceof Error ? error.message : '读取失败'))
+        void refreshEvents()
       }
     })
-    return () => { request.current++; unsubscribe() }
+    return () => { subscribed = false; request.current++; unsubscribe() }
   }, [refresh])
   // 只记录界面实际打开的会话。后台刷新和预览也会读取会话，但不应改变访问顺序。
   const openedSessionId = state?.session?.id
@@ -66,8 +79,8 @@ export function useChat() {
     void window.chatsupiChat.command({ type: 'session.visit', sessionId: openedSessionId })
       .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : '无法记录会话访问时间'))
   }, [openedSessionId])
-  const select = async (id: string | null): Promise<void> => { selected.current = id; setError(''); await refresh() }
-  const execute = async (command: ChatCommand): Promise<ChatResult> => {
+  const select = useCallback(async (id: string | null): Promise<void> => { selected.current = id; setError(''); await refresh() }, [refresh])
+  const execute = useCallback(async (command: ChatCommand): Promise<ChatResult> => {
     if (command.type === 'session.generate-title' || command.type === 'scene.stop-turn') { setError(''); return window.chatsupiChat.command(command) }
     if (isRunCommand(command) || command.type === 'session.fork' || command.type === 'session.speaker' || command.type === 'scene.auto-reply' || command.type === 'status.action') {
       command = { ...command, version: await afterSettings(command.version, pendingSettings.current.get(command.sessionId)) }
@@ -88,7 +101,7 @@ export function useChat() {
       await refresh()
       return result
     } finally { setBusy(false) }
-  }
+  }, [dismissMemoryNotice, refresh])
   const patchSessionSettings = async (command: QuickSetting): Promise<void> => {
     const { sessionId } = command, previous = pendingSettings.current.get(sessionId)
     const committed = afterSettings(command.version, previous).then(async (version) => {
@@ -103,7 +116,7 @@ export function useChat() {
     catch (cause) { setError(cause instanceof Error ? cause.message : '操作失败') }
     finally { if (pendingSettings.current.get(sessionId) === pending) pendingSettings.current.delete(sessionId) }
   }
-  const send = (command: ChatCommand): void => { void execute(command).catch((error: unknown) => setError(error instanceof Error ? error.message : '操作失败')) }
+  const send = useCallback((command: ChatCommand): void => { void execute(command).catch((error: unknown) => setError(error instanceof Error ? error.message : '操作失败')) }, [execute])
   const dismissForkNotice = (id: string) => setForkNotices((current) => {
     const next = { ...current }
     delete next[id]

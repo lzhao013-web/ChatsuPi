@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AudioLines, Download, Trash2 } from 'lucide-react'
 import { isDrama3Model, speechInputLimit, type SpeechCastMember, type SpeechClip, type SpeechDirectionDiagnostic, type SpeechJob, type SpeechSpeakerIds, type SpeechState, type SpeechTarget } from '@chatsupi/core/speech'
 import type { GlobalConfiguration, SessionSettings } from '@chatsupi/core/configuration'
@@ -32,8 +32,8 @@ export function useReplySpeech(sessionId: string | undefined, report: (message: 
     void refresh()
     return () => { active = false; unsubscribe() }
   }, [sessionId, report])
-  return { clips: state?.sessionId === sessionId ? state?.clips ?? [] : [], jobs: state?.sessionId === sessionId ? state?.jobs ?? [] : [],
-    playId: play?.sessionId === sessionId ? play?.id : undefined, consumed }
+  return useMemo(() => ({ clips: state?.sessionId === sessionId ? state?.clips ?? [] : [], jobs: state?.sessionId === sessionId ? state?.jobs ?? [] : [],
+    playId: play?.sessionId === sessionId ? play?.id : undefined, consumed }), [state, sessionId, play, consumed])
 }
 
 function DirectionDetails({ diagnostic }: { diagnostic: SpeechDirectionDiagnostic }) {
