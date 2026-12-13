@@ -1119,6 +1119,52 @@ test('通用设置：把设置页 ID 当作字段会失败，提示的字段名�
   expect(retried.status).toBe('succeeded')
 })
 
+test('实验性自动批准：向导不能切换授权模式，自动保存其他设置时保留开关', async () => {
+  await setup()
+  const guide = await command({ type: 'guide.open' }); if (guide.kind !== 'session') throw new Error('未打开向导')
+  const id = guide.id
+  const update = async (field: string, value: boolean) => finish(id, await proposeSetting(id, { scope: 'global', edits: [setField([field], value)] }))
+  const denied = await update('autoApproveAllTools', true)
+  expect(denied.toolCalls.at(-1)).toMatchObject({ status: 'failed', result: expect.stringContaining('可编辑的顶层字段') })
+  expect(denied.global.autoApproveAllTools).toBe(false)
+  await command({ type: 'global.save', config: { ...denied.global, autoApproveAllTools: true } })
+  const applied = await update('hideExperimentalModules', false)
+  expect(applied.global).toMatchObject({ hideExperimentalModules: false, autoApproveAllTools: true })
+  expect(applied.toolCalls.at(-1)).toMatchObject({ status: 'succeeded', authorization: { source: 'experimental-auto' }, changePreview: { kind: 'configuration' } })
+  expect((await update('autoApproveAllTools', false)).global).toEqual(applied.global)
+  const schema = await proposeSetting(id, { scope: 'global', path: [], mode: 'schema' }, 'inspect_app_settings')
+  const call = (await finish(id, schema)).toolCalls.at(-1)!
+  expect(call.authorization?.source).toBe('automatic')
+  expect(call.result).not.toContain('autoApproveAllTools')
+})
+
+test('实验性自动批准：同名对象和本机图片仍由用户选择，选完自动应用', async () => {
+  const { entity } = await setup(), duplicate = await command({ type: 'entity.create', name: entity.name, presetId: null })
+  const guide = await command({ type: 'guide.open' })
+  if (guide.kind !== 'session' || duplicate.kind !== 'entity') throw new Error('未创建同名实体或打开向导')
+  await command({ type: 'global.save', config: { ...(await load()).global, autoApproveAllTools: true } })
+  const runId = await proposeSetting(guide.id, { target: entity.name, imageField: 'avatar' }, 'update_entity_profile')
+  const target = await waiting(guide.id)
+  expect(target.targetChoices?.map(t => t.id)).toEqual(expect.arrayContaining([entity.id, duplicate.id]))
+  expect(target.approval?.notice).toContain('自动批准')
+  // 运行中关闭开关，只影响下一轮生成。
+  await command({ type: 'global.save', config: { ...(await load()).global, autoApproveAllTools: false } })
+  const approval = { type: 'tool.approve' as const, sessionId: guide.id, runId, callId: target.callId, decision: 'once' as const }
+  await command({ ...approval, approvalId: target.approval!.id, targetChoice: duplicate.id })
+  const image = await waiting(guide.id)
+  expect(image.imageRequest?.shape).toBe('avatar')
+  expect(image.approval?.notice).toContain('自动批准')
+  const imageChoice = await page.evaluate(() => {
+    const png = document.createElement('canvas').toDataURL().split(',')[1]
+    return window.chatsupiImages.importImage(Uint8Array.from(atob(png), c => c.charCodeAt(0)))
+  })
+  await command({ ...approval, approvalId: image.approval!.id, imageChoice })
+  const done = await finish(guide.id, runId)
+  expect(done.toolCalls.at(-1)).toMatchObject({ status: 'succeeded', authorization: { source: 'experimental-auto' } })
+  expect(done.entities.find(e => e.id === duplicate.id)?.appearance?.avatar).toBe(imageChoice)
+  expect(done.entities.find(e => e.id === entity.id)?.appearance?.avatar).toBeFalsy()
+})
+
 test('通用设置：全局多字段一次批准才生效，主题即时更新，拒绝与过期不写入', async () => {
   await setup(); await page.reload(); await page.getByRole('button', { name: '打开 ChatsuPi 向导' }).click()
   const initial = await load(), id = initial.sessions.find(s => s.entityId === initial.guideEntityId)!.id
@@ -2201,6 +2247,59 @@ async function commandWorkspace() {
   toolNames = ['run_command']
   return { id, entity }
 }
+
+test('实验性自动批准：保存并重启后直接运行命令，保留路径校验和原授权，关闭后恢复询问', async () => {
+  const { id } = await commandWorkspace()
+  toolNames = ['read_file']
+  const before = await runWithApproval(id, true)
+  expect(before.toolGrants).toHaveLength(1)
+  await page.getByRole('button', { name: '全局设置', exact: true }).click()
+  const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
+  const experimental = settings.getByRole('button', { name: '实验性', exact: true })
+  await experimental.click()
+  const label = '自动通过所有工具授权'
+  const toggle = settings.getByRole('switch', { name: label })
+  await expect(toggle).not.toBeChecked()
+  await expect(settings.getByText(/当前系统用户的权限执行任意命令/)).toBeVisible()
+  await toggle.press('Space')
+  await expect(experimental).toHaveAttribute('title', '实验性（有未保存修改）')
+  expect((await load()).global.autoApproveAllTools).toBe(false)
+  await settings.getByRole('button', { name: '保存全局设置' }).click()
+  await expect(settings).toHaveCount(0)
+  await app.close(); await launch(); await openSession(page, '工具验收会话')
+  expect((await load()).global.autoApproveAllTools).toBe(true)
+
+  const runCommand = async () => {
+    toolNames = ['run_command']; toolArgs = () => ({ command: 'echo CHATSUPI_AUTO_APPROVAL' }); responsePlan = ['tool', 'answer']
+    const run = await edit(id, { type: 'send', text: '输出测试标记' }); if (run.kind !== 'run') throw new Error('未开始运行')
+    return run.id
+  }
+  const runId = await runCommand(), done = await finish(id, runId)
+  const call = done.toolCalls.at(-1)!
+  expect(call).toMatchObject({ status: 'succeeded', authorization: { source: 'experimental-auto' }, result: expect.stringContaining('CHATSUPI_AUTO_APPROVAL') })
+  expect(done.toolGrants).toEqual(before.toolGrants)
+  const card = page.locator(`[data-run-id="${runId}"][data-call-id="${call.callId}"]`)
+  await card.locator('.tool-heading').click()
+  await expect(card.getByText('实验性自动批准', { exact: true })).toBeVisible()
+  toolNames = ['read_file']; toolArgs = () => ({ path: '../outside.txt' }); responsePlan = ['tool', 'answer']
+  const invalid = await edit(id, { type: 'send', text: '尝试读取目录外的文件' }); if (invalid.kind !== 'run') throw new Error('未开始运行')
+  const blocked = (await finish(id, invalid.id)).toolCalls.at(-1)!
+  expect(blocked).toMatchObject({ status: 'denied', localError: expect.stringContaining('不在授权范围') })
+  expect(blocked.authorization).toBeUndefined()
+
+  await openContextTools()
+  await page.getByRole('button', { name: '管理实验性设置' }).click()
+  const saved = page.getByRole('switch', { name: label })
+  await expect(saved).toBeChecked()
+  await saved.uncheck()
+  await page.getByRole('button', { name: '保存全局设置' }).click()
+  await expect(saved).toHaveCount(0)
+  const manual = await runCommand(), pending = await waiting(id)
+  await command({ type: 'tool.approve', sessionId: id, runId: manual, callId: pending.callId, approvalId: pending.approval!.id, decision: 'deny' })
+  const final = await finish(id, manual)
+  expect(final.toolCalls.at(-1)?.status).toBe('denied')
+  expect(final.toolGrants).toEqual(before.toolGrants)
+})
 
 test('命令行：运行一次、按轮连续执行、独立工具仍须授权，重新生成不继承', async () => {
   const { id } = await commandWorkspace()

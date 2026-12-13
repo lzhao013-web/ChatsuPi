@@ -13,6 +13,7 @@ export interface PermissionContext {
   actorId: string
   actor: string
   direct: boolean
+  autoApproveAllTools: boolean
   connection: string
   connectionKey: string
 }
@@ -66,12 +67,19 @@ export class ToolPermissions {
         return { allow: true }
       }
     }
-    return this.wait(call, signal, candidates, policy)
+    return this.requestApproval(call, signal, candidates, policy)
   }
-  wait(call: ToolCallRecord, signal?: AbortSignal, candidates: Candidate[] = [], policy?: ToolPolicy): Promise<ApprovalDecision> {
-    const { actor, connection } = this.context
+  requestApproval(call: ToolCallRecord, signal?: AbortSignal, candidates: Candidate[] = [], policy?: ToolPolicy): Promise<ApprovalDecision> {
+    const { actor, connection, autoApproveAllTools } = this.context
+    // 只自动批准执行和下载，不替用户选择同名对象或本机图片。
+    if (autoApproveAllTools && (policy !== undefined || call.imageRequest?.url)) {
+      signal?.throwIfAborted()
+      call.authorization = { source: 'experimental-auto' }
+      return Promise.resolve({ allow: true })
+    }
     const id = randomUUID()
-    call.approval = { id, actor, connection, options: candidates.map(c => c.option), notice: policy?.notice, onceLabel: policy?.onceLabel }
+    const notice = autoApproveAllTools ? '本轮已开启实验性自动批准。选择后会继续执行，不再询问是否允许。' : policy?.notice
+    call.approval = { id, actor, connection, options: candidates.map(c => c.option), notice, onceLabel: policy?.onceLabel }
     call.status = 'awaiting'
     return new Promise(resolve => {
       const abort = () => this.finish(call.callId, { allow: false })

@@ -17,8 +17,9 @@ const scopeNames = { global: '全局', entity: '实体', scene: '场景', sessio
 function without<T>(shape: Record<string,T>, ...keys: string[]) { return Object.fromEntries(Object.entries(shape).filter(([k]) => !keys.includes(k))) }
 function commandShape(type: ChatCommand['type']): Record<string,z.ZodType> { return chatCommandSchema.options.find(s => s.shape.type.value === type)!.shape }
 const entitySceneId = z.uuid().nullable().describe('所属场景 ID，null 表示通用实体。单独用 set 修改，设为专属时加入目标默认名册，不改变已有会话。')
+const protectedGlobalFields = ['revision', 'schemaVersion', 'autoApproveAllTools']
 const shapes: Record<SettingsScope, Record<string,z.ZodType>> = {
-  global: without(globalConfigurationSchema.shape, 'revision', 'schemaVersion'),
+  global: without(globalConfigurationSchema.shape, ...protectedGlobalFields),
   entity: { ...without(commandShape('entity.save'), 'id', 'type', 'revision', 'confirmedRemovedIds', 'confirmedSessionIds'), pinned: z.boolean(), sceneId: entitySceneId },
   scene: without(commandShape('scene.save'), 'type', 'revision', 'id'), preset: without(presetContentSchema.shape, 'importSource'), session: sessionSettingsSchema.in.shape,
 }
@@ -73,7 +74,7 @@ export function guideSettings(store: ChatStore, registry: ModuleRegistry,
     return sessionCatalogue()
   }
   function snapshot(scope: SettingsScope, id: string): { version: number; label: string; fields: Record<string,unknown> } {
-    if (scope === 'global') { const global = store.configs.global(); return { version: global.revision, label: '全局设置', fields: without<unknown>(global, 'revision', 'schemaVersion') } }
+    if (scope === 'global') { const global = store.configs.global(); return { version: global.revision, label: '全局设置', fields: without<unknown>(global, ...protectedGlobalFields) } }
     if (scope === 'session') { const s = session(id); return { version: s.version, label: `会话「${s.title}」`, fields: { ...s.settings } } }
     if (scope === 'scene') { const { revision, name, background, memberIds, options } = store.scenes.group(id); return { version: revision, label: `场景「${name || memberIds.map(i => store.configs.readEntity(i).name).join('、')}」`, fields: { name, background, memberIds, options: options ?? {} } } }
     if (scope === 'entity') { const e = store.entity(id); return { version: e.revision, label: `实体「${e.name}」`, fields: { ...without<unknown>({ ...e }, 'revision', 'id'), pinned: store.pinnedEntityIds().includes(id), sceneId: store.library.entries()[id]?.sceneId ?? null } } }
@@ -248,8 +249,8 @@ export function guideSettings(store: ChatStore, registry: ModuleRegistry,
       let visualTrial: VisualTrialData | undefined
       let trialRevision: number | undefined
       if (scope === 'global') {
-        const c = checked({ type: 'global.save', config: { ...next, revision: version, schemaVersion: 1 } })
         const previous = store.configs.global()
+        const c = checked({ type: 'global.save', config: { ...next, revision: version, schemaVersion: 1, autoApproveAllTools: previous.autoApproveAllTools } })
         if (changed.has('statusPanels')) validateStatusPanelDesigns(previous.statusPanels ?? [], c.config.statusPanels ?? [])
         const existing = new Set(previous.connections.map(c => c.id))
         const generated = new Set(ids.values())

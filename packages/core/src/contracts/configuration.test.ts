@@ -25,6 +25,12 @@ describe('全局资源与会话引用契约', () => {
     expect(globalConfigurationSchema.parse({ ...global, hideExperimentalModules: false }).hideExperimentalModules).toBe(false)
     expect(globalConfigurationSchema.safeParse({ ...global, hideExperimentalModules: 'false' }).success).toBe(false)
   })
+  it('旧全局配置默认关闭工具自动批准，只有布尔值 true 才能开启', () => {
+    const { global } = fixture()
+    expect(global.autoApproveAllTools).toBe(false)
+    expect(globalConfigurationSchema.parse({ ...global, autoApproveAllTools: true }).autoApproveAllTools).toBe(true)
+    expect(globalConfigurationSchema.safeParse({ ...global, autoApproveAllTools: 'true' }).success).toBe(false)
+  })
   it('旧全局配置启用自动标题和回复通知，并保留显式关闭', () => {
     const { global } = fixture()
     expect(globalConfigurationSchema.parse({ ...global, chatPreferences: undefined }).chatPreferences)

@@ -41,7 +41,7 @@ export interface ToolGrant extends GrantChoice {
   scope: string
   createdAt: string
 }
-export type ToolAuthorization = { source: 'automatic' } | { source: 'once' } | { source: 'denied' }
+export type ToolAuthorization = { source: 'automatic' } | { source: 'experimental-auto' } | { source: 'once' } | { source: 'denied' }
   | { source: 'granted' | 'reused' | 'blocked'; grant: ToolGrant }
 // 会话开关跟随工具实例，不使用包含版本、配置和资源范围的授权键。
 export function toolPreferenceKey({ moduleId, instanceId, toolId }: Pick<ToolInfo, 'moduleId' | 'instanceId' | 'toolId'>): string {

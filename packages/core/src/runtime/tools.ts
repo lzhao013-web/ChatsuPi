@@ -69,7 +69,7 @@ export class RunTools {
       if (targets && targets.length > 1) {
         call.scope = '选择本次操作的对象'
         call.targetChoices = targets.map(({ id, label, hint }) => ({ id, label, hint }))
-        const decision = await this.permissions.wait(call, signal)
+        const decision = await this.permissions.requestApproval(call, signal)
         delete call.targetChoices
         if (!decision.allow) return this.blockApproval(call, '未选择对象，本次调用未执行', decision.reason, signal)
         target = targets.find(t => t.id === decision.choice)!
@@ -101,7 +101,7 @@ export class RunTools {
         if (imageInput && !imageId) {
           call.scope = scope
           call.imageRequest = imageInput
-          const decision = await this.permissions.wait(call, signal)
+          const decision = await this.permissions.requestApproval(call, signal)
           if (!decision.allow) {
             delete call.imageRequest
             return this.blockApproval(call, imageInput.url ? '未允许下载图片，本次调用未执行' : '未选择图片，本次调用未执行', decision.reason, signal)

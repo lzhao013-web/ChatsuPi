@@ -68,6 +68,7 @@ function ChangePreview({ preview, trial = false }: { preview: NonNullable<ToolCa
 
 function authorizationSummary(auth: ToolAuthorization): string {
   if (auth.source === 'automatic') return '模块声明的免审批操作'
+  if (auth.source === 'experimental-auto') return '实验性自动批准'
   if (auth.source === 'once') return '仅批准本次调用'
   if (auth.source === 'denied') return '用户拒绝本次调用'
   const { grant } = auth
@@ -151,13 +152,13 @@ export function ToolCard({ call, state, send, busy, standalone = false }: TraceV
         {summary && <span className="tool-target" title={summary}>{summary}</span>}<span className="tool-status">{outcome || statuses[call.status]}</span></summary>
       {needsApproval && call.targetChoices ? <div className="tool-approval" role="group" aria-label="选择本次操作的对象">
         <ApprovalHead icon={<List size={14} />} title="你指的是哪一个？" />
-        <p className="tool-approval-notice">选择只确定目标。若已有匹配授权，将沿用该授权。</p>
+        <p className="tool-approval-notice">{approval?.notice ?? '选择只确定目标。若已有匹配授权，将沿用该授权。'}</p>
         <div className="tool-approval-choices">{call.targetChoices.map(option => <Button key={option.id} type="button" variant="secondary" className="tool-approval-choice" disabled={busy} onClick={() => decide('once', { targetChoice: option.id })}><span>{option.label}{option.hint && ` · ${option.hint}`}</span><span className="tool-approval-choice-id">{` · ${option.id.slice(-8)}`}</span></Button>)}</div>
         <div className="tool-approval-actions">{denial}</div>
       </div> : needsApproval && call.imageRequest && call.imageDownload ? <div className="tool-approval" role="group" aria-label="正在下载配置图片">
         <ApprovalHead icon={<Download size={14} />} title={`正在下载${call.imageRequest.label}`} />
         <GenerationStatus phase="waiting" label={downloadLabel(call.imageDownload)} />
-        <p className="tool-approval-notice">来源：<code className="tool-approval-code">{hostOf(call.imageRequest.url ?? '')}</code>。下载完成后显示预览，停止生成可中断。</p>
+        <p className="tool-approval-notice">来源：<code className="tool-approval-code">{hostOf(call.imageRequest.url ?? '')}</code>。{call.authorization?.source === 'experimental-auto' ? '已自动批准下载，通过校验后会直接应用修改。' : '下载完成后显示预览。'}停止生成可中断。</p>
       </div> : needsApproval && call.imageRequest ? <div className="tool-approval" role="group" aria-label="等待选择配置图片">
         {call.imageRequest.url ? <>
           <ApprovalHead icon={<Download size={14} />} title={`从该地址下载${call.imageRequest.label}？`} />
@@ -169,6 +170,7 @@ export function ToolCard({ call, state, send, busy, standalone = false }: TraceV
         </> : <>
           <ApprovalHead icon={<ImagePlus size={14} />} title={`为${call.imageRequest.label}选择图片`} />
           <p className="tool-approval-notice">{call.scope}</p>
+          {approval?.notice && <p className="tool-approval-notice">{approval.notice}</p>}
           <div className="tool-approval-actions"><LocalImagePicker state={state} variant="primary" disabled={busy} square={call.imageRequest.shape === 'avatar'} choose={id => decide('once', { imageChoice: id })} />
             {denial}</div>
         </>}
@@ -207,6 +209,11 @@ export function ToolCard({ call, state, send, busy, standalone = false }: TraceV
   </article>
 }
 
+function approvalStatus(calls: ToolCallRecord[]) {
+  if (calls.some(call => call.approval)) return '等待授权'
+  return calls.length ? '正在下载图片' : null
+}
+
 function ToolCallBatch({ calls, state, send, busy }: Actions & { calls: ToolCallRecord[] }) {
   const [choice, setChoice] = useState<{ key: string; expanded: boolean } | null>(null)
   const id = useId()
@@ -214,7 +221,7 @@ function ToolCallBatch({ calls, state, send, busy }: Actions & { calls: ToolCall
   const issue = toolIssue(calls)
   const disclosureKey = JSON.stringify([approvals.map((call) => call.approval?.id ?? call.callId), issue])
   const expanded = choice?.key === disclosureKey ? choice.expanded : approvals.length > 0 || calls.some((call) => call.status === 'unknown' || call.status === 'failed')
-  const status = approvals.length ? '等待授权' : issue
+  const status = approvalStatus(approvals) ?? issue
   return <section className={`tool-batch ${issue ? 'has-issue' : approvals.length ? 'is-awaiting' : ''}`} data-testid="tool-batch" data-expanded={expanded}>
     <button type="button" className="tool-batch-toggle" aria-expanded={expanded} aria-controls={id} onClick={() => setChoice({ key: disclosureKey, expanded: !expanded })}>
       <ChevronRight size={12} className={expanded ? 'is-expanded' : ''} aria-hidden="true" /><span className="tool-batch-label">{toolCallSummary(calls)}</span>{status && <span className="activity-status">{status}</span>}
@@ -231,7 +238,7 @@ function ExecutionStep({ step, calls, state, send, busy }: TraceView & { step: R
   const disclosureKey = approvals.map((call) => call.approval?.id ?? call.callId).join(',')
   const expanded = choice?.key === disclosureKey ? choice.expanded : approvals.length > 0
   const issue = toolIssue(calls)
-  const status = approvals.length ? '等待授权' : issue
+  const status = approvalStatus(approvals) ?? issue
   return <section className={`execution-step ${issue ? 'has-issue' : ''}`} data-testid="execution-step" data-step={step.sequence}>
     <ActivityToggle variant="step" expanded={expanded} controls={id} toggle={() => setChoice({ key: disclosureKey, expanded: !expanded })}>
       <span>步骤 {step.sequence} · {step.toolCallIds.length} 次调用</span>{status && <span className="step-status">{status}</span>}
@@ -291,7 +298,7 @@ function ActivityDisclosure({ label, run, calls, thinking, showRunStatus = true,
   const disclosureKey = JSON.stringify(approvals.map((call) => call.approval?.id ?? call.callId))
   const expanded = choice?.key === disclosureKey ? choice.expanded : approvals.length > 0
   const issue = toolIssue(calls)
-  const progress = approvals.length ? '等待授权' : active && calls.some((call) => call.status === 'executing') ? '执行中' : null
+  const progress = approvalStatus(approvals) ?? (active && calls.some((call) => call.status === 'executing') ? '执行中' : null)
   const status = issue ?? (showRunStatus && !calls.length && run.status !== 'succeeded' && !active ? runStatusNames[run.status] : null)
   return <section className={`reply-activity ${issue || (showRunStatus && !calls.length && run.status === 'failed') ? 'has-issue' : approvals.length ? 'is-awaiting' : ''}`} data-testid="reply-activity" data-expanded={expanded}>
     <div className="activity-header">

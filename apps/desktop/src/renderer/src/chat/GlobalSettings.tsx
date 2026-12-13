@@ -72,6 +72,7 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
       || JSON.stringify(config.operationTimeouts ?? null) !== JSON.stringify(state.global.operationTimeouts ?? null)
     if (id === 'appearance') return JSON.stringify(config.appearance ?? null) !== JSON.stringify(state.global.appearance ?? null)
     if (id === 'experimental') return config.hideExperimentalModules !== state.global.hideExperimentalModules
+      || config.autoApproveAllTools !== state.global.autoApproveAllTools
     if (modulePages.find(item => item.id === id)?.editor === 'search-credentials') return (id === page && moduleDirty) || config.webProxyUrl !== state.global.webProxyUrl
     if (modulePages.find(item => item.id === id)?.editor === 'image-presets') return (id === page && moduleDirty) || JSON.stringify(config.imagePresets ?? []) !== JSON.stringify(state.global.imagePresets ?? [])
     if (modulePages.find(item => item.id === id)?.editor === 'speech-service') return JSON.stringify(config.speechService) !== JSON.stringify(state.global.speechService)
@@ -259,8 +260,13 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
               <ReadingTypographyEditor value={config.appearance?.typography} change={(typography) => patchAppearance({ typography })} />
             </>
           })()}
-          {page === 'experimental' && <SettingSwitch label="隐藏实验性模块" description="只影响「添加模块」列表，已装配的模块仍可编辑和运行。"
-                checked={config.hideExperimentalModules} change={checked => setConfig({ ...config, hideExperimentalModules: checked })} />}
+          {page === 'experimental' && <SettingsSection>
+            <SettingSwitch label="隐藏实验性模块" description="只影响「添加模块」列表，已装配的模块仍可编辑和运行。"
+              checked={config.hideExperimentalModules} change={checked => setConfig({ ...config, hideExperimentalModules: checked })} />
+            <SettingSwitch label="自动通过所有工具授权" description="所有会话中已启用的工具都无需确认即可执行。开关从下一轮起生效，重启后保留。"
+              checked={config.autoApproveAllTools} change={checked => setConfig({ ...config, autoApproveAllTools: checked })} />
+            <p className="warning-box">高风险：模型可修改文件和设置、联网或调用付费服务。命令行能以当前系统用户的权限执行任意命令，不限于工作目录。</p>
+          </SettingsSection>}
           {page === 'local-data' && <LocalDataSettings />}
           {modulePage && <ModuleSettings definition={modulePage} state={state} config={config} change={setConfig} save={save} act={act} markDirty={setModuleDirty} />}
         </div>

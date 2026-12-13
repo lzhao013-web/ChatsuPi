@@ -35,10 +35,10 @@ import { resolveSessionSettings, type GlobalConnection } from '../contracts/conf
 import { toolConnectionKey } from './tool-permissions'
 import { vertexEndpoint } from '../contracts/model'
 
-function permissionContext(entity: Entity, session: Session, connection: GlobalConnection) {
+function permissionContext(entity: Entity, session: Session, connection: GlobalConnection, autoApproveAllTools: boolean) {
   const address = connection.vertex ? vertexEndpoint(connection.vertex) : connection.baseUrl ?? connection.kind
   const route = connection.proxyUrl ? `（经代理 ${connection.proxyUrl}）` : ''
-  return { actorId: entity.id, actor: entity.name, direct: !session.scene,
+  return { actorId: entity.id, actor: entity.name, direct: !session.scene, autoApproveAllTools,
     connection: `${connection.name} · ${address}${route}`, connectionKey: toolConnectionKey(connection) }
 }
 
@@ -187,7 +187,7 @@ export class RunService {
     const runTools = new RunTools(toolStore, session.id, runId, resolvedTools,
       () => this.emit({ type: 'tools', sessionId: session.id, runId }),
       (callId, pending, approvalId) => this.emit({ type: 'tool.approval', sessionId: session.id, runId, callId, approvalId, pending }),
-      permissionContext(entity, session, resolved.connection),
+      permissionContext(entity, session, resolved.connection, global.autoApproveAllTools),
       global.runBudget?.toolMilliseconds, attachments, this.fetchImage, user?.images, session.context.hiddenMessages)
     const state: Running['state'] = {
       ...operation, speakerId: entity.id, regexRules, runId, replyId, sessionId: session.id, userMessageId: user?.id ?? null, text: '', thinking: '', phase: 'waiting', sequence: 0,
@@ -382,7 +382,8 @@ export class RunService {
     const notify = () => this.emit({ type: 'processing.changed', sessionId: session.id })
     const turn = new ProcessingTurn(this.store, runId, run.processing!.hold, { detail, previous: resume.previous, trigger: resume.trigger, target: run.result.kind }, this.prepareRetained, controller.signal, session.id, global.runBudget, notify)
     const state: Running['state'] = { ...run, speakerId: entity.id, regexRules: [], runId, replyId, userMessageId: null, text: detail.raw ?? '', thinking: '', sequence: 0, phase: mode === 'draft' ? 'finalizing' : 'attaching', worldBooks: [] }
-    const tools = new RunTools(toolStore, session.id, runId, [], notify, notify, permissionContext(entity, speaker, resolveSessionSettings(global, speakerSettings(speaker)).connection))
+    const tools = new RunTools(toolStore, session.id, runId, [], notify, notify,
+      permissionContext(entity, speaker, resolveSessionSettings(global, speakerSettings(speaker)).connection, global.autoApproveAllTools))
     const done = Promise.resolve().then(async () => {
       let adopted = false
       try {

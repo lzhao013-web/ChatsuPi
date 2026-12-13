@@ -96,6 +96,7 @@ export function ToolsEditor({ state, send, busy, close, openSessionSettings, ope
     </div>
 
     {tab === 'tools' && <div className="inspector-stack" role="tabpanel" aria-label="工具与授权">
+      {state.global.autoApproveAllTools && <p className="warning-box">全局已开启「自动通过所有工具授权」。撤销下方规则不会关闭自动批准。<Button type="button" variant="quiet" onClick={() => openGlobalSettings('experimental')}>管理实验性设置</Button></p>}
       <p className="hint">模块在对应实体的“⋯ → 实体设置”中添加。这里的启停只影响本会话后续运行。本轮规则在回复结束时清除。</p>
 
       {pendingApprovals.length > 0 && <section className="inspector-alert-section" aria-label="等待授权的工具请求">

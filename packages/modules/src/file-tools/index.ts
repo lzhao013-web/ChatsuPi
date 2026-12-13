@@ -12,7 +12,7 @@ export const fileTools: ModuleDefinition<z.infer<typeof configSchema>> = {
   moduleId: 'file-tools', name: '文件工具', version: '3.1.0', configVersion: 2, repeatable: false,
   configSchema, defaultConfig: { read: true, list: true, search: true, create: false, edit: false },
   editor: { description: '查阅会话工作目录内的资料，也可按需开启文本文件的新建和修改。', category: 'tools', variables: [],
-    hints: ['工作目录在会话设置中选择。这里仅配置实体提供的文件工具能力。', '读取结果会发送给所选模型。新建和修改须逐次查看提议并批准。链接和受保护内容不可访问。'],
+    hints: ['工作目录在会话设置中选择。这里仅配置实体提供的文件工具能力。', '读取结果会发送给所选模型。默认需要逐次批准新建和修改。链接和受保护内容不可访问。'],
     fields: [{ key: 'read', label: '读取文本', kind: 'boolean' }, { key: 'list', label: '列出目录', kind: 'boolean' }, { key: 'search', label: '字面量搜索', kind: 'boolean' },
       { key: 'create', label: '新建文本文件', kind: 'boolean' }, { key: 'edit', label: '修改文本文件', kind: 'boolean' }] },
   usesWorkspaceDirectory: true,

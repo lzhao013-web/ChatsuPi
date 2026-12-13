@@ -77,7 +77,8 @@ export const chatPreferencesSchema = z.object({
 }).strict().prefault({})
 export const globalConfigurationSchema = z.object({
   schemaVersion: z.literal(1), revision: z.number().int().positive(),
-  hideExperimentalModules: z.boolean().default(true), chatPreferences: chatPreferencesSchema,
+  hideExperimentalModules: z.boolean().default(true), autoApproveAllTools: z.boolean().default(false),
+  chatPreferences: chatPreferencesSchema,
   defaultModelProfileId: id, defaultUserPersonaId: id.nullable(), runBudget: runBudgetSchema.optional(), operationTimeouts: operationTimeoutsSchema.optional(), appearance: globalAppearanceSchema.optional(),
   connections: z.array(globalConnectionSchema).min(1), models: z.array(globalModelProfileSchema).min(1), personas: z.array(globalUserPersonaSchema),
   webProxyUrl: proxyUrl.optional(),

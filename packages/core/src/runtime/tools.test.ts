@@ -8,7 +8,7 @@ import { ToolError } from '../modules/registry'
 import { executeOnce } from '../pi/execute'
 import { assistant, inputMessages, responseStream, testModel } from '../../test-fixtures/pi'
 
-const context = { actor: '实体', actorId: 'owner', direct: true, connection: '测试', connectionKey: 'connection' }
+const context = { actor: '实体', actorId: 'owner', direct: true, autoApproveAllTools: false, connection: '测试', connectionKey: 'connection' }
 function fixture(execute: AgentTool['execute'], timeout?: number) {
   const saved = new Map<string, ToolCallRecord>(), steps: RunStep[] = []
   // 存储为 I/O 边界，执行、计时和状态转换使用真实 RunTools。
@@ -95,7 +95,7 @@ describe('工具执行失败', () => {
 })
 
 describe('从地址取图的确认与进度', () => {
-  function imageFixture(fetchImage: (url: string, signal?: AbortSignal, onProgress?: (loaded: number, total: number | null) => void) => Promise<string>) {
+  function imageFixture(fetchImage: (url: string, signal?: AbortSignal, onProgress?: (loaded: number, total: number | null) => void) => Promise<string>, autoApproveAllTools = false) {
     const saved = new Map<string, ToolCallRecord>()
     const store = { saveCall: (call: ToolCallRecord) => saved.set(call.callId, structuredClone(call)), saveStep: () => {} } as unknown as ToolStore
     let prepared: string | undefined
@@ -104,13 +104,24 @@ describe('从地址取图的确认与进度', () => {
         imageInput: () => ({ label: '头像', shape: 'avatar', url: 'https://example.com/a.png' }),
         prepareChange: async (_args, _signal, imageId) => { prepared = imageId; return { preview: { kind: 'configuration', title: '修改头像', text: '预览' }, apply: async () => success } } },
       info: { enabled: true, issue: null, key: 'key', instanceId: 'instance', moduleId: 'module', moduleVersion: '1', configVersion: 1, toolId: 'image', name: 'image', label: '修改头像', description: '修改头像', parameters: {} } }
-    const tools = new RunTools(store, 'session', 'run', [resolved], () => {}, () => {}, context, undefined, undefined, fetchImage)
-    return { tools, saved, prepared: () => prepared }
+    const notifyApproval = vi.fn()
+    const tools = new RunTools(store, 'session', 'run', [resolved], () => {}, notifyApproval, { ...context, autoApproveAllTools }, undefined, undefined, fetchImage)
+    return { tools, saved, prepared: () => prepared, notifyApproval }
   }
   const start = async (tools: RunTools, signal: AbortSignal) => {
     await tools.event({ type: 'tool_execution_start', toolCallId: 'one', toolName: 'image', args: {} })
     return tools.beforeToolCall({ toolCall: { id: 'one', name: 'image', arguments: {} }, args: {} } as unknown as Parameters<RunTools['beforeToolCall']>[0], signal)
   }
+
+  it('实验性自动批准覆盖下载和修改，不发出待授权通知，仍按下载结果准备预览', async () => {
+    const { tools, saved, prepared, notifyApproval } = imageFixture(async () => 'asset-1', true)
+    const signal = new AbortController().signal
+    await expect(start(tools, signal)).resolves.toBeUndefined()
+    expect(prepared()).toBe('asset-1')
+    await expect(tools.tools()[0].execute('one', {}, signal)).resolves.toEqual(success)
+    expect(saved.get('one')).toMatchObject({ changePreview: { kind: 'configuration' }, authorization: { source: 'experimental-auto' } })
+    expect(notifyApproval).not.toHaveBeenCalled()
+  })
 
   it('允许下载后记录进行中的进度，完成后清除并把本机素材交给预览', async () => {
     let release = () => {}

@@ -18,7 +18,7 @@ export function migrateConfiguration(db: Database.Database, files: ConfigFiles, 
 
 function migrateLayeredConfiguration(db: Database.Database, files: ConfigFiles, initial: ModelSettings): void {
   const existing = files.hasGlobal()
-  const global: GlobalConfiguration = existing ? files.global() : { schemaVersion: 1, revision: 1, hideExperimentalModules: true, chatPreferences: chatPreferencesSchema.parse({}), connections: [], models: [], personas: [], defaultModelProfileId: '', defaultUserPersonaId: null }
+  const global: GlobalConfiguration = existing ? files.global() : { schemaVersion: 1, revision: 1, hideExperimentalModules: true, autoApproveAllTools: false, chatPreferences: chatPreferencesSchema.parse({}), connections: [], models: [], personas: [], defaultModelProfileId: '', defaultUserPersonaId: null }
   const modelId = (settings: ModelSettings): string => {
     const { modelId: remoteId, ...provider } = settings.provider
     const identity = (item: typeof settings.provider) => JSON.stringify(item.kind === 'openai-compatible' ? [item.kind, new URL(item.baseUrl).href.replace(/\/$/, ''), item.authMode ?? 'api-key', item.allowInsecureHttp === true] : item.kind === 'google-vertex' ? [item.kind, item.vertex] : [item.kind])
