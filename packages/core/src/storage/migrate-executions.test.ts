@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { migrateExecutions } from './migrate-executions'
 import { processingTables } from './processing-store'
 import { ChatStore } from './chat-store'
+import { migrateSnapshotImages, runSnapshotTables } from './run-snapshots'
 import type { ConfigFiles } from './config-files'
 
 function fixture() {
@@ -44,6 +45,34 @@ describe('v9 执行归属迁移', () => {
       expect(db.prepare('SELECT json FROM tool_groups').get()).toMatchObject({ json: JSON.stringify(group) })
     } finally { db.close() }
   })
+  it('旧请求去重后，能按原顺序和字节内容读取每次请求，删除会话只清理自己的共享图片', () => {
+    const db = fixture()
+    try {
+      const native = db as unknown as Database.Database
+      migrateExecutions(native)
+      db.exec('ALTER TABLE chat_runs ADD COLUMN speaker_id TEXT')
+      db.exec(processingTables)
+      const image = `data:image/png;base64,${'aB0/'.repeat(4096)}`
+      const binary = 'U9+z'.repeat(4096)
+      const payload = JSON.stringify({ input: ['🎨\n引号"', image, { data: binary }, image], end: '\\n' }, null, 2)
+      for (const id of ['one', 'two']) {
+        db.prepare('INSERT INTO sessions VALUES (?, ?)').run(id, '[]')
+        db.prepare(`INSERT INTO chat_runs (id, session_id, input_json, result_json) VALUES (?, ?, '{}', '{"kind":"append"}')`).run(id, id)
+        for (const n of [1, 2, 3]) db.prepare('INSERT INTO request_snapshots VALUES (?, ?, ?, ?)').run(id, n, payload, '[]')
+      }
+      db.exec(runSnapshotTables)
+      migrateSnapshotImages(native)
+      const store = new ChatStore(native, {} as ConfigFiles)
+      expect(db.prepare('SELECT count(*) n FROM request_images').get()).toMatchObject({ n: 4 })
+      expect(db.prepare('SELECT count(*) n FROM request_snapshots WHERE length(payload_json) < 4096').get()).toMatchObject({ n: 6 })
+      expect(store.historyIndex('one', null).runs[0].sequences).toEqual([1, 2, 3])
+      expect(store.requests('one')).toEqual([1, 2, 3].map(sequence => ({ sequence, payloadJson: payload, sources: [] })))
+      expect(() => store.request('one', 'two', 1)).toThrow('不属于')
+      store.deleteSession('one')
+      expect(db.prepare('SELECT count(*) n FROM request_images').get()).toMatchObject({ n: 2 })
+      expect(store.request('two', 'two', 2).payloadJson).toBe(payload)
+    } finally { db.close() }
+  })
   it('聊天轨迹读取全部运行摘要，历史请求仍只取最近 20 次', () => {
     const db = fixture()
     try {
@@ -52,10 +81,17 @@ describe('v9 执行归属迁移', () => {
       const insert = db.prepare("INSERT INTO chat_runs (id,session_id,status,trigger,result_json,text,input_json,created_at,reply_id) VALUES (?, 'session', 'failed', 'generate', '{\"kind\":\"append\"}', '', '{}', '2026-11-15', ?)")
       for (let i = 0; i < 25; i++) insert.run(`run-${i}`, `reply-${i}`)
       db.exec('ALTER TABLE chat_runs ADD COLUMN speaker_id TEXT'); db.exec(processingTables)
+      db.prepare('UPDATE chat_runs SET input_json=? WHERE id=?').run('{ "old": true }', 'run-24')
+      db.prepare('INSERT INTO request_snapshots VALUES (?, ?, ?, NULL)').run('run-24', 1, '{ "original": true }')
+      db.exec(runSnapshotTables)
       const store = new ChatStore(db as unknown as Database.Database, {} as ConfigFiles)
       expect(store.executions('session')).toHaveLength(25)
       expect(store.executions('session')[0].replyId).toBe('reply-0')
-      expect(store.history('session', null).runs).toHaveLength(20)
+      const page = store.history('session', null)
+      expect(page.runs).toHaveLength(20)
+      expect(page.runs[0]).toMatchObject({ inputJson: '{ "old": true }', requests: [{ sequence: 1, payloadJson: '{ "original": true }', sources: null }] })
+      expect(store.runInput('session', 'run-24')).toEqual({ old: true })
+      expect(store.history('session', page.next).runs.map(r => r.id)).toEqual(['run-4', 'run-3', 'run-2', 'run-1', 'run-0'])
       expect(store.latestRun('session')?.id).toBe('run-24')
     } finally { db.close() }
   })

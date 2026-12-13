@@ -2960,7 +2960,10 @@ test('v29 已移除卡片遗留的工具历史只排除一次，不覆盖升级�
   const db = new DatabaseSync(join(profile, 'data', 'conversations.sqlite'))
   try {
     db.prepare('INSERT INTO dismissed_execution_cards (run_id) VALUES (?)').run(started.id)
-    db.exec(`DROP TABLE entity_library; DROP TABLE scene_status; ALTER TABLE scenes DROP COLUMN options_json;
+    db.exec(`ALTER TABLE chat_runs ADD COLUMN input_json TEXT NOT NULL DEFAULT '{}';
+      UPDATE chat_runs SET input_json = (SELECT input_json FROM run_inputs WHERE run_id=chat_runs.id);
+      DROP TABLE run_inputs; DROP TABLE request_images; ALTER TABLE request_snapshots DROP COLUMN image_refs_json;
+      DROP TABLE entity_library; DROP TABLE scene_status; ALTER TABLE scenes DROP COLUMN options_json;
       DROP TABLE memory_entries; DROP TABLE memory_books;
       CREATE TABLE memory_books (id TEXT PRIMARY KEY, instance_id TEXT NOT NULL, entity_id TEXT NOT NULL REFERENCES entity_refs(id) ON DELETE CASCADE,
         session_id TEXT REFERENCES sessions(id) ON DELETE CASCADE, revision INTEGER NOT NULL DEFAULT 1);

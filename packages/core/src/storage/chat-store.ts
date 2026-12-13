@@ -1,5 +1,6 @@
 import { EntityLibraryStore } from './entity-library'
 import { SceneStore } from './scenes'
+import { readSnapshots, saveSnapshot } from './run-snapshots'
 import type Database from 'better-sqlite3'
 import type { CompiledContext, Entity, UnavailableEntity, RequestSnapshot, RequestSource, RunOperation, RunSummary, RunPage, Session, SessionSummary } from '../contracts/chat'
 import { normalizeSessionSettings, type SessionSettings } from '../contracts/configuration'
@@ -194,14 +195,17 @@ export class ChatStore {
   }
   deleteSession(id: string): void { this.db.prepare('DELETE FROM sessions WHERE id = ?').run(id) }
   beginRun(id: string, sessionId: string, operation: RunOperation, input: unknown, replyId: string, afterMessageId: string | null, speakerId:string): void {
-    this.db.prepare("INSERT INTO chat_runs (id, session_id, status, trigger, result_json, retried_run_id, input_json, created_at, reply_id, after_message_id,speaker_id) VALUES (?, ?, 'running', ?, ?, ?, ?, ?, ?, ?,?)")
-      .run(id, sessionId, operation.trigger, JSON.stringify(operation.result), operation.retriedRunId, JSON.stringify(input, null, 2), new Date().toISOString(), replyId, afterMessageId,speakerId)
+    this.db.transaction(() => {
+      this.db.prepare("INSERT INTO chat_runs (id, session_id, status, trigger, result_json, retried_run_id, created_at, reply_id, after_message_id, speaker_id) VALUES (?, ?, 'running', ?, ?, ?, ?, ?, ?, ?)")
+        .run(id, sessionId, operation.trigger, JSON.stringify(operation.result), operation.retriedRunId, new Date().toISOString(), replyId, afterMessageId, speakerId)
+      this.db.prepare('INSERT INTO run_inputs (run_id, input_json) VALUES (?, ?)').run(id, JSON.stringify(input, null, 2))
+    })()
   }
   freezeProcessedContext(runId: string, context: CompiledContext): void {
-    this.db.prepare("UPDATE chat_runs SET input_json=json_pretty(json_set(input_json,'$.compiled',json(?)),'  ') WHERE id=? AND status='running'").run(JSON.stringify(context), runId)
+    this.db.prepare("UPDATE run_inputs SET input_json=json_pretty(json_set(input_json,'$.compiled',json(?)),'  ') WHERE run_id=? AND EXISTS (SELECT 1 FROM chat_runs WHERE id=run_id AND status='running')").run(JSON.stringify(context), runId)
   }
   snapshot(runId: string, sequence: number, payloadJson: string, sources: RequestSource[]): void {
-    this.db.prepare('INSERT INTO request_snapshots (run_id, sequence, payload_json, sources_json) VALUES (?, ?, ?, ?)').run(runId, sequence, payloadJson, JSON.stringify(sources))
+    saveSnapshot(this.db, runId, sequence, payloadJson, sources)
   }
   finishRun(id: string, status: 'succeeded' | 'failed' | 'cancelled', text: string, error: string | null, outputMessageId: string | null): void {
     const result = this.db.prepare("UPDATE chat_runs SET status = ?, text = ?, error = ?, output_message_id = ? WHERE id = ? AND status = 'running'").run(status, text, error, outputMessageId, id)
@@ -230,22 +234,41 @@ export class ChatStore {
     const row = this.db.prepare(`${runSummaries} ORDER BY rowid DESC LIMIT 1`).get(sessionId) as SummaryRow | undefined
     return row && decodeSummary(row)
   }
+  inputJson(sessionId: string, runId: string): string {
+    const row = this.db.prepare('SELECT input_json AS json FROM run_inputs JOIN chat_runs ON id=run_id WHERE session_id=? AND id=?').get(sessionId, runId) as { json: string } | undefined
+    if (!row) throw new Error('找不到本会话的运行输入')
+    return row.json
+  }
   runInput(sessionId: string, runId: string): unknown {
-    const row = this.db.prepare('SELECT input_json AS json FROM chat_runs WHERE session_id=? AND id=?').get(sessionId, runId) as { json: string }
-    try { return JSON.parse(row.json) }
+    const json = this.inputJson(sessionId, runId)
+    try { return JSON.parse(json) }
     catch { throw new Error('历史运行的输入快照损坏，无法分叉') }
   }
   requests(runId: string): RequestSnapshot[] {
-    const records = this.db.prepare('SELECT sequence, payload_json AS payloadJson, sources_json AS sourcesJson FROM request_snapshots WHERE run_id = ? ORDER BY sequence').all(runId) as (Pick<RequestSnapshot, 'sequence' | 'payloadJson'> & { sourcesJson: string | null })[]
-    return records.map(({ sourcesJson, ...record }) => ({ ...record, sources: sourcesJson === null ? null : JSON.parse(sourcesJson) }))
+    return readSnapshots(this.db, runId)
   }
-  history(sessionId: string, before: string | null): RunPage {
+  request(sessionId: string, runId: string, sequence: number): RequestSnapshot {
+    if (!this.db.prepare('SELECT 1 FROM chat_runs WHERE session_id=? AND id=?').get(sessionId, runId)) throw new Error('运行不属于此会话')
+    const [request] = readSnapshots(this.db, runId, sequence)
+    if (!request) throw new Error('找不到本次请求')
+    return request
+  }
+  private historyPage(sessionId: string, before: string | null) {
     const cursor = before === null ? null : this.db.prepare('SELECT rowid AS position FROM chat_runs WHERE id = ? AND session_id = ?').get(before, sessionId) as { position: number } | undefined
     if (before !== null && !cursor) throw new Error('历史游标不属于此会话或对应运行已删除')
     const position = cursor?.position ?? null
-    const rows = this.db.prepare(`SELECT ${summaryColumns}, input_json AS inputJson FROM chat_runs WHERE session_id = ? AND (? IS NULL OR rowid < ?) ORDER BY rowid DESC LIMIT 21`)
-      .all(sessionId, position, position) as (SummaryRow & { inputJson: string })[]
+    const rows = this.db.prepare(`${runSummaries} AND (? IS NULL OR rowid < ?) ORDER BY rowid DESC LIMIT 21`)
+      .all(sessionId, position, position) as SummaryRow[]
     const page = rows.slice(0, 20)
-    return { runs: page.map(row => ({ ...decodeSummary(row), inputJson: row.inputJson, requests: this.requests(row.id) })), next: rows.length > page.length ? page.at(-1)!.id : null }
+    return { runs: page.map(decodeSummary), next: rows.length > page.length ? page.at(-1)!.id : null }
+  }
+  historyIndex(sessionId: string, before: string | null) {
+    const { runs, next } = this.historyPage(sessionId, before)
+    const sequences = this.db.prepare('SELECT sequence FROM request_snapshots WHERE run_id=? ORDER BY sequence')
+    return { next, runs: runs.map(run => ({ ...run, sequences: (sequences.all(run.id) as { sequence: number }[]).map(r => r.sequence) })) }
+  }
+  history(sessionId: string, before: string | null): RunPage {
+    const { runs, next } = this.historyPage(sessionId, before)
+    return { next, runs: runs.map(run => ({ ...run, inputJson: this.inputJson(sessionId, run.id), requests: this.requests(run.id) })) }
   }
 }

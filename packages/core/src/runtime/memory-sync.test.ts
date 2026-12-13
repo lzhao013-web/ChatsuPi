@@ -32,6 +32,7 @@ const testMemoryModule: ModuleDefinition<MemoryConfig> = {
 }
 
 import { guideTable } from '../storage/chat-store'
+import { runSnapshotTables } from '../storage/run-snapshots'
 import { entityToolGrantsTable, structuredToolGrants } from '../storage/migrate-tools'
 import { sceneTables, sessionSituationColumn } from '../storage/scenes'
 import { entityLibraryTable } from '../storage/entity-library'
@@ -98,6 +99,7 @@ function createTestDatabase(): Database.Database & { close: () => void } {
   raw.exec('ALTER TABLE scenes ADD COLUMN options_json TEXT')
   raw.exec(sessionSituationColumn)
   raw.exec(processingTables)
+  raw.exec(runSnapshotTables)
   raw.exec(illustrationTables)
   raw.exec(speechTables)
   migrateReplyResources(proxy)

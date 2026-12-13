@@ -1,7 +1,14 @@
 // 仅用于将隔离测试库还原为指定版本，供正式迁移入口读取。
 export function restoreLegacySchema(db, version) {
   if (![7, 8, 11].includes(version)) throw new Error('不支持的测试库版本')
-  db.exec(`DROP TABLE session_visits;
+  db.exec(`ALTER TABLE chat_runs ADD COLUMN input_json TEXT NOT NULL DEFAULT '{}';
+    UPDATE chat_runs SET input_json = (SELECT input_json FROM run_inputs WHERE run_id=chat_runs.id);
+    DROP TABLE run_inputs;
+    DROP TABLE request_images;
+    ALTER TABLE request_snapshots DROP COLUMN image_refs_json;
+    DROP TABLE entity_library;
+    DROP TABLE scene_status;
+    DROP TABLE session_visits;
     DROP TABLE tool_grants;
     CREATE TABLE tool_grants (session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE, key TEXT NOT NULL, scope TEXT NOT NULL, instance_id TEXT NOT NULL, PRIMARY KEY(session_id, key, scope));
     DROP TABLE builtin_guide; DROP TABLE processing_runs; DROP TABLE dismissed_execution_cards; ALTER TABLE sessions DROP COLUMN situation; DROP TABLE member_contexts; DROP INDEX sessions_scene; ALTER TABLE sessions DROP COLUMN scene_id; ALTER TABLE sessions DROP COLUMN members_json; ALTER TABLE chat_runs DROP COLUMN speaker_id; DROP TABLE scenes;`)

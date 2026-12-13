@@ -1,3 +1,4 @@
+import { statfsSync } from 'node:fs'
 import Database from 'better-sqlite3'
 import { migrateTemplates } from './migrate-templates'
 import { entityToolGrantsTable, migrateTools, structuredToolGrants } from './migrate-tools'
@@ -5,6 +6,7 @@ import { migrateExecutions } from './migrate-executions'
 import { migrateEntityPinning } from './migrate-entity-pinning'
 
 import { guideTable } from './chat-store'
+import { migrateSnapshotImages, runSnapshotTables } from './run-snapshots'
 import { entityLibraryTable } from './entity-library'
 import { migrateReplyResources, replyAudioTable } from './reply-resources'
 import { illustrationTables } from './illustrations'
@@ -102,7 +104,23 @@ const migrations = [
    CREATE INDEX memory_instances ON memory_books(instance_id);`)
   },
   entityLibraryTable,
+  runSnapshotTables,
+  migrateSnapshotImages,
 ]
+
+function reclaimSnapshotSpace(db: Database.Database) {
+  if (db.memory) return
+  const pageSize = db.pragma('page_size', { simple: true }) as number
+  const unused = db.pragma('freelist_count', { simple: true }) as number
+  const pages = db.pragma('page_count', { simple: true }) as number
+  // 仅在本次升级释放大量空间时压实。空间不足时保留空闲页，后续写入仍可复用。
+  if (unused * pageSize < 64 * 1024 * 1024 || unused < pages / 8) return
+  db.pragma('wal_checkpoint(TRUNCATE)')
+  const { bavail, bsize } = statfsSync(db.name)
+  if (bavail * bsize < 2 * pages * pageSize) return
+  db.exec('VACUUM')
+  db.pragma('wal_checkpoint(TRUNCATE)')
+}
 
 export function openDatabase(filename: string): Database.Database {
   const db = new Database(filename)
@@ -118,6 +136,7 @@ export function openDatabase(filename: string): Database.Database {
         else migration(db)
         db.pragma(`user_version = ${index + 1}`)
       })()
+      if (migrations[index] === migrateSnapshotImages) reclaimSnapshotSpace(db)
     }
     db.transaction(() => {
       const calls = db.prepare('SELECT run_id, call_id, json FROM tool_calls').all() as { run_id: string; call_id: string; json: string }[]
