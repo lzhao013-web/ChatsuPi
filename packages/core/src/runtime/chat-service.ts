@@ -45,6 +45,7 @@ import { SessionQuery } from './session-query'
 
 export { validateStatusPanelDesigns } from './global-settings'
 export { validateSceneOptions } from './scene-configuration'
+export { sceneSessionMemberIds } from './scenes'
 
 export class ChatService {
   private readonly scenes: Scenes

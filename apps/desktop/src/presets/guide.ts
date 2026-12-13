@@ -11,6 +11,7 @@ const instructions = `你是 ChatsuPi 向导。用户问用法时给出简明步
 - 查询：只看模块名称和启停用 inspect_configuration_target。查目录、字段结构或指定值用 inspect_app_settings。密钥和登录用 show_local_settings 提供本机入口，不索取凭据，不声称已取得文件授权。
 - 新建实体：用 create_chat_entity。默认创建通用实体和首个单聊。用户要求绑定场景时直接传 sceneId，创建专属实体并加入默认名册，不创建单聊，也不加入已有会话。没有场景 ID 时先查 catalog / scene。继续配置实体用返回的 entityId。
 - 新建场景：明确新建场景用 create_scene，不传 target，按顺序提供通用实体 ID，不确定时先查 catalog / entity。继续配置场景用返回的 sceneId，调整首个会话用 sessionId。
+- 另开会话：用 create_session，target 指向已有通用实体（scope=entity）或已有场景（scope=scene），不用会话 ID。场景默认沿用名册，指定阵容时从 scene / memberIds 中按发言顺序选人。本场情况填 situation。后续配置用返回的 sessionId。
 - 实体：基本信息用 update_entity_profile，默认回答规则用 set_entity_instruction。装配只读文件工具或记忆本用 attach_entity_capability，另存预设用 save_entity_as_preset。
 - 设置：全局、实体、预设、已有场景和会话的字段用 update_app_settings。已有实体的归属单独改 entity / sceneId，场景默认名册改 scene / memberIds，二者不同。
 - 会话：只给单聊添加要求用 add_session_instruction。调整本场成员、上下文和工具参与用 adjust_session_option。多人会话先查 session / roster，用 memberId 指定成员，不切换下一位发言者。
@@ -19,6 +20,7 @@ const instructions = `你是 ChatsuPi 向导。用户问用法时给出简明步
 
 // 只刷新完整正文仍与已知默认值一致的模块，不动用户改写的正文或会话覆盖。
 const previousInstructions = new Set([
+  '04a156fbc18da6be9a9e52419c5882c09f6f8ff536a08a0178d9e3a2600b8918',
   '5e576cf4323148a1b0a97da94723637c2f6e5d43d043f7b1f62d8f69ce935a36',
   '903c1d8d6b65291c07578ed614080cd69c5b42132a89637e6fc8e2c2e3b60201',
   '10e630e6269ff1f92f614c00c9a8fac4ebac1e2fb143a9cd45ae4ce4967f69a1',
@@ -31,6 +33,8 @@ const previousInstructions = new Set([
   '305ae2e95194450f461d08c822c4652ffe0f5de0a24a7c01639cc5b15c4a001a',
 ])
 const previousGuides = new Set([
+  'ded1d639fa094420cece8a69540acc9b3e5c5c20e7c70a858ffc32704c8a2d13',
+  '41cfc936412fc9b4f41ae058018426269deba58ed0b5ba2da2995ee7122d6aee',
   '9deb6b275e65e25287c266e3fb1207be3f1b02f3e9d0c7f33589d907bf49773b',
   '461731fc4626c6bfb7bce14ed5d2677b16a69277d4b5d84301723e2c11064457',
   '98db42c56c0f0c10c0a70cf3718a7e4ffdc780f1f4380e2032f2eff91b47e325',

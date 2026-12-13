@@ -1,5 +1,6 @@
 import { z } from 'zod'
-import { ToolError, type ToolContribution, type ToolRule } from '@chatsupi/core/modules'
+import { ToolError, type PreparedToolChange, type ToolContribution, type ToolRule } from '@chatsupi/core/modules'
+import { sessionTitleSchema } from '@chatsupi/core/chat-contracts'
 import { publicUrl } from './web-tools/http'
 import { parseToolArguments } from './tool-arguments'
 
@@ -20,6 +21,13 @@ const createSceneArgs = z.strictObject({
   background: z.string().optional().describe('所有成员可见的公共背景文本。'),
   optionsJson: z.string().optional().describe('可选的初始场景 options 对象的 JSON 字符串。不含外层 options。先查 scene / options 的 schema。新实例 ID 用 $new:别名。图片请在创建后另用 image 操作。'),
 })
+const createSessionArgs = z.strictObject({
+  scope: z.enum(['entity', 'scene']).describe('entity 为已有通用实体新建单聊，scene 在已有场景中另开会话。'),
+  target: address.target.unwrap().describe('已有实体或场景的 ID 或准确名称，优先使用引用或工具返回的 ID。不填会话 ID。'),
+  title: sessionTitleSchema.optional().describe('用户指定的新会话名称。省略时使用默认命名规则。'),
+  memberIds: z.array(z.uuid()).min(1).optional().describe('仅限 scene。按发言顺序列出场景名册内的成员 ID，省略时使用默认阵容。'),
+  situation: z.string().optional().describe('仅限 scene。本场情况，不修改场景公共背景。'),
+}).refine(a => a.scope === 'scene' || (a.memberIds === undefined && a.situation === undefined), '单聊不接受 memberIds 或 situation。')
 export const sessionSettingActions = ['session.rename', 'session.members', 'session.speaker', 'module.include', 'module.state', 'module.select-resources', 'variable.save', 'custom-macros.save', 'entry.save', 'entry.move', 'entry.state', 'entry.reset', 'custom.create', 'custom.save', 'custom.delete', 'memory.read-only', 'tool.state', 'tool.group'] as const
 const localPageArgs = z.strictObject({ page: z.enum(['models', 'search-credentials', 'image-presets', 'speech-service', 'local-data']).describe('models 模型连接、API Key 或登录。search-credentials 网络工具与 Tavily/Exa 凭据。image-presets 绘图预设与绘图服务凭据。speech-service 语音服务、音色和参考录音。local-data 数据占用与缓存清理。') })
 const actionArgs = z.strictObject({ target: address.target.unwrap(), memberId, action: z.enum(sessionSettingActions), fieldsJson: z.string().describe('此设置操作的参数对象，不含 type、sessionId、version 或 memberId。') })
@@ -31,6 +39,7 @@ export interface SettingsAccess {
   read: (args: SettingsRead) => unknown
   propose: (args: z.infer<typeof writeArgs>, imageId?: string) => Proposal
   createScene: (args: z.infer<typeof createSceneArgs>) => Proposal<{ sceneId: string; sessionId: string }>
+  createSession: (args: z.infer<typeof createSessionArgs>) => Proposal<{ sessionId: string }>
   readMember: (args: SettingsRead) => string | undefined
   sessionAction: (id: string, action: Action, fields: string, memberId?: string) => Proposal
 }
@@ -66,6 +75,13 @@ function selectedImage({ scope, edits }: { scope: SettingsScope; edits: Settings
   }
   throw new ToolError(`edits.${edits.indexOf(selection[0])}.path：此设置路径不接受图片。请使用全局背景、实体或场景图片、成员头像或立绘。`)
 }
+function creation(title: string, prepared: Proposal<{ sessionId: string }>, success: string): PreparedToolChange {
+  return { preview: { kind: 'configuration', title, text: prepared.text, visualTrial: prepared.visualTrial }, apply: async signal => {
+    signal?.throwIfAborted()
+    const details = await prepared.apply()
+    return { content: [{ type: 'text', text: `${success}\n${JSON.stringify(details)}` }], details }
+  } }
+}
 export function settingsTools(access: SettingsAccess): ToolContribution[] {
   function targets(scope: SettingsScope | 'catalog', args: { target?: string }) {
     if (scope === 'global' || scope === 'catalog') {
@@ -74,7 +90,7 @@ export function settingsTools(access: SettingsAccess): ToolContribution[] {
     }
     if (!args.target) throw new ToolError('请指定要调整的对象。')
     const matches = access.targets(scope, args.target)
-    if (!matches.length && scope === 'scene') throw new ToolError('没有匹配的场景。修改已有场景请核对 catalog / scene 中的 ID。只有用户明确要求新建场景时，才使用 create_scene。')
+    if (!matches.length && scope === 'scene') throw new ToolError('没有匹配的场景。请核对 catalog / scene 中的 ID。只有用户明确要求新建场景时，才使用 create_scene。')
     return matches.map(t => ({ ...t, args: { ...args, target: t.id } }))
   }
   function proposal(scope: SettingsScope, id: string | undefined, prepared: Proposal, image?: { id: string; shape: 'portrait' | 'avatar' | 'background'; label: string }) {
@@ -119,15 +135,19 @@ export function settingsTools(access: SettingsAccess): ToolContribution[] {
       return { content: [{ type: 'text', text: JSON.stringify(value) ?? 'null' }], details: undefined }
     },
   } }, { toolId: 'create-scene', scope: async () => '新建独立场景和首个会话，不修改已有场景或单聊', tool: {
-    name: 'create_scene', label: '新建场景与会话', description: '用户明确要求创建新场景时使用，不需要已有场景或 target。至少一位通用实体，顺序决定首个会话的发言顺序。没有实体 ID 时用 inspect_app_settings 查询 catalog / entity，重名时请用户确认。可同时配置公共背景、模型、成员覆盖与场景模块。成功返回 sceneId 和 sessionId。继续配置场景用 sceneId，调整首个会话用 sessionId。修改已有场景用 update_app_settings。', parameters: z.toJSONSchema(createSceneArgs),
+    name: 'create_scene', label: '新建场景与会话', description: '用户明确要求创建新场景时使用，不需要已有场景或 target。至少一位通用实体，顺序决定首个会话的发言顺序。没有实体 ID 时用 inspect_app_settings 查询 catalog / entity，重名时请用户确认。可同时配置公共背景、模型、成员覆盖与场景模块。成功返回 sceneId 和 sessionId。继续配置场景用 sceneId，调整首个会话用 sessionId。在已有场景另开会话用 create_session。修改已有场景用 update_app_settings。', parameters: z.toJSONSchema(createSceneArgs),
     prepareChange: async raw => {
       const args = parseToolArguments(createSceneArgs, raw)
-      const proposal = access.createScene(args)
-      return { preview: { kind: 'configuration', title: `新建场景「${args.name}」`, text: proposal.text, visualTrial: proposal.visualTrial }, apply: async signal => {
-        signal?.throwIfAborted()
-        const details = await proposal.apply()
-        return { content: [{ type: 'text', text: `已新建场景「${args.name}」及首个会话。\n${JSON.stringify(details)}` }], details }
-      } }
+      return creation(`新建场景「${args.name}」`, access.createScene(args), `已新建场景「${args.name}」及首个会话。`)
+    },
+  } }, { toolId: 'create-session', scope: async raw => parseToolArguments(createSessionArgs, raw).scope === 'entity'
+    ? '为已有实体新建单聊，不修改原会话' : '在已有场景新建会话，不修改默认阵容或原会话',
+    resolveTargets: raw => { const args = parseToolArguments(createSessionArgs, raw); return targets(args.scope, args) }, tool: {
+    name: 'create_session', label: '新建会话', description: '为已有通用实体新建单聊，或在已有场景另开会话。不创建实体或场景，不复制历史。指定场景成员前可查 scene / memberIds。返回新会话的 sessionId，后续配置使用该 ID。', parameters: z.toJSONSchema(createSessionArgs),
+    prepareChange: async raw => {
+      const args = parseToolArguments(createSessionArgs, raw)
+      const kind = args.scope === 'entity' ? '单聊' : '场景会话'
+      return creation(`新建${kind}`, access.createSession(args), `已新建${kind}。`)
     },
   } }, { toolId: 'edit-settings', scope: async raw => { const a = parseToolArguments(writeArgs, raw), url = a.edits.find(e => e.op === 'image')?.url; return `${scopeNames[a.scope]}设置，仅应用预览中的修改${url ? `；从 ${publicUrl(url).origin} 下载图片到本机` : ''}` },
     resolveTargets: raw => { const a = parseToolArguments(writeArgs, raw); return targets(a.scope, a) }, tool: {

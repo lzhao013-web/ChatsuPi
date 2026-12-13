@@ -1247,6 +1247,111 @@ test('配置向导：读取和变更实体归属，拒绝或过期时不改名�
   expect(restored.scenes).toEqual(applied.scenes)
 })
 
+test('配置向导：新建会话只写入选中的同名场景，一次批准保存标题、阵容和本场情况', async () => {
+  const { entity } = await setup(null)
+  const peer = await command({ type: 'entity.create', name: '乔', presetId: null })
+  if (peer.kind !== 'entity') throw new Error('未创建成员')
+  const name = '山房'
+  await command({ type: 'scene.create', name, memberIds: [entity.id], background: '另一座山房' })
+  const first = await command({ type: 'scene.create', name, memberIds: [entity.id, peer.id], background: '每周选书',
+    options: { members: { [peer.id]: { name: '领读者' } } } })
+  if (first.kind !== 'session' || !first.sceneId) throw new Error('未创建场景')
+  const scene = (await load()).scenes.find(s => s.id === first.sceneId)!
+  const local = await command({ type: 'entity.scene', name: '店长', sceneId: scene.id, revision: scene.revision, source: { preset: null } })
+  if (local.kind !== 'entity') throw new Error('未创建专属成员')
+  await page.reload()
+  await page.getByRole('button', { name: '打开 ChatsuPi 向导' }).click()
+  const before = await load(first.id), id = before.sessions.find(s => s.entityId === before.guideEntityId)!.id
+  expect((await load(id)).tools.map(t => t.name)).toContain('create_session')
+  const title = '闭店后', situation = '两人商量下次的书单。', memberIds = [local.id, peer.id]
+  const runId = await proposeSetting(id, { scope: 'scene', target: name, title, memberIds, situation }, 'create_session')
+  const choice = await waiting(id)
+  expect(choice.targetChoices?.map(t => t.id)).toEqual(expect.arrayContaining(before.scenes.map(s => s.id)))
+  await command({ type: 'tool.approve', sessionId: id, runId, callId: choice.callId, approvalId: choice.approval!.id, decision: 'once', targetChoice: scene.id })
+  const preview = (await waiting(id)).changePreview
+  for (const value of [scene.id, title, '店长', '领读者', situation]) expect(preview?.text).toContain(value)
+  expect((await load()).sessions).toHaveLength(before.sessions.length)
+  const done = await decideSetting(id, true)
+  expect(done.scenes).toEqual(before.scenes)
+  expect(done.sessions).toHaveLength(before.sessions.length + 1)
+  const created = done.sessions.find(s => s.title === title)!
+  expect(created).toMatchObject({ sceneId: scene.id, memberIds })
+  const result = JSON.parse(done.toolCalls.find(c => c.runId === runId)!.result)
+  expect(result.details.sessionId).toBe(created.id)
+  expect(result.content[0].text).toContain(created.id)
+  const view = await load(created.id)
+  expect(view.session).toMatchObject({ messages: [], scene: { situation, background: '每周选书', nextSpeakerId: local.id } })
+  expect((await load(first.id)).session).toEqual(before.session)
+  await page.getByRole('button', { name: `打开「${name} / ${title}」`, exact: true }).click()
+  await expect(page.getByText('下一位：店长', { exact: true })).toBeVisible()
+  responsePlan = ['answer']
+  const reply = await edit(created.id, { type: 'send', text: '下次读什么？' })
+  if (reply.kind !== 'run') throw new Error('未开始生成')
+  const replied = await finish(created.id, reply.id)
+  expect(replied.session!.messages.at(-1)?.text).toBe(answerText)
+  expect(replied.generatingTitles).not.toContain(created.id)
+  expect(replied.session!.title).toBe(title)
+})
+
+test('配置向导：新建会话可为已有实体另开单聊，也可直接使用场景默认阵容', async () => {
+  const { entity, id: original } = await setup(null)
+  const guide = await command({ type: 'guide.open' })
+  const peer = await command({ type: 'entity.create', name: '乔', presetId: null })
+  if (guide.kind !== 'session' || peer.kind !== 'entity') throw new Error('未打开向导或创建成员')
+  const memberIds = [peer.id, entity.id]
+  const first = await command({ type: 'scene.create', name: '山房', memberIds, background: '' })
+  if (first.kind !== 'session') throw new Error('未创建场景')
+  const before = await load(original), title = '第三章修改'
+  await proposeSetting(guide.id, { scope: 'entity', target: entity.name, title }, 'create_session')
+  const pending = await waiting(guide.id)
+  expect(pending.changePreview?.text).toContain(entity.name)
+  expect(pending.changePreview?.text).toContain(title)
+  const direct = await decideSetting(guide.id, true)
+  const sessionId = JSON.parse(direct.toolCalls.at(-1)!.result).details.sessionId
+  expect(sessionId).not.toBe(original)
+  const view = await load(sessionId)
+  expect(view.session).toMatchObject({ title, entityId: entity.id, settings: { modelProfileId: before.global.defaultModelProfileId, workspaceDirectory: null } })
+  expect(view.session!.scene).toBeUndefined()
+  expect(view.toolGrants).toEqual([])
+  expect((await load(original)).session).toEqual(before.session)
+  await proposeSetting(guide.id, { scope: 'scene', target: first.sceneId }, 'create_session')
+  const group = await decideSetting(guide.id, true)
+  const added = group.sessions.find(s => s.sceneId === first.sceneId && s.id !== first.id)!
+  expect(added).toMatchObject({ title: '对话 2', memberIds })
+  expect((await load(added.id)).session!.scene).toMatchObject({ nextSpeakerId: peer.id, situation: '' })
+  expect(group.entities).toEqual(before.entities)
+  expect(group.scenes).toEqual(before.scenes)
+})
+
+test('配置向导：新建会话拒绝越界成员、错误参数和过期提案，取消不写入', async () => {
+  const { entity } = await setup(null)
+  const guide = await command({ type: 'guide.open' })
+  const room = await command({ type: 'scene.create', name: '山房', memberIds: [entity.id], background: '' })
+  if (guide.kind !== 'session' || room.kind !== 'session' || !room.sceneId) throw new Error('未打开向导或创建场景')
+  const scene = (await load()).scenes[0]
+  const local = await command({ type: 'entity.scene', name: '店长', sceneId: scene.id, revision: scene.revision, source: { preset: null } })
+  if (local.kind !== 'entity') throw new Error('未创建专属成员')
+  const before = await load(), group = { scope: 'scene', target: scene.id }, direct = { scope: 'entity', target: entity.id }
+  const create = (args: object) => proposeSetting(guide.id, args, 'create_session')
+  for (const args of [{ ...group, target: '不存在的场景' }, { ...group, memberIds: [before.guideEntityId] },
+    { ...group, memberIds: [entity.id, entity.id] }, { ...direct, target: local.id }, { ...direct, memberIds: [entity.id] }, { ...direct, situation: '只限场景' }]) {
+    const run = await create(args)
+    const call = (await finish(guide.id, run)).toolCalls.at(-1)!
+    expect(call.status).toBe('failed')
+    expect(call.changePreview).toBeUndefined()
+  }
+  await create(direct)
+  const denied = await decideSetting(guide.id, false)
+  expect(denied.scenes).toEqual(before.scenes)
+  expect(denied.sessions.map(s => s.id)).toEqual(before.sessions.map(s => s.id))
+  await create(group)
+  await waiting(guide.id)
+  await command({ type: 'scene.save', ...before.scenes[0], memberIds: [local.id] })
+  const stale = await decideSetting(guide.id, true)
+  expect(stale.toolCalls.at(-1)).toMatchObject({ status: 'failed', result: expect.stringContaining('重新预览') })
+  expect(stale.sessions.map(s => s.id)).toEqual(before.sessions.map(s => s.id))
+})
+
 test('配置向导：新建场景经批准后返回两个 ID，同名场景继续配置不串场', async () => {
   const { entity, id: direct } = await setup()
   const peer = await command({ type: 'entity.create', name: '乔', presetId: null })

@@ -5,13 +5,19 @@ import { randomUUID } from 'node:crypto'
 import type { ChatCommand, ChatInputPreviewQuery, Entity, Scene, Session, SessionContext } from '../contracts/chat'
 import { resolveSessionSettings, type GlobalConfiguration } from '../contracts/configuration'
 import { entriesFor } from '../context/compile'
-import type { ModuleRegistry } from '../modules/registry'
+import { ToolError, type ModuleRegistry } from '../modules/registry'
 import { resolveRegexRules } from '../regex/rules'
 import { ToolStore } from '../storage/tool-store'
 import type { ChatStore } from '../storage/chat-store'
 
 export function memberContext(entity: Entity, registry: ModuleRegistry): SessionContext {
   return { includedInstances: entity.instances.map(i => i.instanceId), disabledTools: [], entries: entity.instances.flatMap(i => entriesFor(i, registry)), instanceStates: {}, variableOverrides: {} }
+}
+
+export function sceneSessionMemberIds(scene: Scene, requested?: string[]) {
+  if (!requested) return scene.memberIds
+  if (requested.some(id => !scene.memberIds.includes(id))) throw new ToolError('请从场景名册中选择新会话成员。')
+  return requested
 }
 
 export class Scenes {
@@ -75,14 +81,15 @@ export class Scenes {
         this.store.scenes.create(scene)
         configureScene(this.store, this.registry, global, scene)
       }
-      const ids = command.memberIds ?? scene.memberIds
-      if (ids.some(id => !scene.memberIds.includes(id))) throw new Error('请从场景名册中选择新会话成员')
+      const initial = command.type === 'scene.session' ? command : undefined
+      const ids = sceneSessionMemberIds(scene, initial?.memberIds)
       const entity = this.store.entity(ids[0])
       const settings = { modelProfileId: scene.options?.modelProfileId ?? global.defaultModelProfileId, userPersonaId: global.defaultUserPersonaId, workspaceDirectory: null }
       const context = this.initialContext(entity, scene, this.registry.forSession(resolveSessionSettings(global, settings).scope))
-      const session: Session = { id: randomUUID(), entityId: entity.id, title: this.store.nextSessionTitle(scene.id), version: 1, settings, messages: [], context }
-      this.store.insertSession(session, true); this.seedMember(entity, scene, session.id)
-      this.install(session, scene, ids, entity.id, global, '')
+      const session: Session = { id: randomUUID(), entityId: entity.id, title: initial?.title ?? this.store.nextSessionTitle(scene.id), version: 1, settings, messages: [], context }
+      this.store.insertSession(session, initial?.title === undefined)
+      this.seedMember(entity, scene, session.id)
+      this.install(session, scene, ids, entity.id, global, initial?.situation ?? '')
       return { kind: 'session' as const, id: session.id, sceneId: scene.id }
     })
   }

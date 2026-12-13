@@ -10,6 +10,7 @@ it.each([
     targets: () => [], read: () => value,
     readMember: () => undefined,
     createScene: () => { throw new Error('只读查询不应新建场景') },
+    createSession: () => { throw new Error('只读查询不应新建会话') },
     propose: () => { throw new Error('只读查询不应修改配置') },
     sessionAction: () => { throw new Error('只读查询不应修改会话') },
   }

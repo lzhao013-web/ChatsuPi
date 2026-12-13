@@ -174,7 +174,7 @@ export const chatCommandSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('scene.create'), memberIds, name: z.string().trim().max(120), background: text, options: sceneOptionsSchema.optional() }),
   z.strictObject({ type: z.literal('scene.save'), id, revision: version, memberIds, name: z.string().trim().max(120), background: text, options: sceneOptionsSchema.optional() }),
   z.strictObject({ type: z.literal('scene.delete'), id, revision: version, confirmedSessionIds: z.array(id).optional() }),
-  z.strictObject({ type: z.literal('scene.session'), sceneId: id, memberIds: memberIds.optional() }),
+  z.strictObject({ type: z.literal('scene.session'), sceneId: id, memberIds: memberIds.optional(), title: sessionTitleSchema.optional(), situation: text.optional() }),
   z.strictObject({ type: z.literal('session.members'), ...sessionTarget, memberIds, history: historyAccessSchema.optional(), situation: text.optional() }),
   z.strictObject({ type: z.literal('session.speaker'), ...sessionTarget, speakerId: id.nullable() }),
   z.strictObject({ type: z.literal('scene.auto-reply'), ...sessionTarget }),
