@@ -67,8 +67,9 @@ export function SceneMemberProfile({ entity, state, options, change, edit }: {
 }
 
 export function sceneCatalog(modules: ModuleDescriptor[]): ModuleDescriptor[] {
-  return modules.filter(m => m.scenePolicy).map(m => {
-    if (m.memoryBook) return { ...m, starts: undefined, fields: m.fields.filter(f => f.key !== 'scope'), hints: ['条目对本场景所有成员和会话共享。初始条目只在首次装配时使用。'], description: '在本场景的所有会话和成员间共享笔记。' }
+  return modules.filter(m => m.scenePolicy).map(module => {
+    const m = module.sceneDefaultConfig ? { ...module, defaultConfig: module.sceneDefaultConfig, starts: undefined } : module
+    if (m.memoryBook) return { ...m, fields: m.fields.filter(f => f.key !== 'scope'), hints: ['条目对本场景所有成员和会话共享。初始条目只在首次装配时使用。'], description: '在本场景的所有会话和成员间共享笔记。' }
     if (m.scenePolicy === 'replace') return { ...m, description: '接管成员的同类模块，公共值和每位成员的独立值跨会话保存。' }
     if (m.scenePolicy === 'separate') return { ...m, description: '切换公共背景、配色和特效。立绘与动作由成员自己的规则决定。' }
     return m

@@ -101,6 +101,7 @@ export interface OutputCarrierDefinition {
 interface ModuleOutput { contributions: Contribution[]; variables: VariableContribution[] }
 export interface ModuleDefinition<T extends Record<string, unknown>> {
   scenePolicy?: ModuleDescriptor['scenePolicy']
+  sceneDefaultConfig?: T
   moduleId: string; name: string; version: string; configVersion: number; repeatable: boolean
   configSchema: z.ZodType<T>; defaultConfig: T; editor: ModuleEditor; globalSettings?: ModuleGlobalSettings; experimental?: true
   resourceBinding?: WorldBookBinding & { field: keyof T & string }
@@ -175,6 +176,7 @@ export class ModuleRegistry {
     const defaultConfig = definition.configSchema.parse(definition.defaultConfig)
     this.definitions.set(definition.moduleId, {
       ...structuredClone(definition.editor), scenePolicy: definition.scenePolicy, defaultConfig: structuredClone(defaultConfig),
+      ...(definition.sceneDefaultConfig ? { sceneDefaultConfig: definition.configSchema.parse(definition.sceneDefaultConfig) } : {}),
       ...(definition.globalSettings ? { globalSettings: structuredClone(definition.globalSettings) } : {}),
       ...(definition.experimental ? { experimental: true } : {}),
       hasContextEntries: !!definition.contributeContext && !definition.resourceBinding,
@@ -204,8 +206,9 @@ export class ModuleRegistry {
 
   scenePolicy(instance: ModuleInstance) { return this.definitions.get(instance.moduleId)?.scenePolicy }
   list(): ModuleDescriptor[] {
-    return [...this.definitions.values()].map(({ scenePolicy, moduleId, name, version, configVersion, repeatable, hasContextEntries, hasTools, memoryBook, usesWorkspaceDirectory, resourceBinding, defaultConfig, description, category, fields, hints, variables, starts, groups, globalSettings, experimental, configLibrary }) =>
-      structuredClone({ ...(scenePolicy && { scenePolicy }), moduleId, name, version, configVersion, repeatable, hasContextEntries, hasTools, defaultConfig, description, category, fields, hints, variables,
+    return [...this.definitions.values()].map(({ scenePolicy, sceneDefaultConfig, moduleId, name, version, configVersion, repeatable, hasContextEntries, hasTools, memoryBook, usesWorkspaceDirectory, resourceBinding, defaultConfig, description, category, fields, hints, variables, starts, groups, globalSettings, experimental, configLibrary }) =>
+      structuredClone({ ...(scenePolicy && { scenePolicy }), ...(sceneDefaultConfig && { sceneDefaultConfig }),
+        moduleId, name, version, configVersion, repeatable, hasContextEntries, hasTools, defaultConfig, description, category, fields, hints, variables,
         ...(memoryBook ? { memoryBook } : {}), ...(configLibrary ? { configLibrary } : {}), ...(starts ? { starts } : {}), ...(usesWorkspaceDirectory ? { usesWorkspaceDirectory } : {}), ...(resourceBinding ? { resourceBinding } : {}),
         ...(groups ? { groups } : {}), ...(globalSettings ? { globalSettings } : {}), ...(experimental ? { experimental } : {}) }))
   }

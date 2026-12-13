@@ -63,6 +63,7 @@ export interface ModuleDescriptor extends ModuleEditor {
   moduleId: string; name: string; version: string; configVersion: number; repeatable: boolean
   hasContextEntries: boolean; hasTools: boolean; memoryBook?: true; usesWorkspaceDirectory?: true; resourceBinding?: WorldBookBinding
   defaultConfig: Record<string, unknown>
+  sceneDefaultConfig?: Record<string, unknown>
   globalSettings?: ModuleGlobalSettings
   experimental?: true
 }
