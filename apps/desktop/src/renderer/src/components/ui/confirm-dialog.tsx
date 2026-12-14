@@ -22,7 +22,9 @@ export function ConfirmDialog({
   options,
   onConfirm,
   onCancel,
+  inline,
 }: {
+  inline?: boolean
   options: ConfirmOptions
   onConfirm: () => void
   onCancel: () => void
@@ -31,7 +33,7 @@ export function ConfirmDialog({
   const cancelButton = useRef<HTMLButtonElement>(null)
   useEffect(() => { cancelButton.current?.focus() }, [])
   const variant: ButtonVariant = options.tone === 'primary' ? 'primary' : 'danger'
-  return createPortal(
+  const dialog = (
     <Dialog
       title={options.title}
       role="alertdialog"
@@ -58,12 +60,13 @@ export function ConfirmDialog({
         </section>}
         {options.warning && <p className="delete-warning">{options.warning}</p>}
       </div>
-    </Dialog>,
-    document.body,
+    </Dialog>
   )
+  // 原生浮层内的弹窗必须留在其 DOM 子树中，移到 body 会关闭父浮层。
+  return inline ? dialog : createPortal(dialog, document.body)
 }
 
-export function useConfirm() {
+export function useConfirm({ inline = false }: { inline?: boolean } = {}) {
   const [pending, setPending] = useState<{ options: ConfirmOptions; resolve: (confirmed: boolean) => void } | null>(null)
   const pendingRef = useRef(pending)
   pendingRef.current = pending
@@ -88,7 +91,7 @@ export function useConfirm() {
   }, [])
 
   const confirmDialog = pending
-    ? <ConfirmDialog options={pending.options} onConfirm={() => finish(true)} onCancel={() => finish(false)} />
+    ? <ConfirmDialog inline={inline} options={pending.options} onConfirm={() => finish(true)} onCancel={() => finish(false)} />
     : null
 
   return { ask, discard, confirmDialog }

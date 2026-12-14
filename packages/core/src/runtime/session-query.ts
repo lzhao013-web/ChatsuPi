@@ -1,5 +1,6 @@
 import { participatingEntity, speakerSettings, activeInstance } from './scene-profile'
 import { planLine } from './processing'
+import { contextBudget } from '../contracts/compression'
 import type { Scenes } from './scenes'
 import type { SceneTurns } from './scene-turns'
 import { describeInput, estimateInput } from '../context/input-preview'
@@ -7,10 +8,9 @@ import { builtinTextCounter, type TokenCounterScope } from '../context/token-cou
 import { resolveContextWindow } from '../pi/model-catalog'
 import { hasImageInput, imageInputIssue } from '../pi/messages'
 import { resolveChatModel, resolveThinkingCapability, thinkingIssue } from '../pi/models'
-import type { ChatInputPreview, ChatInputPreviewQuery, ChatState, Entity, Session } from '../contracts/chat'
+import type { ChatInputPreview, ChatInputPreviewQuery, ChatState, DraftPreview, Entity, Session } from '../contracts/chat'
 import { availableSessionTools, readSessionContext } from './session-view'
 import { describeWorldBookActivity } from '../context/world-book-activity'
-import type { WorldBookPreview } from '../contracts/world-books'
 import { ToolError, type ModuleRegistry } from '../modules/registry'
 import { instantiatePreset } from '../modules/presets'
 import { replyPublications } from './reply-publications'
@@ -234,11 +234,17 @@ export class SessionQuery {
     const input = prepareRunInput(this.store, this.dependencies.registry, entity, session, query, null)
     return { ...input, entity, session, draftId: input.user?.id ?? null, compiled: await input.compile() }
   }
-  async previewWorldBooks(query: ChatInputPreviewQuery): Promise<WorldBookPreview> {
-    const { session, draftId, compiled, resolved } = await this.compileInputPreview(query)
-    return compiled.ok
-      ? { ok: true, books: describeWorldBookActivity(compiled.value, session, resolved.scope.worldBooks ?? [], draftId) }
-      : { ok: false, error: compiled.error }
+  async previewDraft(query: ChatInputPreviewQuery): Promise<DraftPreview> {
+    const { session, draftId, compiled, resolved, tools } = await this.compileInputPreview(query)
+    if (!compiled.ok) return { ok: false, error: compiled.error }
+    const books = describeWorldBookActivity(compiled.value, session, resolved.scope.worldBooks ?? [], draftId)
+    const { contextWindow } = resolveContextWindow(resolved.model)
+    if (!contextWindow) return { ok: true, books }
+    // 输入时的自动提醒只在本机计算，不把未发送的草稿交给服务分词端点。
+    const enabled = tools().map(t => t.info)
+    const { total } = estimateInput(compiled.value, enabled, this.counter({ modelId: resolved.profile.modelId,
+      connection: { ...resolved.connection, tokenizeWithService: false }, download: false }))
+    return { ok: true, books, budget: contextBudget(resolved.model, contextWindow, total, enabled.length > 0) }
   }
   async previewInput(query: ChatInputPreviewQuery): Promise<ChatInputPreview> {
     const { session, operation, resolved, registry, entity, groups, draftId, compiled, tools: enabledTools, plan, retained, processingTrigger, global } = await this.compileInputPreview(query)
@@ -248,15 +254,19 @@ export class SessionQuery {
       if (!resolveChatModel(resolved.model, reported).model.input.includes('image')) return { ok: false, error: imageInputIssue }
     }
     const tools = enabledTools().map((tool) => tool.info)
+    const window = resolveContextWindow(resolved.model)
+    const description = describeInput(compiled.value, session, entity, registry.list(), tools, groups, draftId, this.counter({
+      modelId: resolved.model.provider.modelId, connection: resolved.connection, download: global.chatPreferences.downloadTokenizers !== false,
+    }))
+    const settings = session.context.compression?.settings
     return {
       ok: true,
       speakerId: entity.id,
       scope: draftId ? 'draft' : operation.result.kind === 'replace' ? 'replacement' : operation.result.kind === 'extend' ? 'continuation' : 'saved',
       processing: plan.map(p => retained && p.stage === 'before' ? `发送前 · ${p.name} · 不重新执行` : planLine(p, processingTrigger)),
-      window: resolveContextWindow(resolved.model), modelName: resolved.profile.name,
-      ...describeInput(compiled.value, session, entity, registry.list(), tools, groups, draftId, this.counter({
-        modelId: resolved.model.provider.modelId, connection: resolved.connection, download: global.chatPreferences.downloadTokenizers !== false,
-      })),
+      window, modelName: resolved.profile.name, ...description,
+      budget: contextBudget(resolved.model, window.contextWindow, description.total, tools.length > 0),
+      automatic: !retained && settings?.mode === 'auto' && window.contextWindow !== null && description.total >= window.contextWindow * settings.trigger / 100,
     }
   }
   historyIndex(sessionId: string, before: string | null) {

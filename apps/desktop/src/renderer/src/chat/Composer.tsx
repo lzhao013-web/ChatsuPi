@@ -1,6 +1,6 @@
 import { useId, useState, type RefObject, type ReactNode } from 'react'
 import { ArrowDown, Layers3, Minimize, Play, RotateCcw, Send, Sparkles, Square, X } from 'lucide-react'
-import type { SessionChatState, RunIntent } from '@chatsupi/core/chat-contracts'
+import type { ContextBudget, SessionChatState, RunIntent } from '@chatsupi/core/chat-contracts'
 import { defaultAutoReplyLimit } from '@chatsupi/core/configuration'
 import type { SessionThinkingLevel } from '@chatsupi/core/model'
 import { Button } from '../components/ui/button'
@@ -35,10 +35,11 @@ interface Props {
   scrollToBottom: (smooth: boolean) => void
   follow: RefObject<boolean>
   inputPreview: ReactNode
+  draftBudget?: ContextBudget | null
   exitImmersive?: () => void
 }
 
-export function Composer({ state, actions, draftState, generation, setEditor, editing, atBottom, scrollToBottom, follow, inputPreview, exitImmersive }: Props) {
+export function Composer({ state, actions, draftState, generation, setEditor, editing, atBottom, scrollToBottom, follow, inputPreview, exitImmersive, draftBudget }: Props) {
   const { session, sceneTurn } = state
   const { busy, execute, send, setError, patchSessionSettings, sceneNotices } = actions
   const { active, phase, generationBlocked, canSend, canConnect, statusPending, statusFailed, modelChoosesSpeaker } = generation
@@ -74,6 +75,10 @@ export function Composer({ state, actions, draftState, generation, setEditor, ed
       </button>
     </div>}
     {sceneNotice && <p className="hint composer-scene-notice" role="status">{sceneNotice}</p>}
+    {!active && !sceneTurn && (draftBudget?.level === 'high' || draftBudget?.level === 'full') && <div className="composer-budget" role="status">
+      {draftBudget.level === 'full' ? '含草稿的输入预计已达或超出窗口。' : '含草稿的输入接近上限。'}
+      <button className="text-button" type="button" onClick={() => openPreview()}>预览与整理</button>
+    </div>}
     <div className="composer-shell">
     {(images.length > 0 || references.length > 0) && <div className="composer-attachments">
       {images.map((id, i) => <div key={id} className="composer-image"><AssetImage id={id} alt={`待发送图片 ${i + 1}`} className="composer-image-thumb" /><button type="button" aria-label={`移除图片 ${i + 1}`} onClick={() => draftState.removeImage(session.id, id)}><X size={13} /></button></div>)}

@@ -47,7 +47,7 @@ export function ContextPanel({ state, send, save, edit, create, include, editVar
     return entries.length ? [{ book, entries }] : []
   })
   const dialogue = ordered.filter((item) => item.mode.kind !== 'system')
-  const historyItems = dialogue.filter((item) => item.source.kind !== 'message' && !item.reference)
+  const historyItems = dialogue.filter((item) => item.source.kind !== 'message' && !item.reference && !item.archiveId)
   const ordinaryItems = dialogue.filter((item) => item.source.kind === 'message')
   const { estimatedInputTokens, tokensBySource, contextWindow } = state.contextUsage
   const inlineEstimates = estimatedInputTokens !== null && state.preview.ok && !state.preview.value.outputCarrier
@@ -71,6 +71,7 @@ export function ContextPanel({ state, send, save, edit, create, include, editVar
       const messageNumber = item.source.kind === 'message' ? session.messages.findIndex((message) => item.source.kind === 'message' && message.id === item.source.messageId) + 1 : null
       const targetCommand = { sessionId: session.id, version: session.version, entryId: entry.id }
       const statusText = item.excluded === 'instance-disabled' ? '实例已停用'
+        : item.excluded === 'compressed' ? '已压缩'
         : item.excluded === 'entry-disabled' ? '条目已排除'
           : item.excluded === 'empty' ? '空内容，不发送'
             : item.excluded === 'condition-unmet' ? '未命中'
@@ -181,6 +182,7 @@ export function ContextPanel({ state, send, save, edit, create, include, editVar
       <section className="context-section" aria-label="内容与覆盖">
         <h3>内容与覆盖</h3>
         {!state.preview.ok && <p role="alert" className="error-box mt-2">{state.preview.error}</p>}
+        {!!session.context.compression?.archives.length && <button className="text-button" type="button" onClick={openPreview}>历史压缩 · {resolved.activeArchives?.length ?? 0} / {session.context.compression.archives.length} 段生效，打开预览管理</button>}
         {contentSection('系统区', system, '添加会话指令', { kind: 'system' })}
         {contentSection('会话资料与历史注释', historyItems, '添加会话资料', { kind: 'history', position: 'start', role: 'user' })}
         {books.map(({ book, entries: members }) => <PanelGroup key={book.id} title={book.name}

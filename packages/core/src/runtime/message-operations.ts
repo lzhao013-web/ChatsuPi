@@ -86,6 +86,11 @@ export class MessageOperations {
 
     const clean = (context: Session['context']) => {
       context.entries = context.entries.filter(entry => entry.source.kind !== 'message' || !removed.has(entry.source.messageId))
+      if (context.compression) {
+        context.compression.protectedIds = context.compression.protectedIds.filter(id => !removed.has(id))
+        context.compression.archives = context.compression.archives.filter(a => !a.messageIds.some(id => removed.has(id)))
+        for (const a of context.compression.archives) a.tools = a.tools.filter(g => !removed.has(g.anchor))
+      }
       for (const key of ['hiddenMessages', 'knownAtDeparture'] as const) {
         if (context[key]) context[key] = context[key].filter(id => !removed.has(id))
       }

@@ -92,7 +92,7 @@ export function estimateInput(compiled: CompiledContext, tools: ToolInfo[], sele
 }
 
 const excludedReasons = {
-  processed: '已被发送前处理替换', 'instance-disabled': '模块未启用', 'entry-disabled': '已排除上下文', empty: '正文为空', 'replacement-target': '将替换此回复，旧正文不参与',
+  compressed: '已由历史摘要替代', processed: '已被发送前处理替换', 'instance-disabled': '模块未启用', 'entry-disabled': '已排除上下文', empty: '正文为空', 'replacement-target': '将替换此回复，旧正文不参与',
   'condition-unmet': '未命中世界书关键词', 'source-disabled': '世界书条目已停用', unsupported: '导入设置待处理',
 } as const
 
@@ -102,6 +102,7 @@ export function inputSourceIdentity(session: Session, entity: Entity, modules: M
   const instances = new Map(entity.instances.map((instance) => [instance.instanceId, instance]))
   const moduleNames = new Map(modules.map((module) => [module.moduleId, module.name]))
   return (item: ContextItem): Pick<InputSource, 'title' | 'origin' | 'activation'> => {
+    if (item.archiveId) return { title: item.label, origin: '上下文压缩 · 当前成员' }
     if (item.processedBy) return { title: item.label, origin: `发送前处理 · ${item.processedBy}` }
     if (item.entryId === 'scene-situation') return { title: item.label, origin: '本场设置 · 当前会话' }
     if (item.entryId === 'scene-public') return { title:item.label,origin:'场景公共资料' }
@@ -193,7 +194,7 @@ export function describeInput(compiled: CompiledContext, session: Session, entit
   for (const group of groups) {
     const reason = includedGroups.has(group.id) ? null : replacedGroups.has(group.id) ? '将替换此回复，旧工具调用及结果不参与'
       : retriedGroups.has(group.id) ? '本轮从头重试，旧工具调用及结果不参与'
-        : session.settings.toolHistoryMode === 'none' ? '本会话设置为不带历史工具调用' : !group.enabled ? '已排除工具历史' : null
+        : compiled.archivedTools?.includes(group.id) ? '上下文压缩已归档此批次' : session.settings.toolHistoryMode === 'none' ? '本会话设置为不带历史工具调用' : !group.enabled ? '已排除工具历史' : null
     if (reason) excluded.push({ id: group.id, title: groupNames.get(group.id)!, reason })
   }
   return { total, sources, excluded, messages: messages.map(({ role, content, images }) => ({ role, content: previewText(content, images?.length) })) }

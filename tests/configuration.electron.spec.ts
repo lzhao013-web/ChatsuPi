@@ -519,6 +519,61 @@ test('切换会话后只保留一个关闭的上下文用量入口', async () =>
   }
 })
 
+test('压缩预览不提交草稿，编辑应用后可恢复原文', async () => {
+  const { id } = await create('assistant')
+  const original = '早期商定的会议地点是灯塔。'.repeat(50)
+  for (const text of [original, '重要约定', '最近的原文']) {
+    await command({ type: 'message.insert', sessionId: id, version: (await load(id)).session!.version, role: 'user', text })
+  }
+  const config = (await load()).global
+  config.models.find(m => m.id === config.defaultModelProfileId)!.capabilities = { contextWindow: 2048 }
+  await command({ type: 'global.save', config })
+  await page.reload(); await openSession(page, '分层会话')
+  const draft = page.getByRole('textbox', { name: '输入消息', exact: true })
+  await draft.fill('尚未发送'.repeat(1500))
+  await expect(page.getByRole('button', { name: '预览与整理' })).toBeVisible()
+  await draft.fill('尚未发送')
+  await expect(page.getByRole('button', { name: '预览与整理' })).toBeHidden()
+  await page.locator('.context-usage-trigger').click()
+  await page.getByRole('button', { name: /查看上下文预览/ }).click()
+  await page.getByRole('button', { name: '上下文压缩', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '上下文压缩', exact: true })
+  await dialog.getByRole('combobox', { name: '模式', exact: true }).selectOption('manual')
+  await dialog.getByLabel('最近保留原文（条）').fill('1')
+  await dialog.getByText('保护重要消息', { exact: false }).click()
+  await dialog.getByRole('checkbox', { name: /重要约定/ }).check()
+  await dialog.getByRole('button', { name: '保存设置' }).click()
+  await expect(dialog.getByText('已保存当前成员的压缩设置。')).toBeVisible()
+  const configured = (await load(id)).session!
+  expect(configured.context.compression).toMatchObject({ settings: { mode: 'manual', keep: 1 }, protectedIds: [configured.messages[1].id] })
+  replyText = '会议地点：灯塔'
+  await dialog.getByRole('button', { name: '生成压缩预览' }).click()
+  const summary = dialog.getByLabel(/历史摘要 ·/)
+  await expect(summary).toHaveValue(replyText)
+  expect(JSON.stringify(requests.at(-1))).not.toMatch(/尚未发送|重要约定|最近的原文/)
+  await summary.fill('约在灯塔见面')
+  await dialog.getByRole('button', { name: '应用压缩' }).click()
+  await expect(dialog.getByText('约在灯塔见面')).toBeVisible()
+  const compressed = await load(id)
+  expect(compressed.session!.messages[0].text).toBe(original)
+  expect(compressed.preview?.ok && JSON.stringify(compressed.preview.value.messages)).toContain('约在灯塔见面')
+  await dialog.getByRole('button', { name: '恢复原文' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: '恢复原文' }).click()
+  await expect(dialog.getByText('已恢复原参与设置。')).toBeVisible()
+  await dialog.getByRole('button', { name: '返回上下文预览' }).click()
+  await page.getByRole('button', { name: '关闭', exact: true }).click()
+  await expect(draft).toHaveValue('尚未发送')
+  const restored = await load(id)
+  expect(restored.preview?.ok && JSON.stringify(restored.preview.value.messages)).toContain(original)
+  await command({ type: 'compression.configure', sessionId: id, version: restored.session!.version,
+    settings: { ...configured.context.compression!.settings, mode: 'auto', trigger: 25, target: 10 }, protectedIds: [configured.messages[1].id] })
+  const reply = await generate(id)
+  expect(reply.requests).toHaveLength(2)
+  expect(JSON.stringify(reply.requests[0])).toContain('早期商定')
+  expect(JSON.stringify(reply.requests[1])).toContain('会议地点：灯塔')
+  expect(JSON.stringify(reply.requests[1])).not.toContain('早期商定')
+})
+
 test('用量线和百分比反映占用，区分达到上限、超出上限和未知窗口', async () => {
   const { id } = await create('assistant'), session = (await load(id)).session!
   await command({ type: 'custom.create', sessionId: id, version: session.version, name: '项目资料', text: '核对接口参数，保留历史记录，并运行相关回归验证。\n'.repeat(500), enabled: true, mode: { kind: 'system' } })

@@ -1,5 +1,5 @@
 import { runAgentLoop, type AgentTool, type AgentEvent, type AgentEventSink, type AgentLoopConfig } from '@earendil-works/pi-agent-core'
-import type { Api, Message, Model, SimpleStreamOptions } from '@earendil-works/pi-ai'
+import { isContextOverflow, type Api, type Message, type Model, type SimpleStreamOptions } from '@earendil-works/pi-ai'
 import type { RunBudget } from '../contracts/configuration'
 import { withCauseDetail } from '@earendil-works/pi-ai/utils/error-body'
 import { sanitizeFailureDetail } from './failure-diagnostic'
@@ -164,8 +164,16 @@ export async function executeOnce(input: ExecuteInput): Promise<ExecutionResult>
     const response = generated.findLast((message) => message.role === 'assistant')
     if (!response) return { status: 'failed', text, error: 'unsupported-response' }
     if (response.stopReason === 'aborted') return { status: 'cancelled', text }
-    if (response.stopReason === 'error') {
+    const overflow = (response.stopReason === 'error' || response.stopReason === 'length') && (
+      isContextOverflow(response, input.model.contextWindow > 0 ? input.model.contextWindow : undefined) ||
+      /^(?:context_length_exceeded|model_context_window_exceeded)$/i.test(response.rawStopReason ?? '') ||
+      /上下文(?:长度|窗口)?(?:超限|过长|超出|超过)|输入(?:长度)?超出上限/u.test(response.errorMessage ?? '')
+    )
+    if (response.stopReason === 'error' || overflow) {
       failure = { kind: 'provider', requests, detail: response.errorMessage, stopReason: response.rawStopReason }
+      if (overflow) {
+        return { status: 'failed', text, error: 'provider', hint: '本次输入超过模型上下文窗口或服务请求大小限制。请打开「上下文预览」压缩历史、批量排除大项，或切换到更大窗口的模型后重试。未自动重试。' }
+      }
       return { status: 'failed', text, error: 'provider', ...(mismatch ? { hint: nonStreamingHint(mismatch) } : {}) }
     }
     if (response.stopReason === 'length') return { status: 'failed', text, error: 'output-limit' }

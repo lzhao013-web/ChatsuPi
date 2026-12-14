@@ -86,6 +86,14 @@ describe('pi 原生工具循环', () => {
     expect(entry.execute).toHaveBeenCalledTimes(1)
     if (carrier) expect(onResponse.mock.calls[1][0].calls[0].arguments.display_stream).toBe(premature)
   })
+  it.each(['context_length_exceeded', 'prompt is too long: 40000 tokens', '上下文长度超过限制', '429 Rate limit: too many tokens'])('区分输入超限和请求频率限制：%s', async errorMessage => {
+    const streamFn = vi.fn<StreamFn>(() => responseStream({ ...assistant(''), stopReason: 'error', errorMessage }))
+    const result = await executeOnce({ model: testModel, messages: inputMessages(), signal: new AbortController().signal, options: {}, streamFn })
+    expect(result).toMatchObject({ status: 'failed', error: 'provider' })
+    if (errorMessage.startsWith('429')) expect(result).not.toHaveProperty('hint')
+    else expect(result).toMatchObject({ hint: expect.stringContaining('压缩历史') })
+    expect(streamFn).toHaveBeenCalledTimes(1)
+  })
   it('长度触顶时不执行被截断的工具调用，也不发起下一轮请求', async () => {
     const entry = tool(), message = call('truncated')
     message.stopReason = 'length'

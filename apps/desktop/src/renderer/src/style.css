@@ -929,7 +929,7 @@ pre { margin: 8px 0 0; max-height: 280px; overflow: auto; font-family: var(--fon
 .chat-header .icon-button:active:not(:disabled) { background: var(--primary-soft-hover); color: var(--primary-hover); }
 .message-list { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable both-edges; padding-block: 24px 20px; mask-image: linear-gradient(to bottom, transparent 0, #000 14px, #000 calc(100% - 14px), transparent 100%); -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 14px, #000 calc(100% - 14px), transparent 100%); }
 .chat-notices { flex: none; display: flex; flex-direction: column; gap: 8px; padding-top: 12px; }
-:is(.chat-notices, .message-column, .composer-shell, .composer-scene-notice) { width: min(100%, var(--chat-content-max-width), calc(100cqi - 2 * var(--chat-gutter))); margin-inline: auto; }
+:is(.chat-notices, .message-column, .composer-shell, .composer-scene-notice, .composer-budget) { width: min(100%, var(--chat-content-max-width), calc(100cqi - 2 * var(--chat-gutter))); margin-inline: auto; }
 .composer-scene-notice { margin-bottom: 8px; }
 .message-column { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .message-card { position: relative; flex: none; width: fit-content; max-width: min(88%, 880px); min-width: 0; text-align: left; border-radius: 14px; padding: 12px 16px; border: 1px solid var(--border); }
@@ -1331,7 +1331,12 @@ pre { margin: 8px 0 0; max-height: 280px; overflow: auto; font-family: var(--fon
   .activity-toggle, .activity-toggle svg, .step-toggle, .step-toggle svg, .thinking-toggle, .thinking-toggle svg, .tool-batch-toggle, .tool-batch-toggle svg, .tool-heading > svg, .chat-sub-disclosure > summary::before, .chat-inline-button, .message-actions, .message-info, .message-initialization > summary svg, .composer-shell, .composer-thinking-thumb, .composer-thinking-segment > button, .composer-thinking-defaults > button { transition: none; }
 }
 .context-usage { --usage-color: var(--muted-foreground); position: relative; min-width: 0; color: var(--muted-foreground); font-size: 12px; }
+.context-usage[data-level='notice'] { --usage-color: color-mix(in srgb, var(--warning) 75%, var(--foreground)); }
 .context-usage[data-level='high'] { --usage-color: var(--warning); }
+.composer-budget { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding-block: 4px; color: var(--warning); font-size: var(--ui-small); }
+.context-budget { margin-top: 8px; line-height: 1.6; }
+.context-budget[data-level='high'] strong { color: var(--warning); }
+.context-budget[data-level='full'] strong { color: var(--danger); }
 .context-usage[data-level='full'] { --usage-color: var(--danger); }
 .context-usage-trigger { display: inline-flex; align-items: center; gap: 6px; min-height: var(--control-height); padding: 4px 8px; border-radius: var(--radius-control); background: transparent; user-select: none; }
 .context-usage-trigger:hover, .context-usage:has(:popover-open) > .context-usage-trigger { background: var(--surface-muted); }

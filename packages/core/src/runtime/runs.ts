@@ -6,6 +6,9 @@ import type { PrepareModel } from './chat-dependencies'
 import type { ProcessingResume } from '../contracts/processing-resume'
 import type { OutputCarrierResponse } from '../contracts/tools'
 import { appendMessage, prepareRunInput } from './run-input'
+import { planCompression } from './compression'
+import { saveArchive } from '../context/archives'
+import type { SelectTokenCounter } from '../context/token-count'
 import { inputSourceIdentity } from '../context/input-preview'
 import { describeWorldBookActivity } from '../context/world-book-activity'
 import type { ModuleRegistry } from '../modules/registry'
@@ -68,6 +71,7 @@ export class RunService {
     private readonly memberActions: SceneMemberActions,
     private readonly readMessageImage: (id: string) => import('@earendil-works/pi-ai').ImageContent,
     private readonly fetchImage?: (url: string, signal?: AbortSignal, onProgress?: (loaded: number, total: number | null) => void) => Promise<string>,
+    private readonly selectTokenCounter?: SelectTokenCounter,
   ) { this.status = new StatusStore(store.db) }
   private readonly prepareRetained: PrepareModel = (model, connection, sessionId) => {
     const current = this.store.configs.global().connections.find(c => c.id === connection.id)
@@ -168,7 +172,8 @@ export class RunService {
     const previousFieldsUsed = previousFields(data, plan, compiled, session, entity)
     const modules = this.registry.list()
     const tools = resolvedTools.map((item) => item.info)
-    const turn = plan.length ? new ProcessingTurn(this.store, runId, hold, {
+    const compression = planCompression(session, entity, input, compiled, true, this.selectTokenCounter)
+    const turn = plan.length || compression ? new ProcessingTurn(this.store, runId, hold, {
       trigger: processingTrigger, target: operation.result.kind, previous: previousFieldsUsed,
       detail: { ...emptyDetail(), attempts: input.before.map(step => ({ ...step, request: undefined, tokens: undefined })), main: { profile: `${resolved.profile.name} · ${resolved.profile.modelId}`, connection: resolved.connection.name } },
     }, this.prepareRetained, controller.signal, session.id, global.runBudget, detailOnly => this.emit({ type: 'processing.changed', sessionId: session.id, detailOnly })) : undefined
@@ -194,7 +199,7 @@ export class RunService {
       ...operation, speakerId: entity.id, regexRules, runId, replyId, sessionId: session.id, userMessageId: user?.id ?? null, text: '', thinking: '', phase: 'waiting', sequence: 0,
       worldBooks: describeWorldBookActivity(compiled, session, global.worldBooks ?? [], null),
     }
-    if (turn) { if (hasPre) state.phase = 'preparing'; turn.save() }
+    if (turn) { if (hasPre || compression) state.phase = 'preparing'; turn.save() }
     const done = Promise.resolve().then(async () => {
       try {
         let sequence = 0, cacheReadReported = false
@@ -209,6 +214,29 @@ export class RunService {
         }
         let processingError: string | null = null
         const main = async (): Promise<ExecutionResult> => {
+          if (turn && compression) {
+            try {
+              turn.detail.attempts.push(compression.attempt)
+              const result = await compression.run(turn.io)
+              controller.signal.throwIfAborted()
+              this.store.transaction(() => {
+                const current = this.store.session(session.id, entity.id)
+                if (current.version !== session.version + Number(sessionChanged) || this.store.configs.global().revision !== global.revision || this.store.entity(entity.id).revision !== entity.revision) throw new Error('压缩期间会话或设置已改变，请重试。')
+                saveArchive(current, result.archive)
+                this.store.saveSession(current)
+                this.store.freezeProcessedContext(runId, result.value)
+              })
+              compiled = result.value
+              this.emit({ type: 'history.changed', sessionId: session.id })
+            } catch (error) {
+              processingError = error instanceof Error ? error.message : '压缩失败，尚未请求主模型。'
+              if (compression.attempt.state === 'done') {
+                compression.attempt.state = 'failed'; compression.attempt.note = processingError
+                turn.save()
+              }
+              return controller.signal.aborted ? { status: 'cancelled', text: '' } : { status: 'failed', error: 'execution', text: '' }
+            }
+          }
           if (turn && hasPre) {
             try {
               await turn.before(plan, compiled, session, processingUserId)

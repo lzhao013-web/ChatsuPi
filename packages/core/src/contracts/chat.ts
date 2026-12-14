@@ -21,6 +21,8 @@ import {
 } from './conversation'
 import type { InputSource, RequestSnapshot } from './request-snapshot'
 
+import { compressionSettingsSchema, type HistoryArchive, type ContextBudget } from './compression'
+export * from './compression'
 export * from './conversation'
 export type * from './request-snapshot'
 export { conversationRows } from './conversation-rows'
@@ -65,13 +67,14 @@ export interface ContextItem {
   defaultMode: ModuleMode | null; issue: string | null
   template: boolean; defaultTemplate: boolean | null; templateText: string; expandedText: string | null
   position: { boundary: number; ordinaryCount: number; effectiveBefore: number; effectiveCount: number } | null
-  mode: ContextEntry['mode']; excluded: 'instance-disabled' | 'entry-disabled' | 'empty' | 'replacement-target' | 'condition-unmet' | 'source-disabled' | 'unsupported' | 'processed' | null
+  mode: ContextEntry['mode']; excluded: 'instance-disabled' | 'entry-disabled' | 'empty' | 'replacement-target' | 'condition-unmet' | 'source-disabled' | 'unsupported' | 'processed' | 'compressed' | null
+  archiveId?: string
   processedBy?: string
   memoryScope?: 'entity' | 'session' | 'scene'
   reference?: { bookId: string; entryName: string; activation?: 'constant' | { messageId: string; keyword: string } }
 }
 export interface LogicalMapping { entryId: string; messageIndex: number; start: number; end: number }
-export interface ResolvedContext { items: ContextItem[]; order: string[]; bindings: VariableBinding[]; variableErrors: string[]; resourceErrors?: string[]; macroVariables?: Record<string, string> }
+export interface ResolvedContext { archivedTools?: string[]; activeArchives?: string[]; items: ContextItem[]; order: string[]; bindings: VariableBinding[]; variableErrors: string[]; resourceErrors?: string[]; macroVariables?: Record<string, string> }
 export interface OutputCarrier {
   tool: ToolInfo; messages: InputMessage[]; ranges: { messageIndex: number; start: number; end: number }[]
 }
@@ -151,6 +154,8 @@ export const chatInputPreviewSchema = z.discriminatedUnion('type', [
 export type ChatInputPreviewQuery = z.infer<typeof chatInputPreviewSchema>
 export type ChatInputPreview = { ok: false; error: string } | {
   ok: true; speakerId: string; scope: 'draft' | 'saved' | 'replacement' | 'continuation'; window: ContextWindowInfo; modelName: string; total: number
+  budget?: ContextBudget | null
+  automatic?: boolean
   processing?: string[]
   sources: InputSource[]; excluded: { id: string; title: string; reason: string }[]
   messages: Pick<InputMessage, 'role' | 'content'>[]
@@ -220,6 +225,11 @@ export const chatCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('custom.create'), ...memberTarget, name, text, enabled: z.boolean(), mode: moduleModeSchema, template: z.boolean().optional(), customMacros: customMacrosSchema.optional() }).strict(),
   z.object({ type: z.literal('custom.save'), ...memberTarget, entryId: id, name, text, enabled: z.boolean(), mode: moduleModeSchema, template: z.boolean().optional(), customMacros: customMacrosSchema.optional() }).strict(),
   z.object({ type: z.literal('custom.delete'), ...memberTarget, entryId: id }).strict(),
+  z.strictObject({ type: z.literal('compression.configure'), ...sessionTarget, settings: compressionSettingsSchema, protectedIds: z.array(id) }),
+  z.strictObject({ type: z.literal('compression.generate'), ...sessionTarget, jobId: id, archiveId: id.optional() }),
+  z.strictObject({ type: z.literal('compression.cancel'), jobId: id }),
+  z.strictObject({ type: z.literal('compression.apply'), ...sessionTarget, jobId: id, text }),
+  z.strictObject({ type: z.literal('compression.edit'), ...sessionTarget, archiveId: id, text: text.trim().min(1).nullable() }),
   z.strictObject({ type: z.literal('context.participation'), ...sessionTarget, messageIds: z.array(id), groupIds: z.array(id), enabled: z.boolean() })
     .refine(({ messageIds, groupIds }) => messageIds.length + groupIds.length > 0, '请选择要整理的消息或工具历史'),
   z.object({ type: z.literal('message.save'), ...sessionTarget, messageId: id, text, role: z.enum(['user', 'assistant', 'system']), enabled: z.boolean() }).strict(),
@@ -257,7 +267,7 @@ export interface RunPage { runs: RunRecord[]; next: string | null }
 export interface HistoryIndex { runs: (RunSummary & { sequences: number[] })[]; next: string | null }
 export type ChatCommand = z.infer<typeof chatCommandSchema>
 export type ToolApprovalCommand = Extract<ChatCommand, { type: 'tool.approve' }>
-export type ChatResult = { kind: 'settings'; version: number } | { kind: 'entity' | 'run' | 'preset'; id: string }
+export type ChatResult = { kind: 'compression'; archive: HistoryArchive; before: number; after: number } | { kind: 'settings'; version: number } | { kind: 'entity' | 'run' | 'preset'; id: string }
   | { kind: 'session'; id: string; sceneId?: string }
   | { kind: 'status-action'; replyIssue: string } | { kind: 'draft'; text: string } | { kind: 'done'; entryId?: string }
 export type ToolUpdate =
@@ -283,6 +293,7 @@ export interface StorageUsage {
   groups: { id: UsageCategory; bytes: number; items: UsageItem[] }[]
   total: number
 }
+export type DraftPreview = WorldBookPreview & { budget?: ContextBudget | null }
 export interface ChatApi {
   copyText: (text: string) => Promise<void>
   exportNative: (file: NativeExportRequest) => Promise<boolean>
@@ -307,7 +318,7 @@ export interface ChatApi {
   historyInput: (sessionId: string, runId: string) => Promise<string>
   historyRequest: (sessionId: string, runId: string, sequence: number) => Promise<RequestSnapshot>
   previewInput: (query: ChatInputPreviewQuery) => Promise<ChatInputPreview>
-  previewWorldBooks: (query: ChatInputPreviewQuery) => Promise<WorldBookPreview>
+  previewDraft: (query: ChatInputPreviewQuery) => Promise<DraftPreview>
   connectionModels: (connectionId: string) => Promise<AvailableModel[]>
   modelOutputLimits: () => Promise<ModelOutputLimits>
   modelCapabilities: (connectionId: string, provider: ProviderSettings) => Promise<AutomaticModelCapabilities>

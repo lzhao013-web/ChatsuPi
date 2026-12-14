@@ -539,11 +539,11 @@ async function bootstrap(): Promise<void> {
     if (!parsed.success) throw invalidParameters('预览参数不合法', parsed.error.issues, '预览')
     return chat.previewInput(parsed.data)
   })
-  ipcMain.handle(chatChannels.previewWorldBooks, (event, input: unknown) => {
+  ipcMain.handle(chatChannels.previewDraft, (event, input: unknown) => {
     assertSender(event)
     const parsed = chatInputPreviewSchema.safeParse(input, { error: zhCN().localeError })
     if (!parsed.success) throw invalidParameters('预览参数不合法', parsed.error.issues, '世界书预览')
-    return chat.query.previewWorldBooks(parsed.data)
+    return chat.query.previewDraft(parsed.data)
   })
   ipcMain.handle(chatChannels.command, (event, input: unknown) => {
     assertSender(event)

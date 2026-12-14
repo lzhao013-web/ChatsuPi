@@ -23,7 +23,7 @@ import { ContextPanel } from './ContextPanel'
 import { sessionMacroNames } from './CustomMacros'
 import { ContextPreviewDialog } from './ContextPreviewDialog'
 import { enabledWorldBookBinding } from './SessionWorldBooks'
-import { useDraftWorldBookPreview } from './WorldBookActivity'
+import { useDraftPreview } from './WorldBookActivity'
 import { DrawingPresets } from './IllustrationFields'
 import { VoiceLibraryOptions } from './VoicePicker'
 import { EntityAvatar, imageUrl, useBackgroundTone } from './Appearance'
@@ -134,9 +134,9 @@ export function Workspace() {
   const practicePanel = useMemo(() => statusPanel && isCoursePanel(statusPanel.design), [statusPanel])
   const statusPending = statusPanel?.current?.state === 'pending'
   const statusFailed = statusPanel?.current?.state === 'failed'
-  const draftBooks = useDraftWorldBookPreview({ sessionId: worldBooks ? sessionId : undefined, version: sessionVersion,
-    text: draft, globalRevision: state?.global.revision, entityRevision: entity?.revision })
-  const nextBooks = hasDraft ? draftBooks : state?.worldBookPreview ?? null
+  const draftPreview = useDraftPreview({ sessionId: worldBooks || state?.contextUsage?.contextWindow ? sessionId : undefined, version: sessionVersion,
+    intent: composerIntent(), globalRevision: state?.global.revision, entityRevision: entity?.revision })
+  const nextBooks = hasDraft ? draftPreview : state?.worldBookPreview ?? null
   const visibleBookCount = active ? active.worldBooks.length : nextBooks?.ok ? nextBooks.books.length : null
   const bookStatus = visibleBookCount === null ? nextBooks?.ok === false ? '世界书预览不可用' : '正在检查世界书'
     : `${active ? '本次生成' : '下一次预计'}有 ${visibleBookCount} 本世界书参与`
@@ -437,7 +437,7 @@ export function Workspace() {
             </PracticeContext.Provider>
           </div>
           <Composer {...{ state, actions, draftState, generation, setEditor, atBottom, scrollToBottom, follow }} editing={!!activeInlineEdit}
-            exitImmersive={immersive ? toggleImmersive : undefined}
+            draftBudget={draftPreview?.budget} exitImmersive={immersive ? toggleImmersive : undefined}
             inputPreview={previewFromUsage ? inputPreview : undefined} />
           </section>
           {contextOpen && <div id="workspace-context" ref={contextDrawer} className="contents"

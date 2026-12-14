@@ -1,4 +1,5 @@
 import { speakerSettings } from './scene-profile'
+import { compressionStepId } from '../contracts/compression'
 import { replyPublications } from './reply-publications'
 import { resourceScope } from './resource-presentation'
 import { randomUUID } from 'node:crypto'
@@ -56,7 +57,7 @@ export function prepareRunInput(store: ChatStore, base: ModuleRegistry, entity: 
   const allowTools = !('allowTools' in intent) || intent.allowTools !== false
   const processingUserId = user?.id ?? (plan.length && origin ? (store.runInput(session.id, origin.id) as { processingUserId?: string | null }).processingUserId
     ?? session.messages.find(m => m.author === 'user' && m.runId === origin.id)?.id : null) ?? null
-  const before = retained && origin?.processing ? new ProcessingStore(store.db).detail(session.id, origin.id).attempts.filter(a => a.stage === 'before') : []
+  const before = retained && origin?.processing ? new ProcessingStore(store.db).detail(session.id, origin.id).attempts.filter(a => a.stage === 'before' && a.instanceId !== compressionStepId) : []
   // 编译系统指令、预览工具定义和执行调用共用本轮的同一组工具。
   let enabledTools: MainTool[] | undefined
   const mainTools = () => enabledTools ??= allowTools ? resolveTools(entity, session, registry, shared).filter(isEnabledMainTool) : []

@@ -43,6 +43,7 @@ import { GlobalSettings } from './global-settings'
 import { StatusAssemblyService } from './status-assembly'
 import { MessageOperations } from './message-operations'
 import { SessionQuery } from './session-query'
+import { CompressionCommands } from './compression-commands'
 
 export { validateStatusPanelDesigns } from './global-settings'
 export { validateSceneOptions } from './scene-configuration'
@@ -65,6 +66,7 @@ export class ChatService {
   readonly memberActions: SceneMemberActions
   readonly panels: StatusAssemblyService
   private readonly messages: MessageOperations
+  private readonly compression: CompressionCommands
   private readonly settings: GlobalSettings
   constructor(db: Database.Database, private readonly dependencies: ChatDependencies) {
     this.memory = new MemoryStore(db)
@@ -74,7 +76,10 @@ export class ChatService {
     this.status = new StatusStore(db)
     this.titles = new SessionTitles(this.store, dependencies.prepare, dependencies.emit, dependencies.onFatal)
     this.memberActions = new SceneMemberActions(this.store, this.scenes, dependencies.registry, id => this.isActive(id))
-    this.runs = new RunService(this.store, dependencies.registry, dependencies.prepare, dependencies.emit, dependencies.onFatal, (id) => this.titles.afterReply(id), this.memberActions, dependencies.readMessageImage, dependencies.fetchImage)
+    this.runs = new RunService(this.store, dependencies.registry, dependencies.prepare, dependencies.emit, dependencies.onFatal, (id) => this.titles.afterReply(id), this.memberActions, dependencies.readMessageImage, dependencies.fetchImage, dependencies.selectTokenCounter)
+    this.compression = new CompressionCommands(this.store, this.scenes, dependencies, id => {
+      if (this.isActive(id)) throw new Error('请等待生成结束后再压缩上下文')
+    })
     this.sceneTurns = new SceneTurns(this.store, this.scenes, this.runs, dependencies.prepare, dependencies.emit)
     this.query = new SessionQuery(this.store, this.scenes, this.runs, this.sceneTurns, this.titles, dependencies)
     this.settings = new GlobalSettings(this.store, dependencies.registry, dependencies.validateModel)
@@ -208,6 +213,7 @@ export class ChatService {
   command(command: ChatCommand): ChatResult | Promise<ChatResult> {
     if (command.type === 'session.visit') { this.store.recordVisit(command.sessionId); return { kind: 'done' } }
     // 取消、拒绝和撤权不依赖配置文件可读或待发布写入成功。
+    if (command.type === 'compression.cancel') { this.compression.cancel(command.jobId); return { kind: 'done' } }
     if (command.type === 'stop') { this.runs.stop(command.sessionId, command.runId); return { kind: 'done' } }
     if (command.type === 'scene.stop-turn') { this.sceneTurns.stop(command.sessionId, command.activityId); return { kind: 'done' } }
     if (command.type === 'tool.approve') {
@@ -450,6 +456,8 @@ export class ChatService {
             this.store.saveSession(session); return { kind: 'done', ...(entryId && { entryId }) }
           })
       }
+      case 'compression.configure': case 'compression.generate': case 'compression.apply': case 'compression.edit':
+        return this.compression.command(this.query.session(command.sessionId, command.version), command)
       case 'context.participation': {
         const session = this.query.session(command.sessionId, command.version)
         if (this.isActive(session.id)) throw new Error('请等待生成结束后再整理上下文')
@@ -601,6 +609,6 @@ export class ChatService {
     this.titles.shutdown()
     const jobs = [...this.statusDesigns.values(), ...this.trials.values()]
     for (const job of jobs) job.controller.abort()
-    await Promise.all([this.sceneTurns.shutdown(), this.runs.shutdown(), Promise.allSettled(jobs.map(({ done }) => done))])
+    await Promise.all([this.compression.shutdown(), this.sceneTurns.shutdown(), this.runs.shutdown(), Promise.allSettled(jobs.map(({ done }) => done))])
   }
 }

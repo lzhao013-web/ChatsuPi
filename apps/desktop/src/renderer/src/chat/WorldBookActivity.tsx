@@ -1,20 +1,22 @@
 import { useEffect, useMemo, useState } from 'react'
 import { BookOpen, LoaderCircle, Pin, Radio, Sparkles } from 'lucide-react'
+import type { DraftPreview, RunIntent } from '@chatsupi/core/chat-contracts'
 import type { WorldBookPreview } from '@chatsupi/core/world-books'
 import { SettingsSection } from '../components/ui/settings'
 import './world-books.css'
 
-export function useDraftWorldBookPreview(input: { sessionId?: string; version?: number; globalRevision?: number; entityRevision?: number; text: string }) {
-  const { sessionId, version, globalRevision, entityRevision, text } = input
-  const query = useMemo(() => sessionId && version !== undefined && text.trim()
-    ? { type: 'send' as const, sessionId, version, text } : null, [sessionId, version, text])
-  const [resolved, setResolved] = useState<{ query: typeof query; globalRevision?: number; entityRevision?: number; preview: WorldBookPreview } | null>(null)
+export function useDraftPreview(input: { sessionId?: string; version?: number; globalRevision?: number; entityRevision?: number; intent: RunIntent }) {
+  const { sessionId, version, globalRevision, entityRevision, intent } = input
+  const { text, imageIds } = intent.type === 'send' ? intent : { text: undefined, imageIds: undefined }
+  const query = useMemo(() => sessionId && version !== undefined && text !== undefined
+    ? { type: 'send' as const, sessionId, version, text, imageIds } : null, [sessionId, version, text, imageIds])
+  const [resolved, setResolved] = useState<{ query: typeof query; globalRevision?: number; entityRevision?: number; preview: DraftPreview } | null>(null)
   useEffect(() => {
     if (!query) return
     let current = true
-    const settle = (preview: WorldBookPreview) => { if (current) setResolved({ query, globalRevision, entityRevision, preview }) }
+    const settle = (preview: DraftPreview) => { if (current) setResolved({ query, globalRevision, entityRevision, preview }) }
     const timer = window.setTimeout(() => {
-      void window.chatsupiChat.previewWorldBooks(query).then(settle, (cause: unknown) => {
+      void window.chatsupiChat.previewDraft(query).then(settle, (cause: unknown) => {
         settle({ ok: false, error: cause instanceof Error ? cause.message : '无法读取世界书状态' })
       })
     }, 180)

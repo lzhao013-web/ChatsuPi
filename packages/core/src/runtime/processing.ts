@@ -112,10 +112,10 @@ export async function trialStep(p: FrozenStep, sample: string, io: ProcessingIO)
   catch (error) { a.state = 'failed'; a.note = io.signal.aborted ? '试跑已停止' : error instanceof Error ? error.message : '试跑失败' }
   return a
 }
-async function requestFieldsFromModel(p: FrozenStep, a: ProcessingAttempt, io: ProcessingIO, apply: Apply) {
+export async function requestProcessingText(p: Pick<FrozenStep, 'model' | 'connection'>, a: ProcessingAttempt, io: ProcessingIO) {
   io.signal.throwIfAborted()
   a.note = '等待处理模型'; io.changed()
-  const { step } = p, prepared = io.prepare(p.model, p.connection, io.sessionId), timestamp = Date.now()
+  const prepared = io.prepare(p.model, p.connection, io.sessionId), timestamp = Date.now()
   const input: ExecuteInput = {
     ...prepared, signal: io.signal, budget: io.budget, priorUsage: usedBudget(io), onUsage: u => { io.usage = u },
     options: { ...prepared.options, onPayload: payload => { a.request = io.snapshot?.(payload, a); io.changed() } },
@@ -129,9 +129,14 @@ async function requestFieldsFromModel(p: FrozenStep, a: ProcessingAttempt, io: P
   }
   const result = await executeOnce(input)
   a.rawOutput = result.text
-  if (result.status !== 'succeeded') throw new Error(result.status === 'cancelled' ? '已停止处理' : result.error === 'limit' ? formatRunLimit(result.limit) : result.error === 'output-limit' ? '处理模型的输出达到长度上限' : '处理模型请求失败或输出未完成')
+  if (result.status !== 'succeeded') throw new Error(result.status === 'cancelled' ? '已停止处理' : result.error === 'limit' ? formatRunLimit(result.limit) : result.error === 'output-limit' ? '处理模型的输出达到长度上限' : result.error === 'provider' && result.hint ? result.hint : '处理模型请求失败或输出未完成')
+  return result.text
+}
+async function requestFieldsFromModel(p: FrozenStep, a: ProcessingAttempt, io: ProcessingIO, apply: Apply) {
+  const { step } = p
+  const text = await requestProcessingText(p, a, io)
   let obj: unknown
-  try { obj = JSON.parse(result.text) } catch { throw new Error('处理模型未返回有效 JSON 对象') }
+  try { obj = JSON.parse(text) } catch { throw new Error('处理模型未返回有效 JSON 对象') }
   const parsed = z.strictObject(Object.fromEntries(step.outputs.map(f => [f.key, validators[f.type]]))).safeParse(obj)
   if (!parsed.success) throw new Error(`返回字段与声明不符：${parsed.error.issues.map(i => i.path.join('.') || i.message).join('、')}`)
   const fields = parsed.data as Record<string, FieldValue>

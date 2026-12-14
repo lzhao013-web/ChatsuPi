@@ -1,6 +1,6 @@
 import { useId, useMemo, type ReactNode } from 'react'
 import { ChevronRight, ChevronUp, Layers3 } from 'lucide-react'
-import type { ChatState } from '@chatsupi/core/chat-contracts'
+import { contextBudget, type ContextBudget, type ChatState } from '@chatsupi/core/chat-contracts'
 import { sessionUsage } from './session-usage'
 
 const number = (value: number) => value.toLocaleString('en-US')
@@ -12,6 +12,14 @@ export const contextWindowSources = {
   'pi-model-id': 'Pi 模型目录参考 · 按模型 ID 匹配，中转服务的实际限制可能不同',
   unknown: '目录中没有对应模型，可在全局设置的模型能力中填写',
   ambiguous: '同名模型在不同平台的窗口不同，可在全局设置的模型能力中填写实际值',
+}
+
+export function BudgetHint({ budget }: { budget?: ContextBudget | null }) {
+  if (!budget) return null
+  return <p className="hint context-budget" data-level={budget.level}>
+    {budget.output > 0 && `预留输出 ${number(budget.output)}，`}协议与工具余量 {number(budget.overhead)}。<strong>{budget.remaining > 0 ? `还可输入约 ${number(budget.remaining)}` : `预留后${budget.remaining < 0 ? `缺约 ${number(-budget.remaining)}` : '剩 0'}`} Token</strong>。
+    {budget.remaining <= 0 && '建议先整理历史或换用更大窗口的模型。仍可按原设置发送。'}
+  </p>
 }
 
 function ContextMeter({ percent }: { percent: number | null }) {
@@ -28,9 +36,10 @@ export function ContextUsage({ state, hasDraft, openPreview, preview }: { state:
   const input = context.estimatedInputTokens
   const capacity = context.contextWindow
   const percent = capacity !== null && input !== null ? input / capacity * 100 : null
-  const level = percent === null ? 'unknown' : percent >= 100 ? 'full' : percent >= 90 ? 'high' : 'normal'
+  const budget = contextBudget(state.sessionModel, capacity, input, state.tools.some(t => t.enabled && !t.issue && !t.afterReply))
+  const level = budget?.level ?? 'unknown'
   const readout = percent === null ? input === null ? '估算不可用' : '窗口未知' : percent > 0 && percent < 1 ? '<1%' : `${Math.round(percent)}%`
-  const status = level === 'full' ? percent! > 100 ? '超出上限' : '已达上限' : level === 'high' ? '接近上限' : null
+  const status = level === 'full' ? percent! > 100 ? '超出上限' : '已达上限' : level === 'high' ? '接近上限' : level === 'notice' ? '注意余量' : null
   const description = `上下文：${input === null ? '估算不可用' : `已保存输入约 ${number(input)}`} / ${capacity === null ? '窗口未知' : `${number(capacity)} Token`}${percent === null ? '' : `，估算占用 ${readout}`}`
   return <div className="context-usage" data-level={level} data-testid="context-usage">
     <button type="button" className="context-usage-trigger" popoverTarget={id} aria-label={description} title={description}>
@@ -49,6 +58,8 @@ export function ContextUsage({ state, hasDraft, openPreview, preview }: { state:
         <ContextMeter percent={percent} />
         <div className="context-usage-axis"><span>0</span><span>{percent === null ? '比例未知' : `${readout} 已用`}</span><span>100%</span></div>
       </div>
+      <BudgetHint budget={budget} />
+      {hasDraft && <p className="hint">未计入草稿，打开预览查看本次估算。</p>}
       <section className="context-session" aria-label="本会话累计">
         <div className="context-session-heading"><h4>本会话累计</h4><span>{totals.missing ? `成功请求已上报 ${totals.reported}/${totals.reported + totals.missing} 次` : '仅成功生成'}</span></div>
         <dl>

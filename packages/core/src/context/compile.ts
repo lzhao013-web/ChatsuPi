@@ -3,6 +3,7 @@ import type { CompiledContext, ContextItem, ContextPreview, CustomEntry, Entity,
 import type { ModuleRegistry, VariableContribution } from '../modules/registry'
 import { buildBindings, renderTemplate, type MacroRuntime } from './templates'
 import { compileOutputCarrier } from './output-carrier'
+import { projectArchives } from './archives'
 import { isEnabledMainTool, resolveTools, type MainTool } from './tools'
 import type { ContextToolGroup, ToolGroup } from '../contracts/tools'
 import { matchKeywords, projectReferences } from './references'
@@ -238,6 +239,7 @@ export async function previewContext(entity: Entity, session: Session, registry:
   const resolved = await resolveContext(entity, session, registry, target, macros, regexMilliseconds, mainTools)
   const invalid = resolved.items.filter((item) => item.issue && !['instance-disabled', 'entry-disabled', 'replacement-target', 'condition-unmet', 'source-disabled', 'unsupported'].includes(item.excluded ?? ''))
   if (invalid.length || resolved.variableErrors.length || resolved.resourceErrors?.length) return { ok: false, ...resolved, error: [...resolved.variableErrors, ...resolved.resourceErrors ?? [], ...invalid.map((item) => `${item.label}：${item.issue}`)].join('\n') }
+  projectArchives(resolved, session, groups)
   return assembleContext(entity, session, registry, target, groups, allowTools && !options.deferCarrier, resolved, macros, options.attempt)
 }
 
@@ -247,7 +249,7 @@ export function assembleContext(entity: Entity, session: Session, registry: Modu
     if (attempt?.checkpoint?.some(item => item.id === group.id)) return false
     if (target.kind === 'replace' && group.replyId === target.messageId) { replacedToolGroupIds.push(group.id); return false }
     if (attempt?.excludedRuns.has(group.runId)) { retriedToolGroupIds.push(group.id); return false }
-    return session.settings.toolHistoryMode !== 'none' && group.enabled
+    return session.settings.toolHistoryMode !== 'none' && group.enabled && !resolved.archivedTools?.includes(group.id)
   })
   if (enabledGroups.some((group) => group.beforeMessageId !== null && !resolved.items.some((item) => item.source.kind === 'message' && item.source.messageId === group.beforeMessageId && item.mode.kind === 'message'))) return { ok: false, ...resolved, error: '工具历史的位置失效，请在工具记录中重新定位或排除' }
   const result: CompiledContext = { ...resolved, macroVariables: macros.snapshot(), messages: [], mapping: [], replacedToolGroupIds, ...(retriedToolGroupIds.length ? { retriedToolGroupIds } : {}) }

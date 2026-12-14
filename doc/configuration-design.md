@@ -17,6 +17,7 @@
 | 会话 | SessionSettings，session.settings | modelProfileId、userPersonaId、workspaceDirectory、thinkingLevels、可选的 replyDisplayMode、readingLayout、toolHistoryMode 与 speech | conversations.sqlite 的 sessions.settings_json |
 | 多人会话 | `session.members`、`session.settings`、`session.speaker` | 实际成员与顺序、下一位发言者、本场情况 | `sessions.members_json`、`sessions.entity_id`、`sessions.situation` |
 | 会话上下文 | SessionContext | 纳入集合、工具开关、世界书选择、贡献覆盖、名称覆盖、状态面板手动修正与独立动作记录、注入与位置等 | 单聊使用 sessions.context_json，多人会话将公共消息引用保存在此处，成员私有覆盖保存在 member_contexts |
+| 上下文压缩 | `SessionContext.compression` | 模式、触发与目标占比、保留条数、摘要模型与指令、消息保护和分段压缩记录 | 单聊使用 `sessions.context_json`，多人按发言成员保存到 `member_contexts` |
 | 会话消息 | ChatMessage | 可编辑消息与初始化来源 | sessions.messages_json |
 | 会话访问 | `session.visit` | 每个会话最后一次在界面打开的时间 | session_visits |
 | 会话分叉 | `session.fork` | 独立的会话副本。分叉点消息 ID 用于识别再次分叉时已折叠的早期状态 | `sessions.context_json` 中的 `forkBaseMessageId` |
@@ -142,6 +143,10 @@
 
 凭据按连接独立加密保存。若授权失效，可重新登录。「断开连接」删除本机凭据，保留模型配置和聊天记录，不会登出浏览器中的 ChatGPT。
 
+### 会话历史压缩
+
+旧会话没有 `compression` 字段时仅提醒，不修改历史。手动压缩预览临时保存在主进程，应用时核对会话版本、发言者和设置修订号。压缩记录引用消息 ID 和工具批次，保存有效正文与角色的校验值，不改动消息的参与开关。分叉只保留原文完整落在分叉点内的摘要，不复制工具批次。删除消息时清理各成员引用该消息的摘要。见[压缩旧历史](guides/chat-display.md#压缩旧历史)。
+
 ### 上下文窗口自动识别
 
 在原有模型配置中填写连接和供应商模型 ID，即可自动解析上下文窗口，无需另选目录模型。
@@ -153,7 +158,7 @@
 
 OpenCode Go 优先使用已获取的官方目录，其余目录随 `@earendil-works/pi-ai` 更新。解析过程不额外联网，不把推导值写回用户配置。聊天区展开上下文用量后可查看窗口来源。目录参考值不代表中转服务公布的实际限制。
 
-目录推导值用于窗口展示。兼容接口的运行时窗口仍以显式覆盖为准，避免 SDK 根据参考窗口缩小原有请求的最大输出。连接地址、鉴权方式、请求模型 ID、接口协议、最大输出参数与 Temperature 保持原配置。Anthropic 继续使用原有目录校验。
+目录推导值用于窗口展示、余量估算和已开启的自动压缩。兼容接口的运行时窗口仍以显式覆盖为准，避免 SDK 根据参考窗口缩小原有请求的最大输出。连接地址、鉴权方式、请求模型 ID、接口协议、最大输出参数与 Temperature 保持原配置。Anthropic 继续使用原有目录校验。
 
 本机或私网的 OpenAI 兼容连接可单独启用服务计数（`tokenizeWithService`），默认关闭。它只适用于未配置代理的连接，不随模型配置复制。输入框下方的状态区区分当前已保存输入的估算和请求各自的接口用量。思考、步骤记录与统计范围见 [思考、工具步骤与上下文用量](guides/chat-display.md)。
 

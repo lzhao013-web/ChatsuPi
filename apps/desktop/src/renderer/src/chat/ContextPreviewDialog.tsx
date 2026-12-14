@@ -3,7 +3,8 @@ import { ChevronDown, Code, Info, ListChecks } from 'lucide-react'
 import type { ChatCommand, ChatInputPreview, ChatInputPreviewQuery, SessionChatState } from '@chatsupi/core/chat-contracts'
 import { Button } from '../components/ui/button'
 import { Dialog } from '../components/ui/dialog'
-import { contextWindowSources } from './ContextUsage'
+import { BudgetHint, contextWindowSources } from './ContextUsage'
+import { CompressionDialog } from './CompressionDialog'
 import { ContextInputReader } from './ContextInputReader'
 import { ContextBatchDialog } from './ContextBatchDialog'
 import { inputCategories, type InputCategory, type ReadyPreview } from './context-reader'
@@ -19,7 +20,7 @@ function Capacity({ data, categories }: { data: ReadyPreview; categories: InputC
   const filled = capacity === null ? null : data.total / capacity
   const scale = Math.max(capacity ?? 0, data.total)
   const status = filled === null ? '' : filled > 1 ? '超出上限' : filled === 1 ? '已达上限' : filled >= .9 ? '接近上限' : ''
-  const tone = filled === null ? 'normal' : filled >= 1 ? 'full' : filled >= .9 ? 'high' : 'normal'
+  const tone = data.budget?.level ?? 'normal'
   return <section className="input-preview-capacity" aria-label="上下文窗口占用" data-level={tone}>
     <div className="input-preview-line">
       <p>{data.processing?.length ? '主模型 · 处理前输入估算' : '首个请求 · 输入估算'}</p>
@@ -37,6 +38,8 @@ function Capacity({ data, categories }: { data: ReadyPreview; categories: InputC
       {filled !== null && filled < 1 && <span><i className="input-preview-hatch" aria-hidden="true" />未被本次输入占用</span>}
       {filled !== null && filled > 1 && <span>色带按本次输入的来源比例显示</span>}
     </div>
+    <BudgetHint budget={data.budget} />
+    {data.automatic && <p className="hint">已达到自动压缩阈值。这里显示压缩前的输入，生成时才会处理符合条件的旧历史。</p>}
   </section>
 }
 
@@ -70,6 +73,7 @@ export function ContextPreviewDialog({ state, modelChooses, query: intent, token
   const revision = state.global.revision
   const [speaker, setSpeaker] = useState(scene?.nextSpeakerId)
   const [organizing, setOrganizing] = useState(false)
+  const [compressing, setCompressing] = useState(false)
   const selectable = !!scene && (intent.type === 'send' || intent.type === 'generate')
   const query = useMemo(() => selectable ? { ...intent, speakerId: speaker } : intent, [intent, selectable, speaker])
   const [result, setResult] = useState<{ query: ChatInputPreviewQuery; revision: number; data: ChatInputPreview } | null>(null)
@@ -83,13 +87,15 @@ export function ContextPreviewDialog({ state, modelChooses, query: intent, token
   const categories = data?.ok ? inputCategories(data.sources) : []
   const currentMember = data?.ok && data.speakerId === state.session.entityId
   const items = state.preview.ok ? state.preview.value.items : state.preview.items
-  const editableIds = new Set(currentMember ? items.filter(item => item.source.kind !== 'tool').map(item => item.entryId) : [])
+  const editableIds = new Set(currentMember ? items.filter(item => item.source.kind !== 'tool' && !item.archiveId).map(item => item.entryId) : [])
   const canOrganize = currentMember || (data && !data.ok && (!scene || (selectable && speaker === state.session.entityId)))
+  if (compressing) return <CompressionDialog key={`${state.session.id}:${state.session.entityId}`} state={state} busy={busy} save={save} back={() => setCompressing(false)} />
   if (organizing) return <ContextBatchDialog key={state.session.id} state={state} data={data} busy={busy} save={save} back={() => setOrganizing(false)} />
   return <Dialog title="上下文预览" className="input-preview-dialog" closeOnBackdrop closeLabel="关闭上下文预览" onClose={onClose}
     headerContent={canOrganize && <Button type="button" variant="secondary" className="ml-auto" disabled={busy} onClick={() => setOrganizing(true)}><ListChecks size={16} aria-hidden="true" />批量整理</Button>}
     footer={<div className="input-preview-footer">
-    <p className="hint">发送前估算，不是接口用量。不含输出和后续工具调用。</p><Button type="button" variant="secondary" onClick={onClose}>关闭</Button>
+    <p className="hint">预留仅供参考，不限制实际输出或工具调用。</p>
+    <div className="app-dialog-actions">{canOrganize && <Button type="button" variant="secondary" disabled={busy} onClick={() => setCompressing(true)}>上下文压缩</Button>}<Button type="button" variant="secondary" onClick={onClose}>关闭</Button></div>
   </div>}>
     {selectable && <label className="mb-3 block">发言视角<select value={speaker} onChange={event => setSpeaker(event.target.value)}>{scene.memberIds.map(id => <option key={id} value={id}>{scene.names[id]}</option>)}</select></label>}
     {selectable && modelChooses && !scene.speakerPinned && <p className="hint mb-3">此处只预览所选成员的输入。发送或生成时才由模型选人。</p>}
