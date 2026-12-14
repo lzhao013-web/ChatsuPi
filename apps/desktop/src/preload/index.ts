@@ -2,7 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 import { chatChannels, mediaModelChannels, codeMenuChannel, drawingChannels, imageChannels, speechChannels } from '@chatsupi/core/channels'
 import type { SpeechApi, SpeechEvent } from '@chatsupi/core/speech'
 import type { ImageAssetApi } from '@chatsupi/core/appearance'
-import type { ChatApi, ChatEvent } from '@chatsupi/core/chat-contracts'
+import type { ChatApi, WorkspaceEvent } from '@chatsupi/core/chat-contracts'
 
 async function invoke<T>(channel: string, ...args: unknown[]): Promise<T> {
   try { return await ipcRenderer.invoke(channel, ...args) }
@@ -43,6 +43,9 @@ const chat: ChatApi = {
   designStatusPanel: (jobId, request) => invoke(chatChannels.designStatusPanel, jobId, request),
   cancelStatusDesign: (jobId) => invoke(chatChannels.cancelStatusDesign, jobId),
   load: (sessionId) => invoke(chatChannels.load, sessionId),
+  workspace: sessionId => invoke(chatChannels.workspace, sessionId),
+  toolCall: (sessionId, runId, callId) => invoke(chatChannels.toolCall, sessionId, runId, callId),
+  toolMessages: (sessionId, ids) => invoke(chatChannels.toolMessages, sessionId, ids),
   command: (command) => invoke(chatChannels.command, command),
   history: (query) => invoke(chatChannels.history, query),
   historyIndex: (query) => invoke(chatChannels.historyIndex, query),
@@ -57,7 +60,7 @@ const chat: ChatApi = {
   importWorldBook: (name, bytes) => invoke(chatChannels.importWorldBook, name, bytes),
   importPreset: (name, bytes, options) => invoke(chatChannels.importPreset, name, bytes, options),
   subscribe: (callback) => {
-    const listener = (_event: Electron.IpcRendererEvent, event: ChatEvent): void => callback(event)
+    const listener = (_event: Electron.IpcRendererEvent, event: WorkspaceEvent): void => callback(event)
     ipcRenderer.on(chatChannels.event, listener)
     return () => ipcRenderer.removeListener(chatChannels.event, listener)
   },

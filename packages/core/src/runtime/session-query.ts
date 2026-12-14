@@ -8,7 +8,7 @@ import { builtinTextCounter, type TokenCounterScope } from '../context/token-cou
 import { resolveContextWindow } from '../pi/model-catalog'
 import { hasImageInput, imageInputIssue } from '../pi/messages'
 import { resolveChatModel, resolveThinkingCapability, thinkingIssue } from '../pi/models'
-import type { ChatInputPreview, ChatInputPreviewQuery, ChatState, DraftPreview, Entity, Session } from '../contracts/chat'
+import type { ChatInputPreview, ChatInputPreviewQuery, ChatState, DraftPreview, Entity, FullChatState, Session } from '../contracts/chat'
 import { availableSessionTools, readSessionContext } from './session-view'
 import { describeWorldBookActivity } from '../context/world-book-activity'
 import { ToolError, type ModuleRegistry } from '../modules/registry'
@@ -27,6 +27,7 @@ import { MemoryStore } from '../storage/memory-store'
 import { sessionModules } from './session-modules'
 import { memoryWriteMessageIds } from './memory-sync'
 import { ToolStore } from '../storage/tool-store'
+import { toolGroupIndex } from '../contracts/tool-view'
 import { toolConnectionKey } from './tool-permissions'
 import { resolveSessionSettings, connectionProvider, sessionThinkingOverride } from '../contracts/configuration'
 import { StatusStore } from '../storage/status-store'
@@ -122,7 +123,30 @@ export class SessionQuery {
     const select = this.dependencies.selectTokenCounter
     return select ? (input) => select(input, scope) : () => ({ countText: builtinTextCounter(scope.modelId) })
   }
-  async load(sessionId: string | null): Promise<ChatState> {
+  toolCall(sessionId: string, runId: string, callId: string) {
+    return this.tools.call(sessionId, runId, callId)
+  }
+  toolMessages(sessionId: string, ids: string[]) {
+    const session = this.settingsSession(sessionId)
+    const groups = this.tools.selectedGroups(session.id, ids, session.scene && session.entityId)
+    if (groups.length !== new Set(ids).size) throw new Error('工具历史已删除或不属于当前会话成员')
+    return Object.fromEntries(groups.map(group => [group.id, group.messages]))
+  }
+  load(sessionId: string | null) { return this.read(sessionId) }
+  async workspace(sessionId: string | null): Promise<ChatState> {
+    const state = await this.read(sessionId, 'workspace')
+    if (!state.session) { this.tools.clearWorkspace(); return state }
+    // 预算与世界书保留全部文本和图片计数，工作区只需要条目，不跨进程传输原生消息和正文载体。
+    const { preview } = state
+    const view = { ...state, toolGroups: state.toolGroups.map(toolGroupIndex) }
+    if (!preview.ok) return view
+    const { items, order, bindings, variableErrors, resourceErrors, activeArchives, archivedTools, outputCarrier } = preview.value
+    return { ...view, preview: { ok: true, value: { items, order, bindings, variableErrors, resourceErrors, activeArchives, archivedTools,
+      ...(outputCarrier && { outputCarrier: true }) } } }
+  }
+  private read(sessionId: string | null): Promise<FullChatState>
+  private read(sessionId: string | null, mode: 'workspace'): Promise<ChatState>
+  private async read(sessionId: string | null, mode?: 'workspace'): Promise<ChatState> {
     this.store.configs.flush()
     const global = this.store.configs.global()
     const presets = this.store.configs.presets().presets.map((preset) => ({ ...preset, modules: preset.modules.map((item) => this.dependencies.registry.normalize(item)) }))
@@ -202,10 +226,12 @@ export class SessionQuery {
       const look = member.instances.filter(i => !environment.includes(i) && activeInstance(context, i)).map(i => scopedMember.registry.visuals(i)).find(Boolean)?.look
       return [id, { entity: member, look, context, rules: session.scene!.rulesBySpeaker![id], panel: scopedMember.panel?.view ?? null }]
     }))
-    const groups = this.tools.contextGroups(session.id,session.scene && entity.id)
+    const speakerId = session.scene && entity.id
+    const history = mode === 'workspace' ? this.tools.workspace(session.id, executions, speakerId) : null
+    const groups = history?.groups ?? this.tools.contextGroups(session.id, speakerId)
     const { moduleIssues, replyRegex, tools, entries, messageEntries, preview } = await readSessionContext(entity, session, registry, shared, groups, global.operationTimeouts?.regex)
     const target = replacementTarget(session), continuation = continuationTarget(session)
-    const toolCalls = this.tools.calls(session.id), dismissedRunIds = this.store.dismissedRunIds(session.id)
+    const toolCalls = history?.calls ?? this.tools.calls(session.id), dismissedRunIds = this.store.dismissedRunIds(session.id)
     const retained = latest && canRetry(latest) ? checkpoint(session, executions, latest,
       session.scene && latest.speakerId !== entity.id ? this.tools.groups(session.id) : groups, toolCalls, dismissedRunIds) : null
     const estimate = preview.ok ? estimateInput(preview.value, tools.filter((tool) => tool.enabled && !tool.issue && !tool.afterReply), this.counter({

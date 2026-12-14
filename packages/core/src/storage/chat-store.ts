@@ -1,6 +1,6 @@
 import { EntityLibraryStore } from './entity-library'
 import { SceneStore } from './scenes'
-import { readSnapshots, saveSnapshot } from './run-snapshots'
+import { readSnapshots, saveSnapshot, type PackedSnapshot } from './run-snapshots'
 import type Database from 'better-sqlite3'
 import type { CompiledContext, Entity, UnavailableEntity, RequestSnapshot, RequestSource, RunOperation, RunSummary, RunPage, Session, SessionSummary } from '../contracts/chat'
 import { normalizeSessionSettings, type SessionSettings } from '../contracts/configuration'
@@ -204,8 +204,8 @@ export class ChatStore {
   freezeProcessedContext(runId: string, context: CompiledContext): void {
     this.db.prepare("UPDATE run_inputs SET input_json=json_pretty(json_set(input_json,'$.compiled',json(?)),'  ') WHERE run_id=? AND EXISTS (SELECT 1 FROM chat_runs WHERE id=run_id AND status='running')").run(JSON.stringify(context), runId)
   }
-  snapshot(runId: string, sequence: number, payloadJson: string, sources: RequestSource[]): void {
-    saveSnapshot(this.db, runId, sequence, payloadJson, sources)
+  snapshot(runId: string, sequence: number, snapshot: string | PackedSnapshot, sources: RequestSource[]): void {
+    saveSnapshot(this.db, runId, sequence, snapshot, sources)
   }
   finishRun(id: string, status: 'succeeded' | 'failed' | 'cancelled', text: string, error: string | null, outputMessageId: string | null): void {
     const result = this.db.prepare("UPDATE chat_runs SET status = ?, text = ?, error = ?, output_message_id = ? WHERE id = ? AND status = 'running'").run(status, text, error, outputMessageId, id)

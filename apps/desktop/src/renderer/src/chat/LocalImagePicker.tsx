@@ -14,8 +14,9 @@ function availableImages(state: ChatState) {
     if (entity.appearance?.background) images.set(entity.appearance.background, `${entity.name} · 氛围背景`)
   }
   for (const r of state.replyResources ?? []) if (r.content.kind === 'image') images.set(r.content.value, r.label)
-  for (const { changePreview } of state.toolCalls) {
-    if (changePreview?.kind === 'configuration' && changePreview.image && !images.has(changePreview.image.id)) images.set(changePreview.image.id, `此前选过 · ${changePreview.image.label}`)
+  for (const call of state.toolCalls) {
+    const image = !('result' in call) ? call.configuration?.image : call.changePreview?.kind === 'configuration' ? call.changePreview.image : undefined
+    if (image && !images.has(image.id)) images.set(image.id, `此前选过 · ${image.label}`)
   }
   return images
 }

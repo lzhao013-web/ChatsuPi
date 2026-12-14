@@ -17,6 +17,7 @@ import { reportedCacheRead } from '../pi/cache-read'
 import { assistantDisplay, hasImageInput, imageInputIssue, requestFields, toPiMessages } from '../pi/messages'
 import { requestMapper } from '../pi/request-mapping'
 import type { ChatStore } from '../storage/chat-store'
+import { createSnapshotPacker } from '../storage/run-snapshots'
 import { StatusStore, type StatusTurn } from '../storage/status-store'
 import { hasStatusSettlement, sessionStatus, settlementInput, settleStatus, statusBudget, statusFinishIssue, statusTurn } from './status-panel'
 import { publishReply } from './publish-reply'
@@ -258,6 +259,7 @@ export class RunService {
             }
           }
           const messages = toPiMessages(compiled.outputCarrier?.messages ?? compiled.messages, prepared.model, id => imageData.get(id)!)
+          const packSnapshot = createSnapshotPacker()
           const mapRequest = requestMapper(compiled, inputSourceIdentity(session, entity, modules, null), tools, !!global.runBudget && Object.values(global.runBudget).some(v => v !== undefined))
           return executeOnce({
             ...prepared, messages, signal: controller.signal, budget: global.runBudget, requireReplyText: true, completedText: retained?.text,
@@ -286,10 +288,13 @@ export class RunService {
             },
             options: { ...prepared.options, onProviderStreamEvent: (chunk, model) => {
               cacheReadReported = reportedCacheRead(model.api, chunk) ?? cacheReadReported
-            }, onPayload: (payload, model) => {
+            }, onPayload: async (payload, model) => {
               cacheReadReported = false
               const n = turn ? data.nextRequest(runId) : ++sequence
-              this.store.snapshot(runId, n, requestFields(payload), mapRequest(payload, model, runTools.groups))
+              const sources = mapRequest(payload, model, runTools.groups)
+              // SDK 等待 onPayload 完成才发出请求。只移走纯计算，事务与通知仍按原顺序执行。
+              const snapshot = await packSnapshot(requestFields(payload))
+              this.store.snapshot(runId, n, snapshot, sources)
               turn?.recordMainRequest(n)
               this.emit({ type: 'history.changed', sessionId: session.id })
             } },

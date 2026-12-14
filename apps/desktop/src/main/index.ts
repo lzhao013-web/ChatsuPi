@@ -33,7 +33,7 @@ import { mediaModelTarget } from '@chatsupi/core/media-models'
 import { listMediaModels, listConnectionModels, modelCatalog, modelOutputLimits, resolveAutomaticImageInput, resolveAutomaticThinkingCapability, resolveChatModel, restoreOpenCodeGoCatalog } from '@chatsupi/core/pi'
 import { modelOutputLimit, providerSchema, unknownModelOutputTokens } from '@chatsupi/core/model'
 import { ModuleRegistry, ToolError } from '@chatsupi/core/modules'
-import { chatCommandSchema, chatHistorySchema, chatInputPreviewSchema, chatLoadSchema, connectionModelsSchema, pickDirectorySchema, type ChatCommand, type ChatEvent } from '@chatsupi/core/chat-contracts'
+import { chatCommandSchema, chatHistorySchema, chatInputPreviewSchema, chatLoadSchema, connectionModelsSchema, pickDirectorySchema, toolCallView, toolGroupIndex, type ChatCommand, type ChatEvent, type WorkspaceEvent } from '@chatsupi/core/chat-contracts'
 import { chatChannels, mediaModelChannels, codeMenuChannel, imageChannels, drawingChannels, speechChannels } from '@chatsupi/core/channels'
 import { guideSettings } from './guide-settings'
 import { validateMediaReferences } from './media-references'
@@ -53,6 +53,14 @@ import { processRegex, stopRegexProcessing } from '@chatsupi/core/regex'
 import { processingTrialSchema } from '@chatsupi/core/processing'
 import { statusDesignRequestSchema, type RenderStatusPreview } from '@chatsupi/core/status-panel'
 import { renderStatusPreview } from './status-preview'
+
+function workspaceEvent(event: ChatEvent): WorkspaceEvent {
+  if (event.type !== 'tools') return event
+  const { update } = event
+  if (update.kind === 'call') return { ...event, update: { ...update, call: toolCallView(update.call) } }
+  if (update.kind === 'group') return { ...event, update: { ...update, group: toolGroupIndex(update.group) } }
+  return event
+}
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'chatsupi-image', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
@@ -228,7 +236,7 @@ async function bootstrap(): Promise<void> {
       }
     },
     emit: (event) => {
-      if (event.type !== 'tool.approval' && !window.webContents.isDestroyed()) window.webContents.send(chatChannels.event, event)
+      if (event.type !== 'tool.approval' && !window.webContents.isDestroyed()) window.webContents.send(chatChannels.event, workspaceEvent(event))
       if (!quitting && event.type === 'finished' && event.replySaved) queueMicrotask(() => {
         if (quitting) return
         void speech.afterReply(event.sessionId, event.runId).catch(() => console.warn('未能为本次回复自动安排语音'))
@@ -380,6 +388,18 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle(chatChannels.load, (event, sessionId: unknown) => {
     assertSender(event)
     return chat.load(chatLoadSchema.parse(sessionId))
+  })
+  ipcMain.handle(chatChannels.workspace, (event, sessionId: unknown) => {
+    assertSender(event)
+    return chat.query.workspace(chatLoadSchema.parse(sessionId))
+  })
+  ipcMain.handle(chatChannels.toolCall, (event, sessionId, runId, callId) => {
+    assertSender(event)
+    return chat.query.toolCall(z.uuid().parse(sessionId), z.uuid().parse(runId), z.string().parse(callId))
+  })
+  ipcMain.handle(chatChannels.toolMessages, (event, sessionId, groupIds) => {
+    assertSender(event)
+    return chat.query.toolMessages(z.uuid().parse(sessionId), z.array(z.uuid()).min(1).parse(groupIds))
   })
   ipcMain.handle(chatChannels.connectionModels, async (event, input: unknown) => {
     assertSender(event)

@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react'
 import { ChevronRight, Search, Undo2 } from 'lucide-react'
-import type { ChatCommand, ChatInputPreview, SessionChatState } from '@chatsupi/core/chat-contracts'
+import { toolGroupIndex, type ChatCommand, type ChatInputPreview, type SessionChatState } from '@chatsupi/core/chat-contracts'
+import { useToolMessages } from './ToolDetails'
 import { Button } from '../components/ui/button'
 import { Dialog } from '../components/ui/dialog'
 
@@ -16,7 +17,7 @@ interface Row {
   tokens?: number
   reason?: string
   invalidPosition?: boolean
-  detail?: () => string
+  detail?: string
 }
 
 // 预览里只有本次计入的来源有用量。按保存的消息和工具批次建表，排除后仍能选中原项。
@@ -30,12 +31,11 @@ function batchRows(state: SessionChatState, data: ChatInputPreview | null) {
     const invalid = anchor !== null && state.messageEntries[anchor]?.mode.kind !== 'message'
     const key = invalid ? null : anchor
     const rows = before.get(key) ?? []
-    const names = group.messages.flatMap(message => message.role === 'assistant'
-      ? message.content.flatMap(block => block.type === 'toolCall' ? [block.name] : []) : [])
+    const { names } = toolGroupIndex(group)
     rows.push({ id: group.id, title: `第 ${index + 1} 组工具记录`, role: 'tool', enabled: group.enabled,
       text: names.join('、') || '工具调用与结果', tokens: source?.tokens,
       invalidPosition: invalid, reason: invalid ? '位置失效，请在「工具与授权」中重新定位后再纳入。' : excluded.get(group.id),
-      detail: () => source?.content ?? JSON.stringify(group.messages, null, 2) })
+      detail: source?.content })
     before.set(key, rows)
   })
   const rows: Row[] = []
@@ -67,13 +67,17 @@ export function ContextBatchDialog({ state, data, busy, save, back }: {
   const [undo, setUndo] = useState<Participation | null>(null)
   const [error, setError] = useState('')
   const rows = useMemo(() => batchRows(state, data), [state, data])
+  const searchTools = !!query.trim() && (!role || role === 'tool')
+  const requested = rows.filter(row => row.role === 'tool' && row.detail === undefined && (searchTools || row.id === expanded))
+  const raw = useToolMessages(session.id, requested.map(row => row.id))
   const visible = useMemo(() => {
     const term = query.trim().toLowerCase()
     const matches = rows.filter(row => (!role || row.role === role) && (!term || row.text.toLowerCase().includes(term)
-      || row.detail?.().toLowerCase().includes(term)))
+      || (row.detail ?? raw.text?.[row.id])?.toLowerCase().includes(term)))
     if (order === 'tokens') matches.sort((a, b) => (b.tokens ?? -1) - (a.tokens ?? -1))
     return matches
-  }, [rows, query, role, order])
+  }, [rows, query, role, order, raw.text])
+  const searchPending = searchTools && (raw.loading || !!raw.error)
   const selectable = (row: Row) => !row.invalidPosition || row.enabled
   const selected = rows.filter(row => selection.has(row.id))
   const hidden = selected.length - visible.filter(row => selection.has(row.id)).length
@@ -143,15 +147,17 @@ export function ContextBatchDialog({ state, data, busy, save, back }: {
       <div className="input-preview-line">
         <span>共 {visible.length} 项 · 按住 Shift 连选</span>
         <div className="flex gap-3">
-          <button type="button" className="text-button" disabled={!visible.some(selectable)} onClick={() => changeSelection(visible, true)}>全选当前结果</button>
-          <button type="button" className="text-button" disabled={!visible.some(selectable)} onClick={() => changeSelection(visible)}>反选</button>
+          <button type="button" className="text-button" disabled={searchPending || !visible.some(selectable)} onClick={() => changeSelection(visible, true)}>全选当前结果</button>
+          <button type="button" className="text-button" disabled={searchPending || !visible.some(selectable)} onClick={() => changeSelection(visible)}>反选</button>
           <button type="button" className="text-button" disabled={!selection.size} onClick={() => changeSelection(selected, false)}>清空选择</button>
         </div>
       </div>
     </div>
     {session.scene && <p className="hint my-2">消息的调整对全体成员生效。工具历史只整理「{state.currentEntity.name}」的记录。</p>}
     {session.settings.toolHistoryMode === 'none' && state.toolGroups.length > 0 && <p className="hint my-2">本会话不带历史工具调用。这里的工具选择会保存，但暂不发送。</p>}
-    {!visible.length && <p className="inspector-empty">{rows.length ? '没有匹配的消息或工具历史。' : '暂无可整理的消息和工具历史。'}</p>}
+    {raw.error && <p role="alert" className="error-box">{raw.error}</p>}
+    {raw.loading && <p role="status">正在读取工具历史…</p>}
+    {!searchPending && !visible.length && <p className="inspector-empty">{rows.length ? '没有匹配的消息或工具历史。' : '暂无可整理的消息和工具历史。'}</p>}
     {visible.map((row, index) => {
       const open = expanded === row.id
       const checked = selection.has(row.id)
@@ -168,7 +174,7 @@ export function ContextBatchDialog({ state, data, busy, save, back }: {
             <ChevronRight size={15} aria-hidden="true" />
           </button>
         </div>
-        {open && <div className="input-source-content">{row.reason && <p className="hint">{row.reason}</p>}<pre tabIndex={0}>{row.detail?.() ?? row.text}</pre></div>}
+        {open && <div className="input-source-content">{row.reason && <p className="hint">{row.reason}</p>}<pre tabIndex={0}>{row.detail ?? raw.text?.[row.id] ?? row.text}</pre></div>}
       </div>
     })}
   </Dialog>

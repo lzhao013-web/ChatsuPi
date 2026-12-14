@@ -1,6 +1,6 @@
-import type { ChatEvent, ChatState, ToolGrant } from '@chatsupi/core/chat-contracts'
+import type { WorkspaceEvent, ChatState, ToolGrant } from '@chatsupi/core/chat-contracts'
 
-export type ToolEvent = Extract<ChatEvent, { type: 'tools' }>
+export type ToolEvent = Extract<WorkspaceEvent, { type: 'tools' }>
 
 function upsert<T>(items: T[], item: T, matches: (existing: T) => boolean): T[] {
   const index = items.findLastIndex(matches)

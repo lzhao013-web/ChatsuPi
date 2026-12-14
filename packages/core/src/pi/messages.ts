@@ -17,7 +17,7 @@ export const attachmentLabel = (index: number, resourceId: string) => `图 ${ind
 export function toPiMessages(messages: InputMessage[], model: Model<Api>, readImage?: (id: string) => ImageContent): Message[] {
   if (!model.input.includes('image') && messages.some(hasImageInput)) throw new Error(imageInputIssue)
   return messages.map((message): Message => {
-    if (message.native) return structuredClone(message.native)
+    if (message.native) return message.native
     if (message.images?.length) {
       if (!readImage) throw new Error('无法读取消息附图。')
       return { role: 'user', timestamp: Date.now(), content: [

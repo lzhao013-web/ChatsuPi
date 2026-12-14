@@ -1,4 +1,4 @@
-import type { ChatState, SessionSummary, ToolCallRecord } from '@chatsupi/core/chat-contracts'
+import type { ChatState, SessionSummary, ToolCallView, ToolReceipt } from '@chatsupi/core/chat-contracts'
 
 import type { SettingsPage } from './GlobalSettings'
 
@@ -11,12 +11,13 @@ export function sessionReference(state: ChatState, target: SessionSummary): Guid
   return { kind: 'session', id: target.id, label: `${owner ?? '配置异常'} / ${target.title}` }
 }
 /** 入口只取自已成功执行的配置工具结果，不解析模型回复中的链接。 */
-export function configurationDestinations(calls: ToolCallRecord[], state: ChatState) {
+export function configurationDestinations(calls: ToolCallView[], state: ChatState) {
   const results = new Map<string, Map<string, GuideReference>>()
   for (const call of calls) {
     if (call.status !== 'succeeded' || call.tool?.moduleId !== 'configuration-tools') continue
-    if (call.changePreview?.kind !== 'configuration' && call.tool.toolId !== 'local-settings-page') continue
-    const { details } = JSON.parse(call.result) as { details?: { sessionId?: string; entityId?: string; presetId?: string; sceneId?: string; globalSettings?: boolean; localPage?: string } }
+    const changed = 'result' in call ? call.changePreview?.kind === 'configuration' : !!call.configuration
+    if (!changed && call.tool.toolId !== 'local-settings-page') continue
+    const details: ToolReceipt | undefined = 'result' in call ? JSON.parse(call.result).details : call.details
     const links = results.get(call.runId) ?? new Map<string, GuideReference>()
     if (details?.sceneId) {
       const scene = state.scenes.find(s => s.id === details.sceneId)

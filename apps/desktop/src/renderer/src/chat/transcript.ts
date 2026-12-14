@@ -1,7 +1,7 @@
 import type { ReplyDisplayMode } from '@chatsupi/core/configuration'
-import type { ChatMessage, RunProgress, RunStep, RunSummary, ToolCallRecord } from '@chatsupi/core/chat-contracts'
+import type { ChatMessage, RunProgress, RunStep, RunSummary, ToolCallView } from '@chatsupi/core/chat-contracts'
 
-export function callSummary(call: ToolCallRecord): string {
+export function callSummary(call: ToolCallView): string {
   if (typeof call.args !== 'object' || call.args === null) return ''
   const args = call.args as Record<string, unknown>
   if (call.name === 'memory') return typeof args.key === 'string' ? args.key : Array.isArray(args.keys) ? args.keys.join('、') : ''
@@ -23,7 +23,7 @@ export function activitySummary(segments: Pick<ActivitySegment, 'thinking' | 'ca
   }).join(' · ')
 }
 
-export function toolCallSummary(calls: ToolCallRecord[]): string {
+export function toolCallSummary(calls: ToolCallView[]): string {
   const counts = new Map<string, { label: string; count: number }>()
   for (const call of calls) {
     const key = JSON.stringify(call.tool ? [call.tool.moduleId, call.tool.toolId] : [null, call.name])
@@ -34,14 +34,14 @@ export function toolCallSummary(calls: ToolCallRecord[]): string {
   return [...counts.values()].map(({ label, count }) => `${label} ×${count}`).join(' · ')
 }
 
-export interface ActivitySegment { key: string; sequence: number | null; thinking: string; text?: string; calls: ToolCallRecord[] }
+export interface ActivitySegment { key: string; sequence: number | null; thinking: string; text?: string; calls: ToolCallView[] }
 export type ReplyBlock =
   | { kind: 'activity'; key: string; segments: ActivitySegment[] }
   | { kind: 'text'; key: string; text: string }
   | { kind: 'answer'; key: string }
 
 /** 两种展示共用步骤和调用顺序。answer 留给聊天区渲染当前版本或流式正文。 */
-export function replyTimeline(run: RunSummary, steps: RunStep[], calls: ToolCallRecord[], options: {
+export function replyTimeline(run: RunSummary, steps: RunStep[], calls: ToolCallView[], options: {
   displayMode?: ReplyDisplayMode; live?: RunProgress; edited?: boolean
 } = {}): ReplyBlock[] {
   const { live, displayMode, edited } = options

@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import type { Entity, Session } from '../contracts/chat'
 import { memoryIdentity, memoryEntrySchema, memoryKey, memoryScopeLabel, type MemoryEntry, type MemoryConfig, type MemoryBookView } from '../contracts/memory'
-import type { ToolCallRecord, ToolInfo } from '../contracts/tools'
+import type { ToolInfo } from '../contracts/tools'
+import type { ToolCallView } from '../contracts/tool-view'
 import { ToolError, type ModuleRegistry, type ResolvedTool } from '../modules/registry'
 import { memoryBookId, type MemoryStore } from '../storage/memory-store'
 
@@ -12,7 +13,7 @@ export function writableMemoryBooks(books: Book[], tools: readonly ResolvedTool[
   return tools.some(tool => tool.info.instanceId === routerId) ? books.filter(book => book.writable).map(book => book.id) : []
 }
 
-export function isMemoryWrite(call: ToolCallRecord): call is ToolCallRecord & { tool: ToolInfo } {
+export function isMemoryWrite<T extends ToolCallView>(call: T): call is T & { tool: NonNullable<T['tool']> } {
   return call.status === 'succeeded' && call.tool?.moduleId === memoryIdentity.moduleId && (call.tool.toolId === 'upsert' || call.tool.toolId === 'delete')
 }
 

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import type { ChatCommand, ContextPreview, Session } from '@chatsupi/core/chat-contracts'
+import type { ChatCommand, SessionChatState, Session } from '@chatsupi/core/chat-contracts'
 import { templateReferences } from '@chatsupi/core/templates'
 import { Button } from '../components/ui/button'
 import { Dialog } from '../components/ui/dialog'
@@ -11,7 +11,7 @@ function namesIn(text: string): string[] {
   return [...names]
 }
 
-export function sessionMacroNames(preview: ContextPreview | null | undefined) {
+export function sessionMacroNames(preview: SessionChatState['preview'] | null | undefined) {
   const active = new Set<string>(), inactive = new Set<string>()
   for (const item of (preview?.ok ? preview.value.items : preview?.items) ?? []) {
     if (!item.template || item.source.kind === 'message' || !item.templateText.includes('{{')) continue

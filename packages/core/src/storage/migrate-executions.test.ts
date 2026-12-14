@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { migrateExecutions } from './migrate-executions'
 import { processingTables } from './processing-store'
 import { ChatStore } from './chat-store'
-import { migrateSnapshotImages, runSnapshotTables } from './run-snapshots'
+import { createSnapshotPacker, migrateSnapshotImages, runSnapshotTables } from './run-snapshots'
 import type { ConfigFiles } from './config-files'
 
 function fixture() {
@@ -45,7 +45,7 @@ describe('v9 执行归属迁移', () => {
       expect(db.prepare('SELECT json FROM tool_groups').get()).toMatchObject({ json: JSON.stringify(group) })
     } finally { db.close() }
   })
-  it('旧请求去重后，能按原顺序和字节内容读取每次请求，删除会话只清理自己的共享图片', () => {
+  it('旧请求去重后，能按原顺序和字节内容读取每次请求，删除会话只清理自己的共享图片', async () => {
     const db = fixture()
     try {
       const native = db as unknown as Database.Database
@@ -71,6 +71,16 @@ describe('v9 执行归属迁移', () => {
       store.deleteSession('one')
       expect(db.prepare('SELECT count(*) n FROM request_images').get()).toMatchObject({ n: 2 })
       expect(store.request('two', 'two', 2).payloadJson).toBe(payload)
+      const pack = createSnapshotPacker()
+      const first = await pack(payload)
+      expect(first.images.size).toBe(2)
+      expect(db.prepare('SELECT payload_json, image_refs_json FROM request_snapshots WHERE run_id=? AND sequence=1').get('two'))
+        .toMatchObject({ payload_json: first.payload, image_refs_json: JSON.stringify(first.refs) })
+      const next = JSON.stringify({ messages: ['🖼️', { data: binary }, image, image, { data: 'WXYZ'.repeat(4096) }] })
+      const packed = await pack(next)
+      expect(packed.images.size).toBe(3)
+      expect(packed.refs).toHaveLength(4)
+      expect(packed).toEqual(await createSnapshotPacker()(next))
     } finally { db.close() }
   })
   it('聊天轨迹读取全部运行摘要，历史请求仍只取最近 20 次', () => {

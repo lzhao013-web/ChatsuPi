@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash, webcrypto } from 'node:crypto'
 import type Database from 'better-sqlite3'
 import type { RequestSnapshot, RequestSource } from '../contracts/chat'
 
@@ -14,26 +14,55 @@ export const runSnapshotTables = `
   ALTER TABLE request_snapshots ADD COLUMN image_refs_json TEXT;`
 
 type ImageRef = [offset: number, digest: string]
+export interface PackedSnapshot { payload: string; refs: ImageRef[]; images: Map<string, string> }
+type ImagePart = { offset: number; data: string }
 
 // 在已序列化的请求上记录切片位置，避免重新序列化改变空白、转义或原文中的占位符。
-function splitImages(payload: string) {
-  const refs: ImageRef[] = []
-  const images = new Map<string, string>()
+function imageParts(payload: string) {
+  const parts: ImagePart[] = []
   let start = 0, compact = ''
   // OpenAI 的 data URL，以及 Anthropic / Gemini 的独立 data 字段。
-  for (const match of payload.matchAll(/"data:image\/[\w.+-]+;base64,|"data"\s*:\s*"/g)) {
-    const from = match.index + match[0].length
+  const prefix = /"data:image\/[\w.+-]+;base64,|"data"\s*:\s*"/g
+  while (prefix.exec(payload)) {
+    const from = prefix.lastIndex
     const end = payload.indexOf('"', from)
     if (end - from < 4096) continue
     const data = payload.slice(from, end)
     if (/[^A-Za-z0-9+/=]/.test(data)) continue
-    const digest = createHash('sha256').update(data).digest('hex')
-    images.set(digest, data)
+    prefix.lastIndex = end
     compact += payload.slice(start, from)
-    refs.push([compact.length, digest])
+    parts.push({ offset: compact.length, data })
     start = end
   }
-  return { payload: compact + payload.slice(start), refs, images }
+  return { payload: compact + payload.slice(start), parts }
+}
+
+function indexed({ payload, parts }: ReturnType<typeof imageParts>, digests: string[]): PackedSnapshot {
+  const refs: ImageRef[] = parts.map(({ offset }, i) => [offset, digests[i]])
+  const images = new Map(parts.map(({ data }, i) => [digests[i], data]))
+  return { payload, refs, images }
+}
+
+function splitImages(json: string) {
+  const input = imageParts(json)
+  return indexed(input, input.parts.map(({ data }) => createHash('sha256').update(data).digest('hex')))
+}
+
+// 一轮工具循环只保留上一请求的图片索引。新图交给原生线程池，重复图片按完整内容复用摘要。
+export function createSnapshotPacker() {
+  let previous = new Map<string, Promise<string>>()
+  return async (json: string): Promise<PackedSnapshot> => {
+    const input = imageParts(json)
+    const current = new Map<string, Promise<string>>()
+    const pending = input.parts.map(({ data }) => {
+      const digest = current.get(data) ?? previous.get(data) ?? webcrypto.subtle.digest('SHA-256', Buffer.from(data, 'ascii'))
+        .then(bytes => Buffer.from(bytes).toString('hex'))
+      current.set(data, digest)
+      return digest
+    })
+    previous = current
+    return indexed(input, await Promise.all(pending))
+  }
 }
 
 function saveImages(db: Database.Database, sessionId: string, images: Map<string, string>) {
@@ -61,8 +90,8 @@ export function migrateSnapshotImages(db: Database.Database) {
   }
 }
 
-export function saveSnapshot(db: Database.Database, runId: string, sequence: number, payloadJson: string, sources: RequestSource[]) {
-  const { payload, refs, images } = splitImages(payloadJson)
+export function saveSnapshot(db: Database.Database, runId: string, sequence: number, snapshot: string | PackedSnapshot, sources: RequestSource[]) {
+  const { payload, refs, images } = typeof snapshot === 'string' ? splitImages(snapshot) : snapshot
   const insert = db.prepare('INSERT INTO request_snapshots (run_id, sequence, payload_json, sources_json, image_refs_json) VALUES (?, ?, ?, ?, ?)')
   const sourceJson = JSON.stringify(sources)
   if (!refs.length) {

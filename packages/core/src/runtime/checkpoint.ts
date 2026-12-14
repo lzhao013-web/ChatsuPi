@@ -30,7 +30,7 @@ export function resumedRunIds(runs: readonly RunSummary[], id: string): Readonly
   return new Set(run && resumeParent(run) ? runChain(runs, run, 'resume').map(item => item.id) : [id])
 }
 
-export function checkpoint(session: Session, runs: readonly RunSummary[], latest: RunSummary, groups: readonly ToolGroup[], calls: readonly ToolCallRecord[], dismissedRunIds: readonly string[]) {
+export function checkpoint(session: Session, runs: readonly RunSummary[], latest: RunSummary, groups: readonly ToolGroup[], calls: readonly Pick<ToolCallRecord, 'runId' | 'status' | 'callId'>[], dismissedRunIds: readonly string[]) {
   if (!canRetry(latest)) return null
   const chain = runChain(runs, latest, 'resume')
   const ids = new Set(chain.map(run => run.id))

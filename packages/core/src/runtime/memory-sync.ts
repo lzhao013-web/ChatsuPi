@@ -5,6 +5,7 @@ import { z } from 'zod'
 import type { Entity, RunOperation, RunSummary, Session } from '../contracts/chat'
 import { memoryEntrySchema, memoryKey, type MemoryConfig, type MemoryEntry } from '../contracts/memory'
 import type { ToolCallRecord } from '../contracts/tools'
+import type { ToolCallView } from '../contracts/tool-view'
 import type { ModuleRegistry } from '../modules/registry'
 import { memoryBookId, type MemoryStore } from '../storage/memory-store'
 
@@ -27,9 +28,9 @@ export interface MemorySyncPlan {
   nextEntries: Map<string, MemoryEntry[]>
 }
 
-export function memoryWriteMessageIds(session: Session, runs: readonly RunSummary[], calls: readonly ToolCallRecord[]): string[] {
+export function memoryWriteMessageIds(session: Session, runs: readonly RunSummary[], calls: readonly ToolCallView[]): string[] {
   const shared = new Set(session.scene?.options?.instances?.map(i => i.instanceId))
-  const writes = new Set(calls.filter(isMemoryWrite).filter(call => !shared.has(call.tool.instanceId)).map(call => call.runId))
+  const writes = new Set(calls.flatMap(call => isMemoryWrite(call) && !shared.has(call.tool.instanceId) ? [call.runId] : []))
   if (!writes.size) return []
   // 运行按创建顺序读取，一次遍历即可覆盖多次续跑。
   for (const run of runs) {

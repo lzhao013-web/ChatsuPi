@@ -471,8 +471,8 @@ export class ChatService {
         if (pending.size) throw new Error('所选消息不属于当前会话或已删除')
         if (command.groupIds.length) {
           const groups = new Set(command.groupIds)
-          for (const group of this.tools.contextGroups(session.id, session.scene && session.entityId)) {
-            if (!groups.delete(group.id)) continue
+          for (const group of this.tools.selectedGroups(session.id, command.groupIds, session.scene && session.entityId)) {
+            groups.delete(group.id)
             if (command.enabled && group.beforeMessageId !== null && !anchors.has(group.beforeMessageId)) {
               throw new Error('工具历史的位置失效，请先在「工具与授权」中重新定位')
             }
@@ -577,9 +577,8 @@ export class ChatService {
       case 'tool.group': {
         const session = this.query.session(command.sessionId, command.version, command.memberId)
         this.assertIdle(session.id)
-        if (command.memberId && !this.tools.contextGroups(session.id, command.memberId).some(item => item.id === command.groupId)) throw new ToolError('工具历史不属于选定成员')
-        const group = this.tools.groups(session.id).find((item) => item.id === command.groupId)
-        if (!group) throw new ToolError('工具历史不属于此会话')
+        const [group] = this.tools.selectedGroups(session.id, [command.groupId], command.memberId)
+        if (!group) throw new ToolError(command.memberId ? '工具历史不属于选定成员' : '工具历史不属于此会话')
         if (command.enabled && command.beforeMessageId !== null && !session.context.entries.some((entry) => entry.source.kind === 'message' && entry.source.messageId === command.beforeMessageId && entry.mode.kind === 'message')) throw new Error('位置需要是本会话普通消息之前')
         this.store.transaction(() => { this.tools.saveGroup(session.id, { ...group, enabled: command.enabled, beforeMessageId: command.beforeMessageId }); this.store.saveSession(session) }); break
       }

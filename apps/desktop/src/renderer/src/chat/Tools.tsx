@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { AlertTriangle, ExternalLink, ShieldAlert, ShieldCheck, ShieldOff, Trash2, Wrench } from 'lucide-react'
-import type { ChatCommand, ChatState, ToolGroup } from '@chatsupi/core/chat-contracts'
+import { toolGroupIndex, type ChatCommand, type ChatState, type ToolGroupIndex } from '@chatsupi/core/chat-contracts'
+import { ToolMessages } from './ToolDetails'
 import { Button } from '../components/ui/button'
 import { useConfirm } from '../components/ui/confirm-dialog'
 import { Dialog } from '../components/ui/dialog'
@@ -10,21 +11,11 @@ import './inspector-dialogs.css'
 
 type ToolsTab = 'tools' | 'history' | 'executions'
 
-function summarizeToolGroup(group: ToolGroup, state: ChatState): string {
+function summarizeToolGroup(group: ToolGroupIndex, labels: Map<string, string>): string {
   const counts = new Map<string, number>()
-  const labelsByName = new Map<string, string>()
-  for (const tool of state.tools) labelsByName.set(tool.name, tool.label)
-  for (const call of state.toolCalls) {
-    if (call.tool?.label) labelsByName.set(call.name, call.tool.label)
-  }
-  for (const message of group.messages) {
-    if (message.role !== 'assistant' || !Array.isArray(message.content)) continue
-    for (const block of message.content) {
-      if (block.type === 'toolCall') {
-        const label = labelsByName.get(block.name) ?? block.name
-        counts.set(label, (counts.get(label) ?? 0) + 1)
-      }
-    }
+  for (const name of group.names) {
+    const label = labels.get(name) ?? name
+    counts.set(label, (counts.get(label) ?? 0) + 1)
   }
   if (!counts.size) return `工具调用记录 · ${group.id.slice(0, 8)}`
   return [...counts.entries()].map(([label, count]) => count > 1 ? `${label} ×${count}` : label).join(' · ')
@@ -44,6 +35,8 @@ export function ToolsEditor({ state, send, busy, close, openSessionSettings, ope
   const hasBlockingInvalidHistory = !historyExcluded && state.toolGroups.some((group) => group.enabled && invalidPosition(group.beforeMessageId))
   const [tab, setTab] = useState<ToolsTab>(() => hasBlockingInvalidHistory ? 'history' : 'tools')
 
+  const labels = new Map(state.tools.map(tool => [tool.name, tool.label]))
+  for (const call of state.toolCalls) if (call.tool?.label) labels.set(call.name, call.tool.label)
   const pendingApprovals = state.toolCalls.filter((call) => !!call.approval && state.active.some((run) => run.runId === call.runId))
   const toolInstances = entity.instances.filter((instance) => state.modules.find((module) => module.moduleId === instance.moduleId)?.hasTools)
   const effectiveTools = state.tools.filter((tool) => tool.enabled && !tool.issue)
@@ -227,7 +220,7 @@ export function ToolsEditor({ state, send, busy, close, openSessionSettings, ope
         <button type="button" className="text-button" onClick={openSessionSettings}>打开会话设置</button>
       </div>}
       {!state.toolGroups.length && <p className="inspector-empty">暂无工具上下文历史。</p>}
-      {state.toolGroups.map((group) => {
+      {state.toolGroups.map(toolGroupIndex).map((group) => {
         const invalid = invalidPosition(group.beforeMessageId)
         const included = group.enabled && !historyExcluded
         const owner = state.executions.find((run) => run.id === group.runId)
@@ -236,7 +229,7 @@ export function ToolsEditor({ state, send, busy, close, openSessionSettings, ope
             <label className="check-label">
               <input type="checkbox" checked={group.enabled} disabled={busy || active || (!group.enabled && invalid)}
                 onChange={(event) => send({ type: 'tool.group', sessionId: session.id, version: session.version, groupId: group.id, enabled: event.target.checked, beforeMessageId: group.beforeMessageId })} />
-              <span className="font-medium">参与上下文 · {summarizeToolGroup(group, state)}</span>
+              <span className="font-medium">参与上下文 · {summarizeToolGroup(group, labels)}</span>
             </label>
             <div className="flex items-center gap-2">
               <span className={`ui-pill ${invalid && included ? 'is-danger' : included ? 'is-success' : 'is-muted'}`}>
@@ -253,10 +246,7 @@ export function ToolsEditor({ state, send, busy, close, openSessionSettings, ope
             <option value="">对话结尾</option>{invalid && <option value={group.beforeMessageId!}>原位置失效，请修正</option>}
             {ordinary.map((message, i) => <option key={message.id} value={message.id}>消息 {i + 1} 之前：{message.text.slice(0, 30)}</option>)}
           </select></label>
-          <details className="inspector-disclosure mt-3">
-            <summary>原生调用与结果（{group.messages.length} 条协议消息）</summary>
-            <pre>{JSON.stringify(group.messages, null, 2)}</pre>
-          </details>
+          <ToolMessages sessionId={session.id} group={group} />
         </article>
       })}
     </div>}

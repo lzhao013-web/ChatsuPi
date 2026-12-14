@@ -3,10 +3,10 @@ import { LocalImagePicker } from './LocalImagePicker'
 import { AssetImage } from './Appearance'
 import { StatusAssemblyTrial } from './StatusActions'
 import { ProcessingTrace } from './ProcessingTrace'
-import { Fragment, memo, useId, useState, type ReactNode } from 'react'
+import { Fragment, memo, useEffect, useId, useState, type ReactNode } from 'react'
 import { ChevronRight, Download, ImagePlus, List, ShieldAlert } from 'lucide-react'
 import type { ReplyDisplayMode } from '@chatsupi/core/configuration'
-import type { ChatCommand, ChatMessage, ChatState, RunProgress, RunStep, RunSummary, ToolApprovalCommand, ToolApprovalOption, ToolCallRecord, ToolAuthorization } from '@chatsupi/core/chat-contracts'
+import type { ChatCommand, ChatMessage, ChatState, RunProgress, RunStep, RunSummary, ToolApprovalCommand, ToolApprovalOption, ToolCallView, ToolCallRecord, ToolAuthorization } from '@chatsupi/core/chat-contracts'
 import { Button } from '../components/ui/button'
 import { activitySummary, callSummary, replyThoughts, replyTimeline, runStatusNames, toolCallSummary, toolResultImages, toolResultSummary, toolResultText, triggerNames, type ActivitySegment } from './transcript'
 import { GenerationStatus, ThinkingPanel } from './GenerationStatus'
@@ -24,7 +24,7 @@ export const runStatusTones: Record<RunSummary['status'], string> = {
   cancelled: 'is-muted',
   interrupted: 'is-warning',
 }
-function toolIssue(calls: ToolCallRecord[]) {
+function toolIssue(calls: ToolCallView[]) {
   return calls.some((call) => call.status === 'unknown') ? '需核实'
     : calls.some((call) => call.status === 'failed') ? '工具失败' : calls.some((call) => call.status === 'denied') ? '已拒绝' : null
 }
@@ -76,7 +76,7 @@ function authorizationSummary(auth: ToolAuthorization): string {
   const action = auth.source === 'blocked' ? '已拦截' : auth.source === 'reused' ? '沿用' : '新建'
   return `${action}${duration}${grant.effect === 'deny' ? '拒绝规则' : '授权'} · ${grant.scope} · ${grant.connection}`
 }
-function CommandProposal({ call }: { call: ToolCallRecord }) {
+function CommandProposal({ call }: { call: ToolCallView }) {
   return <div className="command-proposal">
     <div className="command-proposal-bar"><code className="command-scope">{call.scope}</code></div>
     <pre tabIndex={0} aria-label="完整命令" dir="ltr">{callSummary(call)}</pre>
@@ -127,7 +127,25 @@ function ApprovalModes({ options, selected, choose, busy, edited }: {
   </fieldset>
 }
 
-type ToolCardProps = TraceView & { call: ToolCallRecord; standalone?: boolean }
+function CompletedCall({ call }: { call: ToolCallRecord }) {
+  return <>{call.changePreview && <ChangePreview preview={call.changePreview} />}<ToolDiagnostics call={call} /></>
+}
+
+function SavedCall({ sessionId, runId, callId }: { sessionId: string; runId: string; callId: string }) {
+  const [record, setRecord] = useState<ToolCallRecord>()
+  const [error, setError] = useState('')
+  useEffect(() => {
+    let current = true
+    void window.chatsupiChat.toolCall(sessionId, runId, callId).then(value => {
+      if (current) setRecord(value)
+    }, cause => { if (current) setError(cause instanceof Error ? cause.message : '读取工具调用失败') })
+    return () => { current = false }
+  }, [sessionId, runId, callId])
+  if (error) return <p role="alert" className="error-box">{error}</p>
+  return record ? <CompletedCall call={record} /> : <p role="status">正在读取…</p>
+}
+
+type ToolCardProps = TraceView & { call: ToolCallView; standalone?: boolean }
 export function ToolCard({ state, ...props }: ToolCardProps) {
   const active = state.active.some(run => run.runId === props.call.runId)
   return <ToolCardContent {...props} active={active} sessionId={state.session?.id} imageState={props.call.imageRequest ? state : undefined} />
@@ -148,7 +166,8 @@ const ToolCardContent = memo(function ToolCardContent({ call, active, sessionId,
   const choices = approval?.options ?? []
   const selected = edits ? undefined : choices.find(option => option.duration === selectedOption?.duration && option.range === selectedOption.range)
   const primaryLabel = selected ? selected.confirmLabel ?? '按所选范围允许' : approval?.onceLabel ?? (preview ? (preview.kind === 'create' ? '创建文件' : '应用本次修改') : command ? '运行一次' : '允许这次调用')
-  const outcome = command && (call.status === 'succeeded' || call.status === 'failed') ? toolResultSummary(call.result) : undefined
+  const outcome = command && (call.status === 'succeeded' || call.status === 'failed')
+    ? 'result' in call ? toolResultSummary(call.result) : call.details?.summary : undefined
   const heading = preview?.kind === 'configuration'
     ? '应用配置修改？'
     : preview ? (preview.kind === 'create' ? '确认新建文件' : '确认修改文件')
@@ -214,8 +233,9 @@ const ToolCardContent = memo(function ToolCardContent({ call, active, sessionId,
             {denial}
           </div>
         </div>
-        {!command && <details className="tool-details tool-approval-params" onToggle={e => setShowParameters(e.currentTarget.open)}><summary>参数与结果</summary>{expanded && showParameters && <ToolDiagnostics call={call} />}</details>}
-      </> : <div className="tool-details">{expanded && <>{preview && <ChangePreview preview={preview} />}<ToolDiagnostics call={call} /></>}</div>}
+        {!command && <details className="tool-details tool-approval-params" onToggle={e => setShowParameters(e.currentTarget.open)}><summary>参数与结果</summary>{expanded && showParameters && 'result' in call && <ToolDiagnostics call={call} />}</details>}
+      </> : <div className="tool-details">{expanded && ('result' in call ? <CompletedCall call={call} />
+        : <SavedCall key={`${call.runId}:${call.callId}`} sessionId={sessionId!} runId={call.runId} callId={call.callId} />)}</div>}
     </details>
     {call.localError && <p className="error-box mt-2">仅本机可见：{call.localError}</p>}
     {preview && !call.localError && call.status === 'failed' && <p className="error-box mt-2">{changeFailureText(call)}</p>}
@@ -223,12 +243,12 @@ const ToolCardContent = memo(function ToolCardContent({ call, active, sessionId,
   </article>
 })
 
-function approvalStatus(calls: ToolCallRecord[]) {
+function approvalStatus(calls: ToolCallView[]) {
   if (calls.some(call => call.approval)) return '等待授权'
   return calls.length ? '正在下载图片' : null
 }
 
-function ToolCallBatch({ calls, state, send, busy }: Actions & { calls: ToolCallRecord[] }) {
+function ToolCallBatch({ calls, state, send, busy }: Actions & { calls: ToolCallView[] }) {
   const [choice, setChoice] = useState<{ key: string; expanded: boolean } | null>(null)
   const id = useId()
   const approvals = calls.filter((call) => (call.approval || call.imageDownload) && state.active.some((run) => run.runId === call.runId))
@@ -244,7 +264,7 @@ function ToolCallBatch({ calls, state, send, busy }: Actions & { calls: ToolCall
   </section>
 }
 
-function ExecutionStep({ step, calls, state, send, busy }: TraceView & { step: RunStep; calls: ToolCallRecord[] }) {
+function ExecutionStep({ step, calls, state, send, busy }: TraceView & { step: RunStep; calls: ToolCallView[] }) {
   const [choice, setChoice] = useState<{ key: string; expanded: boolean } | null>(null)
   const id = useId()
   const active = !!send && state.active.some((run) => run.runId === step.runId)
@@ -303,7 +323,7 @@ export function AttemptTrace({ run, adopted, state, send, busy, live, showProces
 }
 
 function ActivityDisclosure({ label, run, calls, thinking, showRunStatus = true, children }: {
-  label: string; run: RunSummary; calls: ToolCallRecord[]; thinking: boolean; showRunStatus?: boolean; children: ReactNode
+  label: string; run: RunSummary; calls: ToolCallView[]; thinking: boolean; showRunStatus?: boolean; children: ReactNode
 }) {
   const [choice, setChoice] = useState<{ key: string; expanded: boolean } | null>(null)
   const id = useId()
@@ -328,7 +348,7 @@ function ActivityGroup({ segments, run, thinkingStep, displayMode, renderText, s
   segments: ActivitySegment[]; run: RunSummary; thinkingStep?: number; displayMode: ReplyDisplayMode; renderText: (text: string) => ReactNode
 }) {
   const calls = segments.flatMap((segment) => segment.calls)
-  const renderCalls = (items: ToolCallRecord[], standalone = false) => {
+  const renderCalls = (items: ToolCallView[], standalone = false) => {
     if (items.length === 1) return <ToolCard key={items[0].callId} call={items[0]} {...{ standalone, state, send, busy }} />
     if (!standalone) return <ToolCallBatch calls={items} {...{ state, send, busy }} />
     return <ActivityDisclosure label={toolCallSummary(items)} run={run} calls={items} thinking={false}>

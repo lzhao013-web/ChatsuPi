@@ -40,7 +40,7 @@ export function useChat() {
     const completed = [...finished.current]
     loading.current = updates
     try {
-      const snapshot = await window.chatsupiChat.load(selected.current)
+      const snapshot = await window.chatsupiChat.workspace(selected.current)
       if (loading.current !== updates) return
       setView({ snapshot, state: updates.reduce(applyToolEvent, snapshot) })
       // 最终消息读回来之前保留流式正文，避免长会话在收尾时闪回空白。

@@ -14,6 +14,8 @@ import type { AutomaticModelCapabilities, AvailableModel, ContextWindowInfo, Mod
 import { globalConfigurationSchema, replyDisplayModeSchema, sessionSettingsSchema, type GlobalConfiguration, type ReplyDisplayMode, type SessionSettings } from './configuration'
 import type { Message } from '@earendil-works/pi-ai'
 import type { ToolCallRecord, ToolGrant, ToolGroup, ToolInfo, RunStep, SearchProvider } from './tools'
+import type { ToolCallView, ToolGroupView } from './tool-view'
+export * from './tool-view'
 import {
   historyAccessSchema, sceneOptionsSchema, type SceneOptions, instanceSchema, moduleModeSchema, variableNameSchema, type ModuleInstance, type ModuleMode, type VariableBinding,
   type MessageEntry, type ContextEntry, type SessionContext, type Scene, type SceneSession, type MessageImage, type ChatMessage,
@@ -84,6 +86,7 @@ export interface UnavailableEntity { id: string; name: string; issue: string }
 export type SceneTurnActivity = { id: string; phase: 'selecting' | 'replying' | 'stopping' } & (
   { kind: 'single' } | { kind: 'auto'; completed: number; limit: number }
 )
+type WorkspacePreview = { ok: true; value: ResolvedContext & { outputCarrier?: true | OutputCarrier } } | Extract<ContextPreview, { ok: false }>
 interface ChatView {
   guideEntityId: string | null
   sceneTurn: SceneTurnActivity | null
@@ -109,7 +112,7 @@ interface ChatView {
   presets: GlobalPreset[]; presetIssues: Record<string, string[]>; active: ActiveRun[]
   generatingTitles: string[]
   replyRegex: { rules: RuntimeRegexRule[]; issue: string | null }
-  tools: ToolInfo[]; toolCalls: ToolCallRecord[]; toolGroups: ToolGroup[]; toolGrants: ToolGrant[]; toolConnectionKey: string | null
+  tools: ToolInfo[]; toolGrants: ToolGrant[]; toolConnectionKey: string | null
   executions: RunSummary[]; runSteps: RunStep[]
   searchCredentials: Record<SearchProvider, boolean>
   worldBookPreview: WorldBookPreview | null
@@ -121,14 +124,19 @@ interface ChatView {
   }
 }
 
-export type SessionChatState = ChatView & {
+interface WorkspaceDetails { toolCalls: ToolCallView[]; toolGroups: ToolGroupView[]; preview: WorkspacePreview }
+interface FullDetails { toolCalls: ToolCallRecord[]; toolGroups: ToolGroup[]; preview: ContextPreview }
+
+export type SessionChatState<Details extends WorkspaceDetails = WorkspaceDetails> = ChatView & Details & {
   dismissedRunIds: string[]
   selection: 'session'; session: Session; currentEntity: Entity; messageEntries: Record<string, MessageEntry>; unavailableSessionEntityId: null
-  sessionModel: ModelSettings; sessionThinking: SessionThinkingState; preview: ContextPreview; contextUsage: ContextWindowInfo & { estimatedInputTokens: number | null; tokensBySource: Record<string, number> }
+  sessionModel: ModelSettings; sessionThinking: SessionThinkingState; contextUsage: ContextWindowInfo & { estimatedInputTokens: number | null; tokensBySource: Record<string, number> }
 }
-export type ChatState = SessionChatState | (ChatView & {
+export type ChatState<Details extends WorkspaceDetails = WorkspaceDetails> = SessionChatState<Details> | (ChatView & Pick<Details, 'toolCalls' | 'toolGroups'> & {
   session: null; currentEntity: null; sessionModel: null; sessionThinking: null; preview: null; contextUsage: null
 } & ({ selection: 'none'; unavailableSessionEntityId: null } | { selection: 'unavailable'; unavailableSessionEntityId: string }))
+
+export type FullChatState = ChatState<FullDetails>
 
 const customMacrosSchema = z.record(z.string().refine(isCustomMacroName, '自定义宏名称无效'), z.string().refine((value) => !!value.trim(), '自定义宏值不能为空')).refine((values) => Object.keys(values).length <= 1000 && Object.entries(values).reduce((size, [key, value]) => size + key.length + value.length, 0) <= 4 * 1024 * 1024, '自定义宏超过数量或长度限制')
 const sessionTarget = { sessionId: id, version }
@@ -270,13 +278,14 @@ export type ToolApprovalCommand = Extract<ChatCommand, { type: 'tool.approve' }>
 export type ChatResult = { kind: 'compression'; archive: HistoryArchive; before: number; after: number } | { kind: 'settings'; version: number } | { kind: 'entity' | 'run' | 'preset'; id: string }
   | { kind: 'session'; id: string; sceneId?: string }
   | { kind: 'status-action'; replyIssue: string } | { kind: 'draft'; text: string } | { kind: 'done'; entryId?: string }
-export type ToolUpdate =
-  | { kind: 'call'; call: ToolCallRecord; grant?: ToolGrant; refresh?: true }
+export type ToolUpdate<Call = ToolCallRecord, Group = ToolGroup> =
+  | { kind: 'call'; call: Call; grant?: ToolGrant; refresh?: true }
   | { kind: 'step'; step: RunStep }
-  | { kind: 'group'; group: ToolGroup }
-export type ChatEvent = ({ type: 'progress'; sessionId: string; runId: string } & RunProgress)
+  | { kind: 'group'; group: Group }
+export type WorkspaceEvent = ChatEvent<ToolUpdate<ToolCallView, ToolGroupView>>
+export type ChatEvent<Update = ToolUpdate> = ({ type: 'progress'; sessionId: string; runId: string } & RunProgress)
   | { type: 'finished'; sessionId: string; runId: string; replySaved: boolean }
-  | { type: 'tools'; sessionId: string; runId: string; awaitingApproval: boolean; hasRunGrant: boolean; update: ToolUpdate }
+  | { type: 'tools'; sessionId: string; runId: string; awaitingApproval: boolean; hasRunGrant: boolean; update: Update }
   | { type: 'tool.approval'; sessionId: string; runId: string; callId: string; approvalId: string; pending: boolean }
   | { type: 'memory.notice' | 'session.fork.notice'; sessionId: string; message: string }
   | { type: 'status.changed' | 'resources.changed'; sessionId: string }
@@ -311,7 +320,10 @@ export interface ChatApi {
   stopRegexProcessing: () => Promise<void>
   importWorldBook: (name: string, bytes: ArrayBuffer) => Promise<WorldBook>
   importPreset: (name: string, bytes: ArrayBuffer, options?: PresetImportOptions) => Promise<PresetImportPreview>
-  load: (sessionId: string | null) => Promise<ChatState>
+  load: (sessionId: string | null) => Promise<FullChatState>
+  workspace: (sessionId: string | null) => Promise<ChatState>
+  toolCall: (sessionId: string, runId: string, callId: string) => Promise<ToolCallRecord>
+  toolMessages: (sessionId: string, groupIds: string[]) => Promise<Record<string, ToolGroup['messages']>>
   command: (command: ChatCommand) => Promise<ChatResult>
   history: (query: ChatHistoryQuery) => Promise<RunPage>
   historyIndex: (query: ChatHistoryQuery) => Promise<HistoryIndex>
@@ -323,7 +335,7 @@ export interface ChatApi {
   modelOutputLimits: () => Promise<ModelOutputLimits>
   modelCapabilities: (connectionId: string, provider: ProviderSettings) => Promise<AutomaticModelCapabilities>
   pickDirectory: (currentPath?: string | null) => Promise<string | null>
-  subscribe: (callback: (event: ChatEvent) => void) => () => void
+  subscribe: (callback: (event: WorkspaceEvent) => void) => () => void
 }
 export const chatLoadSchema = id.nullable()
 export const connectionModelsSchema = id

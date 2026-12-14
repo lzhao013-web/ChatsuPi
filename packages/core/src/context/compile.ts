@@ -254,9 +254,9 @@ export function assembleContext(entity: Entity, session: Session, registry: Modu
   if (enabledGroups.some((group) => group.beforeMessageId !== null && !resolved.items.some((item) => item.source.kind === 'message' && item.source.messageId === group.beforeMessageId && item.mode.kind === 'message'))) return { ok: false, ...resolved, error: '工具历史的位置失效，请在工具记录中重新定位或排除' }
   const result: CompiledContext = { ...resolved, macroVariables: macros.snapshot(), messages: [], mapping: [], replacedToolGroupIds, ...(retriedToolGroupIds.length ? { retriedToolGroupIds } : {}) }
   const nativeMessages = (group: ToolGroup, keepText: boolean) => group.messages.map(message => {
-    const native = structuredClone(message)
-    // 跨轮历史的台词由可编辑回复提供。断点续跑仍需要本轮原有的台词。
-    if (!keepText && group.textInReply && native.role === 'assistant') native.content = native.content.filter(block => block.type !== 'text')
+    // 只对跨轮历史中需要去掉台词的消息写时复制。进入执行器时再统一深拷贝，预览不复制图片。
+    const native = !keepText && group.textInReply && message.role === 'assistant'
+      ? { ...message, content: message.content.filter(block => block.type !== 'text') } : message
     // 预览只标明图片所在位置，图片数据保留在原生工具结果中。
     const content = native.role === 'toolResult'
       ? native.content.map(part => part.type === 'image' ? { type: part.type, mimeType: part.mimeType } : part)

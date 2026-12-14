@@ -12,7 +12,7 @@ function setup() {
   let fail!: (cause: Error) => void
   const saved = new Promise<{ kind: 'settings'; version: number }>((resolve, reject) => { confirm = resolve; fail = reject })
   const command = vi.fn(async (input: ChatCommand) => input.type === 'session.model' ? saved : { kind: 'run', id: 'next' })
-  vi.stubGlobal('window', { chatsupiChat: { command, load: async () => null } })
+  vi.stubGlobal('window', { chatsupiChat: { command, workspace: async () => null } })
   let chat!: ReturnType<typeof useChat>
   function Probe() { chat = useChat(); return null }
   renderToStaticMarkup(createElement(Probe))

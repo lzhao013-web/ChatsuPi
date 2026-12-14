@@ -31,6 +31,34 @@ describe('场景中的记忆与工具授权', () => {
     expect(state.toolGroups[0].enabled).toBe(true)
   })
 
+  it('工作区只发工具索引，按会话与运行取回原文，删除上下文不影响执行记录', async () => {
+    const { service, sessionId, sharedId, waitRun, planToolThenAnswer } = await createHarness()
+    planToolThenAnswer([{ id: 'read', args: { operation: 'read', book: sharedId, key: 'pref' } }], '已查阅')
+    const { session } = await service.load(sessionId)
+    const run = await service.command({ type: 'send', sessionId, version: session!.version, text: '查看偏好' })
+    if (run.kind !== 'run') throw new Error('未启动运行')
+    const full = await waitRun(run.id), view = await service.query.workspace(sessionId)
+    const [group] = full.toolGroups, [call] = full.toolCalls
+    expect(view.toolGroups[0]).toMatchObject({ id: group.id, names: ['memory'], messageCount: group.messages.length })
+    expect(view.toolGroups[0]).not.toHaveProperty('messages')
+    expect(view.toolCalls[0]).not.toHaveProperty('result')
+    expect(view.toolCalls[0].tool).not.toHaveProperty('parameters')
+    expect(view.preview?.ok).toBe(true)
+    expect(view.preview).not.toHaveProperty('value.messages')
+    expect(view.contextUsage).toEqual(full.contextUsage)
+    expect(service.query.toolMessages(sessionId, [group.id])).toEqual({ [group.id]: group.messages })
+    expect(() => service.query.toolCall(randomUUID(), run.id, call.callId)).toThrow('本会话')
+    expect(() => service.query.toolCall(sessionId, randomUUID(), call.callId)).toThrow('本会话')
+    await service.command({ type: 'context.participation', sessionId, version: full.session!.version, messageIds: [], groupIds: [group.id], enabled: false })
+    const excluded = await service.query.workspace(sessionId)
+    expect(excluded.toolGroups[0].enabled).toBe(false)
+    expect(excluded.contextUsage).toEqual((await service.load(sessionId)).contextUsage)
+    await service.command({ type: 'tool.group.delete', sessionId, version: excluded.session!.version, groupId: group.id })
+    expect((await service.query.workspace(sessionId)).toolGroups).toEqual([])
+    expect(() => service.query.toolMessages(sessionId, [group.id])).toThrow('工具历史')
+    expect(service.query.toolCall(sessionId, run.id, call.callId)).toEqual(call)
+  })
+
   it('公共回复随会话移动，但两个成员各自读取并授权自己的记忆本', async () => {
     const { service, sessionId, sharedId, waitRun, planToolThenAnswer, events } = await createHarness()
     const first = (await service.load(sessionId)).session!
@@ -53,6 +81,7 @@ describe('场景中的记忆与工具授权', () => {
     const batch = { type: 'context.participation' as const, sessionId, version: next.version, enabled: false,
       messageIds: [next.messages.at(-1)!.id], groupIds: [afterA.toolGroups[0].id] }
     expect(() => service.command(batch)).toThrow('工具历史')
+    expect(() => service.query.toolMessages(sessionId, batch.groupIds)).toThrow('工具历史')
     expect((await service.load(sessionId)).session).toEqual(next)
     planToolThenAnswer([{id:'read-b',args:{operation:'read',book:bookId,key:'pref'}}], '另一份公开结论')
     const b = await service.command({type:'generate',sessionId,version:next.version})
@@ -61,6 +90,7 @@ describe('场景中的记忆与工具授权', () => {
     expect(events).toContainEqual({type:'tool.approval',sessionId,runId:b.id,callId:'read-b',approvalId:expect.any(String),pending:true})
     expect(afterB.toolGrants.map(g=>g.instanceId)).toEqual(expect.arrayContaining([sharedId,bookId]))
     expect(afterB.session!.scene!.nextSpeakerId).toBe(first.entityId)
+    expect(service.query.toolMessages(sessionId, batch.groupIds)[batch.groupIds[0]]).toEqual(afterA.toolGroups[0].messages)
     await service.command({ ...batch, version: afterB.session!.version })
     const organized = await service.load(sessionId)
     expect(organized.toolGroups[0]).toEqual({ ...afterA.toolGroups[0], enabled: false })
