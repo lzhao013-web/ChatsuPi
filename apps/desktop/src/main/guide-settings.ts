@@ -12,7 +12,7 @@ import type { ChatStore } from '@chatsupi/core/chat-store'
 import { ToolError, type ModuleRegistry } from '@chatsupi/core/modules'
 import { sceneSessionMemberIds, validateSceneOptions, validateStatusPanelDesigns } from '@chatsupi/core/chat'
 import { statusPanelLibraryAuthoringSchema } from '@chatsupi/core/status-panel'
-import { sessionSettingActions, type SettingsAccess, type SettingsScope } from '@chatsupi/modules'
+import { sessionSettingActions, type SettingsAccess, type SettingsRead, type SettingsScope } from '@chatsupi/modules'
 import { fieldAt, fieldLookupHint, listing, patchSettings, record, resolveSettingValue } from './settings-path'
 
 const scopeNames = { global: '全局', entity: '实体', scene: '场景', session: '会话', preset: '预设' }
@@ -78,9 +78,25 @@ export function guideSettings(store: ChatStore, registry: ModuleRegistry,
   save: (c: ChatCommand) => Promise<ChatResult> | ChatResult): SettingsAccess {
   const sceneName = (s: Scene) => s.name || s.memberIds.map(id => s.options?.members?.[id]?.name ?? store.configs.readEntity(id).name).join('、')
   const sceneNames = () => new Map(store.scenes.groups().map(s => [s.id, sceneName(s)]))
-  function sessionCatalogue() {
+  function sessionCatalogue(filter?: SettingsRead['sessionFilter']) {
     const scenes = sceneNames()
-    return store.sessions().map(s => ({ id: s.id, name: s.title, kind: s.kind, hint: scenes.get(s.sceneId) ?? store.configs.readEntity(s.entityId).name }))
+    const title = filter?.title?.toLowerCase()
+    const recent = filter?.recent || filter?.recentDays
+    const since = filter?.recentDays && Date.now() - filter.recentDays * 86_400_000
+    let rows = store.sessions()
+    if (filter) {
+      rows = rows.filter(s => (!filter.entity || (s.kind === 'direct' && s.entityId === filter.entity))
+        && (!filter.scene || (s.kind === 'group' && s.sceneId === filter.scene))
+        && (!title || s.title.toLowerCase().includes(title))
+        && (!recent || (s.lastOpenedAt !== null && (since === undefined || s.lastOpenedAt >= since))))
+      if (recent) rows = rows.reverse().sort((a, b) => b.lastOpenedAt! - a.lastOpenedAt!).slice(0, filter.recent)
+    }
+    return rows.map(s => {
+      const ownerName = scenes.get(s.sceneId) ?? store.configs.readEntity(s.entityId).name
+      const summary = { id: s.id, name: s.title, kind: s.kind }
+      return filter ? { ...summary, ownerId: s.sceneId, ownerName, ...(recent && { lastOpenedAt: new Date(s.lastOpenedAt!).toISOString() }) }
+        : { ...summary, hint: ownerName }
+    })
   }
   function catalogue(scope: Exclude<SettingsScope,'global'>) {
     if (scope === 'entity') {
@@ -203,10 +219,11 @@ export function guideSettings(store: ChatStore, registry: ModuleRegistry,
       const rows = catalogue(scope), found = rows.find(row => row.id === query)
       return (found ? [found] : rows.filter(row => row.name === query)).map(row => ({ id: row.id, label: `${scopeNames[scope]}：${row.name}`, hint: 'hint' in row ? String(row.hint) : undefined }))
     },
-    async read({ scope, target, path, mode, memberId }) {
+    async read({ scope, target, path, mode, memberId, sessionFilter }) {
       const [first, ...rest] = path
       let root: unknown
       if (scope === 'catalog') {
+        if (sessionFilter) return sessionCatalogue(sessionFilter)
         const kinds = ['entity', 'session', 'scene', 'preset', 'modules'] as const
         if (!first) return kinds
         const kind = kinds.find(k => k === first)

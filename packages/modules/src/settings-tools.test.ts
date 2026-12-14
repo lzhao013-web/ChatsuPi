@@ -25,6 +25,15 @@ it('随机源语法与本机设置入口免审批，目录和内容按查询及�
   expect(await page.execute('call', args, new AbortController().signal)).toMatchObject({ details: { localPage: args.page } })
 })
 
+it('会话筛选只用于会话目录列表，不接受无效或矛盾的条件', () => {
+  const read = settingsTools(access).find(item => item.toolId === 'read-settings')!
+  const args = { scope: 'catalog', mode: 'list', path: ['session'], sessionFilter: { title: '第三章' } }
+  for (const query of [
+    { mode: 'schema' }, { mode: 'value' }, { scope: 'session' }, { path: ['entity'] }, { path: ['session', '0'] }, { target: '林' },
+    ...[{}, { entity: '林', scene: '山房' }, { title: ' ' }, { recent: 0 }, { recentDays: -1 }].map(sessionFilter => ({ sessionFilter })),
+  ]) expect(() => read.resolveTargets!({ ...args, ...query })).toThrow(/sessionFilter|不接受目标/)
+})
+
 const longText = '含有引号「"」和换行\n的世界书正文。'.repeat(8192) + '正文结束'
 it.each([
   { name: '大文本字段', path: ['content'], value: longText },

@@ -349,6 +349,52 @@ test('配置向导：会话目录区分类型，单聊快捷工具不把同名�
   expect((await load(group.id)).session!.context.entries).not.toContainEqual(expect.objectContaining({ name: '回答要求' }))
 })
 
+test('配置向导：按归属、标题和最近打开筛选会话，重名先选归属，授权只复用相同筛选', async () => {
+  const { entity, id } = await setup()
+  const guide = await command({ type: 'guide.open' })
+  const peer = await command({ type: 'entity.create', name: entity.name, presetId: null })
+  if (guide.kind !== 'session' || peer.kind !== 'entity') throw new Error('未创建向导或同名实体')
+  const create = async (entityId: string, title: string) => {
+    const result = await command({ type: 'session.create', entityId, title })
+    if (result.kind !== 'session') throw new Error('未建单聊')
+    return result.id
+  }
+  const first = await create(entity.id, '第三章 A'), second = await create(entity.id, '第三章 B')
+  await create(entity.id, '第三章 未打开')
+  const other = await create(peer.id, '第三章 同名实体')
+  await command({ type: 'session.visit', sessionId: second })
+  await edit(first, { type: 'message.insert', role: 'user', text: '不应出现在目录 7193' })
+  const room = await command({ type: 'scene.create', name: '山房', memberIds: [entity.id, peer.id], background: '不应出现在目录的背景' })
+  if (room.kind !== 'session') throw new Error('未建多人会话')
+  await command({ type: 'session.rename', sessionId: room.id, title: '第三章 A' })
+  for (const sessionId of [first, id, other, room.id]) await command({ type: 'session.visit', sessionId })
+  const query = (sessionFilter: object) => proposeSetting(guide.id, { scope: 'catalog', path: ['session'], mode: 'list', sessionFilter }, 'inspect_app_settings')
+  const filter = { title: '第三章', recent: 2, recentDays: 7 }
+  const runId = await query({ entity: entity.name, ...filter })
+  const choice = await waiting(guide.id)
+  expect(choice.targetChoices?.map(item => item.id)).toEqual(expect.arrayContaining([entity.id, peer.id]))
+  await command({ type: 'tool.approve', sessionId: guide.id, runId, callId: choice.callId, approvalId: choice.approval!.id, decision: 'once', targetChoice: entity.id })
+  const call = await waiting(guide.id)
+  for (const text of [entity.name, '第三章', '2', '7']) expect(call.scope).toContain(text)
+  expect(call.approval!.options.some(o => o.range === 'all')).toBe(false)
+  await command({ type: 'tool.approve', sessionId: guide.id, runId, callId: call.callId, approvalId: call.approval!.id, decision: { duration: 'session', range: 'resource' } })
+  const result = receipt(await finish(guide.id, runId))
+  expect(result).toEqual([first, second].map((id, index) => ({
+    id, name: index ? '第三章 B' : '第三章 A', kind: 'direct', ownerName: entity.name, ownerId: entity.id, lastOpenedAt: expect.any(String),
+  })))
+  const same = await query({ ...filter, entity: entity.id })
+  expect(receipt(await finish(guide.id, same))).toEqual(result)
+  await query({ ...filter, entity: entity.id, recent: 1 })
+  expect(receipt(await decideSetting(guide.id, true))).toEqual([result[0]])
+  await query({ entity: peer.id, ...filter })
+  expect(receipt(await decideSetting(guide.id, true))).toEqual([expect.objectContaining({ id: other })])
+  await query({ scene: '山房', title: '章 a' })
+  expect(receipt(await decideSetting(guide.id, true))).toEqual([{ id: room.id, name: '第三章 A', kind: 'group', ownerId: room.sceneId, ownerName: '山房' }])
+  await query({ title: '第三章', recentDays: 1 })
+  expect(receipt(await decideSetting(guide.id, true)).map((item: { id: string }) => item.id)).toEqual([room.id, other, first, second])
+  expect(JSON.stringify(requests)).not.toContain('不应出现在目录')
+})
+
 for (const kind of ['entity', 'session'] as const) test(`配置向导：用创建结果的 ${kind} ID 给第五个同名实体装面板`, async () => {
   const name = '同名审稿助手'
   await configureModel(page, { provider: { kind: 'openai-compatible', baseUrl: endpoint, modelId: 'test-model', authMode: 'none' }, maxTokens: 256, temperature: null })

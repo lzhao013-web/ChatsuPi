@@ -29,7 +29,18 @@ const edit = z.strictObject({
 export type SettingsEdit = z.infer<typeof edit>
 const address = { target: z.string().trim().min(1).max(120).optional().describe('非全局对象优先用用户引用或本任务工具结果中对应类型的 ID。没有 ID 时用准确名称。') }
 const memberId = z.uuid().optional().describe('多人会话中要读取或修改配置的成员 ID，先查 session / roster。单聊和整场操作省略。')
-const readArgs = z.strictObject({ scope: z.enum([...scopes.options, 'catalog']), target: address.target.describe('global、catalog、固定字段结构和 session / actions 查询省略 target。其他查询优先使用用户引用或工具返回的同类型 ID，没有 ID 时用准确名称。'), memberId, path, mode: z.enum(['list', 'value', 'schema']).describe('list 列出内容下的键或成员，value 仅读指定的非空路径，不读取根对象。schema 列可编辑字段或解释一个顶层字段。') })
+const sessionFilter = z.strictObject({
+  entity: address.target.unwrap().optional(), scene: address.target.unwrap().optional(),
+  title: z.string().trim().min(1).max(120).optional(),
+  recent: z.int().positive().optional(), recentDays: z.int().positive().optional(),
+}).refine(filter => Object.keys(filter).length > 0, '至少指定一个筛选条件。')
+  .refine(filter => !filter.entity || !filter.scene, 'entity 和 scene 只能选一种归属。')
+const readArgs = z.strictObject({
+  scope: z.enum([...scopes.options, 'catalog']), target: address.target.describe('global、catalog、固定字段结构和 session / actions 查询省略 target。其他查询优先使用用户引用或工具返回的同类型 ID，没有 ID 时用准确名称。'), memberId, path,
+  mode: z.enum(['list', 'value', 'schema']).describe('list 列出内容下的键或成员，value 仅读指定的非空路径，不读取根对象。schema 列可编辑字段或解释一个顶层字段。'),
+  sessionFilter: sessionFilter.optional().describe('仅 catalog / session 的 list。entity 查实体的单聊，scene 查场景会话，填 ID 或准确名称。可组合 title 标题关键词、recent 最近打开的条数、recentDays 最近几天。'),
+}).refine(a => !a.sessionFilter || (a.scope === 'catalog' && a.mode === 'list' && a.path.length === 1 && a.path[0] === 'session' && !a.target && !a.memberId),
+  { path: ['sessionFilter'], message: '筛选会话请用 scope:"catalog"、path:["session"]、mode:"list"，省略 target 和 memberId。' })
 const writeArgs = z.strictObject({ scope: scopes, ...address, edits: z.array(edit).min(1).describe('兼容的字段可放在同一提议中一起保存。entity.pinned 和 entity.sceneId 各自单独提议，不能与其他字段合并。'), replacementModelId: z.string().min(1).optional().describe('删除会话正在使用的模型时，指定替代模型配置 ID，或本提议中的 $new:别名。') })
 const createSceneArgs = z.strictObject({
   name: z.string().trim().min(1).max(120).describe('要新建的场景名称，不是已有对象的 target。'),
@@ -60,6 +71,9 @@ export interface SettingsAccess {
   sessionAction: (id: string, action: Action, fields: Record<string, unknown>, memberId?: string) => Proposal
 }
 const scopeNames = { global: '全局', entity: '实体', scene: '场景', session: '会话', preset: '预设', catalog: '配置目录' }
+function filterLabel({ title, recent, recentDays }: z.infer<typeof sessionFilter>) {
+  return ['筛选会话目录', title && `标题含「${title}」`, recentDays && `近 ${recentDays} 天打开过`, recent && `最近打开的 ${recent} 条`].filter(Boolean).join(' · ')
+}
 function readsStructure({ scope, path: [first], mode }: SettingsRead) {
   // 目录中的资源名称和普通 list 可能包含用户数据，不按 mode 一概放行。
   if (scope === 'catalog') return !first || first === 'modules'
@@ -118,10 +132,17 @@ export function settingsTools(access: SettingsAccess): ToolContribution[] {
     } }
   }
   return [{ toolId: 'read-settings', scope: async raw => {
-    const a = parseToolArguments(readArgs, raw), member = access.readMember(a)
+    const a = parseToolArguments(readArgs, raw)
+    if (a.sessionFilter) return filterLabel(a.sessionFilter)
+    const member = access.readMember(a)
     return `向当前模型提供${scopeNames[a.scope]}设置${member ? ` · 成员「${member}」（${a.memberId}）` : ''}：${a.mode} ${JSON.stringify(a.path)}`
   }, resolveTargets: raw => {
     const a = parseToolArguments(readArgs, raw)
+    const filter = a.sessionFilter
+    if (filter && (filter.entity || filter.scene)) {
+      const key = filter.entity ? 'entity' : 'scene'
+      return access.targets(key, filter[key]!).map(t => ({ ...t, args: { ...a, sessionFilter: { ...filter, [key]: t.id } } }))
+    }
     if (a.mode === 'value' && !a.path.length) throw new ToolError(a.scope === 'catalog'
       ? 'path：value 需要非空配置路径。要列出配置目录，请用 mode: "list"、path: []。'
       : 'path：value 需要非空配置路径。请先用 mode: "schema"、path: [] 列出顶层字段，再指定要读取的路径。')
@@ -136,6 +157,12 @@ export function settingsTools(access: SettingsAccess): ToolContribution[] {
     approvalPolicy: (raw, target) => {
       const a = parseToolArguments(readArgs, raw)
       if (readsStructure(a)) return 'automatic'
+      if (a.sessionFilter) {
+        const filter = a.sessionFilter
+        return { rules: [{ range: 'resource', durations: ['run', 'session'], identity: ['session-filter', JSON.stringify(filter)],
+          scope: `${target ? `${target.label}（${target.id.slice(-8)}） · ` : ''}${filterLabel(filter)}`, action: '相同筛选' }],
+          notice: `向当前模型提供匹配会话的名称、类型、归属和 ID${filter.recent || filter.recentDays ? '及最后打开时间' : ''}。相同筛选的结果可能随使用变化。` }
+      }
       const group = target ? `${target.label}（${target.id.slice(-8)}）` : a.scope === 'global' && a.path.length ? `全局设置中的「${a.path[0]}」` : undefined
       const owner = [a.scope, a.memberId ?? null]
       const rules: ToolRule[] = [{ range: 'resource', durations: ['run', 'session'], identity: [...owner, a.mode, ...a.path],

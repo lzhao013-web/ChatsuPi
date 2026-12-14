@@ -28,10 +28,11 @@ export const guideTopics = [
     ],
   },
   {
-    topic: 'settings-tools', title: '查找目标、读取字段与修改设置', keywords: '工具路由 ID 目录 schema 编辑 批量修改 inspect_app_settings update_app_settings',
+    topic: 'settings-tools', title: '查找目标、读取字段与修改设置', keywords: '工具路由 ID 目录 schema 编辑 批量修改 筛选会话 最近使用 标题关键词 inspect_app_settings update_app_settings',
     lines: [
       '优先用用户引用或本任务成功结果中对应类型的 ID。修正参数时沿用原目标；用户换目标时重新确定。没有 ID 才用准确名称，重名让用户选择。查不到已有对象先核对，不转成新建。',
       '只看实体、单聊或预设的模块名称和状态用 inspect_configuration_target。用 inspect_app_settings 查目录，例如 {"scope":"catalog","path":["session"],"mode":"list"}，kind 为 direct 或 group；也可查 entity、scene、preset、modules。',
+      '查会话优先缩小范围。例如查林最近打开的三段标题含“第三章”的单聊：{"scope":"catalog","path":["session"],"mode":"list","sessionFilter":{"entity":"林","title":"第三章","recent":3}}。查场景把 entity 换成 scene。归属优先用 ID。recentDays:7 限近 7 天打开过，recent 限条数，均按最后打开时间倒序，不查正文。',
       'inspect_app_settings：schema 配 path:[] 列可编辑顶层字段，或指定一个顶层字段看结构。list 列子项或 ID，value 仅读非空路径。global、catalog、固定结构和 session / actions 省略 target；具体对象填对应 ID。',
       '已有对象用 update_app_settings。兼容字段按顺序合并为一次提议，如 {"scope":"global","edits":[{"path":["appearance","theme"],"value":"dark"},{"path":["runBudget","requests"],"value":6}]}。',
       'path 是字符串数组，数组成员用 ID 或从 0 开始的下标字符串。默认 set；append 的 value 是单个新成员；remove 不传 value，删除不等于 null 或空字符串。按原类型传值，不把对象、数组、数字或布尔值转成字符串。',
