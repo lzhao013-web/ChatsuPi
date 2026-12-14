@@ -5,7 +5,7 @@ import { Button } from '../components/ui/button'
 import { EntityAvatar } from './Appearance'
 import type { CreateSource } from './CreateEditor'
 import { PersonalWorkspace, resolvePersonalWorkspace } from './PersonalWorkspace'
-import { findPracticeEntity } from './practice-guide'
+import { findPracticeEntity, hasCurrentCourse } from './practice-guide'
 import type { NavigationItem } from './WorkspaceNavigation'
 import './workspace-home.css'
 
@@ -42,6 +42,7 @@ interface WelcomeProps {
   openModelSettings: () => void
   openPersonaSettings: () => void
   openPractice: () => void
+  startNewEdition: () => void
   setGuideHidden: (hidden: boolean) => void
   setGuideOpen: (open: boolean) => void
   guide: (prompt?: string) => void
@@ -75,7 +76,7 @@ function Home(props: WelcomeProps) {
   const connection = model && global.connections.find(item => item.id === model.connectionId)
   const modelReady = connection && (state.connectionCredentials[connection.id] || (connection.kind === 'openai-compatible' && connection.authMode === 'none'))
   const practice = findPracticeEntity(state)
-  const home = resolvePersonalWorkspace(state, allEntities, practice?.id)
+  const home = resolvePersonalWorkspace(state, allEntities)
   const showWorkspace = home && !guideOpen
   const modelAlert = !modelReady && <button type="button" className="home-model-alert" disabled={busy} onClick={openModelSettings}>
     <span className="home-model-alert-dot" aria-hidden="true" />尚未配置模型 · 去设置 →
@@ -83,18 +84,19 @@ function Home(props: WelcomeProps) {
   return <div className="home-scroll" key={showWorkspace ? 'personal' : 'welcome'}>
     {showWorkspace ? <PersonalWorkspace {...{ home, state, busy, start, create, newScene, modelAlert }} open={openSession}
       guide={() => guide()} practice={openPractice} showGuide={() => setGuideOpen(true)} />
-      : <HomeGuide {...props} returning={!!home} modelAlert={modelAlert} modelName={modelReady && model ? model.name : null} hasPractice={!!practice} />}
+      : <HomeGuide {...props} returning={!!home} modelAlert={modelAlert} modelName={modelReady && model ? model.name : null} practice={practice} />}
   </div>
 }
 
-function HomeGuide({ state, returning, setGuideOpen, setGuideHidden, modelName, modelAlert, hasPractice,
-  openModelSettings, openPersonaSettings, openPractice, busy, create, guide }: WelcomeProps & {
-  returning: boolean; modelAlert: React.ReactNode; modelName: string | null; hasPractice: boolean
+function HomeGuide({ state, returning, setGuideOpen, setGuideHidden, modelName, modelAlert, practice,
+  openModelSettings, openPersonaSettings, openPractice, startNewEdition, busy, create, guide }: WelcomeProps & {
+  returning: boolean; modelAlert: React.ReactNode; modelName: string | null; practice?: Entity
 }) {
   const { global } = state
   const persona = global.personas.find(item => item.id === global.defaultUserPersonaId && item.name.trim())
     ?? global.personas.find(item => item.name.trim())
   const expanded = returning || !global.chatPreferences.hideHomeGuide
+  const offerUpdate = practice && !hasCurrentCourse(practice, state)
   const tiles = [
     ...state.presets.slice(0, 2).map(preset => ({ ...describePresetTile(preset), source: { kind: 'preset', id: preset.id } as const })),
     { title: '空白实体', subtitle: '自己挑选和组合模块', Icon: Layers3, source: { kind: 'blank' } as const },
@@ -130,11 +132,12 @@ function HomeGuide({ state, returning, setGuideOpen, setGuideHidden, modelName, 
       <div className="home-step-row">
         <span className="home-step-icon"><GraduationCap size={19} /></span>
         <div className="home-step-info">
-          <strong>跟着向导练习</strong>
-          <span>从发送第一条消息开始，边聊边学 13 项功能。</span>
+          <strong>跟着操作向导，亲手试一遍</strong>
+          <span>{offerUpdate ? '继续原练习，或另开新版。原会话和设置都会保留。' : modelName ? '从第一条消息到创建助手。想学角色、工具或绘图，直接选课。' : '没配好模型也能先看教程，跟着练习认识界面和连接方式。'}</span>
+          {offerUpdate && <button type="button" className="home-link self-start" disabled={busy} onClick={startNewEdition}>另开新版练习<ArrowRight size={14} /></button>}
         </div>
-        <Button type="button" variant={modelName ? 'primary' : 'secondary'} className="home-step-action" disabled={busy} onClick={openPractice}>
-          {hasPractice ? '继续练习 →' : '开始练习 →'}
+        <Button type="button" variant={modelName ? 'primary' : 'quiet'} className="home-step-action" disabled={busy} onClick={openPractice}>
+          {practice ? '继续练习 →' : '开始练习 →'}
         </Button>
       </div>
       <div className="home-step-row">
@@ -160,7 +163,7 @@ function HomeGuide({ state, returning, setGuideOpen, setGuideHidden, modelName, 
     <footer className="home-footer">
       <div className="home-footer-head">
         <button type="button" className="home-guide-link" disabled={busy} onClick={() => guide()}><Sparkles size={15} />问问 ChatsuPi 向导<ArrowRight size={14} /></button>
-        {expanded ? <span className="hint">点选示例填入草稿，确认后再发送。</span> : <button type="button" className="home-link" disabled={busy} onClick={openPractice}>{hasPractice ? '继续操作练习课 →' : '开启操作练习课 →'}</button>}
+        {expanded ? <span className="hint">让向导帮你改设置。点示例只填草稿。</span> : <button type="button" className="home-link" disabled={busy} onClick={openPractice}>{practice ? '继续操作练习课 →' : '开启操作练习课 →'}</button>}
       </div>
       <div className="home-idea-list">
         {GUIDE_IDEAS.map(idea => <button key={idea.label} type="button" className="home-idea-pill" disabled={busy} onClick={() => guide(idea.prompt)}>{idea.label}</button>)}

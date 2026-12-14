@@ -6,13 +6,15 @@ import { SceneAvatar } from './SceneEditor'
 import { availableMembers, sidebarEntities } from './entity-library'
 import type { NavigationItem } from './WorkspaceNavigation'
 import type { CreateSource } from './CreateEditor'
+import { isPracticeEntity } from './practice-guide'
 
 type Group = Exclude<NavigationItem, { issue: string }>
 interface HomeSession { session: SessionSummary; group: Group }
 
-export function resolvePersonalWorkspace(state: ChatState, items: NavigationItem[], practiceId: string | undefined) {
+export function resolvePersonalWorkspace(state: ChatState, items: NavigationItem[]) {
   const groups = new Map(items.filter((item): item is Group => !('issue' in item)).map(item => [item.id, item]))
-  const personal = (id: string) => id !== state.guideEntityId && id !== practiceId
+  const practiceIds = new Set(state.entities.filter(isPracticeEntity).map(entity => entity.id))
+  const personal = (id: string) => id !== state.guideEntityId && !practiceIds.has(id)
   const sidebar = sidebarEntities(state)
   const sessions: HomeSession[] = []
   for (const session of state.sessions) {

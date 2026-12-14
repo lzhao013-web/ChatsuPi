@@ -16,7 +16,8 @@ import { useMediaQuery } from '../lib/use-media-query'
 import { useChat } from './useChat'
 import { sessionReference } from './ConfigurationGuide'
 import { WorkspaceWelcome } from './WorkspaceWelcome'
-import { openPracticeGuide } from './practice-guide'
+import { isCoursePanel, openPracticeGuide } from './practice-guide'
+import { PracticeContext } from './PracticeControls'
 import { SessionTitleLabel, SessionTitleStatus } from './SessionTitleMotion'
 import { ContextPanel } from './ContextPanel'
 import { sessionMacroNames } from './CustomMacros'
@@ -130,6 +131,7 @@ export function Workspace() {
   const modelChoosesSpeaker = !!session?.scene && session.scene.memberIds.length > 1 && session.settings.sceneSpeakerMode === 'model'
   const panels = useSessionPanels(state, draftState, execute, follow)
   const { actionPanels, jumpToStatus, statusPanel } = panels
+  const practicePanel = useMemo(() => statusPanel && isCoursePanel(statusPanel.design), [statusPanel])
   const statusPending = statusPanel?.current?.state === 'pending'
   const statusFailed = statusPanel?.current?.state === 'failed'
   const draftBooks = useDraftWorldBookPreview({ sessionId: worldBooks ? sessionId : undefined, version: sessionVersion,
@@ -179,13 +181,13 @@ export function Workspace() {
       requestAnimationFrame(() => composerRef.current?.focus())
     } catch (cause) { setError(cause instanceof Error ? cause.message : '无法打开向导') }
   }, [navigationOpen, closeDrawer, execute, attachImages, guideDraft, composerRef, setError])
-  const openPractice = async () => {
+  const openPractice = async (newEdition = false) => {
     if (!state) return
     setEditor(null)
     if (navigationOpen) closeDrawer('navigation')
     follow.current = true
     try {
-      await openPracticeGuide(state, { select: async (id) => { await select(id) }, execute })
+      await openPracticeGuide(state, { select, execute }, newEdition)
       requestAnimationFrame(() => composerRef.current?.focus())
     } catch (cause) { setError(cause instanceof Error ? cause.message : '无法开启操作向导') }
   }
@@ -426,8 +428,13 @@ export function Workspace() {
             follow.current = nearBottom
             setAtBottom(nearBottom)
           }}>
-            <ConversationTimeline {...{ state, actions, generation, panels, replySpeech, perform, activeInlineEdit, readingLayout,
-              setInlineEditId, lockedMessage, setEditor, choose, follow, followBottom }} />
+            <PracticeContext.Provider value={practicePanel && !session.scene ? {
+              state, canSend, setEditor, followBottom, hasDraft: !!draft || hasDraft || !!draftState.references.length,
+              openContext: () => { setImmersiveSession(null); setPortraitOpen(false); setContextOpen(true) },
+            } : null}>
+              <ConversationTimeline {...{ state, actions, generation, panels, replySpeech, perform, activeInlineEdit, readingLayout,
+                setInlineEditId, lockedMessage, setEditor, choose, follow, followBottom }} />
+            </PracticeContext.Provider>
           </div>
           <Composer {...{ state, actions, draftState, generation, setEditor, atBottom, scrollToBottom, follow }} editing={!!activeInlineEdit}
             exitImmersive={immersive ? toggleImmersive : undefined}
@@ -473,6 +480,7 @@ export function Workspace() {
             openModelSettings={() => setEditor({ kind: 'global', initialPage: 'models', showModelConnection: true })}
             openPersonaSettings={() => setEditor({ kind: 'global', initialPage: 'module:user-persona' })}
             openPractice={() => void openPractice()}
+            startNewEdition={() => void openPractice(true)}
             setGuideHidden={setHomeGuideHidden}
             guide={(prompt) => void openGuide({ prompt })}
           />}

@@ -1,4 +1,5 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react'
+import { useContext, useId, useLayoutEffect, useRef, useState } from 'react'
+import { PracticeContext, PracticeControls } from './PracticeControls'
 import { Sparkles } from 'lucide-react'
 import { actionStartsReply, availableReplyActions, evaluateStatusAction, statusActionEffect, statusActionEvent, statusContextText, statusFieldAllowsModelAction, statusModelActions, statusRangeIssue, validStatusValue,
   type StatusAction, type StatusActionRecord, type StatusChanges, type StatusPanel, type StatusPanelView, type StatusValue, type StatusValues } from '@chatsupi/core/status-panel'
@@ -171,16 +172,18 @@ export function CurrentStatusContent({ panel, locked, operations }: {
     setError('')
     void operations.action(panel, action, declaredBy).catch((cause: unknown) => setError(cause instanceof Error ? cause.message : '面板动作未应用'))
   }
+  const practice = useContext(PracticeContext)
   const lastAction = panel.actions?.at(-1)
   return <StatusPanelContent design={panel.design} sources={panel.content} resources={panel.resources} values={panel.values} name={panel.name} controls={{
-    fixed: !editing && !!panel.design.actions?.length && <StatusActionList design={panel.design} values={panel.values}
+    fixed: practice ? <PracticeControls key={practice.state.session.id} practice={practice} panel={panel} locked={locked || blocked} perform={perform} />
+      : !editing && !!panel.design.actions?.length && <StatusActionList design={panel.design} values={panel.values}
       locked={locked || blocked} compact perform={(action) => perform(action)} />,
     reply: !editing && replyActions && <>
       <strong>本轮按钮</strong>
       <StatusActionList design={panel.design} values={panel.values} actions={replyActions} locked={locked || blocked} fromReply perform={(action) => perform(action, runId)} />
     </>,
     notice: !editing && error && <p className="error-box status-operation-error" role="alert">{error}</p>,
-    details: <>
+    details: !practice && <>
       {editing && !blocked && <StatusValueEditor panel={panel} locked={locked}
         save={(changes) => operations.edit(panel, changes)} close={() => setEditing(false)} />}
       {(!blocked && !editing && !!panel.design.fields.length || lastAction) && <div className="status-card-utilities">

@@ -1,7 +1,9 @@
 import { _electron as electron, expect, test, type ElectronApplication } from '@playwright/test'
 import { mkdtemp, rm } from 'node:fs/promises'
+import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { configureModel } from './fixtures/global-config'
 
 async function launchApp(profile: string) {
   const env: Record<string, string> = {
@@ -337,10 +339,41 @@ test('主页一键开启 ChatsuPi 操作向导练习课并绑定课程导航面�
     await page.getByRole('region', { name: '快速上手', exact: true }).getByRole('button', { name: '开始练习 →', exact: true }).click()
 
     await expect(page.getByRole('heading', { name: '对话 1', exact: true })).toBeVisible()
-    await expect(page.getByTestId('chat-message').first()).toContainText('先在下方输入')
+    await expect(page.getByTestId('chat-message').first()).toContainText('看课不需要发送消息')
     const panelRegion = page.getByRole('region', { name: '初始状态面板', exact: true })
     await expect(panelRegion.getByRole('heading', { name: '课程导航', exact: true })).toBeVisible()
-    await expect(panelRegion.frameLocator('iframe[title="课程导航"]').getByText('发送第一条消息').first()).toBeVisible()
+    const course = panelRegion.frameLocator('iframe[title="课程导航"]')
+    const button = (name: string | RegExp) => course.getByRole('button', { name, exact: true })
+    await button('我找到了').press('Enter')
+    await expect(button('完成这一步')).toBeDisabled()
+    await button('配置模型').click()
+    const settings = page.getByRole('dialog', { name: '全局设置' })
+    await expect(settings.getByRole('button', { name: '模型配置', exact: true })).toHaveAttribute('aria-current', 'page')
+    await page.keyboard.press('Escape')
+    await button('先学创建助手').click()
+    await button('新建实体').click()
+    const create = page.getByRole('dialog', { name: '新建实体' })
+    await expect(create.locator('[data-preset-id="assistant"]')).toHaveAttribute('aria-checked', 'true')
+    await create.getByRole('button', { name: '取消', exact: true }).click()
+    await button('课程目录').click()
+    await button(/认识 ChatsuPi/).click()
+    await button(/选好聊天用的模型/).click()
+    await button('稍后再学').click()
+    await expect(course.getByRole('heading', { name: '发送第一条消息' })).toBeVisible()
+    await expect(button('完成这一步')).toBeDisabled()
+    const input = page.getByLabel('输入消息', { exact: true })
+    await input.fill('留着我的草稿')
+    await expect(button('填入示例')).toBeDisabled()
+    await page.setViewportSize({ width: 480, height: 680 })
+    await button('课程目录').press('Enter')
+    await expect(course.getByText('已完成 1 / 39')).toBeVisible()
+    await button(/组合能力/).click()
+    await button(/让模板自动填入日期/).click()
+    await expect(course.getByRole('heading', { name: '让模板自动填入日期' })).toBeVisible()
+    await expect(input).toHaveValue('留着我的草稿')
+    await expect(page.getByTestId('chat-message')).toHaveCount(1)
+    expect(await course.locator('body').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await page.setViewportSize({ width: 1150, height: 760 })
 
     const firstState = await page.evaluate(() => window.chatsupiChat.load(null))
     const practiceEntities = firstState.entities.filter((entity) => entity.name === 'ChatsuPi 操作向导')
@@ -354,11 +387,126 @@ test('主页一键开启 ChatsuPi 操作向导练习课并绑定课程导航面�
 
     await continueBtn.click()
     await expect(page.getByRole('heading', { name: '对话 1', exact: true })).toBeVisible()
+    await expect(course.getByRole('heading', { name: '让模板自动填入日期' })).toBeVisible()
+    await button('上一步').click()
+    await expect(course.getByRole('heading', { name: '看看向导装了哪些模块' })).toBeVisible()
+    await expect(input).toHaveValue('留着我的草稿')
     const secondState = await page.evaluate(() => window.chatsupiChat.load(null))
     expect(secondState.entities.filter((entity) => entity.name === 'ChatsuPi 操作向导')).toHaveLength(1)
     expect(secondState.sessions.filter((session) => session.entityId === practiceEntities[0]!.id)).toHaveLength(1)
+
+    // 用户定制过样式后，只有主动另开才安装新面板，两个版本都不挤占个人工作空间。
+    await navBrand.click()
+    await page.evaluate(async () => {
+      const { global: config } = await window.chatsupiChat.load(null)
+      config.statusPanels![0].styles[0].css = 'h3 { font-size: 22px; }'
+      await window.chatsupiChat.command({ type: 'global.save', config })
+    })
+    await page.reload()
+    await page.getByRole('button', { name: '另开新版练习' }).click()
+    const updated = page.frameLocator('iframe[title="课程导航 · 新版"]')
+    await updated.getByRole('button', { name: '我找到了' }).click()
+    await navBrand.click()
+    await continueBtn.click()
+    await expect(updated.getByRole('heading', { name: '选好聊天用的模型' })).toBeVisible()
+    await page.getByRole('navigation').getByRole('button', { name: 'ChatsuPi 操作向导', exact: true }).click()
+    await expect(course.getByRole('heading', { name: '看看向导装了哪些模块' })).toBeVisible()
+    await expect(course.getByRole('button', { name: '编辑当前状态' })).toBeVisible()
   } finally {
     await app?.close()
+    await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
+})
+
+test('操作向导：预填不发送，收到回复才能继续，重新生成沿用当前练习', async () => {
+  const requests: { messages: { role: string; content: string }[] }[] = []
+  const server = createServer(async (req, res) => {
+    const chunks: Buffer[] = []
+    for await (const data of req) chunks.push(data)
+    requests.push(JSON.parse(Buffer.concat(chunks).toString()))
+    if (requests.length === 1) {
+      res.writeHead(400, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: { message: '模型暂不可用' } }))
+      return
+    }
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' })
+    const chunk = { id: 'practice', object: 'chat.completion.chunk', model: 'practice', choices: [{ index: 0, delta: { role: 'assistant', content: '收到你的消息了。' }, finish_reason: 'stop' }] }
+    res.end(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`)
+  })
+  const profile = await mkdtemp(join(tmpdir(), 'chatsupi-practice-model-'))
+  let app: ElectronApplication | undefined
+  try {
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+    const address = server.address()
+    if (!address || typeof address === 'string') throw new Error('模拟模型未启动')
+    const launched = await launchApp(profile)
+    app = launched.app
+    const { page } = launched
+    await configureModel(page, { provider: { kind: 'openai-compatible', modelId: 'practice', baseUrl: `http://127.0.0.1:${address.port}/v1`, authMode: 'none' }, maxTokens: 1024, temperature: null })
+    await page.evaluate(async () => {
+      const { global: config } = await window.chatsupiChat.load(null)
+      config.chatPreferences.autoSessionTitle = false
+      config.appearance = { theme: 'dark', background: null }
+      await window.chatsupiChat.command({ type: 'global.save', config })
+    })
+    await page.reload()
+    await page.getByRole('button', { name: /开始练习/ }).click()
+    const course = page.frameLocator('iframe[title="课程导航"]').last()
+    const button = (name: string) => course.getByRole('button', { name, exact: true })
+    await button('我找到了').click()
+    await button('完成这一步').click()
+    await button('填入示例').click()
+    const input = page.getByLabel('输入消息', { exact: true })
+    await expect(input).toBeFocused()
+    await expect(input).toHaveValue('你好，我第一次用 ChatsuPi。')
+    await expect(button('完成这一步')).toBeDisabled()
+    expect(requests).toHaveLength(0)
+    await page.getByRole('button', { name: '发送', exact: true }).click()
+    await expect(course.getByText(/这次没有成功/)).toBeVisible()
+    await expect(button('完成这一步')).toBeDisabled()
+    await page.getByRole('button', { name: '重试', exact: true }).click()
+    await expect(button('下一步：切换版本')).toBeInViewport()
+    await button('下一步：切换版本').click()
+    expect(requests).toHaveLength(2)
+    expect(requests[0].messages[0].content).toContain('发送第一条消息')
+    expect(requests[0].messages.at(-1)).toMatchObject({ role: 'user', content: '你好，我第一次用 ChatsuPi。' })
+    await expect(button('完成这一步')).toBeDisabled()
+    await page.getByRole('button', { name: '重新生成', exact: true }).click()
+    await expect(page.getByTestId('reply-versions')).toContainText('2 / 2')
+    await expect(button('完成这一步')).toBeEnabled()
+    expect(requests).toHaveLength(3)
+    expect(requests[2].messages[0].content).toContain('给同一个问题换个回答')
+    await page.getByRole('button', { name: '上一个回复版本' }).click()
+    await expect(page.getByTestId('reply-versions')).toContainText('1 / 2')
+    await button('完成这一步').click()
+    await expect(course.getByRole('heading', { name: '不发消息也能生成' })).toBeVisible()
+    await expect(course.getByText('入门 4 / 13')).toBeVisible()
+    await expect(button('完成这一步')).toBeDisabled()
+    await page.getByRole('button', { name: '生成回复', exact: true }).click()
+    await button('完成这一步').click()
+    await expect(course.getByRole('heading', { name: '续写或停止回复' })).toBeVisible()
+    await page.getByRole('button', { name: '续写', exact: true }).click()
+    await button('完成这一步').click()
+    await expect(course.getByRole('heading', { name: '建一个写作助手' })).toBeVisible()
+    await button('课程目录').click()
+    await course.getByRole('button', { name: /管理对话/ }).click()
+    await course.getByRole('button', { name: /从这里分叉/ }).click()
+    await expect(course.getByRole('heading', { name: '从这里分叉' })).toBeVisible()
+    const last = page.getByTestId('chat-message').last()
+    await last.getByRole('button', { name: '消息操作', exact: true }).click()
+    await last.getByRole('button', { name: '从这里分叉' }).click()
+    await expect(page.getByRole('heading', { name: /· 分叉/ })).toBeVisible()
+    await button('完成这一步').click()
+    await expect(course.getByRole('heading', { name: '入门回顾' })).toBeVisible()
+    await expect(course.getByText('入门 7 / 13')).toBeVisible()
+    await button('接着练').click()
+    await expect(course.getByRole('heading', { name: '建一个写作助手' })).toBeVisible()
+    await page.getByRole('navigation').getByRole('button', { name: '对话 1', exact: true }).click()
+    await expect(course.getByRole('heading', { name: '从这里分叉' })).toBeVisible()
+    await expect(course.getByText('入门 6 / 13')).toBeVisible()
+  } finally {
+    await app?.close()
+    server.close()
     await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
   }
 })

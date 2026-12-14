@@ -1,2287 +1,2167 @@
 {
   "fields": [
     {
-      "id": "lesson",
-      "label": "当前课号（0 表示第一门未完成课）",
-      "kind": "number",
-      "min": 0,
-      "max": 13,
-      "initial": 0,
-      "model": false
+      "id": "step",
+      "label": "当前练习",
+      "model": false,
+      "kind": "text",
+      "initial": "认识「实体」和「会话」"
     },
     {
-      "id": "p11",
-      "label": "1. 发送第一条消息",
-      "kind": "choice",
-      "choices": [
-        "待练习",
-        "已完成",
-        "重练 · 从头开始"
-      ],
-      "initial": "待练习",
-      "model": false
+      "id": "task",
+      "label": "本步操作与答疑",
+      "model": false,
+      "kind": "text",
+      "initial": "在 ChatsuPi 里，你可以和助手或角色聊天。看看窗口顶部：正在陪你练习的「ChatsuPi 操作向导」就是一个聊天对象，叫作实体。\n旁边的标题代表这段会话。在左侧「你的对话」里找到它。同一个实体可以有多段会话，聊天记录分开保存。\n左边没有列表？ 点左上角的「打开导航」或「展开导航」。点 ChatsuPi 回主页，选「继续练习」或「操作练习」就能回来。想让 AI 帮你改设置时，另一个「ChatsuPi 向导」负责这件事。"
     },
     {
-      "id": "p12",
-      "label": "2. 切换回复版本",
-      "kind": "choice",
-      "choices": [
-        "待练习",
-        "看到两个版本",
-        "已完成",
-        "重练 · 从头开始",
-        "重练 · 看到两个版本"
-      ],
-      "initial": "待练习",
-      "model": false
+      "id": "start",
+      "label": "认识 ChatsuPi已完成",
+      "model": false,
+      "kind": "list",
+      "initial": []
     },
     {
-      "id": "p13",
-      "label": "3. 不发消息也能生成",
-      "kind": "choice",
-      "choices": [
-        "待练习",
-        "已完成",
-        "重练 · 从头开始"
-      ],
-      "initial": "待练习",
-      "model": false
+      "id": "chat",
+      "label": "第一次聊天已完成",
+      "model": false,
+      "kind": "list",
+      "initial": []
     },
     {
-      "id": "p14",
-      "label": "4. 从这里分叉",
-      "kind": "choice",
-      "choices": [
-        "待练习",
-        "已完成",
-        "重练 · 从头开始"
-      ],
-      "initial": "待练习",
-      "model": false
+      "id": "assistant",
+      "label": "创建自己的助手已完成",
+      "model": false,
+      "kind": "list",
+      "initial": []
     },
     {
-      "id": "p21",
-      "label": "5. 改本会话的练习编号",
-      "kind": "choice",
-      "choices": [
-        "待练习",
-        "找到了编号来源",
-        "看到本会话已改",
-        "已完成",
-        "重练 · 从头开始",
-        "重练 · 找到了编号来源",
-        "重练 · 看到本会话已改"
-      ],
-      "initial": "待练习",
-      "model": false
+      "id": "messages",
+      "label": "管理对话已完成",
+      "model": false,
+      "kind": "list",
+      "initial": []
     },
     {
-      "id": "p22",
-      "label": "6. 记下一条学习笔记",
-      "kind": "choice",
-      "choices": [
-        "待练习",
-        "看到了保存提示",
-        "已完成",
-        "重练 · 从头开始",
-        "重练 · 看到了保存提示"
-      ],
-      "initial": "待练习",
-      "model": false
+      "id": "role",
+      "label": "创建自己的角色已完成",
+      "model": false,
+      "kind": "list",
+      "initial": []
     },
     {
-      "id": "p23",
-      "label": "7. 看关键词怎样命中",
-      "kind": "choice",
-      "choices": [
-        "待练习",
-        "库里有按钮帮助",
-        "选书已保存",
-        "已完成",
-        "重练 · 从头开始",
-        "重练 · 库里有按钮帮助",
-        "重练 · 选书已保存"
-      ],
-      "initial": "待练习",
-      "model": false
+      "id": "reference",
+      "label": "让 AI 用上你的资料已完成",
+      "model": false,
+      "kind": "list",
+      "initial": []
     },
     {
-      "id": "p31",
-      "label": "8. 给回答附一张操作清单",
-      "kind": "choice",
-      "choices": [
-        "待练习",
-        "本会话已启用",
-        "已完成",
-        "重练 · 从头开始",
-        "重练 · 本会话已启用"
-      ],
-      "initial": "待练习",
-      "model": false
+      "id": "modules",
+      "label": "组合能力已完成",
+      "model": false,
+      "kind": "list",
+      "initial": []
     },
     {
-      "id": "p32",
-      "label": "9. 只授权读取一个文件",
-      "kind": "choice",
-      "choices": [
-        "待练习",
-        "工作目录已选好",
-        "只读模块已启用",
-        "已完成",
-        "重练 · 从头开始",
-        "重练 · 工作目录已选好",
-        "重练 · 只读模块已启用"
-      ],
-      "initial": "待练习",
-      "model": false
+      "id": "tools",
+      "label": "使用工具与授权已完成",
+      "model": false,
+      "kind": "list",
+      "initial": []
     },
     {
-      "id": "p33",
-      "label": "10. 对照显示文字和原文",
-      "kind": "choice",
-      "choices": [
-        "待练习",
-        "显示规则已启用",
-        "已完成",
-        "重练 · 从头开始",
-        "重练 · 显示规则已启用"
-      ],
-      "initial": "待练习",
-      "model": false
+      "id": "media",
+      "label": "图片与声音已完成",
+      "model": false,
+      "kind": "list",
+      "initial": []
     },
     {
-      "id": "p41",
-      "label": "11. 发送一张截图",
-      "kind": "choice",
-      "choices": [
-        "待练习",
-        "看到了缩略图",
-        "已完成",
-        "重练 · 从头开始",
-        "重练 · 看到了缩略图"
-      ],
-      "initial": "待练习",
-      "model": false
+      "id": "group",
+      "label": "多人对话已完成",
+      "model": false,
+      "kind": "list",
+      "initial": []
     },
     {
-      "id": "p42",
-      "label": "12. 给回复配一幅插画",
-      "kind": "choice",
-      "choices": [
-        "待练习",
-        "绘图预设已绑定",
-        "已完成",
-        "重练 · 从头开始",
-        "重练 · 绘图预设已绑定"
-      ],
-      "initial": "待练习",
-      "model": false
-    },
-    {
-      "id": "p43",
-      "label": "13. 把一条回答读出来",
-      "kind": "choice",
-      "choices": [
-        "待练习",
-        "主音色已绑定",
-        "已完成",
-        "重练 · 从头开始",
-        "重练 · 主音色已绑定"
-      ],
-      "initial": "待练习",
-      "model": false
+      "id": "explore",
+      "label": "自由探索已完成",
+      "model": false,
+      "kind": "list",
+      "initial": []
     }
   ],
   "actions": [
     {
-      "id": "pick_p11",
+      "id": "go_window",
+      "label": "认识「实体」和「会话」",
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "step",
+            "value": "认识「实体」和「会话」"
+          },
+          {
+            "field": "task",
+            "value": "在 ChatsuPi 里，你可以和助手或角色聊天。看看窗口顶部：正在陪你练习的「ChatsuPi 操作向导」就是一个聊天对象，叫作实体。\n旁边的标题代表这段会话。在左侧「你的对话」里找到它。同一个实体可以有多段会话，聊天记录分开保存。\n左边没有列表？ 点左上角的「打开导航」或「展开导航」。点 ChatsuPi 回主页，选「继续练习」或「操作练习」就能回来。想让 AI 帮你改设置时，另一个「ChatsuPi 向导」负责这件事。"
+          }
+        ]
+      }
+    },
+    {
+      "id": "pass_window",
+      "label": "完成「认识「实体」和「会话」」",
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "start",
+            "append": "认识「实体」和「会话」"
+          },
+          {
+            "field": "step",
+            "value": "选好聊天用的模型"
+          },
+          {
+            "field": "task",
+            "value": "连接决定向谁发请求，模型负责回答。点「配置模型」，选已有连接或「添加连接」。按你的情况展开下面的说明。\n添加模型后点「保存全局设置」。回到这里，点输入框旁的模型名，选中刚才添加的模型。\n现在不方便接入？可以先学创建助手，等有了模型再回来试聊。\n我有服务商提供的 API Key 已有对应连接？展开「连接与凭据」，填入 API Key，点「保存凭据」。新连接按服务商说明选择接入方式，兼容接口还要填接口地址。点「保存并继续」，从列表添加模型，或点「手动添加模型」填写供应商模型 ID。不要把密钥发进聊天。\n我用 ChatGPT 订阅：添加连接，接入方式选「ChatGPT 订阅」。点「保存并继续」，再点「登录 ChatGPT」，在浏览器里授权。回来后点「查看内置模型」，添加账户可用的模型。\n我在本机运行模型：先启动本机模型服务。若它提供 OpenAI 兼容接口，选择该接入方式并填服务给出的地址。仅在服务明确免密时勾「此接口不需要 API Key」。保存后获取模型列表或手动添加。"
+          }
+        ]
+      },
+      "requirements": [
+        {
+          "when": {
+            "field": "step",
+            "op": "eq",
+            "value": "认识「实体」和「会话」"
+          },
+          "reason": "先在目录中打开这一步"
+        }
+      ]
+    },
+    {
+      "id": "go_connect",
+      "label": "选好聊天用的模型",
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "step",
+            "value": "选好聊天用的模型"
+          },
+          {
+            "field": "task",
+            "value": "连接决定向谁发请求，模型负责回答。点「配置模型」，选已有连接或「添加连接」。按你的情况展开下面的说明。\n添加模型后点「保存全局设置」。回到这里，点输入框旁的模型名，选中刚才添加的模型。\n现在不方便接入？可以先学创建助手，等有了模型再回来试聊。\n我有服务商提供的 API Key 已有对应连接？展开「连接与凭据」，填入 API Key，点「保存凭据」。新连接按服务商说明选择接入方式，兼容接口还要填接口地址。点「保存并继续」，从列表添加模型，或点「手动添加模型」填写供应商模型 ID。不要把密钥发进聊天。\n我用 ChatGPT 订阅：添加连接，接入方式选「ChatGPT 订阅」。点「保存并继续」，再点「登录 ChatGPT」，在浏览器里授权。回来后点「查看内置模型」，添加账户可用的模型。\n我在本机运行模型：先启动本机模型服务。若它提供 OpenAI 兼容接口，选择该接入方式并填服务给出的地址。仅在服务明确免密时勾「此接口不需要 API Key」。保存后获取模型列表或手动添加。"
+          }
+        ]
+      }
+    },
+    {
+      "id": "pass_connect",
+      "label": "完成「选好聊天用的模型」",
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "start",
+            "append": "选好聊天用的模型"
+          },
+          {
+            "field": "step",
+            "value": "发送第一条消息"
+          },
+          {
+            "field": "task",
+            "value": "点「填入示例」试试下面的问候，或写一句自己的话。检查输入框里的文字，再点右下角「发送」。\n示例：你好，我第一次用 ChatsuPi。\n你的消息下方会出现一条新回复。最上面的开场白不算这次回复。\n发送会请求你选择的模型，可能使用额度。\n按钮是灰色的，或没收到回答？ 输入文字后「生成回复」才会变成「发送」。若提示缺少凭据，检查当前模型的连接。若提示生成失败，按错误核对地址、模型 ID 和账户权限，修正后点「重试」。生成时可以点「停止生成」。"
+          }
+        ]
+      },
+      "requirements": [
+        {
+          "when": {
+            "field": "step",
+            "op": "eq",
+            "value": "选好聊天用的模型"
+          },
+          "reason": "先在目录中打开这一步"
+        }
+      ]
+    },
+    {
+      "id": "go_send",
       "label": "发送第一条消息",
-      "requirements": [
-        {
-          "when": {
-            "field": "p11",
-            "op": "ne",
-            "value": "已完成"
-          },
-          "reason": "这门课可以重练"
-        }
-      ],
       "effect": {
         "kind": "status.change",
         "changes": [
           {
-            "field": "lesson",
-            "value": 1
+            "field": "step",
+            "value": "发送第一条消息"
+          },
+          {
+            "field": "task",
+            "value": "点「填入示例」试试下面的问候，或写一句自己的话。检查输入框里的文字，再点右下角「发送」。\n示例：你好，我第一次用 ChatsuPi。\n你的消息下方会出现一条新回复。最上面的开场白不算这次回复。\n发送会请求你选择的模型，可能使用额度。\n按钮是灰色的，或没收到回答？ 输入文字后「生成回复」才会变成「发送」。若提示缺少凭据，检查当前模型的连接。若提示生成失败，按错误核对地址、模型 ID 和账户权限，修正后点「重试」。生成时可以点「停止生成」。"
           }
         ]
       }
     },
     {
-      "id": "again_p11",
-      "label": "发送第一条消息",
+      "id": "fill_send",
+      "label": "填入示例",
+      "effect": {
+        "kind": "chat.draft",
+        "text": "你好，我第一次用 ChatsuPi。"
+      },
       "requirements": [
         {
           "when": {
-            "field": "p11",
+            "field": "step",
             "op": "eq",
-            "value": "已完成"
+            "value": "发送第一条消息"
           },
-          "reason": "这门课还没有结课"
+          "reason": "先在目录中打开这一步"
         }
-      ],
+      ]
+    },
+    {
+      "id": "pass_send",
+      "label": "完成「发送第一条消息」",
       "effect": {
         "kind": "status.change",
         "changes": [
           {
-            "field": "lesson",
-            "value": 1
+            "field": "chat",
+            "append": "发送第一条消息"
           },
           {
-            "field": "p11",
-            "value": "重练 · 从头开始"
+            "field": "step",
+            "value": "给同一个问题换个回答"
+          },
+          {
+            "field": "task",
+            "value": "在最新一条 AI 回复底部点「重新生成」。等回复完成，找到版本页码。\n同一条回复有了两个版本。点页码左边的箭头看上一版，右箭头再切回来。\n看不到回转箭头？ 先发一句话并等回答完成。把鼠标移到这条回复下方，或用 Tab 找「重新生成」。如果下面有课程面板，按钮在面板下方。开场白不能重新生成。"
           }
         ]
-      }
-    },
-    {
-      "id": "p11_s0",
-      "label": "看到回复了",
+      },
       "requirements": [
         {
           "when": {
-            "field": "p11",
+            "field": "step",
             "op": "eq",
-            "value": "待练习"
+            "value": "发送第一条消息"
           },
-          "reason": "不在这一步"
+          "reason": "先在目录中打开这一步"
         }
-      ],
+      ]
+    },
+    {
+      "id": "go_version",
+      "label": "给同一个问题换个回答",
       "effect": {
         "kind": "status.change",
         "changes": [
           {
-            "field": "p11",
-            "value": "已完成"
+            "field": "step",
+            "value": "给同一个问题换个回答"
           },
           {
-            "field": "lesson",
-            "value": 0
+            "field": "task",
+            "value": "在最新一条 AI 回复底部点「重新生成」。等回复完成，找到版本页码。\n同一条回复有了两个版本。点页码左边的箭头看上一版，右箭头再切回来。\n看不到回转箭头？ 先发一句话并等回答完成。把鼠标移到这条回复下方，或用 Tab 找「重新生成」。如果下面有课程面板，按钮在面板下方。开场白不能重新生成。"
           }
         ]
       }
     },
     {
-      "id": "p11_r0",
-      "label": "看到回复了",
+      "id": "pass_version",
+      "label": "完成「给同一个问题换个回答」",
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "chat",
+            "append": "给同一个问题换个回答"
+          },
+          {
+            "field": "step",
+            "value": "不发消息也能生成"
+          },
+          {
+            "field": "task",
+            "value": "输入框没有文字和附件时，点右下角「生成回复」。\nAI 会另说一条，聊天里不会多出你的消息。只有「发送」会提交输入框里的内容。\n想保留草稿？ 先跳过这一步，等草稿处理完再回来。不要为了练习删掉写好的内容。"
+          }
+        ]
+      },
       "requirements": [
         {
           "when": {
-            "field": "p11",
+            "field": "step",
             "op": "eq",
-            "value": "重练 · 从头开始"
+            "value": "给同一个问题换个回答"
           },
-          "reason": "不在这一步"
+          "reason": "先在目录中打开这一步"
         }
-      ],
-      "effect": {
-        "kind": "status.change",
-        "changes": [
-          {
-            "field": "p11",
-            "value": "已完成"
-          },
-          {
-            "field": "lesson",
-            "value": 0
-          }
-        ]
-      }
+      ]
     },
     {
-      "id": "pick_p12",
-      "label": "切换回复版本",
-      "requirements": [
-        {
-          "when": {
-            "field": "p12",
-            "op": "ne",
-            "value": "已完成"
-          },
-          "reason": "这门课可以重练"
-        }
-      ],
-      "effect": {
-        "kind": "status.change",
-        "changes": [
-          {
-            "field": "lesson",
-            "value": 2
-          }
-        ]
-      }
-    },
-    {
-      "id": "again_p12",
-      "label": "切换回复版本",
-      "requirements": [
-        {
-          "when": {
-            "field": "p12",
-            "op": "eq",
-            "value": "已完成"
-          },
-          "reason": "这门课还没有结课"
-        }
-      ],
-      "effect": {
-        "kind": "status.change",
-        "changes": [
-          {
-            "field": "lesson",
-            "value": 2
-          },
-          {
-            "field": "p12",
-            "value": "重练 · 从头开始"
-          }
-        ]
-      }
-    },
-    {
-      "id": "p12_s0",
-      "label": "看到两个版本",
-      "requirements": [
-        {
-          "when": {
-            "field": "p12",
-            "op": "eq",
-            "value": "待练习"
-          },
-          "reason": "不在这一步"
-        }
-      ],
-      "effect": {
-        "kind": "status.change",
-        "changes": [
-          {
-            "field": "p12",
-            "value": "看到两个版本"
-          },
-          {
-            "field": "lesson",
-            "value": 2
-          }
-        ]
-      }
-    },
-    {
-      "id": "p12_r0",
-      "label": "看到两个版本",
-      "requirements": [
-        {
-          "when": {
-            "field": "p12",
-            "op": "eq",
-            "value": "重练 · 从头开始"
-          },
-          "reason": "不在这一步"
-        }
-      ],
-      "effect": {
-        "kind": "status.change",
-        "changes": [
-          {
-            "field": "p12",
-            "value": "重练 · 看到两个版本"
-          },
-          {
-            "field": "lesson",
-            "value": 2
-          }
-        ]
-      }
-    },
-    {
-      "id": "p12_s1",
-      "label": "切回了第一版",
-      "requirements": [
-        {
-          "when": {
-            "field": "p12",
-            "op": "eq",
-            "value": "看到两个版本"
-          },
-          "reason": "不在这一步"
-        }
-      ],
-      "effect": {
-        "kind": "status.change",
-        "changes": [
-          {
-            "field": "p12",
-            "value": "已完成"
-          },
-          {
-            "field": "lesson",
-            "value": 0
-          }
-        ]
-      }
-    },
-    {
-      "id": "p12_r1",
-      "label": "切回了第一版",
-      "requirements": [
-        {
-          "when": {
-            "field": "p12",
-            "op": "eq",
-            "value": "重练 · 看到两个版本"
-          },
-          "reason": "不在这一步"
-        }
-      ],
-      "effect": {
-        "kind": "status.change",
-        "changes": [
-          {
-            "field": "p12",
-            "value": "已完成"
-          },
-          {
-            "field": "lesson",
-            "value": 0
-          }
-        ]
-      }
-    },
-    {
-      "id": "pick_p13",
+      "id": "go_generate",
       "label": "不发消息也能生成",
-      "requirements": [
-        {
-          "when": {
-            "field": "p13",
-            "op": "ne",
-            "value": "已完成"
-          },
-          "reason": "这门课可以重练"
-        }
-      ],
       "effect": {
         "kind": "status.change",
         "changes": [
           {
-            "field": "lesson",
-            "value": 3
+            "field": "step",
+            "value": "不发消息也能生成"
+          },
+          {
+            "field": "task",
+            "value": "输入框没有文字和附件时，点右下角「生成回复」。\nAI 会另说一条，聊天里不会多出你的消息。只有「发送」会提交输入框里的内容。\n想保留草稿？ 先跳过这一步，等草稿处理完再回来。不要为了练习删掉写好的内容。"
           }
         ]
       }
     },
     {
-      "id": "again_p13",
-      "label": "不发消息也能生成",
+      "id": "pass_generate",
+      "label": "完成「不发消息也能生成」",
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "chat",
+            "append": "不发消息也能生成"
+          },
+          {
+            "field": "step",
+            "value": "续写或停止回复"
+          },
+          {
+            "field": "task",
+            "value": "在末尾的 AI 回复下点「续写」。如果想提前结束，在输入框旁点「停止生成」。\n续写接在原文末尾。停止只结束这次生成，不会撤销已经执行的外部操作。\n这几个按钮有什么不同？ 「生成回复」另起一条，「续写」接着写，「重新生成」另存一个版本。回复很快时不用专门练习停止。"
+          }
+        ]
+      },
       "requirements": [
         {
           "when": {
-            "field": "p13",
+            "field": "step",
             "op": "eq",
-            "value": "已完成"
+            "value": "不发消息也能生成"
           },
-          "reason": "这门课还没有结课"
+          "reason": "先在目录中打开这一步"
         }
-      ],
+      ]
+    },
+    {
+      "id": "go_continue",
+      "label": "续写或停止回复",
       "effect": {
         "kind": "status.change",
         "changes": [
           {
-            "field": "lesson",
-            "value": 3
+            "field": "step",
+            "value": "续写或停止回复"
           },
           {
-            "field": "p13",
-            "value": "重练 · 从头开始"
+            "field": "task",
+            "value": "在末尾的 AI 回复下点「续写」。如果想提前结束，在输入框旁点「停止生成」。\n续写接在原文末尾。停止只结束这次生成，不会撤销已经执行的外部操作。\n这几个按钮有什么不同？ 「生成回复」另起一条，「续写」接着写，「重新生成」另存一个版本。回复很快时不用专门练习停止。"
           }
         ]
       }
     },
     {
-      "id": "p13_s0",
-      "label": "只多了一条回答",
+      "id": "pass_continue",
+      "label": "完成「续写或停止回复」",
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "chat",
+            "append": "续写或停止回复"
+          },
+          {
+            "field": "step",
+            "value": "建一个写作助手"
+          },
+          {
+            "field": "task",
+            "value": "点「新建实体」，选「基础助手」，起名「写作搭档」，点「创建实体与会话」。还没接入模型时，先保留默认选择。创建不会请求模型。\n新会话会打开。以后点左侧列表里的操作向导会话，就能回到这一步。\n选哪个起点？ 「基础助手」已经有常用模块。「空白实体」要自己添加模块。预设只是起点，日后编辑预设不会修改已经创建的助手。已有助手也可以直接用。"
+          }
+        ]
+      },
       "requirements": [
         {
           "when": {
-            "field": "p13",
+            "field": "step",
             "op": "eq",
-            "value": "待练习"
+            "value": "续写或停止回复"
           },
-          "reason": "不在这一步"
+          "reason": "先在目录中打开这一步"
         }
-      ],
+      ]
+    },
+    {
+      "id": "go_create",
+      "label": "建一个写作助手",
       "effect": {
         "kind": "status.change",
         "changes": [
           {
-            "field": "p13",
-            "value": "已完成"
+            "field": "step",
+            "value": "建一个写作助手"
           },
           {
-            "field": "lesson",
-            "value": 0
+            "field": "task",
+            "value": "点「新建实体」，选「基础助手」，起名「写作搭档」，点「创建实体与会话」。还没接入模型时，先保留默认选择。创建不会请求模型。\n新会话会打开。以后点左侧列表里的操作向导会话，就能回到这一步。\n选哪个起点？ 「基础助手」已经有常用模块。「空白实体」要自己添加模块。预设只是起点，日后编辑预设不会修改已经创建的助手。已有助手也可以直接用。"
           }
         ]
       }
     },
     {
-      "id": "p13_r0",
-      "label": "只多了一条回答",
+      "id": "pass_create",
+      "label": "完成「建一个写作助手」",
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "assistant",
+            "append": "建一个写作助手"
+          },
+          {
+            "field": "step",
+            "value": "约定助手的回答方式"
+          },
+          {
+            "field": "task",
+            "value": "在「写作搭档」旁点「⋯ → 实体设置 → 模块装配」，打开「回答规则」，写下「先说结论，再给一个例子」，保存实体。\n重新打开「回答规则」核对文字。能聊天后，问写作搭档「怎么写一个吸引人的开头？」看看回答顺序是否符合约定。\n只想临时试一次？ 直接把要求写在消息里。实体设置是这个助手的默认值，其他跟随默认值的会话也会受影响。没有「回答规则」时，可以添加「上下文文本」。"
+          }
+        ]
+      },
       "requirements": [
         {
           "when": {
-            "field": "p13",
+            "field": "step",
             "op": "eq",
-            "value": "重练 · 从头开始"
+            "value": "建一个写作助手"
           },
-          "reason": "不在这一步"
+          "reason": "先在目录中打开这一步"
         }
-      ],
+      ]
+    },
+    {
+      "id": "go_style",
+      "label": "约定助手的回答方式",
       "effect": {
         "kind": "status.change",
         "changes": [
           {
-            "field": "p13",
-            "value": "已完成"
+            "field": "step",
+            "value": "约定助手的回答方式"
           },
           {
-            "field": "lesson",
-            "value": 0
+            "field": "task",
+            "value": "在「写作搭档」旁点「⋯ → 实体设置 → 模块装配」，打开「回答规则」，写下「先说结论，再给一个例子」，保存实体。\n重新打开「回答规则」核对文字。能聊天后，问写作搭档「怎么写一个吸引人的开头？」看看回答顺序是否符合约定。\n只想临时试一次？ 直接把要求写在消息里。实体设置是这个助手的默认值，其他跟随默认值的会话也会受影响。没有「回答规则」时，可以添加「上下文文本」。"
           }
         ]
       }
     },
     {
-      "id": "pick_p14",
+      "id": "pass_style",
+      "label": "完成「约定助手的回答方式」",
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "assistant",
+            "append": "约定助手的回答方式"
+          },
+          {
+            "field": "step",
+            "value": "同一个助手，另开一个话题"
+          },
+          {
+            "field": "task",
+            "value": "先点左侧的「写作搭档」，再点它旁边的「＋」新开会话。点原来的会话名就能切回去。\n两段聊天分开保存，助手的默认指令相同。新会话不会复制上一段消息。\n怎么找回之前的聊天？ 展开实体下的会话列表，或点左上 ChatsuPi 回到主页，在「最近会话」中找。要保留前半段消息另写结局，可以学「从这里分叉」。"
+          }
+        ]
+      },
+      "requirements": [
+        {
+          "when": {
+            "field": "step",
+            "op": "eq",
+            "value": "约定助手的回答方式"
+          },
+          "reason": "先在目录中打开这一步"
+        }
+      ]
+    },
+    {
+      "id": "go_session",
+      "label": "同一个助手，另开一个话题",
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "step",
+            "value": "同一个助手，另开一个话题"
+          },
+          {
+            "field": "task",
+            "value": "先点左侧的「写作搭档」，再点它旁边的「＋」新开会话。点原来的会话名就能切回去。\n两段聊天分开保存，助手的默认指令相同。新会话不会复制上一段消息。\n怎么找回之前的聊天？ 展开实体下的会话列表，或点左上 ChatsuPi 回到主页，在「最近会话」中找。要保留前半段消息另写结局，可以学「从这里分叉」。"
+          }
+        ]
+      }
+    },
+    {
+      "id": "pass_session",
+      "label": "完成「同一个助手，另开一个话题」",
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "assistant",
+            "append": "同一个助手，另开一个话题"
+          },
+          {
+            "field": "step",
+            "value": "改正一条消息"
+          },
+          {
+            "field": "task",
+            "value": "找一条自己的练习消息，点下方的铅笔「编辑」。改一个词，按 Ctrl 或 Cmd 加 Enter 保存。\n原位置显示修改后的文字和「已编辑」。下一次请求会用新内容，过去的回答不会自动重写。\n还没发过消息？ 也可以在开场白里试改一个词，再按 Esc 取消。修改已发送的消息后，要让 AI 重新回答，可以对末尾回复点「重新生成」。"
+          }
+        ]
+      },
+      "requirements": [
+        {
+          "when": {
+            "field": "step",
+            "op": "eq",
+            "value": "同一个助手，另开一个话题"
+          },
+          "reason": "先在目录中打开这一步"
+        }
+      ]
+    },
+    {
+      "id": "go_edit",
+      "label": "改正一条消息",
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "step",
+            "value": "改正一条消息"
+          },
+          {
+            "field": "task",
+            "value": "找一条自己的练习消息，点下方的铅笔「编辑」。改一个词，按 Ctrl 或 Cmd 加 Enter 保存。\n原位置显示修改后的文字和「已编辑」。下一次请求会用新内容，过去的回答不会自动重写。\n还没发过消息？ 也可以在开场白里试改一个词，再按 Esc 取消。修改已发送的消息后，要让 AI 重新回答，可以对末尾回复点「重新生成」。"
+          }
+        ]
+      }
+    },
+    {
+      "id": "pass_edit",
+      "label": "完成「改正一条消息」",
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "messages",
+            "append": "改正一条消息"
+          },
+          {
+            "field": "step",
+            "value": "保留文字，不让模型再读它"
+          },
+          {
+            "field": "task",
+            "value": "在一条练习消息下点眼睛图标「参与上下文」。看到「已排除」后，再点一次恢复。\n排除期间文字仍然看得见，但不会作为这条消息发给模型。恢复后标记消失。\n折叠内容也能排除吗？ 不能。折叠只改变显示。想核对下一次会发送哪些内容，可以打开「上下文预览」。"
+          }
+        ]
+      },
+      "requirements": [
+        {
+          "when": {
+            "field": "step",
+            "op": "eq",
+            "value": "改正一条消息"
+          },
+          "reason": "先在目录中打开这一步"
+        }
+      ]
+    },
+    {
+      "id": "go_exclude",
+      "label": "保留文字，不让模型再读它",
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "step",
+            "value": "保留文字，不让模型再读它"
+          },
+          {
+            "field": "task",
+            "value": "在一条练习消息下点眼睛图标「参与上下文」。看到「已排除」后，再点一次恢复。\n排除期间文字仍然看得见，但不会作为这条消息发给模型。恢复后标记消失。\n折叠内容也能排除吗？ 不能。折叠只改变显示。想核对下一次会发送哪些内容，可以打开「上下文预览」。"
+          }
+        ]
+      }
+    },
+    {
+      "id": "pass_exclude",
+      "label": "完成「保留文字，不让模型再读它」",
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "messages",
+            "append": "保留文字，不让模型再读它"
+          },
+          {
+            "field": "step",
+            "value": "发送前看一眼模型会收到什么"
+          },
+          {
+            "field": "task",
+            "value": "在输入框写一句话，先别发送。点右上「上下文 → 上下文预览」，查找刚才的文字。\n这里能看到草稿和参与下一次请求的资料。关闭预览，草稿仍留在输入框。\n想看已经发过的请求？ 在对应回复下点「⋯ → 生成记录」，或从顶栏「⋯ → 历史请求」进入。过去的请求不会随消息编辑而改变。"
+          }
+        ]
+      },
+      "requirements": [
+        {
+          "when": {
+            "field": "step",
+            "op": "eq",
+            "value": "保留文字，不让模型再读它"
+          },
+          "reason": "先在目录中打开这一步"
+        }
+      ]
+    },
+    {
+      "id": "go_preview",
+      "label": "发送前看一眼模型会收到什么",
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "step",
+            "value": "发送前看一眼模型会收到什么"
+          },
+          {
+            "field": "task",
+            "value": "在输入框写一句话，先别发送。点右上「上下文 → 上下文预览」，查找刚才的文字。\n这里能看到草稿和参与下一次请求的资料。关闭预览，草稿仍留在输入框。\n想看已经发过的请求？ 在对应回复下点「⋯ → 生成记录」，或从顶栏「⋯ → 历史请求」进入。过去的请求不会随消息编辑而改变。"
+          }
+        ]
+      }
+    },
+    {
+      "id": "pass_preview",
+      "label": "完成「发送前看一眼模型会收到什么」",
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "messages",
+            "append": "发送前看一眼模型会收到什么"
+          },
+          {
+            "field": "step",
+            "value": "从这里分叉"
+          },
+          {
+            "field": "task",
+            "value": "想用同一段开头试两种聊法？在这段练习的最后一条消息下点「⋯ → 从这里分叉」。\n左侧多了一段带「分叉」的会话，原会话还在。两边接下来的消息和练习进度各自保存。选较早的消息分叉时，只保留到那条为止。\n怎么没看到其他回复版本？ 分叉只复制当时选中的版本。切回原会话还能看其他版本。请在想继续练习的那一边记录进度。"
+          }
+        ]
+      },
+      "requirements": [
+        {
+          "when": {
+            "field": "step",
+            "op": "eq",
+            "value": "发送前看一眼模型会收到什么"
+          },
+          "reason": "先在目录中打开这一步"
+        }
+      ]
+    },
+    {
+      "id": "go_fork",
       "label": "从这里分叉",
-      "requirements": [
-        {
-          "when": {
-            "field": "p14",
-            "op": "ne",
-            "value": "已完成"
-          },
-          "reason": "这门课可以重练"
-        }
-      ],
       "effect": {
         "kind": "status.change",
         "changes": [
           {
-            "field": "lesson",
-            "value": 4
+            "field": "step",
+            "value": "从这里分叉"
+          },
+          {
+            "field": "task",
+            "value": "想用同一段开头试两种聊法？在这段练习的最后一条消息下点「⋯ → 从这里分叉」。\n左侧多了一段带「分叉」的会话，原会话还在。两边接下来的消息和练习进度各自保存。选较早的消息分叉时，只保留到那条为止。\n怎么没看到其他回复版本？ 分叉只复制当时选中的版本。切回原会话还能看其他版本。请在想继续练习的那一边记录进度。"
           }
         ]
       }
     },
     {
-      "id": "again_p14",
-      "label": "从这里分叉",
+      "id": "pass_fork",
+      "label": "完成「从这里分叉」",
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "messages",
+            "append": "从这里分叉"
+          },
+          {
+            "field": "step",
+            "value": "入门回顾"
+          },
+          {
+            "field": "task",
+            "value": "回顾入门练习。现在可以用自己的助手开始对话，也可以从目录挑选感兴趣的选修课。"
+          }
+        ]
+      },
       "requirements": [
         {
           "when": {
-            "field": "p14",
+            "field": "step",
             "op": "eq",
-            "value": "已完成"
+            "value": "从这里分叉"
           },
-          "reason": "这门课还没有结课"
+          "reason": "先在目录中打开这一步"
         }
-      ],
+      ]
+    },
+    {
+      "id": "go_intro_review",
+      "label": "入门回顾",
       "effect": {
         "kind": "status.change",
         "changes": [
           {
-            "field": "lesson",
-            "value": 4
+            "field": "step",
+            "value": "入门回顾"
           },
           {
-            "field": "p14",
-            "value": "重练 · 从头开始"
+            "field": "task",
+            "value": "回顾入门练习。现在可以用自己的助手开始对话，也可以从目录挑选感兴趣的选修课。"
           }
         ]
       }
     },
     {
-      "id": "p14_s0",
-      "label": "看到了两段对话",
+      "id": "go_character",
+      "label": "写下角色和开场白",
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "step",
+            "value": "写下角色和开场白"
+          },
+          {
+            "field": "task",
+            "value": "从「新建实体」选「1v1 RP」，起名「小林」，选好用户人设再创建。到「实体设置 → 模块装配 → 角色设定」填写角色名和身份，例如「旧书店的店主」。\n把开场白改成「想找哪一本书？」并保存。点小林旁的「＋」开新会话，就能看到这句话。\n为什么不能创建？ 这个预设的开场白需要用户称呼。没有可选人设时，先到「全局设置 → 用户人设」添加一份。开场白改动只对新会话生效。"
+          }
+        ]
+      }
+    },
+    {
+      "id": "pass_character",
+      "label": "完成「写下角色和开场白」",
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "role",
+            "append": "写下角色和开场白"
+          },
+          {
+            "field": "step",
+            "value": "让角色知道怎么称呼你"
+          },
+          {
+            "field": "task",
+            "value": "在「全局设置 → 用户人设」添加一份人设，填写用户称呼并保存。到小林的「会话设置 → 用户人设」选中它。\n保存会话设置后问「你怎么称呼我？」。角色设定写的是对方，用户人设写的是你。\n怎样设定两人关系？ 在小林的「实体设置 → 模块装配」里找到「用户人设」，补充关系，例如「我是每周来借书的老顾客」。没有这个模块时先添加，已有会话还需纳入。"
+          }
+        ]
+      },
       "requirements": [
         {
           "when": {
-            "field": "p14",
+            "field": "step",
             "op": "eq",
-            "value": "待练习"
+            "value": "写下角色和开场白"
           },
-          "reason": "不在这一步"
+          "reason": "先在目录中打开这一步"
         }
-      ],
+      ]
+    },
+    {
+      "id": "go_persona",
+      "label": "让角色知道怎么称呼你",
       "effect": {
         "kind": "status.change",
         "changes": [
           {
-            "field": "p14",
-            "value": "已完成"
+            "field": "step",
+            "value": "让角色知道怎么称呼你"
           },
           {
-            "field": "lesson",
-            "value": 0
+            "field": "task",
+            "value": "在「全局设置 → 用户人设」添加一份人设，填写用户称呼并保存。到小林的「会话设置 → 用户人设」选中它。\n保存会话设置后问「你怎么称呼我？」。角色设定写的是对方，用户人设写的是你。\n怎样设定两人关系？ 在小林的「实体设置 → 模块装配」里找到「用户人设」，补充关系，例如「我是每周来借书的老顾客」。没有这个模块时先添加，已有会话还需纳入。"
           }
         ]
       }
     },
     {
-      "id": "p14_r0",
-      "label": "看到了两段对话",
+      "id": "pass_persona",
+      "label": "完成「让角色知道怎么称呼你」",
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "role",
+            "append": "让角色知道怎么称呼你"
+          },
+          {
+            "field": "step",
+            "value": "换上立绘和背景"
+          },
+          {
+            "field": "task",
+            "value": "打开小林的「实体设置 → 外观」，选一张自己可以使用的图片作立绘或背景，预览满意后保存。\n回到小林的单聊查看画面。头像、立绘和背景可以分别设置。\n只想换这一次的画面？ 单聊右上角「⋯ → 会话画面」可以临时替换。只改画面不会把图片作为消息附件发给模型。"
+          }
+        ]
+      },
       "requirements": [
         {
           "when": {
-            "field": "p14",
+            "field": "step",
             "op": "eq",
-            "value": "重练 · 从头开始"
+            "value": "让角色知道怎么称呼你"
           },
-          "reason": "不在这一步"
+          "reason": "先在目录中打开这一步"
         }
-      ],
+      ]
+    },
+    {
+      "id": "go_look",
+      "label": "换上立绘和背景",
       "effect": {
         "kind": "status.change",
         "changes": [
           {
-            "field": "p14",
-            "value": "已完成"
+            "field": "step",
+            "value": "换上立绘和背景"
           },
           {
-            "field": "lesson",
-            "value": 0
+            "field": "task",
+            "value": "打开小林的「实体设置 → 外观」，选一张自己可以使用的图片作立绘或背景，预览满意后保存。\n回到小林的单聊查看画面。头像、立绘和背景可以分别设置。\n只想换这一次的画面？ 单聊右上角「⋯ → 会话画面」可以临时替换。只改画面不会把图片作为消息附件发给模型。"
           }
         ]
       }
     },
     {
-      "id": "pick_p21",
-      "label": "改本会话的练习编号",
-      "requirements": [
-        {
-          "when": {
-            "field": "p21",
-            "op": "ne",
-            "value": "已完成"
-          },
-          "reason": "这门课可以重练"
-        }
-      ],
+      "id": "pass_look",
+      "label": "完成「换上立绘和背景」",
       "effect": {
         "kind": "status.change",
         "changes": [
           {
-            "field": "lesson",
-            "value": 5
+            "field": "role",
+            "append": "换上立绘和背景"
+          },
+          {
+            "field": "step",
+            "value": "找出回答里的资料来源"
+          },
+          {
+            "field": "task",
+            "value": "向操作向导发送下面的问题。再点「上下文 → 会话资料与历史注释」，展开「练习编号」的正文。\n示例：这次的练习编号是多少？\n对照回答与正文。模型能看到这条资料，是因为它参与了当前会话的上下文。\n回答里找不到编号？ 点条目文字而不是开关，核对正文是否启用。也可以在「上下文预览」里搜索练习编号。"
           }
         ]
-      }
-    },
-    {
-      "id": "again_p21",
-      "label": "改本会话的练习编号",
+      },
       "requirements": [
         {
           "when": {
-            "field": "p21",
+            "field": "step",
             "op": "eq",
-            "value": "已完成"
+            "value": "换上立绘和背景"
           },
-          "reason": "这门课还没有结课"
+          "reason": "先在目录中打开这一步"
         }
-      ],
+      ]
+    },
+    {
+      "id": "go_number",
+      "label": "找出回答里的资料来源",
       "effect": {
         "kind": "status.change",
         "changes": [
           {
-            "field": "lesson",
-            "value": 5
+            "field": "step",
+            "value": "找出回答里的资料来源"
           },
           {
-            "field": "p21",
-            "value": "重练 · 从头开始"
+            "field": "task",
+            "value": "向操作向导发送下面的问题。再点「上下文 → 会话资料与历史注释」，展开「练习编号」的正文。\n示例：这次的练习编号是多少？\n对照回答与正文。模型能看到这条资料，是因为它参与了当前会话的上下文。\n回答里找不到编号？ 点条目文字而不是开关，核对正文是否启用。也可以在「上下文预览」里搜索练习编号。"
           }
         ]
       }
     },
     {
-      "id": "p21_s0",
-      "label": "找到了编号来源",
+      "id": "fill_number",
+      "label": "填入示例",
+      "effect": {
+        "kind": "chat.draft",
+        "text": "这次的练习编号是多少？"
+      },
       "requirements": [
         {
           "when": {
-            "field": "p21",
+            "field": "step",
             "op": "eq",
-            "value": "待练习"
+            "value": "找出回答里的资料来源"
           },
-          "reason": "不在这一步"
+          "reason": "先在目录中打开这一步"
         }
-      ],
+      ]
+    },
+    {
+      "id": "pass_number",
+      "label": "完成「找出回答里的资料来源」",
       "effect": {
         "kind": "status.change",
         "changes": [
           {
-            "field": "p21",
-            "value": "找到了编号来源"
+            "field": "reference",
+            "append": "找出回答里的资料来源"
           },
           {
-            "field": "lesson",
-            "value": 5
+            "field": "step",
+            "value": "只改这段对话里的编号"
+          },
+          {
+            "field": "task",
+            "value": "在「练习编号」点「编辑贡献 → 启用覆盖并编辑」，把正文里的数字改成你选的新数字，点「保存贡献」。\n示例：这次的练习编号是多少？\n再问一次，对照新编号。旧消息不变，其他会话仍然使用原来的资料。\n怎么恢复？ 到同一条资料的「恢复默认」中选「正文」。清空文字仍算覆盖，不等于恢复默认。"
           }
         ]
-      }
-    },
-    {
-      "id": "p21_r0",
-      "label": "找到了编号来源",
+      },
       "requirements": [
         {
           "when": {
-            "field": "p21",
+            "field": "step",
             "op": "eq",
-            "value": "重练 · 从头开始"
+            "value": "找出回答里的资料来源"
           },
-          "reason": "不在这一步"
+          "reason": "先在目录中打开这一步"
         }
-      ],
+      ]
+    },
+    {
+      "id": "go_override",
+      "label": "只改这段对话里的编号",
       "effect": {
         "kind": "status.change",
         "changes": [
           {
-            "field": "p21",
-            "value": "重练 · 找到了编号来源"
+            "field": "step",
+            "value": "只改这段对话里的编号"
           },
           {
-            "field": "lesson",
-            "value": 5
+            "field": "task",
+            "value": "在「练习编号」点「编辑贡献 → 启用覆盖并编辑」，把正文里的数字改成你选的新数字，点「保存贡献」。\n示例：这次的练习编号是多少？\n再问一次，对照新编号。旧消息不变，其他会话仍然使用原来的资料。\n怎么恢复？ 到同一条资料的「恢复默认」中选「正文」。清空文字仍算覆盖，不等于恢复默认。"
           }
         ]
       }
     },
     {
-      "id": "p21_s1",
-      "label": "看到本会话已改",
+      "id": "fill_override",
+      "label": "填入示例",
+      "effect": {
+        "kind": "chat.draft",
+        "text": "这次的练习编号是多少？"
+      },
       "requirements": [
         {
           "when": {
-            "field": "p21",
+            "field": "step",
             "op": "eq",
-            "value": "找到了编号来源"
+            "value": "只改这段对话里的编号"
           },
-          "reason": "不在这一步"
+          "reason": "先在目录中打开这一步"
         }
-      ],
+      ]
+    },
+    {
+      "id": "pass_override",
+      "label": "完成「只改这段对话里的编号」",
       "effect": {
         "kind": "status.change",
         "changes": [
           {
-            "field": "p21",
-            "value": "看到本会话已改"
+            "field": "reference",
+            "append": "只改这段对话里的编号"
           },
           {
-            "field": "lesson",
-            "value": 5
+            "field": "step",
+            "value": "留一条学习笔记"
+          },
+          {
+            "field": "task",
+            "value": "在「上下文 → 记忆本 → 查看与编辑条目」打开「我的学习进度」。把今天学会的事写进「记忆正文」，点「保存条目」。\n示例：我的学习进度记了什么？\n重新打开条目核对文字。这个本子属于当前会话，不会替课程目录打勾。\n需要授权 AI 写入吗？ 自己编辑不需要。这个练习条目默认常驻，保存后也可以发下面的问题核对。普通新会话有独立的本子，分叉则会复制会话记忆。"
           }
         ]
-      }
-    },
-    {
-      "id": "p21_r1",
-      "label": "看到本会话已改",
+      },
       "requirements": [
         {
           "when": {
-            "field": "p21",
+            "field": "step",
             "op": "eq",
-            "value": "重练 · 找到了编号来源"
+            "value": "只改这段对话里的编号"
           },
-          "reason": "不在这一步"
+          "reason": "先在目录中打开这一步"
         }
-      ],
+      ]
+    },
+    {
+      "id": "go_memory",
+      "label": "留一条学习笔记",
       "effect": {
         "kind": "status.change",
         "changes": [
           {
-            "field": "p21",
-            "value": "重练 · 看到本会话已改"
+            "field": "step",
+            "value": "留一条学习笔记"
           },
           {
-            "field": "lesson",
-            "value": 5
+            "field": "task",
+            "value": "在「上下文 → 记忆本 → 查看与编辑条目」打开「我的学习进度」。把今天学会的事写进「记忆正文」，点「保存条目」。\n示例：我的学习进度记了什么？\n重新打开条目核对文字。这个本子属于当前会话，不会替课程目录打勾。\n需要授权 AI 写入吗？ 自己编辑不需要。这个练习条目默认常驻，保存后也可以发下面的问题核对。普通新会话有独立的本子，分叉则会复制会话记忆。"
           }
         ]
       }
     },
     {
-      "id": "p21_s2",
-      "label": "答案与新编号一致",
+      "id": "fill_memory",
+      "label": "填入示例",
+      "effect": {
+        "kind": "chat.draft",
+        "text": "我的学习进度记了什么？"
+      },
       "requirements": [
         {
           "when": {
-            "field": "p21",
+            "field": "step",
             "op": "eq",
-            "value": "看到本会话已改"
+            "value": "留一条学习笔记"
           },
-          "reason": "不在这一步"
+          "reason": "先在目录中打开这一步"
         }
-      ],
+      ]
+    },
+    {
+      "id": "pass_memory",
+      "label": "完成「留一条学习笔记」",
       "effect": {
         "kind": "status.change",
         "changes": [
           {
-            "field": "p21",
-            "value": "已完成"
+            "field": "reference",
+            "append": "留一条学习笔记"
           },
           {
-            "field": "lesson",
-            "value": 0
+            "field": "step",
+            "value": "准备一本关键词手册"
+          },
+          {
+            "field": "task",
+            "value": "在「世界书库」点「新建世界书」，命名为「按钮帮助」。添加条目「分叉按钮」，关键词填「从这里分叉」，正文写「另开会话，原聊天保留」，保存全局设置。\n库里有了「按钮帮助」。世界书能在提到关键词时提供对应的资料。\n有配套文件？ 也可以点「导入酒馆 JSON」，选择「按钮帮助.json」，检查条目再保存。它和状态面板用的「课程导航.json」不是同一种文件。"
           }
         ]
-      }
-    },
-    {
-      "id": "p21_r2",
-      "label": "答案与新编号一致",
+      },
       "requirements": [
         {
           "when": {
-            "field": "p21",
+            "field": "step",
             "op": "eq",
-            "value": "重练 · 看到本会话已改"
+            "value": "留一条学习笔记"
           },
-          "reason": "不在这一步"
+          "reason": "先在目录中打开这一步"
         }
-      ],
+      ]
+    },
+    {
+      "id": "go_book",
+      "label": "准备一本关键词手册",
       "effect": {
         "kind": "status.change",
         "changes": [
           {
-            "field": "p21",
-            "value": "已完成"
+            "field": "step",
+            "value": "准备一本关键词手册"
           },
           {
-            "field": "lesson",
-            "value": 0
+            "field": "task",
+            "value": "在「世界书库」点「新建世界书」，命名为「按钮帮助」。添加条目「分叉按钮」，关键词填「从这里分叉」，正文写「另开会话，原聊天保留」，保存全局设置。\n库里有了「按钮帮助」。世界书能在提到关键词时提供对应的资料。\n有配套文件？ 也可以点「导入酒馆 JSON」，选择「按钮帮助.json」，检查条目再保存。它和状态面板用的「课程导航.json」不是同一种文件。"
           }
         ]
       }
     },
     {
-      "id": "pick_p22",
-      "label": "记下一条学习笔记",
-      "requirements": [
-        {
-          "when": {
-            "field": "p22",
-            "op": "ne",
-            "value": "已完成"
-          },
-          "reason": "这门课可以重练"
-        }
-      ],
+      "id": "pass_book",
+      "label": "完成「准备一本关键词手册」",
       "effect": {
         "kind": "status.change",
         "changes": [
           {
-            "field": "lesson",
-            "value": 6
+            "field": "reference",
+            "append": "准备一本关键词手册"
+          },
+          {
+            "field": "step",
+            "value": "不发送也能查看关键词命中"
+          },
+          {
+            "field": "task",
+            "value": "点顶栏「切换世界书」，选「自定义」，勾「按钮帮助」，点「保存选书」。填入示例但别发送，再打开书本图标。\n示例：从这里分叉\n能看到命中的「分叉按钮」及来源。本次只改了这段会话的选书。\n还没打字就命中了？ 最近的有效消息也可能触发关键词。练完可以恢复「跟随实体默认」，再移除这几个练习字。"
           }
         ]
-      }
-    },
-    {
-      "id": "again_p22",
-      "label": "记下一条学习笔记",
+      },
       "requirements": [
         {
           "when": {
-            "field": "p22",
+            "field": "step",
             "op": "eq",
-            "value": "已完成"
+            "value": "准备一本关键词手册"
           },
-          "reason": "这门课还没有结课"
+          "reason": "先在目录中打开这一步"
         }
-      ],
+      ]
+    },
+    {
+      "id": "go_match",
+      "label": "不发送也能查看关键词命中",
       "effect": {
         "kind": "status.change",
         "changes": [
           {
-            "field": "lesson",
-            "value": 6
+            "field": "step",
+            "value": "不发送也能查看关键词命中"
           },
           {
-            "field": "p22",
-            "value": "重练 · 从头开始"
+            "field": "task",
+            "value": "点顶栏「切换世界书」，选「自定义」，勾「按钮帮助」，点「保存选书」。填入示例但别发送，再打开书本图标。\n示例：从这里分叉\n能看到命中的「分叉按钮」及来源。本次只改了这段会话的选书。\n还没打字就命中了？ 最近的有效消息也可能触发关键词。练完可以恢复「跟随实体默认」，再移除这几个练习字。"
           }
         ]
       }
     },
     {
-      "id": "p22_s0",
-      "label": "看到了保存提示",
+      "id": "fill_match",
+      "label": "填入示例",
+      "effect": {
+        "kind": "chat.draft",
+        "text": "从这里分叉"
+      },
       "requirements": [
         {
           "when": {
-            "field": "p22",
+            "field": "step",
             "op": "eq",
-            "value": "待练习"
+            "value": "不发送也能查看关键词命中"
           },
-          "reason": "不在这一步"
+          "reason": "先在目录中打开这一步"
         }
-      ],
+      ]
+    },
+    {
+      "id": "pass_match",
+      "label": "完成「不发送也能查看关键词命中」",
       "effect": {
         "kind": "status.change",
         "changes": [
           {
-            "field": "p22",
-            "value": "看到了保存提示"
+            "field": "reference",
+            "append": "不发送也能查看关键词命中"
           },
           {
-            "field": "lesson",
-            "value": 6
+            "field": "step",
+            "value": "看看向导装了哪些模块"
+          },
+          {
+            "field": "task",
+            "value": "打开操作向导的「实体设置 → 模块装配」。找到「练习编号」和「显示本机日期」，先不改动。\n两项都是「上下文文本」，却可以分别命名和启停。一个模块就是一项能单独装卸的能力。\n只想在这里试用？ 关闭实体设置，去「上下文 → 模块参与」选「本会话启用」。如果显示「未纳入」，先点「纳入当前会话」。练完选回「跟随实体」。"
           }
         ]
-      }
-    },
-    {
-      "id": "p22_r0",
-      "label": "看到了保存提示",
+      },
       "requirements": [
         {
           "when": {
-            "field": "p22",
+            "field": "step",
             "op": "eq",
-            "value": "重练 · 从头开始"
+            "value": "不发送也能查看关键词命中"
           },
-          "reason": "不在这一步"
+          "reason": "先在目录中打开这一步"
         }
-      ],
+      ]
+    },
+    {
+      "id": "go_assembly",
+      "label": "看看向导装了哪些模块",
       "effect": {
         "kind": "status.change",
         "changes": [
           {
-            "field": "p22",
-            "value": "重练 · 看到了保存提示"
+            "field": "step",
+            "value": "看看向导装了哪些模块"
           },
           {
-            "field": "lesson",
-            "value": 6
+            "field": "task",
+            "value": "打开操作向导的「实体设置 → 模块装配」。找到「练习编号」和「显示本机日期」，先不改动。\n两项都是「上下文文本」，却可以分别命名和启停。一个模块就是一项能单独装卸的能力。\n只想在这里试用？ 关闭实体设置，去「上下文 → 模块参与」选「本会话启用」。如果显示「未纳入」，先点「纳入当前会话」。练完选回「跟随实体」。"
           }
         ]
       }
     },
     {
-      "id": "p22_s1",
-      "label": "重新打开仍能读到",
+      "id": "pass_assembly",
+      "label": "完成「看看向导装了哪些模块」",
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "modules",
+            "append": "看看向导装了哪些模块"
+          },
+          {
+            "field": "step",
+            "value": "让模板自动填入日期"
+          },
+          {
+            "field": "task",
+            "value": "在「上下文 → 模块参与」把「显示本机日期」设为「本会话启用」。展开「会话资料与历史注释」里的同名正文。\n对比模板和展开后的日期。模板宏会在准备输入时换成实际值，不用发送消息。\n日期没有展开？ 确认该条目已启用且开启模板模式，再看「上下文预览」。练完把模块设回「跟随实体」。"
+          }
+        ]
+      },
       "requirements": [
         {
           "when": {
-            "field": "p22",
+            "field": "step",
             "op": "eq",
-            "value": "看到了保存提示"
+            "value": "看看向导装了哪些模块"
           },
-          "reason": "不在这一步"
+          "reason": "先在目录中打开这一步"
         }
-      ],
+      ]
+    },
+    {
+      "id": "go_macro",
+      "label": "让模板自动填入日期",
       "effect": {
         "kind": "status.change",
         "changes": [
           {
-            "field": "p22",
-            "value": "已完成"
+            "field": "step",
+            "value": "让模板自动填入日期"
           },
           {
-            "field": "lesson",
-            "value": 0
+            "field": "task",
+            "value": "在「上下文 → 模块参与」把「显示本机日期」设为「本会话启用」。展开「会话资料与历史注释」里的同名正文。\n对比模板和展开后的日期。模板宏会在准备输入时换成实际值，不用发送消息。\n日期没有展开？ 确认该条目已启用且开启模板模式，再看「上下文预览」。练完把模块设回「跟随实体」。"
           }
         ]
       }
     },
     {
-      "id": "p22_r1",
-      "label": "重新打开仍能读到",
+      "id": "pass_macro",
+      "label": "完成「让模板自动填入日期」",
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "modules",
+            "append": "让模板自动填入日期"
+          },
+          {
+            "field": "step",
+            "value": "只改显示，不改原文"
+          },
+          {
+            "field": "task",
+            "value": "在「模块参与」中仅为本会话启用「替换回复标记」。发送示例，展开回复下的「正则处理 · 查看原文」。\n示例：请只回复这一行：按钮名称：发送\n聊天显示「按钮：发送」，原文多了「名称」二字。练完把模块设回「跟随实体」。\n没有替换标记？ 这条规则只匹配行首的「按钮名称：」。如果模型多写了引号或改了标点，就不会命中。"
+          }
+        ]
+      },
       "requirements": [
         {
           "when": {
-            "field": "p22",
+            "field": "step",
             "op": "eq",
-            "value": "重练 · 看到了保存提示"
+            "value": "让模板自动填入日期"
           },
-          "reason": "不在这一步"
+          "reason": "先在目录中打开这一步"
         }
-      ],
+      ]
+    },
+    {
+      "id": "go_regex",
+      "label": "只改显示，不改原文",
       "effect": {
         "kind": "status.change",
         "changes": [
           {
-            "field": "p22",
-            "value": "已完成"
+            "field": "step",
+            "value": "只改显示，不改原文"
           },
           {
-            "field": "lesson",
-            "value": 0
+            "field": "task",
+            "value": "在「模块参与」中仅为本会话启用「替换回复标记」。发送示例，展开回复下的「正则处理 · 查看原文」。\n示例：请只回复这一行：按钮名称：发送\n聊天显示「按钮：发送」，原文多了「名称」二字。练完把模块设回「跟随实体」。\n没有替换标记？ 这条规则只匹配行首的「按钮名称：」。如果模型多写了引号或改了标点，就不会命中。"
           }
         ]
       }
     },
     {
-      "id": "pick_p23",
-      "label": "看关键词怎样命中",
-      "requirements": [
-        {
-          "when": {
-            "field": "p23",
-            "op": "ne",
-            "value": "已完成"
-          },
-          "reason": "这门课可以重练"
-        }
-      ],
+      "id": "fill_regex",
+      "label": "填入示例",
       "effect": {
-        "kind": "status.change",
-        "changes": [
-          {
-            "field": "lesson",
-            "value": 7
-          }
-        ]
-      }
-    },
-    {
-      "id": "again_p23",
-      "label": "看关键词怎样命中",
+        "kind": "chat.draft",
+        "text": "请只回复这一行：按钮名称：发送"
+      },
       "requirements": [
         {
           "when": {
-            "field": "p23",
+            "field": "step",
             "op": "eq",
-            "value": "已完成"
+            "value": "只改显示，不改原文"
           },
-          "reason": "这门课还没有结课"
+          "reason": "先在目录中打开这一步"
         }
-      ],
+      ]
+    },
+    {
+      "id": "pass_regex",
+      "label": "完成「只改显示，不改原文」",
       "effect": {
         "kind": "status.change",
         "changes": [
           {
-            "field": "lesson",
-            "value": 7
+            "field": "modules",
+            "append": "只改显示，不改原文"
           },
           {
-            "field": "p23",
-            "value": "重练 · 从头开始"
+            "field": "step",
+            "value": "给回答附一张操作清单"
+          },
+          {
+            "field": "task",
+            "value": "打开「上下文 → 模块参与」，把「回复后列操作清单」设为「本会话启用」。发送示例，等处理结束再看回复下方。\n示例：怎么新开一段会话？\n点「查看操作清单」就能单独读到步骤。练完选回「跟随实体」。\n启用后，每次发送都会额外请求一次会话模型。\n清单没出现？ 看这条回复的「处理记录」，检查应答后处理是否执行和报错。处理失败不代表主回复失败。"
           }
         ]
-      }
-    },
-    {
-      "id": "p23_s0",
-      "label": "库里有按钮帮助",
+      },
       "requirements": [
         {
           "when": {
-            "field": "p23",
+            "field": "step",
             "op": "eq",
-            "value": "待练习"
+            "value": "只改显示，不改原文"
           },
-          "reason": "不在这一步"
+          "reason": "先在目录中打开这一步"
         }
-      ],
-      "effect": {
-        "kind": "status.change",
-        "changes": [
-          {
-            "field": "p23",
-            "value": "库里有按钮帮助"
-          },
-          {
-            "field": "lesson",
-            "value": 7
-          }
-        ]
-      }
+      ]
     },
     {
-      "id": "p23_r0",
-      "label": "库里有按钮帮助",
-      "requirements": [
-        {
-          "when": {
-            "field": "p23",
-            "op": "eq",
-            "value": "重练 · 从头开始"
-          },
-          "reason": "不在这一步"
-        }
-      ],
-      "effect": {
-        "kind": "status.change",
-        "changes": [
-          {
-            "field": "p23",
-            "value": "重练 · 库里有按钮帮助"
-          },
-          {
-            "field": "lesson",
-            "value": 7
-          }
-        ]
-      }
-    },
-    {
-      "id": "p23_s1",
-      "label": "选书已保存",
-      "requirements": [
-        {
-          "when": {
-            "field": "p23",
-            "op": "eq",
-            "value": "库里有按钮帮助"
-          },
-          "reason": "不在这一步"
-        }
-      ],
-      "effect": {
-        "kind": "status.change",
-        "changes": [
-          {
-            "field": "p23",
-            "value": "选书已保存"
-          },
-          {
-            "field": "lesson",
-            "value": 7
-          }
-        ]
-      }
-    },
-    {
-      "id": "p23_r1",
-      "label": "选书已保存",
-      "requirements": [
-        {
-          "when": {
-            "field": "p23",
-            "op": "eq",
-            "value": "重练 · 库里有按钮帮助"
-          },
-          "reason": "不在这一步"
-        }
-      ],
-      "effect": {
-        "kind": "status.change",
-        "changes": [
-          {
-            "field": "p23",
-            "value": "重练 · 选书已保存"
-          },
-          {
-            "field": "lesson",
-            "value": 7
-          }
-        ]
-      }
-    },
-    {
-      "id": "p23_s2",
-      "label": "看到了命中条目",
-      "requirements": [
-        {
-          "when": {
-            "field": "p23",
-            "op": "eq",
-            "value": "选书已保存"
-          },
-          "reason": "不在这一步"
-        }
-      ],
-      "effect": {
-        "kind": "status.change",
-        "changes": [
-          {
-            "field": "p23",
-            "value": "已完成"
-          },
-          {
-            "field": "lesson",
-            "value": 0
-          }
-        ]
-      }
-    },
-    {
-      "id": "p23_r2",
-      "label": "看到了命中条目",
-      "requirements": [
-        {
-          "when": {
-            "field": "p23",
-            "op": "eq",
-            "value": "重练 · 选书已保存"
-          },
-          "reason": "不在这一步"
-        }
-      ],
-      "effect": {
-        "kind": "status.change",
-        "changes": [
-          {
-            "field": "p23",
-            "value": "已完成"
-          },
-          {
-            "field": "lesson",
-            "value": 0
-          }
-        ]
-      }
-    },
-    {
-      "id": "pick_p31",
+      "id": "go_after",
       "label": "给回答附一张操作清单",
-      "requirements": [
-        {
-          "when": {
-            "field": "p31",
-            "op": "ne",
-            "value": "已完成"
-          },
-          "reason": "这门课可以重练"
-        }
-      ],
       "effect": {
         "kind": "status.change",
         "changes": [
           {
-            "field": "lesson",
-            "value": 8
+            "field": "step",
+            "value": "给回答附一张操作清单"
+          },
+          {
+            "field": "task",
+            "value": "打开「上下文 → 模块参与」，把「回复后列操作清单」设为「本会话启用」。发送示例，等处理结束再看回复下方。\n示例：怎么新开一段会话？\n点「查看操作清单」就能单独读到步骤。练完选回「跟随实体」。\n启用后，每次发送都会额外请求一次会话模型。\n清单没出现？ 看这条回复的「处理记录」，检查应答后处理是否执行和报错。处理失败不代表主回复失败。"
           }
         ]
       }
     },
     {
-      "id": "again_p31",
-      "label": "给回答附一张操作清单",
+      "id": "fill_after",
+      "label": "填入示例",
+      "effect": {
+        "kind": "chat.draft",
+        "text": "怎么新开一段会话？"
+      },
       "requirements": [
         {
           "when": {
-            "field": "p31",
+            "field": "step",
             "op": "eq",
-            "value": "已完成"
+            "value": "给回答附一张操作清单"
           },
-          "reason": "这门课还没有结课"
+          "reason": "先在目录中打开这一步"
         }
-      ],
+      ]
+    },
+    {
+      "id": "pass_after",
+      "label": "完成「给回答附一张操作清单」",
       "effect": {
         "kind": "status.change",
         "changes": [
           {
-            "field": "lesson",
-            "value": 8
+            "field": "modules",
+            "append": "给回答附一张操作清单"
           },
           {
-            "field": "p31",
-            "value": "重练 · 从头开始"
+            "field": "step",
+            "value": "先提取问题，再回答"
+          },
+          {
+            "field": "task",
+            "value": "在「模块参与」里仅为本会话启用「发送前提取问题」，发送示例。打开这条回复的「处理记录」。\n示例：我不想删除消息，只想不让模型读到它，应该点哪里？\n查看回答前提取的「操作目标」。原消息仍保留，练完把模块设回「跟随实体」。\n这一步会额外请求一次会话模型。两项处理同时开启就会多请求两次。\n和操作清单有什么不同？ 前处理准备本次回答要用的材料，后处理整理已经生成的内容。两项可以独立开关。"
           }
         ]
-      }
-    },
-    {
-      "id": "p31_s0",
-      "label": "本会话已启用",
+      },
       "requirements": [
         {
           "when": {
-            "field": "p31",
+            "field": "step",
             "op": "eq",
-            "value": "待练习"
+            "value": "给回答附一张操作清单"
           },
-          "reason": "不在这一步"
+          "reason": "先在目录中打开这一步"
         }
-      ],
+      ]
+    },
+    {
+      "id": "go_before",
+      "label": "先提取问题，再回答",
       "effect": {
         "kind": "status.change",
         "changes": [
           {
-            "field": "p31",
-            "value": "本会话已启用"
+            "field": "step",
+            "value": "先提取问题，再回答"
           },
           {
-            "field": "lesson",
-            "value": 8
+            "field": "task",
+            "value": "在「模块参与」里仅为本会话启用「发送前提取问题」，发送示例。打开这条回复的「处理记录」。\n示例：我不想删除消息，只想不让模型读到它，应该点哪里？\n查看回答前提取的「操作目标」。原消息仍保留，练完把模块设回「跟随实体」。\n这一步会额外请求一次会话模型。两项处理同时开启就会多请求两次。\n和操作清单有什么不同？ 前处理准备本次回答要用的材料，后处理整理已经生成的内容。两项可以独立开关。"
           }
         ]
       }
     },
     {
-      "id": "p31_r0",
-      "label": "本会话已启用",
+      "id": "fill_before",
+      "label": "填入示例",
+      "effect": {
+        "kind": "chat.draft",
+        "text": "我不想删除消息，只想不让模型读到它，应该点哪里？"
+      },
       "requirements": [
         {
           "when": {
-            "field": "p31",
+            "field": "step",
             "op": "eq",
-            "value": "重练 · 从头开始"
+            "value": "先提取问题，再回答"
           },
-          "reason": "不在这一步"
+          "reason": "先在目录中打开这一步"
         }
-      ],
+      ]
+    },
+    {
+      "id": "pass_before",
+      "label": "完成「先提取问题，再回答」",
       "effect": {
         "kind": "status.change",
         "changes": [
           {
-            "field": "p31",
-            "value": "重练 · 本会话已启用"
+            "field": "modules",
+            "append": "先提取问题，再回答"
           },
           {
-            "field": "lesson",
-            "value": 8
+            "field": "step",
+            "value": "选一个安全的练习目录"
+          },
+          {
+            "field": "task",
+            "value": "新建一个空文件夹，只放一份「练习.txt」，在里面写一个自选的校验词。到「会话设置」选择这个工作目录并保存。\n重新打开会话设置，核对目录。选目录只划定范围，还没批准读取。\n不要选择含私人文件或密钥的目录。\n有现成的练习文件吗？ 也可以把示例里的「练习.txt」复制到空文件夹。不要在聊天里提前告诉向导校验词，下一步才能核对它是否真的读到了。"
           }
         ]
-      }
-    },
-    {
-      "id": "p31_s1",
-      "label": "看到了单独的清单",
+      },
       "requirements": [
         {
           "when": {
-            "field": "p31",
+            "field": "step",
             "op": "eq",
-            "value": "本会话已启用"
+            "value": "先提取问题，再回答"
           },
-          "reason": "不在这一步"
+          "reason": "先在目录中打开这一步"
         }
-      ],
+      ]
+    },
+    {
+      "id": "go_folder",
+      "label": "选一个安全的练习目录",
       "effect": {
         "kind": "status.change",
         "changes": [
           {
-            "field": "p31",
-            "value": "已完成"
+            "field": "step",
+            "value": "选一个安全的练习目录"
           },
           {
-            "field": "lesson",
-            "value": 0
+            "field": "task",
+            "value": "新建一个空文件夹，只放一份「练习.txt」，在里面写一个自选的校验词。到「会话设置」选择这个工作目录并保存。\n重新打开会话设置，核对目录。选目录只划定范围，还没批准读取。\n不要选择含私人文件或密钥的目录。\n有现成的练习文件吗？ 也可以把示例里的「练习.txt」复制到空文件夹。不要在聊天里提前告诉向导校验词，下一步才能核对它是否真的读到了。"
           }
         ]
       }
     },
     {
-      "id": "p31_r1",
-      "label": "看到了单独的清单",
+      "id": "pass_folder",
+      "label": "完成「选一个安全的练习目录」",
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "tools",
+            "append": "选一个安全的练习目录"
+          },
+          {
+            "field": "step",
+            "value": "只授权读取一个文件"
+          },
+          {
+            "field": "task",
+            "value": "在「模块参与」里为本会话启用「只读练习文件」。发送示例，核对授权卡上的工具、目录和文件名，符合预期才点「允许这次调用」。\n示例：请读取工作目录里的练习.txt，告诉我文件中的校验词。\n打开文件对照校验词。练完把模块设回「跟随实体」，不需要时清除工作目录。\n文件内容可能发给当前模型。已有授权或开启自动通过时，工具可能直接执行。\n没有授权卡？ 确认模型支持工具调用，到「上下文 → 工具与授权」看可用工具和已有授权。拒绝也可以继续学习。没有成功的工具记录就不能认定读过文件。"
+          }
+        ]
+      },
       "requirements": [
         {
           "when": {
-            "field": "p31",
+            "field": "step",
             "op": "eq",
-            "value": "重练 · 本会话已启用"
+            "value": "选一个安全的练习目录"
           },
-          "reason": "不在这一步"
+          "reason": "先在目录中打开这一步"
         }
-      ],
-      "effect": {
-        "kind": "status.change",
-        "changes": [
-          {
-            "field": "p31",
-            "value": "已完成"
-          },
-          {
-            "field": "lesson",
-            "value": 0
-          }
-        ]
-      }
+      ]
     },
     {
-      "id": "pick_p32",
+      "id": "go_file",
       "label": "只授权读取一个文件",
-      "requirements": [
-        {
-          "when": {
-            "field": "p32",
-            "op": "ne",
-            "value": "已完成"
-          },
-          "reason": "这门课可以重练"
-        }
-      ],
       "effect": {
         "kind": "status.change",
         "changes": [
           {
-            "field": "lesson",
-            "value": 9
+            "field": "step",
+            "value": "只授权读取一个文件"
+          },
+          {
+            "field": "task",
+            "value": "在「模块参与」里为本会话启用「只读练习文件」。发送示例，核对授权卡上的工具、目录和文件名，符合预期才点「允许这次调用」。\n示例：请读取工作目录里的练习.txt，告诉我文件中的校验词。\n打开文件对照校验词。练完把模块设回「跟随实体」，不需要时清除工作目录。\n文件内容可能发给当前模型。已有授权或开启自动通过时，工具可能直接执行。\n没有授权卡？ 确认模型支持工具调用，到「上下文 → 工具与授权」看可用工具和已有授权。拒绝也可以继续学习。没有成功的工具记录就不能认定读过文件。"
           }
         ]
       }
     },
     {
-      "id": "again_p32",
-      "label": "只授权读取一个文件",
+      "id": "fill_file",
+      "label": "填入示例",
+      "effect": {
+        "kind": "chat.draft",
+        "text": "请读取工作目录里的练习.txt，告诉我文件中的校验词。"
+      },
       "requirements": [
         {
           "when": {
-            "field": "p32",
+            "field": "step",
             "op": "eq",
-            "value": "已完成"
+            "value": "只授权读取一个文件"
           },
-          "reason": "这门课还没有结课"
+          "reason": "先在目录中打开这一步"
         }
-      ],
+      ]
+    },
+    {
+      "id": "pass_file",
+      "label": "完成「只授权读取一个文件」",
       "effect": {
         "kind": "status.change",
         "changes": [
           {
-            "field": "lesson",
-            "value": 9
+            "field": "tools",
+            "append": "只授权读取一个文件"
           },
           {
-            "field": "p32",
-            "value": "重练 · 从头开始"
+            "field": "step",
+            "value": "请向导读一个公开网页"
+          },
+          {
+            "field": "task",
+            "value": "在「模块参与」里为本会话启用「读取网页」。输入「请读取这个网页并引用标题：」并附上一个公开网址。核对站点后再授权。\n把回答与网页标题、工具结果对照。练完把模块设回「跟随实体」。\n会访问目标网站，返回内容可能发给模型。\n网页打不开？ 登录页和依赖脚本加载的页面可能读不到。不要发送带访问令牌的链接。只读取公开网页不需要开启搜索。"
           }
         ]
-      }
-    },
-    {
-      "id": "p32_s0",
-      "label": "工作目录已选好",
+      },
       "requirements": [
         {
           "when": {
-            "field": "p32",
+            "field": "step",
             "op": "eq",
-            "value": "待练习"
+            "value": "只授权读取一个文件"
           },
-          "reason": "不在这一步"
+          "reason": "先在目录中打开这一步"
         }
-      ],
+      ]
+    },
+    {
+      "id": "go_web",
+      "label": "请向导读一个公开网页",
       "effect": {
         "kind": "status.change",
         "changes": [
           {
-            "field": "p32",
-            "value": "工作目录已选好"
+            "field": "step",
+            "value": "请向导读一个公开网页"
           },
           {
-            "field": "lesson",
-            "value": 9
+            "field": "task",
+            "value": "在「模块参与」里为本会话启用「读取网页」。输入「请读取这个网页并引用标题：」并附上一个公开网址。核对站点后再授权。\n把回答与网页标题、工具结果对照。练完把模块设回「跟随实体」。\n会访问目标网站，返回内容可能发给模型。\n网页打不开？ 登录页和依赖脚本加载的页面可能读不到。不要发送带访问令牌的链接。只读取公开网页不需要开启搜索。"
           }
         ]
       }
     },
     {
-      "id": "p32_r0",
-      "label": "工作目录已选好",
+      "id": "pass_web",
+      "label": "完成「请向导读一个公开网页」",
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "tools",
+            "append": "请向导读一个公开网页"
+          },
+          {
+            "field": "step",
+            "value": "发送一张截图"
+          },
+          {
+            "field": "task",
+            "value": "选能接收图片的聊天模型。点「添加图片」，选一张不含隐私的截图。核对缩略图，输入「截图右下角的按钮写着什么？」再发送。\n把回答和截图对照。识别已有图片用的是聊天模型，不需要绘图服务。\n发送会把图片交给当前模型。\n模型不支持图片？ 先移除缩略图，再选能看图的模型，或跳过这一步。有示例文件时也可以用「聊天窗口.png」。"
+          }
+        ]
+      },
       "requirements": [
         {
           "when": {
-            "field": "p32",
+            "field": "step",
             "op": "eq",
-            "value": "重练 · 从头开始"
+            "value": "请向导读一个公开网页"
           },
-          "reason": "不在这一步"
+          "reason": "先在目录中打开这一步"
         }
-      ],
-      "effect": {
-        "kind": "status.change",
-        "changes": [
-          {
-            "field": "p32",
-            "value": "重练 · 工作目录已选好"
-          },
-          {
-            "field": "lesson",
-            "value": 9
-          }
-        ]
-      }
+      ]
     },
     {
-      "id": "p32_s1",
-      "label": "只读模块已启用",
-      "requirements": [
-        {
-          "when": {
-            "field": "p32",
-            "op": "eq",
-            "value": "工作目录已选好"
-          },
-          "reason": "不在这一步"
-        }
-      ],
-      "effect": {
-        "kind": "status.change",
-        "changes": [
-          {
-            "field": "p32",
-            "value": "只读模块已启用"
-          },
-          {
-            "field": "lesson",
-            "value": 9
-          }
-        ]
-      }
-    },
-    {
-      "id": "p32_r1",
-      "label": "只读模块已启用",
-      "requirements": [
-        {
-          "when": {
-            "field": "p32",
-            "op": "eq",
-            "value": "重练 · 工作目录已选好"
-          },
-          "reason": "不在这一步"
-        }
-      ],
-      "effect": {
-        "kind": "status.change",
-        "changes": [
-          {
-            "field": "p32",
-            "value": "重练 · 只读模块已启用"
-          },
-          {
-            "field": "lesson",
-            "value": 9
-          }
-        ]
-      }
-    },
-    {
-      "id": "p32_s2",
-      "label": "校验词与文件一致",
-      "requirements": [
-        {
-          "when": {
-            "field": "p32",
-            "op": "eq",
-            "value": "只读模块已启用"
-          },
-          "reason": "不在这一步"
-        }
-      ],
-      "effect": {
-        "kind": "status.change",
-        "changes": [
-          {
-            "field": "p32",
-            "value": "已完成"
-          },
-          {
-            "field": "lesson",
-            "value": 0
-          }
-        ]
-      }
-    },
-    {
-      "id": "p32_r2",
-      "label": "校验词与文件一致",
-      "requirements": [
-        {
-          "when": {
-            "field": "p32",
-            "op": "eq",
-            "value": "重练 · 只读模块已启用"
-          },
-          "reason": "不在这一步"
-        }
-      ],
-      "effect": {
-        "kind": "status.change",
-        "changes": [
-          {
-            "field": "p32",
-            "value": "已完成"
-          },
-          {
-            "field": "lesson",
-            "value": 0
-          }
-        ]
-      }
-    },
-    {
-      "id": "pick_p33",
-      "label": "对照显示文字和原文",
-      "requirements": [
-        {
-          "when": {
-            "field": "p33",
-            "op": "ne",
-            "value": "已完成"
-          },
-          "reason": "这门课可以重练"
-        }
-      ],
-      "effect": {
-        "kind": "status.change",
-        "changes": [
-          {
-            "field": "lesson",
-            "value": 10
-          }
-        ]
-      }
-    },
-    {
-      "id": "again_p33",
-      "label": "对照显示文字和原文",
-      "requirements": [
-        {
-          "when": {
-            "field": "p33",
-            "op": "eq",
-            "value": "已完成"
-          },
-          "reason": "这门课还没有结课"
-        }
-      ],
-      "effect": {
-        "kind": "status.change",
-        "changes": [
-          {
-            "field": "lesson",
-            "value": 10
-          },
-          {
-            "field": "p33",
-            "value": "重练 · 从头开始"
-          }
-        ]
-      }
-    },
-    {
-      "id": "p33_s0",
-      "label": "显示规则已启用",
-      "requirements": [
-        {
-          "when": {
-            "field": "p33",
-            "op": "eq",
-            "value": "待练习"
-          },
-          "reason": "不在这一步"
-        }
-      ],
-      "effect": {
-        "kind": "status.change",
-        "changes": [
-          {
-            "field": "p33",
-            "value": "显示规则已启用"
-          },
-          {
-            "field": "lesson",
-            "value": 10
-          }
-        ]
-      }
-    },
-    {
-      "id": "p33_r0",
-      "label": "显示规则已启用",
-      "requirements": [
-        {
-          "when": {
-            "field": "p33",
-            "op": "eq",
-            "value": "重练 · 从头开始"
-          },
-          "reason": "不在这一步"
-        }
-      ],
-      "effect": {
-        "kind": "status.change",
-        "changes": [
-          {
-            "field": "p33",
-            "value": "重练 · 显示规则已启用"
-          },
-          {
-            "field": "lesson",
-            "value": 10
-          }
-        ]
-      }
-    },
-    {
-      "id": "p33_s1",
-      "label": "看到了替换前后的差别",
-      "requirements": [
-        {
-          "when": {
-            "field": "p33",
-            "op": "eq",
-            "value": "显示规则已启用"
-          },
-          "reason": "不在这一步"
-        }
-      ],
-      "effect": {
-        "kind": "status.change",
-        "changes": [
-          {
-            "field": "p33",
-            "value": "已完成"
-          },
-          {
-            "field": "lesson",
-            "value": 0
-          }
-        ]
-      }
-    },
-    {
-      "id": "p33_r1",
-      "label": "看到了替换前后的差别",
-      "requirements": [
-        {
-          "when": {
-            "field": "p33",
-            "op": "eq",
-            "value": "重练 · 显示规则已启用"
-          },
-          "reason": "不在这一步"
-        }
-      ],
-      "effect": {
-        "kind": "status.change",
-        "changes": [
-          {
-            "field": "p33",
-            "value": "已完成"
-          },
-          {
-            "field": "lesson",
-            "value": 0
-          }
-        ]
-      }
-    },
-    {
-      "id": "pick_p41",
+      "id": "go_image",
       "label": "发送一张截图",
-      "requirements": [
-        {
-          "when": {
-            "field": "p41",
-            "op": "ne",
-            "value": "已完成"
-          },
-          "reason": "这门课可以重练"
-        }
-      ],
       "effect": {
         "kind": "status.change",
         "changes": [
           {
-            "field": "lesson",
-            "value": 11
+            "field": "step",
+            "value": "发送一张截图"
+          },
+          {
+            "field": "task",
+            "value": "选能接收图片的聊天模型。点「添加图片」，选一张不含隐私的截图。核对缩略图，输入「截图右下角的按钮写着什么？」再发送。\n把回答和截图对照。识别已有图片用的是聊天模型，不需要绘图服务。\n发送会把图片交给当前模型。\n模型不支持图片？ 先移除缩略图，再选能看图的模型，或跳过这一步。有示例文件时也可以用「聊天窗口.png」。"
           }
         ]
       }
     },
     {
-      "id": "again_p41",
-      "label": "发送一张截图",
+      "id": "pass_image",
+      "label": "完成「发送一张截图」",
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "media",
+            "append": "发送一张截图"
+          },
+          {
+            "field": "step",
+            "value": "给回复配一幅插画"
+          },
+          {
+            "field": "task",
+            "value": "先在「全局设置 → 绘图预设」配置服务。到「实体设置 → 模块装配 → 对话插画」选预设，启用并保存。\n在回复下点「⋯ → 画一张」，填「桌面上的一盏台灯」。点「生成插画」，成功后图片会出现在这条回复下。\n实际绘图可能计费。先核对服务和描述，失败时不要连续重试。\n菜单里没有「画一张」？ 核对绘图预设，再看「模块参与」中是否已纳入并启用。没准备服务可以跳过。"
+          }
+        ]
+      },
       "requirements": [
         {
           "when": {
-            "field": "p41",
+            "field": "step",
             "op": "eq",
-            "value": "已完成"
+            "value": "发送一张截图"
           },
-          "reason": "这门课还没有结课"
+          "reason": "先在目录中打开这一步"
         }
-      ],
-      "effect": {
-        "kind": "status.change",
-        "changes": [
-          {
-            "field": "lesson",
-            "value": 11
-          },
-          {
-            "field": "p41",
-            "value": "重练 · 从头开始"
-          }
-        ]
-      }
+      ]
     },
     {
-      "id": "p41_s0",
-      "label": "看到了缩略图",
-      "requirements": [
-        {
-          "when": {
-            "field": "p41",
-            "op": "eq",
-            "value": "待练习"
-          },
-          "reason": "不在这一步"
-        }
-      ],
-      "effect": {
-        "kind": "status.change",
-        "changes": [
-          {
-            "field": "p41",
-            "value": "看到了缩略图"
-          },
-          {
-            "field": "lesson",
-            "value": 11
-          }
-        ]
-      }
-    },
-    {
-      "id": "p41_r0",
-      "label": "看到了缩略图",
-      "requirements": [
-        {
-          "when": {
-            "field": "p41",
-            "op": "eq",
-            "value": "重练 · 从头开始"
-          },
-          "reason": "不在这一步"
-        }
-      ],
-      "effect": {
-        "kind": "status.change",
-        "changes": [
-          {
-            "field": "p41",
-            "value": "重练 · 看到了缩略图"
-          },
-          {
-            "field": "lesson",
-            "value": 11
-          }
-        ]
-      }
-    },
-    {
-      "id": "p41_s1",
-      "label": "已核对截图和回答",
-      "requirements": [
-        {
-          "when": {
-            "field": "p41",
-            "op": "eq",
-            "value": "看到了缩略图"
-          },
-          "reason": "不在这一步"
-        }
-      ],
-      "effect": {
-        "kind": "status.change",
-        "changes": [
-          {
-            "field": "p41",
-            "value": "已完成"
-          },
-          {
-            "field": "lesson",
-            "value": 0
-          }
-        ]
-      }
-    },
-    {
-      "id": "p41_r1",
-      "label": "已核对截图和回答",
-      "requirements": [
-        {
-          "when": {
-            "field": "p41",
-            "op": "eq",
-            "value": "重练 · 看到了缩略图"
-          },
-          "reason": "不在这一步"
-        }
-      ],
-      "effect": {
-        "kind": "status.change",
-        "changes": [
-          {
-            "field": "p41",
-            "value": "已完成"
-          },
-          {
-            "field": "lesson",
-            "value": 0
-          }
-        ]
-      }
-    },
-    {
-      "id": "pick_p42",
+      "id": "go_draw",
       "label": "给回复配一幅插画",
-      "requirements": [
-        {
-          "when": {
-            "field": "p42",
-            "op": "ne",
-            "value": "已完成"
-          },
-          "reason": "这门课可以重练"
-        }
-      ],
       "effect": {
         "kind": "status.change",
         "changes": [
           {
-            "field": "lesson",
-            "value": 12
+            "field": "step",
+            "value": "给回复配一幅插画"
+          },
+          {
+            "field": "task",
+            "value": "先在「全局设置 → 绘图预设」配置服务。到「实体设置 → 模块装配 → 对话插画」选预设，启用并保存。\n在回复下点「⋯ → 画一张」，填「桌面上的一盏台灯」。点「生成插画」，成功后图片会出现在这条回复下。\n实际绘图可能计费。先核对服务和描述，失败时不要连续重试。\n菜单里没有「画一张」？ 核对绘图预设，再看「模块参与」中是否已纳入并启用。没准备服务可以跳过。"
           }
         ]
       }
     },
     {
-      "id": "again_p42",
-      "label": "给回复配一幅插画",
+      "id": "pass_draw",
+      "label": "完成「给回复配一幅插画」",
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "media",
+            "append": "给回复配一幅插画"
+          },
+          {
+            "field": "step",
+            "value": "听一条语音回复"
+          },
+          {
+            "field": "task",
+            "value": "在「全局设置 → 语音合成」准备服务和音色。到「实体设置 → 模块装配 → 角色语音」选择主音色，启用并保存。\n在回复下点「⋯ → 生成语音」，核对内容，再合成并播放。\n使用云服务会发送朗读文字，可能计费。只使用有权使用的音色。\n不想给所有会话开启？ 保存音色配置后，不打开实体默认开关，只在「模块参与」里选「本会话启用」。"
+          }
+        ]
+      },
       "requirements": [
         {
           "when": {
-            "field": "p42",
+            "field": "step",
             "op": "eq",
-            "value": "已完成"
+            "value": "给回复配一幅插画"
           },
-          "reason": "这门课还没有结课"
+          "reason": "先在目录中打开这一步"
         }
-      ],
+      ]
+    },
+    {
+      "id": "go_speech",
+      "label": "听一条语音回复",
       "effect": {
         "kind": "status.change",
         "changes": [
           {
-            "field": "lesson",
-            "value": 12
+            "field": "step",
+            "value": "听一条语音回复"
           },
           {
-            "field": "p42",
-            "value": "重练 · 从头开始"
+            "field": "task",
+            "value": "在「全局设置 → 语音合成」准备服务和音色。到「实体设置 → 模块装配 → 角色语音」选择主音色，启用并保存。\n在回复下点「⋯ → 生成语音」，核对内容，再合成并播放。\n使用云服务会发送朗读文字，可能计费。只使用有权使用的音色。\n不想给所有会话开启？ 保存音色配置后，不打开实体默认开关，只在「模块参与」里选「本会话启用」。"
           }
         ]
       }
     },
     {
-      "id": "p42_s0",
-      "label": "绘图预设已绑定",
+      "id": "pass_speech",
+      "label": "完成「听一条语音回复」",
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "media",
+            "append": "听一条语音回复"
+          },
+          {
+            "field": "step",
+            "value": "让两个实体一起聊天"
+          },
+          {
+            "field": "task",
+            "value": "准备两个自己的实体。在「你的对话」旁点「新建多人会话」，选人、填场景名，创建会话。\n顶栏出现组合头像。场景收纳这组成员的会话，每次回复仍由一位成员发言。\n想沿用已有聊天？ 在自己的单聊顶栏点「⋯ → 邀请成员」。已有消息会保留。请不要把这段练习单聊改成多人会话，以便回来继续学习。"
+          }
+        ]
+      },
       "requirements": [
         {
           "when": {
-            "field": "p42",
+            "field": "step",
             "op": "eq",
-            "value": "待练习"
+            "value": "听一条语音回复"
           },
-          "reason": "不在这一步"
+          "reason": "先在目录中打开这一步"
         }
-      ],
+      ]
+    },
+    {
+      "id": "go_scene",
+      "label": "让两个实体一起聊天",
       "effect": {
         "kind": "status.change",
         "changes": [
           {
-            "field": "p42",
-            "value": "绘图预设已绑定"
+            "field": "step",
+            "value": "让两个实体一起聊天"
           },
           {
-            "field": "lesson",
-            "value": 12
+            "field": "task",
+            "value": "准备两个自己的实体。在「你的对话」旁点「新建多人会话」，选人、填场景名，创建会话。\n顶栏出现组合头像。场景收纳这组成员的会话，每次回复仍由一位成员发言。\n想沿用已有聊天？ 在自己的单聊顶栏点「⋯ → 邀请成员」。已有消息会保留。请不要把这段练习单聊改成多人会话，以便回来继续学习。"
           }
         ]
       }
     },
     {
-      "id": "p42_r0",
-      "label": "绘图预设已绑定",
+      "id": "pass_scene",
+      "label": "完成「让两个实体一起聊天」",
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "group",
+            "append": "让两个实体一起聊天"
+          },
+          {
+            "field": "step",
+            "value": "指定下一位发言者"
+          },
+          {
+            "field": "task",
+            "value": "进入多人会话，在输入框工具栏点「下一位」，选一名成员，再发一句「你怎么看？」。\n核对回答署名。想让成员接着前文说话，也可以留空点「生成回复」。\n如何换发言顺序？ 点组合头像打开「本场成员与情况」调整顺序。单次点名不会改变默认排列。"
+          }
+        ]
+      },
       "requirements": [
         {
           "when": {
-            "field": "p42",
+            "field": "step",
             "op": "eq",
-            "value": "重练 · 从头开始"
+            "value": "让两个实体一起聊天"
           },
-          "reason": "不在这一步"
+          "reason": "先在目录中打开这一步"
         }
-      ],
+      ]
+    },
+    {
+      "id": "go_speaker",
+      "label": "指定下一位发言者",
       "effect": {
         "kind": "status.change",
         "changes": [
           {
-            "field": "p42",
-            "value": "重练 · 绘图预设已绑定"
+            "field": "step",
+            "value": "指定下一位发言者"
           },
           {
-            "field": "lesson",
-            "value": 12
+            "field": "task",
+            "value": "进入多人会话，在输入框工具栏点「下一位」，选一名成员，再发一句「你怎么看？」。\n核对回答署名。想让成员接着前文说话，也可以留空点「生成回复」。\n如何换发言顺序？ 点组合头像打开「本场成员与情况」调整顺序。单次点名不会改变默认排列。"
           }
         ]
       }
     },
     {
-      "id": "p42_s1",
-      "label": "看到了生成的插画",
+      "id": "pass_speaker",
+      "label": "完成「指定下一位发言者」",
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "group",
+            "append": "指定下一位发言者"
+          },
+          {
+            "field": "step",
+            "value": "控制自动接话次数"
+          },
+          {
+            "field": "task",
+            "value": "在多人会话点组合头像，展开「本场成员与情况」。把「每次自动接话上限」设为自己愿意尝试的次数并保存。\n想试时留空点「自动接话」。达到上限就结束，也可以中途点「停止接话」。\n自动接话会连续发起模型请求。只查看设置也可以完成本步。\n只想让一个人回答？ 改用「下一位」点名，再点「生成回复」。选择「由模型选择」时，选人也会额外请求模型。"
+          }
+        ]
+      },
       "requirements": [
         {
           "when": {
-            "field": "p42",
+            "field": "step",
             "op": "eq",
-            "value": "绘图预设已绑定"
+            "value": "指定下一位发言者"
           },
-          "reason": "不在这一步"
+          "reason": "先在目录中打开这一步"
         }
-      ],
+      ]
+    },
+    {
+      "id": "go_auto",
+      "label": "控制自动接话次数",
       "effect": {
         "kind": "status.change",
         "changes": [
           {
-            "field": "p42",
-            "value": "已完成"
+            "field": "step",
+            "value": "控制自动接话次数"
           },
           {
-            "field": "lesson",
-            "value": 0
+            "field": "task",
+            "value": "在多人会话点组合头像，展开「本场成员与情况」。把「每次自动接话上限」设为自己愿意尝试的次数并保存。\n想试时留空点「自动接话」。达到上限就结束，也可以中途点「停止接话」。\n自动接话会连续发起模型请求。只查看设置也可以完成本步。\n只想让一个人回答？ 改用「下一位」点名，再点「生成回复」。选择「由模型选择」时，选人也会额外请求模型。"
           }
         ]
       }
     },
     {
-      "id": "p42_r1",
-      "label": "看到了生成的插画",
+      "id": "pass_auto",
+      "label": "完成「控制自动接话次数」",
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "group",
+            "append": "控制自动接话次数"
+          },
+          {
+            "field": "step",
+            "value": "请配置向导帮忙"
+          },
+          {
+            "field": "task",
+            "value": "从自己的单聊顶栏点「⋯ → 让助手调整此会话」。看看输入框带入的会话引用，试着描述想改的地方。\n例如「把这段会话的阅读布局改为连续阅读」。发送后先核对提案目标和改动范围，想采用才批准。\n两个向导有什么区别？ 操作向导带你亲手练习。内置的「ChatsuPi 向导」能用配置工具提出修改。登录和填写密钥仍需你在本机设置里完成。"
+          }
+        ]
+      },
       "requirements": [
         {
           "when": {
-            "field": "p42",
+            "field": "step",
             "op": "eq",
-            "value": "重练 · 绘图预设已绑定"
+            "value": "控制自动接话次数"
           },
-          "reason": "不在这一步"
+          "reason": "先在目录中打开这一步"
         }
-      ],
+      ]
+    },
+    {
+      "id": "go_guide",
+      "label": "请配置向导帮忙",
       "effect": {
         "kind": "status.change",
         "changes": [
           {
-            "field": "p42",
-            "value": "已完成"
+            "field": "step",
+            "value": "请配置向导帮忙"
           },
           {
-            "field": "lesson",
-            "value": 0
+            "field": "task",
+            "value": "从自己的单聊顶栏点「⋯ → 让助手调整此会话」。看看输入框带入的会话引用，试着描述想改的地方。\n例如「把这段会话的阅读布局改为连续阅读」。发送后先核对提案目标和改动范围，想采用才批准。\n两个向导有什么区别？ 操作向导带你亲手练习。内置的「ChatsuPi 向导」能用配置工具提出修改。登录和填写密钥仍需你在本机设置里完成。"
           }
         ]
       }
     },
     {
-      "id": "pick_p43",
-      "label": "把一条回答读出来",
-      "requirements": [
-        {
-          "when": {
-            "field": "p43",
-            "op": "ne",
-            "value": "已完成"
-          },
-          "reason": "这门课可以重练"
-        }
-      ],
+      "id": "pass_guide",
+      "label": "完成「请配置向导帮忙」",
       "effect": {
         "kind": "status.change",
         "changes": [
           {
-            "field": "lesson",
-            "value": 13
+            "field": "explore",
+            "append": "请配置向导帮忙"
+          },
+          {
+            "field": "step",
+            "value": "认识交互状态面板"
+          },
+          {
+            "field": "task",
+            "value": "点聊天顶栏的「定位当前状态面板」。现在看到的课程导航就是一个状态面板，点「课程目录」看看哪些步骤已完成。\n切换课程只更新这段会话的学习位置，不会发送消息。其他实体可以用面板记录任务、物品或故事进度。\n怎么自己做一个？ 在「全局设置 → 状态面板库」新建面板，先试用样例，再绑定到自己的实体。其他面板的动作也可能触发生成，点击前先看说明。"
           }
         ]
-      }
-    },
-    {
-      "id": "again_p43",
-      "label": "把一条回答读出来",
+      },
       "requirements": [
         {
           "when": {
-            "field": "p43",
+            "field": "step",
             "op": "eq",
-            "value": "已完成"
+            "value": "请配置向导帮忙"
           },
-          "reason": "这门课还没有结课"
+          "reason": "先在目录中打开这一步"
         }
-      ],
+      ]
+    },
+    {
+      "id": "go_panel",
+      "label": "认识交互状态面板",
       "effect": {
         "kind": "status.change",
         "changes": [
           {
-            "field": "lesson",
-            "value": 13
+            "field": "step",
+            "value": "认识交互状态面板"
           },
           {
-            "field": "p43",
-            "value": "重练 · 从头开始"
+            "field": "task",
+            "value": "点聊天顶栏的「定位当前状态面板」。现在看到的课程导航就是一个状态面板，点「课程目录」看看哪些步骤已完成。\n切换课程只更新这段会话的学习位置，不会发送消息。其他实体可以用面板记录任务、物品或故事进度。\n怎么自己做一个？ 在「全局设置 → 状态面板库」新建面板，先试用样例，再绑定到自己的实体。其他面板的动作也可能触发生成，点击前先看说明。"
           }
         ]
       }
     },
     {
-      "id": "p43_s0",
-      "label": "主音色已绑定",
-      "requirements": [
-        {
-          "when": {
-            "field": "p43",
-            "op": "eq",
-            "value": "待练习"
-          },
-          "reason": "不在这一步"
-        }
-      ],
+      "id": "pass_panel",
+      "label": "完成「认识交互状态面板」",
       "effect": {
         "kind": "status.change",
         "changes": [
           {
-            "field": "p43",
-            "value": "主音色已绑定"
+            "field": "explore",
+            "append": "认识交互状态面板"
           },
           {
-            "field": "lesson",
-            "value": 13
+            "field": "step",
+            "value": "把常用组合存成预设"
+          },
+          {
+            "field": "task",
+            "value": "在自己的「实体设置」底部选择另存为预设，取一个好辨认的名字。再打开左侧「预设库」查找它。\n下次新建实体就可以复用这份起始配置。更改预设不会追溯修改原来的实体。\n想复用角色但单独改写？ 如果角色设定引用了共享库，先复制到本地再修改。直接改共享设定会影响其他引用者。"
+          }
+        ]
+      },
+      "requirements": [
+        {
+          "when": {
+            "field": "step",
+            "op": "eq",
+            "value": "认识交互状态面板"
+          },
+          "reason": "先在目录中打开这一步"
+        }
+      ]
+    },
+    {
+      "id": "go_preset",
+      "label": "把常用组合存成预设",
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "step",
+            "value": "把常用组合存成预设"
+          },
+          {
+            "field": "task",
+            "value": "在自己的「实体设置」底部选择另存为预设，取一个好辨认的名字。再打开左侧「预设库」查找它。\n下次新建实体就可以复用这份起始配置。更改预设不会追溯修改原来的实体。\n想复用角色但单独改写？ 如果角色设定引用了共享库，先复制到本地再修改。直接改共享设定会影响其他引用者。"
           }
         ]
       }
     },
     {
-      "id": "p43_r0",
-      "label": "主音色已绑定",
-      "requirements": [
-        {
-          "when": {
-            "field": "p43",
-            "op": "eq",
-            "value": "重练 · 从头开始"
-          },
-          "reason": "不在这一步"
-        }
-      ],
+      "id": "pass_preset",
+      "label": "完成「把常用组合存成预设」",
       "effect": {
         "kind": "status.change",
         "changes": [
           {
-            "field": "p43",
-            "value": "重练 · 主音色已绑定"
+            "field": "explore",
+            "append": "把常用组合存成预设"
           },
           {
-            "field": "lesson",
-            "value": 13
+            "field": "step",
+            "value": "分享实体，不带走聊天记录"
+          },
+          {
+            "field": "task",
+            "value": "在自己的实体旁点「⋯」导出实体 JSON。要试导入，在「新建实体 → 从文件导入」里选中它，检查内容。\n创建后得到独立副本。只想预览可以取消。实体文件包含模块配置和实体图片，不包含聊天记录。\n分享前检查提示词、资料和图片，移除不想公开的内容。\n换电脑后还需要配置什么？ 模型凭据在新设备重新填写。世界书和状态面板等全局资源要单独准备并重新绑定。"
+          }
+        ]
+      },
+      "requirements": [
+        {
+          "when": {
+            "field": "step",
+            "op": "eq",
+            "value": "把常用组合存成预设"
+          },
+          "reason": "先在目录中打开这一步"
+        }
+      ]
+    },
+    {
+      "id": "go_share",
+      "label": "分享实体，不带走聊天记录",
+      "effect": {
+        "kind": "status.change",
+        "changes": [
+          {
+            "field": "step",
+            "value": "分享实体，不带走聊天记录"
+          },
+          {
+            "field": "task",
+            "value": "在自己的实体旁点「⋯」导出实体 JSON。要试导入，在「新建实体 → 从文件导入」里选中它，检查内容。\n创建后得到独立副本。只想预览可以取消。实体文件包含模块配置和实体图片，不包含聊天记录。\n分享前检查提示词、资料和图片，移除不想公开的内容。\n换电脑后还需要配置什么？ 模型凭据在新设备重新填写。世界书和状态面板等全局资源要单独准备并重新绑定。"
           }
         ]
       }
     },
     {
-      "id": "p43_s1",
-      "label": "听到了这条回答",
-      "requirements": [
-        {
-          "when": {
-            "field": "p43",
-            "op": "eq",
-            "value": "主音色已绑定"
-          },
-          "reason": "不在这一步"
-        }
-      ],
+      "id": "pass_share",
+      "label": "完成「分享实体，不带走聊天记录」",
       "effect": {
         "kind": "status.change",
         "changes": [
           {
-            "field": "p43",
-            "value": "已完成"
+            "field": "explore",
+            "append": "分享实体，不带走聊天记录"
           },
           {
-            "field": "lesson",
-            "value": 0
+            "field": "step",
+            "value": "学习回顾"
+          },
+          {
+            "field": "task",
+            "value": "按已完成记录回顾，未完成的步骤仍可从课程目录打开。"
           }
         ]
-      }
-    },
-    {
-      "id": "p43_r1",
-      "label": "听到了这条回答",
+      },
       "requirements": [
         {
           "when": {
-            "field": "p43",
+            "field": "step",
             "op": "eq",
-            "value": "重练 · 主音色已绑定"
+            "value": "分享实体，不带走聊天记录"
           },
-          "reason": "不在这一步"
+          "reason": "先在目录中打开这一步"
         }
-      ],
+      ]
+    },
+    {
+      "id": "go_review",
+      "label": "学习回顾",
       "effect": {
         "kind": "status.change",
         "changes": [
           {
-            "field": "p43",
-            "value": "已完成"
+            "field": "step",
+            "value": "学习回顾"
           },
           {
-            "field": "lesson",
-            "value": 0
+            "field": "task",
+            "value": "按已完成记录回顾，未完成的步骤仍可从课程目录打开。"
           }
         ]
       }
     }
   ],
-  "contextRules": [
-    {
-      "when": {
-        "field": "lesson",
-        "op": "gte",
-        "value": 0
-      },
-      "text": "聊天入门：第1课「发送第一条消息」读字段p11，各步的确认结果：看到回复了。第2课「切换回复版本」读字段p12，各步的确认结果：看到两个版本、切回了第一版。第3课「不发消息也能生成」读字段p13，各步的确认结果：只多了一条回答。第4课「从这里分叉」读字段p14，各步的确认结果：看到了两段对话。"
-    },
-    {
-      "when": {
-        "field": "lesson",
-        "op": "gte",
-        "value": 0
-      },
-      "text": "对话资料：第5课「改本会话的练习编号」读字段p21，各步的确认结果：找到了编号来源、看到本会话已改、答案与新编号一致。第6课「记下一条学习笔记」读字段p22，各步的确认结果：看到了保存提示、重新打开仍能读到。第7课「看关键词怎样命中」读字段p23，各步的确认结果：库里有按钮帮助、选书已保存、看到了命中条目。"
-    },
-    {
-      "when": {
-        "field": "lesson",
-        "op": "gte",
-        "value": 0
-      },
-      "text": "模块与工具：第8课「给回答附一张操作清单」读字段p31，各步的确认结果：本会话已启用、看到了单独的清单。第9课「只授权读取一个文件」读字段p32，各步的确认结果：工作目录已选好、只读模块已启用、校验词与文件一致。第10课「对照显示文字和原文」读字段p33，各步的确认结果：显示规则已启用、看到了替换前后的差别。"
-    },
-    {
-      "when": {
-        "field": "lesson",
-        "op": "gte",
-        "value": 0
-      },
-      "text": "图片与声音：第11课「发送一张截图」读字段p41，各步的确认结果：看到了缩略图、已核对截图和回答。第12课「给回复配一幅插画」读字段p42，各步的确认结果：绘图预设已绑定、看到了生成的插画。第13课「把一条回答读出来」读字段p43，各步的确认结果：主音色已绑定、听到了这条回答。"
-    }
-  ],
-  "html": "<div class=\"candidates\" aria-hidden=\"true\"><i class=\"p11\" data-when='{\"field\":\"p11\",\"op\":\"eq\",\"value\":\"待练习\"}'></i><i class=\"p12\" data-when='{\"field\":\"p12\",\"op\":\"eq\",\"value\":\"待练习\"}'></i><i class=\"p12\" data-when='{\"field\":\"p12\",\"op\":\"eq\",\"value\":\"看到两个版本\"}'></i><i class=\"p13\" data-when='{\"field\":\"p13\",\"op\":\"eq\",\"value\":\"待练习\"}'></i><i class=\"p14\" data-when='{\"field\":\"p14\",\"op\":\"eq\",\"value\":\"待练习\"}'></i><i class=\"p21\" data-when='{\"field\":\"p21\",\"op\":\"eq\",\"value\":\"待练习\"}'></i><i class=\"p21\" data-when='{\"field\":\"p21\",\"op\":\"eq\",\"value\":\"找到了编号来源\"}'></i><i class=\"p21\" data-when='{\"field\":\"p21\",\"op\":\"eq\",\"value\":\"看到本会话已改\"}'></i><i class=\"p22\" data-when='{\"field\":\"p22\",\"op\":\"eq\",\"value\":\"待练习\"}'></i><i class=\"p22\" data-when='{\"field\":\"p22\",\"op\":\"eq\",\"value\":\"看到了保存提示\"}'></i><i class=\"p23\" data-when='{\"field\":\"p23\",\"op\":\"eq\",\"value\":\"待练习\"}'></i><i class=\"p23\" data-when='{\"field\":\"p23\",\"op\":\"eq\",\"value\":\"库里有按钮帮助\"}'></i><i class=\"p23\" data-when='{\"field\":\"p23\",\"op\":\"eq\",\"value\":\"选书已保存\"}'></i><i class=\"p31\" data-when='{\"field\":\"p31\",\"op\":\"eq\",\"value\":\"待练习\"}'></i><i class=\"p31\" data-when='{\"field\":\"p31\",\"op\":\"eq\",\"value\":\"本会话已启用\"}'></i><i class=\"p32\" data-when='{\"field\":\"p32\",\"op\":\"eq\",\"value\":\"待练习\"}'></i><i class=\"p32\" data-when='{\"field\":\"p32\",\"op\":\"eq\",\"value\":\"工作目录已选好\"}'></i><i class=\"p32\" data-when='{\"field\":\"p32\",\"op\":\"eq\",\"value\":\"只读模块已启用\"}'></i><i class=\"p33\" data-when='{\"field\":\"p33\",\"op\":\"eq\",\"value\":\"待练习\"}'></i><i class=\"p33\" data-when='{\"field\":\"p33\",\"op\":\"eq\",\"value\":\"显示规则已启用\"}'></i><i class=\"p41\" data-when='{\"field\":\"p41\",\"op\":\"eq\",\"value\":\"待练习\"}'></i><i class=\"p41\" data-when='{\"field\":\"p41\",\"op\":\"eq\",\"value\":\"看到了缩略图\"}'></i><i class=\"p42\" data-when='{\"field\":\"p42\",\"op\":\"eq\",\"value\":\"待练习\"}'></i><i class=\"p42\" data-when='{\"field\":\"p42\",\"op\":\"eq\",\"value\":\"绘图预设已绑定\"}'></i><i class=\"p43\" data-when='{\"field\":\"p43\",\"op\":\"eq\",\"value\":\"待练习\"}'></i><i class=\"p43\" data-when='{\"field\":\"p43\",\"op\":\"eq\",\"value\":\"主音色已绑定\"}'></i></div><div class=\"index\" aria-hidden=\"true\"><span class=\"pin p11\"><panel-field ref=\"p11\" label=\"\" hide-value=\"\"></panel-field></span><span class=\"pin p12\"><panel-field ref=\"p12\" label=\"\" hide-value=\"\"></panel-field></span><span class=\"pin p13\"><panel-field ref=\"p13\" label=\"\" hide-value=\"\"></panel-field></span><span class=\"pin p14\"><panel-field ref=\"p14\" label=\"\" hide-value=\"\"></panel-field></span><span class=\"pin p21\"><panel-field ref=\"p21\" label=\"\" hide-value=\"\"></panel-field></span><span class=\"pin p22\"><panel-field ref=\"p22\" label=\"\" hide-value=\"\"></panel-field></span><span class=\"pin p23\"><panel-field ref=\"p23\" label=\"\" hide-value=\"\"></panel-field></span><span class=\"pin p31\"><panel-field ref=\"p31\" label=\"\" hide-value=\"\"></panel-field></span><span class=\"pin p32\"><panel-field ref=\"p32\" label=\"\" hide-value=\"\"></panel-field></span><span class=\"pin p33\"><panel-field ref=\"p33\" label=\"\" hide-value=\"\"></panel-field></span><span class=\"pin p41\"><panel-field ref=\"p41\" label=\"\" hide-value=\"\"></panel-field></span><span class=\"pin p42\"><panel-field ref=\"p42\" label=\"\" hide-value=\"\"></panel-field></span><span class=\"pin p43\"><panel-field ref=\"p43\" label=\"\" hide-value=\"\"></panel-field></span></div><panel-field ref=\"lesson\" class=\"cursor\" label=\"\" hide-value=\"\"></panel-field><details class=\"current lesson p11\" open><summary><span><small>聊天入门　/　01</small><b>发送第一条消息</b></span></summary><article><section class=\"step\" data-step=\"p11_0\"><small>第 1 / 1 步</small><p>在底部输入框输入「你好」，点右下角「发送」。你的消息在右边，向导的回答在左边。</p><details class=\"help\"><summary>找不到？</summary><p>输入框空着时，按钮叫「生成回复」。打字后才变成「发送」。如果报错，先检查发送键旁选的模型。</p></details></section></article></details><details class=\"current lesson p12\" open><summary><span><small>聊天入门　/　02</small><b>切换回复版本</b></span></summary><article><section class=\"step\" data-step=\"p12_0\"><small>第 1 / 2 步</small><p>把鼠标移到最新回答的右下角，点「重新生成」。等同一位置出现 2 / 2。</p><details class=\"help\"><summary>找不到？</summary><p>要选向导生成的回答，不是开场白。如果没有回答，先发「你好」。</p></details></section><section class=\"step\" data-step=\"p12_1\"><small>第 2 / 2 步</small><p>点页码左边的箭头。变成 1 / 2，就是切回了第一版。</p><details class=\"help\"><summary>找不到？</summary><p>两版文字可能相似，看页码比看正文更可靠。点右箭头可以换回来。</p></details></section></article></details><details class=\"current lesson p13\" open><summary><span><small>聊天入门　/　03</small><b>不发消息也能生成</b></span></summary><article><section class=\"step\" data-step=\"p13_0\"><small>第 1 / 1 步</small><p>让输入框保持空白，点右下角「生成回复」。向导会再说一条，右边不会多出你的消息。</p><details class=\"help\"><summary>找不到？</summary><p>有没写完的草稿就先复制留存，不用为换课清空它。等你愿意做这个练习时再留空。</p></details></section></article></details><details class=\"current lesson p14\" open><summary><span><small>聊天入门　/　04</small><b>从这里分叉</b></span></summary><article><section class=\"step\" data-step=\"p14_0\"><small>第 1 / 1 步</small><p>在想保留到这里的消息右下角点「⋯ → 从这里分叉」。看左栏：多了一段名称带「分叉」的对话，原对话还在。</p><details class=\"help\"><summary>找不到？</summary><p>点的是消息旁的菜单，不是窗口顶栏的菜单。分叉和原会话各自保存后续进度，在想继续学习的那一段确认。</p></details></section></article></details><details class=\"current lesson p21\" open><summary><span><small>对话资料　/　05</small><b>改本会话的练习编号</b></span></summary><article><section class=\"step\" data-step=\"p21_0\"><small>第 1 / 3 步</small><p>发「这次的练习编号是多少？」。把答案和右上「上下文 → 会话资料与历史注释 → 练习编号 · 正文」里的数值对照。</p><details class=\"help\"><summary>找不到？</summary><p>点条目文字看正文，不要关掉旁边的开关。新导入的向导默认是 101。</p></details></section><section class=\"step\" data-step=\"p21_1\"><small>第 2 / 3 步</small><p>在这个条目点「编辑贡献 → 启用覆盖并编辑」，把「贡献正文」改成「练习编号：205」，点「保存贡献」。</p><details class=\"help\"><summary>找不到？</summary><p>这次改的是会话覆盖，不是实体默认值。若已经是 205，就选一个不同的编号。</p></details></section><section class=\"step\" data-step=\"p21_2\"><small>第 3 / 3 步</small><p>关闭上下文，再发同一个问题。核对新答案和刚保存的数值，先前的消息仍保留原文。</p><details class=\"help\"><summary>找不到？</summary><p>若不同，先查这条资料是否启用，再看「上下文预览」。练完可在原条目点「恢复默认」下的「正文」。</p></details></section></article></details><details class=\"current lesson p22\" open><summary><span><small>对话资料　/　06</small><b>记下一条学习笔记</b></span></summary><article><section class=\"step\" data-step=\"p22_0\"><small>第 1 / 2 步</small><p>在右上「上下文 → 记忆本 → 查看与编辑条目」打开「我的学习进度」。在「记忆正文」写「已经会切换回复版本」，点「保存条目」。</p><details class=\"help\"><summary>找不到？</summary><p>这是留给你手动编辑的会话记忆。它不会替课程目录打勾。</p></details></section><section class=\"step\" data-step=\"p22_1\"><small>第 2 / 2 步</small><p>关闭记忆本，再点「查看与编辑条目」，核对刚写的那句话。</p><details class=\"help\"><summary>找不到？</summary><p>在同一段对话核对。新建普通会话会有自己的记忆本。</p></details></section></article></details><details class=\"current lesson p23\" open><summary><span><small>对话资料　/　07</small><b>看关键词怎样命中</b></span></summary><article><section class=\"step\" data-step=\"p23_0\"><small>第 1 / 3 步</small><p>在「全局设置 → 模块 → 世界书库」导入配套的「按钮帮助.json」，保存全局设置。</p><details class=\"help\"><summary>找不到？</summary><p>这节用的是世界书。课程导航.json 是状态面板，两个文件不能互换。</p></details></section><section class=\"step\" data-step=\"p23_1\"><small>第 2 / 3 步</small><p>在聊天顶栏的书本按钮「切换世界书」选「自定义」，勾「按钮帮助」后点「保存选书」。</p><details class=\"help\"><summary>找不到？</summary><p>这里只改当前会话的选书。</p></details></section><section class=\"step\" data-step=\"p23_2\"><small>第 3 / 3 步</small><p>在输入框打「从这里分叉」，先别发送。再次打开书本，查看命中的「分叉按钮」和命中来源。</p><details class=\"help\"><summary>找不到？</summary><p>不要覆盖已有草稿，可以在草稿末尾追加这几个字。最近的有效消息也可能命中。</p></details></section></article></details><details class=\"current lesson p31\" open><summary><span><small>模块与工具　/　08</small><b>给回答附一张操作清单</b></span></summary><article><section class=\"step\" data-step=\"p31_0\"><small>第 1 / 2 步</small><p>在右上「上下文 → 模块参与」把「回复后列操作清单」设为「本会话启用」。</p><details class=\"help\"><summary>找不到？</summary><p>如果尚未纳入，先点「纳入当前会话」。这是应答后的处理，会额外请求一次会话模型。</p></details></section><section class=\"step\" data-step=\"p31_1\"><small>第 2 / 2 步</small><p>关闭上下文，发「怎么新开一段会话？」。等回复完成，点它下方的「查看操作清单」。</p><details class=\"help\"><summary>找不到？</summary><p>没出现时先查这条回复的「处理记录」。练完可把模块设回「跟随实体」。</p></details></section></article></details><details class=\"current lesson p32\" open><summary><span><small>模块与工具　/　09</small><b>只授权读取一个文件</b></span></summary><article><section class=\"step\" data-step=\"p32_0\"><small>第 1 / 3 步</small><p>打开右上「会话设置」，把工作目录选为配套的「操作向导练习」文件夹，保存。</p><details class=\"help\"><summary>找不到？</summary><p>也可以用空目录自建「练习.txt」，写一个校验词。不要选含私人资料的目录。</p></details></section><section class=\"step\" data-step=\"p32_1\"><small>第 2 / 3 步</small><p>在「上下文 → 模块参与」把「只读练习文件」设为「本会话启用」。</p><details class=\"help\"><summary>找不到？</summary><p>需要支持工具调用的模型。如果尚未纳入，先点「纳入当前会话」。</p></details></section><section class=\"step\" data-step=\"p32_2\"><small>第 3 / 3 步</small><p>发「请读练习.txt，告诉我里面的校验词」。核对授权卡的文件名和目录。符合预期才点「允许这次调用」，再把回答与文件对照。</p><details class=\"help\"><summary>找不到？</summary><p>选目录不等于授权读取。读到的内容可能发给当前模型。授权范围不符可以拒绝，不把猜测当读取结果。</p></details></section></article></details><details class=\"current lesson p33\" open><summary><span><small>模块与工具　/　10</small><b>对照显示文字和原文</b></span></summary><article><section class=\"step\" data-step=\"p33_0\"><small>第 1 / 2 步</small><p>在「上下文 → 模块参与」将「替换回复标记」设为「本会话启用」。</p><details class=\"help\"><summary>找不到？</summary><p>这条规则只改聊天里看到的文字。</p></details></section><section class=\"step\" data-step=\"p33_1\"><small>第 2 / 2 步</small><p>发「请只回复这一行：按钮名称：发送」。如果显示「按钮：发送」，点这条回答下的「正则处理 · 查看原文」对照。</p><details class=\"help\"><summary>找不到？</summary><p>原文必须有「按钮名称：」才匹配。若模型写了其他文字，就不会出现这次替换。练完恢复「跟随实体」。</p></details></section></article></details><details class=\"current lesson p41\" open><summary><span><small>图片与声音　/　11</small><b>发送一张截图</b></span></summary><article><section class=\"step\" data-step=\"p41_0\"><small>第 1 / 2 步</small><p>点输入框下的「添加图片」，选配套的「聊天窗口.png」。看到缩略图说明图片已附上。</p><details class=\"help\"><summary>找不到？</summary><p>也可以选不含隐私的截图。还没发送，不想发时可以先移除。</p></details></section><section class=\"step\" data-step=\"p41_1\"><small>第 2 / 2 步</small><p>选支持图片的模型，输入「截图右下角的按钮上写着什么？」并发送。把回答与截图核对。</p><details class=\"help\"><summary>找不到？</summary><p>用的是能看图的聊天模型，不是绘图服务。没有合适的模型，可以先换课。</p></details></section></article></details><details class=\"current lesson p42\" open><summary><span><small>图片与声音　/　12</small><b>给回复配一幅插画</b></span></summary><article><section class=\"step\" data-step=\"p42_0\"><small>第 1 / 2 步</small><p>已有自己的绘图服务和绘图预设时，在「实体设置 → 模块装配 → 对话插画」选择预设，启用并保存实体。</p><details class=\"help\"><summary>找不到？</summary><p>预设在「全局设置 → 模块 → 绘图预设」管理。云服务可能计费。没配好就先练别课，不用把密钥发给向导。</p></details></section><section class=\"step\" data-step=\"p42_1\"><small>第 2 / 2 步</small><p>打开向导一条回答旁的「⋯ → 画一张」，填「桌面上的一盏台灯」，点「生成插画」。等图片出现在对应回复。</p><details class=\"help\"><summary>找不到？</summary><p>这是实际绘图请求。若看到服务错误就先核对预设，不要重复点击产生费用。</p></details></section></article></details><details class=\"current lesson p43\" open><summary><span><small>图片与声音　/　13</small><b>把一条回答读出来</b></span></summary><article><section class=\"step\" data-step=\"p43_0\"><small>第 1 / 2 步</small><p>已有可用的语音合成服务和音色时，在「实体设置 → 模块装配 → 角色语音」选主音色，启用并保存实体。</p><details class=\"help\"><summary>找不到？</summary><p>服务和音色在全局「语音合成」中管理。云服务可能计费。没有音色可先跳过。</p></details></section><section class=\"step\" data-step=\"p43_1\"><small>第 2 / 2 步</small><p>在一条回答的「⋯ → 生成语音」核对朗读内容，再开始合成。用回复下的播放器听一遍。</p><details class=\"help\"><summary>找不到？</summary><p>先核对朗读的是哪条回复。遇到错误看服务提示，不要连续重试。</p></details></section></article></details><details class=\"graduated lesson\" open><summary><b>全部课程已完成</b></summary><p>想再做一遍？打开课程目录，点一门已完成的课。</p></details><details class=\"catalog\" data-when='{\"field\":\"lesson\",\"op\":\"eq\",\"value\":0}'><summary>课程目录 <small class=\"score\"></small></summary></details><details class=\"catalog\" data-when='{\"field\":\"lesson\",\"op\":\"eq\",\"value\":1}'><summary>课程目录 <small class=\"score\"></small></summary></details><details class=\"catalog\" data-when='{\"field\":\"lesson\",\"op\":\"eq\",\"value\":2}'><summary>课程目录 <small class=\"score\"></small></summary></details><details class=\"catalog\" data-when='{\"field\":\"lesson\",\"op\":\"eq\",\"value\":3}'><summary>课程目录 <small class=\"score\"></small></summary></details><details class=\"catalog\" data-when='{\"field\":\"lesson\",\"op\":\"eq\",\"value\":4}'><summary>课程目录 <small class=\"score\"></small></summary></details><details class=\"catalog\" data-when='{\"field\":\"lesson\",\"op\":\"eq\",\"value\":5}'><summary>课程目录 <small class=\"score\"></small></summary></details><details class=\"catalog\" data-when='{\"field\":\"lesson\",\"op\":\"eq\",\"value\":6}'><summary>课程目录 <small class=\"score\"></small></summary></details><details class=\"catalog\" data-when='{\"field\":\"lesson\",\"op\":\"eq\",\"value\":7}'><summary>课程目录 <small class=\"score\"></small></summary></details><details class=\"catalog\" data-when='{\"field\":\"lesson\",\"op\":\"eq\",\"value\":8}'><summary>课程目录 <small class=\"score\"></small></summary></details><details class=\"catalog\" data-when='{\"field\":\"lesson\",\"op\":\"eq\",\"value\":9}'><summary>课程目录 <small class=\"score\"></small></summary></details><details class=\"catalog\" data-when='{\"field\":\"lesson\",\"op\":\"eq\",\"value\":10}'><summary>课程目录 <small class=\"score\"></small></summary></details><details class=\"catalog\" data-when='{\"field\":\"lesson\",\"op\":\"eq\",\"value\":11}'><summary>课程目录 <small class=\"score\"></small></summary></details><details class=\"catalog\" data-when='{\"field\":\"lesson\",\"op\":\"eq\",\"value\":12}'><summary>课程目录 <small class=\"score\"></small></summary></details><details class=\"catalog\" data-when='{\"field\":\"lesson\",\"op\":\"eq\",\"value\":13}'><summary>课程目录 <small class=\"score\"></small></summary></details><div class=\"current-strip\"><div class=\"current current-row p11\"><b>发送第一条消息</b><span>当前课</span></div><div class=\"current current-row p12\"><b>切换回复版本</b><span>当前课</span></div><div class=\"current current-row p13\"><b>不发消息也能生成</b><span>当前课</span></div><div class=\"current current-row p14\"><b>从这里分叉</b><span>当前课</span></div><div class=\"current current-row p21\"><b>改本会话的练习编号</b><span>当前课</span></div><div class=\"current current-row p22\"><b>记下一条学习笔记</b><span>当前课</span></div><div class=\"current current-row p23\"><b>看关键词怎样命中</b><span>当前课</span></div><div class=\"current current-row p31\"><b>给回答附一张操作清单</b><span>当前课</span></div><div class=\"current current-row p32\"><b>只授权读取一个文件</b><span>当前课</span></div><div class=\"current current-row p33\"><b>对照显示文字和原文</b><span>当前课</span></div><div class=\"current current-row p41\"><b>发送一张截图</b><span>当前课</span></div><div class=\"current current-row p42\"><b>给回复配一幅插画</b><span>当前课</span></div><div class=\"current current-row p43\"><b>把一条回答读出来</b><span>当前课</span></div></div><panel-actions source=\"fixed\"></panel-actions>",
-  "css": "[data-layout-root]{--inkglass:#255d54;--pale:#dceee8;--shine:rgba(255,255,255,.9);--tint:rgba(190,227,214,.65);--paper:color-mix(in srgb,var(--status-canvas) 92%,transparent);counter-reset:passed;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px 16px;padding:14px 18px 9px;border:1px solid color-mix(in srgb,var(--inkglass) 24%,var(--status-line));border-radius:17px;background:radial-gradient(ellipse at 100% 0%,var(--tint),transparent 65%),linear-gradient(160deg,var(--shine),transparent 36%),var(--paper);box-shadow:inset 0 1px 1px var(--shine);backdrop-filter:blur(14px);color:var(--status-ink)}html[data-theme=dark] [data-layout-root]{--inkglass:#a2ddca;--pale:#233e36;--shine:rgba(209,250,237,.12);--tint:rgba(48,96,80,.55)}.candidates,.index,.cursor,.step,.current,.graduated,[data-action-item],[data-kind=unavailable-actions],.status-actions-empty{display:none}.index{display:contents}.pin{display:block;position:absolute;width:0;height:0;overflow:hidden}.pin:has(:is([data-value=\"已完成\"],[data-value^=\"重练 · \"])){counter-increment:passed}.score:before{content:'已完成 ' counter(passed) ' / 13';color:var(--status-muted);padding-left:8px;font-size:12px;font-weight:400}.lesson,.catalog[open],[data-kind=controls]{grid-column:1/-1}.lesson>summary{display:flex;align-items:center;justify-content:space-between}.lesson>summary:after{content:'⌄';font:18px/1 var(--font-sans);color:var(--inkglass)}.lesson[open]>summary:after{content:'⌃'}.lesson summary small{display:block;font-size:12px;letter-spacing:.06em;color:var(--inkglass)}.lesson summary b{font-size:19px;line-height:1.6;font-weight:650}.step>small{float:right;margin:5px 0 3px 12px;font-size:12px;color:var(--status-muted)}.step>p,.lesson>p{margin:4px 0;font-size:14px;line-height:1.65}.help p{margin:5px 0;padding:8px 12px;border-radius:8px;background:var(--pale)}summary{cursor:pointer}.help summary,.catalog>summary{width:fit-content;font-weight:550;color:var(--inkglass);padding:4px 0}.help summary{font-size:13px}.status-action-button{font:600 13px/1.5 var(--font-sans);color:white;background:var(--inkglass);border:1px solid var(--inkglass);border-radius:9px;min-height:32px;padding:5px 14px;cursor:pointer}html[data-theme=dark] .status-action-button{color:#152c25}.status-action-button:hover{filter:brightness(1.06)}summary:focus-visible,button:focus-visible{outline:2px solid var(--inkglass);outline-offset:2px}[data-kind=actions]{justify-self:end;min-width:0}.catalog[open]~[data-kind=actions]{grid-column:1/-1;justify-self:stretch}.catalog[open]~[data-kind=actions] .status-action-group{display:block}.catalog[open]~[data-kind=actions] .status-action-list{display:grid;gap:3px;max-height:19rem;overflow-y:auto;overscroll-behavior:contain;padding:3px 5px 4px 2px;scrollbar-width:thin}.catalog[open]~[data-kind=actions] :is([data-action-item^=pick_],[data-action-item^=again_]){display:grid;justify-items:stretch;gap:2px}.catalog[open]~[data-kind=actions] .status-action-button{display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left;color:var(--status-ink);background:var(--paper);border:1px solid var(--status-line);font-weight:500}.catalog[open]~[data-kind=actions] .status-action-button:after{color:var(--inkglass);font-size:12px;white-space:nowrap}.catalog[open]~[data-kind=actions] [data-action-item]:before{font-size:12px;font-weight:650;color:var(--inkglass);padding:5px 3px 1px}.status-card-utilities{margin:1px 0 0}.status-edit-trigger{display:none}.status-action-log{color:var(--status-muted)}[data-layout-root]:not(:has([data-kind=actions])) .catalog{display:none}@container status-panel (max-width:440px){[data-layout-root]{padding:11px;gap:6px 8px}.lesson summary b{font-size:17px}.step>small{float:none;margin:0}.status-action-button{padding-inline:9px}.score:before{padding-left:4px}.catalog>summary{font-size:13px}}@container status-panel (max-width:310px){[data-layout-root]{grid-template-columns:1fr}[data-kind=actions]{justify-self:stretch;grid-column:1}.status-action-button{width:100%}}@media(prefers-reduced-transparency:reduce){[data-layout-root]{background:var(--status-canvas);backdrop-filter:none;box-shadow:none}}:root:has(.cursor[data-value=\"0\"]):not(:has(.candidates>i)) .graduated{display:block}:root:has(.cursor[data-value=\"1\"]),:root:has(.cursor[data-value=\"0\"]):has(.candidates>.p11:first-child){--p11:block;--tag-p11:'当前课'} .current.p11{display:var(--p11,none)}.catalog:not([open])~[data-kind=actions] [data-action-item^=\"p11_\"]{display:var(--p11,none)}.lesson.p11:not([open])~.catalog:not([open])~[data-kind=actions] [data-action-item^=\"p11_\"]{display:none}:root:has(.p11 [data-value^=\"重练 · \"]) :is(.current-row.p11 span,.lesson.p11 summary small):after{content:'　✓ 重练中'}:root:has(.p11 :is([data-value=\"待练习\"],[data-value=\"重练 · 从头开始\"])) [data-step=\"p11_0\"]{display:block}:root:has(.p11 [data-value=\"已完成\"]){--state-p11:'✓ 已完成 · 重练'}:root:has(.p11 [data-value^=\"重练 · \"]){--state-p11:'✓ 重练中'}:root:has(.p11 [data-value]:not([data-value=\"已完成\"]):not([data-value=\"待练习\"]):not([data-value^=\"重练 · \"])){--state-p11:'接着学'}[data-action=pick_p11]:after,[data-action=again_p11]:after{content:var(--tag-p11,var(--state-p11,'开始')) '　›'}:root:has(.cursor[data-value=\"2\"]),:root:has(.cursor[data-value=\"0\"]):has(.candidates>.p12:first-child){--p12:block;--tag-p12:'当前课'} .current.p12{display:var(--p12,none)}.catalog:not([open])~[data-kind=actions] [data-action-item^=\"p12_\"]{display:var(--p12,none)}.lesson.p12:not([open])~.catalog:not([open])~[data-kind=actions] [data-action-item^=\"p12_\"]{display:none}:root:has(.p12 [data-value^=\"重练 · \"]) :is(.current-row.p12 span,.lesson.p12 summary small):after{content:'　✓ 重练中'}:root:has(.p12 :is([data-value=\"待练习\"],[data-value=\"重练 · 从头开始\"])) [data-step=\"p12_0\"]{display:block}:root:has(.p12 :is([data-value=\"看到两个版本\"],[data-value=\"重练 · 看到两个版本\"])) [data-step=\"p12_1\"]{display:block}:root:has(.p12 [data-value=\"已完成\"]){--state-p12:'✓ 已完成 · 重练'}:root:has(.p12 [data-value^=\"重练 · \"]){--state-p12:'✓ 重练中'}:root:has(.p12 [data-value]:not([data-value=\"已完成\"]):not([data-value=\"待练习\"]):not([data-value^=\"重练 · \"])){--state-p12:'接着学'}[data-action=pick_p12]:after,[data-action=again_p12]:after{content:var(--tag-p12,var(--state-p12,'开始')) '　›'}:root:has(.cursor[data-value=\"3\"]),:root:has(.cursor[data-value=\"0\"]):has(.candidates>.p13:first-child){--p13:block;--tag-p13:'当前课'} .current.p13{display:var(--p13,none)}.catalog:not([open])~[data-kind=actions] [data-action-item^=\"p13_\"]{display:var(--p13,none)}.lesson.p13:not([open])~.catalog:not([open])~[data-kind=actions] [data-action-item^=\"p13_\"]{display:none}:root:has(.p13 [data-value^=\"重练 · \"]) :is(.current-row.p13 span,.lesson.p13 summary small):after{content:'　✓ 重练中'}:root:has(.p13 :is([data-value=\"待练习\"],[data-value=\"重练 · 从头开始\"])) [data-step=\"p13_0\"]{display:block}:root:has(.p13 [data-value=\"已完成\"]){--state-p13:'✓ 已完成 · 重练'}:root:has(.p13 [data-value^=\"重练 · \"]){--state-p13:'✓ 重练中'}:root:has(.p13 [data-value]:not([data-value=\"已完成\"]):not([data-value=\"待练习\"]):not([data-value^=\"重练 · \"])){--state-p13:'接着学'}[data-action=pick_p13]:after,[data-action=again_p13]:after{content:var(--tag-p13,var(--state-p13,'开始')) '　›'}:root:has(.cursor[data-value=\"4\"]),:root:has(.cursor[data-value=\"0\"]):has(.candidates>.p14:first-child){--p14:block;--tag-p14:'当前课'} .current.p14{display:var(--p14,none)}.catalog:not([open])~[data-kind=actions] [data-action-item^=\"p14_\"]{display:var(--p14,none)}.lesson.p14:not([open])~.catalog:not([open])~[data-kind=actions] [data-action-item^=\"p14_\"]{display:none}:root:has(.p14 [data-value^=\"重练 · \"]) :is(.current-row.p14 span,.lesson.p14 summary small):after{content:'　✓ 重练中'}:root:has(.p14 :is([data-value=\"待练习\"],[data-value=\"重练 · 从头开始\"])) [data-step=\"p14_0\"]{display:block}:root:has(.p14 [data-value=\"已完成\"]){--state-p14:'✓ 已完成 · 重练'}:root:has(.p14 [data-value^=\"重练 · \"]){--state-p14:'✓ 重练中'}:root:has(.p14 [data-value]:not([data-value=\"已完成\"]):not([data-value=\"待练习\"]):not([data-value^=\"重练 · \"])){--state-p14:'接着学'}[data-action=pick_p14]:after,[data-action=again_p14]:after{content:var(--tag-p14,var(--state-p14,'开始')) '　›'}:root:has(.cursor[data-value=\"5\"]),:root:has(.cursor[data-value=\"0\"]):has(.candidates>.p21:first-child){--p21:block;--tag-p21:'当前课'} .current.p21{display:var(--p21,none)}.catalog:not([open])~[data-kind=actions] [data-action-item^=\"p21_\"]{display:var(--p21,none)}.lesson.p21:not([open])~.catalog:not([open])~[data-kind=actions] [data-action-item^=\"p21_\"]{display:none}:root:has(.p21 [data-value^=\"重练 · \"]) :is(.current-row.p21 span,.lesson.p21 summary small):after{content:'　✓ 重练中'}:root:has(.p21 :is([data-value=\"待练习\"],[data-value=\"重练 · 从头开始\"])) [data-step=\"p21_0\"]{display:block}:root:has(.p21 :is([data-value=\"找到了编号来源\"],[data-value=\"重练 · 找到了编号来源\"])) [data-step=\"p21_1\"]{display:block}:root:has(.p21 :is([data-value=\"看到本会话已改\"],[data-value=\"重练 · 看到本会话已改\"])) [data-step=\"p21_2\"]{display:block}:root:has(.p21 [data-value=\"已完成\"]){--state-p21:'✓ 已完成 · 重练'}:root:has(.p21 [data-value^=\"重练 · \"]){--state-p21:'✓ 重练中'}:root:has(.p21 [data-value]:not([data-value=\"已完成\"]):not([data-value=\"待练习\"]):not([data-value^=\"重练 · \"])){--state-p21:'接着学'}[data-action=pick_p21]:after,[data-action=again_p21]:after{content:var(--tag-p21,var(--state-p21,'开始')) '　›'}:root:has(.cursor[data-value=\"6\"]),:root:has(.cursor[data-value=\"0\"]):has(.candidates>.p22:first-child){--p22:block;--tag-p22:'当前课'} .current.p22{display:var(--p22,none)}.catalog:not([open])~[data-kind=actions] [data-action-item^=\"p22_\"]{display:var(--p22,none)}.lesson.p22:not([open])~.catalog:not([open])~[data-kind=actions] [data-action-item^=\"p22_\"]{display:none}:root:has(.p22 [data-value^=\"重练 · \"]) :is(.current-row.p22 span,.lesson.p22 summary small):after{content:'　✓ 重练中'}:root:has(.p22 :is([data-value=\"待练习\"],[data-value=\"重练 · 从头开始\"])) [data-step=\"p22_0\"]{display:block}:root:has(.p22 :is([data-value=\"看到了保存提示\"],[data-value=\"重练 · 看到了保存提示\"])) [data-step=\"p22_1\"]{display:block}:root:has(.p22 [data-value=\"已完成\"]){--state-p22:'✓ 已完成 · 重练'}:root:has(.p22 [data-value^=\"重练 · \"]){--state-p22:'✓ 重练中'}:root:has(.p22 [data-value]:not([data-value=\"已完成\"]):not([data-value=\"待练习\"]):not([data-value^=\"重练 · \"])){--state-p22:'接着学'}[data-action=pick_p22]:after,[data-action=again_p22]:after{content:var(--tag-p22,var(--state-p22,'开始')) '　›'}:root:has(.cursor[data-value=\"7\"]),:root:has(.cursor[data-value=\"0\"]):has(.candidates>.p23:first-child){--p23:block;--tag-p23:'当前课'} .current.p23{display:var(--p23,none)}.catalog:not([open])~[data-kind=actions] [data-action-item^=\"p23_\"]{display:var(--p23,none)}.lesson.p23:not([open])~.catalog:not([open])~[data-kind=actions] [data-action-item^=\"p23_\"]{display:none}:root:has(.p23 [data-value^=\"重练 · \"]) :is(.current-row.p23 span,.lesson.p23 summary small):after{content:'　✓ 重练中'}:root:has(.p23 :is([data-value=\"待练习\"],[data-value=\"重练 · 从头开始\"])) [data-step=\"p23_0\"]{display:block}:root:has(.p23 :is([data-value=\"库里有按钮帮助\"],[data-value=\"重练 · 库里有按钮帮助\"])) [data-step=\"p23_1\"]{display:block}:root:has(.p23 :is([data-value=\"选书已保存\"],[data-value=\"重练 · 选书已保存\"])) [data-step=\"p23_2\"]{display:block}:root:has(.p23 [data-value=\"已完成\"]){--state-p23:'✓ 已完成 · 重练'}:root:has(.p23 [data-value^=\"重练 · \"]){--state-p23:'✓ 重练中'}:root:has(.p23 [data-value]:not([data-value=\"已完成\"]):not([data-value=\"待练习\"]):not([data-value^=\"重练 · \"])){--state-p23:'接着学'}[data-action=pick_p23]:after,[data-action=again_p23]:after{content:var(--tag-p23,var(--state-p23,'开始')) '　›'}:root:has(.cursor[data-value=\"8\"]),:root:has(.cursor[data-value=\"0\"]):has(.candidates>.p31:first-child){--p31:block;--tag-p31:'当前课'} .current.p31{display:var(--p31,none)}.catalog:not([open])~[data-kind=actions] [data-action-item^=\"p31_\"]{display:var(--p31,none)}.lesson.p31:not([open])~.catalog:not([open])~[data-kind=actions] [data-action-item^=\"p31_\"]{display:none}:root:has(.p31 [data-value^=\"重练 · \"]) :is(.current-row.p31 span,.lesson.p31 summary small):after{content:'　✓ 重练中'}:root:has(.p31 :is([data-value=\"待练习\"],[data-value=\"重练 · 从头开始\"])) [data-step=\"p31_0\"]{display:block}:root:has(.p31 :is([data-value=\"本会话已启用\"],[data-value=\"重练 · 本会话已启用\"])) [data-step=\"p31_1\"]{display:block}:root:has(.p31 [data-value=\"已完成\"]){--state-p31:'✓ 已完成 · 重练'}:root:has(.p31 [data-value^=\"重练 · \"]){--state-p31:'✓ 重练中'}:root:has(.p31 [data-value]:not([data-value=\"已完成\"]):not([data-value=\"待练习\"]):not([data-value^=\"重练 · \"])){--state-p31:'接着学'}[data-action=pick_p31]:after,[data-action=again_p31]:after{content:var(--tag-p31,var(--state-p31,'开始')) '　›'}:root:has(.cursor[data-value=\"9\"]),:root:has(.cursor[data-value=\"0\"]):has(.candidates>.p32:first-child){--p32:block;--tag-p32:'当前课'} .current.p32{display:var(--p32,none)}.catalog:not([open])~[data-kind=actions] [data-action-item^=\"p32_\"]{display:var(--p32,none)}.lesson.p32:not([open])~.catalog:not([open])~[data-kind=actions] [data-action-item^=\"p32_\"]{display:none}:root:has(.p32 [data-value^=\"重练 · \"]) :is(.current-row.p32 span,.lesson.p32 summary small):after{content:'　✓ 重练中'}:root:has(.p32 :is([data-value=\"待练习\"],[data-value=\"重练 · 从头开始\"])) [data-step=\"p32_0\"]{display:block}:root:has(.p32 :is([data-value=\"工作目录已选好\"],[data-value=\"重练 · 工作目录已选好\"])) [data-step=\"p32_1\"]{display:block}:root:has(.p32 :is([data-value=\"只读模块已启用\"],[data-value=\"重练 · 只读模块已启用\"])) [data-step=\"p32_2\"]{display:block}:root:has(.p32 [data-value=\"已完成\"]){--state-p32:'✓ 已完成 · 重练'}:root:has(.p32 [data-value^=\"重练 · \"]){--state-p32:'✓ 重练中'}:root:has(.p32 [data-value]:not([data-value=\"已完成\"]):not([data-value=\"待练习\"]):not([data-value^=\"重练 · \"])){--state-p32:'接着学'}[data-action=pick_p32]:after,[data-action=again_p32]:after{content:var(--tag-p32,var(--state-p32,'开始')) '　›'}:root:has(.cursor[data-value=\"10\"]),:root:has(.cursor[data-value=\"0\"]):has(.candidates>.p33:first-child){--p33:block;--tag-p33:'当前课'} .current.p33{display:var(--p33,none)}.catalog:not([open])~[data-kind=actions] [data-action-item^=\"p33_\"]{display:var(--p33,none)}.lesson.p33:not([open])~.catalog:not([open])~[data-kind=actions] [data-action-item^=\"p33_\"]{display:none}:root:has(.p33 [data-value^=\"重练 · \"]) :is(.current-row.p33 span,.lesson.p33 summary small):after{content:'　✓ 重练中'}:root:has(.p33 :is([data-value=\"待练习\"],[data-value=\"重练 · 从头开始\"])) [data-step=\"p33_0\"]{display:block}:root:has(.p33 :is([data-value=\"显示规则已启用\"],[data-value=\"重练 · 显示规则已启用\"])) [data-step=\"p33_1\"]{display:block}:root:has(.p33 [data-value=\"已完成\"]){--state-p33:'✓ 已完成 · 重练'}:root:has(.p33 [data-value^=\"重练 · \"]){--state-p33:'✓ 重练中'}:root:has(.p33 [data-value]:not([data-value=\"已完成\"]):not([data-value=\"待练习\"]):not([data-value^=\"重练 · \"])){--state-p33:'接着学'}[data-action=pick_p33]:after,[data-action=again_p33]:after{content:var(--tag-p33,var(--state-p33,'开始')) '　›'}:root:has(.cursor[data-value=\"11\"]),:root:has(.cursor[data-value=\"0\"]):has(.candidates>.p41:first-child){--p41:block;--tag-p41:'当前课'} .current.p41{display:var(--p41,none)}.catalog:not([open])~[data-kind=actions] [data-action-item^=\"p41_\"]{display:var(--p41,none)}.lesson.p41:not([open])~.catalog:not([open])~[data-kind=actions] [data-action-item^=\"p41_\"]{display:none}:root:has(.p41 [data-value^=\"重练 · \"]) :is(.current-row.p41 span,.lesson.p41 summary small):after{content:'　✓ 重练中'}:root:has(.p41 :is([data-value=\"待练习\"],[data-value=\"重练 · 从头开始\"])) [data-step=\"p41_0\"]{display:block}:root:has(.p41 :is([data-value=\"看到了缩略图\"],[data-value=\"重练 · 看到了缩略图\"])) [data-step=\"p41_1\"]{display:block}:root:has(.p41 [data-value=\"已完成\"]){--state-p41:'✓ 已完成 · 重练'}:root:has(.p41 [data-value^=\"重练 · \"]){--state-p41:'✓ 重练中'}:root:has(.p41 [data-value]:not([data-value=\"已完成\"]):not([data-value=\"待练习\"]):not([data-value^=\"重练 · \"])){--state-p41:'接着学'}[data-action=pick_p41]:after,[data-action=again_p41]:after{content:var(--tag-p41,var(--state-p41,'开始')) '　›'}:root:has(.cursor[data-value=\"12\"]),:root:has(.cursor[data-value=\"0\"]):has(.candidates>.p42:first-child){--p42:block;--tag-p42:'当前课'} .current.p42{display:var(--p42,none)}.catalog:not([open])~[data-kind=actions] [data-action-item^=\"p42_\"]{display:var(--p42,none)}.lesson.p42:not([open])~.catalog:not([open])~[data-kind=actions] [data-action-item^=\"p42_\"]{display:none}:root:has(.p42 [data-value^=\"重练 · \"]) :is(.current-row.p42 span,.lesson.p42 summary small):after{content:'　✓ 重练中'}:root:has(.p42 :is([data-value=\"待练习\"],[data-value=\"重练 · 从头开始\"])) [data-step=\"p42_0\"]{display:block}:root:has(.p42 :is([data-value=\"绘图预设已绑定\"],[data-value=\"重练 · 绘图预设已绑定\"])) [data-step=\"p42_1\"]{display:block}:root:has(.p42 [data-value=\"已完成\"]){--state-p42:'✓ 已完成 · 重练'}:root:has(.p42 [data-value^=\"重练 · \"]){--state-p42:'✓ 重练中'}:root:has(.p42 [data-value]:not([data-value=\"已完成\"]):not([data-value=\"待练习\"]):not([data-value^=\"重练 · \"])){--state-p42:'接着学'}[data-action=pick_p42]:after,[data-action=again_p42]:after{content:var(--tag-p42,var(--state-p42,'开始')) '　›'}:root:has(.cursor[data-value=\"13\"]),:root:has(.cursor[data-value=\"0\"]):has(.candidates>.p43:first-child){--p43:block;--tag-p43:'当前课'} .current.p43{display:var(--p43,none)}.catalog:not([open])~[data-kind=actions] [data-action-item^=\"p43_\"]{display:var(--p43,none)}.lesson.p43:not([open])~.catalog:not([open])~[data-kind=actions] [data-action-item^=\"p43_\"]{display:none}:root:has(.p43 [data-value^=\"重练 · \"]) :is(.current-row.p43 span,.lesson.p43 summary small):after{content:'　✓ 重练中'}:root:has(.p43 :is([data-value=\"待练习\"],[data-value=\"重练 · 从头开始\"])) [data-step=\"p43_0\"]{display:block}:root:has(.p43 :is([data-value=\"主音色已绑定\"],[data-value=\"重练 · 主音色已绑定\"])) [data-step=\"p43_1\"]{display:block}:root:has(.p43 [data-value=\"已完成\"]){--state-p43:'✓ 已完成 · 重练'}:root:has(.p43 [data-value^=\"重练 · \"]){--state-p43:'✓ 重练中'}:root:has(.p43 [data-value]:not([data-value=\"已完成\"]):not([data-value=\"待练习\"]):not([data-value^=\"重练 · \"])){--state-p43:'接着学'}[data-action=pick_p43]:after,[data-action=again_p43]:after{content:var(--tag-p43,var(--state-p43,'开始')) '　›'}.catalog[open]~[data-kind=actions] :is([data-action-item^=pick_p1],[data-action-item^=again_p1]):nth-child(1 of :is([data-action-item^=pick_p1],[data-action-item^=again_p1])):before{content:'聊天入门'}.catalog[open]~[data-kind=actions] :is([data-action-item^=pick_p2],[data-action-item^=again_p2]):nth-child(1 of :is([data-action-item^=pick_p2],[data-action-item^=again_p2])):before{content:'对话资料'}.catalog[open]~[data-kind=actions] :is([data-action-item^=pick_p3],[data-action-item^=again_p3]):nth-child(1 of :is([data-action-item^=pick_p3],[data-action-item^=again_p3])):before{content:'模块与工具'}.catalog[open]~[data-kind=actions] :is([data-action-item^=pick_p4],[data-action-item^=again_p4]):nth-child(1 of :is([data-action-item^=pick_p4],[data-action-item^=again_p4])):before{content:'图片与声音'}.current-strip{display:none}.catalog[open]~.current-strip{display:block;grid-column:1/-1}.current-row{padding:5px 11px;background:var(--pale);border-inline-start:3px solid var(--inkglass);font-size:13px}.current-row span{float:right;color:var(--inkglass)}:root:has(.cursor[data-value=\"0\"]) .current-strip{display:none}"
+  "html": "<article data-when='{\"field\":\"step\",\"op\":\"eq\",\"value\":\"认识「实体」和「会话」\"}'>\n<header><span>入门 · 认识 ChatsuPi</span><span>第 1 / 2 步</span></header>\n<h3>认识「实体」和「会话」</h3>\n<p>在 ChatsuPi 里，你可以和助手或角色聊天。看看窗口顶部：正在陪你练习的「ChatsuPi 操作向导」就是一个聊天对象，叫作实体。</p>\n\n<p class=\"result\">旁边的标题代表这段会话。在左侧「你的对话」里找到它。同一个实体可以有多段会话，聊天记录分开保存。</p>\n\n<details name=\"help\"><summary>左边没有列表？</summary><p>点左上角的「打开导航」或「展开导航」。点 ChatsuPi 回主页，选「继续练习」或「操作练习」就能回来。想让 AI 帮你改设置时，另一个「ChatsuPi 向导」负责这件事。</p></details>\n</article>\n<article data-when='{\"field\":\"step\",\"op\":\"eq\",\"value\":\"选好聊天用的模型\"}'>\n<header><span>入门 · 认识 ChatsuPi</span><span>第 2 / 2 步</span></header>\n<h3>选好聊天用的模型</h3>\n<p>连接决定向谁发请求，模型负责回答。点「配置模型」，选已有连接或「添加连接」。按你的情况展开下面的说明。</p>\n\n<p class=\"result\">添加模型后点「保存全局设置」。回到这里，点输入框旁的模型名，选中刚才添加的模型。</p>\n<aside>现在不方便接入？可以先学创建助手，等有了模型再回来试聊。</aside>\n<details name=\"help\"><summary>我有服务商提供的 API Key</summary><p>已有对应连接？展开「连接与凭据」，填入 API Key，点「保存凭据」。新连接按服务商说明选择接入方式，兼容接口还要填接口地址。点「保存并继续」，从列表添加模型，或点「手动添加模型」填写供应商模型 ID。不要把密钥发进聊天。</p></details>\n<details name=\"help\"><summary>我用 ChatGPT 订阅</summary><p>添加连接，接入方式选「ChatGPT 订阅」。点「保存并继续」，再点「登录 ChatGPT」，在浏览器里授权。回来后点「查看内置模型」，添加账户可用的模型。</p></details>\n<details name=\"help\"><summary>我在本机运行模型</summary><p>先启动本机模型服务。若它提供 OpenAI 兼容接口，选择该接入方式并填服务给出的地址。仅在服务明确免密时勾「此接口不需要 API Key」。保存后获取模型列表或手动添加。</p></details>\n</article>\n<article data-when='{\"field\":\"step\",\"op\":\"eq\",\"value\":\"发送第一条消息\"}'>\n<header><span>入门 · 第一次聊天</span><span>第 1 / 4 步</span></header>\n<h3>发送第一条消息</h3>\n<p>点「填入示例」试试下面的问候，或写一句自己的话。检查输入框里的文字，再点右下角「发送」。</p>\n<blockquote>你好，我第一次用 ChatsuPi。</blockquote>\n<p class=\"result\">你的消息下方会出现一条新回复。最上面的开场白不算这次回复。</p>\n<aside>发送会请求你选择的模型，可能使用额度。</aside>\n<details name=\"help\"><summary>按钮是灰色的，或没收到回答？</summary><p>输入文字后「生成回复」才会变成「发送」。若提示缺少凭据，检查当前模型的连接。若提示生成失败，按错误核对地址、模型 ID 和账户权限，修正后点「重试」。生成时可以点「停止生成」。</p></details>\n</article>\n<article data-when='{\"field\":\"step\",\"op\":\"eq\",\"value\":\"给同一个问题换个回答\"}'>\n<header><span>入门 · 第一次聊天</span><span>第 2 / 4 步</span></header>\n<h3>给同一个问题换个回答</h3>\n<p>在最新一条 AI 回复底部点「重新生成」。等回复完成，找到版本页码。</p>\n\n<p class=\"result\">同一条回复有了两个版本。点页码左边的箭头看上一版，右箭头再切回来。</p>\n\n<details name=\"help\"><summary>看不到回转箭头？</summary><p>先发一句话并等回答完成。把鼠标移到这条回复下方，或用 Tab 找「重新生成」。如果下面有课程面板，按钮在面板下方。开场白不能重新生成。</p></details>\n</article>\n<article data-when='{\"field\":\"step\",\"op\":\"eq\",\"value\":\"不发消息也能生成\"}'>\n<header><span>入门 · 第一次聊天</span><span>第 3 / 4 步</span></header>\n<h3>不发消息也能生成</h3>\n<p>输入框没有文字和附件时，点右下角「生成回复」。</p>\n\n<p class=\"result\">AI 会另说一条，聊天里不会多出你的消息。只有「发送」会提交输入框里的内容。</p>\n\n<details name=\"help\"><summary>想保留草稿？</summary><p>先跳过这一步，等草稿处理完再回来。不要为了练习删掉写好的内容。</p></details>\n</article>\n<article data-when='{\"field\":\"step\",\"op\":\"eq\",\"value\":\"续写或停止回复\"}'>\n<header><span>入门 · 第一次聊天</span><span>第 4 / 4 步</span></header>\n<h3>续写或停止回复</h3>\n<p>在末尾的 AI 回复下点「续写」。如果想提前结束，在输入框旁点「停止生成」。</p>\n\n<p class=\"result\">续写接在原文末尾。停止只结束这次生成，不会撤销已经执行的外部操作。</p>\n\n<details name=\"help\"><summary>这几个按钮有什么不同？</summary><p>「生成回复」另起一条，「续写」接着写，「重新生成」另存一个版本。回复很快时不用专门练习停止。</p></details>\n</article>\n<article data-when='{\"field\":\"step\",\"op\":\"eq\",\"value\":\"建一个写作助手\"}'>\n<header><span>入门 · 创建自己的助手</span><span>第 1 / 3 步</span></header>\n<h3>建一个写作助手</h3>\n<p>点「新建实体」，选「基础助手」，起名「写作搭档」，点「创建实体与会话」。还没接入模型时，先保留默认选择。创建不会请求模型。</p>\n\n<p class=\"result\">新会话会打开。以后点左侧列表里的操作向导会话，就能回到这一步。</p>\n\n<details name=\"help\"><summary>选哪个起点？</summary><p>「基础助手」已经有常用模块。「空白实体」要自己添加模块。预设只是起点，日后编辑预设不会修改已经创建的助手。已有助手也可以直接用。</p></details>\n</article>\n<article data-when='{\"field\":\"step\",\"op\":\"eq\",\"value\":\"约定助手的回答方式\"}'>\n<header><span>入门 · 创建自己的助手</span><span>第 2 / 3 步</span></header>\n<h3>约定助手的回答方式</h3>\n<p>在「写作搭档」旁点「⋯ → 实体设置 → 模块装配」，打开「回答规则」，写下「先说结论，再给一个例子」，保存实体。</p>\n\n<p class=\"result\">重新打开「回答规则」核对文字。能聊天后，问写作搭档「怎么写一个吸引人的开头？」看看回答顺序是否符合约定。</p>\n\n<details name=\"help\"><summary>只想临时试一次？</summary><p>直接把要求写在消息里。实体设置是这个助手的默认值，其他跟随默认值的会话也会受影响。没有「回答规则」时，可以添加「上下文文本」。</p></details>\n</article>\n<article data-when='{\"field\":\"step\",\"op\":\"eq\",\"value\":\"同一个助手，另开一个话题\"}'>\n<header><span>入门 · 创建自己的助手</span><span>第 3 / 3 步</span></header>\n<h3>同一个助手，另开一个话题</h3>\n<p>先点左侧的「写作搭档」，再点它旁边的「＋」新开会话。点原来的会话名就能切回去。</p>\n\n<p class=\"result\">两段聊天分开保存，助手的默认指令相同。新会话不会复制上一段消息。</p>\n\n<details name=\"help\"><summary>怎么找回之前的聊天？</summary><p>展开实体下的会话列表，或点左上 ChatsuPi 回到主页，在「最近会话」中找。要保留前半段消息另写结局，可以学「从这里分叉」。</p></details>\n</article>\n<article data-when='{\"field\":\"step\",\"op\":\"eq\",\"value\":\"改正一条消息\"}'>\n<header><span>入门 · 管理对话</span><span>第 1 / 4 步</span></header>\n<h3>改正一条消息</h3>\n<p>找一条自己的练习消息，点下方的铅笔「编辑」。改一个词，按 Ctrl 或 Cmd 加 Enter 保存。</p>\n\n<p class=\"result\">原位置显示修改后的文字和「已编辑」。下一次请求会用新内容，过去的回答不会自动重写。</p>\n\n<details name=\"help\"><summary>还没发过消息？</summary><p>也可以在开场白里试改一个词，再按 Esc 取消。修改已发送的消息后，要让 AI 重新回答，可以对末尾回复点「重新生成」。</p></details>\n</article>\n<article data-when='{\"field\":\"step\",\"op\":\"eq\",\"value\":\"保留文字，不让模型再读它\"}'>\n<header><span>入门 · 管理对话</span><span>第 2 / 4 步</span></header>\n<h3>保留文字，不让模型再读它</h3>\n<p>在一条练习消息下点眼睛图标「参与上下文」。看到「已排除」后，再点一次恢复。</p>\n\n<p class=\"result\">排除期间文字仍然看得见，但不会作为这条消息发给模型。恢复后标记消失。</p>\n\n<details name=\"help\"><summary>折叠内容也能排除吗？</summary><p>不能。折叠只改变显示。想核对下一次会发送哪些内容，可以打开「上下文预览」。</p></details>\n</article>\n<article data-when='{\"field\":\"step\",\"op\":\"eq\",\"value\":\"发送前看一眼模型会收到什么\"}'>\n<header><span>入门 · 管理对话</span><span>第 3 / 4 步</span></header>\n<h3>发送前看一眼模型会收到什么</h3>\n<p>在输入框写一句话，先别发送。点右上「上下文 → 上下文预览」，查找刚才的文字。</p>\n\n<p class=\"result\">这里能看到草稿和参与下一次请求的资料。关闭预览，草稿仍留在输入框。</p>\n\n<details name=\"help\"><summary>想看已经发过的请求？</summary><p>在对应回复下点「⋯ → 生成记录」，或从顶栏「⋯ → 历史请求」进入。过去的请求不会随消息编辑而改变。</p></details>\n</article>\n<article data-when='{\"field\":\"step\",\"op\":\"eq\",\"value\":\"从这里分叉\"}'>\n<header><span>入门 · 管理对话</span><span>第 4 / 4 步</span></header>\n<h3>从这里分叉</h3>\n<p>想用同一段开头试两种聊法？在这段练习的最后一条消息下点「⋯ → 从这里分叉」。</p>\n\n<p class=\"result\">左侧多了一段带「分叉」的会话，原会话还在。两边接下来的消息和练习进度各自保存。选较早的消息分叉时，只保留到那条为止。</p>\n\n<details name=\"help\"><summary>怎么没看到其他回复版本？</summary><p>分叉只复制当时选中的版本。切回原会话还能看其他版本。请在想继续练习的那一边记录进度。</p></details>\n</article>\n<article data-when='{\"field\":\"step\",\"op\":\"eq\",\"value\":\"入门回顾\"}'><h3>入门回顾</h3></article>\n<article data-when='{\"field\":\"step\",\"op\":\"eq\",\"value\":\"写下角色和开场白\"}'>\n<header><span>选修 · 创建自己的角色</span><span>第 1 / 3 步</span></header>\n<h3>写下角色和开场白</h3>\n<p>从「新建实体」选「1v1 RP」，起名「小林」，选好用户人设再创建。到「实体设置 → 模块装配 → 角色设定」填写角色名和身份，例如「旧书店的店主」。</p>\n\n<p class=\"result\">把开场白改成「想找哪一本书？」并保存。点小林旁的「＋」开新会话，就能看到这句话。</p>\n\n<details name=\"help\"><summary>为什么不能创建？</summary><p>这个预设的开场白需要用户称呼。没有可选人设时，先到「全局设置 → 用户人设」添加一份。开场白改动只对新会话生效。</p></details>\n</article>\n<article data-when='{\"field\":\"step\",\"op\":\"eq\",\"value\":\"让角色知道怎么称呼你\"}'>\n<header><span>选修 · 创建自己的角色</span><span>第 2 / 3 步</span></header>\n<h3>让角色知道怎么称呼你</h3>\n<p>在「全局设置 → 用户人设」添加一份人设，填写用户称呼并保存。到小林的「会话设置 → 用户人设」选中它。</p>\n\n<p class=\"result\">保存会话设置后问「你怎么称呼我？」。角色设定写的是对方，用户人设写的是你。</p>\n\n<details name=\"help\"><summary>怎样设定两人关系？</summary><p>在小林的「实体设置 → 模块装配」里找到「用户人设」，补充关系，例如「我是每周来借书的老顾客」。没有这个模块时先添加，已有会话还需纳入。</p></details>\n</article>\n<article data-when='{\"field\":\"step\",\"op\":\"eq\",\"value\":\"换上立绘和背景\"}'>\n<header><span>选修 · 创建自己的角色</span><span>第 3 / 3 步</span></header>\n<h3>换上立绘和背景</h3>\n<p>打开小林的「实体设置 → 外观」，选一张自己可以使用的图片作立绘或背景，预览满意后保存。</p>\n\n<p class=\"result\">回到小林的单聊查看画面。头像、立绘和背景可以分别设置。</p>\n\n<details name=\"help\"><summary>只想换这一次的画面？</summary><p>单聊右上角「⋯ → 会话画面」可以临时替换。只改画面不会把图片作为消息附件发给模型。</p></details>\n</article>\n<article data-when='{\"field\":\"step\",\"op\":\"eq\",\"value\":\"找出回答里的资料来源\"}'>\n<header><span>选修 · 让 AI 用上你的资料</span><span>第 1 / 5 步</span></header>\n<h3>找出回答里的资料来源</h3>\n<p>向操作向导发送下面的问题。再点「上下文 → 会话资料与历史注释」，展开「练习编号」的正文。</p>\n<blockquote>这次的练习编号是多少？</blockquote>\n<p class=\"result\">对照回答与正文。模型能看到这条资料，是因为它参与了当前会话的上下文。</p>\n\n<details name=\"help\"><summary>回答里找不到编号？</summary><p>点条目文字而不是开关，核对正文是否启用。也可以在「上下文预览」里搜索练习编号。</p></details>\n</article>\n<article data-when='{\"field\":\"step\",\"op\":\"eq\",\"value\":\"只改这段对话里的编号\"}'>\n<header><span>选修 · 让 AI 用上你的资料</span><span>第 2 / 5 步</span></header>\n<h3>只改这段对话里的编号</h3>\n<p>在「练习编号」点「编辑贡献 → 启用覆盖并编辑」，把正文里的数字改成你选的新数字，点「保存贡献」。</p>\n<blockquote>这次的练习编号是多少？</blockquote>\n<p class=\"result\">再问一次，对照新编号。旧消息不变，其他会话仍然使用原来的资料。</p>\n\n<details name=\"help\"><summary>怎么恢复？</summary><p>到同一条资料的「恢复默认」中选「正文」。清空文字仍算覆盖，不等于恢复默认。</p></details>\n</article>\n<article data-when='{\"field\":\"step\",\"op\":\"eq\",\"value\":\"留一条学习笔记\"}'>\n<header><span>选修 · 让 AI 用上你的资料</span><span>第 3 / 5 步</span></header>\n<h3>留一条学习笔记</h3>\n<p>在「上下文 → 记忆本 → 查看与编辑条目」打开「我的学习进度」。把今天学会的事写进「记忆正文」，点「保存条目」。</p>\n<blockquote>我的学习进度记了什么？</blockquote>\n<p class=\"result\">重新打开条目核对文字。这个本子属于当前会话，不会替课程目录打勾。</p>\n\n<details name=\"help\"><summary>需要授权 AI 写入吗？</summary><p>自己编辑不需要。这个练习条目默认常驻，保存后也可以发下面的问题核对。普通新会话有独立的本子，分叉则会复制会话记忆。</p></details>\n</article>\n<article data-when='{\"field\":\"step\",\"op\":\"eq\",\"value\":\"准备一本关键词手册\"}'>\n<header><span>选修 · 让 AI 用上你的资料</span><span>第 4 / 5 步</span></header>\n<h3>准备一本关键词手册</h3>\n<p>在「世界书库」点「新建世界书」，命名为「按钮帮助」。添加条目「分叉按钮」，关键词填「从这里分叉」，正文写「另开会话，原聊天保留」，保存全局设置。</p>\n\n<p class=\"result\">库里有了「按钮帮助」。世界书能在提到关键词时提供对应的资料。</p>\n\n<details name=\"help\"><summary>有配套文件？</summary><p>也可以点「导入酒馆 JSON」，选择「按钮帮助.json」，检查条目再保存。它和状态面板用的「课程导航.json」不是同一种文件。</p></details>\n</article>\n<article data-when='{\"field\":\"step\",\"op\":\"eq\",\"value\":\"不发送也能查看关键词命中\"}'>\n<header><span>选修 · 让 AI 用上你的资料</span><span>第 5 / 5 步</span></header>\n<h3>不发送也能查看关键词命中</h3>\n<p>点顶栏「切换世界书」，选「自定义」，勾「按钮帮助」，点「保存选书」。填入示例但别发送，再打开书本图标。</p>\n<blockquote>从这里分叉</blockquote>\n<p class=\"result\">能看到命中的「分叉按钮」及来源。本次只改了这段会话的选书。</p>\n\n<details name=\"help\"><summary>还没打字就命中了？</summary><p>最近的有效消息也可能触发关键词。练完可以恢复「跟随实体默认」，再移除这几个练习字。</p></details>\n</article>\n<article data-when='{\"field\":\"step\",\"op\":\"eq\",\"value\":\"看看向导装了哪些模块\"}'>\n<header><span>选修 · 组合能力</span><span>第 1 / 5 步</span></header>\n<h3>看看向导装了哪些模块</h3>\n<p>打开操作向导的「实体设置 → 模块装配」。找到「练习编号」和「显示本机日期」，先不改动。</p>\n\n<p class=\"result\">两项都是「上下文文本」，却可以分别命名和启停。一个模块就是一项能单独装卸的能力。</p>\n\n<details name=\"help\"><summary>只想在这里试用？</summary><p>关闭实体设置，去「上下文 → 模块参与」选「本会话启用」。如果显示「未纳入」，先点「纳入当前会话」。练完选回「跟随实体」。</p></details>\n</article>\n<article data-when='{\"field\":\"step\",\"op\":\"eq\",\"value\":\"让模板自动填入日期\"}'>\n<header><span>选修 · 组合能力</span><span>第 2 / 5 步</span></header>\n<h3>让模板自动填入日期</h3>\n<p>在「上下文 → 模块参与」把「显示本机日期」设为「本会话启用」。展开「会话资料与历史注释」里的同名正文。</p>\n\n<p class=\"result\">对比模板和展开后的日期。模板宏会在准备输入时换成实际值，不用发送消息。</p>\n\n<details name=\"help\"><summary>日期没有展开？</summary><p>确认该条目已启用且开启模板模式，再看「上下文预览」。练完把模块设回「跟随实体」。</p></details>\n</article>\n<article data-when='{\"field\":\"step\",\"op\":\"eq\",\"value\":\"只改显示，不改原文\"}'>\n<header><span>选修 · 组合能力</span><span>第 3 / 5 步</span></header>\n<h3>只改显示，不改原文</h3>\n<p>在「模块参与」中仅为本会话启用「替换回复标记」。发送示例，展开回复下的「正则处理 · 查看原文」。</p>\n<blockquote>请只回复这一行：按钮名称：发送</blockquote>\n<p class=\"result\">聊天显示「按钮：发送」，原文多了「名称」二字。练完把模块设回「跟随实体」。</p>\n\n<details name=\"help\"><summary>没有替换标记？</summary><p>这条规则只匹配行首的「按钮名称：」。如果模型多写了引号或改了标点，就不会命中。</p></details>\n</article>\n<article data-when='{\"field\":\"step\",\"op\":\"eq\",\"value\":\"给回答附一张操作清单\"}'>\n<header><span>选修 · 组合能力</span><span>第 4 / 5 步</span></header>\n<h3>给回答附一张操作清单</h3>\n<p>打开「上下文 → 模块参与」，把「回复后列操作清单」设为「本会话启用」。发送示例，等处理结束再看回复下方。</p>\n<blockquote>怎么新开一段会话？</blockquote>\n<p class=\"result\">点「查看操作清单」就能单独读到步骤。练完选回「跟随实体」。</p>\n<aside>启用后，每次发送都会额外请求一次会话模型。</aside>\n<details name=\"help\"><summary>清单没出现？</summary><p>看这条回复的「处理记录」，检查应答后处理是否执行和报错。处理失败不代表主回复失败。</p></details>\n</article>\n<article data-when='{\"field\":\"step\",\"op\":\"eq\",\"value\":\"先提取问题，再回答\"}'>\n<header><span>选修 · 组合能力</span><span>第 5 / 5 步</span></header>\n<h3>先提取问题，再回答</h3>\n<p>在「模块参与」里仅为本会话启用「发送前提取问题」，发送示例。打开这条回复的「处理记录」。</p>\n<blockquote>我不想删除消息，只想不让模型读到它，应该点哪里？</blockquote>\n<p class=\"result\">查看回答前提取的「操作目标」。原消息仍保留，练完把模块设回「跟随实体」。</p>\n<aside>这一步会额外请求一次会话模型。两项处理同时开启就会多请求两次。</aside>\n<details name=\"help\"><summary>和操作清单有什么不同？</summary><p>前处理准备本次回答要用的材料，后处理整理已经生成的内容。两项可以独立开关。</p></details>\n</article>\n<article data-when='{\"field\":\"step\",\"op\":\"eq\",\"value\":\"选一个安全的练习目录\"}'>\n<header><span>选修 · 使用工具与授权</span><span>第 1 / 3 步</span></header>\n<h3>选一个安全的练习目录</h3>\n<p>新建一个空文件夹，只放一份「练习.txt」，在里面写一个自选的校验词。到「会话设置」选择这个工作目录并保存。</p>\n\n<p class=\"result\">重新打开会话设置，核对目录。选目录只划定范围，还没批准读取。</p>\n<aside>不要选择含私人文件或密钥的目录。</aside>\n<details name=\"help\"><summary>有现成的练习文件吗？</summary><p>也可以把示例里的「练习.txt」复制到空文件夹。不要在聊天里提前告诉向导校验词，下一步才能核对它是否真的读到了。</p></details>\n</article>\n<article data-when='{\"field\":\"step\",\"op\":\"eq\",\"value\":\"只授权读取一个文件\"}'>\n<header><span>选修 · 使用工具与授权</span><span>第 2 / 3 步</span></header>\n<h3>只授权读取一个文件</h3>\n<p>在「模块参与」里为本会话启用「只读练习文件」。发送示例，核对授权卡上的工具、目录和文件名，符合预期才点「允许这次调用」。</p>\n<blockquote>请读取工作目录里的练习.txt，告诉我文件中的校验词。</blockquote>\n<p class=\"result\">打开文件对照校验词。练完把模块设回「跟随实体」，不需要时清除工作目录。</p>\n<aside>文件内容可能发给当前模型。已有授权或开启自动通过时，工具可能直接执行。</aside>\n<details name=\"help\"><summary>没有授权卡？</summary><p>确认模型支持工具调用，到「上下文 → 工具与授权」看可用工具和已有授权。拒绝也可以继续学习。没有成功的工具记录就不能认定读过文件。</p></details>\n</article>\n<article data-when='{\"field\":\"step\",\"op\":\"eq\",\"value\":\"请向导读一个公开网页\"}'>\n<header><span>选修 · 使用工具与授权</span><span>第 3 / 3 步</span></header>\n<h3>请向导读一个公开网页</h3>\n<p>在「模块参与」里为本会话启用「读取网页」。输入「请读取这个网页并引用标题：」并附上一个公开网址。核对站点后再授权。</p>\n\n<p class=\"result\">把回答与网页标题、工具结果对照。练完把模块设回「跟随实体」。</p>\n<aside>会访问目标网站，返回内容可能发给模型。</aside>\n<details name=\"help\"><summary>网页打不开？</summary><p>登录页和依赖脚本加载的页面可能读不到。不要发送带访问令牌的链接。只读取公开网页不需要开启搜索。</p></details>\n</article>\n<article data-when='{\"field\":\"step\",\"op\":\"eq\",\"value\":\"发送一张截图\"}'>\n<header><span>选修 · 图片与声音</span><span>第 1 / 3 步</span></header>\n<h3>发送一张截图</h3>\n<p>选能接收图片的聊天模型。点「添加图片」，选一张不含隐私的截图。核对缩略图，输入「截图右下角的按钮写着什么？」再发送。</p>\n\n<p class=\"result\">把回答和截图对照。识别已有图片用的是聊天模型，不需要绘图服务。</p>\n<aside>发送会把图片交给当前模型。</aside>\n<details name=\"help\"><summary>模型不支持图片？</summary><p>先移除缩略图，再选能看图的模型，或跳过这一步。有示例文件时也可以用「聊天窗口.png」。</p></details>\n</article>\n<article data-when='{\"field\":\"step\",\"op\":\"eq\",\"value\":\"给回复配一幅插画\"}'>\n<header><span>选修 · 图片与声音</span><span>第 2 / 3 步</span></header>\n<h3>给回复配一幅插画</h3>\n<p>先在「全局设置 → 绘图预设」配置服务。到「实体设置 → 模块装配 → 对话插画」选预设，启用并保存。</p>\n\n<p class=\"result\">在回复下点「⋯ → 画一张」，填「桌面上的一盏台灯」。点「生成插画」，成功后图片会出现在这条回复下。</p>\n<aside>实际绘图可能计费。先核对服务和描述，失败时不要连续重试。</aside>\n<details name=\"help\"><summary>菜单里没有「画一张」？</summary><p>核对绘图预设，再看「模块参与」中是否已纳入并启用。没准备服务可以跳过。</p></details>\n</article>\n<article data-when='{\"field\":\"step\",\"op\":\"eq\",\"value\":\"听一条语音回复\"}'>\n<header><span>选修 · 图片与声音</span><span>第 3 / 3 步</span></header>\n<h3>听一条语音回复</h3>\n<p>在「全局设置 → 语音合成」准备服务和音色。到「实体设置 → 模块装配 → 角色语音」选择主音色，启用并保存。</p>\n\n<p class=\"result\">在回复下点「⋯ → 生成语音」，核对内容，再合成并播放。</p>\n<aside>使用云服务会发送朗读文字，可能计费。只使用有权使用的音色。</aside>\n<details name=\"help\"><summary>不想给所有会话开启？</summary><p>保存音色配置后，不打开实体默认开关，只在「模块参与」里选「本会话启用」。</p></details>\n</article>\n<article data-when='{\"field\":\"step\",\"op\":\"eq\",\"value\":\"让两个实体一起聊天\"}'>\n<header><span>选修 · 多人对话</span><span>第 1 / 3 步</span></header>\n<h3>让两个实体一起聊天</h3>\n<p>准备两个自己的实体。在「你的对话」旁点「新建多人会话」，选人、填场景名，创建会话。</p>\n\n<p class=\"result\">顶栏出现组合头像。场景收纳这组成员的会话，每次回复仍由一位成员发言。</p>\n\n<details name=\"help\"><summary>想沿用已有聊天？</summary><p>在自己的单聊顶栏点「⋯ → 邀请成员」。已有消息会保留。请不要把这段练习单聊改成多人会话，以便回来继续学习。</p></details>\n</article>\n<article data-when='{\"field\":\"step\",\"op\":\"eq\",\"value\":\"指定下一位发言者\"}'>\n<header><span>选修 · 多人对话</span><span>第 2 / 3 步</span></header>\n<h3>指定下一位发言者</h3>\n<p>进入多人会话，在输入框工具栏点「下一位」，选一名成员，再发一句「你怎么看？」。</p>\n\n<p class=\"result\">核对回答署名。想让成员接着前文说话，也可以留空点「生成回复」。</p>\n\n<details name=\"help\"><summary>如何换发言顺序？</summary><p>点组合头像打开「本场成员与情况」调整顺序。单次点名不会改变默认排列。</p></details>\n</article>\n<article data-when='{\"field\":\"step\",\"op\":\"eq\",\"value\":\"控制自动接话次数\"}'>\n<header><span>选修 · 多人对话</span><span>第 3 / 3 步</span></header>\n<h3>控制自动接话次数</h3>\n<p>在多人会话点组合头像，展开「本场成员与情况」。把「每次自动接话上限」设为自己愿意尝试的次数并保存。</p>\n\n<p class=\"result\">想试时留空点「自动接话」。达到上限就结束，也可以中途点「停止接话」。</p>\n<aside>自动接话会连续发起模型请求。只查看设置也可以完成本步。</aside>\n<details name=\"help\"><summary>只想让一个人回答？</summary><p>改用「下一位」点名，再点「生成回复」。选择「由模型选择」时，选人也会额外请求模型。</p></details>\n</article>\n<article data-when='{\"field\":\"step\",\"op\":\"eq\",\"value\":\"请配置向导帮忙\"}'>\n<header><span>选修 · 自由探索</span><span>第 1 / 4 步</span></header>\n<h3>请配置向导帮忙</h3>\n<p>从自己的单聊顶栏点「⋯ → 让助手调整此会话」。看看输入框带入的会话引用，试着描述想改的地方。</p>\n\n<p class=\"result\">例如「把这段会话的阅读布局改为连续阅读」。发送后先核对提案目标和改动范围，想采用才批准。</p>\n\n<details name=\"help\"><summary>两个向导有什么区别？</summary><p>操作向导带你亲手练习。内置的「ChatsuPi 向导」能用配置工具提出修改。登录和填写密钥仍需你在本机设置里完成。</p></details>\n</article>\n<article data-when='{\"field\":\"step\",\"op\":\"eq\",\"value\":\"认识交互状态面板\"}'>\n<header><span>选修 · 自由探索</span><span>第 2 / 4 步</span></header>\n<h3>认识交互状态面板</h3>\n<p>点聊天顶栏的「定位当前状态面板」。现在看到的课程导航就是一个状态面板，点「课程目录」看看哪些步骤已完成。</p>\n\n<p class=\"result\">切换课程只更新这段会话的学习位置，不会发送消息。其他实体可以用面板记录任务、物品或故事进度。</p>\n\n<details name=\"help\"><summary>怎么自己做一个？</summary><p>在「全局设置 → 状态面板库」新建面板，先试用样例，再绑定到自己的实体。其他面板的动作也可能触发生成，点击前先看说明。</p></details>\n</article>\n<article data-when='{\"field\":\"step\",\"op\":\"eq\",\"value\":\"把常用组合存成预设\"}'>\n<header><span>选修 · 自由探索</span><span>第 3 / 4 步</span></header>\n<h3>把常用组合存成预设</h3>\n<p>在自己的「实体设置」底部选择另存为预设，取一个好辨认的名字。再打开左侧「预设库」查找它。</p>\n\n<p class=\"result\">下次新建实体就可以复用这份起始配置。更改预设不会追溯修改原来的实体。</p>\n\n<details name=\"help\"><summary>想复用角色但单独改写？</summary><p>如果角色设定引用了共享库，先复制到本地再修改。直接改共享设定会影响其他引用者。</p></details>\n</article>\n<article data-when='{\"field\":\"step\",\"op\":\"eq\",\"value\":\"分享实体，不带走聊天记录\"}'>\n<header><span>选修 · 自由探索</span><span>第 4 / 4 步</span></header>\n<h3>分享实体，不带走聊天记录</h3>\n<p>在自己的实体旁点「⋯」导出实体 JSON。要试导入，在「新建实体 → 从文件导入」里选中它，检查内容。</p>\n\n<p class=\"result\">创建后得到独立副本。只想预览可以取消。实体文件包含模块配置和实体图片，不包含聊天记录。</p>\n<aside>分享前检查提示词、资料和图片，移除不想公开的内容。</aside>\n<details name=\"help\"><summary>换电脑后还需要配置什么？</summary><p>模型凭据在新设备重新填写。世界书和状态面板等全局资源要单独准备并重新绑定。</p></details>\n</article>\n<article data-when='{\"field\":\"step\",\"op\":\"eq\",\"value\":\"学习回顾\"}'><h3>学习回顾</h3></article>\n<details class=\"catalog\"><summary>课程目录</summary></details>\n<panel-actions source=\"fixed\"></panel-actions>",
+  "css": "[data-layout-root] {\n  --accent: var(--status-accent);\n  --wash: color-mix(in srgb, var(--accent) 6%, var(--status-canvas));\n  --line: color-mix(in srgb, var(--accent) 15%, var(--status-line));\n  padding: 18px 21px 14px;\n  gap: 12px;\n  border: 1px solid var(--line);\n  border-radius: 16px;\n  background: linear-gradient(135deg, var(--wash), transparent 48%), var(--status-canvas);\n  color: var(--status-ink);\n  font-size: 14px;\n  line-height: 1.68;\n}\narticle, .practice { display: grid; gap: 9px; min-width: 0; }\narticle > *, .practice > * { margin: 0; min-width: 0; }\nheader, .row, .tools, .move, .index-title, .meter { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }\nheader, .row, .index-title { justify-content: space-between; }\nheader, .meter, .count { color: var(--status-muted); font-size: 13px; font-variant-numeric: tabular-nums; }\nheader span:first-child { color: var(--accent); font-weight: 600; }\nh3 { font-size: 20px; line-height: 1.4; letter-spacing: .01em; }\n.result { color: color-mix(in srgb, var(--status-ink) 72%, var(--status-muted)); }\nblockquote { background: var(--wash); border-inline-start: 3px solid var(--accent); padding: 7px 12px; border-radius: 2px 8px 8px 2px; }\naside, .feedback { font-size: 13px; color: var(--status-muted); }\nsummary { width: fit-content; font-size: 13px; color: var(--accent); cursor: pointer; font-weight: 550; }\ndetails p { font-size: 14px; margin: 6px 0 0; padding: 10px 13px; background: var(--wash); border-radius: 9px; }\n.status-unavailable-actions, .status-action-list [data-action-item^=go_], .status-action-list [data-action-item]:has(.hint),\n.catalog[open] ~ [data-kind=actions] [data-action-item]:not([data-action-item^=go_]),\n[data-layout-root]:has(.practice) .catalog, [data-layout-root]:has(.directory, .success) article, [data-layout-root]:not(:has([data-kind=actions])) .catalog { display: none; }\n.catalog[open] ~ [data-kind=actions] [data-action-item^=go_]:not(:has(.hint)) { display: grid; }\n.practice button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 6px 10px; min-height: 34px; color: var(--accent); cursor: pointer; font: inherit; font-weight: 550; font-size: 13px; line-height: 1.5; border-radius: 8px; }\n.practice svg { flex: none; }\n.practice button:hover:enabled { background: var(--wash); }\n.practice button:disabled { cursor: default; opacity: .6; }\n.practice button:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }\n.practice .secondary { border: 1px solid var(--line); background: var(--status-canvas); }\n.practice .primary, .practice .primary:hover:enabled { background: var(--accent); color: var(--status-canvas); padding-inline: 14px; }\n.practice .primary:hover:enabled { filter: brightness(1.12); }\n.practice .tools:empty { display: none; }\n.practice .row { border-top: 1px solid var(--status-line); padding-top: 12px; gap: 7px 14px; }\n.practice .move { margin-left: auto; gap: 3px; }\n.practice .feedback { display: flex; align-items: center; gap: 7px; }\n.practice .feedback.ready { color: var(--accent); }\n.practice.success h3 { display: flex; align-items: center; gap: 8px; font-size: 17px; color: var(--accent); }\n.practice.success .row { border-top: 0; padding-top: 2px; }\n.practice .progress { display: inline-flex; align-items: center; gap: 8px; }\n.practice .progress i { width: 56px; height: 4px; background: var(--line); border-radius: 5px; }\n.practice .progress b { display: block; height: 100%; border-radius: inherit; background: var(--accent); }\n.practice .index-title { padding-bottom: 10px; border-bottom: 1px solid var(--status-line); }\n.index-title h3 { margin: 0; font-size: 18px; }\n.practice .chapter-list, .practice .chapter-steps { display: grid; gap: 4px; grid-template-columns: repeat(2, minmax(0, 1fr)); }\n.practice .chapter-list button, .practice .chapter-steps button { min-height: 42px; justify-content: start; text-align: left; color: var(--status-ink); font-size: 14px; font-weight: 450; }\n.practice .chapter-list button.current, .practice .chapter-steps button[aria-current] { color: var(--accent); background: var(--wash); font-weight: 650; }\n.practice .count { margin-inline-start: auto; white-space: nowrap; }\n.practice .section-title { margin: 4px 0 0 10px; color: var(--accent); font-size: 13px; font-weight: 600; }\n.practice .chapter-steps { grid-template-columns: minmax(0, 1fr); }\n@container status-panel (max-width: 560px) {\n  [data-layout-root] { padding: 14px; gap: 10px; }\n  article { gap: 7px; }\n  h3 { font-size: 18px; }\n  .practice .chapter-list { gap: 4px 8px; }\n  .practice .chapter-list button { min-height: 36px; padding: 6px 4px; flex-wrap: wrap; gap: 3px; }\n  .practice .chapter-list svg { display: none; }\n  .practice .move { width: 100%; justify-content: flex-end; }\n  .practice .move > :first-child { margin-right: auto; }\n  .practice .row { padding-top: 8px; }\n}\n@container status-panel (max-width: 355px) {\n  [data-layout-root] { padding: 11px; }\n  .practice button { padding: 5px 7px; }\n  .practice .primary { padding-inline: 8px; }\n  .practice .move svg, .practice .progress i { display: none; }\n  .practice .chapter-list button { font-size: 13px; align-content: center; }\n  .practice .chapter-list .count { flex-basis: 100%; font-size: 12px; }\n}\n"
 }
