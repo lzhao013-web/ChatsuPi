@@ -31,10 +31,10 @@ ChatsuPi 是基于 Electron 的本地桌面 AI 聊天客户端。助手和角色
 ## 开发与验证
 
 - 依赖和脚本统一使用 Bun，版本以根目录 `package.json` 为准。安装用 `bun install --frozen-lockfile`，不混用包管理器。
-- 代码改动优先运行 `bun run typecheck`、`bun run lint` 和覆盖受影响行为的定向测试。用 Vitest 验证纯逻辑和协议，涉及 IPC、原生 SQLite 或桌面交互时用 Electron 验证。
+- 代码改动优先运行 `bun run typecheck`、`bun run lint` 和覆盖受影响行为的 Vitest 定向测试。
 - 测试覆盖正式入口可达的行为，断言用户可见结果、持久化状态或协议输出。相同风险在最直接的一层验证，桌面测试聚焦跨层流程。测试替身和数据准备留在测试侧。
-- 日常开发按改动范围运行 Electron 测试，不默认跑 `bun run test:electron`。已有包含本次应用改动的构建产物时，用 `bun run playwright test <测试文件>` 定向验证，必要时用 `-g` 进一步筛选。构建产物缺失或过期时，先运行 `bun run build`，再跑定向测试。
-- `bun run test:electron` 会重新构建并运行整套桌面测试，留给发布前、影响范围较广且需要完整回归的改动，或用户明确要求全量验证时使用。
+- **默认不运行 Playwright 桌面测试，包括定向用例。** 不把它作为日常开发、提交或推送前的例行检查。只有用户明确要求，或必须在 Electron 中才能验证关键行为（如 IPC、原生 SQLite 或桌面交互）时才运行。
+- 确需运行时，只选能覆盖该行为的最少用例，用 `bun run playwright test <测试文件> -g '<用例名>'` 定向验证。仅在构建产物缺失或过期时先运行 `bun run build`。`bun run test:electron` 会重新构建并运行整套桌面测试，仅在确需完整回归或用户明确要求全量验证时使用。
 - 桌面测试使用隐藏窗口，以 `CHATSUPI_USER_DATA` 隔离真实数据。需要可见窗口时先征得用户同意。真实接口测试只使用明确获准的地址、模型和测试凭据。
 - 按实际执行的检查报告结果。模拟接口不能替代真实服务验收，三平台路径测试不能替代各平台安装验证。命令与适用范围见[运行与验证](doc/guides/running-and-testing.md)。
 
