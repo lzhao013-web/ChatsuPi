@@ -174,6 +174,26 @@ test('初始状态留在上下文，第一轮使用手动设定并将状态附�
   expect(requests[0].messages[0].content).toContain('"value":65')
 })
 
+test('定位当前状态面板：长对话首次展开和从状态变化切回时，一次点击就能看到面板操作', async () => {
+  const opening = (await load()).session!.messages[0]
+  await command({ type: 'message.save', ...await target(), messageId: opening.id, role: 'assistant', enabled: true,
+    text: '雾气笼罩码头，远处传来汽笛声。\n\n'.repeat(30) })
+  await page.reload(); await openSession(page, '面板会话')
+  const jump = page.getByRole('button', { name: '定位当前状态面板' })
+  const initial = page.getByRole('region', { name: '初始状态面板' })
+  await jump.click()
+  await expect(initial).toBeFocused()
+  await expect(initial.frameLocator('iframe').getByRole('button', { name: '编辑当前状态' })).toBeInViewport({ ratio: 1 })
+
+  await command({ type: 'generate', ...await target() })
+  await settle()
+  const latest = page.getByRole('region', { name: '当前状态面板 · 港口面板' })
+  await latest.getByRole('tab', { name: /状态变化/ }).click()
+  await jump.click()
+  await expect(latest.getByRole('tab', { name: '状态面板 · 港口面板' })).toBeFocused()
+  await expect(latest.frameLocator('iframe').getByRole('button', { name: '编辑当前状态' })).toBeInViewport({ ratio: 1 })
+})
+
 test('绑定实体公开内容：同款面板跟随所属成员，正文覆盖与回复快照独立', async () => {
   const state = await load(), entity = state.currentEntity!, group = structuredClone(state.global.statusPanels![0])
   group.id = randomUUID(); group.styles[0].id = randomUUID(); group.styles[0].name = '公开资料面板'; state.global.statusPanels!.push(group)
@@ -817,7 +837,7 @@ test('交互面板：试用不会写入会话，正式动作保存属性并参�
   await expect(surface.getByRole('button', { name: '赶路', exact: true })).toBeVisible()
   await expect.poll(() => panel.evaluate((element) => element.scrollWidth <= element.clientWidth && window.innerWidth <= 510)).toBe(true)
   await captureWindow(app, test.info().outputPath('interactive-travel-panel-narrow.png'))
-  reply = '短休已经完成。后来搬运木箱，又消耗 1 点体力。'
+  reply = '驿站的商队正在为出发做准备。\n\n'.repeat(16) + '短休已经完成。后来搬运木箱，又消耗 1 点体力。'
   changes = [{ field: 'energy', delta: -1, evidence: '搬运木箱，又消耗 1 点体力' }]
   await command({ type: 'generate', ...await target() })
   await settle()
@@ -835,7 +855,7 @@ test('交互面板：试用不会写入会话，正式动作保存属性并参�
   await latest.getByRole('button', { name: '收起状态面板与变化' }).click()
   await page.getByRole('button', { name: '定位当前状态面板' }).press('Enter')
   await expect(latest.getByRole('tab', { name: '状态面板 · 旅行角色卡' })).toBeFocused()
-  await expect(latest.frameLocator('iframe').getByRole('button', { name: '赶路', exact: true })).toBeVisible()
+  await expect(latest.frameLocator('iframe').getByRole('button', { name: '赶路', exact: true })).toBeInViewport({ ratio: 1 })
   const previous = page.locator(`[data-message-id="${saved.statusPanel!.current!.messageId}"]`)
   reply = '山路就在前方。'; changes = []
   await command({ type: 'generate', ...await target() })

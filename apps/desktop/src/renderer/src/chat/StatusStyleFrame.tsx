@@ -35,6 +35,10 @@ export function StatusStyleFrame({ title, css, sources, resources, children }: {
       theme.observe(el, { attributes: true, attributeFilter: ['class', 'data-theme', 'style'] })
     }
     const resize = new ResizeObserver(() => {
+      if (!host.clientWidth) {
+        host.removeAttribute('data-frame-sized')
+        return
+      }
       const height = doc.body.getBoundingClientRect().height
       host.style.height = `${Math.ceil(height)}px`
       doc.documentElement.toggleAttribute('data-scroll', height > host.clientHeight + 1)

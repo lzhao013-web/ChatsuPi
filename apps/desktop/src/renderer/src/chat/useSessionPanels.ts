@@ -53,7 +53,14 @@ export function useSessionPanels(state: ChatState | null, draftState: ReturnType
       if (!section) return
       const focus = section.querySelector<HTMLElement>('[data-status-tab="panel"]') ?? section
       focus.focus({ preventScroll: true })
-      section.scrollIntoView({ block: 'start' })
+      const scroll = () => section.scrollIntoView({ block: 'start' })
+      const frame = section.querySelector('iframe.status-style-frame:not([data-frame-sized])')
+      if (!frame) return scroll()
+      const ready = new MutationObserver(() => {
+        ready.disconnect()
+        if (document.activeElement === focus) scroll()
+      })
+      ready.observe(frame, { attributeFilter: ['data-frame-sized'] })
     })
   }
   return { statusPanel, statusTurns, statusOperations, actionPanels, jumpToStatus, statusViews, statusViewKey,
