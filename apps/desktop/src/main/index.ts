@@ -161,7 +161,7 @@ async function bootstrap(): Promise<void> {
     },
     savePreset: (entity, name) => chat.entities.saveConfigurationPreset(entity, name),
     scene: id => chat.entities.configurationScene(id),
-    create: (name, modules, target, preset, sourceSessionId) => chat.entities.startConfiguredEntity(name, modules, target, preset, sourceSessionId),
+    create: (...args) => chat.entities.createConfiguredEntity(...args),
     get members() { return chat.memberActions },
     target: id => chat.entities.configurationTarget(id),
     addRule: (id, version, name, text) => chat.addSessionInstruction(id, version, name, text),

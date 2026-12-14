@@ -263,12 +263,19 @@ test('配置向导：创建只读助手、拒绝与执行、作用范围和结�
   expect((await load()).entities.map(e => e.name)).toEqual(['ChatsuPi 向导'])
   const second = await run(guide, 'create_chat_entity', { ...blueprint, sceneId: null })
   expect(second.call.changePreview?.text).toContain('通用实体')
+  expect(second.call.changePreview?.text).toContain('不创建单聊')
   await page.getByRole('button', { name: '应用本次修改' }).click()
-  await finish(guide, second.run)
-  await page.getByRole('button', { name: '打开「小说审稿 / 对话 1」' }).click()
-  const catalog = await load(), entity = catalog.entities.find(e => e.name === '小说审稿')!
+  const catalog = await finish(guide, second.run), entity = catalog.entities.find(e => e.name === '小说审稿')!
   expect(entity.instances.map(i => i.name)).toContain('项目约定')
-  const target = catalog.sessions.find(s => s.entityId === entity.id)!.id
+  expect(catalog.sessions.map(s => s.id)).toEqual([guide])
+  expect(receipt(catalog)).toMatchObject({ status: 'applied', entityId: entity.id, instanceIds: entity.instances.map(i => i.instanceId) })
+  expect(receipt(catalog)).not.toHaveProperty('sessionId')
+  await page.getByRole('button', { name: '打开「小说审稿」' }).click()
+  await page.getByRole('dialog', { name: '小说审稿 · 实体设置' }).getByRole('button', { name: '取消' }).click()
+  await page.getByRole('button', { name: '小说审稿', exact: true }).click()
+  await page.getByRole('button', { name: '开始新会话' }).click()
+  await expect(page.getByRole('heading', { name: '对话 1', exact: true })).toBeVisible()
+  const target = (await load()).sessions.find(s => s.entityId === entity.id)!.id
   const sibling = await command({ type: 'session.create', entityId: entity.id, title: '另一段审稿' }); if (sibling.kind !== 'session') throw new Error('未建会话')
   const initial = await load(target)
   expect(initial.session!.settings.workspaceDirectory).toBeNull()
@@ -299,6 +306,31 @@ test('配置向导：创建只读助手、拒绝与执行、作用范围和结�
   expect(books.map(b => b.name)).toEqual(['剧情线索'])
   expect(JSON.parse(String(requests.at(-1)!.messages.findLast(m => m.role === 'tool')!.content))).toMatchObject({ status: 'applied', sessionId: target, instanceId: books[0].instanceId })
   expect((await load(sibling.id)).memoryBooks).toEqual([])
+})
+
+test('配置向导：先创建角色再配置，首次单聊才按最新设定和默认人设展开开场白', async () => {
+  await configureModel(page, { provider: { kind: 'openai-compatible', baseUrl: endpoint, modelId: 'test-model', authMode: 'none' }, maxTokens: 256, temperature: null })
+  const guide = await command({ type: 'guide.open' })
+  if (guide.kind !== 'session') throw new Error('未打开向导')
+  await proposeSetting(guide.id, { name: '领航员', preset: '1v1 RP', instructions: '', capabilities: ['entity_memory', 'session_memory'] }, 'create_chat_entity')
+  const created = await decideSetting(guide.id, true)
+  const { entityId, instanceIds } = receipt(created)
+  expect(created.entities.find(e => e.id === entityId)?.name).toBe('领航员')
+  expect(created.sessions.map(s => s.id)).toEqual([guide.id])
+  await proposeSetting(guide.id, { scope: 'entity', target: entityId, edits: [setField(['instances', instanceIds[0], 'config', 'opening'], '{{user}}，启航！')] })
+  const configured = await decideSetting(guide.id, true)
+  const persona = { id: randomUUID(), name: '阿洛', description: '船长' }
+  await command({ type: 'global.save', config: { ...configured.global, personas: [persona], defaultUserPersonaId: persona.id } })
+  const start = () => proposeSetting(guide.id, { scope: 'entity', target: entityId }, 'create_session')
+  await start()
+  const refused = await decideSetting(guide.id, false)
+  expect(refused.sessions.map(s => s.id)).toEqual([guide.id])
+  expect(refused.entities).toEqual(configured.entities)
+  await start()
+  const { sessionId } = receipt(await decideSetting(guide.id, true))
+  const saved = await load(sessionId)
+  expect(saved.session).toMatchObject({ entityId, settings: { userPersonaId: persona.id }, messages: [{ author: 'initial', text: '阿洛，启航！' }] })
+  expect(saved.memoryBooks.map(book => book.scope).sort()).toEqual(['entity', 'session'])
 })
 
 test('配置向导：预设或目标已有文件工具时，不为重复装配请求审批', async () => {
@@ -408,8 +440,8 @@ for (const kind of ['entity', 'session'] as const) test(`配置向导：用创�
   const lookupCall = (await finish(guide.id, lookup)).toolCalls.find(c => c.runId === lookup)!
   expect(lookupCall.status).toBe('succeeded')
   const schema = JSON.parse(JSON.parse(lookupCall.result).content[0].text)
-  responsePlan = ['tool', 'tool', 'answer']; toolNames = ['create_chat_entity']; toolArgs = () => ({ name, instructions: '', capabilities: [] })
-  await edit(guide.id, { type: 'send', text: `新建「${name}」，给${kind === 'session' ? '首个单聊' : '新实体'}装配面板。` })
+  responsePlan = ['tool', 'tool', 'tool', 'answer']; toolNames = ['create_chat_entity']; toolArgs = () => ({ name, instructions: '', capabilities: [] })
+  await edit(guide.id, { type: 'send', text: `新建「${name}」，${kind === 'session' ? '开一段单聊并给这段单聊装配面板' : '给新实体装配面板后再开一段单聊'}。` })
   const create = await waiting(guide.id)
   const tool = requests[0].tools?.find(t => t.function.name === 'assemble_status_panel')?.function
   expect(tool?.description).toContain('draftId')
@@ -421,25 +453,39 @@ for (const kind of ['entity', 'session'] as const) test(`配置向导：用创�
   expect(guidance).toContain('省略 actions、contextRules、modelActions、replyChoices 或 css 会沿用当前值')
   expect(guidance).toContain('两种标记都必须提供非空 label')
   const design: unknown = JSON.parse(guidance.split('完整示例：')[1])
-  toolNames = ['assemble_status_panel']
-  toolArgs = () => {
+  toolArgs = toolName => {
     // 模拟模型只从刚收到的工具消息取 ID，不从应用状态推断目标。
     const result = requests.at(-1)?.messages.findLast(m => m.role === 'tool')?.content
     const ids = typeof result === 'string' ? JSON.parse(result.slice(result.lastIndexOf('\n') + 1)) : {}
-    return { kind, target: ids[`${kind}Id`], name: '审稿台', design }
+    return toolName === 'create_session' ? { scope: 'entity', target: ids.entityId } : { kind, target: ids[`${kind}Id`], name: '审稿台', design }
   }
   const approve = (call: typeof create) => command({ type: 'tool.approve', sessionId: guide.id, runId: call.runId, callId: call.callId, approvalId: call.approval!.id, decision: 'once' })
-  await approve(create)
-  const proposal = await waiting(guide.id)
-  expect(proposal.targetChoices).toBeUndefined(); expect(proposal.changePreview).toMatchObject({ kind: 'configuration', title: '装配「审稿台」' })
-  const before = await load(), entity = before.entities.find(e => e.name === name && !previous.some(old => old.id === e.id))!
-  const session = before.sessions.find(s => s.entityId === entity.id)!
-  expect(proposal.args).toMatchObject({ kind, target: kind === 'entity' ? entity.id : session.id })
-  expect(entity.instances).toEqual([])
-  await approve(proposal); await finish(guide.id, create.runId)
-  const saved = await load(session.id)
+  let pending = create
+  const steps = kind === 'entity' ? ['assemble_status_panel', 'create_session'] : ['create_session', 'assemble_status_panel']
+  for (const step of steps) {
+    toolNames = [step]
+    await approve(pending)
+    pending = await waiting(guide.id)
+    expect(pending.targetChoices).toBeUndefined()
+    const before = await load(), entity = before.entities.find(e => e.name === name && !previous.some(old => old.id === e.id))!
+    const sessions = before.sessions.filter(s => s.entityId === entity.id)
+    if (step === 'create_session') {
+      expect(sessions).toHaveLength(0)
+      expect(pending.args).toMatchObject({ scope: 'entity', target: entity.id })
+    } else {
+      expect(entity.instances).toEqual([])
+      expect(sessions).toHaveLength(kind === 'entity' ? 0 : 1)
+      expect(pending.changePreview).toMatchObject({ kind: 'configuration', title: '装配「审稿台」' })
+      expect(pending.args).toMatchObject({ kind, target: kind === 'entity' ? entity.id : sessions[0].id })
+    }
+  }
+  await approve(pending)
+  const done = await finish(guide.id, create.runId)
+  const sessions = done.sessions.filter(s => s.id !== guide.id && !previous.some(old => old.id === s.entityId))
+  expect(sessions).toHaveLength(1)
+  const saved = await load(sessions[0].id)
   expect(saved.currentEntity!.instances.map(i => i.moduleId)).toContain('status-panel')
-  expect(saved.statusPanel?.name).toBe(kind === 'session' ? '审稿台' : undefined)
+  expect(saved.statusPanel?.name).toBe('审稿台')
   for (const old of previous) expect(saved.entities.find(e => e.id === old.id)).toEqual(old)
 })
 

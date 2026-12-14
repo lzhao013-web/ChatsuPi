@@ -54,7 +54,7 @@ export const guideTopics = [
     lines: [
       '助手与 RP 都是实体，无需切模式。按职责拆分模块：审稿助手用一份系统区「上下文文本」写“先指出矛盾，再给改法”，另一份以用户角色放在历史之前作风格样本。两份可单独编辑、停用、排序。',
       'create_chat_entity 例：{"name":"审稿员","instructions":"先指出矛盾，再给改法。","capabilities":[]}。可传 preset 复制模块，instructions 和 capabilities 是追加，完全沿用时传空串和空数组。先检查预设是否已有相同的单实例模块。',
-      '省略 sceneId 或填 null 创建通用实体和首个单聊。首个单聊沿用当前模型配置，不复制人设、目录或授权。后续改实体用返回的 entityId，改首个单聊用 sessionId。给已有通用实体另开单聊用 create_session，scope:entity，target 填实体 ID。',
+      '省略 sceneId 或填 null 只建通用实体。用返回的 entityId 继续装配。只有用户明确要求开聊，才在装配完成后调用 create_session，scope:"entity"，target 填 entityId。单聊使用全局默认模型和人设，纳入当时的模块。也可在侧栏选实体，点「开始新会话」。',
       '改名、图片或默认回复展示用 update_entity_profile。改系统文本的默认正文用 set_entity_instruction，保留原模板开关。改角色、历史区资料或模板开关用 update_app_settings。',
       '例：“再加一条不代替我行动”用 {"target":"林","operation":"append","text":"不代替我行动。"}。局部改写用 replace_text，match 必须在原文中恰好出现一次，text 填替代文字。先授权检查匹配，再核对修改预览。匹配失败不要改用全文替换。instruction 可指定实例 ID。明确重写全文才用 replace，独立规则用 create 和 name。新增后旧会话不自动纳入。',
       '快捷装配用 attach_entity_capability，capability 选 read_files、session_memory 或 entity_memory，另填 name。kind:entity 只改默认装配，kind:session 同时纳入指定单聊。其他模块查 module-assembly。',
@@ -87,7 +87,7 @@ export const guideTopics = [
       '参考「1v1 RP」组合：character 负责角色身份与开场白，user-persona 引用用户人设，另用两份 context-text 分管表达规则和背景。例：“林守着旧灯塔，回答前先确认来船方向。用简短口语，不替玩家作决定。”',
       '实体显示名不等于角色名。character 的本地 config 用 name、description、personality、background、opening 等字段。共享设定只用 {profileId:角色设定ID}，跟随 global / characterProfiles；要独立改写先复制为本地配置，不能混填。',
       '用户称呼与背景来自 global / personas，由 session / userPersonaId 选择。user-persona 的 config.relationship 只写双方关系。{{char}}、{{user}} 依赖有效绑定。仅改本会话称呼用 adjust_session_option 的 variable.save，提供 instanceId、name 和 value。',
-      '开场白 opening 和备选 alternateOpenings 在新建单聊时展开一次，不请求模型。改模板不重写旧消息。开场白用 {{user}} 时，创建前要有用户人设；create_chat_entity 的首个单聊不带人设，可在界面选择人设后从预设创建。',
+      '开场白 opening 和备选 alternateOpenings 在新建单聊时展开一次，不请求模型。改模板不重写旧消息。开场白用 {{user}} 时，可先创建角色。用 create_session 开聊前要选好全局默认人设，手动新建实体时可为首个单聊单独选择人设。',
       '固定背景拆进世界书，发展中的约定用记忆本，数值和按钮用状态面板。多个独立发言者用多人场景，不重复装配角色设定。',
     ],
   },

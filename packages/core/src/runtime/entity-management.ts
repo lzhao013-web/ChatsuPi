@@ -58,8 +58,7 @@ export class EntityManagement {
       case 'entity.create': {
         const preset = command.presetId === null ? null : this.presets.get(command.presetId)
         const entity: Entity = { id: randomUUID(), name: command.name, revision: 1, instances: preset ? instantiatePreset(preset) : [] }
-        this.dependencies.registry.forGlobal(global).validate(entity.instances)
-        this.store.transaction(() => { this.store.insertEntity(entity); this.seedMemory(entity.instances, entity.id, null) })
+        this.createEntity(entity, global)
         return { kind: 'entity', id: entity.id }
       }
       case 'entity.save': this.saveEntity(command); break
@@ -213,16 +212,21 @@ export class EntityManagement {
     if (!scene) throw new ToolError('目标场景不存在，请核对 catalog / scene 中的场景 ID。', { code: 'target_not_found' })
     return { sceneId, name: scene.name || '未命名场景', revision: scene.revision }
   }
-  startConfiguredEntity(name: string, modules: ModuleTemplate[], target: { modelProfileId: string } | SceneTarget, base?: { id: string; revision: number }, sourceSessionId?: string) {
+  createConfiguredEntity(name: string, modules: ModuleTemplate[], scene?: SceneTarget, base?: { id: string; revision: number }, sourceSessionId?: string) {
     const instances = base ? instantiatePreset(this.presets.get(base.id, base.revision)) : []
     const entity: Entity = { id: randomUUID(), revision: 1, name, instances: [...instances, ...instantiatePreset({ modules })] }
     const instanceIds = entity.instances.map(i => i.instanceId)
-    if ('sceneId' in target) {
-      this.createSceneEntity(entity, target, this.store.configs.global(), undefined, sourceSessionId)
-      return { entityId: entity.id, sceneId: target.sceneId, instanceIds }
+    const global = this.store.configs.global()
+    if (scene) {
+      this.createSceneEntity(entity, scene, global, undefined, sourceSessionId)
+      return { entityId: entity.id, sceneId: scene.sceneId, instanceIds }
     }
-    const sessionId = this.startEntity(entity, { modelProfileId: target.modelProfileId, workspaceDirectory: null, userPersonaId: null })
-    return { entityId: entity.id, sessionId, instanceIds }
+    this.createEntity(entity, global)
+    return { entityId: entity.id, instanceIds }
+  }
+  private createEntity(entity: Entity, global: GlobalConfiguration) {
+    this.dependencies.registry.forGlobal(global).validate(entity.instances)
+    this.store.transaction(() => { this.store.insertEntity(entity); this.seedMemory(entity.instances, entity.id, null) })
   }
   private createSceneEntity(entity: Entity, target: SceneTarget, global: GlobalConfiguration, images?: Record<string, string>, sourceSessionId?: string) {
     this.dependencies.registry.forGlobal(global).validate(entity.instances)
@@ -238,7 +242,7 @@ export class EntityManagement {
       if (images) this.dependencies.restoreEntityImages(images)
     })
   }
-  private startEntity(entity: Entity, settings: SessionSettings, global = this.store.configs.global(), images?: Record<string, string>): string {
+  private startEntity(entity: Entity, settings: SessionSettings, global: GlobalConfiguration, images?: Record<string, string>): string {
     this.dependencies.registry.forGlobal(global).validate(entity.instances)
     const session = this.newSession(entity, '对话 1', settings, global)
     this.store.transaction(() => {

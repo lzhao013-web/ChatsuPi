@@ -184,7 +184,7 @@ export function settingsTools(access: SettingsAccess): ToolContribution[] {
   } }, { toolId: 'create-session', scope: async raw => parseToolArguments(createSessionArgs, raw).scope === 'entity'
     ? '为已有实体新建单聊，不修改原会话' : '在已有场景新建会话，不修改默认阵容或原会话',
     resolveTargets: raw => { const args = parseToolArguments(createSessionArgs, raw); return targets(args.scope, args) }, tool: {
-    name: 'create_session', label: '新建会话', description: '为已有通用实体新建单聊，或在已有场景另开会话。不创建实体或场景，不复制历史。指定场景成员前可查 scene / memberIds。返回新会话的 sessionId，后续配置使用该 ID。', parameters: z.toJSONSchema(createSessionArgs),
+    name: 'create_session', label: '新建会话', description: '用户明确要求开聊时，为通用实体新建单聊，或在已有场景另开会话。新实体先完成装配，再用 entityId 新建单聊。不复制历史。指定场景成员前可查 scene / memberIds。返回新会话的 sessionId，后续配置使用该 ID。', parameters: z.toJSONSchema(createSessionArgs),
     prepareChange: async raw => {
       const args = parseToolArguments(createSessionArgs, raw)
       const kind = args.scope === 'entity' ? '单聊' : '场景会话'

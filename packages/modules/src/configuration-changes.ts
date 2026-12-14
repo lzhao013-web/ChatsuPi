@@ -25,19 +25,18 @@ export function change(title: string, text: string, apply: () => ReturnType<type
 }
 
 export function prepareEntityCreation(actions: ConfigurationActions, sourceSessionId: string | undefined, name: string,
-  target: { modelProfileId: string } | ReturnType<ConfigurationActions['scene']>, modules: ModuleTemplate[],
+  scene: ReturnType<ConfigurationActions['scene']> | undefined, modules: ModuleTemplate[],
   description: string, base?: ReturnType<ConfigurationActions['preset']>) {
   actions.validateModuleAssembly([...(base?.moduleIds ?? []), ...modules.map(m => m.moduleId)])
-  const scene = 'sceneId' in target ? target : undefined
   const summary = [
     scene ? `归属：「${scene.name}」专属（场景 ID：${scene.sceneId}）。加入默认名册，不创建单聊，也不加入已有会话。`
-      : '归属：通用实体。创建首个单聊，沿用当前会话的模型配置。工作目录为空，不复制人设或授权。',
+      : '归属：通用实体。本次不创建单聊。以后开始新会话时，会纳入当时已装配的模块。',
     ...(base ? [`从预设「${base.name}」复制：${base.modules.join('、') || '无模块'}`] : []),
     `新增模块：${modules.map(m => m.name).join('、') || '无'}`,
     ...(description ? [`\n${description}`] : []),
   ].join('\n')
   return change(`新建「${name}」`, summary, () => {
-    const { instanceIds, ...result } = actions.create(name, modules, target, base, sourceSessionId)
-    return output(scene ? `已创建场景专属实体「${name}」并加入默认名册。未创建单聊。` : `已创建通用实体「${name}」及首个单聊。`, result, { instanceIds })
+    const { instanceIds, ...result } = actions.create(name, modules, scene, base, sourceSessionId)
+    return output(scene ? `已创建场景专属实体「${name}」并加入默认名册。未创建单聊。` : `已创建通用实体「${name}」，未创建单聊。`, result, { instanceIds })
   })
 }

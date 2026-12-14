@@ -34,7 +34,7 @@ export interface ConfigurationActions {
   saveEntity: (entity: Entity, patch: EntityPatch) => Promise<void>
   savePreset: (entity: Entity, name: string) => string
   scene: (id: string) => { sceneId: string; name: string; revision: number }
-  create: ChatService['entities']['startConfiguredEntity']
+  create: ChatService['entities']['createConfiguredEntity']
   diagnose: ChatService['query']['diagnose']
   panelDraftOwner: (sessionId: string) => string
   target: (id: string) => Target
@@ -71,16 +71,16 @@ export function configurationTools(actions: ConfigurationActions): ModuleDefinit
       }
       function targets(kind: Kind, args: { target: string }) { return matches(kind, args.target).map(r => ({ ...r, args: { ...args, target: r.id } })) }
       const tools: ToolContribution[] = [{ toolId: 'create', scope: async raw => parseToolArguments(createArgs, raw).sceneId
-        ? '新建场景专属实体并加入场景默认名册' : '新建通用实体和首个单聊',
+        ? '新建场景专属实体并加入场景默认名册' : '新建通用实体，不创建单聊',
         resolveTargets: raw => { const args = parseToolArguments(createArgs, raw); return args.preset ? matches('preset', args.preset).map(r => ({ ...r, args: { ...args, preset: r.id } })) : undefined }, tool: {
-          name: 'create_chat_entity', label: '创建实体', description: '默认创建通用实体和首个单聊，返回 entityId 和 sessionId。指定 sceneId 则直接创建该场景的专属实体，加入默认名册，不创建单聊，不加入已有会话，返回 entityId 和 sceneId。继续配置新实体用返回的 entityId，不按名称重新查找。两种归属均可复制预设并补充规则或能力，不授予工具权限。', parameters: parameters(createArgs),
+          name: 'create_chat_entity', label: '创建实体', description: '只创建实体，不建会话，不授予工具权限。用返回的 entityId 继续装配，不按名称重新查找。默认创建通用实体，仅当用户明确要求开聊时，在装配完成后再用 create_session 新建单聊。指定 sceneId 则创建专属实体并加入场景默认名册，不加入已有会话，另返回 sceneId。', parameters: parameters(createArgs),
           prepareChange: async raw => {
             const { name, instructions, capabilities, preset, sceneId } = parseToolArguments(createArgs, raw)
             const base = preset ? actions.preset(preset) : undefined
             const scene = sceneId ? actions.scene(sceneId) : undefined
             const modules = capabilities.map(capabilityModule)
             if (instructions) modules.unshift(instructionModule(instructions))
-            return prepareEntityCreation(actions, sessionId, name, scene ?? { modelProfileId }, modules, instructions ? `回答规则：\n${instructions}` : '', base)
+            return prepareEntityCreation(actions, sessionId, name, scene, modules, instructions ? `回答规则：\n${instructions}` : '', base)
           },
         } }, { toolId: 'inspect', scope: async () => '只查看模块名称和状态', resolveTargets: raw => { const a = parseToolArguments(inspectArgs, raw); return targets(a.kind, a) }, tool: {
           name: 'inspect_configuration_target', label: '查看模块状态', description: '用户要看模块清单时，列出实体、单聊或预设的模块名称和启停状态，不读正文。排查生效问题只用 diagnose_configuration。修改规则直接用专用工具。', parameters: parameters(inspectArgs),
