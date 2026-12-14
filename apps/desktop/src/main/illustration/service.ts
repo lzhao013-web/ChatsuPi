@@ -38,16 +38,20 @@ export class DrawingService {
     const { label, content, detail } = await this.generate(p, d, 'user', signal)
     this.store.publish(sessionId, { id: randomUUID(), label, content, ...origin }, detail)
   }
-  draftReferenceImage(id: string): ImageContent {
+  modelPreview(id: string): ImageContent {
     this.assets.assertExists(id)
     const image = nativeImage.createFromBuffer(this.assets.read(id))
-    if (image.isEmpty()) throw new Error('拟写参考图无法解码，请重新导入图片。')
+    if (image.isEmpty()) throw new Error('无法解码图片，不能生成模型预览。')
     const { width, height } = image.getSize()
     const scale = 768 / Math.max(width, height)
     const preview = scale < 1 ? image.resize({ width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)), quality: 'best' }) : image
     return { type: 'image', mimeType: 'image/png', data: preview.toPNG().toString('base64') }
   }
-  async generate(p: ImagePreset, d: Drawing, source: Illustration['source'], signal: AbortSignal): Promise<ResourcePublication> {
+  readonly drawForTool = async (preset: ImagePreset, request: Drawing, signal: AbortSignal, includePreview: boolean) => {
+    const resource = await this.generate(preset, request, 'tool', signal)
+    return { resource, preview: includePreview ? this.modelPreview(resource.content.value) : undefined }
+  }
+  private async generate(p: ImagePreset, d: Drawing, source: Illustration['source'], signal: AbortSignal) {
     const milliseconds = this.drawingTimeout()
     const timeout = milliseconds === undefined ? undefined : AbortSignal.timeout(milliseconds)
     if (timeout) signal = AbortSignal.any([signal, timeout])
@@ -60,6 +64,6 @@ export class DrawingService {
     signal.throwIfAborted()
     return { label: '本次对话生成的插画', content: { kind: 'image', value: this.assets.import(result) }, detail: { kind: 'illustration', data: {
       ...d, source, ratio: d.size ? undefined : d.ratio ?? p.ratio, service: imageServices[p.service], model: p.service === 'comfy' ? p.name : p.model,
-    } } }
+    } } } satisfies ResourcePublication
   }
 }

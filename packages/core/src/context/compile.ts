@@ -255,7 +255,11 @@ export function assembleContext(entity: Entity, session: Session, registry: Modu
     const native = structuredClone(message)
     // 跨轮历史的台词由可编辑回复提供。断点续跑仍需要本轮原有的台词。
     if (!keepText && group.textInReply && native.role === 'assistant') native.content = native.content.filter(block => block.type !== 'text')
-    return { role: native.role, content: JSON.stringify(native.content), native, toolGroupId: group.id }
+    // 预览只标明图片所在位置，图片数据保留在原生工具结果中。
+    const content = native.role === 'toolResult'
+      ? native.content.map(part => part.type === 'image' ? { type: part.type, mimeType: part.mimeType } : part)
+      : native.content
+    return { role: native.role, content: JSON.stringify(content), native, toolGroupId: group.id }
   })
   const addGroups = (before: string | null) => {
     for (const group of enabledGroups) if (group.beforeMessageId === before) result.messages.push(...nativeMessages(group, false))

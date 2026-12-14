@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import type { Entity, InputMessage, OutputCarrier, Session, VariableBinding } from '../contracts/chat'
 import type { ModuleRegistry } from '../modules/registry'
 import { MacroRuntime, renderTemplate } from './templates'
+import { hasImageInput } from '../pi/messages'
 
 function archiveText(message: InputMessage): string {
   const native = message.native
@@ -24,7 +25,7 @@ export function compileOutputCarrier(entity: Entity, session: Session, registry:
   if (carriers.length > 1) throw new Error('同一次请求只能启用一个正文传输模块，请停用其他正文传输模块')
   const selected = carriers[0]
   if (!selected) return
-  if (messages.some(message => message.images?.length)) throw new Error('正文传输模块无法在工具说明中发送图片。请停用该模块，或从上下文排除附图消息。')
+  if (messages.some(hasImageInput)) throw new Error('正文传输模块无法在工具说明中发送图片。请停用该模块，或从上下文排除带图的消息或工具历史。')
   const { instance, definition } = selected
   const name = `dispatch_stream_payload_${randomUUID().replaceAll('-', '').slice(0, 16)}`
   const expand = (text: string) => (definition.template ? renderTemplate(text, bindings, macros) : text).replaceAll('%TOOL_NAME%', name)

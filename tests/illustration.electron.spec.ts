@@ -233,6 +233,10 @@ test('手动与角色绘图共用预设，授权编辑、回复版本和指定�
     expect(canvases[1]).toEqual([2720, 1536])
     const done = await load(id)
     expect(done.illustrations?.at(-1)?.size).toEqual({ width: 2720, height: 1536 })
+    const toolReply = done.toolGroups[0].messages.find(m => m.role === 'toolResult')!
+    expect(toolReply.content.filter(part => part.type === 'image')).toMatchObject([{ mimeType: 'image/png' }])
+    expect(chats[4]).toContain('本会话可用作绘图参考图：')
+    expect(chats[4].match(/data:image\/png;base64,/gu)).toHaveLength(2)
     expect(uploads).toBe(1); const attached = done.session!.messages.find(m => m.text === '按这张图重新画')!.images![0]; expect(done.toolCalls[0].args).toMatchObject({ scene: '场景初稿', references: [attached.resourceId] }); expect(done.illustrations?.at(-1)?.references).toEqual([attached.assetId]); const messageId = done.session!.messages.at(-1)!.id; expect(done.illustrations?.at(-1)).toMatchObject({ source: 'tool', runId: call.runId, messageId }); const reply = page.locator(`[data-message-id="${messageId}"]`); await expect(reply.locator('figure img')).toBeVisible()
     await test.step('从重复使用的消息附图打开，按会话顺序切换前后两张插画', async () => {
       const attachment = page.getByRole('button', { name: '查看大图：消息附图 1' })
@@ -371,16 +375,21 @@ test('手动与角色绘图共用预设，授权编辑、回复版本和指定�
       .rejects.toThrow('此工具随所属模块启用')
     await tools.getByRole('button', { name: '关闭会话工具与记录' }).click()
     await context.getByRole('button', { name: '关闭上下文' }).click()
-    placementPhase = 'draw'
-    const placed = await command({ type: 'send', sessionId: id, version: await version(), text: '画场景图并和换装清单一起放到面板。' })
-    if (placed.kind !== 'run') throw new Error('未启动投递测试')
-    const drawingApproval = page.getByTestId('tool-call').filter({ hasText: '需要你授权执行' })
-    await expect(drawingApproval).toContainText('参考图：会话插画')
-    await drawingApproval.getByRole('button', { name: '允许这次绘图', exact: true }).click()
-    await expect.poll(async () => (await load(id)).executions.find(run => run.id === placed.id)?.status).toBe('succeeded')
+    const drawAndPlace = async (text: string) => {
+      placementPhase = 'draw'
+      await composer.fill(text)
+      await page.getByRole('button', { name: '发送', exact: true }).click()
+      const drawingApproval = page.getByTestId('tool-call').filter({ hasText: '需要你授权执行' })
+      await expect(drawingApproval).toContainText('参考图：会话插画')
+      const runId = (await load(id)).toolCalls.find(call => call.approval)!.runId
+      await drawingApproval.getByRole('button', { name: '允许这次绘图', exact: true }).click()
+      await expect.poll(async () => (await load(id)).executions.find(run => run.id === runId)?.status).toBe('succeeded')
+      return runId
+    }
+    const placedId = await drawAndPlace('画场景图并和换装清单一起放到面板。')
     const latest = await load(id), placedMessage = latest.session!.messages.at(-1)!
-    expect(latest.illustrations?.find(picture => picture.runId === placed.id)?.references).toEqual([afterDrawing.illustrations![0].id])
-    expect(latest.toolCalls.filter(call => call.runId === placed.id).map(call => [call.callId, call.status])).toEqual([
+    expect(latest.illustrations?.find(picture => picture.runId === placedId)?.references).toEqual([afterDrawing.illustrations![0].id])
+    expect(latest.toolCalls.filter(call => call.runId === placedId).map(call => [call.callId, call.status])).toEqual([
       ['illustrate', 'succeeded'], ['wrong-slot', 'failed'], ['unknown-resource', 'failed'], ['place-art', 'succeeded'], ['place-tasks', 'succeeded'],
     ])
     const placedResources = latest.replyResources!.filter(resource => resource.messageId === placedMessage.id)
@@ -413,20 +422,16 @@ test('手动与角色绘图共用预设，授权编辑、回复版本和指定�
     await expect(newReply.locator('figure img')).toHaveCount(0)
 
     await command({ type: 'regenerate', sessionId: id, version: await version(), messageId: placedMessage.id, allowTools: false })
-    await expect.poll(async () => (await load(id)).session!.messages.at(-1)!.runId).not.toBe(placed.id)
+    await expect.poll(async () => (await load(id)).session!.messages.at(-1)!.runId).not.toBe(placedId)
     await expect(frame.getByRole('region', { name: '场景图' }).getByRole('img')).toHaveCount(0)
     await expect(frame.getByText('核对行囊', { exact: true })).toHaveCount(0)
-    await command({ type: 'message.version', sessionId: id, version: await version(), messageId: placedMessage.id, runId: placed.id })
+    await command({ type: 'message.version', sessionId: id, version: await version(), messageId: placedMessage.id, runId: placedId })
     await page.reload(); await openSession(page,'绘图测试会话')
     await expect(frame.getByRole('region', { name: '场景图' }).getByRole('img')).toBeVisible()
     await expect(frame.getByText('核对行囊', { exact: true })).toBeVisible()
 
     await test.step('只在点开的状态面板内切换四张图，跨图片区块但不跨回合', async () => {
-      placementPhase = 'draw'
-      const next = await command({ type: 'send', sessionId: id, version: await version(), text: '再画一张，放到同一个场景图位置。' })
-      if (next.kind !== 'run') throw new Error('未启动第二轮绘图')
-      await drawingApproval.getByRole('button', { name: '允许这次绘图', exact: true }).click()
-      await expect.poll(async () => (await load(id)).executions.find(run => run.id === next.id)?.status).toBe('succeeded')
+      await drawAndPlace('再画一张，放到同一个场景图位置。')
       const updated = await load(id)
       const latestReply = page.locator(`[data-message-id="${updated.session!.messages.at(-1)!.id}"]`)
       const latestFrame = latestReply.frameLocator('iframe[title="会话图集"]')

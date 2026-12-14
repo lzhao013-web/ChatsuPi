@@ -11,7 +11,7 @@ import { describeWorldBookActivity } from '../context/world-book-activity'
 import type { ModuleRegistry } from '../modules/registry'
 import { executeOnce, formatRunLimit, type ExecuteInput } from '../pi/execute'
 import { reportedCacheRead } from '../pi/cache-read'
-import { assistantDisplay, imageInputIssue, requestFields, toPiMessages } from '../pi/messages'
+import { assistantDisplay, hasImageInput, imageInputIssue, requestFields, toPiMessages } from '../pi/messages'
 import { requestMapper } from '../pi/request-mapping'
 import type { ChatStore } from '../storage/chat-store'
 import { StatusStore, type StatusTurn } from '../storage/status-store'
@@ -161,8 +161,8 @@ export class RunService {
       return { id, name: book.name }
     }))
     const prepared = this.prepare(resolved.model, resolved.connection, session.id)
+    if (!prepared.model.input.includes('image') && compiled.messages.some(hasImageInput)) throw new Error(imageInputIssue)
     const attachments = compiled.messages.flatMap(m => m.images ?? [])
-    if (attachments.length && !prepared.model.input.includes('image')) throw new Error(imageInputIssue)
     const imageData = new Map([...new Set(attachments.map(i => i.assetId))].map(id => [id, this.readMessageImage(id)]))
     const data = new ProcessingStore(this.store.db)
     const previousFieldsUsed = previousFields(data, plan, compiled, session, entity)

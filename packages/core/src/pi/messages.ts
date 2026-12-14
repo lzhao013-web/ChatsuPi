@@ -8,14 +8,17 @@ export function assistantDisplay(message: AssistantMessage): { text: string; thi
   }
 }
 
-export const imageInputIssue = '当前模型未声明支持图片输入。请在「模型配置 → 生成参数与模型能力」检查「图片输入」，或切换模型、移除草稿图片、排除历史附图消息。'
+export const imageInputIssue = '当前模型未声明支持图片输入。请检查模型配置中的「图片输入」或切换模型。继续使用纯文本模型时，请移除草稿图片，并排除带图的消息或工具历史。'
+export function hasImageInput({ images, native }: InputMessage): boolean {
+  return !!images?.length || (native?.role === 'toolResult' && native.content.some(part => part.type === 'image'))
+}
 export const attachmentLabel = (index: number, resourceId: string) => `图 ${index + 1} · resourceId: ${resourceId}`
 
 export function toPiMessages(messages: InputMessage[], model: Model<Api>, readImage?: (id: string) => ImageContent): Message[] {
+  if (!model.input.includes('image') && messages.some(hasImageInput)) throw new Error(imageInputIssue)
   return messages.map((message): Message => {
     if (message.native) return structuredClone(message.native)
     if (message.images?.length) {
-      if (!model.input.includes('image')) throw new Error(imageInputIssue)
       if (!readImage) throw new Error('无法读取消息附图。')
       return { role: 'user', timestamp: Date.now(), content: [
         ...(message.content.trim() ? [{ type: 'text' as const, text: message.content }] : []),

@@ -1,12 +1,12 @@
 import { z } from 'zod'
 import type { ModuleSessionScope } from '@chatsupi/core/configuration'
 import type { ResourcePublication } from '@chatsupi/core/entity-content'
-import { ToolError, type ModuleToolResult, type ModuleDefinition } from '@chatsupi/core/modules'
+import { ToolError, type ImageContent, type ModuleToolResult, type ModuleDefinition, type ToolExecutionContext } from '@chatsupi/core/modules'
 import { aspectRatio, pixelSize, resolvePixels, checkDrawingInputs, drawingLimits, referenceRange, type DrawingLimits, drawingSchema, imageRatio, illustrationConfig, imageSources, imageServices, promptText, selectedPreset, type Drawing, type ImagePreset, type IllustrationConfig } from '@chatsupi/core/illustration'
 
 import { parseToolArguments } from '../tool-arguments'
 
-export type DrawTool = (preset: ImagePreset, request: Drawing, signal: AbortSignal) => Promise<ResourcePublication>
+export type DrawTool = (preset: ImagePreset, request: Drawing, signal: AbortSignal, includePreview: boolean) => Promise<{ resource: ResourcePublication; preview?: ImageContent }>
 const scene = z.string().min(1).describe('要绘制的场景描述。常驻提示词由应用加入。使用参考图时，在这里说明各图用途。')
 const extras = z.array(z.int().nonnegative()).optional().describe('要加进提示词的附加词编号，按工具说明里的从 0 开始的编号选择。')
 const ratio = imageRatio.describe('画幅比例。可省略时沿用预设或服务默认值。')
@@ -52,7 +52,7 @@ function drawingReferences(scope: ModuleSessionScope) {
 
 export function illustration(draw: DrawTool): ModuleDefinition<IllustrationConfig> {
   return {
-    moduleId: 'illustration', name: '对话插画', version: '1.0.0', configVersion: 1, repeatable: false,
+    moduleId: 'illustration', name: '对话插画', version: '1.1.0', configVersion: 1, repeatable: false,
     configSchema: illustrationConfig, defaultConfig: { presetId: '', ratio: '', model: '', permanent: '', extras: ['人物特写，突出神态和视线。', '环境空镜，不出现人物。', '水彩插画，保留纸张肌理。'] },
     shareBindings: { presetId: 'drawing' },
     globalSettings: { editor: 'image-presets', label: '绘图预设', description: '管理本机工作流和云端生图模型。', saveMode: 'global' },
@@ -92,10 +92,12 @@ export function illustration(draw: DrawTool): ModuleDefinition<IllustrationConfi
         return { referenceIds, references, drawing }
       }
       const target = preset ? `${imageServices[preset.service]} · ${preset.name} · ${preset.service === 'comfy' ? `127.0.0.1:${preset.port}` : preset.service === 'compatible' ? `${preset.baseUrl} · ${preset.model}` : preset.model}` : '未配置'
-      const execute = async (d: Drawing, signal: AbortSignal): Promise<ModuleToolResult> => {
+      const execute = async (d: Drawing, signal: AbortSignal, context?: ToolExecutionContext): Promise<ModuleToolResult> => {
         if (!preset || !scope.sessionId) throw new Error(issue ?? '缺少绘图会话')
-        const resource = await draw(preset, d, signal)
-        return { content: [{ type: 'text' as const, text: '插画已作为本条回复的资源保存，由应用展示。不要在正文中另写图片链接。' }], details: undefined, resources: [resource] }
+        const { resource, preview } = await draw(preset, d, signal, context?.modelAcceptsImages === true)
+        const feedback = preview ? '已附上成图预览。' : '当前模型未启用图片输入，未附上成图。'
+        const text = `插画已保存，由应用展示。${feedback}不要在正文中另写图片链接。`
+        return { content: [{ type: 'text', text }, ...(preview ? [preview] : [])], details: undefined, resources: [resource] }
       }
       // 拟写要求只指导模型填写 scene，不改变绘图授权范围。
       const toolPreset = preset && { ...preset, name: undefined, draftPrompt: undefined, draftModelProfileId: undefined }
@@ -134,17 +136,17 @@ export function illustration(draw: DrawTool): ModuleDefinition<IllustrationConfi
             const { drawing } = prepare(input)
             return { '提示词': drawing.prompt, ...(negativeSupported ? { '负面提示词': drawing.negative } : {}) }
           },
-          execute: (_id, input, fields, signal) => execute(drawingSchema.parse({ ...prepare(input).drawing, prompt: fields['提示词'], negative: fields['负面提示词'] ?? '' }), signal),
+          execute: (_id, input, fields, signal, context) => execute(drawingSchema.parse({ ...prepare(input).drawing, prompt: fields['提示词'], negative: fields['负面提示词'] ?? '' }), signal, context),
         },
         scope: async input => {
           const { drawing, references } = prepare(input)
           const names = references.map(image => image.name)
           const frame = drawing.size ? `${drawing.size.width} × ${drawing.size.height} 像素` : drawing.ratio ?? (limits?.flexibleSize ? '工作流自动' : '服务默认')
-          return `${target}，可能产生费用。画幅：${frame}。参考图：${names.join('、') || '无'}。`
+          return `${target}，可能产生费用。画幅：${frame}。参考图：${names.join('、') || '无'}。支持图片输入的聊天模型会收到成图预览。`
         },
         tool: {
           name: 'generate_image', label: '生成插画', parameters: z.toJSONSchema(parameters),
-          description: `根据本轮对话拟写 scene 并画一张图。常驻词自动加入。extras 可选编号：${JSON.stringify(config.extras.map((text, i) => [i, text]))}。${sizeGuide}${referenceGuide}`,
+          description: `根据本轮对话拟写 scene 并画一张图。支持图片输入时，工具结果会附上成图预览。需要检查画面时，等收到结果再回答。常驻词自动加入。extras 可选编号：${JSON.stringify(config.extras.map((text, i) => [i, text]))}。${sizeGuide}${referenceGuide}`,
           approvalPolicy: input => {
             const { drawing, referenceIds, references } = prepare(input)
             if (references.some(image => image.crossEntity)) return {
@@ -155,7 +157,7 @@ export function illustration(draw: DrawTool): ModuleDefinition<IllustrationConfi
               { ...automatic, durations: ['run'], scope: `本轮自动绘图 · ${target}`, label: '本轮自动绘图', confirmLabel: '开启本轮自动绘图' }, automatic,
             ] }
           },
-          execute: (_callId, input, signal) => execute(prepare(input).drawing, signal!),
+          execute: (_callId, input, signal, _update, context) => execute(prepare(input).drawing, signal!, context),
         },
       }]
     },

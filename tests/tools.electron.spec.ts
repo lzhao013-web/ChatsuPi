@@ -605,12 +605,61 @@ test('配置工具：直接预览并保存插画，关闭工具历史后仍能�
   expect((await load()).entities.find(e => e.id === entity.id)?.imageLibrary).toEqual([{ id: assetId, name: '情绪插画', uses: ['visual'] }])
 })
 
+test('视觉模型收到绘图工具的成图预览，后续请求跟随工具历史开关', async () => {
+  const { id } = await setup(null)
+  await enableImageInput(id)
+  await setupDrawing(id, false)
+  generatedPng = Buffer.from(await app.evaluate(({ nativeImage }) => nativeImage.createFromBitmap(
+    Buffer.alloc(1200 * 600 * 4, 255), { width: 1200, height: 600 }).toPNG().toString('base64')), 'base64')
+  await page.reload(); await openSession(page, '工具验收会话')
+  const { runId } = await requestDrawingInChat(id, '画一张雪景，检查画面比例')
+  const approval = drawingApproval()
+  await expect(approval.card).toContainText('聊天模型会收到成图预览')
+  await approval.allow.click()
+  const done = await finish(id, runId)
+  const result = done.toolGroups[0].messages.find(m => m.role === 'toolResult')!
+  const image = result.content.find(part => part.type === 'image')
+  if (!image) throw new Error('工具结果缺少成图预览')
+  expect(image.mimeType).toBe('image/png')
+  const bytes = Buffer.from(image.data, 'base64')
+  expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([768, 384])
+  const original = await readFile(join(profile, 'data', 'assets', 'images', `${done.illustrations![0].id}.png`))
+  expect([original.readUInt32BE(16), original.readUInt32BE(20)]).toEqual([1200, 600])
+  const images = (index: number) => requests[index].messages.flatMap(({ content }) => Array.isArray(content)
+    ? content.flatMap(part => part.type === 'image_url' ? [part.image_url.url] : []) : [])
+  const url = `data:image/png;base64,${image.data}`
+  const tool = page.getByTestId('tool-call').filter({ hasText: '生成插画' })
+  await tool.locator('summary').first().click()
+  await expect(tool.getByAltText('工具结果图片 1')).toHaveAttribute('src', url)
+  expect(images(0)).toEqual([])
+  expect(images(1)).toEqual([url])
+  expect(JSON.stringify(requests[1])).not.toContain(done.illustrations![0].id)
+  const preview = await page.evaluate(q => window.chatsupiChat.previewInput(q), { type: 'generate' as const, sessionId: id, version: done.session!.version })
+  expect(preview.ok).toBe(true)
+  expect(JSON.stringify(preview)).not.toContain(image.data)
+  const followUp = async () => {
+    responsePlan = ['answer']
+    const run = await edit(id, { type: 'send', text: '再看一下刚才的图' })
+    if (run.kind !== 'run') throw new Error('未启动追问')
+    return finish(id, run.id)
+  }
+  const next = await followUp()
+  expect(images(2)).toEqual([url])
+  const { global } = next
+  await command({ type: 'global.save', config: { ...global, models: global.models.map(m => m.id === next.session!.settings.modelProfileId
+    ? { ...m, capabilities: { imageInput: false } } : m) } })
+  await expect(followUp()).rejects.toThrow('工具历史')
+  await edit(id, { type: 'session.settings', settings: { ...next.session!.settings, toolHistoryMode: 'none' } })
+  await followUp()
+  expect(images(3)).toEqual([])
+})
+
 const drawingAutoScope = '本会话自动绘图'
 
 for (const auto of [false, true]) test(`同一轮内生成的插画用作下一批绘图参考图：${auto ? '开启自动绘图后无需再确认，换绘图模型或会话须重审' : '未开启自动绘图时仍需确认本次绘图'}`, async () => {
   const { id, entity } = await setup(null)
   await setupDrawing(id, true)
-  if (auto) { await page.reload(); await openSession(page, '工具验收会话') }
+  await page.reload(); await openSession(page, '工具验收会话')
   const referencePrefix = '本会话可用作绘图参考图：'
   const nextScene = '沿用小屋，把天气换成雪天'
   toolNames = ['generate_image']; responsePlan = ['tool', 'tool', 'answer']
@@ -622,9 +671,8 @@ for (const auto of [false, true]) test(`同一轮内生成的插画用作下一�
     const resourceId = refLine && (JSON.parse(refLine) as { resourceId: string }[])[0]?.resourceId
     return { scene: nextScene, references: resourceId ? [resourceId] : [] }
   }
-  const run = await edit(id, { type: 'send', text: '先画海边小屋，再用出图作参考画下雪的版本' })
-  if (run.kind !== 'run') throw new Error('未启动绘图')
-  const first = await waiting(id)
+  await sendInChat('先画海边小屋，再用出图作参考画下雪的版本')
+  const first = await waiting(id), runId = first.runId
   const approval = drawingApproval()
   if (auto) {
     const autoOption = first.approval!.options.find(o => o.duration === 'session' && o.range === 'all')!
@@ -640,23 +688,23 @@ for (const auto of [false, true]) test(`同一轮内生成的插画用作下一�
     await captureWindow(app, test.info().outputPath('drawing-auto-approval.png'))
     await approval.enable.click()
   } else {
-    await command({ type: 'tool.approve', sessionId: id, runId: run.id, callId: first.callId, approvalId: first.approval!.id, decision: 'once' })
-    await expect.poll(async () => (await load(id)).toolCalls.find(c => c.runId === run.id && c.callId !== first.callId)?.scope).toContain('参考图：本轮插画 1')
+    await command({ type: 'tool.approve', sessionId: id, runId, callId: first.callId, approvalId: first.approval!.id, decision: 'once' })
+    await expect.poll(async () => (await load(id)).toolCalls.find(c => c.runId === runId && c.callId !== first.callId)?.scope).toContain('参考图：本轮插画 1')
     const next = await waiting(id)
-    expect(next.runId).toBe(run.id)
+    expect(next.runId).toBe(runId)
     expect(imageEdits).toHaveLength(0)
-    const edited = { type: 'tool.approve' as const, sessionId: id, runId: run.id, callId: next.callId, approvalId: next.approval!.id, textEdits: { '提示词': '小屋的雪景' } }
+    const edited = { type: 'tool.approve' as const, sessionId: id, runId, callId: next.callId, approvalId: next.approval!.id, textEdits: { '提示词': '小屋的雪景' } }
     await expect(command({ ...edited, decision: { duration: 'session', range: 'all' } })).rejects.toThrow('只允许单次修改')
     await expect(command({ ...edited, decision: 'once', textEdits: { '替换字段': '不应生效' } })).rejects.toThrow('只允许单次修改')
     await command({ ...edited, decision: 'once' })
   }
-  const saved = await finish(id, run.id)
+  const saved = await finish(id, runId)
   const toolResult = requests[1].messages.find(m => m.role === 'tool')?.content
   expect(String(toolResult)).toContain(referencePrefix)
-  expect(saved.toolCalls.filter(c => c.runId === run.id).map(c => c.status)).toEqual(['succeeded', 'succeeded'])
+  expect(saved.toolCalls.filter(c => c.runId === runId).map(c => c.status)).toEqual(['succeeded', 'succeeded'])
   const [original, edited] = saved.illustrations!
-  expect(original).toMatchObject({ runId: run.id, prompt: '海边小屋', references: [] })
-  expect(edited).toMatchObject({ runId: run.id, references: [original.id], prompt: auto ? nextScene : '小屋的雪景' })
+  expect(original).toMatchObject({ runId, prompt: '海边小屋', references: [] })
+  expect(edited).toMatchObject({ runId, references: [original.id], prompt: auto ? nextScene : '小屋的雪景' })
   expect(imageEdits).toHaveLength(1)
   const stored = await readFile(join(profile, 'data', 'assets', 'images', `${original.id}.png`))
   expect(imageEdits[0].includes(stored)).toBe(true)
@@ -675,17 +723,24 @@ for (const auto of [false, true]) test(`同一轮内生成的插画用作下一�
 
     const { global } = await load(id)
     await command({ type: 'global.save', config: { ...global, imagePresets: global.imagePresets!.map(p => p.service === 'compatible' ? { ...p, model: 'another-image-model' } : p) } })
-    const switched = await requestDrawing(id, '海边小屋')
-    const switchedCall = await waiting(id)
-    expect(switchedCall).toMatchObject({ runId: switched, scope: expect.stringContaining('another-image-model') })
+    const switchedCall = await requestDrawingInChat(id, '海边小屋')
+    expect(switchedCall.scope).toContain('another-image-model')
     await expect(approval.once).toBeChecked()
     await denyDrawing(id, switchedCall)
   }
 })
 
-async function requestDrawing(sessionId: string, scene: string, references: string[] = [], operation: Record<string, unknown> = { type: 'send', text: scene }) {
+function planDrawing(scene: string, references: string[]) {
   toolNames = ['generate_image']; responsePlan = ['tool', 'answer']
   toolArgs = () => ({ scene, ...(references.length ? { references } : {}) })
+}
+async function requestDrawingInChat(sessionId: string, scene: string, references: string[] = []) {
+  planDrawing(scene, references)
+  await sendInChat(scene)
+  return waiting(sessionId)
+}
+async function requestDrawing(sessionId: string, scene: string, references: string[] = [], operation: Record<string, unknown> = { type: 'send', text: scene }) {
+  planDrawing(scene, references)
   const run = await edit(sessionId, operation)
   if (run.kind !== 'run') throw new Error('未启动绘图')
   return run.id
@@ -816,8 +871,8 @@ test('角色绘图可按 ID 复用本会话历史插画，不列出旧版本或�
   expect(saved.toolCalls.find(c => c.runId === first)?.result).toContain('本会话可用作绘图参考图：')
   await page.reload(); await openSession(page, '工具验收会话')
   const requestStart = requests.length, scene = '沿用上次画的小屋，把天气换成雪天'
-  const next = await requestDrawing(id, scene, [original.id])
-  expect(await waiting(id)).toMatchObject({ runId: next, scope: expect.stringContaining('参考图：会话插画') })
+  const { runId: next, scope } = await requestDrawingInChat(id, scene, [original.id])
+  expect(scope).toContain('参考图：会话插画')
   expect(requests[requestStart].tools?.find(t => t.function.name === 'generate_image')?.function.description).toContain(original.id)
   expect(JSON.stringify(requests[requestStart])).not.toMatch(/image_url|data:image/u)
   expect(JSON.stringify(requests[requestStart])).not.toContain(original.content.value as string)
@@ -853,8 +908,9 @@ test('角色绘图可按 ID 复用本会话历史插画，不列出旧版本或�
   await unlisted(id, secondImage.id)
   await edit(id, { type: 'message.version', messageId: secondImage.messageId, runId: next })
   // 切回原版本后，它的插画重新列入参考图，但仍须批准绘图。
-  const reuse = await requestDrawing(id, scene, [secondImage.id])
-  expect(await waiting(id)).toMatchObject({ runId: reuse, scope: expect.stringContaining('参考图：会话插画') })
+  await page.reload(); await openSession(page, '工具验收会话')
+  const { runId: reuse, scope: reuseScope } = await requestDrawingInChat(id, scene, [secondImage.id])
+  expect(reuseScope).toContain('参考图：会话插画')
   expect(imageEdits).toHaveLength(1)
   await approval.allow.click()
   expect((await finish(id, reuse)).illustrations?.at(-1)).toMatchObject({ runId: reuse, references: [secondImage.content.value] })

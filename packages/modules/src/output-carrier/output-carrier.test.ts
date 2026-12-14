@@ -138,6 +138,12 @@ it('传输模块只移动本次参与的上下文，停用可恢复，预览不�
   expect(withHistory.outputCarrier?.tool.description).toContain('note.txt')
   expect(withHistory.outputCarrier?.tool.description).not.toMatch(/opaque|不应当作为正文/)
   expect(native.content).toHaveLength(2)
+  await expect(compileContext(entity, session, registry, { kind: 'append' }, [{
+    id: 'history', runId: 'old', enabled: true, beforeMessageId: null, replyId: null, messages: [native, {
+      role: 'toolResult', toolName: 'read', toolCallId: 'history', timestamp: 1, isError: false,
+      content: [{ type: 'text', text: '预览' }, { type: 'image', mimeType: 'image/png', data: 'AQID' }],
+    }],
+  }])).rejects.toThrow('工具历史')
   session.context.instanceStates[carrierId] = false
   expect((await compileContext(entity, session, registry)).outputCarrier).toBeUndefined()
   session.context.instanceStates[carrierId] = true

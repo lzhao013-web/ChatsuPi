@@ -5,7 +5,7 @@ import type { SceneTurns } from './scene-turns'
 import { describeInput, estimateInput } from '../context/input-preview'
 import { builtinTextCounter, type TokenCounterScope } from '../context/token-count'
 import { resolveContextWindow } from '../pi/model-catalog'
-import { imageInputIssue } from '../pi/messages'
+import { hasImageInput, imageInputIssue } from '../pi/messages'
 import { resolveChatModel, resolveThinkingCapability, thinkingIssue } from '../pi/models'
 import type { ChatInputPreview, ChatInputPreviewQuery, ChatState, Entity, Session } from '../contracts/chat'
 import { availableSessionTools, readSessionContext } from './session-view'
@@ -191,7 +191,7 @@ export class SessionQuery {
   async previewInput(query: ChatInputPreviewQuery): Promise<ChatInputPreview> {
     const { session, operation, resolved, registry, entity, groups, draftId, compiled, tools: enabledTools, plan, retained, processingTrigger, global } = await this.compileInputPreview(query)
     if (!compiled.ok) return { ok: false, error: compiled.error }
-    if (compiled.value.messages.some(m => m.images?.length)) {
+    if (compiled.value.messages.some(hasImageInput)) {
       const reported = this.dependencies.reportedImageInput?.(resolved.connection.id, resolved.model.provider.modelId)
       if (!resolveChatModel(resolved.model, reported).model.input.includes('image')) return { ok: false, error: imageInputIssue }
     }

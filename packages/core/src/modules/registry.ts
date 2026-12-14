@@ -14,6 +14,7 @@ import type { GrantDuration, GrantRange, ToolChangePreview, ToolImageInput, Tool
 import { emptyModuleScope, type ModuleSessionScope, type GlobalConfiguration } from '../contracts/configuration'
 
 export type { ToolImageInput } from '../contracts/tools'
+export type { ImageContent } from '@earendil-works/pi-ai'
 export type ModuleToolResult = Awaited<ReturnType<AgentTool['execute']>> & { resources?: ResourcePublication[] }
 export interface ToolExecutionContext {
   modelAcceptsImages: boolean
@@ -66,7 +67,7 @@ export interface ToolContribution<T extends ModuleTool | ReviewableTool | ReplyA
   moduleManaged?: ToolInfo['moduleManaged']
   /** 按本次调用解析对象。多项匹配由用户选择，授权和执行只使用选中项的参数。 */
   resolveTargets?: (args: unknown) => { id: string; label: string; hint?: string; args: unknown }[] | undefined
-  approvalText?: { fields: (args: unknown) => Record<string, string>; execute: (callId: string, args: unknown, fields: Record<string, string>, signal: AbortSignal) => Promise<ModuleToolResult> }
+  approvalText?: { fields: (args: unknown) => Record<string, string>; execute: (callId: string, args: unknown, fields: Record<string, string>, signal: AbortSignal, context?: ToolExecutionContext) => Promise<ModuleToolResult> }
   /** 仅用于本次预览和记录，不作为授权标识。 */
   scope: (args: unknown) => Promise<string>
   /** 只有明确声明且目标已解析的修改，才能在本轮对同一目标复用。 */

@@ -134,7 +134,7 @@ async function bootstrap(): Promise<void> {
   const speechStore = new SpeechStore(store.db), mediaChat = new ChatStore(store.db, store.configs)
 
   upgradeGuideDefaults(mediaChat)
-  registerBuiltinModules(registry, { readKey: (provider) => credentials.searchKey(provider), hasKey: (provider) => credentials.hasSearch(provider) }, (preset, request, signal) => drawing.generate(preset, request, 'tool', signal), {
+  registerBuiltinModules(registry, { readKey: (provider) => credentials.searchKey(provider), hasKey: (provider) => credentials.hasSearch(provider) }, drawing.drawForTool, {
     settings: guideSettings(mediaChat, registry, (id, memberId) => chat.query.settingsSession(id, memberId), (session, field) => chat.query.readMemberSettings(session, field), applyCommand),
     isGuideSession: id => {
       const guide = mediaChat.guide()
@@ -348,7 +348,7 @@ async function bootstrap(): Promise<void> {
     const override = z.uuid().optional().parse(modelProfileId)
     return drawing.manual(target, chat, (preset, _owner, signal) => chat.describeScene(target, scene, signal, {
       modelProfileId: override ?? preset.draftModelProfileId, draftPrompt: preset.draftPrompt,
-      readReferenceImage: id => drawing.draftReferenceImage(id),
+      readReferenceImage: id => drawing.modelPreview(id),
     }))
   })
   ipcMain.handle(drawingChannels.draw, (event, input, request) => {

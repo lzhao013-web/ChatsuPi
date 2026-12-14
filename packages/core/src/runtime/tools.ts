@@ -198,7 +198,7 @@ export class RunTools {
             else this.store.publish(this.runId, info.instanceId, [{ label: resource.label, slot, content: resource.content }])
             this.callsNeedingRefresh.add(id)
           } } : context
-          result = call.approvedText && approvalText ? await approvalText.execute(id, args, call.approvedText, combined!) : await tool.execute(id, args, combined, update, toolContext)
+          result = call.approvedText && approvalText ? await approvalText.execute(id, args, call.approvedText, combined!, toolContext) : await tool.execute(id, args, combined, update, toolContext)
         }
         combined?.throwIfAborted()
         const { resources, ...modelResult } = result
