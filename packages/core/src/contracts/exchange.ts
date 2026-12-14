@@ -4,6 +4,7 @@ import { appearanceImageIds, entityAppearanceSchema } from './appearance'
 import { characterConfigSchema, moduleFieldValues, type CharacterProfile } from './character'
 import { replyDisplayModeSchema } from './configuration'
 import { imageLibrarySchema } from './illustration'
+import { worldBookIds, worldBookSchema, type WorldBook } from './world-books'
 import { presetContentSchema, type GlobalPreset, type ModuleDescriptor, type ModuleTemplate } from './presets'
 
 const version = z.literal(1)
@@ -50,6 +51,7 @@ const sharedMemberSchema = z.strictObject({
 const sceneContentSchema = z.strictObject({
   name: z.string().trim().max(120), background: z.string(), members: z.array(sharedMemberSchema).min(1),
   options: sceneOptionsSchema.omit({ members: true, modelProfileId: true }), images: z.record(z.uuid(), z.string().min(1)),
+  worldBooks: z.array(worldBookSchema).optional(),
 })
 type SceneContent = z.infer<typeof sceneContentSchema>
 export function sceneImageIds({ members, options }: Omit<SceneContent, 'images'>) {
@@ -64,13 +66,43 @@ export function sceneImageIds({ members, options }: Omit<SceneContent, 'images'>
   }
   return ids
 }
-export function sceneFileInstances({ members, options }: SceneContent) {
-  return [...options.instances ?? [], ...members.flatMap(m => [...m.instances, ...m.profile?.instances ?? []])]
+function sceneAssemblies({ members, options }: Pick<SceneContent, 'members' | 'options'>) {
+  return [{ label: '场景装配', instances: options.instances ?? [] }, ...members.flatMap(member => {
+    const name = member.profile?.name ?? member.name
+    return [
+      { label: `「${name}」的原实体`, instances: member.instances },
+      { label: `「${name}」的独立装配`, instances: member.profile?.instances ?? [] },
+    ]
+  })]
+}
+export function sceneFileInstances(content: SceneContent) {
+  return sceneAssemblies(content).flatMap(owner => owner.instances)
+}
+export function sceneBookReferences(content: Pick<SceneContent, 'members' | 'options'>, catalog: ModuleDescriptor[]) {
+  const bindings = sceneAssemblies(content).flatMap(({ label, instances }) => instances.flatMap(instance => {
+    const binding = catalog.find(m => m.moduleId === instance.moduleId && m.configVersion === instance.configVersion)?.resourceBinding
+    if (!binding) return []
+    const ids = worldBookIds.safeParse(instance.config[binding.field])
+    if (!ids.success) throw new Error(`${label}中「${instance.name}」的世界书选择无效。`)
+    return [{ label, instance, field: binding.field, ids: ids.data }]
+  }))
+  return { bindings, ids: new Set(bindings.flatMap(binding => binding.ids)) }
+}
+export function sceneBookImport(content: SceneContent, catalog: ModuleDescriptor[], library: WorldBook[] = []) {
+  const { bindings, ids: missing } = sceneBookReferences(content, catalog)
+  for (const book of content.worldBooks ?? []) {
+    if (!missing.delete(book.id)) throw new Error(`场景文件包含未引用的世界书「${book.name}」。`)
+  }
+  for (const book of library) missing.delete(book.id)
+  const affected = bindings.filter(binding => binding.ids.some(id => missing.has(id))).map(binding => binding.label)
+  return { bindings, missingIds: [...missing], affected }
 }
 export const sceneFileSchema = z.strictObject({ format: z.literal('chatsupi.scene'), version, content: sceneContentSchema }).superRefine(({ content }, ctx) => {
   const refs = sceneImageIds(content), images = Object.entries(content.images)
   if (images.length !== refs.size || images.some(([id]) => !refs.has(id))) ctx.addIssue({ code: 'custom', message: '图片素材与场景引用不一致。' })
   if (images.reduce((size, [, data]) => size + data.length, 0) > entityFileLimit) ctx.addIssue({ code: 'custom', message: '场景文件不能超过 128 MiB。' })
+  const books = content.worldBooks ?? []
+  if (new Set(books.map(book => book.id)).size !== books.length) ctx.addIssue({ code: 'custom', message: '场景文件中的世界书 ID 重复。' })
   const instances = sceneFileInstances(content)
   if (new Set(instances.map(i => i.instanceId)).size !== instances.length) ctx.addIssue({ code: 'custom', message: '场景文件中的模块实例 ID 重复。' })
   if (new Set(content.members.map(m => m.id)).size !== content.members.length) ctx.addIssue({ code: 'custom', message: '场景成员不能重复。' })

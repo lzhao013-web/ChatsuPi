@@ -1,4 +1,4 @@
-import { entityFileLimit, sceneFileSchema } from '@chatsupi/core/exchange'
+import { entityFileLimit, sceneBookImport, sceneFileSchema } from '@chatsupi/core/exchange'
 import { useId, useRef, useState } from 'react'
 import { sceneMember, type ChatCommand, type ChatState, type Entity, type Scene, type Session, type SceneOptions, type ModuleInstance, type MemberProfile, type HistoryAccess } from '@chatsupi/core/chat-contracts'
 import { useConfirm } from '../components/ui/confirm-dialog'
@@ -76,15 +76,18 @@ export function SceneEditor({ editor, state, save, deleteScene, close }: {
         const issue = parsed.error.issues[0]
         throw new Error(issue.code === 'custom' ? issue.message : '请选择 ChatsuPi 导出的场景文件（版本 1）。')
       }
-      const { name, members, background } = parsed.data.content
-      if (!await ask({ title: '导入场景', tone: 'primary', confirmLabel: '确认导入',
-        description: '将创建「' + (name || '未命名场景') + '」和一个空白会话，使用本机默认模型。不会覆盖已有实体。',
+      const { name, members, background, worldBooks } = parsed.data.content
+      const { missingIds, affected } = sceneBookImport(parsed.data.content, state.modules, state.global.worldBooks)
+      const books = worldBooks?.length ? `文件附带 ${worldBooks.length} 本世界书，将自动选用，不覆盖本机已有的书。` : ''
+      const missing = missingIds.length ? `缺少 ${missingIds.length} 本世界书，影响${affected.join('、')}。跳过后可在对应的模块中重新选书。` : ''
+      if (!await ask({ title: '导入场景', tone: 'primary', confirmLabel: missing ? '跳过缺失的世界书并导入' : '确认导入',
+        description: `将创建「${name || '未命名场景'}」和一个空白会话，使用本机默认模型。不会覆盖已有实体。${books}`,
         impact: '新建 ' + members.length + ' 位场景专属成员，按以下顺序发言：', impactListLabel: '场景成员',
         impactItems: members.map(m => m.profile?.name || m.name),
         impactFooter: background ? '公共背景：' + background.slice(0, 160) + (background.length > 160 ? '…' : '') : undefined,
-        warning: dirty ? '导入成功后会放弃当前未保存的场景草稿。' : undefined,
+        warning: missing + (dirty ? '导入成功后会放弃当前未保存的场景草稿。' : ''),
       })) return
-      await save({ type: 'scene.import', file: parsed.data })
+      await save({ type: 'scene.import', file: parsed.data, confirmedMissingBookIds: missingIds })
       close()
     } catch (cause) { setError(cause instanceof Error ? cause.message : '导入场景失败') }
     finally { setBusy(false) }

@@ -1,7 +1,8 @@
 import { appearanceImageIds } from '@chatsupi/core/appearance'
 import type { Entity, ModuleInstance, Scene } from '@chatsupi/core/chat-contracts'
 import type { CharacterProfile } from '@chatsupi/core/character'
-import { entityFileLimit, portableModules, sceneFileSchema, sceneImageIds, type SceneFile, type EntityFile } from '@chatsupi/core/exchange'
+import type { GlobalConfiguration } from '@chatsupi/core/configuration'
+import { entityFileLimit, portableModules, sceneBookReferences, sceneFileSchema, sceneImageIds, type SceneFile, type EntityFile } from '@chatsupi/core/exchange'
 import type { ModuleDescriptor } from '@chatsupi/core/preset-contracts'
 import { templatesFromInstances } from '@chatsupi/core/presets'
 import type { ImageAssets } from './image-assets'
@@ -29,8 +30,8 @@ function readImages(ids: Set<string>, assets: ImageAssets) {
   return images
 }
 
-export function exportSceneFile(scene: Scene, entity: (id: string) => Entity, modules: ModuleDescriptor[], profiles: CharacterProfile[], assets: ImageAssets): SceneFile {
-  const portable = (instances: ModuleInstance[]) => portableModules(instances, modules, profiles)
+export function exportSceneFile(scene: Scene, entity: (id: string) => Entity, modules: ModuleDescriptor[], global: Pick<GlobalConfiguration, 'characterProfiles' | 'worldBooks'>, assets: ImageAssets): SceneFile {
+  const portable = (instances: ModuleInstance[]) => portableModules(instances, modules, global.characterProfiles ?? [])
   const options = { ...scene.options }
   delete options.modelProfileId
   delete options.members
@@ -46,6 +47,9 @@ export function exportSceneFile(scene: Scene, entity: (id: string) => Entity, mo
     return { id, name, instances: portable(instances), appearance, imageLibrary, replyDisplayMode, profile }
   })
   const content = { name: scene.name, background: scene.background, members, options }
+  const { ids } = sceneBookReferences(content, modules)
+  const worldBooks = (global.worldBooks ?? []).filter(book => ids.has(book.id))
+  if (worldBooks.length !== ids.size) throw new Error('场景或成员选中的世界书已不存在，请重新选书后导出。')
   const images = readImages(sceneImageIds(content), assets)
-  return sceneFileSchema.parse({ format: 'chatsupi.scene', version: 1, content: { ...content, images } })
+  return sceneFileSchema.parse({ format: 'chatsupi.scene', version: 1, content: { ...content, images, ...(worldBooks.length && { worldBooks }) } })
 }

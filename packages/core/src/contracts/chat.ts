@@ -171,7 +171,7 @@ export const chatCommandSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('entity.organize'), ids: memberIds, action: libraryAction }),
   z.strictObject({ type: z.literal('entity.scene'), name, sceneId: id, revision: version,
     source: z.union([z.strictObject({ preset: presetRef }), z.strictObject({ file: entityFileSchema })]) }),
-  z.strictObject({ type: z.literal('scene.import'), file: sceneFileSchema }),
+  z.strictObject({ type: z.literal('scene.import'), file: sceneFileSchema, confirmedMissingBookIds: worldBookIds.optional() }),
   z.strictObject({ type: z.literal('scene.create'), memberIds, name: z.string().trim().max(120), background: text, options: sceneOptionsSchema.optional() }),
   z.strictObject({ type: z.literal('scene.save'), id, revision: version, memberIds, name: z.string().trim().max(120), background: text, options: sceneOptionsSchema.optional() }),
   z.strictObject({ type: z.literal('scene.delete'), id, revision: version, confirmedSessionIds: z.array(id).optional() }),

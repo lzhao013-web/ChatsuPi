@@ -1,10 +1,39 @@
 import { randomUUID } from 'node:crypto'
 import type { Entity, MemberProfile, SceneOptions } from '../contracts/chat'
-import { sceneFileInstances, type SceneFile } from '../contracts/exchange'
+import { isDeepStrictEqual } from 'node:util'
+import { sceneBookImport, sceneFileInstances, type SceneFile } from '../contracts/exchange'
+import { sameIds } from '../contracts/configuration-impact'
+import type { ModuleDescriptor } from '../contracts/presets'
+import type { WorldBook } from '../contracts/world-books'
 import { remapConfig } from '../modules/presets'
 
-export function unpackScene(file: SceneFile) {
+function restoreBooks(content: SceneFile['content'], catalog: ModuleDescriptor[], library: WorldBook[], confirmedMissingBookIds: string[]) {
+  const { bindings, missingIds } = sceneBookImport(content, catalog, library)
+  if (!sameIds(missingIds, confirmedMissingBookIds)) {
+    throw new Error(missingIds.length ? `缺少 ${missingIds.length} 本世界书，请重新确认是否跳过。` : '世界书库已更新，请重新确认导入。')
+  }
+  const local = new Map(library.map(book => [book.id, book]))
+  const replacements = new Map<string, string>()
+  const added: WorldBook[] = []
+  for (const book of content.worldBooks ?? []) {
+    const existing = local.get(book.id)
+    if (!existing) added.push(book)
+    else if (!isDeepStrictEqual(existing, book)) {
+      const id = randomUUID()
+      replacements.set(book.id, id)
+      added.push({ ...book, id })
+    }
+  }
+  const skipped = new Set(missingIds)
+  for (const { instance, field, ids } of bindings) {
+    instance.config[field] = ids.filter(id => !skipped.has(id)).map(id => replacements.get(id) ?? id)
+  }
+  return added
+}
+
+export function unpackScene(file: SceneFile, catalog: ModuleDescriptor[], library: WorldBook[], confirmedMissingBookIds: string[] = []) {
   const content = structuredClone(file.content)
+  const addedBooks = restoreBooks(content, catalog, library, confirmedMissingBookIds)
   const { name, background, members, images } = content
   const options: SceneOptions = content.options
   const imageIds = new Map(Object.keys(images).map(id => [id, randomUUID()]))
@@ -46,7 +75,7 @@ export function unpackScene(file: SceneFile) {
   })
   options.members = profiles
   return {
-    entities, images: Object.fromEntries([...imageIds].map(([old, id]) => [id, images[old]])),
+    entities, addedBooks, images: Object.fromEntries([...imageIds].map(([old, id]) => [id, images[old]])),
     scene: { name, background, memberIds: entities.map(e => e.id), options },
   }
 }

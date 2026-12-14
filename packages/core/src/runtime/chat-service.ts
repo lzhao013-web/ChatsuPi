@@ -233,7 +233,7 @@ export class ChatService {
       case 'guide.open': case 'entity.import': case 'entity.start': case 'entity.create': case 'entity.save':
       case 'entity.organize': case 'entity.scene':
       case 'entity.pin': case 'entity.delete': case 'session.create': return this.entities.command(command, global)
-      case 'scene.import': return this.scenes.importFile(command.file, global, this.dependencies.restoreEntityImages)
+      case 'scene.import': return this.scenes.importFile(command, global, this.dependencies.restoreEntityImages)
       case 'scene.create': case 'scene.session': return this.scenes.create(command,global)
       case 'scene.delete': {
         const removed = this.store.transaction(() => {

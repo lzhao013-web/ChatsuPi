@@ -16,8 +16,8 @@ const load = (id: string | null = null): Promise<ChatState> => page.evaluate((id
 const command = (input: ChatCommand) => page.evaluate((input) => window.chatsupiChat.command(input), input)
 const catalogPath = () => join(profile, 'config', 'global', 'presets.json')
 const readCatalog = async (): Promise<PresetLibrary> => JSON.parse(await readFile(catalogPath(), 'utf8'))
-async function launch() {
-  const env: Record<string, string> = { ...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined)), CHATSUPI_USER_DATA: profile, CHATSUPI_TEST_BACKGROUND: '1' }
+async function launch(root = profile) {
+  const env: Record<string, string> = { ...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined)), CHATSUPI_USER_DATA: root, CHATSUPI_TEST_BACKGROUND: '1' }
   delete env.ELECTRON_RUN_AS_NODE
   const executablePath = process.env.CHATSUPI_PACKAGED_EXE
   app = await electron.launch({ ...(executablePath ? { executablePath } : {}), args: executablePath ? [] : [resolve('apps/desktop')], cwd: executablePath ? profile : process.cwd(), env })
@@ -61,8 +61,11 @@ test('场景分享往返创建独立成员，素材损坏时回滚', async () =>
   await page.locator('.entity-row').filter({ has: page.getByRole('button', { name: '山房', exact: true }) }).hover()
   await page.getByRole('button', { name: '场景操作：山房' }).click()
   await page.getByRole('menuitem', { name: '导出场景' }).click()
-  await expect.poll(async () => (await readdir(profile)).includes('山房.chatsupi.scene.json')).toBe(true)
-  const json = await readFile(path, 'utf8'), file: SceneFile = JSON.parse(json)
+  let json = '', file!: SceneFile
+  await expect(async () => {
+    json = await readFile(path, 'utf8')
+    file = JSON.parse(json)
+  }).toPass()
   expect(json).not.toContain('不分享的对话')
   expect(json).not.toContain(modelProfileId)
   expect(Object.keys(file.content.images)).toEqual([asset])
@@ -88,6 +91,97 @@ test('场景分享往返创建独立成员，素材损坏时回滚', async () =>
   expect(copy.options!.members![b]).toEqual({ name: '馆长', group: '员工', instances: [], avatar: background })
   const session = result.sessions.find(s => s.sceneId === copy.id)!
   expect((await load(session.id)).session!.messages).toEqual([])
+})
+
+function bookModule(...bookIds: string[]) {
+  return { instanceId: randomUUID(), moduleId: 'world-books', configVersion: 1, name: '资料', enabled: true, config: { bookIds, scanDepth: 5 } }
+}
+
+test('场景分享只携带选中的世界书，跨书库导入保留本机修改并恢复共享选书', async () => {
+  const sender = await start(), entity = sender.currentEntity!
+  const books = ['港口', '原实体资料', '灯塔', '未分享'].map(name => ({ id: randomUUID(), name, entries: [{
+    id: randomUUID(), name, content: `${name}的正文`, enabled: true, constant: true, keys: [], secondaryKeys: [], logic: 'and-any' as const,
+    caseSensitive: false, wholeWords: false, scanDepth: null, order: 10, position: 'before-character' as const, depth: 0, template: false,
+  }] }))
+  const [shared, original, personal] = books
+  await command({ type: 'global.save', config: { ...sender.global, worldBooks: books } })
+  await command({ type: 'entity.save', ...entity, instances: [{ ...bookModule(original.id), enabled: false }], confirmedRemovedIds: [], confirmedSessionIds: [] })
+  const scene = await command({ type: 'scene.create', name: '巡夜', background: '', memberIds: [entity.id], options: {
+    instances: [bookModule(shared.id)], members: { [entity.id]: { name: '守塔人', instances: [bookModule(personal.id, shared.id)] } },
+  } })
+  if (scene.kind !== 'session' || !scene.sceneId) throw new Error('未创建场景')
+  const path = join(profile, '巡夜.chatsupi.scene.json')
+  await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath }) }, path)
+  await page.evaluate(sceneId => window.chatsupiChat.exportNative({ format: 'chatsupi.scene', sceneId }), scene.sceneId)
+  const file: SceneFile = JSON.parse(await readFile(path, 'utf8'))
+  expect(file.content.worldBooks).toHaveLength(3)
+  expect(file.content.worldBooks).toEqual(expect.arrayContaining([shared, original, personal]))
+
+  await app.close(); await launch(join(profile, 'receiver'))
+  const local = { ...shared, entries: [{ ...shared.entries[0], content: '本机改写' }] }
+  await command({ type: 'global.save', config: { ...(await load()).global, worldBooks: [local, original] } })
+  const before = await load(), broken = structuredClone(file), image = randomUUID()
+  broken.content.images[image] = 'broken'
+  broken.content.members[0].profile!.avatar = image
+  await expect(command({ type: 'scene.import', file: broken })).rejects.toThrow('PNG')
+  expect((await load()).global).toEqual(before.global)
+  await page.reload()
+  await page.getByRole('button', { name: '新建多人会话', exact: true }).click()
+  await page.getByLabel('场景 JSON 文件').setInputFiles(path)
+  await expect(page.getByRole('alertdialog')).toContainText('3 本世界书')
+  await captureWindow(app, test.info().outputPath('scene-books.png'))
+  await page.getByRole('button', { name: '确认导入' }).click()
+  await expect(page.getByRole('dialog', { name: '新建多人会话' })).toHaveCount(0)
+  const state = await load(), copy = state.scenes.find(s => s.name === '巡夜')!, [id] = copy.memberIds
+  const library = state.global.worldBooks!
+  expect(state.global.revision).toBe(before.global.revision + 1)
+  expect(library).toHaveLength(4)
+  expect(library).toEqual(expect.arrayContaining([local, original, personal]))
+  const imported = library.find(b => b.id !== local.id && b.name === shared.name)!
+  expect(imported.entries).toEqual(shared.entries)
+  expect(copy.options!.instances![0].config.bookIds).toEqual([imported.id])
+  expect(copy.options!.members![id].instances![0].config.bookIds).toEqual([personal.id, imported.id])
+  expect(state.entities.find(e => e.id === id)!.instances[0]).toMatchObject({ enabled: false, config: { bookIds: [original.id] } })
+  const session = state.sessions.find(s => s.sceneId === copy.id)!
+  const preview = JSON.stringify((await load(session.id)).preview)
+  expect(preview).toContain('灯塔的正文'); expect(preview).toContain('港口的正文'); expect(preview).not.toContain('本机改写')
+  await expect(command({ type: 'global.save', config: { ...state.global, worldBooks: library.filter(b => b.id !== imported.id) } })).rejects.toThrow('正在引用的世界书')
+})
+
+test('旧场景缺书时列出受影响的装配，取消无副作用，确认只跳过缺失项', async () => {
+  const book = { id: randomUUID(), name: '本机资料', entries: [] }
+  await command({ type: 'global.save', config: { ...(await load()).global, worldBooks: [book] } })
+  const before = await load(), missing = randomUUID(), other = randomUUID()
+  const file: SceneFile = { format: 'chatsupi.scene', version: 1, content: {
+    name: '灯塔', background: '海上起雾了。', images: {}, options: { instances: [bookModule(missing, book.id)] },
+    members: [{ id: randomUUID(), name: '林', instances: [bookModule(other)], profile: { name: '守塔人', instances: [bookModule(book.id, missing)] } }],
+  } }
+  await expect(command({ type: 'scene.import', file })).rejects.toThrow('缺少')
+  await expect(command({ type: 'scene.import', file, confirmedMissingBookIds: [missing] })).rejects.toThrow('重新确认')
+  await page.reload()
+  await page.getByRole('button', { name: '新建多人会话', exact: true }).click()
+  const selectFile = () => page.getByLabel('场景 JSON 文件').setInputFiles({ name: '灯塔.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(file)) })
+  await selectFile()
+  const dialog = page.getByRole('alertdialog')
+  await expect(dialog).toContainText('缺少 2 本世界书')
+  await expect(dialog).toContainText('场景装配')
+  await expect(dialog).toContainText('「守塔人」的原实体')
+  await expect(dialog).toContainText('「守塔人」的独立装配')
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  expect((await load()).scenes).toEqual(before.scenes)
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(480, 640))
+  await selectFile()
+  const skip = dialog.getByRole('button', { name: '跳过缺失的世界书并导入' })
+  await expect(skip).toBeInViewport({ ratio: 1 })
+  await captureWindow(app, test.info().outputPath('scene-missing-books.png'))
+  await skip.click()
+  await expect(page.getByRole('dialog', { name: '新建多人会话' })).toHaveCount(0)
+  const state = await load(), scene = state.scenes.find(s => s.name === '灯塔')!, [id] = scene.memberIds
+  expect(state.global).toEqual(before.global)
+  expect(scene.options!.instances![0].config).toEqual({ bookIds: [book.id], scanDepth: 5 })
+  expect(scene.options!.members![id].instances![0].config.bookIds).toEqual([book.id])
+  expect(state.entities.find(e => e.id === id)!.instances[0].config.bookIds).toEqual([])
 })
 
 test('原生导出往返保留共享角色正文与预设装配，导入创建独立副本', async () => {

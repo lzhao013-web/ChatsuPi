@@ -455,11 +455,13 @@ async function bootstrap(): Promise<void> {
     }
     const request = entityExportRequestSchema.safeParse(input)
     const scene = sceneExportRequestSchema.safeParse(input)
-    const file = scene.success ? exportSceneFile(mediaChat.scenes.group(scene.data.sceneId), id => mediaChat.entity(id), registry.list(), store.configs.global().characterProfiles ?? [], images)
+    const file = scene.success ? exportSceneFile(mediaChat.scenes.group(scene.data.sceneId), id => mediaChat.entity(id), registry.list(), store.configs.global(), images)
       : request.success ? entityFile(request.data.entityId) : nativeFileSchema.parse(input)
     const kind = file.format === 'chatsupi.scene' ? '场景' : file.format === 'chatsupi.character' ? '角色设定' : file.format === 'chatsupi.entity' ? '实体' : '预设'
     const { json, name } = prepare(file)
-    const result = await dialog.showSaveDialog(window, { title: `导出${kind}`, defaultPath: join(app.getPath('downloads'), file.format === 'chatsupi.scene' ? `${name}.chatsupi.scene.json` : `${kind}-${name}.json`), filters: [{ name: 'ChatsuPi JSON', extensions: ['json'] }] })
+    const books = file.format === 'chatsupi.scene' && file.content.worldBooks?.length
+    const title = books ? `导出场景（含 ${books} 本世界书全文）` : `导出${kind}`
+    const result = await dialog.showSaveDialog(window, { title, defaultPath: join(app.getPath('downloads'), file.format === 'chatsupi.scene' ? `${name}.chatsupi.scene.json` : `${kind}-${name}.json`), filters: [{ name: 'ChatsuPi JSON', extensions: ['json'] }] })
     if (result.canceled || !result.filePath) return false
     await writeFile(result.filePath, json, 'utf8')
     return true
