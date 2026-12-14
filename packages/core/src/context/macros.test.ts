@@ -1,10 +1,17 @@
 import { describe, expect, it, vi } from 'vitest'
+import { randomSourceReferences } from './macros'
 import { MacroRuntime, renderTemplate, templateReferences } from './templates'
 import { builtinRandomSource, randomSourceSchema } from '../contracts/random-sources'
 
 const render = (source: string, runtime = new MacroRuntime()) => renderTemplate(source, [], runtime)
 
 describe('通用宏', () => {
+  it('分享时静态定位各分支的随机源，跳过注释和转义，标记动态名称', () => {
+    const text = String.raw`{{// {{random.from::私有}} }}\{{random.from::原文}}{{random::{{random.from::甲::2}}::{{random.from::乙}}}}{{random.from::{{getvar::名称}}}}`
+    const refs = randomSourceReferences(text)
+    expect(refs.map(ref => ref.name)).toEqual(['甲', '乙', null])
+    expect(refs.map(ref => text.slice(ref.start, ref.end))).toEqual(['甲', '乙', '{{getvar::名称}}'])
+  })
   it('静态校验不执行宏，注释与转义不收集依赖也没有副作用', () => {
     const source = String.raw`{{// {{unknown}} {{setvar::x::坏}} }}\{{anything::{{user}}}} {{setvar::name::{{char}}}} {{getvar::name}}`
     expect(templateReferences(source)).toEqual(new Set(['char']))

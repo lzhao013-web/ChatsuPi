@@ -57,7 +57,7 @@ export interface ModuleEditor {
 export interface ModuleGlobalSettings {
   editor: string; label: string; description: string; saveMode: 'global' | 'independent'
 }
-export type ShareBinding = 'panel' | 'drawing' | 'voice' | 'cast' | 'processor'
+export type ShareBinding = 'panel' | 'drawing' | 'voice' | 'cast' | 'processor' | 'template-switch'
 export interface WorldBookBinding { kind: 'world-books'; field: string }
 export interface ModuleDescriptor extends ModuleEditor {
   scenePolicy?: 'combine' | 'replace' | 'separate' | 'only'

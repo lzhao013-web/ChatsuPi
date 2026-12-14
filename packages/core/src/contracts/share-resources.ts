@@ -1,4 +1,6 @@
 import { z } from 'zod'
+import { randomSourceReferences } from '../context/macros'
+import { builtinRandomSource } from './random-sources'
 import type { GlobalConfiguration } from './configuration'
 import type { EntityFile, SceneFile, ShareResources } from './exchange'
 import type { ModuleDescriptor } from './presets'
@@ -20,6 +22,53 @@ function sceneAssemblies({ members, options }: SceneSource) {
 }
 export function sceneFileInstances(content: SceneSource) {
   return sceneAssemblies(content).flatMap(owner => owner.instances)
+}
+
+/** 仅检查会展开宏的字段，不执行抽取或读取会话变量。 */
+export function shareRandomSources(content: Source & ShareResources, catalog: ModuleDescriptor[]) {
+  const names = new Set<string>()
+  const rewrites: ((renamed: Map<string, string>) => void)[] = []
+  let dynamic = false
+  function collect(text: unknown, update: (next: string) => void) {
+    if (typeof text !== 'string') return
+    const refs = randomSourceReferences(text)
+    if (!refs.length) return
+    for (const { name } of refs) {
+      if (name === null) dynamic = true
+      else if (name !== builtinRandomSource.name) names.add(name)
+    }
+    rewrites.push(renamed => {
+      let result = '', offset = 0
+      for (const { name, start, end } of refs) {
+        const next = name && renamed.get(name)
+        if (!next) continue
+        result += text.slice(offset, start) + next
+        offset = end
+      }
+      if (offset) update(result + text.slice(offset))
+    })
+  }
+  for (const item of 'modules' in content ? content.modules : sceneFileInstances(content)) {
+    const descriptor = catalog.find(m => m.moduleId === item.moduleId && m.configVersion === item.configVersion)
+    if (!descriptor) continue
+    const { config } = item
+    const allText = Object.entries(descriptor.shareBindings ?? {}).some(([key, mode]) => mode === 'template-switch' && config[key] === true)
+    for (const field of descriptor.fields) {
+      const value = config[field.key]
+      if (field.kind === 'message-list' && allText && Array.isArray(value)) {
+        for (const message of value) collect(message?.content, text => { message.content = text })
+      }
+      if (!('template' in field)) continue
+      if (!allText && !(typeof field.template === 'object' ? config[field.template.field] === true : field.template)) continue
+      if (field.kind === 'textarea-list' && Array.isArray(value)) {
+        value.forEach((entry, index) => collect(entry, text => { value[index] = text }))
+      } else collect(value, text => { config[field.key] = text })
+    }
+  }
+  for (const book of content.worldBooks ?? []) for (const entry of book.entries) {
+    if (entry.template) collect(entry.content, text => { entry.content = text })
+  }
+  return { names, dynamic, rename: (map: Map<string, string>) => rewrites.forEach(apply => apply(map)) }
 }
 
 const units = { worldBooks: '本世界书', statusPanels: '个状态面板', imagePresets: '个绘图预设', voiceLibrary: '个音色', models: '个处理模型' }
@@ -92,6 +141,7 @@ export function portableImagePreset(preset: ImagePreset) {
 function styles(resources: ShareResources) { return resources.statusPanels?.flatMap(group => group.styles) ?? [] }
 export function shareSummary(resources: ShareResources) {
   return [resources.worldBooks?.length && `${resources.worldBooks.length} 本世界书`,
+    resources.randomSources?.length && `${resources.randomSources.length} 个随机源`,
     styles(resources).length && `${styles(resources).length} 个状态面板`,
     resources.imagePresets?.length && `${resources.imagePresets.length} 个绘图预设`,
     resources.voiceLibrary?.length && `${resources.voiceLibrary.length} 个音色`,
@@ -100,6 +150,10 @@ export function shareSummary(resources: ShareResources) {
 
 export function shareImport(content: Source & ShareResources, catalog: ModuleDescriptor[], global: Pick<GlobalConfiguration, Kind>) {
   const { bindings, ids: missing, panels, processors } = shareReferences(content, catalog)
+  const random = content.randomSources?.length ? shareRandomSources(content, catalog) : undefined
+  for (const source of content.randomSources ?? []) {
+    if (!random?.names.has(source.name)) throw new Error(`文件包含未引用的随机源「${source.name}」。`)
+  }
   const warnings: string[] = []
   const affected = new Set<string>(), modelUsers = new Set<string>()
   for (const kind of ['worldBooks', 'statusPanels', 'imagePresets', 'voiceLibrary', 'models'] as const) {
@@ -122,5 +176,5 @@ export function shareImport(content: Source & ShareResources, catalog: ModuleDes
   let warning = warnings.length ? `缺少 ${warnings.join('、')}，影响${[...affected].join('、')}。导入时跳过缺失项。` : ''
   if (updates.length) warning += `「${updates.map(u => u.name).join('」「')}」将跳过缺失的面板资料。`
   if (modelUsers.size) warning += `${[...modelUsers].join('、')}缺少指定的处理模型，将跟随会话模型。`
-  return { bindings, missing, panels, updates, warning, onlyBooksMissing: !modelUsers.size && warnings.length === 1 && missing.worldBooks.size > 0 }
+  return { bindings, missing, panels, updates, random, warning, onlyBooksMissing: !modelUsers.size && warnings.length === 1 && missing.worldBooks.size > 0 }
 }

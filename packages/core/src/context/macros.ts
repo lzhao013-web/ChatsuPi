@@ -13,7 +13,7 @@ const arities: Record<string, [number, number]> = {
 }
 
 /** 先解析后执行，注释和转义中的内容不会产生任何宏副作用。 */
-function parse(source: string, allowCustom = false): Node[] {
+function parse(source: string, allowCustom = false, onSource?: (name: string | null, start: number, end: number) => void): Node[] {
   if (source.length > maxCharacters) throw new Error('宏模板超过 4194304 字符 限制')
   let at = 0, count = 0
   const literalMacro = (): string => {
@@ -45,7 +45,15 @@ function parse(source: string, allowCustom = false): Node[] {
       const roll = /^roll\s+([\s\S]+)$/u.exec(head)
       const name = roll ? 'roll' : head
       const args: Node[][] = roll ? [[roll[1]]] : []
-      while (source.startsWith('::', at)) { at += 2; args.push(sequence(depth + 1, true)) }
+      while (source.startsWith('::', at)) {
+        at += 2
+        const from = at
+        const arg = sequence(depth + 1, true)
+        if (onSource && name === 'random.from' && !args.length) {
+          onSource(arg.every(part => typeof part === 'string') ? arg.join('').trim() : null, from, at)
+        }
+        args.push(arg)
+      }
       if (!source.startsWith('}}', at)) throw new Error('宏缺少闭合标记 }} 或宏名称无效')
       at += 2
       const arity = Object.hasOwn(arities, name) ? arities[name] : undefined
@@ -59,6 +67,12 @@ function parse(source: string, allowCustom = false): Node[] {
     return nodes
   }
   return sequence(0, false)
+}
+
+export function randomSourceReferences(text: string) {
+  const refs: { name: string | null; start: number; end: number }[] = []
+  if (text.includes('random.from')) parse(text, true, (name, start, end) => refs.push({ name, start, end }))
+  return refs
 }
 
 export function isCustomMacroName(name: string): boolean {

@@ -5,14 +5,14 @@ import { join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
+import type { ChatCommand, FullChatState } from '@chatsupi/core/chat-contracts'
 import type { GlobalPreset, PresetLibrary } from '@chatsupi/core/preset-contracts'
 import { captureWindow } from './fixtures/capture-window'
 import type { EntityFile, SceneFile } from '@chatsupi/core/exchange'
 import { openEntityMenu, openEntitySettings } from './fixtures/entity-actions'
 
 let profile: string, app: ElectronApplication, page: Page
-const load = (id: string | null = null): Promise<ChatState> => page.evaluate((id) => window.chatsupiChat.load(id), id)
+const load = (id: string | null = null): Promise<FullChatState> => page.evaluate((id) => window.chatsupiChat.load(id), id)
 const command = (input: ChatCommand) => page.evaluate((input) => window.chatsupiChat.command(input), input)
 const catalogPath = () => join(profile, 'config', 'global', 'presets.json')
 const readCatalog = async (): Promise<PresetLibrary> => JSON.parse(await readFile(catalogPath(), 'utf8'))
@@ -257,6 +257,30 @@ test('批量导出只带各自选用的工作流，拒绝分享填有凭据的�
   expect((await readdir(profile)).filter(f => f.startsWith('ChatsuPi-实体-'))).toHaveLength(1)
 })
 
+test('实体分享仅携带模板引用的随机源，空库导入后立即展开开场白', async () => {
+  const sender = await start('rp'), entity = sender.currentEntity!
+  const weather = { id: randomUUID(), name: '天气', entries: [{ text: '晴天', weight: 5 }, { text: '雨天', weight: 0 }] }
+  const unused = { ...weather, id: randomUUID(), name: '未用词库' }
+  await command({ type: 'global.save', config: { ...sender.global, randomSources: [weather, unused] } })
+  Object.assign(entity.instances[0].config, {
+    opening: '{{random.weighted::1::{{random.from::天气}}::0::{{random.from::通用词库}}}}',
+    description: '{{// {{random.from::未用词库}} }}',
+  })
+  await command({ type: 'entity.save', ...entity, confirmedRemovedIds: [], confirmedSessionIds: [] })
+  const path = join(profile, '随机开场.json')
+  await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath }) }, path)
+  await page.evaluate(entityId => window.chatsupiChat.exportNative({ format: 'chatsupi.entity', entityId }), entity.id)
+  const file: EntityFile = JSON.parse(await readFile(path, 'utf8'))
+  expect(file.content.randomSources).toEqual([weather])
+  await app.close(); await launch(join(profile, 'receiver'))
+  const { global } = await load()
+  const imported = await command({ type: 'entity.import', file, name: '天气预报', modelProfileId: global.defaultModelProfileId, userPersonaId: null })
+  if (imported.kind !== 'session') throw new Error('未创建会话')
+  const result = await load(imported.id)
+  expect(result.global.randomSources).toEqual([weather])
+  expect(result.session!.messages[0].text).toBe('晴天')
+})
+
 test('场景分享只携带选中的世界书，跨书库导入保留本机修改并恢复共享选书', async () => {
   const sender = await start(), entity = sender.currentEntity!
   const books = ['港口', '原实体资料', '灯塔', '未分享'].map(name => ({ id: randomUUID(), name, entries: [{
@@ -264,7 +288,9 @@ test('场景分享只携带选中的世界书，跨书库导入保留本机修�
     caseSensitive: false, wholeWords: false, scanDepth: null, order: 10, position: 'before-character' as const, depth: 0, template: false,
   }] }))
   const [shared, original, personal] = books
-  await command({ type: 'global.save', config: { ...sender.global, worldBooks: books } })
+  const weather = { id: randomUUID(), name: '天气', entries: [{ text: '海雾', weight: 2 }] }
+  Object.assign(shared.entries[0], { template: true, content: '港口的正文：{{random.from::天气}}' })
+  await command({ type: 'global.save', config: { ...sender.global, worldBooks: books, randomSources: [weather] } })
   await command({ type: 'entity.save', ...entity, instances: [{ ...bookModule(original.id), enabled: false }], confirmedRemovedIds: [], confirmedSessionIds: [] })
   const scene = await command({ type: 'scene.create', name: '巡夜', background: '', memberIds: [entity.id], options: {
     instances: [bookModule(shared.id)], members: { [entity.id]: { name: '守塔人', instances: [bookModule(personal.id, shared.id)] } },
@@ -279,7 +305,9 @@ test('场景分享只携带选中的世界书，跨书库导入保留本机修�
 
   await app.close(); await launch(join(profile, 'receiver'))
   const local = { ...shared, entries: [{ ...shared.entries[0], content: '本机改写' }] }
-  await command({ type: 'global.save', config: { ...(await load()).global, worldBooks: [local, original] } })
+  expect(file.content.randomSources).toEqual([weather])
+  const localWeather = { ...weather, entries: [{ text: '本机晴天', weight: 1 }] }
+  await command({ type: 'global.save', config: { ...(await load()).global, worldBooks: [local, original], randomSources: [localWeather] } })
   const before = await load(), broken = structuredClone(file), image = randomUUID()
   broken.content.images[image] = 'broken'
   broken.content.members[0].profile!.avatar = image
@@ -298,12 +326,20 @@ test('场景分享只携带选中的世界书，跨书库导入保留本机修�
   expect(library).toHaveLength(4)
   expect(library).toEqual(expect.arrayContaining([local, original, personal]))
   const imported = library.find(b => b.id !== local.id && b.name === shared.name)!
-  expect(imported.entries).toEqual(shared.entries)
+  const [kept, added] = state.global.randomSources!
+  expect(kept).toEqual(localWeather)
+  expect(added.id).not.toBe(kept.id); expect(added.name).not.toBe(kept.name)
+  expect(added.entries).toEqual(weather.entries)
+  expect(imported.entries).toEqual([{ ...shared.entries[0], content: `港口的正文：{{random.from::${added.name}}}` }])
   expect(copy.options!.instances![0].config.bookIds).toEqual([imported.id])
   expect(copy.options!.members![id].instances![0].config.bookIds).toEqual([personal.id, imported.id])
   expect(state.entities.find(e => e.id === id)!.instances[0]).toMatchObject({ enabled: false, config: { bookIds: [original.id] } })
   const session = state.sessions.find(s => s.sceneId === copy.id)!
-  const preview = JSON.stringify((await load(session.id)).preview)
+  const view = (await load(session.id)).preview
+  expect(view?.ok && JSON.stringify(view.value.messages)).toContain('港口的正文：海雾')
+  const preview = JSON.stringify(view)
+  await command({ type: 'scene.import', file })
+  expect((await load()).global).toEqual(state.global)
   expect(preview).toContain('灯塔的正文'); expect(preview).toContain('港口的正文'); expect(preview).not.toContain('本机改写')
   await expect(command({ type: 'global.save', config: { ...state.global, worldBooks: library.filter(b => b.id !== imported.id) } })).rejects.toThrow('正在引用的世界书')
 })

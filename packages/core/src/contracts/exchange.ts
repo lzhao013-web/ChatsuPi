@@ -4,12 +4,13 @@ import { appearanceImageIds, entityAppearanceSchema } from './appearance'
 import { characterConfigSchema, moduleFieldValues, type CharacterProfile } from './character'
 import { replyDisplayModeSchema } from './configuration'
 import { imageLibrarySchema, imagePresetSchema } from './illustration'
+import { randomSourcesSchema } from './random-sources'
 import { worldBookSchema } from './world-books'
 import { statusPanelLibrarySchema } from './status-panel'
 import { speechReferenceLimit, voicePresetSchema } from './speech'
 import { presetContentSchema, type GlobalPreset, type ModuleDescriptor, type ModuleTemplate } from './presets'
 import { sceneFileInstances } from './share-resources'
-export { portableImagePreset, sceneFileInstances, shareImport, shareReferences, shareSummary } from './share-resources'
+export { portableImagePreset, sceneFileInstances, shareImport, shareReferences, shareSummary, shareRandomSources } from './share-resources'
 
 const version = z.literal(1)
 export const nativeFileSchema = z.discriminatedUnion('format', [
@@ -20,6 +21,7 @@ export type NativeFile = z.infer<typeof nativeFileSchema>
 
 export const entityFileLimit = 128 * 1024 * 1024
 const resources = z.strictObject({
+  randomSources: randomSourcesSchema.optional(),
   worldBooks: z.array(worldBookSchema).optional(), statusPanels: statusPanelLibrarySchema.optional(),
   imagePresets: z.array(imagePresetSchema.refine(preset => !preset.draftModelProfileId, '绘图预设不能指定本机描述模型。')).optional(),
   voiceLibrary: z.array(voicePresetSchema).optional(),

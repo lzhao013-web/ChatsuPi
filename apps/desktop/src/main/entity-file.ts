@@ -1,7 +1,7 @@
 import { appearanceImageIds } from '@chatsupi/core/appearance'
 import type { Entity, ModuleInstance, Scene } from '@chatsupi/core/chat-contracts'
 import type { GlobalConfiguration } from '@chatsupi/core/configuration'
-import { entityFileLimit, entityFileSchema, portableImagePreset, portableModules, sceneFileSchema, sceneImageIds, shareReferences, type ShareResources } from '@chatsupi/core/exchange'
+import { entityFileLimit, entityFileSchema, portableImagePreset, portableModules, sceneFileSchema, sceneImageIds, shareRandomSources, shareReferences, type ShareResources } from '@chatsupi/core/exchange'
 import { inspectWorkflow } from '@chatsupi/core/illustration'
 import type { ModuleDescriptor } from '@chatsupi/core/preset-contracts'
 import { templatesFromInstances } from '@chatsupi/core/presets'
@@ -25,6 +25,10 @@ function containsCredential(value: unknown): boolean {
 function resources(source: Parameters<typeof shareReferences>[0], modules: ModuleDescriptor[], global: GlobalConfiguration, images: Set<string>) {
   const { ids } = shareReferences(source, modules)
   const worldBooks = global.worldBooks?.filter(item => ids.worldBooks.has(item.id)) ?? []
+  const { names, dynamic } = shareRandomSources({ ...source, worldBooks }, modules)
+  if (dynamic) throw new Error('随机源名称由宏动态生成，无法确定要分享的词库。请在 random.from 中直接填写随机源名称后导出。')
+  const randomSources = global.randomSources?.filter(item => names.delete(item.name)) ?? []
+  if (names.size) throw new Error(`找不到随机源「${[...names].join('」「')}」，请检查模板后导出。`)
   const statusPanels = global.statusPanels?.flatMap(group => {
     const styles = group.styles.filter(style => ids.statusPanels.has(style.id))
     return styles.length ? [{ ...group, styles }] : []
@@ -62,6 +66,7 @@ function resources(source: Parameters<typeof shareReferences>[0], modules: Modul
         pictures[id] = encode(assets.read(id))
       }
       const attached: ShareResources = {
+        ...(randomSources.length && { randomSources }),
         ...(worldBooks.length && { worldBooks }), ...(statusPanels.length && { statusPanels }),
         ...(imagePresets.length && { imagePresets }), ...(voiceLibrary.length && { voiceLibrary }),
         ...(Object.keys(recordings).length && { recordings }),

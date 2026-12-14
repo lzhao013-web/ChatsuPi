@@ -42,7 +42,7 @@ export class EntityManagement {
       case 'guide.open': return { kind: 'session', id: this.openGuide(global, command.resumeSessionId, command.fresh) }
       case 'entity.scene': case 'entity.import': case 'entity.start': return this.store.transaction<ChatResult>(() => {
         const input = command.type === 'entity.scene' ? command.source : command
-        const file = 'file' in input ? { ...input.file.content, modules: structuredClone(input.file.content.modules) } : null
+        const file = 'file' in input ? structuredClone(input.file.content) : null
         const source = 'preset' in input ? input.preset && this.presets.get(input.preset.id, input.preset.revision) : file
         const assets = file && unpackEntityImages(file)
         const next = file ? restoreResources(file, this.dependencies.registry.list(), global, this.store) : global

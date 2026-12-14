@@ -7,6 +7,8 @@ import { renderTemplate, templateReferences } from '@chatsupi/core/templates'
 import { initializeMessages } from '../../core/src/runtime/initialize'
 import { updateContext } from '../../core/src/context/edit'
 import { instantiatePreset } from '@chatsupi/core/presets'
+import { shareRandomSources } from '@chatsupi/core/exchange'
+import { outputCarrier } from './output-carrier'
 import { rpPreset } from '../../../apps/desktop/src/presets/rp'
 import { character, contextText, userPersona } from './index'
 
@@ -23,6 +25,24 @@ function setup() {
 const binding = (name: 'char' | 'user', value: string): VariableBinding => ({ name, value, defaultValue: value, overridden: false, active: true, instanceId: randomUUID(), moduleId: 'test', label: name })
 
 describe('名称模板与通用宏兼容', () => {
+  it('场景分享处理各层模板，改名只替换实际的随机源参数', () => {
+    const { registry, entity } = setup()
+    registry.register(outputCarrier)
+    const macro = '{{random.from::天气::2::repeat}}'
+    const item = (moduleId: string, config: Record<string, unknown>) => ({ moduleId, instanceId: randomUUID(), configVersion: 1, name: moduleId, enabled: false, config })
+    const scene = item('context-text', { template: true, text: `天气${macro}${macro}` })
+    const literal = item('context-text', { template: false, text: '{{random.from::私人}}' })
+    const actor = item('character', { alternateOpenings: ['{{random.from::地点}}'] })
+    const carrier = item('output-carrier', { template: true, messages: [{ content: '{{random.from::事件}}' }] })
+    const refs = shareRandomSources({ options: { instances: [scene, literal] }, members: [
+      { id: entity.id, name: entity.name, instances: [actor], profile: { instances: [carrier] } },
+    ] }, registry.list())
+    expect(refs.names).toEqual(new Set(['天气', '地点', '事件']))
+    refs.rename(new Map([['天气', '气象'], ['地点', '位置'], ['事件', '故事']]))
+    expect(scene.config.text).toBe('天气{{random.from::气象::2::repeat}}{{random.from::气象::2::repeat}}')
+    expect(actor.config.alternateOpenings).toEqual(['{{random.from::位置}}'])
+    expect(carrier.config.messages).toEqual([{ content: '{{random.from::故事}}' }])
+  })
   it('仅替换两个变量，替换值不递归，转义无需有效绑定', () => {
     expect(renderTemplate('{{char}} 对 {{user}} 说话', [binding('char', '{{user}}'), binding('user', '阿遥')])).toBe('{{user}} 对 阿遥 说话')
     expect(renderTemplate(String.raw`\{{char}} 与 \{{user}}`, [])).toBe('{{char}} 与 {{user}}')

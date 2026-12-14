@@ -4,6 +4,7 @@ import type { GlobalConfiguration } from '../contracts/configuration'
 import { sameIds } from '../contracts/configuration-impact'
 import { portableImagePreset, shareImport, sceneFileInstances, type EntityFile, type SceneFile } from '../contracts/exchange'
 import type { ModuleDescriptor } from '../contracts/presets'
+import type { RandomSource } from '../contracts/random-sources'
 import type { StatusPanelGroup } from '../contracts/status-panel'
 import type { ChatStore } from '../storage/chat-store'
 import { SpeechStore } from '../storage/speech'
@@ -26,6 +27,31 @@ function mergeItems<T extends { id: string }>(incoming: T[] = [], library: T[] =
     if (!match) added.push({ ...item, id })
   }
   return { ids, added }
+}
+
+/** 随机源按名称引用。同名异内容时保留本机原件，重复导入复用同一份副本。 */
+function mergeRandomSources(incoming: RandomSource[] = [], library: RandomSource[] = []) {
+  const local = new Map(library.map(item => [item.name, item]))
+  const ids = new Set(library.map(item => item.id))
+  const reserved = new Set(incoming.map(item => item.name))
+  const renamed = new Map<string, string>(), added: RandomSource[] = []
+  for (const source of incoming) {
+    let name = source.name, number = 1
+    while (local.has(name) && !isDeepStrictEqual(local.get(name)!.entries, source.entries)) {
+      do {
+        const suffix = number === 1 ? '（导入）' : `（导入 ${number}）`
+        name = source.name.slice(0, 120 - suffix.length).replace(/[\uD800-\uDBFF]$/u, '') + suffix
+        number++
+      } while (reserved.has(name))
+    }
+    reserved.add(name)
+    if (name !== source.name) renamed.set(source.name, name)
+    if (local.has(name)) continue
+    const id = ids.has(source.id) ? randomUUID() : source.id
+    ids.add(id)
+    added.push({ ...source, name, id })
+  }
+  return { renamed, added }
 }
 
 function mergePanels(incoming: StatusPanelGroup[] = [], library: StatusPanelGroup[] = []) {
@@ -105,10 +131,12 @@ function remapPanelKeys(content: Content, groupIds: Map<string, string>, panels:
 
 /** 在创建实体或场景的事务内写入随附资源，只改写本次导入的副本。 */
 export function restoreResources(content: Content, catalog: ModuleDescriptor[], global: GlobalConfiguration, store: ChatStore, confirmedMissingBookIds: string[] = []) {
-  const { bindings, missing, panels: panelSources, updates } = shareImport(content, catalog, global)
+  const { bindings, missing, panels: panelSources, updates, random } = shareImport(content, catalog, global)
   if ('members' in content && !sameIds([...missing.worldBooks], confirmedMissingBookIds)) {
     throw new Error(missing.worldBooks.size ? `缺少 ${missing.worldBooks.size} 本世界书，请重新确认是否跳过。` : '世界书库已更新，请重新确认导入。')
   }
+  const sources = mergeRandomSources(content.randomSources, global.randomSources)
+  if (sources.renamed.size) random?.rename(sources.renamed)
   const books = mergeItems(content.worldBooks, global.worldBooks)
   const drawings = mergeItems(content.imagePresets, global.imagePresets?.map(portableImagePreset))
   const panels = mergePanels(content.statusPanels, global.statusPanels)
@@ -117,8 +145,9 @@ export function restoreResources(content: Content, catalog: ModuleDescriptor[], 
   for (const { kind, apply } of bindings) apply(id => missing[kind].has(id) ? null : replacements[kind].get(id) ?? id)
   for (const update of updates) update.apply()
   remapPanelKeys(content, panels.groupIds, panelSources)
-  if (!books.added.length && !drawings.added.length && !voices.added.length && !panels.changed) return global
+  if (!sources.added.length && !books.added.length && !drawings.added.length && !voices.added.length && !panels.changed) return global
   const next = { ...global, revision: global.revision + 1 }
+  if (sources.added.length) next.randomSources = [...global.randomSources ?? [], ...sources.added]
   if (books.added.length) next.worldBooks = [...global.worldBooks ?? [], ...books.added]
   if (drawings.added.length) next.imagePresets = [...global.imagePresets ?? [], ...drawings.added]
   if (voices.added.length) next.voiceLibrary = [...global.voiceLibrary ?? [], ...voices.added]
