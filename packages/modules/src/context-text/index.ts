@@ -17,7 +17,8 @@ const historyText: Config = { ...instructionText, role: 'user' }
 export const contextText: ModuleDefinition<Config> = {
   moduleId: 'context-text', name: '上下文文本', version: '1.0.0', configVersion: 1, scenePolicy: 'combine', repeatable: true, configSchema,
   defaultConfig: instructionText,
-  editor: { category: 'content', description: '写回答规则、贴参考资料，或在指定历史位置插入提示。', hints: [], variables: [],
+  globalSettings: { editor: 'random-sources', label: '随机源库', description: '设置选项和权重，只有抽中的内容会通过宏发给模型。', saveMode: 'global' },
+  editor: { category: 'content', description: '写回答规则、贴参考资料，或在指定历史位置插入提示。', hints: ['展开模板后，用 {{random.weighted::3::晴::1::雨}} 按 3:1 抽取天气，或用 {{random.from::通用词库::5}} 从随机源库抽 5 个不同的词。'], variables: [],
     starts: [{ name: '通用指令', config: instructionText }, { name: '文本资料', config: referenceText }, { name: '历史内指令', config: historyText }],
     groups: [{ label: '上下文设置', fields: ['role', 'position', 'depth', 'template'], inline: true }],
     fields: [

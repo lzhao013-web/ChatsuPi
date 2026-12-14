@@ -5,6 +5,7 @@ import { zhCN } from 'zod/locales'
 import { modelRemovalImpact, moduleRemovalImpact } from '@chatsupi/core/configuration-impact'
 import { chatCommandSchema, sceneMember, type ChatCommand, type ChatResult, type Entity, type Session, type Scene, type SceneOptions } from '@chatsupi/core/chat-contracts'
 import { globalConfigurationSchema, sessionSettingsSchema, type GlobalConfiguration } from '@chatsupi/core/configuration'
+import { builtinRandomSource, randomSourceGuide, type RandomSource } from '@chatsupi/core/random-sources'
 import { presetContentSchema } from '@chatsupi/core/preset-contracts'
 import { instantiatePreset } from '@chatsupi/core/presets'
 import type { ChatStore } from '@chatsupi/core/chat-store'
@@ -20,7 +21,16 @@ function commandShape(type: ChatCommand['type']): Record<string,z.ZodType> { ret
 const entitySceneId = z.uuid().nullable().describe('所属场景 ID，null 表示通用实体。单独用 set 修改，设为专属时加入目标默认名册，不改变已有会话。')
 const protectedGlobalFields = ['revision', 'schemaVersion', 'autoApproveAllTools']
 const shapes: Record<SettingsScope, Record<string,z.ZodType>> = {
-  global: without(globalConfigurationSchema.shape, ...protectedGlobalFields),
+  global: {
+    ...without(globalConfigurationSchema.shape, ...protectedGlobalFields),
+    randomSources: globalConfigurationSchema.shape.randomSources.describe([
+      randomSourceGuide,
+      'list 列出只读内置源和自定义源，按 ["randomSources", ID] 查 value 读取一个源。数组本身只保存自定义源。',
+      '新增用 append，value 示例：{"id":"$new:天气","name":"天气","entries":[{"text":"晴天","weight":3},{"text":"小雨","weight":1}]}。名称唯一，选项是不重复的非空单行文本。缺省权重为 1，至少一项大于 0。按 ID 修改或移除，改名不会更新已有宏。',
+      '单独修改权重用 set，path 为 ["randomSources", 源ID, "entries", 从0开始的下标字符串, "weight"]。不重复抽取时每次按余下的权重重新计算。',
+      '给实体的上下文文本启用宏：在同一次 update_app_settings 中设置 instances / 实例ID / config 下的 text 和 template（布尔值 true）。',
+    ].join('\n')),
+  },
   entity: { ...without(commandShape('entity.save'), 'id', 'type', 'revision', 'confirmedRemovedIds', 'confirmedSessionIds'), pinned: z.boolean(), sceneId: entitySceneId },
   scene: without(commandShape('scene.save'), 'type', 'revision', 'id'), preset: without(presetContentSchema.shape, 'importSource'), session: sessionSettingsSchema.in.shape,
 }
@@ -216,6 +226,15 @@ export function guideSettings(store: ChatStore, registry: ModuleRegistry,
         if (!Object.hasOwn(shapes[scope], first)) throw new ToolError(`${scopeNames[scope]}设置没有名为「${first}」的可编辑顶层字段。${fieldLookupHint(first, Object.keys(shapes[scope]))}`)
         if (rest.length) throw new ToolError(`schema 只接受顶层字段。请用 path: ${JSON.stringify([first])} 查看「${first}」及其子字段的结构。`)
         return schemaOf(scope === 'global' && first === 'statusPanels' ? statusPanelLibraryAuthoringSchema : shapes[scope][first])
+      } else if (scope === 'global' && first === 'randomSources') {
+        const sources = store.configs.global().randomSources
+        if (mode === 'list' && !rest.length) {
+          const summary = ({ id, name, entries }: RandomSource) => ({ id, name, entryCount: entries.length })
+          // 内置源只按 ID 读取，不占用自定义源的可编辑下标。
+          return [{ ...summary(builtinRandomSource), builtin: true }, ...(sources ?? []).map((s, index) => ({ ...summary(s), builtin: false, index }))]
+        }
+        root = rest[0] === builtinRandomSource.id ? fieldAt(builtinRandomSource, rest.slice(1)) : fieldAt(sources, rest)
+        if (mode === 'list' && Array.isArray(root)) return { entryCount: root.length }
       } else if (scope === 'session' && (first === 'roster' || isMemberPath(first))) {
         const s = actionSession(target!, first !== 'roster', memberId)
         const memberIds = s.scene?.memberIds ?? [s.entityId]
@@ -236,6 +255,7 @@ export function guideSettings(store: ChatStore, registry: ModuleRegistry,
       const libraryImage = edits.find(e => e.op === 'image' && e.path.at(-1) === 'imageLibrary' && (scope === 'entity' || scope === 'scene'))
       const operations = edits.map(e => e === libraryImage ? { op: 'append' as const, path: e.path, value: { id: imageId, name: e.value, uses: ['visual'] } } : e)
       for (const { path, op } of operations) {
+        if (scope === 'global' && path[0] === 'randomSources' && path[1] === builtinRandomSource.id) throw new ToolError(`内置随机源「${builtinRandomSource.name}」只读，请用 append 新建自定义源。`)
         if (scope === 'scene' && path[0] === 'options') {
           if (path.length === 1 && op === 'remove') throw new ToolError('请明确指定要移除的场景设置。')
           if (path[1] === 'appearance' && path.length > 2 && op !== 'remove' && record(fields.options)) fields.options.appearance ??= { avatar: null, cover: null }
@@ -272,6 +292,7 @@ export function guideSettings(store: ChatStore, registry: ModuleRegistry,
         } else if (replacementModelId) throw new ToolError('没有需要更换模型的会话。')
         if (['models','connections','defaultModelProfileId','speechService','imagePresets'].some(k => changed.has(k))) lines.push('模型、服务或代理设置会改变后续请求的目的地、发送的数据或费用。请核对连接、模型与地址。')
         if (changed.has('webProxyUrl')) lines.push('此修改影响所有实体后续运行中的网页搜索和读取。请核对代理地址。')
+        if (changed.has('randomSources')) lines.push('随机源按名称供所有实体共用。改名或删除后，请检查仍引用原名的模板。')
         if (edits.some(({ path }) => path.length === 5 && path[0] === 'statusPanels' && path[2] === 'styles' && ['html', 'css'].includes(path[4]))) lines.push('外观修改会影响使用这款样式的所有面板。')
         command = c
       } else if (scope === 'entity') {

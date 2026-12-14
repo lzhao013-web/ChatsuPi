@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { ChatMessage, Entity, Session } from '../contracts/chat'
 import type { ModuleRegistry } from '../modules/registry'
-import { buildBindings, renderTemplate, MacroRuntime } from '../context/templates'
+import { buildBindings, renderTemplate } from '../context/templates'
 
 /** 仅在新会话事务中调用。模块声明内容，核心创建消息身份并保存来源。 */
 export function initializeMessages(entity: Entity, session: Session, registry: ModuleRegistry): void {
@@ -14,7 +14,7 @@ export function initializeMessages(entity: Entity, session: Session, registry: M
   if (variableErrors.length) throw new Error(variableErrors.join('\n'))
   const now = new Date()
   const renderInitial = (text: string, template: boolean) => {
-    const runtime = new MacroRuntime(session.context.macroVariables, undefined, now)
+    const runtime = registry.macroRuntime(session.context.macroVariables, now)
     return { text: template ? renderTemplate(text, bindings, runtime) : text, variables: runtime.snapshot() }
   }
   const commitVariables = (variables: Record<string, string>) => {

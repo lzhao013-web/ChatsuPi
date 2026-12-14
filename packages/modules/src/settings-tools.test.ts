@@ -6,6 +6,25 @@ const access: SettingsAccess = {
   targets: () => [], readMember: () => undefined, read: unexpected,
   createScene: unexpected, createSession: unexpected, propose: unexpected, sessionAction: unexpected,
 }
+
+it('随机源语法与本机设置入口免审批，目录和内容按查询及全局分组授权', async () => {
+  const tools = settingsTools(access)
+  const read = tools.find(item => item.toolId === 'read-settings')!.tool
+  const page = tools.find(item => item.toolId === 'local-settings-page')!.tool
+  if (!('execute' in read) || !('execute' in page)) throw new Error('预期为只读工具')
+  const path = ['randomSources']
+  expect(await read.approvalPolicy!({ scope: 'global', path, mode: 'schema' })).toBe('automatic')
+  for (const query of [{ path, mode: 'list' }, { path: [...path, '源ID'], mode: 'value' }]) {
+    expect(await read.approvalPolicy!({ scope: 'global', ...query })).toMatchObject({ rules: [
+      { range: 'resource', identity: ['global', null, query.mode, ...query.path] },
+      { range: 'all', identity: ['global', null, 'randomSources'] },
+    ] })
+  }
+  const args = { page: 'random-sources' }
+  expect(await page.approvalPolicy!(args)).toBe('automatic')
+  expect(await page.execute('call', args, new AbortController().signal)).toMatchObject({ details: { localPage: args.page } })
+})
+
 const longText = '含有引号「"」和换行\n的世界书正文。'.repeat(8192) + '正文结束'
 it.each([
   { name: '大文本字段', path: ['content'], value: longText },

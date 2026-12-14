@@ -18,6 +18,7 @@
     "./memory": "./src/contracts/memory.ts",
     "./status-panel": "./src/contracts/status-panel.ts",
     "./world-books": "./src/contracts/world-books.ts",
+    "./random-sources": "./src/contracts/random-sources.ts",
     "./reply-resource-store": "./src/storage/reply-resources.ts",
     "./illustration-store": "./src/storage/illustrations.ts",
     "./illustration": "./src/contracts/illustration.ts",

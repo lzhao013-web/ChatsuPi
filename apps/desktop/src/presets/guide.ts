@@ -38,6 +38,7 @@ const previousInstructions = new Set([
   '7e47cfe622feb37077e512608805bc7eb8fb8e274d2e32c932f1818591d222bf',
 ])
 const previousGuides = new Set([
+  '80839988db5b7e77bc8f78df7d25a6c9bb8491cffd07359fcdecf61a819f6365',
   '6f88b88240320539b500e67597c7cba13c6ae54d50604cba3f98eefdb9dfd9cc',
   'ded1d639fa094420cece8a69540acc9b3e5c5c20e7c70a858ffc32704c8a2d13',
   '41cfc936412fc9b4f41ae058018426269deba58ed0b5ba2da2995ee7122d6aee',

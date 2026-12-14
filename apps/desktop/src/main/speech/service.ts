@@ -194,7 +194,7 @@ export class SpeechService {
 
   private directionInput({ session, entity, message }: Target, global: GlobalConfiguration, displayed: string): DirectionInput {
     const userPersona = global.personas.find(({ id }) => id === session.settings.userPersonaId) ?? null
-    const registry = this.registry.forSession({ userPersona, workspaceDirectory: null, characterProfiles: global.characterProfiles })
+    const registry = this.registry.forSession({ userPersona, workspaceDirectory: null, characterProfiles: global.characterProfiles, randomSources: global.randomSources })
     return { session: { id: session.id, settings: session.settings }, global, material: {
       reply: speechVisibleText(displayed, message.author === 'model'),
       characterDefinition: resolveCharacterDefinition(entity, session, registry),

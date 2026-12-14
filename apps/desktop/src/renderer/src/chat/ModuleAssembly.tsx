@@ -5,7 +5,7 @@ import { CharacterSource, type StoreCharacter } from './CharacterSource'
 import { OrderActions, ResourceItem } from '../components/ui/settings'
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { Ellipsis, Pencil, Plus, Search, Trash2 } from 'lucide-react'
-import { renderTemplate, templateReferences } from '@chatsupi/core/templates'
+import { MacroRuntime, renderTemplate, templateReferences } from '@chatsupi/core/templates'
 import type { WorldBook } from '@chatsupi/core/world-books'
 import type { ModuleDescriptor } from '@chatsupi/core/preset-contracts'
 import type { GlobalConfiguration } from '@chatsupi/core/configuration'
@@ -100,7 +100,7 @@ function describeModules<T extends ModuleEntryItem>(
           previews.set(key, { kind: 'session-macros', message: `在会话右上角「更多 → 自定义宏」中填写：${[...custom].join('、')}。` })
           continue
         }
-        const expanded = renderTemplate(text, checkBindings)
+        const expanded = renderTemplate(text, checkBindings, MacroRuntime.withSources(global.randomSources))
         previews.set(key, { kind: 'ready', requirement, expanded: needsPersona && !hasPreviewPersona ? null : expanded })
         if (requirement === 'initial-message') needsPersonaAtCreation = true
       } catch (error) {

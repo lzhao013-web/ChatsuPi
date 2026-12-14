@@ -10,7 +10,8 @@ import { TemplatePreview, TemplateVariableChips } from './TemplatePreview'
 import './context-editor.css'
 
 type Save = (command: ChatCommand) => Promise<void>
-export function CustomEditor({ session, entry, initialMode, bindings, save, close }: {
+export function CustomEditor({ session, entry, initialMode, bindings, randomSources, save, close }: {
+  randomSources?: import('@chatsupi/core/random-sources').RandomSource[]
   session: Session; entry: CustomEntry | null; initialMode: ModuleMode; bindings: VariableBinding[]; save: Save; close: () => void
 }) {
   const initialName = entry?.name ?? (initialMode.kind === 'system' ? '会话指令' : '会话资料')
@@ -82,7 +83,7 @@ export function CustomEditor({ session, entry, initialMode, bindings, save, clos
       <SettingsSection>
         <label className="check-label"><input type="checkbox" checked={template} onChange={(event) => setTemplate(event.target.checked)} />启用宏模板</label>
         {macros.fields}
-        <TemplatePreview custom={macros.saved} text={text} enabled={template} participates={enabled} bindings={bindings} variables={session.context.macroVariables} />
+        <TemplatePreview randomSources={randomSources} custom={macros.saved} text={text} enabled={template} participates={enabled} bindings={bindings} variables={session.context.macroVariables} />
       </SettingsSection>
       <InjectionEditor session={session} mode={mode} change={setMode} />
     </fieldset>

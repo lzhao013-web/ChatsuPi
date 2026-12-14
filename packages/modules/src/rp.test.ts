@@ -97,6 +97,19 @@ describe('实际 RP 模块与初始化', () => {
     expect((await compile()).messages.filter((item) => item.content === message.text)).toHaveLength(1)
     expect((await compile()).messages[0].content).not.toContain('抬起头')
   })
+  it('开场白从全局随机源抽取一次，换库后原开场白与会话变量不变', async () => {
+    const { entity, session, registry } = setup()
+    const id = randomUUID()
+    const scoped = (text: string) => registry.forSession({ workspaceDirectory: null,
+      userPersona: { id: randomUUID(), name: '阿遥', description: '' }, randomSources: [{ id, name: '地点', entries: [{ text, weight: 1 }] }] })
+    const draw = '{{random.from::地点}}'
+    entity.instances[0].config.opening = `{{setvar::起点::${draw}}}从{{getvar::起点}}出发。`
+    initializeMessages(entity, session, scoped('灰港'))
+    session.context.entries.push({ id: randomUUID(), source: { kind: 'custom' }, name: '航线', text: `{{getvar::起点}}→${draw}`, enabled: true, template: true, mode: { kind: 'system' } })
+    const compiled = await compileContext(entity, session, scoped('北岛'))
+    expect(session.messages[0].text).toBe('从灰港出发。')
+    expect(compiled.messages[0].content).toContain('灰港→北岛')
+  })
   it('开场白宏只初始化一次，备选开场白的赋值不污染已选开场白', async () => {
     const { entity, session, initialize, compile } = setup()
     entity.instances[0].config.opening = '{{setvar::greeting::首选}}首选{{roll 1}}'

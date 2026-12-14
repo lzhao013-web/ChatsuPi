@@ -1315,6 +1315,80 @@ test('通用设置：把设置页 ID 当作字段会失败，提示的字段名�
   expect(retried.status).toBe('succeeded')
 })
 
+test('配置向导：随机源目录不含条目，按 ID 授权读取，内置源只读且可打开设置页', async () => {
+  await setup()
+  const source = { id: randomUUID(), name: '取景地', entries: [{ text: '仅授权读取后可见的海港-7812', weight: 3 }, { text: '森林', weight: 1 }] }
+  await command({ type: 'global.save', config: { ...(await load()).global, randomSources: [source] } })
+  await page.reload(); await page.getByRole('button', { name: '打开 ChatsuPi 向导' }).click()
+  const catalog = await load(), id = catalog.sessions.find(s => s.entityId === catalog.guideEntityId)!.id
+  const inspect = (mode: 'schema' | 'list' | 'value', ...path: string[]) => proposeSetting(id, { scope: 'global', mode, path: ['randomSources', ...path] }, 'inspect_app_settings')
+  const schema = (await finish(id, await inspect('schema'))).toolCalls.at(-1)!
+  expect(schema.authorization?.source).toBe('automatic')
+  for (const hint of ['random.from', 'random.weighted::70::普通::25::稀有::5::传说', '通用词库', 'template', '$new:', 'weight']) expect(schema.result).toContain(hint)
+  expect(schema.result).not.toContain(source.name)
+  const read = async (mode: 'list' | 'value', ...path: string[]) => {
+    await inspect(mode, ...path)
+    const call = (await decideSetting(id, true)).toolCalls.at(-1)!
+    expect(call.status).toBe('succeeded')
+    return JSON.parse(JSON.parse(call.result).content[0].text)
+  }
+  const sources = await read('list')
+  expect(sources).toEqual([
+    { id: expect.any(String), name: '通用词库', builtin: true, entryCount: expect.any(Number) },
+    { id: source.id, index: 0, name: source.name, builtin: false, entryCount: 2 },
+  ])
+  expect(await read('list', source.id, 'entries')).toEqual({ entryCount: 2 })
+  expect(JSON.stringify(requests)).not.toContain(source.entries[0].text)
+  expect(await read('value', source.id)).toEqual(source)
+  const builtinId = sources[0].id
+  expect(await read('value', builtinId, 'entries', '0')).toEqual({ text: expect.any(String), weight: 1 })
+  const remove = await proposeSetting(id, { scope: 'global', edits: [{ op: 'remove', path: ['randomSources', builtinId] }] })
+  expect((await finish(id, remove)).toolCalls.at(-1)).toMatchObject({ status: 'failed', result: expect.stringContaining('只读') })
+  const link = await proposeSetting(id, { page: 'random-sources' }, 'show_local_settings')
+  expect((await finish(id, link)).global.randomSources).toEqual([source])
+  await page.getByRole('button', { name: '打开「随机源库」' }).click()
+  await expect(page.getByRole('dialog', { name: '全局设置' })).toContainText(source.name)
+})
+
+test('配置向导：随机源增删改经过预览，实体上下文文本开启模板后按名称抽取', async () => {
+  const { entity } = await setup(), guide = await command({ type: 'guide.open' })
+  if (guide.kind !== 'session') throw new Error('未打开向导')
+  const id = guide.id, before = (await load()).global
+  const append = (name: string, entries: string[]) => ({ op: 'append', path: ['randomSources'], value: { id: `$new:${name}`, name, entries: entries.map(text => ({ text })) } })
+  const create = { scope: 'global', edits: [append('天气', ['晴天', '小雨']), append('临时词库', ['木屋'])] }
+  await proposeSetting(id, create)
+  expect((await waiting(id)).changePreview?.text).toContain('小雨')
+  expect((await decideSetting(id, false)).global).toEqual(before)
+  await proposeSetting(id, create)
+  const [weather, temporary] = (await decideSetting(id, true)).global.randomSources!
+  expect(weather).toEqual({ id: expect.stringMatching(/^[a-f0-9-]{36}$/), name: '天气', entries: [{ text: '晴天', weight: 1 }, { text: '小雨', weight: 1 }] })
+  await proposeSetting(id, { scope: 'global', edits: [
+    { op: 'remove', path: ['randomSources', temporary.id] },
+    setField(['randomSources', weather.id, 'entries', '0', 'weight'], 0),
+    setField(['randomSources', weather.id, 'entries', '1'], { text: '晨雾', weight: 7 }),
+  ] })
+  const preview = (await waiting(id)).changePreview!.text
+  for (const text of ['临时词库', 'weight', '小雨', '晨雾']) expect(preview).toContain(text)
+  expect((await decideSetting(id, true)).global.randomSources).toEqual([{ ...weather, entries: [{ text: '晴天', weight: 0 }, { text: '晨雾', weight: 7 }] }])
+
+  const instance = entity.instances.find(i => i.moduleId === 'context-text' && !i.config.template)!
+  const config = ['instances', instance.instanceId, 'config']
+  await proposeSetting(id, { scope: 'entity', target: entity.id, edits: [
+    setField([...config, 'text'], '场景天气：{{random.weighted::0::暴雪::1::{{random.from::天气}}}}'), setField([...config, 'template'], true),
+  ] })
+  await decideSetting(id, true)
+  const created = await command({ type: 'session.create', entityId: entity.id })
+  if (created.kind !== 'session') throw new Error('未创建会话')
+  const input = await page.evaluate(async sessionId => {
+    const { session } = await window.chatsupiChat.load(sessionId)
+    const result = await window.chatsupiChat.previewInput({ type: 'send', text: '开始', sessionId, version: session!.version })
+    if (!result.ok) throw new Error(result.error)
+    return JSON.stringify(result.messages)
+  }, created.id)
+  expect(input).toContain('场景天气：晨雾')
+  expect(input).not.toMatch(/random\.(from|weighted)|暴雪/)
+})
+
 test('实验性自动批准：向导不能切换授权模式，自动保存其他设置时保留开关', async () => {
   await setup()
   const guide = await command({ type: 'guide.open' }); if (guide.kind !== 'session') throw new Error('未打开向导')

@@ -4,6 +4,7 @@ import { Boxes, ChevronDown, FlaskConical, Gauge, HardDrive, Image, MessageSquar
 import { globalAppearanceSchema, type GlobalAppearance } from '@chatsupi/core/appearance'
 import type { ChatCommand, ChatState, SessionSummary } from '@chatsupi/core/chat-contracts'
 import { modelRemovalImpact } from '@chatsupi/core/configuration-impact'
+import { randomSourcesSchema } from '@chatsupi/core/random-sources'
 import type { GlobalConfiguration } from '@chatsupi/core/configuration'
 import { Button } from '../components/ui/button'
 import { useConfirm } from '../components/ui/confirm-dialog'
@@ -15,6 +16,7 @@ import { useModelOutputDefaults } from './model-output-defaults'
 import { BackgroundBlurSlider, BackgroundPreview, ImagePicker, ReadingTypographyEditor } from './Appearance'
 import { defaultBackgroundWash, resolveBackgroundEffects } from './appearance-styles'
 import { ModuleSettings } from './settings/ModuleSettings'
+import { randomSourceIssue } from './settings/random-source-import'
 import { firstInvalidBudgetField, RunBudgetSettings, type BudgetField } from './settings/RunBudgetSettings'
 import { LocalDataSettings } from './settings/LocalDataSettings'
 import { PaletteSettings } from './settings/PaletteSettings'
@@ -77,6 +79,7 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
     if (modulePages.find(item => item.id === id)?.editor === 'image-presets') return (id === page && moduleDirty) || JSON.stringify(config.imagePresets ?? []) !== JSON.stringify(state.global.imagePresets ?? [])
     if (modulePages.find(item => item.id === id)?.editor === 'speech-service') return JSON.stringify(config.speechService) !== JSON.stringify(state.global.speechService)
       || JSON.stringify(config.voiceLibrary ?? []) !== JSON.stringify(state.global.voiceLibrary ?? [])
+    if (modulePages.find(item => item.id === id)?.editor === 'random-sources') return JSON.stringify(config.randomSources ?? []) !== JSON.stringify(state.global.randomSources ?? [])
     if (modulePages.find((item) => item.id === id)?.editor === 'character-profiles') return JSON.stringify(config.characterProfiles ?? []) !== JSON.stringify(state.global.characterProfiles ?? [])
     if (modulePages.find((item) => item.id === id)?.editor === 'status-panels') return JSON.stringify(config.statusPanels ?? []) !== JSON.stringify(state.global.statusPanels ?? [])
     if (id === page && independent) return moduleDirty
@@ -121,6 +124,18 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
     if (field) {
       setError(''); setNotice(''); setPage('budget'); setBudgetFocus({ field })
       return
+    }
+    if (config.randomSources) {
+      const validated = randomSourcesSchema.safeParse(config.randomSources)
+      if (!validated.success) {
+        const { path, message } = validated.error.issues[0]
+        const source = config.randomSources[Number(path[0])]
+        setError(`随机源「${source?.name || '未命名'}」：${randomSourceIssue(path.slice(1), message)}`)
+        setNotice('')
+        const library = modulePages.find(item => item.editor === 'random-sources')
+        if (library) setPage(library.id)
+        return
+      }
     }
     const { affected } = modelRemovalImpact(config.models, state.sessions)
     if (affected.length) {

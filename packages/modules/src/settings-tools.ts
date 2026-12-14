@@ -44,7 +44,7 @@ const createSessionArgs = z.strictObject({
   situation: z.string().optional().describe('仅限 scene。本场情况，不修改场景公共背景。'),
 }).refine(a => a.scope === 'scene' || (a.memberIds === undefined && a.situation === undefined), '单聊不接受 memberIds 或 situation。')
 export const sessionSettingActions = ['session.rename', 'session.members', 'session.speaker', 'module.include', 'module.state', 'module.select-resources', 'variable.save', 'custom-macros.save', 'entry.save', 'entry.move', 'entry.state', 'entry.reset', 'custom.create', 'custom.save', 'custom.delete', 'memory.read-only', 'tool.state', 'tool.group'] as const
-const localPageArgs = z.strictObject({ page: z.enum(['models', 'search-credentials', 'image-presets', 'speech-service', 'local-data']).describe('models 模型连接、API Key 或登录。search-credentials 网络工具与 Tavily/Exa 凭据。image-presets 绘图预设与绘图服务凭据。speech-service 语音服务、音色和参考录音。local-data 数据占用与缓存清理。') })
+const localPageArgs = z.strictObject({ page: z.enum(['models', 'search-credentials', 'image-presets', 'speech-service', 'random-sources', 'local-data']).describe('models 模型连接、API Key 或登录。search-credentials 网络工具与 Tavily/Exa 凭据。image-presets 绘图预设与绘图服务凭据。speech-service 语音服务、音色和参考录音。random-sources 随机源库。local-data 数据占用与缓存清理。') })
 const actionArgs = z.strictObject({ target: address.target.unwrap(), memberId, action: z.enum(sessionSettingActions), fields: settingsObject.describe('直接传操作参数对象，例如 session.rename 用 {"title":"第三章"}。不含 type、sessionId、version 或 memberId。') })
 type Action = typeof sessionSettingActions[number]
 export type SettingsRead = z.infer<typeof readArgs>
@@ -134,6 +134,7 @@ export function settingsTools(access: SettingsAccess): ToolContribution[] {
       '会话：session 可查 context、tools、toolGroups、roster 和 actions。以 value 模式查 roster 获取成员名称和 ID。多人会话查询 context、tools 或 toolGroups 必须提供 memberId。tools 返回 tool.state 所需的 key，toolGroups 返回 tool.group 所需的 groupId（结果中的 id）。',
       '视觉联动：先查 entity / visualLink 或 scene / visualLink。value 返回可用字段、图片目录、现有设计和可复制的新实例示例，schema 返回设计结构。',
       '状态面板：可写结构查 global / statusPanels 的 schema，默认配置查 catalog / modules 中的 status-panel。现有实体的面板和共享样式路径用 inspect_status_panel 读取。',
+      '加权随机：少量选项用 random.weighted，无需建库。查 global / randomSources 的 schema 获取 random.weighted 和 random.from 的语法、权重规则和建库示例。list 只看内置与自定义源目录，需要条目时再按 ID 查 value。',
     ].join('\n'), parameters: z.toJSONSchema(readArgs),
     approvalPolicy: (raw, target) => {
       const a = parseToolArguments(readArgs, raw)
@@ -175,6 +176,7 @@ export function settingsTools(access: SettingsAccess): ToolContribution[] {
         '场景：新建用 create_scene。公共模块追加到 scene / options / instances，仅用 catalog / modules 中声明 scenePolicy 的模块。成员覆盖用 options / members / 实体ID，instances 替代整套实体装配，不要直接复用实例编号。',
         '添加场景公共记忆本时，用 catalog / modules / memory 的 sceneDefaultConfig 作为实例的 config。保留 config.scope 原值，不要填 scene。共享范围由装配位置决定。',
         '视觉联动：按 entity / visualLink 返回的 path 修改 instances，可在同一提议用 $new:别名 引用新处理器。预览可试演。',
+        '随机源库：global / randomSources 只改自定义源，按 ID 编辑，选项包含 text 和 weight，宏按名称引用。实体的上下文文本（context-text）在同一提议中设置 config.text 和 config.template=true。',
         '状态面板：创建或调整装配用 assemble_status_panel。仅改现有面板外观时，用 inspect_status_panel 返回的 htmlPath 或 cssPath，只 set 这款样式的 html 或 css。',
         '图片：将本会话工具结果的图片资源 ID 或消息附图标注的 resourceId 填入编辑项的 resourceId，直接请求预览，不让用户重新选图。也可用 url 请求下载公开图片。没有明确来源时省略两者让用户选图。加入素材库时 value 填素材名称，其他选图操作省略 value。',
       ].join('\n'), parameters: z.toJSONSchema(writeArgs, { io: 'input' }),
@@ -185,8 +187,8 @@ export function settingsTools(access: SettingsAccess): ToolContribution[] {
       name: 'adjust_session_option', label: '调整会话与上下文', description: '调整本场成员、会话名、下一位发言者、上下文条目、模块纳入、工具开关或历史工具组。多人会话除 session.* 操作外必须提供 memberId，先查 session / roster。单聊和 session.* 操作省略 memberId。查 session / actions / 操作名的 schema，按返回的结构填写 fields 对象。启用工具不授予执行权限。', parameters: z.toJSONSchema(actionArgs),
       prepareChange: async raw => { const a = parseToolArguments(actionArgs, raw); return proposal('session', a.target, access.sessionAction(a.target, a.action, a.fields, a.memberId)) },
     } }, { toolId: 'local-settings-page', scope: async raw => `提供本机设置入口：${parseToolArguments(localPageArgs, raw).page}`, tool: {
-      name: 'show_local_settings', label: '提供本机设置入口', description: '用户需要填写 API Key、登录账号、导入参考录音或清理缓存时提供本机设置入口。不要让用户把密钥贴进聊天；此工具不读取或修改凭据，不执行清理。', parameters: z.toJSONSchema(localPageArgs),
+      name: 'show_local_settings', label: '提供本机设置入口', description: '用户需要填写 API Key、登录账号、导入参考录音、管理随机源库或清理缓存时提供本机设置入口。不要让用户把密钥贴进聊天；此工具不读取或修改设置，不执行清理。', parameters: z.toJSONSchema(localPageArgs),
       approvalPolicy: () => 'automatic',
-      execute: async (_call, raw) => ({ content: [{ type: 'text', text: '已提供本机设置入口。尚未填写凭据、登录或执行操作。' }], details: { localPage: parseToolArguments(localPageArgs, raw).page } }),
+      execute: async (_call, raw) => ({ content: [{ type: 'text', text: '已提供本机设置入口，尚未执行操作。' }], details: { localPage: parseToolArguments(localPageArgs, raw).page } }),
     } }]
 }

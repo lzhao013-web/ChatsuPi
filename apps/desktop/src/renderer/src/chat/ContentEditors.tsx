@@ -159,7 +159,8 @@ export function InlineMessageEditor({ session, message, entry, save, close }: {
   </section>{confirmDialog}</>
 }
 
-export function EntryEditor({ session, entry, item, bindings, save, close }: {
+export function EntryEditor({ session, entry, item, bindings, randomSources, save, close }: {
+  randomSources?: import('@chatsupi/core/random-sources').RandomSource[]
   session: Session; entry: ModuleEntry; item: ContextItem; bindings: VariableBinding[]; save: (command: ChatCommand) => Promise<void>; close: () => void
 }) {
   const [text, setText] = useState(item.templateText)
@@ -247,7 +248,7 @@ export function EntryEditor({ session, entry, item, bindings, save, close }: {
       <SettingsSection>
         <label className="check-label"><input type="checkbox" checked={template} onChange={(event) => setTemplate(event.target.checked)} />启用宏模板</label>
         {macros.fields}
-        <TemplatePreview custom={macros.saved} text={text} enabled={template} participates={enabled && (session.context.instanceStates[entry.source.instanceId] ?? item.excluded !== 'instance-disabled')} bindings={bindings} variables={session.context.macroVariables} />
+        <TemplatePreview randomSources={randomSources} custom={macros.saved} text={text} enabled={template} participates={enabled && (session.context.instanceStates[entry.source.instanceId] ?? item.excluded !== 'instance-disabled')} bindings={bindings} variables={session.context.macroVariables} />
       </SettingsSection>
       </>}
       <InjectionEditor session={session} mode={mode} defaultMode={item.defaultMode} change={setMode} />

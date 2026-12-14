@@ -14,6 +14,7 @@
 | --- | --- | --- |
 | 全局偏好与运行预算 | 主题改成深色，用 Ctrl/Cmd+Enter 发送，每次运行最多请求六次 | 一份预览列出三个字段的原值和新值，批准后一起保存。 |
 | 模型、服务与共享资源 | 给「审稿模型」改温度，把「林」加进全局用户人设库 | 修改全局配置。可以配置连接、模型、绘图和语音服务，编辑人设、角色设定、世界书、状态面板及音色库。修改服务地址或代理时要核对后续请求的目的地。 |
+| 随机源库与模板 | 建一个「天气」随机源，放入晴天、小雨、浓雾。给林的新对话加一条规则，每次回复前抽一种天气 | 先保存全局随机源，再给林新增「上下文文本」，写入抽取宏并开启「展开模板」。两次修改分别预览和批准。 |
 | 单聊视觉联动 | 林微笑时换成笑脸立绘并靠近，雨天用街景背景和雨丝 | 向导读取可用字段和素材，提出方案与规则。批准前可以试演，修改意见可直接回复向导。 |
 | 编辑预设装配 | 只在「基础助手」预设中停用回答规则 | 改预设模板，不改变已经创建的实体。实体和预设均可调整模块字段、启停、数量与顺序。 |
 | 创建场景 | 用已有的林和乔新建场景「山房」，让乔先发言，公共背景是每周选书 | 按乔、林的顺序建立默认名册和首个会话。原单聊和同名场景不变。 |
@@ -65,6 +66,14 @@
 `edits` 按顺序列出修改。每项用 `path` 指定字段，`value` 直接填目标类型的值。布尔值 `true` 和文本 `"true"` 不同。对象和数组直接传入，不转成字符串。
 
 省略 `op` 表示 `set`。`append` 的 `value` 填要追加的单个成员。`remove` 不传 `value`，删除字段和设为 `null` 或 `""` 含义不同。`image` 仅在加入素材库时用 `value` 填素材名称。
+
+**从随机源抽取内容**：要从内置「通用词库」抽 5 个不同的词，直接用 `{{random.from::通用词库::5}}`，不用新建或读取整本词库。`{{random.from::天气}}` 从「天气」抽 1 项，`{{random.from::天气::5::repeat}}` 允许重复。详见[模板宏](macros.md)。想自己管理时，可让向导用 `show_local_settings` 提供 `page: "random-sources"` 入口。
+
+- 查用法：`inspect_app_settings` 用 `scope: "global"`、`path: ["randomSources"]`。`schema` 查语法与结构。`list` 经授权只列内置和自定义源的 ID、名称、条目数及来源。要看某个源的内容，用 `value` 查 `["randomSources", "源ID"]`。
+- 改自定义源：`update_app_settings` 用 `scope: "global"`，新增时用 `append` 向 `["randomSources"]` 追加 `{"id":"$new:天气","name":"天气","entries":[{"text":"晴天","weight":6},{"text":"小雨","weight":3},{"text":"浓雾","weight":1}]}`。抽 1 项时，三者概率分别是 60%、30%、10%。选项是非空、不重复的单行文本。删除用 `remove` 指向 `["randomSources", "源ID"]`。内置源只读。宏引用唯一名称，改名或删除不会自动改写引用它的模板。
+- 只改权重：核对选项顺序后，用 `set` 修改 `["randomSources", "源ID", "entries", "1", "weight"]`，只改第二项。权重是 0 至 1000000 的整数，省略时为 1。0 表示不参与，至少一项大于 0。不重复抽取时按剩余选项的权重重新计算概率。
+- 给实体启用：用 `update_app_settings` 改 `entity / instances / 实例ID / config` 下的 `text` 和 `template`，正文写入宏，`template` 设为布尔值 `true`。`set_entity_instruction` 不会开启模板。只给新会话添加规则时，按 `catalog / modules / context-text` 的默认配置向 `instances` 追加新实例，`instanceId` 用 `$new:别名`。
+- 用户指定已有会话时，先核对 `session / context / entries` 的模板开关和正文覆盖。用 `adjust_session_option` 的 `module.include` 纳入新实例，或以 `entry.reset` 单独恢复 `template` 为实体默认值。只给这段会话添加模板时，用 `custom.create` 并设 `fields.template` 为 `true`，不用只添加普通文本的 `add_session_instruction`。
 
 **创建时选择归属**：`create_chat_entity` 省略 `sceneId` 或传 `null` 时创建通用实体，返回 `entityId` 和首个单聊的 `sessionId`。指定已有场景的 `sceneId` 时直接创建专属实体，返回 `entityId` 和 `sceneId`。没有场景 ID 时先查 `catalog / scene`。批准前核对场景名称和 ID，创建和加入默认名册只需批准一次。
 

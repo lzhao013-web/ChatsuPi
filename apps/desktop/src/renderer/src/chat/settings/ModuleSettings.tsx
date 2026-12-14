@@ -5,6 +5,7 @@ import { ImagePresetSettings } from './ImagePresetSettings'
 import { NetworkSettings } from './NetworkSettings'
 import { SpeechServiceSettings } from './SpeechServiceSettings'
 import { CharacterSettings } from './CharacterSettings'
+import { RandomSourceSettings } from './RandomSourceSettings'
 import { PersonaSettings } from './PersonaSettings'
 import { WorldBookSettings } from './WorldBookSettings'
 import { StatusPanelSettings } from './StatusPanelSettings'
@@ -15,6 +16,7 @@ const editors: Record<string, ComponentType<ModuleSettingsProps>> = {
   'speech-service': SpeechServiceSettings,
   'user-personas': PersonaSettings,
   'character-profiles': CharacterSettings,
+  'random-sources': RandomSourceSettings,
   'world-books': WorldBookSettings,
   'status-panels': StatusPanelSettings,
 }

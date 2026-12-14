@@ -45,7 +45,7 @@ const capability = z.enum(['read_files', 'session_memory', 'entity_memory'])
 const createArgs = z.strictObject({
   name, preset: target.optional(),
   sceneId: z.uuid().nullable().optional().describe('省略或传 null 创建通用实体。创建场景专属实体时填已有场景 ID，使用场景引用、create_scene 的结果或 catalog / scene 的查询结果，不填会话 ID。'),
-  instructions: z.string().describe('新增的回答规则。完全沿用预设时可留空。'),
+  instructions: z.string().describe('新增的回答规则，不展开宏。完全沿用预设时可留空。需要宏时，创建后用 update_app_settings 启用上下文文本的 config.template。'),
   capabilities: z.array(capability).describe('无需工具时传空数组。read_files 只装配只读文件工具。'),
 })
 const inspectArgs = z.strictObject({ kind: kinds, target })
@@ -108,7 +108,7 @@ export function configurationTools(actions: ConfigurationActions): ModuleDefinit
           },
         } }, { toolId: 'rule', scope: async () => '仅修改目标会话的系统区', resolveTargets: raw => targets('session', parseToolArguments(ruleArgs, raw)),
         repeatForTarget: { label: '本轮允许向此会话添加要求', notice: '只允许在本次运行中向同一会话添加指令。切换会话需要重新批准。' }, tool: {
-          name: 'add_session_instruction', label: '添加会话指令', description: '只在指定单聊的系统区添加回答要求，不修改实体默认规则。', parameters: parameters(ruleArgs),
+          name: 'add_session_instruction', label: '添加会话指令', description: '只在指定单聊的系统区添加回答要求，不修改实体默认规则，不展开宏。需要宏时改用 adjust_session_option 的 custom.create，设置 fields.template=true。', parameters: parameters(ruleArgs),
           prepareChange: async raw => { const { target, name, text } = parseToolArguments(ruleArgs, raw), t = actions.target(target)
             if (t.id === sessionId) throw new ToolError('不能在生成中修改当前会话。')
             return change(`仅调整「${t.label}」`, `${name}\n${text}`, async () => { await actions.addRule(t.id, t.version, name, text); return output(`已在「${t.label}」添加「${name}」。`, { sessionId: t.id }) }) },
@@ -121,7 +121,7 @@ export function configurationTools(actions: ConfigurationActions): ModuleDefinit
             return rules.filter(i => !a.instruction || i.name === a.instruction || i.instanceId === a.instruction).map(i => ({ ...r, id: `${r.id}:${i.instanceId}`, label: `${r.label} / ${i.name}`, args: { ...a, target: r.id, instruction: i.instanceId } }))
           })
         }, tool: {
-          name: 'set_entity_instruction', label: '修改实体默认回答规则', description: '替换实体的一个系统文本模块的默认正文，保留原模板模式。未指定 instruction 且没有系统文本模块时，提议新增不展开宏的系统文本「回答规则」。历史区文本或角色设定请按用户指定的来源，用通用设置工具修改。不依赖会话。', parameters: parameters(defaultArgs),
+          name: 'set_entity_instruction', label: '修改实体默认回答规则', description: '替换实体的一个系统文本模块的默认正文，保留原模板模式。未指定 instruction 且没有系统文本模块时，提议新增不展开宏的系统文本「回答规则」。启用宏模板、修改历史区文本或角色设定，请按用户指定的来源用 update_app_settings。', parameters: parameters(defaultArgs),
           prepareChange: async raw => {
             const a = parseToolArguments(defaultArgs, raw), e = actions.entity(a.target), prior = a.instruction && e.instances.find(i => i.instanceId === a.instruction)
             if (a.instruction && !prior) throw new ToolError('规则已不存在，请重新提出修改。')

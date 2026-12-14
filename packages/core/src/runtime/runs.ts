@@ -22,7 +22,6 @@ import { ProcessingTurn, previousFields, holdsDraft, splitAfter, emptyDetail } f
 import { selectMaterial } from './processing'
 import { ProcessingStore } from '../storage/processing-store'
 import { assembleContext } from '../context/compile'
-import { MacroRuntime } from '../context/templates'
 import type { ExecutionResult } from '../pi/execute'
 import { formatMemoryNotice, formatRestoreNotice, planMemorySync, runMemoryChanges } from './memory-sync'
 import { writableMemoryBooks } from './memory'
@@ -214,7 +213,7 @@ export class RunService {
             try {
               await turn.before(plan, compiled, session, processingUserId)
               controller.signal.throwIfAborted()
-              const packed = assembleContext(entity, session, registry, input.compileTarget, input.groups, allowTools, compiled, new MacroRuntime(compiled.macroVariables), input.attempt)
+              const packed = assembleContext(entity, session, registry, input.compileTarget, input.groups, allowTools, compiled, registry.macroRuntime(compiled.macroVariables), input.attempt)
               if (!packed.ok) throw new Error(packed.error)
               this.store.transaction(() => {
                 if (!isDeepStrictEqual(compiled.macroVariables, packed.value.macroVariables)) {

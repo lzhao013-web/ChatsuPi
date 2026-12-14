@@ -1,10 +1,13 @@
+import { builtinRandomSource, maxRandomDraws, maxRandomWeight, randomWeightTotalIssue, type RandomSource } from '../contracts/random-sources'
+import { WeightedPool } from './random-draw'
+
 type Name = 'char' | 'user'
 type Node = string | { name: string; args: Node[][]; custom?: true }
 const maxDepth = 32
 const maxOperations = 10_000
 const maxCharacters = 4 * 1024 * 1024
 const arities: Record<string, [number, number]> = {
-  char: [0, 0], user: [0, 0], roll: [1, 1], random: [1, 10_000],
+  char: [0, 0], user: [0, 0], roll: [1, 1], random: [1, 10_000], 'random.weighted': [2, 20_000], 'random.from': [1, 3],
   'now.date': [0, 0], 'now.time': [0, 0], 'now.datetime': [0, 0],
   setvar: [2, 2], getvar: [1, 1], addvar: [2, 2], incvar: [1, 1], decvar: [1, 1], unsetvar: [1, 1],
 }
@@ -48,6 +51,7 @@ function parse(source: string, allowCustom = false): Node[] {
       const arity = Object.hasOwn(arities, name) ? arities[name] : undefined
       if (!arity && allowCustom && !args.length && isCustomMacroName(name)) { nodes.push({ name, args, custom: true }); continue }
       if (!arity) throw new Error(`未知模板变量 {{${name}}} 或不支持的宏`)
+      if (name === 'random.weighted' && args.length % 2) throw new Error('random.weighted 须按「权重::选项」成对填写')
       if (args.length < arity[0] || args.length > arity[1]) throw new Error(`宏 ${name} 参数数量不正确`)
       nodes.push({ name, args })
     }
@@ -88,7 +92,14 @@ export class MacroRuntime {
   private characters = 0
   private readonly date: string
   private readonly time: string
-  constructor(variables: Record<string, string> = {}, private readonly random: (limit: number) => number = randomBelow, now = new Date()) {
+  private readonly pools = new Map<string, WeightedPool>()
+
+  static withSources(sources?: readonly RandomSource[], variables?: Record<string, string>, now?: Date) {
+    return new MacroRuntime(variables, undefined, now, sources)
+  }
+
+  constructor(variables: Record<string, string> = {}, private readonly random: (limit: number) => number = randomBelow,
+    now = new Date(), private readonly sources: readonly RandomSource[] = []) {
     this.values = new Map(Object.entries(variables))
     const two = (value: number) => String(value).padStart(2, '0')
     this.date = `${String(now.getFullYear()).padStart(4, '0')}-${two(now.getMonth() + 1)}-${two(now.getDate())}`
@@ -129,6 +140,41 @@ export class MacroRuntime {
             case 'now.datetime': text = `${this.date} ${this.time}`; break
             // 只求值被选中的分支，其他分支内的赋值与随机宏不执行。
             case 'random': text = argument(this.random(node.args.length)); break
+            case 'random.weighted': {
+              const ends: number[] = []
+              let total = 0
+              for (let i = 0; i < node.args.length; i += 2) {
+                const raw = argument(i).trim()
+                const weight = Number(raw)
+                if (!/^\d+$/u.test(raw) || weight > maxRandomWeight) throw new Error(`random.weighted 第 ${i / 2 + 1} 项的权重须为 0 至 ${maxRandomWeight} 的整数`)
+                total += weight
+                ends.push(total)
+              }
+              const issue = randomWeightTotalIssue(total)
+              if (issue) throw new Error(`random.weighted：${issue}`)
+              const ticket = this.random(total)
+              const selected = ends.findIndex(end => ticket < end)
+              text = argument(selected * 2 + 1)
+              break
+            }
+            case 'random.from': {
+              const name = argument(0).trim()
+              const amount = node.args.length > 1 ? argument(1).trim() : '1'
+              const mode = node.args.length > 2 ? argument(2).trim() : 'unique'
+              if (!/^[1-9]\d*$/u.test(amount) || Number(amount) > maxRandomDraws) throw new Error(`random.from 抽取数量须为 1 至 ${maxRandomDraws} 的整数`)
+              if (mode !== 'unique' && mode !== 'repeat') throw new Error('random.from 抽取方式须为 unique 或 repeat')
+              const count = Number(amount)
+              if ((this.operations += count) > maxOperations) throw new Error('宏执行超过 10000 次限制')
+              let pool = this.pools.get(name)
+              if (!pool) {
+                const source = name === builtinRandomSource.name ? builtinRandomSource : this.sources.find(item => item.name === name)
+                if (!source) throw new Error(`找不到随机源「${name}」，请检查名称或在全局设置的「随机源库」中添加。`)
+                pool = new WeightedPool(source)
+                this.pools.set(name, pool)
+              }
+              text = pool.draw(count, mode === 'repeat', this.random)
+              break
+            }
             case 'roll': {
               const expression = argument(0).trim()
               const dice = /^(?:(\d*)d)?([1-9]\d*)$/iu.exec(expression)

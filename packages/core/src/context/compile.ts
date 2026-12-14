@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { CompiledContext, ContextItem, ContextPreview, CustomEntry, Entity, ModuleEntry, ModuleInstance, ResolvedContext, ResultTarget, Session } from '../contracts/chat'
 import type { ModuleRegistry, VariableContribution } from '../modules/registry'
-import { buildBindings, renderTemplate, MacroRuntime } from './templates'
+import { buildBindings, renderTemplate, type MacroRuntime } from './templates'
 import { compileOutputCarrier } from './output-carrier'
 import { isEnabledMainTool, resolveTools, type MainTool } from './tools'
 import type { ContextToolGroup, ToolGroup } from '../contracts/tools'
@@ -46,7 +46,7 @@ export function resolveCharacterDefinition(entity: Entity, session: Session, reg
     return entry.enabled && contribution.characterDefinition ? [{ text: entry.override ?? contribution.text, template: entry.template }] : []
   })
   const { bindings } = buildBindings([...providers.values()], session)
-  const macros = new MacroRuntime(session.context.macroVariables)
+  const macros = registry.macroRuntime(session.context.macroVariables)
   return definitions.flatMap(({ text, template }) => {
     // 与对话上下文一致，展开失败时不把未求值的模板当成有效角色说明。
     try { return [(template ? renderTemplate(text, bindings, macros, session.context.customMacros ?? {}) : text).trim()] }
@@ -55,7 +55,7 @@ export function resolveCharacterDefinition(entity: Entity, session: Session, reg
 }
 
 /** 解析可编辑条目。位置或来源失效仍返回原条目，供界面修正，不生成可发送的替代内容。 */
-export async function resolveContext(entity: Entity, session: Session, registry: ModuleRegistry, target: ResultTarget = { kind: 'append' }, macros = new MacroRuntime(session.context.macroVariables), regexMilliseconds?: number, mainTools: readonly MainTool[] = []): Promise<ResolvedContext> {
+export async function resolveContext(entity: Entity, session: Session, registry: ModuleRegistry, target: ResultTarget = { kind: 'append' }, macros = registry.macroRuntime(session.context.macroVariables), regexMilliseconds?: number, mainTools: readonly MainTool[] = []): Promise<ResolvedContext> {
   const projected = projectReferences(entity, session, registry)
   const hidden = new Set(session.context.hiddenMessages)
   if (session.scene) {
@@ -233,7 +233,7 @@ export async function previewContext(entity: Entity, session: Session, registry:
     return issue ? [`${instance.name}：${issue}。请修复或在本会话停用此模块`] : []
   })
   if (moduleErrors.length) return { ok: false, error: moduleErrors.join('\n'), items: [], order: [], bindings: [], variableErrors: [] }
-  const macros = new MacroRuntime(session.context.macroVariables)
+  const macros = registry.macroRuntime(session.context.macroVariables)
   const mainTools = allowTools ? options.mainTools?.() ?? resolveTools(entity, session, registry).filter(isEnabledMainTool) : []
   const resolved = await resolveContext(entity, session, registry, target, macros, regexMilliseconds, mainTools)
   const invalid = resolved.items.filter((item) => item.issue && !['instance-disabled', 'entry-disabled', 'replacement-target', 'condition-unmet', 'source-disabled', 'unsupported'].includes(item.excluded ?? ''))

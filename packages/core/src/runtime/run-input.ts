@@ -6,7 +6,6 @@ import { isDeepStrictEqual } from 'node:util'
 import type { ChatMessage, Entity, MessageEntry, RunIntent, Session } from '../contracts/chat'
 import { resolveSessionSettings } from '../contracts/configuration'
 import { assembleContext, previewContext, type AttemptContext } from '../context/compile'
-import { MacroRuntime } from '../context/templates'
 import { ProcessingStore } from '../storage/processing-store'
 import { IllustrationStore } from '../storage/illustrations'
 import { checkpoint, runChain } from './checkpoint'
@@ -78,7 +77,7 @@ export function prepareRunInput(store: ChatStore, base: ModuleRegistry, entity: 
         // 只复用已完成的处理结果，不在断点续跑时重新请求处理模型。
         projectFields(preview.value, p, material, { ...step, changes: [] }, step.outputs)
       }
-      return assembleContext(entity, session, registry, compileTarget, groups, allowTools, preview.value, new MacroRuntime(preview.value.macroVariables), attempt)
+      return assembleContext(entity, session, registry, compileTarget, groups, allowTools, preview.value, registry.macroRuntime(preview.value.macroVariables), attempt)
     },
   }
 }

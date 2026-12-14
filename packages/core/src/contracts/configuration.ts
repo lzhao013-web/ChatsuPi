@@ -8,6 +8,7 @@ import { modelSettingsSchema, providerSchema, sessionThinkingLevelSchema, vertex
 
 import { characterProfileSchema, type CharacterProfile } from './character'
 import { worldBookSchema, type WorldBook } from './world-books'
+import { randomSourcesSchema, type RandomSource } from './random-sources'
 import { statusPanelLibrarySchema, type StatusPanelGroup } from './status-panel'
 
 const id = z.uuid()
@@ -86,6 +87,7 @@ export const globalConfigurationSchema = z.object({
   speechService: speechServiceSchema.optional(),
   voiceLibrary: z.array(voicePresetSchema).optional(),
   worldBooks: z.array(worldBookSchema).optional(),
+  randomSources: randomSourcesSchema.optional(),
   statusPanels: statusPanelLibrarySchema.optional(),
   characterProfiles: z.array(characterProfileSchema).optional(),
   modelPicker: z.array(z.object({ modelProfileId: id, folded: z.literal(true).optional() }).strict()).optional(),
@@ -175,6 +177,7 @@ export const sessionSettingsSchema = z.object({
   autoReplyLimit: z.number().int().min(1).max(maxAutoReplyLimit).optional(),
 }).strict().transform(normalizeSessionSettings)
 export interface ModuleSessionScope {
+  randomSources?: RandomSource[]
   messageImages?: readonly import('./conversation').MessageImage[]
   /** 本会话已保存的插画。未列出的插画仅供按已知资源 ID 引用。 */
   sessionIllustrations?: readonly (import('./conversation').MessageImage & { name: string; unlisted?: boolean })[]
@@ -218,6 +221,6 @@ export function resolveSessionSettings(global: GlobalConfiguration, settings: Se
       ...(model.capabilities ? { capabilities: model.capabilities } : {}),
     },
     profile: model, connection,
-    scope: { webProxyUrl: global.webProxyUrl, modelProfileId: model.id, characterProfiles: global.characterProfiles, imagePresets: global.imagePresets, speechService: global.speechService, voiceLibrary: global.voiceLibrary, statusPanels: global.statusPanels ?? [], userPersona: persona, workspaceDirectory: settings.workspaceDirectory, worldBooks: global.worldBooks ?? [] },
+    scope: { randomSources: global.randomSources, webProxyUrl: global.webProxyUrl, modelProfileId: model.id, characterProfiles: global.characterProfiles, imagePresets: global.imagePresets, speechService: global.speechService, voiceLibrary: global.voiceLibrary, statusPanels: global.statusPanels ?? [], userPersona: persona, workspaceDirectory: settings.workspaceDirectory, worldBooks: global.worldBooks ?? [] },
   }
 }

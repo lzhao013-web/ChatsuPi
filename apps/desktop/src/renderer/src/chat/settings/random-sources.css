@@ -1,0 +1,26 @@
+.random-source-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; overflow-wrap: anywhere; }
+.random-source-actions > .navigation-action { font-size: var(--ui-small); }
+.random-source-detail { display: grid; gap: 16px; min-width: 0; container-type: inline-size; }
+.random-source-detail > .settings-section { gap: 10px; }
+.random-source-detail > .settings-section + .settings-section { padding-top: 16px; }
+.random-source-detail .random-controls { gap: 8px 12px; }
+.random-source-detail > * { min-width: 0; }
+.random-controls { display: flex; align-items: center; flex-wrap: wrap; }
+.random-controls label { display: inline-flex; flex-direction: row; align-items: center; gap: 8px; }
+.random-controls input[type='number'] { width: 5.5rem; }
+.random-code { min-width: 0; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 12px; border-radius: var(--radius-item); background: var(--surface-muted); }
+.random-code code { flex: 1 1 12rem; overflow-wrap: anywhere; user-select: all; font-size: var(--ui-small); }
+.random-code button { display: inline-flex; align-items: center; gap: 5px; }
+.random-sample { color: var(--primary); font-size: var(--ui-body); overflow-wrap: anywhere; max-height: 10rem; overflow: auto; user-select: text; }
+.random-entries { display: grid; gap: 6px; min-width: 0; }
+.random-row { display: grid; grid-template-columns: minmax(0, 1fr) 7rem 5.2rem 2rem; align-items: center; gap: 8px; font-size: var(--ui-small); }
+.random-row input { width: 100%; min-width: 0; }
+.random-row > :nth-child(3) { text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.random-row > button { justify-self: center; }
+.random-words { display: grid; gap: 8px 12px; grid-template-columns: repeat(auto-fill, minmax(5rem, 1fr)); font-size: var(--ui-body); user-select: text; }
+.random-paging { display: flex; align-items: center; gap: var(--gap-controls); flex-wrap: wrap; }
+.random-paging > label { flex: 1 1 9rem; }
+@container (width < 440px) {
+  .random-row { grid-template-columns: minmax(0, 1fr) 5.6rem 4.4rem 1.8rem; gap: 4px; }
+  .random-row input { padding-inline: 5px; }
+}

@@ -1,3 +1,4 @@
+import { MacroRuntime } from '../context/macros'
 import type { VisualResult } from '../contracts/visuals'
 import type { ContentDraft, DisplayResource, ReplyResource, ResourcePresentation, ResourcePublication, ResourceSlot } from '../contracts/entity-content'
 import type { SessionContext } from '../contracts/chat'
@@ -141,6 +142,9 @@ interface RegisteredModule extends ModuleDescriptor { bind: (values: Record<stri
 export class ModuleRegistry {
   constructor(private readonly scope: ModuleSessionScope = emptyModuleScope, private readonly definitions = new Map<string, RegisteredModule>(), private readonly bindings?: ReadonlyMap<ConfigSource, Binding>) {}
   forSession(scope: ModuleSessionScope): ModuleRegistry { return new ModuleRegistry(scope, this.definitions) }
+  macroRuntime(variables?: Record<string, string>, now?: Date) {
+    return MacroRuntime.withSources(this.scope.randomSources, variables, now)
+  }
 
   /** 只绑定本次读取的实例，下一次读取重新解析外部配置与库引用。 */
   forInstances(instances: ModuleInstance[]) {
@@ -168,7 +172,7 @@ export class ModuleRegistry {
   }
 
   forGlobal(global: GlobalConfiguration): ModuleRegistry {
-    return this.forSession({ ...emptyModuleScope, characterProfiles: global.characterProfiles, statusPanels: global.statusPanels ?? [], worldBooks: global.worldBooks ?? [] })
+    return this.forSession({ ...emptyModuleScope, randomSources: global.randomSources, characterProfiles: global.characterProfiles, statusPanels: global.statusPanels ?? [], worldBooks: global.worldBooks ?? [] })
   }
 
   register<T extends Record<string, unknown>>(definition: ModuleDefinition<T>): void {

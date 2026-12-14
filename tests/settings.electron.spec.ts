@@ -36,13 +36,13 @@ test('设置按应用与模块组织，未创建自己的实体也可配置模�
   const application = settings.getByRole('group', { name: '应用设置', exact: true })
   const modules = settings.getByRole('group', { name: '模块设置', exact: true })
   await expect(application.getByRole('button')).toHaveText(['模型配置', '聊天', '运行预算', '外观', '本地数据', '实验性'])
-  await expect(modules.getByRole('button')).toHaveText(['状态面板库', '世界书库', '角色设定库', '语音合成', '用户人设', '网络工具', '绘图预设'])
+  await expect(modules.getByRole('button')).toHaveText(['随机源库', '状态面板库', '世界书库', '角色设定库', '语音合成', '用户人设', '网络工具', '绘图预设'])
   const state = await load()
   expect(state.entities.map(item => item.id)).toEqual([state.guideEntityId])
   for (const [width, height] of [[1280, 840], [480, 640]]) {
     await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(size.width, size.height), { width, height })
     await page.setViewportSize({ width, height })
-    for (const name of ['模型配置', '世界书库', '角色设定库', '语音合成', '用户人设', '网络工具', '绘图预设', '聊天', '运行预算', '外观', '本地数据', '实验性']) {
+    for (const name of ['模型配置', '世界书库', '随机源库', '角色设定库', '语音合成', '用户人设', '网络工具', '绘图预设', '聊天', '运行预算', '外观', '本地数据', '实验性']) {
       if (width === 480 && name === '世界书库') await settings.getByRole('button', { name: '设置分类', exact: true }).press('Enter')
       const trigger = settings.getByRole('button', { name, exact: true })
       await trigger.focus(); await trigger.press('Enter')
@@ -65,6 +65,36 @@ test('设置按应用与模块组织，未创建自己的实体也可配置模�
       }
     }
   }
+})
+
+test('随机源：窄窗口新建与删除，拒绝全零权重，切页保留草稿', async () => {
+  await page.getByRole('button', { name: '全局设置', exact: true }).click()
+  const settings = page.getByRole('dialog', { name: '全局设置' })
+  const library = settings.getByRole('button', { name: '随机源库', exact: true })
+  await library.click()
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(480, 760))
+  await page.setViewportSize({ width: 480, height: 760 })
+  await settings.getByRole('button', { name: '新建随机源' }).press('Enter')
+  await settings.getByLabel('随机源名称').fill('天气')
+  await settings.getByLabel('选项 1', { exact: true }).fill('雨')
+  await settings.getByLabel('权重 1', { exact: true }).fill('0')
+  await settings.getByRole('button', { name: '保存并继续' }).press('Enter')
+  await expect(settings.getByRole('alert')).toContainText('权重须大于 0')
+  expect((await load()).global.randomSources).toBeUndefined()
+  await settings.getByRole('button', { name: '聊天', exact: true }).press('Enter')
+  await library.press('Enter')
+  await settings.getByRole('button', { name: /天气/ }).press('Enter')
+  await settings.getByRole('button', { name: '添加选项' }).press('Enter')
+  await settings.getByLabel('选项 2', { exact: true }).fill('晴')
+  await settings.getByRole('button', { name: '保存并继续' }).press('Enter')
+  await expect.poll(async () => (await load()).global.randomSources?.[0].entries).toEqual([{ text: '雨', weight: 0 }, { text: '晴', weight: 1 }])
+  await settings.getByLabel('权重 2', { exact: true }).scrollIntoViewIfNeeded()
+  expect(await settings.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await captureWindow(app, test.info().outputPath('random-narrow.png'))
+  await settings.getByRole('button', { name: '删除随机源' }).click()
+  await page.getByRole('button', { name: '删除随机源', exact: true }).last().click()
+  await settings.getByRole('button', { name: '保存全局设置' }).click()
+  await expect.poll(async () => (await load()).global.randomSources).toEqual([])
 })
 
 test('窄窗口用键盘创建和删除共享角色，切换设置页保留草稿', async () => {

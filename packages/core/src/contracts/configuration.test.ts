@@ -13,6 +13,19 @@ function fixture() {
   return { global, settings: { modelProfileId: modelId, userPersonaId: personaId, workspaceDirectory: null } }
 }
 describe('全局资源与会话引用契约', () => {
+  it('旧配置无需随机源，新增时名称唯一、选项不重复且至少一项可以抽中', () => {
+    const { global, settings } = fixture()
+    expect(global.randomSources).toBeUndefined()
+    const source = { id: randomUUID(), name: '天气', entries: [{ text: ' 晴 ' }, { text: '雨', weight: 0 }] }
+    const parse = (...randomSources: unknown[]) => globalConfigurationSchema.parse({ ...global, randomSources })
+    const { scope } = resolveSessionSettings(parse(source), settings)
+    expect(scope.randomSources?.[0].entries).toEqual([{ text: '晴', weight: 1 }, { text: '雨', weight: 0 }])
+    expect(() => parse(source, { ...source, id: randomUUID(), name: ' 天气' })).toThrow('名称')
+    expect(() => parse(source, { ...source, name: '风向' })).toThrow('ID 重复')
+    for (const name of ['', '通用词库', 'a::b', '{{name}}', 'a:']) expect(() => parse({ ...source, name })).toThrow()
+    for (const weight of [-1, 0, 0.1, 1000001]) expect(() => parse({ ...source, entries: [{ text: '雨', weight }] })).toThrow()
+    expect(() => parse({ ...source, entries: [{ text: '晴' }, { text: ' 晴' }] })).toThrow('重复')
+  })
   it('读取旧的固定调整目标时不带入会话设置，新设置不再接受该字段', () => {
     const { settings } = fixture(), old = { ...settings, configurationTargetId: randomUUID() }
     expect(normalizeSessionSettings(old)).toEqual(settings)
