@@ -33,6 +33,10 @@ const supports = (book: Book, op: Args['operation'], namedBook = false) => book.
   ? book.config.read && (hasEntries(book) || (namedBook && book.writable))
   : book.writable)
 
+export function memoryOperations(book: Book) {
+  return (Object.keys(operations) as Args['operation'][]).filter(op => supports(book, op, true))
+}
+
 const heading = (entry: MemoryEntry) => entry.title === entry.key ? `key: ${entry.key}` : `${entry.title}（key: ${entry.key}）`
 const formatEntry = (entry: MemoryEntry) => `--- ${heading(entry)} ---\n${entry.content || '（暂无正文）'}`
 
@@ -56,7 +60,7 @@ function render(book: Book): string {
 }
 function memoryTool(books: Book[], store: MemoryStore): ResolvedTool[] {
   const catalog = books.flatMap((book) => {
-    const ops = (Object.keys(operations) as Args['operation'][]).filter(op => supports(book, op, true))
+    const ops = memoryOperations(book)
     if (!ops.length) return []
     const guidance = book.config.guidance.trim()
     const readNote = ops.includes('read') && !hasEntries(book) ? '｜read 须指定 book，本轮新建后即可读' : ''
@@ -75,7 +79,7 @@ function memoryTool(books: Book[], store: MemoryStore): ResolvedTool[] {
   ].join('\n')
   const parameters = z.toJSONSchema(argsSchema, { io: 'input' })
   const operationKey = (book: Book, op: Args['operation']) => hash([book.id, memoryIdentity.version, op])
-  const operationKeys = books.flatMap(book => (Object.keys(operations) as Args['operation'][]).filter(op => supports(book, op, true)).map(op => operationKey(book, op)))
+  const operationKeys = books.flatMap(book => memoryOperations(book).map(op => operationKey(book, op)))
   const info: ToolInfo = { operationKeys, moduleId: memoryIdentity.moduleId, moduleVersion: memoryIdentity.version, configVersion: memoryIdentity.configVersion, instanceId: routerId, shared: true, name: 'memory', label: '记忆', description, parameters, enabled: true, issue: null, toolId: 'memory', key: hash([routerId, memoryIdentity.configVersion]) }
   function resolve(raw: unknown) {
     const parsed = argsSchema.safeParse(raw)

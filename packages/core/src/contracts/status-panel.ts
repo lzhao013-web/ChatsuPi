@@ -302,7 +302,11 @@ export interface StatusDesignCharacter { target: z.infer<typeof characterTarget>
 export const statusDesignCharacterLimit = 24_000
 export interface StatusPreviewSurface { width: number; height: number; visibleHeight: number; overflowPixels: number; x: number; y: number }
 export type StatusPreviewTheme = 'light' | 'dark'
-export interface StatusPreviewFeedback { surfaces: Omit<StatusPreviewSurface, 'x' | 'y'>[]; images: ImageContent[] }
+export interface StatusPreviewFeedback {
+  surfaces: Omit<StatusPreviewSurface, 'x' | 'y'>[]; images: ImageContent[]
+  /** 已绑定面板的实际渲染输入，仅供本机保留草稿，不随截图发送。 */
+  design?: StatusPanel
+}
 export type RenderStatusPreview = (design: StatusPanel, theme: StatusPreviewTheme, images: boolean, signal: AbortSignal) => Promise<StatusPreviewFeedback>
 const designRequest = { preview: z.strictObject({ theme: z.enum(['light', 'dark']), input: z.enum(['auto', 'metrics', 'images']) }).optional(), prompt: z.string().trim().min(1).max(4000), modelProfileId: z.uuid().optional(), structured: z.boolean().optional(), character: characterTarget.optional() }
 export const statusDesignRequestSchema = z.discriminatedUnion('mode', [
@@ -312,27 +316,35 @@ export const statusDesignRequestSchema = z.discriminatedUnion('mode', [
 export type StatusDesignRequest = z.infer<typeof statusDesignRequestSchema>
 
 export const statusAssemblyTargetSchema = z.strictObject({ kind: z.enum(['entity', 'session']).describe('entity 指实体，session 仅指单聊。多人会话请使用目标成员的实体 ID。'), target: z.string().trim().min(1).max(120).describe('优先用用户引用或本任务工具结果中的 ID。kind=entity 用 entityId，只配置实体默认面板。kind=session 用 sessionId，同时纳入该单聊。没有 ID 时才用对应对象的准确名称。') })
+const draftId = z.uuid().optional().describe('本会话本成员预览返回的草稿 ID，与 design 二选一。')
+const exactlyOneDesign = ({ design, draftId }: { design?: StatusPanel; draftId?: string }) => (design === undefined) !== (draftId === undefined)
+const designChoice = '请在 design 和 draftId 中只提供一项。'
 export const statusAssemblySchema = statusAssemblyTargetSchema.extend({
-  name: z.string().trim().min(1).max(120),
-  design: statusPanelSchema.describe(`新建与修改都须提供完整的 fields 和 html。修改时，省略 actions、contextRules、modelActions、replyChoices 或 css 会沿用当前值。传 [] 清空对应的动作或联动数组，传 css:"" 清空样式表。停用本轮选项传 modelActions:[]，同时覆盖旧版 replyChoices 的许可。
+  name: z.string().trim().min(1).max(120), draftId,
+  design: statusPanelSchema.optional().describe(`不传 draftId 时须提供完整的 fields 和 html。修改时，省略 actions、contextRules、modelActions、replyChoices 或 css 会沿用当前值。传 [] 清空对应的动作或联动数组，传 css:"" 清空样式表。停用本轮选项传 modelActions:[]，同时覆盖旧版 replyChoices 的许可。按 draftId 装配时，若沿用现有配置会改变草稿，请把需保留或清空的配置写进草稿重新预览。
+基于原草稿调整：preview_status_panel({source:{kind:"draft",draftId,patch:{css:"..."}}})。patch 按 design 顶层字段替换，数组须完整提供。装配时使用最新预览返回的 draftId，不传 patch。
 ${statusPanelAuthoringGuide}
 完整示例：${JSON.stringify(statusPanelAuthoringExample)}`),
   contentBindings: contentBindings.describe('按 HTML 中 panel-content 的 slot 绑定本实体公开内容，来源为 entity 或 {$instance: 实例ID} 或 {$image: 素材ID}。按 slot 合并，省略或传 {} 不删除已有键。要解除绑定，用 inspect_status_panel 返回的 instanceId，通过 update_app_settings 移除 instances / instanceId / config / contentBindings / slot。'),
   initialValues: statusPanelBindingSchema.shape.initialValues.describe('实体基准值。按字段 ID 合并，省略或传 {} 不删除已有键。要恢复字段定义的默认初值，用 inspect_status_panel 返回的 instanceId，通过 update_app_settings 移除 instances / instanceId / config / initialValues / 字段 ID。'),
   basedOn: z.strictObject({ globalRevision: z.int().positive(), entityRevision: z.int().positive() }).optional()
     .describe('已有面板必须先读取并带回修订号。新面板省略。'),
-})
+}).refine(exactlyOneDesign, designChoice)
 export type StatusAssemblyTarget = z.infer<typeof statusAssemblyTargetSchema>
-export type StatusAssembly = z.infer<typeof statusAssemblySchema>
+// 工具在进入审批前解析草稿引用。运行时始终收到完整设计，同时保留引用以核验合并结果。
+export type StatusAssembly = z.infer<typeof statusAssemblySchema> & { design: StatusPanel }
 
 export const statusPreviewSchema = z.strictObject({
   source: z.discriminatedUnion('kind', [
-    z.strictObject({ kind: z.literal('draft'), design: statusPanelSchema.describe('完整草稿，字段格式与 assemble_status_panel 的 design 一致。按提交内容渲染，不合并已保存的 CSS、动作或其他设置。修改已有面板时，请把预期沿用的配置放进草稿。') }),
+    z.strictObject({ kind: z.literal('draft'), draftId,
+      design: statusPanelSchema.optional().describe('完整草稿，字段格式与 assemble_status_panel 的 design 一致。按提交内容渲染，不合并已保存的 CSS、动作或其他设置。修改已有面板时，请把预期沿用的配置放进草稿。'),
+      patch: z.strictObject(statusPanelSchema.shape).partial().optional(),
+    }).refine(exactlyOneDesign, designChoice).refine(source => !source.patch || !!source.draftId, 'patch 只能与 draftId 一起使用。'),
     statusAssemblyTargetSchema.extend({ target: statusAssemblyTargetSchema.shape.target.describe('用户指定的实体 ID 或单聊 ID。没有 ID 时使用准确名称。') }),
   ]),
   theme: z.enum(['light', 'dark']).optional().describe('预览主题，省略时使用当前应用主题。'),
 })
-export type StatusPreviewRequest = z.infer<typeof statusPreviewSchema>
+export interface StatusPreviewRequest { source: StatusAssemblyTarget | { kind: 'draft'; design: StatusPanel }; theme?: StatusPreviewTheme }
 
 export function statusValidationMessage(error: z.ZodError): string {
   return error.issues.slice(0, 4).map(({ path, message }) => `${path.length ? `${path.join('.')}：` : ''}${message}`).join('，')

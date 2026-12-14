@@ -6,13 +6,14 @@ import { projectReferences } from './references'
 
 export type ContextCommand = Extract<ChatCommand, { type: 'entry.save' | 'entry.state' | 'entry.reset' | 'entry.move' | 'custom.create' | 'custom.save' | 'custom.delete' }>
 
-export async function updateContext(session: Session, entity: Entity, registry: ModuleRegistry, command: ContextCommand, assertMessageEditable: (messageId: string) => void, regexMilliseconds?: number): Promise<void> {
+export async function updateContext(session: Session, entity: Entity, registry: ModuleRegistry, command: ContextCommand, assertMessageEditable: (messageId: string) => void, regexMilliseconds?: number): Promise<string | undefined> {
   if (command.type === 'custom.create') {
+    const id = randomUUID()
     session.context.entries.push({
-      id: randomUUID(), source: { kind: 'custom' }, name: command.name, text: command.text, enabled: command.enabled,
+      id, source: { kind: 'custom' }, name: command.name, text: command.text, enabled: command.enabled,
       mode: command.mode, template: command.template ?? false,
     })
-    return
+    return id
   }
   const projected = projectReferences(entity, session, registry)
   const projectedEntry = projected.entries.find((item) => item.id === command.entryId)

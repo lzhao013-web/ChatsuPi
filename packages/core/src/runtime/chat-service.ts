@@ -148,6 +148,12 @@ export class ChatService {
     this.trials.set(jobId, { controller, done }); return done
   }
   cancelProcessorTrial(id: string) { this.trials.get(id)?.controller.abort() }
+  panelDraftOwner(sessionId: string): string {
+    // 重试时本次发言者可能不是下一位成员。只取运行身份，不加载对话或会话状态。
+    const run = this.runs.list().find(item => item.sessionId === sessionId)
+    if (!run) throw new ToolError('本次发言已结束，无法访问面板草稿。')
+    return run.speakerId
+  }
   statusDesignCharacters() {
     this.dependencies.configs.flush()
     const global = this.dependencies.configs.global(), registry = this.dependencies.registry.forGlobal(global)
@@ -188,15 +194,16 @@ export class ChatService {
   private assertIdle(id: string): void { if (this.isActive(id)) throw new Error('请先停止运行并等待结束，再删除') }
   private configurationSession(id: string, version: number) {
     const session = this.query.session(id, version)
-    if (session.scene || this.isActive(id)) throw new ToolError('目标已变为多人会话或正在生成，不能应用修改。')
+    if (session.scene || this.isActive(id)) throw new ToolError('目标已变为多人会话或正在生成，不能应用修改。', { code: 'unavailable' })
     return session
   }
   async addSessionInstruction(id: string, version: number, name: string, text: string) {
     this.configurationSession(id, version)
-    await this.command({ type: 'custom.create', sessionId: id, version, name, text, template: false, enabled: true, mode: { kind: 'system' } })
+    const result = await this.command({ type: 'custom.create', sessionId: id, version, name, text, template: false, enabled: true, mode: { kind: 'system' } })
+    return result.kind === 'done' ? result.entryId : undefined
   }
   attachSessionModule(id: string, version: number, revision: number, module: ModuleTemplate) {
-    this.entities.attachSessionModule(this.configurationSession(id, version), revision, module)
+    return this.entities.attachSessionModule(this.configurationSession(id, version), revision, module)
   }
   command(command: ChatCommand): ChatResult | Promise<ChatResult> {
     if (command.type === 'session.visit') { this.store.recordVisit(command.sessionId); return { kind: 'done' } }
@@ -438,9 +445,9 @@ export class ChatService {
           if (command.memberId) throw new ToolError('公共消息不能按成员修改，请在聊天区操作。')
           this.runs.assertMessageEditable(session.id, id)
         }, global.operationTimeouts?.regex)
-          .then(() => {
+          .then(entryId => {
             if ('customMacros' in command && command.customMacros) session.context.customMacros = command.customMacros
-            this.store.saveSession(session); return { kind: 'done' }
+            this.store.saveSession(session); return { kind: 'done', ...(entryId && { entryId }) }
           })
       }
       case 'context.participation': {

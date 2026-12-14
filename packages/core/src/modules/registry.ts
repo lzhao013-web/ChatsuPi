@@ -37,7 +37,14 @@ interface ModuleTool extends Omit<AgentTool, 'execute'> {
   /** 以解析后的参数声明授权范围。自动执行仅用于不披露用户数据、没有外部副作用的操作。 */
   approvalPolicy?: (args: unknown, target?: { id: string; label: string }) => 'automatic' | ToolPolicy | Promise<ToolPolicy>
 }
-export class ToolError extends Error {}
+export type ToolFailureCode = 'invalid_arguments' | 'target_not_found' | 'version_conflict' | 'unavailable' | 'denied' | 'cancelled' | 'unknown' | 'failed'
+export class ToolError extends Error {
+  readonly code?: ToolFailureCode
+  constructor(message: string, options?: ErrorOptions & { code?: ToolFailureCode }) {
+    super(message, options)
+    this.code = options?.code
+  }
+}
 /** 只供本机核对，不把预览中的资源信息作为错误发给模型。 */
 export class LocalPreviewError extends ToolError {}
 export interface PreparedToolChange {
@@ -46,6 +53,8 @@ export interface PreparedToolChange {
   apply: (signal?: AbortSignal) => Promise<ModuleToolResult>
 }
 export interface ReviewableTool extends Omit<AgentTool, 'execute'> {
+  /** 准备预览本身会透露私有信息时，先单独确认本次检查，不授予写入权限。 */
+  preparationCheck?: (args: unknown) => { scope: string; notice: string; onceLabel: string } | undefined
   /** 声明预览所需的图片。resourceId 引用参与上下文的消息附图或本轮工具产出，不是本机素材 ID。 */
   imageInput?: (args: unknown) => (ToolImageInput & { resourceId?: string }) | undefined
   prepareChange: (args: unknown, signal?: AbortSignal, localImageId?: string) => Promise<PreparedToolChange>
@@ -58,6 +67,8 @@ export interface ToolContribution<T extends ModuleTool | ReviewableTool | ReplyA
   toolId: string; issue?: string; issueAction?: ToolInfo['issueAction']; tool: T
   /** 仅在本轮向主模型提供此工具时，将使用规则作为普通文本追加到系统区。 */
   systemInstruction?: string
+  /** 需要按错误类别决定后续操作的工具可选择结构化失败回执。 */
+  failureFormat?: 'json'
   /** 显式声明时替代整份实例配置，应包含所有会改变执行边界的配置和服务标识。 */
   scopeIdentity?: string | null
   /** 可接收本轮已发布资源的位置。执行时只可投递到这些位置。 */

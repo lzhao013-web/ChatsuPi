@@ -18,7 +18,7 @@ interface Draft {
   profiles: Map<string, MemberProfile>
   entities: Map<string, number>
 }
-const changed = () => new ToolError('场景、会话或成员已变化，请重新核对。')
+const changed = () => new ToolError('场景、会话或成员已变化，请重新核对。', { code: 'version_conflict' })
 
 /** 仅保存本次发言已批准的变更。本轮后续工具能看到待生效的成员，不改变冻结的发言视角。 */
 export class SceneMemberActions {
@@ -29,7 +29,7 @@ export class SceneMemberActions {
   private target(source: MemberSource, id: string) {
     const row = this.store.sessions().find(s => s.id === id && s.kind === 'group')
     if (!row || (source.inviteScope !== 'all' && row.sceneId !== source.sceneId)) throw new ToolError('请选择允许范围内的场景会话，不接受单聊。')
-    if (source.sessionId !== id && this.active(id)) throw new ToolError('目标会话正在发言，请结束后再调整。')
+    if (source.sessionId !== id && this.active(id)) throw new ToolError('目标会话正在发言，请结束后再调整。', { code: 'unavailable' })
     return row
   }
 
@@ -60,7 +60,7 @@ export class SceneMemberActions {
     const allowed = scene.memberIds.includes(entityId) || scope === 'all' || (scope === 'general' && !owner)
     if (!allowed || (owner && owner !== scene.id)) throw new ToolError('该实体不在允许的名册范围内。')
     const entity = this.store.historicalEntity(entityId)
-    if (!entity) throw new ToolError('找不到可用成员。')
+    if (!entity) throw new ToolError('找不到可用成员。', { code: 'target_not_found' })
     return entity
   }
 

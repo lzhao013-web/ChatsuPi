@@ -62,7 +62,7 @@ export class GlobalSettings {
     const affected = affectedSessions.map(session => session.id)
     const reassignment = command.modelReassignment
     if (!reassignment && affected.length) throw new Error('待删除的模型仍被会话使用，请选择替代模型')
-    if (reassignment && (!modelIds.has(reassignment.modelProfileId) || !sameIds(affected, reassignment.sessionIds))) throw new Error('受影响的会话或替代模型已变化，请重新确认删除')
+    if (reassignment && (!modelIds.has(reassignment.modelProfileId) || !sameIds(affected, reassignment.sessionIds))) throw new ToolError('受影响的会话或替代模型已变化，请重新确认删除', { code: 'version_conflict' })
     const affectedIds = new Set(affected)
     const updated: Session[] = []
     for (const summary of sessions) {

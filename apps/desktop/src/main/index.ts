@@ -140,11 +140,14 @@ async function bootstrap(): Promise<void> {
       const guide = mediaChat.guide()
       return !!guide && mediaChat.configurationSummary(id)?.entityId === guide.entityId
     },
+    diagnose: args => chat.query.diagnose(args),
+    panelDraftOwner: id => chat.panelDraftOwner(id),
     readStatusPanel: (args, moduleId) => chat.panels.readStatusAssembly(args, moduleId),
     previewStatusPanel: (args, moduleId, images, signal) => {
       const design = chat.panels.statusPreviewDesign(args.source, moduleId)
       return renderPanel(design, args.theme ?? (nativeTheme.shouldUseDarkColors ? 'dark' : 'light'), images, signal)
-        .catch(cause => { throw new ToolError('未能生成宽窄预览，没有保存面板或执行动作。', { cause }) })
+        .then(feedback => ({ ...feedback, design }))
+        .catch(cause => { throw new ToolError('未能生成宽窄预览，没有保存面板或执行动作。', { cause, code: 'unavailable' }) })
     },
     proposeStatusPanel: (args, module) => chat.panels.prepareStatusAssembly(args, module),
     resources: (kind, query) => chat.entities.configurationResources(kind, query),

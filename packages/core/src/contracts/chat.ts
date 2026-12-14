@@ -259,7 +259,7 @@ export type ChatCommand = z.infer<typeof chatCommandSchema>
 export type ToolApprovalCommand = Extract<ChatCommand, { type: 'tool.approve' }>
 export type ChatResult = { kind: 'settings'; version: number } | { kind: 'entity' | 'run' | 'preset'; id: string }
   | { kind: 'session'; id: string; sceneId?: string }
-  | { kind: 'status-action'; replyIssue: string } | { kind: 'draft'; text: string } | { kind: 'done' }
+  | { kind: 'status-action'; replyIssue: string } | { kind: 'draft'; text: string } | { kind: 'done'; entryId?: string }
 export type ToolUpdate =
   | { kind: 'call'; call: ToolCallRecord; grant?: ToolGrant; refresh?: true }
   | { kind: 'step'; step: RunStep }

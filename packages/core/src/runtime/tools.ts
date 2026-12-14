@@ -6,7 +6,7 @@ import { isMemoryWrite } from './memory'
 import type { MainTool } from '../context/tools'
 import type { ToolCallRecord, ToolGroup, ToolInfo, RunStep, OutputCarrierResponse } from '../contracts/tools'
 import { ToolPermissions, type PermissionContext } from './tool-permissions'
-import { LocalPreviewError, ToolError, type ToolPolicy, type ModuleToolResult, type PreparedToolChange, type ToolExecutionContext } from '../modules/registry'
+import { LocalPreviewError, ToolError, type ToolPolicy, type ToolFailureCode, type ModuleToolResult, type PreparedToolChange, type ToolExecutionContext } from '../modules/registry'
 import { ToolStore } from '../storage/tool-store'
 import { sanitizeFailureDetail } from '../pi/failure-diagnostic'
 import { assistantDisplay } from '../pi/messages'
@@ -53,9 +53,13 @@ export class RunTools {
     this.store.saveStep(step)
     this.notify({ kind: 'step', step })
   }
+  private failure(call: ToolCallRecord, code: ToolFailureCode, message: string) {
+    const item = this.resolved.find(t => t.tool.name === call.name)
+    return item?.failureFormat === 'json' ? JSON.stringify({ status: code, message }) : message
+  }
   private blockApproval(call: ToolCallRecord, message: string, reason?: string, signal?: AbortSignal) {
     call.status = signal?.aborted ? 'cancelled' : 'denied'
-    call.result = reason && call.status === 'denied' ? `${message}\n用户拒绝理由：${reason}` : message
+    call.result = this.failure(call, call.status, reason && call.status === 'denied' ? `${message}\n用户拒绝理由：${reason}` : message)
     this.save(call)
     return { block: true, reason: call.result }
   }
@@ -75,7 +79,7 @@ export class RunTools {
       if (this.permissions.blocked(call, info)) return this.blockApproval(call, '用户已拒绝本轮此工具的后续调用', undefined, signal)
       const targets = item.resolveTargets?.(args)
       let target = targets?.[0]
-      if (targets && !target) throw new ToolError('没有匹配的对象，请核对对象类型和名称。')
+      if (targets && !target) throw new ToolError('没有匹配的对象，请核对对象类型和名称。', { code: 'target_not_found' })
       if (targets && targets.length > 1) {
         call.scope = '选择本次操作的对象'
         call.targetChoices = targets.map(({ id, label, hint }) => ({ id, label, hint }))
@@ -98,6 +102,14 @@ export class RunTools {
         { range: 'resource', durations: ['run'], identity: [], label: item.repeatForTarget.label, scope },
       ] }
       if ('prepareChange' in item.tool) {
+        const check = item.tool.preparationCheck?.(args)
+        if (check) {
+          call.scope = target ? `${target.label} · ${target.id.slice(-8)} — ${check.scope}` : check.scope
+          const permission = await this.permissions.requestApproval(call, signal, [], { rules: [], notice: check.notice, onceLabel: check.onceLabel })
+          if (!permission.allow) return this.blockApproval(call, '未允许检查，本次调用未执行', permission.reason, signal)
+          delete call.authorization
+          signal?.throwIfAborted()
+        }
         let imageId: string | undefined
         if (imageInput?.resourceId) {
           const content = this.resource(imageInput.resourceId)?.content
@@ -142,9 +154,11 @@ export class RunTools {
       }
       call.scope = scope
     } catch (error) {
-      call.status = signal?.aborted ? 'cancelled' : 'prepareChange' in item.tool ? 'failed' : 'denied'
+      call.status = signal?.aborted ? 'cancelled' : 'prepareChange' in item.tool || item.failureFormat === 'json' ? 'failed' : 'denied'
       if (error instanceof LocalPreviewError) call.localError = error.message
-      call.result = signal?.aborted ? '调用已取消' : error instanceof LocalPreviewError ? '无法准备文件预览，请用户在本机核对。' : error instanceof ToolError ? error.message : '参数或资源范围不合法，请检查工具配置与路径'
+      const message = signal?.aborted ? '调用已取消' : error instanceof LocalPreviewError ? '无法准备文件预览，请用户在本机核对。' : error instanceof ToolError ? error.message : '参数或资源范围不合法，请检查工具配置与路径'
+      const code = error instanceof ToolError ? error.code ?? 'invalid_arguments' : 'failed'
+      call.result = this.failure(call, signal?.aborted ? 'cancelled' : code, message)
       this.save(call); return { block: true, reason: call.result }
     }
     signal?.throwIfAborted()
@@ -231,7 +245,8 @@ export class RunTools {
         const interrupted = timeoutController?.signal.aborted && !signal?.aborted
           ? `工具执行达到 ${this.timeoutMilliseconds! / 1000} 秒超时上限，结果未知，不能据此认定外部操作未发生`
           : '工具已取消，结果未知，不能据此认定外部操作未发生'
-        const text = combined?.aborted ? interrupted : toolFailureMessage(error, call.changePreview)
+        const code = error instanceof ToolError ? error.code ?? 'failed' : 'failed'
+        const text = this.failure(call, combined?.aborted ? 'unknown' : code, combined?.aborted ? interrupted : toolFailureMessage(error, call.changePreview))
         return { content: [{ type: 'text', text }], details: undefined, isError: true }
       } finally { clearTimeout(timer) }
     } }))
@@ -254,6 +269,13 @@ export class RunTools {
       this.calls.set(call.callId, call); this.save(call)
     } else if (event.type === 'tool_execution_end') {
       const call = this.calls.get(event.toolCallId)!
+      // Pi 的参数校验先于 beforeToolCall，失败时会直接用这里的结果构造下一次模型输入。
+      if (event.isError && call.status === 'preparing' && this.resolved.some(t => t.tool.name === call.name && t.failureFormat === 'json')) {
+        const part = event.result.content[0]
+        if (part?.type === 'text' && part.text.startsWith('Validation failed for tool ')) {
+          part.text = this.failure(call, 'invalid_arguments', part.text.split('\n\nReceived arguments:')[0])
+        }
+      }
       if (!['denied', 'cancelled', 'unknown'].includes(call.status)) call.status = event.isError ? 'failed' : 'succeeded'
       call.result = JSON.stringify(event.result); this.save(call)
     } else if (event.type === 'turn_end' && event.message.role === 'assistant') {

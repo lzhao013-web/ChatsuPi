@@ -251,9 +251,10 @@ test('配置向导：创建只读助手、拒绝与执行、作用范围和结�
   expect((await load(guide)).tools.map(t => t.name)).toContain('set_entity_instruction')
   const run = async (id: string, name: string, args: object) => {
     toolNames = [name]; toolArgs = () => args; responsePlan = ['tool', 'answer']
-    const result = await edit(id, { type: 'send', text: '请应用这项配置' })
-    if (result.kind !== 'run') throw new Error('未启动运行')
-    return { run: result.id, call: await waiting(id) }
+    await page.getByRole('textbox', { name: '输入消息' }).fill('请应用这项配置')
+    await page.getByRole('button', { name: '发送', exact: true }).click()
+    const call = await waiting(id)
+    return { run: call.runId, call }
   }
   const approval = (id: string, call: Awaited<ReturnType<typeof waiting>>, allow: boolean) => command({ type: 'tool.approve', sessionId: id, runId: call.runId, callId: call.callId, approvalId: call.approval!.id, decision: allow ? 'once' : 'deny' })
   const blueprint = { name: '小说审稿', preset: '基础助手', instructions: '指出前后矛盾，不改写原文。', capabilities: ['read_files'] }
@@ -286,13 +287,17 @@ test('配置向导：创建只读助手、拒绝与执行、作用范围和结�
   expect(JSON.stringify(requests.at(-1)?.messages)).toContain(target)
   await expect(page.getByRole('button', { name: '移除草稿引用' })).toHaveCount(0)
   await approval(src, rule.call, true); await finish(src, rule.run)
+  const localRule = (await load(target)).session!.context.entries.find(e => 'name' in e && e.name === '阅读方式')!
+  expect(JSON.parse(String(requests.at(-1)!.messages.findLast(m => m.role === 'tool')!.content))).toMatchObject({ status: 'applied', sessionId: target, entryId: localRule.id })
   const input = async (id: string) => page.evaluate(async id => { const { session } = await window.chatsupiChat.load(id); return window.chatsupiChat.previewInput({ type: 'send', text: '开始', sessionId: id, version: session!.version }) }, id)
   expect(JSON.stringify(await input(target))).toContain('逐章点评')
   expect(JSON.stringify(await input(sibling.id))).not.toContain('逐章点评')
   expect((await load()).entities.find(e => e.id === entity.id)).toEqual(entity)
   const attach = await run(src, 'attach_entity_capability', { kind: 'session', target, name: '剧情线索', capability: 'session_memory' })
   await approval(src, attach.call, true); await finish(src, attach.run)
-  expect((await load(target)).memoryBooks.map(b => b.name)).toEqual(['剧情线索'])
+  const books = (await load(target)).memoryBooks
+  expect(books.map(b => b.name)).toEqual(['剧情线索'])
+  expect(JSON.parse(String(requests.at(-1)!.messages.findLast(m => m.role === 'tool')!.content))).toMatchObject({ status: 'applied', sessionId: target, instanceId: books[0].instanceId })
   expect((await load(sibling.id)).memoryBooks).toEqual([])
 })
 
@@ -353,14 +358,19 @@ for (const kind of ['entity', 'session'] as const) test(`配置向导：用创�
   }
   const previous = (await load()).entities
   const guide = await command({ type: 'guide.open' }); if (guide.kind !== 'session') throw new Error('未打开向导')
+  const lookup = await proposeSetting(guide.id, { topic: 'panel-schema' }, 'lookup_guide')
+  const lookupCall = (await finish(guide.id, lookup)).toolCalls.find(c => c.runId === lookup)!
+  expect(lookupCall.status).toBe('succeeded')
+  const schema = JSON.parse(JSON.parse(lookupCall.result).content[0].text)
   responsePlan = ['tool', 'tool', 'answer']; toolNames = ['create_chat_entity']; toolArgs = () => ({ name, instructions: '', capabilities: [] })
   await edit(guide.id, { type: 'send', text: `新建「${name}」，给${kind === 'session' ? '首个单聊' : '新实体'}装配面板。` })
   const create = await waiting(guide.id)
   const tool = requests[0].tools?.find(t => t.function.name === 'assemble_status_panel')?.function
-  expect(tool?.description).toContain('新建与修改都必须传 design')
-  expect(tool?.description).not.toContain('children')
-  const parameters = tool?.parameters as { properties: { design: { description: string } } }
-  const guidance = parameters.properties.design.description
+  expect(tool?.description).toContain('draftId')
+  expect(JSON.stringify(requests[0])).not.toContain('完整示例：')
+  expect(JSON.stringify(requests[0])).not.toContain('# 让向导修改应用设置')
+  expect(JSON.stringify(tool?.parameters)).toContain('panel-schema')
+  const guidance = schema.properties.design.description
   expect(guidance).toContain('不继承 model')
   expect(guidance).toContain('省略 actions、contextRules、modelActions、replyChoices 或 css 会沿用当前值')
   expect(guidance).toContain('两种标记都必须提供非空 label')
@@ -442,13 +452,18 @@ test('内置向导：从查看模块状态的授权卡片长期放行所有单�
   const record = async (id: string, run: string) => (await finish(id, run)).toolCalls.find(call => call.runId === run)
   const approvalButton = (name: string) => page.getByTestId('tool-call').getByRole('button', { name, exact: true })
   const allowAll = '跨会话允许查看所有单聊和实体的模块状态'
-  const once = await inspect(guide.id, 'session', target)
+  const requestInChat = async (id: string, kind: string, target: string) => {
+    planSetting({ kind, target }, 'inspect_configuration_target')
+    await sendInChat('检查模块配置')
+    return (await waiting(id)).runId
+  }
+  const once = await requestInChat(guide.id, 'session', target)
   await expect(approvalButton(allowAll)).toBeVisible()
   await approvalButton('允许这次调用').click()
   expect(await record(guide.id, once)).toMatchObject({ status: 'succeeded' })
   expect((await load(guide.id)).toolGrants).toEqual([])
 
-  const approved = await inspect(guide.id, 'session', target)
+  const approved = await requestInChat(guide.id, 'session', target)
   await approvalButton(allowAll).click()
   expect(await record(guide.id, approved)).toMatchObject({ status: 'succeeded' })
   expect((await load(guide.id)).toolGrants).toEqual([expect.objectContaining({ duration: 'entity', scope: '查看所有单聊和实体的模块状态' })])
@@ -476,7 +491,7 @@ test('内置向导：从查看模块状态的授权卡片长期放行所有单�
     expect(await record(sessionId, runId)).toMatchObject({ status: 'denied' })
   }
   const preset = (await load()).presets[0]
-  const readPreset = await inspect(anotherGuide.id, 'preset', preset.id)
+  const readPreset = await requestInChat(anotherGuide.id, 'preset', preset.id)
   await expect(approvalButton('允许这次调用')).toBeVisible()
   await expect(approvalButton(allowAll)).toHaveCount(0)
   await refuse(anotherGuide.id, readPreset)
@@ -521,7 +536,7 @@ test('配置向导：不依赖会话修改实体，同名就地选择，再另�
   expect(entity.instances[0].config.text).toBe('逐章点评，不改写。'); expect(state.entities.find(e => e.id === b.id)!.instances).toEqual([])
   expect(state.sessions.filter(s => s.entityId === a.id || s.entityId === b.id)).toEqual([])
   toolNames = ['save_entity_as_preset']; toolArgs = () => ({ target: a.id, name: '逐章编辑' }); responsePlan = ['tool', 'answer']
-  await edit(id, { type: 'send', text: '把刚才修改的实体另存为预设「逐章编辑」' })
+  await sendInChat('把刚才修改的实体另存为预设「逐章编辑」')
   const save = await waiting(id)
   await page.getByRole('button', { name: '应用本次修改' }).click(); await finish(id, save.runId)
   const preset = (await load()).presets.find(p => p.name === '逐章编辑')!
@@ -1004,9 +1019,8 @@ test('配置向导：复用草稿中的图片，同名先选实体，确认后�
   expect(parts[1].image_url?.url).not.toBe(parts[3].image_url?.url)
   await captureWindow(app, test.info().outputPath('chat-image-message.png'))
   toolNames = ['update_entity_profile']; toolArgs = () => ({ target: name, imageField: 'avatar', resourceId: used.resourceId }); responsePlan = ['tool', 'answer']
-  const started = await edit(guide, { type: 'send', text: `把刚才第二张图设为${name}的头像` }); if (started.kind !== 'run') throw new Error('未开始运行')
-  const run = started.id
-  await waiting(guide)
+  await sendInChat(`把刚才第二张图设为${name}的头像`)
+  const run = (await waiting(guide)).runId
   await page.getByRole('group', { name: '选择本次操作的对象' }).getByRole('button', { name: new RegExp(entity.id.slice(-8)) }).click()
   await expect(page.getByAltText('新头像预览')).toHaveAttribute('src', `chatsupi-image://local/${used.assetId}.png`)
   expect((await load()).entities.find(e => e.id === entity.id)).toEqual(before)
@@ -1023,9 +1037,10 @@ test('配置向导：没附图时就地选图，拒绝或过期的预览不保�
   const { entity } = await setup(); await page.reload(); await page.getByRole('button', { name: '打开 ChatsuPi 向导', exact: true }).click()
   const catalog = await load(), guide = catalog.sessions.find(s => s.entityId === catalog.guideEntityId)!.id
   await enableImageInput(guide)
-  const request = async (imageId?: string) => {
-    toolNames = ['update_entity_profile']; toolArgs = () => ({ target: entity.id, imageField: 'avatar' }); responsePlan = ['tool', 'answer']
-    await edit(guide, { type: 'send', text: '更新头像', imageIds: imageId ? [imageId] : undefined }); return waiting(guide)
+  const request = async () => {
+    planSetting({ target: entity.id, imageField: 'avatar' }, 'update_entity_profile')
+    await sendInChat('更新头像')
+    return waiting(guide)
   }
   const pending = await request()
   const approve = { type: 'tool.approve' as const, sessionId: guide, runId: pending.runId, callId: pending.callId, approvalId: pending.approval!.id, decision: 'once' as const }
@@ -1047,11 +1062,14 @@ test('配置向导：没附图时就地选图，拒绝或过期的预览不保�
   await card.getByRole('button', { name: '拒绝调用' }).click(); await finish(guide, pending.runId)
   const before = (await load()).entities.find(e => e.id === entity.id)!
   expect(before.appearance?.avatar).toBeFalsy()
-  const second = await request(preview.image.id)
+  await page.getByLabel('选择本地图片').setInputFiles({ name: '不传给模型.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') })
+  await expect(page.getByAltText('待发送图片 1')).toBeVisible()
+  const second = await request()
   const renamed = '已经手动改名'
   await command({ type: 'entity.save', ...before, name: renamed, confirmedRemovedIds: [], confirmedSessionIds: [] })
   await page.getByRole('button', { name: '应用本次修改' }).click(); const result = await finish(guide, second.runId)
   expect(result.toolCalls.at(-1)).toMatchObject({ status: 'failed', result: expect.stringContaining('实体已更新') })
+  await expect(page.getByTestId('tool-call').getByText('实体已更新，请重新加载后编辑', { exact: true })).toBeVisible()
   expect(result.entities.find(e => e.id === entity.id)).toEqual({ ...before, name: renamed, revision: before.revision + 1 })
   expect(JSON.stringify(requests)).not.toContain(preview.image.id); expect(JSON.stringify(requests)).not.toContain('不传给模型.png')
 })
@@ -1059,13 +1077,14 @@ test('配置向导：没附图时就地选图，拒绝或过期的预览不保�
 test('配置向导：给出图片地址时改为确认下载，不再要求手选', async () => {
   const { entity } = await setup(); await page.reload(); await page.getByRole('button', { name: '打开 ChatsuPi 向导' }).click()
   const catalog = await load(), guide = catalog.sessions.find(s => s.entityId === catalog.guideEntityId)!.id
-  const request = async (imageUrl: string) => {
-    toolNames = ['update_entity_profile']; toolArgs = () => ({ target: entity.id, imageField: 'avatar', imageUrl }); responsePlan = ['tool', 'answer']
-    const run = await edit(guide, { type: 'send', text: '用官网立绘换头像' }); if (run.kind !== 'run') throw new Error('未开始运行')
-    return run.id
-  }
   const remote = 'https://example.invalid/avatar.png'
-  const run = await request(remote), pending = await waiting(guide)
+  const avatar = (imageUrl: string) => ({ target: entity.id, imageField: 'avatar', imageUrl })
+  const request = async () => {
+    planSetting(avatar(remote), 'update_entity_profile')
+    await sendInChat('用官网立绘换头像')
+    return waiting(guide)
+  }
+  const pending = await request(), run = pending.runId
   expect(pending.imageRequest).toMatchObject({ label: '头像', url: remote })
   const card = page.getByRole('group', { name: '等待选择配置图片' })
   await expect(card).toContainText('下载并预览'); await expect(card.getByRole('button', { name: '选择图片' })).toHaveCount(0)
@@ -1073,10 +1092,10 @@ test('配置向导：给出图片地址时改为确认下载，不再要求手�
   await expect(command({ ...approve, imageChoice: randomUUID() })).rejects.toThrow()
   await command({ ...approve, decision: 'deny' }); await finish(guide, run)
   expect((await load()).entities.find(e => e.id === entity.id)?.appearance?.avatar).toBeFalsy()
-  const second = await request(remote); await waiting(guide)
+  const second = (await request()).runId
   await page.getByRole('button', { name: '下载并预览' }).click()
   expect((await finish(guide, second)).toolCalls.at(-1)).toMatchObject({ status: 'failed', result: expect.stringContaining('网络请求失败') })
-  const blocked = await request(`${endpoint}/avatar.png`)
+  const blocked = await proposeSetting(guide, avatar(`${endpoint}/avatar.png`), 'update_entity_profile')
   const refused = await finish(guide, blocked)
   expect(refused.toolCalls.at(-1)).toMatchObject({ status: 'failed', result: expect.stringContaining('公共 HTTP(S) 地址') })
   expect(refused.toolCalls.at(-1)?.imageRequest).toBeUndefined()
@@ -1117,6 +1136,142 @@ async function decideSetting(id: string, allow: boolean) {
   return finish(id, call.runId)
 }
 const setField = (path: string[], value: unknown) => ({ path, value })
+const receipt = (state: Awaited<ReturnType<typeof load>>) => JSON.parse(JSON.parse(state.toolCalls.at(-1)!.result).content[0].text)
+
+test('配置向导：查内置指南不读个人设置，搜索只返回摘要，单独查阅主题才包含操作示例', async () => {
+  await setup()
+  const guide = await command({ type: 'guide.open' })
+  if (guide.kind !== 'session') throw new Error('未打开向导')
+  const lookup = async (args: object) => {
+    const run = await proposeSetting(guide.id, args, 'lookup_guide')
+    const state = await finish(guide.id, run)
+    expect(state.toolCalls.at(-1)?.authorization?.source).toBe('automatic')
+    return receipt(state)
+  }
+  const results = await lookup({ query: 'module.include 覆盖' })
+  expect(results.topics).toContainEqual(expect.objectContaining({ topic: 'session-overrides' }))
+  expect(results.topics.every((t: object) => !('content' in t))).toBe(true)
+  expect((await lookup({ topic: 'session-overrides' })).content).toContain('"field":"content"')
+  expect(JSON.stringify(requests)).not.toMatch(/工具验收实体|chatsupi-tool-e2e-|完整示例：/)
+})
+
+test('配置向导：追加和局部替换不丢原文，匹配不唯一不提议，独立规则不改已有会话', async () => {
+  const { entity, id } = await setup(), guide = await command({ type: 'guide.open' })
+  if (guide.kind !== 'session') throw new Error('未打开向导')
+  const original = (await load(id)).currentEntity!, rule = original.instances[0]
+  const text = '保留原句 6719。\n逐章点评，逐章汇总。'
+  await command({ type: 'entity.save', ...original, instances: [{ ...rule, config: { ...rule.config, text, template: true } }, ...original.instances.slice(1)], confirmedRemovedIds: [], confirmedSessionIds: [] })
+  const propose = (args: object) => proposeSetting(guide.id, { target: entity.id, ...args }, 'set_entity_instruction')
+  const append = { operation: 'append', text: '不代写。' }
+  await propose(append)
+  const expected = `${text}\n不代写。`
+  expect((await waiting(guide.id)).changePreview?.text).toContain(expected)
+  expect(receipt(await decideSetting(guide.id, false))).toMatchObject({ status: 'denied' })
+  expect((await load(id)).currentEntity!.instances[0].config.text).toBe(text)
+  await propose(append)
+  const applied = receipt(await decideSetting(guide.id, true))
+  expect(applied).toMatchObject({ status: 'applied', entityId: entity.id, instanceId: rule.instanceId, operation: 'append' })
+  expect((await load(id)).currentEntity!.instances[0].config).toMatchObject({ text: expected, template: true })
+  const bad = await propose({ operation: 'invalid', text: '不接受未知操作' })
+  const rejected = receipt(await finish(guide.id, bad))
+  expect(rejected).toMatchObject({ status: 'invalid_arguments' })
+  expect(JSON.parse(String(requests.at(-1)!.messages.findLast(m => m.role === 'tool')!.content))).toEqual(rejected)
+  const check = async () => {
+    const call = await waiting(guide.id)
+    expect(call.changePreview).toBeUndefined()
+    expect(call.approval?.onceLabel).toBe('允许检查匹配')
+    await command({ type: 'tool.approve', sessionId: guide.id, runId: call.runId, callId: call.callId, approvalId: call.approval!.id, decision: 'once' })
+  }
+  await propose({ operation: 'replace_text', match: '逐章点评', text: '不应写入' })
+  expect(receipt(await decideSetting(guide.id, false))).toMatchObject({ status: 'denied' })
+  for (const match of ['逐章', '不存在']) {
+    const run = await propose({ operation: 'replace_text', match, text: '不应写入' })
+    await check()
+    const failed = await finish(guide.id, run)
+    expect(failed.toolCalls.at(-1)?.changePreview).toBeUndefined()
+    expect(receipt(failed)).toMatchObject({ status: 'invalid_arguments' })
+  }
+  await propose({ operation: 'replace_text', instruction: applied.instanceId, match: '逐章点评', text: '字面量 $&' })
+  await check()
+  expect((await waiting(guide.id)).changePreview?.text).toContain('字面量 $&')
+  await decideSetting(guide.id, true)
+  expect(JSON.stringify(requests)).not.toContain('保留原句 6719')
+  const current = (await load(id)).currentEntity!
+  expect(current.instances[0].config.text).toBe(expected.replace('逐章点评', () => '字面量 $&'))
+  await propose({ operation: 'create', name: '附录', text: '查证来源。' })
+  const created = receipt(await decideSetting(guide.id, true)), saved = await load(id)
+  expect(saved.currentEntity!.instances.slice(0, -1)).toEqual(current.instances)
+  expect(saved.currentEntity!.instances.at(-1)).toMatchObject({ instanceId: created.instanceId, name: '附录', config: { text: '查证来源。', template: false } })
+  expect(saved.session!.context.includedInstances).not.toContain(created.instanceId)
+  await propose({ ...append, instruction: created.instanceId })
+  await waiting(guide.id)
+  await command({ type: 'entity.save', ...saved.currentEntity!, name: '已改名', confirmedRemovedIds: [], confirmedSessionIds: [] })
+  expect(receipt(await decideSetting(guide.id, true))).toMatchObject({ status: 'version_conflict' })
+  expect((await load(id)).currentEntity!.instances).toEqual(saved.currentEntity!.instances)
+})
+
+test('配置向导：按会话和成员诊断目录、工具和模型，不返回路径和消息，不复用其他成员的授权', async () => {
+  const { entity } = await setup(), peer = await command({ type: 'entity.create', name: '乙', presetId: null })
+  const guide = await command({ type: 'guide.open' })
+  if (guide.kind !== 'session' || peer.kind !== 'entity') throw new Error('初始化失败')
+  const { global } = await load(), model = { ...global.models[0], name: '自选', id: randomUUID() }
+  await command({ type: 'global.save', config: { ...global, models: [...global.models, model] } })
+  const room = await command({ type: 'scene.create', memberIds: [peer.id, entity.id], name: '读书会', background: '', options: { members: { [entity.id]: { modelProfileId: model.id } } } })
+  if (room.kind !== 'session') throw new Error('未创建多人会话')
+  await edit(room.id, { type: 'message.insert', role: 'user', text: '私人内容 8392' })
+  const before = (await load(room.id)).session!
+  const diagnose = (memberId: string, capability = 'file-tools') => proposeSetting(guide.id, { scope: 'session', target: room.id, memberId, capability }, 'diagnose_configuration')
+  await diagnose(entity.id)
+  const pending = await waiting(guide.id)
+  expect(pending.scope).toContain(entity.id)
+  await command({ type: 'tool.approve', sessionId: guide.id, runId: pending.runId, callId: pending.callId, approvalId: pending.approval!.id, decision: { duration: 'session', range: 'resource' } })
+  expect(receipt(await finish(guide.id, pending.runId))).toMatchObject({ memberId: entity.id, workspaceConfigured: false, installed: true,
+    instances: [{ included: true, active: true, tools: expect.arrayContaining([expect.objectContaining({ name: 'read_file', visible: false })]) }] })
+  await diagnose(peer.id)
+  expect(receipt(await decideSetting(guide.id, true))).toMatchObject({ memberId: peer.id, installed: false })
+  await diagnose(entity.id, 'model')
+  expect(receipt(await decideSetting(guide.id, true))).toMatchObject({ source: 'member', modelProfileId: model.id, sessionModelProfileId: before.settings.modelProfileId })
+  expect((await load(room.id)).session).toEqual(before)
+  await edit(room.id, { type: 'session.settings', settings: { ...before.settings, workspaceDirectory: directory } })
+  const run = await diagnose(entity.id)
+  expect(receipt(await finish(guide.id, run))).toMatchObject({ workspaceConfigured: true, instances: [{ tools: expect.arrayContaining([expect.objectContaining({ name: 'read_file', visible: true })]) }] })
+  expect(JSON.stringify(requests)).not.toContain('私人内容 8392')
+  expect(JSON.stringify(requests)).not.toContain('chatsupi-tool-e2e-')
+  expect((await load(room.id)).toolGrants).toEqual([])
+})
+
+test('配置向导：空白正文覆盖、只读记忆和世界书命中只返回生效信息', async () => {
+  const { entity } = await setup(), guide = await command({ type: 'guide.open' })
+  if (guide.kind !== 'session') throw new Error('未打开向导')
+  const { global, modules, entities } = await load(), bookId = randomUUID()
+  const entry = { name: '不外发的词条', content: '资料 2041', enabled: true, constant: false, secondaryKeys: [], logic: 'and-any' as const,
+    caseSensitive: false, wholeWords: false, scanDepth: null, order: 0, position: 'before-character' as const, depth: 0, template: false }
+  await command({ type: 'global.save', config: { ...global, worldBooks: [{ id: bookId, name: '私人书库', entries: ['灰港', '灯塔'].map(key => ({ ...entry, id: randomUUID(), keys: [key] })) }] } })
+  const add = (moduleId: string, config: object) => {
+    const definition = modules.find(m => m.moduleId === moduleId)!
+    return { moduleId, name: definition.name, enabled: true, instanceId: randomUUID(), configVersion: definition.configVersion, config: { ...definition.defaultConfig, ...config } }
+  }
+  const memory = add('memory', { scope: 'entity' }), books = add('world-books', { bookIds: [bookId] })
+  entity.instances[0].config.template = false
+  await command({ type: 'entity.save', ...entities.find(e => e.id === entity.id)!, instances: [...entity.instances, memory, books], confirmedRemovedIds: [], confirmedSessionIds: [] })
+  const target = await command({ type: 'session.create', entityId: entity.id })
+  if (target.kind !== 'session') throw new Error('未创建会话')
+  const item = (await load(target.id)).session!.context.entries.find(e => e.source.kind === 'module' && e.source.instanceId === entity.instances[0].instanceId)!
+  await edit(target.id, { type: 'entry.save', entryId: item.id, enabled: true, mode: { kind: 'history', position: 'end', role: 'user' }, override: '', template: true })
+  await edit(target.id, { type: 'memory.read-only', instanceId: memory.instanceId, readOnly: true })
+  await edit(target.id, { type: 'message.insert', role: 'user', text: '灰港停船。' })
+  const diagnose = async (capability: string, instanceId?: string) => {
+    await proposeSetting(guide.id, { scope: 'session', target: target.id, capability, instanceId }, 'diagnose_configuration')
+    return receipt(await decideSetting(guide.id, true))
+  }
+  expect(await diagnose('context-text', entity.instances[0].instanceId)).toMatchObject({ instances: [{
+    entries: [{ entryId: item.id, overridden: true, emptyOverride: true, template: true, defaultTemplate: false, mode: 'history', defaultMode: 'system', placementDiffers: true }],
+    reasons: expect.arrayContaining([expect.stringContaining('空正文'), expect.stringContaining('「恢复默认」下的「正文」')]),
+  }] })
+  expect(await diagnose('memory')).toMatchObject({ instances: [{ memory: { scope: 'entity', readOnly: true, operations: [] } }] })
+  expect(await diagnose('world-books')).toMatchObject({ instances: [{ worldBooks: { selectedCount: 1, hits: { keyword: 1 }, excluded: { 'condition-unmet': 1 } } }] })
+  expect(JSON.stringify(requests)).not.toMatch(/私人书库|灰港|灯塔|资料 2041|不外发的词条/)
+})
 
 async function managementRoom(overrides: Record<string, unknown> = {}) {
   await configureModel(page, { provider: { kind: 'openai-compatible', baseUrl: endpoint, modelId: 'test-model', authMode: 'none' }, maxTokens: 256, temperature: null })
@@ -1302,7 +1457,9 @@ test('配置向导：邀请已有实体到指定场景会话，目标变化时�
   expect((await finish(guide.id, invalid)).toolCalls.at(-1)?.status).toBe('failed')
   await invite(id); await waiting(guide.id)
   await edit(id, { type: 'session.members', memberIds: [manager.id, guest], situation: '会议进行中' })
-  expect((await decideSetting(guide.id, true)).toolCalls.at(-1)?.status).toBe('failed')
+  const conflict = await decideSetting(guide.id, true)
+  expect(conflict.toolCalls.at(-1)?.status).toBe('failed')
+  expect(receipt(conflict)).toMatchObject({ status: 'version_conflict' })
   expect((await load(id)).session!.scene!.memberIds).toEqual([manager.id, guest])
   await invite(id); await decideSetting(guide.id, true)
   expect((await load(id)).session!.scene).toMatchObject({ memberIds: [manager.id, guest, peer], situation: '会议进行中' })
@@ -1351,7 +1508,7 @@ test('通用设置：非法图片路径、空白目标与整份配置读取在�
   expect((await finish(guide.id, whitespace)).toolCalls.at(-1)).toMatchObject({ status: 'failed', result: expect.stringContaining('target：') })
   expect((await load()).entities.find(e => e.id === entity.id)!.name).toBe(entity.name)
   const root = await proposeSetting(guide.id, { scope: 'catalog', path: [], mode: 'value' }, 'inspect_app_settings')
-  expect((await finish(guide.id, root)).toolCalls.at(-1)).toMatchObject({ result: expect.stringContaining('非空配置路径') })
+  expect((await finish(guide.id, root)).toolCalls.at(-1)).toMatchObject({ status: 'failed', result: expect.stringContaining('非空配置路径') })
 })
 
 test('通用设置：把设置页 ID 当作字段会失败，提示的字段名可用于重试', async () => {
@@ -1416,7 +1573,9 @@ test('配置向导：随机源增删改经过预览，实体上下文文本开�
   expect((await waiting(id)).changePreview?.text).toContain('小雨')
   expect((await decideSetting(id, false)).global).toEqual(before)
   await proposeSetting(id, create)
-  const [weather, temporary] = (await decideSetting(id, true)).global.randomSources!
+  const added = await decideSetting(id, true)
+  const [weather, temporary] = added.global.randomSources!
+  expect(JSON.parse(JSON.parse(added.toolCalls.at(-1)!.result).content[0].text)).toMatchObject({ status: 'applied', createdIds: { '$new:天气': weather.id, '$new:临时词库': temporary.id } })
   expect(weather).toEqual({ id: expect.stringMatching(/^[a-f0-9-]{36}$/), name: '天气', entries: [{ text: '晴天', weight: 1 }, { text: '小雨', weight: 1 }] })
   await proposeSetting(id, { scope: 'global', edits: [
     { op: 'remove', path: ['randomSources', temporary.id] },
@@ -1610,7 +1769,8 @@ test('配置向导：创建场景专属实体只加入指定名册，不创建�
   expect(saved.sessions.map(s => s.id).sort()).toEqual(initial.sessions.map(s => s.id).sort())
   expect((await load(room.id)).session!.scene!.memberIds).toEqual([entity.id])
   const result = requests.at(-1)!.messages.findLast(m => m.role === 'tool')!.content
-  expect(JSON.parse(String(result).split('\n').at(-1)!)).toEqual({ entityId: created.id, sceneId: scene.id })
+  expect(JSON.parse(String(result))).toMatchObject({ status: 'applied', entityId: created.id, sceneId: scene.id, instanceIds: created.instances.map(i => i.instanceId) })
+  expect(JSON.parse(String(result))).not.toHaveProperty('sessionId')
 })
 
 test('配置向导：读取和变更实体归属，拒绝或过期时不改名册', async () => {
@@ -1799,7 +1959,7 @@ test('配置向导：新建场景经批准后返回两个 ID，同名场景继�
   const createdCall = done.toolCalls.find(c => c.runId === run.id && c.name === 'create_scene')!
   const ids = { sceneId: added.id, sessionId: first.id }
   expect(JSON.parse(createdCall.result).details).toEqual(ids)
-  expect(JSON.parse(createdCall.result).content[0].text).toContain(JSON.stringify(ids))
+  expect(JSON.parse(JSON.parse(createdCall.result).content[0].text)).toMatchObject({ status: 'applied', ...ids })
   const view = await load(first.id)
   expect(view.session!.scene).toMatchObject({ background: '周末读书', nextSpeakerId: peer.id })
   expect(view.currentEntity?.name).toBe('领读者')
@@ -2012,6 +2172,91 @@ test('配置向导：未保存的面板草稿能直接预览，PNG 图片真的�
     locations: expect.arrayContaining([{ path: ['messages', index] }]) }))
 })
 
+test('配置向导：跨轮修改面板草稿后按预览原样装配，旧版不变，另一会话不能引用', async () => {
+  const { id } = await setup(), guide = await command({ type: 'guide.open' })
+  if (guide.kind !== 'session') throw new Error('未打开向导')
+  const design = { fields: [{ id: 'progress', kind: 'number', label: '进度', min: 0, max: 10, initial: 3, model: false }],
+    html: '<strong>工作台</strong><panel-field ref="progress"></panel-field>', css: 'strong { color: red }' }
+  const preview = async (session: string, source: object) => {
+    const run = await proposeSetting(session, { source: { kind: 'draft', ...source } }, 'preview_status_panel')
+    return receipt(await finish(session, run))
+  }
+  const first = await preview(guide.id, { design })
+  expect(first).toMatchObject({ draftId: expect.any(String), imageCount: 0 })
+  const css = 'strong { color: blue }', revised = await preview(guide.id, { draftId: first.draftId, patch: { css } })
+  expect(revised.draftId).toBeTruthy(); expect(revised.draftId).not.toBe(first.draftId)
+  const other = await command({ type: 'session.create', entityId: (await load()).guideEntityId! })
+  if (other.kind !== 'session') throw new Error('未建第二段向导单聊')
+  expect(await preview(other.id, { draftId: first.draftId })).toMatchObject({ status: 'unavailable' })
+  const propose = (draftId: string) => proposeSetting(guide.id, { kind: 'session', target: id, name: '工作台', draftId }, 'assemble_status_panel')
+  await propose(first.draftId)
+  expect((await waiting(guide.id)).changePreview).toMatchObject({ statusPanel: { design } })
+  await decideSetting(guide.id, false)
+  expect((await load(id)).statusPanel).toBeNull()
+  await propose(revised.draftId)
+  expect((await waiting(guide.id)).changePreview).toMatchObject({ statusPanel: { design: { ...design, css } } })
+  const saved = receipt(await decideSetting(guide.id, true)), after = await load(id)
+  expect(after.statusPanel?.design).toMatchObject({ ...design, css })
+  expect(saved).toMatchObject({ status: 'applied', draftId: revised.draftId, instanceId: after.statusPanel!.instanceId, basedOn: { entityRevision: after.currentEntity!.revision, globalRevision: after.global.revision } })
+  const missing = await preview(guide.id, { design: { fields: design.fields, html: design.html } })
+  const conflict = await proposeSetting(guide.id, { kind: 'session', target: id, name: '工作台', draftId: missing.draftId, basedOn: saved.basedOn }, 'assemble_status_panel')
+  expect(receipt(await finish(guide.id, conflict)).message).toContain('改变已预览草稿')
+  expect((await load(id)).statusPanel?.design).toEqual(after.statusPanel!.design)
+})
+
+test('配置向导：同一场景会话的另一发言成员不能复用面板草稿', async () => {
+  const { entity } = await setup(), guide = (await load()).guideEntityId!
+  const peer = (await load()).entities.find(e => e.id === entity.id)!
+  const tools = (await load()).entities.find(e => e.id === guide)!.instances.find(i => i.moduleId === 'configuration-tools')!
+  await command({ type: 'entity.save', ...peer, instances: [...peer.instances, { ...tools, instanceId: randomUUID() }], confirmedRemovedIds: [], confirmedSessionIds: [] })
+  const room = await command({ type: 'scene.create', memberIds: [guide, peer.id], name: '设计会议', background: '' })
+  if (room.kind !== 'session') throw new Error('没有会话')
+  const preview = async (speakerId: string, fields: object) => {
+    await edit(room.id, { type: 'session.speaker', speakerId })
+    const run = await proposeSetting(room.id, { source: { kind: 'draft', ...fields } }, 'preview_status_panel')
+    const done = await finish(room.id, run)
+    expect(done.runs.find(r => r.id === run)!.speakerId).toBe(speakerId)
+    return receipt(done)
+  }
+  const { draftId } = await preview(guide, { design: { fields: [], html: '<panel-resources type="image" label="图集"></panel-resources>' } })
+  expect(draftId).toBeTruthy()
+  expect(await preview(peer.id, { draftId })).toMatchObject({ status: 'unavailable' })
+  expect(await preview(guide, { draftId })).toMatchObject({ draftId: expect.any(String) })
+})
+
+test('配置向导：装配时复核共享面板的场景和独立成员，启用指定单聊不改变实体默认开关', async () => {
+  const { id } = await setup(), guide = await command({ type: 'guide.open' })
+  const peer = await command({ type: 'entity.create', name: '乔', presetId: null })
+  if (guide.kind !== 'session' || peer.kind !== 'entity') throw new Error('初始化失败')
+  const initial = await load(id), entity = initial.currentEntity!, styleId = randomUUID()
+  const fields = [{ id: 'day', kind: 'number' as const, min: 1, max: 7, label: '天数', initial: 1, model: false }]
+  const html = '<panel-field ref="day"></panel-field>'
+  await command({ type: 'global.save', config: { ...initial.global, statusPanels: [{ id: randomUUID(), fields, styles: [{ id: styleId, name: '日历', html }] }] } })
+  const module = initial.modules.find(m => m.moduleId === 'status-panel')!
+  const panel = () => ({ instanceId: randomUUID(), moduleId: module.moduleId, name: '日历', configVersion: module.configVersion, config: { styleId }, enabled: true })
+  const personal = { ...panel(), enabled: false }
+  await command({ type: 'entity.save', ...entity, instances: [...entity.instances, personal], confirmedRemovedIds: [], confirmedSessionIds: [] })
+  const other = await command({ type: 'session.create', entityId: entity.id })
+  const room = await command({ type: 'scene.create', name: '编辑室', background: '', memberIds: [entity.id, peer.id], options: {
+    instances: [panel()], members: { [peer.id]: { name: '值班员', instances: [panel()] } },
+  } })
+  if (room.kind !== 'session' || other.kind !== 'session') throw new Error('没有会话')
+  await proposeSetting(guide.id, { scope: 'session', target: room.id, memberId: entity.id, capability: 'status-panel', instanceId: personal.instanceId }, 'diagnose_configuration')
+  expect(receipt(await decideSetting(guide.id, true)).instances[0]).toMatchObject({ active: false, reasons: [expect.stringContaining('接管')] })
+  const { global, currentEntity, scenes } = await load(id)
+  const propose = () => proposeSetting(guide.id, { kind: 'session', target: id, name: '新日历', design: { fields, html },
+    basedOn: { globalRevision: global.revision, entityRevision: currentEntity!.revision } }, 'assemble_status_panel')
+  await propose()
+  expect((await waiting(guide.id)).changePreview?.text).toMatch(/编辑室.*公共面板.*值班员/)
+  await command({ type: 'scene.save', ...scenes.find(s => s.id === room.sceneId)!, name: '改名后的编辑室' })
+  expect(receipt(await decideSetting(guide.id, true))).toMatchObject({ status: 'version_conflict' })
+  expect((await load(id)).global.revision).toBe(global.revision)
+  await propose()
+  expect(receipt(await decideSetting(guide.id, true))).toMatchObject({ status: 'applied', defaultEnabled: false })
+  expect((await load(id)).statusPanel?.name).toBe('新日历')
+  expect((await load(other.id)).statusPanel).toBeNull()
+})
+
 test('配置向导：极扁的面板截图补足短边，保留原始高度诊断和可见内容', async () => {
   await configureModel(page, { provider: { kind: 'openai-compatible', baseUrl: endpoint, modelId: 'test-model', authMode: 'none' },
     maxTokens: 256, temperature: null, capabilities: { imageInput: true } })
@@ -2142,7 +2387,11 @@ test('向导可在同一份可试用提案中装配面板，随后兼容扩展�
   }
   const first = { kind: 'session', target: id, name: '设备交接单', design: firstDesign,
     initialValues: { checks: ['电源'] }, contentBindings: { owner: { source: 'entity', key: 'name' } } }
-  const propose = (args: object) => proposeSetting(guideId, args, 'assemble_status_panel')
+  const propose = async (args: object) => {
+    planSetting(args, 'assemble_status_panel')
+    await sendInChat('请装配设备交接单')
+    await waiting(guideId)
+  }
   const trial = () => page.getByRole('region', { name: '试用待装配面板', exact: true })
   const clickAction = (title: string) => trial().frameLocator('iframe').getByRole('button', { name: title, exact: true }).click()
   const verify = async (label: string, value: string) => {
@@ -2332,7 +2581,8 @@ test('通用设置：删除模型绑定替代模型与受影响会话，范围�
   await proposeSetting(guide.id, args); const first = await waiting(guide.id)
   expect(first.changePreview).toMatchObject({ text: expect.stringContaining(id) })
   const other = await command({ type: 'session.create', entityId: entity.id }); if (other.kind !== 'session') throw new Error('未创建会话')
-  await edit(other.id, { type: 'session.model', modelProfileId: victim.id }); await decideSetting(guide.id, true)
+  await edit(other.id, { type: 'session.model', modelProfileId: victim.id })
+  expect(receipt(await decideSetting(guide.id, true))).toMatchObject({ status: 'version_conflict' })
   expect((await load(id)).session!.settings.modelProfileId).toBe(victim.id)
   await proposeSetting(guide.id, args); expect((await waiting(guide.id)).changePreview).toMatchObject({ text: expect.stringContaining(other.id) })
   const done = await decideSetting(guide.id, true); expect(done.global.models.some(m => m.id === victim.id)).toBe(false)
@@ -2411,6 +2661,27 @@ test('记忆本：单工具路由、范围授权、跨会话运行互斥和只�
   const readRun = await run(a), readCall = await waiting(a); expect(readCall.tool?.toolId).toBe('read')
   await command({ type: 'tool.approve', sessionId: a, runId: readRun, callId: readCall.callId, approvalId: readCall.approval!.id, decision: 'once' }); const readState = await finish(a, readRun)
   expect(readState.runs[0].requests.at(-1)!.payloadJson).toContain('新约定'); expect(readState.toolGroups.some((group) => group.messages.some((m) => m.role === 'toolResult' && m.toolCallId === readCall.callId) && group.enabled)).toBe(true)
+})
+
+test('记忆本：只读阻止已授权的写入，取消只读后仍能复用会话授权', async () => {
+  const { a, local, seed } = await memoryPair()
+  const write = async (content: string) => {
+    toolNames = ['memory']; responsePlan = ['tool', 'answer']
+    toolArgs = () => ({ operation: 'upsert', book: local, key: seed.key, content })
+    const run = await edit(a, { type: 'send', text: '更新阅读进度' })
+    if (run.kind !== 'run') throw new Error('未启动运行')
+    return run.id
+  }
+  const first = await write('第 2 页'), call = await waiting(a)
+  await command({ type: 'tool.approve', sessionId: a, runId: first, callId: call.callId, approvalId: call.approval!.id, decision: { duration: 'session', range: 'all' } })
+  const [grant] = (await finish(a, first)).toolGrants
+  await edit(a, { type: 'memory.read-only', instanceId: local, readOnly: true })
+  const blocked = await finish(a, await write('第 3 页'))
+  expect(blocked.memoryBooks.find(book => book.instanceId === local)!.entries[0].content).toBe('第 2 页')
+  await edit(a, { type: 'memory.read-only', instanceId: local, readOnly: false })
+  const resumed = await finish(a, await write('第 4 页'))
+  expect(resumed.toolCalls.at(-1)?.authorization).toMatchObject({ source: 'reused', grant })
+  expect(resumed.memoryBooks.find(book => book.instanceId === local)!.entries[0].content).toBe('第 4 页')
 })
 
 test('记忆本：拒绝歧义目标，唯一目标自动路由，不允许覆盖已停用的条目', async () => {

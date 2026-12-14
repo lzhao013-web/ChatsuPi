@@ -36,9 +36,14 @@ bun run test:live-chat <BASE_URL> <MODEL_ID> --allow-http --no-auth
 bun run test:live-presets <BASE_URL> <MODEL_ID> --allow-http --no-auth
 bun run test:live-rp <BASE_URL> <MODEL_ID> --allow-http --no-auth
 bun run test:live-tools <BASE_URL> <MODEL_ID> --allow-http --no-auth
+bun run test:live-guide <BASE_URL> <MODEL_ID> --allow-http --no-auth
 ```
 
 `--allow-http` 或 `--no-auth` 仅在符合实际接口条件时使用。有鉴权时用 `CHATSUPI_SMOKE_API_KEY` 提供测试 Key，不写入命令行。
+
+`test:live-guide` 用独立的向导单聊测试答疑、推荐、诊断、追加规则、单聊要求和面板预览。每题最多 6 次模型请求、10 次工具调用。脚本只批准题目指定的合成目标和工具，检查工具选择、追加方式、最终保存范围，以及面板草稿的数值范围、初值和宽窄预览结果。
+
+对比两个版本时，使用同一模型和脚本分别运行，核对 `doc/verification/live-guide-*.json` 中的工具调用、额外读取、首个请求字符数和各次输入 Token。输入 Token 包括缓存读写，`null` 表示没有用量数据。首个请求反映初始上下文开销，整题用量还取决于调用轮数。阅读回答时，核对建议是否可行、诊断是否准确、溢出结论是否与 `preview.surfaces` 一致。检查失败时，结合 `error` 和 `savedAsExpected` 区分操作未完成和配置已保存但回答失败。
 
 搜索验收另需 `CHATSUPI_TAVILY_TEST_KEY`、`CHATSUPI_EXA_TEST_KEY` 和 `--search`。未提供时明确记为未验证，不能用模拟服务替代真实搜索验收。测试只使用合成内容和临时目录，不读取其他应用的凭据。
 

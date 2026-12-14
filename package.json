@@ -24,6 +24,7 @@
     "test:live-context": "bun run build && node scripts/test-live-context.mjs",
     "test:live-rp": "bun run build && node scripts/test-live-rp.mjs",
     "test:live-tools": "bun run build && node scripts/test-live-tools.mjs",
+    "test:live-guide": "bun run build && node scripts/test-live-guide.mjs",
     "test:live-presets": "bun run build && node scripts/test-live-presets.mjs",
     "build": "bun run --cwd apps/desktop build",
     "package": "bun run build && bun run --cwd apps/desktop package",

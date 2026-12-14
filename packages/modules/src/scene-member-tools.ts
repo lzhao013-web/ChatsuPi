@@ -42,7 +42,8 @@ export function sessionMemberTool(access: ConfigurationActions['members'], sourc
       const plan = access.prepare(source, id, args.entityId, action)
       return change(label, plan.text, () => {
         plan.apply()
-        return output(id === source.sessionId ? `已安排：${label}。本次发言结束后生效。` : `已完成：${label}。`, { sessionId: id })
+        return output(id === source.sessionId ? `已安排：${label}。本次发言结束后生效。` : `已完成：${label}。`, { sessionId: id },
+          { status: id === source.sessionId ? 'scheduled' : 'applied', entityId: args.entityId })
       })
     },
   } }

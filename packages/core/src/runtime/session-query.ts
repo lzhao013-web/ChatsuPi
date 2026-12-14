@@ -33,6 +33,8 @@ import { StatusStore } from '../storage/status-store'
 import { panelResourceReceiver } from './status-panel'
 import type { ChatDependencies } from './chat-dependencies'
 import { projectReferences } from '../context/references'
+import { previewContext } from '../context/compile'
+import { diagnoseInstance, type DiagnosticView } from './session-diagnostics'
 
 export class SessionQuery {
   private readonly memory: MemoryStore
@@ -58,12 +60,62 @@ export class SessionQuery {
       const { entries } = projectReferences(entity, session, base)
       return { entries, includedInstances, instanceStates, readOnlyMemory, customMacros, variableOverrides, resourceSelections }
     }
+    const { registry, shared } = this.memberModules(session, entity, base)
+    return availableSessionTools(entity, session, registry, shared).tools.map(({ key, name, enabled, instanceId }) => ({ id: key, key, name, enabled, instanceId }))
+  }
+
+  private memberModules(session: Session, entity: Entity, base: ModuleRegistry) {
     const includes = resourceScope(entity, session.context, session.messages)
-    const { registry, shared } = sessionModules(this.memory, this.status, base, entity, session, {
+    return sessionModules(this.memory, this.status, base, entity, session, {
       processing: new ProcessingStore(this.store.db), replies: replyPublications(this.store, session.id, this.store.executions(session.id)).filter(includes),
       illustrations: new IllustrationStore(this.store.db).resources(session.id), entities: () => this.store.entityCatalog().entities, settling: this.runs.settling(session.id),
     })
-    return availableSessionTools(entity, session, registry, shared).tools.map(({ key, name, enabled, instanceId }) => ({ id: key, key, name, enabled, instanceId }))
+  }
+
+  async diagnose({ target, memberId, capability, instanceId }: { target: string; memberId?: string; capability: string; instanceId?: string }) {
+    const session = this.settingsSession(target, memberId)
+    if (session.scene && !memberId) throw new ToolError('多人会话请先查询 session / roster，再指定要诊断的成员 memberId。')
+    const result = { scope: 'session', sessionId: session.id, ...(memberId ? { memberId } : { entityId: session.entityId }), capability }
+    const member = session.scene?.options?.members?.[session.entityId]
+    if (capability === 'preset') return { ...result, inherited: false, reason: '预设只在创建实体时复制模块，不持续继承。改预设不会更新已有实体或会话。' }
+    const global = this.store.configs.global()
+    const { scope, profile } = resolveSessionSettings(global, speakerSettings(session))
+    if (capability === 'model') return { ...result, modelProfileId: profile.id, source: member?.modelProfileId ? 'member' : 'session',
+      ...(member?.modelProfileId && { sessionModelProfileId: session.settings.modelProfileId }),
+      reason: member?.modelProfileId ? '场景成员指定的模型优先于会话选择，对已有会话也生效。' : '使用本会话已选模型。场景和全局默认模型只用于初始化新会话。',
+    }
+    const descriptor = this.dependencies.registry.list().find(m => m.moduleId === capability)
+    if (!descriptor) throw new ToolError('未找到此模块。请从 catalog / modules 确认模块 ID。', { code: 'unavailable' })
+    const entity = this.scenes.speaker(session)
+    const instances = entity.instances.filter(i => i.moduleId === capability && (!instanceId || i.instanceId === instanceId))
+    if (instanceId && !instances.length) {
+      const original = this.store.entity(session.entityId).instances
+      const matches = (i: Entity['instances'][number]) => i.instanceId === instanceId && i.moduleId === capability
+      if (member?.instances && original.some(matches)) return { ...result, installed: false, assembly: 'member', reason: '成员独立装配替代了实体默认装配，此实例不参与本场景。' }
+      if ((member?.instances ?? original).some(matches)) return { ...result, installed: true, instances: [{ instanceId, active: false,
+        reasons: ['场景公共模块已接管同类个人模块。个人配置和覆盖仍保留。'] }] }
+      throw new ToolError('指定实例不属于当前成员的此模块，请核对 instanceId 和成员装配。', { code: 'target_not_found' })
+    }
+    const assembly = member?.instances ? 'member' : 'entity'
+    if (!instances.length) return { ...result, assembly, installed: false, reason: member?.instances
+      ? '该成员的独立装配替代了整套实体默认模块，当前没有装配此模块。' : '当前未装配此模块。' }
+    const base = this.dependencies.registry.forSession(scope).forInstances(entity.instances)
+    let view: DiagnosticView | undefined
+    const needsContext = !!descriptor.resourceBinding || (descriptor.hasContextEntries && !descriptor.memoryBook)
+    if ((needsContext || descriptor.hasTools) && instances.some(i => activeInstance(session.context, i) && !base.configurationIssue(i))) {
+      const { registry, shared, books } = this.memberModules(session, entity, base)
+      const { tools, mainTools } = availableSessionTools(entity, session, registry, shared)
+      view = { books, tools, mainTools }
+      if (needsContext) {
+        this.scenes.rules(session)
+        const groups = this.tools.contextGroups(session.id, session.scene && session.entityId)
+        view.preview = await previewContext(entity, session, registry, { kind: 'append' }, groups, true, global.operationTimeouts?.regex, { mainTools: () => mainTools })
+      }
+    }
+    return { ...result, installed: true, instances: instances.map(i => diagnoseInstance(session, i, descriptor, base, view)),
+      ...(descriptor.usesWorkspaceDirectory && { workspaceConfigured: !!scope.workspaceDirectory }),
+      ...(descriptor.hasTools && { authorization: '可见只表示工具能提供给主模型，不代表已授权执行。实际调用仍按资源和操作检查授权。' }),
+    }
   }
 
   private counter(scope: TokenCounterScope): Parameters<typeof estimateInput>[2] {
@@ -224,7 +276,7 @@ export class SessionQuery {
   }
   session(id: string, version: number, memberId?: string): Session {
     const session = this.settingsSession(id, memberId)
-    if (session.version !== version) throw new ToolError('会话已更新，请重新加载后操作')
+    if (session.version !== version) throw new ToolError('会话已更新，请重新加载后操作', { code: 'version_conflict' })
     return session
   }
 }

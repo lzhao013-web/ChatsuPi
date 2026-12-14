@@ -14,7 +14,12 @@ export function capabilityModule(kind: 'read_files' | 'entity_memory' | 'session
   const start = memory.editor.starts!.find(s => s.config.scope === (kind === 'entity_memory' ? 'entity' : 'session'))!
   return moduleTemplate(memory, start.name, start.config)
 }
-export const output = (text: string, details?: { sessionId: string } | { entityId: string } | { presetId: string }) => ({ content: [{ type: 'text' as const, text: details ? `${text}\n${JSON.stringify(details)}` : text }], details })
+type Destination = Partial<Record<'sessionId' | 'entityId' | 'presetId' | 'sceneId', string>> & { globalSettings?: boolean }
+// details 供界面跳转。模型只收到执行回执，不返回审批预览中的旧值或原文。
+export function output(message: string, details?: Destination, changes?: Record<string, unknown>) {
+  const text = details ? JSON.stringify({ status: 'applied', message, ...details, ...changes }) : message
+  return { content: [{ type: 'text' as const, text }], details }
+}
 export function change(title: string, text: string, apply: () => ReturnType<typeof output> | Promise<ReturnType<typeof output>>, image?: ToolImageInput & { id: string }): PreparedToolChange {
   return { preview: { kind: 'configuration', title, text, ...(image && { image }) }, apply: async signal => { signal?.throwIfAborted(); return apply() } }
 }
@@ -32,7 +37,7 @@ export function prepareEntityCreation(actions: ConfigurationActions, sourceSessi
     ...(description ? [`\n${description}`] : []),
   ].join('\n')
   return change(`新建「${name}」`, summary, () => {
-    const result = actions.create(name, modules, target, base, sourceSessionId)
-    return output(scene ? `已创建场景专属实体「${name}」并加入默认名册。未创建单聊。` : `已创建通用实体「${name}」及首个单聊。`, result)
+    const { instanceIds, ...result } = actions.create(name, modules, target, base, sourceSessionId)
+    return output(scene ? `已创建场景专属实体「${name}」并加入默认名册。未创建单聊。` : `已创建通用实体「${name}」及首个单聊。`, result, { instanceIds })
   })
 }

@@ -71,13 +71,18 @@ export class StatusAssemblyService {
     const { global, entity, prior, config, binding, issue: targetIssue, session } = this.statusAssemblyTarget(args, module.moduleId)
     if (targetIssue) throw new ToolError(targetIssue)
     if ((binding && !args.basedOn) || (args.basedOn && (args.basedOn.globalRevision !== global.revision || args.basedOn.entityRevision !== entity.revision))) {
-      throw new ToolError('请先读取目标当前面板，再基于返回的修订号重新提出修改。')
+      throw new ToolError('请先读取目标当前面板，再基于返回的修订号重新提出修改。', { code: 'version_conflict' })
     }
     if (session) this.configurationSession(session.id, session.version)
     const { actions = binding?.group.actions, contextRules = binding?.group.contextRules,
       replyChoices = binding?.group.replyChoices, modelActions = binding?.group.modelActions, html, css = binding?.style.css } = args.design
     const fields = binding ? preserveStatusActionPermissions(args.design.fields, binding.group.fields) : args.design.fields
     const design = { fields, actions, contextRules, replyChoices, modelActions, html, css }
+    if (args.draftId) {
+      // 草稿必须原样装配，包含字段按钮权限。旧版直接传 design 的调用仍按原规则继承。
+      const changed = (Object.keys(design) as (keyof StatusPanel)[]).filter(key => !isDeepStrictEqual(design[key], args.design[key]))
+      if (changed.length) throw new ToolError(`沿用现有面板的 ${changed.join('、')} 会改变已预览草稿。请先读取面板，明确要保留或清空的配置，再用 patch 重新预览并提交新的 draftId。`)
+    }
     const style = { id: binding?.style.id ?? randomUUID(), name: args.name, html, css }
     const groupId = binding?.group.id ?? randomUUID()
     const currentLibrary = global.statusPanels ?? []
@@ -90,7 +95,7 @@ export class StatusAssemblyService {
     const initialValues = { ...config?.initialValues, ...args.initialValues }
     const contentBindings = { ...config?.contentBindings, ...args.contentBindings }
     const instance: ModuleInstance = {
-      ...(prior ?? instantiatePreset({ modules: [module] })[0]), enabled: true,
+      ...(prior ?? instantiatePreset({ modules: [module] })[0]),
       config: { styleId: style.id, ...(Object.keys(contentBindings).length ? { contentBindings } : {}), ...(Object.keys(initialValues).length ? { initialValues } : {}) },
     }
     const nextEntity = { ...entity, instances: prior ? entity.instances.map(i => i === prior ? instance : i) : [...entity.instances, instance] }
@@ -106,6 +111,12 @@ export class StatusAssemblyService {
       entities: this.store.entityCatalog().entities.filter(item => item.id !== entity.id && references(item.instances))
         .map(({ id, name, revision }) => ({ id, name, revision })),
       presets: this.store.configs.presets().presets.filter(item => references(item.modules)).map(({ id, name, revision }) => ({ id, name, revision })),
+      scenes: this.store.scenes.groups().flatMap(({ id, name, revision, options }) => {
+        const shared = references(options?.instances ?? [])
+        const members = Object.entries(options?.members ?? {}).flatMap(([memberId, profile]) =>
+          references(profile.instances ?? []) ? [{ memberId, label: profile.name || this.store.configs.readEntity(memberId).name }] : [])
+        return shared || members.length ? [{ id, name, revision, shared, members }] : []
+      }),
     })
     const affected = impact()
     const added = fields.filter(field => !binding?.group.fields.some(item => item.id === field.id))
@@ -118,6 +129,8 @@ export class StatusAssemblyService {
       ...(!resourceScopes.length && binding && statusResourcePresentation(binding.design.html).automatic.length ? ['不再自动接管资源。'] : []),
       ...(affected.entities.length ? [`同组实体：${affected.entities.map(({ name }) => name).join('、')}`] : []),
       ...(affected.presets.length ? [`同组预设：${affected.presets.map(({ name }) => name).join('、')}`] : []),
+      ...affected.scenes.map(s => `同组场景：${s.name || '未命名场景'}（${s.id.slice(-8)}） · ${[...(s.shared ? ['公共面板'] : []), ...s.members.map(m => `成员「${m.label}」`)].join('、')}`),
+      ...(!instance.enabled ? ['实体默认仍停用该面板。'] : []),
       ...(session ? ['同时在指定会话启用模块，不改写其他会话的参与设置。'] : []),
     ].join('\n')
     const draftSession = session && { ...session, context: { ...session.context,
@@ -135,9 +148,9 @@ export class StatusAssemblyService {
         signal?.throwIfAborted()
         this.store.configs.flush()
         if (this.store.configs.global().revision !== global.revision || this.store.entity(entity.id).revision !== entity.revision) {
-          throw new ToolError('实体或状态面板库已更新，请重新试用并确认。')
+          throw new ToolError('实体或状态面板库已更新，请重新试用并确认。', { code: 'version_conflict' })
         }
-        if (!isDeepStrictEqual(affected, impact())) throw new ToolError('共享面板的引用已变化，请重新试用并确认。')
+        if (!isDeepStrictEqual(affected, impact())) throw new ToolError('共享面板的引用已变化，请重新试用并确认。', { code: 'version_conflict' })
         const current = session && this.configurationSession(session.id, session.version)
         this.store.transaction(() => {
           this.store.configs.saveGlobal(nextGlobal)
@@ -148,7 +161,10 @@ export class StatusAssemblyService {
             else this.store.saveSession(current)
           }
         })
-        return { content: [{ type: 'text', text: `已为「${entity.name}」装配「${style.name}」。` }], details: session ? { sessionId: session.id } : { entityId: entity.id } }
+        const details = session ? { sessionId: session.id } : { entityId: entity.id }
+        const result = { status: 'applied', entityId: entity.id, sessionId: session?.id, instanceId: instance.instanceId, groupId, styleId: style.id,
+          draftId: args.draftId, defaultEnabled: instance.enabled, basedOn: { globalRevision: nextGlobal.revision, entityRevision: nextEntity.revision + 1 } }
+        return { content: [{ type: 'text', text: JSON.stringify(result) }], details }
       },
     }
   }

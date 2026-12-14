@@ -8,5 +8,5 @@ export function parseToolArguments<T>(schema: z.ZodType<T>, raw: unknown): T {
   if (result.success) return result.data
   throw new ToolError(result.error.issues.slice(0, 4).map(({ path, code, message }) =>
     `${path.join('.') || '参数'}：${code === 'unrecognized_keys' ? '包含未声明的字段' : message}`,
-  ).join('，'))
+  ).join('，'), { code: 'invalid_arguments' })
 }

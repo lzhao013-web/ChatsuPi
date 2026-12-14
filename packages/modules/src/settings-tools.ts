@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { ToolError, type PreparedToolChange, type ToolContribution, type ToolRule } from '@chatsupi/core/modules'
 import { sessionTitleSchema } from '@chatsupi/core/chat-contracts'
+import { output } from './configuration-changes'
 import { publicUrl } from './web-tools/http'
 import { parseToolArguments } from './tool-arguments'
 
@@ -48,7 +49,7 @@ const localPageArgs = z.strictObject({ page: z.enum(['models', 'search-credentia
 const actionArgs = z.strictObject({ target: address.target.unwrap(), memberId, action: z.enum(sessionSettingActions), fields: settingsObject.describe('直接传操作参数对象，例如 session.rename 用 {"title":"第三章"}。不含 type、sessionId、version 或 memberId。') })
 type Action = typeof sessionSettingActions[number]
 export type SettingsRead = z.infer<typeof readArgs>
-type Proposal<T = void> = { visualTrial?: import('@chatsupi/core/visuals').VisualTrialData; text: string; apply: () => Promise<T> }
+type Proposal<T = { entryId?: string } | void> = { createdIds?: Record<string, string>; visualTrial?: import('@chatsupi/core/visuals').VisualTrialData; text: string; apply: () => Promise<T> }
 export interface SettingsAccess {
   targets: (scope: SettingsScope, query: string) => { id: string; label: string; hint?: string }[]
   read: (args: SettingsRead) => unknown
@@ -94,7 +95,7 @@ function creation(title: string, prepared: Proposal<{ sessionId: string }>, succ
   return { preview: { kind: 'configuration', title, text: prepared.text, visualTrial: prepared.visualTrial }, apply: async signal => {
     signal?.throwIfAborted()
     const details = await prepared.apply()
-    return { content: [{ type: 'text', text: `${success}\n${JSON.stringify(details)}` }], details }
+    return output(success, details, { createdIds: prepared.createdIds })
   } }
 }
 export function settingsTools(access: SettingsAccess): ToolContribution[] {
@@ -105,14 +106,15 @@ export function settingsTools(access: SettingsAccess): ToolContribution[] {
     }
     if (!args.target) throw new ToolError('请指定要调整的对象。')
     const matches = access.targets(scope, args.target)
-    if (!matches.length && scope === 'scene') throw new ToolError('没有匹配的场景。请核对 catalog / scene 中的 ID。只有用户明确要求新建场景时，才使用 create_scene。')
+    if (!matches.length && scope === 'scene') throw new ToolError('没有匹配的场景。请核对 catalog / scene 中的 ID。只有用户明确要求新建场景时，才使用 create_scene。', { code: 'target_not_found' })
     return matches.map(t => ({ ...t, args: { ...args, target: t.id } }))
   }
   function proposal(scope: SettingsScope, id: string | undefined, prepared: Proposal, image?: { id: string; shape: 'portrait' | 'avatar' | 'background'; label: string }) {
     return { preview: { kind: 'configuration' as const, title: `${scopeNames[scope]}设置修改`, text: prepared.text, ...(prepared.visualTrial && { visualTrial: prepared.visualTrial }), ...(image && { image }) }, apply: async (signal?: AbortSignal) => {
-      signal?.throwIfAborted(); await prepared.apply()
+      signal?.throwIfAborted()
+      const result = await prepared.apply()
       const details = scope === 'global' ? { globalSettings: true } : { [`${scope}Id`]: id }
-      return { content: [{ type: 'text' as const, text: `已保存${scopeNames[scope]}设置。` }], details }
+      return output(`已保存${scopeNames[scope]}设置。`, details, { scope, createdIds: prepared.createdIds, entryId: result?.entryId })
     } }
   }
   return [{ toolId: 'read-settings', scope: async raw => {
@@ -127,14 +129,9 @@ export function settingsTools(access: SettingsAccess): ToolContribution[] {
     return targets(a.scope, a)
   }, tool: {
     name: 'inspect_app_settings', label: '查看指定的配置字段', description: [
-      '按需查询配置，不读取消息和凭据。先查目录与结构，不猜字段或 ID。list 列字段或数组成员 ID，value 仅读指定路径，schema 列可编辑字段或解释一个顶层字段。固定字段结构和 session / actions 不需要指定具体对象。',
-      '目录：catalog 下有 entity、session、scene、preset 和 modules（模块定义、默认配置及表单）。catalog / session 的 kind 区分 direct（单聊）和 group（多人会话）。',
-      '实体归属：查 entity / sceneId，null 为通用。catalog / entity 列出 sceneId 的是场景专属实体，不能用于新建场景。',
-      '记忆本：config.scope 的 session 和 entity 只决定实体装配或成员独立装配时的记忆归属。装在 scene / options / instances 的公共记忆本实际作用域自动为 scene，同一场景的所有成员和会话共享同一本，模型读写仍需授权。',
-      '会话：session 可查 context、tools、toolGroups、roster 和 actions。以 value 模式查 roster 获取成员名称和 ID。多人会话查询 context、tools 或 toolGroups 必须提供 memberId。tools 返回 tool.state 所需的 key，toolGroups 返回 tool.group 所需的 groupId（结果中的 id）。',
-      '视觉联动：先查 entity / visualLink 或 scene / visualLink。value 返回可用字段、图片目录、现有设计和可复制的新实例示例，schema 返回设计结构。',
-      '状态面板：可写结构查 global / statusPanels 的 schema，默认配置查 catalog / modules 中的 status-panel。现有实体的面板和共享样式路径用 inspect_status_panel 读取。',
-      '加权随机：少量选项用 random.weighted，无需建库。查 global / randomSources 的 schema 获取 random.weighted 和 random.from 的语法、权重规则和建库示例。list 只看内置与自定义源目录，需要条目时再按 ID 查 value。',
+      '查目录、结构或指定值，不读消息和凭据。catalog 下有 entity、session（kind: direct/group）、scene、preset、modules（模块定义及默认配置）。字段不明先查 schema；操作示例见 lookup_guide。',
+      '多人会话先查 session / roster 的 value。查 context、tools、toolGroups 时指定 memberId。tools 返回 key，toolGroups 的 id 即 groupId。',
+      '视觉联动查 entity 或 scene 的 visualLink。加权抽取和词库宏查 global / randomSources 的 schema。',
     ].join('\n'), parameters: z.toJSONSchema(readArgs),
     approvalPolicy: (raw, target) => {
       const a = parseToolArguments(readArgs, raw)
@@ -169,16 +166,9 @@ export function settingsTools(access: SettingsAccess): ToolContribution[] {
   } }, { toolId: 'edit-settings', scope: async raw => { const a = parseToolArguments(writeArgs, raw), url = a.edits.find(e => e.op === 'image')?.url; return `${scopeNames[a.scope]}设置，仅应用预览中的修改${url ? `；从 ${publicUrl(url).origin} 下载图片到本机` : ''}` },
     resolveTargets: raw => { const a = parseToolArguments(writeArgs, raw); return targets(a.scope, a) }, tool: {
       name: 'update_app_settings', label: '修改应用设置', description: [
-        '只修改已有对象：全局应用及模块设置、实体和预设的模块装配与配置、会话设置、场景设置与成员覆盖。先用 inspect_app_settings 查 schema 和相关字段。不要提供密钥或执行命令。',
-        'edits 按顺序修改字段。省略 op 表示 set，例如 {"path":["name"],"value":"青林"}。value 按字段类型直接传入，布尔值 true 与文本 "true" 不同。对象和数组不转成字符串，文本不额外加引号。',
-        '兼容字段可一起保存，置顶单独提议。append 添加一个成员。remove 省略 value，删除与设为 null 或空字符串不同。',
-        '实体归属：scope=entity，单独 set 路径 ["sceneId"]。填 catalog / scene 中的场景 ID 转为专属并加入默认名册，填 null 转为通用。其他场景的名册有冲突时先询问用户，不擅自移除。',
-        '场景：新建用 create_scene。公共模块追加到 scene / options / instances，仅用 catalog / modules 中声明 scenePolicy 的模块。成员覆盖用 options / members / 实体ID，instances 替代整套实体装配，不要直接复用实例编号。',
-        '添加场景公共记忆本时，用 catalog / modules / memory 的 sceneDefaultConfig 作为实例的 config。保留 config.scope 原值，不要填 scene。共享范围由装配位置决定。',
-        '视觉联动：按 entity / visualLink 返回的 path 修改 instances，可在同一提议用 $new:别名 引用新处理器。预览可试演。',
-        '随机源库：global / randomSources 只改自定义源，按 ID 编辑，选项包含 text 和 weight，宏按名称引用。实体的上下文文本（context-text）在同一提议中设置 config.text 和 config.template=true。',
-        '状态面板：创建或调整装配用 assemble_status_panel。仅改现有面板外观时，用 inspect_status_panel 返回的 htmlPath 或 cssPath，只 set 这款样式的 html 或 css。',
-        '图片：将本会话工具结果的图片资源 ID 或消息附图标注的 resourceId 填入编辑项的 resourceId，直接请求预览，不让用户重新选图。也可用 url 请求下载公开图片。没有明确来源时省略两者让用户选图。加入素材库时 value 填素材名称，其他选图操作省略 value。',
+        '修改全局设置或已有对象的字段、模块和成员覆盖。只改必要路径。字段不明先查 inspect_app_settings，不传密钥。用法见 lookup_guide 的 settings-tools。',
+        '按顺序编辑，如 {"path":["name"],"value":"青林"}。对象和数组直接传值。删除不同于 null 或空串。用 $new:别名 生成新 ID，提交后用 createdIds 中的实际 ID。',
+        '场景成员的 instances 替代整套个人装配。添加公共模块先查 scene-settings。只改面板外观时按 inspect_status_panel 返回的共享样式路径修改。',
       ].join('\n'), parameters: z.toJSONSchema(writeArgs, { io: 'input' }),
       imageInput: raw => selectedImage(parseToolArguments(writeArgs, raw)),
       prepareChange: async (raw, _signal, imageId) => { const a = parseToolArguments(writeArgs, raw), image = selectedImage(a); return proposal(a.scope, a.target, access.propose(a, imageId), image && imageId ? { id: imageId, shape: image.shape, label: image.label, ...(image.url && { url: image.url }) } : undefined) },
@@ -189,6 +179,6 @@ export function settingsTools(access: SettingsAccess): ToolContribution[] {
     } }, { toolId: 'local-settings-page', scope: async raw => `提供本机设置入口：${parseToolArguments(localPageArgs, raw).page}`, tool: {
       name: 'show_local_settings', label: '提供本机设置入口', description: '用户需要填写 API Key、登录账号、导入参考录音、管理随机源库或清理缓存时提供本机设置入口。不要让用户把密钥贴进聊天；此工具不读取或修改设置，不执行清理。', parameters: z.toJSONSchema(localPageArgs),
       approvalPolicy: () => 'automatic',
-      execute: async (_call, raw) => ({ content: [{ type: 'text', text: '已提供本机设置入口，尚未执行操作。' }], details: { localPage: parseToolArguments(localPageArgs, raw).page } }),
+      execute: async (_call, raw) => ({ content: [{ type: 'text', text: JSON.stringify({ status: 'provided', message: '已提供本机设置入口，尚未执行操作。' }) }], details: { localPage: parseToolArguments(localPageArgs, raw).page } }),
     } }]
 }

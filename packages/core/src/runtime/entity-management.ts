@@ -106,7 +106,7 @@ export class EntityManagement {
 
   private saveEntity(command: Extract<ChatCommand, { type: 'entity.save' }>): void {
     const old = this.store.entity(command.id)
-    if (old.revision !== command.revision) throw new ToolError('实体已更新，请重新加载后编辑')
+    if (old.revision !== command.revision) throw new ToolError('实体已更新，请重新加载后编辑', { code: 'version_conflict' })
     const global = this.store.configs.global()
     this.dependencies.registry.forGlobal(global).validate(command.instances)
     if (command.instances.length) {
@@ -126,7 +126,7 @@ export class EntityManagement {
     const impact = moduleRemovalImpact(old, command.instances, this.store.sessions())
     const removed = impact.removed.map(item => item.instanceId), affected = impact.affected
     if (!sameIds(removed, command.confirmedRemovedIds)) throw new Error('请确认移除模块实例及其会话覆盖的影响范围')
-    if (removed.length && !sameIds(affected.map((session) => session.id), command.confirmedSessionIds)) throw new Error('受影响会话已变化，请重新确认')
+    if (removed.length && !sameIds(affected.map((session) => session.id), command.confirmedSessionIds)) throw new ToolError('受影响会话已变化，请重新确认', { code: 'version_conflict' })
     if (removed.length) affected.forEach((session) => this.assertIdle(session.id))
     this.store.transaction(() => {
       this.store.saveEntity({ ...old, name: command.name, instances: command.instances,
@@ -201,7 +201,7 @@ export class EntityManagement {
   }
   configurationEntity(id: string) { return this.store.entity(id) }
   saveConfigurationPreset(entity: Entity, name: string) {
-    if (this.store.entity(entity.id).revision !== entity.revision) throw new ToolError('实体已更新，请重新确认另存的内容。')
+    if (this.store.entity(entity.id).revision !== entity.revision) throw new ToolError('实体已更新，请重新确认另存的内容。', { code: 'version_conflict' })
     return this.presets.command({ type: 'preset.from-entity', entityId: entity.id, entityRevision: entity.revision, name, description: '' })!
   }
   configurationPreset(presetId: string) {
@@ -210,24 +210,25 @@ export class EntityManagement {
   }
   configurationScene(sceneId: string) {
     const scene = this.store.scenes.groups().find(s => s.id === sceneId)
-    if (!scene) throw new ToolError('目标场景不存在，请核对 catalog / scene 中的场景 ID。')
+    if (!scene) throw new ToolError('目标场景不存在，请核对 catalog / scene 中的场景 ID。', { code: 'target_not_found' })
     return { sceneId, name: scene.name || '未命名场景', revision: scene.revision }
   }
   startConfiguredEntity(name: string, modules: ModuleTemplate[], target: { modelProfileId: string } | SceneTarget, base?: { id: string; revision: number }, sourceSessionId?: string) {
     const instances = base ? instantiatePreset(this.presets.get(base.id, base.revision)) : []
     const entity: Entity = { id: randomUUID(), revision: 1, name, instances: [...instances, ...instantiatePreset({ modules })] }
+    const instanceIds = entity.instances.map(i => i.instanceId)
     if ('sceneId' in target) {
       this.createSceneEntity(entity, target, this.store.configs.global(), undefined, sourceSessionId)
-      return { entityId: entity.id, sceneId: target.sceneId }
+      return { entityId: entity.id, sceneId: target.sceneId, instanceIds }
     }
     const sessionId = this.startEntity(entity, { modelProfileId: target.modelProfileId, workspaceDirectory: null, userPersonaId: null })
-    return { entityId: entity.id, sessionId }
+    return { entityId: entity.id, sessionId, instanceIds }
   }
   private createSceneEntity(entity: Entity, target: SceneTarget, global: GlobalConfiguration, images?: Record<string, string>, sourceSessionId?: string) {
     this.dependencies.registry.forGlobal(global).validate(entity.instances)
     this.store.transaction(() => {
       const scene = this.store.scenes.group(target.sceneId)
-      if (scene.revision !== target.revision) throw new ToolError('场景已变化，请重新确认。')
+      if (scene.revision !== target.revision) throw new ToolError('场景已变化，请重新确认。', { code: 'version_conflict' })
       // 专属实体只追加到默认名册。工具可以立即取得新 ID，本场登场仍需单独邀请。
       for (const id of this.store.scenes.sessionIds(scene.id)) if (id !== sourceSessionId) this.assertIdle(id)
       this.store.scenes.update({ ...scene, memberIds: [...scene.memberIds, entity.id] })
@@ -272,7 +273,7 @@ export class EntityManagement {
   }
   configurationTarget(id: string) {
     const session = this.store.configurationSummary(id)
-    if (!session) throw new ToolError('指定的单聊已删除或变为多人会话，请重新选择调整目标。')
+    if (!session) throw new ToolError('指定的单聊已删除或变为多人会话，请重新选择调整目标。', { code: 'target_not_found' })
     const entity = this.store.entity(session.entityId)
     return { id, entityId: entity.id, version: session.version, revision: entity.revision, label: `${entity.name} / ${session.title}`,
       modules: entity.instances.map(i => ({ name: i.name, included: session.included.includes(i.instanceId), enabled: session.states[i.instanceId] ?? i.enabled })) }
@@ -286,6 +287,7 @@ export class EntityManagement {
       this.saveEntity({ type: 'entity.save', id: entity.id, revision, name: entity.name, instances: [...entity.instances, instance], confirmedRemovedIds: [], confirmedSessionIds: [] })
       this.includeModule(session, instance, registry)
     })
+    return instance.instanceId
   }
   includeModule(session: Session, instance: ModuleInstance, registry: ModuleRegistry, mode?: ModuleMode) {
     if (session.context.includedInstances.includes(instance.instanceId)) throw new Error('此实例已纳入')

@@ -97,11 +97,15 @@ export function guideSettings(store: ChatStore, registry: ModuleRegistry,
     if (scope === 'scene') { const { revision, name, background, memberIds, options } = store.scenes.group(id); return { version: revision, label: `场景「${name || memberIds.map(i => store.configs.readEntity(i).name).join('、')}」`, fields: { name, background, memberIds, options: options ?? {} } } }
     if (scope === 'entity') { const e = store.entity(id); return { version: e.revision, label: `实体「${e.name}」`, fields: { ...without<unknown>({ ...e }, 'revision', 'id'), pinned: store.pinnedEntityIds().includes(id), sceneId: store.library.entries()[id]?.sceneId ?? null } } }
     const preset = store.configs.presets().presets.find(p => p.id === id)
-    if (!preset) throw new ToolError('预设不存在。')
+    if (!preset) throw new ToolError('预设不存在。', { code: 'target_not_found' })
     return { version: preset.revision, label: `预设「${preset.name}」`, fields: { name: preset.name, description: preset.description, modules: preset.modules } }
   }
   function prepared(command: ChatCommand, text: string, guard?: () => void) {
-    return { text, apply: async () => { guard?.(); await save(command) } }
+    return { text, apply: async () => {
+      guard?.()
+      const result = await save(command)
+      if (result.kind === 'done' && result.entryId) return { entryId: result.entryId }
+    } }
   }
   function memberTarget(s: Session, memberScoped: boolean, memberId?: string): string | undefined {
     if (memberId !== undefined && (!memberScoped || !s.scene)) throw new ToolError('这项查询或操作不接受 memberId。单聊和整场设置请省略此字段。')
@@ -126,14 +130,15 @@ export function guideSettings(store: ChatStore, registry: ModuleRegistry,
     const model = modelLabel(options?.modelProfileId ?? global.defaultModelProfileId)
     return { order, model, check() {
       if (global.revision !== store.configs.global().revision || members.some(e => store.historicalEntity(e.id)?.revision !== e.revision)) {
-        throw new ToolError('成员或全局设置已变化，请重新预览。')
+        throw new ToolError('成员或全局设置已变化，请重新预览。', { code: 'version_conflict' })
       }
     } }
   }
   return {
     createScene({ name, memberIds, background = '', options: initialOptions }) {
+      const ids = new Map<string, string>()
       const command = checked({ type: 'scene.create', name, memberIds, background,
-        options: resolveSettingValue(initialOptions, new Map()) })
+        options: resolveSettingValue(initialOptions, ids) })
       const options = command.options ?? {}, global = store.configs.global()
       const catalog = new Map(store.entityCatalog().entities.map(e => [e.id, e]))
       const library = store.library.entries()
@@ -152,7 +157,7 @@ export function guideSettings(store: ChatStore, registry: ModuleRegistry,
         `公共背景：\n${background || '（空）'}`)
       if (command.options) lines.push(`初始场景设置：\n${JSON.stringify(options, null, 2)}`)
       const visualTrial = prepareVisualLink(registry, global, environment({ name }), environment(command), lines, options.memberFields ?? [])
-      return { text: lines.join('\n'), visualTrial, apply: async () => {
+      return { text: lines.join('\n'), visualTrial, createdIds: ids.size ? Object.fromEntries(ids) : undefined, apply: async () => {
         defaults.check()
         const result = await save(command)
         if (result.kind !== 'session' || !result.sceneId) throw new ToolError('未收到新场景和会话的 ID，请查询目录核对结果。')
@@ -177,7 +182,7 @@ export function guideSettings(store: ChatStore, registry: ModuleRegistry,
         '工作目录为空。不复制已有会话的消息、上下文覆盖或授权。')
       return { text: lines.join('\n'), apply: async () => {
         if (scene ? store.scenes.groups().find(s => s.id === target)?.revision !== scene.revision : store.library.entries()[target]?.sceneId) {
-          throw new ToolError('场景或实体归属已变化，请重新预览。')
+          throw new ToolError('场景或实体归属已变化，请重新预览。', { code: 'version_conflict' })
         }
         defaults.check()
         const result = await save(command)
@@ -315,13 +320,13 @@ export function guideSettings(store: ChatStore, registry: ModuleRegistry,
             lines.push(`${from} → 通用实体。可新建单聊或加入其他场景。原场景名册和已有会话不变。`)
           }
           return prepared(command, `${label}\n${lines.join('\n')}`, () => {
-            if (store.entity(target).revision !== version || store.pinnedEntityIds().includes(target) !== fields.pinned) throw new ToolError('实体或置顶状态已变化，请重新确认。')
+            if (store.entity(target).revision !== version || store.pinnedEntityIds().includes(target) !== fields.pinned) throw new ToolError('实体或置顶状态已变化，请重新确认。', { code: 'version_conflict' })
           })
         }
         if (changed.has('pinned')) {
           if (changed.size !== 1) throw new ToolError('置顶请单独提出修改。')
           return prepared(checked({ type: 'entity.pin', id: target, pinned }), `${label}\n${lines.join('\n')}`, () => {
-            if (store.entity(target).revision !== version || store.pinnedEntityIds().includes(target) !== fields.pinned) throw new ToolError('实体或置顶状态已变化，请重新确认。')
+            if (store.entity(target).revision !== version || store.pinnedEntityIds().includes(target) !== fields.pinned) throw new ToolError('实体或置顶状态已变化，请重新确认。', { code: 'version_conflict' })
           })
         }
         const c = checked({ type: 'entity.save', id: target, revision: version, ...entity, confirmedRemovedIds: [], confirmedSessionIds: [] })
@@ -371,9 +376,9 @@ export function guideSettings(store: ChatStore, registry: ModuleRegistry,
         lines.push('只修改预设，不回写已创建的实体。')
       }
       const owner = scope === 'session' ? session(target).entityId : undefined
-      return { visualTrial, ...prepared(command, `${label} · 修订 ${version}\n\n${lines.join('\n\n')}`, () => {
-        if (trialRevision !== undefined && store.configs.global().revision !== trialRevision) throw new ToolError('全局模型或字段配置可能已变化，请重新预览。')
-        if (snapshot(scope, target).version !== version || (owner && session(target).entityId !== owner)) throw new ToolError('目标配置已更新，请按当前设置重新预览。')
+      return { visualTrial, createdIds: ids.size ? Object.fromEntries(ids) : undefined, ...prepared(command, `${label} · 修订 ${version}\n\n${lines.join('\n\n')}`, () => {
+        if (trialRevision !== undefined && store.configs.global().revision !== trialRevision) throw new ToolError('全局模型或字段配置可能已变化，请重新预览。', { code: 'version_conflict' })
+        if (snapshot(scope, target).version !== version || (owner && session(target).entityId !== owner)) throw new ToolError('目标配置已更新，请按当前设置重新预览。', { code: 'version_conflict' })
       }) }
     },
     sessionAction(id, action, input, memberId) {
@@ -389,7 +394,7 @@ export function guideSettings(store: ChatStore, registry: ModuleRegistry,
       const impact = action === 'session.members' ? '调整本场成员可能让新成员看到公共对话，离场成员的授权会撤销。' : action === 'tool.group' ? '改变历史工具材料是否参与后续请求，不改原始记录。' : '此操作不授予工具权限。'
       return prepared(command, `会话「${s.title}」${memberScoped ? ` · 成员「${entity.name}」${memberId ? `（${memberId}）` : ''}` : ''}\n${previous}\n${action}\n${JSON.stringify(fields, null, 2)}\n${impact}`, () => {
         const now = actionSession(id, memberScoped, memberId)
-        if (now.version !== s.version || now.title !== s.title || (memberScoped && (now.entityId !== s.entityId || store.entity(entity.id).revision !== entity.revision)) || store.configs.global().revision !== globalVersion) throw new ToolError('会话或设置已变化，请重新确认。')
+        if (now.version !== s.version || now.title !== s.title || (memberScoped && (now.entityId !== s.entityId || store.entity(entity.id).revision !== entity.revision)) || store.configs.global().revision !== globalVersion) throw new ToolError('会话或设置已变化，请重新确认。', { code: 'version_conflict' })
       })
     },
   }

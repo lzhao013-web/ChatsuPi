@@ -96,6 +96,14 @@ function DenyApproval({ label, disabled, deny, toolLabel }: { label: string; dis
     {toolLabel && <Button type="button" variant="quiet" className="tool-approval-deny" disabled={disabled} title={`同时拒绝本轮后续所有「${toolLabel}」调用`} onClick={() => deny(reason, 'deny-run')}>本轮拒绝此工具</Button>}
   </div>
 }
+function changeFailureText(call: ToolCallRecord) {
+  const text = toolResultText(call.result)
+  if (call.changePreview?.kind !== 'configuration') return text
+  try {
+    const receipt = JSON.parse(text)
+    return typeof receipt?.message === 'string' ? receipt.message : text
+  } catch { return text }
+}
 function ToolDiagnostics({ call }: { call: ToolCallRecord }) {
   const [raw, setRaw] = useState(false)
   return <>{call.authorization && <p className="tool-approval-notice">{authorizationSummary(call.authorization)}</p>}
@@ -210,7 +218,7 @@ const ToolCardContent = memo(function ToolCardContent({ call, active, sessionId,
       </> : <div className="tool-details">{expanded && <>{preview && <ChangePreview preview={preview} />}<ToolDiagnostics call={call} /></>}</div>}
     </details>
     {call.localError && <p className="error-box mt-2">仅本机可见：{call.localError}</p>}
-    {preview && !call.localError && call.status === 'failed' && <p className="error-box mt-2">{toolResultText(call.result)}</p>}
+    {preview && !call.localError && call.status === 'failed' && <p className="error-box mt-2">{changeFailureText(call)}</p>}
     {call.status === 'unknown' && <p className="warning-box mt-2">外部操作可能已经发生，请先核实，不要直接重做。</p>}
   </article>
 })
