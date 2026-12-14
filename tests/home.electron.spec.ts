@@ -285,6 +285,8 @@ test('窄窗口的工作空间限制最近会话数量，长标题不挤出创�
     await page.keyboard.press('Escape')
     await main.getByRole('button', { name: '入门指引' }).click()
     await expect(main.getByRole('region', { name: '快速上手' })).toBeInViewport()
+    await expect(main.getByRole('region', { name: '创建实体起点' })).toBeInViewport({ ratio: 1 })
+    expect(await page.locator('.home-scroll').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
     await main.getByRole('button', { name: '返回工作空间' }).click()
     await expect(main.getByRole('button', { name: '继续对话' })).toBeInViewport()
   } finally {

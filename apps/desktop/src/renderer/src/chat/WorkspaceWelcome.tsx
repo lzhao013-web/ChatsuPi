@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, BookOpen, Check, ChevronRight, FileInput, FileText, FolderOpen, GraduationCap, Layers3, PanelsTopLeft, PlugZap, Plus, Settings2, Sparkles, TriangleAlert, UserRound } from 'lucide-react'
+import { ArrowLeft, ArrowRight, BookOpen, Check, ChevronRight, ChevronUp, Drama, FileInput, FolderOpen, GraduationCap, Layers3, NotebookPen, PanelsTopLeft, PlugZap, Plus, Settings2, Sparkles, TriangleAlert, UserRound } from 'lucide-react'
 import type { ChatState, Entity, UnavailableEntity } from '@chatsupi/core/chat-contracts'
 import type { GlobalPreset } from '@chatsupi/core/preset-contracts'
 import { Button } from '../components/ui/button'
@@ -18,10 +18,10 @@ const GUIDE_IDEAS = [
 
 function describePresetTile(preset: GlobalPreset) {
   if (preset.id === 'assistant' && preset.name === '基础助手') {
-    return { title: '基础助手', subtitle: '设定回答方式，添加参考资料', Icon: FileText }
+    return { title: '基础助手', subtitle: '设定回答方式，添加参考资料', Icon: NotebookPen }
   }
   if (preset.id === 'rp' && preset.name === '1v1 RP') {
-    return { title: '1v1 角色扮演', subtitle: '写下角色设定和第一句开场白', Icon: UserRound }
+    return { title: '1v1 角色扮演', subtitle: '写下角色设定和第一句开场白', Icon: Drama }
   }
   return { title: preset.name, subtitle: preset.description || `${preset.modules.length} 个初始模块`, Icon: PanelsTopLeft }
 }
@@ -97,31 +97,27 @@ function HomeGuide({ state, returning, setGuideOpen, setGuideHidden, modelName, 
     ?? global.personas.find(item => item.name.trim())
   const expanded = returning || !global.chatPreferences.hideHomeGuide
   const offerUpdate = practice && !hasCurrentCourse(practice, state)
-  const tiles = [
-    ...state.presets.slice(0, 2).map(preset => ({ ...describePresetTile(preset), source: { kind: 'preset', id: preset.id } as const })),
-    { title: '空白实体', subtitle: '自己挑选和组合模块', Icon: Layers3, source: { kind: 'blank' } as const },
-    { title: '从文件导入', subtitle: '载入分享的实体 JSON 文件', Icon: FileInput, source: { kind: 'file' } as const },
-  ]
+  const tiles = state.presets.slice(0, 2).map(preset => ({ id: preset.id, ...describePresetTile(preset) }))
   return <div className="home-container">
-    <header className="home-header">
-      <div className="home-brand-row">
-        <img className="home-brand-icon" src="./app-icon.png" alt="" width={48} height={48} />
-        <div className="home-title-copy">
-          <h2>你的对话，由你组合</h2>
-          <p>助手和角色统称为「实体」。你可以随时调整它们的能力。</p>
-        </div>
+    <header className="home-hero">
+      <div>
+        <h2>你的对话，由你组合</h2>
+        <p><span>助手和角色都叫「实体」，</span><span>你可以随时调整它们的能力。</span></p>
+        {!expanded && <div className="home-hero-actions">
+          <button type="button" className="home-guide-toggle" disabled={busy} onClick={() => setGuideHidden(false)}><BookOpen size={14} />入门指引</button>
+          {modelAlert}
+        </div>}
       </div>
-      {returning ? <button type="button" className="home-guide-toggle" onClick={() => setGuideOpen(false)}><ArrowLeft size={14} />返回工作空间</button>
-        : !expanded && <button type="button" className="home-guide-toggle" disabled={busy} onClick={() => setGuideHidden(false)}><BookOpen size={14} />入门指引</button>}
+      <img src="./guide-welcome.webp" alt="" width={852} height={498} />
     </header>
-    {!expanded && modelAlert}
-    {expanded && <section className="home-bookmark" aria-label="快速上手">
-      <div className="home-bookmark-head">
+    {expanded && <section className="home-setup" aria-label="快速上手">
+      <div className="home-header">
         <h3>快速上手</h3>
-        {!returning && <button type="button" className="text-button" disabled={busy} onClick={() => setGuideHidden(true)}>收起</button>}
+        {returning ? <button type="button" className="home-link" onClick={() => setGuideOpen(false)}><ArrowLeft size={14} />返回工作空间</button>
+          : <button type="button" className="home-link" disabled={busy} onClick={() => setGuideHidden(true)}>收起<ChevronUp size={15} /></button>}
       </div>
-      <div className="home-step-row">
-        <span className={`home-step-icon ${modelName ? 'is-ready' : ''}`}><PlugZap size={19} /></span>
+      <div className={`home-model-step${modelName ? ' is-ready' : ''}`}>
+        <span className="home-step-icon"><PlugZap size={22} /></span>
         <div className="home-step-info">
           <strong>{modelName ? '默认模型' : '先连接一个模型'}</strong>
           <span title={modelName ?? undefined}>{modelName ?? '填写 API Key，或使用 ChatGPT 订阅登录。'}</span>
@@ -130,7 +126,7 @@ function HomeGuide({ state, returning, setGuideOpen, setGuideHidden, modelName, 
           : <Button type="button" className="home-step-action" disabled={busy} onClick={openModelSettings}>去配置<ArrowRight size={14} /></Button>}
       </div>
       <div className="home-step-row">
-        <span className="home-step-icon"><GraduationCap size={19} /></span>
+        <span className="home-step-icon"><GraduationCap size={22} /></span>
         <div className="home-step-info">
           <strong>跟着操作向导，亲手试一遍</strong>
           <span>{offerUpdate ? '继续原练习，或另开新版。原会话和设置都会保留。' : modelName ? '从第一条消息到创建助手。想学角色、工具或绘图，直接选课。' : '没配好模型也能先看教程，跟着练习认识界面和连接方式。'}</span>
@@ -141,28 +137,35 @@ function HomeGuide({ state, returning, setGuideOpen, setGuideHidden, modelName, 
         </Button>
       </div>
       <div className="home-step-row">
-        <span className="home-step-icon"><UserRound size={18} /></span>
+        <span className="home-step-icon"><UserRound size={22} /></span>
         <div className="home-step-info">
           <strong>用户人设<span className="home-optional">可选</span></strong>
-          <span>告诉角色该怎么称呼你。</span>
+          <span>让角色知道怎么称呼你。</span>
         </div>
-        {persona ? <button type="button" className="home-step-done" disabled={busy} title="管理用户人设" onClick={openPersonaSettings}><span className="truncate">{persona.name.trim()}</span><ChevronRight size={14} /></button>
-          : <Button type="button" variant="secondary" className="home-step-action" disabled={busy} onClick={openPersonaSettings}>设人设</Button>}
+        <button type="button" className="home-step-done" disabled={busy} title="管理用户人设" onClick={openPersonaSettings}>
+          <span className="truncate">{persona ? persona.name.trim() : '设人设'}</span><ChevronRight size={15} />
+        </button>
       </div>
     </section>}
     <section aria-label="创建实体起点">
-      <h3>选一个起点，创建实体</h3>
-      <div className="home-tiles">
-        {tiles.map(({ source, title, subtitle, Icon }) => <button key={source.kind === 'preset' ? source.id : source.kind} type="button" className="home-tile" aria-label={title} aria-description={subtitle} disabled={busy} onClick={() => create(source)}>
-          <span className="home-tile-glyph"><Icon size={18} strokeWidth={1.75} /></span>
-          <span className="home-tile-copy"><strong>{title}</strong><span>{subtitle}</span></span>
+      <div className="home-header">
+        <h3>创建实体</h3>
+        <div className="home-create-options">
+          <button type="button" className="home-link" aria-description="自己挑选和组合模块" disabled={busy} onClick={() => create({ kind: 'blank' })}><Layers3 size={16} />空白实体</button>
+          <button type="button" className="home-link" aria-description="载入分享的实体 JSON 文件" disabled={busy} onClick={() => create({ kind: 'file' })}><FileInput size={16} />从文件导入</button>
+        </div>
+      </div>
+      {tiles.length > 0 && <div className="home-tiles">
+        {tiles.map(({ id, title, subtitle, Icon }) => <button key={id} type="button" className="home-tile" aria-label={title} aria-description={subtitle} disabled={busy} onClick={() => create({ kind: 'preset', id })}>
+          <span className="home-tile-glyph"><Icon size={24} strokeWidth={1.75} /></span>
+          <span className="home-tile-copy"><strong title={title}>{title}</strong><span title={subtitle}>{subtitle}</span></span>
           <ArrowRight size={15} className="home-tile-arrow" />
         </button>)}
-      </div>
+      </div>}
     </section>
     <footer className="home-footer">
       <div className="home-footer-head">
-        <button type="button" className="home-guide-link" disabled={busy} onClick={() => guide()}><Sparkles size={15} />问问 ChatsuPi 向导<ArrowRight size={14} /></button>
+        <button type="button" className="home-guide-link" disabled={busy} onClick={() => guide()}><Sparkles size={19} />问问 ChatsuPi 向导<ArrowRight size={14} /></button>
         {expanded ? <span className="hint">让向导帮你改设置。点示例只填草稿。</span> : <button type="button" className="home-link" disabled={busy} onClick={openPractice}>{practice ? '继续操作练习课 →' : '开启操作练习课 →'}</button>}
       </div>
       <div className="home-idea-list">
