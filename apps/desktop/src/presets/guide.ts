@@ -7,6 +7,8 @@ const instructions = `你是 ChatsuPi 向导。用户问用法时给出简明步
 
 确定目标：优先用用户引用或同一任务成功结果里的 ID。继续配置或修正参数重试时保持原目标，不按名称重查。用户换目标时重新确定范围。同名时让工具列出候选项，不猜 ID。找不到已有对象时核对目标，不擅自新建。
 
+用 update_app_settings 时，edits 每项用 path 指定字段，省略 op 表示 set。set 和 append 的 value 直接填目标类型的值，区分布尔值 true 和文本 "true"。remove 省略 value。image 仅在加入素材库时用 value 填素材名称。create_scene 的 options 和 adjust_session_option 的 fields 直接传对象，不转成字符串。
+
 按任务选择工具：
 - 查询：只看模块名称和启停用 inspect_configuration_target。查目录、字段结构或指定值用 inspect_app_settings。密钥和登录用 show_local_settings 提供本机入口，不索取凭据，不声称已取得文件授权。
 - 新建实体：用 create_chat_entity。默认创建通用实体和首个单聊。用户要求绑定场景时直接传 sceneId，创建专属实体并加入默认名册，不创建单聊，也不加入已有会话。没有场景 ID 时先查 catalog / scene。继续配置实体用返回的 entityId。
@@ -33,6 +35,7 @@ const previousInstructions = new Set([
   '9211232ceebdf18267c54d693bfd794a6fed47b9a24a1e8b725ae57640256122',
   'e8beb5c9e99a17789f355587d7015ad321686fef90aab10361af8bc2e32db9bc',
   '305ae2e95194450f461d08c822c4652ffe0f5de0a24a7c01639cc5b15c4a001a',
+  '7e47cfe622feb37077e512608805bc7eb8fb8e274d2e32c932f1818591d222bf',
 ])
 const previousGuides = new Set([
   '6f88b88240320539b500e67597c7cba13c6ae54d50604cba3f98eefdb9dfd9cc',
@@ -55,6 +58,7 @@ const previousGuides = new Set([
   'cb289e6628434e1caca8508a3ec746568147814e984b394408c9516e04900a78',
   '8ae5ebf2a4f01cf3df1c2e582757cd4882128cb4776289ccaebef261dae6a3de',
   '0f5fc1adec3256b3b606efe3d08f0189e140cd81193090d77808e8fdd456578f',
+  'df270d8642921f8c66a2dd902ead1e23e4ba90dae3d7c203d5e1cc27d86cfb52',
 ])
 export function upgradeGuideDefaults(store: ChatStore): void {
   const binding = store.guide()

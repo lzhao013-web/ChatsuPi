@@ -27,24 +27,28 @@ export function listing(value: unknown): unknown {
   if (Array.isArray(value)) return value.map((v, index) => record(v) ? { index, id: identity(v), name: v.name ?? v.label ?? v.title } : { index, value: v })
   return record(value) ? Object.keys(value) : value ?? null
 }
-export function jsonValue(text: string | undefined, ids?: Map<string,string>): unknown {
-  if (text === undefined) throw new ToolError('缺少 JSON 值。')
-  try { return JSON.parse(text, (key, v: unknown) => {
-    if (reserved.has(key)) throw new ToolError('不能使用保留字段。')
-    if (ids && typeof v === 'string' && /^\$new:[\p{L}\p{N}_-]+$/u.test(v)) { if (!ids.has(v)) ids.set(v, randomUUID()); return ids.get(v) }
-    return v
-  }) } catch (e) { if (e instanceof ToolError) throw e; throw new ToolError('设置值不是有效的 JSON。') }
+/** 后续编辑可以继续修改新成员，不能让它们改写原始工具参数。 */
+export function resolveSettingValue(value: unknown, ids?: Map<string, string>): unknown {
+  if (Array.isArray(value)) return value.map(item => resolveSettingValue(item, ids))
+  if (record(value)) return Object.fromEntries(Object.entries(value).map(([key, item]) => {
+    if (reserved.has(key)) throw new ToolError(`设置值不能使用保留字段「${key}」。`)
+    return [key, resolveSettingValue(item, ids)]
+  }))
+  if (ids && typeof value === 'string' && /^\$new:[\p{L}\p{N}_-]+$/u.test(value)) {
+    if (!ids.has(value)) ids.set(value, randomUUID())
+    return ids.get(value)
+  }
+  return value
 }
 const show = (v: unknown) => v === undefined ? '（未设置）' : JSON.stringify(v, null, 2)
 /** 只修改本次快照的副本。每一步显示实际值，不用模型撰写审批摘要。 */
 export function patchSettings(base: Record<string,unknown>, edits: SettingsEdit[], keys: string[], imageId?: string) {
   const next = structuredClone(base), lines: string[] = [], ids = new Map<string,string>()
-  for (const { op, path: requestedPath, valueJson } of edits) {
+  for (const { op, path: requestedPath, value } of edits) {
     const path = requestedPath.map(key => ids.get(key) ?? key)
     const protectedKey = path.find(key => reserved.has(key))
     if (protectedKey) throw new ToolError(`路径 ${JSON.stringify(path)} 含有保留字段「${protectedKey}」，不能用于修改设置。`)
     if (!path.length || !keys.includes(path[0])) throw new ToolError(`路径 ${JSON.stringify(path)} 没有以可编辑的顶层字段开头。${fieldLookupHint(path[0] ?? '', keys)}`)
-    if ((op === 'remove' || op === 'image') && valueJson !== undefined) throw new ToolError('删除和选图操作不接受 JSON 值。')
     if (op === 'image' && !imageId) throw new ToolError('请先选择本机图片。')
     const last = path.at(-1)!
     let parent: unknown = next
@@ -56,15 +60,14 @@ export function patchSettings(base: Record<string,unknown>, edits: SettingsEdit[
       parent = member
     }
     const old = child(parent, last), label = [JSON.stringify(path), ...members].join(' · ')
+    const v = op === 'image' ? imageId : resolveSettingValue(value, ids)
     if (op === 'append') {
-      const v = jsonValue(valueJson, ids)
       if (old === undefined && record(parent)) parent[last] = [v]
       else if (Array.isArray(old)) old.push(v)
       else throw new ToolError(`路径 ${JSON.stringify(path)} 不是列表，不能追加成员。要替换字段值，请用 set。`)
       lines.push(`${label} 新增：\n${show(v)}`)
     } else {
       if (op === 'remove' && old === undefined) throw new ToolError(`路径 ${JSON.stringify(path)} 没有可删除的值。请用 mode: "list" 查询上一级路径，核对要删除的字段。`)
-      const v = op === 'remove' ? undefined : op === 'image' ? imageId : jsonValue(valueJson, ids)
       if (Array.isArray(parent)) { const i = index(parent, last); if (op === 'remove') parent.splice(i, 1); else parent[i] = v }
       else if (record(parent)) { if (op === 'remove') delete parent[last]; else parent[last] = v }
       else throw new ToolError('设置路径无效。')

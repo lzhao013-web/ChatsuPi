@@ -50,13 +50,29 @@
 
 「查看指定的配置字段」可以只允许一次，也可以在本轮或本会话允许相同查询或更大的读取范围。相同查询按对象、成员、查询方式和字段路径匹配。对象改名不影响授权，同名的其他对象不继承授权。按下标查询时，排序变化可能改变返回内容。扩大范围后，可以读取该实体、预设、场景或会话的其他可读字段。全局设置按顶层分组放行，例如允许读取世界书库不会放行模型连接。切换聊天连接后需要该连接自己的授权。读取授权不允许写入。要撤销，请打开「上下文 → 工具与授权」。
 
+**一次修改多个字段**：例如要把主题改为深色，并把每次运行的请求上限设为 6 次，向导可以这样调用 `update_app_settings`：
+
+```json
+{
+  "scope": "global",
+  "edits": [
+    { "path": ["appearance", "theme"], "value": "dark" },
+    { "path": ["runBudget", "requests"], "value": 6 }
+  ]
+}
+```
+
+`edits` 按顺序列出修改。每项用 `path` 指定字段，`value` 直接填目标类型的值。布尔值 `true` 和文本 `"true"` 不同。对象和数组直接传入，不转成字符串。
+
+省略 `op` 表示 `set`。`append` 的 `value` 填要追加的单个成员。`remove` 不传 `value`，删除字段和设为 `null` 或 `""` 含义不同。`image` 仅在加入素材库时用 `value` 填素材名称。
+
 **创建时选择归属**：`create_chat_entity` 省略 `sceneId` 或传 `null` 时创建通用实体，返回 `entityId` 和首个单聊的 `sessionId`。指定已有场景的 `sceneId` 时直接创建专属实体，返回 `entityId` 和 `sceneId`。没有场景 ID 时先查 `catalog / scene`。批准前核对场景名称和 ID，创建和加入默认名册只需批准一次。
 
 **变更已有实体的归属**：用 `inspect_app_settings` 查询 `entity / sceneId`。需要转换时，用 `update_app_settings` 单独 `set` 该字段。值为 `catalog / scene` 中的场景 ID 时，实体转为该场景专属并加入默认名册。值为 `null` 时，实体转为通用，原名册不变。若其他场景的默认名册仍包含该实体，先请用户确认是否移除，不自动修改其他名册。已有会话和记忆保留。
 
 **新建场景**：明确要求新建时用 `create_scene`，不传 `target`。`name` 是新场景名称，`memberIds` 按发言顺序列出至少一位已有通用实体的 ID。优先使用用户引用或 `create_chat_entity` 返回的 `entityId`。需要查找时用 `inspect_app_settings` 查询 `scope: "catalog"`、`path: ["entity"]`、`mode: "list"`。有 `sceneId` 的实体属于其他场景，不能选用。同名成员请用户确认，不猜测 ID。
 
-`background` 可填写公共背景。需要同时装配世界书、设置模型或成员覆盖时，先查 `scene / options` 的 `schema`，把初始 `options` 对象编码为 `optionsJson`，新实例编号用 `$new:别名`。只提供用户要求的配置。批准后一次创建场景和首个会话，用结果中的 `sceneId` 继续配置场景，用 `sessionId` 调整首个会话。图片在创建后用 `image` 操作添加。`update_app_settings` 只修改已有对象，找不到场景时核对目录，不把修改请求改成新建。
+`background` 可填写公共背景。需要同时装配世界书、设置模型或成员覆盖时，先查 `scene / options` 的 `schema`，直接传入 `options` 对象，例如 `"options": {"history":"present"}`。新实例编号用 `$new:别名`。只提供用户要求的配置。批准后一次创建场景和首个会话，用结果中的 `sceneId` 继续配置场景，用 `sessionId` 调整首个会话。图片在创建后用 `image` 操作添加。`update_app_settings` 只修改已有对象，找不到场景时核对目录，不把修改请求改成新建。
 
 **另开会话**：用 `create_session`。`target` 填已有对象的 ID 或准确名称，不填会话 ID。为通用实体另开单聊用 `scope: "entity"`。在已有场景下新建会话用 `scope: "scene"`，即使只选一位成员也一样。场景专属实体不能单独新建单聊。找不到目标时核对目录，不另建实体或场景。
 
@@ -70,7 +86,7 @@
 
 向导操作时，先查 `scene / memberIds` 和 `scene / options` 下需要的字段。公共模块用 `options.instances`，只追加 `catalog / modules` 里声明了 `scenePolicy` 的模块，实例编号用 `$new:别名`。场景面板绑定已有样式，`options.memberFields` 填按成员保存的字段 ID。公共环境联动先查 `scene / visualLink`，按返回的路径编辑，可在批准前试演。封面和背景分别用 `options.appearance.cover` 和 `options.appearance.background`，选图用 `image`。成员覆盖在 `options.members` 下按实体 ID 设置。只改名称、身份或发言模型时，分别改 `name`、`role` 或 `modelProfileId`，不要设置 `instances`。场景默认模型只用于新会话，成员模型对已有会话也生效。`history` 可选 `all` 或 `present`，在 `invite_session_member` 中指定本次邀请的历史范围，不要改默认阵容。
 
-要调整多人会话中某位成员的模块、上下文或工具，请说清会话和成员，例如「关闭『初次见面』中林的网页搜索」。批准前核对成员名称。修改不会换掉下一位发言者。放行一位成员的配置读取不会放行其他成员。
+要调整多人会话中某位成员的模块、上下文或工具，请说清会话和成员，例如「关闭『初次见面』中林的网页搜索」。向导用 `inspect_app_settings` 查 `session / actions / 操作名` 的 `schema`，再把操作参数作为 `fields` 对象传给 `adjust_session_option`。`memberId` 与 `fields` 同级。批准前核对成员名称。修改不会换掉下一位发言者。放行一位成员的配置读取不会放行其他成员。
 
 可以改名或调整内置向导的模块。入口按实体身份打开，不按名称或模块装配查找。升级应用时，已登记的内置向导如果仍使用旧版默认工作指令，会在启动时更新指令。你改写的指令、会话覆盖、同名实体和聊天记录都保留。上次的向导单聊若已删除或转为多人会话，入口会打开剩余单聊中最近创建的一段。如果没有可用单聊，会为同一向导开一段空白对话。删除内置向导后，下次启动应用或打开向导入口会创建新的向导，不恢复旧记录或授权。
 

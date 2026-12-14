@@ -1,21 +1,39 @@
 import { expect, it } from 'vitest'
 import { settingsTools, type SettingsAccess } from './settings-tools'
 
+const unexpected = (): never => { throw new Error('不应调用其他设置操作') }
+const access: SettingsAccess = {
+  targets: () => [], readMember: () => undefined, read: unexpected,
+  createScene: unexpected, createSession: unexpected, propose: unexpected, sessionAction: unexpected,
+}
 const longText = '含有引号「"」和换行\n的世界书正文。'.repeat(8192) + '正文结束'
 it.each([
   { name: '大文本字段', path: ['content'], value: longText },
   { name: '嵌套配置', path: ['worldBooks'], value: [{ id: 'book', entries: [{ content: longText }] }] },
 ])('一次返回$name的完整 JSON', async ({ path, value }) => {
-  const access: SettingsAccess = {
-    targets: () => [], read: () => value,
-    readMember: () => undefined,
-    createScene: () => { throw new Error('只读查询不应新建场景') },
-    createSession: () => { throw new Error('只读查询不应新建会话') },
-    propose: () => { throw new Error('只读查询不应修改配置') },
-    sessionAction: () => { throw new Error('只读查询不应修改会话') },
-  }
-  const tool = settingsTools(access).find(item => item.toolId === 'read-settings')!.tool
+  const tool = settingsTools({ ...access, read: () => value }).find(item => item.toolId === 'read-settings')!.tool
   if (!('execute' in tool)) throw new Error('预期为只读工具')
   const result = await tool.execute('call', { scope: 'global', path, mode: 'value' }, new AbortController().signal)
   expect(result.content).toEqual([{ type: 'text', text: JSON.stringify(value) }])
+})
+
+it('省略 op 按 set 提议，直接传递文本和原生值，不把文本再解析为 JSON', async () => {
+  const values = [longText, 'true', true, false, '0', 0, '', 'null', null, '{"n":1}', { n: 1, list: [null, false, 'true'] }, ['林']]
+  const edits = values.map((value, i) => ({ path: [String(i)], value }))
+  const tool = settingsTools({ ...access, propose: args => {
+    expect(args.edits).toStrictEqual(edits.map(edit => ({ ...edit, op: 'set' })))
+    return { text: '修改预览', apply: unexpected }
+  } }).find(item => item.toolId === 'edit-settings')!.tool
+  if (!('prepareChange' in tool)) throw new Error('预期为写入工具')
+  const proposal = await tool.prepareChange({ scope: 'global', edits })
+  expect(proposal.preview.text).toBe('修改预览')
+})
+
+it.each([
+  { path: ['name'] }, { path: ['instances'], op: 'append' },
+  { path: ['name'], op: 'remove', value: null }, { path: ['appearance', 'avatar'], op: 'image', value: '头像' },
+  { path: ['imageLibrary'], op: 'image' }, { path: ['imageLibrary'], op: 'image', value: true },
+])('在选图或生成提议前指出错误的 value：%j', edit => {
+  const item = settingsTools(access).find(item => item.toolId === 'edit-settings')!
+  expect(() => item.resolveTargets!({ scope: 'entity', target: '林', edits: [{ path: ['name'], value: '青林' }, edit] })).toThrow('edits.1.value')
 })

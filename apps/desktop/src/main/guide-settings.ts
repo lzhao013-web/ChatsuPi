@@ -6,12 +6,13 @@ import { modelRemovalImpact, moduleRemovalImpact } from '@chatsupi/core/configur
 import { chatCommandSchema, sceneMember, type ChatCommand, type ChatResult, type Entity, type Session, type Scene, type SceneOptions } from '@chatsupi/core/chat-contracts'
 import { globalConfigurationSchema, sessionSettingsSchema, type GlobalConfiguration } from '@chatsupi/core/configuration'
 import { presetContentSchema } from '@chatsupi/core/preset-contracts'
+import { instantiatePreset } from '@chatsupi/core/presets'
 import type { ChatStore } from '@chatsupi/core/chat-store'
 import { ToolError, type ModuleRegistry } from '@chatsupi/core/modules'
 import { sceneSessionMemberIds, validateSceneOptions, validateStatusPanelDesigns } from '@chatsupi/core/chat'
 import { statusPanelLibraryAuthoringSchema } from '@chatsupi/core/status-panel'
 import { sessionSettingActions, type SettingsAccess, type SettingsScope } from '@chatsupi/modules'
-import { fieldAt, fieldLookupHint, jsonValue, listing, patchSettings, record } from './settings-path'
+import { fieldAt, fieldLookupHint, listing, patchSettings, record, resolveSettingValue } from './settings-path'
 
 const scopeNames = { global: '全局', entity: '实体', scene: '场景', session: '会话', preset: '预设' }
 function without<T>(shape: Record<string,T>, ...keys: string[]) { return Object.fromEntries(Object.entries(shape).filter(([k]) => !keys.includes(k))) }
@@ -24,7 +25,14 @@ const shapes: Record<SettingsScope, Record<string,z.ZodType>> = {
   scene: without(commandShape('scene.save'), 'type', 'revision', 'id'), preset: without(presetContentSchema.shape, 'importSource'), session: sessionSettingsSchema.in.shape,
 }
 function checked<T extends ChatCommand['type']>(input: { type: T } & Record<string,unknown>): Extract<ChatCommand, { type: T }> {
-  const parsed = chatCommandSchema.safeParse(input, { error: zhCN().localeError })
+  const parsed = chatCommandSchema.safeParse(input, { error: issue => {
+    if (issue.code === 'invalid_type' && typeof issue.input === 'string') {
+      if (issue.expected === 'boolean') return '需要布尔值，请直接传 true 或 false，不要加引号。'
+      if (issue.expected === 'number' || issue.expected === 'int') return '需要数字，请直接传数值，不要加引号。'
+      if (issue.expected === 'object' || issue.expected === 'array') return `请直接传入${issue.expected === 'object' ? '对象' : '数组'}，不要转成字符串。`
+    }
+    return zhCN().localeError(issue)
+  } })
   if (!parsed.success) throw new ToolError(parsed.error.issues.map(i => `${i.path.join('.') || '设置'}：${i.message}`).join('\n'))
   return parsed.data as Extract<ChatCommand, { type: T }>
 }
@@ -113,9 +121,9 @@ export function guideSettings(store: ChatStore, registry: ModuleRegistry,
     } }
   }
   return {
-    createScene({ name, memberIds, background = '', optionsJson }) {
+    createScene({ name, memberIds, background = '', options: initialOptions }) {
       const command = checked({ type: 'scene.create', name, memberIds, background,
-        options: optionsJson === undefined ? undefined : jsonValue(optionsJson, new Map()) })
+        options: resolveSettingValue(initialOptions, new Map()) })
       const options = command.options ?? {}, global = store.configs.global()
       const catalog = new Map(store.entityCatalog().entities.map(e => [e.id, e]))
       const library = store.library.entries()
@@ -226,7 +234,7 @@ export function guideSettings(store: ChatStore, registry: ModuleRegistry,
       const changed = new Set(edits.map(e => e.path[0]))
       if (replacementModelId && scope !== 'global') throw new ToolError('只有全局模型变更可以指定替代模型。')
       const libraryImage = edits.find(e => e.op === 'image' && e.path.at(-1) === 'imageLibrary' && (scope === 'entity' || scope === 'scene'))
-      const operations = edits.map(e => e === libraryImage ? { op: 'append' as const, path: e.path, valueJson: JSON.stringify({ id: imageId, name: jsonValue(e.valueJson), uses: ['visual'] }) } : e)
+      const operations = edits.map(e => e === libraryImage ? { op: 'append' as const, path: e.path, value: { id: imageId, name: e.value, uses: ['visual'] } } : e)
       for (const { path, op } of operations) {
         if (scope === 'scene' && path[0] === 'options') {
           if (path.length === 1 && op === 'remove') throw new ToolError('请明确指定要移除的场景设置。')
@@ -299,6 +307,7 @@ export function guideSettings(store: ChatStore, registry: ModuleRegistry,
         const old = store.entity(target)
         if (changed.has('instances') || changed.has('imageLibrary')) {
           const global = store.configs.global()
+          if (changed.has('instances')) registry.forGlobal(global).validate(c.instances)
           visualTrial = prepareVisualLink(registry, global, old, c, lines)
           if (visualTrial) trialRevision = global.revision
         }
@@ -336,7 +345,9 @@ export function guideSettings(store: ChatStore, registry: ModuleRegistry,
         command = c
       } else {
         const source = store.configs.presets().presets.find(p => p.id === target)?.importSource
-        command = checked({ type: 'preset.save', id: target, revision: version, content: { ...next, ...(source && { importSource: source }) } }); lines.push('只修改预设，不回写已创建的实体。')
+        command = checked({ type: 'preset.save', id: target, revision: version, content: { ...next, ...(source && { importSource: source }) } })
+        if (changed.has('modules')) registry.forGlobal(store.configs.global()).validate(instantiatePreset(command.content))
+        lines.push('只修改预设，不回写已创建的实体。')
       }
       const owner = scope === 'session' ? session(target).entityId : undefined
       return { visualTrial, ...prepared(command, `${label} · 修订 ${version}\n\n${lines.join('\n\n')}`, () => {
@@ -344,9 +355,9 @@ export function guideSettings(store: ChatStore, registry: ModuleRegistry,
         if (snapshot(scope, target).version !== version || (owner && session(target).entityId !== owner)) throw new ToolError('目标配置已更新，请按当前设置重新预览。')
       }) }
     },
-    sessionAction(id, action, fieldsJson, memberId) {
+    sessionAction(id, action, input, memberId) {
       const memberScoped = !action.startsWith('session.')
-      const s = actionSession(id, memberScoped, memberId), fields = jsonValue(fieldsJson)
+      const s = actionSession(id, memberScoped, memberId), fields = resolveSettingValue(input)
       if (!sessionSettingActions.includes(action) || !record(fields) || ['type','version','sessionId','memberId'].some(k => Object.hasOwn(fields,k))) throw new ToolError('请选择会话设置操作，只提供该操作的业务字段。')
       const command = checked({ ...fields, type: action, sessionId: id, ...(memberId && { memberId }), ...(action === 'session.rename' ? {} : { version: s.version }) })
       const entity = sceneMember(store.entity(s.entityId), s.scene?.options), globalVersion = store.configs.global().revision

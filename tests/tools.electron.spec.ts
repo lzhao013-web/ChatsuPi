@@ -552,7 +552,7 @@ test('配置工具：直接预览并保存插画，关闭工具历史后仍能�
   await page.reload(); await page.getByRole('button', { name: '打开 ChatsuPi 向导' }).click()
   const before = (await load()).entities.find(e => e.id === entity.id)!
   const imageEdit = (resourceId: string) => ({ scope: 'entity', target: entity.id,
-    edits: [{ op: 'image', path: ['imageLibrary'], valueJson: JSON.stringify('情绪插画'), resourceId }] })
+    edits: [{ op: 'image', path: ['imageLibrary'], value: '情绪插画', resourceId }] })
   const prefix = '本会话可用于配置图片预览的资源：'
   let resourceId = ''
   toolNames = ['generate_image']; responsePlan = ['tool', 'tool', 'tool', 'answer']
@@ -563,9 +563,8 @@ test('配置工具：直接预览并保存插画，关闭工具历史后仍能�
     resourceId = json ? (JSON.parse(json) as { id: string }[])[0].id : ''
     return imageEdit(resourceId)
   }
-  const run = await edit(id, { type: 'send', text: '画一张初始情绪图，把它加入实体素材库，命名为情绪插画' })
-  if (run.kind !== 'run') throw new Error('未启动运行')
-  await waiting(id)
+  await sendInChat('画一张初始情绪图，把它加入实体素材库，命名为情绪插画')
+  const { runId } = await waiting(id)
   toolNames = ['update_app_settings']
   await drawingApproval().allow.click()
   const approval = page.getByTestId('tool-call').filter({ has: page.getByRole('button', { name: '应用本次修改' }) })
@@ -584,7 +583,7 @@ test('配置工具：直接预览并保存插画，关闭工具历史后仍能�
   await approval.getByRole('button', { name: '拒绝调用' }).click()
   expect(await preview()).toBe(assetId)
   await approval.getByRole('button', { name: '应用本次修改' }).click()
-  const done = await finish(id, run.id)
+  const done = await finish(id, runId)
   expect(done.toolCalls.find(c => c.name === 'generate_image')?.result).not.toContain('本会话可用作绘图参考图：')
   expect(done.toolCalls.filter(c => c.name === 'update_app_settings').map(c => c.status)).toEqual(['denied', 'succeeded'])
   expect(done.entities.find(e => e.id === entity.id)?.imageLibrary).toEqual([{ id: assetId, name: '情绪插画', uses: ['visual'] }])
@@ -1044,8 +1043,15 @@ test('配置向导：改名和默认展示不要求选图，不改变会话的�
   expect(after.session!.settings).toEqual(settings)
 })
 
-async function proposeSetting(id: string, args: object, name = 'update_app_settings') {
+async function sendInChat(text: string) {
+  await page.getByRole('textbox', { name: '输入消息' }).fill(text)
+  await page.getByRole('button', { name: '发送', exact: true }).click()
+}
+function planSetting(args: object, name = 'update_app_settings') {
   toolNames = [name]; toolArgs = () => args; responsePlan = ['tool', 'answer']
+}
+async function proposeSetting(id: string, args: object, name?: string) {
+  planSetting(args, name)
   const run = await edit(id, { type: 'send', text: '处理指定设置' }); if (run.kind !== 'run') throw new Error('未开始运行')
   return run.id
 }
@@ -1054,7 +1060,7 @@ async function decideSetting(id: string, allow: boolean) {
   await command({ type: 'tool.approve', sessionId: id, runId: call.runId, callId: call.callId, approvalId: call.approval!.id, decision: allow ? 'once' : 'deny' })
   return finish(id, call.runId)
 }
-const setField = (path: string[], value: unknown) => ({ op: 'set', path, valueJson: JSON.stringify(value) })
+const setField = (path: string[], value: unknown) => ({ path, value })
 
 async function managementRoom(overrides: Record<string, unknown> = {}) {
   await configureModel(page, { provider: { kind: 'openai-compatible', baseUrl: endpoint, modelId: 'test-model', authMode: 'none' }, maxTokens: 256, temperature: null })
@@ -1355,6 +1361,27 @@ test('实验性自动批准：同名对象和本机图片仍由用户选择，�
   expect(done.entities.find(e => e.id === entity.id)?.appearance?.avatar).toBeFalsy()
 })
 
+test('通用设置：文本 true 和布尔值分开保存，类型错误在预览前指出字段并允许修正', async () => {
+  const { entity } = await setup(), guide = await command({ type: 'guide.open' })
+  if (guide.kind !== 'session') throw new Error('未打开向导')
+  const instance = entity.instances.find(i => i.moduleId === 'file-tools')!
+  const propose = (enabled: boolean | string) => proposeSetting(guide.id, { scope: 'entity', target: entity.id, edits: [
+    { path: ['name'], value: 'true' }, { op: 'set', path: ['instances', instance.instanceId, 'enabled'], value: enabled },
+  ] })
+  const rejected = await finish(guide.id, await propose('false'))
+  const failure = rejected.toolCalls.at(-1)!
+  expect(failure.result).toMatch(/enabled.*布尔.*false/)
+  expect(failure.changePreview).toBeUndefined()
+  expect(rejected.entities.find(e => e.id === entity.id)?.name).toBe(entity.name)
+  await propose(false)
+  const preview = (await waiting(guide.id)).changePreview!.text
+  expect(preview).toContain('新值："true"')
+  expect(preview).toContain('新值：false')
+  const saved = (await decideSetting(guide.id, true)).entities.find(e => e.id === entity.id)!
+  expect(saved.name).toBe('true')
+  expect(saved.instances.find(i => i.instanceId === instance.instanceId)?.enabled).toBe(false)
+})
+
 test('通用设置：全局多字段一次批准才生效，主题即时更新，拒绝与过期不写入', async () => {
   await setup(); await page.reload(); await page.getByRole('button', { name: '打开 ChatsuPi 向导' }).click()
   const initial = await load(), id = initial.sessions.find(s => s.entityId === initial.guideEntityId)!.id
@@ -1363,7 +1390,9 @@ test('通用设置：全局多字段一次批准才生效，主题即时更新�
   await proposeSetting(id, args); await waiting(id)
   await command({ type: 'global.save', config: { ...initial.global, hideExperimentalModules: false } })
   const stale = await decideSetting(id, true); expect(stale.toolCalls.at(-1)).toMatchObject({ status: 'failed', result: expect.stringContaining('已更新') }); expect(stale.global.appearance).toEqual(initial.global.appearance)
-  await proposeSetting(id, args); await expect(page.getByText('全局设置修改', { exact: true })).toBeVisible()
+  planSetting(args)
+  await sendInChat('把主题改为深色，使用组合键发送，每次运行最多请求六次')
+  await expect(page.getByText('全局设置修改', { exact: true })).toBeVisible()
   const applied = await decideSetting(id, true); expect(applied.global).toMatchObject({ chatPreferences: { sendShortcut: 'modifier-enter' }, appearance: { theme: 'dark' }, runBudget: { requests: 6 }, hideExperimentalModules: false })
   expect(await app.evaluate(({ nativeTheme }) => nativeTheme.themeSource)).toBe('dark')
   await page.getByRole('button', { name: '打开「全局设置」' }).click(); await expect(page.getByRole('dialog', { name: '全局设置' })).toBeVisible()
@@ -1381,7 +1410,7 @@ test('视觉联动：向导查询、处理模型与设计合并试演，批准�
   expect(data.existing).toBeNull(); expect(data.fields[0].label).toBe('实体名称')
   data.optionalExtractor.config.step.model = result.global.defaultModelProfileId
   data.append.config.design = data.example
-  const append = (value: unknown) => ({ op: 'append', path: data.path, valueJson: JSON.stringify(value) })
+  const append = (value: unknown) => ({ op: 'append', path: data.path, value })
   const invalid = await proposeSetting(guide.id, { scope: 'entity', target: entity.id, edits: [append(data.append)] })
   expect((await finish(guide.id, invalid)).toolCalls.at(-1)).toMatchObject({ status: 'failed', result: expect.stringContaining('未公开或条件类型不符') })
   const propose = { scope: 'entity', target: entity.id, edits: [append(data.optionalExtractor), append(data.append)] }
@@ -1391,7 +1420,8 @@ test('视觉联动：向导查询、处理模型与设计合并试演，批准�
   await decideSetting(guide.id, false)
   expect((await load(id)).currentEntity!.instances).toHaveLength(entity.instances.length)
   await page.reload(); await openSession(page, (await load(guide.id)).session!.title)
-  await proposeSetting(guide.id, propose)
+  planSetting(propose)
+  await sendInChat('试演微笑时靠近的效果')
   const trial = page.getByRole('region', { name: '试演视觉联动' })
   await trial.getByRole('button', { name: '试演「微笑时靠近」' }).click()
   await expect(trial).toContainText('立绘表现：微笑时靠近')
@@ -1604,11 +1634,11 @@ test('配置向导：新建场景经批准后返回两个 ID，同名场景继�
   const before = await load(), id = before.sessions.find(s => s.entityId === before.guideEntityId)!.id
   expect((await load(id)).tools.map(t => t.name)).toContain('create_scene')
   const memory = before.modules.find(m => m.memoryBook)!, books = before.modules.find(m => m.moduleId === 'world-books')!
-  const args = { name, memberIds: [peer.id, entity.id], background: '每周选书', optionsJson: JSON.stringify({ history: 'present',
+  const args = { name, memberIds: [peer.id, entity.id], background: '每周选书', options: { history: 'present',
     members: { [peer.id]: { name: '领读者', group: '轮值' } }, instances: [{ instanceId: '$new:会议记录', moduleId: memory.moduleId,
       config: memory.defaultConfig, configVersion: memory.configVersion, name: '会议记录', enabled: true },
     { instanceId: '$new:公共世界书', moduleId: books.moduleId, configVersion: books.configVersion, name: '公共世界书', enabled: true,
-      config: { ...books.defaultConfig, bookIds: [bookId] } }] }) }
+      config: { ...books.defaultConfig, bookIds: [bookId] } }] } }
   await proposeSetting(id, args, 'create_scene')
   const proposal = await waiting(id)
   expect(proposal.targetChoices).toBeUndefined()
@@ -1672,7 +1702,7 @@ test('配置向导：场景修改找不到对象不自动创建，专属成员�
   const rows = JSON.parse(JSON.parse(catalog.toolCalls.at(-1)!.result).content[0].text)
   expect(rows).toContainEqual(expect.objectContaining({ id: local.id, sceneId: scene.id }))
   for (const bad of [{ memberIds: [local.id] }, { memberIds: [randomUUID()] }, { memberIds: [entity.id, entity.id] },
-    { memberIds: [entity.id], optionsJson: JSON.stringify({ members: { [entity.id]: { avatar: randomUUID() } } }) }]) {
+    { memberIds: [entity.id], options: { members: { [entity.id]: { avatar: randomUUID() } } } }]) {
     const run = await proposeSetting(id, { name: '新场景', ...bad }, 'create_scene')
     const call = (await finish(id, run)).toolCalls.at(-1)!
     expect(call.status).toBe('failed')
@@ -1700,9 +1730,9 @@ test('通用设置：编辑实体实例、预设副本、场景与会话，按�
   const memory = global.modules.find(m => m.memoryBook)!
   await apply({ scope: 'scene', target: '山房', edits: [setField(['background'], '各成员都知道的背景'), setField(['memberIds'], [guideId, entity.id]),
     setField(['options', 'members', entity.id, 'name'], '来访者'), setField(['options', 'history'], 'present'),
-    { op: 'append', path: ['options', 'instances'], valueJson: JSON.stringify({ name: memory.name, moduleId: memory.moduleId, config: memory.defaultConfig, configVersion: memory.configVersion, enabled: true, instanceId: '$new:会议记录' }) }] })
+    { op: 'append', path: ['options', 'instances'], value: { name: memory.name, moduleId: memory.moduleId, config: memory.defaultConfig, configVersion: memory.configVersion, enabled: true, instanceId: '$new:会议记录' } }] })
   await apply({ scope: 'session', target: group.id, edits: [setField(['autoReplyLimit'], 7), setField(['replyDisplayMode'], 'compact')] })
-  await apply({ target: direct, action: 'module.state', fieldsJson: JSON.stringify({ instanceId: instance.instanceId, state: 'disabled' }) }, 'adjust_session_option')
+  await apply({ target: direct, action: 'module.state', fields: { instanceId: instance.instanceId, state: 'disabled' } }, 'adjust_session_option')
   const groupState = await load(group.id), local = await load(direct)
   expect(groupState.session!.scene).toMatchObject({ background: '各成员都知道的背景', memberIds: [entity.id, guideId] }); expect(groupState.session!.settings.autoReplyLimit).toBe(7)
   await proposeSetting(guide.id, { scope: 'scene', target: '山房', path: ['visualLink'], mode: 'value' }, 'inspect_app_settings')
@@ -1711,7 +1741,7 @@ test('通用设置：编辑实体实例、预设副本、场景与会话，按�
   expect(design.path).toEqual(['options', 'instances'])
   expect(design.optionalExtractor).toBeUndefined()
   design.append.config.design = design.example
-  await proposeSetting(guide.id, { scope: 'scene', target: '山房', edits: [{ op: 'append', path: design.path, valueJson: JSON.stringify(design.append) }] })
+  await proposeSetting(guide.id, { scope: 'scene', target: '山房', edits: [{ op: 'append', path: design.path, value: design.append }] })
   expect((await waiting(guide.id)).changePreview).toMatchObject({ visualTrial: { design: design.example } })
   await decideSetting(guide.id, true)
   expect((await load(group.id)).visuals?.look.effect).toBe('lights')
@@ -1759,7 +1789,7 @@ test('多人配置：读写非当前发言者的工具，成员授权和发言�
   expect(otherPending.scope).toContain('成员「乙」')
   await approve(otherPending)
   const bTools = JSON.parse(await resultOf(otherTools)) as { key: string; name: string; enabled: boolean }[]
-  const operation = (toolKey: string, memberId?: string) => proposeSetting(guide.id, { target: room.id, memberId, action: 'tool.state', fieldsJson: JSON.stringify({ key: toolKey, enabled: false }) }, 'adjust_session_option')
+  const operation = (toolKey: string, memberId?: string) => proposeSetting(guide.id, { target: room.id, memberId, action: 'tool.state', fields: { key: toolKey, enabled: false } }, 'adjust_session_option')
   const missingWrite = await operation(key)
   expect(await resultOf(missingWrite)).toContain('memberId')
   const wrong = await operation(bTools.find(row => row.name === 'read_file')!.key, a.id)
@@ -1778,7 +1808,7 @@ test('多人配置：读写非当前发言者的工具，成员授权和发言�
   expect(JSON.parse(await resultOf(preserved))).toContainEqual(expect.objectContaining({ name: 'read_file', key, enabled: false }))
   const groups = await query('toolGroups', b.id); await approve(await waiting(guide.id))
   expect(JSON.parse(await resultOf(groups))).toMatchObject([{ id: groupId, enabled: true }])
-  const wrongGroup = await proposeSetting(guide.id, { target: room.id, memberId: a.id, action: 'tool.group', fieldsJson: JSON.stringify({ groupId, enabled: false, beforeMessageId: null }) }, 'adjust_session_option')
+  const wrongGroup = await proposeSetting(guide.id, { target: room.id, memberId: a.id, action: 'tool.group', fields: { groupId, enabled: false, beforeMessageId: null } }, 'adjust_session_option')
   await approve(await waiting(guide.id))
   expect(await resultOf(wrongGroup)).toContain('工具历史不属于选定成员')
   expect((await load(room.id)).toolGroups).toMatchObject([{ id: groupId, enabled: true }])
@@ -1900,25 +1930,25 @@ test('配置向导：可审批装配交互审稿面板，配置与会话动作�
   expect(schema.toolGrants).toEqual([])
   const format = JSON.parse(JSON.parse(schema.toolCalls.at(-1)!.result).content[0].text)
   expect(format.items.properties.styles.items.properties.html).toMatchObject({ type: 'string' })
-  const invalid = await proposeSetting(guide.id, { scope: 'global', edits: [{ op: 'append', path: ['statusPanels'], valueJson: JSON.stringify({
+  const invalid = await proposeSetting(guide.id, { scope: 'global', edits: [{ op: 'append', path: ['statusPanels'], value: {
     id: '$new:审稿字段组', ...behavior, styles: [{ id: '$new:审稿样式', name: '过时写法', html: '<script></script>' }],
-  }) }] })
+  } }] })
   const rejected = await finish(guide.id, invalid)
   expect(rejected.toolCalls.at(-1)).toMatchObject({ status: 'failed', result: expect.stringContaining('不支持此标签') })
   expect(rejected.global.statusPanels ?? []).toEqual([])
-  await proposeSetting(guide.id, { scope: 'global', edits: [{ op: 'append', path: ['statusPanels'], valueJson: JSON.stringify({
+  await proposeSetting(guide.id, { scope: 'global', edits: [{ op: 'append', path: ['statusPanels'], value: {
     id: '$new:审稿字段组', ...behavior, styles: [{ id: '$new:审稿样式', name: '审稿工作台', html, css: appearance }],
-  }) }] })
+  } }] })
   const style = (await decideSetting(guide.id, true)).global.statusPanels![0].styles[0]
   const module = (await load()).modules.find(({ moduleId }) => moduleId === 'status-panel')!
-  await proposeSetting(guide.id, { scope: 'entity', target: entity.id, edits: [{ op: 'append', path: ['instances'], valueJson: JSON.stringify({
+  await proposeSetting(guide.id, { scope: 'entity', target: entity.id, edits: [{ op: 'append', path: ['instances'], value: {
     instanceId: '$new:审稿模块', moduleId: module.moduleId, configVersion: module.configVersion, name: module.name, enabled: true,
     config: { styleId: style.id, initialValues: { draft: 3 } },
-  }) }] })
+  } }] })
   await decideSetting(guide.id, true)
   const instanceId = (await load(id)).currentEntity!.instances.find(({ moduleId }) => moduleId === 'status-panel')!.instanceId
   expect((await load(id)).statusPanel).toBeNull()
-  await proposeSetting(guide.id, { target: id, action: 'module.include', fieldsJson: JSON.stringify({ instanceId }) }, 'adjust_session_option')
+  await proposeSetting(guide.id, { target: id, action: 'module.include', fields: { instanceId } }, 'adjust_session_option')
   await decideSetting(guide.id, true)
   const before = (await load(id)).statusPanel!
   expect(before.values).toMatchObject({ draft: 3, stage: '讨论结构' })
@@ -2112,8 +2142,9 @@ test('通用设置：记住实体的读取范围，重启后换字段不重审�
   await page.reload(); await page.getByRole('button', { name: '打开 ChatsuPi 向导' }).click()
   const catalog = await load(), id = catalog.sessions.find(s => s.entityId === catalog.guideEntityId)!.id
   const query = (target: string, path: string[]) => proposeSetting(id, { scope: 'entity', target, path, mode: 'value' }, 'inspect_app_settings')
-  const first = await query(entity.name, ['name'])
-  const select = await waiting(id)
+  planSetting({ scope: 'entity', target: entity.name, path: ['name'], mode: 'value' }, 'inspect_app_settings')
+  await sendInChat('查看同名实体的名称')
+  const select = await waiting(id), first = select.runId
   expect(select.targetChoices?.map(t => t.id)).toEqual(expect.arrayContaining([entity.id, duplicate.id]))
   await command({ type: 'tool.approve', sessionId: id, runId: first, callId: select.callId, approvalId: select.approval!.id, targetChoice: entity.id, decision: 'once' })
   await page.getByRole('button', { name: `本会话允许读取实体：${entity.name}（${entity.id.slice(-8)}）的全部可读配置`, exact: true }).click()
@@ -2181,7 +2212,7 @@ test('通用设置：删除模型绑定替代模型与受影响会话，范围�
 test('通用设置：新连接使用新身份，搜索密钥只提供本机输入入口', async () => {
   await setup(); await page.reload(); await page.getByRole('button', { name: '打开 ChatsuPi 向导' }).click()
   const catalog = await load(), id = catalog.sessions.find(s => s.entityId === catalog.guideEntityId)!.id
-  const append = (newId: string) => ({ scope: 'global', edits: [{ op: 'append', path: ['connections'], valueJson: JSON.stringify({ id: newId, name: '新的未鉴权连接', kind: 'openai-compatible', baseUrl: endpoint, authMode: 'none' }) }] })
+  const append = (newId: string) => ({ scope: 'global', edits: [{ op: 'append', path: ['connections'], value: { id: newId, name: '新的未鉴权连接', kind: 'openai-compatible', baseUrl: endpoint, authMode: 'none' } }] })
   const refused = await proposeSetting(id, append(randomUUID())); expect((await finish(id, refused)).toolCalls.at(-1)?.result).toContain('生成新 ID')
   await proposeSetting(id, append('$new:连接')); expect((await decideSetting(id,true)).global.connections.at(-1)?.name).toBe('新的未鉴权连接')
   const linkRun = await proposeSetting(id, { page: 'search-credentials' }, 'show_local_settings')
