@@ -6,6 +6,7 @@ import { entriesFor } from '../context/compile'
 import { ToolError, type ModuleRegistry } from '../modules/registry'
 import type { ModuleTemplate } from '../contracts/presets'
 import { unpackEntityImages } from '../contracts/exchange'
+import { restoreResources } from './resource-import'
 import { instantiatePreset } from '../modules/presets'
 import { PresetStore } from '../storage/preset-store'
 import type { ChatStore } from '../storage/chat-store'
@@ -39,19 +40,21 @@ export class EntityManagement {
         return id === null ? { kind: 'done' } : { kind: 'preset', id }
       }
       case 'guide.open': return { kind: 'session', id: this.openGuide(global, command.resumeSessionId, command.fresh) }
-      case 'entity.scene': case 'entity.import': case 'entity.start': {
+      case 'entity.scene': case 'entity.import': case 'entity.start': return this.store.transaction<ChatResult>(() => {
         const input = command.type === 'entity.scene' ? command.source : command
-        const source = 'file' in input ? input.file.content : input.preset && this.presets.get(input.preset.id, input.preset.revision)
-        const assets = 'file' in input ? unpackEntityImages(input.file.content) : null
+        const file = 'file' in input ? { ...input.file.content, modules: structuredClone(input.file.content.modules) } : null
+        const source = 'preset' in input ? input.preset && this.presets.get(input.preset.id, input.preset.revision) : file
+        const assets = file && unpackEntityImages(file)
+        const next = file ? restoreResources(file, this.dependencies.registry.list(), global, this.store) : global
         const entity: Entity = { id: randomUUID(), name: command.name, revision: 1, instances: source ? instantiatePreset(source, assets?.ids) : [], ...assets?.settings,
-          ...('file' in input && input.file.content.replyDisplayMode && { replyDisplayMode: input.file.content.replyDisplayMode }),
+          ...(file?.replyDisplayMode && { replyDisplayMode: file.replyDisplayMode }),
         }
         if (command.type === 'entity.scene') {
-          this.createSceneEntity(entity, command, global, assets?.images)
+          this.createSceneEntity(entity, command, next, assets?.images)
           return { kind: 'entity', id: entity.id }
         }
-        return { kind: 'session', id: this.startEntity(entity, { modelProfileId: command.modelProfileId, userPersonaId: command.userPersonaId, workspaceDirectory: null }, assets?.images) }
-      }
+        return { kind: 'session', id: this.startEntity(entity, { modelProfileId: command.modelProfileId, userPersonaId: command.userPersonaId, workspaceDirectory: null }, next, assets?.images) }
+      })
       case 'entity.create': {
         const preset = command.presetId === null ? null : this.presets.get(command.presetId)
         const entity: Entity = { id: randomUUID(), name: command.name, revision: 1, instances: preset ? instantiatePreset(preset) : [] }
@@ -234,8 +237,7 @@ export class EntityManagement {
       if (images) this.dependencies.restoreEntityImages(images)
     })
   }
-  private startEntity(entity: Entity, settings: SessionSettings, images?: Record<string, string>): string {
-    const global = this.store.configs.global()
+  private startEntity(entity: Entity, settings: SessionSettings, global = this.store.configs.global(), images?: Record<string, string>): string {
     this.dependencies.registry.forGlobal(global).validate(entity.instances)
     const session = this.newSession(entity, '对话 1', settings, global)
     this.store.transaction(() => {

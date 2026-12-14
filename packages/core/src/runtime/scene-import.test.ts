@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { chatCommandSchema } from '../contracts/chat'
-import type { SceneFile } from '../contracts/exchange'
+import { shareImport, type SceneFile } from '../contracts/exchange'
 import { unpackScene } from './scene-import'
 
 const member = crypto.randomUUID(), image = crypto.randomUUID(), source = crypto.randomUUID()
@@ -15,7 +15,7 @@ const file: SceneFile = { format: 'chatsupi.scene', version: 1, content: {
 
 describe('场景分享文件', () => {
   it('跨装配引用指向副本，共用图片只复制一次，普通文本和显式空值不变', () => {
-    const { scene, entities, images } = unpackScene(file, [], [])
+    const { scene, entities, images } = unpackScene(structuredClone(file.content))
     const id = entities[0].id, asset = entities[0].imageLibrary![0].id, instance = scene.options.instances![0].instanceId
     expect(id).not.toBe(member); expect(asset).not.toBe(image); expect(instance).not.toBe(source)
     expect(scene.memberIds).toEqual([id]); expect(images).toEqual({ [asset]: 'png' })
@@ -27,7 +27,17 @@ describe('场景分享文件', () => {
   it('文件不能夹带未选中的世界书，普通模块里的同名字段不算选书', () => {
     const book = { id: crypto.randomUUID(), name: '附加资料', entries: [] }
     const content = { ...file.content, worldBooks: [book], options: { instances: [{ ...module, config: { bookIds: [book.id] } }] } }
-    expect(() => unpackScene({ ...file, content }, [], [])).toThrow('未引用')
+    expect(() => shareImport(content, [], { models: [] })).toThrow('未引用')
+  })
+  it('不允许夹带未引用的面板、音色、录音或绘图预设', () => {
+    const id = crypto.randomUUID(), name = '不应写入的资源'
+    for (const resources of [
+      { statusPanels: [{ id, fields: [], styles: [{ id, name, html: '' }] }] },
+      { voiceLibrary: [{ id, name, note: '', transcript: '', reference: null }] },
+      { imagePresets: [{ id, name, service: 'openai' as const, model: 'gpt-image-1' }] },
+    ]) expect(() => shareImport({ ...file.content, ...resources }, [], { models: [] })).toThrow('未引用')
+    const withAudio = (recordings: Record<string, string>) => chatCommandSchema.safeParse({ type: 'scene.import', file: { ...file, content: { ...file.content, recordings } } })
+    expect(withAudio({ [id]: 'YWJj' }).success).toBe(false)
   })
   it('命令入口拒绝重复成员、重复模块、缺图、非法书库、会话数据和本机模型绑定', () => {
     const accepts = (content: unknown) => chatCommandSchema.safeParse({ type: 'scene.import', file: { ...file, content } }).success

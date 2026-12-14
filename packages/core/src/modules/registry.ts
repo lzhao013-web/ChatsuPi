@@ -6,7 +6,7 @@ import { characterProfileId, moduleFieldValues } from '../contracts/character'
 import type { MemoryConfig } from '../contracts/memory'
 import { inspectStatusStyle, statusStyleEntry, statusValidationMessage, statusRangeIssue, statusStyle, statusValues, validStatusValue, type StatusPanelBinding } from '../contracts/status-panel'
 import type { z } from 'zod'
-import type { ModuleDescriptor, ModuleEditor, ModuleGlobalSettings, WorldBookBinding } from '../contracts/presets'
+import type { ModuleDescriptor, ModuleEditor, ModuleGlobalSettings, ShareBinding, WorldBookBinding } from '../contracts/presets'
 import { createHash } from 'node:crypto'
 import type { AgentTool } from '@earendil-works/pi-agent-core'
 import type { GrantDuration, GrantRange, ToolChangePreview, ToolImageInput, ToolInfo } from '../contracts/tools'
@@ -105,6 +105,7 @@ export interface ModuleDefinition<T extends Record<string, unknown>> {
   moduleId: string; name: string; version: string; configVersion: number; repeatable: boolean
   configSchema: z.ZodType<T>; defaultConfig: T; editor: ModuleEditor; globalSettings?: ModuleGlobalSettings; experimental?: true
   resourceBinding?: WorldBookBinding & { field: keyof T & string }
+  shareBindings?: Partial<Record<keyof T & string, ShareBinding>>
   usesWorkspaceDirectory?: true
   memoryBook?: (config: T) => MemoryConfig
   statusBinding?: (config: T) => StatusPanelBinding
@@ -183,6 +184,7 @@ export class ModuleRegistry {
       hasTools: !!definition.contributeTools || !!definition.memoryBook,
       ...(definition.memoryBook ? { memoryBook: true as const } : {}),
       ...(definition.resourceBinding ? { resourceBinding: structuredClone(definition.resourceBinding) } : {}),
+      ...(definition.shareBindings && { shareBindings: structuredClone(definition.shareBindings) }),
       ...(definition.usesWorkspaceDirectory ? { usesWorkspaceDirectory: true } : {}),
       moduleId: definition.moduleId, name: definition.name, version: definition.version,
       configVersion: definition.configVersion, repeatable: definition.repeatable,
@@ -206,10 +208,10 @@ export class ModuleRegistry {
 
   scenePolicy(instance: ModuleInstance) { return this.definitions.get(instance.moduleId)?.scenePolicy }
   list(): ModuleDescriptor[] {
-    return [...this.definitions.values()].map(({ scenePolicy, sceneDefaultConfig, moduleId, name, version, configVersion, repeatable, hasContextEntries, hasTools, memoryBook, usesWorkspaceDirectory, resourceBinding, defaultConfig, description, category, fields, hints, variables, starts, groups, globalSettings, experimental, configLibrary }) =>
+    return [...this.definitions.values()].map(({ scenePolicy, sceneDefaultConfig, moduleId, name, version, configVersion, repeatable, hasContextEntries, hasTools, memoryBook, usesWorkspaceDirectory, resourceBinding, shareBindings, defaultConfig, description, category, fields, hints, variables, starts, groups, globalSettings, experimental, configLibrary }) =>
       structuredClone({ ...(scenePolicy && { scenePolicy }), ...(sceneDefaultConfig && { sceneDefaultConfig }),
         moduleId, name, version, configVersion, repeatable, hasContextEntries, hasTools, defaultConfig, description, category, fields, hints, variables,
-        ...(memoryBook ? { memoryBook } : {}), ...(configLibrary ? { configLibrary } : {}), ...(starts ? { starts } : {}), ...(usesWorkspaceDirectory ? { usesWorkspaceDirectory } : {}), ...(resourceBinding ? { resourceBinding } : {}),
+        ...(memoryBook ? { memoryBook } : {}), ...(configLibrary ? { configLibrary } : {}), ...(starts ? { starts } : {}), ...(usesWorkspaceDirectory ? { usesWorkspaceDirectory } : {}), ...(resourceBinding ? { resourceBinding } : {}), ...(shareBindings && { shareBindings }),
         ...(groups ? { groups } : {}), ...(globalSettings ? { globalSettings } : {}), ...(experimental ? { experimental } : {}) }))
   }
 

@@ -14,6 +14,9 @@ export class SpeechStore {
   saveReference(id: string, wav: Buffer): void {
     this.db.prepare('INSERT INTO speech_references(id, wav) VALUES (?, ?)').run(id, wav)
   }
+  findReference(wav: Buffer): string | undefined {
+    return this.db.prepare('SELECT id FROM speech_references WHERE wav = ? LIMIT 1').pluck().get(wav) as string | undefined
+  }
   hasReference(id: string): boolean {
     return this.db.prepare('SELECT 1 FROM speech_references WHERE id = ?').get(id) !== undefined
   }

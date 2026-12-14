@@ -54,6 +54,7 @@ export function illustration(draw: DrawTool): ModuleDefinition<IllustrationConfi
   return {
     moduleId: 'illustration', name: '对话插画', version: '1.0.0', configVersion: 1, repeatable: false,
     configSchema: illustrationConfig, defaultConfig: { presetId: '', ratio: '', model: '', permanent: '', extras: ['人物特写，突出神态和视线。', '环境空镜，不出现人物。', '水彩插画，保留纸张肌理。'] },
+    shareBindings: { presetId: 'drawing' },
     globalSettings: { editor: 'image-presets', label: '绘图预设', description: '管理本机工作流和云端生图模型。', saveMode: 'global' },
     editor: { category: 'tools', description: '根据对话生成插画，或允许角色调用绘图工具。', variables: [], hints: ['参考图仅在选用时发送给绘图服务。角色不能更换服务或模型。'], fields: [
       { key: 'presetId', kind: 'image-preset', label: '绘图预设', modelField: 'model', ratioField: 'ratio' },

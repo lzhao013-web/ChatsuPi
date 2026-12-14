@@ -57,11 +57,13 @@ export interface ModuleEditor {
 export interface ModuleGlobalSettings {
   editor: string; label: string; description: string; saveMode: 'global' | 'independent'
 }
+export type ShareBinding = 'panel' | 'drawing' | 'voice' | 'cast' | 'processor'
 export interface WorldBookBinding { kind: 'world-books'; field: string }
 export interface ModuleDescriptor extends ModuleEditor {
   scenePolicy?: 'combine' | 'replace' | 'separate' | 'only'
   moduleId: string; name: string; version: string; configVersion: number; repeatable: boolean
   hasContextEntries: boolean; hasTools: boolean; memoryBook?: true; usesWorkspaceDirectory?: true; resourceBinding?: WorldBookBinding
+  shareBindings?: Partial<Record<string, ShareBinding>>
   defaultConfig: Record<string, unknown>
   sceneDefaultConfig?: Record<string, unknown>
   globalSettings?: ModuleGlobalSettings

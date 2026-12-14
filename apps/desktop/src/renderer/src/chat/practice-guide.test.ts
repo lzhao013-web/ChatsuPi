@@ -1,12 +1,14 @@
 import { randomUUID } from 'node:crypto'
 import { describe, expect, it, vi } from 'vitest'
 import type { ChatCommand, ChatResult, Entity, SessionSummary } from '@chatsupi/core/chat-contracts'
-import { globalConfigurationSchema } from '@chatsupi/core/configuration'
-import { evaluateStatusAction, statusActionEffect, statusContextText, statusPanelImportLimit, statusPanelModuleId, statusValues } from '@chatsupi/core/status-panel'
+import { globalConfigurationSchema, type GlobalConfiguration } from '@chatsupi/core/configuration'
+import { entityFileSchema } from '@chatsupi/core/exchange'
+import { evaluateStatusAction, inspectStatusStyle, statusActionEffect, statusContextText, statusPanelImportLimit, statusPanelModuleId, statusValues } from '@chatsupi/core/status-panel'
 import { practicePanel } from '../../../../../../scripts/export-practice-panel'
+import rawPracticeEntity from '../../../../../../examples/entities/ChatsuPi操作向导.chatsupi.entity.json?raw'
 import rawPanel from '../../../../../../examples/entities/操作向导练习/课程导航.json?raw'
 import { introReview, optionalSteps, review, steps } from './practice-course'
-import { COURSE_PANEL_NAME, openPracticeGuide, PRACTICE_ENTITY_NAME } from './practice-guide'
+import { COURSE_PANEL_NAME, isCoursePanel, openPracticeGuide, PRACTICE_ENTITY_NAME } from './practice-guide'
 
 function createBaseGlobal() {
   const connectionId = randomUUID()
@@ -23,63 +25,52 @@ function createBaseGlobal() {
   })
 }
 
+async function importPractice(global: GlobalConfiguration, previous?: Entity) {
+  const commands: ChatCommand[] = []
+  const sessionId = randomUUID()
+  const select = vi.fn(async () => {})
+  const opened = await openPracticeGuide(
+    { entityLibrary: {}, entities: previous ? [previous] : [], sessions: [], guideEntityId: null, global },
+    { select, execute: async command => { commands.push(command); return { kind: 'session', id: sessionId } } },
+    !!previous,
+  )
+  expect(opened).toBe(sessionId)
+  expect(select).not.toHaveBeenCalled()
+  expect(commands).toHaveLength(1)
+  const [command] = commands
+  if (command.type !== 'entity.import') throw new Error('未通过实体文件导入练习')
+  return command
+}
+
 describe('openPracticeGuide', () => {
-  it('首次开启时自动写入课程导航状态面板并导入绑定后的操作向导实体', async () => {
+  it('首次开启只导入一次完整的向导实体，和从文件导入使用同一份课程导航', async () => {
     const global = createBaseGlobal()
-    const commands: ChatCommand[] = []
-    const sessionId = randomUUID()
-    const select = vi.fn(async () => {})
-    const execute = vi.fn(async (command: ChatCommand): Promise<ChatResult> => {
-      commands.push(command)
-      return command.type === 'entity.import' ? { kind: 'session', id: sessionId } : { kind: 'done' }
+    const command = await importPractice(global)
+    const file = entityFileSchema.parse(JSON.parse(rawPracticeEntity))
+    expect(command).toEqual({
+      type: 'entity.import', name: PRACTICE_ENTITY_NAME, file,
+      modelProfileId: global.defaultModelProfileId, userPersonaId: global.defaultUserPersonaId,
     })
-
-    const opened = await openPracticeGuide(
-      { entityLibrary: {}, entities: [], sessions: [], guideEntityId: randomUUID(), global },
-      { select, execute },
-    )
-
-    expect(opened).toBe(sessionId)
-    expect(select).not.toHaveBeenCalled()
-    expect(commands).toHaveLength(2)
-    expect(commands[0]?.type).toBe('global.save')
-    if (commands[0]?.type !== 'global.save' || commands[1]?.type !== 'entity.import') throw new Error('命令类型不符')
-    const savedPanels = commands[0].config.statusPanels ?? []
-    expect(savedPanels).toHaveLength(1)
-    const style = savedPanels[0]!.styles[0]!
+    expect(file.content.statusPanels).toHaveLength(1)
+    const [group] = file.content.statusPanels!
+    expect(group.styles).toHaveLength(1)
+    const [style] = group.styles
     expect(style.name).toBe(COURSE_PANEL_NAME)
-    expect(commands[1].name).toBe(PRACTICE_ENTITY_NAME)
-    const panelModule = commands[1].file.content.modules.find((m) => m.moduleId === statusPanelModuleId)
-    expect(panelModule?.config.styleId).toBe(style.id)
+    expect(file.content.modules.find(item => item.moduleId === statusPanelModuleId)).toMatchObject({ enabled: true, config: { styleId: style.id } })
+    expect(inspectStatusStyle({ group, style }).data).toEqual(practicePanel())
+    expect(isCoursePanel(JSON.parse(rawPanel))).toBe(true)
   })
 
-  it('已存在课程导航样式时直接复用样式 ID，不重复新增全局状态面板', async () => {
-    const firstGlobal = createBaseGlobal()
-    let savedConfig = firstGlobal
-    await openPracticeGuide(
-      { entityLibrary: {}, entities: [], sessions: [], guideEntityId: null, global: firstGlobal },
-      {
-        select: async () => {},
-        execute: async (command) => {
-          if (command.type === 'global.save') savedConfig = command.config
-          return { kind: 'session', id: randomUUID() }
-        },
-      },
-    )
-
-    const secondCommands: ChatCommand[] = []
-    await openPracticeGuide(
-      { entityLibrary: {}, entities: [], sessions: [], guideEntityId: null, global: savedConfig },
-      {
-        select: async () => {},
-        execute: async (command) => {
-          secondCommands.push(command)
-          return { kind: 'session', id: randomUUID() }
-        },
-      },
-    )
-
-    expect(secondCommands.map((c) => c.type)).toEqual(['entity.import'])
+  it('复用单独导入且改过名字的课程样式和字段组，不带入同组的其他样式', async () => {
+    const global = createBaseGlobal()
+    const { html, css, ...behavior } = practicePanel()
+    const style = { id: randomUUID(), name: '我的入门课', html, css }
+    const custom = { id: randomUUID(), name: COURSE_PANEL_NAME, html: '<p>自定义课程</p>' }
+    const group = { id: randomUUID(), ...behavior, styles: [custom, style] }
+    global.statusPanels = [group]
+    const { file } = await importPractice(global)
+    expect(file.content.statusPanels).toEqual([{ ...group, styles: [style] }])
+    expect(file.content.modules.find(item => item.moduleId === statusPanelModuleId)?.config.styleId).toBe(style.id)
   })
 
   it('面板和课程同步，每一步都可跳转、完成和重练，预填不触发生成', () => {
@@ -122,19 +113,22 @@ describe('openPracticeGuide', () => {
 
   it('另开新版时保留同名自定义面板和原实体', async () => {
     const global = createBaseGlobal()
-    const old = { id: randomUUID(), name: PRACTICE_ENTITY_NAME, revision: 1, instances: [] }
-    const { fields, actions } = practicePanel()
-    const style = { id: randomUUID(), name: COURSE_PANEL_NAME, html: '<p>自定义课程</p>' }
-    global.statusPanels = [{ id: randomUUID(), fields, actions, styles: [style] }]
-    const commands: ChatCommand[] = []
-    await openPracticeGuide({ entityLibrary: {}, entities: [old], sessions: [], guideEntityId: null, global }, {
-      select: async () => {}, execute: async cmd => { commands.push(cmd); return { kind: 'session', id: randomUUID() } },
-    }, true)
-    if (commands[0]?.type !== 'global.save' || commands[1]?.type !== 'entity.import') throw new Error('未创建新版副本')
-    const library = commands[0].config.statusPanels!
-    expect(library[0]).toEqual(global.statusPanels[0])
-    expect(commands[1].name).not.toBe(old.name)
-    expect(commands[1].file.content.modules.find(m => m.moduleId === statusPanelModuleId)?.config.styleId).toBe(library[1].styles[0].id)
+    const { modules, statusPanels } = entityFileSchema.parse(JSON.parse(rawPracticeEntity)).content
+    const old: Entity = {
+      id: randomUUID(), name: PRACTICE_ENTITY_NAME, revision: 1,
+      instances: modules.map(({ templateId, ...item }) => ({ ...item, instanceId: templateId })),
+    }
+    const [custom] = statusPanels!
+    custom.styles[0].css = 'h3 { font-size: 22px; }'
+    global.statusPanels = [custom]
+    const { file, name } = await importPractice(global, old)
+    expect(name).toBe(`${PRACTICE_ENTITY_NAME} · 新版`)
+    expect(global.statusPanels[0].styles[0]).toMatchObject({ name: COURSE_PANEL_NAME, css: 'h3 { font-size: 22px; }' })
+    const [group] = file.content.statusPanels!
+    const [style] = group.styles
+    expect(style.name).toBe(`${COURSE_PANEL_NAME} · 新版`)
+    expect(inspectStatusStyle({ group, style }).data).toEqual(practicePanel())
+    expect(file.content.modules.find(item => item.moduleId === statusPanelModuleId)?.config.styleId).toBe(style.id)
   })
 
   it('已有操作向导实体时直接打开其最近单聊，无单聊时为其新建会话', async () => {

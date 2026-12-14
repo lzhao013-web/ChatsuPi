@@ -1,5 +1,6 @@
 import { sceneMember, type HistoryAccess } from '../contracts/chat'
 import { unpackScene } from './scene-import'
+import { restoreResources } from './resource-import'
 import { configureScene } from './scene-configuration'
 import { speaker } from './scene-profile'
 import { randomUUID } from 'node:crypto'
@@ -75,12 +76,11 @@ export class Scenes {
   }
 
   importFile(command: Extract<ChatCommand, { type: 'scene.import' }>, global: GlobalConfiguration, restoreImages: (assets: Record<string, string>) => void) {
-    const library = global.worldBooks ?? []
-    const { entities, scene, images, addedBooks } = unpackScene(command.file, this.registry.list(), library, command.confirmedMissingBookIds)
-    const next = addedBooks.length ? { ...global, revision: global.revision + 1, worldBooks: [...library, ...addedBooks] } : global
-    const registry = this.registry.forGlobal(next)
     return this.store.transaction(() => {
-      if (addedBooks.length) this.store.configs.saveGlobal(next)
+      const content = structuredClone(command.file.content)
+      const next = restoreResources(content, this.registry.list(), global, this.store, command.confirmedMissingBookIds)
+      const { entities, scene, images } = unpackScene(content)
+      const registry = this.registry.forGlobal(next)
       for (const entity of entities) {
         registry.validate(entity.instances)
         this.store.insertEntity(entity)

@@ -97,6 +97,166 @@ function bookModule(...bookIds: string[]) {
   return { instanceId: randomUUID(), moduleId: 'world-books', configVersion: 1, name: '资料', enabled: true, config: { bookIds, scanDepth: 5 } }
 }
 
+test('配套资源随实体和场景跨库导入，参考录音需选择，冲突副本不影响本机绑定', async () => {
+  const sender = await start(), entity = sender.currentEntity!
+  const book = { id: randomUUID(), name: '风土志', entries: [] }
+  const style = { id: randomUUID(), name: '航海日志', html: '<panel-field ref="day"></panel-field>' }
+  const group = { id: randomUUID(), fields: [{ id: 'day', label: '天数', kind: 'number' as const, min: 0, max: 99, initial: 1, model: false }],
+    styles: [style, { ...style, id: randomUUID(), name: '未选样式' }] }
+  const preset = { id: randomUUID(), name: '插画', service: 'openai' as const, model: 'gpt-image-1' }
+  const reference = await page.evaluate(() => {
+    const wav = new Uint8Array(46), data = new DataView(wav.buffer)
+    wav.set(new TextEncoder().encode('RIFF')); wav.set(new TextEncoder().encode('WAVEfmt '), 8); wav.set(new TextEncoder().encode('data'), 36)
+    for (const [offset, value] of [[4, 38], [16, 16], [24, 44100], [28, 88200], [40, 2]]) data.setUint32(offset, value, true)
+    for (const [offset, value] of [[20, 1], [22, 1], [32, 2], [34, 16]]) data.setUint16(offset, value, true)
+    return window.chatsupiSpeech.importReference('示例.wav', wav.buffer)
+  })
+  const voice = { id: randomUUID(), name: '船长', note: '', transcript: '私有逐字稿', reference }
+  const cloud = { id: randomUUID(), name: '船员', note: '', transcript: '', reference: null, remote: { provider: 'openai' as const, voiceId: 'alloy' } }
+  const processingModel = { ...sender.global.models[0], id: randomUUID(), name: '摘要模型' }
+  await command({ type: 'global.save', config: { ...sender.global, models: [...sender.global.models, processingModel], worldBooks: [book], statusPanels: [group], voiceLibrary: [voice, cloud],
+    imagePresets: [{ ...preset, draftModelProfileId: sender.global.defaultModelProfileId }, { ...preset, id: randomUUID(), name: '未选预设' }] } })
+  const panel = { moduleId: 'status-panel', configVersion: 2, name: '日志', enabled: true, instanceId: randomUUID(), config: { styleId: style.id, initialValues: { day: 7 } } }
+  const processor = sender.modules.find(m => m.moduleId === 'before-generation')!
+  const step = { ...processor.defaultConfig.step as object, model: processingModel.id, contentInputs: [{ source: { $instance: panel.instanceId }, key: `${group.id}:day` }] }
+  const instances = [bookModule(book.id), panel,
+    { moduleId: 'illustration', configVersion: 1, name: '插画', enabled: false, instanceId: randomUUID(), config: { presetId: preset.id, model: '', ratio: '', permanent: '', extras: [] } },
+    { moduleId: 'character-speech', configVersion: 2, name: '语音', enabled: true, instanceId: randomUUID(), config: { voiceId: voice.id, primaryAliases: '', speakers: [{ id: randomUUID(), name: '船员', aliases: '', voiceId: cloud.id }] } },
+    { moduleId: 'visual-link', configVersion: 1, name: '画面', enabled: true, instanceId: randomUUID(), config: { design: { scenes: [], rules: [{ name: '启航', when: [{ ref: { source: { $instance: panel.instanceId }, key: `${group.id}:day` }, op: 'eq', value: 7 }], set: { effect: 'rain' } }] } } },
+    { moduleId: processor.moduleId, configVersion: processor.configVersion, name: '摘要', enabled: true, instanceId: randomUUID(), config: { step } },
+  ]
+  await command({ type: 'entity.save', ...entity, instances, confirmedRemovedIds: [], confirmedSessionIds: [] })
+  const scene = await command({ type: 'scene.create', name: '出航', background: '', memberIds: [entity.id], options: {
+    instances: [{ ...panel, instanceId: randomUUID() }], memberFields: ['day'],
+  } })
+  if (scene.kind !== 'session' || !scene.sceneId) throw new Error('未创建场景')
+  const path = join(profile, '出航.json')
+  const exportFile = async (include: boolean, sceneId?: string, entityId = entity.id) => {
+    await app.evaluate(({ dialog }, { path, include }) => {
+      dialog.showMessageBox = async (_window, options?: Electron.MessageBoxOptions) => ({ response: options!.buttons!.indexOf(include ? '一并导出' : '不含私有音色'), checkboxChecked: false })
+      dialog.showSaveDialog = async () => ({ canceled: false, filePath: path })
+    }, { path, include })
+    await page.evaluate(({ entityId, sceneId }) => window.chatsupiChat.exportNative(sceneId ? { format: 'chatsupi.scene', sceneId } : { format: 'chatsupi.entity', entityId }), { entityId, sceneId })
+    return readFile(path, 'utf8')
+  }
+  const redacted = await exportFile(false)
+  expect(JSON.parse(redacted).content.worldBooks).toEqual([book])
+  expect(redacted).not.toContain(voice.transcript); expect(redacted).not.toContain(reference.id)
+  const sceneFile: SceneFile = JSON.parse(await exportFile(true, scene.sceneId))
+  const json = await exportFile(true), file: EntityFile = JSON.parse(json)
+  expect(json).not.toContain(sender.global.defaultModelProfileId); expect(json).not.toContain('未选')
+  expect(file.content.imagePresets).toEqual([preset]); expect(file.content.voiceLibrary).toEqual([voice, cloud])
+  expect(sceneFile.content.statusPanels).toEqual([{ ...group, styles: [style] }])
+  const original = (await load()).global
+  await command({ type: 'entity.import', file, modelProfileId: original.defaultModelProfileId, userPersonaId: null, name: '本机副本' })
+  expect((await load()).global).toEqual(original)
+  await app.close(); await launch(join(profile, 'recipient'))
+  const local = { ...group, fields: [{ ...group.fields[0], label: '本机进度' }] }
+  await command({ type: 'global.save', config: { ...(await load()).global, statusPanels: [local], voiceLibrary: [{ ...cloud, name: '本机音色' }] } })
+  const before = (await load()).global
+  const input = { type: 'entity.import' as const, file, modelProfileId: before.defaultModelProfileId, userPersonaId: null, name: '航海' }
+  const broken = structuredClone(file)
+  broken.content.recordings![reference.id] = 'YWJj'
+  await expect(command({ ...input, file: broken })).rejects.toThrow('WAV')
+  const damaged = structuredClone(file), asset = randomUUID()
+  damaged.content.images[asset] = 'broken'; damaged.content.imageLibrary = [{ id: asset, name: '无效' }]
+  await expect(command({ ...input, file: damaged })).rejects.toThrow('PNG')
+  expect((await load()).global).toEqual(before)
+  await page.reload()
+  await page.getByRole('navigation', { name: '实体和会话' }).getByRole('button', { name: '新建实体', exact: true }).click()
+  await page.getByRole('radio', { name: /从文件导入/ }).click()
+  await page.getByLabel('导入实体 JSON 文件').setInputFiles(path)
+  const dialog = page.getByRole('dialog', { name: '新建实体', exact: true })
+  await expect(dialog).toContainText('1 个状态面板'); await expect(dialog).toContainText('1 段参考录音')
+  await captureWindow(app, test.info().outputPath('entity-resources.png'))
+  await dialog.getByRole('button', { name: '创建实体与会话' }).click(); await expect(dialog).toHaveCount(0)
+  const state = await load(), global = state.global
+  const copy = state.entities.find(e => e.name === entity.name)!
+  expect(global.revision).toBe(before.revision + 1); expect(global.statusPanels![0]).toEqual(local)
+  expect(global.worldBooks).toEqual([book]); expect(global.imagePresets).toEqual([preset]); expect(global.voiceLibrary).toHaveLength(3)
+  expect(copy.instances[1].config.styleId).toBe(global.statusPanels![1].styles[0].id)
+  expect(copy.instances[3].config).toMatchObject({ voiceId: voice.id, speakers: [{ voiceId: global.voiceLibrary!.find(v => v.name === cloud.name)!.id }] })
+  expect(copy.instances[5].config.step).toMatchObject({ model: null, contentInputs: [{ source: { $instance: copy.instances[1].instanceId }, key: `${global.statusPanels![1].id}:day` }] })
+  expect((await load(state.sessions.find(s => s.entityId === copy.id)!.id)).visuals?.look.effect).toBe('rain')
+  const imported = await command({ type: 'scene.import', file: sceneFile })
+  if (imported.kind !== 'session') throw new Error('场景导入失败')
+  const after = await load(imported.id)
+  expect(after.global).toEqual(global)
+  expect(after.scenes.find(s => s.id === imported.sceneId)?.options).toMatchObject({ memberFields: ['day'], instances: [{ config: copy.instances[1].config }] })
+  await app.close(); await launch(join(profile, 'recipient'))
+  expect(JSON.parse(await exportFile(true, undefined, copy.id)).content.recordings).toEqual(file.content.recordings)
+})
+
+test('旧文件缺资源只提示并跳过，保留可用选书、说话人和其余处理材料', async () => {
+  const state = await load(), book = { id: randomUUID(), name: '港口', entries: [] }
+  await command({ type: 'global.save', config: { ...state.global, worldBooks: [book] } })
+  const before = (await load()).global
+  const template = (moduleId: string, config: Record<string, unknown>) => {
+    const mod = state.modules.find(m => m.moduleId === moduleId)!
+    return { moduleId, name: mod.name, configVersion: mod.configVersion, enabled: true, templateId: randomUUID(), config: { ...mod.defaultConfig, ...config } }
+  }
+  const panel = template('status-panel', { styleId: randomUUID() })
+  const process = template('before-generation', {})
+  const remaining = { source: 'entity', key: 'name' }
+  process.config.step = { ...process.config.step as object, contentInputs: [remaining, { source: { $instance: panel.templateId }, key: `${randomUUID()}:day` }] }
+  const file: EntityFile = { format: 'chatsupi.entity', version: 1, content: { name: '旧实体', images: {}, modules: [
+    template('world-books', { bookIds: [book.id, randomUUID()] }), panel, template('illustration', { presetId: randomUUID(), permanent: '油画' }),
+    template('character-speech', { voiceId: randomUUID(), speakers: [{ id: randomUUID(), name: '店长', aliases: '', voiceId: randomUUID() }] }), process,
+  ] } }
+  await page.reload()
+  await page.getByRole('navigation', { name: '实体和会话' }).getByRole('button', { name: '新建实体', exact: true }).click()
+  await page.getByRole('radio', { name: /从文件导入/ }).click()
+  await page.getByLabel('导入实体 JSON 文件').setInputFiles({ name: '旧实体.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(file)) })
+  const dialog = page.getByRole('dialog', { name: '新建实体', exact: true })
+  await expect(dialog.getByRole('alert')).toContainText('缺少 1 本世界书、1 个状态面板、1 个绘图预设、2 个音色')
+  await expect(dialog.getByRole('alert')).toContainText('跳过缺失的面板资料')
+  await dialog.getByRole('button', { name: '创建实体与会话' }).click(); await expect(dialog).toHaveCount(0)
+  const items = (await load()).entities.find(item => item.name === '旧实体')!.instances
+  expect(items.map(i => i.config)).toMatchObject([{ bookIds: [book.id] }, { styleId: null }, { presetId: '', permanent: '油画' },
+    { voiceId: null, speakers: [{ name: '店长', voiceId: null }] }, { step: { contentInputs: [remaining] } }])
+  const { templateId: instanceId, ...panelModule } = panel
+  const oldScene: SceneFile = { format: 'chatsupi.scene', version: 1, content: { name: '旧场景', images: {}, background: '',
+    members: [{ id: randomUUID(), name: '甲', instances: [] }], options: { memberFields: ['day'], instances: [{ ...panelModule, instanceId }] },
+  } }
+  const imported = await command({ type: 'scene.import', file: oldScene })
+  if (imported.kind !== 'session') throw new Error('场景导入失败')
+  const after = await load(imported.id)
+  expect(after.global).toEqual(before)
+  const scene = after.scenes.find(s => s.id === imported.sceneId)!
+  expect(scene.options?.memberFields).toBeUndefined()
+  expect(scene.options?.instances?.[0].config.styleId).toBeNull()
+  const example: EntityFile = JSON.parse(await readFile(resolve('examples/entities/归零站.chatsupi.entity.json'), 'utf8'))
+  const add = await command({ type: 'entity.scene', name: '主持人', sceneId: scene.id, revision: scene.revision, source: { file: example } })
+  if (add.kind !== 'entity') throw new Error('未导入场景专属实体')
+  const bundled = await load(), style = bundled.global.statusPanels![0].styles[0]
+  expect(style.name).toBe('归零站·轮回终端')
+  expect(bundled.entities.find(e => e.id === add.id)?.instances.at(-1)?.config.styleId).toBe(style.id)
+})
+
+test('批量导出只带各自选用的工作流，拒绝分享填有凭据的节点', async () => {
+  const state = await start(), owner = state.currentEntity!
+  const second = await command({ type: 'entity.create', name: '不绘图', presetId: null })
+  if (second.kind !== 'entity') throw new Error('未创建实体')
+  const preset = { id: randomUUID(), name: '画布', service: 'comfy' as const, port: 8188, outputNode: '2', workflow: JSON.stringify({
+    1: { class_type: 'Prompt', inputs: { text: '%prompt%' } }, 2: { class_type: 'SaveImage', inputs: { images: ['1', 0] } },
+  }) }
+  await command({ type: 'global.save', config: { ...state.global, imagePresets: [preset] } })
+  const mod = state.modules.find(m => m.moduleId === 'illustration')!
+  await command({ type: 'entity.save', ...owner, instances: [{ instanceId: randomUUID(), moduleId: mod.moduleId, configVersion: mod.configVersion,
+    name: mod.name, enabled: true, config: { ...mod.defaultConfig, presetId: preset.id } }], confirmedRemovedIds: [], confirmedSessionIds: [] })
+  await app.evaluate(({ dialog }, folder) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] }) }, profile)
+  const batch = () => page.evaluate(entityIds => window.chatsupiChat.exportNative({ format: 'chatsupi.entities', entityIds }), [owner.id, second.id])
+  await batch()
+  const folder = join(profile, (await readdir(profile)).find(f => f.startsWith('ChatsuPi-实体-'))!)
+  const files = await Promise.all((await readdir(folder)).sort().map(async file => JSON.parse(await readFile(join(folder, file), 'utf8'))))
+  expect(files.map(file => file.content.imagePresets)).toEqual([[preset], undefined])
+  const graph = JSON.parse(preset.workflow)
+  graph[1].inputs.api_key = '不可导出'
+  await command({ type: 'global.save', config: { ...(await load()).global, imagePresets: [{ ...preset, workflow: JSON.stringify(graph) }] } })
+  await expect(batch()).rejects.toThrow('凭据字段')
+  expect((await readdir(profile)).filter(f => f.startsWith('ChatsuPi-实体-'))).toHaveLength(1)
+})
+
 test('场景分享只携带选中的世界书，跨书库导入保留本机修改并恢复共享选书', async () => {
   const sender = await start(), entity = sender.currentEntity!
   const books = ['港口', '原实体资料', '灯塔', '未分享'].map(name => ({ id: randomUUID(), name, entries: [{

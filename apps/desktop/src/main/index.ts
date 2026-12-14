@@ -42,8 +42,8 @@ import { paletteWindowBackground } from '../shared/appearance-palette'
 import { guideModules, upgradeGuideDefaults } from '../presets/guide'
 import { migrateContextText, publicDownload, registerBuiltinModules, importSillyTavernWorldBook, importSillyTavernPreset } from '@chatsupi/modules'
 import { importRemoteImage } from './remote-image'
-import { sceneExportRequestSchema, type SceneFile, entityBatchExportSchema, entityExportRequestSchema, entityFileLimit, nativeFileSchema, type EntityFile, type NativeFile } from '@chatsupi/core/exchange'
-import { exportEntityFile, exportSceneFile } from './entity-file'
+import { shareSummary, sceneExportRequestSchema, type SceneFile, entityBatchExportSchema, entityExportRequestSchema, entityFileLimit, nativeFileSchema, type EntityFile, type NativeFile } from '@chatsupi/core/exchange'
+import { entityShare, sceneShare } from './entity-file'
 import { presetImportLimit, presetImportOptionsSchema } from '@chatsupi/core/preset-contracts'
 import { worldBookImportLimit } from '@chatsupi/core/world-books'
 import { assistantPreset } from '../presets/assistant'
@@ -437,15 +437,35 @@ async function bootstrap(): Promise<void> {
       const name = Array.from(file.content.name).filter(c => c.charCodeAt(0) >= 32 && !'<>:"/\\|?*'.includes(c)).slice(0, 64).join('').trim() || '未命名'
       return { json, name }
     }
-    const entityFile = (id: string) => exportEntityFile(mediaChat.entity(id), registry.list(), store.configs.global().characterProfiles ?? [], images)
     const batch = entityBatchExportSchema.safeParse(input)
+    const request = entityExportRequestSchema.safeParse(input)
+    const scene = sceneExportRequestSchema.safeParse(input)
+    const shares = []
+    if (batch.success || request.success || scene.success) {
+      const global = store.configs.global(), catalog = registry.list()
+      const entity = (id: string) => entityShare(mediaChat.entity(id), catalog, global)
+      if (batch.success) for (const id of batch.data.entityIds) shares.push(entity(id))
+      if (request.success) shares.push(entity(request.data.entityId))
+      if (scene.success) shares.push(sceneShare(mediaChat.scenes.group(scene.data.sceneId), id => mediaChat.entity(id), catalog, global))
+    }
+    const voices = new Map(shares.flatMap(share => share.privateVoices.map(v => [v.id, v.name] as const)))
+    let includePrivate = false
+    if (voices.size) {
+      const choice = await dialog.showMessageBox(window, {
+        type: 'question', message: `要一起分享 ${voices.size} 个私有音色吗？`,
+        detail: `${[...voices.values()].join('、')}\n一并导出会包含这些音色的参考录音、逐字稿或云端音色 ID。请确认你有权分享。不含私有音色时只保留引用。`,
+        buttons: ['不含私有音色', '一并导出', '取消'], defaultId: 0, cancelId: 2, noLink: true,
+      })
+      if (choice.response === 2) return false
+      includePrivate = choice.response === 1
+    }
     if (batch.success) {
-      const destination = await dialog.showOpenDialog(window, { title: '选择导出位置，将新建实体文件夹', properties: ['openDirectory', 'createDirectory'] })
+      const destination = await dialog.showOpenDialog(window, { title: '选择导出位置，将新建实体文件夹（含所选资源）', properties: ['openDirectory', 'createDirectory'] })
       if (destination.canceled || !destination.filePaths[0]) return false
       const folder = await mkdtemp(join(destination.filePaths[0], 'ChatsuPi-实体-'))
-      for (const [index, id] of batch.data.entityIds.entries()) {
+      for (const [index, share] of shares.entries()) {
         try {
-          const { json, name } = prepare(entityFile(id))
+          const { json, name } = prepare(share.file(images, speechStore, includePrivate))
           await writeFile(join(folder, `${String(index + 1).padStart(3, '0')}-${name}.json`), json, { flag: 'wx' })
         } catch (error) {
           throw new Error(`已导出 ${index} 个实体到 ${folder}。第 ${index + 1} 个导出失败：${error instanceof Error ? error.message : String(error)}`)
@@ -453,14 +473,11 @@ async function bootstrap(): Promise<void> {
       }
       return true
     }
-    const request = entityExportRequestSchema.safeParse(input)
-    const scene = sceneExportRequestSchema.safeParse(input)
-    const file = scene.success ? exportSceneFile(mediaChat.scenes.group(scene.data.sceneId), id => mediaChat.entity(id), registry.list(), store.configs.global(), images)
-      : request.success ? entityFile(request.data.entityId) : nativeFileSchema.parse(input)
+    const file = shares.length ? shares[0].file(images, speechStore, includePrivate) : nativeFileSchema.parse(input)
     const kind = file.format === 'chatsupi.scene' ? '场景' : file.format === 'chatsupi.character' ? '角色设定' : file.format === 'chatsupi.entity' ? '实体' : '预设'
     const { json, name } = prepare(file)
-    const books = file.format === 'chatsupi.scene' && file.content.worldBooks?.length
-    const title = books ? `导出场景（含 ${books} 本世界书全文）` : `导出${kind}`
+    const summary = 'images' in file.content && shareSummary(file.content)
+    const title = summary ? `导出${kind}（含${summary}）` : `导出${kind}`
     const result = await dialog.showSaveDialog(window, { title, defaultPath: join(app.getPath('downloads'), file.format === 'chatsupi.scene' ? `${name}.chatsupi.scene.json` : `${kind}-${name}.json`), filters: [{ name: 'ChatsuPi JSON', extensions: ['json'] }] })
     if (result.canceled || !result.filePath) return false
     await writeFile(result.filePath, json, 'utf8')

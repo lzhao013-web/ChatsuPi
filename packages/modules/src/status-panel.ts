@@ -46,6 +46,7 @@ function placementTool(slots: readonly ResourceSlot[]): ToolContribution {
 
 export const statusPanel: ModuleDefinition<StatusPanelBinding> = {
   moduleId: statusPanelModuleId, name: '状态面板', version: '2.0.0', configVersion: statusPanelConfigVersion, scenePolicy: 'replace', repeatable: false,
+  shareBindings: { styleId: 'panel' },
   configSchema: statusPanelBindingSchema, defaultConfig: { styleId: null }, statusBinding: (config) => config,
   editor: {
     category: 'content', description: '引用状态面板库中的面板，为实体设置初始值，在会话中操作和结算状态。',

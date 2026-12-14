@@ -1,9 +1,10 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { statusPanelImportLimit, statusPanelSchema, type StatusAction, type StatusPanel } from '../packages/core/src/contracts/status-panel'
+import type { EntityFile } from '../packages/core/src/contracts/exchange'
+import { statusPanelImportLimit, statusPanelModuleId, statusPanelSchema, type StatusAction, type StatusPanel } from '../packages/core/src/contracts/status-panel'
 import { chapters, courseOrder } from '../apps/desktop/src/renderer/src/chat/practice-course'
 
-// 同一份课程既生成可独立导入的状态面板，也用于桌面端的目录和快捷操作。
+// 操作向导实体和可独立导入的状态面板共用同一份课程。
 const css = readFileSync(new URL('./practice-panel.css', import.meta.url), 'utf8').replaceAll('\r\n', '\n')
 const escape = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll("'", '&#39;')
 const when = (title: string) => ({ field: 'step', op: 'eq' as const, value: title })
@@ -50,7 +51,19 @@ ${[[step.question, step.help], ...step.alternatives ?? []].map(([question, help]
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const output = JSON.stringify(practicePanel(), null, 2) + '\n'
+  const panel = practicePanel()
+  const output = JSON.stringify(panel, null, 2) + '\n'
   if (Buffer.byteLength(output) > statusPanelImportLimit) throw new Error('课程导航文件超出面板导入上限')
+
+  const entityUrl = new URL('../examples/entities/ChatsuPi操作向导.chatsupi.entity.json', import.meta.url)
+  const entity: EntityFile = JSON.parse(readFileSync(entityUrl, 'utf8'))
+  const navigation = entity.content.modules.find(item => item.moduleId === statusPanelModuleId)
+  if (!navigation) throw new Error('操作向导缺少状态面板模块')
+  const { html, css, ...behavior } = panel
+  const style = { id: '06ac6bf7-7142-4c5f-b998-1c62155c0f97', name: navigation.name, html, css }
+  navigation.config.styleId = style.id
+  entity.content.statusPanels = [{ id: '388572d6-a098-4729-951c-90779184c233', ...behavior, styles: [style] }]
+
+  writeFileSync(entityUrl, JSON.stringify(entity, null, 2) + '\n')
   writeFileSync(new URL('../examples/entities/操作向导练习/课程导航.json', import.meta.url), output)
 }

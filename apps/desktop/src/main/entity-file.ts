@@ -1,36 +1,88 @@
 import { appearanceImageIds } from '@chatsupi/core/appearance'
 import type { Entity, ModuleInstance, Scene } from '@chatsupi/core/chat-contracts'
-import type { CharacterProfile } from '@chatsupi/core/character'
 import type { GlobalConfiguration } from '@chatsupi/core/configuration'
-import { entityFileLimit, portableModules, sceneBookReferences, sceneFileSchema, sceneImageIds, type SceneFile, type EntityFile } from '@chatsupi/core/exchange'
+import { entityFileLimit, entityFileSchema, portableImagePreset, portableModules, sceneFileSchema, sceneImageIds, shareReferences, type ShareResources } from '@chatsupi/core/exchange'
+import { inspectWorkflow } from '@chatsupi/core/illustration'
 import type { ModuleDescriptor } from '@chatsupi/core/preset-contracts'
 import { templatesFromInstances } from '@chatsupi/core/presets'
+import { speechVoices, type VoicePreset } from '@chatsupi/core/speech'
+import type { SpeechStore } from '@chatsupi/core/speech-store'
 import type { ImageAssets } from './image-assets'
 
-export function exportEntityFile(entity: Entity, modules: ModuleDescriptor[], profiles: CharacterProfile[], assets: ImageAssets): EntityFile {
+function privateVoice({ reference, transcript, remote }: VoicePreset) {
+  return !!reference || !!transcript || !!remote && !speechVoices[remote.provider].some(([id]) => id === remote.voiceId)
+}
+
+function containsCredential(value: unknown): boolean {
+  if (!value || typeof value !== 'object') return false
+  return Object.entries(value).some(([key, field]) => {
+    if (typeof field !== 'string') return containsCredential(field)
+    return !!field.trim() && /^(?:(?:api|secret)[-_]?key|(?:api|access|auth|bearer|refresh)[-_]?token|token|password|authorization|client[-_]?secret)$/i.test(key)
+  })
+}
+
+/** 先确定本次分享清单，用户选择后才读取录音。批量导出也只逐份读取媒体。 */
+function resources(source: Parameters<typeof shareReferences>[0], modules: ModuleDescriptor[], global: GlobalConfiguration, images: Set<string>) {
+  const { ids } = shareReferences(source, modules)
+  const worldBooks = global.worldBooks?.filter(item => ids.worldBooks.has(item.id)) ?? []
+  const statusPanels = global.statusPanels?.flatMap(group => {
+    const styles = group.styles.filter(style => ids.statusPanels.has(style.id))
+    return styles.length ? [{ ...group, styles }] : []
+  }) ?? []
+  const imagePresets = global.imagePresets?.filter(item => ids.imagePresets.has(item.id)).map(portableImagePreset) ?? []
+  for (const preset of imagePresets) {
+    if (preset.service !== 'comfy') continue
+    const { wf } = inspectWorkflow(preset.workflow, preset.outputNode)
+    if (containsCredential(wf)) throw new Error(`绘图预设「${preset.name}」的工作流中含有凭据字段，请清空后再导出。`)
+  }
+  const voices = global.voiceLibrary?.filter(item => ids.voiceLibrary.has(item.id)) ?? []
+  if (worldBooks.length !== ids.worldBooks.size) throw new Error('所选世界书已不存在，请重新选书后导出。')
+  if (statusPanels.flatMap(group => group.styles).length !== ids.statusPanels.size) throw new Error('所选状态面板已不存在，请重新选择后导出。')
+  if (imagePresets.length !== ids.imagePresets.size) throw new Error('所选绘图预设已不存在，请重新选择后导出。')
+  if (voices.length !== ids.voiceLibrary.size) throw new Error('所选音色已不存在，请重新选择后导出。')
+  return {
+    privateVoices: voices.filter(privateVoice),
+    read(assets: ImageAssets, speech: SpeechStore, includePrivate: boolean) {
+      const voiceLibrary = voices.filter(item => includePrivate || !privateVoice(item))
+      const recordings: Record<string, string> = {}, pictures: Record<string, string> = {}
+      let size = 0
+      const encode = (bytes: Buffer) => {
+        size += 4 * Math.ceil(bytes.length / 3)
+        if (size > entityFileLimit) throw new Error('媒体素材超过 128 MiB，请减少素材后再导出。')
+        return bytes.toString('base64')
+      }
+      for (const { reference, name } of voiceLibrary) {
+        if (!reference || recordings[reference.id]) continue
+        const bytes = speech.reference(reference.id)
+        if (!bytes) throw new Error(`「${name}」的参考录音已不存在，请重新选择后导出。`)
+        recordings[reference.id] = encode(bytes)
+      }
+      for (const id of images) {
+        assets.assertExists(id)
+        pictures[id] = encode(assets.read(id))
+      }
+      const attached: ShareResources = {
+        ...(worldBooks.length && { worldBooks }), ...(statusPanels.length && { statusPanels }),
+        ...(imagePresets.length && { imagePresets }), ...(voiceLibrary.length && { voiceLibrary }),
+        ...(Object.keys(recordings).length && { recordings }),
+      }
+      return { ...attached, images: pictures }
+    },
+  }
+}
+
+export function entityShare(entity: Entity, modules: ModuleDescriptor[], global: GlobalConfiguration) {
   const { name, imageLibrary, replyDisplayMode } = entity
   const appearance = entity.appearance && { ...entity.appearance, cover: null }
-  const images = readImages(new Set([...appearanceImageIds(appearance), ...(imageLibrary ?? []).map(item => item.id)]), assets)
-  return { format: 'chatsupi.entity', version: 1, content: {
-    name, modules: portableModules(templatesFromInstances(entity.instances), modules, profiles), images,
-    ...(appearance && { appearance }), ...(imageLibrary && { imageLibrary }), ...(replyDisplayMode && { replyDisplayMode }),
-  } }
+  const images = new Set([...appearanceImageIds(appearance), ...(imageLibrary ?? []).map(item => item.id)])
+  const content = { name, modules: portableModules(templatesFromInstances(entity.instances), modules, global.characterProfiles ?? []),
+    ...(appearance && { appearance }), ...(imageLibrary && { imageLibrary }), ...(replyDisplayMode && { replyDisplayMode }) }
+  const attached = resources(content, modules, global, images)
+  return { privateVoices: attached.privateVoices, file: (...args: Parameters<typeof attached.read>) =>
+    entityFileSchema.parse({ format: 'chatsupi.entity', version: 1, content: { ...content, ...attached.read(...args) } }) }
 }
 
-function readImages(ids: Set<string>, assets: ImageAssets) {
-  const images: Record<string, string> = {}
-  let encodedSize = 0
-  for (const id of ids) {
-    assets.assertExists(id)
-    const bytes = assets.read(id)
-    encodedSize += 4 * Math.ceil(bytes.length / 3)
-    if (encodedSize > entityFileLimit) throw new Error('图片素材超过 128 MiB，请减少图片素材后再导出。')
-    images[id] = bytes.toString('base64')
-  }
-  return images
-}
-
-export function exportSceneFile(scene: Scene, entity: (id: string) => Entity, modules: ModuleDescriptor[], global: Pick<GlobalConfiguration, 'characterProfiles' | 'worldBooks'>, assets: ImageAssets): SceneFile {
+export function sceneShare(scene: Scene, entity: (id: string) => Entity, modules: ModuleDescriptor[], global: GlobalConfiguration) {
   const portable = (instances: ModuleInstance[]) => portableModules(instances, modules, global.characterProfiles ?? [])
   const options = { ...scene.options }
   delete options.modelProfileId
@@ -47,9 +99,7 @@ export function exportSceneFile(scene: Scene, entity: (id: string) => Entity, mo
     return { id, name, instances: portable(instances), appearance, imageLibrary, replyDisplayMode, profile }
   })
   const content = { name: scene.name, background: scene.background, members, options }
-  const { ids } = sceneBookReferences(content, modules)
-  const worldBooks = (global.worldBooks ?? []).filter(book => ids.has(book.id))
-  if (worldBooks.length !== ids.size) throw new Error('场景或成员选中的世界书已不存在，请重新选书后导出。')
-  const images = readImages(sceneImageIds(content), assets)
-  return sceneFileSchema.parse({ format: 'chatsupi.scene', version: 1, content: { ...content, images, ...(worldBooks.length && { worldBooks }) } })
+  const attached = resources(content, modules, global, sceneImageIds(content))
+  return { privateVoices: attached.privateVoices, file: (...args: Parameters<typeof attached.read>) =>
+    sceneFileSchema.parse({ format: 'chatsupi.scene', version: 1, content: { ...content, ...attached.read(...args) } }) }
 }

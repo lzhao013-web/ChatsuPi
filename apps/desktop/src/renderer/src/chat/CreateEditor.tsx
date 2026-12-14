@@ -1,6 +1,6 @@
 import { moduleFieldValues, type CharacterProfile } from '@chatsupi/core/character'
-import { entityFileLimit, entityFileSchema, type EntityFile } from '@chatsupi/core/exchange'
-import { useId, useLayoutEffect, useRef, useState } from 'react'
+import { entityFileLimit, entityFileSchema, shareImport, shareSummary, type EntityFile } from '@chatsupi/core/exchange'
+import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ArrowUpRight, Check, FileInput, FolderOpen, Layers3, PanelsTopLeft, Search, Sparkles } from 'lucide-react'
 import type { ChatCommand, ChatState, Scene } from '@chatsupi/core/chat-contracts'
 import type { ModuleTemplate, ModuleDescriptor } from '@chatsupi/core/preset-contracts'
@@ -76,11 +76,18 @@ export function CreateEditor({ state, initialSource, scene, create, save, close 
   const name = isFile ? fileName : regularName
   const preset = source.kind === 'preset' ? state.presets.find(item => item.id === source.id) : undefined
   const content = isFile ? draft?.file.content : preset
+  const resources = useMemo(() => {
+    if (!isFile || !draft) return null
+    try {
+      const { warning } = shareImport(draft.file.content, state.modules, state.global)
+      return { summary: shareSummary(draft.file.content), warning }
+    } catch (cause) { return { issue: cause instanceof Error ? cause.message : '文件中的资源配置无效。' } }
+  }, [isFile, draft, state.modules, state.global])
   const items = content?.modules ?? []
   const moduleNames = new Map(state.modules.map((item) => [item.moduleId, item.name]))
   const moduleVersions = new Map(state.modules.map((item) => [item.moduleId, item.configVersion]))
   const issues = source.kind === 'preset' ? (preset ? state.presetIssues[preset.id] : ['选择的预设已不存在，请重新选择。'])
-    : items.filter(item => moduleVersions.get(item.moduleId) !== item.configVersion).map(item => `「${item.name}」的模块或版本不可用。`)
+    : resources?.issue ? [resources.issue] : items.filter(item => moduleVersions.get(item.moduleId) !== item.configVersion).map(item => `「${item.name}」的模块或版本不可用。`)
   const effectiveModelId = state.global.models.some((item) => item.id === modelId) ? modelId : state.global.defaultModelProfileId
   const effectivePersonaId = personaId && state.global.personas.some((item) => item.id === personaId) ? personaId : ''
   const selectedPersona = state.global.personas.find((item) => item.id === effectivePersonaId)
@@ -196,7 +203,8 @@ export function CreateEditor({ state, initialSource, scene, create, save, close 
               </div>}
             </section>
             {issues.map((issue, index) => <p key={index} className="error-box">{issue}</p>)}
-            {isFile && draft && <p className="create-resource-note">世界书、状态面板、绘图预设和音色只保留引用。请确认本机有对应资源。</p>}
+            {resources?.summary && <p className="create-resource-note">随附 {resources.summary}，不覆盖本机资源。</p>}
+            {resources?.warning && <p className="warning-box" role="alert">{resources.warning}</p>}
             <section className="create-entity-fields" aria-label={scene ? '专属实体名称' : '名称与首个会话设置'}>
               <h3 className="create-step"><small>02</small>{scene ? '加入场景名册' : '名称与首个会话'}</h3>
               <label>实体名称<input ref={nameInput} maxLength={120} value={name} disabled={isFile && !draft} placeholder="选择文件后可改名" onChange={(event) => (isFile ? setFileName : setRegularName)(event.target.value)} /></label>
