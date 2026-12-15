@@ -3,17 +3,24 @@ import { imageAssetIdSchema } from '@chatsupi/core/appearance'
 import type { ContentSnapshot, DisplayResource } from '@chatsupi/core/entity-content'
 import { imageUrl } from './Appearance'
 import { createPortal } from 'react-dom'
+import themeCss from './status-theme.css?inline'
 import layoutCss from './status-layout.css?inline'
 import controlsCss from './status-controls.css?inline'
 
-// 文档骨架不插入设计内容。样式表作为文本节点传入，字段和控件仍由应用渲染。
-const frameDocument = (images: string, audio: string) => `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+// 仅旧模板使用组件样式。自定义模板共享主题变量和容器，设计 CSS 作为文本节点单独插入。
+const legacyCss = `body { font: 13px/1.5 var(--font-sans); color: var(--foreground); }
+:where(button) { border: 0; background: none; padding: 0; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+${layoutCss}\n${controlsCss}`
+const frameDocument = (images: string, audio: string, custom: boolean) => `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data: ${images}; media-src ${audio || "'none'"}; base-uri 'none'; form-action 'none'">
-<style>html { overflow: hidden; } html[data-scroll] { overflow: auto; } body { margin: 0; display: flow-root; font: 13px/1.5 var(--font-sans); color: var(--foreground); } :where(button) { border: 0; background: none; padding: 0; } .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } ${layoutCss}\r\n${controlsCss}</style>
+<style>html { overflow: hidden; } html[data-scroll] { overflow: auto; } :where(body) { margin: 0; display: flow-root; }
+${themeCss}\n${custom ? '' : legacyCss}</style>
 </head><body></body></html>`
 const themeVariables = ['--dialogue-foreground', '--surface', '--foreground', '--muted-foreground', '--border', '--primary', '--danger', '--font-sans', '--font-character', '--font-mono', '--reading-font-dialogue', '--reading-font-code']
 
-export function StatusStyleFrame({ title, css, sources, resources, children }: {
+export function StatusStyleFrame({ title, css, custom, sources, resources, children }: {
+  custom: boolean
   resources?: readonly DisplayResource[]
   sources?: ContentSnapshot
   title: string; css: string; children: ReactNode
@@ -55,8 +62,8 @@ export function StatusStyleFrame({ title, css, sources, resources, children }: {
   const permitted = [...Object.values(sources ?? {}), ...resources?.map(r => r.content) ?? []]
   const audio = [...new Set(permitted.flatMap(item => 'kind' in item && item.kind === 'audio' && imageAssetIdSchema.safeParse(item.value).success ? [`chatsupi-audio://local/asset/${item.value}.wav`] : []))].sort().join(' ')
   const images = [...new Set(permitted.flatMap(item => 'kind' in item && item.kind === 'image' && imageAssetIdSchema.safeParse(item.value).success ? [imageUrl(item.value)] : []))].sort().join(' ')
-  return <div className={css.trim() ? 'status-style-shell' : 'status-style-shell is-default-surface'}>
-    <iframe className="status-style-frame" title={title} ref={frame} sandbox="allow-same-origin" srcDoc={frameDocument(images, audio)}
+  return <div className={custom || css.trim() ? 'status-style-shell' : 'status-style-shell is-default-surface'}>
+    <iframe className="status-style-frame" title={title} ref={frame} sandbox="allow-same-origin" srcDoc={frameDocument(images, audio, custom)}
       onLoad={(event) => setDoc(event.currentTarget.contentDocument)} />
     {doc && createPortal(<style>{css}</style>, doc.head)}
     {doc && createPortal(children, doc.body)}

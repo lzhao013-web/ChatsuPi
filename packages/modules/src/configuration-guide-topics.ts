@@ -128,15 +128,15 @@ export const guideTopics = [
     ],
   },
   {
-    topic: 'panel-schema', title: '面板完整参数与可用示例（按需读取）', keywords: '状态面板 JSON Schema assemble_status_panel design panel-field panel-actions',
+    topic: 'panel-schema', title: '面板完整参数与可用示例（按需读取）', keywords: '状态面板 JSON Schema assemble_status_panel design panel-text panel-each panel-meter panel-action panel-field panel-actions',
     lines: ['用 topic:"panel-schema" 查阅 assemble_status_panel 输入结构，properties.design.description 内含写法和完整示例。预览和修改步骤见 panel-design。'],
   },
   {
     topic: 'panel-resources', title: '面板绑定资料、接管图片与投递音频', keywords: '插槽 资源 面板图集 panel-content panel-resources place_resource',
     lines: [
-      '固定引用一个来源：<panel-content slot="portrait" type="image" label="立绘"></panel-content>。在 contentBindings 按 slot 绑定 inspect_status_panel 返回的 contentSources.ref，别猜 ID。只展示资料可用 fields:[]；绑定不会把资料额外发给模型。',
-      '自动收纳插画：<panel-resources type="image" label="插画" sources="reply"></panel-resources>。同一类型最多一个自动接管区。省略 sources 会接管全部同类来源。回复后自动配音用 type="audio" 的自动接管区。',
-      '只投递选中的资源：<panel-resources slot="scene_art" type="image" label="场景图"></panel-resources>。带 slot 不写 sources。正文模型用 place_resource 传 slot 和本会话 resourceId；语音先用 generate_speech。接管、投递都不替代生成授权。',
+      '固定引用一个来源：<panel-content slot="portrait" type="image" label="立绘"><panel-value></panel-value></panel-content>。在 contentBindings 按 slot 绑定 inspect_status_panel 返回的 contentSources.ref，别猜 ID。只展示资料可用 fields:[]；绑定不会把资料额外发给模型。',
+      '自动收纳插画：<panel-resources type="image" label="插画" sources="reply"><figure><panel-value></panel-value></figure></panel-resources>。同一类型最多一个自动接管区。省略 sources 会接管全部同类来源。回复后自动配音用 type="audio" 的自动接管区。',
+      '只投递选中的资源：<panel-resources slot="scene_art" type="image" label="场景图"><panel-value></panel-value></panel-resources>。带 slot 不写 sources。正文模型用 place_resource 传 slot 和本会话 resourceId；语音先用 generate_speech。接管、投递都不替代生成授权。',
     ],
   },
   {

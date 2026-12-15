@@ -53,7 +53,7 @@ export class RunTools {
     this.store.saveStep(step)
     this.notify({ kind: 'step', step })
   }
-  private failure(call: ToolCallRecord, code: ToolFailureCode, message: string) {
+  private failure(call: Pick<ToolCallRecord, 'name'>, code: ToolFailureCode, message: string) {
     const item = this.resolved.find(t => t.tool.name === call.name)
     return item?.failureFormat === 'json' ? JSON.stringify({ status: code, message }) : message
   }
@@ -171,10 +171,22 @@ export class RunTools {
     this.approved.set(toolCall.id, { name: item.tool.name, args, apply: change?.apply })
     return undefined
   }
+  private withArgumentCheck({ tool, validateArguments }: MainTool) {
+    if (!validateArguments) return tool
+    return { ...tool, prepareArguments: (raw: unknown) => {
+      try { validateArguments(businessArguments(raw)) }
+      catch (error) {
+        if (error instanceof ToolError) throw new Error(this.failure(tool, 'invalid_arguments', error.message))
+        throw new Error(this.failure(tool, 'failed', '工具参数校验失败'))
+      }
+      return tool.prepareArguments ? tool.prepareArguments(raw) : raw
+    } }
+  }
   tools(context: Pick<ToolExecutionContext, 'modelAcceptsImages'> = { modelAcceptsImages: false }): AgentTool[] {
     const placeable = new Set(this.resolved.flatMap(({ resourceSlots }) => resourceSlots?.map(({ type }) => type) ?? []))
     const acceptsImageResource = this.resolved.some(({ tool }) => 'imageInput' in tool && tool.imageInput)
-    return this.resolved.map(({ tool, approvalText, info, resourceSlots, onResourcesPublished }) => ({ ...tool, execute: async (id, args, signal, update) => {
+    return this.resolved.map(item => ({ ...this.withArgumentCheck(item), execute: async (id, args, signal, update) => {
+      const { tool, approvalText, info, resourceSlots, onResourcesPublished } = item
       signal?.throwIfAborted()
       const approved = this.approved.get(id)
       if (!approved || approved.name !== tool.name) throw new ToolError('本次工具调用未获准或已执行')

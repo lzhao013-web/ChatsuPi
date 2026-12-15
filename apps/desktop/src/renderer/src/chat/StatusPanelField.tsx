@@ -1,11 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { contentKind, contentKindLabels, resourceSourceLabels, resourceSourcesFor, type ContentKind, type ResourceSource } from '@chatsupi/core/entity-content'
 import { RotateCcw, Smartphone, Sparkles } from 'lucide-react'
-import { actionStartsReply, describeStatusAutomaticResources, replyActionKinds, statusActionEffect, statusActionEvent, statusContentSlots, statusContentTag, statusContextText, statusFieldAllowsModelAction, statusFieldEvolution, statusModelActions, statusPanelSchema, statusValidationMessage, statusValues, validStatusValue, type StatusActionRecord, type StatusDesignCharacter, type StatusPanel, type StatusValues } from '@chatsupi/core/status-panel'
+import { actionStartsReply, describeStatusAutomaticResources, parseStatusTemplate, replyActionKinds, statusActionEffect, statusActionEvent, statusContentSlots, statusContentTag, statusContextText, statusFieldAllowsModelAction, statusFieldEvolution, statusModelActions, statusPanelSchema, statusValidationMessage, statusValues, validStatusValue, type StatusActionRecord, type StatusDesignCharacter, type StatusPanel, type StatusValues } from '@chatsupi/core/status-panel'
 import type { GlobalConfiguration } from '@chatsupi/core/configuration'
 import { Button } from '../components/ui/button'
 import { ModelOptions } from './ModelOptions'
-import { panelActionNames, StatusActionHistory, StatusActionList, statusReplyActionTrial } from './StatusActions'
+import { StatusActionHistory } from './StatusActions'
+import { panelActionNames } from './StatusActionList'
 import { StatusPanelContent, StatusValueControl, statusControlValue } from './StatusPanel'
 import travelSample from '../../../../../../examples/status-panels/旅行角色卡.json'
 import editingSample from '../../../../../../examples/status-panels/审稿工作台.json'
@@ -190,8 +191,10 @@ export function StatusPanelField({ name, setName, design, change, lockedFields, 
         let n = 1; while (used.has(`source_${n}`)) n++
         const target = displayMode === 'automatic' ? { mode: 'automatic' as const, sources: selectedSources } : { mode: displayMode,
           slot: displayMode === 'source' ? `source_${n}` : `target_${crypto.randomUUID().replaceAll('-', '').slice(0, 20)}` }
-        const tag = statusContentTag(slotType, slotLabel.trim(), target)
-        const next = statusPanelSchema.safeParse({ fields: [], ...design, html: design ? `${design.html}\n${tag}` : tag })
+        const tag = statusContentTag(slotType, slotLabel.trim(), target, !design || parseStatusTemplate(design.html).custom)
+        const next = statusPanelSchema.safeParse(design ? { ...design, html: `${design.html}\n${tag}` } : {
+          fields: [], html: tag, css: 'figure { margin: 0; color: var(--status-ink); font: 14px/1.5 var(--font-sans); overflow-wrap: anywhere } figure :is(button, img, audio) { max-width: 100% } figure button { padding: 0; background: none; border: 0 }',
+        })
         if (!next.success) { setError(statusValidationMessage(next.error)); return }
         setPrevious(design); change(next.data); setSlotLabel(''); setError('')
       }}>加入模板</Button>
@@ -230,13 +233,12 @@ export function StatusPanelField({ name, setName, design, change, lockedFields, 
         </div>}
         <div ref={previewStage} className={`status-preview-stage${theme === 'app' ? '' : ' palette-preview'}`} data-theme={theme}>
           <div className="status-preview-viewport" data-narrow={narrow}>
-            <StatusPanelContent design={design} values={values} name="面板预览" controls={design.actions?.length || statusModelActions(design).length ? {
-              reply: statusReplyActionTrial(design, values, working),
-              fixed: !!design.actions?.length && <StatusActionList design={design} values={values} locked={working} preview perform={(action, changes) => {
+            <StatusPanelContent design={design} values={values} name="面板预览" controls={{
+              preview: true, locked: working, perform: (action, changes) => {
                 setOverrides({ ...values, ...Object.fromEntries(changes.map(({ field, value }) => [field, value])) })
                 setTrial([...trial, { id: crypto.randomUUID(), label: action.label, event: statusActionEvent(action), changes }])
-              }} />,
-            } : undefined} />
+              },
+            }} />
             {!!trial.length && <section className="status-action-log" aria-live="polite" aria-label="试用记录">
               <div className="status-design-actions"><h4>试用记录</h4><button type="button" className="text-button" onClick={resetTrial}>重置试用</button></div>
               <StatusActionHistory design={design} records={trial.slice(-5).reverse()} />
@@ -300,6 +302,7 @@ export function StatusPanelField({ name, setName, design, change, lockedFields, 
       <summary>手动编辑设计配置</summary>
       <div className="status-design-options">
         <p className="hint">可以编辑 HTML、CSS、字段、动作和对话联动。应用后可预览和试点。原组字段可以兼容扩展，删除或改变字段类型需另建字段组。</p>
+        <p className="hint">要自己编排按钮和说明，试用「审稿工作台」查看 panel-each 写法。使用新绑定后，整个面板的外观由 HTML 和 CSS 决定。</p>
         <label>设计 JSON<textarea className="status-config-source" value={source ?? (design ? JSON.stringify(design, null, 2) : '')} disabled={working} rows={12} onChange={(event) => setSource(event.target.value)} /></label>
         <Button type="button" disabled={source === null || working} variant="secondary" onClick={applySource}>应用到草稿</Button>
       </div>

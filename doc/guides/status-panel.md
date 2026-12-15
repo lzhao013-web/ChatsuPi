@@ -15,17 +15,27 @@
 手写 JSON 时，在 `html` 中加入以下标记。`slot` 是位置的稳定标识，具体来源保存在实体的面板实例上，不保存在共享样式里：
 
 ```html
-<panel-content slot="project_brief" type="text" label="项目说明"></panel-content>
+<panel-content slot="project_brief" type="text" label="项目说明">
+  <section class="brief">
+    <h3 panel-text="resource.label"></h3>
+    <p><panel-value></panel-value></p>
+  </section>
+</panel-content>
 ```
 
-`type` 支持 `text`、`image`、`audio`、`list`、`number`、`boolean`。用 `[data-slot="project_brief"]` 调整样式。要做纯资料卡，可使用空 `fields` 和至少一个 `panel-content` 标记。
+`type` 支持 `text`、`image`、`audio`、`list`、`number`、`boolean`。用 `.brief` 调整样式。要做纯资料卡，可使用空 `fields` 和至少一个 `panel-content` 标记。
 
 ### 按来源自动接管资源
 
 可以对设计模型说「做一个会话图集，收生成的插画和实体立绘，不放头像和背景」。模型会为图集选择来源。也可以在「添加只读内容位置 → 展示方式」选「接管这一类型的资源」，自行勾选「接管范围」。保存前，在样式预览上方核对每个区域会接管哪些来源。
 
 ```html
-<panel-resources type="image" label="会话图集" sources="portrait reply"></panel-resources>
+<panel-resources type="image" label="会话图集" sources="portrait reply">
+  <figure>
+    <panel-value></panel-value>
+    <figcaption panel-text="resource.label"></figcaption>
+  </figure>
+</panel-resources>
 ```
 
 `sources` 用空格分隔来源。`reply` 是会话产出，`module` 是模块公开内容。图片还可选 `avatar`（头像）、`portrait`（立绘）、`background`（氛围背景）、`library`（实体图片素材）。文本还可选 `name`（实体名称）。要接管全部同类来源，使用 `sources="all"`。旧模板省略 `sources` 时仍接管全部。每种类型最多有一个自动接管区域。
@@ -41,9 +51,11 @@
 只想把某一张场景图放进面板，而不是接管所有插画时，在「添加只读内容位置 → 展示方式」选「接收模型指定的资源」，再选类型并命名。启用该面板后，可以对模型说「画一张夜景并放进面板的场景图位置」。同一轮其他没有投递的图片仍按原规则展示。
 
 ```html
-<panel-resources slot="scene_art" type="image" label="场景图"></panel-resources>
-<panel-resources slot="announcement" type="audio" label="站内广播"></panel-resources>
-<panel-resources slot="checklist" type="list" label="下一步清单"></panel-resources>
+<panel-resources slot="scene_art" type="image" label="场景图"><panel-value></panel-value></panel-resources>
+<panel-resources slot="announcement" type="audio" label="站内广播"><panel-value></panel-value></panel-resources>
+<panel-resources slot="checklist" type="list" label="下一步清单">
+  <ol><template panel-each="resource.items"><li panel-text="item"></li></template></ol>
+</panel-resources>
 ```
 
 带 `slot` 的区域只接收明确投递的资源。模型可以通过 `place_resource` 使用消息附图或本会话工具返回的资源 ID，也可以直接投递文本、数值、是/否值或列表。例如，发两张图后说「把第二张放到场景图位置」，面板会使用对应的本机素材，原消息仍保留两张附图。也可以让模型先调用[角色语音工具](character-speech.md#让聊天模型合成语音)，再把返回的音频资源 ID 投递到「站内广播」。跨轮投递时，原回复的展示位置不变，新回复单独引用同一份资源。回复结束后才自动生成的语音和处理附文仍可用「接管这一类型的资源」展示。
@@ -55,7 +67,7 @@
 1. 打开「全局设置 → 模块 → 状态面板库 → 新建状态面板」，点「试用旅行角色卡」或「试用审稿工作台」。也可以导入[旅行角色卡](../../examples/status-panels/旅行角色卡.json)或[审稿工作台](../../examples/status-panels/审稿工作台.json)的 JSON。
 2. 在旅行角色卡点「短休」：补给减少，体力恢复，「赶路」亮起。把「调整预览数据」里的补给调到零，可以查看短休为什么不可用。在审稿工作台试点「开始逐段润色」后，可展开「查看试用状态如何进入对话」，检查改变的审稿约定。试用不发模型请求，也不改真实会话。
 3. 应用到库草稿并保存全局设置，然后在「实体设置 → 模块装配 → 状态面板」选择它。可以在「实体初始属性」覆盖初始值。同组字段共用类型、选项和固定范围。若体力绑定了「体力上限」字段，可为不同实体设不同上限。修改默认值不覆盖已结算或手动调整的会话值。
-4. 在聊天里的状态面板直接点击动作。第一条回复前，有动作或只读内容位置的状态面板显示在输入区上方。生成后，可用动作显示在对应成员最新状态面板的操作区。不可用动作收在「暂不可用」里，展开可查看原因。顶栏「定位当前状态面板」会展开并滚动到它，不打开弹窗。普通动作只更新该成员的状态。带 ✦ 的动作会先保存，再由该成员生成一条回复，不发送或清空输入框草稿。生成失败或停止时，已保存的动作不会撤回，不必再点一次。需修正文字或列表时，在同一个面板里点「编辑当前状态」。
+4. 在聊天里的状态面板直接点击动作。第一条回复前，有动作或只读内容位置的状态面板显示在输入区上方。生成后，动作显示在对应成员最新的状态面板。旅行角色卡把不可用动作收在「暂不可用」里，审稿工作台直接在按钮里显示原因。顶栏「定位当前状态面板」会展开并滚动到它，不打开弹窗。普通动作只更新该成员的状态。示例中带 ✦ 的动作会先保存，再由该成员生成一条回复，不发送或清空输入框草稿。生成失败或停止时，已保存的动作不会撤回，不必再点一次。需修正文字或列表时，在同一个面板里点「编辑当前状态」。
 
 每个动作可以设置多个条件和变更。条件全部满足且整批变更有效时，应用才保存结果。状态布局和对话约定随保存后的值更新。下一次生成会读取最近的已执行动作。结算从动作生效后的值开始，不重算已执行动作。要再改变同一个字段，模型须引用本轮原文中发生的新变化。对话约定只在其属性条件满足时随「当前状态」进入上下文。停用面板或排除、覆盖其上下文条目时，模型输入遵循会话的实际设置。
 
@@ -90,26 +102,66 @@
 
 可以直接对设计模型说「用复古手账的风格，把装备放进默认收起的章节，体力紧张时换成暖色渐变，窄窗口把操作放在标题下面」。分组、折叠和阅读顺序由 HTML 决定，尺寸、位置、颜色和响应式由 CSS 决定。只改外观不需要开启字段或行为的编辑权限。
 
-`html` 是 HTML 片段。普通标题、段落、列表、表格和折叠容器可以自由嵌套。应用的 `panel-*` 标记引用真实字段、资源和按钮，标记本身须为空并显式闭合。例如：
+在设计器试用[审稿工作台](../../examples/status-panels/审稿工作台.json)，展开「手动编辑设计配置」。在 `html` 里，`nav` 直接包含每个动作的 `button`。在 `css` 里，把 `nav` 的 `display: grid` 改成 `display: flex`，就可以让按钮按内容排成一行。改完点「应用到草稿」查看效果。试用[零号候车票](../../examples/status-panels/零号候车票.json)可以对照另一种做法：检票按钮像一枚印章，不可用原因另起一行。
+
+#### 编排按钮
+
+`template` 只重复其中的 HTML，不生成额外容器。下面把按钮文字和说明都放进按钮，让整块区域都能点击。也可以把 `small` 移到按钮外，或在两者外面加一个 `li`。
 
 ```html
-<section class="traveler">
-  <panel-field ref="energy" view="meter"></panel-field>
-  <details class="inventory">
-    <summary>✦ 装备与随身物品</summary>
-    <panel-field ref="inventory" label=""></panel-field>
-  </details>
-  <div class="low-energy" data-when='{"field":"energy","op":"lte","value":2}'>体力偏低</div>
-  <footer><panel-actions source="reply"></panel-actions></footer>
-</section>
+<nav class="actions" aria-label="面板动作">
+  <template panel-each="actions.fixed">
+    <button panel-action>
+      <strong panel-text="action.label"></strong>
+      <small panel-text="action.description"></small>
+    </button>
+  </template>
+</nav>
 ```
 
-- `panel-field` 的 `ref` 是字段 ID。`view` 默认为 `value`，可改成 `badge` 或数值用的 `meter`。可用 `label` 覆盖标签、`suffix` 增加单位、`hide-value` 隐藏数值文字。
-- `panel-actions` 用 `source="fixed"` 放固定按钮，用 `source="reply"` 放本轮按钮。各最多一处。没写插槽的按钮区显示在模板末尾。固定动作定义仍在 `actions`，本轮按钮仍在正文定稿后拟定。
-- `<details open>` 默认展开，不加 `open` 则默认收起。点击标题或用键盘切换。折叠不影响状态、模型输入或按钮权限。
-- `data-when` 接受字段条件 JSON。条件不满足时不渲染该元素。CSS 可用 `.traveler:has(.low-energy)` 对满足阈值的面板换色。选项和数值字段也提供 `data-value`。
+```css
+.actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.actions button { display: grid; gap: 4px; text-align: left; overflow-wrap: anywhere; }
+.actions [data-generate-reply] strong::before { content: '✦ '; }
+.actions [aria-disabled="true"] { opacity: .6; }
+@container status-panel (max-width: 360px) { .actions { grid-template-columns: 1fr; } }
+```
 
-用 `[data-layout-root]` 选择模板根，`[data-field="字段ID"]` 选择字段，`[data-slot]` 选择绑定内容，`[data-resource-type]` 选择资源区域。`[data-kind="actions"]` 和 `[data-kind="reply-actions"]` 分别选择两类按钮区。`[data-action-item="按钮ID"]` 包含按钮和说明，`[data-action="按钮ID"]` 只选择按钮。用 `@container status-panel` 按面板真实宽度排版。视觉重排不会改变 HTML 中的阅读和键盘顺序。可试用[零号候车票](../../examples/status-panels/零号候车票.json)切换宽、窄预览，或打开[归零站终端](../../examples/status-panels/归零站·轮回终端.json)查看折叠、渐变和条件样式的组合。
+- `actions.fixed` 重复固定动作，包括暂不可用的动作。`actions.reply` 重复本轮选项。各最多一处。没有选项时不生成重复项。可用 `.actions:not(:has(button))` 隐藏空容器。历史回合没有可执行动作。
+- 每个动作模板中必须有一个 `button panel-action`。按钮直接绑定当前动作，不写 ID 或事件。`action.label` 是按钮文字，`action.kind` 是行为类型。`action.description` 显示发送或预填的文字、状态变更或不可用原因。只需要不可用原因时用 `action.reason`。请让用户在点击前看得出会发送什么、是否生成回复。
+- 绑定后的元素保留 `panel-action`、`panel-text` 和 `panel-meter` 属性。按钮还可用 `[data-action="动作ID"]`、`[data-action-source="reply"]`、`[data-action-kind="chat.send"]`、`[data-generate-reply]` 和 `[aria-disabled="true"]`。改样式不能更换动作，也不能让不可用动作生效。
+- 编辑当前状态、最近动作、试用反馈和未在模板中安排的动作显示在自定义面板外，不占用模板内的行列。
+
+#### 绑定字段和进度条
+
+```html
+<header><span panel-text="field.energy.label"></span> <b panel-text="field.energy"></b> / <span panel-text="field.energy.max"></span></header>
+<div class="bar" panel-meter="energy"><i></i></div>
+<p data-when='{"field":"energy","op":"lte","value":2}'>体力偏低</p>
+<details>
+  <summary>装备与随身物品</summary>
+  <ul><template panel-each="field.inventory"><li panel-text="item"></li></template></ul>
+</details>
+```
+
+```css
+.bar { background: var(--status-line); }
+.bar i { display: block; width: var(--status-meter-percent); height: 6px; background: var(--status-accent); }
+```
+
+- `panel-text` 填充空元素的文本，不把值当成 HTML。`field.字段ID` 或 `field.字段ID.value` 读取值，`.label` 读取标签。列表默认用顿号连接，可用 `template panel-each="field.字段ID"` 逐项显示。动作和字段循环不能嵌套。
+- 数值字段还可读 `.min` 和 `.max`。`panel-meter` 绑定数值字段，提供进度语义和 `--status-meter-percent`，不绘制轨道或填充。实际最大值跟随 `maxFrom`。字段值和进度元素可用 `[data-field="字段ID"]` 选中，数值和选项还提供 `data-value`。
+- `data-when` 接受字段条件 JSON，条件不满足时不渲染该元素。`<details open>` 默认展开，不加 `open` 则默认收起。折叠不影响状态和模型输入。
+
+#### 资源、主题和旧样式
+
+`panel-content` 展开一次，`panel-resources` 按资源逐项展开。两者本身都不生成容器，样式写在里面或外面的普通元素上。用 `resource.label` 读取每项名称。内部放一个 `<panel-value></panel-value>` 输出内容，列表也可改用 `resource.items` 循环。图片保留查看大图按钮，音频保留播放器，尺寸由模板的 CSS 设置。示例见[显示所属实体和其他模块的内容](#显示所属实体和其他模块的内容)。
+
+`[data-layout-root]` 是模板根。用 `@container status-panel` 按面板宽度排版，用 `html[data-theme="dark"]` 区分深色主题。可引用 `--status-canvas`、`--status-ink`、`--status-muted`、`--status-line`、`--status-accent` 和 `--font-sans`。视觉重排不改变键盘顺序。
+
+使用 `panel-text`、`panel-meter`、`panel-each` 或在资源标签中编写子模板后，整块面板不再加载旧组件的 CSS。浏览器自带的 HTML 样式仍生效。只改旧面板配色时无需改写模板。原来用空的 `panel-field`、`panel-actions`、`panel-content` 和 `panel-resources` 的面板仍按原方式渲染。要换成自定义结构，建议先另存样式，再一起调整 HTML 和 CSS。
+
+旧模板中，`<panel-field ref="energy" view="meter"></panel-field>` 显示数值进度条。`view` 也可为 `badge` 或默认的 `value`。`<panel-actions source="fixed"></panel-actions>` 和 `<panel-actions source="reply"></panel-actions>` 放置两种按钮区，未指定的按钮区放在模板末尾。修改按钮排列时，对 `.status-action-list` 设置布局。`[data-action-item]` 包含按钮和说明，`[data-action]` 只选中按钮。
 
 HTML 和 CSS 各最多 32768 个字符。面板在隔离文档内渲染。模板允许展示用 HTML 和原生折叠，不执行脚本，也不接受表单、外链、内联样式或外部资源。背景图可用 `data:` 内嵌，实体和回复资源通过绑定呈现。
 

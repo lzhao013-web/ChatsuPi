@@ -63,5 +63,5 @@ it.each([
   { path: ['imageLibrary'], op: 'image' }, { path: ['imageLibrary'], op: 'image', value: true },
 ])('在选图或生成提议前指出错误的 value：%j', edit => {
   const item = settingsTools(access).find(item => item.toolId === 'edit-settings')!
-  expect(() => item.resolveTargets!({ scope: 'entity', target: '林', edits: [{ path: ['name'], value: '青林' }, edit] })).toThrow('edits.1.value')
+  expect(() => item.resolveTargets!({ scope: 'entity', target: '林', edits: [{ path: ['name'], value: '青林' }, edit] })).toThrow('edits[1].value')
 })

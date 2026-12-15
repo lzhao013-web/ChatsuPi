@@ -1,7 +1,10 @@
+@import './status-theme.css';
 @import './status-layout.css';
 @import './status-controls.css';
 
 .status-style-frame { display: block; width: 100%; height: 1px; max-height: 100vh; border: 0; }
+.status-panel-extras { display: grid; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+.status-panel-extras:empty { display: none; }
 .status-design > * + * { margin-block-start: 18px; }
 .status-design .settings-field-grid > label { min-width: 0; }
 .status-design .settings-field-grid :is(input, select) { min-block-size: 42px; border-radius: 8px; }

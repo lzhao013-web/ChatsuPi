@@ -21,7 +21,44 @@ describe('状态面板配置与变更', () => {
     expect(statusPanelSchema.safeParse({ ...panel, layout: [{ kind: 'meter', field: 'hp' }] }).success).toBe(false)
   })
 
+  it('原生元素绑定字段、列表与动作，按作用域校验模板内容和引用', () => {
+    const parse = (html: string) => statusPanelSchema.safeParse({ ...panel, fields: [...panel.fields,
+      { id: 'items', kind: 'list', label: '随身物品', initial: [], model: false }], html })
+    const actions = `<nav><template panel-each="actions.fixed"><button panel-action>
+      <b panel-text="action.label"></b><small panel-text="action.description"></small></button></template></nav>`
+    expect(parse(`<div panel-meter="hp"><span panel-text="field.hp"></span></div>
+      <ol><template panel-each="field.items"><li panel-text="item"></li></template></ol>${actions}`).success).toBe(true)
+    expect(parse(actions + '<panel-actions source="fixed"></panel-actions>').success).toBe(false)
+    expect(parse('<span panel-text="field.unknown"></span>').success).toBe(false)
+    expect(parse('<span panel-text="field.scene.max"></span>').success).toBe(false)
+    expect(parse('<div panel-meter="scene"></div>').success).toBe(false)
+    expect(parse('<template panel-each="field.hp"><li panel-text="item"></li></template>').success).toBe(false)
+    expect(parse(actions.replace('action.label', 'item')).success).toBe(false)
+    expect(parse(actions.replace('action.label', 'action.effect.text')).success).toBe(false)
+    expect(parse(actions.replace('<b ', '<b onclick="alert(1)" ')).success).toBe(false)
+    expect(parse(actions.replace('<b ', '<script></script><b ')).success).toBe(false)
+    expect(parse(actions.replace('<b ', `${actions}<b `)).success).toBe(false)
+  })
+
+  it('资源内的自定义结构保留接管和投递约束，不接受伪造的资源地址', () => {
+    const area = '<panel-resources type="image" slot="art" label="场景"><figure><panel-value></panel-value><figcaption panel-text="resource.label"></figcaption></figure></panel-resources>'
+    const parse = (html: string) => statusPanelSchema.safeParse({ fields: [], html })
+    expect(parse(area).success).toBe(true)
+    const list = '<panel-content slot="tasks" type="list" label="清单"><ol><template panel-each="resource.items"><li panel-text="item"></li></template></ol></panel-content>'
+    expect(parse(list).success).toBe(true)
+    expect(parse(list.replace('type="list"', 'type="text"')).success).toBe(false)
+    expect(parse(area + area).success).toBe(false)
+    expect(parse(area.replace('slot=', 'sources="reply" slot=')).success).toBe(false)
+    expect(parse(area.replace('<panel-value>', '<panel-value src="https://example.com">')).success).toBe(false)
+    expect(parse(area.replace('<panel-value></panel-value>', '<b>不渲染资源</b>')).success).toBe(false)
+  })
+
   it.each([
+    '<button>伪造动作</button>', '<button panel-action></button>', '<span panel-text="action.label"></span>',
+    '<template panel-each="actions.fixed"><button panel-action="send"></button></template>',
+    '<template panel-each="actions.fixed"><button panel-action formaction="https://example.com"></button></template>',
+    '<template panel-each="actions.fixed"><span panel-text="action.label"></span></template>',
+    '<template panel-each="fields.__proto__"><b></b></template>', '<panel-value></panel-value>',
     '<script>console.log(1)</script>', '<a href="https://example.com">外链</a>', '<img src="https://example.com/img.png">',
     '<section onclick="alert(1)"></section>', '<section style="color:red"></section>', '<form></form>',
     '<panel-field ref="hp" />', '<panel-field ref="hp">伪造值</panel-field>',

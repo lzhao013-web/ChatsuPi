@@ -1,37 +1,99 @@
-import { createElement, useMemo, type CSSProperties, type ReactNode } from 'react'
-import type { SlottedResource, ContentSnapshot } from '@chatsupi/core/entity-content'
+import { createElement, Fragment, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
+import type { SlottedResource, ContentResult, ContentSnapshot } from '@chatsupi/core/entity-content'
 import { ResourceValue } from './ResourceValue'
 import { matchesStatus, parseStatusTemplate, statusNumberMax, type StatusField, type StatusPanel,
   type StatusTemplateNode, type StatusValue, type StatusValues } from '@chatsupi/core/status-panel'
+import { sampleReplyActions, StatusActionList, type BoundAction, type StatusControls } from './StatusActionList'
 import { StatusStyleFrame } from './StatusStyleFrame'
 import './status-panel.css'
+
+type RenderScope = { item?: string; action?: BoundAction; resource?: { result: ContentResult; label: string; playback?: boolean } }
+
+function meterProps(field: Extract<StatusField, { kind: 'number' }>, values: StatusValues, label: string, suffix = '') {
+  const numeric = Number(values[field.id] ?? field.initial)
+  const max = statusNumberMax(field, values)
+  const indicator = Math.max(field.min, Math.min(max, numeric))
+  const percent = (indicator - field.min) / (max - field.min) * 100
+  return {
+    role: 'meter', 'aria-label': label, 'aria-valuemin': field.min, 'aria-valuemax': max, 'aria-valuenow': indicator,
+    'aria-valuetext': indicator !== numeric ? `${numeric}，不在当前范围内` : `${numeric}${suffix}`,
+    style: { '--status-meter-percent': `${percent}%` } as CSSProperties,
+  }
+}
 
 export function StatusPanelContent({ design, values, name, historical = false, controls, sources, resources }: {
   resources?: readonly SlottedResource[]
   sources?: ContentSnapshot
   design: StatusPanel; values: StatusValues; name: string; historical?: boolean
-  controls?: { fixed?: ReactNode; reply?: ReactNode; notice?: ReactNode; details?: ReactNode }
+  controls?: StatusControls
 }) {
   const template = useMemo(() => parseStatusTemplate(design.html), [design.html])
   const fieldMap = new Map(design.fields.map(field => [field.id, field]))
+  const missing = (ref: string) => historical && !Object.hasOwn(values, ref)
+  const [picked, setPicked] = useState('')
+  const replyActions = controls?.preview ? sampleReplyActions(design, values) : controls?.replyActions
+  const trialNote = controls?.preview && !!replyActions?.length && <p className="hint" role="status">{picked ? `试用点击：${picked}。未执行。` : '预览按钮仅用于试点。'}</p>
   const actionSources = new Set(template.bindings.flatMap(node => node.kind === 'panel-actions' ? [node.binding.source] : []))
-  const actions = (source: 'fixed' | 'reply', props?: Record<string, string | boolean>, key?: number) => {
-    const content = controls?.[source]
-    if (!content) return null
-    return <div key={key} {...props} className={`${source === 'fixed' ? 'status-operation-strip' : 'status-reply-actions'} ${props?.className ?? ''}`}
-      data-kind={source === 'fixed' ? 'actions' : 'reply-actions'}>{content}</div>
+  const actions = (source: 'fixed' | 'reply', props?: Record<string, string | boolean>, key?: number, children?: StatusTemplateNode[]) => {
+    if (historical || !controls || controls.editing) return null
+    const fromReply = source === 'reply'
+    const items = fromReply ? replyActions : design.actions
+    const practice = !fromReply && controls.practice
+    if (!items?.length && !practice) return null
+    const list = practice || <StatusActionList key={key} design={design} values={values} actions={items ?? []} fromReply={fromReply}
+      locked={controls.locked} preview={controls.preview} perform={fromReply && controls.preview ? action => setPicked(action.label) : controls.perform}
+      renderItem={children ? action => render(children, { action }) : undefined} />
+    if (children) return list
+    return <div key={key} {...props} className={`${fromReply ? 'status-reply-actions' : 'status-operation-strip'} ${props?.className ?? ''}`}
+      data-kind={fromReply ? 'reply-actions' : 'actions'}>
+      {fromReply && !controls.preview && <strong>本轮按钮</strong>}{list}{fromReply && !template.custom && trialNote}
+    </div>
   }
-  const render = (node: StatusTemplateNode, key: number): ReactNode => {
+  const render = (nodes: StatusTemplateNode[], scope: RenderScope = {}): ReactNode => nodes.map((node, key) => {
     if (typeof node === 'string') return node
     if (node.when && !matchesStatus(values, node.when)) return null
     if (node.kind === 'element') {
-      const props = { ...node.props, key }
-      return node.children.length ? createElement(node.tag, props, node.children.map(render)) : createElement(node.tag, props)
+      const { text, meter, tag } = node
+      const field = typeof text === 'object' ? fieldMap.get(text.ref) : undefined
+      const gauge = meter ? fieldMap.get(meter) : undefined
+      if ((field && missing(field.id)) || (meter && missing(meter))) return null
+      const bound = gauge ?? (typeof text === 'object' && text.part === 'value' ? field : undefined)
+      const props = { ...node.props, key,
+        ...(bound && { 'data-field': bound.id, 'data-value': bound.kind === 'choice' || bound.kind === 'number' ? values[bound.id] : undefined }),
+        ...(gauge?.kind === 'number' && meterProps(gauge, values, gauge.label)),
+        ...(tag === 'button' && scope.action?.button),
+      }
+      if (text) {
+        let value: StatusValue | undefined
+        if (typeof text === 'object' && field) {
+          if (text.part === 'value') value = values[field.id] ?? field.initial
+          else if (text.part === 'label') value = field.label
+          else if (field.kind === 'number') value = text.part === 'min' ? field.min : statusNumberMax(field, values)
+        } else if (text === 'item') value = scope.item
+        else if (text === 'resource.label') value = scope.resource?.label
+        else if (typeof text === 'string') value = scope.action?.[text]
+        return createElement(tag, props, Array.isArray(value) ? value.join('、') : value)
+      }
+      return node.children.length ? createElement(tag, props, render(node.children, scope)) : createElement(tag, props)
     }
-    if (node.kind === 'panel-actions') return actions(node.binding.source, node.props, key)
+    if (node.kind === 'list') {
+      const result = scope.resource?.result
+      if (result && 'issue' in result) return result.issue
+      const items = node.ref ? values[node.ref] : result?.value
+      return Array.isArray(items) && items.map((item, i) => <Fragment key={i}>{render(node.children, { item })}</Fragment>)
+    }
+    if (node.kind === 'resource-value') {
+      const resource = scope.resource!
+      const result = resource.result
+      if ('issue' in result) return result.issue
+      if (result.kind === 'image' || result.kind === 'audio') return <ResourceValue key={key} {...resource} />
+      if (result.kind === 'boolean') return result.value ? '是' : '否'
+      return result.kind === 'list' ? result.value.join('、') : result.value
+    }
+    if (node.kind === 'panel-actions') return actions(node.binding.source, node.props, key, node.children)
     if (node.kind === 'panel-field') {
       const { ref, view, label, suffix, 'hide-value': hideValue } = node.binding
-      if (historical && !Object.hasOwn(values, ref)) return null
+      if (missing(ref)) return null
       const field = fieldMap.get(ref)!
       const value = values[ref] ?? field.initial
       const title = label ?? field.label
@@ -40,14 +102,10 @@ export function StatusPanelContent({ design, values, name, historical = false, c
         'data-value': field.kind === 'choice' || field.kind === 'number' ? formatted : undefined,
         className: `status-layout-${view} ${node.props.className ?? ''}` }
       if (view === 'meter' && field.kind === 'number') {
-        const numeric = value as number
-        const max = statusNumberMax(field, values)
-        const indicator = Math.max(field.min, Math.min(max, numeric))
-        const percent = (indicator - field.min) / (max - field.min) * 100
         return <div key={key} {...props}>
           {(title || hideValue === undefined) && <div className="status-meter-caption"><span>{title}</span>{hideValue === undefined && <span className="status-value">{formatted}{suffix}</span>}</div>}
-          <div className="status-meter-track" role="meter" aria-label={title || field.label} aria-valuemin={field.min} aria-valuemax={max} aria-valuenow={indicator} aria-valuetext={indicator !== numeric ? `${numeric}，不在当前范围内` : undefined}>
-            <div className="status-meter-fill" style={{ '--status-meter-percent': `${percent}%` } as CSSProperties} />
+          <div className="status-meter-track" {...meterProps(field, values, title || field.label, suffix)}>
+            <div className="status-meter-fill" />
           </div>
         </div>
       }
@@ -58,6 +116,10 @@ export function StatusPanelContent({ design, values, name, historical = false, c
     if (node.kind === 'panel-resources') {
       const { type, label, slot } = node.binding
       const items = resources?.filter(r => r.content.kind === type && r.slot === slot) ?? []
+      const children = node.children
+      if (children) return items.map(item => <Fragment key={item.id}>{render(children, { resource: {
+        result: item.content, label: item.label, playback: 'versionKey' in item,
+      } })}</Fragment>)
       return <section key={key} {...node.props} className={`status-layout-resources ${node.props.className ?? ''}`} data-kind="resources" data-resource-type={type} data-resource-slot={slot} aria-label={label}><strong>{label}</strong>
         {items.length ? items.map(item => <figure key={item.id}>{item.label !== label && <figcaption>{item.label}</figcaption>}<ResourceValue label={item.label} result={item.content} playback={'versionKey' in item} /></figure>) : <small className="hint">{slot === undefined ? '暂无此类资源' : '暂无投递内容'}</small>}
       </section>
@@ -65,20 +127,26 @@ export function StatusPanelContent({ design, values, name, historical = false, c
     const { slot, type, label } = node.binding
     const result = sources?.[slot]
     if (historical && (!result || (!('issue' in result) && result.kind !== type))) return null
+    const resource = { result: result ?? { issue: '在实体装配时选择内容来源' }, label }
+    if (node.children) return render(node.children, { resource })
     return <div key={key} {...node.props} className={`status-layout-content ${node.props.className ?? ''}`} data-kind="content" data-slot={slot}><span className="status-value-label">{label}</span>
-      <ResourceValue result={result ?? { issue: '在实体装配时选择内容来源' }} label={label} /></div>
-  }
+      <ResourceValue {...resource} /></div>
+  })
+  const extra = <>
+    {!actionSources.has('fixed') && actions('fixed')}
+    {!actionSources.has('reply') && actions('reply')}
+    {controls?.details && <div className="status-current-controls" data-kind="controls">{controls.details}</div>}
+  </>
   return <>
-    <StatusStyleFrame title={name} css={design.css ?? ''} sources={sources} resources={resources}>
+    <StatusStyleFrame title={name} css={design.css ?? ''} custom={template.custom} sources={sources} resources={resources}>
       <section className="status-panel-content" data-kind="status-panel" aria-label={name} data-testid="status-panel">
         <div className="status-panel-layout" data-layout-root="" data-image-gallery>
-          {template.nodes.map(render)}
-          {!actionSources.has('fixed') && actions('fixed')}
-          {!actionSources.has('reply') && actions('reply')}
-          {controls?.details && <div className="status-current-controls" data-kind="controls">{controls.details}</div>}
+          {render(template.nodes)}
+          {!template.custom && extra}
         </div>
       </section>
     </StatusStyleFrame>
+    {template.custom && controls && <div className="status-panel-extras">{extra}{trialNote}</div>}
     {controls?.notice}
   </>
 }

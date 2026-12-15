@@ -1,10 +1,4 @@
 :where(.status-panel-content) {
-  --status-accent: var(--dialogue-foreground);
-  --status-canvas: var(--surface);
-  --status-ink: var(--foreground);
-  --status-muted: var(--muted-foreground);
-  --status-line: var(--border);
-  container: status-panel / inline-size;
   min-inline-size: 0;
   color: var(--status-ink);
   font-size: 13px;

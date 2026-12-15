@@ -1,7 +1,6 @@
 import { createRoot } from 'react-dom/client'
 import { statusValues, type StatusPanel, type StatusPreviewSurface, type StatusPreviewTheme } from '@chatsupi/core/status-panel'
 import { StatusPanelContent } from './chat/StatusPanel'
-import { StatusActionList, statusReplyActionTrial } from './chat/StatusActions'
 import './style.css'
 
 const root = document.getElementById('root')!
@@ -12,10 +11,7 @@ async function previewStatusPanel(design: StatusPanel, theme: StatusPreviewTheme
   createRoot(root).render(<div className="palette-preview status-preview-stage" data-theme={theme}
     style={{ display: 'flex', gap: 16, padding: 8, alignItems: 'start' }}>
     {[640, 320].map(width => <div key={width} style={{ width, flex: 'none' }}>
-      <StatusPanelContent design={design} values={values} name="样式复核" controls={{
-        fixed: !!design.actions?.length && <StatusActionList design={design} values={values} preview locked={false} perform={() => {}} />,
-        reply: statusReplyActionTrial(design, values, false),
-      }} />
+      <StatusPanelContent design={design} values={values} name="样式复核" controls={{ locked: false, preview: true, perform: () => {} }} />
     </div>)}
   </div>)
   const frames = await new Promise<HTMLIFrameElement[]>(resolve => {

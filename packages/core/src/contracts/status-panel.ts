@@ -141,7 +141,7 @@ export function validStatusValue(field: StatusField, value: unknown): value is S
 const css = z.string().max(32_768, '面板 CSS 不能超过 32768 个字符').optional()
 const htmlSchema = z.string('不支持旧版状态面板布局。请移除 layout 并提供 html 模板。')
   .trim().min(1, '请输入 HTML 模板').max(32_768, '面板 HTML 不能超过 32768 个字符')
-  .describe('HTML 片段，使用标准容器和 panel-* 标记绑定数据与动作，不使用旧版 layout。')
+  .describe('HTML 片段，用 panel-text、panel-meter、template panel-each 和 button panel-action 绑定数据与动作，布局由 HTML 和 CSS 定义。')
 const statusAppearanceSchema = z.strictObject({ html: htmlSchema, css })
 export const statusAppearancePatchSchema = statusAppearanceSchema.partial().refine(value => value.html !== undefined || value.css !== undefined, '至少提供 html 或 css')
 export const statusPanelSchema = z.strictObject({
@@ -185,6 +185,11 @@ export const statusPanelSchema = z.strictObject({
   const template = parseStatusTemplate(html)
   for (const problem of template.issues) issue(['html'], problem)
   if (template.issues.length) return
+  for (const { ref, kind } of template.fields) {
+    const field = byId.get(ref)
+    if (!field) issue(['html'], `字段「${ref}」不存在`)
+    else if (kind && field.kind !== kind) issue(['html'], `字段「${ref}」必须是${kind === 'list' ? '列表' : '数值'}字段`)
+  }
   const kinds = new Set<ContentKind>()
   const slotTypes = new Map<string, ContentKind>()
   const placements = new Set<string>()
@@ -219,20 +224,24 @@ export const statusPanelSchema = z.strictObject({
 export type StatusPanel = z.infer<typeof statusPanelSchema>
 export const statusPanelAuthoringGuide = [
   '把面板当作一个小网页来设计：html 写结构和阅读顺序，css 写排版、主题和响应式。用 section、header、div、标题、列表、表格、details/summary 等 HTML 标签自由嵌套。details 加 open 表示默认展开。只写 HTML 片段，不写 html/head/body、style 属性、脚本、表单、外链或外部资源。装饰图片可用 CSS 的 data: URL。',
-  `除 panel-* 绑定标记外，只允许这些 HTML 标签：${statusTemplateTagList}。`,
-  '动态值用 <panel-field ref="字段ID"></panel-field>，可加 view="badge" 或 view="meter"（仅数值），label 覆盖标题，suffix 添加单位，hide-value 隐藏值文字。所有 panel-* 标记必须为空并显式闭合，支持 class。不要把样例值写成静态文本。',
-  '根据面板用途决定收纳哪些来源。自动接管用 <panel-resources type="image" label="会话插画" sources="reply"></panel-resources>，每种类型最多一处。sources 是空格分隔的来源列表：reply 是会话产出，module 是模块公开内容，avatar、portrait、background、library 分别是实体头像、立绘、氛围背景、图片素材（仅 image），name 是实体名称（仅 text）。例如 sources="portrait reply" 收立绘和会话插画，不收头像或背景。只有需要全部同类来源时才写 sources="all"。旧标记省略 sources 等同于 all。只调整外观时保留原有接管范围。不要用 CSS 隐藏不想接管的资源，未接管的产出留在原消息。',
-  '绑定单个来源用 <panel-content slot="portrait" type="image" label="立绘"></panel-content>，在实体中选择来源。让正文模型逐项决定是否投递时，用 <panel-resources slot="scene_art" type="image" label="场景图"></panel-resources>。需要模型生成语音再投递时，用带 slot 的 type="audio" 区域。回复结束后自动配的语音用自动接管。有 slot 的资源区域不允许 sources，可以有多个同类型的位置，投递位置 ID 在面板内不能重复。两种标记都必须提供非空 label（最多 80 字符）。slot 须符合 ^[a-z][a-z0-9_]{0,31}$，不得使用保留名称。type 可为 text、image、audio、number、boolean、list。纯资料面板可用 fields:[]，但须有内容或资源标记。',
-  '固定按钮用 <panel-actions source="fixed"></panel-actions>，本轮选项用 <panel-actions source="reply"></panel-actions>，各最多一处。可放在任意容器内。省略标记的按钮区显示在模板末尾。用 CSS 设计按钮，不用普通 HTML 按钮伪造动作。固定按钮仍在 actions 里定义 id、label、effect，可附 requirements。',
+  `普通 HTML 标签仅限 ${statusTemplateTagList}。另外支持下述绑定标签。所有绑定都要显式闭合。新设计用原生元素绑定数据，自行写完整 CSS，应用不添加组件样式、按钮分组或图标。不要写表达式或把样例值写死。`,
+  '用 <b panel-text="field.hp"></b> 输出字段 hp 的实际值。panel-text 元素须为空。field.hp.label 是标题，数值可取 .min 和 .max。列表逐项渲染：<ul><template panel-each="field.bag"><li panel-text="item"></li></template></ul>。数值进度条自己画：<div class="bar" panel-meter="hp"><i></i></div>，CSS 用 .bar i { display:block; width:var(--status-meter-percent); height:4px; background:currentColor }。',
+  '固定动作：<nav><template panel-each="actions.fixed"><button panel-action><b panel-text="action.label"></b><small panel-text="action.description"></small></button></template></nav>。本轮选项把 actions.fixed 换成 actions.reply。各最多一处。循环仅展开子节点，不生成包装元素，不允许嵌套。每个动作循环内须有一个 button panel-action，不能写动作 ID。只在这里允许 button。固定动作在 actions 定义 id、label、effect，可附 requirements。',
+  'action.description 是发送或预填文字、变更说明或不可用原因，action.reason 只在不可用时有值，action.kind 是行为类型。请显示真实标签和本轮选项的说明，用 [data-generate-reply] 标出生成回复的动作，用 [aria-disabled="true"] 区分不可用动作。按钮数量和文案长度会变，说明应可换行。',
+  '根据面板用途决定收纳哪些来源。自动接管用 <panel-resources type="image" label="会话插画" sources="reply"><figure><panel-value></panel-value><figcaption panel-text="resource.label"></figcaption></figure></panel-resources>，每种类型最多一处。sources 是空格分隔的来源列表：reply 是会话产出，module 是模块公开内容，avatar、portrait、background、library 分别是实体头像、立绘、氛围背景、图片素材（仅 image），name 是实体名称（仅 text）。例如 sources="portrait reply" 收立绘和会话插画，不收头像或背景。只有需要全部同类来源时才写 sources="all"。旧标记省略 sources 等同于 all。只调整外观时保留原有接管范围。不要用 CSS 隐藏不想接管的资源，未接管的产出留在原消息。',
+  '绑定单个来源用 <panel-content slot="portrait" type="image" label="立绘"><panel-value></panel-value></panel-content>，在实体中选择来源。让正文模型逐项决定是否投递时，用 <panel-resources slot="scene_art" type="image" label="场景图"><panel-value></panel-value></panel-resources>。需要模型生成语音再投递时，用带 slot 的 type="audio" 区域。回复结束后自动配的语音用自动接管。有 slot 的资源区域不允许 sources，可以有多个同类型的位置，投递位置 ID 在面板内不能重复。两种标记都必须提供非空 label（最多 80 字符）。slot 须符合 ^[a-z][a-z0-9_]{0,31}$，不得使用保留名称。type 可为 text、image、audio、number、boolean、list。纯资料面板可用 fields:[]，但须有内容或资源标记。',
+  'panel-content 展开一次，panel-resources 按资源逐项展开，内部用一个空的 panel-value 输出实际内容，或者对列表用 <template panel-each="resource.items"><li panel-text="item"></li></template>。把 class 放在普通元素上。媒体由应用提供图片查看按钮和音频播放器，外观用 CSS 设置。',
   `任何元素都可用 data-when 属性按当前字段值条件渲染，例如 data-when='{"field":"energy","op":"lte","value":2}'，CSS 可用 :has() 感知它是否出现。op 为 eq/ne/lt/lte/gt/gte（大小比较只用于数值），列表用 contains/notContains。value 可用常量或 {"field":"另一个字段ID"}。`,
-  'CSS 中 [data-layout-root] 是模板根节点，[data-field] 是字段（数值与选项可用 data-value），[data-slot] 是只读内容，[data-resource-type] 是资源区域，[data-resource-slot] 是指定投递位置，[data-kind="actions"] 和 [data-kind="reply-actions"] 是按钮区，[data-action="动作ID"] 是按钮。[aria-disabled="true"] 是不可用按钮。@container status-panel 可按面板宽度调整。默认主题变量有 --status-canvas、--status-ink、--status-muted、--status-line、--status-accent，html[data-theme] 可区分明暗。',
+  'CSS 中 [data-layout-root] 是模板根，[data-field] 是字段（数值与选项有 data-value），[data-action="动作ID"] 是按钮。@container status-panel 可按面板宽度调整。主题变量有 --status-canvas、--status-ink、--status-muted、--status-line、--status-accent，html[data-theme] 可区分明暗。',
+  '只改旧模板样式时保留原空标签：panel-field、panel-actions、panel-content、panel-resources。旧按钮区 [data-kind="actions"] 和 [data-kind="reply-actions"] 内的 .status-action-list 才是 [data-action-item] 的直接父级。改用新绑定会停用整张面板的旧组件样式，须一并改写布局和 CSS。',
   '固定动作的 chat.send 发送文字，chat.draft 预填草稿，chat.generate 直接生成，status.change 保存 changes，可加 generateReply:true。modelActions 只开放正文定稿后的 chat.send（把行动意图送入下一轮）或 status.change（切换设置）。已发生的行为不出确认按钮。',
   '字段的 model 决定是否自动结算。modelAction 仅用于非剧情的 choice 设置字段，明确设为 true 才能切换，不继承 model。编辑已有字段时，省略 modelAction 保留原有授权。',
 ].join('\n')
 
 export const statusPanelAuthoringExample = {
   fields: [{ id: 'progress', label: '进度', kind: 'number', min: 0, max: 100, initial: 0, model: false }],
-  html: '<details open><summary>项目进度</summary><panel-field ref="progress" view="meter"></panel-field></details>\n<panel-actions source="fixed"></panel-actions>',
+  html: '<header>项目进度 <b panel-text="field.progress"></b>%</header><div class="bar" panel-meter="progress"><i></i></div>\n<nav><template panel-each="actions.fixed"><button panel-action><strong panel-text="action.label"></strong><small panel-text="action.description"></small></button></template></nav>',
+  css: '[data-layout-root]{font:14px/1.5 var(--font-sans);color:var(--status-ink);overflow-wrap:anywhere}.bar{background:var(--status-line);margin:8px 0}.bar i{display:block;height:5px;width:var(--status-meter-percent);background:var(--status-accent)}nav,button{display:grid;gap:4px}button{padding:8px;text-align:start;color:inherit;background:var(--status-canvas);border:1px solid var(--status-line);font:inherit}button[data-generate-reply] strong::before{content:"✦ "}button[aria-disabled=true]{opacity:.6}',
   actions: [{ id: 'next_item', label: '查看下一项', effect: { kind: 'chat.send', text: '请介绍下一项。' } }],
 } satisfies StatusPanel
 

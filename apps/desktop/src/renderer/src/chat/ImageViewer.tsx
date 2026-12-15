@@ -32,7 +32,7 @@ type ImageGallery = { slides: { assetId: string; src: string; alt: string }[]; i
 // 打开时按展示顺序取同组缩略图。用按钮定位，同一素材在会话中可以出现多次。
 function collectGallery(trigger: HTMLButtonElement): ImageGallery {
   const scope = trigger.closest('[data-image-gallery]')
-  const buttons = scope ? [...scope.querySelectorAll<HTMLButtonElement>('button.image-viewer-trigger')]
+  const buttons = scope ? [...scope.querySelectorAll<HTMLButtonElement>('button.image-viewer-trigger[value]')]
     .filter(button => button.closest('[data-image-gallery]') === scope) : [trigger]
   const slides = buttons.map(button => {
     const { src, alt } = button.querySelector('img')!

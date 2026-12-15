@@ -76,6 +76,8 @@ export interface ToolContribution<T extends ModuleTool | ReviewableTool | ReplyA
   /** 本轮当前工具的产出保存后调用，可追加供模型在后续调用中使用的说明。 */
   onResourcesPublished?: (resources: readonly DisplayResource[]) => string | undefined
   moduleManaged?: ToolInfo['moduleManaged']
+  /** 在 SDK 尝试转换参数类型前校验模型原始入参，不含回合控制字段。 */
+  validateArguments?: (args: unknown) => void
   /** 按本次调用解析对象。多项匹配由用户选择，授权和执行只使用选中项的参数。 */
   resolveTargets?: (args: unknown) => { id: string; label: string; hint?: string; args: unknown }[] | undefined
   approvalText?: { fields: (args: unknown) => Record<string, string>; execute: (callId: string, args: unknown, fields: Record<string, string>, signal: AbortSignal, context?: ToolExecutionContext) => Promise<ModuleToolResult> }

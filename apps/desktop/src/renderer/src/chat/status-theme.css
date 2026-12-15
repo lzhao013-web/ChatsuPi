@@ -1,0 +1,8 @@
+:where(.status-panel-content, .status-panel-extras) {
+  --status-accent: var(--dialogue-foreground);
+  --status-canvas: var(--surface);
+  --status-ink: var(--foreground);
+  --status-muted: var(--muted-foreground);
+  --status-line: var(--border);
+}
+:where(.status-panel-content) { container: status-panel / inline-size; }

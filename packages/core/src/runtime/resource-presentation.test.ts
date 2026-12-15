@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import type { ChatMessage, Entity, ModuleInstance, SessionContext } from '../contracts/chat'
 import type { ReplyResource } from '../contracts/entity-content'
-import { statusPanelSchema, statusResourcePresentation } from '../contracts/status-panel'
+import { statusPanelSchema, statusResourcePresentation, type StatusPanelView } from '../contracts/status-panel'
+import { panelResourceReceiver } from './status-panel'
 import { ModuleRegistry, type ModuleDefinition } from '../modules/registry'
 import { resourceScope, SessionPresentation } from './resource-presentation'
 
@@ -60,6 +61,21 @@ describe('提供者与展示者独立装配', () => {
       expect(result.inlineResourceIds).toEqual(['old', 'other'])
       expect(result.replyResources).toEqual(replies)
     })
+  it('指定投递位置的内容受模板内层条件控制，隐藏时产出留在原消息', () => {
+    const design = statusPanelSchema.parse({ fields: [{ id: 'level', label: '级别', kind: 'number', min: 0, max: 1, initial: 0, model: false }],
+      html: `<panel-resources type="number" slot="score" label="得分"><div data-when='{"field":"level","op":"eq","value":1}'><panel-value></panel-value></div></panel-resources>` })
+    const registry = new ModuleRegistry()
+    registry.register(definition)
+    registry.register({ ...definition, moduleId: 'display', publishContent: undefined, presentContent: () => statusResourcePresentation(design.html) })
+    const panel: StatusPanelView = { instanceId: 'first', groupId: 'game', entityRevision: 1, name: '计分板', design, values: { level: 0 }, current: null, turns: [] }
+    const host = new SessionPresentation()
+    host.addMember(entity, context, registry, resourceScope(entity, context, [message]), new Map([['first', panelResourceReceiver(panel)]]))
+    const reply = { ...resource, placement: { instanceId: 'first', slot: 'score' } }
+    expect(host.distribute([reply]).inlineResourceIds).toEqual([reply.id])
+    panel.values.level = 1
+    expect(host.distribute([reply]).inlineResourceIds).toEqual([])
+    expect(panel.resources).toEqual([{ ...reply, slot: 'score' }])
+  })
   it('按来源接管，不抢占未选择的来源，也不接管其回复产出', () => {
     const area = (sources: string) => `<panel-resources type="image" sources="${sources}" label="图集"></panel-resources>`
     const registry = new ModuleRegistry()

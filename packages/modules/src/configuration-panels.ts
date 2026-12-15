@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { ToolError, type ToolContribution } from '@chatsupi/core/modules'
-import { statusAssemblySchema, statusAssemblyTargetSchema, statusPanelSchema, statusPreviewSchema,
+import { panelActionEffectSchema, statusActionIdSchema, statusAssemblySchema, statusAssemblyTargetSchema, statusPanelSchema, statusPreviewSchema, statusValueSchema,
   type StatusAssemblyTarget, type StatusPanel, type StatusPreviewRequest } from '@chatsupi/core/status-panel'
 import { moduleTemplate } from './configuration-changes'
 import type { ConfigurationActions } from './configuration-tools'
@@ -9,21 +9,36 @@ import { parseToolArguments } from './tool-arguments'
 
 // 请求只携带简表。实际入参（包括局部更新后的整份草稿）均按完整契约校验。
 const object = z.unknown().meta({ type: 'object', additionalProperties: true }).optional()
-const design = object.describe('完整设计，含 fields 和 html。格式与示例查 lookup_guide({topic:"panel-schema"})。')
 const draftId = z.string().optional().describe('本会话本成员预览返回的草稿 ID，与 design 二选一。')
-const previewDesign = z.looseObject({
+// 直接声明各字段类型，模型接口无需解析嵌套的 oneOf 和 anyOf 才能识别动作参数。
+const effect = z.looseObject({
+  kind: z.enum(panelActionEffectSchema.options.map(option => option.shape.kind.value)),
+  text: z.string().optional().describe('chat.send 和 chat.draft 必填。'),
+  event: z.string().optional(), generateReply: z.boolean().optional(),
+  changes: z.array(z.looseObject({
+    field: z.string(), value: statusValueSchema.optional(), delta: z.number().optional(),
+    clamp: z.boolean().optional(), append: z.string().optional(), remove: z.string().optional(),
+  })).optional().describe('status.change 必填。每项指定 field 和 value、delta、append、remove 之一。只有 delta 可带 clamp。'),
+})
+const designShape = z.looseObject({
   fields: z.array(z.looseObject({
     id: z.string(), label: z.string(), kind: z.enum(['number', 'text', 'choice', 'list']), model: z.boolean(),
     min: z.number().optional(), max: z.number().optional(),
-    initial: z.union([z.number(), z.string(), z.array(z.string())]).describe('number 的 min、max、initial 都填数字，不加引号。'),
+    initial: statusValueSchema.describe('number 的 min、max、initial 都填数字，不加引号。'),
   })),
-  html: z.string().describe('用 <panel-field ref="字段ID"></panel-field> 显示动态值。只需数字时不要另写标题或重复值。'),
-}).optional().describe('简单草稿直接传 fields 和 html。model 控制自动结算。复杂交互、样式等见 lookup_guide 的 panel-schema。')
+  html: z.string().describe('用 <span panel-text="field.字段ID"></span> 显示动态值。自行写 HTML 和 CSS，不自动加标题或布局。'),
+  css: statusPanelSchema.shape.css,
+  actions: z.array(z.looseObject({
+    id: statusActionIdSchema, label: z.string(), effect: effect.optional(),
+  })).optional().describe('固定动作。新动作用 effect 声明行为。'),
+  modelActions: statusPanelSchema.shape.modelActions,
+})
+const design = designShape.optional().describe('完整设计，含 fields 和 html。model 控制自动结算。完整格式与示例查 lookup_guide({topic:"panel-schema"})。')
 const previewParameters = z.toJSONSchema(z.strictObject({
   source: z.strictObject({
     kind: z.enum(['draft', 'entity', 'session']), target: z.string().optional().describe('entity 或 session 的目标 ID。'),
-    design: previewDesign,
-    draftId, patch: object.describe('仅与 draftId 同用，替换 design 中指定的顶层字段，数组整体替换。'),
+    design, draftId,
+    patch: designShape.partial().optional().describe('仅与 draftId 同用，替换 design 中指定的顶层字段，数组整体替换。'),
   }),
   theme: statusPreviewSchema.shape.theme,
 }), { io: 'input' })
@@ -75,6 +90,7 @@ export function configurationPanelTools(actions: ConfigurationActions, sessionId
     },
   }, {
     toolId: 'preview-status-panel',
+    validateArguments: raw => parseToolArguments(statusPreviewSchema, raw),
     scope: async raw => preview(raw).origin ? '预览目标面板的初始样例，不读会话状态或绑定资料'
       : '渲染草稿的宽窄样例，不读取存档或保存配置',
     resolveTargets: raw => {
@@ -114,6 +130,7 @@ export function configurationPanelTools(actions: ConfigurationActions, sessionId
     },
   }, {
     toolId: 'assemble-status-panel', scope: async () => '只提议状态面板装配，不操作当前属性。核对实体、已有会话和共享字段组的影响。',
+    validateArguments: raw => parseToolArguments(statusAssemblySchema, raw),
     resolveTargets: raw => targets(parseToolArguments(statusAssemblySchema, raw)),
     tool: {
       name: 'assemble_status_panel', label: '试用并装配状态面板',

@@ -13,8 +13,14 @@ import type { SettlementInput } from '../contracts/processing-resume'
 import type { ResourceReceiver } from './resource-presentation'
 
 function showsResourceSlot(nodes: StatusTemplateNode[], slot: string, values: StatusValues): boolean {
-  return nodes.some(node => typeof node !== 'string' && (!node.when || matchesStatus(values, node.when)) &&
-    (node.kind === 'element' ? showsResourceSlot(node.children, slot, values) : node.kind === 'panel-resources' && node.binding.slot === slot))
+  const visible = (items: StatusTemplateNode[], inside: boolean): boolean => items.some(node => {
+    if (typeof node === 'string' || (node.when && !matchesStatus(values, node.when))) return false
+    if (node.kind === 'element') return visible(node.children, inside)
+    if (inside) return node.kind === 'resource-value' || node.kind === 'list'
+    if (node.kind !== 'panel-resources' || node.binding.slot !== slot) return false
+    return !node.children || visible(node.children, true)
+  })
+  return visible(nodes, false)
 }
 
 export function panelResourceReceiver(panel: StatusPanelView): ResourceReceiver {

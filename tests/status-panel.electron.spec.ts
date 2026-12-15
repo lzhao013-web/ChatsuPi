@@ -522,6 +522,51 @@ test('设计超时留空可手动停止，填入配置后才会自动超时', as
   await expect(dialog.getByRole('button', { name: '应用到库草稿' })).toBeDisabled()
 })
 
+test('自定义面板直接排版字段、资源和动作，长说明不改变列宽，本轮按钮按版本执行', async () => {
+  const { global } = await load()
+  const group = global.statusPanels![0]
+  group.fields.push({ id: 'bag', label: '行囊', kind: 'list', initial: ['地图', '<b>票根</b>'], model: false })
+  group.actions = [
+    { id: 'ask', label: '问路', effect: { kind: 'chat.draft', text: '请问怎么去码头？'.repeat(6) } },
+    { id: 'rest', label: '休息', effect: { kind: 'status.change', changes: [{ field: 'hp', value: 100 }] } },
+  ]
+  group.modelActions = ['chat.send']
+  group.styles[0].html = `<header><panel-resources type="text" sources="name" label="姓名"><b><panel-value></panel-value></b></panel-resources></header>
+    <ul><template panel-each="field.bag"><li panel-text="item"></li></template></ul>
+    <div panel-meter="hp"><i></i></div><span panel-text="field.hp"></span>
+    <nav><template panel-each="actions.fixed"><button panel-action><b panel-text="action.label"></b><small panel-text="action.description"></small></button></template></nav>
+    <footer><template panel-each="actions.reply"><button panel-action panel-text="action.label"></button><p panel-text="action.description"></p></template></footer>`
+  group.styles[0].css = `nav {display:grid;grid-template-columns:1fr 1fr;gap:10px} nav button {min-width:0;overflow-wrap:anywhere}
+    small {display:block} [role=meter] i {display:block;width:var(--status-meter-percent);height:3px;background:red}`
+  await command({ type: 'global.save', config: global })
+  await page.reload(); await openSession(page, '面板会话')
+  const frame = page.getByRole('region', { name: '初始状态面板' }).frameLocator('iframe')
+  await expect(frame.locator('[data-layout-root]')).toHaveCSS('display', 'block')
+  await expect(frame.locator('header > b')).toHaveText('面板实体')
+  await expect(frame.locator('ul > li')).toHaveText(['地图', '<b>票根</b>'])
+  const buttons = frame.locator('nav > button')
+  await expect(buttons).toHaveCount(2)
+  await expect(buttons.first().locator('small')).toContainText('请问怎么去码头？'.repeat(6))
+  const widths = await buttons.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().width))
+  expect(Math.abs(widths[0] - widths[1])).toBeLessThan(1)
+  await buttons.last().press('Enter')
+  await expect(frame.locator('span[data-field="hp"]')).toHaveText('100')
+  await expect(frame.getByRole('meter', { name: '体力' })).toHaveAttribute('aria-valuenow', '100')
+  await expect(buttons.last()).toBeDisabled()
+  await expect(buttons.last()).toHaveAccessibleDescription('当前状态无需调整')
+  await expect(buttons.last().locator('small')).toHaveText('当前状态无需调整')
+  expect((await load()).statusPanel?.values.hp).toBe(100)
+  expect(requests).toHaveLength(0)
+  declaredActions = [{ id: 'ask', label: '找向导', effect: { kind: 'chat.send', text: '我在码头找向导。' } }]
+  await command({ type: 'generate', ...await target() })
+  const latest = page.getByRole('region', { name: '当前状态面板 · 港口面板' }).frameLocator('iframe')
+  await expect(latest.locator('footer > p')).toHaveText('发送：我在码头找向导。')
+  await latest.locator('footer > button').press('Enter')
+  await expect.poll(async () => (await load()).session!.messages.at(-2)?.text).toBe('我在码头找向导。')
+  await expect.poll(async () => (await load()).active.length).toBe(0)
+  await expect(latest.locator('footer > button')).toHaveCount(0)
+})
+
 test('候车票用 CSS 切换单双栏，换肤不能改字段、扣票规则或执行权限', async () => {
   const settings = await openLibrary()
   await settings.getByRole('button', { name: '新建状态面板' }).click()
