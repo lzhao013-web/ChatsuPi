@@ -1,5 +1,9 @@
 .app-dialog.input-preview-dialog { width: min(876px, calc(100vw - 32px)); }
+.app-dialog.compression-dialog { width: min(660px, calc(100vw - 32px)); }
 .compression-dialog fieldset { border: none; padding: 0; min-width: 0; }
+.compression-dialog .settings-section select { max-inline-size: 100%; }
+.compression-dialog .compression-record label { display: grid; gap: 6px; overflow-wrap: anywhere; }
+.compression-dialog .settings-fold > summary { cursor: pointer; }
 .compression-dialog .settings-section { display: grid; gap: 12px; margin-block: 16px; }
 .compression-dialog .settings-section > label, .compression-fields label { display: grid; gap: 6px; min-width: 0; }
 .compression-fields { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(158px, 100%), 1fr)); }

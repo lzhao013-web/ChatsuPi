@@ -173,7 +173,7 @@ export class RunService {
     const previousFieldsUsed = previousFields(data, plan, compiled, session, entity)
     const modules = this.registry.list()
     const tools = resolvedTools.map((item) => item.info)
-    const compression = planCompression(session, entity, input, compiled, true, this.selectTokenCounter)
+    const compression = planCompression(session, entity, input, compiled, { automatic: true }, this.selectTokenCounter)
     const turn = plan.length || compression ? new ProcessingTurn(this.store, runId, hold, {
       trigger: processingTrigger, target: operation.result.kind, previous: previousFieldsUsed,
       detail: { ...emptyDetail(), attempts: input.before.map(step => ({ ...step, request: undefined, tokens: undefined })), main: { profile: `${resolved.profile.name} · ${resolved.profile.modelId}`, connection: resolved.connection.name } },
@@ -223,7 +223,7 @@ export class RunService {
               this.store.transaction(() => {
                 const current = this.store.session(session.id, entity.id)
                 if (current.version !== session.version + Number(sessionChanged) || this.store.configs.global().revision !== global.revision || this.store.entity(entity.id).revision !== entity.revision) throw new Error('压缩期间会话或设置已改变，请重试。')
-                saveArchive(current, result.archive)
+                saveArchive(current, result.archives[0])
                 this.store.saveSession(current)
                 this.store.freezeProcessedContext(runId, result.value)
               })

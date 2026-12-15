@@ -22,6 +22,7 @@ import { SessionTitleLabel, SessionTitleStatus } from './SessionTitleMotion'
 import { ContextPanel } from './ContextPanel'
 import { sessionMacroNames } from './CustomMacros'
 import { ContextPreviewDialog } from './ContextPreviewDialog'
+import { CompressionDialog } from './CompressionDialog'
 import { enabledWorldBookBinding } from './SessionWorldBooks'
 import { useDraftPreview } from './WorldBookActivity'
 import { DrawingPresets } from './IllustrationFields'
@@ -339,14 +340,17 @@ export function Workspace() {
         ...backgroundEffectStyle(backgroundEffects, paletteImageWash(chatPalette, backgroundTone)),
       } as CSSProperties)
     : undefined
-  const previewFromUsage = editor?.kind === 'input-preview' && editor.fromUsage
-  const inputPreview = previewQuery && state.selection === 'session' && <ContextPreviewDialog state={state} save={perform} busy={busy || !!active || !!sceneTurn || statusPending || !!activeInlineEdit} modelChooses={modelChoosesSpeaker} query={previewQuery} tokenRevision={tokenRevision} onClose={() => setEditor(null)} editSource={(id) => {
+  const previewFromUsage = (editor?.kind === 'input-preview' || editor?.kind === 'compression') && editor.fromUsage
+  const previewBusy = busy || !!active || !!sceneTurn || statusPending || !!activeInlineEdit
+  const inputPreview = state.selection === 'session' && (editor?.kind === 'compression'
+    ? <CompressionDialog key={`${state.session.id}:${state.session.entityId}`} state={state} save={perform} busy={previewBusy} throughMessageId={editor.throughMessageId} onClose={() => setEditor(null)} />
+    : previewQuery && <ContextPreviewDialog state={state} save={perform} busy={previewBusy} modelChooses={modelChoosesSpeaker} query={previewQuery} tokenRevision={tokenRevision} onClose={() => setEditor(null)} editSource={(id) => {
     const preview = state.preview
     const item = (preview?.ok ? preview.value.items : preview?.items)?.find((item) => item.entryId === id)
     if (id==='scene-public' && session?.scene) setEditor({kind:'scene-settings',scene:state.scenes.find(s=>s.id===session.scene!.id)!})
     else if (id === 'scene-situation' && session?.scene) setEditor({ kind: 'session-settings', openMembers: true })
     else if (item) editContext(item)
-  }} />
+  }} />)
   return <DialogTheme.Provider value={dialogTheme}><DrawingPresets.Provider value={state.global.imagePresets ?? []}><VoiceLibraryOptions.Provider value={{ voices: state.global.voiceLibrary ?? [], connection: speechConnection(state.global.speechService) }}><div className={`workspace ${background ? 'has-background' : ''}`} data-bg-tone={background ? backgroundTone : undefined} style={workspaceStyle} data-transition={look.transition ?? 'fade'}>
     {session && allowImageEffects && <PreviousBackground key={session.id} id={background} />}
     <div className="workspace-body" data-theme={workspaceTheme} data-immersive={immersive || undefined} style={imagePaletteStyle}>

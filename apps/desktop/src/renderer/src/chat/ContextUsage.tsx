@@ -1,6 +1,7 @@
 import { useId, useMemo, type ReactNode } from 'react'
-import { ChevronRight, ChevronUp, Layers3 } from 'lucide-react'
-import { contextBudget, type ContextBudget, type ChatState } from '@chatsupi/core/chat-contracts'
+import { ChevronRight, ChevronUp, Layers3, Minimize2 } from 'lucide-react'
+import { contextBudget, defaultCompression, type ContextBudget, type ChatCommand, type SessionChatState } from '@chatsupi/core/chat-contracts'
+import { SettingSwitch } from '../components/ui/settings'
 import { sessionUsage } from './session-usage'
 
 const number = (value: number) => value.toLocaleString('en-US')
@@ -28,7 +29,13 @@ function ContextMeter({ percent }: { percent: number | null }) {
   </span>
 }
 
-export function ContextUsage({ state, hasDraft, openPreview, preview }: { state: ChatState; hasDraft: boolean; openPreview: () => void; preview?: ReactNode }) {
+export function ContextUsage({ state, hasDraft, openPreview, openCompression, busy, send, preview }: {
+  state: SessionChatState; hasDraft: boolean; openPreview: () => void; openCompression: () => void
+  busy: boolean; send: (command: ChatCommand) => void; preview?: ReactNode
+}) {
+  const { session } = state
+  const compression = session.context.compression
+  const settings = compression?.settings ?? defaultCompression
   const id = useId()
   const totals = useMemo(() => sessionUsage(state.runSteps, state.executions), [state.runSteps, state.executions])
   const context = state.contextUsage
@@ -68,11 +75,21 @@ export function ContextUsage({ state, hasDraft, openPreview, preview }: { state:
           <div><dt>缓存命中率</dt><dd>{totals.cacheRate === null ? '暂无数据' : totals.cacheRate > 0 && totals.cacheRate < .001 ? '<0.1%' : rate.format(totals.cacheRate)}</dd></div>
         </dl>
       </section>
+      <fieldset className="usage-compression" disabled={busy}>
+        <SettingSwitch label="自动压缩" checked={settings.mode === 'auto'} description={`${session.scene ? `${state.currentEntity.name} · ` : ''}${capacity === null ? '窗口未知，暂不触发' : `达到 ${settings.trigger}% 时向摘要模型发送旧对话，可能产生费用`}`}
+          change={enabled => send({ type: 'compression.configure', sessionId: session.id, version: session.version,
+            settings: { ...settings, mode: enabled ? 'auto' : 'notify' }, protectedIds: compression?.protectedIds ?? [] })} />
+      </fieldset>
+      <div className="usage-links">
+      <button type="button" className="context-usage-preview" aria-haspopup="dialog" disabled={busy} onClick={openCompression}>
+        <Minimize2 size={14} aria-hidden="true" />压缩旧对话
+      </button>
       <button type="button" className="context-usage-preview" aria-haspopup="dialog" onClick={openPreview}>
         <Layers3 size={14} aria-hidden="true" />查看上下文预览
         {hasDraft && <span>含草稿</span>}
         <ChevronRight size={13} className="context-usage-preview-arrow" aria-hidden="true" />
       </button>
+      </div>
       {/* 预览是用量浮层的子弹窗。关闭预览时，焦点回到打开它的按钮。 */}
       {preview}
     </div>

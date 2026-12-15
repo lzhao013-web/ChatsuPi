@@ -112,6 +112,9 @@ export async function trialStep(p: FrozenStep, sample: string, io: ProcessingIO)
   catch (error) { a.state = 'failed'; a.note = io.signal.aborted ? '试跑已停止' : error instanceof Error ? error.message : '试跑失败' }
   return a
 }
+export function processingMaterialText(material: Material[]) {
+  return JSON.stringify(material.map(({ label, value }) => ({ label, value })))
+}
 export async function requestProcessingText(p: Pick<FrozenStep, 'model' | 'connection'>, a: ProcessingAttempt, io: ProcessingIO) {
   io.signal.throwIfAborted()
   a.note = '等待处理模型'; io.changed()
@@ -119,7 +122,7 @@ export async function requestProcessingText(p: Pick<FrozenStep, 'model' | 'conne
   const input: ExecuteInput = {
     ...prepared, signal: io.signal, budget: io.budget, priorUsage: usedBudget(io), onUsage: u => { io.usage = u },
     options: { ...prepared.options, onPayload: payload => { a.request = io.snapshot?.(payload, a); io.changed() } },
-    messages: [{ role: 'system', content: a.instruction, timestamp }, { role: 'user', content: JSON.stringify(a.material.map(({ label, value }) => ({ label, value }))), timestamp }],
+    messages: [{ role: 'system', content: a.instruction, timestamp }, { role: 'user', content: processingMaterialText(a.material), timestamp }],
     onEvent(event, ms) {
       if (event.type !== 'message_end' || event.message.role !== 'assistant') return
       a.milliseconds = ms

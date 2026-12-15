@@ -1,6 +1,9 @@
 import { createHash } from 'node:crypto'
 import type { ContextItem, HistoryArchive, ResolvedContext, Session } from '../contracts/chat'
+import { compressionSegments } from '../contracts/compression'
 import type { ContextToolGroup } from '../contracts/tools'
+
+export const archiveLabel = (count: number) => `历史摘要 · ${count} 条`
 
 export function archiveDigest(items: ContextItem[]) {
   const hash = createHash('sha256')
@@ -11,33 +14,29 @@ export function archiveDigest(items: ContextItem[]) {
 /** 只投影当前发言者仍然能看到、且内容和顺序没有改变的原文。摘要本身不成为下一段摘要的材料。 */
 export function projectArchives(resolved: ResolvedContext, session: Session, groups: ContextToolGroup[], archives = session.context.compression?.archives) {
   if (!archives?.length) return
-  const byMessage = new Map(resolved.items.flatMap(item => item.source.kind === 'message' && item.mode.kind === 'message' && !item.issue && !item.excluded
-    ? [[item.source.messageId, item] as const] : []))
-  const ranks = new Map(session.messages.map((m, i) => [m.id, i]))
-  const { protectedIds: pinned, settings } = session.context.compression!
-  const protectedIds = new Set(pinned)
-  // 删除、调序或调高保留条数以后，旧摘要不能再替代刚进入保留范围的原文。
-  for (const m of session.messages.filter(m => byMessage.has(m.id)).slice(-settings.keep)) protectedIds.add(m.id)
+  const byMessage = new Map(compressionSegments(session, resolved).flatMap(segment => {
+    const sources = segment.flat()
+    return sources.map(({ id, item }, i) => [id, { item, previous: sources[i - 1]?.id }] as const)
+  }))
   const byGroup = new Map(groups.map(g => [g.id, g]))
   for (const archive of archives) {
     const sources: ContextItem[] = []
-    let last = -1
-    for (const id of archive.messageIds) {
-      const item = byMessage.get(id), rank = ranks.get(id)
-      if (!item || item.excluded || item.images?.length || protectedIds.has(id) || rank === undefined || rank <= last) break
-      sources.push(item); last = rank
+    for (const [i, id] of archive.messageIds.entries()) {
+      const source = byMessage.get(id)
+      if (!source || source.item.excluded || (i > 0 && source.previous !== archive.messageIds[i - 1])) break
+      sources.push(source.item)
     }
     if (sources.length !== archive.messageIds.length || archiveDigest(sources) !== archive.digest) continue
     if (sources.length) {
       for (const item of sources) item.excluded = 'compressed'
       const entryId = `archive:${archive.id}`
-      resolved.items.push({ entryId, archiveId: archive.id, source: { kind: 'custom' }, label: `历史摘要 · ${sources.length} 条`,
+      resolved.items.push({ entryId, archiveId: archive.id, source: { kind: 'custom' }, label: archiveLabel(sources.length),
         mode: { kind: 'history', role: 'user', position: { kind: 'anchor', messageId: archive.messageIds[0], side: 'before' } },
         text: archive.text, templateText: archive.text, expandedText: archive.text, template: false, defaultTemplate: null,
         position: null, excluded: null, issue: null, defaultText: null, defaultMode: null })
       resolved.order.splice(resolved.order.indexOf(sources[0].entryId), 0, entryId)
     }
-    const hidden = archive.tools.filter(({ id, anchor }) => byGroup.get(id)?.beforeMessageId === anchor && byMessage.has(anchor) && !protectedIds.has(anchor))
+    const hidden = archive.tools.filter(({ id, anchor }) => byGroup.get(id)?.beforeMessageId === anchor && byMessage.has(anchor))
     if (hidden.length) (resolved.archivedTools ??= []).push(...hidden.map(g => g.id))
     if (sources.length || hidden.length) (resolved.activeArchives ??= []).push(archive.id)
   }

@@ -234,9 +234,10 @@ export const chatCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('custom.save'), ...memberTarget, entryId: id, name, text, enabled: z.boolean(), mode: moduleModeSchema, template: z.boolean().optional(), customMacros: customMacrosSchema.optional() }).strict(),
   z.object({ type: z.literal('custom.delete'), ...memberTarget, entryId: id }).strict(),
   z.strictObject({ type: z.literal('compression.configure'), ...sessionTarget, settings: compressionSettingsSchema, protectedIds: z.array(id) }),
-  z.strictObject({ type: z.literal('compression.generate'), ...sessionTarget, jobId: id, archiveId: id.optional() }),
+  z.strictObject({ type: z.literal('compression.generate'), ...sessionTarget, jobId: id, archiveId: id.optional(), throughMessageId: id.optional() })
+    .refine(value => !value.archiveId || !value.throughMessageId, '不能同时指定历史摘要和压缩范围'),
   z.strictObject({ type: z.literal('compression.cancel'), jobId: id }),
-  z.strictObject({ type: z.literal('compression.apply'), ...sessionTarget, jobId: id, text }),
+  z.strictObject({ type: z.literal('compression.apply'), ...sessionTarget, jobId: id, texts: z.array(text).min(1) }),
   z.strictObject({ type: z.literal('compression.edit'), ...sessionTarget, archiveId: id, text: text.trim().min(1).nullable() }),
   z.strictObject({ type: z.literal('context.participation'), ...sessionTarget, messageIds: z.array(id), groupIds: z.array(id), enabled: z.boolean() })
     .refine(({ messageIds, groupIds }) => messageIds.length + groupIds.length > 0, '请选择要整理的消息或工具历史'),
@@ -275,7 +276,7 @@ export interface RunPage { runs: RunRecord[]; next: string | null }
 export interface HistoryIndex { runs: (RunSummary & { sequences: number[] })[]; next: string | null }
 export type ChatCommand = z.infer<typeof chatCommandSchema>
 export type ToolApprovalCommand = Extract<ChatCommand, { type: 'tool.approve' }>
-export type ChatResult = { kind: 'compression'; archive: HistoryArchive; before: number; after: number } | { kind: 'settings'; version: number } | { kind: 'entity' | 'run' | 'preset'; id: string }
+export type ChatResult = { kind: 'compression'; archives: HistoryArchive[]; before: number; after: number } | { kind: 'settings'; version: number } | { kind: 'entity' | 'run' | 'preset'; id: string }
   | { kind: 'session'; id: string; sceneId?: string; initialId?: string }
   | { kind: 'status-action'; replyIssue: string } | { kind: 'draft'; text: string } | { kind: 'done'; entryId?: string; initialId?: string }
 export type ToolUpdate<Call = ToolCallRecord, Group = ToolGroup> =

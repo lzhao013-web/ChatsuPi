@@ -243,6 +243,8 @@ export async function previewContext(entity: Entity, session: Session, registry:
   return assembleContext(entity, session, registry, target, groups, allowTools && !options.deferCarrier, resolved, macros, options.attempt)
 }
 
+export const historyContent = (label: string, text: string) => `[历史内注入：${label}]\n${text}\n[/历史内注入]`
+
 export function assembleContext(entity: Entity, session: Session, registry: ModuleRegistry, target: ResultTarget, groups: ContextToolGroup[], allowTools: boolean, resolved: ResolvedContext, macros: MacroRuntime, attempt?: AttemptContext): ContextPreview {
   const replacedToolGroupIds: string[] = [], retriedToolGroupIds: string[] = []
   const enabledGroups = groups.filter((group) => {
@@ -284,7 +286,7 @@ export function assembleContext(entity: Entity, session: Session, registry: Modu
     const item = itemsById.get(id)!
     if (item.source.kind === 'message' && item.mode.kind === 'message') addGroups(item.source.messageId)
     if (item.excluded !== null || item.mode.kind === 'system') continue
-    const content = item.mode.kind === 'history' && !item.reference ? `[历史内注入：${item.label}]\n${item.text}\n[/历史内注入]` : item.text
+    const content = item.mode.kind === 'history' && !item.reference ? historyContent(item.label, item.text) : item.text
     result.mapping.push({ entryId: item.entryId, messageIndex: result.messages.length, start: 0, end: content.length })
     result.messages.push({ role: item.mode.role, content, ...(item.images && { images: item.images }) })
   }

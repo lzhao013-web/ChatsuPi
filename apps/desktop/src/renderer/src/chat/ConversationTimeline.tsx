@@ -1,7 +1,7 @@
 import { panelKey } from './StatusActions'
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject, type ReactNode } from 'react'
-import { ArrowDown, ArrowUp, AudioLines, Check, ChevronRight, Copy, CornerDownRight, Eye, EyeOff, GitFork, Layers3, Pencil, RotateCcw, Sparkles, Trash2 } from 'lucide-react'
-import { conversationRows, type SessionChatState, type ChatCommand, type RunIntent, type RunProgress, type RunSummary } from '@chatsupi/core/chat-contracts'
+import { ArrowDown, ArrowUp, AudioLines, Check, ChevronRight, Copy, CornerDownRight, Eye, EyeOff, GitFork, Layers3, Minimize2, Pencil, Pin, PinOff, RotateCcw, Sparkles, Trash2 } from 'lucide-react'
+import { conversationRows, defaultCompression, type SessionChatState, type ChatCommand, type RunIntent, type RunProgress, type RunSummary } from '@chatsupi/core/chat-contracts'
 import { activeSpeech, speechMessage, speechVersion } from '@chatsupi/core/speech'
 import { SpeechAttachment, type useReplySpeech } from './ReplySpeech'
 import type { ReadingLayout } from '@chatsupi/core/appearance'
@@ -258,6 +258,9 @@ const TimelineRow = memo(function TimelineRow({ row, rowCount, live, copied, cur
   const showMeta = !!roleLabel || message.edited || !entry.enabled || message.status !== 'complete'
   const authorLabel = message.author === 'user' ? '你的消息' : message.author === 'manual' ? '手动消息' : `${message.speaker?.name ?? entity?.name}的回复`
   const locked = lockedMessage(message.id)
+  const protectedIds = session.context.compression?.protectedIds ?? []
+  const pinned = protectedIds.includes(message.id)
+  const compressionLocked = busy || !!active || statusPending || generationBlocked
   const isInlineEditing = activeInlineEdit === message.id
   const isLatestReply = rowIndex === rowCount - 1 && message.author !== 'user' && !generating
   const voiceVersion = speechVersion(message)
@@ -314,6 +317,15 @@ const TimelineRow = memo(function TimelineRow({ row, rowCount, live, copied, cur
         <button type="button" disabled={busy || locked || index === 0 || lockedMessage(session.messages[index - 1]?.id)} onClick={() => activate(() => send({ type: 'message.move', sessionId: session.id, version: session.version, messageId: message.id, direction: 'up' }))}><ArrowUp size={14} aria-hidden="true" />上移消息</button>
         <button type="button" disabled={busy || locked || index === session.messages.length - 1 || lockedMessage(session.messages[index + 1]?.id)} onClick={() => activate(() => send({ type: 'message.move', sessionId: session.id, version: session.version, messageId: message.id, direction: 'down' }))}><ArrowDown size={14} aria-hidden="true" />下移消息</button>
         {records}
+        {!session.context.hiddenMessages?.includes(message.id) && <>
+          <button type="button" disabled={compressionLocked} aria-haspopup="dialog" onClick={() => activate(() => setEditor({ kind: 'compression', throughMessageId: message.id }))}>
+            <Minimize2 size={14} aria-hidden="true" />压缩到这里</button>
+          <button type="button" disabled={compressionLocked} title={`仅影响${session.scene ? `「${entity.name}」` : '当前会话'}的历史压缩。保护已压缩的消息会暂停对应摘要。`}
+            onClick={() => activate(() => send({ type: 'compression.configure', sessionId: session.id, version: session.version,
+              settings: session.context.compression?.settings ?? defaultCompression,
+              protectedIds: pinned ? protectedIds.filter(id => id !== message.id) : [...protectedIds, message.id] }))}>
+            {pinned ? <><PinOff size={14} aria-hidden="true" />取消保护</> : <><Pin size={14} aria-hidden="true" />保护此消息</>}</button>
+        </>}
         <button type="button" disabled={busy || !!active || statusPending || generationBlocked} onClick={() => activate(() => {
           follow.current = true
           send({ type: 'session.fork', sessionId: session.id, version: session.version, messageId: message.id })

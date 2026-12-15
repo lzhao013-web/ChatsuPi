@@ -16,11 +16,11 @@ async function conversation() {
   const configure = async (mode: CompressionSettings['mode'], protectedIds: string[] = [], extra?: Partial<CompressionSettings>) => {
     await service.command(chatCommandSchema.parse({ type: 'compression.configure', ...await target(), settings: { ...defaultCompression, mode, keep: 1, ...extra }, protectedIds }))
   }
-  const compress = async (archiveId?: string) => {
+  const compress = async (archiveId?: string, throughMessageId?: string) => {
     const jobId = randomUUID(), at = await target()
-    const result = await service.command({ type: 'compression.generate', ...at, jobId, archiveId })
+    const result = await service.command(chatCommandSchema.parse({ type: 'compression.generate', ...at, jobId, archiveId, throughMessageId }))
     if (result.kind !== 'compression') throw new Error('未返回压缩预览')
-    return { ...result, apply: (text = result.archive.text) => service.command({ type: 'compression.apply', ...at, jobId, text }) }
+    return { ...result, archive: result.archives[0], apply: (...texts: string[]) => service.command({ type: 'compression.apply', ...at, jobId, texts: texts.length ? texts : result.archives.map(a => a.text) }) }
   }
   const preview = async (speakerId?: string) => {
     const result = await service.previewInput({ type: 'generate', ...await target(), speakerId })
@@ -43,6 +43,115 @@ it('预留按协议计算，未知窗口不显示伪余量，输入未到 90% �
   expect(contextBudget(model, 32000, 27200, true)).toEqual({ level: 'high', output: 4000, overhead: 960, remaining: -160 })
   expect(contextBudget({ ...model, maxTokens: 500 }, 32000, 27200, true)?.output).toBe(500)
   expect(contextBudget({ ...model, provider: { kind: 'google-gemini', modelId: 'gemini' } }, 32000, 32000, true)).toMatchObject({ output: 0, level: 'full' })
+})
+
+it('无需先配置，低于目标时只整理最早一轮，预览不落盘', async () => {
+  const { service, load, insert, target, compress, preview, capturedInputs } = await conversation()
+  const config = (await service.load(null)).global
+  config.models[0].capabilities = { contextWindow: 32000 }
+  await service.command({ type: 'global.save', config })
+  await insert('第一问')
+  await service.command({ type: 'message.insert', ...await target(), role: 'assistant', text: old })
+  await insert('第二问', ...Array.from({ length: 12 }, (_, i) => `最近 ${i}`))
+  const draft = await compress()
+  expect(capturedInputs[0]).toContain('第一问')
+  expect(capturedInputs[0]).toContain('早期线索')
+  expect(capturedInputs[0]).not.toContain('第二问')
+  expect((await load()).context.compression).toBeUndefined()
+  await draft.apply('约在城堡见面')
+  expect(await preview()).toContain('第二问')
+  expect((await load()).context.compression?.settings.mode).not.toBe('auto')
+})
+
+it('压缩到指定轮末，遇到受保护消息分开摘要并按原顺序一起应用', async () => {
+  const { load, insert, configure, compress, preview, capturedInputs, service, target } = await conversation()
+  await insert('起点', '原样保留', '后来')
+  await service.command({ type: 'message.insert', ...await target(), role: 'assistant', text: '到这里' })
+  await insert('下一轮', '最近')
+  const messages = (await load()).messages
+  await configure('notify', [messages[1].id])
+  await expect(compress(undefined, messages[2].id)).rejects.toThrow('轮次末尾')
+  const draft = await compress(undefined, messages[3].id)
+  expect(capturedInputs).toHaveLength(2)
+  expect(capturedInputs[0]).toContain('起点')
+  expect(capturedInputs[0]).not.toMatch(/原样保留|后来/)
+  expect(capturedInputs[1]).toContain('到这里')
+  expect(capturedInputs[1]).toContain('后来')
+  expect(capturedInputs[1]).not.toMatch(/起点|原样保留|下一轮|最近/)
+  expect(() => draft.apply('前段', ' ')).toThrow('摘要不能为空')
+  expect((await load()).context.compression?.archives).toHaveLength(0)
+  await draft.apply('前段', '后段')
+  expect(await preview()).toMatch(/前段.*原样保留.*后段.*下一轮/)
+  await service.command({ type: 'compression.edit', ...await target(), archiveId: draft.archive.id, text: null })
+  expect(await preview()).toMatch(/起点.*原样保留.*后段/)
+})
+
+it('保留范围落在回答中间时，问题也留在原文中', async () => {
+  const { insert, service, target, configure, compress, capturedInputs } = await conversation()
+  await insert(old, '新问题')
+  await service.command({ type: 'message.insert', ...await target(), role: 'assistant', text: '新回答' })
+  await configure('manual')
+  await compress()
+  expect(capturedInputs[0]).not.toMatch(/新问题|新回答/)
+})
+
+it('摘要模型放不下完整的一轮时，不提交超窗材料', async () => {
+  const { insert, service, configure, compress, capturedInputs } = await conversation()
+  const config = (await service.load(null)).global
+  config.models[0].capabilities = { contextWindow: 512 }
+  await service.command({ type: 'global.save', config })
+  await insert(old, '最近')
+  await configure('manual')
+  await expect(compress()).rejects.toThrow('摘要模型窗口')
+  expect(capturedInputs).toHaveLength(0)
+})
+
+it('跨段压缩先核对所有材料和请求预算，不会先花掉第一段的请求', async () => {
+  const { service, load, insert, configure, compress, capturedInputs } = await conversation()
+  await insert('第一段', '保留', old, '最近')
+  const messages = (await load()).messages
+  await configure('notify', [messages[1].id])
+  const config = (await service.load(null)).global
+  config.runBudget = { requests: 1 }
+  await service.command({ type: 'global.save', config })
+  await expect(compress(undefined, messages[2].id)).rejects.toThrow('超过运行预算')
+  const updated = (await service.load(null)).global
+  updated.runBudget = { requests: 2 }
+  updated.models[0].capabilities = { contextWindow: 512 }
+  await service.command({ type: 'global.save', config: updated })
+  await expect(compress(undefined, messages[2].id)).rejects.toThrow('摘要模型窗口')
+  expect(capturedInputs).toHaveLength(0)
+})
+
+it('推荐范围在摘要窗口内按整轮缩短，明确指定的范围不会被截断', async () => {
+  const { service, load, insert, configure, compress, capturedInputs } = await conversation()
+  await insert(old, '中段', old.repeat(2), '最近')
+  const config = (await service.load(null)).global
+  config.models[0].capabilities = { contextWindow: 1536 }
+  await service.command({ type: 'global.save', config })
+  await configure('manual')
+  const messages = (await load()).messages
+  await expect(compress(undefined, messages[2].id)).rejects.toThrow('摘要模型窗口')
+  const draft = await compress()
+  expect(draft.archive.messageIds).toEqual([messages[0].id, messages[1].id])
+  expect(capturedInputs).toHaveLength(1)
+})
+
+it('自动压缩跳过孤立短消息，释放量够用就停在轮末', async () => {
+  const { service, load, insert, configure, send, capturedInputs, setStream } = await conversation()
+  await insert('好', '保留', old, '不用摘要的下一轮', '最近')
+  const config = (await service.load(null)).global
+  config.models[0].capabilities = { contextWindow: 2048 }
+  await service.command({ type: 'global.save', config })
+  const messages = (await load()).messages
+  await configure('auto', [messages[1].id], { trigger: 65, target: 60 })
+  setStream(() => responseStream(assistant('日落前见面')))
+  await send('继续')
+  expect(capturedInputs).toHaveLength(2)
+  expect(capturedInputs[0]).toContain('早期线索')
+  expect(capturedInputs[0]).not.toContain('不用摘要的下一轮')
+  expect(capturedInputs[1]).toMatch(/好.*保留.*日落前见面.*不用摘要的下一轮.*最近.*继续/)
+  expect((await load()).context.compression?.archives[0].messageIds).toEqual([messages[2].id])
 })
 
 it('手动预览只发送可见旧文本，支持编辑、增量压缩、逐段恢复和失效保护', async () => {
@@ -154,9 +263,9 @@ it('自动摘要失败不覆盖原文、不请求主模型，也不会自动重�
   const { service, insert, configure, capturedInputs, send, setStream } = await conversation()
   await insert(old, '最近')
   const config = (await service.load(null)).global
-  config.models[0].capabilities = { contextWindow: 512 }
+  config.models[0].capabilities = { contextWindow: 2048 }
   await service.command({ type: 'global.save', config })
-  await configure('auto')
+  await configure('auto', [], { trigger: 50, target: 30 })
   setStream(() => responseStream({ ...assistant(''), stopReason: 'error', errorMessage: 'context_length_exceeded' }))
   const result = await send('继续')
   expect(capturedInputs).toHaveLength(1)
