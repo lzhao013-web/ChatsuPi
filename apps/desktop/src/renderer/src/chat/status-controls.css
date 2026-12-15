@@ -36,19 +36,32 @@
 :where(.status-unavailable-actions summary span) { margin-inline-start: 6px; font-variant-numeric: tabular-nums; }
 :where(.status-unavailable-actions .status-action-list) { margin-block-start: 7px; }
 :where(.status-action-list .hint) { color: var(--status-muted); font-size: 12px; }
-:where(.status-current-controls) { margin-block-start: 8px; }
+.status-current-controls:has(> :not(.sr-only)) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  margin-block-start: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--status-line);
+  border-radius: 10px;
+  background: var(--status-canvas);
+  color: var(--status-ink);
+  text-shadow: none;
+}
 :where(.status-card-utilities) { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 16px; }
-:where(.status-edit-trigger) { margin-inline-start: auto; font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
-:where(.status-edit-trigger:hover:not(:disabled)) { color: var(--status-ink); text-decoration: underline; }
+.status-edit-trigger { margin-inline-start: auto; font: inherit; color: var(--status-ink); background: none; border: 0; cursor: pointer; }
+:where(.status-edit-trigger:hover:not(:disabled)) { text-decoration: underline; }
 :where(.status-edit-trigger:disabled) { opacity: .58; cursor: not-allowed; }
 :where(.status-card-utilities .status-action-log) { margin: 0; padding: 0; border: 0; min-width: 0; }
 .status-action-history { display: grid; gap: 6px; margin-block: 6px 0; padding: 0; list-style: none; font-size: 13px; overflow-wrap: anywhere; }
 .status-action-history li { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: baseline; }
 .status-action-history li span { color: var(--status-muted, var(--muted-foreground)); }
 :where(.status-control-grid) { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); gap: 8px 12px; align-items: end; margin-block: 8px; }
-:where(.status-current-controls .status-control-grid label) { display: grid; gap: 4px; min-width: 0; }
-:where(.status-current-controls .status-control-grid :is(input, select, textarea)) {
-  min-width: 0; box-sizing: border-box; padding: 6px 8px; font: inherit; color: inherit;
-  background: var(--status-canvas); border: 1px solid var(--status-line); border-radius: 6px;
+.status-current-controls .status-control-grid { align-items: start; margin-block: 0; }
+.status-current-controls .status-control-grid label { display: grid; gap: 4px; min-width: 0; color: var(--status-ink); }
+.status-current-controls .status-control-grid :is(input, select, textarea) {
+  min-width: 0; width: 100%; box-sizing: border-box; padding: 6px 8px; font: inherit; color: var(--status-ink);
+  background: var(--status-canvas); border: 1px solid var(--input-border); border-radius: 6px;
 }
+.status-current-controls textarea { resize: vertical; }
 :where(.status-editor-buttons) { display: flex; flex-wrap: wrap; gap: 8px; }

@@ -17,7 +17,7 @@ const frameDocument = (images: string, audio: string, custom: boolean) => `<!doc
 <style>html { overflow: hidden; } html[data-scroll] { overflow: auto; } :where(body) { margin: 0; display: flow-root; }
 ${themeCss}\n${custom ? '' : legacyCss}</style>
 </head><body></body></html>`
-const themeVariables = ['--dialogue-foreground', '--surface', '--foreground', '--muted-foreground', '--border', '--primary', '--danger', '--font-sans', '--font-character', '--font-mono', '--reading-font-dialogue', '--reading-font-code']
+const themeVariables = ['--dialogue-foreground', '--surface', '--foreground', '--muted-foreground', '--border', '--input-border', '--primary', '--danger', '--font-sans', '--font-character', '--font-mono', '--reading-font-dialogue', '--reading-font-code']
 
 export function StatusStyleFrame({ title, css, custom, sources, resources, children }: {
   custom: boolean

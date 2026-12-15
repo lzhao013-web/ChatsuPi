@@ -174,6 +174,45 @@ test('初始状态留在上下文，第一轮使用手动设定并将状态附�
   expect(requests[0].messages[0].content).toContain('"value":65')
 })
 
+test('深色卡片下的最近动作和编辑表单跟随应用主题，混合字段顶端对齐', async () => {
+  const { global } = await load()
+  const group = global.statusPanels![0]
+  group.styles[0].css = `[data-layout-root] { --status-canvas: #0b1525; --status-ink: #edf5ff; --status-muted: #abc0d8; color: var(--status-ink); }
+    header, .harbor-log { background: var(--status-canvas); }`
+  group.actions = [{ id: 'rest', label: '短休', effect: { kind: 'status.change', changes: [{ field: 'hp', delta: 2 }] } }]
+  await command({ type: 'global.save', config: { ...global, appearance: { background: null, theme: 'system' } } })
+  await page.reload(); await openSession(page, '面板会话')
+  const frame = page.getByRole('region', { name: '初始状态面板' }).frameLocator('iframe')
+  await frame.getByRole('button', { name: '短休' }).click()
+  const controls = frame.locator('[data-kind="controls"]')
+  const edit = controls.getByRole('button', { name: '编辑当前状态' })
+  for (const [colorScheme, canvas, ink, muted] of [
+    ['light', 'rgb(255, 254, 252)', 'rgb(48, 45, 40)', 'rgb(112, 105, 95)'],
+    ['dark', 'rgb(34, 30, 26)', 'rgb(231, 223, 211)', 'rgb(177, 166, 151)'],
+  ] as const) {
+    await page.emulateMedia({ colorScheme })
+    await expect(frame.locator('html')).toHaveAttribute('data-theme', colorScheme)
+    await expect(frame.locator('header')).toHaveCSS('background-color', 'rgb(11, 21, 37)')
+    await expect(controls.getByText('最近动作 · 短休')).toHaveCSS('color', muted)
+    await expect(edit).toHaveCSS('color', ink)
+    await expect(controls).toHaveCSS('background-color', canvas)
+    await captureWindow(app, test.info().outputPath(`status-controls-${colorScheme}.png`))
+    await edit.click()
+    const labels = controls.locator('label')
+    await expect(labels).toHaveCount(3)
+    await expect(labels.first()).toHaveCSS('color', ink)
+    await expect(controls.getByRole('textbox')).toHaveCSS('background-color', canvas)
+    expect(await labels.evaluateAll(nodes => new Set(nodes.map(n => n.getBoundingClientRect().top)).size)).toBe(1)
+    await captureWindow(app, test.info().outputPath(`status-editor-${colorScheme}.png`))
+    await controls.getByRole('button', { name: '取消' }).click()
+  }
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(500, 700))
+  await edit.click()
+  await expect(controls.getByRole('combobox')).toBeVisible()
+  await expect.poll(() => controls.evaluate(node => node.clientWidth < 500 && node.scrollWidth <= node.clientWidth)).toBe(true)
+  await captureWindow(app, test.info().outputPath('status-editor-narrow.png'))
+})
+
 test('定位当前状态面板：长对话首次展开和从状态变化切回时，一次点击就能看到面板操作', async () => {
   const opening = (await load()).session!.messages[0]
   await command({ type: 'message.save', ...await target(), messageId: opening.id, role: 'assistant', enabled: true,

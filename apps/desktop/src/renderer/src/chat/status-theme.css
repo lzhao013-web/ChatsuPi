@@ -1,4 +1,4 @@
-:where(.status-panel-content, .status-panel-extras) {
+:where(.status-panel-content, .status-panel-extras, .status-current-controls) {
   --status-accent: var(--dialogue-foreground);
   --status-canvas: var(--surface);
   --status-ink: var(--foreground);
