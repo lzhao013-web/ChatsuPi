@@ -6,6 +6,7 @@ import { Dialog } from '../components/ui/dialog'
 import { useConfirm } from '../components/ui/confirm-dialog'
 import { EntityAvatar } from './Appearance'
 import { DeleteDialog, type DeleteTarget } from './DeleteDialog'
+import { InitialDialog } from './InitialSessions'
 import { EntityEditor } from './EntityEditor'
 import { sceneLabel, sidebarEntities } from './entity-library'
 import type { OpenGuide } from './WorkspaceDialogs'
@@ -54,6 +55,7 @@ export function EntityLibrary({ state, initialScene, close, save, remove, openSe
   const [chosen, setChosen] = useState<string[]>([])
   const [task, setTask] = useState<Task>(), [value, setValue] = useState('')
   const [busy, setBusy] = useState(false), [notice, setNotice] = useState(''), [error, setError] = useState('')
+  const [startId, setStartId] = useState<string>()
   const [editing, edit] = useState<Entity>(), [deleting, setDeleting] = useState<DeleteTarget>()
   const { ask, confirmDialog } = useConfirm()
   const words = query.toLowerCase().trim().split(/\s+/).filter(Boolean)
@@ -157,6 +159,7 @@ export function EntityLibrary({ state, initialScene, close, save, remove, openSe
           const open = () => {
             if (id === state.guideEntityId) void guide()
             else if (latest) openSession(latest.id)
+            else if (state.initialSessions.some(i => i.ownerId === id)) setStartId(id)
             else void run(async () => { await save({ type: 'session.create', entityId: id }); close() })
           }
           return <article className="library-item" key={id} data-selected={checked}>
@@ -183,8 +186,9 @@ export function EntityLibrary({ state, initialScene, close, save, remove, openSe
         })}</div>
       </fieldset>
     </Dialog>
+    {startId && <InitialDialog state={state} ownerId={startId} save={async command => { await save(command); close() }} close={() => setStartId(undefined)} />}
     {editing && <EntityEditor state={state} entity={editing} save={save} close={() => edit(undefined)} />}
-    {deleting && <DeleteDialog target={deleting} remove={remove} close={() => setDeleting(undefined)} />}
+    {deleting && <DeleteDialog target={deleting} initialSessions={state.initialSessions} remove={remove} close={() => setDeleting(undefined)} />}
     {confirmDialog}
   </>
 }

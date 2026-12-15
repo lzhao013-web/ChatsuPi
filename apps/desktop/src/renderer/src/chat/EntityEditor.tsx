@@ -1,3 +1,4 @@
+import { InitialSessions } from './InitialSessions'
 import { SettingsSection } from '../components/ui/settings'
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import type { ChatCommand, ChatState, Entity, ModuleInstance } from '@chatsupi/core/chat-contracts'
@@ -54,7 +55,7 @@ export function EntityEditor({ entity, state, save, close }: {
   const impact = removedModules ? '保存前将列出移除模块的影响。' : addedModules ? '已有会话需手动纳入新增模块。' : '修改默认值，保留会话中的单独设置。'
   const disabled = busy
   const nameInvalid = validateName && !name.trim()
-  const editing = view === 'basic' || view === 'appearance' || view === 'modules'
+  const editing = view !== 'catalog' && view !== 'save-preset'
 
   useLayoutEffect(() => {
     if (view === 'save-preset') {
@@ -169,7 +170,7 @@ export function EntityEditor({ entity, state, save, close }: {
 
   return <>
     <Dialog title={title} bare className={`module-editor-dialog${view === 'save-preset' ? ' module-editor-compact' : ''}`} descriptionId={editing ? `${editorId}-scope` : undefined}
-      headerContent={editing && <fieldset className="module-editor-top" disabled={busy}><ModuleEditorTabs entity editorId={editorId} label="实体设置内容" tab={view} change={setView} nameErrorId={nameInvalid ? nameErrorId : undefined} /></fieldset>}
+      headerContent={editing && <fieldset className="module-editor-top" disabled={busy}><ModuleEditorTabs entity initial editorId={editorId} label="实体设置内容" tab={view} change={setView} nameErrorId={nameInvalid ? nameErrorId : undefined} /></fieldset>}
       {...(view === 'catalog' ? { back: { label: '返回模块装配', action: backToModules } }
         : view === 'save-preset' ? { back: { label: '返回实体设置', action: () => void leaveSavePreset() } }
           : { onClose: () => void cancel() })}>
@@ -197,6 +198,9 @@ export function EntityEditor({ entity, state, save, close }: {
         <section className="module-editor-basic module-editor-tab-panel entity-appearance-page" role="tabpanel" id={`${editorId}-appearance`} aria-labelledby={`${editorId}-appearance-tab`} hidden={view !== 'appearance'}>
           {view === 'appearance' && <EntityAppearanceEditor value={appearance} saved={entity.appearance} globalAppearance={state.global.appearance}
             change={setAppearance} assets={imageLibrary} changeAssets={setLibrary} />}
+        </section>
+        <section className="module-editor-basic module-editor-tab-panel" role="tabpanel" id={`${editorId}-initial`} aria-labelledby={`${editorId}-initial-tab`} hidden={view !== 'initial'}>
+          {view === 'initial' && <InitialSessions ownerId={entity.id} state={state} save={save} close={close} dirty={dirty} />}
         </section>
         {view === 'save-preset' && <section className="module-editor-basic" aria-label="另存为预设">
           <p className="hint mb-4">只复制已保存的模块组合与配置，不包含头像、其他外观设置、图片素材、会话设置、消息、上下文覆盖或工具授权。</p>

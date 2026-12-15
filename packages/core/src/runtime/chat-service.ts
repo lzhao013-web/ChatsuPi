@@ -4,6 +4,7 @@ import { ProcessingStore } from '../storage/processing-store'
 import { configSchemaFor, type ProcessingAttempt, type ProcessingTrial } from '../contracts/processing'
 import { trialStep } from './processing'
 import { Scenes } from './scenes'
+import { InitialSessions } from './initial-sessions'
 import { SceneMemberActions } from './scene-member-actions'
 import { SceneTurns, shouldChooseSpeaker } from './scene-turns'
 import { executeOnce } from '../pi/execute'
@@ -13,7 +14,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { thinkingIssue } from '../pi/models'
 import { isAbsolute, parse, resolve } from 'node:path'
 import type Database from 'better-sqlite3'
-import { isRunCommand, type ChatCommand, type ChatInputPreviewQuery, type ChatResult, type Session } from '../contracts/chat'
+import { isRunCommand, type ChatCommand, type ChatInputPreviewQuery, type ChatResult, type Entity, type Session } from '../contracts/chat'
 import { resolveContext } from '../context/compile'
 import { sceneDraftSources } from '../context/scene-draft'
 import { sceneDraftSystemPrompt, type ImageTarget, type SceneDraft, type SceneDraftSources } from '../contracts/illustration'
@@ -52,6 +53,7 @@ export type { SceneMemberActions, MemberSource } from './scene-member-actions'
 
 export class ChatService {
   private readonly scenes: Scenes
+  private readonly initial: InitialSessions
   private readonly sceneTurns: SceneTurns
   private readonly store: ChatStore
   private readonly runs: RunService
@@ -71,7 +73,9 @@ export class ChatService {
   constructor(db: Database.Database, private readonly dependencies: ChatDependencies) {
     this.memory = new MemoryStore(db)
     this.store = new ChatStore(db, dependencies.configs)
-    this.scenes = new Scenes(this.store, dependencies.registry, (e, id) => this.entities.seedMemory(e.instances, e.id, id))
+    const seed = (e: Entity, id: string | null) => this.entities.seedMemory(e.instances, e.id, id)
+    this.initial = new InitialSessions(this.store, dependencies.registry, seed)
+    this.scenes = new Scenes(this.store, dependencies.registry, seed, this.initial)
     this.tools = new ToolStore(db)
     this.status = new StatusStore(db)
     this.titles = new SessionTitles(this.store, dependencies.prepare, dependencies.emit, dependencies.onFatal)
@@ -83,7 +87,7 @@ export class ChatService {
     this.sceneTurns = new SceneTurns(this.store, this.scenes, this.runs, dependencies.prepare, dependencies.emit)
     this.query = new SessionQuery(this.store, this.scenes, this.runs, this.sceneTurns, this.titles, dependencies)
     this.settings = new GlobalSettings(this.store, dependencies.registry, dependencies.validateModel)
-    this.entities = new EntityManagement(this.store, dependencies, id => this.assertIdle(id), id => this.titles.cancel(id))
+    this.entities = new EntityManagement(this.store, dependencies, this.initial, id => this.assertIdle(id), id => this.titles.cancel(id))
     this.panels = new StatusAssemblyService(this.store, dependencies.registry, this.settings, this.entities, (id, version) => this.configurationSession(id, version))
     this.messages = new MessageOperations(this.store, dependencies.registry, this.runs, id => this.isActive(id), dependencies.emit)
   }
@@ -245,9 +249,20 @@ export class ChatService {
       case 'preset.save': case 'preset.copy': case 'preset.delete': case 'preset.from-entity':
       case 'guide.open': case 'entity.import': case 'entity.start': case 'entity.create': case 'entity.save':
       case 'entity.organize': case 'entity.scene':
-      case 'entity.pin': case 'entity.delete': case 'session.create': return this.entities.command(command, global)
+      case 'entity.pin': case 'entity.delete': return this.entities.command(command, global)
+      case 'session.create': case 'scene.session': {
+        const create = () => command.type === 'session.create' ? this.entities.command(command, global) : this.scenes.create(command, global)
+        if (!command.asInitial) return create()
+        return this.store.transaction(() => {
+          const result = create()
+          if (result.kind !== 'session') throw new Error('创建初始会话失败。')
+          const session = this.store.session(result.id)
+          const initialId = this.initial.save(session, {})
+          return { ...result, initialId }
+        })
+      }
       case 'scene.import': return this.scenes.importFile(command, global, this.dependencies.restoreEntityImages)
-      case 'scene.create': case 'scene.session': return this.scenes.create(command,global)
+      case 'scene.create': return this.scenes.create(command,global)
       case 'scene.delete': {
         const removed = this.store.transaction(() => {
           const scene = this.store.scenes.group(command.id)
@@ -273,6 +288,12 @@ export class ChatService {
         else this.scenes.members(session, command.memberIds, global, command.situation, command.history)
         break
       }
+      case 'session.initial': {
+        const session = this.query.session(command.sessionId, command.version)
+        this.assertIdle(session.id)
+        return { kind: 'done', initialId: this.store.transaction(() => this.initial.save(session, command)) }
+      }
+      case 'initial.manage': return this.store.transaction(() => this.initial.manage(command, global))
       case 'session.fork': {
         const fork = this.store.transaction(() => {
           const session = this.query.session(command.sessionId, command.version)

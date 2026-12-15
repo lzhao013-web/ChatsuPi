@@ -198,6 +198,15 @@ export const guideTopics = [
     ],
   },
   {
+    topic: 'initial-sessions', title: '初始会话、开场编排和分享', keywords: '起点 初始对话 普通会话 转换 导入 导出 manage_initial_session initialSessions',
+    lines: [
+      '实体和场景都能有多个初始会话。导出自动包含全部起点，导入会创建每一段并保留起点。普通会话、后续聊天、执行记录、工作目录与授权不随文件分享。场景不带成员的私人单聊起点。',
+      '用 inspect_app_settings 查 entity 或 scene 的 path:["initialSessions"]、mode:"list"，只列起点和来源会话，不读正文。从零创建用 create_session 传 asInitial:true，同时返回 sessionId 和 initialId。已有会话先设置好本场情况、成员和上下文，再用 manage_initial_session，scope:"session"、target 填 sessionId、action:{kind:"save"}。保存包含已排除的消息和附图，必须明确获得分享意图。',
+      'save 带 initialId 更新起点，不会自动跟随后续聊天。其他操作用 scope:"entity" 或 "scene"，target 填归属 ID，指定 initialId。append 的 messages 按顺序填写 role、text，多人 assistant 可填在场 speakerId。追加后起点独立保存，不改已有聊天。start 从起点新建，convert 移除起点并保留原会话，原会话已删除则创建普通会话。',
+      '也可在实体或场景设置的「初始会话」里管理，在会话顶栏「⋯」里转换。导出文件请用户在侧栏「⋯」选择导出。',
+    ],
+  },
+  {
     topic: 'scenes', title: '多人场景、专属实体、另开会话与邀请', keywords: '创建场景 群聊 归属 阵容 成员 名册 create_scene create_session invite_session_member',
     lines: [
       '新场景用 create_scene，不传 target。例：“用乔和林新建读书会，乔先发言”。name 填读书会，memberIds 按乔、林的顺序填至少一个已有通用实体 ID，background 填公共背景。先查 catalog / entity 排除有 sceneId 的专属实体。初始设置查 scene / options 的 schema，按需传 options 对象，图片在创建后另提议。返回 sceneId 和首个 sessionId。',

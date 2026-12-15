@@ -1,7 +1,8 @@
 import type { ProcessingAttempt, ProcessingTrial, ProcessingDetail } from './processing'
 import { z } from 'zod'
 import { entityFileSchema, sceneFileSchema, type NativeExportRequest } from './exchange'
-import { isCustomMacroName } from '../context/macros'
+import { customMacrosSchema, initialActionSchema, sessionTitleSchema, type InitialSummary } from './initial-sessions'
+export { initialActionSchema, sessionTitleSchema, sessionTitleMaxLength, type InitialSummary } from './initial-sessions'
 import { characterProfileSchema } from './character'
 import { imageLibrarySchema, type ImageLibrary } from './illustration'
 import { memoryEntrySchema, memoryKey, type MemoryBookView } from './memory'
@@ -34,8 +35,6 @@ import { worldBookIds, type WorldBook, type WorldBookPreview } from './world-boo
 
 const id = z.uuid()
 const name = z.string().trim().min(1).max(120)
-export const sessionTitleMaxLength = 120
-export const sessionTitleSchema = z.string().trim().min(1).max(sessionTitleMaxLength).regex(/^[^\r\n]+$/u)
 const text = z.string()
 const version = z.number().int().positive()
 export interface Entity { imageLibrary?: ImageLibrary; id: string; name: string; revision: number; instances: ModuleInstance[]; appearance?: EntityAppearance; replyDisplayMode?: ReplyDisplayMode }
@@ -102,7 +101,7 @@ interface ChatView {
   statusPanel?: StatusPanelView | null
   sceneStatus?: Record<string, import('./status-panel').StatusValues>
   scenes: Scene[]; memberViews?: Record<string, {entity?: Entity; look?: import('./visuals').VisualLook; context: SessionContext; rules: RuntimeRegexRule[]; panel: StatusPanelView | null}>;
-  entities: Entity[]; pinnedEntityIds: string[]; sessions: SessionSummary[]
+  entities: Entity[]; pinnedEntityIds: string[]; sessions: SessionSummary[]; initialSessions: InitialSummary[]
   entityLibrary: Record<string, EntityPlacement>
   global: GlobalConfiguration; hasCredential: boolean
   connectionCredentials: Record<string, boolean>
@@ -138,7 +137,6 @@ export type ChatState<Details extends WorkspaceDetails = WorkspaceDetails> = Ses
 
 export type FullChatState = ChatState<FullDetails>
 
-const customMacrosSchema = z.record(z.string().refine(isCustomMacroName, '自定义宏名称无效'), z.string().refine((value) => !!value.trim(), '自定义宏值不能为空')).refine((values) => Object.keys(values).length <= 1000 && Object.entries(values).reduce((size, [key, value]) => size + key.length + value.length, 0) <= 4 * 1024 * 1024, '自定义宏超过数量或长度限制')
 const sessionTarget = { sessionId: id, version }
 const memberTarget = { ...sessionTarget, memberId: id.optional() }
 const send = z.strictObject({ type: z.literal('send'), ...sessionTarget, imageIds: z.array(id).min(1).optional(), text })
@@ -188,7 +186,7 @@ export const chatCommandSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('scene.create'), memberIds, name: z.string().trim().max(120), background: text, options: sceneOptionsSchema.optional() }),
   z.strictObject({ type: z.literal('scene.save'), id, revision: version, memberIds, name: z.string().trim().max(120), background: text, options: sceneOptionsSchema.optional() }),
   z.strictObject({ type: z.literal('scene.delete'), id, revision: version, confirmedSessionIds: z.array(id).optional() }),
-  z.strictObject({ type: z.literal('scene.session'), sceneId: id, memberIds: memberIds.optional(), title: sessionTitleSchema.optional(), situation: text.optional() }),
+  z.strictObject({ type: z.literal('scene.session'), sceneId: id, memberIds: memberIds.optional(), title: sessionTitleSchema.optional(), situation: text.optional(), asInitial: z.literal(true).optional() }),
   z.strictObject({ type: z.literal('session.members'), ...sessionTarget, memberIds, history: historyAccessSchema.optional(), situation: text.optional() }),
   z.strictObject({ type: z.literal('session.speaker'), ...sessionTarget, speakerId: id.nullable() }),
   z.strictObject({ type: z.literal('scene.auto-reply'), ...sessionTarget }),
@@ -206,7 +204,9 @@ export const chatCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('entity.delete'), id, revision: version, confirmedSessionIds: z.array(id) }).strict(),
   z.strictObject({ type: z.literal('guide.open'), resumeSessionId: id.optional(), fresh: z.literal(true).optional() })
     .refine((value) => !(value.resumeSessionId && value.fresh), '指定恢复会话时不能同时请求新建空白会话'),
-  z.object({ type: z.literal('session.create'), entityId: id, title: name.optional() }).strict(),
+  z.object({ type: z.literal('session.create'), entityId: id, title: name.optional(), asInitial: z.literal(true).optional() }).strict(),
+  z.strictObject({ type: z.literal('session.initial'), ...sessionTarget, title: sessionTitleSchema.optional(), replace: z.strictObject({ id, revision: version }).optional() }),
+  z.strictObject({ type: z.literal('initial.manage'), ownerId: id, id, revision: version, action: initialActionSchema }),
   z.strictObject({ type: z.literal('session.fork'), ...sessionTarget, messageId: id }),
   z.object({ type: z.literal('session.rename'), sessionId: id, title: sessionTitleSchema }).strict(),
   z.object({ type: z.literal('session.generate-title'), sessionId: id }).strict(),
@@ -241,7 +241,7 @@ export const chatCommandSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('context.participation'), ...sessionTarget, messageIds: z.array(id), groupIds: z.array(id), enabled: z.boolean() })
     .refine(({ messageIds, groupIds }) => messageIds.length + groupIds.length > 0, '请选择要整理的消息或工具历史'),
   z.object({ type: z.literal('message.save'), ...sessionTarget, messageId: id, text, role: z.enum(['user', 'assistant', 'system']), enabled: z.boolean() }).strict(),
-  z.object({ type: z.literal('message.insert'), ...sessionTarget, text, role: z.enum(['user', 'assistant']) }).strict(),
+  z.object({ type: z.literal('message.insert'), ...sessionTarget, text, role: z.enum(['user', 'assistant']), speakerId: id.optional() }).strict(),
   z.object({ type: z.literal('message.version'), ...sessionTarget, messageId: id, runId: id }).strict(),
   z.object({ type: z.literal('message.greeting'), ...sessionTarget, messageId: id, index: z.number().int().nonnegative() }).strict(),
   z.strictObject({ type: z.literal('execution.dismiss'), sessionId: id, runId: id }),
@@ -276,8 +276,8 @@ export interface HistoryIndex { runs: (RunSummary & { sequences: number[] })[]; 
 export type ChatCommand = z.infer<typeof chatCommandSchema>
 export type ToolApprovalCommand = Extract<ChatCommand, { type: 'tool.approve' }>
 export type ChatResult = { kind: 'compression'; archive: HistoryArchive; before: number; after: number } | { kind: 'settings'; version: number } | { kind: 'entity' | 'run' | 'preset'; id: string }
-  | { kind: 'session'; id: string; sceneId?: string }
-  | { kind: 'status-action'; replyIssue: string } | { kind: 'draft'; text: string } | { kind: 'done'; entryId?: string }
+  | { kind: 'session'; id: string; sceneId?: string; initialId?: string }
+  | { kind: 'status-action'; replyIssue: string } | { kind: 'draft'; text: string } | { kind: 'done'; entryId?: string; initialId?: string }
 export type ToolUpdate<Call = ToolCallRecord, Group = ToolGroup> =
   | { kind: 'call'; call: Call; grant?: ToolGrant; refresh?: true }
   | { kind: 'step'; step: RunStep }

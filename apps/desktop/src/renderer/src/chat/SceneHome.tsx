@@ -10,7 +10,7 @@ import { sceneLabel } from './entity-library'
 
 export function SceneHome({ state, scene, busy, error, open, settings, start, create, library }: {
   create: () => void; library: () => void
-  state: ChatState; scene: Scene; busy: boolean; error: string | null; open: (id: string) => void; settings: () => void; start: (ids: string[]) => void
+  state: ChatState; scene: Scene; busy: boolean; error: string | null; open: (id: string) => void; settings: () => void; start: (ids?: string[]) => void
 }) {
   const [picked, pick] = useState<string[]>([])
   const [expanded, setExpanded] = useState(false)
@@ -44,7 +44,7 @@ export function SceneHome({ state, scene, busy, error, open, settings, start, cr
         <button type="button" className="text-button" disabled={busy} onClick={library}>本场实体</button>
         <button type="button" className="text-button" disabled={busy} onClick={create}>新建专属实体</button>
       </div>
-      <Button disabled={busy || !members.length || (filtering && !selected.length)} onClick={() => start(selected.length ? selected : scene.memberIds)}><Plus size={14} />{selected.length ? `与选中的 ${selected.length} 人开始` : '开始新会话'}</Button>
+      <Button disabled={busy || !members.length || (filtering && !selected.length)} onClick={() => start(selected.length ? selected : undefined)}><Plus size={14} />{selected.length ? `与选中的 ${selected.length} 人开始` : '开始新会话'}</Button>
     </header>
     {controls}
     {(filtering || !!selected.length) && <div className="scene-member-tools">

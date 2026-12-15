@@ -76,6 +76,7 @@ export async function storageUsage(paths: StoragePaths, db: Database.Database, c
     for (const id of JSON.parse(row.refs) as string[]) reference(id, `${row.title} · 生图参考`)
   }
   for (const row of db.prepare(`SELECT DISTINCT s.id, s.title, json_extract(i.value,'$.assetId') AS asset FROM sessions s, json_each(s.messages_json) m, json_each(m.value,'$.images') i`).iterate() as Iterable<{ title: string; asset: string }>) reference(row.asset, `${row.title} · 消息附图`)
+  for (const row of db.prepare(`SELECT DISTINCT s.id, s.title, i.value AS asset FROM initial_sessions s, json_each(s.content,'$.messages') m, json_each(m.value,'$.images') i`).iterate() as Iterable<{ title: string; asset: string }>) reference(row.asset, `${row.title} · 初始会话附图`)
   // 迁移保留的旧库可能不在四个现行目录内，只检查旧库及其伴随文件。
   let legacy = 0
   for (const suffix of ['', '-wal', '-shm']) {
@@ -106,6 +107,7 @@ export async function storageUsage(paths: StoragePaths, db: Database.Database, c
     dbItem('sessions', `${label} · ${row.title}`, row.bytes)
   }
   for (const [id, label, sql] of [
+    ['sessions', '初始会话', 'SELECT sum(octet_length(content)) FROM initial_sessions'],
     ['records', '回复资源', 'SELECT sum(octet_length(resource_json)+coalesce(octet_length(detail_json),0)) FROM reply_resources'],
     ['records', '对话语音', 'SELECT sum(octet_length(wav) + octet_length(source_text) + octet_length(spoken_text) + coalesce(octet_length(direction_failure_json),0)) FROM speech_clips'],
     ['records', '工具生成的语音', 'SELECT sum(octet_length(wav)) FROM reply_resource_audio'],

@@ -15,6 +15,7 @@ export function MessageEditor({ session, target, save, close }: {
   session: Session; target: EditableMessage | null; save: (command: ChatCommand) => Promise<void>; close: () => void
 }) {
   const message = target?.message, entry = target?.entry
+  const [speaker, setSpeaker] = useState('')
   const [text, setText] = useState(message?.text ?? '')
   const [role, setRole] = useState<'user' | 'assistant' | 'system'>(entry?.mode.kind === 'system' ? 'system' : entry?.mode.kind === 'message' ? entry.mode.role : 'user')
   const [enabled, setEnabled] = useState(entry?.enabled ?? true)
@@ -32,7 +33,7 @@ export function MessageEditor({ session, target, save, close }: {
     setBusy(true); setError('')
     try {
       if (message) await save({ type: 'message.save', sessionId: session.id, version: session.version, messageId: message.id, text, role, enabled })
-      else if (role !== 'system') await save({ type: 'message.insert', sessionId: session.id, version: session.version, text, role })
+      else if (role !== 'system') await save({ type: 'message.insert', sessionId: session.id, version: session.version, text, role, ...(speaker && role === 'assistant' && { speakerId: speaker }) })
       close()
     } catch (cause) { setError(cause instanceof Error ? cause.message : '保存失败') }
     finally { setBusy(false) }
@@ -60,6 +61,9 @@ export function MessageEditor({ session, target, save, close }: {
           <label>请求用途<select value={role} onChange={(event) => setRole(event.target.value as typeof role)}>
             <option value="user">普通消息 · user</option><option value="assistant">普通消息 · assistant</option>{message && <option value="system">改为系统指令 · 移入系统区</option>}
           </select></label>
+          {!message && session.scene && role === 'assistant' && <label>发言成员<select value={speaker} onChange={e => setSpeaker(e.target.value)}>
+            <option value="">不署名</option>{session.scene.memberIds.map(id => <option key={id} value={id}>{session.scene!.names[id]}</option>)}
+          </select></label>}
           {message && <div className="context-switch-box">
             <label className="check-label"><input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />参与上下文</label>
             <span className="context-inline-note">取消勾选后仅保留在记录中，不发给模型。</span>

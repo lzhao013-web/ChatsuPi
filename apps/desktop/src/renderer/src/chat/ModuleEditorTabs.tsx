@@ -1,20 +1,21 @@
 import type { KeyboardEvent } from 'react'
 
-const labels = { basic: '基本信息', appearance: '外观', modules: '模块装配' }
+const labels = { basic: '基本信息', appearance: '外观', modules: '模块装配', initial: '初始会话' }
 export type ModuleEditorTab = 'basic' | 'modules'
 export type EntityEditorTab = keyof typeof labels
 
 type Props = { editorId: string; label: string; nameErrorId?: string } & (
-  | { entity: true; tab: EntityEditorTab; change: (tab: EntityEditorTab) => void }
+  | { entity: true; initial?: boolean; tab: EntityEditorTab; change: (tab: EntityEditorTab) => void }
   | { entity?: false; tab: ModuleEditorTab; change: (tab: ModuleEditorTab) => void }
 )
 
 export function ModuleEditorTabs(props: Props) {
   const { editorId, label, tab, nameErrorId } = props
   const tabs: EntityEditorTab[] = props.entity ? ['basic', 'appearance', 'modules'] : ['basic', 'modules']
+  if (props.entity && props.initial) tabs.push('initial')
   const select = (id: EntityEditorTab) => {
     if (props.entity) props.change(id)
-    else if (id !== 'appearance') props.change(id)
+    else if (id === 'basic' || id === 'modules') props.change(id)
   }
   const navigate = (event: KeyboardEvent<HTMLDivElement>) => {
     const index = tabs.indexOf(tab)

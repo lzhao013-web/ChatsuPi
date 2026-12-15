@@ -52,6 +52,10 @@ export class GlobalSettings {
     this.validateStatusLibrary(global, command.config)
     const removedBooks = (global.worldBooks ?? []).filter((book) => !command.config.worldBooks?.some((next) => next.id === book.id))
     if (removedBooks.length) {
+      const removed = new Set(removedBooks.map(book => book.id))
+      for (const item of this.store.initial.contents()) {
+        if (item.members.some(m => Object.values(m.resourceSelections ?? {}).some(ids => ids.some(id => removed.has(id))))) throw new Error(`初始会话「${item.title}」仍在使用待删除的世界书，请先更新初始会话。`)
+      }
       for (const owner of sceneOwners) this.registry.validateBookBindings(owner.items, command.config.worldBooks ?? [])
       for (const entity of this.store.entities()) this.registry.validateBookBindings(entity.instances, command.config.worldBooks ?? [])
       for (const preset of this.store.configs.presets().presets) this.registry.validateBookBindings(preset.modules, command.config.worldBooks ?? [])

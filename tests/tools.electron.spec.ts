@@ -1895,6 +1895,43 @@ test('配置向导：读取和变更实体归属，拒绝或过期时不改名�
   expect(restored.scenes).toEqual(applied.scenes)
 })
 
+test('配置向导：初始会话转换须批准，目录和回执不泄露消息正文', async () => {
+  const { entity, id } = await setup(null)
+  const guide = await command({ type: 'guide.open' })
+  if (guide.kind !== 'session') throw new Error('未打开向导')
+  await edit(id, { type: 'message.insert', role: 'user', text: '聊天里的私人正文' })
+  const save = () => proposeSetting(guide.id, { scope: 'session', target: id, action: { kind: 'save', title: '初遇' } }, 'manage_initial_session')
+  await save()
+  expect((await waiting(guide.id)).changePreview?.text).toContain('导出时会分享')
+  expect((await decideSetting(guide.id, false)).initialSessions).toHaveLength(0)
+  await save()
+  const saved = await decideSetting(guide.id, true)
+  const initialId = receipt(saved).initialId
+  expect(initialId).toBe(saved.initialSessions[0].id)
+  expect(saved.toolCalls.at(-1)!.result).not.toContain('聊天里的私人正文')
+  await proposeSetting(guide.id, { scope: 'entity', target: entity.id, path: ['initialSessions'], mode: 'list' }, 'inspect_app_settings')
+  const list = (await decideSetting(guide.id, true)).toolCalls.at(-1)!.result
+  expect(list).toContain(initialId)
+  expect(list).not.toContain('聊天里的私人正文')
+  const manage = async (action: object) => {
+    await proposeSetting(guide.id, { scope: 'entity', target: entity.id, initialId, action }, 'manage_initial_session')
+    return decideSetting(guide.id, true)
+  }
+  await manage({ kind: 'append', messages: [{ role: 'assistant', text: '你好' }] })
+  const copy = receipt(await manage({ kind: 'start' })).sessionId
+  expect((await load(copy)).session!.messages.map(m => m.text)).toEqual(['聊天里的私人正文', '你好'])
+  const ordinary = await manage({ kind: 'convert' })
+  expect(ordinary.initialSessions).toHaveLength(0)
+  expect((await load(receipt(ordinary).sessionId)).session!.messages.at(-1)?.text).toBe('你好')
+  expect((await load(id)).session!.messages.map(m => m.text)).toEqual(['聊天里的私人正文'])
+  const room = await command({ type: 'scene.create', name: '山房', memberIds: [entity.id], background: '' })
+  if (room.kind !== 'session') throw new Error('未创建场景')
+  await proposeSetting(guide.id, { scope: 'scene', target: room.sceneId, title: '夜谈', asInitial: true }, 'create_session')
+  expect((await waiting(guide.id)).changePreview?.text).toContain('同时保存为初始会话')
+  const ready = await decideSetting(guide.id, true)
+  expect(ready.initialSessions).toMatchObject([{ id: receipt(ready).initialId, sourceId: receipt(ready).sessionId, ownerId: room.sceneId, title: '夜谈' }])
+})
+
 test('配置向导：新建会话只写入选中的同名场景，一次批准保存标题、阵容和本场情况', async () => {
   const { entity } = await setup(null)
   const peer = await command({ type: 'entity.create', name: '乔', presetId: null })

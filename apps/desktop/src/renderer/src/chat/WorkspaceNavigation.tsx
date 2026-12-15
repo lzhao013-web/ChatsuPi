@@ -96,7 +96,7 @@ export function WorkspaceNavigation({ state, actions: { busy, send, execute, set
                 if (item.id === state.guideEntityId) void openGuide()
                 else choose('scene' in item ? null : entitySessions[0]?.id ?? null)
               }} aria-pressed={selectedGroupId === item.id} aria-expanded={selectedGroupId === item.id} aria-controls={`entity-sessions-${item.id}`} title={pinned ? `${item.name}（已置顶）` : item.name}><ChevronRight className="entity-disclosure" size={12} aria-hidden="true" /><span className="entity-avatar-slot">{'scene' in item ? <SceneAvatar options={item.scene.options} ids={item.scene.memberIds} entities={state.entities} /> : <EntityAvatar entity={item} />}{pinned && <span className="entity-pin-badge" aria-hidden="true"><Pin size={8} className="entity-pin-mark" /></span>}</span><span className="truncate">{item.name}</span>{selectedGroupId !== item.id && entityBusy && <span className="activity-dot" role="status" aria-label="有会话正在生成" title="有会话正在生成" />}</button>
-              {selectedGroupId === item.id && <button className="icon-button" aria-label="新建会话" title={`为「${item.name}」新建会话`} disabled={busy} onClick={() => send('scene' in item ? {type:'scene.session',sceneId:item.id} : { type: 'session.create', entityId: item.id })}><Plus size={14} aria-hidden="true" /></button>}
+              {selectedGroupId === item.id && <button className="icon-button" aria-label="新建会话" title={`为「${item.name}」新建会话`} disabled={busy} onClick={() => state.initialSessions.some(s => s.ownerId === item.id) ? setEditor({ kind: 'initial', ownerId: item.id }) : send('scene' in item ? {type:'scene.session',sceneId:item.id} : { type: 'session.create', entityId: item.id })}><Plus size={14} aria-hidden="true" /></button>}
               {'scene' in item ? <NavigationActions kind="scene" name={item.name} busy={busy} deleteDisabled={busy || entityBusy}
                 guide={() => void openGuide({ target: { kind: 'scene', id: item.id, label: item.name } })}
                 download={() => { void window.chatsupiChat.exportNative({ format: 'chatsupi.scene', sceneId: item.id }).catch(cause => setError(cause instanceof Error ? cause.message : '导出场景失败')) }}
@@ -115,6 +115,7 @@ export function WorkspaceNavigation({ state, actions: { busy, send, execute, set
               const phase = run && (run.awaitingApproval ? 'approval' : phases[run.runId] ?? run.phase)
               return <div className={`session-row ${session?.id === summary.id ? 'selected' : ''}`} key={summary.id}>
                 <button className="session-link" title={summary.title} aria-description={phase && phaseLabels[phase]} aria-current={session?.id === summary.id ? 'page' : undefined} onClick={() => { setEntityId(item.id); choose(summary.id) }}>
+                  {state.initialSessions.some(s => s.sourceId === summary.id) && <span className="ui-pill shrink-0" title="已保存独立起点，后续聊天不会自动分享">初始</span>}
                   <SessionTitleLabel title={summary.title} generating={state.generatingTitles.includes(summary.id)} />
                   {phase && <SessionRunIndicator phase={phase} />}
                 </button>

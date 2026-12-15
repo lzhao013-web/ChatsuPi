@@ -163,19 +163,21 @@ export function withSessionThinkingOverride(
   else levels[modelProfileId] = level
   return normalizeSessionSettings({ ...settings, thinkingLevels: levels })
 }
-export const sessionSettingsSchema = z.object({
-  modelProfileId: id, userPersonaId: id.nullable(),
-  workspaceDirectory: z.string().trim().max(4096).nullable().transform((value) => value || null),
+export const portableSessionSettingsSchema = z.strictObject({
   replyDisplayMode: replyDisplayModeSchema.optional(),
   readingLayout: readingLayoutSchema.optional(),
-  visualPins: visualLookSchema.optional(),
   toolHistoryMode: toolHistoryModeSchema.optional(),
+  sceneSpeakerMode: sceneSpeakerModeSchema.optional(),
+  autoReplyLimit: z.number().int().min(1).max(maxAutoReplyLimit).optional(),
+})
+export const sessionSettingsSchema = portableSessionSettingsSchema.extend({
+  modelProfileId: id, userPersonaId: id.nullable(),
+  workspaceDirectory: z.string().trim().max(4096).nullable().transform((value) => value || null),
+  visualPins: visualLookSchema.optional(),
   speech: speechModeSchema.optional(),
   speechDirectionModelProfileId: id.optional(),
   thinkingLevels: z.record(id, sessionThinkingLevelSchema).optional(),
-  sceneSpeakerMode: sceneSpeakerModeSchema.optional(),
-  autoReplyLimit: z.number().int().min(1).max(maxAutoReplyLimit).optional(),
-}).strict().transform(normalizeSessionSettings)
+}).transform(normalizeSessionSettings)
 export interface ModuleSessionScope {
   randomSources?: RandomSource[]
   messageImages?: readonly import('./conversation').MessageImage[]

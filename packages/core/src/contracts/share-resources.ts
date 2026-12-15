@@ -10,7 +10,7 @@ import { processingStepSchema, type ProcessingStep } from './processing'
 import type { ImagePreset } from './illustration'
 
 type SceneSource = Pick<SceneFile['content'], 'members' | 'options'>
-type Source = SceneSource | Pick<EntityFile['content'], 'modules'>
+type Source = (SceneSource | Pick<EntityFile['content'], 'modules'>) & Pick<ShareResources, 'initialSessions'>
 function sceneAssemblies({ members, options }: SceneSource) {
   return [{ label: '场景装配', instances: options.instances ?? [] }, ...members.flatMap(member => {
     const name = member.profile?.name ?? member.name
@@ -65,6 +65,14 @@ export function shareRandomSources(content: Source & ShareResources, catalog: Mo
       } else collect(value, text => { config[field.key] = text })
     }
   }
+  for (const item of content.initialSessions ?? []) for (const member of item.members) {
+    for (const entry of member.entries) {
+      if ('template' in entry && entry.template) {
+        if ('text' in entry) collect(entry.text, text => { entry.text = text })
+        else collect(entry.override, text => { entry.override = text })
+      }
+    }
+  }
   for (const book of content.worldBooks ?? []) for (const entry of book.entries) {
     if (entry.template) collect(entry.content, text => { entry.content = text })
   }
@@ -76,10 +84,11 @@ type Kind = keyof typeof units
 type Binding = { kind: Kind; ids: string[]; label: string; apply: (map: (id: string) => string | null) => void }
 
 /** 仅处理模块明确声明的资源字段。预览和写入使用同一份引用清单。 */
-export function shareReferences(content: Source, catalog: ModuleDescriptor[]) {
+export function shareReferences(content: Source, catalog: ModuleDescriptor[], direction: 'export' | 'import' = 'export') {
   const bindings: Binding[] = []
   const panels = new Map<string, string>()
   const processors: { step: ProcessingStep; name: string; save: () => void }[] = []
+  const bookModules = new Map<string, string[]>()
   const assemblies = 'modules' in content ? [{ label: '', instances: content.modules }] : sceneAssemblies(content)
   for (const owner of assemblies) for (const item of owner.instances) {
     const descriptor = catalog.find(m => m.moduleId === item.moduleId && m.configVersion === item.configVersion)
@@ -89,6 +98,7 @@ export function shareReferences(content: Source, catalog: ModuleDescriptor[]) {
       const { field } = descriptor.resourceBinding
       const ids = worldBookIds.safeParse(config[field])
       if (!ids.success) throw new Error(`${label}的世界书选择无效。`)
+      bookModules.set('templateId' in item ? item.templateId : item.instanceId, ids.data)
       bindings.push({ kind: 'worldBooks', ids: ids.data, label, apply: map => { config[field] = ids.data.flatMap(id => map(id) ?? []) } })
     }
     const single = (kind: Kind, id: string | null, set: (id: string | null) => void) => {
@@ -127,6 +137,31 @@ export function shareReferences(content: Source, catalog: ModuleDescriptor[]) {
       }
     }
   }
+  for (const item of content.initialSessions ?? []) for (const member of item.members) {
+    // 本地切书时保留旧覆盖。分享时只带当前所选书的覆盖，不能据旧覆盖捎带整本书。
+    const entries = member.entries.filter(entry => {
+      const source = entry.source
+      if (source.kind !== 'module' || !bookModules.has(source.instanceId)) return true
+      const [book, key, extra] = source.contributionId.split('/')
+      if (extra !== undefined || !z.uuid().safeParse(key).success || !z.uuid().safeParse(book).success) throw new Error(`初始会话「${item.title}」的世界书条目无效。`)
+      const selected = member.resourceSelections?.[source.instanceId] ?? bookModules.get(source.instanceId)!
+      if (!selected.includes(book)) {
+        if (direction === 'import') throw new Error(`初始会话「${item.title}」包含未选用的世界书条目。`)
+        return false
+      }
+      bindings.push({ kind: 'worldBooks', ids: [book], label: `初始会话「${item.title}」`, apply: map => {
+        const id = map(book)
+        if (id) source.contributionId = `${id}/${key}`
+        else member.entries = member.entries.filter(e => e !== entry)
+      } })
+      return true
+    })
+    if (direction === 'export') member.entries = entries
+    for (const [instance, ids] of Object.entries(member.resourceSelections ?? {})) {
+      if (!bookModules.has(instance)) throw new Error(`初始会话「${item.title}」的选书来源无效。`)
+      bindings.push({ kind: 'worldBooks', ids, label: `初始会话「${item.title}」`, apply: map => { member.resourceSelections![instance] = ids.flatMap(id => map(id) ?? []) } })
+    }
+  }
   const ids = { worldBooks: new Set<string>(), statusPanels: new Set<string>(), imagePresets: new Set<string>(), voiceLibrary: new Set<string>(), models: new Set<string>() }
   for (const binding of bindings) for (const id of binding.ids) ids[binding.kind].add(id)
   return { bindings, ids, panels, processors }
@@ -140,7 +175,7 @@ export function portableImagePreset(preset: ImagePreset) {
 
 function styles(resources: ShareResources) { return resources.statusPanels?.flatMap(group => group.styles) ?? [] }
 export function shareSummary(resources: ShareResources) {
-  return [resources.worldBooks?.length && `${resources.worldBooks.length} 本世界书`,
+  return [resources.initialSessions?.length && `${resources.initialSessions.length} 个初始会话`, resources.worldBooks?.length && `${resources.worldBooks.length} 本世界书`,
     resources.randomSources?.length && `${resources.randomSources.length} 个随机源`,
     styles(resources).length && `${styles(resources).length} 个状态面板`,
     resources.imagePresets?.length && `${resources.imagePresets.length} 个绘图预设`,
@@ -149,7 +184,7 @@ export function shareSummary(resources: ShareResources) {
 }
 
 export function shareImport(content: Source & ShareResources, catalog: ModuleDescriptor[], global: Pick<GlobalConfiguration, Kind>) {
-  const { bindings, ids: missing, panels, processors } = shareReferences(content, catalog)
+  const { bindings, ids: missing, panels, processors } = shareReferences(content, catalog, 'import')
   const random = content.randomSources?.length ? shareRandomSources(content, catalog) : undefined
   for (const source of content.randomSources ?? []) {
     if (!random?.names.has(source.name)) throw new Error(`文件包含未引用的随机源「${source.name}」。`)

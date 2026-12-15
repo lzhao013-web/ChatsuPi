@@ -127,7 +127,10 @@ export class MessageOperations {
     switch (command.type) {
       case 'message.insert': {
         this.runs.assertCanInsert(session.id)
-        appendMessage(session, command.text, command.role, 'manual', null)
+        const { speakerId } = command
+        if (speakerId && (command.role !== 'assistant' || !session.scene?.memberIds.includes(speakerId))) throw new Error('只有在场成员可以为 assistant 消息署名。')
+        const message = appendMessage(session, command.text, command.role, 'manual', null)
+        if (speakerId) message.speaker = { id: speakerId, name: session.scene!.names[speakerId] }
         this.store.saveSession(session); break
       }
       case 'message.save': {

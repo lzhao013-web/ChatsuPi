@@ -4,7 +4,7 @@ import { settingsTools, type SettingsAccess } from './settings-tools'
 const unexpected = (): never => { throw new Error('不应调用其他设置操作') }
 const access: SettingsAccess = {
   targets: () => [], readMember: () => undefined, read: unexpected,
-  createScene: unexpected, createSession: unexpected, propose: unexpected, sessionAction: unexpected,
+  createScene: unexpected, createSession: unexpected, initialSession: unexpected, propose: unexpected, sessionAction: unexpected,
 }
 
 it('随机源语法与本机设置入口免审批，目录和内容按查询及全局分组授权', async () => {

@@ -10,6 +10,8 @@ import { statusPanelLibrarySchema } from './status-panel'
 import { speechReferenceLimit, voicePresetSchema } from './speech'
 import { presetContentSchema, type GlobalPreset, type ModuleDescriptor, type ModuleTemplate } from './presets'
 import { sceneFileInstances } from './share-resources'
+import { checkInitialSessions, initialImageIds, initialSessionSchema } from './initial-sessions'
+export { initialImageIds, remapInitialSessions, type InitialSession } from './initial-sessions'
 export { portableImagePreset, sceneFileInstances, shareImport, shareReferences, shareSummary, shareRandomSources } from './share-resources'
 
 const version = z.literal(1)
@@ -21,6 +23,7 @@ export type NativeFile = z.infer<typeof nativeFileSchema>
 
 export const entityFileLimit = 128 * 1024 * 1024
 const resources = z.strictObject({
+  initialSessions: z.array(initialSessionSchema).optional(),
   randomSources: randomSourcesSchema.optional(),
   worldBooks: z.array(worldBookSchema).optional(), statusPanels: statusPanelLibrarySchema.optional(),
   imagePresets: z.array(imagePresetSchema.refine(preset => !preset.draftModelProfileId, '绘图预设不能指定本机描述模型。')).optional(),
@@ -32,6 +35,7 @@ function checkAssets(content: ShareResources & { images: Record<string, string> 
   for (const items of [content.worldBooks, content.imagePresets, content.voiceLibrary]) {
     if (items && new Set(items.map(item => item.id)).size !== items.length) ctx.addIssue({ code: 'custom', message: '文件中的资源 ID 重复。' })
   }
+  for (const id of initialImageIds(content)) refs.add(id)
   const recordings = new Set(content.voiceLibrary?.flatMap(v => v.reference ? [v.reference.id] : []))
   let size = 0
   for (const [ids, data, name] of [[refs, content.images, '图片'], [recordings, content.recordings ?? {}, '参考录音']] as const) {
@@ -49,6 +53,8 @@ export const entityFileSchema = z.strictObject({
   }),
 }).superRefine(({ content }, ctx) => {
   checkAssets(content, new Set([...appearanceImageIds(content.appearance), ...(content.imageLibrary ?? []).map(({ id }) => id)]), ctx)
+  try { checkInitialSessions(content.initialSessions ?? [], new Map([[undefined, new Set(content.modules.map(m => m.templateId))]]), false) }
+  catch (error) { ctx.addIssue({ code: 'custom', message: String(error) }) }
   if (new Set(content.modules.map(item => item.templateId)).size !== content.modules.length) ctx.addIssue({ code: 'custom', message: '文件中的模块条目 ID 重复。' })
 })
 export type EntityFile = z.infer<typeof entityFileSchema>
@@ -90,6 +96,9 @@ export function sceneImageIds({ members, options }: Omit<SceneContent, 'images'>
 }
 export const sceneFileSchema = z.strictObject({ format: z.literal('chatsupi.scene'), version, content: sceneContentSchema }).superRefine(({ content }, ctx) => {
   checkAssets(content, sceneImageIds(content), ctx)
+  const allowed = new Map(content.members.map(m => [m.id, new Set([...content.options.instances ?? [], ...m.instances, ...m.profile?.instances ?? []].map(i => i.instanceId))]))
+  try { checkInitialSessions(content.initialSessions ?? [], allowed, true) }
+  catch (error) { ctx.addIssue({ code: 'custom', message: String(error) }) }
   const instances = sceneFileInstances(content)
   if (new Set(instances.map(i => i.instanceId)).size !== instances.length) ctx.addIssue({ code: 'custom', message: '场景文件中的模块实例 ID 重复。' })
   if (new Set(content.members.map(m => m.id)).size !== content.members.length) ctx.addIssue({ code: 'custom', message: '场景成员不能重复。' })

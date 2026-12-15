@@ -1,13 +1,13 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { MessageSquare, Trash2 } from 'lucide-react'
-import type { ChatCommand, Entity, SessionSummary } from '@chatsupi/core/chat-contracts'
+import type { ChatCommand, Entity, InitialSummary, SessionSummary } from '@chatsupi/core/chat-contracts'
 import { Button } from '../components/ui/button'
 import { Dialog } from '../components/ui/dialog'
 
 export type DeleteTarget = { kind: 'entity'; entity: Entity; sessions: SessionSummary[] } | { kind: 'session'; session: SessionSummary }
 
-export function DeleteDialog({ target, remove, close }: {
-  target: DeleteTarget; remove: (command: ChatCommand) => Promise<void>; close: () => void
+export function DeleteDialog({ target, initialSessions, remove, close }: {
+  target: DeleteTarget; initialSessions: InitialSummary[]; remove: (command: ChatCommand) => Promise<void>; close: () => void
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -47,6 +47,8 @@ export function DeleteDialog({ target, remove, close }: {
           </>}
         </> : <p>会话内的消息、运行记录和请求快照将一并删除，实体和其他会话不受影响。</p>}
       </section>
+      {target.kind === 'session' && initialSessions.some(i => i.sourceId === target.session.id) && <p className="warning-box">已保存的初始会话仍会保留并随文件导出。要停止分享，请在「初始会话」中删除起点。</p>}
+      {target.kind === 'entity' && initialSessions.some(i => i.ownerId === target.entity.id) && <p>该实体的初始会话也会删除。</p>}
       <p className="delete-warning">此操作无法撤销。</p>
     </div>
   </Dialog>

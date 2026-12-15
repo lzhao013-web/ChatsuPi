@@ -91,7 +91,8 @@ export function CreateEditor({ state, initialSource, scene, create, save, close 
   const effectiveModelId = state.global.models.some((item) => item.id === modelId) ? modelId : state.global.defaultModelProfileId
   const effectivePersonaId = personaId && state.global.personas.some((item) => item.id === personaId) ? personaId : ''
   const selectedPersona = state.global.personas.find((item) => item.id === effectivePersonaId)
-  const requiresPersona = !scene && issues.length === 0 && requiresUserName(items, state.modules, state.global.characterProfiles)
+  const starters = isFile ? draft?.file.content.initialSessions : undefined
+  const requiresPersona = !scene && issues.length === 0 && (!starters?.length || starters.some(item => !item.messages.length)) && requiresUserName(items, state.modules, state.global.characterProfiles)
   const needsPersona = requiresPersona && !selectedPersona?.name.trim()
   const canCreate = !!name.trim() && (!isFile || !!draft) && issues.length === 0 && !needsPersona && !busy
   const words = presetQuery.toLowerCase().trim().split(/\s+/).filter(Boolean)
@@ -204,22 +205,23 @@ export function CreateEditor({ state, initialSource, scene, create, save, close 
             </section>
             {issues.map((issue, index) => <p key={index} className="error-box">{issue}</p>)}
             {resources?.summary && <p className="create-resource-note">随附 {resources.summary}，不覆盖本机资源。</p>}
+            {!!starters?.length && <p className="hint">{scene ? '保留起点，转为通用实体后可新建单聊' : '将使用下方的模型和人设创建全部初始会话'}：{starters.map(s => `${s.title}（${s.messages.length} 条消息）`).join('、')}。</p>}
             {resources?.warning && <p className="warning-box" role="alert">{resources.warning}</p>}
-            <section className="create-entity-fields" aria-label={scene ? '专属实体名称' : '名称与首个会话设置'}>
-              <h3 className="create-step"><small>02</small>{scene ? '加入场景名册' : '名称与首个会话'}</h3>
+            <section className="create-entity-fields" aria-label={scene ? '专属实体名称' : starters?.length ? '名称与初始会话设置' : '名称与首个会话设置'}>
+              <h3 className="create-step"><small>02</small>{scene ? '加入场景名册' : starters?.length ? '名称与初始会话' : '名称与首个会话'}</h3>
               <label>实体名称<input ref={nameInput} maxLength={120} value={name} disabled={isFile && !draft} placeholder="选择文件后可改名" onChange={(event) => (isFile ? setFileName : setRegularName)(event.target.value)} /></label>
               {!name.trim() && (!isFile || draft) && <p className="hint">请填写实体名称后再创建。</p>}
               {scene ? <p className="hint">仅在{scene.name ? `「${scene.name}」` : '当前场景'}使用，不新建单聊，也不加入已有会话。之后可在实体库编辑或转为通用实体。</p> : <div className="settings-field-grid">
                 <div className="create-field-group"><div className="create-field-header">
-                  <label htmlFor={modelFieldId}>首个会话使用模型</label><button type="button" className="text-button settings-manage-link" onClick={() => setManage('models')}>管理模型<ArrowUpRight size={13} aria-hidden="true" /></button>
+                  <label htmlFor={modelFieldId}>{starters?.length ? '初始会话' : '首个会话'}使用模型</label><button type="button" className="text-button settings-manage-link" onClick={() => setManage('models')}>管理模型<ArrowUpRight size={13} aria-hidden="true" /></button>
                 </div><select id={modelFieldId} value={effectiveModelId} onChange={(event) => setModelId(event.target.value)}><ModelOptions config={state.global} /></select></div>
                 <div className="create-field-group"><div className="create-field-header">
-                  <label htmlFor={personaFieldId}>首个会话用户人设</label><button type="button" className="text-button settings-manage-link" onClick={() => setManage('module:user-persona')}>管理人设<ArrowUpRight size={13} aria-hidden="true" /></button>
+                  <label htmlFor={personaFieldId}>{starters?.length ? '初始会话' : '首个会话'}用户人设</label><button type="button" className="text-button settings-manage-link" onClick={() => setManage('module:user-persona')}>管理人设<ArrowUpRight size={13} aria-hidden="true" /></button>
                 </div><select ref={personaInput} id={personaFieldId} aria-required={requiresPersona || undefined} aria-describedby={needsPersona ? personaHintId : undefined} value={effectivePersonaId} onChange={(event) => setPersonaId(event.target.value)}>
                   <option value="">不选择人设</option>{state.global.personas.map((persona) => <option value={persona.id} key={persona.id}>{persona.name || '未命名人设'}</option>)}
                 </select>{needsPersona && <p id={personaHintId} className="warning-box">{isFile ? '此实体' : '此预设'}的开场白需要用户称呼。请选择一份填写了称呼的用户人设。</p>}</div>
               </div>}
-              <p className="hint">{isFile ? '导入创建独立实体，不覆盖同名实体，也不复制聊天记录或工具授权。' : '新实体不继承工具授权。创建时不会调用模型或工具。'}</p>
+              <p className="hint">{isFile ? '导入创建独立实体，不覆盖同名实体，不导入普通聊天记录或工具授权。' : '新实体不继承工具授权。创建时不会调用模型或工具。'}</p>
             </section>
           </div>
         </div>

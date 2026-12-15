@@ -1,7 +1,7 @@
 import { appearanceImageIds } from '@chatsupi/core/appearance'
 import type { Entity, ModuleInstance, Scene } from '@chatsupi/core/chat-contracts'
 import type { GlobalConfiguration } from '@chatsupi/core/configuration'
-import { entityFileLimit, entityFileSchema, portableImagePreset, portableModules, sceneFileSchema, sceneImageIds, shareRandomSources, shareReferences, type ShareResources } from '@chatsupi/core/exchange'
+import { initialImageIds, remapInitialSessions, type InitialSession, entityFileLimit, entityFileSchema, portableImagePreset, portableModules, sceneFileSchema, sceneImageIds, shareRandomSources, shareReferences, type ShareResources } from '@chatsupi/core/exchange'
 import { inspectWorkflow } from '@chatsupi/core/illustration'
 import type { ModuleDescriptor } from '@chatsupi/core/preset-contracts'
 import { templatesFromInstances } from '@chatsupi/core/presets'
@@ -23,6 +23,7 @@ function containsCredential(value: unknown): boolean {
 
 /** 先确定本次分享清单，用户选择后才读取录音。批量导出也只逐份读取媒体。 */
 function resources(source: Parameters<typeof shareReferences>[0], modules: ModuleDescriptor[], global: GlobalConfiguration, images: Set<string>) {
+  for (const id of initialImageIds(source)) images.add(id)
   const { ids } = shareReferences(source, modules)
   const worldBooks = global.worldBooks?.filter(item => ids.worldBooks.has(item.id)) ?? []
   const { names, dynamic } = shareRandomSources({ ...source, worldBooks }, modules)
@@ -76,18 +77,20 @@ function resources(source: Parameters<typeof shareReferences>[0], modules: Modul
   }
 }
 
-export function entityShare(entity: Entity, modules: ModuleDescriptor[], global: GlobalConfiguration) {
+export function entityShare(entity: Entity, modules: ModuleDescriptor[], global: GlobalConfiguration, initial: InitialSession[] = []) {
   const { name, imageLibrary, replyDisplayMode } = entity
   const appearance = entity.appearance && { ...entity.appearance, cover: null }
   const images = new Set([...appearanceImageIds(appearance), ...(imageLibrary ?? []).map(item => item.id)])
-  const content = { name, modules: portableModules(templatesFromInstances(entity.instances), modules, global.characterProfiles ?? []),
+  const templates = templatesFromInstances(entity.instances)
+  const content = { name, modules: portableModules(templates, modules, global.characterProfiles ?? []),
+    ...(initial.length && { initialSessions: remapInitialSessions(initial, new Map(entity.instances.map((i, index) => [i.instanceId, templates[index].templateId]))) }),
     ...(appearance && { appearance }), ...(imageLibrary && { imageLibrary }), ...(replyDisplayMode && { replyDisplayMode }) }
   const attached = resources(content, modules, global, images)
   return { privateVoices: attached.privateVoices, file: (...args: Parameters<typeof attached.read>) =>
     entityFileSchema.parse({ format: 'chatsupi.entity', version: 1, content: { ...content, ...attached.read(...args) } }) }
 }
 
-export function sceneShare(scene: Scene, entity: (id: string) => Entity, modules: ModuleDescriptor[], global: GlobalConfiguration) {
+export function sceneShare(scene: Scene, entity: (id: string) => Entity, modules: ModuleDescriptor[], global: GlobalConfiguration, initial: InitialSession[] = []) {
   const portable = (instances: ModuleInstance[]) => portableModules(instances, modules, global.characterProfiles ?? [])
   const options = { ...scene.options }
   delete options.modelProfileId
@@ -103,7 +106,7 @@ export function sceneShare(scene: Scene, entity: (id: string) => Entity, modules
     }
     return { id, name, instances: portable(instances), appearance, imageLibrary, replyDisplayMode, profile }
   })
-  const content = { name: scene.name, background: scene.background, members, options }
+  const content = { name: scene.name, background: scene.background, members, options, ...(initial.length && { initialSessions: initial }) }
   const attached = resources(content, modules, global, sceneImageIds(content))
   return { privateVoices: attached.privateVoices, file: (...args: Parameters<typeof attached.read>) =>
     sceneFileSchema.parse({ format: 'chatsupi.scene', version: 1, content: { ...content, ...attached.read(...args) } }) }

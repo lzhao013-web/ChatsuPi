@@ -1,8 +1,10 @@
 import { sceneMember, type HistoryAccess } from '../contracts/chat'
 import { unpackScene } from './scene-import'
+import type { InitialSessions } from './initial-sessions'
+import type { InitialSession } from '../contracts/initial-sessions'
 import { restoreResources } from './resource-import'
 import { configureScene } from './scene-configuration'
-import { speaker } from './scene-profile'
+import { sceneInstances, speaker } from './scene-profile'
 import { randomUUID } from 'node:crypto'
 import type { ChatCommand, ChatInputPreviewQuery, Entity, Scene, Session, SessionContext } from '../contracts/chat'
 import { resolveSessionSettings, type GlobalConfiguration } from '../contracts/configuration'
@@ -23,7 +25,7 @@ export function sceneSessionMemberIds(scene: Scene, requested?: string[]) {
 }
 
 export class Scenes {
-  constructor(private readonly store: ChatStore, private readonly registry: ModuleRegistry, private readonly seed: (entity: Entity, sessionId: string | null) => void) {}
+  constructor(private readonly store: ChatStore, private readonly registry: ModuleRegistry, private readonly seed: (entity: Entity, sessionId: string | null) => void, private readonly initial: InitialSessions) {}
 
   speaker(session: Session) { return speaker(this.store, this.registry, session) }
 
@@ -33,6 +35,9 @@ export class Scenes {
       const scene = { ...command, options: command.options ?? previous.options }
       this.store.scenes.sessionIds(scene.id).forEach(assertIdle)
       this.store.scenes.update(scene)
+      const retained = new Set(sceneInstances(scene.options).map(i => i.instanceId))
+      const removed = sceneInstances(previous.options).map(i => i.instanceId).filter(id => !retained.has(id))
+      this.initial.assertRemovable(removed, scene.id, previous.memberIds.filter(id => !scene.memberIds.includes(id)))
       configureScene(this.store, this.registry, global, scene, previous)
     })
   }
@@ -79,27 +84,28 @@ export class Scenes {
     return this.store.transaction(() => {
       const content = structuredClone(command.file.content)
       const next = restoreResources(content, this.registry.list(), global, this.store, command.confirmedMissingBookIds)
-      const { entities, scene, images } = unpackScene(content)
+      const { entities, scene, images, initialSessions } = unpackScene(content)
       const registry = this.registry.forGlobal(next)
       for (const entity of entities) {
         registry.validate(entity.instances)
         this.store.insertEntity(entity)
         this.seed(entity, null)
       }
-      const result = this.create({ type: 'scene.create', ...scene }, next)
+      const result = this.create({ type: 'scene.create', ...scene }, next, initialSessions)
       for (const id of scene.memberIds) this.store.library.addExclusive(id, result.sceneId)
       restoreImages(images)
       return result
     })
   }
 
-  create(command: Extract<ChatCommand, { type: 'scene.create' | 'scene.session' }>, global: GlobalConfiguration) {
+  create(command: Extract<ChatCommand, { type: 'scene.create' | 'scene.session' }>, global: GlobalConfiguration, items?: InitialSession[]) {
     return this.store.transaction(() => {
       const scene: Scene = command.type === 'scene.session' ? this.store.scenes.group(command.sceneId)
         : { id: randomUUID(), revision: 1, name: command.name, background: command.background, memberIds: command.memberIds, options: command.options }
       if (command.type === 'scene.create') {
         this.store.scenes.create(scene)
         configureScene(this.store, this.registry, global, scene)
+        if (items?.length) return { ...this.initial.install(scene.id, items, global), sceneId: scene.id }
       }
       const initial = command.type === 'scene.session' ? command : undefined
       const ids = sceneSessionMemberIds(scene, initial?.memberIds)

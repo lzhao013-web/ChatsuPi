@@ -3,7 +3,8 @@
 .module-editor-dialog[open] { display: flex; flex-direction: column; }
 .module-editor-dialog:has(.module-editor-form) > .app-dialog-header { position: relative; min-height: 66px; padding-block: 14px; }
 .module-editor-dialog:not(:has(.module-editor-form), .create-entity-dialog) > .app-dialog-header { padding-block-end: 8px; border-bottom: 0; }
-.module-editor-dialog > header:has(.module-editor-top) h2 { max-width: 33%; }
+.module-editor-dialog > header:has(.module-editor-top) h2 { max-width: 28%; }
+.module-editor-top:has([id$="-initial-tab"]) .ui-segments button { padding-inline: clamp(5px, 1.1vw, 12px); }
 .module-editor-top { flex: none; position: absolute; left: 50%; transform: translateX(-50%); }
 .module-change { font-size: var(--ui-meta); }
 .module-editor-dialog > header h2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

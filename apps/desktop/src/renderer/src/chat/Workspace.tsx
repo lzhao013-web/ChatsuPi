@@ -300,7 +300,7 @@ export function Workspace() {
     const running = sessions.find(item => activeBySession.has(item.id))
     if (running) throw new Error(`请先停止「${running.title}」的生成，再删除场景。`)
     const name = sceneLabel(scene, names)
-    if (!await ask({ title: '删除场景？', description: `将删除「${name}」及其场景状态和共享记忆。成员实体和其他会话保留。${Object.values(state.entityLibrary).some(item => item.sceneId === scene.id) ? '场景专属实体将转为通用实体。' : ''}`,
+    if (!await ask({ title: '删除场景？', description: `将删除「${name}」及其初始会话、场景状态和共享记忆。成员实体和其他会话保留。${Object.values(state.entityLibrary).some(item => item.sceneId === scene.id) ? '场景专属实体将转为通用实体。' : ''}`,
       impact: sessions.length ? `以下 ${sessions.length} 个会话也将删除：` : '这个场景没有会话。',
       impactListLabel: '将删除的会话', impactItems: sessions.map(item => item.title),
       impactFooter: sessions.length ? '会话中的消息、运行记录和请求快照将一并删除。' : undefined,
@@ -396,6 +396,7 @@ export function Workspace() {
                 {!session.scene && availableMembers(state).length>1 && <button type="button" disabled={busy || !!active} onClick={()=>openFromMore({ kind: 'invite', session })}><UsersRound size={14}/>邀请成员</button>}
                 <button type="button" aria-haspopup="dialog" disabled={busy || active?.result.kind === 'replace' || active?.result.kind === 'extend'} onClick={() => openFromMore({ kind: 'message', session, target: null })}><MessageSquarePlus size={14} aria-hidden="true" />手动插入消息</button>
                 <button type="button" aria-haspopup="dialog" onClick={() => openFromMore({ kind: 'custom-macros', session, names: macroNames })}><Settings2 size={14} aria-hidden="true" />自定义宏{missingMacros > 0 && <small className="macro-missing">{missingMacros} 项待填写</small>}</button>
+                <button type="button" aria-haspopup="dialog" disabled={busy || !!active} onClick={() => openFromMore({ kind: 'initial', ownerId: session.scene?.id ?? session.entityId, sourceId: session.id })}><BookOpen size={14} aria-hidden="true" />{state.initialSessions.some(i => i.sourceId === session.id) ? '管理初始会话' : '转为初始会话…'}</button>
                 <button type="button" aria-haspopup="dialog" onClick={() => openFromMore({ kind: 'snapshots' })}><History size={14} aria-hidden="true" />历史请求</button>
                 {!session.scene && <button type="button" aria-haspopup="dialog" onClick={() => openFromMore({ kind: 'visuals', sessionId: session.id })}><Palette size={14} aria-hidden="true" />会话画面</button>}
                 <button type="button" title="沉浸阅读（Ctrl/Cmd+Shift+L）" onClick={() => more.activate(toggleImmersive)}><Maximize size={14} aria-hidden="true" />沉浸阅读</button>
@@ -462,7 +463,8 @@ export function Workspace() {
           </div>
         </> : selectedScene ? <SceneHome key={selectedScene.id} scene={selectedScene} state={state} error={error} busy={busy} open={choose}
           create={() => setEditor({ kind: 'create', scene: selectedScene })} library={() => setEditor({ kind: 'library', sceneId: selectedScene.id })}
-          settings={() => setEditor({ kind: 'scene-settings', scene: selectedScene })} start={memberIds => send({ type: 'scene.session', sceneId: selectedScene.id, memberIds })} /> :
+          settings={() => setEditor({ kind: 'scene-settings', scene: selectedScene })} start={memberIds => !memberIds && state.initialSessions.some(s => s.ownerId === selectedScene.id)
+            ? setEditor({ kind: 'initial', ownerId: selectedScene.id }) : send({ type: 'scene.session', sceneId: selectedScene.id, memberIds })} /> :
           <WorkspaceWelcome
             selected={unavailable ?? entity}
             state={state}
@@ -474,7 +476,7 @@ export function Workspace() {
             error={error}
             busy={busy}
             report={setError}
-            start={(item) => send({ type: 'session.create', entityId: item.id })}
+            start={item => state.initialSessions.some(s => s.ownerId === item.id) ? setEditor({ kind: 'initial', ownerId: item.id }) : send({ type: 'session.create', entityId: item.id })}
             edit={(item) => setEditor({ kind: 'entity', entity: item })}
             create={(initialSource) => setEditor({ kind: 'create', initialSource })}
             openModelSettings={() => setEditor({ kind: 'global', initialPage: 'models', showModelConnection: true })}

@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { ToolError, type PreparedToolChange, type ToolContribution, type ToolRule } from '@chatsupi/core/modules'
-import { sessionTitleSchema } from '@chatsupi/core/chat-contracts'
+import { initialActionSchema, sessionTitleSchema } from '@chatsupi/core/chat-contracts'
 import { output } from './configuration-changes'
 import { publicUrl } from './web-tools/http'
 import { parseToolArguments } from './tool-arguments'
@@ -52,9 +52,16 @@ const createSessionArgs = z.strictObject({
   scope: z.enum(['entity', 'scene']).describe('entity 为已有通用实体新建单聊，scene 在已有场景中另开会话。'),
   target: address.target.unwrap().describe('已有实体或场景的 ID 或准确名称，优先使用引用或工具返回的 ID。不填会话 ID。'),
   title: sessionTitleSchema.optional().describe('用户指定的新会话名称。省略时使用默认命名规则。'),
+  asInitial: z.literal(true).optional().describe('仅在明确要求新建初始会话时传 true。创建的起点随实体或场景导出，返回 initialId。'),
   memberIds: z.array(z.uuid()).min(1).optional().describe('仅限 scene。按发言顺序列出场景名册内的成员 ID，省略时使用默认阵容。'),
   situation: z.string().optional().describe('仅限 scene。本场情况，不修改场景公共背景。'),
 }).refine(a => a.scope === 'scene' || (a.memberIds === undefined && a.situation === undefined), '单聊不接受 memberIds 或 situation。')
+const initialArgs = z.strictObject({
+  scope: z.enum(['entity', 'scene', 'session']), target: address.target.unwrap(),
+  initialId: z.uuid().optional().describe('初始会话 ID，不是普通会话 ID。仅新建起点时省略。'),
+  action: z.union([z.strictObject({ kind: z.literal('save'), title: sessionTitleSchema.optional() }), initialActionSchema]),
+}).refine(a => a.action.kind === 'save' ? a.scope === 'session' : a.scope !== 'session' && !!a.initialId,
+  'save 指定来源 session，其他操作指定归属 entity 或 scene 并填写 initialId。')
 export const sessionSettingActions = ['session.rename', 'session.members', 'session.speaker', 'module.include', 'module.state', 'module.select-resources', 'variable.save', 'custom-macros.save', 'entry.save', 'entry.move', 'entry.state', 'entry.reset', 'custom.create', 'custom.save', 'custom.delete', 'memory.read-only', 'tool.state', 'tool.group'] as const
 const localPageArgs = z.strictObject({ page: z.enum(['models', 'search-credentials', 'image-presets', 'speech-service', 'random-sources', 'local-data']).describe('models 模型连接、API Key 或登录。search-credentials 网络工具与 Tavily/Exa 凭据。image-presets 绘图预设与绘图服务凭据。speech-service 语音服务、音色和参考录音。random-sources 随机源库。local-data 数据占用与缓存清理。') })
 const actionArgs = z.strictObject({ target: address.target.unwrap(), memberId, action: z.enum(sessionSettingActions), fields: settingsObject.describe('直接传操作参数对象，例如 session.rename 用 {"title":"第三章"}。不含 type、sessionId、version 或 memberId。') })
@@ -66,7 +73,8 @@ export interface SettingsAccess {
   read: (args: SettingsRead) => unknown
   propose: (args: z.infer<typeof writeArgs>, imageId?: string) => Proposal
   createScene: (args: z.infer<typeof createSceneArgs>) => Proposal<{ sceneId: string; sessionId: string }>
-  createSession: (args: z.infer<typeof createSessionArgs>) => Proposal<{ sessionId: string }>
+  createSession: (args: z.infer<typeof createSessionArgs>) => Proposal<{ sessionId: string; initialId?: string }>
+  initialSession: (args: z.infer<typeof initialArgs>) => Proposal<{ sessionId?: string; initialId?: string }>
   readMember: (args: SettingsRead) => string | undefined
   sessionAction: (id: string, action: Action, fields: Record<string, unknown>, memberId?: string) => Proposal
 }
@@ -152,6 +160,7 @@ export function settingsTools(access: SettingsAccess): ToolContribution[] {
     name: 'inspect_app_settings', label: '查看指定的配置字段', description: [
       '查目录、结构或指定值，不读消息和凭据。catalog 下有 entity、session（kind: direct/group）、scene、preset、modules（模块定义及默认配置）。字段不明先查 schema；操作示例见 lookup_guide。',
       '多人会话先查 session / roster 的 value。查 context、tools、toolGroups 时指定 memberId。tools 返回 key，toolGroups 的 id 即 groupId。',
+      '初始会话查 entity 或 scene 的 initialSessions 列表，只返回标题、条数和引用，不读取正文。',
       '视觉联动查 entity 或 scene 的 visualLink。加权抽取和词库宏查 global / randomSources 的 schema。',
     ].join('\n'), parameters: z.toJSONSchema(readArgs),
     approvalPolicy: (raw, target) => {
@@ -181,16 +190,33 @@ export function settingsTools(access: SettingsAccess): ToolContribution[] {
       const args = parseToolArguments(createSceneArgs, raw)
       return creation(`新建场景「${args.name}」`, access.createScene(args), `已新建场景「${args.name}」及首个会话。`)
     },
-  } }, { toolId: 'create-session', scope: async raw => parseToolArguments(createSessionArgs, raw).scope === 'entity'
-    ? '为已有实体新建单聊，不修改原会话' : '在已有场景新建会话，不修改默认阵容或原会话',
+  } }, { toolId: 'create-session', scope: async raw => {
+    const args = parseToolArguments(createSessionArgs, raw)
+    if (args.asInitial) return '新建初始会话并保存可分享的起点，随实体或场景导出'
+    return args.scope === 'entity' ? '为已有实体新建单聊，不修改原会话' : '在已有场景新建会话，不修改默认阵容或原会话'
+  },
     resolveTargets: raw => { const args = parseToolArguments(createSessionArgs, raw); return targets(args.scope, args) }, tool: {
     name: 'create_session', label: '新建会话', description: '用户明确要求开聊时，为通用实体新建单聊，或在已有场景另开会话。新实体先完成装配，再用 entityId 新建单聊。不复制历史。指定场景成员前可查 scene / memberIds。返回新会话的 sessionId，后续配置使用该 ID。', parameters: z.toJSONSchema(createSessionArgs),
     prepareChange: async raw => {
       const args = parseToolArguments(createSessionArgs, raw)
-      const kind = args.scope === 'entity' ? '单聊' : '场景会话'
+      const kind = args.asInitial ? '初始会话' : args.scope === 'entity' ? '单聊' : '场景会话'
       return creation(`新建${kind}`, access.createSession(args), `已新建${kind}。`)
     },
-  } }, { toolId: 'edit-settings', scope: async raw => { const a = parseToolArguments(writeArgs, raw), url = a.edits.find(e => e.op === 'image')?.url; return `${scopeNames[a.scope]}设置，仅应用预览中的修改${url ? `；从 ${publicUrl(url).origin} 下载图片到本机` : ''}` },
+  } }, { toolId: 'initial-session', scope: async raw => `初始会话：${parseToolArguments(initialArgs, raw).action.kind}。保存的起点将随实体或场景导出。`,
+    resolveTargets: raw => { const a = parseToolArguments(initialArgs, raw); return targets(a.scope, a) }, tool: {
+      name: 'manage_initial_session', label: '管理初始会话', description: [
+        '仅按明确要求操作。save 用 scope:session、target 为已有会话，保存当前消息、附图和上下文为可分享起点。指定 initialId 覆盖同一归属下的起点。',
+        '其他操作用 scope:entity 或 scene、target 为归属 ID，initialId 从 inspect_app_settings 的 initialSessions 列表取得。start 新开，convert 转回普通会话，append 只给起点追加开场消息，rename 改名，move 排序，copy 复制，delete 移除起点。不会写出文件。',
+      ].join('\n'), parameters: z.toJSONSchema(initialArgs),
+      prepareChange: async raw => {
+        const a = parseToolArguments(initialArgs, raw), plan = access.initialSession(a)
+        return { preview: { kind: 'configuration', title: '管理初始会话', text: plan.text }, apply: async signal => {
+          signal?.throwIfAborted()
+          const { sessionId, initialId } = await plan.apply()
+          return output('已完成初始会话操作。', sessionId ? { sessionId } : { [`${a.scope}Id`]: a.target }, { initialId })
+        } }
+      },
+    } }, { toolId: 'edit-settings', scope: async raw => { const a = parseToolArguments(writeArgs, raw), url = a.edits.find(e => e.op === 'image')?.url; return `${scopeNames[a.scope]}设置，仅应用预览中的修改${url ? `；从 ${publicUrl(url).origin} 下载图片到本机` : ''}` },
     resolveTargets: raw => { const a = parseToolArguments(writeArgs, raw); return targets(a.scope, a) }, tool: {
       name: 'update_app_settings', label: '修改应用设置', description: [
         '修改全局设置或已有对象的字段、模块和成员覆盖。只改必要路径。字段不明先查 inspect_app_settings，不传密钥。用法见 lookup_guide 的 settings-tools。',

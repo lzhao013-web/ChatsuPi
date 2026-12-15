@@ -5,7 +5,8 @@ import type { ModuleInstance, ModuleMode, ChatCommand, ChatResult, Entity, Sessi
 import { entriesFor } from '../context/compile'
 import { ToolError, type ModuleRegistry } from '../modules/registry'
 import type { ModuleTemplate } from '../contracts/presets'
-import { unpackEntityImages } from '../contracts/exchange'
+import { remapInitialSessions, unpackEntityImages } from '../contracts/exchange'
+import type { InitialSessions } from './initial-sessions'
 import { restoreResources } from './resource-import'
 import { instantiatePreset } from '../modules/presets'
 import { PresetStore } from '../storage/preset-store'
@@ -26,6 +27,7 @@ export class EntityManagement {
   private readonly presets: PresetStore
   constructor(private readonly store: ChatStore,
     private readonly dependencies: Pick<ChatDependencies, 'registry' | 'guideModules' | 'restoreEntityImages' | 'presets'>,
+    private readonly initial: InitialSessions,
     private readonly assertIdle: (id: string) => void, private readonly cancelTitle: (id: string) => void) {
     this.memory = new MemoryStore(store.db)
     this.tools = new ToolStore(store.db)
@@ -49,11 +51,24 @@ export class EntityManagement {
         const entity: Entity = { id: randomUUID(), name: command.name, revision: 1, instances: source ? instantiatePreset(source, assets?.ids) : [], ...assets?.settings,
           ...(file?.replyDisplayMode && { replyDisplayMode: file.replyDisplayMode }),
         }
+        const items = file?.initialSessions?.length ? remapInitialSessions(file.initialSessions,
+          new Map(file.modules.map((m, i) => [m.templateId, entity.instances[i].instanceId])), assets!.ids) : []
         if (command.type === 'entity.scene') {
           this.createSceneEntity(entity, command, next, assets?.images)
+          if (items.length) {
+            this.store.scenes.direct(entity.id)
+            for (const item of items) this.store.initial.add(entity.id, item, null)
+          }
           return { kind: 'entity', id: entity.id }
         }
-        return { kind: 'session', id: this.startEntity(entity, { modelProfileId: command.modelProfileId, userPersonaId: command.userPersonaId, workspaceDirectory: null }, next, assets?.images) }
+        const settings = { modelProfileId: command.modelProfileId, userPersonaId: command.userPersonaId, workspaceDirectory: null }
+        if (items.length) {
+          this.createEntity(entity, next)
+          const result = this.initial.install(entity.id, items, next, settings)
+          this.dependencies.restoreEntityImages(assets!.images)
+          return result
+        }
+        return { kind: 'session', id: this.startEntity(entity, settings, next, assets?.images) }
       })
       case 'entity.create': {
         const preset = command.presetId === null ? null : this.presets.get(command.presetId)
@@ -126,6 +141,7 @@ export class EntityManagement {
     const removed = impact.removed.map(item => item.instanceId), affected = impact.affected
     if (!sameIds(removed, command.confirmedRemovedIds)) throw new Error('请确认移除模块实例及其会话覆盖的影响范围')
     if (removed.length && !sameIds(affected.map((session) => session.id), command.confirmedSessionIds)) throw new ToolError('受影响会话已变化，请重新确认', { code: 'version_conflict' })
+    this.initial.assertRemovable(removed)
     if (removed.length) affected.forEach((session) => this.assertIdle(session.id))
     this.store.transaction(() => {
       this.store.saveEntity({ ...old, name: command.name, instances: command.instances,

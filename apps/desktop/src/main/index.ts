@@ -466,10 +466,24 @@ async function bootstrap(): Promise<void> {
     const shares = []
     if (batch.success || request.success || scene.success) {
       const global = store.configs.global(), catalog = registry.list()
-      const entity = (id: string) => entityShare(mediaChat.entity(id), catalog, global)
+      const titles: string[] = []
+      const initial = (id: string) => {
+        const items = mediaChat.initial.contents(id)
+        titles.push(...items.map(s => `「${s.title}」${s.messages.length} 条消息`))
+        return items
+      }
+      const entity = (id: string) => entityShare(mediaChat.entity(id), catalog, global, initial(id))
       if (batch.success) for (const id of batch.data.entityIds) shares.push(entity(id))
       if (request.success) shares.push(entity(request.data.entityId))
-      if (scene.success) shares.push(sceneShare(mediaChat.scenes.group(scene.data.sceneId), id => mediaChat.entity(id), catalog, global))
+      if (scene.success) shares.push(sceneShare(mediaChat.scenes.group(scene.data.sceneId), id => mediaChat.entity(id), catalog, global, initial(scene.data.sceneId)))
+      if (titles.length) {
+        const choice = await dialog.showMessageBox(window, {
+          type: 'question', message: `确认一并导出 ${titles.length} 个初始会话？`,
+          detail: `${titles.join('、')}。\n包含保存起点时的消息（含已排除的消息）、附图与上下文设置。请确认没有私人信息。后续聊天和普通会话不会导出。`,
+          buttons: ['确认导出', '取消'], defaultId: 1, cancelId: 1, noLink: true,
+        })
+        if (choice.response !== 0) return false
+      }
     }
     const voices = new Map(shares.flatMap(share => share.privateVoices.map(v => [v.id, v.name] as const)))
     let includePrivate = false

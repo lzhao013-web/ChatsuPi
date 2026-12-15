@@ -180,11 +180,45 @@ export function guideSettings(store: ChatStore, registry: ModuleRegistry,
         return { sceneId: result.sceneId, sessionId: result.id }
       } }
     },
-    createSession({ scope, target, title, memberIds, situation }) {
+    initialSession({ scope, target, initialId, action }) {
+      const source = scope === 'session' ? session(target) : undefined
+      const ownerId = source ? source.scene?.id ?? source.entityId : target
+      const kind = source ? source.scene ? 'scene' : 'entity' : scope
+      const owner = snapshot(kind, ownerId)
+      const list = store.initial.summaries(ownerId)
+      const initial = list.find(item => item.id === initialId)
+      if (initialId && !initial) throw new ToolError('找不到这个初始会话，请重新查询所属实体或场景的 initialSessions。')
+      const lines = [`${owner.label}（${ownerId}）`]
+      if (initial) lines.push(`初始会话「${initial.title}」（${initial.id}），已保存 ${initial.messageCount} 条消息。`)
+      let command: ChatCommand
+      if (action.kind === 'save' && source) {
+        if (list.some(i => i.sourceId === source.id && i.id !== initialId)) throw new ToolError('此会话已有起点，请查 initialSessions，明确要更新的 initialId。')
+        lines.push(`将「${source.title}」（${source.id}）${initial ? '保存到上述起点，覆盖原内容' : '转为初始会话'}。名称：${action.title ?? initial?.title ?? source.title}。`,
+          `今后导出时会分享当前 ${source.messages.length} 条消息（含已排除的消息）、${source.messages.reduce((n, m) => n + (m.images?.length ?? 0), 0)} 张附图、上下文覆盖和本场配置。请确认不含私人信息。`,
+          '不分享后续聊天、运行记录、工作目录和授权。不会向当前模型返回消息正文。')
+        command = checked({ type: 'session.initial', sessionId: source.id, version: source.version, title: action.title,
+          ...(initial && { replace: { id: initial.id, revision: initial.revision } }) })
+      } else if (initial && action.kind !== 'save') {
+        const impact = {
+          start: '按起点新建独立会话，沿用本机新会话设置，不复制工作目录或工具授权。',
+          convert: initial.sourceId ? '移除起点，保留原会话及后续聊天。' : '创建普通会话并移除起点。',
+          delete: '删除起点，不删除已有会话。', copy: '复制为新的可分享起点。',
+          append: '将以下消息追加到起点，随文件导出。起点脱离原会话独立保存，不改已有聊天。', rename: '只修改起点名称。', move: '调整起点的导出和导入顺序。',
+        }
+        lines.push(impact[action.kind], JSON.stringify(action, null, 2))
+        command = checked({ type: 'initial.manage', ownerId, id: initial.id, revision: initial.revision, action })
+      } else throw new ToolError('请核对初始会话操作与目标。')
+      return { text: lines.join('\n'), apply: async () => {
+        if (snapshot(kind, ownerId).version !== owner.version || source && session(source.id).title !== source.title) throw new ToolError('会话或归属已变化，请重新确认。', { code: 'version_conflict' })
+        const result = await save(command)
+        return { ...(result.kind === 'session' && { sessionId: result.id }), initialId: result.kind === 'done' ? result.initialId : undefined }
+      } }
+    },
+    createSession({ scope, target, title, memberIds, situation, asInitial }) {
       const scene = scope === 'scene' ? store.scenes.group(target) : undefined
       if (!scene && store.library.entries()[target]?.sceneId) throw new ToolError('场景专属实体不能新建单聊。请在所属场景中另开会话。')
-      const command = scene ? checked({ type: 'scene.session', sceneId: target, memberIds, title, situation })
-        : checked({ type: 'session.create', entityId: target, title })
+      const command = scene ? checked({ type: 'scene.session', sceneId: target, memberIds, title, situation, asInitial })
+        : checked({ type: 'session.create', entityId: target, title, asInitial })
       const members = (scene ? sceneSessionMemberIds(scene, memberIds) : [target]).map(id => store.entity(id))
       const global = store.configs.global(), defaults = sessionDefaults(global, members, scene?.options)
       const lines = [scene ? `已有场景「${sceneName(scene)}」（${target}）` : `已有实体「${members[0].name}」（${target}）`,
@@ -193,6 +227,7 @@ export function guideSettings(store: ChatStore, registry: ModuleRegistry,
         lines.push(`本场发言顺序${memberIds ? '' : '（默认阵容）'}：`, ...defaults.order, `本场情况：\n${situation || '（空）'}`,
           '不修改场景默认阵容或公共背景。')
       }
+      if (asInitial) lines.push('同时保存为初始会话。开场消息和会话配置将随实体或场景导出，后续聊天不自动分享。')
       const persona = global.personas.find(p => p.id === global.defaultUserPersonaId)
       lines.push(`会话模型：${defaults.model}。用户人设：${persona?.name ?? '无'}。`,
         '工作目录为空。不复制已有会话的消息、上下文覆盖或授权。')
@@ -203,7 +238,7 @@ export function guideSettings(store: ChatStore, registry: ModuleRegistry,
         defaults.check()
         const result = await save(command)
         if (result.kind !== 'session') throw new ToolError('未收到新会话的 ID，请查询目录核对结果。')
-        return { sessionId: result.id }
+        return { sessionId: result.id, ...(result.initialId && { initialId: result.initialId }) }
       } }
     },
     readMember({ scope, mode, target, path: [first], memberId }) {
@@ -236,6 +271,10 @@ export function guideSettings(store: ChatStore, registry: ModuleRegistry,
         const action = sessionSettingActions.find(a => a === rest[0]); if (!action) throw new ToolError(`没有名为「${rest[0]}」的会话设置操作。用 mode: "schema"、path: ["actions"] 可列出操作名。`)
         if (rest.length !== 1) throw new ToolError(`要查看「${action}」的参数，请用 mode: "schema"、path: ${JSON.stringify(['actions', action])}。`)
         return schemaOf(z.strictObject(without(commandShape(action), 'type', 'sessionId', 'version', 'memberId')))
+      } else if ((scope === 'entity' || scope === 'scene') && first === 'initialSessions') {
+        if (mode === 'schema') return { description: '用 list 查询初始会话 ID、名称、消息条数和来源会话 ID。用 manage_initial_session 管理。' }
+        if (rest.length || mode !== 'list') throw new ToolError('初始会话只支持 path:["initialSessions"]、mode:"list"，不读取聊天正文。')
+        return store.initial.summaries(target!).map(({ id, title, messageCount, sourceId }) => ({ id, title, messageCount, sourceId }))
       } else if (scope === 'scene' && first === 'visualLink') {
         if (mode === 'schema') return schemaOf(visualDesignShape)
         const scene = store.scenes.group(target!)

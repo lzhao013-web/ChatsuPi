@@ -6,6 +6,7 @@ import { Dialog } from '../components/ui/dialog'
 import { Button } from '../components/ui/button'
 import { SettingsSection } from '../components/ui/settings'
 import { EntityAvatar } from './Appearance'
+import { InitialSessions } from './InitialSessions'
 import { SceneMembers, HistoryChoice } from './SceneMembers'
 import { SceneAppearance, SceneMemberProfile, SceneFieldScopes, sceneCatalog, sceneFields } from './SceneConfiguration'
 import { ModuleEditorTabs, type EntityEditorTab } from './ModuleEditorTabs'
@@ -76,12 +77,12 @@ export function SceneEditor({ editor, state, save, deleteScene, close }: {
         const issue = parsed.error.issues[0]
         throw new Error(issue.code === 'custom' ? issue.message : '请选择 ChatsuPi 导出的场景文件（版本 1）。')
       }
-      const { name, members, background } = parsed.data.content
+      const { name, members, background, initialSessions } = parsed.data.content
       const { missing, warning, onlyBooksMissing } = shareImport(parsed.data.content, state.modules, state.global)
       const summary = shareSummary(parsed.data.content)
       const confirmLabel = onlyBooksMissing ? '跳过缺失的世界书并导入' : warning ? '跳过缺失项并导入' : '确认导入'
       if (!await ask({ title: '导入场景', tone: 'primary', confirmLabel,
-        description: `将创建「${name || '未命名场景'}」和一个空白会话，使用本机默认模型。${summary ? `随附 ${summary}。` : ''}不会覆盖本机已有的实体或资源。`,
+        description: `将创建「${name || '未命名场景'}」和${initialSessions?.length ? `全部初始会话（${initialSessions.map(s => s.title).join('、')}）` : '一个空白会话'}，使用本机默认模型。${summary ? `随附 ${summary}。` : ''}不会覆盖本机已有的实体或资源。`,
         impact: '新建 ' + members.length + ' 位场景专属成员，按以下顺序发言：', impactListLabel: '场景成员',
         impactItems: members.map(m => m.profile?.name || m.name),
         impactFooter: background ? '公共背景：' + background.slice(0, 160) + (background.length > 160 ? '…' : '') : undefined,
@@ -129,7 +130,7 @@ export function SceneEditor({ editor, state, save, deleteScene, close }: {
   const panelProps = (id: EntityEditorTab) => ({ id: `${editorId}-${id}`, role: 'tabpanel', 'aria-labelledby': `${editorId}-${id}-tab`, hidden: tab !== id })
   return <><Dialog bare title={catalog ? '添加模块' : member ? `${member.name} · ${editing ? '独立装配' : '成员设置'}` : title} className="module-editor-dialog scene-configuration"
     {...(back ? { back } : { onClose: () => void cancel() })}
-    headerContent={!back && <fieldset className="module-editor-top" disabled={busy}><ModuleEditorTabs entity editorId={editorId} label="场景设置内容" tab={tab} change={setTab} /></fieldset>}>
+    headerContent={!back && <fieldset className="module-editor-top" disabled={busy}><ModuleEditorTabs entity initial={!!scene} editorId={editorId} label="场景设置内容" tab={tab} change={setTab} /></fieldset>}>
     <fieldset className="module-editor-form" disabled={busy}>
       {!back && <>
         <section {...panelProps('basic')} className="module-editor-basic module-editor-tab-panel">
@@ -152,6 +153,9 @@ export function SceneEditor({ editor, state, save, deleteScene, close }: {
             </div>
           </SettingsSection>
         </section>
+        {scene && <section {...panelProps('initial')} className="module-editor-basic module-editor-tab-panel">
+          {tab === 'initial' && <InitialSessions ownerId={scene.id} state={state} save={save} close={close} dirty={dirty} />}
+        </section>}
         <section {...panelProps('appearance')} className="module-editor-basic module-editor-tab-panel entity-appearance-page">
           {tab === 'appearance' && <SceneAppearance options={options} change={patch} global={state.global} />}
         </section>

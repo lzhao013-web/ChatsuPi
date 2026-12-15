@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import type { Entity, ModuleInstance, Session } from '@chatsupi/core/chat-contracts'
 import { compileContext, entriesFor } from '@chatsupi/core/context'
+import { entityFileSchema, shareImport, shareReferences } from '@chatsupi/core/exchange'
 import { ModuleRegistry } from '@chatsupi/core/modules'
 import { defaultWorldBookEntry } from '@chatsupi/core/world-books'
 import { participatingEntity } from '../../../core/src/runtime/scene-profile'
@@ -100,6 +101,30 @@ describe('酒馆独立世界书', () => {
     book.entries[0] = { ...book.entries[0], logic, keys: ['Greyhaven'], secondaryKeys: ['灯塔', '旧码头'], caseSensitive: true, wholeWords: true }
     appendMessage(session, message, 'user', 'user', null)
     expect((await compileContext(entity, session, registry)).messages[0].content.includes('港务记录')).toBe(matched)
+  })
+
+  it('初始会话只分享所选世界书及其覆盖，导入时两种引用一起重映射', async () => {
+    const { book, other, entity, instance, session, registry } = setup()
+    const { items } = await compileContext(entity, session, registry)
+    const entryId = items.find(i => i.label.endsWith('潮历'))!.entryId
+    await updateContext(session, entity, registry, { type: 'entry.save', sessionId: session.id, version: session.version, entryId,
+      override: '旧书的私人覆盖', enabled: true, mode: { kind: 'system' } }, () => {})
+    const content = entityFileSchema.parse({ format: 'chatsupi.entity', version: 1, content: {
+      name: entity.name, images: {}, modules: entity.instances.map(({ instanceId, ...item }) => ({
+        ...item, templateId: instanceId, config: instanceId === instance.instanceId ? { ...item.config, bookIds: [] } : item.config,
+      })), initialSessions: [{ title: '北境', settings: {}, messages: [], members: [{ ...session.context, resourceSelections: { [instance.instanceId]: [other.id] } }] }],
+    } }).content
+    const selected = structuredClone(content)
+    const { ids } = shareReferences(content, registry.list())
+    expect([...ids.worldBooks]).toEqual([other.id])
+    expect(JSON.stringify(content)).not.toContain('旧书的私人覆盖')
+    const member = selected.initialSessions![0].members[0]
+    member.resourceSelections![instance.instanceId] = [book.id]
+    const next = randomUUID()
+    const { bindings } = shareImport({ ...selected, worldBooks: [book] }, registry.list(), { models: [] })
+    for (const binding of bindings) binding.apply(id => id === book.id ? next : id)
+    expect(member.resourceSelections![instance.instanceId]).toEqual([next])
+    expect(member.entries.find(e => e.id === entryId)?.source).toMatchObject({ contributionId: `${next}/${book.entries[1].id}` })
   })
 
   it('切书保留当前会话覆盖，未覆盖字段仍跟随书库，停用模块隔离选择', async () => {

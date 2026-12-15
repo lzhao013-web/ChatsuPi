@@ -14,6 +14,7 @@
 | 实体库 | `entity.organize`、`entity.scene` | 文件夹、标签、侧栏显示偏好与专属场景 ID。未设归属的实体为通用实体 | `entity_library`，置顶顺序仍在 `entity_refs.pinned_at` |
 | 场景 | `Scene`、`scene.*` | 公共背景、默认阵容、成员分组、成员覆盖、模型、外观、历史策略和场景模块 | `scenes`，扩展配置在 `options_json` |
 | 场景持续数据 | 场景状态面板、场景记忆本 | 公共字段、每位成员的独立字段、共享笔记 | `scene_status`、`memory_books`、`memory_entries` |
+| 初始会话 | `session.initial`、`initial.manage` | 实体或场景下有序的可分享起点。来源会话继续聊天不更新起点 | `initial_sessions`，按单聊或多人场景 ID 归属 |
 | 会话 | SessionSettings，session.settings | modelProfileId、userPersonaId、workspaceDirectory、thinkingLevels、可选的 replyDisplayMode、readingLayout、toolHistoryMode 与 speech | conversations.sqlite 的 sessions.settings_json |
 | 多人会话 | `session.members`、`session.settings`、`session.speaker` | 实际成员与顺序、下一位发言者、本场情况 | `sessions.members_json`、`sessions.entity_id`、`sessions.situation` |
 | 会话上下文 | SessionContext | 纳入集合、工具开关、世界书选择、贡献覆盖、名称覆盖、状态面板手动修正与独立动作记录、注入与位置等 | 单聊使用 sessions.context_json，多人会话将公共消息引用保存在此处，成员私有覆盖保存在 member_contexts |
@@ -251,7 +252,7 @@ ConfigFiles 是文件边界，ChatStore 是会话事务边界。配置变更在�
 
 单个实体配置文件缺失、JSON 无法解析或字段校验失败时，侧栏会为该实体标注「配置异常」。选择它可以查看原因和文件名，其他实体的会话仍可打开。恢复文件后重新打开应用，即可按原实体 ID 使用已有会话。应用不会用空配置覆盖异常文件。删除共享资源时，如果无法核实实体的引用，删除操作会停止。
 
-数据库当前版本为 35，支持从版本 1 至 34 按顺序迁移。版本 7 引入配置分层。下面的分层迁移适用于版本 1 至 6：
+数据库当前版本为 36，支持从版本 1 至 35 按顺序迁移。版本 7 引入配置分层。下面的分层迁移适用于版本 1 至 6：
 
 1. 关闭旧程序。仅当新聊天库不存在时，通过 SQLite backup 复制旧库，保留旧库不删除。
 2. 目标配置已存在而新聊天库缺失时拒绝自动覆盖，要求用户一起迁移配置和数据。
@@ -309,6 +310,8 @@ ConfigFiles 是文件边界，ChatStore 是会话事务边界。配置变更在�
 版本 34 将运行的冻结输入从 `chat_runs.input_json` 原样迁到 `run_inputs`，读取运行摘要和工具归属时不再遍历大段输入。新请求快照在同一会话内复用相同的大图数据，查看或复制请求时按原位置还原。图片快照独立于可编辑的素材库，删除会话时一并删除。
 
 版本 35 对已有请求快照中的大图做相同的去重处理，保留原始请求和来源映射。升级会逐条读取快照，首次启动可能较慢。请预留冻结输入迁移和 SQLite 日志所需的磁盘空间。迁移提交后，如果数据库空闲页达到 64 MiB 且占全库的八分之一以上，并且磁盘可用空间至少为数据库大小的两倍，应用会执行一次 `VACUUM` 缩小数据库文件。其他情况下，空闲页留给后续写入复用。
+
+版本 36 增加 `initial_sessions`，不把已有聊天自动转为起点。`owner_id` 引用单聊或多人场景，`source_id` 关联原会话。删除来源或将单聊改为多人会话只解除关联，删除归属对象会删除起点。实体和场景文件的 `content.initialSessions` 可省略。导入时重建成员、模块、消息、上下文条目和图片引用，并使用接收方的模型与用户人设。见[初始会话](guides/scenes.md#初始会话)。
 
 ## 4. 平台差异
 

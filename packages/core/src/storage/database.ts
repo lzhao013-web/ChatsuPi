@@ -6,6 +6,7 @@ import { migrateExecutions } from './migrate-executions'
 import { migrateEntityPinning } from './migrate-entity-pinning'
 
 import { guideTable } from './chat-store'
+import { initialSessionTable } from './initial-sessions'
 import { migrateSnapshotImages, runSnapshotTables } from './run-snapshots'
 import { entityLibraryTable } from './entity-library'
 import { migrateReplyResources, replyAudioTable } from './reply-resources'
@@ -106,6 +107,7 @@ const migrations = [
   entityLibraryTable,
   runSnapshotTables,
   migrateSnapshotImages,
+  initialSessionTable,
 ]
 
 function reclaimSnapshotSpace(db: Database.Database) {

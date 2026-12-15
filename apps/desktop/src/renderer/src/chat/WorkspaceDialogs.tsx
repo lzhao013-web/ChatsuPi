@@ -3,6 +3,7 @@ import { speechConnection, speechVersion, type SpeechTarget } from '@chatsupi/co
 import { SpeechDialog, type useReplySpeech } from './ReplySpeech'
 import type { useChat } from './useChat'
 import type { GuideReference } from './ConfigurationGuide'
+import { InitialDialog } from './InitialSessions'
 import { EntityEditor } from './EntityEditor'
 import { EntityLibrary } from './EntityLibrary'
 import { DeleteDialog, type DeleteTarget } from './DeleteDialog'
@@ -26,6 +27,7 @@ import type { WorldBookPreview } from '@chatsupi/core/world-books'
 
 export type Editor =
   | SceneEdit
+  | { kind: 'initial'; ownerId: string; sourceId?: string }
   | { kind: 'attach-image'; imageId: string }
   | { kind: 'custom-macros'; session: Session; names: ReturnType<typeof sessionMacroNames> }
   | { kind: 'speech'; target: SpeechTarget }
@@ -90,7 +92,8 @@ export function WorkspaceDialogs({ state, editor, setEditor, actions: { busy, se
       close={() => setEditor(null)} />}
     {editor.kind === 'illustration' && session?.id === editor.sessionId && drawing && drawingAuthor && <IllustrationDialog messageId={editor.messageId} instance={drawing} entity={drawingAuthor} state={state} close={() => setEditor(null)} refresh={refresh} />}
     {(editor.kind==='invite' || editor.kind==='scene-settings' || editor.kind==='new-scene') && <SceneEditor editor={editor} state={state} save={perform} deleteScene={deleteScene} close={()=>setEditor(null)}/>}
-    {editor.kind === 'delete' && <DeleteDialog target={editor.target} remove={remove} close={() => setEditor(null)} />}
+    {editor.kind === 'delete' && <DeleteDialog target={editor.target} initialSessions={state.initialSessions} remove={remove} close={() => setEditor(null)} />}
+    {editor.kind === 'initial' && <InitialDialog ownerId={editor.ownerId} sourceId={editor.sourceId} state={state} save={perform} close={() => setEditor(null)} />}
     {editor.kind === 'session-title' && <SessionTitleEditor session={editor.session} save={perform} close={() => setEditor(null)} />}
     {editor.kind === 'library' && <EntityLibrary state={state} initialScene={editor.sceneId} save={perform} remove={remove} close={() => setEditor(null)} openScene={openScene}
       openSession={id => { setEditor(null); choose(id) }} guide={openGuide} />}

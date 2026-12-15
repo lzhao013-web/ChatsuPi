@@ -1,3 +1,4 @@
+import { InitialSessionStore } from './initial-sessions'
 import { EntityLibraryStore } from './entity-library'
 import { SceneStore } from './scenes'
 import { readSnapshots, saveSnapshot, type PackedSnapshot } from './run-snapshots'
@@ -35,10 +36,12 @@ export const guideTable = `CREATE TABLE builtin_guide (
 );`
 
 export class ChatStore {
+  readonly initial: InitialSessionStore
   readonly scenes: SceneStore
   readonly library: EntityLibraryStore
   constructor(readonly db: Database.Database, readonly configs: ConfigFiles) {
     this.scenes = new SceneStore(db)
+    this.initial = new InitialSessionStore(db)
     this.library = new EntityLibraryStore(db)
   }
   transaction<T>(action: () => T): T {

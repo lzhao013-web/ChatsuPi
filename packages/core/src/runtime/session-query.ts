@@ -177,7 +177,7 @@ export class SessionQuery {
       }
     }
     const catalog = {
-      guideEntityId: this.store.guide()?.entityId ?? null,
+      guideEntityId: this.store.guide()?.entityId ?? null, initialSessions: this.store.initial.summaries(),
       scenes, sceneStatus, global, presets, unavailableEntities, modelThinking, models: this.dependencies.catalog, modules: scoped.list(),
       entities: entities.map((item) => ({ ...item, instances: item.instances.map((instance) => scoped.normalize(instance)) })),
       presetIssues: Object.fromEntries(presets.map((preset) => [preset.id, scoped.issues(instantiatePreset(preset))])),
