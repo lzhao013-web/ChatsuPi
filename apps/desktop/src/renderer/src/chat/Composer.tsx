@@ -4,6 +4,8 @@ import type { ContextBudget, SessionChatState, RunIntent } from '@chatsupi/core/
 import { defaultAutoReplyLimit } from '@chatsupi/core/configuration'
 import type { SessionThinkingLevel } from '@chatsupi/core/model'
 import { Button } from '../components/ui/button'
+import { tooltipProps } from '../components/ui/tooltip'
+import { isMacPlatform } from '../lib/shortcuts'
 import type { useChat } from './useChat'
 import { referenceLabel } from './ConfigurationGuide'
 import { ContextUsage } from './ContextUsage'
@@ -48,6 +50,12 @@ export function Composer({ state, actions, draftState, generation, setEditor, ed
   const modelBlockerId = useId()
   const openPreview = (intent: RunIntent = composerIntent()) => setEditor({ kind: 'input-preview', intent })
   const resume = !active && !sceneTurn ? state.generation.resume : null
+  const retry = !active && !sceneTurn ? state.generation.retry : null
+  const canResumeAction = Boolean(resume && !resume.issue)
+  const recoveryMessage = canResumeAction && retry ? '上一轮未完成，可从断点继续或重试。'
+    : canResumeAction ? '上一轮在断点暂停，可继续生成。'
+      : retry ? '上一轮回复未保存，可以直接重试。'
+        : null
   const sceneNotice = sceneNotices[session.id]
   const submit = async () => {
     if (statusPending || statusFailed || sceneTurn) return
@@ -69,7 +77,7 @@ export function Composer({ state, actions, draftState, generation, setEditor, ed
   }
   return <footer className="composer">
     {!atBottom && <div className="scroll-to-bottom-anchor">
-      <button type="button" className={`scroll-to-bottom ${active ? 'is-streaming' : ''}`} aria-label="回到底部" title="回到底部" onClick={() => scrollToBottom(true)}>
+      <button type="button" className={`scroll-to-bottom ${active ? 'is-streaming' : ''}`} aria-label="回到底部" title="回到底部" {...tooltipProps({ label: '回到底部', side: 'top' })} onClick={() => scrollToBottom(true)}>
         <ArrowDown size={15} aria-hidden="true" />
         {active && <span className="activity-dot" aria-hidden="true" />}
       </button>
@@ -78,6 +86,24 @@ export function Composer({ state, actions, draftState, generation, setEditor, ed
     {!active && !sceneTurn && (draftBudget?.level === 'high' || draftBudget?.level === 'full') && <div className="composer-budget" role="status">
       {draftBudget.level === 'full' ? '含草稿的输入预计已达或超出窗口。' : '含草稿的输入接近上限。'}
       <button className="text-button" type="button" onClick={() => openPreview()}>预览与整理</button>
+    </div>}
+    {(canResumeAction || retry || resume?.issue) && <div className="composer-recovery">
+      <div className="composer-recovery-copy">
+        <span className={`composer-recovery-dot${resume?.issue ? ' is-warning' : ''}`} aria-hidden="true" />
+        {resume?.issue
+          ? <span className="hint" role="status">{resume.issue}</span>
+          : <span className="composer-recovery-text">{recoveryMessage}</span>}
+      </div>
+      {(canResumeAction || retry) && <div className="composer-recovery-actions">
+        {canResumeAction && resume && <>
+          <button type="button" className="icon-button composer-preview-entry" aria-label="预览断点续跑的上下文" title="预览断点续跑的上下文" {...tooltipProps({ label: '预览断点续跑的上下文', side: 'top' })} aria-haspopup="dialog" onClick={() => openPreview({ type: 'resume', runId: resume.runId })}><Layers3 size={14} aria-hidden="true" /></button>
+          <Button variant="secondary" className="composer-recovery-button is-primary-recovery" disabled={busy || statusPending || (statusFailed && resume.result.kind !== 'replace') || generationBlocked || !canSend} onClick={() => send({ type: 'resume', sessionId: session.id, version: session.version, runId: resume.runId })}><Play size={12} />从断点继续</Button>
+        </>}
+        {retry && <>
+          <button type="button" className="icon-button composer-preview-entry" aria-label="预览重试的上下文" title="预览重试的上下文" {...tooltipProps({ label: '预览重试的上下文', side: 'top' })} aria-haspopup="dialog" onClick={() => openPreview({ type: 'retry', runId: retry.runId })}><Layers3 size={14} aria-hidden="true" /></button>
+          <Button variant="secondary" className="composer-recovery-button" disabled={busy || statusPending || (statusFailed && retry.result.kind !== 'replace') || generationBlocked || !canSend} onClick={() => send({ type: 'retry', sessionId: session.id, version: session.version, runId: retry.runId })}><RotateCcw size={12} />重试</Button>
+        </>}
+      </div>}
     </div>}
     <div className="composer-shell">
     {(images.length > 0 || references.length > 0) && <div className="composer-attachments">
@@ -111,7 +137,7 @@ export function Composer({ state, actions, draftState, generation, setEditor, ed
     <div className="composer-toolbar">
       <div className="composer-status">
         <AttachImageButton add={ids => attachImages(session.id, ids)} report={setError} pending={setImportingImages} />
-        {exitImmersive ? <button type="button" className="text-button exit-immersive" title="退出沉浸阅读（Esc）" onClick={exitImmersive}>
+        {exitImmersive ? <button type="button" className="text-button exit-immersive" title="退出沉浸阅读（Esc）" {...tooltipProps({ label: '退出沉浸阅读', shortcut: 'Esc', side: 'top' })} onClick={exitImmersive}>
           <Minimize size={14} aria-hidden="true" />退出沉浸阅读
         </button> : <ContextUsage key={`usage-${session.id}`} state={state} hasDraft={hasDraft}
           busy={busy || !!active || statusPending || !!sceneTurn || editing} send={send}
@@ -123,7 +149,6 @@ export function Composer({ state, actions, draftState, generation, setEditor, ed
           blockerId={modelBlockerId} tools={state.tools}
           resetThinking={() => updateSessionThinking(undefined, memberModel ?? session.settings.modelProfileId)}
           openModelSettings={() => setEditor({ kind: 'global', showModelConnection: true })} />
-        {resume?.issue && <span className="hint" role="status">{resume.issue}</span>}
       </div>
       {session.scene && <SceneSpeakerPicker key={session.id} scene={session.scene} entities={state.entities} activeId={active?.speakerId} activity={sceneTurn} modelChooses={modelChoosesSpeaker} disabled={busy || generationBlocked} choose={speakerId => {
         const current = modelChoosesSpeaker && !session.scene!.speakerPinned ? null : session.scene!.nextSpeakerId
@@ -131,11 +156,6 @@ export function Composer({ state, actions, draftState, generation, setEditor, ed
         composerRef.current?.focus()
       }} />}
       <div className="composer-actions">
-        {resume && !resume.issue && <>
-          <button type="button" className="icon-button composer-preview-entry" aria-label="预览断点续跑的上下文" title="预览断点续跑的上下文" aria-haspopup="dialog" onClick={() => openPreview({ type: 'resume', runId: resume.runId })}><Layers3 size={14} aria-hidden="true" /></button>
-          <Button variant="secondary" className="secondary-button" disabled={busy || statusPending || (statusFailed && resume.result.kind !== 'replace') || generationBlocked || !canSend} onClick={() => send({ type: 'resume', sessionId: session.id, version: session.version, runId: resume.runId })}><Play size={12} />从断点继续</Button>
-        </>}
-        {!active && !sceneTurn && state.generation.retry && <><button type="button" className="icon-button composer-preview-entry" aria-label="预览重试的上下文" title="预览重试的上下文" aria-haspopup="dialog" onClick={() => openPreview({ type: 'retry', runId: state.generation.retry!.runId })}><Layers3 size={14} aria-hidden="true" /></button><Button variant="secondary" className="secondary-button" disabled={busy || statusPending || (statusFailed && state.generation.retry.result.kind !== 'replace') || generationBlocked || !canSend} onClick={() => send({ type: 'retry', sessionId: session.id, version: session.version, runId: state.generation.retry!.runId })}><RotateCcw size={12} />重试</Button></>}
         {!exitImmersive && memberModel && <button type="button" className="composer-choice truncate" onClick={() => setEditor({ kind: 'session-settings' })} title="成员模型由场景设置指定。会话模型用于选人以及没有独立指定模型的成员。">{session.scene?.names[session.entityId]} · {state.global.models.find(m => m.id === memberModel)?.name}</button>}
         {!exitImmersive && !memberModel && <ComposerModelPicker key={session.id} config={state.global} showToolNotice={state.toolGrants.length > 0 || state.toolGroups.some(group => group.enabled)} modelProfileId={session.settings.modelProfileId}
           sessionThinkingLevels={session.settings.thinkingLevels}
@@ -144,11 +164,12 @@ export function Composer({ state, actions, draftState, generation, setEditor, ed
           onChangeThinking={updateSessionThinking} />}
         {!active && !sceneTurn && !!session.scene && session.scene.memberIds.length > 1 && <Button variant="secondary" className="secondary-button" disabled={busy || statusPending || statusFailed || generationBlocked || !canSend}
           title={`最多接话 ${session.settings.autoReplyLimit ?? defaultAutoReplyLimit} 条，不发送草稿`}
+          {...tooltipProps({ label: '自动接话', detail: `最多 ${session.settings.autoReplyLimit ?? defaultAutoReplyLimit} 条，不发送草稿`, side: 'top' })}
           onClick={() => send({ type: 'scene.auto-reply', sessionId: session.id, version: session.version })}><Play size={12} />自动接话</Button>}
         {sceneTurn
           ? <Button className="composer-primary" disabled={sceneTurn.phase === 'stopping'} onClick={() => send({ type: 'scene.stop-turn', sessionId: session.id, activityId: sceneTurn.id })}><Square size={15} />{sceneTurn.kind === 'auto' ? '停止接话' : '停止生成'}</Button>
           : active ? <Button className="composer-primary" disabled={busy} onClick={() => send({ type: 'stop', sessionId: session.id, runId: active.runId })}><Square size={15} />{active.hasRunGrant ? '收回授权并停止' : phase === 'settling' ? '停止处理' : '停止生成'}</Button>
-          : <Button className="composer-primary" disabled={busy || importingImages || statusPending || statusFailed || generationBlocked || !canSend} title={statusFailed ? '请先重试或跳过状态结算' : editing ? '请先保存或取消正在编辑的消息' : submitHint} aria-describedby={!canSend ? modelBlockerId : undefined} onClick={() => void submit()}>{hasDraft ? <><Send size={15} />发送</> : <><Sparkles size={15} />生成回复</>}</Button>}
+          : <Button className="composer-primary" disabled={busy || importingImages || statusPending || statusFailed || generationBlocked || !canSend} title={statusFailed ? '请先重试或跳过状态结算' : editing ? '请先保存或取消正在编辑的消息' : submitHint} {...tooltipProps({ label: statusFailed ? '请先重试或跳过状态结算' : editing ? '请先保存或取消正在编辑的消息' : hasDraft ? '发送消息' : '生成回复', detail: !statusFailed && !editing ? (modifierToSubmit ? 'Enter 换行' : 'Shift+Enter 换行') : undefined, shortcut: !statusFailed && !editing ? (modifierToSubmit ? (isMacPlatform() ? '⌘↩' : 'Ctrl+Enter') : 'Enter') : undefined, side: 'top' })} aria-describedby={!canSend ? modelBlockerId : undefined} onClick={() => void submit()}>{hasDraft ? <><Send size={15} />发送</> : <><Sparkles size={15} />生成回复</>}</Button>}
       </div>
     </div>
     </div>

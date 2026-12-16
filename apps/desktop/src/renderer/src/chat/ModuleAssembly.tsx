@@ -2,7 +2,8 @@ import type { ContentDraft } from '@chatsupi/core/entity-content'
 import { processingStepSchema } from '@chatsupi/core/processing'
 import { moduleFieldValues } from '@chatsupi/core/character'
 import { CharacterSource, type StoreCharacter } from './CharacterSource'
-import { OrderActions, ResourceItem } from '../components/ui/settings'
+import { DragHandle, OrderActions, ResourceItem } from '../components/ui/settings'
+import { reorderList, useListReorder } from '../components/ui/use-list-reorder'
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { Ellipsis, Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import { MacroRuntime, renderTemplate, templateReferences } from '@chatsupi/core/templates'
@@ -165,6 +166,14 @@ export function ModuleAssembly<T extends ModuleEntryItem>({
     })
     : indexedRows
   const showFilter = items.length >= 8 || filter.length > 0
+  const canDragReorder = items.length > 1 && filterWords.length === 0
+  const reorder = useListReorder({
+    enabled: canDragReorder,
+    onReorder: (from, to, placement) => {
+      const next = reorderList(items, from, to, placement)
+      if (next !== items) change(next)
+    },
+  })
 
   useLayoutEffect(() => {
     if (lastSelectedId.current === selectedId) return
@@ -219,7 +228,8 @@ export function ModuleAssembly<T extends ModuleEntryItem>({
             const statusId = `${panelId}-${id}`
             const status = [!item.enabled && '已停用', !compatible && (descriptor ? '配置版本不兼容' : '模块不可用'),
               !values && '引用的角色设定不存在', hasError && '模板有问题', needsPersonaAtCreation && personaConditionLabel].filter(Boolean).join(' · ')
-            return <li key={id} data-testid="module-instance" className="module-workbench-row">
+            return <li key={id} data-testid="module-instance" className="module-workbench-row" {...reorder.rowProps(index)}>
+              {canDragReorder && <DragHandle label={`按住拖动调整「${label}」的顺序`} />}
               <ResourceItem className="module-workbench-select" aria-current={selectedId === id ? 'true' : undefined} aria-controls={panelId}
                 aria-label={`配置${label}`} aria-describedby={status ? statusId : undefined} title={label} onClick={() => {
                   if (selectedId === id) configHeading.current?.focus()

@@ -22,4 +22,5 @@ export interface DesktopApi {
   readonly integratedTitlebar: boolean
   onMenuAction: (callback: (action: AppMenuAction) => void) => () => void
   showContextMenu: (entries: readonly DesktopContextMenuEntry[]) => Promise<string | null>
+  setTitlebarTheme: (theme: 'light' | 'dark') => void
 }

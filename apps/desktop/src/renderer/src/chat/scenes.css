@@ -37,7 +37,7 @@
 .scene-member-tools > input, .scene-member-filters > input { flex: 1 1 12rem; min-width: 0; }
 .scene-member-filters > select { max-width: 100%; width: auto; flex: 0 1 12rem; }
 .scene-home .scene-member-filters > :is(input, select) { border-radius: var(--radius-control); border: 1px solid var(--border); background: var(--surface); color: var(--foreground); font-size: var(--ui-small); padding: 8px 10px; }
-.scene-member-row { display: flex; align-items: center; gap: 5px; min-height: 42px; }
+.scene-member-row { display: flex; align-items: center; gap: 5px; min-height: 42px; border-radius: var(--radius-control); }
 .app-dialog .scene-member-row > label { display: flex; flex-flow: row nowrap; flex: 1; align-items: center; min-width: 0; gap: 10px; padding-block: 5px; cursor: pointer; }
 .scene-member-row input[type='checkbox'] { flex: none; inline-size: 16px; block-size: 16px; margin: 0; }
 .scene-avatar { position: relative; display: inline-block; inline-size: 26px; block-size: 26px; flex: none; }

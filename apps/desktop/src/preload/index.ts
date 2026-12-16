@@ -116,5 +116,6 @@ const desktop: DesktopApi = {
     return () => ipcRenderer.removeListener(desktopChannels.menuAction, listener)
   },
   showContextMenu: (entries) => invoke(desktopChannels.contextMenu, entries),
+  setTitlebarTheme: (theme) => ipcRenderer.send(desktopChannels.titlebarTheme, theme),
 }
 contextBridge.exposeInMainWorld('chatsupiDesktop', desktop)

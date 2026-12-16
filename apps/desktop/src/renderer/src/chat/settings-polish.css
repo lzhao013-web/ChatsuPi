@@ -47,16 +47,17 @@
 .model-shortcut-heading h4 > span { margin-inline-start: 4px; color: var(--muted-foreground); font-weight: 400; font-variant-numeric: tabular-nums; }
 .model-shortcut-list > .hint { padding: 8px 10px; }
 .model-shortcut-row { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; min-height: 52px; padding: 7px 10px; border-bottom: 1px solid var(--border); }
+.model-shortcut-lead { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; }
 .model-shortcut-name { min-width: 0; overflow-wrap: anywhere; }
 .model-shortcut-name > strong, .model-shortcut-name > small { display: block; }
 .model-shortcut-name > strong { font-size: var(--ui-small); font-weight: 600; }
 .model-shortcut-name > small { color: var(--muted-foreground); font-size: var(--ui-meta); }
 .model-shortcut-actions { display: flex; flex: none; align-items: center; gap: 4px; }
 .model-shortcut-actions > label { margin-inline-end: 8px; font-size: var(--ui-meta); cursor: pointer; }
-.model-shortcut-actions > button[aria-disabled='true'] { opacity: .45; background: transparent; cursor: default; }
+.model-shortcut-actions button[aria-disabled='true'] { opacity: .45; background: transparent; cursor: default; }
 @media (max-width: 480px) {
   .model-shortcut-row { flex-wrap: wrap; }
-  .model-shortcut-name { flex: 1 1 130px; }
+  .model-shortcut-lead { flex: 1 1 150px; }
 }
 
 .thinking-settings { display: grid; gap: 12px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-item); background: var(--surface-muted); }

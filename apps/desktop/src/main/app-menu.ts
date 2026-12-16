@@ -50,6 +50,28 @@ export function parseContextMenuEntries(raw: unknown): DesktopContextMenuEntry[]
   return contextMenuSchema.parse(raw)
 }
 
+export function awaitContextMenuSelection(
+  runPopup: (handlers: { onSelect: (id: string) => void; onClose: () => void }) => void,
+): Promise<string | null> {
+  return new Promise<string | null>((resolve) => {
+    let settled = false
+    let closeTimer: ReturnType<typeof setTimeout> | null = null
+    const finish = (value: string | null) => {
+      if (settled) return
+      settled = true
+      if (closeTimer) clearTimeout(closeTimer)
+      resolve(value)
+    }
+    runPopup({
+      onSelect: (id) => finish(id),
+      onClose: () => {
+        // Windows/Linux 下 popup 关闭回调可能早于 item.click 派发，延后一个宏任务再兜底返回 null。
+        closeTimer = setTimeout(() => finish(null), 0)
+      },
+    })
+  })
+}
+
 export function buildApplicationMenuTemplate({
   platform,
   isPackaged,

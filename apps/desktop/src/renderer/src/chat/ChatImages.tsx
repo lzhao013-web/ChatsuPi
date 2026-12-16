@@ -4,6 +4,7 @@ import type { SessionChatState } from '@chatsupi/core/chat-contracts'
 import { maxImageImportBytes } from '@chatsupi/core/appearance'
 import { Dialog } from '../components/ui/dialog'
 import { Button } from '../components/ui/button'
+import { tooltipProps } from '../components/ui/tooltip'
 import { AssetImage } from './Appearance'
 
 export function AttachImageButton({ add, report, pending }: { add: (ids: string[]) => void; report: (error: string) => void; pending: (busy: boolean) => void }) {
@@ -21,7 +22,7 @@ export function AttachImageButton({ add, report, pending }: { add: (ids: string[
     } catch (cause) { report(cause instanceof Error ? cause.message : '图片导入失败。') }
     finally { setBusy(false); pending(false) }
   }
-  return <><button type="button" className="icon-button" aria-label="添加图片" title={busy ? '正在导入图片…' : '添加图片'} disabled={busy} onClick={() => input.current?.click()}><ImagePlus size={17} aria-hidden="true" /></button>
+  return <><button type="button" className="icon-button" aria-label="添加图片" title={busy ? '正在导入图片…' : '添加图片'} {...tooltipProps({ label: busy ? '正在导入图片…' : '添加图片', side: 'top' })} disabled={busy} onClick={() => input.current?.click()}><ImagePlus size={17} aria-hidden="true" /></button>
     <input ref={input} hidden type="file" aria-label="选择本地图片" multiple accept="image/png,image/jpeg" onChange={e => {
       const files = Array.from(e.target.files ?? []); e.target.value = ''; if (files.length) void attach(files)
     }} /></>

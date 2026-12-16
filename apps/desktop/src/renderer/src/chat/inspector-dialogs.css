@@ -76,11 +76,12 @@
 .tool-toggle-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; align-items: center; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); }
 .tool-toggle-row.is-disabled { background: var(--surface-muted); }
 .tool-toggle-row.has-issue { border-color: var(--warning-border); }
-.tool-toggle-check { min-width: 0; align-items: flex-start; }
-.tool-toggle-check > input[type='checkbox'] { margin-top: 3px; }
+.tool-toggle-check { min-width: 0; align-items: center; }
+.tool-toggle-check > input[type='checkbox'] { margin-top: 0; }
+.tool-toggle-check > .settings-switch { --switch-width: 32px; --switch-height: 20px; --switch-knob: 14px; }
 .tool-toggle-copy { min-width: 0; overflow-wrap: anywhere; }
-.tool-toggle-issue { font-size: 12px; color: var(--warning); font-weight: 400; }
-.tool-toggle-desc { grid-column: 1 / -1; margin: 2px 0 0 24px; font-size: 12px; color: var(--muted-foreground); line-height: 1.55; }
+.tool-toggle-issue { font-size: var(--ui-meta); color: var(--warning); font-weight: 400; }
+.tool-toggle-desc { grid-column: 1 / -1; margin: 2px 0 0 40px; font-size: var(--ui-meta); color: var(--muted-foreground); line-height: 1.55; }
 .tool-history-delete { min-height: 30px; padding: 4px 10px; font-size: 12px; gap: 5px; }
 
 /* ── 聊天内与弹窗内的实时工具审批卡 ── */

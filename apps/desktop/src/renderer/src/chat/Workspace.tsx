@@ -12,6 +12,7 @@ import { useReplySpeech } from './ReplySpeech'
 import { useConfirm } from '../components/ui/confirm-dialog'
 import { useActionPopover } from '../components/ui/use-action-popover'
 import { DialogTheme } from '../components/ui/dialog-theme'
+import { TooltipLayer, tooltipProps } from '../components/ui/tooltip'
 import { useMediaQuery } from '../lib/use-media-query'
 import { formatShortcut } from '../lib/shortcuts'
 import type { AppMenuAction } from '../../../shared/desktop'
@@ -92,6 +93,9 @@ export function Workspace() {
   const detectedBackgroundTone = useBackgroundTone(activeBackground)
   const backgroundTone = resolveWorkspaceBackgroundTone(effectiveTheme, detectedBackgroundTone)
   const workspaceTheme = activeBackground && allowImageEffects ? backgroundTone : effectiveTheme
+  useEffect(() => {
+    window.chatsupiDesktop?.setTitlebarTheme(workspaceTheme)
+  }, [workspaceTheme])
   const dialogTheme = useMemo(() => ({ mode: workspaceTheme, style: paletteVariables(palette, workspaceTheme) }), [palette, workspaceTheme])
   const imagePaletteStyle = useMemo(() => activeBackground && backgroundTone === 'dark' && allowImageEffects && palette
     ? paletteVariables(palette, 'dark', true) as CSSProperties : undefined, [activeBackground, backgroundTone, allowImageEffects, palette])
@@ -439,39 +443,39 @@ export function Workspace() {
       <main className="session-workspace" inert={activeDrawer === 'navigation'} style={{ ...typographyStyle, ...chatColors }}
         data-entity-palette={chatColors ? workspaceTheme : undefined} data-reading-layout={readingLayout}
         data-emphasis={resolvedTypography.emphasisStyle} data-reading-width={resolvedTypography.readingWidth}>
-        {!session && !navigationCollapsed && <div className="window-drag-strip" aria-hidden="true" />}
+        {((!session && !navigationCollapsed) || immersive) && <div className="window-drag-strip" aria-hidden="true" />}
         {!session && <header className={`welcome-toolbar ${navigationCollapsed ? 'is-desktop-visible' : ''}`}>
           <button ref={mobileNavTrigger} type="button" className="icon-button mobile-navigation" aria-label="打开导航" aria-expanded={navigationOpen} aria-controls="workspace-navigation" onClick={() => setNavigationOpen(!navigationOpen)}><Menu size={16} aria-hidden="true" /></button>
-          {navigationCollapsed && <button ref={desktopNavOpen} type="button" className="icon-button desktop-navigation-open" aria-label="展开导航" title="展开导航" aria-expanded={false} aria-controls="workspace-navigation" onClick={expandNavigation}><PanelLeftOpen size={16} aria-hidden="true" /></button>}
+          {navigationCollapsed && <button ref={desktopNavOpen} type="button" className="icon-button desktop-navigation-open" aria-label="展开导航" title="展开导航" {...tooltipProps({ label: '展开导航', shortcut: formatShortcut(['mod', '\\']), side: 'bottom' })} aria-expanded={false} aria-controls="workspace-navigation" onClick={expandNavigation}><PanelLeftOpen size={16} aria-hidden="true" /></button>}
           {renderBrand()}
         </header>}
         {state.selection === 'session' && session ? <>
           <header className="chat-header" inert={activeDrawer === 'context' || activeDrawer === 'portrait'}>
             <div className="chat-title-group" data-navigation-collapsed={navigationCollapsed || undefined}>
-              <button ref={mobileNavTrigger} type="button" className="icon-button mobile-navigation" aria-label="打开导航" title="打开导航" aria-expanded={navigationOpen} aria-controls="workspace-navigation" onClick={() => setNavigationOpen(!navigationOpen)}><Menu size={16} aria-hidden="true" /></button>
-              {navigationCollapsed && <button ref={desktopNavOpen} type="button" className="icon-button desktop-navigation-open" aria-label="展开导航" title="展开导航" aria-expanded={false} aria-controls="workspace-navigation" onClick={expandNavigation}><PanelLeftOpen size={16} aria-hidden="true" /></button>}
+              <button ref={mobileNavTrigger} type="button" className="icon-button mobile-navigation" aria-label="打开导航" title="打开导航" {...tooltipProps({ label: '打开导航', side: 'bottom' })} aria-expanded={navigationOpen} aria-controls="workspace-navigation" onClick={() => setNavigationOpen(!navigationOpen)}><Menu size={16} aria-hidden="true" /></button>
+              {navigationCollapsed && <button ref={desktopNavOpen} type="button" className="icon-button desktop-navigation-open" aria-label="展开导航" title="展开导航" {...tooltipProps({ label: '展开导航', shortcut: formatShortcut(['mod', '\\']), side: 'bottom' })} aria-expanded={false} aria-controls="workspace-navigation" onClick={expandNavigation}><PanelLeftOpen size={16} aria-hidden="true" /></button>}
               <div className="chat-identity">{session.scene ? <button className="scene-member-trigger" aria-label="本场成员与情况" aria-haspopup="dialog" title={`本场成员与情况 · ${session.scene.memberIds.map(id => session.scene!.names[id]).join('、')}`} onClick={() => setEditor({ kind: 'session-settings', openMembers: true })}><SceneAvatar options={session.scene.options} ids={session.scene.memberIds} entities={state.entities} /></button> : <EntityAvatar entity={state.currentEntity} className="header-avatar" />}<span className="chat-entity-name truncate">{session.scene ? allEntities.find(e=>e.id===session.scene!.id)?.name : state.currentEntity.name}</span><span className="chat-title-separator" aria-hidden="true">/</span><h2 className="truncate font-semibold" title={session.title}><SessionTitleLabel title={session.title} generating={state.generatingTitles.includes(session.id)} key={session.id} /></h2></div>
               {!navigationOpen && state.generatingTitles.includes(session.id) && <SessionTitleStatus />}
             </div>
             <div className="chat-header-actions" role="group" aria-label="会话操作">
-              {entityPortrait && <button ref={portraitTrigger} type="button" className="icon-button" aria-label="实体侧卡" title="实体侧卡" aria-expanded={showingPortrait} aria-controls={showingPortrait ? 'workspace-portrait' : undefined} onClick={() => {
+              {entityPortrait && <button ref={portraitTrigger} type="button" className="icon-button" aria-label="实体侧卡" title="实体侧卡" {...tooltipProps({ label: '实体侧卡', side: 'bottom' })} aria-expanded={showingPortrait} aria-controls={showingPortrait ? 'workspace-portrait' : undefined} onClick={() => {
                 if (portraitOpen) setPortraitOpen(false)
                 else openPortrait()
               }}><UserRound size={16} aria-hidden="true" /></button>}
-              {worldBooks && <button type="button" className="icon-button world-book-activity-trigger" aria-label="切换世界书" aria-description={bookStatus} title={`切换世界书 · ${bookStatus}`} aria-haspopup="dialog" disabled={busy}
+              {worldBooks && <button type="button" className="icon-button world-book-activity-trigger" aria-label="切换世界书" aria-description={bookStatus} title={`切换世界书 · ${bookStatus}`} {...tooltipProps({ label: '切换世界书', detail: bookStatus, side: 'bottom' })} aria-haspopup="dialog" disabled={busy}
                 onClick={() => setEditor({ kind: 'world-books', sessionId: session.id })}>
                 <BookOpen size={16} aria-hidden="true" />
                 {visibleBookCount !== null && visibleBookCount > 0 && <span className="world-book-activity-badge" aria-hidden="true">{visibleBookCount > 99 ? '99+' : visibleBookCount}</span>}
               </button>}
-              {!!actionPanels.length && <button type="button" className="icon-button" aria-label="定位当前状态面板" title="定位当前状态面板"
+              {!!actionPanels.length && <button type="button" className="icon-button" aria-label="定位当前状态面板" title="定位当前状态面板" {...tooltipProps({ label: '定位当前状态面板', side: 'bottom' })}
                 onClick={jumpToStatus}><Activity size={16} aria-hidden="true" /></button>}
-              <button type="button" className="icon-button" aria-label="会话设置" title="会话设置" aria-haspopup="dialog" onClick={() => setEditor({ kind: 'session-settings' })}><Settings size={16} aria-hidden="true" /></button>
-              <button ref={contextTrigger} type="button" className="icon-button" aria-label="上下文" title="上下文" aria-expanded={contextOpen} aria-controls={contextOpen ? 'workspace-context' : undefined} onClick={() => {
+              <button type="button" className="icon-button" aria-label="会话设置" title="会话设置" {...tooltipProps({ label: '会话设置', side: 'bottom' })} aria-haspopup="dialog" onClick={() => setEditor({ kind: 'session-settings' })}><Settings size={16} aria-hidden="true" /></button>
+              <button ref={contextTrigger} type="button" className="icon-button" aria-label="上下文" title="上下文" {...tooltipProps({ label: '上下文', side: 'bottom' })} aria-expanded={contextOpen} aria-controls={contextOpen ? 'workspace-context' : undefined} onClick={() => {
                 const next = !contextOpen
                 setContextOpen(next)
                 if (next) setPortraitOpen(false)
               }}><Layers3 size={16} aria-hidden="true" /></button>
-              <button type="button" {...more.triggerProps} className="icon-button session-more-trigger" aria-label="更多会话操作" aria-description={missingMacros ? `${missingMacros} 个自定义宏待填写` : undefined} title={missingMacros ? `更多会话操作 · ${missingMacros} 个宏待填写` : '更多会话操作'}><Ellipsis size={16} aria-hidden="true" />{missingMacros > 0 && <span className="macro-alert-badge" aria-hidden="true">!</span>}</button>
+              <button type="button" {...more.triggerProps} className="icon-button session-more-trigger" aria-label="更多会话操作" aria-description={missingMacros ? `${missingMacros} 个自定义宏待填写` : undefined} title={missingMacros ? `更多会话操作 · ${missingMacros} 个宏待填写` : '更多会话操作'} {...tooltipProps({ label: '更多会话操作', detail: missingMacros ? `${missingMacros} 个宏待填写` : undefined, side: 'bottom' })}><Ellipsis size={16} aria-hidden="true" />{missingMacros > 0 && <span className="macro-alert-badge" aria-hidden="true">!</span>}</button>
               <div {...more.panelProps} className="session-more-popover" role="group" aria-label="更多会话操作">
                 {!session.scene && availableMembers(state).length>1 && <button type="button" disabled={busy || !!active} onClick={()=>openFromMore({ kind: 'invite', session })}><UsersRound size={14}/>邀请成员</button>}
                 <button type="button" aria-haspopup="dialog" disabled={busy || active?.result.kind === 'replace' || active?.result.kind === 'extend'} onClick={() => openFromMore({ kind: 'message', session, target: null })}><MessageSquarePlus size={14} aria-hidden="true" />手动插入消息</button>
@@ -568,6 +572,7 @@ export function Workspace() {
             guide={(prompt) => void openGuide({ prompt })}
           />}
       </main>
+      <TooltipLayer />
     </div>
     {confirmDialog}
     {quickOpen && <QuickSwitcher

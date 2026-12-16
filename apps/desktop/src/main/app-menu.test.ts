@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
+  awaitContextMenuSelection,
   buildApplicationMenuTemplate,
   desktopWindowChromeOptions,
   parseContextMenuEntries,
@@ -69,5 +70,21 @@ describe('桌面窗口融合与原生菜单配置', () => {
     expect(() => parseContextMenuEntries([])).toThrow()
     expect(() => parseContextMenuEntries([{ id: '', label: '空 ID' }])).toThrow()
     expect(() => parseContextMenuEntries(Array.from({ length: 25 }, (_, i) => ({ id: `a${i}`, label: `项 ${i}` })))).toThrow()
+  })
+
+  it('右键菜单在关闭回调早于点击回调触发时仍正确返回选中动作', async () => {
+    await expect(awaitContextMenuSelection(({ onSelect, onClose }) => {
+      onClose()
+      queueMicrotask(() => onSelect('rename'))
+    })).resolves.toBe('rename')
+
+    await expect(awaitContextMenuSelection(({ onSelect, onClose }) => {
+      onSelect('delete')
+      onClose()
+    })).resolves.toBe('delete')
+
+    await expect(awaitContextMenuSelection(({ onClose }) => {
+      onClose()
+    })).resolves.toBeNull()
   })
 })

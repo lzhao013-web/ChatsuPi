@@ -1,11 +1,12 @@
 .app-dialog.module-editor-dialog { width: min(940px, calc(100vw - 32px)); height: min(740px, calc(100dvh - 40px)); max-height: calc(100dvh - 32px); padding: 0; overflow: hidden; }
 .app-dialog.module-editor-compact { width: min(620px, calc(100vw - 32px)); height: fit-content; }
 .module-editor-dialog[open] { display: flex; flex-direction: column; }
-.module-editor-dialog:has(.module-editor-form) > .app-dialog-header { position: relative; min-height: 66px; padding-block: 14px; }
+.module-editor-dialog:has(.module-editor-form) > .app-dialog-header { min-height: 62px; padding-block: 12px; gap: 10px 16px; }
 .module-editor-dialog:not(:has(.module-editor-form), .create-entity-dialog) > .app-dialog-header { padding-block-end: 8px; border-bottom: 0; }
-.module-editor-dialog > header:has(.module-editor-top) h2 { max-width: 28%; }
-.module-editor-top:has([id$="-initial-tab"]) .ui-segments button { padding-inline: clamp(5px, 1.1vw, 12px); }
-.module-editor-top { flex: none; position: absolute; left: 50%; transform: translateX(-50%); }
+.module-editor-dialog > header:has(.module-editor-top) { flex-wrap: wrap; }
+.module-editor-dialog > header:has(.module-editor-top) h2 { flex: 1 1 150px; max-width: none; }
+.module-editor-top { flex: 0 0 auto; max-width: 100%; }
+.module-editor-top:has([id$="-initial-tab"]) .ui-segments button { padding-inline: clamp(8px, 1.1vw, 12px); }
 .module-change { font-size: var(--ui-meta); }
 .module-editor-dialog > header h2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .module-editor-form, .module-editor-main:not([hidden]), .module-workbench, .module-picker { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
@@ -45,6 +46,7 @@
 .module-workbench-filter { margin-bottom: 8px; }
 .module-workbench-list { display: grid; gap: 4px; }
 .module-workbench-row { display: flex; align-items: center; min-width: 0; border-radius: var(--radius-item); }
+.module-workbench-row > .drag-handle { margin-inline-start: 4px; }
 .module-workbench-row:has([aria-current=true]) { background: var(--primary-soft); }
 .module-workbench-row:has([aria-current=true]) .resource-item { background: transparent; }
 .module-workbench-row:not(:has([aria-current=true])):hover { background: var(--surface-muted); }
@@ -142,9 +144,9 @@
   .module-workbench-toggle { width: 40px; }
   .module-workbench-toolbar > div { gap: 2px; }
   .module-workbench-toolbar h3, .module-workbench-label > strong { font-size: var(--ui-small); }
-  .module-editor-dialog > header:has(.module-editor-top) h2 { max-width: none; flex: 1; font-size: var(--ui-section); }
-  .module-editor-top { position: static; transform: none; }
-  .module-editor-top .ui-segments button { padding-inline: 8px; }
+  .module-editor-dialog > header:has(.module-editor-top) h2 { flex: 1 1 0; font-size: var(--ui-section); }
+  .module-editor-top { order: 3; flex: 1 0 100%; display: flex; justify-content: center; }
+  .module-editor-top .ui-segments button { padding-inline: 10px; }
   .module-editor-footer-group:last-child { margin-left: auto; }
   .module-editor-footer-group:has(.module-change) { flex: 1 1 100%; }
   .module-editor-footer-group .module-change { flex: 1; }

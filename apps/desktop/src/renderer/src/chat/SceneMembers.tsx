@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { sceneMember, type HistoryAccess, type SceneOptions, type ChatState } from '@chatsupi/core/chat-contracts'
-import { OrderActions } from '../components/ui/settings'
+import { DragHandle, OrderActions } from '../components/ui/settings'
+import { reorderList, useListReorder } from '../components/ui/use-list-reorder'
 import { EntityAvatar } from './Appearance'
 import { availableMembers } from './entity-library'
 
@@ -53,6 +54,14 @@ export function SceneMembers({ state, sceneId, ids, change, requiredId, edit, op
   const selectedIds = new Set(selected)
   const extra = filtered.filter(id => !selectedIds.has(id))
   const hidden = selectedIds.size - (filtered.length - extra.length)
+  const canDragReorder = !batch && !filtering && ids.length > 1
+  const reorder = useListReorder({
+    enabled: canDragReorder,
+    onReorder: (from, to, placement) => {
+      const next = reorderList(ids, from, to, placement)
+      if (next !== ids) change(next)
+    },
+  })
   return <div>
     {controls}
     <div className="scene-member-tools">
@@ -71,7 +80,10 @@ export function SceneMembers({ state, sceneId, ids, change, requiredId, edit, op
       const original = originals.get(id), index = chosen.get(id) ?? -1
       const member = original && sceneMember(original, options)
       const label = member?.name ?? '配置异常的实体'
-      return <div key={id} className="scene-member-row"><label>
+      const draggableRow = canDragReorder && index >= 0
+      return <div key={id} className="scene-member-row" {...(draggableRow ? reorder.rowProps(index) : {})}>
+        {draggableRow && <DragHandle label={`按住拖动调整「${label}」的发言顺序`} />}
+        <label>
         <input type="checkbox" aria-label={label} checked={selectedIds.has(id)} disabled={id === requiredId}
           onChange={event => update(event.target.checked ? [...selected, id] : selected.filter(item => item !== id))} />
         {member && <EntityAvatar entity={member} />}<span className="truncate">{label}</span>
@@ -79,9 +91,9 @@ export function SceneMembers({ state, sceneId, ids, change, requiredId, edit, op
         {state.entityLibrary[id]?.sceneId && <small className="hint shrink-0">专属</small>}</label>
         {!batch && index >= 0 && member && edit && <button className="text-button" type="button" aria-label={`设置成员：${member.name}`} onClick={() => edit(id)}>设置</button>}
         {!batch && index >= 0 && <><span className="hint tabular-nums">{index + 1}</span>
-          {!filtering && <OrderActions index={index} count={ids.length} name={label} move={direction => {
+          {!filtering && <span className="order-actions-fallback"><OrderActions index={index} count={ids.length} name={label} move={direction => {
             const next = [...ids]; [next[index], next[index + direction]] = [next[index + direction], next[index]]; change(next)
-          }} />}</>}
+          }} /></span>}</>}
       </div>
     })}
   </div>

@@ -35,7 +35,7 @@ import { modelOutputLimit, providerSchema, unknownModelOutputTokens } from '@cha
 import { ModuleRegistry, ToolError } from '@chatsupi/core/modules'
 import { chatCommandSchema, chatHistorySchema, chatInputPreviewSchema, chatLoadSchema, connectionModelsSchema, pickDirectorySchema, toolCallView, toolGroupIndex, type ChatCommand, type ChatEvent, type WorkspaceEvent } from '@chatsupi/core/chat-contracts'
 import { chatChannels, desktopChannels, mediaModelChannels, codeMenuChannel, imageChannels, drawingChannels, speechChannels } from '@chatsupi/core/channels'
-import { buildApplicationMenuTemplate, desktopWindowChromeOptions, INTEGRATED_TITLEBAR_ARG, parseContextMenuEntries, titleBarOverlayOptions, usesIntegratedTitlebar } from './app-menu'
+import { awaitContextMenuSelection, buildApplicationMenuTemplate, desktopWindowChromeOptions, INTEGRATED_TITLEBAR_ARG, parseContextMenuEntries, titleBarOverlayOptions, usesIntegratedTitlebar } from './app-menu'
 import { guideSettings } from './guide-settings'
 import { validateMediaReferences } from './media-references'
 import { imageAssetIdSchema, type GlobalAppearance } from '@chatsupi/core/appearance'
@@ -136,11 +136,13 @@ async function bootstrap(): Promise<void> {
     },
   })))
   if (process.platform !== 'darwin') window.setMenuBarVisibility(false)
+  let titlebarTheme: 'light' | 'dark' | null = null
   const updateWindowBackground = () => {
     if (window.isDestroyed()) return
     window.setBackgroundColor(windowBackground(store.configs.global().appearance))
     if (integratedTitlebar && process.platform === 'win32') {
-      window.setTitleBarOverlay(titleBarOverlayOptions(nativeTheme.shouldUseDarkColors))
+      const dark = titlebarTheme ? titlebarTheme === 'dark' : nativeTheme.shouldUseDarkColors
+      window.setTitleBarOverlay(titleBarOverlayOptions(dark))
     }
   }
   nativeTheme.on('updated', updateWindowBackground)
@@ -279,7 +281,7 @@ async function bootstrap(): Promise<void> {
   const chat = new ChatService(store.db, chatOptions)
   if (store.voiceLibraryComplete) speechStore.pruneReferences(new Set((store.configs.global().voiceLibrary ?? []).flatMap(({ reference }) => reference ? [reference.id] : [])))
 
-  const assertSender = (event: Electron.IpcMainInvokeEvent): void => {
+  const assertSender = (event: Pick<Electron.IpcMainInvokeEvent, 'sender' | 'senderFrame'>): void => {
     if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame ||
       event.senderFrame.url.split('#')[0] !== rendererUrl.split('#')[0]) {
       throw new Error('拒绝来自非应用主页面的 IPC 请求')
@@ -299,18 +301,28 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle(desktopChannels.contextMenu, (event, rawEntries: unknown) => {
     assertSender(event)
     const entries = parseContextMenuEntries(rawEntries)
-    return new Promise<string | null>((resolve) => {
-      let picked: string | null = null
+    return awaitContextMenuSelection(({ onSelect, onClose }) => {
       const menu = Menu.buildFromTemplate(entries.map((entry): MenuItemConstructorOptions => {
         if ('type' in entry) return { type: 'separator' }
         return {
           label: entry.label,
           enabled: !entry.disabled,
-          click: () => { picked = entry.id },
+          click: () => onSelect(entry.id),
         }
       }))
-      menu.popup({ window, callback: () => resolve(picked) })
+      menu.popup({ window, callback: onClose })
     })
+  })
+  ipcMain.on(desktopChannels.titlebarTheme, (event, rawTheme: unknown) => {
+    try {
+      assertSender(event)
+      const parsed = z.enum(['light', 'dark']).safeParse(rawTheme)
+      if (!parsed.success) return
+      titlebarTheme = parsed.data
+      if (integratedTitlebar && process.platform === 'win32' && !window.isDestroyed()) {
+        window.setTitleBarOverlay(titleBarOverlayOptions(titlebarTheme === 'dark'))
+      }
+    } catch { /* 忽略非主页面发送的主题同步消息 */ }
   })
   window.webContents.on('context-menu', (event, { isEditable, selectionText, editFlags, linkURL }) => {
     event.preventDefault()

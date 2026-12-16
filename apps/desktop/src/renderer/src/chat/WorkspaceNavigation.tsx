@@ -10,6 +10,7 @@ import { EntityAvatar } from './Appearance'
 import { SceneAvatar } from './SceneEditor'
 import { openNativeContextMenu } from '../lib/context-menu'
 import { formatShortcut, isMacPlatform } from '../lib/shortcuts'
+import { tooltipProps } from '../components/ui/tooltip'
 import type { useWorkspaceDrawers } from './useWorkspaceDrawers'
 import type { Editor, OpenGuide } from './WorkspaceDialogs'
 
@@ -64,7 +65,7 @@ export function WorkspaceNavigation({ state, actions: { busy, send, execute, set
   return <nav id="workspace-navigation" className={`navigation-panel ${navigationOpen ? 'is-open' : ''} ${navigationCollapsed ? 'is-collapsed' : ''}`} aria-label="实体和会话">
     <header className="navigation-header">
       {brand}
-      <button ref={desktopNavClose} type="button" className="icon-button desktop-navigation-toggle" aria-label="收起导航" title={`收起导航（${formatShortcut(['mod', '\\'])} 切换专注模式）`} aria-expanded={!navigationCollapsed} aria-controls="workspace-navigation" onClick={collapseNavigation}><PanelLeftClose size={16} aria-hidden="true" /></button>
+      <button ref={desktopNavClose} type="button" className="icon-button desktop-navigation-toggle" aria-label="收起导航" title={`收起导航（${formatShortcut(['mod', '\\'])} 切换专注模式）`} {...tooltipProps({ label: '收起导航', detail: '专注模式', shortcut: formatShortcut(['mod', '\\']), side: 'bottom' })} aria-expanded={!navigationCollapsed} aria-controls="workspace-navigation" onClick={collapseNavigation}><PanelLeftClose size={16} aria-hidden="true" /></button>
       <button type="button" className="icon-button mobile-navigation" aria-label="关闭导航" onClick={() => closeDrawer('navigation')}><X size={16} aria-hidden="true" /></button>
     </header>
     <div className="navigation-content">
@@ -73,7 +74,7 @@ export function WorkspaceNavigation({ state, actions: { busy, send, execute, set
         <button className="navigation-action" onClick={() => setEditor({ kind: 'library' })}><BookUser size={15} aria-hidden="true" />实体库</button>
         <button className="navigation-action preset-library-link" onClick={() => setEditor({ kind: 'presets' })}><PanelsTopLeft size={15} aria-hidden="true" /><span>预设库</span></button>
       </div>
-      <div className="flex items-center justify-between pr-2"><p className="hint navigation-label">你的对话</p><button className="icon-button" title="新建多人会话" aria-label="新建多人会话" onClick={()=>setEditor({kind:'new-scene'})}><UsersRound size={15}/></button></div>
+      <div className="flex items-center justify-between pr-2"><p className="hint navigation-label">你的对话</p><button className="icon-button" title="新建多人会话" {...tooltipProps({ label: '新建多人会话', side: 'bottom' })} aria-label="新建多人会话" onClick={()=>setEditor({kind:'new-scene'})}><UsersRound size={15}/></button></div>
       {showEntitySearch && <label className="ui-search navigation-search">
         <Search size={14} aria-hidden="true" />
         <input type="search" aria-label={navFilterLabel} placeholder={`${navFilterLabel}…`} value={entityQuery} onChange={(event) => setEntityQuery(event.target.value)} />
@@ -189,7 +190,7 @@ export function WorkspaceNavigation({ state, actions: { busy, send, execute, set
     </div>
     <footer className="navigation-footer">
       <button type="button" aria-label="打开 ChatsuPi 向导" aria-current={session && !session.scene && session.entityId === state.guideEntityId ? 'page' : undefined} disabled={busy} className="navigation-action" onClick={() => void openGuide()}><Sparkles size={14} aria-hidden="true" />ChatsuPi 向导</button>
-      <button className="navigation-action" aria-label="全局设置" title={`全局设置（${formatShortcut(['mod', ','])}）`} onClick={() => setEditor({ kind: 'global' })}><Settings2 size={14} aria-hidden="true" /><span>全局设置</span></button>
+      <button className="navigation-action" aria-label="全局设置" title={`全局设置（${formatShortcut(['mod', ','])}）`} {...tooltipProps({ label: '全局设置', shortcut: formatShortcut(['mod', ',']), side: 'top' })} onClick={() => setEditor({ kind: 'global' })}><Settings2 size={14} aria-hidden="true" /><span>全局设置</span></button>
     </footer>
   </nav>
 }

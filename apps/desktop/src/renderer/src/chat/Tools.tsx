@@ -143,7 +143,7 @@ export function ToolsEditor({ state, send, busy, close, openSessionSettings, ope
         {toolInstances.length === 0 && <p className="inspector-empty">当前实体尚未装配工具模块，可在「实体设置」中添加。</p>}
         {state.tools.filter((tool) => tool.shared).map((tool) => <div key={tool.key} className={`tool-toggle-row ${tool.enabled ? '' : 'is-disabled'}`}>
           <label className="check-label tool-toggle-check">
-            <input type="checkbox" disabled={busy} checked={tool.enabled} onChange={(event) => send({ type: 'tool.state', sessionId: session.id, version: session.version, key: tool.key, enabled: event.target.checked })} />
+            <input type="checkbox" className="settings-switch" disabled={busy} checked={tool.enabled} onChange={(event) => send({ type: 'tool.state', sessionId: session.id, version: session.version, key: tool.key, enabled: event.target.checked })} />
             <strong>启用统一{tool.label}工具</strong>
           </label>
           <span className={`ui-pill ${tool.enabled ? 'is-success' : 'is-muted'}`}>{tool.enabled ? '已启用' : '已停用'}</span>
@@ -195,7 +195,7 @@ export function ToolsEditor({ state, send, busy, close, openSessionSettings, ope
                     const Heading = tool.moduleManaged ? 'div' : 'label'
                     return <div key={tool.key} className={`tool-toggle-row ${tool.issue ? 'has-issue' : !tool.enabled ? 'is-disabled' : ''}`}>
                       <Heading className="check-label tool-toggle-check">
-                        {!tool.moduleManaged && <input type="checkbox" checked={tool.enabled} disabled={busy} onChange={(event) => send({ type: 'tool.state', sessionId: session.id, version: session.version, key: tool.key, enabled: event.target.checked })} />}
+                        {!tool.moduleManaged && <input type="checkbox" className="settings-switch" checked={tool.enabled} disabled={busy} onChange={(event) => send({ type: 'tool.state', sessionId: session.id, version: session.version, key: tool.key, enabled: event.target.checked })} />}
                         <span className="tool-toggle-copy">
                           <strong>{tool.label}</strong>
                           {tool.issue && <span className="tool-toggle-issue"> · 未配置：{tool.issue}</span>}

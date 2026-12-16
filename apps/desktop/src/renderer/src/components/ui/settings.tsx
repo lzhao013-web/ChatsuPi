@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef, type ComponentProps, type ReactNode } from 'react'
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Plus, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, GripVertical, Plus, Trash2 } from 'lucide-react'
 import './settings.css'
 
 export function SettingsSection({ title, action, children, ...props }: ComponentProps<'section'> & { action?: ReactNode }) {
@@ -100,6 +100,10 @@ export function ResourceRemove({ children, ...props }: Pick<ComponentProps<'butt
 
 export function ResourceItem({ children, className = '', ...props }: ComponentProps<'button'>) {
   return <button {...props} type="button" className={`resource-item ${className}`}>{children}</button>
+}
+
+export function DragHandle({ label = '按住拖动调整顺序' }: { label?: string }) {
+  return <span className="drag-handle" aria-hidden="true" title={label}><GripVertical size={14} /></span>
 }
 
 export function OrderActions({ index, count, name, title = name, keepFocus, move }: {
