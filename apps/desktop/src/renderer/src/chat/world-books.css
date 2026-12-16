@@ -101,21 +101,15 @@
 .wb-empty-state > svg { flex: none; }
 
 /* ── 世界书库全局设置页 ── */
-.wb-library { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.wb-library { min-width: 0; container-type: inline-size; }
+.wb-library .resource-browser { gap: 12px; }
+.wb-library .resource-library-header select { flex: 1; max-width: 340px; margin-right: auto; }
 .wb-compact-btn { min-height: 34px; padding: 6px 12px; font-size: 13px; border-radius: 10px; gap: 6px; white-space: nowrap; }
 
 .wb-library-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; min-height: 280px; padding: 32px 24px; border: 1px dashed var(--border); border-radius: 16px; background: var(--surface-muted); text-align: center; }
 .wb-library-empty-icon { display: grid; place-items: center; width: 48px; height: 48px; border: 1px solid var(--accent-border); border-radius: 14px; background: var(--primary-soft); color: var(--accent-strong); }
 .wb-library-empty > h4 { margin: 2px 0 0; font-size: 16px; font-weight: 600; color: var(--foreground); }
 .wb-library-empty > p { max-width: 420px; font-size: 13px; line-height: 1.7; color: var(--muted-foreground); }
-.wb-library-empty-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; margin-top: 4px; }
-
-/* ── 顶部书库工具条 ── */
-.wb-lib-topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; }
-.wb-lib-book-select-wrap { position: relative; display: flex; align-items: center; gap: 8px; flex: 1 1 260px; min-width: 0; }
-.wb-lib-book-select-icon { position: absolute; inset-inline-start: 11px; color: var(--accent-strong); pointer-events: none; }
-.wb-lib-book-select { flex: 1 1 200px; max-width: 340px; padding-inline: 33px 12px; border-color: var(--border) !important; font-size: 13.5px; font-weight: 500; background: var(--surface) !important; }
-.wb-lib-topbar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 
 /* ── 导入结果卡片 ── */
 .wb-import-report-card { display: flex; flex-direction: column; gap: 8px; padding: 11px 13px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-muted); font-size: 12.5px; line-height: 1.6; }
@@ -184,7 +178,13 @@
 .wb-entry-sidebar-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 8px; }
 .wb-entry-sidebar-head > h4 { margin: 0; font-size: 13px; font-weight: 600; color: var(--foreground); }
 .wb-entry-sidebar-head > .navigation-action { grid-column: 1 / -1; justify-self: start; font-size: 13px; }
-@media (max-width: 759px) {
+@container (width >= 700px) {
+  .wb-library .resource-sidebar { position: sticky; top: calc(var(--control-large) + 12px); }
+}
+@container (width < 700px) {
+  .wb-library .resource-workbench { grid-template-columns: minmax(0, 1fr); gap: var(--gap-fields); }
+  .wb-library .resource-sidebar { border-inline-end: 0; border-bottom: 1px solid var(--border); padding: 0 0 10px; }
+  .wb-library .resource-list { grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr)); max-height: 96px; }
   .wb-entry-sidebar-head { grid-template-columns: minmax(0, 1fr) auto auto; }
   .wb-entry-sidebar-head > .navigation-action { grid-column: auto; }
 }
@@ -233,10 +233,8 @@
 .wb-editor-empty > h4 { margin: 2px 0 0; font-size: 14.5px; font-weight: 600; color: var(--foreground); }
 .wb-editor-empty > p { max-width: 340px; font-size: 12.5px; line-height: 1.65; }
 
-@media (max-width: 640px) {
+@container (width < 640px) {
   .wb-placement-grid, .wb-placement-grid.has-depth { grid-template-columns: minmax(0, 1fr); }
-  .wb-lib-book-select { max-width: none; }
-  .wb-library .resource-list { max-height: 96px; }
   .wb-editor-title-row { gap: 8px; }
   .wb-editor-title-field { flex-basis: 160px; }
 }

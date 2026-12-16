@@ -1,7 +1,7 @@
 import { moduleFieldValues, type CharacterProfile } from '@chatsupi/core/character'
 import { entityFileLimit, entityFileSchema, shareImport, shareSummary, type EntityFile } from '@chatsupi/core/exchange'
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ArrowUpRight, Check, FileInput, FolderOpen, Layers3, PanelsTopLeft, Search, Sparkles } from 'lucide-react'
+import { ArrowUpRight, Check, FileInput, FolderOpen, PanelsTopLeft, Search, Sparkles } from 'lucide-react'
 import type { ChatCommand, ChatState, Scene } from '@chatsupi/core/chat-contracts'
 import type { ModuleTemplate, ModuleDescriptor } from '@chatsupi/core/preset-contracts'
 import { templateReferences } from '@chatsupi/core/templates'
@@ -9,12 +9,12 @@ import { Button } from '../components/ui/button'
 import { Dialog } from '../components/ui/dialog'
 import { useConfirm } from '../components/ui/confirm-dialog'
 import { GlobalSettings, type SettingsPage } from './GlobalSettings'
+import { EntityAvatar } from './Appearance'
 import { ModelOptions } from './ModelOptions'
 import { templateFields } from './module-template-fields'
 import './module-editor.css'
 import './create-entity.css'
 
-const PREVIEW_MODULE_LIMIT = 6
 function requiresUserName(items: ModuleTemplate[], modules: ModuleDescriptor[], profiles?: CharacterProfile[]): boolean {
   const personaVars = new Set(items.flatMap((item) => {
     if (!item.enabled) return []
@@ -51,7 +51,6 @@ export function CreateEditor({ state, initialSource, scene, create, save, close 
   )
   const [source, setSource] = useState<CreateSource>(initial)
   const [presetQuery, setPresetQuery] = useState('')
-  const [modulesExpanded, setModulesExpanded] = useState(false)
   const [regularName, setRegularName] = useState('新实体'), [fileName, setFileName] = useState('')
   const [draft, setDraft] = useState<{ file: EntityFile; filename: string } | null>(null)
   const [defaults] = useState(() => ({ model: state.global.defaultModelProfileId, persona: state.global.defaultUserPersonaId ?? '' }))
@@ -71,7 +70,7 @@ export function CreateEditor({ state, initialSource, scene, create, save, close 
     }
   }, [manage])
 
-  const choose = (next: CreateSource) => { setSource(next); setModulesExpanded(false); setError('') }
+  const choose = (next: CreateSource) => { setSource(next); setError('') }
   const isFile = source.kind === 'file'
   const name = isFile ? fileName : regularName
   const preset = source.kind === 'preset' ? state.presets.find(item => item.id === source.id) : undefined
@@ -102,12 +101,10 @@ export function CreateEditor({ state, initialSource, scene, create, save, close 
   })
   const selectedHidden = preset && !visiblePresets.includes(preset)
   const showSearch = state.presets.length >= 4 || !!presetQuery
-  const previewModules = modulesExpanded ? items : items.slice(0, PREVIEW_MODULE_LIMIT)
   const title = content?.name ?? (isFile ? '导入实体文件' : '空白实体')
-  const SourceIcon = isFile ? FileInput : preset ? Layers3 : Sparkles
 
   const readFile = async (file: File) => {
-    setReading(true); setError(''); setDraft(null); setFileName(''); setModulesExpanded(false)
+    setReading(true); setError(''); setDraft(null); setFileName('')
     try {
       if (file.size > entityFileLimit) throw new Error('实体文件不能超过 128 MiB。')
       let raw: unknown
@@ -143,7 +140,7 @@ export function CreateEditor({ state, initialSource, scene, create, save, close 
       <fieldset disabled={busy} className="module-editor-form">
         <div className="create-workbench">
           <aside className="create-preset-sidebar" aria-label="创建来源">
-            <div className="create-preset-sidebar-head"><h3 className="create-step"><small>01</small>选择起点</h3>
+            <div className="create-preset-sidebar-head"><h3>创建来源</h3>
               {showSearch && <label className="ui-search"><Search size={14} aria-hidden="true" />
                 <input type="search" aria-label="筛选预设" placeholder="查找预设或模块…" value={presetQuery} onChange={(event) => setPresetQuery(event.target.value)} />
               </label>}
@@ -172,7 +169,7 @@ export function CreateEditor({ state, initialSource, scene, create, save, close 
                 const itemIssues = state.presetIssues[item.id]
                 return <button type="button" role="radio" key={item.id} aria-checked={selected} data-preset-id={item.id} className="create-preset-option" onClick={() => choose({ kind: 'preset', id: item.id })}>
                   <span className="create-source-glyph"><PanelsTopLeft size={16} /></span>
-                  <span className="create-preset-option-copy"><strong>{item.name}</strong><span className={itemIssues.length ? 'is-error' : ''}>{itemIssues.length ? '配置有问题' : `${item.modules.length} 个模块${item.description ? ` · ${item.description}` : ''}`}</span></span>
+                  <span className="create-preset-option-copy"><strong>{item.name}</strong><span className={itemIssues.length ? 'is-error' : ''}>{itemIssues.length ? '配置有问题' : item.description || `${item.modules.length} 个模块`}</span></span>
                   {selected && <Check size={14} aria-hidden="true" />}
                 </button>
               })}
@@ -180,49 +177,53 @@ export function CreateEditor({ state, initialSource, scene, create, save, close 
             </div>
           </aside>
           <div className="create-entity-detail">
-            <section className="create-preview" aria-label="来源预览" data-testid={preset ? 'create-preset-preview' : undefined}>
-              <div className="create-preview-heading">
-                <span className="create-preview-icon"><SourceIcon size={24} strokeWidth={1.5} aria-hidden="true" /></span>
-                <div><p>{isFile ? '实体文件' : preset ? '预设模板' : '自由创建'}</p><strong>{title}</strong></div>
+            <section className="create-identity">
+              <div className="create-identity-line">
+                <EntityAvatar entity={{ name: name.trim() || title }} />
+                <label>实体名称<input ref={nameInput} maxLength={120} value={name} disabled={isFile && !draft} placeholder={isFile ? '选择文件后可改名' : '为实体命名'} onChange={(event) => (isFile ? setFileName : setRegularName)(event.target.value)} /></label>
               </div>
-              <p className="hint">{isFile ? draft ? draft.filename : '选择从实体菜单导出的 JSON 文件。' : preset ? preset.description || '复制这份预设的模块配置。' : '从一张白纸开始。创建后，在实体设置中添加指令、资料或工具。'}</p>
+              {!name.trim() && (!isFile || draft) && <p className="hint">请填写实体名称后再创建。</p>}
+              <p className="hint">{isFile ? draft ? draft.filename : '选择从实体菜单导出的 JSON 文件。' : preset ? <>基于「{title}」{preset.description && ' · ' + preset.description}</> : '空白实体 · 创建后，在实体设置中添加指令、资料或工具。'}</p>
               {isFile && <>
                 <input type="file" ref={fileInput} hidden aria-label="导入实体 JSON 文件" accept=".json,application/json" onChange={(event) => {
                   const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; if (file) void readFile(file)
                 }} />
                 <button ref={fileTrigger} type="button" className="create-file-picker" onClick={() => fileInput.current?.click()}><FolderOpen size={16} />{reading ? '正在读取…' : draft ? '更换文件' : '选择实体文件'}<span>JSON</span></button>
               </>}
-              {content && <div className="create-module-preview">
-                <p>{items.length} 个初始模块{isFile && draft && ` · ${Object.keys(draft.file.content.images).length} 张图片素材`}</p>
-                {items.length > 0 && <div className="preset-module-tags">{previewModules.map((item) => {
-                  const incompatible = moduleVersions.get(item.moduleId) !== item.configVersion
-                  const typeName = moduleNames.get(item.moduleId) ?? item.moduleId
-                  return <span key={item.templateId} className={`preset-module-tag ${incompatible ? 'is-issue' : !item.enabled ? 'is-disabled' : ''}`}>{item.name === typeName ? item.name : `${item.name} · ${typeName}`}{incompatible ? '（不可用）' : !item.enabled ? '（停用）' : ''}</span>
-                })}
-                  {items.length > PREVIEW_MODULE_LIMIT && <button type="button" className="preset-module-more" onClick={() => setModulesExpanded(!modulesExpanded)}>{modulesExpanded ? '收起' : `+${items.length - previewModules.length} 个更多`}</button>}
-                </div>}
-              </div>}
             </section>
             {issues.map((issue, index) => <p key={index} className="error-box">{issue}</p>)}
             {resources?.summary && <p className="create-resource-note">随附 {resources.summary}，不覆盖本机资源。</p>}
-            {!!starters?.length && <p className="hint">{scene ? '保留起点，转为通用实体后可新建单聊' : '将使用下方的模型和人设创建全部初始会话'}：{starters.map(s => `${s.title}（${s.messages.length} 条消息）`).join('、')}。</p>}
+            {!!starters?.length && <p className="hint">{scene ? '保留起点，转为通用实体后可新建单聊' : '将使用所选模型和人设创建全部初始会话'}：{starters.map(s => `${s.title}（${s.messages.length} 条消息）`).join('、')}。</p>}
             {resources?.warning && <p className="warning-box" role="alert">{resources.warning}</p>}
-            <section className="create-entity-fields" aria-label={scene ? '专属实体名称' : starters?.length ? '名称与初始会话设置' : '名称与首个会话设置'}>
-              <h3 className="create-step"><small>02</small>{scene ? '加入场景名册' : starters?.length ? '名称与初始会话' : '名称与首个会话'}</h3>
-              <label>实体名称<input ref={nameInput} maxLength={120} value={name} disabled={isFile && !draft} placeholder="选择文件后可改名" onChange={(event) => (isFile ? setFileName : setRegularName)(event.target.value)} /></label>
-              {!name.trim() && (!isFile || draft) && <p className="hint">请填写实体名称后再创建。</p>}
-              {scene ? <p className="hint">仅在{scene.name ? `「${scene.name}」` : '当前场景'}使用，不新建单聊，也不加入已有会话。之后可在实体库编辑或转为通用实体。</p> : <div className="settings-field-grid">
-                <div className="create-field-group"><div className="create-field-header">
-                  <label htmlFor={modelFieldId}>{starters?.length ? '初始会话' : '首个会话'}使用模型</label><button type="button" className="text-button settings-manage-link" onClick={() => setManage('models')}>管理模型<ArrowUpRight size={13} aria-hidden="true" /></button>
-                </div><select id={modelFieldId} value={effectiveModelId} onChange={(event) => setModelId(event.target.value)}><ModelOptions config={state.global} /></select></div>
-                <div className="create-field-group"><div className="create-field-header">
-                  <label htmlFor={personaFieldId}>{starters?.length ? '初始会话' : '首个会话'}用户人设</label><button type="button" className="text-button settings-manage-link" onClick={() => setManage('module:user-persona')}>管理人设<ArrowUpRight size={13} aria-hidden="true" /></button>
-                </div><select ref={personaInput} id={personaFieldId} aria-required={requiresPersona || undefined} aria-describedby={needsPersona ? personaHintId : undefined} value={effectivePersonaId} onChange={(event) => setPersonaId(event.target.value)}>
-                  <option value="">不选择人设</option>{state.global.personas.map((persona) => <option value={persona.id} key={persona.id}>{persona.name || '未命名人设'}</option>)}
-                </select>{needsPersona && <p id={personaHintId} className="warning-box">{isFile ? '此实体' : '此预设'}的开场白需要用户称呼。请选择一份填写了称呼的用户人设。</p>}</div>
-              </div>}
+            <section className="create-entity-fields" aria-label={scene ? '场景名册' : starters?.length ? '初始会话设置' : '首个会话设置'}>
+              <h3>{scene ? '加入场景名册' : starters?.length ? '初始会话' : '首个会话'}</h3>
+              {scene ? <p className="hint">仅在{scene.name ? `「${scene.name}」` : '当前场景'}使用，不新建单聊，也不加入已有会话。之后可在实体库编辑或转为通用实体。</p> : <>
+                <div className="settings-rows">
+                  <label className="setting-row" htmlFor={modelFieldId}>使用模型
+                    <select id={modelFieldId} aria-label={starters?.length ? '初始会话使用模型' : '首个会话使用模型'} value={effectiveModelId} onChange={(event) => setModelId(event.target.value)}><ModelOptions config={state.global} /></select>
+                  </label>
+                  <label className="setting-row" htmlFor={personaFieldId}>用户人设
+                    <select ref={personaInput} id={personaFieldId} aria-label={starters?.length ? '初始会话用户人设' : '首个会话用户人设'} aria-required={requiresPersona || undefined} aria-describedby={needsPersona ? personaHintId : undefined} value={effectivePersonaId} onChange={(event) => setPersonaId(event.target.value)}>
+                      <option value="">不选择人设</option>{state.global.personas.map((persona) => <option value={persona.id} key={persona.id}>{persona.name || '未命名人设'}</option>)}
+                    </select>
+                  </label>
+                </div>
+                {needsPersona && <p id={personaHintId} className="warning-box">{isFile ? '此实体' : '此预设'}的开场白需要用户称呼。请选择一份填写了称呼的用户人设。</p>}
+                <div className="settings-inline-actions">
+                  <button type="button" className="text-button settings-manage-link" onClick={() => setManage('models')}>管理模型<ArrowUpRight size={13} aria-hidden="true" /></button>
+                  <button type="button" className="text-button settings-manage-link" onClick={() => setManage('module:user-persona')}>管理人设<ArrowUpRight size={13} aria-hidden="true" /></button>
+                </div>
+              </>}
               <p className="hint">{isFile ? '导入创建独立实体，不覆盖同名实体，不导入普通聊天记录或工具授权。' : '新实体不继承工具授权。创建时不会调用模型或工具。'}</p>
             </section>
+            {content && <details key={preset?.id ?? draft?.filename} className="settings-disclosure settings-fold create-module-preview" data-testid={preset ? 'create-preset-preview' : undefined}>
+              <summary><strong>{items.length} 个初始模块</strong>{isFile && draft && ` · ${Object.keys(draft.file.content.images).length} 张图片素材`}</summary>
+              {items.length > 0 ? <div className="preset-module-tags">{items.map((item) => {
+                const incompatible = moduleVersions.get(item.moduleId) !== item.configVersion
+                const typeName = moduleNames.get(item.moduleId) ?? item.moduleId
+                return <span key={item.templateId} className={`preset-module-tag ${incompatible ? 'is-issue' : !item.enabled ? 'is-disabled' : ''}`}>{item.name === typeName ? item.name : `${item.name} · ${typeName}`}{incompatible ? '（不可用）' : !item.enabled ? '（停用）' : ''}</span>
+              })}</div> : <p className="hint">创建后可以在实体设置中添加模块。</p>}
+            </details>}
           </div>
         </div>
         <footer className="module-editor-footer">

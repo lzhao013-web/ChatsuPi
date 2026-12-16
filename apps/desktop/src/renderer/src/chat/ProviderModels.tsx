@@ -1,4 +1,4 @@
-import { ResourceAdd, ResourceEditor, ResourceItem, ResourceRemove } from '../components/ui/settings'
+import { ResourceAdd, ResourceBrowser, ResourceLink, ResourceRemove } from '../components/ui/settings'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { ChevronDown, Plus, Search } from 'lucide-react'
 import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
@@ -51,6 +51,7 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
   const [selected, setSelected] = useState(() => (initialConnectionId && config.connections.some((item) => item.id === initialConnectionId) ? initialConnectionId : undefined)
     ?? config.models.find((model) => model.id === state.session?.settings.modelProfileId)?.connectionId
     ?? config.models.find((model) => model.id === config.defaultModelProfileId)!.connectionId)
+  const [browsing, setBrowsing] = useState(!initialConnectionId && !showConnection && !state.session && config.connections.length > 1)
   const [catalog, setCatalog] = useState<{ connectionId: string; models: AvailableModel[] } | null>(null)
   const [query, setQuery] = useState(''), [modelFilter, setModelFilter] = useState(''), [checked, setChecked] = useState<string[]>([]), [fetching, setFetching] = useState(false)
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
@@ -85,7 +86,7 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
     editor.current?.closest('.settings-content')?.scrollTo(0, 0)
   }, [selected])
   const choose = (id: string) => {
-    setEditing(undefined); setSelected(id); setCatalog(null); setChecked([]); setQuery(''); setModelFilter(''); setBatchOutput(unknownModelOutputTokens)
+    setBrowsing(false); setEditing(undefined); setSelected(id); setCatalog(null); setChecked([]); setQuery(''); setModelFilter(''); setBatchOutput(unknownModelOutputTokens)
   }
   const updateConnection = (changes: Partial<GlobalConnection>) => change({ ...config, connections: config.connections.map((item) => item.id === selected ? { ...item, ...changes } : item) })
   const removeModel = (id: string) => change({
@@ -127,56 +128,64 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
   const keyPending = !!keys[selected]?.trim()
   const saveKeyBeforeFetch = needsSecret || (!localCatalog && !go && keyPending)
   const manual = () => void addModels([{ id: '', name: '新模型配置' }])
-  const connectionStatus = keyPending ? { text: '凭据待保存', tone: 'is-accent' } : connectionDirty
-    ? { text: '未保存', tone: 'is-accent' }
-    : subscription ? signedIn ? { text: '已连接 ChatGPT', tone: 'is-success' } : { text: '未登录', tone: 'is-warning' }
-    : usesAdc ? { text: '使用本机 ADC', tone: 'is-muted' }
-    : connection?.authMode === 'none'
-      ? { text: '无需鉴权', tone: 'is-muted' }
-      : signedIn
-        ? { text: 'Key 已保存', tone: 'is-success' }
-        : { text: '未配置 Key', tone: 'is-warning' }
+  const status = (item: GlobalConnection) => {
+    if (keys[item.id]?.trim()) return { text: '凭据待保存', tone: 'is-accent' }
+    if (JSON.stringify(state.global.connections.find(c => c.id === item.id)) !== JSON.stringify(item)) return { text: '未保存', tone: 'is-accent' }
+    if (item.vertex?.mode === 'adc') return { text: '使用本机 ADC', tone: 'is-muted' }
+    if (item.authMode === 'none') return { text: '无需鉴权', tone: 'is-muted' }
+    const chatGpt = item.kind === 'chatgpt-subscription'
+    return state.connectionCredentials[item.id]
+      ? { text: chatGpt ? '已连接 ChatGPT' : 'Key 已保存', tone: 'is-success' }
+      : { text: chatGpt ? '未登录' : '未配置 Key', tone: 'is-warning' }
+  }
+  const connectionStatus = connection && status(connection)
   return <>
-    <ResourceEditor label="模型提供方" tools={<>
-      <h4 className="connection-count">连接 <span>{config.connections.length}</span></h4>
-      <select aria-label="选择连接" className="connection-select" value={selected} onChange={event => choose(event.target.value)}>
-        {config.connections.map(item => <option key={item.id} value={item.id}>{item.name || '未命名连接'}</option>)}
-      </select>
-    </>} items={config.connections.map(item => <ResourceItem key={item.id} aria-pressed={selected === item.id} onClick={() => choose(item.id)}>
-      <strong>{item.name || '未命名连接'}</strong>
-      <small>{state.global.connections.some(c => c.id === item.id) ? config.models.filter(model => model.connectionId === item.id).length + ' 个模型' : '尚未保存'}</small>
-    </ResourceItem>)} actions={<ResourceAdd onClick={addConnection}>添加连接</ResourceAdd>}>
-      {connection && <div className="provider-editor" ref={editor} key={connection.id}>
+    <ResourceBrowser label="连接列表" back={browsing ? undefined : () => setBrowsing(true)}
+      items={config.connections.map(item => {
+        const profiles = config.models.filter(model => model.connectionId === item.id)
+        return <ResourceLink key={item.id} onClick={() => choose(item.id)}>
+          <strong>{item.name || '未命名连接'}{profiles.some(model => model.id === config.defaultModelProfileId) && <span className="ui-pill is-accent ml-2">新会话默认</span>}</strong>
+          <small>{profiles.length} 个模型 · {status(item).text}{item.baseUrl && ` · ${item.baseUrl}`}</small>
+        </ResourceLink>
+      })} actions={<>
+        <select aria-label="选择连接" className="connection-select" value={browsing ? '' : selected} onChange={event => choose(event.target.value)}>
+          <option value="" disabled>选择连接</option>
+          {config.connections.map(item => <option key={item.id} value={item.id}>{item.name || '未命名连接'}</option>)}
+        </select>
+        <ResourceAdd onClick={addConnection}>添加连接</ResourceAdd>
+      </>}>
+      {!browsing && connection && <div className="provider-editor" ref={editor} key={connection.id}>
         <header className="provider-heading">
           <div className="connection-title">
             <h3>{saved ? connection.name || '未命名连接' : '添加连接'}</h3>
-            {saved && <span className={'connection-status ' + connectionStatus.tone}>{connectionStatus.text}</span>}
+            {saved && connectionStatus && <span className={'connection-status ' + connectionStatus.tone}>{connectionStatus.text}</span>}
           </div>
           {!saved && <button type="button" className="text-button" disabled={lastModelConnection} onClick={() => setRemovingConnection(true)}>移除此草稿</button>}
           {saved && <>
             <button type="button" className="connection-toggle secondary-button" aria-expanded={showFields} onClick={() => setEditing(!showFields)}>
               连接与凭据<ChevronDown size={15} aria-hidden="true" />
             </button>
-            <p className="hint">{connection.kind === 'anthropic' ? 'Anthropic 官方接口' : connection.kind === 'google-gemini' ? 'Google Gemini 官方接口' : vertex ? 'Google Cloud Vertex AI' : subscription ? 'ChatGPT 订阅 · OpenAI Responses' : go ? 'OpenCode Go' : connection.baseUrl}</p>
+            <p className="hint">{connection.kind === 'anthropic' ? 'Anthropic 官方接口' : connection.kind === 'google-gemini' ? 'Google Gemini 官方接口' : vertex ? 'Google Cloud Vertex AI' : subscription ? 'ChatGPT 订阅 · OpenAI Responses' : go ? 'OpenCode Go' : `OpenAI 兼容接口 · ${connection.baseUrl}`}</p>
           </>}
         </header>
         <div className="connection-fields" hidden={!showFields}>
-          <div className="settings-field-grid">
+          <div className={saved ? 'connection-name' : 'settings-field-grid'}>
             <label>连接名称<input value={connection.name} onChange={(event) => updateConnection({ name: event.target.value })} /></label>
-            <label>接入方式<select className="settings-choice" disabled={!!saved || (subscription && models.length > 0)} value={connection.kind} onChange={(event) => {
+            {!saved && <label>接入方式<select className="settings-choice" disabled={subscription && models.length > 0} value={connection.kind} onChange={(event) => {
               const kind = event.target.value as GlobalConnection['kind']
               if (kind === 'chatgpt-subscription') changeKey(selected, '')
               change({ ...config, connections: config.connections.map((item) => item.id === selected ? withConnectionKind(item, kind) : item) })
-            }}><option value="chatgpt-subscription" disabled={!subscription && models.length > 0}>ChatGPT 订阅</option><option value="opencode-go">OpenCode Go</option><option value="anthropic">Anthropic</option><option value="google-gemini">Google Gemini</option><option value="google-vertex">Vertex AI</option><option value="openai-compatible">OpenAI 兼容接口</option></select></label>
+            }}><option value="chatgpt-subscription" disabled={!subscription && models.length > 0}>ChatGPT 订阅</option><option value="opencode-go">OpenCode Go</option><option value="anthropic">Anthropic</option><option value="google-gemini">Google Gemini</option><option value="google-vertex">Vertex AI</option><option value="openai-compatible">OpenAI 兼容接口</option></select></label>}
           </div>
+          {saved && !signedIn && usesApiKey && <p className="hint">此连接的接入方式固定。使用 ChatGPT 订阅或其他接口，请点「添加连接」。</p>}
           {connection.kind === 'openai-compatible' && <>
-            <label>接口地址<input disabled={!!saved} value={connection.baseUrl ?? ''} onChange={(event) => updateConnection({ baseUrl: event.target.value })} /></label>
-            <label className="check-label"><input type="checkbox" checked={connection.authMode === 'none'} onChange={(event) => { updateConnection({ authMode: event.target.checked ? 'none' : 'api-key' }); if (event.target.checked) changeKey(selected, '') }} />此接口不需要 API Key</label>
+            {!saved && <label>接口地址<input value={connection.baseUrl ?? ''} onChange={(event) => updateConnection({ baseUrl: event.target.value })} /></label>}
+            <label className="setting-row">此接口不需要 API Key<input type="checkbox" className="settings-switch" checked={connection.authMode === 'none'} onChange={(event) => { updateConnection({ authMode: event.target.checked ? 'none' : 'api-key' }); if (event.target.checked) changeKey(selected, '') }} /></label>
             {(connection.allowInsecureHttp || requiresHttpConsent(connection.baseUrl ?? '')) &&
               <label className="check-label"><input type="checkbox" checked={connection.allowInsecureHttp === true} onChange={(event) => updateConnection({ allowInsecureHttp: event.target.checked })} />明确允许远程 HTTP（未加密传输）</label>}
           </>}
           {vertex && <>
-            <label>Vertex AI 鉴权方式<select className="settings-choice" disabled={!!saved} value={vertex.mode} onChange={(event) => {
+            <label className="setting-row">Vertex AI 鉴权方式<select className="settings-choice" disabled={!!saved} value={vertex.mode} onChange={(event) => {
               const mode = event.target.value
               updateConnection({ vertex: mode === 'adc' ? { mode, project: '', location: 'global' } : { mode: 'express' } })
               if (mode === 'adc') changeKey(selected, '')
@@ -205,10 +214,10 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
             <p className="hint">{loginNeedsSave ? '先点击“保存并继续”，再登录 ChatGPT。' : '在系统浏览器中授权。此连接使用账户的 ChatGPT 订阅额度，本机加密保存登录凭据。'}</p>
           </>}
           {usesApiKey && <>
-            <label>API Key<input type="password" autoComplete="off" value={keys[selected] ?? ''} onChange={(event) => changeKey(selected, event.target.value)} /></label>
-            {saved && <div className="connection-keys">
-              <Button type="button" variant="secondary" disabled={connectionDirty || !keys[selected]?.trim()} onClick={() => void act(async () => { await save({ type: 'connection.key', connectionId: selected, key: keys[selected].trim() }); changeKey(selected, '') })}>保存凭据</Button>
-              <Button type="button" variant="secondary" disabled={!saved || !state.connectionCredentials[selected]} onClick={() => void (async () => {
+            <div className="settings-credential-row">
+              <label>API Key<input type="password" autoComplete="off" placeholder={signedIn ? '输入新 Key 以替换已保存凭据' : '输入 API Key'} value={keys[selected] ?? ''} onChange={(event) => changeKey(selected, event.target.value)} /></label>
+              {saved && <Button type="button" variant="secondary" disabled={connectionDirty || !keys[selected]?.trim()} onClick={() => void act(async () => { await save({ type: 'connection.key', connectionId: selected, key: keys[selected].trim() }); changeKey(selected, '') })}>保存凭据</Button>}
+              {saved && signedIn && <Button type="button" variant="quiet" onClick={() => void (async () => {
                 if (await ask({
                   title: '删除连接凭据？',
                   description: `确定删除“${connection.name || '当前连接'}”的 API Key 吗？`,
@@ -216,8 +225,8 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
                   confirmLabel: '删除凭据',
                   destructiveIcon: true,
                 })) await act(async () => { await save({ type: 'connection.key', connectionId: selected, key: '' }); changeKey(selected, '') })
-              })()}>删除凭据</Button>
-            </div>}
+              })()}>删除凭据</Button>}
+            </div>
             <p className="hint">{connection.kind === 'google-gemini' && '使用 Google AI Studio 创建的 Gemini API Key。'}{vertex?.mode === 'express' && '使用 Google Cloud Vertex AI Express API Key，不使用 AI Studio Key。'}密钥在本机加密保存，同一连接下的模型共用。</p>
           </>}
           <details className="settings-disclosure settings-fold advanced-connection">
@@ -284,7 +293,7 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
           {!models.length && !available && !saveKeyBeforeFetch && !connectionDirty && <p className="hint py-4">{go ? '从公开目录选择需要的模型。' : '此连接还没有模型。可从列表添加，或手动填写模型 ID。'}</p>}
         </>}
       </div>}
-    </ResourceEditor>
+    </ResourceBrowser>
     {removingConnection && connection && <RemoveConnectionDialog config={config} connection={connection} close={() => setRemovingConnection(false)} remove={next => {
       change(next); changeKey(connection.id, ''); choose(next.connections[0].id); setRemovingConnection(false)
     }} />}

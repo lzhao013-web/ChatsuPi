@@ -63,7 +63,7 @@ export function RunBudgetSettings({ config, change, focusRequest }: {
     const invalid = invalidBudgetField(config, field)
     const errorId = `${id}-${field}-error`
     return <div key={field} ref={focusRequest?.field === field ? invalidField : undefined}>
-      <label>{fieldLabel(field)}（{count ? '次' : '秒'}）<input type="number" min={count ? 1 : 0.001} max={count ? undefined : maxSeconds} step={count ? 1 : 0.001}
+      <label className="setting-row">{fieldLabel(field)}（{count ? '次' : '秒'}）<input type="number" min={count ? 1 : 0.001} max={count ? undefined : maxSeconds} step={count ? 1 : 0.001}
         placeholder="不限制" value={value === undefined ? '' : count ? value : value / 1000} onChange={(event) => update(field, event.target.value)}
         aria-invalid={invalid || undefined} aria-describedby={invalid ? errorId : undefined} /></label>
       {invalid && <p id={errorId} role="alert" className="error-box mt-2">
@@ -74,25 +74,24 @@ export function RunBudgetSettings({ config, change, focusRequest }: {
   return <>
     <div className="budget-summary-bar">
       <div className="flex flex-wrap items-center gap-2">
-        <span className={`ui-pill ${activeCount > 0 ? 'is-accent' : 'is-muted'}`}>
+        <strong>
           {hasInvalidFields ? '有无效的限制' : activeCount > 0 ? `已启用 ${activeCount} 项限制` : '当前不限制'}
-        </span>
-        <span className="hint">{hasInvalidFields ? '修正字段后再保存。' : activeCount > 0 ? '保存后将作用于后续新启动的运行。' : '留空即不限制，运行期间随时可手动停止。'}</span>
+        </strong>
+        <span className="hint">{hasInvalidFields ? '修正字段后再保存。' : '留空不限制，仅影响之后启动的运行。'}</span>
       </div>
       {activeCount > 0 && <Button type="button" variant="secondary" className="budget-clear-button" onClick={clearAll}>清空全部限制</Button>}
     </div>
     <SettingsSection title="每次运行的总预算" aria-label="每次运行总预算">
-      <p className="settings-description">每次运行独立计数。留空即不限制，长任务可能持续产生费用，可随时停止。</p>
-      <div className="settings-field-grid">{totalFields.map(renderField)}</div>
+      <p className="settings-description">每次运行独立计数。长任务可能持续产生费用，可随时停止。</p>
+      <div className="settings-rows">{totalFields.map(renderField)}</div>
     </SettingsSection>
     <SettingsSection title="单次操作超时" aria-label="单次操作超时">
-      <p className="settings-description">分别限制一次模型请求和一次工具执行，留空即不限制。</p>
-      <div className="settings-field-grid">{timeoutFields.map(renderField)}</div>
+      <div className="settings-rows">{timeoutFields.map(renderField)}</div>
       <p className="hint">不设置超时可能一直等待，可手动停止。远端服务或网络仍可能自行断开连接。</p>
     </SettingsSection>
     <SettingsSection title="其他操作超时" aria-label="其他操作超时">
       <p className="settings-description">各项默认不限时。状态结算和本轮选项使用本轮剩余预算，不另设固定超时。</p>
-      <div className="settings-field-grid">{operations.map(renderField)}</div>
+      <div className="settings-rows">{operations.map(renderField)}</div>
       <div className="settings-inline-actions"><Button type="button" variant="secondary" onClick={() => void window.chatsupiChat.stopRegexProcessing().then(
         () => setStopNotice('已停止正在处理和排队的正则批次。'), () => setStopNotice('未能停止正则处理。'),
       )}>停止正则处理</Button>{stopNotice && <span role="status" className="hint">{stopNotice}</span>}</div>

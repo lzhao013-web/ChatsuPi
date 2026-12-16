@@ -7,7 +7,7 @@ const layouts: Record<ReadingLayout, string> = { chat: '标准对话', continuou
 export function ReadingLayoutField({ value, inherit, change }: {
   value?: ReadingLayout; inherit?: string; change: (layout: ReadingLayout | undefined) => void
 }) {
-  return <label>阅读布局<select className="settings-choice" value={value ?? (inherit ? '' : 'chat')}
+  return <label className="setting-row">阅读布局<select className="settings-choice" value={value ?? (inherit ? '' : 'chat')}
     onChange={event => change(event.target.value ? readingLayoutSchema.parse(event.target.value) : undefined)}>
     {inherit && <option value="">{inherit}</option>}
     {readingLayoutSchema.options.map(layout => <option key={layout} value={layout}>{layouts[layout]}</option>)}
@@ -23,7 +23,7 @@ type Props =
 export function ReplyDisplayField(props: Props) {
   const hintId = useId()
   return <div>
-    <label>回复展示<select className="settings-choice" value={props.value ?? ''} aria-describedby={hintId} onChange={(event) => {
+    <label className="setting-row">回复展示<select className="settings-choice" value={props.value ?? ''} aria-describedby={hintId} onChange={(event) => {
       const mode = event.target.value as ReplyDisplayMode | ''
       if (mode) props.change(mode)
       else if (props.entityDefault) props.change(undefined)

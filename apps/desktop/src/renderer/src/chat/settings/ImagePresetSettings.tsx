@@ -6,7 +6,7 @@ import { ComfyWorkflowModels } from './ComfyWorkflowModels'
 import { MediaCredential } from './MediaCredential'
 import { Dialog } from '../../components/ui/dialog'
 
-import { ResourceAdd, ResourceEditor, ResourceItem, ResourceRemove, SettingsSection } from '../../components/ui/settings'
+import { ResourceAdd, ResourceBrowser, ResourceLink, ResourceRemove, SettingsSection } from '../../components/ui/settings'
 import { ModelOptions } from '../ModelOptions'
 import type { ModuleSettingsProps } from './module-settings-props'
 import './image-preset-settings.css'
@@ -21,7 +21,7 @@ function newPreset(service: ImagePreset['service']): ImagePreset {
 export function ImagePresetSettings({ config, change, act, markDirty }: ModuleSettingsProps) {
 
   const presets = config.imagePresets ?? []
-  const [selected, select] = useState(presets[0]?.id ?? ''), [creating, setCreating] = useState(false), [key, setKey] = useState('')
+  const [selected, select] = useState(''), [creating, setCreating] = useState(false), [key, setKey] = useState('')
   const updateKey = (value: string) => { setKey(value); markDirty(!!value) }
   const preset = presets.find(p => p.id === selected)
   const save = (updated: ImagePreset) => change({ ...config, imagePresets: presets.map(p => p.id === updated.id ? updated : p) })
@@ -30,15 +30,16 @@ export function ImagePresetSettings({ config, change, act, markDirty }: ModuleSe
     change({ ...config, imagePresets: [...presets, next] }); select(next.id); setCreating(false)
   }
   return <>
-    <ResourceEditor label="绘图预设列表"
-      items={presets.map(p => <ResourceItem key={p.id} aria-pressed={selected === p.id} disabled={!!key} onClick={() => select(p.id)}>
-        <strong>{p.name || '未命名预设'}</strong><small>{imageServices[p.service]}</small>
-      </ResourceItem>)}
+    <ResourceBrowser label="绘图预设列表" back={preset && (() => select(''))} backDisabled={!!key}
+      items={presets.map(p => <ResourceLink key={p.id} onClick={() => select(p.id)}>
+        <strong>{p.name || '未命名预设'}</strong><small>{imageServices[p.service]} · {p.service === 'comfy' ? `本机端口 ${p.port}` : p.model || '待选择模型'}</small>
+      </ResourceLink>)}
       actions={<ResourceAdd disabled={!!key} onClick={() => setCreating(true)}>新建绘图预设</ResourceAdd>}>
-      {preset ? <div className="grid gap-5">
+      {preset ? <div key={preset.id} className="grid gap-5">
+        {key && <p className="hint" role="status">请先保存或清空服务凭据，再切换预设。</p>}
         <SettingsSection title="预设参数" action={<ResourceRemove disabled={!!key} onClick={() => {
           const remaining = presets.filter(p => p.id !== selected)
-          change({ ...config, imagePresets: remaining }); select(remaining[0]?.id ?? '')
+          change({ ...config, imagePresets: remaining }); select('')
         }}>移除预设</ResourceRemove>}>
           <div className="image-preset-fields">
             <label>预设名称<input value={preset.name} onChange={e => save({ ...preset, name: e.target.value })} /></label>
@@ -73,8 +74,8 @@ export function ImagePresetSettings({ config, change, act, markDirty }: ModuleSe
           <p className="hint">手动拟写时，这段提示词会追加到内置指令。本轮角色可用绘图工具时，它也会作为画面描述的拟写规则加入系统指令，即使不绘图也会占用上下文。应用不会把它直接加到绘图提示词里。</p>
         </SettingsSection>
         {preset.service !== 'comfy' && <MediaCredential kind="绘图" name={imageServices[preset.service]} address={preset.service === 'compatible' ? preset.baseUrl : undefined} value={key} update={updateKey} act={act} save={value => window.drawing.saveKey(preset.service, value, preset.service === 'compatible' ? preset.baseUrl : undefined)} />}
-      </div> : <section className="settings-empty-state"><h4>{presets.length ? '选择绘图预设' : '还没有绘图预设'}</h4><p>{presets.length ? '从列表选择一份预设进行编辑。' : '新建一份绘图预设后，可供多个实体使用。'}</p></section>}
-    </ResourceEditor>
+      </div> : !presets.length && <section className="settings-empty-state"><h4>还没有绘图预设</h4><p>新建一份绘图预设后，可供多个实体使用。</p></section>}
+    </ResourceBrowser>
 
     {creating && <Dialog title="选择绘图服务" className="context-compact-dialog" closeLabel="取消新建" onClose={() => setCreating(false)}>
       <div className="grid gap-1">{(Object.keys(imageServices) as ImagePreset['service'][]).map(service => <button key={service} type="button" className="navigation-action justify-between" onClick={() => add(service)}>

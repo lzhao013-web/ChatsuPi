@@ -532,6 +532,7 @@ test('世界书待处理列表预览更改，只采用明确选中的可用条�
 
   await page.getByRole('button', { name: '全局设置', exact: true }).click()
   await page.getByRole('button', { name: '世界书库', exact: true }).click()
+  await page.getByRole('button', { name: /北境/ }).click()
   await page.getByRole('combobox', { name: '编辑世界书', exact: true }).selectOption(imported.id)
   await page.getByRole('button', { name: '待处理条目（1）', exact: true }).click()
   await expect(port).toBeVisible()
@@ -588,6 +589,7 @@ test('RP 界面创建、实体表单、名称覆盖、模板预览与独立恢�
   expect(requests).toHaveLength(0)
   await page.getByRole('button', { name: '全局设置', exact: true }).click()
   await page.getByRole('button', { name: '用户人设', exact: true }).click()
+  await page.getByRole('button', { name: /新会话默认/ }).click()
   await page.getByRole('textbox', { name: '用户称呼', exact: true }).fill('小舟')
   await page.getByRole('button', { name: '保存全局设置', exact: true }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
@@ -662,6 +664,7 @@ test('角色设定就地入库，跟随更新后可复制到本地独立编辑',
   expect(requests[0].messages[0].content).toContain('角色名称：闻溪')
   await page.getByRole('button', { name: '全局设置', exact: true }).click()
   await page.getByRole('button', { name: '角色设定库', exact: true }).click()
+  await page.getByRole('button', { name: /闻溪/ }).click()
   await page.getByLabel('角色名称', { exact: true }).fill('远山')
   await page.locator('summary').filter({ hasText: '角色背景' }).click()
   await page.getByLabel('角色背景').fill('曾在海边观测潮汐。')

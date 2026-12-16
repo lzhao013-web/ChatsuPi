@@ -1,8 +1,8 @@
-import { ResourceAdd, ResourceEditor, ResourceItem, ResourceRemove } from '../../components/ui/settings'
+import { ResourceAction, ResourceAdd, ResourceBrowser, ResourceEditor, ResourceItem, ResourceLink, ResourceRemove, ResourceSwitcher } from '../../components/ui/settings'
 import { useEffect, useId, useRef, useState } from 'react'
 import {
   AlertTriangle, ArrowRight, BookOpen, CheckCircle2, ChevronDown, KeyRound,
-  Pin, Plus, Search, Upload, X,
+  Pin, Search, Upload, X,
 } from 'lucide-react'
 import { defaultWorldBookEntry, keywordLogics, worldBookImportLimit, worldBookPositions, type WorldBookEntry } from '@chatsupi/core/world-books'
 import { Button } from '../../components/ui/button'
@@ -17,8 +17,8 @@ type EntryStatusFilter = 'all' | 'pending' | 'constant' | 'disabled'
 
 export function WorldBookSettings({ config, change, act }: ModuleSettingsProps) {
   const books = config.worldBooks ?? []
-  const [bookId, selectBook] = useState(books[0]?.id ?? '')
-  const [entryId, selectEntry] = useState(books[0]?.entries[0]?.id ?? '')
+  const [bookId, selectBook] = useState('')
+  const [entryId, selectEntry] = useState('')
   const [filter, setFilter] = useState('')
   const [statusFilter, setStatusFilter] = useState<EntryStatusFilter>('all')
   const [report, setReport] = useState<ImportReport[]>([])
@@ -124,7 +124,7 @@ export function WorldBookSettings({ config, change, act }: ModuleSettingsProps) 
     })) {
       const nextBooks = books.filter((item) => item.id !== book.id)
       change({ ...config, worldBooks: nextBooks })
-      openBook(nextBooks[0]?.id ?? '', false, nextBooks)
+      openBook('')
     }
   }
 
@@ -169,16 +169,14 @@ export function WorldBookSettings({ config, change, act }: ModuleSettingsProps) 
     return primary.length > 0 ? primary.join('、') : `未填关键词 · ${positions[row.position]}`
   }
 
+  const bookOptions = books.map((item, index) => {
+    const pending = item.entries.filter(row => row.importInfo?.pending).length
+    const title = displayName(item.name) + ((bookNames.get(item.name) ?? 0) > 1 ? `（库中第 ${index + 1} 本）` : '')
+    return { id: item.id, title, count: item.entries.length, attention: pending ? ` · 待处理 ${pending}` : '' }
+  })
   const reportHasAttention = report.some((item) => item.failed || item.pending > 0)
-
-  return <section className="wb-library" aria-label="世界书库">
-    <input ref={fileInput} hidden type="file" multiple accept=".json,application/json" aria-label="酒馆世界书文件" onChange={(event) => {
-      const files = Array.from(event.currentTarget.files ?? [])
-      event.currentTarget.value = ''
-      if (files.length) importFiles(files)
-    }} />
-
-    {report.length > 0 && <div className={`wb-import-report-card ${reportHasAttention ? 'is-warning' : 'is-clean'}`}>
+  const importReport = report.length > 0 && (
+    <div className={`wb-import-report-card ${reportHasAttention ? 'is-warning' : 'is-clean'}`}>
       <div className="wb-import-report-head">
         <span>{reportHasAttention ? <AlertTriangle size={14} aria-hidden="true" /> : <CheckCircle2 size={14} aria-hidden="true" />}导入结果</span>
         <button type="button" className="icon-button wb-import-report-close" aria-label="关闭导入结果" onClick={() => setReport([])}>
@@ -200,47 +198,34 @@ export function WorldBookSettings({ config, change, act }: ModuleSettingsProps) 
           </li>
         })}
       </ul>
-    </div>}
+    </div>
+  )
 
-    {books.length === 0 ? <div className="wb-library-empty">
-      <div className="wb-library-empty-icon" aria-hidden="true"><BookOpen size={24} /></div>
-      <h4>还没有世界书</h4>
-      <p>导入 SillyTavern 独立世界书 JSON（支持多选，单文件最大 16 MiB），或手工新建一本世界书，供多个实体与会话按关键词复用。</p>
-      <div className="wb-library-empty-actions">
-        <Button type="button" onClick={() => fileInput.current?.click()}><Upload size={14} aria-hidden="true" />导入酒馆 JSON</Button>
-        <Button type="button" variant="secondary" onClick={createBook}><Plus size={14} aria-hidden="true" />新建世界书</Button>
-      </div>
-    </div> : <>
-      <div className="wb-lib-topbar">
-        <div className="wb-lib-book-select-wrap">
-          <BookOpen size={15} className="wb-lib-book-select-icon" aria-hidden="true" />
-          <select aria-label="编辑世界书" className="wb-lib-book-select" value={bookId} onChange={(event) => openBook(event.target.value)}>
-            <option value="">选择世界书</option>
-            {books.map((item, index) => {
-              const pending = item.entries.filter((row) => row.importInfo?.pending).length
-              return <option key={item.id} value={item.id}>
-                {displayName(item.name)}{(bookNames.get(item.name) ?? 0) > 1 ? `（库中第 ${index + 1} 本）` : ''}{pending > 0 ? ` · 待处理 ${pending}` : ''}
-              </option>
-            })}
-          </select>
-          <span className="ui-pill is-mono">共 {books.length} 本</span>
-        </div>
-        <div className="wb-lib-topbar-actions">
-          <Button type="button" variant="secondary" className="wb-compact-btn" onClick={() => fileInput.current?.click()}>
-            <Upload size={14} aria-hidden="true" />导入酒馆 JSON
-          </Button>
-          <Button type="button" variant="secondary" className="wb-compact-btn" onClick={createBook}>
-            <Plus size={14} aria-hidden="true" />新建世界书
-          </Button>
-          {book && <Button type="button" variant="quiet" className="wb-compact-btn" aria-expanded={showBookSettings}
-            aria-controls={showBookSettings ? bookSettingsId : undefined} onClick={() => setShowBookSettings(!showBookSettings)}>书籍设置</Button>}
-        </div>
-      </div>
-
+  return <section className="wb-library" aria-label="世界书库">
+    <input ref={fileInput} hidden type="file" multiple accept=".json,application/json" aria-label="酒馆世界书文件" onChange={(event) => {
+      const files = Array.from(event.currentTarget.files ?? [])
+      event.currentTarget.value = ''
+      if (files.length) importFiles(files)
+    }} />
+    <ResourceBrowser label="世界书列表" library="世界书库" back={book && (() => openBook(''))} tools={!book && importReport}
+      items={bookOptions.map(item => <ResourceLink key={item.id} onClick={() => openBook(item.id)}>
+        <strong>{item.title}</strong><small>{item.count} 条资料{item.attention}</small>
+      </ResourceLink>)}
+      actions={book ? <>
+        <ResourceSwitcher label="编辑世界书" value={bookId} select={openBook}>
+          {bookOptions.map(item => <option key={item.id} value={item.id}>{item.title}{item.attention}</option>)}
+        </ResourceSwitcher>
+        <Button type="button" variant="quiet" className="wb-compact-btn" aria-expanded={showBookSettings}
+          aria-controls={showBookSettings ? bookSettingsId : undefined} onClick={() => setShowBookSettings(!showBookSettings)}>书籍设置</Button>
+      </> : <div className="settings-inline-actions">
+        <ResourceAdd onClick={createBook}>新建世界书</ResourceAdd>
+        <ResourceAction icon={<Upload size={14} aria-hidden="true" />} onClick={() => fileInput.current?.click()}>导入酒馆 JSON</ResourceAction>
+      </div>}>
       {book ? <>
+        {importReport}
         {showBookSettings && <div id={bookSettingsId} className="wb-book-settings">
           <label htmlFor={bookNameId}>书名
-            <input id={bookNameId} maxLength={120} value={book.name} placeholder="输入世界书名称"
+            <input id={bookNameId} autoFocus maxLength={120} value={book.name} placeholder="输入世界书名称"
               onChange={(event) => change({ ...config, worldBooks: books.map((item) => item.id === book.id ? { ...book, name: event.target.value } : item) })} />
           </label>
           <ResourceRemove onClick={() => void deleteBook()}>删除世界书</ResourceRemove>
@@ -444,12 +429,12 @@ export function WorldBookSettings({ config, change, act }: ModuleSettingsProps) 
             </div>}
           </div>
         </ResourceEditor>
-      </> : <div className="wb-editor-empty">
-        <BookOpen size={20} aria-hidden="true" />
-        <h4>选择一本世界书</h4>
-        <p>从上方列表选择一本世界书查看或维护条目，或点击「导入酒馆 JSON」「新建世界书」。</p>
+      </> : !books.length && <div className="wb-library-empty">
+        <div className="wb-library-empty-icon" aria-hidden="true"><BookOpen size={24} /></div>
+        <h4>还没有世界书</h4>
+        <p>导入 SillyTavern 独立世界书 JSON（支持多选，单文件最大 16 MiB），或手工新建一本世界书，供多个实体与会话按关键词复用。</p>
       </div>}
-    </>}
+    </ResourceBrowser>
     {confirmDialog}
   </section>
 }

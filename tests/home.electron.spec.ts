@@ -52,6 +52,7 @@ test('主页快速上手跟随配置状态联动，支持收起持久化、起�
     await onboarding.getByRole('button', { name: '阿遥', exact: true }).click()
     await expect(settingsDialog).toBeVisible()
     await expect(settingsDialog.getByRole('button', { name: '用户人设', exact: true })).toHaveAttribute('aria-current', 'page')
+    await settingsDialog.getByRole('button', { name: /新会话默认/ }).click()
     await settingsDialog.getByRole('button', { name: '删除用户人设', exact: true }).click()
     await page.getByRole('alertdialog', { name: '删除用户人设？', exact: true }).getByRole('button', { name: '删除用户人设', exact: true }).click()
     await settingsDialog.getByRole('button', { name: '保存全局设置', exact: true }).click()

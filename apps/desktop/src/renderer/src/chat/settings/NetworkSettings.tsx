@@ -31,9 +31,11 @@ export function NetworkSettings({ state, config, change, save, act, markDirty }:
     <p className="settings-description">凭据按服务独立保存，供所有会话共用。实际使用的搜索后端在实体的 Web 工具模块中选择。</p>
     {(Object.keys(providers) as SearchProvider[]).map(id => <SettingsSection title={providers[id]} key={id}
       action={<span className="settings-tag">{state.searchCredentials[id] ? '已加密保存，不回传明文' : '尚未配置'}</span>}>
-      <label>{providers[id]} API Key<input type="password" autoComplete="off" value={keys[id]} placeholder={state.searchCredentials[id] ? '输入新 Key 以替换已保存凭据' : '输入 API Key'} onChange={event => update(id, event.target.value)} /></label>
-      <div className="settings-inline-actions"><Button type="button" variant="secondary" disabled={!keys[id].trim()} onClick={() => void submit(id, keys[id])}>保存搜索 Key</Button>
-        {state.searchCredentials[id] && <button type="button" className="text-button danger-button" onClick={() => void remove(id)}>删除已保存 Key</button>}</div>
+      <div className="settings-credential-row">
+        <label><span className="sr-only">{providers[id]} API Key</span><input type="password" autoComplete="off" value={keys[id]} placeholder={state.searchCredentials[id] ? '输入新 Key 以替换已保存凭据' : '输入 API Key'} onChange={event => update(id, event.target.value)} /></label>
+        <Button type="button" variant="secondary" disabled={!keys[id].trim()} onClick={() => void submit(id, keys[id])}>保存搜索 Key</Button>
+        {state.searchCredentials[id] && <button type="button" className="text-button danger-button" onClick={() => void remove(id)}>删除已保存 Key</button>}
+      </div>
     </SettingsSection>)}
     <p className="hint">搜索使用官方接口，可能产生费用。每次只请求实体选定的后端，不自动切换。网页读取不需要搜索 Key，不支持登录、脚本或内网，也不会读取其他应用凭据。</p>
     {confirmDialog}

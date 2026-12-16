@@ -1,13 +1,13 @@
 import { useState } from 'react'
 import { speechServiceSchema, speechConnection, voiceMatches, speechProviders, speechVoices, speechTranscriptLimit, speechVoiceBindings, type VoicePreset } from '@chatsupi/core/speech'
-import { ResourceAdd, ResourceEditor, ResourceItem, ResourceRemove, SettingsSection } from '../../components/ui/settings'
+import { ResourceAdd, ResourceBrowser, ResourceLink, ResourceRemove, SettingsSection } from '../../components/ui/settings'
 import { VoiceAudition } from './VoiceAudition'
 import { SpeechReferenceField } from '../SpeechReferenceField'
 import type { ModuleSettingsProps } from './module-settings-props'
 
 export function VoiceLibrarySettings({ state, config, change }: Pick<ModuleSettingsProps, 'state' | 'config' | 'change'>) {
   const voices = config.voiceLibrary ?? []
-  const [selectedId, select] = useState(voices[0]?.id ?? '')
+  const [selectedId, select] = useState('')
   const voice = voices.find(({ id }) => id === selectedId)
   const service = speechServiceSchema.safeParse(config.speechService).data
   const connection = speechConnection(service)
@@ -29,14 +29,14 @@ export function VoiceLibrarySettings({ state, config, change }: Pick<ModuleSetti
   function remove() {
     const remaining = voices.filter(({ id }) => id !== selectedId)
     change({ ...config, voiceLibrary: remaining })
-    select(remaining[0]?.id ?? '')
+    select('')
   }
   return <SettingsSection title="音色库" aria-label="音色库">
     <p className="hint">新音色使用当前语音服务。主角和配角可以分别选音色，修改只影响之后的合成。</p>
-    <ResourceEditor label="音色列表" actions={<ResourceAdd disabled={config.speechService?.active === 'compatible' && !connection} onClick={add}>添加音色</ResourceAdd>}
-      items={voices.map((item) => <ResourceItem key={item.id} aria-pressed={item.id === selectedId} onClick={() => select(item.id)}>
+    <ResourceBrowser label="音色列表" back={voice && (() => select(''))} actions={<ResourceAdd disabled={config.speechService?.active === 'compatible' && !connection} onClick={add}>添加音色</ResourceAdd>}
+      items={voices.map((item) => <ResourceLink key={item.id} onClick={() => select(item.id)}>
         <strong>{item.name || '未命名音色'}</strong>{item.remote ? <small>{speechProviders[item.remote.provider]}</small> : item.reference && item.transcript ? null : <small>未配齐</small>}
-      </ResourceItem>)}>
+      </ResourceLink>)}>
       {voice ? <div key={voice.id} className="grid gap-2">
         <SettingsSection title="音色详情" action={<ResourceRemove disabled={uses.length > 0} onClick={remove}>删除音色</ResourceRemove>}>
           <label>音色名称<input maxLength={120} value={voice.name} onChange={(event) => update({ ...voice, name: event.target.value })} /></label>
@@ -53,7 +53,7 @@ export function VoiceLibrarySettings({ state, config, change }: Pick<ModuleSetti
             <ul>{uses.map(({ label }, index) => <li key={index}>{label}</li>)}</ul>
           </div>}
         </SettingsSection>
-      </div> : <section className="settings-empty-state"><h4>{voices.length ? '选择音色' : '还没有音色'}</h4><p>添加音色后，在实体的角色语音模块里选用。</p></section>}
-    </ResourceEditor>
+      </div> : !voices.length && <section className="settings-empty-state"><h4>还没有音色</h4><p>添加音色后，在实体的角色语音模块里选用。</p></section>}
+    </ResourceBrowser>
   </SettingsSection>
 }

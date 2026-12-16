@@ -1,5 +1,5 @@
 import { SettingsSection, SettingSwitch } from '../components/ui/settings'
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { Boxes, ChevronDown, FlaskConical, Gauge, HardDrive, Image, MessageSquare, Package } from 'lucide-react'
 import { globalAppearanceSchema, type GlobalAppearance } from '@chatsupi/core/appearance'
 import type { ChatCommand, ChatState, SessionSummary } from '@chatsupi/core/chat-contracts'
@@ -24,12 +24,12 @@ import './settings-polish.css'
 
 export type SettingsPage = 'models' | 'chat' | 'budget' | 'appearance' | 'local-data' | 'experimental' | `module:${string}`
 const applicationPages = [
-  { id: 'models', label: '模型配置', description: '管理模型连接与生成配置，在会话中选择使用。', icon: Boxes },
-  { id: 'chat', label: '聊天', description: '设置消息发送方式、会话命名和系统通知。', icon: MessageSquare },
-  { id: 'budget', label: '运行预算', description: '限制一次运行的总用量和单次操作时间，保存后仅影响新启动的运行。', icon: Gauge },
-  { id: 'appearance', label: '外观', description: '设置配色主题、应用背景与全局阅读排版。', icon: Image },
-  { id: 'local-data', label: '本地数据', description: '查看哪些内容占用了空间，按需清理缓存。', icon: HardDrive },
-  { id: 'experimental', label: '实验性', description: '管理仍在试验中的功能。', icon: FlaskConical },
+  { id: 'models', label: '模型配置', icon: Boxes },
+  { id: 'chat', label: '聊天', icon: MessageSquare },
+  { id: 'budget', label: '运行预算', icon: Gauge },
+  { id: 'appearance', label: '外观', icon: Image },
+  { id: 'local-data', label: '本地数据', icon: HardDrive },
+  { id: 'experimental', label: '实验性', icon: FlaskConical },
 ] as const
 
 export function GlobalSettings({ state, save, close, initialPage = 'models', showModelConnection, initialConnectionId, returnLabel }: {
@@ -52,6 +52,12 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
   const current = [...applicationPages, ...modulePages].find((item) => item.id === page)!
   const modulePage = modulePages.find((item) => item.id === page)
   const independent = modulePage?.saveMode === 'independent'
+  const categoryToggle = useRef<HTMLButtonElement>(null)
+  const categories = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    if (showCategories) categories.current?.querySelector<HTMLButtonElement>('[aria-current=page]')?.focus()
+    else if (categoryToggle.current?.checkVisibility() && !budgetFocus) categoryToggle.current.focus()
+  }, [page, showCategories, budgetFocus])
   const { ask, discard, confirmDialog } = useConfirm()
   const dirty = JSON.stringify(config) !== JSON.stringify(state.global) || Object.values(keys).some(Boolean)
   const addingConnection = config.connections.some(connection =>
@@ -95,15 +101,14 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
     if ((!dirty && !moduleDirty) || await discard('离开全局设置后不会保留其中的未保存修改。')) close()
   }
   const navigate = async (next: SettingsPage) => {
-    setShowCategories(false)
-    if (next === page) return
+    if (next === page) { setShowCategories(false); return }
     if (moduleDirty && !await ask({
       title: '放弃未保存的凭据？',
       description: '当前页面的凭据输入尚未保存，切换页面将清空已输入内容。',
       cancelLabel: '继续编辑',
       confirmLabel: '放弃输入',
     })) return
-    setModuleDirty(false); setNotice(''); setBudgetFocus(null); setPage(next)
+    setShowCategories(false); setModuleDirty(false); setNotice(''); setBudgetFocus(null); setPage(next)
   }
   const act = async (action: () => Promise<void>, success = '') => {
     setBusy(true); setError(''); setNotice('')
@@ -120,6 +125,7 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
   }
   const submit = (closeAfter = true) => {
     if (moduleDirty) { setError('请先保存或清空本页尚未保存的凭据。'); return }
+    setShowCategories(false)
     const field = firstInvalidBudgetField(config)
     if (field) {
       setError(''); setNotice(''); setPage('budget'); setBudgetFocus({ field })
@@ -160,11 +166,13 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
   }
   const dismiss = () => void cancel()
   return <><Dialog title="全局设置" bare className="global-settings-dialog"
-    headerContent={page === 'models' && <button type="button" className="settings-category-toggle" disabled={busy}
-      aria-label="设置分类" aria-expanded={showCategories} onClick={() => setShowCategories(!showCategories)}>模型配置<ChevronDown size={14} /></button>}
+    headerContent={<button ref={categoryToggle} type="button" className="settings-category-toggle" disabled={busy}
+      aria-label="设置分类" aria-expanded={showCategories} onClick={() => setShowCategories(!showCategories)}>
+      {page === 'models' ? current.label : '设置分类'}<ChevronDown size={14} aria-hidden="true" />
+    </button>}
     {...(returnLabel ? { back: { label: returnLabel, action: dismiss } } : { onClose: dismiss })}>
-    <div className="settings-layout" data-compact-nav={page === 'models' && !showCategories || undefined}>
-      <nav className="settings-navigation" aria-label="设置分类">
+    <div className="settings-layout" data-compact-nav={!showCategories || undefined}>
+      <nav className="settings-navigation" aria-label="设置分类" ref={categories}>
         <div className="settings-nav-group" role="group" aria-label="应用设置">
           <h3>应用</h3>
           {applicationPages.map(({ id, label, icon: Icon }) => {
@@ -187,10 +195,10 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
             <button type="button" aria-pressed={!showModelPicker} onClick={() => setShowModelPicker(false)}>连接与模型</button>
             <button type="button" aria-pressed={showModelPicker} onClick={() => setShowModelPicker(true)}>快捷列表</button>
           </div>
-          {!showModelPicker && <label title="只用于新会话，不切换已有会话的模型">新会话默认模型
+          {!showModelPicker && <label className="setting-row" title="只用于新会话，不切换已有会话的模型">新会话默认模型
             <select value={config.defaultModelProfileId} onChange={(event) => setConfig({ ...config, defaultModelProfileId: event.target.value })}><ModelOptions config={config} /></select>
           </label>}
-        </header> : <header className="settings-page-header"><div><h3>{current.label}</h3><p>{current.description}</p></div><span className="settings-tag">全局</span></header>}
+        </header> : <header className="settings-page-header"><div><h3>{current.label}</h3>{modulePage && <p>{modulePage.description}</p>}</div></header>}
         {error && <p role="alert" className="error-box settings-feedback">{error}</p>}
         {notice && <p role="status" className="settings-notice settings-feedback">{notice}</p>}
         <div className="settings-content" key={page}>
@@ -201,8 +209,8 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
             {showModelPicker && <ModelPickerSettings config={config} change={setConfig} />}
           </>}
           {page === 'chat' && <>
-            <SettingsSection title="输入">
-              <label className="settings-default-selection w-full max-w-sm">发送键
+            <SettingsSection aria-label="对话">
+              <label className="setting-row chat-send-key">发送键
                 <select className="settings-choice" value={config.chatPreferences.sendShortcut} onChange={(event) => setConfig({
                   ...config, chatPreferences: { ...config.chatPreferences, sendShortcut: event.target.value as GlobalConfiguration['chatPreferences']['sendShortcut'] },
                 })}>
@@ -210,14 +218,10 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
                   <option value="modifier-enter">Ctrl/Cmd+Enter 发送 · Enter 换行</option>
                 </select>
               </label>
-            </SettingsSection>
-            <SettingsSection title="会话">
               <SettingSwitch label="自动生成会话标题" description="首条有正文的回复保存后，会额外调用当前模型生成标题。关闭后仍可在重命名窗口手动生成。"
                 checked={config.chatPreferences.autoSessionTitle} change={checked => setConfig({
                     ...config, chatPreferences: { ...config.chatPreferences, autoSessionTitle: checked },
                   })} />
-            </SettingsSection>
-            <SettingsSection title="上下文用量">
               <SettingSwitch label="按需下载分词词表" description="只下载所用模型家族的词表，不向词表网站发送对话内容。关闭后仍可使用已缓存词表和内置估算。"
                 checked={config.chatPreferences.downloadTokenizers !== false} change={checked => setConfig({
                     ...config, chatPreferences: { ...config.chatPreferences, downloadTokenizers: checked ? undefined : false },
@@ -288,7 +292,7 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
         <footer className="settings-footer">
           <p className="settings-save-state">{busy ? '正在处理…' : configuringConnection ? '保存所有全局修改，留在此页继续配置' : page === 'local-data' ? dirty ? '其他页面仍有未保存的修改' : '' : moduleDirty ? '凭据尚未保存' : independent ? '凭据独立保存' : dirty ? '有未保存的修改' : '修改后保存生效'}{independent && dirty && <span>其他页面仍有未保存的修改</span>}</p>
           <div className="settings-footer-actions">{independent || page === 'local-data' ? <Button type="button" variant="secondary" onClick={dismiss}>{returnLabel ? '返回' : '关闭'}</Button> : <>
-            {!configuringConnection && <Button type="button" variant="quiet" onClick={() => void submit(false)}>保存并继续</Button>}
+            {!configuringConnection && dirty && <Button type="button" variant="quiet" onClick={() => void submit(false)}>保存并继续</Button>}
             <Button type="button" variant="secondary" onClick={dismiss}>取消</Button>
             <Button type="button" onClick={() => void submit(!configuringConnection)}>{configuringConnection ? '保存并继续' : '保存全局设置'}</Button>
           </>}</div>

@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { Copy, Dices, Search, Trash2, Upload } from 'lucide-react'
 import { builtinRandomSource, maxRandomDraws, maxRandomWeight, randomSourceSchema, type RandomEntry, type RandomSource } from '@chatsupi/core/random-sources'
 import { MacroRuntime, renderTemplate } from '@chatsupi/core/templates'
-import { ResourceAction, ResourceAdd, ResourceEditor, ResourceItem, ResourceRemove, SettingsSection } from '../../components/ui/settings'
+import { ResourceAction, ResourceAdd, ResourceBrowser, ResourceLink, ResourceRemove, ResourceSwitcher, SettingsSection } from '../../components/ui/settings'
 import { Button } from '../../components/ui/button'
 import { useConfirm } from '../../components/ui/confirm-dialog'
 import type { ModuleSettingsProps } from './module-settings-props'
@@ -86,14 +86,14 @@ function Options({ entries, readonly, update }: { entries: RandomEntry[]; readon
 
 export function RandomSourceSettings({ state, config, change, act }: ModuleSettingsProps) {
   const sources = config.randomSources ?? [], library = [builtinRandomSource, ...sources]
-  const [id, select] = useState(builtinRandomSource.id)
+  const [id, select] = useState('')
   const file = useRef<HTMLInputElement>(null)
   const { ask, confirmDialog } = useConfirm()
-  const source = library.find(item => item.id === id) ?? builtinRandomSource
+  const source = library.find(item => item.id === id)
   const readonly = source === builtinRandomSource
   const original = state.global.randomSources?.find(item => item.id === id)
-  const name = randomSourceSchema.shape.name.safeParse(source.name)
-  const nameIssue = !name.success ? name.error.issues[0].message : library.some(item => item !== source && item.name.trim() === name.data) ? '随机源名称已被使用。' : null
+  const name = source && randomSourceSchema.shape.name.safeParse(source.name)
+  const nameIssue = name && (!name.success ? name.error.issues[0].message : library.some(item => item !== source && item.name.trim() === name.data) ? '随机源名称已被使用。' : null)
   const save = (next: RandomSource[]) => change({ ...config, randomSources: next })
   const patch = (fields: Partial<RandomSource>) => save(sources.map(item => item.id === id ? { ...item, ...fields } : item))
   const add = (base: string, entries: RandomEntry[]) => {
@@ -103,8 +103,8 @@ export function RandomSourceSettings({ state, config, change, act }: ModuleSetti
     save([...sources, { id, name, entries }]); select(id)
   }
   const remove = async () => {
-    if (!await ask({ title: '删除随机源？', description: `确定删除「${source.name}」吗？`, impact: '保存后，使用此名称的宏将无法展开。请同时调整相关模板。', confirmLabel: '删除随机源', destructiveIcon: true })) return
-    save(sources.filter(item => item.id !== id)); select(builtinRandomSource.id)
+    if (!source || !await ask({ title: '删除随机源？', description: `确定删除「${source.name}」吗？`, impact: '保存后，使用此名称的宏将无法展开。请同时调整相关模板。', confirmLabel: '删除随机源', destructiveIcon: true })) return
+    save(sources.filter(item => item.id !== id)); select('')
   }
   const importFile = (input: File) => act(async () => {
     if (input.size > 16 * 1024 * 1024) throw new Error('随机源文件最大 16 MiB。')
@@ -112,17 +112,21 @@ export function RandomSourceSettings({ state, config, change, act }: ModuleSetti
     add(imported.name, imported.entries)
   }, '已导入到草稿，保存全局设置后即可使用。')
   return <>
-    <ResourceEditor label="随机源列表" items={library.map(item => <ResourceItem key={item.id} aria-pressed={source.id === item.id} onClick={() => select(item.id)}>
-      <strong>{item.name || '未命名'}</strong><small>{item === builtinRandomSource && '内置 · '}{item.entries.length} 项</small>
-    </ResourceItem>)} actions={<div className="random-source-actions">
-      <ResourceAdd onClick={() => add('新随机源', [blank()])}>新建随机源</ResourceAdd>
-      <ResourceAction icon={<Upload size={14} />} onClick={() => file.current?.click()}>导入随机源</ResourceAction>
-      <input ref={file} hidden type="file" aria-label="随机源文件" accept=".txt,.tsv,.json" onChange={event => {
-        const input = event.target.files?.[0]; event.target.value = ''; if (input) void importFile(input)
-      }} />
-      <details className="settings-disclosure hint"><summary>导入格式</summary>UTF-8 文本每行一个选项，可在选项后用制表符加权重。也支持 JSON 数组，如 <code>{'["晴天", {"text":"雨", "weight":2}]'}</code>。</details>
-    </div>}>
-      <div key={source.id} className="random-source-detail">
+    <ResourceBrowser label="随机源列表" library="随机源库" back={source && (() => select(''))}
+      items={library.map(item => <ResourceLink key={item.id} onClick={() => select(item.id)}>
+        <strong>{item.name || '未命名'}</strong><small>{item === builtinRandomSource && '内置只读 · '}{item.entries.length} 项</small>
+      </ResourceLink>)}
+      actions={source ? library.length > 1 && <ResourceSwitcher label="切换随机源" value={id} select={select}>
+        {library.map(item => <option key={item.id} value={item.id}>{item.name || '未命名'}</option>)}
+      </ResourceSwitcher> : <div className="random-source-actions">
+        <ResourceAdd onClick={() => add('新随机源', [blank()])}>新建随机源</ResourceAdd>
+        <ResourceAction icon={<Upload size={14} />} onClick={() => file.current?.click()}>导入随机源</ResourceAction>
+        <input ref={file} hidden type="file" aria-label="随机源文件" accept=".txt,.tsv,.json" onChange={event => {
+          const input = event.target.files?.[0]; event.target.value = ''; if (input) void importFile(input)
+        }} />
+        <details className="settings-disclosure hint"><summary>导入格式</summary>UTF-8 文本每行一个选项，可在选项后用制表符加权重。也支持 JSON 数组，如 <code>{'["晴天", {"text":"雨", "weight":2}]'}</code>。</details>
+      </div>}>
+      {source && <div key={source.id} className="random-source-detail">
         <SettingsSection title={readonly ? source.name : '自定义随机源'} action={readonly
           ? <button type="button" className="text-button" onClick={() => add(`${source.name} 副本`, source.entries)}>复制为自定义源</button>
           : <ResourceRemove onClick={() => void remove()}>删除随机源</ResourceRemove>}>
@@ -132,8 +136,8 @@ export function RandomSourceSettings({ state, config, change, act }: ModuleSetti
         </SettingsSection>
         {!nameIssue && <Sample source={source} act={act} />}
         <Options entries={source.entries} readonly={readonly} update={entries => patch({ entries })} />
-      </div>
-    </ResourceEditor>
+      </div>}
+    </ResourceBrowser>
     {confirmDialog}
   </>
 }

@@ -1042,6 +1042,7 @@ test('导入和另存样式可在实体选择，会话沿用且同组不改状�
   }, sessionId)
   const messages = await preview()
   const settings = await openLibrary()
+  await settings.getByRole('button', { name: /港口面板/ }).click()
   await settings.getByRole('button', { name: '另存为样式', exact: true }).click()
   const copy = page.getByRole('dialog', { name: '另存为样式' })
   await copy.getByLabel('状态面板名称').fill('同组新外观')
@@ -1049,6 +1050,8 @@ test('导入和另存样式可在实体选择，会话沿用且同组不改状�
   await copy.locator('.status-config-source').fill(JSON.stringify({ ...sample, html: '<header>新的外观</header>', css: 'header { font-weight: 600 }' }))
   await copy.getByRole('button', { name: '应用到草稿', exact: true }).click()
   await copy.getByRole('button', { name: '应用到库草稿', exact: true }).click()
+  await settings.getByRole('button', { name: '返回状态面板库' }).click()
+  await expect(settings.getByRole('button', { name: /同组新外观/ })).toBeVisible()
   const css = `[data-field="hp"] { padding: 8px; background-image: linear-gradient(90deg, var(--status-line), transparent) }
     @media (max-width: 360px) { [data-field="hp"] { background-image: url(./app-icon.png) } }`
   await settings.locator('input[type=file]').setInputFiles({ name: '文件导入.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ ...sample, css })) })
@@ -1559,6 +1562,7 @@ test('多人会话共用一款面板时，动作只改变所选成员的状态',
 
 test('AI 设计器可为既有字段装配动作和对话联动，且保留样式组', async () => {
   const settings = await openLibrary()
+  await settings.getByRole('button', { name: /港口面板/ }).click()
   await settings.getByRole('button', { name: '编辑状态面板' }).click()
   const editor = page.getByRole('dialog', { name: '编辑状态面板', exact: true })
   await editor.getByLabel('继续修改时允许调整动作和对话联动').check()
@@ -1599,6 +1603,9 @@ test('旧布局只让对应面板报错，手动改成 HTML 模板后保留原�
   expect(broken.global.statusPanels![0].styles[0].layout).toEqual(legacy)
   expect(broken.session!.messages).toEqual(before.session!.messages)
   const settings = await openLibrary()
+  const brokenStyle = settings.getByRole('button', { name: /港口面板/ })
+  await expect(brokenStyle).toContainText('需要修复')
+  await brokenStyle.click()
   await expect(settings.getByRole('alert')).toContainText('不支持旧版状态面板布局')
   await settings.getByRole('button', { name: '编辑状态面板', exact: true }).click()
   const editor = page.getByRole('dialog', { name: '编辑状态面板', exact: true })

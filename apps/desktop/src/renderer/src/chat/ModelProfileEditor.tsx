@@ -60,25 +60,25 @@ export function ModelProfileEditor({ model, connection, config, state, outputs, 
       </div>
       <details className="settings-disclosure settings-fold">
         <summary><span>生成参数</span><small>{parameters}</small></summary>
-        <div className="grid gap-3 pt-3">
-          {!subscription && <div className="settings-field-grid">
-            <label>最大输出 Token<input type="number" min={1} step={1} value={max ?? ''} onChange={event => outputs.setMaxTokens(model.id, Number(event.target.value))} /></label>
-            <label>Temperature（留空使用供应商默认）<input type="number" step="any" value={model.temperature ?? ''} onChange={event => update({ temperature: event.target.value === '' ? null : Number(event.target.value) })} /></label>
-          </div>}
-          {!saved && max !== null && outputs.isUnknown(model) && <label>最大输出 Token 快选
+        <div className="settings-rows pt-2">
+          {!subscription && <>
+            <label className="setting-row">最大输出 Token<input type="number" min={1} step={1} value={max ?? ''} onChange={event => outputs.setMaxTokens(model.id, Number(event.target.value))} /></label>
+            <label className="setting-row">Temperature（留空使用供应商默认）<input placeholder="默认" type="number" step="any" value={model.temperature ?? ''} onChange={event => update({ temperature: event.target.value === '' ? null : Number(event.target.value) })} /></label>
+          </>}
+          {!saved && max !== null && outputs.isUnknown(model) && <label className="setting-row">最大输出 Token 快选
             <select className="settings-choice" value={outputTokenPresets.includes(max) ? max : ''} onChange={event => outputs.setMaxTokens(model.id, Number(event.target.value))}>
               <option value="" disabled>自定义</option>
               {outputTokenPresets.map(value => <option key={value} value={value}>{value / 1024}K</option>)}
             </select>
           </label>}
           <div>
-            <label>请求方式<select className="settings-choice" value={model.requestMode ?? 'streaming'}
+            <label className="setting-row">请求方式<select className="settings-choice" value={model.requestMode ?? 'streaming'}
               onChange={event => update({ requestMode: event.target.value === 'non-streaming' ? 'non-streaming' : undefined })}>
               <option value="streaming">流式</option><option value="non-streaming">非流式</option>
             </select></label>
             <p className="hint">非流式会等接口返回完整响应。接口不支持时不会自动切回流式。</p>
           </div>
-          <label>使用连接<select value={model.connectionId} onChange={event => update({ connectionId: event.target.value })}>
+          <label className="setting-row">使用连接<select value={model.connectionId} onChange={event => update({ connectionId: event.target.value })}>
             {config.connections.map(item => <option key={item.id} value={item.id} disabled={(item.kind === 'chatgpt-subscription') !== subscription}>{item.name}</option>)}
           </select></label>
           {config.connections.some(item => (item.kind === 'chatgpt-subscription') !== subscription) && <p className="hint">在 ChatGPT 订阅和 API 接口之间切换时，请在目标连接下新建模型配置。</p>}

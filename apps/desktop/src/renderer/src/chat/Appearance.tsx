@@ -144,7 +144,7 @@ function FontSelect<Preset extends string>({ label, value, inherited, presets, f
 }) {
   const inheritedName = typeof inherited === 'string' ? presets.find(([id]) => id === inherited)?.[1] : inherited?.family
   const retainedFamily = value && typeof value !== 'string' && !matchingFonts.includes(value.family) ? value.family : null
-  return <label>{label}
+  return <label className="setting-row">{label}
     <select value={!value ? '' : typeof value === 'string' ? value : systemFontOption(value.family)} onChange={(event) => {
       const selected = event.target.value
       const preset = presets.find(([id]) => id === selected)
@@ -221,8 +221,8 @@ export function ReadingTypographyEditor({ value, inherited, change }: {
       <Button type="button" variant="secondary" disabled={loadingFonts} onClick={() => void readFonts()}>{loadingFonts ? '正在读取系统字体…' : '读取系统字体'}</Button>
       {fontError && <p role="status" className="hint">{fontError}</p>}
     </div>}
-    <div className="settings-field-grid">
-      <label>阅读列宽
+    <div className="settings-rows">
+      <label className="setting-row">阅读列宽
         <select className="settings-choice" value={fields?.readingWidth ?? ''} onChange={(event) => update({ readingWidth: event.target.value ? readingWidthSchema.parse(event.target.value) : undefined })}>
           {inherited && <option value="">跟随全局 · {({ wide: '宽列', balanced: '均衡', compact: '故事列' })[inherited.readingWidth]}</option>}
           <option value="wide">宽列 · 880px（默认）</option>
@@ -230,7 +230,7 @@ export function ReadingTypographyEditor({ value, inherited, change }: {
           <option value="compact">故事列 · 640px</option>
         </select>
       </label>
-      <label>动作与心声（*斜体*）
+      <label className="setting-row">动作与心声（*斜体*）
         <select className="settings-choice" value={fields?.emphasisStyle ?? ''} onChange={(event) => update({ emphasisStyle: event.target.value ? emphasisStyleSchema.parse(event.target.value) : undefined })}>
           {inherited && <option value="">跟随全局 · {({ 'soft-roman': '柔灰正体', 'soft-kai': '柔灰轻楷', italic: '柔灰斜体' })[inherited.emphasisStyle]}</option>}
           <option value="soft-roman">柔灰正体（默认，去伪斜切）</option>
@@ -253,7 +253,9 @@ export function ReadingTypographyEditor({ value, inherited, change }: {
           ['jetbrains-mono', 'JetBrains Mono（默认）'], ['system-mono', '系统等宽字体'],
         ]}
         fontFamilies={fontFamilies} matchingFonts={matchingFonts} change={(codeFont) => update({ codeFont })} />
-      <label className="typography-range-field" style={{ gridColumnStart: 1 }}>
+    </div>
+    <div className="settings-field-grid">
+      <label className="typography-range-field">
         <span className="typography-range-head"><span>正文字号</span><output>{fields?.fontSize === undefined && '跟随全局 · '}{resolved.fontSize.toFixed(1)} px</output></span>
         <input type="range" min={14} max={18.5} step={0.5} value={resolved.fontSize} onChange={(event) => update({ fontSize: Number(event.target.value) })} />
       </label>

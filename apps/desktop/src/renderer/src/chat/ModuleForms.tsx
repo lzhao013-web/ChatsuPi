@@ -90,13 +90,13 @@ export function ModuleForm({ sceneMemberFields, contentDraft, peers = [], curren
       const modelId = update.mode === 'external' ? update.model : null
       const missing = modelId && !global.models.some(model => model.id === modelId)
       return <div key={field.key} className="mt-3">
-        <label>{field.label}<select className="settings-choice" value={update.mode} onChange={event => change({ ...config,
+        <label className="setting-row">{field.label}<select className="settings-choice" value={update.mode} onChange={event => change({ ...config,
           [field.key]: event.target.value === 'tool' ? { mode: 'tool' } : { mode: 'external', model: null } })}>
           <option value="tool">工具调用</option>
           <option value="external">外部调用</option>
         </select></label>
         {update.mode === 'tool' ? <p className="hint mt-2">对话模型按需调用工具，更新状态、拟定选项和投递资源。未调用时保留原状态。</p> : <>
-          <label className="mt-2">结算模型<select className="settings-choice" value={modelId ?? ''} onChange={event => change({ ...config, [field.key]: { mode: 'external', model: event.target.value || null } })}>
+          <label className="setting-row mt-2">结算模型<select className="settings-choice" value={modelId ?? ''} onChange={event => change({ ...config, [field.key]: { mode: 'external', model: event.target.value || null } })}>
             <option value="">跟随对话模型</option>
             {missing && <option value={modelId} disabled>已删除的模型配置</option>}
             {global.connections.map(connection => <optgroup key={connection.id} label={connection.name}>
@@ -120,7 +120,7 @@ export function ModuleForm({ sceneMemberFields, contentDraft, peers = [], curren
       const update = panelUpdateMode(binding ?? { styleId: null }, panel?.group)
       const design = panel && { ...panel.style, fields: panel.group.fields, actions: panel.group.actions }
       return <div key={field.key} className="mt-3">
-        <label>{field.label}<select className="settings-choice" value={id} onChange={(event) => {
+        <label className="setting-row">{field.label}<select className="settings-choice" value={id} onChange={(event) => {
           const nextId = event.target.value
           const group = statusStyleEntry(library, nextId)?.group.id
           change({ ...(group && group === entry?.group.id ? config : {}), update, styleId: nextId || null })
@@ -172,9 +172,9 @@ export function ModuleForm({ sceneMemberFields, contentDraft, peers = [], curren
       <WorldBookPicker label={field.label} books={books} ids={Array.isArray(value) ? value as string[] : []} change={(ids) => change({ ...config, [field.key]: ids })} />
       {manageBooks && <button type="button" className="text-button mt-2" onClick={manageBooks}>导入或管理世界书</button>}
     </div>
-    if (field.kind === 'number') return <label key={field.key} className="mt-3">{field.label}<input type="number" min={field.min} step={1} value={typeof value === 'number' ? value : ''} onChange={(event) => change({ ...config, [field.key]: event.target.valueAsNumber })} /></label>
-    if (field.kind === 'boolean') return <label key={field.key} className="check-label mt-3"><input type="checkbox" checked={value === true} onChange={(event) => change({ ...config, [field.key]: event.target.checked })} />{field.label}</label>
-    if (field.kind === 'select') return <label key={field.key} className="mt-3">{field.label}<select className="settings-choice" disabled={installed && field.fixedAfterInstall} value={String(value)} onChange={(event) => change({ ...config, [field.key]: event.target.value })}>{field.options.map((option) => <option value={option.value} key={option.value}>{option.label}</option>)}</select></label>
+    if (field.kind === 'number') return <label key={field.key} className="setting-row">{field.label}<input type="number" min={field.min} step={1} value={typeof value === 'number' ? value : ''} onChange={(event) => change({ ...config, [field.key]: event.target.valueAsNumber })} /></label>
+    if (field.kind === 'boolean') return <label key={field.key} className="setting-row">{field.label}<input type="checkbox" className="settings-switch" checked={value === true} onChange={(event) => change({ ...config, [field.key]: event.target.checked })} /></label>
+    if (field.kind === 'select') return <label key={field.key} className="setting-row">{field.label}<select className="settings-choice" disabled={installed && field.fixedAfterInstall} value={String(value)} onChange={(event) => change({ ...config, [field.key]: event.target.value })}>{field.options.map((option) => <option value={option.value} key={option.value}>{option.label}</option>)}</select></label>
     if (field.kind === 'memory-entries') return <InitialNotes key={field.key} entries={Array.isArray(value) ? value as MemoryEntry[] : []} change={(entries) => change({ ...config, [field.key]: entries })} />
     if (field.kind === 'regex-rules') return <RegexRulesField key={field.key} label={field.label}
       rules={Array.isArray(value) ? value : []} change={(rules) => change({ ...config, [field.key]: rules })} />

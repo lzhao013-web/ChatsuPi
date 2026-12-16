@@ -44,7 +44,9 @@ function database(action: string, config?: unknown) {
 async function inspect(): Promise<{ tables: string[]; rows: { settings_json: string }[]; pending: number }> { return JSON.parse(database('inspect')) }
 async function editModel(model: GlobalModelProfile) {
   const connection = (await load()).global.connections.find((item) => item.id === model.connectionId)!
-  await page.getByRole('complementary', { name: '模型提供方', exact: true }).getByRole('button').filter({ has: page.getByText(connection.name, { exact: true }) }).click()
+  const back = page.getByRole('button', { name: '返回连接列表' })
+  if (await back.isVisible()) await back.click()
+  await page.getByRole('complementary', { name: '连接列表', exact: true }).getByRole('button').filter({ hasText: connection.name }).click()
   const profile = page.getByRole('region', { name: `模型配置 ${model.name}`, exact: true })
   await profile.getByRole('button', { expanded: false }).click()
   await profile.getByText('生成参数', { exact: true }).click()
@@ -805,7 +807,7 @@ test('界面全局添加人设与模型，会话只能选择资源，不显示 K
   await page.getByRole('button', { name: '模型配置', exact: true }).click(); await page.getByRole('button', { name: '手动添加模型', exact: true }).click()
   await page.getByLabel('模型配置名称', { exact: true }).last().fill('界面模型')
   const connectionId = (await load()).global.connections.find((item) => item.name === '测试连接')!.id
-  await expect(page.getByRole('complementary', { name: '模型提供方', exact: true }).getByRole('button', { name: /测试连接/ })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('heading', { name: '测试连接', exact: true })).toBeVisible()
   await page.getByLabel('供应商模型 ID', { exact: true }).last().fill('test-model')
   await page.getByRole('button', { name: '保存全局设置', exact: true }).click(); await expect(page.getByRole('dialog')).toHaveCount(0)
   const state = await load(id)

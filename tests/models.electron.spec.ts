@@ -584,7 +584,7 @@ test('同一连接批量添加、手填和复制模型配置，生成参数可�
   await settings.getByLabel('模型配置名称', { exact: true }).last().fill('私有部署')
   await settings.getByLabel('供应商模型 ID', { exact: true }).last().fill('private/deployment')
   await settings.getByRole('button', { name: '保存并继续', exact: true }).click()
-  await expect(settings.getByRole('button', { name: '保存并继续', exact: true })).toBeEnabled()
+  await expect(settings.getByText('全局设置已保存', { exact: true })).toBeVisible()
   const config = (await load()).global, primary = config.models.find((model) => model.id === primaryId)!
   const added = config.models.filter((model) => model.connectionId === primary.connectionId)
   expect(added.map((model) => model.modelId)).toEqual(['test-model', 'test-model-b', 'model-b', 'gpt-4o', 'model-c', 'test-model', 'private/deployment'])
@@ -976,7 +976,8 @@ test('手动添加按模型 ID 更新输出预填，手动改过的值不再跟�
   await expect(presets).toHaveCount(0)
   await settings.getByRole('button', { name: '运行预算', exact: true }).click()
   await settings.getByRole('button', { name: '模型配置', exact: true }).click()
-  await settings.getByRole('complementary', { name: '模型提供方', exact: true }).getByRole('button', { name: /新连接/ }).click()
+  await settings.getByRole('button', { name: '返回连接列表' }).click()
+  await settings.getByRole('complementary', { name: '连接列表', exact: true }).getByRole('button', { name: /新连接/ }).click()
   await profile.getByRole('button', { expanded: false }).click()
   await profile.getByText('生成参数', { exact: true }).click()
   await profile.getByText('模型能力与思考', { exact: true }).click()
@@ -1039,7 +1040,8 @@ test('删除当前会话引用的非默认模型后仍可编辑草稿，取消�
 test('配置保存成功但凭据失败时说明部分结果，修正后可重试且保留旧凭据', async () => {
   await openSettings()
   const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
-  await settings.getByRole('complementary', { name: '模型提供方', exact: true }).getByRole('button', { name: /备用网关/ }).click()
+  await settings.getByRole('button', { name: '返回连接列表' }).click()
+  await settings.getByRole('complementary', { name: '连接列表', exact: true }).getByRole('button', { name: /备用网关/ }).click()
   await settings.getByText('连接与凭据', { exact: false }).click()
   await settings.getByLabel('连接名称', { exact: true }).fill('备用网关已更新')
   await settings.getByLabel('API Key', { exact: true }).fill('x'.repeat(4097))

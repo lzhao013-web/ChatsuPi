@@ -231,8 +231,6 @@
 .create-entity-detail { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 20px; min-width: 0; padding: 20px var(--dialog-gutter) 24px; }
 .create-entity-fields { display: grid; gap: var(--gap-fields); min-width: 0; }
 .create-entity-fields > h3 { font-size: var(--ui-section); font-weight: 600; }
-.create-field-header { display: flex; align-items: center; justify-content: space-between; gap: var(--gap-controls); font-size: var(--ui-body); }
-.create-field-group { display: grid; gap: var(--gap-controls); min-width: 0; }
 
 @media (min-width: 760px) {
   .create-workbench { display: grid; grid-template-columns: 280px minmax(0, 1fr); overflow: hidden; }

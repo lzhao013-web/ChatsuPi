@@ -107,13 +107,13 @@ export function SessionSettings({ state, save, close, openMembers }: { openMembe
           {memberIds.some(id => !initialScene?.memberIds.includes(id)) && <HistoryChoice value={history} change={setHistory} />}
         </SettingsSection>
         {memberIds.length > 1 && <SettingsSection title="发言方式">
-          <div className="settings-field-grid">
-            <label>下一位发言者<select className="settings-choice" value={settings.sceneSpeakerMode ?? 'round-robin'} onChange={event => setSettings({ ...settings, sceneSpeakerMode: event.target.value === 'model' ? 'model' : undefined })}>
+          <div className="settings-rows">
+            <label className="setting-row">下一位发言者<select className="settings-choice" value={settings.sceneSpeakerMode ?? 'round-robin'} onChange={event => setSettings({ ...settings, sceneSpeakerMode: event.target.value === 'model' ? 'model' : undefined })}>
               <option value="round-robin">按顺序轮流</option>
               <option value="model">由模型选择</option>
             </select></label>
             <div>
-              <label>每次自动接话上限<input type="number" inputMode="numeric" min={1} max={maxAutoReplyLimit} step={1} required
+              <label className="setting-row">每次自动接话上限<input type="number" inputMode="numeric" min={1} max={maxAutoReplyLimit} step={1} required
                 value={autoReplyLimitText} onChange={event => setAutoReplyLimitText(event.target.value)}
                 aria-describedby={autoReplyLimitHelpId} aria-invalid={limitInvalid || undefined} /></label>
               <p id={autoReplyLimitHelpId} className="hint mt-1" role={limitInvalid ? 'alert' : undefined}>
@@ -136,7 +136,7 @@ export function SessionSettings({ state, save, close, openMembers }: { openMembe
       </div>
     </fieldset>}
     <SettingsSection title="对话显示">
-      <fieldset disabled={busy || picking || bookSelection.busy} className="settings-field-grid">
+      <fieldset disabled={busy || picking || bookSelection.busy} className="settings-rows">
         <ReadingLayoutField value={settings.readingLayout} change={readingLayout => setSettings({ ...settings, readingLayout })}
           inherit={session.scene ? '默认（标准对话）' : `跟随实体（当前：${entity.appearance?.readingLayout === 'continuous' ? '连续阅读' : '标准对话'}）`} />
         <ReplyDisplayField value={settings.replyDisplayMode} entityDefault={resolveReplyDisplayMode(entity?.replyDisplayMode)}
@@ -145,43 +145,10 @@ export function SessionSettings({ state, save, close, openMembers }: { openMembe
     </SettingsSection>
     {active && <p className="warning-box mt-4">生成期间只能修改回复展示和阅读布局。</p>}
     <fieldset disabled={busy || picking || bookSelection.busy || active} className="session-settings-content">
-      <SettingsSection title="上下文" aria-label="会话上下文">
-        <label>跨轮工具历史<select className="settings-choice" value={settings.toolHistoryMode ?? 'selected'}
-          onChange={(event) => setSettings({ ...settings, toolHistoryMode: event.target.value === 'none' ? 'none' : undefined })}>
-          <option value="selected">沿用逐条选择</option>
-          <option value="none">不带历史工具调用</option>
-        </select></label>
-        <p className="hint">只控制新一轮是否收到旧工具调用、结果及附带思考。不影响同一轮工具反馈、聊天正文或执行记录。</p>
-      </SettingsSection>
-      {speech && <SettingsSection title="角色语音" aria-label="角色语音">
-        <label>回复语音模式<select className="settings-choice" value={speechMode ?? 'manual'} onChange={(event) => {
-          const mode = event.target.value
-          setSettings({ ...settings, speech: (mode === 'generate' || mode === 'play') && speechService?.baseUrl
-            ? { instanceId: speech.instanceId, baseUrl: speechService.baseUrl, provider: speechService.provider === 'local' ? undefined : speechService.provider, mode, ...(speechMode && settings.speech?.direct ? { direct: true } : {}) } : undefined })
-        }}>
-          <option value="manual">仅手动生成</option>
-          <option value="generate" disabled={!speechService?.baseUrl || !speechService.model}>自动生成，手动播放</option>
-          <option value="play" disabled={!speechService?.baseUrl || !speechService.model}>自动生成并播放</option>
-        </select></label>
-        {allowDirection && <><label>默认表演指导模型<select value={settings.speechDirectionModelProfileId ?? ''}
-          onChange={(event) => setSettings({ ...settings, speechDirectionModelProfileId: event.target.value || undefined })}>
-          <option value="">跟随会话聊天模型</option>
-          {settings.speechDirectionModelProfileId && !state.global.models.some(({ id }) => id === settings.speechDirectionModelProfileId)
-            && <option value={settings.speechDirectionModelProfileId} disabled>已删除的指导模型（请重选）</option>}
-          <ModelOptions config={state.global} />
-        </select></label>
-        <p className="hint">用于本会话的表演指导，不影响聊天模型。手动合成时可以临时更换。</p>
-        {speechMode && settings.speech && <SettingSwitch label={state.global.speechService?.active ? '自动匹配说话人' : '自动拟写表演指导'} checked={settings.speech.direct === true}
-          description="将本次回复正文、待朗读台词和会话中启用的角色设定发给所选指导模型。不发送聊天历史或参考音频。"
-          change={(enabled) => setSettings({ ...settings, speech: { ...settings.speech!, direct: enabled ? true : undefined } })} />}
-        </>}
-        <p className="hint">只处理新完成回复的台词，不补跑历史消息。{speechService?.baseUrl && <>自动生成会向 <code>{speechService.baseUrl}</code> 发送{speechService.provider === 'local' ? '参考音频和台词' : '所选音色 ID 和台词'}。</>}
-          {settings.speech && !speechMode && ' 语音服务地址或模块已变化，自动生成已暂停。'}</p>
-      </SettingsSection>}
       <SettingsSection title="模型" aria-label="会话模型" action={<button type="button" className="text-button settings-manage-link" onClick={() => setManage({ page: 'models', initialConnectionId: selectedConnection?.id })}>管理模型配置<ArrowUpRight size={13} aria-hidden="true" /></button>}>
-        <div className="settings-field-grid settings-name-choice">
-          <label>使用模型<select value={settings.modelProfileId} onChange={(event) => setSettings({ ...settings, modelProfileId: event.target.value })}><ModelOptions config={state.global} /></select></label>
-          <label>本会话思考强度<select className="settings-choice" disabled={!capability?.supported && currentThinking === undefined} value={currentThinking ?? ''} onChange={(event) => updateThinking(event.target.value)}>
+        <div className="settings-rows">
+          <label className="setting-row">使用模型<select value={settings.modelProfileId} onChange={(event) => setSettings({ ...settings, modelProfileId: event.target.value })}><ModelOptions config={state.global} /></select></label>
+          <label className="setting-row">本会话思考强度<select className="settings-choice" disabled={!capability?.supported && currentThinking === undefined} value={currentThinking ?? ''} onChange={(event) => updateThinking(event.target.value)}>
             <option value="">跟随模型默认（{thinkingDefaultSummary(modelDefault, thinkingMode)}）</option>
             {showAutoOption && <option value="auto">跟随服务端默认（不发送思考参数）</option>}
             {invalidOverride && <option value={currentThinking}>{thinkingLevelLabel(currentThinking as Exclude<SessionThinkingLevel, 'auto'>, thinkingMode)}（当前模型不支持）</option>}
@@ -200,16 +167,48 @@ export function SessionSettings({ state, save, close, openMembers }: { openMembe
         <p className="hint">{capability ? `${thinkingCapabilitySummary(capability)}。` : ''}仅影响本会话下一次请求；启用后可在输入框下方快捷切换。</p>
       </SettingsSection>
       <SettingsSection title="用户人设" aria-label="会话用户人设" action={<button type="button" className="text-button settings-manage-link" onClick={() => setManage({ page: 'module:user-persona' })}>管理用户人设<ArrowUpRight size={13} aria-hidden="true" /></button>}>
-        <label>使用用户人设<select value={settings.userPersonaId ?? ''} onChange={(event) => setSettings({ ...settings, userPersonaId: event.target.value || null })}><option value="">不选择</option>{state.global.personas.map((persona) => <option key={persona.id} value={persona.id}>{persona.name || '未命名人设'}</option>)}</select></label>
+        <label className="setting-row">使用用户人设<select value={settings.userPersonaId ?? ''} onChange={(event) => setSettings({ ...settings, userPersonaId: event.target.value || null })}><option value="">不选择</option>{state.global.personas.map((persona) => <option key={persona.id} value={persona.id}>{persona.name || '未命名人设'}</option>)}</select></label>
         {selectedPersona && <div className="session-persona-preview">
-          <strong className="truncate">{selectedPersona.name || '未命名人设'}</strong>
           <p className="line-clamp-3" title={selectedPersona.description || undefined}>{selectedPersona.description.trim() || '此人设尚未填写身份与背景说明。'}</p>
         </div>}
         <p className="hint">实体需装配并启用用户人设模块才会提供对应上下文。不选择人设时，使用 <code>{'{{user}}'}</code> 的模板需要修正或关闭。</p>
       </SettingsSection>
-      <SettingsSection title="工作目录" aria-label="会话工作目录" action={<span className="settings-tag">仅本会话</span>}>
+      <SettingsSection title="上下文" aria-label="会话上下文">
+        <label className="setting-row">跨轮工具历史<select className="settings-choice" value={settings.toolHistoryMode ?? 'selected'}
+          onChange={(event) => setSettings({ ...settings, toolHistoryMode: event.target.value === 'none' ? 'none' : undefined })}>
+          <option value="selected">沿用逐条选择</option>
+          <option value="none">不带历史工具调用</option>
+        </select></label>
+        <p className="hint">只控制新一轮是否收到旧工具调用、结果及附带思考。不影响同一轮工具反馈、聊天正文或执行记录。</p>
+      </SettingsSection>
+      {speech && <SettingsSection title="角色语音" aria-label="角色语音">
+        <label className="setting-row">回复语音模式<select className="settings-choice" value={speechMode ?? 'manual'} onChange={(event) => {
+          const mode = event.target.value
+          setSettings({ ...settings, speech: (mode === 'generate' || mode === 'play') && speechService?.baseUrl
+            ? { instanceId: speech.instanceId, baseUrl: speechService.baseUrl, provider: speechService.provider === 'local' ? undefined : speechService.provider, mode, ...(speechMode && settings.speech?.direct ? { direct: true } : {}) } : undefined })
+        }}>
+          <option value="manual">仅手动生成</option>
+          <option value="generate" disabled={!speechService?.baseUrl || !speechService.model}>自动生成，手动播放</option>
+          <option value="play" disabled={!speechService?.baseUrl || !speechService.model}>自动生成并播放</option>
+        </select></label>
+        {allowDirection && <><label className="setting-row">默认表演指导模型<select value={settings.speechDirectionModelProfileId ?? ''}
+          onChange={(event) => setSettings({ ...settings, speechDirectionModelProfileId: event.target.value || undefined })}>
+          <option value="">跟随会话聊天模型</option>
+          {settings.speechDirectionModelProfileId && !state.global.models.some(({ id }) => id === settings.speechDirectionModelProfileId)
+            && <option value={settings.speechDirectionModelProfileId} disabled>已删除的指导模型（请重选）</option>}
+          <ModelOptions config={state.global} />
+        </select></label>
+        <p className="hint">用于本会话的表演指导，不影响聊天模型。手动合成时可以临时更换。</p>
+        {speechMode && settings.speech && <SettingSwitch label={state.global.speechService?.active ? '自动匹配说话人' : '自动拟写表演指导'} checked={settings.speech.direct === true}
+          description="将本次回复正文、待朗读台词和会话中启用的角色设定发给所选指导模型。不发送聊天历史或参考音频。"
+          change={(enabled) => setSettings({ ...settings, speech: { ...settings.speech!, direct: enabled ? true : undefined } })} />}
+        </>}
+        <p className="hint">只处理新完成回复的台词，不补跑历史消息。{speechService?.baseUrl && <>自动生成会向 <code>{speechService.baseUrl}</code> 发送{speechService.provider === 'local' ? '参考音频和台词' : '所选音色 ID 和台词'}。</>}
+          {settings.speech && !speechMode && ' 语音服务地址或模块已变化，自动生成已暂停。'}</p>
+      </SettingsSection>}
+      <SettingsSection title="工作目录" aria-label="会话工作目录">
         <div className="directory-field">
-          <label htmlFor={directoryId}>本会话工作目录</label>
+          <label className="sr-only" htmlFor={directoryId}>本会话工作目录</label>
           <div className="directory-input-row">
             <input id={directoryId} placeholder="填写本机绝对目录，或点击右侧选择文件夹" value={settings.workspaceDirectory ?? ''} onChange={(event) => setSettings({ ...settings, workspaceDirectory: event.target.value || null })} />
             <Button type="button" variant="secondary" className="directory-pick-button" onClick={() => void pickDirectory()}>
