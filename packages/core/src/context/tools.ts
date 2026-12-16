@@ -7,7 +7,7 @@ export function resolveTools(entity: Entity, session: Session, registry: ModuleR
   const tools = entity.instances.filter((instance) => session.context.includedInstances.includes(instance.instanceId) &&
     (session.context.instanceStates[instance.instanceId] ?? instance.enabled)).flatMap((instance) => registry.tools(instance))
   tools.push(...shared)
-  const names = tools.map((item) => item.tool.name)
+  const names = tools.filter(item => !item.info.afterReply).map(item => item.tool.name)
   if (new Set(names).size !== names.length || names.some((name) => !/^[a-zA-Z0-9_-]{1,64}$/.test(name))) throw new Error('工具名称冲突或不符合接口约束')
   return tools.map((item) => {
     const parameters = 'afterReply' in item.tool ? item.tool.parameters : turnParameters(item.tool.parameters)

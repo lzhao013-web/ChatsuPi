@@ -1,5 +1,6 @@
 import type Database from 'better-sqlite3'
-import type { Scene, SessionContext } from '../contracts/chat'
+import type { Scene, SceneOptions, SessionContext } from '../contracts/chat'
+import { statusPanelModuleId } from '../contracts/status-panel'
 import type { SessionSettings } from '../contracts/configuration'
 import type { RuntimeRegexRule } from '../contracts/regex'
 
@@ -18,7 +19,16 @@ export const sceneTables = `
 export const sessionSituationColumn = "ALTER TABLE sessions ADD COLUMN situation TEXT NOT NULL DEFAULT ''"
 
 type SceneRow = Omit<Scene, 'memberIds'> & { members_json: string; options_json: string | null }
-const decode = ({ members_json, options_json, ...row }: SceneRow): Scene => ({ ...row, memberIds: JSON.parse(members_json), ...(options_json && { options: JSON.parse(options_json) }) })
+function decode({ members_json, options_json, ...row }: SceneRow): Scene {
+  const options: SceneOptions | undefined = options_json ? JSON.parse(options_json) : undefined
+  // 旧场景只有一块面板。在交给编辑器和向导前绑定到实例，避免新增或调序时套用到其他面板。
+  if (options?.memberFields) {
+    const panel = options.instances?.find(i => i.moduleId === statusPanelModuleId)
+    if (panel) panel.config.memberFields ??= options.memberFields
+    delete options.memberFields
+  }
+  return { ...row, memberIds: JSON.parse(members_json), ...(options && { options }) }
+}
 const groupRows = "SELECT id, name, background, members_json, options_json, revision FROM scenes WHERE kind='group'"
 type MemberContext = SessionContext & { systemOrder?: string[]; speech?: SessionSettings['speech'] }
 

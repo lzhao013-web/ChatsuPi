@@ -7,6 +7,7 @@ import { contextText, migrateContextText } from './index'
 import { statusPanel } from './status-panel'
 import { statusPanelAuthoringExample } from '@chatsupi/core/status-panel'
 import { emptyModuleScope } from '@chatsupi/core/configuration'
+import { shareImport } from '@chatsupi/core/exchange'
 
 function setup() {
   const registry = new ModuleRegistry(); registry.register(contextText)
@@ -19,6 +20,35 @@ function setup() {
 }
 
 describe('真实内置模块组合', () => {
+  it('面板新装配默认一次提交三类更新，旧装配只在原先需要结算时单独请求', () => {
+    const { registry } = setup()
+    registry.register(statusPanel)
+    const styleId = randomUUID(), style = { id: styleId, name: '封面', html: '<panel-resources slot="cover" type="image" label="封面"></panel-resources>' }
+    const item: ModuleInstance = { instanceId: randomUUID(), moduleId: statusPanel.moduleId, name: '面板', enabled: true, configVersion: statusPanel.configVersion, config: { styleId } }
+    const group = { id: randomUUID(), fields: [{ ...statusPanelAuthoringExample.fields[0], model: true }], styles: [style] }
+    const mixed = registry.forSession({ ...emptyModuleScope, statusPanels: [{ ...group, replyChoices: true }] })
+    const resources = registry.forSession({ ...emptyModuleScope, statusPanels: [{ ...group, fields: [] }] })
+    expect(resources.tools(item).map(t => t.tool.name)).toEqual(['update_panel'])
+    expect(mixed.tools(item).filter(t => !t.info.afterReply)).toHaveLength(0)
+    item.config = { ...statusPanel.defaultConfig, styleId }
+    const [update] = mixed.tools(item).filter(t => !t.info.afterReply)
+    expect(update.tool.name).toBe('update_panel')
+    expect(Object.keys((update.tool.parameters as { properties: object }).properties)).toEqual(['changes', 'actions', 'placements'])
+    item.config.update = { mode: 'external', model: randomUUID() }
+    expect(resources.tools(item)).toHaveLength(0)
+  })
+  it('分享面板只引用模型配置，导入时提示本机缺失的结算模型并保留外部调用方式', () => {
+    const { registry } = setup()
+    registry.register(statusPanel)
+    const id = randomUUID(), model = randomUUID()
+    const module = { moduleId: statusPanel.moduleId, configVersion: statusPanel.configVersion, name: '航程', templateId: randomUUID(),
+      enabled: true, config: { styleId: id, update: { mode: 'external', model } } }
+    const { bindings, warning, missing } = shareImport({ modules: [module], statusPanels: [{ id: randomUUID(), fields: [], styles: [{ id, name: '航程', html: '' }] }] }, registry.list(), { models: [] })
+    expect(warning).toContain('航程')
+    expect(missing.models.has(model)).toBe(true)
+    bindings.find(binding => binding.kind === 'models')!.apply(() => null)
+    expect(module.config.update).toEqual({ mode: 'external', model: null })
+  })
   it('装配校验和会话编译都拒绝越界的面板初始值', async () => {
     const { registry, entity, session } = setup()
     registry.register(statusPanel)

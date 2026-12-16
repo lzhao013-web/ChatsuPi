@@ -39,7 +39,7 @@ function speechTool(config: SpeechModuleConfig, scope: ModuleSessionScope, synth
     if (target.issue) throw new ToolError(target.issue)
     const audioWav = await synthesize(target.connection, target.voice, text, signal)
     return {
-      content: [{ type: 'text', text: '语音已生成并保存为本条回复的音频。要放进状态面板的指定音频位置，请用工具返回的资源 ID 调用 place_resource。不要在正文中另写音频链接。' }],
+      content: [{ type: 'text', text: '语音已生成并保存为本条回复的音频。如有 update_panel 工具，可用 placements 将返回的资源 ID 投递到指定音频位置。不要在正文中另写音频链接。' }],
       details: undefined,
       resources: [{ label: '播放生成的语音', content: { kind: 'audio', value: randomUUID() }, audioWav }],
     }
@@ -68,7 +68,7 @@ function speechTool(config: SpeechModuleConfig, scope: ModuleSessionScope, synth
         ] }
       },
       name: 'generate_speech', label: '合成角色语音', parameters: z.toJSONSchema(args),
-      description: '用当前实体的主音色朗读指定台词，生成可播放的音频。不改写回复正文。需要放入面板时，把本会话中合成语音返回的资源 ID 交给 place_resource。',
+      description: '用当前实体的主音色朗读指定台词，生成可播放的音频。不改写回复正文。如有 update_panel 工具，可将合成语音返回的资源 ID 交给 placements。',
       execute: (_id, input, signal) => execute(parseToolArguments(args, input).text, signal!),
     },
   }

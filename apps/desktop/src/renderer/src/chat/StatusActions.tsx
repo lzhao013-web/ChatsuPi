@@ -114,21 +114,3 @@ export function CurrentStatusContent({ panel, locked, operations }: {
 }
 
 export const panelKey = (panel: StatusPanelView) => panel.memberId ? `${panel.instanceId}:${panel.memberId}` : panel.instanceId
-export const initialStatusId = 'initial-status-panel'
-export const currentStatusId = (instanceId: string) => `current-status-${instanceId}`
-
-export function StartingStatusPanel({ panels, selectedId, select, locked, operations }: {
-  panels: { panel: StatusPanelView; owner: string | null }[]; selectedId?: string; select: (id: string) => void
-  locked: boolean; operations: StatusPanelOperations
-}) {
-  const { panel, owner } = panels.find(({ panel }) => panelKey(panel) === selectedId) ?? panels[0]
-  return <section id={initialStatusId} tabIndex={-1} aria-label="初始状态面板" className="status-start-panel">
-    <div className="status-start-header">
-      <h3 className={panel.design.css && !owner ? 'sr-only' : undefined}>{owner ? `${owner} · ${panel.name}` : panel.name}</h3>
-      {panels.length > 1 && <label>查看成员<select value={panelKey(panel)} onChange={(event) => select(event.target.value)}>
-        {panels.map(({ panel, owner }) => <option key={panelKey(panel)} value={panelKey(panel)}>{owner} · {panel.name}</option>)}
-      </select></label>}
-    </div>
-    <CurrentStatusContent key={`${panelKey(panel)}:${panel.groupId}`} panel={panel} locked={locked} operations={operations} />
-  </section>
-}

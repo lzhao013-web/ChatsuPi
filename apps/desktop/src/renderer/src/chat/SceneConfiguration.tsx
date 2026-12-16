@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { sceneMember, type ChatState, type Entity, type MemberProfile, type ModuleInstance, type SceneOptions } from '@chatsupi/core/chat-contracts'
 import { instantiatePreset, templatesFromInstances } from '@chatsupi/core/presets'
-import { statusStyleEntry } from '@chatsupi/core/status-panel'
+import { statusPanelModuleId, statusStyleEntry } from '@chatsupi/core/status-panel'
 import type { ModuleDescriptor } from '@chatsupi/core/preset-contracts'
 import { SettingsSection } from '../components/ui/settings'
 import { Button } from '../components/ui/button'
@@ -70,24 +70,16 @@ export function sceneCatalog(modules: ModuleDescriptor[]): ModuleDescriptor[] {
   return modules.filter(m => m.scenePolicy).map(module => {
     const m = module.sceneDefaultConfig ? { ...module, defaultConfig: module.sceneDefaultConfig, starts: undefined } : module
     if (m.memoryBook) return { ...m, fields: m.fields.filter(f => f.key !== 'scope'), hints: ['条目对本场景所有成员和会话共享。初始条目只在首次装配时使用。'], description: '在本场景的所有会话和成员间共享笔记。' }
-    if (m.scenePolicy === 'replace') return { ...m, description: '接管成员的同类模块，公共值和每位成员的独立值跨会话保存。' }
+    if (m.moduleId === statusPanelModuleId) return { ...m, description: '可与成员面板一起使用。每块面板分别设置公共字段和成员字段，跨会话保存。' }
     if (m.scenePolicy === 'separate') return { ...m, description: '切换公共背景、配色和特效。立绘与动作由成员自己的规则决定。' }
     return m
   })
 }
 
 export function sceneFields(state: ChatState, instances: ModuleInstance[]) {
-  const panel = instances.find(i => state.modules.some(m => m.moduleId === i.moduleId && m.scenePolicy === 'replace'))
-  const id = panel?.config.styleId
-  return typeof id === 'string' ? statusStyleEntry(state.global.statusPanels ?? [], id)?.group.fields ?? [] : []
-}
-
-export function SceneFieldScopes({ state, options, change }: { state: ChatState; options: SceneOptions; change: (patch: SceneOptions) => void }) {
-  const fields = sceneFields(state, options.instances ?? [])
-  const ids = options.memberFields ?? []
-  if (!fields.length) return null
-  return <details className="scene-fields settings-disclosure"><summary>状态保存范围 · {fields.filter(f => ids.includes(f.id)).length} 项按成员保存</summary>
-    <p className="hint">勾选的字段每人一份，其他字段全场景共享。两者都跨会话保存。更换范围后使用该范围自己的值。</p>
-    <div className="flex flex-wrap gap-3">{fields.map(f => <label key={f.id} className="check-label"><input type="checkbox" checked={ids.includes(f.id)} onChange={e => change({ memberFields: e.target.checked ? [...ids, f.id] : ids.filter(id => id !== f.id) })} />{f.label}</label>)}</div>
-  </details>
+  return instances.flatMap(i => {
+    if (i.moduleId !== statusPanelModuleId || typeof i.config.styleId !== 'string') return []
+    const binding = statusStyleEntry(state.global.statusPanels ?? [], i.config.styleId)
+    return binding ? [{ instanceId: i.instanceId, name: i.name === '状态面板' ? binding.style.name : i.name, fields: binding.group.fields }] : []
+  })
 }

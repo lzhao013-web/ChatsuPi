@@ -133,8 +133,9 @@ export function Workspace() {
   const panels = useSessionPanels(state, draftState, execute, follow)
   const { actionPanels, jumpToStatus, statusPanel } = panels
   const practicePanel = useMemo(() => statusPanel && isCoursePanel(statusPanel.design), [statusPanel])
-  const statusPending = statusPanel?.current?.state === 'pending'
-  const statusFailed = statusPanel?.current?.state === 'failed'
+  const pendingMessage = actionPanels.find(({ panel }) => panel.current?.state === 'pending')?.panel.current?.messageId
+  const statusPending = !!pendingMessage
+  const statusFailed = !!state?.statusPanels?.some(panel => panel.current?.state === 'failed')
   const draftPreview = useDraftPreview({ sessionId: worldBooks || state?.contextUsage?.contextWindow ? sessionId : undefined, version: sessionVersion,
     intent: composerIntent(), globalRevision: state?.global.revision, entityRevision: entity?.revision })
   const nextBooks = hasDraft ? draftPreview : state?.worldBookPreview ?? null
@@ -142,7 +143,7 @@ export function Workspace() {
   const bookStatus = visibleBookCount === null ? nextBooks?.ok === false ? '世界书预览不可用' : '正在检查世界书'
     : `${active ? '本次生成' : '下一次预计'}有 ${visibleBookCount} 本世界书参与`
   const userMessageId = active?.userMessageId, targetId = active && active.result.kind !== 'append' ? active.result.messageId : null
-  const lockedMessage = useCallback((id: string | undefined) => !!id && ((statusPending && statusPanel?.current?.messageId === id) || userMessageId === id || targetId === id), [statusPending, statusPanel, userMessageId, targetId])
+  const lockedMessage = useCallback((id: string | undefined) => !!id && (pendingMessage === id || userMessageId === id || targetId === id), [pendingMessage, userMessageId, targetId])
   const phase = active && (phases[active.runId] ?? active.phase)
   const activeInlineEdit = inlineEditId && session?.messages.some((item) => item.id === inlineEditId) && !lockedMessage(inlineEditId) ? inlineEditId : null
   const generationBlocked = !!editor || !!activeInlineEdit || sceneTurn !== null

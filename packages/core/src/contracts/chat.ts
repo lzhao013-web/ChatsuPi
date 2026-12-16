@@ -98,9 +98,10 @@ interface ChatView {
   memoryBooks: MemoryBookView[]
   /** 删除时可能回滚记忆的消息，包含断点前已完成的写入。 */
   memoryWriteMessageIds: string[]
+  statusPanels?: StatusPanelView[]
   statusPanel?: StatusPanelView | null
-  sceneStatus?: Record<string, import('./status-panel').StatusValues>
-  scenes: Scene[]; memberViews?: Record<string, {entity?: Entity; look?: import('./visuals').VisualLook; context: SessionContext; rules: RuntimeRegexRule[]; panel: StatusPanelView | null}>;
+  sceneStatus?: Record<string, Record<string, import('./status-panel').StatusValues>>
+  scenes: Scene[]; memberViews?: Record<string, {entity?: Entity; look?: import('./visuals').VisualLook; context: SessionContext; rules: RuntimeRegexRule[]; panels: StatusPanelView[]; panel: StatusPanelView | null}>;
   entities: Entity[]; pinnedEntityIds: string[]; sessions: SessionSummary[]; initialSessions: InitialSummary[]
   entityLibrary: Record<string, EntityPlacement>
   global: GlobalConfiguration; hasCredential: boolean
@@ -255,8 +256,8 @@ export const chatCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('status.edit'), ...memberTarget, instanceId: id, groupId: id, changes: statusChangesSchema }).strict(),
   z.strictObject({ type: z.literal('status.action'), ...memberTarget, instanceId: id, groupId: id, actionId: statusActionIdSchema, runId: id.optional(), globalRevision: version, entityRevision: version }),
   z.strictObject({ type: z.literal('processing.recover'), ...sessionTarget, runId: id, action: z.enum(['retry', 'adopt']) }),
-  z.object({ type: z.literal('status.retry'), ...sessionTarget, runId: id }).strict(),
-  z.object({ type: z.literal('status.skip'), ...sessionTarget, runId: id }).strict(),
+  z.object({ type: z.literal('status.retry'), ...sessionTarget, runId: id, instanceId: id.optional() }).strict(),
+  z.object({ type: z.literal('status.skip'), ...sessionTarget, runId: id, instanceId: id.optional() }).strict(),
   ...runCommands,
   z.object({ type: z.literal('stop'), sessionId: id, runId: id }).strict(),
   z.strictObject({ type: z.literal('tool.approve'), sessionId: id, runId: id, callId: z.string().min(1).max(256), approvalId: id,

@@ -51,6 +51,27 @@
 :where(.status-card-utilities) { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 16px; }
 .status-edit-trigger { margin-inline-start: auto; font: inherit; color: var(--status-ink); background: none; border: 0; cursor: pointer; }
 :where(.status-edit-trigger:hover:not(:disabled)) { text-decoration: underline; }
+.status-current-controls:has(> .status-card-utilities > .status-edit-trigger:only-child) {
+  justify-self: end;
+  background: transparent;
+  padding: 0;
+  border: 0;
+  margin-block-start: 2px;
+}
+.status-edit-trigger:only-child {
+  min-block-size: 28px;
+  padding: 4px 10px;
+  border: 1px solid var(--status-line);
+  border-radius: 7px;
+  background: var(--status-canvas);
+  font-weight: 500;
+}
+.status-edit-trigger:only-child:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--status-canvas) 92%, var(--primary));
+  border-color: color-mix(in srgb, var(--status-line) 65%, var(--primary));
+  text-decoration: none;
+}
+.status-edit-trigger:only-child:focus-visible { outline-offset: -2px; }
 :where(.status-edit-trigger:disabled) { opacity: .58; cursor: not-allowed; }
 :where(.status-card-utilities .status-action-log) { margin: 0; padding: 0; border: 0; min-width: 0; }
 .status-action-history { display: grid; gap: 6px; margin-block: 6px 0; padding: 0; list-style: none; font-size: 13px; overflow-wrap: anywhere; }

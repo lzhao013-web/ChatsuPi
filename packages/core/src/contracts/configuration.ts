@@ -189,6 +189,7 @@ export interface ModuleSessionScope {
   content?: import('./entity-content').EntityContentReader
   publicField?: (instanceId: string, key: string) => import('./processing').FieldValue | undefined
   statusCurrent?: ReadonlyMap<string, import('./status-panel').StatusValues>
+  statusUpdate?: readonly import('./status-panel').PanelTarget[]
   modelProfileId?: string; characterProfiles?: CharacterProfile[]; imageLibrary?: ImageLibrary; imagePresets?: ImagePreset[]; entityAppearance?: EntityAppearance
   speechService?: SpeechServiceConfig; voiceLibrary?: VoicePreset[]
   memoryText?: ReadonlyMap<string, string>; statusText?: ReadonlyMap<string, string>; statusPanels?: StatusPanelGroup[]

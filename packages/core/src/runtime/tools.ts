@@ -182,7 +182,7 @@ export class RunTools {
       return tool.prepareArguments ? tool.prepareArguments(raw) : raw
     } }
   }
-  tools(context: Pick<ToolExecutionContext, 'modelAcceptsImages'> = { modelAcceptsImages: false }): AgentTool[] {
+  tools(context: ToolExecutionContext = { modelAcceptsImages: false }): AgentTool[] {
     const placeable = new Set(this.resolved.flatMap(({ resourceSlots }) => resourceSlots?.map(({ type }) => type) ?? []))
     const acceptsImageResource = this.resolved.some(({ tool }) => 'imageInput' in tool && tool.imageInput)
     return this.resolved.map(item => ({ ...this.withArgumentCheck(item), execute: async (id, args, signal, update) => {
@@ -204,26 +204,7 @@ export class RunTools {
           if (call.changePreview?.kind === 'configuration') this.callsNeedingRefresh.add(id)
           result = await approved.apply(combined)
         } else {
-          const toolContext = resourceSlots ? { ...context, placeResource: (resourceId: string, slot: string) => {
-            const resource = this.resource(resourceId)
-            if (!resource) {
-              const image = this.attachments.find(i => i.resourceId === resourceId)
-              if (!image) throw new ToolError('请使用当前上下文附图或本会话工具结果中的资源 ID。')
-              const target = resourceSlots.find(s => s.slot === slot && s.type === 'image')
-              if (!target) throw new ToolError('投递位置不存在，或不接收图片。')
-              combined?.throwIfAborted()
-              this.store.publish(this.runId, info.instanceId, [{ label: target.label, slot, content: { kind: 'image', value: image.assetId } }])
-              this.callsNeedingRefresh.add(id)
-              return
-            }
-            if (!resourceSlots.some(target => target.slot === slot && target.type === resource.content.kind)) {
-              throw new ToolError('投递位置不存在，或不接收这种资源。资源仍按默认方式展示。')
-            }
-            combined?.throwIfAborted()
-            if (resource.versionKey === this.runId) this.store.placeResource(this.sessionId, resourceId, { instanceId: info.instanceId, slot })
-            else this.store.publish(this.runId, info.instanceId, [{ label: resource.label, slot, content: resource.content }])
-            this.callsNeedingRefresh.add(id)
-          } } : context
+          const toolContext = resourceSlots ? context : { modelAcceptsImages: context.modelAcceptsImages }
           result = call.approvedText && approvalText ? await approvalText.execute(id, args, call.approvedText, combined!, toolContext) : await tool.execute(id, args, combined, update, toolContext)
         }
         combined?.throwIfAborted()

@@ -24,7 +24,7 @@ export function sessionModules(memory: MemoryStore, status: StatusStore, base: M
     return fields[JSON.stringify([id, key, 'public'])]
   }
   const { registry: scoped, books, shared } = sessionMemory(memory, base.withRuntimeContext({ publicField, sceneId: session.scene?.id }), entity, session, options.memoryEntries)
-  const panel = sessionStatus(status, scoped, entity, session, options.target, options.settling)
+  const { panels, scope } = sessionStatus(status, scoped, entity, session, options.target, options.settling)
   const included = new Set(session.context.entries.flatMap(e => e.enabled && e.source.kind === 'message' && e.mode.kind === 'message' && e.mode.role === 'user' && !hidden.has(e.source.messageId) ? [e.source.messageId] : []))
   const messageImages = session.messages.flatMap(m => included.has(m.id) ? m.images ?? [] : [])
   const messages = new Map(session.messages.map((m, index) => [m.id, { number: index + 1, version: resourceVersion(m), count: 0 }]))
@@ -38,5 +38,5 @@ export function sessionModules(memory: MemoryStore, status: StatusStore, base: M
   }).reverse()
   const otherEntityImages = () => options.entities?.().flatMap(other => other.id === entity.id ? [] :
     imageSources(other.imageLibrary ?? [], other.appearance).map(image => ({ ...image, entityId: other.id, entityName: other.name }))) ?? []
-  return { books, shared, panel, registry: scoped.withRuntimeContext({ ...panel?.scope, messageImages, sessionIllustrations, otherEntityImages }).withEntityContent(entity, session.context, options.replies) }
+  return { books, shared, panels, registry: scoped.withRuntimeContext({ ...scope, messageImages, sessionIllustrations, otherEntityImages }).withEntityContent(entity, session.context, options.replies) }
 }

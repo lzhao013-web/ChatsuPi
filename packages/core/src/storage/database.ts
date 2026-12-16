@@ -108,6 +108,13 @@ const migrations = [
   runSnapshotTables,
   migrateSnapshotImages,
   initialSessionTable,
+  `ALTER TABLE status_turns RENAME TO single_status_turns;
+   CREATE TABLE status_turns (
+     run_id TEXT NOT NULL REFERENCES chat_runs(id) ON DELETE CASCADE,
+     instance_id TEXT NOT NULL, data_json TEXT NOT NULL, PRIMARY KEY(run_id, instance_id)
+   );
+   INSERT INTO status_turns SELECT run_id, json_extract(data_json, '$.instanceId'), data_json FROM single_status_turns;
+   DROP TABLE single_status_turns;`,
 ]
 
 function reclaimSnapshotSpace(db: Database.Database) {

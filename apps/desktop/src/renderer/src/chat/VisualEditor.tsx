@@ -1,3 +1,4 @@
+import { isMemberStatusField } from '@chatsupi/core/status-panel'
 import { contentKindLabels, contentRefKey, type ContentDraft, type ContentItem } from '@chatsupi/core/entity-content'
 import { acceptsCondition, operatorLabels, visualDesignSchema, visualDesignShape, type VisualCondition, type VisualDesign } from '@chatsupi/core/visuals'
 import { useEntityContentPreview } from './EntityContentPicker'
@@ -31,7 +32,7 @@ export function VisualEditor({ sceneMemberFields, draft, value, change, reset }:
   const shape = visualDesignShape.safeParse(value)
   if (!shape.success && shape.error.issues.some(i => i.code !== 'too_small')) return <div className="error-box">无法读取联动方案。<button type="button" className="text-button" onClick={reset}>恢复默认配置</button></div>
   const design = value as VisualDesign, { scenes, rules } = design, library = draft.imageLibrary ?? []
-  const fields = preview?.items.filter(item => item.kind !== 'image' && item.kind !== 'audio' && !sceneMemberFields?.some(id => item.ref.key.endsWith(`:${id}`))) ?? []
+  const fields = preview?.items.filter(item => item.kind !== 'image' && item.kind !== 'audio' && !isMemberStatusField(draft, item.ref, sceneMemberFields)) ?? []
   const checked = visualDesignSchema.safeParse(value)
   const update = (index: number, patch: Partial<Rule>) => change({ scenes, rules: rules.map((r, i) => i === index ? { ...r, ...patch } : r) })
   const move = (from: number, to: number) => {

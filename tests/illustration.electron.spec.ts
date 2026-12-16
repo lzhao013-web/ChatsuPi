@@ -39,10 +39,10 @@ test('手动与角色绘图共用预设，授权编辑、回复版本和指定�
         const drawing = body.messages.findLast(m => m.role === 'tool' && m.tool_call_id === 'illustrate')?.content ?? ''
         const start = drawing.indexOf('[{"id":')
         const [resource] = start < 0 ? [] : JSON.parse(drawing.slice(start)) as { id: string }[]
-        submit('wrong-slot', 'place_resource', { slot: 'tasks', resourceId: resource?.id })
-        submit('unknown-resource', 'place_resource', { slot: 'scene_art', resourceId: randomUUID() })
-        submit('place-art', 'place_resource', { slot: 'scene_art', resourceId: resource?.id })
-        submit('place-tasks', 'place_resource', { slot: 'tasks', content: { kind: 'list', value: ['换上斗篷', '核对行囊'] } })
+        submit('wrong-slot', 'update_panel', { placements: [{ slot: 'tasks', resourceId: resource?.id }] })
+        submit('unknown-resource', 'update_panel', { placements: [{ slot: 'scene_art', resourceId: randomUUID() }] })
+        submit('place-art', 'update_panel', { placements: [{ slot: 'scene_art', resourceId: resource?.id }] })
+        submit('place-tasks', 'update_panel', { placements: [{ slot: 'tasks', content: { kind: 'list', value: ['换上斗篷', '核对行囊'] } }] })
         placementPhase = 'reply'
       } else if (placementPhase === 'reply') {
         text = '场景图和清单已就位。'
@@ -305,7 +305,8 @@ test('手动与角色绘图共用预设，授权编辑、回复版本和指定�
     await command({ type: 'entity.save', ...artist, instances: [...artist.instances, { instanceId: panelId, name: '图集', moduleId: panelModule.moduleId, configVersion: panelModule.configVersion, config: { styleId }, enabled: true }], confirmedRemovedIds: [], confirmedSessionIds: [] })
     await command({ type: 'module.include', sessionId: id, version: await version(), instanceId: panelId })
     await page.reload(); await openSession(page,'绘图测试会话')
-    const gallery = page.frameLocator('iframe[title="会话图集"]')
+    const dock = page.locator('#session-status')
+    const gallery = dock.frameLocator('iframe[title="会话图集"]')
     await expect(gallery.getByRole('img', { name: '本次对话生成的插画' })).toHaveCount(2)
     await expect(gallery.getByRole('img', { name: '实体立绘' })).toBeVisible()
     await expect(reply.locator('figure img')).toHaveCount(0)
@@ -366,11 +367,11 @@ test('手动与角色绘图共用预设，授权编辑、回复版本和指定�
     await context.getByRole('button', { name: '工具与授权', exact: true }).click()
     const tools = page.getByRole('dialog', { name: '会话工具与记录' })
     await tools.getByRole('tab', { name: /工具与授权/u }).click()
-    const placement = tools.locator('.tool-toggle-row').filter({ hasText: '投递面板资源' })
+    const placement = tools.locator('.tool-toggle-row').filter({ hasText: '更新状态面板' })
     await expect(placement.getByText('随模块启用', { exact: true })).toBeVisible()
     await expect(placement.getByRole('checkbox')).toHaveCount(0)
     await expect(tools.getByRole('checkbox', { name: '生成插画', exact: true })).toBeVisible()
-    const placementTool = (await load(id)).tools.find(tool => tool.name === 'place_resource')!
+    const placementTool = (await load(id)).tools.find(tool => tool.name === 'update_panel')!
     await expect(command({ type: 'tool.state', sessionId: id, version: await version(), key: placementTool.key, enabled: false }))
       .rejects.toThrow('此工具随所属模块启用')
     await tools.getByRole('button', { name: '关闭会话工具与记录' }).click()
@@ -398,16 +399,16 @@ test('手动与角色绘图共用预设，授权编辑、回复版本和指定�
     expect(chats.at(-2)).toContain(placedResources[0].id)
     expect(chats.at(-2)).not.toContain(placedResources[0].content.value)
     const newReply = page.locator(`[data-message-id="${placedMessage.id}"]`)
-    const frame = newReply.frameLocator('iframe[title="会话图集"]')
+    const frame = gallery
     await expect(frame.getByRole('region', { name: '场景图' }).getByRole('img')).toBeVisible()
     await expect(frame.getByRole('region', { name: '待办清单' }).getByText('核对行囊', { exact: true })).toBeVisible()
     await expect(newReply.locator('figure img')).toHaveCount(0)
     await expect(newReply.getByText('核对行囊', { exact: true })).toHaveCount(0)
     await expect(card.locator('figure img')).toBeVisible()
-    await newReply.getByRole('button', { name: '收起状态面板与变化' }).click()
+    await dock.getByRole('button', { name: '收起状态面板' }).click()
     await expect(frame.getByRole('img')).not.toBeVisible()
     await expect(newReply.locator('figure img')).toHaveCount(0)
-    await newReply.getByRole('button', { name: '展开状态面板与变化' }).click()
+    await dock.getByRole('button', { name: '展开状态面板' }).click()
 
     const setView = async (value: string) => {
       await command({ type: 'status.edit', sessionId: id, version: await version(), instanceId: panelId, groupId, changes: [{ field: 'view', value }] })
@@ -432,11 +433,10 @@ test('手动与角色绘图共用预设，授权编辑、回复版本和指定�
 
     await test.step('只在点开的状态面板内切换四张图，跨图片区块但不跨回合', async () => {
       await drawAndPlace('再画一张，放到同一个场景图位置。')
-      const updated = await load(id)
-      const latestReply = page.locator(`[data-message-id="${updated.session!.messages.at(-1)!.id}"]`)
-      const latestFrame = latestReply.frameLocator('iframe[title="会话图集"]')
-      await newReply.getByRole('button', { name: '展开状态面板与变化' }).click()
-      const earlierImage = frame.getByRole('region', { name: '场景图' }).getByRole('button')
+      const latestFrame = frame
+      await newReply.getByRole('button', { name: /状态变化/ }).click()
+      await newReply.getByRole('button', { name: '图集快照' }).click()
+      const earlierImage = newReply.frameLocator('iframe').getByRole('region', { name: '场景图' }).getByRole('button')
       await expect(earlierImage).toBeVisible()
       const thumbnails = latestFrame.getByRole('button', { name: /^查看大图：/u })
       await expect(thumbnails).toHaveCount(4)
@@ -467,7 +467,7 @@ test('手动与角色绘图共用预设，授权编辑、回复版本和指定�
     })
 
     await command({ type: 'module.state', sessionId: id, version: await version(), instanceId: panelId, state: 'disabled' })
-    expect((await load(id)).tools.some(tool => tool.name === 'place_resource')).toBe(false)
+    expect((await load(id)).tools.some(tool => tool.name === 'update_panel')).toBe(false)
     await page.reload(); await openSession(page,'绘图测试会话')
     await expect(newReply.locator('figure img')).toBeVisible()
     await expect(newReply.getByText('核对行囊', { exact: true })).toBeVisible()

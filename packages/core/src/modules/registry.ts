@@ -5,7 +5,7 @@ import type { SessionContext } from '../contracts/chat'
 import { entityContentReader, type PublishedContent } from './entity-content'
 import { characterProfileId, moduleFieldValues } from '../contracts/character'
 import type { MemoryConfig } from '../contracts/memory'
-import { inspectStatusStyle, statusStyleEntry, statusValidationMessage, statusRangeIssue, statusStyle, statusValues, validStatusValue, type StatusPanelBinding } from '../contracts/status-panel'
+import { inspectStatusStyle, statusStyleEntry, statusValidationMessage, statusRangeIssue, statusStyle, statusValues, validStatusValue, panelUpdateMode, type PanelBatch, type PanelProposal, type StatusPanelBinding } from '../contracts/status-panel'
 import type { z } from 'zod'
 import type { ModuleDescriptor, ModuleEditor, ModuleGlobalSettings, ShareBinding, WorldBookBinding } from '../contracts/presets'
 import { createHash } from 'node:crypto'
@@ -18,7 +18,7 @@ export type { ImageContent } from '@earendil-works/pi-ai'
 export type ModuleToolResult = Awaited<ReturnType<AgentTool['execute']>> & { resources?: ResourcePublication[] }
 export interface ToolExecutionContext {
   modelAcceptsImages: boolean
-  placeResource?: (resourceId: string, slot: string) => void
+  proposePanelUpdate?: (proposal: PanelProposal | PanelBatch) => void
 }
 export interface ToolRule {
   range: GrantRange
@@ -130,7 +130,7 @@ export interface ModuleDefinition<T extends Record<string, unknown>> {
   contributeContext?: (config: T, scope: ModuleSessionScope, instanceId: string) => Contribution[]
   contributeVariables?: (config: T, scope: ModuleSessionScope) => VariableContribution[]
   contributeInitialMessages?: (config: T) => InitialMessage[]
-  contributeTools?: (config: T, scope: ModuleSessionScope) => ToolContribution[]
+  contributeTools?: (config: T, scope: ModuleSessionScope, instanceId?: string) => ToolContribution[]
   contributeOutputCarrier?: (config: T) => OutputCarrierDefinition
   contributeProcessor?: (config: T, scope: ModuleSessionScope) => ProcessingDefinition
   contributeRegexRules?: (config: T) => RegexRule[]
@@ -144,7 +144,7 @@ interface BoundConfig {
   visuals?: (scope: ModuleSessionScope) => VisualResult | undefined
   published?: (scope: ModuleSessionScope, instanceId: string) => PublishedContent[]
   initialMessages: () => InitialMessage[]
-  tools: (scope: ModuleSessionScope) => ToolContribution[]
+  tools: (scope: ModuleSessionScope, instanceId: string) => ToolContribution[]
   outputCarrier: () => OutputCarrierDefinition | undefined
   processor?: (scope: ModuleSessionScope) => ProcessingDefinition
   regexRules: () => RegexRule[]
@@ -164,7 +164,7 @@ export class ModuleRegistry {
   forInstances(instances: ModuleInstance[]) {
     return new ModuleRegistry(this.scope, this.definitions, new Map(instances.map((item) => [item, this.bind(item)])))
   }
-  withRuntimeContext(context: Pick<ModuleSessionScope, 'memoryText' | 'messageImages' | 'sessionIllustrations' | 'otherEntityImages' | 'entityAppearance' | 'imageLibrary' | 'sessionId' | 'sceneId' | 'statusText' | 'statusCurrent' | 'publicField'>) {
+  withRuntimeContext(context: Pick<ModuleSessionScope, 'memoryText' | 'messageImages' | 'sessionIllustrations' | 'otherEntityImages' | 'entityAppearance' | 'imageLibrary' | 'sessionId' | 'sceneId' | 'statusText' | 'statusCurrent' | 'statusUpdate' | 'publicField'>) {
     return new ModuleRegistry({ ...this.scope, ...context }, this.definitions, this.bindings)
   }
 
@@ -216,7 +216,7 @@ export class ModuleRegistry {
           published: definition.publishContent?.bind(undefined, config),
           resolve: (scope, id) => ({ contributions: definition.contributeContext?.(config, scope, id) ?? [], variables: definition.contributeVariables?.(config, scope) ?? [] }),
           initialMessages: () => definition.contributeInitialMessages?.(config) ?? [],
-          tools: (scope) => definition.contributeTools?.(config, scope) ?? [],
+          tools: (scope, id) => definition.contributeTools?.(config, scope, id) ?? [],
           processor: definition.contributeProcessor?.bind(undefined, config),
           outputCarrier: () => definition.contributeOutputCarrier?.(config), regexRules: () => definition.contributeRegexRules?.(config) ?? [],
         }
@@ -299,7 +299,7 @@ export class ModuleRegistry {
     const bound = this.bind(instance)
     if ('issue' in bound || !bound.statusBinding?.styleId || !this.scope.statusPanels) return undefined
     const panel = statusStyle(this.scope.statusPanels, bound.statusBinding.styleId)
-    return panel && { ...panel, initialValues: bound.statusBinding.initialValues, contentBindings: bound.statusBinding.contentBindings }
+    return panel && { ...panel, update: panelUpdateMode(bound.statusBinding, panel.group), initialValues: bound.statusBinding.initialValues, contentBindings: bound.statusBinding.contentBindings }
   }
   visuals(instance: ModuleInstance) {
     const bound = this.bind(instance)
@@ -328,7 +328,7 @@ export class ModuleRegistry {
   }
 
   tools(instance: ModuleInstance): ResolvedTool[] {
-    const tools = this.required(instance).tools(this.scope)
+    const tools = this.required(instance).tools(this.scope, instance.instanceId)
     const definition = this.definitions.get(instance.moduleId)!
     if (new Set(tools.map((item) => item.toolId)).size !== tools.length) throw new Error('工具 ID 重复')
     return tools.map((item) => ({ ...item, info: {

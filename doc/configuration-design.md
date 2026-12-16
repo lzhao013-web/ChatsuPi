@@ -26,7 +26,7 @@
 | 角色语音 | SpeechReference、SpeechClip | 参考录音、按回复版本保存的音频及朗读台词 | speech_references、speech_clips |
 | 动态记忆 | 记忆本实例、会话或实体作用域 | 可编辑明文条目、整本修订号 | memory_books、memory_entries |
 | 发送前与应答后处理 | 按运行和回复版本保存实际步骤、材料、投递结果及未完成应答的补跑素材。实例指令和输出声明仍属实体配置 | processing_runs、request_snapshots |
-| 状态面板结算 | 状态面板实例与字段组 | 按回复版本保存的起始值、已读取的动作位置、本轮采用的面板动作、结果和结算终态 | status_turns |
+| 状态面板结算 | 状态面板实例与字段组 | 每个回复版本按面板实例分别保存起始值、已读取的动作位置、本轮采用的面板动作、结果和结算终态 | `status_turns` |
 | 工具授权与工具历史 | ToolGrant、ToolGroup | 会话授权、跨会话授权、调用组参与状态与位置 | tool_grants、tool_groups |
 | 运行 | RunRecord、RunStep、ToolCallRecord | 冻结输入、逐次请求、步骤正文与公开思考、接口用量、工具调用与终态 | chat_runs、request_snapshots、run_steps、tool_calls |
 
@@ -312,6 +312,8 @@ ConfigFiles 是文件边界，ChatStore 是会话事务边界。配置变更在�
 版本 35 对已有请求快照中的大图做相同的去重处理，保留原始请求和来源映射。升级会逐条读取快照，首次启动可能较慢。请预留冻结输入迁移和 SQLite 日志所需的磁盘空间。迁移提交后，如果数据库空闲页达到 64 MiB 且占全库的八分之一以上，并且磁盘可用空间至少为数据库大小的两倍，应用会执行一次 `VACUUM` 缩小数据库文件。其他情况下，空闲页留给后续写入复用。
 
 版本 36 增加 `initial_sessions`，不把已有聊天自动转为起点。`owner_id` 引用单聊或多人场景，`source_id` 关联原会话。删除来源或将单聊改为多人会话只解除关联，删除归属对象会删除起点。实体和场景文件的 `content.initialSessions` 可省略。导入时重建成员、模块、消息、上下文条目和图片引用，并使用接收方的模型与用户人设。见[初始会话](guides/scenes.md#初始会话)。
+
+版本 37 将 `status_turns` 的主键改为 `(run_id, instance_id)`。从原结算记录的 `instanceId` 取得实例 ID，原始 JSON 保持不变。一次运行可以分别保存多块面板的结果。场景面板与成员面板一起参与，每块场景面板的 `config.memberFields` 列出按成员保存的字段。读取旧场景时，将 `options.memberFields` 归到原场景面板。切换显示不修改会话、发言顺序或运行记录。
 
 ## 4. 平台差异
 

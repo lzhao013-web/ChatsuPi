@@ -207,7 +207,8 @@ test('配套资源随实体和场景跨库导入，参考录音需选择，冲�
   ]
   await command({ type: 'entity.save', ...entity, instances, confirmedRemovedIds: [], confirmedSessionIds: [] })
   const scene = await command({ type: 'scene.create', name: '出航', background: '', memberIds: [entity.id], options: {
-    instances: [{ ...panel, instanceId: randomUUID() }], memberFields: ['day'],
+    instances: [{ ...panel, instanceId: randomUUID(), config: { ...panel.config, memberFields: ['day'] } },
+      { ...panel, name: '公共日志', instanceId: randomUUID(), config: { ...panel.config, initialValues: { day: 4 } } }],
   } })
   if (scene.kind !== 'session' || !scene.sceneId) throw new Error('未创建场景')
   const path = join(profile, '出航.json')
@@ -262,7 +263,11 @@ test('配套资源随实体和场景跨库导入，参考录音需选择，冲�
   if (imported.kind !== 'session') throw new Error('场景导入失败')
   const after = await load(imported.id)
   expect(after.global).toEqual(global)
-  expect(after.scenes.find(s => s.id === imported.sceneId)?.options).toMatchObject({ memberFields: ['day'], instances: [{ config: copy.instances[1].config }] })
+  expect(after.scenes.find(s => s.id === imported.sceneId)?.options?.instances).toMatchObject([
+    { config: { ...copy.instances[1].config, memberFields: ['day'] } },
+    { config: { styleId: copy.instances[1].config.styleId, initialValues: { day: 4 } } },
+  ])
+  expect(after.statusPanels?.map(p => [p.values.day, p.hasMemberFields])).toEqual([[7, true], [4, false], [7, undefined]])
   await app.close(); await launch(join(profile, 'recipient'))
   expect(JSON.parse(await exportFile(true, undefined, copy.id)).content.recordings).toEqual(file.content.recordings)
 })

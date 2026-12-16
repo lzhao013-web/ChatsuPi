@@ -200,6 +200,7 @@ export function ContextPanel({ state, send, save, edit, create, include, editVar
         {entity.instances.map((instance) => {
           const included = session.context.includedInstances.includes(instance.instanceId)
           const descriptor = state.modules.find((module) => module.moduleId === instance.moduleId)
+          const panel = state.statusPanels?.find(p => p.instanceId === instance.instanceId)
           const issue = state.moduleIssues[instance.instanceId]
           const shared = session.scene?.options?.instances?.some(i => i.instanceId === instance.instanceId)
           const owner = shared ? '场景' : '实体'
@@ -214,7 +215,7 @@ export function ContextPanel({ state, send, save, edit, create, include, editVar
               onChange={(event) => send({ type: 'module.state', sessionId: session.id, version: session.version, instanceId: instance.instanceId, state: event.target.value as 'default' | 'enabled' | 'disabled' })}>
               <option value="default">跟随{owner}（{instance.enabled ? '启用' : '停用'}）</option><option value="enabled">本会话启用</option><option value="disabled">本会话停用</option>
             </select> : <Button type="button" variant="secondary" className="context-include-button" disabled={disabled || !!issue} onClick={() => include(instance)}>未纳入 · 纳入当前会话</Button>}
-            {state.statusPanel?.instanceId === instance.instanceId && !state.statusPanel.current && <InitialStatus key={`${session.id}:${state.statusPanel.groupId}`} panel={state.statusPanel} session={session} send={send} locked={disabled || !!active} />}
+            {panel && !panel.current && <InitialStatus key={`${session.id}:${panel.groupId}`} panel={panel} session={session} send={send} locked={disabled || !!active} />}
           </div>
         })}
       </PanelGroup>

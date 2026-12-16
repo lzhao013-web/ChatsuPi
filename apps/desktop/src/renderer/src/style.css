@@ -571,7 +571,7 @@ pre { margin: 8px 0 0; max-height: 280px; overflow: auto; font-family: var(--fon
       }
     }
   }
-  .workspace.has-background :is(.chat-panel .from-assistant, .chat-panel .from-user > :not(.user-message-bubble), .status-start-panel > .status-start-header, .empty-conversation, .welcome) {
+  .workspace.has-background :is(.chat-panel .from-assistant, .chat-panel .from-user > :not(.user-message-bubble), .status-start-panel > :is(.status-start-header, .status-dock-nav, .status-current-notice, .status-current-actions), .empty-conversation, .welcome) {
     text-shadow: 0 0 2px var(--bg-text-halo), 0 1px 6px var(--bg-text-halo-wide);
   }
   .workspace.has-background .chat-panel :is(pre, code, blockquote, table, .tool-data-surface, .tool-approval, .inline-message-editor, .speech-attachment, .message-resource-card, .error-box, .warning-box, .run-notice, .processor-recovery, .chat-inline-button, .activity-toggle, .thinking-toggle, .status-reply-switch, .ui-pill, .greeting-badge, .status-style-shell) {
@@ -596,7 +596,8 @@ pre { margin: 8px 0 0; max-height: 280px; overflow: auto; font-family: var(--fon
     color: var(--foreground);
     text-shadow: none;
   }
-  .workspace.has-background .chat-panel .status-start-header h3 {
+  .workspace.has-background .chat-panel :is(.status-start-header h3, .status-dock-name, .status-perspectives > span, .status-dock .hint) {
+    color: var(--foreground);
     padding: 2px 10px;
     border-radius: 999px;
     background: rgb(var(--image-wash-rgb) / .32);

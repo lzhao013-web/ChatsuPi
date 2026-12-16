@@ -209,7 +209,7 @@ export function StatusPanelField({ name, setName, design, change, lockedFields, 
       {!lockedBehavior && <details className="settings-disclosure">
         <summary>允许模型声明按钮</summary>
         <div className="status-design-options">
-          <p className="hint">模型根据定稿拟定下一步。发送文字开启新一轮，切换设置只更改授权字段，点下才生效。</p>
+          <p className="hint">模型根据回复拟定下一步。发送文字开启新一轮，切换设置只更改授权字段，点下才生效。</p>
           {replyActionKinds.map(kind => <label key={kind} className="check-label">
             <input type="checkbox" checked={statusModelActions(design).includes(kind)} disabled={working || source !== null}
               onChange={(event) => change({ ...design, replyChoices: undefined, modelActions: replyActionKinds.filter(item => item === kind ? event.target.checked : statusModelActions(design).includes(item)) })} />

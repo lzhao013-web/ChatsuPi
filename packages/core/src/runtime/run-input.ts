@@ -5,7 +5,8 @@ import { resourceScope } from './resource-presentation'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import type { ChatMessage, Entity, MessageEntry, RunIntent, Session } from '../contracts/chat'
-import { resolveSessionSettings } from '../contracts/configuration'
+import { resolveSessionSettings, type GlobalConfiguration } from '../contracts/configuration'
+import { panelToolName } from '../contracts/status-panel'
 import { assembleContext, previewContext, type AttemptContext } from '../context/compile'
 import { ProcessingStore } from '../storage/processing-store'
 import { IllustrationStore } from '../storage/illustrations'
@@ -28,6 +29,12 @@ export function appendMessage(session: Session, text: string, role: 'user' | 'as
   return message
 }
 
+export function resolvePanelModel(global: GlobalConfiguration, session: Session, model: string | null) {
+  if (model && !global.models.some(profile => profile.id === model)) throw new Error('状态面板指定的结算模型已不存在，请重新选择结算模型。')
+  const settings = speakerSettings(session)
+  return resolveSessionSettings(global, { ...settings, modelProfileId: model ?? settings.modelProfileId })
+}
+
 /** session 是本次读取的独立副本。预览和运行准备均不提交草稿或记忆变更。 */
 export function prepareRunInput(store: ChatStore, base: ModuleRegistry, entity: Entity, session: Session, intent: RunIntent, runId: string | null) {
   const runs = store.executions(session.id)
@@ -45,7 +52,7 @@ export function prepareRunInput(store: ChatStore, base: ModuleRegistry, entity: 
   const memoryPlan = operationMemoryPlan(memory, calls, entity, session, scoped, operation, runs)
   const user = intent.type === 'send' ? appendMessage(session, intent.text, 'user', 'user', runId) : null
   if (user && intent.type === 'send' && intent.imageIds?.length) user.images = intent.imageIds.map(assetId => ({ assetId, resourceId: randomUUID() }))
-  const { panel, registry, shared, books } = sessionModules(memory, new StatusStore(store.db), scoped, entity, session, {
+  const { panels, registry, shared, books } = sessionModules(memory, new StatusStore(store.db), scoped, entity, session, {
     processing: new ProcessingStore(store.db), replies: replyPublications(store, session.id, runs).filter(resourceScope(entity, session.context, session.messages)),
     illustrations: new IllustrationStore(store.db).resources(session.id), entities: () => store.entityCatalog().entities,
     target: compileTarget, memoryEntries: memoryPlan.nextEntries,
@@ -55,13 +62,18 @@ export function prepareRunInput(store: ChatStore, base: ModuleRegistry, entity: 
   const processingTrigger = retained ? retained.chain[0].trigger : operation.trigger
   if (processingTrigger === 'resume') throw new Error('断点的原始运行已失效')
   const allowTools = !('allowTools' in intent) || intent.allowTools !== false
+  const settlements = new Map(panels.flatMap(panel => allowTools && panel.update?.mode === 'external' && (panel.optionKinds.length || panel.slots?.length ||
+    panel.view.design.fields.some(field => field.model && !panel.protectedFields.includes(field.id)))
+    ? [[panel.view.instanceId, resolvePanelModel(global, session, panel.update.model)] as const] : []))
+  const retainedProposals = allowTools && retained && panels.some(p => p.update?.mode === 'tool') ? calls.filter(call => call.status === 'succeeded' &&
+    call.name === panelToolName && retained.chain.some(run => run.id === call.runId)) : []
   const processingUserId = user?.id ?? (plan.length && origin ? (store.runInput(session.id, origin.id) as { processingUserId?: string | null }).processingUserId
     ?? session.messages.find(m => m.author === 'user' && m.runId === origin.id)?.id : null) ?? null
   const before = retained && origin?.processing ? new ProcessingStore(store.db).detail(session.id, origin.id).attempts.filter(a => a.stage === 'before' && a.instanceId !== compressionStepId) : []
   // 编译系统指令、预览工具定义和执行调用共用本轮的同一组工具。
   let enabledTools: MainTool[] | undefined
   const mainTools = () => enabledTools ??= allowTools ? resolveTools(entity, session, registry, shared).filter(isEnabledMainTool) : []
-  return { latest, operation, global, resolved, memoryPlan, panel, registry, books, user, groups, allowTools, attempt, retained, compileTarget, plan, processingTrigger, processingUserId, before,
+  return { latest, operation, global, resolved, memoryPlan, panels, settlements, retainedProposals, registry, books, user, groups, allowTools, attempt, retained, compileTarget, plan, processingTrigger, processingUserId, before,
     tools: mainTools,
     compile: async (deferCarrier = false) => {
       const preview = await previewContext(entity, session, registry, compileTarget, groups, allowTools, global.operationTimeouts?.regex, {

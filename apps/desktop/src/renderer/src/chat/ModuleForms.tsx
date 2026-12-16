@@ -20,7 +20,7 @@ import { MessageListField } from './MessageListField'
 import { RegexRulesField } from './RegexRulesField'
 import { VoicePicker } from './VoicePicker'
 import { SpeechCastField } from './SpeechCastField'
-import { statusPanelBindingSchema, statusStyle, statusStyleEntry, resourceKinds, statusContentSlots, statusValues, validStatusValue } from '@chatsupi/core/status-panel'
+import { panelUpdateMode, statusPanelBindingSchema, statusStyle, statusStyleEntry, resourceKinds, statusContentSlots, statusValues, validStatusValue } from '@chatsupi/core/status-panel'
 import { StatusValueControl, statusControlValue } from './StatusPanel'
 import type { SpeechSpeaker } from '@chatsupi/core/speech'
 
@@ -81,6 +81,33 @@ export function ModuleForm({ sceneMemberFields, contentDraft, peers = [], curren
       </div>
       return <ProcessorEditor key={field.key} {...{ peers, currentId, global, contentDraft }} step={value as ProcessingStep} stage={field.stage} change={step => change({ ...config, [field.key]: step })} />
     }
+    if (field.kind === 'status-update') {
+      const binding = statusPanelBindingSchema.safeParse(config).data
+      if (!binding?.styleId) return null
+      const panel = statusStyleEntry(global.statusPanels ?? [], binding.styleId)
+      if (!panel) return null
+      const update = panelUpdateMode(binding, panel.group)
+      const modelId = update.mode === 'external' ? update.model : null
+      const missing = modelId && !global.models.some(model => model.id === modelId)
+      return <div key={field.key} className="mt-3">
+        <label>{field.label}<select className="settings-choice" value={update.mode} onChange={event => change({ ...config,
+          [field.key]: event.target.value === 'tool' ? { mode: 'tool' } : { mode: 'external', model: null } })}>
+          <option value="tool">工具调用</option>
+          <option value="external">外部调用</option>
+        </select></label>
+        {update.mode === 'tool' ? <p className="hint mt-2">对话模型按需调用工具，更新状态、拟定选项和投递资源。未调用时保留原状态。</p> : <>
+          <label className="mt-2">结算模型<select className="settings-choice" value={modelId ?? ''} onChange={event => change({ ...config, [field.key]: { mode: 'external', model: event.target.value || null } })}>
+            <option value="">跟随对话模型</option>
+            {missing && <option value={modelId} disabled>已删除的模型配置</option>}
+            {global.connections.map(connection => <optgroup key={connection.id} label={connection.name}>
+              {global.models.filter(model => model.connectionId === connection.id).map(model => <option key={model.id} value={model.id}>{model.name}</option>)}
+            </optgroup>)}
+          </select></label>
+          {missing ? <p className="error-box">请重新选择结算模型，不会自动改用对话模型。</p>
+            : <p className="hint mt-2">正文定稿后单独请求一次，统一处理状态、选项和资源投递。结算模型会收到本轮输入、回复、面板数据和可投递资源的名称、类型与 ID，不发送图片或音频原件。</p>}
+        </>}
+      </div>
+    }
     if (field.kind === 'status-style') {
       const library = global.statusPanels ?? []
       const id = typeof value === 'string' ? value : ''
@@ -89,12 +116,14 @@ export function ModuleForm({ sceneMemberFields, contentDraft, peers = [], curren
       const missing = id !== '' && !entry
       const binding = statusPanelBindingSchema.safeParse(config).data
       const initialValues = binding?.initialValues ?? {}
+      const personal = binding?.memberFields ?? sceneMemberFields ?? []
+      const update = panelUpdateMode(binding ?? { styleId: null }, panel?.group)
       const design = panel && { ...panel.style, fields: panel.group.fields, actions: panel.group.actions }
       return <div key={field.key} className="mt-3">
         <label>{field.label}<select className="settings-choice" value={id} onChange={(event) => {
           const nextId = event.target.value
           const group = statusStyleEntry(library, nextId)?.group.id
-          change({ ...(group && group === entry?.group.id ? config : {}), styleId: nextId || null })
+          change({ ...(group && group === entry?.group.id ? config : {}), update, styleId: nextId || null })
         }}>
           <option value="">不使用状态面板</option>
           {missing && <option value={id} disabled>所选样式不存在</option>}
@@ -102,7 +131,14 @@ export function ModuleForm({ sceneMemberFields, contentDraft, peers = [], curren
             {group.styles.map((style) => <option key={style.id} value={style.id}>{style.name}</option>)}
           </optgroup>)}
         </select></label>
-        <p className="hint mt-2">同组样式共用会话状态，换到其他组使用独立状态。已纳入模块的会话沿用实体选择。</p>
+        <p className="hint mt-2">切换同组样式保留状态。重复添加模块可使用多块独立面板。</p>
+        {sceneMemberFields && !!panel?.group.fields.length && <details className="settings-disclosure mt-2">
+          <summary>状态保存范围 · {personal.length} 项按成员保存</summary>
+          <p className="hint">勾选的字段每人一份，其他字段全场景共享。两者都跨会话保存。</p>
+          <div className="flex flex-wrap gap-3">{panel.group.fields.map(f => <label key={f.id} className="check-label">
+            <input type="checkbox" checked={personal.includes(f.id)} onChange={e => change({ ...config, memberFields: e.target.checked ? [...personal, f.id] : personal.filter(id => id !== f.id) })} />{f.label}
+          </label>)}</div>
+        </details>}
         {manageStatusPanels && <button type="button" className="text-button mt-2" onClick={manageStatusPanels}>打开状态面板库</button>}
         {contentDraft && design && (statusContentSlots(design.html).length > 0 || resourceKinds(design.html).length > 0) && <PanelContentBindings draft={contentDraft} design={design} values={statusValues(design.fields, undefined, initialValues)} bindings={binding?.contentBindings ?? {}} change={contentBindings => change({ ...config, contentBindings })} />}
         {!!panel?.group.fields.length && <details className="settings-disclosure mt-2">

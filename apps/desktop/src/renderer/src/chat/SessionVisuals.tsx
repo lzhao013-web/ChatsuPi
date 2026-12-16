@@ -20,7 +20,7 @@ export function useSessionVisuals(state?: ChatState | null) {
   const [temporary, set] = useState<{ revision: string; values: VisualLook }>()
   const revision = () => {
     const latest = session?.messages.findLast(m => m.author === 'model' && m.status === 'complete')
-    return JSON.stringify([session?.id, latest?.id, latest?.runId, state?.statusPanel?.values, state?.visuals?.look])
+    return JSON.stringify([session?.id, latest?.id, latest?.runId, state?.statusPanels?.map(p => [p.instanceId, p.values]), state?.visuals?.look])
   }
   const local = session && !session.scene && entity
   const active = local && temporary && temporary.revision === revision()

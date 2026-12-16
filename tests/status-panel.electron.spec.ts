@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
+import { DatabaseSync } from 'node:sqlite'
 import { join, resolve } from 'node:path'
 import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
 import { statusPanelSchema, type StatusChanges, type StatusPanel } from '@chatsupi/core/status-panel'
@@ -12,12 +13,13 @@ import { openEntitySettings } from './fixtures/entity-actions'
 import { openSession } from './fixtures/session-navigation'
 import { captureWindow } from './fixtures/capture-window'
 
-interface ModelRequest { model: string; messages: { role: string; content: string }[]; tools?: { function: { name: string } }[]; response_format?: { type: string } }
+interface ModelRequest { model: string; messages: { role: string; content: string }[]; tools?: { function: { name: string; parameters: { properties: Record<string, unknown> } } }[]; response_format?: { type: string } }
 let app: ElectronApplication, page: Page, profile: string, sessionId: string, entityId: string
 let server: ReturnType<typeof createServer>
 let requests: ModelRequest[], changes: ((StatusChanges[number] | { field: string; delta: number }) & { evidence?: string })[]
 let drafts: unknown[]
-let declaredActions: unknown[] | undefined
+let placements: unknown[] | undefined, mainUpdate = false, holdAfterUpdate = false
+let declaredActions: unknown[] | undefined, updates: unknown[] | undefined
 let reply: string, thinking: string, finalized: string | undefined
 let holdSettlement = false, holdDesign = false
 let release: (() => void) | undefined
@@ -72,6 +74,7 @@ async function launch() {
 }
 
 test.beforeEach(async () => {
+  mainUpdate = false; holdAfterUpdate = false; placements = undefined; updates = undefined
   requests = []; changes = []; drafts = []; declaredActions = undefined; reply = '她赶到了栈桥。'; thinking = ''; finalized = undefined; holdSettlement = false; holdDesign = false; release = undefined
   profile = await mkdtemp(join(tmpdir(), 'chatsupi-status-panel-'))
   server = createServer(async (request, response) => {
@@ -81,18 +84,18 @@ test.beforeEach(async () => {
     requests.push(body)
     const tools = body.tools?.map((item) => item.function.name)
     const designing = body.messages.some((message) => message.role === 'system' && message.content.includes('状态面板设计器'))
-    const settling = tools?.includes('propose_status_update')
-    const offering = tools?.includes('propose_panel_options')
-    if ((designing && holdDesign) || ((settling || offering) && holdSettlement)) {
+    const updating = tools?.includes('update_panel') && (mainUpdate || body.messages.some(message => message.role === 'system' && message.content.includes('只调用一次 update_panel')))
+    if ((designing && holdDesign) || (updating && holdSettlement) || (holdAfterUpdate && body.messages.at(-1)?.role === 'tool')) {
       await new Promise<void>((done) => { release = done; response.once('close', done) })
     }
     if (response.destroyed) return
     response.writeHead(200, { 'content-type': 'text/event-stream' })
-    if (settling || offering) {
+    if (updating) {
       const actions = declaredActions
       declaredActions = undefined
-      response.end(packet({ tool_calls: [{ index: 0, id: 'panel-result', type: 'function', function: {
-        name: settling ? 'propose_status_update' : 'propose_panel_options', arguments: JSON.stringify({ ...(settling && { changes }), actions }),
+      const fields = !!body.tools?.find(tool => tool.function.name === 'update_panel')?.function.parameters.properties.changes
+      response.end(packet({ ...(mainUpdate && { content: reply }), tool_calls: [{ index: 0, id: 'panel-result', type: 'function', function: {
+        name: 'update_panel', arguments: JSON.stringify({ ...(fields && { changes }), actions, placements, updates, ...(mainUpdate && { end_turn: !holdAfterUpdate }) }),
       } }] }, 'tool_calls'))
     } else if (designing) {
       response.end(packet({ content: JSON.stringify(drafts.shift()) }, 'stop'))
@@ -147,15 +150,206 @@ test('实体保存拒绝越界的面板初始值，不改写修订号或会话�
   expect((await load()).statusPanel?.values.hp).toBe(100)
 })
 
-test('初始状态留在上下文，第一轮使用手动设定并将状态附在回复下', async () => {
+test('多面板：同款独立装配，一次调用更新两块，切换只改变会话末尾的展示', async () => {
+  const state = await load(), entity = state.currentEntity!
+  const first = entity.instances.find(item => item.moduleId === 'status-panel')!
+  first.name = '旅人属性'; first.config.update = { mode: 'tool' }
+  const second = { ...first, name: '随行伙伴', instanceId: randomUUID(), config: { ...first.config, initialValues: { hp: 35 } } }
+  entity.instances.push(second)
+  state.global.chatPreferences.autoSessionTitle = false
+  state.global.statusPanels![0].modelActions = ['chat.send']
+  await command({ type: 'global.save', config: state.global })
+  await command({ type: 'entity.save', ...entity, confirmedRemovedIds: [], confirmedSessionIds: [] })
+  await command({ type: 'module.include', ...await target(), instanceId: second.instanceId })
+  await page.reload(); await openSession(page, '面板会话')
+  const dock = page.locator('#session-status')
+  const tabs = dock.getByRole('group', { name: '切换状态面板' })
+  const meter = dock.frameLocator('iframe').getByRole('meter', { name: '体力' })
+  await tabs.getByRole('button', { name: second.name }).click()
+  await expect(meter).toHaveAttribute('aria-valuenow', '35')
+  await tabs.getByRole('button', { name: second.name }).press('ArrowLeft')
+  await expect(tabs.getByRole('button', { name: first.name })).toBeFocused()
+  await expect(meter).toHaveAttribute('aria-valuenow', '72')
+  expect(requests).toHaveLength(0)
+  mainUpdate = true
+  updates = [{ panelId: first.instanceId, changes: [{ field: 'hp', delta: -4 }] }, { panelId: second.instanceId, changes: [{ field: 'hp', delta: 5 }] }]
+  await command({ type: 'generate', ...await target() })
+  await settle()
+  const saved = await load()
+  expect(saved.statusPanels?.map(p => p.values.hp)).toEqual([68, 40])
+  expect(requests).toHaveLength(1)
+  expect(requests[0].tools?.map(item => item.function.name)).toEqual(['update_panel'])
+  expect(JSON.stringify(requests[0].messages)).toContain(first.instanceId)
+  expect(JSON.stringify(requests[0].messages)).toContain(second.instanceId)
+  await expect(page.locator('.message-column iframe.status-style-frame')).toHaveCount(1)
+  await expect(meter).toHaveAttribute('aria-valuenow', '68')
+  await tabs.getByRole('button', { name: second.name }).click()
+  await expect(meter).toHaveAttribute('aria-valuenow', '40')
+  await captureWindow(app, test.info().outputPath('multiple-panels.png'))
+  const messageId = saved.statusPanels![0].current!.messageId
+  const history = page.locator(`[data-message-id="${messageId}"]`)
+  await history.getByRole('button', { name: /状态变化.*2 项/ }).click()
+  await expect(history.locator('.status-snapshot')).toHaveText([/旅人属性.*72.*68/, /随行伙伴.*35.*40/])
+  await history.getByRole('button', { name: '随行伙伴快照' }).click()
+  await expect(history.frameLocator('iframe').getByRole('meter')).toHaveAttribute('aria-valuenow', '40')
+  await expect(history.frameLocator('iframe').getByRole('button', { name: '编辑当前状态' })).toHaveCount(0)
+  const fork = await command({ type: 'session.fork', ...await target(), messageId })
+  if (fork.kind !== 'session') throw new Error('未创建分叉')
+  expect((await inspectChat(page, fork.id)).statusPanels?.map(p => p.values.hp)).toEqual([68, 40])
+})
+
+test('多面板：窄窗同名按钮可以滚动，切换会话后仍显示选中的面板', async () => {
+  const state = await load(), entity = state.currentEntity!
+  const first = entity.instances.find(i => i.instanceId === state.statusPanel!.instanceId)!
+  const more = Array.from({ length: 8 }, (_, i) => ({ ...first, instanceId: randomUUID(), config: { ...first.config, initialValues: { hp: i + 1 } } }))
+  await command({ type: 'entity.save', ...entity, instances: [...entity.instances, ...more], confirmedRemovedIds: [], confirmedSessionIds: [] })
+  await command({ type: 'session.create', entityId, title: '多人行囊' })
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(500, 690))
+  await page.reload(); await openSession(page, '多人行囊')
+  const dock = page.locator('#session-status'), strip = dock.getByRole('group', { name: '切换状态面板' })
+  await strip.getByRole('button', { name: '港口面板', exact: true }).press('End')
+  const end = strip.getByRole('button', { name: '港口面板 #9' })
+  await expect(end).toBeFocused()
+  await expect(end).toBeInViewport({ ratio: 0.98 })
+  await expect(dock.frameLocator('iframe').getByRole('meter')).toHaveAttribute('aria-valuenow', '8')
+  expect(await strip.evaluate(el => el.scrollLeft)).toBeGreaterThan(0)
+  expect(await dock.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await openSession(page, '面板会话')
+  await expect(strip).toHaveCount(0)
+  await openSession(page, '多人行囊')
+  await expect(end).toHaveAttribute('aria-pressed', 'true')
+  await expect(end).toBeInViewport({ ratio: 0.98 })
+  expect(requests).toHaveLength(0)
+})
+
+test('多面板：升级旧结算后保留原回复版本，追加另一块面板不覆盖旧值', async () => {
+  changes = [{ field: 'hp', value: 42 }]
+  await command({ type: 'generate', ...await target() })
+  await settle()
+  const before = (await load()).statusPanel!
+  await app.close()
+  const db = new DatabaseSync(join(profile, 'data', 'conversations.sqlite'))
+  try {
+    db.exec(`ALTER TABLE status_turns RENAME TO turns;
+      CREATE TABLE status_turns (run_id TEXT PRIMARY KEY REFERENCES chat_runs(id) ON DELETE CASCADE, data_json TEXT NOT NULL);
+      INSERT INTO status_turns SELECT run_id, json_remove(data_json,'$.label') FROM turns;
+      DROP TABLE turns; PRAGMA user_version = 36`)
+  } finally { db.close() }
+  await launch()
+  const restored = await load(), entity = restored.currentEntity!
+  expect(restored.statusPanel?.current).toEqual(before.current)
+  const first = entity.instances.find(i => i.instanceId === before.instanceId)!
+  const second = { ...first, instanceId: randomUUID() }
+  await command({ type: 'entity.save', ...entity, instances: [...entity.instances, second], confirmedRemovedIds: [], confirmedSessionIds: [] })
+  await command({ type: 'module.include', ...await target(), instanceId: second.instanceId })
+  changes = [{ field: 'hp', delta: 1 }]
+  await command({ type: 'generate', ...await target() })
+  await expect.poll(async () => (await load()).statusPanels?.map(p => p.values.hp)).toEqual([43, 73])
+  expect((await load()).statusPanels?.map(p => p.turns.length)).toEqual([2, 1])
+})
+
+test('多面板：外部结算分别保存，重试失败的面板不重复结算另一块', async () => {
+  const state = await load(), entity = state.currentEntity!
+  const first = entity.instances.find(item => item.moduleId === 'status-panel')!
+  const second = { ...first, instanceId: randomUUID(), name: '伙伴', config: { ...first.config, initialValues: { hp: 5 } } }
+  await command({ type: 'entity.save', ...entity, instances: [...entity.instances, second], confirmedRemovedIds: [], confirmedSessionIds: [] })
+  await command({ type: 'module.include', ...await target(), instanceId: second.instanceId })
+  changes = [{ field: 'hp', delta: -10 }]
+  await command({ type: 'generate', ...await target() })
+  await expect.poll(async () => (await load()).statusPanels?.map(p => p.current?.state)).toEqual(['applied', 'failed'])
+  const saved = await load()
+  expect(saved.statusPanels?.map(p => p.values.hp)).toEqual([62, 5])
+  expect(requests).toHaveLength(3)
+  await page.reload(); await openSession(page, '面板会话')
+  const dock = page.locator('#session-status')
+  await dock.getByRole('alert').getByRole('button', { name: '伙伴 未结算' }).click()
+  await expect(dock.getByRole('alert')).toContainText('状态未结算')
+  changes = [{ field: 'hp', value: 3 }]
+  await dock.getByRole('button', { name: '只重试结算' }).click()
+  await expect.poll(async () => (await load()).statusPanels?.map(p => p.values.hp)).toEqual([62, 3])
+  expect(requests).toHaveLength(4)
+  expect(requests.slice(1).map(r => JSON.parse(r.messages.at(-1)!.content).panel)).toEqual(['港口面板', '伙伴', '伙伴'])
+  expect((await load()).session?.messages).toEqual(saved.session?.messages)
+  await command({ type: 'global.save', config: { ...saved.global, runBudget: { requests: 2 } } })
+  changes = [{ field: 'hp', delta: 1 }]
+  await command({ type: 'generate', ...await target() })
+  await expect.poll(async () => (await load()).statusPanels?.[1].current?.issue).toContain('预算不足')
+  expect(requests).toHaveLength(6)
+  await dock.getByRole('button', { name: '跳过，保留原状态' }).click()
+  await expect.poll(async () => (await load()).statusPanels?.map(p => [p.current?.state, p.values.hp])).toEqual([['applied', 63], ['skipped', 3]])
+})
+
+test('多面板：场景和成员同时启用，跨成员更新不改写前一轮的变化', async () => {
+  const state = await load(), entity = state.currentEntity!
+  const first = entity.instances.find(item => item.moduleId === 'status-panel')!
+  first.config.update = { mode: 'tool' }
+  state.global.chatPreferences.autoSessionTitle = false
+  state.global.appearance = { background: null, ...state.global.appearance, theme: 'system' }
+  await command({ type: 'global.save', config: state.global })
+  const personal = { ...first, name: '个人行囊', instanceId: randomUUID(), config: { ...first.config, initialValues: { hp: 37 } } }
+  await command({ type: 'entity.save', ...entity, instances: [...entity.instances, personal], confirmedRemovedIds: [], confirmedSessionIds: [] })
+  const other = await command({ type: 'entity.create', name: '同行者', presetId: null })
+  if (other.kind !== 'entity') throw new Error('未创建成员')
+  const shared = { ...first, name: '队伍进度', instanceId: randomUUID(), config: { ...first.config, update: { mode: 'tool' } } }
+  const scoped = { ...shared, instanceId: randomUUID(), name: '成员属性', config: { ...shared.config, memberFields: ['hp'] } }
+  const result = await command({ type: 'scene.create', memberIds: [entityId, other.id], name: '远行', background: '', options: { instances: [shared, scoped] } })
+  if (result.kind !== 'session') throw new Error('没有场景会话')
+  sessionId = result.id
+  const scene = await load()
+  expect(scene.memberViews![entityId].panels).toHaveLength(4)
+  expect(scene.memberViews![other.id].panels).toHaveLength(2)
+  await page.reload(); await openSession(page, scene.session!.title)
+  const dock = page.locator('#session-status')
+  await dock.getByRole('group', { name: '面板归属' }).getByRole('button', { name: entity.name }).click()
+  await dock.getByRole('button', { name: '个人行囊' }).click()
+  await expect(dock.frameLocator('iframe').getByRole('meter')).toHaveAttribute('aria-valuenow', '37')
+  expect((await load()).session!.scene?.nextSpeakerId).toBe(entityId)
+  expect(requests).toHaveLength(0)
+  await dock.getByRole('button', { name: '场景', exact: true }).click()
+  const perspectives = dock.getByRole('group', { name: '场景面板的成员视角' })
+  await expect(perspectives).toHaveCount(0)
+  await dock.getByRole('button', { name: '成员属性' }).click()
+  await perspectives.getByRole('button', { name: '同行者' }).click()
+  await expect(perspectives.getByRole('button', { name: '同行者' })).toHaveAttribute('aria-pressed', 'true')
+  await captureWindow(app, test.info().outputPath('scene-panels.png'))
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(500, 690))
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await expect(dock.frameLocator('iframe').locator('html')).toHaveAttribute('data-theme', 'dark')
+  await expect.poll(() => dock.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await captureWindow(app, test.info().outputPath('scene-panels-narrow.png'))
+  mainUpdate = true
+  for (const value of [5, 12]) {
+    updates = [shared, scoped].map(item => ({ panelId: item.instanceId, changes: [{ field: 'hp', value }] }))
+    await command({ type: 'generate', ...await target() })
+    await expect.poll(async () => (await load()).active.length).toBe(0)
+  }
+  const views = (await load()).memberViews!
+  expect(requests).toHaveLength(2)
+  expect(views[entityId].panels.map(p => p.values.hp)).toEqual([12, 5, 72, 37])
+  expect(views[other.id].panels.map(p => p.values.hp)).toEqual([12, 12])
+  const firstReply = page.locator(`[data-message-id="${views[entityId].panels[0].current!.messageId}"]`)
+  await firstReply.getByRole('button', { name: /状态变化/ }).click()
+  await expect(firstReply.locator('.status-snapshot').first()).toHaveText(/队伍进度.*72.*改为 5/)
+  await expect(dock.locator('iframe')).toHaveCount(1)
+  const meter = dock.frameLocator('iframe').getByRole('meter')
+  await expect(meter).toHaveAttribute('aria-valuenow', '12')
+  await perspectives.getByRole('button', { name: entity.name }).click()
+  await expect(meter).toHaveAttribute('aria-valuenow', '5')
+  await dock.getByRole('button', { name: '队伍进度' }).click()
+  await expect(meter).toHaveAttribute('aria-valuenow', '12')
+})
+
+test('初始状态留在上下文，第一轮使用手动设定并将状态显示在会话末尾', async () => {
   const chat = page.getByRole('region', { name: '当前会话' })
   await expect(chat.getByText('OPENING_NOT_FOR_DESIGN', { exact: true })).toBeVisible()
-  await expect(chat.getByRole('tab', { name: /状态面板 ·/u })).toHaveCount(0)
+  await expect(chat.getByRole('group', { name: '切换状态面板' })).toHaveCount(0)
+  await expect(chat.getByRole('button', { name: '展开状态面板' })).toHaveAttribute('aria-expanded', 'false')
   const opening = (await load()).session!.messages[0]
   await command({ type: 'message.delete', ...await target(), messageId: opening.id })
   await page.reload(); await openSession(page, '面板会话')
   await expect(chat.getByRole('heading', { name: '开始这一段对话' })).toBeVisible()
-  await expect(chat.getByRole('tab', { name: /状态面板 ·/u })).toHaveCount(0)
+  await expect(chat.getByRole('group', { name: '切换状态面板' })).toHaveCount(0)
+  await expect(chat.getByRole('button', { name: '展开状态面板' })).toHaveAttribute('aria-expanded', 'false')
   await captureWindow(app, test.info().outputPath('initial-chat.png'))
   const context = await openInitialStatus('港口面板')
   await expect(context.frameLocator('iframe.status-style-frame').getByRole('meter', { name: '体力' })).toHaveAttribute('aria-valuenow', '72')
@@ -170,7 +364,8 @@ test('初始状态留在上下文，第一轮使用手动设定并将状态附�
   await chat.getByRole('button', { name: '发送', exact: true }).click()
   await settle()
   const response = chat.getByTestId('chat-message').filter({ hasText: reply })
-  await expect(response.frameLocator('iframe.status-style-frame').getByRole('meter', { name: '体力' })).toHaveAttribute('aria-valuenow', '60')
+  await expect(response.getByRole('button', { name: /状态变化/ })).toBeVisible()
+  await expect(chat.locator('#session-status').frameLocator('iframe').getByRole('meter', { name: '体力' })).toHaveAttribute('aria-valuenow', '60')
   expect(requests[0].messages[0].content).toContain('"value":65')
 })
 
@@ -213,7 +408,7 @@ test('深色卡片下的最近动作和编辑表单跟随应用主题，混合�
   await captureWindow(app, test.info().outputPath('status-editor-narrow.png'))
 })
 
-test('定位当前状态面板：长对话首次展开和从状态变化切回时，一次点击就能看到面板操作', async () => {
+test('定位当前状态面板：长对话首次展开和再次展开时，一次点击就能看到面板操作', async () => {
   const opening = (await load()).session!.messages[0]
   await command({ type: 'message.save', ...await target(), messageId: opening.id, role: 'assistant', enabled: true,
     text: '雾气笼罩码头，远处传来汽笛声。\n\n'.repeat(30) })
@@ -227,9 +422,9 @@ test('定位当前状态面板：长对话首次展开和从状态变化切回�
   await command({ type: 'generate', ...await target() })
   await settle()
   const latest = page.getByRole('region', { name: '当前状态面板 · 港口面板' })
-  await latest.getByRole('tab', { name: /状态变化/ }).click()
+  await latest.getByRole('button', { name: '收起状态面板' }).click()
   await jump.click()
-  await expect(latest.getByRole('tab', { name: '状态面板 · 港口面板' })).toBeFocused()
+  await expect(latest).toBeFocused()
   await expect(latest.frameLocator('iframe').getByRole('button', { name: '编辑当前状态' })).toBeInViewport({ ratio: 1 })
 })
 
@@ -335,10 +530,78 @@ test('分叉将切点的结算与手动修正折成新会话初始状态', async
   expect(requests[requestIndex].messages[0].content).toContain('切点的修正')
 })
 
+test('面板更新方式同时切换状态、选项和投递，外部调用使用指定模型', async () => {
+  const { global } = await load()
+  const profile = { ...global.models.find(model => model.id === global.defaultModelProfileId)!, id: randomUUID(), name: '单独结算', modelId: 'panel-only' }
+  global.models.push(profile)
+  const panel = global.statusPanels![0]
+  panel.modelActions = ['chat.send']
+  panel.styles[0].html += '<panel-resources slot="note" type="text" label="便笺"></panel-resources>'
+  await command({ type: 'global.save', config: global })
+  for (const mode of ['tool', 'external'] as const) {
+    await page.reload(); await openSession(page, '面板会话')
+    await openEntitySettings(page, '面板实体')
+    const settings = page.getByRole('dialog', { name: '实体设置' })
+    await settings.getByRole('button', { name: '配置状态面板', exact: true }).click()
+    await settings.getByLabel('面板更新方式').selectOption(mode)
+    if (mode === 'external') await settings.getByLabel('结算模型').selectOption(profile.id)
+    else await expect(settings.getByLabel('结算模型')).toHaveCount(0)
+    await settings.getByRole('button', { name: '保存实体', exact: true }).click()
+    await expect(settings).not.toBeVisible()
+    mainUpdate = mode === 'tool'
+    changes = [{ field: 'hp', delta: -2 }]
+    placements = [{ slot: 'note', content: { kind: 'text', value: mode } }]
+    declaredActions = [{ id: 'rest', label: '休息', effect: { kind: 'chat.send', text: '我想休息' } }]
+    const result = await command({ type: 'send', ...await target(), text: '消耗两点体力。' })
+    if (result.kind !== 'run') throw new Error('未启动')
+    await expect.poll(async () => (await load()).statusPanel?.current).toMatchObject({ state: 'applied', runId: result.id })
+    const state = await load()
+    expect(state.statusPanel?.values.hp).toBe(mainUpdate ? 70 : 68)
+    expect(state.statusPanel?.replyActions?.[0].label).toBe('休息')
+    expect(state.replyResources?.filter(resource => resource.versionKey === result.id)).toMatchObject([{ placement: { slot: 'note' }, content: { value: mode } }])
+    expect(state.session!.messages.at(-1)?.text).toBe(reply)
+    expect(requests.map(request => request.model)).toEqual(mainUpdate ? ['status-model'] : ['status-model', 'status-model', 'panel-only'])
+  }
+  expect(requests[1].tools ?? []).toEqual([])
+  expect(JSON.parse(requests[2].messages.at(-1)!.content)).toMatchObject({ initial: { hp: 70 }, slots: [{ slot: 'note' }] })
+  const saved = (await load()).global
+  await command({ type: 'global.save', config: { ...saved, models: saved.models.filter(model => model.id !== profile.id) } })
+  await expect(command({ type: 'generate', ...await target() })).rejects.toThrow('结算模型已不存在')
+  expect(requests).toHaveLength(3)
+})
+
+test('工具更新在正文完成前不生效，停止后从断点续跑只入账一次', async () => {
+  const { global, currentEntity } = await load()
+  global.statusPanels![0].styles[0].html += '<panel-resources slot="note" type="text" label="便笺"></panel-resources>'
+  await command({ type: 'global.save', config: global })
+  currentEntity!.instances.find(item => item.moduleId === 'status-panel')!.config.update = { mode: 'tool' }
+  await command({ type: 'entity.save', ...currentEntity!, confirmedRemovedIds: [], confirmedSessionIds: [] })
+  changes = [{ field: 'hp', delta: -2 }]
+  placements = [{ slot: 'note', content: { kind: 'text', value: '已抵达' } }]
+  mainUpdate = holdAfterUpdate = true
+  const first = await command({ type: 'send', ...await target(), text: '消耗两点体力。' })
+  if (first.kind !== 'run') throw new Error('未启动')
+  await expect.poll(() => !!release).toBe(true)
+  const pending = await load()
+  expect(pending.toolCalls.at(-1)?.status).toBe('succeeded')
+  expect(pending.statusPanel?.values.hp).toBe(72)
+  expect(pending.replyResources).toHaveLength(0)
+  await command({ type: 'stop', sessionId, runId: first.id })
+  await expect.poll(async () => (await load()).active).toHaveLength(0)
+  mainUpdate = holdAfterUpdate = false
+  const resumed = await command({ type: 'resume', ...await target(), runId: first.id })
+  if (resumed.kind !== 'run') throw new Error('未续跑')
+  await expect.poll(async () => (await load()).statusPanel?.current?.runId).toBe(resumed.id)
+  const saved = await load()
+  expect(saved.statusPanel?.values.hp).toBe(70)
+  expect(saved.replyResources).toMatchObject([{ versionKey: resumed.id, placement: { slot: 'note' } }])
+  expect(requests).toHaveLength(3)
+})
+
 test('持续场景：重新生成和切换版本不重复结算，冲突时不覆盖其他会话的修改', async () => {
   const direct = await load()
   const panel = direct.currentEntity!.instances.find(i => i.moduleId === 'status-panel')!
-  const instance = { ...panel, instanceId: randomUUID() }
+  const instance = { ...panel, name: '港口进度', instanceId: randomUUID() }
   const first = await command({ type: 'scene.create', name: '港口', background: '', memberIds: [entityId], options: { instances: [instance] } })
   if (first.kind !== 'session') throw new Error('未创建场景')
   sessionId = first.id
@@ -346,23 +609,25 @@ test('持续场景：重新生成和切换版本不重复结算，冲突时不�
   if (sibling.kind !== 'session') throw new Error('未创建会话')
   changes = [{ field: 'hp', delta: -10 }]
   await command({ type: 'send', ...await target(), text: '扣除 10 点体力。' })
-  await settle()
+  await expect.poll(async () => (await load()).active).toHaveLength(0)
   const original = (await load()).statusPanel!.current!
-  expect((await inspectChat(page, sibling.id)).statusPanel?.values.hp).toBe(62)
+  expect((await inspectChat(page, sibling.id)).statusPanels?.map(p => p.values.hp)).toEqual([62, 72])
   await command({ type: 'regenerate', ...await target(), messageId: original.messageId })
   await expect.poll(async () => (await load()).active).toHaveLength(0)
   expect((await load()).statusPanel?.current?.runId).not.toBe(original.runId)
   expect((await load()).statusPanel?.values.hp).toBe(62)
   await command({ type: 'message.version', ...await target(), messageId: original.messageId, runId: original.runId })
-  expect(requests.filter(r => r.tools?.some(t => t.function.name === 'propose_status_update'))).toHaveLength(1)
+  const settled = requests.filter(r => r.tools?.some(t => t.function.name === 'update_panel'))
+  expect(settled.map(r => JSON.parse(r.messages.at(-1)!.content).panel)).toEqual(['港口进度', '港口面板', '港口面板'])
   holdSettlement = true
   changes = [{ field: 'hp', delta: -8 }, { field: 'scene', value: '战斗' }]
   await command({ type: 'send', ...await target(), text: '扣除 8 点体力，进入战斗。' })
   await expect.poll(() => !!release).toBe(true)
   const other = await inspectChat(page, sibling.id)
   await command({ type: 'status.edit', sessionId: sibling.id, version: other.session!.version, instanceId: instance.instanceId, groupId: other.statusPanel!.groupId, changes: [{ field: 'hp', value: 81 }] })
+  holdSettlement = false
   release!()
-  await expect.poll(current).toBe('failed')
+  await expect.poll(async () => (await load()).statusPanels?.map(p => p.current?.state)).toEqual(['failed', 'applied'])
   expect((await load()).statusPanel?.current?.issue).toContain('其他会话')
   expect((await load()).statusPanel?.values).toMatchObject({ hp: 81, scene: '日常' })
   await app.close(); await launch()
@@ -377,7 +642,7 @@ test('独立结算，重新生成不重复扣数，版本与手动更正随重�
   expect(requests).toHaveLength(2)
   expect(requests[0].tools ?? []).toHaveLength(0)
   expect(requests[0].messages[0].content).toContain('"value":72')
-  expect(requests[1].tools?.map((tool) => tool.function.name)).toEqual(['propose_status_update'])
+  expect(requests[1].tools?.map((tool) => tool.function.name)).toEqual(['update_panel'])
   expect(JSON.parse(requests[1].messages.at(-1)!.content)).toMatchObject({ initial: { hp: 72 }, reply })
   const first = await load(), original = first.statusPanel!.current!
   expect(first.runs[0].requests).toHaveLength(2)
@@ -400,8 +665,8 @@ test('独立结算，重新生成不重复扣数，版本与手动更正随重�
   expect((await load()).statusPanel?.values).toMatchObject({ hp: 68, objective: '人工修正后的任务' })
 })
 
-test('单个箭头独立展开，标签仅切换，状态变化与思考共用未裁切的底板', async () => {
-  const arrow = (scope: ReturnType<Page['locator']>) => scope.getByRole('button', { name: /^(展开|收起)状态面板与变化$/u })
+test('回复快照独立展开，状态变化与思考共用未裁切的底板', async () => {
+  const arrow = (scope: ReturnType<Page['locator']>) => scope.getByRole('button', { name: /状态变化/ })
   const meter = (scope: ReturnType<Page['locator']>) => scope.frameLocator('iframe.status-style-frame').getByRole('meter', { name: '体力' })
   const background = await page.evaluate(async () => {
     const canvas = document.createElement('canvas'); canvas.width = 720; canvas.height = 480
@@ -420,19 +685,20 @@ test('单个箭头独立展开，标签仅切换，状态变化与思考共用�
   const first = await load()
   const old = page.locator(`[data-message-id="${first.statusPanel!.current!.messageId}"]`)
   const capsule = old.locator('.status-reply-switch')
-  const summary = capsule.getByRole('tab', { name: '状态变化 · 2 项', exact: true })
-  const panelTab = capsule.getByRole('tab', { name: '状态面板 · 港口面板', exact: true })
+  const summary = capsule.getByRole('button', { name: '变化明细' })
+  const panelTab = capsule.getByRole('button', { name: '港口面板快照' })
   const status = old.locator('.status-reply-panel')
   const diff = status.locator('.thinking-text')
   const thought = old.getByTestId('thinking-content')
-  await expect(capsule.locator('svg')).toHaveCount(1)
-  await expect(capsule.getByRole('tab')).toHaveCount(2)
+  await expect(arrow(old)).toHaveAttribute('aria-expanded', 'false')
+  await arrow(old).click()
+  await expect(capsule.getByRole('button')).toHaveCount(2)
   await expect(capsule).toHaveCSS('border-radius', '13px')
-  await expect(arrow(old)).toHaveAttribute('aria-expanded', 'true')
-  await expect(panelTab).toHaveAttribute('aria-selected', 'true')
-  await panelTab.press('ArrowRight')
+  await summary.press('ArrowRight')
+  await expect(panelTab).toHaveAttribute('aria-pressed', 'true')
+  await panelTab.press('ArrowLeft')
   await expect(summary).toBeFocused()
-  await expect(summary).toHaveAttribute('aria-selected', 'true')
+  await expect(summary).toHaveAttribute('aria-pressed', 'true')
   await expect(arrow(old)).toHaveAttribute('aria-expanded', 'true')
   await expect(diff).toBeVisible()
   await expect(diff).toHaveCSS('font-size', '13px')
@@ -452,10 +718,10 @@ test('单个箭头独立展开，标签仅切换，状态变化与思考共用�
   expect(await diff.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true)
   await captureWindow(app, test.info().outputPath('status-changes-thinking-background.png'))
 
+  await panelTab.click()
+  await expect(panelTab).toHaveAttribute('aria-pressed', 'true')
   await arrow(old).press('Enter')
   await expect(diff).not.toBeVisible()
-  await panelTab.click()
-  await expect(panelTab).toHaveAttribute('aria-selected', 'true')
   await expect(arrow(old)).toHaveAttribute('aria-expanded', 'false')
   await expect(meter(old)).toHaveCount(0)
   expect((await load()).session).toEqual(first.session)
@@ -466,8 +732,7 @@ test('单个箭头独立展开，标签仅切换，状态变化与思考共用�
   const latest = page.locator(`[data-message-id="${(await load()).statusPanel!.current!.messageId}"]`)
   await expect(arrow(latest)).toHaveAttribute('aria-expanded', 'false')
   await expect(arrow(old)).toHaveAttribute('aria-expanded', 'false')
-  await arrow(latest).click()
-  await expect(meter(latest)).toHaveAttribute('aria-valuenow', '66')
+  await expect(meter(page.locator('#session-status'))).toHaveAttribute('aria-valuenow', '66')
   await arrow(old).click()
   await expect(meter(old)).toHaveAttribute('aria-valuenow', '54')
   expect(requests).toHaveLength(4)
@@ -481,8 +746,8 @@ test('越界提议不会部分保存，可用同一回复单独重试或跳过',
   expect(before.session!.messages.at(-1)?.text).toBe(reply)
   expect(before.statusPanel?.values).toMatchObject({ hp: 72, scene: '日常' })
   await expect(command({ type: 'generate', ...await target() })).rejects.toThrow('请先重试或跳过')
-  await page.getByRole('button', { name: '收起状态面板与变化', exact: true }).click()
-  await expect(page.frameLocator('iframe[title="港口面板"]').getByRole('meter', { name: '体力' })).toHaveCount(0)
+  await page.getByRole('button', { name: '收起状态面板', exact: true }).click()
+  await expect(page.locator('#session-status iframe')).not.toBeVisible()
   await expect(page.getByText(/状态未结算/)).toBeVisible()
   changes = [{ field: 'hp', value: 52 }]
   await page.getByRole('button', { name: '只重试结算' }).click()
@@ -936,16 +1201,16 @@ test('交互面板：试用不会写入会话，正式动作保存属性并参�
   const latest = page.getByRole('region', { name: '当前状态面板 · 旅行角色卡', exact: true })
   await expect(panel).toHaveCount(0)
   await expect(latest.frameLocator('iframe').getByRole('button', { name: '赶路', exact: true })).toBeVisible()
-  await latest.getByRole('button', { name: '收起状态面板与变化' }).click()
+  await latest.getByRole('button', { name: '收起状态面板' }).click()
   await page.getByRole('button', { name: '定位当前状态面板' }).press('Enter')
-  await expect(latest.getByRole('tab', { name: '状态面板 · 旅行角色卡' })).toBeFocused()
+  await expect(latest).toBeFocused()
   await expect(latest.frameLocator('iframe').getByRole('button', { name: '赶路', exact: true })).toBeInViewport({ ratio: 1 })
   const previous = page.locator(`[data-message-id="${saved.statusPanel!.current!.messageId}"]`)
   reply = '山路就在前方。'; changes = []
   await command({ type: 'generate', ...await target() })
   await expect.poll(async () => (await load()).statusPanel?.turns.length).toBe(2)
-  await expect(previous.getByRole('tab', { name: '状态面板 · 旅行角色卡' })).toBeVisible()
-  await previous.getByRole('button', { name: '展开状态面板与变化' }).click()
+  await previous.getByRole('button', { name: /状态变化/ }).click()
+  await previous.getByRole('button', { name: '旅行角色卡快照' }).click()
   await expect(previous.frameLocator('iframe').getByRole('meter', { name: '体力' })).toHaveAttribute('aria-valuenow', '3')
   await expect(previous.frameLocator('iframe').getByRole('group', { name: '面板动作' })).toHaveCount(0)
   await latest.frameLocator('iframe').getByRole('button', { name: '赶路', exact: true }).click()
@@ -1011,8 +1276,8 @@ test('归零站：固定动作和本轮选项共用状态面板，选择直接�
   expect(afterEntry.session!.messages.map(({ author }) => author)).toEqual(['initial', 'model'])
   expect(afterEntry.statusPanel?.values).toMatchObject({ phase: '副本中', place: '午夜换乘厅', clock: 6 })
   expect(afterEntry.statusPanel?.replyActions?.map(({ id }) => id)).toEqual(['inspect_sign', 'ask', 'check_carriages'])
-  expect(requests[0].tools?.map(({ function: tool }) => tool.name) ?? []).not.toContain('propose_panel_options')
-  expect(requests[1].tools?.map(({ function: tool }) => tool.name)).toEqual(['propose_status_update'])
+  expect(requests[0].tools?.map(({ function: tool }) => tool.name) ?? []).not.toContain('update_panel')
+  expect(requests[1].tools?.map(({ function: tool }) => tool.name)).toEqual(['update_panel'])
   expect(JSON.parse(requests[1].messages.at(-1)!.content)).toMatchObject({ reply, alreadyApplied: [{ label: '验票入场' }] })
   const mainRequest = JSON.stringify(requests[0].messages)
   expect(mainRequest).toContain('本轮车票已验讫')
@@ -1094,9 +1359,9 @@ test('选项读取定稿而非候选稿，已发生的动作只结算一次，�
   expect(afterRun.statusPanel?.values.hp).toBe(71)
   expect(afterRun.statusPanel?.replyActions).toBeUndefined()
   expect(requests).toHaveLength(3)
-  expect(JSON.stringify(requests[0].tools ?? [])).not.toMatch(/declare_panel_actions|propose_panel_options|propose_status_update/u)
+  expect(JSON.stringify(requests[0].tools ?? [])).not.toMatch(/declare_panel_actions|update_panel/u)
   const finish = requests[2]
-  expect(finish.tools?.map(({ function: tool }) => tool.name)).toEqual(['propose_status_update'])
+  expect(finish.tools?.map(({ function: tool }) => tool.name)).toEqual(['update_panel'])
   expect(finish.messages[0].content).toContain('不追认或补记已经发生的事')
   expect(JSON.parse(finish.messages.at(-1)!.content)).toMatchObject({ user: '我翻过栏杆。', reply: finalized })
   expect(JSON.stringify(finish.messages)).not.toContain(reply)
@@ -1113,7 +1378,7 @@ test('只启用选项时在定稿后另拟选项，按钮跟随版本并在点�
   await settle()
   const first = (await load()).statusPanel!
   expect(first.replyActions).toHaveLength(1)
-  expect(requests[1].tools?.map(({ function: tool }) => tool.name)).toEqual(['propose_panel_options'])
+  expect(requests[1].tools?.map(({ function: tool }) => tool.name)).toEqual(['update_panel'])
   expect(JSON.parse(requests[1].messages.at(-1)!.content).reply).toBe(reply)
   reply = '你绕过围栏，顺利走到门口。'
   const second = await command({ type: 'regenerate', ...await target(), messageId: first.current!.messageId })
@@ -1255,7 +1520,7 @@ test('多人会话共用一款面板时，动作只改变所选成员的状态',
   const sessionTitle = (await inspectChat(page, scene.id)).session!.title
   await page.reload(); await openSession(page, sessionTitle)
   const dialog = page.getByRole('region', { name: '初始状态面板', exact: true })
-  await dialog.getByLabel('查看成员').selectOption({ label: '同行者 · 港口面板' })
+  await dialog.getByRole('button', { name: '同行者' }).click()
   await expect(dialog.frameLocator('iframe.status-style-frame').getByRole('meter', { name: '体力' })).toHaveAttribute('aria-valuenow', '24')
   await dialog.frameLocator('iframe').getByRole('button', { name: '赶路', exact: true }).click()
   await expect(dialog.frameLocator('iframe.status-style-frame').getByRole('meter', { name: '体力' })).toHaveAttribute('aria-valuenow', '22')
@@ -1268,7 +1533,7 @@ test('多人会话共用一款面板时，动作只改变所选成员的状态',
   await command({ type: 'session.settings', sessionId: scene.id, version: after.session!.version,
     settings: { ...after.session!.settings, sceneSpeakerMode: 'model' } })
   await page.reload(); await openSession(page, sessionTitle)
-  await dialog.getByLabel('查看成员').selectOption({ label: '同行者 · 港口面板' })
+  await dialog.getByRole('button', { name: '同行者' }).click()
   reply = '要往北走，还是去找向导？'
   declaredActions = [{ id: 'north', label: '往北走', effect: { kind: 'chat.send', text: '往北走' } }]
   await dialog.frameLocator('iframe').getByRole('button', { name: '查看路牌' }).click()

@@ -67,7 +67,7 @@ describe('提供者与展示者独立装配', () => {
     const registry = new ModuleRegistry()
     registry.register(definition)
     registry.register({ ...definition, moduleId: 'display', publishContent: undefined, presentContent: () => statusResourcePresentation(design.html) })
-    const panel: StatusPanelView = { instanceId: 'first', groupId: 'game', entityRevision: 1, name: '计分板', design, values: { level: 0 }, current: null, turns: [] }
+    const panel: StatusPanelView = { instanceId: 'first', groupId: 'game', entityRevision: 1, name: '计分板', label: '计分板', design, values: { level: 0 }, current: null, turns: [] }
     const host = new SessionPresentation()
     host.addMember(entity, context, registry, resourceScope(entity, context, [message]), new Map([['first', panelResourceReceiver(panel)]]))
     const reply = { ...resource, placement: { instanceId: 'first', slot: 'score' } }

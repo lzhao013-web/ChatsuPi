@@ -8,7 +8,7 @@ import { SettingsSection } from '../components/ui/settings'
 import { EntityAvatar } from './Appearance'
 import { InitialSessions } from './InitialSessions'
 import { SceneMembers, HistoryChoice } from './SceneMembers'
-import { SceneAppearance, SceneMemberProfile, SceneFieldScopes, sceneCatalog, sceneFields } from './SceneConfiguration'
+import { SceneAppearance, SceneMemberProfile, sceneCatalog } from './SceneConfiguration'
 import { ModuleEditorTabs, type EntityEditorTab } from './ModuleEditorTabs'
 import { ModuleAssembly } from './ModuleAssembly'
 import { ModulePicker } from './ModuleCatalog'
@@ -57,7 +57,7 @@ export function SceneEditor({ editor, state, save, deleteScene, close }: {
   const owner = member ? sceneMember(member, options) : { name, appearance: options.appearance, imageLibrary: options.imageLibrary }
   const change = (items: ModuleInstance[]) => {
     if (member) updateMember({ ...profile, instances: items })
-    else patch({ instances: items, memberFields: options.memberFields?.filter(id => sceneFields(state, items).some(f => f.id === id)) })
+    else patch({ instances: items })
   }
   const dirty = !!batch?.length || JSON.stringify(initial) !== JSON.stringify(ids) || name !== (scene?.name ?? '') || background !== (scene?.background ?? '') || JSON.stringify(options) !== JSON.stringify(scene?.options ?? {})
   const cancel = async () => {
@@ -166,7 +166,6 @@ export function SceneEditor({ editor, state, save, deleteScene, close }: {
         change([...instances, { instanceId, moduleId: m.moduleId, configVersion: m.configVersion, name: start?.name ?? m.name, enabled: true, config: structuredClone(start?.config ?? m.defaultConfig) }])
         select(instanceId); setCatalog(false)
       }} /> : (editing || !member) && <section className="module-editor-main" {...(!editing && panelProps('modules'))}>
-        {!editing && <SceneFieldScopes state={state} options={options} change={patch} />}
         <ModuleAssembly key={memberId ?? 'scene'} mode="entity" sceneMemberFields={editing ? undefined : options.memberFields ?? []} items={instances} change={change} contentOwner={{ name: owner.name, appearance: owner.appearance, imageLibrary: owner.imageLibrary }}
           selectedId={instances.some(i => i.instanceId === selected) ? selected : instances[0]?.instanceId ?? null} select={select} modules={modules} installedIds={installed.map(i => i.instanceId)} identity={i => i.instanceId}
           openCatalog={() => setCatalog(true)} global={state.global} books={state.global.worldBooks} persona={state.global.personas.find(p => p.id === state.global.defaultUserPersonaId)}

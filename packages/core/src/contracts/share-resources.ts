@@ -5,6 +5,7 @@ import type { GlobalConfiguration } from './configuration'
 import type { EntityFile, SceneFile, ShareResources } from './exchange'
 import type { ModuleDescriptor } from './presets'
 import { worldBookIds } from './world-books'
+import { panelUpdateModeSchema } from './status-panel'
 import { speechSpeakerSchema } from './speech'
 import { processingStepSchema, type ProcessingStep } from './processing'
 import type { ImagePreset } from './illustration'
@@ -109,10 +110,15 @@ export function shareReferences(content: Source, catalog: ModuleDescriptor[], di
       switch (binding) {
         case 'panel': {
           const styleId = z.uuid().nullable().parse(value)
+          const update = panelUpdateModeSchema.optional().parse(config.update)
+          if (update?.mode === 'external') single('models', update.model, model => { config.update = { ...update, model } })
           if (styleId) panels.set('templateId' in item ? item.templateId : item.instanceId, styleId)
           single('statusPanels', styleId, id => {
             config[field] = id
-            if (!id && 'options' in content && owner.instances === content.options.instances) delete content.options.memberFields
+            if (!id) {
+              delete config.memberFields
+              if ('options' in content && owner.instances === content.options.instances) delete content.options.memberFields
+            }
           })
           break
         }
@@ -210,6 +216,6 @@ export function shareImport(content: Source & ShareResources, catalog: ModuleDes
   })
   let warning = warnings.length ? `缺少 ${warnings.join('、')}，影响${[...affected].join('、')}。导入时跳过缺失项。` : ''
   if (updates.length) warning += `「${updates.map(u => u.name).join('」「')}」将跳过缺失的面板资料。`
-  if (modelUsers.size) warning += `${[...modelUsers].join('、')}缺少指定的处理模型，将跟随会话模型。`
+  if (modelUsers.size) warning += `${[...modelUsers].join('、')}缺少指定的处理或面板结算模型，确认导入后将跟随会话模型。`
   return { bindings, missing, panels, updates, random, warning, onlyBooksMissing: !modelUsers.size && warnings.length === 1 && missing.worldBooks.size > 0 }
 }

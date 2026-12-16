@@ -1,8 +1,10 @@
 import { isDeepStrictEqual } from 'node:util'
 import type { Session } from '../contracts/chat'
-import { statusStateKey, statusValues } from '../contracts/status-panel'
+import { sceneMemberFields, statusStateKey, statusValues } from '../contracts/status-panel'
 import type Database from 'better-sqlite3'
-import type { DeclaredPanelAction, ReplyActionKind, StatusActionRecord, StatusField, StatusTurnView, StatusValues } from '../contracts/status-panel'
+import type { ResourceSlot } from '../contracts/entity-content'
+import type { PanelResourceRef } from '../contracts/processing-resume'
+import type { PanelPlacement, DeclaredPanelAction, ReplyActionKind, StatusActionRecord, StatusField, StatusTurnView, StatusValues } from '../contracts/status-panel'
 
 export const statusTables = `CREATE TABLE status_turns (
   run_id TEXT PRIMARY KEY REFERENCES chat_runs(id) ON DELETE CASCADE,
@@ -12,6 +14,7 @@ export const statusTables = `CREATE TABLE status_turns (
 export interface StatusTurn extends Omit<StatusTurnView, 'runId' | 'messageId' | 'retryable' | 'actions'> {
   instanceId: string
   groupId: string
+  label?: string
   origin: StatusValues
   fields: StatusField[]
   protectedFields: string[]
@@ -21,6 +24,9 @@ export interface StatusTurn extends Omit<StatusTurnView, 'runId' | 'messageId' |
   nextActions?: DeclaredPanelAction[]
   optionKinds?: ReplyActionKind[]
   fixedActionLabels?: string[]
+  slots?: readonly ResourceSlot[]
+  candidates?: PanelResourceRef[]
+  placements?: PanelPlacement[]
   material: { user: string | null; reply: string; finalReply?: string } | null
 }
 
@@ -40,8 +46,9 @@ export class StatusStore {
   /** 公共状态不属于任何回复版本。过期的跨会话结算不能覆盖后来写入的值。 */
   saveSceneValues(session: Session, instanceId: string, groupId: string, base: StatusValues, values: StatusValues): boolean {
     const scene = session.scene
-    if (!scene?.options?.instances?.some(i => i.instanceId === instanceId)) return true
-    const personal = new Set(scene.options.memberFields)
+    const panel = scene?.options?.instances?.find(i => i.instanceId === instanceId)
+    if (!scene || !panel) return true
+    const personal = new Set(sceneMemberFields(panel, scene.options))
     const binding = statusStateKey(instanceId, groupId)
     return this.db.transaction(() => {
       const read = this.db.prepare('SELECT values_json FROM scene_status WHERE scene_id=? AND binding=? AND owner=?').pluck()
@@ -65,15 +72,23 @@ export class StatusStore {
     })()
   }
 
-  selected(runIds: string[]): Map<string, StatusTurn> {
+  selected(runIds: string[]): Map<string, StatusTurn[]> {
     const rows = this.db.prepare('SELECT run_id, data_json FROM status_turns WHERE run_id IN (SELECT value FROM json_each(?))')
       .all(JSON.stringify(runIds)) as { run_id: string; data_json: string }[]
-    return new Map(rows.map(({ run_id, data_json }) => [run_id, JSON.parse(data_json) as StatusTurn]))
+    const result = new Map<string, StatusTurn[]>()
+    for (const { run_id, data_json } of rows) {
+      const turns = result.get(run_id) ?? []
+      turns.push(JSON.parse(data_json) as StatusTurn)
+      result.set(run_id, turns)
+    }
+    return result
   }
 
   save(runId: string, turn: StatusTurn): void {
-    this.db.prepare('INSERT INTO status_turns (run_id, data_json) VALUES (?, ?) ON CONFLICT (run_id) DO UPDATE SET data_json = excluded.data_json')
-      .run(runId, JSON.stringify(turn))
+    // 投递结果由回复资源表保存。只有仍可结算的回合需要留存候选资源和位置。
+    const record = turn.material ? turn : { ...turn, candidates: undefined, slots: undefined, placements: undefined }
+    this.db.prepare('INSERT INTO status_turns (run_id, instance_id, data_json) VALUES (?, ?, ?) ON CONFLICT (run_id, instance_id) DO UPDATE SET data_json = excluded.data_json')
+      .run(runId, turn.instanceId, JSON.stringify(record))
   }
 
   lastRequest(runId: string): number {

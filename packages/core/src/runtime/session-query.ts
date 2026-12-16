@@ -36,6 +36,7 @@ import type { ChatDependencies } from './chat-dependencies'
 import { projectReferences } from '../context/references'
 import { previewContext } from '../context/compile'
 import { diagnoseInstance, type DiagnosticView } from './session-diagnostics'
+import { sceneMemberFields } from '../contracts/status-panel'
 
 export class SessionQuery {
   private readonly memory: MemoryStore
@@ -172,8 +173,10 @@ export class SessionQuery {
         const binding = i.enabled && scoped.statusPanel(i)
         if (!binding) continue
         const { group, initialValues } = binding
-        const values = this.status.sceneValues(scene.id, i.instanceId, group.id, '', group.fields, initialValues, scene.options?.memberFields)
-        sceneStatus[scene.id] = Object.fromEntries(Object.entries(values).filter(([id]) => !scene.options?.memberFields?.includes(id)))
+        const personal = sceneMemberFields(i, scene.options)
+        const values = this.status.sceneValues(scene.id, i.instanceId, group.id, '', group.fields, initialValues, personal)
+        const panels = sceneStatus[scene.id] ??= {}
+        panels[i.instanceId] = Object.fromEntries(Object.entries(values).filter(([id]) => !personal.includes(id)))
       }
     }
     const catalog = {
@@ -200,18 +203,19 @@ export class SessionQuery {
       const includes = resourceScope(member, view.context, view.messages)
       const result = sessionModules(this.memory, this.status, base, member, view, { processing: new ProcessingStore(this.store.db), replies: publications.filter(includes), illustrations: illustrationResources, entities: () => entities, settling: this.runs.settling(view.id) })
       if (!session.scene || session.scene.memberIds.includes(member.id)) {
-        const panel = result.panel?.view
-        presentation.addMember(member, view.context, result.registry, includes, panel && new Map([[panel.instanceId, panelResourceReceiver(panel)]]))
+        const receivers = new Map(result.panels.map(({ view }) => [view.instanceId, panelResourceReceiver(view)]))
+        presentation.addMember(member, view.context, result.registry, includes, receivers)
       }
       return result
     }
-    const { books, registry, shared, panel } = scopeMember(entity, session, scoped)
+    const { books, registry, shared, panels } = scopeMember(entity, session, scoped)
+    const statusPanels = panels.map(p => p.view)
     const options = session.scene?.options
     const environment = options?.instances ?? []
     // 环境只读公共字段和场景默认配置，切换下一位不应切换公共画面。
     const sceneRegistry = session.scene && registry.withRuntimeContext({
       imageLibrary: options?.imageLibrary, entityAppearance: options?.appearance, publicField: undefined,
-      statusCurrent: new Map(environment.map(i => [i.instanceId, sceneStatus[session.scene!.id] ?? {}])),
+      statusCurrent: new Map(environment.map(i => [i.instanceId, sceneStatus[session.scene!.id]?.[i.instanceId] ?? {}])),
     }).withEntityContent({ name: session.scene.name, appearance: options?.appearance, imageLibrary: options?.imageLibrary, instances: environment })
     const visuals = sceneRegistry
       ? environment.filter(i => i.enabled).map(i => sceneRegistry.visuals(i)).find(Boolean)
@@ -222,9 +226,10 @@ export class SessionQuery {
       const context = this.store.scenes.context(session.id, id)!
       const member = participatingEntity(entities.find(e => e.id === id)!, options, scoped, context)
       const memberSession = { ...session, entityId: id, context: { ...context, entries: [...context.entries, ...publicMessages] } }
-      const scopedMember = id === session.entityId ? { panel, registry } : scopeMember(member, memberSession, this.dependencies.registry.forSession(resolveSessionSettings(global, speakerSettings(memberSession)).scope))
+      const scopedMember = id === session.entityId ? { panels, registry } : scopeMember(member, memberSession, this.dependencies.registry.forSession(resolveSessionSettings(global, speakerSettings(memberSession)).scope))
       const look = member.instances.filter(i => !environment.includes(i) && activeInstance(context, i)).map(i => scopedMember.registry.visuals(i)).find(Boolean)?.look
-      return [id, { entity: member, look, context, rules: session.scene!.rulesBySpeaker![id], panel: scopedMember.panel?.view ?? null }]
+      const views = scopedMember.panels.map(p => p.view)
+      return [id, { entity: member, look, context, rules: session.scene!.rulesBySpeaker![id], panels: views, panel: views[0] ?? null }]
     }))
     const speakerId = session.scene && entity.id
     const history = mode === 'workspace' ? this.tools.workspace(session.id, executions, speakerId) : null
@@ -247,7 +252,7 @@ export class SessionQuery {
         retry: latest && canRetry(latest) ? { runId: latest.id, result: latest.result } : null,
         resume: latest && retained ? { runId: latest.id, result: latest.result, issue: retained.issue } : null },
       worldBookPreview: preview.ok ? { ok: true, books: describeWorldBookActivity(preview.value, session, global.worldBooks ?? [], null) } : { ok: false, error: preview.error },
-      moduleIssues, replyRegex, tools, executions, dismissedRunIds, statusPanel: panel?.view ?? null,
+      moduleIssues, replyRegex, tools, executions, dismissedRunIds, statusPanels, statusPanel: statusPanels[0] ?? null,
       memoryWriteMessageIds: memoryWriteMessageIds(session, executions, toolCalls), memoryBooks: books.map(({ instanceId, scope, name, revision, entries, id }) => ({ instanceId, scope, name, revision, entries, lockedBy: this.runs.memoryOwner(id) })),
       ...(visuals && { visuals }), ...presentation.distribute(publications), illustrations: illustrations.list(session.id), toolCalls, toolGroups: groups,
       toolConnectionKey: toolConnectionKey(resolved.connection),
@@ -273,7 +278,7 @@ export class SessionQuery {
     return { ok: true, books, budget: contextBudget(resolved.model, contextWindow, total, enabled.length > 0) }
   }
   async previewInput(query: ChatInputPreviewQuery): Promise<ChatInputPreview> {
-    const { session, operation, resolved, registry, entity, groups, draftId, compiled, tools: enabledTools, plan, retained, processingTrigger, global } = await this.compileInputPreview(query)
+    const { session, operation, resolved, registry, entity, groups, draftId, compiled, tools: enabledTools, plan, retained, processingTrigger, global, settlements, panels } = await this.compileInputPreview(query)
     if (!compiled.ok) return { ok: false, error: compiled.error }
     if (compiled.value.messages.some(hasImageInput)) {
       const reported = this.dependencies.reportedImageInput?.(resolved.connection.id, resolved.model.provider.modelId)
@@ -289,7 +294,11 @@ export class SessionQuery {
       ok: true,
       speakerId: entity.id,
       scope: draftId ? 'draft' : operation.result.kind === 'replace' ? 'replacement' : operation.result.kind === 'extend' ? 'continuation' : 'saved',
-      processing: plan.map(p => retained && p.stage === 'before' ? `发送前 · ${p.name} · 不重新执行` : planLine(p, processingTrigger)),
+      processing: [...plan.map(p => retained && p.stage === 'before' ? `发送前 · ${p.name} · 不重新执行` : planLine(p, processingTrigger)),
+        ...panels.flatMap(({ view }) => {
+          const settlement = settlements.get(view.instanceId)
+          return settlement ? [`面板更新 · 外部调用 · ${settlement.connection.name} · ${settlement.profile.name}${panels.length > 1 ? ` · ${view.label}` : ''}`] : []
+        })],
       window, modelName: resolved.profile.name, ...description,
       budget: contextBudget(resolved.model, window.contextWindow, description.total, tools.length > 0),
       automatic: !retained && settings?.mode === 'auto' && window.contextWindow !== null && description.total >= window.contextWindow * settings.trigger / 100,

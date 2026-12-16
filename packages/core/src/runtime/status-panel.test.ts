@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { getCurrentTools, type ToolCall } from '@earendil-works/pi-ai'
-import { settleStatus, statusBudget } from './status-panel'
+import { settleStatus, stagePanelBatch, stagePanelProposal, statusBudget, statusTurn } from './status-panel'
+import type { SettlementInput } from '../contracts/processing-resume'
 import type { StatusTurn } from '../storage/status-store'
 import { assistant, responseStream, testModel } from '../../test-fixtures/pi'
 
@@ -17,10 +18,9 @@ function settle(withChanges: boolean, args: ToolCall['arguments']) {
   return settleStatus(turn, { model: testModel, signal: new AbortController().signal, options: {}, budget: { requests: 1, calls: 1 },
     streamFn: (_model, context) => {
       const [tool] = getCurrentTools(context.messages)
-      expect(tool.name).toBe(withChanges ? 'propose_status_update' : 'propose_panel_options')
+      expect(tool.name).toBe('update_panel')
       expect(tool.parameters).toMatchObject({ properties: { actions: { type: 'array', maxItems: 4, items: { properties: { id: { pattern: '^[a-z][a-z0-9_]{0,31}$' }, effect: expect.any(Object) } } } } })
-      const { required } = tool.parameters as { required: string[] }
-      expect(required).toEqual([withChanges ? 'changes' : 'actions'])
+      expect(Object.keys((tool.parameters as { properties: object }).properties)).toEqual(withChanges ? ['changes', 'actions'] : ['actions'])
       const response = assistant('')
       response.stopReason = 'toolUse'
       response.content = [{ type: 'toolCall', id: 'options', name: tool.name, arguments: args }]
@@ -46,6 +46,77 @@ it('单字段设置按钮能保存，多字段设置按钮不能随数值结算�
   expect(await settle(false, { actions: [button] })).toMatchObject({ nextActions: [button] })
   const invalid = { ...button, effect: { ...button.effect, changes: [...changes, ...changes] } }
   expect(await settle(true, { changes: [], actions: [invalid] })).toMatchObject({ state: 'applied', optionsIssue: expect.stringContaining('effect.changes') })
+})
+
+function panelInput(): SettlementInput {
+  const base = { hp: 5, other: '只读' }
+  return { view: { instanceId: 'panel', groupId: 'group', design: { fields: [
+    { id: 'hp', label: '体力', kind: 'number', model: true, initial: 5, min: 0, max: 10 },
+    { id: 'other', label: '描述', kind: 'text', model: false, initial: '只读' },
+  ] } }, base, origin: base, inputActions: [], originActions: [], actionCursor: 0, optionKinds: [], protectedFields: [],
+  slots: [{ slot: 'cover', type: 'image', label: '封面' }], update: { mode: 'tool' } }
+}
+
+it('主模型暂存更新，不重复扣数，不调用或禁用工具时不发起外部结算', () => {
+  const frame = panelInput()
+  expect(statusTurn(frame, null, '休息。', true)).toMatchObject({ state: 'applied', material: null, values: { hp: 5 } })
+  const update = { changes: [{ field: 'hp', delta: -1 }] }
+  stagePanelProposal(frame, update)
+  expect(() => stagePanelProposal(frame, update)).toThrow('重复修改')
+  expect(() => stagePanelProposal(frame, { changes: [{ field: 'other', value: '修改' }] })).toThrow('不允许修改')
+  expect(() => stagePanelProposal(frame, { actions: [] })).toThrow()
+  expect(() => stagePanelProposal(frame, { placements: [{ slot: 'cover', resourceId: crypto.randomUUID() }] })).toThrow('资源 ID')
+  expect(statusTurn(frame, null, '继续。', false).values.hp).toBe(5)
+  expect(statusTurn(frame, null, '继续。', true)).toMatchObject({ state: 'applied', material: null, values: { hp: 4 } })
+})
+
+it('多面板批次不能部分暂存，也不能覆盖已经暂存的投递', () => {
+  const a = panelInput(), b = panelInput(), resourceId = crypto.randomUUID()
+  b.view.instanceId = 'second'
+  const frames = [a, b]
+  const hp = (panelId: string, delta: number) => ({ panelId, changes: [{ field: 'hp', delta }] })
+  const result = () => frames.map(frame => statusTurn(frame, null, '继续。', true).values.hp)
+  expect(() => stagePanelBatch(frames, { updates: [hp('panel', -1), hp('second', 12)] })).toThrow()
+  expect(() => stagePanelBatch(frames, { updates: [hp('panel', -1), hp('panel', 1)] })).toThrow('合并')
+  expect(result()).toEqual([5, 5])
+  a.candidates = b.candidates = [{ resourceId, type: 'image', label: '本轮插画' }]
+  const placements = [{ slot: 'cover', resourceId }]
+  stagePanelBatch(frames, { updates: [{ ...hp('second', 2), placements }] })
+  expect(() => stagePanelBatch(frames, { updates: [{ ...hp('panel', -2), placements }] })).toThrow('同一资源')
+  expect(result()).toEqual([5, 7])
+  b.update = { mode: 'external', model: null }
+  expect(() => stagePanelBatch(frames, { updates: [hp('second', 1)] })).toThrow('未启用工具更新')
+})
+
+it('工具的变化依据必须出现在正式保存的本轮正文或输入里', () => {
+  const frame = panelInput()
+  frame.inputActions.push({ id: 'rest', label: '休息', event: '刚休息过', changes: [{ field: 'hp', before: 4, value: 5 }] })
+  stagePanelProposal(frame, { changes: [{ field: 'hp', delta: -1, evidence: '又消耗一点' }] })
+  expect(statusTurn(frame, null, '又消耗一点', true).values.hp).toBe(4)
+  expect(statusTurn(frame, null, '继续休息', true)).toMatchObject({ values: { hp: 5 }, optionsIssue: expect.stringContaining('新变化') })
+})
+
+it('仅投递也能外部调用，模型只看到可引用的元数据，不会收到本机图片 ID', async () => {
+  const frame = panelInput(), resourceId = crypto.randomUUID(), assetId = crypto.randomUUID()
+  frame.update = { mode: 'external', model: null }
+  frame.protectedFields = ['hp']
+  frame.candidates = [{ resourceId, assetId, label: '附图', type: 'image' }]
+  const turn = statusTurn(frame, '放到封面', '好。', true)
+  expect(turn.state).toBe('pending')
+  const placements = [{ slot: 'cover', resourceId }]
+  const result = await settleStatus(turn, { model: testModel, signal: new AbortController().signal, options: {}, budget: { requests: 1, calls: 1 },
+    streamFn: (_model, context) => {
+      const [tool] = getCurrentTools(context.messages)
+      expect(Object.keys((tool.parameters as { properties: object }).properties)).toEqual(['placements'])
+      expect(JSON.stringify(context.messages)).toContain(resourceId)
+      expect(JSON.stringify(context.messages)).not.toContain(assetId)
+      const response = assistant('')
+      response.stopReason = 'toolUse'
+      response.content = [{ type: 'toolCall', id: 'cover', name: tool.name, arguments: { placements } }]
+      return responseStream(response)
+    },
+  })
+  expect(result).toMatchObject({ state: 'applied', placements, values: { hp: 5 } })
 })
 
 const used = { requests: 1, calls: 0, milliseconds: 10_000 }

@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util'
+import { sceneMemberFields } from '../contracts/status-panel'
 import { entriesFor } from '../context/compile'
 import type { Scene } from '../contracts/chat'
 import { resolveSessionSettings, type GlobalConfiguration } from '../contracts/configuration'
@@ -24,10 +25,16 @@ export function validateSceneOptions(registry: ModuleRegistry, { memberIds, opti
     if (profile.instances) registry.validate(profile.instances)
   }
   registry.validate(modules, 'scene')
-  const fields = modules.flatMap(i => registry.statusPanel(i)?.group.fields ?? [])
-  const personal = new Set(options?.memberFields)
-  for (const key of personal) if (!fields.some(f => f.id === key)) throw new ToolError('请重新选择按成员保存的面板字段')
-  for (const f of fields) if (f.kind === 'number' && f.maxFrom && personal.has(f.maxFrom) !== personal.has(f.id)) throw new ToolError('数值和它的动态上限需要使用相同的保存范围')
+  if (options?.memberFields?.length && modules.filter(i => registry.statusPanel(i)).length > 1) {
+    throw new ToolError('多块场景面板请在各实例的 config.memberFields 中分别指定按成员保存的字段。')
+  }
+  for (const instance of modules) {
+    const fields = registry.statusPanel(instance)?.group.fields
+    if (!fields) continue
+    const personal = new Set(sceneMemberFields(instance, options))
+    for (const key of personal) if (!fields.some(f => f.id === key)) throw new ToolError('请重新选择按成员保存的面板字段')
+    for (const f of fields) if (f.kind === 'number' && f.maxFrom && personal.has(f.maxFrom) !== personal.has(f.id)) throw new ToolError('数值和它的动态上限需要使用相同的保存范围')
+  }
 }
 
 /** 调用者已在同一事务内核对场景修订号并写入新配置。 */

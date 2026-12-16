@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import type { ImageContent } from '@earendil-works/pi-ai'
-import { contentRefSchema, type ContentKind, type SlottedResource, type ContentRef, type ContentSnapshot, type EntityContentReader } from './entity-content'
+import { contentRefSchema, type ContentKind, type ResourceSlot, type SlottedResource, type ContentDraft, type ContentRef, type ContentSnapshot, type EntityContentReader } from './entity-content'
 
 import { parseStatusTemplate, statusConditionSchema as conditionSchema, statusContentSlots, statusIdentifier as fieldId, statusTemplateTagList, type StatusCondition } from './status-template'
 
@@ -10,7 +10,7 @@ const words = z.string().max(600)
 const item = z.string().trim().min(1).max(120)
 const list = z.array(item).max(12)
 const number = z.number().min(-1_000_000).max(1_000_000)
-const common = { id: fieldId, label, model: z.boolean().describe('允许模型在正文后自动结算此字段。'),
+const common = { id: fieldId, label, model: z.boolean().describe('允许模型自动结算此字段。'),
   modelAction: z.boolean().optional().describe('仅用于 choice 类型的设置开关，明确设为 true 才允许模型提出切换按钮。不要用于剧情阶段或资源。'), rule: words.optional() }
 const fieldSchema = z.discriminatedUnion('kind', [
   z.strictObject({ ...common, kind: z.literal('number'), min: number, max: number, initial: number, maxFrom: fieldId.optional() }),
@@ -97,9 +97,65 @@ export function replyActionDeclarationSchema(allowed: ReplyActionKind[]) {
   const [first, ...other] = [sendEffect, toggleEffect].filter(option => allowed.includes(option.shape.kind.value))
   if (!first) throw new Error('拟定选项至少需要一种已开放的行为')
   const effect = z.discriminatedUnion('kind', [first, ...other])
-  return z.strictObject({ actions: z.array(z.strictObject({ ...actionIdentity, effect })).max(4) }).superRefine(({ actions }, ctx) => {
-    if (new Set(actions.map(({ id }) => id)).size !== actions.length) ctx.addIssue({ code: 'custom', path: ['actions'], message: '按钮标识不可重复' })
-  })
+  return z.strictObject({ actions: z.array(z.strictObject({ ...actionIdentity, effect })).max(4)
+    .refine(actions => new Set(actions.map(action => action.id)).size === actions.length, '按钮标识不可重复') })
+}
+
+const panelContent = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('text'), value: z.string().trim().min(1).max(4000) }),
+  z.strictObject({ kind: z.literal('number'), value: z.number() }),
+  z.strictObject({ kind: z.literal('boolean'), value: z.boolean() }),
+  z.strictObject({ kind: z.literal('list'), value: z.array(z.string().trim().min(1).max(400)).min(1).max(32) }),
+])
+export interface PanelCapabilities {
+  fields: StatusField[]
+  protectedFields: string[]
+  optionKinds?: ReplyActionKind[]
+  slots?: readonly ResourceSlot[]
+}
+export const writableStatusField = (panel: PanelCapabilities, field: StatusField) => field.model && !panel.protectedFields.includes(field.id)
+function panelUpdateShape(panel: PanelCapabilities) {
+  const { optionKinds, slots } = panel
+  const options = optionKinds?.length ? replyActionDeclarationSchema(optionKinds) : undefined
+  const placement = slots?.length ? z.strictObject({
+    slot: z.enum(slots.map(item => item.slot)),
+    resourceId: z.uuid().optional().describe('可投递资源 ID。与 content 二选一。'),
+    content: panelContent.optional().describe('仅直接投递文本、数值、是/否或列表，不改变状态。'),
+  }).refine(item => (item.resourceId === undefined) !== (item.content === undefined), '请在 resourceId 和 content 中只填一项。') : undefined
+  return {
+    ...(panel.fields.some(field => writableStatusField(panel, field)) && { changes: statusProposalSchema.shape.changes.optional() }),
+    ...(options && { actions: options.shape.actions.optional() }),
+    ...(placement && { placements: z.array(placement).optional() }),
+  }
+}
+export function panelUpdateSchema(panel: PanelCapabilities) {
+  return z.strictObject(panelUpdateShape(panel)).refine(proposal => Object.keys(proposal).length > 0, '请至少提交一项已开放的更新，没有变化时请传空数组。') as z.ZodType<PanelProposal>
+}
+export type PanelBatch = { updates: (PanelProposal & { panelId: string })[] }
+export interface PanelTarget extends PanelCapabilities {
+  instanceId: string; name: string; evidenceRequired: string[]; fixedActions?: string[]
+}
+export function panelBatchSchema(targets: readonly PanelTarget[]) {
+  const variants = targets.map(t => z.strictObject({ panelId: z.literal(t.instanceId), ...panelUpdateShape(t) }))
+  return z.strictObject({ updates: z.array(z.union(variants)).min(1).max(targets.length) }) as z.ZodType<PanelBatch>
+}
+export interface PanelPlacement { slot: string; resourceId?: string; content?: z.infer<typeof panelContent> }
+export interface PanelProposal {
+  changes?: z.infer<typeof statusProposalSchema>['changes']
+  actions?: DeclaredPanelAction[]
+  placements?: PanelPlacement[]
+}
+export const panelToolName = 'update_panel'
+
+export function panelUpdateInstructions(panel: PanelCapabilities) {
+  const { fields, optionKinds, slots } = panel
+  const writable = fields.filter(field => writableStatusField(panel, field))
+  return [
+    writable.length && `changes 只结算本轮确实发生的变化。遵守 rule，用 {field,value} 设值，明确增减量用 {field,delta}。不从含糊描写臆测数值。文本和列表描述当前状态，不累计历史。可写字段：${JSON.stringify(writable.map(field => ({ ...field, initial: undefined, modelAction: undefined })))}`,
+    optionKinds?.length && `actions 只为回复末尾仍待用户决定的行动提供选项，最多四个。不要重复固定按钮或已发生的行动。chat.send 提交意图而不保证结果。允许类型：${optionKinds.join('、')}。`,
+    optionKinds?.includes('status.change') && `status.change 只能用一项 {field,value} 切换到另一已授权选项：${JSON.stringify(fields.filter(statusFieldAllowsModelAction).map(({ id, label, choices }) => ({ id, label, choices })))}`,
+    slots?.length && `placements 用 {slot,resourceId} 或 {slot,content} 投递匹配类型的资源。不重复嵌入正文。可用位置：${JSON.stringify(slots)}`,
+  ].filter(Boolean).join('\n')
 }
 
 export function statusActionEffect(action: StatusAction): PanelActionEffect {
@@ -234,7 +290,7 @@ export const statusPanelAuthoringGuide = [
   `任何元素都可用 data-when 属性按当前字段值条件渲染，例如 data-when='{"field":"energy","op":"lte","value":2}'，CSS 可用 :has() 感知它是否出现。op 为 eq/ne/lt/lte/gt/gte（大小比较只用于数值），列表用 contains/notContains。value 可用常量或 {"field":"另一个字段ID"}。`,
   'CSS 中 [data-layout-root] 是模板根，[data-field] 是字段（数值与选项有 data-value），[data-action="动作ID"] 是按钮。@container status-panel 可按面板宽度调整。主题变量有 --status-canvas、--status-ink、--status-muted、--status-line、--status-accent，html[data-theme] 可区分明暗。',
   '只改旧模板样式时保留原空标签：panel-field、panel-actions、panel-content、panel-resources。旧按钮区 [data-kind="actions"] 和 [data-kind="reply-actions"] 内的 .status-action-list 才是 [data-action-item] 的直接父级。改用新绑定会停用整张面板的旧组件样式，须一并改写布局和 CSS。',
-  '固定动作的 chat.send 发送文字，chat.draft 预填草稿，chat.generate 直接生成，status.change 保存 changes，可加 generateReply:true。modelActions 只开放正文定稿后的 chat.send（把行动意图送入下一轮）或 status.change（切换设置）。已发生的行为不出确认按钮。',
+  '固定动作的 chat.send 发送文字，chat.draft 预填草稿，chat.generate 直接生成，status.change 保存 changes，可加 generateReply:true。modelActions 只开放 chat.send（把行动意图送入下一轮）或 status.change（切换设置）。已发生的行为不出确认按钮。',
   '字段的 model 决定是否自动结算。modelAction 仅用于非剧情的 choice 设置字段，明确设为 true 才能切换，不继承 model。编辑已有字段时，省略 modelAction 保留原有授权。',
 ].join('\n')
 
@@ -248,9 +304,32 @@ export const statusPanelAuthoringExample = {
 export const statusPanelModuleId = 'status-panel'
 export const statusPanelConfigVersion = 2
 const contentBindings = z.record(fieldId, contentRefSchema).optional()
-export const statusPanelBindingSchema = z.strictObject({ contentBindings, styleId: z.uuid().nullable(), initialValues: z.record(fieldId, statusValueSchema).optional() })
+export const panelUpdateModeSchema = z.discriminatedUnion('mode', [
+  z.strictObject({ mode: z.literal('tool') }),
+  z.strictObject({ mode: z.literal('external'), model: z.uuid().nullable().describe('全局模型配置 ID，null 跟随本轮发言模型。') }),
+])
+export type PanelUpdateMode = z.infer<typeof panelUpdateModeSchema>
+export const statusPanelBindingSchema = z.strictObject({ contentBindings, memberFields: z.array(fieldId).optional(), styleId: z.uuid().nullable(), initialValues: z.record(fieldId, statusValueSchema).optional(), update: panelUpdateModeSchema.optional() })
+
+/** 旧装配未存调用方式。只投递资源的面板不应因升级多发请求。 */
+export function panelUpdateMode(binding: StatusPanelBinding, group?: Pick<StatusPanel, 'fields' | 'modelActions' | 'replyChoices'>): PanelUpdateMode {
+  if (binding.update) return binding.update
+  return group && (group.fields.some(field => field.model) || availableReplyActions(group).length)
+    ? { mode: 'external', model: null } : { mode: 'tool' }
+}
 
 export type StatusPanelBinding = z.infer<typeof statusPanelBindingSchema>
+
+/** 旧场景只有一块公共面板，按成员保存的字段原先挂在场景上。 */
+export function sceneMemberFields(instance: { config: Record<string, unknown> }, options?: { memberFields?: string[] }) {
+  return statusPanelBindingSchema.safeParse(instance.config).data?.memberFields ?? options?.memberFields ?? []
+}
+export function isMemberStatusField(draft: ContentDraft, ref: ContentRef, legacy?: string[]) {
+  const { source } = ref
+  if (!legacy || source === 'entity' || !('$instance' in source)) return false
+  const panel = draft.instances.find(i => i.instanceId === source.$instance && i.moduleId === statusPanelModuleId)
+  return !!panel && sceneMemberFields(panel, { memberFields: legacy }).some(id => ref.key.endsWith(`:${id}`))
+}
 
 const styleIdentity = { id: z.uuid(), name: z.string().trim().min(1).max(120) }
 // 旧 layout 只作为待修复的原始数据留在磁盘，不进入运行时契约。
@@ -324,11 +403,12 @@ export const statusDesignRequestSchema = z.discriminatedUnion('mode', [
 ])
 export type StatusDesignRequest = z.infer<typeof statusDesignRequestSchema>
 
-export const statusAssemblyTargetSchema = z.strictObject({ kind: z.enum(['entity', 'session']).describe('entity 指实体，session 仅指单聊。多人会话请使用目标成员的实体 ID。'), target: z.string().trim().min(1).max(120).describe('优先用用户引用或本任务工具结果中的 ID。kind=entity 用 entityId，只配置实体默认面板。kind=session 用 sessionId，同时纳入该单聊。没有 ID 时才用对应对象的准确名称。') })
+export const statusAssemblyTargetSchema = z.strictObject({ instanceId: z.uuid().optional().describe('多块面板时指定要读取或修改的实例 ID。'), kind: z.enum(['entity', 'session']).describe('entity 指实体，session 仅指单聊。多人会话请使用目标成员的实体 ID。'), target: z.string().trim().min(1).max(120).describe('优先用用户引用或本任务工具结果中的 ID。kind=entity 用 entityId，只配置实体默认面板。kind=session 用 sessionId，同时纳入该单聊。没有 ID 时才用对应对象的准确名称。') })
 const draftId = z.uuid().optional().describe('本会话本成员预览返回的草稿 ID，与 design 二选一。')
 const exactlyOneDesign = ({ design, draftId }: { design?: StatusPanel; draftId?: string }) => (design === undefined) !== (draftId === undefined)
 const designChoice = '请在 design 和 draftId 中只提供一项。'
 export const statusAssemblySchema = statusAssemblyTargetSchema.extend({
+  create: z.literal(true).optional().describe('追加独立面板时传 true，不传 instanceId。'),
   name: z.string().trim().min(1).max(120), draftId,
   design: statusPanelSchema.optional().describe(`不传 draftId 时须提供完整的 fields 和 html。修改时，省略 actions、contextRules、modelActions、replyChoices 或 css 会沿用当前值。传 [] 清空对应的动作或联动数组，传 css:"" 清空样式表。停用本轮选项传 modelActions:[]，同时覆盖旧版 replyChoices 的许可。按 draftId 装配时，若沿用现有配置会改变草稿，请把需保留或清空的配置写进草稿重新预览。
 基于原草稿调整：preview_status_panel({source:{kind:"draft",draftId,patch:{css:"..."}}})。patch 按 design 顶层字段替换，数组须完整提供。装配时使用最新预览返回的 draftId，不传 patch。
@@ -488,8 +568,9 @@ export interface StatusTurnView {
 }
 export interface StatusPanelView {
   memberId?: string
+  hasMemberFields?: boolean
   resources?: SlottedResource[]
   content?: ContentSnapshot
-  instanceId: string; groupId: string; entityRevision: number; name: string; design: StatusPanel; values: StatusValues
+  instanceId: string; groupId: string; entityRevision: number; name: string; label: string; design: StatusPanel; values: StatusValues
   current: StatusTurnView | null; turns: StatusTurnView[]; actions?: StatusActionRecord[]; replyActions?: DeclaredPanelAction[]
 }

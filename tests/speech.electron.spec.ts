@@ -45,7 +45,7 @@ test('模型获授权后合成语音，本轮与后续回复均可投递同一�
       toolCall = call('speak', 'generate_speech', { text: '列车即将进站。' })
     } else if (phase === 'reuse') {
       phase = 'reply'
-      toolCall = call('repeat', 'place_resource', { slot: 'announcement', resourceId })
+      toolCall = call('repeat', 'update_panel', { placements: [{ slot: 'announcement', resourceId }] })
     } else if (phase === 'place') {
       phase = 'reply'
       speechResult = (request.messages as { role: string; content: string; tool_call_id?: string }[])
@@ -54,7 +54,7 @@ test('模型获授权后合成语音，本轮与后续回复均可投递同一�
       if (note >= 0) {
         const [resource] = JSON.parse(speechResult.slice(note)) as { id: string; type: string }[]
         resourceId = resource.type === 'audio' ? resource.id : undefined
-        toolCall = call('deliver', 'place_resource', { slot: 'announcement', resourceId })
+        toolCall = call('deliver', 'update_panel', { placements: [{ slot: 'announcement', resourceId }] })
       }
     }
     const delta = { role: 'assistant', ...(toolCall ? { tool_calls: [toolCall] } : { content: '广播流程结束。' }) }
@@ -70,6 +70,7 @@ test('模型获授权后合成语音，本轮与后续回复均可投递同一�
   const app = await electron.launch({ args: [resolve('apps/desktop')], env: Object.fromEntries(Object.entries(env).filter((pair): pair is [string, string] => pair[1] !== undefined)) })
   try {
     const page = await app.firstWindow()
+    await expect(page.getByRole('heading', { name: 'ChatsuPi', exact: true })).toBeVisible()
     const command = (c: ChatCommand) => page.evaluate(c => window.chatsupiChat.command(c), c)
     const load = (id: string | null) => page.evaluate(id => window.chatsupiChat.load(id), id)
     await configureModel(page, { provider: { kind: 'openai-compatible', baseUrl: `${baseUrl}/v1`, modelId: 'chat', authMode: 'none' }, maxTokens: 512, temperature: null })
@@ -95,7 +96,9 @@ test('模型获授权后合成语音，本轮与后续回复均可投递同一�
     const approval = page.getByRole('group', { name: '需要你授权执行：合成角色语音' })
     const send = async (text: string) => {
       phase = 'synthesize'
-      await command({ type: 'send', sessionId, version: await version(), text })
+      await expect(page.getByRole('heading', { name: '车站广播', exact: true })).toBeVisible()
+      await page.getByRole('textbox', { name: '输入消息' }).fill(text)
+      await page.getByRole('button', { name: '发送', exact: true }).click()
       await expect(approval).toBeVisible()
     }
     await send('请先试一下广播。')
@@ -119,7 +122,7 @@ test('模型获授权后合成语音，本轮与后续回复均可投递同一�
     expect(resource).toMatchObject({ id: expect.any(String), versionKey: reply.runId, messageId: reply.id, content: { kind: 'audio' }, placement: { instanceId: panelId, slot: 'announcement' } })
     expect(resourceId).toBe(resource.id)
     expect(after.inlineResourceIds).not.toContain(resource.id)
-    expect(after.toolCalls.filter(c => c.runId === reply.runId).map(c => [c.name, c.status])).toEqual([['generate_speech', 'succeeded'], ['place_resource', 'succeeded']])
+    expect(after.toolCalls.filter(c => c.runId === reply.runId).map(c => [c.name, c.status])).toEqual([['generate_speech', 'succeeded'], ['update_panel', 'succeeded']])
     const player = page.frameLocator('iframe[title="广播面板"]').locator('[data-resource-slot="announcement"] audio')
     await expect(player).toHaveCount(1)
     await player.evaluate((element: HTMLAudioElement) => element.load())

@@ -517,7 +517,7 @@ export class ChatService {
       case 'status.action': case 'status.edit': case 'status.retry': case 'status.skip': {
         const session = this.query.session(command.sessionId, command.version)
         if (session.scene) {
-          const owner = 'instanceId' in command
+          const owner = command.type === 'status.action' || command.type === 'status.edit'
             ? command.memberId ?? (session.scene.options?.instances?.some(i => i.instanceId === command.instanceId)
               ? session.entityId : session.scene.memberIds.find(id => this.store.scenes.context(session.id, id)?.includedInstances.includes(command.instanceId)))
             : this.store.executions(session.id).find(r => r.id === command.runId)?.speakerId
@@ -525,14 +525,15 @@ export class ChatService {
           if (owner && owner !== session.entityId) Object.assign(session,this.store.session(session.id,owner))
         }
         if (this.isActive(session.id)) throw new Error('请等待当前生成或结算结束')
-        if (command.type === 'status.retry') { this.runs.retryStatus(session, command.runId); break }
+        if (command.type === 'status.retry') { this.runs.retryStatus(session, command.runId, command.instanceId); break }
         const entity = this.scenes.speaker(session)
-        const frame = sessionStatus(this.status, forSession(session), entity, session)
-        if (!frame) throw new Error('当前会话未启用状态面板')
+        const { panels } = sessionStatus(this.status, forSession(session), entity, session)
+        const frame = panels.find(p => command.instanceId ? p.view.instanceId === command.instanceId : panels.length === 1)
+        if (!frame) throw new Error('请指定当前会话已启用的状态面板')
         const { view } = frame
         if (command.type === 'status.skip') {
           if (view.current?.runId !== command.runId || view.current.state !== 'failed') throw new Error('只能跳过当前回复未完成的结算')
-          const turn = this.status.selected([command.runId]).get(command.runId)!
+          const turn = this.status.selected([command.runId]).get(command.runId)!.find(t => t.instanceId === view.instanceId)!
           this.status.save(command.runId, { ...turn, state: 'skipped', material: null, issue: undefined })
         } else {
           if (view.instanceId !== command.instanceId || view.groupId !== command.groupId) throw new Error('状态面板已变更，请重新打开')

@@ -118,7 +118,7 @@ export const guideTopics = [
     topic: 'panel-design', title: '状态面板设计、试用、预览和装配', keywords: '按钮 动作 结算 外观 排版 CSS HTML inspect_status_panel preview_status_panel assemble_status_panel',
     lines: [
       '把“要显示什么、点按后发生什么、下次模型要知道什么”分开。例：审稿模式用 choice 字段，固定按钮用 status.change 切到“逐段”，contextRules 在该值下提示“只评当前段”。需要立即回复才加 generateReply:true。',
-      '修改前用 inspect_status_panel 读取实体或单聊的 design、instanceId、basedOn 和公开来源目录。design 为 null 且有 issue 时先修复，不能另建替代。只改外观时用 update_app_settings 在 global 按返回的 htmlPath 或 cssPath 单独 set，影响使用该款共享样式的所有面板。',
+      '修改前用 inspect_status_panel 读取实体或单聊的 design、instanceId、basedOn 和公开来源目录。返回 panels 时先选定 instanceId，再带上它读取、预览和修改。追加另一块独立面板用 assemble_status_panel 的 create:true，不传 instanceId。design 为 null 且有 issue 时先修复，不能另建替代。只改外观时用 update_app_settings 在 global 按返回的 htmlPath 或 cssPath 单独 set，影响使用该款共享样式的所有面板。',
       '查 lookup_guide 的 topic:"panel-schema" 获取 assemble_status_panel 完整参数、HTML 标记、CSS 和示例。design 包含完整 fields 和 html，不用旧 layout。保留已有字段 ID、类型、范围与选项；同组样式共享字段、动作和联动。',
       '先用 preview_status_panel，source 为 {kind:"draft",design:完整草稿}，草稿不合并已存设置。预览已绑定面板用 {kind:"entity"或"session",target:对应ID}，需读取授权。返回宽窄尺寸和溢出信息，支持图片时附截图。只渲染初始样例，不读会话当前值和绑定资料，不执行动作、不保存设置。',
       '调整草稿可再预览，source 传 {kind:"draft",draftId,patch:{css:"..."}}。patch 按 design 顶层字段替换，数组须完整提供。草稿限本会话本成员，来自已有面板的草稿保留原目标。过期时重新预览。',
@@ -132,11 +132,12 @@ export const guideTopics = [
     lines: ['用 topic:"panel-schema" 查阅 assemble_status_panel 输入结构，properties.design.description 内含写法和完整示例。预览和修改步骤见 panel-design。'],
   },
   {
-    topic: 'panel-resources', title: '面板绑定资料、接管图片与投递音频', keywords: '插槽 资源 面板图集 panel-content panel-resources place_resource',
+    topic: 'panel-resources', title: '面板绑定资料、接管图片与投递音频', keywords: '插槽 资源 面板图集 panel-content panel-resources update_panel 结算模型 外部调用',
     lines: [
       '固定引用一个来源：<panel-content slot="portrait" type="image" label="立绘"><panel-value></panel-value></panel-content>。在 contentBindings 按 slot 绑定 inspect_status_panel 返回的 contentSources.ref，别猜 ID。只展示资料可用 fields:[]；绑定不会把资料额外发给模型。',
       '自动收纳插画：<panel-resources type="image" label="插画" sources="reply"><figure><panel-value></panel-value></figure></panel-resources>。同一类型最多一个自动接管区。省略 sources 会接管全部同类来源。回复后自动配音用 type="audio" 的自动接管区。',
-      '只投递选中的资源：<panel-resources slot="scene_art" type="image" label="场景图"><panel-value></panel-value></panel-resources>。带 slot 不写 sources。正文模型用 place_resource 传 slot 和本会话 resourceId；语音先用 generate_speech。接管、投递都不替代生成授权。',
+      '面板实例 config.update 控制状态、选项与投递。{mode:"tool"} 由对话模型按需调用 update_panel。{mode:"external",model:null} 在定稿后单独调用一次，model 可填全局模型配置 ID，null 跟随发言模型。',
+      '只投递选中的资源：<panel-resources slot="scene_art" type="image" label="场景图"><panel-value></panel-value></panel-resources>。带 slot 不写 sources。用 update_panel 的 placements 传 slot 和本会话 resourceId，语音先用 generate_speech。接管、投递都不替代生成授权。',
     ],
   },
   {
@@ -175,7 +176,7 @@ export const guideTopics = [
       'show_local_settings 的 page:"speech-service" 提供语音合成入口。先选服务、保存凭据、建立匹配的音色。云端用预置或已有私有音色；本地参考录音在本机导入有权使用的 MP3/WAV 并填逐字稿。',
       '查 global / speechService 和 voiceLibrary；在实体装配 character-speech，config.voiceId 用音色库 ID。旧会话须纳入启用。换服务后检查音色匹配，地址变化后重新选择自动朗读模式。',
       '手动配音：开场白或已完成回复的「更多消息操作 → 生成语音」可编辑提取的台词。自动配音：在「会话设置 → 角色语音」选择自动生成或生成并播放，只处理之后完成的回复，没有台词跳过。改 session / speech 前查 schema。',
-      'generate_speech 用主音色朗读指定台词，独立于自动配音；核对服务、台词和授权，不会自动播放。例：“用主音色播报列车即将进站，再投递到站内广播。”带 slot 的音频区可用 place_resource 接收。',
+      'generate_speech 用主音色朗读指定台词，独立于自动配音；核对服务、台词和授权，不会自动播放。例：“用主音色播报列车即将进站，再投递到站内广播。”带 slot 的音频区可用 update_panel 的 placements 接收。',
     ],
   },
   {
@@ -222,7 +223,7 @@ export const guideTopics = [
       '先查 scene / memberIds 和 scene / options。公共背景在 scene / background；本次情况和实际顺序用 session / roster 核对，再用 adjust_session_option 的 session.members。只点名用 session.speaker，不改顺序。',
       '只让林在此场景叫“领读人”，改 scene / options / members / 实体ID / name。公开身份用 role，发言模型用 modelProfileId。不要为改名写 instances；成员独立装配会替代整套个人模块，不复制动态记忆和授权。',
       '用 update_app_settings 向 scene / options / instances 追加声明了 scenePolicy 的模块，使用新的实例 ID 和目录中的场景默认配置。新增公共模块也会纳入已有场景会话。公共记忆本由全场景共享，历史可见范围不会保护公共笔记。',
-      '启用场景状态面板会接管成员面板，绑定已有样式，options.memberFields 填按成员保存的字段 ID，其他字段全场共享。场景状态和共享笔记跨会话保留，不随回复版本回退。',
+      '场景和成员可同时使用多块面板。每块场景面板绑定已有样式，在实例的 config.memberFields 填按成员保存的字段 ID，其他字段全场共享。场景状态和共享笔记跨会话保留，不随回复版本回退。',
       '场景默认模型只用于新会话；成员发言模型优先于会话模型，影响已有会话。session / sceneSpeakerMode 可选 round-robin 或 model，模型选人额外请求会话模型。自动接话上限用 autoReplyLimit，不发草稿、不执行工具。操作成员的上下文或工具要传 memberId，见 session-overrides。',
     ],
   },

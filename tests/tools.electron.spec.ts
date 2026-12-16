@@ -2353,6 +2353,28 @@ test('配置向导：同一场景会话的另一发言成员不能复用面板�
   expect(await preview(guide, { draftId })).toMatchObject({ draftId: expect.any(String) })
 })
 
+test('配置向导：追加同名面板后，按实例读取和修改，不替换原来的面板', async () => {
+  const { id } = await setup(), guide = await command({ type: 'guide.open' })
+  if (guide.kind !== 'session') throw new Error('没有向导会话')
+  const target = { kind: 'session', target: id }
+  const fields = [{ id: 'day', kind: 'number', min: 1, max: 7, label: '天数', initial: 1, model: false }]
+  const assemble = async (options: object) => {
+    await proposeSetting(guide.id, { ...target, name: '日历', design: { fields, html: '<p>原版</p>' }, ...options }, 'assemble_status_panel')
+    return receipt(await decideSetting(guide.id, true))
+  }
+  const first = await assemble({}), second = await assemble({ create: true })
+  expect(first.instanceId).not.toBe(second.instanceId)
+  await proposeSetting(guide.id, target, 'inspect_status_panel')
+  const list = receipt(await decideSetting(guide.id, true))
+  expect(list.panels).toMatchObject([{ instanceId: first.instanceId }, { instanceId: second.instanceId }])
+  await proposeSetting(guide.id, { ...target, instanceId: second.instanceId }, 'inspect_status_panel')
+  const { basedOn } = receipt(await decideSetting(guide.id, true))
+  await assemble({ instanceId: second.instanceId, basedOn, design: { fields, html: '<p>新版</p>' } })
+  expect((await load(id)).statusPanels?.map(p => [p.instanceId, p.design.html])).toEqual([
+    [first.instanceId, '<p>原版</p>'], [second.instanceId, '<p>新版</p>'],
+  ])
+})
+
 test('配置向导：装配时复核共享面板的场景和独立成员，启用指定单聊不改变实体默认开关', async () => {
   const { id } = await setup(), guide = await command({ type: 'guide.open' })
   const peer = await command({ type: 'entity.create', name: '乔', presetId: null })
@@ -2371,7 +2393,7 @@ test('配置向导：装配时复核共享面板的场景和独立成员，启�
   } })
   if (room.kind !== 'session' || other.kind !== 'session') throw new Error('没有会话')
   await proposeSetting(guide.id, { scope: 'session', target: room.id, memberId: entity.id, capability: 'status-panel', instanceId: personal.instanceId }, 'diagnose_configuration')
-  expect(receipt(await decideSetting(guide.id, true)).instances[0]).toMatchObject({ active: false, reasons: [expect.stringContaining('接管')] })
+  expect(receipt(await decideSetting(guide.id, true)).instances[0]).toMatchObject({ source: 'entity', included: true, active: false, defaultEnabled: false, reasons: [expect.stringContaining('默认停用')] })
   const { global, currentEntity, scenes } = await load(id)
   const propose = () => proposeSetting(guide.id, { kind: 'session', target: id, name: '新日历', design: { fields, html },
     basedOn: { globalRevision: global.revision, entityRevision: currentEntity!.revision } }, 'assemble_status_panel')

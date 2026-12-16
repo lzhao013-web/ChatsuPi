@@ -1,56 +1,19 @@
 import { z } from 'zod'
 import { ToolError, type ModuleDefinition, type ToolContribution } from '@chatsupi/core/modules'
-import { contentKindLabels, type ResourceSlot } from '@chatsupi/core/entity-content'
-import { statusResourcePresentation, statusValues, replyActionDeclarationSchema, availableReplyActions, statusStyle,
+import { statusResourcePresentation, statusValues, availableReplyActions, statusStyle, panelUpdateMode, panelUpdateSchema, panelBatchSchema, type PanelTarget, type PanelProposal, type PanelBatch, panelUpdateInstructions, panelToolName, replyActionDeclarationSchema,
   statusPanelBindingSchema, statusPanelConfigVersion, statusPanelModuleId, type StatusPanelBinding } from '@chatsupi/core/status-panel'
 import { parseToolArguments } from './tool-arguments'
 
-const inlineContent = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('text'), value: z.string().trim().min(1).max(4000) }),
-  z.strictObject({ kind: z.literal('number'), value: z.number() }),
-  z.strictObject({ kind: z.literal('boolean'), value: z.boolean() }),
-  z.strictObject({ kind: z.literal('list'), value: z.array(z.string().trim().min(1).max(400)).min(1).max(32) }),
-])
-
-function placementTool(slots: readonly ResourceSlot[]): ToolContribution {
-  const acceptsInline = slots.some(({ type }) => type !== 'image' && type !== 'audio')
-  const args = z.strictObject({
-    slot: z.enum(slots.map(({ slot }) => slot)).describe('面板投递位置 ID，资源类型必须与位置匹配。'),
-    resourceId: z.uuid().optional().describe('消息附图标注的 resourceId，或本会话工具结果返回的资源 ID。'),
-    content: inlineContent.optional().describe('仅用于短文、数值、是/否和列表位置。与 resourceId 二选一，不改变状态字段。'),
-  })
-  return {
-    toolId: 'place-resource', resourceSlots: slots, moduleManaged: true, scope: async () => '只向本成员的状态面板投递资源',
-    tool: {
-      name: 'place_resource', label: '投递面板资源', approvalPolicy: () => 'automatic',
-      description: `把本会话资源放到本成员状态面板指定位置。本轮资源不在消息下方重复展示，历史资源保留原展示。只投递确实适合该位置的资源。可用位置：${slots.map(({ slot, type, label }) => `${slot}（${label}，${contentKindLabels[type]}）`).join('、')}。${acceptsInline ? '短文、数值、是/否和列表也可用 content 直接交给匹配的位置。' : '使用消息附图或本会话工具结果中的 resourceId。'}`,
-      parameters: z.toJSONSchema(args, { io: 'input' }),
-      execute: async (_id, raw, _signal, _update, context) => {
-        const { slot, resourceId, content } = parseToolArguments(args, raw)
-        const target = slots.find(item => item.slot === slot)!
-        if (resourceId === undefined && content === undefined || resourceId !== undefined && content !== undefined) {
-          throw new ToolError('请在 resourceId 和 content 中只填一项。')
-        }
-        const done = { content: [{ type: 'text' as const, text: `已投递到「${target.label}」。不要在正文重复嵌入。` }], details: undefined }
-        if (content !== undefined) {
-          if (target.type !== content.kind) throw new ToolError('投递位置不接收这种资源。')
-          return { ...done, resources: [{ label: target.label, content, slot }] }
-        }
-        if (!context?.placeResource) throw new ToolError('当前运行不支持投递资源。')
-        context.placeResource(resourceId!, slot)
-        return done
-      },
-    },
-  }
-}
-
 export const statusPanel: ModuleDefinition<StatusPanelBinding> = {
-  moduleId: statusPanelModuleId, name: '状态面板', version: '2.0.0', configVersion: statusPanelConfigVersion, scenePolicy: 'replace', repeatable: false,
+  moduleId: statusPanelModuleId, name: '状态面板', version: '2.1.0', configVersion: statusPanelConfigVersion, scenePolicy: 'combine', repeatable: true,
   shareBindings: { styleId: 'panel' },
-  configSchema: statusPanelBindingSchema, defaultConfig: { styleId: null }, statusBinding: (config) => config,
+  configSchema: statusPanelBindingSchema, defaultConfig: { styleId: null, update: { mode: 'tool' } }, statusBinding: (config) => config,
   editor: {
     category: 'content', description: '引用状态面板库中的面板，为实体设置初始值，在会话中操作和结算状态。',
-    fields: [{ key: 'styleId', label: '使用状态面板', kind: 'status-style' }], hints: [], variables: [],
+    fields: [
+      { key: 'styleId', label: '使用状态面板', kind: 'status-style' },
+      { key: 'update', label: '面板更新方式', kind: 'status-update' },
+    ], hints: [], variables: [],
   },
   globalSettings: { editor: 'status-panels', label: '状态面板库', description: '创建、导入和预览可供实体使用的状态面板。', saveMode: 'global' },
   presentContent: ({ styleId }, scope) => {
@@ -66,19 +29,48 @@ export const statusPanel: ModuleDefinition<StatusPanelBinding> = {
       return typeof value === 'number' ? { ...id, kind: 'number', value } : typeof value === 'string' ? { ...id, kind: 'text', value } : { ...id, kind: 'list', value }
     })
   },
-  contributeTools: ({ styleId }, scope) => {
-    const binding = styleId && statusStyle(scope.statusPanels ?? [], styleId)
+  contributeTools: (config, scope, instanceId = '') => {
+    const binding = config.styleId && statusStyle(scope.statusPanels ?? [], config.styleId)
     if (!binding) return []
+    const { group, style } = binding
     const tools: ToolContribution[] = []
-    const { slots } = statusResourcePresentation(binding.style.html)
-    if (slots.length) tools.push(placementTool(slots))
-    const allowed = availableReplyActions(binding.group)
+    const allowed = availableReplyActions(group)
+    // 沿用原会话的选项开关。这里只声明界面偏好，不向任一模型多发一个工具。
     if (allowed.length) tools.push({
-      toolId: 'reply-actions', scope: async () => '在最终回复保存后拟定选项，不执行动作',
+      toolId: 'reply-actions', scope: async () => '允许拟定本轮选项，不执行动作',
+      tool: { name: 'panel_reply_options', label: '允许拟定本轮选项', afterReply: true,
+        description: '仅控制面板更新中的选项，不影响状态结算和资源投递。',
+        parameters: z.toJSONSchema(replyActionDeclarationSchema(allowed), { io: 'input' }) },
+    })
+    if (panelUpdateMode(config, group).mode !== 'tool') return tools
+    const targets = scope.statusUpdate ?? [{ instanceId, name: style.name, fields: group.fields, protectedFields: [], evidenceRequired: [],
+      optionKinds: allowed, slots: statusResourcePresentation(style.html).slots, fixedActions: group.actions?.map(a => a.label) }]
+    const first = targets[0]
+    if (!first || first.instanceId !== instanceId || !panelUpdateInstructions(first)) return tools
+    const multiple = targets.length > 1
+    const instructions = (target: PanelTarget) => [
+      multiple && `面板「${target.name}」的 panelId 为 ${target.instanceId}：`,
+      panelUpdateInstructions(target),
+      target.evidenceRequired.length && `这些字段已由动作修改，再次修改须用 evidence 逐字引用本轮原文中的新依据：${JSON.stringify(target.evidenceRequired)}`,
+      target.optionKinds?.length && target.fixedActions?.length && `已有固定按钮：${JSON.stringify(target.fixedActions)}`,
+    ].filter(Boolean).join('\n')
+    const args: z.ZodType<PanelBatch | PanelProposal> = multiple ? panelBatchSchema(targets) : panelUpdateSchema(first)
+    tools.push({
+      toolId: 'update-panel', resourceSlots: targets.flatMap(t => t.slots ?? []), moduleManaged: true, scope: async () => '只更新本成员的状态面板，不执行按钮',
+      systemInstruction: [
+        `${panelToolName} 只提交本轮新变化。先获取所需工具结果，再随正文一次提交，已交付完整正文时用 end_turn: true 结束。没有更新时不调用。不要重复结算面板动作。`,
+        multiple ? '用 updates 数组一次提交，每块有更新的面板一项，带上对应的 panelId。不要跨面板重复投递同一资源。' : scope.statusCurrent && scope.statusCurrent.size > 1 && `只能更新面板「${first.name}」（${first.instanceId}）。`,
+        ...targets.map(instructions),
+      ].filter(Boolean).join('\n'),
       tool: {
-        name: 'propose_panel_options', label: '回复后拟定选项', afterReply: true as const,
-        parameters: z.toJSONSchema(replyActionDeclarationSchema(allowed), { io: 'input' }),
-        description: '根据已定稿的回复拟定下一步行动或设置开关。正文生成阶段不提供此工具。',
+        name: panelToolName, label: '更新状态面板', approvalPolicy: () => 'automatic',
+        description: '按需提交面板允许的状态变化、下一步选项和资源投递。正文保存后生效，不直接执行按钮。',
+        parameters: z.toJSONSchema(args, { io: 'input' }),
+        execute: async (_id, raw, _signal, _update, context) => {
+          if (!context?.proposePanelUpdate) throw new ToolError('当前运行不支持面板更新。')
+          context.proposePanelUpdate(parseToolArguments(args, raw))
+          return { content: [{ type: 'text', text: '面板更新已暂存，正文保存后生效。不要重复提交。' }], details: undefined }
+        },
       },
     })
     return tools

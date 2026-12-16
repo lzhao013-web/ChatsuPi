@@ -11,7 +11,7 @@ import { MemoryStore } from '../storage/memory-store'
 import { sessionModules } from './session-modules'
 import { emptyModuleScope, resolveSessionSettings, type GlobalConfiguration } from '../contracts/configuration'
 import { StatusStore } from '../storage/status-store'
-import { describeStatusAutomaticResources, statusResourcePresentation, resolvePanelContent, preserveStatusActionPermissions, statusPanelConfigVersion, statusStyleEntry, inspectStatusStyle, statusValues, statusPanelBindingSchema, statusPanelLibrarySchema, statusValidationMessage, type StatusAssembly, type StatusAssemblyTarget, type StatusPanel, type StatusPreviewRequest } from '../contracts/status-panel'
+import { panelUpdateMode, describeStatusAutomaticResources, statusResourcePresentation, resolvePanelContent, preserveStatusActionPermissions, statusPanelConfigVersion, statusStyleEntry, inspectStatusStyle, statusValues, statusPanelBindingSchema, statusPanelLibrarySchema, statusValidationMessage, type StatusAssembly, type StatusAssemblyTarget, type StatusPanel, type StatusPreviewRequest } from '../contracts/status-panel'
 import type { EntityManagement } from './entity-management'
 import type { GlobalSettings } from './global-settings'
 
@@ -33,13 +33,22 @@ export class StatusAssemblyService {
     const reader = this.entityContentDefaults(this.store.configs.global(), draft)
     return { items: reader.list(), resources: currentResources(reader, selections), values: Object.fromEntries(refs.map(ref => [contentRefKey(ref), reader.read(ref)])) }
   }
-  private statusAssemblyTarget(args: StatusAssemblyTarget, moduleId: string) {
+  private panelCandidates(args: StatusAssemblyTarget, moduleId: string) {
     this.store.configs.flush()
     const session = args.kind === 'session' ? this.store.session(args.target) : null
     if (session?.scene) throw new ToolError('请指定实体或单聊。配置公共面板请用场景的 options.instances。')
     const global = this.store.configs.global()
     const entity = this.store.entity(session?.entityId ?? args.target)
-    const prior = entity.instances.find((instance) => instance.moduleId === moduleId)
+    const candidates = entity.instances.filter(instance => instance.moduleId === moduleId)
+    return { global, entity, session, candidates }
+  }
+  private statusAssemblyTarget(args: StatusAssemblyTarget & { create?: boolean }, moduleId: string, target = this.panelCandidates(args, moduleId)) {
+    const { global, entity, session, candidates } = target
+    const { create } = args
+    if (create && args.instanceId) throw new ToolError('追加面板时不能指定已有实例。')
+    if (!create && !args.instanceId && candidates.length > 1) throw new ToolError('目标有多块面板，请指定 instanceId。')
+    const prior = create ? undefined : candidates.find(instance => !args.instanceId || instance.instanceId === args.instanceId)
+    if (args.instanceId && !prior) throw new ToolError('目标没有此面板实例。')
     const config = statusPanelBindingSchema.safeParse(prior?.config).data
     const entry = config?.styleId ? statusStyleEntry(global.statusPanels ?? [], config.styleId) : undefined
     const design = entry && inspectStatusStyle(entry)
@@ -58,14 +67,22 @@ export class StatusAssemblyService {
     return binding.design
   }
   readStatusAssembly(args: StatusAssemblyTarget, moduleId: string) {
-    const { global, entity, prior, binding, config, issue, session } = this.statusAssemblyTarget(args, moduleId)
+    const target = this.panelCandidates(args, moduleId)
+    if (!args.instanceId && target.candidates.length > 1) {
+      return { entityId: target.entity.id, panels: target.candidates.map(i => {
+        const styleId = statusPanelBindingSchema.safeParse(i.config).data?.styleId
+        const style = styleId && statusStyleEntry(target.global.statusPanels ?? [], styleId)?.style.name
+        return { instanceId: i.instanceId, name: i.name, styleId, style }
+      }) }
+    }
+    const { global, entity, prior, binding, config, issue, session } = this.statusAssemblyTarget(args, moduleId, target)
     return { entity: entity.name, entityId: entity.id, ...(session && { sessionId: session.id }), ...(prior && { instanceId: prior.instanceId }), name: binding?.style.name, basedOn: { globalRevision: global.revision, entityRevision: entity.revision },
       ...(binding && !issue && {
         htmlPath: ['statusPanels', binding.group.id, 'styles', binding.style.id, 'html'],
         cssPath: ['statusPanels', binding.group.id, 'styles', binding.style.id, 'css'],
       }),
       ...(issue && { issue }), contentSources: this.entityContentDefaults(global, entity).list(), contentBindings: config?.contentBindings,
-      initialValues: config?.initialValues, design: issue ? null : binding?.design ?? null }
+      initialValues: config?.initialValues, update: config && panelUpdateMode(config, binding?.group), design: issue ? null : binding?.design ?? null }
   }
   prepareStatusAssembly(args: StatusAssembly, module: ModuleTemplate): PreparedToolChange {
     const { global, entity, prior, config, binding, issue: targetIssue, session } = this.statusAssemblyTarget(args, module.moduleId)
@@ -96,7 +113,7 @@ export class StatusAssemblyService {
     const contentBindings = { ...config?.contentBindings, ...args.contentBindings }
     const instance: ModuleInstance = {
       ...(prior ?? instantiatePreset({ modules: [module] })[0]),
-      config: { styleId: style.id, ...(Object.keys(contentBindings).length ? { contentBindings } : {}), ...(Object.keys(initialValues).length ? { initialValues } : {}) },
+      config: { update: config ? panelUpdateMode(config, binding?.group) : module.config.update, styleId: style.id, ...(Object.keys(contentBindings).length ? { contentBindings } : {}), ...(Object.keys(initialValues).length ? { initialValues } : {}) },
     }
     const nextEntity = { ...entity, instances: prior ? entity.instances.map(i => i === prior ? instance : i) : [...entity.instances, instance] }
     this.settings.validateStatusLibrary(global, nextGlobal, nextEntity)
@@ -124,6 +141,8 @@ export class StatusAssemblyService {
     const text = [
       `实体：${entity.name}${session ? ` · 会话：${session.title}` : '（已有会话的模块参与设置不变）'}`,
       binding ? '更新已有字段组与当前样式，保留实例、字段 ID、会话值和历史请求。' : '新建状态面板并绑定实体。',
+      ...(prior && entity.instances.filter(i => i.moduleId === module.moduleId).length > 1 ? [`目标实例：${prior.name}（${prior.instanceId.slice(-8)}）`] : []),
+      ...entity.instances.filter(i => i !== prior && references([i])).map(i => `同一实体中共用字段组的面板：${i.name}（${i.instanceId.slice(-8)}）`),
       ...(added.length ? [`新增字段：${added.map(({ label }) => label).join('、')}`] : []),
       ...resourceScopes.map(scope => `自动接管 · ${scope}`),
       ...(!resourceScopes.length && binding && statusResourcePresentation(binding.design.html).automatic.length ? ['不再自动接管资源。'] : []),
@@ -137,7 +156,7 @@ export class StatusAssemblyService {
       includedInstances: [...new Set([...session.context.includedInstances, instance.instanceId])],
       instanceStates: { ...session.context.instanceStates, [instance.instanceId]: true },
     } }
-    const view = draftSession && sessionModules(this.memory, this.status, this.registry.forSession(resolveSessionSettings(nextGlobal, draftSession.settings).scope), nextEntity, draftSession, { processing: new ProcessingStore(this.store.db) }).panel!.view
+    const view = draftSession && sessionModules(this.memory, this.status, this.registry.forSession(resolveSessionSettings(nextGlobal, draftSession.settings).scope), nextEntity, draftSession, { processing: new ProcessingStore(this.store.db) }).panels.find(p => p.view.instanceId === instance.instanceId)!.view
     const values = view ? view.values : statusValues(fields, initialValues)
     const reader = this.entityContentDefaults(nextGlobal, nextEntity)
     const content = view ? view.content : resolvePanelContent(html, contentBindings, reader)

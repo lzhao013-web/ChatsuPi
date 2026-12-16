@@ -37,7 +37,7 @@ const design = designShape.optional().describe('完整设计，含 fields 和 ht
 const previewParameters = z.toJSONSchema(z.strictObject({
   source: z.strictObject({
     kind: z.enum(['draft', 'entity', 'session']), target: z.string().optional().describe('entity 或 session 的目标 ID。'),
-    design, draftId,
+    instanceId: statusAssemblyTargetSchema.shape.instanceId, design, draftId,
     patch: designShape.partial().optional().describe('仅与 draftId 同用，替换 design 中指定的顶层字段，数组整体替换。'),
   }),
   theme: statusPreviewSchema.shape.theme,
@@ -140,7 +140,7 @@ export function configurationPanelTools(actions: ConfigurationActions, sessionId
         const args = parseToolArguments(statusAssemblySchema, raw)
         if (args.kind === 'session' && args.target === sessionId) throw new ToolError('不能在生成中修改当前会话。', { code: 'unavailable' })
         const draft = args.draftId ? readDraft(args.draftId) : undefined
-        if (draft?.origin && (draft.origin.kind !== args.kind || draft.origin.target !== args.target)) {
+        if (draft?.origin && (draft.origin.kind !== args.kind || draft.origin.target !== args.target || draft.origin.instanceId !== args.instanceId || args.create)) {
           throw new ToolError('此草稿来自其他目标，请先预览目标面板。')
         }
         return actions.proposeStatusPanel({ ...args, design: args.design ?? structuredClone(draft!.design) },

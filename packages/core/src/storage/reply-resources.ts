@@ -39,6 +39,7 @@ export class ReplyResourceStore {
     return rows.map(({ json }) => JSON.parse(json) as ReplyResource)
   }
   inherit(sessionId: string, sources: ReadonlySet<string>, replyId: string, runId: string) {
+    const inherited = new Map<string, string>()
     const insert = this.db.prepare('INSERT INTO reply_resources VALUES(?,?,?,?,?)')
     const rows = this.db.prepare('SELECT resource_json,detail_kind,detail_json FROM reply_resources WHERE session_id=? ORDER BY rowid').all(sessionId) as { resource_json: string; detail_kind: string | null; detail_json: string | null }[]
     for (const row of rows) {
@@ -46,7 +47,9 @@ export class ReplyResourceStore {
       if (!sources.has(resource.versionKey)) continue
       const adopted = { ...resource, id: randomUUID(), messageId: replyId, versionKey: runId }
       insert.run(sessionId, adopted.id, JSON.stringify(adopted), row.detail_kind, row.detail_json)
+      inherited.set(resource.id, adopted.id)
     }
+    return inherited
   }
   fork(source: string, destination: string, kept: ReadonlyMap<string, Parameters<typeof resourceVersion>[0]>) {
     const insert = this.db.prepare('INSERT INTO reply_resources VALUES(?,?,?,?,?)')

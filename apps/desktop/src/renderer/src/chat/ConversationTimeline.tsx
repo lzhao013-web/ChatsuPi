@@ -1,4 +1,3 @@
-import { panelKey } from './StatusActions'
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject, type ReactNode } from 'react'
 import { ArrowDown, ArrowUp, AudioLines, Check, ChevronRight, Copy, CornerDownRight, Eye, EyeOff, GitFork, Layers3, Minimize2, Pencil, Pin, PinOff, RotateCcw, Sparkles, Trash2 } from 'lucide-react'
 import { conversationRows, defaultCompression, type SessionChatState, type ChatCommand, type RunIntent, type RunProgress, type RunSummary } from '@chatsupi/core/chat-contracts'
@@ -18,7 +17,7 @@ import { MarkdownContent } from './MarkdownContent'
 import { RegexReply } from './RegexReply'
 import { statusPanelModuleId } from '@chatsupi/core/status-panel'
 import { StatusReply } from './StatusReply'
-import { StartingStatusPanel } from './StatusActions'
+import { StatusDock } from './StatusDock'
 import { activeDrawing, PictureDetails } from './IllustrationDialog'
 import type { ReplyResource } from '@chatsupi/core/entity-content'
 import { MessageResources, ResourcePlayback, ResourceValue } from './ResourceValue'
@@ -56,8 +55,7 @@ export function ConversationTimeline({ state, readingLayout, actions: { busy, se
   const active = history.active.find(run => run.sessionId === session.id)
   const live = useSyncExternalStore(stream.subscribe, () => active && stream.current(active))
   useEffect(followBottom, [followBottom, live?.text, live?.thinking, live?.phase])
-  const { statusPanel, statusTurns, statusOperations, actionPanels,
-    startingPanels, startingSelection, showStartingStatus, selectStartingStatus } = panels
+  const { statusTurns } = panels
   const destinations = useMemo(() => configurationDestinations(history.toolCalls, history), [history])
   const liveDestinations = useMemo(() => {
     if (!active || state.toolCalls === history.toolCalls) return destinations
@@ -138,7 +136,6 @@ export function ConversationTimeline({ state, readingLayout, actions: { busy, se
       {rows.map(row => <TimelineRow key={row.id} row={row} rowCount={rows.length}
         state={active?.replyId === row.id ? state : history} destinations={active?.replyId === row.id ? liveDestinations : destinations}
         live={active?.replyId === row.id ? live : undefined} copied={copiedMessageId === row.id}
-        current={actionPanels.some(({ panel }) => panel.current?.messageId === row.id) ? panels : undefined}
         {...{ busy, send, setError, readingLayout, replySpeech, perform, activeInlineEdit, setInlineEditId, lockedMessage,
           setEditor, choose, follow, active, canSend, generationBlocked, statusPending, statusFailed, statusTurns,
           inlineByMessage, closeInlineEdit, copyMessage, outcome, ask }} />)}
@@ -149,8 +146,7 @@ export function ConversationTimeline({ state, readingLayout, actions: { busy, se
         state.moduleIssues[instance.instanceId]).map(instance => <p key={instance.instanceId} className="warning-box status-start-panel" role="alert">
         状态面板不可用：{state.moduleIssues[instance.instanceId]}
       </p>)}
-      {showStartingStatus && statusOperations && <StartingStatusPanel panels={startingPanels} operations={statusOperations}
-        selectedId={startingSelection ?? (statusPanel ? panelKey(statusPanel) : undefined)} select={selectStartingStatus} locked={statusLocked} />}
+      <StatusDock key={session.id} panels={panels} session={session} send={send} locked={statusLocked} />
     </div></ResourcePlayback.Provider>
     <span className="sr-only" role="status" aria-live="polite">{copiedMessageId ? '已复制消息正文' : ''}</span>
     {confirmDialog}
@@ -164,7 +160,6 @@ type RowProps = Omit<Props, 'generation' | 'actions' | 'panels' | 'followBottom'
     rowCount: number
     copied: boolean
     statusTurns: Props['panels']['statusTurns']
-    current?: Props['panels']
     destinations: ReturnType<typeof configurationDestinations>
     inlineByMessage: Map<string, ReplyResource[]>
     closeInlineEdit: (id: string) => void
@@ -173,7 +168,7 @@ type RowProps = Omit<Props, 'generation' | 'actions' | 'panels' | 'followBottom'
     ask: ReturnType<typeof useConfirm>['ask']
   }
 
-const TimelineRow = memo(function TimelineRow({ row, rowCount, live, copied, current, state, busy, send, setError,
+const TimelineRow = memo(function TimelineRow({ row, rowCount, live, copied, state, busy, send, setError,
   readingLayout, replySpeech, perform, activeInlineEdit, setInlineEditId, lockedMessage, setEditor, choose, follow,
   active, canSend, generationBlocked, statusPending, statusFailed, statusTurns, destinations, inlineByMessage,
   closeInlineEdit, copyMessage, outcome, ask }: RowProps) {
@@ -234,9 +229,7 @@ const TimelineRow = memo(function TimelineRow({ row, rowCount, live, copied, cur
   const rowSession=memberView ? {...session,entityId:authorId,context:memberView.context} : session
   const rowVoice=author && activeSpeech(author,rowSession)
   const rowDrawing=author && activeDrawing(author,rowSession)
-  const rowPanel=memberView ? memberView.panel : state.statusPanel
-  const statusTurn = memberView ? rowPanel?.turns.find(t=>t.messageId===id) : statusTurns.get(id)
-  const currentPanel = current && rowPanel?.current?.messageId === id ? rowPanel : undefined
+  const snapshots = statusTurns.get(id)
   const extending = generating && active.result.kind === 'extend'
   const renderText = (text: string, streaming = false) => <RegexReply text={text} streaming={streaming} className={streaming ? 'message-text chat-prose streaming-text' : 'message-text chat-prose'}
     depth={index < 0 ? 0 : session.messages.length - index - 1} rules={generating ? (extending && message?.author !== 'model' ? [] : active.regexRules) : session.scene ? session.scene.rulesBySpeaker?.[authorId] ?? [] : state.replyRegex.rules}
@@ -295,11 +288,7 @@ const TimelineRow = memo(function TimelineRow({ row, rowCount, live, copied, cur
     {(clip || speechJob) && <SpeechAttachment key={`${id}:${voiceVersion}`} {...{ clip }} job={speechJob}
       audio={speechAudioResource ? <ResourceValue result={speechAudioResource.content} label={speechAudioResource.label} playback /> : undefined}
       stale={clip?.sourceText !== message.text} sessionId={session.id} remove={(clipId) => void removeSpeech(clipId, session.id)} report={setError} />}
-    {rowPanel && statusTurn && <StatusReply key={statusTurn.runId} panel={rowPanel} turn={statusTurn} session={session} send={send}
-      locked={statusLocked || isInlineEditing} currentView={currentPanel && current?.statusOperations ? {
-        view: current.statusViews[current.statusViewKey(panelKey(currentPanel))] ?? { section: 'panel', expanded: true },
-        change: (view) => current.changeStatusView(panelKey(currentPanel), view), operations: current.statusOperations,
-      } : undefined} />}
+    {snapshots && <StatusReply key={message.runId} snapshots={snapshots} />}
     {!isInlineEditing && <MessageFooter {...{ message, attempts, state, send }} busy={busy || statusPending} links={destinationLinks(shownAttempts)}
       primary={<>
         <button type="button" disabled={!message.text} className="icon-button" data-copied={copied || undefined} aria-label="复制" title={copied ? '已复制正文' : message.author === 'model' && state.replyRegex.rules.some((rule) => rule.enabled && rule.target !== 'context') ? '复制消息原文' : '复制消息'} onClick={() => void copyMessage(message.id, message.text)}>{copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}</button>

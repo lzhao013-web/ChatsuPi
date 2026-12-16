@@ -264,7 +264,7 @@ test('持续场景：成员视角、实际模型和离场消息隔离，不回�
   expect(JSON.stringify(single.preview)).not.toContain('公共约定')
 })
 
-test('持续场景：场景面板接管、公共与个人值跨会话保存，公共记忆不进入实体', async () => {
+test('持续场景：场景面板与个人面板共存，公共与个人值跨会话保存，公共记忆不进入实体', async () => {
   const { entity: a, session: direct } = await setupAssistant()
   const b = await command({ type: 'entity.create', name: '乔', presetId: null })
   if (b.kind !== 'entity') throw new Error('没有成员')
@@ -283,7 +283,9 @@ test('持续场景：场景面板接管、公共与个人值跨会话保存，�
   const result = await command({ type: 'scene.create', name: '编辑部', background: '', memberIds: [a.id, b.id], options: { instances: [instance, book, link], memberFields: ['personal'] } })
   if (result.kind !== 'session') throw new Error('没有会话')
   const first = await load(result.id)
-  expect(first.currentEntity?.instances.filter(i => i.moduleId === panel.moduleId)).toEqual([instance])
+  expect(first.session?.scene?.options?.instances?.[0].config.memberFields).toEqual(['personal'])
+  expect(first.statusPanels?.map(p => p.instanceId)).toEqual([instance.instanceId, expect.any(String)])
+  expect(first.statusPanels?.[1].instanceId).not.toBe(instance.instanceId)
   const second = await command({ type: 'scene.session', sceneId: first.session!.scene!.id })
   if (second.kind !== 'session') throw new Error('没有会话')
   await command({ type: 'status.edit', sessionId: result.id, version: first.session!.version, instanceId: instance.instanceId, groupId, memberId: b.id, changes: [{ field: 'public', value: 30 }, { field: 'personal', value: 25 }] })
@@ -291,7 +293,7 @@ test('持续场景：场景面板接管、公共与个人值跨会话保存，�
   const other = await load(second.id)
   expect(first.visuals?.look.effect).toBeUndefined()
   expect(other.visuals?.look.effect).toBe('rain')
-  expect(other.statusPanel?.values).toEqual({ public: 30, personal: 1 })
+  expect(other.statusPanels?.map(p => p.values)).toEqual([{ public: 30, personal: 1 }, { public: 1, personal: 1 }])
   expect(other.memberViews?.[b.id].panel?.values).toEqual({ public: 30, personal: 25 })
   expect(JSON.stringify(other.preview)).toContain('只在编辑部')
   expect(JSON.stringify((await load(direct.id)).preview)).not.toContain('只在编辑部')

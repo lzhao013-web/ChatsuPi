@@ -28,17 +28,20 @@ export function SceneHome({ state, scene, busy, error, open, settings, start, cr
   const sessions = state.sessions.filter(s => s.sceneId === scene.id).reverse().sort((a, b) => (b.lastOpenedAt ?? 0) - (a.lastOpenedAt ?? 0))
   const { appearance, instances = [] } = scene.options ?? {}
   const values = state.sceneStatus?.[scene.id] ?? {}
-  const fields = sceneFields(state, instances).filter(f => Object.hasOwn(values, f.id))
+  const panels = sceneFields(state, instances).filter(p => values[p.instanceId])
   return <section className="scene-home" aria-label="场景主页"><div className="scene-home-inner">
     {appearance?.cover && <AssetImage id={appearance.cover} alt="场景封面" className="scene-home-cover" />}
     <header><h2>{sceneLabel(scene, new Map(members.map(m => [m.id, m.name])))}</h2>
       <Button variant="secondary" disabled={busy} onClick={settings}><Settings2 size={15} />场景设置</Button>
     </header>
     {scene.background && <p className="scene-intro">{scene.background}</p>}
-    {fields.length > 0 && <dl className="scene-data" aria-label="公共状态">{fields.map(({ id, label }) => {
-      const value = values[id]
-      return <div key={id}><dt>{label}</dt><dd>{Array.isArray(value) ? value.join('、') : String(value)}</dd></div>
-    })}</dl>}
+    {panels.map(({ instanceId, fields, name }) => {
+      const visible = fields.filter(f => Object.hasOwn(values[instanceId], f.id))
+      return !!visible.length && <dl key={instanceId} className="scene-data" aria-label={`公共状态 · ${name}`}>{visible.map(({ id, label }) => {
+        const value = values[instanceId][id]
+        return <div key={id}><dt>{panels.length > 1 && `${name} · `}{label}</dt><dd>{Array.isArray(value) ? value.join('、') : String(value)}</dd></div>
+      })}</dl>
+    })}
     <header><h3>成员 <small>{members.length}</small></h3>
       <div className="scene-member-tools">
         <button type="button" className="text-button" disabled={busy} onClick={library}>本场实体</button>

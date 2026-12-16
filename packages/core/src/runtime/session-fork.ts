@@ -144,8 +144,8 @@ export function forkSession(store: ChatStore, registry: ModuleRegistry, global: 
     if (!('issue' in entity)) {
       const member = participatingEntity(entity, view.scene?.options, scoped, view.context)
       entities.set(owner, member)
-      const frame = sessionStatus(status, scoped, member, { ...view, messages: prefix, context: { ...view.context, statusActionJournal } })
-      if (frame && !frame.view.memberId) {
+      const { panels } = sessionStatus(status, scoped, member, { ...view, messages: prefix, context: { ...view.context, statusActionJournal } })
+      for (const frame of panels) if (!frame.view.memberId) {
         const key = statusStateKey(frame.view.instanceId, frame.view.groupId)
         statusEdits[key] = { initial: frame.view.values }
         if (frame.inputActions.length) statusActions[key] = { initial: frame.inputActions }
