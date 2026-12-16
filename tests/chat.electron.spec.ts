@@ -2261,7 +2261,7 @@ test('发送前标尺按当前草稿重新解析资料位置，逐条来源不�
   await source.getByRole('button', { name: '编辑', exact: true }).press('Enter')
   const editor = page.getByRole('dialog', { name: '编辑自定义上下文', exact: true })
   await expect(editor.getByRole('textbox', { name: '自定义正文', exact: true })).toHaveValue('考虑雨天备选')
-  await editor.getByRole('button', { name: '关闭编辑器', exact: true }).click()
+  await editor.getByRole('button', { name: '关闭', exact: true }).click()
   await page.getByRole('button', { name: '发送', exact: true }).click()
   await expect.poll(async () => (await load(a.id)).runs[0]?.status).toBe('succeeded')
   expect(requests[0].body.messages.map(({ content }) => content)).toEqual(shown)

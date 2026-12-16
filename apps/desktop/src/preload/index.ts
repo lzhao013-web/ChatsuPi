@@ -1,8 +1,9 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import { chatChannels, mediaModelChannels, codeMenuChannel, drawingChannels, imageChannels, speechChannels } from '@chatsupi/core/channels'
+import { chatChannels, desktopChannels, mediaModelChannels, codeMenuChannel, drawingChannels, imageChannels, speechChannels } from '@chatsupi/core/channels'
 import type { SpeechApi, SpeechEvent } from '@chatsupi/core/speech'
 import type { ImageAssetApi } from '@chatsupi/core/appearance'
 import type { ChatApi, WorkspaceEvent } from '@chatsupi/core/chat-contracts'
+import type { AppMenuAction, DesktopApi, DesktopPlatform } from '../shared/desktop'
 
 async function invoke<T>(channel: string, ...args: unknown[]): Promise<T> {
   try { return await ipcRenderer.invoke(channel, ...args) }
@@ -104,3 +105,16 @@ const speech: SpeechApi = {
   },
 }
 contextBridge.exposeInMainWorld('chatsupiSpeech', speech)
+
+const desktopPlatform: DesktopPlatform = process.platform === 'darwin' ? 'darwin' : process.platform === 'linux' ? 'linux' : 'win32'
+const desktop: DesktopApi = {
+  platform: desktopPlatform,
+  integratedTitlebar: process.argv.includes('--chatsupi-integrated-titlebar'),
+  onMenuAction: (callback) => {
+    const listener = (_event: Electron.IpcRendererEvent, action: AppMenuAction) => callback(action)
+    ipcRenderer.on(desktopChannels.menuAction, listener)
+    return () => ipcRenderer.removeListener(desktopChannels.menuAction, listener)
+  },
+  showContextMenu: (entries) => invoke(desktopChannels.contextMenu, entries),
+}
+contextBridge.exposeInMainWorld('chatsupiDesktop', desktop)

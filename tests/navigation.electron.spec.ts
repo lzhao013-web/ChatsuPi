@@ -235,7 +235,7 @@ test('导航只滚动实体会话列表，顶部与底部固定，实体设置�
       const editor = page.getByRole('dialog', { name: '当前实体 · 实体设置', exact: true })
       await expect(editor).toBeVisible()
       expect(await editor.evaluate((element) => getComputedStyle(element, '::-webkit-scrollbar').width)).toBe('10px')
-      await editor.getByRole('button', { name: '关闭编辑器', exact: true }).click()
+      await editor.getByRole('button', { name: '关闭', exact: true }).click()
       const lastGroup = navigation.locator('.entity-group').filter({ has: page.getByRole('button', { name: '对话对象 23', exact: true }) })
       await lastGroup.hover()
       await lastGroup.getByRole('button', { name: '实体操作：对话对象 23', exact: true }).click()
@@ -250,7 +250,7 @@ test('导航只滚动实体会话列表，顶部与底部固定，实体设置�
       await lastEditor.getByRole('tab', { name: '基本信息', exact: true }).click()
       await expect(lastEditor.getByLabel('实体名称', { exact: true })).toHaveValue('对话对象 23')
       await lastEditor.getByRole('tab', { name: '模块装配', exact: true }).click()
-      await lastEditor.getByRole('button', { name: '关闭编辑器', exact: true }).click()
+      await lastEditor.getByRole('button', { name: '关闭', exact: true }).click()
     }
     await page.emulateMedia({ forcedColors: 'active' })
     expect(await list.evaluate((element) => getComputedStyle(element, '::-webkit-scrollbar').width)).toBe('auto')

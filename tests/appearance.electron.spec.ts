@@ -751,7 +751,7 @@ test('旧预设不再编辑、显示或复制外观，保留已有实体头像�
   await expect(basic.getByRole('button', { name: /头像|图片/ })).toHaveCount(0)
   await captureWindow(app, test.info().outputPath('preset-basic-without-avatar.png'))
   await page.getByRole('button', { name: '返回预设列表', exact: true }).click()
-  await page.getByRole('button', { name: '关闭编辑器' }).click()
+  await page.getByRole('button', { name: '关闭' }).click()
 
   const created = await create('来自旧预设', preset.id)
   expect(created.instances.map((item) => item.moduleId)).toEqual(preset.modules.map((item) => item.moduleId))

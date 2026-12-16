@@ -108,9 +108,9 @@ export function EntityLibrary({ state, initialScene, close, save, remove, openSe
   const exclusive = items.filter(i => i.sceneId).length
   return <>
     <Dialog title="实体库" className="entity-library" closeLabel="关闭实体库" onClose={() => { if (!busy) close() }}
-      headerContent={<div className="library-view" aria-label="展示方式">
-        <button className="icon-button" aria-label="头像卡片" aria-pressed={!list} onClick={() => setList(false)}><LayoutGrid size={16} /></button>
-        <button className="icon-button" aria-label="紧凑列表" aria-pressed={list} onClick={() => setList(true)}><List size={17} /></button>
+      headerContent={<div className="ui-segments library-view" role="group" aria-label="展示方式">
+        <button type="button" className="icon-button" aria-label="头像卡片" aria-pressed={!list} onClick={() => setList(false)}><LayoutGrid size={16} aria-hidden="true" /></button>
+        <button type="button" className="icon-button" aria-label="紧凑列表" aria-pressed={list} onClick={() => setList(true)}><List size={16} aria-hidden="true" /></button>
       </div>}
       footer={<>{error && <p role="alert" className="error-box">{error}</p>}
         {notice && <p className="hint" role="status">{notice}</p>}
@@ -141,7 +141,7 @@ export function EntityLibrary({ state, initialScene, close, save, remove, openSe
       </>}>
       <fieldset disabled={busy} className="library-body">
         <div className="library-controls">
-          <div className="library-scopes">{[['general', `通用实体 ${items.length - exclusive}`], ['exclusive', `场景专属 ${exclusive}`], ['hidden', '侧栏已收起'], ['all', '全部']].map(([key, title]) =>
+          <div className="ui-segments library-scopes" role="group" aria-label="实体范围">{[['general', `通用实体 ${items.length - exclusive}`], ['exclusive', `场景专属 ${exclusive}`], ['hidden', '侧栏已收起'], ['all', '全部']].map(([key, title]) =>
             <button type="button" key={key} aria-pressed={scope === key} onClick={() => { clear(); setScope(key) }}>{title}</button>)}</div>
           <div className="library-filters">
             <label className="ui-search"><Search size={15} /><input type="search" aria-label="搜索实体库" placeholder="查找名称、别名、标签、场景…" value={query} onChange={e => { clear(); setQuery(e.target.value) }} /></label>

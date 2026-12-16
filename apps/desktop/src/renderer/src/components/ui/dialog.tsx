@@ -14,11 +14,12 @@ export function Dialog({
   onClose,
   back,
   className = '',
-  closeLabel = '关闭编辑器',
+  closeLabel = '关闭',
   descriptionId,
   role = 'dialog',
   bare = false,
   closeOnBackdrop = false,
+  onSave,
   onKeyDownCapture,
 }: {
   title: string
@@ -30,6 +31,7 @@ export function Dialog({
   role?: 'dialog' | 'alertdialog'
   bare?: boolean
   closeOnBackdrop?: boolean
+  onSave?: () => void
   onKeyDownCapture?: KeyboardEventHandler<HTMLDialogElement>
 } & DialogExit) {
   const { mode, style } = useContext(DialogTheme)
@@ -47,6 +49,23 @@ export function Dialog({
       if (previous?.isConnected && !previous.matches(':disabled')) previous.focus({ preventScroll: true })
     }
   }, [])
+  const handleKeyDownCapture: KeyboardEventHandler<HTMLDialogElement> = (event) => {
+    onKeyDownCapture?.(event)
+    if (event.defaultPrevented || role === 'alertdialog' || event.nativeEvent.isComposing) return
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 's') {
+      event.preventDefault()
+      if (onSave) {
+        onSave()
+        return
+      }
+      const dialog = ref.current
+      if (!dialog) return
+      const footers = dialog.querySelectorAll<HTMLElement>('.app-dialog-footer, .module-editor-footer, .settings-footer')
+      const footerEl = footers[footers.length - 1]
+      const primary = footerEl?.querySelector<HTMLButtonElement>('button.bg-brand-accent:not(:disabled), button[type="submit"]:not(:disabled)')
+      primary?.click()
+    }
+  }
   return <dialog
     ref={ref}
     role={role}
@@ -55,7 +74,7 @@ export function Dialog({
     className={`app-dialog ${className}`}
     data-theme={mode}
     style={style}
-    onKeyDownCapture={onKeyDownCapture}
+    onKeyDownCapture={handleKeyDownCapture}
     onCancel={(event) => { event.preventDefault(); event.stopPropagation(); dismiss() }}
     onClick={closeOnBackdrop ? (event) => { if (event.target === event.currentTarget) dismiss() } : undefined}
   >

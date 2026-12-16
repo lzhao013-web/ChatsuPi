@@ -1,7 +1,7 @@
 /* 上下文侧栏与上下文子编辑器样式 */
 
 /* ── 侧栏顶栏与滚动主体 ── */
-.context-panel-header { flex: none; padding: 12px 16px; border-bottom: 1px solid var(--border); }
+.context-panel-header { flex: none; padding: 12px 16px; border-bottom: 1px solid var(--border); user-select: none; }
 .context-panel-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; padding: 16px 16px 24px; }
 .context-saved-usage { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px; margin-top: 12px; color: var(--muted-foreground); font-size: var(--ui-meta); }
 .context-saved-usage strong { font-variant-numeric: tabular-nums; color: var(--foreground); font-weight: 500; }
@@ -33,7 +33,7 @@
 .context-row-heading > span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .context-group > details > summary { min-height: 46px; font-weight: 600; }
 .context-row-heading small { max-width: 55%; color: var(--muted-foreground); font-size: var(--ui-meta); font-weight: 400; overflow-wrap: anywhere; }
-.context-row-heading > svg { flex: none; color: var(--muted-foreground); }
+.context-row-heading > svg { flex: none; color: var(--muted-foreground); transition: transform .16s ease; }
 .context-panel summary:is(.context-row-heading, .context-entry-heading) { cursor: pointer; }
 .context-panel summary:is(.context-row-heading, .context-entry-heading):hover { background: var(--surface-muted); }
 .context-panel summary:is(.context-row-heading, .context-entry-heading):focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
@@ -54,10 +54,10 @@
 .context-group > details[open] ~ .context-group-issue { display: none; }
 
 /* ── 模块参与列表 ── */
-.context-instance-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 7px 9px; margin-bottom: 6px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface-panel); }
+.context-instance-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 7px 9px; margin-bottom: 6px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface-panel); }
 .context-instance-row.is-unincluded { border-style: dashed; background: transparent; }
 .context-instance-meta { min-width: 0; font-size: var(--ui-small); }
-.context-instance-row > select { max-width: 136px; padding: 5px 8px; border-color: var(--border); border-radius: 7px; font-size: var(--ui-meta); background: var(--surface); }
+.context-instance-row > select { max-width: 136px; padding: 5px 8px; border-color: var(--border); border-radius: var(--radius-small); font-size: var(--ui-meta); background: var(--surface); }
 .context-instance-row > .context-initial-status { grid-column: 1 / -1; min-width: 0; margin-top: 0; border-top: 1px solid var(--border); }
 .context-initial-status > summary { overflow-wrap: anywhere; }
 .context-include-button { padding: 5px 9px; min-height: var(--control-compact); font-size: var(--ui-meta); white-space: nowrap; }
@@ -97,7 +97,7 @@
 .app-dialog.context-editor-dialog { width: min(720px, calc(100vw - 32px)); }
 .app-dialog.message-editor-dialog { width: min(680px, calc(100vw - 32px)); }
 .app-dialog.context-compact-dialog { width: min(540px, calc(100vw - 32px)); }
-.context-editor-banner { display: flex; flex-direction: column; gap: 6px; padding: 11px 13px; margin-bottom: 14px; border: 1px solid var(--border); border-radius: 11px; background: var(--surface-muted); }
+.context-editor-banner { display: flex; flex-direction: column; gap: 6px; padding: 11px 13px; margin-bottom: 14px; border: 1px solid var(--border); border-radius: var(--radius-item); background: var(--surface-muted); }
 .context-editor-banner-main { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; }
 .context-editor-banner-main > strong { font-size: var(--ui-body); font-weight: 600; color: var(--foreground); overflow-wrap: anywhere; }
 .context-editor-banner .context-badges { margin-top: 0; }
@@ -117,16 +117,16 @@
 .context-textarea { min-height: 156px; line-height: 1.65; }
 .context-textarea.is-tall { min-height: 224px; }
 .context-inline-note { font-size: var(--ui-meta); color: var(--muted-foreground); line-height: 1.55; }
-.context-rule-note { display: flex; align-items: flex-start; gap: 8px; padding: 9px 11px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface-muted); color: var(--muted-foreground); font-size: var(--ui-meta); line-height: 1.6; }
+.context-rule-note { display: flex; align-items: flex-start; gap: 8px; padding: 9px 11px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface-muted); color: var(--muted-foreground); font-size: var(--ui-meta); line-height: 1.6; }
 .context-rule-note > svg { flex: none; margin-top: 2px; color: var(--primary); }
 .context-default-compare { border-top: 1px solid var(--border); padding-top: 8px; font-size: var(--ui-meta); color: var(--muted-foreground); }
 .context-default-compare > summary { cursor: pointer; font-weight: 500; color: var(--primary); }
 .context-default-compare > pre { margin-top: 8px; max-height: 160px; overflow: auto; }
-.context-default-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 13px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-muted); }
+.context-default-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 13px; border: 1px solid var(--border); border-radius: var(--radius-item); background: var(--surface-muted); }
 .context-default-value { font-size: var(--ui-small); font-weight: 600; color: var(--foreground); overflow-wrap: anywhere; }
 
 /* ── 纳入模块切换卡片 ── */
-.context-toggle-card { display: flex; flex-direction: row; align-items: flex-start; gap: 10px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 11px; background: var(--surface); cursor: pointer; }
+.context-toggle-card { display: flex; flex-direction: row; align-items: flex-start; gap: 10px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-item); background: var(--surface); cursor: pointer; }
 .context-toggle-card.is-active { border-color: var(--accent-border); background: var(--primary-soft); }
 .context-toggle-card > input[type='checkbox'] { width: 16px; height: 16px; margin-top: 3px; flex: none; }
 .context-toggle-card-copy { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
@@ -155,4 +155,7 @@
 
 @media (max-width: 600px) {
   .context-form-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .context-row-heading > svg, .context-card { transition: none; }
 }

@@ -34,7 +34,8 @@ import { listMediaModels, listConnectionModels, modelCatalog, modelOutputLimits,
 import { modelOutputLimit, providerSchema, unknownModelOutputTokens } from '@chatsupi/core/model'
 import { ModuleRegistry, ToolError } from '@chatsupi/core/modules'
 import { chatCommandSchema, chatHistorySchema, chatInputPreviewSchema, chatLoadSchema, connectionModelsSchema, pickDirectorySchema, toolCallView, toolGroupIndex, type ChatCommand, type ChatEvent, type WorkspaceEvent } from '@chatsupi/core/chat-contracts'
-import { chatChannels, mediaModelChannels, codeMenuChannel, imageChannels, drawingChannels, speechChannels } from '@chatsupi/core/channels'
+import { chatChannels, desktopChannels, mediaModelChannels, codeMenuChannel, imageChannels, drawingChannels, speechChannels } from '@chatsupi/core/channels'
+import { buildApplicationMenuTemplate, desktopWindowChromeOptions, INTEGRATED_TITLEBAR_ARG, parseContextMenuEntries, titleBarOverlayOptions, usesIntegratedTitlebar } from './app-menu'
 import { guideSettings } from './guide-settings'
 import { validateMediaReferences } from './media-references'
 import { imageAssetIdSchema, type GlobalAppearance } from '@chatsupi/core/appearance'
@@ -113,20 +114,34 @@ async function bootstrap(): Promise<void> {
   protocol.handle('chatsupi-image', (request) => images.response(request))
   const initialAppearance = store.configs.global().appearance
   nativeTheme.themeSource = initialAppearance?.theme ?? 'light'
+  const integratedTitlebar = usesIntegratedTitlebar(process.platform, backgroundTest)
   const window = new BrowserWindow({
     width: 1280, height: 840, minWidth: 480, minHeight: 600,
     title: 'ChatsuPi · 对话工作区', backgroundColor: windowBackground(initialAppearance), show: !backgroundTest,
     skipTaskbar: backgroundTest,
     icon: nativeImage.createFromPath(join(app.getAppPath(), app.isPackaged ? 'out/renderer/app-icon.png' : 'src/renderer/public/app-icon.png')),
+    ...desktopWindowChromeOptions(process.platform, backgroundTest, nativeTheme.shouldUseDarkColors),
     webPreferences: {
       preload: join(directory, '../preload/index.cjs'),
       nodeIntegration: false, contextIsolation: true, sandbox: true,
       backgroundThrottling: !backgroundTest, offscreen: backgroundTest,
+      ...(integratedTitlebar ? { additionalArguments: [INTEGRATED_TITLEBAR_ARG] } : {}),
     },
   })
-  window.setMenuBarVisibility(false)
+  Menu.setApplicationMenu(Menu.buildFromTemplate(buildApplicationMenuTemplate({
+    platform: process.platform,
+    isPackaged: app.isPackaged,
+    onAction: (action) => {
+      if (!window.isDestroyed()) window.webContents.send(desktopChannels.menuAction, action)
+    },
+  })))
+  if (process.platform !== 'darwin') window.setMenuBarVisibility(false)
   const updateWindowBackground = () => {
-    if (!window.isDestroyed()) window.setBackgroundColor(windowBackground(store.configs.global().appearance))
+    if (window.isDestroyed()) return
+    window.setBackgroundColor(windowBackground(store.configs.global().appearance))
+    if (integratedTitlebar && process.platform === 'win32') {
+      window.setTitleBarOverlay(titleBarOverlayOptions(nativeTheme.shouldUseDarkColors))
+    }
   }
   nativeTheme.on('updated', updateWindowBackground)
   window.once('closed', () => nativeTheme.off('updated', updateWindowBackground))
@@ -280,6 +295,22 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle(codeMenuChannel, (event, text: unknown) => {
     assertSender(event)
     Menu.buildFromTemplate([copyMenuItem('复制代码', z.string().min(1).parse(text))]).popup({ window })
+  })
+  ipcMain.handle(desktopChannels.contextMenu, (event, rawEntries: unknown) => {
+    assertSender(event)
+    const entries = parseContextMenuEntries(rawEntries)
+    return new Promise<string | null>((resolve) => {
+      let picked: string | null = null
+      const menu = Menu.buildFromTemplate(entries.map((entry): MenuItemConstructorOptions => {
+        if ('type' in entry) return { type: 'separator' }
+        return {
+          label: entry.label,
+          enabled: !entry.disabled,
+          click: () => { picked = entry.id },
+        }
+      }))
+      menu.popup({ window, callback: () => resolve(picked) })
+    })
   })
   window.webContents.on('context-menu', (event, { isEditable, selectionText, editFlags, linkURL }) => {
     event.preventDefault()
@@ -646,7 +677,23 @@ async function bootstrap(): Promise<void> {
       app.exit(1)
     })
   })
-  app.on('window-all-closed', () => app.quit())
+  if (process.platform === 'darwin' && !backgroundTest) {
+    window.on('close', (event) => {
+      if (!quitting) {
+        event.preventDefault()
+        window.hide()
+      }
+    })
+    app.on('activate', () => {
+      if (!window.isDestroyed()) {
+        window.show()
+        window.focus()
+      }
+    })
+  }
+  app.on('window-all-closed', () => {
+    if (backgroundTest || process.platform !== 'darwin') app.quit()
+  })
   await window.loadURL(rendererUrl)
 }
 

@@ -6,6 +6,8 @@ import { SpeechAttachment, type useReplySpeech } from './ReplySpeech'
 import type { ReadingLayout } from '@chatsupi/core/appearance'
 import { resolveReplyDisplayMode } from '@chatsupi/core/configuration'
 import { useConfirm } from '../components/ui/confirm-dialog'
+import { openNativeContextMenu } from '../lib/context-menu'
+import type { DesktopContextMenuEntry } from '../../../shared/desktop'
 import type { useChat } from './useChat'
 import { configurationDestinations } from './ConfigurationGuide'
 import { InlineMessageEditor } from './ContentEditors'
@@ -274,9 +276,64 @@ const TimelineRow = memo(function TimelineRow({ row, rowCount, live, copied, sta
       </ReplyActivity>
       {outcome(state, attempts)}
     </>
+  const deleteCurrentMessage = () => void (async () => {
+    const hasMemoryWrites = state.memoryWriteMessageIds.includes(message.id)
+    if (await ask({
+      title: '删除消息？',
+      description: '确定删除这条消息吗？',
+      impact: hasMemoryWrites
+        ? '对应工具历史将自动排除上下文，此回复写入且未被后续修改的记忆条目也将一并回滚；原始执行记录和过去的请求快照仍保留。'
+        : '对应工具历史将自动排除上下文，原始执行记录和过去的请求快照仍保留。',
+      warning: '此操作无法撤销。',
+      confirmLabel: '删除消息',
+      destructiveIcon: true,
+    })) send({ type: 'message.delete', sessionId: session.id, version: session.version, messageId: message.id })
+  })()
+  const canRegenerate = state.generation.regenerate?.messageId === message.id
+  const canContinue = state.generation.continue?.messageId === message.id
+  const isCompressedHidden = !!session.context.hiddenMessages?.includes(message.id)
   return <Fragment key={id}>
     {dateLabel && <div className="message-date-divider" role="separator" aria-label={dateLabel}><span>{dateLabel}</span></div>}
-    <article aria-label={authorLabel} data-testid="chat-message" data-message-id={message.id} data-reply-id={message.author === 'model' ? message.id : undefined} className={`message-card ${message.author === 'user' ? 'from-user' : 'from-assistant'} ${!entry.enabled ? 'is-excluded' : ''} ${isLatestReply ? 'is-latest-reply' : ''} ${isInlineEditing ? 'is-inline-editing' : ''}`}>
+    <article aria-label={authorLabel} data-testid="chat-message" data-message-id={message.id} data-reply-id={message.author === 'model' ? message.id : undefined} className={`message-card ${message.author === 'user' ? 'from-user' : 'from-assistant'} ${!entry.enabled ? 'is-excluded' : ''} ${isLatestReply ? 'is-latest-reply' : ''} ${isInlineEditing ? 'is-inline-editing' : ''}`}
+      onContextMenu={isInlineEditing ? undefined : (event) => {
+        const menuEntries: DesktopContextMenuEntry[] = [
+          { id: 'copy', label: '复制消息', disabled: !message.text },
+          { id: 'edit', label: '编辑消息', disabled: busy || locked },
+          { id: 'toggle-context', label: entry.enabled ? '从上下文排除' : '恢复参与上下文', disabled: busy || locked },
+          ...(canRegenerate ? [{ id: 'regenerate', label: '重新生成回复', disabled: busy || !!active || statusPending || generationBlocked || !canSend }] : []),
+          ...(canContinue ? [{ id: 'continue', label: '续写末尾回复', disabled: busy || !!active || statusPending || statusFailed || generationBlocked || !canSend }] : []),
+          { type: 'separator' },
+          { id: 'fork', label: '从这里分叉', disabled: busy || !!active || statusPending || generationBlocked },
+          ...(!isCompressedHidden ? [
+            { id: 'compress', label: '压缩到这里', disabled: compressionLocked },
+            { id: 'protect', label: pinned ? '取消保护' : '保护此消息', disabled: compressionLocked },
+          ] : []),
+          { type: 'separator' },
+          ...(index < session.messages.length - 1 ? [{ id: 'delete-after', label: '从此条后删除', danger: true, disabled: statusLocked || statusPending }] : []),
+          { id: 'delete', label: '删除消息', danger: true, disabled: busy || locked },
+        ]
+        void openNativeContextMenu(event, menuEntries, {
+          copy: () => void copyMessage(message.id, message.text),
+          edit: () => setInlineEditId(message.id),
+          'toggle-context': () => send({ type: 'message.save', sessionId: session.id, version: session.version, messageId: message.id, text: message.text, role, enabled: !entry.enabled }),
+          regenerate: () => send({ type: 'regenerate', sessionId: session.id, version: session.version, messageId: message.id }),
+          continue: () => send({ type: 'continue', sessionId: session.id, version: session.version, messageId: message.id }),
+          fork: () => {
+            follow.current = true
+            send({ type: 'session.fork', sessionId: session.id, version: session.version, messageId: message.id })
+          },
+          compress: () => setEditor({ kind: 'compression', throughMessageId: message.id }),
+          protect: () => send({
+            type: 'compression.configure',
+            sessionId: session.id,
+            version: session.version,
+            settings: session.context.compression?.settings ?? defaultCompression,
+            protectedIds: pinned ? protectedIds.filter(item => item !== message.id) : [...protectedIds, message.id],
+          }),
+          'delete-after': () => void deleteAfter(index, rowIndex),
+          delete: deleteCurrentMessage,
+        })
+      }}>
     {session.scene && message.speaker && <div className="scene-author"><EntityAvatar entity={author ?? message.speaker} />{message.speaker.name}</div>}
     {message.author === 'user' && !isInlineEditing
       ? readingLayout === 'continuous' ? <div className="reading-user-text">{content}</div> : <div className="user-message-bubble" data-testid="user-message-bubble">{content}</div>
@@ -328,19 +385,7 @@ const TimelineRow = memo(function TimelineRow({ row, rowCount, live, copied, sta
         <div className="message-more-divider" role="separator" />
         {index < session.messages.length - 1 && <button type="button" className="danger-button" disabled={statusLocked || statusPending}
           onClick={() => activate(() => void deleteAfter(index, rowIndex))}><Trash2 size={14} aria-hidden="true" />从此条后删除</button>}
-        <button type="button" className="danger-button" disabled={busy || locked} onClick={() => activate(() => void (async () => {
-          const hasMemoryWrites = state.memoryWriteMessageIds.includes(message.id)
-          if (await ask({
-            title: '删除消息？',
-            description: '确定删除这条消息吗？',
-            impact: hasMemoryWrites
-              ? '对应工具历史将自动排除上下文，此回复写入且未被后续修改的记忆条目也将一并回滚；原始执行记录和过去的请求快照仍保留。'
-              : '对应工具历史将自动排除上下文，原始执行记录和过去的请求快照仍保留。',
-            warning: '此操作无法撤销。',
-            confirmLabel: '删除消息',
-            destructiveIcon: true,
-          })) send({ type: 'message.delete', sessionId: session.id, version: session.version, messageId: message.id })
-        })())}><Trash2 size={14} aria-hidden="true" />删除消息</button>
+        <button type="button" className="danger-button" disabled={busy || locked} onClick={() => activate(deleteCurrentMessage)}><Trash2 size={14} aria-hidden="true" />删除消息</button>
       </>}
     />}
   </article>

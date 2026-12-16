@@ -4614,7 +4614,7 @@ test('工具与授权弹窗支持明细展示、单条撤销、待授权直审�
   const globalDialog = page.getByRole('dialog', { name: '全局设置', exact: true })
   await expect(globalDialog).toBeVisible()
   await expect(globalDialog.getByLabel('Tavily API Key', { exact: true })).toBeVisible()
-  await globalDialog.getByRole('button', { name: '关闭编辑器', exact: true }).click()
+  await globalDialog.getByRole('button', { name: '关闭', exact: true }).click()
 
   // 撤销单条授权后，下一次读取确实会重新弹出实时审批卡，并且可在「会话工具与记录」顶部待授权区直接审批
   responsePlan = ['tool', 'answer']

@@ -1,4 +1,5 @@
 :root {
+  --ui-micro: 11px;
   --ui-meta: 12px;
   --ui-small: 13px;
   --ui-body: 14px;
@@ -18,6 +19,15 @@
   --radius-card: 12px;
   --radius-panel: 16px;
   --radius-dialog: 20px;
+
+  --shadow-control: 0 1px 3px rgb(var(--shadow-rgb) / .10);
+  --shadow-card: 0 4px 16px -4px rgb(var(--shadow-rgb) / .08), 0 1px 3px rgb(var(--shadow-rgb) / .04);
+  --shadow-popover: 0 8px 26px -4px rgb(var(--shadow-rgb) / .14), 0 2px 6px rgb(var(--shadow-rgb) / .06);
+  --shadow-dialog: 0 18px 56px -6px rgb(var(--shadow-rgb) / .18), 0 4px 14px rgb(var(--shadow-rgb) / .06);
+
+  --material-thin: blur(10px) saturate(1.06);
+  --material-regular: blur(14px) saturate(1.08);
+  --material-thick: blur(18px) saturate(1.08);
 }
 
 button, input, textarea, select { font: inherit; }
@@ -57,6 +67,106 @@ input:not(:where([type='checkbox'], [type='range'], [type='file'], [type='radio'
   .app-dialog &:focus-visible { outline-offset: -2px; }
   .app-dialog &[aria-invalid='true'] { border-color: var(--danger); outline-color: var(--danger); }
 }
+@supports (appearance: base-select) {
+  select:not(:where([multiple], [size])),
+  select:not(:where([multiple], [size]))::picker(select) {
+    appearance: base-select;
+  }
+  select:not(:where([multiple], [size])) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: pointer;
+    user-select: none;
+    transition: border-color .14s ease, background-color .14s ease;
+  }
+  select:not(:where([multiple], [size])):disabled { cursor: not-allowed; }
+  select:not(:where([multiple], [size]))::picker-icon {
+    content: '';
+    flex: none;
+    width: 13px;
+    height: 13px;
+    margin-inline-start: auto;
+    background-color: var(--muted-foreground);
+    -webkit-mask: var(--disclosure-chevron-mask) center / contain no-repeat;
+    mask: var(--disclosure-chevron-mask) center / contain no-repeat;
+    transform: rotate(90deg);
+    transition: transform .16s ease, background-color .14s ease;
+  }
+  select:not(:where([multiple], [size])):open::picker-icon {
+    transform: rotate(-90deg);
+    background-color: var(--primary);
+  }
+  select:not(:where([multiple], [size]))::picker(select) {
+    margin-block: 4px;
+    padding: 4px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-item);
+    background: var(--surface-overlay);
+    color: var(--foreground);
+    box-shadow: var(--shadow-popover);
+    min-width: anchor-size(width);
+    max-width: min(360px, calc(100vw - 24px));
+    max-height: min(320px, 50dvh);
+    overflow-y: auto;
+  }
+  select:not(:where([multiple], [size])) option {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: var(--control-compact);
+    padding: 6px 10px;
+    border-radius: var(--radius-small);
+    color: var(--foreground);
+    font-size: var(--ui-small);
+    line-height: 1.45;
+  }
+  select:not(:where([multiple], [size])) option:hover:not(:disabled) {
+    background: var(--surface-muted);
+  }
+  select:not(:where([multiple], [size])) option:checked {
+    background: var(--primary-soft);
+    color: var(--primary-soft-foreground);
+    font-weight: 600;
+  }
+  select:not(:where([multiple], [size])) option:disabled {
+    opacity: .45;
+  }
+  select:not(:where([multiple], [size])) option::checkmark {
+    order: 1;
+    margin-inline-start: auto;
+    color: var(--primary);
+    font-size: var(--ui-meta);
+  }
+  select:not(:where([multiple], [size])) optgroup {
+    font-size: var(--ui-micro);
+    font-weight: 600;
+    color: var(--muted-foreground);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    select:not(:where([multiple], [size])):open::picker(select) {
+      opacity: 1;
+      transform: none;
+      transition: opacity .14s cubic-bezier(.2, .9, .3, 1), transform .14s cubic-bezier(.2, .9, .3, 1);
+      @starting-style {
+        opacity: 0;
+        transform: scale(.97) translateY(3px);
+      }
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    select:not(:where([multiple], [size])),
+    select:not(:where([multiple], [size]))::picker-icon { transition: none; }
+  }
+  @media (forced-colors: active) {
+    select:not(:where([multiple], [size]))::picker-icon { background-color: CanvasText; forced-color-adjust: none; }
+    select:not(:where([multiple], [size])) option:checked { outline: 1px solid Highlight; outline-offset: -1px; }
+  }
+}
 textarea { resize: vertical; min-height: 80px; line-height: 1.6; padding-block: 8px; }
 
 [data-ui-button] {
@@ -66,6 +176,7 @@ textarea { resize: vertical; min-height: 80px; line-height: 1.6; padding-block: 
   font-size: var(--ui-body);
   font-weight: 500;
   line-height: 1.4;
+  user-select: none;
 }
 [data-ui-button]:not(button):focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .secondary-button { background: var(--surface-muted); color: var(--foreground); }
@@ -73,8 +184,11 @@ textarea { resize: vertical; min-height: 80px; line-height: 1.6; padding-block: 
 .secondary-button:hover:not(:disabled), .quiet-button:hover:not(:disabled) { background: var(--primary-soft); color: var(--primary-soft-foreground); }
 .danger-solid-button { background: var(--danger); color: var(--danger-foreground); }
 .danger-solid-button:focus-visible { outline-color: var(--danger); }
-:where(.bg-brand-accent, .danger-solid-button):not(.secondary-button, .quiet-button):enabled:hover { filter: brightness(.96); }
-[data-ui-button]:enabled:active { filter: brightness(.92); }
+:where(.bg-brand-accent):not(.secondary-button, .quiet-button):enabled:hover { background-color: color-mix(in srgb, var(--brand-accent) 92%, var(--primary-foreground)); }
+:where(.danger-solid-button):not(.secondary-button, .quiet-button):enabled:hover { background-color: color-mix(in srgb, var(--danger) 90%, #000); }
+[data-ui-button]:enabled:active { transform: scale(.985); }
+:where(.bg-brand-accent):not(.secondary-button, .quiet-button):enabled:active { background-color: color-mix(in srgb, var(--brand-accent) 84%, var(--primary-foreground)); }
+:where(.danger-solid-button):not(.secondary-button, .quiet-button):enabled:active { background-color: color-mix(in srgb, var(--danger) 82%, #000); }
 
 .icon-button {
   display: inline-flex;
@@ -86,10 +200,11 @@ textarea { resize: vertical; min-height: 80px; line-height: 1.6; padding-block: 
   padding: 6px;
   border-radius: var(--radius-small);
   color: var(--muted-foreground);
+  user-select: none;
 }
 .icon-button:hover:not(:disabled) { background: var(--primary-soft); color: var(--primary); }
-.icon-button:enabled:active { background: var(--primary-soft-hover); }
-.text-button { font-size: var(--ui-small); color: var(--primary); padding: 3px 1px; border-radius: var(--radius-small); }
+.icon-button:enabled:active { background: var(--primary-soft-hover); transform: scale(.95); }
+.text-button { font-size: var(--ui-small); color: var(--primary); padding: 3px 1px; border-radius: var(--radius-small); user-select: none; }
 .text-button:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 3px; }
 .danger-button { color: var(--danger); }
 
@@ -103,6 +218,7 @@ textarea { resize: vertical; min-height: 80px; line-height: 1.6; padding-block: 
   padding: 4px;
   border-radius: var(--radius-item);
   background: var(--surface-muted);
+  user-select: none;
 }
 .ui-segments > button {
   display: inline-flex;
@@ -122,7 +238,7 @@ textarea { resize: vertical; min-height: 80px; line-height: 1.6; padding-block: 
   color: var(--foreground);
   background: var(--surface);
   font-weight: 600;
-  box-shadow: 0 1px 3px rgb(var(--shadow-rgb) / .12);
+  box-shadow: var(--shadow-control);
 }
 [data-theme='dark'].app-dialog .ui-segments > button:is([aria-pressed='true'], [aria-selected='true']) {
   background: var(--primary-soft);
@@ -135,6 +251,9 @@ textarea { resize: vertical; min-height: 80px; line-height: 1.6; padding-block: 
 }
 @media (prefers-reduced-motion: no-preference) {
   [data-ui-button], .icon-button, .ui-segments > button {
-    transition: background-color .14s ease, color .14s ease, filter .14s ease;
+    transition: background-color .14s ease, color .14s ease, box-shadow .16s ease, transform .12s ease;
   }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-ui-button]:enabled:active, .icon-button:enabled:active { transform: none; }
 }

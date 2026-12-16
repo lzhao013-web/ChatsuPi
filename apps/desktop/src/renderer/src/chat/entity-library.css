@@ -1,13 +1,10 @@
 .app-dialog.entity-library { width: min(990px, calc(100vw - 32px)); height: min(800px, calc(100dvh - 52px)); }
 .entity-library .app-dialog-body { padding-block-start: 0; }
 .library-body, .library-batch, .library-body > * { min-width: 0; }
-.library-view, .library-actions, .library-scopes, .library-filters, .library-batch, .library-batch form, .library-tags { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.library-view { margin-left: auto; gap: 2px; }
-.library-view [aria-pressed='true'], .library-scopes [aria-pressed='true'] { background: var(--primary-soft); color: var(--primary); font-weight: 600; }
+.library-actions, .library-filters, .library-batch, .library-batch form, .library-tags { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.library-view { margin-left: auto; }
 .library-controls { position: sticky; top: 0; padding-block: 14px; background: var(--surface-overlay); z-index: 1; display: grid; gap: 12px; }
-.library-scopes { gap: 3px; }
-.library-scopes button { padding: 6px 12px; border-radius: var(--radius-control); color: var(--muted-foreground); font-size: var(--ui-small); }
-.library-scopes button:hover, .library-scene:hover { color: var(--primary); background: var(--surface-muted); }
+.library-scene:hover { color: var(--primary); background: var(--surface-muted); }
 .library-filters .ui-search { flex: 1 1 15rem; min-width: 0; }
 .library-filters select, .library-batch select { flex: 0 1 8rem; min-width: 0; width: auto; }
 .library-select { color: var(--muted-foreground); font-size: var(--ui-meta); width: fit-content; }

@@ -13,6 +13,8 @@ import { useConfirm } from '../components/ui/confirm-dialog'
 import { useActionPopover } from '../components/ui/use-action-popover'
 import { DialogTheme } from '../components/ui/dialog-theme'
 import { useMediaQuery } from '../lib/use-media-query'
+import { formatShortcut } from '../lib/shortcuts'
+import type { AppMenuAction } from '../../../shared/desktop'
 import { useChat } from './useChat'
 import { sessionReference } from './ConfigurationGuide'
 import { WorkspaceWelcome } from './WorkspaceWelcome'
@@ -40,6 +42,8 @@ import { WorkspaceDialogs, type Editor, type OpenGuide } from './WorkspaceDialog
 import { WorkspaceNavigation, type NavigationItem } from './WorkspaceNavigation'
 import { ConversationTimeline } from './ConversationTimeline'
 import { Composer } from './Composer'
+import { QuickSwitcher } from './QuickSwitcher'
+import { SessionFindBar } from './SessionFindBar'
 import type { GenerationControls } from './session-controls'
 
 function isEditableTarget(target: EventTarget | null): boolean {
@@ -51,6 +55,9 @@ export function Workspace() {
   const actions = useChat()
   const { state, error, setError, busy, tokenRevision, phases, memoryNotices, dismissMemoryNotice, forkNotices, dismissForkNotice, select, execute, send, refresh } = actions
   const [editor, setEditor] = useState<Editor | null>(null)
+  const [quickOpen, setQuickOpen] = useState(false)
+  const [findOpen, setFindOpen] = useState(false)
+  const [findFocusToken, setFindFocusToken] = useState(0)
   const [notificationSessionId, setNotificationSessionId] = useState<string | null>(null)
   const [entityId, setEntityId] = useState<string | null>(null)
   const [homeGuideOpen, setHomeGuideOpen] = useState(false)
@@ -92,7 +99,7 @@ export function Workspace() {
     ? paletteVariables(chatPalette, workspaceTheme, !!activeBackground && allowImageEffects && workspaceTheme === 'dark') : undefined,
   [appearance?.palette, chatPalette, workspaceTheme, activeBackground, allowImageEffects])
   const entityPortrait = look.portrait?.$image ?? entity?.appearance?.portrait ?? null
-  const blockedByEditor = editor !== null
+  const blockedByEditor = editor !== null || quickOpen
   const drawers = useWorkspaceDrawers(!!state?.session, !!entityPortrait, blockedByEditor, immersive)
   const { contextOpen, setContextOpen, portraitOpen, setPortraitOpen, showingPortrait, navigationOpen,
     setNavigationOpen, navigationCollapsed, activeDrawer, closeDrawer, mobileNavTrigger, desktopNavOpen,
@@ -146,8 +153,8 @@ export function Workspace() {
   const lockedMessage = useCallback((id: string | undefined) => !!id && (pendingMessage === id || userMessageId === id || targetId === id), [pendingMessage, userMessageId, targetId])
   const phase = active && (phases[active.runId] ?? active.phase)
   const activeInlineEdit = inlineEditId && session?.messages.some((item) => item.id === inlineEditId) && !lockedMessage(inlineEditId) ? inlineEditId : null
-  const generationBlocked = !!editor || !!activeInlineEdit || sceneTurn !== null
-  useEffect(() => { setInlineEditId(null); setImmersiveSession(null); setAtBottom(true) }, [sessionId])
+  const generationBlocked = !!editor || quickOpen || !!activeInlineEdit || sceneTurn !== null
+  useEffect(() => { setInlineEditId(null); setImmersiveSession(null); setAtBottom(true); setFindOpen(false) }, [sessionId])
   const followBottom = useCallback(() => {
     if (follow.current && scroll.current) {
       scroll.current.scrollTop = scroll.current.scrollHeight
@@ -227,31 +234,97 @@ export function Workspace() {
   const canConnect = !!session && !!(state?.hasCredential || (state?.sessionModel?.provider.kind === 'openai-compatible' && state?.sessionModel.provider.authMode === 'none'))
   const canSend = canConnect && !(state?.sessionThinking?.issue)
   const generation: GenerationControls = { active, phase, generationBlocked, canConnect, canSend, statusPending, statusFailed, modelChoosesSpeaker }
+  const triggerNewSession = useEffectEvent(() => {
+    if (!state || busy) return
+    if (selectedScene) {
+      if (state.initialSessions.some((s) => s.ownerId === selectedScene.id)) setEditor({ kind: 'initial', ownerId: selectedScene.id })
+      else send({ type: 'scene.session', sceneId: selectedScene.id })
+      return
+    }
+    if (entity && entity.id !== state.guideEntityId) {
+      if (state.initialSessions.some((s) => s.ownerId === entity.id)) setEditor({ kind: 'initial', ownerId: entity.id })
+      else send({ type: 'session.create', entityId: entity.id })
+      return
+    }
+    setEditor({ kind: 'create' })
+  })
+  const triggerOpenFind = useEffectEvent(() => {
+    if (!session) return
+    setFindOpen(true)
+    setFindFocusToken((token) => token + 1)
+  })
+  const handleMenuAction = useEffectEvent((action: AppMenuAction) => {
+    if (!state) return
+    if (action === 'quick-switcher') {
+      if (editor) return
+      setQuickOpen((open) => !open)
+      return
+    }
+    if (document.querySelector('dialog[open]')) return
+    if (action === 'open-settings') {
+      setEditor({ kind: 'global' })
+    } else if (action === 'new-session') {
+      triggerNewSession()
+    } else if (action === 'find-in-session') {
+      triggerOpenFind()
+    } else if (action === 'toggle-navigation') {
+      if (!immersive) toggleZenMode()
+    } else if (action === 'toggle-immersive') {
+      if (session && !activeDrawer) toggleImmersive()
+    }
+  })
+  useEffect(() => window.chatsupiDesktop?.onMenuAction(handleMenuAction), [])
   useEffect(() => {
     const onShortcut = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || document.querySelector('dialog[open]')) return
-      if (session && !activeDrawer && !event.isComposing && !document.querySelector(':popover-open') && (
+      if (event.defaultPrevented || event.isComposing) return
+      const mod = event.ctrlKey || event.metaKey
+      if (mod && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k') {
+        if (editor) return
+        event.preventDefault()
+        if (!event.repeat) setQuickOpen((open) => !open)
+        return
+      }
+      if (document.querySelector('dialog[open]')) return
+      if (mod && !event.altKey && !event.shiftKey && event.key === ',') {
+        event.preventDefault()
+        if (!event.repeat) setEditor({ kind: 'global' })
+        return
+      }
+      if (mod && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'n') {
+        event.preventDefault()
+        if (!event.repeat) triggerNewSession()
+        return
+      }
+      if (session && mod && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'f') {
+        event.preventDefault()
+        if (!event.repeat) triggerOpenFind()
+        return
+      }
+      if (session && !activeDrawer && !document.querySelector(':popover-open') && (
         (immersive && event.key === 'Escape' && !activeInlineEdit) ||
-        ((event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey && event.key.toLowerCase() === 'l')
+        (mod && event.shiftKey && !event.altKey && event.key.toLowerCase() === 'l')
       )) {
         event.preventDefault()
         if (!event.repeat) toggleImmersive()
         return
       }
-      if (!immersive && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key === '\\') {
+      if (!immersive && mod && !event.altKey && !event.shiftKey && event.key === '\\') {
         event.preventDefault()
         toggleZenMode()
         return
       }
       if (!session || !state || busy || active || statusPending || generationBlocked || isEditableTarget(event.target)) return
-      if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && (event.key === '[' || event.key === ']')) {
+      const isBracketPrev = (event.altKey && !mod && !event.shiftKey && event.key === '[') || (mod && event.shiftKey && !event.altKey && (event.key === '[' || event.key === '{'))
+      const isBracketNext = (event.altKey && !mod && !event.shiftKey && event.key === ']') || (mod && event.shiftKey && !event.altKey && (event.key === ']' || event.key === '}'))
+      if (isBracketPrev || isBracketNext) {
+        const direction = isBracketPrev ? -1 : 1
         const last = session.messages.at(-1)
         if (!last) return
         if (last.author === 'initial' && !session.forkBaseMessageId && session.messages.length === 1 && state.executions.length === 0) {
           const greetings = initialGreetings(last)
           if (greetings.length > 1) {
             const currentGreeting = last.greetingIndex ?? 0
-            const nextGreeting = event.key === '[' ? currentGreeting - 1 : currentGreeting + 1
+            const nextGreeting = currentGreeting + direction
             if (nextGreeting >= 0 && nextGreeting < greetings.length) {
               event.preventDefault()
               send({ type: 'message.greeting', sessionId: session.id, version: session.version, messageId: last.id, index: nextGreeting })
@@ -262,20 +335,21 @@ export function Workspace() {
         const variants = replyVersions(last, state.executions)
         const currentIndex = variants.findIndex((run) => run.id === last.runId)
         if (variants.length <= 1 || currentIndex < 0) return
-        const targetIndex = event.key === '[' ? currentIndex - 1 : currentIndex + 1
+        const targetIndex = currentIndex + direction
         if (targetIndex < 0 || targetIndex >= variants.length) return
         event.preventDefault()
         send({ type: 'message.version', sessionId: session.id, version: session.version, messageId: last.id, runId: variants[targetIndex].id })
         return
       }
-      if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.key.toLowerCase() === 'r' && canSend && state.generation.regenerate) {
+      const isRegenerate = ((event.altKey && !mod && !event.shiftKey) || (mod && event.shiftKey && !event.altKey)) && event.key.toLowerCase() === 'r'
+      if (isRegenerate && canSend && state.generation.regenerate) {
         event.preventDefault()
         send({ type: 'regenerate', sessionId: session.id, version: session.version, messageId: state.generation.regenerate.messageId })
       }
     }
     window.addEventListener('keydown', onShortcut)
     return () => window.removeEventListener('keydown', onShortcut)
-  }, [active, activeDrawer, activeInlineEdit, busy, canSend, generationBlocked, immersive, send, session, state, statusPending, toggleImmersive, toggleZenMode])
+  }, [active, activeDrawer, activeInlineEdit, busy, canSend, editor, generationBlocked, immersive, send, session, state, statusPending, toggleImmersive, toggleZenMode])
   if (!state) return <main className="p-8" role="status">{error || '正在打开本地会话…'}</main>
   const editContext = (item: ContextItem) => {
     if (!session || state.selection !== 'session') return
@@ -365,6 +439,7 @@ export function Workspace() {
       <main className="session-workspace" inert={activeDrawer === 'navigation'} style={{ ...typographyStyle, ...chatColors }}
         data-entity-palette={chatColors ? workspaceTheme : undefined} data-reading-layout={readingLayout}
         data-emphasis={resolvedTypography.emphasisStyle} data-reading-width={resolvedTypography.readingWidth}>
+        {!session && !navigationCollapsed && <div className="window-drag-strip" aria-hidden="true" />}
         {!session && <header className={`welcome-toolbar ${navigationCollapsed ? 'is-desktop-visible' : ''}`}>
           <button ref={mobileNavTrigger} type="button" className="icon-button mobile-navigation" aria-label="打开导航" aria-expanded={navigationOpen} aria-controls="workspace-navigation" onClick={() => setNavigationOpen(!navigationOpen)}><Menu size={16} aria-hidden="true" /></button>
           {navigationCollapsed && <button ref={desktopNavOpen} type="button" className="icon-button desktop-navigation-open" aria-label="展开导航" title="展开导航" aria-expanded={false} aria-controls="workspace-navigation" onClick={expandNavigation}><PanelLeftOpen size={16} aria-hidden="true" /></button>}
@@ -404,7 +479,7 @@ export function Workspace() {
                 <button type="button" aria-haspopup="dialog" disabled={busy || !!active} onClick={() => openFromMore({ kind: 'initial', ownerId: session.scene?.id ?? session.entityId, sourceId: session.id })}><BookOpen size={14} aria-hidden="true" />{state.initialSessions.some(i => i.sourceId === session.id) ? '管理初始会话' : '转为初始会话…'}</button>
                 <button type="button" aria-haspopup="dialog" onClick={() => openFromMore({ kind: 'snapshots' })}><History size={14} aria-hidden="true" />历史请求</button>
                 {!session.scene && <button type="button" aria-haspopup="dialog" onClick={() => openFromMore({ kind: 'visuals', sessionId: session.id })}><Palette size={14} aria-hidden="true" />会话画面</button>}
-                <button type="button" title="沉浸阅读（Ctrl/Cmd+Shift+L）" onClick={() => more.activate(toggleImmersive)}><Maximize size={14} aria-hidden="true" />沉浸阅读</button>
+                <button type="button" title={`沉浸阅读（${formatShortcut(['mod', 'shift', 'L'])}）`} onClick={() => more.activate(toggleImmersive)}><Maximize size={14} aria-hidden="true" />沉浸阅读</button>
                 {(session.scene || session.entityId !== state.guideEntityId) && <button type="button" disabled={busy} onClick={() => more.activate(() => void openGuide({ target: sessionReference(state, state.sessions.find(s => s.id === session.id)!) }))}><Sparkles size={14} />让助手调整此会话</button>}
               </div>
             </div>
@@ -414,6 +489,7 @@ export function Workspace() {
           {session.scene && (immersive || (!showingPortrait && !contextOpen)) && <SceneStage state={state} speaking={active?.speakerId} />}
           {!session.scene && appearance?.portrait && (immersive || (!showingPortrait && !contextOpen)) && <PortraitLayer motion={look.motion} id={appearance.portrait} layout={appearance.portraitLayout ?? defaultPortraitLayout} open={openPortrait} />}
           <section className="chat-panel" aria-label="当前会话" inert={activeDrawer === 'context' || activeDrawer === 'portrait'}>
+          {findOpen && <SessionFindBar messages={session.messages} scrollRef={scroll} focusToken={findFocusToken} onClose={() => { setFindOpen(false); composerRef.current?.focus({ preventScroll: true }) }} />}
           {(error || forkNotice || memoryNotice) && <div className="chat-notices">
             {error && <p role="alert" className="error-box">{error}</p>}
             {forkNotice && <div role="status" className="warning-box flex items-center justify-between gap-3">
@@ -494,6 +570,31 @@ export function Workspace() {
       </main>
     </div>
     {confirmDialog}
+    {quickOpen && <QuickSwitcher
+      state={state}
+      allEntities={allEntities}
+      onClose={() => setQuickOpen(false)}
+      onSelectSession={(summary) => { setEntityId(summary.sceneId); choose(summary.id) }}
+      onSelectEntity={(item) => {
+        setEntityId(item.id)
+        if (item.id === state.guideEntityId) void openGuide()
+        else choose('scene' in item ? null : sessionsByEntity.get(item.id)?.[0]?.id ?? null)
+      }}
+      onGoHome={goHome}
+      onOpenSettings={() => setEditor({ kind: 'global' })}
+      onOpenSessionSettings={() => setEditor({ kind: 'session-settings' })}
+      onCreateEntity={() => setEditor({ kind: 'create' })}
+      onOpenLibrary={() => setEditor({ kind: 'library' })}
+      onOpenPresets={() => setEditor({ kind: 'presets' })}
+      onOpenGuide={() => void openGuide()}
+      onToggleContext={() => {
+        const next = !contextOpen
+        setContextOpen(next)
+        if (next) setPortraitOpen(false)
+      }}
+      onToggleImmersive={toggleImmersive}
+      onOpenFind={triggerOpenFind}
+    />}
     {!previewFromUsage && inputPreview}
     {editor?.kind === 'visuals' && state.selection === 'session' && editor.sessionId === state.session.id && !state.session.scene &&
       <SessionVisuals state={state} temp={temp} replace={replace} save={perform} close={() => setEditor(null)} />}

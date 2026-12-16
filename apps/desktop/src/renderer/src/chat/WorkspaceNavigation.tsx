@@ -8,6 +8,8 @@ import { SessionTitleLabel, SessionTitleStatus } from './SessionTitleMotion'
 import { phaseLabels, SessionRunIndicator } from './GenerationStatus'
 import { EntityAvatar } from './Appearance'
 import { SceneAvatar } from './SceneEditor'
+import { openNativeContextMenu } from '../lib/context-menu'
+import { formatShortcut, isMacPlatform } from '../lib/shortcuts'
 import type { useWorkspaceDrawers } from './useWorkspaceDrawers'
 import type { Editor, OpenGuide } from './WorkspaceDialogs'
 
@@ -62,21 +64,21 @@ export function WorkspaceNavigation({ state, actions: { busy, send, execute, set
   return <nav id="workspace-navigation" className={`navigation-panel ${navigationOpen ? 'is-open' : ''} ${navigationCollapsed ? 'is-collapsed' : ''}`} aria-label="实体和会话">
     <header className="navigation-header">
       {brand}
-      <button ref={desktopNavClose} type="button" className="icon-button desktop-navigation-toggle" aria-label="收起导航" title="收起导航（Ctrl+\ 切换专注模式）" aria-expanded={!navigationCollapsed} aria-controls="workspace-navigation" onClick={collapseNavigation}><PanelLeftClose size={16} aria-hidden="true" /></button>
+      <button ref={desktopNavClose} type="button" className="icon-button desktop-navigation-toggle" aria-label="收起导航" title={`收起导航（${formatShortcut(['mod', '\\'])} 切换专注模式）`} aria-expanded={!navigationCollapsed} aria-controls="workspace-navigation" onClick={collapseNavigation}><PanelLeftClose size={16} aria-hidden="true" /></button>
       <button type="button" className="icon-button mobile-navigation" aria-label="关闭导航" onClick={() => closeDrawer('navigation')}><X size={16} aria-hidden="true" /></button>
     </header>
     <div className="navigation-content">
       <div className="navigation-create">
         <button className="navigation-create-button" onClick={() => setEditor({ kind: 'create' })}><Plus size={13} aria-hidden="true" />新建实体</button>
         <button className="navigation-action" onClick={() => setEditor({ kind: 'library' })}><BookUser size={15} aria-hidden="true" />实体库</button>
-        <button className="navigation-action preset-library-link" onClick={() => setEditor({ kind: 'presets' })}><PanelsTopLeft size={15} aria-hidden="true" /><span>预设库</span><ChevronRight size={13} aria-hidden="true" /></button>
+        <button className="navigation-action preset-library-link" onClick={() => setEditor({ kind: 'presets' })}><PanelsTopLeft size={15} aria-hidden="true" /><span>预设库</span></button>
       </div>
       <div className="flex items-center justify-between pr-2"><p className="hint navigation-label">你的对话</p><button className="icon-button" title="新建多人会话" aria-label="新建多人会话" onClick={()=>setEditor({kind:'new-scene'})}><UsersRound size={15}/></button></div>
       {showEntitySearch && <label className="ui-search navigation-search">
         <Search size={14} aria-hidden="true" />
         <input type="search" aria-label={navFilterLabel} placeholder={`${navFilterLabel}…`} value={entityQuery} onChange={(event) => setEntityQuery(event.target.value)} />
       </label>}
-      <div className="navigation-list" role="region" aria-label="实体与会话列表" tabIndex={0}>
+      <div className="navigation-list" role="region" aria-label="实体与会话列表">
         {visibleEntities.map((item, index) => {
           const entitySessions = sessionsByEntity.get(item.id) ?? []
           const entityBusy = entitySessions.some((summary) => activeBySession.has(summary.id))
@@ -89,31 +91,78 @@ export function WorkspaceNavigation({ state, actions: { busy, send, execute, set
               setEntityId(item.id); choose(entitySessions[0]?.id ?? null)
             }}><TriangleAlert className="shrink-0 text-warning" size={16} aria-hidden="true" /><span className="truncate">{item.name}</span><span className="ui-pill is-warning ml-auto shrink-0">配置异常</span></button>
           </div>{divider}</Fragment>
+          const startSession = () => state.initialSessions.some(s => s.ownerId === item.id)
+            ? setEditor({ kind: 'initial', ownerId: item.id })
+            : send('scene' in item ? { type: 'scene.session', sceneId: item.id } : { type: 'session.create', entityId: item.id })
+          const exportItem = () => {
+            if ('scene' in item) {
+              void window.chatsupiChat.exportNative({ format: 'chatsupi.scene', sceneId: item.id }).catch(cause => setError(cause instanceof Error ? cause.message : '导出场景失败'))
+            } else {
+              void window.chatsupiChat.exportNative({ format: 'chatsupi.entity', entityId: item.id }).catch(cause => setError(cause instanceof Error ? cause.message : '导出实体失败'))
+            }
+          }
+          const editItem = () => 'scene' in item ? setEditor({ kind: 'scene-settings', scene: item.scene }) : setEditor({ kind: 'entity', entity: item })
+          const guideItem = () => void openGuide({ target: { kind: 'scene' in item ? 'scene' : 'entity', id: item.id, label: item.name } })
+          const deleteItem = () => {
+            if ('scene' in item) void deleteScene(item.scene).catch(cause => setError(cause instanceof Error ? cause.message : '场景未删除'))
+            else setEditor({ kind: 'delete', target: { kind: 'entity', entity: item, sessions: entitySessions } })
+          }
+          const itemLabel = 'scene' in item ? '场景' : '实体'
           return <Fragment key={item.id}><section className="entity-group" data-pinned={pinned ? 'true' : undefined}>
-            <div className={`entity-row ${selectedGroupId === item.id ? 'selected' : ''}`}>
+            <div className={`entity-row ${selectedGroupId === item.id ? 'selected' : ''}`}
+              onContextMenu={(event) => {
+                void openNativeContextMenu(event, [
+                  { id: 'new-session', label: '新建会话', disabled: busy },
+                  { id: 'settings', label: `${itemLabel}设置`, disabled: busy },
+                  ...('scene' in item ? [] : [{ id: 'pin', label: pinned ? '取消置顶' : '置顶实体', disabled: busy }]),
+                  { id: 'export', label: `导出${itemLabel}`, disabled: busy },
+                  { id: 'guide', label: `让助手调整此${itemLabel}`, disabled: busy },
+                  { type: 'separator' },
+                  { id: 'delete', label: `删除${itemLabel}`, danger: true, disabled: busy || entityBusy },
+                ], {
+                  'new-session': startSession,
+                  settings: editItem,
+                  pin: () => send({ type: 'entity.pin', id: item.id, pinned: !pinned }),
+                  export: exportItem,
+                  guide: guideItem,
+                  delete: deleteItem,
+                }, { allowOnEditable: true })
+              }}>
               <button className="entity-button" aria-label={item.name} aria-description={pinned ? '已置顶' : undefined} onClick={() => {
                 setEntityId(item.id)
                 if (item.id === state.guideEntityId) void openGuide()
                 else choose('scene' in item ? null : entitySessions[0]?.id ?? null)
               }} aria-pressed={selectedGroupId === item.id} aria-expanded={selectedGroupId === item.id} aria-controls={`entity-sessions-${item.id}`} title={pinned ? `${item.name}（已置顶）` : item.name}><ChevronRight className="entity-disclosure" size={12} aria-hidden="true" /><span className="entity-avatar-slot">{'scene' in item ? <SceneAvatar options={item.scene.options} ids={item.scene.memberIds} entities={state.entities} /> : <EntityAvatar entity={item} />}{pinned && <span className="entity-pin-badge" aria-hidden="true"><Pin size={8} className="entity-pin-mark" /></span>}</span><span className="truncate">{item.name}</span>{selectedGroupId !== item.id && entityBusy && <span className="activity-dot" role="status" aria-label="有会话正在生成" title="有会话正在生成" />}</button>
-              {selectedGroupId === item.id && <button className="icon-button" aria-label="新建会话" title={`为「${item.name}」新建会话`} disabled={busy} onClick={() => state.initialSessions.some(s => s.ownerId === item.id) ? setEditor({ kind: 'initial', ownerId: item.id }) : send('scene' in item ? {type:'scene.session',sceneId:item.id} : { type: 'session.create', entityId: item.id })}><Plus size={14} aria-hidden="true" /></button>}
+              {selectedGroupId === item.id && <button className="icon-button" aria-label="新建会话" title={`为「${item.name}」新建会话`} disabled={busy} onClick={startSession}><Plus size={14} aria-hidden="true" /></button>}
               {'scene' in item ? <NavigationActions kind="scene" name={item.name} busy={busy} deleteDisabled={busy || entityBusy}
-                guide={() => void openGuide({ target: { kind: 'scene', id: item.id, label: item.name } })}
-                download={() => { void window.chatsupiChat.exportNative({ format: 'chatsupi.scene', sceneId: item.id }).catch(cause => setError(cause instanceof Error ? cause.message : '导出场景失败')) }}
-                edit={() => setEditor({ kind: 'scene-settings', scene: item.scene })}
-                remove={() => void deleteScene(item.scene).catch(cause => setError(cause instanceof Error ? cause.message : '场景未删除'))} /> : <NavigationActions kind="entity" name={item.name} pinned={pinned} busy={busy} deleteDisabled={busy || entityBusy}
-                edit={() => setEditor({ kind: 'entity', entity: item })}
-                download={() => { void window.chatsupiChat.exportNative({ format: 'chatsupi.entity', entityId: item.id }).catch(cause => setError(cause instanceof Error ? cause.message : '导出实体失败')) }}
-                guide={() => void openGuide({ target: { kind: 'entity', id: item.id, label: item.name } })}
+                guide={guideItem}
+                download={exportItem}
+                edit={editItem}
+                remove={deleteItem} /> : <NavigationActions kind="entity" name={item.name} pinned={pinned} busy={busy} deleteDisabled={busy || entityBusy}
+                edit={editItem}
+                download={exportItem}
+                guide={guideItem}
                 togglePin={() => send({ type: 'entity.pin', id: item.id, pinned: !pinned })}
-                remove={() => {
-                  setEditor({ kind: 'delete', target: { kind: 'entity', entity: item, sessions: entitySessions } })
-                }} />}
+                remove={deleteItem} />}
             </div>
             <div id={`entity-sessions-${item.id}`} className="session-list" hidden={selectedGroupId !== item.id}>{entitySessions.map((summary) => {
               const run = activeBySession.get(summary.id)
               const phase = run && (run.awaitingApproval ? 'approval' : phases[run.runId] ?? run.phase)
-              return <div className={`session-row ${session?.id === summary.id ? 'selected' : ''}`} key={summary.id}>
+              return <div className={`session-row ${session?.id === summary.id ? 'selected' : ''}`} key={summary.id}
+                onContextMenu={(event) => {
+                  void openNativeContextMenu(event, [
+                    { id: 'open', label: '打开会话' },
+                    { id: 'rename', label: '重命名会话' },
+                    { id: 'generate-title', label: '重新生成标题', disabled: requestedTitles.includes(summary.id) },
+                    { type: 'separator' },
+                    { id: 'delete', label: '删除会话', danger: true, disabled: busy || !!run },
+                  ], {
+                    open: () => { setEntityId(item.id); choose(summary.id) },
+                    rename: () => setEditor({ kind: 'session-title', session: summary }),
+                    'generate-title': () => void generateTitle(summary.id),
+                    delete: () => setEditor({ kind: 'delete', target: { kind: 'session', session: summary } }),
+                  }, { allowOnEditable: true })
+                }}>
                 <button className="session-link" title={summary.title} aria-description={phase && phaseLabels[phase]} aria-current={session?.id === summary.id ? 'page' : undefined} onClick={() => { setEntityId(item.id); choose(summary.id) }}>
                   {state.initialSessions.some(s => s.sourceId === summary.id) && <span className="ui-pill shrink-0" title="已保存独立起点，后续聊天不会自动分享">初始</span>}
                   <SessionTitleLabel title={summary.title} generating={state.generatingTitles.includes(summary.id)} />
@@ -121,9 +170,9 @@ export function WorkspaceNavigation({ state, actions: { busy, send, execute, set
                 </button>
                 {state.generatingTitles.includes(summary.id) && <SessionTitleStatus />}
                 <button type="button" className="icon-button navigation-rename" aria-label={`重命名会话${summary.title}`}
-                  title="重命名会话 · Ctrl＋点击重新生成标题"
+                  title={`重命名会话 · ${isMacPlatform() ? '⌘' : 'Ctrl'}＋点击重新生成标题`}
                   onClick={(event) => {
-                    if (event.ctrlKey) void generateTitle(summary.id)
+                    if (event.ctrlKey || event.metaKey) void generateTitle(summary.id)
                     else setEditor({ kind: 'session-title', session: summary })
                   }}><Pencil size={13} aria-hidden="true" /></button>
                 <button className="icon-button navigation-delete" aria-label={`删除会话${summary.title}`} disabled={busy || !!run} onClick={() => {
@@ -139,8 +188,8 @@ export function WorkspaceNavigation({ state, actions: { busy, send, execute, set
       </div>
     </div>
     <footer className="navigation-footer">
-      <button type="button" aria-label="打开 ChatsuPi 向导" aria-current={session && !session.scene && session.entityId === state.guideEntityId ? 'page' : undefined} disabled={busy} className="navigation-action" onClick={() => void openGuide()}><Sparkles size={13} aria-hidden="true" />ChatsuPi 向导</button>
-      <button className="navigation-action" aria-label="全局设置" title="全局设置" onClick={() => setEditor({ kind: 'global' })}><Settings2 size={12} aria-hidden="true" /><span>全局设置</span></button>
+      <button type="button" aria-label="打开 ChatsuPi 向导" aria-current={session && !session.scene && session.entityId === state.guideEntityId ? 'page' : undefined} disabled={busy} className="navigation-action" onClick={() => void openGuide()}><Sparkles size={14} aria-hidden="true" />ChatsuPi 向导</button>
+      <button className="navigation-action" aria-label="全局设置" title={`全局设置（${formatShortcut(['mod', ','])}）`} onClick={() => setEditor({ kind: 'global' })}><Settings2 size={14} aria-hidden="true" /><span>全局设置</span></button>
     </footer>
   </nav>
 }

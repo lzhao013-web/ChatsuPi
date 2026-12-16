@@ -1,5 +1,6 @@
 import type { ChatApi } from '@chatsupi/core/chat-contracts'
 import type { ImageAssetApi } from '@chatsupi/core/appearance'
+import type { DesktopApi } from '../../shared/desktop'
 
 declare global {
   interface Window {
@@ -8,6 +9,7 @@ declare global {
     chatsupiSpeech: import('@chatsupi/core/speech').SpeechApi
     chatsupiChat: ChatApi
     chatsupiImages: ImageAssetApi
+    chatsupiDesktop?: DesktopApi
     queryLocalFonts?: () => Promise<{ family: string }[]>
   }
 }

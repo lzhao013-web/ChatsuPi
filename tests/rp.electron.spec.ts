@@ -365,7 +365,7 @@ test('酒馆世界书可导入、绑定并按会话切换，真实请求保留�
   await expect(inactive).toBeChecked()
   await expect(inactive).toBeFocused()
   await captureWindow(app, test.info().outputPath('world-book-switch-edited.png'))
-  await switchDialog.getByRole('button', { name: '关闭编辑器', exact: true }).click()
+  await switchDialog.getByRole('button', { name: '关闭', exact: true }).click()
   await discard.getByRole('button', { name: '放弃修改', exact: true }).click()
   await expect(switchDialog).toHaveCount(0)
   await expect(quickSwitch).toBeFocused()
