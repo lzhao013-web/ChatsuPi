@@ -532,8 +532,8 @@ test('世界书待处理列表预览更改，只采用明确选中的可用条�
 
   await page.getByRole('button', { name: '全局设置', exact: true }).click()
   await page.getByRole('button', { name: '世界书库', exact: true }).click()
-  await page.getByRole('button', { name: /北境/ }).click()
-  await page.getByRole('combobox', { name: '编辑世界书', exact: true }).selectOption(imported.id)
+  await page.getByRole('button', { name: '切换世界书：北境' }).click()
+  await page.getByRole('dialog', { name: '选择世界书' }).getByRole('button', { name: /港口/ }).click()
   await page.getByRole('button', { name: '待处理条目（1）', exact: true }).click()
   await expect(port).toBeVisible()
 })

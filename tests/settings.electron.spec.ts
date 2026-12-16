@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
 import { join, resolve } from 'node:path'
 import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
+import { defaultWorldBookEntry } from '@chatsupi/core/world-books'
 import { tokenizerAsset } from '../apps/desktop/src/main/tokenizer-assets'
 import { configureModel } from './fixtures/global-config'
 import { captureWindow } from './fixtures/capture-window'
@@ -201,7 +202,83 @@ test('窄窗口用键盘创建和删除共享角色，切换设置页保留草�
   expect((await load()).global.characterProfiles).toEqual([])
 })
 
-test('窄窗口打开已有世界书时，正文已进入首屏，改名和删除按需展开', async () => {
+test('大量世界书可搜索同名书，切换后恢复条目筛选、分页、展开位置和草稿', async () => {
+  const { global } = await load()
+  const books = Array.from({ length: 126 }, (_, i) => ({
+    id: crypto.randomUUID(), name: i >= 124 ? '同名书' : `资料集 ${i}`,
+    entries: Array.from({ length: i === 0 ? 95 : 1 }, (_, n) => ({
+      ...defaultWorldBookEntry, id: crypto.randomUUID(), name: `档案 ${n}`, content: `第 ${i + 1} 本`, keys: [n % 5 === 4 ? '内陆' : '沿岸'], constant: n === 0,
+    })),
+  }))
+  await command({ type: 'global.save', config: { ...global, worldBooks: books } })
+  await page.reload()
+  await page.getByRole('button', { name: '全局设置', exact: true }).click()
+  const settings = page.getByRole('dialog', { name: '全局设置' })
+  await settings.getByRole('button', { name: '世界书库', exact: true }).click()
+  const list = settings.getByRole('list', { name: '世界书条目' })
+  await expect(list).toBeVisible()
+  await expect(list.getByRole('listitem')).toHaveCount(30)
+  await settings.getByRole('button', { name: '常驻 1', exact: true }).click()
+  await expect(list.getByRole('listitem')).toHaveCount(1)
+  const first = list.getByRole('button', { name: /档案 0/ })
+  await first.click()
+  await list.getByRole('checkbox', { name: '启用条目' }).uncheck()
+  await expect(first).toHaveAttribute('aria-expanded', 'true')
+  await first.click()
+  await expect(settings.getByText('没有匹配的条目。')).toBeVisible()
+  await settings.getByRole('button', { name: '清除筛选' }).click()
+  const filter = settings.getByRole('searchbox', { name: '筛选条目' })
+  await filter.fill('沿岸')
+  await expect(settings.getByRole('navigation', { name: '条目分页' })).toContainText('共 76 条')
+  await settings.getByRole('button', { name: '下一页', exact: true }).click()
+  const item = list.getByRole('button', { name: /档案 48/ })
+  await item.click()
+  const body = list.getByRole('textbox', { name: '正文', exact: true })
+  await body.fill('未保存的正文')
+  const switcher = settings.getByRole('button', { name: /^切换世界书：/ })
+  await expect(switcher).toBeInViewport({ ratio: 1 })
+  const before = (await item.boundingBox())!.y
+  await switcher.press('Enter')
+  const picker = settings.getByRole('dialog', { name: '选择世界书' })
+  const search = picker.getByRole('searchbox', { name: '搜索世界书' })
+  await expect(search).toBeFocused()
+  expect((await item.boundingBox())!.y).toBe(before)
+  await captureWindow(app, test.info().outputPath('world-book-switcher.png'))
+  await search.press('Tab')
+  await expect(picker.getByRole('button', { name: /资料集 0/ })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(picker.getByRole('button', { name: '新建世界书' })).toBeFocused()
+  await search.fill('不存在的书名')
+  await expect(picker.getByText('没有匹配的世界书')).toBeVisible()
+  await search.fill('同名书')
+  await expect(picker.getByRole('button', { name: /同名书/ })).toHaveCount(2)
+  await search.press('ArrowDown')
+  await page.keyboard.press('ArrowDown')
+  await expect(picker.getByRole('button', { name: /库中第 126 本/ })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(switcher).toBeFocused()
+  await list.getByRole('button', { name: /档案 0/ }).press('Enter')
+  await expect(body).toHaveValue('第 126 本')
+  await switcher.click()
+  await picker.getByRole('group', { name: '最近使用' }).getByRole('button', { name: /资料集 0/ }).click()
+  await expect(filter).toHaveValue('沿岸')
+  await expect(body).toHaveValue('未保存的正文')
+  expect((await item.boundingBox())!.y).toBeCloseTo(before, 0)
+  await captureWindow(app, test.info().outputPath('world-book-inline.png'))
+  await list.getByRole('button', { name: /档案 47/ }).click()
+  await expect(item).toHaveAttribute('aria-expanded', 'false')
+  await expect(body).toHaveValue('第 1 本')
+  await settings.getByRole('button', { name: '添加条目' }).click()
+  await expect(settings.getByLabel('条目标题', { exact: true })).toBeFocused()
+  await settings.getByLabel('条目标题', { exact: true }).fill('跨页新增')
+  await settings.getByRole('button', { name: '保存全局设置' }).click()
+  await expect(settings).toHaveCount(0)
+  const saved = (await load()).global.worldBooks!
+  expect(saved[0].entries[48].content).toBe('未保存的正文')
+  expect(saved[0].entries.at(-1)?.name).toBe('跨页新增')
+})
+
+test('窄窗口直接展开世界书条目，书籍选择器不挤占正文，改名和删除按需展开', async () => {
   const { global } = await load()
   const book = await page.evaluate(async (bytes) => window.chatsupiChat.importWorldBook('界面测试.json', new Uint8Array(bytes).buffer),
     [...Buffer.from(JSON.stringify({ entries: { '0': { uid: 0, comment: '港口', content: '涨潮时可以靠岸。', key: ['港口'] } } }))])
@@ -214,11 +291,16 @@ test('窄窗口打开已有世界书时，正文已进入首屏，改名和删�
   const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
   await settings.getByRole('button', { name: '设置分类', exact: true }).press('Enter')
   await settings.getByRole('button', { name: '世界书库', exact: true }).click()
-  const item = settings.getByRole('button', { name: /界面测试/ })
+  const item = settings.getByRole('button', { name: /港口/ })
+  await expect(item).toHaveAttribute('aria-expanded', 'false')
   await item.press('Enter')
+  await expect(settings.getByRole('combobox', { name: '注入位置', exact: true })).toBeHidden()
   await expect(settings.getByRole('textbox', { name: '正文', exact: true })).toBeInViewport()
   await expect(settings.getByRole('button', { name: '删除世界书', exact: true })).toBeHidden()
   await captureWindow(app, test.info().outputPath('world-book-editor-narrow.png'))
+  await settings.locator('summary').filter({ hasText: '触发规则' }).click()
+  await settings.locator('summary').filter({ hasText: '注入位置与顺序' }).click()
+  await settings.getByRole('combobox', { name: '注入位置', exact: true }).selectOption('depth-user')
   await settings.locator('.settings-content').evaluate(el => { el.scrollTop = el.scrollHeight })
   const options = settings.getByRole('button', { name: '书籍设置', exact: true })
   await expect(options).toBeInViewport({ ratio: 1 })
@@ -228,9 +310,16 @@ test('窄窗口打开已有世界书时，正文已进入首屏，改名和删�
   await expect(bookName).toHaveValue(book.name)
   await settings.getByRole('button', { name: '删除世界书', exact: true }).click()
   await page.getByRole('alertdialog').getByRole('button', { name: '取消', exact: true }).click()
-  await expect(settings.getByRole('combobox', { name: '编辑世界书', exact: true })).toHaveValue(book.id)
-  await settings.getByRole('button', { name: '返回世界书库' }).press('Enter')
-  await expect(item).toBeFocused()
+  const switcher = settings.getByRole('button', { name: `切换世界书：${book.name}` })
+  await switcher.click()
+  const search = settings.getByRole('searchbox', { name: '搜索世界书' })
+  await expect(search).toBeFocused()
+  await expect(settings.getByRole('button', { name: '导入酒馆 JSON' })).toBeInViewport({ ratio: 1 })
+  await search.press('Escape')
+  await expect(switcher).toBeFocused()
+  await item.press('Enter')
+  await expect(settings.getByRole('textbox', { name: '正文', exact: true })).toBeHidden()
+  expect(await settings.locator('.settings-content').evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)
 })
 
 test('本地数据按内容归账，共用图片只计一次，清理只删除选中的缓存', async () => {

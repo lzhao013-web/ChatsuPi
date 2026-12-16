@@ -1,68 +1,100 @@
-import { ResourceAction, ResourceAdd, ResourceBrowser, ResourceEditor, ResourceItem, ResourceLink, ResourceRemove, ResourceSwitcher } from '../../components/ui/settings'
-import { useEffect, useId, useRef, useState } from 'react'
-import {
-  AlertTriangle, ArrowRight, BookOpen, CheckCircle2, ChevronDown, KeyRound,
-  Pin, Search, Upload, X,
-} from 'lucide-react'
-import { defaultWorldBookEntry, keywordLogics, worldBookImportLimit, worldBookPositions, type WorldBookEntry } from '@chatsupi/core/world-books'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
+import { AlertTriangle, ArrowRight, BookOpen, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Pin, Plus, Search, X } from 'lucide-react'
+import { defaultWorldBookEntry, worldBookImportLimit, type WorldBookEntry } from '@chatsupi/core/world-books'
 import { Button } from '../../components/ui/button'
 import { useConfirm } from '../../components/ui/confirm-dialog'
+import { ResourceRemove } from '../../components/ui/settings'
 import type { ModuleSettingsProps } from './module-settings-props'
-import { logics, positions, reviewWorldBookEntry, WorldBookImportReview, WorldBookPendingEntries } from './WorldBookImportReview'
+import { WorldBookEntryEditor, type EntrySections } from './WorldBookEntryEditor'
+import { positions, reviewWorldBookEntry, WorldBookPendingEntries } from './WorldBookImportReview'
+import { BookActions, WorldBookSwitcher } from './WorldBookSwitcher'
 import '../world-books.css'
 
-const words = (text: string) => text.split('\n')
 type ImportReport = { filename: string; message: string; bookId?: string; pending: number; failed?: boolean }
-type EntryStatusFilter = 'all' | 'pending' | 'constant' | 'disabled'
+const statusLabels = { all: '全部', pending: '待处理', constant: '常驻', disabled: '停用' }
+type EntryStatusFilter = keyof typeof statusLabels
+interface BookView {
+  filter: string; status: EntryStatusFilter; page: number; entryId: string; sections: EntrySections
+  showPending: boolean; showBookSettings: boolean
+}
+const initialView: BookView = { filter: '', status: 'all', page: 0, entryId: '', sections: {}, showPending: false, showBookSettings: false }
+const pageSize = 30
+
+function entrySummary(row: WorldBookEntry) {
+  if (row.constant) return positions[row.position]
+  const primary = row.keys.map(key => key.trim()).filter(Boolean)
+  return primary.length ? primary.join('、') : `未填关键词 · ${positions[row.position]}`
+}
 
 export function WorldBookSettings({ config, change, act }: ModuleSettingsProps) {
   const books = config.worldBooks ?? []
-  const [bookId, selectBook] = useState('')
-  const [entryId, selectEntry] = useState('')
-  const [filter, setFilter] = useState('')
-  const [statusFilter, setStatusFilter] = useState<EntryStatusFilter>('all')
+  const [recent, setRecent] = useState(() => books.length ? [books[0].id] : [])
+  const [view, setView] = useState(initialView)
+  const { entryId, filter, status, showPending, showBookSettings } = view
+  const saved = useRef(new Map<string, { view: BookView; scrollTop: number }>())
+  const root = useRef<HTMLElement>(null)
   const [report, setReport] = useState<ImportReport[]>([])
-  const [showPending, setShowPending] = useState(false)
-  const [showBookSettings, setShowBookSettings] = useState(false)
-  const [focusTarget, setFocusTarget] = useState<'editor' | 'pending' | null>(null)
+  const [focusTarget, setFocusTarget] = useState<'editor' | 'pending' | 'name' | 'row' | null>(null)
   const fileInput = useRef<HTMLInputElement>(null), titleInput = useRef<HTMLInputElement>(null)
+  const nameInput = useRef<HTMLInputElement>(null), expandedRow = useRef<HTMLLIElement>(null)
   const pendingToggle = useRef<HTMLButtonElement>(null)
-  const bookSettingsId = useId(), bookNameId = useId(), titleId = useId(), contentId = useId(), activationLabelId = useId()
+  const bookSettingsId = useId(), bookNameId = useId()
   const { ask, confirmDialog } = useConfirm()
+  const bookId = recent[0]
+  const book = books.find(item => item.id === bookId)
+  const entries = book?.entries ?? []
+  const pendingEntries = entries.filter(row => row.importInfo?.pending)
+  const byStatus = {
+    all: entries, pending: pendingEntries,
+    constant: entries.filter(row => !row.importInfo?.pending && row.enabled && row.constant),
+    disabled: entries.filter(row => !row.enabled),
+  }
+  const search = filter.trim().toLocaleLowerCase()
+  const statusMatches = status === 'all' ? null : new Set(byStatus[status])
+  const visible = entries.filter(row => {
+    // 修改标题、关键词或启用状态时，等用户收起条目后再移出筛选结果。
+    if (row.id === entryId) return true
+    if (statusMatches && !statusMatches.has(row)) return false
+    return !search || [row.name, ...row.keys, ...row.secondaryKeys].some(text => text.toLocaleLowerCase().includes(search))
+  })
+  const pages = Math.max(1, Math.ceil(visible.length / pageSize))
+  const page = Math.min(view.page, pages - 1)
+  const rows = visible.slice(page * pageSize, (page + 1) * pageSize)
 
-  const book = books.find((item) => item.id === bookId)
-  const entry = book?.entries.find((item) => item.id === entryId)
-  const pendingEntries = book?.entries.filter((row) => row.importInfo?.pending) ?? []
-  const constantEntries = book?.entries.filter((row) => !row.importInfo?.pending && row.enabled && row.constant) ?? []
-  const disabledEntries = book?.entries.filter((row) => !row.enabled) ?? []
-  const review = entry?.importInfo?.pending ? reviewWorldBookEntry(entry) : null
+  useLayoutEffect(() => {
+    const viewport = root.current!.closest('.settings-content')!
+    viewport.scrollTop = saved.current.get(bookId)?.scrollTop ?? 0
+  }, [bookId])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!focusTarget) return
-    const target = focusTarget === 'editor' ? titleInput : pendingToggle
-    target.current?.focus()
+    if (focusTarget === 'row' || focusTarget === 'editor') expandedRow.current?.scrollIntoView({ block: 'nearest' })
+    if (focusTarget === 'editor') titleInput.current?.focus()
+    if (focusTarget === 'pending') pendingToggle.current?.focus()
+    if (focusTarget === 'name') nameInput.current?.focus()
     setFocusTarget(null)
   }, [focusTarget])
 
-  const openBook = (id: string, pending = false, sourceBooks = books) => {
-    const target = sourceBooks.find((item) => item.id === id)
-    selectBook(id)
-    selectEntry(pending ? '' : (target?.entries[0]?.id ?? ''))
-    setFilter('')
-    setStatusFilter('all')
-    setShowPending(pending)
-    setShowBookSettings(false)
+  const openBook = (id: string, action?: 'pending' | 'create' | 'delete') => {
+    if (id === bookId && !action) return
+    if (action === 'delete') saved.current.delete(bookId)
+    else if (book) saved.current.set(bookId, { view, scrollTop: root.current!.closest('.settings-content')!.scrollTop })
+    const previous = recent.filter(item => item !== id && (action !== 'delete' || item !== bookId))
+    setRecent(id ? [id, ...previous].slice(0, 4) : [])
+    const next = saved.current.get(id)?.view ?? initialView
+    if (action === 'create') {
+      setView({ ...next, showBookSettings: true })
+      setFocusTarget('name')
+    } else setView(action === 'pending' ? { ...next, showPending: true } : next)
   }
 
   const updateEntries = (update: (entry: WorldBookEntry) => WorldBookEntry) => {
-    if (book) change({ ...config, worldBooks: books.map((item) => item.id !== book.id ? item : {
-      ...book, entries: book.entries.map(update),
-    }) })
+    change({ ...config, worldBooks: books.map(item => item.id === bookId ? { ...item, entries: item.entries.map(update) } : item) })
   }
-  const replace = (patch: Partial<WorldBookEntry>) => updateEntries((row) => row.id === entryId ? { ...row, ...patch } : row)
+  const replace = (patch: Partial<WorldBookEntry>) => updateEntries(row => row.id === entryId ? { ...row, ...patch } : row)
   const adopt = (ids: string[]) => {
     const selected = new Set(ids)
-    updateEntries((row) => {
+    updateEntries(row => {
       if (!selected.has(row.id) || !row.importInfo?.pending) return row
       const { constant } = reviewWorldBookEntry(row)
       return { ...row, constant, importInfo: { ...row.importInfo, pending: false } }
@@ -90,30 +122,26 @@ export function WorldBookSettings({ config, change, act }: ModuleSettingsProps) 
     }
     setReport(messages)
     if (additions[0]) {
-      const nextBooks = [...books, ...additions]
-      change({ ...config, worldBooks: nextBooks })
-      const firstPending = additions.find((item) => item.entries.some((row) => row.importInfo?.pending))
-      openBook((firstPending ?? additions[0]).id, !!firstPending, nextBooks)
-    }
+      change({ ...config, worldBooks: [...books, ...additions] })
+      const firstPending = additions.find(item => item.entries.some(row => row.importInfo?.pending))
+      openBook((firstPending ?? additions[0]).id, firstPending ? 'pending' : undefined)
+    } else root.current!.closest('.settings-content')!.scrollTop = 0
   })
-
+  const chooseFiles = () => fileInput.current!.click()
   const createBook = () => {
     const id = crypto.randomUUID()
-    const nextBooks = [...books, { id, name: '新世界书', entries: [] }]
-    change({ ...config, worldBooks: nextBooks })
-    openBook(id, false, nextBooks)
+    change({ ...config, worldBooks: [...books, { id, name: '新世界书', entries: [] }] })
+    openBook(id, 'create')
   }
-
-  const addEntry = () => {
-    if (!book) return
-    const id = crypto.randomUUID()
-    change({ ...config, worldBooks: books.map((item) => item.id === book.id ? { ...book, entries: [...book.entries, { ...defaultWorldBookEntry, id }] } : item) })
-    selectEntry(id)
-    setFilter('')
-    setStatusFilter('all')
+  const editEntry = (id: string, index: number) => {
+    setView({ ...view, filter: '', status: 'all', page: Math.floor(index / pageSize), entryId: id, sections: {} })
     setFocusTarget('editor')
   }
-
+  const addEntry = () => {
+    const id = crypto.randomUUID()
+    change({ ...config, worldBooks: books.map(item => item.id === bookId ? { ...item, entries: [...entries, { ...defaultWorldBookEntry, id }] } : item) })
+    editEntry(id, entries.length)
+  }
   const deleteBook = async () => {
     if (!book) return
     if (await ask({
@@ -122,61 +150,46 @@ export function WorldBookSettings({ config, change, act }: ModuleSettingsProps) 
       confirmLabel: '删除世界书',
       destructiveIcon: true,
     })) {
-      const nextBooks = books.filter((item) => item.id !== book.id)
+      const nextBooks = books.filter(item => item.id !== book.id)
       change({ ...config, worldBooks: nextBooks })
-      openBook('')
+      openBook(recent[1] ?? nextBooks[0]?.id ?? '', 'delete')
     }
   }
-
-  const deleteEntry = async () => {
-    if (!book || !entry) return
+  const deleteEntry = async (entry: WorldBookEntry) => {
     if (await ask({
       title: '删除世界书条目？',
       description: `保存后从书库移除「${entry.name || '未命名条目'}」，已保存的请求记录不受影响。`,
       confirmLabel: '删除条目',
       destructiveIcon: true,
     })) {
-      const remaining = book.entries.filter((row) => row.id !== entry.id)
-      change({ ...config, worldBooks: books.map((item) => item.id === book.id ? { ...book, entries: remaining } : item) })
-      selectEntry(remaining[0]?.id ?? '')
+      const remaining = entries.filter(row => row.id !== entry.id)
+      change({ ...config, worldBooks: books.map(item => item.id === bookId ? { ...item, entries: remaining } : item) })
+      setView({ ...view, entryId: '', sections: {} })
     }
   }
-
-  const displayName = (name: string) => name || '未命名世界书'
-  const activeStatusFilter = statusFilter === 'pending' && pendingEntries.length === 0
-    ? 'all'
-    : statusFilter === 'constant' && constantEntries.length === 0
-      ? 'all'
-      : statusFilter === 'disabled' && disabledEntries.length === 0
-        ? 'all'
-        : statusFilter
-
-  const normalizedFilter = filter.trim().toLowerCase()
-  const visibleEntries = (book?.entries ?? []).filter((row) => {
-    if (activeStatusFilter === 'pending' && !row.importInfo?.pending) return false
-    if (activeStatusFilter === 'constant' && !(!row.importInfo?.pending && row.enabled && row.constant)) return false
-    if (activeStatusFilter === 'disabled' && row.enabled) return false
-    if (!normalizedFilter) return true
-    return [row.name, ...row.keys, ...row.secondaryKeys].some((text) => text.toLowerCase().includes(normalizedFilter))
-  })
-  const showStatusFilters = !!book && (pendingEntries.length > 0 || constantEntries.length > 0 || disabledEntries.length > 0)
-  const bookNames = new Map<string, number>()
-  for (const item of books) bookNames.set(item.name, (bookNames.get(item.name) ?? 0) + 1)
-
-  const entrySummary = (row: WorldBookEntry) => {
-    if (row.constant) return positions[row.position]
-    const primary = row.keys.map((key) => key.trim()).filter(Boolean)
-    return primary.length > 0 ? primary.join('、') : `未填关键词 · ${positions[row.position]}`
+  const browse = (patch: Partial<Pick<BookView, 'filter' | 'status' | 'page'>>) => {
+    setView({ ...view, entryId: '', sections: {}, page: 0, ...patch })
+    if (patch.page !== undefined) root.current!.querySelector('.wb-entry-tools')!.scrollIntoView({ block: 'start' })
   }
-
-  const bookOptions = books.map((item, index) => {
-    const pending = item.entries.filter(row => row.importInfo?.pending).length
-    const title = displayName(item.name) + ((bookNames.get(item.name) ?? 0) > 1 ? `（库中第 ${index + 1} 本）` : '')
-    return { id: item.id, title, count: item.entries.length, attention: pending ? ` · 待处理 ${pending}` : '' }
-  })
-  const reportHasAttention = report.some((item) => item.failed || item.pending > 0)
-  const importReport = report.length > 0 && (
-    <div className={`wb-import-report-card ${reportHasAttention ? 'is-warning' : 'is-clean'}`}>
+  const reportHasAttention = report.some(item => item.failed || item.pending > 0)
+  return <section ref={root} className="wb-library" aria-label="世界书库">
+    <input ref={fileInput} hidden type="file" multiple accept=".json,application/json" aria-label="酒馆世界书文件" onChange={(event) => {
+      const files = Array.from(event.currentTarget.files ?? [])
+      event.currentTarget.value = ''
+      if (files.length) importFiles(files)
+    }} />
+    {book && <div className="wb-toolbar">
+      <WorldBookSwitcher books={books} current={book} recent={recent} select={openBook} create={createBook} importFiles={chooseFiles} />
+      <Button type="button" variant="quiet" className="wb-compact-btn" aria-expanded={showBookSettings}
+        aria-controls={showBookSettings ? bookSettingsId : undefined} onClick={() => {
+          setView({ ...view, showBookSettings: !showBookSettings })
+          if (!showBookSettings) setFocusTarget('name')
+        }}>书籍设置</Button>
+      <Button type="button" variant="secondary" className="wb-compact-btn wb-add-entry" onClick={addEntry}>
+        <Plus size={15} aria-hidden="true" />添加条目
+      </Button>
+    </div>}
+    {report.length > 0 && <div className={`wb-import-report-card ${reportHasAttention ? 'is-warning' : 'is-clean'}`}>
       <div className="wb-import-report-head">
         <span>{reportHasAttention ? <AlertTriangle size={14} aria-hidden="true" /> : <CheckCircle2 size={14} aria-hidden="true" />}导入结果</span>
         <button type="button" className="icon-button wb-import-report-close" aria-label="关闭导入结果" onClick={() => setReport([])}>
@@ -185,256 +198,85 @@ export function WorldBookSettings({ config, change, act }: ModuleSettingsProps) 
       </div>
       <ul className="wb-import-report" aria-label="导入结果">
         {report.map(({ filename, message, bookId: id, pending, failed }, index) => {
-          const hasPendingNow = !!id && books.some((item) => item.id === id && item.entries.some((row) => row.importInfo?.pending))
+          const hasPendingNow = !!id && books.some(item => item.id === id && item.entries.some(row => row.importInfo?.pending))
           return <li key={index} className={failed ? 'is-failed' : pending > 0 ? 'is-pending' : 'is-ok'}>
             <span role="status" className="wb-import-report-text"><strong>{filename}</strong>：{message}</span>
             {hasPendingNow && <Button
               type="button" variant="quiet" className="wb-import-report-action" aria-label={`查看 ${filename} 的待处理条目`}
-              onClick={() => {
-                if (bookId === id) setShowPending(true)
-                else openBook(id, true)
-                setFocusTarget('pending')
-              }}>查看待处理<ArrowRight size={12} aria-hidden="true" /></Button>}
+              onClick={() => { openBook(id, 'pending'); setFocusTarget('pending') }}>查看待处理<ArrowRight size={12} aria-hidden="true" /></Button>}
           </li>
         })}
       </ul>
-    </div>
-  )
-
-  return <section className="wb-library" aria-label="世界书库">
-    <input ref={fileInput} hidden type="file" multiple accept=".json,application/json" aria-label="酒馆世界书文件" onChange={(event) => {
-      const files = Array.from(event.currentTarget.files ?? [])
-      event.currentTarget.value = ''
-      if (files.length) importFiles(files)
-    }} />
-    <ResourceBrowser label="世界书列表" library="世界书库" back={book && (() => openBook(''))} tools={!book && importReport}
-      items={bookOptions.map(item => <ResourceLink key={item.id} onClick={() => openBook(item.id)}>
-        <strong>{item.title}</strong><small>{item.count} 条资料{item.attention}</small>
-      </ResourceLink>)}
-      actions={book ? <>
-        <ResourceSwitcher label="编辑世界书" value={bookId} select={openBook}>
-          {bookOptions.map(item => <option key={item.id} value={item.id}>{item.title}{item.attention}</option>)}
-        </ResourceSwitcher>
-        <Button type="button" variant="quiet" className="wb-compact-btn" aria-expanded={showBookSettings}
-          aria-controls={showBookSettings ? bookSettingsId : undefined} onClick={() => setShowBookSettings(!showBookSettings)}>书籍设置</Button>
-      </> : <div className="settings-inline-actions">
-        <ResourceAdd onClick={createBook}>新建世界书</ResourceAdd>
-        <ResourceAction icon={<Upload size={14} aria-hidden="true" />} onClick={() => fileInput.current?.click()}>导入酒馆 JSON</ResourceAction>
-      </div>}>
-      {book ? <>
-        {importReport}
-        {showBookSettings && <div id={bookSettingsId} className="wb-book-settings">
-          <label htmlFor={bookNameId}>书名
-            <input id={bookNameId} autoFocus maxLength={120} value={book.name} placeholder="输入世界书名称"
-              onChange={(event) => change({ ...config, worldBooks: books.map((item) => item.id === book.id ? { ...book, name: event.target.value } : item) })} />
-          </label>
-          <ResourceRemove onClick={() => void deleteBook()}>删除世界书</ResourceRemove>
-        </div>}
-        {(pendingEntries.length > 0 || showPending) && <div>
-          <Button type="button" variant="secondary" ref={pendingToggle}
-            className={`wb-compact-btn wb-pending-toggle ${pendingEntries.length > 0 ? 'has-pending' : ''}`}
-            aria-expanded={showPending} onClick={() => setShowPending(!showPending)}>
-            <AlertTriangle size={13} aria-hidden="true" />
-            待处理条目（{pendingEntries.length}）
-            <ChevronDown size={13} className="wb-pending-chevron" aria-hidden="true" />
-          </Button>
-        </div>}
-
-        {showPending && <WorldBookPendingEntries key={book.id} entries={pendingEntries} adopt={adopt} edit={(id) => {
-          selectEntry(id); setFocusTarget('editor')
-        }} />}
-
-        <ResourceEditor label="世界书条目列表" tools={<>
-            <div className="wb-entry-sidebar-head">
-              <h4>条目列表</h4>
-              <span className="ui-pill is-mono">{visibleEntries.length}/{book.entries.length}</span>
-              <ResourceAdd onClick={addEntry}>添加条目</ResourceAdd>
-            </div>
-            {(book.entries.length > 1 || filter !== '') && <label className="ui-search">
-              <Search size={14} aria-hidden="true" />
-              <input type="search" aria-label="筛选条目" value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="筛选标题或关键词…" />
-            </label>}
-            {showStatusFilters && <div className="wb-entry-filters" role="group" aria-label="按条目状态筛选">
-              <button type="button" className={`wb-filter-chip ${activeStatusFilter === 'all' ? 'is-active' : ''}`} aria-pressed={activeStatusFilter === 'all'} onClick={() => setStatusFilter('all')}>全部 {book.entries.length}</button>
-              {pendingEntries.length > 0 && <button type="button" className={`wb-filter-chip ${activeStatusFilter === 'pending' ? 'is-active' : ''}`} aria-pressed={activeStatusFilter === 'pending'} onClick={() => setStatusFilter('pending')}>待处理 {pendingEntries.length}</button>}
-              {constantEntries.length > 0 && <button type="button" className={`wb-filter-chip ${activeStatusFilter === 'constant' ? 'is-active' : ''}`} aria-pressed={activeStatusFilter === 'constant'} onClick={() => setStatusFilter('constant')}>常驻 {constantEntries.length}</button>}
-              {disabledEntries.length > 0 && <button type="button" className={`wb-filter-chip ${activeStatusFilter === 'disabled' ? 'is-active' : ''}`} aria-pressed={activeStatusFilter === 'disabled'} onClick={() => setStatusFilter('disabled')}>停用 {disabledEntries.length}</button>}
-            </div>}
-            </>} items={book.entries.length === 0 ? <div className="wb-empty-state wb-entry-list-empty">
-              <span>这本书还没有条目。</span>
-            </div> : visibleEntries.length === 0 ? <div className="wb-empty-state wb-entry-list-empty">
-              <span>没有匹配的条目。</span>
-              <button type="button" className="text-button" onClick={() => { setFilter(''); setStatusFilter('all') }}>清除筛选</button>
-            </div> : visibleEntries.map((row) => {
-                const selected = row.id === entryId
-                return <ResourceItem
-                  key={row.id}
-                  type="button"
-                  className={`wb-entry-nav-item ${selected ? 'is-selected' : ''} ${!row.enabled ? 'is-disabled' : ''}`}
-                  aria-pressed={selected}
-                  onClick={() => selectEntry(row.id)}
-                >
-                  <span className="wb-entry-nav-top">
-                    <strong className="wb-entry-nav-title" title={row.name || '未命名条目'}>{row.name || '未命名条目'}</strong>
-                    <span className="wb-entry-nav-badges">
-                      {row.importInfo?.pending ? <span className="ui-pill is-warning">待处理</span>
-                        : !row.enabled ? <span className="ui-pill is-muted">停用</span>
-                          : row.constant ? <span className="ui-pill is-constant-subtle"><Pin size={9} aria-hidden="true" />常驻</span>
-                            : <span className="ui-pill is-success">关键词</span>}
-                    </span>
-                  </span>
-                  <span className="wb-entry-nav-meta">
-                    <span className="truncate">{entrySummary(row)}</span>
-                    {row.importInfo?.pending && !row.enabled && <span className="wb-entry-nav-dim">已停用</span>}
-                  </span>
-                </ResourceItem>
-              })}>
-
-          <div className="wb-entry-editor-column">
-            {entry ? <section className="wb-entry-editor" aria-label="条目编辑" key={entry.id}>
-              <div className="wb-editor-card">
-                <div className="wb-editor-card-head">
-                  <h4>条目详情</h4>
-                  <ResourceRemove onClick={() => void deleteEntry()}>删除条目</ResourceRemove>
-                </div>
-                <div className="wb-editor-title-row">
-                  <div className="wb-editor-title-field">
-                    <label htmlFor={titleId}>条目标题</label>
-                    <input id={titleId} ref={titleInput} maxLength={120} value={entry.name} placeholder="输入条目标题或备注"
-                      onChange={(event) => replace({ name: event.target.value })} />
-                  </div>
-                  <label className={`check-label wb-enable-toggle ${entry.enabled ? 'is-on' : ''}`}>
-                    <input type="checkbox" checked={entry.enabled} onChange={(event) => replace({ enabled: event.target.checked })} />
-                    <span>启用条目</span>
-                  </label>
-                </div>
-
-                {review && <div className="wb-review wb-editor-review">
-                  <p className="hint">这条资料暂不参与生成。采用后不再执行下列不兼容的酒馆规则。</p>
-                  <WorldBookImportReview entry={entry} review={review} />
-                  <div className="wb-review-actions">
-                    <Button type="button" variant="secondary" disabled={review.blockers.length > 0} onClick={() => adopt([entry.id])}>采用当前设置</Button>
-                    {showPending && <Button type="button" variant="quiet" onClick={() => pendingToggle.current?.focus()}>返回待处理列表</Button>}
-                  </div>
-                </div>}
-
-                <div className="settings-textarea-field">
-                  <div className="settings-textarea-head">
-                    <label htmlFor={contentId}>正文</label>
-                    <span className="hint">{entry.content.length} 字</span>
-                  </div>
-                  <textarea id={contentId} rows={6} value={entry.content} placeholder="条目触发后将注入到模型上下文中的世界设定或参考资料"
-                    onChange={(event) => replace({ content: event.target.value })} />
-                </div>
-
-                <label className="check-label wb-inline-check">
-                  <input type="checkbox" checked={entry.template} onChange={(event) => replace({ template: event.target.checked })} />
-                  <span>展开宏（名称、随机、会话变量等，<code className="context-var-code">{`{{char}}`}</code> / <code className="context-var-code">{`{{user}}`}</code>）</span>
-                </label>
-              </div>
-
-              <div className="wb-editor-card">
-                <div className="wb-editor-card-head">
-                  <h4>触发规则</h4>
-                  <span className={`ui-pill ${entry.constant ? 'is-constant-subtle' : 'is-success'}`}>
-                    {entry.constant ? <><Pin size={10} aria-hidden="true" />蓝灯 · 常驻</> : <><KeyRound size={10} aria-hidden="true" />绿灯 · 关键词</>}
-                  </span>
-                </div>
-                <div className="wb-mode-field">
-                  <span className="wb-field-label" id={activationLabelId}>激活方式</span>
-                  <div className="wb-activation-switch" role="radiogroup" aria-labelledby={activationLabelId} onKeyDown={(event) => {
-                    if (!['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'].includes(event.key)) return
-                    const radios = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]:not(:disabled)')]
-                    const index = radios.indexOf(event.target as HTMLButtonElement)
-                    if (index < 0 || !radios.length) return
-                    event.preventDefault()
-                    const next = radios[(index + 1) % radios.length]
-                    next.focus()
-                    replace({ constant: next.dataset.activation === 'constant' })
-                  }}>
-                    <button type="button" role="radio" aria-checked={!entry.constant} data-activation="keywords" tabIndex={!entry.constant ? 0 : -1}
-                      className={`wb-mode-option ${!entry.constant ? 'is-active' : ''}`} onClick={() => replace({ constant: false })}>
-                      <KeyRound size={13} aria-hidden="true" />关键词（绿灯）
-                    </button>
-                    <button type="button" role="radio" aria-checked={entry.constant} data-activation="constant" tabIndex={entry.constant ? 0 : -1}
-                      className={`wb-mode-option ${entry.constant ? 'is-active' : ''}`} onClick={() => replace({ constant: true })}>
-                      <Pin size={13} aria-hidden="true" />常驻（蓝灯）
-                    </button>
-                  </div>
-                </div>
-                {entry.constant ? <p className="wb-inline-hint">
-                  <Pin size={13} aria-hidden="true" />
-                  <span>常驻条目不检查关键词，只要条目已启用且正文非空就会参与生成。</span>
-                </p> : <>
-                  <div className="settings-field-grid">
-                    <label>主关键词（每行一个）
-                      <textarea rows={3} value={entry.keys.join('\n')} placeholder={'每行一个触发词\n例如：灰港'} onChange={(event) => replace({ keys: words(event.target.value) })} />
-                    </label>
-                    <label>副关键词（每行一个）
-                      <textarea rows={3} value={entry.secondaryKeys.join('\n')} placeholder="可选的组合校验词" onChange={(event) => replace({ secondaryKeys: words(event.target.value) })} />
-                    </label>
-                    <label>副关键词条件
-                      <select className="settings-choice" value={entry.logic} onChange={(event) => replace({ logic: event.target.value as WorldBookEntry['logic'] })}>
-                        {keywordLogics.map((logic) => <option key={logic} value={logic}>{logics[logic]}</option>)}
-                      </select>
-                    </label>
-                    <label>扫描消息条数
-                      <input type="number" step="1" min="0" value={entry.scanDepth ?? ''} placeholder="跟随实体（填 0 关闭扫描）" onChange={(event) => {
-                        if (!event.target.value) replace({ scanDepth: null })
-                        else if (Number.isSafeInteger(event.target.valueAsNumber) && event.target.valueAsNumber >= 0) replace({ scanDepth: event.target.valueAsNumber })
-                      }} />
-                    </label>
-                  </div>
-                  <div className="wb-check-row">
-                    <label className="check-label"><input type="checkbox" checked={entry.caseSensitive} onChange={(event) => replace({ caseSensitive: event.target.checked })} />区分大小写</label>
-                    <label className="check-label"><input type="checkbox" checked={entry.wholeWords} onChange={(event) => replace({ wholeWords: event.target.checked })} />整词匹配</label>
-                  </div>
-                </>}
-              </div>
-
-              <div className="wb-editor-card">
-                <div className="wb-editor-card-head">
-                  <h4>注入位置与顺序</h4>
-                </div>
-                <div className={`wb-placement-grid ${entry.position === 'depth-user' || entry.position === 'depth-assistant' ? 'has-depth' : ''}`}>
-                  <label>注入位置
-                    <select className="settings-choice" value={entry.position} onChange={(event) => replace({ position: event.target.value as WorldBookEntry['position'] })}>
-                      {worldBookPositions.map((position) => <option key={position} value={position}>{positions[position]}</option>)}
-                    </select>
-                  </label>
-                  <label>插入顺序
-                    <input type="number" step="1" value={entry.order} onChange={(event) => {
-                      if (Number.isSafeInteger(event.target.valueAsNumber)) replace({ order: event.target.valueAsNumber })
-                    }} />
-                  </label>
-                  {(entry.position === 'depth-user' || entry.position === 'depth-assistant') && <label>插入深度
-                    <input type="number" step="1" min="0" value={entry.depth} onChange={(event) => {
-                      if (Number.isSafeInteger(event.target.valueAsNumber) && event.target.valueAsNumber >= 0) replace({ depth: event.target.valueAsNumber })
-                    }} />
-                  </label>}
-                </div>
-              </div>
-
-              {entry.importInfo && <details className="wb-import-source">
-                  <summary>查看原始导入设置</summary>
-                  {!entry.importInfo.pending && entry.importInfo.warnings.length > 0 && <ul className="hint wb-import-source-warnings">
-                    {entry.importInfo.warnings.map((warning) => <li key={warning}>{warning}</li>)}
-                  </ul>}
-                  <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all">{entry.importInfo.source}</pre>
-              </details>}
-            </section> : <div className="wb-editor-empty">
-              <BookOpen size={20} aria-hidden="true" />
-              <h4>{book.entries.length ? '选择一条世界书条目' : '这本书还没有条目'}</h4>
-              <p>{book.entries.length ? '从条目列表选择一条即可编辑正文、触发关键词与注入位置。' : '点击「添加条目」创建第一条资料。'}</p>
-            </div>}
-          </div>
-        </ResourceEditor>
-      </> : !books.length && <div className="wb-library-empty">
-        <div className="wb-library-empty-icon" aria-hidden="true"><BookOpen size={24} /></div>
-        <h4>还没有世界书</h4>
-        <p>导入 SillyTavern 独立世界书 JSON（支持多选，单文件最大 16 MiB），或手工新建一本世界书，供多个实体与会话按关键词复用。</p>
+    </div>}
+    {book ? <>
+      {showBookSettings && <div id={bookSettingsId} className="wb-book-settings">
+        <label htmlFor={bookNameId}>书名
+          <input id={bookNameId} ref={nameInput} maxLength={120} value={book.name} placeholder="输入世界书名称"
+            onChange={event => change({ ...config, worldBooks: books.map(item => item.id === book.id ? { ...book, name: event.target.value } : item) })} />
+        </label>
+        <ResourceRemove onClick={() => void deleteBook()}>删除世界书</ResourceRemove>
       </div>}
-    </ResourceBrowser>
+      {(pendingEntries.length > 0 || showPending) && <div>
+        <Button type="button" variant="secondary" ref={pendingToggle}
+          className={`wb-compact-btn wb-pending-toggle ${pendingEntries.length > 0 ? 'has-pending' : ''}`}
+          aria-expanded={showPending} onClick={() => setView({ ...view, showPending: !showPending })}>
+          <AlertTriangle size={13} aria-hidden="true" />待处理条目（{pendingEntries.length}）
+          <ChevronDown size={13} className="wb-pending-chevron" aria-hidden="true" />
+        </Button>
+      </div>}
+      {showPending && <WorldBookPendingEntries key={`pending:${book.id}`} entries={pendingEntries} adopt={adopt}
+        edit={id => editEntry(id, entries.findIndex(row => row.id === id))} />}
+      {(entries.length > 1 || filter || status !== 'all') && <div className="wb-entry-tools">
+        <label className="ui-search"><Search size={14} aria-hidden="true" />
+          <input type="search" aria-label="筛选条目" value={filter} onChange={event => browse({ filter: event.target.value })} placeholder="搜索标题或关键词…" />
+        </label>
+        <div className="wb-entry-filters" role="group" aria-label="按条目状态筛选">
+          {(Object.keys(statusLabels) as EntryStatusFilter[]).map(key => (byStatus[key].length > 0 || status === key) &&
+            <button type="button" key={key} className="wb-filter-chip" aria-pressed={status === key} onClick={() => browse({ status: key })}>
+              {statusLabels[key]} {byStatus[key].length}
+            </button>)}
+        </div>
+      </div>}
+      {!entries.length ? <div className="wb-empty-state wb-entry-list-empty">这本书还没有条目。点击「添加条目」创建第一条资料。</div>
+        : !rows.length ? <div className="wb-empty-state wb-entry-list-empty">
+          <span>没有匹配的条目。</span>
+          <button type="button" className="text-button" onClick={() => browse({ filter: '', status: 'all' })}>清除筛选</button>
+        </div> : <ul className="wb-entries" aria-label="世界书条目" key={bookId}>
+          {rows.map(row => {
+            const expanded = row.id === entryId
+            const summary = entrySummary(row)
+            return <li key={row.id} ref={expanded ? expandedRow : undefined}>
+              <button type="button" className="wb-entry-toggle" aria-expanded={expanded} onClick={() => {
+                setView({ ...view, entryId: expanded ? '' : row.id, sections: {} })
+                if (!expanded) setFocusTarget('row')
+              }}>
+                <ChevronRight size={15} aria-hidden="true" />
+                <span className="wb-entry-label">
+                  <strong className="truncate" title={row.name}>{row.name || '未命名条目'}</strong>
+                  {summary !== row.name && <small className="truncate">{summary}</small>}
+                </span>
+                {row.importInfo?.pending ? <span className="ui-pill is-warning">待处理</span>
+                  : row.enabled && (row.constant ? <span className="ui-pill is-constant-subtle"><Pin size={10} aria-hidden="true" />常驻</span>
+                    : <span className="ui-pill is-success">关键词</span>)}
+                {!row.enabled && <span className="ui-pill is-muted">停用</span>}
+              </button>
+              {expanded && <WorldBookEntryEditor entry={row} titleInput={titleInput} replace={replace} remove={() => void deleteEntry(row)}
+                adopt={() => adopt([row.id])} returnToPending={showPending ? () => pendingToggle.current?.focus() : undefined}
+                sections={view.sections} toggle={(key, open) => setView(current => ({ ...current, sections: { ...current.sections, [key]: open } }))} />}
+            </li>
+          })}
+        </ul>}
+      {pages > 1 && <nav className="wb-pagination" aria-label="条目分页">
+        <button type="button" className="icon-button" aria-label="上一页" disabled={page === 0} onClick={() => browse({ page: page - 1 })}><ChevronLeft size={16} /></button>
+        <span aria-live="polite">{page + 1} / {pages} 页 · 共 {visible.length} 条</span>
+        <button type="button" className="icon-button" aria-label="下一页" disabled={page + 1 === pages} onClick={() => browse({ page: page + 1 })}><ChevronRight size={16} /></button>
+      </nav>}
+    </> : <div className="wb-library-empty">
+      <div className="wb-library-empty-icon" aria-hidden="true"><BookOpen size={24} /></div>
+      <h4>还没有世界书</h4>
+      <p>导入 SillyTavern 独立世界书 JSON（支持多选，单文件最大 16 MiB），或手工新建一本世界书，供多个实体与会话按关键词复用。</p>
+      <BookActions create={createBook} importFiles={chooseFiles} />
+    </div>}
     {confirmDialog}
   </section>
 }
