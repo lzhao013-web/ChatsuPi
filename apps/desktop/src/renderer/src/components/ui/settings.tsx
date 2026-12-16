@@ -5,7 +5,7 @@ import './settings.css'
 export function SettingsSection({ title, action, children, ...props }: ComponentProps<'section'> & { action?: ReactNode }) {
   const heading = useId()
   return <section aria-labelledby={title && !props['aria-label'] ? heading : undefined} {...props} className={`settings-section ${props.className ?? ''}`}>
-    {title && <div className="settings-section-heading"><h4 id={heading}>{title}</h4>{action}</div>}
+    {title && <div className="settings-section-heading"><h4 id={heading}>{title}</h4>{action && <div className="settings-section-actions">{action}</div>}</div>}
     {children}
   </section>
 }
@@ -62,10 +62,10 @@ export function ResourceBrowser({ label, tools, items, actions, back, library, b
   </div>
 }
 
-export function ResourceSwitcher({ label, value, select, children }: {
-  label: string; value: string; select: (id: string) => void; children: ReactNode
+export function ResourceSwitcher({ label, value, disabled, select, children }: {
+  label: string; value: string; disabled?: boolean; select: (id: string) => void; children: ReactNode
 }) {
-  return <select aria-label={label} value={value} onChange={event => {
+  return <select aria-label={label} value={value} disabled={disabled} onChange={event => {
     event.currentTarget.closest('.settings-content')?.scrollTo({ top: 0 })
     select(event.target.value)
   }}>{children}</select>

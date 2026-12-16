@@ -43,6 +43,7 @@ test('设置按应用与模块组织，未创建自己的实体也可配置模�
   for (const [width, height] of [[1280, 840], [480, 640]]) {
     await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(size.width, size.height), { width, height })
     await page.setViewportSize({ width, height })
+    await settings.evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished)))
     const navigation = settings.getByRole('navigation', { name: '设置分类' })
     const heading = settings.locator('.settings-page-header h3')
     const sidebar = width === 1280 ? await navigation.boundingBox() : null

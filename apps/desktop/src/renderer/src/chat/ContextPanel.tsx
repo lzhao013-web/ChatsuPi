@@ -99,13 +99,13 @@ export function ContextPanel({ state, send, save, edit, create, include, editVar
           {item.issue && <span className="context-issue">{item.issue}</span>}
         </summary>
         <div className="context-entry-body">
-        <div className="context-badges">
-          <span className={`ui-pill ${overridden ? 'is-accent' : ''}`}>
+        <div className="context-meta-line">
+          <span className={overridden ? 'is-accent' : undefined}>
             {item.memoryScope ? memoryScopeLabel(item.memoryScope) : module ? overridden ? '本会话覆盖' : session.scene?.options?.instances?.some(i => i.instanceId === module.source.instanceId) ? '跟随场景' : '跟随实体' : entry.source.kind === 'custom' ? '本会话自定义' : '引用会话消息'}
           </span>
-          <span className={`ui-pill ${item.excluded ? 'is-muted' : ''}`}>{statusText}</span>
-          {item.template && !item.excluded && <span className={`ui-pill ${item.expandedText === null ? 'is-danger' : 'is-template'}`}>{item.expandedText === null ? '模板异常' : '模板'}</span>}
-          {module && item.defaultTemplate === true && !item.template && <span className="ui-pill is-accent">普通文本 · 不展开变量</span>}
+          <span className={item.excluded ? 'is-muted' : undefined}>{statusText}</span>
+          {item.template && !item.excluded && <span className={item.expandedText === null ? 'is-danger' : 'is-template'}>{item.expandedText === null ? '模板异常' : '模板'}</span>}
+          {module && item.defaultTemplate === true && !item.template && <span className="is-accent">普通文本 · 不展开变量</span>}
         </div>
         {item.mode.kind === 'history' && <p className={`context-position-line ${item.position ? '' : 'is-invalid'}`} title={positionDetail(item)}>{positionSummary(item, session)}</p>}
         {item.mode.kind === 'message' && <p className="context-position-line">普通消息 · {item.mode.role}</p>}
@@ -158,23 +158,22 @@ export function ContextPanel({ state, send, save, edit, create, include, editVar
     }
   }}>
     <header className="context-panel-header">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="flex items-center gap-2 font-semibold"><Layers3 size={17} aria-hidden="true" />会话上下文</h2>
-        <button type="button" className="icon-button" aria-label="关闭上下文" onClick={close}><X size={17} aria-hidden="true" /></button>
+      <div className="context-panel-top">
+        <h2 className="flex items-center gap-1.5 font-semibold" title={session.scene ? `正在查看${entity.name}的上下文，不影响实体默认配置。` : `注入设置仅影响「${session.title}」，不修改实体默认配置。`}><Layers3 size={16} aria-hidden="true" />会话上下文</h2>
+        <span className="context-saved-usage" title="已保存输入估算（Token）">
+          <strong>{estimatedInputTokens === null ? '估算不可用' : <>≈ {estimatedInputTokens.toLocaleString('zh-CN')}{contextWindow === null ? '' : ` / ${contextWindow.toLocaleString('zh-CN')}`}<span className="sr-only"> Token</span></>}</strong>
+        </span>
+        <button type="button" className="icon-button" aria-label="关闭上下文" onClick={close}><X size={16} aria-hidden="true" /></button>
       </div>
-      <p className="hint mt-1 truncate" title={`只影响「${session.title}」，不修改实体默认配置。`}>{session.scene ? `正在查看${entity.name}的上下文。` : `注入设置仅影响「${session.title}」。`}</p>
-      <div className="context-saved-usage">
-        <span>已保存输入</span>
-        <strong>{estimatedInputTokens === null ? '估算不可用' : `≈ ${estimatedInputTokens.toLocaleString('zh-CN')}${contextWindow === null ? '' : ` / ${contextWindow.toLocaleString('zh-CN')}`} Token`}</strong>
-      </div>
+      {session.scene && <p className="hint context-scene-scope truncate">正在查看{entity.name}的上下文</p>}
       <div className="context-shortcuts">
         <button type="button" className="context-tools-bar" aria-haspopup="dialog" onClick={openPreview}>
-          <Eye size={15} aria-hidden="true" /><span>上下文预览</span>
+          <Eye size={14} aria-hidden="true" /><span>上下文预览</span>
           {hasDraft && <small>含草稿</small>}
         </button>
         {showTools && <button type="button" className={`context-tools-bar ${awaitingTools ? 'is-awaiting' : ''}`} aria-label="工具与授权" aria-description={awaitingTools ? '有工具等待授权' : `${enabledToolCount} 个可用`} aria-haspopup="dialog" onClick={openTools}>
-          <Wrench size={15} aria-hidden="true" /><span>工具与授权</span>
-          <small>{awaitingTools ? '待授权' : `${enabledToolCount} 个可用`}</small>
+          <Wrench size={14} aria-hidden="true" /><span>工具与授权</span>
+          <small>{awaitingTools ? '待授权' : `${enabledToolCount}`}</small>
         </button>}
       </div>
     </header>
@@ -223,7 +222,7 @@ export function ContextPanel({ state, send, save, edit, create, include, editVar
       {state.memoryBooks.length > 0 && <PanelGroup title="记忆本" count={`${state.memoryBooks.length} 本`}>{state.memoryBooks.map((book) => <div key={book.instanceId} className="context-card">
         <strong>{book.name}</strong><p className="hint">{memoryScopeLabel(book.scope)} · {book.entries.length} 条{book.lockedBy && ' · 运行中，仅可查看'}</p>
         <div className="context-card-actions"><button className="text-button" onClick={() => setBookId(book.instanceId)}>查看与编辑条目</button>
-          {entity.instances.find((instance) => instance.instanceId === book.instanceId)?.config.write === true && <label className="check-label"><input type="checkbox" disabled={disabled || !!active} checked={session.context.readOnlyMemory?.includes(book.instanceId) ?? false} onChange={(event) => send({ type: 'memory.read-only', sessionId: session.id, version: session.version, instanceId: book.instanceId, readOnly: event.target.checked })} />本会话模型只读</label>}</div>
+          {entity.instances.find((instance) => instance.instanceId === book.instanceId)?.config.write === true && <label className="check-label context-memory-readonly"><input className="settings-switch" type="checkbox" role="switch" disabled={disabled || !!active} checked={session.context.readOnlyMemory?.includes(book.instanceId) ?? false} onChange={(event) => send({ type: 'memory.read-only', sessionId: session.id, version: session.version, instanceId: book.instanceId, readOnly: event.target.checked })} />本会话模型只读</label>}</div>
       </div>)}</PanelGroup>}
 
       {resolved.bindings.length > 0 && <PanelGroup title="名称绑定" count={`${resolved.bindings.length} 个`}>

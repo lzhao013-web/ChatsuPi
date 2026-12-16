@@ -63,9 +63,20 @@ input:not(:where([type='checkbox'], [type='range'], [type='file'], [type='radio'
     color: var(--muted-foreground);
     cursor: not-allowed;
   }
-  .app-dialog &:enabled:hover { border-color: var(--primary); }
-  .app-dialog &:focus-visible { outline-offset: -2px; }
-  .app-dialog &[aria-invalid='true'] { border-color: var(--danger); outline-color: var(--danger); }
+  .app-dialog & {
+    border-color: var(--input-border-soft);
+    transition: border-color .14s ease, box-shadow .14s ease, background-color .14s ease;
+  }
+  .app-dialog &:enabled:hover { border-color: var(--input-border); }
+  .app-dialog &:focus-visible {
+    border-color: var(--accent-strong);
+    outline: none;
+    box-shadow: var(--focus-ring);
+  }
+  .app-dialog &[aria-invalid='true'] { border-color: var(--danger); box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 20%, transparent); }
+}
+@media (forced-colors: active) {
+  .app-dialog :is(input, textarea, select):focus-visible { outline: 2px solid Highlight; outline-offset: -2px; box-shadow: none; }
 }
 @supports (appearance: base-select) {
   select:not(:where([multiple], [size])),
@@ -92,13 +103,11 @@ input:not(:where([type='checkbox'], [type='range'], [type='file'], [type='radio'
     height: 13px;
     margin-inline-start: auto;
     background-color: var(--muted-foreground);
-    -webkit-mask: var(--disclosure-chevron-mask) center / contain no-repeat;
-    mask: var(--disclosure-chevron-mask) center / contain no-repeat;
-    transform: rotate(90deg);
-    transition: transform .16s ease, background-color .14s ease;
+    -webkit-mask: var(--select-chevron-mask) center / contain no-repeat;
+    mask: var(--select-chevron-mask) center / contain no-repeat;
+    transition: background-color .14s ease;
   }
   select:not(:where([multiple], [size])):open::picker-icon {
-    transform: rotate(-90deg);
     background-color: var(--primary);
   }
   select:not(:where([multiple], [size]))::picker(select) {

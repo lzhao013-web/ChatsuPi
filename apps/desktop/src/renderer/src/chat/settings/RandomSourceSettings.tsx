@@ -129,13 +129,17 @@ export function RandomSourceSettings({ state, config, change, act }: ModuleSetti
       {source && <div key={source.id} className="random-source-detail">
         <SettingsSection title={readonly ? source.name : '自定义随机源'} action={readonly
           ? <button type="button" className="text-button" onClick={() => add(`${source.name} 副本`, source.entries)}>复制为自定义源</button>
-          : <ResourceRemove onClick={() => void remove()}>删除随机源</ResourceRemove>}>
+          : undefined}>
           {!readonly && <label>随机源名称<input value={source.name} maxLength={120} onChange={event => patch({ name: event.target.value })} onBlur={() => { if (source.name !== source.name.trim()) patch({ name: source.name.trim() }) }} /></label>}
           {original && original.name !== source.name && <p className="warning-box">模板仍引用「{original.name}」，改名后请同步修改宏。</p>}
           {nameIssue && <p className="error-box">{nameIssue}</p>}
         </SettingsSection>
         {!nameIssue && <Sample source={source} act={act} />}
         <Options entries={source.entries} readonly={readonly} update={entries => patch({ entries })} />
+        {!readonly && <div className="settings-danger-zone">
+          <span className="hint">删除后，引用此名称的模板宏将无法展开。</span>
+          <ResourceRemove onClick={() => void remove()}>删除随机源</ResourceRemove>
+        </div>}
       </div>}
     </ResourceBrowser>
     {confirmDialog}

@@ -25,13 +25,14 @@
 .settings-category-toggle { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: var(--radius-control); background: var(--surface-muted); color: var(--primary); font-size: var(--ui-body); }
 .settings-category-toggle[aria-expanded=true] svg { transform: rotate(180deg); }
 @media (min-width: 760px) {
+  .global-settings-dialog > .app-dialog-header { display: none; }
   .global-settings-dialog .settings-category-toggle { display: none; }
-  .settings-layout .settings-nav-group > button { min-height: clamp(var(--control-height), 4.8dvh, var(--control-large)); margin-block: 2px; }
+  .settings-layout .settings-nav-group > button { min-height: clamp(var(--control-height), 4.2dvh, 38px); margin-block: 1px; }
 }
-.settings-layout .settings-page-header { align-items: center; padding-block: 16px 12px; }
-.chat-send-key { font-weight: 600; }
+.settings-layout .settings-page-header { align-items: center; }
+.chat-send-key { font-weight: 500; }
 .chat-send-key select { font-weight: 400; }
-.chat-send-key + .settings-switch-row { border-top: 1px solid var(--border); padding-top: 12px; }
+.chat-send-key + .settings-switch-row { border-top: 1px solid var(--border-subtle); padding-top: 12px; }
 .settings-nav-dot { width: 6px; height: 6px; border-radius: 999px; background: var(--accent-strong); margin-left: auto; flex: none; }
 .settings-notice.settings-feedback { padding: 8px 12px; border: 1px solid var(--success-border); border-radius: var(--radius-control); background: var(--success-soft); color: var(--success); }
 

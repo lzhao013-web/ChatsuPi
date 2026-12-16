@@ -6,7 +6,7 @@ import { ComfyWorkflowModels } from './ComfyWorkflowModels'
 import { MediaCredential } from './MediaCredential'
 import { Dialog } from '../../components/ui/dialog'
 
-import { ResourceAdd, ResourceBrowser, ResourceLink, ResourceRemove, SettingsSection } from '../../components/ui/settings'
+import { ResourceAdd, ResourceBrowser, ResourceLink, ResourceRemove, ResourceSwitcher, SettingsSection } from '../../components/ui/settings'
 import { ModelOptions } from '../ModelOptions'
 import type { ModuleSettingsProps } from './module-settings-props'
 import './image-preset-settings.css'
@@ -30,17 +30,19 @@ export function ImagePresetSettings({ config, change, act, markDirty }: ModuleSe
     change({ ...config, imagePresets: [...presets, next] }); select(next.id); setCreating(false)
   }
   return <>
-    <ResourceBrowser label="绘图预设列表" back={preset && (() => select(''))} backDisabled={!!key}
+    <ResourceBrowser label="绘图预设列表" library="绘图预设列表" back={preset && (() => select(''))} backDisabled={!!key}
       items={presets.map(p => <ResourceLink key={p.id} onClick={() => select(p.id)}>
         <strong>{p.name || '未命名预设'}</strong><small>{imageServices[p.service]} · {p.service === 'comfy' ? `本机端口 ${p.port}` : p.model || '待选择模型'}</small>
       </ResourceLink>)}
-      actions={<ResourceAdd disabled={!!key} onClick={() => setCreating(true)}>新建绘图预设</ResourceAdd>}>
+      actions={<div className="settings-inline-actions">
+        {preset && presets.length > 1 && <ResourceSwitcher label="切换绘图预设" value={preset.id} disabled={!!key} select={select}>
+          {presets.map(p => <option key={p.id} value={p.id}>{p.name || '未命名预设'}</option>)}
+        </ResourceSwitcher>}
+        <ResourceAdd disabled={!!key} onClick={() => setCreating(true)}>新建绘图预设</ResourceAdd>
+      </div>}>
       {preset ? <div key={preset.id} className="grid gap-5">
         {key && <p className="hint" role="status">请先保存或清空服务凭据，再切换预设。</p>}
-        <SettingsSection title="预设参数" action={<ResourceRemove disabled={!!key} onClick={() => {
-          const remaining = presets.filter(p => p.id !== selected)
-          change({ ...config, imagePresets: remaining }); select('')
-        }}>移除预设</ResourceRemove>}>
+        <SettingsSection title="预设参数">
           <div className="image-preset-fields">
             <label>预设名称<input value={preset.name} onChange={e => save({ ...preset, name: e.target.value })} /></label>
             <label>默认画面描述模型<select value={preset.draftModelProfileId ?? ''} onChange={e => save({ ...preset, draftModelProfileId: e.target.value || undefined })}><option value="">跟随会话模型</option><ModelOptions config={config} /></select></label>
@@ -66,6 +68,13 @@ export function ImagePresetSettings({ config, change, act, markDirty }: ModuleSe
             <ComfyWorkflowModels port={preset.port} workflow={preset.workflow} change={workflow => save({ ...preset, workflow })} />
             <p className="hint">从 ComfyUI 导出 API 格式 JSON。用 %prompt% 替换正向文本，可选 %negative%、%seed%。若节点用 0 自动确定尺寸，可成对使用 %width?% 和 %height?% 支持自定义宽高。LoadImage 的图片名可替换为 %ref1%、%ref2% 等，使用时须按顺序选足参考图。要支持可变张数，可在节点的可选 IMAGE 输入写 %image1?%、%image2?% 等。</p>
           </>}
+          <div className="settings-danger-zone">
+            <span className="hint">移除后不影响已保存的聊天插画，保存全局设置后生效。</span>
+            <ResourceRemove disabled={!!key} onClick={() => {
+              const remaining = presets.filter(p => p.id !== selected)
+              change({ ...config, imagePresets: remaining }); select('')
+            }}>移除预设</ResourceRemove>
+          </div>
         </SettingsSection>
         <SettingsSection title="画面描述拟写">
           <label>拟写提示词<textarea rows={4} value={preset.draftPrompt ?? ''} maxLength={sceneDraftPromptLimit}

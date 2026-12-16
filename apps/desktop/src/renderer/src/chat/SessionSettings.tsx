@@ -76,17 +76,26 @@ export function SessionSettings({ state, save, close, openMembers }: { openMembe
     if (busy || picking || bookSelection.busy) return
     if ((!dirty && !sceneChanged && !bookSelection.dirty) || await discard('关闭后不会保留会话设置中的修改。')) close()
   }
+  const bookInvalid = bookSelection.dirty && !bookSelection.canSave
+  const onlyDisplay = !limitChanged && displayChanged && JSON.stringify({ ...settings, replyDisplayMode: undefined, readingLayout: undefined }) === JSON.stringify({ ...session.settings, replyDisplayMode: undefined, readingLayout: undefined })
   const submit = async () => {
-    if (limitInvalid) return
+    if (limitInvalid || bookInvalid) return
     setBusy(true); setError('')
-    const onlyDisplay = !limitChanged && displayChanged && JSON.stringify({ ...settings, replyDisplayMode: undefined, readingLayout: undefined }) === JSON.stringify({ ...session.settings, replyDisplayMode: undefined, readingLayout: undefined })
-    const target = { sessionId: session.id, version: session.version }
     try {
       if (sceneChanged && (JSON.stringify(initialScene.memberIds) !== JSON.stringify(session.scene?.memberIds) || initialScene.situation !== session.scene?.situation)) throw new Error('本场成员或情况已更新，请重新打开会话设置。')
-      if (sceneChanged && !dirty) await save({ type: 'session.members', ...target, memberIds, situation, history })
-      else if (onlyDisplay && !sceneChanged) await save({ type: 'session.display', ...target, mode: settings.replyDisplayMode ?? null, readingLayout: settings.readingLayout ?? null })
-      else await save({ type: 'session.settings', ...target, settings: limitChanged ? { ...settings, autoReplyLimit } : settings,
-        ...(sceneChanged ? { scene: { memberIds, situation, history } } : {}) })
+      let version = session.version
+      if (bookSelection.dirty) {
+        const savedBooks = await bookSelection.submit()
+        if (!savedBooks) return
+        version += 1
+      }
+      const target = { sessionId: session.id, version }
+      if (dirty || sceneChanged || !bookSelection.dirty) {
+        if (sceneChanged && !dirty) await save({ type: 'session.members', ...target, memberIds, situation, history })
+        else if (onlyDisplay && !sceneChanged) await save({ type: 'session.display', ...target, mode: settings.replyDisplayMode ?? null, readingLayout: settings.readingLayout ?? null })
+        else await save({ type: 'session.settings', ...target, settings: limitChanged ? { ...settings, autoReplyLimit } : settings,
+          ...(sceneChanged ? { scene: { memberIds, situation, history } } : {}) })
+      }
       close()
     } catch (cause) { setError(cause instanceof Error ? cause.message : '保存失败') } finally { setBusy(false) }
   }
@@ -96,7 +105,7 @@ export function SessionSettings({ state, save, close, openMembers }: { openMembe
       {error && <p role="alert" className="error-box">{error}</p>}
       <div className="app-dialog-actions">
         <Button type="button" variant="secondary" disabled={busy || picking || bookSelection.busy} onClick={() => void cancel()}>取消</Button>
-        <Button type="button" disabled={busy || picking || limitInvalid || (active && (!displayChanged || sceneChanged || limitChanged)) || (!!session.scene && !memberIds.length) || bookSelection.dirty || bookSelection.busy} onClick={() => void submit()}>{busy ? '正在保存…' : '保存会话设置'}</Button>
+        <Button type="button" disabled={busy || picking || bookSelection.busy || limitInvalid || bookInvalid || (active && ((dirty && !onlyDisplay) || sceneChanged || limitChanged || (!displayChanged && !bookSelection.dirty))) || (!!session.scene && !memberIds.length)} onClick={() => void submit()}>{busy ? '正在保存…' : '保存会话设置'}</Button>
       </div>
     </>}>
     <p className="settings-description mb-5">仅作用于“{session.title}”。已有上下文覆盖仍优先生效，不因切换选择而清空。</p>
@@ -130,9 +139,9 @@ export function SessionSettings({ state, save, close, openMembers }: { openMembe
     {worldBooks && <fieldset disabled={busy || picking || bookSelection.busy} className="settings-section" aria-label="会话世界书">
       <div className="settings-section-heading"><h3>世界书</h3><button type="button" className="text-button settings-manage-link" onClick={() => setManage({ page: `module:${worldBooks.moduleId}` })}>管理世界书库<ArrowUpRight size={13} aria-hidden="true" /></button></div>
       <WorldBookSelectionFields binding={worldBooks} books={state.global.worldBooks ?? []} selection={bookSelection} />
-      <div className="flex items-center gap-3 mt-3">
-        <Button type="button" variant="secondary" disabled={!bookSelection.canSave} onClick={() => void bookSelection.submit()}>保存选书</Button>
-        <span className="hint" role="status">{bookSelection.dirty ? '请先保存选书，再保存其他会话设置。' : '仅影响本会话的下一次生成。'}</span>
+      <div className="flex items-center gap-3 mt-2">
+        {!bookSelection.included && !bookSelection.dirty && <Button type="button" variant="secondary" disabled={!bookSelection.canSave} onClick={() => void bookSelection.submit()}>保存选书</Button>}
+        <span className="hint" role="status">{bookSelection.dirty ? '将随底部「保存会话设置」一并生效。' : '仅影响本会话的下一次生成。'}</span>
       </div>
     </fieldset>}
     <SettingsSection title="对话显示">

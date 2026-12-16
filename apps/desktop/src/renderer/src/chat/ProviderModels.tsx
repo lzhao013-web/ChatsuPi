@@ -140,7 +140,7 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
   }
   const connectionStatus = connection && status(connection)
   return <>
-    <ResourceBrowser label="连接列表" back={browsing ? undefined : () => setBrowsing(true)}
+    <ResourceBrowser label="连接列表" library="连接列表" back={browsing ? undefined : () => setBrowsing(true)}
       items={config.connections.map(item => {
         const profiles = config.models.filter(model => model.connectionId === item.id)
         return <ResourceLink key={item.id} onClick={() => choose(item.id)}>

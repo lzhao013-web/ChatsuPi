@@ -83,7 +83,7 @@ export function StatusPanelSettings({ config, change }: ModuleSettingsProps) {
         <ResourceAdd onClick={() => open({ name: '新状态面板', design: null })}>新建状态面板</ResourceAdd>
         <ResourceAction icon={<Upload size={14} aria-hidden="true" />} onClick={() => fileInput.current?.click()}>导入 JSON</ResourceAction>
       </div>}>
-      {selected ? <SettingsSection title={selected.style.name} action={<ResourceRemove onClick={() => void remove()}>移除样式</ResourceRemove>}>
+      {selected ? <SettingsSection title={selected.style.name}>
         {design ? <>
           <StatusPanelContent design={design} values={statusValues(design.fields)} name={selected.style.name} />
           <p className="hint mt-2">预览使用字段的初始值。实体引用此样式后，显示各自会话的状态。</p>
@@ -95,6 +95,10 @@ export function StatusPanelSettings({ config, change }: ModuleSettingsProps) {
             open({ groupId: group.id, styleId: style.id, name: style.name, design, initialSource })
           }}>编辑状态面板</Button>
           {design && <Button type="button" variant="secondary" onClick={() => open({ groupId: selected.group.id, name: `${selected.style.name} · 新样式`.slice(0, 120), design })}>另存为样式</Button>}
+        </div>
+        <div className="settings-danger-zone">
+          <span className="hint">若有实体或预设引用此样式，保存前须先取消引用。</span>
+          <ResourceRemove onClick={() => void remove()}>移除样式</ResourceRemove>
         </div>
       </SettingsSection> : !styles.length && <section className="settings-empty-state"><h4>还没有状态面板</h4><p>新建一款让 AI 设计，或从已有面板 JSON 导入。保存后可在实体里选择。</p></section>}
     </ResourceBrowser>

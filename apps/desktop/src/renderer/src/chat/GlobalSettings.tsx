@@ -1,6 +1,6 @@
 import { SettingsSection, SettingSwitch } from '../components/ui/settings'
 import { useLayoutEffect, useRef, useState } from 'react'
-import { Boxes, ChevronDown, FlaskConical, Gauge, HardDrive, Image, MessageSquare, Package } from 'lucide-react'
+import { ArrowLeft, Boxes, ChevronDown, FlaskConical, Gauge, HardDrive, Image, MessageSquare, Search, X } from 'lucide-react'
 import { globalAppearanceSchema, type GlobalAppearance } from '@chatsupi/core/appearance'
 import type { ChatCommand, ChatState, SessionSummary } from '@chatsupi/core/chat-contracts'
 import { modelRemovalImpact } from '@chatsupi/core/configuration-impact'
@@ -15,7 +15,7 @@ import { ModelPickerSettings } from './ModelPickerSettings'
 import { useModelOutputDefaults } from './model-output-defaults'
 import { BackgroundBlurSlider, BackgroundPreview, ImagePicker, ReadingTypographyEditor } from './Appearance'
 import { defaultBackgroundWash, resolveBackgroundEffects } from './appearance-styles'
-import { ModuleSettings } from './settings/ModuleSettings'
+import { ModuleSettings, moduleSettingsIcon, moduleSettingsKeywords } from './settings/ModuleSettings'
 import { randomSourceIssue } from './settings/random-source-import'
 import { firstInvalidBudgetField, RunBudgetSettings, type BudgetField } from './settings/RunBudgetSettings'
 import { LocalDataSettings } from './settings/LocalDataSettings'
@@ -24,12 +24,12 @@ import './settings-polish.css'
 
 export type SettingsPage = 'models' | 'chat' | 'budget' | 'appearance' | 'local-data' | 'experimental' | `module:${string}`
 const applicationPages = [
-  { id: 'models', label: '模型配置', icon: Boxes },
-  { id: 'chat', label: '聊天', icon: MessageSquare },
-  { id: 'budget', label: '运行预算', icon: Gauge },
-  { id: 'appearance', label: '外观', icon: Image },
-  { id: 'local-data', label: '本地数据', icon: HardDrive },
-  { id: 'experimental', label: '实验性', icon: FlaskConical },
+  { id: 'models', label: '模型配置', icon: Boxes, keywords: '模型 连接 api key 代理 proxy 思考 快捷列表 chatgpt vertex' },
+  { id: 'chat', label: '聊天', icon: MessageSquare, keywords: '发送键 快捷键 标题 分词 词表 通知 后台' },
+  { id: 'budget', label: '运行预算', icon: Gauge, keywords: '预算 超时 timeout 上限 请求 工具 正则' },
+  { id: 'appearance', label: '外观', icon: Image, keywords: '主题 浅色 深色 配色 背景 模糊 遮罩 字体 排版 字号 行高' },
+  { id: 'local-data', label: '本地数据', icon: HardDrive, keywords: '本地 存储 空间 占用 缓存 清理 目录' },
+  { id: 'experimental', label: '实验性', icon: FlaskConical, keywords: '实验 模块 自动授权 工具' },
 ] as const
 
 export function GlobalSettings({ state, save, close, initialPage = 'models', showModelConnection, initialConnectionId, returnLabel }: {
@@ -40,6 +40,7 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
   const [replacementModelId, setReplacementModelId] = useState('')
   const modelOutputs = useModelOutputDefaults(config, setConfig)
   const [page, setPage] = useState<SettingsPage>(initialPage)
+  const [navQuery, setNavQuery] = useState('')
   const [showCategories, setShowCategories] = useState(false)
   const [showModelPicker, setShowModelPicker] = useState(false)
   const [budgetFocus, setBudgetFocus] = useState<{ field: BudgetField } | null>(null)
@@ -128,7 +129,7 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
     setShowCategories(false)
     const field = firstInvalidBudgetField(config)
     if (field) {
-      setError(''); setNotice(''); setPage('budget'); setBudgetFocus({ field })
+      setError(''); setNotice(''); setNavQuery(''); setPage('budget'); setBudgetFocus({ field })
       return
     }
     if (config.randomSources) {
@@ -138,6 +139,7 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
         const source = config.randomSources[Number(path[0])]
         setError(`随机源「${source?.name || '未命名'}」：${randomSourceIssue(path.slice(1), message)}`)
         setNotice('')
+        setNavQuery('')
         const library = modulePages.find(item => item.editor === 'random-sources')
         if (library) setPage(library.id)
         return
@@ -165,40 +167,65 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
     }, '全局设置已保存')
   }
   const dismiss = () => void cancel()
+  const navWords = navQuery.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean)
+  const matchesNav = (text: string) => !navWords.length || navWords.every((word) => text.toLocaleLowerCase().includes(word))
+  const visibleAppPages = applicationPages.filter(({ label, keywords }) => matchesNav(`${label} ${keywords}`))
+  const visibleModulePages = modulePages.filter(({ label, description, editor }) => matchesNav(`${label} ${description} ${moduleSettingsKeywords(editor)}`))
+  const onlyClose = independent || (page === 'local-data' && !dirty)
   return <><Dialog title="全局设置" bare className="global-settings-dialog"
     headerContent={<button ref={categoryToggle} type="button" className="settings-category-toggle" disabled={busy}
       aria-label="设置分类" aria-expanded={showCategories} onClick={() => setShowCategories(!showCategories)}>
-      {page === 'models' ? current.label : '设置分类'}<ChevronDown size={14} aria-hidden="true" />
+      {current.label}<ChevronDown size={14} aria-hidden="true" />
     </button>}
-    {...(returnLabel ? { back: { label: returnLabel, action: dismiss } } : { onClose: dismiss })}>
+    {...(returnLabel ? { back: { label: returnLabel, action: dismiss } } : { onClose: dismiss, closeLabel: '关闭全局设置' })}>
     <div className="settings-layout" data-compact-nav={!showCategories || undefined}>
       <nav className="settings-navigation" aria-label="设置分类" ref={categories}>
-        <div className="settings-nav-group" role="group" aria-label="应用设置">
-          <h3>应用</h3>
-          {applicationPages.map(({ id, label, icon: Icon }) => {
-            const hasChanges = pageDirty(id)
-            return <button type="button" key={id} disabled={busy} aria-current={page === id ? 'page' : undefined} title={hasChanges ? `${label}（有未保存修改）` : label} onClick={() => void navigate(id)}><Icon size={16} aria-hidden="true" />{label}{hasChanges && <span className="settings-nav-dot" aria-hidden="true" />}</button>
-          })}
+        <div className="settings-nav-header">
+          <div className="settings-nav-bar">
+            {returnLabel && <button type="button" className="icon-button" disabled={busy} aria-label={returnLabel} title={returnLabel} onClick={dismiss}><ArrowLeft size={16} aria-hidden="true" /></button>}
+            <span className="settings-nav-title">全局设置</span>
+          </div>
+          <label className="ui-search settings-nav-search">
+            <Search size={13} aria-hidden="true" />
+            <input type="search" aria-label="筛选设置" placeholder="筛选设置…" value={navQuery} onChange={(event) => setNavQuery(event.target.value)} />
+          </label>
         </div>
-        {!!modulePages.length && <div className="settings-nav-group" role="group" aria-label="模块设置">
-          <h3>模块</h3>
-          {modulePages.map(({ id, label }) => {
-            const hasChanges = pageDirty(id)
-            return <button type="button" key={id} disabled={busy} aria-current={page === id ? 'page' : undefined} title={hasChanges ? `${label}（有未保存修改）` : label} onClick={() => void navigate(id)}><Package size={16} aria-hidden="true" />{label}{hasChanges && <span className="settings-nav-dot" aria-hidden="true" />}</button>
-          })}
-        </div>}
+        <div className="settings-nav-scroll">
+          {!!visibleAppPages.length && <div className="settings-nav-group" role="group" aria-label="应用设置">
+            <h3>应用</h3>
+            {visibleAppPages.map(({ id, label, icon: Icon }) => {
+              const hasChanges = pageDirty(id)
+              return <button type="button" key={id} disabled={busy} aria-current={page === id ? 'page' : undefined} title={hasChanges ? `${label}（有未保存修改）` : label} onClick={() => void navigate(id)}><Icon size={15} aria-hidden="true" />{label}{hasChanges && <span className="settings-nav-dot" aria-hidden="true" />}</button>
+            })}
+          </div>}
+          {!!visibleModulePages.length && <div className="settings-nav-group" role="group" aria-label="模块设置">
+            <h3>模块</h3>
+            {visibleModulePages.map(({ id, label, editor }) => {
+              const Icon = moduleSettingsIcon(editor)
+              const hasChanges = pageDirty(id)
+              return <button type="button" key={id} disabled={busy} aria-current={page === id ? 'page' : undefined} title={hasChanges ? `${label}（有未保存修改）` : label} onClick={() => void navigate(id)}><Icon size={15} aria-hidden="true" />{label}{hasChanges && <span className="settings-nav-dot" aria-hidden="true" />}</button>
+            })}
+          </div>}
+          {!visibleAppPages.length && !visibleModulePages.length && <p className="settings-nav-empty">没有匹配的设置项</p>}
+        </div>
       </nav>
       <fieldset disabled={busy} className="settings-workspace" aria-busy={busy}>
         {page === 'models' ? <header className="settings-page-header model-settings-heading">
-          <h3>{current.label}</h3>
-          <div className="ui-segments" role="group" aria-label="模型配置视图">
-            <button type="button" aria-pressed={!showModelPicker} onClick={() => setShowModelPicker(false)}>连接与模型</button>
-            <button type="button" aria-pressed={showModelPicker} onClick={() => setShowModelPicker(true)}>快捷列表</button>
+          <div className="settings-page-header-main">
+            <h3>{current.label}</h3>
+            <div className="ui-segments" role="group" aria-label="模型配置视图">
+              <button type="button" aria-pressed={!showModelPicker} onClick={() => setShowModelPicker(false)}>连接与模型</button>
+              <button type="button" aria-pressed={showModelPicker} onClick={() => setShowModelPicker(true)}>快捷列表</button>
+            </div>
+            {!showModelPicker && <label className="setting-row" title="只用于新会话，不切换已有会话的模型">新会话默认模型
+              <select value={config.defaultModelProfileId} onChange={(event) => setConfig({ ...config, defaultModelProfileId: event.target.value })}><ModelOptions config={config} /></select>
+            </label>}
           </div>
-          {!showModelPicker && <label className="setting-row" title="只用于新会话，不切换已有会话的模型">新会话默认模型
-            <select value={config.defaultModelProfileId} onChange={(event) => setConfig({ ...config, defaultModelProfileId: event.target.value })}><ModelOptions config={config} /></select>
-          </label>}
-        </header> : <header className="settings-page-header"><div><h3>{current.label}</h3>{modulePage && <p>{modulePage.description}</p>}</div></header>}
+          {!returnLabel && <button type="button" className="icon-button settings-desktop-close" aria-label="关闭全局设置" title="关闭全局设置" onClick={dismiss}><X size={18} aria-hidden="true" /></button>}
+        </header> : <header className="settings-page-header">
+          <div className="settings-page-header-main"><div><h3>{current.label}</h3>{modulePage && <p>{modulePage.description}</p>}</div></div>
+          {!returnLabel && <button type="button" className="icon-button settings-desktop-close" aria-label="关闭全局设置" title="关闭全局设置" onClick={dismiss}><X size={18} aria-hidden="true" /></button>}
+        </header>}
         {error && <p role="alert" className="error-box settings-feedback">{error}</p>}
         {notice && <p role="status" className="settings-notice settings-feedback">{notice}</p>}
         <div className="settings-content" key={page}>
@@ -290,8 +317,8 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
           {modulePage && <ModuleSettings definition={modulePage} state={state} config={config} change={setConfig} save={save} act={act} markDirty={setModuleDirty} />}
         </div>
         <footer className="settings-footer">
-          <p className="settings-save-state">{busy ? '正在处理…' : configuringConnection ? '保存所有全局修改，留在此页继续配置' : page === 'local-data' ? dirty ? '其他页面仍有未保存的修改' : '' : moduleDirty ? '凭据尚未保存' : independent ? '凭据独立保存' : dirty ? '有未保存的修改' : '修改后保存生效'}{independent && dirty && <span>其他页面仍有未保存的修改</span>}</p>
-          <div className="settings-footer-actions">{independent || page === 'local-data' ? <Button type="button" variant="secondary" onClick={dismiss}>{returnLabel ? '返回' : '关闭'}</Button> : <>
+          <p className="settings-save-state">{busy ? '正在处理…' : configuringConnection ? '保存所有全局修改，留在此页继续配置' : page === 'local-data' ? dirty ? '其他页面有未保存的修改' : '' : moduleDirty ? '凭据尚未保存' : independent ? '凭据独立保存' : dirty ? '有未保存的修改' : '修改后保存生效'}{independent && dirty && <span>其他页面仍有未保存的修改</span>}</p>
+          <div className="settings-footer-actions">{onlyClose ? <Button type="button" variant="secondary" onClick={dismiss}>{returnLabel ? '返回' : '关闭'}</Button> : <>
             {!configuringConnection && dirty && <Button type="button" variant="quiet" onClick={() => void submit(false)}>保存并继续</Button>}
             <Button type="button" variant="secondary" onClick={dismiss}>取消</Button>
             <Button type="button" onClick={() => void submit(!configuringConnection)}>{configuringConnection ? '保存并继续' : '保存全局设置'}</Button>

@@ -45,13 +45,14 @@ export function CharacterSettings({ state, config, change }: ModuleSettingsProps
           change({ ...config, characterProfiles: [...library, { id, config: content }] }); select(id)
         }} />
       </div>}>
-      {profile ? <SettingsSection key={profile.id} title="设定详情" action={<>
-        <ExportCharacter config={profile.config} />
-        <ResourceRemove onClick={() => void remove()}>删除角色设定</ResourceRemove>
-      </>}>
+      {profile ? <SettingsSection key={profile.id} title="设定详情" action={<ExportCharacter config={profile.config} />}>
         <div><ModuleForm descriptor={descriptor} config={profile.config} bindings={[]} global={config} change={(values) => change({
           ...config, characterProfiles: library.map((item) => item.id === profile.id ? { ...profile, config: characterConfigSchema.parse(values) } : item),
         })} /></div>
+        <div className="settings-danger-zone">
+          <span className="hint">删除前会检查是否有实体或预设正在引用这份设定。</span>
+          <ResourceRemove onClick={() => void remove()}>删除角色设定</ResourceRemove>
+        </div>
       </SettingsSection> : library.length ? !visible.length && <p className="hint">没有匹配的角色设定</p> : <section className="settings-empty-state">
         <h4>还没有共享角色设定</h4><p>在这里添加角色，或在实体和预设的「角色设定」中把本地设定存入库。</p>
       </section>}

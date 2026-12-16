@@ -813,6 +813,7 @@ test('设计超时留空可手动停止，填入配置后才会自动超时', as
   await expect(dialog.getByRole('alert')).toContainText('设计已停止')
   await dialog.getByRole('button', { name: '取消', exact: true }).click()
   await settings.getByRole('button', { name: '运行预算', exact: true }).click()
+  await settings.locator('summary').filter({ hasText: '其他操作超时' }).click()
   const timeout = settings.getByLabel('状态面板设计总超时（秒）', { exact: true })
   await expect(timeout).toHaveValue('')
   await timeout.fill('0.2')

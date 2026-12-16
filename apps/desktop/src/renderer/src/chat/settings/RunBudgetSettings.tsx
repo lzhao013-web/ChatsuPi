@@ -32,13 +32,21 @@ export function RunBudgetSettings({ config, change, focusRequest }: {
 }) {
   const id = useId()
   const [stopNotice, setStopNotice] = useState('')
+  const otherActiveCount = Object.keys(config.operationTimeouts ?? {}).length
+  const otherNeedsFocus = !!focusRequest && isOperation(focusRequest.field)
+  const [otherOpen, setOtherOpen] = useState(() => otherActiveCount > 0 || otherNeedsFocus)
   const invalidField = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
+    if (otherNeedsFocus) setOtherOpen(true)
+  }, [otherNeedsFocus])
+  useLayoutEffect(() => {
     if (!focusRequest) return
-    const field = invalidField.current!
+    if (isOperation(focusRequest.field) && !otherOpen) return
+    const field = invalidField.current
+    if (!field) return
     field.scrollIntoView({ block: 'center' })
-    field.querySelector('input')!.focus({ preventScroll: true })
-  }, [focusRequest])
+    field.querySelector('input')?.focus({ preventScroll: true })
+  }, [focusRequest, otherOpen])
   const update = (field: BudgetField, value: string) => {
     const key = isOperation(field) ? 'operationTimeouts' : 'runBudget'
     const limits: Partial<Record<BudgetField, number>> = { ...config[key] }
@@ -55,17 +63,25 @@ export function RunBudgetSettings({ config, change, focusRequest }: {
     delete next.operationTimeouts
     change(next)
   }
-  const activeCount = Object.keys(config.runBudget ?? {}).length + Object.keys(config.operationTimeouts ?? {}).length
+  const activeCount = Object.keys(config.runBudget ?? {}).length + otherActiveCount
   const hasInvalidFields = firstInvalidBudgetField(config) !== undefined
   const renderField = (field: BudgetField) => {
     const count = isCount(field)
+    const unit = count ? '次' : '秒'
     const value = isOperation(field) ? config.operationTimeouts?.[field] : config.runBudget?.[field]
     const invalid = invalidBudgetField(config, field)
+    const inputId = `${id}-${field}`
     const errorId = `${id}-${field}-error`
     return <div key={field} ref={focusRequest?.field === field ? invalidField : undefined}>
-      <label className="setting-row">{fieldLabel(field)}（{count ? '次' : '秒'}）<input type="number" min={count ? 1 : 0.001} max={count ? undefined : maxSeconds} step={count ? 1 : 0.001}
-        placeholder="不限制" value={value === undefined ? '' : count ? value : value / 1000} onChange={(event) => update(field, event.target.value)}
-        aria-invalid={invalid || undefined} aria-describedby={invalid ? errorId : undefined} /></label>
+      <div className="setting-row">
+        <label htmlFor={inputId}>{fieldLabel(field)}<span className="sr-only">（{unit}）</span></label>
+        <span className="setting-number-wrap">
+          <input id={inputId} type="number" min={count ? 1 : 0.001} max={count ? undefined : maxSeconds} step={count ? 1 : 0.001}
+            placeholder="不限制" value={value === undefined ? '' : count ? value : value / 1000} onChange={(event) => update(field, event.target.value)}
+            aria-invalid={invalid || undefined} aria-describedby={invalid ? errorId : undefined} />
+          <span className="setting-number-unit" aria-hidden="true">{unit}</span>
+        </span>
+      </div>
       {invalid && <p id={errorId} role="alert" className="error-box mt-2">
         {fieldLabel(field)}{count ? '至少为 1，且必须是整数。' : `须在 0.001 到 ${maxSeconds} 秒之间。`}如不限制，请留空。
       </p>}
@@ -89,12 +105,20 @@ export function RunBudgetSettings({ config, change, focusRequest }: {
       <div className="settings-rows">{timeoutFields.map(renderField)}</div>
       <p className="hint">不设置超时可能一直等待，可手动停止。远端服务或网络仍可能自行断开连接。</p>
     </SettingsSection>
-    <SettingsSection title="其他操作超时" aria-label="其他操作超时">
-      <p className="settings-description">各项默认不限时。状态结算和本轮选项使用本轮剩余预算，不另设固定超时。</p>
-      <div className="settings-rows">{operations.map(renderField)}</div>
-      <div className="settings-inline-actions"><Button type="button" variant="secondary" onClick={() => void window.chatsupiChat.stopRegexProcessing().then(
-        () => setStopNotice('已停止正在处理和排队的正则批次。'), () => setStopNotice('未能停止正则处理。'),
-      )}>停止正则处理</Button>{stopNotice && <span role="status" className="hint">{stopNotice}</span>}</div>
+    <SettingsSection aria-label="其他操作超时">
+      <details className="settings-disclosure settings-fold" open={otherOpen} onToggle={(event) => setOtherOpen(event.currentTarget.open)}>
+        <summary>
+          <span>其他操作超时（{operations.length} 项）</span>
+          <small>{otherActiveCount > 0 ? `已设 ${otherActiveCount} 项` : '标题、分词、绘图、正则 · 均不限制'}</small>
+        </summary>
+        <div className="grid gap-3 pt-2">
+          <p className="settings-description">各项默认不限时。状态结算和本轮选项使用本轮剩余预算，不另设固定超时。</p>
+          <div className="settings-rows">{operations.map(renderField)}</div>
+          <div className="settings-inline-actions"><Button type="button" variant="secondary" onClick={() => void window.chatsupiChat.stopRegexProcessing().then(
+            () => setStopNotice('已停止正在处理和排队的正则批次。'), () => setStopNotice('未能停止正则处理。'),
+          )}>停止正则处理</Button>{stopNotice && <span role="status" className="hint">{stopNotice}</span>}</div>
+        </div>
+      </details>
     </SettingsSection>
     <details className="settings-details">
       <summary>计数与超时规则</summary>
