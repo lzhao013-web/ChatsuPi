@@ -14,7 +14,7 @@ import { sessionThinkingLevelSchema } from './model'
 import type { AutomaticModelCapabilities, AvailableModel, ContextWindowInfo, ModelOutputLimits, ModelSettings, ProviderSettings, SessionThinkingState, ThinkingCapabilityInfo } from './model'
 import { globalConfigurationSchema, replyDisplayModeSchema, sessionSettingsSchema, type GlobalConfiguration, type ReplyDisplayMode, type SessionSettings } from './configuration'
 import type { Message } from '@earendil-works/pi-ai'
-import type { ToolCallRecord, ToolGrant, ToolGroup, ToolInfo, RunStep, SearchProvider } from './tools'
+import type { ContextToolGroup, ToolCallRecord, ToolGrant, ToolGroup, ToolInfo, RunStep, SearchProvider } from './tools'
 import type { ToolCallView, ToolGroupView } from './tool-view'
 export * from './tool-view'
 import {
@@ -125,7 +125,7 @@ interface ChatView {
 }
 
 interface WorkspaceDetails { toolCalls: ToolCallView[]; toolGroups: ToolGroupView[]; preview: WorkspacePreview }
-interface FullDetails { toolCalls: ToolCallRecord[]; toolGroups: ToolGroup[]; preview: ContextPreview }
+interface FullDetails { toolCalls: ToolCallRecord[]; toolGroups: ContextToolGroup[]; preview: ContextPreview }
 
 export type SessionChatState<Details extends WorkspaceDetails = WorkspaceDetails> = ChatView & Details & {
   dismissedRunIds: string[]

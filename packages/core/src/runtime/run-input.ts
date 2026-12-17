@@ -20,6 +20,7 @@ import { ToolStore } from '../storage/tool-store'
 import { sessionModules } from './session-modules'
 import { operationMemoryPlan } from './memory-sync'
 import { resolveOperation } from './operations'
+import { versionToolGroups } from './reply-versions'
 import { isEnabledMainTool, resolveTools, type MainTool } from '../context/tools'
 
 export function appendMessage(session: Session, text: string, role: 'user' | 'assistant', author: Exclude<ChatMessage['author'], 'initial'>, runId: string | null, status: ChatMessage['status'] = 'complete', id: string = randomUUID()): ChatMessage {
@@ -44,9 +45,10 @@ export function prepareRunInput(store: ChatStore, base: ModuleRegistry, entity: 
   const scoped = base.forSession(resolved.scope).forInstances(entity.instances)
   const tools = new ToolStore(store.db), memory = new MemoryStore(store.db)
   const calls = operation.result.kind === 'replace' || latest ? tools.calls(session.id) : []
-  const groups = tools.contextGroups(session.id, session.scene && entity.id)
-  const retained = intent.type === 'resume' && latest ? checkpoint(session, runs, latest, groups, calls, store.dismissedRunIds(session.id)) : null
+  const savedGroups = tools.groups(session.id, session.scene && entity.id)
+  const retained = intent.type === 'resume' && latest ? checkpoint(session, runs, latest, savedGroups, calls, store.dismissedRunIds(session.id)) : null
   if (intent.type === 'resume' && (!retained || retained.issue)) throw new Error(retained?.issue ?? '这次运行没有可继续的完整工具批次，请使用重试。')
+  const groups = versionToolGroups(session, runs, savedGroups)
   const attempt = latest ? { excludedRuns: new Set(runChain(runs, latest, 'retry').map(run => run.id)), checkpoint: retained?.groups } satisfies AttemptContext : undefined
   const compileTarget = retained?.partialId ? { kind: 'replace' as const, messageId: retained.partialId } : operation.result
   const memoryPlan = operationMemoryPlan(memory, calls, entity, session, scoped, operation, runs)

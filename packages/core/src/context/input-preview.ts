@@ -1,7 +1,8 @@
 import { attachmentLabel } from '../pi/messages'
 import { memoryScopeLabel } from '../contracts/memory'
 import { countDefault, type TokenCountSelection, type TokenInput } from './token-count'
-import type { ChatInputPreview, CompiledContext, ContextItem, Entity, InputSource, Session, ToolGroup, ToolInfo } from '../contracts/chat'
+import type { ChatInputPreview, CompiledContext, ContextItem, Entity, InputSource, Session, ToolInfo } from '../contracts/chat'
+import type { ContextToolGroup } from '../contracts/tools'
 import type { ModuleDescriptor } from '../contracts/presets'
 
 const previewText = (text: string, count?: number) => count ? [text, `附图 ${count} 张`].filter(Boolean).join('\n') : text
@@ -125,7 +126,7 @@ export function inputSourceIdentity(session: Session, entity: Entity, modules: M
   }
 }
 
-export function describeInput(compiled: CompiledContext, session: Session, entity: Entity, modules: ModuleDescriptor[], tools: ToolInfo[], groups: ToolGroup[], draftId: string | null, select: SelectCounter = defaultCounter): Pick<Extract<ChatInputPreview, { ok: true }>, 'total' | 'sources' | 'excluded' | 'messages'> {
+export function describeInput(compiled: CompiledContext, session: Session, entity: Entity, modules: ModuleDescriptor[], tools: ToolInfo[], groups: ContextToolGroup[], draftId: string | null, select: SelectCounter = defaultCounter): Pick<Extract<ChatInputPreview, { ok: true }>, 'total' | 'sources' | 'excluded' | 'messages'> {
   const { total, tokensBySource, ranges, messages, allTools, definitions } = measureInput(compiled, tools, select)
   const sources: InputSource[] = []
   const excluded: Extract<ChatInputPreview, { ok: true }>['excluded'] = []
@@ -194,7 +195,8 @@ export function describeInput(compiled: CompiledContext, session: Session, entit
   for (const group of groups) {
     const reason = includedGroups.has(group.id) ? null : replacedGroups.has(group.id) ? '将替换此回复，旧工具调用及结果不参与'
       : retriedGroups.has(group.id) ? '本轮从头重试，旧工具调用及结果不参与'
-        : compiled.archivedTools?.includes(group.id) ? '上下文压缩已归档此批次' : session.settings.toolHistoryMode === 'none' ? '本会话设置为不带历史工具调用' : !group.enabled ? '已排除工具历史' : null
+        : group.otherVersion ? '不属于当前采用的回复版本'
+          : compiled.archivedTools?.includes(group.id) ? '上下文压缩已归档此批次' : session.settings.toolHistoryMode === 'none' ? '本会话设置为不带历史工具调用' : !group.enabled ? '已排除工具历史' : null
     if (reason) excluded.push({ id: group.id, title: groupNames.get(group.id)!, reason })
   }
   return { total, sources, excluded, messages: messages.map(({ role, content, images }) => ({ role, content: previewText(content, images?.length) })) }

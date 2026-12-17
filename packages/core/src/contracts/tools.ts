@@ -75,4 +75,4 @@ export interface RunStep {
 export interface ToolGroup {
   id: string; runId: string; textInReply?: true; messages: Message[]; enabled: boolean; beforeMessageId: string | null
 }
-export type ContextToolGroup = ToolGroup & { replyId: string | null }
+export type ContextToolGroup = ToolGroup & { replyId: string | null; otherVersion?: true }

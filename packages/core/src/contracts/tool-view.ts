@@ -1,14 +1,15 @@
-import type { ToolCallRecord, ToolGroup, ToolInfo } from './tools'
+import type { ContextToolGroup, ToolCallRecord, ToolInfo } from './tools'
 
-export type ToolGroupIndex = Omit<ToolGroup, 'messages'> & { names: string[]; messageCount: number }
-export type ToolGroupView = ToolGroup | ToolGroupIndex
+type HistoryGroup = Omit<ContextToolGroup, 'replyId'>
+export type ToolGroupIndex = Omit<HistoryGroup, 'messages'> & { names: string[]; messageCount: number }
+export type ToolGroupView = HistoryGroup | ToolGroupIndex
 
 export function toolGroupIndex(group: ToolGroupView): ToolGroupIndex {
   if (!('messages' in group)) return group
   const { id, runId, enabled, beforeMessageId, textInReply, messages } = group
   const names = messages.flatMap(message => message.role === 'assistant'
     ? message.content.flatMap(block => block.type === 'toolCall' ? [block.name] : []) : [])
-  return { id, runId, enabled, beforeMessageId, textInReply, names, messageCount: messages.length }
+  return { id, runId, enabled, beforeMessageId, textInReply, names, messageCount: messages.length, ...(group.otherVersion && { otherVersion: true }) }
 }
 
 type ConfigurationChange = Extract<ToolCallRecord['changePreview'], { kind: 'configuration' }>

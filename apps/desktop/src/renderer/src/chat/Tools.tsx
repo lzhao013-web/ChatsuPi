@@ -32,7 +32,8 @@ export function ToolsEditor({ state, send, busy, close, openSessionSettings, ope
   const ordinary = session.messages.filter((message) => session.context.entries.some((entry) => entry.source.kind === 'message' && entry.source.messageId === message.id && entry.mode.kind === 'message'))
   const invalidPosition = (beforeMessageId: string | null) => beforeMessageId !== null && !ordinary.some((message) => message.id === beforeMessageId)
   const historyExcluded = session.settings.toolHistoryMode === 'none'
-  const hasBlockingInvalidHistory = !historyExcluded && state.toolGroups.some((group) => group.enabled && invalidPosition(group.beforeMessageId))
+  const history = state.toolGroups.filter(group => !group.otherVersion)
+  const hasBlockingInvalidHistory = !historyExcluded && history.some((group) => group.enabled && invalidPosition(group.beforeMessageId))
   const [tab, setTab] = useState<ToolsTab>(() => hasBlockingInvalidHistory ? 'history' : 'tools')
 
   const labels = new Map(state.tools.map(tool => [tool.name, tool.label]))
@@ -80,7 +81,7 @@ export function ToolsEditor({ state, send, busy, close, openSessionSettings, ope
         <span>工具历史的上下文参与与位置</span>
         {hasBlockingInvalidHistory
           ? <span className="ui-pill is-danger">位置失效</span>
-          : <span className="inspector-tab-count">{state.toolGroups.length}</span>}
+          : <span className="inspector-tab-count">{history.length}</span>}
       </button>
       <button type="button" role="tab" aria-selected={tab === 'executions'} onClick={() => setTab('executions')}>
         <span>{`全部执行记录 · ${state.toolCalls.length} 次调用`}</span>
@@ -214,13 +215,13 @@ export function ToolsEditor({ state, send, busy, close, openSessionSettings, ope
     </div>}
 
     {tab === 'history' && <div className="inspector-stack" role="tabpanel" aria-label="工具历史的上下文参与与位置">
-      <p className="hint">每条历史包含一轮完整的调用与结果，不能拆开。删除后不再参与未来请求，原始执行记录和过去的请求快照仍保留，不会撤销工具已发生的操作。</p>
+      <p className="hint">工具历史跟随当前采用的回复版本。切换版本后，可调整相应批次的参与状态和位置。删除工具历史不会撤销已执行的操作，原始执行记录和过去的请求快照仍保留。</p>
       {historyExcluded && <div className="flex flex-wrap items-center gap-2">
         <span className="hint">本会话不发送历史工具调用。逐条选择仍会保存。</span>
         <button type="button" className="text-button" onClick={openSessionSettings}>打开会话设置</button>
       </div>}
-      {!state.toolGroups.length && <p className="inspector-empty">暂无工具上下文历史。</p>}
-      {state.toolGroups.map(toolGroupIndex).map((group) => {
+      {!history.length && <p className="inspector-empty">暂无工具上下文历史。</p>}
+      {history.map(toolGroupIndex).map((group) => {
         const invalid = invalidPosition(group.beforeMessageId)
         const included = group.enabled && !historyExcluded
         const owner = state.executions.find((run) => run.id === group.runId)

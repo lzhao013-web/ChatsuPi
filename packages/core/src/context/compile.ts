@@ -251,7 +251,7 @@ export function assembleContext(entity: Entity, session: Session, registry: Modu
     if (attempt?.checkpoint?.some(item => item.id === group.id)) return false
     if (target.kind === 'replace' && group.replyId === target.messageId) { replacedToolGroupIds.push(group.id); return false }
     if (attempt?.excludedRuns.has(group.runId)) { retriedToolGroupIds.push(group.id); return false }
-    return session.settings.toolHistoryMode !== 'none' && group.enabled && !resolved.archivedTools?.includes(group.id)
+    return !group.otherVersion && session.settings.toolHistoryMode !== 'none' && group.enabled && !resolved.archivedTools?.includes(group.id)
   })
   if (enabledGroups.some((group) => group.beforeMessageId !== null && !resolved.items.some((item) => item.source.kind === 'message' && item.source.messageId === group.beforeMessageId && item.mode.kind === 'message'))) return { ok: false, ...resolved, error: '工具历史的位置失效，请在工具记录中重新定位或排除' }
   const result: CompiledContext = { ...resolved, macroVariables: macros.snapshot(), messages: [], mapping: [], replacedToolGroupIds, ...(retriedToolGroupIds.length ? { retriedToolGroupIds } : {}) }

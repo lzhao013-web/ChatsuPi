@@ -164,7 +164,7 @@ export function SessionSettings({ state, save, close, openMembers }: { openMembe
             {availableLevels.map((level) => <option key={level} value={level}>{thinkingLevelLabel(level, thinkingMode)}</option>)}
           </select></label>
         </div>
-        {selectedConnection?.id !== state.global.models.find(m => m.id === session.settings.modelProfileId)?.connectionId && (state.toolGrants.length > 0 || state.toolGroups.length > 0) && <p className="warning-box">切换连接后只使用目标连接的授权。参与上下文的工具历史仍可能发给新模型，可在「跨轮工具历史」中排除。</p>}
+        {selectedConnection?.id !== state.global.models.find(m => m.id === session.settings.modelProfileId)?.connectionId && (state.toolGrants.length > 0 || state.toolGroups.some(group => !group.otherVersion)) && <p className="warning-box">切换连接后只使用目标连接的授权。参与上下文的工具历史仍可能发给新模型，可在「跨轮工具历史」中排除。</p>}
         {missingCredential && <div className="settings-inline-alert" role="status">
           <div className="settings-inline-alert-copy">
             <AlertTriangle size={14} aria-hidden="true" />
@@ -188,7 +188,7 @@ export function SessionSettings({ state, save, close, openMembers }: { openMembe
           <option value="selected">沿用逐条选择</option>
           <option value="none">不带历史工具调用</option>
         </select></label>
-        <p className="hint">只控制新一轮是否收到旧工具调用、结果及附带思考。不影响同一轮工具反馈、聊天正文或执行记录。</p>
+        <p className="hint">工具历史跟随采用的回复版本。此设置只控制新一轮是否收到历史调用、结果及附带思考，不影响同一轮工具反馈或执行记录。</p>
       </SettingsSection>
       {speech && <SettingsSection title="角色语音" aria-label="角色语音">
         <label className="setting-row">回复语音模式<select className="settings-choice" value={speechMode ?? 'manual'} onChange={(event) => {

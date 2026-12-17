@@ -26,6 +26,7 @@ function batchRows(state: SessionChatState, data: ChatInputPreview | null) {
   const excluded = new Map(data?.ok ? data.excluded.map(source => [source.id, source.reason]) : [])
   const before = new Map<string | null, Row[]>()
   state.toolGroups.forEach((group, index) => {
+    if (group.otherVersion) return
     const source = sources.get(group.id)
     const anchor = group.beforeMessageId
     const invalid = anchor !== null && state.messageEntries[anchor]?.mode.kind !== 'message'
@@ -154,7 +155,7 @@ export function ContextBatchDialog({ state, data, busy, save, back }: {
       </div>
     </div>
     {session.scene && <p className="hint my-2">消息的调整对全体成员生效。工具历史只整理「{state.currentEntity.name}」的记录。</p>}
-    {session.settings.toolHistoryMode === 'none' && state.toolGroups.length > 0 && <p className="hint my-2">本会话不带历史工具调用。这里的工具选择会保存，但暂不发送。</p>}
+    {session.settings.toolHistoryMode === 'none' && rows.some(row => row.role === 'tool') && <p className="hint my-2">本会话不带历史工具调用。这里的工具选择会保存，但暂不发送。</p>}
     {raw.error && <p role="alert" className="error-box">{raw.error}</p>}
     {raw.loading && <p role="status">正在读取工具历史…</p>}
     {!searchPending && !visible.length && <p className="inspector-empty">{rows.length ? '没有匹配的消息或工具历史。' : '暂无可整理的消息和工具历史。'}</p>}

@@ -19,6 +19,7 @@ import { IllustrationStore } from '../storage/illustrations'
 import type { ChatStore } from '../storage/chat-store'
 import type { RunService } from './runs'
 import { prepareRunInput } from './run-input'
+import { versionToolGroups } from './reply-versions'
 import { canRetry, continuationTarget, replacementTarget } from './operations'
 import { checkpoint } from './checkpoint'
 import type { SessionTitles } from './session-titles'
@@ -50,9 +51,13 @@ export class SessionQuery {
     this.tools = new ToolStore(store.db)
   }
 
+  private contextGroups(session: Session) {
+    return versionToolGroups(session, this.store.executions(session.id), this.tools.groups(session.id, session.scene && session.entityId))
+  }
+
   readMemberSettings(session: Session, field: 'tools' | 'context' | 'toolGroups') {
     if (field === 'toolGroups') {
-      return this.tools.contextGroups(session.id, session.scene && session.entityId).map(({ id, enabled, beforeMessageId }) => ({ id, enabled, beforeMessageId }))
+      return this.contextGroups(session).filter(group => !group.otherVersion).map(({ id, enabled, beforeMessageId }) => ({ id, enabled, beforeMessageId }))
     }
     const entity = this.scenes.speaker(session)
     const { scope } = resolveSessionSettings(this.store.configs.global(), speakerSettings(session))
@@ -110,7 +115,7 @@ export class SessionQuery {
       view = { books, tools, mainTools }
       if (needsContext) {
         this.scenes.rules(session)
-        const groups = this.tools.contextGroups(session.id, session.scene && session.entityId)
+        const groups = this.contextGroups(session)
         view.preview = await previewContext(entity, session, registry, { kind: 'append' }, groups, true, global.operationTimeouts?.regex, { mainTools: () => mainTools })
       }
     }
@@ -231,14 +236,14 @@ export class SessionQuery {
       const views = scopedMember.panels.map(p => p.view)
       return [id, { entity: member, look, context, rules: session.scene!.rulesBySpeaker![id], panels: views, panel: views[0] ?? null }]
     }))
-    const speakerId = session.scene && entity.id
-    const history = mode === 'workspace' ? this.tools.workspace(session.id, executions, speakerId) : null
-    const groups = history?.groups ?? this.tools.contextGroups(session.id, speakerId)
+    const history = mode === 'workspace' ? this.tools.workspace(session.id) : null
+    const savedGroups = history?.groups ?? this.tools.groups(session.id, session.scene && entity.id)
+    const groups = versionToolGroups(session, executions, savedGroups)
     const { moduleIssues, replyRegex, tools, entries, messageEntries, preview } = await readSessionContext(entity, session, registry, shared, groups, global.operationTimeouts?.regex)
     const target = replacementTarget(session), continuation = continuationTarget(session)
     const toolCalls = history?.calls ?? this.tools.calls(session.id), dismissedRunIds = this.store.dismissedRunIds(session.id)
     const retained = latest && canRetry(latest) ? checkpoint(session, executions, latest,
-      session.scene && latest.speakerId !== entity.id ? this.tools.groups(session.id) : groups, toolCalls, dismissedRunIds) : null
+      !history && session.scene && latest.speakerId !== entity.id ? this.tools.groups(session.id, latest.speakerId) : savedGroups, toolCalls, dismissedRunIds) : null
     const estimate = preview.ok ? estimateInput(preview.value, tools.filter((tool) => tool.enabled && !tool.issue && !tool.afterReply), this.counter({
       modelId: resolved.model.provider.modelId, connection: resolved.connection, download: global.chatPreferences.downloadTokenizers !== false,
     })) : null

@@ -145,6 +145,53 @@ describe('记忆本回滚、版本切换、冲突保护与未完成恢复', () =
     expect(notices.at(-1)?.message).toBe('已回滚上一版回复写入的记忆：「会话状态本」（scene）、「实体记忆本 · 跨会话共享」（pref）。')
   })
 
+  it('工具历史按回复版本参与预览和下一轮请求，移动位置和切换版本不重置逐组选择', async () => {
+    const { service, sessionId, sharedId, waitRun, planToolThenAnswer, capturedInputs, setStream } = await createHarness()
+    const version = async () => (await service.load(sessionId)).session!.version
+    const read = (id: string) => planToolThenAnswer([{ id, args: { operation: 'read', book: sharedId, key: 'pref' } }], '相同正文')
+    read('first-read')
+    const first = await service.command({ type: 'send', sessionId, version: await version(), text: '读偏好' })
+    if (first.kind !== 'run') throw new Error('未启动')
+    const original = await waitRun(first.id)
+    const messageId = original.session!.messages.at(-1)!.id, old = original.toolGroups[0]
+    await service.command({ type: 'tool.group', sessionId, version: await version(), groupId: old.id, enabled: true, beforeMessageId: null })
+    read('second-read')
+    const next = await service.command({ type: 'regenerate', sessionId, version: await version(), messageId })
+    if (next.kind !== 'run') throw new Error('未启动重新生成')
+    const regenerated = await waitRun(next.id), current = regenerated.toolGroups.at(-1)!
+    const preview = await service.previewInput({ type: 'generate', sessionId, version: await version() })
+    if (!preview.ok) throw new Error(preview.error)
+    expect(preview.sources.filter(source => source.kind === 'tools' && !source.toolDefinition).map(source => source.id)).toEqual([current.id])
+    expect(preview.excluded).toContainEqual(expect.objectContaining({ id: old.id, reason: '不属于当前采用的回复版本' }))
+    const workspace = await service.query.workspace(sessionId)
+    expect(workspace.contextUsage?.estimatedInputTokens).toBe(preview.total)
+    expect(workspace.contextUsage?.tokensBySource).not.toHaveProperty(old.id)
+    expect(workspace.contextUsage?.tokensBySource[current.id]).toBeGreaterThan(0)
+    expect(workspace.toolGroups.filter(g => !g.otherVersion).map(g => g.id)).toEqual([current.id])
+
+    await service.command({ type: 'context.participation', sessionId, version: await version(), messageIds: [], groupIds: [current.id], enabled: false })
+    const switchTo = async (runId: string) => {
+      await service.command({ type: 'message.version', sessionId, version: await version(), messageId, runId })
+      return service.query.workspace(sessionId)
+    }
+    const back = await switchTo(first.id)
+    expect(back.contextUsage?.tokensBySource[old.id]).toBeGreaterThan(0)
+    expect(back.toolGroups.filter(g => !g.otherVersion).map(g => g.id)).toEqual([old.id])
+    const restored = await switchTo(next.id)
+    expect(restored.contextUsage?.tokensBySource).not.toHaveProperty(current.id)
+    await service.command({ type: 'context.participation', sessionId, version: await version(), messageIds: [], groupIds: [current.id], enabled: true })
+    await switchTo(first.id)
+    setStream(() => responseStream(assistant('续写段落')))
+    const follow = await service.command({ type: 'continue', sessionId, version: await version(), messageId })
+    if (follow.kind !== 'run') throw new Error('未启动续写')
+    const done = await waitRun(follow.id)
+    expect(capturedInputs.at(-1)).toContain('first-read')
+    expect(capturedInputs.at(-1)).not.toContain('second-read')
+    expect(done.session!.messages.at(-1)!.text).toBe('相同正文续写段落')
+    expect(done.preview?.ok && done.preview.value.messages.some(m => m.toolGroupId)).toBe(false)
+    expect(done.toolCalls).toEqual(regenerated.toolCalls)
+  })
+
   it('重新生成中途失败或取消时，撤回半截写入并恢复原回复的记忆状态', async () => {
     const { service, sessionId, localId, sharedId, notices, waitRun, planToolThenAnswer } = await createHarness()
     planToolThenAnswer([
@@ -365,6 +412,8 @@ describe('记忆本回滚、版本切换、冲突保护与未完成恢复', () =
     if (replacement.kind !== 'run') throw new Error('未启动替换')
     const failed = await waitRun(replacement.id)
     expect(keys(failed)).toEqual(['old'])
+    const history = (state: typeof failed) => state.preview?.ok && state.preview.value.messages.filter(m => m.role === 'toolResult').map(m => m.toolGroupId)
+    expect(history(failed)).toEqual([initial.toolGroups[0].id])
     setStream(() => responseStream(assistant('新答')))
     const resumed = await service.command({ type: 'resume', sessionId, version: failed.session!.version, runId: replacement.id })
     if (resumed.kind !== 'run') throw new Error('未启动续跑')
@@ -374,6 +423,7 @@ describe('记忆本回滚、版本切换、冲突保护与未完成恢复', () =
     expect(capturedInputs.at(-1)).toContain('retained-write')
     expect(capturedInputs.at(-1)).not.toContain('old-write')
     expect(done.toolCalls).toEqual(failed.toolCalls)
+    expect(history(done)).toEqual([failed.toolGroups.at(-1)!.id])
     expect(done.memoryWriteMessageIds).toContain(reply.id)
     await service.command({ type: 'message.delete', sessionId, version: done.session!.version, messageId: reply.id })
     expect(keys(await service.load(sessionId))).toEqual([])
@@ -391,6 +441,7 @@ describe('记忆本回滚、版本切换、冲突保护与未完成恢复', () =
     const done = await waitRun(retry.id)
     expect(done.session!.messages.at(-1)).toMatchObject({ runId: retry.id, text: '没有写入的新答' })
     expect(done.toolCalls).toEqual(failed.toolCalls)
+    expect(done.preview?.ok && done.preview.value.messages.some(m => m.toolGroupId)).toBe(false)
     expect(done.memoryWriteMessageIds).toEqual([])
   })
 
