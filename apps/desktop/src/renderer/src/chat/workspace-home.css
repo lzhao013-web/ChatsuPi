@@ -225,6 +225,8 @@
 .home-resume [data-ui-button] { font-size: var(--ui-small); font-weight: 600; gap: 10px; }
 .home-resume [data-ui-button]::after { content: ''; position: absolute; inset: 0; }
 .home-resume [data-ui-button]:enabled:is(:hover, :active) { filter: none; background: color-mix(in srgb, var(--brand-accent) 90%, var(--primary)); }
+/* 按压时禁止产生变换包含块，避免铺满整张卡片的 ::after 热区缩回按钮内部。 */
+.home-resume [data-ui-button]:enabled:active { scale: none; transform: none; }
 .home-resume:has(:focus-visible) { outline: 2px solid var(--primary); outline-offset: 2px; }
 .home-resume [data-ui-button]:focus-visible { outline: none; }
 .home-section { margin-top: 30px; }

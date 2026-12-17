@@ -909,7 +909,7 @@ pre { margin: 8px 0 0; max-height: 280px; overflow: auto; font-family: var(--fon
 .session-row::after { content: ''; position: absolute; inset-block: 1px; inset-inline-end: 1px; width: 76px; border-radius: 0 var(--radius-item) var(--radius-item) 0; background: linear-gradient(to right, transparent, var(--session-row-surface) 28%); opacity: 0; pointer-events: none; transition: opacity .14s ease; }
 .workspace.has-background .session-row:not(.selected) { --session-row-surface: var(--surface-navigation-on-image); }
 .session-link { min-width: 0; flex: 1; width: 100%; display: flex; align-items: center; gap: var(--gap-controls); min-height: var(--control-height); padding: 6px 8px 6px 12px; font-size: var(--ui-small); border-radius: inherit; text-align: left; }
-:is(.navigation-rename, .navigation-delete) { position: absolute; z-index: 1; top: 50%; transform: translateY(-50%); --action-opacity: 0; opacity: var(--action-opacity); pointer-events: none; color: var(--navigation-action); transition: opacity .14s ease, background-color .14s ease, color .14s ease; }
+:is(.navigation-rename, .navigation-delete) { position: absolute; z-index: 1; inset-block: 0; height: fit-content; margin-block: auto; --action-opacity: 0; opacity: var(--action-opacity); pointer-events: none; color: var(--navigation-action); transition: opacity .14s ease, background-color .14s ease, color .14s ease; }
 .navigation-rename { inset-inline-end: 34px; }
 .navigation-delete { inset-inline-end: 3px; }
 :is(.navigation-rename, .navigation-delete):disabled { opacity: calc(var(--action-opacity) * .45); }
@@ -1531,6 +1531,13 @@ pre { margin: 8px 0 0; max-height: 280px; overflow: auto; font-family: var(--fon
   .chat-sub-disclosure > summary::before { background-color: CanvasText; }
 }
 /* ── 原生桌面融合标题栏（macOS hiddenInset / Windows titleBarOverlay） ── */
+:root { --titlebar-safe-top: 0px; }
+html[data-titlebar='integrated'][data-platform='win32'] {
+  --titlebar-safe-top: max(56px, env(titlebar-area-height, 56px));
+}
+html[data-titlebar='integrated'][data-platform='darwin'] {
+  --titlebar-safe-top: 40px;
+}
 .window-drag-strip { display: none; }
 html[data-titlebar='integrated'] .window-drag-strip {
   display: block;
@@ -1546,6 +1553,16 @@ html[data-titlebar='integrated'] :is(.navigation-header, .chat-header, .welcome-
 html[data-titlebar='integrated'] :is(.navigation-header, .chat-header, .welcome-toolbar) :is(button, a, input, select, [role='button'], .workspace-brand, .chat-identity, .chat-header-actions) {
   -webkit-app-region: no-drag;
 }
+/* 模态弹窗垂直定位避开融合标题栏的原生窗口控制按钮区。 */
+html[data-titlebar='integrated'] .app-dialog:not(.quick-switcher-dialog) {
+  inset-block: var(--titlebar-safe-top) 0;
+  max-height: calc(100dvh - var(--titlebar-safe-top) - 24px);
+}
+html[data-titlebar='integrated'] .app-dialog.quick-switcher-dialog {
+  inset-block: var(--titlebar-safe-top) 0;
+  margin-block-start: max(12px, calc(min(12dvh, 96px) - var(--titlebar-safe-top)));
+  max-height: min(480px, calc(100dvh - var(--titlebar-safe-top) - 40px));
+}
 html[data-titlebar='integrated'][data-platform='darwin'] .navigation-panel {
   width: 262px;
 }
@@ -1557,6 +1574,10 @@ html[data-titlebar='integrated'][data-platform='darwin'] .chat-header:has(.chat-
   padding-inline-start: 80px;
 }
 @media (max-width: 759px) {
+  /* 窄窗主页与场景主页已显示 welcome-toolbar 承担拖拽，隐藏重叠的顶部拖拽条。 */
+  html[data-titlebar='integrated'] .session-workspace:has(> .welcome-toolbar) > .window-drag-strip {
+    display: none;
+  }
   html[data-titlebar='integrated'][data-platform='darwin'] :is(.welcome-toolbar, .chat-header) {
     padding-inline-start: 80px;
   }
@@ -1564,12 +1585,30 @@ html[data-titlebar='integrated'][data-platform='darwin'] .chat-header:has(.chat-
 html[data-titlebar='integrated'][data-platform='win32'] :is(.chat-header, .welcome-toolbar) {
   padding-inline-end: calc(var(--chat-gutter, 16px) + max(138px, calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw))));
 }
-html[data-titlebar='integrated'][data-platform='win32'] .home-scroll,
-html[data-titlebar='integrated'][data-platform='win32'] .scene-home {
-  padding-top: max(56px, 5dvh);
-  mask-image: linear-gradient(to bottom, transparent 0, #000 32px, #000 100%);
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 32px, #000 100%);
+@media (min-width: 760px) {
+  html[data-titlebar='integrated'] .session-workspace:has(> .window-drag-strip) :is(.home-scroll, .scene-home) {
+    padding-top: max(var(--titlebar-safe-top), 5dvh);
+    mask-image: linear-gradient(to bottom, transparent 0, #000 32px, #000 100%);
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 32px, #000 100%);
+  }
+  html[data-titlebar='integrated'] .session-workspace:has(> .window-drag-strip) .chat-notices {
+    padding-top: calc(var(--titlebar-safe-top) + 8px);
+  }
+  html[data-titlebar='integrated'] .session-workspace:has(> .window-drag-strip) .chat-notices + :is(.home-scroll, .welcome) {
+    padding-top: 20px;
+    mask-image: none;
+    -webkit-mask-image: none;
+  }
+}
+html[data-titlebar='integrated'] .workspace-body[data-immersive] .session-find-bar {
+  top: calc(var(--titlebar-safe-top) + 8px);
+}
+html[data-titlebar='integrated'] .workspace-body[data-immersive] .chat-notices {
+  padding-top: calc(var(--titlebar-safe-top) + 8px);
 }
 html[data-titlebar='integrated'] .workspace-body[data-immersive] .message-list {
-  padding-block-start: 56px;
+  padding-block-start: max(56px, var(--titlebar-safe-top));
+}
+html[data-titlebar='integrated'] .workspace-body[data-immersive] .chat-notices + .message-list {
+  padding-block-start: 20px;
 }

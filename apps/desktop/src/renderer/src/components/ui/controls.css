@@ -195,7 +195,6 @@ textarea { resize: vertical; min-height: 80px; line-height: 1.6; padding-block: 
 .danger-solid-button:focus-visible { outline-color: var(--danger); }
 :where(.bg-brand-accent):not(.secondary-button, .quiet-button):enabled:hover { background-color: color-mix(in srgb, var(--brand-accent) 92%, var(--primary-foreground)); }
 :where(.danger-solid-button):not(.secondary-button, .quiet-button):enabled:hover { background-color: color-mix(in srgb, var(--danger) 90%, #000); }
-[data-ui-button]:enabled:active { transform: scale(.985); }
 :where(.bg-brand-accent):not(.secondary-button, .quiet-button):enabled:active { background-color: color-mix(in srgb, var(--brand-accent) 84%, var(--primary-foreground)); }
 :where(.danger-solid-button):not(.secondary-button, .quiet-button):enabled:active { background-color: color-mix(in srgb, var(--danger) 82%, #000); }
 
@@ -212,7 +211,7 @@ textarea { resize: vertical; min-height: 80px; line-height: 1.6; padding-block: 
   user-select: none;
 }
 .icon-button:hover:not(:disabled) { background: var(--primary-soft); color: var(--primary); }
-.icon-button:enabled:active { background: var(--primary-soft-hover); transform: scale(.95); }
+.icon-button:enabled:active { background: var(--primary-soft-hover); }
 .text-button { font-size: var(--ui-small); color: var(--primary); padding: 3px 1px; border-radius: var(--radius-small); user-select: none; }
 .text-button:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 3px; }
 .danger-button { color: var(--danger); }
@@ -260,11 +259,10 @@ textarea { resize: vertical; min-height: 80px; line-height: 1.6; padding-block: 
 }
 @media (prefers-reduced-motion: no-preference) {
   [data-ui-button], .icon-button, .ui-segments > button {
-    transition: background-color .14s ease, color .14s ease, box-shadow .16s ease, transform .12s ease;
+    transition: background-color .14s ease, color .14s ease, box-shadow .16s ease, scale .12s ease;
   }
-}
-@media (prefers-reduced-motion: reduce) {
-  [data-ui-button]:enabled:active, .icon-button:enabled:active { transform: none; }
+  [data-ui-button]:enabled:active { scale: .985; }
+  .icon-button:enabled:active { scale: .95; }
 }
 
 .ui-tooltip {
