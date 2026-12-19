@@ -119,7 +119,7 @@ interface ChatView {
   generation: {
     regenerate: { messageId: string } | null
     continue: { messageId: string } | null
-    retry: { runId: string; result: ResultTarget } | null
+    retry: { runId: string; result: ResultTarget; compressionFailed?: boolean } | null
     resume: { runId: string; result: ResultTarget; issue: string | null } | null
   }
 }
@@ -144,7 +144,7 @@ const send = z.strictObject({ type: z.literal('send'), ...sessionTarget, imageId
   .refine(v => !!v.text.trim() || !!v.imageIds?.length, '发送内容不能为空')
 const generate = z.strictObject({ type: z.literal('generate'), ...sessionTarget })
 const followUpCommands = [
-  z.object({ type: z.literal('retry'), ...sessionTarget, runId: id, allowTools: z.boolean().optional() }).strict(),
+  z.object({ type: z.literal('retry'), ...sessionTarget, runId: id, allowTools: z.boolean().optional(), skipAutoCompression: z.boolean().optional() }).strict(),
   z.object({ type: z.literal('regenerate'), ...sessionTarget, messageId: id, allowTools: z.boolean().optional() }).strict(),
   z.object({ type: z.literal('continue'), ...sessionTarget, messageId: id, allowTools: z.boolean().optional() }).strict(),
   z.object({ type: z.literal('resume'), ...sessionTarget, runId: id, allowTools: z.boolean().optional() }).strict(),

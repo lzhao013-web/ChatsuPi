@@ -254,7 +254,7 @@ export class SessionQuery {
         sessionOverride: sessionThinkingOverride(speakerSettings(session)) ?? null, effective: resolved.model.thinkingLevel ?? null, issue: thinkingIssue(resolved.model) },
       preview, contextUsage: { ...resolveContextWindow(resolved.model), estimatedInputTokens: estimate?.total ?? null, tokensBySource: estimate?.tokensBySource ?? {} },
       generation: { regenerate: target ? { messageId: target } : null, continue: continuation ? { messageId: continuation } : null,
-        retry: latest && canRetry(latest) ? { runId: latest.id, result: latest.result } : null,
+        retry: latest && canRetry(latest) ? { runId: latest.id, result: latest.result, ...(latest.processing?.recovery === 'compression' ? { compressionFailed: true } : {}) } : null,
         resume: latest && retained ? { runId: latest.id, result: latest.result, issue: retained.issue } : null },
       worldBookPreview: preview.ok ? { ok: true, books: describeWorldBookActivity(preview.value, session, global.worldBooks ?? [], null) } : { ok: false, error: preview.error },
       moduleIssues, replyRegex, tools, executions, dismissedRunIds, statusPanels, statusPanel: statusPanels[0] ?? null,
@@ -295,6 +295,7 @@ export class SessionQuery {
       modelId: resolved.model.provider.modelId, connection: resolved.connection, download: global.chatPreferences.downloadTokenizers !== false,
     }))
     const settings = session.context.compression?.settings
+    const skipAutoCompression = query.type === 'retry' && query.skipAutoCompression === true
     return {
       ok: true,
       speakerId: entity.id,
@@ -306,7 +307,7 @@ export class SessionQuery {
         })],
       window, modelName: resolved.profile.name, ...description,
       budget: contextBudget(resolved.model, window.contextWindow, description.total, tools.length > 0),
-      automatic: !retained && settings?.mode === 'auto' && window.contextWindow !== null && description.total >= window.contextWindow * settings.trigger / 100,
+      automatic: !skipAutoCompression && !retained && settings?.mode === 'auto' && window.contextWindow !== null && description.total >= window.contextWindow * settings.trigger / 100,
     }
   }
   historyIndex(sessionId: string, before: string | null) {

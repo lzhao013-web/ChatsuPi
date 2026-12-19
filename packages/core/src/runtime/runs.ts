@@ -188,7 +188,8 @@ export class RunService {
     const previousFieldsUsed = previousFields(data, plan, compiled, session, entity)
     const modules = this.registry.list()
     const tools = resolvedTools.map((item) => item.info)
-    const compression = planCompression(session, entity, input, compiled, { automatic: true }, this.selectTokenCounter)
+    const skipAutoCompression = intent.type === 'retry' && intent.skipAutoCompression === true
+    const compression = skipAutoCompression ? undefined : planCompression(session, entity, input, compiled, { automatic: true }, this.selectTokenCounter)
     const turn = plan.length || compression ? new ProcessingTurn(this.store, runId, hold, {
       trigger: processingTrigger, target: operation.result.kind, previous: previousFieldsUsed,
       detail: { ...emptyDetail(), attempts: input.before.map(step => ({ ...step, request: undefined, tokens: undefined })), main: { profile: `${resolved.profile.name} · ${resolved.profile.modelId}`, connection: resolved.connection.name } },
@@ -246,11 +247,15 @@ export class RunService {
               this.emit({ type: 'history.changed', sessionId: session.id })
             } catch (error) {
               processingError = error instanceof Error ? error.message : '压缩失败，尚未请求主模型。'
-              if (compression.attempt.state === 'done') {
+              if (compression.attempt.state !== 'failed') {
                 compression.attempt.state = 'failed'; compression.attempt.note = processingError
-                turn.save()
               }
-              return controller.signal.aborted ? { status: 'cancelled', text: '' } : { status: 'failed', error: 'execution', text: '' }
+              if (controller.signal.aborted) {
+                turn.save()
+                return { status: 'cancelled', text: '' }
+              }
+              turn.save('compression', processingError)
+              return { status: 'failed', error: 'execution', text: '' }
             }
           }
           if (turn && hasPre) {

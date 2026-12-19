@@ -109,9 +109,20 @@ export function ProcessingLive({ run, phase, step, label, draft, showStatus = tr
     </ActivityFold>}
   </>
 }
-export function Recovery({ run, state, send }: { run: RunSummary; state: SessionChatState; send: (cmd: ChatCommand) => void }) {
+export function Recovery({ run, state, send, openCompression }: { run: RunSummary; state: SessionChatState; send: (cmd: ChatCommand) => void; openCompression?: () => void }) {
   const mode = run.processing?.recovery
   if (!mode || state.active.some(r => r.sessionId === state.session.id)) return null
+  if (mode === 'compression') {
+    const canSkip = state.generation.retry?.runId === run.id
+    return <div className="processor-recovery" role="status">
+      <strong>自动压缩未完成，主模型尚未收到请求</strong>
+      {run.processing?.issue && <span>{run.processing.issue}</span>}
+      <div className="processor-recovery-actions">
+        {canSkip && <button type="button" className="chat-inline-button" onClick={() => send({ type: 'retry', sessionId: state.session.id, version: state.session.version, runId: run.id, skipAutoCompression: true })}>跳过本次压缩并继续</button>}
+        {openCompression && <button type="button" className="chat-inline-button" onClick={openCompression}>调整压缩设置</button>}
+      </div>
+    </div>
+  }
   const canApply = mode === 'draft' ? state.executions.at(-1)?.id === run.id : state.session.messages.some(m => m.runId === run.id)
   const command = (action: 'adopt' | 'retry') => send({type:'processing.recover', action, sessionId:state.session.id, version:state.session.version, runId:run.id})
   return <div className="processor-recovery" role="status"><strong>{mode === 'draft' ? '原答已保留，尚未采用' : '正文已完成，附加处理未完成'}</strong>{run.processing?.issue && <span>{run.processing.issue}</span>}{canApply && <div className="processor-recovery-actions"><button type="button" className="chat-inline-button" onClick={() => command('retry')}>{mode === 'draft' ? '只重试定稿' : '重试附加处理'}</button>{mode === 'draft' && <button type="button" className="chat-inline-button" onClick={() => command('adopt')}>采用原答</button>}</div>}</div>

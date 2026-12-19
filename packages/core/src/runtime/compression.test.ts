@@ -259,8 +259,8 @@ it('仅提醒和手动模式不额外请求，自动压缩不会用掉仅有的�
   expect(capturedInputs).toHaveLength(2)
 })
 
-it('自动摘要失败不覆盖原文、不请求主模型，也不会自动重试', async () => {
-  const { service, insert, configure, capturedInputs, send, setStream } = await conversation()
+it('自动摘要失败不覆盖原文、不请求主模型，支持一次性跳过本次压缩继续生成且不改动自动压缩设置', async () => {
+  const { service, insert, configure, capturedInputs, send, setStream, target, waitRun, load } = await conversation()
   await insert(old, '最近')
   const config = (await service.load(null)).global
   config.models[0].capabilities = { contextWindow: 2048 }
@@ -268,10 +268,24 @@ it('自动摘要失败不覆盖原文、不请求主模型，也不会自动重�
   await configure('auto', [], { trigger: 50, target: 30 })
   setStream(() => responseStream({ ...assistant(''), stopReason: 'error', errorMessage: 'context_length_exceeded' }))
   const result = await send('继续')
+  const failedRun = result.executions.at(-1)!
   expect(capturedInputs).toHaveLength(1)
-  expect(result.executions.at(-1)).toMatchObject({ status: 'failed', error: expect.stringContaining('历史压缩失败') })
+  expect(failedRun).toMatchObject({ status: 'failed', error: expect.stringContaining('历史压缩失败'), processing: { recovery: 'compression' } })
+  expect(result.generation.retry).toMatchObject({ runId: failedRun.id, compressionFailed: true })
   expect(result.session!.context.compression?.archives).toEqual([])
   expect(result.session!.messages.map(m => m.text)).toEqual([old, '最近', '继续'])
+
+  // 预览跳过本次压缩时提示 automatic: false，重试跳过压缩后直达主模型且保持自动压缩开启。
+  const skipPreview = await service.previewInput({ type: 'retry', ...await target(), runId: failedRun.id, skipAutoCompression: true })
+  expect(skipPreview).toMatchObject({ ok: true, automatic: false })
+  setStream(() => responseStream(assistant('跳过压缩后的回复')))
+  const retryResult = await service.command({ type: 'retry', ...await target(), runId: failedRun.id, skipAutoCompression: true })
+  if (retryResult.kind !== 'run') throw new Error('未启动跳过压缩的重试运行')
+  const recovered = await waitRun(retryResult.id)
+  expect(recovered.executions.at(-1)).toMatchObject({ status: 'succeeded', text: '跳过压缩后的回复' })
+  expect(capturedInputs).toHaveLength(2)
+  expect(capturedInputs[1]).toContain(old)
+  expect((await load()).context.compression?.settings.mode).toBe('auto')
 })
 
 it('草稿不能跨版本应用，取消压缩不修改会话', async () => {
@@ -323,4 +337,38 @@ it('可选的工具归档以完整批次为单位，恢复后重新参与，原�
   expect(await preview()).not.toContain('note-read')
   await service.command({ type: 'compression.edit', ...await target(), archiveId: draft.archive.id, text: null })
   expect(await preview()).toContain('note-read')
+})
+
+it('多段手动压缩时记录全部段数的消息统计与变更明细', async () => {
+  const { service, insert, configure, load, setStream } = await conversation()
+  await insert('第一段旧消息', '受保护的中间消息', '第二段旧消息', '最新保留消息')
+  const session = await load()
+  const protectedId = session.messages[1].id
+  const throughMessageId = session.messages[2].id
+  await configure('manual', [protectedId], { keep: 1 })
+  let calls = 0
+  setStream(() => responseStream(assistant(++calls === 1 ? '第一段摘要' : '第二段摘要')))
+  const { planCompression } = await import('./compression')
+  const { prepareRunInput } = await import('./run-input')
+  const refreshed = await load()
+  const loaded = await service.load(refreshed.id)
+  const store = (service as unknown as { store: Parameters<typeof prepareRunInput>[0] }).store
+  const registry = (service as unknown as { dependencies: { registry: Parameters<typeof prepareRunInput>[1]; prepare: Parameters<NonNullable<ReturnType<typeof planCompression>>['run']>[0]['prepare'] } }).dependencies
+  const input = prepareRunInput(store, registry.registry, loaded.currentEntity!, refreshed, { type: 'generate' }, null)
+  const compiled = await input.compile()
+  if (!compiled.ok) throw new Error(compiled.error)
+  const plan = planCompression(refreshed, loaded.currentEntity!, input, compiled.value, { automatic: false, throughMessageId, verify: () => {} })
+  expect(plan?.attempts).toHaveLength(2)
+  const out = await plan!.run({
+    prepare: registry.prepare, signal: new AbortController().signal, sessionId: refreshed.id,
+    startedAt: performance.now(), usage: { requests: 0, calls: 0, milliseconds: 0 }, changed: () => {},
+  })
+  expect(out.archives).toHaveLength(2)
+  expect(plan!.attempt.note).toMatch(/^分 2 段压缩 2 条消息，归档 0 组工具记录/)
+  expect(plan!.attempt.changes.map(c => ({ label: c.label, after: c.after }))).toEqual([
+    { label: '历史压缩（第 1/2 段）', after: '第一段摘要' },
+    { label: '历史压缩（第 2/2 段）', after: '第二段摘要' },
+  ])
+  expect(plan!.attempts[1].state).toBe('done')
+  expect(plan!.attempts[1].note).toContain('第 2/2 段')
 })

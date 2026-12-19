@@ -42,6 +42,6 @@ export interface ProcessingAttempt {
   routes: Output[]; changes: { label: string; before: string; after: string }[]; milliseconds?: number; tokens?: { input: number; output: number; cacheRead: number }; request?: number
 }
 export interface ProcessingDetail { main?: { profile: string; connection: string }; requests?: import('./request-snapshot').RequestSnapshot[]; attempts: ProcessingAttempt[]; raw?: string; final?: string; mainRequests: number[]; adoptedRaw?: boolean }
-export interface ProcessingSummary { usage: { input: number; output: number; hits: number; reported: number; missing: number }; adoptedRaw?: boolean; inputChanged: boolean; revised: boolean; checked: boolean; hold: boolean; recovery?: 'draft' | 'extra'; issue?: string; attachments: { instanceId?: string; label: string; text: string }[]; count: number }
+export interface ProcessingSummary { usage: { input: number; output: number; hits: number; reported: number; missing: number }; adoptedRaw?: boolean; inputChanged: boolean; revised: boolean; checked: boolean; hold: boolean; recovery?: 'draft' | 'extra' | 'compression'; issue?: string; attachments: { instanceId?: string; label: string; text: string }[]; count: number }
 export const processingTrialSchema = z.strictObject({ stage: z.enum(['before', 'after']), step: processingStepSchema, modelId: z.uuid(), sample: z.string() })
 export type ProcessingTrial = z.infer<typeof processingTrialSchema>

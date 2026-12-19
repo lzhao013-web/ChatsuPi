@@ -179,9 +179,42 @@ export function planCompression(session: Session, entity: Entity, input: RunInpu
       if (!packed.ok) throw new Error(packed.error)
       const after = measure(packed.value).total
       if (automatic && after >= before) throw new Error('摘要未能减少输入，请手动整理或调整摘要指令。')
+      const totalMessages = archives.reduce((sum, item) => sum + item.messageIds.length, 0)
+      const totalTools = archives.reduce((sum, item) => sum + item.tools.length, 0)
+      const multi = parts.length > 1
+      let totalMs = 0, hasMs = false
+      let totalInput = 0, totalOutput = 0, totalCacheRead = 0, hasTokens = false
+      const changes: ProcessingAttempt['changes'] = []
+      const material: ProcessingAttempt['material'] = []
+      for (const [index, part] of parts.entries()) {
+        if (part.attempt.milliseconds !== undefined) { totalMs += part.attempt.milliseconds; hasMs = true }
+        if (part.attempt.tokens) {
+          totalInput += part.attempt.tokens.input
+          totalOutput += part.attempt.tokens.output
+          totalCacheRead += part.attempt.tokens.cacheRead
+          hasTokens = true
+        }
+        material.push(...part.attempt.material)
+        const label = multi ? `历史压缩（第 ${index + 1}/${parts.length} 段）` : '历史压缩'
+        const beforeText = part.attempt.material.length
+          ? part.attempt.material.map(m => m.value).join('\n\n')
+          : `归档 ${part.archive.tools.length} 组工具记录`
+        const afterText = part.archive.text || (part.archive.tools.length ? `已归档 ${part.archive.tools.length} 组工具记录` : '')
+        changes.push({ label, before: beforeText, after: afterText })
+        if (index > 0) {
+          part.attempt.state = 'done'
+          part.attempt.note = `第 ${index + 1}/${parts.length} 段：压缩 ${part.archive.messageIds.length} 条消息，归档 ${part.archive.tools.length} 组工具记录`
+          part.attempt.changes.push({ label, before: beforeText, after: afterText })
+        }
+      }
+      if (multi) {
+        attempt.material = material
+        if (hasMs) attempt.milliseconds = totalMs
+        if (hasTokens) attempt.tokens = { input: totalInput, output: totalOutput, cacheRead: totalCacheRead }
+      }
       attempt.state = 'done'
-      attempt.note = `压缩 ${archives[0].messageIds.length} 条消息，归档 ${archives[0].tools.length} 组工具记录，输入约 ${before} → ${after} Token`
-      attempt.changes.push({ label: '历史压缩', before: attempt.material.map(m => m.value).join('\n\n'), after: archives[0].text })
+      attempt.note = `${multi ? `分 ${parts.length} 段` : ''}压缩 ${totalMessages} 条消息，归档 ${totalTools} 组工具记录，输入约 ${before} → ${after} Token`
+      attempt.changes.push(...changes)
       return { value: packed.value, archives, before, after }
     } catch (error) {
       attempt.state = 'failed'
@@ -189,5 +222,5 @@ export function planCompression(session: Session, entity: Entity, input: RunInpu
       throw new Error(`历史压缩失败：${attempt.note}`)
     } finally { io.changed() }
   }
-  return { attempt, run }
+  return { attempt, attempts: parts.map(part => part.attempt), run }
 }

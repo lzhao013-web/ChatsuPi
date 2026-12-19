@@ -1,4 +1,4 @@
-import { Children, cloneElement, isValidElement, memo, useMemo, type ReactElement, type ReactNode } from 'react'
+import { Children, cloneElement, createContext, isValidElement, memo, useContext, useMemo, type ReactElement, type ReactNode } from 'react'
 import Markdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkBreaks from 'remark-breaks'
@@ -160,23 +160,37 @@ function renderDialogueBlock(children: ReactNode, allowUnclosedTrailing: boolean
   )
 }
 
-function createComponents(streaming: boolean, trimmedEndOffset: number): Components & { font: NonNullable<Components['span']> } {
-  const isTrailingNode = (node?: { position?: { end?: { offset?: number } } }) =>
-    streaming && (node?.position?.end?.offset === undefined || node.position.end.offset >= trimmedEndOffset)
+interface StreamState { streaming: boolean; trimmedEndOffset: number }
+const idleStreamState: StreamState = { streaming: false, trimmedEndOffset: 0 }
+const MarkdownStreamContext = createContext<StreamState>(idleStreamState)
 
-  return {
-    p: ({ children, node }) => <p>{renderDialogueBlock(children, isTrailingNode(node))}</p>,
-    li: ({ children, className, node }) => <li className={className}>{renderDialogueBlock(children, isTrailingNode(node))}</li>,
-    blockquote: ({ children }) => <blockquote>{children}</blockquote>,
-    a: ({ href, children }) => href ? <a href={href} target="_blank" rel="noopener noreferrer">{children}</a> : <span>{children}</span>,
-    img: ({ src, alt }) => typeof src === 'string' && src
-      ? <a className="markdown-image-link" href={src} target="_blank" rel="noopener noreferrer">图片：{alt || src}</a>
-      : <span>{alt}</span>,
-    table: ({ children }) => <div className="markdown-table"><table>{children}</table></div>,
-    font: ({ children, node }) => typeof node?.properties.color === 'string'
-      ? <span className="reply-font-color" style={{ color: node.properties.color }}>{children}</span>
-      : <>{children}</>,
-  }
+function isTrailingNode(stream: StreamState, node?: { position?: { end?: { offset?: number } } }) {
+  return stream.streaming && (node?.position?.end?.offset === undefined || node.position.end.offset >= stream.trimmedEndOffset)
+}
+
+function DialogueParagraph({ children, node }: { children?: ReactNode; node?: { position?: { end?: { offset?: number } } } }) {
+  const stream = useContext(MarkdownStreamContext)
+  return <p>{renderDialogueBlock(children, isTrailingNode(stream, node))}</p>
+}
+
+function DialogueListItem({ children, className, node }: { children?: ReactNode; className?: string; node?: { position?: { end?: { offset?: number } } } }) {
+  const stream = useContext(MarkdownStreamContext)
+  return <li className={className}>{renderDialogueBlock(children, isTrailingNode(stream, node))}</li>
+}
+
+// 保持组件表引用恒定，避免流式输出每帧重建 components 导致 react-markdown 反复重挂子树。
+const markdownComponents: Components & { font: NonNullable<Components['span']> } = {
+  p: DialogueParagraph,
+  li: DialogueListItem,
+  blockquote: ({ children }) => <blockquote>{children}</blockquote>,
+  a: ({ href, children }) => href ? <a href={href} target="_blank" rel="noopener noreferrer">{children}</a> : <span>{children}</span>,
+  img: ({ src, alt }) => typeof src === 'string' && src
+    ? <a className="markdown-image-link" href={src} target="_blank" rel="noopener noreferrer">图片：{alt || src}</a>
+    : <span>{alt}</span>,
+  table: ({ children }) => <div className="markdown-table"><table>{children}</table></div>,
+  font: ({ children, node }) => typeof node?.properties.color === 'string'
+    ? <span className="reply-font-color" style={{ color: node.properties.color }}>{children}</span>
+    : <>{children}</>,
 }
 
 export const MarkdownContent = memo(function MarkdownContent({
@@ -190,7 +204,12 @@ export const MarkdownContent = memo(function MarkdownContent({
   streaming?: boolean
   allowFontColor?: boolean
 }) {
-  const trimmedEndOffset = text.trimEnd().length
-  const components = useMemo(() => createComponents(streaming, trimmedEndOffset), [streaming, trimmedEndOffset])
-  return <div className={`markdown-body ${className}`}><Markdown remarkPlugins={plugins} rehypePlugins={allowFontColor ? replyFontColorPlugins : undefined} components={components} urlTransform={externalHttpUrl}>{text}</Markdown></div>
+  const trimmedEndOffset = streaming ? text.trimEnd().length : 0
+  const streamState = useMemo<StreamState>(
+    () => streaming ? { streaming: true, trimmedEndOffset } : idleStreamState,
+    [streaming, trimmedEndOffset],
+  )
+  return <MarkdownStreamContext.Provider value={streamState}>
+    <div className={`markdown-body ${className}`}><Markdown remarkPlugins={plugins} rehypePlugins={allowFontColor ? replyFontColorPlugins : undefined} components={markdownComponents} urlTransform={externalHttpUrl}>{text}</Markdown></div>
+  </MarkdownStreamContext.Provider>
 })
