@@ -65,7 +65,7 @@ export type RunBudget = z.infer<typeof runBudgetSchema>
 export const operationTimeoutsSchema = z.strictObject({
   statusDesign: durationSchema, sessionTitle: durationSchema, modelList: durationSchema,
   tokenizerRequest: durationSchema, tokenizerDownload: durationSchema, drawing: durationSchema,
-  chatGptLogin: durationSchema, chatGptRefresh: durationSchema, regex: durationSchema,
+  speech: durationSchema, chatGptLogin: durationSchema, chatGptRefresh: durationSchema, regex: durationSchema,
 })
 export type OperationTimeouts = z.infer<typeof operationTimeoutsSchema>
 export const chatPreferencesSchema = z.object({

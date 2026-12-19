@@ -1,5 +1,6 @@
 import { cloudSpeech } from './cloud'
 import { readMediaError } from '../media-error'
+import { ConcurrencyLimiter } from '../concurrency'
 import { type CloudSpeechConnection, localSpeechRoot, isDrama3Model, speechAudioLimit, speechRate, speechReferenceLimit, speechReferenceSeconds, type SpeechServiceConfig } from '@chatsupi/core/speech'
 import { planDramaSpeech, splitDramaPart, type DramaPart } from './drama3'
 
@@ -70,11 +71,40 @@ export async function synthesizeSpeechTurns(config: SpeechServiceConfig, turns: 
   return waves.finish()
 }
 
-export async function synthesizeCloudTurns(config: CloudSpeechConnection, turns: { voiceId: string; text: string }[], key: string, signal: AbortSignal) {
+export type CloudTurnScheduler = <T>(signal: AbortSignal, work: (effectiveSignal: AbortSignal) => Promise<T>) => Promise<T>
+
+const defaultCloudTurnConcurrency = 3
+
+export async function synthesizeCloudTurns(
+  config: CloudSpeechConnection,
+  turns: { voiceId: string; text: string }[],
+  key: string,
+  signal: AbortSignal,
+  proxyUrl?: string,
+  schedule?: CloudTurnScheduler,
+) {
+  if (!turns.length) throw new Error('缺少待合成的台词。')
+  const runTurn: CloudTurnScheduler = schedule ?? (() => {
+    const limiter = new ConcurrencyLimiter(defaultCloudTurnConcurrency)
+    return (turnSignal, work) => limiter.run(turnSignal, () => work(turnSignal))
+  })()
+  let results: Awaited<ReturnType<typeof cloudSpeech>>[]
+  if (turns.length === 1) {
+    results = [await runTurn(signal, (effectiveSignal) => cloudSpeech(config, turns[0].voiceId, turns[0].text, key, effectiveSignal, proxyUrl))]
+  } else {
+    const batchController = new AbortController()
+    const batchSignal = AbortSignal.any([signal, batchController.signal])
+    results = await Promise.all(turns.map(async (turn) => {
+      try {
+        return await runTurn(batchSignal, (effectiveSignal) => cloudSpeech(config, turn.voiceId, turn.text, key, effectiveSignal, proxyUrl))
+      } catch (error) {
+        batchController.abort()
+        throw error
+      }
+    }))
+  }
   const waves = new SpeechWaves()
-  for (const turn of turns) {
-    signal.throwIfAborted()
-    const audio = await cloudSpeech(config, turn.voiceId, turn.text, key, signal)
+  for (const audio of results) {
     if (audio.wav) waves.append(audio.wav)
     else {
       const data = audio.pcm

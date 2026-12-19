@@ -15,11 +15,22 @@ import type { GlobalConfiguration } from '@chatsupi/core/configuration'
 import { extractDialogue, speechVisibleText } from './dialogue-text'
 import type { SpeechDirectionMaterial, SpeechDirector } from './direction'
 import { synthesizeCloudTurns, synthesizeSpeechTurns, waveDuration } from './audio'
+import { KeyedConcurrencyLimiter } from '../concurrency'
+import { isPrivateUrl } from '../model-proxy'
 
 import { directorCast, planSpeakerTurns, speechCast } from './cast'
 
+const cloudSpeechConcurrency = 3
+
+function speechPool(config: SpeechConnection): { key: string; limit: number } {
+  if (config.provider === 'local' || (config.provider === 'compatible' && isPrivateUrl(config.baseUrl))) {
+    return { key: `local:${config.baseUrl}`, limit: 1 }
+  }
+  return { key: `cloud:${config.provider}:${config.baseUrl}`, limit: cloudSpeechConcurrency }
+}
+
 type Target = { session: Session; entity: Entity; message: ChatMessage }
-type JobOwner = { owner: { entityId: string; instanceId: string }; sessionId: string; job: SpeechJob; sourceText: string }
+type JobOwner = { owner: { entityId: string; instanceId: string }; sessionId: string; job: SpeechJob; sourceText: string; controller: AbortController }
 type DirectionInput = { session: Pick<Session, 'id' | 'settings'>; global: GlobalConfiguration; material: Omit<SpeechDirectionMaterial, 'cast'> }
 type SpeechTurn = { voice: VoicePreset; text: string }
 type SynthesisRequest = { config: SpeechConnection; key: string; cast: ReturnType<typeof speechCast>; voices: VoicePreset[]; text: string; autoPlay: boolean; continuePerformance: boolean; direction?: DirectionInput; turns?: SpeechTurn[] }
@@ -27,29 +38,51 @@ type SynthesisRequest = { config: SpeechConnection; key: string; cast: ReturnTyp
 export class SpeechService {
   private readonly jobs = new Map<string, JobOwner>()
   private readonly manualDirections = new Map<string, { sessionId: string; controller: AbortController }>()
-  private readonly queue: (JobOwner & { request: SynthesisRequest; controller: AbortController })[] = []
-  private current: { id: string; controller: AbortController } | undefined
-  private running: Promise<void> | undefined
+  private readonly auditions = new Map<string, AbortController>()
+  private readonly limiter = new KeyedConcurrencyLimiter()
+  private readonly activeTasks = new Set<Promise<void>>()
   private readonly stopping = new AbortController()
 
   constructor(private readonly store: SpeechStore, private readonly chat: ChatStore, private readonly registry: ModuleRegistry,
     private readonly director: SpeechDirector, private readonly changed: (event: SpeechEvent) => void,
-    private readonly serviceKey: (config: SpeechConnection) => string) {}
+    private readonly serviceKey: (config: SpeechConnection) => string,
+    private readonly speechTimeout?: () => number | undefined) {}
 
-  private auditionJob?: { id: string; controller: AbortController }
+  private runWithPool<T>(config: SpeechConnection, signal: AbortSignal, work: (effectiveSignal: AbortSignal) => Promise<T>, onAcquire?: () => void): Promise<T> {
+    const pool = speechPool(config)
+    return this.limiter.run(pool.key, pool.limit, signal, () => {
+      onAcquire?.()
+      // 拿到后端执行槽位后再开始语音超时计时，避免本地串行排队触发误超时。
+      const milliseconds = this.speechTimeout?.()
+      const timeout = milliseconds === undefined ? undefined : AbortSignal.timeout(milliseconds)
+      const effective = timeout ? AbortSignal.any([signal, timeout]) : signal
+      return work(effective).catch((error: unknown) => {
+        if (timeout?.aborted && !signal.aborted) throw new Error(`语音合成达到 ${milliseconds! / 1000} 秒超时上限`)
+        throw error
+      })
+    })
+  }
 
   async audition(id: string, service: SpeechServiceConfig, voice: RemoteVoice) {
     const config = speechConnection(service)
     if (!config || config.provider === 'local' || !voiceMatches(voice, config)) throw new Error('请先选择此音色对应的语音服务。')
-    if (this.auditionJob) throw new Error('已有音色试听任务。')
+    if (this.auditions.has(id)) throw new Error('此试听请求已在进行。')
     const controller = new AbortController()
-    this.auditionJob = { id, controller }
+    this.auditions.set(id, controller)
     try {
-      const wav = await synthesizeCloudTurns(config, [{ voiceId: voice.voiceId, text: '你好，这是我的声音。' }], this.serviceKey(config), AbortSignal.any([controller.signal, this.stopping.signal]))
+      const signal = AbortSignal.any([controller.signal, this.stopping.signal])
+      const wav = await synthesizeCloudTurns(
+        config,
+        [{ voiceId: voice.voiceId, text: '你好，这是我的声音。' }],
+        this.serviceKey(config),
+        signal,
+        this.chat.configs.global().webProxyUrl,
+        (turnSignal, work) => this.runWithPool(config, turnSignal, work),
+      )
       return new Uint8Array(wav)
-    } finally { this.auditionJob = undefined }
+    } finally { this.auditions.delete(id) }
   }
-  cancelAudition(id: string) { if (this.auditionJob?.id === id) this.auditionJob.controller.abort() }
+  cancelAudition(id: string) { this.auditions.get(id)?.abort() }
 
   importReference(name: unknown, bytes: unknown): SpeechReference {
     if (typeof name !== 'string' || name !== basename(name) || !/\.(wav|mp3)$/iu.test(name) || !(bytes instanceof ArrayBuffer)) {
@@ -129,10 +162,9 @@ export class SpeechService {
   cancel(sessionId: string, id: string): void {
     const direction = this.manualDirections.get(id)
     if (direction?.sessionId === sessionId) { direction.controller.abort(); return }
-    if (this.jobs.get(id)?.sessionId !== sessionId) return
-    if (this.current?.id === id) this.current.controller.abort()
-    const index = this.queue.findIndex(({ job }) => job.id === id)
-    if (index !== -1) this.queue.splice(index, 1)
+    const entry = this.jobs.get(id)
+    if (entry?.sessionId !== sessionId) return
+    entry.controller.abort()
     this.jobs.delete(id)
     this.changed({ sessionId })
   }
@@ -161,9 +193,10 @@ export class SpeechService {
 
   async shutdown(): Promise<void> {
     this.stopping.abort()
-    this.queue.length = 0
-    this.current?.controller.abort()
-    await this.running
+    for (const entry of this.jobs.values()) entry.controller.abort()
+    for (const controller of this.auditions.values()) controller.abort()
+    for (const { controller } of this.manualDirections.values()) controller.abort()
+    await Promise.allSettled([...this.activeTasks])
   }
 
   private checkedTarget(target: SpeechTarget): Target {
@@ -203,6 +236,7 @@ export class SpeechService {
 
   private newJob({ session, message, entity }: Target): JobOwner {
     return { sessionId: session.id, owner: { entityId: entity.id, instanceId: activeSpeech(entity, session)!.instanceId }, sourceText: message.text,
+      controller: new AbortController(),
       job: { id: randomUUID(), messageId: message.id, versionKey: speechVersion(message), phase: 'queued' } }
   }
 
@@ -222,15 +256,28 @@ export class SpeechService {
     })
   }
 
-  private synthesize(config: SpeechConnection, key: string, turns: SpeechTurn[], signal: AbortSignal, continuePerformance = false) {
-    if (config.provider !== 'local') {
-      return synthesizeCloudTurns(config, turns.map(({ voice, text }) => ({ voiceId: voice.remote!.voiceId, text })), key, signal)
+  private synthesize(config: SpeechConnection, key: string, turns: SpeechTurn[], signal: AbortSignal, continuePerformance = false, onAcquire?: () => void) {
+    let notified = false
+    const acquired = () => {
+      if (notified) return
+      notified = true
+      onAcquire?.()
     }
-    return synthesizeSpeechTurns(config, turns.map(({ voice, text }) => ({ referenceId: voice.reference!.id, transcript: voice.transcript, text })), (id) => {
+    if (config.provider !== 'local') {
+      return synthesizeCloudTurns(
+        config,
+        turns.map(({ voice, text }) => ({ voiceId: voice.remote!.voiceId, text })),
+        key,
+        signal,
+        this.chat.configs.global().webProxyUrl,
+        (turnSignal, work) => this.runWithPool(config, turnSignal, work, acquired),
+      )
+    }
+    return this.runWithPool(config, signal, (effectiveSignal) => synthesizeSpeechTurns(config, turns.map(({ voice, text }) => ({ referenceId: voice.reference!.id, transcript: voice.transcript, text })), (id) => {
       const reference = this.store.reference(id)
       if (!reference) throw new Error('参考音频不存在，请重新选择。')
       return reference
-    }, signal, continuePerformance)
+    }, effectiveSignal, continuePerformance), acquired)
   }
 
   private enqueue(owner: Target, text: string, { automatic, autoPlay = false, direction, speakerIds, continuePerformance = false }: {
@@ -249,9 +296,11 @@ export class SpeechService {
     if (previous?.job.phase === 'failed') this.jobs.delete(previous.job.id)
     else if (previous) throw new Error('此回复已有一个语音任务。')
     this.jobs.set(item.job.id, item)
-    this.queue.push({ ...item, request: { config, key, cast, voices, turns, text, autoPlay, direction, continuePerformance }, controller: new AbortController() })
     this.changed({ sessionId: item.sessionId })
-    this.running ??= this.pump().finally(() => { this.running = undefined })
+    const task = this.runJob(item, { config, key, cast, voices, turns, text, autoPlay, direction, continuePerformance }).finally(() => {
+      this.activeTasks.delete(task)
+    })
+    this.activeTasks.add(task)
   }
 
   private fail(item: JobOwner, error: unknown, directionFailure?: SpeechDirectionDiagnostic): void {
@@ -261,46 +310,48 @@ export class SpeechService {
     this.changed({ sessionId: item.sessionId })
   }
 
-  private async pump(): Promise<void> {
-    while (this.queue.length) {
-      const { job, controller, request } = this.queue.shift()!
-      const item = this.jobs.get(job.id)!
-      const { sessionId, sourceText } = item
-      const { signal } = controller
-      this.current = { id: job.id, controller }
-      let directionFailure: SpeechDirectionDiagnostic | undefined, directionFallback = false
-      try {
-        let text = request.text, speakerIds: SpeechSpeakerIds | undefined
-        if (request.direction) {
-          const { session, global, material } = request.direction
-          item.job = { ...job, phase: 'directing' }
-          this.changed({ sessionId })
-          const cast = directorCast(request.cast)
-          const result = await this.director(session, global, { ...material, cast }, text, signal)
-          signal.throwIfAborted()
-          if (result.ok) {
-            text = request.config.provider === 'local' ? result.text : request.text; speakerIds = result.speakerIds; directionFailure = result.warning
-          } else {
-            directionFailure = result.failure
-            if (cast) throw new Error('未能确认说话人，未提交语音合成。请手动检查说话人。')
-            directionFallback = true
-          }
-        }
-        item.job = { ...job, phase: 'generating' }
+  private async runJob(item: JobOwner, request: SynthesisRequest): Promise<void> {
+    const { sessionId, sourceText, controller } = item
+    const signal = AbortSignal.any([controller.signal, this.stopping.signal])
+    let directionFailure: SpeechDirectionDiagnostic | undefined, directionFallback = false
+    try {
+      let text = request.text, speakerIds: SpeechSpeakerIds | undefined
+      if (request.direction) {
+        const { session, global, material } = request.direction
+        item.job = { ...item.job, phase: 'directing' }
         this.changed({ sessionId })
-        const turns = request.turns ?? this.turns(request.config, request.cast, request.voices, text, speakerIds)
-        const wav = await this.synthesize(request.config, request.key, turns, signal, request.continuePerformance)
+        const cast = directorCast(request.cast)
+        const result = await this.director(session, global, { ...material, cast }, text, signal)
         signal.throwIfAborted()
-        const saved = this.store.save(sessionId, {
-          id: job.id, owner: item.owner, messageId: job.messageId, versionKey: job.versionKey, sourceText, spokenText: text,
-          ...(directionFallback ? { directionFallback: true } : {}), ...(directionFailure ? { directionFailure } : {}),
-        }, wav)
-        this.jobs.delete(job.id)
-        const play = saved && request.autoPlay && this.shouldPlay(sessionId, job, sourceText, request.config)
-        this.changed({ sessionId, ...(saved && { resultsChanged: true }), ...(play ? { playId: job.id } : {}) })
-      } catch (error) {
-        if (!signal.aborted) this.fail(item, error, directionFailure)
-      } finally { this.current = undefined }
+        if (result.ok) {
+          text = request.config.provider === 'local' ? result.text : request.text; speakerIds = result.speakerIds; directionFailure = result.warning
+        } else {
+          directionFailure = result.failure
+          if (cast) throw new Error('未能确认说话人，未提交语音合成。请手动检查说话人。')
+          directionFallback = true
+        }
+      }
+      if (item.job.phase !== 'queued') {
+        item.job = { ...item.job, phase: 'queued' }
+        this.changed({ sessionId })
+      }
+      const turns = request.turns ?? this.turns(request.config, request.cast, request.voices, text, speakerIds)
+      const wav = await this.synthesize(request.config, request.key, turns, signal, request.continuePerformance, () => {
+        if (this.jobs.has(item.job.id)) {
+          item.job = { ...item.job, phase: 'generating' }
+          this.changed({ sessionId })
+        }
+      })
+      signal.throwIfAborted()
+      const saved = this.store.save(sessionId, {
+        id: item.job.id, owner: item.owner, messageId: item.job.messageId, versionKey: item.job.versionKey, sourceText, spokenText: text,
+        ...(directionFallback ? { directionFallback: true } : {}), ...(directionFailure ? { directionFailure } : {}),
+      }, wav)
+      this.jobs.delete(item.job.id)
+      const play = saved && request.autoPlay && this.shouldPlay(sessionId, item.job, sourceText, request.config)
+      this.changed({ sessionId, ...(saved && { resultsChanged: true }), ...(play ? { playId: item.job.id } : {}) })
+    } catch (error) {
+      if (!signal.aborted && this.jobs.has(item.job.id)) this.fail(item, error, directionFailure)
     }
   }
 

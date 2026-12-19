@@ -18,16 +18,19 @@ it.each(['openai','elevenlabs','minimax'] as const)('%s 只发送对应音色和
     const bytes = new Uint8Array(480).fill(++count)
     return provider === 'minimax' ? Response.json({ base_resp: { status_code: 0 }, data: { status: 2, audio: Buffer.from(bytes).toString('hex') } }) : new Response(bytes, { headers: { 'content-type': 'audio/pcm' } })
   }); vi.stubGlobal('fetch', fetch)
-  const file = await synthesizeCloudTurns(config, turns, 'testing', signal)
+  const controller = new AbortController()
+  const file = await synthesizeCloudTurns(config, turns, 'testing', controller.signal)
   expect(waveDuration(file)).toBeCloseTo(0.02); expect([file[44], file[524]]).toEqual([1,2])
   for (const [i,[url, init]] of fetch.mock.calls.entries()) {
     const { voiceId, text } = turns[i], payload = JSON.parse(String(init.body))
-    expect(init.signal).toBe(signal); expect(init.redirect).toBe('error')
+    expect(init.signal?.aborted).toBe(false); expect(init.redirect).toBe('error')
     if (provider === 'openai') { expect(url).toBe('https://api.openai.com/v1/audio/speech'); expect(payload).toEqual({ input: text, voice: voiceId, model: 'gpt-4o-mini-tts', response_format: 'pcm' }) }
     if (provider === 'elevenlabs') { expect(url).toBe(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}?output_format=pcm_24000`); expect(payload).toEqual({ model_id:'eleven_multilingual_v2', text }); expect(new Headers(init.headers).get('xi-api-key')).toBe('testing') }
     if (provider === 'minimax') { expect(url).toBe('https://api.minimax.cn/v1/t2a_v2'); expect(payload).toMatchObject({ text, voice_setting: { voice_id: voiceId, emotion:'calm', speed:1.1 }, audio_setting: { format:'pcm', channel:1, sample_rate:24000 } }) }
     expect(payload).not.toHaveProperty('voice_ref'); expect(payload).not.toHaveProperty('reference_text')
   }
+  controller.abort()
+  for (const [, init] of fetch.mock.calls) expect(init.signal?.aborted).toBe(true)
 })
 it('兼容服务使用自己的根地址，接受 PCM WAV，拒绝把其他编码当作 PCM 播放', async () => {
   const config = cloudConnection({ ...base, active: 'compatible', compatible: { model: 'my-tts', baseUrl: 'http://localhost:8123/custom/v1/' } })

@@ -7,18 +7,18 @@ const openAIResult = z.object({ data: z.array(z.object({ b64_json: text })).leng
 const googleResult = z.object({ candidates: z.array(z.object({ content: z.object({ parts: z.array(z.object({ inlineData: z.object({ data: text }).optional() })) }) })) })
 const qwenResult = z.object({ output: z.object({ choices: z.array(z.object({ message: z.object({ content: z.array(z.object({ image: text.optional() })) }) })) }) })
 const oss = /^[-\w]+\.oss[-.][\w-]+\.aliyuncs\.com$/i
-export async function cloudImage(preset: Exclude<ImagePreset, { service: 'comfy' }>, drawing: Drawing, refs: Buffer[], key: string, signal: AbortSignal) {
+export async function cloudImage(preset: Exclude<ImagePreset, { service: 'comfy' }>, drawing: Drawing, refs: Buffer[], key: string, signal: AbortSignal, proxyUrl?: string) {
   const { model, service } = preset, { prompt, negative } = drawing
   const ratio = drawing.ratio ?? preset.ratio, size = ratio && imageSizes[ratio]
   const limits = drawingLimits(preset)
   checkDrawingInputs(limits, refs.length, ratio, negative, drawing.size)
-  const post = (url: string, value: unknown, auth: Record<string, string>) => request(url, signal, { ...jsonBody(value), headers: { 'Content-Type': 'application/json', ...auth } }, key).then(json)
+  const post = (url: string, value: unknown, auth: Record<string, string>) => request(url, signal, { ...jsonBody(value), headers: { 'Content-Type': 'application/json', ...auth } }, key, proxyUrl).then(json)
   const bearer: Record<string,string> = key ? { Authorization: `Bearer ${key}` } : {}
   const inline = () => refs.map(data => `data:image/png;base64,${data.toString('base64')}`)
   const download = async (address: string | undefined, allowed: (url: URL) => boolean) => {
     const url = address && URL.parse(address)
     if (!url || url.username || url.password || !allowed(url)) throw new Error('服务未返回受支持的图片下载地址。')
-    return bytes(await request(url, signal), 16 * 1024 * 1024)
+    return bytes(await request(url, signal, {}, undefined, proxyUrl), 16 * 1024 * 1024)
   }
   if (service === 'seedream') {
     const size = ratio && { '1:1': '2048x2048', '3:2': '2496x1664', '2:3': '1664x2496' }[ratio]
@@ -40,7 +40,7 @@ export async function cloudImage(preset: Exclude<ImagePreset, { service: 'comfy'
     else {
       const form = new FormData(); form.set('model', model); form.set('prompt', prompt); if (size) form.set('size', size.join('x'))
       refs.forEach((data, i) => form.append('image[]', new Blob([new Uint8Array(data)], { type: 'image/png' }), `ref-${i+1}.png`))
-      result = await json(await request(`${root}/images/edits`, signal, { method: 'POST', headers: bearer, body: form }, key))
+      result = await json(await request(`${root}/images/edits`, signal, { method: 'POST', headers: bearer, body: form }, key, proxyUrl))
     }
     if (service === 'compatible') {
       const item = z.object({ data: z.array(z.object({ b64_json: text.optional(), url: text.optional() })).length(1) }).parse(result).data[0]

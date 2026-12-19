@@ -1,7 +1,15 @@
 import { readMediaError } from '../media-error'
+import { modelProxyFetch, resolveProxyForUrl } from '../model-proxy'
 
-export async function request(url: string | URL, signal: AbortSignal, init: RequestInit = {}, key?: string) {
-  const r = await fetch(url, { ...init, signal, redirect: 'error' })
+export async function request(url: string | URL, signal: AbortSignal, init: RequestInit = {}, key?: string, proxyUrl?: string) {
+  const effectiveProxy = resolveProxyForUrl(url, proxyUrl)
+  const transport = effectiveProxy ? modelProxyFetch(effectiveProxy) : fetch
+  const r = await transport(url, { ...init, signal, redirect: 'error' }).catch((error: unknown) => {
+    if (effectiveProxy && !signal.aborted) {
+      throw new Error('绘图服务代理请求失败，请检查网络代理配置。未改走直连。', { cause: error })
+    }
+    throw error
+  })
   if (!r.ok) {
     const detail = await readMediaError(r, signal, key)
     throw new Error(`绘图服务返回 HTTP ${r.status}${detail ? `：${detail}` : '，请检查模型、凭据与服务状态。'}`)

@@ -12,7 +12,7 @@ const labels: Record<keyof RunBudget, string> = {
 const operationLabels: Record<keyof OperationTimeouts, string> = {
   statusDesign: '状态面板设计总超时', sessionTitle: '会话标题拟写总超时', modelList: '获取模型列表超时',
   tokenizerRequest: '分词服务计数超时', tokenizerDownload: '分词词表下载超时', drawing: '绘图超时',
-  chatGptLogin: '等待 ChatGPT 授权超时', chatGptRefresh: 'ChatGPT 凭据刷新超时', regex: '单批正则处理超时',
+  speech: '语音合成与试听超时', chatGptLogin: '等待 ChatGPT 授权超时', chatGptRefresh: 'ChatGPT 凭据刷新超时', regex: '单批正则处理超时',
 }
 export type BudgetField = keyof RunBudget | keyof OperationTimeouts
 const operations = Object.keys(operationLabels) as (keyof OperationTimeouts)[]
@@ -109,7 +109,7 @@ export function RunBudgetSettings({ config, change, focusRequest }: {
       <details className="settings-disclosure settings-fold" open={otherOpen} onToggle={(event) => setOtherOpen(event.currentTarget.open)}>
         <summary>
           <span>其他操作超时（{operations.length} 项）</span>
-          <small>{otherActiveCount > 0 ? `已设 ${otherActiveCount} 项` : '标题、分词、绘图、正则 · 均不限制'}</small>
+          <small>{otherActiveCount > 0 ? `已设 ${otherActiveCount} 项` : '标题、分词、绘图、语音、正则 · 均不限制'}</small>
         </summary>
         <div className="grid gap-3 pt-2">
           <p className="settings-description">各项默认不限时。状态结算和本轮选项使用本轮剩余预算，不另设固定超时。</p>

@@ -155,7 +155,7 @@ async function bootstrap(): Promise<void> {
   const statusPreviewUrl = new URL('status-preview.html', rendererUrl).href
   const renderPanel: RenderStatusPreview = (design, theme, images, signal) => renderStatusPreview(statusPreviewUrl, design, theme, images, signal)
   const registry = new ModuleRegistry()
-  const drawing = new DrawingService(new ReplyResourceStore(store.db), images, credentials, () => store.configs.global().operationTimeouts?.drawing)
+  const drawing = new DrawingService(new ReplyResourceStore(store.db), images, credentials, () => store.configs.global().operationTimeouts?.drawing, () => store.configs.global().webProxyUrl)
   const speechStore = new SpeechStore(store.db), mediaChat = new ChatStore(store.db, store.configs)
 
   upgradeGuideDefaults(mediaChat)
@@ -206,6 +206,7 @@ async function bootstrap(): Promise<void> {
   const tokenizers = new ContextTokenizers({
     cacheDirectory: join(paths.cache, 'tokenizers'),
     timeouts: () => store.configs.global().operationTimeouts,
+    proxyUrl: () => store.configs.global().webProxyUrl,
     changed: () => { if (!quitting && !window.webContents.isDestroyed()) window.webContents.send(chatChannels.event, { type: 'context.tokens' } satisfies ChatEvent) },
     apiKey: (connection, modelId) => connection.authMode === 'none' ? undefined : credentials.requestOptions(connectionProvider(connection, modelId), connection.id).apiKey,
   })
@@ -213,7 +214,10 @@ async function bootstrap(): Promise<void> {
     selectTokenCounter: tokenizers.select,
     readMessageImage: id => ({ type: 'image', mimeType: 'image/png', data: images.read(id).toString('base64') }),
     restoreEntityImages: (assets) => images.restoreEntityImages(assets),
-    fetchImage: (url, signal, onProgress) => importRemoteImage(url, signal ?? new AbortController().signal, { download: publicDownload, import: (bytes) => images.import(bytes) }, onProgress),
+    fetchImage: (url, signal, onProgress) => importRemoteImage(url, signal ?? new AbortController().signal, {
+      download: (input) => publicDownload({ ...input, proxyUrl: store.configs.global().webProxyUrl }),
+      import: (bytes) => images.import(bytes),
+    }, onProgress),
     registry, guideModules, presets: [assistantPreset, rpPreset], configs: store.configs, catalog: modelCatalog,
     searchCredentials: { has: (provider) => credentials.hasSearch(provider), save: (provider, key) => credentials.saveSearch(provider, key) },
     credentials, validateModel: resolveChatModel, reportedImageInput: imageInputs.get,
@@ -276,7 +280,7 @@ async function bootstrap(): Promise<void> {
     if (quitting || window.webContents.isDestroyed()) return
     window.webContents.send(speechChannels.event, event)
     if (event.resultsChanged) window.webContents.send(chatChannels.event, { type: 'resources.changed', sessionId: event.sessionId } satisfies ChatEvent)
-  }, c => credentials.mediaKey('speech', mediaCredentialScope(c.provider, c.baseUrl)))
+  }, c => credentials.mediaKey('speech', mediaCredentialScope(c.provider, c.baseUrl)), () => store.configs.global().operationTimeouts?.speech)
   protocol.handle('chatsupi-audio', (request) => speech.response(request))
   const chat = new ChatService(store.db, chatOptions)
   if (store.voiceLibraryComplete) speechStore.pruneReferences(new Set((store.configs.global().voiceLibrary ?? []).flatMap(({ reference }) => reference ? [reference.id] : [])))

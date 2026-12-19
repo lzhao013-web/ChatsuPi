@@ -41,7 +41,8 @@
 | `modelList` | 已保存连接的一次模型列表查询，包含分页。 |
 | `tokenizerRequest` | 一次本机分词服务计数，包含接口格式尝试。 |
 | `tokenizerDownload` | 一次公开分词词表下载。 |
-| `drawing` | 一次手动或工具绘图，不含画面描述拟写。 |
+| `drawing` | 一次手动或工具绘图，不含排队与画面描述拟写。 |
+| `speech` | 一次手动、自动、试听或工具语音合成，不含排队与表演指导拟写。 |
 | `chatGptLogin` | 一次 ChatGPT 浏览器授权和令牌交换。 |
 | `chatGptRefresh` | 一次 ChatGPT 凭据刷新，不含等待凭据锁。 |
 | `regex` | 单批正则在工作线程中的执行，不含排队。在此页可停止当前和排队的正则批次。 |

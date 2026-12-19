@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { speechAudioLimit, type CloudSpeechConnection } from '@chatsupi/core/speech'
 import { mediaErrorDetail, readMediaError } from '../media-error'
+import { modelProxyFetch, resolveProxyForUrl } from '../model-proxy'
 
 async function readBody(response: Response, limit: number) {
   const reader = response.body?.getReader()
@@ -21,7 +22,7 @@ async function readBody(response: Response, limit: number) {
 const miniResult = z.object({ base_resp: z.object({ status_code: z.number(), status_msg: z.string().nullish() }), data: z.object({ audio: z.string().optional(), status: z.number() }).nullish() })
 
 /** 除兼容接口直接返回 WAV 外，统一请求 24 kHz、16 位单声道 PCM。 */
-export async function cloudSpeech(c: CloudSpeechConnection, voice: string, text: string, key: string, signal: AbortSignal) {
+export async function cloudSpeech(c: CloudSpeechConnection, voice: string, text: string, key: string, signal: AbortSignal, proxyUrl?: string) {
   const headers: Record<string,string> = { 'Content-Type': 'application/json' }
   if (key) {
     if (c.provider === 'elevenlabs') headers['xi-api-key'] = key
@@ -43,7 +44,14 @@ export async function cloudSpeech(c: CloudSpeechConnection, voice: string, text:
       body = { model: c.model, input: text, voice, response_format: c.provider === 'compatible' ? 'wav' : 'pcm' }
       break
   }
-  const response = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), redirect: 'error', signal })
+  const effectiveProxy = resolveProxyForUrl(url, proxyUrl)
+  const transport = effectiveProxy ? modelProxyFetch(effectiveProxy) : fetch
+  const response = await transport(url, { method: 'POST', headers, body: JSON.stringify(body), redirect: 'error', signal }).catch((error: unknown) => {
+    if (effectiveProxy && !signal.aborted) {
+      throw new Error('语音服务代理请求失败，请检查网络代理配置。未改走直连。', { cause: error })
+    }
+    throw error
+  })
   if (!response.ok) {
     const detail = await readMediaError(response, signal, key)
     throw new Error(`语音服务返回 HTTP ${response.status}${detail ? `：${detail}` : '，请检查凭据、模型和音色。'}`)

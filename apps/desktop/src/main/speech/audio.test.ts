@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { synthesizeSpeech, synthesizeSpeechTurns, waveDuration } from './audio'
+import { synthesizeCloudTurns, synthesizeSpeech, synthesizeSpeechTurns, waveDuration } from './audio'
 import { planDramaSpeech, splitDramaPart } from './drama3'
 
 function wave(samples: number, fill: number, hz = 44_100) {
@@ -100,5 +100,46 @@ describe('分段合成请求', () => {
   it('分段返回格式不一致时不生成损坏的文件', async () => {
     fakeSpeech((_request, index) => playerResponse(3, index === 0 ? 44_100 : 24_000))
     await expect(synthesizeSpeech(config, reference, transcript, text, signal())).rejects.toThrow('分段音频格式不一致')
+  })
+
+  it('云端多段台词并发合成并按原顺序拼接，任一段失败中止同批其余请求', async () => {
+    let inFlight = 0, peak = 0
+    const gates: (() => void)[] = []
+    vi.stubGlobal('fetch', async (_url: string, init: { body: string }) => {
+      const { input } = JSON.parse(init.body) as { input: string }
+      inFlight += 1
+      peak = Math.max(peak, inFlight)
+      await new Promise<void>((resolve) => { gates.push(resolve) })
+      inFlight -= 1
+      const fill = input === '第一句' ? 11 : input === '第二句' ? 22 : 33
+      return new Response(new Uint8Array(480).fill(fill), { headers: { 'content-type': 'audio/pcm' } })
+    })
+    const cloud = { provider: 'openai' as const, baseUrl: 'https://api.openai.com/v1' as const, model: 'gpt-4o-mini-tts' }
+    const promise = synthesizeCloudTurns(cloud, [
+      { voiceId: 'alloy', text: '第一句' },
+      { voiceId: 'alloy', text: '第二句' },
+      { voiceId: 'alloy', text: '第三句' },
+    ], 'test-key', signal())
+
+    await vi.waitFor(() => expect(gates).toHaveLength(3))
+    expect(peak).toBe(3)
+    // 刻意按逆序完成，验证最终 WAV 严格按原句顺序拼接。
+    gates[2](); gates[1](); gates[0]()
+    const wav = await promise
+    expect([wav[44], wav[44 + 480], wav[44 + 960]]).toEqual([11, 22, 33])
+
+    let abortedCount = 0
+    vi.stubGlobal('fetch', async (_url: string, init: { body: string; signal: AbortSignal }) => {
+      const { input } = JSON.parse(init.body) as { input: string }
+      if (input === '坏句') return new Response('bad', { status: 500 })
+      return new Promise<Response>((_resolve, reject) => {
+        init.signal.addEventListener('abort', () => { abortedCount += 1; reject(new DOMException('Aborted', 'AbortError')) }, { once: true })
+      })
+    })
+    await expect(synthesizeCloudTurns(cloud, [
+      { voiceId: 'alloy', text: '慢句' },
+      { voiceId: 'alloy', text: '坏句' },
+    ], 'test-key', signal())).rejects.toThrow(/HTTP 500/)
+    expect(abortedCount).toBe(1)
   })
 })

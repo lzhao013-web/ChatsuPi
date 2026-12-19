@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { privateTokenizerBase, type GlobalConnection } from '@chatsupi/core/configuration'
 import { builtinTextCounter, memoizeTextCount, type CountText, type SelectTokenCounter } from '@chatsupi/core/context-token-count'
 import { loadFamilyCounter, tokenizerAsset, tokenizerFamily } from './tokenizer-assets'
+import { modelProxyFetch } from './model-proxy'
 
 type Family = NonNullable<ReturnType<typeof tokenizerFamily>>
 type Method = 'llama.cpp' | 'vllm' | 'compatible'
@@ -43,6 +44,8 @@ interface TokenizerOptions {
   changed: () => void
   apiKey: (connection: GlobalConnection, modelId: string) => string | undefined
   timeouts?: () => Pick<import('@chatsupi/core/configuration').OperationTimeouts, 'tokenizerRequest' | 'tokenizerDownload'> | undefined
+  proxyUrl?: () => string | undefined
+  proxyFetch?: (proxyUrl: string) => typeof fetch
 }
 
 export class ContextTokenizers {
@@ -166,7 +169,9 @@ export class ContextTokenizers {
     try {
       // 请求只包含固定的公开资源地址，不发送会话内容或模型凭据。
       const milliseconds = this.options.timeouts?.()?.tokenizerDownload
-      const response = await fetch(asset.url, { signal: milliseconds === undefined ? undefined : AbortSignal.timeout(milliseconds) })
+      const proxyUrl = this.options.proxyUrl?.()
+      const transport = proxyUrl ? (this.options.proxyFetch ?? modelProxyFetch)(proxyUrl) : fetch
+      const response = await transport(asset.url, { signal: milliseconds === undefined ? undefined : AbortSignal.timeout(milliseconds) })
       if (!response.ok || !response.body) {
         await response.body?.cancel()
         return

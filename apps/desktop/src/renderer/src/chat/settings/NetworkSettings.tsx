@@ -26,7 +26,7 @@ export function NetworkSettings({ state, config, change, save, act, markDirty }:
     <SettingsSection title="网页搜索与读取">
       <label>网页工具代理<input value={config.webProxyUrl ?? ''} spellCheck={false} autoComplete="off" placeholder="http://127.0.0.1:7890"
         onChange={event => change({ ...config, webProxyUrl: event.target.value.trim() || undefined })} /></label>
-      <p className="hint">支持不带账号密码的 HTTP(S) 代理，留空时直连。保存全局设置后，从下次运行生效。代理失败不会改走直连，也不影响模型连接。</p>
+      <p className="hint">支持不带账号密码的 HTTP(S) 代理，留空时直连。用于网页搜索与读取、云端绘图、云端语音、远程导图及分词词表下载；本机或内网服务保持直连。保存全局设置后生效，代理失败不会改走直连，也不影响模型连接。</p>
     </SettingsSection>
     <p className="settings-description">凭据按服务独立保存，供所有会话共用。实际使用的搜索后端在实体的 Web 工具模块中选择。</p>
     {(Object.keys(providers) as SearchProvider[]).map(id => <SettingsSection title={providers[id]} key={id}

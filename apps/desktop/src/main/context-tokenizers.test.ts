@@ -109,6 +109,23 @@ describe('上下文分词来源', () => {
     expect(request).toHaveBeenCalledTimes(1)
   })
 
+  it('配置全局代理时通过代理下载家族词表，不直接发起裸连', async () => {
+    const changed = vi.fn()
+    const direct = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('不应直连'))
+    const proxied = vi.fn<typeof fetch>().mockResolvedValue(new Response(fixtureData()))
+    const proxyFactory = vi.fn(() => proxied)
+    const service = new ContextTokenizers({
+      cacheDirectory, changed, apiKey: () => undefined,
+      proxyUrl: () => 'http://127.0.0.1:7890', proxyFetch: proxyFactory,
+    })
+    service.select(input, scope)
+    await vi.waitFor(() => expect(changed).toHaveBeenCalledTimes(1))
+    expect(direct).not.toHaveBeenCalled()
+    expect(proxyFactory).toHaveBeenCalledWith('http://127.0.0.1:7890')
+    expect(proxied).toHaveBeenCalledWith(asset.url, { signal: undefined })
+    expect(service.select(input, scope).countText('你好世界')).toBe(1)
+  })
+
   it('本机分词不支持时回落，关闭下载或配置公网服务时不会外传', async () => {
     const changed = vi.fn()
     const request = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ count: -1 }))
