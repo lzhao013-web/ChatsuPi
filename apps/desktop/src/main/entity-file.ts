@@ -1,7 +1,9 @@
+import { createWriteStream } from 'node:fs'
+import { open, rename, rm, writeFile } from 'node:fs/promises'
 import { appearanceImageIds } from '@chatsupi/core/appearance'
 import type { Entity, ModuleInstance, Scene } from '@chatsupi/core/chat-contracts'
 import type { GlobalConfiguration } from '@chatsupi/core/configuration'
-import { initialImageIds, remapInitialSessions, type InitialSession, entityFileLimit, entityFileSchema, portableImagePreset, portableModules, sceneFileSchema, sceneImageIds, shareRandomSources, shareReferences, type ShareResources } from '@chatsupi/core/exchange'
+import { initialImageIds, remapInitialSessions, type EntityFile, type InitialSession, type NativeFile, type SceneFile, entityFileLimit, entityFileSchema, portableImagePreset, portableModules, sceneFileSchema, sceneImageIds, shareRandomSources, shareReferences, type ShareResources } from '@chatsupi/core/exchange'
 import { inspectWorkflow } from '@chatsupi/core/illustration'
 import type { ModuleDescriptor } from '@chatsupi/core/preset-contracts'
 import { templatesFromInstances } from '@chatsupi/core/presets'
@@ -47,7 +49,7 @@ function resources(source: Parameters<typeof shareReferences>[0], modules: Modul
   if (voices.length !== ids.voiceLibrary.size) throw new Error('所选音色已不存在，请重新选择后导出。')
   return {
     privateVoices: voices.filter(privateVoice),
-    read(assets: ImageAssets, speech: SpeechStore, includePrivate: boolean) {
+    async read(assets: ImageAssets, speech: SpeechStore, includePrivate: boolean) {
       const voiceLibrary = voices.filter(item => includePrivate || !privateVoice(item))
       const recordings: Record<string, string> = {}, pictures: Record<string, string> = {}
       let size = 0
@@ -64,7 +66,7 @@ function resources(source: Parameters<typeof shareReferences>[0], modules: Modul
       }
       for (const id of images) {
         assets.assertExists(id)
-        pictures[id] = encode(assets.read(id))
+        pictures[id] = encode(await assets.readAsync(id))
       }
       const attached: ShareResources = {
         ...(randomSources.length && { randomSources }),
@@ -86,8 +88,8 @@ export function entityShare(entity: Entity, modules: ModuleDescriptor[], global:
     ...(initial.length && { initialSessions: remapInitialSessions(initial, new Map(entity.instances.map((i, index) => [i.instanceId, templates[index].templateId]))) }),
     ...(appearance && { appearance }), ...(imageLibrary && { imageLibrary }), ...(replyDisplayMode && { replyDisplayMode }) }
   const attached = resources(content, modules, global, images)
-  return { privateVoices: attached.privateVoices, file: (...args: Parameters<typeof attached.read>) =>
-    entityFileSchema.parse({ format: 'chatsupi.entity', version: 1, content: { ...content, ...attached.read(...args) } }) }
+  return { privateVoices: attached.privateVoices, file: async (...args: Parameters<typeof attached.read>) =>
+    entityFileSchema.parse({ format: 'chatsupi.entity', version: 1, content: { ...content, ...await attached.read(...args) } }) }
 }
 
 export function sceneShare(scene: Scene, entity: (id: string) => Entity, modules: ModuleDescriptor[], global: GlobalConfiguration, initial: InitialSession[] = []) {
@@ -108,6 +110,78 @@ export function sceneShare(scene: Scene, entity: (id: string) => Entity, modules
   })
   const content = { name: scene.name, background: scene.background, members, options, ...(initial.length && { initialSessions: initial }) }
   const attached = resources(content, modules, global, sceneImageIds(content))
-  return { privateVoices: attached.privateVoices, file: (...args: Parameters<typeof attached.read>) =>
-    sceneFileSchema.parse({ format: 'chatsupi.scene', version: 1, content: { ...content, ...attached.read(...args) } }) }
+  return { privateVoices: attached.privateVoices, file: async (...args: Parameters<typeof attached.read>) =>
+    sceneFileSchema.parse({ format: 'chatsupi.scene', version: 1, content: { ...content, ...await attached.read(...args) } }) }
+}
+
+export function sanitizeExportName(raw: string): string {
+  return Array.from(raw).filter(c => c.charCodeAt(0) >= 32 && !'<>:"/\\|?*'.includes(c)).slice(0, 64).join('').trim() || '未命名'
+}
+
+/**
+ * 写出原生分享 JSON。对含大 Base64 媒体字段的实体/场景包逐键流式写出并实时校验上限，
+ * 避免对高达 128 MiB 的分享包一次性同步 JSON.stringify 造成主进程冻结与峰值内存翻倍。
+ */
+export async function writeNativeJsonFile(
+  destination: string,
+  file: NativeFile | EntityFile | SceneFile,
+  options: { limitBytes?: number; exclusive?: boolean } = {},
+): Promise<void> {
+  const limitBytes = options.limitBytes ?? entityFileLimit
+  if (!('images' in file.content)) {
+    const json = JSON.stringify(file, null, 2) + '\n'
+    await writeFile(destination, json, { encoding: 'utf8', ...(options.exclusive ? { flag: 'wx' } : {}) })
+    return
+  }
+  const { images, recordings, ...metaContent } = file.content
+  const temporary = options.exclusive ? destination : `${destination}.pending-${process.pid}-${Date.now()}`
+  const handle = await open(temporary, options.exclusive ? 'wx' : 'w', 0o600)
+  const stream = createWriteStream(temporary, { fd: handle.fd, encoding: 'utf8', autoClose: true })
+  let written = 0
+  const writeChunk = async (chunk: string) => {
+    written += Buffer.byteLength(chunk, 'utf8')
+    if (written > limitBytes) throw new Error('分享文件超过 128 MiB，请减少内容后再导出。')
+    if (!stream.write(chunk)) {
+      await new Promise<void>((resolve, reject) => {
+        const onDrain = () => { stream.off('error', onError); resolve() }
+        const onError = (error: Error) => { stream.off('drain', onDrain); reject(error) }
+        stream.once('drain', onDrain)
+        stream.once('error', onError)
+      })
+    }
+  }
+  const writeRecordField = async (name: string, record: Record<string, string>) => {
+    const entries = Object.entries(record)
+    await writeChunk(`,\n    ${JSON.stringify(name)}: {`)
+    for (let i = 0; i < entries.length; i++) {
+      const [key, value] = entries[i]
+      await writeChunk(`${i === 0 ? '\n' : ',\n'}      ${JSON.stringify(key)}: ${JSON.stringify(value)}`)
+    }
+    await writeChunk(entries.length ? '\n    }' : '}')
+  }
+  try {
+    await writeChunk(`{\n  "format": ${JSON.stringify(file.format)},\n  "version": ${JSON.stringify(file.version)},\n  "content": {\n`)
+    const metaEntries = Object.entries(metaContent).filter(([, value]) => value !== undefined)
+    for (let i = 0; i < metaEntries.length; i++) {
+      const [key, value] = metaEntries[i]
+      const formatted = JSON.stringify(value, null, 2).replace(/\n/g, '\n    ')
+      await writeChunk(`${i === 0 ? '' : ',\n'}    ${JSON.stringify(key)}: ${formatted}`)
+    }
+    if (recordings && Object.keys(recordings).length) await writeRecordField('recordings', recordings)
+    await writeRecordField('images', images)
+    await writeChunk('\n  }\n}\n')
+    await new Promise<void>((resolve, reject) => {
+      stream.once('error', reject)
+      stream.once('close', () => resolve())
+      stream.end()
+    })
+    if (!options.exclusive) await rename(temporary, destination)
+  } catch (error) {
+    if (!stream.closed) {
+      stream.destroy()
+      await new Promise<void>((resolve) => stream.once('close', () => resolve()))
+    }
+    await rm(temporary, { force: true }).catch(() => undefined)
+    throw error
+  }
 }

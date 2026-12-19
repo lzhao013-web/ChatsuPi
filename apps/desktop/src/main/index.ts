@@ -43,8 +43,8 @@ import { paletteWindowBackground } from '../shared/appearance-palette'
 import { guideModules, upgradeGuideDefaults } from '../presets/guide'
 import { migrateContextText, publicDownload, registerBuiltinModules, importSillyTavernWorldBook, importSillyTavernPreset } from '@chatsupi/modules'
 import { importRemoteImage } from './remote-image'
-import { shareSummary, sceneExportRequestSchema, type SceneFile, entityBatchExportSchema, entityExportRequestSchema, entityFileLimit, nativeFileSchema, type EntityFile, type NativeFile } from '@chatsupi/core/exchange'
-import { entityShare, sceneShare } from './entity-file'
+import { shareSummary, sceneExportRequestSchema, entityBatchExportSchema, entityExportRequestSchema, nativeFileSchema } from '@chatsupi/core/exchange'
+import { entityShare, sanitizeExportName, sceneShare, writeNativeJsonFile } from './entity-file'
 import { presetImportLimit, presetImportOptionsSchema } from '@chatsupi/core/preset-contracts'
 import { worldBookImportLimit } from '@chatsupi/core/world-books'
 import { assistantPreset } from '../presets/assistant'
@@ -497,12 +497,6 @@ async function bootstrap(): Promise<void> {
   })
   ipcMain.handle(chatChannels.exportNative, async (event, input: unknown) => {
     assertSender(event)
-    const prepare = (file: NativeFile | EntityFile | SceneFile) => {
-      const json = JSON.stringify(file, null, 2) + '\n'
-      if ('images' in file.content && Buffer.byteLength(json) > entityFileLimit) throw new Error('分享文件超过 128 MiB，请减少内容后再导出。')
-      const name = Array.from(file.content.name).filter(c => c.charCodeAt(0) >= 32 && !'<>:"/\\|?*'.includes(c)).slice(0, 64).join('').trim() || '未命名'
-      return { json, name }
-    }
     const batch = entityBatchExportSchema.safeParse(input)
     const request = entityExportRequestSchema.safeParse(input)
     const scene = sceneExportRequestSchema.safeParse(input)
@@ -545,22 +539,23 @@ async function bootstrap(): Promise<void> {
       const folder = await mkdtemp(join(destination.filePaths[0], 'ChatsuPi-实体-'))
       for (const [index, share] of shares.entries()) {
         try {
-          const { json, name } = prepare(share.file(images, speechStore, includePrivate))
-          await writeFile(join(folder, `${String(index + 1).padStart(3, '0')}-${name}.json`), json, { flag: 'wx' })
+          const file = await share.file(images, speechStore, includePrivate)
+          const name = sanitizeExportName(file.content.name)
+          await writeNativeJsonFile(join(folder, `${String(index + 1).padStart(3, '0')}-${name}.json`), file, { exclusive: true })
         } catch (error) {
           throw new Error(`已导出 ${index} 个实体到 ${folder}。第 ${index + 1} 个导出失败：${error instanceof Error ? error.message : String(error)}`)
         }
       }
       return true
     }
-    const file = shares.length ? shares[0].file(images, speechStore, includePrivate) : nativeFileSchema.parse(input)
+    const file = shares.length ? await shares[0].file(images, speechStore, includePrivate) : nativeFileSchema.parse(input)
     const kind = file.format === 'chatsupi.scene' ? '场景' : file.format === 'chatsupi.character' ? '角色设定' : file.format === 'chatsupi.entity' ? '实体' : '预设'
-    const { json, name } = prepare(file)
+    const name = sanitizeExportName(file.content.name)
     const summary = 'images' in file.content && shareSummary(file.content)
     const title = summary ? `导出${kind}（含${summary}）` : `导出${kind}`
     const result = await dialog.showSaveDialog(window, { title, defaultPath: join(app.getPath('downloads'), file.format === 'chatsupi.scene' ? `${name}.chatsupi.scene.json` : `${kind}-${name}.json`), filters: [{ name: 'ChatsuPi JSON', extensions: ['json'] }] })
     if (result.canceled || !result.filePath) return false
-    await writeFile(result.filePath, json, 'utf8')
+    await writeNativeJsonFile(result.filePath, file)
     return true
   })
   ipcMain.handle(chatChannels.importPreset, (event, name: unknown, bytes: unknown, options: unknown) => {

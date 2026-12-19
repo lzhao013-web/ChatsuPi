@@ -1,7 +1,7 @@
 import { nativeImage } from 'electron'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { copyFile } from 'node:fs/promises'
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { copyFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { imageAssetIdSchema, maxImageImportBytes } from '@chatsupi/core/appearance'
 
@@ -13,11 +13,22 @@ export class ImageAssets {
   constructor(dataDirectory: string) { this.directory = join(dataDirectory, 'assets', 'images') }
   private file(id: string): string { return join(this.directory, `${imageAssetIdSchema.parse(id).toLowerCase()}.png`) }
   read(id: string): Buffer { return readFileSync(this.file(id)) }
+  readAsync(id: string): Promise<Buffer> { return readFile(this.file(id)) }
   copyTo(id: string, destination: string): Promise<void> { return copyFile(this.file(id), destination) }
   assertExists(id: string): void {
     if (!existsSync(this.file(id))) throw new Error('图片素材不存在，请重新选择图片或移除引用。')
   }
-  import(input: unknown): string {
+  modifiedAt(id: string): number | null {
+    const info = statSync(this.file(id), { throwIfNoEntry: false })
+    return info?.isFile() ? info.mtimeMs : null
+  }
+  remove(id: string): boolean {
+    const path = this.file(id)
+    if (!statSync(path, { throwIfNoEntry: false })?.isFile()) return false
+    rmSync(path)
+    return true
+  }
+  private decodePng(input: unknown): Buffer {
     if (!(input instanceof Uint8Array) || input.byteLength === 0 || input.byteLength > maxImageImportBytes) throw new Error('请选择不超过 16 MiB 的 PNG、JPEG 或 WebP 图片。')
     const bytes = Buffer.from(input)
     const png = bytes.subarray(0, 8).equals(pngSignature)
@@ -29,8 +40,26 @@ export class ImageAssets {
     if (width > 8192 || height > 8192 || width * height > 32_000_000) throw new Error('图片尺寸过大，请使用边长不超过 8192 像素、总计不超过 3200 万像素的图片。')
     const longest = Math.max(width, height)
     if (longest > storedImageMaxSide) image = image.resize({ width: Math.max(1, Math.round(width * storedImageMaxSide / longest)), height: Math.max(1, Math.round(height * storedImageMaxSide / longest)), quality: 'best' })
+    return image.toPNG()
+  }
+  import(input: unknown): string {
+    const png = this.decodePng(input)
     const id = randomUUID()
-    this.writePng(id, image.toPNG())
+    this.writePng(id, png)
+    return id
+  }
+  async importAsync(input: unknown): Promise<string> {
+    const png = this.decodePng(input)
+    const id = randomUUID()
+    const destination = this.file(id), temporary = `${destination}.pending`
+    await mkdir(this.directory, { recursive: true, mode: 0o700 })
+    try {
+      await writeFile(temporary, png, { flag: 'wx', mode: 0o600 })
+      await rename(temporary, destination)
+    } catch (error) {
+      await rm(temporary, { force: true }).catch(() => undefined)
+      throw error
+    }
     return id
   }
   private writePng(id: string, png: Buffer): void {
@@ -61,12 +90,12 @@ export class ImageAssets {
       throw error
     }
   }
-  response(request: Request): Response {
+  async response(request: Request): Promise<Response> {
     const url = new URL(request.url)
     const match = /^\/([0-9a-f-]{36})\.png$/i.exec(url.pathname)
     if (request.method !== 'GET' || url.host !== 'local' || url.username || url.password || url.search || url.hash || !match || !imageAssetIdSchema.safeParse(match[1]).success) return new Response(null, { status: 404 })
     try {
-      return new Response(new Uint8Array(readFileSync(this.file(match[1]))), { headers: { 'content-type': 'image/png', 'x-content-type-options': 'nosniff', 'cache-control': 'private, max-age=31536000, immutable', 'access-control-allow-origin': '*' } })
+      return new Response(new Uint8Array(await readFile(this.file(match[1]))), { headers: { 'content-type': 'image/png', 'x-content-type-options': 'nosniff', 'cache-control': 'private, max-age=31536000, immutable', 'access-control-allow-origin': '*' } })
     } catch (error) {
       return new Response(null, { status: (error as NodeJS.ErrnoException).code === 'ENOENT' ? 404 : 500 })
     }
