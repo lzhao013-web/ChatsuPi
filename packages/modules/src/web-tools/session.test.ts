@@ -175,3 +175,18 @@ it('网页读取拒绝非公开地址和带凭据的链接，取消后不发送�
   await expect(fetch({ url }, undefined, controller.signal)).rejects.toThrow()
   expect(request).not.toHaveBeenCalled()
 })
+
+it('支持读取 Markdown、JSON、XML 与 CSV 纯文本，仍拒绝二进制附件', async () => {
+  const { fetch } = fixture()
+  for (const [contentType, text] of [
+    ['text/markdown; charset=utf-8', '# 文档标题\n正文内容'],
+    ['application/json', '{"ok":true}'],
+    ['application/rss+xml', '<rss><channel><title>订阅</title></channel></rss>'],
+    ['text/csv', 'a,b\n1,2'],
+  ] as const) {
+    request.mockResolvedValueOnce({ status: 200, contentType, url, text })
+    expect(await fetch({ url })).toMatchObject({ text })
+  }
+  request.mockResolvedValueOnce({ status: 200, contentType: 'application/pdf', url, text: '%PDF' })
+  await expect(fetch({ url })).rejects.toThrow('仅支持静态 HTML、纯文本、Markdown、JSON 与 XML 网页')
+})

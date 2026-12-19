@@ -20,15 +20,20 @@ async function readPage(request: HttpRequest, url: string, signal: AbortSignal):
   if (status === 402) throw new WebError('目标网站要求付费（HTTP 402）')
   if (status === 429) throw new WebError('目标网站限制了请求频率（HTTP 429），请稍后重试')
   if (status < 200 || status >= 300) throw new WebError(`目标网站返回 HTTP ${status}`)
+  const mime = response.contentType.split(';', 1)[0].trim().toLowerCase()
+  const isHtml = mime === 'text/html' || mime === 'application/xhtml+xml'
+  const isPlainText = mime === 'text/plain' || mime === 'text/markdown' || mime === 'text/x-markdown'
+    || mime === 'text/csv' || mime === 'text/xml' || mime === 'application/json' || mime === 'application/xml'
+    || /^application\/[a-z0-9.+-]+\+(?:json|xml)$/i.test(mime)
   let title = '', text: string
-  if (/text\/html|application\/xhtml\+xml/i.test(response.contentType)) {
+  if (isHtml) {
     const $ = load(response.text)
     title = $('title').first().text().trim().slice(0, 300)
     $('script,style,noscript,iframe,svg,form,nav,footer,header').remove()
     $('p,div,li,br,h1,h2,h3,h4,pre,tr').append('\n')
     text = ($('main').first().length ? $('main').first() : $('article').first().length ? $('article').first() : $('body')).text().replace(/[\t ]+/g, ' ').replace(/\n\s*\n/g, '\n\n').trim()
-  } else if (/^text\/plain/i.test(response.contentType)) text = response.text
-  else throw new WebError('仅支持静态 HTML 与纯文本网页，不执行脚本或读取附件')
+  } else if (isPlainText) text = response.text
+  else throw new WebError('仅支持静态 HTML、纯文本、Markdown、JSON 与 XML 网页，不执行脚本或读取附件')
   return { title, url: response.url, text }
 }
 

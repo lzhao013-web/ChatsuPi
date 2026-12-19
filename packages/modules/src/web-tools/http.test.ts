@@ -5,7 +5,7 @@ vi.mock('undici', () => ({ fetch: boundary.fetch, Agent: class {
   constructor(config: typeof boundary.configs[number]) { boundary.configs.push(config) }
   close = boundary.close
 } }))
-import { publicDownload, publicRequest } from './http'
+import { decodeResponseText, publicDownload, publicRequest } from './http'
 beforeEach(() => {
   boundary.lookup.mockReset(); boundary.fetch.mockReset(); boundary.close.mockReset(); boundary.configs.length = 0
   boundary.lookup.mockResolvedValue([{ address: '93.184.215.14', family: 4 }]); boundary.close.mockResolvedValue(undefined)
@@ -70,6 +70,18 @@ describe('公共 HTTP 连接边界', () => {
     boundary.fetch.mockClear(); const controller = new AbortController(); controller.abort()
     await expect(publicRequest({ url: 'https://example.com', signal: controller.signal })).rejects.toThrow()
     expect(boundary.fetch).not.toHaveBeenCalled()
+  })
+  it('按响应头与文档声明解码非 UTF-8 网页，遇到不支持编码直接报错', () => {
+    // GBK 编码的 "你好" = C4 E3 BA C3
+    const gbkHello = new Uint8Array([0xc4, 0xe3, 0xba, 0xc3])
+    expect(decodeResponseText(gbkHello, 'text/plain; charset=gbk')).toBe('你好')
+    const htmlPrefix = Buffer.from('<!doctype html><meta charset="gb18030"><p>', 'latin1')
+    const htmlSuffix = Buffer.from('</p>', 'latin1')
+    expect(decodeResponseText(Buffer.concat([htmlPrefix, gbkHello, htmlSuffix]), 'text/html')).toContain('<p>你好</p>')
+    // Shift_JIS 编码的 "テスト" = 83 65 83 58 83 67
+    const sjisXml = Buffer.concat([Buffer.from('<?xml version="1.0" encoding="shift_jis"?><t>', 'latin1'), Buffer.from([0x83, 0x65, 0x83, 0x58, 0x83, 0x67]), Buffer.from('</t>', 'latin1')])
+    expect(decodeResponseText(sjisXml, 'application/xml')).toContain('<t>テスト</t>')
+    expect(() => decodeResponseText(gbkHello, 'text/plain; charset=x-unknown-encoding')).toThrow('不支持的字符编码')
   })
 })
 

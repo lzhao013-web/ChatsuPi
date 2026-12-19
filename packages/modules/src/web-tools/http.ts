@@ -25,7 +25,7 @@ export function publicUrl(value: string): URL {
 export interface HttpInput { url: string; signal: AbortSignal; body?: string; headers?: Record<string, string>; redirects?: boolean; proxyUrl?: string }
 export interface HttpOutput { status: number; text: string; url: string; contentType: string }
 export type HttpRequest = (input: HttpInput) => Promise<HttpOutput>
-export interface DownloadInput { url: string; signal: AbortSignal; maxBytes: number; onProgress?: (loaded: number, total: number | null) => void }
+export interface DownloadInput { url: string; signal: AbortSignal; maxBytes: number; proxyUrl?: string; onProgress?: (loaded: number, total: number | null) => void }
 export interface DownloadOutput { status: number; url: string; contentType: string; bytes: Uint8Array }
 export type HttpDownload = (input: DownloadInput) => Promise<DownloadOutput>
 
@@ -50,7 +50,38 @@ async function collect(response: FetchResponse, maxBytes: number, onProgress?: (
   }
   return Buffer.concat(parts)
 }
-const readText = async (response: FetchResponse) => new TextDecoder().decode(await collect(response, 2 * 1024 * 1024))
+const webUserAgent = 'ChatsuPi/0.8'
+
+function headerCharset(contentType: string): string | null {
+  const match = /;\s*charset\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s;]+))/i.exec(contentType)
+  const value = (match?.[1] ?? match?.[2] ?? match?.[3] ?? '').trim()
+  return value || null
+}
+
+function sniffDocumentCharset(bytes: Uint8Array, contentType: string): string | null {
+  const head = new TextDecoder('latin1').decode(bytes.subarray(0, 4096))
+  if (/text\/html|application\/xhtml\+xml/i.test(contentType)) {
+    const meta = /<meta\b[^>]*\bcharset\s*=\s*["']?\s*([a-zA-Z0-9._-]+)/i.exec(head)
+    if (meta?.[1]) return meta[1]
+  }
+  if (/xml/i.test(contentType)) {
+    const xml = /<\?xml\b[^>]*\bencoding\s*=\s*["']([a-zA-Z0-9._-]+)["']/i.exec(head)
+    if (xml?.[1]) return xml[1]
+  }
+  return null
+}
+
+export function decodeResponseText(bytes: Uint8Array, contentType: string): string {
+  const declared = headerCharset(contentType) ?? sniffDocumentCharset(bytes, contentType)
+  if (!declared) return new TextDecoder('utf-8').decode(bytes)
+  try {
+    return new TextDecoder(declared).decode(bytes)
+  } catch {
+    throw new WebError(`目标网页使用了不支持的字符编码：${declared}`)
+  }
+}
+
+const readText = async (response: FetchResponse) => decodeResponseText(await collect(response, 2 * 1024 * 1024), response.headers.get('content-type') ?? '')
 const readBytes = async (response: FetchResponse, maxBytes: number, onProgress?: (loaded: number, total: number | null) => void) => new Uint8Array(await collect(response, maxBytes, onProgress))
 
 function pinnedDispatcher(url: URL, records: LookupAddress[], proxyUrl?: string) {
@@ -85,7 +116,7 @@ async function publicFetch<T>(input: HttpInput, read: (response: FetchResponse) 
       const dispatcher = pinnedDispatcher(url, records, input.proxyUrl)
       try {
         const response = await fetch(url, { dispatcher, signal: input.signal, redirect: 'manual', method: input.body === undefined ? 'GET' : 'POST',
-          headers: { 'User-Agent': 'ChatsuPi/0.6', ...input.headers }, ...(input.body === undefined ? {} : { body: input.body }) })
+          headers: { 'User-Agent': webUserAgent, ...input.headers }, ...(input.body === undefined ? {} : { body: input.body }) })
         if (response.status >= 300 && response.status < 400) {
           await response.body?.cancel()
           if (!input.redirects || hop === 3 || !response.headers.get('location')) throw new WebError('接口跳转被拒绝或网页跳转次数超限')
@@ -121,8 +152,8 @@ export const publicRequest: HttpRequest = async (input) => {
 }
 
 /** 与网页读取共用地址与跳转限制，按字节读取并由调用方限制大小。 */
-export const publicDownload: HttpDownload = async ({ url, signal, maxBytes, onProgress }) => {
-  const { value, ...rest } = await publicFetch({ url, signal, redirects: true }, (response) => readBytes(response, maxBytes, onProgress))
+export const publicDownload: HttpDownload = async ({ url, signal, maxBytes, proxyUrl, onProgress }) => {
+  const { value, ...rest } = await publicFetch({ url, signal, redirects: true, proxyUrl }, (response) => readBytes(response, maxBytes, onProgress))
   return { ...rest, bytes: value }
 }
 
