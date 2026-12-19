@@ -1,5 +1,5 @@
 import { SettingsSection, SettingSwitch } from '../components/ui/settings'
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, Boxes, ChevronDown, FlaskConical, Gauge, HardDrive, Image, MessageSquare, Search, X } from 'lucide-react'
 import { globalAppearanceSchema, type GlobalAppearance } from '@chatsupi/core/appearance'
 import type { ChatCommand, ChatState, SessionSummary } from '@chatsupi/core/chat-contracts'
@@ -60,41 +60,75 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
     else if (categoryToggle.current?.checkVisibility() && !budgetFocus) categoryToggle.current.focus()
   }, [page, showCategories, budgetFocus])
   const { ask, discard, confirmDialog } = useConfirm()
-  const dirty = JSON.stringify(config) !== JSON.stringify(state.global) || Object.values(keys).some(Boolean)
+  // 按切片记忆脏状态，只在对应配置分支引用变化时序列化对比，避免编辑大型世界书或状态面板时每敲一字全量 stringify。
+  const keysDirty = useMemo(() => Object.values(keys).some(Boolean), [keys])
+  const modelsDirty = useMemo(() =>
+    config.defaultModelProfileId !== state.global.defaultModelProfileId
+    || keysDirty
+    || (config.connections !== state.global.connections && JSON.stringify(config.connections) !== JSON.stringify(state.global.connections))
+    || (config.models !== state.global.models && JSON.stringify(config.models) !== JSON.stringify(state.global.models))
+    || (config.modelPicker !== state.global.modelPicker && JSON.stringify(config.modelPicker) !== JSON.stringify(state.global.modelPicker)),
+  [config.defaultModelProfileId, config.connections, config.models, config.modelPicker, state.global.defaultModelProfileId, state.global.connections, state.global.models, state.global.modelPicker, keysDirty])
+  const chatDirty = config.chatPreferences.sendShortcut !== state.global.chatPreferences.sendShortcut
+    || config.chatPreferences.autoSessionTitle !== state.global.chatPreferences.autoSessionTitle
+    || config.chatPreferences.notifyReplyCompleted !== state.global.chatPreferences.notifyReplyCompleted
+    || config.chatPreferences.notifyToolApproval !== state.global.chatPreferences.notifyToolApproval
+    || config.chatPreferences.downloadTokenizers !== state.global.chatPreferences.downloadTokenizers
+  const budgetDirty = useMemo(() =>
+    (config.runBudget !== state.global.runBudget && JSON.stringify(config.runBudget ?? null) !== JSON.stringify(state.global.runBudget ?? null))
+    || (config.operationTimeouts !== state.global.operationTimeouts && JSON.stringify(config.operationTimeouts ?? null) !== JSON.stringify(state.global.operationTimeouts ?? null)),
+  [config.runBudget, config.operationTimeouts, state.global.runBudget, state.global.operationTimeouts])
+  const appearanceDirty = useMemo(() =>
+    config.appearance !== state.global.appearance && JSON.stringify(config.appearance ?? null) !== JSON.stringify(state.global.appearance ?? null),
+  [config.appearance, state.global.appearance])
+  const experimentalDirty = config.hideExperimentalModules !== state.global.hideExperimentalModules
+    || config.autoApproveAllTools !== state.global.autoApproveAllTools
+  const networkProxyDirty = config.webProxyUrl !== state.global.webProxyUrl
+  const imagePresetsDirty = useMemo(() =>
+    config.imagePresets !== state.global.imagePresets && JSON.stringify(config.imagePresets ?? []) !== JSON.stringify(state.global.imagePresets ?? []),
+  [config.imagePresets, state.global.imagePresets])
+  const speechDirty = useMemo(() =>
+    (config.speechService !== state.global.speechService && JSON.stringify(config.speechService) !== JSON.stringify(state.global.speechService))
+    || (config.voiceLibrary !== state.global.voiceLibrary && JSON.stringify(config.voiceLibrary ?? []) !== JSON.stringify(state.global.voiceLibrary ?? [])),
+  [config.speechService, config.voiceLibrary, state.global.speechService, state.global.voiceLibrary])
+  const randomSourcesDirty = useMemo(() =>
+    config.randomSources !== state.global.randomSources && JSON.stringify(config.randomSources ?? []) !== JSON.stringify(state.global.randomSources ?? []),
+  [config.randomSources, state.global.randomSources])
+  const characterProfilesDirty = useMemo(() =>
+    config.characterProfiles !== state.global.characterProfiles && JSON.stringify(config.characterProfiles ?? []) !== JSON.stringify(state.global.characterProfiles ?? []),
+  [config.characterProfiles, state.global.characterProfiles])
+  const statusPanelsDirty = useMemo(() =>
+    config.statusPanels !== state.global.statusPanels && JSON.stringify(config.statusPanels ?? []) !== JSON.stringify(state.global.statusPanels ?? []),
+  [config.statusPanels, state.global.statusPanels])
+  const worldBooksDirty = useMemo(() =>
+    config.worldBooks !== state.global.worldBooks && JSON.stringify(config.worldBooks ?? []) !== JSON.stringify(state.global.worldBooks ?? []),
+  [config.worldBooks, state.global.worldBooks])
+  const personasDirty = useMemo(() =>
+    config.defaultUserPersonaId !== state.global.defaultUserPersonaId
+    || (config.personas !== state.global.personas && JSON.stringify(config.personas) !== JSON.stringify(state.global.personas)),
+  [config.defaultUserPersonaId, config.personas, state.global.defaultUserPersonaId, state.global.personas])
+  const dirty = modelsDirty || chatDirty || budgetDirty || appearanceDirty || experimentalDirty
+    || networkProxyDirty || imagePresetsDirty || speechDirty || randomSourcesDirty
+    || characterProfilesDirty || statusPanelsDirty || worldBooksDirty || personasDirty
   const addingConnection = config.connections.some(connection =>
     !state.global.connections.some(item => item.id === connection.id) && !config.models.some(model => model.connectionId === connection.id))
   const configuringConnection = page === 'models' && !showModelPicker && (addingConnection || Object.values(keys).some(key => key.trim()))
   const pageDirty = (id: SettingsPage): boolean => {
-    if (id === 'models') {
-      return JSON.stringify(config.connections) !== JSON.stringify(state.global.connections)
-        || JSON.stringify(config.models) !== JSON.stringify(state.global.models)
-        || JSON.stringify(config.modelPicker) !== JSON.stringify(state.global.modelPicker)
-        || config.defaultModelProfileId !== state.global.defaultModelProfileId
-        || Object.values(keys).some(Boolean)
-    }
-    if (id === 'chat') return config.chatPreferences.sendShortcut !== state.global.chatPreferences.sendShortcut
-      || config.chatPreferences.autoSessionTitle !== state.global.chatPreferences.autoSessionTitle
-      || config.chatPreferences.notifyReplyCompleted !== state.global.chatPreferences.notifyReplyCompleted
-      || config.chatPreferences.notifyToolApproval !== state.global.chatPreferences.notifyToolApproval
-      || config.chatPreferences.downloadTokenizers !== state.global.chatPreferences.downloadTokenizers
-    if (id === 'budget') return JSON.stringify(config.runBudget ?? null) !== JSON.stringify(state.global.runBudget ?? null)
-      || JSON.stringify(config.operationTimeouts ?? null) !== JSON.stringify(state.global.operationTimeouts ?? null)
-    if (id === 'appearance') return JSON.stringify(config.appearance ?? null) !== JSON.stringify(state.global.appearance ?? null)
-    if (id === 'experimental') return config.hideExperimentalModules !== state.global.hideExperimentalModules
-      || config.autoApproveAllTools !== state.global.autoApproveAllTools
-    if (modulePages.find(item => item.id === id)?.editor === 'search-credentials') return (id === page && moduleDirty) || config.webProxyUrl !== state.global.webProxyUrl
-    if (modulePages.find(item => item.id === id)?.editor === 'image-presets') return (id === page && moduleDirty) || JSON.stringify(config.imagePresets ?? []) !== JSON.stringify(state.global.imagePresets ?? [])
-    if (modulePages.find(item => item.id === id)?.editor === 'speech-service') return JSON.stringify(config.speechService) !== JSON.stringify(state.global.speechService)
-      || JSON.stringify(config.voiceLibrary ?? []) !== JSON.stringify(state.global.voiceLibrary ?? [])
-    if (modulePages.find(item => item.id === id)?.editor === 'random-sources') return JSON.stringify(config.randomSources ?? []) !== JSON.stringify(state.global.randomSources ?? [])
-    if (modulePages.find((item) => item.id === id)?.editor === 'character-profiles') return JSON.stringify(config.characterProfiles ?? []) !== JSON.stringify(state.global.characterProfiles ?? [])
-    if (modulePages.find((item) => item.id === id)?.editor === 'status-panels') return JSON.stringify(config.statusPanels ?? []) !== JSON.stringify(state.global.statusPanels ?? [])
+    if (id === 'models') return modelsDirty
+    if (id === 'chat') return chatDirty
+    if (id === 'budget') return budgetDirty
+    if (id === 'appearance') return appearanceDirty
+    if (id === 'experimental') return experimentalDirty
+    const editor = modulePages.find((item) => item.id === id)?.editor
+    if (editor === 'search-credentials') return (id === page && moduleDirty) || networkProxyDirty
+    if (editor === 'image-presets') return (id === page && moduleDirty) || imagePresetsDirty
+    if (editor === 'speech-service') return speechDirty
+    if (editor === 'random-sources') return randomSourcesDirty
+    if (editor === 'character-profiles') return characterProfilesDirty
+    if (editor === 'status-panels') return statusPanelsDirty
     if (id === page && independent) return moduleDirty
-    if (modulePages.find((item) => item.id === id)?.editor === 'world-books') return JSON.stringify(config.worldBooks ?? []) !== JSON.stringify(state.global.worldBooks ?? [])
-    if (modulePages.find((item) => item.id === id)?.editor === 'user-personas') {
-      return JSON.stringify(config.personas) !== JSON.stringify(state.global.personas)
-        || config.defaultUserPersonaId !== state.global.defaultUserPersonaId
-    }
+    if (editor === 'world-books') return worldBooksDirty
+    if (editor === 'user-personas') return personasDirty
     return false
   }
   const cancel = async () => {
@@ -171,7 +205,7 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
   const matchesNav = (text: string) => !navWords.length || navWords.every((word) => text.toLocaleLowerCase().includes(word))
   const visibleAppPages = applicationPages.filter(({ label, keywords }) => matchesNav(`${label} ${keywords}`))
   const visibleModulePages = modulePages.filter(({ label, description, editor }) => matchesNav(`${label} ${description} ${moduleSettingsKeywords(editor)}`))
-  const onlyClose = independent || (page === 'local-data' && !dirty)
+  const onlyClose = (independent || page === 'local-data') && !dirty
   return <><Dialog title="全局设置" bare className="global-settings-dialog"
     headerContent={<button ref={categoryToggle} type="button" className="settings-category-toggle" disabled={busy}
       aria-label="设置分类" aria-expanded={showCategories} onClick={() => setShowCategories(!showCategories)}>
@@ -317,7 +351,7 @@ export function GlobalSettings({ state, save, close, initialPage = 'models', sho
           {modulePage && <ModuleSettings definition={modulePage} state={state} config={config} change={setConfig} save={save} act={act} markDirty={setModuleDirty} />}
         </div>
         <footer className="settings-footer">
-          <p className="settings-save-state">{busy ? '正在处理…' : configuringConnection ? '保存所有全局修改，留在此页继续配置' : page === 'local-data' ? dirty ? '其他页面有未保存的修改' : '' : moduleDirty ? '凭据尚未保存' : independent ? '凭据独立保存' : dirty ? '有未保存的修改' : '修改后保存生效'}{independent && dirty && <span>其他页面仍有未保存的修改</span>}</p>
+          <p className="settings-save-state">{busy ? '正在处理…' : configuringConnection ? '保存所有全局修改，留在此页继续配置' : page === 'local-data' ? dirty ? '其他页面有未保存的修改' : '' : moduleDirty ? '凭据尚未保存' : independent ? dirty ? '其他页面仍有未保存的修改，可直接保存全局设置' : '凭据独立保存' : dirty ? '有未保存的修改' : '修改后保存生效'}</p>
           <div className="settings-footer-actions">{onlyClose ? <Button type="button" variant="secondary" onClick={dismiss}>{returnLabel ? '返回' : '关闭'}</Button> : <>
             {!configuringConnection && dirty && <Button type="button" variant="quiet" onClick={() => void submit(false)}>保存并继续</Button>}
             <Button type="button" variant="secondary" onClick={dismiss}>取消</Button>
