@@ -7,22 +7,30 @@ import { Button } from '../components/ui/button'
 import { tooltipProps } from '../components/ui/tooltip'
 import { AssetImage } from './Appearance'
 
-export function AttachImageButton({ add, report, pending }: { add: (ids: string[]) => void; report: (error: string) => void; pending: (busy: boolean) => void }) {
+export async function importImageFiles(files: File[], add: (ids: string[]) => void, report: (error: string) => void, pending: (busy: boolean) => void) {
+  if (!files.length) return
+  pending(true)
+  try {
+    const ids: string[] = []
+    for (const file of files) {
+      if (file.size > maxImageImportBytes) throw new Error(`「${file.name || '图片'}」超过 16 MiB，请缩小后再添加。`)
+      ids.push(await window.chatsupiImages.importImage(new Uint8Array(await file.arrayBuffer())))
+    }
+    add(ids)
+  } catch (cause) { report(cause instanceof Error ? cause.message : '图片导入失败。') }
+  finally { pending(false) }
+}
+
+export function AttachImageButton({ add, report, pending, disabled = false }: { add: (ids: string[]) => void; report: (error: string) => void; pending: (busy: boolean) => void; disabled?: boolean }) {
   const input = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
+  const locked = busy || disabled
   async function attach(files: File[]) {
-    setBusy(true); pending(true)
-    try {
-      const ids: string[] = []
-      for (const file of files) {
-        if (file.size > maxImageImportBytes) throw new Error(`「${file.name}」超过 16 MiB，请缩小后再添加。`)
-        ids.push(await window.chatsupiImages.importImage(new Uint8Array(await file.arrayBuffer())))
-      }
-      add(ids)
-    } catch (cause) { report(cause instanceof Error ? cause.message : '图片导入失败。') }
-    finally { setBusy(false); pending(false) }
+    setBusy(true)
+    try { await importImageFiles(files, add, report, pending) }
+    finally { setBusy(false) }
   }
-  return <><button type="button" className="icon-button" aria-label="添加图片" title={busy ? '正在导入图片…' : '添加图片'} {...tooltipProps({ label: busy ? '正在导入图片…' : '添加图片', side: 'top' })} disabled={busy} onClick={() => input.current?.click()}><ImagePlus size={17} aria-hidden="true" /></button>
+  return <><button type="button" className="icon-button" aria-label="添加图片" title={locked ? '正在导入图片…' : '添加图片（支持粘贴或拖拽 PNG / JPEG）'} {...tooltipProps({ label: locked ? '正在导入图片…' : '添加图片', detail: locked ? undefined : '支持粘贴或拖拽', side: 'top' })} disabled={locked} onClick={() => input.current?.click()}><ImagePlus size={17} aria-hidden="true" /></button>
     <input ref={input} hidden type="file" aria-label="选择本地图片" multiple accept="image/png,image/jpeg" onChange={e => {
       const files = Array.from(e.target.files ?? []); e.target.value = ''; if (files.length) void attach(files)
     }} /></>

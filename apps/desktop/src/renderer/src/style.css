@@ -1167,6 +1167,11 @@ pre { margin: 8px 0 0; max-height: 280px; overflow: auto; font-family: var(--fon
   border-color: var(--accent-strong);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand-accent) 15%, transparent), 0 4px 16px -4px rgb(var(--shadow-rgb) / .08);
 }
+.composer-shell[data-dragging='true'] {
+  border-color: var(--accent-strong);
+  background: color-mix(in srgb, var(--primary-soft) 55%, var(--surface));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand-accent) 22%, transparent), 0 4px 16px -4px rgb(var(--shadow-rgb) / .08);
+}
 .composer-shell > textarea {
   display: block; resize: none; field-sizing: content; min-height: 48px; max-height: 180px; padding: 14px 18px 6px;
   border: 0; border-radius: var(--radius-panel) var(--radius-panel) 0 0; background: transparent;

@@ -1,4 +1,4 @@
-import { useId, useState, type RefObject, type ReactNode } from 'react'
+import { useId, useRef, useState, type ClipboardEvent, type DragEvent, type RefObject, type ReactNode } from 'react'
 import { ArrowDown, Layers3, Minimize, Play, RotateCcw, Send, Sparkles, Square, X } from 'lucide-react'
 import type { ContextBudget, SessionChatState, RunIntent } from '@chatsupi/core/chat-contracts'
 import { defaultAutoReplyLimit } from '@chatsupi/core/configuration'
@@ -11,7 +11,7 @@ import { referenceLabel } from './ConfigurationGuide'
 import { ContextUsage } from './ContextUsage'
 import { ComposerModelPicker } from './ComposerModelPicker'
 import { ComposerNotices } from './ComposerNotices'
-import { AttachImageButton } from './ChatImages'
+import { AttachImageButton, importImageFiles } from './ChatImages'
 import { AssetImage } from './Appearance'
 import { SceneSpeakerPicker } from './SceneSpeakerPicker'
 import type { useComposerDraft } from './useComposerDraft'
@@ -47,7 +47,54 @@ export function Composer({ state, actions, draftState, generation, setEditor, ed
   const { active, phase, generationBlocked, canSend, canConnect, statusPending, statusFailed, modelChoosesSpeaker } = generation
   const { images, references, text: draft, hasDraft, intent: composerIntent, composing, composerRef, attachImages } = draftState
   const [importingImages, setImportingImages] = useState(false)
+  const [draggingImages, setDraggingImages] = useState(false)
+  const dragDepth = useRef(0)
   const modelBlockerId = useId()
+  const attachFiles = (files: File[]) => {
+    if (importingImages) return
+    const targetSessionId = session.id
+    void importImageFiles(files, ids => attachImages(targetSessionId, ids), setError, setImportingImages)
+  }
+  const handlePaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    const items = Array.from(event.clipboardData.items ?? [])
+    const imageFiles = items.filter(item => item.kind === 'file' && item.type.startsWith('image/')).map(item => item.getAsFile()).filter((file): file is File => file !== null)
+    const files = imageFiles.length ? imageFiles : Array.from(event.clipboardData.files ?? []).filter(file => file.type.startsWith('image/'))
+    if (!files.length) return
+    // 同时含纯文本（例如从网页复制图文）时保留默认文字粘贴，避免吞掉正文。
+    if (event.clipboardData.getData('text/plain')) return
+    event.preventDefault()
+    attachFiles(files)
+  }
+  const hasFiles = (event: DragEvent<HTMLDivElement>) => Array.from(event.dataTransfer.types ?? []).includes('Files')
+  const handleDragEnter = (event: DragEvent<HTMLDivElement>) => {
+    if (!hasFiles(event)) return
+    event.preventDefault()
+    dragDepth.current += 1
+    setDraggingImages(true)
+  }
+  const handleDragOver = (event: DragEvent<HTMLDivElement>) => {
+    if (!hasFiles(event)) return
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'copy'
+  }
+  const handleDragLeave = (event: DragEvent<HTMLDivElement>) => {
+    if (!hasFiles(event)) return
+    dragDepth.current = Math.max(0, dragDepth.current - 1)
+    if (dragDepth.current === 0) setDraggingImages(false)
+  }
+  const handleDrop = (event: DragEvent<HTMLDivElement>) => {
+    if (!hasFiles(event)) return
+    event.preventDefault()
+    dragDepth.current = 0
+    setDraggingImages(false)
+    const dropped = Array.from(event.dataTransfer.files ?? [])
+    const imageFiles = dropped.filter(file => file.type.startsWith('image/') || /\.(?:png|jpe?g)$/iu.test(file.name))
+    if (!imageFiles.length) {
+      setError('请拖入 PNG 或 JPEG 图片文件。')
+      return
+    }
+    attachFiles(imageFiles)
+  }
   const openPreview = (intent: RunIntent = composerIntent()) => setEditor({ kind: 'input-preview', intent })
   const resume = !active && !sceneTurn ? state.generation.resume : null
   const retry = !active && !sceneTurn ? state.generation.retry : null
@@ -110,13 +157,15 @@ export function Composer({ state, actions, draftState, generation, setEditor, ed
         </>}
       </div>}
     </div>}
-    <div className="composer-shell">
+    <div className="composer-shell" data-dragging={draggingImages || undefined}
+      onDragEnter={handleDragEnter} onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={handleDrop}>
     {(images.length > 0 || references.length > 0) && <div className="composer-attachments">
       {images.map((id, i) => <div key={id} className="composer-image"><AssetImage id={id} alt={`待发送图片 ${i + 1}`} className="composer-image-thumb" /><button type="button" aria-label={`移除图片 ${i + 1}`} onClick={() => draftState.removeImage(session.id, id)}><X size={13} /></button></div>)}
       {references.map(ref => <div key={`${ref.kind}:${ref.id}`} className="composer-attachment-chip"><span>{referenceLabel(ref)}</span><button type="button" className="text-button" aria-label={`移除草稿引用：${referenceLabel(ref)}`} onClick={() => draftState.removeReference(session.id, ref)}>移除</button></div>)}
     </div>}
     <textarea ref={composerRef} aria-label="输入消息" aria-description={submitHint} title={submitHint} rows={1} placeholder={session.messages.length === 1 && session.messages[0].author === 'initial' && state.executions.length === 0 ? '输入回应，或留空点击右侧「生成回复」继续…' : '输入消息…'} value={draft}
       onChange={(event) => draftState.setText(session.id, event.target.value)}
+      onPaste={handlePaste}
       onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }}
       onKeyDown={(event) => {
         if (event.nativeEvent.isComposing || composing.current) return
@@ -141,7 +190,7 @@ export function Composer({ state, actions, draftState, generation, setEditor, ed
       }} />
     <div className="composer-toolbar">
       <div className="composer-status">
-        <AttachImageButton add={ids => attachImages(session.id, ids)} report={setError} pending={setImportingImages} />
+        <AttachImageButton disabled={importingImages} add={ids => attachImages(session.id, ids)} report={setError} pending={setImportingImages} />
         {exitImmersive ? <button type="button" className="text-button exit-immersive" title="退出沉浸阅读（Esc）" {...tooltipProps({ label: '退出沉浸阅读', shortcut: 'Esc', side: 'top' })} onClick={exitImmersive}>
           <Minimize size={14} aria-hidden="true" />退出沉浸阅读
         </button> : <ContextUsage key={`usage-${session.id}`} state={state} hasDraft={hasDraft}
