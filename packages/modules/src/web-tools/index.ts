@@ -52,7 +52,7 @@ export function webTools(readKey: (provider: 'tavily' | 'exa') => string, hasKey
       const request: HttpRequest = input => publicRequest({ ...input, proxyUrl })
       const route = proxyUrl ? `（经代理 ${proxyUrl}）` : ''
       const tools: ToolContribution[] = []
-      if (config.search) tools.push({ toolId: 'search', scopeIdentity: JSON.stringify([config.provider, proxyUrl]), ...(!hasKey(config.provider) ? { issue: `请在“全局设置 → 模块 → 网络工具”中配置 ${config.provider} API Key`, issueAction: 'module-settings' } : {}), scope: async raw => {
+      if (config.search) tools.push({ toolId: 'search', executionMode: 'parallel', scopeIdentity: JSON.stringify([config.provider, proxyUrl]), ...(!hasKey(config.provider) ? { issue: `请在“全局设置 → 模块 → 网络工具”中配置 ${config.provider} API Key`, issueAction: 'module-settings' } : {}), scope: async raw => {
         parseToolArguments(searchArgs, raw)
         return `${config.provider} 搜索服务：查询发送至 ${endpoints[config.provider]}${route}，结果发送给当前模型，可能产生费用`
       },
@@ -69,9 +69,9 @@ export function webTools(readKey: (provider: 'tavily' | 'exa') => string, hasKey
             try { key = readKey(config.provider) } catch { throw new WebError(`${config.provider} API Key 无法读取，请重新保存`) }
             return output(await searchWeb(request, config.provider, key, parseToolArguments(searchArgs, args), signal!))
           } } })
-      if (config.fetch) tools.push({ toolId: 'fetch', scopeIdentity: proxyUrl ?? null,
+      if (config.fetch) tools.push({ toolId: 'fetch', executionMode: 'parallel', scopeIdentity: proxyUrl ?? null,
         scope: async (args) => `读取公开网站 ${publicUrl(fetchArgs.parse(args).url).origin}${route}，正文发送给当前模型`,
-        tool: { name: 'web_fetch', label: '读取网页', description: 'Read static public HTML or plain text. Copy next to continue the same snapshot, or use find for excerpts. No login, scripts, attachments or private network.', parameters: z.toJSONSchema(fetchArgs, { io: 'input' }),
+        tool: { name: 'web_fetch', label: '读取网页', description: 'Read static public HTML, plain text, Markdown, JSON or XML. Copy next to continue the same snapshot, or use find for excerpts. No login, scripts, attachments or private network.', parameters: z.toJSONSchema(fetchArgs, { io: 'input' }),
           approvalPolicy: args => {
             const origin = publicUrl(fetchArgs.parse(args).url).origin
             return { notice: `应用会向目标网站发请求${route}，并把读取结果发送给当前模型。`, rules: [

@@ -113,4 +113,89 @@ describe('pi 原生工具循环', () => {
     expect(entry.execute).toHaveBeenCalledTimes(2)
     expect(onEvent.mock.calls.filter(([event]) => event.type === 'tool_execution_start')).toHaveLength(2)
   })
+
+  it('整批声明 parallel 时串行审批、并发执行并按原顺序回填结果；混入默认串行工具时退回串行', async () => {
+    const approvalOrder: string[] = []
+    let active = 0, peak = 0
+    const releases = new Map<string, () => void>()
+    const parallelTool: AgentTool = {
+      ...tool(vi.fn<AgentTool['execute']>(async (id) => {
+        active += 1; peak = Math.max(peak, active)
+        await new Promise<void>((resolve) => { releases.set(id, resolve) })
+        active -= 1
+        return { content: [{ type: 'text', text: `结果-${id}` }], details: undefined }
+      })),
+      name: 'parallel_tool',
+      executionMode: 'parallel',
+    }
+    const batch = assistant('')
+    batch.stopReason = 'toolUse'
+    batch.content = [
+      { type: 'toolCall', id: 'p1', name: 'parallel_tool', arguments: { value: '1' } },
+      { type: 'toolCall', id: 'p2', name: 'parallel_tool', arguments: { value: '2' } },
+    ]
+    let capturedOrder: string[] = []
+    const stream = vi.fn<StreamFn>((_model, context) => {
+      const results = context.messages.filter((m) => m.role === 'toolResult')
+      if (results.length) {
+        capturedOrder = results.map((m) => m.toolCallId)
+        return responseStream(assistant('完成'))
+      }
+      return responseStream(batch)
+    })
+    const runPromise = executeOnce({
+      model: testModel, messages: inputMessages(), signal: new AbortController().signal, options: {}, streamFn: stream,
+      tools: [parallelTool],
+      beforeToolCall: async ({ toolCall }) => {
+        approvalOrder.push(toolCall.id)
+        return undefined
+      },
+    })
+    await vi.waitFor(() => expect(releases.size).toBe(2))
+    expect(approvalOrder).toEqual(['p1', 'p2'])
+    expect(peak).toBe(2)
+    // 后发起的先完成，结果消息仍按调用原顺序回填给模型。
+    releases.get('p2')!()
+    releases.get('p1')!()
+    const result = await runPromise
+    expect(result).toMatchObject({ status: 'succeeded', text: '完成' })
+    expect(capturedOrder).toEqual(['p1', 'p2'])
+
+    // 混入未声明 executionMode 的工具（默认 sequential）时，整批退回串行执行。
+    let mixedActive = 0, mixedPeak = 0
+    const seqTool: AgentTool = {
+      ...tool(vi.fn<AgentTool['execute']>(async () => {
+        mixedActive += 1; mixedPeak = Math.max(mixedPeak, mixedActive)
+        await Promise.resolve()
+        mixedActive -= 1
+        return { content: [{ type: 'text', text: 'seq' }], details: undefined }
+      })),
+      name: 'seq_tool',
+    }
+    const fastParallel: AgentTool = {
+      ...tool(vi.fn<AgentTool['execute']>(async () => {
+        mixedActive += 1; mixedPeak = Math.max(mixedPeak, mixedActive)
+        await new Promise<void>((resolve) => setTimeout(resolve, 15))
+        mixedActive -= 1
+        return { content: [{ type: 'text', text: 'par' }], details: undefined }
+      })),
+      name: 'parallel_tool',
+      executionMode: 'parallel',
+    }
+    const mixedBatch = assistant('')
+    mixedBatch.stopReason = 'toolUse'
+    mixedBatch.content = [
+      { type: 'toolCall', id: 'm1', name: 'parallel_tool', arguments: { value: '1' } },
+      { type: 'toolCall', id: 'm2', name: 'seq_tool', arguments: { value: '2' } },
+    ]
+    const mixedStream = vi.fn<StreamFn>()
+      .mockReturnValueOnce(responseStream(mixedBatch))
+      .mockReturnValueOnce(responseStream(assistant('串行完成')))
+    const mixedResult = await executeOnce({
+      model: testModel, messages: inputMessages(), signal: new AbortController().signal, options: {},
+      streamFn: mixedStream, tools: [fastParallel, seqTool],
+    })
+    expect(mixedResult).toMatchObject({ status: 'succeeded', text: '串行完成' })
+    expect(mixedPeak).toBe(1)
+  })
 })

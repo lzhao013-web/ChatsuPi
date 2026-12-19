@@ -9,12 +9,13 @@ import { inspectStatusStyle, statusStyleEntry, statusValidationMessage, statusRa
 import type { z } from 'zod'
 import type { ModuleDescriptor, ModuleEditor, ModuleGlobalSettings, ShareBinding, WorldBookBinding } from '../contracts/presets'
 import { createHash } from 'node:crypto'
-import type { AgentTool } from '@earendil-works/pi-agent-core'
+import type { AgentTool, ToolExecutionMode } from '@earendil-works/pi-agent-core'
 import type { GrantDuration, GrantRange, ToolChangePreview, ToolImageInput, ToolInfo } from '../contracts/tools'
 import { emptyModuleScope, type ModuleSessionScope, type GlobalConfiguration } from '../contracts/configuration'
 
 export type { ToolImageInput } from '../contracts/tools'
 export type { ImageContent } from '@earendil-works/pi-ai'
+export type { ToolExecutionMode } from '@earendil-works/pi-agent-core'
 export type ModuleToolResult = Awaited<ReturnType<AgentTool['execute']>> & { resources?: ResourcePublication[] }
 export interface ToolExecutionContext {
   modelAcceptsImages: boolean
@@ -65,6 +66,12 @@ export interface ReplyActionsTool extends Omit<AgentTool, 'execute'> {
 }
 export interface ToolContribution<T extends ModuleTool | ReviewableTool | ReplyActionsTool = ModuleTool | ReviewableTool | ReplyActionsTool> {
   toolId: string; issue?: string; issueAction?: ToolInfo['issueAction']; tool: T
+  /**
+   * 声明同批次多个工具调用能否并发执行，默认 'sequential'。
+   * 仅应对无状态冲突的只读查询或独立媒体生成工具设为 'parallel'；
+   * 授权和参数准备仍按顺序逐个完成，同批混入任意 'sequential' 工具时整批退回串行。
+   */
+  executionMode?: ToolExecutionMode
   /** 仅在本轮向主模型提供此工具时，将使用规则作为普通文本追加到系统区。 */
   systemInstruction?: string
   /** 需要按错误类别决定后续操作的工具可选择结构化失败回执。 */

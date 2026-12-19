@@ -185,7 +185,7 @@ export class RunTools {
   tools(context: ToolExecutionContext = { modelAcceptsImages: false }): AgentTool[] {
     const placeable = new Set(this.resolved.flatMap(({ resourceSlots }) => resourceSlots?.map(({ type }) => type) ?? []))
     const acceptsImageResource = this.resolved.some(({ tool }) => 'imageInput' in tool && tool.imageInput)
-    return this.resolved.map(item => ({ ...this.withArgumentCheck(item), execute: async (id, args, signal, update) => {
+    return this.resolved.map(item => ({ ...this.withArgumentCheck(item), executionMode: item.executionMode ?? 'sequential', execute: async (id, args, signal, update) => {
       const { tool, approvalText, info, resourceSlots, onResourcesPublished } = item
       signal?.throwIfAborted()
       const approved = this.approved.get(id)
@@ -269,7 +269,12 @@ export class RunTools {
           part.text = this.failure(call, 'invalid_arguments', part.text.split('\n\nReceived arguments:')[0])
         }
       }
-      if (!['denied', 'cancelled', 'unknown'].includes(call.status)) call.status = event.isError ? 'failed' : 'succeeded'
+      if (event.isError && call.status === 'preparing' && this.approved.delete(event.toolCallId)) {
+        // 并行批次在审批准备阶段中止时，前面已放行但尚未执行的调用按取消结算。
+        call.status = 'cancelled'
+      } else if (!['denied', 'cancelled', 'unknown'].includes(call.status)) {
+        call.status = event.isError ? 'failed' : 'succeeded'
+      }
       call.result = JSON.stringify(event.result); this.save(call)
     } else if (event.type === 'turn_end' && event.message.role === 'assistant') {
       if (!event.toolResults.length || event.toolResults.some(result => result.isError)) this.omitPendingText()

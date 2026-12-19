@@ -31,19 +31,19 @@ export const fileTools: ModuleDefinition<z.infer<typeof configSchema>> = {
       ], notice: '按路径授权可重复访问该路径，包括后续变更。工作目录授权覆盖所有子目录。不同文件操作分别批准。' }
     }
     const tools: ToolContribution[] = []
-    if (config.read) tools.push({ toolId: 'read', scope, tool: {
+    if (config.read) tools.push({ toolId: 'read', executionMode: 'parallel', scope, tool: {
       approvalPolicy: pathPolicy('读取此文件', '读取整个工作目录内的文本文件'),
       name: 'read_file', label: '读取文本文件', description: 'Read a UTF-8 text range inside the authorized directory. Copy next offset/column to continue, including long lines. No binary, links or protected files.',
       parameters: z.toJSONSchema(readArgs, { io: 'input' }),
       execute: async (_id, input, signal) => output(await readFileRange(access, readArgs.parse(input), signal)),
     } })
-    if (config.list) tools.push({ toolId: 'list', scope, tool: {
+    if (config.list) tools.push({ toolId: 'list', executionMode: 'parallel', scope, tool: {
       approvalPolicy: pathPolicy('列出此目录', '列出工作目录及子目录'),
       name: 'list_directory', label: '列出目录', description: 'List authorized directory entries. Copy nextOffset to continue. Excludes links and protected names.',
       parameters: z.toJSONSchema(listArgs, { io: 'input' }),
       execute: async (_id, input, signal) => output(await listDirectory(access, listArgs.parse(input), signal)),
     } })
-    if (config.search) tools.push({ toolId: 'search', scope, tool: {
+    if (config.search) tools.push({ toolId: 'search', executionMode: 'parallel', scope, tool: {
       approvalPolicy: pathPolicy('在此路径下搜索任意文本', '在整个工作目录搜索任意文本'),
       name: 'search_files', label: '搜索目录内文本', description: 'Search literal text in a file or directory, optionally scoped by glob. Returns matching lines, columns and excerpts. Excludes links and protected names. No matches only describes the searched files. Copy nextOffset to continue; read_file retrieves full source.',
       parameters: z.toJSONSchema(searchArgs, { io: 'input' }),

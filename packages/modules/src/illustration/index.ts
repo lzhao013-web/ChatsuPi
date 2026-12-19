@@ -112,7 +112,7 @@ export function illustration(draw: DrawTool): ModuleDefinition<IllustrationConfi
         ? `${limits.minRefs > 0 ? '必须提供' : '可提供'} ${referenceRange(limits)}参考图。references 按顺序填写消息附图或会话插画的 resourceId，或实体素材 ID。本实体素材：${JSON.stringify(sources)}。也可用其他实体的头像、立绘或绘图素材 ID，每次须用户批准。若有 inspect_app_settings 工具，可查询来源实体的 appearance 或 imageLibrary。不要猜测 ID。会话插画（最新生成的在前）：${JSON.stringify(illustrations.filter(i => !i.unlisted).map(({ resourceId, name }) => ({ resourceId, name })))}。也可直接引用本会话之前工具结果中的插画 resourceId。同一轮要先出图再参考它绘图时，等上一批出图成功，再在下次调用的 references 填入结果里注明可用作绘图参考图的 resourceId。在 scene 中说明各图用途。`
         : '不接受参考图。'
       return [{
-        toolId: 'draw', issue,
+        toolId: 'draw', issue, executionMode: 'parallel',
         systemInstruction: draftPrompt ? [
           '<image_generation_rules>',
           '以下规则只适用于 generate_image 的 scene 参数，不适用于普通回复，也不要求你调用绘图工具。',

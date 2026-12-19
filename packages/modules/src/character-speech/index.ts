@@ -45,7 +45,7 @@ function speechTool(config: SpeechModuleConfig, scope: ModuleSessionScope, synth
     }
   }
   return {
-    toolId: 'synthesize', issue: target.issue,
+    toolId: 'synthesize', issue: target.issue, executionMode: 'parallel',
     scopeIdentity: target.issue ? null : JSON.stringify([target.connection, config.voiceId, target.voice.remote, target.voice.reference?.id, target.voice.transcript]),
     scope: async input => {
       parseToolArguments(args, input)

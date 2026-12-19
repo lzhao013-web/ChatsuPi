@@ -83,7 +83,8 @@ export async function executeOnce(input: ExecuteInput): Promise<ExecutionResult>
     if (budget.milliseconds !== undefined && elapsed() >= budget.milliseconds) stopForLimit('milliseconds', elapsed(), budget.milliseconds)
   }
   const timeout = budget.milliseconds === undefined ? undefined : setTimeout(() => stopForLimit('milliseconds', elapsed(), budget.milliseconds!), Math.max(0, budget.milliseconds - elapsed()))
-  const tools = input.tools ?? []
+  // 未显式声明 executionMode 的工具默认按串行保护，避免有副作用的工具在并行模式下产生竞态。
+  const tools = (input.tools ?? []).map(tool => tool.executionMode ? tool : { ...tool, executionMode: 'sequential' as const })
   let failure: ModelFailureDiagnostic | undefined
   let mismatch: NonStreamingMismatch | undefined
   const streamFn = input.outputCarrier ? withOutputCarrier(input.streamFn, input.outputCarrier.tool, input.outputCarrier.onResponse) : input.streamFn
@@ -101,7 +102,7 @@ export async function executeOnce(input: ExecuteInput): Promise<ExecutionResult>
         endedWithTools = succeeded && (!input.requireReplyText || !!text.trim()) && (input.terminalTool === lastCall.name || requestsTurnEnd(lastCall.arguments))
         if (endedWithTools) return { action: 'end' }
       },
-      beforeToolCall: input.beforeToolCall, toolExecution: 'sequential',
+      beforeToolCall: input.beforeToolCall, toolExecution: 'parallel',
       // 已锁定的 SDK 补丁用 0 关闭内部 HTTP 定时器，整个请求的超时由本执行器管理。
       maxRetries: 0, timeoutMs: 0, disableContinuation: true,
       // 只在调用者提供稳定的会话 ID 时启用短时缓存，不受 Pi 长时缓存环境变量影响。
