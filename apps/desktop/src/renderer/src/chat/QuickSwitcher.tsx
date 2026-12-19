@@ -16,9 +16,19 @@ export interface QuickSwitcherEntry {
   action: () => void
 }
 
+const quickSwitcherDefaultLimit = 12
+
 export function filterQuickSwitcherEntries(entries: readonly QuickSwitcherEntry[], query: string): QuickSwitcherEntry[] {
   const words = query.toLowerCase().trim().split(/\s+/).filter(Boolean)
-  if (!words.length) return [...entries]
+  if (!words.length) {
+    // 无关键词时控制首屏条目数量；输入关键词后匹配全量对象，避免旧会话和实体被截断。
+    let sessions = 0, entities = 0
+    return entries.filter((entry) => {
+      if (entry.group === 'session') return ++sessions <= quickSwitcherDefaultLimit
+      if (entry.group === 'entity') return ++entities <= quickSwitcherDefaultLimit
+      return true
+    })
+  }
   return entries.filter((entry) => {
     const haystack = `${entry.title} ${entry.subtitle ?? ''} ${entry.keywords}`.toLowerCase()
     return words.every((word) => haystack.includes(word))
@@ -176,7 +186,7 @@ export function QuickSwitcher({
         action: onGoHome,
       },
     ]
-    return [...sessions.slice(0, 12), ...entityEntries.slice(0, 12), ...commands]
+    return [...sessions, ...entityEntries, ...commands]
   }, [state.sessions, state.pinnedEntityIds, state.session, allEntities, onSelectSession, onSelectEntity, onOpenFind, onOpenSessionSettings, onToggleContext, onToggleImmersive, onCreateEntity, onOpenLibrary, onOpenPresets, onOpenGuide, onOpenSettings, onGoHome])
 
   const filtered = useMemo(() => filterQuickSwitcherEntries(entries, query), [entries, query])

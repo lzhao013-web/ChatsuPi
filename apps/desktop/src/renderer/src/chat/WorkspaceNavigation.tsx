@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState, type ReactNode } from 'react'
+import { Fragment, memo, useMemo, useState, type ReactNode } from 'react'
 import { BookUser, UsersRound, TriangleAlert, ChevronRight, PanelLeftClose, PanelsTopLeft, Pencil, Pin, Plus, Search, Settings2, Sparkles, Trash2, X } from 'lucide-react'
 import type { ChatState, ActiveRun, Scene, Entity, SessionSummary, UnavailableEntity } from '@chatsupi/core/chat-contracts'
 import type { useChat } from './useChat'
@@ -32,7 +32,31 @@ interface Props {
   deleteScene: (scene: Scene) => Promise<boolean>
 }
 
-export function WorkspaceNavigation({ state, actions: { busy, send, execute, setError, phases }, drawers, brand, selectedGroupId,
+export function matchNavigationItem(
+  item: NavigationItem,
+  sessions: readonly Pick<SessionSummary, 'id' | 'title'>[],
+  names: ReadonlyMap<string, string>,
+  words: readonly string[],
+): { matched: boolean; matchedSessionIds: Set<string> | null } {
+  if (!words.length) return { matched: true, matchedSessionIds: null }
+  const ownerTerms = [item.name]
+  if ('scene' in item) for (const id of item.scene.memberIds) {
+    const alias = item.scene.options?.members?.[id]?.name
+    const name = names.get(id)
+    if (alias) ownerTerms.push(alias)
+    if (name) ownerTerms.push(name)
+  }
+  const ownerMatched = words.every((word) => ownerTerms.some((term) => term.toLowerCase().includes(word)))
+  const sessionMatches = sessions.filter((summary) => {
+    const terms = [...ownerTerms, summary.title]
+    return words.every((word) => terms.some((term) => term.toLowerCase().includes(word)))
+  })
+  if (ownerMatched) return { matched: true, matchedSessionIds: null }
+  if (sessionMatches.length) return { matched: true, matchedSessionIds: new Set(sessionMatches.map((s) => s.id)) }
+  return { matched: false, matchedSessionIds: null }
+}
+
+export const WorkspaceNavigation = memo(function WorkspaceNavigation({ state, actions: { busy, send, execute, setError, phases }, drawers, brand, selectedGroupId,
   sessionsByEntity, activeBySession, allEntities, setEntityId, choose, setEditor, openGuide, deleteScene }: Props) {
   const { navigationOpen, navigationCollapsed, closeDrawer, collapseNavigation, desktopNavClose } = drawers
   const { session } = state
@@ -46,22 +70,21 @@ export function WorkspaceNavigation({ state, actions: { busy, send, execute, set
     finally { setRequestedTitles((current) => current.filter((sessionId) => sessionId !== id)) }
   }
   const pinnedEntityIds = useMemo(() => new Set(state.pinnedEntityIds), [state.pinnedEntityIds])
-  const entityFilterWords = entityQuery.toLowerCase().trim().split(/\s+/).filter(Boolean)
+  const entityFilterWords = useMemo(() => entityQuery.toLowerCase().trim().split(/\s+/).filter(Boolean), [entityQuery])
   const sidebar = useMemo(() => sidebarEntities(state), [state])
-  const entries = allEntities.filter(item => 'issue' in item || 'scene' in item || sidebar.has(item.id) || sessionsByEntity.get(item.id)?.some(s => activeBySession.has(s.id)))
+  const entries = useMemo(() => allEntities.filter(item => 'issue' in item || 'scene' in item || sidebar.has(item.id) || sessionsByEntity.get(item.id)?.some(s => activeBySession.has(s.id))), [allEntities, sidebar, sessionsByEntity, activeBySession])
   const names = useMemo(() => new Map(state.entities.map(e => [e.id, e.name])), [state.entities])
-  const visibleEntities = entityFilterWords.length ? entries.filter(item => {
-    const terms = [item.name]
-    if ('scene' in item) for (const id of item.scene.memberIds) {
-      const alias = item.scene.options?.members?.[id]?.name
-      const name = names.get(id)
-      if (alias) terms.push(alias)
-      if (name) terms.push(name)
+  const visibleItems = useMemo(() => {
+    const result: { item: NavigationItem; matchedSessionIds: Set<string> | null }[] = []
+    for (const item of entries) {
+      const entitySessions = sessionsByEntity.get(item.id) ?? []
+      const match = matchNavigationItem(item, entitySessions, names, entityFilterWords)
+      if (match.matched) result.push({ item, matchedSessionIds: match.matchedSessionIds })
     }
-    return entityFilterWords.every(word => terms.some(term => term.toLowerCase().includes(word)))
-  }) : entries
-  const navFilterLabel = state.scenes.length ? '筛选实体或场景' : '筛选实体'
-  const showEntitySearch = allEntities.length >= 6 || entityQuery.length > 0
+    return result
+  }, [entries, sessionsByEntity, names, entityFilterWords])
+  const navFilterLabel = state.scenes.length ? '筛选实体、场景或会话' : '筛选实体或会话'
+  const showEntitySearch = allEntities.length >= 6 || state.sessions.length >= 6 || entityQuery.length > 0
   return <nav id="workspace-navigation" className={`navigation-panel ${navigationOpen ? 'is-open' : ''} ${navigationCollapsed ? 'is-collapsed' : ''}`} aria-label="实体和会话">
     <header className="navigation-header">
       {brand}
@@ -80,13 +103,15 @@ export function WorkspaceNavigation({ state, actions: { busy, send, execute, set
         <input type="search" aria-label={navFilterLabel} placeholder={`${navFilterLabel}…`} value={entityQuery} onChange={(event) => setEntityQuery(event.target.value)} />
       </label>}
       <div className="navigation-list" role="region" aria-label="实体与会话列表">
-        {visibleEntities.map((item, index) => {
-          const entitySessions = sessionsByEntity.get(item.id) ?? []
-          const entityBusy = entitySessions.some((summary) => activeBySession.has(summary.id))
+        {visibleItems.map(({ item, matchedSessionIds }, index) => {
+          const allEntitySessions = sessionsByEntity.get(item.id) ?? []
+          const entitySessions = matchedSessionIds ? allEntitySessions.filter((s) => matchedSessionIds.has(s.id)) : allEntitySessions
+          const entityBusy = allEntitySessions.some((summary) => activeBySession.has(summary.id))
           const pinned = pinnedEntityIds.has(item.id)
-          const nextEntity = visibleEntities[index + 1]
+          const nextEntity = visibleItems[index + 1]?.item
           const showPinDivider = pinned && !!nextEntity && !pinnedEntityIds.has(nextEntity.id)
           const divider = showPinDivider && <div className="entity-pin-divider" role="separator" aria-label="置顶实体分隔线" />
+          const expandSessions = selectedGroupId === item.id || !!matchedSessionIds
           if ('issue' in item) return <Fragment key={item.id}><div className={`entity-group entity-row ${selectedGroupId === item.id ? 'selected' : ''}`}>
             <button type="button" className="entity-button" aria-pressed={selectedGroupId === item.id} title={item.name} onClick={() => {
               setEntityId(item.id); choose(entitySessions[0]?.id ?? null)
@@ -146,7 +171,7 @@ export function WorkspaceNavigation({ state, actions: { busy, send, execute, set
                 togglePin={() => send({ type: 'entity.pin', id: item.id, pinned: !pinned })}
                 remove={deleteItem} />}
             </div>
-            <div id={`entity-sessions-${item.id}`} className="session-list" hidden={selectedGroupId !== item.id}>{entitySessions.map((summary) => {
+            <div id={`entity-sessions-${item.id}`} className="session-list" hidden={!expandSessions}>{entitySessions.map((summary) => {
               const run = activeBySession.get(summary.id)
               const phase = run && (run.awaitingApproval ? 'approval' : phases[run.runId] ?? run.phase)
               return <div className={`session-row ${session?.id === summary.id ? 'selected' : ''}`} key={summary.id}
@@ -185,7 +210,7 @@ export function WorkspaceNavigation({ state, actions: { busy, send, execute, set
         })}
         {!allEntities.length && <p className="hint mt-4">从预设创建后，指令与资料都可以继续增删和独立配置。</p>}
         {!!allEntities.length && !entries.length && <p className="hint mt-3 px-2">实体已收起，可在实体库中重新显示。</p>}
-        {entries.length > 0 && visibleEntities.length === 0 && <p className="hint mt-3 px-2">{state.scenes.length ? '没有匹配的实体或场景。' : '没有匹配的实体。'}<button type="button" className="text-button ml-1" onClick={() => setEntityQuery('')}>清空筛选</button></p>}
+        {entries.length > 0 && visibleItems.length === 0 && <p className="hint mt-3 px-2">{state.scenes.length ? '没有匹配的实体、场景或会话。' : '没有匹配的实体或会话。'}<button type="button" className="text-button ml-1" onClick={() => setEntityQuery('')}>清空筛选</button></p>}
       </div>
     </div>
     <footer className="navigation-footer">
@@ -193,4 +218,4 @@ export function WorkspaceNavigation({ state, actions: { busy, send, execute, set
       <button className="navigation-action" aria-label="全局设置" title={`全局设置（${formatShortcut(['mod', ','])}）`} {...tooltipProps({ label: '全局设置', shortcut: formatShortcut(['mod', ',']), side: 'top' })} onClick={() => setEditor({ kind: 'global' })}><Settings2 size={14} aria-hidden="true" /><span>全局设置</span></button>
     </footer>
   </nav>
-}
+})

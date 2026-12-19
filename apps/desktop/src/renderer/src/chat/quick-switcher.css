@@ -210,6 +210,16 @@
   border-radius: var(--radius-card);
 }
 
+::highlight(chatsupi-find-hit) {
+  background-color: color-mix(in srgb, var(--warning) 32%, transparent);
+  color: inherit;
+}
+
+::highlight(chatsupi-find-current) {
+  background-color: color-mix(in srgb, var(--accent-strong) 42%, transparent);
+  color: var(--foreground);
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .session-find-bar {
     opacity: 1;
