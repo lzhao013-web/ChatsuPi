@@ -17,7 +17,7 @@ import { join } from 'node:path'
 import { homedir } from 'node:os'
 import { storagePaths } from '@chatsupi/core/paths'
 import { openStorage } from './storage'
-import { clearTokenizerFiles, storageDirectories, storageUsage } from './storage-usage'
+import { cleanOrphanImages, clearTokenizerFiles, compactDatabase, storageDirectories, storageUsage } from './storage-usage'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { mkdtemp, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
@@ -102,7 +102,29 @@ async function bootstrap(): Promise<void> {
   await app.whenReady()
   const provider = { kind: 'anthropic', modelId: modelCatalog[0].id } as const
   const maxTokens = modelOutputLimit(modelOutputLimits, provider) ?? unknownModelOutputTokens
-  const store = await openStorage(paths, { provider, maxTokens, temperature: null })
+  const store = await openStorage(paths, { provider, maxTokens, temperature: null }, backgroundTest ? undefined : async (conflict) => {
+    const buttons = conflict.diskValid
+      ? ['保留磁盘上的修改', '用应用挂起版本覆盖（保留备份）', '退出应用']
+      : ['用应用挂起版本覆盖（保留备份）', '退出应用']
+    const detail = [
+      `冲突文件：${conflict.path}`,
+      conflict.diskValid
+        ? '磁盘文件格式有效，可直接保留外部修改；若选择覆盖，磁盘当前文件会先另存为 .bak 备份。'
+        : `${conflict.diskIssue ?? '磁盘文件格式无效。'}若选择覆盖，磁盘当前文件会先另存为 .bak 备份。`,
+    ].join('\n')
+    const { response } = await dialog.showMessageBox({
+      type: 'warning',
+      title: '配置文件存在外部修改冲突',
+      message: `上次未完成发布的配置文件「${conflict.path}」已在外部被修改`,
+      detail,
+      buttons,
+      defaultId: 0,
+      cancelId: buttons.length - 1,
+      noLink: true,
+    })
+    if (conflict.diskValid) return response === 0 ? 'keep-disk' : response === 1 ? 'use-pending' : 'abort'
+    return response === 0 ? 'use-pending' : 'abort'
+  })
   const imageInputs = new ModelImageInputs(paths.state)
   const goCatalogFile = join(paths.state, 'opencode-go-catalog.json')
   if (existsSync(goCatalogFile)) {
@@ -340,7 +362,11 @@ async function bootstrap(): Promise<void> {
     }
     if (items.length) Menu.buildFromTemplate(items).popup({ window })
   })
-  ipcMain.handle(chatChannels.storageUsage, (event) => { assertSender(event); return storageUsage(paths, store.db, store.configs) })
+  ipcMain.handle(chatChannels.storageUsage, (event, protectedImageIds: unknown) => {
+    assertSender(event)
+    const ids = z.array(imageAssetIdSchema).max(2000).optional().parse(protectedImageIds)
+    return storageUsage(paths, store.db, store.configs, ids)
+  })
   ipcMain.handle(chatChannels.openStorageDirectory, async (event, key: unknown) => {
     assertSender(event)
     if (key !== 'config' && key !== 'data' && key !== 'state' && key !== 'cache' && key !== 'legacy') throw new Error('未知的数据目录')
@@ -348,12 +374,36 @@ async function bootstrap(): Promise<void> {
     if (!statSync(directory, { throwIfNoEntry: false })?.isDirectory()) throw new Error('数据目录不存在')
     const error = await shell.openPath(directory); if (error) throw new Error(`无法打开目录：${error}`)
   })
-  ipcMain.handle(chatChannels.clearStorageCache, async (event, kind: unknown) => {
+  ipcMain.handle(chatChannels.clearStorageCache, async (event, kind: unknown, protectedImageIds: unknown) => {
     assertSender(event)
     if (kind === 'electron') return window.webContents.session.clearCache()
-    if (kind !== 'tokenizers') throw new Error('未知的缓存类型')
-    if (tokenizers.loadingVocabulary) throw new Error('分词词表正在加载，请稍后再清理。')
-    clearTokenizerFiles(paths)
+    if (kind === 'tokenizers') {
+      if (tokenizers.loadingVocabulary) throw new Error('分词词表正在加载，请稍后再清理。')
+      clearTokenizerFiles(paths)
+      return
+    }
+    if (kind === 'orphan-images') {
+      const ids = z.array(imageAssetIdSchema).max(2000).optional().parse(protectedImageIds)
+      await cleanOrphanImages(paths, store.db, store.configs, images, ids)
+      return
+    }
+    if (kind === 'database') {
+      compactDatabase(store.db)
+      return
+    }
+    throw new Error('未知的缓存类型')
+  })
+  ipcMain.handle(chatChannels.configConflicts, (event) => {
+    assertSender(event)
+    return store.configs.pendingConflicts()
+  })
+  ipcMain.handle(chatChannels.resolveConfigConflict, (event, rawJobId: unknown, rawResolution: unknown) => {
+    assertSender(event)
+    const jobId = z.number().int().positive().parse(rawJobId)
+    const resolution = z.enum(['keep-disk', 'use-pending']).parse(rawResolution)
+    const result = store.configs.resolveConflict(jobId, resolution)
+    if (store.configs.pendingConflicts().length === 0) store.configs.flush()
+    return result
   })
   const modelLists = new Map<string, AbortController>()
   ipcMain.handle(mediaModelChannels.list, async (event, requestId: unknown, input: unknown) => {

@@ -11,6 +11,27 @@ import { presetLibrarySchema, type PresetLibrary } from '../contracts/presets'
 
 const entitySchema = z.object({ id: z.uuid(), name: z.string().trim().min(1).max(120), revision: z.number().int().positive(), instances: z.array(instanceSchema), imageLibrary: imageLibrarySchema.optional(), appearance: entityAppearanceSchema.optional(), replyDisplayMode: replyDisplayModeSchema.optional() }).strict()
 const fingerprint = (text: string | null) => text === null ? null : createHash('sha256').update(text).digest('hex')
+
+export interface ConfigPublicationConflict {
+  jobId: number
+  path: string
+  kind: 'update' | 'delete'
+  diskExists: boolean
+  diskValid: boolean
+  diskIssue?: string
+}
+
+export type ConfigConflictResolution = 'keep-disk' | 'use-pending'
+
+export class ConfigConflictError extends Error {
+  readonly conflict: ConfigPublicationConflict
+  constructor(conflict: ConfigPublicationConflict) {
+    super(`配置存在外部修改冲突，未覆盖：${conflict.path}`)
+    this.name = 'ConfigConflictError'
+    this.conflict = conflict
+  }
+}
+
 /** 文件为配置唯一来源。数据库队列只记录未完成的发布，不提供第二个可编辑副本。 */
 export class ConfigFiles {
   constructor(private readonly root: string, private readonly db: Database.Database,
@@ -20,6 +41,45 @@ export class ConfigFiles {
     return join(this.root, key)
   }
   private text(key: string): string | null { const file = this.file(key); return existsSync(file) ? readFileSync(file, 'utf8') : null }
+  private writeAtomic(file: string, content: string): void {
+    mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
+    const temporary = `${file}.pending`
+    const fd = openSync(temporary, 'w', 0o600)
+    try { writeFileSync(fd, content, 'utf8'); fsyncSync(fd) } finally { closeSync(fd) }
+    renameSync(temporary, file)
+  }
+  private inspectDisk(path: string, current: string | null): { valid: boolean; issue?: string } {
+    if (current === null) {
+      if (path === 'global/config.json' || path === 'global/presets.json') return { valid: false, issue: '磁盘上的配置文件已不存在。' }
+      return { valid: true }
+    }
+    let raw: unknown
+    try { raw = JSON.parse(current) } catch { return { valid: false, issue: '磁盘上的文件不是有效的 JSON。' } }
+    if (path === 'global/config.json') {
+      const parsed = globalConfigurationSchema.safeParse(raw)
+      return parsed.success ? { valid: true } : { valid: false, issue: '磁盘上的全局配置格式无效。' }
+    }
+    if (path === 'global/presets.json') {
+      const parsed = presetLibrarySchema.safeParse(raw)
+      return parsed.success ? { valid: true } : { valid: false, issue: '磁盘上的预设库格式无效。' }
+    }
+    const id = path.slice('entities/'.length, -'.json'.length)
+    const parsed = entitySchema.safeParse(raw)
+    if (!parsed.success) return { valid: false, issue: '磁盘上的实体配置格式无效。' }
+    if (parsed.data.id !== id) return { valid: false, issue: '磁盘上的实体 ID 与文件名不一致。' }
+    return { valid: true }
+  }
+  private toConflict(job: { id: number; path: string; content: string | null }, current: string | null): ConfigPublicationConflict {
+    const check = this.inspectDisk(job.path, current)
+    return {
+      jobId: job.id,
+      path: job.path,
+      kind: job.content === null ? 'delete' : 'update',
+      diskExists: current !== null,
+      diskValid: check.valid,
+      ...(check.issue ? { diskIssue: check.issue } : {}),
+    }
+  }
   global(): GlobalConfiguration { const text = this.text('global/config.json'); if (text === null) throw new Error('全局配置不存在'); return globalConfigurationSchema.parse(JSON.parse(text)) }
   hasGlobal(): boolean { return this.text('global/config.json') !== null }
   readEntity(id: string): Entity | UnavailableEntity {
@@ -72,21 +132,51 @@ export class ConfigFiles {
   saveGlobal(value: GlobalConfiguration): void { globalConfigurationSchema.parse(value); this.queue('global/config.json', value) }
   saveEntity(value: Entity): void { entitySchema.parse(value); this.queue(`entities/${value.id}.json`, value) }
   deleteEntity(id: string): void { this.queue(`entities/${id}.json`, null) }
+  pendingConflicts(): ConfigPublicationConflict[] {
+    const jobs = this.db.prepare('SELECT id, path, content, previous_hash FROM config_publications ORDER BY id').all() as { id: number; path: string; content: string | null; previous_hash: string | null }[]
+    const conflicts: ConfigPublicationConflict[] = []
+    for (const job of jobs) {
+      const current = this.text(job.path)
+      if (current !== job.content && fingerprint(current) !== job.previous_hash) {
+        conflicts.push(this.toConflict(job, current))
+      }
+    }
+    return conflicts
+  }
+  resolveConflict(jobId: number, resolution: ConfigConflictResolution): { backupPath?: string } {
+    const job = this.db.prepare('SELECT id, path, content, previous_hash FROM config_publications WHERE id = ?').get(jobId) as { id: number; path: string; content: string | null; previous_hash: string | null } | undefined
+    if (!job) throw new Error('该配置冲突已处理或不存在。')
+    const current = this.text(job.path)
+    if (resolution === 'keep-disk') {
+      const check = this.inspectDisk(job.path, current)
+      if (!check.valid) throw new Error(`${check.issue ?? '磁盘上的配置文件无效。'}请先修复文件，或选择用应用挂起版本覆盖。`)
+      this.db.prepare('DELETE FROM config_publications WHERE id = ?').run(job.id)
+      return {}
+    }
+    const file = this.file(job.path)
+    let backupPath: string | undefined
+    if (current !== null) {
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+      backupPath = `${file}.conflict-${stamp}.bak`
+      this.writeAtomic(backupPath, current)
+    }
+    if (job.content === null) {
+      if (existsSync(file)) rmSync(file)
+    } else {
+      this.writeAtomic(file, job.content)
+    }
+    this.db.prepare('DELETE FROM config_publications WHERE id = ?').run(job.id)
+    return backupPath ? { backupPath } : {}
+  }
   flush(): void {
     const jobs = this.db.prepare('SELECT id, path, content, previous_hash FROM config_publications ORDER BY id').all() as { id: number; path: string; content: string | null; previous_hash: string | null }[]
     for (const job of jobs) {
       const current = this.text(job.path)
       if (current !== job.content) {
-        if (fingerprint(current) !== job.previous_hash) throw new Error(`配置存在外部修改冲突，未覆盖：${job.path}`)
+        if (fingerprint(current) !== job.previous_hash) throw new ConfigConflictError(this.toConflict(job, current))
         const file = this.file(job.path)
         if (job.content === null) rmSync(file)
-        else {
-          mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
-          const temporary = `${file}.pending`
-          const fd = openSync(temporary, 'w', 0o600)
-          try { writeFileSync(fd, job.content, 'utf8'); fsyncSync(fd) } finally { closeSync(fd) }
-          renameSync(temporary, file)
-        }
+        else this.writeAtomic(file, job.content)
       }
       this.db.prepare('DELETE FROM config_publications WHERE id = ?').run(job.id)
     }

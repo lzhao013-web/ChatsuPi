@@ -1,13 +1,51 @@
 import { ChatStore } from '@chatsupi/core/chat-store'
 import { appearanceImageIds } from '@chatsupi/core/appearance'
 import { lstat, readdir } from 'node:fs/promises'
-import { lstatSync, unlinkSync } from 'node:fs'
+import { lstatSync, statfsSync, unlinkSync } from 'node:fs'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import type Database from 'better-sqlite3'
 import type { StorageDirectory, StorageUsage, UsageCategory, UsageItem } from '@chatsupi/core/chat-contracts'
 import type { ConfigFiles } from '@chatsupi/core/config-files'
 import type { StoragePaths } from '@chatsupi/core/paths'
 import { tokenizerCacheNames } from './tokenizer-assets'
+import type { ImageAssets } from './image-assets'
+
+const orphanImageGraceMs = 10 * 60 * 1000
+const minCompactableBytes = 1024 * 1024
+
+function collectImageReferences(db: Database.Database, configs: ConfigFiles) {
+  const global = configs.global()
+  const imageLabels = new Map<string, string[]>()
+  const names = new Map<string, string>()
+  function reference(id: string | null | undefined, label: string) {
+    if (id) imageLabels.set(id.toLowerCase(), [...imageLabels.get(id.toLowerCase()) ?? [], label])
+  }
+  reference(global.appearance?.background, '应用背景')
+  for (const scene of new ChatStore(db, configs).scenes.groups()) {
+    const label = scene.name || '多人场景'
+    for (const id of appearanceImageIds(scene.options?.appearance)) reference(id, `${label} · 场景外观`)
+    for (const asset of scene.options?.imageLibrary ?? []) reference(asset.id, `${label} · ${asset.name}`)
+    for (const member of Object.values(scene.options?.members ?? {})) {
+      reference(member.avatar, `${label} · 成员头像`)
+      reference(member.portrait, `${label} · 成员立绘`)
+    }
+  }
+  let incomplete = false
+  for (const { id } of db.prepare('SELECT id FROM entity_refs').all() as { id: string }[]) {
+    const entity = configs.readEntity(id)
+    names.set(id, entity.name)
+    if ('issue' in entity) { incomplete = true; continue }
+    for (const asset of entity.imageLibrary ?? []) reference(asset.id, `${entity.name} · ${asset.name}`)
+    for (const [key, label] of [['avatar', '头像'], ['cover', '封面'], ['portrait', '立绘'], ['background', '背景']] as const) reference(entity.appearance?.[key], `${entity.name} · ${label}`)
+  }
+  for (const row of db.prepare(`SELECT json_extract(i.resource_json, '$.content.value') AS id, coalesce(json_extract(i.detail_json, '$.references'),'[]') AS refs, s.title FROM reply_resources i JOIN sessions s ON i.session_id=s.id WHERE json_extract(i.resource_json,'$.content.kind')='image'`).iterate() as Iterable<{ id: string; refs: string; title: string }>) {
+    reference(row.id, `${row.title} · 回复图片`)
+    for (const id of JSON.parse(row.refs) as string[]) reference(id, `${row.title} · 生图参考`)
+  }
+  for (const row of db.prepare(`SELECT DISTINCT s.id, s.title, json_extract(i.value,'$.assetId') AS asset FROM sessions s, json_each(s.messages_json) m, json_each(m.value,'$.images') i`).iterate() as Iterable<{ title: string; asset: string }>) reference(row.asset, `${row.title} · 消息附图`)
+  for (const row of db.prepare(`SELECT DISTINCT s.id, s.title, i.value AS asset FROM initial_sessions s, json_each(s.content,'$.messages') m, json_each(m.value,'$.images') i`).iterate() as Iterable<{ title: string; asset: string }>) reference(row.asset, `${row.title} · 初始会话附图`)
+  return { global, imageLabels, names, incomplete }
+}
 
 const roots = ['data', 'config', 'cache', 'state'] as const
 const categories: UsageCategory[] = ['sessions', 'records', 'images', 'resources', 'cache', 'system']
@@ -34,7 +72,7 @@ export function storageDirectories(paths: StoragePaths) {
   return { config: paths.config, data: paths.data, cache: paths.cache, state: paths.state, legacy: dirname(paths.legacy) }
 }
 
-export async function storageUsage(paths: StoragePaths, db: Database.Database, configs: ConfigFiles): Promise<StorageUsage> {
+export async function storageUsage(paths: StoragePaths, db: Database.Database, configs: ConfigFiles, protectedImageIds?: readonly string[]): Promise<StorageUsage> {
   const files = await inventory(paths)
   const directories = storageDirectories(paths)
   const groups = categories.map((id) => ({ id, bytes: 0, items: [] as UsageItem[] }))
@@ -49,34 +87,9 @@ export async function storageUsage(paths: StoragePaths, db: Database.Database, c
     for (const [key, size] of files) if (key.startsWith(prefix)) { files.delete(key); bytes += size }
     return bytes
   }
-  const global = configs.global(), imageLabels = new Map<string, string[]>(), names = new Map<string, string>()
-  function reference(id: string | null | undefined, label: string) {
-    if (id) imageLabels.set(id.toLowerCase(), [...imageLabels.get(id.toLowerCase()) ?? [], label])
-  }
-  reference(global.appearance?.background, '应用背景')
-  for (const scene of new ChatStore(db, configs).scenes.groups()) {
-    const label = scene.name || '多人场景'
-    for (const id of appearanceImageIds(scene.options?.appearance)) reference(id, `${label} · 场景外观`)
-    for (const asset of scene.options?.imageLibrary ?? []) reference(asset.id, `${label} · ${asset.name}`)
-    for (const member of Object.values(scene.options?.members ?? {})) {
-      reference(member.avatar, `${label} · 成员头像`)
-      reference(member.portrait, `${label} · 成员立绘`)
-    }
-  }
-  let incompleteImageReferences = false
-  for (const { id } of db.prepare('SELECT id FROM entity_refs').all() as { id: string }[]) {
-    const entity = configs.readEntity(id)
-    names.set(id, entity.name)
-    if ('issue' in entity) { incompleteImageReferences = true; continue }
-    for (const asset of entity.imageLibrary ?? []) reference(asset.id, `${entity.name} · ${asset.name}`)
-    for (const [key, label] of [['avatar', '头像'], ['cover', '封面'], ['portrait', '立绘'], ['background', '背景']] as const) reference(entity.appearance?.[key], `${entity.name} · ${label}`)
-  }
-  for (const row of db.prepare(`SELECT json_extract(i.resource_json, '$.content.value') AS id, coalesce(json_extract(i.detail_json, '$.references'),'[]') AS refs, s.title FROM reply_resources i JOIN sessions s ON i.session_id=s.id WHERE json_extract(i.resource_json,'$.content.kind')='image'`).iterate() as Iterable<{ id: string; refs: string; title: string }>) {
-    reference(row.id, `${row.title} · 回复图片`)
-    for (const id of JSON.parse(row.refs) as string[]) reference(id, `${row.title} · 生图参考`)
-  }
-  for (const row of db.prepare(`SELECT DISTINCT s.id, s.title, json_extract(i.value,'$.assetId') AS asset FROM sessions s, json_each(s.messages_json) m, json_each(m.value,'$.images') i`).iterate() as Iterable<{ title: string; asset: string }>) reference(row.asset, `${row.title} · 消息附图`)
-  for (const row of db.prepare(`SELECT DISTINCT s.id, s.title, i.value AS asset FROM initial_sessions s, json_each(s.content,'$.messages') m, json_each(m.value,'$.images') i`).iterate() as Iterable<{ title: string; asset: string }>) reference(row.asset, `${row.title} · 初始会话附图`)
+  const { global, imageLabels, names, incomplete: incompleteImageReferences } = collectImageReferences(db, configs)
+  const protectedSet = new Set((protectedImageIds ?? []).map((id) => id.toLowerCase()))
+  const cutoff = Date.now() - orphanImageGraceMs
   // 迁移保留的旧库可能不在四个现行目录内，只检查旧库及其伴随文件。
   let legacy = 0
   for (const suffix of ['', '-wal', '-shm']) {
@@ -85,9 +98,27 @@ export async function storageUsage(paths: StoragePaths, db: Database.Database, c
   }
   if (legacy) add('system', '迁移保留的旧版数据库', legacy, 'legacy')
   const images = resolve(paths.data, 'assets', 'images')
+  let cleanableOrphanCount = 0, cleanableOrphanBytes = 0
+  let protectedOrphanCount = 0, protectedOrphanBytes = 0
   for (const [path, size] of files) if (dirname(path) === images && path.endsWith('.png')) {
-    const id = basename(path, '.png')
-    add('images', imageLabels.get(id)?.join('、') ?? `${incompleteImageReferences ? '引用未核实' : '未引用'} · ${id}`, size, 'data'); files.delete(path)
+    const id = basename(path, '.png').toLowerCase()
+    files.delete(path)
+    const labels = imageLabels.get(id)
+    if (labels) {
+      add('images', labels.join('、'), size, 'data')
+    } else if (incompleteImageReferences) {
+      add('images', `引用未核实 · ${id}`, size, 'data')
+    } else if (protectedSet.has(id) || (lstatSync(path, { throwIfNoEntry: false })?.mtimeMs ?? Infinity) >= cutoff) {
+      protectedOrphanCount += 1; protectedOrphanBytes += size
+    } else {
+      cleanableOrphanCount += 1; cleanableOrphanBytes += size
+    }
+  }
+  if (cleanableOrphanCount) {
+    add('images', `未引用的图片（${cleanableOrphanCount} 张）`, cleanableOrphanBytes, 'data', { clean: 'orphan-images' })
+  }
+  if (protectedOrphanCount) {
+    add('images', `草稿中或刚导入的图片（${protectedOrphanCount} 张，暂不清理）`, protectedOrphanBytes, 'data')
   }
   let globalBytes = take(join(paths.config, 'global/config.json'))
   for (const [label, value] of [['世界书', global.worldBooks], ['用户人设', global.personas]] as const) {
@@ -119,6 +150,8 @@ export async function storageUsage(paths: StoragePaths, db: Database.Database, c
     ['records', '生成步骤', 'SELECT sum(octet_length(json)) FROM run_steps'],
     ['records', '工具调用', 'SELECT sum(octet_length(json)) FROM tool_calls'],
     ['records', '工具调用组', 'SELECT sum(octet_length(json)) FROM tool_groups'],
+    ['records', '状态面板快照', 'SELECT sum(octet_length(data_json)) FROM status_turns'],
+    ['resources', '场景共享状态', 'SELECT sum(octet_length(values_json)) FROM scene_status'],
     ['resources', '记忆本条目', 'SELECT sum(octet_length(entry_json) + octet_length(key)) FROM memory_entries'],
   ] as const) dbItem(id, label, db.prepare(sql).pluck().get() as number | null ?? 0)
 
@@ -128,7 +161,14 @@ export async function storageUsage(paths: StoragePaths, db: Database.Database, c
     const path = join(paths.data, 'conversations.sqlite' + suffix)
     take(path); databaseBytes += lstatSync(path, { throwIfNoEntry: false })?.size ?? 0
   }
-  add('system', '数据库索引、日志与其他开销', databaseBytes - payload, 'data', { estimated: true })
+  const pageSize = db.pragma('page_size', { simple: true }) as number
+  const freelistCount = db.pragma('freelist_count', { simple: true }) as number
+  const freeBytes = Math.max(0, pageSize * freelistCount)
+  const reclaimableBytes = freeBytes >= minCompactableBytes ? freeBytes : 0
+  if (reclaimableBytes > 0) {
+    add('system', '可回收的数据库空闲空间', reclaimableBytes, 'data', { estimated: true, clean: 'database' })
+  }
+  add('system', '数据库索引、日志与其他开销', Math.max(0, databaseBytes - payload - reclaimableBytes), 'data', { estimated: true })
   add('system', '加密凭据库', takeTree(join(paths.data, 'credentials')), 'data')
   const tokenizers = join(paths.cache, 'tokenizers')
   let tokenBytes = 0
@@ -159,4 +199,44 @@ export function clearTokenizerFiles(paths: StoragePaths): void {
     const path = join(directory, name)
     if (lstatSync(path, { throwIfNoEntry: false })?.isFile()) unlinkSync(path)
   }
+}
+
+export async function cleanOrphanImages(
+  paths: StoragePaths,
+  db: Database.Database,
+  configs: ConfigFiles,
+  images: ImageAssets,
+  protectedImageIds?: readonly string[],
+): Promise<number> {
+  const { imageLabels, incomplete } = collectImageReferences(db, configs)
+  if (incomplete) throw new Error('有实体配置无法读取，无法核实图片引用，已取消清理。')
+  const protectedSet = new Set((protectedImageIds ?? []).map((id) => id.toLowerCase()))
+  const cutoff = Date.now() - orphanImageGraceMs
+  const directory = join(paths.data, 'assets', 'images')
+  if (!lstatSync(directory, { throwIfNoEntry: false })?.isDirectory()) return 0
+  let removed = 0
+  for (const name of await readdir(directory)) {
+    if (!name.endsWith('.png')) continue
+    const id = basename(name, '.png').toLowerCase()
+    if (imageLabels.has(id) || protectedSet.has(id)) continue
+    const mtime = images.modifiedAt(id)
+    if (mtime === null || mtime >= cutoff) continue
+    if (images.remove(id)) removed += 1
+  }
+  return removed
+}
+
+export function compactDatabase(db: Database.Database): void {
+  if (db.memory) return
+  const running = db.prepare("SELECT 1 FROM chat_runs WHERE status = 'running' LIMIT 1").get()
+  if (running) throw new Error('当前有会话正在生成，请结束后再回收数据库空间。')
+  const pageSize = db.pragma('page_size', { simple: true }) as number
+  const pages = db.pragma('page_count', { simple: true }) as number
+  db.pragma('wal_checkpoint(TRUNCATE)')
+  const { bavail, bsize } = statfsSync(db.name)
+  if (bavail * bsize < 2 * pages * pageSize) {
+    throw new Error('磁盘可用空间不足，回收数据库空间至少需要预留双倍数据库文件的空间。')
+  }
+  db.exec('VACUUM')
+  db.pragma('wal_checkpoint(TRUNCATE)')
 }

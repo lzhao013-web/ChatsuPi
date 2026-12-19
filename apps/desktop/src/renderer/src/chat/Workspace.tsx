@@ -45,6 +45,8 @@ import { ConversationTimeline } from './ConversationTimeline'
 import { Composer } from './Composer'
 import { QuickSwitcher } from './QuickSwitcher'
 import { SessionFindBar } from './SessionFindBar'
+import { ConfigConflictDialog } from './ConfigConflictDialog'
+import type { ConfigPublicationConflict } from '@chatsupi/core/config-files'
 import type { GenerationControls } from './session-controls'
 
 function isEditableTarget(target: EventTarget | null): boolean {
@@ -56,6 +58,7 @@ export function Workspace() {
   const actions = useChat()
   const { state, error, setError, busy, tokenRevision, phases, memoryNotices, dismissMemoryNotice, forkNotices, dismissForkNotice, select, execute, send, refresh } = actions
   const [editor, setEditor] = useState<Editor | null>(null)
+  const [configConflicts, setConfigConflicts] = useState<ConfigPublicationConflict[]>([])
   const [quickOpen, setQuickOpen] = useState(false)
   const [findOpen, setFindOpen] = useState(false)
   const [findFocusToken, setFindFocusToken] = useState(0)
@@ -103,7 +106,15 @@ export function Workspace() {
     ? paletteVariables(chatPalette, workspaceTheme, !!activeBackground && allowImageEffects && workspaceTheme === 'dark') : undefined,
   [appearance?.palette, chatPalette, workspaceTheme, activeBackground, allowImageEffects])
   const entityPortrait = look.portrait?.$image ?? entity?.appearance?.portrait ?? null
-  const blockedByEditor = editor !== null || quickOpen
+  useEffect(() => {
+    if (!error.includes('配置存在外部修改冲突')) return
+    let active = true
+    void window.chatsupiChat.configConflicts().then((list) => {
+      if (active && list.length) setConfigConflicts(list)
+    }).catch(() => undefined)
+    return () => { active = false }
+  }, [error])
+  const blockedByEditor = editor !== null || quickOpen || configConflicts.length > 0
   const drawers = useWorkspaceDrawers(!!state?.session, !!entityPortrait, blockedByEditor, immersive)
   const { contextOpen, setContextOpen, portraitOpen, setPortraitOpen, showingPortrait, navigationOpen,
     setNavigationOpen, navigationCollapsed, activeDrawer, closeDrawer, mobileNavTrigger, desktopNavOpen,
@@ -237,7 +248,10 @@ export function Workspace() {
   }, [state?.sessions])
   const canConnect = !!session && !!(state?.hasCredential || (state?.sessionModel?.provider.kind === 'openai-compatible' && state?.sessionModel.provider.authMode === 'none'))
   const canSend = canConnect && !(state?.sessionThinking?.issue)
-  const generation: GenerationControls = { active, phase, generationBlocked, canConnect, canSend, statusPending, statusFailed, modelChoosesSpeaker }
+  const generation = useMemo<GenerationControls>(
+    () => ({ active, phase, generationBlocked, canConnect, canSend, statusPending, statusFailed, modelChoosesSpeaker }),
+    [active, phase, generationBlocked, canConnect, canSend, statusPending, statusFailed, modelChoosesSpeaker],
+  )
   const triggerNewSession = useEffectEvent(() => {
     if (!state || busy) return
     if (selectedScene) {
@@ -495,7 +509,16 @@ export function Workspace() {
           <section className="chat-panel" aria-label="当前会话" inert={activeDrawer === 'context' || activeDrawer === 'portrait'}>
           {findOpen && <SessionFindBar messages={session.messages} scrollRef={scroll} focusToken={findFocusToken} onClose={() => { setFindOpen(false); composerRef.current?.focus({ preventScroll: true }) }} />}
           {(error || forkNotice || memoryNotice) && <div className="chat-notices">
-            {error && <p role="alert" className="error-box">{error}</p>}
+            {error && <div role="alert" className="error-box flex items-center justify-between gap-3">
+              <span>{error}</span>
+              <div className="flex shrink-0 items-center gap-2">
+                {error.includes('配置存在外部修改冲突') && <button type="button" className="text-button" onClick={() => void window.chatsupiChat.configConflicts().then((list) => {
+                  if (list.length) setConfigConflicts(list)
+                  else setError('')
+                }).catch((cause: unknown) => setError(cause instanceof Error ? cause.message : '无法读取冲突列表'))}>处理冲突</button>}
+                <button type="button" className="icon-button" aria-label="关闭错误提示" title="关闭错误提示" onClick={() => setError('')}><X size={14} aria-hidden="true" /></button>
+              </div>
+            </div>}
             {forkNotice && <div role="status" className="warning-box flex items-center justify-between gap-3">
               <span>{forkNotice}</span>
               <button type="button" className="icon-button" aria-label="关闭分叉提醒" onClick={() => dismissForkNotice(session.id)}><X size={14} aria-hidden="true" /></button>
@@ -605,5 +628,16 @@ export function Workspace() {
       <SessionVisuals state={state} temp={temp} replace={replace} save={perform} close={() => setEditor(null)} />}
     {editor && editor.kind !== 'visuals' && <WorkspaceDialogs openScene={id => { setEditor(null); setEntityId(id); choose(null) }} {...{ state, editor, setEditor, actions, perform, remove, choose, deleteScene,
       openGuide, replySpeech, draftState, worldBooks, nextBooks, active }} />}
+    {configConflicts.length > 0 && <ConfigConflictDialog
+      conflicts={configConflicts}
+      onResolved={(remaining) => {
+        setConfigConflicts(remaining)
+        if (!remaining.length) {
+          setError('')
+          void refresh()
+        }
+      }}
+      onClose={() => setConfigConflicts([])}
+    />}
   </div></VoiceLibraryOptions.Provider></DrawingPresets.Provider></DialogTheme.Provider>
 }

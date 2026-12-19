@@ -296,7 +296,7 @@ export type ChatEvent<Update = ToolUpdate> = ({ type: 'progress'; sessionId: str
   | { type: 'session.title' | 'session.open' | 'history.changed'; sessionId: string }
   | { type: 'context.tokens' }
 export type StorageDirectory = 'config' | 'data' | 'state' | 'cache' | 'legacy'
-export type CacheKind = 'tokenizers' | 'electron'
+export type CacheKind = 'tokenizers' | 'electron' | 'orphan-images' | 'database'
 export type UsageCategory = 'records' | 'images' | 'sessions' | 'cache' | 'resources' | 'system'
 export interface UsageItem { label: string; bytes: number; directory: StorageDirectory; estimated?: boolean; clean?: CacheKind }
 export interface StorageUsage {
@@ -308,9 +308,11 @@ export type DraftPreview = WorldBookPreview & { budget?: ContextBudget | null }
 export interface ChatApi {
   copyText: (text: string) => Promise<void>
   exportNative: (file: NativeExportRequest) => Promise<boolean>
-  storageUsage: () => Promise<StorageUsage>
+  storageUsage: (protectedImageIds?: string[]) => Promise<StorageUsage>
   openStorageDirectory: (directory: StorageDirectory) => Promise<void>
-  clearStorageCache: (kind: CacheKind) => Promise<void>
+  clearStorageCache: (kind: CacheKind, protectedImageIds?: string[]) => Promise<void>
+  configConflicts: () => Promise<import('../storage/config-files').ConfigPublicationConflict[]>
+  resolveConfigConflict: (jobId: number, resolution: import('../storage/config-files').ConfigConflictResolution) => Promise<{ backupPath?: string }>
   processingDetail: (sessionId: string, runId: string) => Promise<ProcessingDetail>
   trialProcessor: (jobId: string, request: ProcessingTrial) => Promise<ProcessingAttempt>
   cancelProcessorTrial: (jobId: string) => Promise<void>

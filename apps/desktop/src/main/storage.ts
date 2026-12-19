@@ -2,14 +2,18 @@ import { existsSync, mkdirSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
 import Database from 'better-sqlite3'
 import { openDatabase } from '@chatsupi/core/storage'
-import { ConfigFiles } from '@chatsupi/core/config-files'
+import { ConfigConflictError, ConfigFiles, type ConfigConflictResolution, type ConfigPublicationConflict } from '@chatsupi/core/config-files'
 import { migrateConfiguration } from '@chatsupi/core/migrate-configuration'
 import type { StoragePaths } from '@chatsupi/core/paths'
 import type { ModelSettings } from '@chatsupi/core/model'
 import { migrateContextText } from '@chatsupi/modules'
 import { Credentials } from './credentials'
 
-export async function openStorage(paths: StoragePaths, initial: ModelSettings) {
+export async function openStorage(
+  paths: StoragePaths,
+  initial: ModelSettings,
+  resolveStartupConflict?: (conflict: ConfigPublicationConflict) => Promise<ConfigConflictResolution | 'abort'>,
+) {
   for (const root of [paths.config, paths.data, paths.state, paths.cache, join(paths.data, 'credentials')]) mkdirSync(root, { recursive: true, mode: 0o700 })
   const filename = join(paths.data, 'conversations.sqlite')
   if (!existsSync(filename) && existsSync(paths.legacy)) {
@@ -24,7 +28,18 @@ export async function openStorage(paths: StoragePaths, initial: ModelSettings) {
     vault.exec('CREATE TABLE IF NOT EXISTS credentials (id TEXT PRIMARY KEY, encrypted BLOB NOT NULL)')
     archiveLegacyProbe(db, join(paths.state, 'development-probe.sqlite'))
     const configs = new ConfigFiles(paths.config, db, migrateContextText)
-    const { voiceLibraryComplete } = migrateConfiguration(db, configs, initial)
+    let voiceLibraryComplete = true
+    for (;;) {
+      try {
+        ({ voiceLibraryComplete } = migrateConfiguration(db, configs, initial))
+        break
+      } catch (error) {
+        if (!(error instanceof ConfigConflictError) || !resolveStartupConflict) throw error
+        const choice = await resolveStartupConflict(error.conflict)
+        if (choice === 'abort') throw error
+        configs.resolveConflict(error.conflict.jobId, choice)
+      }
+    }
     const credentials = new Credentials(vault)
     credentials.importLegacy(db, configs.global().connections)
     return { db, configs, credentials, voiceLibraryComplete, close: () => { db.close(); vault.close() } }

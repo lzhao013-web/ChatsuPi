@@ -3,6 +3,7 @@ import { ChevronRight, FolderOpen, RefreshCw } from 'lucide-react'
 import type { CacheKind, StorageDirectory, StorageUsage, UsageCategory } from '@chatsupi/core/chat-contracts'
 import { Button } from '../../components/ui/button'
 import { useConfirm } from '../../components/ui/confirm-dialog'
+import { loadStoredDrafts } from '../useComposerDraft'
 import './local-data.css'
 
 const categories: Record<UsageCategory, string> = {
@@ -20,6 +21,29 @@ function percentage(bytes: number, total: number) {
   return value > 0 && value < 0.1 ? '<0.1%' : `${format.format(value)}%`
 }
 const errorText = (cause: unknown) => cause instanceof Error ? cause.message : '读取本地数据失败'
+function draftImageIds(): string[] {
+  const ids = new Set<string>()
+  for (const draft of Object.values(loadStoredDrafts())) for (const id of draft.images) ids.add(id)
+  return [...ids]
+}
+const cleanTitles: Record<CacheKind, string> = {
+  tokenizers: '分词词表',
+  electron: '应用磁盘缓存',
+  'orphan-images': '未引用的图片',
+  database: '数据库空闲空间',
+}
+const cleanDescriptions: Record<CacheKind, string> = {
+  tokenizers: '启用按需下载时，下次需要的词表会重新下载。',
+  electron: '应用将按需重建缓存，部分索引可能保留。',
+  'orphan-images': '将删除未被任何会话、实体、场景或初始会话引用的图片（自动跳过当前草稿和最近 10 分钟内导入的图片）。此操作无法撤销。',
+  database: '将整理并回收 SQLite 数据库中的空闲页，不删除任何消息或记录。过程中界面会短暂停顿，需要预留双倍数据库文件的可用磁盘空间。',
+}
+const cleanLabels: Record<CacheKind, string> = {
+  tokenizers: '清理',
+  electron: '清理',
+  'orphan-images': '清理',
+  database: '回收空间',
+}
 
 export function LocalDataSettings() {
   const [report, setReport] = useState<StorageUsage | null>(null), [busy, setBusy] = useState(true)
@@ -27,22 +51,24 @@ export function LocalDataSettings() {
   const { ask, confirmDialog } = useConfirm()
   useEffect(() => {
     let active = true
-    window.chatsupiChat.storageUsage().then((result) => { if (active) setReport(result) }, (cause) => { if (active) setError(errorText(cause)) })
+    window.chatsupiChat.storageUsage(draftImageIds()).then((result) => { if (active) setReport(result) }, (cause) => { if (active) setError(errorText(cause)) })
       .finally(() => { if (active) setBusy(false) })
     return () => { active = false }
   }, [])
   async function refresh() {
     setBusy(true); setError(''); setNotice('')
-    try { setReport(await window.chatsupiChat.storageUsage()) } catch (cause) { setError(errorText(cause)) } finally { setBusy(false) }
+    try { setReport(await window.chatsupiChat.storageUsage(draftImageIds())) } catch (cause) { setError(errorText(cause)) } finally { setBusy(false) }
   }
   async function clean(kind: CacheKind, label: string, bytes: number) {
-    if (!await ask({ title: `清理${label}？`, description: `当前占用 ${size(bytes)}。${kind === 'tokenizers' ? '启用按需下载时，下次需要的词表会重新下载。' : '应用将按需重建缓存，部分索引可能保留。'}`, confirmLabel: '清理缓存' })) return
+    const actionLabel = kind === 'database' ? '回收空间' : kind === 'orphan-images' ? '清理图片' : '清理缓存'
+    if (!await ask({ title: `${kind === 'database' ? '回收' : '清理'}${cleanTitles[kind]}？`, description: `当前占用 ${size(bytes)}。${cleanDescriptions[kind]}`, confirmLabel: actionLabel, ...(kind === 'orphan-images' ? { tone: 'danger' as const } : {}) })) return
     setError(''); setNotice(''); setBusy(true)
     try {
-      await window.chatsupiChat.clearStorageCache(kind)
-      const next = await window.chatsupiChat.storageUsage(); setReport(next)
-      const remaining = next.groups.find((g) => g.id === 'cache')?.items.find((item) => item.clean === kind)?.bytes ?? 0
-      setNotice(`${label}清理完成，当前占用 ${size(remaining)}。`)
+      const protectedIds = kind === 'orphan-images' ? draftImageIds() : undefined
+      await window.chatsupiChat.clearStorageCache(kind, protectedIds)
+      const next = await window.chatsupiChat.storageUsage(draftImageIds()); setReport(next)
+      const remaining = next.groups.flatMap((g) => g.items).find((item) => item.clean === kind)?.bytes ?? 0
+      setNotice(`${label}${kind === 'database' ? '已回收' : '清理完成'}，当前剩余 ${size(remaining)}。`)
     } catch (cause) { setError(errorText(cause)) } finally { setBusy(false) }
   }
   return <section className="storage-ledger" aria-label="空间占用">
@@ -56,7 +82,7 @@ export function LocalDataSettings() {
         <summary><span className="storage-name"><ChevronRight size={14} /><i data-category={id} />{categories[id]}</span><strong>{size(bytes)}</strong><span>{percentage(bytes, report.total)}</span></summary>
         <div className="storage-detail">{items.length ? items.map((item, i) => <div className="storage-item" key={i}>
           <span>{item.label}</span><span>{item.estimated && '约 '}{size(item.bytes)}</span>
-          {item.clean && item.bytes > 0 && <Button type="button" variant="secondary" disabled={busy} aria-label={`清理${item.label}`} onClick={() => void clean(item.clean!, item.label, item.bytes)}>清理</Button>}
+          {item.clean && item.bytes > 0 && <Button type="button" variant="secondary" disabled={busy} aria-label={`${cleanLabels[item.clean]}${item.label}`} onClick={() => void clean(item.clean!, item.label, item.bytes)}>{cleanLabels[item.clean]}</Button>}
         </div>) : <p>暂无{categories[id]}</p>}
         {[...new Set(items.map((item) => item.directory))].map((key) => <div className="storage-location" key={key}><span>{report.directories[key]}</span><Button variant="secondary" type="button" aria-label={`打开${locations[key]}`} onClick={() => void window.chatsupiChat.openStorageDirectory(key).catch((cause) => setError(errorText(cause)))}><FolderOpen size={14} />打开{locations[key]}</Button></div>)}
         </div></details>)}
