@@ -2,7 +2,7 @@ import { acceptsCurrentResource, currentResources } from '../contracts/entity-co
 import { z } from 'zod'
 import type { Entity, ResultTarget, Session } from '../contracts/chat'
 import type { RunBudget } from '../contracts/configuration'
-import { statusResourcePresentation, resolvePanelContent, applyStatusChanges, panelToolName, panelUpdateSchema, writableStatusField, statusValidationMessage, statusContextText, statusNumberMax, statusValues, statusStateKey, availableReplyActions, evaluateStatusAction, replyActionDeclarationSchema, statusFieldAllowsModelAction,
+import { statusResourcePresentation, resolvePanelContent, applyStatusChanges, panelToolName, panelUpdateSchema, panelChangeInputIssue, writableStatusField, statusValidationMessage, statusContextText, statusNumberMax, statusValues, statusStateKey, availableReplyActions, evaluateStatusAction, replyActionDeclarationSchema, statusFieldAllowsModelAction,
   matchesStatus, parseStatusTemplate, sceneMemberFields, panelUpdateInstructions, type PanelTarget, type PanelProposal, type StatusActionRecord, type StatusPanelView, type StatusTemplateNode, type StatusTurnView, type StatusValues } from '../contracts/status-panel'
 import type { ModuleRegistry } from '../modules/registry'
 import { toolPreferenceKey } from '../contracts/tools'
@@ -258,7 +258,7 @@ export function stagePanelProposal(frame: SettlementInput, raw: unknown) {
   const turn = { ...statusSnapshot(frame), optionKinds: frame.optionKinds, slots: frame.slots, candidates: frame.candidates }
   const schema = panelUpdateSchema(turn)
   const incoming = schema.safeParse(raw)
-  if (!incoming.success) throw new Error(statusValidationMessage(incoming.error))
+  if (!incoming.success) throw new Error(panelChangeInputIssue(turn, raw) ?? statusValidationMessage(incoming.error))
   const next = incoming.data
   const prior = frame.proposal
   const proposal = {
@@ -322,6 +322,8 @@ export async function settleStatus(turn: StatusTurn, request: ModelRequest): Pro
     tools: [{ name: toolName, label: '更新状态面板', description: '提交对已定稿回复的处理结果，不执行按钮。',
       parameters: z.toJSONSchema(output, { io: 'input' }),
       prepareArguments: raw => {
+        const problem = panelChangeInputIssue(turn, raw)
+        if (problem) { issue = problem; throw new Error(problem) }
         if (!offers || !raw || typeof raw !== 'object' || Array.isArray(raw)) return raw
         const { actions, ...rest } = raw as Record<string, unknown>
         if ((settles || places) && actions === undefined) return raw

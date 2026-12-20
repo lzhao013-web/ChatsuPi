@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { ToolError, type ModuleDefinition, type ToolContribution } from '@chatsupi/core/modules'
-import { statusResourcePresentation, statusValues, availableReplyActions, statusStyle, panelUpdateMode, panelUpdateSchema, panelBatchSchema, type PanelTarget, type PanelProposal, type PanelBatch, panelUpdateInstructions, panelToolName, replyActionDeclarationSchema,
+import { statusResourcePresentation, statusValues, availableReplyActions, statusStyle, panelUpdateMode, panelUpdateSchema, panelBatchSchema, panelChangeInputIssue, type PanelTarget, type PanelProposal, type PanelBatch, panelUpdateInstructions, panelToolName, replyActionDeclarationSchema,
   statusPanelBindingSchema, statusPanelConfigVersion, statusPanelModuleId, type StatusPanelBinding } from '@chatsupi/core/status-panel'
 import { parseToolArguments } from './tool-arguments'
 
@@ -57,6 +57,15 @@ export const statusPanel: ModuleDefinition<StatusPanelBinding> = {
     const args: z.ZodType<PanelBatch | PanelProposal> = multiple ? panelBatchSchema(targets) : panelUpdateSchema(first)
     tools.push({
       toolId: 'update-panel', resourceSlots: targets.flatMap(t => t.slots ?? []), moduleManaged: true, scope: async () => '只更新本成员的状态面板，不执行按钮',
+      validateArguments: raw => {
+        const updates = multiple && raw && typeof raw === 'object' && 'updates' in raw && Array.isArray(raw.updates) ? raw.updates : [raw]
+        for (const update of updates) {
+          const panel = multiple ? targets.find(t => t.instanceId === update?.panelId) : first
+          if (!panel) continue
+          const issue = panelChangeInputIssue(panel, update)
+          if (issue) throw new ToolError(multiple ? `面板「${panel.name}」：${issue}` : issue, { code: 'invalid_arguments' })
+        }
+      },
       systemInstruction: [
         `${panelToolName} 只提交本轮新变化。先获取所需工具结果，再随正文一次提交，已交付完整正文时用 end_turn: true 结束。没有更新时不调用。不要重复结算面板动作。`,
         multiple ? '用 updates 数组一次提交，每块有更新的面板一项，带上对应的 panelId。不要跨面板重复投递同一资源。' : scope.statusCurrent && scope.statusCurrent.size > 1 && `只能更新面板「${first.name}」（${first.instanceId}）。`,

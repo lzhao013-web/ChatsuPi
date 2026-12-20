@@ -1,7 +1,7 @@
 import { useContext, useState } from 'react'
 import { PracticeContext, PracticeControls } from './PracticeControls'
 import { formatStatusValue as format } from './StatusActionList'
-import { statusActionEvent, statusContextText, statusRangeIssue, validStatusValue,
+import { statusActionEvent, statusContextText, statusRangeIssue, statusValueIssue, validStatusValue,
   type StatusAction, type StatusActionRecord, type StatusChanges, type StatusPanel, type StatusPanelView, type StatusValues } from '@chatsupi/core/status-panel'
 import { Button } from '../components/ui/button'
 import { StatusPanelContent, StatusValueControl, statusControlValue } from './StatusPanel'
@@ -47,14 +47,15 @@ export function StatusValueEditor({ panel, save, close, locked = false }: {
   const [error, setError] = useState('')
   const { values, design: { fields } } = panel
   const next = { ...values }
-  const invalid = fields.some((field) => {
-    if (!Object.hasOwn(draft, field.id)) return false
+  let issue: string | null = null
+  for (const field of fields) {
+    if (!Object.hasOwn(draft, field.id)) continue
     const value = statusControlValue(field, draft[field.id])
     next[field.id] = value
-    return !validStatusValue(field, value)
-  })
+    issue ??= statusValueIssue(field, value)
+  }
+  issue ??= statusRangeIssue(fields, next)
   const changes = fields.flatMap(({ id }) => JSON.stringify(next[id]) === JSON.stringify(values[id]) ? [] : [{ field: id, value: next[id] }])
-  const issue = invalid ? '请检查数值范围、列表项数或文字长度。' : statusRangeIssue(fields, next)
   const submit = async () => {
     setSaving(true); setError('')
     try { await save(changes); close() }

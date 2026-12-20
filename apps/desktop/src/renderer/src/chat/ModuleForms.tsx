@@ -20,7 +20,7 @@ import { MessageListField } from './MessageListField'
 import { RegexRulesField } from './RegexRulesField'
 import { VoicePicker } from './VoicePicker'
 import { SpeechCastField } from './SpeechCastField'
-import { panelUpdateMode, statusPanelBindingSchema, statusStyle, statusStyleEntry, resourceKinds, statusContentSlots, statusValues, validStatusValue } from '@chatsupi/core/status-panel'
+import { panelUpdateMode, statusPanelBindingSchema, statusStyle, statusStyleEntry, resourceKinds, statusContentSlots, statusValues, statusValueIssue } from '@chatsupi/core/status-panel'
 import { StatusValueControl, statusControlValue } from './StatusPanel'
 import type { SpeechSpeaker } from '@chatsupi/core/speech'
 
@@ -146,6 +146,7 @@ export function ModuleForm({ sceneMemberFields, contentDraft, peers = [], curren
           <p className="hint">覆盖状态面板的初始值。已结算或手动调整的会话值不变。</p>
           {panel.group.fields.map((field) => {
             const value = initialValues[field.id]
+            const issue = value !== undefined && statusValueIssue(field, value)
             return <div className="mt-2" key={field.id}>
               <StatusValueControl field={field} value={value ?? field.initial} change={(next) =>
                 change({ ...config, initialValues: { ...initialValues, [field.id]: statusControlValue(field, next) } })} />
@@ -153,7 +154,7 @@ export function ModuleForm({ sceneMemberFields, contentDraft, peers = [], curren
                 const next = { ...initialValues }; delete next[field.id]
                 change({ ...config, initialValues: next })
               }}>恢复跟随面板</button>}
-              {value !== undefined && !validStatusValue(field, value) && <p className="hint" role="alert">数值范围、文字长度或选项不符合字段定义。</p>}
+              {issue && <p className="hint" role="alert">{issue}</p>}
             </div>
           })}
         </details>}

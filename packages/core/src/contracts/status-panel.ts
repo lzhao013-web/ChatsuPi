@@ -6,9 +6,11 @@ import { parseStatusTemplate, statusConditionSchema as conditionSchema, statusCo
 
 export { describeStatusAutomaticResources, parseStatusTemplate, statusContentSlots, statusResourceAreas, statusResourcePresentation, resourceKinds, statusContentTag, type StatusCondition, type StatusTemplateNode } from './status-template'
 const label = z.string().trim().min(1).max(80)
-const words = z.string().max(600)
-const item = z.string().trim().min(1).max(120)
-const list = z.array(item).max(12)
+const textLimit = 600, itemLimit = 120, listLimit = 12
+const words = z.string().max(textLimit)
+const item = z.string().trim().min(1).max(itemLimit)
+const list = z.array(item).max(listLimit)
+const listFormat = `字符串数组，例如 ["事项一","事项二"]。最多 ${listLimit} 项，每项去掉首尾空白后为 1 至 ${itemLimit} 个字符`
 const number = z.number().min(-1_000_000).max(1_000_000)
 const common = { id: fieldId, label, model: z.boolean().describe('允许模型自动结算此字段。'),
   modelAction: z.boolean().optional().describe('仅用于 choice 类型的设置开关，明确设为 true 才允许模型提出切换按钮。不要用于剧情阶段或资源。'), rule: words.optional() }
@@ -123,7 +125,9 @@ function panelUpdateShape(panel: PanelCapabilities) {
     content: panelContent.optional().describe('仅直接投递文本、数值、是/否或列表，不改变状态。'),
   }).refine(item => (item.resourceId === undefined) !== (item.content === undefined), '请在 resourceId 和 content 中只填一项。') : undefined
   return {
-    ...(panel.fields.some(field => writableStatusField(panel, field)) && { changes: statusProposalSchema.shape.changes.optional() }),
+    ...(panel.fields.some(field => writableStatusField(panel, field)) && { changes: statusProposalSchema.shape.changes.optional().describe(
+      `每项用 field 指定字段 ID，value 和 delta 二选一。只有 number 能用 delta。value 按字段类型填写：number 用数字，choice 用 choices 中的原文，text 用最多 ${textLimit} 个字符的字符串，list 用${listFormat}。不要用换行分隔的字符串代替数组。`,
+    ) }),
     ...(options && { actions: options.shape.actions.optional() }),
     ...(placement && { placements: z.array(placement).optional() }),
   }
@@ -187,11 +191,64 @@ export function resolvePanelContent(html: string, bindings: Record<string, Conte
   }))
 }
 
+const fieldName = (field: StatusField) => `「${field.label}」（${field.id}）`
+
+function valueType(value: unknown) {
+  if (Array.isArray(value)) return '数组'
+  if (value === null) return 'null'
+  if (typeof value === 'string') return '字符串'
+  if (typeof value === 'number') return '数字'
+  if (typeof value === 'boolean') return '布尔值'
+  return value === undefined ? 'undefined' : '对象'
+}
+
+export function statusValueIssue(field: StatusField, value: unknown): string | null {
+  const name = fieldName(field)
+  if (field.kind === 'number') {
+    if (typeof value === 'number' && value >= field.min && value <= field.max) return null
+    return `${name}：应为 ${field.min} 到 ${field.max} 之间的数字，实际收到${typeof value === 'number' ? ` ${value}` : valueType(value)}`
+  }
+  if (field.kind === 'choice') {
+    if (typeof value === 'string' && field.choices.includes(value)) return null
+    const reason = typeof value === 'string' ? '所填内容不在选项中' : `应为字符串，实际收到${valueType(value)}`
+    return `${name}：${reason}。请填写以下选项之一：${JSON.stringify(field.choices)}`
+  }
+  if (field.kind === 'text') {
+    if (typeof value !== 'string') return `${name}：应为字符串，实际收到${valueType(value)}`
+    return value.length > textLimit ? `${name}：最多 ${textLimit} 个字符，实际 ${value.length} 个` : null
+  }
+  if (!Array.isArray(value)) return `${name}是列表字段，实际收到${valueType(value)}。请使用${listFormat}。`
+  if (value.length > listLimit) return `${name}：列表最多 ${listLimit} 项，实际 ${value.length} 项`
+  for (const [index, entry] of value.entries()) {
+    if (typeof entry !== 'string') return `${name}：第 ${index + 1} 项应为字符串，实际收到${valueType(entry)}`
+    const length = entry.trim().length
+    if (!length) return `${name}：第 ${index + 1} 项不能为空或只含空白字符`
+    if (length > itemLimit) return `${name}：第 ${index + 1} 项最多 ${itemLimit} 个字符，实际 ${length} 个`
+  }
+  return null
+}
+
 export function validStatusValue(field: StatusField, value: unknown): value is StatusValue {
-  if (field.kind === 'number') return typeof value === 'number' && value >= field.min && value <= field.max
-  if (field.kind === 'choice') return typeof value === 'string' && field.choices.includes(value)
-  if (field.kind === 'text') return words.safeParse(value).success
-  return list.safeParse(value).success
+  return statusValueIssue(field, value) === null
+}
+
+/** SDK 可能把 false 转成 0。先按原始类型检查可写字段，其余结构和权限仍由正式校验处理。 */
+export function panelChangeInputIssue(panel: PanelCapabilities, raw: unknown): string | null {
+  if (!raw || typeof raw !== 'object' || !('changes' in raw) || !Array.isArray(raw.changes)) return null
+  for (const change of raw.changes as unknown[]) {
+    if (!change || typeof change !== 'object' || !('field' in change)) continue
+    const field = panel.fields.find(f => f.id === change.field)
+    if (!field || !writableStatusField(panel, field)) continue
+    if (('value' in change) === ('delta' in change)) return `${fieldName(field)}：value 和 delta 必须二选一`
+    if ('value' in change) {
+      const issue = statusValueIssue(field, change.value)
+      if (issue) return issue
+    } else if ('delta' in change) {
+      if (field.kind !== 'number') return `${fieldName(field)}：只有数值字段可以用 delta 增减，请改用 value 设置完整值`
+      if (typeof change.delta !== 'number') return `${fieldName(field)}：delta 应为数字，实际收到${valueType(change.delta)}`
+    }
+  }
+  return null
 }
 
 const css = z.string().max(32_768, '面板 CSS 不能超过 32768 个字符').optional()
@@ -455,8 +512,12 @@ export function statusNumberMax(field: Extract<StatusField, { kind: 'number' }>,
 }
 
 export function statusRangeIssue(fields: StatusField[], values: StatusValues): string | null {
-  const invalid = fields.find((field) => field.kind === 'number' && field.maxFrom && Number(values[field.id]) > statusNumberMax(field, values))
-  return invalid ? `「${invalid.label}」超出当前属性上限` : null
+  for (const field of fields) {
+    if (field.kind !== 'number' || !field.maxFrom) continue
+    const max = statusNumberMax(field, values)
+    if (Number(values[field.id]) > max) return `${fieldName(field)}：${values[field.id]} 超出当前属性上限 ${max}（由 ${field.maxFrom} 决定）`
+  }
+  return null
 }
 
 export function applyStatusChanges(fields: StatusField[], base: StatusValues, changes: StatusChanges, allowed: (field: StatusField) => boolean): StatusValues {
@@ -464,9 +525,11 @@ export function applyStatusChanges(fields: StatusField[], base: StatusValues, ch
   const seen = new Set<string>()
   for (const { field: key, value } of changes) {
     const field = fields.find(({ id }) => id === key)
-    if (!field || !allowed(field)) throw new Error(`不允许修改字段「${key}」`)
-    if (seen.has(key)) throw new Error(`同一批不能重复修改「${field.label}」`)
-    if (!validStatusValue(field, value)) throw new Error(`「${field.label}」的值不符合字段规则`)
+    if (!field) throw new Error(`当前面板不存在字段「${key}」，请核对字段 ID`)
+    if (!allowed(field)) throw new Error(`本轮不允许修改字段${fieldName(field)}，请只提交可写字段`)
+    if (seen.has(key)) throw new Error(`同一批不能重复修改${fieldName(field)}，请合并为一项变更`)
+    const issue = statusValueIssue(field, value)
+    if (issue) throw new Error(issue)
     seen.add(key)
     next[key] = value
   }
@@ -510,9 +573,13 @@ export function statusActionEffectIssue(fields: StatusField[], effect: PanelActi
   for (const change of effect.changes) {
     const field = fields.find(({ id }) => id === change.field)
     if (!field || (modelOnly && !statusFieldAllowsModelAction(field))) return `不允许修改字段「${change.field}」`
-    if ('delta' in change ? field.kind !== 'number' || change.delta === 0 : 'value' in change ? !validStatusValue(field, change.value) : field.kind !== 'list') {
-      return `变更不适用于字段「${field.label}」`
-    }
+    if ('value' in change) {
+      const issue = statusValueIssue(field, change.value)
+      if (issue) return issue
+    } else if ('delta' in change) {
+      if (field.kind !== 'number') return `${fieldName(field)}：只有数值字段可以用 delta 增减`
+      if (!change.delta) return `${fieldName(field)}：动作的 delta 不能为 0`
+    } else if (field.kind !== 'list') return `${fieldName(field)}：只有列表字段可以用 append 或 remove 增删项目`
   }
   return undefined
 }
@@ -544,7 +611,10 @@ export function evaluateStatusAction(fields: StatusField[], values: StatusValues
       next[field.id] = Math.max(field.min, Math.min(statusNumberMax(field, next), Number(next[field.id])))
     }
   }
-  for (const field of fields) if (!validStatusValue(field, next[field.id])) return { ok: false, reason: `「${field.label}」将超出允许范围` }
+  for (const field of fields) {
+    const reason = statusValueIssue(field, next[field.id])
+    if (reason) return { ok: false, reason }
+  }
   const issue = statusRangeIssue(fields, next)
   if (issue) return { ok: false, reason: issue }
   const changes = behavior.changes.flatMap(({ field }) => JSON.stringify(values[field]) === JSON.stringify(next[field])

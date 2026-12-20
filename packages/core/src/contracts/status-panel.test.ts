@@ -127,7 +127,7 @@ describe('状态面板配置与变更', () => {
     const action = design.actions![0]
     const base = statusValues(design.fields)
     expect(evaluateStatusAction(design.fields, { ...base, hp: 50 }, action)).toEqual({ ok: false, reason: '先休息' })
-    expect(evaluateStatusAction(design.fields, base, action)).toEqual({ ok: false, reason: '「体力」将超出允许范围' })
+    expect(evaluateStatusAction(design.fields, base, action)).toEqual({ ok: false, reason: expect.stringMatching(/「体力」（hp）.*0 到 100.*-8/) })
     expect(base).toEqual({ hp: 72, scene: '日常' })
     if (!('changes' in action)) throw new Error('此用例使用旧版动作配置')
     const result = evaluateStatusAction(design.fields, { ...base, scene: '战斗' }, { ...action, changes: [action.changes[0], { field: 'hp', delta: -80, clamp: true }] })
@@ -153,7 +153,7 @@ describe('状态面板配置与变更', () => {
     if (field.kind !== 'number') throw new Error('示例应为数值字段')
     expect(statusNumberMax(field, values)).toBe(75)
     expect(statusNumberMax(field, statusValues(design.fields, { limit: 90 }))).toBe(90)
-    expect(() => applyStatusChanges(design.fields, values, [{ field: 'hp', value: 76 }], () => true)).toThrow('超出当前属性上限')
+    expect(() => applyStatusChanges(design.fields, values, [{ field: 'hp', value: 76 }], () => true)).toThrow(/「体力」（hp）.*76 超出当前属性上限 75.*limit/)
   })
 
   it('字段组可兼容追加字段或放宽约束，但不可让存量字段值失效', () => {
@@ -172,6 +172,17 @@ describe('状态面板配置与变更', () => {
     expect(text).toContain('已到驿站')
     expect(text).toContain('动作放慢')
     expect(statusContextText(design, statusValues(design.fields))).not.toContain('动作放慢')
+  })
+
+  it('字段报错指出实际类型、范围或可选值，不回显提交的长文本', () => {
+    const fields: StatusPanel['fields'] = [...panel.fields, { id: 'memo', label: '备注', kind: 'text', initial: '', model: true }]
+    const base = statusValues(fields)
+    const change = (field: string, value: string | string[]) => () => applyStatusChanges(fields, base, [{ field, value }], () => true)
+    expect(change('hp', '20')).toThrow(/「体力」（hp）.*0 到 100.*数字.*字符串/)
+    expect(change('scene', '休息')).toThrow(/「场景」（scene）.*日常.*战斗/)
+    expect(change('memo', ['内容'])).toThrow(/「备注」（memo）.*字符串.*数组/)
+    expect(change('memo', '长'.repeat(601))).toThrow('「备注」（memo）：最多 600 个字符，实际 601 个')
+    expect(change('missing', '')).toThrow('不存在字段「missing」')
   })
 
   it('仅应用完整且获准的一批变化，预览条件根据新值即时计算', () => {

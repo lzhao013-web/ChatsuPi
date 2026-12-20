@@ -141,7 +141,7 @@ test('实体保存拒绝越界的面板初始值，不改写修订号或会话�
   const panel = entity.instances.find(item => item.moduleId === 'status-panel')!
   const save = (hp: number) => command({ type: 'entity.save', ...entity, confirmedRemovedIds: [], confirmedSessionIds: [],
     instances: entity.instances.map(item => item === panel ? { ...panel, config: { ...panel.config, initialValues: { hp } } } : item) })
-  await expect(save(101)).rejects.toThrow('「体力」的初始值不符合字段定义')
+  await expect(save(101)).rejects.toThrow(/初始值：「体力」（hp）.*0 到 100.*101/)
   const rejected = await load()
   expect(rejected.currentEntity).toEqual(entity)
   expect(rejected.preview?.ok).toBe(true)

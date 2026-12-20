@@ -5,7 +5,7 @@ import type { SessionContext } from '../contracts/chat'
 import { entityContentReader, type PublishedContent } from './entity-content'
 import { characterProfileId, moduleFieldValues } from '../contracts/character'
 import type { MemoryConfig } from '../contracts/memory'
-import { inspectStatusStyle, statusStyleEntry, statusValidationMessage, statusRangeIssue, statusStyle, statusValues, validStatusValue, panelUpdateMode, type PanelBatch, type PanelProposal, type StatusPanelBinding } from '../contracts/status-panel'
+import { inspectStatusStyle, statusStyleEntry, statusValidationMessage, statusRangeIssue, statusStyle, statusValues, statusValueIssue, panelUpdateMode, type PanelBatch, type PanelProposal, type StatusPanelBinding } from '../contracts/status-panel'
 import type { z } from 'zod'
 import type { ModuleDescriptor, ModuleEditor, ModuleGlobalSettings, ShareBinding, WorldBookBinding } from '../contracts/presets'
 import { createHash } from 'node:crypto'
@@ -286,7 +286,9 @@ export class ModuleRegistry {
     if (!checked.success) return statusValidationMessage(checked.error)
     for (const [id, value] of Object.entries(panel.initialValues ?? {})) {
       const field = resolved.group.fields.find((item) => item.id === id)
-      if (!field || !validStatusValue(field, value)) return `「${field?.label ?? id}」的初始值不符合字段定义`
+      if (!field) return `初始值引用了不存在的字段「${id}」`
+      const issue = statusValueIssue(field, value)
+      if (issue) return `初始值：${issue}`
     }
     return statusRangeIssue(resolved.group.fields, statusValues(resolved.group.fields, panel.initialValues))
   }

@@ -29,6 +29,11 @@ function settle(withChanges: boolean, args: ToolCall['arguments']) {
   })
 }
 
+it('回复后结算指出原始类型，不把布尔值 false 当作数字 0 写入状态', async () => {
+  const result = await settle(true, { changes: [{ field: 'hp', value: false }] })
+  expect(result).toMatchObject({ state: 'failed', values: { hp: 5 }, issue: expect.stringMatching(/「体力」（hp）.*数字.*布尔值/) })
+})
+
 it('按钮格式有误时仍结算数值，并指出无效按钮', async () => {
   const result = await settle(true, { changes: [{ field: 'hp', delta: -1 }], actions: [{ id: 'open-door', label: '开门', effect: { kind: 'chat.send', text: '开门' } }] })
   expect(result).toMatchObject({ state: 'applied', values: { hp: 4 }, optionsIssue: expect.stringContaining('actions.0.id') })
@@ -63,11 +68,28 @@ it('主模型暂存更新，不重复扣数，不调用或禁用工具时不发�
   const update = { changes: [{ field: 'hp', delta: -1 }] }
   stagePanelProposal(frame, update)
   expect(() => stagePanelProposal(frame, update)).toThrow('重复修改')
-  expect(() => stagePanelProposal(frame, { changes: [{ field: 'other', value: '修改' }] })).toThrow('不允许修改')
+  expect(() => stagePanelProposal(frame, { changes: [{ field: 'other', value: '修改' }] })).toThrow('不允许修改字段「描述」（other）')
+  expect(() => stagePanelProposal(frame, { changes: [{ field: 'hp', delta: 1, value: 6 }] })).toThrow(/「体力」（hp）.*value 和 delta/)
+  expect(() => stagePanelProposal(frame, { changes: [{ field: 'hp', delta: '1' }] })).toThrow('delta 应为数字，实际收到字符串')
   expect(() => stagePanelProposal(frame, { actions: [] })).toThrow()
   expect(() => stagePanelProposal(frame, { placements: [{ slot: 'cover', resourceId: crypto.randomUUID() }] })).toThrow('资源 ID')
   expect(statusTurn(frame, null, '继续。', false).values.hp).toBe(5)
   expect(statusTurn(frame, null, '继续。', true)).toMatchObject({ state: 'applied', material: null, values: { hp: 4 } })
+})
+
+it('列表误传换行文字时给出数组示例，逐项说明限制，修正后才暂存整批', () => {
+  const frame = panelInput()
+  frame.view.design.fields.push({ id: 'todo', label: '待董事长决定', kind: 'list', model: true, initial: [] })
+  frame.base.todo = []
+  const submit = (value: unknown) => stagePanelProposal(frame, { changes: [{ field: 'hp', delta: -1 }, { field: 'todo', value }] })
+  expect(() => submit('核实凭据\n核对费用')).toThrow(/「待董事长决定」（todo）.*收到字符串.*字符串数组.*\["事项一","事项二"\].*12 项.*120 个字符/)
+  expect(() => submit(Array(13).fill('事项'))).toThrow('列表最多 12 项，实际 13 项')
+  expect(() => submit(['有效', '   '])).toThrow('第 2 项不能为空')
+  expect(() => submit(['有效', '长'.repeat(121)])).toThrow('第 2 项最多 120 个字符，实际 121 个')
+  expect(() => submit(['有效', 1])).toThrow('第 2 项应为字符串，实际收到数字')
+  expect(frame.proposal).toBeUndefined()
+  submit(['核实凭据', '核对费用'])
+  expect(statusTurn(frame, null, '已核对。', true).values).toMatchObject({ hp: 4, todo: ['核实凭据', '核对费用'] })
 })
 
 it('多面板批次不能部分暂存，也不能覆盖已经暂存的投递', () => {

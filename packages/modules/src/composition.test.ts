@@ -37,6 +37,28 @@ describe('真实内置模块组合', () => {
     item.config.update = { mode: 'external', model: randomUUID() }
     expect(resources.tools(item)).toHaveLength(0)
   })
+  it('更新工具说明列表格式，多面板按 panelId 检查同名字段的原始类型', () => {
+    const { registry } = setup()
+    registry.register(statusPanel)
+    const styleId = randomUUID(), instanceId = randomUUID(), second = randomUUID()
+    const item = { instanceId, moduleId: statusPanel.moduleId, name: '面板', enabled: true, configVersion: statusPanel.configVersion, config: { ...statusPanel.defaultConfig, styleId } }
+    const field = { id: 'todo', label: '待办', model: true }
+    const fields = [{ ...field, kind: 'text' as const, initial: '' }]
+    const statusPanels = [{ id: randomUUID(), fields, styles: [{ id: styleId, name: '概要', html: '<b panel-text="field.todo"></b>' }] }]
+    const [single] = registry.forSession({ ...emptyModuleScope, statusPanels }).tools(item)
+    expect(() => single.validateArguments!({ changes: [{ field: 'todo', value: 42 }] })).toThrow(/「待办」（todo）.*字符串.*数字/)
+    const target = { instanceId, name: '概要', fields, protectedFields: [], evidenceRequired: [] }
+    const [batch] = registry.forSession({ ...emptyModuleScope, statusPanels, statusUpdate: [target,
+      { ...target, instanceId: second, name: '日程', fields: [{ ...field, kind: 'list', initial: [] }] },
+    ] }).tools(item)
+    expect(JSON.stringify(batch.tool.parameters)).toContain('不要用换行分隔的字符串')
+    const submit = (value: string | string[]) => batch.validateArguments!({ updates: [
+      { panelId: instanceId, changes: [{ field: 'todo', value: '核对费用' }] },
+      { panelId: second, changes: [{ field: 'todo', value }] },
+    ] })
+    expect(() => submit('核对费用')).toThrow(/面板「日程」.*「待办」（todo）.*字符串数组/)
+    expect(() => submit(['核对费用'])).not.toThrow()
+  })
   it('分享面板只引用模型配置，导入时提示本机缺失的结算模型并保留外部调用方式', () => {
     const { registry } = setup()
     registry.register(statusPanel)
@@ -58,8 +80,9 @@ describe('真实内置模块组合', () => {
       configVersion: statusPanel.configVersion, config: { styleId, initialValues: { progress: 101 } } }
     entity.instances.push(item)
     session.context.includedInstances.push(item.instanceId)
-    await expect(compileContext(entity, session, scoped)).rejects.toThrow('初始值不符合字段定义')
-    expect(() => scoped.validate(entity.instances)).toThrow('初始值不符合字段定义')
+    const issue = /初始值：「进度」（progress）.*0 到 100.*101/
+    await expect(compileContext(entity, session, scoped)).rejects.toThrow(issue)
+    expect(() => scoped.validate(entity.instances)).toThrow(issue)
     item.config.initialValues.progress = 100
     expect(() => scoped.validate(entity.instances)).not.toThrow()
   })
