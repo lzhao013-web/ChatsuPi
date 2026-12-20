@@ -188,6 +188,7 @@ async function bootstrap(): Promise<void> {
       return !!guide && mediaChat.configurationSummary(id)?.entityId === guide.entityId
     },
     diagnose: args => chat.query.diagnose(args),
+    historyReader: (...args) => chat.query.historyReader(...args),
     panelDraftOwner: id => chat.panelDraftOwner(id),
     readStatusPanel: (args, moduleId) => chat.panels.readStatusAssembly(args, moduleId),
     previewStatusPanel: (args, moduleId, images, signal) => {

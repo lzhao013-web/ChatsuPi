@@ -310,6 +310,36 @@ export class SessionQuery {
       automatic: !skipAutoCompression && !retained && settings?.mode === 'auto' && window.contextWindow !== null && description.total >= window.contextWindow * settings.trigger / 100,
     }
   }
+  // 模型查询必须绑定成员。当前场次的发言者不能借另一成员的视角读取不在场期间的消息。
+  historyReader(sourceSessionId: string, sessionId: string, memberId?: string) {
+    const session = this.settingsSession(sessionId, sourceSessionId === sessionId ? undefined : memberId)
+    if (session.scene && memberId !== session.entityId) throw new ToolError('多人会话请指定成员 memberId。查询本场时只能使用当前发言者的视角。')
+    if (!session.scene && memberId) throw new ToolError('查询单聊请省略 memberId。')
+    return {
+      version: session.version,
+      messages: () => {
+        const hidden = new Set(session.context.hiddenMessages)
+        const roles = new Map(session.context.entries.flatMap(e => e.enabled && e.source.kind === 'message'
+          ? [[e.source.messageId, e.mode.kind === 'system' ? 'system' : e.mode.role] as const] : []))
+        return session.messages.flatMap(({ id, author, speaker, runId, createdAt, edited, text, images }, index) => {
+          const role = roles.get(id)
+          return role && !hidden.has(id) ? [{ number: index + 1, id, author, role, speaker, runId, createdAt, edited, text, imageCount: images?.length ?? 0 }] : []
+        })
+      },
+      runs: (before: string | null) => {
+        const { runs, next } = this.store.historyIndex(sessionId, before, memberId)
+        return { next, runs: runs.map(({ id, speakerId, trigger, status, createdAt, outputMessageId, sequences }) =>
+          ({ runId: id, speakerId, trigger, status, createdAt, outputMessageId, sequences })) }
+      },
+      request: (runId: string, sequence: number) => this.store.request(sessionId, runId, sequence, memberId),
+      calls: (runId: string, callId?: string) => {
+        if (!this.store.hasRun(sessionId, runId, memberId)) throw new ToolError('本会话或成员没有这次运行。', { code: 'target_not_found' })
+        if (!callId) return { calls: this.tools.callIndex(sessionId, runId) }
+        const { name, step, status, args, result } = this.tools.call(sessionId, runId, callId)
+        return { callId, name, step, status, args, result }
+      },
+    }
+  }
   historyIndex(sessionId: string, before: string | null) {
     this.store.session(sessionId)
     return this.store.historyIndex(sessionId, before)

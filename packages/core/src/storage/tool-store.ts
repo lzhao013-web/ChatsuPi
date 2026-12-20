@@ -51,6 +51,12 @@ export class ToolStore {
   calls(sessionId: string): ToolCallRecord[] {
     return decode(this.db.prepare('SELECT t.json FROM tool_calls t JOIN chat_runs r ON r.id = t.run_id WHERE r.session_id = ? ORDER BY t.rowid').all(sessionId) as { json: string }[])
   }
+  callIndex(sessionId: string, runId: string) {
+    return this.db.prepare(`SELECT t.call_id AS callId, json_extract(t.json, '$.step') AS step,
+      json_extract(t.json, '$.name') AS name, json_extract(t.json, '$.status') AS status
+      FROM tool_calls t JOIN chat_runs r ON r.id=t.run_id WHERE r.session_id=? AND t.run_id=? ORDER BY t.rowid`)
+      .all(sessionId, runId) as Pick<ToolCallRecord, 'callId' | 'step' | 'name' | 'status'>[]
+  }
   call(sessionId: string, runId: string, callId: string): ToolCallRecord {
     const row = this.db.prepare(`SELECT t.json FROM tool_calls t JOIN chat_runs r ON r.id=t.run_id
       WHERE r.session_id=? AND t.run_id=? AND t.call_id=?`).get(sessionId, runId, callId) as { json: string } | undefined

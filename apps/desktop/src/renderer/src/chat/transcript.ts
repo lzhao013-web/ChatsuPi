@@ -1,5 +1,6 @@
 import type { ReplyDisplayMode } from '@chatsupi/core/configuration'
-import type { ChatMessage, RunProgress, RunStep, RunSummary, ToolCallView } from '@chatsupi/core/chat-contracts'
+import { storedToolResult, type ChatMessage, type RunProgress, type RunStep, type RunSummary, type ToolCallView } from '@chatsupi/core/chat-contracts'
+export { toolResultText } from '@chatsupi/core/chat-contracts'
 
 export function callSummary(call: ToolCallView): string {
   if (typeof call.args !== 'object' || call.args === null) return ''
@@ -108,20 +109,9 @@ export function replyThoughts(steps: RunStep[], live?: RunProgress): string[] {
   return thoughts
 }
 
-// 取消或中断记录可能只有纯文本，执行完成的记录使用原生工具 JSON。
-function storedToolResult(result: string): { content?: unknown; details?: { summary?: unknown } } | null {
-  try { return JSON.parse(result) } catch { return null }
-}
 export function toolResultSummary(result: string): string | undefined {
   const summary = storedToolResult(result)?.details?.summary
   return typeof summary === 'string' ? summary : undefined
-}
-export function toolResultText(result: string): string {
-  if (!result) return '尚无结果'
-  const value = storedToolResult(result)
-  if (!Array.isArray(value?.content)) return result
-  const texts = value.content.flatMap((block: unknown) => typeof block === 'object' && block !== null && 'type' in block && block.type === 'text' && 'text' in block && typeof block.text === 'string' ? [block.text] : [])
-  return texts.length ? texts.join('\n') : '无文本结果，请查看原始记录'
 }
 export function toolResultImages(result: string): string[] {
   const content = storedToolResult(result)?.content

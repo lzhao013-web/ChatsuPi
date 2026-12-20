@@ -250,23 +250,28 @@ export class ChatStore {
   requests(runId: string): RequestSnapshot[] {
     return readSnapshots(this.db, runId)
   }
-  request(sessionId: string, runId: string, sequence: number): RequestSnapshot {
-    if (!this.db.prepare('SELECT 1 FROM chat_runs WHERE session_id=? AND id=?').get(sessionId, runId)) throw new Error('运行不属于此会话')
+  hasRun(sessionId: string, runId: string, speakerId?: string): boolean {
+    return !!this.db.prepare('SELECT 1 FROM chat_runs WHERE session_id=? AND id=? AND (? IS NULL OR speaker_id=?)')
+      .get(sessionId, runId, speakerId ?? null, speakerId ?? null)
+  }
+  request(sessionId: string, runId: string, sequence: number, speakerId?: string): RequestSnapshot {
+    if (!this.hasRun(sessionId, runId, speakerId)) throw new Error('运行不属于此会话')
     const [request] = readSnapshots(this.db, runId, sequence)
     if (!request) throw new Error('找不到本次请求')
     return request
   }
-  private historyPage(sessionId: string, before: string | null) {
-    const cursor = before === null ? null : this.db.prepare('SELECT rowid AS position FROM chat_runs WHERE id = ? AND session_id = ?').get(before, sessionId) as { position: number } | undefined
+  private historyPage(sessionId: string, before: string | null, speakerId?: string) {
+    const speaker = speakerId ?? null
+    const cursor = before === null ? null : this.db.prepare('SELECT rowid AS position FROM chat_runs WHERE id = ? AND session_id = ? AND (? IS NULL OR speaker_id=?)').get(before, sessionId, speaker, speaker) as { position: number } | undefined
     if (before !== null && !cursor) throw new Error('历史游标不属于此会话或对应运行已删除')
     const position = cursor?.position ?? null
-    const rows = this.db.prepare(`${runSummaries} AND (? IS NULL OR rowid < ?) ORDER BY rowid DESC LIMIT 21`)
-      .all(sessionId, position, position) as SummaryRow[]
+    const rows = this.db.prepare(`${runSummaries} AND (? IS NULL OR speaker_id=?) AND (? IS NULL OR rowid < ?) ORDER BY rowid DESC LIMIT 21`)
+      .all(sessionId, speaker, speaker, position, position) as SummaryRow[]
     const page = rows.slice(0, 20)
     return { runs: page.map(decodeSummary), next: rows.length > page.length ? page.at(-1)!.id : null }
   }
-  historyIndex(sessionId: string, before: string | null) {
-    const { runs, next } = this.historyPage(sessionId, before)
+  historyIndex(sessionId: string, before: string | null, speakerId?: string) {
+    const { runs, next } = this.historyPage(sessionId, before, speakerId)
     const sequences = this.db.prepare('SELECT sequence FROM request_snapshots WHERE run_id=? ORDER BY sequence')
     return { next, runs: runs.map(run => ({ ...run, sequences: (sequences.all(run.id) as { sequence: number }[]).map(r => r.sequence) })) }
   }

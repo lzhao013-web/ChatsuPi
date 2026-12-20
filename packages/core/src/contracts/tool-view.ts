@@ -1,5 +1,17 @@
 import type { ContextToolGroup, ToolCallRecord, ToolInfo } from './tools'
 
+// 取消或中断记录可能只有纯文本，执行完成的记录使用原生工具 JSON。
+export function storedToolResult(result: string): { content?: unknown; details?: { summary?: unknown } } | null {
+  try { return JSON.parse(result) } catch { return null }
+}
+export function toolResultText(result: string): string {
+  if (!result) return '尚无结果'
+  const value = storedToolResult(result)
+  if (!Array.isArray(value?.content)) return result
+  const texts = value.content.flatMap((block: unknown) => typeof block === 'object' && block !== null && 'type' in block && block.type === 'text' && 'text' in block && typeof block.text === 'string' ? [block.text] : [])
+  return texts.length ? texts.join('\n') : '无文本结果，请查看原始记录'
+}
+
 type HistoryGroup = Omit<ContextToolGroup, 'replyId'>
 export type ToolGroupIndex = Omit<HistoryGroup, 'messages'> & { names: string[]; messageCount: number }
 export type ToolGroupView = HistoryGroup | ToolGroupIndex

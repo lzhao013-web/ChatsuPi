@@ -8,6 +8,7 @@ import type { ChatService, SceneMemberActions } from '@chatsupi/core/chat'
 import { capabilityModule, change, instructionModule, output, prepareEntityCreation } from './configuration-changes'
 import { configurationGuide } from './configuration-guide'
 import { configurationDiagnostics } from './configuration-diagnostics'
+import { configurationHistory } from './configuration-history'
 import { configurationPanelTools } from './configuration-panels'
 import { entityInstruction } from './configuration-instructions'
 import { sessionMemberTool } from './scene-member-tools'
@@ -36,6 +37,7 @@ export interface ConfigurationActions {
   scene: (id: string) => { sceneId: string; name: string; revision: number }
   create: ChatService['entities']['createConfiguredEntity']
   diagnose: ChatService['query']['diagnose']
+  historyReader: ChatService['query']['historyReader']
   panelDraftOwner: (sessionId: string) => string
   target: (id: string) => Target
   addRule: ChatService['addSessionInstruction']
@@ -63,7 +65,7 @@ function parameters(schema: z.ZodObject) { return z.toJSONSchema(schema, { io: '
 export const configurationToolDescriptor = { moduleId: 'configuration-tools', configVersion: 1, name: 'ChatsuPi 配置工具', defaultConfig: {} }
 export function configurationTools(actions: ConfigurationActions): ModuleDefinition<Record<string, never>> {
   return { ...configurationToolDescriptor, version: '2.1.0', repeatable: false, configSchema: z.strictObject({}),
-    editor: { category: 'tools', description: '查阅内置指南，诊断会话配置，创建实体、场景和会话，修改应用设置、模块和上下文。', fields: [], variables: [], hints: ['选择对象或图片不会授予执行权限。'] },
+    editor: { category: 'tools', description: '查阅内置指南，诊断会话配置，经授权读取和搜索聊天、查看生成记录，创建实体、场景和会话，修改应用设置、模块和上下文。', fields: [], variables: [], hints: ['选择对象或图片不会授予执行权限。'] },
     contributeTools: (_config, { modelProfileId, sessionId }) => {
       if (!modelProfileId) return []
       function matches(kind: Kind, query: string) {
@@ -161,7 +163,7 @@ export function configurationTools(actions: ConfigurationActions): ModuleDefinit
           prepareChange: async raw => { const a = parseToolArguments(saveArgs, raw), e = actions.entity(a.target)
             return change(`将「${e.name}」另存为预设「${a.name}」`, `复制模块：${e.instances.map(i => i.name).join('、') || '无'}。不复制会话消息、覆盖或授权。`, () => output(`已另存为预设「${a.name}」。`, { presetId: actions.savePreset(e, a.name) })) },
         } }]
-      if (sessionId) tools.push(sessionMemberTool(actions.members, { sessionId, inviteScope: 'all' }, 'invite'))
+      if (sessionId) tools.push(sessionMemberTool(actions.members, { sessionId, inviteScope: 'all' }, 'invite'), ...configurationHistory(actions, sessionId))
       return [...tools, configurationGuide, configurationDiagnostics(actions), ...settingsTools(actions.settings), ...configurationPanelTools(actions, sessionId)]
         .map(item => ({ ...item, failureFormat: 'json' as const }))
     },
