@@ -6,10 +6,11 @@ import type { HttpRequest } from './http'
 import type { fetchWeb } from './read'
 import { OUTPUT_BYTES } from '../text-window'
 
-const { request } = vi.hoisted(() => ({ request: vi.fn<HttpRequest>() }))
-vi.mock('./http', async (original) => ({ ...await original<typeof import('./http')>(), publicRequest: request }))
+const { request, lookup } = vi.hoisted(() => ({ request: vi.fn<HttpRequest>(), lookup: vi.fn(async () => [{ address: '93.184.215.14', family: 4 }]) }))
+vi.mock('./http', async (original) => ({ ...await original<typeof import('./http')>(), publicRequest: request, pageRequest: request }))
+vi.mock('node:dns/promises', () => ({ lookup }))
 const url = 'https://example.com/article'
-afterEach(() => { request.mockReset(); vi.useRealTimers() })
+afterEach(() => { request.mockReset(); lookup.mockReset(); vi.useRealTimers() })
 
 function fixture(provider: 'tavily' | 'exa' = 'tavily', key = 'synthetic-key', webProxyUrl?: string) {
   const registry = new ModuleRegistry()
@@ -23,6 +24,7 @@ function fixture(provider: 'tavily' | 'exa' = 'tavily', key = 'synthetic-key', w
   async function execute<T>(toolId: string, args: object, sessionId?: string, signal = new AbortController().signal): Promise<T> {
     const entry = tool(toolId, sessionId).tool
     if (!('execute' in entry)) throw new Error('预期为网页工具')
+    if (toolId === 'fetch') await entry.approvalPolicy?.(args, undefined, signal)
     const result = await entry.execute(toolId, args, signal)
     const part = result.content[0]
     if (part.type !== 'text') throw new Error('缺少网页工具结果')
@@ -165,11 +167,32 @@ it('不能用其他会话或网址的快照续读，快照过期后也不会偷�
   expect(request).toHaveBeenCalledTimes(1)
 })
 
-it('网页读取拒绝非公开地址和带凭据的链接，取消后不发送请求', async () => {
-  const { fetch } = fixture()
-  for (const blocked of ['http://localhost/', 'http://127.1/', 'http://[::ffff:127.0.0.1]/', 'https://key:secret@example.com/', 'file:///tmp/example']) {
-    await expect(fetch({ url: blocked })).rejects.toThrow('无凭据的公共 HTTP(S) 地址')
+it('内网、本机和共享地址复用同一授权范围，公网单独授权', async () => {
+  const entry = fixture().tool('fetch').tool
+  if (!('execute' in entry)) throw new Error('缺少网页读取工具')
+  for (const target of ['http://127.1/', 'http://[::ffff:127.0.0.1]/', 'http://[::1]/', 'http://192.168.1.1/', 'http://100.103.163.126:8011/tutorial']) {
+    await expect(entry.approvalPolicy?.({ url: target })).resolves.toMatchObject({ rules: [{ identity: ['local'], durations: ['run', 'session'] }] })
   }
+  await expect(entry.approvalPolicy?.({ url })).resolves.toMatchObject({ rules: [{ identity: ['public'] }] })
+})
+
+it('内网网页续读沿用首次读取的网络范围，不重新解析域名', async () => {
+  const { fetch, tool } = fixture()
+  lookup.mockResolvedValueOnce([{ address: '192.168.1.1', family: 4 }])
+  request.mockResolvedValue({ status: 200, contentType: 'text/plain', url, text: '内网资料' })
+  const page = await fetch({ url, limit: 2 })
+  expect(request).toHaveBeenCalledWith(expect.objectContaining({ url }), 'local')
+  const entry = tool('fetch').tool
+  if (!('execute' in entry)) throw new Error('缺少网页读取工具')
+  await expect(entry.approvalPolicy?.(page.next)).resolves.toMatchObject({ rules: [{ identity: ['local'] }] })
+  expect(lookup).toHaveBeenCalledTimes(1)
+})
+
+it('网页读取拒绝特殊地址、非 HTTP 协议和带凭据的链接，取消后不发送请求', async () => {
+  const { fetch } = fixture()
+  await expect(fetch({ url: 'http://169.254.169.254/' })).rejects.toThrow('特殊用途地址')
+  await expect(fetch({ url: 'https://key:secret@example.com/' })).rejects.toThrow('用户名或密码')
+  await expect(fetch({ url: 'file:///tmp/example' })).rejects.toThrow('HTTP(S)')
   const controller = new AbortController()
   controller.abort()
   await expect(fetch({ url }, undefined, controller.signal)).rejects.toThrow()

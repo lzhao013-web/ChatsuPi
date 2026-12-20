@@ -5,11 +5,38 @@ vi.mock('undici', () => ({ fetch: boundary.fetch, Agent: class {
   constructor(config: typeof boundary.configs[number]) { boundary.configs.push(config) }
   close = boundary.close
 } }))
-import { decodeResponseText, publicDownload, publicRequest } from './http'
+import { decodeResponseText, pageRequest, publicDownload, publicRequest, webNetwork } from './http'
 beforeEach(() => {
   boundary.lookup.mockReset(); boundary.fetch.mockReset(); boundary.close.mockReset(); boundary.configs.length = 0
   boundary.lookup.mockResolvedValue([{ address: '93.184.215.14', family: 4 }]); boundary.close.mockResolvedValue(undefined)
 })
+describe('网页读取网络授权', () => {
+  const url = 'http://docs.example/tutorial'
+  const local = [{ address: '100.103.163.126', family: 4 }]
+  it('内网域名经授权后可以读取，公网请求仍不能访问', async () => {
+    boundary.lookup.mockResolvedValue(local)
+    boundary.fetch.mockResolvedValue(new Response('教程'))
+    const input = { url, signal: new AbortController().signal }
+    const network = await webNetwork(new URL(url))
+    expect(network).toBe('local')
+    await expect(pageRequest(input, network)).resolves.toMatchObject({ text: '教程' })
+    await expect(publicRequest(input)).rejects.toThrow('非公共')
+    expect(boundary.fetch).toHaveBeenCalledTimes(1)
+  })
+  it('授权后域名从公网切到内网时不连接', async () => {
+    const network = await webNetwork(new URL(url))
+    boundary.lookup.mockResolvedValue(local)
+    await expect(pageRequest({ url, signal: new AbortController().signal }, network)).rejects.toThrow('非公共')
+    expect(boundary.fetch).not.toHaveBeenCalled()
+  })
+  it('同站跳转也不能从内网切换到公网', async () => {
+    boundary.lookup.mockResolvedValueOnce(local)
+    boundary.fetch.mockResolvedValue(new Response(null, { status: 302, headers: { location: '/next' } }))
+    await expect(pageRequest({ url, signal: new AbortController().signal, redirects: true }, 'local')).rejects.toThrow('内网/本机')
+    expect(boundary.fetch).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('公共 HTTP 连接边界', () => {
   it('DNS 返回混合公共与私网地址时不连接', async () => {
     boundary.lookup.mockResolvedValue([{ address: '93.184.215.14', family: 4 }, { address: '127.0.0.1', family: 4 }])

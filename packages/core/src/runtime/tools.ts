@@ -97,7 +97,7 @@ export class RunTools {
       if (imageInput?.url && this.submittedImages.length) throw new ToolError('本轮已有附图，不能同时指定远程图片地址。要使用附图，请省略图片地址后重新提议。')
       const description = await item.scope(args)
       const scope = target ? `${target.label} · ${target.id.slice(-8)} — ${description}` : description
-      if ('execute' in item.tool) policy = await item.tool.approvalPolicy?.(args, target) ?? policy
+      if ('execute' in item.tool) policy = await item.tool.approvalPolicy?.(args, target, signal) ?? policy
       else if (item.repeatForTarget && target) policy = { notice: item.repeatForTarget.notice, rules: [
         { range: 'resource', durations: ['run'], identity: [], label: item.repeatForTarget.label, scope },
       ] }

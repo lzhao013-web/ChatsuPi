@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { fetchArgs, fetchWeb } from './read'
 import { WebSnapshots } from './snapshots'
 import type { ModuleDefinition, ToolContribution } from '@chatsupi/core/modules'
-import { type HttpRequest, publicRequest, publicUrl, requireSuccess, WebError } from './http'
+import { type HttpRequest, type WebNetwork, pageRequest, publicRequest, publicUrl, requireSuccess, WebError, webNetwork, webUrl } from './http'
 import { parseToolArguments } from '../tool-arguments'
 
 export const webConfig = z.object({ provider: z.enum(['tavily', 'exa']), search: z.boolean(), fetch: z.boolean() }).strict()
@@ -42,8 +42,8 @@ export function webTools(readKey: (provider: 'tavily' | 'exa') => string, hasKey
     ...webToolDescriptor, version: '1.1.0', repeatable: false,
     globalSettings: { editor: 'search-credentials', label: '网络工具', description: '管理所有实体共用的网页工具代理和搜索服务凭据。', saveMode: 'global' },
     configSchema: webConfig,
-    editor: { description: '通过 Tavily 或 Exa 搜索，并读取公开静态网页。', category: 'tools', variables: [],
-      hints: ['Key 在“全局设置 → 模块 → 网络工具”中配置。单次搜索只请求当前后端，不自动切换。网页读取不支持登录、脚本或内网。'], fields: [
+    editor: { description: '通过 Tavily 或 Exa 搜索，并读取公网或内网/本机的静态网页。', category: 'tools', variables: [],
+      hints: ['Key 在“全局设置 → 模块 → 网络工具”中配置。单次搜索只请求当前后端，不自动切换。公网和内网/本机分别授权。网页读取不支持登录或运行脚本。'], fields: [
         { key: 'provider', label: '搜索后端', kind: 'select', options: [{ value: 'tavily', label: 'Tavily' }, { value: 'exa', label: 'Exa' }] },
         { key: 'search', label: '网页搜索', kind: 'boolean' }, { key: 'fetch', label: '网页读取', kind: 'boolean' },
       ] },
@@ -69,17 +69,29 @@ export function webTools(readKey: (provider: 'tavily' | 'exa') => string, hasKey
             try { key = readKey(config.provider) } catch { throw new WebError(`${config.provider} API Key 无法读取，请重新保存`) }
             return output(await searchWeb(request, config.provider, key, parseToolArguments(searchArgs, args), signal!))
           } } })
+      // 核心只将审批时的参数对象交给执行入口，并行调用即使网址相同也不共享授权范围。
+      const networks = new WeakMap<object, WebNetwork>()
+      const sessionId = session.sessionId ?? ''
       if (config.fetch) tools.push({ toolId: 'fetch', executionMode: 'parallel', scopeIdentity: proxyUrl ?? null,
-        scope: async (args) => `读取公开网站 ${publicUrl(fetchArgs.parse(args).url).origin}${route}，正文发送给当前模型`,
-        tool: { name: 'web_fetch', label: '读取网页', description: 'Read static public HTML, plain text, Markdown, JSON or XML. Copy next to continue the same snapshot, or use find for excerpts. No login, scripts, attachments or private network.', parameters: z.toJSONSchema(fetchArgs, { io: 'input' }),
-          approvalPolicy: args => {
-            const origin = publicUrl(fetchArgs.parse(args).url).origin
-            return { notice: `应用会向目标网站发请求${route}，并把读取结果发送给当前模型。`, rules: [
-              { range: 'resource', durations: ['run', 'session'], identity: [origin], scope: `读取本站 ${origin}` },
-              { range: 'all', durations: ['run', 'session'], identity: [], scope: '读取所有公开网页' },
+        scope: async (args) => `读取网页 ${webUrl(fetchArgs.parse(args).url).origin}${route}，正文发送给当前模型`,
+        tool: { name: 'web_fetch', label: '读取网页', description: 'Read static HTML, plain text, Markdown, JSON or XML. Copy next to continue the same snapshot, or use find for excerpts. Public and local networks require separate approval. No login, scripts or attachments.', parameters: z.toJSONSchema(fetchArgs, { io: 'input' }),
+          approvalPolicy: async (args, _target, signal) => {
+            const { url, snapshot } = fetchArgs.parse(args)
+            const parsed = webUrl(url)
+            const network = snapshot ? snapshots.get(snapshot, sessionId, parsed.href).network : await webNetwork(parsed, signal)
+            networks.set(args as object, network)
+            const label = network === 'public' ? '公网' : '内网/本机'
+            return { notice: `${snapshot ? '续读' : '读取'}${label}网页，读取结果会发送给当前模型。`, rules: [
+              { range: 'resource', durations: ['run', 'session'], identity: [network], scope: `读取所有${label}网页` },
             ] }
           },
-          execute: async (_id, args, signal) => output(await fetchWeb(request, fetchArgs.parse(args), signal!, snapshots, session.sessionId ?? '')) } })
+          execute: async (_id, args, signal) => {
+            const network = networks.get(args as object)
+            if (!network) throw new WebError('网页读取缺少授权范围')
+            networks.delete(args as object)
+            const read: HttpRequest = input => pageRequest({ ...input, proxyUrl }, network)
+            return output(await fetchWeb(read, fetchArgs.parse(args), signal!, snapshots, sessionId, network))
+          } } })
       return tools
     },
   }

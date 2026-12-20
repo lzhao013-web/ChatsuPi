@@ -10,12 +10,26 @@ function publicAddress(address: string): boolean {
   const parsed = ipaddr.process(address)
   return parsed.range() === 'unicast'
 }
-export function publicUrl(value: string): URL {
+export type WebNetwork = 'public' | 'local'
+
+function parseAddress(value: string): URL {
   if (value.length > 8192) throw new WebError('网址超过 8192 字符')
   const url = URL.parse(value)
   if (!url || (['http:', 'https:'].includes(url.protocol) && !/^https?:\/\//iu.test(value.trimStart()))) {
     throw new WebError('请提供完整的 http:// 或 https:// 地址，包括网站域名。')
   }
+  return url
+}
+
+export function webUrl(value: string): URL {
+  const url = parseAddress(value)
+  if (!['http:', 'https:'].includes(url.protocol)) throw new WebError('只支持 HTTP(S) 地址')
+  if (url.username || url.password) throw new WebError('网址中不能包含用户名或密码')
+  return url
+}
+
+export function publicUrl(value: string): URL {
+  const url = parseAddress(value)
   const host = url.hostname.replace(/^\[|\]$/g, '')
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password ||
     host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') ||
@@ -98,21 +112,44 @@ function pinnedDispatcher(url: URL, records: LookupAddress[], proxyUrl?: string)
   })
 }
 
-/** 解析并固定连接地址，逐次验证重定向，避免检查与连接之间重新解析 DNS。 */
-async function publicFetch<T>(input: HttpInput, read: (response: FetchResponse) => Promise<T>) {
-  let url = publicUrl(input.url)
+async function resolveHost(host: string, signal?: AbortSignal): Promise<LookupAddress[]> {
+  signal?.throwIfAborted()
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(new WebError('DNS 查询已取消或超时'))
+    signal?.addEventListener('abort', abort, { once: true })
+    void lookup(host, { all: true, verbatim: true }).then(resolve, () => reject(new WebError('无法解析目标网站域名')))
+      .finally(() => signal?.removeEventListener('abort', abort))
+  })
+}
+
+function addressNetwork(address: string): WebNetwork {
+  const range = ipaddr.process(address).range()
+  if (range === 'unicast') return 'public'
+  if (['loopback', 'private', 'carrierGradeNat', 'uniqueLocal'].includes(range)) return 'local'
+  throw new WebError('不支持访问链路本地、组播或其他特殊用途地址')
+}
+
+export async function webNetwork(url: URL, signal?: AbortSignal): Promise<WebNetwork> {
+  const host = url.hostname.replace(/^\[|\]$/g, '')
+  if (ipaddr.isValid(host)) return addressNetwork(host)
+  const networks = new Set((await resolveHost(host, signal)).map(record => addressNetwork(record.address)))
+  if (networks.size !== 1) throw new WebError('无法确定唯一的网络范围，请使用明确的公网或内网地址')
+  return networks.has('local') ? 'local' : 'public'
+}
+
+/** 连接前重新核对授权范围，并固定连接地址。每次跳转都要重新检查。 */
+async function checkedFetch<T>(input: HttpInput, read: (response: FetchResponse) => Promise<T>, network: WebNetwork = 'public') {
+  const parseUrl = network === 'public' ? publicUrl : webUrl
+  let url = parseUrl(input.url)
   try {
     for (let hop = 0; ; hop++) {
       input.signal.throwIfAborted()
       const host = url.hostname.replace(/^\[|\]$/g, '')
-      const records = await new Promise<LookupAddress[]>((resolve, reject) => {
-        const abort = () => reject(new WebError('DNS 查询已取消或超时'))
-        input.signal.addEventListener('abort', abort, { once: true })
-        void lookup(host, { all: true, verbatim: true }).then(resolve, reject).finally(() => input.signal.removeEventListener('abort', abort))
-        if (input.signal.aborted) abort()
-      })
+      const records = await resolveHost(host, input.signal)
       input.signal.throwIfAborted()
-      if (!records.length || records.some((item) => !publicAddress(item.address))) throw new WebError('拒绝访问非公共网络地址')
+      if (!records.length || records.some(item => addressNetwork(item.address) !== network)) {
+        throw new WebError(network === 'public' ? '拒绝访问非公共网络地址' : '目标地址不在已授权的内网/本机范围内')
+      }
       const dispatcher = pinnedDispatcher(url, records, input.proxyUrl)
       try {
         const response = await fetch(url, { dispatcher, signal: input.signal, redirect: 'manual', method: input.body === undefined ? 'GET' : 'POST',
@@ -122,7 +159,7 @@ async function publicFetch<T>(input: HttpInput, read: (response: FetchResponse) 
           if (!input.redirects || hop === 3 || !response.headers.get('location')) throw new WebError('接口跳转被拒绝或网页跳转次数超限')
           const location = URL.parse(response.headers.get('location')!, url)
           if (!location) throw new WebError('目标网站返回了无效的跳转地址。')
-          const next = publicUrl(location.href)
+          const next = parseUrl(location.href)
           if (next.origin !== url.origin) {
             const target = `${next.origin}${next.pathname}`
             const instruction = next.href !== target ? '已省略查询参数或片段，请用户提供可公开的最终直链，不要用此地址猜测重试。'
@@ -146,14 +183,16 @@ async function publicFetch<T>(input: HttpInput, read: (response: FetchResponse) 
   }
 }
 
-export const publicRequest: HttpRequest = async (input) => {
-  const { value, ...rest } = await publicFetch(input, readText)
+export async function pageRequest(input: HttpInput, network: WebNetwork): Promise<HttpOutput> {
+  const { value, ...rest } = await checkedFetch(input, readText, network)
   return { ...rest, text: value }
 }
 
-/** 与网页读取共用地址与跳转限制，按字节读取并由调用方限制大小。 */
+export const publicRequest: HttpRequest = input => pageRequest(input, 'public')
+
+/** 图片下载仅限公网。 */
 export const publicDownload: HttpDownload = async ({ url, signal, maxBytes, proxyUrl, onProgress }) => {
-  const { value, ...rest } = await publicFetch({ url, signal, redirects: true, proxyUrl }, (response) => readBytes(response, maxBytes, onProgress))
+  const { value, ...rest } = await checkedFetch({ url, signal, redirects: true, proxyUrl }, (response) => readBytes(response, maxBytes, onProgress))
   return { ...rest, bytes: value }
 }
 

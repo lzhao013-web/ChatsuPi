@@ -4507,7 +4507,7 @@ for (const action of ['stop', 'revoke', 'deny'] as const) test(`配置文件损�
 })
 
 
-test('网页读取可显式放行当前会话的所有公开站点，重启保留且可单独撤销', async () => {
+test('网页读取按公网和内网分别授权，重启保留且可单独撤销', async () => {
   const { id } = await setup()
   const state = await load(id)
   const entity = state.entities.find((item) => item.id === state.session!.entityId)!
@@ -4527,28 +4527,28 @@ test('网页读取可显式放行当前会话的所有公开站点，重启保�
   const readPage = (url: string, sessionId = id) => start(sessionId, 'web_fetch', { url, offset: 1 })
   const callAfterFinish = async (sessionId: string, runId: string) => (await finish(sessionId, runId)).toolCalls.find((call) => call.runId === runId)
   const approvalButton = (name: string) => page.getByTestId('tool-call').getByRole('button', { name, exact: true })
-  const allSites = '本会话允许读取所有公开网页'
+  const allSites = '本会话允许读取所有公网网页'
 
-  const siteRun = await readPage('https://first.example/article')
+  const siteRun = await readPage('http://100.103.163.126:8011/tutorial')
   await waiting(id)
   await expect(approvalButton('允许这次调用')).toBeVisible()
-  await approvalButton('本会话允许读取本站 https://first.example').click()
+  await approvalButton('本会话允许读取所有内网/本机网页').click()
   expect(await callAfterFinish(id, siteRun)).toMatchObject({ status: 'failed', result: expect.stringContaining('续读需要') })
   expect((await load(id)).toolGrants).toHaveLength(1)
 
-  const wideRun = await readPage('https://second.example/article')
+  const wideRun = await readPage('https://1.1.1.1/article')
   await waiting(id)
-  await expect(page.getByText('应用会向目标网站发请求，并把读取结果发送给当前模型。', { exact: true })).toBeVisible()
+  await expect(page.getByText('读取公网网页，读取结果会发送给当前模型。', { exact: true })).toBeVisible()
   await approvalButton(allSites).click()
   expect(await callAfterFinish(id, wideRun)).toMatchObject({ status: 'failed', result: expect.stringContaining('续读需要') })
   expect((await load(id)).toolGrants).toHaveLength(2)
 
   await app.close(); await launch(); await openSession(page, '工具验收会话')
-  const thirdUrl = 'https://third.example/article'
+  const thirdUrl = 'https://8.8.8.8/article'
   const third = await readPage(thirdUrl)
   expect(await callAfterFinish(id, third)).toMatchObject({ status: 'failed', result: expect.stringContaining('续读需要') })
-  const blocked = await readPage('http://127.0.0.1/')
-  expect(await callAfterFinish(id, blocked)).toMatchObject({ status: 'denied' })
+  const local = await readPage('http://127.0.0.1/')
+  expect(await callAfterFinish(id, local)).toMatchObject({ status: 'failed', result: expect.stringContaining('续读需要') })
 
   const search = await start(id, 'web_search', { query: '合成搜索查询' })
   const searchCall = await waiting(id)
@@ -4572,7 +4572,7 @@ test('网页读取可显式放行当前会话的所有公开站点，重启保�
   await openSession(page, '工具验收会话')
   await openContextTools()
   const dialog = page.getByRole('dialog', { name: '会话工具与记录', exact: true })
-  const broad = dialog.getByTestId('tool-grant').filter({ hasText: '读取所有公开网页' })
+  const broad = dialog.getByTestId('tool-grant').filter({ hasText: '读取所有公网网页' })
   await broad.getByRole('button', { name: /^撤销授权：/ }).click()
   await expect(dialog.getByTestId('tool-grant')).toHaveCount(1)
   await dialog.getByRole('button', { name: '关闭', exact: true }).click()

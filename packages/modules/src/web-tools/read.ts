@@ -1,11 +1,11 @@
 import { z } from 'zod'
 import { load } from 'cheerio'
 import { endBoundary, OUTPUT_BYTES, startBoundary, textEnd } from '../text-window'
-import { type HttpRequest, publicUrl, WebError } from './http'
+import { type HttpRequest, type WebNetwork, webUrl, WebError } from './http'
 import { WebSnapshots, type WebPage } from './snapshots'
 
 export const fetchArgs = z.object({
-  url: z.string().min(1).max(8192).describe('Complete public URL starting with http:// or https://. Do not omit the scheme.'),
+  url: z.string().min(1).max(8192).describe('Complete URL starting with http:// or https://. Do not omit the scheme.'),
   snapshot: z.uuid().optional().describe('Snapshot ID returned by a previous call. Required for continuation.'),
   offset: z.number().int().nonnegative().optional().describe('0-based UTF-16 text offset. Copy next to continue the same snapshot.'),
   limit: z.number().int().positive().optional().describe('Requested character count; default 24000. Output also has a 50 KiB page budget.'),
@@ -60,13 +60,13 @@ function findPassages(text: string, query: string, offset: number, limit: number
   return { passages, nextOffset }
 }
 
-export async function fetchWeb(request: HttpRequest, args: z.infer<typeof fetchArgs>, signal: AbortSignal, snapshots: WebSnapshots, scope: string) {
+export async function fetchWeb(request: HttpRequest, args: z.infer<typeof fetchArgs>, signal: AbortSignal, snapshots: WebSnapshots, scope: string, network: WebNetwork) {
   signal.throwIfAborted()
-  const requested = publicUrl(args.url).href, offset = args.offset ?? 0, limit = args.limit ?? 24000
+  const requested = webUrl(args.url).href, offset = args.offset ?? 0, limit = args.limit ?? 24000
   if (offset > 0 && !args.snapshot) throw new WebError('续读需要上次返回的 snapshot 和 offset，请直接复制 next 参数')
-  const page = args.snapshot ? snapshots.get(args.snapshot, scope, requested) : await readPage(request, requested, signal)
+  const page = args.snapshot ? snapshots.get(args.snapshot, scope, requested).page : await readPage(request, requested, signal)
   signal.throwIfAborted()
-  const snapshot = args.snapshot ?? snapshots.set(scope, requested, page)
+  const snapshot = args.snapshot ?? snapshots.set(scope, requested, page, network)
   if (offset > page.text.length) throw new WebError('读取位置超出网页快照范围')
   const start = startBoundary(page.text, offset)
   if (args.find !== undefined) {

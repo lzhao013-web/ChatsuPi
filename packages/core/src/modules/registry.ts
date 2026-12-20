@@ -36,7 +36,7 @@ export interface ToolPolicy { rules: ToolRule[]; notice?: string; onceLabel?: st
 interface ModuleTool extends Omit<AgentTool, 'execute'> {
   execute: (...args: [...Parameters<AgentTool['execute']>, context?: ToolExecutionContext]) => Promise<ModuleToolResult>
   /** 以解析后的参数声明授权范围。自动执行仅用于不披露用户数据、没有外部副作用的操作。 */
-  approvalPolicy?: (args: unknown, target?: { id: string; label: string }) => 'automatic' | ToolPolicy | Promise<ToolPolicy>
+  approvalPolicy?: (args: unknown, target?: { id: string; label: string }, signal?: AbortSignal) => 'automatic' | ToolPolicy | Promise<ToolPolicy>
 }
 export type ToolFailureCode = 'invalid_arguments' | 'target_not_found' | 'version_conflict' | 'unavailable' | 'denied' | 'cancelled' | 'unknown' | 'failed'
 export class ToolError extends Error {
