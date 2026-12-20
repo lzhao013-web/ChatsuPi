@@ -115,7 +115,7 @@ export class SceneTurns {
     const { signal } = job.controller
     while (activity.completed < activity.limit) {
       signal.throwIfAborted()
-      const runId = await this.turn(session, { type: 'generate', allowTools: false }, job)
+      const runId = await this.turn(session, { type: 'generate' }, job)
       if (runId === null) return '模型选择等待你发言。'
       await this.runs.wait(session.id)
       if (signal.aborted) return ''

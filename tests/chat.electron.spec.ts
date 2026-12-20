@@ -740,8 +740,8 @@ test('多人场景接话：模型可选人，手动点名优先，自动接话�
   const chained = await load(id)
   expect(chained.session?.messages.map(message => message.speaker?.id ?? message.author)).toEqual(['user', second, first, first, second])
   expect(requests.slice(3).map(({ body }) => isSpeakerSelection(body))).toEqual([true, false, true, false])
+  expect(requests.slice(3).map(({ body }) => body.tools ?? [])).toEqual([[], requests[2].body.tools, [], []])
   for (const { body } of requests.slice(3)) {
-    expect(body.tools ?? []).toHaveLength(0)
     expect(JSON.stringify(body)).not.toContain('这是一份不发送的草稿')
     expect(JSON.stringify(body)).not.toContain('PRIVATE_MARKER')
   }

@@ -103,7 +103,7 @@ export type ChatMessage = {
   }
 )
 
-export type RunIntent = { type: 'send'; text: string; imageIds?: string[] } | { type: 'generate'; allowTools?: boolean } | { type: 'retry'; runId: string; allowTools?: boolean; skipAutoCompression?: boolean } | { type: 'resume'; runId: string; allowTools?: boolean } | { type: 'regenerate'; messageId: string; allowTools?: boolean } | { type: 'continue'; messageId: string; allowTools?: boolean }
+export type RunIntent = { type: 'send'; text: string; imageIds?: string[] } | { type: 'generate' } | { type: 'retry'; runId: string; allowTools?: boolean; skipAutoCompression?: boolean } | { type: 'resume'; runId: string; allowTools?: boolean } | { type: 'regenerate'; messageId: string; allowTools?: boolean } | { type: 'continue'; messageId: string; allowTools?: boolean }
 export type ResultTarget = { kind: 'append' } | { kind: 'replace'; messageId: string } | { kind: 'extend'; messageId: string }
 export interface RunOperation { trigger: RunIntent['type']; result: ResultTarget; retriedRunId: string | null }
 export interface RunSummary extends RunOperation {

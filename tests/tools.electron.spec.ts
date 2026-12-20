@@ -3792,6 +3792,26 @@ test('v29 已移除卡片遗留的工具历史只排除一次，不覆盖升级�
   expect((await load(id)).toolGroups).toEqual(before.toolGroups)
 })
 
+test('自动接话等待工具批准，成员拿到结果并回复后才轮到下一位', async () => {
+  const { id, entity } = await setup(null)
+  const guest = await command({ type: 'entity.create', name: '访客', presetId: null })
+  if (guest.kind !== 'entity') throw new Error('未创建第二位成员')
+  await edit(id, { type: 'session.members', memberIds: [entity.id, guest.id] })
+  await edit(id, { type: 'session.speaker', speakerId: entity.id })
+  const { settings } = (await load(id)).session!
+  await edit(id, { type: 'session.settings', settings: { ...settings, autoReplyLimit: 2 } })
+  await page.reload(); await openSession(page, '工具验收会话')
+  await page.getByRole('button', { name: '自动接话', exact: true }).click()
+  const allow = page.getByRole('button', { name: '允许这次调用', exact: true })
+  await expect(allow).toBeVisible()
+  expect(requests).toHaveLength(1)
+  expect((await load(id)).session!.messages).toHaveLength(0)
+  await allow.click()
+  await expect(page.getByText('自动接话已完成 2 条回复。', { exact: true })).toBeVisible()
+  expect(requests[1].messages.find(message => message.role === 'tool')?.content).toContain('TOKEN_E2E_42')
+  expect((await load(id)).session!.messages.map(message => message.speaker?.id)).toEqual([entity.id, guest.id])
+})
+
 test('多人会话从此条后删除会排除其他成员被删回复的工具历史', async () => {
   const { id, entity } = await setup()
   const before = await runWithApproval(id)

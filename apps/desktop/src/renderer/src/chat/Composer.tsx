@@ -96,6 +96,7 @@ export function Composer({ state, actions, draftState, generation, setEditor, ed
     attachFiles(imageFiles)
   }
   const openPreview = (intent: RunIntent = composerIntent()) => setEditor({ kind: 'input-preview', intent })
+  const autoReplyHint = `最多接话 ${session.settings.autoReplyLimit ?? defaultAutoReplyLimit} 条，不发送草稿。成员可按授权调用工具。`
   const resume = !active && !sceneTurn ? state.generation.resume : null
   const retry = !active && !sceneTurn ? state.generation.retry : null
   const canResumeAction = Boolean(resume && !resume.issue)
@@ -217,8 +218,7 @@ export function Composer({ state, actions, draftState, generation, setEditor, ed
           onChange={updateSessionModel}
           onChangeThinking={updateSessionThinking} />}
         {!active && !sceneTurn && !!session.scene && session.scene.memberIds.length > 1 && <Button variant="secondary" className="secondary-button" disabled={busy || statusPending || statusFailed || generationBlocked || !canSend}
-          title={`最多接话 ${session.settings.autoReplyLimit ?? defaultAutoReplyLimit} 条，不发送草稿`}
-          {...tooltipProps({ label: '自动接话', detail: `最多 ${session.settings.autoReplyLimit ?? defaultAutoReplyLimit} 条，不发送草稿`, side: 'top' })}
+          title={autoReplyHint} {...tooltipProps({ label: '自动接话', detail: autoReplyHint, side: 'top' })}
           onClick={() => send({ type: 'scene.auto-reply', sessionId: session.id, version: session.version })}><Play size={12} />自动接话</Button>}
         {sceneTurn
           ? <Button className="composer-primary" disabled={sceneTurn.phase === 'stopping'} onClick={() => send({ type: 'scene.stop-turn', sessionId: session.id, activityId: sceneTurn.id })}><Square size={15} />{sceneTurn.kind === 'auto' ? '停止接话' : '停止生成'}</Button>
