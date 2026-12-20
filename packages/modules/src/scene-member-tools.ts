@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import type { MemberSource } from '@chatsupi/core/chat'
-import { historyAccessSchema, type Entity, type MemberProfile } from '@chatsupi/core/chat-contracts'
+import { historyAccessSchema, sessionTitleSchema, type Entity, type MemberProfile } from '@chatsupi/core/chat-contracts'
 import { ToolError, type ModuleDefinition, type ToolContribution } from '@chatsupi/core/modules'
 import { instantiatePreset, templatesFromInstances } from '@chatsupi/core/presets'
 import { character } from './character'
@@ -14,11 +14,26 @@ import { parseToolArguments } from './tool-arguments'
 const configSchema = z.strictObject({
   list: z.boolean(), invite: z.boolean(), inviteScope: z.enum(['roster', 'general']),
   leave: z.boolean(), speaker: z.boolean(), create: z.boolean(), editRole: z.boolean(), attach: z.boolean(),
+  // 旧装配继续使用原有权限，新增能力只在新装配中按默认配置开启。
+  listSessions: z.boolean().default(false), createSession: z.boolean().default(false),
+  editSession: z.boolean().default(false), deleteSession: z.boolean().default(false),
 })
 type Config = z.infer<typeof configSchema>
 const entityId = z.uuid().describe('已有实体 ID。使用名册或创建结果中的 ID，不猜测。')
 const name = z.string().trim().min(1).max(120)
-const sessionArgs = z.strictObject({ entityId, sessionId: z.uuid().optional().describe('目标场景会话 ID。省略仅指正在发言的场景会话。') })
+const targetSessionId = z.uuid().optional().describe('目标场景会话 ID。省略仅指正在发言的场景会话。')
+const sessionArgs = z.strictObject({ entityId, sessionId: targetSessionId })
+const createSessionArgs = z.strictObject({
+  title: sessionTitleSchema.optional().describe('新会话标题，省略时使用默认名称。'),
+  memberIds: z.array(z.uuid()).min(1).optional().describe('从当前场景名册选人，按发言顺序填写成员 ID。省略使用默认阵容。'),
+  situation: z.string().optional().describe('仅本次会话的情况，不改场景公共背景。'),
+})
+const editSessionArgs = z.strictObject({
+  sessionId: targetSessionId, title: sessionTitleSchema.optional(),
+  memberIds: z.array(z.uuid()).min(1).optional().describe('仅调整顺序时填写全部在场成员 ID，不得增减或重复。'),
+  situation: z.string().optional().describe('替换本场情况，空字符串清空，省略保留。'),
+}).refine(a => a.title !== undefined || a.memberIds !== undefined || a.situation !== undefined, '请指定新标题、发言顺序或本场情况。')
+const deleteSessionArgs = z.strictObject({ sessionId: z.uuid().describe('本场景中要删除的其他空闲会话 ID。') })
 const inviteArgs = sessionArgs.extend({ history: historyAccessSchema.optional().describe('省略沿用场景默认值。present 仅在场期间，all 全部参与上下文的公共消息。') })
 const fields = { description: z.string().optional(), personality: z.string().optional(), background: z.string().optional() }
 const createArgs = z.strictObject({ name, ...fields })
@@ -79,13 +94,20 @@ function editCharacter(member: Entity, before: MemberProfile, args: z.infer<type
 
 export function sceneMemberManagement(actions: ConfigurationActions): ModuleDefinition<Config> {
   return {
-    moduleId: 'scene-member-management', name: '场景成员管理', version: '1.0.0', configVersion: 1, repeatable: false, configSchema,
-    defaultConfig: { list: true, invite: true, inviteScope: 'roster', leave: true, speaker: true, create: true, editRole: true, attach: true },
+    moduleId: 'scene-member-management', name: '场景成员与会话管理', version: '1.1.0', configVersion: 1, repeatable: false, configSchema,
+    defaultConfig: {
+      list: true, invite: true, inviteScope: 'roster', leave: true, speaker: true, create: true, editRole: true, attach: true,
+      listSessions: true, createSession: true, editSession: true, deleteSession: false,
+    },
     editor: {
-      category: 'tools', description: '在场景会话中管理成员。不开放全局配置，不在单聊中提供工具。', variables: [],
-      hints: ['新成员默认只能从本场景名册邀请。开启工具不代表批准执行。', '要限制权限，请勿同时装配完整版 ChatsuPi 配置工具。'],
+      category: 'tools', description: '让成员在当前场景中安排出场、新建和管理会话。不能读取聊天记录，在单聊中不可用。', variables: [],
+      hints: ['新会话从场景名册选人。查看会话详情会把本场景所有会话的本场情况发给模型。', '开启工具不代表批准执行。删除会话必须逐次确认，无法撤销。', '要限制权限，请勿同时装配完整版 ChatsuPi 配置工具。'],
       fields: [
         { key: 'list', kind: 'boolean', label: '查看成员与会话名册' },
+        { key: 'listSessions', kind: 'boolean', label: '查看会话详情与本场情况' },
+        { key: 'createSession', kind: 'boolean', label: '新建场景会话' },
+        { key: 'editSession', kind: 'boolean', label: '修改会话标题、本场情况与发言顺序' },
+        { key: 'deleteSession', kind: 'boolean', label: '删除其他空闲会话' },
         { key: 'invite', kind: 'boolean', label: '邀请已有实体' },
         { key: 'inviteScope', kind: 'select', label: '可邀请范围', options: [{ value: 'roster', label: '仅本场景名册' }, { value: 'general', label: '本场景名册及通用实体' }] },
         { key: 'leave', kind: 'boolean', label: '安排成员离场' },
@@ -107,6 +129,46 @@ export function sceneMemberManagement(actions: ConfigurationActions): ModuleDefi
         name: 'list_scene_members', label: '查看场景成员与会话', parameters: z.toJSONSchema(empty),
         description: '查看当前场景的成员名称、公开身份、会话和在场者 ID，包含本场已批准的待生效变更。inRoster 为 true 的成员可配置。',
         execute: async () => output(JSON.stringify(access.list(source))),
+      } })
+      if (config.listSessions) tools.push({ toolId: 'list-sessions', scope: async raw => {
+        parseToolArguments(empty, raw)
+        return '查看当前场景全部会话的标题、成员、发言顺序和本场情况，不读取消息'
+      }, tool: {
+        name: 'list_scene_sessions', label: '查看场景会话详情', parameters: z.toJSONSchema(empty),
+        description: '列出当前场景的会话 ID、标题、在场成员和本场情况。memberIds 按发言顺序排列。包含当前会话已批准的待生效修改，不返回聊天记录。',
+        execute: async () => output(JSON.stringify(access.listSessions(source))),
+      } })
+      if (config.createSession) tools.push({ toolId: 'create-session', scope: async () => '在当前场景另开普通会话，不复制聊天记录或授权', tool: {
+        name: 'create_scene_session', label: '新建场景会话', parameters: z.toJSONSchema(createSessionArgs),
+        description: '仅在用户要求另开对话时使用。从本场景名册中选人，第一位先发言。返回新会话的 sessionId，不切换当前会话。',
+        prepareChange: async raw => {
+          const { title, memberIds, situation } = parseToolArguments(createSessionArgs, raw)
+          const plan = actions.settings.createSession({ scope: 'scene', target: sceneId, title, memberIds, situation })
+          return change('新建场景会话', plan.text, async () => output('已在当前场景新建会话。', await plan.apply()))
+        },
+      } })
+      if (config.editSession) tools.push({ toolId: 'edit-session', scope: async () => '仅修改当前场景的会话标题、本场情况或发言顺序', tool: {
+        name: 'edit_scene_session', label: '修改场景会话', parameters: z.toJSONSchema(editSessionArgs),
+        description: '只提供要改的字段。不能增减成员或指定下一位发言者。当前会话待本次发言结束后生效，其他空闲会话立即生效。',
+        prepareChange: async raw => {
+          const { sessionId: id = sessionId, ...edit } = parseToolArguments(editSessionArgs, raw)
+          const plan = access.prepareSession(source, id, edit)
+          return change('修改场景会话', plan.text, () => {
+            plan.apply()
+            return output(id === sessionId ? '已安排修改，本次发言结束后生效。' : '已修改会话。', { sessionId: id },
+              { status: id === sessionId ? 'scheduled' : 'applied' })
+          })
+        },
+      } })
+      if (config.deleteSession) tools.push({ toolId: 'delete-session', scope: async () => '永久删除本场景的其他空闲会话及其消息和运行记录', tool: {
+        name: 'delete_scene_session', label: '删除场景会话', parameters: z.toJSONSchema(deleteSessionArgs),
+        description: '仅在用户明确要求删除时，按准确 ID 删除当前场景中的一段其他空闲会话。不能删除当前会话。此操作无法撤销。',
+        prepareChange: async raw => {
+          const { sessionId: id } = parseToolArguments(deleteSessionArgs, raw)
+          const plan = access.prepareDelete(source, id)
+          return { preview: { kind: 'configuration', title: '删除场景会话', text: plan.text, confirmOnce: '确认删除会话' },
+            apply: async signal => { signal?.throwIfAborted(); plan.apply(); return output(`已删除会话（${id}）。`) } }
+        },
       } })
       for (const kind of ['invite', 'leave', 'speaker'] as const) if (config[kind]) tools.push(sessionMemberTool(access, source, kind))
       if (config.create) tools.push({ toolId: 'create', scope: async () => '新建当前场景的专属实体并加入默认名册', tool: {

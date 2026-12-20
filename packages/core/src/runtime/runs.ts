@@ -421,7 +421,7 @@ export class RunService {
         this.active.delete(session.id)
         try { this.memberActions.finish(session.id, advancedBy) }
         catch (error) {
-          this.emit({ type: 'scene.turn.changed', sessionId: session.id, notice: `已批准的本场成员变更未生效：${error instanceof Error ? error.message : '请核对成员设置。'}` })
+          this.emit({ type: 'scene.turn.changed', sessionId: session.id, notice: `已批准的本场变更未生效：${error instanceof Error ? error.message : '请核对成员与会话设置。'}` })
         }
         if (finishNotice) this.emit({ type: 'memory.notice', sessionId: session.id, message: finishNotice })
         const replySaved = result.status === 'succeeded' && !!result.text.trim()

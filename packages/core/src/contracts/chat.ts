@@ -293,7 +293,7 @@ export type ChatEvent<Update = ToolUpdate> = ({ type: 'progress'; sessionId: str
   | { type: 'status.changed' | 'resources.changed'; sessionId: string }
   | { type: 'processing.changed'; sessionId: string; detailOnly?: boolean }
   | { type: 'scene.turn.changed'; sessionId: string; notice?: string }
-  | { type: 'session.title' | 'session.open' | 'history.changed'; sessionId: string }
+  | { type: 'session.title' | 'session.open' | 'session.deleted' | 'history.changed'; sessionId: string }
   | { type: 'context.tokens' }
 export type StorageDirectory = 'config' | 'data' | 'state' | 'cache' | 'legacy'
 export type CacheKind = 'tokenizers' | 'electron' | 'orphan-images' | 'database'

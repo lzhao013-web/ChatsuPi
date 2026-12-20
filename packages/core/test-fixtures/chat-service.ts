@@ -202,5 +202,5 @@ export async function createHarness() {
     }
   }
 
-  return { db, service, sessionId, localId, sharedId, capturedInputs, notices, events, waitRun, planToolThenAnswer, setStream: (fn: StreamFn) => { nextStream = fn } }
+  return { db, service, registry, sessionId, localId, sharedId, capturedInputs, notices, events, waitRun, planToolThenAnswer, setStream: (fn: StreamFn) => { nextStream = fn } }
 }

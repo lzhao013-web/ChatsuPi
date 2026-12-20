@@ -71,6 +71,7 @@ export function useChat() {
     }
     const unsubscribe = window.chatsupiChat.subscribe((event) => {
       if (event.type === 'session.open' || event.type === 'history.changed' || (event.type === 'processing.changed' && event.detailOnly)) return
+      if (event.type === 'session.deleted' && selected.current === event.sessionId) selected.current = null
       if (event.type === 'context.tokens') {
         if (!selected.current) return
         updateTokenRevision((revision) => revision + 1)

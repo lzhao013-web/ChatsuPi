@@ -281,6 +281,7 @@ async function bootstrap(): Promise<void> {
     },
     emit: (event) => {
       if (event.type !== 'tool.approval' && !window.webContents.isDestroyed()) window.webContents.send(chatChannels.event, workspaceEvent(event))
+      if (event.type === 'session.deleted') { speech.discard(event.sessionId); drawing.cancel(event.sessionId) }
       if (!quitting && event.type === 'finished' && event.replySaved) queueMicrotask(() => {
         if (quitting) return
         void speech.afterReply(event.sessionId, event.runId).catch(() => console.warn('未能为本次回复自动安排语音'))
@@ -697,9 +698,9 @@ async function bootstrap(): Promise<void> {
     const result = chat.command(command)
     if (command.type === 'message.delete') speech.discard(command.sessionId, command.messageId)
     if (command.type === 'message.deleteAfter') speech.discardMissing(command.sessionId)
-    const deletedSessions = command.type === 'session.delete' ? [command.sessionId]
-      : command.type === 'entity.delete' || command.type === 'scene.delete' ? command.confirmedSessionIds ?? [] : []
-    for (const id of deletedSessions) { speech.discard(id); drawing.cancel(id) }
+    if (command.type === 'entity.delete' || command.type === 'scene.delete') {
+      for (const id of command.confirmedSessionIds ?? []) { speech.discard(id); drawing.cancel(id) }
+    }
     if (command.type === 'global.save') {
       nativeTheme.themeSource = store.configs.global().appearance?.theme ?? 'light'
       updateWindowBackground()

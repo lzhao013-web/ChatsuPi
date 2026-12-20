@@ -23,7 +23,7 @@ const labels = { entity: '实体', session: '会话', preset: '预设' }
 interface Target { id: string; entityId: string; label: string; version: number; revision: number; modules: { name: string; included: boolean; enabled: boolean }[] }
 export interface ConfigurationActions {
   settings: SettingsAccess
-  members: Pick<SceneMemberActions, 'list' | 'prepare' | 'prepareProfile'>
+  members: Pick<SceneMemberActions, 'list' | 'listSessions' | 'prepare' | 'prepareProfile' | 'prepareSession' | 'prepareDelete'>
   isGuideSession: (id: string) => boolean
   readStatusPanel: (args: StatusAssemblyTarget, moduleId: string) => unknown
   previewStatusPanel: (args: StatusPreviewRequest, moduleId: string, images: boolean, signal: AbortSignal) => Promise<StatusPreviewFeedback>

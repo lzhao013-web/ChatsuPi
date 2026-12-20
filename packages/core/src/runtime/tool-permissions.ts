@@ -56,6 +56,10 @@ export class ToolPermissions {
     }))
   }
   async authorize(call: ToolCallRecord, info: ToolInfo, policy: ToolPolicy | 'automatic', targetId?: string, signal?: AbortSignal): Promise<ApprovalDecision> {
+    // 需要本人逐次确认的修改不复用授权，也不交给实验性自动批准。
+    if (call.changePreview?.kind === 'configuration' && call.changePreview.confirmOnce !== undefined) {
+      return this.waitForDecision(call, signal, [], call.changePreview.confirmOnce)
+    }
     if (policy === 'automatic') {
       call.authorization = { source: 'automatic' }
       return { allow: true }
@@ -72,18 +76,22 @@ export class ToolPermissions {
     return this.requestApproval(call, signal, candidates, policy)
   }
   requestApproval(call: ToolCallRecord, signal?: AbortSignal, candidates: Candidate[] = [], policy?: ToolPolicy): Promise<ApprovalDecision> {
-    const { actor, connection, autoApproveAllTools } = this.context
+    const { autoApproveAllTools } = this.context
     // 只自动批准执行和下载，不替用户选择同名对象或本机图片。
     if (autoApproveAllTools && (policy !== undefined || call.imageRequest?.url)) {
       signal?.throwIfAborted()
       call.authorization = { source: 'experimental-auto' }
       return Promise.resolve({ allow: true })
     }
-    const id = randomUUID()
     const notice = autoApproveAllTools ? '本轮已开启实验性自动批准。选择后会继续执行，不再询问是否允许。' : policy?.notice
-    call.approval = { id, actor, connection, options: candidates.map(c => c.option), notice, onceLabel: policy?.onceLabel }
+    return this.waitForDecision(call, signal, candidates, policy?.onceLabel, notice)
+  }
+  private waitForDecision(call: ToolCallRecord, signal: AbortSignal | undefined, candidates: Candidate[], onceLabel?: string, notice?: string) {
+    const { actor, connection } = this.context
+    const id = randomUUID()
+    call.approval = { id, actor, connection, options: candidates.map(c => c.option), notice, onceLabel }
     call.status = 'awaiting'
-    return new Promise(resolve => {
+    return new Promise<ApprovalDecision>(resolve => {
       const abort = () => this.finish(call.callId, { allow: false })
       this.pending.set(call.callId, { call, candidates, resolve: decision => {
         signal?.removeEventListener('abort', abort)

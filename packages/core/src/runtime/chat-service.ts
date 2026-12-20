@@ -79,7 +79,8 @@ export class ChatService {
     this.tools = new ToolStore(db)
     this.status = new StatusStore(db)
     this.titles = new SessionTitles(this.store, dependencies.prepare, dependencies.emit, dependencies.onFatal)
-    this.memberActions = new SceneMemberActions(this.store, this.scenes, dependencies.registry, id => this.isActive(id))
+    this.memberActions = new SceneMemberActions(this.store, this.scenes, dependencies.registry, id => this.isActive(id),
+      this.titles, (id, version) => this.deleteSession(id, version))
     this.runs = new RunService(this.store, dependencies.registry, dependencies.prepare, dependencies.emit, dependencies.onFatal, (id) => this.titles.afterReply(id), this.memberActions, dependencies.readMessageImage, dependencies.fetchImage, dependencies.selectTokenCounter)
     this.compression = new CompressionCommands(this.store, this.scenes, dependencies, id => {
       if (this.isActive(id)) throw new Error('请等待生成结束后再压缩上下文')
@@ -201,6 +202,13 @@ export class ChatService {
   cancelStatusDesign(jobId: string): void { this.statusDesigns.get(jobId)?.controller.abort() }
   private isActive(id: string): boolean { return this.runs.isActive(id) || this.sceneTurns.activity(id) !== null }
   private assertIdle(id: string): void { if (this.isActive(id)) throw new Error('请先停止运行并等待结束，再删除') }
+  private deleteSession(id: string, version: number) {
+    this.query.session(id, version)
+    this.assertIdle(id)
+    this.store.deleteSession(id)
+    this.titles.cancel(id)
+    this.dependencies.emit({ type: 'session.deleted', sessionId: id })
+  }
   private configurationSession(id: string, version: number) {
     const session = this.query.session(id, version)
     if (session.scene || this.isActive(id)) throw new ToolError('目标已变为多人会话或正在生成，不能应用修改。', { code: 'unavailable' })
@@ -307,10 +315,7 @@ export class ChatService {
         return { kind: 'session', id: fork.id }
       }
       case 'session.rename': this.titles.rename(command.sessionId, command.title); break
-      case 'session.delete': {
-        this.query.session(command.sessionId, command.version); this.assertIdle(command.sessionId)
-        this.store.deleteSession(command.sessionId); this.titles.cancel(command.sessionId); break
-      }
+      case 'session.delete': this.deleteSession(command.sessionId, command.version); break
       case 'character-profile.add': {
         const characterProfiles = [...global.characterProfiles ?? [], command.profile]
         this.store.transaction(() => this.dependencies.configs.saveGlobal({ ...global, characterProfiles, revision: global.revision + 1 }))

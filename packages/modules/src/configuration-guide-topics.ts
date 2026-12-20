@@ -223,7 +223,8 @@ export const guideTopics = [
       '已有场景另开会话用 create_session，scope:"scene"，target 是场景 ID，不是会话 ID。省略 memberIds 沿用默认阵容；指定时从 scene / memberIds 选人并排序。title 和 situation 只改新会话。只有一名成员也能开场。',
       '创建专属实体用 create_chat_entity 传已有 sceneId，返回 entityId 和 sceneId，只加入默认名册，不建单聊也不自动登场。已有实体转专属单独 set entity / sceneId，转通用填 null，原名册保留。其他名册冲突先确认，不擅自移除。',
       '向已有场景会话追加一人用 invite_session_member，传 sessionId、entityId。history 省略用场景默认值，present 只看在场期间，all 可看参与上下文的全部公共消息。不改名册。本场发言结束后生效，其他会话须空闲。',
-      '单聊转多人并保留原消息，在单聊顶栏「⋯ → 邀请成员」操作，invite_session_member 不转换单聊。若只让角色管理本场景，装 scene-member-management 并关闭不需要的能力，不叠加完整配置工具。',
+      '单聊转多人并保留原消息，在单聊顶栏「⋯ → 邀请成员」操作，invite_session_member 不转换单聊。',
+      '只让角色管理当前场景时，装「场景成员与会话管理」(scene-member-management)，不叠加完整配置工具。listSessions 查看会话详情和本场情况，createSession 从名册选人另开，editSession 修改标题、本场情况和发言顺序。deleteSession 默认关闭，只能逐次确认删除其他空闲会话。旧装配需手动开启新能力。',
     ],
   },
   {

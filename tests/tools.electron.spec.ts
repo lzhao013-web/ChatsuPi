@@ -1370,7 +1370,7 @@ async function managementRoom(overrides: Record<string, unknown> = {}) {
   const entity = await command({ type: 'entity.create', name: '星遥', presetId: null })
   if (entity.kind !== 'entity') throw new Error('未创建管理员')
   const state = await load(), module = state.modules.find(m => m.moduleId === 'scene-member-management')
-  expect(module?.name).toBe('场景成员管理')
+  expect(module?.name).toBe('场景成员与会话管理')
   const manager = state.entities.find(e => e.id === entity.id)!
   manager.instances = [{ instanceId: randomUUID(), moduleId: module!.moduleId, configVersion: module!.configVersion, name: module!.name, enabled: true, config: { ...module!.defaultConfig, ...overrides } }]
   await command({ type: 'entity.save', ...manager, confirmedRemovedIds: [], confirmedSessionIds: [] })
@@ -1387,6 +1387,42 @@ async function managementRoom(overrides: Record<string, unknown> = {}) {
   if (room.kind !== 'session' || other.kind !== 'session') throw new Error('未创建会话')
   return { id: room.id, sceneId: first.sceneId, first: first.id, other: other.id, direct, manager, peer: peer.id, guest: guest.id }
 }
+
+test('场景成员与会话管理：在当前场景另开对话，不跳转，删除须逐次确认', async () => {
+  const { id, sceneId, manager, peer, guest } = await managementRoom({ deleteSession: true, inviteScope: 'general' })
+  await page.reload()
+  await openSession(page, '会议')
+  const before = await load(id)
+  const create = (args: object) => proposeSetting(id, args, 'create_scene_session')
+  for (const args of [{ memberIds: [guest] }, { memberIds: [peer, peer] }, { asInitial: true }, { target: sceneId }]) {
+    const run = await create(args)
+    expect((await finish(id, run)).toolCalls.at(-1)?.status).toBe('failed')
+  }
+  const args = { title: '项目筹备会', situation: '讨论下月活动', memberIds: [peer, manager.id] }
+  await create(args)
+  const preview = (await waiting(id)).changePreview?.text
+  for (const value of ['集团', args.title, args.situation, '林清', '星遥']) expect(preview).toContain(value)
+  expect((await decideSetting(id, false)).sessions).toHaveLength(before.sessions.length)
+  await create(args)
+  const after = await decideSetting(id, true), created = receipt(after).sessionId
+  expect(after.scenes).toEqual(before.scenes)
+  expect(after.sessions).toHaveLength(before.sessions.length + 1)
+  expect((await load(created)).session).toMatchObject({ title: args.title, messages: [],
+    scene: { id: sceneId, situation: args.situation, memberIds: args.memberIds, nextSpeakerId: peer } })
+  await expect(page.getByRole('button', { name: '会议', exact: true })).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByRole('button', { name: args.title, exact: true })).toBeVisible()
+  await command({ type: 'global.save', config: { ...after.global, autoApproveAllTools: true } })
+  planSetting({ sessionId: created }, 'delete_scene_session')
+  await sendInChat('删除项目筹备会')
+  const pending = await waiting(id)
+  expect(pending.approval?.options).toEqual([])
+  expect(pending.changePreview?.text).toContain('无法撤销')
+  await page.getByRole('button', { name: '确认删除会话', exact: true }).click()
+  const done = await finish(id, pending.runId)
+  expect(done.toolCalls.at(-1)?.authorization).toEqual({ source: 'once' })
+  expect(done.sessions.map(s => s.id)).toEqual(before.sessions.map(s => s.id))
+  await expect(page.getByRole('button', { name: args.title, exact: true })).toHaveCount(0)
+})
 
 test('场景成员管理：默认只在名册内邀请，批准后到发言结束才入场', async () => {
   const { id, sceneId, manager, peer, guest, other, direct } = await managementRoom()
@@ -1454,7 +1490,9 @@ test('场景成员管理：可选通用实体，只能邀请到本场景，其�
   const scope = page.getByRole('combobox', { name: '可邀请范围', exact: true })
   await expect(scope).toHaveValue('roster')
   await scope.selectOption({ label: '本场景名册及通用实体' })
-  for (const name of ['安排成员离场', '指定下一位发言者', '创建场景专属实体', '修改场景内身份与角色设定', '装配上下文文本或记忆本']) {
+  await expect(page.getByRole('checkbox', { name: '删除其他空闲会话', exact: true })).not.toBeChecked()
+  for (const name of ['查看会话详情与本场情况', '新建场景会话', '修改会话标题、本场情况与发言顺序',
+    '安排成员离场', '指定下一位发言者', '创建场景专属实体', '修改场景内身份与角色设定', '装配上下文文本或记忆本']) {
     await page.getByRole('checkbox', { name, exact: true }).uncheck()
   }
   await page.getByRole('button', { name: '完成', exact: true }).click()

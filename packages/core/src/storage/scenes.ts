@@ -53,6 +53,11 @@ export class SceneStore {
     if (!result.changes) throw new Error('场景已变化，请重新打开设置')
     this.db.prepare('UPDATE sessions SET version=version+1 WHERE scene_id=?').run(scene.id)
   }
+  sessionSummaries(sceneId: string) {
+    const rows = this.db.prepare(`SELECT id, title, members_json AS members, situation FROM sessions
+      WHERE scene_id=? AND members_json IS NOT NULL ORDER BY rowid`).all(sceneId) as { id: string; title: string; members: string; situation: string }[]
+    return rows.map(({ members, ...row }) => ({ ...row, memberIds: JSON.parse(members) as string[] }))
+  }
   sessionIds(id: string): string[] {
     return this.db.prepare('SELECT id FROM sessions WHERE scene_id=?').pluck().all(id) as string[]
   }
