@@ -1,3 +1,4 @@
+import type { Handoff } from '../context/handoff'
 import { speaker as sceneSpeaker, speakerSettings } from './scene-profile'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
@@ -70,7 +71,7 @@ export class RunService {
     private readonly prepare: PrepareModel,
     private readonly emit: (event: ChatEvent) => void,
     private readonly onFatal: () => void,
-    private readonly onReplySaved: (sessionId: string) => void,
+    private readonly onReplySaved: (sessionId: string, handoff?: Handoff) => void,
     private readonly memberActions: SceneMemberActions,
     private readonly readMessageImage: (id: string) => import('@earendil-works/pi-ai').ImageContent,
     private readonly fetchImage?: (url: string, signal?: AbortSignal, onProgress?: (loaded: number, total: number | null) => void) => Promise<string>,
@@ -426,7 +427,7 @@ export class RunService {
         if (finishNotice) this.emit({ type: 'memory.notice', sessionId: session.id, message: finishNotice })
         const replySaved = result.status === 'succeeded' && !!result.text.trim()
         this.emit({ type: 'finished', sessionId: session.id, runId, replySaved })
-        if (replySaved) this.onReplySaved(session.id)
+        if (replySaved) this.onReplySaved(session.id, controller.signal.aborted || this.closing ? undefined : input.handoff())
       } finally {
         runTools.settle()
         this.active.delete(session.id)

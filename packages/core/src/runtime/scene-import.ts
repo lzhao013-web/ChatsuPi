@@ -39,6 +39,8 @@ export function unpackScene(content: SceneFile['content']) {
     if (profile) {
       if (profile.avatar) profile.avatar = image(profile.avatar)
       if (profile.portrait) profile.portrait = image(profile.portrait)
+      if (profile.background) profile.background = image(profile.background)
+      for (const asset of profile.imageLibrary ?? []) asset.id = imageIds.get(asset.id)!
       profiles[id] = profile
     }
     return { ...entity, id, revision: 1 }

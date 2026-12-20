@@ -225,6 +225,7 @@ export const guideTopics = [
       '向已有场景会话追加一人用 invite_session_member，传 sessionId、entityId。history 省略用场景默认值，present 只看在场期间，all 可看参与上下文的全部公共消息。不改名册。本场发言结束后生效，其他会话须空闲。',
       '单聊转多人并保留原消息，在单聊顶栏「⋯ → 邀请成员」操作，invite_session_member 不转换单聊。',
       '只让角色管理当前场景时，装「场景成员与会话管理」(scene-member-management)，不叠加完整配置工具。listSessions 查看会话详情和本场情况，createSession 从名册选人另开，editSession 修改标题、本场情况和发言顺序。deleteSession 默认关闭，只能逐次确认删除其他空闲会话。旧装配需手动开启新能力。',
+      '成员管理的 inspectMember 查询成员配置、模块和模型目录。editImages 提供 set_scene_member_image 和 edit_scene_member_image_library，使用附图或生成图的 resourceId。editMember 可设置名称、分组、发言模型与回复展示。manageModules 管理成员装配。copyMember 复制为本场专属实体。deleteMember 默认关闭。通用实体只能改本场覆盖，不能修改或删除原件。',
     ],
   },
   {
@@ -234,7 +235,7 @@ export const guideTopics = [
       '只让林在此场景叫“领读人”，改 scene / options / members / 实体ID / name。公开身份用 role，发言模型用 modelProfileId。不要为改名写 instances；成员独立装配会替代整套个人模块，不复制动态记忆和授权。',
       '用 update_app_settings 向 scene / options / instances 追加声明了 scenePolicy 的模块，使用新的实例 ID 和目录中的场景默认配置。新增公共模块也会纳入已有场景会话。公共记忆本由全场景共享，历史可见范围不会保护公共笔记。',
       '场景和成员可同时使用多块面板。每块场景面板绑定已有样式，在实例的 config.memberFields 填按成员保存的字段 ID，其他字段全场共享。场景状态和共享笔记跨会话保留，不随回复版本回退。',
-      '场景默认模型只用于新会话；成员发言模型优先于会话模型，影响已有会话。session / sceneSpeakerMode 可选 round-robin 或 model，模型选人额外请求会话模型。自动接话上限用 autoReplyLimit，不发草稿。选人时不调用工具，成员发言时沿用手动生成的工具和授权规则。操作成员的上下文或工具要传 memberId，见 session-overrides。',
+      '场景默认模型只用于新会话；成员发言模型优先于会话模型，影响已有会话。session / sceneSpeakerMode 可选 round-robin 或 model，模型选人额外请求会话模型。多人会话默认允许成员用 handoff 移交发言（allowHandoff），并自动接话（autoHandoff）。只点名可传 autoSpeak: false。连续移交共用 autoReplyLimit 上限，不发草稿。选人时不调用工具，成员发言时沿用手动生成的工具和授权规则。操作成员的上下文或工具要传 memberId，见 session-overrides。',
     ],
   },
   {

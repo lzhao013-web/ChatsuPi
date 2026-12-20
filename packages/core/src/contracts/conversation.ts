@@ -1,4 +1,5 @@
 import { entityAppearanceSchema } from './appearance'
+import { replyDisplayModeSchema } from './configuration'
 import { imageLibrarySchema } from './illustration'
 import { z } from 'zod'
 import type { ProcessingSummary } from './processing'
@@ -71,7 +72,8 @@ export type HistoryAccess = z.infer<typeof historyAccessSchema>
 export const memberProfileSchema = z.strictObject({
   group: z.string().trim().min(1).max(60).optional(),
   name: z.string().trim().min(1).max(120).optional(), role: z.string().optional(),
-  avatar: id.nullable().optional(), portrait: id.nullable().optional(),
+  avatar: id.nullable().optional(), portrait: id.nullable().optional(), background: id.nullable().optional(),
+  imageLibrary: imageLibrarySchema.optional(), replyDisplayMode: replyDisplayModeSchema.optional(),
   modelProfileId: id.optional(), instances: z.array(instanceSchema).optional(),
 })
 export type MemberProfile = z.infer<typeof memberProfileSchema>

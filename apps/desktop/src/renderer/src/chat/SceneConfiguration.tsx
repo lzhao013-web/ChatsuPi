@@ -8,6 +8,8 @@ import { Button } from '../components/ui/button'
 import { ImagePicker } from './Appearance'
 import { ImageLibrary } from './ImageLibrary'
 import { PaletteSettings } from './settings/PaletteSettings'
+import { resolveReplyDisplayMode, type ReplyDisplayMode } from '@chatsupi/core/configuration'
+import { ReplyDisplayField } from './ReplyDisplayField'
 import { ModelOptions } from './ModelOptions'
 
 export function SceneAppearance({ options, change, global }: { options: SceneOptions; change: (patch: SceneOptions) => void; global: ChatState['global'] }) {
@@ -51,10 +53,17 @@ export function SceneMemberProfile({ entity, state, options, change, edit }: {
     <p className="hint">仅用于查找和整组邀请，不发送给模型。</p>
     <label>公开身份<textarea rows={2} placeholder="在这个场景中担任什么角色？" value={profile.role ?? ''} onChange={e => patch({ role: e.target.value || undefined })} /></label>
     <p className="hint">身份只在该成员在场时提供给本场发言者。指定模型会接收发言时的上下文，不影响选人模型。</p>
-    <div className="entity-images">{(['avatar', 'portrait'] as const).map(key => <div key={key}>
-      <ImagePicker shape={key} label={key === 'avatar' ? '成员头像' : '成员立绘'} value={member.appearance?.[key] ?? null} change={id => patch({ [key]: id })} />
+    <div className="entity-images">{(['avatar', 'portrait', 'background'] as const).map(key => <div key={key}>
+      <ImagePicker shape={key} label={key === 'avatar' ? '成员头像' : key === 'portrait' ? '成员立绘' : '成员氛围背景'} value={member.appearance?.[key] ?? null} change={id => patch({ [key]: id })} />
       {profile[key] !== undefined && <button className="text-button" type="button" onClick={() => patch({ [key]: undefined })}>恢复跟随实体</button>}
     </div>)}</div>
+    <details className="settings-disclosure settings-fold"><summary>成员图片素材 · {member.imageLibrary?.length ?? 0} 张</summary>
+      <p className="hint">{profile.imageLibrary ? '本场景使用独立素材库。' : '当前跟随实体。修改后，本场景将使用独立素材库。'}</p>
+      <ImageLibrary assets={member.imageLibrary ?? []} change={imageLibrary => patch({ imageLibrary })} apply={(field, id) => patch({ [field]: id })} />
+      {profile.imageLibrary && <button type="button" className="text-button" onClick={() => patch({ imageLibrary: undefined })}>恢复跟随实体素材库</button>}
+    </details>
+    <ReplyDisplayField value={profile.replyDisplayMode} entityDefault={resolveReplyDisplayMode(entity.replyDisplayMode)}
+      change={(replyDisplayMode: ReplyDisplayMode | undefined) => patch({ replyDisplayMode })} />
     <div className="flex flex-wrap items-center gap-2">
       <Button variant="secondary" onClick={() => {
         if (!profile.instances) patch({ instances: instantiatePreset({ modules: templatesFromInstances(entity.instances) }) })

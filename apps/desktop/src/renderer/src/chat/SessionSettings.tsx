@@ -121,6 +121,11 @@ export function SessionSettings({ state, save, close, openMembers }: { openMembe
               <option value="round-robin">按顺序轮流</option>
               <option value="model">由模型选择</option>
             </select></label>
+            <label className="setting-row">允许成员移交发言<input type="checkbox" className="settings-switch" checked={settings.allowHandoff !== false}
+              onChange={event => setSettings({ ...settings, allowHandoff: event.target.checked })} /></label>
+            <label className="setting-row">允许移交后自动接话<input type="checkbox" className="settings-switch" disabled={settings.allowHandoff === false} checked={settings.autoHandoff !== false}
+              onChange={event => setSettings({ ...settings, autoHandoff: event.target.checked })} /></label>
+            <p className="hint">移交只影响下一位，不改变成员顺序。自动接话会继续请求模型，连续移交共用下方上限。</p>
             <div>
               <label className="setting-row">每次自动接话上限<input type="number" inputMode="numeric" min={1} max={maxAutoReplyLimit} step={1} required
                 value={autoReplyLimitText} onChange={event => setAutoReplyLimitText(event.target.value)}

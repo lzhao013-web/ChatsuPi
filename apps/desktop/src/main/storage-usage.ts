@@ -28,6 +28,8 @@ function collectImageReferences(db: Database.Database, configs: ConfigFiles) {
     for (const member of Object.values(scene.options?.members ?? {})) {
       reference(member.avatar, `${label} · 成员头像`)
       reference(member.portrait, `${label} · 成员立绘`)
+      reference(member.background, `${label} · 成员氛围背景`)
+      for (const asset of member.imageLibrary ?? []) reference(asset.id, `${label} · 成员素材 · ${asset.name}`)
     }
   }
   let incomplete = false

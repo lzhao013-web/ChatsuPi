@@ -1,5 +1,7 @@
 import { isDeepStrictEqual } from 'node:util'
-import { sceneMember, type Entity, type HistoryAccess, type MemberProfile, type Scene, type SessionSummary } from '../contracts/chat'
+import type { EntityManagement } from './entity-management'
+import { speechVoiceBindings } from '../contracts/speech'
+import { memberProfileSchema, sceneMember, type Entity, type HistoryAccess, type MemberProfile, type Scene, type SessionSummary } from '../contracts/chat'
 import { sameIds } from '../contracts/configuration-impact'
 import { ToolError, type ModuleRegistry } from '../modules/registry'
 import type { ChatStore } from '../storage/chat-store'
@@ -8,10 +10,10 @@ import type { Scenes } from './scenes'
 import type { SessionTitles } from './session-titles'
 
 // 来源由本次运行绑定，不从工具参数读取。完整版也只能对场景会话执行邀请。
-type MemberScope = { sessionId: string; sceneId: string; inviteScope: 'roster' | 'general' }
+export type MemberScope = { sessionId: string; sceneId: string; inviteScope: 'roster' | 'general' }
 export type MemberSource = MemberScope | { sessionId: string; inviteScope: 'all' }
-type Action = { kind: 'invite'; history?: HistoryAccess } | { kind: 'leave' | 'speaker' }
-type Step = { ids: string[]; history?: HistoryAccess; situation?: string } | { speakerId: string }
+type Action = { kind: 'invite'; history?: HistoryAccess } | { kind: 'leave' }
+type Step = { ids: string[]; history?: HistoryAccess; situation?: string }
 type SessionEdit = { title?: string; situation?: string; memberIds?: string[] }
 interface Draft {
   scene: Scene
@@ -21,6 +23,9 @@ interface Draft {
   situation?: string
   ids: string[]
   steps: Step[]
+  globalRevision?: number
+  originals: Map<string, Entity>
+  deletions: Set<string>
   profiles: Map<string, MemberProfile>
   entities: Map<string, number>
 }
@@ -29,7 +34,7 @@ const changed = () => new ToolError('场景、会话或成员已变化，请重�
 /** 仅保存本次发言已批准的变更。本轮后续工具能看到待生效的成员，不改变冻结的发言视角。 */
 export class SceneMemberActions {
   private readonly pending = new Map<string, Draft>()
-  constructor(private readonly store: ChatStore, private readonly scenes: Scenes, private readonly registry: ModuleRegistry,
+  constructor(private readonly store: ChatStore, private readonly scenes: Scenes, private readonly entities: EntityManagement, private readonly registry: ModuleRegistry,
     private readonly active: (id: string) => boolean, private readonly titles: SessionTitles,
     private readonly deleteSession: (id: string, version: number) => void) {}
 
@@ -50,7 +55,7 @@ export class SceneMemberActions {
   }
 
   private draft(row: SessionSummary, scene: Scene): Draft {
-    return this.pending.get(row.id) ?? { scene, originalIds: row.memberIds, originalTitle: row.title, ids: row.memberIds, steps: [], profiles: new Map(), entities: new Map() }
+    return this.pending.get(row.id) ?? { scene, originalIds: row.memberIds, originalTitle: row.title, ids: row.memberIds, steps: [], originals: new Map(), deletions: new Set(), profiles: new Map(), entities: new Map() }
   }
 
   private summaries(source: MemberScope) {
@@ -64,23 +69,25 @@ export class SceneMemberActions {
     const sessions = this.summaries(source), scene = this.store.scenes.group(source.sceneId)
     const draft = this.pending.get(source.sessionId)
     const ids = new Set(sessions.flatMap(s => s.memberIds))
-    const members = [...ids].map(id => ({ id, name: draft?.profiles.get(id)?.name ?? scene.options?.members?.[id]?.name ?? this.store.configs.readEntity(id).name }))
+    const members = [...ids].map(id => ({ id, name: draft?.profiles.get(id)?.name ?? scene.options?.members?.[id]?.name ?? draft?.originals.get(id)?.name ?? this.store.configs.readEntity(id).name }))
     return { scene: scene.name, currentSessionId: source.sessionId, members, sessions }
   }
 
-  list(source: MemberScope) {
+  list(source: MemberScope, includeExclusive = false) {
     const scene = this.store.scenes.group(source.sceneId)
     const sessions = this.summaries(source)
     const draft = this.pending.get(source.sessionId)
+    const library = this.store.library.entries()
     const roster = new Set(scene.memberIds)
-    const candidates = scene.memberIds.map(id => this.store.configs.readEntity(id))
+    const ids = new Set(roster)
+    if (includeExclusive) for (const id of Object.keys(library)) if (library[id].sceneId === scene.id) ids.add(id)
+    const candidates = [...ids].map(id => draft?.originals.get(id) ?? this.store.configs.readEntity(id))
     if (source.inviteScope === 'general') {
-      const library = this.store.library.entries()
       candidates.push(...this.store.entityCatalog().entities.filter(e => !roster.has(e.id) && !library[e.id]?.sceneId))
     }
     const members = candidates.map(({ id, name }) => {
       const profile = draft?.profiles.get(id) ?? scene.options?.members?.[id]
-      return { id, name: profile?.name ?? name, role: profile?.role, inRoster: roster.has(id) }
+      return { id, name: profile?.name ?? name, role: profile?.role, inRoster: roster.has(id), exclusive: library[id]?.sceneId === scene.id, pendingDeletion: draft?.deletions.has(id) }
     })
     return { scene: scene.name, currentSessionId: source.sessionId, members,
       sessions: sessions.map(({ id, title, memberIds }) => ({ id, title, memberIds })) }
@@ -145,16 +152,17 @@ export class SceneMemberActions {
     const { row, scene, check } = this.sessionTarget(source, id)
     const current = source.sessionId === id
     const draft = this.draft(row, scene)
+    if (this.pending.get(source.sessionId)?.deletions.has(entityId)) throw new ToolError('该实体已安排删除。')
     const present = draft.ids.includes(entityId)
     if (action.kind === 'invite' ? present : !present) throw new ToolError(present ? '该成员已在场，无需重复邀请。' : '该成员不在本场。')
     if (action.kind === 'leave' && draft.ids.length === 1) throw new ToolError('会话至少保留一位成员。')
     const resolve = () => action.kind === 'invite' ? this.member(scene, entityId, source.inviteScope) : this.store.entity(entityId)
     const entity = resolve(), name = draft.profiles.get(entityId)?.name ?? sceneMember(entity, scene.options).name
     const history = action.kind === 'invite' ? action.history ?? scene.options?.history ?? 'all' : undefined
-    const ids = action.kind === 'invite' ? [...draft.ids, entityId] : action.kind === 'leave' ? draft.ids.filter(i => i !== entityId) : draft.ids
-    const step: Step = action.kind === 'speaker' ? { speakerId: entityId } : { ids, history }
+    const ids = action.kind === 'invite' ? [...draft.ids, entityId] : draft.ids.filter(i => i !== entityId)
+    const step: Step = { ids, history }
     const effect = history ? `新成员可见历史：${history === 'all' ? '全部参与上下文的公共消息' : '仅在场期间的消息'}。公共背景、记忆和状态仍可见。`
-      : action.kind === 'leave' ? '离场会撤销该成员在本会话的工具授权。' : '只指定下一位，不改变发言顺序。'
+      : '离场会撤销该成员在本会话的工具授权。'
     const text = [`场景「${scene.name}」 · 会话「${draft.title ?? row.title}」（${id}）`, `成员「${name}」（${entityId}）`, effect,
       '不修改场景默认名册和本场情况。', current ? '本次发言结束后生效。' : '批准后立即生效。'].join('\n')
     const count = draft.steps.length
@@ -172,33 +180,135 @@ export class SceneMemberActions {
     if (other !== id && this.active(other)) throw new ToolError('同场景其他会话正在发言，不能修改共享成员设置。')
   }
 
-  prepareProfile(source: MemberScope, entityId: string, edit: (member: Entity, profile: MemberProfile) => { profile: MemberProfile; summary: string }) {
-    const row = this.target(source, source.sessionId), scene = this.store.scenes.group(row.sceneId)
-    const checkIdle = () => this.store.scenes.sessionIds(scene.id).forEach(other => this.checkOtherSession(row.id, other))
-    checkIdle()
-    const entity = this.member(scene, entityId, 'roster'), draft = this.draft(row, scene)
-    const pending = draft.profiles.get(entityId)
-    const before = pending ?? scene.options?.members?.[entityId] ?? {}
-    const { profile, summary } = edit(entity, before)
+  private editable(source: MemberScope, entityId: string) {
+    const { row, scene, check } = this.sessionTarget(source, source.sessionId)
+    const draft = this.draft(row, scene)
+    const exclusive = this.store.library.entries()[entityId]?.sceneId === scene.id
+    const entity = this.member(scene, entityId, exclusive ? 'all' : 'roster')
+    if (draft.deletions.has(entityId)) throw new ToolError('该专属实体已安排删除。')
+    const original = draft.originals.get(entityId) ?? entity
+    if (entity.revision !== original.revision) throw changed()
+    const profile = draft.profiles.get(entityId) ?? scene.options?.members?.[entityId] ?? {}
     const global = this.store.configs.global()
-    const options = { ...scene.options, members: { ...scene.options?.members, [entityId]: profile } }
-    validateSceneOptions(this.registry.forGlobal(global), { memberIds: scene.memberIds, options }, global)
-    const text = [`场景「${scene.name}」（${scene.id}） · 成员「${before.name ?? entity.name}」（${entityId}）`, summary,
-      '发言结束后影响本场景的所有会话，不改原实体。', ...(!before.instances && profile.instances
-        ? ['将复制成员装配并停止跟随原实体。不复制动态记忆和授权，撤销原有成员授权。'] : [])].join('\n')
+    const ensure = () => {
+      check()
+      if (draft.globalRevision !== undefined && draft.globalRevision !== global.revision) throw changed()
+      if (this.store.configs.global().revision !== global.revision || this.store.historicalEntity(entityId)?.revision !== entity.revision ||
+          exclusive !== (this.store.library.entries()[entityId]?.sceneId === scene.id) || draft.deletions.has(entityId)) throw changed()
+      for (const other of this.store.scenes.sessionIds(scene.id)) this.checkOtherSession(row.id, other)
+    }
+    return { row, scene, draft, exclusive, original, profile, global, ensure }
+  }
+
+  inspectMember(source: MemberScope, entityId: string) {
+    const { exclusive, original, profile, global } = this.editable(source, entityId)
+    const member = sceneMember(original, { members: { [entityId]: profile } })
+    const linked = member.instances.flatMap(instance => {
+      const id = this.registry.characterProfileId(instance)
+      const binding = id && global.characterProfiles?.find(item => item.id === id)
+      return binding ? [{ instanceId: instance.instanceId, config: binding.config }] : []
+    })
+    return { exclusive, member, linked, overrides: Object.keys(profile), role: profile.role, group: profile.group,
+      modelProfileId: profile.modelProfileId, ...(exclusive && { original }) }
+  }
+
+  memberCatalog(source: MemberScope) {
+    this.target(source, source.sessionId)
+    const models = this.store.configs.global().models.map(({ id, name }) => ({ id, name }))
+    return { models, modules: this.registry.list().filter(m => m.scenePolicy !== 'only') }
+  }
+
+  prepareProfile(source: MemberScope, entityId: string,
+    edit: (member: Entity, before: MemberProfile) => { profile: MemberProfile; summary: string },
+    target: 'scene' | 'entity' | 'auto' = 'scene') {
+    const { row, scene, draft, exclusive, original, profile, global, ensure } = this.editable(source, entityId)
+    const direct = target === 'entity' || (target === 'auto' && exclusive)
+    if (direct && !exclusive) throw new ToolError('通用实体只允许修改本场景覆盖，不能修改原实体。')
+    if (!direct && !scene.memberIds.includes(entityId)) throw new ToolError('只有名册成员可以设置本场景覆盖。')
+    ensure()
+    const before: MemberProfile = direct ? { name: original.name, instances: original.instances, replyDisplayMode: original.replyDisplayMode,
+      avatar: original.appearance?.avatar, portrait: original.appearance?.portrait, background: original.appearance?.background,
+      imageLibrary: original.imageLibrary } : profile
+    const change = edit(original, before)
+    const next = memberProfileSchema.parse(change.profile)
+    for (const key of Object.keys(next) as (keyof MemberProfile)[]) if (next[key] === undefined) delete next[key]
+    if (direct && (next.role !== undefined || next.group !== undefined || next.modelProfileId !== undefined)) throw new ToolError('身份、分组和发言模型只适用于场景覆盖。')
+    const registry = this.registry.forGlobal(global)
+    if (!direct) {
+      const options = { ...scene.options, members: { ...scene.options?.members, [entityId]: next } }
+      validateSceneOptions(registry, { memberIds: scene.memberIds, options }, global)
+    } else if (next.instances) registry.validate(next.instances)
+    const removed = before.instances?.filter(i => !next.instances?.some(n => n.instanceId === i.instanceId)) ?? []
+    if (removed.length && direct && this.store.sessions().some(s => s.sceneId !== scene.id && s.contextOwnerIds.includes(entityId))) {
+      throw new ToolError('卸载会影响本场景以外的会话，请在实体设置中操作。')
+    }
+    if (next.instances && !isDeepStrictEqual(before.instances, next.instances)) {
+      const voices = new Set(global.voiceLibrary?.map(v => v.id))
+      if (speechVoiceBindings(next.instances, '').some(v => !voices.has(v.voiceId))) throw new ToolError('成员引用的音色不存在。')
+      for (const i of next.instances) {
+        const previous = before.instances?.find(old => old.instanceId === i.instanceId)
+        if (previous && registry.memoryConfig(previous)?.scope !== registry.memoryConfig(i)?.scope) throw new ToolError('既有记忆本不能改变作用域。')
+      }
+    }
+    const text = [`场景「${scene.name}」 · 成员「${profile.name ?? original.name}」（${entityId}）`, change.summary,
+      direct ? '发言结束后修改本场景专属实体原件。已有场景覆盖仍优先。新增模块不会自动纳入已有会话。' : '发言结束后影响本场景的所有会话，不改原实体。',
+      ...(!before.instances && next.instances ? ['将复制成员装配并停止跟随原实体。不复制动态记忆和授权，撤销原有成员授权。'] : []),
+      ...(removed.length ? [`移除模块「${removed.map(i => i.name).join('、')}」及相关会话覆盖、记忆和授权。`] : [])].join('\n')
+    const pending = draft.profiles.get(entityId), staged = draft.originals.get(entityId)
     return { text, apply: () => {
-      checkIdle()
-      if (this.store.scenes.group(scene.id).revision !== scene.revision || this.member(scene, entityId, 'roster').revision !== entity.revision ||
-          this.store.configs.global().revision !== global.revision || draft.profiles.get(entityId) !== pending) throw changed()
-      this.stage(row.id, draft, entity)
-      draft.profiles.set(entityId, profile)
+      ensure()
+      if (draft.profiles.get(entityId) !== pending || draft.originals.get(entityId) !== staged) throw changed()
+      this.stage(row.id, draft, original)
+      draft.globalRevision = global.revision
+      if (!direct) draft.profiles.set(entityId, next)
+      else {
+        const { name, instances, imageLibrary, replyDisplayMode, avatar, portrait, background } = next
+        const appearance = avatar !== before.avatar || portrait !== before.portrait || background !== before.background
+          ? { cover: null, ...original.appearance, avatar: avatar ?? null, portrait, background } : original.appearance
+        draft.originals.set(entityId, { ...original, name: name ?? original.name, instances: instances ?? original.instances,
+          imageLibrary, replyDisplayMode, appearance })
+      }
     } }
   }
 
-  private applyStep(id: string, step: Step) {
+  prepareCopy(source: MemberScope, entityId: string, name: string, omitModules: readonly string[]) {
+    const { scene, original, profile, ensure } = this.editable(source, entityId)
+    const member = sceneMember(original, { members: { [entityId]: profile } })
+    const instances = member.instances.filter(i => !omitModules.includes(i.moduleId))
+    const text = [`从「${member.name}」（${entityId}）复制到「${scene.name}」，新专属实体：${name}。`,
+      `复制本场生效的图片和模块：${instances.map(i => i.name).join('、') || '无'}。`,
+      '不复制管理工具、聊天记录、动态记忆或授权。加入默认名册，不进入已有会话。'].join('\n')
+    return { text, apply: () => {
+      ensure()
+      return this.entities.copySceneMember({ ...member, instances }, name, { sceneId: scene.id, revision: scene.revision }, source.sessionId)
+    } }
+  }
+
+  prepareDeleteMember(source: MemberScope, entityId: string) {
+    const { scene, draft, exclusive, original, ensure } = this.editable(source, entityId)
+    if (!exclusive) throw new ToolError('不能删除通用实体。')
+    const check = () => {
+      ensure()
+      if (!scene.memberIds.some(id => id !== entityId && !draft.deletions.has(id))) throw new ToolError('场景名册至少保留一位成员。')
+      if (draft.ids.includes(entityId) || this.store.sessions().some(s => s.id !== source.sessionId && s.memberIds.includes(entityId))) {
+        throw new ToolError('请先让该成员从所有会话离场。不能连带删除其他会话。')
+      }
+      if (this.store.initial.summaries(entityId).length) throw new ToolError('该实体仍有初始会话，请先处理。')
+    }
+    check()
+    const text = `删除场景「${scene.name}」专属实体「${original.name}」（${entityId}）及其场景覆盖、配置和记忆，无法撤销。不删除场景会话。`
+    return { text, apply: () => {
+      check()
+      this.stage(source.sessionId, draft, original)
+      draft.deletions.add(entityId)
+      draft.originals.delete(entityId)
+      draft.profiles.delete(entityId)
+    } }
+  }
+
+  private applyStep(id: string, step: Step, staged?: ReadonlyMap<string, Entity>) {
     const session = this.store.session(id)
-    if ('speakerId' in step) this.scenes.chooseSpeaker(session, step.speakerId)
-    else this.scenes.members(session, step.ids, this.store.configs.global(), step.situation, step.history)
+    this.scenes.members(session, step.ids, this.store.configs.global(), step.situation, step.history, staged)
   }
 
   finish(id: string, advancedBy?: string) {
@@ -211,13 +321,27 @@ export class SceneMemberActions {
       if (!isDeepStrictEqual(scene.options, draft.scene.options) || !draft.scene.memberIds.every((m, i) => m === scene.memberIds[i]) ||
           !isDeepStrictEqual(session.scene?.memberIds, draft.originalIds) || (draft.title !== undefined && session.title !== draft.originalTitle)) throw changed()
       for (const [member, revision] of draft.entities) if (this.store.historicalEntity(member)?.revision !== revision) throw changed()
-      if (draft.profiles.size) {
-        const members = { ...scene.options?.members, ...Object.fromEntries(draft.profiles) }
-        this.scenes.save({ ...scene, type: 'scene.save', options: { ...scene.options, members } }, this.store.configs.global(), other => this.checkOtherSession(id, other))
+      const global = this.store.configs.global()
+      if (draft.globalRevision !== undefined && draft.globalRevision !== global.revision) throw changed()
+      if (draft.originals.size) for (const other of this.store.scenes.sessionIds(scene.id)) this.checkOtherSession(id, other)
+      if (draft.deletions.size) {
+        const owners = this.store.library.entries()
+        for (const member of draft.deletions) if (owners[member]?.sceneId !== scene.id) throw changed()
       }
-      for (const step of draft.steps) this.applyStep(id, step)
-      // 正文提交时用的是原阵容。只有正常轮转且没有另行点名时，才按新阵容更新下一位。
-      if (advancedBy && draft.ids.includes(advancedBy) && draft.steps.length && !draft.steps.some(s => 'speakerId' in s)) {
+      if (draft.profiles.size || draft.deletions.size) {
+        const members = { ...scene.options?.members, ...Object.fromEntries(draft.profiles) }
+        for (const member of draft.deletions) delete members[member]
+        const memberIds = scene.memberIds.filter(mid => !draft.deletions.has(mid))
+        this.scenes.save({ ...scene, memberIds, type: 'scene.save', options: { ...scene.options, members } }, global, other => this.checkOtherSession(id, other))
+      }
+      for (const member of draft.originals.values()) this.entities.saveSceneMember(scene.id, id, member)
+      for (const step of draft.steps) this.applyStep(id, step, draft.originals)
+      for (const member of draft.deletions) {
+        if (this.store.initial.summaries(member).length) throw changed()
+        this.entities.command({ type: 'entity.delete', id: member, revision: draft.entities.get(member)!, confirmedSessionIds: [] }, global)
+      }
+      // 正文提交时用的是原阵容。只有正常轮转时，才按新阵容更新下一位。
+      if (advancedBy && draft.ids.includes(advancedBy) && draft.steps.length) {
         this.store.scenes.advance(id, draft.ids[(draft.ids.indexOf(advancedBy) + 1) % draft.ids.length])
       }
       if (draft.title !== undefined) this.titles.rename(id, draft.title)

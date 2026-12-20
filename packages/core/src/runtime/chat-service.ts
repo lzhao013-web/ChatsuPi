@@ -49,7 +49,7 @@ import { CompressionCommands } from './compression-commands'
 export { validateStatusPanelDesigns } from './global-settings'
 export { validateSceneOptions } from './scene-configuration'
 export { sceneSessionMemberIds } from './scenes'
-export type { SceneMemberActions, MemberSource } from './scene-member-actions'
+export type { SceneMemberActions, MemberSource, MemberScope } from './scene-member-actions'
 
 export class ChatService {
   private readonly scenes: Scenes
@@ -79,16 +79,19 @@ export class ChatService {
     this.tools = new ToolStore(db)
     this.status = new StatusStore(db)
     this.titles = new SessionTitles(this.store, dependencies.prepare, dependencies.emit, dependencies.onFatal)
-    this.memberActions = new SceneMemberActions(this.store, this.scenes, dependencies.registry, id => this.isActive(id),
+    this.entities = new EntityManagement(this.store, dependencies, this.initial, id => this.assertIdle(id), id => this.titles.cancel(id))
+    this.memberActions = new SceneMemberActions(this.store, this.scenes, this.entities, dependencies.registry, id => this.isActive(id),
       this.titles, (id, version) => this.deleteSession(id, version))
-    this.runs = new RunService(this.store, dependencies.registry, dependencies.prepare, dependencies.emit, dependencies.onFatal, (id) => this.titles.afterReply(id), this.memberActions, dependencies.readMessageImage, dependencies.fetchImage, dependencies.selectTokenCounter)
+    this.runs = new RunService(this.store, dependencies.registry, dependencies.prepare, dependencies.emit, dependencies.onFatal, (id, handoff) => {
+      if (handoff) this.sceneTurns.handoff(id, handoff)
+      this.titles.afterReply(id)
+    }, this.memberActions, dependencies.readMessageImage, dependencies.fetchImage, dependencies.selectTokenCounter)
     this.compression = new CompressionCommands(this.store, this.scenes, dependencies, id => {
       if (this.isActive(id)) throw new Error('请等待生成结束后再压缩上下文')
     })
     this.sceneTurns = new SceneTurns(this.store, this.scenes, this.runs, dependencies.prepare, dependencies.emit)
     this.query = new SessionQuery(this.store, this.scenes, this.runs, this.sceneTurns, this.titles, dependencies)
     this.settings = new GlobalSettings(this.store, dependencies.registry, dependencies.validateModel)
-    this.entities = new EntityManagement(this.store, dependencies, this.initial, id => this.assertIdle(id), id => this.titles.cancel(id))
     this.panels = new StatusAssemblyService(this.store, dependencies.registry, this.settings, this.entities, (id, version) => this.configurationSession(id, version))
     this.messages = new MessageOperations(this.store, dependencies.registry, this.runs, id => this.isActive(id), dependencies.emit)
   }
@@ -341,7 +344,7 @@ export class ChatService {
       case 'session.model': case 'session.thinking': case 'session.settings': {
         const session = this.query.session(command.sessionId, command.version)
         const sceneEdit = command.type === 'session.settings' ? command.scene : undefined
-        if (command.type === 'session.settings' && !session.scene && (command.settings.sceneSpeakerMode !== undefined || command.settings.autoReplyLimit !== undefined)) throw new Error('发言方式和自动接话上限仅适用于多人会话')
+        if (command.type === 'session.settings' && !session.scene && (command.settings.sceneSpeakerMode !== undefined || command.settings.autoReplyLimit !== undefined || command.settings.allowHandoff !== undefined || command.settings.autoHandoff !== undefined)) throw new Error('发言方式和自动接话上限仅适用于多人会话')
         if (sceneEdit && !session.scene) throw new Error('请先邀请成员，再调整本场设置')
         const pinsChanged = command.type === 'session.settings' && !isDeepStrictEqual(command.settings.visualPins, session.settings.visualPins)
         if (command.type === 'session.settings' && pinsChanged && command.settings.visualPins) {

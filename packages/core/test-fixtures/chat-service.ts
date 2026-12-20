@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
+import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
 import type Database from 'better-sqlite3'
 import type { ToolCall } from '@earendil-works/pi-ai'
 import type { StreamFn } from '@earendil-works/pi-agent-core'
@@ -70,6 +70,13 @@ function createTestDatabase(): Database.Database & { close: () => void } {
   let depth = 0
   const proxy = new Proxy(raw, {
     get(target, prop, receiver) {
+      if (prop === 'prepare') return (sql: string) => {
+        const statement = target.prepare(sql)
+        return Object.assign(statement, { pluck: () => ({
+          all: (...args: SQLInputValue[]) => statement.all(...args).map(row => Object.values(row)[0]),
+          get: (...args: SQLInputValue[]) => Object.values(statement.get(...args) ?? {})[0],
+        }) })
+      }
       if (prop === 'inTransaction') return depth > 0
       if (prop === 'transaction') {
         return <T extends (...args: never[]) => unknown>(fn: T) => (...args: Parameters<T>): ReturnType<T> => {
@@ -98,7 +105,9 @@ function createTestDatabase(): Database.Database & { close: () => void } {
   raw.exec(sceneTables)
   raw.exec(initialSessionTable)
   raw.exec(entityLibraryTable)
-  raw.exec('ALTER TABLE scenes ADD COLUMN options_json TEXT')
+  raw.exec(`ALTER TABLE scenes ADD COLUMN options_json TEXT;
+    CREATE TABLE scene_status (scene_id TEXT NOT NULL REFERENCES scenes(id) ON DELETE CASCADE,
+      binding TEXT NOT NULL, owner TEXT NOT NULL, values_json TEXT NOT NULL, PRIMARY KEY(scene_id, binding, owner));`)
   raw.exec(sessionSituationColumn)
   raw.exec(processingTables)
   raw.exec(runSnapshotTables)

@@ -65,7 +65,8 @@ function checkSceneImages(before: SceneOptions, after: SceneOptions, imageId?: s
   }
   for (const key of ['cover', 'background'] as const) check(['options', 'appearance', key], before.appearance?.[key], after.appearance?.[key])
   for (const [memberId, profile] of Object.entries(after.members ?? {})) {
-    for (const key of ['avatar', 'portrait'] as const) check(['options', 'members', memberId, key], before.members?.[memberId]?.[key], profile[key])
+    if (profile.imageLibrary?.some(a => !before.members?.[memberId]?.imageLibrary?.some(b => b.id === a.id))) throw new ToolError('请使用场景成员图片工具添加成员素材。')
+    for (const key of ['avatar', 'portrait', 'background'] as const) check(['options', 'members', memberId, key], before.members?.[memberId]?.[key], profile[key])
   }
   const added = selected?.[1] === 'imageLibrary' ? imageId : undefined
   if (after.imageLibrary?.some(a => a.id !== added && !before.imageLibrary?.some(b => b.id === a.id))) throw new ToolError('添加场景素材请使用 image 操作。')

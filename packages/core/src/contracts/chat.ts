@@ -49,9 +49,11 @@ export interface EntityPlacement {
 export function sceneMember(entity: Entity, options: SceneOptions | undefined): Entity {
   const profile = options?.members?.[entity.id]
   if (!profile) return entity
-  const { avatar, portrait } = profile
+  const { avatar, portrait, background, imageLibrary, replyDisplayMode } = profile
   return { ...entity, name: profile.name ?? entity.name, instances: profile.instances ?? entity.instances,
-    appearance: { avatar: null, cover: null, ...entity.appearance, ...(avatar !== undefined && { avatar }), ...(portrait !== undefined && { portrait }) } }
+    ...(imageLibrary && { imageLibrary }), ...(replyDisplayMode && { replyDisplayMode }),
+    appearance: { avatar: null, cover: null, ...entity.appearance, ...(avatar !== undefined && { avatar }),
+      ...(portrait !== undefined && { portrait }), ...(background !== undefined && { background }) } }
 }
 
 export interface Session {

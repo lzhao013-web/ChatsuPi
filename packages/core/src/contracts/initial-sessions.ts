@@ -63,7 +63,7 @@ export function checkInitialSessions(items: InitialSession[], instances: Map<str
     const members = new Set(item.members.map(m => m.memberId))
     if (group !== !!item.scene || members.size !== item.members.length || [...members].some(id => !instances.has(id))) fail('成员不在名册内或重复，请检查阵容。')
     if (item.scene && !members.has(item.scene.nextSpeakerId)) fail('下一位发言者不在场。')
-    if (!group && (item.settings.sceneSpeakerMode || item.settings.autoReplyLimit)) fail('单聊不能指定多人发言设置。')
+    if (!group && (item.settings.sceneSpeakerMode || item.settings.autoReplyLimit || item.settings.allowHandoff !== undefined || item.settings.autoHandoff !== undefined)) fail('单聊不能指定多人发言设置。')
     const messages = new Set(item.messages.map(m => m.id))
     if (messages.size !== item.messages.length || item.messages.some(m => m.speakerId && !instances.has(m.speakerId))) fail('消息重复或发言者不在名册内。')
     let shared: string | undefined

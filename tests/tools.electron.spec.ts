@@ -1491,8 +1491,10 @@ test('场景成员管理：可选通用实体，只能邀请到本场景，其�
   await expect(scope).toHaveValue('roster')
   await scope.selectOption({ label: '本场景名册及通用实体' })
   await expect(page.getByRole('checkbox', { name: '删除其他空闲会话', exact: true })).not.toBeChecked()
+  await expect(page.getByRole('checkbox', { name: '指定下一位发言者', exact: true })).toHaveCount(0)
   for (const name of ['查看会话详情与本场情况', '新建场景会话', '修改会话标题、本场情况与发言顺序',
-    '安排成员离场', '指定下一位发言者', '创建场景专属实体', '修改场景内身份与角色设定', '装配上下文文本或记忆本']) {
+    '安排成员离场', '创建场景专属实体', '修改场景内身份与角色设定', '装配上下文文本或记忆本',
+    '查看成员配置、模块与模型目录', '配置成员名称、分组、发言模型与回复展示', '设置成员图片与管理素材库', '管理成员模块与配置', '复制成员为场景专属实体']) {
     await page.getByRole('checkbox', { name, exact: true }).uncheck()
   }
   await page.getByRole('button', { name: '完成', exact: true }).click()
@@ -1522,10 +1524,10 @@ test('场景成员管理：可选通用实体，只能邀请到本场景，其�
   expect((await load(first)).session!.scene!.memberIds).toEqual([manager.id, peer, guest])
 })
 
-test('场景成员管理：一轮内创建、配置、邀请、点名，原实体与其他会话阵容不变', async () => {
+test('场景成员管理：一轮内创建、配置、邀请后按新阵容轮流，原实体与其他会话阵容不变', async () => {
   const { id, sceneId, manager, first } = await managementRoom()
   const before = await load(id)
-  responsePlan = ['tool', 'tool', 'tool', 'tool', 'tool', 'answer']
+  responsePlan = ['tool', 'tool', 'tool', 'tool', 'answer']
   toolNames = ['create_scene_member']
   let entityId = ''
   toolArgs = name => {
@@ -1535,9 +1537,9 @@ test('场景成员管理：一轮内创建、配置、邀请、点名，原实�
     if (name === 'attach_scene_member_module') return { entityId, name: '会议规则', capability: 'context_text', text: '先列出实验结果。' }
     return { entityId }
   }
-  const run = await edit(id, { type: 'send', text: '找一位新研究员来开会，让她先发言' })
+  const run = await edit(id, { type: 'send', text: '找一位新研究员来开会' })
   if (run.kind !== 'run') throw new Error('未开始生成')
-  for (const next of ['edit_scene_member', 'attach_scene_member_module', 'invite_scene_member', 'set_scene_speaker', '']) {
+  for (const next of ['edit_scene_member', 'attach_scene_member_module', 'invite_scene_member', '']) {
     const call = await waiting(id)
     expect(call.name).toBe(toolNames[0])
     expect(call.changePreview?.kind).toBe('configuration')

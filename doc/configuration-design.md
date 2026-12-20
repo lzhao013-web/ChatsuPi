@@ -81,6 +81,8 @@
 
 ### 界面与图片外观
 
+场景的成员覆盖按实体 ID 保存在 `options.members`。`avatar`、`portrait` 和 `background` 省略时跟随实体，`null` 表示本场景不使用该图片。`imageLibrary` 省略时跟随实体，显式数组替换整份素材清单。`replyDisplayMode` 覆盖成员的默认展示，会话设置仍然优先。场景成员工具只能为名册内的通用实体保存场景覆盖。修改或删除原实体时，批准和提交都要核对当前场景的专属归属。
+
 全局 `appearance.palette` 保存可选的 `accent`（强调色）与 `base`（底色基调）。`appearance.theme` 独立决定浅色、深色或跟随系统。旧配置缺少调色盘字段时继续使用暖金，无需迁移。配色预设将颜色写入同一配置，不另存预设引用。
 
 全局 `appearance.background` 保存应用背景图片 ID，实体的 `appearance.avatar` 保存头像引用。预设不保存外观，会话不复制实体图片。实体的旧 `appearance.cover` 引用及素材继续保留，界面不再提供封面编辑和展示。图片外观与角色设定模块无关。素材保存到 XDG 数据目录的 `assets/images`，不写入模型请求。选择、移除和省略外观字段时的规则见 [图片外观说明](guides/appearance.md)。

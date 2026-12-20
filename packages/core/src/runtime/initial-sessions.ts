@@ -10,7 +10,7 @@ import { initializeMessages } from './initialize'
 
 function snapshot(store: ChatStore, session: Session, title: string): InitialSession {
   const { scene, settings } = session
-  const { replyDisplayMode, readingLayout, toolHistoryMode, sceneSpeakerMode, autoReplyLimit } = settings
+  const { replyDisplayMode, readingLayout, toolHistoryMode, sceneSpeakerMode, allowHandoff, autoHandoff, autoReplyLimit } = settings
   if (session.messages.some(m => m.status !== 'complete')) throw new Error('请先处理未完成的消息，再转为初始会话。')
   const members = (scene?.memberIds ?? [session.entityId]).map(id => {
     const context = id === session.entityId ? session.context : store.session(session.id, id).context
@@ -26,7 +26,7 @@ function snapshot(store: ChatStore, session: Session, title: string): InitialSes
   })
   const messages = session.messages.map(m => ({ id: m.id, text: m.text, author: m.author === 'initial' ? 'model' : m.author,
     speakerId: scene && m.speaker?.id, images: m.images?.map(image => image.assetId) }))
-  return initialSessionSchema.parse({ title, members, messages, settings: { replyDisplayMode, readingLayout, toolHistoryMode, sceneSpeakerMode, autoReplyLimit },
+  return initialSessionSchema.parse({ title, members, messages, settings: { replyDisplayMode, readingLayout, toolHistoryMode, sceneSpeakerMode, allowHandoff, autoHandoff, autoReplyLimit },
     scene: scene && { situation: scene.situation, nextSpeakerId: scene.nextSpeakerId, speakerPinned: scene.speakerPinned } })
 }
 

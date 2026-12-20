@@ -21,6 +21,7 @@ import { sessionModules } from './session-modules'
 import { operationMemoryPlan } from './memory-sync'
 import { resolveOperation } from './operations'
 import { versionToolGroups } from './reply-versions'
+import type { Handoff } from '../context/handoff'
 import { isEnabledMainTool, resolveTools, type MainTool } from '../context/tools'
 
 export function appendMessage(session: Session, text: string, role: 'user' | 'assistant', author: Exclude<ChatMessage['author'], 'initial'>, runId: string | null, status: ChatMessage['status'] = 'complete', id: string = randomUUID()): ChatMessage {
@@ -73,10 +74,11 @@ export function prepareRunInput(store: ChatStore, base: ModuleRegistry, entity: 
     ?? session.messages.find(m => m.author === 'user' && m.runId === origin.id)?.id : null) ?? null
   const before = retained && origin?.processing ? new ProcessingStore(store.db).detail(session.id, origin.id).attempts.filter(a => a.stage === 'before' && a.instanceId !== compressionStepId) : []
   // 编译系统指令、预览工具定义和执行调用共用本轮的同一组工具。
+  let handoff: Handoff | undefined
   let enabledTools: MainTool[] | undefined
-  const mainTools = () => enabledTools ??= allowTools ? resolveTools(entity, session, registry, shared).filter(isEnabledMainTool) : []
+  const mainTools = () => enabledTools ??= allowTools ? resolveTools(entity, session, registry, shared, next => { handoff = next }).filter(isEnabledMainTool) : []
   return { latest, operation, global, resolved, memoryPlan, panels, settlements, retainedProposals, registry, books, user, groups, allowTools, attempt, retained, compileTarget, plan, processingTrigger, processingUserId, before,
-    tools: mainTools,
+    tools: mainTools, handoff: () => handoff,
     compile: async (deferCarrier = false) => {
       const preview = await previewContext(entity, session, registry, compileTarget, groups, allowTools, global.operationTimeouts?.regex, {
         mainTools, deferCarrier: deferCarrier || before.length > 0, attempt,

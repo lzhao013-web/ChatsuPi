@@ -51,7 +51,7 @@ export class Scenes {
     this.seed({ ...entity, instances: [...entity.instances, ...scene.options?.members?.[entity.id]?.instances ?? []] }, sessionId)
   }
 
-  private install(session: Session, scene: Scene, ids: string[], next: string, global: GlobalConfiguration, situation: string, history = scene.options?.history) {
+  private install(session: Session, scene: Scene, ids: string[], next: string, global: GlobalConfiguration, situation: string, history = scene.options?.history, staged?: ReadonlyMap<string, Entity>) {
     // 归属变更不妨碍已有会话调整顺序或移除成员，只校验新加入的成员。
     this.store.library.assertScope(ids.filter(id => !session.scene?.memberIds.includes(id)), scene.id)
     const previous = session.scene?.memberIds ?? [session.entityId]
@@ -66,7 +66,8 @@ export class Scenes {
     }
     for (const id of ids) {
       if (previous.includes(id)) continue
-      const entity = this.store.entity(id)
+      // 同一事务中修改的原件尚未发布到文件，首次入场要用本轮已批准的装配。
+      const entity = staged?.get(id) ?? this.store.entity(id)
       const saved = this.store.scenes.context(session.id, id)
       const context = saved ?? this.initialContext(entity, scene, registry)
       if (history === 'present') {
@@ -120,7 +121,7 @@ export class Scenes {
     })
   }
 
-  members(session: Session, ids: string[], global: GlobalConfiguration, situation = session.scene?.situation ?? '', history?: HistoryAccess) {
+  members(session: Session, ids: string[], global: GlobalConfiguration, situation = session.scene?.situation ?? '', history?: HistoryAccess, staged?: ReadonlyMap<string, Entity>) {
     this.store.transaction(() => {
       let scene: Scene, next: string
       if (session.scene) {
@@ -149,7 +150,7 @@ export class Scenes {
         delete session.scene.speakerPinned
         this.store.saveSession(session)
       }
-      this.install(session, scene, ids, next, global, situation, history)
+      this.install(session, scene, ids, next, global, situation, history, staged)
     })
   }
 

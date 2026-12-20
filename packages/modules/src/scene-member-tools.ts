@@ -9,12 +9,14 @@ import { userPersona } from './user-persona'
 import { memory } from './memory'
 import { capabilityModule, change, instructionModule, moduleTemplate, output, prepareEntityCreation } from './configuration-changes'
 import type { ConfigurationActions } from './configuration-tools'
+import { memberPermissions, sceneEntityTools } from './scene-entity-tools'
 import { parseToolArguments } from './tool-arguments'
 
 const configSchema = z.strictObject({
   list: z.boolean(), invite: z.boolean(), inviteScope: z.enum(['roster', 'general']),
-  leave: z.boolean(), speaker: z.boolean(), create: z.boolean(), editRole: z.boolean(), attach: z.boolean(),
+  leave: z.boolean(), speaker: z.boolean().optional(), create: z.boolean(), editRole: z.boolean(), attach: z.boolean(),
   // 旧装配继续使用原有权限，新增能力只在新装配中按默认配置开启。
+  ...memberPermissions,
   listSessions: z.boolean().default(false), createSession: z.boolean().default(false),
   editSession: z.boolean().default(false), deleteSession: z.boolean().default(false),
 })
@@ -37,16 +39,16 @@ const deleteSessionArgs = z.strictObject({ sessionId: z.uuid().describe('本场�
 const inviteArgs = sessionArgs.extend({ history: historyAccessSchema.optional().describe('省略沿用场景默认值。present 仅在场期间，all 全部参与上下文的公共消息。') })
 const fields = { description: z.string().optional(), personality: z.string().optional(), background: z.string().optional() }
 const createArgs = z.strictObject({ name, ...fields })
-const profileArgs = z.strictObject({ entityId, name: name.optional().describe('场景内别名'), role: z.string().optional().describe('在场时公开的身份'), ...fields })
+const profileArgs = z.strictObject({ entityId, target: z.enum(['scene', 'entity']).optional(), name: name.optional().describe('场景内别名'), role: z.string().optional().describe('在场时公开的身份'), ...fields })
 const moduleArgs = z.strictObject({ entityId, name, capability: z.enum(['context_text', 'session_memory', 'entity_memory']), text: z.string().optional() })
 const empty = z.strictObject({})
-const labels = { invite: '邀请成员进入会话', leave: '安排成员离场', speaker: '指定下一位发言者' }
+const labels = { invite: '邀请成员进入会话', leave: '安排成员离场' }
 
 export function sessionMemberTool(access: ConfigurationActions['members'], source: MemberSource, kind: keyof typeof labels): ToolContribution {
   const schema = kind === 'invite' ? inviteArgs : sessionArgs
   const label = labels[kind]
   const limited = source.inviteScope !== 'all'
-  const names = { invite: limited ? 'invite_scene_member' : 'invite_session_member', leave: 'dismiss_scene_member', speaker: 'set_scene_speaker' }
+  const names = { invite: limited ? 'invite_scene_member' : 'invite_session_member', leave: 'dismiss_scene_member' }
   const scope = limited ? '仅在当前场景的会话中操作。请先核对名册和会话 ID。' : '用 inspect_app_settings 核对 catalog / session 和 entity 的 ID。仅接受已有场景会话，不转换单聊。'
   return { toolId: `session-${kind}`, scope: async () => label, tool: {
     name: names[kind], label, description: `${label}。${scope}本场的修改在本次发言结束后生效，其他空闲会话立即生效。不修改默认名册。`, parameters: z.toJSONSchema(schema),
@@ -76,7 +78,7 @@ function editCharacter(member: Entity, before: MemberProfile, args: z.infer<type
   const { name, role, description, personality, background } = args
   const profile = { ...before }
   const lines: string[] = []
-  if (name !== undefined) { profile.name = name; lines.push(`场景内名称：${name}`) }
+  if (name !== undefined) { profile.name = name; lines.push(`名称：${name}`) }
   if (role !== undefined) { profile.role = role; lines.push(`公开身份：${role || '（清空）'}`) }
   if (description !== undefined || personality !== undefined || background !== undefined) {
     const instances = independent(member, before)
@@ -94,14 +96,15 @@ function editCharacter(member: Entity, before: MemberProfile, args: z.infer<type
 
 export function sceneMemberManagement(actions: ConfigurationActions): ModuleDefinition<Config> {
   return {
-    moduleId: 'scene-member-management', name: '场景成员与会话管理', version: '1.1.0', configVersion: 1, repeatable: false, configSchema,
+    moduleId: 'scene-member-management', name: '场景成员与会话管理', version: '1.2.0', configVersion: 1, repeatable: false, configSchema,
     defaultConfig: {
-      list: true, invite: true, inviteScope: 'roster', leave: true, speaker: true, create: true, editRole: true, attach: true,
+      list: true, invite: true, inviteScope: 'roster', leave: true, create: true, editRole: true, attach: true,
+      inspectMember: true, editMember: true, editImages: true, manageModules: true, copyMember: true, deleteMember: false,
       listSessions: true, createSession: true, editSession: true, deleteSession: false,
     },
     editor: {
-      category: 'tools', description: '让成员在当前场景中安排出场、新建和管理会话。不能读取聊天记录，在单聊中不可用。', variables: [],
-      hints: ['新会话从场景名册选人。查看会话详情会把本场景所有会话的本场情况发给模型。', '开启工具不代表批准执行。删除会话必须逐次确认，无法撤销。', '要限制权限，请勿同时装配完整版 ChatsuPi 配置工具。'],
+      category: 'tools', description: '管理场景专属实体、通用成员的场景覆盖、出场安排和会话。不能读取聊天记录，在单聊中不可用。', variables: [],
+      hints: ['新会话从场景名册选人。查看会话详情会把本场景所有会话的本场情况发给模型。', '开启工具不代表批准执行。删除会话或专属实体必须逐次确认，无法撤销。', '要限制权限，请勿同时装配完整版 ChatsuPi 配置工具。'],
       fields: [
         { key: 'list', kind: 'boolean', label: '查看成员与会话名册' },
         { key: 'listSessions', kind: 'boolean', label: '查看会话详情与本场情况' },
@@ -111,8 +114,13 @@ export function sceneMemberManagement(actions: ConfigurationActions): ModuleDefi
         { key: 'invite', kind: 'boolean', label: '邀请已有实体' },
         { key: 'inviteScope', kind: 'select', label: '可邀请范围', options: [{ value: 'roster', label: '仅本场景名册' }, { value: 'general', label: '本场景名册及通用实体' }] },
         { key: 'leave', kind: 'boolean', label: '安排成员离场' },
-        { key: 'speaker', kind: 'boolean', label: '指定下一位发言者' },
         { key: 'create', kind: 'boolean', label: '创建场景专属实体' },
+        { key: 'inspectMember', kind: 'boolean', label: '查看成员配置、模块与模型目录' },
+        { key: 'editMember', kind: 'boolean', label: '配置成员名称、分组、发言模型与回复展示' },
+        { key: 'editImages', kind: 'boolean', label: '设置成员图片与管理素材库' },
+        { key: 'manageModules', kind: 'boolean', label: '管理成员模块与配置' },
+        { key: 'copyMember', kind: 'boolean', label: '复制成员为场景专属实体' },
+        { key: 'deleteMember', kind: 'boolean', label: '删除场景专属实体' },
         { key: 'editRole', kind: 'boolean', label: '修改场景内身份与角色设定' },
         { key: 'attach', kind: 'boolean', label: '装配上下文文本或记忆本' },
       ],
@@ -127,8 +135,8 @@ export function sceneMemberManagement(actions: ConfigurationActions): ModuleDefi
         return `查看当前场景的会话、成员与公开身份${source.inviteScope === 'general' ? '及可邀请的通用实体名称' : ''}，不读取消息`
       }, tool: {
         name: 'list_scene_members', label: '查看场景成员与会话', parameters: z.toJSONSchema(empty),
-        description: '查看当前场景的成员名称、公开身份、会话和在场者 ID，包含本场已批准的待生效变更。inRoster 为 true 的成员可配置。',
-        execute: async () => output(JSON.stringify(access.list(source))),
+        description: '查看当前场景的成员名称、公开身份、会话和在场者 ID，包含本场已批准的待生效变更。inRoster 为 true 的成员可设置场景覆盖，exclusive 为 true 的实体可修改原件。',
+        execute: async () => output(JSON.stringify(access.list(source, config.inspectMember))),
       } })
       if (config.listSessions) tools.push({ toolId: 'list-sessions', scope: async raw => {
         parseToolArguments(empty, raw)
@@ -149,7 +157,7 @@ export function sceneMemberManagement(actions: ConfigurationActions): ModuleDefi
       } })
       if (config.editSession) tools.push({ toolId: 'edit-session', scope: async () => '仅修改当前场景的会话标题、本场情况或发言顺序', tool: {
         name: 'edit_scene_session', label: '修改场景会话', parameters: z.toJSONSchema(editSessionArgs),
-        description: '只提供要改的字段。不能增减成员或指定下一位发言者。当前会话待本次发言结束后生效，其他空闲会话立即生效。',
+        description: '只提供要改的字段。不能增减成员。当前会话待本次发言结束后生效，其他空闲会话立即生效。',
         prepareChange: async raw => {
           const { sessionId: id = sessionId, ...edit } = parseToolArguments(editSessionArgs, raw)
           const plan = access.prepareSession(source, id, edit)
@@ -170,7 +178,7 @@ export function sceneMemberManagement(actions: ConfigurationActions): ModuleDefi
             apply: async signal => { signal?.throwIfAborted(); plan.apply(); return output(`已删除会话（${id}）。`) } }
         },
       } })
-      for (const kind of ['invite', 'leave', 'speaker'] as const) if (config[kind]) tools.push(sessionMemberTool(access, source, kind))
+      for (const kind of ['invite', 'leave'] as const) if (config[kind]) tools.push(sessionMemberTool(access, source, kind))
       if (config.create) tools.push({ toolId: 'create', scope: async () => '新建当前场景的专属实体并加入默认名册', tool: {
         name: 'create_scene_member', label: '创建场景专属实体', parameters: z.toJSONSchema(createArgs),
         description: '按名称、身份描述、性格与背景创建本场景专属实体。只加入默认名册，不建立单聊。要登场需另用返回的 entityId 邀请。',
@@ -180,12 +188,13 @@ export function sceneMemberManagement(actions: ConfigurationActions): ModuleDefi
           return prepareEntityCreation(actions, sessionId, args.name, actions.scene(sceneId), [module], `角色设定：\n${JSON.stringify(args, null, 2)}`)
         },
       } })
-      if (config.editRole) tools.push({ toolId: 'edit-role', scope: async () => '仅修改本场景名册成员的身份与角色设定', tool: {
+      if (config.editRole) tools.push({ toolId: 'edit-role', scope: async () => '修改成员名称、身份或角色设定', tool: {
         name: 'edit_scene_member', label: '修改场景成员设定', parameters: z.toJSONSchema(profileArgs),
-        description: '修改名册成员在本场景内的别名、公开身份或本地角色设定。仅提交需变更的字段。不改原实体或共享设定库。',
+        description: '默认只改名册成员的场景内别名、公开身份或本地角色设定。要改本场专属实体原件需开启成员配置权限并传 target=entity，不可同时传 role。不改共享设定库。',
         prepareChange: async raw => {
           const args = parseToolArguments(profileArgs, raw)
-          const plan = access.prepareProfile(source, args.entityId, (member, profile) => editCharacter(member, profile, args))
+          if (args.target === 'entity' && !config.editMember) throw new ToolError('修改专属实体原件需要开启成员配置权限。')
+          const plan = access.prepareProfile(source, args.entityId, (member, profile) => editCharacter(member, profile, args), args.target)
           return change('修改场景成员设定', plan.text, () => { plan.apply(); return output('已安排修改，本次发言结束后生效。') })
         },
       } })
@@ -203,7 +212,7 @@ export function sceneMemberManagement(actions: ConfigurationActions): ModuleDefi
           return change('装配场景成员模块', plan.text, () => { plan.apply(); return output('已安排装配，本次发言结束后生效。') })
         },
       } })
-      return tools
+      return [...tools, ...sceneEntityTools(access, source, config)]
     },
   }
 }

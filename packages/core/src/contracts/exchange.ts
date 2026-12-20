@@ -91,6 +91,8 @@ export function sceneImageIds({ members, options }: Omit<SceneContent, 'images'>
   for (const { profile } of members) {
     if (profile?.avatar) ids.add(profile.avatar)
     if (profile?.portrait) ids.add(profile.portrait)
+    if (profile?.background) ids.add(profile.background)
+    for (const asset of profile?.imageLibrary ?? []) ids.add(asset.id)
   }
   return ids
 }

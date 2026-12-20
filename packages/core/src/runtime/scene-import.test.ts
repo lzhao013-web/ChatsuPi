@@ -24,6 +24,18 @@ describe('场景分享文件', () => {
       { config: { ref: { $instance: instance }, picture: { $image: asset }, text: source } },
     ] })
   })
+  it('场景覆盖单独引用的背景和素材随场景打包，导入后换用同一个新 ID', () => {
+    const content = structuredClone(file.content), local = crypto.randomUUID()
+    content.members[0].profile = { background: local, imageLibrary: [{ id: local, name: '夜景' }] }
+    expect(chatCommandSchema.safeParse({ type: 'scene.import', file: { ...file, content } }).success).toBe(false)
+    content.images[local] = 'local'
+    expect(chatCommandSchema.safeParse({ type: 'scene.import', file: { ...file, content } }).success).toBe(true)
+    const { scene, images } = unpackScene(content)
+    const profile = scene.options.members![scene.memberIds[0]]
+    expect(profile.background).not.toBe(local)
+    expect(images[profile.background!]).toBe('local')
+    expect(profile.imageLibrary![0].id).toBe(profile.background)
+  })
   it('文件不能夹带未选中的世界书，普通模块里的同名字段不算选书', () => {
     const book = { id: crypto.randomUUID(), name: '附加资料', entries: [] }
     const content = { ...file.content, worldBooks: [book], options: { instances: [{ ...module, config: { bookIds: [book.id] } }] } }

@@ -8,7 +8,7 @@ import type { ModuleTemplate } from '../contracts/presets'
 import { remapInitialSessions, unpackEntityImages } from '../contracts/exchange'
 import type { InitialSessions } from './initial-sessions'
 import { restoreResources } from './resource-import'
-import { instantiatePreset } from '../modules/presets'
+import { instantiatePreset, templatesFromInstances } from '../modules/presets'
 import { PresetStore } from '../storage/preset-store'
 import type { ChatStore } from '../storage/chat-store'
 import { initializeMessages } from './initialize'
@@ -118,7 +118,14 @@ export class EntityManagement {
     return { kind: 'done' }
   }
 
-  private saveEntity(command: Extract<ChatCommand, { type: 'entity.save' }>): void {
+  saveSceneMember(sceneId: string, sourceId: string, entity: Entity) {
+    if (this.store.library.entries()[entity.id]?.sceneId !== sceneId) throw new ToolError('只能修改本场景专属实体。')
+    const { removed, affected } = moduleRemovalImpact(this.store.entity(entity.id), entity.instances, this.store.sessions())
+    if (affected.some(s => s.sceneId !== sceneId)) throw new ToolError('卸载会影响本场景以外的会话，请在实体设置中操作。')
+    this.saveEntity({ ...entity, type: 'entity.save', confirmedRemovedIds: removed.map(i => i.instanceId), confirmedSessionIds: affected.map(s => s.id) }, sourceId)
+  }
+
+  private saveEntity(command: Extract<ChatCommand, { type: 'entity.save' }>, finishedSessionId?: string): void {
     const old = this.store.entity(command.id)
     if (old.revision !== command.revision) throw new ToolError('实体已更新，请重新加载后编辑', { code: 'version_conflict' })
     const global = this.store.configs.global()
@@ -142,7 +149,7 @@ export class EntityManagement {
     if (!sameIds(removed, command.confirmedRemovedIds)) throw new Error('请确认移除模块实例及其会话覆盖的影响范围')
     if (removed.length && !sameIds(affected.map((session) => session.id), command.confirmedSessionIds)) throw new ToolError('受影响会话已变化，请重新确认', { code: 'version_conflict' })
     this.initial.assertRemovable(removed)
-    if (removed.length) affected.forEach((session) => this.assertIdle(session.id))
+    if (removed.length) for (const session of affected) if (session.id !== finishedSessionId) this.assertIdle(session.id)
     this.store.transaction(() => {
       this.store.saveEntity({ ...old, name: command.name, instances: command.instances,
         ...(command.imageLibrary === undefined ? {} : { imageLibrary: command.imageLibrary }),
@@ -243,6 +250,12 @@ export class EntityManagement {
   private createEntity(entity: Entity, global: GlobalConfiguration) {
     this.dependencies.registry.forGlobal(global).validate(entity.instances)
     this.store.transaction(() => { this.store.insertEntity(entity); this.seedMemory(entity.instances, entity.id, null) })
+  }
+  copySceneMember(member: Entity, name: string, target: SceneTarget, sourceSessionId: string) {
+    const instances = instantiatePreset({ modules: templatesFromInstances(member.instances) })
+    const copy = { ...member, id: randomUUID(), revision: 1, name, instances }
+    this.createSceneEntity(copy, target, this.store.configs.global(), undefined, sourceSessionId)
+    return { entityId: copy.id, sceneId: target.sceneId, instanceIds: instances.map(i => i.instanceId) }
   }
   private createSceneEntity(entity: Entity, target: SceneTarget, global: GlobalConfiguration, images?: Record<string, string>, sourceSessionId?: string) {
     this.dependencies.registry.forGlobal(global).validate(entity.instances)

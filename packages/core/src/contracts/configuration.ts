@@ -128,6 +128,8 @@ export interface SessionSettings {
   speech?: SpeechMode
   speechDirectionModelProfileId?: string
   sceneSpeakerMode?: z.infer<typeof sceneSpeakerModeSchema>
+  allowHandoff?: boolean
+  autoHandoff?: boolean
   autoReplyLimit?: number
 }
 export function normalizeSessionSettings(raw: SessionSettings): SessionSettings {
@@ -144,6 +146,8 @@ export function normalizeSessionSettings(raw: SessionSettings): SessionSettings 
     ...(raw.speechDirectionModelProfileId === undefined ? {} : { speechDirectionModelProfileId: raw.speechDirectionModelProfileId }),
     ...(levels && Object.keys(levels).length > 0 ? { thinkingLevels: levels } : {}),
     ...(raw.sceneSpeakerMode === undefined ? {} : { sceneSpeakerMode: raw.sceneSpeakerMode }),
+    ...(raw.allowHandoff === false && { allowHandoff: false }),
+    ...(raw.autoHandoff === false && { autoHandoff: false }),
     ...(raw.autoReplyLimit === undefined ? {} : { autoReplyLimit: raw.autoReplyLimit }),
   }
 }
@@ -168,6 +172,8 @@ export const portableSessionSettingsSchema = z.strictObject({
   readingLayout: readingLayoutSchema.optional(),
   toolHistoryMode: toolHistoryModeSchema.optional(),
   sceneSpeakerMode: sceneSpeakerModeSchema.optional(),
+  allowHandoff: z.boolean().optional(),
+  autoHandoff: z.boolean().optional(),
   autoReplyLimit: z.number().int().min(1).max(maxAutoReplyLimit).optional(),
 })
 export const sessionSettingsSchema = portableSessionSettingsSchema.extend({

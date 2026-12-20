@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import type { Handoff } from '../context/handoff'
 import type { ChatEvent, RunIntent, SceneTurnActivity, Session } from '../contracts/chat'
 import { defaultAutoReplyLimit, resolveSessionSettings } from '../contracts/configuration'
 import { executeOnce, formatRunLimit } from '../pi/execute'
@@ -10,7 +11,7 @@ import type { RunService, SpeakerSelection } from './runs'
 import type { Scenes } from './scenes'
 
 type NewTurn = Extract<RunIntent, { type: 'send' | 'generate' }>
-interface Job { activity: SceneTurnActivity; controller: AbortController; done?: Promise<unknown> }
+interface Job { handoff?: boolean; activity: SceneTurnActivity; controller: AbortController; done?: Promise<unknown> }
 
 export function shouldChooseSpeaker(session: Session): boolean {
   return !!session.scene && session.scene.memberIds.length > 1 && session.settings.sceneSpeakerMode === 'model' && !session.scene.speakerPinned
@@ -74,11 +75,24 @@ export class SceneTurns {
     return done
   }
 
-  autoReply(session: Session): void {
+  handoff(sessionId: string, { memberId, autoSpeak }: Handoff): void {
+    const job = this.jobs.get(sessionId)
+    const session = this.store.session(sessionId)
+    if (!session.scene?.memberIds.includes(memberId)) {
+      if (job) job.handoff = false
+      this.emit({ type: 'scene.turn.changed', sessionId, notice: '移交对象已离场，未能移交发言。' })
+      return
+    }
+    this.scenes.chooseSpeaker(session, memberId)
+    if (job) job.handoff = autoSpeak
+    else if (autoSpeak) this.autoReply(this.store.session(sessionId), true)
+  }
+
+  autoReply(session: Session, handoffOnly = false): void {
     if (!session.scene || session.scene.memberIds.length < 2) throw new Error('自动接话需要至少两位本场成员')
     const activity = { id: randomUUID(), kind: 'auto', phase: 'replying', completed: 0, limit: session.settings.autoReplyLimit ?? defaultAutoReplyLimit } satisfies SceneTurnActivity
     const job = this.begin(session, activity)
-    job.done = this.chain(session, job, activity).then(
+    job.done = this.chain(session, job, activity, handoffOnly).then(
       notice => this.finish(session.id, job.controller.signal.aborted ? undefined : notice),
       (error: unknown) => this.finish(session.id, job.controller.signal.aborted ? undefined : `自动接话已暂停：${error instanceof Error ? error.message : '发言未能完成。'}`),
     )
@@ -111,10 +125,11 @@ export class SceneTurns {
     this.emit({ type: 'scene.turn.changed', sessionId, notice })
   }
 
-  private async chain(session: Session, job: Job, activity: Extract<SceneTurnActivity, { kind: 'auto' }>): Promise<string> {
+  private async chain(session: Session, job: Job, activity: Extract<SceneTurnActivity, { kind: 'auto' }>, handoffOnly: boolean): Promise<string> {
     const { signal } = job.controller
     while (activity.completed < activity.limit) {
       signal.throwIfAborted()
+      job.handoff = undefined
       const runId = await this.turn(session, { type: 'generate' }, job)
       if (runId === null) return '模型选择等待你发言。'
       await this.runs.wait(session.id)
@@ -122,6 +137,7 @@ export class SceneTurns {
       const run = this.store.latestRun(session.id)
       if (run?.id !== runId || run.status !== 'succeeded') return '自动接话已暂停。请查看最近一次发言的运行结果。'
       activity.completed++
+      if (job.handoff === false || (handoffOnly && !job.handoff)) return ''
       if (activity.completed < activity.limit) session = this.store.session(session.id)
     }
     return `自动接话已完成 ${activity.limit} 条回复。`

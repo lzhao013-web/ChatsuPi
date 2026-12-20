@@ -15,6 +15,8 @@ export function validateMediaReferences(command: ChatCommand, chat: ChatStore, i
     for (const profile of Object.values(options?.members ?? {})) {
       if (profile.avatar) images.assertExists(profile.avatar)
       if (profile.portrait) images.assertExists(profile.portrait)
+      if (profile.background) images.assertExists(profile.background)
+      for (const asset of profile.imageLibrary ?? []) images.assertExists(asset.id)
       if (speechVoiceBindings(profile.instances ?? [], '').some(b => !voices.some(v => v.id === b.voiceId))) throw new Error('成员使用的音色已不存在，请重新选择。')
     }
   }
