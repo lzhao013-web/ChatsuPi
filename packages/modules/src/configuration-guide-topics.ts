@@ -153,7 +153,7 @@ export const guideTopics = [
     topic: 'visual-link', title: '视觉联动、表情立绘与环境特效', keywords: '背景 配色 试演 动效 场景画面 画面固定 视觉展示',
     lines: [
       '在「会话设置 → 对话显示」选择单聊背景，展开「其他画面设置」调整立绘、配色和特效。保存后，勾选固定的项目优先于自动规则，未固定的只临时替换。要让画面随状态变化，再配置 visual-link。例：“微笑时换笑脸立绘并靠近，下雨时换街景和雨丝。”',
-      '只改场景内某段对话的背景图：在该会话的「会话设置 → 对话显示」中选图并保存。会话背景优先于场景联动。点「恢复跟随场景」再保存可恢复自动换图。',
+      '在单聊或多人会话的「会话设置 → 对话显示」上传背景图并保存，只影响该会话，优先于视觉联动。点「恢复跟随实体」或「恢复跟随场景」再保存可恢复自动换图。',
       '先用 inspect_app_settings 查 entity / visualLink 的 value，公共环境查 scene / visualLink。按 fields 的 ref 和 library 的视觉素材 ID 设计，不从聊天正文猜状态。schema 查结构。场景联动控制环境，成员联动控制自己的立绘和动作。',
       '每个对象最多一份联动。每条规则的条件须同时成立，各画面项目分别取首条命中的有效值。特例在前，通用规则在后。规则中的单项设置覆盖方案。优先用已有公开字段，如面板的天气。',
       '缺少表情字段时，先询问是否同意应答后处理的额外请求、发送材料和模型。用 global / models 的 list 查模型配置 ID；step.model 为 null 跟随会话。可复制 optionalExtractor，公开表情输出给联动，不必同时保留给后续回合。',
@@ -167,7 +167,7 @@ export const guideTopics = [
       '在输入框点「添加图片」选 PNG 或 JPEG，可发多张或只发图。已有插画从详情点「附到对话…」加进目标草稿。模型看图需要图片输入能力，工具引用素材用 resourceId，不是路径或本机素材 ID。',
       '例：“把第二张图设为林的头像”。update_entity_profile 传 target、imageField:"avatar" 和这张附图的 resourceId。立绘用 portrait，氛围背景用 background。也可直接沿用本会话生成插画的 resourceId，不要求重选。',
       '通用设置用 update_app_settings 的 op:"image"，每份提议最多一张。实体 imageLibrary 或场景 options.imageLibrary 用 value 填素材名，其他图片字段省略 value。场景封面与背景在 options.appearance，成员头像与立绘在 options.members / 实体ID 下。',
-      '只替换场景内一段对话的背景图，用 update_app_settings，scope:"session"，target 填会话 ID，path:["sceneBackgroundId"]。用 image 选图，remove 恢复跟随场景。不要改场景默认背景。',
+      '只替换一段单聊或多人会话的背景图，用 update_app_settings，scope:"session"，target 填会话 ID，path:["sceneBackgroundId"]。用 image 选图，remove 恢复跟随。不要改实体或场景的默认背景。',
       '无明确来源可省略图片来源让用户选图。下载公开图片时，基本信息工具用 imageUrl，通用工具用编辑项的 url，与 resourceId 互斥。只用无凭据的公共 HTTP(S) 地址；默认先确认下载，再单独核对应用修改。',
     ],
   },

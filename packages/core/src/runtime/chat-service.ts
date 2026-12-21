@@ -207,6 +207,20 @@ export class ChatService {
     return done
   }
   cancelStatusDesign(jobId: string): void { this.statusDesigns.get(jobId)?.controller.abort() }
+  private selectBooks(session: Session, command: { instanceId: string; resourceIds: string[] | null }) {
+    const global = this.dependencies.configs.global()
+    const instance = this.scenes.speaker(session).instances.find((item) => item.instanceId === command.instanceId)
+    if (!instance?.enabled || !this.dependencies.registry.resourceField(instance)) throw new Error('请先在实体中启用世界书模块')
+    if (command.resourceIds?.some((id) => !global.worldBooks?.some((book) => book.id === id))) throw new Error('选中的世界书已不存在')
+    if (!session.context.includedInstances.includes(instance.instanceId)) session.context.includedInstances.push(instance.instanceId)
+    delete session.context.instanceStates[instance.instanceId]
+    if (command.resourceIds === null) {
+      if (session.context.resourceSelections) delete session.context.resourceSelections[instance.instanceId]
+    } else {
+      const selections = session.context.resourceSelections ??= {}
+      selections[instance.instanceId] = command.resourceIds
+    }
+  }
   private isActive(id: string): boolean { return this.runs.isActive(id) || this.sceneTurns.activity(id) !== null }
   private assertIdle(id: string): void { if (this.isActive(id)) throw new Error('请先停止运行并等待结束，再删除') }
   private deleteSession(id: string, version: number) {
@@ -351,7 +365,6 @@ export class ChatService {
         const sceneEdit = command.type === 'session.settings' ? command.scene : undefined
         if (command.type === 'session.settings' && !session.scene && (command.settings.sceneSpeakerMode !== undefined || command.settings.autoReplyLimit !== undefined || command.settings.allowHandoff !== undefined || command.settings.autoHandoff !== undefined)) throw new Error('发言方式和自动接话上限仅适用于多人会话')
         if (sceneEdit && !session.scene) throw new Error('请先邀请成员，再调整本场设置')
-        if (command.type === 'session.settings' && command.settings.sceneBackgroundId && !session.scene) throw new Error('场景会话背景仅适用于场景内的会话')
         if (command.type === 'session.settings' && command.settings.visualPins && !isDeepStrictEqual(command.settings.visualPins, session.settings.visualPins)) {
           if (session.scene) throw new Error('场景会话只能单独设置背景图，不能应用单聊固定项')
           const assets = visualAssets(this.scenes.speaker(session).imageLibrary ?? [])
@@ -360,7 +373,9 @@ export class ChatService {
             if (image && !assets.some(a => a.id === image.$image)) throw new Error('请重新选择此实体可用于视觉联动的素材')
           }
         }
-        if (command.type === 'session.settings' && !sceneEdit && onlyDisplayChanged(session.settings, command.settings)) {
+        const member = command.type === 'session.settings' ? command.member : undefined
+        if (member && member.id !== session.entityId) throw new Error('当前成员已变化，请重新打开会话设置。')
+        if (command.type === 'session.settings' && !member && !sceneEdit && onlyDisplayChanged(session.settings, command.settings)) {
           session.settings = command.settings
           this.store.saveSession(session)
           break
@@ -387,6 +402,8 @@ export class ChatService {
         const directory = nextSettings.workspaceDirectory
         if (directory && directory !== session.settings.workspaceDirectory && (!isAbsolute(directory) || resolve(directory) === parse(resolve(directory)).root)) throw new Error('会话工作目录必须是本机绝对目录，不能授权整个磁盘')
         this.store.transaction(() => {
+          if (member?.books) this.selectBooks(session, member.books)
+          if (member?.customMacros) session.context.customMacros = member.customMacros
           if (session.settings.workspaceDirectory !== nextSettings.workspaceDirectory) {
             const before = forSession(session), after = forSession({ ...session, settings: nextSettings })
             for (const instance of (session.scene?.memberIds ?? [session.entityId]).flatMap(id => this.scenes.speaker(this.store.session(session.id, id)).instances)) {
@@ -411,17 +428,7 @@ export class ChatService {
       }
       case 'module.select-resources': {
         const session = this.query.session(command.sessionId, command.version, command.memberId)
-        const instance = this.scenes.speaker(session).instances.find((item) => item.instanceId === command.instanceId)
-        if (!instance?.enabled || !this.dependencies.registry.resourceField(instance)) throw new Error('请先在实体中启用世界书模块')
-        if (command.resourceIds?.some((id) => !global.worldBooks?.some((book) => book.id === id))) throw new Error('选中的世界书已不存在')
-        if (!session.context.includedInstances.includes(instance.instanceId)) session.context.includedInstances.push(instance.instanceId)
-        delete session.context.instanceStates[instance.instanceId]
-        if (command.resourceIds === null) {
-          if (session.context.resourceSelections) delete session.context.resourceSelections[instance.instanceId]
-        } else {
-          const selections = session.context.resourceSelections ??= {}
-          selections[instance.instanceId] = command.resourceIds
-        }
+        this.selectBooks(session, command)
         this.store.saveSession(session)
         break
       }

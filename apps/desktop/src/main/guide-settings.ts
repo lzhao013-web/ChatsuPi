@@ -404,9 +404,8 @@ export function guideSettings(store: ChatStore, registry: ModuleRegistry,
         command = c
       } else if (scope === 'session') {
         if (changed.has('sceneBackgroundId')) {
-          if (!session(target).scene) throw new ToolError('单聊请在「会话设置 → 对话显示」中选择背景。')
-          if (next.sceneBackgroundId !== imageId) throw new ToolError('更换会话背景请用 image 操作并保留预览中的图片，恢复跟随场景请用 remove。')
-          lines.push(imageId ? '只替换这段对话的背景图，优先于场景联动。' : '这段对话的背景图恢复跟随场景。')
+          if (next.sceneBackgroundId !== imageId) throw new ToolError('更换会话背景请用 image 操作并保留预览中的图片，恢复跟随请用 remove。')
+          lines.push(imageId ? '只替换这段对话的背景图，优先于视觉联动。' : '这段对话的背景图恢复自动。')
         }
         command = checked({ type: 'session.settings', sessionId: target, version, settings: next })
         if (changed.has('workspaceDirectory')) lines.push('工作目录变更会调整文件访问范围，不代表已授权执行。')

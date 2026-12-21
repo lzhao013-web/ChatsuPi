@@ -225,7 +225,14 @@ export const chatCommandSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('session.model'), ...sessionTarget, modelProfileId: id }),
   z.strictObject({ type: z.literal('session.thinking'), ...sessionTarget, modelProfileId: id, level: sessionThinkingLevelSchema.nullable() }),
   z.strictObject({ type: z.literal('session.display'), ...sessionTarget, mode: replyDisplayModeSchema.nullable(), readingLayout: readingLayoutSchema.nullable().optional() }),
-  z.object({ type: z.literal('session.settings'), ...sessionTarget, settings: sessionSettingsSchema, scene: z.strictObject({ memberIds, situation: text, history: historyAccessSchema.optional() }).optional() }).strict(),
+  z.strictObject({
+    type: z.literal('session.settings'), ...sessionTarget, settings: sessionSettingsSchema,
+    scene: z.strictObject({ memberIds, situation: text, history: historyAccessSchema.optional() }).optional(),
+    member: z.strictObject({
+      id, customMacros: customMacrosSchema.optional(),
+      books: z.strictObject({ instanceId: id, resourceIds: worldBookIds.nullable() }).optional(),
+    }).optional(),
+  }),
   z.object({ type: z.literal('module.include'), ...memberTarget, instanceId: id, mode: moduleModeSchema.optional() }).strict(),
   z.object({ type: z.literal('module.state'), ...memberTarget, instanceId: id, state: z.enum(['default', 'enabled', 'disabled']) }).strict(),
   z.strictObject({ type: z.literal('custom-macros.save'), ...memberTarget, values: customMacrosSchema }),

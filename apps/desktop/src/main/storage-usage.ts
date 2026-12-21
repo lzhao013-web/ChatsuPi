@@ -44,7 +44,7 @@ function collectImageReferences(db: Database.Database, configs: ConfigFiles) {
     reference(row.id, `${row.title} · 回复图片`)
     for (const id of JSON.parse(row.refs) as string[]) reference(id, `${row.title} · 生图参考`)
   }
-  for (const row of db.prepare(`SELECT title, json_extract(settings_json, '$.sceneBackgroundId') AS asset FROM sessions WHERE members_json IS NOT NULL`).iterate() as Iterable<{ title: string; asset: string | null }>) {
+  for (const row of db.prepare(`SELECT title, json_extract(settings_json, '$.sceneBackgroundId') AS asset FROM sessions`).iterate() as Iterable<{ title: string; asset: string | null }>) {
     reference(row.asset, `${row.title} · 会话背景`)
   }
   for (const row of db.prepare(`SELECT DISTINCT s.id, s.title, json_extract(i.value,'$.assetId') AS asset FROM sessions s, json_each(s.messages_json) m, json_each(m.value,'$.images') i`).iterate() as Iterable<{ title: string; asset: string }>) reference(row.asset, `${row.title} · 消息附图`)
