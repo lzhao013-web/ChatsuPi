@@ -55,7 +55,7 @@ export function PersonaSettings({ state, config, change }: ModuleSettingsProps) 
       </ResourceSwitcher> : <ResourceAdd onClick={add}>添加用户人设</ResourceAdd>}>
       {persona ? <SettingsSection title="人设详情" aria-label="人设内容" key={persona.id} action={isDefault
         ? <span className="ui-pill is-accent"><Check size={12} aria-hidden="true" />当前为新会话默认</span>
-        : <Button type="button" variant="secondary" className="persona-default-button" onClick={() => change({ ...config, defaultUserPersonaId: persona.id })}>设为新会话默认</Button>}>
+        : <Button type="button" variant="secondary" size="sm" onClick={() => change({ ...config, defaultUserPersonaId: persona.id })}>设为新会话默认</Button>}>
         <label>用户称呼<input maxLength={120} value={persona.name} onChange={(event) => update({ name: event.target.value })} /></label>
         <div className="settings-textarea-field">
           <div className="settings-textarea-head">

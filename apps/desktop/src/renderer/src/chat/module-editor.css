@@ -120,7 +120,7 @@
 .module-picker-copy summary > svg { flex: none; color: var(--muted-foreground); transition: transform .16s ease; }
 .module-picker-copy details[open] summary > svg { transform: rotate(180deg); }
 .module-picker-added { margin-top: 2px; }
-.module-picker-add { flex: none; min-width: 66px; padding-inline: 10px; font-size: var(--ui-small); }
+.module-picker-add { flex: none; min-width: 66px; }
 
 @media (min-width: 760px) {
   .module-workbench-workspace { display: grid; grid-template-columns: minmax(185px, 26%) minmax(0, 1fr); overflow: hidden; }

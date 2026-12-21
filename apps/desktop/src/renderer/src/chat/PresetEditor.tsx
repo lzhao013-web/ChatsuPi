@@ -100,9 +100,13 @@ export function PresetEditor({ draft, state, change, busy, error, importReview, 
       {!inCatalog && <footer className="module-editor-footer">
         {error && <p role="alert" className="error-box">{error}</p>}
         <div className="module-editor-footer-bar">
-          <Button type="button" variant="quiet" onClick={back}>返回预设列表</Button>
-          {draft.id !== null && <span className="hint module-change">已有实体和会话不受影响。</span>}
-          <Button type="button" onClick={saveDraft}>保存预设</Button>
+          <div className="module-editor-footer-group">
+            {draft.id !== null && <span className="hint module-change">已有实体和会话不受影响。</span>}
+          </div>
+          <div className="module-editor-footer-group">
+            <Button type="button" variant="secondary" onClick={back}>返回列表</Button>
+            <Button type="button" onClick={saveDraft}>保存预设</Button>
+          </div>
         </div>
       </footer>}
     </fieldset>

@@ -1,6 +1,6 @@
 import { OrderActions } from '../components/ui/settings'
 import { Plus, Trash2 } from 'lucide-react'
-import { Button } from '../components/ui/button'
+import { Button, IconButton } from '../components/ui/button'
 
 type Message = { role: 'system' | 'user' | 'assistant'; content: string; enabled: boolean }
 
@@ -18,7 +18,7 @@ export function MessageListField({ label, messages, change }: { label: string; m
     <div className="module-list-items">{messages.map((message, index) => <div className="module-list-item" key={index}>
       <div className="module-list-item-head"><span>{label} #{index + 1}</span><div className="module-list-item-actions">
         <OrderActions index={index} count={messages.length} name={`${label} #${index + 1}`} move={direction => move(index, direction)} />
-        <button type="button" className="icon-button danger-button" aria-label={`删除${label} #${index + 1}`} onClick={() => change(messages.filter((_, at) => at !== index))}><Trash2 size={14} /></button>
+        <IconButton tone="danger" aria-label={`删除${label} #${index + 1}`} onClick={() => change(messages.filter((_, at) => at !== index))}><Trash2 size={14} /></IconButton>
       </div></div>
       <label>消息角色 #{index + 1}<select className="settings-choice" value={message.role} onChange={(event) => patch(index, { role: event.target.value as Message['role'] })}>
         <option value="system">system</option><option value="user">user</option><option value="assistant">assistant</option>

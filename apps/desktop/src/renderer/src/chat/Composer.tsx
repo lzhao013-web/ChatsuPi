@@ -146,15 +146,15 @@ export function Composer({ state, actions, draftState, generation, setEditor, ed
       {(canResumeAction || retry) && <div className="composer-recovery-actions">
         {canResumeAction && resume && <>
           <button type="button" className="icon-button composer-preview-entry" aria-label="预览断点续跑的上下文" title="预览断点续跑的上下文" {...tooltipProps({ label: '预览断点续跑的上下文', side: 'top' })} aria-haspopup="dialog" onClick={() => openPreview({ type: 'resume', runId: resume.runId })}><Layers3 size={14} aria-hidden="true" /></button>
-          <Button variant="secondary" className="composer-recovery-button is-primary-recovery" disabled={busy || statusPending || (statusFailed && resume.result.kind !== 'replace') || generationBlocked || !canSend} onClick={() => send({ type: 'resume', sessionId: session.id, version: session.version, runId: resume.runId })}><Play size={12} />从断点继续</Button>
+          <Button variant="tinted" size="sm" disabled={busy || statusPending || (statusFailed && resume.result.kind !== 'replace') || generationBlocked || !canSend} onClick={() => send({ type: 'resume', sessionId: session.id, version: session.version, runId: resume.runId })}><Play size={12} />从断点继续</Button>
         </>}
         {retry && <>
           {retry.compressionFailed && <>
             <button type="button" className="icon-button composer-preview-entry" aria-label="预览跳过压缩后的上下文" title="预览跳过压缩后的上下文" {...tooltipProps({ label: '预览跳过压缩后的上下文', side: 'top' })} aria-haspopup="dialog" onClick={() => openPreview({ type: 'retry', runId: retry.runId, skipAutoCompression: true })}><Layers3 size={14} aria-hidden="true" /></button>
-            <Button variant="secondary" className="composer-recovery-button is-primary-recovery" disabled={busy || statusPending || (statusFailed && retry.result.kind !== 'replace') || generationBlocked || !canSend} onClick={() => send({ type: 'retry', sessionId: session.id, version: session.version, runId: retry.runId, skipAutoCompression: true })}><Play size={12} />跳过本次压缩并继续</Button>
+            <Button variant="tinted" size="sm" disabled={busy || statusPending || (statusFailed && retry.result.kind !== 'replace') || generationBlocked || !canSend} onClick={() => send({ type: 'retry', sessionId: session.id, version: session.version, runId: retry.runId, skipAutoCompression: true })}><Play size={12} />跳过本次压缩并继续</Button>
           </>}
           <button type="button" className="icon-button composer-preview-entry" aria-label="预览重试的上下文" title="预览重试的上下文" {...tooltipProps({ label: '预览重试的上下文', side: 'top' })} aria-haspopup="dialog" onClick={() => openPreview({ type: 'retry', runId: retry.runId })}><Layers3 size={14} aria-hidden="true" /></button>
-          <Button variant="secondary" className="composer-recovery-button" disabled={busy || statusPending || (statusFailed && retry.result.kind !== 'replace') || generationBlocked || !canSend} onClick={() => send({ type: 'retry', sessionId: session.id, version: session.version, runId: retry.runId })}><RotateCcw size={12} />重试</Button>
+          <Button variant="secondary" size="sm" disabled={busy || statusPending || (statusFailed && retry.result.kind !== 'replace') || generationBlocked || !canSend} onClick={() => send({ type: 'retry', sessionId: session.id, version: session.version, runId: retry.runId })}><RotateCcw size={12} />重试</Button>
         </>}
       </div>}
     </div>}
@@ -217,7 +217,7 @@ export function Composer({ state, actions, draftState, generation, setEditor, ed
           modelThinking={state.modelThinking} thinking={state.sessionThinking} busy={busy} locked={generationBlocked || !!active || statusPending}
           onChange={updateSessionModel}
           onChangeThinking={updateSessionThinking} />}
-        {!active && !sceneTurn && !!session.scene && session.scene.memberIds.length > 1 && <Button variant="secondary" className="secondary-button" disabled={busy || statusPending || statusFailed || generationBlocked || !canSend}
+        {!active && !sceneTurn && !!session.scene && session.scene.memberIds.length > 1 && <Button variant="quiet" className="composer-auto-reply" disabled={busy || statusPending || statusFailed || generationBlocked || !canSend}
           title={autoReplyHint} {...tooltipProps({ label: '自动接话', detail: autoReplyHint, side: 'top' })}
           onClick={() => send({ type: 'scene.auto-reply', sessionId: session.id, version: session.version })}><Play size={12} />自动接话</Button>}
         {sceneTurn

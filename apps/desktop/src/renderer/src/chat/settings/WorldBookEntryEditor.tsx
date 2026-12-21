@@ -61,7 +61,7 @@ export function WorldBookEntryEditor({ entry, titleInput, replace, remove, adopt
       <div className="wb-editor-card">
         <div className="wb-mode-field">
           <span className="wb-field-label" id={activationLabelId}>激活方式</span>
-          <div className="wb-activation-switch" role="radiogroup" aria-labelledby={activationLabelId} onKeyDown={(event) => {
+          <div className="ui-segments is-equal wb-mode-switch" role="radiogroup" aria-labelledby={activationLabelId} onKeyDown={(event) => {
             if (!['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'].includes(event.key)) return
             const radios = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]:not(:disabled)')]
             const index = radios.indexOf(event.target as HTMLButtonElement)
@@ -72,11 +72,11 @@ export function WorldBookEntryEditor({ entry, titleInput, replace, remove, adopt
             replace({ constant: next.dataset.activation === 'constant' })
           }}>
             <button type="button" role="radio" aria-checked={!entry.constant} data-activation="keywords" tabIndex={!entry.constant ? 0 : -1}
-              className={`wb-mode-option ${!entry.constant ? 'is-active' : ''}`} onClick={() => replace({ constant: false })}>
+              onClick={() => replace({ constant: false })}>
               <KeyRound size={13} aria-hidden="true" />关键词（绿灯）
             </button>
             <button type="button" role="radio" aria-checked={entry.constant} data-activation="constant" tabIndex={entry.constant ? 0 : -1}
-              className={`wb-mode-option ${entry.constant ? 'is-active' : ''}`} onClick={() => replace({ constant: true })}>
+              onClick={() => replace({ constant: true })}>
               <Pin size={13} aria-hidden="true" />常驻（蓝灯）
             </button>
           </div>

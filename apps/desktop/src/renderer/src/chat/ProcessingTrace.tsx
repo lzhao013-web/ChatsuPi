@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Check, ChevronRight, Circle, CircleAlert, CircleDot, MessageSquare, Minus } from 'lucide-react'
 import type { ChatCommand, RequestSnapshot, RunProgress, RunSummary, SessionChatState } from '@chatsupi/core/chat-contracts'
 import { destinations, type ProcessingAttempt, type ProcessingDetail, type ProcessingSummary } from '@chatsupi/core/processing'
+import { Button } from '../components/ui/button'
 import { ActivityFold } from './ActivityToggle'
 import { RequestDetails } from './RequestDetails'
 import { MarkdownContent } from './MarkdownContent'
@@ -118,12 +119,12 @@ export function Recovery({ run, state, send, openCompression }: { run: RunSummar
       <strong>自动压缩未完成，主模型尚未收到请求</strong>
       {run.processing?.issue && <span>{run.processing.issue}</span>}
       <div className="processor-recovery-actions">
-        {canSkip && <button type="button" className="chat-inline-button" onClick={() => send({ type: 'retry', sessionId: state.session.id, version: state.session.version, runId: run.id, skipAutoCompression: true })}>跳过本次压缩并继续</button>}
-        {openCompression && <button type="button" className="chat-inline-button" onClick={openCompression}>调整压缩设置</button>}
+        {canSkip && <Button type="button" variant="tinted" size="sm" onClick={() => send({ type: 'retry', sessionId: state.session.id, version: state.session.version, runId: run.id, skipAutoCompression: true })}>跳过本次压缩并继续</Button>}
+        {openCompression && <Button type="button" variant="secondary" size="sm" onClick={openCompression}>调整压缩设置</Button>}
       </div>
     </div>
   }
   const canApply = mode === 'draft' ? state.executions.at(-1)?.id === run.id : state.session.messages.some(m => m.runId === run.id)
   const command = (action: 'adopt' | 'retry') => send({type:'processing.recover', action, sessionId:state.session.id, version:state.session.version, runId:run.id})
-  return <div className="processor-recovery" role="status"><strong>{mode === 'draft' ? '原答已保留，尚未采用' : '正文已完成，附加处理未完成'}</strong>{run.processing?.issue && <span>{run.processing.issue}</span>}{canApply && <div className="processor-recovery-actions"><button type="button" className="chat-inline-button" onClick={() => command('retry')}>{mode === 'draft' ? '只重试定稿' : '重试附加处理'}</button>{mode === 'draft' && <button type="button" className="chat-inline-button" onClick={() => command('adopt')}>采用原答</button>}</div>}</div>
+  return <div className="processor-recovery" role="status"><strong>{mode === 'draft' ? '原答已保留，尚未采用' : '正文已完成，附加处理未完成'}</strong>{run.processing?.issue && <span>{run.processing.issue}</span>}{canApply && <div className="processor-recovery-actions"><Button type="button" variant="secondary" size="sm" onClick={() => command('retry')}>{mode === 'draft' ? '只重试定稿' : '重试附加处理'}</Button>{mode === 'draft' && <Button type="button" variant="secondary" size="sm" onClick={() => command('adopt')}>采用原答</Button>}</div>}</div>
 }

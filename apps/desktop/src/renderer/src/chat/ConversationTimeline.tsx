@@ -5,6 +5,7 @@ import { activeSpeech, speechMessage, speechVersion } from '@chatsupi/core/speec
 import { SpeechAttachment, type useReplySpeech } from './ReplySpeech'
 import type { ReadingLayout } from '@chatsupi/core/appearance'
 import { resolveReplyDisplayMode } from '@chatsupi/core/configuration'
+import { Button } from '../components/ui/button'
 import { useConfirm } from '../components/ui/confirm-dialog'
 import { openNativeContextMenu } from '../lib/context-menu'
 import type { DesktopContextMenuEntry } from '../../../shared/desktop'
@@ -145,7 +146,7 @@ export const ConversationTimeline = memo(function ConversationTimeline({ state, 
       return <header className="execution-summary">
         <div className="execution-summary-row">
           <h3>{heading}</h3>
-          <button type="button" className="chat-inline-button is-danger" disabled={busy} title="移除卡片并排除本轮工具历史，不再从断点继续。执行记录和历史请求仍保留。" onClick={dismiss}><Trash2 size={13} aria-hidden="true" />从聊天中移除</button>
+          <Button type="button" variant="danger-soft" size="sm" disabled={busy} title="移除卡片并排除本轮工具历史，不再从断点继续。执行记录和历史请求仍保留。" onClick={dismiss}><Trash2 size={13} aria-hidden="true" />从聊天中移除</Button>
         </div>
         {latest.error && <p className={`run-notice ${runStatusTones[latest.status]}`}>{latest.error}</p>}
         {recovery}{warning}

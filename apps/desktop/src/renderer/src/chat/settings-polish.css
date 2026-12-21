@@ -13,14 +13,11 @@
 .settings-inline-alert { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 9px 12px; border: 1px solid var(--warning-border); border-radius: var(--radius-item); background: var(--warning-soft); color: var(--warning); font-size: var(--ui-small); line-height: 1.55; }
 .settings-inline-alert-copy { display: flex; align-items: center; gap: 7px; min-width: 0; flex: 1; }
 .settings-inline-alert-copy > svg { flex: none; }
-.settings-inline-alert-action { flex: none; min-height: var(--control-compact); padding: 4px 10px; font-size: var(--ui-meta); }
 .session-persona-preview { padding-inline-start: 12px; border-inline-start: 2px solid var(--accent-border); font-size: var(--ui-small); }
 .session-persona-preview > p { color: var(--muted-foreground); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 .directory-field { display: flex; flex-direction: column; gap: 6px; }
 .directory-input-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .directory-input-row > input { flex: 1; min-width: 0; }
-.directory-pick-button { flex: none; min-height: var(--control-height); padding: 6px 12px; font-size: var(--ui-small); white-space: nowrap; gap: 5px; }
-.directory-clear-button { flex: none; min-width: var(--control-height); min-height: var(--control-height); padding: 6px; color: var(--muted-foreground); }
 
 /* ── 全局设置外壳：未保存标记与柔和保存提示条 ── */
 :root:has(:is(.global-settings-dialog, .session-settings-dialog, .create-entity-dialog):modal) { overflow: hidden; }
@@ -71,7 +68,6 @@
 .thinking-settings label { gap: 4px; font-size: var(--ui-meta); }
 .thinking-template { display: grid; gap: 12px; min-width: 0; padding-top: 10px; border-top: 1px solid var(--border); }
 .thinking-template-heading { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: 6px 12px; }
-.thinking-template-action { min-height: var(--control-compact); padding: 4px 9px; border: 1px solid var(--accent-border); border-radius: var(--radius-small); font-size: var(--ui-meta); }
 .thinking-template-fields, .thinking-template-fixed { display: grid; gap: var(--gap-controls); min-width: 0; }
 .thinking-template-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; align-items: start; gap: 6px 8px; }
 .thinking-template-row > button { align-self: end; min-height: var(--control-compact); }
@@ -83,7 +79,6 @@
 
 /* ── 用户人设子页细节 ── */
 .persona-search { margin-bottom: 8px; }
-.persona-default-button { min-height: var(--control-compact); padding: 4px 10px; font-size: var(--ui-meta); }
 .settings-textarea-field { display: flex; flex-direction: column; gap: 6px; }
 .settings-textarea-head { display: flex; align-items: center; justify-content: space-between; gap: var(--gap-controls); }
 .settings-textarea-head > label { display: inline; font-size: var(--ui-small); font-weight: 500; color: var(--foreground); }
@@ -91,7 +86,6 @@
 /* ── 运行预算概览栏 ── */
 .budget-summary-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; font-size: var(--ui-body); }
 .budget-summary-bar strong { color: var(--primary); font-weight: 600; }
-.budget-clear-button { flex: none; min-height: var(--control-compact); padding: 4px 10px; font-size: var(--ui-meta); }
 
 /* ── 外观阅读排版调节与实时预览 ── */
 .typography-range-field { gap: var(--gap-controls); }

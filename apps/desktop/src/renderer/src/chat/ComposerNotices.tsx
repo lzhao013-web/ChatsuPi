@@ -24,7 +24,7 @@ export function ComposerNotices({ modelBlocked, chatGptSubscription, thinkingIss
       <h3 tabIndex={-1}>输入区提示</h3>
       {modelBlocked && <div className="composer-notice-blocker">
         <p>{chatGptSubscription ? '请在当前模型连接中登录 ChatGPT。' : '请为当前模型连接保存 API Key。若使用无需鉴权的兼容接口，请勾选「此接口不需要 API Key」。'}</p>
-        <Button type="button" className="secondary-button" aria-haspopup="dialog" onClick={(event) => {
+        <Button type="button" variant="secondary" size="sm" aria-haspopup="dialog" onClick={(event) => {
           event.currentTarget.closest<HTMLElement>('[popover]')!.hidePopover()
           openModelSettings()
         }}>配置模型连接</Button>
@@ -32,11 +32,11 @@ export function ComposerNotices({ modelBlocked, chatGptSubscription, thinkingIss
       {thinkingIssue && <div className="composer-notice-blocker">
         <p>{thinkingIssue}</p>
         <div className="flex flex-wrap gap-2 mt-2">
-          {canResetThinking && <Button type="button" className="secondary-button" onClick={(event) => {
+          {canResetThinking && <Button type="button" variant="secondary" size="sm" onClick={(event) => {
             event.currentTarget.closest<HTMLElement>('[popover]')!.hidePopover()
             resetThinking()
           }}>恢复跟随模型默认</Button>}
-          <Button type="button" className="secondary-button" aria-haspopup="dialog" onClick={(event) => {
+          <Button type="button" variant="secondary" size="sm" aria-haspopup="dialog" onClick={(event) => {
             event.currentTarget.closest<HTMLElement>('[popover]')!.hidePopover()
             openModelSettings()
           }}>配置模型</Button>

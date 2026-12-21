@@ -33,8 +33,8 @@ export function ChatTemplateEditor({ value, change }: { value: ChatTemplateThink
     <div className="thinking-template-heading">
       <div><h5 id={titleId}>聊天模板参数</h5><p className="hint">{value ? '自定义字段会写入 chat_template_kwargs。' : '使用内置预设：enable_thinking 和 preserve_thinking。'}</p></div>
       {value
-        ? <Button type="button" variant="secondary" className="thinking-template-action" onClick={() => change(undefined)}>恢复内置预设</Button>
-        : <Button type="button" variant="secondary" className="thinking-template-action" onClick={() => change(structuredClone(presetChatTemplateThinking))}>自定义模板参数</Button>}
+        ? <Button type="button" variant="secondary" size="sm" onClick={() => change(undefined)}>恢复内置预设</Button>
+        : <Button type="button" variant="secondary" size="sm" onClick={() => change(structuredClone(presetChatTemplateThinking))}>自定义模板参数</Button>}
     </div>
     {value && <div className="thinking-template-fields">
       <label>开关字段名<input value={value.field} maxLength={80} onChange={(event) => change({ ...value, field: event.target.value })} /></label>

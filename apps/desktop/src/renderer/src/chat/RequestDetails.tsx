@@ -92,7 +92,7 @@ export function RequestDetails({ request, copied, copy }: { request: RequestSnap
       <details className="inspector-disclosure mt-2" onToggle={event => setRaw(event.currentTarget.open)}>
         <summary>原始请求 JSON</summary>
         <div className="inspector-code-toolbar">
-          <Button type="button" variant="quiet" className="inspector-copy-button" onClick={() => copy(snapshot.payloadJson)}>
+          <Button type="button" variant="quiet" size="sm" onClick={() => copy(snapshot.payloadJson)}>
             {copied ? <><Check size={12} aria-hidden="true" />已复制</> : <><Copy size={12} aria-hidden="true" />复制 JSON</>}
           </Button>
         </div>

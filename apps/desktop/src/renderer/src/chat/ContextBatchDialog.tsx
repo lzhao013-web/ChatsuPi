@@ -130,7 +130,7 @@ export function ContextBatchDialog({ state, data, busy, save, back }: {
         </div>
         <div className="app-dialog-actions">
           <Button type="button" variant="secondary" disabled={locked || !selected.some(row => !row.enabled)} onClick={() => apply(true)}>纳入上下文</Button>
-          <Button type="button" disabled={locked || !selected.some(row => row.enabled)} onClick={() => apply(false)}>排除上下文</Button>
+          <Button type="button" variant="tinted" disabled={locked || !selected.some(row => row.enabled)} onClick={() => apply(false)}>排除上下文</Button>
         </div>
       </div>
     </>}>

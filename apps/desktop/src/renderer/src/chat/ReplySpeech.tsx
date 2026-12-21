@@ -72,7 +72,7 @@ export function SpeechAttachment({ clip, job, stale, sessionId, audio, remove, r
       {job.directionFailure && <DirectionDetails diagnostic={job.directionFailure} />}
     </> : job && <div className="speech-job">
       <span className="hint" role="status">{job.phase === 'queued' ? '语音已排队…' : job.phase === 'directing' ? '正在拟写表演指导…' : '正在合成语音…'}</span>
-      <button type="button" className="chat-inline-button" onClick={() => void window.chatsupiSpeech.cancel(sessionId, job.id).catch((error: Error) => report(error.message))}>取消生成语音</button>
+      <Button type="button" variant="secondary" size="sm" onClick={() => void window.chatsupiSpeech.cancel(sessionId, job.id).catch((error: Error) => report(error.message))}>取消生成语音</Button>
     </div>}
     {audio}
     {clip && <>

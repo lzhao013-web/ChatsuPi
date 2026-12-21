@@ -13,10 +13,6 @@
 .inspector-tabs [aria-selected='true'] .inspector-tab-count { background: var(--primary-soft); color: var(--primary-soft-foreground); }
 
 .inspector-filter-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
-.inspector-filter-chip { padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--muted-foreground); font-size: var(--ui-meta); }
-.inspector-filter-chip:hover { border-color: var(--accent-border); color: var(--foreground); }
-.inspector-filter-chip.is-active { border-color: var(--accent-border); background: var(--primary-soft); color: var(--primary-soft-foreground); font-weight: 600; }
-.inspector-filter-chip:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 
 /* ── 通用分区与卡片 ── */
 .inspector-section { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); }
@@ -39,7 +35,6 @@
 .inspector-disclosure > pre { margin-top: 8px; max-height: 280px; overflow: auto; }
 .inspector-summary-meta { margin-left: auto; font-size: 11px; font-weight: 400; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
 .inspector-code-toolbar { display: flex; justify-content: flex-end; margin-top: 6px; }
-.inspector-copy-button { min-height: var(--control-compact); padding: 4px 8px; font-size: var(--ui-meta); gap: 4px; }
 
 .request-source { display: grid; grid-template-columns: minmax(140px, .65fr) minmax(0, 1.35fr); align-items: start; gap: 10px; margin-top: 10px; }
 .request-source select { display: block; width: 100%; min-width: 0; margin-top: 5px; }
@@ -56,8 +51,7 @@
 .tool-grant-info { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 3px; }
 .tool-grant-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: var(--ui-small); color: var(--foreground); }
 .tool-grant-scope { font-size: var(--ui-meta); color: var(--muted-foreground); font-family: var(--font-mono); overflow-wrap: anywhere; }
-.tool-grant-revoke { flex: none; min-height: var(--control-compact); padding: 4px 10px; font-size: var(--ui-meta); color: var(--danger); }
-.tool-grant-revoke:hover:not(:disabled) { background: var(--danger-soft); color: var(--danger); }
+.tool-grant-revoke { flex: none; }
 
 /* ── 工具模块卡片与开关列表 ── */
 .tools-effective-summary { padding: 8px 11px; border-radius: var(--radius-control); background: var(--surface-muted); color: var(--foreground); font-size: var(--ui-small); line-height: 1.5; }
@@ -71,7 +65,6 @@
 .tool-issue-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 8px 11px; border: 1px solid var(--warning-border); border-radius: var(--radius-control); background: var(--warning-soft); color: var(--warning); font-size: var(--ui-small); }
 .tool-issue-copy { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; }
 .tool-issue-copy > svg { flex: none; }
-.tool-issue-action { flex: none; min-height: var(--control-compact); padding: 4px 10px; font-size: var(--ui-meta); gap: 4px; }
 .tool-toggle-list { display: flex; flex-direction: column; gap: 6px; }
 .tool-toggle-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; align-items: center; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); }
 .tool-toggle-row.is-disabled { background: var(--surface-muted); }
@@ -82,7 +75,6 @@
 .tool-toggle-copy { min-width: 0; overflow-wrap: anywhere; }
 .tool-toggle-issue { font-size: var(--ui-meta); color: var(--warning); font-weight: 400; }
 .tool-toggle-desc { grid-column: 1 / -1; margin: 2px 0 0 40px; font-size: var(--ui-meta); color: var(--muted-foreground); line-height: 1.55; }
-.tool-history-delete { min-height: 30px; padding: 4px 10px; font-size: 12px; gap: 5px; }
 
 /* ── 聊天内与弹窗内的实时工具审批卡 ── */
 .tool-approval { position: relative; display: grid; gap: 10px; min-width: 0; margin-block: 8px 12px; padding: 13px 15px 13px 17px; border: 1px solid var(--warning-border); border-radius: var(--radius-card); background: var(--surface); color: var(--foreground); box-shadow: var(--shadow-card), inset 0 1px 0 var(--surface-inset-highlight); }
@@ -119,12 +111,9 @@
 
 .tool-approval-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 10px; border-top: 1px solid color-mix(in srgb, var(--border) 75%, transparent); }
 .tool-approval-actions > [data-ui-button], .tool-approval-denial > [data-ui-button] { max-width: 100%; padding-inline: 12px; font-size: var(--ui-small); }
-.tool-approval-scope-btn { white-space: normal; overflow-wrap: anywhere; height: auto; text-align: left; border: 1px solid color-mix(in srgb, var(--accent-border) 78%, transparent); }
+.tool-approval-scope-btn { white-space: normal; overflow-wrap: anywhere; height: auto; text-align: left; }
 .tool-approval-denial { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; flex: 1 1 100%; min-width: 0; }
 .tool-approval-denial > input { flex: 1 1 190px; min-width: 0; font-size: var(--ui-small); }
-.tool-approval-deny { flex: none; border: 1px solid var(--border); background: transparent; color: var(--muted-foreground); }
-.tool-approval-deny:hover:not(:disabled) { border-color: var(--danger-border); background: var(--danger-soft); color: var(--danger); }
-.tool-approval-deny:focus-visible { outline-color: var(--danger); border-color: var(--danger-border); color: var(--danger); }
 
 .tool-approval-params > summary { display: inline-flex; align-items: center; gap: 6px; padding: 3px 2px; font-size: 12px; font-weight: 500; color: var(--muted-foreground); list-style: none; }
 .tool-approval-params > summary::-webkit-details-marker { display: none; }

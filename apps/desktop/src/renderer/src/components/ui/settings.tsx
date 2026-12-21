@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useRef, type ComponentProps, type ReactNode } from 'react'
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, GripVertical, Plus, Trash2 } from 'lucide-react'
+import { Button } from './button'
 import './settings.css'
 
 export function SettingsSection({ title, action, children, ...props }: ComponentProps<'section'> & { action?: ReactNode }) {
@@ -95,7 +96,7 @@ export function ResourceAdd(props: ResourceActionProps) {
 }
 
 export function ResourceRemove({ children, ...props }: Pick<ComponentProps<'button'>, 'children' | 'onClick' | 'disabled' | 'title' | 'aria-label' | 'aria-describedby'>) {
-  return <button type="button" className="resource-remove" {...props}><Trash2 size={15} aria-hidden="true" />{children}</button>
+  return <Button type="button" variant="danger-soft" className="resource-remove" {...props}><Trash2 size={15} aria-hidden="true" />{children}</Button>
 }
 
 export function ResourceItem({ children, className = '', ...props }: ComponentProps<'button'>) {

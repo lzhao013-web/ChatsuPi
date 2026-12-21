@@ -74,7 +74,6 @@
 .context-instance-row > select { max-width: 142px; padding: 4px 8px; border-color: var(--border-subtle); border-radius: var(--radius-small); font-size: var(--ui-meta); background: var(--control-wash); }
 .context-instance-row > .context-initial-status { grid-column: 1 / -1; min-width: 0; margin-top: 0; border-top: 1px solid var(--border); }
 .context-initial-status > summary { overflow-wrap: anywhere; }
-.context-include-button { padding: 5px 9px; min-height: var(--control-compact); font-size: var(--ui-meta); white-space: nowrap; }
 
 /* ── 上下文条目卡片 ── */
 .context-card { position: relative; border: 1px solid var(--border); border-radius: var(--radius-card); padding: 12px; margin-bottom: 8px; background: var(--surface-panel); transition: border-color .15s ease, opacity .15s ease; }

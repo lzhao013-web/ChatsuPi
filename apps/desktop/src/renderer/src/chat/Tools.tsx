@@ -109,7 +109,7 @@ export function ToolsEditor({ state, send, busy, close, openSessionSettings, ope
             <h3 className="flex items-center gap-1.5"><ShieldCheck size={15} aria-hidden="true" />授权与拒绝规则</h3>
             <span className="ui-pill">{state.toolGrants.length} 项</span>
           </div>
-          <Button type="button" variant="secondary" disabled={busy || (!active && !hasSessionGrants)} onClick={() => send({ type: 'tool.revoke', sessionId: session.id })}>
+          <Button type="button" variant="danger-soft" size="sm" disabled={busy || (!active && !hasSessionGrants)} onClick={() => send({ type: 'tool.revoke', sessionId: session.id })}>
             <ShieldOff size={13} aria-hidden="true" />撤销会话全部授权并停止
           </Button>
         </div>
@@ -128,7 +128,7 @@ export function ToolsEditor({ state, send, busy, close, openSessionSettings, ope
                   <p className="tool-grant-scope" title={grant.scope}>范围：{grant.scope}</p>
                   <span className="tool-approval-notice">{info.status} · {grant.connection} · {new Date(grant.createdAt).toLocaleString()}</span>
                 </div>
-                <Button type="button" variant="quiet" className="tool-grant-revoke" disabled={busy}
+                <Button type="button" variant="danger-quiet" size="sm" className="tool-grant-revoke" disabled={busy}
                   aria-label={`撤销${grant.effect === 'deny' ? '拒绝规则' : '授权'}：${grant.toolLabel}（${grant.scope}）`}
                   onClick={() => send({ type: 'tool.revoke', sessionId: session.id, grantId: grant.id })}>撤销此项</Button>
               </li>
@@ -165,7 +165,7 @@ export function ToolsEditor({ state, send, busy, close, openSessionSettings, ope
                 {!included && <span className="ui-pill is-muted">未纳入</span>}
               </div>
               {!included
-                ? <Button type="button" disabled={busy} onClick={() => send({ type: 'module.include', sessionId: session.id, version: session.version, instanceId: instance.instanceId })}>纳入当前会话</Button>
+                ? <Button type="button" variant="tinted" size="sm" disabled={busy} onClick={() => send({ type: 'module.include', sessionId: session.id, version: session.version, instanceId: instance.instanceId })}>纳入当前会话</Button>
                 : <label className="tool-module-state">
                   <span>本会话参与状态</span>
                   <select disabled={busy} value={stateValue} onChange={(event) => send({ type: 'module.state', sessionId: session.id, version: session.version, instanceId: instance.instanceId, state: event.target.value as 'default' | 'enabled' | 'disabled' })}>
@@ -181,10 +181,10 @@ export function ToolsEditor({ state, send, busy, close, openSessionSettings, ope
                 <AlertTriangle size={14} aria-hidden="true" />
                 <span>{uniqueIssues.join('；')}</span>
               </div>
-              {descriptor?.globalSettings && instanceTools.some((tool) => tool.issueAction === 'module-settings') && <Button type="button" variant="secondary" className="tool-issue-action" onClick={() => openGlobalSettings(`module:${descriptor.moduleId}`)}>
+              {descriptor?.globalSettings && instanceTools.some((tool) => tool.issueAction === 'module-settings') && <Button type="button" variant="secondary" size="sm" className="shrink-0" onClick={() => openGlobalSettings(`module:${descriptor.moduleId}`)}>
                   前往{descriptor.globalSettings.label}设置<ExternalLink size={12} aria-hidden="true" />
                 </Button>}
-              {instanceTools.some((tool) => tool.issueAction === 'session-settings') && <Button type="button" variant="secondary" className="tool-issue-action" onClick={openSessionSettings}>
+              {instanceTools.some((tool) => tool.issueAction === 'session-settings') && <Button type="button" variant="secondary" size="sm" className="shrink-0" onClick={openSessionSettings}>
                   前往会话设置<ExternalLink size={12} aria-hidden="true" />
                 </Button>}
             </div>}
@@ -236,7 +236,7 @@ export function ToolsEditor({ state, send, busy, close, openSessionSettings, ope
               <span className={`ui-pill ${invalid && included ? 'is-danger' : included ? 'is-success' : 'is-muted'}`}>
                 {invalid && included ? '位置失效' : included ? '已参与' : '已排除'}
               </span>
-              <Button type="button" variant="secondary" className="tool-history-delete" disabled={busy || active} onClick={() => void removeGroup(group.id)}>
+              <Button type="button" variant="danger-soft" size="sm" disabled={busy || active} onClick={() => void removeGroup(group.id)}>
                 <Trash2 size={13} aria-hidden="true" />删除这条工具历史
               </Button>
             </div>

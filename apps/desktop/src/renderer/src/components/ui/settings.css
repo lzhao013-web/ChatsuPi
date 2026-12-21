@@ -163,11 +163,8 @@ div.setting-row > label { display: inline; font-size: var(--ui-body); }
 
 @media (max-width: 759px) { .settings-field-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; } }
 
-.resource-remove { display: inline-flex; flex: none; align-items: center; gap: 8px; min-height: var(--control-height); padding: 5px 10px; border: 1px solid var(--danger-border); border-radius: var(--radius-control); background: var(--danger-soft); color: var(--danger); font-size: var(--ui-small); font-weight: 600; white-space: nowrap; }
+.resource-remove { flex: none; font-weight: 600; white-space: nowrap; }
 .resource-browser .resource-remove:not(:hover, :focus-visible) { border-color: transparent; background: transparent; }
-.resource-remove:hover:not(:disabled), .resource-remove:focus-visible { border-color: var(--danger); }
-.resource-remove:focus-visible { outline: 2px solid var(--danger); outline-offset: 2px; }
-.resource-remove:disabled { opacity: .55; }
 .settings-section-heading > .resource-remove { margin-inline-start: auto; }
 .settings-danger-zone { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-top: 8px; padding-top: 14px; border-top: 1px solid var(--border-subtle); }
 .settings-danger-zone > .resource-remove { margin-inline-start: auto; }

@@ -115,7 +115,10 @@ export function InitialSessions({ state, ownerId, save, close, sourceId, dirty }
       {error && !edit && <p className="error-box" role="alert">{error}</p>}
     </fieldset>
     {edit && <Dialog title={edit.kind === 'new' ? '新建初始会话' : edit.kind === 'copy' ? '复制初始会话' : '重命名初始会话'} onClose={async () => { if (!busy && (edit.title === (edit.kind === 'new' ? '' : edit.item.title) || await discard('关闭后不会保留输入的标题。'))) setEdit(undefined) }}
-      footer={<div className="app-dialog-actions"><Button type="button" disabled={busy || !edit.title.trim()} onClick={() => void submitTitle()}>{edit.kind === 'new' ? '创建并打开' : '保存'}</Button></div>}>
+      footer={<div className="app-dialog-actions">
+        <Button type="button" variant="secondary" disabled={busy} onClick={async () => { if (!busy && (edit.title === (edit.kind === 'new' ? '' : edit.item.title) || await discard('关闭后不会保留输入的标题。'))) setEdit(undefined) }}>取消</Button>
+        <Button type="button" disabled={busy || !edit.title.trim()} onClick={() => void submitTitle()}>{edit.kind === 'new' ? '创建并打开' : '保存'}</Button>
+      </div>}>
       {edit.kind === 'new' && <p className="hint mb-3">默认开场和配置会随文件分享。编辑后，请在顶栏「⋯ → 管理初始会话」中更新起点。</p>}
       <label>初始会话名称<input value={edit.title} maxLength={sessionTitleMaxLength} onChange={event => setEdit({ ...edit, title: event.target.value })}/></label>
       {error && <p role="alert" className="error-box">{error}</p>}

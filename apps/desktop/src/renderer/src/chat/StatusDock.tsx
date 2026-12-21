@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useRef } from 'react'
 import { CircleAlert } from 'lucide-react'
+import { Button } from '../components/ui/button'
 import { ActivityToggle } from './ActivityToggle'
 import type { ChatCommand, Session } from '@chatsupi/core/chat-contracts'
 import { CurrentStatusContent, panelKey } from './StatusActions'
@@ -89,14 +90,14 @@ export function StatusDock({ panels, session, send, locked }: {
       </div>}
     </div>
     {pending && <div className="status-current-actions"><span className="hint" role="status">正在处理本轮状态与选项</span>
-      <button type="button" className="chat-inline-button" onClick={() => send({ type: 'stop', sessionId: session.id, runId: pending.runId })}>停止处理</button></div>}
-    {!!problems.length && <div className="status-current-actions" role="alert">{problems.map(item => <button key={panelKey(item.panel)} type="button" className="chat-inline-button is-danger" onClick={() => show(true, item.panel)}>
-      {[item.member, item.panel.label].filter(Boolean).join(' · ')} 未结算</button>)}</div>}
+      <Button type="button" variant="secondary" size="sm" onClick={() => send({ type: 'stop', sessionId: session.id, runId: pending.runId })}>停止处理</Button></div>}
+    {!!problems.length && <div className="status-current-actions" role="alert">{problems.map(item => <Button key={panelKey(item.panel)} type="button" variant="danger-soft" size="sm" onClick={() => show(true, item.panel)}>
+      {[item.member, item.panel.label].filter(Boolean).join(' · ')} 未结算</Button>)}</div>}
     {turn?.state === 'failed' && <>
       <p className="warning-box status-current-notice" role="alert">状态未结算：{turn.issue}</p>
       <div className="status-current-actions">
-        {turn.retryable && <button type="button" className="chat-inline-button" disabled={locked || !!pending} onClick={() => send({ type: 'status.retry', sessionId: session.id, version: session.version, instanceId: panel.instanceId, runId: turn.runId })}>只重试结算</button>}
-        <button type="button" className="chat-inline-button" disabled={locked || !!pending} onClick={() => send({ type: 'status.skip', sessionId: session.id, version: session.version, instanceId: panel.instanceId, runId: turn.runId })}>跳过，保留原状态</button>
+        {turn.retryable && <Button type="button" variant="secondary" size="sm" disabled={locked || !!pending} onClick={() => send({ type: 'status.retry', sessionId: session.id, version: session.version, instanceId: panel.instanceId, runId: turn.runId })}>只重试结算</Button>}
+        <Button type="button" variant="secondary" size="sm" disabled={locked || !!pending} onClick={() => send({ type: 'status.skip', sessionId: session.id, version: session.version, instanceId: panel.instanceId, runId: turn.runId })}>跳过，保留原状态</Button>
       </div>
     </>}
     {turn?.optionsIssue && <p className="hint status-current-notice" role="status">{turn.optionsIssue}</p>}

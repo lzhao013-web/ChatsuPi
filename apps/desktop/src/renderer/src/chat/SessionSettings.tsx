@@ -6,7 +6,7 @@ import { defaultAutoReplyLimit, maxAutoReplyLimit, nonDisplaySettings, resolveRe
 import type { VisualLook } from '@chatsupi/core/visuals'
 import type { SessionThinkingLevel } from '@chatsupi/core/model'
 import { speechConnection, activeSpeech, speechModuleConfig } from '@chatsupi/core/speech'
-import { Button } from '../components/ui/button'
+import { Button, IconButton } from '../components/ui/button'
 import { useConfirm } from '../components/ui/confirm-dialog'
 import { Dialog } from '../components/ui/dialog'
 import { SceneMembers, HistoryChoice } from './SceneMembers'
@@ -190,7 +190,7 @@ export function SessionSettings({ state, sessionVisuals, save, close, openMember
             <AlertTriangle size={14} aria-hidden="true" />
             <span>所选模型所属连接「{selectedConnection.name}」{selectedConnection.kind === 'chatgpt-subscription' ? '尚未登录 ChatGPT，登录后才能发送请求。' : '尚未配置 API Key，配置后才能发送请求。'}</span>
           </div>
-          <Button type="button" variant="secondary" className="settings-inline-alert-action" onClick={() => setManage({ page: 'models', showModelConnection: true, initialConnectionId: selectedConnection.id })}>去配置凭据</Button>
+          <Button type="button" variant="secondary" size="sm" className="shrink-0" onClick={() => setManage({ page: 'models', showModelConnection: true, initialConnectionId: selectedConnection.id })}>去配置凭据</Button>
         </div>}
         {invalidOverride && <p className="warning-box">当前会话覆盖的思考强度不被所选模型支持，请改为跟随模型默认或选择支持的档位。</p>}
         <p className="hint">{capability ? `${thinkingCapabilitySummary(capability)}。` : ''}仅影响本会话下一次请求；启用后可在输入框下方快捷切换。</p>
@@ -240,12 +240,12 @@ export function SessionSettings({ state, sessionVisuals, save, close, openMember
           <label className="sr-only" htmlFor={directoryId}>本会话工作目录</label>
           <div className="directory-input-row">
             <input id={directoryId} placeholder="填写本机绝对目录，或点击右侧选择文件夹" value={settings.workspaceDirectory ?? ''} onChange={(event) => setSettings({ ...settings, workspaceDirectory: event.target.value || null })} />
-            <Button type="button" variant="secondary" className="directory-pick-button" onClick={() => void pickDirectory()}>
+            <Button type="button" variant="secondary" className="shrink-0 whitespace-nowrap" onClick={() => void pickDirectory()}>
               <FolderOpen size={14} aria-hidden="true" />{picking ? '选择中…' : '选择文件夹'}
             </Button>
-            {settings.workspaceDirectory && <Button type="button" variant="quiet" className="directory-clear-button" aria-label="清空工作目录" title="清空工作目录" onClick={() => setSettings({ ...settings, workspaceDirectory: null })}>
+            {settings.workspaceDirectory && <IconButton size="md" aria-label="清空工作目录" title="清空工作目录" onClick={() => setSettings({ ...settings, workspaceDirectory: null })}>
               <X size={14} aria-hidden="true" />
-            </Button>}
+            </IconButton>}
           </div>
         </div>
         {directoryChanged && sessionGrantCount > 0 && <p className="warning-box">修改工作目录后保存，将撤销本会话受影响文件工具的已保存授权（当前会话共 {sessionGrantCount} 项授权）。</p>}

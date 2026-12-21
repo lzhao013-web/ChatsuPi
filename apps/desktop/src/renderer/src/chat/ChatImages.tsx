@@ -39,7 +39,10 @@ export function AttachImageButton({ add, report, pending, disabled = false }: { 
 export function AttachToChat({ state, image, close, attach }: { state: SessionChatState; image: string; close: () => void; attach: (target: string) => void }) {
   const [target, setTarget] = useState(state.session.id)
   const others = state.sessions.filter(s => s.id !== state.session.id)
-  return <Dialog title="附到对话" onClose={close} footer={<Button onClick={() => attach(target)}>加入草稿</Button>}>
+  return <Dialog title="附到对话" onClose={close} footer={<div className="app-dialog-actions">
+    <Button type="button" variant="secondary" onClick={close}>取消</Button>
+    <Button type="button" onClick={() => attach(target)}>加入草稿</Button>
+  </div>}>
     <AssetImage id={image} alt="待附加的插画" className="attach-dialog-image" />
     <label>目标对话<select value={target} onChange={e => setTarget(e.target.value)}>
       <option value={state.session.id}>当前对话 · {state.session.title}</option>

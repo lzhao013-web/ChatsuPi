@@ -13,11 +13,10 @@
 .provider-heading p { grid-column: 1 / -1; font-size: var(--ui-meta); overflow-wrap: anywhere; }
 .connection-title, .connection-next, .connection-remove, .provider-model-actions { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
 .connection-title { min-height: 30px; }
-.connection-status, .connection-toggle { display: inline-flex; gap: 6px; align-items: center; font-size: var(--ui-meta); color: var(--muted-foreground); }
+.connection-status { display: inline-flex; gap: 6px; align-items: center; font-size: var(--ui-meta); color: var(--muted-foreground); }
 .connection-status::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .connection-status.is-success { color: var(--success); }
 .connection-status:is(.is-warning,.is-accent) { color: var(--warning); }
-.connection-toggle { color: var(--primary); border-radius: var(--radius-control); font-size: var(--ui-small); padding: 6px 10px; }
 .connection-toggle svg, .model-profile-summary > svg, .settings-category-toggle svg { transition: transform .16s ease; }
 .connection-toggle[aria-expanded=true] svg { transform: rotate(180deg); }
 .connection-fields:not([hidden]) { display: grid; gap: var(--gap-fields); padding: 6px 0 12px; }

@@ -106,7 +106,7 @@ export function WorldBookPendingEntries({ entries, edit, adopt }: {
         </div>
         <p className="hint">采用后按当前设置处理，不再执行下列不兼容的酒馆规则。原始设置仍可在条目编辑区查看。</p>
       </div>
-      {rows.length > 0 && <Button type="button" variant="secondary" className="wb-review-apply-all" disabled={!ready.length}
+      {rows.length > 0 && <Button type="button" variant="tinted" size="sm" className="shrink-0" disabled={!ready.length}
         aria-label={`一键采用全部可处理条目（${ready.length}）`} onClick={() => apply(ready)}>
         采用全部<span className="wb-review-apply-count" aria-hidden="true">{ready.length}</span>
       </Button>}
@@ -139,7 +139,7 @@ export function WorldBookPendingEntries({ entries, edit, adopt }: {
                   : review.defaultToConstant ? <span className="ui-pill is-accent">将转为常驻</span>
                     : <span className="ui-pill is-success">可采用</span>}
             </div>
-            <Button type="button" variant="quiet" className="wb-review-edit-btn" aria-label={`编辑：${entry.name}`} onClick={() => edit(entry.id)}>
+            <Button type="button" variant="quiet" size="sm" className="shrink-0" aria-label={`编辑：${entry.name}`} onClick={() => edit(entry.id)}>
               <Pencil size={12} aria-hidden="true" />编辑
             </Button>
           </div>

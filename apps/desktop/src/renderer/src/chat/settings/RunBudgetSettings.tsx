@@ -95,7 +95,7 @@ export function RunBudgetSettings({ config, change, focusRequest }: {
         </strong>
         <span className="hint">{hasInvalidFields ? '修正字段后再保存。' : '留空不限制，仅影响之后启动的运行。'}</span>
       </div>
-      {activeCount > 0 && <Button type="button" variant="secondary" className="budget-clear-button" onClick={clearAll}>清空全部限制</Button>}
+      {activeCount > 0 && <Button type="button" variant="secondary" size="sm" className="shrink-0" onClick={clearAll}>清空全部限制</Button>}
     </div>
     <SettingsSection title="每次运行的总预算" aria-label="每次运行总预算">
       <p className="settings-description">每次运行独立计数。长任务可能持续产生费用，可随时停止。</p>

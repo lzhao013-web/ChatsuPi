@@ -35,7 +35,7 @@ function FrozenInput({ run, copied, copy }: { run: RunSummary; copied: boolean; 
     <summary><span>当时的冻结输入与逻辑来源</span></summary>
     {open && (error ? <p role="alert" className="error-box">{error}</p> : json === undefined ? <p role="status">正在读取…</p> : <>
       <div className="inspector-code-toolbar">
-        <Button type="button" variant="quiet" className="inspector-copy-button" onClick={() => copy(json)}>
+        <Button type="button" variant="quiet" size="sm" onClick={() => copy(json)}>
           {copied ? <><Check size={12} aria-hidden="true" />已复制</> : <><Copy size={12} aria-hidden="true" />复制 JSON</>}
         </Button>
       </div>
@@ -103,8 +103,8 @@ export function RequestHistory({ state, close }: { state: SessionChatState; clos
     {!page && !busy && error && <Button type="button" onClick={() => void load(null)}>重新读取</Button>}
 
     {allRuns.length > 0 && <div className="inspector-filter-bar" role="group" aria-label="按运行结果筛选">
-      <button type="button" className={`inspector-filter-chip ${filter === 'all' ? 'is-active' : ''}`} aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>全部（{allRuns.length}）</button>
-      <button type="button" className={`inspector-filter-chip ${filter === 'issues' ? 'is-active' : ''}`} aria-pressed={filter === 'issues'} onClick={() => setFilter('issues')}>未成功或异常（{issueCount}）</button>
+      <button type="button" className="ui-chip" aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>全部（{allRuns.length}）</button>
+      <button type="button" className="ui-chip" aria-pressed={filter === 'issues'} onClick={() => setFilter('issues')}>未成功或异常（{issueCount}）</button>
     </div>}
 
     {page?.runs.length === 0 && <p className="inspector-empty">尚无运行记录。</p>}

@@ -31,7 +31,7 @@ export function PictureDetails({ picture, onAttach }: { picture: Illustration; o
         <div className="picture-details-refs" data-image-gallery>{picture.references.map((id, i) => <AssetImage zoomable key={i} id={id} alt={`参考图 ${i + 1}`} className="picture-details-ref" />)}</div>
       </div>}
       <div className="picture-details-actions">
-        <button type="button" className="chat-inline-button" onClick={onAttach}>附到对话…</button>
+        <Button type="button" variant="secondary" size="sm" onClick={onAttach}>附到对话…</Button>
       </div>
     </div>
   </ActivityFold>

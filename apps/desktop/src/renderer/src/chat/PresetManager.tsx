@@ -147,7 +147,7 @@ export function PresetManager({ state, initialPresetId, guide, save, close }: { 
           </div>
           <div className="preset-library-meta">
             <div className="preset-library-filters">
-              {(toolPresetCount > 0 || issueCount > 0) && <div className="module-picker-categories" role="group" aria-label="筛选预设">
+              {(toolPresetCount > 0 || issueCount > 0) && <div className="ui-segments" role="group" aria-label="筛选预设">
                 <button type="button" aria-pressed={activeFilter === 'all'} onClick={() => setFilter('all')}>全部</button>
                 {toolPresetCount > 0 && <button type="button" aria-pressed={activeFilter === 'tools'} onClick={() => setFilter('tools')}>含工具</button>}
                 {issueCount > 0 && <button type="button" aria-pressed={activeFilter === 'issues'} onClick={() => setFilter('issues')}>有问题 ({issueCount})</button>}

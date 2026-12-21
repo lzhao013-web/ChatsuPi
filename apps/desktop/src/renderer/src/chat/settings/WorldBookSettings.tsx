@@ -180,12 +180,12 @@ export function WorldBookSettings({ config, change, act }: ModuleSettingsProps) 
     }} />
     {book && <div className="wb-toolbar">
       <WorldBookSwitcher books={books} current={book} recent={recent} select={openBook} create={createBook} importFiles={chooseFiles} />
-      <Button type="button" variant="quiet" className="wb-compact-btn" aria-expanded={showBookSettings}
+      <Button type="button" variant="quiet" className="whitespace-nowrap" aria-expanded={showBookSettings}
         aria-controls={showBookSettings ? bookSettingsId : undefined} onClick={() => {
           setView({ ...view, showBookSettings: !showBookSettings })
           if (!showBookSettings) setFocusTarget('name')
         }}>书籍设置</Button>
-      <Button type="button" variant="secondary" className="wb-compact-btn wb-add-entry" onClick={addEntry}>
+      <Button type="button" variant="tinted" className="whitespace-nowrap" onClick={addEntry}>
         <Plus size={15} aria-hidden="true" />添加条目
       </Button>
     </div>}
@@ -202,7 +202,7 @@ export function WorldBookSettings({ config, change, act }: ModuleSettingsProps) 
           return <li key={index} className={failed ? 'is-failed' : pending > 0 ? 'is-pending' : 'is-ok'}>
             <span role="status" className="wb-import-report-text"><strong>{filename}</strong>：{message}</span>
             {hasPendingNow && <Button
-              type="button" variant="quiet" className="wb-import-report-action" aria-label={`查看 ${filename} 的待处理条目`}
+              type="button" variant="quiet" size="sm" className="shrink-0" aria-label={`查看 ${filename} 的待处理条目`}
               onClick={() => { openBook(id, 'pending'); setFocusTarget('pending') }}>查看待处理<ArrowRight size={12} aria-hidden="true" /></Button>}
           </li>
         })}
@@ -218,7 +218,7 @@ export function WorldBookSettings({ config, change, act }: ModuleSettingsProps) 
       </div>}
       {(pendingEntries.length > 0 || showPending) && <div>
         <Button type="button" variant="secondary" ref={pendingToggle}
-          className={`wb-compact-btn wb-pending-toggle ${pendingEntries.length > 0 ? 'has-pending' : ''}`}
+          className={`whitespace-nowrap wb-pending-toggle ${pendingEntries.length > 0 ? 'has-pending' : ''}`}
           aria-expanded={showPending} onClick={() => setView({ ...view, showPending: !showPending })}>
           <AlertTriangle size={13} aria-hidden="true" />待处理条目（{pendingEntries.length}）
           <ChevronDown size={13} className="wb-pending-chevron" aria-hidden="true" />
@@ -232,7 +232,7 @@ export function WorldBookSettings({ config, change, act }: ModuleSettingsProps) 
         </label>
         <div className="wb-entry-filters" role="group" aria-label="按条目状态筛选">
           {(Object.keys(statusLabels) as EntryStatusFilter[]).map(key => (byStatus[key].length > 0 || status === key) &&
-            <button type="button" key={key} className="wb-filter-chip" aria-pressed={status === key} onClick={() => browse({ status: key })}>
+            <button type="button" key={key} className="ui-chip" aria-pressed={status === key} onClick={() => browse({ status: key })}>
               {statusLabels[key]} {byStatus[key].length}
             </button>)}
         </div>

@@ -44,12 +44,7 @@
 
 .wb-mode-field { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
 .wb-field-label { font-size: var(--ui-small); font-weight: 500; color: var(--foreground); }
-.wb-mode-switch { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; padding: 3px; border: 1px solid var(--border); border-radius: var(--radius-item); background: var(--surface-muted); user-select: none; }
-.wb-mode-option { display: inline-flex; align-items: center; justify-content: center; min-width: 0; min-height: 32px; padding: 4px 8px; border: 1px solid transparent; border-radius: var(--radius-small); background: transparent; color: var(--muted-foreground); font-size: var(--ui-small); font-weight: 500; white-space: nowrap; transition: background-color .14s ease, color .14s ease, border-color .14s ease, box-shadow .14s ease; }
-.wb-mode-option:hover:not(:disabled, .is-active) { color: var(--foreground); background: color-mix(in srgb, var(--surface) 60%, transparent); }
-.wb-mode-option.is-active { background: var(--surface); color: var(--foreground); font-weight: 600; border-color: color-mix(in srgb, var(--border) 75%, transparent); box-shadow: var(--shadow-control); }
-.app-dialog[data-theme='dark'] .wb-mode-option.is-active { background: var(--primary-soft); color: var(--primary-soft-foreground); border-color: var(--accent-border); box-shadow: none; }
-.wb-mode-option:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.wb-mode-switch > button { min-height: 32px; white-space: nowrap; }
 
 /* ── 跟随默认 / 不使用说明卡与提示条 ── */
 .wb-default-card { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-item); background: var(--surface-muted); min-width: 0; }
@@ -109,7 +104,7 @@
 .wb-toolbar { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; min-width: 0; padding-block: 4px 10px; border-bottom: 1px solid var(--border); background: var(--surface-overlay); }
 .wb-book-trigger { display: inline-flex; align-items: center; gap: 8px; min-height: var(--control-large); min-width: 0; padding-inline: 10px; margin-right: auto; background: var(--surface-muted); border-radius: var(--radius-control); font-size: var(--ui-section); font-weight: 600; }
 .wb-book-trigger > svg { flex: none; color: var(--primary); }
-.wb-book-trigger:hover, .wb-book-trigger[aria-expanded='true'], .wb-toolbar .wb-add-entry { background: var(--primary-soft); color: var(--primary-soft-foreground); }
+.wb-book-trigger:hover, .wb-book-trigger[aria-expanded='true'] { background: var(--primary-soft); color: var(--primary-soft-foreground); }
 .wb-book-popover { position: fixed; position-area: block-end span-inline-end; justify-self: start; margin: 6px 0; width: min(410px, 100cqw); max-height: min(460px, calc(100% - 18px)); padding: 0; border: 1px solid var(--border); border-radius: var(--radius-panel); background: var(--surface-overlay); color: var(--foreground); box-shadow: var(--shadow-popover); }
 .wb-book-popover:popover-open { display: flex; flex-direction: column; }
 .wb-book-popover > .ui-search { margin: 12px; }
@@ -127,11 +122,10 @@
 .wb-book-actions .navigation-action { color: var(--primary); }
 @container (width < 390px) {
   .wb-toolbar { gap: 4px; }
-  .wb-toolbar .wb-compact-btn { padding-inline: 6px; }
+  .wb-toolbar [data-ui-button] { padding-inline: 6px; }
   .wb-book-trigger { gap: 4px; padding-inline: 6px; font-size: var(--ui-body); }
   .wb-book-trigger svg:first-child { display: none; }
 }
-.wb-compact-btn { min-height: var(--control-height); padding: 6px 12px; font-size: var(--ui-small); border-radius: var(--radius-item); gap: 6px; white-space: nowrap; }
 
 .wb-library-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; min-height: 280px; padding: 32px 24px; border: 1px dashed var(--border); border-radius: var(--radius-panel); background: var(--surface-muted); text-align: center; }
 .wb-library-empty-icon { display: grid; place-items: center; width: 48px; height: 48px; border: 1px solid var(--accent-border); border-radius: var(--radius-card); background: var(--primary-soft); color: var(--accent-strong); }
@@ -149,7 +143,6 @@
 .wb-import-report > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; padding: 6px 10px; border-radius: var(--radius-control); background: color-mix(in srgb, var(--surface) 78%, transparent); color: var(--foreground); }
 .wb-import-report > li.is-failed { color: var(--danger); }
 .wb-import-report-text { min-width: 0; overflow-wrap: anywhere; }
-.wb-import-report-action { min-height: var(--control-compact); padding: 3px 9px; border-radius: var(--radius-control); font-size: var(--ui-meta); gap: 4px; flex: none; }
 
 /* ── 当前书设置 ── */
 .wb-book-settings { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 12px; padding-block: 8px; }
@@ -171,7 +164,7 @@
 .wb-review-summary-note > svg { flex: none; }
 .wb-review-applied { display: flex; align-items: center; gap: 7px; padding: 8px 11px; border: 1px solid var(--success-border); border-radius: var(--radius-control); background: var(--success-soft); color: var(--success); font-size: var(--ui-small); }
 .wb-review-applied > svg { flex: none; }
-.wb-review-apply-all { flex: none; min-height: 32px; padding: 5px 10px; border: 1px solid var(--accent-border); border-radius: var(--radius-control); font-size: var(--ui-small); gap: 7px; }
+
 .wb-review-apply-count { min-width: 20px; border-inline-start: 1px solid var(--accent-border); padding-inline-start: 7px; font-variant-numeric: tabular-nums; }
 .wb-review-list { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
 .wb-review-item { position: relative; display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-item); background: var(--surface); transition: border-color .14s ease, box-shadow .14s ease; }
@@ -182,7 +175,7 @@
 .wb-review-item-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; }
 .wb-review-item-title-group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 .wb-review-item-title-group > strong { font-size: var(--ui-body); font-weight: 600; color: var(--foreground); overflow-wrap: anywhere; }
-.wb-review-edit-btn { min-height: var(--control-compact); padding: 4px 10px; border-radius: var(--radius-control); font-size: var(--ui-small); gap: 5px; flex: none; }
+
 .wb-review-item-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding-top: 8px; border-top: 1px solid var(--border); }
 .wb-review-select { font-size: var(--ui-small); }
 .wb-review-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding-top: 10px; border-top: 1px solid var(--border); }
@@ -203,10 +196,8 @@
 
 .wb-entry-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .wb-entry-tools .ui-search { flex: 1 1 15rem; min-width: 0; }
-.wb-entry-filters { display: flex; flex-wrap: wrap; gap: 4px; }
-.wb-filter-chip { padding: 4px 10px; min-height: var(--control-height); border-radius: var(--radius-control); color: var(--muted-foreground); font-size: var(--ui-small); font-variant-numeric: tabular-nums; }
-.wb-filter-chip:hover { background: var(--surface-muted); }
-.wb-filter-chip[aria-pressed='true'] { background: var(--primary-soft); color: var(--primary-soft-foreground); font-weight: 600; }
+.wb-entry-filters { display: flex; flex-wrap: wrap; gap: 6px; }
+
 .wb-entry-list-empty { min-height: 110px; }
 .wb-entries { margin: 0; padding: 0; list-style: none; }
 .wb-entries > li + li { border-top: 1px solid var(--border); }
@@ -230,8 +221,7 @@
 .wb-enable-toggle { flex: none; padding: 8px 12px; min-height: var(--control-large); border: 1px solid var(--border); border-radius: var(--radius-item); background: var(--surface-muted); font-size: var(--ui-small); cursor: pointer; user-select: none; transition: border-color .14s ease, background-color .14s ease; }
 .wb-enable-toggle.is-on { border-color: var(--accent-border); background: var(--primary-soft); color: var(--primary-soft-foreground); font-weight: 500; }
 .wb-inline-check { font-size: var(--ui-small); }
-.wb-activation-switch { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px; padding: 3px; border: 1px solid var(--border); border-radius: var(--radius-item); background: var(--surface-muted); user-select: none; }
-.wb-activation-switch .wb-mode-option { gap: 6px; }
+
 .wb-check-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px; }
 .wb-placement-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
 .wb-placement-grid.has-depth { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) minmax(0, 1fr); }
@@ -249,12 +239,12 @@
 }
 @media (max-width: 520px) {
   .app-dialog.world-book-switch-dialog { width: calc(100vw - 24px); }
-  .wb-mode-option { padding: 6px 4px; font-size: var(--ui-meta); }
+  .wb-mode-switch > button { padding: 6px 4px; font-size: var(--ui-meta); }
 }
 @media (prefers-reduced-motion: reduce) {
   .wb-spin { animation: none; }
-  .wb-mode-option, .wb-picker-row, .wb-review-item, .wb-pending-chevron, .wb-enable-toggle, .wb-entry-toggle > svg { transition: none; }
+  .wb-picker-row, .wb-review-item, .wb-pending-chevron, .wb-enable-toggle, .wb-entry-toggle > svg { transition: none; }
 }
 @media (forced-colors: active) {
-  .wb-mode-option.is-active, .wb-picker-row.is-selected, .wb-entry-toggle[aria-expanded='true'], .wb-filter-chip[aria-pressed='true'], .wb-book-results button[aria-current] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .wb-picker-row.is-selected, .wb-entry-toggle[aria-expanded='true'], .wb-book-results button[aria-current] { outline: 2px solid Highlight; outline-offset: -2px; }
 }

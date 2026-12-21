@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Download, FolderInput, LayoutGrid, List, MessageCircle, Pin, Search, Settings2, Sparkles, Tags, Trash2 } from 'lucide-react'
 import type { ChatCommand, ChatState, Entity, LibraryAction, SessionSummary } from '@chatsupi/core/chat-contracts'
-import { Button } from '../components/ui/button'
+import { Button, IconButton } from '../components/ui/button'
 import { Dialog } from '../components/ui/dialog'
 import { useConfirm } from '../components/ui/confirm-dialog'
 import { EntityAvatar } from './Appearance'
@@ -120,8 +120,8 @@ export function EntityLibrary({ state, initialScene, close, save, remove, openSe
               <input autoFocus aria-label={tasks[task]} list="library-suggestions" maxLength={task === 'folder' ? 80 : undefined} value={value} onChange={e => setValue(e.target.value)}
                 placeholder={task === 'folder' ? '输入或选择文件夹，留空移回未分类' : '用逗号分隔，每个标签最多 40 字'} />
               <datalist id="library-suggestions">{(task === 'folder' ? folders : tags).map(name => <option key={name} value={name} />)}</datalist>
+              <Button type="button" variant="secondary" onClick={() => setTask(undefined)}>取消</Button>
               <Button type="submit" disabled={task !== 'folder' && (!inputTags.length || inputTags.some(t => t.length > 40))}>{task === 'folder' && !value.trim() ? '移回未分类' : tasks[task]}</Button>
-              <Button type="button" variant="quiet" onClick={() => setTask(undefined)}>取消</Button>
             </form> : <>
               <Button variant="secondary" onClick={() => begin('folder')}><FolderInput size={15} />移动</Button>
               <Button variant="secondary" onClick={() => begin('addTags')}><Tags size={15} />添加标签</Button>
@@ -178,9 +178,9 @@ export function EntityLibrary({ state, initialScene, close, save, remove, openSe
                 {sessions.map(s => <option key={s.id} value={s.id}>{s.title}</option>)}
               </select>}
               {!sceneId && <button className="text-button" type="button" onClick={open}><MessageCircle size={13} />{latest ? '继续对话' : '开始单聊'}</button>}
-              <button className="icon-button" title="实体设置" aria-label={`实体设置：${name}`} onClick={() => edit(entity)}><Settings2 size={15} /></button>
-              <button className="icon-button" title="让助手调整此实体" aria-label={`让助手调整实体：${name}`} onClick={() => void guide({ target: { kind: 'entity', id, label: name } })}><Sparkles size={15} /></button>
-              <button className="icon-button" title="删除实体" aria-label={`删除实体：${name}`} onClick={() => setDeleting({ kind: 'entity', entity, sessions })}><Trash2 size={14} /></button>
+              <IconButton title="实体设置" aria-label={`实体设置：${name}`} onClick={() => edit(entity)}><Settings2 size={15} /></IconButton>
+              <IconButton title="让助手调整此实体" aria-label={`让助手调整实体：${name}`} onClick={() => void guide({ target: { kind: 'entity', id, label: name } })}><Sparkles size={15} /></IconButton>
+              <IconButton tone="danger" title="删除实体" aria-label={`删除实体：${name}`} onClick={() => setDeleting({ kind: 'entity', entity, sessions })}><Trash2 size={14} /></IconButton>
             </div>
           </article>
         })}</div>

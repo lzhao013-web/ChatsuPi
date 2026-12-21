@@ -162,9 +162,9 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
           </div>
           {!saved && <button type="button" className="text-button" disabled={lastModelConnection} onClick={() => setRemovingConnection(true)}>移除此草稿</button>}
           {saved && <>
-            <button type="button" className="connection-toggle secondary-button" aria-expanded={showFields} onClick={() => setEditing(!showFields)}>
+            <Button type="button" variant="secondary" size="sm" className="connection-toggle" aria-expanded={showFields} onClick={() => setEditing(!showFields)}>
               连接与凭据<ChevronDown size={15} aria-hidden="true" />
-            </button>
+            </Button>
             <p className="hint">{connection.kind === 'anthropic' ? 'Anthropic 官方接口' : connection.kind === 'google-gemini' ? 'Google Gemini 官方接口' : vertex ? 'Google Cloud Vertex AI' : subscription ? 'ChatGPT 订阅 · OpenAI Responses' : go ? 'OpenCode Go' : `OpenAI 兼容接口 · ${connection.baseUrl}`}</p>
           </>}
         </header>
@@ -204,8 +204,8 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
           </>}
           {subscription && <>
             <div className="flex flex-wrap gap-2">
-              <Button type="button" variant={signedIn ? 'secondary' : 'primary'} disabled={loginNeedsSave} onClick={() => loginChatGpt(selected)}>{signedIn ? '重新登录 ChatGPT' : '登录 ChatGPT'}</Button>
-              {signedIn && <Button type="button" variant="secondary" onClick={() => void (async () => {
+              <Button type="button" variant={signedIn ? 'secondary' : 'tinted'} disabled={loginNeedsSave} onClick={() => loginChatGpt(selected)}>{signedIn ? '重新登录 ChatGPT' : '登录 ChatGPT'}</Button>
+              {signedIn && <Button type="button" variant="danger-soft" onClick={() => void (async () => {
                 if (await ask({ title: '断开 ChatGPT 连接？', description: '将删除这条连接的本机登录凭据，模型配置和聊天记录会保留。', confirmLabel: '断开连接' })) {
                   await act(() => save({ type: 'connection.chatgpt', connectionId: selected, action: 'disconnect' }))
                 }
@@ -217,7 +217,7 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
             <div className="settings-credential-row">
               <label>API Key<input type="password" autoComplete="off" placeholder={signedIn ? '输入新 Key 以替换已保存凭据' : '输入 API Key'} value={keys[selected] ?? ''} onChange={(event) => changeKey(selected, event.target.value)} /></label>
               {saved && <Button type="button" variant="secondary" disabled={connectionDirty || !keys[selected]?.trim()} onClick={() => void act(async () => { await save({ type: 'connection.key', connectionId: selected, key: keys[selected].trim() }); changeKey(selected, '') })}>保存凭据</Button>}
-              {saved && signedIn && <Button type="button" variant="quiet" onClick={() => void (async () => {
+              {saved && signedIn && <Button type="button" variant="danger-quiet" onClick={() => void (async () => {
                 if (await ask({
                   title: '删除连接凭据？',
                   description: `确定删除“${connection.name || '当前连接'}”的 API Key 吗？`,
@@ -253,7 +253,7 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
           <div className="provider-model-actions">
             <h4>模型 <span>{models.length}</span></h4>
             {!go && <Button variant="quiet" onClick={manual}><Plus size={14} aria-hidden="true" />手动添加模型</Button>}
-            <Button variant={models.length ? 'secondary' : 'primary'} disabled={fetching || connectionDirty || saveKeyBeforeFetch}
+            <Button variant={models.length ? 'secondary' : 'tinted'} disabled={fetching || connectionDirty || saveKeyBeforeFetch}
               onClick={() => void fetchModels()}>{fetching ? '正在读取…' : localCatalog ? '查看内置模型' : '获取模型列表'}</Button>
           </div>
           {connectionDirty ? <p className="hint mb-3">先点击“保存并继续”，再读取模型列表。</p>
@@ -275,7 +275,7 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
                   上限未知时
                   <select aria-label="上限未知时的最大输出" value={batchOutput} onChange={(event) => setBatchOutput(Number(event.target.value))}>{outputOptions}</select>
                 </label>}
-                <Button type="button" className="available-model-add" disabled={!selectedModels.length} onClick={() => void addModels(selectedModels, hasUnknownOutput ? batchOutput : undefined)}>添加所选模型{selectedModels.length ? ` (${selectedModels.length})` : ''}</Button>
+                <Button type="button" variant="tinted" size="sm" disabled={!selectedModels.length} onClick={() => void addModels(selectedModels, hasUnknownOutput ? batchOutput : undefined)}>添加所选模型{selectedModels.length ? ` (${selectedModels.length})` : ''}</Button>
               </div>
             </div>
           </section>}

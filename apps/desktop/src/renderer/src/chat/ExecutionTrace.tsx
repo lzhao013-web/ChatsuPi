@@ -92,8 +92,8 @@ function DenyApproval({ label, disabled, deny, toolLabel }: { label: string; dis
   const [reason, setReason] = useState('')
   return <div className="tool-approval-denial">
     <input type="text" aria-label="拒绝理由（选填）" placeholder="拒绝理由（选填，发给模型）" disabled={disabled} value={reason} onChange={event => setReason(event.target.value)} />
-    <Button type="button" variant="quiet" className="tool-approval-deny" disabled={disabled} onClick={() => deny(reason, 'deny')}>{label}</Button>
-    {toolLabel && <Button type="button" variant="quiet" className="tool-approval-deny" disabled={disabled} title={`同时拒绝本轮后续所有「${toolLabel}」调用`} onClick={() => deny(reason, 'deny-run')}>本轮拒绝此工具</Button>}
+    <Button type="button" variant="danger-quiet" className="shrink-0" disabled={disabled} onClick={() => deny(reason, 'deny')}>{label}</Button>
+    {toolLabel && <Button type="button" variant="danger-quiet" className="shrink-0" disabled={disabled} title={`同时拒绝本轮后续所有「${toolLabel}」调用`} onClick={() => deny(reason, 'deny-run')}>本轮拒绝此工具</Button>}
   </div>
 }
 function changeFailureText(call: ToolCallRecord) {

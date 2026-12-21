@@ -84,7 +84,7 @@ export function WorldBookSelectionFields({ binding: group, books, selection, sho
     </>}
     <div className="wb-mode-field">
       {showModeLabel && <span className="wb-field-label" id={modeLabelId}>选书方式</span>}
-      <div className="wb-mode-switch" role="radiogroup" aria-label={showModeLabel ? undefined : '选书方式'} aria-labelledby={showModeLabel ? modeLabelId : undefined} onKeyDown={(event) => {
+      <div className="ui-segments is-equal wb-mode-switch" role="radiogroup" aria-label={showModeLabel ? undefined : '选书方式'} aria-labelledby={showModeLabel ? modeLabelId : undefined} onKeyDown={(event) => {
         if (!['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'].includes(event.key)) return
         const radios = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]:not(:disabled)')]
         const index = radios.indexOf(event.target as HTMLButtonElement)
@@ -106,7 +106,7 @@ export function WorldBookSelectionFields({ binding: group, books, selection, sho
             data-mode={option.value}
             tabIndex={active ? 0 : -1}
             disabled={disabled}
-            className={`wb-mode-option ${active ? 'is-active' : ''}`}
+            className={active ? 'is-active' : undefined}
             onClick={() => selection.changeMode(option.value)}
           >{shared && option.value === 'default' ? '跟随场景默认' : option.label}</button>
         })}
