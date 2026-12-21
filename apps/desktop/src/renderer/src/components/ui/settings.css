@@ -1,7 +1,7 @@
 .settings-section { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap-controls); min-width: 0; }
 .settings-rows { display: grid; min-width: 0; gap: 2px; }
 .settings-rows > * { min-width: 0; }
-label.setting-row, div.setting-row { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 8px 16px; min-width: 0; min-height: var(--control-large); }
+label.setting-row, div.setting-row, button.setting-row { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 8px 16px; min-width: 0; min-height: var(--control-large); }
 div.setting-row > label { display: inline; font-size: var(--ui-body); }
 .app-dialog .setting-row > select:not([multiple], [size]),
 .app-dialog .setting-row > input[type=number],
@@ -151,7 +151,7 @@ div.setting-row > label { display: inline; font-size: var(--ui-body); }
 .resource-item { position: relative; display: grid; align-content: center; gap: 3px; min-width: 0; width: 100%; padding: 8px 12px; border-radius: var(--radius-item); text-align: start; overflow-wrap: anywhere; }
 .resource-item > strong { font-size: var(--ui-body); font-weight: 600; }
 .resource-item > small { font-size: var(--ui-meta); color: var(--muted-foreground); }
-.resource-item:where(:hover:not(:disabled)) { background: var(--control-wash); }
+button.resource-item:where(:hover:not(:disabled)) { background: var(--control-wash); }
 .resource-item:is([aria-pressed='true'], [aria-current='true']) { background: var(--primary-soft); color: var(--primary-soft-foreground); }
 .resource-item:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 @media (max-width: 759px) {
@@ -199,6 +199,7 @@ div.setting-row > label { display: inline; font-size: var(--ui-body); }
   opacity: .55;
   transition: opacity .14s ease;
 }
+.setting-row:is(:hover, :focus-within) .order-actions-fallback,
 [data-draggable='true']:hover .order-actions-fallback,
 [data-draggable='true']:focus-within .order-actions-fallback {
   opacity: 1;
