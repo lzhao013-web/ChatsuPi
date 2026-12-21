@@ -4,6 +4,32 @@ import { assistant, responseStream } from '../../test-fixtures/pi'
 import { createHarness } from '../../test-fixtures/chat-service'
 
 describe('场景中的记忆与工具授权', () => {
+  it('复制会话支持空会话，保留已选消息和设置，不复制历史请求或授权', async () => {
+    const { service, sessionId, planToolThenAnswer, sharedId, waitRun } = await createHarness()
+    const copy = async () => {
+      const source = (await service.load(sessionId)).session!
+      const result = await service.command({ type: 'session.fork', sessionId, version: source.version, messageId: null })
+      if (result.kind !== 'session') throw new Error('未创建副本')
+      const state = await service.load(result.id)
+      expect(state.session?.title).toBe(`${source.title} · 副本`)
+      expect(state.session?.settings).toEqual(source.settings)
+      expect(state.session?.messages.map(m => m.text)).toEqual(source.messages.map(m => m.text))
+      expect(state.executions).toEqual([])
+      expect(state.toolGrants).toEqual([])
+      expect((await service.load(sessionId)).session).toEqual(source)
+      return state.session!
+    }
+    expect((await copy()).messages).toEqual([])
+    planToolThenAnswer([{ id: 'read', args: { operation: 'read', book: sharedId, key: 'pref' } }], '已查阅')
+    const source = (await service.load(sessionId)).session!
+    const result = await service.command({ type: 'send', sessionId, version: source.version, text: '查看偏好' })
+    if (result.kind !== 'run') throw new Error('未启动运行')
+    const finished = await waitRun(result.id)
+    expect(finished.toolGrants.length).toBeGreaterThan(0)
+    const copied = await copy()
+    expect(copied.forkBaseMessageId).toBe(finished.session!.messages.at(-1)?.id)
+  })
+
   it('读取记忆只推送调用、审批、步骤和历史增量，写入记忆才要求重读会话', async () => {
     const { service, sessionId, sharedId, waitRun, planToolThenAnswer, events } = await createHarness()
     planToolThenAnswer([

@@ -210,7 +210,7 @@ export const chatCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('session.create'), entityId: id, title: name.optional(), asInitial: z.literal(true).optional() }).strict(),
   z.strictObject({ type: z.literal('session.initial'), ...sessionTarget, title: sessionTitleSchema.optional(), replace: z.strictObject({ id, revision: version }).optional() }),
   z.strictObject({ type: z.literal('initial.manage'), ownerId: id, id, revision: version, action: initialActionSchema }),
-  z.strictObject({ type: z.literal('session.fork'), ...sessionTarget, messageId: id }),
+  z.strictObject({ type: z.literal('session.fork'), ...sessionTarget, messageId: id.nullable() }),
   z.object({ type: z.literal('session.rename'), sessionId: id, title: sessionTitleSchema }).strict(),
   z.object({ type: z.literal('session.generate-title'), sessionId: id }).strict(),
   z.strictObject({ type: z.literal('session.visit'), sessionId: id }),

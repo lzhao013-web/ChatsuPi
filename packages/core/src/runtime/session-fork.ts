@@ -95,22 +95,22 @@ function copySessionMemory(store: ChatStore, source: Session, id: string, runs: 
   return kept ? `以下会话记忆无法安全回滚，保留分叉时的内容：${kept}。` : null
 }
 
-export function forkSession(store: ChatStore, registry: ModuleRegistry, global: GlobalConfiguration, source: Session, messageId: string) {
+export function forkSession(store: ChatStore, registry: ModuleRegistry, global: GlobalConfiguration, source: Session, messageId: string | null) {
   store.library.assertScope(source.scene?.memberIds ?? [source.entityId], source.scene?.id)
-  const end = source.messages.findIndex(({ id }) => id === messageId)
-  if (end < 0) throw new Error('分叉点不属于当前会话或已删除')
+  const end = messageId === null ? source.messages.length - 1 : source.messages.findIndex(({ id }) => id === messageId)
+  if (messageId !== null && end < 0) throw new Error('分叉点不属于当前会话或已删除')
   const id = randomUUID(), notes = new Set<string>()
   const prefix = source.messages.slice(0, end + 1)
   const kept = new Map(prefix.map((message) => [message.id, message]))
   const removed = new Set(source.messages.slice(end + 1).map(({ id }) => id))
-  const suffix = ' · 分叉'
+  const suffix = messageId === null ? ' · 副本' : ' · 分叉'
   const title = source.title.slice(0, sessionTitleMaxLength - suffix.length).replace(/[\uD800-\uDBFF]$/u, '').trimEnd() + suffix
   const messages = prefix.map((message) => {
     const copy = { ...message, runId: null }
     delete copy.replyEdits
     return copy
   })
-  const base = { ...source, id, title, version: 1, forkBaseMessageId: messageId, messages }
+  const base = { ...source, id, title, version: 1, forkBaseMessageId: messages.at(-1)?.id, messages }
   if (source.forkBaseMessageId && !kept.has(source.forkBaseMessageId)) notes.add('保留的消息不含上次分叉点，已折叠的早期状态无法还原。')
   const runs = runsAtCut(source.messages, end, store.executions(source.id))
   const status = new StatusStore(store.db)
