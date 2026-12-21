@@ -1,9 +1,19 @@
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, open, readdir, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { entityFileSchema, type EntityFile } from '@chatsupi/core/exchange'
 import { sanitizeExportName, writeNativeJsonFile } from './entity-file'
+
+vi.mock(import('node:fs/promises'), async importOriginal => {
+  const fs = await importOriginal()
+  return { ...fs, open: vi.fn(fs.open) }
+})
+
+async function expectExportClosed() {
+  const handle = await vi.mocked(open).mock.results[0].value
+  expect(handle.fd, '导出结束时 FileHandle 应已关闭，不能留给垃圾回收器再次关闭').toBe(-1)
+}
 
 const imageA = '11111111-1111-4111-8111-111111111111'
 const imageB = '22222222-2222-4222-8222-222222222222'
@@ -37,6 +47,7 @@ describe('实体分享包流式写出', () => {
     })
     const destination = join(dir, 'entity.json')
     await writeNativeJsonFile(destination, file)
+    await expectExportClosed()
     const raw = await readFile(destination, 'utf8')
     expect(entityFileSchema.parse(JSON.parse(raw))).toEqual(file)
     expect(await readdir(dir)).toEqual(['entity.json'])
@@ -55,6 +66,7 @@ describe('实体分享包流式写出', () => {
     })
     const destination = join(dir, 'too-big.json')
     await expect(writeNativeJsonFile(destination, file, { limitBytes: 512 })).rejects.toThrow('128 MiB')
+    await expectExportClosed()
     expect(await readdir(dir)).toEqual([])
   })
 

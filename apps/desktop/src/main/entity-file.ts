@@ -1,4 +1,3 @@
-import { createWriteStream } from 'node:fs'
 import { open, rename, rm, writeFile } from 'node:fs/promises'
 import { appearanceImageIds } from '@chatsupi/core/appearance'
 import type { Entity, ModuleInstance, Scene } from '@chatsupi/core/chat-contracts'
@@ -136,7 +135,7 @@ export async function writeNativeJsonFile(
   const { images, recordings, ...metaContent } = file.content
   const temporary = options.exclusive ? destination : `${destination}.pending-${process.pid}-${Date.now()}`
   const handle = await open(temporary, options.exclusive ? 'wx' : 'w', 0o600)
-  const stream = createWriteStream(temporary, { fd: handle.fd, encoding: 'utf8', autoClose: true })
+  const stream = handle.createWriteStream({ encoding: 'utf8' })
   let written = 0
   const writeChunk = async (chunk: string) => {
     written += Buffer.byteLength(chunk, 'utf8')
