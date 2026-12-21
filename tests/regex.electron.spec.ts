@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto'
 import type { ChatCommand } from '@chatsupi/core/chat-contracts'
 import type { RegexRule } from '@chatsupi/core/regex-contracts'
 import { configureModel } from './fixtures/global-config'
-import { openEntitySettings } from './fixtures/entity-actions'
+import { openEntityModules } from './fixtures/entity-actions'
 import { openSession } from './fixtures/session-navigation'
 
 let app: ElectronApplication, page: Page, profile: string, sessionId: string, instanceId: string
@@ -170,7 +170,7 @@ test('当前流式显示使用冻结规则，运行结束后的聊天使用当�
 })
 
 test('可从通用表单编辑排序并测试捕获组，测试不写入会话', async () => {
-  await openEntitySettings(page, '正则实体')
+  await openEntityModules(page, '正则实体')
   await page.getByRole('button', { name: '配置正则处理', exact: true }).click()
   await page.getByRole('button', { name: '添加规则', exact: true }).click()
   const row = page.getByRole('region', { name: '规则 #5', exact: true })

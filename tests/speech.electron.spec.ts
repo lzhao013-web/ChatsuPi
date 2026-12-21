@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { ChatCommand } from '@chatsupi/core/chat-contracts'
 import { configureModel } from './fixtures/global-config'
-import { openEntitySettings } from './fixtures/entity-actions'
+import { openEntityModules } from './fixtures/entity-actions'
 import { openSession } from './fixtures/session-navigation'
 
 function audio(period = 50) {
@@ -255,8 +255,7 @@ test('角色语音导入参考音频，手动检查台词，自动生成和播�
     const voices = (await load()).global.voiceLibrary!
     const mainVoice = voices.find(({ name }) => name === '主角音色')!
     const guestVoice = voices.find(({ name }) => name === '配角音色')!
-    await openEntitySettings(page, '配音角色')
-    await page.getByRole('tab', { name: '模块装配', exact: true }).click()
+    await openEntityModules(page, '配音角色')
     await page.getByRole('button', { name: '配置角色语音', exact: true }).click()
     await page.getByRole('combobox', { name: '主音色', exact: true }).selectOption(mainVoice.id)
     await expect(page.getByLabel('试听主音色')).toBeVisible()
@@ -329,6 +328,7 @@ test('角色语音导入参考音频，手动检查台词，自动生成和播�
     await expect(player).toHaveAttribute('src', new RegExp(`${first.id}\\.wav$`))
     failSpeech = false
     await page.getByRole('button', { name: '会话设置', exact: true }).click()
+    await page.getByRole('tab', { name: '对话显示' }).click()
     await page.getByLabel('回复语音模式').selectOption('play')
     await page.getByRole('switch', { name: '自动拟写表演指导', exact: true }).check()
     await page.getByLabel('默认表演指导模型').selectOption(guideProfileId)
@@ -449,8 +449,7 @@ test('角色语音导入参考音频，手动检查台词，自动生成和播�
     expect(chatModels).not.toHaveLength(0)
     expect(new Set(chatModels)).toEqual(new Set(['chat-model']))
 
-    await openEntitySettings(page, '配音角色')
-    await page.getByRole('tab', { name: '模块装配', exact: true }).click()
+    await openEntityModules(page, '配音角色')
     await page.getByRole('button', { name: '配置角色语音', exact: true }).click()
     await page.getByRole('button', { name: '添加说话人', exact: true }).click()
     await page.getByLabel('说话人名称').fill('路人')
@@ -543,7 +542,7 @@ test('角色语音导入参考音频，手动检查台词，自动生成和播�
     expect(spoken).toHaveLength(14)
     const originalLibrary = (await load()).global
     await expect(command({ type: 'global.save', config: { ...originalLibrary, voiceLibrary: [mainVoice] } })).rejects.toThrow('实体「配音角色」 · 路人')
-    await openEntitySettings(page, '配音角色')
+    await openEntityModules(page, '配音角色')
     await page.getByRole('button', { name: '配置角色语音', exact: true }).click()
     await page.getByRole('button', { name: '打开音色库', exact: true }).click()
     await library().getByRole('button', { name: '配角音色', exact: true }).click()

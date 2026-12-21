@@ -818,6 +818,7 @@ test('界面全局添加人设与模型，会话只能选择资源，不显示 K
   const state = await load(id)
   expect(state.global.models.find((model) => model.name === '界面模型')!.connectionId).toBe(connectionId)
   await page.getByRole('button', { name: '会话设置', exact: true }).click()
+  await page.getByRole('tab', { name: '模型与人设', exact: true }).click()
   await page.getByRole('combobox', { name: '使用模型', exact: true }).selectOption(state.global.models.find((item) => item.name === '界面模型')!.id)
   await page.getByRole('combobox', { name: '使用用户人设', exact: true }).selectOption(state.global.personas.find((item) => item.name === '界面用户')!.id)
   await expect(page.getByLabel('API Key', { exact: true })).toHaveCount(0); await expect(page.getByLabel('最大输出 Token', { exact: true })).toHaveCount(0)

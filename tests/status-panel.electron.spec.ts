@@ -9,7 +9,7 @@ import { join, resolve } from 'node:path'
 import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
 import { statusPanelSchema, type StatusChanges, type StatusPanel } from '@chatsupi/core/status-panel'
 import { configureModel } from './fixtures/global-config'
-import { openEntitySettings } from './fixtures/entity-actions'
+import { openEntityModules } from './fixtures/entity-actions'
 import { openSession } from './fixtures/session-navigation'
 import { captureWindow } from './fixtures/capture-window'
 
@@ -50,7 +50,7 @@ async function openLibrary() {
   return settings
 }
 async function chooseStyle(name: string) {
-  await openEntitySettings(page, '面板实体')
+  await openEntityModules(page, '面板实体')
   const settings = page.getByRole('dialog', { name: '实体设置' })
   await settings.getByRole('button', { name: '配置状态面板', exact: true }).click()
   await settings.getByLabel('使用状态面板').selectOption({ label: name })
@@ -442,7 +442,7 @@ test('绑定实体公开内容：同款面板跟随所属成员，正文覆盖�
   group.fields = []; state.global.chatPreferences.autoSessionTitle = false
   await command({ type: 'global.save', config: state.global })
   await command({ type: 'entity.save', ...entity, appearance: { avatar: null, cover: null, portrait: img }, confirmedRemovedIds: [], confirmedSessionIds: [] })
-  await page.reload(); await openSession(page, '面板会话'); await openEntitySettings(page, entity.name)
+  await page.reload(); await openSession(page, '面板会话'); await openEntityModules(page, entity.name)
   const settings = page.getByRole('dialog', { name: '实体设置' })
   await settings.getByRole('button', { name: '配置状态面板', exact: true }).click()
   await settings.getByLabel('使用状态面板').selectOption({ label: '公开资料面板' })
@@ -540,7 +540,7 @@ test('面板更新方式同时切换状态、选项和投递，外部调用使�
   await command({ type: 'global.save', config: global })
   for (const mode of ['tool', 'external'] as const) {
     await page.reload(); await openSession(page, '面板会话')
-    await openEntitySettings(page, '面板实体')
+    await openEntityModules(page, '面板实体')
     const settings = page.getByRole('dialog', { name: '实体设置' })
     await settings.getByRole('button', { name: '配置状态面板', exact: true }).click()
     await settings.getByLabel('面板更新方式').selectOption(mode)
@@ -983,7 +983,7 @@ test('库里从零生成和迭代，只在主动选择时发送已保存角色�
   const empty = await command({ type: 'entity.create', name: '空白实体', presetId: null })
   if (empty.kind !== 'entity') throw new Error('未创建空白实体')
   await page.reload()
-  await openEntitySettings(page, '空白实体')
+  await openEntityModules(page, '空白实体')
   await page.getByRole('button', { name: '添加模块', exact: true }).click()
   const picker = page.getByRole('dialog', { name: '添加模块', exact: true })
   await expect(picker.getByRole('button', { name: '添加行程仪表' })).toHaveCount(0)
@@ -1158,7 +1158,7 @@ test('交互面板：试用不会写入会话，正式动作保存属性并参�
   await editor.getByRole('button', { name: '应用到库草稿' }).click()
   await settings.getByRole('button', { name: '保存全局设置' }).click()
   await expect(settings).not.toBeVisible()
-  await openEntitySettings(page, '面板实体')
+  await openEntityModules(page, '面板实体')
   const entitySettings = page.getByRole('dialog', { name: /实体设置$/u })
   await entitySettings.getByRole('button', { name: '配置状态面板', exact: true }).click()
   await entitySettings.getByLabel('使用状态面板').selectOption({ label: '旅行角色卡' })

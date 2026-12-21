@@ -8,7 +8,8 @@ import { templateReferences } from '@chatsupi/core/templates'
 import { Button } from '../components/ui/button'
 import { Dialog } from '../components/ui/dialog'
 import { useConfirm } from '../components/ui/confirm-dialog'
-import { GlobalSettings, type SettingsPage } from './GlobalSettings'
+import { SettingsWorkspace } from './SettingsWorkspace'
+import type { SettingsPage } from './global-pages'
 import { EntityAvatar } from './Appearance'
 import { ModelOptions } from './ModelOptions'
 import { templateFields } from './module-template-fields'
@@ -134,7 +135,7 @@ export function CreateEditor({ state, initialSource, scene, create, save, close 
     } catch (cause) { setError(cause instanceof Error ? cause.message : '创建失败') }
     finally { setSubmitting(false) }
   }
-  if (manage) return <GlobalSettings state={state} save={save} initialPage={manage} returnLabel="返回新建实体" close={() => setManage(null)} />
+  if (manage) return <SettingsWorkspace state={state} save={save} initial={{ kind: 'global', initialPage: manage }} returnLabel="返回新建实体" close={() => setManage(null)} />
   return <><Dialog title={scene ? '新建场景专属实体' : '新建实体'} bare className="module-editor-dialog create-entity-dialog" onClose={() => void cancel()}>
     <form id={formId} className="module-editor-form" onSubmit={(event) => { event.preventDefault(); void submit() }}>
       <fieldset disabled={busy} className="module-editor-form">

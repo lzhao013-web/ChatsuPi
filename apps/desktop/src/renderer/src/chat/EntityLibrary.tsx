@@ -7,7 +7,7 @@ import { useConfirm } from '../components/ui/confirm-dialog'
 import { EntityAvatar } from './Appearance'
 import { DeleteDialog, type DeleteTarget } from './DeleteDialog'
 import { InitialDialog } from './InitialSessions'
-import { EntityEditor } from './EntityEditor'
+import { SettingsWorkspace } from './SettingsWorkspace'
 import { sceneLabel, sidebarEntities } from './entity-library'
 import type { OpenGuide } from './WorkspaceDialogs'
 import './entity-library.css'
@@ -187,7 +187,7 @@ export function EntityLibrary({ state, initialScene, close, save, remove, openSe
       </fieldset>
     </Dialog>
     {startId && <InitialDialog state={state} ownerId={startId} save={async command => { await save(command); close() }} close={() => setStartId(undefined)} />}
-    {editing && <EntityEditor state={state} entity={editing} save={save} close={() => edit(undefined)} />}
+    {editing && <SettingsWorkspace state={state} initial={{ kind: 'entity', entity: editing }} remove={remove} save={save} returnLabel="返回实体库" close={() => edit(undefined)} />}
     {deleting && <DeleteDialog target={deleting} initialSessions={state.initialSessions} remove={remove} close={() => setDeleting(undefined)} />}
     {confirmDialog}
   </>

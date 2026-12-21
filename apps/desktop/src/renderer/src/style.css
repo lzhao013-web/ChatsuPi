@@ -222,7 +222,7 @@
 :is(:root, .app-dialog)[data-theme='dark'] .avatar[data-tone='2'] { --avatar-bg: #382e1e; --avatar-fg: #e2c58a; }
 :is(:root, .app-dialog)[data-theme='dark'] .avatar[data-tone='3'] { --avatar-bg: #382524; --avatar-fg: #e1b0ac; }
 :is(:root, .app-dialog)[data-theme='dark'] .avatar[data-tone='4'] { --avatar-bg: #232d35; --avatar-fg: #afc6d8; }
-body { margin: 0; min-width: 440px; }
+body { margin: 0; min-width: 0; }
 * { box-sizing: border-box; }
 @media (forced-colors: none) {
   ::-webkit-scrollbar { width: 10px; height: 10px; }
@@ -302,9 +302,20 @@ pre { margin: 8px 0 0; max-height: 280px; overflow: auto; font-family: var(--fon
 .app-dialog-footer > [role='alert'] { max-height: 92px; overflow-y: auto; }
 .app-dialog-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--gap-controls); }
 .app-dialog::backdrop { background: var(--backdrop); backdrop-filter: blur(3px); }
-.global-settings-dialog { width: min(1100px, calc(100vw - 32px)); height: min(790px, calc(100dvh - 48px)); max-height: calc(100dvh - 48px); padding: 0; overflow: hidden; }
-.global-settings-dialog[open] { display: flex; flex-direction: column; }
+.settings-dialog { width: min(1100px, calc(100vw - 32px)); height: min(790px, calc(100dvh - 48px)); max-height: calc(100dvh - 48px); padding: 0; overflow: clip; }
+.settings-dialog[open] { display: flex; flex-direction: column; }
 .settings-layout { display: grid; grid-template-columns: 196px minmax(0, 1fr); flex: 1; min-height: 0; }
+.settings-panes { display: flex; min-height: 0; min-width: 0; }
+.settings-panes:only-child { grid-column: 1 / -1; }
+.settings-panes > .settings-workspace { flex: 1; }
+.settings-workspace[hidden] { display: none; }
+.settings-nav-section + .settings-nav-section { margin-top: 8px; }
+.settings-nav-summary { display: flex; width: 100%; min-height: 32px; align-items: center; gap: 6px; padding: 5px 8px; border-radius: var(--radius-control); color: var(--muted-foreground); font-weight: 600; font-size: var(--ui-meta); }
+button.settings-nav-summary:hover { background: var(--control-wash); }
+.settings-nav-summary > svg { flex: none; }
+.settings-nav-summary[aria-expanded=true] > svg { transform: rotate(90deg); }
+.settings-nav-summary + div .settings-nav-group > button { padding-inline-start: 18px; }
+.settings-nav-section .settings-nav-group > button > small { color: var(--muted-foreground); font-size: var(--ui-meta); }
 .settings-navigation { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-right: 1px solid var(--border); background: var(--surface-muted); user-select: none; }
 .settings-nav-header { flex: none; display: grid; gap: 8px; padding: 14px 12px 10px; }
 .settings-nav-bar { display: flex; align-items: center; gap: 6px; padding-inline: 4px; min-height: 28px; }
@@ -329,7 +340,7 @@ pre { margin: 8px 0 0; max-height: 280px; overflow: auto; font-family: var(--fon
 .settings-desktop-close { flex: none; margin-inline-start: auto; }
 .settings-tag { flex: none; width: fit-content; padding: 3px 7px; border-radius: var(--radius-small); background: var(--surface-muted); color: var(--muted-foreground); font-size: var(--ui-meta); white-space: nowrap; user-select: none; }
 .settings-page-header > .settings-tag { margin-top: 3px; }
-.settings-content { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; display: flex; flex-direction: column; gap: var(--gap-sections); padding: 18px var(--dialog-gutter) var(--gap-sections); }
+.settings-content:not([hidden]) { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; display: flex; flex-direction: column; gap: var(--gap-sections); padding: 18px var(--dialog-gutter) var(--gap-sections); }
 .settings-content > * { flex-shrink: 0; }
 .settings-feedback { flex: none; margin: 0 var(--dialog-gutter) 12px; max-height: 130px; overflow-y: auto; }
 .settings-notice { color: var(--success); font-size: var(--ui-small); line-height: 1.7; }
@@ -350,18 +361,16 @@ pre { margin: 8px 0 0; max-height: 280px; overflow: auto; font-family: var(--fon
   .app-dialog { --dialog-gutter: var(--gap-fields); max-height: calc(100dvh - 24px); width: calc(100vw - 24px); border-radius: var(--radius-panel); }
   .app-dialog-header { padding-block: 14px 12px; }
   .app-dialog-body { padding-block: 16px 20px; }
-  .global-settings-dialog { height: calc(100dvh - 24px); max-height: calc(100dvh - 24px); width: calc(100vw - 24px); border-radius: var(--radius-panel); }
-  .settings-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-  .settings-navigation { display: grid; gap: 5px; padding: 8px 12px; border-right: 0; border-bottom: 1px solid var(--border); overflow: hidden; }
-  .settings-nav-header { display: none; }
-  .settings-nav-scroll { display: grid; gap: 5px; padding: 0; overflow: hidden; }
-  .settings-nav-group { display: flex; align-items: center; gap: 4px; overflow-x: auto; min-width: 0; }
-  .settings-nav-group + .settings-nav-group { margin-top: 0; }
-  .settings-nav-group > h3 { flex: none; margin: 0 6px 0 2px; }
-  .settings-nav-group > button { width: auto; flex: none; min-height: var(--control-height); margin: 0; padding: 6px 12px; gap: 6px; font-size: var(--ui-small); }
-  .settings-nav-group > button > svg { width: 14px; height: 14px; }
-  .settings-desktop-close { display: none; }
-  .settings-page-header { min-height: 0; padding: 12px 16px; gap: 10px; }
+  .settings-dialog { height: calc(100dvh - 24px); max-height: calc(100dvh - 24px); width: calc(100vw - 24px); border-radius: var(--radius-panel); }
+  .settings-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+  .settings-layout:not([data-compact-nav]) .settings-panes, .settings-layout[data-compact-nav] .settings-navigation { display: none; }
+  .settings-navigation { padding: 8px 12px; border-right: 0; }
+  .settings-nav-header { padding: 0 0 6px; }
+  .settings-nav-bar { display: none; }
+  .settings-nav-scroll { padding: 0; }
+  .settings-nav-group > button { min-height: var(--control-large); }
+  .settings-desktop-close, .settings-desktop-back, .settings-panes:only-child .settings-page-header { display: none; }
+  .settings-page-header { min-height: 0; padding: 10px 16px; gap: 10px; }
   .settings-content { padding: 12px 12px 20px 16px; gap: 20px; }
   .settings-feedback { margin: 0 16px 12px; }
   .settings-footer { gap: var(--gap-controls); }

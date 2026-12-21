@@ -5,7 +5,8 @@ import { Button } from '../components/ui/button'
 import { Dialog } from '../components/ui/dialog'
 import { useConfirm } from '../components/ui/confirm-dialog'
 
-export function SessionTitleEditor({ session, save, close }: {
+export function SessionTitleEditor({ session, save, close, returnLabel }: {
+  returnLabel?: string
   session: SessionSummary; save: (command: ChatCommand) => Promise<void>; close: () => void
 }) {
   const [title, setTitle] = useState(session.title)
@@ -28,7 +29,7 @@ export function SessionTitleEditor({ session, save, close }: {
     } catch (cause) { setError(cause instanceof Error ? cause.message : '会话标题未更改。') }
     finally { setBusy(null) }
   }
-  return <><Dialog title="重命名会话" onClose={() => void cancel()}
+  return <><Dialog title="重命名会话" {...(returnLabel ? { back: { label: returnLabel, action: cancel } } : { onClose: cancel })}
     footer={<>
       {error && <p role="alert" className="error-box">{error}</p>}
       <div className="flex flex-wrap justify-between gap-2" aria-busy={!!busy}>

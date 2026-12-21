@@ -1,10 +1,6 @@
 /* 会话设置与全局设置子页细节样式 */
 
 /* ── 会话设置弹窗 ── */
-.app-dialog.session-settings-dialog { width: min(660px, calc(100vw - 32px)); }
-.session-settings-content { display: grid; gap: 16px; margin-block-start: 16px; padding-block-start: 16px; border-block-start: 1px solid var(--border); }
-.session-settings-content > .settings-section + .settings-section { padding-top: 16px; }
-.session-settings-dialog .app-dialog-body { overflow-wrap: anywhere; }
 .session-settings-dialog .settings-section-heading { margin-bottom: 0; }
 .session-background .image-picker { flex-direction: row; align-items: center; flex-wrap: wrap; min-height: var(--control-large); }
 .session-background .image-picker > strong { font-size: var(--ui-body); font-weight: inherit; }
@@ -19,15 +15,25 @@
 .directory-input-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .directory-input-row > input { flex: 1; min-width: 0; }
 
-/* ── 全局设置外壳：未保存标记与柔和保存提示条 ── */
-:root:has(:is(.global-settings-dialog, .session-settings-dialog, .create-entity-dialog):modal) { overflow: hidden; }
-.global-settings-dialog .app-dialog-header { justify-content: flex-start; }
-.global-settings-dialog .app-dialog-header:not([data-back]) > button:last-child { margin-left: auto; }
-.settings-category-toggle { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: var(--radius-control); background: var(--surface-muted); color: var(--primary); font-size: var(--ui-body); }
+
+:root:has(:is(.settings-dialog, .create-entity-dialog):modal) { overflow: hidden; }
+.settings-dialog .app-dialog-header { justify-content: flex-start; }
+.settings-dialog .app-dialog-header h2, .settings-page-summary h3, .settings-page-summary p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.settings-page-summary + button { flex: none; }
+.settings-page-summary + button:hover, button.setting-row:hover:enabled { background: var(--control-wash); }
+button.setting-row { padding: 0 8px; border-radius: var(--radius-control); }
+button.setting-row .avatar { width: 26px; height: 26px; }
+.settings-dialog .app-dialog-header:not([data-back]) > button:last-child { margin-left: auto; }
+.settings-category-toggle { display: inline-flex; min-width: 0; max-width: 54%; align-items: center; gap: 6px; padding: 6px 10px; border-radius: var(--radius-control); background: var(--surface-muted); color: var(--primary); font-size: var(--ui-body); }
+.settings-category-toggle > svg { flex: none; }
+.settings-page-header-main > div:not(.ui-segments) { min-width: 0; overflow-wrap: anywhere; }
+.settings-page-header-main > .avatar { width: 36px; height: 36px; }
+.settings-page-header-main > .settings-page-summary { flex: 1 1 170px; }
+.settings-nav-group .avatar { width: 22px; height: 22px; font-size: var(--ui-meta); }
 .settings-category-toggle[aria-expanded=true] svg { transform: rotate(180deg); }
 @media (min-width: 760px) {
-  .global-settings-dialog > .app-dialog-header { display: none; }
-  .global-settings-dialog .settings-category-toggle { display: none; }
+  .settings-dialog > .app-dialog-header { display: none; }
+  .settings-dialog .settings-category-toggle { display: none; }
   .settings-layout .settings-nav-group > button { min-height: clamp(var(--control-height), 4.2dvh, 38px); margin-block: 1px; }
 }
 .settings-layout .settings-page-header { align-items: center; }
@@ -94,14 +100,12 @@
 .typography-preview { padding: 16px; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--background); max-width: 100%; }
 
 @media (max-width: 759px) {
-  .app-dialog.session-settings-dialog { width: calc(100vw - 24px); }
   .directory-input-row { flex-wrap: wrap; }
   .directory-input-row > input { flex-basis: 100%; }
 
-  .settings-nav-dot { margin-left: 2px; }
-  .settings-layout[data-compact-nav] { grid-template-rows: minmax(0, 1fr); }
-  .settings-layout[data-compact-nav] .settings-navigation { display: none; }
-  .settings-layout .settings-page-header { padding-block: 10px; }
+  .settings-page-summary > h3 { display: none; }
+  .settings-layout .settings-page-header:has(.settings-page-summary) { padding-block: 6px; }
+  .settings-page-header-main > .settings-page-summary { flex-basis: 100px; }
   .settings-layout .settings-footer-actions { gap: 6px; }
   .settings-layout .settings-save-state { width: auto; }
   .settings-layout .settings-save-state:empty { display: none; }

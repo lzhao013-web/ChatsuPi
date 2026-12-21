@@ -2,7 +2,7 @@ import type { ContentDraft } from '@chatsupi/core/entity-content'
 import { processingStepSchema } from '@chatsupi/core/processing'
 import { moduleFieldValues } from '@chatsupi/core/character'
 import { CharacterSource, type StoreCharacter } from './CharacterSource'
-import { DragHandle, OrderActions, ResourceItem } from '../components/ui/settings'
+import { DragHandle, OrderActions, ResourceBrowser, ResourceLink, ResourceSwitcher } from '../components/ui/settings'
 import { reorderList, useListReorder } from '../components/ui/use-list-reorder'
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { Ellipsis, Pencil, Plus, Search, Trash2 } from 'lucide-react'
@@ -10,7 +10,7 @@ import { MacroRuntime, renderTemplate, templateReferences } from '@chatsupi/core
 import type { WorldBook } from '@chatsupi/core/world-books'
 import type { ModuleDescriptor } from '@chatsupi/core/preset-contracts'
 import type { GlobalConfiguration } from '@chatsupi/core/configuration'
-import { Button } from '../components/ui/button'
+import { Button, IconButton } from '../components/ui/button'
 import { useActionPopover } from '../components/ui/use-action-popover'
 import { assemblyBindings, ModuleForm, type ModuleFieldPreview } from './ModuleForms'
 import { templateFields } from './module-template-fields'
@@ -123,6 +123,7 @@ export function ModuleAssembly<T extends ModuleEntryItem>({
   change,
   selectedId,
   select,
+  catalogOpen = false,
   openCatalog,
   contentOwner, sceneMemberFields, mode = 'preset', books, manageBooks, manageVoices, manageStatusPanels, installedIds, global, storeCharacter,
 }: {
@@ -135,18 +136,33 @@ export function ModuleAssembly<T extends ModuleEntryItem>({
   change: (items: T[]) => void
   selectedId: string | null
   select: (id: string | null) => void
-  openCatalog: (trigger: HTMLButtonElement) => void
+  catalogOpen?: boolean
+  openCatalog: () => void
   sceneMemberFields?: string[]
   contentOwner?: Omit<ContentDraft, 'instances'>
   installedIds?: string[]; mode?: 'preset' | 'entity'; books?: WorldBook[]; manageBooks?: () => void; manageVoices?: () => void; manageStatusPanels?: () => void
 }) {
   const [ordering, setOrdering] = useState(false)
   const [filter, setFilter] = useState('')
-  const addButton = useRef<HTMLButtonElement>(null), configHeading = useRef<HTMLHeadingElement>(null)
-  const lastSelectedId = useRef(selectedId)
-  const panelId = useId(), headingId = useId()
+  const headingId = useId()
+  const addButton = useRef<HTMLButtonElement>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
+  const catalogOrigin = useRef<{ selectedId: string | null } | null>(null)
+  useLayoutEffect(() => {
+    if (catalogOpen) {
+      catalogOrigin.current = { selectedId }
+      return
+    }
+    const origin = catalogOrigin.current
+    if (!origin) return
+    catalogOrigin.current = null
+    if (origin.selectedId === selectedId) addButton.current?.focus({ preventScroll: true })
+    else {
+      heading.current?.closest('.settings-content')?.scrollTo({ top: 0 })
+      heading.current?.focus({ preventScroll: true })
+    }
+  }, [catalogOpen, selectedId])
   const { rows, bindings } = describeModules(items, identity, modules, global, persona)
-  const selected = rows.find(({ id }) => id === selectedId)
   const update = (id: string, patch: Partial<ModuleEntryItem>) => change(items.map((item) => identity(item) === id ? { ...item, ...patch } : item))
   const totals = new Map<string, number>(), occurrences = new Map<string, number>()
   for (const { name } of items) totals.set(name, (totals.get(name) ?? 0) + 1)
@@ -157,8 +173,9 @@ export function ModuleAssembly<T extends ModuleEntryItem>({
     const duplicate = totals.get(entry.item.name)! > 1
     const name = entry.item.name || '未命名模块'
     const label = duplicate ? `${name} #${occurrence}` : name
-    return { ...entry, index, occurrence, duplicate, label }
+    return { ...entry, index, label }
   })
+  const selected = indexedRows.find(({ id }) => id === selectedId)
   const visibleRows = filterWords.length
     ? indexedRows.filter(({ item, descriptor, label }) => {
       const text = `${label} ${descriptor?.name ?? item.moduleId}`.toLowerCase()
@@ -175,18 +192,9 @@ export function ModuleAssembly<T extends ModuleEntryItem>({
     },
   })
 
-  useLayoutEffect(() => {
-    if (lastSelectedId.current === selectedId) return
-    lastSelectedId.current = selectedId
-    if (selectedId) configHeading.current?.focus()
-    else addButton.current?.focus()
-  }, [selectedId])
-
   const remove = (id: string) => {
-    const index = items.findIndex((item) => identity(item) === id)
-    const next = items[index + 1] ?? items[index - 1]
     change(items.filter((item) => identity(item) !== id))
-    select(next ? identity(next) : null)
+    select(null)
     if (items.length <= 2) setOrdering(false)
   }
 
@@ -204,54 +212,46 @@ export function ModuleAssembly<T extends ModuleEntryItem>({
     config={selected.values} change={(config) => update(selected.id, { config })} bindings={bindings} readOnly={selected.values !== selected.item.config}
     fieldPreviews={selected.previews} mode={mode} books={books} manageBooks={manageBooks} manageVoices={manageVoices} manageStatusPanels={manageStatusPanels} />
 
-  return <section className="module-workbench" aria-label="模块装配">
-    <div className="module-workbench-toolbar">
-      <h3>已装配模块 <span>{items.length}</span></h3>
-      <div>
-        {items.length > 1 && <Button type="button" variant="quiet" disabled={filterWords.length > 0} title={filterWords.length > 0 ? '清空筛选后可调整顺序' : undefined} onClick={() => setOrdering(!ordering)}>{ordering ? '完成调序' : '调整顺序'}</Button>}
-        <Button type="button" ref={addButton} variant="secondary" onClick={(event) => openCatalog(event.currentTarget)}>
-          <Plus size={15} aria-hidden="true" />添加模块
-        </Button>
-      </div>
-    </div>
-    {items.length === 0 ? <div className="module-workbench-empty">
-      <p>还没有装配模块</p>
-      <p className="hint">{emptyHint}</p>
-    </div> : <div className="module-workbench-workspace">
-      <nav className="module-workbench-sidebar" aria-label="已装配模块">
-        {showFilter && <label className="ui-search module-workbench-filter">
-          <Search size={14} aria-hidden="true" />
-          <input type="search" aria-label="筛选已装配模块" placeholder="筛选已装配模块…" value={filter} onChange={(event) => { setFilter(event.target.value); if (event.target.value.trim()) setOrdering(false) }} />
-        </label>}
-        {visibleRows.length === 0 ? <p className="hint px-2 py-3">没有匹配的模块。<button type="button" className="text-button ml-1" onClick={() => setFilter('')}>清空筛选</button></p> : <ul className="module-workbench-list">
-          {visibleRows.map(({ id, item, descriptor, compatible, values, hasError, needsPersonaAtCreation, index, occurrence, duplicate, label }) => {
-            const statusId = `${panelId}-${id}`
-            const status = [!item.enabled && '已停用', !compatible && (descriptor ? '配置版本不兼容' : '模块不可用'),
-              !values && '引用的角色设定不存在', hasError && '模板有问题', needsPersonaAtCreation && personaConditionLabel].filter(Boolean).join(' · ')
-            return <li key={id} data-testid="module-instance" className="module-workbench-row" {...reorder.rowProps(index)}>
-              {canDragReorder && <DragHandle label={`按住拖动调整「${label}」的顺序`} />}
-              <ResourceItem className="module-workbench-select" aria-current={selectedId === id ? 'true' : undefined} aria-controls={panelId}
-                aria-label={`配置${label}`} aria-describedby={status ? statusId : undefined} title={label} onClick={() => {
-                  if (selectedId === id) configHeading.current?.focus()
-                  else select(id)
-                }}>
-                <span className="module-workbench-label"><strong>{item.name || '未命名模块'}</strong>{duplicate && <small>#{occurrence}</small>}</span>
-                {status && <span id={statusId} className={`module-workbench-status ${!compatible || !values || hasError ? 'is-error' : needsPersonaAtCreation ? 'is-warning' : ''}`}>{status}</span>}
-              </ResourceItem>
-              <label className="module-workbench-toggle" title="默认启用">
-                <input className="settings-switch" type="checkbox" role="switch" aria-label={`默认启用：${label}`} checked={item.enabled}
-                  onChange={(event) => update(id, { enabled: event.target.checked })} />
-              </label>
-              {ordering && <div className="module-workbench-order">
-                <OrderActions index={index} count={items.length} name="实例" title={label} move={(offset) => change(moveModule(items, index, offset))} />
-              </div>}
-            </li>
-          })}
-        </ul>}
-      </nav>
-      {selected && <section key={selected.id} id={panelId} aria-labelledby={headingId} className="module-workbench-config">
+  return <section className="settings-content" aria-label="模块装配">
+    <ResourceBrowser label={`已装配模块 · ${items.length}`} library="模块列表" back={selected && (() => select(null))}
+      actions={<div className="settings-inline-actions">
+        {selected ? <>
+          {items.length > 1 && <ResourceSwitcher label="切换模块" value={selected.id} select={select}>
+            {indexedRows.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+          </ResourceSwitcher>}
+          <IconButton title="添加模块" aria-label="添加模块" ref={addButton} onClick={openCatalog}><Plus size={16} /></IconButton>
+        </> : <>
+          {items.length > 1 && <Button variant="quiet" disabled={filterWords.length > 0} title={filterWords.length > 0 ? '清空筛选后可调整顺序' : undefined} onClick={() => setOrdering(!ordering)}>{ordering ? '完成调序' : '调整顺序'}</Button>}
+          <Button variant="secondary" ref={addButton} onClick={openCatalog}><Plus size={15} aria-hidden="true" />添加模块</Button>
+        </>}
+      </div>}
+      tools={showFilter && <label className="ui-search module-workbench-filter">
+        <Search size={14} aria-hidden="true" />
+        <input type="search" aria-label="筛选已装配模块" placeholder="筛选已装配模块…" value={filter} onChange={event => { setFilter(event.target.value); if (event.target.value.trim()) setOrdering(false) }} />
+      </label>}
+      items={<ul className="settings-rows">{visibleRows.map(({ id, item, descriptor, compatible, values, hasError, needsPersonaAtCreation, index, label }) => {
+        const statusId = `${headingId}-${id}`
+        const status = [!item.enabled && '已停用', !compatible && (descriptor ? '配置版本不兼容' : '模块不可用'),
+          !values && '引用的角色设定不存在', hasError && '模板有问题', needsPersonaAtCreation && personaConditionLabel].filter(Boolean).join(' · ')
+        return <li key={id} data-testid="module-instance" className="module-workbench-row" {...reorder.rowProps(index)}>
+          {canDragReorder && <DragHandle label={`按住拖动调整「${label}」的顺序`} />}
+          <ResourceLink aria-label={`配置${label}`} aria-describedby={status ? statusId : undefined} title={label} onClick={() => select(id)}>
+            <strong>{label}</strong>
+            {status ? <small id={statusId} className={`module-workbench-status ${!compatible || !values || hasError ? 'is-error' : needsPersonaAtCreation ? 'is-warning' : ''}`}>{status}</small>
+              : descriptor && descriptor.name !== item.name && <small>{descriptor.name}</small>}
+          </ResourceLink>
+          <label className="module-workbench-toggle" title="默认启用">
+            <input className="settings-switch" type="checkbox" role="switch" aria-label={`默认启用：${label}`} checked={item.enabled}
+              onChange={event => update(id, { enabled: event.target.checked })} />
+          </label>
+          {ordering && <div className="module-workbench-order">
+            <OrderActions index={index} count={items.length} name="实例" title={label} move={offset => change(moveModule(items, index, offset))} />
+          </div>}
+        </li>
+      })}</ul>}>
+      {selected ? <section key={selected.id} aria-labelledby={headingId} className="module-workbench-config">
         <div className="module-workbench-config-header">
-          <h4 id={headingId} tabIndex={-1} ref={configHeading} aria-label={`配置：${selected.item.name || '未命名模块'}`}>
+          <h4 id={headingId} ref={heading} tabIndex={-1} data-settings-focus aria-label={`配置：${selected.label}`}>
             <InstanceName name={selected.item.name} change={name => update(selected.id, { name })} />
           </h4>
           {!selected.item.enabled && <span className="hint">默认停用</span>}
@@ -265,7 +265,8 @@ export function ModuleAssembly<T extends ModuleEntryItem>({
         </div>
         {selected.compatible?.hasTools && <p className="hint mt-4">启用模块不会授予工具执行权限。实际调用时仍会检查授权。</p>}
         {!selected.compatible?.groups && selected.previews.size > 0 && <p className="hint mt-3">模板预览使用全局默认用户人设。实际展开以会话选择及覆盖为准。</p>}
-      </section>}
-    </div>}
+      </section> : !items.length ? <div className="settings-empty-state"><h4>还没有装配模块</h4><p>{emptyHint}</p></div>
+        : !visibleRows.length && <p className="hint">没有匹配的模块。<button type="button" className="text-button ml-1" onClick={() => setFilter('')}>清空筛选</button></p>}
+    </ResourceBrowser>
   </section>
 }

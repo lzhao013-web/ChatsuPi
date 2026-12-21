@@ -13,3 +13,10 @@ export async function openEntitySettings(page: Page, name?: string) {
   const menu = await openEntityMenu(page, name)
   await menu.getByRole('menuitem', { name: '实体设置', exact: true }).click()
 }
+
+export async function openEntityModules(page: Page, name?: string) {
+  await openEntitySettings(page, name)
+  const toggle = page.getByRole('button', { name: '设置分类', exact: true })
+  if (await toggle.isVisible()) await toggle.click()
+  await page.getByRole('tab', { name: '模块装配', exact: true }).click()
+}

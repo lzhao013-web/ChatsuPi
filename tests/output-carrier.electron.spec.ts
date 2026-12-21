@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { ChatCommand } from '@chatsupi/core/chat-contracts'
 import { configureModel } from './fixtures/global-config'
-import { openEntitySettings } from './fixtures/entity-actions'
+import { openEntityModules } from './fixtures/entity-actions'
 import { openSession } from './fixtures/session-navigation'
 
 let app: ElectronApplication, page: Page, profile: string, endpoint: string, sessionId: string, carrierId: string
@@ -238,7 +238,7 @@ test('普通工具调用仍等待授权并回填，正文载体不占用执行�
 })
 
 test('模块可从现有界面配置和停用，普通正文回退不发起第二轮', async () => {
-  await openEntitySettings(page, '载体测试')
+  await openEntityModules(page, '载体测试')
   await page.getByRole('button', { name: '配置工具正文传输（实验）', exact: true }).click()
   await expect(page.getByRole('textbox', { name: 'display_stream 字段说明', exact: true })).toBeVisible()
   await page.getByRole('button', { name: '添加消息', exact: true }).click()
@@ -275,7 +275,7 @@ test('旧双提示配置在编辑器中按原顺序迁移，保存后使用消�
   }
   await command({ type: 'entity.save', ...entity, confirmedRemovedIds: [], confirmedSessionIds: [] })
   await page.reload(); await openSession(page, '载体会话')
-  await openEntitySettings(page, '载体测试')
+  await openEntityModules(page, '载体测试')
   await page.getByRole('button', { name: '配置工具正文传输（实验）', exact: true }).click()
   await expect(page.getByRole('textbox', { name: '消息正文 #1', exact: true })).toHaveValue('旧系统调度')
   await expect(page.getByRole('textbox', { name: '消息正文 #2', exact: true })).toHaveValue('旧用户调度')

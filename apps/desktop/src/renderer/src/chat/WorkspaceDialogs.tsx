@@ -1,36 +1,33 @@
-import type { ChatState, ActiveRun, ChatCommand, Scene, RunIntent, ContextItem, CustomEntry, Entity, ModuleEntry, ModuleInstance, ModuleMode, Session, SessionSummary, VariableBinding } from '@chatsupi/core/chat-contracts'
+import type { ChatState, ChatCommand, Scene, RunIntent, ContextItem, CustomEntry, ModuleEntry, ModuleInstance, ModuleMode, Session, SessionSummary, VariableBinding } from '@chatsupi/core/chat-contracts'
 import { speechConnection, speechVersion, type SpeechTarget } from '@chatsupi/core/speech'
 import { SpeechDialog, type useReplySpeech } from './ReplySpeech'
 import type { useChat } from './useChat'
 import type { GuideReference } from './ConfigurationGuide'
 import { InitialDialog } from './InitialSessions'
-import { EntityEditor } from './EntityEditor'
+import { SettingsWorkspace } from './SettingsWorkspace'
 import { EntityLibrary } from './EntityLibrary'
 import { DeleteDialog, type DeleteTarget } from './DeleteDialog'
 import { CreateEditor, type CreateSource } from './CreateEditor'
 import { PresetManager } from './PresetManager'
-import { GlobalSettings, type SettingsPage } from './GlobalSettings'
-import { SessionSettings } from './SessionSettings'
+import type { SettingsTarget } from './settings-targets'
 import type { useSessionVisuals } from './SessionVisuals'
 import { SessionTitleEditor } from './SessionTitleEditor'
 import { EntryEditor, MessageEditor, type EditableMessage } from './ContentEditors'
-import { CustomMacroPanel, type sessionMacroNames } from './CustomMacros'
 import { CustomEditor, IncludeEditor } from './CustomEditors'
 import { VariableEditor } from './VariableEditor'
 import { ToolsEditor } from './Tools'
 import { RequestHistory } from './RequestHistory'
-import { type enabledWorldBookBinding, WorldBookQuickSwitch } from './SessionWorldBooks'
 import { activeDrawing, IllustrationDialog } from './IllustrationDialog'
 import { AttachToChat } from './ChatImages'
-import { SceneEditor, type SceneEdit } from './SceneEditor'
+import { InviteMembers } from './SceneEditor'
 import type { useComposerDraft } from './useComposerDraft'
 import type { WorldBookPreview } from '@chatsupi/core/world-books'
 
 export type Editor =
-  | SceneEdit
-  | { kind: 'initial'; ownerId: string; sourceId?: string }
+  | SettingsTarget
+  | { kind: 'invite'; session: Session }
+  | { kind: 'initial'; ownerId: string }
   | { kind: 'attach-image'; imageId: string }
-  | { kind: 'custom-macros'; session: Session; names: ReturnType<typeof sessionMacroNames> }
   | { kind: 'speech'; target: SpeechTarget }
   | { kind: 'illustration'; messageId: string; sessionId: string }
   | { kind: 'input-preview'; intent: RunIntent; fromUsage?: true }
@@ -38,10 +35,6 @@ export type Editor =
   | { kind: 'create'; initialSource?: CreateSource; scene?: Scene }
   | { kind: 'library'; sceneId?: string }
   | { kind: 'presets'; presetId?: string }
-  | { kind: 'entity'; entity: Entity }
-  | { kind: 'global'; initialPage?: SettingsPage; showModelConnection?: boolean }
-  | { kind: 'session-settings'; openMembers?: true }
-  | { kind: 'world-books'; sessionId: string }
   | { kind: 'message'; session: Session; target: EditableMessage | null }
   | { kind: 'entry'; session: Session; entry: ModuleEntry; item: ContextItem }
   | { kind: 'snapshots' }
@@ -68,13 +61,11 @@ interface Props {
   replySpeech: Pick<ReturnType<typeof useReplySpeech>, 'clips'>
   draftState: Pick<ReturnType<typeof useComposerDraft>, 'attachImages' | 'composerRef' | 'hasDraft'>
   sessionVisuals: ReturnType<typeof useSessionVisuals>
-  worldBooks: ReturnType<typeof enabledWorldBookBinding>
   nextBooks: WorldBookPreview | null
-  active?: ActiveRun
 }
 
 export function WorkspaceDialogs({ state, editor, setEditor, actions: { busy, send, refresh }, perform, remove,
-  choose, openScene, deleteScene, openGuide, replySpeech, draftState, sessionVisuals, worldBooks, nextBooks, active }: Props) {
+  choose, openScene, deleteScene, openGuide, replySpeech, draftState, sessionVisuals, nextBooks }: Props) {
   const { session, currentEntity: entity } = state
   const { attachImages, composerRef, hasDraft } = draftState
   const bindings = state.preview?.ok ? state.preview.value.bindings : state.preview?.bindings ?? []
@@ -93,28 +84,22 @@ export function WorkspaceDialogs({ state, editor, setEditor, actions: { busy, se
       replacing={replySpeech.clips.some((clip) => clip.messageId === editor.target.messageId && session.messages.some((message) => message.id === clip.messageId && speechVersion(message) === clip.versionKey))}
       close={() => setEditor(null)} />}
     {editor.kind === 'illustration' && session?.id === editor.sessionId && drawing && drawingAuthor && <IllustrationDialog messageId={editor.messageId} instance={drawing} entity={drawingAuthor} state={state} close={() => setEditor(null)} refresh={refresh} />}
-    {(editor.kind==='invite' || editor.kind==='scene-settings' || editor.kind==='new-scene') && <SceneEditor editor={editor} state={state} save={perform} deleteScene={deleteScene} close={()=>setEditor(null)}/>}
+    {editor.kind === 'invite' && <InviteMembers session={editor.session} state={state} save={perform} close={() => setEditor(null)} />}
+    {(editor.kind === 'entity' || editor.kind === 'global' || editor.kind === 'session-settings' || editor.kind === 'scene-settings' || editor.kind === 'new-scene') && <SettingsWorkspace initial={editor} state={state} save={perform}
+      remove={remove} deleteScene={deleteScene} sessionVisuals={sessionVisuals} nextBooks={nextBooks} hasDraft={hasDraft} close={() => setEditor(null)} />}
     {editor.kind === 'delete' && <DeleteDialog target={editor.target} initialSessions={state.initialSessions} remove={remove} close={() => setEditor(null)} />}
-    {editor.kind === 'initial' && <InitialDialog ownerId={editor.ownerId} sourceId={editor.sourceId} state={state} save={perform} close={() => setEditor(null)} />}
+    {editor.kind === 'initial' && <InitialDialog ownerId={editor.ownerId} state={state} save={perform} close={() => setEditor(null)} />}
     {editor.kind === 'session-title' && <SessionTitleEditor session={editor.session} save={perform} close={() => setEditor(null)} />}
     {editor.kind === 'library' && <EntityLibrary state={state} initialScene={editor.sceneId} save={perform} remove={remove} close={() => setEditor(null)} openScene={openScene}
       openSession={id => { setEditor(null); choose(id) }} guide={openGuide} />}
     {editor.kind === 'create' && <CreateEditor scene={editor.scene} state={state} initialSource={editor.initialSource} close={() => setEditor(null)} create={perform} save={perform} />}
     {editor.kind === 'presets' && <PresetManager state={state} initialPresetId={editor.presetId} guide={p => void openGuide({ target: { kind: 'preset', id: p.id, label: p.name } })} save={perform} close={() => setEditor(null)} />}
-    {editor.kind === 'entity' && <EntityEditor entity={editor.entity} state={state} save={perform} close={() => setEditor(null)} />}
-    {editor.kind === 'global' && <GlobalSettings state={state} save={perform} close={() => setEditor(null)} initialPage={editor.initialPage} showModelConnection={editor.showModelConnection} />}
-    {editor.kind === 'custom-macros' && editor.session.id === session?.id && <CustomMacroPanel session={editor.session} names={editor.names} save={perform} close={() => setEditor(null)} />}
-    {editor.kind === 'session-settings' && state.selection === 'session' && <SessionSettings key={state.session.id} state={state} sessionVisuals={sessionVisuals} openMembers={editor.openMembers} save={perform} close={() => setEditor(null)} />}
-    {editor.kind === 'world-books' && session?.id === editor.sessionId && worldBooks &&
-      <WorldBookQuickSwitch session={session} binding={worldBooks} books={state.global.worldBooks ?? []} nextActivity={nextBooks}
-        activeBooks={active?.worldBooks} includesDraft={hasDraft} save={perform} close={() => setEditor(null)}
-        openLibrary={() => setEditor({ kind: 'global', initialPage: `module:${worldBooks.moduleId}` })} />}
     {editor.kind === 'message' && <MessageEditor session={editor.session} target={editor.target} save={perform} close={() => setEditor(null)} />}
     {editor.kind === 'entry' && <EntryEditor randomSources={state.global.randomSources} session={editor.session} entry={editor.entry} item={editor.item} bindings={bindings} save={perform} close={() => setEditor(null)} />}
     {editor.kind === 'custom' && <CustomEditor randomSources={state.global.randomSources} session={editor.session} entry={editor.entry} initialMode={editor.initialMode} bindings={bindings} save={perform} close={() => setEditor(null)} />}
     {editor.kind === 'include' && <IncludeEditor session={editor.session} instance={editor.instance} save={perform} close={() => setEditor(null)} />}
     {editor.kind === 'variable' && <VariableEditor session={editor.session} binding={editor.binding} save={perform} close={() => setEditor(null)} />}
-    {editor.kind === 'tools' && session && <ToolsEditor state={state} send={send} busy={busy} close={() => setEditor(null)} openSessionSettings={() => setEditor({ kind: 'session-settings' })} openGlobalSettings={(initialPage) => setEditor({ kind: 'global', initialPage })} />}
+    {editor.kind === 'tools' && state.selection === 'session' && <ToolsEditor state={state} send={send} busy={busy} close={() => setEditor(null)} openSessionSettings={() => setEditor({ kind: 'session-settings', page: 'context', focus: 'directory' })} openGlobalSettings={(initialPage) => setEditor({ kind: 'global', initialPage })} />}
     {editor.kind === 'snapshots' && state.selection === 'session' && <RequestHistory key={state.session.id} state={state} close={() => setEditor(null)} />}
   </>
 }

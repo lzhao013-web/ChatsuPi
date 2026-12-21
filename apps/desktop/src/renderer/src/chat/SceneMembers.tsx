@@ -40,10 +40,10 @@ export function useMemberFilter(state: ChatState, ids: string[], options?: Scene
   return { controls, filtered, originals, groups, filtering: !!text || current !== undefined }
 }
 
-export function SceneMembers({ state, sceneId, ids, change, requiredId, edit, options, assign, batch, setBatch }: {
+export function SceneMembers({ state, sceneId, ids, change, requiredId, edit, roster, options, assign, batch, setBatch }: {
   batch?: string[]; setBatch?: (ids?: string[]) => void
   state: ChatState; sceneId?: string; ids: string[]; change: (ids: string[]) => void; requiredId?: string
-  edit?: (id: string) => void; options?: SceneOptions; assign?: (ids: string[], group: string) => void
+  edit?: (id: string) => void; roster?: string[]; options?: SceneOptions; assign?: (ids: string[], group: string) => void
 }) {
   const [group, setGroup] = useState('')
   const chosen = new Map(ids.map((id, i) => [id, i]))
@@ -81,6 +81,7 @@ export function SceneMembers({ state, sceneId, ids, change, requiredId, edit, op
       const member = original && sceneMember(original, options)
       const label = member?.name ?? '配置异常的实体'
       const draggableRow = canDragReorder && index >= 0
+      const temporary = roster && !roster.includes(id)
       return <div key={id} className="scene-member-row" {...(draggableRow ? reorder.rowProps(index) : {})}>
         {draggableRow && <DragHandle label={`按住拖动调整「${label}」的发言顺序`} />}
         <label>
@@ -89,7 +90,7 @@ export function SceneMembers({ state, sceneId, ids, change, requiredId, edit, op
         {member && <EntityAvatar entity={member} />}<span className="truncate">{label}</span>
         {options?.members?.[id]?.group && <small className="hint truncate">{options.members[id].group}</small>}
         {state.entityLibrary[id]?.sceneId && <small className="hint shrink-0">专属</small>}</label>
-        {!batch && index >= 0 && member && edit && <button className="text-button" type="button" aria-label={`设置成员：${member.name}`} onClick={() => edit(id)}>设置</button>}
+        {!batch && index >= 0 && member && edit && <button className="text-button" type="button" aria-label={`${temporary ? '编辑原实体' : '设置成员'}：${member.name}`} onClick={() => edit(id)}>{temporary ? '原实体' : '设置'}</button>}
         {!batch && index >= 0 && <><span className="hint tabular-nums">{index + 1}</span>
           {!filtering && <span className="order-actions-fallback"><OrderActions index={index} count={ids.length} name={label} move={direction => {
             const next = [...ids]; [next[index], next[index + direction]] = [next[index + direction], next[index]]; change(next)

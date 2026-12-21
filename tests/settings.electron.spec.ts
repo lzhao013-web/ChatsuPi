@@ -9,7 +9,7 @@ import { tokenizerAsset } from '../apps/desktop/src/main/tokenizer-assets'
 import { configureModel } from './fixtures/global-config'
 import { captureWindow } from './fixtures/capture-window'
 import { openSession } from './fixtures/session-navigation'
-import { openEntitySettings } from './fixtures/entity-actions'
+import { openEntityModules } from './fixtures/entity-actions'
 
 let app: ElectronApplication, page: Page, profile: string
 const load = (id: string | null = null): Promise<ChatState> => page.evaluate((id) => window.chatsupiChat.load(id), id)
@@ -401,7 +401,7 @@ test('实验性模块默认不在添加列表，保存偏好后可添加，再�
   await expect(addCarrier).toBeVisible()
   await page.reload()
 
-  await openEntitySettings(page, entity)
+  await openEntityModules(page, entity)
   await page.getByRole('button', { name: '添加模块', exact: true }).click()
   await addCarrier.click()
   await page.getByRole('button', { name: '保存实体', exact: true }).click()
@@ -410,7 +410,7 @@ test('实验性模块默认不在添加列表，保存偏好后可添加，再�
   await hide.click()
   await settings.getByRole('button', { name: '保存全局设置', exact: true }).click()
   await expect(settings).toHaveCount(0)
-  await openEntitySettings(page, entity)
+  await openEntityModules(page, entity)
   await expect(page.getByRole('button', { name: '配置工具正文传输（实验）', exact: true })).toBeVisible()
   await page.getByRole('button', { name: '添加模块', exact: true }).click()
   await search.fill('output-carrier')
@@ -553,7 +553,9 @@ test('会话内管理全局人设后返回仍保留会话草稿，新增人设�
   const before = (await load(created.id)).session!
   await page.getByRole('button', { name: '会话设置', exact: true }).click()
   const session = page.getByRole('dialog', { name: '会话设置', exact: true })
+  await session.getByRole('tab', { name: '上下文与工具' }).click()
   await session.getByLabel('本会话工作目录', { exact: true }).fill(profile)
+  await session.getByRole('tab', { name: '模型与人设' }).click()
   await session.getByRole('button', { name: '管理用户人设', exact: true }).click()
   const global = page.getByRole('dialog', { name: '全局设置', exact: true })
   await expect(global.getByRole('heading', { name: '用户人设', exact: true })).toBeVisible()
@@ -561,9 +563,11 @@ test('会话内管理全局人设后返回仍保留会话草稿，新增人设�
   await global.getByLabel('用户称呼', { exact: true }).fill('审阅者')
   await global.getByRole('button', { name: '保存全局设置', exact: true }).click()
   await expect(session).toBeVisible()
+  await session.getByRole('tab', { name: '上下文与工具' }).click()
   await expect(session.getByLabel('本会话工作目录', { exact: true })).toHaveValue(profile)
   expect((await load(created.id)).session).toEqual(before)
   const personaId = (await load()).global.personas.find((persona) => persona.name === '审阅者')!.id
+  await session.getByRole('tab', { name: '模型与人设' }).click()
   await session.getByRole('combobox', { name: '使用用户人设', exact: true }).selectOption(personaId)
   await session.getByRole('button', { name: '保存会话设置', exact: true }).click()
   expect((await load(created.id)).session!.settings).toEqual({ ...before.settings, userPersonaId: personaId, workspaceDirectory: profile })
@@ -594,6 +598,7 @@ test('会话设置支持原生目录选择、缺凭据直达与人设预览，�
 
   await page.getByRole('button', { name: '会话设置', exact: true }).click()
   const sessionDialog = page.getByRole('dialog', { name: '会话设置', exact: true })
+  await sessionDialog.getByRole('tab', { name: '上下文与工具' }).click()
   await sessionDialog.getByRole('button', { name: '选择文件夹', exact: true }).click()
   await expect(sessionDialog.getByLabel('本会话工作目录', { exact: true })).toHaveValue(profile)
   // 仅更新草稿，不自动保存
@@ -603,13 +608,14 @@ test('会话设置支持原生目录选择、缺凭据直达与人设预览，�
   await sessionDialog.getByRole('button', { name: '选择文件夹', exact: true }).click()
   await expect(sessionDialog.getByLabel('本会话工作目录', { exact: true })).toHaveValue(profile)
 
+  await sessionDialog.getByRole('tab', { name: '模型与人设' }).click()
   // 选择缺 Key 模型后出现提醒，并展示人设简介预览
   await sessionDialog.getByRole('combobox', { name: '使用模型', exact: true }).selectOption(unconfiguredModelId)
   await expect(sessionDialog).toContainText('尚未配置 API Key')
   await expect(sessionDialog.locator('.session-persona-preview')).toBeVisible()
-  await sessionDialog.getByLabel('本会话工作目录', { exact: true }).scrollIntoViewIfNeeded()
+  await sessionDialog.getByRole('tab', { name: '上下文与工具' }).click()
   await captureWindow(app, test.info().outputPath('session-settings-directory.png'))
-  await sessionDialog.getByRole('combobox', { name: '使用模型', exact: true }).scrollIntoViewIfNeeded()
+  await sessionDialog.getByRole('tab', { name: '模型与人设' }).click()
   await captureWindow(app, test.info().outputPath('session-settings-polished.png'))
 
   // 点击「去配置凭据」直达对应连接的展开凭据区
@@ -650,13 +656,25 @@ test('会话设置支持原生目录选择、缺凭据直达与人设预览，�
   await expect(globalDialog.getByLabel('Exa API Key')).toBeVisible()
   await captureWindow(app, test.info().outputPath('global-network-polished.png'))
 
-  // 放弃全局未保存修改并返回会话设置，草稿目录仍在
-  await globalDialog.getByRole('button', { name: '取消', exact: true }).click()
-  await page.getByRole('alertdialog', { name: '放弃未保存的修改？', exact: true }).getByRole('button', { name: '放弃修改', exact: true }).click()
+  // 返回会话时先处理独立凭据，保留两份普通草稿。
+  const pending = globalDialog.getByLabel('Tavily API Key')
+  await pending.fill('synthetic-pending-key')
+  const back = globalDialog.getByRole('button', { name: '返回会话设置', exact: true })
+  const leave = page.getByRole('alertdialog', { name: '放弃未保存的凭据？' })
+  await back.click()
+  await leave.getByRole('button', { name: '继续编辑' }).click()
+  await expect(pending).toHaveValue('synthetic-pending-key')
+  await back.click()
+  await leave.getByRole('button', { name: '放弃输入' }).click()
   await expect(sessionDialog).toBeVisible()
+  await expect(sessionDialog.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '全局设置' })).toBeVisible()
+  await sessionDialog.getByRole('tab', { name: '上下文与工具' }).click()
   await expect(sessionDialog.getByLabel('本会话工作目录', { exact: true })).toHaveValue(profile)
   await sessionDialog.getByRole('button', { name: '取消', exact: true }).click()
-  await page.getByRole('alertdialog', { name: '放弃未保存的修改？', exact: true }).getByRole('button', { name: '放弃修改', exact: true }).click()
+  const discard = page.getByRole('alertdialog', { name: '放弃未保存的修改？', exact: true })
+  await expect(discard).toContainText('会话设置')
+  await expect(discard).toContainText('全局设置')
+  await discard.getByRole('button', { name: '放弃修改', exact: true }).click()
 })
 
 test('旧绘图服务从目录选模型：实体覆盖不改全局，ComfyUI 只改指定节点输入', async () => {
@@ -696,7 +714,7 @@ test('旧绘图服务从目录选模型：实体覆盖不改全局，ComfyUI 只
   await expect(list.getByRole('button', { name: 'one.safetensors' })).toHaveCount(0); await list.getByRole('button', { name: 'sub/new.safetensors' }).click()
   expect(JSON.parse(await settings.getByLabel('API 格式工作流').inputValue())).toEqual({ ...workflow, '1': { ...workflow['1'], inputs: { ...workflow['1'].inputs, clip_name2: 'sub/new.safetensors' } } })
   await settings.getByRole('button', { name: '保存全局设置', exact: true }).click(); await expect(settings).toBeHidden()
-  await openEntitySettings(page, entity.name); await page.getByRole('tab', { name: '模块装配', exact: true }).click(); await page.getByRole('button', { name: '配置对话插画', exact: true }).click()
+  await openEntityModules(page, entity.name); await page.getByRole('button', { name: '配置对话插画', exact: true }).click()
   const override = page.getByLabel('云端模型覆盖（留空跟随预设）'); await expect(override).toHaveValue('')
   await page.getByRole('button', { name: '获取模型列表' }).click(); await list.getByRole('button', { name: /wan2.7-image/ }).click(); await expect(override).toHaveValue('wan2.7-image')
   await captureWindow(app, test.info().outputPath('entity-model-selection.png'))

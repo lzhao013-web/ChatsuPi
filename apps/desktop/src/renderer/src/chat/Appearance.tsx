@@ -91,7 +91,8 @@ export function BackgroundPreview({ id, label, effects, theme, palette }: {
   </div>
 }
 
-export function ImagePicker({ label, value, change, shape, preview, resetLabel }: {
+export function ImagePicker({ label, value, change, shape, preview, resetLabel, focus }: {
+  focus?: boolean
   label: string; value: string | null; change: (value: string | null) => void; shape: 'background' | 'avatar' | 'portrait'; preview?: ReactNode; resetLabel?: string
 }) {
   const input = useRef<HTMLInputElement>(null)
@@ -105,7 +106,7 @@ export function ImagePicker({ label, value, change, shape, preview, resetLabel }
       if (selected) setFile(selected)
     }} />
     <div className="flex flex-wrap items-center gap-2">
-      <Button type="button" variant="secondary" aria-label={`${value ? '更换' : '选择'}${label}`} onClick={() => input.current!.click()}>
+      <Button type="button" variant="secondary" data-settings-focus={focus || undefined} aria-label={`${value ? '更换' : '选择'}${label}`} onClick={() => input.current!.click()}>
         <ImagePlus size={15} aria-hidden="true" />{value ? '更换图片' : '选择图片'}
       </Button>
       {value && <button type="button" className={resetLabel ? 'text-button' : 'icon-button'} aria-label={resetLabel ?? `移除${label}`} onClick={() => change(null)}>

@@ -20,9 +20,8 @@ export function PresetEditor({ draft, state, change, busy, error, importReview, 
   importReview: PresetImportReview | null; reconvert: (options: PresetImportOptions) => void; save: () => void; back: () => void; close: () => void
 }) {
   const [view, setView] = useState<View>(draft.id === null ? 'basic' : 'modules')
-  const [selectedId, setSelectedId] = useState<string | null>(draft.modules[0]?.templateId ?? null)
+  const [selectedId, setSelectedId] = useState<string | null>(null)
   const [validateName, setValidateName] = useState(false)
-  const returnFocus = useRef<HTMLButtonElement>(null)
   const nameInput = useRef<HTMLInputElement>(null)
   const focusNameOnOpen = useRef(draft.id === null)
   const editorId = useId()
@@ -35,10 +34,6 @@ export function PresetEditor({ draft, state, change, busy, error, importReview, 
       focusNameOnOpen.current = false
       nameInput.current?.focus()
     }
-    if (view === 'modules') {
-      returnFocus.current?.focus({ preventScroll: true })
-      returnFocus.current = null
-    }
   }, [view])
 
   const saveDraft = () => {
@@ -50,10 +45,6 @@ export function PresetEditor({ draft, state, change, busy, error, importReview, 
       setView('basic')
     }
   }
-  const openCatalog = (trigger: HTMLButtonElement) => {
-    returnFocus.current = trigger
-    setView('catalog')
-  }
   const backToModules = () => setView('modules')
   const addModule = (module: ModuleDescriptor, start?: ModuleStart) => {
     const templateId = crypto.randomUUID()
@@ -61,7 +52,6 @@ export function PresetEditor({ draft, state, change, busy, error, importReview, 
       templateId, moduleId: module.moduleId, name: start?.name ?? module.name, configVersion: module.configVersion,
       enabled: true, config: structuredClone(start?.config ?? module.defaultConfig),
     }] })
-    returnFocus.current = null
     setSelectedId(templateId)
     backToModules()
   }
@@ -76,7 +66,7 @@ export function PresetEditor({ draft, state, change, busy, error, importReview, 
       {!inCatalog && <p id={`${editorId}-scope`} className="sr-only">只影响之后从此预设创建的实体。已有实体和会话不变。</p>}
       <div className="module-editor-main" role="tabpanel" id={`${editorId}-modules`} aria-labelledby={`${editorId}-modules-tab`} hidden={view !== 'modules'}>
         <ModuleAssembly storeCharacter={storeCharacter} global={state.global} items={draft.modules} identity={(item) => item.templateId} modules={state.modules} books={state.global.worldBooks} selectedId={selectedId} select={setSelectedId}
-          change={(modules) => change({ ...draft, modules })} openCatalog={openCatalog}
+          change={(modules) => change({ ...draft, modules })} catalogOpen={inCatalog} openCatalog={() => setView('catalog')}
           persona={state.global.personas.find((item) => item.id === state.global.defaultUserPersonaId)} mode="preset" />
       </div>
       {inCatalog && <ModulePicker items={draft.modules} modules={state.modules} hideExperimentalModules={state.global.hideExperimentalModules} add={addModule} />}
@@ -104,7 +94,7 @@ export function PresetEditor({ draft, state, change, busy, error, importReview, 
             {draft.id !== null && <span className="hint module-change">已有实体和会话不受影响。</span>}
           </div>
           <div className="module-editor-footer-group">
-            <Button type="button" variant="secondary" onClick={back}>返回列表</Button>
+            <Button type="button" variant="secondary" onClick={back}>返回预设列表</Button>
             <Button type="button" onClick={saveDraft}>保存预设</Button>
           </div>
         </div>

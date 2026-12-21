@@ -213,6 +213,7 @@ test('分档覆盖按模型记忆、标题隔离思考、协议变更冲突提�
 
   // 会话设置弹窗也能配置本会话思考强度覆盖并看到模型默认提示
   await page.getByRole('button', { name: '会话设置', exact: true }).click()
+  await page.getByRole('tab', { name: '模型与人设', exact: true }).click()
   const sessionDialog = page.getByRole('dialog', { name: '会话设置', exact: true })
   const thinkingSelect = sessionDialog.getByRole('combobox', { name: '本会话思考强度', exact: true })
   await expect(thinkingSelect).toHaveValue('')

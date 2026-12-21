@@ -1,9 +1,6 @@
 import { useMemo, useState } from 'react'
-import type { ChatCommand, SessionChatState, Session } from '@chatsupi/core/chat-contracts'
+import type { SessionChatState, Session } from '@chatsupi/core/chat-contracts'
 import { templateReferences } from '@chatsupi/core/templates'
-import { Button } from '../components/ui/button'
-import { Dialog } from '../components/ui/dialog'
-import { useConfirm } from '../components/ui/confirm-dialog'
 
 function namesIn(text: string): string[] {
   const names = new Set<string>()
@@ -20,13 +17,17 @@ export function sessionMacroNames(preview: SessionChatState['preview'] | null | 
   return { active: [...active], inactive: [...inactive].filter((name) => !active.has(name)) }
 }
 
-function useMacroDraft(session: Session) {
+export function useMacroDraft(session: Session) {
   const initial = session.context.customMacros ?? {}
-  const [values, setValues] = useState<Record<string, string>>(initial)
-  const change = (name: string, value: string) => setValues((current) => ({ ...current, [name]: value }))
+  const [draft, setDraft] = useState<{ memberId: string; values: Record<string, string> }>()
+  const values = draft?.values ?? initial
+  const stale = !!draft && draft.memberId !== session.entityId
+  const change = (name: string, value: string) => setDraft(current => ({
+    memberId: current?.memberId ?? session.entityId, values: { ...(current?.values ?? initial), [name]: value },
+  }))
   const saved = Object.fromEntries(Object.entries(values).filter(([, value]) => value.trim()))
   const changed = Object.keys({ ...initial, ...saved }).some((name) => Object.hasOwn(saved, name) !== Object.hasOwn(initial, name) || saved[name] !== initial[name])
-  return { values, change, changed, saved }
+  return { values, change, changed, saved, stale, reset: () => setDraft(undefined) }
 }
 
 type Draft = ReturnType<typeof useMacroDraft>
@@ -43,29 +44,14 @@ export function useTemplateMacroDraft(session: Session, text: string, template: 
   return { ...draft, fields: <MacroFields names={names} draft={draft} required /> }
 }
 
-export function CustomMacroPanel({ session, names, save, close }: {
-  session: Session; names: ReturnType<typeof sessionMacroNames>; save: (command: ChatCommand) => Promise<void>; close: () => void
+export function SessionMacroFields({ session, names, draft }: {
+  session: Session; names: ReturnType<typeof sessionMacroNames>; draft: Draft
 }) {
-  const draft = useMacroDraft(session)
-  const inactive = [...new Set([...names.inactive, ...Object.keys(session.context.customMacros ?? {})])].filter((name) => !names.active.includes(name))
-  const [error, setError] = useState(''), [busy, setBusy] = useState(false)
-  const { discard, confirmDialog } = useConfirm()
-  const cancel = async () => {
-    if (!busy && (!draft.changed || await discard('关闭后不会保留未保存的宏值。'))) close()
-  }
-  const submit = async () => {
-    setBusy(true); setError('')
-    try { await save({ type: 'custom-macros.save', sessionId: session.id, version: session.version, values: draft.saved }); close() }
-    catch (cause) { setError(cause instanceof Error ? cause.message : '保存失败') }
-    finally { setBusy(false) }
-  }
-  return <><Dialog title="自定义宏" className="context-compact-dialog" onClose={() => void cancel()} footer={<>
-    {error && <p role="alert" className="error-box">{error}</p>}
-    <div className="app-dialog-actions"><Button type="button" variant="secondary" disabled={busy} onClick={() => void cancel()}>取消</Button>
-      <Button type="button" disabled={busy || !draft.changed} onClick={() => void submit()}>保存宏值</Button></div></>}>
+  const inactive = [...new Set([...names.inactive, ...Object.keys(session.context.customMacros ?? {})])].filter(name => !names.active.includes(name))
+  return <>
     <p className="hint mb-3">{names.active.length ? '这些值用于当前会话，同名宏只需填写一次。' : '当前上下文没有使用自定义宏。在正文中写入 {{正文字数}} 并启用宏模板，即可在这里填写。'}</p>
-    <fieldset disabled={busy} className="context-editor-stack"><MacroFields names={names.active} draft={draft} required />
+    <fieldset className="context-editor-stack"><MacroFields names={names.active} draft={draft} required />
       {inactive.length > 0 && <details><summary>暂未参与的宏（{inactive.length}）</summary><div className="context-editor-stack mt-3"><MacroFields names={inactive} draft={draft} required={false} /></div></details>}
     </fieldset>
-  </Dialog>{confirmDialog}</>
+  </>
 }
