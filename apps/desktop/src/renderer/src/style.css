@@ -865,7 +865,7 @@ button.settings-nav-summary:hover { background: var(--control-wash); }
 .navigation-create.is-open > .navigation-create-more > svg { transform: rotate(180deg); }
 .navigation-create > button:hover:not(:disabled), .navigation-create.is-open > .navigation-create-more { background: var(--primary-soft); color: var(--primary-soft-foreground); }
 .navigation-create > button:enabled:active { background: var(--primary-soft-hover); }
-.navigation-create > button:focus-visible { position: relative; z-index: 1; }
+.navigation-create > button:focus-visible { position: relative; z-index: 1; outline-offset: -2px; }
 .navigation-create-popover { position: fixed; position-anchor: --create-menu; position-area: block-end center; position-try-fallbacks: flip-block; width: anchor-size(width); min-width: 196px; margin: 5px 0; }
 .navigation-resources { display: flex; flex-direction: column; flex: none; gap: 2px; margin: 0 12px; padding-bottom: 8px; border-bottom: 1px solid var(--border-subtle); }
 .navigation-resources > .navigation-action { min-height: 32px; padding: 5px 10px; }
