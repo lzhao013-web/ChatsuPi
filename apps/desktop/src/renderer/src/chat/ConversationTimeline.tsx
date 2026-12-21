@@ -27,6 +27,7 @@ import type { ReplyResource } from '@chatsupi/core/entity-content'
 import { MessageResources, ResourcePlayback, ResourceValue } from './ResourceValue'
 import { MessageFooter } from './MessageFooter'
 import { AssetImage, EntityAvatar } from './Appearance'
+import { memberSettings } from './settings-targets'
 import { formatDateDivider, localDateKey } from './appearance-styles'
 import { runStatusNames as statusNames } from './transcript'
 import type { useSessionPanels } from './useSessionPanels'
@@ -330,6 +331,8 @@ const TimelineRow = memo(function TimelineRow({ row, rowCount, live, copied, sta
   const canRegenerate = state.generation.regenerate?.messageId === message.id
   const canContinue = state.generation.continue?.messageId === message.id
   const isCompressedHidden = !!session.context.hiddenMessages?.includes(message.id)
+  const speaker = session.scene && message.speaker
+  const profile = speaker && memberSettings(state, state.scenes.find(s => s.id === session.scene?.id), speaker.id)
   return <Fragment key={id}>
     {dateLabel && <div className="message-date-divider" role="separator" aria-label={dateLabel}><span>{dateLabel}</span></div>}
     <article aria-label={authorLabel} data-testid="chat-message" data-message-id={message.id} data-reply-id={message.author === 'model' ? message.id : undefined} className={`message-card ${message.author === 'user' ? 'from-user' : 'from-assistant'} ${!entry.enabled ? 'is-excluded' : ''} ${isLatestReply ? 'is-latest-reply' : ''} ${isInlineEditing ? 'is-inline-editing' : ''}`}
@@ -372,7 +375,10 @@ const TimelineRow = memo(function TimelineRow({ row, rowCount, live, copied, sta
           delete: deleteCurrentMessage,
         })
       }}>
-    {session.scene && message.speaker && <div className="scene-author"><EntityAvatar entity={author ?? message.speaker} />{message.speaker.name}</div>}
+    {speaker && (profile ? <button type="button" className="scene-author" aria-haspopup="dialog" disabled={busy}
+      title={`编辑${speaker.name}的${profile.kind === 'entity' ? '实体' : '场景成员'}设置`} onClick={() => setEditor(profile)}>
+      <EntityAvatar entity={author ?? speaker} />{speaker.name}
+    </button> : <div className="scene-author"><EntityAvatar entity={author ?? speaker} />{speaker.name}</div>)}
     {message.author === 'user' && !isInlineEditing
       ? readingLayout === 'continuous' ? <div className="reading-user-text">{content}</div> : <div className="user-message-bubble" data-testid="user-message-bubble">{content}</div>
       : content}

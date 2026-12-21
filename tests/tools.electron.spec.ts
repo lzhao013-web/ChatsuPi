@@ -13,7 +13,7 @@ import type { ModelSettings } from '@chatsupi/core/model'
 import { configureModel } from './fixtures/global-config'
 import { captureWindow } from './fixtures/capture-window'
 import { openSession } from './fixtures/session-navigation'
-import { openEntitySettings } from './fixtures/entity-actions'
+import { openEntityModules } from './fixtures/entity-actions'
 
 let profile: string, directory: string, app: ElectronApplication, page: Page, endpoint: string
 let server: ReturnType<typeof createServer>, failure = false, generatedPng: Buffer | undefined
@@ -1485,7 +1485,7 @@ test('场景成员管理：可选通用实体，只能邀请到本场景，其�
   await page.reload()
   await page.getByRole('button', { name: '集团', exact: true }).click()
   await page.getByRole('region', { name: '场景主页' }).getByRole('button', { name: '场景设置' }).click()
-  await page.getByRole('button', { name: '设置成员：星遥' }).click()
+  await page.getByRole('button', { name: '编辑成员：星遥' }).click()
   await page.getByRole('button', { name: '单独配置成员模块' }).click()
   const scope = page.getByRole('combobox', { name: '可邀请范围', exact: true })
   await expect(scope).toHaveValue('roster')
@@ -1497,8 +1497,6 @@ test('场景成员管理：可选通用实体，只能邀请到本场景，其�
     '查看成员配置、模块与模型目录', '配置成员名称、分组、发言模型与回复展示', '设置成员图片与管理素材库', '管理成员模块与配置', '复制成员为场景专属实体']) {
     await page.getByRole('checkbox', { name, exact: true }).uncheck()
   }
-  await page.getByRole('button', { name: '完成', exact: true }).click()
-  await page.getByRole('button', { name: '完成', exact: true }).click()
   await page.getByRole('button', { name: '保存场景' }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   const state = await load(id)
@@ -2987,7 +2985,7 @@ test('记忆本：侧栏直接编辑、明文来源、重启和移除重装', as
 
 test('文件写入：从只读实例开启两项能力，在聊天中逐次批准新建与修改', async () => {
   const { id } = await setup()
-  await page.reload(); await openSession(page, '工具验收会话'); await openEntitySettings(page)
+  await page.reload(); await openSession(page, '工具验收会话'); await openEntityModules(page)
   await page.getByRole('button', { name: '配置测试文件工具' }).click()
   for (const name of ['新建文本文件', '修改文本文件']) {
     const field = page.getByRole('checkbox', { name, exact: true })
@@ -3924,6 +3922,7 @@ test('会话可暂时关闭跨轮工具历史，保留逐组选择和本轮工�
   const settings = page.getByRole('dialog', { name: '会话设置', exact: true })
   const changeHistory = async (value: string) => {
     await page.getByRole('button', { name: '会话设置', exact: true }).click()
+    await settings.getByRole('tab', { name: '上下文与工具' }).click()
     await settings.getByLabel('跨轮工具历史').selectOption(value)
     await settings.getByRole('button', { name: '保存会话设置', exact: true }).click()
     await expect(settings).not.toBeVisible()
@@ -4322,7 +4321,7 @@ test('界面装配两个工具模块、独立纳入、逐项开关及批准调�
   await page.getByRole('button', { name: '空白实体', exact: true }).click()
   await page.locator('[role="radio"][data-preset-id="assistant"]').click()
   await page.getByRole('button', { name: '创建实体与会话', exact: true }).click()
-  await openEntitySettings(page)
+  await openEntityModules(page)
   await page.getByRole('button', { name: '添加模块', exact: true }).click()
   await page.getByRole('button', { name: '添加文件工具', exact: true }).click()
   await page.getByRole('button', { name: '添加模块', exact: true }).click()
@@ -4331,6 +4330,7 @@ test('界面装配两个工具模块、独立纳入、逐项开关及批准调�
   await page.getByRole('button', { name: '保存实体', exact: true }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await page.getByRole('button', { name: '会话设置', exact: true }).click()
+  await page.getByRole('tab', { name: '上下文与工具' }).click()
   await page.getByLabel('本会话工作目录', { exact: true }).fill(directory)
   await page.getByRole('button', { name: '保存会话设置', exact: true }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)

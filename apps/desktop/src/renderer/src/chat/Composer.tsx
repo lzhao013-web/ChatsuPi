@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type ClipboardEvent, type DragEvent, type RefObject, type ReactNode } from 'react'
-import { ArrowDown, Layers3, Minimize, Play, RotateCcw, Send, Sparkles, Square, X } from 'lucide-react'
+import { ArrowUpRight, ArrowDown, Layers3, Minimize, Play, RotateCcw, Send, Sparkles, Square, X } from 'lucide-react'
 import type { ContextBudget, SessionChatState, RunIntent } from '@chatsupi/core/chat-contracts'
 import { defaultAutoReplyLimit } from '@chatsupi/core/configuration'
 import type { SessionThinkingLevel } from '@chatsupi/core/model'
@@ -116,6 +116,7 @@ export function Composer({ state, actions, draftState, generation, setEditor, ed
   }
   const modifierToSubmit = state.global.chatPreferences.sendShortcut === 'modifier-enter'
   const submitHint = modifierToSubmit ? 'Ctrl/Cmd+Enter 提交，Enter 换行' : 'Enter 提交，Shift+Enter 换行'
+  const scene = state.scenes.find(s => s.id === session.scene?.id)
   const memberModel = session.scene?.options?.members?.[session.entityId]?.modelProfileId
   const thinkingIssue = state.sessionThinking?.issue ?? null
   const updateSessionModel = (modelProfileId: string): Promise<void> => {
@@ -211,8 +212,9 @@ export function Composer({ state, actions, draftState, generation, setEditor, ed
         composerRef.current?.focus()
       }} />}
       <div className="composer-actions">
-        {!exitImmersive && memberModel && <button type="button" className="composer-choice truncate" onClick={() => setEditor({ kind: 'session-settings' })} title="成员模型由场景设置指定。会话模型用于选人以及没有独立指定模型的成员。">{session.scene?.names[session.entityId]} · {state.global.models.find(m => m.id === memberModel)?.name}</button>}
-        {!exitImmersive && !memberModel && <ComposerModelPicker key={session.id} config={state.global} showToolNotice={state.toolGrants.length > 0 || state.toolGroups.some(group => group.enabled && !group.otherVersion)} modelProfileId={session.settings.modelProfileId}
+        {!exitImmersive && memberModel && scene && <button type="button" className="composer-choice" onClick={() => setEditor({ kind: 'scene-settings', scene, memberId: session.entityId, focus: 'model' })}
+          title="修改此成员在本场景中的发言模型" aria-haspopup="dialog"><span className="truncate">{session.scene?.names[session.entityId]} · {state.global.models.find(m => m.id === memberModel)?.name}</span><ArrowUpRight size={13} aria-hidden="true" /></button>}
+        {!exitImmersive && !memberModel && <ComposerModelPicker key={session.id} openSettings={() => setEditor({ kind: 'session-settings', page: 'model', focus: 'model' })} config={state.global} showToolNotice={state.toolGrants.length > 0 || state.toolGroups.some(group => group.enabled && !group.otherVersion)} modelProfileId={session.settings.modelProfileId}
           sessionThinkingLevels={session.settings.thinkingLevels}
           modelThinking={state.modelThinking} thinking={state.sessionThinking} busy={busy} locked={generationBlocked || !!active || statusPending}
           onChange={updateSessionModel}

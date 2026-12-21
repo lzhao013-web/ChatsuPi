@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { AlertTriangle, ExternalLink, ShieldAlert, ShieldCheck, ShieldOff, Trash2, Wrench } from 'lucide-react'
-import { toolGroupIndex, type ChatCommand, type ChatState, type ToolGroupIndex } from '@chatsupi/core/chat-contracts'
+import { toolGroupIndex, type ChatCommand, type SessionChatState, type ToolGroupIndex } from '@chatsupi/core/chat-contracts'
+import { ModuleParticipation } from './ModuleParticipation'
+import { moduleSources } from './settings-targets'
 import { ToolMessages } from './ToolDetails'
 import { Button } from '../components/ui/button'
 import { useConfirm } from '../components/ui/confirm-dialog'
@@ -22,11 +24,11 @@ function summarizeToolGroup(group: ToolGroupIndex, labels: Map<string, string>):
 }
 
 export function ToolsEditor({ state, send, busy, close, openSessionSettings, openGlobalSettings }: {
-  state: ChatState; send: (command: ChatCommand) => void; busy: boolean; close: () => void
+  state: SessionChatState; send: (command: ChatCommand) => void; busy: boolean; close: () => void
   openSessionSettings: () => void; openGlobalSettings: (page: SettingsPage) => void
 }) {
-  const session = state.session!
-  const entity = state.entities.find((item) => item.id === session.entityId)!
+  const { session, currentEntity: entity } = state
+  const sources = moduleSources(state, state.scenes.find(scene => scene.id === session.scene?.id))
   const active = state.active.some((run) => run.sessionId === session.id)
   const { ask, confirmDialog } = useConfirm()
   const ordinary = session.messages.filter((message) => session.context.entries.some((entry) => entry.source.kind === 'message' && entry.source.messageId === message.id && entry.mode.kind === 'message'))
@@ -44,7 +46,7 @@ export function ToolsEditor({ state, send, busy, close, openSessionSettings, ope
   const executionRuns = [...state.executions.filter((run) => state.toolCalls.some((call) => call.runId === run.id))].reverse()
   const hasCallIssue = state.toolCalls.some((call) => call.status === 'unknown' || call.status === 'failed')
   const hasSessionGrants = state.toolGrants.some(grant => grant.duration === 'session')
-  const describeGrant = (grant: ChatState['toolGrants'][number]) => {
+  const describeGrant = (grant: SessionChatState['toolGrants'][number]) => {
     const owner = state.entities.find(member => member.id === grant.actorId)
     const instance = owner?.instances.find(item => item.instanceId === grant.instanceId)
     const tool = state.tools.find(t => t.key === grant.toolKey || t.operationKeys?.includes(grant.toolKey))
@@ -154,9 +156,6 @@ export function ToolsEditor({ state, send, busy, close, openSessionSettings, ope
           const included = session.context.includedInstances.includes(instance.instanceId)
           const instanceTools = state.tools.filter((tool) => tool.instanceId === instance.instanceId)
           const uniqueIssues = [...new Set(instanceTools.map((tool) => tool.issue).filter((issue): issue is string => !!issue))]
-          const stateValue = session.context.instanceStates[instance.instanceId] === undefined
-            ? 'default'
-            : session.context.instanceStates[instance.instanceId] ? 'enabled' : 'disabled'
           return <section key={instance.instanceId} className={`tool-module-card ${included ? '' : 'is-unincluded'}`}>
             <div className="tool-module-header">
               <div className="tool-module-title">
@@ -164,16 +163,8 @@ export function ToolsEditor({ state, send, busy, close, openSessionSettings, ope
                 <span className="ui-pill">{descriptor?.name ?? instance.moduleId}</span>
                 {!included && <span className="ui-pill is-muted">未纳入</span>}
               </div>
-              {!included
-                ? <Button type="button" variant="tinted" size="sm" disabled={busy} onClick={() => send({ type: 'module.include', sessionId: session.id, version: session.version, instanceId: instance.instanceId })}>纳入当前会话</Button>
-                : <label className="tool-module-state">
-                  <span>本会话参与状态</span>
-                  <select disabled={busy} value={stateValue} onChange={(event) => send({ type: 'module.state', sessionId: session.id, version: session.version, instanceId: instance.instanceId, state: event.target.value as 'default' | 'enabled' | 'disabled' })}>
-                    <option value="default">跟随实体默认（{instance.enabled ? '启用' : '停用'}）</option>
-                    <option value="enabled">本会话启用</option>
-                    <option value="disabled">本会话停用</option>
-                  </select>
-                </label>}
+              <ModuleParticipation session={session} instance={instance} source={sources.get(instance.instanceId)} send={send}
+                disabled={busy} issue={state.moduleIssues[instance.instanceId]} />
             </div>
 
             {included && uniqueIssues.length > 0 && <div className="tool-issue-banner" role="status">

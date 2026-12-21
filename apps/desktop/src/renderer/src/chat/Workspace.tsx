@@ -570,7 +570,7 @@ export function Workspace() {
           {contextOpen && <div id="workspace-context" ref={contextDrawer} className="contents"
             role={activeDrawer === 'context' ? 'dialog' : undefined} aria-modal={activeDrawer === 'context' || undefined} aria-label={activeDrawer === 'context' ? '会话上下文' : undefined}>
             <ContextPanel state={state} hasDraft={hasDraft} send={send} save={perform} edit={editContext} close={() => closeDrawer('context')} disabled={busy}
-              openPreview={() => openPreview()} openTools={() => setEditor({ kind: 'tools' })} openEntitySettings={(current) => selectedScene ? setEditor({ kind: 'scene-settings', scene: selectedScene }) : setEditor({ kind: 'entity', entity: current })}
+              openPreview={() => openPreview()} openTools={() => setEditor({ kind: 'tools' })} openSettings={setEditor}
               create={(mode) => setEditor({ kind: 'custom', session, entry: null, initialMode: mode })}
               include={(instance) => state.modules.find((module) => module.moduleId === instance.moduleId)?.hasContextEntries ? setEditor({ kind: 'include', session, instance }) : send({ type: 'module.include', sessionId: session.id, version: session.version, instanceId: instance.instanceId })}
               editVariable={(binding) => setEditor({ kind: 'variable', session, binding })} />

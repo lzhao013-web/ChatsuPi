@@ -1,10 +1,11 @@
+import { ModuleParticipation } from './ModuleParticipation'
 import { useState, type ReactNode } from 'react'
 import { memoryScopeLabel } from '@chatsupi/core/memory'
+import { moduleOwner, moduleSources, type EntityTarget, type SceneTarget, type SessionTarget } from './settings-targets'
 import { MemoryEditor } from './MemoryEditor'
 import { InitialStatus } from './StatusReply'
 import { ArrowDown, ArrowUp, ChevronRight, Eye, Layers3, Plus, RotateCcw, Trash2, Wrench, X } from 'lucide-react'
-import type { ChatCommand, SessionChatState, ContextItem, Entity, ModuleEntry, ModuleInstance, ModuleMode, VariableBinding } from '@chatsupi/core/chat-contracts'
-import { Button } from '../components/ui/button'
+import type { ChatCommand, SessionChatState, ContextItem, ModuleEntry, ModuleInstance, ModuleMode, VariableBinding } from '@chatsupi/core/chat-contracts'
 import { useConfirm } from '../components/ui/confirm-dialog'
 import { positionDetail, positionSummary } from './InjectionEditor'
 import './context-editor.css'
@@ -19,10 +20,10 @@ function PanelGroup({ title, count, children, issues }: { title: string; count: 
   </section>
 }
 
-export function ContextPanel({ state, send, save, edit, create, include, editVariable, openTools, openPreview, openEntitySettings, close, disabled, hasDraft }: {
+export function ContextPanel({ state, send, save, edit, create, include, editVariable, openTools, openPreview, openSettings, close, disabled, hasDraft }: {
   hasDraft: boolean
   save: (command: ChatCommand) => Promise<void>; state: SessionChatState; send: (command: ChatCommand) => void; edit: (item: ContextItem) => void
-  create: (mode: ModuleMode) => void; include: (instance: ModuleInstance) => void; editVariable: (binding: VariableBinding) => void; openTools: () => void; openPreview: () => void; openEntitySettings: (entity: Entity) => void; close: () => void; disabled: boolean
+  create: (mode: ModuleMode) => void; include: (instance: ModuleInstance) => void; editVariable: (binding: VariableBinding) => void; openTools: () => void; openPreview: () => void; openSettings: (target: EntityTarget | SceneTarget | SessionTarget) => void; close: () => void; disabled: boolean
 }) {
   const { ask, confirmDialog } = useConfirm()
   const session = state.session
@@ -32,6 +33,9 @@ export function ContextPanel({ state, send, save, edit, create, include, editVar
   const locked = (item: ContextItem | undefined) => item?.source.kind === 'message' &&
     (active?.userMessageId === item.source.messageId || ((active?.result.kind === 'replace' || active?.result.kind === 'extend') && active.result.messageId === item.source.messageId))
   const entity = state.currentEntity
+  const scene = state.scenes.find(s => s.id === session.scene?.id)
+  const sources = moduleSources(state, scene)
+  const sourceLabel = (id: string) => moduleOwner(sources.get(id))
   const showTools = entity.instances.some((instance) => state.modules.some((module) => module.moduleId === instance.moduleId && module.hasTools))
     || state.toolGroups.length > 0 || state.toolCalls.length > 0 || state.toolGrants.length > 0
   const awaitingTools = state.toolCalls.some((call) => call.status === 'awaiting')
@@ -61,6 +65,7 @@ export function ContextPanel({ state, send, save, edit, create, include, editVar
   const entries = (members: ContextItem[]) => members.map((item) => {
       const entry = session.context.entries.find((entry) => entry.id === item.entryId)!
       const module = entry.source.kind === 'module' ? entry as ModuleEntry : null
+      const source = module && sources.get(module.source.instanceId)
       const overridden = module !== null && module.override !== null
       const placementChanged = module !== null && !!item.defaultMode && JSON.stringify(module.mode) !== JSON.stringify(item.defaultMode)
       const templateChanged = module !== null && item.defaultTemplate !== null && module.template !== item.defaultTemplate
@@ -101,7 +106,7 @@ export function ContextPanel({ state, send, save, edit, create, include, editVar
         <div className="context-entry-body">
         <div className="context-meta-line">
           <span className={overridden ? 'is-accent' : undefined}>
-            {item.memoryScope ? memoryScopeLabel(item.memoryScope) : module ? overridden ? '本会话覆盖' : session.scene?.options?.instances?.some(i => i.instanceId === module.source.instanceId) ? '跟随场景' : '跟随实体' : entry.source.kind === 'custom' ? '本会话自定义' : '引用会话消息'}
+            {item.memoryScope ? memoryScopeLabel(item.memoryScope) : module ? overridden ? '本会话覆盖' : `跟随${sourceLabel(module.source.instanceId)}` : entry.source.kind === 'custom' ? '本会话自定义' : '引用会话消息'}
           </span>
           <span className={item.excluded ? 'is-muted' : undefined}>{statusText}</span>
           {item.template && !item.excluded && <span className={item.expandedText === null ? 'is-danger' : 'is-template'}>{item.expandedText === null ? '模板异常' : '模板'}</span>}
@@ -113,6 +118,7 @@ export function ContextPanel({ state, send, save, edit, create, include, editVar
         {item.template && <details className="context-template-source"><summary>{item.expandedText === null ? '模板未展开 · 查看原文' : '模板已展开 · 查看原文'}</summary><pre>{item.templateText}</pre></details>}
         <div className="context-card-actions">
           <button type="button" className="text-button" disabled={disabled || locked(item)} onClick={() => edit(item)}>{item.memoryScope ? '调整注入位置' : module ? '编辑贡献' : entry.source.kind === 'custom' ? '编辑自定义条目' : '编辑消息'}</button>
+          {source && module && <button type="button" className="text-button" disabled={disabled} onClick={() => openSettings(source)}>编辑{sourceLabel(module.source.instanceId)}模块</button>}
           <span className="ml-auto flex items-center">
             {entry.source.kind === 'custom' && <button type="button" className="icon-button context-card-delete" aria-label="删除自定义条目" title="删除自定义条目" disabled={disabled} onClick={() => void (async () => {
               if (await ask({
@@ -165,7 +171,11 @@ export function ContextPanel({ state, send, save, edit, create, include, editVar
         </span>
         <button type="button" className="icon-button" aria-label="关闭上下文" onClick={close}><X size={16} aria-hidden="true" /></button>
       </div>
-      {session.scene && <p className="hint context-scene-scope truncate">正在查看{entity.name}的上下文</p>}
+      {scene && <div className="hint context-scene-scope flex flex-wrap items-center gap-2">
+        <span className="truncate">正在查看{entity.name}的上下文</span>
+        <button type="button" className="text-button" onClick={() => openSettings({ kind: 'scene-settings', scene, focus: 'background' })}>公共背景</button>
+        <button type="button" className="text-button" onClick={() => openSettings({ kind: 'session-settings', page: 'members', focus: 'situation' })}>本场情况</button>
+      </div>}
       <div className="context-shortcuts">
         <button type="button" className="context-tools-bar" aria-haspopup="dialog" onClick={openPreview}>
           <Eye size={14} aria-hidden="true" /><span>上下文预览</span>
@@ -193,7 +203,8 @@ export function ContextPanel({ state, send, save, edit, create, include, editVar
       </section>
       <PanelGroup title="模块参与" count={`已纳入 ${includedCount}/${entity.instances.length} 个模块`} issues={entity.instances.map(instance => {
         const issue = state.moduleIssues[instance.instanceId]
-        return issue && <p key={instance.instanceId} className="context-issue">{instance.name}：{issue} <button type="button" className="text-button" onClick={() => openEntitySettings(entity)}>修复模块配置</button></p>
+        const source = sources.get(instance.instanceId)
+        return issue && <p key={instance.instanceId} className="context-issue">{instance.name}：{issue} {source && <button type="button" className="text-button" onClick={() => openSettings(source)}>修复模块配置</button>}</p>
       })}>
         {entity.instances.length === 0 && <p className="context-empty-hint">实体尚未装配模块，可在实体设置中添加。</p>}
         {entity.instances.map((instance) => {
@@ -201,19 +212,18 @@ export function ContextPanel({ state, send, save, edit, create, include, editVar
           const descriptor = state.modules.find((module) => module.moduleId === instance.moduleId)
           const panel = state.statusPanels?.find(p => p.instanceId === instance.instanceId)
           const issue = state.moduleIssues[instance.instanceId]
-          const shared = session.scene?.options?.instances?.some(i => i.instanceId === instance.instanceId)
-          const owner = shared ? '场景' : '实体'
+          const source = sources.get(instance.instanceId)
+          const owner = sourceLabel(instance.instanceId)
+          const shared = source?.kind === 'scene-settings' && !source.memberId
           const environment = shared && descriptor?.scenePolicy === 'separate'
           const usesBooks = descriptor?.resourceBinding?.kind === 'world-books' && !issue
           return <div className={`context-instance-row ${included ? '' : 'is-unincluded'}`} key={instance.instanceId} data-testid="session-instance">
             <div className="context-instance-meta">
-              <strong className="block truncate font-medium" title={instance.name}>{instance.name}</strong>
+              <button className="text-button block max-w-full truncate font-medium" disabled={!source || disabled} title={`编辑${owner}模块：${instance.name}`} onClick={() => source && openSettings(source)}>{instance.name}</button>
               <span className="hint block truncate">{shared && '场景 · '}{descriptor?.name ?? instance.moduleId}</span>
             </div>
-            {environment ? <span className="hint">场景{instance.enabled ? '已启用' : '已停用'}</span> : usesBooks ? <span className="hint">{!instance.enabled ? `${owner}已停用` : included ? '在会话设置中选书' : '保存选书后纳入'}</span> : included ? <select aria-label={`${instance.name}的会话参与状态`} disabled={disabled} value={session.context.instanceStates[instance.instanceId] === undefined ? 'default' : session.context.instanceStates[instance.instanceId] ? 'enabled' : 'disabled'}
-              onChange={(event) => send({ type: 'module.state', sessionId: session.id, version: session.version, instanceId: instance.instanceId, state: event.target.value as 'default' | 'enabled' | 'disabled' })}>
-              <option value="default">跟随{owner}（{instance.enabled ? '启用' : '停用'}）</option><option value="enabled">本会话启用</option><option value="disabled">本会话停用</option>
-            </select> : <Button type="button" variant="tinted" size="sm" className="whitespace-nowrap" disabled={disabled || !!issue} onClick={() => include(instance)}>未纳入 · 纳入当前会话</Button>}
+            {environment ? <span className="hint">场景{instance.enabled ? '已启用' : '已停用'}</span> : usesBooks ? <span className="hint">{!instance.enabled ? `${owner}已停用` : included ? '在会话设置中选书' : '保存选书后纳入'}</span> :
+              <ModuleParticipation session={session} instance={instance} source={source} disabled={disabled} send={send} issue={issue} include={include} />}
             {panel && !panel.current && <InitialStatus key={`${session.id}:${panel.groupId}`} panel={panel} session={session} send={send} locked={disabled || !!active} />}
           </div>
         })}
@@ -232,7 +242,7 @@ export function ContextPanel({ state, send, save, edit, create, include, editVar
             <strong className="context-card-title"><code className="context-var-code">{`{{${binding.name}}}`}</code> = {binding.value || '（空名称）'}</strong>
           </div>
           <div className="context-badges">
-            <span className={`ui-pill ${binding.overridden ? 'is-accent' : ''}`}>{binding.overridden ? '本会话覆盖' : session.scene?.options?.instances?.some(i => i.instanceId === binding.instanceId) ? '跟随场景' : '跟随实体'}</span>
+            <span className={`ui-pill ${binding.overridden ? 'is-accent' : ''}`}>{binding.overridden ? '本会话覆盖' : `跟随${sourceLabel(binding.instanceId)}`}</span>
             <span className={`ui-pill ${binding.active ? '' : 'is-muted'}`}>{binding.active ? '参与模板' : '实例停用，不参与模板'}</span>
           </div>
           <p className="hint mt-1.5">{binding.label}</p>

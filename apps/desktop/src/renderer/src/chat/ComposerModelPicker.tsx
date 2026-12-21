@@ -10,7 +10,8 @@ import {
 
 type ThumbState = { left: number; width: number; visible: boolean; animated: boolean }
 
-export function ComposerModelPicker({ config, showToolNotice, modelProfileId, sessionThinkingLevels, modelThinking, thinking, busy, locked, onChange, onChangeThinking }: {
+export function ComposerModelPicker({ config, showToolNotice, modelProfileId, sessionThinkingLevels, modelThinking, thinking, busy, locked, onChange, onChangeThinking, openSettings }: {
+  openSettings: () => void
   config: GlobalConfiguration
   showToolNotice: boolean
   modelProfileId: string
@@ -273,6 +274,7 @@ export function ComposerModelPicker({ config, showToolNotice, modelProfileId, se
         </div>}
         {issue && <p className="composer-thinking-meta">{issue}</p>}
       </div>}
+      <button type="button" className="text-button mx-3 my-2" onClick={() => { popoverRef.current?.hidePopover(); openSettings() }}>会话模型与人设</button>
     </div>}
   </div>
 }
