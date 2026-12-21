@@ -195,8 +195,8 @@ export function Composer({ state, actions, draftState, generation, setEditor, ed
         {exitImmersive ? <button type="button" className="text-button exit-immersive" title="退出沉浸阅读（Esc）" {...tooltipProps({ label: '退出沉浸阅读', shortcut: 'Esc', side: 'top' })} onClick={exitImmersive}>
           <Minimize size={14} aria-hidden="true" />退出沉浸阅读
         </button> : <ContextUsage key={`usage-${session.id}`} state={state} hasDraft={hasDraft}
-          busy={busy || !!active || statusPending || !!sceneTurn || editing} send={send}
-          openCompression={() => setEditor({ kind: 'compression', fromUsage: true })}
+          busy={busy || !!active || statusPending || !!sceneTurn || editing}
+          openCompression={advanced => setEditor({ kind: 'compression', fromUsage: true, advanced })}
           openPreview={() => setEditor({ kind: 'input-preview', intent: composerIntent(), fromUsage: true })}
           preview={inputPreview} />}
         <ComposerNotices key={`notices-${session.id}`} modelBlocked={!canConnect} chatGptSubscription={state.sessionModel?.provider.kind === 'chatgpt-subscription'} thinkingIssue={thinkingIssue}

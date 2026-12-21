@@ -1,7 +1,6 @@
 import { useId, useMemo, type ReactNode } from 'react'
 import { ChevronRight, ChevronUp, Layers3, Minimize2 } from 'lucide-react'
-import { contextBudget, defaultCompression, type ContextBudget, type ChatCommand, type SessionChatState } from '@chatsupi/core/chat-contracts'
-import { SettingSwitch } from '../components/ui/settings'
+import { contextBudget, defaultCompression, type ContextBudget, type SessionChatState } from '@chatsupi/core/chat-contracts'
 import { sessionUsage } from './session-usage'
 
 const number = (value: number) => value.toLocaleString('en-US')
@@ -29,9 +28,9 @@ function ContextMeter({ percent }: { percent: number | null }) {
   </span>
 }
 
-export function ContextUsage({ state, hasDraft, openPreview, openCompression, busy, send, preview }: {
-  state: SessionChatState; hasDraft: boolean; openPreview: () => void; openCompression: () => void
-  busy: boolean; send: (command: ChatCommand) => void; preview?: ReactNode
+export function ContextUsage({ state, hasDraft, openPreview, openCompression, busy, preview }: {
+  state: SessionChatState; hasDraft: boolean; openPreview: () => void; openCompression: (advanced?: boolean) => void
+  busy: boolean; preview?: ReactNode
 }) {
   const { session } = state
   const compression = session.context.compression
@@ -75,13 +74,12 @@ export function ContextUsage({ state, hasDraft, openPreview, openCompression, bu
           <div><dt>缓存命中率</dt><dd>{totals.cacheRate === null ? '暂无数据' : totals.cacheRate > 0 && totals.cacheRate < .001 ? '<0.1%' : rate.format(totals.cacheRate)}</dd></div>
         </dl>
       </section>
-      <fieldset className="usage-compression" disabled={busy}>
-        <SettingSwitch label="自动压缩" checked={settings.mode === 'auto'} description={`${session.scene ? `${state.currentEntity.name} · ` : ''}${capacity === null ? '窗口未知，暂不触发' : `达到 ${settings.trigger}% 时向摘要模型发送旧对话，可能产生费用`}`}
-          change={enabled => send({ type: 'compression.configure', sessionId: session.id, version: session.version,
-            settings: { ...settings, mode: enabled ? 'auto' : 'notify' }, protectedIds: compression?.protectedIds ?? [] })} />
-      </fieldset>
+      <button type="button" className="context-usage-preview usage-compression" aria-haspopup="dialog" disabled={busy} onClick={() => openCompression(true)}>
+        自动压缩 · {settings.mode === 'auto' ? capacity === null ? '窗口未知，暂不触发' : `达到 ${settings.trigger}% 时触发` : '已关闭'}
+        <ChevronRight size={13} className="context-usage-preview-arrow" aria-hidden="true" />
+      </button>
       <div className="usage-links">
-      <button type="button" className="context-usage-preview" aria-haspopup="dialog" disabled={busy} onClick={openCompression}>
+      <button type="button" className="context-usage-preview" aria-haspopup="dialog" disabled={busy} onClick={() => openCompression()}>
         <Minimize2 size={14} aria-hidden="true" />压缩旧对话
       </button>
       <button type="button" className="context-usage-preview" aria-haspopup="dialog" onClick={openPreview}>

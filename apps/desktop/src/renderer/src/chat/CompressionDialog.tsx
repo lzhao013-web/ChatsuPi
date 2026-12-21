@@ -9,9 +9,9 @@ type Draft = Extract<ChatResult, { kind: 'compression' }>
 const cancel = (jobId: string) => window.chatsupiChat.command({ type: 'compression.cancel', jobId })
 const number = (n: number) => n.toLocaleString('zh-CN')
 
-export function CompressionDialog({ state, busy, save, onClose, fromPreview, throughMessageId }: {
+export function CompressionDialog({ state, busy, save, onClose, fromPreview, throughMessageId, advanced }: {
   state: SessionChatState; busy: boolean; save: (command: ChatCommand) => Promise<void>; onClose: () => void
-  fromPreview?: boolean; throughMessageId?: string
+  fromPreview?: boolean; throughMessageId?: string; advanced?: boolean
 }) {
   const { session } = state
   const target = { version: session.version, sessionId: session.id }
@@ -27,6 +27,9 @@ export function CompressionDialog({ state, busy, save, onClose, fromPreview, thr
   const [settings, setSettings] = useState(saved)
   const [protectedSet, setProtected] = useState(() => new Set(protectedIds))
   const [query, setQuery] = useState('')
+  const [advancedOpen, setAdvancedOpen] = useState(!!advanced)
+  const advancedPanel = useRef<HTMLDetailsElement>(null)
+  useEffect(() => { if (advanced) advancedPanel.current?.scrollIntoView({ block: 'start' }) }, [advanced])
   const [choosing, setChoosing] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -141,7 +144,7 @@ export function CompressionDialog({ state, busy, save, onClose, fromPreview, thr
             ? <p className="hint">{invalidEnd ? '这条消息不在可压缩的轮末。' : '没有可压缩的旧对话。'}最近至少保留 {saved.keep} 条原文，可在高级设置中调整。图片和受保护消息不参与压缩。</p>
             : <p className="hint">{selected ? `截至第 ${selected.end.index + 1} 条，分 ${selected.requests} 段生成，需请求 ${selected.requests} 次。` : `最近至少保留 ${saved.keep} 条原文，本次最多请求一次。`}旧对话将发送给「{model}」，可能产生费用。</p>}
         </SettingsSection>
-        <details className="settings-disclosure settings-fold"><summary>高级设置<small>{auto ? `自动压缩 · ${settings.trigger}%` : '自动压缩已关闭'}</small></summary>
+        <details className="settings-disclosure settings-fold" ref={advancedPanel} open={advancedOpen} onToggle={event => setAdvancedOpen(event.currentTarget.open)}><summary>高级设置<small>{auto ? `自动压缩 · ${settings.trigger}%` : '自动压缩已关闭'}</small></summary>
           <SettingsSection>
             <SettingSwitch label="自动压缩" checked={auto} change={enabled => patch({ mode: enabled ? 'auto' : 'notify' })} description="达到触发占用时，自动向下方模型发送旧对话并应用一段摘要，可能产生费用。窗口未知或断点续跑时不触发。" />
             <div className="compression-fields">

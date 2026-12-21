@@ -1431,8 +1431,6 @@ pre { margin: 8px 0 0; max-height: 280px; overflow: auto; font-family: var(--fon
 .context-session dd { margin: 3px 0 0; font-variant-numeric: tabular-nums; font-size: 16px; color: var(--foreground); overflow-wrap: anywhere; }
 .context-usage-preview { display: flex; align-items: center; gap: 7px; width: 100%; min-height: 34px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--primary-soft); color: var(--primary-soft-foreground); font-size: 13px; font-weight: 600; text-align: left; }
 .usage-compression { min-width: 0; border: none; border-top: 1px solid var(--border); margin: 0 0 12px; padding: 10px 0 0; }
-.usage-compression .settings-switch-row { gap: 12px; padding: 0; }
-.usage-compression .settings-description { font-size: 12px; }
 .usage-links { display: flex; gap: 8px; flex-wrap: wrap; }
 .usage-links .context-usage-preview { flex: 1 0 max-content; width: auto; justify-content: center; }
 .usage-links .context-usage-preview:first-child { background: var(--surface); color: var(--foreground); }

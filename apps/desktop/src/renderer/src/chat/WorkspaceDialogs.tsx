@@ -34,7 +34,7 @@ export type Editor =
   | { kind: 'speech'; target: SpeechTarget }
   | { kind: 'illustration'; messageId: string; sessionId: string }
   | { kind: 'input-preview'; intent: RunIntent; fromUsage?: true }
-  | { kind: 'compression'; throughMessageId?: string; fromUsage?: true }
+  | { kind: 'compression'; throughMessageId?: string; advanced?: boolean; fromUsage?: true }
   | { kind: 'create'; initialSource?: CreateSource; scene?: Scene }
   | { kind: 'library'; sceneId?: string }
   | { kind: 'presets'; presetId?: string }

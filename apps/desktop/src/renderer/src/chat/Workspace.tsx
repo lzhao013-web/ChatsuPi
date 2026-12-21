@@ -437,7 +437,7 @@ export function Workspace() {
   const previewFromUsage = (editor?.kind === 'input-preview' || editor?.kind === 'compression') && editor.fromUsage
   const previewBusy = busy || !!active || !!sceneTurn || statusPending || !!activeInlineEdit
   const inputPreview = state.selection === 'session' && (editor?.kind === 'compression'
-    ? <CompressionDialog key={`${state.session.id}:${state.session.entityId}`} state={state} save={perform} busy={previewBusy} throughMessageId={editor.throughMessageId} onClose={() => setEditor(null)} />
+    ? <CompressionDialog key={`${state.session.id}:${state.session.entityId}`} state={state} save={perform} busy={previewBusy} throughMessageId={editor.throughMessageId} advanced={editor.advanced} onClose={() => setEditor(null)} />
     : previewQuery && <ContextPreviewDialog state={state} save={perform} busy={previewBusy} modelChooses={modelChoosesSpeaker} query={previewQuery} tokenRevision={tokenRevision} onClose={() => setEditor(null)} editSource={(id) => {
     const preview = state.preview
     const item = (preview?.ok ? preview.value.items : preview?.items)?.find((item) => item.entryId === id)
