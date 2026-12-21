@@ -27,7 +27,10 @@ async function launch() {
   page = await app.firstWindow(); await expect(page.getByRole('heading', { name: 'ChatsuPi', exact: true })).toBeVisible()
 }
 async function idle() { await expect.poll(async () => (await load()).active.length).toBe(0) }
-async function openSettings() { await page.getByRole('button', { name: '全局设置', exact: true }).click() }
+async function openSettings(connection?: string) {
+  await page.getByRole('button', { name: '全局设置', exact: true }).click()
+  if (connection) await page.getByRole('complementary', { name: '连接列表', exact: true }).getByRole('button').filter({ hasText: connection }).click()
+}
 async function chooseSessionModel(modelProfileId: string) {
   await page.getByRole('button', { name: '会话设置', exact: true }).click()
   const settings = page.getByRole('dialog', { name: '会话设置', exact: true })
@@ -90,8 +93,22 @@ test.afterEach(async () => {
   await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
 })
 
-test('模型请求方式独立保存，非流式返回正文，接口忽略时不回退', async () => {
+test('全局模型配置先显示连接列表，会话设置直达所选模型的连接', async () => {
   await openSettings()
+  const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
+  await expect(settings.getByRole('heading', { name: '连接列表', exact: true })).toBeVisible()
+  await settings.getByRole('button', { name: /本地推理/ }).click()
+  await expect(settings.getByRole('heading', { name: '本地推理', exact: true })).toBeVisible()
+  await settings.getByRole('button', { name: '取消', exact: true }).click()
+
+  await page.getByRole('button', { name: '会话设置', exact: true }).click()
+  await page.getByRole('combobox', { name: '使用模型', exact: true }).selectOption(backupId)
+  await page.getByRole('button', { name: '管理模型配置', exact: true }).click()
+  await expect(settings.getByRole('heading', { name: '备用网关', exact: true })).toBeVisible()
+})
+
+test('模型请求方式独立保存，非流式返回正文，接口忽略时不回退', async () => {
+  await openSettings('本地推理')
   const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
   const primary = settings.getByRole('region', { name: '模型配置 日常模型', exact: true })
   await expect(primary.getByLabel('供应商模型 ID')).toBeHidden()
@@ -480,7 +497,7 @@ test('会话设置可统一保存模型、人设和目录，下一次请求使�
 
 test('图片输入随连接目录刷新，重启后预览和发送一致，不覆盖配置或串到同名模型', async () => {
   const primary = (await load()).global.models.find(m => m.id === primaryId)!
-  await openSettings()
+  await openSettings('本地推理')
   const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
   const editor = settings.getByRole('region', { name: '模型配置 日常模型', exact: true })
   await editor.getByRole('button', { expanded: false }).click()
@@ -524,7 +541,7 @@ test('图片输入随连接目录刷新，重启后预览和发送一致，不�
 })
 
 test('同一连接批量添加、手填和复制模型配置，生成参数可独立调整并持久化', async () => {
-  await openSettings()
+  await openSettings('本地推理')
   const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
   await settings.getByRole('button', { name: '获取模型列表', exact: true }).click()
   const available = settings.getByRole('region', { name: '可用模型', exact: true })
@@ -596,7 +613,7 @@ test('同一连接批量添加、手填和复制模型配置，生成参数可�
   await chooseSessionModel(added.find((model) => model.modelId === 'private/deployment')!.id)
   await page.getByRole('button', { name: '生成回复', exact: true }).click(); await idle()
   expect(requests[0]).toMatchObject({ model: 'private/deployment', max_tokens: 32768 })
-  await openSettings(); await captureWindow(app, test.info().outputPath('provider-models-desktop.png'))
+  await openSettings('本地推理'); await captureWindow(app, test.info().outputPath('provider-models-desktop.png'))
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(480, 640)); await page.setViewportSize({ width: 480, height: 640 })
   expect(await settings.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
   await captureWindow(app, test.info().outputPath('provider-models-480.png'))
@@ -623,9 +640,8 @@ test('批量添加仅在选中上限未知的模型时显示快选，混选不�
       ? Promise.resolve(Response.json({ data: [{ id: 'gpt-4o' }, { id: 'not-in-catalog' }] }))
       : fetch(input, init)
   })
-  await page.reload(); await openSession(page, '当前会话'); await openSettings()
+  await page.reload(); await openSession(page, '当前会话'); await openSettings('目录匹配连接')
   const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
-  await settings.getByRole('button', { name: /目录匹配连接/ }).click()
   await settings.getByRole('button', { name: '获取模型列表', exact: true }).click()
   const list = settings.getByRole('region', { name: '可用模型', exact: true })
   const known = list.getByRole('checkbox', { name: 'gpt-4o', exact: true })
@@ -873,7 +889,7 @@ test('保存请求代理后模型列表和流式生成经过本机 HTTP 代理�
   const address = proxy.address(); if (!address || typeof address === 'string') throw new Error('代理测试没有端口')
   const proxyUrl = `http://127.0.0.1:${address.port}`
   try {
-    await openSettings()
+    await openSettings('本地推理')
     const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
     const proxyInput = settings.getByLabel('请求代理', { exact: true })
     await settings.getByText('连接与凭据', { exact: true }).click()
@@ -893,7 +909,7 @@ test('保存请求代理后模型列表和流式生成经过本机 HTTP 代理�
     expect(requests).toHaveLength(0)
     expect(lists).toHaveLength(0)
 
-    await openSettings()
+    await openSettings('本地推理')
     await settings.getByText('连接与凭据', { exact: true }).click()
     await settings.getByText('高级连接设置', { exact: true }).click()
     await expect(proxyInput).toHaveValue(proxyUrl)
@@ -1018,13 +1034,14 @@ test('触及输出上限时保留正文、提示调高上限，不自动重试',
 test('删除当前会话引用的非默认模型后仍可编辑草稿，取消切换不会保存', async () => {
   const before = await load(), session = before.session!
   await command({ type: 'session.settings', sessionId, version: session.version, settings: { ...session.settings, modelProfileId: alternateId } })
-  await page.reload(); await openSession(page, '当前会话'); await openSettings()
+  await page.reload(); await openSession(page, '当前会话'); await openSettings('本地推理')
   const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
   const profile = settings.getByRole('region', { name: '模型配置 深度模型', exact: true })
   await profile.getByRole('button', { expanded: false }).click()
   await profile.getByRole('button', { name: '删除模型配置', exact: true }).click()
   await settings.getByRole('button', { name: '运行预算', exact: true }).click()
   await settings.getByRole('button', { name: '模型配置', exact: true }).click()
+  await settings.getByRole('button', { name: /本地推理/ }).click()
   await expect(settings.getByRole('region', { name: /^模型配置 / })).toHaveCount(1)
   await settings.getByRole('button', { name: '保存全局设置', exact: true }).click()
   const replacement = page.getByRole('dialog', { name: '为受影响的会话选择替代模型' })
@@ -1038,10 +1055,8 @@ test('删除当前会话引用的非默认模型后仍可编辑草稿，取消�
 })
 
 test('配置保存成功但凭据失败时说明部分结果，修正后可重试且保留旧凭据', async () => {
-  await openSettings()
+  await openSettings('备用网关')
   const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
-  await settings.getByRole('button', { name: '返回连接列表' }).click()
-  await settings.getByRole('complementary', { name: '连接列表', exact: true }).getByRole('button', { name: /备用网关/ }).click()
   await settings.getByText('连接与凭据', { exact: false }).click()
   await settings.getByLabel('连接名称', { exact: true }).fill('备用网关已更新')
   await settings.getByLabel('API Key', { exact: true }).fill('x'.repeat(4097))

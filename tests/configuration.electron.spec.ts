@@ -44,8 +44,6 @@ function database(action: string, config?: unknown) {
 async function inspect(): Promise<{ tables: string[]; rows: { settings_json: string }[]; pending: number }> { return JSON.parse(database('inspect')) }
 async function editModel(model: GlobalModelProfile) {
   const connection = (await load()).global.connections.find((item) => item.id === model.connectionId)!
-  const back = page.getByRole('button', { name: '返回连接列表' })
-  if (await back.isVisible()) await back.click()
   await page.getByRole('complementary', { name: '连接列表', exact: true }).getByRole('button').filter({ hasText: connection.name }).click()
   const profile = page.getByRole('region', { name: `模型配置 ${model.name}`, exact: true })
   await profile.getByRole('button', { expanded: false }).click()
@@ -248,6 +246,7 @@ test('删除被使用的模型需要确认替代配置，批量切换且保留�
   await page.reload(); await openSession(page, '分层会话')
   await page.getByRole('button', { name: '全局设置', exact: true }).click()
   const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
+  await settings.getByRole('button', { name: /测试连接/ }).click()
   await settings.getByRole('region', { name: `模型配置 ${original.name}`, exact: true }).getByRole('button', { expanded: false }).click()
   await settings.getByRole('region', { name: `模型配置 ${original.name}`, exact: true }).getByRole('button', { name: '删除模型配置' }).click()
   await settings.getByRole('button', { name: '保存全局设置', exact: true }).click()
@@ -804,7 +803,9 @@ test('界面全局添加人设与模型，会话只能选择资源，不显示 K
   await page.getByRole('button', { name: '全局设置', exact: true }).click(); await page.getByRole('button', { name: '用户人设', exact: true }).click()
   await page.getByRole('button', { name: '添加用户人设', exact: true }).click(); await page.getByLabel('用户称呼', { exact: true }).last().fill('界面用户')
   await page.getByLabel('用户身份与背景', { exact: true }).last().fill('界面背景')
-  await page.getByRole('button', { name: '模型配置', exact: true }).click(); await page.getByRole('button', { name: '手动添加模型', exact: true }).click()
+  await page.getByRole('button', { name: '模型配置', exact: true }).click()
+  await page.getByRole('button', { name: /测试连接/ }).click()
+  await page.getByRole('button', { name: '手动添加模型', exact: true }).click()
   await page.getByLabel('模型配置名称', { exact: true }).last().fill('界面模型')
   const connectionId = (await load()).global.connections.find((item) => item.name === '测试连接')!.id
   await expect(page.getByRole('heading', { name: '测试连接', exact: true })).toBeVisible()
@@ -832,6 +833,7 @@ test('整条删除连接移除全部模型与快捷项，明确替换默认、�
   await page.reload(); await openSession(page, '分层会话')
   await page.getByRole('button', { name: '全局设置', exact: true }).click()
   const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
+  await settings.getByRole('button', { name: /测试连接/ }).click()
   const edit = settings.getByRole('button', { name: '连接与凭据', exact: true })
   await edit.click()
   const remove = settings.getByRole('button', { name: '删除连接', exact: true })

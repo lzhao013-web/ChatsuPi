@@ -51,7 +51,7 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
   const [selected, setSelected] = useState(() => (initialConnectionId && config.connections.some((item) => item.id === initialConnectionId) ? initialConnectionId : undefined)
     ?? config.models.find((model) => model.id === state.session?.settings.modelProfileId)?.connectionId
     ?? config.models.find((model) => model.id === config.defaultModelProfileId)!.connectionId)
-  const [browsing, setBrowsing] = useState(!initialConnectionId && !showConnection && !state.session && config.connections.length > 1)
+  const [browsing, setBrowsing] = useState(!initialConnectionId && !showConnection)
   const [catalog, setCatalog] = useState<{ connectionId: string; models: AvailableModel[] } | null>(null)
   const [query, setQuery] = useState(''), [modelFilter, setModelFilter] = useState(''), [checked, setChecked] = useState<string[]>([]), [fetching, setFetching] = useState(false)
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})

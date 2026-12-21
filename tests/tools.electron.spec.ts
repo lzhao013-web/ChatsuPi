@@ -4358,6 +4358,8 @@ test('界面装配两个工具模块、独立纳入、逐项开关及批准调�
 test('搜索服务双凭据加密保存与清除，不回传明文', async () => {
   await page.getByRole('button', { name: '全局设置', exact: true }).click()
   const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
+  const defaultConnection = settings.getByRole('button', { name: /新会话默认/ })
+  await defaultConnection.click()
   await settings.getByRole('region', { name: /^模型配置 / }).first().getByRole('button', { expanded: false }).click()
   const modelName = settings.getByLabel('模型配置名称', { exact: true }).first()
   const originalName = await modelName.inputValue()
@@ -4385,6 +4387,7 @@ test('搜索服务双凭据加密保存与清除，不回传明文', async () =>
   await expect(searchKey).toHaveValue('synthetic-unsaved-search-key')
   await settings.getByRole('button', { name: '模型配置', exact: true }).click()
   await page.getByRole('alertdialog', { name: '放弃未保存的凭据？', exact: true }).getByRole('button', { name: '放弃输入', exact: true }).click()
+  await defaultConnection.click()
   await settings.getByRole('region', { name: /^模型配置 / }).first().getByRole('button', { expanded: false }).click()
   await expect(modelName).toHaveValue('尚未保存的模型名称')
   await settings.getByRole('button', { name: '网络工具', exact: true }).click()

@@ -75,6 +75,7 @@ test('全局配置 llama.cpp Chat Template 思考协议，输入框合并入口�
   // 在全局设置里为本地 llama.cpp 模型配置 Chat Template 开关协议与默认开启
   await page.getByRole('button', { name: '全局设置', exact: true }).click()
   const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
+  await settings.getByRole('button', { name: /测试连接/ }).click()
   const card = settings.getByRole('region', { name: '模型配置 测试模型', exact: true })
   await card.getByRole('button', { expanded: false }).click()
   await card.getByText('模型能力与思考', { exact: true }).click()
@@ -151,6 +152,7 @@ test('自动识别随未保存的模型 ID 更新并区分目录匹配、不支�
 test('自定义聊天模板可编辑和预览，保存后发送相同字段，支持恢复预设', async () => {
   await page.getByRole('button', { name: '全局设置', exact: true }).click()
   const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
+  await settings.getByRole('button', { name: /测试连接/ }).click()
   const card = settings.getByRole('region', { name: '模型配置 测试模型', exact: true })
   await card.getByRole('button', { expanded: false }).click()
   await card.getByText('模型能力与思考', { exact: true }).click()
