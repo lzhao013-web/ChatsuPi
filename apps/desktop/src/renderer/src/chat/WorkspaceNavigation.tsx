@@ -1,6 +1,6 @@
 import { Fragment, memo, useMemo, useState, type ReactNode } from 'react'
-import { ChevronRight, PanelLeftClose, Pin, Plus, Search, Settings2, Sparkles, TriangleAlert, UserRoundPlus, UsersRound, X } from 'lucide-react'
-import { Button } from '../components/ui/button'
+import { BookUser, ChevronDown, ChevronRight, FileInput, PanelLeftClose, PanelsTopLeft, Pin, Plus, Search, Settings2, Sparkles, TriangleAlert, UsersRound, X } from 'lucide-react'
+import { useActionPopover } from '../components/ui/use-action-popover'
 import type { ChatState, ActiveRun, Scene, Entity, SessionSummary, UnavailableEntity } from '@chatsupi/core/chat-contracts'
 import type { useChat } from './useChat'
 import { NavigationActions } from './EntityActions'
@@ -68,6 +68,7 @@ export const WorkspaceNavigation = memo(function WorkspaceNavigation({ state, ac
   const [expanded, setExpanded] = useState(new Set<string>())
   const [collapsed, setCollapsed] = useState<string>()
   const [foldedSections, setFoldedSections] = useState<Record<string, boolean>>({})
+  const createMenu = useActionPopover()
   const tasks = useMemo(() => searchSettings(state, entityQuery), [state, entityQuery])
   const pinOrder = useMemo(() => new Map(state.pinnedOwnerIds.map((id, index) => [id, index])), [state.pinnedOwnerIds])
   const entityFilterWords = useMemo(() => entityQuery.toLowerCase().trim().split(/\s+/).filter(Boolean), [entityQuery])
@@ -175,15 +176,6 @@ export const WorkspaceNavigation = memo(function WorkspaceNavigation({ state, ac
       <button type="button" className="icon-button mobile-navigation" aria-label="关闭导航" onClick={() => closeDrawer('navigation')}><X size={16} aria-hidden="true" /></button>
     </header>
     <div className="navigation-content">
-      <div className="navigation-create" role="group" aria-label="新建">
-        <Button variant="secondary" onClick={() => setEditor({ kind: 'create' })}><UserRoundPlus size={15} aria-hidden="true" />新建实体</Button>
-        <Button variant="secondary" onClick={() => setEditor({ kind: 'new-scene' })}><UsersRound size={15} aria-hidden="true" />新建多人会话</Button>
-      </div>
-      <div className="navigation-resources" role="group" aria-label="资源管理">
-        <button type="button" className="navigation-action" onClick={() => setEditor({ kind: 'library' })}>实体库</button>
-        <button type="button" className="navigation-action" onClick={() => setEditor({ kind: 'presets' })}>预设库</button>
-        <button type="button" className="navigation-action" title="从 JSON 文件导入场景" onClick={() => setEditor({ kind: 'new-scene', importFile: true })}>导入场景</button>
-      </div>
       <label className="ui-search navigation-search">
         <Search size={14} aria-hidden="true" />
         <input type="search" aria-label={navFilterLabel} placeholder="搜索会话、成员或设置" value={entityQuery} onChange={(event) => setEntityQuery(event.target.value)}
@@ -199,6 +191,20 @@ export const WorkspaceNavigation = memo(function WorkspaceNavigation({ state, ac
             }
           }} />
       </label>
+      <div className={`navigation-create ${createMenu.open ? 'is-open' : ''}`} role="group" aria-label="新建与导入">
+        <button type="button" className="navigation-create-primary" onClick={() => setEditor({ kind: 'create' })}><Plus size={15} aria-hidden="true" /><span>新建实体</span></button>
+        <button type="button" {...createMenu.triggerProps} className="navigation-create-more" aria-label="更多新建与导入方式" title="新建多人会话或从文件导入" aria-haspopup="menu"><ChevronDown size={14} aria-hidden="true" /></button>
+        <div {...createMenu.panelProps} role="menu" aria-label="更多新建与导入方式" className="navigation-create-popover">
+          <button type="button" role="menuitem" onClick={() => createMenu.activate(() => setEditor({ kind: 'new-scene' }))}><UsersRound size={14} aria-hidden="true" />新建多人会话</button>
+          <div className="entity-actions-divider" role="separator" />
+          <button type="button" role="menuitem" onClick={() => createMenu.activate(() => setEditor({ kind: 'create', initialSource: { kind: 'file' } }))}><FileInput size={14} aria-hidden="true" />导入实体</button>
+          <button type="button" role="menuitem" title="从 JSON 文件导入场景" onClick={() => createMenu.activate(() => setEditor({ kind: 'new-scene', importFile: true }))}><FileInput size={14} aria-hidden="true" />导入场景</button>
+        </div>
+      </div>
+      <div className="navigation-resources" role="group" aria-label="资源管理">
+        <button type="button" className="navigation-action" onClick={() => setEditor({ kind: 'library' })}><BookUser size={15} aria-hidden="true" /><span>实体库</span></button>
+        <button type="button" className="navigation-action" onClick={() => setEditor({ kind: 'presets' })}><PanelsTopLeft size={15} aria-hidden="true" /><span>预设库</span></button>
+      </div>
       <div className="navigation-list" role="region" aria-label="实体与会话列表">
         {sections.map(({ id, label, items }, index) => {
           const open = filtering || !foldedSections[id]
