@@ -6,8 +6,13 @@ import { paletteVariables } from '../../../shared/appearance-palette'
 import { AssetImage } from './Appearance'
 import './visuals.css'
 
-export function LookFields({ value, library, change, extra, environment }: {
-  environment?: boolean; value: VisualLook; library: ImageLibrary; change: (look: VisualLook) => void; extra?: (key: keyof VisualLook) => ReactNode
+export function VisualAssetOptions({ assets }: { assets: ImageLibrary }) {
+  return assets.map(a => <option key={a.id} value={a.id}>{[a.group, a.name, ...a.tags ?? []].filter(Boolean).join(' · ')}</option>)
+}
+
+export function LookFields({ value, library, change, extra, environment, keys = visualKeys }: {
+  keys?: readonly (keyof VisualLook)[]; environment?: boolean; value: VisualLook; library: ImageLibrary
+  change: (look: VisualLook) => void; extra?: (key: keyof VisualLook) => ReactNode
 }) {
   const available = visualAssets(library)
   const patch = <K extends keyof VisualLook>(key: K, field: VisualLook[K]) => {
@@ -16,7 +21,7 @@ export function LookFields({ value, library, change, extra, environment }: {
     else next[key] = field
     change(next)
   }
-  return <div className="look-fields">{visualKeys.map(key => {
+  return <div className="look-fields">{keys.map(key => {
     if (environment && (key === 'portrait' || key === 'motion')) return null
     const title = visualLabels[key]
     let input: ReactNode
@@ -25,7 +30,7 @@ export function LookFields({ value, library, change, extra, environment }: {
       input = <label>{title}<select value={id ?? ''} onChange={e => patch(key, e.target.value ? { $image: e.target.value } : undefined)}>
         <option value="">{available.length ? '不指定' : '请先在外观中添加素材'}</option>
         {id && !available.some(a => a.id === id) && <option value={id}>素材不可用</option>}
-        {available.map(a => <option key={a.id} value={a.id}>{[a.group, a.name, ...a.tags ?? []].filter(Boolean).join(' · ')}</option>)}
+        <VisualAssetOptions assets={available} />
       </select></label>
     } else if (key === 'palette') {
       input = <div className="grid gap-1"><span>配色</span><div className="flex flex-wrap gap-2">{(['accent', 'base'] as const).map(k => {

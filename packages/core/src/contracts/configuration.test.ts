@@ -100,6 +100,14 @@ describe('全局资源与会话引用契约', () => {
     expect(sessionSettingsSchema.safeParse({ ...settings, requestMode: 'non-streaming' }).success).toBe(false)
     expect(globalConfigurationSchema.safeParse({ ...saved, models: [{ ...saved.models[0], requestMode: 'auto' }] }).success).toBe(false)
   })
+  it('场景会话背景只保存图片 ID，修改其他设置时保留，不进入模型请求', () => {
+    const { global, settings } = fixture()
+    const sceneBackgroundId = randomUUID()
+    const custom = sessionSettingsSchema.parse({ ...settings, sceneBackgroundId })
+    expect(withSessionThinkingOverride(custom, 'auto').sceneBackgroundId).toBe(sceneBackgroundId)
+    expect(resolveSessionSettings(global, custom)).toEqual(resolveSessionSettings(global, settings))
+    expect(sessionSettingsSchema.safeParse({ ...settings, sceneBackgroundId: 'file:///picture.png' }).success).toBe(false)
+  })
   it('回复展示默认按顺序，显式会话选择优先于实体且不进入模型设置', () => {
     const { global, settings } = fixture()
     const inherited = sessionSettingsSchema.parse(settings)

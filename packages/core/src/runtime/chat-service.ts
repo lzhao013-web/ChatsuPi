@@ -31,7 +31,7 @@ import { sessionModules } from './session-modules'
 import { ToolStore } from '../storage/tool-store'
 import { resolveTools } from '../context/tools'
 import { toolPreferenceKey } from '../contracts/tools'
-import { resolveSessionSettings, normalizeSessionSettings, connectionProvider, withSessionThinkingOverride, sessionThinkingOverride } from '../contracts/configuration'
+import { resolveSessionSettings, normalizeSessionSettings, nonDisplaySettings, connectionProvider, withSessionThinkingOverride, sessionThinkingOverride } from '../contracts/configuration'
 import { StatusStore } from '../storage/status-store'
 import { actionStartsReply, applyStatusChanges, evaluateStatusAction, statusActionEffect, statusActionEvent, statusStateKey, type StatusDesignRequest, type RenderStatusPreview } from '../contracts/status-panel'
 import { sessionStatus } from './status-panel'
@@ -50,6 +50,10 @@ export { validateStatusPanelDesigns } from './global-settings'
 export { validateSceneOptions } from './scene-configuration'
 export { sceneSessionMemberIds } from './scenes'
 export type { SceneMemberActions, MemberSource, MemberScope } from './scene-member-actions'
+
+function onlyDisplayChanged(before: Session['settings'], after: Session['settings']) {
+  return !isDeepStrictEqual(before, after) && isDeepStrictEqual(nonDisplaySettings(before), nonDisplaySettings(after))
+}
 
 export class ChatService {
   private readonly scenes: Scenes
@@ -346,23 +350,21 @@ export class ChatService {
         const sceneEdit = command.type === 'session.settings' ? command.scene : undefined
         if (command.type === 'session.settings' && !session.scene && (command.settings.sceneSpeakerMode !== undefined || command.settings.autoReplyLimit !== undefined || command.settings.allowHandoff !== undefined || command.settings.autoHandoff !== undefined)) throw new Error('发言方式和自动接话上限仅适用于多人会话')
         if (sceneEdit && !session.scene) throw new Error('请先邀请成员，再调整本场设置')
-        const pinsChanged = command.type === 'session.settings' && !isDeepStrictEqual(command.settings.visualPins, session.settings.visualPins)
-        if (command.type === 'session.settings' && pinsChanged && command.settings.visualPins) {
-          if (session.scene) throw new Error('会话外观仅适用于单聊')
+        if (command.type === 'session.settings' && command.settings.sceneBackgroundId && !session.scene) throw new Error('场景会话背景仅适用于场景内的会话')
+        if (command.type === 'session.settings' && command.settings.visualPins && !isDeepStrictEqual(command.settings.visualPins, session.settings.visualPins)) {
+          if (session.scene) throw new Error('场景会话只能单独设置背景图，不能应用单聊固定项')
           const assets = visualAssets(this.scenes.speaker(session).imageLibrary ?? [])
           for (const key of ['portrait', 'background'] as const) {
             const image = command.settings.visualPins[key]
             if (image && !assets.some(a => a.id === image.$image)) throw new Error('请重新选择此实体可用于视觉联动的素材')
           }
         }
-        if (command.type === 'session.settings' && !sceneEdit
-          && (pinsChanged || command.settings.replyDisplayMode !== session.settings.replyDisplayMode || command.settings.readingLayout !== session.settings.readingLayout)
-          && isDeepStrictEqual({ ...command.settings, replyDisplayMode: undefined, readingLayout: undefined, visualPins: undefined }, { ...session.settings, replyDisplayMode: undefined, readingLayout: undefined, visualPins: undefined })) {
+        if (command.type === 'session.settings' && !sceneEdit && onlyDisplayChanged(session.settings, command.settings)) {
           session.settings = command.settings
           this.store.saveSession(session)
           break
         }
-        if (this.isActive(session.id)) throw new Error('生成期间只能修改回复展示和阅读布局，请等本次生成结束后再修改其他会话设置')
+        if (this.isActive(session.id)) throw new Error('生成期间只能修改回复展示、阅读布局和会话画面，请等本次生成结束后再修改其他会话设置')
         const validModelIds = new Set(global.models.map((item) => item.id))
         if (command.type === 'session.thinking' && command.modelProfileId !== session.settings.modelProfileId && command.modelProfileId !== session.scene?.options?.members?.[session.entityId]?.modelProfileId) throw new Error('会话选择的模型已改变，请重新选择思考强度')
         const settings = command.type === 'session.model' ? { ...session.settings, modelProfileId: command.modelProfileId }

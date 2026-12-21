@@ -14,7 +14,7 @@ const settingsObject = z.unknown().refine((v): v is Record<string, unknown> => v
 const settingValue = z.union([z.string(), z.number(), z.boolean(), z.null(), z.array(z.unknown()), settingsObject])
 const edit = z.strictObject({
   path: path.min(1),
-  op: z.enum(['set', 'remove', 'append', 'image']).default('set').describe('默认 set 设置值。append 追加一个数组成员。remove 不接受 appearance 顶层，也不接受实体的 imageLibrary、replyDisplayMode 或 pinned 顶层。image 每份提议最多一次，仅支持全局 appearance.background、实体 appearance.avatar/portrait/background 和实体 imageLibrary，以及场景 options.appearance.cover/background、options.imageLibrary、options.members.成员ID.avatar/portrait。'),
+  op: z.enum(['set', 'remove', 'append', 'image']).default('set').describe('默认 set 设置值。append 追加一个数组成员。remove 不接受 appearance 顶层，也不接受实体的 imageLibrary、replyDisplayMode 或 pinned 顶层。image 每份提议最多一次，仅支持全局 appearance.background、实体 appearance.avatar/portrait/background 和实体 imageLibrary，场景 options.appearance.cover/background、options.imageLibrary、options.members.成员ID.avatar/portrait，以及场景内单段会话的 session / sceneBackgroundId。'),
   value: settingValue.optional().describe('set 或 append 必填，直接传字段值或单个数组成员，保留原类型。新增全局连接的 id 用 "$new:别名"，同一提议内可复用。remove 不传。image 仅在加入素材库时填素材名称。'),
   resourceId: z.uuid().optional().describe('image 操作使用的图片资源 ID。填写消息附图标注的 resourceId 或本会话工具结果中的图片资源 ID，不填本机素材 ID。指定时省略 url。'),
   url: z.string().min(1).max(8192).optional().describe('image 操作的图片公开地址。没有适用的图片资源或本轮附图时才提供。经确认后由应用下载。'),
@@ -96,6 +96,7 @@ function selectedImage({ scope, edits }: { scope: SettingsScope; edits: Settings
   if (!selection.length) return undefined
   if (selection.length > 1) throw new ToolError('一次提议只为一个字段选图。')
   const { path, url, resourceId } = selection[0], [first, field] = path
+  if (scope === 'session' && first === 'sceneBackgroundId' && path.length === 1) return { shape: 'background', label: '会话背景', url, resourceId } as const
   if (scope === 'scene' && first === 'options') {
     if (field === 'imageLibrary' && path.length === 2) return { shape: 'portrait', label: '场景素材', url, resourceId } as const
     if (field === 'appearance' && path.length === 3 && ['cover', 'background'].includes(path[2])) {
@@ -111,7 +112,7 @@ function selectedImage({ scope, edits }: { scope: SettingsScope; edits: Settings
       (scope === 'entity' || (scope === 'global' && field === 'background'))) {
     return { shape: field, label: { background: '背景', portrait: '立绘', avatar: '头像' }[field], url, resourceId } as const
   }
-  throw new ToolError(`edits.${edits.indexOf(selection[0])}.path：此设置路径不接受图片。请使用全局背景、实体或场景图片、成员头像或立绘。`)
+  throw new ToolError(`edits.${edits.indexOf(selection[0])}.path：此设置路径不接受图片。请使用全局背景、实体或场景图片、场景内的会话背景、成员头像或立绘。`)
 }
 function creation(title: string, prepared: Proposal<{ sessionId: string }>, success: string): PreparedToolChange {
   return { preview: { kind: 'configuration', title, text: prepared.text, visualTrial: prepared.visualTrial }, apply: async signal => {

@@ -167,6 +167,8 @@
 
 向导操作时，先查 `scene / memberIds` 和 `scene / options` 下需要的字段。公共模块用 `options.instances`，只追加 `catalog / modules` 里声明了 `scenePolicy` 的模块，实例编号用 `$new:别名`。每块场景面板绑定已有样式，在实例的 `config.memberFields` 填按成员保存的字段 ID。公共环境联动先查 `scene / visualLink`，按返回的路径编辑，可在批准前试演。封面和背景分别用 `options.appearance.cover` 和 `options.appearance.background`，选图用 `image`。成员覆盖在 `options.members` 下按实体 ID 设置。只改名称、身份或发言模型时，分别改 `name`、`role` 或 `modelProfileId`，不要设置 `instances`。场景默认模型只用于新会话，成员模型对已有会话也生效。`history` 可选 `all` 或 `present`，在 `invite_session_member` 中指定本次邀请的历史范围，不要改默认阵容。
 
+**只改场景内一段对话的背景图**：告诉向导会话名，例如「把这张图设为读书会『两人备课』的背景，只改这段对话」。向导用 `update_app_settings`，指定 `scope: "session"` 和目标会话 ID，编辑 `path: ["sceneBackgroundId"]`。用 `image` 选图并预览，用 `remove` 恢复跟随场景。
+
 要调整多人会话中某位成员的模块、上下文或工具，请说清会话和成员，例如「关闭『初次见面』中林的网页搜索」。向导用 `inspect_app_settings` 查 `session / actions / 操作名` 的 `schema`，再把操作参数作为 `fields` 对象传给 `adjust_session_option`。`memberId` 与 `fields` 同级。批准前核对成员名称。修改不会换掉下一位发言者。放行一位成员的配置读取不会放行其他成员。
 
 ## 管理向导与核对操作结果

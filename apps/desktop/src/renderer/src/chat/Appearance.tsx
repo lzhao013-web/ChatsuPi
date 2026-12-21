@@ -91,8 +91,8 @@ export function BackgroundPreview({ id, label, effects, theme, palette }: {
   </div>
 }
 
-export function ImagePicker({ label, value, change, shape, preview }: {
-  label: string; value: string | null; change: (value: string | null) => void; shape: 'background' | 'avatar' | 'portrait'; preview?: ReactNode
+export function ImagePicker({ label, value, change, shape, preview, resetLabel }: {
+  label: string; value: string | null; change: (value: string | null) => void; shape: 'background' | 'avatar' | 'portrait'; preview?: ReactNode; resetLabel?: string
 }) {
   const input = useRef<HTMLInputElement>(null)
   const [file, setFile] = useState<File | null>(null)
@@ -108,7 +108,9 @@ export function ImagePicker({ label, value, change, shape, preview }: {
       <Button type="button" variant="secondary" aria-label={`${value ? '更换' : '选择'}${label}`} onClick={() => input.current!.click()}>
         <ImagePlus size={15} aria-hidden="true" />{value ? '更换图片' : '选择图片'}
       </Button>
-      {value && <button type="button" className="icon-button" aria-label={`移除${label}`} onClick={() => change(null)}><X size={16} aria-hidden="true" /></button>}
+      {value && <button type="button" className={resetLabel ? 'text-button' : 'icon-button'} aria-label={resetLabel ?? `移除${label}`} onClick={() => change(null)}>
+        {resetLabel ?? <X size={16} aria-hidden="true" />}
+      </button>}
     </div>
     {file && <ImageCropDialog label={label} file={file} square={shape === 'avatar'} close={() => setFile(null)} apply={(id) => {
       change(id)

@@ -2,7 +2,8 @@ import { SettingsSection, SettingSwitch } from '../components/ui/settings'
 import { useId, useState } from 'react'
 import { AlertTriangle, ArrowUpRight, FolderOpen, X } from 'lucide-react'
 import type { ChatCommand, SessionChatState } from '@chatsupi/core/chat-contracts'
-import { defaultAutoReplyLimit, maxAutoReplyLimit, resolveReplyDisplayMode, sessionThinkingOverride, withSessionThinkingOverride, type ReplyDisplayMode } from '@chatsupi/core/configuration'
+import { defaultAutoReplyLimit, maxAutoReplyLimit, nonDisplaySettings, resolveReplyDisplayMode, sessionThinkingOverride, withSessionThinkingOverride, type ReplyDisplayMode } from '@chatsupi/core/configuration'
+import type { VisualLook } from '@chatsupi/core/visuals'
 import type { SessionThinkingLevel } from '@chatsupi/core/model'
 import { speechConnection, activeSpeech, speechModuleConfig } from '@chatsupi/core/speech'
 import { Button } from '../components/ui/button'
@@ -11,6 +12,7 @@ import { Dialog } from '../components/ui/dialog'
 import { SceneMembers, HistoryChoice } from './SceneMembers'
 import { ModelOptions } from './ModelOptions'
 import { ReadingLayoutField, ReplyDisplayField } from './ReplyDisplayField'
+import { SessionVisualFields, type useSessionVisuals } from './SessionVisuals'
 import { enabledWorldBookBinding, useWorldBookSelection, WorldBookSelectionFields } from './SessionWorldBooks'
 import { GlobalSettings, type SettingsPage } from './GlobalSettings'
 import { thinkingCapabilitySummary, thinkingDefaultSummary, thinkingLevelLabel } from './thinking'
@@ -18,7 +20,10 @@ import './settings-polish.css'
 
 type ManageTarget = { page: SettingsPage; showModelConnection?: boolean; initialConnectionId?: string }
 
-export function SessionSettings({ state, save, close, openMembers }: { openMembers?: boolean; state: SessionChatState; save: (command: ChatCommand) => Promise<void>; close: () => void }) {
+export function SessionSettings({ state, sessionVisuals, save, close, openMembers }: {
+  openMembers?: boolean; state: SessionChatState; sessionVisuals: ReturnType<typeof useSessionVisuals>
+  save: (command: ChatCommand) => Promise<void>; close: () => void
+}) {
   const session = state.session
   const entity = state.currentEntity
   const [initialScene] = useState(session.scene)
@@ -32,6 +37,7 @@ export function SessionSettings({ state, save, close, openMembers }: { openMembe
   const sceneChanged = !!initialScene && (JSON.stringify(memberIds) !== JSON.stringify(initialScene.memberIds) || situation !== initialScene.situation)
   const [draft, setSettings] = useState(structuredClone(session.settings)), [busy, setBusy] = useState(false), [picking, setPicking] = useState(false), [error, setError] = useState('')
   const settings = state.global.models.some((model) => model.id === draft.modelProfileId) ? draft : { ...draft, modelProfileId: session.settings.modelProfileId }
+  const [tempDraft, setTempDraft] = useState<VisualLook>()
   const [manage, setManage] = useState<ManageTarget | null>(null)
   const worldBooks = enabledWorldBookBinding(entity, state.modules, state.moduleIssues)
   const speech = entity && activeSpeech(entity, session)
@@ -43,8 +49,11 @@ export function SessionSettings({ state, save, close, openMembers }: { openMembe
   const autoReplyLimitHelpId = useId()
   const { discard, confirmDialog } = useConfirm()
   const active = state.sceneTurn !== null || state.active.some((run) => run.sessionId === session.id)
-  const dirty = limitChanged || JSON.stringify(settings) !== JSON.stringify(session.settings)
-  const displayChanged = settings.replyDisplayMode !== session.settings.replyDisplayMode || settings.readingLayout !== session.settings.readingLayout
+  const visualChanged = settings.sceneBackgroundId !== session.settings.sceneBackgroundId || JSON.stringify(settings.visualPins) !== JSON.stringify(session.settings.visualPins)
+  const layoutChanged = settings.replyDisplayMode !== session.settings.replyDisplayMode || settings.readingLayout !== session.settings.readingLayout
+  const otherChanged = limitChanged || JSON.stringify(nonDisplaySettings(settings)) !== JSON.stringify(nonDisplaySettings(session.settings))
+  const dirty = otherChanged || layoutChanged || visualChanged
+  const hasChanges = dirty || tempDraft !== undefined || sceneChanged || bookSelection.dirty
   const selectedModel = state.global.models.find((item) => item.id === settings.modelProfileId)
   const selectedConnection = selectedModel ? state.global.connections.find((item) => item.id === selectedModel.connectionId) : undefined
   const missingCredential = !!selectedConnection && selectedConnection.authMode !== 'none' && !state.connectionCredentials[selectedConnection.id]
@@ -74,10 +83,9 @@ export function SessionSettings({ state, save, close, openMembers }: { openMembe
   }
   const cancel = async () => {
     if (busy || picking || bookSelection.busy) return
-    if ((!dirty && !sceneChanged && !bookSelection.dirty) || await discard('关闭后不会保留会话设置中的修改。')) close()
+    if (!hasChanges || await discard('关闭后不会保留会话设置中的修改。')) close()
   }
   const bookInvalid = bookSelection.dirty && !bookSelection.canSave
-  const onlyDisplay = !limitChanged && displayChanged && JSON.stringify({ ...settings, replyDisplayMode: undefined, readingLayout: undefined }) === JSON.stringify({ ...session.settings, replyDisplayMode: undefined, readingLayout: undefined })
   const submit = async () => {
     if (limitInvalid || bookInvalid) return
     setBusy(true); setError('')
@@ -90,12 +98,14 @@ export function SessionSettings({ state, save, close, openMembers }: { openMembe
         version += 1
       }
       const target = { sessionId: session.id, version }
-      if (dirty || sceneChanged || !bookSelection.dirty) {
-        if (sceneChanged && !dirty) await save({ type: 'session.members', ...target, memberIds, situation, history })
-        else if (onlyDisplay && !sceneChanged) await save({ type: 'session.display', ...target, mode: settings.replyDisplayMode ?? null, readingLayout: settings.readingLayout ?? null })
-        else await save({ type: 'session.settings', ...target, settings: limitChanged ? { ...settings, autoReplyLimit } : settings,
+      if (sceneChanged && !dirty) await save({ type: 'session.members', ...target, memberIds, situation, history })
+      else if (layoutChanged && !visualChanged && !otherChanged && !sceneChanged) {
+        await save({ type: 'session.display', ...target, mode: settings.replyDisplayMode ?? null, readingLayout: settings.readingLayout ?? null })
+      } else if (dirty) {
+        await save({ type: 'session.settings', ...target, settings: limitChanged ? { ...settings, autoReplyLimit } : settings,
           ...(sceneChanged ? { scene: { memberIds, situation, history } } : {}) })
       }
+      if (tempDraft !== undefined) sessionVisuals.replace(tempDraft)
       close()
     } catch (cause) { setError(cause instanceof Error ? cause.message : '保存失败') } finally { setBusy(false) }
   }
@@ -105,7 +115,7 @@ export function SessionSettings({ state, save, close, openMembers }: { openMembe
       {error && <p role="alert" className="error-box">{error}</p>}
       <div className="app-dialog-actions">
         <Button type="button" variant="secondary" disabled={busy || picking || bookSelection.busy} onClick={() => void cancel()}>取消</Button>
-        <Button type="button" disabled={busy || picking || bookSelection.busy || limitInvalid || bookInvalid || (active && ((dirty && !onlyDisplay) || sceneChanged || limitChanged || (!displayChanged && !bookSelection.dirty))) || (!!session.scene && !memberIds.length)} onClick={() => void submit()}>{busy ? '正在保存…' : '保存会话设置'}</Button>
+        <Button type="button" disabled={busy || picking || bookSelection.busy || limitInvalid || bookInvalid || (active && (otherChanged || sceneChanged || !hasChanges)) || (!!session.scene && !memberIds.length)} onClick={() => void submit()}>{busy ? '正在保存…' : '保存会话设置'}</Button>
       </div>
     </>}>
     <p className="settings-description mb-5">仅作用于“{session.title}”。已有上下文覆盖仍优先生效，不因切换选择而清空。</p>
@@ -155,9 +165,14 @@ export function SessionSettings({ state, save, close, openMembers }: { openMembe
           inherit={session.scene ? '默认（标准对话）' : `跟随实体（当前：${entity.appearance?.readingLayout === 'continuous' ? '连续阅读' : '标准对话'}）`} />
         <ReplyDisplayField value={settings.replyDisplayMode} entityDefault={resolveReplyDisplayMode(entity?.replyDisplayMode)}
           change={(replyDisplayMode: ReplyDisplayMode | undefined) => setSettings({ ...settings, replyDisplayMode })} />
+        <SessionVisualFields state={state} settings={settings} temp={tempDraft ?? sessionVisuals.temp}
+          change={(next, temp) => {
+            setSettings(next)
+            setTempDraft(JSON.stringify(temp) === JSON.stringify(sessionVisuals.temp) ? undefined : temp)
+          }} />
       </fieldset>
     </SettingsSection>
-    {active && <p className="warning-box mt-4">生成期间只能修改回复展示和阅读布局。</p>}
+    {active && <p className="warning-box mt-4">生成期间只能修改回复展示、阅读布局和会话画面。</p>}
     <fieldset disabled={busy || picking || bookSelection.busy || active} className="session-settings-content">
       <SettingsSection title="模型" aria-label="会话模型" action={<button type="button" className="text-button settings-manage-link" onClick={() => setManage({ page: 'models', initialConnectionId: selectedConnection?.id })}>管理模型配置<ArrowUpRight size={13} aria-hidden="true" /></button>}>
         <div className="settings-rows">

@@ -20,6 +20,7 @@ export function validateMediaReferences(command: ChatCommand, chat: ChatStore, i
       if (speechVoiceBindings(profile.instances ?? [], '').some(b => !voices.some(v => v.id === b.voiceId))) throw new Error('成员使用的音色已不存在，请重新选择。')
     }
   }
+  if (command.type === 'session.settings' && command.settings.sceneBackgroundId) images.assertExists(command.settings.sceneBackgroundId)
   if (command.type === 'send') for (const id of command.imageIds ?? []) images.assertExists(id)
   if (command.type === 'tool.approve' && command.imageChoice) images.assertExists(command.imageChoice)
   const appearance = command.type === 'global.save' ? command.config.appearance : command.type === 'entity.save' ? command.appearance : undefined

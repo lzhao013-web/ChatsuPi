@@ -2177,6 +2177,31 @@ test('配置向导：场景修改找不到对象不自动创建，专属成员�
   expect(stale.sessions.map(s => s.id)).toEqual(before.sessions.map(s => s.id))
 })
 
+test('通用设置：场景会话背景必须先预览选图，不能直接写入本机素材 ID', async () => {
+  const { entity } = await setup(), guide = await command({ type: 'guide.open' })
+  const room = await command({ type: 'scene.create', name: '书房', background: '', memberIds: [entity.id] })
+  if (guide.kind !== 'session' || room.kind !== 'session') throw new Error('未打开向导或场景会话')
+  const imageChoice = await page.evaluate(() => {
+    const png = document.createElement('canvas').toDataURL().split(',')[1]
+    return window.chatsupiImages.importImage(Uint8Array.from(atob(png), c => c.charCodeAt(0)))
+  })
+  const propose = (edit: object) => proposeSetting(guide.id, { scope: 'session', target: room.id, edits: [{ path: ['sceneBackgroundId'], ...edit }] })
+  const runId = await propose({ op: 'image' })
+  const request = await waiting(guide.id)
+  expect(request.imageRequest?.shape).toBe('background')
+  await command({ type: 'tool.approve', sessionId: guide.id, runId, callId: request.callId, approvalId: request.approval!.id, decision: 'once', imageChoice })
+  expect((await waiting(guide.id)).changePreview).toMatchObject({ image: { id: imageChoice, label: '会话背景' } })
+  const background = async () => (await load(room.id)).session!.settings.sceneBackgroundId
+  expect(await background()).toBeUndefined()
+  await decideSetting(guide.id, true)
+  expect(await background()).toBe(imageChoice)
+  await propose({ op: 'remove' })
+  await decideSetting(guide.id, true)
+  expect(await background()).toBeUndefined()
+  const rejected = await finish(guide.id, await propose({ op: 'set', value: imageChoice }))
+  expect(rejected.toolCalls.at(-1)).toMatchObject({ status: 'failed', result: expect.stringContaining('image') })
+})
+
 test('通用设置：编辑实体实例、预设副本、场景与会话，按作用范围独立保存', async () => {
   const { entity, id: direct } = await setup(), guide = await command({ type: 'guide.open' })
   if (guide.kind !== 'session') throw new Error('未打开向导')

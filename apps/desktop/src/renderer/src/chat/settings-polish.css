@@ -6,6 +6,10 @@
 .session-settings-content > .settings-section + .settings-section { padding-top: 16px; }
 .session-settings-dialog .app-dialog-body { overflow-wrap: anywhere; }
 .session-settings-dialog .settings-section-heading { margin-bottom: 0; }
+.session-background .image-picker { flex-direction: row; align-items: center; flex-wrap: wrap; min-height: var(--control-large); }
+.session-background .image-picker > strong { font-size: var(--ui-body); font-weight: inherit; }
+.session-background .image-picker > div { margin-inline-start: auto; }
+.session-settings-dialog .visual-overrides { margin-block-start: var(--gap-controls); }
 .settings-inline-alert { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 9px 12px; border: 1px solid var(--warning-border); border-radius: var(--radius-item); background: var(--warning-soft); color: var(--warning); font-size: var(--ui-small); line-height: 1.55; }
 .settings-inline-alert-copy { display: flex; align-items: center; gap: 7px; min-width: 0; flex: 1; }
 .settings-inline-alert-copy > svg { flex: none; }

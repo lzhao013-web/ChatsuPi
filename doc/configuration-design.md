@@ -15,7 +15,7 @@
 | 场景 | `Scene`、`scene.*` | 公共背景、默认阵容、成员分组、成员覆盖、模型、外观、历史策略和场景模块 | `scenes`，扩展配置在 `options_json` |
 | 场景持续数据 | 场景状态面板、场景记忆本 | 公共字段、每位成员的独立字段、共享笔记 | `scene_status`、`memory_books`、`memory_entries` |
 | 初始会话 | `session.initial`、`initial.manage` | 实体或场景下有序的可分享起点。来源会话继续聊天不更新起点 | `initial_sessions`，按单聊或多人场景 ID 归属 |
-| 会话 | SessionSettings，session.settings | modelProfileId、userPersonaId、workspaceDirectory、thinkingLevels、可选的 replyDisplayMode、readingLayout、toolHistoryMode 与 speech | conversations.sqlite 的 sessions.settings_json |
+| 会话 | SessionSettings，session.settings | modelProfileId、userPersonaId、workspaceDirectory、thinkingLevels、可选的 replyDisplayMode、readingLayout、visualPins、sceneBackgroundId、toolHistoryMode 与 speech | conversations.sqlite 的 sessions.settings_json |
 | 多人会话 | `session.members`、`session.settings`、`session.speaker` | 实际成员与顺序、下一位发言者、本场情况 | `sessions.members_json`、`sessions.entity_id`、`sessions.situation` |
 | 会话上下文 | SessionContext | 纳入集合、工具开关、世界书选择、贡献覆盖、名称覆盖、状态面板手动修正与独立动作记录、注入与位置等 | 单聊使用 sessions.context_json，多人会话将公共消息引用保存在此处，成员私有覆盖保存在 member_contexts |
 | 上下文压缩 | `SessionContext.compression` | 模式、触发与目标占比、保留条数、摘要模型与指令、消息保护和分段压缩记录 | 单聊使用 `sessions.context_json`，多人按发言成员保存到 `member_contexts` |
@@ -38,7 +38,7 @@
 
 实体和预设的「模块装配」都可以在列表中直接切换每个模块的默认启用状态。停用不移除模块，也不清除配置。切换在保存实体或预设后生效，不覆盖会话中单独设置的启停状态。
 
-会话顶栏始终保持单行。单聊显示实体头像、实体名和会话名。多人会话显示组合头像、场景名和会话名。「会话设置 → 本场成员与情况」可以调整成员、发言顺序和本场情况。点击组合头像直接展开这一组，和其他会话设置一起保存。情况与公共背景一起提供给本会话的每位发言者，清空情况会保留公共背景。点击输入框工具栏的「下一位」可以点名，不改成员顺序。场景设置里的默认阵容用于新会话，公共背景对该场景下的后续请求生效。右侧的“会话设置”统一管理模型、用户人设和工作目录，“上下文”打开侧栏，“更多会话操作”提供自定义宏快捷设置、手动插入消息和历史请求。自定义宏值保存在当前会话上下文的 `customMacros` 中。上下文侧栏从顶栏下方展开，先展示模块参与，再展示内容与覆盖。存在工具模块或工具记录时，侧栏提供“工具与授权”入口。“正文 · 跟随实体”和“正文 · 本会话覆盖”只描述正文来源，注入位置、模板模式和参与状态仍可分别恢复。
+会话顶栏始终保持单行。单聊显示实体头像、实体名和会话名。多人会话显示组合头像、场景名和会话名。「会话设置 → 本场成员与情况」可以调整成员、发言顺序和本场情况。点击组合头像直接展开这一组，和其他会话设置一起保存。情况与公共背景一起提供给本会话的每位发言者，清空情况会保留公共背景。点击输入框工具栏的「下一位」可以点名，不改成员顺序。场景设置里的默认阵容用于新会话，公共背景对该场景下的后续请求生效。右侧的“会话设置”统一管理对话显示、模型、用户人设和工作目录。背景图、单聊立绘与特效等画面设置在「对话显示」中一并保存。“上下文”打开侧栏，“更多会话操作”提供自定义宏快捷设置、手动插入消息和历史请求。自定义宏值保存在当前会话上下文的 `customMacros` 中。上下文侧栏从顶栏下方展开，先展示模块参与，再展示内容与覆盖。存在工具模块或工具记录时，侧栏提供“工具与授权”入口。“正文 · 跟随实体”和“正文 · 本会话覆盖”只描述正文来源，注入位置、模板模式和参与状态仍可分别恢复。
 
 点侧栏场景名进入[场景主页](guides/scenes.md)，可选择本场成员开始会话。侧栏场景行的「⋯」提供场景设置、向导和删除操作。从菜单或场景设置底部删除时，确认框都会列出此场景下的会话。确认后，场景、列出的会话及其消息和运行记录一起删除，成员实体和其他会话保留。场景内有会话正在生成时，须先停止或等待生成结束。
 
@@ -82,6 +82,8 @@
 ### 界面与图片外观
 
 场景的成员覆盖按实体 ID 保存在 `options.members`。`avatar`、`portrait` 和 `background` 省略时跟随实体，`null` 表示本场景不使用该图片。`imageLibrary` 省略时跟随实体，显式数组替换整份素材清单。`replyDisplayMode` 覆盖成员的默认展示，会话设置仍然优先。场景成员工具只能为名册内的通用实体保存场景覆盖。修改或删除原实体时，批准和提交都要核对当前场景的专属归属。
+
+[场景内的会话背景](guides/scenes.md#场景画面)用 `SessionSettings.sceneBackgroundId` 引用本机图片，不修改场景的 `options.appearance.background`。恢复跟随时删除该字段。旧会话没有该字段，继续跟随场景联动、场景默认背景和全局背景。图片引用按会话计入本地数据，不随初始会话分享。
 
 全局 `appearance.palette` 保存可选的 `accent`（强调色）与 `base`（底色基调）。`appearance.theme` 独立决定浅色、深色或跟随系统。旧配置缺少调色盘字段时继续使用暖金，无需迁移。配色预设将颜色写入同一配置，不另存预设引用。
 

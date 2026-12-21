@@ -3,7 +3,7 @@ import { visualLookSchema, type VisualLook } from './visuals'
 import { speechModeSchema, speechServiceSchema, voicePresetSchema, type SpeechMode, type SpeechServiceConfig, type VoicePreset } from './speech'
 import { parse as parseIp } from 'ipaddr.js'
 import { imagePresetSchema, type ImageLibrary, type ImagePreset } from './illustration'
-import { globalAppearanceSchema, readingLayoutSchema, type EntityAppearance, type ReadingLayout } from './appearance'
+import { globalAppearanceSchema, imageAssetIdSchema, readingLayoutSchema, type EntityAppearance, type ReadingLayout } from './appearance'
 import { modelSettingsSchema, providerSchema, sessionThinkingLevelSchema, vertexConnectionSchema, type ModelSettings, type ProviderSettings, type SessionThinkingLevel } from './model'
 
 import { characterProfileSchema, type CharacterProfile } from './character'
@@ -124,6 +124,7 @@ export interface SessionSettings {
   replyDisplayMode?: ReplyDisplayMode
   readingLayout?: ReadingLayout
   visualPins?: VisualLook
+  sceneBackgroundId?: string
   toolHistoryMode?: z.infer<typeof toolHistoryModeSchema>
   speech?: SpeechMode
   speechDirectionModelProfileId?: string
@@ -131,6 +132,9 @@ export interface SessionSettings {
   allowHandoff?: boolean
   autoHandoff?: boolean
   autoReplyLimit?: number
+}
+export function nonDisplaySettings(settings: SessionSettings) {
+  return { ...settings, replyDisplayMode: undefined, readingLayout: undefined, visualPins: undefined, sceneBackgroundId: undefined }
 }
 export function normalizeSessionSettings(raw: SessionSettings): SessionSettings {
   const levels = raw.thinkingLevels
@@ -141,6 +145,7 @@ export function normalizeSessionSettings(raw: SessionSettings): SessionSettings 
     ...(raw.replyDisplayMode === undefined ? {} : { replyDisplayMode: raw.replyDisplayMode }),
     ...(raw.readingLayout === undefined ? {} : { readingLayout: raw.readingLayout }),
     ...(raw.visualPins && Object.keys(raw.visualPins).length ? { visualPins: raw.visualPins } : {}),
+    ...(raw.sceneBackgroundId === undefined ? {} : { sceneBackgroundId: raw.sceneBackgroundId }),
     ...(raw.toolHistoryMode === 'none' ? { toolHistoryMode: raw.toolHistoryMode } : {}),
     ...(raw.speech === undefined ? {} : { speech: raw.speech }),
     ...(raw.speechDirectionModelProfileId === undefined ? {} : { speechDirectionModelProfileId: raw.speechDirectionModelProfileId }),
@@ -180,6 +185,7 @@ export const sessionSettingsSchema = portableSessionSettingsSchema.extend({
   modelProfileId: id, userPersonaId: id.nullable(),
   workspaceDirectory: z.string().trim().max(4096).nullable().transform((value) => value || null),
   visualPins: visualLookSchema.optional(),
+  sceneBackgroundId: imageAssetIdSchema.optional(),
   speech: speechModeSchema.optional(),
   speechDirectionModelProfileId: id.optional(),
   thinkingLevels: z.record(id, sessionThinkingLevelSchema).optional(),

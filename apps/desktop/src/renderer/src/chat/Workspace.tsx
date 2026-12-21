@@ -1,9 +1,9 @@
 import { availableMembers, sceneLabel } from './entity-library'
 import { SceneHome, SceneStage } from './SceneHome'
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { PreviousBackground, SessionVisuals, useSessionVisuals } from './SessionVisuals'
+import { PreviousBackground, useSessionVisuals } from './SessionVisuals'
 import { VisualEffect } from './VisualLook'
-import { Activity, Palette, Maximize, UsersRound, BookOpen, Ellipsis, History, Layers3, Menu, PanelLeftOpen, MessageSquarePlus, Settings, Settings2, Sparkles, UserRound, X } from 'lucide-react'
+import { Activity, Maximize, UsersRound, BookOpen, Ellipsis, History, Layers3, Menu, PanelLeftOpen, MessageSquarePlus, Settings, Settings2, Sparkles, UserRound, X } from 'lucide-react'
 import { initialGreetings, replyVersions, type ChatCommand, type Scene, type ChatInputPreviewQuery, type RunIntent, type ContextItem, type CustomEntry, type ModuleEntry, type SessionSummary } from '@chatsupi/core/chat-contracts'
 import { defaultPortraitLayout, resolveReadingTypography, type EntityAppearance } from '@chatsupi/core/appearance'
 import { speechConnection } from '@chatsupi/core/speech'
@@ -83,7 +83,8 @@ export function Workspace() {
   const selectedEntityId = state?.session?.entityId ?? state?.unavailableSessionEntityId ?? entityId
   const entity = state?.currentEntity ?? state?.entities.find((item) => item.id === selectedEntityId) ?? null
   const unavailable = state?.unavailableEntities.find((item) => item.id === selectedEntityId)
-  const { look, temp, replace } = useSessionVisuals(state)
+  const sessionVisuals = useSessionVisuals(state)
+  const { look } = sessionVisuals
   const selectedScene = state?.scenes.find(s => s.id === (state?.session?.scene?.id ?? selectedEntityId))
   const defaults: EntityAppearance | undefined = selectedScene ? selectedScene.options?.appearance : entity?.appearance
   const appearance: EntityAppearance | undefined = look.portrait || look.background || look.palette ? {
@@ -496,7 +497,6 @@ export function Workspace() {
                 <button type="button" aria-haspopup="dialog" onClick={() => openFromMore({ kind: 'custom-macros', session, names: macroNames })}><Settings2 size={14} aria-hidden="true" />自定义宏{missingMacros > 0 && <small className="macro-missing">{missingMacros} 项待填写</small>}</button>
                 <button type="button" aria-haspopup="dialog" disabled={busy || !!active} onClick={() => openFromMore({ kind: 'initial', ownerId: session.scene?.id ?? session.entityId, sourceId: session.id })}><BookOpen size={14} aria-hidden="true" />{state.initialSessions.some(i => i.sourceId === session.id) ? '管理初始会话' : '转为初始会话…'}</button>
                 <button type="button" aria-haspopup="dialog" onClick={() => openFromMore({ kind: 'snapshots' })}><History size={14} aria-hidden="true" />历史请求</button>
-                {!session.scene && <button type="button" aria-haspopup="dialog" onClick={() => openFromMore({ kind: 'visuals', sessionId: session.id })}><Palette size={14} aria-hidden="true" />会话画面</button>}
                 <button type="button" title={`沉浸阅读（${formatShortcut(['mod', 'shift', 'L'])}）`} onClick={() => more.activate(toggleImmersive)}><Maximize size={14} aria-hidden="true" />沉浸阅读</button>
                 {(session.scene || session.entityId !== state.guideEntityId) && <button type="button" disabled={busy} onClick={() => more.activate(() => void openGuide({ target: sessionReference(state, state.sessions.find(s => s.id === session.id)!) }))}><Sparkles size={14} />让助手调整此会话</button>}
               </div>
@@ -624,10 +624,8 @@ export function Workspace() {
       onOpenFind={triggerOpenFind}
     />}
     {!previewFromUsage && inputPreview}
-    {editor?.kind === 'visuals' && state.selection === 'session' && editor.sessionId === state.session.id && !state.session.scene &&
-      <SessionVisuals state={state} temp={temp} replace={replace} save={perform} close={() => setEditor(null)} />}
-    {editor && editor.kind !== 'visuals' && <WorkspaceDialogs openScene={id => { setEditor(null); setEntityId(id); choose(null) }} {...{ state, editor, setEditor, actions, perform, remove, choose, deleteScene,
-      openGuide, replySpeech, draftState, worldBooks, nextBooks, active }} />}
+    {editor && <WorkspaceDialogs openScene={id => { setEditor(null); setEntityId(id); choose(null) }} {...{ state, editor, setEditor, actions, perform, remove, choose, deleteScene,
+      openGuide, replySpeech, draftState, sessionVisuals, worldBooks, nextBooks, active }} />}
     {configConflicts.length > 0 && <ConfigConflictDialog
       conflicts={configConflicts}
       onResolved={(remaining) => {

@@ -19,8 +19,9 @@ export function SceneAppearance({ options, change, global }: { options: SceneOpt
     <SettingsSection title="场景画面">
       <div className="entity-images">
         <ImagePicker label="主页封面" shape="background" value={appearance.cover} change={cover => change({ appearance: { ...appearance, cover } })} />
-        <ImagePicker label="会话背景" shape="background" value={appearance.background ?? null} change={background => change({ appearance: { ...appearance, background } })} />
+        <ImagePicker label="默认会话背景" shape="background" value={appearance.background ?? null} change={background => change({ appearance: { ...appearance, background } })} />
       </div>
+      <p className="hint">只想给一段对话换背景？打开那段对话，点「会话设置 → 对话显示」。</p>
       <label>成员立绘<select value={options.stage ?? 'off'} onChange={e => change({ stage: e.target.value as SceneOptions['stage'] })}>
         <option value="off">不显示</option><option value="sides">两侧排列</option><option value="focus">聚焦发言者</option>
       </select></label>
