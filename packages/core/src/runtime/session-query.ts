@@ -189,7 +189,7 @@ export class SessionQuery {
       scenes, sceneStatus, global, presets, unavailableEntities, modelThinking, models: this.dependencies.catalog, modules: scoped.list(),
       entities: entities.map((item) => ({ ...item, instances: item.instances.map((instance) => scoped.normalize(instance)) })),
       presetIssues: Object.fromEntries(presets.map((preset) => [preset.id, scoped.issues(instantiatePreset(preset))])),
-      entityLibrary: this.store.library.entries(), pinnedEntityIds: this.store.pinnedEntityIds(), sessions: this.store.sessions(), active, generatingTitles: this.titles.generating(),
+      entityLibrary: this.store.library.entries(), pinnedEntityIds: this.store.pinnedEntityIds(), pinnedOwnerIds: this.store.pinnedOwnerIds(), sessions: this.store.sessions(), active, generatingTitles: this.titles.generating(),
       sceneTurn: sessionId === null ? null : this.sceneTurns.activity(sessionId),
       connectionCredentials: Object.fromEntries(global.connections.map((connection) => [connection.id, this.dependencies.credentials.has(connectionProvider(connection, 'credential'), connection.id)])),
       searchCredentials: { tavily: this.dependencies.searchCredentials.has('tavily'), exa: this.dependencies.searchCredentials.has('exa') },

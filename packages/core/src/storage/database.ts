@@ -115,6 +115,7 @@ const migrations = [
    );
    INSERT INTO status_turns SELECT run_id, json_extract(data_json, '$.instanceId'), data_json FROM single_status_turns;
    DROP TABLE single_status_turns;`,
+  `ALTER TABLE scenes ADD COLUMN pinned_at INTEGER;`,
 ]
 
 function reclaimSnapshotSpace(db: Database.Database) {

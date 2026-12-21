@@ -278,6 +278,7 @@ export class ChatService {
       }
       case 'scene.import': return this.scenes.importFile(command, global, this.dependencies.restoreEntityImages)
       case 'scene.create': return this.scenes.create(command,global)
+      case 'scene.pin': this.store.pinOwner('scene', command.id, command.pinned); break
       case 'scene.delete': {
         const removed = this.store.transaction(() => {
           const scene = this.store.scenes.group(command.id)

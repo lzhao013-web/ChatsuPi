@@ -104,7 +104,7 @@ interface ChatView {
   statusPanel?: StatusPanelView | null
   sceneStatus?: Record<string, Record<string, import('./status-panel').StatusValues>>
   scenes: Scene[]; memberViews?: Record<string, {entity?: Entity; look?: import('./visuals').VisualLook; context: SessionContext; rules: RuntimeRegexRule[]; panels: StatusPanelView[]; panel: StatusPanelView | null}>;
-  entities: Entity[]; pinnedEntityIds: string[]; sessions: SessionSummary[]; initialSessions: InitialSummary[]
+  entities: Entity[]; pinnedEntityIds: string[]; pinnedOwnerIds: string[]; sessions: SessionSummary[]; initialSessions: InitialSummary[]
   entityLibrary: Record<string, EntityPlacement>
   global: GlobalConfiguration; hasCredential: boolean
   connectionCredentials: Record<string, boolean>
@@ -203,6 +203,7 @@ export const chatCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('preset.delete'), id: presetIdSchema, revision: version }).strict(),
   z.object({ type: z.literal('preset.from-entity'), entityId: id, entityRevision: version, name, description: z.string().max(2000) }).strict(),
   z.object({ type: z.literal('entity.save'), id, revision: version, name, instances: z.array(instanceSchema), confirmedRemovedIds: z.array(id), confirmedSessionIds: z.array(id), imageLibrary: imageLibrarySchema.optional(), appearance: entityAppearanceSchema.optional(), replyDisplayMode: replyDisplayModeSchema.optional() }).strict(),
+  z.strictObject({ type: z.literal('scene.pin'), id, pinned: z.boolean() }),
   z.object({ type: z.literal('entity.pin'), id, pinned: z.boolean() }).strict(),
   z.object({ type: z.literal('entity.delete'), id, revision: version, confirmedSessionIds: z.array(id) }).strict(),
   z.strictObject({ type: z.literal('guide.open'), resumeSessionId: id.optional(), fresh: z.literal(true).optional() })

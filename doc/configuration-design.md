@@ -12,7 +12,7 @@
 | 全局凭据 | connection.key、connection.chatgpt、search.key | 模型连接 Key、ChatGPT 登录凭据、Tavily/Exa Key | data/credentials/vault.sqlite，safeStorage 加密 |
 | 实体 | Entity、ModuleInstance，entity.save | 显示名、头像等外观引用、回复展示默认值、模块实例、默认开关、实体模块配置 | config/entities/<id>.json |
 | 实体库 | `entity.organize`、`entity.scene` | 文件夹、标签、侧栏显示偏好与专属场景 ID。未设归属的实体为通用实体 | `entity_library`，置顶顺序仍在 `entity_refs.pinned_at` |
-| 场景 | `Scene`、`scene.*` | 公共背景、默认阵容、成员分组、成员覆盖、模型、外观、历史策略和场景模块 | `scenes`，扩展配置在 `options_json` |
+| 场景 | `Scene`、`scene.*` | 公共背景、默认阵容、成员分组、成员覆盖、模型、外观、历史策略和场景模块 | `scenes`，扩展配置在 `options_json`，侧栏置顶顺序在 `pinned_at`，不随场景导出 |
 | 场景持续数据 | 场景状态面板、场景记忆本 | 公共字段、每位成员的独立字段、共享笔记 | `scene_status`、`memory_books`、`memory_entries` |
 | 初始会话 | `session.initial`、`initial.manage` | 实体或场景下有序的可分享起点。来源会话继续聊天不更新起点 | `initial_sessions`，按单聊或多人场景 ID 归属 |
 | 会话 | SessionSettings，session.settings | modelProfileId、userPersonaId、workspaceDirectory、thinkingLevels、可选的 replyDisplayMode、readingLayout、visualPins、sceneBackgroundId、toolHistoryMode 与 speech | conversations.sqlite 的 sessions.settings_json |

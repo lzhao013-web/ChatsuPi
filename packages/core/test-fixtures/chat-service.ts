@@ -105,7 +105,8 @@ function createTestDatabase(): Database.Database & { close: () => void } {
   raw.exec(sceneTables)
   raw.exec(initialSessionTable)
   raw.exec(entityLibraryTable)
-  raw.exec(`ALTER TABLE scenes ADD COLUMN options_json TEXT;
+  raw.exec(`ALTER TABLE scenes ADD COLUMN pinned_at INTEGER;
+    ALTER TABLE scenes ADD COLUMN options_json TEXT;
     CREATE TABLE scene_status (scene_id TEXT NOT NULL REFERENCES scenes(id) ON DELETE CASCADE,
       binding TEXT NOT NULL, owner TEXT NOT NULL, values_json TEXT NOT NULL, PRIMARY KEY(scene_id, binding, owner));`)
   raw.exec(sessionSituationColumn)
