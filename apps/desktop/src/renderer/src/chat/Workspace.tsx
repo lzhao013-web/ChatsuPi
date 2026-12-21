@@ -33,7 +33,7 @@ import { VoiceLibraryOptions } from './VoicePicker'
 import { EntityAvatar, imageUrl, useBackgroundTone } from './Appearance'
 import { EntitySidecard } from './EntitySidecard'
 import { PortraitLayer } from './PortraitLayer'
-import { backgroundEffectStyle, resolveBackgroundEffects, resolveEffectiveTheme, resolveEntityPalette, resolveWorkspaceBackgroundTone, typographyStyleVariables } from './appearance-styles'
+import { applyVisualLook, backgroundEffectStyle, resolveBackgroundEffects, resolveEffectiveTheme, resolveEntityPalette, resolveWorkspaceBackgroundTone, typographyStyleVariables } from './appearance-styles'
 import { paletteImageWash, paletteVariables } from '../../../shared/appearance-palette'
 import { memberSettings } from './settings-targets'
 import { SceneAvatar } from './SceneEditor'
@@ -88,11 +88,7 @@ export function Workspace() {
   const { look } = sessionVisuals
   const selectedScene = state?.scenes.find(s => s.id === (state?.session?.scene?.id ?? selectedEntityId))
   const defaults: EntityAppearance | undefined = selectedScene ? selectedScene.options?.appearance : entity?.appearance
-  const appearance: EntityAppearance | undefined = look.portrait || look.background || look.palette ? {
-    ...defaults, avatar: defaults?.avatar ?? null, cover: defaults?.cover ?? null,
-    portrait: look.portrait?.$image ?? defaults?.portrait, background: look.background?.$image ?? defaults?.background,
-    palette: look.palette ? { ...defaults?.palette, ...look.palette } : defaults?.palette,
-  } : defaults
+  const appearance = applyVisualLook(defaults, look)
   const chatPalette = useMemo(() => resolveEntityPalette(palette, appearance?.palette), [palette, appearance?.palette])
   const activeBackground = appearance?.background ?? state?.global.appearance?.background ?? null
   const detectedBackgroundTone = useBackgroundTone(activeBackground)
@@ -450,7 +446,7 @@ export function Workspace() {
     const preview = state.preview
     const item = (preview?.ok ? preview.value.items : preview?.items)?.find((item) => item.entryId === id)
     if (id === 'scene-public' && selectedScene) setEditor({ kind: 'scene-settings', scene: selectedScene, focus: 'background' })
-    else if (id === 'scene-situation' && session?.scene) setEditor({ kind: 'session-settings', page: 'members', focus: 'situation' })
+    else if (id === 'scene-situation' && session?.scene) setEditor({ kind: 'session-settings', page: 'basic', focus: 'situation' })
     else if (item) editContext(item)
   }} />)
   return <DialogTheme.Provider value={dialogTheme}><DrawingPresets.Provider value={state.global.imagePresets ?? []}><VoiceLibraryOptions.Provider value={{ voices: state.global.voiceLibrary ?? [], connection: speechConnection(state.global.speechService) }}><div className={`workspace ${background ? 'has-background' : ''}`} data-bg-tone={background ? backgroundTone : undefined} style={workspaceStyle} data-transition={look.transition ?? 'fade'}>
@@ -478,8 +474,8 @@ export function Workspace() {
               <button ref={mobileNavTrigger} type="button" className="icon-button mobile-navigation" aria-label="打开导航" title="打开导航" {...tooltipProps({ label: '打开导航', side: 'bottom' })} aria-expanded={navigationOpen} aria-controls="workspace-navigation" onClick={() => setNavigationOpen(!navigationOpen)}><Menu size={16} aria-hidden="true" /></button>
               {navigationCollapsed && <button ref={desktopNavOpen} type="button" className="icon-button desktop-navigation-open" aria-label="展开导航" title="展开导航" {...tooltipProps({ label: '展开导航', shortcut: formatShortcut(['mod', '\\']), side: 'bottom' })} aria-expanded={false} aria-controls="workspace-navigation" onClick={expandNavigation}><PanelLeftOpen size={16} aria-hidden="true" /></button>}
               <div className="chat-identity">
-                {session.scene ? <button className="scene-member-trigger" aria-label="本场成员与情况" aria-haspopup="dialog"
-                  title={`本场成员与情况 · ${session.scene.memberIds.map(id => session.scene!.names[id]).join('、')}`}
+                {session.scene ? <button className="scene-member-trigger" aria-label="成员与发言" aria-haspopup="dialog"
+                  title={`成员与发言 · ${session.scene.memberIds.map(id => session.scene!.names[id]).join('、')}`}
                   onClick={() => setEditor({ kind: 'session-settings', page: 'members' })}>
                   <SceneAvatar options={session.scene.options} ids={session.scene.memberIds} entities={state.entities} />
                 </button> : <button type="button" aria-label="编辑实体资料" className="shrink-0" onClick={() => setEditor({ kind: 'entity', entity: state.currentEntity, page: 'basic' })}>

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import type { SessionChatState, Session } from '@chatsupi/core/chat-contracts'
 import { templateReferences } from '@chatsupi/core/templates'
+import { SettingsSection } from '../components/ui/settings'
 
 function namesIn(text: string): string[] {
   const names = new Set<string>()
@@ -31,10 +32,10 @@ export function useMacroDraft(session: Session) {
 }
 
 type Draft = ReturnType<typeof useMacroDraft>
-function MacroFields({ names, draft, required }: { names: string[]; draft: Draft; required: boolean }) {
-  return names.map((name) => <label key={name} className="macro-value-field">
-    <span>{name}{required && !Object.hasOwn(draft.saved, name) && <small className="macro-missing">待填写</small>}</span>
-    <textarea aria-label={name} rows={1} value={Object.hasOwn(draft.values, name) ? draft.values[name] : ''} onChange={(event) => draft.change(name, event.target.value)} />
+function MacroFields({ names, draft, required, focus }: { names: string[]; draft: Draft; required: boolean; focus?: boolean }) {
+  return names.map((name, index) => <label key={name} className="macro-value-field">
+    <span>{name}{required ? !Object.hasOwn(draft.saved, name) && <small className="macro-missing">待填写</small> : <small className="hint ml-2">未参与</small>}</span>
+    <textarea aria-label={name} data-settings-focus={focus && index === 0 || undefined} rows={1} value={Object.hasOwn(draft.values, name) ? draft.values[name] : ''} onChange={(event) => draft.change(name, event.target.value)} />
   </label>)
 }
 
@@ -44,14 +45,16 @@ export function useTemplateMacroDraft(session: Session, text: string, template: 
   return { ...draft, fields: <MacroFields names={names} draft={draft} required /> }
 }
 
-export function SessionMacroFields({ session, names, draft }: {
-  session: Session; names: ReturnType<typeof sessionMacroNames>; draft: Draft
+export function SessionMacroFields({ member, names, draft, focus, disabled }: {
+  member?: string; names: ReturnType<typeof sessionMacroNames>; draft: Draft; focus: boolean; disabled: boolean
 }) {
-  const inactive = [...new Set([...names.inactive, ...Object.keys(session.context.customMacros ?? {})])].filter(name => !names.active.includes(name))
-  return <>
-    <p className="hint mb-3">{names.active.length ? '这些值用于当前会话，同名宏只需填写一次。' : '当前上下文没有使用自定义宏。在正文中写入 {{正文字数}} 并启用宏模板，即可在这里填写。'}</p>
-    <fieldset className="context-editor-stack"><MacroFields names={names.active} draft={draft} required />
-      {inactive.length > 0 && <details><summary>暂未参与的宏（{inactive.length}）</summary><div className="context-editor-stack mt-3"><MacroFields names={inactive} draft={draft} required={false} /></div></details>}
-    </fieldset>
-  </>
+  const inactive = [...new Set([...names.inactive, ...Object.keys(draft.values)])].filter(name => !names.active.includes(name))
+  const count = names.active.length + inactive.length
+  if (!count && !focus) return null
+  return <SettingsSection title={member ? `${member}的自定义宏` : '自定义宏'}>
+    {count ? <fieldset className={count > 1 ? 'settings-field-grid' : undefined} disabled={disabled}>
+      <MacroFields names={names.active} draft={draft} required focus={focus} />
+      <MacroFields names={inactive} draft={draft} required={false} focus={focus && !names.active.length} />
+    </fieldset> : <p className="hint" tabIndex={-1} data-settings-focus>当前上下文没有使用自定义宏。在正文中写入 {'{{正文字数}}'} 并启用宏模板，即可在这里填写。</p>}
+  </SettingsSection>
 }

@@ -214,7 +214,7 @@ export function Composer({ state, actions, draftState, generation, setEditor, ed
       <div className="composer-actions">
         {!exitImmersive && memberModel && scene && <button type="button" className="composer-choice" onClick={() => setEditor({ kind: 'scene-settings', scene, memberId: session.entityId, focus: 'model' })}
           title="修改此成员在本场景中的发言模型" aria-haspopup="dialog"><span className="truncate">{session.scene?.names[session.entityId]} · {state.global.models.find(m => m.id === memberModel)?.name}</span><ArrowUpRight size={13} aria-hidden="true" /></button>}
-        {!exitImmersive && !memberModel && <ComposerModelPicker key={session.id} openSettings={() => setEditor({ kind: 'session-settings', page: 'model', focus: 'model' })} config={state.global} showToolNotice={state.toolGrants.length > 0 || state.toolGroups.some(group => group.enabled && !group.otherVersion)} modelProfileId={session.settings.modelProfileId}
+        {!exitImmersive && !memberModel && <ComposerModelPicker key={session.id} openSettings={() => setEditor({ kind: 'session-settings', page: 'basic', focus: 'model' })} config={state.global} showToolNotice={state.toolGrants.length > 0 || state.toolGroups.some(group => group.enabled && !group.otherVersion)} modelProfileId={session.settings.modelProfileId}
           sessionThinkingLevels={session.settings.thinkingLevels}
           modelThinking={state.modelThinking} thinking={state.sessionThinking} busy={busy} locked={generationBlocked || !!active || statusPending}
           onChange={updateSessionModel}

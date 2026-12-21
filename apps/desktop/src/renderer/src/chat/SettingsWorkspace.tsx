@@ -95,7 +95,7 @@ function Workspace({ initial, state, save, close, returnLabel, remove, deleteSce
   const standalone = !!returnLabel || initial.kind === 'new-scene'
   const sessionTarget = { kind: 'session-settings' as const, sessionId: initial.kind === 'session-settings' ? initial.sessionId : undefined }
   if (!standalone && session) groups.push({ key: scopeKey(sessionTarget), label: `会话 · ${session.title}`, tabs: true,
-    items: sessionPages.filter(p => p.id !== 'members' || session.scene).map(({ id, label, icon: Icon }) => ({ id, label, icon: <Icon size={15} />, target: { ...sessionTarget, page: id } })) })
+    items: sessionPages(!!session.scene).map(({ id, label, icon: Icon }) => ({ id, label, icon: <Icon size={15} />, target: { ...sessionTarget, page: id } })) })
   const scene = state.scenes.find(s => s.id === (initial.kind === 'scene-settings' ? initial.scene.id : session?.scene?.id))
   const room = initial.kind === 'new-scene' ? initial : !standalone && scene ? { kind: 'scene-settings' as const, scene } : undefined
   if (room) {
@@ -187,7 +187,10 @@ function Workspace({ initial, state, save, close, returnLabel, remove, deleteSce
     onBack={() => { if (status?.busy) return; if (controls.current?.back) controls.current.back(); else if (origin) void navigate(origin); else void dismiss() }}
     onSave={() => { if (!status?.busy) controls.current?.save() }}
     search={<label className="ui-search settings-nav-search"><Search size={13} aria-hidden="true" /><input type="search" aria-label="筛选设置" placeholder="筛选设置…" value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => {
-      if (e.key === 'Enter' && !e.nativeEvent.isComposing && visible[0]) void navigate(visible[0].items[0].target)
+      if (e.key === 'Enter' && !e.nativeEvent.isComposing && visible[0]) {
+        e.preventDefault()
+        void navigate(visible[0].items[0].target)
+      }
     }} /></label>}
     navigation={navigation.length ? navigation : <p className="settings-nav-empty">没有匹配的设置项</p>}>
     {Object.entries(visited).map(([key, route]) => {

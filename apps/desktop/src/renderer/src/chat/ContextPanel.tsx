@@ -174,7 +174,7 @@ export function ContextPanel({ state, send, save, edit, create, include, editVar
       {scene && <div className="hint context-scene-scope flex flex-wrap items-center gap-2">
         <span className="truncate">正在查看{entity.name}的上下文</span>
         <button type="button" className="text-button" onClick={() => openSettings({ kind: 'scene-settings', scene, focus: 'background' })}>公共背景</button>
-        <button type="button" className="text-button" onClick={() => openSettings({ kind: 'session-settings', page: 'members', focus: 'situation' })}>本场情况</button>
+        <button type="button" className="text-button" onClick={() => openSettings({ kind: 'session-settings', page: 'basic', focus: 'situation' })}>本场情况</button>
       </div>}
       <div className="context-shortcuts">
         <button type="button" className="context-tools-bar" aria-haspopup="dialog" onClick={openPreview}>

@@ -8,6 +8,8 @@ import { resolveBackgroundEffects, resolveEffectiveTheme, resolveEntityPalette, 
 import { ImageLibrary } from './ImageLibrary'
 import { ReadingLayoutField } from './ReplyDisplayField'
 import { PortraitLayer } from './PortraitLayer'
+import type { VisualLook } from '@chatsupi/core/visuals'
+import { VisualEffect } from './VisualLook'
 import { PaletteSettings } from './settings/PaletteSettings'
 import './entity-appearance.css'
 
@@ -34,6 +36,27 @@ function PortraitControls({ layout, change }: { layout: PortraitLayout; change: 
   </>
 }
 
+export function AppearancePreview({ value, globalAppearance, label, look }: {
+  value?: EntityAppearance; globalAppearance?: GlobalAppearance; label: string; look?: VisualLook
+}) {
+  const background = value?.background ?? globalAppearance?.background ?? null
+  const effects = resolveBackgroundEffects(globalAppearance, value)
+  const palette = resolveEntityPalette(globalAppearance?.palette, value?.palette)
+  const prefersDark = useMediaQuery('(prefers-color-scheme: dark)')
+  const tone = resolveWorkspaceBackgroundTone(resolveEffectiveTheme(globalAppearance?.theme, prefersDark), useBackgroundTone(background))
+  const style = { ...paletteVariables(palette, tone, !!background && tone === 'dark'), ...typographyStyleVariables({ ...globalAppearance?.typography, ...value?.typography }) }
+  return <div className="palette-preview entity-visual-sample" data-theme={tone} data-transition={look?.transition} style={style}>
+    <BackgroundPreview id={background} label={label} effects={effects} theme={globalAppearance?.theme} palette={palette} />
+    {value?.portrait && <PortraitLayer id={value.portrait} layout={value.portraitLayout ?? defaultPortraitLayout} motion={look?.motion} />}
+    <VisualEffect effect={look?.effect} />
+    <div className="entity-sample-text" data-reading-layout={value?.readingLayout ?? 'chat'}>
+      <p>夜色渐深，远处的灯一盏盏亮了。</p>
+      <p className="dialogue-text">「要一起走走吗？」</p>
+      <p className="entity-sample-user">好啊，就沿着河岸走吧。</p>
+    </div>
+  </div>
+}
+
 export function EntityAppearanceEditor({ value, saved, globalAppearance, change, assets, changeAssets }: {
   value: EntityAppearance; saved?: EntityAppearance; globalAppearance?: GlobalAppearance; change: (value: EntityAppearance) => void
   assets: ImageAssets; changeAssets: (assets: ImageAssets) => void
@@ -53,10 +76,6 @@ export function EntityAppearanceEditor({ value, saved, globalAppearance, change,
   const background = value.background ?? globalAppearance?.background ?? null
   const effects = resolveBackgroundEffects(globalAppearance, value)
   const washPercent = Math.round(effects.wash * 100)
-  const palette = resolveEntityPalette(globalAppearance?.palette, value.palette)
-  const prefersDark = useMediaQuery('(prefers-color-scheme: dark)')
-  const tone = resolveWorkspaceBackgroundTone(resolveEffectiveTheme(globalAppearance?.theme, prefersDark), useBackgroundTone(background))
-  const previewStyle = { ...paletteVariables(palette, tone, !!background && tone === 'dark'), ...typographyStyleVariables({ ...globalAppearance?.typography, ...value.typography }) }
   return <>
     <SettingsSection title="对话外观" aria-label="实体外观">
       <div className="entity-visuals">
@@ -80,15 +99,7 @@ export function EntityAppearanceEditor({ value, saved, globalAppearance, change,
         </div>
         <figure className="entity-visual-proof">
           <figcaption className="palette-group-title"><strong>单聊预览</strong><span>{value.background ? '实体背景' : '背景跟随全局'}</span></figcaption>
-          <div className="palette-preview entity-visual-sample" data-theme={tone} style={previewStyle}>
-            <BackgroundPreview id={background} label="实体氛围背景预览" effects={effects} theme={globalAppearance?.theme} palette={palette} />
-            {value.portrait && <PortraitLayer id={value.portrait} layout={layout} />}
-            <div className="entity-sample-text" data-reading-layout={value.readingLayout ?? 'chat'}>
-              <p>夜色渐深，远处的灯一盏盏亮了。</p>
-              <p className="dialogue-text">「要一起走走吗？」</p>
-              <p className="entity-sample-user">好啊，就沿着河岸走吧。</p>
-            </div>
-          </div>
+          <AppearancePreview value={value} globalAppearance={globalAppearance} label="实体氛围背景预览" />
           <p className="hint">配色和排版仅影响单聊显示，不改变模型输入。{value.portrait && (layout.mode === 'sidecard' ? '从聊天顶栏打开实体侧卡查看立绘。' : '空间不足时自动收起立绘，仍可从实体侧卡查看。')}</p>
         </figure>
       </div>

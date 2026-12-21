@@ -42,6 +42,7 @@ div.setting-row > label { display: inline; font-size: var(--ui-body); }
 :where(.app-dialog) select:not(:where([multiple], [size])) {
   max-inline-size: min(100%, 28rem); padding-block: 5px;
 }
+select:has(> button) option { white-space: normal; overflow-wrap: anywhere; }
 @media (min-width: 760px) {
   select.settings-choice { inline-size: max-content; min-inline-size: min(10rem, 100%); align-self: start; }
 }

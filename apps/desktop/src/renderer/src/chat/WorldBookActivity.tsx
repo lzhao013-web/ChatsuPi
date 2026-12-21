@@ -39,7 +39,7 @@ export function WorldBookActivitySection({ title, activity, includesDraft = fals
       <div className="wb-activity-badges">
         {live && <span className="ui-pill is-accent">已冻结</span>}
         {includesDraft && <span className="ui-pill is-accent">含当前草稿</span>}
-        {stale && <span className="ui-pill is-warning" title="上方预计结果按已保存的选书计算，保存后更新">按已保存选书计算</span>}
+        {stale && <span className="ui-pill is-warning" title="预计结果按已保存的选书计算，保存后更新">按已保存选书计算</span>}
         {bookCount > 0 && <span className="ui-pill is-mono">{bookCount} 本 · {entryCount} 条</span>}
       </div>
     </div>

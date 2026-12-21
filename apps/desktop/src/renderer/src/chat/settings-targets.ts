@@ -9,19 +9,18 @@ export const ownerPages = [
   { id: 'initial', label: '初始会话', icon: BookOpen },
 ] as const
 export const scenePages = [ownerPages[0], { id: 'roster', label: '默认阵容', icon: UsersRound }, ...ownerPages.slice(1)] as const
-export const sessionPages = [
-  { id: 'basic', label: '基本信息', icon: SlidersHorizontal },
-  { id: 'model', label: '模型与人设', icon: Boxes },
-  { id: 'members', label: '成员与发言', icon: UsersRound },
+export const sessionPages = (group: boolean) => [
+  group ? { id: 'basic', label: '基本设置', icon: SlidersHorizontal } : { id: 'basic', label: '模型与人设', icon: Boxes },
+  ...(group ? [{ id: 'members', label: '成员与发言', icon: UsersRound } as const] : []),
   { id: 'display', label: '对话显示', icon: PanelsTopLeft },
   { id: 'context', label: '上下文与工具', icon: Layers3 },
 ] as const
 export type OwnerPage = typeof ownerPages[number]['id']
 export type ScenePage = typeof scenePages[number]['id']
-export type SessionPage = typeof sessionPages[number]['id']
+export type SessionPage = ReturnType<typeof sessionPages>[number]['id']
 export type EntityTarget = { kind: 'entity'; entity: Entity; page?: OwnerPage; instanceId?: string; sourceId?: string; focus?: 'avatar' }
 export type SceneTarget = { kind: 'scene-settings'; scene: Scene; page?: ScenePage; memberId?: string; instanceId?: string; sourceId?: string; focus?: 'model' | 'background' | 'avatar' }
-export type SessionTarget = { kind: 'session-settings'; sessionId?: string; page?: SessionPage; focus?: 'model' | 'persona' | 'directory' | 'situation' | 'background' | 'books' | 'macros' }
+export type SessionTarget = { kind: 'session-settings'; sessionId?: string; page?: SessionPage; focus?: 'title' | 'model' | 'persona' | 'directory' | 'situation' | 'background' | 'books' | 'macros' }
 
 export function memberSettings(state: ChatState, scene: Scene | undefined, id: string): EntityTarget | SceneTarget | undefined {
   const entity = state.entities.find(item => item.id === id)

@@ -211,7 +211,7 @@ test('工作空间按实际访问续聊，区分多人场景与单聊，重启�
     await expect(main().getByRole('heading', { name: '旧站台' })).toBeVisible()
     await expect(main().getByText('最近创建')).toBeVisible()
     await button('继续对话').click()
-    await expect(button('本场成员与情况')).toBeVisible()
+    await expect(button('成员与发言')).toBeVisible()
     await home()
     await main().getByRole('button', { name: /湖畔来信/ }).press('Enter')
     await expect(page.getByRole('heading', { name: '湖畔来信' })).toBeVisible()

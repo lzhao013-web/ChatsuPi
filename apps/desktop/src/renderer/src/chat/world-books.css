@@ -1,12 +1,18 @@
 /* ── 世界书生效预览区 ── */
 .wb-activity { gap: 8px; }
-.wb-activity-stack { display: grid; gap: 12px; min-width: 0; padding-block-end: 16px; border-bottom: 1px solid var(--border); }
+.wb-activity-stack { display: grid; gap: 12px; min-width: 0; align-content: start; }
+@media (min-width: 911px) {
+  .settings-field-grid.wb-columns { gap: var(--gap-sections); grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); }
+  .wb-activity-stack { border-inline-start: 1px solid var(--border); padding-inline-start: var(--gap-sections); }
+}
+@media (max-width: 910px) {
+  .settings-field-grid.wb-columns { grid-template-columns: minmax(0, 1fr); }
+}
 .wb-activity-stack .wb-activity + .wb-activity { padding-block-start: 12px; }
 .wb-activity-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; min-width: 0; }
 .wb-activity-title { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
-.wb-activity-title > svg { flex: none; color: var(--muted-foreground); }
-.wb-activity.is-live .wb-activity-title > svg { color: var(--accent-strong); }
-.wb-activity-title > h3 { margin: 0; color: var(--foreground); }
+.wb-activity-title > svg { flex: none; color: var(--accent-strong); }
+.wb-activity .wb-activity-title > h3 { margin: 0; color: var(--foreground); font-size: var(--ui-body); font-weight: 500; }
 .wb-activity-badges { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 5px; }
 .wb-activity-empty { display: flex; align-items: center; gap: 7px; color: var(--muted-foreground); font-size: var(--ui-small); }
 .wb-activity-empty > svg { flex: none; }
@@ -14,7 +20,7 @@
 @keyframes wb-spin { to { transform: rotate(360deg); } }
 
 .wb-activity-books { display: flex; flex-direction: column; gap: 8px; max-height: 210px; overflow-y: auto; overscroll-behavior: contain; padding: 0; margin: 0; list-style: none; }
-.wb-activity-book { display: flex; flex-direction: column; gap: 7px; padding: 9px 11px; border: 1px solid var(--border); border-radius: var(--radius-item); background: var(--surface); box-shadow: 0 1px 2px rgb(var(--shadow-rgb) / .03); min-width: 0; }
+.wb-activity-book { display: flex; flex-direction: column; gap: 7px; padding-block: 4px; min-width: 0; }
 .wb-activity-book-head { display: flex; align-items: center; gap: 6px; min-width: 0; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
 .wb-activity-book-icon { flex: none; color: var(--accent-strong); }
 .wb-activity-book-name { flex: 1; min-width: 0; font-size: var(--ui-small); font-weight: 600; color: var(--foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -34,21 +40,20 @@
 
 .wb-mode-field { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
 .wb-field-label { font-size: var(--ui-small); font-weight: 500; color: var(--foreground); }
-.wb-mode-switch > button { min-height: 32px; white-space: nowrap; }
+.wb-mode-field .ui-segments { inline-size: 100%; }
+.wb-mode-switch > button { min-height: 32px; padding-inline: 5px; white-space: normal; }
 
 /* ── 跟随默认 / 不使用说明卡与提示条 ── */
-.wb-default-card { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-item); background: var(--surface-muted); min-width: 0; }
-.wb-default-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: var(--ui-meta); color: var(--muted-foreground); font-weight: 500; }
 .wb-default-list { display: flex; flex-direction: column; gap: 5px; margin: 0; padding: 0; list-style: none; }
-.wb-default-item { display: flex; align-items: center; gap: 7px; padding: 6px 9px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); font-size: var(--ui-small); min-width: 0; }
+.wb-default-item { display: flex; align-items: center; gap: 7px; padding: 6px 3px; border-radius: var(--radius-control); font-size: var(--ui-small); min-width: 0; }
 .wb-default-item > svg { flex: none; color: var(--accent-strong); }
-.wb-default-item.is-missing { border-color: var(--danger-border); background: var(--danger-soft); color: var(--danger); }
+.wb-default-item.is-missing { border: 1px solid var(--danger-border); background: var(--danger-soft); color: var(--danger); }
 .wb-default-item.is-missing > svg { color: var(--danger); }
 .wb-default-item-name { flex: 1; min-width: 0; font-weight: 500; color: var(--foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wb-default-item.is-missing .wb-default-item-name { color: var(--danger); }
 .wb-inline-empty { font-size: var(--ui-small); line-height: 1.55; color: var(--muted-foreground); }
 
-.wb-none-card { display: flex; align-items: flex-start; gap: 9px; padding: 11px 12px; border: 1px dashed var(--border); border-radius: var(--radius-item); background: var(--surface-muted); font-size: var(--ui-meta); line-height: 1.55; color: var(--muted-foreground); }
+.wb-none-card { display: flex; align-items: flex-start; gap: 9px; font-size: var(--ui-meta); line-height: 1.55; color: var(--muted-foreground); }
 .wb-none-card > svg { flex: none; margin-top: 2px; color: var(--muted-foreground); }
 .wb-none-card strong { display: block; font-size: var(--ui-small); font-weight: 600; color: var(--foreground); margin-bottom: 2px; }
 

@@ -1,4 +1,5 @@
 import type { CSSProperties } from 'react'
+import type { VisualLook } from '@chatsupi/core/visuals'
 import { defaultPaletteSeeds } from '../../../shared/appearance-palette'
 import {
   resolveReadingTypography,
@@ -18,6 +19,15 @@ export type BackgroundEffects = { wash: number; blur: number }
 
 export const backgroundDarkLuminanceThreshold = 138
 export const defaultBackgroundWash = 0.64
+
+export function applyVisualLook(defaults: EntityAppearance | undefined, look: VisualLook): EntityAppearance | undefined {
+  if (!look.portrait && !look.background && !look.palette) return defaults
+  return {
+    ...defaults, avatar: defaults?.avatar ?? null, cover: defaults?.cover ?? null,
+    portrait: look.portrait?.$image ?? defaults?.portrait, background: look.background?.$image ?? defaults?.background,
+    palette: look.palette ? { ...defaults?.palette, ...look.palette } : defaults?.palette,
+  }
+}
 
 export function resolveEntityPalette(global?: AppearancePalette, overrides?: AppearancePalette): AppearancePalette | undefined {
   if (!overrides) return global

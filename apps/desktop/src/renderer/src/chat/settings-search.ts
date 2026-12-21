@@ -1,6 +1,7 @@
 import type { ChatState, ModuleInstance } from '@chatsupi/core/chat-contracts'
 import { globalPages } from './global-pages'
 import { sceneLabel } from './entity-library'
+import { enabledWorldBookBinding } from './SessionWorldBooks'
 import { ownerPages, sessionPages, type GlobalTarget, type EntityTarget, type SceneTarget, type SessionTarget } from './settings-targets'
 
 export interface SettingsMatch {
@@ -27,15 +28,16 @@ export function searchSettings(state: ChatState, query: string): SettingsMatch[]
   if (state.session) {
     const subtitle = `会话 · ${state.session.title}`
     const session = (title: string, page: SessionTarget['page'], focus: SessionTarget['focus']) => add(title, subtitle, { kind: 'session-settings', page, focus })
-    session('会话模型', 'model', 'model')
-    session('用户人设', 'model', 'persona')
+    add('会话标题', subtitle, { kind: 'session-settings', page: 'basic', focus: 'title' }, '重命名会话')
+    session('会话模型', 'basic', 'model')
+    session('用户人设', 'basic', 'persona')
     session('自定义宏', 'context', 'macros')
-    session('会话世界书', 'context', 'books')
+    if (enabledWorldBookBinding(state.currentEntity, state.modules, state.moduleIssues)) session('会话世界书', 'context', 'books')
     session('工作目录', 'context', 'directory')
     session('会话背景', 'display', 'background')
-    if (state.session.scene) session('本场情况', 'members', 'situation')
-    for (const { id, label } of sessionPages) {
-      if (id !== 'members' || state.session.scene) add(label, subtitle, { kind: 'session-settings', page: id })
+    if (state.session.scene) session('本场情况', 'basic', 'situation')
+    for (const { id, label } of sessionPages(!!state.session.scene)) {
+      add(label, subtitle, { kind: 'session-settings', page: id })
     }
   }
   for (const scene of state.scenes) {

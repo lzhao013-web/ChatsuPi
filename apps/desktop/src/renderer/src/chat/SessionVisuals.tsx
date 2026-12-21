@@ -1,9 +1,13 @@
 import { useState } from 'react'
 import type { ChatState, Entity, SessionChatState } from '@chatsupi/core/chat-contracts'
-import type { SessionSettings } from '@chatsupi/core/configuration'
+import { resolveReplyDisplayMode, type SessionSettings } from '@chatsupi/core/configuration'
 import { visualAssets, visualKeys, visualLabels, type VisualLook } from '@chatsupi/core/visuals'
-import { AssetImage, ImagePicker, imageUrl } from './Appearance'
-import { LookFields, LookSample, VisualAssetOptions } from './VisualLook'
+import { SettingsSection, SettingSelect } from '../components/ui/settings'
+import { ImagePicker, imageUrl } from './Appearance'
+import { applyVisualLook } from './appearance-styles'
+import { AppearancePreview } from './EntityAppearanceEditor'
+import { ReadingLayoutField, ReplyDisplayField } from './ReplyDisplayField'
+import { LookFields, VisualAssetOptions } from './VisualLook'
 
 function available(entity: Entity, values?: VisualLook): VisualLook {
   const look = { ...values }
@@ -14,11 +18,12 @@ function available(entity: Entity, values?: VisualLook): VisualLook {
   return look
 }
 
-function sceneLook(automatic: VisualLook | undefined, backgroundId?: string): VisualLook {
-  return {
-    background: backgroundId ? { $image: backgroundId } : automatic?.background,
-    palette: automatic?.palette, effect: automatic?.effect, transition: automatic?.transition,
+function sessionLook(automatic: VisualLook | undefined, backgroundId?: string, overrides?: VisualLook): VisualLook {
+  const look = overrides ? { ...automatic, ...overrides } : {
+    background: automatic?.background, palette: automatic?.palette, effect: automatic?.effect, transition: automatic?.transition,
   }
+  if (backgroundId) look.background = { $image: backgroundId }
+  return look
 }
 
 export function useSessionVisuals(state?: ChatState | null) {
@@ -32,9 +37,7 @@ export function useSessionVisuals(state?: ChatState | null) {
   const active = local && temporary && temporary.revision === revision()
   if (temporary && !active) set(undefined)
   const temp = active ? available(entity, temporary.values) : {}
-  const look: VisualLook = local ? { ...state.visuals?.look, ...temp, ...available(entity, session.settings.visualPins) }
-    : sceneLook(state?.visuals?.look, session?.settings.sceneBackgroundId)
-  if (local && session.settings.sceneBackgroundId) look.background = { $image: session.settings.sceneBackgroundId }
+  const look = sessionLook(state?.visuals?.look, session?.settings.sceneBackgroundId, local ? { ...temp, ...available(entity, session.settings.visualPins) } : undefined)
   return { look, temp, replace: (values: VisualLook) => set(Object.keys(values).length ? { revision: revision(), values } : undefined) }
 }
 
@@ -44,25 +47,20 @@ export function PreviousBackground({ id }: { id: string | null }) {
   return layer.previous !== undefined ? <div key={layer.previous} className="visual-remnant" style={layer.previous ? { backgroundImage: `url("${imageUrl(layer.previous)}")` } : { backgroundColor: 'var(--background)' }} aria-hidden="true" onAnimationEnd={() => set({ id })} /> : null
 }
 
-const otherKeys = visualKeys.filter(k => k !== 'background')
-
 type VisualFieldsProps = {
   state: SessionChatState; settings: SessionSettings; temp: VisualLook; persistentOnly?: boolean; focusBackground?: boolean
   change: (settings: SessionSettings, temp: VisualLook) => void
-}
-
-function BackgroundThumbnail({ id }: { id?: string | null }) {
-  return id ? <AssetImage id={id} zoomable className="h-8 w-14 rounded-md object-cover" alt="会话背景预览" /> : null
 }
 
 export function SessionVisualFields({ state, settings, temp, change, persistentOnly, focusBackground }: VisualFieldsProps) {
   const { session, currentEntity: entity, visuals, global } = state
   const scene = session.scene
   const saved = settings.visualPins, fixed = available(entity, saved)
-  const values = { ...temp, ...fixed }, look = { ...visuals?.look, ...values }
+  const values = { ...temp, ...fixed }
   const direct = settings.sceneBackgroundId
-  const fallback = scene ? scene.options?.appearance : entity.appearance
-  const background = direct ?? look.background?.$image ?? fallback?.background ?? global.appearance?.background
+  const look = sessionLook(visuals?.look, direct, scene ? undefined : values)
+  const defaults = scene ? scene.options?.appearance : entity.appearance
+  const appearance = applyVisualLook(defaults, look)
   const assets = visualAssets((scene ? scene.options?.imageLibrary : entity.imageLibrary) ?? [])
   const owner = scene ? '场景' : '实体'
   const upload = (id: string | null) => {
@@ -81,42 +79,53 @@ export function SessionVisualFields({ state, settings, temp, change, persistentO
     if (e.target.checked) keys.add(key); else keys.delete(key)
     update(values, keys)
   }} />固定{visualLabels[key]}</label>
-  const picker = <div className="session-background">
-    <ImagePicker focus={focusBackground} label="会话背景" shape="background" value={direct ?? null} change={upload} resetLabel={`恢复跟随${owner}`}
-      preview={<span className="flex items-center gap-2"><BackgroundThumbnail id={background} /><span className="hint">{direct ? '仅本会话' : values.background ? fixed.background ? '已固定' : '临时替换' : `跟随${owner}`}</span></span>} />
-    {!!assets.length && <label className="setting-row">{owner}素材
-      <select className="settings-choice" aria-label={scene ? '场景素材' : '会话背景'} value={direct ? assets.find(a => a.id === direct)?.id ?? '' : values.background?.$image ?? ''}
-        onChange={event => {
-          const id = event.target.value
-          if (scene) upload(id || null)
-          else update({ ...values, background: id ? { $image: id } : undefined }, pinned, true)
-        }}>
-        <option value="" disabled={!!direct}>{direct ? '选择已有图片…' : visuals?.winners.background ? `跟随联动 · ${visuals.winners.background}` : `跟随${owner}`}</option>
-        <VisualAssetOptions assets={assets} />
-      </select>
-    </label>}
-    {direct && <p className="hint">本会话固定使用这张背景图，配色和特效仍跟随{owner}。</p>}
-    {!direct && values.background && <div className="flex flex-wrap items-center gap-2">{pin('background')}
-      <span className="hint">{fixed.background ? '仅在本会话固定，优先于视觉联动。' : '收到新回复、切换版本、状态变化或离开会话后恢复自动。'}</span>
-    </div>}
-  </div>
-  if (scene) return picker
+  const source = direct || fixed.background ? '本会话固定' : values.background ? '临时替换' : visuals?.winners.background ? '跟随联动' : `跟随${owner}`
+  const extras: (keyof VisualLook)[] = []
+  if (assets.length) extras.push('portrait')
+  if (appearance?.portrait || values.motion) extras.push('motion')
+  extras.push('effect', 'transition', 'palette')
+  const overridden = Object.keys(values).length > 0
   return <>
-    <div>
-      {picker}
-      {visualKeys.some(k => saved?.[k] && !fixed[k]) && <p className="warning-box">固定的素材不可用，已回退。调整画面并保存后会清除失效项。</p>}
-    </div>
-    <details className="settings-disclosure settings-fold">
-      <summary>其他画面设置<small>立绘、配色、特效和过渡</small></summary>
-      <div className="visual-overrides">
-        <LookSample look={look} appearance={{ avatar: null, cover: null, ...entity.appearance, background }} />
-        <LookFields keys={otherKeys} value={values} library={entity.imageLibrary ?? []} change={update} extra={key => values[key] === undefined
-          ? <p className="hint">{visuals?.winners[key] ? `联动 · ${visuals.winners[key]}` : '默认'}</p> : pin(key)} />
-        <p className="hint">{persistentOnly ? '画面修改会固定在这段会话中。临时替换请先打开会话。' : '勾选固定后仅对当前会话生效，未固定的项目只临时替换。'}选择「不指定」恢复自动。</p>
-        {(values.portrait || values.motion) && (!entity.appearance?.portraitLayout || entity.appearance.portraitLayout.mode === 'sidecard') && <p className="hint">当前立绘仅在实体侧卡显示。可到实体外观中改为常驻或背景融合。</p>}
-        {visuals?.issues.map((s, i) => <p key={i} className="hint">{s}</p>)}
-        <button className="text-button justify-self-start" type="button" onClick={() => update({}, pinned, true)}>全部恢复自动</button>
+    <SettingsSection>
+      <div className="entity-visuals">
+        <div className="entity-appearance-group">
+          <div className="settings-rows">
+            <ReadingLayoutField value={settings.readingLayout} change={readingLayout => change({ ...settings, readingLayout }, temp)}
+              inherit={scene ? '默认（标准对话）' : `跟随实体（${entity.appearance?.readingLayout === 'continuous' ? '连续阅读' : '标准对话'}）`} />
+            <ReplyDisplayField value={settings.replyDisplayMode} entityDefault={resolveReplyDisplayMode(entity.replyDisplayMode)}
+              change={(replyDisplayMode: SessionSettings['replyDisplayMode']) => change({ ...settings, replyDisplayMode }, temp)} />
+          </div>
+          <div className="session-background">
+            <ImagePicker focus={focusBackground} label="会话背景" shape="background" value={direct ?? null} change={upload} resetLabel={`恢复跟随${owner}`} preview={false} />
+            {assets.length > 0 && <SettingSelect aria-label={scene ? '场景素材' : '会话背景'} value={direct ? assets.find(a => a.id === direct)?.id ?? '' : values.background?.$image ?? ''}
+              onChange={event => {
+                const id = event.target.value
+                if (scene) upload(id || null)
+                else update({ ...values, background: id ? { $image: id } : undefined }, pinned, true)
+              }}>
+              <option value="" disabled={!!direct}>{direct ? '改用已有素材…' : visuals?.winners.background ? `跟随联动 · ${visuals.winners.background}` : `跟随${owner}`}</option>
+              <VisualAssetOptions assets={assets} />
+            </SettingSelect>}
+            {!direct && values.background && pin('background')}
+          </div>
+        </div>
+        <figure className="entity-visual-proof">
+          <figcaption className="palette-group-title"><strong>效果预览</strong><span>背景{source}</span></figcaption>
+          <AppearancePreview value={{ avatar: null, cover: null, ...appearance, readingLayout: settings.readingLayout ?? appearance?.readingLayout }}
+            globalAppearance={global.appearance} label="会话背景预览" look={look} />
+          {scene && <p className="hint">配色、特效和过渡跟随场景。</p>}
+        </figure>
       </div>
-    </details>
+    </SettingsSection>
+    {!scene && <SettingsSection title="画面效果" className="visual-overrides" action={(direct || overridden || saved) &&
+      <button type="button" className="text-button" onClick={() => update({}, pinned, true)}>恢复自动背景与效果</button>}>
+      <LookFields keys={extras} value={values} library={entity.imageLibrary ?? []} change={update} extra={key => values[key] === undefined
+        ? visuals?.winners[key] && <p className="hint">联动 · {visuals.winners[key]}</p> : pin(key)} />
+      {persistentOnly ? <p className="hint">修改只在这段会话中固定。打开会话后可以临时替换。</p>
+        : overridden && <p className="hint">勾选「固定」只在本会话保留。未固定的效果在收到回复、切换版本、状态变化或离开时重置。</p>}
+      {(values.portrait || values.motion) && (!entity.appearance?.portraitLayout || entity.appearance.portraitLayout.mode === 'sidecard') && <p className="hint">立绘只在实体侧卡显示。可在实体外观中改为常驻或背景融合。</p>}
+      {visualKeys.some(k => saved?.[k] && !fixed[k]) && <p className="warning-box">固定的素材不可用，已回退。调整画面并保存后会清除失效项。</p>}
+      {visuals?.issues.map((s, i) => <p key={i} className="hint">{s}</p>)}
+    </SettingsSection>}
   </>
 }

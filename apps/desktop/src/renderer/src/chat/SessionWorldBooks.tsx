@@ -48,7 +48,6 @@ export function WorldBookSelectionFields({ binding: group, books, selection, sou
 }) {
   const binding = selection.binding ?? group
   const owner = moduleOwner(sources.get(binding.instanceId))
-  const shared = owner === '场景'
   const modeLabelId = useId()
   const modeOptions: { value: BookMode; label: string }[] = [
     { value: 'default', label: `跟随${owner}默认` },
@@ -60,14 +59,11 @@ export function WorldBookSelectionFields({ binding: group, books, selection, sou
   for (const book of books) names.set(book.name, (names.get(book.name) ?? 0) + 1)
 
   return <div className="wb-selection-fields">
-    {selection.member && <>
-      {group.bindings.length > 1 && <label>选书来源<select value={binding.instanceId} disabled={selection.dirty} onChange={e => selection.select(e.target.value)}>
-        {group.bindings.map(b => <option key={b.instanceId} value={b.instanceId}>{moduleOwner(sources.get(b.instanceId)) === '场景' ? '场景' : '成员'}世界书</option>)}
-      </select></label>}
-      <p className="hint">只调整「{selection.member}」在本会话中使用的{shared ? '场景' : '成员'}世界书。</p>
-    </>}
+    {selection.member && group.bindings.length > 1 && <label>选书来源<select value={binding.instanceId} disabled={selection.dirty} onChange={e => selection.select(e.target.value)}>
+      {group.bindings.map(b => <option key={b.instanceId} value={b.instanceId}>{moduleOwner(sources.get(b.instanceId)) === '场景' ? '场景' : '成员'}世界书</option>)}
+    </select></label>}
     <div className="wb-mode-field">
-      <span className="wb-field-label" id={modeLabelId}>选书方式</span>
+      <span className="sr-only" id={modeLabelId}>选书方式</span>
       <div className="ui-segments is-equal wb-mode-switch" role="radiogroup" aria-labelledby={modeLabelId} onKeyDown={(event) => {
         if (!['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'].includes(event.key)) return
         const radios = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]:not(:disabled)')]
@@ -97,11 +93,7 @@ export function WorldBookSelectionFields({ binding: group, books, selection, sou
       </div>
     </div>
 
-    {selection.mode === 'default' && <div className="wb-default-card">
-      <div className="wb-default-head">
-        <span>{owner}默认世界书</span>
-        <span className="ui-pill is-mono">{binding.defaults.length ? `${binding.defaults.length} 本` : '未绑定'}</span>
-      </div>
+    {selection.mode === 'default' && <>
       {binding.defaults.length === 0
         ? <p className="wb-inline-empty">当前{owner}尚未绑定默认世界书。可在{owner}设置中配置，或切换到「自定义」。</p>
         : <ul className="wb-default-list">
@@ -117,7 +109,7 @@ export function WorldBookSelectionFields({ binding: group, books, selection, sou
             </li>
           })}
         </ul>}
-    </div>}
+    </>}
 
     {selection.mode === 'custom' && <>
       <WorldBookPicker label="本会话使用" books={books} ids={selection.ids} change={selection.setIds} />

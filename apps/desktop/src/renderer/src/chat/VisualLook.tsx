@@ -3,6 +3,7 @@ import type { EntityAppearance } from '@chatsupi/core/appearance'
 import type { ImageLibrary } from '@chatsupi/core/illustration'
 import { visualAssets, visualKeys, visualLabels, visualOptions, type VisualLook } from '@chatsupi/core/visuals'
 import { paletteVariables } from '../../../shared/appearance-palette'
+import { SettingSelect } from '../components/ui/settings'
 import { AssetImage } from './Appearance'
 import './visuals.css'
 
@@ -27,11 +28,11 @@ export function LookFields({ value, library, change, extra, environment, keys = 
     let input: ReactNode
     if (key === 'portrait' || key === 'background') {
       const id = value[key]?.$image
-      input = <label>{title}<select value={id ?? ''} onChange={e => patch(key, e.target.value ? { $image: e.target.value } : undefined)}>
+      input = <label>{title}<SettingSelect value={id ?? ''} onChange={e => patch(key, e.target.value ? { $image: e.target.value } : undefined)}>
         <option value="">{available.length ? '不指定' : '请先在外观中添加素材'}</option>
         {id && !available.some(a => a.id === id) && <option value={id}>素材不可用</option>}
         <VisualAssetOptions assets={available} />
-      </select></label>
+      </SettingSelect></label>
     } else if (key === 'palette') {
       input = <div className="grid gap-1"><span>配色</span><div className="flex flex-wrap gap-2">{(['accent', 'base'] as const).map(k => {
         const color = value.palette?.[k], label = k === 'accent' ? '强调色' : '底色'
@@ -47,7 +48,7 @@ export function LookFields({ value, library, change, extra, environment, keys = 
         <option value="">不指定</option>{Object.entries(visualOptions[key]).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
       </select></label>
     }
-    return <div className="grid min-w-0 content-start gap-1" key={key}>{input}{extra?.(key)}</div>
+    return <div className="grid min-w-0 content-start gap-1" key={key} data-field={key}>{input}{extra?.(key)}</div>
   })}</div>
 }
 

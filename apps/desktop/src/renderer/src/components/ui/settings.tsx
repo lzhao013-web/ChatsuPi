@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, type ComponentProps, type ReactNode } from 'react'
+import { createElement, useId, useLayoutEffect, useRef, type ComponentProps, type ReactNode } from 'react'
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, GripVertical, Plus, Trash2 } from 'lucide-react'
 import { Button } from './button'
 import './settings.css'
@@ -9,6 +9,14 @@ export function SettingsSection({ title, action, children, ...props }: Component
     {title && <div className="settings-section-heading"><h4 id={heading}>{title}</h4>{action && <div className="settings-section-actions">{action}</div>}</div>}
     {children}
   </section>
+}
+
+// 只截断收起时的选中项。展开后的选项仍由原生选择器显示完整名称。
+export function SettingSelect({ children, ...props }: Omit<ComponentProps<'select'>, 'multiple' | 'size'>) {
+  return <select {...props}>
+    <button type="button" className="min-w-0 text-left">{createElement('selectedcontent', { className: 'block min-w-0 truncate' })}</button>
+    {children}
+  </select>
 }
 
 export function SettingSwitch({ label, description, checked, change }: {

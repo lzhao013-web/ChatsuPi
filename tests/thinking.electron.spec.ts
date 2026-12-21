@@ -383,7 +383,6 @@ test('回复展示从实体继承，生成中可单独覆盖，恢复跟随后�
   await page.getByRole('tab', { name: '对话显示', exact: true }).click()
   await expect(display.locator('option:checked')).toHaveText('跟随实体（当前：集中收起）')
   await expect(page.getByLabel('本会话工作目录')).toBeDisabled()
-  await page.locator('summary').filter({ hasText: '其他画面设置' }).click()
   await page.getByRole('combobox', { name: '特效', exact: true }).selectOption('rain')
   await save.click()
   await expect(page.locator('.session-body .visual-effect')).toHaveAttribute('data-effect', 'rain')
