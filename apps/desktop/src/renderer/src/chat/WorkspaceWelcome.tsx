@@ -1,8 +1,7 @@
-import { ArrowLeft, ArrowRight, BookOpen, Check, ChevronRight, ChevronUp, Drama, FileInput, FolderOpen, GraduationCap, Layers3, NotebookPen, PanelsTopLeft, PlugZap, Plus, Settings2, Sparkles, TriangleAlert, UserRound } from 'lucide-react'
+import { ArrowLeft, ArrowRight, BookOpen, Check, ChevronRight, ChevronUp, Drama, FileInput, FolderOpen, GraduationCap, Layers3, NotebookPen, PanelsTopLeft, PlugZap, Sparkles, TriangleAlert, UserRound } from 'lucide-react'
 import type { ChatState, Entity, UnavailableEntity } from '@chatsupi/core/chat-contracts'
 import type { GlobalPreset } from '@chatsupi/core/preset-contracts'
 import { Button } from '../components/ui/button'
-import { EntityAvatar } from './Appearance'
 import type { CreateSource } from './CreateEditor'
 import { PersonalWorkspace, resolvePersonalWorkspace } from './PersonalWorkspace'
 import { findPracticeEntity, hasCurrentCourse } from './practice-guide'
@@ -27,7 +26,7 @@ function describePresetTile(preset: GlobalPreset) {
 }
 
 interface WelcomeProps {
-  selected: Entity | UnavailableEntity | null
+  selected?: UnavailableEntity
   state: ChatState
   allEntities: NavigationItem[]
   guideOpen: boolean
@@ -35,7 +34,6 @@ interface WelcomeProps {
   busy: boolean
   report: (message: string) => void
   start: (entity: Entity) => void
-  edit: (entity: Entity) => void
   create: (source?: CreateSource) => void
   openSession: (id: string) => void
   newScene: () => void
@@ -49,23 +47,16 @@ interface WelcomeProps {
 }
 
 export function WorkspaceWelcome(props: WelcomeProps) {
-  const { selected, error, report, busy, start, edit } = props
+  const { selected, error, report } = props
   return <div className="chat-panel">
     {error && <div className="chat-notices"><p role="alert" className="error-box">{error}</p></div>}
-    {selected && 'issue' in selected ? <section className="welcome" aria-label="实体配置异常">
+    {selected ? <section className="welcome" aria-label="实体配置异常">
       <TriangleAlert size={32} className="text-warning" aria-hidden="true" />
       <h2 className="max-w-full wrap-anywhere">无法打开「{selected.name}」</h2>
       <div className="max-w-full space-y-2 wrap-anywhere"><p>{selected.issue}</p><code className="select-text">entities/{selected.id}.json</code></div>
       <p>已有会话仍保留。请关闭应用，修复或从备份恢复此文件后重新打开。</p>
       <Button type="button" variant="secondary" onClick={() => void window.chatsupiChat.openStorageDirectory('config').catch((cause: unknown) => report(cause instanceof Error ? cause.message : '无法打开配置目录'))}><FolderOpen size={16} aria-hidden="true" />打开配置目录</Button>
-    </section> : selected ? <div className="welcome">
-      <EntityAvatar entity={selected} className="welcome-avatar" /><h2>{selected.name}</h2>
-      <p>这个实体还没有会话。<br />开启一段新对话，或先调整它的模块与外观配置。</p>
-      <div className="welcome-actions">
-        <Button type="button" disabled={busy} onClick={() => start(selected)}><Plus size={16} aria-hidden="true" />开始新会话</Button>
-        <Button type="button" variant="secondary" disabled={busy} onClick={() => edit(selected)}><Settings2 size={15} aria-hidden="true" />实体设置</Button>
-      </div>
-    </div> : <Home {...props} />}
+    </section> : <Home {...props} />}
   </div>
 }
 

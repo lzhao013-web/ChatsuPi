@@ -242,7 +242,7 @@ export const chapters: Chapter[] = [
   { id: 'group', title: '多人对话', optional: true, steps: [
     {
       id: 'scene', title: '让两个实体一起聊天', shortcut: 'scene',
-      instruction: '准备两个自己的实体。在「你的对话」旁点「新建多人会话」，选人、填场景名，创建会话。',
+      instruction: '准备两个自己的实体。点侧栏顶部的「新建多人会话」，选人、填场景名，创建会话。',
       result: '顶栏出现组合头像。场景收纳这组成员的会话，每次回复仍由一位成员发言。',
       question: '想沿用已有聊天？', help: '在自己的单聊顶栏点「⋯ → 邀请成员」。已有消息会保留。请不要把这段练习单聊改成多人会话，以便回来继续学习。',
     },

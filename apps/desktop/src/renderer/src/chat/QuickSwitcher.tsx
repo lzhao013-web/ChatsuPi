@@ -4,6 +4,7 @@ import type { ChatState, SessionSummary } from '@chatsupi/core/chat-contracts'
 import { DialogTheme } from '../components/ui/dialog-theme'
 import { formatShortcut } from '../lib/shortcuts'
 import type { NavigationItem } from './WorkspaceNavigation'
+import { searchSettings, type SettingsMatch } from './settings-search'
 import './quick-switcher.css'
 
 export interface QuickSwitcherEntry {
@@ -47,6 +48,7 @@ export function QuickSwitcher({
   onClose,
   onSelectSession,
   onSelectEntity,
+  onEdit,
   onGoHome,
   onOpenSettings,
   onOpenSessionSettings,
@@ -63,6 +65,7 @@ export function QuickSwitcher({
   onClose: () => void
   onSelectSession: (session: SessionSummary) => void
   onSelectEntity: (item: NavigationItem) => void
+  onEdit: (target: SettingsMatch['target']) => void
   onGoHome: () => void
   onOpenSettings: () => void
   onOpenSessionSettings: () => void
@@ -84,7 +87,7 @@ export function QuickSwitcher({
 
   const entries = useMemo<QuickSwitcherEntry[]>(() => {
     const groupNames = new Map(allEntities.map((item) => [item.id, item.name]))
-    const pinned = new Set(state.pinnedEntityIds)
+    const pinned = new Map(state.pinnedOwnerIds.map((id, index) => [id, index]))
     const sessions = [...state.sessions]
       .sort((a, b) => (b.lastOpenedAt ?? 0) - (a.lastOpenedAt ?? 0))
       .map<QuickSwitcherEntry>((summary) => {
@@ -100,12 +103,12 @@ export function QuickSwitcher({
       })
     const entityEntries = [...allEntities]
       .filter((item) => !('issue' in item))
-      .sort((a, b) => Number(pinned.has(b.id)) - Number(pinned.has(a.id)))
+      .sort((a, b) => (pinned.get(a.id) ?? pinned.size) - (pinned.get(b.id) ?? pinned.size))
       .map<QuickSwitcherEntry>((item) => ({
         id: `entity:${item.id}`,
         group: 'entity',
         title: item.name,
-        subtitle: 'scene' in item ? '多人场景' : pinned.has(item.id) ? '置顶实体' : '实体',
+        subtitle: 'scene' in item ? pinned.has(item.id) ? '置顶场景' : '多人场景' : pinned.has(item.id) ? '置顶实体' : '实体',
         keywords: 'scene' in item ? '场景 多人' : '实体 角色 助手',
         action: () => onSelectEntity(item),
       }))
@@ -187,9 +190,15 @@ export function QuickSwitcher({
       },
     ]
     return [...sessions, ...entityEntries, ...commands]
-  }, [state.sessions, state.pinnedEntityIds, state.session, allEntities, onSelectSession, onSelectEntity, onOpenFind, onOpenSessionSettings, onToggleContext, onToggleImmersive, onCreateEntity, onOpenLibrary, onOpenPresets, onOpenGuide, onOpenSettings, onGoHome])
+  }, [state.sessions, state.pinnedOwnerIds, state.session, allEntities, onSelectSession, onSelectEntity, onOpenFind, onOpenSessionSettings, onToggleContext, onToggleImmersive, onCreateEntity, onOpenLibrary, onOpenPresets, onOpenGuide, onOpenSettings, onGoHome])
 
-  const filtered = useMemo(() => filterQuickSwitcherEntries(entries, query), [entries, query])
+  const filtered = useMemo(() => {
+    const results = filterQuickSwitcherEntries(entries, query)
+    const settings = searchSettings(state, query).map<QuickSwitcherEntry>(({ title, subtitle, target }, i) => ({
+      id: `settings:${i}`, group: 'command', title, subtitle, keywords: '', action: () => onEdit(target),
+    }))
+    return [...results.filter(item => item.group !== 'command'), ...settings, ...results.filter(item => item.group === 'command')]
+  }, [entries, query, state, onEdit])
   const boundedIndex = filtered.length ? Math.min(activeIndex, filtered.length - 1) : -1
 
   useLayoutEffect(() => {
@@ -222,7 +231,7 @@ export function QuickSwitcher({
     if (entry.id === 'cmd:presets') return <PanelsTopLeft size={15} aria-hidden="true" />
     if (entry.id === 'cmd:guide') return <Sparkles size={15} aria-hidden="true" />
     if (entry.id === 'cmd:settings') return <Settings2 size={15} aria-hidden="true" />
-    if (entry.id === 'cmd:session-settings') return <Settings size={15} aria-hidden="true" />
+    if (entry.id.startsWith('settings:') || entry.id === 'cmd:session-settings') return <Settings size={15} aria-hidden="true" />
     if (entry.id === 'cmd:context') return <Layers3 size={15} aria-hidden="true" />
     if (entry.id === 'cmd:immersive') return <Maximize size={15} aria-hidden="true" />
     if (entry.id === 'cmd:find') return <Search size={15} aria-hidden="true" />

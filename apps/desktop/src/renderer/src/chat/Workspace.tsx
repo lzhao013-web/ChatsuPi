@@ -1,5 +1,5 @@
 import { availableMembers, sceneLabel } from './entity-library'
-import { SceneHome, SceneStage } from './SceneHome'
+import { OwnerHome, SceneStage } from './SceneHome'
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { PreviousBackground, useSessionVisuals } from './SessionVisuals'
 import { VisualEffect } from './VisualLook'
@@ -191,7 +191,8 @@ export function Workspace() {
   const remove = async (command: ChatCommand): Promise<void> => {
     try {
       await execute(command)
-      if (command.type === 'scene.delete' && selectedGroupId === command.id) setEntityId(null)
+      if ((command.type === 'scene.delete' || command.type === 'entity.delete') && selectedGroupId === command.id) setEntityId(null)
+      if (command.type === 'session.delete' && command.sessionId === session?.id) setEntityId(selectedGroupId)
     }
     catch (cause) { await refresh(); throw cause }
   }
@@ -218,12 +219,14 @@ export function Workspace() {
     } catch (cause) { setError(cause instanceof Error ? cause.message : '无法开启操作向导') }
   }
   const guideEntityId = state?.guideEntityId, sessions = state?.sessions
+  const [previous, setPrevious] = useState<string>()
   const choose = useCallback((id: string | null) => {
+    if (!id && sessionId) setPrevious(sessionId)
     if (id && guideEntityId && sessions?.some(s => s.id === id && s.sceneId === guideEntityId)) { void openGuide({ resumeSessionId: id }); return }
     follow.current = true
     if (navigationOpen) closeDrawer('navigation')
     void select(id).catch((cause: unknown) => setError(cause instanceof Error ? cause.message : '读取失败'))
-  }, [guideEntityId, sessions, openGuide, navigationOpen, closeDrawer, select, setError])
+  }, [guideEntityId, sessions, openGuide, navigationOpen, closeDrawer, select, setError, sessionId])
   const openNotificationSession = useEffectEvent((id: string) => {
     const target = state?.sessions.find((item) => item.id === id)
     if (!target) return
@@ -254,19 +257,21 @@ export function Workspace() {
     () => ({ active, phase, generationBlocked, canConnect, canSend, statusPending, statusFailed, modelChoosesSpeaker }),
     [active, phase, generationBlocked, canConnect, canSend, statusPending, statusFailed, modelChoosesSpeaker],
   )
+  const startSession = (ownerId: string, memberIds?: string[]) => {
+    if (!state || busy) return
+    if (state.entityLibrary[ownerId]?.sceneId) { setError('场景专属实体只能在所属场景中新建会话。'); return }
+    if (!memberIds && state.initialSessions.some(item => item.ownerId === ownerId)) {
+      setEditor({ kind: 'initial', ownerId })
+      return
+    }
+    if (navigationOpen) closeDrawer('navigation')
+    if (state.scenes.some(scene => scene.id === ownerId)) send({ type: 'scene.session', sceneId: ownerId, memberIds })
+    else send({ type: 'session.create', entityId: ownerId })
+  }
   const triggerNewSession = useEffectEvent(() => {
     if (!state || busy) return
-    if (selectedScene) {
-      if (state.initialSessions.some((s) => s.ownerId === selectedScene.id)) setEditor({ kind: 'initial', ownerId: selectedScene.id })
-      else send({ type: 'scene.session', sceneId: selectedScene.id })
-      return
-    }
-    if (entity && entity.id !== state.guideEntityId) {
-      if (state.initialSessions.some((s) => s.ownerId === entity.id)) setEditor({ kind: 'initial', ownerId: entity.id })
-      else send({ type: 'session.create', entityId: entity.id })
-      return
-    }
-    setEditor({ kind: 'create' })
+    if (selectedGroupId && selectedGroupId !== state.guideEntityId && (entity || selectedScene)) startSession(selectedGroupId)
+    else setEditor({ kind: 'create' })
   })
   const triggerOpenFind = useEffectEvent(() => {
     if (!session) return
@@ -405,6 +410,7 @@ export function Workspace() {
     await remove({ type: 'scene.delete', id: scene.id, revision: scene.revision, confirmedSessionIds: sessions.map(item => item.id) })
     return true
   }
+  const owner = selectedScene ?? entity
   const ownerName = selectedScene ? sceneLabel(selectedScene, names) : entity?.name
   const isHome = state.selection === 'none' && !selectedGroupId
   const goHome = () => {
@@ -455,7 +461,7 @@ export function Workspace() {
       <div ref={navigationDrawer} className="contents" inert={activeDrawer === 'context' || activeDrawer === 'portrait'}
         role={activeDrawer === 'navigation' ? 'dialog' : undefined} aria-modal={activeDrawer === 'navigation' || undefined} aria-label={activeDrawer === 'navigation' ? '导航' : undefined}>
         <WorkspaceNavigation brand={renderBrand(true)} {...{ state, actions, drawers, selectedGroupId, sessionsByEntity, activeBySession,
-          allEntities, setEntityId, choose, setEditor, openGuide, deleteScene }} />
+          allEntities, setEntityId, choose, setEditor, openGuide, deleteScene, startSession }} />
       </div>
       <main className="session-workspace" inert={activeDrawer === 'navigation'} style={{ ...typographyStyle, ...chatColors }}
         data-entity-palette={chatColors ? workspaceTheme : undefined} data-reading-layout={readingLayout}
@@ -587,12 +593,10 @@ export function Workspace() {
               close={() => closeDrawer('portrait')} />
           </div>}
           </div>
-        </> : selectedScene ? <SceneHome key={selectedScene.id} scene={selectedScene} state={state} error={error} busy={busy} open={choose}
-          create={() => setEditor({ kind: 'create', scene: selectedScene })} library={() => setEditor({ kind: 'library', sceneId: selectedScene.id })}
-          settings={() => setEditor({ kind: 'scene-settings', scene: selectedScene })} start={memberIds => !memberIds && state.initialSessions.some(s => s.ownerId === selectedScene.id)
-            ? setEditor({ kind: 'initial', ownerId: selectedScene.id }) : send({ type: 'scene.session', sceneId: selectedScene.id, memberIds })} /> :
+        </> : owner ? <OwnerHome key={owner.id} {...{ state, owner, actions, activeBySession, choose, setEditor, error, previous }}
+          start={memberIds => startSession(owner.id, memberIds)} /> :
           <WorkspaceWelcome
-            selected={unavailable ?? entity}
+            selected={unavailable}
             state={state}
             allEntities={allEntities}
             openSession={choose}
@@ -602,8 +606,7 @@ export function Workspace() {
             error={error}
             busy={busy}
             report={setError}
-            start={item => state.initialSessions.some(s => s.ownerId === item.id) ? setEditor({ kind: 'initial', ownerId: item.id }) : send({ type: 'session.create', entityId: item.id })}
-            edit={(item) => setEditor({ kind: 'entity', entity: item })}
+            start={item => startSession(item.id)}
             create={(initialSource) => setEditor({ kind: 'create', initialSource })}
             openModelSettings={() => setEditor({ kind: 'global', initialPage: 'models', showModelConnection: true })}
             openPersonaSettings={() => setEditor({ kind: 'global', initialPage: 'module:user-persona' })}
@@ -620,11 +623,12 @@ export function Workspace() {
       state={state}
       allEntities={allEntities}
       onClose={() => setQuickOpen(false)}
+      onEdit={setEditor}
       onSelectSession={(summary) => { setEntityId(summary.sceneId); choose(summary.id) }}
       onSelectEntity={(item) => {
         setEntityId(item.id)
         if (item.id === state.guideEntityId) void openGuide()
-        else choose('scene' in item ? null : sessionsByEntity.get(item.id)?.[0]?.id ?? null)
+        else choose(null)
       }}
       onGoHome={goHome}
       onOpenSettings={() => setEditor({ kind: 'global' })}

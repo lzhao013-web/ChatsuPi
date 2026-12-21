@@ -16,10 +16,11 @@ const load = (id: string | null = null) => page.evaluate((id) => window.chatsupi
 const command = (input: ChatCommand) => page.evaluate((input) => window.chatsupiChat.command(input), input)
 const nav = () => page.getByRole('navigation', { name: '实体和会话', exact: true })
 const sessionLink = (title: string) => nav().getByRole('button', { name: title, exact: true })
-const pencil = (title: string) => nav().getByRole('button', { name: `重命名会话${title}`, exact: true })
-async function clickPencil(title: string, ctrl = false) {
+const sessionMenu = (title: string) => nav().getByRole('button', { name: `会话操作：${title}`, exact: true })
+async function editTitle(title: string, generate = false) {
   await sessionLink(title).hover()
-  await pencil(title).click({ modifiers: ctrl ? ['Control'] : [] })
+  await sessionMenu(title).click()
+  await nav().getByRole('menuitem', { name: generate ? '重新生成标题' : '重命名会话' }).click()
 }
 const titleRequests = () => requests.filter(({ title }) => title)
 async function watchTitleReveal(title: string) {
@@ -99,7 +100,7 @@ test.afterEach(async () => {
 test('首条回复后只命名一次，沿用会话模型且不发送已排除的正文或使用工具', async () => {
   await command({ type: 'entity.create', name: '旅行搭档', presetId: 'assistant' })
   await page.reload(); await nav().getByRole('button', { name: '旅行搭档', exact: true }).click()
-  await nav().getByRole('button', { name: '新建会话', exact: true }).click()
+  await nav().getByRole('button', { name: '为旅行搭档新建会话' }).click()
   await expect(page.getByRole('heading', { name: '对话 1', exact: true })).toBeVisible()
   const id = (await load()).sessions[0].id
   await configureModel(page, { provider: { kind: 'openai-compatible', baseUrl: endpoint, modelId: 'session-model', authMode: 'none' }, maxTokens: 512, temperature: null }, id)
@@ -120,7 +121,7 @@ test('首条回复后只命名一次，沿用会话模型且不发送已排除�
   await expect(sidebarTitle).toHaveCSS('background-clip', 'text')
   await expect(sidebarTitle).toHaveCSS('text-decoration-line', 'none')
   await expect(sidebarTitle).toBeVisible()
-  await expect(pencil('对话 1')).toHaveCSS('opacity', '0')
+  await expect(sessionMenu('对话 1')).toBeVisible()
   await sidebarTitle.evaluate((label) => {
     const sweep = label.getAnimations()[0]
     sweep.pause()
@@ -180,29 +181,19 @@ test('首条回复后只命名一次，沿用会话模型且不发送已排除�
   expect(titleRequests()).toHaveLength(1)
 })
 
-test('侧栏铅笔可手动改名，Ctrl＋点击使用当前模型重新生成', async () => {
+test('侧栏会话菜单可手动改名或使用当前模型重新生成', async () => {
   const id = await createSession('旧会话标题')
   await page.reload(); await openSession(page, '旧会话标题')
   await send(id, '安排一次湖边散步。')
   expect(titleRequests()).toHaveLength(0)
-  const rename = pencil('旧会话标题')
-  await page.getByRole('heading', { name: '旧会话标题', exact: true }).click()
-  await expect(rename).toHaveCSS('opacity', '0')
-  const sessionRow = sessionLink('旧会话标题').locator('..')
+  const menu = sessionMenu('旧会话标题')
   const restingWidth = (await sessionLink('旧会话标题').boundingBox())!.width
-  const rowWidth = (await sessionRow.boundingBox())!.width
-  expect(restingWidth).toBeCloseTo(rowWidth, 0)
-  await sessionLink('旧会话标题').hover()
-  await expect(rename).toHaveCSS('opacity', '1')
-  expect(await sessionLink('旧会话标题').evaluate((element) => Number.parseFloat(getComputedStyle(element).paddingRight))).toBeGreaterThanOrEqual(60)
-  await page.getByRole('heading', { name: '旧会话标题', exact: true }).hover()
-  await expect(rename).toHaveCSS('opacity', '0')
-  expect(await sessionLink('旧会话标题').evaluate((element) => Number.parseFloat(getComputedStyle(element).paddingRight))).toBeLessThan(20)
   await sessionLink('旧会话标题').focus()
   await page.keyboard.press('Tab')
-  await expect(rename).toBeFocused()
-  await expect(rename).toHaveCSS('opacity', '1')
-  await rename.press('Enter')
+  await expect(menu).toBeFocused()
+  expect((await sessionLink('旧会话标题').boundingBox())!.width).toEqual(restingWidth)
+  await menu.press('Enter')
+  await nav().getByRole('menuitem', { name: '重命名会话' }).click()
   const dialog = page.getByRole('dialog', { name: '重命名会话', exact: true })
   const field = dialog.getByRole('textbox', { name: '会话标题', exact: true })
   await expect(field).toBeFocused()
@@ -219,7 +210,7 @@ test('侧栏铅笔可手动改名，Ctrl＋点击使用当前模型重新生成'
   await expect(page.getByRole('heading', { name: '我的湖边路线', exact: true })).toBeVisible()
   expect(titleRequests()).toHaveLength(0)
   titleMode = 'hold'
-  await clickPencil('我的湖边路线', true)
+  await editTitle('我的湖边路线', true)
   const status = nav().getByRole('status', { name: '正在生成标题', exact: true })
   await expect(status).toBeAttached()
   await expect.poll(() => !!release).toBe(true)
@@ -256,7 +247,7 @@ test('关闭自动标题不发送额外请求，重新开启不补命名，仍�
   await send(id, '想在湖边看日落。')
   expect(requests.map(({ title }) => title)).toEqual([false, false])
   await setAutomaticTitle(false)
-  await clickPencil('对话 1')
+  await editTitle('对话 1')
   await page.getByRole('dialog', { name: '重命名会话' }).getByRole('button', { name: '自动生成', exact: true }).click()
   await expect(page.getByRole('heading', { name: '湖边散步 · default-model', exact: true })).toBeVisible()
   expect(requests.map(({ title }) => title)).toEqual([false, false, true])
@@ -274,11 +265,11 @@ test('标题生成失败不改名也不自动重试，下一次可主动生成',
   await expect(page.getByRole('heading', { name: '对话 1', exact: true })).toBeVisible()
   await send(id, '推荐最适合看日落的地方。')
   expect(titleRequests()).toHaveLength(1)
-  await clickPencil('对话 1', true)
+  await editTitle('对话 1', true)
   await expect(page.getByRole('alert').filter({ hasText: '原有标题未更改' })).toBeVisible()
   await expect(nav().getByRole('status', { name: '正在生成标题', exact: true })).toHaveCount(0)
   titleMode = 'ok'
-  await clickPencil('对话 1')
+  await editTitle('对话 1')
   await page.getByRole('dialog', { name: '重命名会话' }).getByRole('button', { name: '自动生成', exact: true }).click()
   await expect(page.getByRole('heading', { name: '湖边散步 · default-model', exact: true })).toBeVisible()
 })
@@ -288,10 +279,10 @@ test('空会话不能生成标题，提前手动改名后不再自动命名', as
   const result = await command({ type: 'entity.start', name: '旅行搭档', preset: null, modelProfileId: global.defaultModelProfileId, userPersonaId: null })
   if (result.kind !== 'session') throw new Error('没有会话')
   await page.reload(); await openSession(page, '对话 1')
-  await clickPencil('对话 1', true)
+  await editTitle('对话 1', true)
   await expect(page.getByRole('alert').filter({ hasText: '没有可用于生成标题的对话正文' })).toBeVisible()
   expect(requests).toHaveLength(0)
-  await clickPencil('对话 1')
+  await editTitle('对话 1')
   const dialog = page.getByRole('dialog', { name: '重命名会话', exact: true })
   await dialog.getByRole('textbox', { name: '会话标题', exact: true }).fill('出行计划')
   await dialog.getByRole('button', { name: '保存标题', exact: true }).click()
@@ -307,7 +298,7 @@ test('手动标题优先于仍在运行的自动命名', async () => {
   titleMode = 'hold'
   await send(id, '想找一条湖边散步路线。')
   await expect.poll(() => !!release).toBe(true)
-  await clickPencil('对话 1')
+  await editTitle('对话 1')
   const dialog = page.getByRole('dialog', { name: '重命名会话', exact: true })
   await dialog.getByRole('textbox', { name: '会话标题', exact: true }).fill('手动保留的标题')
   await dialog.getByRole('button', { name: '保存标题', exact: true }).click()

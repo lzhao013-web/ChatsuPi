@@ -9,6 +9,16 @@
 .scene-home-cover { display: block; width: 100%; height: clamp(110px, 24vh, 240px); object-fit: cover; border-radius: var(--radius-item); margin-bottom: 24px; }
 .scene-home header { display: flex; justify-content: space-between; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
 .scene-home header:not(:first-of-type) { margin-top: 32px; }
+.scene-home header:has(h3) { padding-bottom: 10px; border-bottom: 1px solid var(--border-subtle); }
+.scene-home .session-row { min-height: 48px; color: var(--foreground); }
+.scene-home .session-link { font-size: var(--ui-body); }
+.scene-home .session-link small { max-width: 36%; }
+.scene-home .ui-search { max-width: min(100%, 220px); }
+.owner-heading { display: flex; align-items: center; gap: 14px; text-align: left; min-width: 0; }
+.owner-heading > :is(.avatar, .scene-avatar) { width: 56px; height: 56px; font-size: var(--ui-title); }
+.owner-heading .scene-avatar .avatar { width: 66%; height: 66%; font-size: var(--ui-title); border-radius: var(--radius-item); }
+.owner-heading .scene-avatar .avatar:only-child { width: 100%; height: 100%; }
+.owner-heading:hover h2 { color: var(--primary); }
 .scene-home h2 { font-size: clamp(22px, 3vw, 32px); font-weight: 600; overflow-wrap: anywhere; }
 .scene-home h3 { font-weight: 600; }
 .scene-home small, .scene-home dt { display: block; color: var(--muted-foreground); font-size: var(--ui-small); font-weight: 400; }
