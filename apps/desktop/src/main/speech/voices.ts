@@ -20,6 +20,19 @@ async function miniRequest(path: string, body: FormData | string, http: SpeechHt
   return result
 }
 
+export async function cloneMiniMax(wav: Buffer, voiceId: string, http: SpeechHttp) {
+  const data = new FormData()
+  data.append('purpose', 'voice_clone')
+  data.append('file', new Blob([new Uint8Array(wav)], { type: 'audio/wav' }), 'reference.wav')
+  const upload = await miniRequest('files/upload', data, http)
+  const { file } = checked(z.object({ file: z.object({ file_id: z.string().regex(/^[1-9]\d{0,18}$/) }) }), upload)
+  http.signal.throwIfAborted()
+  const clone = await miniRequest('voice_clone', `{"file_id":${file.file_id},"voice_id":${JSON.stringify(voiceId)}}`, http)
+  // 官方示例用布尔值，响应定义用含 type 的对象，0 表示正常。
+  const sensitive = z.union([z.boolean(), z.object({ type: z.int() }).transform(value => value.type !== 0)])
+  if (checked(z.object({ input_sensitive: sensitive.optional() }), clone).input_sensitive) throw new Error('MiniMax 拒绝了该录音，请检查参考内容。')
+}
+
 export async function listVoices(c: SpeechConnection, query: VoiceQuery, http: SpeechHttp): Promise<VoicePage> {
   const get = async (url: URL, headers: Record<string,string>) => {
     const response = await speechRequest(url.href, http, { headers })

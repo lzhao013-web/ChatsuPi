@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { speechPresetSchema, type SpeechPreset, speechConnection, voiceInScope, voiceMatches, speechProviders, speechCapabilities, voiceChoices, newRemoteVoice, sovitsLanguages, speechTranscriptLimit, speechVoiceBindings, type VoicePreset } from '@chatsupi/core/speech'
 import { ResourceAdd, ResourceBrowser, ResourceLink, ResourceRemove, ResourceSwitcher, SettingsSection, SettingSelect } from '../../components/ui/settings'
+import { Button } from '../../components/ui/button'
+import { MiniMaxClone } from './MiniMaxClone'
 import { VoiceDirectory } from './VoiceDirectory'
 import { VoiceAudition } from './VoiceAudition'
 import { SpeechReferenceField } from '../SpeechReferenceField'
@@ -8,6 +10,7 @@ import type { ModuleSettingsProps } from './module-settings-props'
 
 export function VoiceLibrarySettings({ state, config, change, preset, pendingKey }: Pick<ModuleSettingsProps, 'state' | 'config' | 'change'> & { preset?: SpeechPreset; pendingKey: boolean }) {
   const voices = config.voiceLibrary ?? []
+  const [cloning, setCloning] = useState(false), [created, setCreated] = useState('')
   const [selectedId, select] = useState(''), [filter, setFilter] = useState('')
   const service = speechPresetSchema.safeParse(preset ?? config.speechPresets?.find(p => p.id === filter)).data
   const connection = speechConnection(service)
@@ -18,11 +21,12 @@ export function VoiceLibrarySettings({ state, config, change, preset, pendingKey
     ...state.scenes.flatMap(s => Object.values(s.options?.members ?? {}).flatMap(m => speechVoiceBindings(m.instances ?? [], `场景「${s.name}」`))),
     ...state.presets.flatMap(({ name, modules }) => speechVoiceBindings(modules, `预设「${name}」`)),
   ].filter(({ voiceId }) => voiceId === selectedId)
-  function add() {
+  function add(cloneId?: string) {
     const id = crypto.randomUUID()
     if (!connection) return
     const remote = connection.provider === 'local' ? undefined : newRemoteVoice(connection)
-    change({ ...config, voiceLibrary: [...voices, { id, name: '新音色', note: '', reference: null, transcript: '', remote }] })
+    if (remote && cloneId) { remote.voiceId = cloneId; setCreated(id); setCloning(false) }
+    change({ ...config, voiceLibrary: [...voices, { id, name: cloneId?.slice(0, 120) ?? '新音色', note: '', reference: null, transcript: '', remote }] })
     select(id)
   }
   function update(updated: VoicePreset) {
@@ -42,6 +46,7 @@ export function VoiceLibrarySettings({ state, config, change, preset, pendingKey
       {voice && visible.length > 1 && <ResourceSwitcher label="切换音色" value={voice.id} select={select}>
         {visible.map((item) => <option key={item.id} value={item.id}>{item.name || '未命名音色'}</option>)}
       </ResourceSwitcher>}
+      {connection?.provider === 'minimax' && !voice && <Button type="button" variant="secondary" disabled={pendingKey} onClick={() => setCloning(true)}>复刻音色</Button>}
       <ResourceAdd disabled={!connection} onClick={() => add()}>添加音色</ResourceAdd>
     </div>}
       items={visible.map((item) => <ResourceLink key={item.id} onClick={() => select(item.id)}>
@@ -53,6 +58,7 @@ export function VoiceLibrarySettings({ state, config, change, preset, pendingKey
           <label>音色备注（可选）<input maxLength={500} value={voice.note} onChange={(event) => update({ ...voice, note: event.target.value })} /></label>
           {voice.remote ? <>
             <p className="hint wrap-anywhere">{speechProviders[voice.remote.provider]}{'model' in voice.remote && ` · ${voice.remote.model}`}{'baseUrl' in voice.remote && ` · ${voice.remote.baseUrl}`}</p>
+            {created === voice.id && <p className="hint" role="status">已在 MiniMax 创建音色，保存全局设置后可在角色中使用。7 天内未正式合成，平台会删除该音色。</p>}
             {voice.remote.provider === 'sovits' ? <>
               <label>服务端参考录音路径<input maxLength={1024} spellCheck={false} value={voice.remote.voiceId} onChange={e => update({ ...voice, remote: { ...voice.remote!, voiceId: e.target.value } })} /></label>
               <label>参考录音语种<SettingSelect value={voice.remote.promptLanguage} onChange={e => {
@@ -81,5 +87,6 @@ export function VoiceLibrarySettings({ state, config, change, preset, pendingKey
         </SettingsSection>
       </div> : !visible.length && !!connection && <section className="settings-empty-state"><h4>此服务还没有音色</h4><p>添加音色后，在实体的角色语音模块里选用。</p></section>}
     </ResourceBrowser>
+    {cloning && <MiniMaxClone voices={voices} created={add} close={() => setCloning(false)} />}
   </SettingsSection>
 }

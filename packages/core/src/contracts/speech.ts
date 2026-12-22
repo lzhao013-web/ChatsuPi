@@ -97,11 +97,14 @@ export type SpeechJob = Pick<SpeechClip, 'id' | 'messageId' | 'versionKey'> &
   ({ phase: 'queued' | 'directing' | 'generating' } | { phase: 'failed'; error: string; directionFailure?: SpeechDirectionDiagnostic })
 export interface SpeechState { clips: SpeechClip[]; jobs: SpeechJob[] }
 export interface SpeechEvent { sessionId: string; resultsChanged?: true; playId?: string }
+export const cloneVoiceId = z.string().trim().regex(/^[A-Za-z][A-Za-z0-9_-]{6,254}[A-Za-z0-9]$/, '音色 ID 需要 8–256 位，以英文字母开头，以字母或数字结尾，中间可用 - 和 _。')
+export const miniCloneRequest = z.strictObject({ referenceId: z.uuid(), voiceId: cloneVoiceId })
 export const voiceQuery = z.strictObject({ group: z.enum(['voice_cloning','voice_generation','system']).optional(), cursor: z.string().min(1).max(4096).optional() })
 export type VoiceQuery = z.infer<typeof voiceQuery>
 export type VoicePage = { voices: { id: string; name: string }[]; next?: string }
 export interface SpeechApi {
   listVoices(id: string, preset: SpeechPreset, query: VoiceQuery): Promise<VoicePage>
+  cloneMiniMax(id: string, request: z.infer<typeof miniCloneRequest>): Promise<void>
   hasKey(provider: CloudSpeechProvider, baseUrl?: string): Promise<boolean>
   audition(id: string, service: SpeechPreset, voice: RemoteVoice): Promise<Uint8Array<ArrayBuffer>>
   cancelVoiceRequest(id: string): Promise<void>

@@ -4,7 +4,7 @@ import { DrawingService } from './illustration/service'
 import { inspectComfy } from './illustration/comfy-info'
 import { ChatStore } from '@chatsupi/core/chat-store'
 import { SpeechStore } from '@chatsupi/core/speech-store'
-import { remoteVoiceSchema, speechPresetSchema, speechKeyProvider, voiceQuery, speechGenerateOptionsSchema, speechTargetSchema, speechTextSchema } from '@chatsupi/core/speech'
+import { remoteVoiceSchema, speechPresetSchema, speechKeyProvider, miniCloneRequest, voiceQuery, speechGenerateOptionsSchema, speechTargetSchema, speechTextSchema } from '@chatsupi/core/speech'
 import { SpeechService } from './speech/service'
 import { createSpeechDirector } from './speech/direction'
 import { z } from 'zod'
@@ -427,6 +427,7 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle(mediaModelChannels.cancel, (event, id: unknown) => { assertSender(event); modelLists.get(z.uuid().parse(id))?.abort() })
   ipcMain.handle(speechChannels.audition, (event, id, config, voice) => { assertSender(event); return speech.audition(z.uuid().parse(id), speechPresetSchema.parse(config), remoteVoiceSchema.parse(voice)) })
   ipcMain.handle(speechChannels.listVoices, (event, id, preset, query) => { assertSender(event); return speech.listVoices(z.uuid().parse(id), speechPresetSchema.parse(preset), voiceQuery.parse(query)) })
+  ipcMain.handle(speechChannels.cloneMiniMax, (event, id, input) => { assertSender(event); return speech.cloneMiniMax(z.uuid().parse(id), miniCloneRequest.parse(input)) })
   ipcMain.handle(speechChannels.cancelVoiceRequest, (event, id) => { assertSender(event); speech.cancelVoiceRequest(z.uuid().parse(id)) })
   ipcMain.handle(speechChannels.import, (event, name: unknown, bytes: unknown) => { assertSender(event); return speech.importReference(name, bytes) })
   ipcMain.handle(speechChannels.state, (event, sessionId: unknown) => { assertSender(event); return speech.state(z.uuid().parse(sessionId)) })

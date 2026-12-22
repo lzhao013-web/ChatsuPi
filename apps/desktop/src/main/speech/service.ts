@@ -8,8 +8,8 @@ import type { ModuleRegistry } from '@chatsupi/core/modules'
 import { resolveCharacterDefinition } from '@chatsupi/core/context'
 import { processRegex } from '@chatsupi/core/regex'
 import { resolveRegexRules } from '@chatsupi/core/regex-rules'
-import { listVoices } from './voices'
-import { selectedSpeechPreset, speechConnection, type VoiceQuery, speechModeMatches, voiceMatches, type SpeechConnection, type RemoteVoice, type SpeechPreset, activeSpeech, isDrama3Model, speechMessage, speechModuleConfig, speechReferenceSchema, speechTextSchema,
+import { listVoices, cloneMiniMax } from './voices'
+import { selectedSpeechPreset, speechConnection, newSpeechPreset, type VoiceQuery, speechModeMatches, voiceMatches, type SpeechConnection, type RemoteVoice, type SpeechPreset, activeSpeech, isDrama3Model, speechMessage, speechModuleConfig, speechReferenceSchema, speechTextSchema,
   speechVersion, type SpeechDirectionDiagnostic, type SpeechDirectionResult, type SpeechEvent, type SpeechGenerateOptions, type SpeechJob, type SpeechReference, type SpeechSpeakerIds, type SpeechState, type SpeechTarget, type VoicePreset } from '@chatsupi/core/speech'
 import type { SpeechStore } from '@chatsupi/core/speech-store'
 import type { GlobalConfiguration } from '@chatsupi/core/configuration'
@@ -79,6 +79,13 @@ export class SpeechService {
     const config = speechConnection(preset)
     if (!config) throw new Error('请先补齐语音预设。')
     return this.voiceRequest(id, config, (signal, key, proxyUrl) => listVoices(config, query, { signal, key, proxyUrl }))
+  }
+
+  cloneMiniMax(id: string, { referenceId, voiceId }: { referenceId: string; voiceId: string }) {
+    const wav = this.store.reference(referenceId)
+    if (!wav || waveDuration(wav, true) < 10) throw new Error('请提供 10 至 30 秒的参考录音。')
+    const config = speechConnection(newSpeechPreset('minimax'))!
+    return this.voiceRequest(id, config, (signal, key, proxyUrl) => cloneMiniMax(wav, voiceId, { signal, key, proxyUrl }))
   }
 
   audition(id: string, service: SpeechPreset, voice: RemoteVoice) {

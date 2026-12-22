@@ -1,7 +1,7 @@
 import { afterEach, assert, expect, it, vi } from 'vitest'
 import { newSpeechPreset, newRemoteVoice, speechConnection, speechPresetSchema, voiceMatches, type SpeechPreset } from '@chatsupi/core/speech'
 import { synthesizeCloudTurns, waveDuration } from './audio'
-import { listVoices } from './voices'
+import { cloneMiniMax, listVoices } from './voices'
 
 const key = 'mock-key', signal = new AbortController().signal
 function connection(provider: SpeechPreset['provider'], fields: Record<string, unknown> = {}) {
@@ -98,6 +98,15 @@ it('预设限制：音色按工作空间、服务地址和模型隔离，兼容�
   expect(() => connection('aliyun', { workspace: 'ws-test', model: 'cosyvoice-v3-flash', instructions: '啊'.repeat(51) })).toThrow('100 字符')
 })
 
+it('MiniMax 复刻同时处理官方示例的布尔标志和响应定义中的风控类型', async () => {
+  const base_resp = { status_code: 0 }
+  const fetch = vi.fn()
+  for (const type of [0, 3]) fetch.mockResolvedValueOnce(Response.json({ base_resp, file: { file_id: '1234' } })).mockResolvedValueOnce(Response.json({ base_resp, input_sensitive: { type } }))
+  vi.stubGlobal('fetch', fetch)
+  await cloneMiniMax(Buffer.alloc(10), 'Voice_ok', { key, signal })
+  await expect(cloneMiniMax(Buffer.alloc(10), 'Voice_bad', { key, signal })).rejects.toThrow('拒绝')
+})
+
 it('硅基流动仅给 CosyVoice2 发送带分隔标记的指令，允许小数增益', async () => {
   const settings = { instructions: '轻声', volume: -1.5 }
   expect(() => connection('siliconflow', { ...settings, model: 'fnlp/MOSS-TTSD-v0.5' })).toThrow('朗读指令')
@@ -106,6 +115,18 @@ it('硅基流动仅给 CosyVoice2 发送带分隔标记的指令，允许小数�
     return wav()
   })
   await synthesizeCloudTurns(connection('siliconflow', settings), [turn], key, signal)
+})
+
+it('MiniMax 上传失败或已取消时不创建音色，错误隐藏凭据', async () => {
+  const controller = new AbortController()
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ base_resp: { status_code: 400, status_msg: `录音无效 ${key}` } })).mockImplementationOnce(async () => {
+    controller.abort(); return Response.json({ base_resp: { status_code: 0 }, file: { file_id: '1234' } })
+  })
+  vi.stubGlobal('fetch', fetch)
+  const failed = cloneMiniMax(Buffer.alloc(10), 'MyVoice01', { key, signal })
+  await expect(failed).rejects.toThrow('录音无效'); await expect(failed).rejects.not.toThrow(key)
+  await expect(cloneMiniMax(Buffer.alloc(10), 'MyVoice02', { key, signal: controller.signal })).rejects.toMatchObject({ name: 'AbortError' })
+  expect(fetch).toHaveBeenCalledTimes(2)
 })
 
 it('目录只返回可选名称和 ID，不带回参考文本、账号信息或凭据', async () => {

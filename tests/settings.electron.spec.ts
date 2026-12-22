@@ -797,6 +797,71 @@ test('旧绘图服务从目录选模型：实体覆盖不改全局，ComfyUI 只
   expect(saved.global.imagePresets?.find(p => p.id === qwenId)).toMatchObject({ model: 'qwen-image-3.0-pro' })
 })
 
+test('MiniMax 按需查询账号音色，复刻前确认录音，不自动激活或覆盖已有音色', async () => {
+  await app.evaluate(() => {
+    const calls: string[] = []
+    Object.assign(globalThis, { voiceCalls: calls })
+    globalThis.fetch = async (url, init) => {
+      const path = String(url).replace('https://api.minimax.cn/v1/', '')
+      calls.push(path)
+      if (new Headers(init?.headers).get('authorization') !== 'Bearer test-mini' || init?.redirect !== 'error') throw new Error('凭据错误')
+      const base_resp = { status_code: 0 }
+      if (path === 'get_voice') {
+        const body = JSON.parse(String(init?.body))
+        if (body.voice_type === 'voice_cloning') return Response.json({ base_resp, voice_cloning: [{ voice_id: body.cursor === 'next' ? 'my_second' : 'my_first' }], has_more: !body.cursor, next_cursor: body.cursor ? undefined : 'next' })
+        if (body.voice_type === 'voice_generation') return Response.json({ base_resp, voice_generation: [{ voice_id: 'designed' }] })
+        return Response.json({ base_resp, system_voice: [{ voice_id: 'host', voice_name: '主持人' }] })
+      }
+      if (path === 'files/upload' && init?.body instanceof FormData && init.body.get('purpose') === 'voice_clone' && init.body.get('file') instanceof Blob) {
+        return new Response('{"base_resp":{"status_code":0},"file":{"file_id":123456789012345678}}')
+      }
+      if (path === 'voice_clone' && String(init?.body) === '{"file_id":123456789012345678,"voice_id":"Station_123"}') return Response.json({ base_resp, input_sensitive: false })
+      throw new Error('非预期合成或上传')
+    }
+  })
+  const calls = () => app.evaluate(() => Reflect.get(globalThis, 'voiceCalls') as string[])
+  await page.evaluate(() => window.chatsupiSpeech.saveKey('minimax', 'test-mini'))
+  await page.getByRole('button', { name: '全局设置', exact: true }).click()
+  const d = page.getByRole('dialog', { name: '全局设置', exact: true })
+  await d.getByRole('button', { name: '语音合成', exact: true }).click()
+  await d.getByRole('button', { name: '新建语音预设' }).press('Enter')
+  await page.getByRole('dialog', { name: '选择语音服务' }).getByRole('button', { name: 'MiniMax' }).press('Enter')
+  await d.getByRole('button', { name: '添加音色' }).click()
+  const id = d.getByLabel('服务音色 ID'), get = d.getByRole('button', { name: '获取音色列表' })
+  await id.fill('my_manual'); expect(await calls()).toEqual([])
+  await get.press('Enter')
+  const list = page.getByRole('dialog', { name: 'MiniMax · 音色列表' })
+  await expect(list).toContainText('my_first'); await list.getByRole('button', { name: '加载更多' }).click()
+  await expect(list).toContainText('my_second'); await list.getByRole('button', { name: '设计音色' }).click()
+  await expect(list).toContainText('designed'); await list.getByRole('button', { name: '系统音色' }).click()
+  await expect(list).toContainText('主持人'); await list.press('Escape'); await expect(id).toHaveValue('my_manual')
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(480, 640)); await page.setViewportSize({ width: 480, height: 640 })
+  await get.press('Enter'); await expect(list).toContainText('my_first'); await list.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)))
+  await captureWindow(app, test.info().outputPath('account-voices.png'))
+  await list.getByRole('button', { name: /my_first/ }).press('Enter'); await expect(id).toHaveValue('my_first')
+  await d.getByRole('button', { name: '返回音色列表' }).click()
+  await d.getByRole('button', { name: '复刻音色' }).click()
+  const clone = page.getByRole('dialog', { name: 'MiniMax · 复刻音色' }), create = clone.getByRole('button', { name: '上传并复刻' })
+  await clone.getByLabel('新音色 ID').fill('Station_123'); await expect(create).toBeDisabled()
+  const wav = Buffer.alloc(44 + 44100 * 2 * 11)
+  wav.write('RIFF'); wav.writeUInt32LE(wav.length - 8, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16)
+  wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(44100, 24); wav.writeUInt32LE(88200, 28)
+  wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(wav.length - 44, 40)
+  await clone.getByLabel('参考音频', { exact: true }).setInputFiles({ name: 'sample.wav', mimeType: 'audio/wav', buffer: wav })
+  await expect(create).toBeEnabled(); await captureWindow(app, test.info().outputPath('clone-narrow.png')); await create.click()
+  const approval = page.getByRole('alertdialog', { name: '上传录音到 MiniMax？' })
+  await expect(approval.getByRole('button', { name: '确认上传并复刻' })).toBeInViewport()
+  await approval.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)))
+  await captureWindow(app, test.info().outputPath('clone-approval.png'))
+  await expect(approval).toContainText('sample.wav'); await expect(approval).toContainText('复刻费'); await approval.press('Escape')
+  expect(await calls()).toEqual(Array(5).fill('get_voice'))
+  await create.press('Enter'); await approval.getByRole('button', { name: '确认上传并复刻' }).press('Enter')
+  await expect(id).toHaveValue('Station_123'); await expect(d).toContainText('复刻费')
+  await d.getByRole('button', { name: '保存全局设置', exact: true }).click(); await expect(d).toBeHidden()
+  expect((await load()).global.voiceLibrary?.map(v => [v.remote?.voiceId, v.reference])).toEqual([['my_first', null], ['Station_123', null]])
+  expect(await calls()).toEqual([...Array(5).fill('get_voice'), 'files/upload', 'voice_clone'])
+})
+
 test('语音设置按模型保留待修正参数，目录失败和关闭请求不会改动音色', async () => {
   const data = await app.evaluate(({ nativeImage }) => {
     const state = Object.assign(globalThis, { stopped: false })
