@@ -776,10 +776,13 @@ for (const auto of [false, true]) test(`同一轮内生成的插画用作下一�
     const lines = String(result.content).split('\n')
     const refLine = lines.find(line => line.startsWith(referencePrefix))?.slice(referencePrefix.length)
     const resourceId = refLine && (JSON.parse(refLine) as { resourceId: string }[])[0]?.resourceId
-    return { scene: nextScene, references: resourceId ? [resourceId] : [] }
+    return { scene: nextScene, params: { quality: 'high', output_format: 'png' }, references: resourceId ? [resourceId] : [] }
   }
   await sendInChat('先画海边小屋，再用出图作参考画下雪的版本')
   const first = await waiting(id), runId = first.runId
+  const parameters = requests[0].tools?.find(t => t.function.name === 'generate_image')?.function.parameters
+  expect(parameters).toHaveProperty('properties.params.properties.quality.enum', expect.arrayContaining(['high']))
+  expect(parameters).toHaveProperty('properties.params.properties.background.description', expect.stringContaining('output_format=png'))
   const approval = drawingApproval()
   if (auto) {
     const autoOption = first.approval!.options.find(o => o.duration === 'session' && o.range === 'all')!
@@ -815,6 +818,8 @@ for (const auto of [false, true]) test(`同一轮内生成的插画用作下一�
   const stored = await readFile(join(profile, 'data', 'assets', 'images', `${original.id}.png`))
   expect(imageEdits[0].includes(stored)).toBe(true)
   expect(imageEdits[0].includes(Buffer.from(edited.prompt))).toBe(true)
+  expect(imageEdits[0].includes(Buffer.from('name="quality"\r\n\r\nhigh\r\n'))).toBe(true)
+  expect(imageEdits[0].includes(Buffer.from('name="output_format"\r\n\r\npng\r\n'))).toBe(true)
   expect(String(toolResult)).not.toContain(original.id)
   expect(JSON.stringify(requests[1])).not.toMatch(/image_url|data:image/u)
 

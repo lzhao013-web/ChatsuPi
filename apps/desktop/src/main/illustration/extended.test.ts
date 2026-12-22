@@ -34,14 +34,14 @@ it('节点控件限制随预设保存，手动调整、角色调用和方案复�
   const p = { ...base, service: 'comfy', port: 8188, outputNode: '9',
     workflow: JSON.stringify({ 9: { class_type: 'SaveImage', inputs: { text: '%prompt%', strength: 1, api_key: '' } } }),
     controls: [{ label: '强度', key: 'strength', kind: 'slider', field: 'strength', nodeId: '9', min: 0, max: 2, step: 0.1, manual: false }],
-    params: { strength: 0.3 }, toolParams: ['strength'],
+    params: { strength: 0.3 },
   } satisfies ImagePreset
   expect(imagePresetSchema.safeParse(p).success).toBe(true)
   expect(() => resolveParams(p, { strength: 0.5 }, 'manual')).toThrow('未开放')
   expect(resolveParams(p, { strength: 0.5 }, 'tool')).toEqual({ strength: 0.5 })
   expect(() => resolveParams(p, { strength: 0.55 }, 'tool')).toThrow('强度')
   expect(imagePresetSchema.safeParse({ ...p, variants: [{ name: '无效方案', params: { strength: 3 } }] }).success).toBe(false)
-  expect(imagePresetSchema.safeParse({ ...p, controls: [{ ...p.controls[0], field: 'api_key', kind: 'text' }], params: {}, toolParams: [] }).success).toBe(false)
+  expect(imagePresetSchema.safeParse({ ...p, controls: [{ ...p.controls[0], field: 'api_key', kind: 'text' }], params: {} }).success).toBe(false)
 })
 
 it('兼容接口只允许补充参数，不能改写模型、输入、凭据和出图数量', async () => {

@@ -320,9 +320,9 @@ ConfigFiles 是文件边界，ChatStore 是会话事务边界。配置变更在�
 
 版本 37 将 `status_turns` 的主键改为 `(run_id, instance_id)`。从原结算记录的 `instanceId` 取得实例 ID，原始 JSON 保持不变。一次运行可以分别保存多块面板的结果。场景面板与成员面板一起参与，每块场景面板的 `config.memberFields` 列出按成员保存的字段。读取旧场景时，将 `options.memberFields` 归到原场景面板。切换显示不修改会话、发言顺序或运行记录。
 
-绘图预设中的 `params` 保存默认参数，`toolParams` 限定角色可调整的参数。ComfyUI 的 `bindings`、`controls` 和 `variants` 分别保存输入绑定、控件和参数方案，与原始工作流分开。实体模块的 `params` 按字段覆盖预设，手动绘图和工具请求再按各自权限覆盖。兼容预设未指定 `protocol` 时沿用 OpenAI Images。额外参数不是凭据，随预设导出。兼容接口按规范化根地址隔离凭据，百炼按量付费与 Token Plan 使用不同的凭据。
+绘图预设中的 `params` 保存默认参数。读取旧预设和分享文件时移除 `toolParams` 和 `toolSize`，保留默认值。ComfyUI 的 `bindings`、`controls` 和 `variants` 分别保存输入绑定、控件和参数方案，与原始工作流分开。实体模块的 `params` 按字段覆盖预设，手动绘图和工具请求只覆盖本次指定的值。兼容预设未指定 `protocol` 时沿用 OpenAI Images。额外参数不是凭据，随预设导出。兼容接口按规范化根地址隔离凭据，百炼按量付费与 Token Plan 使用不同的凭据。
 
-已知绘图能力按服务、当前模型和是否编辑解析，不把所有可用选项写进预设。OpenRouter 的 `catalog` 只保存选择模型时取得的受支持字段，按模型 ID 匹配。实体单独选模型时，快照与该模型覆盖一起保存。全局预设的 `capabilities` 保存用户明确修改的规则，优先于目录与内置值。`toolSize` 单独控制角色能否调整扩展尺寸。兼容接口的 `controls` 描述普通标量参数，不提供脚本或凭据字段。
+已知绘图能力按服务、当前模型和是否编辑解析，不把所有可用选项写进预设。OpenRouter 的 `catalog` 只保存选择模型时取得的受支持字段，按模型 ID 匹配。实体单独选模型时，快照与该模型覆盖一起保存。全局预设的 `capabilities` 保存用户明确修改的规则，优先于目录与内置值。`generate_image` 直接使用当前模型支持的画幅和参数。兼容接口的 `controls` 描述普通标量参数，不提供脚本或凭据字段。兼容接口和 ComfyUI 的自定义控件中，数值、开关和下拉选项可供角色调整，自由文本不可用。`manual` 只控制手动绘图能否调整该控件。
 
 `ratio`、`size`（宽高）和 `tier`（独立档位）互斥，按预设、实体、本次请求逐层整组替换；能与比例组合的分辨率仍属于 `params`。新插画详情中的 `originalSize` 是缩放前解码的原图尺寸，旧记录不反推。
 

@@ -715,8 +715,7 @@ test('绘图工作流导入、绑定、节点检查和参数方案与兼容接�
   await settings.getByText('默认绘图参数', { exact: true }).press('Space')
   const steps = settings.getByRole('spinbutton', { name: '采样步数', exact: true })
   await steps.fill('22')
-  await settings.getByText('允许角色调整 · 0 项').click()
-  await settings.getByRole('checkbox', { name: '采样步数', exact: true }).check()
+  await expect(settings.getByText(/允许角色调整/)).toHaveCount(0)
   await settings.getByText('参数方案 · 0').click()
   await settings.getByLabel('方案名称').fill('插画')
   await settings.getByRole('button', { name: '保存当前参数为方案' }).click()
@@ -745,7 +744,7 @@ test('绘图工作流导入、绑定、节点检查和参数方案与兼容接�
   await settings.getByRole('button', { name: '保存全局设置', exact: true }).click()
   await expect(settings).toBeHidden()
   expect((await load()).global.imagePresets).toMatchObject([
-    { service: 'comfy', workflow, outputNode: '7', bindings: [{ nodeId: '4', field: 'text', role: 'prompt' }], params: { n5_steps: 23 }, toolParams: ['n5_steps'], variants: [{ name: '插画', params: { n5_steps: 22 } }] },
+    { service: 'comfy', workflow, outputNode: '7', bindings: [{ nodeId: '4', field: 'text', role: 'prompt' }], params: { n5_steps: 23 }, variants: [{ name: '插画', params: { n5_steps: 22 } }] },
     { service: 'compatible', protocol: 'gemini', extra: '{"temperature":0.8}' },
   ])
 })
@@ -1103,7 +1102,7 @@ test('内置画幅随模型切换，保留用户尺寸，兼容预设可单独�
   await d.getByRole('button', { name: '保存全局设置', exact: true }).click(); await expect(d).toBeHidden()
   const presets = (await load()).global.imagePresets!
   expect(presets).toMatchObject([{ service: 'google', ratio: '1:8', params: { imageSize: '512' } }, { service: 'compatible', size: { width: 1920, height: 1088 }, params: { enhance: false }, capabilities: { mode: 'pixels', step: 16 } }])
-  expect(presets.some(p => p.toolParams?.length || p.service !== 'comfy' && p.toolSize)).toBe(false)
+  expect(presets.some(p => 'toolParams' in p || 'toolSize' in p)).toBe(false)
 })
 
 test('绘图预设的参数共用列线，可用宽度不足时单列展示', async () => {

@@ -73,9 +73,9 @@ it('同名模型不会跨平台套用规则，自定义能力只改本预设且�
 
 it('不再适用的旧目录参数可读取并保留，但不能静默传给不支持它的模型', async () => {
   const requests = capture()
-  const old = { ...base, service: 'openrouter', model: 'google/gemini-2.5-flash-image', params: { resolution: '4K' }, toolParams: ['resolution'] } as const
-  expect(imagePresetSchema.parse(old)).toEqual(old)
-  await expect(cloudImage({ ...old, toolParams: ['resolution'] }, scene, [], 'key', signal)).rejects.toThrow('resolution')
+  const old = { ...base, service: 'openrouter', model: 'google/gemini-2.5-flash-image', params: { resolution: '4K' } } as const
+  expect(imagePresetSchema.parse({ ...old, toolParams: ['resolution'], toolSize: true })).toEqual(old)
+  await expect(cloudImage(old, scene, [], 'key', signal)).rejects.toThrow('resolution')
   expect(requests).toHaveLength(0)
 })
 

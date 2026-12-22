@@ -2,9 +2,9 @@ import { z } from 'zod'
 import type { ModuleSessionScope } from '@chatsupi/core/configuration'
 import type { ResourcePublication } from '@chatsupi/core/entity-content'
 import { ToolError, type ImageContent, type ModuleToolResult, type ModuleDefinition, type ToolExecutionContext } from '@chatsupi/core/modules'
-import { aspectRatio, pixelSize, resolveDrawingOptions, legacyToolRatios, parseDimensions, checkResolution, resolutionKey, resolveFrame, framePixels, resolution, drawingLimits, referenceRange, type DrawingLimits, drawingSchema, drawingPromptIssue, drawingFields, drawingParams, parameterSchema, imageRatio, illustrationConfig, imageSources, imageServices, promptText, selectedPreset, type Drawing, type ImagePreset, type IllustrationConfig } from '@chatsupi/core/illustration'
-
+import { resolveDrawingOptions, parseDimensions, checkResolution, resolutionKey, resolveFrame, framePixels, resolution, drawingLimits, referenceRange, type DrawingLimits, drawingSchema, drawingPromptIssue, drawingFields, drawingParams, imageRatio, illustrationConfig, imageSources, imageServices, promptText, selectedPreset, type Drawing, type ImagePreset, type IllustrationConfig } from '@chatsupi/core/illustration'
 import { parseToolArguments } from '../tool-arguments'
+import { flexibleFields, frameGuide, toolFrame, toolOptions } from './tool-parameters'
 
 export type DrawTool = (preset: ImagePreset, request: Drawing, signal: AbortSignal, includePreview: boolean, report?: (text: string) => void) => Promise<{ resource: ResourcePublication; preview?: ImageContent }>
 const recentIllustrationLimit = 12
@@ -13,28 +13,7 @@ const extras = z.array(z.int().nonnegative()).optional().describe('要加进提�
 const ratio = imageRatio.describe('画幅比例。可省略时沿用预设或服务默认值。')
 const negative = z.string().optional().describe('不希望出现在插画中的内容。')
 const args = z.strictObject({ params: drawingParams.optional(), ratio: ratio.optional(), tier: resolution.optional(), dimensions: z.string().optional(), width: z.int().optional(), height: z.int().optional(), scene, extras, references: z.array(z.uuid()).max(8).optional(), negative })
-const flexibleFields = {
-  ratio: aspectRatio.describe('宽高比，如 16:9 或 9:16。按约 2048 × 2048 的像素总量计算，两边对齐到 32。不能与 width、height 同传。').optional(),
-  width: pixelSize.shape.width.describe('指定宽度（像素），与 height 同传，两边均为 32 的倍数，总计不超过 3200 万像素。').optional(),
-  height: pixelSize.shape.height.describe('指定高度（像素），与 width 同传。').optional(),
-}
 const flexibleArgs = args.extend(flexibleFields)
-
-function toolFrame(p: ImagePreset, limits: DrawingLimits) {
-  if (limits.flexibleSize) return flexibleFields
-  const unlocked = p.toolSize
-  const legacy = legacyToolRatios(p)
-  const ratios = limits.ratios?.filter(r => unlocked || !p.size && !p.tier && legacy.includes(r))
-  const ratio = limits.ratio && ratios?.length ? z.enum(ratios).describe('画幅比例，不能与宽高或档位同时指定。') : undefined
-  const rule = limits.pixels
-  const edge = unlocked && rule ? z.int().min(rule.minSide).max(rule.maxSide).multipleOf(rule.step) : undefined
-  return {
-    ...(ratio && { ratio: p.service === 'comfy' && !p.ratio ? ratio : ratio.optional() }),
-    ...(edge && rule && { width: edge.describe(`与 height 同传，不能与比例或档位同时指定。总像素 ${rule.minPixels}–${rule.maxPixels}${rule.maxAspect ? `，长短边比不超过 ${rule.maxAspect}:1` : ''}。`).optional(), height: edge.describe('指定高度（像素）。').optional() }),
-    ...(unlocked && limits.fixed && { dimensions: z.enum(limits.fixed).describe('从固定尺寸中选择一组宽高。').optional() }),
-    ...(unlocked && limits.tiers?.length && { tier: z.enum(limits.tiers).describe('分辨率档位，不能与宽高或比例同时指定。').optional() }),
-  }
-}
 
 function drawingReferences(scope: ModuleSessionScope) {
   const library = scope.imageLibrary ?? []
@@ -76,7 +55,7 @@ function drawingReferences(scope: ModuleSessionScope) {
 
 export function illustration(draw: DrawTool): ModuleDefinition<IllustrationConfig> {
   return {
-    moduleId: 'illustration', name: '对话插画', version: '1.1.0', configVersion: 1, repeatable: false,
+    moduleId: 'illustration', name: '对话插画', version: '1.2.0', configVersion: 1, repeatable: false,
     configSchema: illustrationConfig, defaultConfig: { presetId: '', ratio: '', model: '', permanent: '', extras: ['人物特写，突出神态和视线。', '环境空镜，不出现人物。', '水彩插画，保留纸张肌理。'] },
     shareBindings: { presetId: 'drawing' },
     globalSettings: { editor: 'image-presets', label: '绘图预设', description: '管理本机工作流和云端生图模型。', saveMode: 'global' },
@@ -91,17 +70,16 @@ export function illustration(draw: DrawTool): ModuleDefinition<IllustrationConfi
       let preset: ImagePreset | undefined, limits: DrawingLimits | undefined, issue: string | undefined
       try {
         preset = selectedPreset(config, scope.imagePresets ?? []); limits = drawingLimits(preset)
+        if (limits.minRefs && preset.service !== 'comfy' && preset.capabilities?.followInput) limits = drawingLimits(preset, limits.minRefs)
         checkResolution(limits, resolveFrame(limits, preset), preset.params?.[resolutionKey(preset) ?? ''])
         if (limits.minRefs > 0 && !images.available()) issue = `此绘图预设需要参考图（${referenceRange(limits)}）。请附图发送，或为实体添加图片素材。`
       } catch (error) { issue = (error as Error).message }
       const negativeSupported = limits?.negative
       const refs = z.array(z.uuid()).min(limits?.minRefs ?? 0).max(limits?.maxRefs ?? 0).describe('按用途顺序填写消息附图或会话插画的 resourceId，或已知的实体素材 ID。引用其他实体的图片需逐次批准。')
-      const allFields = preset && !issue ? drawingFields(preset) : []
-      const fields = allFields.filter(f => preset?.toolParams?.includes(f.key))
-      const options = Object.fromEntries(fields.map(f => [f.key, parameterSchema(f).describe(f.label).optional()]))
+      const allFields = preset && !issue ? drawingFields(preset, limits?.minRefs) : []
       const frameFields = preset && limits ? toolFrame(preset, limits) : {}
       const parameters = z.strictObject({ scene, extras,
-        ...(fields.length && { params: z.strictObject(options).optional() }),
+        ...(preset && limits && toolOptions(preset, limits, allFields)),
         ...frameFields,
         ...(limits?.maxRefs ? { references: limits.minRefs ? refs : refs.optional() } : {}), ...(negativeSupported ? { negative } : {}),
       })
@@ -141,10 +119,9 @@ export function illustration(draw: DrawTool): ModuleDefinition<IllustrationConfi
       const automatic = {
         range: 'all' as const, durations: ['session' as const], identity: [],
         scope: `本会话自动绘图 · ${target}`, label: '本会话自动绘图', confirmLabel: '开启自动绘图',
-        notice: `此角色可用当前配置连续绘图，不再逐张确认。${limits?.maxRefs ? `选用的会话插画、本实体素材${attached.length ? '和当前消息附图' : ''}会作为参考图发送给绘图服务。引用其他实体的图片仍需逐次批准。` : ''}每次绘图都可能产生费用。`,
+        notice: `此角色可连续绘图并调整画幅和参数，不再逐张确认。${limits?.maxRefs ? `选用的会话插画、本实体素材${attached.length ? '和当前消息附图' : ''}会作为参考图发送给绘图服务。引用其他实体的图片仍需逐次批准。` : ''}每次绘图都可能产生费用。`,
       }
-      const sizeGuide = limits?.flexibleSize ? `用户指定比例时传 ratio，指定像素时传 width 和 height。未指定时省略三项，${preset?.size ? `沿用 ${preset.size.width} × ${preset.size.height}` : preset?.ratio ? `沿用 ${preset.ratio}` : '由工作流自动决定尺寸'}。`
-        : preset && preset.service !== 'comfy' && preset.capabilities?.followInput ? '传参考图时请省略尺寸、比例和分辨率。' : ''
+      const sizeGuide = preset && limits ? frameGuide(preset, limits) : ''
       const draftPrompt = preset?.draftPrompt?.trim()
       const referenceGuide = limits?.maxRefs
         ? `${limits.minRefs > 0 ? '必须提供' : '可提供'} ${referenceRange(limits)}参考图。references 按顺序填写消息附图或会话插画的 resourceId，或实体素材 ID。本实体素材：${JSON.stringify(sources)}。也可用其他实体的头像、立绘或绘图素材 ID，每次须用户批准。若有 inspect_app_settings 工具，可查询来源实体的 appearance 或 imageLibrary。不要猜测 ID。最近的会话插画（最多 ${recentIllustrationLimit} 张，最新生成的在前）：${JSON.stringify(illustrations.filter(i => !i.unlisted).slice(0, recentIllustrationLimit).map(({ resourceId, name }) => ({ resourceId, name })))}。也可直接引用本会话之前工具结果中的插画 resourceId。同一轮要先出图再参考它绘图时，等上一批出图成功，再在下次调用的 references 填入结果里注明可用作绘图参考图的 resourceId。在 scene 中说明各图用途。`

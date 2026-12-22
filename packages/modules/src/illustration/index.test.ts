@@ -1,21 +1,68 @@
 import { expect, it, vi } from 'vitest'
 import { illustration } from './index'
-import { sceneDraftSystemPrompt, selectedPreset, type ImagePreset } from '@chatsupi/core/illustration'
+import { imagePresetSchema, sceneDraftSystemPrompt, selectedPreset, type ImagePreset } from '@chatsupi/core/illustration'
 
-it('角色只能修改已开放的字段，权限、范围和实体覆盖在审批和执行时一致', async () => {
+it('旧预设的参数列表不再限制角色，省略的参数继承实体覆盖，审批和执行使用同一组值', async () => {
   const draw = vi.fn().mockResolvedValue({ resource: { label: '图片' } }), mod = illustration(draw), id = crypto.randomUUID()
-  const preset: ImagePreset = { id, name: '插图', service: 'novelai', model: 'nai-diffusion-4-5-full', params: { steps: 15, scale: 4 }, toolParams: ['steps'] }
+  const preset = imagePresetSchema.parse({ id, name: '插图', service: 'novelai', model: 'nai-diffusion-4-5-full', params: { steps: 15, scale: 4 }, toolParams: ['steps'], toolSize: false })
   const [tool] = mod.contributeTools!({ ...mod.defaultConfig, presetId: id, params: { scale: 6 } }, { sessionId: id, userPersona: null, workspaceDirectory: null, imagePresets: [preset] })
   const input = { scene: '雪', params: { steps: 26 } }
   expect(tool.tool.parameters).toMatchObject({ properties: { params: { additionalProperties: false, properties: { steps: { type: 'integer', maximum: 50 } } } } })
-  expect(tool.tool.parameters).not.toHaveProperty('properties.params.properties.scale')
+  expect(tool.tool.parameters).toHaveProperty('properties.params.properties.scale.description', expect.stringMatching(/提示词.*步长 0\.1/))
+  expect(tool.tool.parameters).toHaveProperty('properties.params.properties.cfg_rescale.description', expect.stringContaining('步长 0.01'))
   await expect(tool.scope({ ...input, params: { steps: 51 } })).rejects.toThrow('采样步数')
-  await expect(tool.scope({ ...input, params: { scale: 5 } })).rejects.toThrow('未开放')
+  await expect(tool.scope({ ...input, params: { scale: 5.05 } })).rejects.toThrow('引导强度')
+  await expect(tool.scope({ ...input, params: { scale: 5.1 } })).resolves.toContain('引导强度=5.1')
   expect(draw).not.toHaveBeenCalled()
   expect(await tool.scope(input)).toContain('采样步数=26')
   expect('execute' in tool.tool && await tool.tool.approvalPolicy?.(input)).toMatchObject({ confirmOnce: true, rules: [] })
   await tool.approvalText!.execute('call', input, { '提示词': '小雪' }, new AbortController().signal)
   expect(draw.mock.calls[0][1]).toMatchObject({ prompt: '小雪', params: { scale: 6, steps: 26 } })
+})
+
+it('兼容接口按控件的起点和步长调参，不把自定义自由文本、额外 JSON 和地址交给模型', async () => {
+  const mod = illustration(vi.fn()), id = crypto.randomUUID()
+  const preset: ImagePreset = { id, service: 'compatible', name: '画室', model: 'art', baseUrl: 'https://example.test/v1', edits: true,
+    extra: '{"enhance":true}', controls: [{ key: 'strength', label: '力度', kind: 'slider', min: 0.1, max: 1, step: 0.2 }, { key: 'note', label: '备注', kind: 'text' }] }
+  const [item] = mod.contributeTools!({ ...mod.defaultConfig, presetId: id }, { sessionId: id, userPersona: null, workspaceDirectory: null, imagePresets: [preset] })
+  const { parameters } = item.tool
+  expect(parameters).toHaveProperty('properties.params.properties.strength.description', expect.stringMatching(/0\.1.*步长 0\.2/))
+  expect(parameters).toHaveProperty('properties.params.properties.background.description', expect.stringMatching(/透明.*png/i))
+  expect(JSON.stringify(parameters)).not.toMatch(/note|enhance|example\.test/)
+  const scene = '雪'
+  await expect(item.scope({ scene, params: { strength: 0.3, background: 'transparent' } })).resolves.toContain('力度=0.3')
+  for (const params of [{ strength: 0.2 }, { background: 'transparent', output_format: 'jpeg' }, { note: '改写' }, { enhance: false }]) {
+    await expect(item.scope({ scene, params })).rejects.toThrow()
+  }
+})
+
+it('工作流只提供已绑定的种子和可选控件，不公开节点原文或接受任意文本', async () => {
+  const mod = illustration(vi.fn()), id = crypto.randomUUID()
+  const preset: ImagePreset = { id, service: 'comfy', name: '画室', port: 8188, outputNode: '9', workflow: JSON.stringify({
+    1: { class_type: 'KSampler', inputs: { positive: '%prompt%', seed: '%seed%', steps: 10, sampler_name: 'euler' } },
+    9: { class_type: 'SaveImage', inputs: { filename_prefix: '本机目录' } },
+  }), controls: [
+    { key: 'n1_steps', label: '采样步数', kind: 'integer', nodeId: '1', field: 'steps', min: 1, max: 30, step: 1 },
+    { key: 'method', label: '采样器', kind: 'select', nodeId: '1', field: 'sampler_name', choices: ['euler', 'ddim'] },
+    { key: 'prefix', label: '文件前缀', kind: 'text', nodeId: '9', field: 'filename_prefix' },
+  ] }
+  const [item] = mod.contributeTools!({ ...mod.defaultConfig, presetId: id }, { sessionId: id, userPersona: null, workspaceDirectory: null, imagePresets: [preset] })
+  expect(item.tool.parameters).toMatchObject({ properties: { params: { properties: {
+    seed: { type: 'integer' }, n1_steps: { maximum: 30, description: expect.stringContaining('去噪') }, method: { enum: ['euler', 'ddim'] },
+  } } } })
+  expect(JSON.stringify(item.tool.parameters)).not.toMatch(/prefix|本机目录/)
+  await expect(item.scope({ scene: '海边', params: { method: 'ddim', n1_steps: 20 } })).resolves.toContain('采样器=ddim')
+  await expect(item.scope({ scene: '海边', params: { prefix: '另存' } })).rejects.toThrow('文件前缀')
+})
+
+it('WebUI 采样器和调度器可指定名称，重绘幅度只用于有参考图的请求', async () => {
+  const mod = illustration(vi.fn()), id = crypto.randomUUID(), ref = crypto.randomUUID()
+  const preset: ImagePreset = { id, service: 'webui', name: '本机', model: '', port: 7860 }
+  const [item] = mod.contributeTools!({ ...mod.defaultConfig, presetId: id }, { sessionId: id, userPersona: null, workspaceDirectory: null, imagePresets: [preset], imageLibrary: [{ id: ref, name: '雪' }] })
+  const input = { scene: '雪', params: { sampler_name: 'Euler', scheduler: 'Karras', denoising_strength: 0.5 } }
+  expect(item.tool.parameters).toHaveProperty('properties.params.properties.denoising_strength.description', expect.stringContaining('参考图'))
+  await expect(item.scope(input)).rejects.toThrow('参考图')
+  await expect(item.scope({ ...input, references: [ref] })).resolves.toMatch(/Euler.*Karras/)
 })
 
 it('工具拒绝未知素材、文件路径以及指定服务或模型的请求', async () => {

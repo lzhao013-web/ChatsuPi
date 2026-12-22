@@ -3,7 +3,7 @@ import { capabilityOverrides, checkResolution, seedreamSnapshot, frameFields, fr
 export * from './drawing-capabilities'
 export { aspectRatio, pixelSize, resolvePixels, maxDrawingBytes, maxDrawingSide, maxDrawingPixels } from './drawing-size'
 import { checkDrawingInputs, comfyBinding, inspectWorkflow, inputKey, type ComfyReport, type DrawingLimits } from './comfy-workflow'
-import { comfyControl, customControl, drawingParams, extraParameters, resolveParams, resolutionKey, toolParams } from './drawing-parameters'
+import { comfyControl, customControl, drawingParams, extraParameters, resolveParams, resolutionKey } from './drawing-parameters'
 export * from './comfy-workflow'
 export * from './drawing-parameters'
 import type { EntityAppearance } from './appearance'
@@ -29,8 +29,8 @@ export const imageModelId = z.string().trim().min(1).max(200).regex(/^[\w.-]+(?:
 const name = z.string().trim().min(1).max(120)
 export const sceneDraftPromptLimit = 8000
 const common = {
-  id: z.uuid(), name, ...frameFields, toolSize: z.boolean().optional(), draftModelProfileId: z.uuid().optional(),
-  draftPrompt: z.string().max(sceneDraftPromptLimit).optional(), params: drawingParams.optional(), toolParams: toolParams.optional(),
+  id: z.uuid(), name, ...frameFields, draftModelProfileId: z.uuid().optional(),
+  draftPrompt: z.string().max(sceneDraftPromptLimit).optional(), params: drawingParams.optional(),
 }
 const provider = { ...common, capabilities: capabilityOverrides.optional() }
 const port = z.int().min(1).max(65535)
@@ -59,12 +59,19 @@ export function drawingLimits(p: ImagePreset, references = 0): DrawingLimits {
   if (choices && !choices.includes(p.model)) throw new Error(`请选择 ${imageServices[p.service]} 支持的图像模型。`)
   return providerLimits(p, references)
 }
-export const imagePresetSchema = presetSchema.superRefine((p, ctx) => {
+// 旧预设和分享文件可能带有已取消的角色参数白名单。只移除这两个字段，其他未知字段仍按严格契约拒绝。
+export const imagePresetSchema = z.preprocess(value => {
+  if (!value || typeof value !== 'object' || !('toolSize' in value || 'toolParams' in value)) return value
+  const preset: Record<string, unknown> = { ...value }
+  delete preset.toolSize
+  delete preset.toolParams
+  return preset
+}, presetSchema).superRefine((p, ctx) => {
   try {
     if (p.service === 'compatible') extraParameters(p.extra)
     if (p.service === 'comfy') {
       // 旧版可保存尚未调通的原始工作流，只在使用新绑定时校验图。
-      if (!p.bindings && !p.controls && !p.params && !p.toolParams && !p.variants && !p.size && !p.tier) return
+      if (!p.bindings && !p.controls && !p.params && !p.variants && !p.size && !p.tier) return
       if (new Set(p.bindings?.map(b => b.role)).size !== (p.bindings?.length ?? 0)) throw new Error('同一用途不能重复绑定，请使用占位符复用输入。')
       if (new Set(p.controls?.map(inputKey)).size !== (p.controls?.length ?? 0)) throw new Error('同一节点输入不能添加多个控件。')
       if (new Set(p.variants?.map(v => v.name)).size !== (p.variants?.length ?? 0)) throw new Error('参数方案名称不能重复。')

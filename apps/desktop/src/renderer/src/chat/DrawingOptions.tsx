@@ -61,17 +61,15 @@ export function DrawingOptions({ preset, values = {}, set, save, manual = false,
   const variants = preset.service === 'comfy' ? preset.variants : undefined
   const options = fields.filter(f => f.key !== resolutionKey(preset))
   const count = options.filter(f => values[f.key] !== undefined).length
-  if (!options.length && !error && !(save && (variants?.length || fields.length))) return null
-  const tool = preset.toolParams ?? []
+  if (!options.length && !error && !(save && variants?.length)) return null
   const reset = (k: string) => { const next = { ...values }; delete next[k]; set(next) }
   const title = save ? '默认绘图参数' : manual ? '本次绘图参数' : '绘图参数覆盖'
   return <div className="grid gap-2 min-w-0">
     {error && <div className="error-box" role="alert">{error}
       {Object.keys(values).length > 0 && <Button type="button" size="sm" variant="quiet" onClick={() => set({})}>清除参数</Button>}
-      {save && tool.length > 0 && <Button type="button" size="sm" variant="quiet" onClick={() => save({ ...preset, toolParams: [] })}>关闭角色调参</Button>}
     </div>}
     {!fields.length && save && preset.service === 'comfy' && !!variants?.length && <Variants preset={preset} save={save} />}
-    {(options.length > 0 || !!save && fields.length > 0) && <details className="settings-disclosure"><summary>{title}{count > 0 && ` · 已设置 ${count} 项`}</summary>
+    {options.length > 0 && <details className="settings-disclosure"><summary>{title}{count > 0 && ` · 已设置 ${count} 项`}</summary>
       <div className="grid gap-3 mt-3 min-w-0">
         {!save && !!variants?.length && <div className="settings-inline-actions">
           <span className="hint">用方案替换当前覆盖</span>
@@ -91,12 +89,6 @@ export function DrawingOptions({ preset, values = {}, set, save, manual = false,
           })}
         </div>
         {save && preset.service === 'comfy' && <Variants preset={preset} save={save} />}
-        {save && fields.some(f => f.kind !== 'text') && <details className="settings-disclosure"><summary>允许角色调整 · {tool.length} 项</summary>
-          <p className="hint">仅勾选的参数会提供给绘图工具。分辨率、画质等可能影响费用。</p>
-          <div className="settings-field-grid">{fields.filter(f => f.kind !== 'text').map(f => <label key={f.key} className="check-label">
-            <input type="checkbox" checked={tool.includes(f.key)} onChange={e => save({ ...preset, toolParams: e.target.checked ? [...tool, f.key] : tool.filter(k => k !== f.key) })} />{f.label}
-          </label>)}</div>
-        </details>}
       </div>
     </details>}
   </div>

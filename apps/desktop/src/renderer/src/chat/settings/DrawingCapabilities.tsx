@@ -20,7 +20,7 @@ export function DrawingCapabilities({ preset: p, save }: { preset: Provider; sav
   const canAdd = !!key && !controls.some(v => v.key === key) && customControl.shape.key.safeParse(key).success
   return <details className="settings-disclosure"><summary>模型能力设置 · {source}</summary>
     <div className="grid gap-3 mt-3 min-w-0">
-      <p className="hint">仅在接口与默认选项不一致时调整。规则只用于这份预设，不会替你选择分辨率或开通角色权限。</p>
+      <p className="hint">仅在接口与默认选项不一致时调整。规则只用于这份预设，手动和角色绘图都生效。</p>
       <div className="settings-field-grid">
         <label>套用尺寸模板<select value="" onChange={e => { if (e.target.value) useTemplate(sizeTemplates[e.target.value].values) }}>
           <option value="">选择模板</option>

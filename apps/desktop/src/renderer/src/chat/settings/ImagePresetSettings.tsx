@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ChevronRight } from 'lucide-react'
-import { drawingLimits, imageModelChoices, imageModels, frameOf, hasExtendedSizes, type DrawingFrame, imageServices, extraParameters, sceneDraftPromptLimit, type ImagePreset } from '@chatsupi/core/illustration'
+import { drawingLimits, imageModelChoices, imageModels, frameOf, type DrawingFrame, imageServices, extraParameters, sceneDraftPromptLimit, type ImagePreset } from '@chatsupi/core/illustration'
 import { DrawingModelDiscovery } from './MediaModelDiscovery'
 import { ComfyEditor } from './ComfyEditor'
 import { DrawingOptions } from '../DrawingOptions'
@@ -79,6 +79,7 @@ export function ImagePresetSettings({ config, change, act, markDirty }: ModuleSe
             {frame && <DrawingFrameSelect {...frame} />}
           </div>
           {frame && <DrawingFrameDetails {...frame} params={preset.params} setParams={params => save({ ...preset, params })} />}
+          {limits && <p className="hint">角色绘图时可调整支持的画幅和参数。未指定的沿用默认值。分辨率、画质和步数可能影响费用。</p>}
           {preset.service === 'webui' && <p className="hint">需要在本机开启 WebUI 的 --api。选一张参考图使用图生图，不选则使用文生图。</p>}
           {preset.service === 'novelai' && <p className="hint">每张图都需要你决定是否生成。角色调用时仍须逐次确认。</p>}
           {preset.service === 'dashscope' && <p className="hint">使用北京地域的按量付费接口，不使用 Token Plan 的额度和凭据。</p>}
@@ -93,7 +94,6 @@ export function ImagePresetSettings({ config, change, act, markDirty }: ModuleSe
           {problem && <p role="alert" className="error-box">{problem}</p>}
         </SettingsSection>
         {preset.service === 'comfy' && <ComfyEditor preset={preset} save={save} />}
-        {(limits && hasExtendedSizes(preset, limits) || preset.toolSize) && <SettingSwitch label="允许角色调整扩展尺寸" description={preset.service === 'comfy' ? '允许角色在常用三种比例之外，选择其他工作流画幅。' : '开启后，角色可使用更多比例、宽高或独立档位，可能增加费用。其他绘图参数仍需单独开放。'} checked={!!preset.toolSize} change={toolSize => save({ ...preset, toolSize })} />}
         {limits && <DrawingOptions preset={preset} save={save} values={preset.params} set={params => save({ ...preset, params })} />}
         <details className="settings-disclosure"><summary>画面描述拟写</summary>
           <div className="grid gap-3 mt-2">

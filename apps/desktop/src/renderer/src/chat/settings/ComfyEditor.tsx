@@ -33,7 +33,7 @@ export function ControlEditor<T extends DrawingField>({ control: c, change, remo
           <input type="number" step="any" value={c[key] ?? ''} onChange={e => change({ ...c, [key]: e.target.value === '' ? undefined : Number(e.target.value) })} /></label>)}
       </div>
       {c.kind === 'select' && <label>下拉选项（每行一项）<textarea rows={4} value={c.choices?.join('\n') ?? ''} onChange={e => change({ ...c, choices: e.target.value.split('\n') })} /></label>}
-      <SettingSwitch label="允许本次绘图调整" description="关闭后只使用默认值。角色权限在默认绘图参数里单独设置。" checked={c.manual !== false} change={manual => change({ ...c, manual })} />
+      <SettingSwitch label="允许手动绘图调整" description={c.kind === 'text' ? '自由文本只能手动填写。' : '仅影响「画一张」。角色绘图时可调整此项。'} checked={c.manual !== false} change={manual => change({ ...c, manual })} />
       <Button type="button" className="justify-self-start" variant="danger-quiet" size="sm" onClick={remove}>移除控件</Button>
     </div>
   </details>
@@ -81,7 +81,7 @@ export function ComfyEditor({ preset: p, save }: { preset: Preset; save: (p: Pre
       if (workflow.length > 1_000_000) throw new Error('工作流不能超过 100 万个字符。')
       const { outputNode } = suggestComfyBindings(workflow)
       if (p.workflow && !await ask({ title: '替换工作流？', description: '当前工作流的绑定、控件、默认参数和参数方案都会移除。', confirmLabel: '替换工作流', destructiveIcon: true })) return
-      save({ ...p, workflow, outputNode, bindings: [], controls: [], params: {}, variants: [], toolParams: [] })
+      save({ ...p, workflow, outputNode, bindings: [], controls: [], params: {}, variants: [] })
       setSelected(''); setError(''); setShowJson(false)
     } catch (e) { setError((e as Error).message) }
   }
@@ -98,7 +98,7 @@ export function ComfyEditor({ preset: p, save }: { preset: Preset; save: (p: Pre
     const variants = p.variants ?? []
     if ((p.params?.[c.key] !== undefined || variants.some(v => v.params[c.key] !== undefined)) && !await ask({ title: '移除控件？', description: '预设和所有方案中的对应参数值都会清除。', confirmLabel: '移除控件', destructiveIcon: true })) return
     const without = (values: DrawingParams = {}) => Object.fromEntries(Object.entries(values).filter(([k]) => k !== c.key))
-    save({ ...p, controls: controls.filter(v => v !== c), params: without(p.params), toolParams: p.toolParams?.filter(k => k !== c.key), variants: variants.map(v => ({ ...v, params: without(v.params) })) })
+    save({ ...p, controls: controls.filter(v => v !== c), params: without(p.params), variants: variants.map(v => ({ ...v, params: without(v.params) })) })
   }
   function bind(role: ComfyBinding['role'], key: string) {
     const input = available.find(i => inputKey(i) === key)
@@ -147,7 +147,7 @@ export function ComfyEditor({ preset: p, save }: { preset: Preset; save: (p: Pre
       <ComfyWorkflowModels port={p.port} workflow={p.workflow} change={workflow => save({ ...p, workflow })} />
       <details className="settings-disclosure"><summary>自定义控件 · {controls.length} 项</summary>
         <div className="grid gap-3 mt-2">
-          <p className="hint">选择未接线的输入，例如采样步数或 LoRA 权重。只向角色开放你信任的输入。</p>
+          <p className="hint">选择未接线的输入，例如采样步数或 LoRA 权重。角色可以调整数值、开关和下拉选项，请只添加可信的输入。</p>
           {controls.map(c => <ControlEditor key={c.key} node={`${c.nodeId} · ${c.field}`} control={c} change={next => save({ ...p, controls: controls.map(v => v === c ? next : v) })} remove={() => void removeControl(c)} />)}
           <label>节点输入<select className="max-w-full" value={selected} onChange={e => setSelected(e.target.value)}><option value="">选择输入</option>
             {available.map(i => <option key={inputKey(i)} value={inputKey(i)}>{title(i)}</option>)}

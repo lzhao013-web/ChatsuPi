@@ -1,12 +1,11 @@
 import { z } from 'zod'
 import type { ImagePreset } from './illustration'
-import { comfyInputs } from './comfy-workflow'
+import { comfyInputs, type ComfyInput } from './comfy-workflow'
 import { providerLimits, routerCatalog } from './drawing-capabilities'
 
 const key = z.string().regex(/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/).refine(k => !Object.hasOwn(Object.prototype, k) && k !== 'prototype')
 export const drawingParams = z.record(key, z.union([z.string().max(4096), z.number(), z.boolean()])).refine(v => Object.keys(v).length <= 64, '最多设置 64 个绘图参数。')
 export type DrawingParams = z.infer<typeof drawingParams>
-export const toolParams = z.array(key).max(64)
 export const comfyControl = z.strictObject({
   key, label: z.string().trim().min(1).max(80), field: z.string().min(1), nodeId: z.string().min(1),
   kind: z.enum(['integer', 'number', 'slider', 'select', 'toggle', 'text']),
@@ -15,7 +14,10 @@ export const comfyControl = z.strictObject({
 })
 export const customControl = comfyControl.omit({ nodeId: true, field: true })
 export type ComfyControl = z.infer<typeof comfyControl>
-export type DrawingField = Omit<ComfyControl, 'nodeId' | 'field'> & { initial?: string | number | boolean }
+export type DrawingField = Omit<ComfyControl, 'nodeId' | 'field'> & {
+  initial?: string | number | boolean
+  custom?: 'request' | Pick<ComfyInput, 'nodeClass' | 'field'>
+}
 const choice = (key: string, label: string, ...choices: string[]): DrawingField => ({ key, label, kind: 'select', choices })
 const integer = (key: string, label: string, min: number, max: number): DrawingField => ({ key, label, kind: 'integer', min, max })
 const slider = (key: string, label: string, min: number, max: number, step: number): DrawingField => ({ key, label, kind: 'slider', min, max, step })
@@ -47,7 +49,7 @@ export function drawingFields(p: ImagePreset, references = 0): DrawingField[] {
       if (fields.some(f => f.key === c.key || f.label === c.label) || Object.hasOwn(extra, c.key)) throw new Error(`绘图控件与已有参数重复：${c.label}`)
       validateControl(c)
       for (const value of c.choices ?? []) checkExtra(c.key, value)
-      fields.push(c)
+      fields.push({ ...c, custom: 'request' })
     }
   }
   return fields
@@ -69,7 +71,7 @@ function protocolFields(p: ImagePreset): DrawingField[] {
         validateControl(c)
         const type = c.kind === 'toggle' ? 'boolean' : c.kind === 'text' || c.kind === 'select' ? 'string' : 'number'
         if (typeof input.value !== type) throw new Error(`「${c.label}」的控件类型与节点输入不符。`)
-        fields.push({ ...c, initial: input.value })
+        fields.push({ ...c, initial: input.value, custom: { nodeClass: input.nodeClass, field: input.field } })
       }
       return fields
     }
@@ -103,6 +105,11 @@ function protocolFields(p: ImagePreset): DrawingField[] {
   }
 }
 
+// WebUI 的文本项只指定采样器和调度器。自定义自由文本可能是本地路径或其他节点指令。
+export function isToolDrawingField(f: DrawingField) {
+  return f.kind !== 'text' || !f.custom
+}
+
 export function parameterSchema(f: DrawingField): z.ZodType<string | number | boolean> {
   if (f.kind === 'toggle') return z.boolean()
   if (f.kind === 'text') return z.string().max(4096)
@@ -129,18 +136,13 @@ export function resolveParams(p: ImagePreset, overrides: DrawingParams = {}, sou
       else fields.push(choice(k, '分辨率', '1K', '2K', '4K'))
     }
   }
-  for (const k of p.toolParams ?? []) {
-    if (referenceCount && p.service !== 'comfy' && p.capabilities?.followInput && k === resolutionKey(p)) continue
-    const f = fields.find(item => item.key === k)
-    if (!f || f.kind === 'text') throw new Error(`此预设不能向角色开放参数 ${k}。`)
-  }
   const values = { ...p.params, ...overrides }
   if (p.service === 'webui' && referenceCount === 0 && values.denoising_strength !== undefined) throw new Error('重绘幅度需要一张参考图。')
   for (const [k, value] of Object.entries(values)) {
     const f = fields.find(item => item.key === k)
     if (!f) throw new Error(`当前模型或工作流不支持参数 ${k}，请先清除。`)
-    if (Object.hasOwn(overrides, k) && (source === 'tool' && !p.toolParams?.includes(k) || source === 'manual' && f.manual === false)) throw new Error(`未开放「${f.label}」调整权限。`)
-    if (p.service === 'compatible' && p.controls?.some(c => c.key === k)) checkExtra(k, value)
+    if (Object.hasOwn(overrides, k) && (source === 'tool' && !isToolDrawingField(f) || source === 'manual' && f.manual === false)) throw new Error(`未开放「${f.label}」调整权限。`)
+    if (f.custom === 'request') checkExtra(k, value)
     if (!parameterSchema(f).safeParse(value).success) throw new Error(`请检查「${f.label}」的类型和取值范围。`)
   }
   if (p.service === 'comfy' && referenceCount === undefined && (source === 'preset' || source === 'stored')) {

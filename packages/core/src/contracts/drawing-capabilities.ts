@@ -186,16 +186,6 @@ export function providerLimits(p: Provider, references = 0): DrawingLimits {
   result.ratio = !!result.ratios?.length
   return result
 }
-// 已有预设的普通比例权限保持不变。新增尺寸由用户另行开放。
-export function legacyToolRatios(p: ImagePreset): readonly string[] {
-  const wide = p.service === 'webui' || p.service === 'dashscope' || p.service === 'openrouter' || p.service === 'replicate' || p.service === 'fal' || p.service === 'bfl'
-    || p.service === 'google' && p.model.startsWith('gemini-') || p.service === 'compatible' && (p.protocol === 'chat' || p.protocol === 'gemini')
-  return wide ? commonRatios : standardRatios
-}
-export function hasExtendedSizes(p: ImagePreset, limits: DrawingLimits) {
-  const legacy = legacyToolRatios(p)
-  return !!(limits.fixed || limits.pixels || limits.tiers?.length || limits.ratios?.some(r => !legacy.includes(r)))
-}
 export function parseDimensions(value: string): Pixels {
   const [width, height] = value.split('x').map(Number)
   return { width, height }
