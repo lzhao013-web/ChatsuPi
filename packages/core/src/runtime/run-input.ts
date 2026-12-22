@@ -10,7 +10,8 @@ import { panelToolName } from '../contracts/status-panel'
 import { assembleContext, previewContext, type AttemptContext } from '../context/compile'
 import { ProcessingStore } from '../storage/processing-store'
 import { IllustrationStore } from '../storage/illustrations'
-import { checkpoint, runChain } from './checkpoint'
+import { checkpoint } from './checkpoint'
+import { ReplyRelations } from '../contracts/reply-relations'
 import { processingPlan, projectFields, selectMaterial } from './processing'
 import type { ModuleRegistry } from '../modules/registry'
 import type { ChatStore } from '../storage/chat-store'
@@ -40,19 +41,20 @@ export function resolvePanelModel(global: GlobalConfiguration, session: Session,
 /** session 是本次读取的独立副本。预览和运行准备均不提交草稿或记忆变更。 */
 export function prepareRunInput(store: ChatStore, base: ModuleRegistry, entity: Entity, session: Session, intent: RunIntent, runId: string | null) {
   const runs = store.executions(session.id)
-  const latest = intent.type === 'retry' || intent.type === 'resume' ? runs.at(-1) : undefined
+  const relations = new ReplyRelations(session, runs)
+  const latest = intent.type === 'retry' || intent.type === 'resume' ? relations.runs.at(-1) : undefined
   const operation = resolveOperation(session, intent, latest)
   const global = store.configs.global(), resolved = resolveSessionSettings(global, speakerSettings(session))
   const scoped = base.forSession(resolved.scope).forInstances(entity.instances)
   const tools = new ToolStore(store.db), memory = new MemoryStore(store.db)
   const calls = operation.result.kind === 'replace' || latest ? tools.calls(session.id) : []
   const savedGroups = tools.groups(session.id, session.scene && entity.id)
-  const retained = intent.type === 'resume' && latest ? checkpoint(session, runs, latest, savedGroups, calls, store.dismissedRunIds(session.id)) : null
+  const retained = intent.type === 'resume' && latest ? checkpoint(session, relations, latest, savedGroups, calls, store.dismissedRunIds(session.id)) : null
   if (intent.type === 'resume' && (!retained || retained.issue)) throw new Error(retained?.issue ?? '这次运行没有可继续的完整工具批次，请使用重试。')
-  const groups = versionToolGroups(session, runs, savedGroups)
-  const attempt = latest ? { excludedRuns: new Set(runChain(runs, latest, 'retry').map(run => run.id)), checkpoint: retained?.groups } satisfies AttemptContext : undefined
+  const groups = versionToolGroups(session, relations, savedGroups)
+  const attempt = latest ? { excludedRuns: new Set(relations.runChain(latest, 'retry').map(run => run.id)), checkpoint: retained?.groups } satisfies AttemptContext : undefined
   const compileTarget = retained?.partialId ? { kind: 'replace' as const, messageId: retained.partialId } : operation.result
-  const memoryPlan = operationMemoryPlan(memory, calls, entity, session, scoped, operation, runs)
+  const memoryPlan = operationMemoryPlan(memory, calls, entity, scoped, operation, relations)
   const user = intent.type === 'send' ? appendMessage(session, intent.text, 'user', 'user', runId) : null
   if (user && intent.type === 'send' && intent.imageIds?.length) user.images = intent.imageIds.map(assetId => ({ assetId, resourceId: randomUUID() }))
   const { panels, registry, shared, books } = sessionModules(memory, new StatusStore(store.db), scoped, entity, session, {

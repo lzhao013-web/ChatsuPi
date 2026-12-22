@@ -14,11 +14,11 @@ import { StatusStore } from '../storage/status-store'
 import { ToolStore } from '../storage/tool-store'
 import { planMemorySync, recordedMemoryChanges, summarizeMemoryTouches, type MemoryChange } from './memory-sync'
 import { sessionStatus } from './status-panel'
-import { runChain } from './checkpoint'
+import { ReplyRelations } from '../contracts/reply-relations'
 
 type RunAtCut = { run: RunSummary; side: 'kept' | 'discarded' | 'unknown' }
 
-function runsAtCut(messages: ChatMessage[], end: number, runs: RunSummary[]): RunAtCut[] {
+function runsAtCut(messages: ChatMessage[], end: number, runs: readonly RunSummary[]): RunAtCut[] {
   const positions = new Map(messages.map(({ id }, index) => [id, index]))
   return runs.map((run) => {
     const output = run.outputMessageId ?? (run.result.kind !== 'append' ? run.result.messageId : null)
@@ -51,18 +51,17 @@ function forkMacros(store: ChatStore, view: Session, runs: RunAtCut[], notes: Se
   return before
 }
 
-function copySessionMemory(store: ChatStore, source: Session, id: string, runs: RunAtCut[], entities: Map<string, Entity>) {
+function copySessionMemory(store: ChatStore, source: Session, id: string, relations: ReplyRelations, runs: RunAtCut[], entities: Map<string, Entity>) {
   const memory = new MemoryStore(store.db)
   const books = memory.sessionBooks(source.id)
   if (!books.length) return null
   const byInstance = new Map(books.map(({ id: bookId, instanceId, entityId }) => [instanceId, {
     bookId, instanceId, scope: 'session' as const, bookName: entities.get(entityId)?.instances.find((instance) => instance.instanceId === instanceId)?.name ?? '会话记忆本',
   }]))
-  const adopted = new Set(source.messages.flatMap(({ author, runId }) => author === 'model' && runId ? [runId] : []))
+  const adopted = new Set(relations.saved.values())
   const existing = new Set(source.messages.map(({ id }) => id))
   const extended = new Set(runs.filter(({ run }) => run.result.kind === 'extend' && run.status === 'succeeded').map(({ run }) => run.replyId))
-  const summaries = runs.map(({ run }) => run)
-  const replaced = new Set(summaries.map(run => run.retriedRunId))
+  const replaced = new Set(relations.runs.map(run => run.retriedRunId))
   const calls = new Map<string, ToolCallRecord[]>()
   if (runs.some(({ side }) => side !== 'kept')) for (const call of new ToolStore(store.db).calls(source.id)) {
     const group = calls.get(call.runId)
@@ -77,7 +76,7 @@ function copySessionMemory(store: ChatStore, source: Session, id: string, runs: 
     if (!inUse && run.replyId && existing.has(run.replyId) && !extended.has(run.replyId)) continue
     // 切换版本会撤销普通旧版本的写入，但续写可能保留前一版的写入。无法定位或确认生效的写入不自动撤销。
     const destination = inUse && side === 'discarded' ? changes : uncertain
-    const history = runChain(summaries, run, 'resume').flatMap(attempt => calls.get(attempt.id) ?? [])
+    const history = relations.runChain(run, 'resume').flatMap(attempt => calls.get(attempt.id) ?? [])
     destination.push(...recordedMemoryChanges(history, instanceId => byInstance.get(instanceId)))
   }
   const keyOf = ({ bookId, key }: MemoryChange) => `${bookId}\0${key}`
@@ -112,7 +111,8 @@ export function forkSession(store: ChatStore, registry: ModuleRegistry, global: 
   })
   const base = { ...source, id, title, version: 1, forkBaseMessageId: messages.at(-1)?.id, messages }
   if (source.forkBaseMessageId && !kept.has(source.forkBaseMessageId)) notes.add('保留的消息不含上次分叉点，已折叠的早期状态无法还原。')
-  const runs = runsAtCut(source.messages, end, store.executions(source.id))
+  const relations = new ReplyRelations(source, store.executions(source.id))
+  const runs = runsAtCut(source.messages, end, relations.runs)
   const status = new StatusStore(store.db)
   const entities = new Map<string, Entity>()
   const views = (source.scene ? store.scenes.contextOwners(source.id) : [source.entityId]).map((owner) => {
@@ -166,6 +166,6 @@ export function forkSession(store: ChatStore, registry: ModuleRegistry, global: 
     if (retired) store.scenes.retire(id, view.entityId, retired)
   }
   new ReplyResourceStore(store.db).fork(source.id, id, kept)
-  const memoryNotice = copySessionMemory(store, source, id, runs, entities)
+  const memoryNotice = copySessionMemory(store, source, id, relations, runs, entities)
   return { id, notes: [...notes].join(''), memoryNotice }
 }

@@ -21,7 +21,7 @@ let drafts: unknown[]
 let placements: unknown[] | undefined, mainUpdate = false, holdAfterUpdate = false
 let declaredActions: unknown[] | undefined, updates: unknown[] | undefined
 let reply: string, thinking: string, finalized: string | undefined
-let holdSettlement = false, holdDesign = false
+let holdSettlement = false, holdDesign = false, holdMain = false
 let release: (() => void) | undefined
 const load = () => inspectChat(page, sessionId)
 const command = (input: ChatCommand) => page.evaluate((input) => window.chatsupiChat.command(input), input)
@@ -74,7 +74,7 @@ async function launch() {
 }
 
 test.beforeEach(async () => {
-  mainUpdate = false; holdAfterUpdate = false; placements = undefined; updates = undefined
+  mainUpdate = false; holdAfterUpdate = false; holdMain = false; placements = undefined; updates = undefined
   requests = []; changes = []; drafts = []; declaredActions = undefined; reply = '她赶到了栈桥。'; thinking = ''; finalized = undefined; holdSettlement = false; holdDesign = false; release = undefined
   profile = await mkdtemp(join(tmpdir(), 'chatsupi-status-panel-'))
   server = createServer(async (request, response) => {
@@ -90,6 +90,12 @@ test.beforeEach(async () => {
     }
     if (response.destroyed) return
     response.writeHead(200, { 'content-type': 'text/event-stream' })
+    if (holdMain && !updating) {
+      response.write(`data: ${JSON.stringify({ id: 'status', choices: [{ index: 0, delta: { role: 'assistant', reasoning_content: thinking }, finish_reason: null }] })}\n\n`)
+      await new Promise<void>(done => { release = done; response.once('close', done) })
+      if (response.destroyed) return
+      if (holdMain) { response.destroy(); return }
+    }
     if (updating) {
       const actions = declaredActions
       declaredActions = undefined
@@ -568,6 +574,85 @@ test('面板更新方式同时切换状态、选项和投递，外部调用使�
   await command({ type: 'global.save', config: { ...saved, models: saved.models.filter(model => model.id !== profile.id) } })
   await expect(command({ type: 'generate', ...await target() })).rejects.toThrow('结算模型已不存在')
   expect(requests).toHaveLength(3)
+})
+
+test('替换中的消息和当前面板只显示本次尝试，失败恢复旧版，重试提交后显示本版结算', async () => {
+  const { global } = await load()
+  global.statusPanels![0].styles[0].html += '<panel-resources type="image" sources="reply" label="当轮插画"></panel-resources>'
+  const asset = await page.evaluate(data => window.chatsupiImages.importImage(Uint8Array.from(data)), [...await readFile('apps/desktop/src/renderer/public/app-icon.png')])
+  await command({ type: 'global.save', config: { ...global, appearance: { ...global.appearance, theme: 'light', background: null } } })
+  reply = 'A：退潮前的灯塔。'
+  changes = [{ field: 'hp', value: 900 }]
+  await command({ type: 'send', ...await target(), text: '查看港口。' })
+  await expect.poll(current).toBe('failed')
+  const { messageId, runId } = (await load()).statusPanel!.current!
+  await command({ type: 'status.skip', ...await target(), runId })
+  await command({ type: 'message.save', ...await target(), messageId, text: 'A 的手动编辑', enabled: true, role: 'assistant' })
+  const owner = { entityId, instanceId: (await load()).statusPanel!.instanceId }
+  await app.close()
+  const db = new DatabaseSync(join(profile, 'data', 'conversations.sqlite'))
+  try {
+    const image = { id: randomUUID(), label: 'A 的插画', messageId, versionKey: runId, owner, content: { kind: 'image', value: asset } }
+    const note = { ...image, id: randomUUID(), label: 'A 的附文', content: { kind: 'text', value: '原版注释' } }
+    const publish = db.prepare('INSERT INTO reply_resources VALUES(?,?,?,?,?)')
+    publish.run(sessionId, image.id, JSON.stringify(image), 'illustration', JSON.stringify({ model: '灯塔画室', source: 'tool', prompt: '港口', references: [] }))
+    publish.run(sessionId, note.id, JSON.stringify(note), null, null)
+    db.prepare('INSERT INTO speech_clips(id,session_id,message_id,version_key,source_text,spoken_text,wav) VALUES(?,?,?,?,?,?,?)')
+      .run(randomUUID(), sessionId, messageId, runId, reply, 'A 的台词', Buffer.alloc(44))
+  } finally { db.close() }
+  await launch(); await openSession(page, '面板会话')
+  const row = page.locator(`[data-message-id="${messageId}"]`), dock = page.locator('#session-status')
+  const panel = dock.frameLocator('iframe'), picture = panel.locator('img')
+  const original = [row.getByText('A 的手动编辑'), row.getByText('角色绘图 · 灯塔画室'), row.getByTestId('speech-attachment'),
+    row.getByText('查看A 的附文'), row.getByRole('button', { name: /状态变化/ }), dock.getByText('已跳过本轮结算'), picture]
+  for (const item of original) await expect(item).toBeVisible()
+  const attempt = row.getByRole('button', { name: '思考中' })
+  thinking = 'B 在核对潮位'; holdMain = true
+  await row.getByRole('button', { name: '重新生成', exact: true }).press('Enter')
+  await attempt.press('Enter')
+  await expect(row.getByText(thinking)).toBeVisible()
+  for (const item of original) await expect(item).toHaveCount(0)
+  await expect(panel.getByRole('meter', { name: '体力' })).toHaveAttribute('aria-valuenow', '72')
+  await expect(page.getByRole('button', { name: '停止生成' })).toBeEnabled()
+  expect((await load()).session!.messages.at(-1)).toMatchObject({ runId, text: 'A 的手动编辑' })
+  await captureWindow(app, test.info().outputPath('attempt-light.png'))
+  release!()
+  await expect.poll(async () => (await load()).executions.at(-1)?.status).toBe('failed')
+  for (const item of original) await expect(item).toBeVisible()
+  const config = (await load()).global
+  const background = await page.evaluate(async () => {
+    const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d')!
+    ctx.fillStyle = '#102030'; ctx.fillRect(0, 0, 300, 150)
+    ctx.fillStyle = '#506080'; ctx.fillRect(0, 0, 80, 150)
+    return window.chatsupiImages.importImage(Uint8Array.from(atob(canvas.toDataURL().split(',')[1]), c => c.charCodeAt(0)))
+  })
+  await command({ type: 'global.save', config: { ...config, appearance: { ...config.appearance, theme: 'dark', background } } })
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(500, 640))
+  changes = [{ field: 'hp', value: 68 }]; thinking = 'C 查看航线'; reply = 'C：已经涨潮。'; holdSettlement = true
+  await page.getByRole('button', { name: '重试', exact: true }).press('Enter')
+  await expect(attempt).toHaveAttribute('aria-expanded', 'false')
+  await attempt.press('Enter'); await expect(row.getByText(thinking)).toBeVisible()
+  await expect(page.locator('.workspace-body')).toHaveAttribute('data-theme', 'dark')
+  for (const item of original) await expect(item).toHaveCount(0)
+  await row.scrollIntoViewIfNeeded()
+  expect(await row.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  await captureWindow(app, test.info().outputPath('retry-dark.png'))
+  holdMain = false; release!()
+  await expect(dock.getByRole('button', { name: '停止处理' })).toBeVisible()
+  await expect(row.getByText(reply, { exact: true })).toBeVisible()
+  await expect(row.getByTestId('reply-versions')).toContainText('2 / 2')
+  const previous = row.getByRole('button', { name: '上一个回复版本' })
+  await expect(previous).toBeDisabled()
+  await expect(picture).toHaveCount(0)
+  await captureWindow(app, test.info().outputPath('settling-dark.png'))
+  holdSettlement = false; release!(); await settle()
+  const count = requests.length
+  await previous.press('Enter')
+  for (const item of original) await expect(item).toBeVisible()
+  expect(requests).toHaveLength(count)
+  await app.close(); await launch(); await openSession(page, '面板会话')
+  await expect(page.locator(`[data-message-id="${messageId}"]`).getByTestId('reply-versions')).toContainText('1 / 2')
+  expect((await load()).session!.messages.at(-1)?.runId).toBe(runId)
 })
 
 test('工具更新在正文完成前不生效，停止后从断点续跑只入账一次', async () => {

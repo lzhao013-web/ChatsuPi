@@ -120,7 +120,10 @@ export interface RunSummary extends RunOperation {
   /** 无正文卡片的初始显示位置，不用于判断归属或编译模型上下文。 */
   afterMessageId: string | null
 }
-export function replyVersions(message: ChatMessage, runs: RunSummary[]): RunSummary[] {
+export function savedModelReply(message: ChatMessage): message is ChatMessage & { author: 'model'; runId: string } {
+  return message.author === 'model' && message.runId !== null
+}
+export function replyVersions(message: ChatMessage, runs: readonly RunSummary[]): RunSummary[] {
   return message.author === 'model' ? runs.filter((run) => run.status === 'succeeded' && run.replyId === message.id && run.outputMessageId === message.id) : []
 }
 export function initialGreetings(message: ChatMessage): InitialAlternative[] {

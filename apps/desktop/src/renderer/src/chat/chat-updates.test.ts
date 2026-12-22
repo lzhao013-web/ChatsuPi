@@ -87,6 +87,10 @@ it('连续正文按帧合并，仍可取得完整文字和最新阶段', () => {
   frames[0](0)
   expect(render).toHaveBeenCalledOnce()
   expect(stream.current(run).text).toBe('答案')
+  const another = { ...run, sessionId: 'another' }
+  expect(stream.current(another)).toBe(another)
+  const nextStep = { ...run, sequence: 2 }
+  expect(stream.current(nextStep)).toBe(nextStep)
   off()
   expect(stream.publish({ ...output, phase: 'tools' })).toBe(true)
   expect(stream.current(run).phase).toBe('tools')

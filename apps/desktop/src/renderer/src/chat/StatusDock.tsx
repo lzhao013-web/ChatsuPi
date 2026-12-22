@@ -70,7 +70,7 @@ export function StatusDock({ panels, session, send, locked }: {
     {single && <span>{title}</span>}
   </ActivityToggle>
   const problems = all.filter(item => failed(item) && item !== selected)
-  const first = !all.some(item => item.panel.current)
+  const first = !all.some(item => item.panel.current || item.panel.previousTurn)
   return <section id="session-status" tabIndex={-1} aria-label={first ? '初始状态面板' : `当前状态面板 · ${panel.name}`} className="status-start-panel status-dock">
     <div className="status-dock-nav">
       {single ? <h3 aria-label={title}>{disclosure}</h3> : disclosure}
@@ -93,6 +93,9 @@ export function StatusDock({ panels, session, send, locked }: {
       <Button type="button" variant="secondary" size="sm" onClick={() => send({ type: 'stop', sessionId: session.id, runId: pending.runId })}>停止处理</Button></div>}
     {!!problems.length && <div className="status-current-actions" role="alert">{problems.map(item => <Button key={panelKey(item.panel)} type="button" variant="danger-soft" size="sm" onClick={() => show(true, item.panel)}>
       {[item.member, item.panel.label].filter(Boolean).join(' · ')} 未结算</Button>)}</div>}
+    {all.map(({ panel }) => panel.previousTurn?.state === 'failed' && <p key={panelKey(panel)} className="warning-box status-current-notice" role="alert">
+      {panel.label} · 此前版本未结算：{panel.previousTurn.issue}
+    </p>)}
     {turn?.state === 'failed' && <>
       <p className="warning-box status-current-notice" role="alert">状态未结算：{turn.issue}</p>
       <div className="status-current-actions">

@@ -1,4 +1,4 @@
-import type { CompiledContext, Entity, Session } from '../contracts/chat'
+import { savedModelReply, type CompiledContext, type Entity, type Session } from '../contracts/chat'
 import type { RunBudget } from '../contracts/configuration'
 import type { FrozenStep, ProcessingResume } from '../contracts/processing-resume'
 import type { FieldValue, ProcessingDetail, ProcessingSummary } from '../contracts/processing'
@@ -14,7 +14,7 @@ export function previousFields(store: ProcessingStore, plan: FrozenStep[], compi
   if (!requested.length) return previous
   const effective = new Set(compiled.items.flatMap(i => i.source.kind === 'message' && !i.excluded ? [i.source.messageId] : []))
   for (const m of session.messages.toReversed()) {
-    if (!m.runId || !effective.has(m.id) || m.author !== 'model' || m.status !== 'complete' || (m.speaker?.id ?? entity.id) !== entity.id) continue
+    if (!savedModelReply(m) || !effective.has(m.id) || m.status !== 'complete' || (m.speaker?.id ?? entity.id) !== entity.id) continue
     const result = store.retained(m.runId)
     for (const ref of requested) { const id = fieldId(ref); if (!Object.hasOwn(previous, id) && Object.hasOwn(result, id)) previous[id] = result[id] }
     if (requested.every(ref => Object.hasOwn(previous, fieldId(ref)))) break
@@ -43,7 +43,8 @@ export class ProcessingTurn {
     this.persist(recovery, issue)
     this.notify(false)
   }
-  private persist(recovery?: ProcessingSummary['recovery'], issue?: string) {
+  /** 事务内只持久化。由调用方在整次提交成功后通知工作区。 */
+  persist(recovery?: ProcessingSummary['recovery'], issue?: string) {
     const summary = summarize(this.detail, this.hold)
     if (recovery) summary.recovery = recovery
     if (issue) summary.issue = issue

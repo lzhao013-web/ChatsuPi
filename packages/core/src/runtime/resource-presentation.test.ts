@@ -59,8 +59,7 @@ describe('提供者与展示者独立装配', () => {
       expect(delivered).toEqual([['r', 'target']])
       expect(result.resourceSurfaces[0].resources.map(({ id }) => id).filter(id => replies.some(r => r.id === id))).toEqual(['plain', 'bad-slot'])
       expect(result.inlineResourceIds).toEqual(['old', 'other'])
-      expect(result.replyResources).toEqual(replies)
-    })
+      })
   it('指定投递位置的内容受模板内层条件控制，隐藏时产出留在原消息', () => {
     const design = statusPanelSchema.parse({ fields: [{ id: 'level', label: '级别', kind: 'number', min: 0, max: 1, initial: 0, model: false }],
       html: `<panel-resources type="number" slot="score" label="得分"><div data-when='{"field":"level","op":"eq","value":1}'><panel-value></panel-value></div></panel-resources>` })

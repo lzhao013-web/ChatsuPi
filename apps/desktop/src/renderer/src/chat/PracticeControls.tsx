@@ -1,6 +1,6 @@
 import { createContext, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, BookOpen, Check, CheckCircle2, ChevronRight, CircleHelp, CornerDownLeft, ExternalLink, RotateCcw } from 'lucide-react'
-import { replyVersions, type SessionChatState } from '@chatsupi/core/chat-contracts'
+import type { SessionChatState } from '@chatsupi/core/chat-contracts'
 import type { StatusAction, StatusPanelView } from '@chatsupi/core/status-panel'
 import type { Editor } from './WorkspaceDialogs'
 import { isPracticeEntity } from './practice-guide'
@@ -62,9 +62,9 @@ function feedback(step: PracticeStep, { state, canSend }: PracticeSession) {
         : latest?.status === 'running' ? '正在等待回复…' : '发送消息并收到回复后，就可以完成这一步。' }
     }
     case 'version': {
-      const reply = session.messages.find(message => message.id === state.generation.regenerate?.messageId)
+      const reply = state.replySelections.find(row => row.replyId === state.generation.regenerate?.messageId)
       if (!reply) return { blocked: true, message: '先发一句话，等 AI 回复后再练习重新生成。' }
-      return replyVersions(reply, executions).length > 1 ? { message: '已有多个回复版本，试着用箭头切换。' }
+      return reply.versionRunIds.length > 1 ? { message: '已有多个回复版本，试着用箭头切换。' }
         : { blocked: true, message: '还没有多个版本。先在最新回复下点「重新生成」。' }
     }
     case 'generate': return receivedReply(state, 'generate')

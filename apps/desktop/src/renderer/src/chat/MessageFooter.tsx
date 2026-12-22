@@ -1,37 +1,36 @@
 import { processingImpact } from './ProcessingTrace'
 import { useState, type ReactNode } from 'react'
 import { ChevronLeft, ChevronRight, History } from 'lucide-react'
-import { initialGreetings, replyVersions, type ChatCommand, type ChatMessage, type SessionChatState, type RunSummary } from '@chatsupi/core/chat-contracts'
+import { initialGreetings, type ChatCommand, type ChatMessage, type SessionChatState } from '@chatsupi/core/chat-contracts'
 import { Button } from '../components/ui/button'
 import { Dialog } from '../components/ui/dialog'
 import { AttemptTrace } from './ExecutionTrace'
 import { MarkdownContent } from './MarkdownContent'
 import { MessageActions } from './MessageActions'
-import { replyOutput } from './transcript'
+import type { TimelineItem } from './timeline-data'
 import './inspector-dialogs.css'
 
 const dateTimeFormat = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
 const rateFormat = new Intl.NumberFormat('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 
-export function MessageFooter({ message, attempts, state, send, busy, primary, menu, links }: {
-  message: ChatMessage; attempts: RunSummary[]; state: SessionChatState; send: (command: ChatCommand) => void; busy: boolean
+export function MessageFooter({ message, row, state, send, busy, primary, menu, links }: {
+  message: ChatMessage; row: TimelineItem; state: SessionChatState; send: (command: ChatCommand) => void; busy: boolean
   links?: ReactNode; primary: ReactNode; menu: (activate: (action: () => void) => void, records: ReactNode) => ReactNode
 }) {
   const [onlyAdopted, setOnlyAdopted] = useState(false)
-  const processed = attempts.find(r => r.id === message.runId)?.processing
+  const { attempts, source, focus, output, versionRunIds: variants } = row
+  const processed = focus.kind === 'saved' && source?.processing
   const [recordsOpen, setRecordsOpen] = useState(false)
-  const timestamp = attempts.find((run) => run.id === message.runId)?.createdAt ?? message.createdAt
+  const timestamp = source?.createdAt ?? message.createdAt
   const fullTime = dateTimeFormat.format(new Date(timestamp))
-  const output = replyOutput(message, state.runSteps)
-  const variants = replyVersions(message, attempts)
-  const index = variants.findIndex((run) => run.id === message.runId)
+  const index = message.runId ? variants.indexOf(message.runId) : -1
   const paged = variants.length > 1 && index >= 0
   const greetings = initialGreetings(message)
   const greetingIndex = message.author === 'initial' ? (message.greetingIndex ?? 0) : 0
   const isInitialUntouched = message.author === 'initial' && !state.session.forkBaseMessageId && state.session.messages.length === 1 && state.executions.length === 0
   const canSwitchGreeting = !paged && greetings.length > 1 && isInitialUntouched
   const locked = busy || state.active.some((run) => run.sessionId === state.session.id)
-  const select = (run: RunSummary) => send({ type: 'message.version', sessionId: state.session.id, version: state.session.version, messageId: message.id, runId: run.id })
+  const select = (runId: string) => send({ type: 'message.version', sessionId: state.session.id, version: state.session.version, messageId: message.id, runId })
   const selectGreeting = (nextIndex: number) => send({ type: 'message.greeting', sessionId: state.session.id, version: state.session.version, messageId: message.id, index: nextIndex })
   const succeededCount = attempts.filter((run) => run.status === 'succeeded').length
   const unfinishedCount = attempts.length - succeededCount

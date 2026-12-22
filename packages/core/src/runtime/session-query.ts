@@ -14,6 +14,8 @@ import { describeWorldBookActivity } from '../context/world-book-activity'
 import { ToolError, type ModuleRegistry } from '../modules/registry'
 import { instantiatePreset } from '../modules/presets'
 import { replyPublications } from './reply-publications'
+import { replySelections } from '../contracts/reply-selection'
+import { ReplyRelations } from '../contracts/reply-relations'
 import { resourceScope, SessionPresentation } from './resource-presentation'
 import { IllustrationStore } from '../storage/illustrations'
 import type { ChatStore } from '../storage/chat-store'
@@ -52,7 +54,7 @@ export class SessionQuery {
   }
 
   private contextGroups(session: Session) {
-    return versionToolGroups(session, this.store.executions(session.id), this.tools.groups(session.id, session.scene && session.entityId))
+    return versionToolGroups(session, new ReplyRelations(session, this.store.executions(session.id)), this.tools.groups(session.id, session.scene && session.entityId))
   }
 
   readMemberSettings(session: Session, field: 'tools' | 'context' | 'toolGroups') {
@@ -201,12 +203,33 @@ export class SessionQuery {
       illustrations: [], tools: [], toolCalls: [], toolGroups: [], toolGrants: [], toolConnectionKey: null, executions: [], runSteps: [], memoryBooks: [], memoryWriteMessageIds: [],
     }
     const executions = this.store.executions(session.id), latest = executions.at(-1)
+    const dismissedRunIds = this.store.dismissedRunIds(session.id)
+    const relations = new ReplyRelations(session, executions)
+    const selections = replySelections(relations, active.find(run => run.sessionId === session.id), dismissedRunIds)
+    const focus = new Map(selections.map(row => [row.replyId, row.focus]))
     const publications = replyPublications(this.store, session.id, executions)
+    const visible = publications.filter(resource => {
+      const source = focus.get(resource.messageId)
+      return source?.kind === 'saved' ? source.versionKey === resource.versionKey
+        : source?.kind === 'execution' && source.runIds.includes(resource.versionKey)
+    })
     const illustrations = new IllustrationStore(this.store.db), illustrationResources = illustrations.resources(session.id)
     const presentation = new SessionPresentation()
     const scopeMember = (member: Entity, view: Session, base: ModuleRegistry) => {
       const includes = resourceScope(member, view.context, view.messages)
       const result = sessionModules(this.memory, this.status, base, member, view, { processing: new ProcessingStore(this.store.db), replies: publications.filter(includes), illustrations: illustrationResources, entities: () => entities, settling: this.runs.settling(view.id) })
+      for (const { view: panel } of result.panels) {
+        panel.turns = panel.turns.filter(turn => {
+          const source = focus.get(turn.messageId)
+          return source?.kind === 'saved' && source.runId === turn.runId
+        })
+        if (panel.current && !panel.turns.includes(panel.current)) {
+          const { state, issue } = panel.current
+          panel.previousTurn = { state, issue }
+          panel.current = null
+          delete panel.replyActions
+        }
+      }
       if (!session.scene || session.scene.memberIds.includes(member.id)) {
         const receivers = new Map(result.panels.map(({ view }) => [view.instanceId, panelResourceReceiver(view)]))
         presentation.addMember(member, view.context, result.registry, includes, receivers)
@@ -238,11 +261,11 @@ export class SessionQuery {
     }))
     const history = mode === 'workspace' ? this.tools.workspace(session.id) : null
     const savedGroups = history?.groups ?? this.tools.groups(session.id, session.scene && entity.id)
-    const groups = versionToolGroups(session, executions, savedGroups)
+    const groups = versionToolGroups(session, relations, savedGroups)
     const { moduleIssues, replyRegex, tools, entries, messageEntries, preview } = await readSessionContext(entity, session, registry, shared, groups, global.operationTimeouts?.regex)
     const target = replacementTarget(session), continuation = continuationTarget(session)
-    const toolCalls = history?.calls ?? this.tools.calls(session.id), dismissedRunIds = this.store.dismissedRunIds(session.id)
-    const retained = latest && canRetry(latest) ? checkpoint(session, executions, latest,
+    const toolCalls = history?.calls ?? this.tools.calls(session.id)
+    const retained = latest && canRetry(latest) ? checkpoint(session, relations, latest,
       !history && session.scene && latest.speakerId !== entity.id ? this.tools.groups(session.id, latest.speakerId) : savedGroups, toolCalls, dismissedRunIds) : null
     const estimate = preview.ok ? estimateInput(preview.value, tools.filter((tool) => tool.enabled && !tool.issue && !tool.afterReply), this.counter({
       modelId: resolved.model.provider.modelId, connection: resolved.connection, download: global.chatPreferences.downloadTokenizers !== false,
@@ -257,9 +280,9 @@ export class SessionQuery {
         retry: latest && canRetry(latest) ? { runId: latest.id, result: latest.result, ...(latest.processing?.recovery === 'compression' ? { compressionFailed: true } : {}) } : null,
         resume: latest && retained ? { runId: latest.id, result: latest.result, issue: retained.issue } : null },
       worldBookPreview: preview.ok ? { ok: true, books: describeWorldBookActivity(preview.value, session, global.worldBooks ?? [], null) } : { ok: false, error: preview.error },
-      moduleIssues, replyRegex, tools, executions, dismissedRunIds, statusPanels, statusPanel: statusPanels[0] ?? null,
-      memoryWriteMessageIds: memoryWriteMessageIds(session, executions, toolCalls), memoryBooks: books.map(({ instanceId, scope, name, revision, entries, id }) => ({ instanceId, scope, name, revision, entries, lockedBy: this.runs.memoryOwner(id) })),
-      ...(visuals && { visuals }), ...presentation.distribute(publications), illustrations: illustrations.list(session.id), toolCalls, toolGroups: groups,
+      moduleIssues, replyRegex, tools, executions, dismissedRunIds, replySelections: selections, statusPanels, statusPanel: statusPanels[0] ?? null,
+      memoryWriteMessageIds: memoryWriteMessageIds(session, relations, toolCalls), memoryBooks: books.map(({ instanceId, scope, name, revision, entries, id }) => ({ instanceId, scope, name, revision, entries, lockedBy: this.runs.memoryOwner(id) })),
+      ...(visuals && { visuals }), replyResources: publications, ...presentation.distribute(visible), illustrations: illustrations.list(session.id), toolCalls, toolGroups: groups,
       toolConnectionKey: toolConnectionKey(resolved.connection),
       toolGrants: [...this.runs.rules(session.id), ...this.tools.grants(session.id, session.scene ? undefined : entity.id)], runSteps: this.tools.steps(session.id),
     }

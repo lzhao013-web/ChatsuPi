@@ -41,7 +41,7 @@ export function useSessionPanels(state: ChatState | null, draftState: ReturnType
     ?? actionPanels.find(item => item.panel.current?.messageId === session?.messages.at(-1)?.id)
     ?? actionPanels[0]
   const statusPanel = selected?.panel
-  const expanded = view?.expanded ?? actionPanels.some(({ panel }) => panel.current || panel.memberId || panel.design.actions?.length || panel.content || panel.resources)
+  const expanded = view?.expanded ?? actionPanels.some(({ panel }) => panel.current || panel.previousTurn || panel.memberId || panel.design.actions?.length || panel.content || panel.resources)
   const show = (open: boolean, panel = statusPanel) => {
     if (sessionId && panel) setViews(current => ({ ...current, [sessionId]: { selected: panelKey(panel), expanded: open } }))
   }

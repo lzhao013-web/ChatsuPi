@@ -23,13 +23,15 @@ test('模型获授权后合成语音，本轮与后续回复均可投递同一�
   const spoken: unknown[] = [], wav = audio()
   let phase: 'synthesize' | 'place' | 'reuse' | 'reply' = 'synthesize'
   let resourceId: string | undefined
-  let failSpeech = false, speechResult = ''
+  let failSpeech = false, speechResult = '', answer = '广播流程结束。'
+  let waitForVoice: Promise<void> | undefined, waitForAnswer: Promise<void> | undefined
   const server = createServer(async (req, res) => {
     const chunks: Buffer[] = []
     for await (const chunk of req) chunks.push(Buffer.from(chunk))
     const request = JSON.parse(Buffer.concat(chunks).toString())
     if (req.url === '/tts/audio/speech') {
       spoken.push(request)
+      if (waitForVoice) await waitForVoice
       if (failSpeech) {
         res.writeHead(422, { 'content-type': 'application/json' }).end(JSON.stringify({ detail: { message: '该音色不支持中文', input: 'private-input' } }))
         return
@@ -57,7 +59,8 @@ test('模型获授权后合成语音，本轮与后续回复均可投递同一�
         toolCall = call('deliver', 'update_panel', { placements: [{ slot: 'announcement', resourceId }] })
       }
     }
-    const delta = { role: 'assistant', ...(toolCall ? { tool_calls: [toolCall] } : { content: '广播流程结束。' }) }
+    if (waitForAnswer) await waitForAnswer
+    const delta = { role: 'assistant', ...(toolCall ? { tool_calls: [toolCall] } : { content: answer }) }
     res.writeHead(200, { 'content-type': 'text/event-stream' })
       .end(`data: ${JSON.stringify({ id: 'speech-tool', choices: [{ index: 0, delta, finish_reason: toolCall ? 'tool_calls' : 'stop' }] })}\n\ndata: [DONE]\n\n`)
   })
@@ -152,6 +155,44 @@ test('模型获授权后合成语音，本轮与后续回复均可投递同一�
     expect(speechResult).toMatch(/HTTP 422.*该音色不支持中文/)
     expect(speechResult).not.toContain('private-input')
     expect((await state()).replyResources).toHaveLength(2)
+
+    await test.step('自动配音迟到时保留原版结果，不在替换中播放，切回也不补播', async () => {
+      const session = (await state()).session!
+      await command({ type: 'session.settings', sessionId, version: session.version, settings: { ...session.settings,
+        speech: { instanceId: instances[0].instanceId, baseUrl: serviceUrl, provider: 'compatible', mode: 'play' } } })
+      failSpeech = false
+      answer = '站务员说：「末班车即将发车。」'
+      let finishVoice!: () => void, finishAnswer!: () => void
+      waitForVoice = new Promise(resolve => { finishVoice = resolve })
+      const a = await command({ type: 'generate', sessionId, version: await version() })
+      if (a.kind !== 'run') throw new Error('未开始原版生成')
+      await expect.poll(() => spoken.at(-1)).toMatchObject({ input: '末班车即将发车。' })
+      const messageId = (await state()).session!.messages.at(-1)!.id
+      const row = page.locator(`[data-message-id="${messageId}"]`), voice = row.locator('audio')
+      await expect(row.getByText('正在合成语音…')).toBeVisible()
+      await page.evaluate(() => {
+        document.addEventListener('play', () => { document.body.dataset.played = 'yes' }, true)
+      })
+      answer = '车站已经关闭。'
+      waitForAnswer = new Promise(resolve => { finishAnswer = resolve })
+      await row.getByRole('button', { name: '重新生成', exact: true }).press('Enter')
+      await expect(row.getByTestId('streaming-message')).toBeVisible()
+      await expect(row.getByText('角色语音 · 其他回复版本')).toBeVisible()
+      await expect(row.getByRole('button', { name: '取消生成语音' })).toBeEnabled()
+      finishVoice()
+      await expect(row.getByTestId('speech-attachment')).toHaveCount(0)
+      const stored = (await state()).replyResources!.find(r => r.messageId === messageId && r.versionKey === a.id)!
+      expect(stored.content.kind).toBe('audio')
+      await expect(voice).toHaveCount(0)
+      finishAnswer()
+      await expect(row.getByText(answer)).toBeVisible()
+      await expect(voice).toHaveCount(0)
+      await row.getByRole('button', { name: '上一个回复版本' }).press('Enter')
+      await expect(voice).toHaveAttribute('src', new RegExp(`${stored.content.value}\\.wav$`))
+      await voice.evaluate((element: HTMLAudioElement) => element.load())
+      await expect.poll(() => voice.evaluate((element: HTMLAudioElement) => element.duration)).toBe(0.5)
+      expect(await page.evaluate(() => document.body.dataset.played)).toBeUndefined()
+    })
   } finally {
     await app.close()
     server.closeAllConnections()

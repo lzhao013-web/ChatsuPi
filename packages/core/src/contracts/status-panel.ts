@@ -637,6 +637,7 @@ export interface StatusTurnView {
   state: 'pending' | 'failed' | 'applied' | 'skipped'; issue?: string; retryable?: boolean; actions?: StatusActionRecord[]; optionsIssue?: string
 }
 export interface StatusPanelView {
+  previousTurn?: Pick<StatusTurnView, 'state' | 'issue'>
   memberId?: string
   hasMemberFields?: boolean
   resources?: SlottedResource[]

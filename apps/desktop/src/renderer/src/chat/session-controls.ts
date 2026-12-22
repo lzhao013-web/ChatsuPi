@@ -2,7 +2,7 @@ import type { ActiveRun, ChatEvent, RunProgress } from '@chatsupi/core/chat-cont
 
 // 只有时间线订阅逐段正文和思考。导航和输入区只需要知道阶段是否改变。
 export function createRunStream() {
-  const latest = new Map<string, RunProgress>()
+  const latest = new Map<string, Extract<ChatEvent, { type: 'progress' }>>()
   const listeners = new Set<() => void>()
   return {
     subscribe(listener: () => void) {
@@ -16,7 +16,10 @@ export function createRunStream() {
         if (frame !== undefined) cancelAnimationFrame(frame)
       }
     },
-    current(run: ActiveRun): RunProgress { return latest.get(run.runId) ?? run },
+    current(run: ActiveRun): RunProgress {
+      const progress = latest.get(run.runId)
+      return progress?.sessionId === run.sessionId && progress.sequence >= run.sequence ? progress : run
+    },
     publish(event: Extract<ChatEvent, { type: 'progress' }>) {
       const phaseChanged = latest.get(event.runId)?.phase !== event.phase
       latest.set(event.runId, event)

@@ -52,6 +52,7 @@ describe('回复版本', () => {
   it('拒绝其他消息、失败候选以及缺少目标身份的命令', () => {
     const { session, runs, messageId, firstId } = fixture()
     expect(() => selectReplyVersion(session, randomUUID(), firstId, runs)).toThrow('消息不存在')
+    expect(() => selectReplyVersion(session, messageId, firstId, [{ ...runs[0], sessionId: randomUUID() }])).toThrow('已完成回复版本')
     expect(() => selectReplyVersion(session, messageId, firstId, [{ ...runs[0], replyId: randomUUID() }])).toThrow('已完成回复版本')
     expect(() => selectReplyVersion(session, messageId, firstId, [{ ...runs[0], status: 'failed' }])).toThrow('已完成回复版本')
     const command = { type: 'message.version', sessionId: session.id, version: session.version, messageId, runId: firstId }

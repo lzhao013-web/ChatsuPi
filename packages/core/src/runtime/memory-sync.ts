@@ -1,8 +1,8 @@
 import { isMemoryWrite } from './memory'
-import { resumedRunIds, resumeParent } from './checkpoint'
+import { resumeParent, type ReplyRelations } from '../contracts/reply-relations'
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
-import type { Entity, RunOperation, RunSummary, Session } from '../contracts/chat'
+import type { Entity, RunOperation, Session } from '../contracts/chat'
 import { memoryEntrySchema, memoryKey, type MemoryConfig, type MemoryEntry } from '../contracts/memory'
 import type { ToolCallRecord } from '../contracts/tools'
 import type { ToolCallView } from '../contracts/tool-view'
@@ -28,12 +28,12 @@ export interface MemorySyncPlan {
   nextEntries: Map<string, MemoryEntry[]>
 }
 
-export function memoryWriteMessageIds(session: Session, runs: readonly RunSummary[], calls: readonly ToolCallView[]): string[] {
+export function memoryWriteMessageIds(session: Session, relations: ReplyRelations, calls: readonly ToolCallView[]): string[] {
   const shared = new Set(session.scene?.options?.instances?.map(i => i.instanceId))
   const writes = new Set(calls.flatMap(call => isMemoryWrite(call) && !shared.has(call.tool.instanceId) ? [call.runId] : []))
   if (!writes.size) return []
   // 运行按创建顺序读取，一次遍历即可覆盖多次续跑。
-  for (const run of runs) {
+  for (const run of relations.runs) {
     const parent = resumeParent(run)
     if (parent && writes.has(parent)) writes.add(run.id)
   }
@@ -69,14 +69,14 @@ export function recordedMemoryChanges(calls: readonly ToolCallRecord[], bookFor:
 }
 
 export function runMemoryChanges(
-  calls: readonly ToolCallRecord[], runs: readonly RunSummary[], runId: string, entity: Entity, sessionId: string, registry: ModuleRegistry,
+  calls: readonly ToolCallRecord[], relations: ReplyRelations, runId: string, entity: Entity, registry: ModuleRegistry,
 ): MemoryChange[] {
-  const ids = resumedRunIds(runs, runId)
+  const ids = relations.resumedRunIds(runId)
   return recordedMemoryChanges(calls.filter(call => ids.has(call.runId)), (instanceId) => {
     const instance = entity.instances.find((item) => item.instanceId === instanceId)
     const config = instance && registry.memoryConfig(instance)
     if (!instance || !config) return undefined
-    return { bookId: memoryBookId(instanceId, config.scope === 'session' ? sessionId : entity.id), instanceId, bookName: instance.name, scope: config.scope }
+    return { bookId: memoryBookId(instanceId, config.scope === 'session' ? relations.sessionId : entity.id), instanceId, bookName: instance.name, scope: config.scope }
   })
 }
 
@@ -136,24 +136,22 @@ export function operationMemoryPlan(
   store: MemoryStore,
   calls: readonly ToolCallRecord[],
   entity: Entity,
-  session: Session,
   registry: ModuleRegistry,
   operation: RunOperation,
-  runs: readonly RunSummary[],
+  relations: ReplyRelations,
 ): MemorySyncPlan & { interruptedBaseline: Map<string, MemoryEntry[]>; labels: Map<string, MemoryTouch> } {
   if (operation.result.kind === 'replace') {
-    const targetId = operation.result.messageId
-    const target = session.messages.find((message) => message.id === targetId)
-    const prior = operation.retriedRunId ? runMemoryChanges(calls, runs, operation.retriedRunId, entity, session.id, registry) : []
-    const targetChanges = target?.runId ? runMemoryChanges(calls, runs, target.runId, entity, session.id, registry) : []
-    const interruptedChanges = runs.at(-1)?.status === 'interrupted' ? prior : []
+    const target = relations.saved.get(operation.result.messageId)
+    const prior = operation.retriedRunId ? runMemoryChanges(calls, relations, operation.retriedRunId, entity, registry) : []
+    const targetChanges = target ? runMemoryChanges(calls, relations, target, entity, registry) : []
+    const interruptedChanges = relations.runs.at(-1)?.status === 'interrupted' ? prior : []
     // 按时间正序组合，planMemorySync 逆序回退时会先撤销后发生的中断运行，再撤销原回复版本。
     const plan = planMemorySync(store, [...targetChanges, ...interruptedChanges], operation.trigger === 'resume' ? prior : [])
     const interruptedBaseline = interruptedChanges.length ? planMemorySync(store, interruptedChanges, []).nextEntries : new Map<string, MemoryEntry[]>()
     return { ...plan, interruptedBaseline, labels: new Map([...targetChanges, ...prior].map((change) => [change.bookId, change])) }
   }
   if (operation.trigger === 'retry' && operation.retriedRunId) {
-    const changes = runMemoryChanges(calls, runs, operation.retriedRunId, entity, session.id, registry)
+    const changes = runMemoryChanges(calls, relations, operation.retriedRunId, entity, registry)
     return { ...planMemorySync(store, changes, []), labels: new Map(changes.map((change) => [change.bookId, change])), interruptedBaseline: new Map() }
   }
   return { changed: [], skipped: [], nextEntries: new Map(), labels: new Map(), interruptedBaseline: new Map() }

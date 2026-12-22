@@ -402,13 +402,14 @@ function ActivityGroup({ segments, run, thinkingStep, displayMode, renderText, s
   </ActivityDisclosure>
 }
 
-export function ReplyActivity({ attempts, message, displayMode, state, send, busy, live, renderText, children }: Actions & {
+export function ReplyActivity({ activity, attempts, message, displayMode, state, send, busy, live, renderText, children }: Actions & {
+  activity: ReturnType<typeof import('./timeline-data').activityIndex>
   attempts: RunSummary[]; message: ChatMessage | null; displayMode: ReplyDisplayMode; live?: RunProgress; renderText: (text: string) => ReactNode; children: ReactNode
 }) {
   const adoptedRunId = message?.runId
   const latest = attempts.at(-1)
   if (!latest) return children
-  const runs = attempts.map((run) => ({ run, steps: state.runSteps.filter((step) => step.runId === run.id), calls: state.toolCalls.filter((call) => call.runId === run.id) }))
+  const runs = attempts.map(run => ({ run, steps: activity.steps.get(run.id) ?? [], calls: activity.calls.get(run.id) ?? [] }))
   const hasTools = runs.some(({ steps, calls }) => calls.length || steps.some((step) => step.toolCallIds.length))
   if (!hasTools && (attempts.length > 1 || latest.error || (latest.status !== 'running' && latest.status !== 'succeeded'))) {
     const thoughtCount = runs.reduce((count, { run, steps }) => count + replyThoughts(steps, run === latest ? live : undefined).length, 0)

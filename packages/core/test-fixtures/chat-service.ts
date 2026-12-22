@@ -15,7 +15,7 @@ import { assistant, responseStream, testModel } from './pi'
 import { ConfigFiles } from '../src/storage/config-files'
 import { processingTables } from '../src/storage/processing-store'
 import { migrateReplyResources } from '../src/storage/reply-resources'
-import { illustrationTables } from '../src/storage/illustrations'
+import { drawingJobTable, illustrationTables } from '../src/storage/illustrations'
 import { speechTables } from '../src/storage/speech'
 import { migrateMemory } from '../src/storage/memory-store'
 import { ChatService } from '../src/runtime/chat-service'
@@ -113,6 +113,7 @@ function createTestDatabase(): Database.Database & { close: () => void } {
   raw.exec(processingTables)
   raw.exec(runSnapshotTables)
   raw.exec(illustrationTables)
+  raw.exec(drawingJobTable)
   raw.exec(speechTables)
   migrateReplyResources(proxy)
   migrateMemory(proxy)

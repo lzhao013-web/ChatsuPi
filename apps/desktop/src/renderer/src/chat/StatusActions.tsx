@@ -85,7 +85,8 @@ export function CurrentStatusContent({ panel, locked, operations }: {
 }) {
   const [error, setError] = useState('')
   const [editing, setEditing] = useState(false)
-  const blocked = panel.current?.state === 'pending' || panel.current?.state === 'failed'
+  const state = (panel.current ?? panel.previousTurn)?.state
+  const blocked = state === 'pending' || state === 'failed'
   const runId = panel.current?.runId
   const replyActions = runId && panel.replyActions?.length ? panel.replyActions : undefined
   const perform = (action: StatusAction, declaredBy?: string) => {

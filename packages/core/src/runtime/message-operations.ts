@@ -1,5 +1,5 @@
 import { sceneMember } from '../contracts/chat'
-import { conversationRows } from '../contracts/conversation-rows'
+import { ReplyRelations } from '../contracts/reply-relations'
 import type { ChatCommand, Entity, MessageEntry, Session } from '../contracts/chat'
 import type { ModuleRegistry } from '../modules/registry'
 import type { ChatStore } from '../storage/chat-store'
@@ -65,22 +65,22 @@ export class MessageOperations {
       this.runs.assertMessageEditable(session.id, id)
       if (!references.has(id)) throw new Error('消息上下文引用不存在')
     }
-    const runs = this.store.executions(session.id)
-    const rows = conversationRows(session.messages, runs, this.store.dismissedRunIds(session.id))
+    const relations = new ReplyRelations(session, this.store.executions(session.id))
+    const rows = relations.rows(this.store.dismissedRunIds(session.id))
     const attempts = after ? rows.slice(rows.findIndex(row => row.id === messageId) + 1) : rows
     const dismissed = attempts.flatMap(row => row.message ? [] : row.attempts
       .filter(run => run.status !== 'running' && (after || run.afterMessageId === messageId)).map(run => run.id))
 
     // 消息可以被调序。按实际运行顺序收集各作者当前版本的写入，交给记忆同步逆序回滚。
     const calls = targets.some(message => message.runId) ? this.tools.calls(session.id) : []
-    const writes = new Set(memoryWriteMessageIds(session, runs, calls))
+    const writes = new Set(memoryWriteMessageIds(session, relations, calls))
     const authors = new Map(targets.flatMap(message => message.runId && writes.has(message.id)
       ? [[message.runId, message.speaker?.id ?? session.entityId] as const] : []))
     const entities = new Map([...new Set(authors.values())].map(id => [id, this.author(session, id)]))
-    const changes = runs.flatMap(run => {
+    const changes = relations.runs.flatMap(run => {
       const owner = authors.get(run.id)
       const entity = owner && entities.get(owner)
-      return entity ? runMemoryChanges(calls, runs, run.id, entity, session.id, this.registry) : []
+      return entity ? runMemoryChanges(calls, relations, run.id, entity, this.registry) : []
     })
     const plan = planMemorySync(this.memory, changes, [])
     for (const entity of entities.values()) if (entity) this.assertMemoryIdle(plan.nextEntries.keys(), entity)
@@ -150,16 +150,16 @@ export class MessageOperations {
         session = this.store.forMessage(session, command.messageId)
         if (this.isActive(session.id)) throw new Error('生成结束后才能切换回复版本')
         this.messageEntry(session, command.messageId)
-        const previousRunId = session.messages.find((item) => item.id === command.messageId)?.runId ?? null
-        const runs = this.store.executions(session.id)
-        selectReplyVersion(session, command.messageId, command.runId, runs)
+        const relations = new ReplyRelations(session, this.store.executions(session.id))
+        const previousRunId = relations.saved.get(command.messageId)
+        selectReplyVersion(session, command.messageId, command.runId, relations.runs)
         if (previousRunId === command.runId) {
           this.store.saveSession(session); break
         }
         const entity = this.author(session)
         const calls = this.tools.calls(session.id)
-        const revertChanges = entity && previousRunId ? runMemoryChanges(calls, runs, previousRunId, entity, session.id, this.registry) : []
-        const applyChanges = entity ? runMemoryChanges(calls, runs, command.runId, entity, session.id, this.registry) : []
+        const revertChanges = entity && previousRunId ? runMemoryChanges(calls, relations, previousRunId, entity, this.registry) : []
+        const applyChanges = entity ? runMemoryChanges(calls, relations, command.runId, entity, this.registry) : []
         const plan = planMemorySync(this.memory, revertChanges, applyChanges)
         if (entity) this.assertMemoryIdle(plan.nextEntries.keys(), entity)
         this.store.transaction(() => {
@@ -177,7 +177,7 @@ export class MessageOperations {
         this.store.saveSession(session); break
       }
       case 'execution.dismiss': {
-        const rows = conversationRows(session.messages, this.store.executions(session.id), this.store.dismissedRunIds(session.id))
+        const rows = new ReplyRelations(session, this.store.executions(session.id)).rows(this.store.dismissedRunIds(session.id))
         const card = rows.find((row) => !row.message && row.attempts.at(-1)?.id === command.runId)
         if (!card || card.attempts.some((run) => run.status === 'running')) throw new Error('只能移除已结束且没有正文的执行卡片')
         this.store.transaction(() => {

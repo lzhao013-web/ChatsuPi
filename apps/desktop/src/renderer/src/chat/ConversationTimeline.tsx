@@ -1,7 +1,7 @@
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject, type ReactNode } from 'react'
 import { ArrowDown, ArrowUp, AudioLines, Check, ChevronRight, Copy, CornerDownRight, Eye, EyeOff, GitFork, Layers3, Minimize2, Pencil, Pin, PinOff, RotateCcw, Sparkles, Trash2 } from 'lucide-react'
-import { conversationRows, defaultCompression, type SessionChatState, type ChatCommand, type RunIntent, type RunProgress, type RunSummary } from '@chatsupi/core/chat-contracts'
-import { activeSpeech, speechMessage, speechVersion } from '@chatsupi/core/speech'
+import { defaultCompression, type SessionChatState, type ChatCommand, type RunIntent, type RunProgress, type RunSummary } from '@chatsupi/core/chat-contracts'
+import { activeSpeech, speechMessage } from '@chatsupi/core/speech'
 import { SpeechAttachment, type useReplySpeech } from './ReplySpeech'
 import type { ReadingLayout } from '@chatsupi/core/appearance'
 import { resolveReplyDisplayMode } from '@chatsupi/core/configuration'
@@ -21,15 +21,13 @@ import { RegexReply } from './RegexReply'
 import { statusPanelModuleId } from '@chatsupi/core/status-panel'
 import { StatusReply } from './StatusReply'
 import { StatusDock } from './StatusDock'
-import { currentIllustration, type DrawingJob, type Illustration } from '@chatsupi/core/illustration'
+import type { DrawingJob } from '@chatsupi/core/illustration'
 import { DrawingStatus, useDrawingJobs } from './DrawingJobs'
-import type { SpeechClip, SpeechJob } from '@chatsupi/core/speech'
-import { resourceVersion, type ReplyResource } from '@chatsupi/core/entity-content'
+import { activityIndex, timelineRows, type TimelineItem } from './timeline-data'
 import { MessageResources, ResourcePlayback, ResourceValue } from './ResourceValue'
 import { MessageFooter } from './MessageFooter'
 import { AssetImage, EntityAvatar } from './Appearance'
 import { memberSettings } from './settings-targets'
-import { formatDateDivider, localDateKey } from './appearance-styles'
 import { runStatusNames as statusNames } from './transcript'
 import type { useSessionPanels } from './useSessionPanels'
 import type { Editor } from './WorkspaceDialogs'
@@ -83,43 +81,16 @@ export const ConversationTimeline = memo(function ConversationTimeline({ state, 
       copyTimer.current = setTimeout(() => setCopiedMessageId((current) => current === messageId ? null : current), 1600)
     } catch { setError('无法写入系统剪贴板，请重试。') }
   }, [setError])
-  const inlineByMessage = useMemo(() => {
-    const ids = new Set(state?.inlineResourceIds)
-    const grouped = new Map<string, ReplyResource[]>()
-    for (const resource of state?.replyResources ?? []) if (ids.has(resource.id)) {
-      const items = grouped.get(resource.messageId)
-      if (items) items.push(resource)
-      else grouped.set(resource.messageId, [resource])
-    }
-    return grouped
-  }, [state?.replyResources, state?.inlineResourceIds])
-  const illustrationsByMessage = useMemo(() => {
-    const grouped = new Map<string, Illustration[]>()
-    for (const item of history.illustrations ?? []) {
-      const list = grouped.get(item.messageId)
-      if (list) list.push(item)
-      else grouped.set(item.messageId, [item])
-    }
-    return grouped
-  }, [history.illustrations])
   const memoryWriteSet = useMemo(() => new Set(history.memoryWriteMessageIds), [history.memoryWriteMessageIds])
-  const clipsByKey = useMemo(() => {
-    const map = new Map<string, SpeechClip>()
-    for (const clip of replySpeech.clips) map.set(`${clip.messageId}:${clip.versionKey}`, clip)
-    return map
-  }, [replySpeech.clips])
-  const jobsByKey = useMemo(() => {
-    const map = new Map<string, SpeechJob>()
-    for (const job of replySpeech.jobs) map.set(`${job.messageId}:${job.versionKey}`, job)
-    return map
-  }, [replySpeech.jobs])
-  const unknownRunIds = useMemo(() => {
-    const set = new Set<string>()
-    for (const call of history.toolCalls) if (call.status === 'unknown') set.add(call.runId)
-    return set
-  }, [history.toolCalls])
-  const requestedClip = replySpeech.clips.find(c => c.id === replySpeech.playId)
-  const playingId = requestedClip && session?.messages.some(m => m.id === requestedClip.messageId && speechVersion(m) === requestedClip.versionKey && m.text === requestedClip.sourceText) ? requestedClip.id : undefined
+  const activity = useMemo(() => activityIndex(history), [history])
+  const liveActivity = useMemo(() => state === history ? activity : activityIndex(state), [state, history, activity])
+  const { clips, jobs, consumed, playId } = replySpeech
+  const rows = useMemo(() => timelineRows(history, clips, jobs, activity), [history, clips, jobs, activity])
+  const requestedClip = playId && clips.find(c => c.id === playId)
+  const playingId = requestedClip && rows.some(row => row.clip === requestedClip && row.message?.text === requestedClip.sourceText) ? requestedClip.id : undefined
+  useEffect(() => {
+    if (requestedClip && !playingId) consumed(requestedClip.id)
+  }, [consumed, requestedClip, playingId])
   const statusLocked = busy || !!active || generationBlocked
   const closeInlineEdit = useCallback((messageId: string) => {
     setInlineEditId(null)
@@ -128,22 +99,16 @@ export const ConversationTimeline = memo(function ConversationTimeline({ state, 
     })
   }, [setInlineEditId])
   const latestRun = state.executions.at(-1)
-  const rows = useMemo(() => {
-    let index = -1, previousDate = ''
-    return conversationRows(session.messages, state.executions, state.dismissedRunIds).map((row, rowIndex) => {
-      const message = row.message
-      const date = message ? localDateKey(message.createdAt) : ''
-      const dateLabel = message && date && previousDate !== date ? formatDateDivider(message.createdAt) : ''
-      if (message) previousDate = date
-      return { ...row, index: message ? ++index : -1, dateLabel, rowIndex }
-    })
-  }, [session.messages, state.executions, state.dismissedRunIds])
-  const outcome = useCallback((state: SessionChatState, attempts: RunSummary[], dismiss?: () => void) => {
+  const outcome = useCallback((state: SessionChatState, attempts: RunSummary[], currentId?: string | null, dismiss?: () => void) => {
     const latest = attempts.at(-1)
-    const unfinished = latest && ['failed', 'cancelled', 'interrupted'].includes(latest.status)
-    const unknown = attempts.some((run) => unknownRunIds.has(run.id) || (run.id === active?.runId && state.toolCalls.some((call) => call.status === 'unknown' && call.runId === run.id)))
-    const recovery = latest?.processing && <><Recovery run={latest} state={state} send={send} openCompression={() => setEditor({ kind: 'compression' })} />{unfinished && <ActivityFold key={latest.id} summary="查看这次处理记录"><ProcessingTrace run={latest} /></ActivityFold>}</>
-    const warning = unknown && <p className="warning-box my-2">有工具结果未知，外部操作可能已经发生，请先核实。</p>
+    const running = latest && latest.id === active?.runId
+    const unfinished = latest && !running && ['failed', 'cancelled', 'interrupted'].includes(latest.status)
+    const unknown = attempts.filter(run => (run.id === active?.runId ? state.toolCalls : activity.calls.get(run.id))?.some(call => call.runId === run.id && call.status === 'unknown'))
+    const recovery = unfinished && latest.processing && <>
+      <Recovery run={latest} state={state} send={send} openCompression={() => setEditor({ kind: 'compression' })} />
+      <ActivityFold key={latest.id} summary="查看这次处理记录"><ProcessingTrace run={latest} /></ActivityFold>
+    </>
+    const warning = unknown.map(run => <p key={run.id} className="warning-box my-2" role="alert">{run.id === currentId ? '本次尝试' : '此前尝试'} #{attempts.indexOf(run) + 1}：有工具结果未知，外部操作可能已经发生，请先核实。</p>)
     if (dismiss && latest && latest.status !== 'running') {
       const heading = { succeeded: '未产生最终回答', failed: '生成失败', cancelled: '生成已取消', interrupted: '生成已中断' }[latest.status]
       return <header className="execution-summary">
@@ -155,11 +120,11 @@ export const ConversationTimeline = memo(function ConversationTimeline({ state, 
         {recovery}{warning}
       </header>
     }
-    return unfinished || unknown || latest?.processing?.recovery ? <div className="reply-outcome">
+    return unfinished || unknown.length ? <div className="reply-outcome">
       {unfinished && <p className={`run-notice my-2 ${runStatusTones[latest.status]}`}>本次尝试：{statusNames[latest.status]}。{latest.error || '未完成输出默认不参与上下文。'}</p>}
       {recovery}{warning}
     </div> : null
-  }, [send, busy, unknownRunIds, active?.runId, setEditor])
+  }, [send, busy, activity, active?.runId, setEditor])
   const playback = useMemo(() => ({ playId: playingId, consumed: replySpeech.consumed }), [playingId, replySpeech.consumed])
   return <>
     <ResourcePlayback.Provider value={playback}><div className="message-column" data-image-gallery>
@@ -167,15 +132,14 @@ export const ConversationTimeline = memo(function ConversationTimeline({ state, 
         ? { kind: 'scene-settings', scene: state.scenes.find(s => s.id === session.scene!.id)! }
         : { kind: 'entity', entity: state.currentEntity })}>{session.scene ? '编辑场景与成员' : '编辑指令与资料'}</button></div>}
       {rows.map(row => {
-        const isActiveRow = active?.replyId === row.id
-        const rowIllustrations = isActiveRow ? state.illustrations?.filter(p => p.messageId === row.id) : illustrationsByMessage.get(row.id)
-        return <TimelineRow key={row.id} row={row} rowCount={rows.length}
+        const isActiveRow = row.activeRunId !== null
+        return <TimelineRow key={`${session.id}:${row.id}`} row={row} rowCount={rows.length}
           state={isActiveRow ? state : history} destinations={isActiveRow ? liveDestinations : destinations}
-          live={isActiveRow ? live : undefined} copied={copiedMessageId === row.id}
-          drawingJobs={drawings?.get(row.id)} rowIllustrations={rowIllustrations} memoryWriteSet={memoryWriteSet} clipsByKey={clipsByKey} jobsByKey={jobsByKey}
-          {...{ busy, send, setError, readingLayout, replySpeech, perform, activeInlineEdit, setInlineEditId, lockedMessage,
+          live={isActiveRow ? live : undefined} copied={copiedMessageId === row.sourceKey}
+          drawingJobs={drawings?.get(row.id)} activity={isActiveRow ? liveActivity : activity} memoryWriteSet={memoryWriteSet}
+          {...{ busy, send, setError, readingLayout, perform, activeInlineEdit, setInlineEditId, lockedMessage,
             setEditor, choose, follow, active, canSend, generationBlocked, statusPending, statusFailed, statusTurns,
-            inlineByMessage, closeInlineEdit, copyMessage, outcome, ask }} />
+            closeInlineEdit, copyMessage, outcome, ask }} />
       })}
       {latestRun?.replyId === null && outcome(state, [latestRun])}
       {state.resourceSurfaces?.map(surface => <section key={surface.instanceId} aria-label={surface.label} className="status-start-panel" data-image-gallery><div className="status-start-header"><h3>{surface.label}</h3></div><MessageResources items={surface.resources} /></section>)}
@@ -191,43 +155,41 @@ export const ConversationTimeline = memo(function ConversationTimeline({ state, 
   </>
 })
 
-type RowProps = Omit<Props, 'generation' | 'actions' | 'panels' | 'followBottom'> & Pick<Props['actions'], 'busy' | 'send' | 'setError'> &
+type RowProps = Omit<Props, 'generation' | 'actions' | 'panels' | 'replySpeech' | 'followBottom'> & Pick<Props['actions'], 'busy' | 'send' | 'setError'> &
   Pick<GenerationControls, 'active' | 'canSend' | 'generationBlocked' | 'statusPending' | 'statusFailed'> & {
     live?: RunProgress
-    row: ReturnType<typeof conversationRows>[number] & { index: number; rowIndex: number; dateLabel: string }
+    row: TimelineItem
     rowCount: number
     copied: boolean
     statusTurns: Props['panels']['statusTurns']
     destinations: ReturnType<typeof configurationDestinations>
-    inlineByMessage: Map<string, ReplyResource[]>
-    rowIllustrations?: Illustration[]
+    activity: ReturnType<typeof activityIndex>
     drawingJobs?: DrawingJob[]
     memoryWriteSet: Set<string>
-    clipsByKey: Map<string, SpeechClip>
-    jobsByKey: Map<string, SpeechJob>
     closeInlineEdit: (id: string) => void
     copyMessage: (id: string, text: string) => Promise<void>
-    outcome: (state: SessionChatState, attempts: RunSummary[], dismiss?: () => void) => ReactNode
+    outcome: (state: SessionChatState, attempts: RunSummary[], currentId?: string | null, dismiss?: () => void) => ReactNode
     ask: ReturnType<typeof useConfirm>['ask']
   }
 
 const TimelineRow = memo(function TimelineRow({ row, rowCount, live, copied, state, busy, send, setError,
   readingLayout, perform, activeInlineEdit, setInlineEditId, lockedMessage, setEditor, choose, follow,
-  active, canSend, generationBlocked, statusPending, statusFailed, statusTurns, destinations, inlineByMessage,
-  rowIllustrations, drawingJobs, memoryWriteSet, clipsByKey, jobsByKey, closeInlineEdit, copyMessage, outcome, ask }: RowProps) {
+  active, canSend, generationBlocked, statusPending, statusFailed, statusTurns, destinations, activity,
+  drawingJobs, memoryWriteSet, closeInlineEdit, copyMessage, outcome, ask }: RowProps) {
   const { currentEntity: entity, session } = state
-  const { id, message, attempts, detached, index, rowIndex, dateLabel } = row
+  const { id, message, attempts, detached, index, rowIndex, dateLabel, focus, shownAttempts, source, sourceKey, clip, speechJob, audio, copyText } = row
+  const generating = focus.kind === 'attempt' || focus.kind === 'extension'
+  const extending = focus.kind === 'extension'
   const statusLocked = busy || !!active || generationBlocked
   const openPreview = (intent: RunIntent) => setEditor({ kind: 'input-preview', intent })
-  const liveContent = (replyId: string, renderText: (text: string, streaming?: boolean) => ReactNode) => {
-    if (active?.replyId !== replyId || !live) return null
-    const run = state.executions.find(r => r.id === active.runId)
+  const liveContent = () => {
+    if (!generating || !active || !live) return null
+    const run = source
     const hold = run?.processing?.hold
-    const saved = state.runSteps.find((step) => step.runId === active.runId && step.sequence === live.sequence)
-    const extensionId = active.result.kind === 'extend' ? active.result.messageId : null
-    const extension = extensionId ? session?.messages.find((message) => message.id === extensionId) : undefined
-    const combined = extension?.author === 'model' ? extension.text + live.text : live.text
-    const statusInActivity = live.phase === 'thinking' || (live.phase === 'tools' && state.toolCalls.some(call => call.runId === active.runId))
+    const saved = activity.steps.get(active.runId)?.find(step => step.sequence === live.sequence)
+    const delta = !hold && !saved?.toolCallIds.length ? live.text : ''
+    const prefix = extending && message?.author === 'model' ? message.text : ''
+    const statusInActivity = live.phase === 'thinking' || (live.phase === 'tools' && activity.calls.has(active.runId))
     const label = live.phase === 'output' && hold ? '正在生成回复'
       : live.phase === 'tools' ? '等待模型继续回答'
       : live.phase === 'waiting' && active.result.kind === 'replace' ? '正在重新生成'
@@ -237,7 +199,7 @@ const TimelineRow = memo(function TimelineRow({ row, rowCount, live, copied, sta
         ? <ProcessingLive run={run} phase={live.phase} step={active.phase === live.phase ? active.processingStep : undefined}
           showStatus={!statusInActivity} label={label} draft={hold ? live.text : undefined} />
         : !statusInActivity && <GenerationStatus phase={live.phase} label={label} />}
-      {!hold && !saved?.toolCallIds.length && live.text && <Fragment key={live.sequence}>{renderText(combined, live.phase === 'output')}</Fragment>}
+      {(prefix || delta) && <Fragment key={live.sequence}>{renderText(prefix + delta, !!delta && live.phase === 'output')}</Fragment>}
     </div>
   }
   const destinationLinks = (runs: RunSummary[]) => runs.flatMap(run => Array.from(destinations?.get(run.id) ?? [], ([key, ref]) => <button key={`${run.id}:${key}`} type="button" className="text-button" onClick={() => {
@@ -264,8 +226,7 @@ const TimelineRow = memo(function TimelineRow({ row, rowCount, live, copied, sta
     try { await window.chatsupiSpeech.remove(sessionId, clipId) }
     catch (error) { setError(error instanceof Error ? error.message : '删除语音失败。') }
   }
-  const generating = active?.replyId === id && !((live?.phase === 'settling' || live?.phase === 'attaching') && message?.runId === active.runId)
-  const authorId=message?.speaker?.id ?? attempts.at(-1)?.speakerId ?? session.entityId
+  const authorId=message?.speaker?.id ?? source?.speakerId ?? shownAttempts.at(-1)?.speakerId ?? session.entityId
   const author=state.memberViews?.[authorId]?.entity ?? state.entities.find(e=>e.id===authorId)
   const displayMode = resolveReplyDisplayMode(author?.replyDisplayMode, session.settings.replyDisplayMode)
   const memberView=state.memberViews?.[authorId]
@@ -273,20 +234,20 @@ const TimelineRow = memo(function TimelineRow({ row, rowCount, live, copied, sta
   const rowVoice=author && activeSpeech(author,rowSession)
   const rowDrawing=author && activeDrawing(author,rowSession)
   const snapshots = statusTurns.get(id)
-  const extending = generating && active.result.kind === 'extend'
   const renderText = (text: string, streaming = false) => <RegexReply text={text} streaming={streaming} className={streaming ? 'message-text chat-prose streaming-text' : 'message-text chat-prose'}
-    depth={index < 0 ? 0 : session.messages.length - index - 1} rules={generating ? (extending && message?.author !== 'model' ? [] : active.regexRules) : session.scene ? session.scene.rulesBySpeaker?.[authorId] ?? [] : state.replyRegex.rules}
-    issue={generating ? undefined : session.scene ? session.scene.ruleIssues?.[authorId] ?? null : state.replyRegex.issue} copy={message && !generating ? (shown) => void copyMessage(id, shown) : undefined} />
+    depth={index < 0 ? 0 : session.messages.length - index - 1} rules={generating && active ? (extending && message?.author !== 'model' ? [] : active.regexRules) : session.scene ? session.scene.rulesBySpeaker?.[authorId] ?? [] : state.replyRegex.rules}
+    issue={generating ? undefined : session.scene ? session.scene.ruleIssues?.[authorId] ?? null : state.replyRegex.issue} copy={message && !generating ? (shown) => void copyMessage(sourceKey, shown) : undefined} />
   if (!message) return <article key={id} className="message-card from-assistant execution-message" aria-label="助手执行记录" data-testid="execution-message" data-reply-id={id}>
     {session.scene && <div className="message-meta"><strong>{author?.name}</strong></div>}
     {detached && <div className="message-meta">原定位消息已删除</div>}
-    {outcome(state, attempts, generating ? undefined : () => send({ type: 'execution.dismiss', sessionId: session.id, runId: attempts.at(-1)!.id }))}
-    <ReplyActivity {...{ attempts, message, state, send, busy, renderText, displayMode }} live={generating ? live : undefined}>{liveContent(id, renderText)}</ReplyActivity>
-    {!!destinations?.get(attempts.at(-1)?.id ?? '')?.size && <div className="reply-footer">{destinationLinks(attempts)}</div>}
-    <MessageResources items={inlineByMessage.get(id)?.filter(r => attempts.some(a => a.id === r.versionKey)) ?? []} />
-    {rowIllustrations?.filter(p => attempts.some(a => a.id === p.runId)).map(p => <PictureDetails key={p.id} picture={p} onAttach={() => setEditor({ kind: 'attach-image', imageId: p.id })} />)}
+    {outcome(state, attempts, shownAttempts.at(-1)?.id, generating ? undefined : () => send({ type: 'execution.dismiss', sessionId: session.id, runId: attempts.at(-1)!.id }))}
+    <ReplyActivity key={sourceKey} {...{ activity, message, state, send, busy, renderText, displayMode }} attempts={shownAttempts} live={generating ? live : undefined}>{liveContent()}</ReplyActivity>
+    {!!destinations?.get(shownAttempts.at(-1)?.id ?? '')?.size && <div className="reply-footer">{destinationLinks(shownAttempts)}</div>}
+    <MessageResources items={row.inline} />
+    {row.pictures.map(p => <PictureDetails key={`${sourceKey}:${p.id}`} picture={p} onAttach={() => setEditor({ kind: 'attach-image', imageId: p.id })} />)}
   </article>
   const entry = state.messageEntries[message.id]
+  const removeSpeechForSession = (clipId: string) => void removeSpeech(clipId, session.id)
   const role = entry.mode.kind === 'system' ? 'system' : entry.mode.role
   const roleLabel = role === 'system' ? '已移入系统区'
     : message.author === 'manual' || role !== (message.author === 'user' ? 'user' : 'assistant')
@@ -299,30 +260,24 @@ const TimelineRow = memo(function TimelineRow({ row, rowCount, live, copied, sta
   const compressionLocked = busy || !!active || statusPending || generationBlocked
   const isInlineEditing = activeInlineEdit === message.id
   const isLatestReply = rowIndex === rowCount - 1 && message.author !== 'user' && !generating
-  const voiceVersion = speechVersion(message)
-  const speechKey = `${id}:${voiceVersion}`
-  const clip = clipsByKey.get(speechKey)
-  const speechJob = jobsByKey.get(speechKey)
-  const messageInlineResources = inlineByMessage.get(id)?.filter(r => r.versionKey === voiceVersion) ?? []
-  const speechAudioResource = clip ? messageInlineResources.find(r => r.content.kind === 'audio' && r.content.value === clip.id) : undefined
-  const remainingInlineResources = speechAudioResource ? messageInlineResources.filter(r => r !== speechAudioResource) : messageInlineResources
-  const shownAttempts = attempts.filter((run) => run.id === (generating ? active.runId : message.runId))
   const content = isInlineEditing
     ? <InlineMessageEditor key={message.id} session={session} message={message} entry={entry} save={perform} close={() => closeInlineEdit(message.id)} />
     : <>
-      {message.images?.length && <div className="message-image-strip">{message.images.map(({ assetId, resourceId }, i) => <AssetImage zoomable key={resourceId} id={assetId} alt={`消息附图 ${i + 1}`} className="message-image" />)}</div>}
-      {showMeta && <div className="message-meta">{message.author === 'manual' && <strong>手动消息</strong>}{roleLabel && <span>{roleLabel}</span>}{message.edited && <span>已编辑</span>}{!entry.enabled && <span>已排除</span>}{message.status !== 'complete' && <span>未完成 · {message.status === 'cancelled' ? '取消' : '失败'}</span>}</div>}
-      <ReplyActivity {...{ message, state, send, busy, renderText, displayMode }} attempts={shownAttempts} live={generating ? live : undefined}>
-        {generating ? <>{((extending && message.author !== 'model') || shownAttempts.some(r => r.processing?.hold)) && message.text && (message.author === 'model' ? renderText(message.text) : <MarkdownContent text={message.text} className="message-text chat-prose" />)}{liveContent(id, renderText)}</>
-          : message.text && (message.author === 'model' ? renderText(message.text) : <MarkdownContent text={message.text} className="message-text chat-prose" />)}
+      {focus.kind !== 'attempt' && message.images?.length && <div className="message-image-strip">{message.images.map(({ assetId, resourceId }, i) => <AssetImage zoomable key={resourceId} id={assetId} alt={`消息附图 ${i + 1}`} className="message-image" />)}</div>}
+      {focus.kind !== 'attempt' && showMeta && <div className="message-meta">{message.author === 'manual' && <strong>手动消息</strong>}{roleLabel && <span>{roleLabel}</span>}{message.edited && <span>已编辑</span>}{!entry.enabled && <span>已排除</span>}{message.status !== 'complete' && <span>未完成 · {message.status === 'cancelled' ? '取消' : '失败'}</span>}</div>}
+      <ReplyActivity key={sourceKey} {...{ activity, message, state, send, busy, renderText, displayMode }} attempts={shownAttempts} live={generating ? live : undefined}>
+        {message.author !== 'model' && focus.kind !== 'attempt' && message.text && <MarkdownContent text={message.text} className="message-text chat-prose" />}
+        {focus.kind === 'saved' && message.author === 'model' && message.text && renderText(message.text)}
+        {liveContent()}
       </ReplyActivity>
-      {outcome(state, attempts)}
+      {focus.kind === 'saved' && source?.processing?.recovery === 'extra' && <Recovery run={source} state={state} send={send} />}
+      {outcome(state, attempts, source?.id)}
     </>
   const deleteCurrentMessage = () => void (async () => {
     const hasMemoryWrites = memoryWriteSet.has(message.id)
     if (await ask({
       title: '删除消息？',
-      description: rowIllustrations?.length || drawingJobs?.length ? '删除这条消息也将移除对应插画和绘图任务。已提交的绘图仍可能计费。' : '确定删除这条消息吗？',
+      description: row.hasIllustrations || drawingJobs?.length ? '删除这条消息也将移除对应插画和绘图任务。已提交的绘图仍可能计费。' : '确定删除这条消息吗？',
       impact: hasMemoryWrites
         ? '对应工具历史将自动排除上下文，此回复写入且未被后续修改的记忆条目也将一并回滚；原始执行记录和过去的请求快照仍保留。'
         : '对应工具历史将自动排除上下文，原始执行记录和过去的请求快照仍保留。',
@@ -341,7 +296,7 @@ const TimelineRow = memo(function TimelineRow({ row, rowCount, live, copied, sta
     <article aria-label={authorLabel} data-testid="chat-message" data-message-id={message.id} data-reply-id={message.author === 'model' ? message.id : undefined} className={`message-card ${message.author === 'user' ? 'from-user' : 'from-assistant'} ${!entry.enabled ? 'is-excluded' : ''} ${isLatestReply ? 'is-latest-reply' : ''} ${isInlineEditing ? 'is-inline-editing' : ''}`}
       onContextMenu={isInlineEditing ? undefined : (event) => {
         const menuEntries: DesktopContextMenuEntry[] = [
-          { id: 'copy', label: '复制消息', disabled: !message.text },
+          { id: 'copy', label: '复制消息', disabled: !copyText },
           { id: 'edit', label: '编辑消息', disabled: busy || locked },
           { id: 'toggle-context', label: entry.enabled ? '从上下文排除' : '恢复参与上下文', disabled: busy || locked },
           ...(canRegenerate ? [{ id: 'regenerate', label: '重新生成回复', disabled: busy || !!active || statusPending || generationBlocked || !canSend }] : []),
@@ -357,7 +312,7 @@ const TimelineRow = memo(function TimelineRow({ row, rowCount, live, copied, sta
           { id: 'delete', label: '删除消息', danger: true, disabled: busy || locked },
         ]
         void openNativeContextMenu(event, menuEntries, {
-          copy: () => void copyMessage(message.id, message.text),
+          copy: () => void copyMessage(sourceKey, copyText),
           edit: () => setInlineEditId(message.id),
           'toggle-context': () => send({ type: 'message.save', sessionId: session.id, version: session.version, messageId: message.id, text: message.text, role, enabled: !entry.enabled }),
           regenerate: () => send({ type: 'regenerate', sessionId: session.id, version: session.version, messageId: message.id }),
@@ -385,18 +340,18 @@ const TimelineRow = memo(function TimelineRow({ row, rowCount, live, copied, sta
     {message.author === 'user' && !isInlineEditing
       ? readingLayout === 'continuous' ? <div className="reading-user-text">{content}</div> : <div className="user-message-bubble" data-testid="user-message-bubble">{content}</div>
       : content}
-    <MessageResources items={remainingInlineResources} />
-    {drawingJobs?.map(job => <DrawingStatus key={job.id} sessionId={session.id} job={job} otherVersion={job.versionKey !== resourceVersion(message)} report={setError} />)}
-    {rowIllustrations?.filter(p => currentIllustration(p, message)).map(p => <PictureDetails key={p.id} picture={p} onAttach={() => setEditor({ kind: 'attach-image', imageId: p.id })} />)}
-    {active?.runId === message.runId && live?.phase === 'attaching' && attempts.find(r => r.id === message.runId) && <ProcessingLive run={attempts.find(r => r.id === message.runId)!} phase="attaching" step={active.processingStep} />}
-
-    {(clip || speechJob) && <SpeechAttachment key={`${id}:${voiceVersion}`} {...{ clip }} job={speechJob}
-      audio={speechAudioResource ? <ResourceValue result={speechAudioResource.content} label={speechAudioResource.label} playback /> : undefined}
-      stale={clip?.sourceText !== message.text} sessionId={session.id} remove={(clipId) => void removeSpeech(clipId, session.id)} report={setError} />}
-    {snapshots && <StatusReply key={message.runId} snapshots={snapshots} />}
-    {!isInlineEditing && <MessageFooter {...{ message, attempts, state, send }} busy={busy || statusPending} links={destinationLinks(shownAttempts)}
+    <MessageResources items={row.inline} />
+    {drawingJobs?.map(job => <DrawingStatus key={job.id} sessionId={session.id} job={job} otherVersion={job.versionKey !== row.versionKey} report={setError} />)}
+    {row.pictures.map(p => <PictureDetails key={`${sourceKey}:${p.id}`} picture={p} onAttach={() => setEditor({ kind: 'attach-image', imageId: p.id })} />)}
+    {focus.kind === 'saved' && active && source && live?.phase === 'attaching' && <ProcessingLive key={`processing:${sourceKey}`} run={source} phase="attaching" step={active.processingStep} />}
+    {row.otherJobs.map(job => <SpeechAttachment key={job.id} otherVersion job={job} stale={false} sessionId={session.id} remove={removeSpeechForSession} report={setError} />)}
+    {(clip || speechJob) && <SpeechAttachment key={`speech:${sourceKey}`} clip={clip} job={speechJob}
+      audio={audio ? <ResourceValue result={audio.content} label={audio.label} playback /> : undefined}
+      stale={clip?.sourceText !== message.text} sessionId={session.id} remove={removeSpeechForSession} report={setError} />}
+    {snapshots && <StatusReply key={`status:${sourceKey}`} snapshots={snapshots} />}
+    {!isInlineEditing && <MessageFooter {...{ message, row, state, send }} busy={busy || statusPending} links={destinationLinks(shownAttempts)}
       primary={<>
-        <button type="button" disabled={!message.text} className="icon-button" data-copied={copied || undefined} aria-label="复制" title={copied ? '已复制正文' : message.author === 'model' && state.replyRegex.rules.some((rule) => rule.enabled && rule.target !== 'context') ? '复制消息原文' : '复制消息'} onClick={() => void copyMessage(message.id, message.text)}>{copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}</button>
+        <button type="button" disabled={!copyText} className="icon-button" data-copied={copied || undefined} aria-label="复制" title={copied ? '已复制正文' : message.author === 'model' && state.replyRegex.rules.some((rule) => rule.enabled && rule.target !== 'context') ? '复制消息原文' : '复制消息'} onClick={() => void copyMessage(sourceKey, copyText)}>{copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}</button>
         <button type="button" disabled={busy || locked} className="icon-button" aria-label="编辑" title="编辑消息" onClick={() => setInlineEditId(message.id)}><Pencil size={14} aria-hidden="true" /></button>
         <button type="button" disabled={busy || locked} className="icon-button" aria-label="参与上下文" aria-pressed={entry.enabled} title={entry.enabled ? '模型可见，点击排除上下文' : '模型不可见，点击参与上下文'} onClick={() => send({ type: 'message.save', sessionId: session.id, version: session.version, messageId: message.id, text: message.text, role, enabled: !entry.enabled })}>{entry.enabled ? <Eye size={14} aria-hidden="true" /> : <EyeOff size={14} aria-hidden="true" />}</button>
         {state.generation.regenerate?.messageId === message.id && <button type="button" className="icon-button" aria-label="重新生成" title="重新生成回复" disabled={busy || !!active || statusPending || generationBlocked || !canSend} onClick={() => send({ type: 'regenerate', sessionId: session.id, version: session.version, messageId: message.id })}><RotateCcw size={14} aria-hidden="true" /></button>}

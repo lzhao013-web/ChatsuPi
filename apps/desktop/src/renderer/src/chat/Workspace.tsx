@@ -4,7 +4,7 @@ import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRe
 import { PreviousBackground, useSessionVisuals } from './SessionVisuals'
 import { VisualEffect } from './VisualLook'
 import { Activity, Maximize, UsersRound, BookOpen, Ellipsis, History, Layers3, Menu, PanelLeftOpen, MessageSquarePlus, Settings, Settings2, Sparkles, UserRound, X } from 'lucide-react'
-import { initialGreetings, replyVersions, type ChatCommand, type Scene, type ChatInputPreviewQuery, type RunIntent, type ContextItem, type CustomEntry, type ModuleEntry, type SessionSummary } from '@chatsupi/core/chat-contracts'
+import { initialGreetings, type ChatCommand, type Scene, type ChatInputPreviewQuery, type RunIntent, type ContextItem, type CustomEntry, type ModuleEntry, type SessionSummary } from '@chatsupi/core/chat-contracts'
 import { defaultPortraitLayout, resolveReadingTypography, type EntityAppearance } from '@chatsupi/core/appearance'
 import { speechConnection } from '@chatsupi/core/speech'
 import { useReplySpeech } from './ReplySpeech'
@@ -154,14 +154,15 @@ export function Workspace() {
   const practicePanel = useMemo(() => statusPanel && isCoursePanel(statusPanel.design), [statusPanel])
   const pendingMessage = actionPanels.find(({ panel }) => panel.current?.state === 'pending')?.panel.current?.messageId
   const statusPending = !!pendingMessage
-  const statusFailed = !!state?.statusPanels?.some(panel => panel.current?.state === 'failed')
+  const statusFailed = !!state?.statusPanels?.some(panel => panel.current?.state === 'failed' || panel.previousTurn?.state === 'failed')
   const draftPreview = useDraftPreview({ sessionId: worldBooks || state?.contextUsage?.contextWindow ? sessionId : undefined, version: sessionVersion,
     intent: composerIntent(), globalRevision: state?.global.revision, entityRevision: entity?.revision })
   const nextBooks = hasDraft ? draftPreview : state?.worldBookPreview ?? null
   const visibleBookCount = active ? active.worldBooks.length : nextBooks?.ok ? nextBooks.books.length : null
   const bookStatus = visibleBookCount === null ? nextBooks?.ok === false ? '世界书预览不可用' : '正在检查世界书'
     : `${active ? '本次生成' : '下一次预计'}有 ${visibleBookCount} 本世界书参与`
-  const userMessageId = active?.userMessageId, targetId = active && active.result.kind !== 'append' ? active.result.messageId : null
+  const userMessageId = active?.userMessageId
+  const targetId = active && (active.result.kind !== 'append' || active.trigger === 'resume') ? active.replyId : null
   const lockedMessage = useCallback((id: string | undefined) => !!id && (pendingMessage === id || userMessageId === id || targetId === id), [pendingMessage, userMessageId, targetId])
   const phase = active && (phases[active.runId] ?? active.phase)
   const activeInlineEdit = inlineEditId && session?.messages.some((item) => item.id === inlineEditId) && !lockedMessage(inlineEditId) ? inlineEditId : null
@@ -334,7 +335,7 @@ export function Workspace() {
         toggleZenMode()
         return
       }
-      if (!session || !state || busy || active || statusPending || generationBlocked || isEditableTarget(event.target)) return
+      if (!session || !state?.session || busy || active || statusPending || generationBlocked || isEditableTarget(event.target)) return
       const isBracketPrev = (event.altKey && !mod && !event.shiftKey && event.key === '[') || (mod && event.shiftKey && !event.altKey && (event.key === '[' || event.key === '{'))
       const isBracketNext = (event.altKey && !mod && !event.shiftKey && event.key === ']') || (mod && event.shiftKey && !event.altKey && (event.key === ']' || event.key === '}'))
       if (isBracketPrev || isBracketNext) {
@@ -353,13 +354,13 @@ export function Workspace() {
           }
           return
         }
-        const variants = replyVersions(last, state.executions)
-        const currentIndex = variants.findIndex((run) => run.id === last.runId)
+        const variants = state.replySelections.find(row => row.replyId === last.id)!.versionRunIds
+        const currentIndex = last.runId ? variants.indexOf(last.runId) : -1
         if (variants.length <= 1 || currentIndex < 0) return
         const targetIndex = currentIndex + direction
         if (targetIndex < 0 || targetIndex >= variants.length) return
         event.preventDefault()
-        send({ type: 'message.version', sessionId: session.id, version: session.version, messageId: last.id, runId: variants[targetIndex].id })
+        send({ type: 'message.version', sessionId: session.id, version: session.version, messageId: last.id, runId: variants[targetIndex] })
         return
       }
       const isRegenerate = ((event.altKey && !mod && !event.shiftKey) || (mod && event.shiftKey && !event.altKey)) && event.key.toLowerCase() === 'r'

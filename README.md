@@ -82,6 +82,7 @@ bun run package         # 打包当前平台桌面应用
 
 - [设计原则](doc/design-principles.md)：交互原则、模块边界、上下文编译和生成链路。
 - [配置与存储分层](doc/configuration-design.md)：全局、实体、会话与运行快照的数据归属，以及持久化、迁移与备份说明。
+- [回复版本、生成生命周期与模块产出归属](doc/reply-lifecycle-design.md)：说明回复展示、版本变更和模块协作的规则，列出实现入口与验收场景。
 
 ### 功能与开发指南
 

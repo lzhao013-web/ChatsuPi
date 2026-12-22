@@ -162,6 +162,45 @@ test('导入成品，候选稿按需查看，定稿、字段与记录跟随版�
   expect(requests[8].body).toContain(final); expect(requests[8].body).not.toContain('留存值3')
 })
 
+test('有定稿步骤时，重新生成和重试隐藏旧正文，取消或失败后恢复，续写保留原文', async () => {
+  await send('请写一句报名通知。'); await idle()
+  const reply = page.getByRole('article', { name: '纸上编辑室的回复' })
+  const original = reply.getByText(final, { exact: true }), live = reply.getByTestId('streaming-message')
+  const note = reply.getByRole('button', { name: '查看校对札记', exact: true })
+  const copy = reply.getByRole('button', { name: '复制', exact: true })
+  await expect(original).toBeVisible()
+  await expect(note).toBeVisible()
+
+  pause = '前'
+  await reply.getByRole('button', { name: '重新生成', exact: true }).click()
+  await expect(live.getByTestId('generation-status')).toHaveText('编前提要')
+  await expect(original).not.toBeVisible()
+  await expect(note).toHaveCount(0)
+  await expect(copy).toBeDisabled()
+  await expect(reply.getByRole('button', { name: /处理记录.*正文已修订/ })).toHaveCount(0)
+  await page.getByRole('button', { name: '停止生成' }).click(); await idle()
+  await expect(original).toBeVisible()
+  await expect(note).toBeVisible()
+  await expect(copy).toBeEnabled()
+
+  pause = '核'; broken = '改'
+  await page.getByRole('button', { name: '重试', exact: true }).click()
+  await expect(live.getByTestId('generation-status')).toHaveText('校对台')
+  await expect(original).not.toBeVisible()
+  await expect(note).toHaveCount(0)
+  await live.getByRole('button', { name: '查看未定稿' }).press('Enter')
+  await expect(live.getByText(raw, { exact: true })).toBeVisible()
+  pause = null; release?.(); await idle()
+  await expect(reply.getByRole('button', { name: '只重试定稿' })).toBeVisible()
+  await expect(original).toBeVisible()
+
+  broken = null; pause = '改'
+  await reply.getByRole('button', { name: '续写', exact: true }).click()
+  await expect(live.getByTestId('generation-status')).toHaveText('定稿')
+  await expect(original).toBeVisible()
+  pause = null; release?.(); await idle()
+})
+
 test('处理步骤只把显式选择的公开内容交给本步模型，来源停用时不发送', async () => {
   const initial = await state(), entity = initial.currentEntity!
   const character = initial.modules.find(m => m.moduleId === 'character')!, id = randomUUID()
@@ -291,6 +330,29 @@ test('临时替换只对本轮生效，附文失败不挡正文，设置可单�
   const legend = page.getByText('输出与去向', { exact: true }); await legend.scrollIntoViewIfNeeded()
   const editor = page.locator('.processor-editor'); expect(await editor.evaluate(e => e.scrollWidth <= e.clientWidth + 1)).toBe(true)
   await captureWindow(app, test.info().outputPath('editor-narrow.png'))
+})
+
+test('重试附加处理只针对已采用的版本，切回旧版仍能补跑，不重发主请求', async () => {
+  const entity = (await state()).currentEntity!
+  entity.instances.at(-1)!.enabled = false
+  await saveEntity(entity)
+  broken = '核'
+  const first = await send('生成两版公告。'); await idle()
+  const row = page.getByRole('article', { name: '纸上编辑室的回复' })
+  const retry = row.getByRole('button', { name: '重试附加处理' })
+  await expect(retry).toBeVisible()
+  broken = null
+  await row.getByRole('button', { name: '重新生成', exact: true }).press('Enter'); await idle()
+  await expect(row.getByTestId('reply-versions')).toContainText('2 / 2')
+  await expect(retry).toHaveCount(0)
+  const count = requests.length
+  await row.getByRole('button', { name: '上一个回复版本' }).press('Enter')
+  await expect(row.getByTestId('reply-versions')).toContainText('1 / 2')
+  await expect(retry).toBeVisible()
+  await retry.press('Enter'); await idle()
+  await expect(row.getByRole('button', { name: '查看校对札记' })).toBeVisible()
+  expect(kinds().slice(count)).toEqual(['核'])
+  expect((await state()).session!.messages.at(-1)?.runId).toBe(first)
 })
 
 test('停止前处理不发主请求，前后处理共用本轮预算，补跑重新计数', async () => {

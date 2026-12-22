@@ -70,6 +70,6 @@ export class SessionPresentation {
     }
   }
   distribute(resources: readonly ReplyResource[]) {
-    return { replyResources: resources, inlineResourceIds: routeResources(resources, this.outlets).map(r => r.id), resourceSurfaces: this.surfaces }
+    return { inlineResourceIds: routeResources(resources, this.outlets).map(r => r.id), resourceSurfaces: this.surfaces }
   }
 }

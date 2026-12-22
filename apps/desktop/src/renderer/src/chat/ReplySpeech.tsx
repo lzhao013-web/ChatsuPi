@@ -49,7 +49,8 @@ function DirectionDetails({ diagnostic }: { diagnostic: SpeechDirectionDiagnosti
   </div>
 }
 
-export function SpeechAttachment({ clip, job, stale, sessionId, audio, remove, report }: {
+export function SpeechAttachment({ clip, job, stale, sessionId, audio, remove, report, otherVersion }: {
+  otherVersion?: boolean
   clip?: SpeechClip; job?: SpeechJob; stale: boolean; sessionId: string; audio?: ReactNode
   remove: (clipId: string) => void; report: (error: string) => void
 }) {
@@ -61,7 +62,7 @@ export function SpeechAttachment({ clip, job, stale, sessionId, audio, remove, r
     finally { setDownloading(false) }
   }
   return <div className="speech-attachment" data-testid="speech-attachment">
-    <div className="speech-attachment-heading"><strong><AudioLines size={14} aria-hidden="true" />角色语音</strong>
+    <div className="speech-attachment-heading"><strong><AudioLines size={14} aria-hidden="true" />角色语音{otherVersion && ' · 其他回复版本'}</strong>
       {clip && <div className="flex items-center gap-1">
         <button type="button" className="icon-button" aria-label="下载语音" title="下载语音" disabled={downloading} onClick={() => void download(clip.id)}><Download size={14} aria-hidden="true" /></button>
         <button type="button" className="icon-button" aria-label="删除语音" title="删除语音" onClick={() => remove(clip.id)}><Trash2 size={14} aria-hidden="true" /></button>

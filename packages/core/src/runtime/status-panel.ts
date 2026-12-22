@@ -1,6 +1,6 @@
 import { acceptsCurrentResource, currentResources } from '../contracts/entity-content'
 import { z } from 'zod'
-import type { Entity, ResultTarget, Session } from '../contracts/chat'
+import { savedModelReply, type Entity, type ResultTarget, type Session } from '../contracts/chat'
 import type { RunBudget } from '../contracts/configuration'
 import { statusResourcePresentation, resolvePanelContent, applyStatusChanges, panelToolName, panelUpdateSchema, panelChangeInputIssue, writableStatusField, statusValidationMessage, statusContextText, statusNumberMax, statusValues, statusStateKey, availableReplyActions, evaluateStatusAction, replyActionDeclarationSchema, statusFieldAllowsModelAction,
   matchesStatus, parseStatusTemplate, sceneMemberFields, panelUpdateInstructions, type PanelTarget, type PanelProposal, type StatusActionRecord, type StatusPanelView, type StatusTemplateNode, type StatusTurnView, type StatusValues } from '../contracts/status-panel'
@@ -88,7 +88,7 @@ export function sessionStatus(store: StatusStore, registry: ModuleRegistry, enti
       return next
     }
     const initial = resolved(edits.initial ?? {})
-    selected ??= session.messages.flatMap(({ id, status, runId, author, speaker }) => (!session.scene || !speaker || speaker.id === entity.id) && status === 'complete' && author === 'model' && runId ? [{ id, runId }] : [])
+    selected ??= session.messages.filter(savedModelReply).filter(m => m.status === 'complete' && (!session.scene || !m.speaker || m.speaker.id === entity.id))
     records ??= store.selected(selected.map(m => m.runId))
     const recordFor = (id: string) => records!.get(id)?.find(r => r.instanceId === instanceId && r.groupId === groupId)
     const turns: StatusTurnView[] = []

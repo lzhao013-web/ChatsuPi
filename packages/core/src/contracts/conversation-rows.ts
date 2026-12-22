@@ -3,7 +3,7 @@ import type { ChatMessage, RunSummary } from './conversation'
 interface ReplyRow { id: string; message: ChatMessage | null; attempts: RunSummary[]; detached: boolean }
 
 /** 已有回复跟随消息排序。无正文卡片只展示未移除的尝试，定位消息删除后仅保留仍在运行的尝试。 */
-export function conversationRows(messages: ChatMessage[], executions: RunSummary[], dismissedRunIds: string[] = []): ReplyRow[] {
+export function conversationRows(messages: readonly ChatMessage[], executions: readonly RunSummary[], dismissedRunIds: readonly string[] = []): ReplyRow[] {
   const owners = new Map<string, RunSummary[]>()
   for (const run of executions) if (run.replyId !== null) {
     const attempts = owners.get(run.replyId) ?? []

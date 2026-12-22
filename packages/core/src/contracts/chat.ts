@@ -29,6 +29,7 @@ export * from './compression'
 export * from './conversation'
 export type * from './request-snapshot'
 export { conversationRows } from './conversation-rows'
+export type { ReplyFocus, ReplySelection } from './reply-selection'
 export type { GrantChoice, ToolApproval, ToolApprovalOption, ToolAuthorization, ToolCallRecord, ToolGrant, ToolGroup, ToolInfo, RunStep, SearchProvider } from './tools'
 
 import { worldBookIds, type WorldBook, type WorldBookPreview } from './world-books'
@@ -131,6 +132,7 @@ interface FullDetails { toolCalls: ToolCallRecord[]; toolGroups: ContextToolGrou
 
 export type SessionChatState<Details extends WorkspaceDetails = WorkspaceDetails> = ChatView & Details & {
   dismissedRunIds: string[]
+  replySelections: readonly import('./reply-selection').ReplySelection[]
   selection: 'session'; session: Session; currentEntity: Entity; messageEntries: Record<string, MessageEntry>; unavailableSessionEntityId: null
   sessionModel: ModelSettings; sessionThinking: SessionThinkingState; contextUsage: ContextWindowInfo & { estimatedInputTokens: number | null; tokensBySource: Record<string, number> }
 }

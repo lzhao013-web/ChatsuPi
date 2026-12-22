@@ -1,5 +1,5 @@
 import { resourceVersion, type ReplyResource } from '../contracts/entity-content'
-import type { Entity, ResultTarget, Session } from '../contracts/chat'
+import { savedModelReply, type Entity, type ResultTarget, type Session } from '../contracts/chat'
 import { imageSources } from '../contracts/illustration'
 import type { MemoryEntry } from '../contracts/memory'
 import type { ModuleRegistry } from '../modules/registry'
@@ -16,7 +16,7 @@ export function sessionModules(memory: MemoryStore, status: StatusStore, base: M
   const hidden = new Set(session.context.hiddenMessages)
   const enabled = new Set(session.context.entries.flatMap(e => e.enabled && e.source.kind === 'message' && !hidden.has(e.source.messageId) ? [e.source.messageId] : []))
   // 只读最近一条已采用的本成员回复；缺值时不拼接更早版本的字段。
-  const latest = session.messages.findLast(m => m.id !== target && m.runId && m.status === 'complete' && m.author === 'model' && enabled.has(m.id) && (m.speaker?.id ?? entity.id) === entity.id)
+  const latest = session.messages.findLast(m => m.id !== target && savedModelReply(m) && m.status === 'complete' && enabled.has(m.id) && (m.speaker?.id ?? entity.id) === entity.id)
   let fields: ReturnType<ProcessingStore['retained']> | undefined
   const publicField = (id: string, key: string) => {
     if (!latest?.runId) return undefined

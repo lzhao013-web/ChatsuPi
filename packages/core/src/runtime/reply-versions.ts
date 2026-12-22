@@ -1,29 +1,24 @@
 import { initialGreetings, replyVersions, type ChatMessage, type RunSummary, type Session } from '../contracts/chat'
 import type { ContextToolGroup, ToolGroup } from '../contracts/tools'
-import { resumeParent } from './checkpoint'
+import { resumeParent, type ReplyRelations } from '../contracts/reply-relations'
 
 /** 工具归属取自运行，不随插入位置变化。无正文卡片没有可切换的版本，仍按逐组选择处理。 */
-export function versionToolGroups(session: Session, runs: readonly RunSummary[], groups: readonly ToolGroup[]): ContextToolGroup[] {
+export function versionToolGroups(session: Session, relations: ReplyRelations, groups: readonly ToolGroup[]): ContextToolGroup[] {
   if (!groups.length) return []
-  const replies = new Set<string>(), adopted = new Set<string>()
-  for (const message of session.messages) if (message.author === 'model' && message.runId) {
-    replies.add(message.id)
-    adopted.add(message.runId)
-  }
+  const { runs, byId, saved } = relations
+  const adopted = new Set(saved.values())
   // 按创建顺序倒推，只继承断点续跑的前序批次，不跨过从头重试。
-  const owners = new Map<string, RunSummary>()
   for (let i = runs.length - 1; i >= 0; i--) {
     const run = runs[i]
-    owners.set(run.id, run)
     const parent = resumeParent(run)
     if (parent && adopted.has(run.id)) adopted.add(parent)
   }
   const history: ContextToolGroup[] = []
   for (const group of groups) {
-    const run = owners.get(group.runId)
+    const run = byId.get(group.runId)
     if (session.scene && run?.speakerId !== session.entityId) continue
     const replyId = run?.replyId ?? null
-    const otherVersion = replyId !== null && replies.has(replyId) && !adopted.has(group.runId)
+    const otherVersion = replyId !== null && saved.has(replyId) && !adopted.has(group.runId)
     history.push({ ...group, replyId, ...(otherVersion && { otherVersion: true }) })
   }
   return history
@@ -33,10 +28,10 @@ export function rememberReplyEdit(message: ChatMessage): void {
   if (message.edited && message.runId) (message.replyEdits ??= {})[message.runId] = message.text
 }
 
-export function selectReplyVersion(session: Session, messageId: string, runId: string, runs: RunSummary[]): void {
+export function selectReplyVersion(session: Session, messageId: string, runId: string, runs: readonly RunSummary[]): void {
   const message = session.messages.find((message) => message.id === messageId)
   if (!message) throw new Error('消息不存在')
-  const candidate = replyVersions(message, runs).find((run) => run.id === runId)
+  const candidate = replyVersions(message, runs).find(run => run.sessionId === session.id && run.id === runId)
   if (!candidate) throw new Error('此运行不是这条消息的已完成回复版本')
   if (message.runId === runId) return
   rememberReplyEdit(message)
