@@ -80,7 +80,7 @@ export function shareRandomSources(content: Source & ShareResources, catalog: Mo
   return { names, dynamic, rename: (map: Map<string, string>) => rewrites.forEach(apply => apply(map)) }
 }
 
-const units = { worldBooks: '本世界书', statusPanels: '个状态面板', imagePresets: '个绘图预设', voiceLibrary: '个音色', models: '个处理模型' }
+const units = { worldBooks: '本世界书', statusPanels: '个状态面板', imagePresets: '个绘图预设', speechPresets: '个语音预设', voiceLibrary: '个音色', models: '个处理模型' }
 type Kind = keyof typeof units
 type Binding = { kind: Kind; ids: string[]; label: string; apply: (map: (id: string) => string | null) => void }
 
@@ -125,6 +125,9 @@ export function shareReferences(content: Source, catalog: ModuleDescriptor[], di
         case 'drawing':
           single('imagePresets', value === '' ? '' : z.uuid().parse(value), id => { config[field] = id ?? '' })
           break
+        case 'speech':
+          if (value !== undefined) single('speechPresets', z.uuid().nullable().parse(value), id => { config[field] = id })
+          break
         case 'voice':
           single('voiceLibrary', z.uuid().nullable().parse(value), id => { config[field] = id })
           break
@@ -168,7 +171,7 @@ export function shareReferences(content: Source, catalog: ModuleDescriptor[], di
       bindings.push({ kind: 'worldBooks', ids, label: `初始会话「${item.title}」`, apply: map => { member.resourceSelections![instance] = ids.flatMap(id => map(id) ?? []) } })
     }
   }
-  const ids = { worldBooks: new Set<string>(), statusPanels: new Set<string>(), imagePresets: new Set<string>(), voiceLibrary: new Set<string>(), models: new Set<string>() }
+  const ids = { worldBooks: new Set<string>(), statusPanels: new Set<string>(), imagePresets: new Set<string>(), speechPresets: new Set<string>(), voiceLibrary: new Set<string>(), models: new Set<string>() }
   for (const binding of bindings) for (const id of binding.ids) ids[binding.kind].add(id)
   return { bindings, ids, panels, processors }
 }
@@ -185,6 +188,7 @@ export function shareSummary(resources: ShareResources) {
     resources.randomSources?.length && `${resources.randomSources.length} 个随机源`,
     styles(resources).length && `${styles(resources).length} 个状态面板`,
     resources.imagePresets?.length && `${resources.imagePresets.length} 个绘图预设`,
+    resources.speechPresets?.length && `${resources.speechPresets.length} 个语音预设`,
     resources.voiceLibrary?.length && `${resources.voiceLibrary.length} 个音色`,
     resources.recordings && `${Object.keys(resources.recordings).length} 段参考录音`].filter(Boolean).join('、')
 }
@@ -197,7 +201,7 @@ export function shareImport(content: Source & ShareResources, catalog: ModuleDes
   }
   const warnings: string[] = []
   const affected = new Set<string>(), modelUsers = new Set<string>()
-  for (const kind of ['worldBooks', 'statusPanels', 'imagePresets', 'voiceLibrary', 'models'] as const) {
+  for (const kind of ['worldBooks', 'statusPanels', 'imagePresets', 'speechPresets', 'voiceLibrary', 'models'] as const) {
     const supplied = kind === 'statusPanels' ? styles(content) : kind === 'models' ? [] : content[kind] ?? []
     for (const item of supplied) if (!missing[kind].delete(item.id)) throw new Error(`文件包含未引用的${units[kind].slice(1)}「${item.name}」。`)
     const library = kind === 'statusPanels' ? styles(global) : global[kind] ?? []

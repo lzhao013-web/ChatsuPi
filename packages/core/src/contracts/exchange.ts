@@ -7,7 +7,7 @@ import { imageLibrarySchema, imagePresetSchema } from './illustration'
 import { randomSourcesSchema } from './random-sources'
 import { worldBookSchema } from './world-books'
 import { statusPanelLibrarySchema } from './status-panel'
-import { speechReferenceLimit, voicePresetSchema } from './speech'
+import { speechReferenceLimit, speechPresetSchema, voicePresetSchema } from './speech'
 import { presetContentSchema, type GlobalPreset, type ModuleDescriptor, type ModuleTemplate } from './presets'
 import { sceneFileInstances } from './share-resources'
 import { checkInitialSessions, initialImageIds, initialSessionSchema } from './initial-sessions'
@@ -27,12 +27,13 @@ const resources = z.strictObject({
   randomSources: randomSourcesSchema.optional(),
   worldBooks: z.array(worldBookSchema).optional(), statusPanels: statusPanelLibrarySchema.optional(),
   imagePresets: z.array(imagePresetSchema.refine(preset => !preset.draftModelProfileId, '绘图预设不能指定本机描述模型。')).optional(),
+  speechPresets: z.array(speechPresetSchema).optional(),
   voiceLibrary: z.array(voicePresetSchema).optional(),
   recordings: z.record(z.uuid(), z.string().min(1).max(4 * Math.ceil(speechReferenceLimit / 3))).optional(),
 })
 export type ShareResources = z.infer<typeof resources>
 function checkAssets(content: ShareResources & { images: Record<string, string> }, refs: Set<string>, ctx: z.RefinementCtx) {
-  for (const items of [content.worldBooks, content.imagePresets, content.voiceLibrary]) {
+  for (const items of [content.worldBooks, content.imagePresets, content.speechPresets, content.voiceLibrary]) {
     if (items && new Set(items.map(item => item.id)).size !== items.length) ctx.addIssue({ code: 'custom', message: '文件中的资源 ID 重复。' })
   }
   for (const id of initialImageIds(content)) refs.add(id)

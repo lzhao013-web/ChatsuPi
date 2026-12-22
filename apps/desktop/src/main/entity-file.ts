@@ -41,10 +41,12 @@ function resources(source: Parameters<typeof shareReferences>[0], modules: Modul
     const { wf } = inspectWorkflow(preset.workflow, preset.outputNode, preset.bindings)
     if (containsCredential(wf)) throw new Error(`绘图预设「${preset.name}」的工作流中含有凭据字段，请清空后再导出。`)
   }
+  const speechPresets = global.speechPresets?.filter(item => ids.speechPresets.has(item.id)) ?? []
   const voices = global.voiceLibrary?.filter(item => ids.voiceLibrary.has(item.id)) ?? []
   if (worldBooks.length !== ids.worldBooks.size) throw new Error('所选世界书已不存在，请重新选书后导出。')
   if (statusPanels.flatMap(group => group.styles).length !== ids.statusPanels.size) throw new Error('所选状态面板已不存在，请重新选择后导出。')
   if (imagePresets.length !== ids.imagePresets.size) throw new Error('所选绘图预设已不存在，请重新选择后导出。')
+  if (speechPresets.length !== ids.speechPresets.size) throw new Error('所选语音预设已不存在，请重新选择后导出。')
   if (voices.length !== ids.voiceLibrary.size) throw new Error('所选音色已不存在，请重新选择后导出。')
   return {
     privateVoices: voices.filter(privateVoice),
@@ -70,7 +72,7 @@ function resources(source: Parameters<typeof shareReferences>[0], modules: Modul
       const attached: ShareResources = {
         ...(randomSources.length && { randomSources }),
         ...(worldBooks.length && { worldBooks }), ...(statusPanels.length && { statusPanels }),
-        ...(imagePresets.length && { imagePresets }), ...(voiceLibrary.length && { voiceLibrary }),
+        ...(imagePresets.length && { imagePresets }), ...(speechPresets.length && { speechPresets }), ...(voiceLibrary.length && { voiceLibrary }),
         ...(Object.keys(recordings).length && { recordings }),
       }
       return { ...attached, images: pictures }

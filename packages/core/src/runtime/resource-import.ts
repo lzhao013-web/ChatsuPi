@@ -140,16 +140,18 @@ export function restoreResources(content: Content, catalog: ModuleDescriptor[], 
   const books = mergeItems(content.worldBooks, global.worldBooks)
   const drawings = mergeItems(content.imagePresets, global.imagePresets?.map(portableImagePreset))
   const panels = mergePanels(content.statusPanels, global.statusPanels)
+  const speech = mergeItems(content.speechPresets, global.speechPresets)
   const voices = restoreVoices(content, global, store)
-  const replacements = { worldBooks: books.ids, imagePresets: drawings.ids, statusPanels: panels.ids, voiceLibrary: voices.ids, models: new Map<string, string>() }
+  const replacements = { worldBooks: books.ids, imagePresets: drawings.ids, speechPresets: speech.ids, statusPanels: panels.ids, voiceLibrary: voices.ids, models: new Map<string, string>() }
   for (const { kind, apply } of bindings) apply(id => missing[kind].has(id) ? null : replacements[kind].get(id) ?? id)
   for (const update of updates) update.apply()
   remapPanelKeys(content, panels.groupIds, panelSources)
-  if (!sources.added.length && !books.added.length && !drawings.added.length && !voices.added.length && !panels.changed) return global
+  if (!sources.added.length && !books.added.length && !drawings.added.length && !speech.added.length && !voices.added.length && !panels.changed) return global
   const next = { ...global, revision: global.revision + 1 }
   if (sources.added.length) next.randomSources = [...global.randomSources ?? [], ...sources.added]
   if (books.added.length) next.worldBooks = [...global.worldBooks ?? [], ...books.added]
   if (drawings.added.length) next.imagePresets = [...global.imagePresets ?? [], ...drawings.added]
+  if (speech.added.length) next.speechPresets = [...global.speechPresets ?? [], ...speech.added]
   if (voices.added.length) next.voiceLibrary = [...global.voiceLibrary ?? [], ...voices.added]
   if (panels.changed) next.statusPanels = panels.groups
   store.configs.saveGlobal(next)

@@ -78,7 +78,7 @@ export function characterSpeech(synthesize?: SynthesizeSpeech): ModuleDefinition
   return {
     moduleId: speechModuleId, name: '角色语音', version: '1.2.0', configVersion: speechConfigVersion, repeatable: false,
     configSchema: speechModuleConfig, defaultConfig: { voiceId: null, primaryAliases: '', speakers: [] },
-    shareBindings: { voiceId: 'voice', speakers: 'cast' },
+    shareBindings: { presetId: 'speech', voiceId: 'voice', speakers: 'cast' },
     globalSettings: { editor: 'speech-service', label: '语音合成', description: '管理语音预设和角色音色。', saveMode: 'global' },
     publishContent: config => [{ key: 'aliases', label: '主音色别名', kind: 'text', value: config.primaryAliases }],
     ...(synthesize && { contributeTools: (config, scope) => [speechTool(config, scope, synthesize)] }),

@@ -41,13 +41,14 @@ describe('场景分享文件', () => {
     const content = { ...file.content, worldBooks: [book], options: { instances: [{ ...module, config: { bookIds: [book.id] } }] } }
     expect(() => shareImport(content, [], { models: [] })).toThrow('未引用')
   })
-  it('不允许夹带未引用的随机源、面板、音色、录音或绘图预设', () => {
+  it('不允许夹带未引用的随机源、面板、音色、录音、绘图或语音预设', () => {
     const id = crypto.randomUUID(), name = '不应写入的资源'
     for (const resources of [
       { randomSources: [{ id, name, entries: [{ text: '晴', weight: 1 }] }] },
       { statusPanels: [{ id, fields: [], styles: [{ id, name, html: '' }] }] },
       { voiceLibrary: [{ id, name, note: '', transcript: '', reference: null }] },
       { imagePresets: [{ id, name, service: 'openai' as const, model: 'gpt-image-1' }] },
+      { speechPresets: [{ id, name, provider: 'openai' as const, model: 'tts-1' }] },
     ]) expect(() => shareImport({ ...file.content, ...resources }, [], { models: [] })).toThrow('未引用')
     const withAudio = (recordings: Record<string, string>) => chatCommandSchema.safeParse({ type: 'scene.import', file: { ...file, content: { ...file.content, recordings } } })
     expect(withAudio({ [id]: 'YWJj' }).success).toBe(false)

@@ -244,15 +244,17 @@ test('配套资源随实体和场景跨库导入，参考录音需选择，冲�
   })
   const voice = { id: randomUUID(), name: '船长', note: '', transcript: '私有逐字稿', reference }
   const cloud = { id: randomUUID(), name: '船员', note: '', transcript: '', reference: null, remote: { provider: 'openai' as const, voiceId: 'alloy' } }
+  const speech = { id: randomUUID(), name: '船长配音', provider: 'local' as const, baseUrl: 'http://127.0.0.1:9000', model: 'drama3' }
   const processingModel = { ...sender.global.models[0], id: randomUUID(), name: '摘要模型' }
   await command({ type: 'global.save', config: { ...sender.global, models: [...sender.global.models, processingModel], worldBooks: [book], statusPanels: [group], voiceLibrary: [voice, cloud],
+    speechPresets: [speech, { ...speech, id: randomUUID(), name: '未选语音' }],
     imagePresets: [{ ...preset, draftModelProfileId: sender.global.defaultModelProfileId }, { ...preset, id: randomUUID(), name: '未选预设' }] } })
   const panel = { moduleId: 'status-panel', configVersion: 2, name: '日志', enabled: true, instanceId: randomUUID(), config: { styleId: style.id, initialValues: { day: 7 } } }
   const processor = sender.modules.find(m => m.moduleId === 'before-generation')!
   const step = { ...processor.defaultConfig.step as object, model: processingModel.id, contentInputs: [{ source: { $instance: panel.instanceId }, key: `${group.id}:day` }] }
   const instances = [bookModule(book.id), panel,
     { moduleId: 'illustration', configVersion: 1, name: '插画', enabled: false, instanceId: randomUUID(), config: { presetId: preset.id, model: '', ratio: '', permanent: '', extras: [] } },
-    { moduleId: 'character-speech', configVersion: 2, name: '语音', enabled: true, instanceId: randomUUID(), config: { voiceId: voice.id, primaryAliases: '', speakers: [{ id: randomUUID(), name: '船员', aliases: '', voiceId: cloud.id }] } },
+    { moduleId: 'character-speech', configVersion: 2, name: '语音', enabled: true, instanceId: randomUUID(), config: { presetId: speech.id, voiceId: voice.id, primaryAliases: '', speakers: [{ id: randomUUID(), name: '船员', aliases: '', voiceId: cloud.id }] } },
     { moduleId: 'visual-link', configVersion: 1, name: '画面', enabled: true, instanceId: randomUUID(), config: { design: { scenes: [], rules: [{ name: '启航', when: [{ ref: { source: { $instance: panel.instanceId }, key: `${group.id}:day` }, op: 'eq', value: 7 }], set: { effect: 'rain' } }] } } },
     { moduleId: processor.moduleId, configVersion: processor.configVersion, name: '摘要', enabled: true, instanceId: randomUUID(), config: { step } },
   ]
@@ -277,6 +279,7 @@ test('配套资源随实体和场景跨库导入，参考录音需选择，冲�
   const sceneFile: SceneFile = JSON.parse(await exportFile(true, scene.sceneId))
   const json = await exportFile(true), file: EntityFile = JSON.parse(json)
   expect(json).not.toContain(sender.global.defaultModelProfileId); expect(json).not.toContain('未选')
+  expect(file.content.speechPresets).toEqual([speech]); expect(sceneFile.content.speechPresets).toEqual([speech])
   expect(file.content.imagePresets).toEqual([preset]); expect(file.content.voiceLibrary).toEqual([voice, cloud])
   expect(sceneFile.content.statusPanels).toEqual([{ ...group, styles: [style] }])
   const original = (await load()).global
@@ -284,7 +287,7 @@ test('配套资源随实体和场景跨库导入，参考录音需选择，冲�
   expect((await load()).global).toEqual(original)
   await app.close(); await launch(join(profile, 'recipient'))
   const local = { ...group, fields: [{ ...group.fields[0], label: '本机进度' }] }
-  await command({ type: 'global.save', config: { ...(await load()).global, statusPanels: [local], voiceLibrary: [{ ...cloud, name: '本机音色' }] } })
+  await command({ type: 'global.save', config: { ...(await load()).global, statusPanels: [local], speechPresets: [{ ...speech, name: '本机配音' }], voiceLibrary: [{ ...cloud, name: '本机音色' }] } })
   const before = (await load()).global
   const input = { type: 'entity.import' as const, file, modelProfileId: before.defaultModelProfileId, userPersonaId: null, name: '航海' }
   const broken = structuredClone(file)
@@ -307,7 +310,10 @@ test('配套资源随实体和场景跨库导入，参考录音需选择，冲�
   expect(global.revision).toBe(before.revision + 1); expect(global.statusPanels![0]).toEqual(local)
   expect(global.worldBooks).toEqual([book]); expect(global.imagePresets).toEqual([preset]); expect(global.voiceLibrary).toHaveLength(3)
   expect(copy.instances[1].config.styleId).toBe(global.statusPanels![1].styles[0].id)
-  expect(copy.instances[3].config).toMatchObject({ voiceId: voice.id, speakers: [{ voiceId: global.voiceLibrary!.find(v => v.name === cloud.name)!.id }] })
+  expect(global.speechPresets![0].name).toBe('本机配音')
+  expect(global.speechPresets![1].id).not.toBe(speech.id)
+  expect(global.defaultSpeechPresetId).toBeUndefined()
+  expect(copy.instances[3].config).toMatchObject({ presetId: global.speechPresets![1].id, voiceId: voice.id, speakers: [{ voiceId: global.voiceLibrary!.find(v => v.name === cloud.name)!.id }] })
   expect(copy.instances[5].config.step).toMatchObject({ model: null, contentInputs: [{ source: { $instance: copy.instances[1].instanceId }, key: `${global.statusPanels![1].id}:day` }] })
   expect((await load(state.sessions.find(s => s.entityId === copy.id)!.id)).visuals?.look.effect).toBe('rain')
   const imported = await command({ type: 'scene.import', file: sceneFile })
@@ -325,7 +331,8 @@ test('配套资源随实体和场景跨库导入，参考录音需选择，冲�
 
 test('旧文件缺资源只提示并跳过，保留可用选书、说话人和其余处理材料', async () => {
   const state = await load(), book = { id: randomUUID(), name: '港口', entries: [] }
-  await command({ type: 'global.save', config: { ...state.global, worldBooks: [book] } })
+  const fallback = { id: randomUUID(), name: '本机默认', provider: 'openai' as const, model: 'tts-1' }
+  await command({ type: 'global.save', config: { ...state.global, worldBooks: [book], speechPresets: [fallback], defaultSpeechPresetId: fallback.id } })
   const before = (await load()).global
   const template = (moduleId: string, config: Record<string, unknown>) => {
     const mod = state.modules.find(m => m.moduleId === moduleId)!
@@ -337,19 +344,19 @@ test('旧文件缺资源只提示并跳过，保留可用选书、说话人和�
   process.config.step = { ...process.config.step as object, contentInputs: [remaining, { source: { $instance: panel.templateId }, key: `${randomUUID()}:day` }] }
   const file: EntityFile = { format: 'chatsupi.entity', version: 1, content: { name: '旧实体', images: {}, modules: [
     template('world-books', { bookIds: [book.id, randomUUID()] }), panel, template('illustration', { presetId: randomUUID(), permanent: '油画' }),
-    template('character-speech', { voiceId: randomUUID(), speakers: [{ id: randomUUID(), name: '店长', aliases: '', voiceId: randomUUID() }] }), process,
+    template('character-speech', { presetId: randomUUID(), voiceId: randomUUID(), speakers: [{ id: randomUUID(), name: '店长', aliases: '', voiceId: randomUUID() }] }), process,
   ] } }
   await page.reload()
   await page.getByRole('navigation', { name: '实体和会话' }).getByRole('button', { name: '新建实体', exact: true }).click()
   await page.getByRole('radio', { name: /从文件导入/ }).click()
   await page.getByLabel('导入实体 JSON 文件').setInputFiles({ name: '旧实体.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(file)) })
   const dialog = page.getByRole('dialog', { name: '新建实体', exact: true })
-  await expect(dialog.getByRole('alert')).toContainText('缺少 1 本世界书、1 个状态面板、1 个绘图预设、2 个音色')
+  await expect(dialog.getByRole('alert')).toContainText('缺少 1 本世界书、1 个状态面板、1 个绘图预设、1 个语音预设、2 个音色')
   await expect(dialog.getByRole('alert')).toContainText('跳过缺失的面板资料')
   await dialog.getByRole('button', { name: '创建实体与会话' }).click(); await expect(dialog).toHaveCount(0)
   const items = (await load()).entities.find(item => item.name === '旧实体')!.instances
   expect(items.map(i => i.config)).toMatchObject([{ bookIds: [book.id] }, { styleId: null }, { presetId: '', permanent: '油画' },
-    { voiceId: null, speakers: [{ name: '店长', voiceId: null }] }, { step: { contentInputs: [remaining] } }])
+    { presetId: null, voiceId: null, speakers: [{ name: '店长', voiceId: null }] }, { step: { contentInputs: [remaining] } }])
   const { templateId: instanceId, ...panelModule } = panel
   const oldScene: SceneFile = { format: 'chatsupi.scene', version: 1, content: { name: '旧场景', images: {}, background: '',
     members: [{ id: randomUUID(), name: '甲', instances: [] }], options: { memberFields: ['day'], instances: [{ ...panelModule, instanceId }] },
