@@ -1,10 +1,8 @@
-import { createContext, useContext, useState } from 'react'
-import { maxImageImportBytes } from '@chatsupi/core/appearance'
+import { createContext, useContext } from 'react'
 import { DrawingOptions } from './DrawingOptions'
 import { DrawingFrameSelect, DrawingFrameDetails } from './DrawingFrameFields'
-import { drawingLimits, imageModelChoices, withDrawingModel, type ModelCatalog, type DrawingFrame, type DrawingParams, type ImagePreset } from '@chatsupi/core/illustration'
+import { checkResolution, drawingLimits, hasFrame, imageModelChoices, resolveFrame, resolveParams, resolutionKey, withDrawingModel, type ModelCatalog, type DrawingFrame, type DrawingParams, type ImagePreset } from '@chatsupi/core/illustration'
 import { DrawingModelDiscovery } from './settings/MediaModelDiscovery'
-import { FileInputButton } from '../components/ui/file-input-button'
 
 export const DrawingPresets = createContext<ImagePreset[]>([])
 export function ImagePresetField({ value, model, catalog, frame, change, params, setParams }: {
@@ -16,32 +14,28 @@ export function ImagePresetField({ value, model, catalog, frame, change, params,
   const models = preset && imageModelChoices(preset.service, model)
   const effective = preset && withDrawingModel(preset, model, catalog)
   let limits, issue = ''
-  if (effective) try { limits = drawingLimits(effective) } catch (e) { issue = (e as Error).message }
+  if (effective) try {
+    limits = drawingLimits(effective)
+    const values = resolveParams(effective, params)
+    checkResolution(limits, resolveFrame(limits, effective, frame), values[resolutionKey(effective) ?? ''])
+  } catch (e) { issue = (e as Error).message }
   const props = effective && limits && { layer: '默认' as const, preset: effective, limits, value: frame, set: (next: DrawingFrame) => change(value, model, next, catalog) }
   const invalidModel = model && (preset?.service === 'comfy' || preset?.service === 'webui')
+  const overrides = !!model || hasFrame(frame) || !!Object.keys(params ?? {}).length
+  const problem = issue || (invalidModel ? '当前预设不支持已有覆盖，请清除覆盖或更换预设。' : '')
   const modelField = <label>云端模型覆盖（留空跟随预设）{models ? <select value={model} onChange={e => change(value, e.target.value, frame)}><option value="">跟随全局预设</option>{model && !models.some(id => id === model) && <option disabled>{model}</option>}{models.map(id => <option key={id}>{id}</option>)}</select> : <input value={model} onChange={e => change(value, e.target.value, frame)} />}</label>
   return <><label className="mt-3">绘图预设<select value={value} onChange={e => change(e.target.value, model, frame)}><option value="">请选择全局绘图预设</option>{value && !presets.some(p => p.id === value) && <option value={value}>预设已不存在</option>}{presets.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
-    {(preset && preset.service !== 'comfy' && preset.service !== 'webui' || model) && <div className="mt-3">
-      {preset && preset.service !== 'comfy'
-        ? <DrawingModelDiscovery preset={preset} current={model || preset.model} choose={(id, snapshot) => change(value, id, frame, snapshot)} field={modelField} />
-        : modelField}
-    </div>}
-    {props && <div className="grid gap-3 mt-3 min-w-0"><DrawingFrameSelect {...props} /><DrawingFrameDetails {...props} params={params} setParams={setParams} /></div>}
-    {effective && <DrawingOptions preset={effective} values={params} set={setParams} />}
-    {(issue || invalidModel) && <p className="warning-box">{issue || '当前预设不支持已有覆盖，请清除覆盖或更换预设。'}</p>}
+    {!preset && <p className={value ? 'warning-box' : 'hint'}>{!presets.length ? '请先在「全局设置 → 绘图预设」新建预设。' : value ? '原绘图预设已不存在，请重新选择。' : '请选择预设后再绘图。'}</p>}
+    {effective && <p className="hint break-all">{effective.service === 'comfy' ? `本机 ComfyUI · 端口 ${effective.port}` : `${model && !invalidModel ? '实体模型' : '跟随预设'} · ${effective.model || '当前 Checkpoint'}`}</p>}
+    {problem && <p className="warning-box" role="alert">{problem}</p>}
+    {(preset || model) && <details className="settings-disclosure mt-2"><summary>覆盖预设设置{overrides && ' · 已覆盖'}</summary>
+      <div className="grid gap-3 mt-3 min-w-0">
+        {preset && preset.service !== 'comfy' && preset.service !== 'webui'
+          ? <DrawingModelDiscovery preset={preset} current={model || preset.model} choose={(id, snapshot) => change(value, id, frame, snapshot)} field={modelField} />
+          : model && modelField}
+        {props && <><DrawingFrameSelect {...props} /><DrawingFrameDetails {...props} params={params} setParams={setParams} /></>}
+        {effective && <DrawingOptions preset={effective} values={params} set={setParams} />}
+      </div>
+    </details>}
   </>
-}
-export function ReferenceUpload({ add }: { add: (image: { id: string; name: string }) => void }) {
-  const [error, setError] = useState(''), [busy, setBusy] = useState(false)
-  async function importFile(file: File) {
-    setBusy(true); setError('')
-    try {
-      if (file.size > maxImageImportBytes) throw new Error('单张图片不能超过 16 MiB')
-      add({ id: await window.chatsupiImages.importImage(new Uint8Array(await file.arrayBuffer())), name: file.name.slice(0, 120) })
-    } catch (cause) { setError((cause as Error).message) } finally { setBusy(false) }
-  }
-  return <div className="grid justify-items-start gap-2">
-    <FileInputButton label="导入参考图" buttonLabel={busy ? '正在导入…' : '导入参考图'} accept="image/png,image/jpeg" disabled={busy} onFile={(file) => void importFile(file)} />
-    {error && <p className="error-box" role="alert">{error}</p>}
-  </div>
 }

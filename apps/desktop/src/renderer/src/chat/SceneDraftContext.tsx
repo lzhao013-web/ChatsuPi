@@ -14,9 +14,7 @@ const roleLabel = { user: '用户', assistant: '助手' }
 
 export function SceneDraftContext({ draft, sources, earlierIds, chooseEarlier, changeMaterial, destination, systemPrompt }: SceneDraftContextProps) {
   const earlier = sources.earlier.filter(({ id }) => earlierIds.includes(id))
-  return <details className="settings-disclosure">
-    <summary>查看与补选拟写上下文</summary>
-    <div className="grid gap-3 mt-2">
+  return <>
       <p className="hint">拟写时发送给：{destination}</p>
       <details className="settings-disclosure">
         <summary>查看拟写提示词</summary>
@@ -46,6 +44,5 @@ export function SceneDraftContext({ draft, sources, earlierIds, chooseEarlier, c
         {draft.material && <><dt className="font-semibold">补充素材</dt><dd><pre className="tool-data-surface">{draft.material}</pre></dd></>}
         {draft.hint && <><dt className="font-semibold">本次补充</dt><dd><pre className="tool-data-surface">{draft.hint}</pre></dd></>}
       </dl>
-    </div>
-  </details>
+  </>
 }

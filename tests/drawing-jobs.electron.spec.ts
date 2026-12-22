@@ -97,8 +97,11 @@ test('后台绘图不阻塞聊天，重启后只取已有任务，原图按原�
         await captureWindow(app, test.info().outputPath(`drawing-options-${override}.png`))
       }
       if (scene) await page.getByRole('textbox', { name: '画面描述', exact: true }).fill(scene)
-      else await page.getByLabel('本次补充').fill('逆光')
-      await page.getByRole('button', { name: '生成插画', exact: true }).click()
+      else {
+        await page.getByText('拟写设置与上下文', { exact: true }).press('Enter')
+        await page.getByLabel('本次补充').fill('逆光')
+      }
+      await page.getByRole('button', { name: scene ? '生成插画' : '拟写并生成', exact: true }).click()
     }
     await draw('')
     await expect.poll(() => drafts.length).toBe(1)
@@ -127,7 +130,7 @@ test('后台绘图不阻塞聊天，重启后只取已有任务，原图按原�
     await expect(drafting).toBeVisible()
     expect(prompts).toEqual([])
     drafts[2]('落雪的站台')
-    await expect.poll(() => prompts).toEqual(['水彩\n\n落雪的站台\n逆光'])
+    await expect.poll(() => prompts).toEqual(['水彩\n\n落雪的站台'])
     const progress = card().getByRole('button', { name: /绘图中.*秒/ })
     const stop = card().getByRole('button', { name: '停止等待', exact: true })
     const service = card().getByText(/本机 ComfyUI.*本机画室/)
@@ -212,7 +215,7 @@ test('后台绘图不阻塞聊天，重启后只取已有任务，原图按原�
     await card().getByRole('button', { name: '取消排队' }).click()
     await card().getByRole('button', { name: '移除任务' }).click()
     await expect.poll(() => page.evaluate(id => window.drawing.jobs(id), sessionId)).toHaveLength(2)
-    expect(prompts).toEqual(['水彩\n\n落雪的站台\n逆光', '水彩\n\n雪景', '水彩\n\n雪景'])
+    expect(prompts).toEqual(['水彩\n\n落雪的站台', '水彩\n\n雪景', '水彩\n\n雪景'])
     expect(drafts).toHaveLength(4)
     expect(steps).toEqual([32, 21, 21])
     failSecond = true

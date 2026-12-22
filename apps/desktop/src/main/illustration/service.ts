@@ -3,7 +3,7 @@ import type { ImageContent } from '@earendil-works/pi-ai'
 import type { DrawingDetail, DrawingRecord, IllustrationStore } from '@chatsupi/core/illustration-store'
 import { randomUUID } from 'node:crypto'
 import type { ChatService } from '@chatsupi/core/chat'
-import { drawingSchema, resolveDrawingOptions, mediaCredentialScope, illustrationConfig, imageServices, manualPrompt, selectedPreset,
+import { drawingSchema, resolveDrawingOptions, mediaCredentialScope, illustrationConfig, imageServices, promptText, selectedPreset,
   type Drawing, type DrawingJob, type DrawingPhase, type ImagePreset, type ImageTarget, type ManualDrawing, type SceneDraft } from '@chatsupi/core/illustration'
 import { resourceVersion, type ReplyResource, type ResourcePublication } from '@chatsupi/core/entity-content'
 import { ToolError } from '@chatsupi/core/modules'
@@ -38,7 +38,7 @@ type ManualContext = {
   preset: ImagePreset; owner: Owner; signal: AbortSignal
   prepareDraft: (scene: SceneDraft, modelProfileId?: string) => DraftTask
 }
-type Submission = { preset: ImagePreset; draft?: DraftTask & { prefix: string; hint: string } }
+type Submission = { preset: ImagePreset; draft?: DraftTask & { prefix: string } }
 type Active = { controller: AbortController; done: Promise<void>; job: DrawingRecord; draftModel?: string; progress?: string }
 function interrupted(job: DrawingRecord) {
   if (job.phase === 'drafting') return '拟写已中断，未提交绘图。已发送的拟写请求仍可能计费。'
@@ -51,7 +51,7 @@ function failure(job: DrawingRecord, error: unknown) {
   if (error instanceof Error && 'path' in error) return '文件读写失败，请检查磁盘空间和权限。'
   const unknown = job.phase === 'submitting' && !(error instanceof DrawingHttpError && error.status < 500)
   const reason = mediaErrorDetail(error instanceof Error ? error.message : undefined) || '绘图失败。'
-  return unknown ? `${reason} 结果未知，可能已计费，请先核实。` : reason
+  return unknown ? `结果未知，可能已计费，请先核实。${reason}` : reason
 }
 
 export class DrawingService {
@@ -133,7 +133,7 @@ export class DrawingService {
       const { frame, params } = resolveDrawingOptions(preset, request, references.length, 'manual')
       const drawing: Drawing = { ...frame, ...(Object.keys(params).length && { params }), references, negative: request.negative, prompt: 'draft' in request ? '' : request.prompt }
       const draft = 'draft' in request ? {
-        ...prepareDraft(request.draft, request.modelProfileId), prefix: request.prefix, hint: request.draft.hint,
+        ...prepareDraft(request.draft, request.modelProfileId), prefix: request.prefix,
       } : undefined
       const job: DrawingRecord = { ...owner, id: randomUUID(), sessionId: target.sessionId, startedAt: Date.now(),
         phase: draft ? 'drafting' : 'queued', detail: detail(preset, drawing, 'user') }
@@ -198,10 +198,10 @@ export class DrawingService {
     try {
       if (submission?.draft) {
         signal.throwIfAborted()
-        const { run, prefix, hint } = submission.draft
+        const { run, prefix } = submission.draft
         const text = await run(signal)
         signal.throwIfAborted()
-        const prompt = drawingSchema.shape.prompt.safeParse(manualPrompt(prefix, text, hint))
+        const prompt = drawingSchema.shape.prompt.safeParse(promptText(prefix, [], text))
         if (!prompt.success) throw new Error('拟写后的提示词为空或超过 100,000 字，未提交绘图。')
         job.detail.prompt = prompt.data
         phase('queued')

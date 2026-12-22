@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from 'react'
-import type { DrawingJob, DrawingPhase } from '@chatsupi/core/illustration'
+import { drawingPhaseLabels as phases, type DrawingJob } from '@chatsupi/core/illustration'
 import { Button } from '../components/ui/button'
 import { tooltipProps } from '../components/ui/tooltip'
 import { ActivityToggle } from './ActivityToggle'
@@ -30,9 +30,6 @@ export function useDrawingJobs(sessionId: string, report: (message: string) => v
   return state?.sessionId === sessionId ? state.byMessage : undefined
 }
 
-const phases: Record<DrawingPhase, string> = {
-  drafting: '拟写画面描述', queued: '排队中', uploading: '上传参考图', submitting: '请求绘图服务', processing: '等待云端出图', waiting: '等待工作流出图', downloading: '下载成图', saving: '保存插画',
-}
 const recoveryLabels = { comfy: '继续取图', collect: '继续取图', download: '重新下载', publish: '重新保存' }
 
 function Elapsed({ start }: { start: number }) {
@@ -66,6 +63,9 @@ export function DrawingStatus({ sessionId, job, otherVersion, report }: {
     finally { setBusy(false) }
   }
   return <section className="reply-activity max-w-full" aria-label="绘图任务" data-expanded={expanded}>
+    {job.error && <p role="alert" className="warning-box mb-1 w-fit">
+      {job.error}{job.recovery && ' 移除后无法取回。'}
+    </p>}
     <div className="activity-header flex-wrap">
       <ActivityToggle expanded={expanded} controls={detailsId} toggle={() => setExpanded(!expanded)}>
         <span aria-live="polite">{status}{otherVersion && ' · 其他回复版本'}</span>
@@ -90,8 +90,5 @@ export function DrawingStatus({ sessionId, job, otherVersion, report }: {
         {job.recovery && <p className="picture-details-meta">{resumeHint}</p>}
       </div>
     </div>
-    {job.error && <p role="alert" className="warning-box mt-1 w-fit">
-      {job.error}{job.recovery && ' 移除后无法取回。'}
-    </p>}
   </section>
 }

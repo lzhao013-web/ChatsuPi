@@ -21,7 +21,7 @@ import { RegexReply } from './RegexReply'
 import { statusPanelModuleId } from '@chatsupi/core/status-panel'
 import { StatusReply } from './StatusReply'
 import { StatusDock } from './StatusDock'
-import type { DrawingJob, Illustration } from '@chatsupi/core/illustration'
+import { currentIllustration, type DrawingJob, type Illustration } from '@chatsupi/core/illustration'
 import { DrawingStatus, useDrawingJobs } from './DrawingJobs'
 import type { SpeechClip, SpeechJob } from '@chatsupi/core/speech'
 import { resourceVersion, type ReplyResource } from '@chatsupi/core/entity-content'
@@ -387,7 +387,7 @@ const TimelineRow = memo(function TimelineRow({ row, rowCount, live, copied, sta
       : content}
     <MessageResources items={remainingInlineResources} />
     {drawingJobs?.map(job => <DrawingStatus key={job.id} sessionId={session.id} job={job} otherVersion={job.versionKey !== resourceVersion(message)} report={setError} />)}
-    {rowIllustrations?.filter(p => p.runId === message.runId && p.greetingIndex === (message.author === 'initial' ? message.greetingIndex ?? 0 : 0)).map(p => <PictureDetails key={p.id} picture={p} onAttach={() => setEditor({ kind: 'attach-image', imageId: p.id })} />)}
+    {rowIllustrations?.filter(p => currentIllustration(p, message)).map(p => <PictureDetails key={p.id} picture={p} onAttach={() => setEditor({ kind: 'attach-image', imageId: p.id })} />)}
     {active?.runId === message.runId && live?.phase === 'attaching' && attempts.find(r => r.id === message.runId) && <ProcessingLive run={attempts.find(r => r.id === message.runId)!} phase="attaching" step={active.processingStep} />}
 
     {(clip || speechJob) && <SpeechAttachment key={`${id}:${voiceVersion}`} {...{ clip }} job={speechJob}

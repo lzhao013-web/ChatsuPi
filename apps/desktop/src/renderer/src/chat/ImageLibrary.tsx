@@ -9,6 +9,11 @@ const uses = { visual: '视觉展示', drawing: '绘图参考', gallery: '面板
 const split = (value: string) => [...new Set(value.split(/[,，]/).map(s => s.trim().slice(0, 120)).filter(Boolean))]
 const asset = (file: File, id: string): Assets[number] => ({ id, name: file.name.slice(0, 120), uses: ['visual'] })
 
+export function filterImages(items: Assets, query: string) {
+  const term = query.trim().toLowerCase()
+  return term ? items.filter(item => [item.name, item.group, ...item.tags ?? []].join(' ').toLowerCase().includes(term)) : items
+}
+
 function Metadata({ items, change }: { items: Assets; change: (edit: (item: Assets[number]) => Assets[number]) => void }) {
   const [first] = items
   const group = items.every(item => item.group === first.group) ? first.group : undefined
@@ -32,7 +37,7 @@ export function ImageLibrary({ assets, change, apply, scene }: { scene?: boolean
   const [file, setFile] = useState<File | null>(null)
   const [progress, setProgress] = useState(''), [errors, setErrors] = useState<string[]>([])
   const [query, search] = useState(''), [selected, select] = useState<string[]>([])
-  const filtered = assets.filter(item => [item.name, item.group, ...item.tags ?? []].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
+  const filtered = filterImages(assets, query)
   const checked = new Set(selected)
   const selection = filtered.filter(item => checked.has(item.id))
   const batch = async (files: File[]) => {

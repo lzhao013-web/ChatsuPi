@@ -7,6 +7,7 @@ import { comfyControl, customControl, drawingParams, extraParameters, resolvePar
 export * from './comfy-workflow'
 export * from './drawing-parameters'
 import type { EntityAppearance } from './appearance'
+import type { ChatMessage } from './conversation'
 
 import { mediaBaseUrl } from './media-endpoint'
 export { mediaBaseUrl, mediaCredentialScope, mediaRoot } from './media-endpoint'
@@ -96,7 +97,7 @@ export function withDrawingModel(p: ImagePreset, model: string, catalog?: Illust
 }
 export function selectedPreset(config: IllustrationConfig, presets: ImagePreset[]) {
   const p = presets.find(x => x.id === config.presetId)
-  if (!p) throw new Error('请在实体的生图模块选择有效的全局绘图预设。')
+  if (!p) throw new Error('请在「实体设置 → 模块装配 → 对话插画」选择有效的全局绘图预设。')
   if (config.model && p.service === 'webui') throw new Error('WebUI 的 Checkpoint 由预设指定，请清空实体云端模型覆盖。')
   if (config.model && p.service === 'comfy') throw new Error('ComfyUI 使用工作流指定的模型，请清空实体模型覆盖。')
   const preset = withDrawingModel(p, config.model, config.catalog)
@@ -151,9 +152,6 @@ export const manualDrawingSchema = z.union([drawingSchema, drawingSchema.omit({ 
   draft: sceneDraftSchema, modelProfileId: z.uuid().optional(), prefix: z.string().max(100_000),
 })])
 export type ManualDrawing = z.infer<typeof manualDrawingSchema>
-export function manualPrompt(prefix: string, scene: string, hint: string) {
-  return promptText(prefix, [], [scene, hint].filter(Boolean).join('\n'))
-}
 export type SceneDraftLine = SceneDraft['context'][number]
 export function sceneDraftHasText(input: { target: unknown; context: readonly unknown[]; material: string; hint: string; sendReferenceImages: boolean; references: readonly unknown[] }): boolean {
   return !!(input.target || input.context.length || input.material.trim() || input.hint.trim() || (input.sendReferenceImages && input.references.length))
@@ -164,7 +162,13 @@ export interface SceneDraftSources {
   earlier: (SceneDraftLine & { id: string; number: number })[]
 }
 export interface Illustration extends Drawing { originalSize?: Drawing['size']; id: string; messageId: string; runId: string | null; greetingIndex: number; source: 'user' | 'tool'; service: string; model: string }
+export function currentIllustration(picture: Illustration, message: ChatMessage) {
+  return picture.runId === message.runId && picture.greetingIndex === (message.author === 'initial' ? message.greetingIndex ?? 0 : 0)
+}
 export type DrawingPhase = 'drafting' | 'queued' | 'uploading' | 'submitting' | 'processing' | 'waiting' | 'downloading' | 'saving'
+export const drawingPhaseLabels: Record<DrawingPhase, string> = {
+  drafting: '拟写画面描述', queued: '排队中', uploading: '上传参考图', submitting: '请求绘图服务', processing: '等待云端出图', waiting: '等待工作流出图', downloading: '下载成图', saving: '保存插画',
+}
 export interface DrawingJob {
   id: string; messageId: string; versionKey: string; startedAt: number
   phase: DrawingPhase; service: string; model: string

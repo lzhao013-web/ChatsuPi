@@ -788,6 +788,8 @@ test('旧绘图服务从目录选模型：实体覆盖不改全局，ComfyUI 只
   expect(JSON.parse(await settings.getByLabel('API 格式工作流').inputValue())).toEqual({ ...workflow, '1': { ...workflow['1'], inputs: { ...workflow['1'].inputs, clip_name2: 'sub/new.safetensors' } } })
   await settings.getByRole('button', { name: '保存全局设置', exact: true }).click(); await expect(settings).toBeHidden()
   await openEntityModules(page, entity.name); await page.getByRole('button', { name: '配置对话插画', exact: true }).click()
+  await expect(page.getByText(/跟随预设 · qwen-image-3.0-pro/)).toBeVisible()
+  await page.getByText('覆盖预设设置', { exact: true }).press('Enter')
   const override = page.getByLabel('云端模型覆盖（留空跟随预设）'); await expect(override).toHaveValue('')
   await page.getByRole('button', { name: '获取模型列表' }).click(); await list.getByRole('button', { name: /wan2.7-image/ }).click(); await expect(override).toHaveValue('wan2.7-image')
   await captureWindow(app, test.info().outputPath('entity-model-selection.png'))
@@ -843,7 +845,7 @@ test('媒体模型发现只在点击时查询：选择、取消和目录失败�
 
 test('Seedream 按所选顺序发送两张参考图，重新打开会话从本机显示插画', async () => {
   const fixtures = await app.evaluate(({ nativeImage }) => {
-    const png = (w: number, h: number) => nativeImage.createFromBitmap(Buffer.alloc(w * h * 4, 255), { width: w, height: h }).toPNG()
+    const png = (w: number, h: number) => nativeImage.createFromBitmap(Buffer.alloc(w * h * 4, Buffer.from(w === 4 ? [80, 135, 200, 255] : [155, 110, 70, 255])), { width: w, height: h }).toPNG()
     globalThis.fetch = async (url, init) => {
       if (String(url) !== 'https://ark.cn-beijing.volces.com/api/v3/images/generations') throw new Error('非预期的生图服务')
       const body = JSON.parse(String(init?.body))
@@ -851,7 +853,7 @@ test('Seedream 按所选顺序发送两张参考图，重新打开会话从本�
       if (String(widths) !== '7,4' || body.size !== '2496x1664' || body.prompt !== '雨后站台') throw new Error('参考图、画幅或描述不符')
       return Response.json({ data: [{ b64_json: png(30, 20).toString('base64') }] })
     }
-    return [4, 7].map(w => Array.from(png(w, 4)))
+    return [4, 7, 9].map(w => Array.from(png(w, 4)))
   })
   const refs = await page.evaluate(async files => Promise.all(files.map(bytes => window.chatsupiImages.importImage(new Uint8Array(bytes)))), fixtures)
   const { global, modules } = await load(), presetId = crypto.randomUUID()
@@ -859,13 +861,17 @@ test('Seedream 按所选顺序发送两张参考图，重新打开会话从本�
   await page.evaluate(() => window.drawing.saveKey('seedream', 'synthetic-key'))
   const created = await command({ type: 'entity.create', name: '画家', presetId: null }); if (created.kind !== 'entity') throw new Error('未创建实体')
   const entity = (await load()).entities.find(e => e.id === created.id)!, mod = modules.find(m => m.moduleId === 'illustration')!
-  await command({ type: 'entity.save', ...entity, confirmedRemovedIds: [], confirmedSessionIds: [], imageLibrary: refs.map((id, i) => ({ id, name: ['发型', '构图'][i] })), instances: [
+  await command({ type: 'entity.save', ...entity, confirmedRemovedIds: [], confirmedSessionIds: [], appearance: { avatar: null, cover: null, portrait: refs[2] }, imageLibrary: [
+    { id: refs[0], name: '发型', group: '外观' }, { id: refs[1], name: '构图', tags: ['分镜'] }, { id: refs[2], name: '受限立绘', uses: ['visual'] },
+  ], instances: [
     { instanceId: crypto.randomUUID(), name: mod.name, moduleId: mod.moduleId, configVersion: mod.configVersion, enabled: true, config: { ...mod.defaultConfig, presetId } },
   ] })
   const session = await command({ type: 'session.create', entityId: entity.id, title: '云画室测试' }); if (session.kind !== 'session') throw new Error('未创建会话')
   await command({ type: 'message.insert', sessionId: session.id, version: (await load(session.id)).session!.version, role: 'user', text: '到站了' })
   await page.reload(); await openEntityModules(page, entity.name)
   await page.getByRole('button', { name: '配置对话插画', exact: true }).click()
+  await expect(page.getByRole('combobox', { name: '默认画幅' })).toBeHidden()
+  await page.getByText('覆盖预设设置', { exact: true }).press('Enter')
   const entityFrame = page.getByRole('combobox', { name: '默认画幅', exact: true })
   await expect(entityFrame.locator('option:checked')).toContainText('1.5K')
   await entityFrame.selectOption('pixels')
@@ -891,7 +897,17 @@ test('Seedream 按所选顺序发送两张参考图，重新打开会话从本�
   await captureWindow(app, test.info().outputPath('manual-dimensions-narrow.png'))
   await panel.getByLabel('本次画幅').selectOption('3:2')
   await expect(width).toHaveCount(0)
-  for (const name of ['构图', '发型']) await panel.getByRole('checkbox', { name, exact: true }).check()
+  const select = panel.getByRole('button', { name: '选择参考图' })
+  await select.press('Enter')
+  const picker = page.getByRole('dialog', { name: '选择参考图' }), filter = picker.getByRole('searchbox')
+  await expect(picker.getByRole('checkbox')).toHaveCount(2)
+  await expect(picker).toContainText('绘图参考')
+  await filter.fill('分镜'); await picker.getByRole('checkbox', { name: '构图', exact: true }).check()
+  await filter.fill('外观'); await picker.getByRole('checkbox', { name: '发型', exact: true }).check()
+  await captureWindow(app, test.info().outputPath('reference-picker-narrow.png'))
+  await page.keyboard.press('Escape'); await expect(select).toBeFocused()
+  await expect(panel.getByRole('button', { name: '移除图 1：构图' })).toBeVisible()
+  await captureWindow(app, test.info().outputPath('reference-order-narrow.png'))
   await panel.getByRole('button', { name: '生成插画' }).click(); await expect(panel).toBeHidden()
   await expect.poll(async () => (await load(session.id)).illustrations?.[0]).toMatchObject({ ratio: '3:2', references: [refs[1], refs[0]], originalSize: { width: 30, height: 20 } })
   const state = await load(session.id), [saved] = state.illustrations!
@@ -900,6 +916,84 @@ test('Seedream 按所选顺序发送两张参考图，重新打开会话从本�
   await page.reload(); await openSession(page, '云画室测试')
   const image = page.getByRole('img', { name: '本次对话生成的插画' }); await expect(image).toHaveAttribute('src', `chatsupi-image://local/${saved.id}.png`)
   await expect.poll(() => image.evaluate((el: HTMLImageElement) => [el.naturalWidth, el.naturalHeight])).toEqual([30, 20])
+  await page.getByRole('button', { name: '消息操作', exact: true }).press('Enter'); await page.getByRole('button', { name: '画一张', exact: true }).click()
+  await select.click()
+  await picker.getByRole('checkbox', { name: '第 1 条消息 · 图 1', exact: true }).check()
+  await picker.getByRole('button', { name: '完成' }).click()
+  await expect(panel.getByRole('img', { name: /第 1 条消息/ })).toHaveAttribute('src', `chatsupi-image://local/${saved.id}.png`)
+})
+
+test('窄窗口绘图优先显示描述和参考图，任务展开时仍能直接看到结果未知和计费提示', async () => {
+  const fixtures = await app.evaluate(({ nativeImage }) => {
+    const png = nativeImage.createFromBitmap(Buffer.alloc(384 * 256 * 4, Buffer.from([90, 60, 40, 255])), { width: 384, height: 256 }).toPNG()
+    let submitted = false
+    globalThis.fetch = async url => {
+      if (String(url) !== 'http://127.0.0.1:12345/v1/images/generations') throw new Error('非预期请求')
+      if (submitted) return new Promise<Response>(resolve => {
+        Object.assign(globalThis, { rejectDrawing: () => resolve(new Response('Service Unavailable', { status: 503 })) })
+      })
+      submitted = true
+      return Response.json({ data: [{ b64_json: png.toString('base64') }] })
+    }
+    return [...png]
+  })
+  const { global, modules } = await load(), presetId = crypto.randomUUID()
+  const ids = await page.evaluate(async bytes => Promise.all(Array.from({ length: 24 }, () => window.chatsupiImages.importImage(new Uint8Array(bytes)))), fixtures)
+  await command({ type: 'global.save', config: { ...global, appearance: { theme: 'dark', background: ids[0], palette: { base: '#252328' } },
+    imagePresets: [{ id: presetId, name: '画室', service: 'compatible', baseUrl: 'http://127.0.0.1:12345/v1', model: 'gpt-image-2.5-sunburst', edits: true }] } })
+  const created = await command({ type: 'entity.create', name: '画师', presetId: null }); if (created.kind !== 'entity') throw new Error('未创建实体')
+  const entity = (await load()).entities.find(e => e.id === created.id)!, mod = modules.find(m => m.moduleId === 'illustration')!
+  await command({ type: 'entity.save', ...entity, confirmedRemovedIds: [], confirmedSessionIds: [], imageLibrary: ids.map((id, i) => ({ id, name: `色卡 ${i + 1}` })), instances: [
+    { instanceId: crypto.randomUUID(), name: mod.name, moduleId: mod.moduleId, configVersion: mod.configVersion, enabled: true, config: { ...mod.defaultConfig, presetId } },
+  ] })
+  const result = await command({ type: 'session.create', entityId: entity.id, title: '夜景' }); if (result.kind !== 'session') throw new Error('未创建会话')
+  await command({ type: 'message.insert', sessionId: result.id, version: (await load(result.id)).session!.version, role: 'assistant', text: '雪停了，站台上只剩下蓝色的站牌。' })
+  await page.reload(); await openSession(page, '夜景')
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(480, 640)); await page.setViewportSize({ width: 480, height: 640 })
+  const card = page.getByTestId('chat-message'), panel = page.getByRole('dialog', { name: '画一张' })
+  const open = async () => {
+    await card.getByRole('button', { name: '消息操作' }).press('Enter')
+    await page.getByRole('button', { name: '画一张' }).press('Enter')
+  }
+  const draw = async () => {
+    await panel.getByRole('textbox', { name: '画面描述', exact: true }).fill('夜晚的车站')
+    await panel.getByRole('button', { name: '生成插画' }).click()
+  }
+  await open()
+  await expect(panel.getByRole('button', { name: '拟写并生成' })).toBeEnabled()
+  await expect(panel.getByRole('textbox', { name: '画面描述', exact: true })).toBeInViewport({ ratio: 1 })
+  const select = panel.getByRole('button', { name: '选择参考图' })
+  await expect(select).toBeInViewport({ ratio: 1 })
+  await expect(panel).toHaveCSS('opacity', '1')
+  await captureWindow(app, test.info().outputPath('drawing-first-screen.png'))
+  await select.press('Enter')
+  const picker = page.getByRole('dialog', { name: '选择参考图' })
+  await expect(picker.getByRole('checkbox')).toHaveCount(24)
+  await expect(picker.getByRole('button', { name: '导入参考图' })).toBeInViewport({ ratio: 1 })
+  await picker.getByLabel('导入参考图', { exact: true }).setInputFiles({ name: '临时色板.png', mimeType: 'image/png', buffer: Buffer.from(fixtures) })
+  await expect(picker.getByRole('checkbox', { name: '临时色板.png · 图 1' })).toBeChecked()
+  await picker.getByRole('checkbox', { name: '色卡 24' }).check(); await page.keyboard.press('Escape')
+  await panel.getByRole('button', { name: '移除图 1：临时色板.png' }).click()
+  await panel.getByRole('button', { name: '移除图 1：色卡 24' }).click()
+  await draw(); await expect(card.locator('figure img')).toBeVisible()
+  await open(); await draw()
+  await card.getByRole('button', { name: /绘图中.*秒/ }).press('Enter')
+  await expect(card.getByText('请求绘图服务')).toBeVisible()
+  await app.evaluate(() => (globalThis as typeof globalThis & { rejectDrawing: () => void }).rejectDrawing())
+  const warning = card.getByRole('alert')
+  await expect(warning).toContainText('结果未知，可能已计费')
+  await expect(warning).toBeInViewport({ ratio: 1 })
+  await expect(card.getByRole('button', { name: '移除任务' })).toBeInViewport({ ratio: 1 })
+  await captureWindow(app, test.info().outputPath('drawing-unknown.png'))
+  await card.getByRole('button', { name: '移除任务' }).click()
+  const current = (await load()).entities.find(e => e.id === entity.id)!
+  await command({ type: 'entity.save', ...current, confirmedRemovedIds: [], confirmedSessionIds: [], instances: current.instances.map(item => ({ ...item, config: mod.defaultConfig })) })
+  await page.reload(); await openSession(page, '夜景'); await open()
+  await expect(panel.getByRole('alert')).toContainText('对话插画')
+  await expect(panel).toHaveCSS('opacity', '1')
+  await captureWindow(app, test.info().outputPath('drawing-preset-missing.png'))
+  await expect(panel.getByRole('textbox')).toHaveCount(0)
+  await page.keyboard.press('Escape'); await expect(panel).toBeHidden()
 })
 
 test('云媒体按服务和模型显示字段，试听与会话配音只发送已选云端音色', async () => {
