@@ -89,6 +89,19 @@ it('必填参考图的预设可使用其他实体的已知素材 ID，不公开�
   await expect(tool.scope({ ...input, references: [crypto.randomUUID()] })).rejects.toThrow('参考图不可用')
 })
 
+it('工具只列最近 12 张，较早的会话插画仍可用已知资源 ID 引用', async () => {
+  const mod = illustration(vi.fn())
+  const preset: ImagePreset = { id: crypto.randomUUID(), service: 'google', name: '画室', model: 'image' }
+  const sessionIllustrations = Array.from({ length: 500 }, (_, i) => ({ resourceId: crypto.randomUUID(), assetId: crypto.randomUUID(), name: `插画 ${i}` }))
+  const [item] = mod.contributeTools!({ ...mod.defaultConfig, presetId: preset.id }, {
+    sessionId: crypto.randomUUID(), imagePresets: [preset], userPersona: null, workspaceDirectory: null, sessionIllustrations,
+  })
+  expect(item.tool.description.match(/"resourceId":/gu)).toHaveLength(12)
+  expect(item.tool.description).toContain(sessionIllustrations[11].resourceId)
+  expect(item.tool.description).not.toContain(sessionIllustrations[12].resourceId)
+  await expect(item.scope({ scene: '雪景', references: [sessionIllustrations[499].resourceId] })).resolves.toContain('插画 499')
+})
+
 it('所选预设的拟写要求只用于系统指令，不改变工具描述、绘图提示词和授权范围', () => {
   const mod = illustration(vi.fn())
   const preset: ImagePreset = { id: crypto.randomUUID(), service: 'google', name: '画室', model: 'image' }

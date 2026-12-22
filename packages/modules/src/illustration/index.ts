@@ -7,6 +7,7 @@ import { aspectRatio, pixelSize, resolvePixels, checkDrawingInputs, drawingLimit
 import { parseToolArguments } from '../tool-arguments'
 
 export type DrawTool = (preset: ImagePreset, request: Drawing, signal: AbortSignal, includePreview: boolean) => Promise<{ resource: ResourcePublication; preview?: ImageContent }>
+const recentIllustrationLimit = 12
 const scene = z.string().min(1).describe('要绘制的场景描述。常驻提示词由应用加入。使用参考图时，在这里说明各图用途。')
 const extras = z.array(z.int().nonnegative()).optional().describe('要加进提示词的附加词编号，按工具说明里的从 0 开始的编号选择。')
 const ratio = imageRatio.describe('画幅比例。可省略时沿用预设或服务默认值。')
@@ -109,7 +110,7 @@ export function illustration(draw: DrawTool): ModuleDefinition<IllustrationConfi
       const sizeGuide = limits?.flexibleSize ? `用户指定比例时传 ratio，指定像素时传 width 和 height。未指定时省略三项，${preset?.ratio ? `沿用 ${preset.ratio}` : '由工作流自动决定尺寸'}。` : ''
       const draftPrompt = preset?.draftPrompt?.trim()
       const referenceGuide = limits?.maxRefs
-        ? `${limits.minRefs > 0 ? '必须提供' : '可提供'} ${referenceRange(limits)}参考图。references 按顺序填写消息附图或会话插画的 resourceId，或实体素材 ID。本实体素材：${JSON.stringify(sources)}。也可用其他实体的头像、立绘或绘图素材 ID，每次须用户批准。若有 inspect_app_settings 工具，可查询来源实体的 appearance 或 imageLibrary。不要猜测 ID。会话插画（最新生成的在前）：${JSON.stringify(illustrations.filter(i => !i.unlisted).map(({ resourceId, name }) => ({ resourceId, name })))}。也可直接引用本会话之前工具结果中的插画 resourceId。同一轮要先出图再参考它绘图时，等上一批出图成功，再在下次调用的 references 填入结果里注明可用作绘图参考图的 resourceId。在 scene 中说明各图用途。`
+        ? `${limits.minRefs > 0 ? '必须提供' : '可提供'} ${referenceRange(limits)}参考图。references 按顺序填写消息附图或会话插画的 resourceId，或实体素材 ID。本实体素材：${JSON.stringify(sources)}。也可用其他实体的头像、立绘或绘图素材 ID，每次须用户批准。若有 inspect_app_settings 工具，可查询来源实体的 appearance 或 imageLibrary。不要猜测 ID。最近的会话插画（最多 ${recentIllustrationLimit} 张，最新生成的在前）：${JSON.stringify(illustrations.filter(i => !i.unlisted).slice(0, recentIllustrationLimit).map(({ resourceId, name }) => ({ resourceId, name })))}。也可直接引用本会话之前工具结果中的插画 resourceId。同一轮要先出图再参考它绘图时，等上一批出图成功，再在下次调用的 references 填入结果里注明可用作绘图参考图的 resourceId。在 scene 中说明各图用途。`
         : '不接受参考图。'
       return [{
         toolId: 'draw', issue, executionMode: 'parallel',
