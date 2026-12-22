@@ -173,7 +173,8 @@ export function Workspace() {
       setAtBottom(true)
     }
   }, [])
-  useEffect(followBottom, [followBottom, immersive, session?.settings.readingLayout, appearance?.readingLayout, session?.messages.length, session?.id, state?.toolCalls, state?.runSteps, state?.executions])
+  // 在浏览器派发上一次滚动事件前跟到新底部，避免把审批卡撑高列表误判为用户上翻。
+  useLayoutEffect(followBottom, [followBottom, immersive, session?.settings.readingLayout, appearance?.readingLayout, session?.messages.length, session?.id, state?.toolCalls, state?.runSteps, state?.executions])
   const scrollToBottom = useCallback((smooth = true) => {
     const el = scroll.current
     if (!el) return

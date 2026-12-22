@@ -61,9 +61,9 @@ export const ConversationTimeline = memo(function ConversationTimeline({ state, 
   const history = historyState ?? state
   const active = history.active.find(run => run.sessionId === session.id)
   const live = useSyncExternalStore(stream.subscribe, () => active && stream.current(active))
-  useEffect(followBottom, [followBottom, live?.text, live?.thinking, live?.phase])
   const { statusTurns } = panels
   const drawings = useDrawingJobs(session.id, setError)
+  useEffect(followBottom, [followBottom, live?.text, live?.thinking, live?.phase, drawings])
   const destinations = useMemo(() => configurationDestinations(history.toolCalls, history), [history])
   const liveDestinations = useMemo(() => {
     if (!active || state.toolCalls === history.toolCalls) return destinations

@@ -997,7 +997,11 @@ button:is(.chat-entity-name, .scene-author):hover, .chat-identity h2 button:hove
 .composer-recovery-actions > .composer-preview-entry { min-width: var(--control-compact); min-height: var(--control-compact); padding: 4px; }
 .message-column { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .message-card { position: relative; flex: none; width: fit-content; max-width: min(88%, 880px); min-width: 0; text-align: left; border-radius: 14px; padding: 12px 16px; border: 1px solid var(--border); }
-.message-column > .message-card:not(.is-latest-reply):not(.is-inline-editing):not([data-find-match]) { content-visibility: auto; contain-intrinsic-size: auto 120px; }
+/* 跟随到底部时，需要上一条回复、本次输入和执行记录的实际高度。 */
+.message-column > .message-card:not(.is-latest-reply):not(.is-inline-editing):not([data-find-match]) {
+  contain: layout style paint;
+  &:nth-last-child(n + 4 of .message-card) { content-visibility: auto; contain-intrinsic-size: auto 120px; }
+}
 .from-user { display: flex; flex-direction: column; align-items: flex-end; align-self: flex-end; max-width: min(76%, 720px); padding: 0; border: 0; border-radius: 0; background: transparent; }
 .from-user > :is(.reply-activity[data-expanded='true'], .speech-attachment, .status-reply-panel, .message-resource-card, .reply-outcome) { align-self: stretch; }
 .from-user > .reply-activity { margin-top: 8px; margin-bottom: 0; }
