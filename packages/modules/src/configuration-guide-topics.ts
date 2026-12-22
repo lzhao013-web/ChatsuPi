@@ -172,12 +172,14 @@ export const guideTopics = [
     ],
   },
   {
-    topic: 'illustration', title: '绘图预设、对话插画与参考图', keywords: '生图 画图 ComfyUI 画幅 图生图 generate_image',
+    topic: 'illustration', title: '绘图预设、对话插画与参考图', keywords: '生图 画图 ComfyUI WebUI NovelAI OpenRouter 画幅 图生图 generate_image',
     lines: [
-      '用 show_local_settings 的 page:"image-presets" 打开绘图预设入口。可选本机 ComfyUI、内置云服务或 OpenAI Images 兼容服务。云端凭据单独保存，OpenAI Images 不用 ChatGPT 订阅。兼容服务需确认是否支持参考图编辑。',
-      '查 global / imagePresets 的 list，在实体装配 illustration 并用 config.presetId 绑定。实体可覆盖云端模型、画幅，配置常驻词 permanent 和可选附加词 extras。旧会话别忘纳入。',
+      '用 show_local_settings 的 page:"image-presets" 打开绘图预设入口。可选本机 ComfyUI、WebUI、内置云服务或兼容接口。云端凭据单独保存，OpenAI Images 不用 ChatGPT 订阅。兼容接口可选 Images、Chat Completions 图片输出或 Gemini 协议，需确认是否支持参考图编辑。',
+      '查 global / imagePresets 的 list，在实体装配 illustration 并用 config.presetId 绑定。实体可覆盖云端模型、画幅和绘图参数 params，配置常驻词 permanent 和可选附加词 extras。旧会话别忘纳入。',
+      '选择模型后直接使用内置画幅和分辨率。OpenRouter 可从目录读取能力，兼容接口可在「模型能力设置」补充规则和自定义控件。ratio、像素宽高 size 和独立档位 tier 只能选一种。允许角色调整扩展尺寸与开放分辨率参数是两项不同的权限。',
+      'ComfyUI 导入 API 工作流后核对 SaveImage 输出节点和正向提示词绑定，保留已有占位符也可以。检查本机节点不会运行工作流。可为未接线的输入添加控件，把常用值保存为参数方案。',
       '手动画：消息「更多消息操作 → 画一张」。直接填画面描述可跳过模型拟写。拟写提示词指导描述如何写，不直接拼入绘图提示词；常驻词、选中的附加词和画面描述会进入绘图请求。',
-      '角色画：generate_image 按本轮参数填写 scene，按服务能力传画幅、参考图等。参考可用附图或会话插画的 resourceId，素材库图片需允许「绘图参考」。跨实体参考默认逐次核对来源和服务，生成可能计费。',
+      '角色画：generate_image 按本轮参数填写 scene，按服务能力传画幅、参考图等。参考可用附图或会话插画的 resourceId，素材库图片需允许「绘图参考」。在默认绘图参数中勾选允许角色调整的参数。跨实体参考和 NovelAI 生成须逐次确认，生成可能计费。',
       '支持图片输入的聊天模型会在 generate_image 的工具结果中收到成图预览，后续对话是否带图跟随对应工具历史的参与设置。手动画的图要点「附到对话…」再发送，模型才能看见。关闭角色绘图工具仍可手动画。找不到插画先查状态面板是否接管了图片。',
     ],
   },

@@ -89,7 +89,7 @@ bun run package         # 打包当前平台桌面应用
 - [记忆本](doc/guides/memory.md)：手动或通过模型工具保存会话进度与跨会话约定，控制常驻注入和按需读取。
 - [世界书](doc/guides/world-books.md)：导入 SillyTavern 世界书、为实体绑定多本书、按会话切换与查看命中。
 
-- [对话插画](doc/guides/illustrations.md)：选择本机 ComfyUI、内置云供应商或 OpenAI Images 兼容服务，手动绘图或向角色开放生图工具。
+- [对话插画](doc/guides/illustrations.md)：导入 ComfyUI 工作流，或选择本机 WebUI、内置云服务和兼容接口。可手动绘图，也可指定角色能调整的参数。
 - [角色语音](doc/guides/character-speech.md)：使用本地参考录音、云端预置音色或私有音色，手动或自动为对话台词配音。
 - [实体外观与阅读布局](doc/guides/appearance.md)：设置单聊配色和排版、常驻或融合立绘、复用图片素材，切换连续阅读与沉浸阅读。
 - [单聊视觉联动](doc/guides/visual-link.md)：按状态或回复表情切换立绘、背景、配色和动效，试演向导提议，临时替换或固定会话画面。
