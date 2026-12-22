@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { speechPresetSchema, type SpeechPreset, speechConnection, voiceInScope, voiceMatches, speechProviders, voiceChoices, newRemoteVoice, sovitsLanguages, speechTranscriptLimit, speechVoiceBindings, type VoicePreset } from '@chatsupi/core/speech'
+import { speechPresetSchema, type SpeechPreset, speechConnection, voiceInScope, voiceMatches, speechProviders, speechCapabilities, voiceChoices, newRemoteVoice, sovitsLanguages, speechTranscriptLimit, speechVoiceBindings, type VoicePreset } from '@chatsupi/core/speech'
 import { ResourceAdd, ResourceBrowser, ResourceLink, ResourceRemove, ResourceSwitcher, SettingsSection, SettingSelect } from '../../components/ui/settings'
+import { VoiceDirectory } from './VoiceDirectory'
 import { VoiceAudition } from './VoiceAudition'
 import { SpeechReferenceField } from '../SpeechReferenceField'
 import type { ModuleSettingsProps } from './module-settings-props'
@@ -63,6 +64,7 @@ export function VoiceLibrarySettings({ state, config, change, preset, pendingKey
             </> : <div className="settings-field-with-action-row">
               <label>服务音色 ID<input maxLength={256} list={`voices-${voice.id}`} value={voice.remote.voiceId} placeholder="选择预置音色或输入账号已有的音色 ID" onChange={e => update({ ...voice, remote: { ...voice.remote!, voiceId: e.target.value } })} /></label>
               <datalist id={`voices-${voice.id}`}>{voiceChoices(voice.remote.provider, service?.model ?? ('model' in voice.remote ? voice.remote.model : '')).map(([id,name]) => <option key={id} value={id}>{name}</option>)}</datalist>
+              {service && !pendingKey && speechCapabilities(service).directory && <VoiceDirectory preset={service} current={voice.remote.voiceId} choose={(voiceId, name) => update({ ...voice, name: voice.name === '新音色' ? name.slice(0, 120) : voice.name, remote: { ...voice.remote!, voiceId } })} />}
             </div>}
             {!voice.remote.voiceId.trim() && <p className="warning-box" role="alert">请填写{voice.remote.provider === 'sovits' ? '服务端参考录音路径' : '服务音色 ID'}，或删除未配齐的音色。</p>}
             {connection && !voiceMatches(voice.remote, connection) && <p className="warning-box" role="alert">当前模型不支持这个音色，请更换音色 ID 或模型。</p>}

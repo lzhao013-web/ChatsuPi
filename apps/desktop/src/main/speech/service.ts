@@ -8,7 +8,8 @@ import type { ModuleRegistry } from '@chatsupi/core/modules'
 import { resolveCharacterDefinition } from '@chatsupi/core/context'
 import { processRegex } from '@chatsupi/core/regex'
 import { resolveRegexRules } from '@chatsupi/core/regex-rules'
-import { selectedSpeechPreset, speechConnection, speechModeMatches, voiceMatches, type SpeechConnection, type RemoteVoice, type SpeechPreset, activeSpeech, isDrama3Model, speechMessage, speechModuleConfig, speechReferenceSchema, speechTextSchema,
+import { listVoices } from './voices'
+import { selectedSpeechPreset, speechConnection, type VoiceQuery, speechModeMatches, voiceMatches, type SpeechConnection, type RemoteVoice, type SpeechPreset, activeSpeech, isDrama3Model, speechMessage, speechModuleConfig, speechReferenceSchema, speechTextSchema,
   speechVersion, type SpeechDirectionDiagnostic, type SpeechDirectionResult, type SpeechEvent, type SpeechGenerateOptions, type SpeechJob, type SpeechReference, type SpeechSpeakerIds, type SpeechState, type SpeechTarget, type VoicePreset } from '@chatsupi/core/speech'
 import type { SpeechStore } from '@chatsupi/core/speech-store'
 import type { GlobalConfiguration } from '@chatsupi/core/configuration'
@@ -73,6 +74,12 @@ export class SpeechService {
     } finally { this.voiceRequests.delete(id) }
   }
   cancelVoiceRequest(id: string) { this.voiceRequests.get(id)?.abort() }
+
+  listVoices(id: string, preset: SpeechPreset, query: VoiceQuery) {
+    const config = speechConnection(preset)
+    if (!config) throw new Error('请先补齐语音预设。')
+    return this.voiceRequest(id, config, (signal, key, proxyUrl) => listVoices(config, query, { signal, key, proxyUrl }))
+  }
 
   audition(id: string, service: SpeechPreset, voice: RemoteVoice) {
     const config = speechConnection(service)

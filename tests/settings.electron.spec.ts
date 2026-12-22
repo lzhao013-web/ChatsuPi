@@ -797,6 +797,56 @@ test('旧绘图服务从目录选模型：实体覆盖不改全局，ComfyUI 只
   expect(saved.global.imagePresets?.find(p => p.id === qwenId)).toMatchObject({ model: 'qwen-image-3.0-pro' })
 })
 
+test('语音设置按模型保留待修正参数，目录失败和关闭请求不会改动音色', async () => {
+  const data = await app.evaluate(({ nativeImage }) => {
+    const state = Object.assign(globalThis, { stopped: false })
+    let count = 0
+    globalThis.fetch = async (_url, init) => {
+      if (!count++) return Response.json({ base_resp: { status_code: 1004, status_msg: '无权访问 mock-private' } })
+      return new Promise<Response>((_, reject) => init?.signal?.addEventListener('abort', () => { state.stopped = true; reject(new Error('取消')) }))
+    }
+    return Array.from(nativeImage.createFromBitmap(Buffer.alloc(200 * 200 * 4, Buffer.from([128,76,30,255])), { width: 200, height: 200 }).toPNG())
+  })
+  const background = await page.evaluate(bytes => window.chatsupiImages.importImage(new Uint8Array(bytes)), data)
+  const { global } = await load()
+  await command({ type: 'global.save', config: { ...global, appearance: { ...global.appearance, theme: 'dark', background } } })
+  await page.evaluate(() => window.chatsupiSpeech.saveKey('minimax', 'mock-private')); await page.reload()
+  await page.getByRole('button', { name: '全局设置', exact: true }).click()
+  const d = page.getByRole('dialog', { name: '全局设置', exact: true })
+  await d.getByRole('button', { name: '语音合成', exact: true }).click()
+  const add = async (name: string) => {
+    await d.getByRole('button', { name: '新建语音预设' }).click()
+    await page.getByRole('dialog', { name: '选择语音服务' }).getByRole('button', { name, exact: true }).press('Enter')
+  }
+  await add('MiniMax')
+  const model = d.getByLabel('语音模型 ID'), options = d.locator('summary').filter({ hasText: '朗读设置' })
+  await model.selectOption('speech-2.6-hd'); await options.press('Enter')
+  const emotion = d.getByRole('combobox', { name: '情绪', exact: true })
+  await emotion.selectOption('whisper'); await d.getByLabel('音调', { exact: true }).fill('-2')
+  await model.selectOption('speech-2.8-hd'); await expect(emotion).toHaveValue('whisper')
+  await expect(d.getByRole('alert')).toContainText('不支持所选情绪'); await expect(d.getByRole('alert')).toBeInViewport()
+  await captureWindow(app, test.info().outputPath('model-invalid.png'))
+  await emotion.selectOption('fluent'); await expect(d.getByRole('alert')).toHaveCount(0)
+  await d.getByRole('button', { name: '添加音色' }).click()
+  const id = d.getByLabel('服务音色 ID'); await id.fill('my_voice')
+  await d.getByRole('button', { name: '获取音色列表' }).press('Enter')
+  const list = page.getByRole('dialog', { name: 'MiniMax · 音色列表' })
+  await expect(list.getByRole('alert')).toContainText('无权访问'); await expect(list).not.toContainText('mock-private')
+  await list.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)))
+  await captureWindow(app, test.info().outputPath('directory-error.png'))
+  await list.getByRole('button', { name: '重新获取' }).press('Enter'); await expect(list).toContainText('正在获取')
+  await captureWindow(app, test.info().outputPath('directory-loading.png')); await list.press('Escape')
+  await expect.poll(() => app.evaluate(() => Reflect.get(globalThis, 'stopped'))).toBe(true); await expect(id).toHaveValue('my_voice')
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(480, 640)); await page.setViewportSize({ width: 480, height: 640 })
+  await add('GPT-SoVITS'); await expect(d.getByLabel('语音服务地址')).toHaveValue('http://127.0.0.1:9880')
+  await d.getByRole('button', { name: '添加音色' }).click()
+  await d.getByLabel('服务端参考录音路径').fill('voices/reader.wav'); await d.getByLabel('参考文本').fill('你好。')
+  await expect(d.locator('.settings-content').evaluate(el => el.scrollWidth - el.clientWidth)).resolves.toBe(0)
+  await captureWindow(app, test.info().outputPath('sovits-narrow.png'))
+  await d.getByRole('button', { name: '保存全局设置', exact: true }).click(); await expect(d).toBeHidden()
+  expect((await load()).global.speechPresets?.[0]).toMatchObject({ pitch: -2, emotion: 'fluent' })
+})
+
 test('语音预设按地址隔离音色和凭据，复制不切换默认，实体可固定使用副本', async () => {
   const { global, modules } = await load()
   const background = await page.evaluate(() => {

@@ -1,6 +1,7 @@
 import { afterEach, assert, expect, it, vi } from 'vitest'
 import { newSpeechPreset, newRemoteVoice, speechConnection, speechPresetSchema, voiceMatches, type SpeechPreset } from '@chatsupi/core/speech'
 import { synthesizeCloudTurns, waveDuration } from './audio'
+import { listVoices } from './voices'
 
 const key = 'mock-key', signal = new AbortController().signal
 function connection(provider: SpeechPreset['provider'], fields: Record<string, unknown> = {}) {
@@ -105,4 +106,21 @@ it('硅基流动仅给 CosyVoice2 发送带分隔标记的指令，允许小数�
     return wav()
   })
   await synthesizeCloudTurns(connection('siliconflow', settings), [turn], key, signal)
+})
+
+it('目录只返回可选名称和 ID，不带回参考文本、账号信息或凭据', async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ voices: [{ voice_id: 'a', name: 'A' }], has_more: true, next_page_token: 'a/b' }))
+    .mockResolvedValueOnce(Response.json({ voices: [{ id: 'Kore', display_name: '坚定' }] }))
+    .mockResolvedValueOnce(Response.json({ results: [{ uri: 'b', model: 'FunAudioLLM/CosyVoice2-0.5B', customName: 'B', text: '录音原文' }, { uri: 'c', model: 'other' }] }))
+    .mockResolvedValueOnce(Response.json({ items: [{ _id: 'd', title: 'D', author: 'private' }], total: 1 }))
+    .mockResolvedValueOnce(Response.json({ id: 'elevenlabs/eleven-v3', output_modalities: [{ type: 'speech', supported_parameters: { voice: { values: ['george'] } } }] }))
+  vi.stubGlobal('fetch', fetch)
+  const options = { key, signal }
+  expect(await listVoices(connection('elevenlabs'), {}, options)).toEqual({ voices: [{ id: 'a', name: 'A' }], next: 'a/b' })
+  expect(fetch.mock.calls[0][0]).toBe('https://api.elevenlabs.io/v2/voices?page_size=100')
+  expect(await listVoices(connection('google'), { cursor: 'next/1' }, options)).toEqual({ voices: [{ id: 'Kore', name: '坚定' }] })
+  expect(fetch.mock.calls[1][0]).toContain('page_token=next%2F1')
+  expect(await listVoices(connection('siliconflow'), {}, options)).toEqual({ voices: [{ id: 'b', name: 'B' }] })
+  expect(await listVoices(connection('fish'), {}, options)).toEqual({ voices: [{ id: 'd', name: 'D' }] })
+  expect(await listVoices(connection('openrouter'), {}, options)).toEqual({ voices: [{ id: 'george', name: 'george' }] })
 })
