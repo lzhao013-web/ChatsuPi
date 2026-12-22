@@ -37,7 +37,7 @@ import { actionStartsReply, applyStatusChanges, evaluateStatusAction, statusActi
 import { sessionStatus } from './status-panel'
 import { designStatusPanel } from './status-design'
 import { statusDesignCharacter } from './status-design-characters'
-import { sameIds } from '../contracts/configuration-impact'
+import { sameIds, sceneDeletionImpact } from '../contracts/configuration-impact'
 import type { ChatDependencies } from './chat-dependencies'
 import { EntityManagement } from './entity-management'
 import { GlobalSettings } from './global-settings'
@@ -297,13 +297,22 @@ export class ChatService {
         const removed = this.store.transaction(() => {
           const scene = this.store.scenes.group(command.id)
           if (scene.revision !== command.revision) throw new Error('场景已更新，请重新打开设置并确认删除')
-          const ids = this.store.scenes.sessionIds(scene.id)
+          const { sessions, exclusiveIds, conflict } = sceneDeletionImpact(scene.id, this.store.library.entries(), this.store.sessions())
+          const ids = sessions.map(s => s.id)
           if (!sameIds(ids, command.confirmedSessionIds ?? [])) throw new Error('场景中的会话已变化，请重新确认删除')
+          if (!sameIds(exclusiveIds, Object.keys(command.confirmedExclusiveRevisions))) throw new Error('场景专属实体已变化，请重新确认删除')
+          if (!command.keepExclusiveEntities) {
+            if (conflict) throw new Error(conflict)
+            for (const id of exclusiveIds) {
+              if (this.store.entity(id).revision !== command.confirmedExclusiveRevisions[id]) throw new Error('场景专属实体已更新，请重新确认删除')
+            }
+          }
           ids.forEach(id => this.assertIdle(id))
           ids.forEach(id => this.store.deleteSession(id))
           for (const profile of Object.values(scene.options?.members ?? {})) {
             for (const instance of profile.instances ?? []) this.memory.removeInstance(instance.instanceId)
           }
+          if (!command.keepExclusiveEntities) for (const id of exclusiveIds) this.store.deleteEntity(id)
           this.store.scenes.deleteGroup(scene.id)
           return ids
         })

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { MessageSquare, Trash2 } from 'lucide-react'
 import { Button, type ButtonVariant } from './button'
@@ -23,8 +23,12 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
   inline,
+  children,
+  confirmDisabled,
 }: {
   inline?: boolean
+  children?: ReactNode
+  confirmDisabled?: boolean
   options: ConfirmOptions
   onConfirm: () => void
   onCancel: () => void
@@ -43,7 +47,7 @@ export function ConfirmDialog({
       onClose={onCancel}
       footer={<div className="app-dialog-actions">
         <Button type="button" variant="secondary" ref={cancelButton} onClick={onCancel}>{options.cancelLabel ?? '取消'}</Button>
-        <Button type="button" variant={variant} onClick={onConfirm}>
+        <Button type="button" variant={variant} disabled={confirmDisabled} onClick={onConfirm}>
           {options.destructiveIcon && <Trash2 size={15} aria-hidden="true" />}
           {options.confirmLabel ?? '确认'}
         </Button>
@@ -58,6 +62,7 @@ export function ConfirmDialog({
           </ul>}
           {options.impactFooter && <p className="mt-3">{options.impactFooter}</p>}
         </section>}
+        {children}
         {options.warning && <p className="delete-warning">{options.warning}</p>}
       </div>
     </Dialog>

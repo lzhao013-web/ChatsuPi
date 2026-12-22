@@ -151,6 +151,7 @@ test('删除场景：列出全部所属会话，确认后只清除该场景及�
   const confirm = page.getByRole('alertdialog', { name: '删除场景？' })
   await remove.click()
   await expect(confirm.getByRole('list', { name: '将删除的会话' }).getByRole('listitem')).toHaveText(['渡口勘察', '旅馆访谈'])
+  await expect(confirm.getByRole('checkbox')).toHaveCount(0)
   await expect(confirm.getByRole('button', { name: '取消' })).toBeFocused()
   await captureWindow(app, test.info().outputPath('delete-scene.png'))
   await confirm.getByRole('button', { name: '取消' }).click()
@@ -185,6 +186,81 @@ test('删除场景：列出全部所属会话，确认后只清除该场景及�
   await expect(page.getByRole('heading', { name: '会话 A' })).toBeVisible()
 })
 
+test('删除场景：默认删除导入的全部专属实体，包括移出名册的成员，保留通用实体', async () => {
+  const members = Array.from({ length: 10 }, (_, i) => ({ id: randomUUID(), name: `馆员 ${i + 1}`, instances: [] }))
+  await command({ type: 'scene.import', file: { format: 'chatsupi.scene', version: 1, content: { name: '图书馆', background: '', members, options: {}, images: {} } } })
+  const { scenes: [scene], guideEntityId } = await load()
+  const [general, ...exclusive] = scene.memberIds
+  await command({ type: 'entity.organize', ids: [general], action: { kind: 'makeGeneral', sceneId: scene.id } })
+  await command({ type: 'scene.save', ...scene, memberIds: scene.memberIds.slice(0, -1) })
+  await page.reload()
+  const open = async () => (await openSceneMenu('图书馆')).getByRole('menuitem', { name: '删除场景图书馆' }).click()
+  const dialog = page.getByRole('alertdialog', { name: '删除场景？' })
+  const keep = dialog.getByRole('checkbox', { name: '保留并转为通用实体' })
+  await open()
+  await expect(keep).not.toBeChecked()
+  const list = dialog.getByRole('list', { name: '场景专属实体' })
+  await expect(list.getByRole('listitem')).toHaveText(members.slice(1).map(m => m.name))
+  await captureWindow(app, test.info().outputPath('delete-exclusive.png'))
+  await keep.press('Space')
+  await expect(keep).toBeChecked()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  expect((await load()).entities).toHaveLength(members.length + 1)
+  await open()
+  await expect(keep).not.toBeChecked()
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(480, 540))
+  await page.setViewportSize({ width: 480, height: 540 })
+  await list.getByRole('listitem').last().scrollIntoViewIfNeeded()
+  expect(await list.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
+  await expect(keep).toBeInViewport()
+  const remove = dialog.getByRole('button', { name: '删除场景和专属实体' })
+  await expect(remove).toBeInViewport()
+  await captureWindow(app, test.info().outputPath('delete-exclusive-narrow.png'))
+  await remove.click()
+  await expect.poll(async () => (await load()).scenes).toHaveLength(0)
+  const after = await load()
+  expect(after.entities.map(e => e.id)).toEqual([guideEntityId, general])
+  expect(after.sessions).toHaveLength(0)
+  const files = await readdir(join(profile, 'config', 'entities'))
+  for (const id of exclusive) {
+    expect(after.entityLibrary[id]).toBeUndefined()
+    expect(files).not.toContain(`${id}.json`)
+  }
+})
+
+test('删除场景：复核归属，不误删历史单聊，可选择保留并转为通用实体', async () => {
+  const { entity, session: direct } = await setupAssistant()
+  const created = await command({ type: 'scene.create', name: '工作室', memberIds: [entity.id], background: '' })
+  if (created.kind !== 'session') throw new Error('未创建场景')
+  const { scenes: [scene], global } = await load()
+  const target = { type: 'scene.delete' as const, id: scene.id, revision: scene.revision, confirmedSessionIds: [created.id] }
+  await command({ type: 'entity.organize', ids: [entity.id], action: { kind: 'makeExclusive', sceneId: scene.id, previousSceneId: null, revision: scene.revision } })
+  await expect(command({ ...target, confirmedExclusiveRevisions: {} })).rejects.toThrow('专属实体已变化')
+  await expect(command({ ...target, confirmedExclusiveRevisions: { [entity.id]: entity.revision } })).rejects.toThrow('历史单聊')
+  expect((await load()).sessions.map(s => s.id)).toEqual([direct.id, created.id])
+  const background = await page.evaluate(() => {
+    const canvas = document.createElement('canvas')
+    const ctx = canvas.getContext('2d')!
+    ctx.fillStyle = '#141414'; ctx.fillRect(0, 0, canvas.width, canvas.height)
+    return window.chatsupiImages.importImage(Uint8Array.from(atob(canvas.toDataURL().split(',')[1]), c => c.charCodeAt(0)))
+  })
+  await command({ type: 'global.save', config: { ...global, appearance: { theme: 'dark', background } } })
+  await page.reload(); await openSceneSettings('工作室')
+  await page.getByRole('dialog', { name: '场景设置' }).getByRole('button', { name: '删除场景' }).click()
+  const dialog = page.getByRole('alertdialog', { name: '删除场景？' })
+  await expect(dialog).toContainText('历史单聊')
+  await expect(dialog.getByRole('button', { name: '删除场景和专属实体' })).toBeDisabled()
+  await dialog.getByRole('checkbox', { name: '保留并转为通用实体' }).check()
+  await captureWindow(app, test.info().outputPath('keep-exclusive-dark.png'))
+  await dialog.getByRole('button', { name: '删除场景和会话' }).click()
+  await expect.poll(async () => (await load()).scenes).toHaveLength(0)
+  const after = await load()
+  expect(after.entityLibrary[entity.id].sceneId).toBeNull()
+  expect(after.entities).toContainEqual(entity)
+  expect(await session(direct.id)).toEqual(direct)
+})
+
 test('删除场景：会话清单变化或有活动运行时拒绝整批删除', async () => {
   const { entity, session: direct } = await setupAssistant()
   const b = await command({ type: 'entity.create', name: '乔', presetId: null })
@@ -192,7 +268,7 @@ test('删除场景：会话清单变化或有活动运行时拒绝整批删除',
   const created = await command({ type: 'scene.create', memberIds: [entity.id, b.id], name: '值班组', background: '' })
   if (created.kind !== 'session') throw new Error('未创建场景')
   const scene = (await load()).scenes[0]
-  const target = { type: 'scene.delete' as const, id: scene.id, revision: scene.revision }
+  const target = { type: 'scene.delete' as const, id: scene.id, revision: scene.revision, confirmedExclusiveRevisions: {} }
   await page.reload(); await openSession(page, '会话 A')
   await openSceneSettings('值班组')
   const settings = page.getByRole('dialog', { name: '场景设置' }), confirmation = page.getByRole('alertdialog')
@@ -398,7 +474,7 @@ test('实体库：批量转为场景专属，保留原单聊，移出名册后�
   await expect(library).not.toBeVisible()
 })
 
-test('实体库：场景专属实体不生成单聊、不跨场景，删除场景保留原实体', async () => {
+test('实体库：场景专属实体不生成单聊、不跨场景，删除场景时可保留原实体', async () => {
   const { entity, session: direct } = await setupAssistant()
   const first = await command({ type: 'scene.create', name: '书店', background: '', memberIds: [entity.id] })
   if (first.kind !== 'session') throw new Error('未创建场景')
@@ -428,6 +504,7 @@ test('实体库：场景专属实体不生成单聊、不跨场景，删除场�
   await expect(library.getByRole('article')).toHaveCount(1)
   await expect(library.getByText('开始单聊')).toHaveCount(0)
   await library.getByRole('button', { name: '关闭实体库' }).click()
+  await home.getByRole('button', { name: '选人开聊' }).click()
   await home.getByRole('button', { name: clerk.name }).click()
   await home.getByRole('button', { name: '与选中的 1 人开始' }).click()
   await expect(page.getByText('下一位：书店店员', { exact: true })).toBeVisible()
@@ -445,7 +522,9 @@ test('实体库：场景专属实体不生成单聊、不跨场景，删除场�
   const after = await load()
   expect(after.entityLibrary[second.id].sceneId).toBeNull()
   expect(after.scenes[0].memberIds).toContain(second.id)
-  await command({ type: 'scene.delete', id: scene.id, revision: after.scenes[0].revision, confirmedSessionIds: [first.id, latest.id] })
+  const target = { type: 'scene.delete' as const, id: scene.id, revision: after.scenes[0].revision, confirmedSessionIds: [first.id, latest.id] }
+  await expect(command({ ...target, confirmedExclusiveRevisions: { [clerk.id]: clerk.revision + 1 } })).rejects.toThrow('专属实体已更新')
+  await command({ ...target, keepExclusiveEntities: true, confirmedExclusiveRevisions: { [clerk.id]: clerk.revision } })
   const preserved = await load()
   expect(preserved.entityLibrary[clerk.id].sceneId).toBeNull()
   expect(preserved.entities).toContainEqual(clerk)

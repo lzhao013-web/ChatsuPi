@@ -9,7 +9,7 @@ import { defaultPortraitLayout, resolveReadingTypography, type EntityAppearance 
 import { speechConnection } from '@chatsupi/core/speech'
 import { useReplySpeech } from './ReplySpeech'
 
-import { useConfirm } from '../components/ui/confirm-dialog'
+import { SceneDeleteDialog, type SceneDeletion } from './SceneDeleteDialog'
 import { useActionPopover } from '../components/ui/use-action-popover'
 import { DialogTheme } from '../components/ui/dialog-theme'
 import { TooltipLayer, tooltipProps } from '../components/ui/tooltip'
@@ -111,13 +111,13 @@ export function Workspace() {
     }).catch(() => undefined)
     return () => { active = false }
   }, [error])
-  const blockedByEditor = editor !== null || quickOpen || configConflicts.length > 0
+  const [sceneDeletion, setSceneDeletion] = useState<SceneDeletion>()
+  const blockedByEditor = editor !== null || !!sceneDeletion || quickOpen || configConflicts.length > 0
   const drawers = useWorkspaceDrawers(!!state?.session, !!entityPortrait, blockedByEditor, immersive)
   const { contextOpen, setContextOpen, portraitOpen, setPortraitOpen, showingPortrait, navigationOpen,
     setNavigationOpen, navigationCollapsed, activeDrawer, closeDrawer, mobileNavTrigger, desktopNavOpen,
     navigationDrawer, contextDrawer, portraitDrawer, contextTrigger, portraitTrigger, contextJump,
     expandNavigation, toggleZenMode } = drawers
-  const { ask, confirmDialog } = useConfirm()
   const more = useActionPopover()
   const openFromMore = (next: Editor) => more.activate(() => setEditor(next))
   const scroll = useRef<HTMLDivElement>(null)
@@ -394,14 +394,10 @@ export function Workspace() {
     const sessions = sessionsByEntity.get(scene.id) ?? []
     const running = sessions.find(item => activeBySession.has(item.id))
     if (running) throw new Error(`请先停止「${running.title}」的生成，再删除场景。`)
-    const name = sceneLabel(scene, names)
-    if (!await ask({ title: '删除场景？', description: `将删除「${name}」及其初始会话、场景状态和共享记忆。成员实体和其他会话保留。${Object.values(state.entityLibrary).some(item => item.sceneId === scene.id) ? '场景专属实体将转为通用实体。' : ''}`,
-      impact: sessions.length ? `以下 ${sessions.length} 个会话也将删除：` : '这个场景没有会话。',
-      impactListLabel: '将删除的会话', impactItems: sessions.map(item => item.title),
-      impactFooter: sessions.length ? '会话中的消息、运行记录和请求快照将一并删除。' : undefined,
-      warning: '此操作无法撤销。', confirmLabel: sessions.length ? '删除场景和会话' : '删除场景', destructiveIcon: true,
-    })) return false
-    await remove({ type: 'scene.delete', id: scene.id, revision: scene.revision, confirmedSessionIds: sessions.map(item => item.id) })
+    const command = await new Promise<ChatCommand | null>(resolve => setSceneDeletion({ state, scene, resolve }))
+    setSceneDeletion(undefined)
+    if (!command) return false
+    await remove(command)
     return true
   }
   const owner = selectedScene ?? entity
@@ -613,7 +609,7 @@ export function Workspace() {
       </main>
       <TooltipLayer />
     </div>
-    {confirmDialog}
+    {sceneDeletion && <SceneDeleteDialog {...sceneDeletion} />}
     {quickOpen && <QuickSwitcher
       state={state}
       allEntities={allEntities}
