@@ -10,6 +10,23 @@ function catalog(...pages: unknown[]) {
 const page = (...ids: string[]) => ({ data: ids.map(id => ({ id })) })
 
 describe('媒体模型目录', () => {
+  it('OpenRouter 使用绘图专用目录，Gemini 兼容接口只向指定根地址发送 Google 凭据', async () => {
+    const options = catalog(page('google/gemini-2.5-flash-image'), { models: [{ name: 'models/test', supportedGenerationMethods: ['generateContent'] }] })
+    await listMediaModels({ kind: 'drawing', provider: 'openrouter' }, 'router', options)
+    expect(await listMediaModels({ kind: 'drawing', provider: 'compatible', gemini: true, baseUrl: 'https://example.org/team/v1beta' }, 'google', options)).toEqual([{ id: 'test', name: 'test' }])
+    expect(options.fetch.mock.calls[0]).toMatchObject(['https://openrouter.ai/api/v1/images/models', { headers: { Authorization: 'Bearer router' } }])
+    expect(options.fetch.mock.calls[1]).toMatchObject(['https://example.org/team/v1beta/models', { headers: { 'x-goog-api-key': 'google' } }])
+    expect(new Headers(options.fetch.mock.calls[1][1]?.headers).has('authorization')).toBe(false)
+  })
+  it('仅采纳绘图目录明确列出的比例、分辨率和图片数量，不把响应作为任意参数模板', async () => {
+    const options = catalog({ data: [{ id: 'demo/art', name: 'Art', supported_parameters: { aspect_ratio: { type: 'enum', values: ['1:1','4:3','auto'] }, resolution: { type: 'enum', values: ['2K','4K'] }, api_key: 'secret' }, input_modalities: [{ type: 'image', supported_inputs: { references: { max: 2 } } }] }] })
+    expect(await listMediaModels({ kind: 'drawing', provider: 'openrouter' }, 'key', options)).toEqual([{ id: 'demo/art', name: 'Art', catalog: { model: 'demo/art', ratios: ['1:1','4:3'], resolutions: ['2K','4K'], maxRefs: 2 } }])
+  })
+  it('绘图目录声明必须编辑时保留最少张数，应用最多接收八张', async () => {
+    const options = catalog({ data: [{ id: 'artist/edit', supported_parameters: { input_references: { type: 'range', min: 1, max: 10 } } }] })
+    const [entry] = await listMediaModels({ kind: 'drawing', provider: 'openrouter' }, 'key', options)
+    expect(entry.catalog).toMatchObject({ minRefs: 1, maxRefs: 8 })
+  })
   it('千问只读取公开套餐图像表，保留套餐限制，不携带生成凭据', async () => {
     const text = ['## 支持的模型 <span id="tp-img-models" />', '| 模型 | 说明 |', '| --- | --- |', '| `qwen-image-2.0` | 千问（团队版专属） |', '## 请求参数', '| `model` | ID |'].join('\n')
     const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(new Response(text)).mockResolvedValueOnce(new Response(text.replace('支持的模型', '请求示例')))
@@ -37,6 +54,12 @@ describe('媒体模型目录', () => {
       { id: known, name: 'Seedream' }, { id: 'new-image', name: 'new-image', unavailable: expect.any(String) },
     ])
     expect(options.fetch.mock.calls[0]).toMatchObject(['https://ark.cn-beijing.volces.com/api/v3/models', { headers: { Authorization: 'Bearer example' }, redirect: 'error' }])
+  })
+  it('已知方舟系列的同协议新快照可以直接选用，未知系列不能套用尺寸', async () => {
+    const snapshot = 'doubao-seedream-5-0-flash-261211'
+    const rows = await listMediaModels({ kind: 'drawing', provider: 'seedream' }, 'example', catalog(page(snapshot, 'doubao-seedream-unknown')))
+    expect(rows.find(m => m.id === snapshot)?.unavailable).toBeUndefined()
+    expect(rows.find(m => m.id === 'doubao-seedream-unknown')?.unavailable).toBeTruthy()
   })
   it('硅基流动只请求图像目录，并区分账号可见与已适配', async () => {
     const options = catalog(page('new-image', 'Qwen/Qwen-Image', 'Qwen/Qwen-Image'))

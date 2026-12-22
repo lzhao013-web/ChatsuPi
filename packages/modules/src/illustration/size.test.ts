@@ -18,6 +18,31 @@ function drawingTool(p: ImagePreset = preset) {
   return { tool, draw }
 }
 
+it('已知云端模型支持宽高不代表角色有权限，授权后按模型限制校验并展示实际像素', async () => {
+  const preset = { id: crypto.randomUUID(), service: 'openai', model: 'gpt-image-2', name: '画室' } as const
+  const { tool: locked } = drawingTool(preset), { tool } = drawingTool({ ...preset, toolSize: true })
+  const input = { scene: '插画', width: 1920, height: 1088 }
+  expect(locked.tool.parameters).not.toHaveProperty('properties.width')
+  await expect(locked.scope(input)).rejects.toThrow()
+  expect(tool.tool.parameters).toMatchObject({ properties: { width: { multipleOf: 16, maximum: 3840 } } })
+  await expect(tool.scope(input)).resolves.toContain('1920 × 1088')
+  await expect(tool.scope({ ...input, width: 1921 })).rejects.toThrow()
+  await expect(tool.scope({ ...input, ratio: '16:9' })).rejects.toThrow()
+})
+
+it('独立档位与固定列表须显式开放，权限不因已有默认值扩大', async () => {
+  const p = { service: 'seedream', model: 'doubao-seedream-5-5-261028', id: crypto.randomUUID(), name: '画室', tier: '1K' } as const
+  const { tool: locked } = drawingTool(p)
+  await expect(locked.scope({ scene: '海边' })).resolves.toContain('1K')
+  await expect(locked.scope({ scene: '海边', tier: '2K' })).rejects.toThrow()
+  await expect(locked.scope({ scene: '海边', ratio: '1:1' })).rejects.toThrow()
+  const { tool } = drawingTool({ ...p, toolSize: true })
+  await expect(tool.scope({ scene: '海边', tier: '1.5K' })).resolves.toContain('1.5K')
+  const { tool: fixed } = drawingTool({ ...p, tier: undefined, capabilities: { mode: 'fixed', sizes: '1200x850 1400x900' }, toolSize: true })
+  await expect(fixed.scope({ scene: '海边', dimensions: '1200x850' })).resolves.toContain('1200 × 850')
+  await expect(fixed.scope({ scene: '海边', dimensions: '1200x900' })).rejects.toThrow()
+})
+
 it('可变画幅工具允许留空，批准前展示像素，修改提示词不改变尺寸', async () => {
   const { tool, draw } = drawingTool()
   expect(tool.tool.parameters).toMatchObject({ required: ['scene'], properties: {
@@ -40,11 +65,13 @@ it('不接受缺边、比例与宽高混用、未对齐、超限或无效比例�
   const { tool, draw } = drawingTool()
   for (const size of [{ width: 2048 }, { height: 1536 }, { ratio: '1:1', width: 1024, height: 1024 },
     { width: 1920, height: 1080 }, { width: 0, height: 1024 }, { width: 16416, height: 32 },
+    { width: 8224, height: 32 }, { width: 8192, height: 4096 }, { ratio: '25:1' },
     { ratio: '0:1' }, { ratio: '16/9' }, { ratio: '1:999' }]) {
     await expect(tool.scope({ scene: '场景', ...size })).rejects.toThrow()
   }
   expect(draw).not.toHaveBeenCalled()
   const old = { ...preset, workflow: preset.workflow.replaceAll('?%', '%') }
+  await expect(drawingTool({ ...old, toolSize: true }).tool.scope({ scene: '街景', ratio: '16:9' })).resolves.toContain('1536 × 864')
   const cloud: ImagePreset = { service: 'google', model: 'image', name: '云端', id: crypto.randomUUID() }
   for (const p of [old, cloud]) {
     const { tool } = drawingTool(p)

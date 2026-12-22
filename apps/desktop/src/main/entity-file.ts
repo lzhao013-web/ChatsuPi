@@ -38,7 +38,7 @@ function resources(source: Parameters<typeof shareReferences>[0], modules: Modul
   const imagePresets = global.imagePresets?.filter(item => ids.imagePresets.has(item.id)).map(portableImagePreset) ?? []
   for (const preset of imagePresets) {
     if (preset.service !== 'comfy') continue
-    const { wf } = inspectWorkflow(preset.workflow, preset.outputNode)
+    const { wf } = inspectWorkflow(preset.workflow, preset.outputNode, preset.bindings)
     if (containsCredential(wf)) throw new Error(`绘图预设「${preset.name}」的工作流中含有凭据字段，请清空后再导出。`)
   }
   const voices = global.voiceLibrary?.filter(item => ids.voiceLibrary.has(item.id)) ?? []

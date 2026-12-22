@@ -1,44 +1,84 @@
 import { z } from 'zod'
-import { pixelSize } from './drawing-size'
-export { aspectRatio, pixelSize, resolvePixels } from './drawing-size'
-import { inspectWorkflow, type DrawingLimits } from './comfy-workflow'
-export { comfyModelSlots, inspectWorkflow, referenceSlot, referenceRange, checkDrawingInputs, type DrawingLimits } from './comfy-workflow'
+import { capabilityOverrides, checkResolution, seedreamSnapshot, frameFields, frameOf, hasFrame, imageRatio, modelCatalog, providerLimits, resolveFrame, commonRatios, imageSizes } from './drawing-capabilities'
+export * from './drawing-capabilities'
+export { aspectRatio, pixelSize, resolvePixels, maxDrawingBytes, maxDrawingSide, maxDrawingPixels } from './drawing-size'
+import { checkDrawingInputs, comfyBinding, inspectWorkflow, inputKey, type ComfyReport, type DrawingLimits } from './comfy-workflow'
+import { comfyControl, customControl, drawingParams, extraParameters, resolveParams, resolutionKey, toolParams } from './drawing-parameters'
+export * from './comfy-workflow'
+export * from './drawing-parameters'
 import type { EntityAppearance } from './appearance'
 
 import { mediaBaseUrl } from './media-endpoint'
 export { mediaCredentialScope, mediaRoot } from './media-endpoint'
 
-export const imageServices = { comfy: '本机 ComfyUI', openai: 'OpenAI Images', google: 'Google Gemini', qwen: 'Qwen Token Plan（北京）', seedream: '火山方舟 Seedream', siliconflow: '硅基流动', compatible: '自定义 OpenAI Images 兼容' } as const
-export const cloudService = z.enum(['openai', 'google', 'qwen', 'seedream', 'siliconflow', 'compatible'])
+export const imageServices = {
+  comfy: '本机 ComfyUI', webui: '本机 Stable Diffusion WebUI', openai: 'OpenAI Images', google: 'Google Gemini',
+  qwen: 'Qwen Token Plan（北京）', dashscope: '阿里云百炼（北京 · 按量付费）', seedream: '火山方舟 Seedream', siliconflow: '硅基流动',
+  openrouter: 'OpenRouter', bfl: 'Black Forest Labs', fal: 'fal.ai', replicate: 'Replicate', novelai: 'NovelAI', compatible: '自定义兼容接口',
+} as const
+export const cloudService = z.enum(['openai', 'google', 'qwen', 'seedream', 'siliconflow', 'compatible', 'dashscope', 'openrouter', 'bfl', 'fal', 'replicate', 'novelai'])
 export const imageModels = {
   seedream: ['doubao-seedream-5-5-261028', 'doubao-seedream-5-0-pro-260628', 'doubao-seedream-4-0-260415'],
   siliconflow: ['Qwen/Qwen-Image', 'Qwen/Qwen-Image-Edit-2509', 'Qwen/Qwen-Image-Edit', 'Kwai-Kolors/Kolors'],
+  dashscope: ['qwen-image-2.0-pro', 'qwen-image-2.0', 'qwen-image-3.0-pro', 'qwen-image-3.0', 'qwen-image-2.1-pro', 'qwen-image-2.1', 'qwen-image-2.1-turbo'], bfl: ['flux-2-pro', 'flux-2-flex'],
+  fal: ['fal-ai/flux/schnell', 'fal-ai/flux/dev'], replicate: ['black-forest-labs/flux-schnell', 'black-forest-labs/flux-dev'],
+  novelai: ['nai-diffusion-4-5-full', 'nai-diffusion-4-5-curated', 'nai-diffusion-4-full', 'nai-diffusion-3'],
 } as const
 export const imageModelId = z.string().trim().min(1).max(200).regex(/^[\w.-]+(?:\/[\w.-]+)*$/)
 const name = z.string().trim().min(1).max(120)
-export const imageRatio = z.enum(['1:1', '3:2', '2:3'])
-export const imageSizes = { '1:1': [1024, 1024], '3:2': [1536, 1024], '2:3': [1024, 1536] } as const
 export const sceneDraftPromptLimit = 8000
 const common = {
-  id: z.uuid(), name, ratio: imageRatio.optional(), draftModelProfileId: z.uuid().optional(),
-  draftPrompt: z.string().max(sceneDraftPromptLimit).optional(),
+  id: z.uuid(), name, ...frameFields, toolSize: z.boolean().optional(), draftModelProfileId: z.uuid().optional(),
+  draftPrompt: z.string().max(sceneDraftPromptLimit).optional(), params: drawingParams.optional(), toolParams: toolParams.optional(),
 }
-export const imagePresetSchema = z.discriminatedUnion('service', [
-  z.strictObject({ ...common, service: z.literal('comfy'), port: z.int().min(1).max(65535), workflow: z.string().min(1).max(1_000_000), outputNode: z.string().min(1) }),
-  z.strictObject({ ...common, service: cloudService.exclude(['compatible']), model: imageModelId }),
-  z.strictObject({ ...common, service: z.literal('compatible'), model: imageModelId, baseUrl: mediaBaseUrl, edits: z.boolean() }),
-]).refine(p => !(p.service === 'seedream' || p.service === 'siliconflow') || imageModels[p.service].some(id => id === p.model), '请选择此服务支持的图像模型。')
-export type ImagePreset = z.infer<typeof imagePresetSchema>
-export function drawingLimits(p: ImagePreset): DrawingLimits {
-  if (p.service === 'siliconflow') {
-    if (!imageModels.siliconflow.some(id => id === p.model)) throw new Error('请选择支持的硅基流动图像模型。')
-    const edit = p.model.includes('-Edit')
-    return { minRefs: edit ? 1 : 0, maxRefs: edit ? (p.model.endsWith('-2509') ? 3 : 1) : Number(p.model === 'Kwai-Kolors/Kolors'), ratio: !edit, negative: true }
+const provider = { ...common, capabilities: capabilityOverrides.optional() }
+const port = z.int().min(1).max(65535)
+const presetSchema = z.discriminatedUnion('service', [
+  z.strictObject({ ...common, service: z.literal('comfy'), port, workflow: z.string().min(1).max(1_000_000), outputNode: z.string().min(1),
+    bindings: z.array(comfyBinding).max(64).optional(), controls: z.array(comfyControl).max(48).optional(),
+    variants: z.array(z.strictObject({ name, params: drawingParams })).max(40).optional() }),
+  z.strictObject({ ...provider, service: z.literal('webui'), port, model: z.string().trim().max(256) }),
+  z.strictObject({ ...provider, service: cloudService.exclude(['compatible', 'dashscope']), model: imageModelId, catalog: modelCatalog.optional() }),
+  z.strictObject({ ...provider, service: z.literal('dashscope'), model: imageModelId, workspace: z.string().trim().regex(/^[a-z0-9-]{1,63}$/, '请填写北京地域的业务空间 ID。') }),
+  z.strictObject({ ...provider, service: z.literal('compatible'), controls: z.array(customControl).max(32).optional(), model: imageModelId, baseUrl: mediaBaseUrl, edits: z.boolean(),
+    protocol: z.enum(['images', 'chat', 'gemini']).optional(), extra: z.string().max(8192).optional() }),
+])
+export type ImagePreset = z.infer<typeof presetSchema>
+export function imageModelChoices(service: ImagePreset['service'], current?: string): readonly string[] | undefined {
+  const choices: readonly string[] | undefined = Object.hasOwn(imageModels, service) ? imageModels[service as keyof typeof imageModels] : undefined
+  if (choices && current && service === 'seedream' && seedreamSnapshot.test(current) && !choices.includes(current)) return [...choices, current]
+  return choices
+}
+export function drawingLimits(p: ImagePreset, references = 0): DrawingLimits {
+  if (p.service === 'comfy') {
+    const { limits } = inspectWorkflow(p.workflow, p.outputNode, p.bindings)
+    return { ...limits, ratios: limits.flexibleSize ? undefined : commonRatios, sizes: limits.flexibleSize ? undefined : imageSizes }
   }
-  if (p.service === 'seedream' && !imageModels.seedream.some(id => id === p.model)) throw new Error('请选择支持的 Seedream 模型。')
-  if (p.service === 'compatible') return { minRefs: 0, maxRefs: p.edits ? 8 : 0, ratio: true, negative: false }
-  return p.service === 'comfy' ? inspectWorkflow(p.workflow, p.outputNode).limits : { minRefs: 0, maxRefs: 8, ratio: true, negative: p.service === 'qwen' }
+  const choices = imageModelChoices(p.service, p.model)
+  if (choices && !choices.includes(p.model)) throw new Error(`请选择 ${imageServices[p.service]} 支持的图像模型。`)
+  return providerLimits(p, references)
 }
+export const imagePresetSchema = presetSchema.superRefine((p, ctx) => {
+  try {
+    if (p.service === 'compatible') extraParameters(p.extra)
+    if (p.service === 'comfy') {
+      // 旧版可保存尚未调通的原始工作流，只在使用新绑定时校验图。
+      if (!p.bindings && !p.controls && !p.params && !p.toolParams && !p.variants && !p.size && !p.tier) return
+      if (new Set(p.bindings?.map(b => b.role)).size !== (p.bindings?.length ?? 0)) throw new Error('同一用途不能重复绑定，请使用占位符复用输入。')
+      if (new Set(p.controls?.map(inputKey)).size !== (p.controls?.length ?? 0)) throw new Error('同一节点输入不能添加多个控件。')
+      if (new Set(p.variants?.map(v => v.name)).size !== (p.variants?.length ?? 0)) throw new Error('参数方案名称不能重复。')
+    }
+    const limits = drawingLimits(p)
+    if (p.size || p.tier || p.service !== 'comfy' && p.capabilities) resolveFrame(limits, p)
+    if (p.service !== 'comfy' && (p.capabilities || p.size || p.tier || p.service === 'openrouter' && p.catalog)) checkResolution(limits, p, p.params?.[resolutionKey(p) ?? ''])
+    if (p.service !== 'comfy' && p.capabilities?.followInput) {
+      const editing = drawingLimits(p, 1)
+      resolveFrame(editing, p)
+      resolveParams(p, {}, 'preset', 1)
+    }
+    resolveParams(p, {}, 'stored')
+  } catch (error) { ctx.addIssue({ code: 'custom', message: (error as Error).message }) }
+})
 export const imageUseSchema = z.enum(['visual', 'drawing', 'gallery'])
 export type ImageUse = z.infer<typeof imageUseSchema>
 export const imageLibrarySchema = z.array(z.strictObject({
@@ -48,14 +88,21 @@ export type ImageLibrary = z.infer<typeof imageLibrarySchema>
 export function allowsImage(asset: ImageLibrary[number], use: ImageUse) {
   return !asset.uses || asset.uses.includes(use)
 }
-export const illustrationConfig = z.strictObject({ presetId: z.union([z.uuid(), z.literal('')]), ratio: z.union([z.literal(''), imageRatio]).default(''), model: z.union([z.literal(''), imageModelId]), permanent: z.string(), extras: z.array(z.string()) })
+export const illustrationConfig = z.strictObject({ ...frameFields, catalog: modelCatalog.optional(), params: drawingParams.optional(), presetId: z.union([z.uuid(), z.literal('')]), ratio: z.union([z.literal(''), imageRatio]).default(''), model: z.union([z.literal(''), imageModelId]), permanent: z.string(), extras: z.array(z.string()) })
 export type IllustrationConfig = z.infer<typeof illustrationConfig>
+export function withDrawingModel(p: ImagePreset, model: string, catalog?: IllustrationConfig['catalog']): ImagePreset {
+  if (!model || p.service === 'comfy' || p.service === 'webui') return p
+  return { ...p, model, ...(p.service === 'openrouter' && catalog?.model === model && { catalog }) }
+}
 export function selectedPreset(config: IllustrationConfig, presets: ImagePreset[]) {
   const p = presets.find(x => x.id === config.presetId)
   if (!p) throw new Error('请在实体的生图模块选择有效的全局绘图预设。')
+  if (config.model && p.service === 'webui') throw new Error('WebUI 的 Checkpoint 由预设指定，请清空实体云端模型覆盖。')
   if (config.model && p.service === 'comfy') throw new Error('ComfyUI 使用工作流指定的模型，请清空实体模型覆盖。')
-  const preset = config.model && p.service !== 'comfy' ? { ...p, model: config.model } : p
-  return config.ratio ? { ...preset, ratio: config.ratio } : preset
+  const preset = withDrawingModel(p, config.model, config.catalog)
+  const effective = { ...preset, ...(hasFrame(config) && frameOf(config)), ...(config.params && { params: { ...preset.params, ...config.params } }) }
+  resolveParams(effective)
+  return effective
 }
 export function imageSources(assets: ImageLibrary, appearance?: EntityAppearance) {
   const excluded = new Set(assets.filter(item => !allowsImage(item, 'drawing')).map(item => item.id))
@@ -66,8 +113,17 @@ export function imageSources(assets: ImageLibrary, appearance?: EntityAppearance
   return Array.from(sources, ([id, name]) => ({ id, name })).filter(item => !excluded.has(item.id))
 }
 const maxDrawingReferences = 8
-export const drawingSchema = z.strictObject({ ratio: imageRatio.optional(), size: pixelSize.optional(), prompt: z.string().trim().min(1).max(100_000), negative: z.string().max(10000), references: z.array(z.uuid()).max(maxDrawingReferences) })
+export const drawingSchema = z.strictObject({ params: drawingParams.optional(), ...frameFields, prompt: z.string().trim().min(1).max(100_000), negative: z.string().max(10000), references: z.array(z.uuid()).max(maxDrawingReferences) })
 export type Drawing = z.infer<typeof drawingSchema>
+export function resolveDrawingOptions(p: ImagePreset, d: Omit<Drawing, 'prompt' | 'references'>, count: number, source: 'manual' | 'tool' | 'preset' = 'preset') {
+  const limits = drawingLimits(p, count)
+  const frame = resolveFrame(limits, p, d)
+  checkDrawingInputs(limits, count, frame.ratio, d.negative, frame.size)
+  if (p.service === 'comfy' && limits.ratio && !limits.flexibleSize && !frame.ratio) throw new Error('此工作流需要指定画幅。')
+  const params = resolveParams(p, d.params, source, count)
+  checkResolution(limits, frame, params[resolutionKey(p) ?? ''])
+  return { limits, frame, params }
+}
 export function promptText(permanent: string, extras: string[], scene: string) { return [permanent, ...extras, scene].filter(t => t.trim()).join('\n\n') }
 export const imageTarget = z.strictObject({ sessionId: z.uuid(), version: z.int().positive(), messageId: z.uuid(), instanceId: z.uuid(), entityRevision: z.int().positive(), globalRevision: z.int().positive() })
 export type ImageTarget = z.infer<typeof imageTarget>
@@ -108,6 +164,7 @@ export interface DrawingJob {
   progress?: string; error?: string; recovery?: 'comfy' | 'collect' | 'download' | 'publish'
 }
 export interface IllustrationApi {
+  inspectComfy(id: string, port: number, workflow: string): Promise<ComfyReport>
   cancel(sessionId: string): Promise<void>
   draftSources(target: ImageTarget): Promise<SceneDraftSources>
   draft(target: ImageTarget, input: SceneDraft, modelProfileId?: string): Promise<string>

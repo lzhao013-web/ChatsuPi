@@ -66,6 +66,22 @@ it('兼容图像只向所配地址发请求，未启用编辑时不发送参考�
   await expect(cloudImage(p,request,[ref],'',sig)).rejects.toThrow('参考图数量'); expect(fetch).not.toHaveBeenCalled()
   expect(await cloudImage(p,request,[],'',sig)).toEqual(ref); expect(fetch.mock.calls[0][0]).toBe('http://127.0.0.1:8090/team/v1/images/generations'); expect(new Headers(fetch.mock.calls[0][1].headers).has('Authorization')).toBe(false)
 })
+it('成图下载失败后只重取已校验的地址，不再生成或携带 Key', async () => {
+  const address = 'https://example.com/image?signature=temporary'
+  const fetch = vi.fn<typeof globalThis.fetch>()
+    .mockResolvedValueOnce(Response.json({ data: [{ url: address }] }))
+    .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValueOnce(new Response(new Uint8Array(ref)))
+  vi.stubGlobal('fetch', fetch)
+  let download: import('./cloud').DownloadImage | undefined
+  await expect(cloudImage({ ...base, service: 'compatible', baseUrl: 'https://example.com/v1', edits: false }, request, [], 'test', sig, undefined,
+    retry => { download = retry })).rejects.toThrow('HTTP 503')
+  await expect(download!(sig)).resolves.toEqual(ref)
+  expect(fetch.mock.calls.map(([url, init]) => [String(url), init?.method ?? 'GET', new Headers(init?.headers).get('authorization')])).toEqual([
+    ['https://example.com/v1/images/generations', 'POST', 'Bearer test'], [address, 'GET', null], [address, 'GET', null],
+  ])
+})
+
 it('可变尺寸工作流未指定时传入零值，指定像素时覆盖默认画幅，参考图仍按顺序连接', () => {
   const workflow = (width: string, height: string) => JSON.stringify({
     1: { class_type: 'LoadImage', inputs: { image: '%ref1%' } },

@@ -9,7 +9,8 @@
 
 @media (min-width: 940px) {
   .image-preset-fields { grid-template-columns: minmax(0, 28rem) minmax(0, max-content); }
-  .image-preset-fields > label { grid-column: 1; }
+  .image-preset-fields > label,
+  .image-preset-fields .settings-field-with-action-row > label { grid-column: 1; }
   .image-preset-fields > .image-preset-ratio,
   .image-preset-fields .settings-field-with-action-row > button { grid-column: 2; }
   .image-preset-fields > :is(.image-preset-option, .error-box),

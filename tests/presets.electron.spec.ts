@@ -374,8 +374,8 @@ test('批量导出只带各自选用的工作流，拒绝分享填有凭据的�
   const second = await command({ type: 'entity.create', name: '不绘图', presetId: null })
   if (second.kind !== 'entity') throw new Error('未创建实体')
   const preset = { id: randomUUID(), name: '画布', service: 'comfy' as const, port: 8188, outputNode: '2', workflow: JSON.stringify({
-    1: { class_type: 'Prompt', inputs: { text: '%prompt%' } }, 2: { class_type: 'SaveImage', inputs: { images: ['1', 0] } },
-  }) }
+    1: { class_type: 'Prompt', inputs: { text: '原始提示词' } }, 2: { class_type: 'SaveImage', inputs: { images: ['1', 0] } },
+  }), bindings: [{ nodeId: '1', field: 'text', role: 'prompt' as const }] }
   await command({ type: 'global.save', config: { ...state.global, imagePresets: [preset] } })
   const mod = state.modules.find(m => m.moduleId === 'illustration')!
   await command({ type: 'entity.save', ...owner, instances: [{ instanceId: randomUUID(), moduleId: mod.moduleId, configVersion: mod.configVersion,

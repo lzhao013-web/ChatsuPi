@@ -1,6 +1,10 @@
 import { readMediaError } from '../media-error'
 import { modelProxyFetch, resolveProxyForUrl } from '../model-proxy'
 
+export class DrawingHttpError extends Error {
+  constructor(readonly status: number, message: string) { super(message) }
+}
+
 export async function request(url: string | URL, signal: AbortSignal, init: RequestInit = {}, key?: string, proxyUrl?: string) {
   const effectiveProxy = resolveProxyForUrl(url, proxyUrl)
   const transport = effectiveProxy ? modelProxyFetch(effectiveProxy) : fetch
@@ -12,7 +16,7 @@ export async function request(url: string | URL, signal: AbortSignal, init: Requ
   })
   if (!r.ok) {
     const detail = await readMediaError(r, signal, key)
-    throw new Error(`绘图服务返回 HTTP ${r.status}${detail ? `：${detail}` : '，请检查模型、凭据与服务状态。'}`)
+    throw new DrawingHttpError(r.status, `绘图服务返回 HTTP ${r.status}${detail ? `：${detail}` : '，请检查模型、凭据与服务状态。'}`)
   }
   return r
 }
@@ -28,4 +32,8 @@ export async function bytes(response: Response, limit: number) {
   return Buffer.concat(chunks, size)
 }
 export const jsonBody = (value: unknown): RequestInit => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value) })
-export async function json(response: Response): Promise<unknown> { return JSON.parse((await bytes(response, 24 * 1024 * 1024)).toString('utf8')) }
+export async function json(response: Response, limit = 24 * 1024 * 1024): Promise<unknown> {
+  const body = await bytes(response, limit)
+  try { return JSON.parse(body.toString('utf8')) }
+  catch { throw new Error('绘图服务返回了无效的 JSON。') }
+}

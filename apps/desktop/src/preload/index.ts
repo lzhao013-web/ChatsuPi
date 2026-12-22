@@ -70,6 +70,7 @@ const chat: ChatApi = {
 }
 contextBridge.exposeInMainWorld('chatsupiChat', chat)
 const drawing: import('@chatsupi/core/illustration').IllustrationApi = {
+  inspectComfy: (id, port, workflow) => invoke(drawingChannels.inspectComfy, id, port, workflow),
   cancel: id => invoke(drawingChannels.cancel, id),
   draftSources: (target) => invoke(drawingChannels.draftSources, target),
   draft: (target, input, modelProfileId) => invoke(drawingChannels.draft, target, input, modelProfileId),

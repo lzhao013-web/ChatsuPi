@@ -1,6 +1,7 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, protocol, shell, type MenuItemConstructorOptions, type WebContents } from 'electron'
 import { ReplyResourceStore } from '@chatsupi/core/reply-resource-store'
 import { DrawingService } from './illustration/service'
+import { inspectComfy } from './illustration/comfy-info'
 import { ChatStore } from '@chatsupi/core/chat-store'
 import { SpeechStore } from '@chatsupi/core/speech-store'
 import { remoteVoiceSchema, speechServiceSchema, speechProvider, speechGenerateOptionsSchema, speechTargetSchema, speechTextSchema } from '@chatsupi/core/speech'
@@ -445,6 +446,16 @@ async function bootstrap(): Promise<void> {
     if (!canceled && filePath) await writeFile(filePath, wav)
   })
   ipcMain.handle(speechChannels.remove, (event, sessionId: unknown, id: unknown) => { assertSender(event); speech.remove(z.uuid().parse(sessionId), z.uuid().parse(id)) })
+  ipcMain.handle(drawingChannels.inspectComfy, async (event, requestId: unknown, port: unknown, workflow: unknown) => {
+    assertSender(event)
+    const id = z.uuid().parse(requestId), controller = new AbortController()
+    if (modelLists.has(id)) throw new Error('检查已在进行。')
+    const ms = store.configs.global().operationTimeouts?.modelList
+    const signal = ms === undefined ? controller.signal : AbortSignal.any([controller.signal, AbortSignal.timeout(ms)])
+    modelLists.set(id, controller)
+    try { return await inspectComfy(z.int().min(1).max(65535).parse(port), z.string().max(1_000_000).parse(workflow), signal) }
+    finally { modelLists.delete(id) }
+  })
   ipcMain.handle(drawingChannels.cancel, (event, id) => { assertSender(event); drawing.cancel(z.uuid().parse(id)) })
   ipcMain.handle(drawingChannels.saveKey, (event, service, key, url) => { assertSender(event); credentials.saveMediaKey('drawing', mediaCredentialScope(cloudService.parse(service), z.string().optional().parse(url)), z.string().trim().max(4096).parse(key)) })
   ipcMain.handle(speechChannels.saveKey, (event, provider, key, url) => { assertSender(event); credentials.saveMediaKey('speech', mediaCredentialScope(speechProvider.parse(provider), z.string().optional().parse(url)), z.string().trim().max(4096).parse(key)) })

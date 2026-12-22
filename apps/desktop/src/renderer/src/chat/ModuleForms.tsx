@@ -10,6 +10,7 @@ import type { ModuleDescriptor, ModuleField } from '@chatsupi/core/preset-contra
 import type { GlobalConfiguration } from '@chatsupi/core/configuration'
 import { Button } from '../components/ui/button'
 import type { WorldBook } from '@chatsupi/core/world-books'
+import type { DrawingParams, ModelCatalog, Pixels } from '@chatsupi/core/illustration'
 import { ImagePresetField } from './IllustrationFields'
 
 import { InitialNotes } from './MemoryEditor'
@@ -160,8 +161,10 @@ export function ModuleForm({ sceneMemberFields, contentDraft, peers = [], curren
         </details>}
       </div>
     }
-    if (field.kind === 'image-preset') return <ImagePresetField key={field.key} value={String(value)} model={String(config[field.modelField] ?? '')} ratio={String(config[field.ratioField] ?? '')}
-      change={(id, model, ratio) => change({ ...config, [field.key]: id, [field.modelField]: model, [field.ratioField]: ratio })} />
+    if (field.kind === 'image-preset') return <ImagePresetField key={field.key} value={String(value)} model={String(config[field.modelField] ?? '')} catalog={config[field.catalogField] as ModelCatalog | undefined}
+      frame={{ ratio: String(config[field.ratioField] ?? ''), size: config[field.sizeField] as Pixels | undefined, tier: config[field.tierField] as string | undefined }}
+      params={config[field.paramsField] as DrawingParams | undefined} setParams={params => change({ ...config, [field.paramsField]: params })}
+      change={(id, model, frame, catalog) => change({ ...config, [field.key]: id, [field.catalogField]: catalog, [field.modelField]: model, [field.ratioField]: frame.ratio ?? '', [field.sizeField]: frame.size, [field.tierField]: frame.tier })} />
 
     if (field.kind === 'speech-voice') return <div key={field.key}>
       <VoicePicker label={field.label} value={typeof value === 'string' ? value : null} change={(voiceId) => change({ ...config, [field.key]: voiceId })} />

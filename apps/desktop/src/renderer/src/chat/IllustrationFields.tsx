@@ -1,26 +1,34 @@
 import { createContext, useContext, useState } from 'react'
 import { maxImageImportBytes } from '@chatsupi/core/appearance'
-import { drawingLimits, imageModels, imageRatio, type ImagePreset } from '@chatsupi/core/illustration'
+import { DrawingOptions } from './DrawingOptions'
+import { DrawingFrameSelect, DrawingFrameDetails } from './DrawingFrameFields'
+import { drawingLimits, imageModelChoices, withDrawingModel, type ModelCatalog, type DrawingFrame, type DrawingParams, type ImagePreset } from '@chatsupi/core/illustration'
 import { DrawingModelDiscovery } from './settings/MediaModelDiscovery'
 import { FileInputButton } from '../components/ui/file-input-button'
 
 export const DrawingPresets = createContext<ImagePreset[]>([])
-export function ImagePresetField({ value, model, ratio, change }: { value: string; model: string; ratio: string; change: (id: string, model: string, ratio: string) => void }) {
+export function ImagePresetField({ value, model, catalog, frame, change, params, setParams }: {
+  params?: DrawingParams; setParams: (v: DrawingParams) => void; value: string; model: string; catalog?: ModelCatalog; frame: DrawingFrame
+  change: (id: string, model: string, frame: DrawingFrame, catalog?: ModelCatalog) => void
+}) {
   const presets = useContext(DrawingPresets)
   const preset = presets.find(p => p.id === value)
-  const models = preset && (preset.service === 'seedream' || preset.service === 'siliconflow') ? imageModels[preset.service] : undefined
-  let allowRatio = false, issue = ''
-  if (preset) try { allowRatio = drawingLimits(preset.service === 'comfy' ? preset : { ...preset, model: model || preset.model }).ratio }
-  catch (e) { issue = (e as Error).message }
-  const modelField = <label>云端模型覆盖（留空跟随预设）{models ? <select value={model} onChange={e => change(value, e.target.value, ratio)}><option value="">跟随全局预设</option>{model && !models.some(id => id === model) && <option disabled>{model}</option>}{models.map(id => <option key={id}>{id}</option>)}</select> : <input value={model} onChange={e => change(value, e.target.value, ratio)} />}</label>
-  return <><label className="mt-3">绘图预设<select value={value} onChange={e => change(e.target.value, model, ratio)}><option value="">请选择全局绘图预设</option>{value && !presets.some(p => p.id === value) && <option value={value}>预设已不存在</option>}{presets.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
-    {(preset && preset.service !== 'comfy' || model) && <div className="mt-3">
+  const models = preset && imageModelChoices(preset.service, model)
+  const effective = preset && withDrawingModel(preset, model, catalog)
+  let limits, issue = ''
+  if (effective) try { limits = drawingLimits(effective) } catch (e) { issue = (e as Error).message }
+  const props = effective && limits && { layer: '默认' as const, preset: effective, limits, value: frame, set: (next: DrawingFrame) => change(value, model, next, catalog) }
+  const invalidModel = model && (preset?.service === 'comfy' || preset?.service === 'webui')
+  const modelField = <label>云端模型覆盖（留空跟随预设）{models ? <select value={model} onChange={e => change(value, e.target.value, frame)}><option value="">跟随全局预设</option>{model && !models.some(id => id === model) && <option disabled>{model}</option>}{models.map(id => <option key={id}>{id}</option>)}</select> : <input value={model} onChange={e => change(value, e.target.value, frame)} />}</label>
+  return <><label className="mt-3">绘图预设<select value={value} onChange={e => change(e.target.value, model, frame)}><option value="">请选择全局绘图预设</option>{value && !presets.some(p => p.id === value) && <option value={value}>预设已不存在</option>}{presets.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+    {(preset && preset.service !== 'comfy' && preset.service !== 'webui' || model) && <div className="mt-3">
       {preset && preset.service !== 'comfy'
-        ? <DrawingModelDiscovery preset={preset} current={model || preset.model} choose={id => change(value, id, ratio)} field={modelField} />
+        ? <DrawingModelDiscovery preset={preset} current={model || preset.model} choose={(id, snapshot) => change(value, id, frame, snapshot)} field={modelField} />
         : modelField}
     </div>}
-    {(allowRatio || ratio) && <label className="mt-3">默认画幅<select value={ratio} onChange={e => change(value, model, e.target.value)}><option value="">跟随全局预设</option>{(allowRatio ? imageRatio.options : [ratio]).map(r => <option key={r}>{r}</option>)}</select></label>}
-    {(issue || !allowRatio && (ratio || preset?.ratio) || model && preset?.service === 'comfy') && <p className="warning-box">{issue || '当前预设不支持已有覆盖，请清除覆盖或更换预设。'}</p>}
+    {props && <div className="grid gap-3 mt-3 min-w-0"><DrawingFrameSelect {...props} /><DrawingFrameDetails {...props} params={params} setParams={setParams} /></div>}
+    {effective && <DrawingOptions preset={effective} values={params} set={setParams} />}
+    {(issue || invalidModel) && <p className="warning-box">{issue || '当前预设不支持已有覆盖，请清除覆盖或更换预设。'}</p>}
   </>
 }
 export function ReferenceUpload({ add }: { add: (image: { id: string; name: string }) => void }) {

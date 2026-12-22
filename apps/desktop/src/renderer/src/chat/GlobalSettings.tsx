@@ -8,6 +8,7 @@ import type { ChatCommand, ChatState, SessionSummary } from '@chatsupi/core/chat
 import type { GlobalConfiguration } from '@chatsupi/core/configuration'
 import { modelRemovalImpact } from '@chatsupi/core/configuration-impact'
 import { randomSourcesSchema } from '@chatsupi/core/random-sources'
+import { checkResolution, drawingLimits, imagePresetSchema, resolutionKey, resolveFrame, resolveParams } from '@chatsupi/core/illustration'
 import { Button } from '../components/ui/button'
 import { useConfirm } from '../components/ui/confirm-dialog'
 import { SettingsActions, SettingsPane, useSettingsDraft } from '../components/ui/settings-dialog'
@@ -149,6 +150,24 @@ export function GlobalSettings({ state, save, scope, target }: {
     if (field) {
       setError(''); setNotice(''); setPage('budget'); setBudgetFocus({ field })
       return
+    }
+    if (imagePresetsDirty) for (const preset of config.imagePresets ?? []) {
+      const previous = state.global.imagePresets?.find(p => p.id === preset.id)
+      if (JSON.stringify(preset) === JSON.stringify(previous)) continue
+      try {
+        const parsed = imagePresetSchema.safeParse(preset)
+        if (!parsed.success) {
+          const issue = parsed.error.issues[0]
+          throw new Error(issue.code === 'custom' || issue.message.includes('请') ? issue.message : '请检查名称、服务配置和各项参数。')
+        }
+        const limits = drawingLimits(parsed.data), params = resolveParams(parsed.data)
+        checkResolution(limits, resolveFrame(limits, parsed.data), params[resolutionKey(parsed.data) ?? ''])
+      } catch (cause) {
+        setNotice(''); setError(`绘图预设「${preset.name || '未命名'}」：${(cause as Error).message}`)
+        const library = modulePages.find(item => item.editor === 'image-presets')
+        if (library) setPage(library.id)
+        return
+      }
     }
     if (config.randomSources) {
       const validated = randomSourcesSchema.safeParse(config.randomSources)

@@ -2,6 +2,22 @@ import { expect, it, vi } from 'vitest'
 import { illustration } from './index'
 import { sceneDraftSystemPrompt, selectedPreset, type ImagePreset } from '@chatsupi/core/illustration'
 
+it('角色只能修改已开放的字段，权限、范围和实体覆盖在审批和执行时一致', async () => {
+  const draw = vi.fn().mockResolvedValue({ resource: { label: '图片' } }), mod = illustration(draw), id = crypto.randomUUID()
+  const preset: ImagePreset = { id, name: '插图', service: 'novelai', model: 'nai-diffusion-4-5-full', params: { steps: 15, scale: 4 }, toolParams: ['steps'] }
+  const [tool] = mod.contributeTools!({ ...mod.defaultConfig, presetId: id, params: { scale: 6 } }, { sessionId: id, userPersona: null, workspaceDirectory: null, imagePresets: [preset] })
+  const input = { scene: '雪', params: { steps: 26 } }
+  expect(tool.tool.parameters).toMatchObject({ properties: { params: { additionalProperties: false, properties: { steps: { type: 'integer', maximum: 50 } } } } })
+  expect(tool.tool.parameters).not.toHaveProperty('properties.params.properties.scale')
+  await expect(tool.scope({ ...input, params: { steps: 51 } })).rejects.toThrow('采样步数')
+  await expect(tool.scope({ ...input, params: { scale: 5 } })).rejects.toThrow('未开放')
+  expect(draw).not.toHaveBeenCalled()
+  expect(await tool.scope(input)).toContain('采样步数=26')
+  expect('execute' in tool.tool && await tool.tool.approvalPolicy?.(input)).toMatchObject({ confirmOnce: true, rules: [] })
+  await tool.approvalText!.execute('call', input, { '提示词': '小雪' }, new AbortController().signal)
+  expect(draw.mock.calls[0][1]).toMatchObject({ prompt: '小雪', params: { scale: 6, steps: 26 } })
+})
+
 it('工具拒绝未知素材、文件路径以及指定服务或模型的请求', async () => {
   const draw = vi.fn(), mod = illustration(draw), id = crypto.randomUUID(), portrait = crypto.randomUUID(), ref = crypto.randomUUID()
   const p: ImagePreset = { id, service: 'google', name: '实体画室', model: 'image', ratio: '3:2' }

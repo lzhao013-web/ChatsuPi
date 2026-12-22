@@ -1,9 +1,11 @@
 import { z } from 'zod'
 
 const step = 32
-const maxSide = 16384
-const side = z.int().min(step).max(maxSide).multipleOf(step)
-export const pixelSize = z.strictObject({ width: side, height: side })
+export const maxDrawingBytes = 64 * 1024 * 1024
+export const maxDrawingPixels = 32_000_000
+export const maxDrawingSide = 8192
+const side = z.int().min(step).max(maxDrawingSide).multipleOf(step)
+export const pixelSize = z.strictObject({ width: side, height: side }).refine(({ width, height }) => width * height <= maxDrawingPixels, '总计不能超过 3200 万像素。')
 export const aspectRatio = z.string().regex(/^[1-9]\d*:[1-9]\d*$/, '画幅比例应为两个正整数，例如 16:9。')
 
 type Pixels = z.infer<typeof pixelSize>
@@ -11,7 +13,7 @@ export function resolvePixels({ width, height, ratio }: Partial<Pixels> & { rati
   if (width !== undefined || height !== undefined) {
     if (ratio !== undefined) throw new Error('不能同时指定宽高和画幅比例。')
     const parsed = pixelSize.safeParse({ width, height })
-    if (!parsed.success) throw new Error(`请同时填写宽和高，两边均须为 ${step}–${maxSide} 之间的 ${step} 的整数倍。`)
+    if (!parsed.success) throw new Error(`请同时填写宽和高，两边均须为 ${step}–${maxDrawingSide} 之间的 ${step} 的整数倍，总计不超过 3200 万像素。`)
     return parsed.data
   }
   if (ratio === undefined) return undefined

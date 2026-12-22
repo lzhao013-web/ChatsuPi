@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react'
 import type { ChatState, Entity, ModuleInstance, Session } from '@chatsupi/core/chat-contracts'
-import { drawingLimits, resolvePixels, referenceRange, illustrationConfig, imageRatio, imageSources, imageServices, promptText, selectedPreset, sceneDraftRecentCount, sceneDraftHasText, sceneDraftSystemPrompt, type ImageLibrary, type ImageTarget, type Illustration, type SceneDraft, type SceneDraftSources } from '@chatsupi/core/illustration'
+import { drawingLimits, resolvePixels, referenceRange, illustrationConfig, hasFrame, resolveDrawingOptions, type DrawingFrame, imageSources, imageServices, promptText, selectedPreset, sceneDraftRecentCount, sceneDraftHasText, sceneDraftSystemPrompt, type DrawingParams, type ImageLibrary, type ImageTarget, type Illustration, type SceneDraft, type SceneDraftSources } from '@chatsupi/core/illustration'
 import { Dialog } from '../components/ui/dialog'
 import { useConfirm } from '../components/ui/confirm-dialog'
 import { Button } from '../components/ui/button'
 import { AssetImage } from './Appearance'
 import { ActivityFold } from './ActivityToggle'
 import { ModelOptions } from './ModelOptions'
+import { DrawingFrameSelect, DrawingFrameDetails } from './DrawingFrameFields'
+import { DrawingOptions } from './DrawingOptions'
 import { ReferenceUpload } from './IllustrationFields'
 import { SceneDraftContext } from './SceneDraftContext'
 
@@ -15,9 +17,13 @@ export function activeDrawing(entity: Entity, session: Session) {
 }
 export function PictureDetails({ picture, onAttach }: { picture: Illustration; onAttach: () => void }) {
   const title = `${picture.source === 'user' ? '手动绘图' : '角色绘图'} · ${picture.model}`
+  const params = Object.entries(picture.params ?? {}).map(([k, v]) => `${k}：${v}`).join(' · ')
   return <ActivityFold summary={<span>{title}</span>}>
     <div className="picture-details">
-      <p className="picture-details-meta">{picture.service}{picture.ratio && ` · ${picture.ratio}`}{picture.size && ` · ${picture.size.width} × ${picture.size.height}`}</p>
+      <p className="picture-details-meta">{picture.service}{picture.ratio && ` · ${picture.ratio}`}{picture.tier && ` · 请求 ${picture.tier}`}{picture.size && ` · 请求 ${picture.size.width} × ${picture.size.height}`}
+        {picture.originalSize && ` · 原图 ${picture.originalSize.width} × ${picture.originalSize.height}`}
+        {params && <span className="block break-all">{params}</span>}
+      </p>
       <div className="picture-details-block">
         <h5>提示词</h5>
         <div className="picture-details-prompt tool-data-surface">{picture.prompt}</div>
@@ -52,7 +58,7 @@ export function IllustrationDialog({ state, entity, instance, messageId, close, 
     sources: imageSources(entity.imageLibrary ?? [], entity.appearance), selectedRefs: [],
   }))
   const [target] = useState<ImageTarget>(() => ({ messageId, sessionId: state.session!.id, version: state.session!.version, instanceId: instance.instanceId, entityRevision: entity.revision, globalRevision: state.global.revision }))
-  const [{ preset, limits, issue }] = useState(() => {
+  const [{ preset, limits: initialLimits, issue }] = useState(() => {
     try { const preset = selectedPreset(config, state.global.imagePresets ?? []); return { preset, limits: drawingLimits(preset), issue: '' } }
     catch (cause) { return { preset: null, limits: null, issue: (cause as Error).message } }
   })
@@ -74,9 +80,12 @@ export function IllustrationDialog({ state, entity, instance, messageId, close, 
     })
     return () => { active = false }
   }, [preset, target])
-  const [ratio, setRatio] = useState(preset?.ratio)
+  const [frame, setFrame] = useState<DrawingFrame>({})
+  const limits = preset && selectedRefs.length && preset.service !== 'comfy' && preset.capabilities?.followInput ? drawingLimits(preset, selectedRefs.length) : initialLimits
+  const [params, setParams] = useState<DrawingParams>({})
   const [canvasText, setCanvasText] = useState('')
   const canvas = limits?.flexibleSize ? parseCanvas(canvasText, preset?.ratio) : null
+  const props = preset && limits && { layer: '本次' as const, preset, limits, value: frame, set: setFrame }
   const [permanent, setPermanent] = useState(config.permanent), [extras, setExtras] = useState(config.extras), [chosen, choose] = useState<number[]>([])
   const [hint, setHint] = useState(''), [scene, setScene] = useState(''), [negative, setNegative] = useState('')
   const [sendReferenceImages, setSendReferenceImages] = useState(false)
@@ -87,7 +96,7 @@ export function IllustrationDialog({ state, entity, instance, messageId, close, 
   }
   const [busy, setBusy] = useState(''), [error, setError] = useState('')
   const { discard, confirmDialog } = useConfirm()
-  const dirty = !!canvasText || ratio !== preset?.ratio || permanent !== config.permanent || extras.some((text, index) => text !== config.extras[index])
+  const dirty = !!Object.keys(params).length || !!canvasText || hasFrame(frame) || permanent !== config.permanent || extras.some((text, index) => text !== config.extras[index])
     || !!(hint || scene || negative || chosen.length || draftModelOverride || earlierIds.length || material || references.length)
   const cancel = async () => {
     if (!busy && (!dirty || await discard('关闭后不会保留本次绘图的描述、参数或参考图选择。'))) close()
@@ -98,8 +107,10 @@ export function IllustrationDialog({ state, entity, instance, messageId, close, 
     material, hint, references, sendReferenceImages,
   }
   const canDraft = draft !== null && sceneDraftHasText(draft)
-  const canDraw = limits && references.length >= limits.minRefs && references.length <= limits.maxRefs
-    && (!ratio || limits.ratio) && (canvas ? !canvas.error : preset?.service !== 'comfy' || limits.ratio === !!ratio) && (scene.trim() || canDraft)
+  const options = { ...(canvas ? { size: canvas.size } : frame), negative, ...(Object.keys(params).length && { params }) }
+  let invalid = ''
+  if (preset && !canvas?.error) try { resolveDrawingOptions(preset, options, references.length, 'manual') } catch (e) { invalid = (e as Error).message }
+  const canDraw = !!preset && !canvas?.error && !invalid && (scene.trim() || canDraft)
   const generate = async (onlyDraft: boolean) => {
     setError(''); try {
       let text = scene
@@ -109,17 +120,17 @@ export function IllustrationDialog({ state, entity, instance, messageId, close, 
         text = await window.drawing.draft(target, draft, draftModelOverride || undefined)
         setScene(text)
       }
-      if (!onlyDraft) { setBusy('正在绘图…'); await window.drawing.draw(target, { ...(canvas ? { size: canvas.size } : { ratio }), prompt: promptText(permanent, chosen.map(i => extras[i]), [text, hint].filter(Boolean).join('\n')), references: references.map(({ id }) => id), negative }); await refresh(); close() }
+      if (!onlyDraft) { setBusy('正在绘图…'); await window.drawing.draw(target, { ...options, prompt: promptText(permanent, chosen.map(i => extras[i]), [text, hint].filter(Boolean).join('\n')), references: references.map(({ id }) => id) }); await refresh(); close() }
     } catch (cause) { setError((cause as Error).message) } finally { setBusy('') }
   }
-  return <><Dialog title="画一张" onClose={() => void cancel()} footer={<>{error && <p role="alert" className="error-box">{error}</p>}<div className="app-dialog-actions">{busy ? <><span role="status">{busy}</span><Button variant="secondary" onClick={() => void window.drawing.cancel(target.sessionId)}>停止等待</Button></> : <><Button variant="secondary" onClick={() => void cancel()}>取消</Button><Button disabled={!canDraw} onClick={() => void generate(false)}>生成插画</Button></>}</div></>}>
-    <fieldset disabled={!!busy} className="grid gap-3"><p className={preset ? 'hint' : 'error-box'}>{preset ? `${imageServices[preset.service]} · ${preset.name} · ${preset.service === 'comfy' ? `127.0.0.1:${preset.port}` : preset.service === 'compatible' ? `${preset.baseUrl} · ${preset.model}` : preset.model}` : issue}</p>
-    {ratio && limits && !limits.ratio && <p className="error-box">当前模型或工作流不接受画幅设置，请清空实体和预设的画幅覆盖。</p>}
+  return <><Dialog title="画一张" onClose={() => void cancel()} footer={<>{(error || invalid) && <p role="alert" className="error-box">{error || invalid}</p>}<div className="app-dialog-actions">{busy ? <><span role="status">{busy}</span><Button variant="secondary" onClick={() => void window.drawing.cancel(target.sessionId)}>停止等待</Button></> : <><Button variant="secondary" onClick={() => void cancel()}>取消</Button><Button disabled={!canDraw} onClick={() => void generate(false)}>生成插画</Button></>}</div></>}>
+    <fieldset disabled={!!busy} className="grid gap-3"><p className={preset ? 'hint' : 'error-box'}>{preset ? `${imageServices[preset.service]} · ${preset.name} · ${preset.service === 'comfy' || preset.service === 'webui' ? `127.0.0.1:${preset.port}` : preset.service === 'compatible' ? `${preset.baseUrl} · ${preset.model}` : preset.model}` : issue}</p>
     {canvas && <div>
       <label>本次尺寸<input value={canvasText} onChange={e => setCanvasText(e.target.value)} placeholder="例如 16:9 或 2048 × 1536" aria-invalid={!!canvas.error} aria-describedby="drawing-size-hint" /></label>
-      <p id="drawing-size-hint" className={canvas.error ? 'error-box' : 'hint'}>{canvas.error || (canvas.size ? `将使用 ${canvas.size.width} × ${canvas.size.height} 像素。` : '留空由工作流自动确定尺寸。')} 可填宽高比，或填写宽和高（像素，均为 32 的倍数）。</p>
+      <p id="drawing-size-hint" className={canvas.error ? 'error-box' : 'hint'}>{canvas.error || (canvas.size || preset?.size ? `将使用 ${(canvas.size ?? preset?.size)?.width} × ${(canvas.size ?? preset?.size)?.height} 像素。` : '留空沿用预设或工作流尺寸。')} 可填宽高比，或填写宽和高（32–8192 像素，均为 32 的倍数，总计不超过 3200 万像素）。</p>
     </div>}
-    {limits?.ratio && !canvas && <label>本次画幅<select value={ratio ?? ''} onChange={e => setRatio(e.target.value ? imageRatio.parse(e.target.value) : undefined)}><option value={preset?.ratio ?? ''}>跟随实体{preset?.ratio && ` · ${preset.ratio}`}</option>{imageRatio.options.filter(r => r !== preset?.ratio).map(r => <option key={r}>{r}</option>)}</select></label>}
+    {props && !canvas && <><DrawingFrameSelect {...props} /><DrawingFrameDetails {...props} params={params} setParams={setParams} references={references.length} /></>}
+    {preset && <DrawingOptions preset={preset} manual values={params} set={setParams} references={references.length} />}
     <label>本次补充<textarea value={hint} onChange={e => setHint(e.target.value)} placeholder="例如：从车窗里往外看，保留雨夜的灯光" /></label>
     <label>本次画面描述模型<select value={draftModelOverride} onChange={e => { setDraftModelOverride(e.target.value); setSendReferenceImages(false) }}><option value="">{preset?.draftModelProfileId ? '跟随绘图预设' : '跟随会话'} · {defaultDraftModel?.name}</option><ModelOptions config={state.global} /></select></label>
     <p className="hint">拟写默认发送目标消息、之前最多 {sceneDraftRecentCount} 条有效对话、本次补充和已选参考图的编号及名称。不默认发送图片。</p>

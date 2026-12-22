@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { imageModelId, imageModels } from '../contracts/illustration'
+import { imageModelId, imageModels, imageRatio, resolution, modelCatalog, seedreamSnapshot, type ModelCatalog } from '../contracts/illustration'
 import { localSpeechRoot, mediaRoot } from '../contracts/media-endpoint'
 import type { MediaModel, MediaModelTarget } from '../contracts/media-models'
 import { googleGeminiEndpoint, type AvailableModel } from '../contracts/model'
@@ -10,6 +10,43 @@ import { modelPageReader, type ModelListOptions } from './model-list-http'
 const id = z.string().trim().min(1).max(200)
 const arkPage = z.object({ data: z.array(z.object({ id, name: z.string().optional(), modalities: z.object({ output_modalities: z.array(z.string()) }).optional() })).max(10_000) })
 const elevenPage = z.array(z.object({ model_id: id, name: z.string().optional(), can_do_text_to_speech: z.boolean().optional() })).max(10_000)
+
+const enumeration = z.object({ type: z.literal('enum'), values: z.array(z.string()).max(128) })
+const references = z.object({ min: z.int().nonnegative().optional(), max: z.int().nonnegative() })
+const routerModel = z.object({ id, name: z.string().optional(), supported_parameters: z.record(z.string(), z.unknown()).optional(),
+  input_modalities: z.array(z.object({ type: z.string(), supported_inputs: z.object({ references: references.optional() }).optional() })).optional() })
+function routerEntry(m: z.infer<typeof routerModel>): MediaModel {
+  const result: MediaModel = { id: m.id, name: m.name || m.id }, params = m.supported_parameters ?? {}
+  const catalog: ModelCatalog = { model: m.id }
+  const options = <T extends string>(key: string, schema: z.ZodType<T>) => {
+    const list = enumeration.safeParse(params[key])
+    if (list.success) return [...new Set(list.data.values.flatMap(value => {
+      const parsed = schema.safeParse(value)
+      return parsed.success ? [parsed.data] : []
+    }))]
+  }
+  const image = m.input_modalities?.find(i => i.type === 'image')
+  const count = references.safeParse(params.input_references).data, constraint = image?.supported_inputs?.references
+  const min = constraint?.min ?? count?.min, max = constraint?.max ?? count?.max
+  if (min && (min > 8 || max !== undefined && min > max)) return { ...result, unavailable: '参考图数量要求超出应用支持范围' }
+  if (min) catalog.minRefs = min
+  if (max !== undefined) catalog.maxRefs = Math.min(8, max)
+  else if (m.input_modalities?.length && !image) catalog.maxRefs = 0
+  const ratios = options('aspect_ratio', imageRatio), resolutions = options('resolution', resolution)
+  if (ratios) catalog.ratios = ratios
+  if (resolutions) catalog.resolutions = resolutions
+  if (z.object({ type: z.literal('boolean') }).safeParse(params.size).success) catalog.pixels = true
+  const formats = options('output_format', z.enum(['png','jpeg'])), quality = options('quality', z.enum(['auto','low','medium','high','xhigh','max']))
+  if (formats) catalog.formats = formats
+  if (quality) catalog.quality = quality
+  if (Object.hasOwn(params, 'seed')) catalog.seed = true
+  // 完整的图片输出声明与仅提供部分字段的目录不同，未列出的选项不可用。
+  if (Object.hasOwn(params, 'n') || Object.hasOwn(params, 'input_references')) {
+    catalog.resolutions ??= []; catalog.ratios ??= []; catalog.formats ??= []; catalog.quality ??= []; catalog.seed ??= false
+  }
+  if (Object.keys(catalog).length > 1 && modelCatalog.safeParse(catalog).success) result.catalog = catalog
+  return result
+}
 
 const qwenGuide = 'https://help.aliyun.com/zh/model-studio/token-plan-image-generation.md'
 function qwenPlanModels(markdown: string): AvailableModel[] {
@@ -46,11 +83,15 @@ export async function listMediaModels(target: MediaModelTarget, key: string, opt
     return qwenPlanModels(text)
   }
   const headers: Record<string, string> = { Accept: 'application/json' }
-  if (provider === 'google') headers['x-goog-api-key'] = key
+  const gemini = provider === 'google' || provider === 'compatible' && target.kind === 'drawing' && target.gemini
+  if (gemini && key) headers['x-goog-api-key'] = key
   else if (provider === 'elevenlabs') headers['xi-api-key'] = key
   else if (key && provider !== 'local') headers.Authorization = `Bearer ${key}`
-  let models: AvailableModel[], adapted: readonly string[] | undefined
-  if (provider === 'seedream') {
+  let models: MediaModel[], adapted: readonly string[] | undefined
+  if (provider === 'openrouter') {
+    const page = await read(new URL('https://openrouter.ai/api/v1/images/models'), headers, z.object({ data: z.array(routerModel).max(10000) }))
+    models = page.data.map(routerEntry)
+  } else if (provider === 'seedream') {
     const page = await read(new URL('https://ark.cn-beijing.volces.com/api/v3/models'), headers, arkPage)
     adapted = imageModels.seedream
     models = page.data.filter(m => m.modalities ? m.modalities.output_modalities.includes('image') : /^doubao-seedream-/.test(m.id))
@@ -63,9 +104,9 @@ export async function listMediaModels(target: MediaModelTarget, key: string, opt
       : provider === 'google' ? googleGeminiEndpoint : provider === 'siliconflow' ? 'https://api.siliconflow.cn/v1' : speechRoots[provider]
     const url = new URL(`${root}/models`)
     if (provider === 'siliconflow') { url.searchParams.set('type', 'image'); adapted = imageModels.siliconflow }
-    models = await listStandardModels(url, provider === 'google' ? 'google' : 'openai', headers, options)
+    models = await listStandardModels(url, gemini ? 'google' : 'openai', headers, options)
     // 通用目录不提供接口类型，用已知命名系列筛选候选项，不从 ID 推断额外能力。
-    if (provider === 'google') models = models.filter(m => /^gemini-.*-image(?:-|$)/i.test(m.id))
+    if (provider === 'google') models = models.filter(m => /^gemini-(?:.*-image(?:-|$)|nano-banana-)/i.test(m.id))
     if (provider === 'openai' && target.kind === 'drawing') models = models.filter(m => /^(?:gpt-image-|chatgpt-image-)/.test(m.id))
     if (provider === 'openai' && target.kind === 'speech') {
       models = models.filter(m => /(?:^|-)tts(?:-|$)/.test(m.id))
@@ -74,9 +115,9 @@ export async function listMediaModels(target: MediaModelTarget, key: string, opt
   }
   const unique = new Map<string, MediaModel>()
   for (const m of models) {
-    const unavailable = adapted && !adapted.includes(m.id) ? '尚未适配此模型的参数'
-      : target.kind === 'drawing' && !imageModelId.safeParse(m.id).success ? '此 ID 不符合绘图接口格式' : undefined
-    if (!unique.has(m.id)) unique.set(m.id, { id: m.id, name: (m.name.trim() || m.id).slice(0, 120), ...(unavailable && { unavailable }) })
+    const unavailable = m.unavailable ?? (adapted && !adapted.includes(m.id) && !(provider === 'seedream' && seedreamSnapshot.test(m.id)) ? '尚未适配此模型的参数'
+      : target.kind === 'drawing' && !imageModelId.safeParse(m.id).success ? '此 ID 不符合绘图接口格式' : undefined)
+    if (!unique.has(m.id)) unique.set(m.id, { id: m.id, name: (m.name.trim() || m.id).slice(0, 120), ...(unavailable && { unavailable }), ...(m.catalog && { catalog: m.catalog }) })
   }
   return [...unique.values()].sort((a, b) => a.id.localeCompare(b.id))
 }

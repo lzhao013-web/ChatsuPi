@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import workflow from '../../../../../doc/guides/workflows/qwen-image-2.1-turbo.json'
-import { imageSizes, imageRatio, type ImagePreset } from '@chatsupi/core/illustration'
+import { imageSizes, commonRatios, type ImagePreset } from '@chatsupi/core/illustration'
 import { prepareWorkflow } from './comfy'
 
 const preset: Extract<ImagePreset,{service:'comfy'}> = { service:'comfy', id:crypto.randomUUID(), name:'Turbo', port:8188, workflow:JSON.stringify(workflow), outputNode:'14', ratio:'1:1' }
-describe.each(imageRatio.options)('Qwen Turbo %s', ratio => {
+describe.each(commonRatios)('Qwen Turbo %s', ratio => {
   it.each([0,1,2,3,4])('接受 %i 张参考图并按选择顺序连接，不保留未使用的槽', count => {
     const { wf, slots } = prepareWorkflow(preset,{ prompt:'%image4?%', negative:'水印', ratio, references:Array.from({length:count},()=>crypto.randomUUID()) })
     expect(wf['5'].inputs).toMatchObject({width:imageSizes[ratio][0],height:imageSizes[ratio][1]})

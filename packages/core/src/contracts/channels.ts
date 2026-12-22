@@ -5,7 +5,7 @@ export const desktopChannels = {
   contextMenu: 'desktop:context-menu',
   titlebarTheme: 'desktop:titlebar-theme',
 } as const
-export const drawingChannels = { cancel: 'drawing:cancel', draftSources: 'drawing:draft-sources', draft: 'drawing:draft', draw: 'drawing:draw', saveKey: 'drawing:key' } as const
+export const drawingChannels = { inspectComfy: 'drawing:inspect-comfy', cancel: 'drawing:cancel', draftSources: 'drawing:draft-sources', draft: 'drawing:draft', draw: 'drawing:draw', saveKey: 'drawing:key' } as const
 export const imageChannels = { import: 'images:import', saveAs: 'images:save-as' } as const
 export const speechChannels = { audition: 'speech:audition', cancelAudition: 'speech:cancel-audition', saveKey: 'speech:key', import: 'speech:import', state: 'speech:state', preview: 'speech:preview', direct: 'speech:direct', generate: 'speech:generate', cancel: 'speech:cancel', download: 'speech:download', remove: 'speech:remove', event: 'speech:event' } as const
 
