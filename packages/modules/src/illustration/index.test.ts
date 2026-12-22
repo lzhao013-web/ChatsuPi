@@ -85,7 +85,7 @@ it('必填参考图的预设可使用其他实体的已知素材 ID，不公开�
   expect(tool.tool.description).not.toContain(image.name)
   const input = { scene: '换成冬装', references: [image.id] }
   expect(await tool.scope(input)).toMatch(/林.*冬装/u)
-  expect('execute' in tool.tool && await tool.tool.approvalPolicy?.(input)).toMatchObject({ rules: [] })
+  expect('execute' in tool.tool && await tool.tool.approvalPolicy?.(input)).toMatchObject({ rules: [], confirmOnce: true })
   await expect(tool.scope({ ...input, references: [crypto.randomUUID()] })).rejects.toThrow('参考图不可用')
 })
 

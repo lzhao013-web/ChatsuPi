@@ -9,16 +9,16 @@ import { executeOnce } from '../pi/execute'
 import { assistant, inputMessages, responseStream, testModel } from '../../test-fixtures/pi'
 
 const context = { actor: '实体', actorId: 'owner', direct: true, autoApproveAllTools: false, connection: '测试', connectionKey: 'connection' }
-function fixture(execute: AgentTool['execute'], timeout?: number) {
+function fixture(execute: AgentTool['execute'], timeout?: number, confirmOnce = false) {
   const saved = new Map<string, ToolCallRecord>(), steps: RunStep[] = []
   // 存储为 I/O 边界，执行、计时和状态转换使用真实 RunTools。
   const publish = vi.fn()
   const store = { publish, saveGroup: vi.fn(), saveCall: (call: ToolCallRecord) => saved.set(call.callId, structuredClone(call)), saveStep: (step: RunStep) => steps.push(structuredClone(step)) } as unknown as ToolStore
   const resolved: MainTool = { toolId: 'test', scope: async () => 'scope',
-    tool: { name: 'test', label: 'test', description: 'test', parameters: { type: 'object', properties: {} }, approvalPolicy: () => 'automatic', execute },
+    tool: { name: 'test', label: 'test', description: 'test', parameters: { type: 'object', properties: {} }, approvalPolicy: () => confirmOnce ? { rules: [], confirmOnce: true, notice: '将发送图片' } : 'automatic', execute },
     info: { enabled: true, issue: null, key: 'key', instanceId: 'instance', moduleId: 'module', moduleVersion: '1', configVersion: 1, toolId: 'test', name: 'test', label: 'test', description: 'test', parameters: {} } }
   const updates: ToolUpdate[] = []
-  const tools = new RunTools(store, 'session', 'run', [resolved], update => updates.push(update), () => {}, context, timeout)
+  const tools = new RunTools(store, 'session', 'run', [resolved], update => updates.push(update), () => {}, { ...context, autoApproveAllTools: confirmOnce }, timeout)
   const executeCall = async (id: string, signal: AbortSignal) => {
     const message = assistant('准备调用工具')
     message.content.push({ type: 'toolCall', id, name: 'test', arguments: {} })
@@ -33,6 +33,17 @@ function fixture(execute: AgentTool['execute'], timeout?: number) {
   return { tools, saved, steps, executeCall, publish, updates }
 }
 const success = { content: [{ type: 'text' as const, text: '完成' }], details: undefined }
+
+it('逐次确认不受全局自动批准影响', async () => {
+  const { tools, saved } = fixture(async () => success, undefined, true)
+  const signal = new AbortController()
+  await tools.event({ type: 'tool_execution_start', toolCallId: 'one', toolName: 'test', args: {} })
+  const input = { toolCall: { id: 'one', name: 'test', arguments: {} }, args: {} } as unknown as Parameters<RunTools['beforeToolCall']>[0]
+  const approval = tools.beforeToolCall(input, signal.signal)
+  await vi.waitFor(() => expect(saved.get('one')).toMatchObject({ status: 'awaiting', approval: { options: [], notice: '将发送图片' } }))
+  signal.abort()
+  await expect(approval).resolves.toMatchObject({ block: true })
+})
 
 it('执行入口只消费一次本次审批确定的工具和参数，不能绕过审批或重复执行', async () => {
   const execute = vi.fn(async () => success)

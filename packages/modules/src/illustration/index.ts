@@ -150,7 +150,7 @@ export function illustration(draw: DrawTool): ModuleDefinition<IllustrationConfi
           approvalPolicy: input => {
             const { drawing, referenceIds, references } = prepare(input)
             if (references.some(image => image.crossEntity)) return {
-              onceLabel: '允许这次绘图', rules: [], notice: '本次绘图会将其他实体的图片发送给上述绘图服务。跨实体引用仅限本次，自动绘图授权不适用。',
+              onceLabel: '允许这次绘图', confirmOnce: true, rules: [], notice: '本次绘图会将其他实体的图片发送给上述绘图服务。跨实体引用仅限本次，自动绘图授权不适用。',
             }
             return { onceLabel: '允许这次绘图', rules: [
               { range: 'resource', durations: ['session'], identity: [JSON.stringify(drawing), ...referenceIds], scope: `绘图请求「${drawing.prompt.slice(0, 48)}」 · ${target}`, label: '本会话记住相同绘图请求' },

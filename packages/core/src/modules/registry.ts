@@ -32,7 +32,7 @@ export interface ToolRule {
   notice?: string
   confirmLabel?: string
 }
-export interface ToolPolicy { rules: ToolRule[]; notice?: string; onceLabel?: string }
+export interface ToolPolicy { rules: ToolRule[]; notice?: string; onceLabel?: string; confirmOnce?: boolean }
 interface ModuleTool extends Omit<AgentTool, 'execute'> {
   execute: (...args: [...Parameters<AgentTool['execute']>, context?: ToolExecutionContext]) => Promise<ModuleToolResult>
   /** 以解析后的参数声明授权范围。自动执行仅用于不披露用户数据、没有外部副作用的操作。 */

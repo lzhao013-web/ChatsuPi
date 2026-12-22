@@ -64,6 +64,7 @@ export class ToolPermissions {
       call.authorization = { source: 'automatic' }
       return { allow: true }
     }
+    if (policy.confirmOnce) return this.waitForDecision(call, signal, [], policy.onceLabel, policy.notice)
     const candidates = this.candidates(info, policy, targetId)
     for (const { key, option } of candidates) {
       const grant = option.duration === 'run' ? this.rules.find(g => g.key === key)

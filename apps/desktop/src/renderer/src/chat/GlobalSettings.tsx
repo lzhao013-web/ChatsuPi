@@ -281,7 +281,7 @@ export function GlobalSettings({ state, save, scope, target }: {
         {page === 'experimental' && <SettingsSection>
           <SettingSwitch label="隐藏实验性模块" description="只影响「添加模块」列表，已装配的模块仍可编辑和运行。"
             checked={config.hideExperimentalModules} change={checked => setConfig({ ...config, hideExperimentalModules: checked })} />
-          <SettingSwitch label="自动通过所有工具授权" description="已启用的工具无需确认即可执行，但删除场景会话仍须逐次确认。开关从下一轮起生效，重启后保留。"
+          <SettingSwitch label="自动通过所有工具授权" description="已启用的工具无需确认即可执行，但删除场景会话、跨实体引用绘图素材仍须逐次确认。开关从下一轮起生效，重启后保留。"
             checked={config.autoApproveAllTools} change={checked => setConfig({ ...config, autoApproveAllTools: checked })} />
           <p className="warning-box">高风险：模型可修改文件和设置、联网或调用付费服务。命令行能以当前系统用户的权限执行任意命令，不限于工作目录。</p>
         </SettingsSection>}
