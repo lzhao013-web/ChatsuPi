@@ -34,7 +34,7 @@ export class RunTools {
   private readonly approved = new Map<string, { name: string; args: unknown; apply?: PreparedToolChange['apply'] }>()
   constructor(private readonly store: ToolStore, private readonly sessionId: string, private readonly runId: string,
     private readonly resolved: MainTool[], private readonly notify: (update: ToolUpdate) => void,
-    notifyApproval: (callId: string, pending: boolean, approvalId: string) => void, context: PermissionContext, private readonly timeoutMilliseconds?: number,
+    notifyApproval: (callId: string, pending: boolean, approvalId: string) => void, private readonly context: PermissionContext, private readonly timeoutMilliseconds?: number,
     private readonly attachments: readonly MessageImage[] = [],
     private readonly fetchImage?: (url: string, signal?: AbortSignal, onProgress?: (loaded: number, total: number | null) => void) => Promise<string>, private readonly submittedImages: readonly MessageImage[] = [],
     private readonly hiddenMessages: readonly string[] = []) {
@@ -63,7 +63,7 @@ export class RunTools {
     this.save(call)
     return { block: true, reason: call.result }
   }
-  beforeToolCall: NonNullable<AgentLoopConfig['beforeToolCall']> = async ({ toolCall, args }, signal) => {
+  beforeToolCall: NonNullable<AgentLoopConfig['beforeToolCall']> = async ({ toolCall, args, assistantMessage }, signal) => {
     const item = this.resolved.find((item) => item.tool.name === toolCall.name)!
     const call = this.calls.get(toolCall.id)!
     if (call.name !== toolCall.name || call.status !== 'preparing' || call.authorization) throw new Error('工具调用与待审批请求不符')
@@ -154,7 +154,8 @@ export class RunTools {
       }
       call.scope = scope
     } catch (error) {
-      call.status = signal?.aborted ? 'cancelled' : 'prepareChange' in item.tool || item.failureFormat === 'json' ? 'failed' : 'denied'
+      const unavailable = error instanceof ToolError && error.code === 'unavailable'
+      call.status = signal?.aborted ? 'cancelled' : unavailable || 'prepareChange' in item.tool || item.failureFormat === 'json' ? 'failed' : 'denied'
       if (error instanceof LocalPreviewError) call.localError = error.message
       const message = signal?.aborted ? '调用已取消' : error instanceof LocalPreviewError ? '无法准备文件预览，请用户在本机核对。' : error instanceof ToolError ? error.message : '参数或资源范围不合法，请检查工具配置与路径'
       const code = error instanceof ToolError ? error.code ?? 'invalid_arguments' : 'failed'
@@ -164,6 +165,10 @@ export class RunTools {
     signal?.throwIfAborted()
     call.args = raw
     if (item.approvalText) call.proposedText = item.approvalText.fields(args)
+    if (policy !== 'automatic' && policy.preview) {
+      const ids = assistantMessage.content.flatMap(block => block.type === 'toolCall' && block.name === toolCall.name ? [block.id] : [])
+      if (ids.length > 1) policy = { ...policy, preview: { ...policy.preview, batch: { index: ids.indexOf(call.callId) + 1, total: ids.length } } }
+    }
     const decision = await this.permissions.authorize(call, info, policy, targetId, signal)
     if (!decision.allow) return this.blockApproval(call, '用户未批准执行', decision.reason, signal)
     signal?.throwIfAborted()
@@ -182,7 +187,7 @@ export class RunTools {
       return tool.prepareArguments ? tool.prepareArguments(raw) : raw
     } }
   }
-  tools(context: ToolExecutionContext = { modelAcceptsImages: false }): AgentTool[] {
+  tools({ proposePanelUpdate }: Pick<ToolExecutionContext, 'proposePanelUpdate'> = {}): AgentTool[] {
     const placeable = new Set(this.resolved.flatMap(({ resourceSlots }) => resourceSlots?.map(({ type }) => type) ?? []))
     const acceptsImageResource = this.resolved.some(({ tool }) => 'imageInput' in tool && tool.imageInput)
     return this.resolved.map(item => ({ ...this.withArgumentCheck(item), executionMode: item.executionMode ?? 'sequential', execute: async (id, args, signal, update) => {
@@ -204,7 +209,15 @@ export class RunTools {
           if (call.changePreview?.kind === 'configuration') this.callsNeedingRefresh.add(id)
           result = await approved.apply(combined)
         } else {
-          const toolContext = resourceSlots ? context : { modelAcceptsImages: context.modelAcceptsImages }
+          const toolContext: ToolExecutionContext = {
+            modelAcceptsImages: !!this.context.modelAcceptsImages,
+            ...(resourceSlots && { proposePanelUpdate }),
+            reportProgress: text => {
+              if (call.status !== 'executing' || combined?.aborted || call.progress === text) return
+              call.progress = text
+              this.save(call)
+            },
+          }
           result = call.approvedText && approvalText ? await approvalText.execute(id, args, call.approvedText, combined!, toolContext) : await tool.execute(id, args, combined, update, toolContext)
         }
         combined?.throwIfAborted()
@@ -241,7 +254,7 @@ export class RunTools {
         const code = error instanceof ToolError ? error.code ?? 'failed' : 'failed'
         const text = this.failure(call, combined?.aborted ? 'unknown' : code, combined?.aborted ? interrupted : toolFailureMessage(error, call.changePreview))
         return { content: [{ type: 'text', text }], details: undefined, isError: true }
-      } finally { clearTimeout(timer) }
+      } finally { clearTimeout(timer); delete call.progress }
     } }))
   }
   async event(event: AgentEvent, requestDurationMs?: number, cacheReadReported = false, outputCarrier?: OutputCarrierResponse): Promise<void> {
@@ -301,6 +314,7 @@ export class RunTools {
     this.permissions.settle()
     this.approved.clear()
     for (const call of this.calls.values()) if (call.status === 'executing' || call.status === 'preparing') {
+      delete call.progress
       call.status = call.status === 'executing' ? 'unknown' : 'cancelled'; this.save(call)
     }
   }

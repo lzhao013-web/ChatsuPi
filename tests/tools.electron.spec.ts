@@ -784,13 +784,12 @@ for (const auto of [false, true]) test(`同一轮内生成的插画用作下一�
   if (auto) {
     const autoOption = first.approval!.options.find(o => o.duration === 'session' && o.range === 'all')!
     expect(autoOption).toMatchObject({ label: drawingAutoScope, notice: expect.stringContaining('选用的会话插画') })
-    await expect(approval.once).toBeChecked(); await expect(approval.allow).toBeVisible()
-    await expect(approval.exact).not.toBeChecked(); await expect(approval.auto).not.toBeChecked()
+    await expect(approval.mode).toHaveValue('once'); await expect(approval.allow).toBeVisible()
     await expect(approval.card.getByRole('checkbox')).toHaveCount(0)
-    await approval.exact.check(); await expect(approval.remember).toBeVisible(); await expect(approval.once).not.toBeChecked()
-    await approval.auto.check(); await expect(approval.exact).not.toBeChecked()
+    await approval.mode.selectOption({ label: '本会话记住相同绘图请求' }); await expect(approval.remember).toBeVisible()
+    await approval.mode.selectOption({ label: drawingAutoScope })
     await approval.enable.scrollIntoViewIfNeeded()
-    await expect(approval.auto).toBeInViewport()
+    await expect(approval.mode).toBeInViewport()
     await expect(approval.card.getByText(autoOption.notice!, { exact: true })).toBeInViewport()
     await captureWindow(app, test.info().outputPath('drawing-auto-approval.png'))
     await approval.enable.click()
@@ -832,7 +831,7 @@ for (const auto of [false, true]) test(`同一轮内生成的插画用作下一�
     await command({ type: 'global.save', config: { ...global, imagePresets: global.imagePresets!.map(p => p.service === 'compatible' ? { ...p, model: 'another-image-model' } : p) } })
     const switchedCall = await requestDrawingInChat(id, '海边小屋')
     expect(switchedCall.scope).toContain('another-image-model')
-    await expect(approval.once).toBeChecked()
+    await expect(approval.mode).toHaveValue('once')
     await denyDrawing(id, switchedCall)
   }
 })
@@ -857,15 +856,60 @@ async function denyDrawing(sessionId: string, { runId, callId, approval }: Await
   expect((await finish(sessionId, runId)).toolCalls.find(c => c.callId === callId)?.status).toBe('denied')
 }
 function drawingApproval() {
-  const card = page.getByTestId('tool-call').filter({ has: page.getByRole('button', { name: /^(允许这次绘图|按所选范围允许|开启自动绘图)$/u }) })
+  const card = page.getByRole('group', { name: /生成插画/ })
   return {
     card, allow: card.getByRole('button', { name: '允许这次绘图', exact: true }), remember: card.getByRole('button', { name: '按所选范围允许' }), enable: card.getByRole('button', { name: '开启自动绘图', exact: true }),
     deny: card.getByRole('button', { name: '拒绝调用', exact: true }),
-    once: card.getByRole('radio', { name: '仅这次', exact: true }),
-    exact: card.getByRole('radio', { name: '本会话记住相同绘图请求', exact: true }),
-    auto: card.getByRole('radio', { name: drawingAutoScope, exact: true }),
+    mode: card.getByRole('combobox', { name: '授权范围' }),
   }
 }
+
+test('同批角色绘图逐张显示场景和顺序，拒绝第二张不掩盖第一张成功', async () => {
+  const { id } = await setup(null)
+  await setupDrawing(id, true)
+  const background = await page.evaluate(async () => {
+    const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d')!
+    ctx.fillStyle = '#1f2e40'; ctx.fillRect(0, 0, canvas.width, canvas.height)
+    return window.chatsupiImages.importImage(Uint8Array.from(atob(canvas.toDataURL().split(',')[1]), c => c.charCodeAt(0)))
+  })
+  const { global } = await load(id)
+  await command({ type: 'global.save', config: { ...global, appearance: { theme: 'dark', background, palette: { base: '#252328' } } } })
+  await page.reload(); await openSession(page, '工具验收会话')
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(480, 640))
+  await page.setViewportSize({ width: 480, height: 640 })
+  planDrawing('', []); batchSize = 2; answerText = '只画了清晨的车站。'
+  const scenes = ['清晨的车站', '夜晚的车站']
+  toolArgs = () => ({ scene: scenes.shift() })
+  await sendInChat('画两张车站')
+  const { runId } = await waiting(id), approval = drawingApproval()
+  await expect(approval.card.getByText('清晨的车站').filter({ visible: true })).toBeInViewport({ ratio: 1 })
+  await expect(approval.card).toContainText('第 1/2 张')
+  await expect(approval.card.getByText(/聊天模型只收到文字/)).toBeInViewport()
+  await expect(approval.allow).toBeInViewport({ ratio: 1 })
+  await captureWindow(app, test.info().outputPath('drawing-first.png'))
+  await approval.allow.press('Enter')
+  await expect(approval.card.getByText('夜晚的车站').filter({ visible: true })).toBeInViewport({ ratio: 1 })
+  await expect(approval.card).toContainText('第 2/2 张')
+  await expect(page.getByText('已批准，等待同批请求')).toBeVisible()
+  await captureWindow(app, test.info().outputPath('drawing-second.png'))
+  await approval.deny.click()
+  const saved = await finish(id, runId)
+  expect(saved.illustrations?.map(p => p.prompt)).toEqual(['清晨的车站'])
+  await expect(page.getByText('1 张成功 · 1 张已拒绝')).toBeVisible()
+  await captureWindow(app, test.info().outputPath('drawing-mixed.png'))
+  const image = saved.replyResources!.find(item => item.versionKey === runId && item.content.kind === 'image')!
+  batchSize = 1
+  const next = await requestDrawingInChat(id, '沿用第一张图画个雪景', [image.id])
+  await expect(approval.card).not.toContainText('第 1/2 张')
+  await expect(approval.card.getByText('沿用第一张图画个雪景').filter({ visible: true })).toBeInViewport({ ratio: 1 })
+  await expect(approval.allow).toBeInViewport({ ratio: 1 })
+  expect(await page.locator('.message-list').evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)
+  await captureWindow(app, test.info().outputPath('drawing-reuse.png'))
+  await approval.mode.selectOption({ label: '本轮自动绘图' })
+  await expect(approval.deny).toBeInViewport({ ratio: 1 })
+  await approval.deny.click()
+  await finish(id, next.runId)
+})
 
 test('绘图服务拒绝请求时模型收到具体原因，密钥和原始响应不进入工具记录', async () => {
   const { id } = await setup(null)
@@ -932,7 +976,7 @@ test('跨实体绘图逐次批准，自动绘图授权不外扩，拒绝或用�
   await page.reload(); await page.getByRole('button', { name: '打开 ChatsuPi 向导' }).click()
   const { runId: seed } = await requestDrawingInChat(id, '雪地')
   const approval = drawingApproval()
-  await approval.auto.check(); await approval.enable.click()
+  await approval.mode.selectOption({ label: drawingAutoScope }); await approval.enable.click()
   const saved = await finish(id, seed)
   expect(saved.toolGrants.map(g => g.scope)).toEqual([expect.stringContaining(drawingAutoScope)])
   const original = saved.replyResources!.find(r => r.versionKey === seed && r.content.kind === 'image')!
@@ -946,7 +990,9 @@ test('跨实体绘图逐次批准，自动绘图授权不外扩，拒绝或用�
   await expect(approval.card).toContainText('测试画室')
   await expect(approval.card).toContainText(source.name)
   await expect(approval.card).toContainText(/角色头像.*会话插画.*雪地配色/u)
-  await expect(approval.card.getByRole('radio')).toHaveCount(0)
+  await expect(approval.mode).toHaveCount(0)
+  await expect(approval.card.getByRole('button', { name: /查看大图：图 1.*工具验收实体.*角色头像/ })).toBeVisible()
+  await expect(approval.card.getByRole('button', { name: /查看大图：图 3.*雪地配色/ })).toBeVisible()
   await approval.deny.click()
   expect((await finish(id, call.runId)).toolCalls.at(-1)?.status).toBe('denied')
   expect(imageEdits).toHaveLength(0)
@@ -962,7 +1008,7 @@ test('跨实体绘图逐次批准，自动绘图授权不外扩，拒绝或用�
   expect(imageEdits).toHaveLength(1)
   await command({ type: 'global.save', config: { ...(await load()).global, autoApproveAllTools: false } })
   const blocked = await requestDrawing(id, '使用仅展示立绘', [visual])
-  expect((await finish(id, blocked)).toolCalls.at(-1)).toMatchObject({ status: 'denied', result: expect.stringContaining('参考图不可用') })
+  expect((await finish(id, blocked)).toolCalls.at(-1)).toMatchObject({ status: 'failed', result: expect.stringContaining('参考图不可用') })
   expect(imageEdits).toHaveLength(1)
   const local = await requestDrawing(id, '只用会话插画', [original.id])
   expect((await finish(id, local)).toolCalls.at(-1)?.authorization?.source).toBe('reused')
@@ -986,10 +1032,10 @@ test('角色绘图可按 ID 复用本会话历史插画，不列出旧版本或�
   expect(JSON.stringify(requests[requestStart])).not.toMatch(/image_url|data:image/u)
   expect(JSON.stringify(requests[requestStart])).not.toContain(original.content.value as string)
   const approval = drawingApproval()
-  await expect(approval.once).toBeChecked()
+  await expect(approval.mode).toHaveValue('once')
   await expect(approval.card.getByRole('checkbox')).toHaveCount(0)
   await approval.allow.scrollIntoViewIfNeeded()
-  await expect(approval.exact).toBeInViewport()
+  await expect(approval.mode).toBeInViewport()
   const testInfo = test.info()
   await captureWindow(app, testInfo.outputPath('drawing-approval.png'))
   expect(imageEdits).toHaveLength(0)
@@ -1010,7 +1056,7 @@ test('角色绘图可按 ID 复用本会话历史插画，不列出旧版本或�
       expect(call.scope).toContain('会话插画 · 历史资源')
       await command({ type: 'tool.approve', sessionId: id, runId: run, callId: call.callId, approvalId: call.approval!.id, decision: 'deny' })
     }
-    expect((await finish(sessionId, run)).toolCalls.find(call => call.runId === run)?.status).toBe('denied')
+    expect((await finish(sessionId, run)).toolCalls.find(call => call.runId === run)?.status).toBe(sessionId === id ? 'denied' : 'failed')
     expect(requests[requestStart].tools?.find(t => t.function.name === 'generate_image')?.function.description).not.toContain(resourceId)
   }
   await unlisted(id, secondImage.id, { type: 'regenerate', messageId: secondImage.messageId })
@@ -1035,20 +1081,20 @@ test('角色绘图只记住相同提示词和参考图的请求，拒绝不保�
   const { id } = await setup(null)
   await setupDrawing(id, true)
   await page.reload(); await openSession(page, '工具验收会话')
-  const seed = await requestDrawing(id, '画一座灯塔')
+  const { runId: seed } = await requestDrawingInChat(id, '画一座灯塔')
   await drawingApproval().allow.click()
   const original = (await finish(id, seed)).replyResources!.find(r => r.versionKey === seed && r.content.kind === 'image')!
   const approval = drawingApproval(), scene = '保留灯塔，让海面起雾'
-  const repeat = () => requestDrawing(id, scene, [original.id])
-  const denied = await repeat()
-  await approval.exact.check(); await approval.deny.click()
+  const repeat = () => requestDrawingInChat(id, scene, [original.id])
+  const { runId: denied } = await repeat()
+  await approval.mode.selectOption({ label: '本会话记住相同绘图请求' }); await approval.deny.click()
   const refused = await finish(id, denied)
   expect(refused.toolCalls.find(c => c.runId === denied)?.status).toBe('denied')
   expect(refused.toolGrants).toEqual([]); expect(imageEdits).toHaveLength(0)
 
-  const accepted = await repeat()
-  await expect(approval.once).toBeChecked()
-  await approval.exact.check()
+  const { runId: accepted } = await repeat()
+  await expect(approval.mode).toHaveValue('once')
+  await approval.mode.selectOption({ label: '本会话记住相同绘图请求' })
   // 模拟服务这次返回不同的图片，后续能单独换参考图而保持提示词不变。
   generatedPng = Buffer.from(await page.evaluate(() => document.createElement('canvas').toDataURL().split(',')[1]), 'base64')
   expect(imageEdits).toHaveLength(0)
@@ -1059,14 +1105,14 @@ test('角色绘图只记住相同提示词和参考图的请求，拒绝不保�
   expect(imageEdits).toHaveLength(1)
   const second = saved.replyResources!.find(r => r.versionKey === accepted && r.content.kind === 'image')!
 
-  const same = await repeat()
+  const same = await requestDrawing(id, scene, [original.id])
   expect((await finish(id, same)).illustrations?.at(-1)).toMatchObject({ runId: same, prompt: scene, references: [original.content.value] })
   expect(imageEdits).toHaveLength(2)
   for (const [prompt, ref] of [['保留灯塔，让海面结冰', original.id], [scene, second.id]]) {
-    const run = await requestDrawing(id, prompt, [ref])
-    const call = await waiting(id)
-    expect(call).toMatchObject({ runId: run, args: { scene: prompt, references: [ref] } })
-    await expect(approval.once).toBeChecked()
+    const call = await requestDrawingInChat(id, prompt, [ref])
+    const run = call.runId
+    expect(call.args).toMatchObject({ scene: prompt, references: [ref] })
+    await expect(approval.mode).toHaveValue('once')
     expect(imageEdits).toHaveLength(2)
     await approval.deny.click()
     expect((await finish(id, run)).toolCalls.find(c => c.runId === run)?.status).toBe('denied')

@@ -1,9 +1,11 @@
 import { VisualTrial } from './VisualTrial'
 import { LocalImagePicker } from './LocalImagePicker'
+import { DrawingProposal, DrawingScope, drawingOutcome } from './DrawingApproval'
+import { drawingPromptIssue } from '@chatsupi/core/illustration'
 import { AssetImage } from './Appearance'
 import { StatusAssemblyTrial } from './StatusActions'
 import { ProcessingTrace } from './ProcessingTrace'
-import { Fragment, memo, useEffect, useId, useState, type ReactNode } from 'react'
+import { Fragment, memo, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronRight, Download, ImagePlus, List, ShieldAlert } from 'lucide-react'
 import type { ReplyDisplayMode } from '@chatsupi/core/configuration'
 import type { ChatCommand, ChatMessage, ChatState, RunProgress, RunStep, RunSummary, ToolApprovalCommand, ToolApprovalOption, ToolCallView, ToolCallRecord, ToolAuthorization } from '@chatsupi/core/chat-contracts'
@@ -25,6 +27,8 @@ export const runStatusTones: Record<RunSummary['status'], string> = {
   interrupted: 'is-warning',
 }
 function toolIssue(calls: ToolCallView[]) {
+  const outcome = drawingOutcome(calls)
+  if (outcome) return outcome
   return calls.some((call) => call.status === 'unknown') ? '需核实'
     : calls.some((call) => call.status === 'failed') ? '工具失败' : calls.some((call) => call.status === 'denied') ? '已拒绝' : null
 }
@@ -148,16 +152,21 @@ function SavedCall({ sessionId, runId, callId }: { sessionId: string; runId: str
 type ToolCardProps = TraceView & { call: ToolCallView; standalone?: boolean }
 export function ToolCard({ state, ...props }: ToolCardProps) {
   const active = state.active.some(run => run.runId === props.call.runId)
-  return <ToolCardContent {...props} active={active} sessionId={state.session?.id} imageState={props.call.imageRequest ? state : undefined} />
+  const { call } = props
+  const waitingForBatch = active && call.name === 'generate_image' && call.status === 'preparing' && !!call.authorization &&
+    state.toolCalls.some(other => other.runId === call.runId && other.step === call.step && other.status === 'awaiting')
+  return <ToolCardContent {...props} active={active} waitingForBatch={waitingForBatch} sessionId={state.session?.id} imageState={call.imageRequest ? state : undefined} />
 }
 
-const ToolCardContent = memo(function ToolCardContent({ call, active, sessionId, imageState, send, busy, standalone = false }:
-  Omit<ToolCardProps, 'state'> & { active: boolean; sessionId?: string; imageState?: ChatState }) {
+const ToolCardContent = memo(function ToolCardContent({ call, active, waitingForBatch, sessionId, imageState, send, busy, standalone = false }:
+  Omit<ToolCardProps, 'state'> & { active: boolean; waitingForBatch: boolean; sessionId?: string; imageState?: ChatState }) {
   const [selectedOption, setSelectedOption] = useState<ToolApprovalOption>()
   const [showParameters, setShowParameters] = useState(false)
   const [choice, setChoice] = useState<{ approval: boolean; expanded: boolean } | null>(null)
   const [edits, setEdits] = useState<Record<string,string> | null>(null)
   const approval = call.approval
+  const drawing = approval?.preview
+  const issue = drawing && edits ? drawingPromptIssue(edits) : undefined
   const needsApproval = !!send && active && (!!approval || !!call.imageDownload)
   const expanded = choice?.approval === needsApproval ? choice.expanded : needsApproval
   const summary = callSummary(call)
@@ -168,8 +177,8 @@ const ToolCardContent = memo(function ToolCardContent({ call, active, sessionId,
   const primaryLabel = selected ? selected.confirmLabel ?? '按所选范围允许' : approval?.onceLabel ?? (preview ? (preview.kind === 'create' ? '创建文件' : '应用本次修改') : command ? '运行一次' : '允许这次调用')
   const outcome = command && (call.status === 'succeeded' || call.status === 'failed')
     ? 'result' in call ? toolResultSummary(call.result) : call.details?.summary : undefined
-  const heading = preview?.kind === 'configuration'
-    ? '应用配置修改？'
+  const heading = drawing ? `生成插画${drawing.batch ? ` · 第 ${drawing.batch.index}/${drawing.batch.total} 张` : ''} · ${approval.actor}`
+    : preview?.kind === 'configuration' ? '应用配置修改？'
     : preview ? (preview.kind === 'create' ? '确认新建文件' : '确认修改文件')
       : command ? '运行这条本机命令？'
         : `需要你授权执行：${call.tool?.label ?? call.name}`
@@ -178,11 +187,24 @@ const ToolCardContent = memo(function ToolCardContent({ call, active, sessionId,
     send?.({ type: 'tool.approve', sessionId, runId: call.runId, callId: call.callId, approvalId: approval.id, decision, ...options, ...(decision === 'once' && edits ? { textEdits: edits } : {}) })
   }
   const grant = ({ duration, range }: ToolApprovalOption) => decide({ duration, range })
+  const editText = (key: string, value: string) => {
+    const next = { ...call.proposedText, ...edits, [key]: value }
+    if (!drawing) return setEdits(next)
+    setSelectedOption(undefined)
+    setEdits(Object.keys(next).some(k => next[k] !== call.proposedText?.[k]) ? next : null)
+  }
+  const status = call.status === 'executing' ? call.progress ?? statuses.executing
+    : waitingForBatch ? '已批准，等待同批请求' : statuses[call.status]
+  const actions = useRef<HTMLDivElement>(null)
+  const drawingNotice = drawing && selected?.notice
+  useLayoutEffect(() => {
+    if (drawingNotice) actions.current?.scrollIntoView({ block: 'nearest' })
+  }, [drawingNotice])
   const denial = <DenyApproval key={approval?.id} label={command ? '拒绝' : '拒绝调用'} disabled={busy} toolLabel={call.targetChoices || call.imageRequest ? undefined : call.tool?.label} deny={(denialReason, decision) => decide(decision, { denialReason })} />
   return <article className={`tool-call tool-${call.status}`} data-testid="tool-call" data-call-id={call.callId} data-run-id={call.runId}>
     <details className="tool-disclosure" open={expanded}>
       <summary className={standalone ? 'tool-heading activity-toggle' : 'tool-heading'} aria-expanded={expanded} onClick={(event) => { event.preventDefault(); setChoice({ approval: needsApproval, expanded: !expanded }) }}><ChevronRight size={12} aria-hidden="true" /><strong>{call.tool?.label ?? call.name}</strong>
-        {summary && <span className="tool-target" title={summary}>{summary}</span>}<span className="tool-status">{outcome || statuses[call.status]}</span></summary>
+        {summary && <span className="tool-target" title={summary}>{summary}</span>}<span className="tool-status">{outcome || status}</span></summary>
       {needsApproval && call.targetChoices ? <div className="tool-approval" role="group" aria-label="选择本次操作的对象">
         <ApprovalHead icon={<List size={14} />} title="你指的是哪一个？" />
         <p className="tool-approval-notice">{approval?.notice ?? '选择只确定目标。若已有匹配授权，将沿用该授权。'}</p>
@@ -208,9 +230,10 @@ const ToolCardContent = memo(function ToolCardContent({ call, active, sessionId,
             {denial}</div>
         </>}
       </div> : needsApproval && approval ? <>
-        <div className="tool-approval" role="group" aria-label={heading}>
+        <div className={`tool-approval${drawing ? ' is-drawing' : ''}`} role="group" aria-label={heading}>
           <ApprovalHead icon={<ShieldAlert size={14} />} title={heading} />
-          {command ? <CommandProposal call={call} /> : <div className="tool-approval-meta">
+          {drawing ? <DrawingProposal preview={drawing} approval={approval} call={call} edits={edits} />
+          : command ? <CommandProposal call={call} /> : <div className="tool-approval-meta">
             {preview?.kind === 'configuration' ? <div className="tool-approval-field"><span className="tool-approval-label">作用范围：</span><span className="tool-approval-value">{call.scope}</span></div>
               : preview ? <div className="tool-approval-file-meta"><strong className="file-change-path">{preview.path}</strong><span className="tool-approval-file-dir">工作目录：<code className="tool-approval-code">{call.scope}</code></span></div>
                 : <>
@@ -219,21 +242,25 @@ const ToolCardContent = memo(function ToolCardContent({ call, active, sessionId,
                 </>}
           </div>}
           {preview && <ChangePreview preview={preview} trial />}
-          <p className="tool-approval-notice">发起者：{approval.actor} · 聊天连接：{approval.connection}</p>
+          {!drawing && <p className="tool-approval-notice">发起者：{approval.actor} · 聊天连接：{approval.connection}</p>}
           {approval.notice && <p className="tool-approval-notice">{approval.notice}</p>}
-          {call.proposedText && <details className="inspector-disclosure tool-approval-disclosure"><summary>查看或修改本次提示词</summary><div className="tool-approval-prompt-fields">{Object.entries(edits ?? call.proposedText).map(([key,value]) => <label key={key}>{key}<textarea aria-label={key} value={value} onChange={e => setEdits({ ...call.proposedText, ...edits, [key]: e.target.value })} /></label>)}</div></details>}
-          {call.proposedText && !!choices.length && <div className="tool-approval-options">
-            <ApprovalModes options={choices} selected={selected} choose={setSelectedOption} busy={busy} edited={!!edits} />
-            {selected?.notice && <p className="tool-approval-notice">{selected.notice}</p>}
-            {edits && <p className="tool-approval-notice">修改后的文本仅用于本次调用。</p>}
-          </div>}
-          <div className="tool-approval-actions">
-            <Button type="button" disabled={busy} onClick={() => selected ? grant(selected) : decide('once')}>{primaryLabel}</Button>
+          {call.proposedText && <details className={drawing ? 'tool-approval-params' : 'inspector-disclosure tool-approval-disclosure'}>
+            <summary>查看或修改本次提示词</summary>
+            <div className="tool-approval-prompt-fields">{Object.entries(edits ?? call.proposedText).map(([key, value]) =>
+              <label key={key}>{key}<textarea aria-label={key} value={value} onChange={e => editText(key, e.target.value)} /></label>)}</div>
+          </details>}
+          {issue && <p role="alert" className="error-box">{issue}</p>}
+          {call.proposedText && !!choices.length && !drawing && <ApprovalModes options={choices} selected={selected} choose={setSelectedOption} busy={busy} edited={!!edits} />}
+          {selected?.notice && <p className="tool-approval-notice">{selected.notice}</p>}
+          {edits && <p className="tool-approval-notice">修改后的文本仅用于本次调用。</p>}
+          <div ref={actions} className="tool-approval-actions">
+            {drawing && !!choices.length && <DrawingScope options={choices} selected={selected} choose={setSelectedOption} disabled={busy || !!edits} />}
+            <Button type="button" disabled={busy || !!issue} onClick={() => selected ? grant(selected) : decide('once')}>{primaryLabel}</Button>
             {!call.proposedText && choices.map(option => <Button key={`${option.duration}:${option.range}`} type="button" variant="secondary" className="tool-approval-scope-btn" disabled={busy} onClick={() => grant(option)}>{option.label}</Button>)}
             {denial}
           </div>
         </div>
-        {!command && <details className="tool-details tool-approval-params" onToggle={e => setShowParameters(e.currentTarget.open)}><summary>参数与结果</summary>{expanded && showParameters && 'result' in call && <ToolDiagnostics call={call} />}</details>}
+        {!command && !drawing && <details className="tool-details tool-approval-params" onToggle={e => setShowParameters(e.currentTarget.open)}><summary>参数与结果</summary>{expanded && showParameters && 'result' in call && <ToolDiagnostics call={call} />}</details>}
       </> : <div className="tool-details">{expanded && ('result' in call ? <CompletedCall call={call} />
         : <SavedCall key={`${call.runId}:${call.callId}`} sessionId={sessionId!} runId={call.runId} callId={call.callId} />)}</div>}
     </details>
@@ -332,7 +359,8 @@ function ActivityDisclosure({ label, run, calls, thinking, showRunStatus = true,
   const disclosureKey = JSON.stringify(approvals.map((call) => call.approval?.id ?? call.callId))
   const expanded = choice?.key === disclosureKey ? choice.expanded : approvals.length > 0
   const issue = toolIssue(calls)
-  const progress = approvalStatus(approvals) ?? (active && calls.some((call) => call.status === 'executing') ? '执行中' : null)
+  const executing = active && calls.find(call => call.status === 'executing')
+  const progress = approvalStatus(approvals) ?? (executing ? executing.progress ?? '执行中' : null)
   const status = issue ?? (showRunStatus && !calls.length && run.status !== 'succeeded' && !active ? runStatusNames[run.status] : null)
   return <section className={`reply-activity ${issue || (showRunStatus && !calls.length && run.status === 'failed') ? 'has-issue' : approvals.length ? 'is-awaiting' : ''}`} data-testid="reply-activity" data-expanded={expanded}>
     <div className="activity-header">

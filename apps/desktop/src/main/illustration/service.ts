@@ -3,7 +3,7 @@ import type { ImageContent } from '@earendil-works/pi-ai'
 import type { DrawingDetail, DrawingRecord, IllustrationStore } from '@chatsupi/core/illustration-store'
 import { randomUUID } from 'node:crypto'
 import type { ChatService } from '@chatsupi/core/chat'
-import { drawingSchema, resolveDrawingOptions, mediaCredentialScope, illustrationConfig, imageServices, promptText, selectedPreset,
+import { drawingPhaseLabels, drawingSchema, resolveDrawingOptions, mediaCredentialScope, illustrationConfig, imageServices, promptText, selectedPreset,
   type Drawing, type DrawingJob, type DrawingPhase, type ImagePreset, type ImageTarget, type ManualDrawing, type SceneDraft } from '@chatsupi/core/illustration'
 import { resourceVersion, type ReplyResource, type ResourcePublication } from '@chatsupi/core/entity-content'
 import { ToolError } from '@chatsupi/core/modules'
@@ -258,13 +258,23 @@ export class DrawingService {
     const preview = scale < 1 ? image.resize({ width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)), quality: 'best' }) : image
     return { type: 'image', mimeType: 'image/png', data: preview.toPNG().toString('base64') }
   }
-  readonly drawForTool = async (preset: ImagePreset, request: Drawing, signal: AbortSignal, includePreview: boolean) => {
+  readonly drawForTool = async (preset: ImagePreset, request: Drawing, signal: AbortSignal, includePreview: boolean, report?: (text: string) => void) => {
+    const phase = (value: DrawingPhase) => report?.(drawingPhaseLabels[value])
+    phase('queued')
     const result = await this.run(drawingPool(preset), signal, effective => {
       const refs = this.references(request)
-      return preset.service === 'comfy' ? comfyImage(preset, request, refs, effective)
-        : cloudImage(preset, request, refs, this.key(preset), effective, this.webProxyUrl())
+      if (preset.service === 'comfy') {
+        if (refs.length) phase('uploading')
+        return comfyImage(preset, request, refs, effective, {
+          submitting: () => phase('submitting'), accepted: () => phase('waiting'), downloading: () => phase('downloading'),
+        })
+      }
+      phase('submitting')
+      return cloudImage(preset, request, refs, this.key(preset), effective, this.webProxyUrl(),
+        (_, polling) => phase(polling ? 'processing' : 'downloading'))
     })
     signal.throwIfAborted()
+    phase('saving')
     const { id: value, originalSize } = await this.assets.importDrawing(result)
     const resource = { label: '本次对话生成的插画', content: { kind: 'image', value }, detail: { kind: 'illustration', data: { ...detail(preset, request, 'tool'), originalSize } } } satisfies ResourcePublication
     return { resource, preview: includePreview ? this.modelPreview(value) : undefined }

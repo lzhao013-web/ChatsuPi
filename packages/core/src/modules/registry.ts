@@ -10,7 +10,7 @@ import type { z } from 'zod'
 import type { ModuleDescriptor, ModuleEditor, ModuleGlobalSettings, ShareBinding, WorldBookBinding } from '../contracts/presets'
 import { createHash } from 'node:crypto'
 import type { AgentTool, ToolExecutionMode } from '@earendil-works/pi-agent-core'
-import type { GrantDuration, GrantRange, ToolChangePreview, ToolImageInput, ToolInfo } from '../contracts/tools'
+import type { GrantDuration, GrantRange, ToolChangePreview, ToolImageInput, ToolInfo, ToolRequestPreview } from '../contracts/tools'
 import { emptyModuleScope, type ModuleSessionScope, type GlobalConfiguration } from '../contracts/configuration'
 
 export type { ToolImageInput } from '../contracts/tools'
@@ -19,6 +19,7 @@ export type { ToolExecutionMode } from '@earendil-works/pi-agent-core'
 export type ModuleToolResult = Awaited<ReturnType<AgentTool['execute']>> & { resources?: ResourcePublication[] }
 export interface ToolExecutionContext {
   modelAcceptsImages: boolean
+  reportProgress?: (text: string) => void
   proposePanelUpdate?: (proposal: PanelProposal | PanelBatch) => void
 }
 export interface ToolRule {
@@ -32,7 +33,7 @@ export interface ToolRule {
   notice?: string
   confirmLabel?: string
 }
-export interface ToolPolicy { rules: ToolRule[]; notice?: string; onceLabel?: string; confirmOnce?: boolean }
+export interface ToolPolicy { rules: ToolRule[]; notice?: string; onceLabel?: string; confirmOnce?: boolean; preview?: ToolRequestPreview }
 interface ModuleTool extends Omit<AgentTool, 'execute'> {
   execute: (...args: [...Parameters<AgentTool['execute']>, context?: ToolExecutionContext]) => Promise<ModuleToolResult>
   /** 以解析后的参数声明授权范围。自动执行仅用于不披露用户数据、没有外部副作用的操作。 */

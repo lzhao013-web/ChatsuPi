@@ -41,7 +41,9 @@ it('工具拒绝未知素材、文件路径以及指定服务或模型的请求'
   expect(result.resources).toEqual([image])
   expect(result.content).toEqual([{ type: 'text', text: expect.stringContaining('未附上成图') }])
   expect(result.content[0]).toMatchObject({ text: expect.stringContaining('不要在正文中另写图片链接') })
-  expect(draw).toHaveBeenCalledWith({ ...p, model: 'entity-image' }, { prompt: '全部改写', negative: '', references: [portrait,ref], ratio: '3:2' }, signal, false)
+  expect(JSON.stringify(result.content)).toContain('用户已修改提示词')
+  expect(JSON.stringify(result.content)).not.toContain('全部改写')
+  expect(draw).toHaveBeenCalledWith({ ...p, model: 'entity-image' }, { prompt: '全部改写', negative: '', references: [portrait,ref], ratio: '3:2' }, signal, false, undefined)
   expect(config.permanent).toBe('常驻词'); expect(selectedPreset(config,[p]).service).toBe('google'); expect(() => selectedPreset(config,[])).toThrow('有效的全局绘图预设')
   const [updatedTool] = mod.contributeTools!(config, { ...scope, imageLibrary: [{ id: ref, name: '素材新名称' }], imagePresets: [{ ...p, name: '画室新名称' }] })
   expect(updatedTool.scopeIdentity).toBe(tool.scopeIdentity)
@@ -103,6 +105,24 @@ it('必填参考图的预设可使用其他实体的已知素材 ID，不公开�
   expect(await tool.scope(input)).toMatch(/林.*冬装/u)
   expect('execute' in tool.tool && await tool.tool.approvalPolicy?.(input)).toMatchObject({ rules: [], confirmOnce: true })
   await expect(tool.scope({ ...input, references: [crypto.randomUUID()] })).rejects.toThrow('参考图不可用')
+})
+
+it('同名参考图可按分组和标签辨认，审批顺序与模型请求一致，不列仅展示素材', async () => {
+  const mod = illustration(vi.fn()), preset: ImagePreset = { id: crypto.randomUUID(), service: 'google', name: '画室', model: 'image' }
+  const [spring, winter, privateImage] = Array.from({ length: 3 }, () => crypto.randomUUID())
+  const [tool] = mod.contributeTools!({ ...mod.defaultConfig, presetId: preset.id, permanent: '水彩' }, {
+    sessionId: crypto.randomUUID(), imagePresets: [preset], userPersona: null, workspaceDirectory: null, imageLibrary: [
+      { id: spring, name: '站台', group: '春天', tags: ['单轨', '樱花', '拱门', '第四个标签'] }, { id: winter, name: '站台', group: '冬季', tags: ['双轨'] },
+      { id: privateImage, name: '私图', tags: ['不公开'], uses: ['visual'] },
+    ],
+  })
+  expect(tool.tool.description).toMatch(/春天.*单轨.*拱门.*冬季.*双轨/u)
+  expect(tool.tool.description).not.toMatch(/不公开|第四个标签/u)
+  const input = { scene: '冬去春来', references: [winter, spring] }
+  expect('execute' in tool.tool && await tool.tool.approvalPolicy?.(input)).toMatchObject({
+    preview: { scene: '冬去春来', references: [{ id: winter, name: expect.stringContaining('冬季') }, { id: spring, name: expect.stringContaining('春天') }] },
+  })
+  await expect(tool.scope({ ...input, references: [privateImage] })).rejects.toMatchObject({ code: 'unavailable' })
 })
 
 it('工具只列最近 12 张，较早的会话插画仍可用已知资源 ID 引用', async () => {

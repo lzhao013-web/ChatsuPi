@@ -211,7 +211,7 @@ export class RunService {
     const runTools: RunTools = new RunTools(toolStore, session.id, runId, resolvedTools,
       update => this.emit({ type: 'tools', sessionId: session.id, runId, update, ...runTools.permissions.activity(controller.signal) }),
       (callId, pending, approvalId) => this.emit({ type: 'tool.approval', sessionId: session.id, runId, callId, approvalId, pending }),
-      permissionContext(entity, session, resolved.connection, global.autoApproveAllTools),
+      { ...permissionContext(entity, session, resolved.connection, global.autoApproveAllTools), modelAcceptsImages: prepared.model.input.includes('image') },
       global.runBudget?.toolMilliseconds, attachments, this.fetchImage, user?.images, session.context.hiddenMessages)
     const state: Running['state'] = {
       ...operation, speakerId: entity.id, regexRules, runId, replyId, sessionId: session.id, userMessageId: user?.id ?? null, text: '', thinking: '', phase: 'waiting', sequence: 0,
@@ -286,7 +286,7 @@ export class RunService {
             ...prepared, messages, signal: controller.signal, budget: global.runBudget, requireReplyText: true, completedText: retained?.text,
             priorUsage: turn?.usage, onUsage: panels.length || turn ? used => { usage = used; if (turn) turn.io.usage = used } : undefined,
             ...(resolved.connection.kind === 'chatgpt-subscription' ? { promptCacheSessionId: session.id } : {}),
-            tools: runTools.tools({ modelAcceptsImages: prepared.model.input.includes('image'),
+            tools: runTools.tools({
               proposePanelUpdate: toolPanel ? proposal => {
                 captureResources()
                 try { stagePanelBatch(frames, proposal, toolPanel.view.instanceId) }

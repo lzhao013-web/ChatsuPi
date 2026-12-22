@@ -14,6 +14,7 @@ export interface PermissionContext {
   actor: string
   direct: boolean
   autoApproveAllTools: boolean
+  modelAcceptsImages?: boolean
   connection: string
   connectionKey: string
 }
@@ -64,7 +65,7 @@ export class ToolPermissions {
       call.authorization = { source: 'automatic' }
       return { allow: true }
     }
-    if (policy.confirmOnce) return this.waitForDecision(call, signal, [], policy.onceLabel, policy.notice)
+    if (policy.confirmOnce) return this.waitForDecision(call, signal, [], policy.onceLabel, policy.notice, policy.preview)
     const candidates = this.candidates(info, policy, targetId)
     for (const { key, option } of candidates) {
       const grant = option.duration === 'run' ? this.rules.find(g => g.key === key)
@@ -85,12 +86,13 @@ export class ToolPermissions {
       return Promise.resolve({ allow: true })
     }
     const notice = autoApproveAllTools ? '本轮已开启实验性自动批准。选择后会继续执行，不再询问是否允许。' : policy?.notice
-    return this.waitForDecision(call, signal, candidates, policy?.onceLabel, notice)
+    return this.waitForDecision(call, signal, candidates, policy?.onceLabel, notice, policy?.preview)
   }
-  private waitForDecision(call: ToolCallRecord, signal: AbortSignal | undefined, candidates: Candidate[], onceLabel?: string, notice?: string) {
+  private waitForDecision(call: ToolCallRecord, signal: AbortSignal | undefined, candidates: Candidate[], onceLabel?: string, notice?: string, preview?: ToolPolicy['preview']) {
     const { actor, connection } = this.context
     const id = randomUUID()
-    call.approval = { id, actor, connection, options: candidates.map(c => c.option), notice, onceLabel }
+    call.approval = { id, actor, connection, options: candidates.map(c => c.option), notice, onceLabel,
+      ...(preview && { preview: { ...preview, modelAcceptsImages: !!this.context.modelAcceptsImages } }) }
     call.status = 'awaiting'
     return new Promise<ApprovalDecision>(resolve => {
       const abort = () => this.finish(call.callId, { allow: false })

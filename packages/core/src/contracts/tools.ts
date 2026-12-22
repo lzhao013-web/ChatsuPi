@@ -18,8 +18,17 @@ export type GrantDuration = 'run' | 'session' | 'entity'
 export type GrantRange = 'resource' | 'all'
 export interface GrantChoice { duration: GrantDuration; range: GrantRange }
 export interface ToolApprovalOption extends GrantChoice { label: string; notice?: string; confirmLabel?: string }
+export interface ToolRequestPreview {
+  kind: 'drawing'
+  scene: string
+  target: string
+  frame: string
+  references: { id: string; name: string }[]
+  batch?: { index: number; total: number }
+}
 export interface ToolApproval {
   id: string
+  preview?: ToolRequestPreview & { modelAcceptsImages: boolean }
   actor: string
   connection: string
   options: ToolApprovalOption[]
@@ -59,6 +68,7 @@ export type ToolChangePreview = { kind: 'create' | 'edit'; path: string; text: s
 export interface ToolCallRecord {
   runId: string; step: number | null; callId: string; tool: ToolInfo | null; name: string; args: unknown; scope: string
   status: 'preparing' | 'awaiting' | 'executing' | 'succeeded' | 'failed' | 'denied' | 'cancelled' | 'unknown'
+  progress?: string
   proposedText?: Record<string, string>; approvedText?: Record<string, string>
   targetChoices?: { id: string; label: string; hint?: string }[]
   imageRequest?: ToolImageInput

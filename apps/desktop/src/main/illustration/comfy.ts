@@ -46,10 +46,10 @@ export function prepareWorkflow(preset: Extract<ImagePreset, { service: 'comfy' 
   return { wf, slots }
 }
 interface ComfyObserver {
-  clientId: string
+  clientId?: string
   submitting(): void
   accepted(promptId: string): void
-  progress(text: string): void
+  progress?(text: string): void
   downloading(): void
 }
 export class ComfyExecutionError extends Error {}
@@ -78,7 +78,7 @@ function watchProgress(port: number, promptId: string, observer: ComfyObserver) 
     if (!parsed.success) return
     const { prompt_id, node, value, max } = parsed.data.data
     if (prompt_id !== promptId) return
-    observer.progress(`节点 ${node}${value !== undefined && max !== undefined ? ` · ${value}/${max}` : ''}`)
+    observer.progress?.(`节点 ${node}${value !== undefined && max !== undefined ? ` · ${value}/${max}` : ''}`)
   }
   return socket
 }
@@ -88,7 +88,7 @@ const progressEvent = z.object({ type: z.enum(['executing', 'progress']), data: 
 
 export async function collectComfy({ port, outputNode }: { port: number; outputNode: string }, promptId: string, signal: AbortSignal, observer?: ComfyObserver) {
   const base = `http://127.0.0.1:${port}`
-  const socket = observer && watchProgress(port, promptId, observer)
+  const socket = observer?.clientId && observer.progress ? watchProgress(port, promptId, observer) : undefined
   try {
     for (;;) {
       const entry = history.parse(await json(await request(`${base}/history/${promptId}`, signal)))[promptId]

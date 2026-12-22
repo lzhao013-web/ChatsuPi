@@ -116,6 +116,11 @@ export function imageSources(assets: ImageLibrary, appearance?: EntityAppearance
 const maxDrawingReferences = 8
 export const drawingSchema = z.strictObject({ params: drawingParams.optional(), ...frameFields, prompt: z.string().trim().min(1).max(100_000), negative: z.string().max(10000), references: z.array(z.uuid()).max(maxDrawingReferences) })
 export type Drawing = z.infer<typeof drawingSchema>
+export function drawingPromptIssue(fields: Record<string, string>) {
+  if (!fields['提示词']?.trim()) return '提示词不能为空。'
+  if (!drawingSchema.shape.prompt.safeParse(fields['提示词']).success) return '提示词不能超过 100,000 字。'
+  if (!drawingSchema.shape.negative.safeParse(fields['负面提示词'] ?? '').success) return '负面提示词不能超过 10,000 字。'
+}
 export function resolveDrawingOptions(p: ImagePreset, d: Omit<Drawing, 'prompt' | 'references'>, count: number, source: 'manual' | 'tool' | 'preset' = 'preset') {
   const limits = drawingLimits(p, count)
   const frame = resolveFrame(limits, p, d)

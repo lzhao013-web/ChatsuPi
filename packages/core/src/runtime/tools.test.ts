@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { AgentTool, StreamFn } from '@earendil-works/pi-agent-core'
+import type { StreamFn } from '@earendil-works/pi-agent-core'
 import type { ToolCallRecord, RunStep, ToolUpdate } from '../contracts/chat'
 import type { ToolStore } from '../storage/tool-store'
 import type { MainTool } from '../context/tools'
@@ -9,7 +9,7 @@ import { executeOnce } from '../pi/execute'
 import { assistant, inputMessages, responseStream, testModel } from '../../test-fixtures/pi'
 
 const context = { actor: '实体', actorId: 'owner', direct: true, autoApproveAllTools: false, connection: '测试', connectionKey: 'connection' }
-function fixture(execute: AgentTool['execute'], timeout?: number, confirmOnce = false) {
+function fixture(execute: Extract<MainTool['tool'], { execute: unknown }>['execute'], timeout?: number, confirmOnce = false) {
   const saved = new Map<string, ToolCallRecord>(), steps: RunStep[] = []
   // 存储为 I/O 边界，执行、计时和状态转换使用真实 RunTools。
   const publish = vi.fn()
@@ -57,11 +57,23 @@ it('执行入口只消费一次本次审批确定的工具和参数，不能绕�
   await tool.execute('one', { path: '不可替换' }, signal)
   await expect(tool.execute('one', args, signal)).rejects.toThrow('未获准')
   expect(execute).toHaveBeenCalledTimes(1)
-  expect(execute).toHaveBeenCalledWith('one', { path: '已批准' }, signal, undefined, { modelAcceptsImages: false })
+  expect(execute).toHaveBeenCalledWith('one', { path: '已批准' }, signal, undefined, { modelAcceptsImages: false, reportProgress: expect.any(Function) })
+})
+
+it('绘图阶段只在变化时通知界面，不写进模型结果或最终记录', async () => {
+  const { executeCall, saved, updates } = fixture(async (_id, _args, _signal, _update, context) => {
+    context?.reportProgress?.('排队中')
+    context?.reportProgress?.('排队中')
+    context?.reportProgress?.('等待云端出图')
+    return success
+  })
+  expect(await executeCall('draw', new AbortController().signal)).toEqual(success)
+  expect(updates.flatMap(update => update.kind === 'call' && update.call.progress ? [update.call.progress] : [])).toEqual(['排队中', '等待云端出图'])
+  expect(saved.get('draw')).not.toHaveProperty('progress')
 })
 
 it('只有成功工具结果发布资源，模型和工具历史都不含本机展示材料', async () => {
-  const resources = [{ label: '读数', content: { kind: 'number', value: 42 } }]
+  const resources = [{ label: '读数', content: { kind: 'number' as const, value: 42 } }]
   for (const isError of [false, true]) {
     const { executeCall, publish, saved, updates } = fixture(async () => ({ ...success, isError, resources }))
     const result = await executeCall('one', new AbortController().signal)
