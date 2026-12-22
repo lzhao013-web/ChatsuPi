@@ -147,6 +147,13 @@ export const sceneDraftSchema = z.strictObject({
   sendReferenceImages: z.boolean(),
 }).refine(sceneDraftHasText, '请提供对话、补充素材或参考图片后再拟写')
 export type SceneDraft = z.infer<typeof sceneDraftSchema>
+export const manualDrawingSchema = z.union([drawingSchema, drawingSchema.omit({ prompt: true, references: true }).extend({
+  draft: sceneDraftSchema, modelProfileId: z.uuid().optional(), prefix: z.string().max(100_000),
+})])
+export type ManualDrawing = z.infer<typeof manualDrawingSchema>
+export function manualPrompt(prefix: string, scene: string, hint: string) {
+  return promptText(prefix, [], [scene, hint].filter(Boolean).join('\n'))
+}
 export type SceneDraftLine = SceneDraft['context'][number]
 export function sceneDraftHasText(input: { target: unknown; context: readonly unknown[]; material: string; hint: string; sendReferenceImages: boolean; references: readonly unknown[] }): boolean {
   return !!(input.target || input.context.length || input.material.trim() || input.hint.trim() || (input.sendReferenceImages && input.references.length))
@@ -165,9 +172,12 @@ export interface DrawingJob {
 }
 export interface IllustrationApi {
   inspectComfy(id: string, port: number, workflow: string): Promise<ComfyReport>
-  cancel(sessionId: string): Promise<void>
+  cancelDraft(sessionId: string): Promise<void>
+  jobs(sessionId: string): Promise<DrawingJob[]>
+  subscribe(listener: (sessionId: string) => void): () => void
+  action(sessionId: string, id: string, action: 'stop' | 'resume' | 'dismiss'): Promise<void>
   draftSources(target: ImageTarget): Promise<SceneDraftSources>
   draft(target: ImageTarget, input: SceneDraft, modelProfileId?: string): Promise<string>
-  draw(target: ImageTarget, drawing: Drawing): Promise<void>
+  draw(target: ImageTarget, drawing: ManualDrawing): Promise<void>
   saveKey(service: z.infer<typeof cloudService>, key: string, baseUrl?: string): Promise<void>
 }

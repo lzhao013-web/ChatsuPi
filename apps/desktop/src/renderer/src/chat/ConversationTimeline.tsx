@@ -21,9 +21,10 @@ import { RegexReply } from './RegexReply'
 import { statusPanelModuleId } from '@chatsupi/core/status-panel'
 import { StatusReply } from './StatusReply'
 import { StatusDock } from './StatusDock'
-import type { Illustration } from '@chatsupi/core/illustration'
+import type { DrawingJob, Illustration } from '@chatsupi/core/illustration'
+import { DrawingStatus, useDrawingJobs } from './DrawingJobs'
 import type { SpeechClip, SpeechJob } from '@chatsupi/core/speech'
-import type { ReplyResource } from '@chatsupi/core/entity-content'
+import { resourceVersion, type ReplyResource } from '@chatsupi/core/entity-content'
 import { MessageResources, ResourcePlayback, ResourceValue } from './ResourceValue'
 import { MessageFooter } from './MessageFooter'
 import { AssetImage, EntityAvatar } from './Appearance'
@@ -62,6 +63,7 @@ export const ConversationTimeline = memo(function ConversationTimeline({ state, 
   const live = useSyncExternalStore(stream.subscribe, () => active && stream.current(active))
   useEffect(followBottom, [followBottom, live?.text, live?.thinking, live?.phase])
   const { statusTurns } = panels
+  const drawings = useDrawingJobs(session.id, setError)
   const destinations = useMemo(() => configurationDestinations(history.toolCalls, history), [history])
   const liveDestinations = useMemo(() => {
     if (!active || state.toolCalls === history.toolCalls) return destinations
@@ -170,7 +172,7 @@ export const ConversationTimeline = memo(function ConversationTimeline({ state, 
         return <TimelineRow key={row.id} row={row} rowCount={rows.length}
           state={isActiveRow ? state : history} destinations={isActiveRow ? liveDestinations : destinations}
           live={isActiveRow ? live : undefined} copied={copiedMessageId === row.id}
-          rowIllustrations={rowIllustrations} memoryWriteSet={memoryWriteSet} clipsByKey={clipsByKey} jobsByKey={jobsByKey}
+          drawingJobs={drawings?.get(row.id)} rowIllustrations={rowIllustrations} memoryWriteSet={memoryWriteSet} clipsByKey={clipsByKey} jobsByKey={jobsByKey}
           {...{ busy, send, setError, readingLayout, replySpeech, perform, activeInlineEdit, setInlineEditId, lockedMessage,
             setEditor, choose, follow, active, canSend, generationBlocked, statusPending, statusFailed, statusTurns,
             inlineByMessage, closeInlineEdit, copyMessage, outcome, ask }} />
@@ -199,6 +201,7 @@ type RowProps = Omit<Props, 'generation' | 'actions' | 'panels' | 'followBottom'
     destinations: ReturnType<typeof configurationDestinations>
     inlineByMessage: Map<string, ReplyResource[]>
     rowIllustrations?: Illustration[]
+    drawingJobs?: DrawingJob[]
     memoryWriteSet: Set<string>
     clipsByKey: Map<string, SpeechClip>
     jobsByKey: Map<string, SpeechJob>
@@ -211,7 +214,7 @@ type RowProps = Omit<Props, 'generation' | 'actions' | 'panels' | 'followBottom'
 const TimelineRow = memo(function TimelineRow({ row, rowCount, live, copied, state, busy, send, setError,
   readingLayout, perform, activeInlineEdit, setInlineEditId, lockedMessage, setEditor, choose, follow,
   active, canSend, generationBlocked, statusPending, statusFailed, statusTurns, destinations, inlineByMessage,
-  rowIllustrations, memoryWriteSet, clipsByKey, jobsByKey, closeInlineEdit, copyMessage, outcome, ask }: RowProps) {
+  rowIllustrations, drawingJobs, memoryWriteSet, clipsByKey, jobsByKey, closeInlineEdit, copyMessage, outcome, ask }: RowProps) {
   const { currentEntity: entity, session } = state
   const { id, message, attempts, detached, index, rowIndex, dateLabel } = row
   const statusLocked = busy || !!active || generationBlocked
@@ -252,7 +255,7 @@ const TimelineRow = memo(function TimelineRow({ row, rowCount, live, copied, sta
     if (await ask({
       title: '删除后续消息？',
       description: `保留第 ${index + 1} 条消息及之前的内容，删除后面的 ${count} 条消息${cards ? `并移除 ${cards} 张执行卡片` : ''}。`,
-      impact: `对应语音将删除，关联工具历史将从上下文排除。${rollback ? '这些回复写入且未被后续修改的记忆也会回滚。' : ''}原始执行记录和历史请求仍保留。`,
+      impact: `对应语音、插画和绘图任务将移除，关联工具历史将从上下文排除。已提交的绘图仍可能计费。${rollback ? '这些回复写入且未被后续修改的记忆也会回滚。' : ''}原始执行记录和历史请求仍保留。`,
       warning: '此操作无法撤销。', confirmLabel: '删除后续消息', tone: 'danger', destructiveIcon: true,
     })) send({ type: 'message.deleteAfter', sessionId: session.id, version: session.version, messageId: session.messages[index].id })
   }
@@ -319,7 +322,7 @@ const TimelineRow = memo(function TimelineRow({ row, rowCount, live, copied, sta
     const hasMemoryWrites = memoryWriteSet.has(message.id)
     if (await ask({
       title: '删除消息？',
-      description: '确定删除这条消息吗？',
+      description: rowIllustrations?.length || drawingJobs?.length ? '删除这条消息也将移除对应插画和绘图任务。已提交的绘图仍可能计费。' : '确定删除这条消息吗？',
       impact: hasMemoryWrites
         ? '对应工具历史将自动排除上下文，此回复写入且未被后续修改的记忆条目也将一并回滚；原始执行记录和过去的请求快照仍保留。'
         : '对应工具历史将自动排除上下文，原始执行记录和过去的请求快照仍保留。',
@@ -383,6 +386,7 @@ const TimelineRow = memo(function TimelineRow({ row, rowCount, live, copied, sta
       ? readingLayout === 'continuous' ? <div className="reading-user-text">{content}</div> : <div className="user-message-bubble" data-testid="user-message-bubble">{content}</div>
       : content}
     <MessageResources items={remainingInlineResources} />
+    {drawingJobs?.map(job => <DrawingStatus key={job.id} sessionId={session.id} job={job} otherVersion={job.versionKey !== resourceVersion(message)} report={setError} />)}
     {rowIllustrations?.filter(p => p.runId === message.runId && p.greetingIndex === (message.author === 'initial' ? message.greetingIndex ?? 0 : 0)).map(p => <PictureDetails key={p.id} picture={p} onAttach={() => setEditor({ kind: 'attach-image', imageId: p.id })} />)}
     {active?.runId === message.runId && live?.phase === 'attaching' && attempts.find(r => r.id === message.runId) && <ProcessingLive run={attempts.find(r => r.id === message.runId)!} phase="attaching" step={active.processingStep} />}
 

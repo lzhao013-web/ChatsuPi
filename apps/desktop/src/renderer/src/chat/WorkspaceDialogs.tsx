@@ -51,7 +51,7 @@ interface Props {
   state: ChatState
   editor: Editor
   setEditor: (next: Editor | null) => void
-  actions: Pick<ReturnType<typeof useChat>, 'busy' | 'send' | 'refresh'>
+  actions: Pick<ReturnType<typeof useChat>, 'busy' | 'send'>
   perform: (command: ChatCommand) => Promise<void>
   remove: (command: ChatCommand) => Promise<void>
   choose: (id: string) => void
@@ -64,7 +64,7 @@ interface Props {
   nextBooks: WorldBookPreview | null
 }
 
-export function WorkspaceDialogs({ state, editor, setEditor, actions: { busy, send, refresh }, perform, remove,
+export function WorkspaceDialogs({ state, editor, setEditor, actions: { busy, send }, perform, remove,
   choose, openScene, deleteScene, openGuide, replySpeech, draftState, sessionVisuals, nextBooks }: Props) {
   const { session, currentEntity: entity } = state
   const { attachImages, composerRef, hasDraft } = draftState
@@ -83,7 +83,7 @@ export function WorkspaceDialogs({ state, editor, setEditor, actions: { busy, se
     {editor.kind === 'speech' && session?.id === editor.target.sessionId && <SpeechDialog target={editor.target} destination={speechDestination} config={state.global} settings={session.settings}
       replacing={replySpeech.clips.some((clip) => clip.messageId === editor.target.messageId && session.messages.some((message) => message.id === clip.messageId && speechVersion(message) === clip.versionKey))}
       close={() => setEditor(null)} />}
-    {editor.kind === 'illustration' && session?.id === editor.sessionId && drawing && drawingAuthor && <IllustrationDialog messageId={editor.messageId} instance={drawing} entity={drawingAuthor} state={state} close={() => setEditor(null)} refresh={refresh} />}
+    {editor.kind === 'illustration' && session?.id === editor.sessionId && drawing && drawingAuthor && <IllustrationDialog messageId={editor.messageId} instance={drawing} entity={drawingAuthor} state={state} close={() => setEditor(null)} />}
     {editor.kind === 'invite' && <InviteMembers session={editor.session} state={state} save={perform} close={() => setEditor(null)} />}
     {(editor.kind === 'entity' || editor.kind === 'global' || editor.kind === 'session-settings' || editor.kind === 'scene-settings' || editor.kind === 'new-scene') && <SettingsWorkspace initial={editor} state={state} save={perform}
       remove={remove} deleteScene={deleteScene} sessionVisuals={sessionVisuals} nextBooks={nextBooks} hasDraft={hasDraft} close={() => setEditor(null)} />}

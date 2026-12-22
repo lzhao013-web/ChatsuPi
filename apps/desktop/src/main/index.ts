@@ -1,5 +1,5 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, protocol, shell, type MenuItemConstructorOptions, type WebContents } from 'electron'
-import { ReplyResourceStore } from '@chatsupi/core/reply-resource-store'
+import { IllustrationStore } from '@chatsupi/core/illustration-store'
 import { DrawingService } from './illustration/service'
 import { inspectComfy } from './illustration/comfy-info'
 import { ChatStore } from '@chatsupi/core/chat-store'
@@ -8,7 +8,7 @@ import { remoteVoiceSchema, speechServiceSchema, speechProvider, speechGenerateO
 import { SpeechService } from './speech/service'
 import { createSpeechDirector } from './speech/direction'
 import { z } from 'zod'
-import { mediaCredentialScope, cloudService, drawingSchema, imageTarget, sceneDraftSchema } from '@chatsupi/core/illustration'
+import { mediaCredentialScope, cloudService, manualDrawingSchema, imageTarget, sceneDraftSchema } from '@chatsupi/core/illustration'
 import { automaticResourceSchema, contentDraftSchema, contentKind, contentRefSchema } from '@chatsupi/core/entity-content'
 import { ImageAssets } from './image-assets'
 import { createChatNotifier } from './chat-notifications'
@@ -178,7 +178,12 @@ async function bootstrap(): Promise<void> {
   const statusPreviewUrl = new URL('status-preview.html', rendererUrl).href
   const renderPanel: RenderStatusPreview = (design, theme, images, signal) => renderStatusPreview(statusPreviewUrl, design, theme, images, signal)
   const registry = new ModuleRegistry()
-  const drawing = new DrawingService(new ReplyResourceStore(store.db), images, credentials, () => store.configs.global().operationTimeouts?.drawing, () => store.configs.global().webProxyUrl)
+  const drawing = new DrawingService(new IllustrationStore(store.db), images, credentials,
+    () => store.configs.global().operationTimeouts?.drawing, () => store.configs.global().webProxyUrl, (sessionId, published) => {
+      if (quitting || window.webContents.isDestroyed()) return
+      window.webContents.send(drawingChannels.event, sessionId)
+      if (published) window.webContents.send(chatChannels.event, { type: 'resources.changed', sessionId } satisfies ChatEvent)
+    }, () => onFatal())
   const speechStore = new SpeechStore(store.db), mediaChat = new ChatStore(store.db, store.configs)
 
   upgradeGuideDefaults(mediaChat)
@@ -282,7 +287,7 @@ async function bootstrap(): Promise<void> {
     },
     emit: (event) => {
       if (event.type !== 'tool.approval' && !window.webContents.isDestroyed()) window.webContents.send(chatChannels.event, workspaceEvent(event))
-      if (event.type === 'session.deleted') { speech.discard(event.sessionId); drawing.cancel(event.sessionId) }
+      if (event.type === 'session.deleted') { speech.discard(event.sessionId); drawing.discard(event.sessionId) }
       if (!quitting && event.type === 'finished' && event.replySaved) queueMicrotask(() => {
         if (quitting) return
         void speech.afterReply(event.sessionId, event.runId).catch(() => console.warn('未能为本次回复自动安排语音'))
@@ -456,7 +461,12 @@ async function bootstrap(): Promise<void> {
     try { return await inspectComfy(z.int().min(1).max(65535).parse(port), z.string().max(1_000_000).parse(workflow), signal) }
     finally { modelLists.delete(id) }
   })
-  ipcMain.handle(drawingChannels.cancel, (event, id) => { assertSender(event); drawing.cancel(z.uuid().parse(id)) })
+  ipcMain.handle(drawingChannels.cancelDraft, (event, id) => { assertSender(event); drawing.cancelDraft(z.uuid().parse(id)) })
+  ipcMain.handle(drawingChannels.jobs, (event, id) => { assertSender(event); return drawing.jobs(z.uuid().parse(id)) })
+  ipcMain.handle(drawingChannels.action, (event, sessionId, id, action) => {
+    assertSender(event)
+    drawing.action(z.uuid().parse(sessionId), z.uuid().parse(id), z.enum(['stop', 'resume', 'dismiss']).parse(action))
+  })
   ipcMain.handle(drawingChannels.saveKey, (event, service, key, url) => { assertSender(event); credentials.saveMediaKey('drawing', mediaCredentialScope(cloudService.parse(service), z.string().optional().parse(url)), z.string().trim().max(4096).parse(key)) })
   ipcMain.handle(speechChannels.saveKey, (event, provider, key, url) => { assertSender(event); credentials.saveMediaKey('speech', mediaCredentialScope(speechProvider.parse(provider), z.string().optional().parse(url)), z.string().trim().max(4096).parse(key)) })
   ipcMain.handle(drawingChannels.draftSources, (event, target: unknown) => {
@@ -465,16 +475,11 @@ async function bootstrap(): Promise<void> {
   })
   ipcMain.handle(drawingChannels.draft, (event, input: unknown, draft: unknown, modelProfileId: unknown) => {
     assertSender(event)
-    const target = imageTarget.parse(input), scene = sceneDraftSchema.parse(draft)
-    const override = z.uuid().optional().parse(modelProfileId)
-    return drawing.manual(target, chat, (preset, _owner, signal) => chat.describeScene(target, scene, signal, {
-      modelProfileId: override ?? preset.draftModelProfileId, draftPrompt: preset.draftPrompt,
-      readReferenceImage: id => drawing.modelPreview(id),
-    }))
+    return drawing.previewDraft(imageTarget.parse(input), chat, sceneDraftSchema.parse(draft), z.uuid().optional().parse(modelProfileId))
   })
   ipcMain.handle(drawingChannels.draw, (event, input, request) => {
-    assertSender(event); const target = imageTarget.parse(input), d = drawingSchema.parse(request)
-    return drawing.manual(target, chat, (preset, owner, signal) => drawing.draw(preset, d, target.sessionId, owner, signal))
+    assertSender(event)
+    return drawing.draw(imageTarget.parse(input), chat, manualDrawingSchema.parse(request))
   })
   ipcMain.handle(imageChannels.import, (event, bytes: unknown) => { assertSender(event); return images.import(bytes) })
   ipcMain.handle(imageChannels.saveAs, async (event, input: unknown) => {
@@ -483,9 +488,10 @@ async function bootstrap(): Promise<void> {
     if (!parsed.success) throw new Error('图片素材 ID 无效。')
     const id = parsed.data
     images.assertExists(id)
+    const { ext } = images.exportSource(id)
     const { canceled, filePath } = await dialog.showSaveDialog(window, {
-      title: '图片另存为', defaultPath: join(app.getPath('downloads'), `图片-${id.slice(0, 8)}.png`),
-      filters: [{ name: 'PNG 图片', extensions: ['png'] }],
+      title: '图片另存为', defaultPath: join(app.getPath('downloads'), `图片-${id.slice(0, 8)}.${ext}`),
+      filters: [{ name: ext === 'jpg' ? 'JPEG 图片' : 'PNG 图片', extensions: [ext] }],
     })
     if (canceled) return false
     await images.copyTo(id, filePath)
@@ -709,8 +715,9 @@ async function bootstrap(): Promise<void> {
     const result = chat.command(command)
     if (command.type === 'message.delete') speech.discard(command.sessionId, command.messageId)
     if (command.type === 'message.deleteAfter') speech.discardMissing(command.sessionId)
+    if (command.type === 'message.delete' || command.type === 'message.deleteAfter') drawing.discard(command.sessionId, true)
     if (command.type === 'entity.delete' || command.type === 'scene.delete') {
-      for (const id of command.confirmedSessionIds ?? []) { speech.discard(id); drawing.cancel(id) }
+      for (const id of command.confirmedSessionIds ?? []) { speech.discard(id); drawing.discard(id) }
     }
     if (command.type === 'global.save') {
       nativeTheme.themeSource = store.configs.global().appearance?.theme ?? 'light'
@@ -744,9 +751,8 @@ async function bootstrap(): Promise<void> {
     event.preventDefault()
     quitting = true
     for (const request of modelLists.values()) request.abort()
-    drawing.stop()
     stopRegexProcessing()
-    void Promise.all([chat.shutdown(), chatGpt.shutdown(), speech.shutdown()]).then(() => credentials.drainOAuthWrites()).then(() => { store.close(); app.quit() }).catch(() => {
+    void Promise.all([chat.shutdown(), chatGpt.shutdown(), speech.shutdown(), drawing.shutdown()]).then(() => credentials.drainOAuthWrites()).then(() => { store.close(); app.quit() }).catch(() => {
       reportError('ChatsuPi 退出错误', '未能正常提交运行终态，下次启动将检查未完成运行。')
       app.exit(1)
     })

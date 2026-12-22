@@ -8,6 +8,7 @@ import type { StorageDirectory, StorageUsage, UsageCategory, UsageItem } from '@
 import type { ConfigFiles } from '@chatsupi/core/config-files'
 import type { StoragePaths } from '@chatsupi/core/paths'
 import { tokenizerCacheNames } from './tokenizer-assets'
+import type { DrawingRecord } from '@chatsupi/core/illustration-store'
 import type { ImageAssets } from './image-assets'
 
 const orphanImageGraceMs = 10 * 60 * 1000
@@ -43,6 +44,11 @@ function collectImageReferences(db: Database.Database, configs: ConfigFiles) {
   for (const row of db.prepare(`SELECT json_extract(i.resource_json, '$.content.value') AS id, coalesce(json_extract(i.detail_json, '$.references'),'[]') AS refs, s.title FROM reply_resources i JOIN sessions s ON i.session_id=s.id WHERE json_extract(i.resource_json,'$.content.kind')='image'`).iterate() as Iterable<{ id: string; refs: string; title: string }>) {
     reference(row.id, `${row.title} · 回复图片`)
     for (const id of JSON.parse(row.refs) as string[]) reference(id, `${row.title} · 生图参考`)
+  }
+  for (const row of db.prepare(`SELECT s.title, j.job_json FROM drawing_jobs j JOIN sessions s ON s.id=j.session_id`).iterate() as Iterable<{ title: string; job_json: string }>) {
+    const job = JSON.parse(row.job_json) as DrawingRecord
+    reference(job.assetId, `${row.title} · 待保存插画`)
+    for (const id of job.detail.references) reference(id, `${row.title} · 绘图任务参考`)
   }
   for (const row of db.prepare(`SELECT title, json_extract(settings_json, '$.sceneBackgroundId') AS asset FROM sessions`).iterate() as Iterable<{ title: string; asset: string | null }>) {
     reference(row.asset, `${row.title} · 会话背景`)
@@ -105,7 +111,8 @@ export async function storageUsage(paths: StoragePaths, db: Database.Database, c
   const images = resolve(paths.data, 'assets', 'images')
   let cleanableOrphanCount = 0, cleanableOrphanBytes = 0
   let protectedOrphanCount = 0, protectedOrphanBytes = 0
-  for (const [path, size] of files) if (dirname(path) === images && path.endsWith('.png')) {
+  for (const [path, displayBytes] of files) if (dirname(path) === images && path.endsWith('.png') && !path.endsWith('.original.png')) {
+    const size = displayBytes + take(`${path}.original.png`) + take(`${path}.original.jpg`)
     const id = basename(path, '.png').toLowerCase()
     files.delete(path)
     const labels = imageLabels.get(id)
@@ -144,6 +151,7 @@ export async function storageUsage(paths: StoragePaths, db: Database.Database, c
   }
   for (const [id, label, sql] of [
     ['sessions', '初始会话', 'SELECT sum(octet_length(content)) FROM initial_sessions'],
+    ['records', '绘图任务', 'SELECT sum(octet_length(job_json)) FROM drawing_jobs'],
     ['records', '回复资源', 'SELECT sum(octet_length(resource_json)+coalesce(octet_length(detail_json),0)) FROM reply_resources'],
     ['records', '对话语音', 'SELECT sum(octet_length(wav) + octet_length(source_text) + octet_length(spoken_text) + coalesce(octet_length(direction_failure_json),0)) FROM speech_clips'],
     ['records', '工具生成的语音', 'SELECT sum(octet_length(wav)) FROM reply_resource_audio'],
@@ -221,7 +229,7 @@ export async function cleanOrphanImages(
   if (!lstatSync(directory, { throwIfNoEntry: false })?.isDirectory()) return 0
   let removed = 0
   for (const name of await readdir(directory)) {
-    if (!name.endsWith('.png')) continue
+    if (!name.endsWith('.png') || name.endsWith('.original.png')) continue
     const id = basename(name, '.png').toLowerCase()
     if (imageLabels.has(id) || protectedSet.has(id)) continue
     const mtime = images.modifiedAt(id)

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { ChatState, Entity, ModuleInstance, Session } from '@chatsupi/core/chat-contracts'
-import { drawingLimits, resolvePixels, referenceRange, illustrationConfig, hasFrame, resolveDrawingOptions, type DrawingFrame, imageSources, imageServices, promptText, selectedPreset, sceneDraftRecentCount, sceneDraftHasText, sceneDraftSystemPrompt, type DrawingParams, type ImageLibrary, type ImageTarget, type Illustration, type SceneDraft, type SceneDraftSources } from '@chatsupi/core/illustration'
+import { drawingLimits, resolvePixels, referenceRange, illustrationConfig, hasFrame, resolveDrawingOptions, type DrawingFrame, imageSources, imageServices, manualPrompt, promptText, selectedPreset, sceneDraftRecentCount, sceneDraftHasText, sceneDraftSystemPrompt, type DrawingParams, type ImageLibrary, type ImageTarget, type Illustration, type SceneDraft, type SceneDraftSources } from '@chatsupi/core/illustration'
 import { Dialog } from '../components/ui/dialog'
 import { useConfirm } from '../components/ui/confirm-dialog'
 import { Button } from '../components/ui/button'
@@ -52,7 +52,7 @@ function parseCanvas(text: string, defaultRatio?: string) {
   } catch (cause) { return { size: undefined, error: (cause as Error).message } }
 }
 
-export function IllustrationDialog({ state, entity, instance, messageId, close, refresh }: { state: ChatState; entity: Entity; instance: ModuleInstance; messageId: string; close: () => void; refresh: () => Promise<unknown> }) {
+export function IllustrationDialog({ state, entity, instance, messageId, close }: { state: ChatState; entity: Entity; instance: ModuleInstance; messageId: string; close: () => void }) {
   const [config] = useState(() => illustrationConfig.parse(instance.config))
   const [{ sources, selectedRefs }, setReferenceState] = useState<{ sources: ImageLibrary; selectedRefs: number[] }>(() => ({
     sources: imageSources(entity.imageLibrary ?? [], entity.appearance), selectedRefs: [],
@@ -94,7 +94,7 @@ export function IllustrationDialog({ state, entity, instance, messageId, close, 
     setReferenceState(current => ({ ...current, selectedRefs: indices }))
     if (!indices.length) setSendReferenceImages(false)
   }
-  const [busy, setBusy] = useState(''), [error, setError] = useState('')
+  const [busy, setBusy] = useState<'draft' | 'submit' | ''>(''), [error, setError] = useState('')
   const { discard, confirmDialog } = useConfirm()
   const dirty = !!Object.keys(params).length || !!canvasText || hasFrame(frame) || permanent !== config.permanent || extras.some((text, index) => text !== config.extras[index])
     || !!(hint || scene || negative || chosen.length || draftModelOverride || earlierIds.length || material || references.length)
@@ -111,19 +111,36 @@ export function IllustrationDialog({ state, entity, instance, messageId, close, 
   let invalid = ''
   if (preset && !canvas?.error) try { resolveDrawingOptions(preset, options, references.length, 'manual') } catch (e) { invalid = (e as Error).message }
   const canDraw = !!preset && !canvas?.error && !invalid && (scene.trim() || canDraft)
-  const generate = async (onlyDraft: boolean) => {
-    setError(''); try {
-      let text = scene
-      if (onlyDraft || !text.trim()) {
-        if (!draft || !canDraft) return
-        setBusy('正在根据上下文拟写…')
-        text = await window.drawing.draft(target, draft, draftModelOverride || undefined)
-        setScene(text)
-      }
-      if (!onlyDraft) { setBusy('正在绘图…'); await window.drawing.draw(target, { ...options, prompt: promptText(permanent, chosen.map(i => extras[i]), [text, hint].filter(Boolean).join('\n')), references: references.map(({ id }) => id) }); await refresh(); close() }
+  const previewDraft = async () => {
+    if (!draft || !canDraft) return
+    setError(''); setBusy('draft')
+    try { setScene(await window.drawing.draft(target, draft, draftModelOverride || undefined)) }
+    catch (cause) { setError((cause as Error).message) } finally { setBusy('') }
+  }
+  const generate = async () => {
+    const prefix = promptText(permanent, chosen.map(i => extras[i]), '')
+    setError(''); setBusy('submit')
+    try {
+      if (scene.trim()) {
+        await window.drawing.draw(target, { ...options, prompt: manualPrompt(prefix, scene, hint), references: references.map(({ id }) => id) })
+      } else if (draft && canDraft) {
+        await window.drawing.draw(target, { ...options, prefix, draft, modelProfileId: draftModelOverride || undefined })
+      } else return
+      close()
     } catch (cause) { setError((cause as Error).message) } finally { setBusy('') }
   }
-  return <><Dialog title="画一张" onClose={() => void cancel()} footer={<>{(error || invalid) && <p role="alert" className="error-box">{error || invalid}</p>}<div className="app-dialog-actions">{busy ? <><span role="status">{busy}</span><Button variant="secondary" onClick={() => void window.drawing.cancel(target.sessionId)}>停止等待</Button></> : <><Button variant="secondary" onClick={() => void cancel()}>取消</Button><Button disabled={!canDraw} onClick={() => void generate(false)}>生成插画</Button></>}</div></>}>
+  return <><Dialog title="画一张" onClose={() => void cancel()} footer={<>
+    {(error || invalid) && <p role="alert" className="error-box">{error || invalid}</p>}
+    <div className="app-dialog-actions">
+      {busy ? <>
+        <span role="status">{busy === 'draft' ? '正在根据上下文拟写…' : '正在提交…'}</span>
+        {busy === 'draft' && <Button variant="secondary" onClick={() => void window.drawing.cancelDraft(target.sessionId)}>停止拟写</Button>}
+      </> : <>
+        <Button variant="secondary" onClick={() => void cancel()}>取消</Button>
+        <Button disabled={!canDraw} onClick={() => void generate()}>生成插画</Button>
+      </>}
+    </div>
+  </>}>
     <fieldset disabled={!!busy} className="grid gap-3"><p className={preset ? 'hint' : 'error-box'}>{preset ? `${imageServices[preset.service]} · ${preset.name} · ${preset.service === 'comfy' || preset.service === 'webui' ? `127.0.0.1:${preset.port}` : preset.service === 'compatible' ? `${preset.baseUrl} · ${preset.model}` : preset.model}` : issue}</p>
     {canvas && <div>
       <label>本次尺寸<input value={canvasText} onChange={e => setCanvasText(e.target.value)} placeholder="例如 16:9 或 2048 × 1536" aria-invalid={!!canvas.error} aria-describedby="drawing-size-hint" /></label>
@@ -138,7 +155,7 @@ export function IllustrationDialog({ state, entity, instance, messageId, close, 
       systemPrompt={sceneDraftSystemPrompt(preset.draftPrompt)} destination={[draftConnection?.name, draftModel?.name, draftModel?.modelId].filter(Boolean).join(' · ')} /> : <p className={draftSourceError ? 'error-box' : 'hint'}>{draftSourceError || '正在读取拟写上下文…'}</p>)}
     {draft && !canDraft && <p className="hint">没有可用的拟写素材。请补充文字、发送选中的图片，或手写画面描述。</p>}
     <label>画面描述<textarea value={scene} onChange={e => setScene(e.target.value)} placeholder="留空时根据当前场景拟写" /></label>
-    <Button type="button" variant="secondary" className="justify-self-start" disabled={!canDraft} onClick={() => void generate(true)}>根据上下文拟写，生成前编辑</Button>
+    <Button type="button" variant="secondary" className="justify-self-start" disabled={!canDraft} onClick={() => void previewDraft()}>根据上下文拟写，生成前编辑</Button>
     <details className="settings-disclosure"><summary>常驻提示词与附加词{chosen.length ? ` · 已选 ${chosen.length} 项` : ''}</summary><div className="grid gap-2 mt-2"><label>常驻提示词 · 仅修改本次<textarea value={permanent} onChange={e => setPermanent(e.target.value)} /></label>
     {extras.map((text,i) => <div key={i} className="grid gap-2"><label className="check-label"><input type="checkbox" checked={chosen.includes(i)} onChange={e => choose(e.target.checked ? [...chosen,i] : chosen.filter(v => v !== i))} />附加词 {i+1}</label><input aria-label={`本次附加词 ${i+1}`} value={text} onChange={e => setExtras(extras.map((v,j) => i === j ? e.target.value : v))} /></div>)}
     </div></details>

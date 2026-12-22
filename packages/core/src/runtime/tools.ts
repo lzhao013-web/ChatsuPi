@@ -234,7 +234,7 @@ export class RunTools {
         }
         return modelResult
       } catch (error) {
-        if (combined?.aborted) call.status = 'unknown'
+        if (combined?.aborted || (error instanceof ToolError && error.code === 'unknown')) call.status = 'unknown'
         const interrupted = timeoutController?.signal.aborted && !signal?.aborted
           ? `工具执行达到 ${this.timeoutMilliseconds! / 1000} 秒超时上限，结果未知，不能据此认定外部操作未发生`
           : '工具已取消，结果未知，不能据此认定外部操作未发生'
