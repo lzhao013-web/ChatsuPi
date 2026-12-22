@@ -30,8 +30,8 @@ export function sessionModules(memory: MemoryStore, status: StatusStore, base: M
   const messages = new Map(session.messages.map((m, index) => [m.id, { number: index + 1, version: resourceVersion(m), count: 0 }]))
   const sessionIllustrations = options.illustrations?.flatMap(({ id, messageId, versionKey, content }) => {
     const message = messages.get(messageId)
-    if (content.kind !== 'image' || hidden.has(messageId)) return []
-    if (!enabled.has(messageId) || messageId === target || message?.version !== versionKey) {
+    if (!message || content.kind !== 'image' || hidden.has(messageId)) return []
+    if (!enabled.has(messageId) || messageId === target || message.version !== versionKey) {
       return [{ resourceId: id, assetId: content.value, name: `会话插画 · 历史资源 ${id}`, unlisted: true }]
     }
     return [{ resourceId: id, assetId: content.value, name: `会话插画 · 第 ${message.number} 条消息 · 图 ${++message.count}` }]

@@ -100,7 +100,13 @@ export interface SceneDraftSources {
   recent: SceneDraftLine[]
   earlier: (SceneDraftLine & { id: string; number: number })[]
 }
-export interface Illustration extends Drawing { id: string; messageId: string; runId: string | null; greetingIndex: number; source: 'user' | 'tool'; service: string; model: string }
+export interface Illustration extends Drawing { originalSize?: Drawing['size']; id: string; messageId: string; runId: string | null; greetingIndex: number; source: 'user' | 'tool'; service: string; model: string }
+export type DrawingPhase = 'drafting' | 'queued' | 'uploading' | 'submitting' | 'processing' | 'waiting' | 'downloading' | 'saving'
+export interface DrawingJob {
+  id: string; messageId: string; versionKey: string; startedAt: number
+  phase: DrawingPhase; service: string; model: string
+  progress?: string; error?: string; recovery?: 'comfy' | 'collect' | 'download' | 'publish'
+}
 export interface IllustrationApi {
   cancel(sessionId: string): Promise<void>
   draftSources(target: ImageTarget): Promise<SceneDraftSources>

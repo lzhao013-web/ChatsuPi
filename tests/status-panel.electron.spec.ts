@@ -233,7 +233,7 @@ test('多面板：升级旧结算后保留原回复版本，追加另一块面�
     db.exec(`ALTER TABLE status_turns RENAME TO turns;
       CREATE TABLE status_turns (run_id TEXT PRIMARY KEY REFERENCES chat_runs(id) ON DELETE CASCADE, data_json TEXT NOT NULL);
       INSERT INTO status_turns SELECT run_id, json_remove(data_json,'$.label') FROM turns;
-      DROP TABLE turns; PRAGMA user_version = 36`)
+      DROP TABLE turns; DROP TABLE drawing_jobs; ALTER TABLE scenes DROP COLUMN pinned_at; PRAGMA user_version = 36`)
   } finally { db.close() }
   await launch()
   const restored = await load(), entity = restored.currentEntity!

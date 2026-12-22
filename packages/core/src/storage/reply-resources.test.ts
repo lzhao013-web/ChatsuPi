@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import type Database from 'better-sqlite3'
 import { expect, it } from 'vitest'
-import { illustrationTables, IllustrationStore } from './illustrations'
+import { drawingJobTable, illustrationTables, IllustrationStore, type DrawingRecord } from './illustrations'
 import { migrateReplyResources, replyAudioTable, replyResourceTable, ReplyResourceStore } from './reply-resources'
 import { speechTables } from './speech'
 
@@ -27,6 +27,34 @@ it('已投递音频在分叉中继续可用，只在最后一个会话引用删�
     expect(audio.get(clipId)?.wav).toEqual(new Uint8Array(wav))
     db.exec("DELETE FROM sessions WHERE id='fork'")
     expect(audio.get(clipId)).toBeUndefined()
+  } finally { db.close() }
+})
+
+it('按消息删除插画和未完成任务，迟到状态不能重建任务，其他会话的副本保留', () => {
+  const db = new DatabaseSync(':memory:')
+  try {
+    db.exec(`PRAGMA foreign_keys=ON; CREATE TABLE sessions(id TEXT PRIMARY KEY, messages_json TEXT NOT NULL);
+      ${replyResourceTable}${drawingJobTable}`)
+    const message = { id: randomUUID(), author: 'manual', runId: null }
+    for (const id of ['s', 'fork']) db.prepare('INSERT INTO sessions VALUES(?,?)').run(id, JSON.stringify([message]))
+    const handle = db as unknown as Database.Database
+    const tasks = new IllustrationStore(handle), store = new ReplyResourceStore(handle)
+    const job: DrawingRecord = { sessionId: 's', id: randomUUID(), messageId: message.id, versionKey: 'manual', owner: null,
+      startedAt: 1, phase: 'waiting', comfy: { port: 8188, outputNode: '9', promptId: randomUUID() },
+      detail: { service: '本机', model: '画室', source: 'user', prompt: '雨夜', negative: '', references: [] } }
+    tasks.add(job)
+    expect(new IllustrationStore(handle).jobs('s')).toEqual([job])
+    const resource = { id: randomUUID(), messageId: message.id, versionKey: 'manual', owner: null,
+      label: '插画', content: { kind: 'image' as const, value: randomUUID() } }
+    store.publish('s', resource, { kind: 'illustration', data: job.detail })
+    store.fork('s', 'fork', new Map([[message.id, message]]))
+    tasks.removeMessages('s', [message.id])
+    expect(tasks.update(job)).toBe(false)
+    expect(tasks.jobs('s')).toEqual([])
+    expect(tasks.resources('s')).toEqual([])
+    expect(tasks.resources('fork')).toEqual([resource])
+    expect(tasks.jobs('fork')).toEqual([])
+    expect(() => tasks.add({ ...job, messageId: randomUUID() })).toThrow('消息已删除')
   } finally { db.close() }
 })
 

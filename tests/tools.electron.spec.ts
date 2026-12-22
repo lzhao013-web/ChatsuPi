@@ -3807,6 +3807,8 @@ test('v29 已移除卡片遗留的工具历史只排除一次，不覆盖升级�
       CREATE TABLE memory_books (id TEXT PRIMARY KEY, instance_id TEXT NOT NULL, entity_id TEXT NOT NULL REFERENCES entity_refs(id) ON DELETE CASCADE,
         session_id TEXT REFERENCES sessions(id) ON DELETE CASCADE, revision INTEGER NOT NULL DEFAULT 1);
       CREATE TABLE memory_entries (book_id TEXT NOT NULL REFERENCES memory_books(id) ON DELETE CASCADE, key TEXT NOT NULL, entry_json TEXT NOT NULL, PRIMARY KEY(book_id,key));
+      DROP TABLE drawing_jobs; ALTER TABLE scenes DROP COLUMN pinned_at;
+      DROP TRIGGER remove_initial_source; DROP TRIGGER detach_initial; DROP TABLE initial_sessions;
       DROP TABLE session_visits; PRAGMA user_version = 29`)
   } finally { db.close() }
   await launch()

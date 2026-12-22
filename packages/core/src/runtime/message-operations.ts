@@ -4,6 +4,7 @@ import type { ChatCommand, Entity, MessageEntry, Session } from '../contracts/ch
 import type { ModuleRegistry } from '../modules/registry'
 import type { ChatStore } from '../storage/chat-store'
 import { SpeechStore } from '../storage/speech'
+import { IllustrationStore } from '../storage/illustrations'
 import type { RunService } from './runs'
 import { appendMessage } from './run-input'
 import { selectInitialGreeting, selectReplyVersion } from './reply-versions'
@@ -105,6 +106,7 @@ export class MessageOperations {
       this.dismissAttempts(session.id, dismissed)
       this.tools.excludeForMessages(session.id, ids)
       new SpeechStore(this.store.db).removeMessages(session.id, ids)
+      new IllustrationStore(this.store.db).removeMessages(session.id, ids)
       if (session.scene) {
         const entryIds = new Set(references.values())
         for (const id of this.store.scenes.contextOwners(session.id)) {

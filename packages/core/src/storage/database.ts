@@ -10,7 +10,7 @@ import { initialSessionTable } from './initial-sessions'
 import { migrateSnapshotImages, runSnapshotTables } from './run-snapshots'
 import { entityLibraryTable } from './entity-library'
 import { migrateReplyResources, replyAudioTable } from './reply-resources'
-import { illustrationTables } from './illustrations'
+import { drawingJobTable, illustrationTables } from './illustrations'
 import { speechTables } from './speech'
 import { migrateMemory } from './memory-store'
 import { sceneTables, sessionSituationColumn } from './scenes'
@@ -116,6 +116,7 @@ const migrations = [
    INSERT INTO status_turns SELECT run_id, json_extract(data_json, '$.instanceId'), data_json FROM single_status_turns;
    DROP TABLE single_status_turns;`,
   `ALTER TABLE scenes ADD COLUMN pinned_at INTEGER;`,
+  drawingJobTable,
 ]
 
 function reclaimSnapshotSpace(db: Database.Database) {
