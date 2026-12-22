@@ -41,7 +41,7 @@
   --source-tools: #5e6e88;
   --source-draft: #a25449;
 }
-.input-preview-dialog[data-theme='dark'], [data-theme='dark'] .context-panel {
+.input-preview-dialog[data-theme='dark'], .workspace-body[data-theme='dark'] .context-panel {
   --source-history: #76baa7;
   --source-reference: #b59bdb;
   --source-system: #dbac6a;

@@ -24,7 +24,7 @@
   --color-success: var(--success);
   --color-warning: var(--warning);
 }
-:root, .palette-preview, [data-entity-palette] {
+:root, .workspace[data-bg-tone], .app-dialog, .palette-preview, [data-entity-palette] {
   --font-sans: 'ChatsuPi MiSans', 'MiSans', 'MiSans VF', 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', sans-serif;
   --font-character: 'ChatsuPi WenKai', 'LXGW WenKai', 'LXGW WenKai Screen', '霞鹜文楷', '霞鹜文楷 屏幕阅读版', 'STKaiti', 'Kaiti SC', 'KaiTi', serif;
   --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', 'Cascadia Code', Consolas, Menlo, monospace;
@@ -123,9 +123,9 @@
   --disclosure-chevron-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 18 6-6-6-6'/%3E%3C/svg%3E");
   --select-chevron-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 15 5 5 5-5'/%3E%3Cpath d='m7 9 5-5 5 5'/%3E%3C/svg%3E");
   color: var(--foreground);
-  background: var(--background);
 }
-:is(:root, .palette-preview, .app-dialog)[data-theme='dark'], [data-entity-palette='dark'] {
+:root, .palette-preview, [data-entity-palette] { background: var(--background); }
+:is(:root, .palette-preview, .app-dialog)[data-theme='dark'], .workspace[data-bg-tone='dark'], [data-entity-palette='dark'] {
   color-scheme: dark;
   --background: #181512;
   --foreground: #e7dfd3;
@@ -211,17 +211,11 @@
   --tooltip-border: rgb(48 45 40 / .16);
   --tooltip-kbd-bg: rgb(48 45 40 / .11);
 }
-.workspace-body[data-theme='dark'] {
-  --tooltip-bg: #f4efe6;
-  --tooltip-fg: #26221d;
-  --tooltip-border: rgb(48 45 40 / .16);
-  --tooltip-kbd-bg: rgb(48 45 40 / .11);
-}
-:is(:root, .app-dialog)[data-theme='dark'] .avatar { --avatar-bg: #362c22; --avatar-fg: #dfc7a6; }
-:is(:root, .app-dialog)[data-theme='dark'] .avatar[data-tone='1'] { --avatar-bg: #243328; --avatar-fg: #a9cdb2; }
-:is(:root, .app-dialog)[data-theme='dark'] .avatar[data-tone='2'] { --avatar-bg: #382e1e; --avatar-fg: #e2c58a; }
-:is(:root, .app-dialog)[data-theme='dark'] .avatar[data-tone='3'] { --avatar-bg: #382524; --avatar-fg: #e1b0ac; }
-:is(:root, .app-dialog)[data-theme='dark'] .avatar[data-tone='4'] { --avatar-bg: #232d35; --avatar-fg: #afc6d8; }
+:is(.workspace-body, .app-dialog)[data-theme='dark'] .avatar { --avatar-bg: #362c22; --avatar-fg: #dfc7a6; }
+:is(.workspace-body, .app-dialog)[data-theme='dark'] .avatar[data-tone='1'] { --avatar-bg: #243328; --avatar-fg: #a9cdb2; }
+:is(.workspace-body, .app-dialog)[data-theme='dark'] .avatar[data-tone='2'] { --avatar-bg: #382e1e; --avatar-fg: #e2c58a; }
+:is(.workspace-body, .app-dialog)[data-theme='dark'] .avatar[data-tone='3'] { --avatar-bg: #382524; --avatar-fg: #e1b0ac; }
+:is(.workspace-body, .app-dialog)[data-theme='dark'] .avatar[data-tone='4'] { --avatar-bg: #232d35; --avatar-fg: #afc6d8; }
 body { margin: 0; min-width: 0; }
 * { box-sizing: border-box; }
 @media (forced-colors: none) {
@@ -514,11 +508,6 @@ button.settings-nav-summary:hover { background: var(--control-wash); }
     --title-sweep-accent: #f3c874;
     color: var(--foreground);
   }
-  .workspace.has-background[data-bg-tone='dark'] > .workspace-body .avatar { --avatar-bg: #362c22; --avatar-fg: #dfc7a6; }
-  .workspace.has-background[data-bg-tone='dark'] > .workspace-body .avatar[data-tone='1'] { --avatar-bg: #243328; --avatar-fg: #a9cdb2; }
-  .workspace.has-background[data-bg-tone='dark'] > .workspace-body .avatar[data-tone='2'] { --avatar-bg: #382e1e; --avatar-fg: #e2c58a; }
-  .workspace.has-background[data-bg-tone='dark'] > .workspace-body .avatar[data-tone='3'] { --avatar-bg: #382524; --avatar-fg: #e1b0ac; }
-  .workspace.has-background[data-bg-tone='dark'] > .workspace-body .avatar[data-tone='4'] { --avatar-bg: #232d35; --avatar-fg: #afc6d8; }
   .workspace.has-background::before {
     inset: calc(-1 * var(--image-bleed));
     background: var(--workspace-image) center / cover no-repeat;

@@ -81,8 +81,7 @@ export function classifyBackgroundLuminance({ data, width, height }: Pick<ImageD
 }
 
 export function resolveWorkspaceBackgroundTone(effectiveTheme: 'light' | 'dark', detectedTone: BackgroundTone | null): BackgroundTone {
-  if (detectedTone === 'dark' || effectiveTheme === 'dark') return 'dark'
-  return 'light'
+  return detectedTone ?? effectiveTheme
 }
 
 const bodyFontStacks: Record<Extract<BodyFont, string>, string> = {

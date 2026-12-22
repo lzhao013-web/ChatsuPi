@@ -48,10 +48,11 @@ describe('背景色调', () => {
     const tone = classifyBackgroundLuminance(solidImage(4, 4, 255, 255, 255, 0))
     expect(tone).toBeNull()
     expect(resolveWorkspaceBackgroundTone('light', tone)).toBe('light')
+    expect(resolveWorkspaceBackgroundTone('dark', tone)).toBe('dark')
   })
 
-  it('暗图在浅色主题下使用暗幕，亮图不反转深色主题', () => {
+  it('工作区优先跟随背景图的明暗', () => {
     expect(resolveWorkspaceBackgroundTone('light', 'dark')).toBe('dark')
-    expect(resolveWorkspaceBackgroundTone('dark', 'light')).toBe('dark')
+    expect(resolveWorkspaceBackgroundTone('dark', 'light')).toBe('light')
   })
 })

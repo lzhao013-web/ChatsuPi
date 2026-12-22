@@ -51,7 +51,7 @@ export function PaletteSettings({ palette: value, inherited, theme, setPalette, 
 
   return <SettingsSection className="palette-settings" aria-label="界面配色">
     <div className="palette-settings-heading">
-      <div><h4>界面配色</h4><p className="settings-description">{setTheme ? '从一套配色开始，按喜好微调。浅色和深色共用你的选色。' : '未单独设置的颜色跟随全局。明暗仍由全局主题和背景决定。'}</p></div>
+      <div><h4>界面配色</h4><p className="settings-description">{setTheme ? '浅色和深色共用你的选色。显示背景图时，界面明暗优先跟随图片。' : '未单独设置的颜色跟随全局。界面明暗优先跟随背景图。'}</p></div>
       {setTheme && <label className="palette-mode-label">界面主题
         <select className="settings-choice" value={theme ?? 'light'} onChange={(event) => setTheme(event.currentTarget.value as ThemeMode)}>
           <option value="light">浅色（默认）</option>

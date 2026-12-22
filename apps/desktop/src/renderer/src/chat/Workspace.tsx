@@ -90,19 +90,18 @@ export function Workspace() {
   const defaults: EntityAppearance | undefined = selectedScene ? selectedScene.options?.appearance : entity?.appearance
   const appearance = applyVisualLook(defaults, look)
   const chatPalette = useMemo(() => resolveEntityPalette(palette, appearance?.palette), [palette, appearance?.palette])
-  const activeBackground = appearance?.background ?? state?.global.appearance?.background ?? null
-  const detectedBackgroundTone = useBackgroundTone(activeBackground)
-  const backgroundTone = resolveWorkspaceBackgroundTone(effectiveTheme, detectedBackgroundTone)
-  const workspaceTheme = activeBackground && allowImageEffects ? backgroundTone : effectiveTheme
+  const background = allowImageEffects ? appearance?.background ?? state?.global.appearance?.background ?? null : null
+  const workspaceTheme = resolveWorkspaceBackgroundTone(effectiveTheme, useBackgroundTone(background))
+  const onDarkImage = !!background && workspaceTheme === 'dark'
   useEffect(() => {
     window.chatsupiDesktop?.setTitlebarTheme(workspaceTheme)
   }, [workspaceTheme])
-  const dialogTheme = useMemo(() => ({ mode: workspaceTheme, style: paletteVariables(palette, workspaceTheme) }), [palette, workspaceTheme])
-  const imagePaletteStyle = useMemo(() => activeBackground && backgroundTone === 'dark' && allowImageEffects && palette
-    ? paletteVariables(palette, 'dark', true) as CSSProperties : undefined, [activeBackground, backgroundTone, allowImageEffects, palette])
+  const baseTheme = useMemo(() => ({ mode: workspaceTheme, style: paletteVariables(palette, workspaceTheme) }), [palette, workspaceTheme])
+  const imagePaletteStyle = useMemo(() => onDarkImage && palette
+    ? paletteVariables(palette, 'dark', true) as CSSProperties : undefined, [onDarkImage, palette])
   const chatColors = useMemo(() => appearance?.palette
-    ? paletteVariables(chatPalette, workspaceTheme, !!activeBackground && allowImageEffects && workspaceTheme === 'dark') : undefined,
-  [appearance?.palette, chatPalette, workspaceTheme, activeBackground, allowImageEffects])
+    ? paletteVariables(chatPalette, workspaceTheme, onDarkImage) : undefined,
+  [appearance?.palette, chatPalette, workspaceTheme, onDarkImage])
   const entityPortrait = look.portrait?.$image ?? entity?.appearance?.portrait ?? null
   useEffect(() => {
     if (!error.includes('配置存在外部修改冲突')) return
@@ -382,7 +381,6 @@ export function Workspace() {
     } else if (entry.source.kind === 'module') setEditor({ kind: 'entry', session, entry: entry as ModuleEntry, item })
     else setEditor({ kind: 'custom', session, entry: entry as CustomEntry, initialMode: (entry as CustomEntry).mode })
   }
-  const background = activeBackground
   const backgroundEffects = resolveBackgroundEffects(state.global.appearance, appearance)
   const resolvedTypography = resolveReadingTypography({ ...state.global.appearance?.typography, ...appearance?.typography })
   const typographyStyle = typographyStyleVariables(resolvedTypography)
@@ -434,8 +432,9 @@ export function Workspace() {
   }
   const workspaceStyle = background
     ? ({
+        ...baseTheme.style,
         '--workspace-image': `url("${imageUrl(background)}")`,
-        ...backgroundEffectStyle(backgroundEffects, paletteImageWash(chatPalette, backgroundTone)),
+        ...backgroundEffectStyle(backgroundEffects, paletteImageWash(chatPalette, workspaceTheme)),
       } as CSSProperties)
     : undefined
   const previewFromUsage = (editor?.kind === 'input-preview' || editor?.kind === 'compression') && editor.fromUsage
@@ -449,7 +448,7 @@ export function Workspace() {
     else if (id === 'scene-situation' && session?.scene) setEditor({ kind: 'session-settings', page: 'basic', focus: 'situation' })
     else if (item) editContext(item)
   }} />)
-  return <DialogTheme.Provider value={dialogTheme}><DrawingPresets.Provider value={state.global.imagePresets ?? []}><VoiceLibraryOptions.Provider value={{ voices: state.global.voiceLibrary ?? [], connection: speechConnection(state.global.speechService) }}><div className={`workspace ${background ? 'has-background' : ''}`} data-bg-tone={background ? backgroundTone : undefined} style={workspaceStyle} data-transition={look.transition ?? 'fade'}>
+  return <DialogTheme.Provider value={baseTheme}><DrawingPresets.Provider value={state.global.imagePresets ?? []}><VoiceLibraryOptions.Provider value={{ voices: state.global.voiceLibrary ?? [], connection: speechConnection(state.global.speechService) }}><div className={`workspace ${background ? 'has-background' : ''}`} data-bg-tone={background ? workspaceTheme : undefined} style={workspaceStyle} data-transition={look.transition ?? 'fade'}>
     {session && allowImageEffects && <PreviousBackground key={session.id} id={background} />}
     <div className="workspace-body" data-theme={workspaceTheme} data-immersive={immersive || undefined} style={imagePaletteStyle}>
       {activeDrawer === 'navigation' && <div className="drawer-backdrop navigation-backdrop" aria-hidden="true" onClick={() => closeDrawer('navigation')} />}

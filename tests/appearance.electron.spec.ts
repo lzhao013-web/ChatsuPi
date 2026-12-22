@@ -1076,7 +1076,7 @@ test('背景模糊与遮罩独立保存，实体可关闭模糊或恢复跟随�
   await expect.poll(imageFilter).toBe('blur(2.6px)')
 })
 
-test('暗色背景在浅色主题下自动切换暗幕与亮字，正文柔晕与通体顶部柔幕完整生效', async () => {
+test('工作区和弹窗双向跟随背景明暗，正文柔晕与通体顶部柔幕完整生效', async () => {
   const darkImageBase64 = await page.evaluate(() => {
     const canvas = document.createElement('canvas')
     canvas.width = 1200; canvas.height = 750
@@ -1212,11 +1212,17 @@ test('暗色背景在浅色主题下自动切换暗幕与亮字，正文柔晕�
   await media.detach()
   await expect(settings).toHaveCSS('background-color', 'rgb(36, 32, 27)')
   await page.getByRole('button', { name: '外观', exact: true }).click()
+  await settings.getByRole('combobox', { name: '界面主题', exact: true }).selectOption('dark')
   await pick('应用背景', files.background)
   await decoded('img[alt="应用背景预览"]')
-  await page.getByRole('button', { name: '保存全局设置', exact: true }).click()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await settings.getByRole('button', { name: '保存并继续', exact: true }).click()
+  await expect(settings).toHaveCSS('background-color', 'rgb(255, 254, 252)')
+  await expect(settings.getByRole('combobox', { name: '界面主题', exact: true })).toHaveValue('dark')
+  await page.keyboard.press('Escape')
+  await expect(settings).toHaveCount(0)
   await expect(workspace).toHaveAttribute('data-bg-tone', 'light')
+  await expect(page.getByRole('navigation', { name: '实体和会话' })).toHaveCSS('color-scheme', 'light')
+  await expect(assistant.locator('.message-text')).toHaveCSS('color', 'rgb(48, 45, 40)')
   await expect.poll(async () => (await messageScrim()).image).toContain('rgba(253, 249, 240,')
   await expect(copy).toHaveCSS('color', 'rgb(48, 45, 40)')
   for (const icon of [headerIcon, copyIcon]) await expect(icon).toHaveCSS('filter', /^drop-shadow\(rgba\(253, 249, 240,/)
